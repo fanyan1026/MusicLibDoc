@@ -1,0 +1,70 @@
+[
+    {
+        "stepTitle": "音乐库与管理员账号",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "乐库医生会扫描这里的 FLAC / MP3 / M4A / OGG 音频，按「歌手 / 专辑 / 曲目」目录结构识别专辑。<br>多个目录可用分号或换行分隔，例如 <b>/vol1/1000/music</b>。装好后也能在应用内「音乐库目录」随时增删。"
+            },
+            {
+                "type": "text",
+                "field": "wizard_music_dir",
+                "label": "音乐库绝对路径",
+                "initValue": "/vol1/1000/music",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请填写音乐库路径"
+                    }
+                ]
+            },
+            {
+                "type": "text",
+                "field": "wizard_port",
+                "label": "局域网直连端口",
+                "initValue": "8899",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请填写端口"
+                    },
+                    {
+                        "pattern": "^[0-9]+$",
+                        "message": "端口只能是数字"
+                    }
+                ]
+            },
+            {
+                "type": "tips",
+                "helpText": "这个端口只用于浏览器直连 http://NAS:端口；桌面图标走飞牛统一网关，改端口不影响图标打开。"
+            },
+            {
+                "type": "text",
+                "field": "wizard_username",
+                "label": "管理员账号",
+                "initValue": "admin",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请填写管理员账号"
+                    }
+                ]
+            },
+            {
+                "type": "password",
+                "field": "wizard_password",
+                "label": "管理员密码（至少 4 位，建议更长）",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请填写管理员密码"
+                    }
+                ]
+            },
+            {
+                "type": "tips",
+                "helpText": "装好后用上面填的账号密码登录即可。密码只存哈希、不存明文；忘记密码可在 NAS 终端用 <b>--reset-auth 新密码</b> 重置。"
+            }
+        ]
+    }
+]

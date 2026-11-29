@@ -1,0 +1,4 @@
+#!/bin/bash
+# 配置前
+mkdir -p "$TRIM_PKGVAR"
+exit 0

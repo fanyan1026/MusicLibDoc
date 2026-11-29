@@ -1,0 +1,85 @@
+name: Bug Report
+description: 报告可复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交前请先删除 Cookie、账号、内网 IP、NAS 完整路径等敏感信息。
+        安全问题请不要发公开 Issue，按 SECURITY.md 私下报告。
+  - type: input
+    id: version
+    attributes:
+      label: 歌词医生版本
+      placeholder: 例如 2.1.10
+    validations:
+      required: true
+  - type: input
+    id: fnos
+    attributes:
+      label: fnOS 版本
+      placeholder: 例如 0.9.x
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: 安装方式
+      options:
+        - fnOS 应用中心 FPK
+        - 直接运行二进制
+        - 源码运行
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: 架构
+      options:
+        - x86_64
+        - ARM64
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 尽量写清点哪个页面、哪个按钮、处理哪首/哪张专辑。
+      placeholder: |
+        1. 打开...
+        2. 点击...
+        3. 出现...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 有报错请贴脱敏后的日志片段。
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图
+      description: 可拖拽上传截图；日志请删除 Cookie、账号、路径和 IP。
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 确认
+      options:
+        - label: 已搜索现有 Issue，没有重复
+          required: true
+        - label: 已删除 Cookie、账号、内网 IP、完整 NAS 路径
+          required: true

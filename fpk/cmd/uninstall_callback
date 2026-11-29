@@ -1,0 +1,11 @@
+#!/bin/bash
+# 卸载后：默认保留 var 下的配置与备份；只有向导里明确选择删除才清理应用数据
+DELETE_MODE="${wizard_delete_data:-${wizard_uninstall_action:-}}"
+case "$DELETE_MODE" in
+    delete|true|1|on|*删除*)
+        if [ -n "$TRIM_PKGVAR" ] && [ "$TRIM_PKGVAR" != "/" ] && [ -d "$TRIM_PKGVAR" ]; then
+            rm -rf -- "$TRIM_PKGVAR"
+        fi
+        ;;
+esac
+exit 0

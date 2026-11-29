@@ -1,0 +1,108 @@
+package main
+
+// 乐库医生 MusicLibDoc · Go 版后端（静态二进制，不依赖 NAS 上的 python3）
+//
+// 入口只做三件事：解析参数、执行一次性管理动作、装配并启动服务。
+// 业务逻辑分别位于 internal/core（纯算法）、internal/store（状态与持久化）、
+// internal/provider（外部歌词源）以及本包的任务/扫描/HTTP 适配器。
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func main() {
+	port := flag.Int("port", 0, "监听端口（默认读环境变量 TRIM_SERVICE_PORT 或 8899）")
+	socketPath := flag.String("socket", "", "飞牛统一网关的 Unix Socket 路径（例如 $TRIM_APPDEST/app.sock）")
+	dataDirFlag := flag.String("data-dir", "", "数据目录（默认 TRIM_PKGVAR 或可执行文件旁的 data）")
+	resetAuth := flag.String("reset-auth", "", "重置登录：--reset-auth 新密码（留空则关闭密码）")
+	addMusicDir := flag.String("add-music-dir", "", "追加音乐目录（换行或分号分隔，安装/配置向导用）")
+	setMusicDirs := flag.String("set-music-dirs", "", "覆盖音乐目录（换行或分号分隔，配置向导用）")
+	setUsername := flag.String("set-username", "", "安装向导：设置管理员账号")
+	setPasswordFlag := flag.String("set-password", "", "安装向导：设置管理员密码（至少 4 位；仅供兼容，安装脚本请用 stdin）")
+	setPasswordStdin := flag.Bool("set-password-stdin", false, "安装向导：从标准输入读取管理员密码，避免明文出现在命令行")
+	showVersion := flag.Bool("version", false, "打印版本号")
+	serve := flag.Bool("serve", false, "完成管理动作后继续前台起服务")
+	flag.Parse()
+
+	adminPass := *setPasswordFlag
+	if *setPasswordStdin {
+		// 安装脚本通过管道传密码，进程 argv 里不再出现明文，同机其他用户
+		// 无法用 ps / /proc/<pid>/cmdline 读到管理员密码。
+		r := bufio.NewReader(os.Stdin)
+		line, err := r.ReadString('\n')
+		if err != nil && err != io.EOF {
+			fmt.Println("读取密码失败：", err)
+			os.Exit(1)
+		}
+		adminPass = strings.TrimRight(line, "\r\n")
+	}
+
+	if *showVersion {
+		fmt.Println("MusicLibDoc", VERSION)
+		return
+	}
+	if *dataDirFlag != "" {
+		if err := os.MkdirAll(*dataDirFlag, 0o755); err != nil {
+			fmt.Println("创建数据目录失败：", err)
+			os.Exit(1)
+		}
+		os.Setenv("TRIM_PKGVAR", *dataDirFlag)
+	}
+	initPaths()
+
+	if !applyMusicDirFlags(*addMusicDir, *setMusicDirs, *serve) {
+		return
+	}
+	if !applyAdminFlags(*setUsername, adminPass, *serve) {
+		return
+	}
+	if !applyResetAuth(*resetAuth, hasFlag("reset-auth"), *serve) {
+		return
+	}
+
+	logf("INFO", fmt.Sprintf("乐库医生 %s（Go 静态二进制）启动，数据目录 %s", VERSION, store.DataDir()))
+	ensureSetupCode()
+	startServers(resolvePort(*port), *socketPath)
+}
+
+func resolvePort(port int) int {
+	if port == 0 {
+		if v := os.Getenv("TRIM_SERVICE_PORT"); v != "" {
+			fmt.Sscanf(v, "%d", &port)
+		}
+	}
+	if port == 0 {
+		port = 8899
+	}
+	if p := os.Getenv("PORT"); p != "" && port == 8899 {
+		fmt.Sscanf(p, "%d", &port)
+	}
+	return port
+}
+
+func hasFlag(name string) bool {
+	for _, a := range os.Args[1:] {
+		if strings.HasPrefix(a, "--"+name) {
+			if a == "--"+name {
+				return true
+			}
+			return strings.Contains(a, "=")
+		}
+	}
+	return false
+}
+
+func toAnySlice(list []string) []interface{} {
+	out := make([]interface{}, 0, len(list))
+	for _, s := range list {
+		out = append(out, s)
+	}
+	return out
+}

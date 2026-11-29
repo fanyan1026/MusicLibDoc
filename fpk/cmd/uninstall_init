@@ -1,0 +1,4 @@
+#!/bin/bash
+# 卸载前：停止服务
+"${TRIM_APPDEST}/../cmd/main" stop >/dev/null 2>&1
+exit 0

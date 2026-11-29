@@ -1,0 +1,5 @@
+#!/bin/bash
+# 升级后：给新二进制加执行权限并重启服务
+chmod 755 "${TRIM_APPDEST}/server/MusicLibDoc" 2>/dev/null
+"${TRIM_APPDEST}/../cmd/main" start >/dev/null 2>&1
+exit 0

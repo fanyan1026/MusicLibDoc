@@ -1,0 +1,31 @@
+[
+    {
+        "stepTitle": "卸载乐库医生",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "无论怎么选，音乐库里的音频和 .lrc 歌词都不会被删除。这里说的「应用数据」只是本应用自己的东西：配置、管理员账号、试听缓存和 backups/ 备份。"
+            },
+            {
+                "type": "select",
+                "field": "delete_data",
+                "label": "卸载时应用数据如何处理",
+                "initValue": "keep",
+                "options": [
+                    {
+                        "label": "保留数据（推荐，重新安装后可继续使用）",
+                        "value": "keep"
+                    },
+                    {
+                        "label": "删除数据（配置 / 账号 / 缓存 / 备份）",
+                        "value": "delete"
+                    }
+                ]
+            },
+            {
+                "type": "tips",
+                "helpText": "只有选「删除数据」才会清理应用数据目录；重装后需要重新设置账号和音乐库。音乐库与歌词始终原样保留。"
+            }
+        ]
+    }
+]

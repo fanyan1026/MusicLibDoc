@@ -1,0 +1,83 @@
+#!/bin/bash
+# 乐库医生 · 启停与状态检查（Go 静态二进制，不再依赖 python3）
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+LOG_FILE="${TRIM_PKGVAR}/server.log"
+APP_DIR="${TRIM_APPDEST}/server"
+BIN="${APP_DIR}/MusicLibDoc"
+
+case "$1" in
+start)
+    if [ -f "$PID_FILE" ]; then
+        pid=$(tr -d '[:space:]' < "$PID_FILE")
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            exit 0
+        fi
+        rm -f "$PID_FILE"
+    fi
+    mkdir -p "$TRIM_PKGVAR"
+    if [ ! -x "$BIN" ]; then
+        chmod 755 "$BIN" 2>/dev/null
+    fi
+    if [ ! -x "$BIN" ]; then
+        echo "服务程序缺失或不可执行：$BIN" > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    fi
+    PORT_FILE="${TRIM_PKGVAR}/port"
+    PORT=8899
+    if [ -f "$PORT_FILE" ]; then
+        PORT=$(tr -d '[:space:]' < "$PORT_FILE")
+    fi
+    case "$PORT" in
+        ''|*[!0-9]*) PORT=8899 ;;
+    esac
+    if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] 2>/dev/null; then
+        PORT=8899
+    fi
+    SOCK="${TRIM_APPDEST}/app.sock"
+    rm -f "$SOCK"
+    cd "$APP_DIR" || {
+        echo "应用目录不存在：$APP_DIR" > "${TRIM_TEMP_LOGFILE}"
+        exit 1
+    }
+    nohup "$BIN" --port "$PORT" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" >> "$LOG_FILE" 2>&1 &
+    echo $! > "$PID_FILE"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 1
+        if kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+            # 网关 Socket 没建出来时页面会 502，继续等一会儿再报错
+            [ -S "$SOCK" ] && exit 0
+        fi
+    done
+    echo "启动超时，请查看日志：$LOG_FILE" > "${TRIM_TEMP_LOGFILE}"
+    exit 1
+    ;;
+stop)
+    if [ -f "$PID_FILE" ]; then
+        pid=$(tr -d '[:space:]' < "$PID_FILE")
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null
+            for _ in 1 2 3 4 5; do
+                sleep 1
+                kill -0 "$pid" 2>/dev/null || break
+            done
+            kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
+        fi
+        rm -f "$PID_FILE"
+    fi
+    rm -f "${TRIM_APPDEST}/app.sock"
+    exit 0
+    ;;
+status)
+    if [ -f "$PID_FILE" ]; then
+        pid=$(tr -d '[:space:]' < "$PID_FILE")
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            exit 0
+        fi
+        rm -f "$PID_FILE"
+    fi
+    exit 3
+    ;;
+*)
+    exit 1
+    ;;
+esac

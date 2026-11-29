@@ -1,0 +1,6 @@
+#!/bin/bash
+# 安装前：准备数据目录并给二进制加执行权限（不再检查 python3）
+mkdir -p "$TRIM_PKGVAR"
+mkdir -p "$TRIM_PKGVAR/backups"
+chmod 755 "${TRIM_APPDEST}/server/MusicLibDoc" 2>/dev/null
+exit 0

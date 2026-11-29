@@ -1,0 +1,12 @@
+{
+    "data-share": {
+        "shares": [
+            {
+                "name": "MusicLibDoc-backup",
+                "permission": {
+                    "rw": ["MusicLibDoc"]
+                }
+            }
+        ]
+    }
+}

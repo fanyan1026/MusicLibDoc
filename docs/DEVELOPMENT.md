@@ -1,0 +1,132 @@
+# 开发与发布
+
+## 环境
+
+- Go 1.22+
+- Python 3.9+（仅打包 FPK 时需要）
+- Git
+- 可选：fnOS 设备 / Linux 虚拟机，用于验证安装包和网关
+
+Windows 下 Go 一般在：
+
+```text
+C:\Users\<你>\DoubaoWork\tools\go\bin\go.exe
+```
+
+如果 `go` 不在 PATH，请使用绝对路径或把 Go 的 `bin` 加进 PATH。
+
+## 本地开发
+
+```bash
+go test ./...
+go vet ./...
+go run . --data-dir ./data --port 8899 --serve
+```
+
+打开 `http://127.0.0.1:8899`。首次启动需要一个设置码，本地会在数据目录生成 `setup-code.txt`。
+
+## 构建
+
+### 当前平台
+
+```bash
+go build -trimpath -ldflags "-s -w" -o build/MusicLibDoc .
+```
+
+Windows 产物为 `build/MusicLibDoc.exe`。
+
+### Linux amd64（FPK 使用）
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o build/MusicLibDoc .
+```
+
+### Linux arm64 / Windows amd64（Release 附带）
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-linux-arm64 .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-windows-amd64.exe .
+```
+
+## 打包 FPK
+
+```bash
+python3 tools/build_fpk.py
+```
+
+脚本会：
+
+1. 读取 `fpk/manifest` 的 `version`。
+2. 检查 `build/MusicLibDoc` 是否存在。
+3. 打包 `server/MusicLibDoc`、`web/`、`ui/`、`data/` 初始文件。
+4. 生成 `dist/MusicLibDoc-<version>.fpk`，并打印 MD5 / SHA256。
+
+FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASCII，方便 GitHub Release 和命令行下载。
+
+## 版本号
+
+需要同时修改：
+
+- `server.go` 的 `const VERSION`
+- `fpk/manifest` 的 `version`
+- `fpk/manifest` 的 `changelog` 首段
+
+建议使用 `v<version>` 作为 Git tag。
+
+## 发布流程
+
+```bash
+git switch main
+git pull
+# 修改版本号、changelog，跑测试
+go test ./...
+go vet ./...
+git add .
+git commit -m "release: v2.2.16"
+git tag v2.2.16
+git push origin main
+git push origin v2.2.16
+```
+
+推送 tag 后，GitHub Actions 的 `Release` 工作流会：
+
+- 运行 `go test ./...`
+- 构建 Linux amd64、Linux arm64、Windows amd64 二进制
+- 打包 FPK
+- 生成 `SHA256SUMS.txt`
+- 创建 GitHub Release 并上传产物
+
+## 代码约定
+
+- `gofmt` 格式化 Go 代码。
+- 新增文件写入逻辑必须带备份、路径边界校验和失败回滚。
+- 测试不要写死本机路径；用 `t.TempDir()`。
+- 不要提交真实 Cookie、账号、NAS 路径、日志、`*.fpk`、`*.exe`。
+- 前端保持单页、无构建链；新增依赖前先说明原因。
+
+## 目录说明
+
+| 路径 | 作用 |
+| --- | --- |
+| `server.go` | HTTP 路由、登录、网关、静态资源 |
+| `main.go` | 启动参数、安装向导动作 |
+| `scan.go` | 扫描、音频标签、歌词检查 |
+| `jobs.go` | 扫描 / 下载 / 修复 / 自动任务队列 |
+| `choose.go` | 候选打分与选择 |
+| `providers.go` | LRCLIB、网易云、QQ 音乐接口 |
+| `fix.go` | 本地歌词修复动作 |
+| `lrc.go` | LRC 解析、编码、时间轴 |
+| `web/` | 前端页面，`go:embed` 进二进制 |
+| `fpk/` | fnOS 安装包覆盖层 |
+| `tools/build_fpk.py` | FPK 打包 |
+| `assets/zhcdict.json` | 简繁转换词典 |
+
+## 回归验证清单
+
+- `go test ./...`
+- `go vet ./...`
+- 本地启动，登录，扫描一个小目录
+- 匹配一首歌并确认备份生成
+- 预览 / 编辑 / 保存歌词
+- 浅色 / 深色 / 窄屏各看一遍
+- 打包 FPK，检查 manifest、图标和二进制都在包内

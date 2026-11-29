@@ -1,0 +1,4 @@
+#!/bin/bash
+# 升级前：停止旧进程
+"${TRIM_APPDEST}/../cmd/main" stop >/dev/null 2>&1
+exit 0

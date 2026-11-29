@@ -1,0 +1,302 @@
+package core
+
+// Python 侧两个「不一样」的相似度都要等值搬到 Go：
+//   1) providers.sim()            → difflib.SequenceMatcher(None,a,b).ratio()
+//   2) albummeta.track_slot_map() → difflib.SequenceMatcher 的 get_matching_blocks()
+// 之前 Go 用 LCS 近似，分数与老版对不上（候选排序、槽位对齐都会偏），这里按
+// CPython difflib 的算法逐行实现（无 junk、autojunk=False）。
+
+import (
+	"math"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+type seqMatcher struct {
+	a, b []string
+	b2j  map[string][]int
+}
+
+func newSeqMatcher(a, b []string) *seqMatcher {
+	b2j := map[string][]int{}
+	for j, s := range b {
+		b2j[s] = append(b2j[s], j)
+	}
+	return &seqMatcher{a: a, b: b, b2j: b2j}
+}
+
+// findLongestMatch 等价于 difflib 在「无 junk、autojunk=False」时的实现。
+func (m *seqMatcher) findLongestMatch(alo, ahi, blo, bhi int) (int, int, int) {
+	besti, bestj, bestsize := alo, blo, 0
+	j2len := map[int]int{}
+	for i := alo; i < ahi; i++ {
+		newj2len := map[int]int{}
+		for _, j := range m.b2j[m.a[i]] {
+			if j < blo {
+				continue
+			}
+			if j >= bhi {
+				break
+			}
+			k := j2len[j-1] + 1
+			newj2len[j] = k
+			if k > bestsize {
+				besti, bestj, bestsize = i-k+1, j-k+1, k
+			}
+		}
+		j2len = newj2len
+	}
+	// 无 junk，Python 的向后/向前延展在这里不会发生（相邻元素必然不等），
+	// 但保留一版显式延展以贴合原实现（isbjunk 恒 false）。
+	for besti > alo && bestj > blo && m.a[besti-1] == m.b[bestj-1] {
+		besti--
+		bestj--
+		bestsize++
+	}
+	for besti+bestsize < ahi && bestj+bestsize < bhi &&
+		m.a[besti+bestsize] == m.b[bestj+bestsize] {
+		bestsize++
+	}
+	return besti, bestj, bestsize
+}
+
+func (m *seqMatcher) getMatchingBlocks() [][3]int {
+	la, lb := len(m.a), len(m.b)
+	type rng struct{ alo, ahi, blo, bhi int }
+	queue := []rng{{0, la, 0, lb}}
+	var blocks [][3]int
+	for len(queue) > 0 {
+		r := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		i, j, k := m.findLongestMatch(r.alo, r.ahi, r.blo, r.bhi)
+		if k > 0 {
+			blocks = append(blocks, [3]int{i, j, k})
+			if r.alo < i && r.blo < j {
+				queue = append(queue, rng{r.alo, i, r.blo, j})
+			}
+			if i+k < r.ahi && j+k < r.bhi {
+				queue = append(queue, rng{i + k, r.ahi, j + k, r.bhi})
+			}
+		}
+	}
+	// 排序后合并相邻块（与 difflib 的收尾一致）
+	for pass := 0; pass < 2; pass++ {
+		for x := 1; x < len(blocks); x++ {
+			for y := x; y > 0 && blocks[y][0] < blocks[y-1][0]; y-- {
+				blocks[y], blocks[y-1] = blocks[y-1], blocks[y]
+			}
+		}
+	}
+	merged := make([][3]int, 0, len(blocks))
+	for _, b := range blocks {
+		if n := len(merged); n > 0 {
+			p := merged[n-1]
+			if p[0]+p[2] == b[0] && p[1]+p[2] == b[1] {
+				merged[n-1][2] += b[2]
+				continue
+			}
+		}
+		merged = append(merged, b)
+	}
+	merged = append(merged, [3]int{la, lb, 0})
+	return merged
+}
+
+func (m *seqMatcher) ratio() float64 {
+	matches := 0
+	for _, b := range m.getMatchingBlocks() {
+		matches += b[2]
+	}
+	total := len(m.a) + len(m.b)
+	if total == 0 {
+		return 1.0
+	}
+	return 2.0 * float64(matches) / float64(total)
+}
+
+func runes(s string) []string {
+	out := make([]string, 0, utf8.RuneCountInString(s))
+	for _, r := range s {
+		out = append(out, string(r))
+	}
+	return out
+}
+
+// pyRatio 等价 difflib.SequenceMatcher(None, a, b).ratio()（按字符）。
+func pyRatio(a, b string) float64 {
+	return newSeqMatcher(runes(a), runes(b)).ratio()
+}
+
+// pyBlocks 等价 difflib.SequenceMatcher(None, a, b).get_matching_blocks()（按元素）。
+func pyBlocks(a, b []string) [][3]int {
+	return newSeqMatcher(a, b).getMatchingBlocks()
+}
+
+var allowedCharsRe = regexp.MustCompile(`[\p{Han}A-Za-z0-9]+`)
+
+// pSim 等价 providers.sim：只留汉字/字母/数字，小写后按 difflib 算比例。
+func pSim(a, b string) float64 {
+	ja := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(a), -1), "")
+	jb := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(b), -1), "")
+	return pyRatio(ja, jb)
+}
+
+var titleBracketRe = regexp.MustCompile(`[\[\(（【]`)
+var titleBracketCharsRe = regexp.MustCompile(`[\[\]\(\)（）【】]`)
+
+// titleParts 等价 providers._title_parts：(主标题, 括号里的版本说明)
+func titleParts(s string) (string, string) {
+	loc := titleBracketRe.FindStringIndex(s)
+	if loc == nil {
+		return strings.TrimSpace(s), ""
+	}
+	core := s[:loc[0]]
+	rest := s[len(core):]
+	return strings.TrimSpace(core), strings.TrimSpace(titleBracketCharsRe.ReplaceAllString(rest, " "))
+}
+
+// titleSim 等价 providers._title_sim：主标题 0.6 + 版本说明 0.4。
+func titleSim(a, b string) float64 {
+	coreA, restA := titleParts(a)
+	coreB, restB := titleParts(b)
+	coreS := pSim(coreA, coreB)
+	var restS float64
+	if restA == "" && restB == "" {
+		restS = 1.0
+	} else if restA == "" || restB == "" {
+		restS = 0.0
+	} else {
+		restS = pSim(restA, restB)
+	}
+	return coreS*0.6 + restS*0.4
+}
+
+var artistSplitRe = regexp.MustCompile(`(?i)[&/,、;]|feat\.?`)
+
+// splitArtists 等价 providers._split_artists。
+func splitArtists(s string) []string {
+	var out []string
+	for _, p := range artistSplitRe.Split(s, -1) {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+var (
+	nameLeadRe = regexp.MustCompile(`^\s*[\[\(]?\d{1,3}[\]\)]?\s*[-\s._]+\s*`)
+	audioExtRe = regexp.MustCompile(`(?i)\.(flac|mp3|m4a|wav|ape|ogg|aac|wma|dsf|dff)$`)
+)
+
+// trackFullTitle 等价 providers.track_full_title：从文件名还原完整曲名。
+func trackFullTitle(t Obj) string {
+	name := Str(t["name"])
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	name = audioExtRe.ReplaceAllString(name, "")
+	name = nameLeadRe.ReplaceAllString(name, "")
+	for _, a := range splitArtists(Str(t["artist"])) {
+		name = regexp.MustCompile(`(?i)\s*[-\s]\s*`+regexp.QuoteMeta(a)+`$`).ReplaceAllString(name, "")
+	}
+	if s := strings.TrimSpace(name); s != "" {
+		return s
+	}
+	return Str(t["title"])
+}
+
+var multiSpaceRe2 = regexp.MustCompile(`\s{2,}`)
+
+// titleVariants 等价 providers.title_variants：短名 + 文件名完整名（最多 2 条）。
+func titleVariants(t Obj) []string {
+	var out []string
+	for _, v := range []string{Str(t["title"]), trackFullTitle(t)} {
+		v = strings.TrimSpace(multiSpaceRe2.ReplaceAllString(v, " "))
+		if v == "" {
+			continue
+		}
+		dup := false
+		for _, x := range out {
+			if x == v {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, v)
+		}
+		if len(out) >= 2 {
+			break
+		}
+	}
+	return out
+}
+
+var langTagRe = regexp.MustCompile(`(?i)(mandarin|english|italian|japanese|korean|spanish|french|german|portuguese|粤语|国语|普通话|日语|韩语|英文|中文|意大利语)`)
+
+// scoreCandidatePy 等价 providers.score_candidate。
+// 权重与语言版惩罚都按 Python：标题 .55 / 艺人 .27 / 时长 .18，分数为百分制。
+func scoreCandidatePy(track Obj, c *Candidate) float64 {
+	full := ""
+	if Str(track["name"]) != "" {
+		full = trackFullTitle(track)
+	}
+	base := Str(track["title"])
+	if full != "" && full != Str(track["title"]) {
+		base = full
+	}
+	titleS := titleSim(base, c.Title)
+	artistS := 0.0
+	for _, part := range splitArtists(Str(track["artist"])) {
+		if v := pSim(part, c.Artist); v > artistS {
+			artistS = v
+		}
+	}
+	var durS float64
+	dur := NumOr(track["duration"], 0)
+	if dur > 0 && c.Duration > 0 {
+		diff := dur - c.Duration
+		if diff < 0 {
+			diff = -diff
+		}
+		durS = 1.0 - diff/12.0
+		if durS < 0 {
+			durS = 0
+		}
+	} else {
+		durS = 0.6
+	}
+	total := (titleS*0.55 + artistS*0.27 + durS*0.18) * 100
+	localLang := map[string]bool{}
+	candLang := map[string]bool{}
+	for _, x := range langTagRe.FindAllString(strings.ToLower(Str(track["title"])+" "+full), -1) {
+		localLang[strings.ToLower(x)] = true
+	}
+	for _, x := range langTagRe.FindAllString(strings.ToLower(c.Title), -1) {
+		candLang[strings.ToLower(x)] = true
+	}
+	if len(candLang) > 0 && len(localLang) > 0 {
+		overlap := false
+		for k := range candLang {
+			if localLang[k] {
+				overlap = true
+				break
+			}
+		}
+		if !overlap {
+			total *= 0.7
+		}
+	} else if len(candLang) > 0 {
+		if !(candLang["english"] || candLang["英文"]) {
+			total *= 0.7
+		}
+	}
+	return mathRound1(total)
+}
+
+// mathRound1 等价 Python round(x, 1)（银行家舍入，半数取偶）。
+func mathRound1(v float64) float64 {
+	return math.RoundToEven(v*10) / 10
+}

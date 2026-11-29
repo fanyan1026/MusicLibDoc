@@ -1,0 +1,37 @@
+# Build output
+/build/
+/dist/
+/MusicLibDoc
+/MusicLibDoc.exe
+/ldc.exe
+
+# fnOS packages and release archives
+*.fpk
+*.tar.gz
+*.zip
+
+# Local runtime data
+/data/
+/config.json
+/tracks.json
+/setup-code.txt
+/backups/
+*.log
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# WorkBuddy 项目本地数据（不属于发布源码）
+/.workbuddy/
+*.exe
+*.test
+*.out

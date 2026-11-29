@@ -1,0 +1,8 @@
+#!/bin/bash
+# 配置后：如向导里改了音乐目录则写回配置（由二进制自己改 config.json）
+BIN="${TRIM_APPDEST}/server/MusicLibDoc"
+MUSIC_DIR="${wizard_music_dir:-${music_dir:-}}"
+if [ -n "$MUSIC_DIR" ] && [ -x "$BIN" ]; then
+    "$BIN" --data-dir "$TRIM_PKGVAR" --set-music-dirs "$MUSIC_DIR" >/dev/null 2>&1
+fi
+exit 0

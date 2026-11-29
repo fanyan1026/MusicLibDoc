@@ -1,0 +1,197 @@
+package store
+
+// 曲库共享状态：所有读写都经由 dbRead/dbWrite，避免 map 并发访问。
+
+import (
+	"fmt"
+	"sync"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+var currentDB core.Obj
+
+// 曲库是全进程共享的一张 map，最多 3 个任务并发 + HTTP 请求同时在读。
+// Go 的 map 并发读写会直接 fatal（不是 recover 能兜住的 panic），所以所有
+// 读写都经过下面两把锁：读用 dbRead（回调里别持有节点引用），写用 dbWrite。
+var dbMu sync.RWMutex
+
+// ---------------- 数据访问 ----------------
+
+func loadDBShared() core.Obj {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if currentDB == nil {
+		currentDB = loadDB()
+	}
+	return currentDB
+}
+
+// ensureDBLocked 必须在持有 dbMu 写锁时调用。
+func ensureDBLocked() core.Obj {
+	if currentDB == nil {
+		currentDB = loadDB()
+	}
+	return currentDB
+}
+
+// dbRead 在读锁内访问曲库；回调里必须只用完即走，不能把 db 或其子 map 留到外面。
+func dbRead(fn func(db core.Obj)) {
+	dbMu.RLock()
+	if currentDB == nil {
+		dbMu.RUnlock()
+		dbMu.Lock()
+		_ = ensureDBLocked()
+		dbMu.Unlock()
+		dbMu.RLock()
+	}
+	db := currentDB
+	defer dbMu.RUnlock()
+	fn(db)
+}
+
+// cloneDBValue 深拷贝曲库中的可变容器。曲库记录里混着 Obj、[]interface{}、
+// []Obj、[]string 等类型，写盘失败时必须在内存里恢复成写前状态，不能只拷顶层 map。
+func cloneDBValue(v interface{}) interface{} {
+	switch x := v.(type) {
+	case core.Obj:
+		out := make(core.Obj, len(x))
+		for k, item := range x {
+			out[k] = cloneDBValue(item)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(x))
+		for i, item := range x {
+			out[i] = cloneDBValue(item)
+		}
+		return out
+	case []core.Obj:
+		out := make([]core.Obj, len(x))
+		for i, item := range x {
+			out[i] = cloneDBValue(item).(core.Obj)
+		}
+		return out
+	case []string:
+		out := make([]string, len(x))
+		copy(out, x)
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(x))
+		for k, item := range x {
+			out[k] = item
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func cloneDB(db core.Obj) core.Obj {
+	if db == nil {
+		return nil
+	}
+	return cloneDBValue(db).(core.Obj)
+}
+
+// dbWrite 在写锁内改曲库并落盘，返回落盘错误。后台任务可以忽略返回值（store
+// 层已记日志），但 HTTP 写接口必须把它返回给用户，不能出现「页面显示已保存、
+// 重启后数据丢失」。曲库处于损坏保护状态时直接拒绝，既不修改内存也不落盘。
+//
+// 写入采用「改副本 → 落盘 → 成功后再替换」：以前直接改 currentDB，落盘失败
+// 时内存已经变了、磁盘还是旧的，后续一次成功写库会把这次报错的改动一起带进
+// 磁盘，调用方还会把缓存刷新成“已保存”的假状态。
+func dbWrite(fn func(db core.Obj)) error {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	db := ensureDBLocked()
+	if dbCorrupt.Load() {
+		logf("ERROR", "曲库文件损坏保护中，已拒绝本次写库；请重新执行完整扫描后恢复")
+		return fmt.Errorf("曲库处于损坏保护状态，未写盘")
+	}
+	if v, ok := db["tracks"]; ok {
+		if _, good := v.(core.Obj); !good {
+			logf("ERROR", "曲库 tracks 字段结构异常，已拒绝写库（避免写入临时空 map 后静默丢失）")
+			return fmt.Errorf("曲库 tracks 字段结构异常，未写盘")
+		}
+	}
+	next := cloneDB(db)
+	// 补 tracks 必须补在副本上，不能先改 currentDB：否则后续落盘失败时，
+	// 内存里已经被塞进一个空 tracks，和注释承诺的“写盘失败保持旧库”不一致。
+	if _, ok := next["tracks"]; !ok {
+		next["tracks"] = core.Obj{}
+	}
+	fn(next)
+	if err := saveDBUnlocked(next); err != nil {
+		logf("ERROR", "写入曲库失败："+err.Error())
+		return err
+	}
+	currentDB = next
+	return nil
+}
+
+// UpdateTracks 只替换 tracks 一张表，供逐首保存使用。dbWrite 会深拷贝整库，
+// 6000 首批量保存时每首复制一遍所有曲目字段，CPU/内存放大明显；这里只浅拷贝
+// 顶层 map 和 tracks map，未修改的曲目记录仍共享只读，落盘失败时 currentDB
+// 不会被改动。fn 只能增删/替换 tracks 里的条目，不能原地修改已有记录。
+func UpdateTracks(fn func(tracks core.Obj)) error {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	db := ensureDBLocked()
+	if dbCorrupt.Load() {
+		logf("ERROR", "曲库文件损坏保护中，已拒绝本次写库；请重新执行完整扫描后恢复")
+		return fmt.Errorf("曲库处于损坏保护状态，未写盘")
+	}
+	tracks, ok := db["tracks"].(core.Obj)
+	if !ok {
+		if _, exists := db["tracks"]; exists {
+			logf("ERROR", "曲库 tracks 字段结构异常，已拒绝写库（避免写入临时空 map 后静默丢失）")
+			return fmt.Errorf("曲库 tracks 字段结构异常，未写盘")
+		}
+		tracks = core.Obj{}
+	}
+	nextTracks := make(core.Obj, len(tracks)+1)
+	for k, v := range tracks {
+		nextTracks[k] = v
+	}
+	fn(nextTracks)
+	next := make(core.Obj, len(db)+1)
+	for k, v := range db {
+		next[k] = v
+	}
+	next["tracks"] = nextTracks
+	if err := saveDBUnlocked(next); err != nil {
+		logf("ERROR", "写入曲库失败："+err.Error())
+		return err
+	}
+	currentDB = next
+	return nil
+}
+
+// ReplaceDBWithMerge 在锁内先让 merge 合并当前曲库中扫描期间产生的手工修改，
+// 再落盘并替换。merge 必须只写 next，不能把 cur 的 map 留到锁外。
+func ReplaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj)) error {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if db == nil {
+		return fmt.Errorf("新曲库为空，拒绝替换")
+	}
+	if _, ok := db["tracks"].(core.Obj); !ok {
+		return fmt.Errorf("新曲库 tracks 字段结构异常，拒绝替换")
+	}
+	if merge != nil && currentDB != nil {
+		merge(currentDB, db)
+	}
+	if err := saveDBUnlocked(db); err != nil {
+		return err
+	}
+	currentDB = db
+	dbCorrupt.Store(false)
+	return nil
+}
+
+// ReplaceDB 在锁内落盘并替换当前曲库，避免调用方直接触碰 currentDB/dbMu。
+// 这是「完整扫描重建」的恢复入口：允许写，成功后解除损坏保护。
+func ReplaceDB(db core.Obj) error {
+	return ReplaceDBWithMerge(db, nil)
+}

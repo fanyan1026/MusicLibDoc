@@ -1,0 +1,943 @@
+{
+ "similarity": [
+  {
+   "a": "[ti:光亮]\n[ar:周深]\n作词 : 张三\n作曲 : 李四\n[00:01.00]海上 一阵风吹起\n[00:05.00]白云 浪花 翻涌\n[00:09.50]我在 你的眼里\n[00:13.00]看见了 整个世界\n",
+   "b": "[00:01.00]海上 一阵风吹起\n[00:05.00]白云 浪花 翻涌\n[00:09.50]我在 你的眼里\n[00:13.20]看见了 另一个世界\n",
+   "expect": 0.92
+  },
+  {
+   "a": "[ti:光亮]\n[ar:周深]\n作词 : 张三\n作曲 : 李四\n[00:01.00]海上 一阵风吹起\n[00:05.00]白云 浪花 翻涌\n[00:09.50]我在 你的眼里\n[00:13.00]看见了 整个世界\n",
+   "b": "[00:01.00]完全不一样的歌词\n[00:05.00]一句都对不上\n[00:09.00]测试用例第三句\n[00:13.00]结束\n",
+   "expect": 0.0
+  },
+  {
+   "a": "[ti:光亮]\n[ar:周深]\n作词 : 张三\n作曲 : 李四\n[00:01.00]海上 一阵风吹起\n[00:05.00]白云 浪花 翻涌\n[00:09.50]我在 你的眼里\n[00:13.00]看见了 整个世界\n",
+   "b": "纯音乐，请欣赏",
+   "expect": 0.0
+  },
+  {
+   "a": "[ti:光亮]\n[ar:周深]\n作词 : 张三\n作曲 : 李四\n[00:01.00]海上 一阵风吹起\n[00:05.00]白云 浪花 翻涌\n[00:09.50]我在 你的眼里\n[00:13.00]看见了 整个世界\n",
+   "b": "[00:01.00]作曲 : 某人\n[00:02.00]编曲 : 某人\n[00:03.00]制作人 : 某人\n",
+   "expect": 0.0
+  },
+  {
+   "a": "纯音乐，请欣赏",
+   "b": "[00:01.00]作曲 : 某人\n[00:02.00]编曲 : 某人\n[00:03.00]制作人 : 某人\n",
+   "expect": 0.0
+  },
+  {
+   "a": "[00:01.00]We were both young when I first saw you\n[00:05.00]I close my eyes and the flashback starts\n[00:09.00]I'm standing there on a balcony in summer air\n",
+   "b": "[00:01.00]we were both young when i first saw you\n[00:05.00]I close my eyes and the flashback starts\n",
+   "expect": 1.0
+  },
+  {
+   "a": "[ti:光亮]\n[ar:周深]\n作词 : 张三\n作曲 : 李四\n[00:01.00]海上 一阵风吹起\n[00:05.00]白云 浪花 翻涌\n[00:09.50]我在 你的眼里\n[00:13.00]看见了 整个世界\n",
+   "b": "[ti:光亮]\n[ar:周深]\n作词 : 张三\n作曲 : 李四\n[00:01.00]海上 一阵风吹起\n[00:05.00]白云 浪花 翻涌\n[00:09.50]我在 你的眼里\n[00:13.00]看见了 整个世界\n",
+   "expect": 1.0
+  }
+ ],
+ "sim": [
+  {
+   "a": "周深",
+   "b": "周深",
+   "expect": 1.0,
+   "title": 1.0
+  },
+  {
+   "a": "周深 / 费玉清",
+   "b": "周深",
+   "expect": 0.571429,
+   "title": 0.742857
+  },
+  {
+   "a": "光亮",
+   "b": "光亮 (Live)",
+   "expect": 0.5,
+   "title": 0.6
+  },
+  {
+   "a": "The Days",
+   "b": "The Days (Extended Mix)",
+   "expect": 0.56,
+   "title": 0.6
+  },
+  {
+   "a": "周杰伦 feat. 方文山",
+   "b": "周杰伦",
+   "expect": 0.461538,
+   "title": 0.676923
+  }
+ ],
+ "score": [
+  {
+   "cand": {
+    "source": "网易云",
+    "id": "1",
+    "title": "光亮",
+    "artist": "周深",
+    "album": "光亮",
+    "duration": 259.0
+   },
+   "expect": 98.5,
+   "track": {
+    "id": "t1",
+    "name": "01 光亮.flac",
+    "title": "光亮",
+    "artist": "周深",
+    "duration": 260.0,
+    "album": "光亮"
+   }
+  },
+  {
+   "cand": {
+    "source": "QQ音乐",
+    "id": "2",
+    "title": "光亮 (Live)",
+    "artist": "周深",
+    "album": "",
+    "duration": 300.0
+   },
+   "expect": 60.0,
+   "track": {
+    "id": "t1",
+    "name": "01 光亮.flac",
+    "title": "光亮",
+    "artist": "周深",
+    "duration": 260.0,
+    "album": "光亮"
+   }
+  },
+  {
+   "cand": {
+    "source": "LRCLIB",
+    "id": "3",
+    "title": "Bright Light (Mandarin)",
+    "artist": "Zhou Shen",
+    "album": "",
+    "duration": 0.0
+   },
+   "expect": 7.6,
+   "track": {
+    "id": "t1",
+    "name": "01 光亮.flac",
+    "title": "光亮",
+    "artist": "周深",
+    "duration": 260.0,
+    "album": "光亮"
+   }
+  },
+  {
+   "cand": {
+    "source": "网易云",
+    "id": "4",
+    "title": "光亮",
+    "artist": "陈楚生",
+    "album": "",
+    "duration": 250.0
+   },
+   "expect": 58.0,
+   "track": {
+    "id": "t1",
+    "name": "01 光亮.flac",
+    "title": "光亮",
+    "artist": "周深",
+    "duration": 260.0,
+    "album": "光亮"
+   }
+  }
+ ],
+ "album_key": [
+  {
+   "name": "叶惠美 (2003)",
+   "key": "叶惠美",
+   "clean": "叶惠美"
+  },
+  {
+   "name": "范特西 [FLAC]",
+   "key": "范特西",
+   "clean": "范特西"
+  },
+  {
+   "name": "2005 - 十一月的萧邦",
+   "key": "11月的萧邦",
+   "clean": "十一月的萧邦"
+  },
+  {
+   "name": "十一月的肖邦",
+   "key": "11月的肖邦",
+   "clean": "十一月的肖邦"
+  },
+  {
+   "name": "七里香 2004 首版",
+   "key": "七里香",
+   "clean": "七里香"
+  },
+  {
+   "name": "专辑 (2003) [FLAC] 320K",
+   "key": "专辑",
+   "clean": "专辑"
+  },
+  {
+   "name": "F.I.R.同名专辑",
+   "key": "fir同名专辑",
+   "clean": "F.I.R.同名专辑"
+  },
+  {
+   "name": "十一月的萧邦 (Deluxe Edition)",
+   "key": "11月的萧邦",
+   "clean": "十一月的萧邦"
+  },
+  {
+   "name": "2003年 叶惠美 [320K]",
+   "key": "叶惠美",
+   "clean": "叶惠美"
+  }
+ ],
+ "clean": [
+  {
+   "name": "叶惠美 (2003)",
+   "clean": "叶惠美"
+  },
+  {
+   "name": "范特西 [FLAC]",
+   "clean": "范特西"
+  },
+  {
+   "name": "2005 - 十一月的萧邦",
+   "clean": "十一月的萧邦"
+  },
+  {
+   "name": "十一月的肖邦",
+   "clean": "十一月的肖邦"
+  },
+  {
+   "name": "七里香 2004 首版",
+   "clean": "七里香"
+  },
+  {
+   "name": "专辑 (2003) [FLAC] 320K",
+   "clean": "专辑"
+  },
+  {
+   "name": "F.I.R.同名专辑",
+   "clean": "F.I.R.同名专辑"
+  },
+  {
+   "name": "十一月的萧邦 (Deluxe Edition)",
+   "clean": "十一月的萧邦"
+  },
+  {
+   "name": "2003年 叶惠美 [320K]",
+   "clean": "叶惠美"
+  }
+ ],
+ "overlap": [
+  {
+   "local": [
+    "光亮",
+    "化身孤岛的鲸",
+    "起风了",
+    "大鱼"
+   ],
+   "remote": [
+    "光亮",
+    "化身孤岛的鲸",
+    "起风了"
+   ],
+   "hit": 3,
+   "loc_rate": 0.75,
+   "rem_rate": 1.0
+  }
+ ],
+ "slot_map": [
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "01",
+     "duration": 260.0
+    },
+    {
+     "id": "b",
+     "title": "化身孤岛的鲸",
+     "track_no": "02",
+     "duration": 241.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "03",
+     "duration": 199.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "map": {
+    "a": 1,
+    "b": 2,
+    "c": 3
+   },
+   "kind": "strong",
+   "how": {
+    "a": "strong",
+    "b": "strong",
+    "c": "strong"
+   }
+  },
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "03",
+     "duration": 260.0
+    },
+    {
+     "id": "b",
+     "title": "化身孤岛的鲸",
+     "track_no": "01",
+     "duration": 240.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "02",
+     "duration": 200.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "map": {
+    "b": 2,
+    "c": 3,
+    "a": 1
+   },
+   "kind": "weak",
+   "how": {
+    "b": "strong",
+    "c": "strong",
+    "a": "weak"
+   }
+  },
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "01",
+     "duration": 260.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "02",
+     "duration": 200.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "map": {
+    "a": 1,
+    "c": 3
+   },
+   "kind": "strong",
+   "how": {
+    "a": "strong",
+    "c": "strong"
+   }
+  },
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "01",
+     "duration": 260.0
+    },
+    {
+     "id": "b",
+     "title": "化身孤岛的鲸",
+     "track_no": "02",
+     "duration": 240.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "03",
+     "duration": 200.0
+    },
+    {
+     "id": "d",
+     "title": "大鱼",
+     "track_no": "04",
+     "duration": 300.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "map": {
+    "a": 1,
+    "b": 2,
+    "c": 3
+   },
+   "kind": "weak",
+   "how": {
+    "a": "strong",
+    "b": "strong",
+    "c": "strong"
+   }
+  },
+  {
+   "tracks": [
+    {
+     "id": "x",
+     "title": "The Days",
+     "track_no": "01",
+     "duration": 240.0
+    },
+    {
+     "id": "y",
+     "title": "The Days (Extended Mix)",
+     "track_no": "02",
+     "duration": 300.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "03",
+     "duration": 200.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "The Days",
+     "The Days (Extended Mix)",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "21",
+      "name": "The Days",
+      "duration": 240.0
+     },
+     {
+      "id": "22",
+      "name": "The Days (Extended Mix)",
+      "duration": 300.0
+     },
+     {
+      "id": "23",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "map": {
+    "x": 1,
+    "y": 2,
+    "c": 3
+   },
+   "kind": "strong",
+   "how": {
+    "x": "strong",
+    "y": "strong",
+    "c": "strong"
+   }
+  },
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "01",
+     "duration": 300.0
+    },
+    {
+     "id": "b",
+     "title": "化身孤岛的鲸",
+     "track_no": "02",
+     "duration": 240.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "03",
+     "duration": 200.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "map": {
+    "a": 1,
+    "b": 2,
+    "c": 3
+   },
+   "kind": "strong",
+   "how": {
+    "a": "strong",
+    "b": "strong",
+    "c": "strong"
+   }
+  }
+ ],
+ "version_fit": [
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "01",
+     "duration": 260.0
+    },
+    {
+     "id": "b",
+     "title": "化身孤岛的鲸",
+     "track_no": "02",
+     "duration": 241.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "03",
+     "duration": 199.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "kind": "exact",
+   "mapped": 3,
+   "order_ok": true,
+   "prefix": 3,
+   "dur_ok": true,
+   "ratio": 1.0
+  },
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "03",
+     "duration": 260.0
+    },
+    {
+     "id": "b",
+     "title": "化身孤岛的鲸",
+     "track_no": "01",
+     "duration": 240.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "02",
+     "duration": 200.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "kind": "diff",
+   "mapped": 3,
+   "order_ok": false,
+   "prefix": 0,
+   "dur_ok": true,
+   "ratio": 1.0
+  },
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "01",
+     "duration": 260.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "02",
+     "duration": 200.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "kind": "subset",
+   "mapped": 2,
+   "order_ok": true,
+   "prefix": 1,
+   "dur_ok": true,
+   "ratio": 1.0
+  },
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "01",
+     "duration": 260.0
+    },
+    {
+     "id": "b",
+     "title": "化身孤岛的鲸",
+     "track_no": "02",
+     "duration": 240.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "03",
+     "duration": 200.0
+    },
+    {
+     "id": "d",
+     "title": "大鱼",
+     "track_no": "04",
+     "duration": 300.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "kind": "extra",
+   "mapped": 3,
+   "order_ok": true,
+   "prefix": 3,
+   "dur_ok": true,
+   "ratio": 0.75
+  },
+  {
+   "tracks": [
+    {
+     "id": "x",
+     "title": "The Days",
+     "track_no": "01",
+     "duration": 240.0
+    },
+    {
+     "id": "y",
+     "title": "The Days (Extended Mix)",
+     "track_no": "02",
+     "duration": 300.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "03",
+     "duration": 200.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "The Days",
+     "The Days (Extended Mix)",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "21",
+      "name": "The Days",
+      "duration": 240.0
+     },
+     {
+      "id": "22",
+      "name": "The Days (Extended Mix)",
+      "duration": 300.0
+     },
+     {
+      "id": "23",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "kind": "exact",
+   "mapped": 3,
+   "order_ok": true,
+   "prefix": 3,
+   "dur_ok": true,
+   "ratio": 1.0
+  },
+  {
+   "tracks": [
+    {
+     "id": "a",
+     "title": "光亮",
+     "track_no": "01",
+     "duration": 300.0
+    },
+    {
+     "id": "b",
+     "title": "化身孤岛的鲸",
+     "track_no": "02",
+     "duration": 240.0
+    },
+    {
+     "id": "c",
+     "title": "起风了",
+     "track_no": "03",
+     "duration": 200.0
+    }
+   ],
+   "meta": {
+    "songs": [
+     "光亮",
+     "化身孤岛的鲸",
+     "起风了"
+    ],
+    "songs_meta": [
+     {
+      "id": "11",
+      "name": "光亮",
+      "duration": 260.0
+     },
+     {
+      "id": "12",
+      "name": "化身孤岛的鲸",
+      "duration": 240.0
+     },
+     {
+      "id": "13",
+      "name": "起风了",
+      "duration": 200.0
+     }
+    ]
+   },
+   "kind": "dur",
+   "mapped": 3,
+   "order_ok": true,
+   "prefix": 3,
+   "dur_ok": false,
+   "ratio": 1.0
+  }
+ ],
+ "body_mentions": [
+  {
+   "text": "[ti:光亮]\n[ar:周深]\n作词 : 张三\n作曲 : 李四\n[00:01.00]海上 一阵风吹起\n[00:05.00]白云 浪花 翻涌\n[00:09.50]我在 你的眼里\n[00:13.00]看见了 整个世界\n",
+   "word": "光亮",
+   "expect": false
+  },
+  {
+   "text": "[ti:光亮]\n[ar:周深]\n作词 : 张三\n作曲 : 李四\n[00:01.00]海上 一阵风吹起\n[00:05.00]白云 浪花 翻涌\n[00:09.50]我在 你的眼里\n[00:13.00]看见了 整个世界\n",
+   "word": "周深",
+   "expect": false
+  },
+  {
+   "text": "[00:01.00]完全不一样的歌词\n[00:05.00]一句都对不上\n[00:09.00]测试用例第三句\n[00:13.00]结束\n",
+   "word": "光亮",
+   "expect": false
+  }
+ ],
+ "song_key": [
+  {
+   "title": "光亮",
+   "expect": "光亮"
+  },
+  {
+   "title": "光亮 (Live)",
+   "expect": "光亮"
+  },
+  {
+   "title": "Girlfriend [The Submarines' Time Warp '66 Mix]",
+   "expect": "girlfriend"
+  },
+  {
+   "title": "光亮（Acoustic Version）",
+   "expect": "光亮"
+  }
+ ]
+}
