@@ -130,7 +130,7 @@ GitHub Actions 会运行测试、构建 Linux amd64/arm64 与 Windows 二进制�
 
 ## 维护者
 
-- 开发者 / 发布者：[fanyan1026](https://github.com/fanyan1026)
+- 开发者 / 发布者：[fanyan1026](https://github.com/fanyan1026/MusicLibDoc)
 - 项目仓库：[fanyan1026/MusicLibDoc](https://github.com/fanyan1026/MusicLibDoc)
 
 ## License
