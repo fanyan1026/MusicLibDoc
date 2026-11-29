@@ -412,15 +412,3 @@ func lyricFingerprint(text string) string {
 func songKey(title string) string {
 	return normKey(stripVersionSuffix(stripTrackPrefix(toSimplified(title))))
 }
-
-func uniqueNames(names []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, n := range names {
-		if !seen[n] {
-			seen[n] = true
-			out = append(out, n)
-		}
-	}
-	return out
-}

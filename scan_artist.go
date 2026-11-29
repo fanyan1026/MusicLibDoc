@@ -41,18 +41,8 @@ func parseArtist(raw string) ArtistInfo {
 		main = "其他"
 	}
 	feat := []string{}
-	for _, p := range parts {
-		if len(feat) == 0 {
-			continue
-		}
-		feat = append(feat, p)
-	}
-	// 上面这段按 parts[1:] 取 feat
 	if len(parts) > 1 {
-		feat = []string{}
-		for _, p := range parts[1:] {
-			feat = append(feat, p)
-		}
+		feat = append(feat, parts[1:]...)
 	}
 	for _, chunk := range featCutRe.Split(rest, -1) {
 		for _, p := range artistSepRe.Split(chunk, -1) {

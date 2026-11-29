@@ -192,7 +192,7 @@ func applyManual(rec Obj, manual, recManual Obj) Obj {
 	if manual == nil {
 		manual = recManual
 	}
-	if manual == nil || len(manual) == 0 {
+	if len(manual) == 0 {
 		return rec
 	}
 	m := Obj{}

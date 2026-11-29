@@ -12,12 +12,11 @@ import (
 )
 
 var (
-	vKeepRe     = regexp.MustCompile(`[\x{4e00}-\x{9fff}0-9a-zA-Z]+`)
-	vNoiseRe    = regexp.MustCompile(`(?i)^[（(【\[]?(纯音乐|暂无歌词|instrumental|no lyrics)[)）】\]]?$`)
-	vInstrRe    = regexp.MustCompile(`(?i)纯音乐|暂无歌词|无歌词|没有填词|没填词|请欣赏|請欣賞|instrumental|no ?lyrics`)
-	vBracketRe  = regexp.MustCompile(`[（(\[【][^）)\]】]*[）)\]】]`)
-	vTimeTagRe  = regexp.MustCompile(`\[[^\]]*\]`)
-	infoCodesPy = map[string]bool{"instrumental": true}
+	vKeepRe    = regexp.MustCompile(`[\x{4e00}-\x{9fff}0-9a-zA-Z]+`)
+	vNoiseRe   = regexp.MustCompile(`(?i)^[（(【\[]?(纯音乐|暂无歌词|instrumental|no lyrics)[)）】\]]?$`)
+	vInstrRe   = regexp.MustCompile(`(?i)纯音乐|暂无歌词|无歌词|没有填词|没填词|请欣赏|請欣賞|instrumental|no ?lyrics`)
+	vBracketRe = regexp.MustCompile(`[（(\[【][^）)\]】]*[）)\]】]`)
+	vTimeTagRe = regexp.MustCompile(`\[[^\]]*\]`)
 )
 
 // verifySongKey 等价 verify._song_key：去掉 (Taylor's Version) 这类括注再归一。
@@ -27,18 +26,6 @@ func verifySongKey(title string) string {
 		return k
 	}
 	return normKey(title)
-}
-
-// verifyBodyLines 取正文（去抬头、时间轴、空行）。
-func verifyBodyLines(text string) []string {
-	p := parseText(text)
-	var out []string
-	for _, e := range p.Entries {
-		if t := strings.TrimSpace(e.Text); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 // verifyBodyText 把 LRC 或纯正文统一成「一句一行」。

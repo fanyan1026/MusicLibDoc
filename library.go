@@ -3,8 +3,6 @@ package main
 // 曲库视图：歌手 → 专辑 → 曲目。字段名与前端 app.js 完全对齐。
 
 import (
-	"crypto/sha1"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"sort"
@@ -584,9 +582,4 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 		orphView = append(orphView, Obj{"path": p, "name": filepath.Base(p)})
 	}
 	return Obj{"artists": artists, "albums": albums, "orphans": orphView, "orphan_count": len(orphans)}
-}
-
-func sha1Hex(s string) string {
-	h := sha1.Sum([]byte(s))
-	return hex.EncodeToString(h[:])
 }

@@ -5,8 +5,6 @@ package main
 
 import "github.com/fanyan1026/MusicLibDoc/internal/store"
 
-type libraryCacheT = store.LibraryCacheT
-
 var libraryCache = store.LibraryCache()
 
 func init() {

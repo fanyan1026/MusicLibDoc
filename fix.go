@@ -338,10 +338,6 @@ func actFixLrcMeta(track Obj, issue Obj, dryRun bool, backupDir string) (string,
 	return fmt.Sprintf("已同步 LRC 抬头：ti=%s ar=%s al=%s", str(track["title"]), str(track["artist"]), str(track["album"])), nil
 }
 
-func saveLyric(track Obj, text string, dryRun bool, backupDir string) (string, int, error) {
-	return saveLyricWithOptions(track, text, dryRun, backupDir, defaultLyricOptions())
-}
-
 func saveLyricWithOptions(track Obj, text string, dryRun bool, backupDir string, opt LyricWriteOptions) (string, int, error) {
 	text = finalizeLyricText(track, text, opt)
 	if !parseText(text).HasTimeline {
@@ -712,16 +708,6 @@ func updateMp3Tags(path string, updates map[string]string, lyrics *string, clear
 	}
 	dropLyric := lyrics != nil || clearLyricLike
 	return rewriteMP3(path, texts, lyrics, dropLyric, cover)
-}
-
-type fixResult struct {
-	Action  string
-	OK      bool
-	Message string
-}
-
-func runAction(track Obj, action string, issue Obj, dryRun bool, backupDir string) (string, error) {
-	return runActionWithOptions(track, action, issue, dryRun, backupDir, defaultLyricOptions())
 }
 
 func runActionWithOptions(track Obj, action string, issue Obj, dryRun bool, backupDir string, opt LyricWriteOptions) (string, error) {

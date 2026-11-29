@@ -677,15 +677,13 @@ func handler() http.Handler {
 			}
 		}
 		parsed := parseText(text)
-		var lines []interface{}
 		var plain []interface{}
 		for _, e := range parsed.Entries {
-			lines = append(lines, Obj{"t": e.Start, "text": e.Text})
 			plain = append(plain, Obj{"t": e.Start, "text": e.Text})
 		}
 		// 双语交错：同一时间戳的两行并成一条（英文在上、中文在下）
 		merged := mergeSameTimeForPlay(parsed.Entries)
-		lines = merged
+		lines := merged
 		meta := Obj{}
 		for k, v := range parsed.Meta {
 			meta[k] = v

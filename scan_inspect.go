@@ -450,8 +450,7 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 		}
 		audioStem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		if lrcPath != "" {
-			lrcStem := strings.TrimSuffix(filepath.Base(lrcPath), filepath.Ext(path))
-			lrcStem = strings.TrimSuffix(filepath.Base(lrcPath), ".lrc")
+			lrcStem := strings.TrimSuffix(filepath.Base(lrcPath), ".lrc")
 			allowed := []string{expected, title, stemClean, audioStem, stripTrackPrefix(audioStem)}
 			ok := false
 			for _, x := range allowed {

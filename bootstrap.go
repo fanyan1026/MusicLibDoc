@@ -22,9 +22,7 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 		src = setMusicDirs
 		dirs = nil
 	} else {
-		for _, d := range musicDirs(cfg) {
-			dirs = append(dirs, d)
-		}
+		dirs = append(dirs, musicDirs(cfg)...)
 	}
 	for _, part := range strings.FieldsFunc(src, func(r rune) bool { return r == '\n' || r == '\r' || r == ';' }) {
 		p := strings.TrimSpace(part)
