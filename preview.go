@@ -9,13 +9,8 @@ import (
 	"sync"
 )
 
-func previewAlbumDownload(albumID string, forceAll bool) (Obj, error) {
-	return previewAlbumDownloadWithCfg(loadConfig(), albumID, forceAll)
-}
-
-// previewAlbumDownloadWithCfg 与 previewAlbumDownload 相同，但允许传入带任务
-// context 的 cfg：任务化后，逐首检索平台歌词的网络请求必须绑定任务的 ctx，
-// 取消任务时才能中断在途请求，而不是后台继续跑完。
+// previewAlbumDownloadWithCfg 生成整张专辑的下载差异预览。cfg 可携带带任务
+// context 的配置：逐首检索平台歌词时绑定任务 ctx，取消任务能中断在途请求。
 func previewAlbumDownloadWithCfg(cfg Obj, albumID string, forceAll bool) (Obj, error) {
 	if strings.TrimSpace(albumID) == "" {
 		return nil, errors.New("缺少 album_id")

@@ -207,9 +207,3 @@ func suggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 		"groups":    suggestions,
 	}
 }
-
-// suggestOnlineArtistAliases 是同步包装，保留给非 HTTP 调用方（如测试）。
-// HTTP 接口走 startArtistAliases 后台任务，避免网关超时。
-func suggestOnlineArtistAliases() Obj {
-	return suggestOnlineArtistAliasesWithCfg(loadConfig(), context.Background())
-}
