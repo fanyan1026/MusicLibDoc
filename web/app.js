@@ -218,13 +218,24 @@ async function loadStatus() {
   renderJobList(d.running, d.queued);
   // 刷新页面后要从 status 快照里恢复进行中的任务：d.job 只是当前选中项，
   // 真正跑着的任务在 d.running 列表里，漏掉它会导致进度条不再自动跟进。
+  // 去重后逐个恢复：刷新时可能有多个任务并发（扫描 + 候选检索等），
+  // 以前只跟随一个，其余任务虽在后台正常完成，但进度条和完成提示都看不到。
+  const seen = new Set();
   const live = [d.job, ...(d.running || []), ...(d.queued || [])]
-    .filter(j => j && ["running", "cancelling", "queued"].includes(j.status));
+    .filter(j => {
+      if (!j || !j.id || !["running", "cancelling", "queued"].includes(j.status)) return false;
+      if (seen.has(j.id)) return false;   // d.job 可能与 running 里的项重复
+      seen.add(j.id);
+      return true;
+    });
   if (live.length) {
     $("#jobbar").classList.remove("hidden");
     $("#jobbarSlot").classList.remove("hidden");
-    const j = live.find(x => ["running", "cancelling"].includes(x.status)) || live[0];
-    watchJob(j, true);
+    // 优先展示正在运行的那个；watchJob 内部用 S.jobWatchers 支持多个并存。
+    const ordered = [...live].sort((a, b) =>
+      (["running", "cancelling"].includes(b.status) ? 1 : 0) -
+      (["running", "cancelling"].includes(a.status) ? 1 : 0));
+    ordered.forEach(j => watchJob(j, true));
   }
 }
 
@@ -3043,6 +3054,10 @@ async function openDrawer(tab) {
   $("#cfgTrustedProxies").value = (c.trusted_proxies || []).join("\n");
   $("#cfgRenameAudio").checked = !!c.rename_audio_with_lrc;
   $("#cfgTagWrite").checked = !!c.tag_write;
+  // 这三项默认是 true，用 !==false 兼容缺少字段的老配置。
+  $("#cfgAutoBackup").checked = c.auto_backup !== false;
+  $("#cfgSkipHidden").checked = c.skip_hidden !== false;
+  $("#cfgWriteInstLrc").checked = c.write_instrumental_lrc !== false;
   const a = c.auto_scrape || {};
   $("#cfgAutoEnabled").checked = !!a.enabled;
   $("#cfgAutoInterval").value = a.interval_minutes || 60;
@@ -3346,6 +3361,9 @@ async function saveConfig() {
     trusted_proxies: $("#cfgTrustedProxies").value.split("\n").map(s => s.trim()).filter(Boolean),
     rename_audio_with_lrc: $("#cfgRenameAudio").checked,
     tag_write: $("#cfgTagWrite").checked,
+    auto_backup: $("#cfgAutoBackup").checked,
+    skip_hidden: $("#cfgSkipHidden").checked,
+    write_instrumental_lrc: $("#cfgWriteInstLrc").checked,
     auto_scrape: {
       enabled: $("#cfgAutoEnabled").checked,
       interval_minutes: Number($("#cfgAutoInterval").value) || 60,

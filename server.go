@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.2.40"
+const VERSION = "2.2.41"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
@@ -786,7 +786,14 @@ func handler() http.Handler {
 			if finalCv == "" {
 				finalCv = "(EMPTY — 这就是问题！)"
 			}
-			fmt.Fprintf(w, "ALBUM %s  single=%v top=%v\n", aid[:8], single, top)
+			// ID 通常是 hash，但诊断接口要对任何数据都安全：短 ID/非 ASCII 时
+			// 直接切片会 panic 或切出半个 UTF-8 字符，用 rune 安全截断。
+			shortID := aid
+			rs := []rune(aid)
+			if len(rs) > 8 {
+				shortID = string(rs[:8])
+			}
+			fmt.Fprintf(w, "ALBUM %s  single=%v top=%v\n", shortID, single, top)
 			fmt.Fprintf(w, "  dir      = %s\n", dir)
 			fmt.Fprintf(w, "  findCover= %s\n", findCv)
 			fmt.Fprintf(w, "  embedded = %s\n", embCv)

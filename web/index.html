@@ -316,6 +316,9 @@
               <div class="checks">
                 <label class="switch-inline" title="只检查、不落盘：修复与写入内嵌都只出结果不写文件；取消勾选才会真正改写（都有备份）"><input type="checkbox" id="dryRun"> 仅预检不写入</label>
                 <label class="switch-inline" title="刮削元数据（专辑/演唱者标签、内嵌封面）时是否把结果写回音频文件；默认关闭，保持存量行为；开启后全自动/批量刮削会真正改写音频"><input type="checkbox" id="cfgTagWrite"> 刮削时写入音频标签 / 封面</label>
+                <label class="switch-inline" title="修复/写入歌词前先把原文件备份到应用数据目录；默认开启，出问题可回滚。关闭则不再产生备份"><input type="checkbox" id="cfgAutoBackup"> 改写前自动备份</label>
+                <label class="switch-inline" title="扫描时跳过以点号开头的隐藏文件/目录；默认开启。关闭后隐藏曲目也会被纳入曲库"><input type="checkbox" id="cfgSkipHidden"> 跳过隐藏文件</label>
+                <label class="switch-inline" title="标记为纯音乐时自动写一个占位 .lrc；默认开启，这样纯音乐不再被算作缺歌词。关闭则只打标记、不生成歌词文件"><input type="checkbox" id="cfgWriteInstLrc"> 纯音乐写占位歌词</label>
                 <label class="switch-inline" title="一键修复歌词、批量修复时如何处理繁简：不转换 / 繁体转简体 / 简体转繁体">
                   简繁
                   <select id="zhMode" class="sel-mini">
