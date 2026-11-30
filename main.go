@@ -74,6 +74,9 @@ func main() {
 		os.Setenv("TRIM_PKGVAR", *dataDirFlag)
 	}
 	initPaths()
+	// 缩略图算法/尺寸版本变化时清掉上一版留下的 hex 命名缩略图，
+	// embedded-*.jpg 等内嵌封面文件不受影响。
+	coverThumbGC()
 
 	if !applyMusicDirFlags(*addMusicDir, *setMusicDirs, *serve) {
 		return

@@ -148,3 +148,6 @@ func LogFile() string    { return logFile }
 func ConfigFile() string { return configFile }
 func DBFile() string     { return dbFile }
 func BackupRoot() string { return backupRoot }
+
+// InitPathsForTest 让跨包测试可以把数据目录指向临时目录；生产代码不调用。
+func InitPathsForTest() { initPaths() }

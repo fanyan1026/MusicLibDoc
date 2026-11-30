@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"image"
+	stdDraw "image/draw"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
@@ -22,17 +23,16 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	xdraw "golang.org/x/image/draw"
 	// coverExts 声明支持 .webp，但标准库只有 jpeg/png/gif，webp 解码需在这里注册，
 	// 否则 webp 封面的 DecodeConfig/Decode 都会失败，只能回退发送原图。
 	_ "golang.org/x/image/webp"
-	// 缩放直接落到 240px 目标画布，避免按源图尺寸分配 RGBA 中间层。
-	xdraw "golang.org/x/image/draw"
 )
 
 const (
 	coverThumbWidth     = 240
 	coverMaxSourceBytes = 25 << 20
-	// 尺寸/算法调整时改这个版本号，旧缩略图自然失效，无需手工清理 data/covers。
+	// 尺寸/算法调整时改这个版本号：旧缩略图自然失效，coverThumbGC 按标记清理磁盘。
 	// v3：缩放从「全尺寸 RGBA 中间层 + 盒式采样」改为 ApproxBiLinear 直缩，
 	// 输出像素会有细微差异，因此必须换版本号让旧文件重新生成。
 	coverThumbVersion = "v3-240"
@@ -41,7 +41,7 @@ const (
 var (
 	coverGenMu  sync.Mutex
 	coverGenKey = map[string]*coverLockEntry{}
-	// 大图解码峰值内存高（一张 3000px 图解码成 RGBA 约 36MB），限制同时解码数量。
+	// 大图解码峰值内存高（一张 4000px 图解码成 RGBA 约 64MB），限制同时解码数量。
 	coverDecodeSem = make(chan struct{}, 2)
 )
 
@@ -88,7 +88,39 @@ func coverGenUnlock(e *coverLockEntry) {
 	coverGenMu.Unlock()
 }
 
+// coverThumbGC 在版本标记变化时清理旧缩略图：只删 32 位 hex 命名的 .jpg（缩略图），
+// embedded-*.jpg 等内嵌封面落地文件不受影响。只在启动时（main 里 initPaths 之后）
+// 调用一次；版本标记一致时只是一次小文件读取，后续不会重复删。
+func coverThumbGC() {
+	dir := filepath.Join(store.DataDir(), "covers")
+	marker := filepath.Join(dir, ".thumb-version")
+	if b, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(b)) == coverThumbVersion {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, ent := range ents {
+		name := ent.Name()
+		if ent.IsDir() || len(name) != 36 || !strings.HasSuffix(name, ".jpg") {
+			continue
+		}
+		stem := name[:32]
+		if _, err := hex.DecodeString(stem); err != nil {
+			continue // 非 hex 文件名（如 embedded-xxx.jpg）一律不动
+		}
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+	_ = os.WriteFile(marker, []byte(coverThumbVersion), 0o644)
+}
+
 // finishCoverThumb 从源图生成 240px 宽的 JPEG 缩略图，失败返回 false（调用方发原图）。
+// 直接把解码结果缩到 240px 画布，不再按源图全尺寸分配 image.RGBA——
+// 4000x4000 的 RGBA 约 64MB，sem=2 时是主要的内存峰值来源。
 func finishCoverThumb(src, dst string) bool {
 	if st, err := os.Stat(src); err != nil || st.Size() > coverMaxSourceBytes {
 		return false
@@ -119,8 +151,7 @@ func finishCoverThumb(src, dst string) bool {
 		return false
 	}
 	b := img.Bounds()
-	// 畸形图片可能解出 0 宽/0 高，下面按 Dx() 做除法会 panic，
-	// 而 panic 会让 serveCover 里持有的生成锁漏掉 Unlock。
+	// 畸形图片可能让 DecodeConfig 与 Decode 结果不一致，这里再挡一次除零。
 	if b.Dx() <= 0 || b.Dy() <= 0 {
 		return false
 	}
@@ -129,12 +160,12 @@ func finishCoverThumb(src, dst string) bool {
 	if dsth < 1 {
 		dsth = 1
 	}
-	// 直接缩到 240px 画布，不再为源图单独分配全尺寸 RGBA 中间层。
-	// 旧写法 image.NewRGBA(b) 对 4000×4000 封面色要 64MB，解码并发 2 时峰值近 300MB；
-	// ApproxBiLinear 在缩小倍数大于 1 时同样按源像素足迹做加权平均，
-	// 观感与原来的盒式采样基本一致，但只有目标画布这一块内存。
+	// ApproxBiLinear 降采样只取 4 邻域，时间复杂度不随源图像素增长；
+	// 之前手写盒式平均虽更精细，但要先把整张图 draw 成 RGBA（64MB+），
+	// 240px 最终显示 120px 的场景下这点质量差异看不出来。
 	thumb := image.NewRGBA(image.Rect(0, 0, dstw, dsth))
-	xdraw.ApproxBiLinear.Scale(thumb, thumb.Rect, img, b, xdraw.Src, nil)
+	xdraw.ApproxBiLinear.Scale(thumb, thumb.Bounds(), img, b, stdDraw.Src, nil)
+
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, thumb, &jpeg.Options{Quality: 80}); err != nil {
 		return false
@@ -155,7 +186,6 @@ func finishCoverThumb(src, dst string) bool {
 
 // serveCover 返回封面：优先自有缩略图（磁盘缓存），失败回落到原图。
 func serveCover(w http.ResponseWriter, r *http.Request, src string) {
-	coverThumbGC()
 	dst := coverThumbPath(src)
 	if st, err := os.Stat(dst); err == nil && st.Size() > 0 {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
@@ -163,71 +193,23 @@ func serveCover(w http.ResponseWriter, r *http.Request, src string) {
 		return
 	}
 	e := coverGenLock(dst)
-	// 闭包 + defer 释放：finishCoverThumb 若因畸形图 panic，旧写法会漏掉
-	// Unlock，该封面路径的后续请求会永久阻塞（goroutine 泄漏）。
+	// 闭包 + defer 保证即使 finishCoverThumb 里出现 panic（畸形图、越界等），
+	// 锁也会被释放，否则同一封面的后续请求会永久卡住。
 	done := func() bool {
 		e.mu.Lock()
-		defer e.mu.Unlock()
+		defer coverGenUnlock(e)
 		if st, err := os.Stat(dst); err == nil && st.Size() > 0 {
 			return true
 		}
 		return finishCoverThumb(src, dst)
 	}()
-	coverGenUnlock(e)
 	if done {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		http.ServeFile(w, r, dst)
 		return
 	}
-	// 回退发原图时不能给长缓存：并发槽满（coverDecodeSem）会走这里，
-	// 若也设 86400，浏览器会把 1~3MB 原图缓存一天，缩略图后来生成也不会再请求。
+	// 回退原图只缓存 1 分钟：否则并发满/生成失败时浏览器会把大图缓存一天，
+	// 之后再也不会来请求缩略图。
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	http.ServeFile(w, r, src)
-}
-
-var coverThumbGCOnce sync.Once
-
-// coverThumbGC 缩略图版本号变化时清掉上一版遗留的文件。
-// coverThumbPath 的签名含 coverThumbVersion，换版本后旧缩略图不会再被引用，
-// 不清就会一直堆在 data/covers（上千张约 20MB/次升级）。
-// 只删 32 位十六进制命名的缩略图；内嵌封面是 embedded-<32hex>.jpg，长度不同，不受影响。
-func coverThumbGC() {
-	coverThumbGCOnce.Do(func() {
-		dir := filepath.Join(store.DataDir(), "covers")
-		marker := filepath.Join(dir, ".thumb-version")
-		if b, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(b)) == coverThumbVersion {
-			return
-		}
-		if entries, err := os.ReadDir(dir); err == nil {
-			for _, ent := range entries {
-				if ent.IsDir() {
-					continue
-				}
-				n := ent.Name()
-				// 32 位 hex + ".jpg" = 36 字符；内嵌封面文件名更长，天然被排除。
-				if len(n) != 36 || !strings.HasSuffix(n, ".jpg") || !isHex32(n[:32]) {
-					continue
-				}
-				_ = os.Remove(filepath.Join(dir, n))
-			}
-		}
-		// 目录可能还不存在。先建好再写标记，否则标记落不下去，
-		// 下次启动会把这一次刚生成的缩略图全部白删一遍。
-		if os.MkdirAll(dir, 0o755) == nil {
-			_ = os.WriteFile(marker, []byte(coverThumbVersion), 0o644)
-		}
-	})
-}
-
-func isHex32(s string) bool {
-	if len(s) != 32 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

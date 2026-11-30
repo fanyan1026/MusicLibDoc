@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.2.35"
+const VERSION = "2.2.36"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
