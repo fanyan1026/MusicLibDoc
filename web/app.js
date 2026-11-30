@@ -11,6 +11,7 @@ const S = {
   job: null,
   jobDetailOpen: false,
   pollTimer: null,
+  jobWatchers: [],   // 支持多个任务同时被跟随，避免后来提交的任务把前一个弹窗的回调顶掉
   player: null,
   selAlbums: new Set(),
   selArtists: new Set(),
@@ -1593,39 +1594,47 @@ function syncJobbarSpace() {
   document.documentElement.style.setProperty("--jobbar-h", "0px");
 }
 
-async function startJob(promise, desc) {
+async function startJob(promise, desc, onDone) {
   try {
     const job = await promise;
-    if (job && job.id) watchJob(job);
+    if (job && job.id) watchJob(job, false, onDone);
     return job;
   } catch (e) {
     toast(desc + "： " + e.message, "err");
   }
 }
 
+// 查询类任务（候选/专辑版本/下载预览）提交后秒回，结果放在 job.summary。
+// 这个函数提交任务、等它跑到终态，再把 summary 交给调用方渲染弹窗。
+// 与通用的 watchJob 不同：它返回 Promise，便于沿用原有的 async/await 渲染流程。
+function runQueryJob(promise, desc) {
+  return new Promise((resolve) => {
+    promise.then(job => {
+      if (!job || !job.id) return resolve({ __error__: desc + "：任务未创建" });
+      watchJob(job, true, (j) => {
+        if (j.status === "error") {
+          const logs = j.logs || [];
+          const last = [...logs].reverse().find(l => l.level === "error" || l.l === "error");
+          resolve({ __error__: (last && (last.m || last.message || last.msg)) || j.stage || j.message || desc + "：任务失败" });
+        } else if (j.status === "cancelled") {
+          resolve({ __error__: "任务已取消" });
+        } else {
+          resolve(j.summary || {});
+        }
+      });
+    }).catch(e => resolve({ __error__: desc + "： " + e.message }));
+  });
+}
+
 async function resolveAlbums(ids, force) {
   if (!ids.length) return toast("请先选择专辑", "err");
-  toast(force ? "正在自动匹配平台专辑…" : "正在查询专辑名…");
-  try {
-    const d = await api("/api/albums/resolve", {
-      method: "POST",
-      body: JSON.stringify({ album_ids: ids, force: !!force }),
-    });
-    const items = d.items || {}, failed = d.failed || {};
-    const changed = Object.keys(items).length;
-    await loadLibrary();
-    renderMain();
-    if (failed && Object.keys(failed).length) {
-      const first = Object.values(failed)[0];
-      // 匹配只建立平台身份：未命中就留在未匹配，不自动转下载。
-      // 需要按单曲补缺时，由用户显式点「按单曲补缺」。
-      toast(`已匹配 ${changed} 张，${Object.keys(failed).length} 张未命中（${first}），保持未匹配；可手动选版本或按单曲补缺`, "warn");
-    } else {
-      toast(`自动匹配完成：${changed} 张`);
-    }
-  } catch (e) {
-    toast("自动匹配失败：" + e.message, "err");
-  }
+  // 改为后台任务：后端在单次请求里串行访问外部平台，专辑多时会被飞牛网关
+  // 超时掐断（504），前端拿到的不是 JSON 而是网关错误页。任务化后接口秒回，
+  // 进度在任务条显示，完成提示由 watchJob 按 summary 定制。
+  await startJob(api("/api/albums/resolve", {
+    method: "POST",
+    body: JSON.stringify({ album_ids: ids, force: !!force }),
+  }), "自动匹配专辑");
 }
 
 /* 专辑级匹配不到时的兜底：按专辑范围逐首检索候选，只补缺歌词，已有 .lrc 一律保留。 */
@@ -1748,6 +1757,41 @@ async function scrapeTrackTags(idOrIds) {
   await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
 }
 
+// 专辑版本弹窗的手动查询条：失败时也要保留，用户能直接改名字重试。
+function versionSearchHtml(v) {
+  const q = v || {};
+  const plat = ["all", "qq", "netease"].includes(q.platforms) ? q.platforms : "all";
+  return `<div class="vsearch">
+    <div class="hint">名字不对、或者平台上换了名字？直接改下面两个框，手动再查一次（留空 = 用本地标签里的名字）。</div>
+    <div class="vsearch-row">
+      <input id="mVName" type="text" placeholder="专辑名，如 光辉岁月-二十周年精选" value="${esc(q.name || "")}">
+      <input id="mVArtist" type="text" placeholder="歌手，如 BEYOND" value="${esc(q.artist || "")}">
+      <select id="mVPlat">
+        <option value="all"${plat === "all" ? " selected" : ""}>两个平台都查</option>
+        <option value="qq"${plat === "qq" ? " selected" : ""}>只查 QQ音乐</option>
+        <option value="netease"${plat === "netease" ? " selected" : ""}>只查 网易云</option>
+      </select>
+      <button class="btn small primary" id="mVGo">手动查询</button>
+    </div>
+  </div>`;
+}
+
+function bindVersionSearch(albumId, q2) {
+  const goBtn = $("#mVGo");
+  if (!goBtn) return;
+  goBtn.addEventListener("click", () => {
+    const name = ($("#mVName") && $("#mVName").value || "").trim();
+    const who = ($("#mVArtist") && $("#mVArtist").value || "").trim();
+    const plat = ($("#mVPlat") && $("#mVPlat").value) || "all";
+    if (!name && !who) return toast("先填一个专辑名或歌手名", "err");
+    openVersions(albumId, { album_name: name, artist: who, platforms: plat, matchOnly: q2.matchOnly });
+  });
+  ["mVName", "mVArtist"].forEach(id => {
+    const el = $("#" + id);
+    if (el) el.addEventListener("keydown", ev => { if (ev.key === "Enter") goBtn.click(); });
+  });
+}
+
 async function openVersions(albumId, opts) {
   const al = (S.lib.albums || []).find(a => a.id === albumId) || {};
   const q2 = opts || {};
@@ -1759,7 +1803,17 @@ async function openVersions(albumId, opts) {
   if (q2.artist) qs.push("artist=" + encodeURIComponent(q2.artist));
   if (q2.platforms) qs.push("platforms=" + encodeURIComponent(q2.platforms));
   try {
-    const d = (await api("/api/album/versions?" + qs.join("&"))) || {};
+    // 专辑版本查询改为后台任务，避免网关 504；结果从 job.summary 取回。
+    const d = (await runQueryJob(api("/api/album/versions?" + qs.join("&")), "查询专辑版本")) || {};
+    if (d.__error__) {
+      $("#modalBody").innerHTML = versionSearchHtml({
+        name: q2.album_name || al.name || "",
+        artist: q2.artist || al.artist || "",
+        platforms: q2.platforms || "all",
+      }) + `<div class="empty">版本查询失败：${esc(d.__error__)}</div>`;
+      bindVersionSearch(albumId, q2);
+      return;
+    }
     // 后端在专辑已不在曲库时会返回 versions=null；直接读 .length 会抛
     // “Cannot read properties of null (reading 'length')”，这里统一兜成空数组。
     const versions = Array.isArray(d && d.versions) ? d.versions : [];
@@ -1787,19 +1841,11 @@ async function openVersions(albumId, opts) {
     };
     let html = "";
     if (d.error) html += `<div class="empty">${esc(d.error)}</div>`;
-    html += `<div class="vsearch">
-      <div class="hint">名字不对、或者平台上换了名字？直接改下面两个框，手动再查一次（留空 = 用本地标签里的名字）。</div>
-      <div class="vsearch-row">
-        <input id="mVName" type="text" placeholder="专辑名，如 光辉岁月-二十周年精选" value="${esc(d.query || d.hint || "")}">
-        <input id="mVArtist" type="text" placeholder="歌手，如 BEYOND" value="${esc(d.artist || "")}">
-        <select id="mVPlat">
-          <option value="all">两个平台都查</option>
-          <option value="qq">只查 QQ音乐</option>
-          <option value="netease">只查 网易云</option>
-        </select>
-        <button class="btn small primary" id="mVGo">手动查询</button>
-      </div>
-    </div>`;
+    html += versionSearchHtml({
+      name: q2.album_name || d.query || d.hint || al.name || "",
+      artist: q2.artist || d.artist || al.artist || "",
+      platforms: q2.platforms || "all",
+    });
     if (!versions.length) {
       html += `<div class="empty">没找到名字对得上的专辑，上面可以手动改名字再查一次；也可以不走专辑匹配，直接按这张专辑的曲目逐首查询并下载歌词。
         <div style="margin-top:10px"><button class="btn small primary" id="vTrackFallback">按单曲逐首匹配歌词</button></div></div>`;
@@ -1845,26 +1891,11 @@ async function openVersions(albumId, opts) {
     }
     html += `<div class="hint">同一张专辑的白金版/豪华版/再版曲目数不同，按上面「本地命中」挑最贴合的即可。${q2.matchOnly ? "选定后只记住平台专辑和曲目表，不下载歌词；需要歌词再点「预览补缺 / 整张预览」。" : "选定后进入下载预览，确认后才写盘。"}</div>`;
     $("#modalBody").innerHTML = html;
-    const platSel = $("#mVPlat");
-    if (platSel && q2.platforms) platSel.value = q2.platforms;
-    const goBtn = $("#mVGo");
-    if (goBtn) goBtn.addEventListener("click", () => {
-      const name = ($("#mVName") && $("#mVName").value || "").trim();
-      const who = ($("#mVArtist") && $("#mVArtist").value || "").trim();
-      const plat = ($("#mVPlat") && $("#mVPlat").value) || "all";
-      if (!name && !who) return toast("先填一个专辑名或歌手名", "err");
-      openVersions(albumId, { album_name: name, artist: who, platforms: plat, matchOnly: q2.matchOnly });
-    });
+    bindVersionSearch(albumId, q2);
     const fbBtn = $("#vTrackFallback");
     if (fbBtn) fbBtn.addEventListener("click", () => {
       hideModal();
       fallbackAlbumTracks([albumId]);
-    });
-    ["mVName", "mVArtist"].forEach(id => {
-      const el = $("#" + id);
-      if (el) el.addEventListener("keydown", ev => {
-        if (ev.key === "Enter" && goBtn) goBtn.click();
-      });
     });
     $$("#modalBody [data-pick]").forEach(b => b.addEventListener("click", () =>
       pickVersion(versions[Number(b.getAttribute("data-pick"))] || {})));
@@ -1874,7 +1905,12 @@ async function openVersions(albumId, opts) {
                     id: a.id, tracks_total: a.size || 0, score: 0, title_rate: 0 });
     }));
   } catch (e) {
-    $("#modalBody").innerHTML = `<div class="empty">版本查询失败：${esc(e.message)}</div>`;
+    $("#modalBody").innerHTML = versionSearchHtml({
+      name: q2.album_name || al.name || "",
+      artist: q2.artist || al.artist || "",
+      platforms: q2.platforms || "all",
+    }) + `<div class="empty">版本查询失败：${esc(e.message)}</div>`;
+    bindVersionSearch(albumId, q2);
   }
 }
 
@@ -1910,20 +1946,38 @@ function downloadAlbumFlow(albumId, opts) {
   return previewAlbumDownload(albumId, q);
 }
 
+// 预览失败不能只剩一句错误：保留重试和改选版本，用户不用关掉弹窗重走一遍。
+function showPreviewError(title, albumId, q, msg) {
+  showModal(title, "预览失败", `<div class="empty">${esc(msg)}</div>
+    <div class="cand-foot">
+      <button class="btn small primary" id="pvRetry">重试预览</button>
+      <button class="btn small ghost" id="pvVersions">改选专辑版本</button>
+    </div>`);
+  const retry = $("#pvRetry");
+  if (retry) retry.addEventListener("click", () => previewAlbumDownload(albumId, q));
+  const vers = $("#pvVersions");
+  if (vers) vers.addEventListener("click", () => openVersions(albumId, {}));
+}
+
 async function previewAlbumDownload(albumId, opts) {
   const q = opts || {};
   const title = q.forceAll ? "重新下载整张专辑歌词" : "下载整张专辑歌词";
   showModal(title, "正在比对本地歌词和平台候选…",
             '<div class="empty"><span class="spin"></span>检索平台歌词，逐首生成差异，不会写盘…</div>');
   try {
-    const d = await api("/api/album/download/preview", {
+    // 整张预览改为后台任务，避免网关 504；结果从 job.summary 取回。
+    const d = await runQueryJob(api("/api/album/download/preview", {
       method: "POST",
       body: JSON.stringify({ album_id: albumId, force_all: !!q.forceAll }),
-    });
+    }), "生成整张专辑预览");
+    if (d.__error__) {
+      showPreviewError(title, albumId, q, d.__error__);
+      return;
+    }
     if (!d.matched) return openVersions(albumId, {});
     renderDownloadPreview(d, q);
   } catch (e) {
-    showModal(title, "预览失败", `<div class="empty">${esc(e.message)}</div>`);
+    showPreviewError(title, albumId, q, e.message);
   }
 }
 
@@ -2200,6 +2254,20 @@ function hideModal() {
   $("#modal").classList.add("hidden");
 }
 
+// 候选弹窗的手动查询条：检索失败时也要保留，否则只能关掉弹窗从头再来。
+function candidateSearchBar(t, q2, hint) {
+  const text = hint || "歌名/标签不对？手动写个名字再搜一次（留空 = 用本地标签，回车即查）。";
+  return `<div class="vsearch">
+    <div class="hint">${esc(text)}</div>
+    <div class="vsearch-row">
+      <input id="mCName" type="text" placeholder="歌名，如 海阔天空" value="${esc((q2 && q2.title) || (t && t.title) || "")}">
+      <input id="mCArtist" type="text" placeholder="歌手，如 BEYOND" value="${esc((q2 && q2.artist) || (t && t.artist) || "")}">
+      <input id="mCAlbum" type="text" placeholder="专辑（可空）" value="${esc((q2 && q2.album) || (t && t.album) || "")}">
+      <button class="btn small primary" id="mCGo">手动查询</button>
+    </div>
+  </div>`;
+}
+
 async function openCandidates(trackId, opts) {
   const t = S.tracks[trackId];
   const q2 = opts || {};
@@ -2207,22 +2275,23 @@ async function openCandidates(trackId, opts) {
   const qs = ["track_id=" + encodeURIComponent(trackId)];
   ["title", "artist", "album"].forEach(k => { if (q2[k]) qs.push(k + "=" + encodeURIComponent(q2[k])); });
   try {
-    const d = await api("/api/candidates?" + qs.join("&"));
-    const bar = `<div class="vsearch">
-      <div class="hint">已找到 ${d.candidates.length} 个可下载候选，按综合分排序。歌名/标签不对？手动写个名字再搜一次（留空 = 用本地标签，回车即查）。</div>
-      <div class="vsearch-row">
-        <input id="mCName" type="text" placeholder="歌名，如 海阔天空" value="${esc(q2.title || (t && t.title) || "")}">
-        <input id="mCArtist" type="text" placeholder="歌手，如 BEYOND" value="${esc(q2.artist || (t && t.artist) || "")}">
-        <input id="mCAlbum" type="text" placeholder="专辑（可空）" value="${esc(q2.album || (t && t.album) || "")}">
-        <button class="btn small primary" id="mCGo">手动查询</button>
-      </div>
-    </div>`;
-    if (!d.candidates.length) {
-      $("#modalBody").innerHTML = bar + `<div class="empty">没有找到候选${d.errors && d.errors.length ? "<br><small>" + esc(d.errors.join("；")) + "</small>" : ""}<br><small>如果这首本来就是纯音乐，直接在曲目行点「标纯音乐」即可。</small></div>`;
-      bindCandidateSearch(trackId, opts);
+    // 多源检索改为后台任务，避免网关 504；结果从 job.summary 取回。
+    const d = await runQueryJob(api("/api/candidates?" + qs.join("&")), "检索歌词候选");
+    if (d.__error__) {
+      $("#modalBody").innerHTML = candidateSearchBar(t, q2) +
+        `<div class="empty">检索失败：${esc(d.__error__)}</div>`;
+      bindCandidateSearch(trackId, q2);
       return;
     }
-    $("#modalBody").innerHTML = bar + d.candidates.map((c, i) => `
+    const list = Array.isArray(d.candidates) ? d.candidates : [];
+    const bar = candidateSearchBar(t, q2,
+      `已找到 ${list.length} 个可下载候选，按综合分排序。歌名/标签不对？手动写个名字再搜一次（留空 = 用本地标签，回车即查）。`);
+    if (!list.length) {
+      $("#modalBody").innerHTML = bar + `<div class="empty">没有找到候选${d.errors && d.errors.length ? "<br><small>" + esc(d.errors.join("；")) + "</small>" : ""}<br><small>如果这首本来就是纯音乐，直接在曲目行点「标纯音乐」即可。</small></div>`;
+      bindCandidateSearch(trackId, q2);
+      return;
+    }
+    $("#modalBody").innerHTML = bar + list.map((c, i) => `
       <div class="cand ${c.recommended ? "rec" : ""}">
         <div class="cand-head">
           <span class="src">${esc(c.source)}</span>
@@ -2244,7 +2313,7 @@ async function openCandidates(trackId, opts) {
     $$("#modalBody [data-toggle]").forEach(btn => btn.addEventListener("click", () => {
       const i = +btn.getAttribute("data-toggle");
       const box = btn.closest(".cand").querySelector(".preview");
-      const full = d.candidates[i].preview || "";
+      const full = list[i].preview || "";
       if (box.dataset.full) { box.textContent = full.split("\n").slice(0, 12).join("\n"); box.dataset.full = ""; btn.textContent = "展开全文"; }
       else { box.textContent = full; box.dataset.full = "1"; btn.textContent = "收起"; }
     }));
@@ -2265,7 +2334,7 @@ async function openCandidates(trackId, opts) {
       }
     }));
     $$("#modalBody [data-use]").forEach(btn => btn.addEventListener("click", async () => {
-      const c = (d.candidates || [])[+btn.getAttribute("data-use")];
+      const c = list[+btn.getAttribute("data-use")];
       if (!c) return toast("候选已经失效，请重新检索", "err");
       $$("#modalBody [data-use]").forEach(b => b.disabled = true);
       const oldText = btn.textContent;
@@ -2290,7 +2359,9 @@ async function openCandidates(trackId, opts) {
       }
     }));
   } catch (e) {
-    $("#modalBody").innerHTML = `<div class="empty">检索失败：${esc(e.message)}</div>`;
+    $("#modalBody").innerHTML = candidateSearchBar(t, q2) +
+      `<div class="empty">检索失败：${esc(e.message)}</div>`;
+    bindCandidateSearch(trackId, q2);
   }
 }
 
@@ -2551,33 +2622,54 @@ function setScanBusy(on) {
   if (auto) auto.disabled = !!on;
 }
 
-function watchJob(job, silent) {
+// 扫描/全自动按钮的锁定状态由所有正在被跟随的任务共同决定。
+// 以前只看全局 S.jobKind：扫描中点一次候选检索，扫描完成后按钮会永久卡在禁用态。
+function syncScanBusy() {
+  const busy = (S.jobWatchers || []).some(w => !w.done &&
+    (w.kind === "scan" || w.kind === "auto"));
+  setScanBusy(busy);
+}
+
+// 每个任务有独立轮询器，避免后提交的任务清掉前一个任务的进度，
+// 也避免查询弹窗等不到自己的 summary 而一直转圈。
+function watchJob(job, silent, onDone) {
+  if (!job || !job.id) return;
+  const existing = (S.jobWatchers || []).find(w => !w.done && w.id === job.id);
+  if (existing) {
+    // 页面刷新恢复出来的跟随者没有回调；后续调用方补上，不必重复轮询。
+    if (typeof onDone === "function") existing.onDone = onDone;
+    return;
+  }
+  const w = { id: job.id, kind: job.kind || "", silent: !!silent,
+              onDone: typeof onDone === "function" ? onDone : null,
+              timer: null, done: false, fails: 0, last: job };
+  S.jobWatchers.push(w);
   S.jobId = job.id;
-  S.jobKind = job.kind || "";
-  if (S.jobKind === "scan" || S.jobKind === "auto") setScanBusy(true);
+  S.jobKind = w.kind;
+  syncScanBusy();
   $("#jobbar").classList.remove("hidden");
   $("#jobbarSlot").classList.remove("hidden");
   $("#jobClose").style.display = "none";
   renderJob(job);
-  clearInterval(S.pollTimer);
-  const tick = async () => {
-    let d, j;
-    try {
-      d = await api("/api/jobs");
-      j = (d.running || []).find(x => x.id === S.jobId) ||
-          (d.queued || []).find(x => x.id === S.jobId) ||
-          await api("/api/job?id=" + S.jobId);
-    } catch (e) {
-      clearInterval(S.pollTimer);
-      if (S.jobKind === "scan" || S.jobKind === "auto") setScanBusy(false);
-      return;
+
+  const finish = async (j) => {
+    if (w.done) return;
+    w.done = true;
+    clearInterval(w.timer);
+    S.jobWatchers = S.jobWatchers.filter(x => x !== w);
+    if (w.id === S.jobId) {
+      const next = (S.jobWatchers || []).find(x => !x.done);
+      if (next && next.last) {
+        S.jobId = next.id;
+        S.jobKind = next.kind;
+        renderJob(next.last);
+      }
     }
-    renderJobList(d.running, d.queued);
-    renderJob(j);
-    if (JOB_FINAL.includes(j.status)) {
-      clearInterval(S.pollTimer);
-      if (S.jobKind === "scan" || S.jobKind === "auto") setScanBusy(false);
-      $("#jobClose").style.display = "";
+    syncScanBusy();
+    $("#jobClose").style.display = "";
+    const kind = j.kind || w.kind || "";
+    // 查询类任务不改曲库，没必要为了渲染弹窗再全量拉一遍曲库。
+    if (!["candidates", "album_versions", "album_preview", "artist_aliases"].includes(kind)) {
       await refreshData();
       // 修复任务：补抬头这类改动只落在单曲记录上，整库刷新偶尔会慢一拍；
       // 直接按 summary.applied 里的 id 拉最新记录就地刷新，点完立刻能看到问题消失。
@@ -2589,24 +2681,62 @@ function watchJob(job, silent) {
         views.forEach(patchLocalTrack);
         renderMain();
         if (S.view === "detail") renderDetail();
-        // 曲目列表开着时修复/扫描完成，原地重绘，状态和问题立刻更新
         if (S.statKind && S.view === "tracks") renderTrackResults();
       }
-      await pollJobs();
-      if (!silent) {
-        let msg = { done: "任务完成", cancelled: "任务已取消" }[j.status] || "任务失败";
-        if (j.status === "error") {
-          const lastErr = (j.logs || []).filter(l => l.level === "error" || l.l === "error").pop();
-          if (lastErr) {
-            const detail = lastErr.m || lastErr.message || lastErr.msg;
-            if (detail) msg += "：" + detail;
-          } else if (j.stage) msg += "：" + j.stage;
-        }
-        toast(msg, j.status === "error" ? "err" : "ok");
+    }
+    await pollJobs();
+    if (!w.silent) {
+      let msg = { done: "任务完成", cancelled: "任务已取消" }[j.status] || "任务失败";
+      // 自动匹配：显示成功/未命中数量，未命中保持未匹配（见后端注释）。
+      if (kind === "resolve" && (j.status === "done" || j.status === "cancelled")) {
+        const sum = j.summary || {};
+        const ok = sum.matched || 0, bad = sum.failed || 0;
+        msg = `已匹配 ${ok} 张，${bad} 张未命中；未命中的保持未匹配，可手动选版本或按单曲补缺`;
+        if (j.status === "cancelled") msg = "已取消匹配（已匹配 " + ok + " 张已保存）：" + msg;
       }
+      if (j.status === "error") {
+        const lastErr = (j.logs || []).filter(l => l.level === "error" || l.l === "error").pop();
+        if (lastErr) {
+          const detail = lastErr.m || lastErr.message || lastErr.msg;
+          if (detail) msg += "：" + detail;
+        } else if (j.stage) msg += "：" + j.stage;
+      }
+      toast(msg, j.status === "error" ? "err" : "ok");
+    }
+    // 查询类任务的完成回调：把 summary 交回调用方渲染弹窗（候选/版本/预览）。
+    if (w.onDone) {
+      try { w.onDone(j); } catch (e) { console.error("任务完成回调失败", e); }
     }
   };
-  S.pollTimer = setInterval(tick, 1000);
+
+  const tick = async () => {
+    if (w.done) return;
+    let j = null;
+    try {
+      const d = await api("/api/jobs");
+      renderJobList(d.running, d.queued);
+      j = (d.running || []).find(x => x.id === w.id) ||
+          (d.queued || []).find(x => x.id === w.id) ||
+          await api("/api/job?id=" + w.id);
+      w.fails = 0;
+    } catch (e) {
+      // 网络抖一下就放弃跟进会让进度卡住；连续失败 5 次才停止并提示。
+      w.fails++;
+      if (w.fails >= 5) {
+        clearInterval(w.timer);
+        S.jobWatchers = S.jobWatchers.filter(x => x !== w);
+        syncScanBusy();
+        toast("任务进度获取失败，任务可能仍在后台运行", "warn");
+      }
+      return;
+    }
+    if (!j) return;
+    w.last = j;
+    if (w.id === S.jobId) renderJob(j);
+    if (JOB_FINAL.includes(j.status)) await finish(j);
+  };
+  w.timer = setInterval(tick, 1000);
+  S.pollTimer = w.timer;
   tick();
 }
 
@@ -3171,7 +3301,9 @@ async function lookupArtistAliases() {
   btn.textContent = "查询中…";
   info.innerHTML = '<span class="muted">正在逐个查询网易云歌手搜索，歌手多时需要一会儿…</span>';
   try {
-    const d = await api("/api/artist-aliases/suggest", { method: "POST", body: "{}" });
+    // 联网查询最多 120 秒，改为后台任务避免网关 504；结果从 job.summary 取回。
+    const d = await runQueryJob(api("/api/artist-aliases/suggest", { method: "POST", body: "{}" }), "联网查询歌手别名");
+    if (d.__error__) throw new Error(d.__error__);
     const box = $("#cfgArtistAliases");
     const existing = new Set(box.value.split("\n").map(s => s.trim()).filter(Boolean));
     const add = [];
@@ -3186,7 +3318,9 @@ async function lookupArtistAliases() {
     const errText = firstErr ? `；首个错误：${firstErr}` : "";
     info.innerHTML = `<span class="${add.length ? "ok" : "muted"}">${esc(d.note || "")}${extra}${esc(errText)}。${add.length ? "已填入 " + add.length + " 条别名草稿，确认无误后点「保存设置」，再重新扫描音乐库。" : "没有新的可确定别名。"}</span>`;
   } catch (e) {
-    info.innerHTML = `<span class="bad">查询失败：${esc(e.message)}</span>`;
+    info.innerHTML = `<span class="bad">查询失败：${esc(e.message)}</span><br><button class="btn small ghost" id="aliasRetry">重试查询</button>`;
+    const retry = $("#aliasRetry");
+    if (retry) retry.addEventListener("click", lookupArtistAliases);
   } finally {
     btn.disabled = false;
     btn.textContent = "开始查询";
@@ -3195,6 +3329,7 @@ async function lookupArtistAliases() {
 
 async function saveConfig() {
   const btn = $("#cfgSave");
+  if (btn) { btn.disabled = true; btn.textContent = "保存中…"; }
   try {
   const newNetCookie = $("#cfgCookieNetease").value.trim();
   const newQqCookie = $("#cfgCookieQq").value.trim();
@@ -3238,7 +3373,7 @@ async function saveConfig() {
   } catch (e) {
     toast("保存失败：" + (e.message || "请检查填写内容"), "err");
   } finally {
-    if (btn) btn.disabled = false;
+    if (btn) { btn.disabled = false; btn.textContent = "保存设置"; }
   }
 }
 

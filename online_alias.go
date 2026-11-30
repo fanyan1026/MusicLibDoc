@@ -82,8 +82,10 @@ func collectLocalArtists() []localArtistName {
 	return out
 }
 
-func suggestOnlineArtistAliases() Obj {
-	cfg := loadConfig()
+// suggestOnlineArtistAliasesWithCfg 是核心实现。cfg 与 parent ctx 由调用方注入：
+// 后台任务传入的 cfg 带任务取消 ctx，点「取消任务」能立刻中断在途的网易云请求；
+// 总预算仍为 120 秒，parent 取消时立即结束。
+func suggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 	locals := collectLocalArtists()
 	const maxLookup = 300
 	truncated := 0
@@ -93,7 +95,7 @@ func suggestOnlineArtistAliases() Obj {
 	}
 	// 给整批查询一个总预算：单个请求 8 秒、4 并发、最多 300 位歌手，
 	// 没有总超时最坏能拖十几分钟，页面只能一直转圈。
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 120*time.Second)
 	defer cancel()
 	results := make([]onlineArtistLookup, 0, len(locals))
 	var mu sync.Mutex
@@ -204,4 +206,10 @@ func suggestOnlineArtistAliases() Obj {
 		"note":      note,
 		"groups":    suggestions,
 	}
+}
+
+// suggestOnlineArtistAliases 是同步包装，保留给非 HTTP 调用方（如测试）。
+// HTTP 接口走 startArtistAliases 后台任务，避免网关超时。
+func suggestOnlineArtistAliases() Obj {
+	return suggestOnlineArtistAliasesWithCfg(loadConfig(), context.Background())
 }

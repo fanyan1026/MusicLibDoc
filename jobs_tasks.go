@@ -755,6 +755,126 @@ func startDownload(req Obj, title string) *Job {
 
 // ---------------- 联网核对 ----------------
 
+// startResolve 把「自动匹配专辑」从同步接口改为后台任务。
+// 原先 /api/albums/resolve 在单次 HTTP 请求里串行访问外部平台，专辑多时
+// 必然超过飞牛网关/反代的超时（504），前端拿到的不是 JSON 而是网关错误页。
+// 这里改为秒回任务 ID，长耗时操作放后台队列，前端轮询进度。
+func startResolve(req Obj, title string) *Job {
+	j := newJob(orDefault(title, "自动匹配专辑"), "resolve")
+	ids := parseStringList(req["album_ids"])
+	force, _ := req["force"].(bool)
+	return jm.submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		matched, failed := resolveAlbumsEx(cfg, ids, force,
+			func(done, total int) {
+				j.Tick(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total))
+			},
+			func() bool { return j.Cancelled() })
+		j.SetTotal(len(ids))
+		j.Tick(len(ids), "")
+		if j.Cancelled() {
+			j.SetSummary(Obj{"matched": len(matched), "failed": len(failed), "cancelled": true})
+			j.Logf("info", "任务已取消，已匹配的专辑已保存")
+			j.SetStatus("cancelled")
+			return
+		}
+		j.Logf("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)))
+		j.SetSummary(Obj{"matched": len(matched), "failed": len(failed),
+			"items": matched, "failed_detail": failed})
+		j.SetStatus("done")
+	})
+}
+
+// startCandidates 把「单曲多源检索候选」从同步接口改为后台任务。
+// 原先 /api/candidates 在一次请求里串行检索三个平台、再逐条拉歌词正文，
+// 候选多时会被飞牛网关超时掐断（504）。任务化后接口秒回，网络请求绑定
+// 任务 ctx，可取消、不占网关连接。
+func startCandidates(req Obj, title string) *Job {
+	j := newJob(orDefault(title, "检索歌词候选"), "candidates")
+	return jm.submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		res, err := candidatesPayload(cfg, req)
+		if err != nil {
+			j.SetStage("失败", err.Error())
+			j.SetSummary(Obj{"error": err.Error()})
+			j.Logf("error", err.Error())
+			j.SetStatus("error")
+			return
+		}
+		n := 0
+		if arr, ok := res["candidates"].([]interface{}); ok {
+			n = len(arr)
+		}
+		j.SetTotal(n)
+		j.Tick(n, "")
+		j.SetSummary(res)
+		j.SetStatus("done")
+	})
+}
+
+// startArtistAliases 把「联网查询歌手别名」任务化：该查询对最多 300 位歌手
+// 逐个访问网易云搜索、总预算 120 秒，在 HTTP 请求里同步跑必然被飞牛网关
+// 判 504。改为后台任务后接口秒回，结果放 summary，取消可中断在途请求。
+func startArtistAliases() *Job {
+	j := newJob("联网查询歌手别名", "artist_aliases")
+	return jm.submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		j.SetStage("查询", "正在逐个查询网易云歌手别名…")
+		res := suggestOnlineArtistAliasesWithCfg(cfg, j.Context())
+		if j.Cancelled() {
+			j.SetStatus("cancelled")
+			return
+		}
+		j.SetTotal(int(numOr(res["requested"], 0)))
+		j.Tick(int(numOr(res["checked"], 0)), "")
+		j.SetSummary(res)
+		j.SetStatus("done")
+	})
+}
+
+// startAlbumVersions 把「专辑版本查询」任务化：albumVersionsPy 串行搜索多个
+// 平台并拉专辑详情，平台慢时同样会触发网关 504。
+func startAlbumVersions(req Obj, title string) *Job {
+	j := newJob(orDefault(title, "查询专辑版本"), "album_versions")
+	return jm.submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		res := albumVersionsForAPI(cfg, str(req["album_id"]), str(req["album_name"]),
+			str(req["artist"]), str(req["platforms"]))
+		j.SetSummary(res)
+		j.SetStatus("done")
+	})
+}
+
+// startAlbumPreview 把「整张专辑下载预览」任务化：逐首检索平台歌词并生成
+// 差异，曲目多时同步请求会超时。
+func startAlbumPreview(req Obj, title string) *Job {
+	j := newJob(orDefault(title, "生成整张专辑预览"), "album_preview")
+	albumID := str(req["album_id"])
+	forceAll, _ := req["force_all"].(bool)
+	return jm.submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		res, err := previewAlbumDownloadWithCfg(cfg, albumID, forceAll)
+		if err != nil {
+			j.SetStage("失败", err.Error())
+			j.SetSummary(Obj{"error": err.Error()})
+			j.Logf("error", err.Error())
+			j.SetStatus("error")
+			return
+		}
+		if n, ok := numOr(res["tracks"], 0), true; ok {
+			j.SetTotal(int(n))
+			j.Tick(int(n), "")
+		}
+		j.SetSummary(res)
+		j.SetStatus("done")
+	})
+}
+
 func startVerify(req Obj, title string) *Job {
 	j := newJob(orDefault(title, "核对歌词内容"), "verify")
 	albumIDs := parseStringList(req["album_ids"])

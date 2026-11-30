@@ -7,6 +7,57 @@ import (
 	"time"
 )
 
+// candidatesPayload 执行单曲多源检索并返回候选列表。cfg 需由 jobConfig(j)
+// 注入任务 ctx，使在途网络请求可取消；diag 仅用于本次检索的错误汇总。
+func candidatesPayload(cfg Obj, req Obj) (Obj, error) {
+	id := str(req["track_id"])
+	rec := trackByID(id)
+	if rec == nil {
+		return nil, fmt.Errorf("曲目不存在")
+	}
+	probe := Obj{}
+	for k, v := range rec {
+		probe[k] = v
+	}
+	for _, k := range []string{"title", "artist", "album"} {
+		if v := str(req[k]); v != "" {
+			probe[k] = v
+		}
+	}
+	diag := &searchDiag{}
+	cfg["_diag"] = diag
+	// 每个来源最多检索 20 条，全部拉正文，过滤掉没有歌词正文的条目。
+	const candidateLimit = 20
+	cands := searchAll(probe, cfg, candidateLimit)
+	enriched := enrichCandidates(probe, cands, cfg, len(cands))
+	errors := diagList(cfg)
+	delete(cfg, "_diag")
+	out := make([]interface{}, 0, len(enriched))
+	for _, e := range enriched {
+		if strings.TrimSpace(e.Text) == "" {
+			continue
+		}
+		preview := e.Text
+		if lines := strings.Split(preview, "\n"); len(lines) > 40 {
+			preview = strings.Join(lines[:40], "\n")
+		}
+		out = append(out, Obj{
+			"source": e.Cand.Source, "id": e.Cand.ID, "title": e.Cand.Title,
+			"artist": e.Cand.Artist, "album": e.Cand.Album, "duration": e.Cand.Duration,
+			"metadata_score": e.Cand.Score, "final_score": e.FinalScore,
+			"quality": Obj{"score": e.Quality.Score, "sync": e.Quality.Sync,
+				"lines": e.Quality.Lines, "coverage": e.Quality.Coverage,
+				"last": e.Quality.Last, "duration": e.Quality.Duration,
+				"tail_gap": e.Quality.TailGap, "avg_gap": e.Quality.AvgGap,
+				"ads": e.Quality.Ads, "bilingual": e.Quality.Bilingual,
+				"reasons": toAnySlice(e.Quality.Reasons)},
+			"reasons": toAnySlice(e.Reasons), "recommended": e.Recommended, "preview": preview,
+			"text": e.Text,
+		})
+	}
+	return Obj{"candidates": out, "errors": errors}, nil
+}
+
 // albumMetaKey 等价 albummeta._key：去噪音 + 中文数字转阿拉伯 + 只留 0-9a-z 与汉字。
 func albumMetaKey(s string) string {
 	base := numeralToDigits(cleanAlbumName(s))
@@ -172,8 +223,16 @@ func albumVersionsForAPI(cfg Obj, albumID, albumNameQ, artistQ, platforms string
 	}
 }
 
-// resolveAlbums 批量规范化（同步版本，与前端约定一致）。
+// resolveAlbums 批量规范化（同步版本，供全自动任务内部复用）。
 func resolveAlbums(cfg Obj, albumIDs []string, force bool) (Obj, Obj) {
+	return resolveAlbumsEx(cfg, albumIDs, force, nil, nil)
+}
+
+// resolveAlbumsEx 在批量规范化基础上支持进度回调与取消检查。
+// onProgress(done, total) 在每张专辑处理前调用；cancelled 返回 true 时提前中止，
+// 已解析成功的专辑仍会落盘，避免丢失中途结果。
+func resolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
+	onProgress func(done, total int), cancelled func() bool) (Obj, Obj) {
 	metas := loadAlbumMeta()
 	// 只记录本次真正解析成功的专辑，写回时按键合并，避免用锁外读到的
 	// 整表快照覆盖掉并发的手工保存结果。
@@ -192,7 +251,14 @@ func resolveAlbums(cfg Obj, albumIDs []string, force bool) (Obj, Obj) {
 		}
 		local[aid] = append(local[aid], t)
 	}
-	for _, aid := range order {
+	total := len(order)
+	for i, aid := range order {
+		if cancelled != nil && cancelled() {
+			break
+		}
+		if onProgress != nil {
+			onProgress(i, total)
+		}
 		ts := local[aid]
 		existing, _ := metas[aid].(Obj)
 		_, hasState := existing["state"]

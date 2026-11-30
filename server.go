@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.2.36"
+const VERSION = "2.2.40"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
@@ -205,7 +205,13 @@ func handler() http.Handler {
 			return
 		}
 		// 锁内完成「读旧配置 → 合并补丁 → 保存」，避免并发写互相覆盖。
+		// 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
+		// 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
+		aliasesChanged := false
 		if err := store.UpdateConfig(func(cfg Obj) error {
+			if v, ok := patch["artist_aliases"]; ok {
+				aliasesChanged = !sameStringList(v, cfg["artist_aliases"])
+			}
 			mergeObj(cfg, patch)
 			return nil
 		}); err != nil {
@@ -213,11 +219,9 @@ func handler() http.Handler {
 			return
 		}
 		invalidateRenameAudioCache()
-		// artist_aliases 存在 config.json 里、不经过曲库版本号；保存后必须让
+		// artist_aliases 存在 config.json 里、不经过曲库版本号；真的改了才让
 		// 聚合视图缓存失效，否则歌手合并结果最长 5 分钟都不会刷新。
-		// 只在别名真的变了时才清：其他设置（SMTP / tag_write 等）若也清，
-		// 下次 /api/library 会白重建一遍整套曲库视图并让前端整页重渲染。
-		if _, ok := patch["artist_aliases"]; ok {
+		if aliasesChanged {
 			libraryCache.Reset()
 		}
 		writeJSON(w, 200, Obj{"ok": true, "config": configForClient(loadConfig())})
@@ -228,7 +232,10 @@ func handler() http.Handler {
 			writeErr(w, 405, "只支持 POST")
 			return
 		}
-		writeJSON(w, 200, suggestOnlineArtistAliases())
+		// 联网别名查询最多跑 120 秒，同步接口会被飞牛网关判 504。
+		// 改为后台任务：秒回 job 快照，结果通过 /api/job 的 summary 取回。
+		j := startArtistAliases()
+		writeJSON(w, 200, j.snapshot())
 	}))
 
 	mux.HandleFunc("/api/status", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -399,60 +406,16 @@ func handler() http.Handler {
 
 	mux.HandleFunc("/api/candidates", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		id := q.Get("track_id")
-		rec := trackByID(id)
-		if rec == nil {
-			writeErr(w, 404, "曲目不存在")
-			return
-		}
-		probe := Obj{}
-		for k, v := range rec {
-			probe[k] = v
-		}
-		if v := q.Get("title"); v != "" {
-			probe["title"] = v
-		}
-		if v := q.Get("artist"); v != "" {
-			probe["artist"] = v
-		}
-		if v := q.Get("album"); v != "" {
-			probe["album"] = v
-		}
-		cfg := loadConfig()
-		diag := &searchDiag{}
-		cfg["_diag"] = diag
-		// 可下载的候选版本不再只保留前 5 个：每个来源最多检索 20 条，
-		// 全部拉正文，过滤掉没有歌词正文的条目，前端按综合分完整列出。
-		const candidateLimit = 20
-		cands := searchAll(probe, cfg, candidateLimit)
-		enriched := enrichCandidates(probe, cands, cfg, len(cands))
-		errors := diagList(cfg)
-		delete(cfg, "_diag")
-		out := make([]interface{}, 0, len(enriched))
-		for _, e := range enriched {
-			if strings.TrimSpace(e.Text) == "" {
-				continue
+		// 多源检索 + 逐条拉正文耗时长，改为后台任务：接口秒回 job 快照，
+		// 结果通过 /api/job 的 summary 返回，避免飞牛网关超时（504）。
+		req := Obj{"track_id": q.Get("track_id")}
+		for _, k := range []string{"title", "artist", "album"} {
+			if v := q.Get(k); v != "" {
+				req[k] = v
 			}
-			preview := e.Text
-			if lines := strings.Split(preview, "\n"); len(lines) > 40 {
-				preview = strings.Join(lines[:40], "\n")
-			}
-			out = append(out, Obj{
-				"source": e.Cand.Source, "id": e.Cand.ID, "title": e.Cand.Title,
-				"artist": e.Cand.Artist, "album": e.Cand.Album, "duration": e.Cand.Duration,
-				"metadata_score": e.Cand.Score, "final_score": e.FinalScore,
-				"quality": Obj{"score": e.Quality.Score, "sync": e.Quality.Sync,
-					"lines": e.Quality.Lines, "coverage": e.Quality.Coverage,
-					"last": e.Quality.Last, "duration": e.Quality.Duration,
-					"tail_gap": e.Quality.TailGap, "avg_gap": e.Quality.AvgGap,
-					"ads": e.Quality.Ads, "bilingual": e.Quality.Bilingual,
-					"reasons": toAnySlice(e.Quality.Reasons)},
-				"reasons": toAnySlice(e.Reasons), "recommended": e.Recommended, "preview": preview,
-				// 保存时直接用这份正文，避免再检索一次；平台限流时第二次检索会找不到候选，任务就“失败”了
-				"text": e.Text,
-			})
 		}
-		writeJSON(w, 200, Obj{"candidates": out, "errors": errors})
+		j := startCandidates(req, "检索歌词候选")
+		writeJSON(w, 200, j.snapshot())
 	}))
 
 	mux.HandleFunc("/api/candidates/save", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1121,19 +1084,18 @@ func handler() http.Handler {
 
 	mux.HandleFunc("/api/album/versions", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		cfg := loadConfig()
-		writeJSON(w, 200, albumVersionsForAPI(cfg, q.Get("album_id"), q.Get("album_name"),
-			q.Get("artist"), q.Get("platforms")))
+		// 串行搜索多平台并拉专辑详情，改为后台任务避免网关超时（504）。
+		req := Obj{"album_id": q.Get("album_id"), "album_name": q.Get("album_name"),
+			"artist": q.Get("artist"), "platforms": q.Get("platforms")}
+		j := startAlbumVersions(req, "查询专辑版本")
+		writeJSON(w, 200, j.snapshot())
 	}))
 
 	mux.HandleFunc("/api/album/download/preview", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		body := readBody(r)
-		res, err := previewAlbumDownload(str(body["album_id"]), body["force_all"] == true)
-		if err != nil {
-			writeErr(w, 400, err.Error())
-			return
-		}
-		writeJSON(w, 200, res)
+		// 逐首检索平台歌词生成差异，曲目多时很慢，改为后台任务避免网关超时（504）。
+		j := startAlbumPreview(body, "生成整张专辑预览")
+		writeJSON(w, 200, j.snapshot())
 	}))
 
 	mux.HandleFunc("/api/album/name", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1204,9 +1166,14 @@ func handler() http.Handler {
 			writeErr(w, 400, "album_ids 不能为空")
 			return
 		}
-		force, _ := body["force"].(bool)
-		items, failed := resolveAlbums(loadConfig(), ids, force)
-		writeJSON(w, 200, Obj{"items": items, "failed": failed})
+		// 匹配是长耗时网络任务，改为后台队列执行，HTTP 立即返回任务快照，
+		// 避免飞牛网关/反代等待超时返回 504（前端表现为「响应解析失败」）。
+		if cur := jm.activeByKind("resolve"); cur != nil {
+			writeJSON(w, 200, cur.snapshot())
+			return
+		}
+		j := startResolve(body, "自动匹配专辑")
+		writeJSON(w, 200, j.snapshot())
 	}))
 
 	// 静态资源

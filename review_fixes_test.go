@@ -247,3 +247,17 @@ func TestSanitizeConfigPatchKeepsOfflineMusicDir(t *testing.T) {
 		t.Fatalf("相对路径 / 空串不应进入补丁：%v", dirs)
 	}
 }
+
+// 设置页每次保存都会带上 artist_aliases；只有内容真的变了才该重建曲库视图。
+func TestSameStringList(t *testing.T) {
+	if !sameStringList([]interface{}{"周杰伦=Jay", "BEYOND=Beyond"},
+		[]interface{}{"BEYOND=Beyond", "周杰伦=Jay", ""}) {
+		t.Fatal("同样的别名（顺序/空行不同）应判定为未变化")
+	}
+	if sameStringList([]interface{}{"周杰伦=Jay"}, []interface{}{"周杰伦=Jay", "张学友=Jacky"}) {
+		t.Fatal("新增别名必须判定为变化")
+	}
+	if sameStringList([]interface{}{"周杰伦=Jay"}, []interface{}{"周杰伦=Jay Chou"}) {
+		t.Fatal("别名内容变化必须判定为变化")
+	}
+}
