@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"os"
@@ -10,18 +12,31 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func lrcNameOf(p string) string { return core.LrcNameOf(p) }
 
-// pickEmbeddedCover 从 audio.Cover 里挑合适的内嵌封面存进 track 对象。
-// 内嵌封面通常几十到几百 KB，超过 500KB 的大概率是原始扫描大图（几千到几万像素），
-// 存进 tracks.json 会让数据库膨胀，且前端展示时仍需缩略图。
-func pickEmbeddedCover(b []byte) []byte {
-	if len(b) == 0 || len(b) > 500*1024 {
-		return nil
+// pickEmbeddedCover 从 audio.Cover 里挑合适的内嵌封面直接落地到封面缓存目录，
+// 返回文件路径（相对 store.DataDir()）。封面数据绝不存进 tracks.json，
+// 避免 JSON base64 膨胀导致启动/扫描 OOM。
+// 内嵌封面通常几十 KB，超过 200KB 的大概率是扫描原图，丢弃省空间。
+func pickEmbeddedCover(audioPath string, data []byte) string {
+	if len(data) == 0 || len(data) > 200*1024 {
+		return ""
 	}
-	return b
+	sum := md5.Sum([]byte(audioPath))
+	fname := "embedded-" + hex.EncodeToString(sum[:]) + ".jpg"
+	outDir := filepath.Join(store.DataDir(), "covers")
+	os.MkdirAll(outDir, 0o755)
+	outPath := filepath.Join(outDir, fname)
+	if _, err := os.Stat(outPath); err == nil {
+		return outPath // 已存在直接返回
+	}
+	if err := os.WriteFile(outPath, data, 0o644); err != nil {
+		return ""
+	}
+	return outPath
 }
 
 func issueList(rec Obj) []Obj {
@@ -254,36 +269,36 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 	tagSource := audio.Format
 	tagWritable := tagSource == "flac" || tagSource == "mp3"
 	rec := Obj{
-		"id":             trackID(path),
-		"path":           path,
-		"rel":            path,
-		"name":           filepath.Base(path),
-		"title":          title,
-		"artist":         artist,
-		"album":          album,
-		"album_display":  albumDisplay,
-		"disc":           disc,
-		"disc_dir":       discDir,
-		"track_no":       trackNo,
-		"duration":       math.Round(audio.Duration*100) / 100,
-		"dir_artist":     dirArtist,
-		"dir_album":      dirAlbum,
-		"album_dir":      albumRoot,
-		"disc_path":      filepath.Dir(path),
-		"artist_id":      "",
-		"album_id":       "",
-		"tag_source":     tagSource,
-		"tag_writable":   tagWritable,
-		"cover_embedded": pickEmbeddedCover(audio.Cover), // 内嵌封面存字节 slice，≤ 500KB 才存，避免 tracks.json 膨胀
-		"lrc_path":       lrcPath,
-		"lrc_name":       lrcNameOf(lrcPath),
-		"inline_key":     inlineKey,
-		"lrc_encoding":   "",
-		"lrc_lines":      0,
-		"issues":         []interface{}{},
-		"status":         "ok",
-		"fixed_actions":  []interface{}{},
-		"mtime":          audio.MTime,
+		"id":                  trackID(path),
+		"path":                path,
+		"rel":                 path,
+		"name":                filepath.Base(path),
+		"title":               title,
+		"artist":              artist,
+		"album":               album,
+		"album_display":       albumDisplay,
+		"disc":                disc,
+		"disc_dir":            discDir,
+		"track_no":            trackNo,
+		"duration":            math.Round(audio.Duration*100) / 100,
+		"dir_artist":          dirArtist,
+		"dir_album":           dirAlbum,
+		"album_dir":           albumRoot,
+		"disc_path":           filepath.Dir(path),
+		"artist_id":           "",
+		"album_id":            "",
+		"tag_source":          tagSource,
+		"tag_writable":        tagWritable,
+		"cover_embedded_path": pickEmbeddedCover(path, audio.Cover), // 内嵌封面直接落地文件，track 只存路径（绝不存 []byte 到 tracks.json）
+		"lrc_path":            lrcPath,
+		"lrc_name":            lrcNameOf(lrcPath),
+		"inline_key":          inlineKey,
+		"lrc_encoding":        "",
+		"lrc_lines":           0,
+		"issues":              []interface{}{},
+		"status":              "ok",
+		"fixed_actions":       []interface{}{},
+		"mtime":               audio.MTime,
 	}
 	if st, err := os.Stat(path); err == nil {
 		rec["mtime"] = st.ModTime().Unix()

@@ -4,6 +4,7 @@ package main
 
 import (
 	"crypto/md5"
+	"encoding/base64"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -309,7 +310,14 @@ func coverFromEmbedded(tracks []Obj) string {
 		return ""
 	}
 	for _, t := range tracks {
-		// track 对象里的 cover_embedded 是 []byte；JSON 解析后变成 []interface{}，需要转换。
+		// 新格式：cover_embedded_path = 落地文件路径（string）
+		if p := str(t["cover_embedded_path"]); p != "" {
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+		// 兼容旧库：cover_embedded 是 []byte，json roundtrip 后变成 base64 string
+		// 或 []interface{}。此时就地落地文件 + 回写路径。
 		var data []byte
 		switch v := t["cover_embedded"].(type) {
 		case []byte:
@@ -322,8 +330,13 @@ func coverFromEmbedded(tracks []Obj) string {
 				}
 			}
 			data = buf
+		case string:
+			// json.Unmarshal([]byte) → base64 string
+			if b, err := base64.StdEncoding.DecodeString(v); err == nil {
+				data = b
+			}
 		}
-		if len(data) == 0 {
+		if len(data) == 0 || len(data) > 200*1024 {
 			continue
 		}
 		path := coverEmbeddedPath(str(t["path"]))
