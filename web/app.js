@@ -2907,6 +2907,7 @@ async function openDrawer(tab) {
   $("#cfgIpv4").checked = (c.net || {}).prefer_ipv4 !== false;
   $("#cfgTrustedProxies").value = (c.trusted_proxies || []).join("\n");
   $("#cfgRenameAudio").checked = !!c.rename_audio_with_lrc;
+  $("#cfgTagWrite").checked = !!c.tag_write;
   const a = c.auto_scrape || {};
   $("#cfgAutoEnabled").checked = !!a.enabled;
   $("#cfgAutoInterval").value = a.interval_minutes || 60;
@@ -3204,6 +3205,7 @@ async function saveConfig() {
     net: { proxy: $("#cfgProxy").value.trim(), prefer_ipv4: $("#cfgIpv4").checked },
     trusted_proxies: $("#cfgTrustedProxies").value.split("\n").map(s => s.trim()).filter(Boolean),
     rename_audio_with_lrc: $("#cfgRenameAudio").checked,
+    tag_write: $("#cfgTagWrite").checked,
     auto_scrape: {
       enabled: $("#cfgAutoEnabled").checked,
       interval_minutes: Number($("#cfgAutoInterval").value) || 60,
