@@ -41,8 +41,8 @@ func handler() http.Handler {
 
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, Obj{"ok": true, "version": VERSION,
-			"token_enabled": tokenEnabled(), "setup_required": !tokenEnabled()
-			"platform":      "go", "uptime": int(time.Since(startedAt).Seconds())})
+			"token_enabled": tokenEnabled(), "setup_required": !tokenEnabled(),
+			"platform": "go", "uptime": int(time.Since(startedAt).Seconds())})
 	})
 
 	mux.HandleFunc("/api/login", func(w http.ResponseWriter, r *http.Request) {
@@ -430,16 +430,16 @@ func handler() http.Handler {
 				preview = strings.Join(lines[:40], "\n")
 			}
 			out = append(out, Obj{
-				"source":         e.Cand.Source, "id": e.Cand.ID, "title": e.Cand.Title
-				"artist":         e.Cand.Artist, "album": e.Cand.Album, "duration": e.Cand.Duration
-				"metadata_score": e.Cand.Score, "final_score": e.FinalScore
-				"quality":        Obj{"score": e.Quality.Score, "sync": e.Quality.Sync
-					"lines":         e.Quality.Lines, "coverage": e.Quality.Coverage
-					"last":          e.Quality.Last, "duration": e.Quality.Duration
-					"tail_gap":      e.Quality.TailGap, "avg_gap": e.Quality.AvgGap
-					"ads":           e.Quality.Ads, "bilingual": e.Quality.Bilingual
-					"reasons":       toAnySlice(e.Quality.Reasons)}
-				"reasons":        toAnySlice(e.Reasons), "recommended": e.Recommended, "preview": preview
+				"source": e.Cand.Source, "id": e.Cand.ID, "title": e.Cand.Title,
+				"artist": e.Cand.Artist, "album": e.Cand.Album, "duration": e.Cand.Duration,
+				"metadata_score": e.Cand.Score, "final_score": e.FinalScore,
+				"quality": Obj{"score": e.Quality.Score, "sync": e.Quality.Sync,
+					"lines": e.Quality.Lines, "coverage": e.Quality.Coverage,
+					"last": e.Quality.Last, "duration": e.Quality.Duration,
+					"tail_gap": e.Quality.TailGap, "avg_gap": e.Quality.AvgGap,
+					"ads": e.Quality.Ads, "bilingual": e.Quality.Bilingual,
+					"reasons": toAnySlice(e.Quality.Reasons)},
+				"reasons": toAnySlice(e.Reasons), "recommended": e.Recommended, "preview": preview,
 				// 保存时直接用这份正文，避免再检索一次；平台限流时第二次检索会找不到候选，任务就“失败”了
 				"text": e.Text,
 			})
@@ -710,8 +710,8 @@ func handler() http.Handler {
 		}
 		dur, _ := rec["duration"].(float64)
 		writeJSON(w, 200, Obj{"lines": lines, "plain": plain, "encoding": enc, "raw": rawOut,
-			"bilingual": biCount, "meta": meta, "duration": dur, "play": play
-			"track":     str(rec["name"])})
+			"bilingual": biCount, "meta": meta, "duration": dur, "play": play,
+			"track": str(rec["name"])})
 	}))
 
 	mux.HandleFunc("/api/audio", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -891,8 +891,8 @@ func handler() http.Handler {
 		qqState, qqMsg := qqCookieHealth(cfg, qqCookie)
 		now := time.Now().Unix()
 		writeJSON(w, 200, Obj{
-			"netease": Obj{"state": netState, "message": netMsg, "ts": now}
-			"qq":      Obj{"state": qqState, "message": qqMsg, "ts": now}
+			"netease": Obj{"state": netState, "message": netMsg, "ts": now},
+			"qq":      Obj{"state": qqState, "message": qqMsg, "ts": now},
 		})
 	}))
 
@@ -969,7 +969,7 @@ func handler() http.Handler {
 		}
 		switch flag {
 		case "instrumental", "perfect", "notbilingual", "clear":
-			default:
+		default:
 			writeErr(w, 400, "不支持的标记："+flag)
 			return
 		}
@@ -1070,11 +1070,11 @@ func handler() http.Handler {
 			}
 		}
 		meta := Obj{"name": str(body["name"]), "artist": str(body["artist"]),
-			"year":         numOr(body["year"], 0), "source": source, "id": pid
-			"tracks_total": tracksTotal, "songs": songs, "songs_meta": songsMeta
-			"score":        numOr(body["score"], 100), "title_rate": numOr(body["title_rate"], 0)
-			"version_diff": 0, "checked": time.Now().Unix()
-			"manual":       true, "state": "auto"}
+			"year": numOr(body["year"], 0), "source": source, "id": pid,
+			"tracks_total": tracksTotal, "songs": songs, "songs_meta": songsMeta,
+			"score": numOr(body["score"], 100), "title_rate": numOr(body["title_rate"], 0),
+			"version_diff": 0, "checked": time.Now().Unix(),
+			"manual": true, "state": "auto"}
 		if err := saveAlbumMeta(albumID, meta); err != nil {
 			writeErr(w, 500, "保存专辑信息失败："+err.Error())
 			return

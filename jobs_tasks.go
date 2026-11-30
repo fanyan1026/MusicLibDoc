@@ -384,10 +384,10 @@ func startScan(prevDB Obj, full bool, title string, bi string) *Job {
 		// 前端任务条按 summary.reused / checked / full 展示，必须平铺返回，
 		// 只塞在 stats 里页面读不到（之前完成时看起来“什么都没做”就是这里）。
 		j.SetSummary(Obj{
-			"tracks": len(res.Tracks), "stats": res.Stats, "orphans": len(res.Orphans)
-			"reused": cfgInt(res.Stats, "reused"), "checked": cfgInt(res.Stats, "checked")
-			"added":  added, "removed": removed, "instrumental": cfgInt(res.Stats, "instrumental")
-			"full":   full, "dry_run": false
+			"tracks": len(res.Tracks), "stats": res.Stats, "orphans": len(res.Orphans),
+			"reused": cfgInt(res.Stats, "reused"), "checked": cfgInt(res.Stats, "checked"),
+			"added": added, "removed": removed, "instrumental": cfgInt(res.Stats, "instrumental"),
+			"full": full, "dry_run": false,
 		})
 		// 任务状态置 done 时自动刮削会立刻接着启动全自动；先释放扫描槽位，
 		// 避免它看到 done 后抢不到槽位而白跳过一轮。releaseSlot 幂等，
@@ -801,9 +801,9 @@ func startVerify(req Obj, title string) *Job {
 		cancel := func() {
 			flushPending()
 			j.SetSummary(Obj{"ok": good, "warn": warn, "wrong": wrong, "unknown": unknown,
-				"this_run":      good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld
-				"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed
-				"cancelled":     true})
+				"this_run": good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld,
+				"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed,
+				"cancelled": true})
 			j.SetStatus("cancelled")
 		}
 		for i, id := range targets {
@@ -882,8 +882,8 @@ func startVerify(req Obj, title string) *Job {
 				recomputeStatus(rec)
 			}
 			rec["verify"] = Obj{"status": status, "sim": mathRound(numOr(res["sim"], 0), 3),
-				"source": str(res["source"]), "detail": detail, "at": time.Now().Unix()
-				"rules":  rulesVer, "sig": fileSig(str(rec["lrc_path"]))}
+				"source": str(res["source"]), "detail": detail, "at": time.Now().Unix(),
+				"rules": rulesVer, "sig": fileSig(str(rec["lrc_path"]))}
 			pending = append(pending, rec)
 			pendingBase = append(pendingBase, base)
 			if i%5 == 0 && detail != "" {
@@ -892,7 +892,7 @@ func startVerify(req Obj, title string) *Job {
 		}
 		flushPending()
 		j.SetSummary(Obj{"ok": good, "warn": warn, "wrong": wrong, "unknown": unknown,
-			"this_run":      good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld
+			"this_run": good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld,
 			"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed})
 		j.SetStage("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
 			good, warn, wrong, unknown, skippedNoLRC))
@@ -1115,11 +1115,11 @@ func startAuto(req Obj, title string) *Job {
 				}
 			}
 			j.SetSummary(Obj{
-				"tracks":           scopeTracks, "downloaded": got, "axis_downloaded": axisGot
-				"planned_download": plannedDownload, "fixed": fixed, "formatted": formatted
-				"instrumental":     instrumentalDone, "album_resolved": albumResolved
-				"album_failed":     albumFailed, "tagged": tagged, "covers": covers
-				"save_failed":      saveFailed, "dry_run": dryRun, "cancelled": true
+				"tracks": scopeTracks, "downloaded": got, "axis_downloaded": axisGot,
+				"planned_download": plannedDownload, "fixed": fixed, "formatted": formatted,
+				"instrumental": instrumentalDone, "album_resolved": albumResolved,
+				"album_failed": albumFailed, "tagged": tagged, "covers": covers,
+				"save_failed": saveFailed, "dry_run": dryRun, "cancelled": true,
 			})
 			releaseSlots()
 			j.SetStatus("cancelled")
@@ -1681,11 +1681,11 @@ func startAuto(req Obj, title string) *Job {
 			}
 		}
 		j.SetSummary(Obj{"tracks": scopeTracks, "downloaded": got, "axis_downloaded": axisGot,
-			"planned_download": plannedDownload, "fixed": fixed, "formatted": formatted
-			"instrumental":     instrumentalDone, "album_resolved": albumResolved, "album_failed": albumFailed
-			"tagged":           tagged, "covers": covers, "save_failed": saveFailed
-			"stats":            snap["stats"], "dry_run": dryRun, "tag_fix": doTagFix
-			"zh":               lyricOpt.Zh, "bi": lyricOpt.Bi, "album_match": doAlbumMatch, "scope": scopeLabel})
+			"planned_download": plannedDownload, "fixed": fixed, "formatted": formatted,
+			"instrumental": instrumentalDone, "album_resolved": albumResolved, "album_failed": albumFailed,
+			"tagged": tagged, "covers": covers, "save_failed": saveFailed,
+			"stats": snap["stats"], "dry_run": dryRun, "tag_fix": doTagFix,
+			"zh": lyricOpt.Zh, "bi": lyricOpt.Bi, "album_match": doAlbumMatch, "scope": scopeLabel})
 		msg := fmt.Sprintf("%s 共 %d 首，新补歌词 %d 首（其中补时间轴 %d 首），本地修复 %d 首，格式统一 %d 首，标签 %d 首 / 封面 %d 首",
 			scopeLabel, scopeTracks, got, axisGot, fixed, formatted, tagged, covers)
 		if saveFailed > 0 {

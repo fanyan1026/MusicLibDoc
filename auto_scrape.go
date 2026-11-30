@@ -14,7 +14,7 @@ var autoScrapeBusy atomic.Bool
 
 // startAutoScrapeScheduler 常驻在现有 Go 进程里：启动后延迟 2 分钟做第一次，
 // 之后按配置间隔增量扫描。只处理新增/变更/仍然有问题的曲目，不重扫全库，
-// 也不覆盖已有 .lrc；标签/封面只在用户显式打开“同时改音频标签”后由手动按钮触发。
+// 也不覆盖已有 .lrc；标签/封面只在用户显式打开"同时改音频标签"后由手动按钮触发。
 func startAutoScrapeScheduler() {
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
@@ -98,7 +98,7 @@ func runAutoScrapeCycle() {
 	if len(candidates) > batch {
 		candidates = candidates[:batch]
 	}
-	// 第一次开启时把本来正常的曲目记基线，避免下一轮把整库当“新增”再跑一遍。
+	// 第一次开启时把本来正常的曲目记基线，避免下一轮把整库当"新增"再跑一遍。
 	if len(markNormal) > 0 {
 		markAutoSeen(markNormal)
 	}
@@ -109,11 +109,11 @@ func runAutoScrapeCycle() {
 
 	title := fmt.Sprintf("自动刮削（%d 首）", len(candidates))
 	autoJob := startAuto(Obj{
-		"ids":         candidates, "download": true, "local_fix": true
-		"album_match": true, "instrumental": true
+		"ids": candidates, "download": true, "local_fix": true,
+		"album_match": true, "instrumental": true,
 		// tag_fix 尊重全局设置 tag_write（默认 false）。用户在设置页开了就自动写 tag。
-		"tag_fix":   cfgBool(loadConfig(), "tag_write")
-		"fill_meta": true, "title": title
+		"tag_fix":   cfgBool(loadConfig(), "tag_write"),
+		"fill_meta": true, "title": title,
 	}, title)
 	if autoJob == nil {
 		setAutoScrapeState("auto_busy", "已有全自动或扫描任务在进行，本轮跳过")
@@ -255,13 +255,13 @@ func autoScrapeSnapshot() Obj {
 		a = Obj{}
 	}
 	out := Obj{
-		"enabled":          truthy(a["enabled"])
-		"interval_minutes": int(numOr(a["interval_minutes"], 60))
-		"max_batch":        int(numOr(a["max_batch"], 200))
-		"last_run":         int64(numOr(a["last_run"], 0))
-		"last_status":      str(a["last_status"])
-		"last_summary":     str(a["last_summary"])
-		"busy":             autoScrapeBusy.Load()
+		"enabled":          truthy(a["enabled"]),
+		"interval_minutes": int(numOr(a["interval_minutes"], 60)),
+		"max_batch":        int(numOr(a["max_batch"], 200)),
+		"last_run":         int64(numOr(a["last_run"], 0)),
+		"last_status":      str(a["last_status"]),
+		"last_summary":     str(a["last_summary"]),
+		"busy":             autoScrapeBusy.Load(),
 	}
 	return out
 }
