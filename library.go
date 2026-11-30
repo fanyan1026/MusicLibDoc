@@ -416,9 +416,6 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 	if albumMeta == nil {
 		albumMeta = Obj{}
 	}
-	// 每次重建曲库都清封面缓存，避免扫描前/扫后缓存里残留的空值持续命中。
-	// 目录封面查找本身很轻量（stat + glob 图片文件），重建的这点开销可忽略。
-	coverClear()
 	aliases := loadArtistAliasMap()
 	artistsMap := Obj{}
 	albumsMap := Obj{}
