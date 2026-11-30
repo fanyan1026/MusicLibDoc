@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"image"
-	"image/draw"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
@@ -26,13 +25,17 @@ import (
 	// coverExts 声明支持 .webp，但标准库只有 jpeg/png/gif，webp 解码需在这里注册，
 	// 否则 webp 封面的 DecodeConfig/Decode 都会失败，只能回退发送原图。
 	_ "golang.org/x/image/webp"
+	// 缩放直接落到 240px 目标画布，避免按源图尺寸分配 RGBA 中间层。
+	xdraw "golang.org/x/image/draw"
 )
 
 const (
 	coverThumbWidth     = 240
 	coverMaxSourceBytes = 25 << 20
 	// 尺寸/算法调整时改这个版本号，旧缩略图自然失效，无需手工清理 data/covers。
-	coverThumbVersion = "v2-240"
+	// v3：缩放从「全尺寸 RGBA 中间层 + 盒式采样」改为 ApproxBiLinear 直缩，
+	// 输出像素会有细微差异，因此必须换版本号让旧文件重新生成。
+	coverThumbVersion = "v3-240"
 )
 
 var (
@@ -126,46 +129,12 @@ func finishCoverThumb(src, dst string) bool {
 	if dsth < 1 {
 		dsth = 1
 	}
-	// 统一成 RGBA 后直接读 Pix 字节。原来的 img.At() 是接口调用且每次做 16bit
-	// 转换；即使缩到 240px，仍要遍历数百万源像素，字节访问快一个数量级。
-	rgba := image.NewRGBA(b)
-	draw.Draw(rgba, b, img, b.Min, draw.Src)
-	pix, stride := rgba.Pix, rgba.Stride
+	// 直接缩到 240px 画布，不再为源图单独分配全尺寸 RGBA 中间层。
+	// 旧写法 image.NewRGBA(b) 对 4000×4000 封面色要 64MB，解码并发 2 时峰值近 300MB；
+	// ApproxBiLinear 在缩小倍数大于 1 时同样按源像素足迹做加权平均，
+	// 观感与原来的盒式采样基本一致，但只有目标画布这一块内存。
 	thumb := image.NewRGBA(image.Rect(0, 0, dstw, dsth))
-	for dy := 0; dy < dsth; dy++ {
-		y0 := b.Min.Y + dy*b.Dy()/dsth
-		y1 := b.Min.Y + (dy+1)*b.Dy()/dsth
-		if y1 <= y0 {
-			y1 = y0 + 1
-		}
-		for dx := 0; dx < dstw; dx++ {
-			x0 := b.Min.X + dx*b.Dx()/dstw
-			x1 := b.Min.X + (dx+1)*b.Dx()/dstw
-			if x1 <= x0 {
-				x1 = x0 + 1
-			}
-			var r, g, bl, a, n uint64
-			for y := y0; y < y1; y++ {
-				row := (y - b.Min.Y) * stride
-				for x := x0; x < x1; x++ {
-					off := row + (x-b.Min.X)*4
-					r += uint64(pix[off])
-					g += uint64(pix[off+1])
-					bl += uint64(pix[off+2])
-					a += uint64(pix[off+3])
-					n++
-				}
-			}
-			if n == 0 {
-				continue
-			}
-			off := thumb.PixOffset(dx, dy)
-			thumb.Pix[off+0] = uint8(r / n)
-			thumb.Pix[off+1] = uint8(g / n)
-			thumb.Pix[off+2] = uint8(bl / n)
-			thumb.Pix[off+3] = uint8(a / n)
-		}
-	}
+	xdraw.ApproxBiLinear.Scale(thumb, thumb.Rect, img, b, xdraw.Src, nil)
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, thumb, &jpeg.Options{Quality: 80}); err != nil {
 		return false
