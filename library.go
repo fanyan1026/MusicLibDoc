@@ -229,7 +229,7 @@ func visibleIssues(t Obj) []Obj {
 
 func albumStats(tracks []Obj) Obj {
 	stat := Obj{"tracks": len(tracks), "ok": 0, "bad": 0, "warn": 0, "missing": 0, "no_timeline": 0,
-		"encoding": 0, "timeline": 0, "filename": 0, "tag": 0, "issues": 0, "instrumental": 0,
+		"encoding": 0, "timeline": 0, "filename": 0, "tag": 0, "issues": 0, "instrumental": 0
 		"verified": 0, "verify_bad": 0, "info": 0}
 	inc := func(k string) {
 		v, _ := stat[k].(int)
@@ -237,9 +237,12 @@ func albumStats(tracks []Obj) Obj {
 	}
 	for _, t := range tracks {
 		switch str(t["status"]) {
-		case "ok": inc("ok")
-		case "bad": inc("bad")
-		case "warn": inc("warn")
+		case "ok":
+			inc("ok")
+		case "bad":
+			inc("bad")
+		case "warn":
+			inc("warn")
 		}
 		if b, _ := t["instrumental"].(bool); b {
 			inc("instrumental")
@@ -261,12 +264,18 @@ func albumStats(tracks []Obj) Obj {
 				hasInfo = true
 			}
 			switch str(i["code"]) {
-			case "lyric_missing": inc("missing")
-			case "no_timeline": inc("no_timeline")
-			case "encoding_bad": inc("encoding")
-			case "timeline_invalid": inc("timeline")
-			case "filename_mismatch": inc("filename")
-			case "tag_mismatch": inc("tag")
+			case "lyric_missing":
+				inc("missing")
+			case "no_timeline":
+				inc("no_timeline")
+			case "encoding_bad":
+				inc("encoding")
+			case "timeline_invalid":
+				inc("timeline")
+			case "filename_mismatch":
+				inc("filename")
+			case "tag_mismatch":
+				inc("tag")
 			}
 		}
 		if hasInfo {
@@ -443,9 +452,9 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 			single = true
 		}
 		alb := Obj{
-			"id": albumID, "artist": artistName, "artist_id": artistID,
-			"artist_kind": kind, "dir": dir, "tracks": []interface{}{},
-			"single": single,
+			"id":          albumID, "artist": artistName, "artist_id": artistID
+			"artist_kind": kind, "dir": dir, "tracks": []interface{}{}
+			"single":      single
 		}
 		albumsMap[albumID] = alb
 		a := artistsMap[artistID].(Obj)
@@ -575,23 +584,23 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 				issList = append(issList, i)
 			}
 			views = append(views, Obj{
-				"id": str(x["id"]),
-				"name": str(x["name"]),
-				"title": title,
-				"artist_raw": artistRaw,
-				"artist_feat": feat,
-				"instrumental": instrumental,
-				"verify": verify,
-				"compare": compare,
-				"duration": numOr(x["duration"], 0),
-				"status": str(x["status"]),
-				"disc": numOr(x["disc"], 0),
-				"track_no": str(x["track_no"]),
-				"lrc_name": orDefault(str(x["lrc_name"]), lrcNameOf(str(x["lrc_path"]))),
-				"lrc_lines": numOr(x["lrc_lines"], 0),
-				"inline_key": str(x["inline_key"]),
-				"lyric_review": str(x["lyric_review"]),
-				"issues": issList,
+				"id":           str(x["id"])
+				"name":         str(x["name"])
+				"title":        title
+				"artist_raw":   artistRaw
+				"artist_feat":  feat
+				"instrumental": instrumental
+				"verify":       verify
+				"compare":      compare
+				"duration":     numOr(x["duration"], 0)
+				"status":       str(x["status"])
+				"disc":         numOr(x["disc"], 0)
+				"track_no":     str(x["track_no"])
+				"lrc_name":     orDefault(str(x["lrc_name"]), lrcNameOf(str(x["lrc_path"])))
+				"lrc_lines":    numOr(x["lrc_lines"], 0)
+				"inline_key":   str(x["inline_key"])
+				"lyric_review": str(x["lyric_review"])
+				"issues":       issList
 			})
 		}
 		a["tracks"] = views

@@ -33,17 +33,7 @@ jobs:
 
       - name: Check formatting
         if: runner.os == 'Linux'
-        run: |
-          bad="$(gofmt -l .)"
-          if [ -n "$bad" ]; then
-            echo "Files needing gofmt:"
-            echo "$bad"
-            for f in $bad; do
-              echo "=== gofmt -d $f ==="
-              gofmt -d "$f" || true
-            done
-            exit 1
-          fi
+        run: test -z "$(gofmt -l .)"
 
       - name: Test
         run: go test ./...

@@ -34,8 +34,8 @@ var (
 )
 
 var audioExt = map[string]bool{
-	".flac": true, ".mp3": true, ".m4a": true, ".ogg": true,
-	".opus": true, ".wav": true, ".ape": true, ".wma": true,
+	".flac": true, ".mp3": true, ".m4a": true, ".ogg": true
+	".opus": true, ".wav": true, ".ape": true, ".wma": true
 }
 
 type Obj = core.Obj
@@ -67,26 +67,26 @@ func logf(level, msg string) {
 
 func defaultConfig() Obj {
 	return Obj{
-		"music_dirs": []interface{}{},
-		"providers": Obj{"lrclib": true, "netease": true, "qq": true},
-		"cookies": Obj{"netease": "", "qq": ""},
-		"artist_aliases": []interface{}{},
-		"net": Obj{"prefer_ipv4": true, "proxy": ""},
-		"lrclib": Obj{"contact": "", "app_id": ""},
-		"auto_backup": true,
-		"min_match_score": 65,
-		"skip_hidden": true,
-		"exclude_dirs": []interface{}{"@eaDir", ".@__thumb", "#recycle", "@Recycle", "lost+found"},
-		"rename_audio_with_lrc": false,
-		"write_instrumental_lrc": true,
-		"tag_write": false, // 刮削时是否把元数据（封面/标题/专辑等）写回音频文件；默认 false，保持存量行为
-		"existing_compare": "auto",
-		"username": "admin",
-		"access_token": "",
-		"access_token_hash": "",
-		"jobs": Obj{"max_parallel": 3},
-		"auto_scrape": Obj{"enabled": false, "interval_minutes": 60, "max_batch": 200, "last_run": 0, "last_status": "", "last_summary": ""},
-		"notify": Obj{"email_enabled": false, "email_host": "", "email_port": 465, "email_tls": true, "email_user": "", "email_pass": "", "email_from": "", "email_to": "", "wecom_enabled": false, "wecom_webhook": "", "on_download": true, "on_auto": true, "on_error": true},
+		"music_dirs":             []interface{}{}
+		"providers":              Obj{"lrclib": true, "netease": true, "qq": true}
+		"cookies":                Obj{"netease": "", "qq": ""}
+		"artist_aliases":         []interface{}{}
+		"net":                    Obj{"prefer_ipv4": true, "proxy": ""}
+		"lrclib":                 Obj{"contact": "", "app_id": ""}
+		"auto_backup":            true
+		"min_match_score":        65
+		"skip_hidden":            true
+		"exclude_dirs":           []interface{}{"@eaDir", ".@__thumb", "#recycle", "@Recycle", "lost+found"}
+		"rename_audio_with_lrc":  false
+		"write_instrumental_lrc": true
+		"tag_write":              false, // 刮削时是否把元数据（封面/标题/专辑等）写回音频文件；默认 false，保持存量行为
+		"existing_compare":       "auto"
+		"username":               "admin"
+		"access_token":           ""
+		"access_token_hash":      ""
+		"jobs":                   Obj{"max_parallel": 3}
+		"auto_scrape":            Obj{"enabled": false, "interval_minutes": 60, "max_batch": 200, "last_run": 0, "last_status": "", "last_summary": ""}
+		"notify":                 Obj{"email_enabled": false, "email_host": "", "email_port": 465, "email_tls": true, "email_user": "", "email_pass": "", "email_from": "", "email_to": "", "wecom_enabled": false, "wecom_webhook": "", "on_download": true, "on_auto": true, "on_error": true}
 	}
 }
 

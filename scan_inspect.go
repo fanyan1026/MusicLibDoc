@@ -254,36 +254,36 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 	tagSource := audio.Format
 	tagWritable := tagSource == "flac" || tagSource == "mp3"
 	rec := Obj{
-		"id": trackID(path),
-		"path": path,
-		"rel": path,
-		"name": filepath.Base(path),
-		"title": title,
-		"artist": artist,
-		"album": album,
-		"album_display": albumDisplay,
-		"disc": disc,
-		"disc_dir": discDir,
-		"track_no": trackNo,
-		"duration": math.Round(audio.Duration*100) / 100,
-		"dir_artist": dirArtist,
-		"dir_album": dirAlbum,
-		"album_dir": albumRoot,
-		"disc_path": filepath.Dir(path),
-		"artist_id": "",
-		"album_id": "",
-		"tag_source": tagSource,
-		"tag_writable": tagWritable,
+		"id":             trackID(path)
+		"path":           path
+		"rel":            path
+		"name":           filepath.Base(path)
+		"title":          title
+		"artist":         artist
+		"album":          album
+		"album_display":  albumDisplay
+		"disc":           disc
+		"disc_dir":       discDir
+		"track_no":       trackNo
+		"duration":       math.Round(audio.Duration*100) / 100
+		"dir_artist":     dirArtist
+		"dir_album":      dirAlbum
+		"album_dir":      albumRoot
+		"disc_path":      filepath.Dir(path)
+		"artist_id":      ""
+		"album_id":       ""
+		"tag_source":     tagSource
+		"tag_writable":   tagWritable
 		"cover_embedded": pickEmbeddedCover(audio.Cover), // 内嵌封面存字节 slice，≤ 500KB 才存，避免 tracks.json 膨胀
-		"lrc_path": lrcPath,
-		"lrc_name": lrcNameOf(lrcPath),
-		"inline_key": inlineKey,
-		"lrc_encoding": "",
-		"lrc_lines": 0,
-		"issues": []interface{}{},
-		"status": "ok",
-		"fixed_actions": []interface{}{},
-		"mtime": audio.MTime,
+		"lrc_path":       lrcPath
+		"lrc_name":       lrcNameOf(lrcPath)
+		"inline_key":     inlineKey
+		"lrc_encoding":   ""
+		"lrc_lines":      0
+		"issues":         []interface{}{}
+		"status":         "ok"
+		"fixed_actions":  []interface{}{}
+		"mtime":          audio.MTime
 	}
 	if st, err := os.Stat(path); err == nil {
 		rec["mtime"] = st.ModTime().Unix()
@@ -413,9 +413,12 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 					inlines, gaps, orders := 0, 0, 0
 					for _, p := range bp {
 						switch p.Kind {
-						case "inline": inlines++
-						case "gap": gaps++
-						case "order": orders++
+						case "inline":
+							inlines++
+						case "gap":
+							gaps++
+						case "order":
+							orders++
 						}
 					}
 					var bits []string
