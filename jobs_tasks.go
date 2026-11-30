@@ -36,6 +36,19 @@ func mergeScanWithCurrent(cur, next Obj, startedAt int64) {
 func mergeScanWithCurrentFiles(cur, next Obj, startedAt int64, fileExists map[string]bool) {
 	curTracks := dbTracks(cur)
 	nextTracks := dbTracks(next)
+	// 旧库 cover_embedded 存 base64 膨胀 JSON；merge 前清掉两边，
+	// 避免 Marshal 峰值内存爆高（已知用户 8GB+）。
+	// 封面数据已在 flushEmbeddedCovers 落地文件，track 只保留 cover_embedded_path。
+	for _, v := range curTracks {
+		if o, ok := v.(Obj); ok {
+			delete(o, "cover_embedded")
+		}
+	}
+	for _, v := range nextTracks {
+		if o, ok := v.(Obj); ok {
+			delete(o, "cover_embedded")
+		}
+	}
 	for id, nv := range nextTracks {
 		nt, ok := nv.(Obj)
 		if !ok {

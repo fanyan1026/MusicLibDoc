@@ -274,6 +274,12 @@ func scanLibrary(cfg Obj, prev Obj, full bool, progress func(int, int, string), 
 	// 扫描阶段 worker 只登记内嵌封面、不并发写盘。所有 worker 完成后
 	// 这里单 goroutine 批量落盘，避免 4 并发打 NAS 文件系统。
 	flushEmbeddedCovers()
+	// 清掉所有 track 里残留的 cover_embedded（旧版把 []byte 直接存进 tracks.json，
+	// json roundtrip 后变 base64 string，膨胀 JSON 导致 Marshal 峰值内存 8GB+）。
+	// 新版统一用 cover_embedded_path 存文件路径，封面数据落地 DataDir/covers/。
+	for _, t := range tracks {
+		delete(t, "cover_embedded")
+	}
 	// 离线判重
 	for _, t := range tracks {
 		var keep []Obj
