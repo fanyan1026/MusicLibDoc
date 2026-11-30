@@ -5,11 +5,20 @@ package store
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 var currentDB core.Obj
+
+// dataVersion 记录曲库被成功改写的次数。/api/library 的聚合视图缓存用它判断
+// 数据是否变化：没变就一直复用缓存，不再每 10 秒无条件重建（重建时新旧两份
+// 曲库视图同时驻留，还会触发一轮 GC）。所有写库入口统一在这里递增。
+var dataVersion atomic.Uint64
+
+// DataVersion 返回曲库数据版本号，供派生缓存判断是否需要失效。
+func DataVersion() uint64 { return dataVersion.Load() }
 
 // 曲库是全进程共享的一张 map，最多 3 个任务并发 + HTTP 请求同时在读。
 // Go 的 map 并发读写会直接 fatal（不是 recover 能兜住的 panic），所以所有
@@ -127,6 +136,7 @@ func dbWrite(fn func(db core.Obj)) error {
 		return err
 	}
 	currentDB = next
+	dataVersion.Add(1)
 	return nil
 }
 
@@ -165,6 +175,7 @@ func UpdateTracks(fn func(tracks core.Obj)) error {
 		return err
 	}
 	currentDB = next
+	dataVersion.Add(1)
 	return nil
 }
 
@@ -187,6 +198,7 @@ func ReplaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj)) error {
 	}
 	currentDB = db
 	dbCorrupt.Store(false)
+	dataVersion.Add(1)
 	return nil
 }
 

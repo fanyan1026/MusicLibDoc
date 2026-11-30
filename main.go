@@ -12,13 +12,30 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// tuneGC 降低堆目标：Go 默认在堆涨到存活对象的 2 倍才 GC，对曲库这种
+// 「常驻大 map + 短命视图」的负载偏浪费，实测空闲也会停在 700MB 上下。
+// 默认 GOGC=50；可用环境变量覆盖，MUSICLIB_MEM_LIMIT 设置软上限（0/未设为不启用）。
+func tuneGC() {
+	percent := 50
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("MUSICLIB_GOGC"))); err == nil && v > 0 {
+		percent = v
+	}
+	debug.SetGCPercent(percent)
+
+	if v, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("MUSICLIB_MEM_LIMIT")), 10, 64); err == nil && v > 0 {
+		debug.SetMemoryLimit(v << 20) // 环境变量单位为 MiB
+	}
+}
+
 func main() {
+	tuneGC()
 	port := flag.Int("port", 0, "监听端口（默认读环境变量 TRIM_SERVICE_PORT 或 8899）")
 	socketPath := flag.String("socket", "", "飞牛统一网关的 Unix Socket 路径（例如 $TRIM_APPDEST/app.sock）")
 	dataDirFlag := flag.String("data-dir", "", "数据目录（默认 TRIM_PKGVAR 或可执行文件旁的 data）")

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.2.33"
+const VERSION = "2.2.34"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
@@ -213,6 +213,13 @@ func handler() http.Handler {
 			return
 		}
 		invalidateRenameAudioCache()
+		// artist_aliases 存在 config.json 里、不经过曲库版本号；保存后必须让
+		// 聚合视图缓存失效，否则歌手合并结果最长 5 分钟都不会刷新。
+		// 只在别名真的变了时才清：其他设置（SMTP / tag_write 等）若也清，
+		// 下次 /api/library 会白重建一遍整套曲库视图并让前端整页重渲染。
+		if _, ok := patch["artist_aliases"]; ok {
+			libraryCache.Reset()
+		}
 		writeJSON(w, 200, Obj{"ok": true, "config": configForClient(loadConfig())})
 	}))
 
@@ -789,7 +796,9 @@ func handler() http.Handler {
 
 		n := 0
 		for aid, ts := range byAlbum {
-			if n >= 15 { break }
+			if n >= 15 {
+				break
+			}
 			first := ts[0]
 			dir := str(first["album_dir"])
 			single, _ := first["is_single"].(bool)

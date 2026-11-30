@@ -49,6 +49,10 @@ var embeddedCoverWork sync.Map
 func flushEmbeddedCovers() {
 	coverOnce.Do(func() { os.MkdirAll(filepath.Join(store.DataDir(), "covers"), 0o755) })
 	embeddedCoverWork.Range(func(k, v interface{}) bool {
+		// 落盘后立刻从暂存表移除。这张表只是扫描期的缓冲，留着会让所有内嵌封面
+		// 字节在进程生命周期内常驻（上千张专辑上百 MB，扫描后内存不回落）。
+		// sync.Map 允许在 Range 内 Delete。
+		defer embeddedCoverWork.Delete(k)
 		path := k.(string)
 		data := v.([]byte)
 		// 内存缓存命中就跳过（之前已写过）

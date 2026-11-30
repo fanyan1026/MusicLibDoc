@@ -12,6 +12,7 @@
 
 # Local runtime data
 /data/
+/covers/
 /config.json
 /tracks.json
 /setup-code.txt

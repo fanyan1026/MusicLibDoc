@@ -22,6 +22,8 @@ type zhDict struct {
 	zh2SG    map[string]string
 	simpOnly map[string]bool
 	tradOnly map[string]bool
+	dictMu   sync.Mutex
+	dicts    map[string]map[string]string // locale -> 合成后的转换表，只构建一次
 	prefixMu sync.Mutex
 	prefixes map[string]map[string]bool // locale -> 所有词前缀
 }
@@ -73,55 +75,56 @@ func loadZH() *zhDict {
 				d.tradOnly[s] = true
 			}
 		}
+		d.dicts = map[string]map[string]string{}
 		d.prefixes = map[string]map[string]bool{}
 		zhData = d
 	})
 	return zhData
 }
 
+// dictFor 返回 locale 对应的转换表。基础表直接共享；地区表只合成一次并缓存，
+// 避免 zhConvert 每次调用都复制上万条目的 map（批量转换时 CPU/GC 开销显著）。
+// 返回的 map 是共享只读数据，调用方不得修改。
 func (d *zhDict) dictFor(locale string) map[string]string {
 	switch locale {
-	case "zh-hans", "zh-cn", "zh-sg", "zh-my":
-		if locale == "zh-hans" {
-			return d.zh2Hans
-		}
-		out := map[string]string{}
-		for k, v := range d.zh2Hans {
-			out[k] = v
-		}
-		if locale == "zh-cn" {
-			for k, v := range d.zh2CN {
-				out[k] = v
-			}
-		}
-		if locale == "zh-sg" || locale == "zh-my" {
-			for k, v := range d.zh2SG {
-				out[k] = v
-			}
-		}
-		return out
+	case "zh-hans":
+		return d.zh2Hans
 	case "zh-hant":
 		return d.zh2Hant
-	case "zh-tw":
-		out := map[string]string{}
-		for k, v := range d.zh2Hant {
-			out[k] = v
-		}
-		for k, v := range d.zh2TW {
-			out[k] = v
-		}
-		return out
-	case "zh-hk", "zh-mo":
-		out := map[string]string{}
-		for k, v := range d.zh2Hant {
-			out[k] = v
-		}
-		for k, v := range d.zh2HK {
-			out[k] = v
-		}
-		return out
 	}
-	return map[string]string{}
+
+	// 独立锁：prefixSet 持有 prefixMu 时会调用本函数，共用一把锁会自锁。
+	d.dictMu.Lock()
+	defer d.dictMu.Unlock()
+	if m, ok := d.dicts[locale]; ok {
+		return m
+	}
+
+	var base, extra map[string]string
+	switch locale {
+	case "zh-cn", "zh-sg", "zh-my":
+		base, extra = d.zh2Hans, d.zh2CN
+		if locale == "zh-sg" || locale == "zh-my" {
+			extra = d.zh2SG
+		}
+	case "zh-tw":
+		base, extra = d.zh2Hant, d.zh2TW
+	case "zh-hk", "zh-mo":
+		base, extra = d.zh2Hant, d.zh2HK
+	}
+
+	out := map[string]string{}
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	if d.dicts == nil {
+		d.dicts = map[string]map[string]string{}
+	}
+	d.dicts[locale] = out
+	return out
 }
 
 func (d *zhDict) prefixSet(locale string) map[string]bool {
@@ -133,9 +136,13 @@ func (d *zhDict) prefixSet(locale string) map[string]bool {
 	dict := d.dictFor(locale)
 	p := map[string]bool{}
 	for w := range dict {
-		for i := 1; i <= len([]rune(w)); i++ {
-			p[string([]rune(w)[:i])] = true
+		rs := []rune(w) // 每个词只转换一次（原来在循环里重复转换）
+		for i := 1; i <= len(rs); i++ {
+			p[string(rs[:i])] = true
 		}
+	}
+	if d.prefixes == nil {
+		d.prefixes = map[string]map[string]bool{}
 	}
 	d.prefixes[locale] = p
 	return p
@@ -161,7 +168,9 @@ func zhConvert(s, locale string) string {
 		bestEnd := pos
 		for i := pos + 1; i <= n; i++ {
 			frag := string(rs[pos:i])
-			if !prefix[frag] && !hasPrefix(prefix, rs[pos:i]) {
+			// 与原判断 !prefix[frag] && hasPrefix(prefix, rs[pos:i]) 等价；
+			// hasPrefix 查的是同一个 key，这里少一次 []rune->string 转换。
+			if !prefix[frag] {
 				break
 			}
 			if _, ok := dict[frag]; ok {
@@ -180,7 +189,8 @@ func zhConvert(s, locale string) string {
 	return b.String()
 }
 
-// hasPrefix 判断 runes 是否为某个词的前缀（用于提前结束匹配）。
+// hasPrefix 判断 runes 是否为某个词的前缀。
+// 仍由 export.go 对外导出；内部匹配已合并到 prefix[frag] 判断中。
 func hasPrefix(prefix map[string]bool, runes []rune) bool {
 	return prefix[string(runes)]
 }

@@ -162,8 +162,13 @@ async function api(path, opts) {
 }
 
 function mediaUrl(url) {
+  // 媒体地址统一处理：后端返回的是 /api/... 相对路径，走飞牛网关或反代子目录时
+  // 必须补上 API_BASE，否则封面请求会打到站点根路径而 404（直连 8899 时才碰巧正常）。
+  // audio 处已显式拼过 apiUrl()，这里判断前缀避免重复拼接。
+  let u = url == null ? "" : String(url);
+  if (API_BASE && u.startsWith("/") && !u.startsWith(API_BASE + "/")) u = API_BASE + u;
   // 所有媒体地址最终都拼进 HTML 属性，统一转义，避免封面/回调地址里的引号造成属性注入。
-  return esc(url || "");
+  return esc(u);
 }
 
 let NOTICE = { msg: "", kind: "ok", time: "" };
