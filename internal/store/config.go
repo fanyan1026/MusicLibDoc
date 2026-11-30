@@ -79,6 +79,7 @@ func defaultConfig() Obj {
 		"exclude_dirs":           []interface{}{"@eaDir", ".@__thumb", "#recycle", "@Recycle", "lost+found"},
 		"rename_audio_with_lrc":  false,
 		"write_instrumental_lrc": true,
+		"tag_write":              false, // 刮削时是否把元数据（封面/标题/专辑等）写回音频文件；默认 false，保持存量行为
 		"existing_compare":       "auto",
 		"username":               "admin",
 		"access_token":           "",
@@ -271,7 +272,7 @@ func sanitizeConfigPatch(body Obj) Obj {
 		}
 		out["lrclib"] = l
 	}
-	for _, k := range []string{"rename_audio_with_lrc", "skip_hidden", "write_instrumental_lrc", "auto_backup"} {
+	for _, k := range []string{"rename_audio_with_lrc", "skip_hidden", "write_instrumental_lrc", "auto_backup", "tag_write"} {
 		if b, ok := body[k].(bool); ok {
 			out[k] = b
 		}

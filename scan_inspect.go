@@ -14,6 +14,16 @@ import (
 
 func lrcNameOf(p string) string { return core.LrcNameOf(p) }
 
+// pickEmbeddedCover 从 audio.Cover 里挑合适的内嵌封面存进 track 对象。
+// 内嵌封面通常几十到几百 KB，超过 500KB 的大概率是原始扫描大图（几千到几万像素），
+// 存进 tracks.json 会让数据库膨胀，且前端展示时仍需缩略图。
+func pickEmbeddedCover(b []byte) []byte {
+	if len(b) == 0 || len(b) > 500*1024 {
+		return nil
+	}
+	return b
+}
+
 func issueList(rec Obj) []Obj {
 	if v, ok := rec["issues"].([]interface{}); ok {
 		out := make([]Obj, 0, len(v))
@@ -262,9 +272,10 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 		"disc_path":     filepath.Dir(path),
 		"artist_id":     "",
 		"album_id":      "",
-		"tag_source":    tagSource,
-		"tag_writable":  tagWritable,
-		"lrc_path":      lrcPath,
+		"tag_source":      tagSource,
+		"tag_writable":    tagWritable,
+		"cover_embedded":  pickEmbeddedCover(audio.Cover), // 内嵌封面存字节 slice，≤ 500KB 才存，避免 tracks.json 膨胀
+		"lrc_path":        lrcPath,
 		"lrc_name":      lrcNameOf(lrcPath),
 		"inline_key":    inlineKey,
 		"lrc_encoding":  "",

@@ -110,8 +110,10 @@ func runAutoScrapeCycle() {
 	title := fmt.Sprintf("自动刮削（%d 首）", len(candidates))
 	autoJob := startAuto(Obj{
 		"ids": candidates, "download": true, "local_fix": true,
-		"album_match": true, "instrumental": true, "tag_fix": false,
-		"fill_meta": true, "title": title,
+		"album_match": true, "instrumental": true,
+		// tag_fix 尊重全局设置 tag_write（默认 false）。用户在设置页开了就自动写 tag。
+		"tag_fix":    cfgBool(loadConfig(), "tag_write"),
+		"fill_meta":  true, "title": title,
 	}, title)
 	if autoJob == nil {
 		setAutoScrapeState("auto_busy", "已有全自动或扫描任务在进行，本轮跳过")

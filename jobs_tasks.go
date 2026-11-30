@@ -1060,7 +1060,7 @@ func startAuto(req Obj, title string) *Job {
 		dryRun := boolReq(req, "dry_run", false)
 		doDownload := boolReq(req, "download", true)
 		doLocalFix := boolReq(req, "local_fix", true)
-		doTagFix := boolReq(req, "tag_fix", false)
+		doTagFix := boolReq(req, "tag_fix", cfgBool(loadConfig(), "tag_write")) // 默认尊重全局 tag_write 设置；前端显式传 tag_fix 可覆盖
 		doAlbumMatch := boolReq(req, "album_match", true)
 		doInstrumental := boolReq(req, "instrumental", true)
 		lyricOpt := lyricOptionsFromReq(req)

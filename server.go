@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.2.27"
+const VERSION = "2.2.28"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
@@ -744,6 +744,11 @@ func handler() http.Handler {
 			if str(al["id"]) == albumID {
 				single, _ := al["single"].(bool)
 				if cover := findCover(str(al["dir"]), !single); cover != "" {
+					serveCover(w, r, cover)
+					return
+				}
+				// 目录里找不到封面，兜底从音频文件内嵌封面读取。
+				if cover := coverEmbeddedForAlbum(al); cover != "" {
 					serveCover(w, r, cover)
 					return
 				}

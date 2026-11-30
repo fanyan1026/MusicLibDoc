@@ -3,11 +3,15 @@ package main
 // 曲库视图：歌手 → 专辑 → 曲目。字段名与前端 app.js 完全对齐。
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 var coverNames = []string{
@@ -281,8 +285,12 @@ func albumStats(tracks []Obj) Obj {
 	return stat
 }
 
-func coverURL(albumID, dir string, top bool) string {
+// coverURL 返回专辑封面 URL。先搜目录独立文件，目录没有时兜底从音频文件内嵌封面读取。
+func coverURL(albumID, dir string, top bool, tracks []Obj) string {
 	cover := findCover(dir, top)
+	if cover == "" {
+		cover = coverFromEmbedded(tracks)
+	}
 	if cover == "" {
 		return ""
 	}
@@ -292,6 +300,84 @@ func coverURL(albumID, dir string, top bool) string {
 		mt = itoa(st.ModTime().UnixNano())
 	}
 	return "/api/cover?album=" + albumID + "&v=" + mt
+}
+
+// coverFromEmbedded 从专辑曲目中取第一首有内嵌封面的 track，落地成临时 jpg 缓存并返回路径。
+// 只在目录里找不到任何封面文件时才调用。
+func coverFromEmbedded(tracks []Obj) string {
+	if len(tracks) == 0 {
+		return ""
+	}
+	for _, t := range tracks {
+		// track 对象里的 cover_embedded 是 []byte；JSON 解析后变成 []interface{}，需要转换。
+		var data []byte
+		switch v := t["cover_embedded"].(type) {
+		case []byte:
+			data = v
+		case []interface{}:
+			buf := make([]byte, 0, len(v))
+			for _, x := range v {
+				if n, ok := x.(float64); ok {
+					buf = append(buf, byte(n))
+				}
+			}
+			data = buf
+		}
+		if len(data) == 0 {
+			continue
+		}
+		path := coverEmbeddedPath(str(t["path"]))
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+		if err := os.WriteFile(path, data, 0o644); err == nil {
+			return path
+		}
+	}
+	return ""
+}
+
+// coverEmbeddedPath 为内嵌封面生成稳定缓存路径。用源音频文件路径做签名，
+// 保证同一音频的内嵌封面不会重复落地；源文件替换封面时 mtime 变了也会走同一路径
+// （内嵌封面替换频率极低，简单覆盖即可）。
+func coverEmbeddedPath(audioPath string) string {
+	sum := md5.Sum([]byte(audioPath))
+	return filepath.Join(store.DataDir(), "covers", "embedded-"+hex.EncodeToString(sum[:])+".jpg")
+}
+
+// coverEmbeddedForAlbum 从 album view 对象（libraryCache 里的裁剪结果）出发，
+// 用其中的 track ids 去完整 tracks 库里查 track → 取 cover_embedded → 落地兜底。
+func coverEmbeddedForAlbum(al Obj) string {
+	// al["tracks"] 是 buildLibrary 里 L571 放的裁剪 view 对象，只有 id/name 等。
+	views, ok := al["tracks"].([]interface{})
+	if !ok || len(views) == 0 {
+		return ""
+	}
+	ids := make([]string, 0, len(views))
+	for _, v := range views {
+		if o, ok := v.(Obj); ok {
+			ids = append(ids, str(o["id"]))
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	// 从完整 tracks 库按需取目标 track 的 cover_embedded。
+	var fullTracks []Obj
+	dbRead(func(db Obj) {
+		for _, id := range ids {
+			t := dbTracks(db)
+			if raw, ok := t[id]; ok {
+				if rec, ok := raw.(Obj); ok {
+					fullTracks = append(fullTracks, rec)
+				}
+			}
+		}
+	})
+	if len(fullTracks) == 0 {
+		return ""
+	}
+	return coverFromEmbedded(fullTracks)
 }
 
 func itoa(n int64) string {
@@ -520,7 +606,7 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 		a["tracks"] = views
 		a["stats"] = albumStats(tr)
 		single, _ := a["single"].(bool)
-		a["cover"] = coverURL(albumID, str(a["dir"]), !single)
+		a["cover"] = coverURL(albumID, str(a["dir"]), !single, tr)
 		ids := make([]interface{}, 0, len(tr))
 		for _, x := range tr {
 			ids = append(ids, str(x["id"]))
