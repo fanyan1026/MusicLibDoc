@@ -10,7 +10,7 @@
 - 刷新页面后若同时有多个任务在跑，现在会恢复跟随全部任务的进度（之前只跟随一个，其余任务虽在后台正常完成但看不到进度条和完成提示）。
 - `/api/diag/cover` 诊断接口对异常短的专辑 ID 改用安全的 rune 截断，避免切片越界 panic。
 - 在 GitHub Actions 的 Ubuntu 环境（自带 gcc）跑通 `go test -race` 竞态检测（Race job 全绿）。
-- 升级 `golang.org/x/image` 到 v0.43.0，修复 webp 解码器 3 个已知漏洞（GO-2026-5061/4961 等，解析恶意封面图可能 panic）。
+- 升级 `golang.org/x/image` 到 v0.45.0，修复 webp 解码器 3 个已知漏洞（GO-2026-5061/4961 等，解析恶意封面图可能 panic）。
 - 清理任务化改造后遗留的两个未使用包装函数（suggestOnlineArtistAliases / previewAlbumDownload），消除 staticcheck U1000。
 
 ## 2.2.40
