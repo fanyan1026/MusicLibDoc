@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -65,8 +66,7 @@ func normTrackNo(raw string) string {
 	if m == "" {
 		return ""
 	}
-	n := 0
-	fmt.Sscanf(m, "%d", &n)
+	n, _ := strconv.Atoi(m)
 	if n <= 0 {
 		return ""
 	}
@@ -94,7 +94,9 @@ func splitDisc(name string) (string, int) {
 	base := strings.Trim(s[:loc[0]]+s[loc[1]:], " -_[]()（）")
 	base = regexp.MustCompile(`\s{2,}`).ReplaceAllString(base, " ")
 	disc := 0
-	fmt.Sscanf(s[loc[2]:loc[3]], "%d", &disc)
+	if v, err := strconv.Atoi(s[loc[2]:loc[3]]); err == nil {
+		disc = v
+	}
 	return base, disc
 }
 
@@ -104,7 +106,9 @@ func parseArtistDir(path string) (artist, album string, disc int, albumRaw, disc
 	if discDirRe.MatchString(strings.TrimSpace(name)) {
 		discDir = name
 		digits := regexp.MustCompile(`\D`).ReplaceAllString(name, "")
-		fmt.Sscanf(digits, "%d", &disc)
+		if v, err := strconv.Atoi(digits); err == nil {
+			disc = v
+		}
 		d = filepath.Dir(d)
 		name = filepath.Base(d)
 	}

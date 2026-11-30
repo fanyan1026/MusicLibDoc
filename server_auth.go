@@ -89,7 +89,19 @@ func trustedProxyForwardedHTTPS(r *http.Request) bool {
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err != nil {
+		// Unix Socket 连接没有 host:port 格式，RemoteAddr 通常是空串或 socket path。
+		// 从飞牛网关过来的 Socket 请求会带网关的 ctx 标记，此时 clientIP 没什么用
+		// （网关已做鉴权），但为了不让所有 Unix Socket 请求被当成同一个 IP 限流，
+		// 这里返回 "gateway" 占位字符串，让 loginLocked 的 key 退化为纯账号维度。
+		if strings.TrimSpace(r.RemoteAddr) == "" {
+			return "gateway"
+		}
+		// 非 Unix Socket 的非标准 RemoteAddr（理论上不会出现在 Go net/http）：
+		// 再尝试一次纯 ParseIP，如果也失败，返回原始串（至少不同地址不会碰撞）。
 		host = strings.TrimSpace(r.RemoteAddr)
+		if strings.HasPrefix(host, "unix") {
+			return "gateway"
+		}
 	}
 	peer := net.ParseIP(host)
 	if peer == nil || !trustedProxy(peer) {

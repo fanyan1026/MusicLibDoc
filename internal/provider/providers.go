@@ -551,7 +551,24 @@ func searchNetease(cfg Obj, track Obj, limit int) []Candidate {
 
 var tsHeadRe = regexp.MustCompile(`^\[(\d+):(\d+(?:\.\d+)?)\]`)
 
+// tsNormalKey 把 LRC 时间戳规范化为统一精度的 key，避免网易云/QQ 的毫秒精度不一致
+// （[00:01] vs [00:01.00] vs [00:01.000]）导致翻译行与原歌词无法对位。
+// 返回总秒数的 3 位小数表示，如 "1.000"。
+func tsNormalKey(mins, secs string) string {
+	m, errM := strconv.Atoi(mins)
+	s, errS := strconv.ParseFloat(secs, 64)
+	if errM != nil {
+		m = 0
+	}
+	if errS != nil {
+		s = 0
+	}
+	return fmt.Sprintf("%.3f", float64(m)*60.0+s)
+}
+
 // mergeTranslation 把翻译行按时间戳插到原歌词对应行之后。
+// 原歌词和翻译歌词的时间戳精度可能不一致（QQ trans 常省略毫秒，网易云 tlyric 带两位小数），
+// 现已统一规范化为总秒数 key，不再要求字符串完全相等。
 func mergeTranslation(lyric, trans string) string {
 	if trans == "" {
 		return lyric
@@ -560,7 +577,7 @@ func mergeTranslation(lyric, trans string) string {
 	lines := strings.Split(lyric, "\n")
 	for i, ln := range lines {
 		if m := tsHeadRe.FindStringSubmatch(strings.TrimSpace(ln)); m != nil {
-			idx[m[1]+":"+m[2]] = i
+			idx[tsNormalKey(m[1], m[2])] = i
 		}
 	}
 	for _, ln := range strings.Split(trans, "\n") {
@@ -568,7 +585,7 @@ func mergeTranslation(lyric, trans string) string {
 		if m == nil {
 			continue
 		}
-		if i, ok := idx[m[1]+":"+m[2]]; ok {
+		if i, ok := idx[tsNormalKey(m[1], m[2])]; ok {
 			body := strings.TrimSpace(ln)
 			body = strings.TrimSpace(tsHeadRe.ReplaceAllString(body, ""))
 			if body != "" {

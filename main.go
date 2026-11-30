@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -75,14 +76,20 @@ func main() {
 func resolvePort(port int) int {
 	if port == 0 {
 		if v := os.Getenv("TRIM_SERVICE_PORT"); v != "" {
-			fmt.Sscanf(v, "%d", &port)
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+				port = n
+			} else {
+				fmt.Println("WARN: TRIM_SERVICE_PORT 无法解析为有效端口，将使用默认值")
+			}
 		}
 	}
 	if port == 0 {
 		port = 8899
 	}
 	if p := os.Getenv("PORT"); p != "" && port == 8899 {
-		fmt.Sscanf(p, "%d", &port)
+		if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil && n > 0 {
+			port = n
+		}
 	}
 	return port
 }
