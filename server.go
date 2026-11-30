@@ -5,6 +5,7 @@ package main
 import (
 	"embed"
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"io/fs"
 	"net"
@@ -17,7 +18,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.2.32"
+const VERSION = "2.2.33"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
@@ -733,6 +734,93 @@ func handler() http.Handler {
 			return
 		}
 		serveAudio(w, r, rec, path)
+	}))
+
+	// Diagnostics: 打开 http://NAS:8899/api/diag/cover 看封面管线断在哪一步。
+	mux.HandleFunc("/api/diag/cover", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		var tracks []Obj
+		dbRead(func(db core.Obj) {
+			all := dbTracks(db)
+			for _, v := range all {
+				if t, ok := v.(Obj); ok {
+					tracks = append(tracks, t)
+				}
+			}
+		})
+		fmt.Fprintf(w, "tracks total: %d\n", len(tracks))
+
+		// Check album_dir field
+		noDir := 0
+		hasDir := 0
+		hasEmbeddedPath := 0
+		hasOldEmbedded := 0
+		for _, t := range tracks {
+			if str(t["album_dir"]) != "" {
+				hasDir++
+			} else {
+				noDir++
+			}
+			if str(t["cover_embedded_path"]) != "" {
+				hasEmbeddedPath++
+			}
+			if v, ok := t["cover_embedded"]; ok {
+				switch v.(type) {
+				case string:
+					hasOldEmbedded++
+				case []byte, []interface{}:
+					hasOldEmbedded++
+				}
+			}
+		}
+		fmt.Fprintf(w, "with album_dir: %d  (empty: %d)\n", hasDir, noDir)
+		fmt.Fprintf(w, "with cover_embedded_path: %d\n", hasEmbeddedPath)
+		fmt.Fprintf(w, "with old cover_embedded: %d\n", hasOldEmbedded)
+
+		// Group by album, print first 15
+		byAlbum := map[string][]Obj{}
+		for _, t := range tracks {
+			aid := str(t["album_id"])
+			if aid != "" {
+				byAlbum[aid] = append(byAlbum[aid], t)
+			}
+		}
+		fmt.Fprintf(w, "unique albums: %d\n\n", len(byAlbum))
+
+		n := 0
+		for aid, ts := range byAlbum {
+			if n >= 15 { break }
+			first := ts[0]
+			dir := str(first["album_dir"])
+			single, _ := first["is_single"].(bool)
+			if !single && len(ts) == 1 && strings.TrimSpace(str(first["album_artist_tag"])) == "" {
+				single = true
+			}
+			top := !single
+			var findCv, embCv, finalCv string
+			if dir == "" {
+				findCv = "(album_dir empty)"
+			} else {
+				findCv = findCover(dir, top)
+				if findCv == "" {
+					findCv = "(not found)"
+				}
+			}
+			embCv = coverFromEmbedded(ts)
+			if embCv == "" {
+				embCv = "(not found)"
+			}
+			finalCv = coverURL(aid, dir, top, ts)
+			if finalCv == "" {
+				finalCv = "(EMPTY — 这就是问题！)"
+			}
+			fmt.Fprintf(w, "ALBUM %s  single=%v top=%v\n", aid[:8], single, top)
+			fmt.Fprintf(w, "  dir      = %s\n", dir)
+			fmt.Fprintf(w, "  findCover= %s\n", findCv)
+			fmt.Fprintf(w, "  embedded = %s\n", embCv)
+			fmt.Fprintf(w, "  FINAL    = %s\n\n", finalCv)
+			n++
+		}
 	}))
 
 	mux.HandleFunc("/api/cover", requireAuth(func(w http.ResponseWriter, r *http.Request) {
