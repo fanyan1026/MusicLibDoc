@@ -60,9 +60,9 @@ func normTrackNo(raw string) string {
 	if s == "" {
 		return ""
 	}
-	parts := regexp.MustCompile(`[/∕／\\]`).Split(s, -1)
+	parts := trackSepRe.Split(s, -1)
 	s = parts[0]
-	m := regexp.MustCompile(`\d{1,4}`).FindString(s)
+	m := trackNoQuickRe.FindString(s)
 	if m == "" {
 		return ""
 	}
@@ -92,7 +92,7 @@ func splitDisc(name string) (string, int) {
 		return s, 0
 	}
 	base := strings.Trim(s[:loc[0]]+s[loc[1]:], " -_[]()（）")
-	base = regexp.MustCompile(`\s{2,}`).ReplaceAllString(base, " ")
+	base = multiSpaceRe.ReplaceAllString(base, " ")
 	disc := 0
 	if v, err := strconv.Atoi(s[loc[2]:loc[3]]); err == nil {
 		disc = v
@@ -105,7 +105,7 @@ func parseArtistDir(path string) (artist, album string, disc int, albumRaw, disc
 	name := filepath.Base(d)
 	if discDirRe.MatchString(strings.TrimSpace(name)) {
 		discDir = name
-		digits := regexp.MustCompile(`\D`).ReplaceAllString(name, "")
+		digits := nonDigitRe.ReplaceAllString(name, "")
 		if v, err := strconv.Atoi(digits); err == nil {
 			disc = v
 		}
@@ -144,10 +144,10 @@ func looksLikeAlbumFolder(name string) bool {
 	if discDirRe.MatchString(s) {
 		return true
 	}
-	if regexp.MustCompile(`^\s*[\[(]?\s*\d{4}\s*[\])]?\s*[-–—_.\s]`).MatchString(s) {
+	if albumYearFolderRe.MatchString(s) {
 		return true
 	}
-	if regexp.MustCompile(`(?i)(^|[\s._-])(cd|disc|disk|dvd|vol|part)\s*\d*($|[\s._-])`).MatchString(s) {
+	if albumDiskFolderRe.MatchString(s) {
 		return true
 	}
 	if base, _ := splitDisc(s); base != s {
@@ -162,6 +162,16 @@ var noiseWords = []string{"flac", "ape", "wav", "mp3", "320k", "128k", "无损",
 	"cd", "disc", "disk", "dvd", "remaster", "remastered", "deluxe", "edition",
 	"首版", "再版", "复刻", "高音质", "完整版", "典藏版", "收藏版", "官方版",
 	"专辑", "album", "ost", "ep", "豪华版", "限定版", "特别版", "纪念版"}
+
+// 热路径正则：以下函数在扫描 Walk 回调里每首歌都调，预编译避免每次 MustCompile 的 map 查找+锁开销。
+var (
+	trackSepRe        = regexp.MustCompile(`[/∕／\\]`)
+	trackNoQuickRe    = regexp.MustCompile(`\d{1,4}`)
+	nonDigitRe        = regexp.MustCompile(`\D`)
+	albumYearFolderRe = regexp.MustCompile(`^\s*[\[(]?\s*\d{4}\s*[\])]?\s*[-–—_.\s]`)
+	albumDiskFolderRe = regexp.MustCompile(`(?i)(^|[\s._-])(cd|disc|disk|dvd|vol|part)\s*\d*($|[\s._-])`)
+	oneTwoDigitRe     = regexp.MustCompile(`^\d{1,2}$`)
+)
 
 var (
 	bracketNoiseRe = regexp.MustCompile(`[\[(（【]([^\[\]【】]{1,24})[\])）】]`)
@@ -196,7 +206,7 @@ func cleanAlbumName(name string) string {
 					return " "
 				}
 			}
-			if regexp.MustCompile(`^\d{1,2}$`).MatchString(inner) {
+			if oneTwoDigitRe.MatchString(inner) {
 				return " "
 			}
 			return m

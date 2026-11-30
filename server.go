@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.2.25"
+const VERSION = "2.2.27"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
@@ -954,6 +954,10 @@ func handler() http.Handler {
 		ids := parseStringList(body["ids"])
 		flag := str(body["flag"])
 		val, _ := body["value"].(bool)
+		dryRun := false
+		if b, ok := body["dry_run"].(bool); ok {
+			dryRun = b
+		}
 		if len(ids) == 0 {
 			writeErr(w, 400, "未选择曲目")
 			return
@@ -986,7 +990,7 @@ func handler() http.Handler {
 				tracks = append(tracks, rec)
 				continue
 			}
-			if ok, msg := setFlag(rec, flag, val, false); ok {
+			if ok, msg := setFlag(rec, flag, val, dryRun); ok {
 				updated = append(updated, rec)
 				updatedBases = append(updatedBases, base)
 				msgs = append(msgs, msg)
@@ -995,7 +999,7 @@ func handler() http.Handler {
 				skipped = append(skipped, Obj{"id": id, "name": str(rec["name"]), "reason": msg})
 			}
 		}
-		if len(updated) > 0 {
+		if len(updated) > 0 && !dryRun {
 			// 一次落盘；带读取基线，避免覆盖并发任务刚写入的其它字段。
 			if err := saveTrackBatch(updated, updatedBases); err != nil {
 				writeErr(w, 500, "标记保存失败："+err.Error())

@@ -241,11 +241,6 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 			inlineText = l.Text
 		}
 	}
-	if lrcPath != "" {
-		if b, err := os.ReadFile(lrcPath); err == nil {
-			_ = b
-		}
-	}
 	tagSource := audio.Format
 	tagWritable := tagSource == "flac" || tagSource == "mp3"
 	rec := Obj{
