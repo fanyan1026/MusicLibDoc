@@ -892,7 +892,7 @@ func handler() http.Handler {
 		now := time.Now().Unix()
 		writeJSON(w, 200, Obj{
 			"netease": Obj{"state": netState, "message": netMsg, "ts": now},
-			"qq":      Obj{"state": qqState, "message": qqMsg, "ts": now},
+			"qq": Obj{"state": qqState, "message": qqMsg, "ts": now},
 		})
 	}))
 
@@ -968,8 +968,7 @@ func handler() http.Handler {
 			return
 		}
 		switch flag {
-		case "instrumental", "perfect", "notbilingual", "clear":
-		default:
+		case "instrumental", "perfect", "notbilingual", "clear": default:
 			writeErr(w, 400, "不支持的标记："+flag)
 			return
 		}
@@ -1119,8 +1118,7 @@ func handler() http.Handler {
 		// 页面/脚本/样式每次启动都重新校验：手机浏览器常把旧版 UI 缓存住，
 		// 表现就是「手机端跟不上 Web 端」。embed.FS 没有修改时间，只能显式声明。
 		switch filepath.Ext(r.URL.Path) {
-		case ".html", ".js", ".css", "":
-			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		case ".html", ".js", ".css", "": w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		}
 		// 除登录页外，所有 HTML 页面都要求已登录；将来新增页面默认受保护。
 		// JS / CSS / 图标保持公开，登录页本身需要它们才能渲染。

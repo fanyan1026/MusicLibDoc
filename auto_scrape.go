@@ -112,8 +112,8 @@ func runAutoScrapeCycle() {
 		"ids": candidates, "download": true, "local_fix": true,
 		"album_match": true, "instrumental": true,
 		// tag_fix 尊重全局设置 tag_write（默认 false）。用户在设置页开了就自动写 tag。
-		"tag_fix":    cfgBool(loadConfig(), "tag_write"),
-		"fill_meta":  true, "title": title,
+		"tag_fix": cfgBool(loadConfig(), "tag_write"),
+		"fill_meta": true, "title": title,
 	}, title)
 	if autoJob == nil {
 		setAutoScrapeState("auto_busy", "已有全自动或扫描任务在进行，本轮跳过")
@@ -241,8 +241,7 @@ func waitJob(j *Job, timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		switch j.getStatus() {
-		case "done", "error", "cancelled":
-			return
+		case "done", "error", "cancelled": return
 		}
 		time.Sleep(2 * time.Second)
 	}
@@ -255,13 +254,13 @@ func autoScrapeSnapshot() Obj {
 		a = Obj{}
 	}
 	out := Obj{
-		"enabled":          truthy(a["enabled"]),
+		"enabled": truthy(a["enabled"]),
 		"interval_minutes": int(numOr(a["interval_minutes"], 60)),
-		"max_batch":        int(numOr(a["max_batch"], 200)),
-		"last_run":         int64(numOr(a["last_run"], 0)),
-		"last_status":      str(a["last_status"]),
-		"last_summary":     str(a["last_summary"]),
-		"busy":             autoScrapeBusy.Load(),
+		"max_batch": int(numOr(a["max_batch"], 200)),
+		"last_run": int64(numOr(a["last_run"], 0)),
+		"last_status": str(a["last_status"]),
+		"last_summary": str(a["last_summary"]),
+		"busy": autoScrapeBusy.Load(),
 	}
 	return out
 }

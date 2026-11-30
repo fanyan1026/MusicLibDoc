@@ -237,12 +237,9 @@ func albumStats(tracks []Obj) Obj {
 	}
 	for _, t := range tracks {
 		switch str(t["status"]) {
-		case "ok":
-			inc("ok")
-		case "bad":
-			inc("bad")
-		case "warn":
-			inc("warn")
+		case "ok": inc("ok")
+		case "bad": inc("bad")
+		case "warn": inc("warn")
 		}
 		if b, _ := t["instrumental"].(bool); b {
 			inc("instrumental")
@@ -264,18 +261,12 @@ func albumStats(tracks []Obj) Obj {
 				hasInfo = true
 			}
 			switch str(i["code"]) {
-			case "lyric_missing":
-				inc("missing")
-			case "no_timeline":
-				inc("no_timeline")
-			case "encoding_bad":
-				inc("encoding")
-			case "timeline_invalid":
-				inc("timeline")
-			case "filename_mismatch":
-				inc("filename")
-			case "tag_mismatch":
-				inc("tag")
+			case "lyric_missing": inc("missing")
+			case "no_timeline": inc("no_timeline")
+			case "encoding_bad": inc("encoding")
+			case "timeline_invalid": inc("timeline")
+			case "filename_mismatch": inc("filename")
+			case "tag_mismatch": inc("tag")
 			}
 		}
 		if hasInfo {
@@ -584,23 +575,23 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 				issList = append(issList, i)
 			}
 			views = append(views, Obj{
-				"id":           str(x["id"]),
-				"name":         str(x["name"]),
-				"title":        title,
-				"artist_raw":   artistRaw,
-				"artist_feat":  feat,
+				"id": str(x["id"]),
+				"name": str(x["name"]),
+				"title": title,
+				"artist_raw": artistRaw,
+				"artist_feat": feat,
 				"instrumental": instrumental,
-				"verify":       verify,
-				"compare":      compare,
-				"duration":     numOr(x["duration"], 0),
-				"status":       str(x["status"]),
-				"disc":         numOr(x["disc"], 0),
-				"track_no":     str(x["track_no"]),
-				"lrc_name":     orDefault(str(x["lrc_name"]), lrcNameOf(str(x["lrc_path"]))),
-				"lrc_lines":    numOr(x["lrc_lines"], 0),
-				"inline_key":   str(x["inline_key"]),
+				"verify": verify,
+				"compare": compare,
+				"duration": numOr(x["duration"], 0),
+				"status": str(x["status"]),
+				"disc": numOr(x["disc"], 0),
+				"track_no": str(x["track_no"]),
+				"lrc_name": orDefault(str(x["lrc_name"]), lrcNameOf(str(x["lrc_path"]))),
+				"lrc_lines": numOr(x["lrc_lines"], 0),
+				"inline_key": str(x["inline_key"]),
 				"lyric_review": str(x["lyric_review"]),
-				"issues":       issList,
+				"issues": issList,
 			})
 		}
 		a["tracks"] = views

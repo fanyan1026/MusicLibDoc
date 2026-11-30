@@ -834,12 +834,9 @@ func startVerify(req Obj, title string) *Job {
 				if sameSig(v["sig"], fileSig(str(rec["lrc_path"]))) && str(v["rules"]) == rulesVer &&
 					(st == "ok" || st == "warn" || st == "wrong" || st == "unknown") {
 					switch st {
-					case "ok":
-						good++
-					case "warn":
-						warn++
-					case "wrong":
-						wrong++
+					case "ok": good++
+					case "warn": warn++
+					case "wrong": wrong++
 					default:
 						unknown++
 					}
@@ -858,12 +855,9 @@ func startVerify(req Obj, title string) *Job {
 			}
 			status := str(res["status"])
 			switch status {
-			case "wrong":
-				wrong++
-			case "warn":
-				warn++
-			case "ok":
-				good++
+			case "wrong": wrong++
+			case "warn": warn++
+			case "ok": good++
 			default:
 				unknown++
 			}
