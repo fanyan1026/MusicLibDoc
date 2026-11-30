@@ -17,26 +17,53 @@ import (
 
 func lrcNameOf(p string) string { return core.LrcNameOf(p) }
 
-// pickEmbeddedCover 从 audio.Cover 里挑合适的内嵌封面直接落地到封面缓存目录，
-// 返回文件路径（相对 store.DataDir()）。封面数据绝不存进 tracks.json，
-// 避免 JSON base64 膨胀导致启动/扫描 OOM。
-// 内嵌封面通常几十 KB，超过 200KB 的大概率是扫描原图，丢弃省空间。
+var (
+	// coverOnce 确保封面缓存目录只创建一次
+	coverOnce sync.Once
+	// coverExists 内存缓存已落盘的封面 md5，避免每首都 os.Stat
+	coverExists sync.Map // map[string]struct{}
+)
+
+// embeddedCoverPath 只算路径、不写盘。给扫描阶段用（快）。
+func embeddedCoverPath(audioPath string) string {
+	sum := md5.Sum([]byte(audioPath))
+	fname := "embedded-" + hex.EncodeToString(sum[:]) + ".jpg"
+	return filepath.Join(store.DataDir(), "covers", fname)
+}
+
+// pickEmbeddedCover 扫描阶段只做轻量检查 + 算路径，不写盘。
+// 真正写盘由 flushEmbeddedCovers 在扫描结束后统一做（单 goroutine 批量写入，
+// 避免 4 worker 并发 os.MkdirAll / os.Stat / os.WriteFile 打 NAS）。
 func pickEmbeddedCover(audioPath string, data []byte) string {
 	if len(data) == 0 || len(data) > 200*1024 {
 		return ""
 	}
-	sum := md5.Sum([]byte(audioPath))
-	fname := "embedded-" + hex.EncodeToString(sum[:]) + ".jpg"
-	outDir := filepath.Join(store.DataDir(), "covers")
-	os.MkdirAll(outDir, 0o755)
-	outPath := filepath.Join(outDir, fname)
-	if _, err := os.Stat(outPath); err == nil {
-		return outPath // 已存在直接返回
-	}
-	if err := os.WriteFile(outPath, data, 0o644); err != nil {
-		return ""
-	}
-	return outPath
+	return embeddedCoverPath(audioPath)
+}
+
+// embeddedCoverWork 扫描阶段暂存的封面写入任务（路径 → bytes）。
+// 扫描结束后 flushEmbeddedCovers 统一落盘。
+var embeddedCoverWork sync.Map
+
+// flushEmbeddedCovers 扫描结束后单 goroutine 批量落盘内嵌封面。
+func flushEmbeddedCovers() {
+	coverOnce.Do(func() { os.MkdirAll(filepath.Join(store.DataDir(), "covers"), 0o755) })
+	embeddedCoverWork.Range(func(k, v interface{}) bool {
+		path := k.(string)
+		data := v.([]byte)
+		// 内存缓存命中就跳过（之前已写过）
+		if _, done := coverExists.Load(path); done {
+			return true
+		}
+		if _, err := os.Stat(path); err == nil {
+			coverExists.Store(path, struct{}{})
+			return true
+		}
+		if err := os.WriteFile(path, data, 0o644); err == nil {
+			coverExists.Store(path, struct{}{})
+		}
+		return true
+	})
 }
 
 func issueList(rec Obj) []Obj {
@@ -269,36 +296,45 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 	tagSource := audio.Format
 	tagWritable := tagSource == "flac" || tagSource == "mp3"
 	rec := Obj{
-		"id":                  trackID(path),
-		"path":                path,
-		"rel":                 path,
-		"name":                filepath.Base(path),
-		"title":               title,
-		"artist":              artist,
-		"album":               album,
-		"album_display":       albumDisplay,
-		"disc":                disc,
-		"disc_dir":            discDir,
-		"track_no":            trackNo,
-		"duration":            math.Round(audio.Duration*100) / 100,
-		"dir_artist":          dirArtist,
-		"dir_album":           dirAlbum,
-		"album_dir":           albumRoot,
-		"disc_path":           filepath.Dir(path),
-		"artist_id":           "",
-		"album_id":            "",
-		"tag_source":          tagSource,
-		"tag_writable":        tagWritable,
-		"cover_embedded_path": pickEmbeddedCover(path, audio.Cover), // 内嵌封面直接落地文件，track 只存路径（绝不存 []byte 到 tracks.json）
-		"lrc_path":            lrcPath,
-		"lrc_name":            lrcNameOf(lrcPath),
-		"inline_key":          inlineKey,
-		"lrc_encoding":        "",
-		"lrc_lines":           0,
-		"issues":              []interface{}{},
-		"status":              "ok",
-		"fixed_actions":       []interface{}{},
-		"mtime":               audio.MTime,
+		"id":            trackID(path),
+		"path":          path,
+		"rel":           path,
+		"name":          filepath.Base(path),
+		"title":         title,
+		"artist":        artist,
+		"album":         album,
+		"album_display": albumDisplay,
+		"disc":          disc,
+		"disc_dir":      discDir,
+		"track_no":      trackNo,
+		"duration":      math.Round(audio.Duration*100) / 100,
+		"dir_artist":    dirArtist,
+		"dir_album":     dirAlbum,
+		"album_dir":     albumRoot,
+		"disc_path":     filepath.Dir(path),
+		"artist_id":     "",
+		"album_id":      "",
+		"tag_source":    tagSource,
+		"tag_writable":  tagWritable,
+		"cover_embedded_path": func() string {
+			p := pickEmbeddedCover(path, audio.Cover)
+			if p != "" {
+				// 扫描阶段只登记待写任务，真正写盘交给 flushEmbeddedCovers（单 goroutine）
+				if _, done := coverExists.Load(p); !done {
+					embeddedCoverWork.Store(p, append([]byte(nil), audio.Cover...))
+				}
+			}
+			return p
+		}(),
+		"lrc_path":      lrcPath,
+		"lrc_name":      lrcNameOf(lrcPath),
+		"inline_key":    inlineKey,
+		"lrc_encoding":  "",
+		"lrc_lines":     0,
+		"issues":        []interface{}{},
+		"status":        "ok",
+		"fixed_actions": []interface{}{},
+		"mtime":         audio.MTime,
 	}
 	if st, err := os.Stat(path); err == nil {
 		rec["mtime"] = st.ModTime().Unix()
