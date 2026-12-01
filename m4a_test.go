@@ -62,6 +62,31 @@ func TestReadM4AAlbumArtistAndLyrics(t *testing.T) {
 	}
 }
 
+// QuickTime 裸 meta（无 version/flags）经 readAudio 分发也必须读到标签。
+func TestReadAudioM4ABareMeta(t *testing.T) {
+	ilst := m4aBox("ilst",
+		m4aTextItem("\xa9nam", "裸元曲"),
+		m4aTextItem("\xa9ART", "裸元歌手"),
+		m4aTextItem("\xa9lyr", "[00:00.10]第一句"),
+	)
+	meta := m4aBox("meta", m4aBox("hdlr", make([]byte, 8)), ilst) // 头后直接 hdlr
+	moov := m4aBox("moov", m4aBox("udta", meta))
+	p := filepath.Join(t.TempDir(), "bare.m4a")
+	if err := os.WriteFile(p, moov, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := readAudio(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Title != "裸元曲" || info.Artist != "裸元歌手" {
+		t.Fatalf("裸 meta 经 readAudio 未读到：%+v", info)
+	}
+	if len(info.Lyrics) != 1 || info.Lyrics[0].Text != "[00:00.10]第一句" {
+		t.Fatalf("裸 meta 内嵌歌词未读到：%+v", info.Lyrics)
+	}
+}
+
 func TestReadM4ATruncatedNoPanic(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "bad.m4a")
 	// 声明 64 位长度但后面没有内容，解析器应直接停止。

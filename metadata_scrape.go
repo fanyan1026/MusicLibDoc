@@ -92,9 +92,8 @@ func scrapeAudioTagsFor(j *Job, cfg Obj, source []Obj, inScope func(Obj) bool,
 			}
 		}
 		base := copyObj(rec)
-		if lyricLocked(rec) {
-			continue
-		}
+		// 注意：lyricLocked（人工标记纯音乐/已处理）只保护歌词不被覆盖，
+		// 标签刮削完全不碰歌词，不应因此跳过整首——否则标过记的曲目永远拿不到标签/封面。
 		if b, _ := rec["tag_writable"].(bool); !b {
 			continue
 		}

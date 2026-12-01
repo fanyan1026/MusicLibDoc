@@ -35,6 +35,7 @@ type AudioInfo struct {
 	Rate        int
 	Bits        int
 	Channels    int
+	Codec       string // 音频编码：aac / alac / mp3 / flac ...（用于试听兼容性判断）
 	Lyrics      []InlineLyric
 	Cover       []byte
 	Size        int64
@@ -305,6 +306,30 @@ func mp4BoxAt(data []byte, pos, end int) (typ string, body, next int, ok bool) {
 	return typ, body, int(int64(pos) + size), true
 }
 
+// m4aMetaInnerStart 返回 meta box 内子 box（hdlr/ilst/...）的起始位置。
+// meta 在 ISO 标准里是 FullBox，头后 4 字节是 version/flags；但 QuickTime
+// 风格和部分老封装工具会把 meta 写成普通 box，头后直接就是 hdlr/ilst。
+// 两种必须都认：写死 +4 时，裸 meta 的 hdlr size 会被当成天文数字长度，
+// 整个 ilst 都找不到——表现就是 M4A 字段全空，但播放器里显示正常。
+//
+// 判断办法：看 body 处本身是否就是一个合法的、类型为已知 meta 子 box 的
+// box 头；是则按裸 meta 处理，否则按 FullBox 跳过 version/flags。
+func m4aMetaInnerStart(data []byte, body, end int) int {
+	if body+8 > end {
+		return body
+	}
+	if _, _, next, ok := mp4BoxAt(data, body, end); ok && next > body {
+		switch string(data[body+4 : body+8]) {
+		case "hdlr", "ilst", "keys", "free", "skip", "wide", "mdta":
+			return body // 裸 meta：头后第一个 box 就是 hdlr/ilst
+		}
+	}
+	if body+4 <= end {
+		return body + 4 // 标准 FullBox：跳过 version/flags
+	}
+	return body
+}
+
 func m4aText(typ uint32, payload []byte) string {
 	if typ == 2 {
 		return strings.Trim(decodeUTF16(payload, false), "\x00\ufeff")
@@ -389,7 +414,46 @@ func parseM4AMVHD(data []byte, start, end int, info *AudioInfo) {
 	}
 }
 
-// readM4A 只读取 MP4/M4A 的 ilst 文本与封面，不写回标签；写回仍只支持 FLAC/MP3。
+// m4aCodec 从 moov/trak/mdia/minf/stbl/stsd 的第一个采样条目取音频编码。
+// 常见条目：mp4a（AAC）、alac（Apple Lossless）、ac-3、ec-3；alac 浏览器
+// 基本不支持，需要转码才能试听。找不到时返回空串（按未知处理，不当成 alac）。
+func m4aCodec(data []byte) string {
+	tops := m4aParseBoxes(data, 0, len(data))
+	moov := m4aFindBox(tops, "moov")
+	if moov == nil {
+		return ""
+	}
+	traks := m4aParseBoxes(data, moov.body, moov.end)
+	for i := range traks {
+		if traks[i].typ != "trak" {
+			continue
+		}
+		mdia := m4aFindBox(m4aParseBoxes(data, traks[i].body, traks[i].end), "mdia")
+		if mdia == nil {
+			continue
+		}
+		minf := m4aFindBox(m4aParseBoxes(data, mdia.body, mdia.end), "minf")
+		if minf == nil {
+			continue
+		}
+		stbl := m4aFindBox(m4aParseBoxes(data, minf.body, minf.end), "stbl")
+		if stbl == nil {
+			continue
+		}
+		stsd := m4aFindBox(m4aParseBoxes(data, stbl.body, stbl.end), "stsd")
+		if stsd == nil || stsd.body+8 > stsd.end {
+			continue
+		}
+		// stsd 是 FullBox：version/flags(4) + entry_count(4)，再往后是第一个采样条目 box。
+		first := m4aParseBoxes(data, stsd.body+8, stsd.end)
+		if len(first) > 0 {
+			return first[0].typ
+		}
+	}
+	return ""
+}
+
+// readM4A 读取 MP4/M4A 的 ilst 文本与封面（不写回标签）。
 func readM4A(path string) (*AudioInfo, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -412,9 +476,9 @@ func readM4A(path string) (*AudioInfo, error) {
 			case "moov", "udta":
 				walk(body, next)
 			case "meta":
-				// meta 是 FullBox，先跳过 4 字节 version/flags 再读 hdlr/ilst。
-				if body+4 <= next {
-					walk(body+4, next)
+				// 标准 FullBox 跳 4 字节 version/flags；QuickTime 裸 meta 不跳。
+				if inner := m4aMetaInnerStart(data, body, next); inner < next {
+					walk(inner, next)
 				}
 			case "ilst":
 				parseM4AILST(data, body, next, info)
@@ -427,6 +491,7 @@ func readM4A(path string) (*AudioInfo, error) {
 	if len(data) >= 8 {
 		walk(0, len(data))
 	}
+	info.Codec = m4aCodec(data)
 	return info, nil
 }
 
@@ -476,6 +541,63 @@ func readMP3(path string) (*AudioInfo, error) {
 	return info, nil
 }
 
+// decodeAPIC 解析 ID3v2 的 APIC（内嵌封面）帧。
+// 帧结构：encoding(1) + mime(单字节 0 结尾) + pictureType(1) + description + 图片数据。
+// 关键坑：mime 始终是 ISO-8859-1、单字节 0 终止；description 的终止符长度取决于
+// encoding——UTF-16(enc 1/2) 用两个 0 字节且必须按 2 字节步进搜索，否则 ASCII
+// 字符的高位 0 会和终止符拼成假的 "00 00"，导致图片数据起点错位 1 字节。
+func decodeAPIC(body []byte) []byte {
+	if len(body) < 5 {
+		return nil
+	}
+	enc := body[0]
+	mimeEnd := -1
+	for i := 1; i < len(body); i++ {
+		if body[i] == 0 {
+			mimeEnd = i
+			break
+		}
+	}
+	if mimeEnd < 0 || mimeEnd+2 >= len(body) {
+		return nil
+	}
+	pos := mimeEnd + 2 // 跳过 mime 终止符和 pictureType 1 字节
+	if enc == 1 || enc == 2 {
+		// UTF-16 描述：按 2 字节步进找连续两个 0，保证奇偶对齐。
+		found := -1
+		for i := pos; i+1 < len(body); i += 2 {
+			if body[i] == 0 && body[i+1] == 0 {
+				found = i
+				break
+			}
+		}
+		if found < 0 {
+			return nil
+		}
+		pos = found + 2
+	} else {
+		idx := -1
+		for i := pos; i < len(body); i++ {
+			if body[i] == 0 {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return nil
+		}
+		pos = idx + 1
+	}
+	if pos >= len(body) {
+		return nil
+	}
+	data := body[pos:]
+	if !looksLikeImage(data) {
+		return nil
+	}
+	return data
+}
+
 func parseID3(body []byte, ver byte, info *AudioInfo) {
 	pos := 0
 	for pos+10 <= len(body) {
@@ -504,6 +626,11 @@ func parseID3(body []byte, ver byte, info *AudioInfo) {
 			info.AlbumArtist = decodeTextFrame(text)
 		case "TALB":
 			info.Album = decodeTextFrame(text)
+		case "APIC":
+			// 内嵌封面：多张时取字节最大的那张（通常是最高分辨率的 front cover）。
+			if pic := decodeAPIC(text); len(pic) > len(info.Cover) {
+				info.Cover = pic
+			}
 		case "USLT":
 			info.Mp3USLT = decodeUSLT(text)
 			if strings.TrimSpace(info.Mp3USLT) != "" {

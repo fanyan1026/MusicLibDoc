@@ -124,9 +124,13 @@ func probeStream(path string) Obj {
 			}
 		}
 	}
-	// ffprobe 不存在时用内置解析兜底（FLAC/MP3 都能拿到采样率/位深/声道）
+	// ffprobe 不存在时用内置解析兜底（FLAC/MP3/M4A 都能拿到采样率/位深/声道/编码）
 	if info, err := readAudio(path); err == nil && info != nil {
-		return Obj{"sample_rate": info.Rate, "bits": info.Bits, "channels": info.Channels}
+		r := Obj{"sample_rate": info.Rate, "bits": info.Bits, "channels": info.Channels}
+		if info.Codec != "" {
+			r["codec"] = info.Codec
+		}
+		return r
 	}
 	return Obj{}
 }
@@ -166,7 +170,10 @@ func runWithTimeout(exe string, timeout time.Duration, args ...string) ([]byte, 
 	}
 }
 
-// needsTranscode 只有超过 192k / 位深 >24 / 多声道这类极端规格才转码。
+// needsTranscode 判断浏览器是否能直接播放，不能则转码成 mp3。
+// 两类：① 超过 192k / 位深 >24 / 多声道的极端规格；② 浏览器普遍不支持的编码
+// （ALAC / AC-3 / E-AC-3）。M4A 常见 alac，Chrome/Edge 根本不解码，表现就是
+// 弹窗开了、进度条在但没声音——以前只看采样率/位深/声道，alac 全指标正常就漏网了。
 func needsTranscode(info Obj) bool {
 	if len(info) == 0 {
 		return false
@@ -174,7 +181,16 @@ func needsTranscode(info Obj) bool {
 	sr, _ := intOf(info["sample_rate"])
 	bits, _ := intOf(info["bits"])
 	ch, _ := intOf(info["channels"])
-	return sr > 192000 || bits > 24 || ch > 2
+	if sr > 192000 || bits > 24 || ch > 2 {
+		return true
+	}
+	// 注意：flac 不在此列——Chrome/Edge/Firefox 原生支持 FLAC，强制转码只是
+	// 徒增开销和等待；FLAC 的降级转码仍由上面的超规格判断（>24bit/多声道）负责。
+	switch strings.ToLower(str(info["codec"])) {
+	case "alac", "ac-3", "ec-3", "aac_latm":
+		return true
+	}
+	return false
 }
 
 var picMagic = [][]byte{
@@ -406,6 +422,68 @@ func playCacheMp3(path string) string {
 	return ""
 }
 
+// m4aFaststart 把文件尾的 moov 移到 mdat 之前（纯 IO 重排，不转码、不改编码）。
+// ffmpeg 默认产出的 M4A/MP4 把 moov 放在文件尾；浏览器 <audio preload=metadata>
+// 只拉文件头，读不到 moov 就拿不到时长，进度条显示 0/0 且无法播放。
+// moov 前移后 mdat 整体后移 moov 的长度，必须同步修正 stco/co64 绝对偏移。
+// 本来就 faststart、或缺 moov/mdat、或结构异常时返回 nil（保持原文件）。
+func m4aFaststart(data []byte) []byte {
+	tops := m4aParseBoxes(data, 0, len(data))
+	var moov, firstMdat *m4aBoxRef
+	for i := range tops {
+		if tops[i].typ == "moov" && moov == nil {
+			moov = &tops[i]
+		}
+		if tops[i].typ == "mdat" && firstMdat == nil {
+			firstMdat = &tops[i]
+		}
+	}
+	if moov == nil || firstMdat == nil || moov.start < firstMdat.start {
+		return nil // moov 已在前，或结构不支持
+	}
+	moovLen := moov.end - moov.start
+	newMoov := append([]byte(nil), data[moov.start:moov.end]...)
+	patchM4AChunkOffsets(newMoov, 0, len(newMoov), int64(moovLen))
+	out := make([]byte, 0, len(data))
+	out = append(out, data[:firstMdat.start]...)
+	out = append(out, newMoov...)
+	out = append(out, data[firstMdat.start:moov.start]...)
+	out = append(out, data[moov.end:]...)
+	return out
+}
+
+// m4aFaststartCache 生成 faststart 副本缓存到 data/playcache/<hash>.fast.m4a。
+func m4aFaststartCache(path string) string {
+	out, ok := playCachePath(path, ".fast.m4a")
+	if !ok {
+		return ""
+	}
+	if st, err := os.Stat(out); err == nil && st.Size() > 1024 {
+		touchCache(out)
+		return out
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	fast := m4aFaststart(data)
+	if fast == nil {
+		return ""
+	}
+	_ = os.MkdirAll(filepath.Dir(out), 0o755)
+	tmp := fmt.Sprintf("%s.%s.tmp", out, randHex(4))
+	defer func() { _ = os.Remove(tmp) }()
+	if err := os.WriteFile(tmp, fast, 0o644); err != nil {
+		return ""
+	}
+	if err := os.Rename(tmp, out); err != nil {
+		return ""
+	}
+	logf("INFO", "试听 faststart 重排："+filepath.Base(path))
+	playCacheGC()
+	return out
+}
+
 // audioCtype 扩展名 → MIME（与 Python _audio_ctype 一致）。
 func audioCtype(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -481,16 +559,24 @@ func safeInside(path string, dirs []string) bool {
 // serveAudio 带 Range 的音频流（对应 Python app.py 的 _audio）。
 func serveAudio(w http.ResponseWriter, r *http.Request, rec Obj, path string) {
 	playPath, ctype := path, audioCtype(path)
+	ext := strings.ToLower(filepath.Ext(path))
 	// 坏封面和超规格是两件独立的事：先修封面，再判断修好的文件是否需要转码。
 	// 原来是 if / else if，坏封面 + 超规格 FLAC 只会修封面不转码，Chrome 仍播不了。
-	if strings.EqualFold(filepath.Ext(path), ".flac") && flacBadPicture(path) {
+	if ext == ".flac" && flacBadPicture(path) {
 		if fixed := flacFixCache(path); fixed != "" {
 			playPath = fixed
 		}
 	}
 	if needsTranscode(probeStream(playPath)) {
+		// ALAC / 超规格：转码成 mp3。转码产物本身浏览器可直接播，无需 faststart。
 		if cached := playCacheMp3(playPath); cached != "" {
 			playPath, ctype = cached, "audio/mpeg"
+		}
+	} else if ext == ".m4a" || ext == ".m4b" || ext == ".mp4" || ext == ".aac" {
+		// 浏览器能解码（普通 AAC），但 moov 在文件尾时读不到时长（进度条 0/0）。
+		// 纯 IO 重排把 moov 移到前面，不动音频数据。
+		if fixed := m4aFaststartCache(playPath); fixed != "" {
+			playPath = fixed
 		}
 	}
 	// 先打开再写响应头：以前先 WriteHeader 再 os.Open，文件打不开时会返回

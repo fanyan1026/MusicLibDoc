@@ -324,6 +324,12 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			"与 "+strings.Join(names, "、")+" 共用同一份歌词正文，可能不是本曲的歌词",
 			"replace_lyric", Obj{"reason": "duplicate"})
 	}
+	// 上面的离线判重（以及 assignAlbumArtists 等）是在 applyManual 之后才 addIssue 的，
+	// 会把人工标记（已处理/纯音乐/非双语）抑制掉的提示又加回来——表现就是标记还在、
+	// 重新扫描后提示却复现。这里在写库前对每首带标记的曲目再统一压一次，幂等。
+	for _, t := range tracks {
+		applyManual(t, manualOf(t), nil)
+	}
 	var orphans []string
 	for _, p := range allLrc {
 		if !usedLrc[p] {

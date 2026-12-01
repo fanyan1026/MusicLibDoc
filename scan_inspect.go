@@ -323,7 +323,9 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 		}
 	}
 	tagSource := audio.Format
-	tagWritable := tagSource == "flac" || tagSource == "mp3"
+	// FLAC/MP3/M4A 系列均可写回标签与封面（M4A 写回见 m4a_write.go）。
+	tagWritable := tagSource == "flac" || tagSource == "mp3" ||
+		tagSource == "m4a" || tagSource == "m4b" || tagSource == "mp4"
 	coverPath, coverBytes := pickEmbeddedCover(path, audio.Cover)
 	if coverPath != "" && len(coverBytes) > 0 {
 		// 扫描阶段只登记待写任务，真正写盘交给 flushEmbeddedCovers（单 goroutine）

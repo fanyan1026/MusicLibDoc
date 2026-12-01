@@ -614,6 +614,8 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 		return updateFlacTags(path, updates, lyrics, clearLyricLike, cover)
 	case ".mp3":
 		return updateMp3Tags(path, updates, lyrics, clearLyricLike, cover)
+	case ".m4a", ".m4b", ".mp4":
+		return updateM4ATags(path, updates, lyrics, clearLyricLike, cover)
 	}
 	return errors.New("暂不支持写入该格式")
 }
