@@ -128,3 +128,34 @@ func TestFirstParagraphUnicode(t *testing.T) {
 		t.Fatalf("超长文本应以省略号结尾：%q", got[len(got)-10:])
 	}
 }
+
+// 新建的深层专辑目录必须能被识别为有效扫描根：用户"层层建目录再放文件"
+// 时，补订阅前发出的文件事件会丢，只能靠重扫新目录兜底（watch.go 里
+// 新建目录时 schedule(ev.Name)）。这里验证这类目录不会被 normalizeWatchRoots
+// 当成库外路径过滤掉。
+func TestNormalizeWatchRootsNewDeepDir(t *testing.T) {
+	root := t.TempDir()
+	deep := filepath.Join(root, "中文歌手", "陈楚生", "荒芜之境")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Obj{"music_dirs": []interface{}{root}, "exclude_dirs": []interface{}{}}
+
+	got := normalizeWatchRoots(cfg, []string{deep})
+	if len(got) != 1 {
+		t.Fatalf("新深层目录应作为唯一扫描根，得到 %v", got)
+	}
+	if !samePath(got[0], deep) {
+		t.Fatalf("扫描根应为新建目录 %q，得到 %q", deep, got[0])
+	}
+
+	// 父目录已覆盖子目录时，子目录应被去掉，避免重复扫描。
+	got2 := normalizeWatchRoots(cfg, []string{root, deep})
+	if len(got2) != 1 || !samePath(got2[0], root) {
+		t.Fatalf("父目录应覆盖子目录，得到 %v", got2)
+	}
+}
+
+func samePath(a, b string) bool {
+	return filepath.Clean(a) == filepath.Clean(b)
+}

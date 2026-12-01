@@ -2900,16 +2900,42 @@ function closeJobDetail() {
 }
 
 let _refreshPromise = null;
+// 曲库内容签名：任意一次成功刷新后同步，供自动刷新判断后端是否真的变了。
+let _libStatsSig = null;
 function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步
   if (_refreshPromise) return _refreshPromise;
   _refreshPromise = Promise.all([loadLibrary(), loadStatus()])
     .then(() => {
+      _libStatsSig = JSON.stringify(S.stats || {});
       renderMain();
       if (S.view === "detail") renderDetail();
     })
     .finally(() => { _refreshPromise = null; });
   return _refreshPromise;
+}
+
+// 曲库自动刷新：实时监控与自动刮削是后端自发任务，前端不会跟随它们的进度条，
+// 页面开着不动就看不到新入库/补好歌词的歌。定时比对 /api/status 的统计快照，
+// 曲目数、缺歌词数等真发生变化时才拉全量曲库重绘，纯查询任务不触发。
+async function checkLibraryAutoRefresh() {
+  try {
+    const d = await api("/api/status");
+    const sig = JSON.stringify(d.stats || {});
+    if (_libStatsSig === null) { _libStatsSig = sig; return; } // 首次只建基线
+    if (sig === _libStatsSig) return;
+    // 有写库任务正在跑时跳过：任务结束时 finish() 自己会 refreshData，
+    // 避免读到中途态触发多余刷新和误报。
+    if ((d.running || []).some(j => ["scan", "auto", "watchscan"].includes(j.kind))) return;
+    await refreshData();
+    toast("曲库已更新，列表已自动刷新", "ok");
+  } catch (_) { /* 轮询失败静默，下一轮重试 */ }
+}
+function startLibraryAutoRefresh() {
+  // 30 秒一次；页面不可见时浏览器会节流定时器，回来时靠 visibilitychange 补一次。
+  setInterval(() => {
+    if (document.visibilityState === "visible") checkLibraryAutoRefresh().catch(() => {});
+  }, 30000);
 }
 
 /* ---------------- 设置 ---------------- */
@@ -3806,8 +3832,9 @@ async function checkUpdateNow() {
   // 轮询仍在跑但 DOM 被浏览器隐藏期间的中间态被丢掉，或用户在切走
   // 期间手点了「收起」又忘了进度条还在后台跑。
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && S.jobId) {
-      loadStatus().catch(() => {});
+    if (document.visibilityState === "visible") {
+      if (S.jobId) loadStatus().catch(() => {});
+      checkLibraryAutoRefresh().catch(() => {}); // 补一次曲库变化检测
     }
   });
   loadVersion();
@@ -3815,6 +3842,8 @@ async function checkUpdateNow() {
     await loadConfig();
     await loadStatus();
     await loadLibrary();
+    _libStatsSig = JSON.stringify(S.stats || {}); // 建立基线，避免首次轮询误报
+    startLibraryAutoRefresh();
   } catch (e) {
     toast("初始化失败：" + e.message, "err");
   }

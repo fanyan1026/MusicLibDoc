@@ -14,7 +14,7 @@ import (
 // 增量扫描必须与手动/自动扫描共用 scanJobBusy：整库扫描结束时会用「扫描
 // 开始时」的快照做 ReplaceDBWithMerge，若增量写库与它并发，扫描期间新增的
 // 曲目不在其 next 里，会被整库替换直接抹掉。所以这里不再单开槽位，而是和
-// startScan 一样抢 scanJobBusy；抢不到就不排队，由 watch.go 的防抖定时器重试。
+// startScan 一样抢 scanJobBusy；抢不到就不排队，由 watch.go 的防抖重试。
 
 // startWatchScan 把一个（或一批）变化目录纳入增量扫描。dirs 为空表示全库
 // （inotify 溢出兜底）。任务复用 jm 队列，并占用重任务槽位。
@@ -64,7 +64,7 @@ func startWatchScan(dirs []string) *Job {
 			return
 		}
 		// 单个目录暂时不可访问（挂载抖动）不是致命错误：只记录并跳过该目录，
-		// 不整库替换，也不删除它的曲目（定时全量扫描会再兜底）。
+		// 不整库替换，也不删除它的曲目（用户可点「立即检查」人工兜底）。
 		if len(res.BadRoots) > 0 {
 			j.Logf("warn", "部分目录不可访问，已跳过："+strings.Join(res.BadRoots, "；"))
 		}
@@ -129,7 +129,7 @@ func startWatchScan(dirs []string) *Job {
 		// 必须先释放扫描槽位，否则 trigger 里的 startAuto 抢不到同一个槽位。
 		releaseSlot()
 		// 变化曲目写库后立刻触发自动刮削（若开启）：只处理本次新增/变更且仍
-		// 有问题的曲目，复用现有 startAuto 链路，不再等定时全库扫描。
+		// 有问题的曲目，复用现有 startAuto 链路，不再等人工补漏。
 		triggerWatchAutoScrape(tmap)
 	})
 }
@@ -226,7 +226,7 @@ func shortPaths(paths []string, n int) []string {
 
 // triggerWatchAutoScrape 从本次扫描结果里挑出「 sig 变了、且仍有问题」的
 // 曲目，交给现有 startAuto 刮削。用 CAS 抢 autoScrapeBusy，抢不到就跳过
-// （下一轮定时刮削或后续事件会覆盖），保证同一时刻只有一个自动刮削任务。
+// （后续事件会覆盖），保证同一时刻只有一个自动刮削任务。
 func triggerWatchAutoScrape(tmap map[string]Obj) {
 	cfg := loadConfig()
 	a, _ := cfg["auto_scrape"].(Obj)

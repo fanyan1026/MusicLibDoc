@@ -17,8 +17,9 @@ import (
 // 「定时器每隔 N 分钟全库 walk 一遍找变化」的模式。
 //
 // 与官方飞牛音乐/影视的「实时监控文件更新」是同一类推送式方案。
-// 注意：远程挂载 / 网盘目录通常收不到 inotify 事件，所以定时全量扫描作为
-// 兜底仍然保留（auto_scrape 调度器），两者互补，不是二选一。
+// 注意：远程挂载 / 网盘目录通常收不到 inotify 事件，这类目录的变化由用户
+// 在设置页点「立即检查新增/变更」人工补漏（定时轮询已在 2.2.45 移除）。
+// 另外 inotify 队列溢出时会触发一次全库扫描兜底。
 
 // watchTempSuffixes 下载/中转过程中的中间文件：这些文件写完会被改名成正式
 // 音频，若在写入过程中就扫描会读到半截文件，必须过滤。
@@ -182,7 +183,7 @@ func runWatchSession(cfg Obj, dirs []string, debounce time.Duration) {
 		sort.Strings(dirs)
 		if startWatchScan(dirs) == nil {
 			// 扫描槽位被手动扫描/自动任务占用：目录放回队列稍后重试，
-			// 否则这批变化只能等几十分钟后的定时全量扫描才入库。
+			// 否则这批变化无法入库（定时任务已移除，不能等兜底）。
 			for _, d := range dirs {
 				pending[d] = true
 			}
@@ -227,10 +228,17 @@ func runWatchSession(cfg Obj, dirs []string, debounce time.Duration) {
 			if ev.Op&fsnotify.Create != 0 {
 				if st, err := os.Stat(ev.Name); err == nil && st.IsDir() && safeInside(ev.Name, dirs) {
 					base := filepath.Base(ev.Name)
-					if !strings.HasPrefix(base, ".") && !excludes[base] && !watched[ev.Name] {
-						if err := watcher.Add(ev.Name); err == nil {
-							watched[ev.Name] = true
+					if !strings.HasPrefix(base, ".") && !excludes[base] {
+						if !watched[ev.Name] {
+							if err := watcher.Add(ev.Name); err == nil {
+								watched[ev.Name] = true
+							}
 						}
+						// 关键：补订阅前后，目录内可能已经在创建文件（例如一次性
+						// 复制整张专辑），这些文件的 Create 事件发生在订阅生效前会
+						// 永久丢失。所以每次发现新目录都无条件把该目录纳入防抖重扫，
+						// 用一次目录枚举兜住事件空窗期，而不是只依赖后续文件事件。
+						schedule(filepath.Clean(ev.Name))
 					}
 				}
 			}

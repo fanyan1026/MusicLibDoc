@@ -165,7 +165,14 @@ func autoNeedsAction(t Obj) bool {
 	if b, _ := t["instrumental"].(bool); b {
 		return false
 	}
+	// 没有 .lrc、也没有内嵌歌词：真正缺歌词，交给联网下载。
 	if str(t["lrc_path"]) == "" && str(t["inline_key"]) == "" {
+		return true
+	}
+	// 有内嵌歌词但没有同名 .lrc：扫描时这条是 info 级 manual 提醒（inline_only），
+	// status 仍是 ok，单看上面那条会被判成"不缺歌词"而跳过。用户期望自动补一份
+	// .lrc 落到歌曲目录（走联网下载），所以这里必须把它算作待处理。
+	if str(t["lrc_path"]) == "" && str(t["inline_key"]) != "" {
 		return true
 	}
 	if str(t["status"]) != "ok" {
