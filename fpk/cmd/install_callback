@@ -1,11 +1,31 @@
 #!/bin/bash
-# 安装后：写入安装向导里的音乐目录、直连端口与管理员账号
+# 安装后：写入安装向导里的音乐目录、直连端口与管理员账号。
+# 关键：飞牛对「卸载时选保留数据 → 再重装」仍会展示 install 向导，且向导字段
+# 是静态默认值。若这里无条件写入，会把用户真实的音乐目录、管理员密码和端口
+# 覆盖掉。因此先检测 config.json：存在即视为保留数据重装，沿用已有配置。
 mkdir -p "$TRIM_PKGVAR"
 mkdir -p "$TRIM_PKGVAR/backups"
 BIN="${TRIM_APPDEST}/server/MusicLibDoc"
 chmod 755 "$BIN" 2>/dev/null
 
-# 向导字段即环境变量名。兼容旧版 music_dir/username/password 字段。
+if [ -f "$TRIM_PKGVAR/config.json" ]; then
+    # 保留数据重装：不覆盖音乐目录 / 账号 / 密码 / 端口。
+    # 仅当 port 文件缺失时用向导值补一个，避免应用启动读不到端口。
+    if [ ! -f "$TRIM_PKGVAR/port" ]; then
+        P="${wizard_port:-8899}"
+        case "$P" in
+            ''|*[!0-9]*) P=8899 ;;
+        esac
+        if [ "$P" -lt 1 ] || [ "$P" -gt 65535 ] 2>/dev/null; then
+            P=8899
+        fi
+        printf '%s\n' "$P" > "$TRIM_PKGVAR/port"
+    fi
+    echo "检测到已有配置（保留数据重装），已保留原有音乐目录、账号密码与端口。"
+    exit 0
+fi
+
+# 全新安装：按向导字段写入。向导字段即环境变量名，兼容旧版字段。
 MUSIC_DIR="${wizard_music_dir:-${music_dir:-}}"
 ADMIN_USER="${wizard_username:-${username:-}}"
 ADMIN_PASS="${wizard_password:-${password:-}}"
