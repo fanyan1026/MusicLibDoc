@@ -845,6 +845,8 @@ function selectedIssueCodes(kind) {
     if (!t) return;
     (t.issues || []).forEach(i => {
       if (!i.code || i.code === "instrumental") return;
+      // 纯提醒（无修复动作）不进批量修复候选，否则后端按 code 兜底会误改歌词抬头
+      if (!i.fix || i.manual) return;
       if (kind === "high" ? i.level === "high" : i.level !== "high") out.add(i.code);
     });
   });
@@ -1262,8 +1264,21 @@ function openAlbum(id) {
 
 
 function trackFixLabel(t) {
-  const code = ((t.issues || []).find(i => i.fix && !i.manual && i.fix !== "download_lyric" && i.fix !== "replace_lyric") || {}).code;
-  return {
+  const issue = (t.issues || []).find(i => i.fix && !i.manual && i.fix !== "download_lyric" && i.fix !== "replace_lyric") || {};
+  const byAction = {
+    rename_lrc: "重命名歌词",
+    adopt_named_lrc: "改用同名歌词",
+    rename_audio: "重命名音频",
+    fix_lrc_meta: "补齐抬头",
+    fix_tags: "修复标签",
+    merge_bilingual: "整理双语",
+    convert_encoding: "修复编码",
+    repair_timeline: "修复时间轴",
+    adopt_lrc: "配对歌词",
+    to_simplified: "转简体",
+    to_traditional: "转繁体",
+  };
+  const byCode = {
     tag_mismatch: "修复标签",
     lrc_no_title: "补齐抬头",
     bilingual_unmerged: "整理双语",
@@ -1273,7 +1288,8 @@ function trackFixLabel(t) {
     filename_mismatch: "重命名歌词",
     lrc_orphan: "配对歌词",
     traditional_text: "转简体",
-  }[code] || "修复此问题";
+  };
+  return byAction[issue.fix] || byCode[issue.code] || "修复此问题";
 }
 
 function trackActionPlan(t, opts) {

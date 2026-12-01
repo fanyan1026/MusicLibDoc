@@ -31,14 +31,31 @@ func embeddedCoverPath(audioPath string) string {
 	return filepath.Join(store.DataDir(), "covers", fname)
 }
 
-// pickEmbeddedCover 扫描阶段只做轻量检查 + 算路径，不写盘。
+// pickEmbeddedCover 扫描阶段算出内嵌封面的落地路径，并返回真正需要落盘的字节。
 // 真正写盘由 flushEmbeddedCovers 在扫描结束后统一做（单 goroutine 批量写入，
 // 避免 4 worker 并发 os.MkdirAll / os.Stat / os.WriteFile 打 NAS）。
-func pickEmbeddedCover(audioPath string, data []byte) string {
-	if len(data) == 0 || len(data) > 200*1024 {
-		return ""
+// 大于 200KB 的封面先缩成 240px 缩略图，避免整张原图常驻内存导致大库爆内存。
+func pickEmbeddedCover(audioPath string, data []byte) (string, []byte) {
+	if len(data) == 0 || len(data) > coverEmbedMax {
+		return "", nil
 	}
-	return embeddedCoverPath(audioPath)
+	p := embeddedCoverPath(audioPath)
+	if _, done := coverExists.Load(p); done {
+		return p, nil
+	}
+	if _, err := os.Stat(p); err == nil {
+		coverExists.Store(p, struct{}{})
+		return p, nil
+	}
+	store := data
+	if len(data) > 200*1024 {
+		thumb := thumbnailJPEG(data)
+		if len(thumb) == 0 {
+			return "", nil
+		}
+		store = thumb
+	}
+	return p, append([]byte(nil), store...)
 }
 
 // embeddedCoverWork 扫描阶段暂存的封面写入任务（路径 → bytes）。
@@ -299,46 +316,42 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 	}
 	tagSource := audio.Format
 	tagWritable := tagSource == "flac" || tagSource == "mp3"
+	coverPath, coverBytes := pickEmbeddedCover(path, audio.Cover)
+	if coverPath != "" && len(coverBytes) > 0 {
+		// 扫描阶段只登记待写任务，真正写盘交给 flushEmbeddedCovers（单 goroutine）
+		embeddedCoverWork.Store(coverPath, coverBytes)
+	}
 	rec := Obj{
-		"id":            trackID(path),
-		"path":          path,
-		"rel":           path,
-		"name":          filepath.Base(path),
-		"title":         title,
-		"artist":        artist,
-		"album":         album,
-		"album_display": albumDisplay,
-		"disc":          disc,
-		"disc_dir":      discDir,
-		"track_no":      trackNo,
-		"duration":      math.Round(audio.Duration*100) / 100,
-		"dir_artist":    dirArtist,
-		"dir_album":     dirAlbum,
-		"album_dir":     albumRoot,
-		"disc_path":     filepath.Dir(path),
-		"artist_id":     "",
-		"album_id":      "",
-		"tag_source":    tagSource,
-		"tag_writable":  tagWritable,
-		"cover_embedded_path": func() string {
-			p := pickEmbeddedCover(path, audio.Cover)
-			if p != "" {
-				// 扫描阶段只登记待写任务，真正写盘交给 flushEmbeddedCovers（单 goroutine）
-				if _, done := coverExists.Load(p); !done {
-					embeddedCoverWork.Store(p, append([]byte(nil), audio.Cover...))
-				}
-			}
-			return p
-		}(),
-		"lrc_path":      lrcPath,
-		"lrc_name":      lrcNameOf(lrcPath),
-		"inline_key":    inlineKey,
-		"lrc_encoding":  "",
-		"lrc_lines":     0,
-		"issues":        []interface{}{},
-		"status":        "ok",
-		"fixed_actions": []interface{}{},
-		"mtime":         audio.MTime,
+		"id":                  trackID(path),
+		"path":                path,
+		"rel":                 path,
+		"name":                filepath.Base(path),
+		"title":               title,
+		"artist":              artist,
+		"album":               album,
+		"album_display":       albumDisplay,
+		"disc":                disc,
+		"disc_dir":            discDir,
+		"track_no":            trackNo,
+		"duration":            math.Round(audio.Duration*100) / 100,
+		"dir_artist":          dirArtist,
+		"dir_album":           dirAlbum,
+		"album_dir":           albumRoot,
+		"disc_path":           filepath.Dir(path),
+		"artist_id":           "",
+		"album_id":            "",
+		"tag_source":          tagSource,
+		"tag_writable":        tagWritable,
+		"cover_embedded_path": coverPath,
+		"lrc_path":            lrcPath,
+		"lrc_name":            lrcNameOf(lrcPath),
+		"inline_key":          inlineKey,
+		"lrc_encoding":        "",
+		"lrc_lines":           0,
+		"issues":              []interface{}{},
+		"status":              "ok",
+		"fixed_actions":       []interface{}{},
+		"mtime":               audio.MTime,
 	}
 	if st, err := os.Stat(path); err == nil {
 		rec["mtime"] = st.ModTime().Unix()
@@ -521,9 +534,19 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 				}
 			}
 			if !ok {
-				push("filename_mismatch", "info",
-					fmt.Sprintf("歌词文件名「%s」与标签「%s」不符（仅提醒）", filepath.Base(lrcPath), expected),
-					"rename_lrc", Obj{"expected_name": expected + ".lrc"})
+				fix := "rename_lrc"
+				extra := Obj{"expected_name": expected + ".lrc"}
+				detail := fmt.Sprintf("歌词文件名「%s」与标签「%s」不符（仅提醒）", filepath.Base(lrcPath), expected)
+				named := filepath.Join(filepath.Dir(lrcPath), expected+".lrc")
+				if _, err := os.Stat(named); err == nil && !absEqual(named, lrcPath) {
+					// 目标文件已经存在：直接改名只会撞名失败。改成“改用同名歌词”，
+					// 不动磁盘上的任何文件，只把曲目指向已存在的规范歌词。
+					fix = "adopt_named_lrc"
+					extra = Obj{"target_lrc": named}
+					detail = fmt.Sprintf("歌词文件名「%s」与标签不符；同目录已有规范歌词「%s」，可直接改用",
+						filepath.Base(lrcPath), expected+".lrc")
+				}
+				push("filename_mismatch", "info", detail, fix, extra)
 			}
 		}
 		if stemClean != "" && title != "" {
@@ -539,33 +562,30 @@ func inspectTrack(path, lrcPath string, cfg Obj) Obj {
 			}
 		}
 	}
-	if dirArtist != "" && artist != "" && !looksLikeAlbumFolder(dirArtist) && !sameAudioName(artist, dirArtist) {
-		detail := fmt.Sprintf("标签演唱者「%s」与文件夹「%s」不一致（仅提醒）", artist, dirArtist)
-		fix := "fix_tags"
-		if !tagWritable {
-			detail += "；该格式标签只读，暂不支持修改"
-			fix = ""
-		}
-		push("tag_mismatch", "info", detail, fix,
-			Obj{"field": "artist", "current": artist, "expected": dirArtist})
+	// 只有当「文件夹名确实像一个歌手目录」且和标签歌手明显不同时才提醒。
+	// 目录层级错位（文件夹其实是专辑名/歌名/曲号前缀）时不报，避免误点把歌手标签改坏。
+	artistDirMismatch := dirArtist != "" && artist != "" && !looksLikeAlbumFolder(dirArtist) &&
+		!isVariousArtist(artist) && !isVariousArtist(dirArtist) &&
+		!sameAudioName(artist, dirArtist) &&
+		!sameAudioName(dirAlbum, dirArtist) &&
+		!sameAudioName(title, dirArtist) &&
+		!sameAudioName(stemClean, dirArtist)
+	if artistDirMismatch {
+		// 纯提醒：不挂任何修复动作。要改真实标签请走「刮削标签」，
+		// 不能拿文件夹名覆盖，也不该让批量修复按 code 兜底去改歌词抬头。
+		detail := fmt.Sprintf("标签演唱者「%s」与文件夹「%s」不一致（仅提醒；如要修正请点「刮削标签」按平台真实标签写入）", artist, dirArtist)
+		push("tag_mismatch", "info", detail, "", Obj{"field": "artist", "current": artist})
 	}
 	albumCompare := albumTagBase
 	if albumCompare == "" {
 		albumCompare = album
 	}
-	if dirAlbum != "" && album != "" && !sameAlbumName(dirAlbum, albumCompare) && !sameAudioName(album, dirAlbum) {
-		expected := cleanAlbumName(dirAlbum)
-		if expected == "" {
-			expected = dirAlbum
-		}
-		detail := fmt.Sprintf("专辑标签「%s」与文件夹「%s」不一致（仅提醒）", album, dirAlbum)
-		fix := "fix_tags"
-		if !tagWritable {
-			detail += "；该格式标签只读，暂不支持修改"
-			fix = ""
-		}
-		push("tag_mismatch", "info", detail, fix,
-			Obj{"field": "album", "current": album, "expected": expected})
+	albumDirMismatch := dirAlbum != "" && album != "" && !looksLikeAlbumFolder(dirAlbum) &&
+		!sameAlbumName(dirAlbum, albumCompare) && !sameAudioName(album, dirAlbum) &&
+		!sameAudioName(title, dirAlbum) && !sameAudioName(stemClean, dirAlbum)
+	if albumDirMismatch {
+		detail := fmt.Sprintf("专辑标签「%s」与文件夹「%s」不一致（仅提醒；如要修正请点「刮削标签」按平台真实标签写入）", album, dirAlbum)
+		push("tag_mismatch", "info", detail, "", Obj{"field": "album", "current": album})
 	}
 	dirArtistOK := dirArtist != "" && !looksLikeAlbumFolder(dirArtist)
 	rawArtist = strings.TrimSpace(artist)

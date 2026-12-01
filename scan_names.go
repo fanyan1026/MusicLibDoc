@@ -112,6 +112,16 @@ func parseArtistDir(path string) (artist, album string, disc int, albumRaw, disc
 		d = filepath.Dir(d)
 		name = filepath.Base(d)
 	}
+	// 「歌曲 / 音乐 / 无损」这类只是容器目录，不是专辑层。
+	// 跳过它再取专辑与歌手，避免把「中文歌手/张韶涵/荒芜之境/歌曲」误判成
+	// 歌手=荒芜之境、专辑=歌曲，进而误报「标签不符」甚至把歌手标签改坏。
+	if filepath.Dir(d) != d && rootDirNames[strings.ToLower(strings.TrimSpace(name))] {
+		parent := filepath.Dir(d)
+		if pname := filepath.Base(parent); pname != "" && pname != "." &&
+			!rootDirNames[strings.ToLower(strings.TrimSpace(pname))] {
+			d, name = parent, pname
+		}
+	}
 	albumRaw = name
 	base, disc2 := splitDisc(albumRaw)
 	if disc == 0 {
@@ -131,6 +141,23 @@ var rootDirNames = map[string]bool{
 	"music": true, "musics": true, "音乐": true, "歌曲": true, "audio": true, "audios": true,
 	"下载": true, "无损": true, "mp3": true, "flac": true, "media": true, "媒体库": true,
 	"music library": true, "library": true,
+	// 常见按语种/类型分类的容器目录，也不是「歌手文件夹」
+	"中文歌手": true, "华语歌手": true, "英文歌手": true, "日语歌手": true, "韩语歌手": true,
+	"国语": true, "粤语": true, "华语": true, "中文": true, "英语": true, "日语": true, "韩语": true,
+	"欧美": true, "大陆": true, "港台": true, "内地": true, "外文": true, "外语": true,
+	"群星": true, "Various Artists": true, "various artists": true, "artists": true, "artist": true,
+	"singer": true, "singers": true, "单曲": true, "合辑": true, "专辑": true, "album": true, "albums": true,
+}
+
+// isVariousArtist 识别「群星 / Various Artists」这类合辑占位歌手。
+// 合辑里单曲标签写群星是常态，不应用文件夹名去判它「不符」。
+func isVariousArtist(name string) bool {
+	s := strings.ToLower(strings.TrimSpace(name))
+	switch s {
+	case "群星", "various artists", "va", "合辑", "各种艺术家", "众艺人":
+		return true
+	}
+	return false
 }
 
 func looksLikeAlbumFolder(name string) bool {

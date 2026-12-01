@@ -275,13 +275,13 @@ func actRenameLrc(track Obj, issue Obj, dryRun bool, backupDir string) (string, 
 		}
 	}
 	dest := filepath.Join(filepath.Dir(p), expected)
-	pa, _ := filepath.Abs(dest)
-	pb, _ := filepath.Abs(p)
-	if pa == pb {
+	if absEqual(dest, p) {
 		return "文件名已符合规范", nil
 	}
 	if _, err := os.Stat(dest); err == nil {
-		return "", errors.New("目标文件已存在：" + expected)
+		// 目标文件已存在时不再直接报错：同目录里可能已经有按标签规范命名的
+		// 歌词（另一个版本/之前刮削留下的），直接改用即可，原文件保留不删除。
+		return actAdoptNamedLrc(track, Obj{"extra": Obj{"target_lrc": dest}}, dryRun)
 	}
 	if !dryRun {
 		if err := mustBackup(p, backupDir); err != nil {
@@ -295,6 +295,24 @@ func actRenameLrc(track Obj, issue Obj, dryRun bool, backupDir string) (string, 
 		track["edited_at"] = time.Now().Unix()
 	}
 	return fmt.Sprintf("歌词改名 → %s（由 %s 改名）", expected, filepath.Base(p)), nil
+}
+
+// actAdoptNamedLrc 把曲目指向同目录里已存在的规范命名歌词，不移动、不覆盖任何文件。
+// 用于“文件名不符”但目标 .lrc 已经存在的情况：此时再做 os.Rename 只会撞名失败。
+func actAdoptNamedLrc(track Obj, issue Obj, dryRun bool) (string, error) {
+	target := str(getExtra(issue)["target_lrc"])
+	if target == "" {
+		return "", errors.New("没有找到可改用的规范歌词")
+	}
+	if _, err := os.Stat(target); err != nil {
+		return "", errors.New("规范歌词已不存在：" + filepath.Base(target))
+	}
+	if !dryRun {
+		track["lrc_path"] = target
+		track["lrc_name"] = filepath.Base(target)
+		track["edited_at"] = time.Now().Unix()
+	}
+	return fmt.Sprintf("改用同名歌词「%s」（原文件保留）", filepath.Base(target)), nil
 }
 
 func actFixLrcMeta(track Obj, issue Obj, dryRun bool, backupDir string) (string, error) {
@@ -446,15 +464,41 @@ func actRenameAudio(track Obj, issue Obj, dryRun bool, backupDir string) (string
 func actFixTags(track Obj, issue Obj, dryRun bool, backupDir string) (string, error) {
 	extra := getExtra(issue)
 	field := str(extra["field"])
-	expected := str(extra["expected"])
-	if (field != "artist" && field != "album") || expected == "" {
+	if field != "artist" && field != "album" {
 		return "", errors.New("缺少可写入的标签字段")
 	}
 	if b, _ := track["tag_writable"].(bool); !b {
 		return "", fmt.Errorf("当前格式（%s）暂不支持写标签", filepath.Ext(str(track["name"])))
 	}
+	// 真实标签只认平台刮削/手动选版本得到的专辑元数据，绝不用文件夹名覆盖。
+	// 文件夹名只是用户整理目录时起的名字，未必等于官方歌手/专辑名。
+	albumID := str(extra["album_id"])
+	if albumID == "" {
+		albumID = str(track["album_id"])
+	}
+	meta := albumMetaFor(loadAlbumMeta(), albumID)
+	expected := ""
+	if field == "artist" {
+		expected = strings.TrimSpace(str(meta["artist"]))
+	} else {
+		expected = strings.TrimSpace(str(meta["name"]))
+	}
+	if expected == "" {
+		return "", errors.New("这张专辑还没有平台刮削的真实标签，请先点「刮削标签与封面」或手动选择专辑版本")
+	}
+	cur := str(extra["current"])
+	if cur == "" {
+		if field == "artist" {
+			cur = str(track["artist"])
+		} else {
+			cur = str(track["album"])
+		}
+	}
 	if dryRun {
-		return fmt.Sprintf("预检：将把 %s「%s」→「%s」", field, str(extra["current"]), expected), nil
+		return fmt.Sprintf("预检：将按平台真实标签把 %s「%s」→「%s」", field, cur, expected), nil
+	}
+	if cur == expected {
+		return "标签已是平台真实值「" + expected + "」，无需修改", nil
 	}
 	if err := mustBackup(str(track["path"]), backupDir); err != nil {
 		return "", err
@@ -463,7 +507,7 @@ func actFixTags(track Obj, issue Obj, dryRun bool, backupDir string) (string, er
 	if err := writeAudioTags(str(track["path"]), updates, nil, false); err != nil {
 		return "", err
 	}
-	return field + " 标签 → " + expected, nil
+	return fmt.Sprintf("%s 按平台真实标签 → %s", field, expected), nil
 }
 
 func inlineCapable(path string) bool {
@@ -729,6 +773,8 @@ func runActionWithOptions(track Obj, action string, issue Obj, dryRun bool, back
 		return actAdoptLrc(track, issue, dryRun, backupDir)
 	case "rename_lrc":
 		return actRenameLrc(track, issue, dryRun, backupDir)
+	case "adopt_named_lrc":
+		return actAdoptNamedLrc(track, issue, dryRun)
 	case "fix_lrc_meta":
 		return actFixLrcMeta(track, issue, dryRun, backupDir)
 	case "replace_lyric":
@@ -762,6 +808,7 @@ var actionLabels = map[string]string{
 	"convert_encoding":     "编码转 UTF-8",
 	"repair_timeline":      "修复时间轴",
 	"rename_lrc":           "重命名歌词",
+	"adopt_named_lrc":      "改用同名歌词",
 	"adopt_lrc":            "歌词改名配对",
 	"fix_lrc_meta":         "补歌名/同步抬头",
 	"merge_bilingual":      "双语整理（英文上/中文下）",

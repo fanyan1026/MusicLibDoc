@@ -184,6 +184,46 @@ func finishCoverThumb(src, dst string) bool {
 	return true
 }
 
+// thumbnailJPEG 把内嵌封面缩到 240px 宽，返回可直接落盘的小 JPEG。
+// 扫描阶段遇到大于 200KB 的内嵌封面时不再把整张原图塞进 embeddedCoverWork：
+// 上千首曲目的内嵌图会把内存撑爆，而界面本来就只用缩略图。
+func thumbnailJPEG(data []byte) []byte {
+	if len(data) == 0 || len(data) > coverMaxSourceBytes {
+		return nil
+	}
+	select {
+	case coverDecodeSem <- struct{}{}:
+		defer func() { <-coverDecodeSem }()
+	default:
+		// 并发已满时本次跳过，下次扫描会再试。
+		return nil
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= coverThumbWidth || cfg.Height <= 0 {
+		return nil
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	b := img.Bounds()
+	if b.Dx() <= 0 || b.Dy() <= 0 {
+		return nil
+	}
+	dstw := coverThumbWidth
+	dsth := b.Dy() * dstw / b.Dx()
+	if dsth < 1 {
+		dsth = 1
+	}
+	thumb := image.NewRGBA(image.Rect(0, 0, dstw, dsth))
+	xdraw.ApproxBiLinear.Scale(thumb, thumb.Bounds(), img, b, stdDraw.Src, nil)
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, thumb, &jpeg.Options{Quality: 80}); err != nil {
+		return nil
+	}
+	return buf.Bytes()
+}
+
 // serveCover 返回封面：优先自有缩略图（磁盘缓存），失败回落到原图。
 func serveCover(w http.ResponseWriter, r *http.Request, src string) {
 	dst := coverThumbPath(src)

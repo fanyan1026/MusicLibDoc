@@ -1,0 +1,101 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func initFixTagsTestDB(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+}
+
+// 标签不符的修复必须以平台刮削的真实值为准，不能拿文件夹名覆盖。
+func TestFixTagsUsesPlatformMetaNotFolderName(t *testing.T) {
+	initFixTagsTestDB(t)
+	aid := "album-real"
+	if err := dbWrite(func(db Obj) {
+		albums, _ := db["albums"].(Obj)
+		if albums == nil {
+			albums = Obj{}
+			db["albums"] = albums
+		}
+		albums[aid] = Obj{"name": "真实专辑名", "artist": "真实歌手", "state": "auto",
+			"songs": []interface{}{Obj{"title": "无度"}}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	track := Obj{"album_id": aid, "tag_writable": true, "name": "07 - 无度.flac",
+		"artist": "旧标签歌手", "album": "旧标签专辑", "path": "fake.flac"}
+
+	for _, tc := range []struct {
+		field, want string
+	}{
+		{"artist", "真实歌手"},
+		{"album", "真实专辑名"},
+	} {
+		// expected 是旧版塞进来的文件夹名，必须被忽略。
+		issue := Obj{"extra": Obj{"field": tc.field, "expected": "文件夹名干扰项"}}
+		msg, err := actFixTags(track, issue, true, "")
+		if err != nil {
+			t.Fatalf("预检 field=%s 失败：%v", tc.field, err)
+		}
+		if !strings.Contains(msg, tc.want) {
+			t.Fatalf("预检 field=%s 应用平台真实值「%s」，得到 %s", tc.field, tc.want, msg)
+		}
+		if strings.Contains(msg, "文件夹名") {
+			t.Fatalf("预检不应出现文件夹名：%s", msg)
+		}
+	}
+}
+
+// 没有平台刮削数据时，修复必须拒绝，而不是退化成写文件夹名。
+func TestFixTagsRefusesWithoutPlatformMeta(t *testing.T) {
+	initFixTagsTestDB(t)
+	issue := Obj{"extra": Obj{"field": "artist", "expected": "文件夹名歌手"}}
+	track := Obj{"album_id": "never-scraped", "tag_writable": true, "name": "x.flac"}
+
+	if _, err := actFixTags(track, issue, true, ""); err == nil {
+		t.Fatal("没有平台真实标签时修复应返回错误提示先刮削")
+	}
+}
+
+func TestFixTagsWritesMetaArtistValue(t *testing.T) {
+	initFixTagsTestDB(t)
+	p := filepath.Join(t.TempDir(), "song.mp3")
+	body := append(textFrame("TIT2", "无度"), textFrame("TPE1", "旧歌手")...)
+	if err := os.WriteFile(p, id3v23(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	aid := "album-write"
+	if err := dbWrite(func(db Obj) {
+		albums, _ := db["albums"].(Obj)
+		if albums == nil {
+			albums = Obj{}
+			db["albums"] = albums
+		}
+		albums[aid] = Obj{"name": "真实专辑", "artist": "平台歌手"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	track := Obj{"album_id": aid, "tag_writable": true, "name": "song.mp3", "path": p}
+	issue := Obj{"extra": Obj{"field": "artist"}}
+	if _, err := actFixTags(track, issue, false, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	info, err := readMP3(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Artist != "平台歌手" {
+		t.Fatalf("应写入平台真实歌手，得到 %q", info.Artist)
+	}
+}
