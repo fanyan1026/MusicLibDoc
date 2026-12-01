@@ -103,7 +103,14 @@ func issueList(rec Obj) []Obj {
 	return []Obj{}
 }
 
-func setIssues(rec Obj, issues []Obj) { rec["issues"] = issues }
+func setIssues(rec Obj, issues []Obj) {
+	// nil slice 序列化成 JSON null，前端直接 t.issues.length 会崩。
+	// 统一在这里归一成空数组，所有调用点都受益（含已标记/去重后清空的情况）。
+	if issues == nil {
+		issues = []Obj{}
+	}
+	rec["issues"] = issues
+}
 
 func getExtra(i Obj) Obj {
 	if m, ok := i["extra"].(Obj); ok {
@@ -176,7 +183,8 @@ func invalidateRenameAudioCache() {
 }
 
 func dropIssue(rec Obj, code string) {
-	var keep []Obj
+	// 同 dropLyricIssues：nil slice 会序列化成 null 让前端 t.issues.length 崩溃。
+	keep := []Obj{}
 	for _, i := range issueList(rec) {
 		if str(i["code"]) != code {
 			keep = append(keep, i)

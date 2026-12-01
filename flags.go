@@ -71,7 +71,10 @@ var lyricCodes = map[string]bool{
 }
 
 func dropLyricIssues(rec Obj, keepInstrumental bool) {
-	var keep []Obj
+	// 必须初始化为空切片而非 nil：nil slice 经 JSON 序列化成 null，
+	// 前端 patchLocalTrack 用 Object.assign 覆盖后 t.issues 变 null，
+	// renderDetail 里 t.issues.length 会抛「Cannot read properties of null」。
+	keep := []Obj{}
 	for _, i := range issueList(rec) {
 		code := str(i["code"])
 		if lyricCodes[code] {
@@ -86,26 +89,74 @@ func dropLyricIssues(rec Obj, keepInstrumental bool) {
 	recomputeStatus(rec)
 }
 
-func writePlaceholder(rec Obj) string {
+// isPlaceholderLrc 判断一份 .lrc 是否已经是「纯音乐，请欣赏」占位歌词。
+// 用两个特征串一起判断，降低误把真实歌词当占位的概率。
+func isPlaceholderLrc(path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	s := string(b)
+	return strings.Contains(s, "纯音乐，请欣赏") && strings.Contains(s, "[by:乐库医生]")
+}
+
+// writePlaceholderEx 确保纯音乐有一份占位歌词。
+//   - overwrite=true：目标 .lrc 已存在且不是占位歌词时，先备份再覆盖为占位歌词
+//     （用于人工标记纯音乐：纯音乐被错配挂上带歌词的 .lrc 时要纠偏）。
+//   - overwrite=false：目标已存在就跳过（用于扫描恢复标记、批量自动写占位，
+//     这两处绝不能覆盖用户后来放进来的歌词）。
+//
+// 返回 (path, replaced, ok)：replaced 表示本次是否覆盖/新建了文件；ok 表示写盘成功
+// （dryRun 下不写盘但按成功处理，供前端预检提示）。
+// 与候选保存/自动任务共享同一路径锁，并用临时文件原子替换，避免 0 字节
+// 半截占位歌词被识别，也避免两处并发写同一 .lrc 时 last-wins。
+func writePlaceholderEx(rec Obj, overwrite, dryRun bool) (string, bool, bool) {
 	path := str(rec["path"])
 	if path == "" {
-		return ""
+		return "", false, false
 	}
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	target := filepath.Join(filepath.Dir(path), safeFilename(base)+".lrc")
-	// 与候选保存/自动任务共享同一路径锁，并用临时文件原子替换，避免 0 字节
-	// 半截占位歌词被识别，也避免两处并发写同一 .lrc 时 last-wins。
 	unlock := lockPath(target)
 	defer unlock()
-	if _, err := os.Stat(target); err == nil {
-		return target
-	}
-	title := orDefault(str(rec["title"]), strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+
+	title := orDefault(str(rec["title"]), base)
 	text := fmt.Sprintf(instrumentalLrc, title, str(rec["artist"]), str(rec["album"]))
-	if err := atomicWrite(target, text); err != nil {
-		return ""
+
+	if _, err := os.Stat(target); err == nil {
+		// 目标已存在：已是占位歌词则幂等跳过；不允许覆盖则跳过。
+		if !overwrite || isPlaceholderLrc(target) {
+			return target, false, true
+		}
+		// 已有非占位歌词，本次要纠偏：预检不写盘，正式执行先备份再覆盖。
+		if dryRun {
+			return target, true, true
+		}
+		backupDir := ""
+		if cfgBool(loadConfig(), "auto_backup") {
+			backupDir = newBackupDir()
+		}
+		if err := writeTextWithBackup(target, text, backupDir); err != nil {
+			return "", false, false
+		}
+		return target, true, true
 	}
-	return target
+
+	// 目标不存在：新建占位歌词。
+	if dryRun {
+		return target, false, true
+	}
+	if err := atomicWrite(target, text); err != nil {
+		return "", false, false
+	}
+	return target, false, true
+}
+
+// writePlaceholder 仅在没有占位歌词时新建，不覆盖已有歌词。
+// 保留给「扫描恢复标记 / 批量自动写占位」调用，避免它们误覆盖用户歌词。
+func writePlaceholder(rec Obj) string {
+	p, _, _ := writePlaceholderEx(rec, false, false)
+	return p
 }
 
 func setFlag(rec Obj, name string, on bool, dryRun bool) (bool, string) {
@@ -122,18 +173,32 @@ func setFlag(rec Obj, name string, on bool, dryRun bool) (bool, string) {
 			rec["manual"] = manual
 			rec["instrumental"] = true
 			rec["instrumental_by"] = "手动标记"
-			if str(rec["lrc_path"]) == "" && !dryRun {
-				if p := writePlaceholder(rec); p != "" {
-					rec["lrc_path"] = p
-					rec["lrc_name"] = lrcNameOf(p)
+			// 人工标记纯音乐：即使已有歌词也要确保是占位歌词。纯音乐常被错误刮削
+			// 挂上一份带歌词的 .lrc，这里纠偏成占位歌词（先备份再覆盖）。
+			// dryRun 只预检：不能改 rec 的歌词字段，否则前端 patchLocalTrack 会把
+			// 没真正落盘的路径显示成已替换。
+			p, replaced, ok := writePlaceholderEx(rec, true, dryRun)
+			if ok && p != "" && !dryRun {
+				rec["lrc_path"] = p
+				rec["lrc_name"] = lrcNameOf(p)
+				if replaced {
 					rec["edited_at"] = time.Now().Unix()
 				}
 			}
 			dropLyricIssues(rec, true)
-			if !dryRun && str(rec["lrc_path"]) == "" {
+			if !ok || (!dryRun && str(rec["lrc_path"]) == "") {
 				return true, "已标记纯音乐，但占位歌词写入失败（目录可能没有写权限）"
 			}
-			return true, "已标记纯音乐，并已处理歌词"
+			if dryRun {
+				if replaced {
+					return true, "预检：将把现有歌词替换为纯音乐占位歌词（原歌词会先备份）"
+				}
+				return true, "预检：将为纯音乐生成占位歌词"
+			}
+			if replaced {
+				return true, "已标记纯音乐，错配歌词已替换为占位歌词（原歌词已备份）"
+			}
+			return true, "已标记纯音乐，并已确保有占位歌词"
 		}
 		delete(manual, "instrumental")
 		delete(manual, "instrumental_at")

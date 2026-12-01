@@ -20,7 +20,7 @@ import (
 	"unicode/utf8"
 )
 
-const VERSION = "2.2.53"
+const VERSION = "2.2.55"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
@@ -1131,6 +1131,10 @@ func handler() http.Handler {
 			writeErr(w, 400, msg)
 			return
 		}
+		// 历史脏数据：旧版本可能把清空的 issues 存成 JSON null，这里无论取消还是
+		// 标记都归一成 []，既修复库里的脏数据，也保证返回前端的记录不会让
+		// t.issues.length 抛「Cannot read properties of null」。
+		setIssues(rec, issueList(rec))
 		if !dryRun {
 			if err := saveTrackBatch([]Obj{rec}, []Obj{base}); err != nil {
 				writeErr(w, 500, "标记保存失败："+err.Error())
@@ -1176,12 +1180,14 @@ func handler() http.Handler {
 				for _, n := range []string{"instrumental", "perfect", "notbilingual"} {
 					setFlag(rec, n, false, true)
 				}
+				setIssues(rec, issueList(rec)) // 归一历史 null issues
 				updated = append(updated, rec)
 				updatedBases = append(updatedBases, base)
 				tracks = append(tracks, rec)
 				continue
 			}
 			if ok, msg := setFlag(rec, flag, val, dryRun); ok {
+				setIssues(rec, issueList(rec)) // 同单曲入口：归一历史 null issues
 				updated = append(updated, rec)
 				updatedBases = append(updatedBases, base)
 				msgs = append(msgs, msg)

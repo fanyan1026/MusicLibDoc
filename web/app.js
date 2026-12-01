@@ -1327,7 +1327,7 @@ function trackActionPlan(t, opts) {
   add("preview", "预览", "查看当前 .lrc 内容");
   add("edit", "编辑", "编辑当前 .lrc 并保存");
   add("play", "试听核对", "边听边核对歌词时间轴");
-  add("inst", inst ? "取消纯音乐" : "标纯音乐", inst ? "取消纯音乐标记" : "纯音乐：写占位歌词，不再按缺歌词处理");
+  add("inst", inst ? "取消纯音乐" : "标纯音乐", inst ? "取消纯音乐标记" : "纯音乐：写占位歌词；若已有错配歌词会先备份再替换为占位，不再按缺歌词处理");
   add("perf", t.perfect ? "取消已处理" : "标已处理", "歌词文件不变就不再处理这首歌");
   if (t.notbilingual || (t.issues || []).some(i => i.code === "bilingual_unmerged")) {
     add(t.notbilingual ? "unnb" : "nb", t.notbilingual ? "取消非双语" : "不是双语", "这首的中英同行不是译文，标记后不再报双语未整理");
@@ -1371,7 +1371,8 @@ function albumTrackCardHtml(t, al) {
     const vs = t.verify.status === "wrong" ? " 错配" : (t.verify.status === "warn" ? " 疑似" : "");
     meta.push(`<span style="color:${t.verify.status === "ok" ? "var(--lime)" : "var(--amber)"}">已核对${vs} ${Math.round((t.verify.sim || 0) * 100)}%</span>`);
   }
-  const issues = t.issues.length ? `<div class="album-issues">${t.issues.map(i =>
+  const safeIssues = t.issues || [];
+  const issues = safeIssues.length ? `<div class="album-issues">${safeIssues.map(i =>
     `<span class="issue ${i.level === "high" ? "bad" : ""}${i.level === "info" ? " info" : ""}" title="${esc(i.detail)}">${i.level === "info" ? "提醒 · " : ""}${esc(i.label || i.code)}<small> · ${esc(i.detail)}</small>${i.fix === "rename_audio" && !S.config.rename_audio_with_lrc ? '<small class="muted">（已灰掉：需先开「重命名音频文件」开关）' : ""}</span>`).join("")}</div>`
     : '<div class="sr-sub muted">无问题</div>';
   const disc = (al.discs || 0) > 1 ? `<small class="muted">CD${t.disc || 1} · ${esc(t.track_no || "")}　</small>` : "";
