@@ -3069,6 +3069,9 @@ async function openDrawer(tab) {
   $("#cfgAutoEnabled").checked = !!a.enabled;
   $("#cfgAutoInterval").value = a.interval_minutes || 60;
   $("#cfgAutoBatch").value = a.max_batch || 200;
+  const wf = c.watch || {};
+  $("#cfgWatchEnabled").checked = wf.enabled !== false;
+  $("#cfgWatchDebounce").value = wf.debounce_seconds || 30;
   const n = c.notify || {};
   $("#cfgNotifyEmail").checked = !!n.email_enabled;
   $("#cfgMailHost").value = n.email_host || "";
@@ -3378,6 +3381,10 @@ async function saveConfig() {
       last_run: ((S.config || {}).auto_scrape || {}).last_run || 0,
       last_status: ((S.config || {}).auto_scrape || {}).last_status || "",
       last_summary: ((S.config || {}).auto_scrape || {}).last_summary || "",
+    },
+    watch: {
+      enabled: $("#cfgWatchEnabled").checked,
+      debounce_seconds: Number($("#cfgWatchDebounce").value) || 30,
     },
     notify: notifyFormBody(),
   };

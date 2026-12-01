@@ -86,6 +86,7 @@ func defaultConfig() Obj {
 		"access_token_hash":      "",
 		"jobs":                   Obj{"max_parallel": 3},
 		"auto_scrape":            Obj{"enabled": false, "interval_minutes": 60, "max_batch": 200, "last_run": 0, "last_status": "", "last_summary": ""},
+		"watch":                  Obj{"enabled": true, "debounce_seconds": 30},
 		"notify":                 Obj{"email_enabled": false, "email_host": "", "email_port": 465, "email_tls": true, "email_user": "", "email_pass": "", "email_from": "", "email_to": "", "wecom_enabled": false, "wecom_webhook": "", "on_download": true, "on_auto": true, "on_error": true},
 	}
 }
@@ -306,6 +307,23 @@ func sanitizeConfigPatch(body Obj) Obj {
 		// last_run/last_status/last_summary 是后端运行状态，不接受客户端回传：
 		// 老页面缓存或脚本不应覆盖自动刮削的真实状态。
 		out["auto_scrape"] = a
+	}
+	if raw, ok := body["watch"].(Obj); ok {
+		w := Obj{}
+		if b, ok := raw["enabled"].(bool); ok {
+			w["enabled"] = b
+		}
+		if _, ok := raw["debounce_seconds"]; ok {
+			sec := int(core.NumOr(raw["debounce_seconds"], 30))
+			if sec < 5 {
+				sec = 5
+			}
+			if sec > 300 {
+				sec = 300
+			}
+			w["debounce_seconds"] = sec
+		}
+		out["watch"] = w
 	}
 	if raw, ok := body["notify"].(Obj); ok {
 		n := Obj{}

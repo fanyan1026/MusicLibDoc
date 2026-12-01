@@ -1,5 +1,5 @@
 ﻿appname               = MusicLibDoc
-version               = 2.2.43
+version               = 2.2.44
 display_name          = 乐库医生
 desc                  = 乐库医生（MusicLibDoc）是一款为 NAS / 飞牛（fnOS）本地音乐库设计的歌词与标签整理工具。它帮你把散落各处的歌词补齐、校对、写进音频，全程自动备份，音乐文件始终留在自己的设备上。<br><br><b>曲库体检</b>：扫描 FLAC / MP3 / M4A / OGG，匹配同名 .lrc，逐首排查缺歌词、乱码、无时间轴、时间轴错位、标签不一致与歌词错配，并导出 CSV 报告。<br><b>多源匹配</b>：接入 LRCLIB、网易云音乐、QQ 音乐，按歌名、歌手、专辑、时长综合打分，候选全部列出，挑哪份由你决定。<br><b>歌词修复</b>：补齐缺失、替换错配、修复乱码与抬头歌名，繁简与中英双语一键整理。<br><b>内嵌歌词</b>：写入前先预检，只保留一份 LYRICS，作词人字段不丢。<br><b>批量管理</b>：专辑 / 歌手视图、问题清单、批量匹配、批量修复、全自动整理，配合后台任务队列，量大也不卡界面。<br><b>标签与封面</b>：按平台专辑写入 album / artist，把封面嵌入 FLAC / MP3，也认得出专辑目录里的 cover / folder / front 等图片。<br><b>自动刮削</b>：常驻后台按间隔增量检查，只处理新增和变动曲目；手工歌词不会被覆盖，音频标签与封面按需开启。<br><b>任务通知</b>：下载、刮削完成或任务失败，可通过邮件、企业微信群机器人汇总推送。<br><b>安全备份</b>：写前自动备份，歌词与配置路径做边界校验，不会误改音乐库以外的文件。<br><b>轻量部署</b>：Go 单文件二进制，不依赖 NAS 上的 Python，FPK 安装即用。<br><br><b>温馨提示</b>：本应用为第三方社区作品，歌词来自公开接口，匹配结果建议试听核对。
 platform              = x86
@@ -14,7 +14,7 @@ os_min_version        = 0.9.0
 desktop_uidir         = ui
 desktop_applaunchname = MusicLibDoc.main
 ctl_stop              = true
-changelog             = 2.2.42：修复自动刮削死循环与试听缓存无限增长，并新增版本更新提示与进度条兜底。①markAutoResult 拆 auto_sig 与 auto_try_sig：auto_sig 只在修好或 try>=3 放弃时写（scan 用来跳过），auto_try_sig 锚定 try 累加（needsAction 时也写），文件签名变化时清零 auto_sig 给新版本满额 3 次机会；jobs_tasks 三处跨扫描保留字段列表同步追加 auto_try_sig；②playCacheGC 实现 500MB 上限 / 350MB 水位的 LRU 清理，main 启动和每次生成缓存（flacFixCache/playCacheMp3）后自动触发；③新增 /api/update 后端接口 fetch GitHub latest release，后台缓存 1 小时，启动 10 秒后首探、之后每 6 小时；前端 loadVersion 旁插 .update-hint 胶囊提示（非弹窗），GitHub 访问失败静默降级；④renderMain 加兜底：切页面时 S.jobId 还挂着就强制 show jobbar；boot 里加 visibilitychange 监听器，浏览器 tab 切走再回来时自动 loadStatus 恢复快照。 
+changelog             = 2.2.44：新增「实时监控文件变化」（fsnotify/inotify 推送式增量扫描），库里新增/改动/删除文件后立即只扫变化目录并自动刮削，不再等定时轮询；保留定时全量扫描作远程挂载兜底，含 inotify 队列溢出兜底。设置页自动刮削抽屉新增开关与防抖秒数（默认 30 秒），.part/.tmp/.aria2/隐藏文件自动忽略。修复两个小 bug：版本更新提示 firstParagraph 按字节截断中文导致乱码（改 rune）；试听缓存命中不刷新 mtime 导致 LRU 名不副实（命中时 touch）。新增 watch_test.go 覆盖事件过滤/目录去重/路径判定/UTF-8 截断。go build/vet/test、go test -race、staticcheck、gofmt、node --check 全绿，Linux amd64 静态二进制编译通过。 
 checksum              = 00000000000000000000000000000000
 
 

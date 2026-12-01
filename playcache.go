@@ -320,6 +320,14 @@ func randHex(n int) string {
 	return string(b)
 }
 
+// touchCache 在缓存命中时刷新 mtime。playCacheGC 按 mtime 从旧到新淘汰，
+// 命中不刷新就意味着「最常听的旧文件先被删、从没听的新文件反而留下」——
+// 与注释宣称的 LRU 相反。这里把命中当成一次访问，写回当前时间（失败静默）。
+func touchCache(path string) {
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
+}
+
 // playCacheKey 按「路径+大小+修改时间」做键（与 Python _cache_key 一致，20 位）。
 func playCacheKey(path string) (string, error) {
 	st, err := os.Stat(path)
@@ -347,6 +355,7 @@ func flacFixCache(path string) string {
 		return ""
 	}
 	if st, err := os.Stat(out); err == nil && st.Size() > 1024 {
+		touchCache(out)
 		return out
 	}
 	_ = os.MkdirAll(filepath.Dir(out), 0o755)
@@ -370,6 +379,7 @@ func playCacheMp3(path string) string {
 		return ""
 	}
 	if st, err := os.Stat(out); err == nil && st.Size() > 0 {
+		touchCache(out)
 		return out
 	}
 	_ = os.MkdirAll(filepath.Dir(out), 0o755)

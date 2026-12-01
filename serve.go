@@ -62,6 +62,7 @@ func startServers(port int, socketPath string) {
 	fmt.Printf("MusicLibDoc %s listening on http://0.0.0.0:%d (data: %s)\n", VERSION, port, store.DataDir())
 	log.Printf("ready")
 	startAutoScrapeScheduler()
+	startMusicWatcher()
 	if err := srv.ListenAndServe(); err != nil {
 		fmt.Println("服务退出：", err)
 		os.Exit(1)

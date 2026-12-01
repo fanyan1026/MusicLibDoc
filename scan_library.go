@@ -79,13 +79,22 @@ type ScanResult struct {
 	Stopped bool
 }
 
+// scanLibrary 是全库入口。scanLibraryIn 支持只遍历指定根目录（文件变化监听
+// 的增量扫描用），其余检测、配对、去重、统计逻辑两者完全共用。
 func scanLibrary(cfg Obj, prev Obj, full bool, progress func(int, int, string), shouldStop func() bool) ScanResult {
+	return scanLibraryIn(cfg, prev, full, musicDirs(cfg), progress, shouldStop)
+}
+
+// scanLibraryIn 与 scanLibrary 相同，但只遍历 roots 指定的目录。roots 为空
+// 时等价于全库（调用方负责保证不会误传）。localOnly 为 true 时，缺失的 root
+// 记入 BadRoots 后仍返回（增量扫描不能因单个子目录消失就整库停摆）。
+func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(int, int, string), shouldStop func() bool) ScanResult {
 	skipHidden, _ := cfg["skip_hidden"].(bool)
 	excludes := excludeDirs(cfg)
 	var allAudio, allLrc []string
 	var badRoots []string
 	stopped := false
-	for _, root := range musicDirs(cfg) {
+	for _, root := range roots {
 		if shouldStop != nil && shouldStop() {
 			stopped = true
 			break

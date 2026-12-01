@@ -17,9 +17,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
-const VERSION = "2.2.43"
+const VERSION = "2.2.44"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
@@ -140,8 +141,11 @@ func firstParagraph(s string) string {
 	if idx > 0 {
 		s = strings.TrimSpace(s[:idx])
 	}
-	if len(s) > 200 {
-		s = s[:200] + "…"
+	// 按 rune 截断：Release Note 首段常含中文，按字节切会把多字节字符劈成
+	// 半个 UTF-8 序列，JSON 里变成 replacement char（更新提示乱码）。
+	// 保留 200 个 rune 的预算，语义与原 200 字节接近但不会切坏字符。
+	if utf8.RuneCountInString(s) > 200 {
+		s = string([]rune(s)[:200]) + "…"
 	}
 	return s
 }
