@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -351,6 +352,7 @@ func flacFixCache(path string) string {
 	_ = os.MkdirAll(filepath.Dir(out), 0o755)
 	if flacStripPictures(path, out) {
 		logf("INFO", "试听修封面元数据："+filepath.Base(path))
+		playCacheGC()
 		return out
 	}
 	logf("WARN", "试听去封面失败："+path)
@@ -386,6 +388,7 @@ func playCacheMp3(path string) string {
 	if st, err := os.Stat(tmp); err == nil && st.Size() > 1024 {
 		if err := os.Rename(tmp, out); err == nil {
 			logf("INFO", "试听转码："+filepath.Base(path)+" -> "+filepath.Base(out))
+			playCacheGC()
 			return out
 		}
 	}
@@ -624,4 +627,70 @@ func humanBytes(n int64) string {
 		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
 	}
 	return fmt.Sprintf("%d B", n)
+}
+
+// playCache 容量上限：默认 500MB，LRU 自动回收至 70%（350MB）以下。
+// 这些文件本质是"为了让浏览器能播而生成的临时副本"，不是原始音频；
+// 丢了下次试听会按需重新生成，所以可以放心回收。
+const (
+	playCacheMaxBytes       = 500 * 1024 * 1024 // 500 MB
+	playCacheWatermarkBytes = 350 * 1024 * 1024 // 70%，删到这个水位
+)
+
+// playCacheGC 清理 data/playcache 中最旧的缓存文件，直到低于水位。
+// 只清理 .nopic.flac 和 .mp3（playcache 自己生成的），不碰其他文件。
+// 目录不存在或空时直接返回，不报错。
+func playCacheGC() (freed int, saved int64) {
+	dir := filepath.Join(store.DataDir(), "playcache")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, 0
+		}
+		return 0, 0
+	}
+	type ent struct {
+		path string
+		size int64
+		mt   time.Time
+	}
+	var items []ent
+	var total int64
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		// 只认 playcache 自己生成的两类文件
+		if !(strings.HasSuffix(name, ".nopic.flac") || strings.HasSuffix(name, ".mp3")) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		items = append(items, ent{filepath.Join(dir, name), info.Size(), info.ModTime()})
+		total += info.Size()
+	}
+	if total <= playCacheMaxBytes {
+		return 0, 0
+	}
+	// 按 mtime 从旧到新排序
+	sort.Slice(items, func(i, j int) bool { return items[i].mt.Before(items[j].mt) })
+	for _, it := range items {
+		if total <= playCacheWatermarkBytes {
+			break
+		}
+		if err := os.Remove(it.path); err != nil {
+			continue
+		}
+		total -= it.size
+		freed++
+		saved += it.size
+	}
+	if freed > 0 {
+		logf("INFO", fmt.Sprintf("试听缓存 LRU 清理：删 %d 个，省 %s；剩余 %s",
+			freed, humanBytes(saved), humanBytes(total)))
+	}
+	return freed, saved
 }

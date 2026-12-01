@@ -4,6 +4,7 @@ package main
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -18,7 +19,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.2.41"
+const VERSION = "2.2.43"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"
@@ -37,6 +38,114 @@ var (
 	sessions = map[string]session{}
 )
 
+// --- 版本更新检查（后台缓存 1 小时；失败则静默降级，不影响启动） ---
+type updateInfo struct {
+	Latest    string `json:"latest"`
+	Current   string `json:"current"`
+	HasUpdate bool   `json:"has_update"`
+	URL       string `json:"url"`
+	Note      string `json:"note,omitempty"`
+}
+
+var (
+	updateMu     sync.Mutex
+	updateCached updateInfo
+	updateExpire time.Time
+)
+
+const updateRepo = "https://api.github.com/repos/fanyan1026/MusicLibDoc/releases/latest"
+
+func checkUpdate(force bool) updateInfo {
+	updateMu.Lock()
+	if !force && !updateExpire.IsZero() && time.Now().Before(updateExpire) {
+		defer updateMu.Unlock()
+		return updateCached
+	}
+	updateMu.Unlock()
+
+	info := updateInfo{Current: VERSION}
+	client := &http.Client{Timeout: 8 * time.Second}
+	req, err := http.NewRequest("GET", updateRepo, nil)
+	if err != nil {
+		updateMu.Lock()
+		updateCached = info
+		updateExpire = time.Now().Add(15 * time.Minute)
+		updateMu.Unlock()
+		return info
+	}
+	req.Header.Set("User-Agent", "MusicLibDoc/"+VERSION)
+	resp, err := client.Do(req)
+	if err != nil || resp.StatusCode >= 400 {
+		updateMu.Lock()
+		updateCached = info
+		updateExpire = time.Now().Add(15 * time.Minute)
+		updateMu.Unlock()
+		return info
+	}
+	defer resp.Body.Close()
+	var body struct {
+		TagName string `json:"tag_name"`
+		HTMLURL string `json:"html_url"`
+		Body    string `json:"body"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || body.TagName == "" {
+		updateMu.Lock()
+		updateCached = info
+		updateExpire = time.Now().Add(15 * time.Minute)
+		updateMu.Unlock()
+		return info
+	}
+	latest := strings.TrimPrefix(body.TagName, "v")
+	info.Latest = latest
+	info.URL = body.HTMLURL
+	info.HasUpdate = compareSemver(latest, VERSION) > 0
+	info.Note = firstParagraph(body.Body)
+
+	updateMu.Lock()
+	updateCached = info
+	updateExpire = time.Now().Add(1 * time.Hour)
+	updateMu.Unlock()
+	return info
+}
+
+func compareSemver(a, b string) int {
+	ap := strings.FieldsFunc(a, func(r rune) bool { return r == '.' || r == '-' })
+	bp := strings.FieldsFunc(b, func(r rune) bool { return r == '.' || r == '-' })
+	for i := 0; i < len(ap) || i < len(bp); i++ {
+		var an, bn int
+		if i < len(ap) {
+			n, _ := strconv.Atoi(ap[i])
+			an = n
+		}
+		if i < len(bp) {
+			n, _ := strconv.Atoi(bp[i])
+			bn = n
+		}
+		if an != bn {
+			if an > bn {
+				return 1
+			}
+			return -1
+		}
+	}
+	return 0
+}
+
+func firstParagraph(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	idx := strings.IndexAny(s, "\n#")
+	if idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	if len(s) > 200 {
+		s = s[:200] + "…"
+	}
+	return s
+}
+
 func handler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -44,6 +153,12 @@ func handler() http.Handler {
 		writeJSON(w, 200, Obj{"ok": true, "version": VERSION,
 			"token_enabled": tokenEnabled(), "setup_required": !tokenEnabled(),
 			"platform": "go", "uptime": int(time.Since(startedAt).Seconds())})
+	})
+
+	mux.HandleFunc("/api/update", func(w http.ResponseWriter, r *http.Request) {
+		force := r.URL.Query().Get("force") == "1"
+		info := checkUpdate(force)
+		writeJSON(w, 200, info)
 	})
 
 	mux.HandleFunc("/api/login", func(w http.ResponseWriter, r *http.Request) {

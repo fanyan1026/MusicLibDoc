@@ -62,7 +62,7 @@ func mergeScanWithCurrentFiles(cur, next Obj, startedAt int64, fileExists map[st
 		for _, k := range []string{
 			"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
 			"notbilingual", "verify", "compare", "lyric_review", "fixed_actions",
-			"auto_sig", "auto_at", "auto_try", "edited_at", "prev_id",
+			"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at", "prev_id",
 		} {
 			if v, exists := ct[k]; exists {
 				nt[k] = v
@@ -327,6 +327,9 @@ func startScan(prevDB Obj, full bool, title string, bi string) *Job {
 			}
 			if v, ok := old["auto_try"]; ok {
 				t["auto_try"] = v
+			}
+			if v, ok := old["auto_try_sig"]; ok {
+				t["auto_try_sig"] = v
 			}
 		}
 		removed := 0
@@ -766,12 +769,15 @@ func startResolve(req Obj, title string) *Job {
 	return jm.submit(j, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
+		// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
+		// jobPct(j) = progress/0 永远是 0%，进度条不显示百分比。
+		j.SetTotal(len(ids))
+		j.Tick(0, "准备匹配平台专辑…")
 		matched, failed := resolveAlbumsEx(cfg, ids, force,
 			func(done, total int) {
 				j.Tick(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total))
 			},
 			func() bool { return j.Cancelled() })
-		j.SetTotal(len(ids))
 		j.Tick(len(ids), "")
 		if j.Cancelled() {
 			j.SetSummary(Obj{"matched": len(matched), "failed": len(failed), "cancelled": true})
@@ -1317,7 +1323,7 @@ func startAuto(req Obj, title string) *Job {
 				if t == nil || old == nil {
 					continue
 				}
-				for _, k := range []string{"auto_sig", "auto_at", "auto_try"} {
+				for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
 					if v, ok := old[k]; ok {
 						t[k] = v
 					}

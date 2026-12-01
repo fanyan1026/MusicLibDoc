@@ -685,6 +685,13 @@ function renderMain() {
   const gs = $("#gridSearch");
   if (showSearch && gs && gs.value !== S.search) gs.value = S.search;
 
+  // 兜底：任何渲染路径都不能把进行中的任务条给藏掉。
+  // 页面切换 / modal 开关 / 刷新后都确保 jobbar 状态与 S.jobId 对齐。
+  if (S.jobId) {
+    $("#jobbar").classList.remove("hidden");
+    $("#jobbarSlot").classList.remove("hidden");
+  }
+
   if (S.view === "tracks" && S.statKind) return renderTrackResults();
   if (S.view === "detail" && S.currentAlbum) return renderDetail();
   $("#mainView").onclick = null;
@@ -3606,6 +3613,7 @@ function bindEvents() {
   });
   bindMenuActions();
   $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
+  $("#btnCheckUpdate").addEventListener("click", checkUpdateNow);
   $("#dryRun").addEventListener("change", e => { S.dryRun = e.target.checked; });
   window.addEventListener("resize", syncJobbarSpace);
   const zhEl = $("#zhMode"), biEl = $("#biMode");
@@ -3660,9 +3668,124 @@ async function loadVersion() {
   try {
     const r = await fetch(apiUrl("/api/health"), { cache: "no-store" });
     const j = await r.json();
-    const el = $("#verBadge");
-    if (el && j && j.version) el.textContent = "v" + j.version + (j.platform === "go" ? " · Go" : "");
+    if (j && j.version) {
+      $("#verBadge").textContent = "v" + j.version + (j.platform === "go" ? " · Go" : "");
+      $("#aboutVer").textContent = "v" + j.version;
+      $("#aboutCurrent").textContent = "v" + j.version;
+      $("#aboutPlatform").textContent = j.platform === "go" ? "Go 静态二进制" : (j.platform || "—");
+      $("#aboutUptime").textContent = formatUptime(j.uptime || 0);
+    }
+    // uptime 每秒刷新一次
+    setInterval(async () => {
+      try {
+        const r = await fetch(apiUrl("/api/health"));
+        const j = await r.json();
+        if (j && typeof j.uptime === "number") {
+          $("#aboutUptime").textContent = formatUptime(j.uptime);
+        }
+      } catch (_) {}
+    }, 1000);
   } catch (e) { /* 版本号取不到不影响使用 */ }
+  // 更新提示：顶部 verBadge 旁胶囊 + 关于面板完整展示。
+  try {
+    const r = await fetch(apiUrl("/api/update"));
+    const j = await r.json();
+    if (j) updateAboutPanel(j);
+  } catch (e) { /* GitHub 访问不到时静默，不打扰用户 */ }
+}
+
+// formatUptime 秒 → 人类可读 "3 天 4 小时 / 12 分钟 / 45 秒"
+function formatUptime(sec) {
+  if (sec < 60) return sec + " 秒";
+  if (sec < 3600) return Math.floor(sec/60) + " 分钟 " + (sec%60) + " 秒";
+  if (sec < 86400) {
+    const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60);
+    return h + " 小时 " + m + " 分钟";
+  }
+  const d = Math.floor(sec/86400), h = Math.floor((sec%86400)/3600);
+  return d + " 天 " + h + " 小时";
+}
+
+// updateAboutPanel 把更新检查结果渲染到关于面板 + 顶部胶囊
+// 永远显示当前版本号，避免空字符串或占位符
+function updateAboutPanel(j) {
+  const status = $("#aboutUpdateStatus");
+  const card = $("#aboutUpdateCard");
+  const tag = $("#aboutUpdateTag");
+  const urlA = $("#aboutUpdateUrl");
+  const note = $("#aboutUpdateNote");
+  const cur = j && j.current ? j.current : ($("#aboutCurrent").textContent || "").replace(/^v/, "");
+
+  // 先兜底写当前版本，防止 j 为空时 tag 里还是占位符
+  if (cur && tag && !tag.dataset.updated) {
+    tag.textContent = "v" + cur;
+    tag.dataset.updated = "current";
+  }
+
+  if (!j || !j.latest) {
+    // GitHub 不可达或缓存过期：隐藏卡片，状态说清楚
+    if (status) {
+      const hint = j ? "暂时无法访问 GitHub，稍后再试" : "版本号信息未就绪";
+      status.textContent = hint;
+      status.classList.add("muted");
+    }
+    if (card) card.classList.add("hidden");
+    return;
+  }
+  if (j.has_update) {
+    // 有新版本：显示新版本号 + Release Notes + 顶部胶囊
+    if (status) {
+      status.textContent = `发现新版本 v${j.latest}（当前 v${j.current}）`;
+      status.classList.remove("muted");
+      status.style.color = "var(--brand)";
+    }
+    if (card) {
+      card.classList.remove("hidden");
+      if (tag) { tag.textContent = "v" + j.latest; tag.dataset.updated = "latest"; }
+      if (urlA) urlA.href = j.url || "https://github.com/fanyan1026/MusicLibDoc/releases/latest";
+      if (note) note.textContent = j.note || "";
+    }
+    const ver = $("#verBadge");
+    if (ver && !document.querySelector(".update-hint")) {
+      const hint = document.createElement("a");
+      hint.href = j.url || "https://github.com/fanyan1026/MusicLibDoc/releases/latest";
+      hint.target = "_blank"; hint.rel = "noopener";
+      hint.className = "update-hint";
+      hint.textContent = `有更新 v${j.latest}`;
+      hint.title = j.note || "点击查看 Release Notes";
+      ver.parentElement.appendChild(hint);
+    }
+  } else {
+    // 已是最新：卡片隐藏，tag 回归当前版本
+    if (status) {
+      status.textContent = `已是最新版本（v${j.current}）`;
+      status.classList.add("muted");
+      status.style.color = "";
+    }
+    if (card) card.classList.add("hidden");
+    if (tag && tag.dataset.updated === "latest") {
+      tag.textContent = "v" + cur;
+      tag.dataset.updated = "current";
+    }
+  }
+}
+
+// 手动检查更新（强制刷新缓存）
+async function checkUpdateNow() {
+  const btn = $("#btnCheckUpdate");
+  const status = $("#aboutUpdateStatus");
+  if (btn) { btn.disabled = true; btn.textContent = "检查中…"; }
+  if (status) { status.textContent = "正在从 GitHub 拉取…"; status.style.color = ""; status.classList.remove("muted"); }
+  try {
+    const r = await fetch(apiUrl("/api/update?force=1"));
+    const j = await r.json();
+    updateAboutPanel(j);
+  } catch (e) {
+    if (status) { status.textContent = "检查失败：网络问题或 GitHub 不可达"; status.classList.add("muted"); }
+    if (card) card.classList.add("hidden");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "立即检查更新"; }
+  }
 }
 
 (async function boot() {
@@ -3674,6 +3797,14 @@ async function loadVersion() {
   try { window.matchMedia("(max-width: 720px)").addEventListener("change", e => {
     if (e.matches) { setSidebar(false); setMoreTools(false); }
   }); } catch (e) { /* 老浏览器忽略 */ }
+  // 浏览器 tab 切走再回来时，兜底刷新任务进度：防止切走期间后端已完成、
+  // 轮询仍在跑但 DOM 被浏览器隐藏期间的中间态被丢掉，或用户在切走
+  // 期间手点了「收起」又忘了进度条还在后台跑。
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && S.jobId) {
+      loadStatus().catch(() => {});
+    }
+  });
   loadVersion();
   try {
     await loadConfig();

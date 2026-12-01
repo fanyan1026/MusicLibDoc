@@ -50,6 +50,37 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .brand h1 { font-size: 20px; margin: 0; letter-spacing: .5px; display: flex; align-items: center; gap: 8px; }
 .ver-badge { font-size: 11px; font-weight: 400; letter-spacing: 0; color: var(--muted); border: 1px solid var(--line); border-radius: 20px; padding: 1px 8px; background: rgba(255,255,255,.04); white-space: nowrap; }
 .ver-badge:empty { display: none; }
+.update-hint {
+  display: inline-flex; align-items: center;
+  font-size: 11px; font-weight: 500;
+  color: var(--brand);
+  text-decoration: none;
+  border: 1px solid var(--brand);
+  border-radius: 20px;
+  padding: 1px 8px;
+  background: rgba(15, 220, 120, .1);
+  white-space: nowrap;
+  transition: background .15s ease, color .15s ease;
+}
+.update-hint:hover { background: var(--brand); color: var(--brand-on); }
+.update-hint::before { content: "⇧ "; }
+
+/* ---------- 关于面板 ---------- */
+.about-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.about-logo { width: 48px; height: 48px; border-radius: 10px; background: var(--bg-soft); padding: 4px; object-fit: contain; }
+.about-header h3 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.about-header .muted { margin: 2px 0 0; font-size: 12px; }
+.about-meta { background: var(--bg-soft); border-radius: 10px; padding: 4px 12px; margin-bottom: 16px; }
+.about-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
+.about-row:last-child { border-bottom: none; }
+.about-row b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.about-update { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.about-update-card { background: var(--bg-soft); border-radius: 10px; padding: 14px; margin-bottom: 16px; border-left: 3px solid var(--brand); }
+.about-update-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.about-update-note { font-size: 12px; line-height: 1.6; white-space: pre-wrap; max-height: 120px; overflow-y: auto; }
+.about-links { display: flex; flex-direction: column; gap: 8px; }
+.about-links a { color: var(--fg); font-size: 13px; padding: 8px 12px; background: var(--bg-soft); border-radius: 8px; text-decoration: none; transition: background .15s; }
+.about-links a:hover { background: var(--border); }
 .only-mobile { display: none; }
 .brand p { margin: 0; font-size: 12px; color: var(--muted); }
 .stats { display: flex; gap: 10px; flex: 1; flex-wrap: wrap; }

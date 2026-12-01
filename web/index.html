@@ -147,6 +147,7 @@
           <button class="drawer-tab" data-dtab="lyrics">歌词选项</button>
           <button class="drawer-tab" data-dtab="automation">自动刮削</button>
           <button class="drawer-tab" data-dtab="notify">通知设置</button>
+          <button class="drawer-tab" data-dtab="about">关于</button>
         </nav>
         <div class="drawer-main">
           <div class="drawer-panels" id="drawerPanels">
@@ -401,6 +402,39 @@
                 <label><input type="checkbox" id="cfgNotifyError"> 任务失败时通知</label>
               </div>
               <div class="hint">通知按任务汇总发送（补了多少首、修了多少首、标签/封面多少首），不会逐首刷屏。邮件和企业微信都在后台异步发送，不阻塞任务。</div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="about">
+              <div class="about-header">
+                <img src="ui-icon.png" class="about-logo" alt="">
+                <div>
+                  <h3>乐库医生 <span id="aboutVer" class="ver-badge"></span></h3>
+                  <p class="muted">MusicLibDoc · Go 静态二进制</p>
+                </div>
+              </div>
+              <div class="settings-sec">版本信息</div>
+              <div class="about-meta">
+                <div class="about-row"><span>当前版本</span><b id="aboutCurrent">—</b></div>
+                <div class="about-row"><span>后端类型</span><b id="aboutPlatform">—</b></div>
+                <div class="about-row"><span>已运行</span><b id="aboutUptime">—</b></div>
+              </div>
+              <div class="settings-sec">更新检查</div>
+              <div class="about-update">
+                <button class="btn small" id="btnCheckUpdate">立即检查更新</button>
+                <span id="aboutUpdateStatus" class="muted">点击检查最新版本</span>
+              </div>
+              <div id="aboutUpdateCard" class="about-update-card hidden">
+                <div class="about-update-head">
+                  <span id="aboutUpdateTag" class="ver-badge">—</span>
+                  <a id="aboutUpdateUrl" class="btn small ghost" target="_blank" rel="noopener">查看 Release</a>
+                </div>
+                <div id="aboutUpdateNote" class="about-update-note muted"></div>
+              </div>
+              <div class="settings-sec">项目</div>
+              <div class="about-links">
+                <a href="https://github.com/fanyan1026/MusicLibDoc" target="_blank" rel="noopener">GitHub 仓库</a>
+                <a href="https://github.com/fanyan1026/MusicLibDoc/releases/latest" target="_blank" rel="noopener">Release 页面</a>
+              </div>
             </section>
           </div>
           <div class="drawer-foot">

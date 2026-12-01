@@ -140,6 +140,14 @@ func runAutoScrapeCycle() {
 
 // markAutoResult 只把已经不再缺歌词/不再有问题的曲目记为完成；仍然有问题的曲目
 // 最多重试 3 轮，之后停止自动重试，避免源站一直不可用时每小时空跑。
+//
+// auto_sig 与 auto_try_sig 职责分离：
+//
+//	auto_sig       ：scan 阶段用来判断"这个文件版本我是否已处理过（修好或放弃）"。
+//	                 写了它 → scan 的 seen==sig 会跳过。只有修好或 try>=3 放弃时才写。
+//	auto_try_sig   ：markAutoResult 内部用来锚定 try 累加。needsAction 时也要写，
+//	                 否则下一轮 scan 进来后 markAutoResult 里 try 永远是 1 → 到不了 3。
+//	                 文件被重写后 sig 变化 → auto_try_sig != sig → try 重置为 1，给新文件满额机会。
 func markAutoResult(ids []string) {
 	if len(ids) == 0 {
 		return
@@ -156,22 +164,31 @@ func markAutoResult(ids []string) {
 				continue
 			}
 			sig := str(t["sig"])
-			// 文件被重新写入后签名会变，相当于一首"新"问题曲目，必须把重试计数
-			// 清零重新给满 3 次，不能让上代文件累积的失败次数继承下来。
+			// try 累加：auto_try_sig 锚定"当前文件版本是否为同一个"。
+			// 文件被重写后 sig 变化 → try 重置为 1，清掉上代遗留的 auto_sig，
+			// 否则 scan 会把新文件当成上代已放弃的版本直接跳过。
 			try := 1
-			if str(t["auto_sig"]) == sig && sig != "" {
+			if str(t["auto_try_sig"]) == sig && sig != "" {
 				try = int(numOr(t["auto_try"], 0)) + 1
+			} else {
+				t["auto_sig"] = ""
 			}
 			if !autoNeedsAction(t) {
 				// 已修好：记录基线并清零重试次数，将来文件再变更时重新计数。
 				t["auto_sig"] = sig
+				t["auto_try_sig"] = ""
 				t["auto_at"] = now
 				t["auto_try"] = 0
 				continue
 			}
+			// 还有问题：必须推进 try 计数 + 写 auto_try_sig，让下一轮 scan 进来时
+			// markAutoResult 能正确判断"这是第 N 次重试"。不写 auto_sig（除非放弃），
+			// 否则 scan 看到 seen==sig 会把还没真正处理完的版本给跳过。
 			t["auto_try"] = try
+			t["auto_try_sig"] = sig
 			if try >= 3 {
-				// 源站持续不可用，停止自动重试；文件签名变化后仍会重新进入队列。
+				// 放弃：写 auto_sig = sig，让 scan 的 seen==sig 判断直接跳过，
+				// 停止自动重试；文件签名变化后仍会重新进入队列。
 				t["auto_sig"] = sig
 				t["auto_at"] = now
 			}

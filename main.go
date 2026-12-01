@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -77,6 +78,8 @@ func main() {
 	// 缩略图算法/尺寸版本变化时清掉上一版留下的 hex 命名缩略图，
 	// embedded-*.jpg 等内嵌封面文件不受影响。
 	coverThumbGC()
+	// 启动时对试听缓存做一次懒清理：上限 500MB，LRU 回收至 350MB 以下。
+	playCacheGC()
 
 	if !applyMusicDirFlags(*addMusicDir, *setMusicDirs, *serve) {
 		return
@@ -90,7 +93,18 @@ func main() {
 
 	logf("INFO", fmt.Sprintf("乐库医生 %s（Go 静态二进制）启动，数据目录 %s", VERSION, store.DataDir()))
 	ensureSetupCode()
+	// 版本更新后台探测：10 秒后首次探一次，之后每 6 小时一次。失败静默降级，
+	// 前端刷新时也会通过 /api/update 按需触发强制检查。
+	go backgroundUpdateChecker()
 	startServers(resolvePort(*port), *socketPath)
+}
+
+func backgroundUpdateChecker() {
+	time.Sleep(10 * time.Second)
+	checkUpdate(false)
+	for range time.NewTicker(6 * time.Hour).C {
+		checkUpdate(false)
+	}
 }
 
 func resolvePort(port int) int {
