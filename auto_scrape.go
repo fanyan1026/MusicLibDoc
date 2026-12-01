@@ -9,47 +9,12 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-var autoScrapeStarted = time.Now()
 var autoScrapeBusy atomic.Bool
 
-// startAutoScrapeScheduler 常驻在现有 Go 进程里：启动后延迟 2 分钟做第一次，
-// 之后按配置间隔增量扫描。只处理新增/变更/仍然有问题的曲目，不重扫全库，
-// 也不覆盖已有 .lrc；标签/封面只在用户显式打开"同时改音频标签"后由手动按钮触发。
-func startAutoScrapeScheduler() {
-	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		for range ticker.C {
-			cfg := loadConfig()
-			a, _ := cfg["auto_scrape"].(Obj)
-			if a == nil || !truthy(a["enabled"]) {
-				continue
-			}
-			interval := int(numOr(a["interval_minutes"], 60))
-			if interval < 5 {
-				interval = 5
-			}
-			last := int64(numOr(a["last_run"], 0))
-			due := autoScrapeStarted.Add(2 * time.Minute)
-			if last > 0 {
-				due = time.Unix(last, 0).Add(time.Duration(interval) * time.Minute)
-			}
-			if time.Now().Before(due) {
-				continue
-			}
-			// check-then-set 会让调度器和 HTTP 同时看到 false 后各起一轮；
-			// 用 CAS 抢锁，只有真正拿到 busy 的入口才能启动。
-			if !autoScrapeBusy.CompareAndSwap(false, true) {
-				continue
-			}
-			go func() {
-				defer func() { autoScrapeBusy.Store(false) }()
-				runAutoScrapeCycle()
-			}()
-		}
-	}()
-}
-
+// runAutoScrapeCycle 由「立即检查新增/变更」按钮触发，做一次全库增量扫描 +
+// 刮削。常驻定时器已移除：日常变化由实时监控（fsnotify）事件驱动，事件
+// 漏掉时（远程挂载/网盘无 inotify、队列溢出）由用户点此按钮人工补漏。
+// 只处理新增/变更/仍然有问题的曲目，不覆盖已有 .lrc，不写音频标签。
 func runAutoScrapeCycle() {
 	if jm.activeByKind("scan") != nil || jm.activeByKind("auto") != nil || jm.activeByKind("download") != nil {
 		return

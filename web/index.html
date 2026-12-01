@@ -344,14 +344,11 @@
             <section class="drawer-panel" data-dpanel="automation">
               <div class="settings-sec" style="margin-top:0;padding-top:0;border-top:0">自动歌词刮削</div>
               <div class="checks">
-                <label><input type="checkbox" id="cfgAutoEnabled"> 开启常驻自动刮削（只补/修歌词，不覆盖已有 .lrc，不写音频标签）</label>
+                <label><input type="checkbox" id="cfgAutoEnabled"> 允许自动刮削（只补/修歌词，不覆盖已有 .lrc，不写音频标签）</label>
                 <label><input type="checkbox" id="cfgWatchEnabled"> 实时监控文件变化（inotify 推送，变化后立即增量扫描并刮削）</label>
               </div>
               <div class="row">
-                <label class="field"><span>检查间隔（分钟，兜底）</span><input type="number" id="cfgAutoInterval" min="5" max="1440" step="5"></label>
                 <label class="field"><span>每轮最多处理（首）</span><input type="number" id="cfgAutoBatch" min="1" max="1000" step="10"></label>
-              </div>
-              <div class="row">
                 <label class="field"><span>变化防抖（秒）</span><input type="number" id="cfgWatchDebounce" min="5" max="300" step="5"></label>
               </div>
               <div class="src-panel">
@@ -361,7 +358,7 @@
                 </div>
                 <div id="autoScrapeState" class="hint muted">正在读取…</div>
               </div>
-              <div class="hint">实时监控开启后，音乐目录里新增/改动/删除文件会立刻触发增量扫描（只扫变化目录），随后自动刮削受影响的曲目，无需等定时轮询。定时检查作为兜底仍保留（远程挂载/网盘收不到 inotify 事件）。防抖秒数是「文件停止变化后等多久再扫描」，下载中的 .part/.tmp 会自动忽略。已有手工歌词不会覆盖。</div>
+              <div class="hint">已取消定时轮询：音乐目录里新增/改动/删除文件由实时监控立即触发增量扫描（只扫变化目录）并刮削受影响曲目。远程挂载/网盘等收不到 inotify 事件的目录不会被自动发现，需要时点上方「立即检查新增/变更」人工补漏。防抖秒数是「文件停止变化后等多久再扫描」，下载中的 .part/.tmp 会自动忽略。已有手工歌词不会覆盖。</div>
             </section>
 
             <section class="drawer-panel" data-dpanel="notify">

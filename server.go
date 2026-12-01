@@ -20,7 +20,7 @@ import (
 	"unicode/utf8"
 )
 
-const VERSION = "2.2.44"
+const VERSION = "2.2.45"
 
 // gatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const gatewayPrefix = "/app/MusicLibDoc"

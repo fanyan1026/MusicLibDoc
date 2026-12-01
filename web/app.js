@@ -3067,7 +3067,6 @@ async function openDrawer(tab) {
   $("#cfgWriteInstLrc").checked = c.write_instrumental_lrc !== false;
   const a = c.auto_scrape || {};
   $("#cfgAutoEnabled").checked = !!a.enabled;
-  $("#cfgAutoInterval").value = a.interval_minutes || 60;
   $("#cfgAutoBatch").value = a.max_batch || 200;
   const wf = c.watch || {};
   $("#cfgWatchEnabled").checked = wf.enabled !== false;
@@ -3376,7 +3375,6 @@ async function saveConfig() {
     write_instrumental_lrc: $("#cfgWriteInstLrc").checked,
     auto_scrape: {
       enabled: $("#cfgAutoEnabled").checked,
-      interval_minutes: Number($("#cfgAutoInterval").value) || 60,
       max_batch: Number($("#cfgAutoBatch").value) || 200,
       last_run: ((S.config || {}).auto_scrape || {}).last_run || 0,
       last_status: ((S.config || {}).auto_scrape || {}).last_status || "",
