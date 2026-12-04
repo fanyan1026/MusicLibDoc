@@ -46,7 +46,8 @@ jobs:
 
       - name: Install staticcheck
         if: runner.os == 'Linux'
-        run: go install honnef.co/go/tools/cmd/staticcheck@2024.1.1
+        # 2024.1.1 在 go 1.25 的模块上装不上，换用能覆盖当前 go.mod 的版本。
+        run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
 
       - name: Staticcheck
         if: runner.os == 'Linux'

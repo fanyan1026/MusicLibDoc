@@ -82,7 +82,9 @@ jobs:
         run: python3 tools/check_version.py
 
       - name: Install staticcheck
-        run: go install honnef.co/go/tools/cmd/staticcheck@2024.1.1
+        # 2024.1.1 只支持到旧版 Go，在 go 1.25 的模块上「安装」这一步编译就失败，
+        # Staticcheck 步骤因此永远跳过（看起来像通过）。换成覆盖当前 go.mod 的版本。
+        run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
 
       - name: Staticcheck
         run: |
@@ -104,7 +106,9 @@ jobs:
           cache: true
 
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.3
+        # 同样是老版本在新 Go 上装不上（依赖的 x/tools 要求更新的 go 指令），
+        # 升到当前版本；漏洞库本身仍然是运行时从 vuln.go.dev 拉最新。
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
       - name: Govulncheck
         run: |
