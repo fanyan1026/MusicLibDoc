@@ -39,7 +39,12 @@ jobs:
         run: go test ./...
 
       - name: Version consistency
-        run: python3 tools/check_version.py
+        # windows runner 上没有 python3 这个命令（只有 python），直接写 python3 会
+        # 让这一步报 command not found；用 bash 统一探测一次。
+        shell: bash
+        run: |
+          if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
+          "$PY" tools/check_version.py
 
       - name: Vet
         run: go vet ./...
