@@ -1,14 +1,19 @@
 [
     {
-        "stepTitle": "访问方式",
+        "stepTitle": "端口",
         "items": [
             {
-                "type": "tips",
-                "field": "wizard_tips",
-                "label": "说明",
-                "rules": [],
-                "options": [],
-                "helpText": "<b>从飞牛桌面图标打开「乐库医生」即可</b>，走飞牛统一网关，自动带飞牛登录身份，不需要填地址和端口。<br><br>服务默认只监听本机（127.0.0.1），<b>局域网直连端口默认不开放</b>。确需用 <code>http://NAS_IP:8899</code> 访问时，在应用数据目录 <code>/vol1/@appdata/MusicLibDoc</code> 下新建 <code>bind</code> 文件，内容写 <code>0.0.0.0</code>，然后重启应用。<br><br><b>乐库目录 / 账号密码 / 刮削源</b> 请通过应用内设置页修改。"
+                "type": "text",
+                "field": "listen_port",
+                "label": "端口（1-65535，留空则不变）",
+                "initValue": "",
+                "helpText": "默认不需要设置端口",
+                "rules": [
+                    {
+                        "pattern": "^$|[0-9]{1,5}",
+                        "message": "请填 1-65535 之间的端口号，留空则不变"
+                    }
+                ]
             }
         ]
     }

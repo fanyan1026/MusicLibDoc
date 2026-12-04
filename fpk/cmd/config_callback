@@ -1,7 +1,7 @@
 #!/bin/bash
 # 配置后回调：只写 port 文件，不写 config.json。
-# 2.2.57 起 wizard 里已移除 listen_port 静态字段；此脚本仍保留给旧版安装器
-# 兼容调用，但严格校验 1-65535，避免把空值或脏值写进 port 文件。
+# 2.3.07 起「运行设置」页恢复 listen_port 输入框（默认留空 = 不改端口），
+# 这里严格校验 1-65535，避免把空值或脏值写进 port 文件。
 TRIM_PKGVAR="${TRIM_PKGVAR:-/vol1/@appdata/MusicLibDoc}"
 
 PORT="${wizard_listen_port:-}"
