@@ -31,6 +31,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Check formatting
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
@@ -39,12 +44,9 @@ jobs:
         run: go test ./...
 
       - name: Version consistency
-        # windows runner 上没有 python3 这个命令（只有 python），直接写 python3 会
-        # 让这一步报 command not found；用 bash 统一探测一次。
-        shell: bash
-        run: |
-          if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
-          "$PY" tools/check_version.py
+        # 不能直接写 python3：windows runner 上 python3 往往是应用商店的占位符
+        # （存在但执行即报错）。统一用 setup-python 备好解释器再跑。
+        run: python tools/check_version.py
 
       - name: Vet
         run: go vet ./...
