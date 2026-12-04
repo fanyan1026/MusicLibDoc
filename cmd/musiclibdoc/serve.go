@@ -88,6 +88,8 @@ func startServers(port int, bind, socketPath string) {
 	jobs.StartMusicWatcher()
 	if err := srv.ListenAndServe(); err != nil {
 		fmt.Println("服务退出：", err)
+		// 日志是缓冲写的，退出前把最后几行刷出去，否则排障时看不到收尾原因。
+		store.SyncLogs()
 		os.Exit(1)
 	}
 }

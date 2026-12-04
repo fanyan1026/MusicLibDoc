@@ -4,6 +4,7 @@ package store
 // 所以曲库、备份、人工标记在切到 Go 版之后都能直接沿用。
 
 import (
+	"bytes"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -52,16 +53,73 @@ func initPaths() {
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")
 	configSnapshotted.Store(false)
+	resetConfigCache()
+	closeLogSink()
+}
+
+// 日志改成「攒够再写」。
+//
+// 旧实现每条日志 open/write/close 一次：正常态写得不多，但任务/异常时
+// 密集写入会把数据目录所在磁盘反复唤醒。这里先把行攒在内存，
+// 每 15 秒或攒够 8KB 才落一次文件，WARN/ERROR 仍然立即落盘，
+// 保证排障时关键行不会卡在缓冲里。
+//
+// 不长期持有文件句柄：Windows 上句柄不关会让目录删不掉（测试用临时目录
+// 会直接报错），而且句柄常驻对减少唤醒没有额外收益——真正省的是写入次数。
+var (
+	logMu      sync.Mutex
+	logBuf     bytes.Buffer
+	logFlushAt time.Time
+)
+
+const (
+	logFlushInterval = 15 * time.Second
+	logFlushBytes    = 8 << 10
+)
+
+func flushLogLocked() {
+	if logBuf.Len() == 0 {
+		logFlushAt = time.Now().Add(logFlushInterval)
+		return
+	}
+	if logFile == "" {
+		logBuf.Reset()
+		return
+	}
+	f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- logFile 是进程启动时确定的私有数据目录常量
+	if err != nil {
+		// 写不了就丢掉这批，避免内存里无限堆积；下次照样能写。
+		logBuf.Reset()
+		return
+	}
+	_, _ = f.Write(logBuf.Bytes())
+	_ = f.Close()
+	logBuf.Reset()
+	logFlushAt = time.Now().Add(logFlushInterval)
+}
+
+// closeLogSink 落盘并清空日志缓冲，供 initPaths（测试切换数据目录）与退出时调用。
+func closeLogSink() {
+	logMu.Lock()
+	defer logMu.Unlock()
+	flushLogLocked()
+}
+
+// SyncLogs 主动把日志缓冲刷到文件。进程正常结束前调用一次即可。
+func SyncLogs() {
+	logMu.Lock()
+	flushLogLocked()
+	logMu.Unlock()
 }
 
 func logf(level, msg string) {
 	line := fmt.Sprintf("[%s] [%s] %s\n", time.Now().Format("2006-01-02 15:04:05"), level, msg)
-	muFS.Lock()
-	defer muFS.Unlock()
-	f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- logFile 是进程启动时确定的私有数据目录常量
-	if err == nil {
-		_, _ = f.WriteString(line)
-		_ = f.Close()
+	logMu.Lock()
+	defer logMu.Unlock()
+	logBuf.WriteString(line)
+	// WARN/ERROR 立刻落盘；其余按时间或缓冲水位批量刷。
+	if level == "WARN" || level == "ERROR" || time.Now().After(logFlushAt) || logBuf.Len() >= logFlushBytes {
+		flushLogLocked()
 	}
 }
 
@@ -394,6 +452,100 @@ func UpdateConfig(mutate func(cfg Obj) error) error {
 }
 
 func loadConfig() Obj {
+	if cfg, ok := cachedConfig(); ok {
+		return cfg
+	}
+	cfg := readConfigFromDisk()
+	storeConfigCache(cfg)
+	// 返回深拷贝：调用方常拿 LoadConfig 的结果就地改字段再 SaveConfig，
+	// 直接返回缓存对象会让这些改动悄悄污染缓存。
+	return cloneCfg(cfg)
+}
+
+// ---------------- 配置缓存 ----------------
+//
+// 为什么要有：/api/health 被前端轮询、鉴权、watch 的 30 秒自检、任务线程
+// 都会 LoadConfig；每次都真读一遍 config.json，在机械盘/休眠唤醒场景下等于
+// 持续产生块层 IO。这里缓存解析结果，命中时零文件读取。
+//
+// 一致性：每次命中前先 stat 一次（只碰 inode，不读数据块），mtime/size 变了
+// 就重读，所以外部手工改文件、配置被写坏都能立刻发现；SaveConfig 成功后
+// 还会显式作废缓存，本进程写的改动下一刻就生效。
+
+type configCacheEntry struct {
+	path string
+	sig  string // mtime+size；文件不存在时为空串
+	cfg  Obj
+}
+
+var (
+	cfgCacheMu sync.Mutex
+	cfgCache   *configCacheEntry
+)
+
+func configFileSig() string {
+	info, err := os.Stat(configFile)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(info.Size(), 10)
+}
+
+func cachedConfig() (Obj, bool) {
+	cfgCacheMu.Lock()
+	defer cfgCacheMu.Unlock()
+	e := cfgCache
+	if e == nil || e.path != configFile || configFileSig() != e.sig {
+		return nil, false
+	}
+	return cloneCfg(e.cfg), true
+}
+
+func storeConfigCache(cfg Obj) {
+	cfgCacheMu.Lock()
+	cfgCache = &configCacheEntry{
+		path: configFile,
+		sig:  configFileSig(),
+		cfg:  cfg,
+	}
+	cfgCacheMu.Unlock()
+}
+
+func resetConfigCache() {
+	cfgCacheMu.Lock()
+	cfgCache = nil
+	cfgCacheMu.Unlock()
+}
+
+// cloneCfg 深拷贝配置。类型保持原样（不走 JSON 往返），避免把整数变成 float64。
+func cloneCfg(src Obj) Obj {
+	out := make(Obj, len(src))
+	for k, v := range src {
+		out[k] = cloneCfgValue(v)
+	}
+	return out
+}
+
+func cloneCfgValue(v interface{}) interface{} {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		return cloneCfg(t)
+	case []interface{}:
+		out := make([]interface{}, len(t))
+		for i, e := range t {
+			out[i] = cloneCfgValue(e)
+		}
+		return out
+	case []string:
+		out := make([]string, len(t))
+		copy(out, t)
+		return out
+	default:
+		return v
+	}
+}
+
+func readConfigFromDisk() Obj {
 	cfg := defaultConfig()
 	b, err := os.ReadFile(configFile) // #nosec G304 -- configFile 是固定私有数据目录下的配置文件
 	if err == nil {
@@ -583,7 +735,12 @@ func saveConfig(cfg Obj) error {
 	if err := os.MkdirAll(filepath.Dir(configFile), 0o750); err != nil {
 		return err
 	}
-	return atomicWriteMode(configFile, string(b), 0o600)
+	if err := atomicWriteMode(configFile, string(b), 0o600); err != nil {
+		return err
+	}
+	// 写成功就把缓存作废，下一次 LoadConfig 直接读到新内容。
+	resetConfigCache()
+	return nil
 }
 
 // dbCorrupt 表示 tracks.json 读取/解析失败。此时内存里是空库，必须禁止

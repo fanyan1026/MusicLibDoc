@@ -4086,16 +4086,21 @@ async function loadVersion() {
       $("#aboutPlatform").textContent = j.platform === "go" ? "Go 静态二进制" : (j.platform || "—");
       $("#aboutUptime").textContent = formatUptime(j.uptime || 0);
     }
-    // uptime 每秒刷新一次
+    // uptime 只在「关于」面板真正打开、且页面前台时刷新，5 秒一次。
+    // 旧实现是无条件每秒打一次 /api/health：页面挂着不动，后端就要一直读
+    // config.json、在机械盘上反复唤醒数据盘，对 NAS 休眠影响很大。
     setInterval(async () => {
+      if (document.hidden) return;
+      const panel = document.querySelector('.drawer-panel[data-dpanel="about"]');
+      if (!panel || !panel.offsetParent) return;
       try {
-        const r = await fetch(apiUrl("/api/health"));
+        const r = await fetch(apiUrl("/api/health"), { cache: "no-store" });
         const j = await r.json();
         if (j && typeof j.uptime === "number") {
           $("#aboutUptime").textContent = formatUptime(j.uptime);
         }
       } catch (_) {}
-    }, 1000);
+    }, 5000);
   } catch (e) { /* 版本号取不到不影响使用 */ }
   // 更新提示：顶部 verBadge 旁胶囊 + 关于面板完整展示。
   try {
