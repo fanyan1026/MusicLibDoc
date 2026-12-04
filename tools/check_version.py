@@ -48,7 +48,21 @@ def default_tag() -> str:
     return ""
 
 
+def utf8_stdout() -> None:
+    """Windows 控制台默认 cp1252，直接 print 中文会抛 UnicodeEncodeError。
+
+    脚本里带中文提示（「未提供，跳过」等），在 Windows 上不加这段就会让
+    版本校验以 traceback 收场——看起来像版本不一致，其实只是控制台编码。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 -- 老版本/被重定向时没有 reconfigure
+            pass
+
+
 def main() -> int:
+    utf8_stdout()
     parser = argparse.ArgumentParser(description="校验 MusicLibDoc 发布版本一致性")
     parser.add_argument("--tag", default=default_tag(),
                         help="git tag 或版本号；默认读 GITHUB_REF_NAME（仅 tag 触发时），可留空跳过 tag 比较")
