@@ -1,6 +1,0 @@
-chore(release): 2.3.06 重新发版（恢复运行设置端口输入框、安装向导文案收敛）
-
-- fpk/wizard/config 恢复 listen_port：页面标题「运行设置」，正文小标题「端口」，输入框「端口（1-65535，留空则不变）」，提示「默认不需要设置端口」
-- fpk/wizard/install 收敛为一条提示：默认不需要设置端口，http://NAS_IP:8899 WEB 访问时在 /@appdata/MusicLibDoc 新建 bind 写 0.0.0.0 再重启
-- docs/INSTALL.md、README.md 同步「默认不用填端口，需要时在运行设置里改」的说法
-- 版本号保持 2.3.06，用于覆盖既有 Release 资产
