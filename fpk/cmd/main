@@ -30,49 +30,53 @@ start)
     fi
     APP_USER="${TRIM_USERNAME:-musiclibdoc}"
     APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
-    # 安装脚本以 package 身份运行，无法在 root:root 的 @appdata 下建目录；
-    # 这里由平台以 root 调用的 cmd/main 兜底创建数据目录并交给应用账号。
+    # run-as: package 时本脚本已以应用账号运行；平台仍可能以 root 调用（旧包/手工调试），
+    # 那种情况下不再收权、也不改文件属主，直接以当前身份启动。
+    # 数据目录由飞牛在安装时创建并归属应用账号，这里只做存在性检查。
     if [ ! -d "$TRIM_PKGVAR" ]; then
-        if [ "$(id -u)" != "0" ]; then
-            echo "数据目录不存在且当前不是 root，无法创建：$TRIM_PKGVAR" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-            exit 1
-        fi
-        mkdir -p "$TRIM_PKGVAR/backups" || {
-            echo "无法创建数据目录：$TRIM_PKGVAR" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-            exit 1
-        }
-        chown -R "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
-        chmod 700 "$TRIM_PKGVAR" 2>/dev/null || true
-    else
-        mkdir -p "$TRIM_PKGVAR/backups" 2>/dev/null || true
-        if [ "$(id -u)" = "0" ]; then
-            chown "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
-            chown -R "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR/backups" 2>/dev/null || true
-        fi
+        echo "数据目录不存在：$TRIM_PKGVAR。请重新安装应用（应用账号需要能读写该目录）。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    if [ ! -w "$TRIM_PKGVAR" ]; then
+        echo "数据目录不可写：$TRIM_PKGVAR（属主 $(stat -c '%U:%G %a' "$TRIM_PKGVAR" 2>/dev/null || echo 未知)）。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        echo "请以 root 执行一次：chown -R ${APP_USER}:${APP_GROUP} \"$TRIM_PKGVAR\"" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    if [ "$(id -u)" = "0" ]; then
+        chown "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
+        find "$TRIM_PKGVAR" -maxdepth 1 -type f \
+            -exec chown "$APP_USER:$APP_GROUP" {} \; 2>/dev/null || true
     fi
     if [ ! -x "$BIN" ]; then
         chmod 755 "$BIN" 2>/dev/null
     fi
     if [ ! -x "$BIN" ]; then
-        echo "服务程序缺失或不可执行：$BIN" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        echo "服务程序缺失或不可执行：$BIN（安装包内应为 0755；请重装应用）" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
         exit 1
     fi
     PORT_FILE="${TRIM_PKGVAR}/port"
-    PORT=8899
+    PORT="${TRIM_SERVICE_PORT:-8899}"
     if [ -f "$PORT_FILE" ]; then
         PORT=$(tr -d '[:space:]' < "$PORT_FILE")
     fi
     case "$PORT" in
-        ''|*[!0-9]*) PORT=8899 ;;
+        ''|*[!0-9]*) PORT="${TRIM_SERVICE_PORT:-8899}" ;;
     esac
     if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] 2>/dev/null; then
         PORT=8899
     fi
-    SOCK="${TRIM_PKGVAR}/app.sock"
-    # 飞牛网关的 ui/config 仍写相对 app.sock（安装目录），这里用软链把
-    # 网关请求转到运行时数据目录，避免把可变 socket 落在只读 target。
-    if [ -d "$TRIM_APPDEST" ]; then
-        ln -sfn "$SOCK" "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
+    # 飞牛网关按 ui/config 的相对 app.sock 在 target 目录里找 socket（官方要求
+    # socket 放在已安装应用的 target 下）。target 可写时直接用官方位置；
+    # 不可写（部分版本 @appcenter 只读）才退回数据目录 + 软链。
+    if [ -w "$TRIM_APPDEST" ]; then
+        SOCK="${TRIM_APPDEST}/app.sock"
+    else
+        SOCK="${TRIM_PKGVAR}/app.sock"
+        if ln -sfn "$SOCK" "${TRIM_APPDEST}/app.sock" 2>/dev/null; then
+            :
+        else
+            echo "WARN: ${TRIM_APPDEST} 不可写，网关 socket 无法落到 target 目录，桌面图标可能 502。" >> "$LOG_FILE"
+        fi
     fi
     if { [ -e "$SOCK" ] || [ -L "$SOCK" ]; } && [ ! -S "$SOCK" ]; then
         echo "Socket 路径被普通文件或符号链接占用：$SOCK" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
@@ -84,7 +88,12 @@ start)
         exit 1
     }
     APP_USER="${APP_USER:-musiclibdoc}"
-    # 2.2.85 私有 root 版：不再用 setpriv/runuser 降权，直接以平台提供的身份运行。
+    APP_GROUP="${APP_GROUP:-$APP_USER}"
+    # 2.3.05 起降权运行：生命周期脚本仍由飞牛以 root 调用（安装/升级需要给
+    # 数据目录收权、给二进制补执行位），但常驻服务一律切到应用账号
+    # musiclibdoc，Web 进程不再拥有整机文件权限。
+    # 曲库需要在「文件管理 → 选中目录 → 详情 → 权限 → 新增权限 → 应用 →
+    # 乐库医生」授予 读/写/执行，并勾选「此文件夹、全部子文件夹和文件」。
     # 监听地址默认只开回环，飞牛网关仍走 Unix Socket；需要局域网直连 8899 时，
     # 在数据目录写 bind 文件（例如 echo 0.0.0.0 > "$TRIM_PKGVAR/bind"）后重启。
     BIND="${MUSICLIB_BIND:-127.0.0.1}"
@@ -92,11 +101,33 @@ start)
         BIND=$(tr -d '[:space:]' < "$TRIM_PKGVAR/bind")
     fi
     [ -n "$BIND" ] || BIND=127.0.0.1
-    if [ "$(id -u)" != "0" ]; then
-        echo "WARN: 当前不是 root，私有版可能无法读写其他所有者或 mode 700 的曲库文件" >> "$LOG_FILE"
+    if [ "$(id -u)" = "0" ]; then
+        if ! id -u "$APP_USER" >/dev/null 2>&1; then
+            echo "启动失败：应用账号 $APP_USER 不存在，无法以应用身份运行。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        fi
+        echo "INFO: 以 $APP_USER:$APP_GROUP 身份启动（$(date '+%F %T')）" >> "$LOG_FILE"
+        if command -v setpriv >/dev/null 2>&1; then
+            # setpriv 直接 exec，$! 就是服务进程 PID，避免包装进程导致 status/stop 误杀。
+            nohup setpriv --reuid="$APP_USER" --regid="$APP_GROUP" --init-groups -- \
+                "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" \
+                >> "$LOG_FILE" 2>&1 &
+        else
+            nohup runuser -u "$APP_USER" -- \
+                "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" \
+                >> "$LOG_FILE" 2>&1 &
+        fi
+        pid=$!
+        # runuser 分支下 $! 是包装进程，需要解析出真正的服务 PID。
+        if ! pid_is_app "$pid" && command -v pgrep >/dev/null 2>&1; then
+            real_pid=$(pgrep -u "$APP_USER" -f "$BIN" 2>/dev/null | head -n 1)
+            [ -n "${real_pid:-}" ] && pid="$real_pid"
+        fi
+    else
+        echo "INFO: 以 $(id -un)($(id -u)) 身份启动（run-as: package）（$(date '+%F %T')）" >> "$LOG_FILE"
+        nohup "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" >> "$LOG_FILE" 2>&1 &
+        pid=$!
     fi
-    nohup "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" >> "$LOG_FILE" 2>&1 &
-    pid=$!
 
     echo "$pid" > "$PID_FILE"
     for _ in 1 2 3 4 5 6 7 8 9 10; do

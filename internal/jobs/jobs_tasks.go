@@ -321,8 +321,10 @@ func StartScan(prevDB core.Obj, full bool, title string, bi string) *Job {
 		}
 		dirs := store.MusicDirs(cfg)
 		if len(dirs) == 0 {
-			j.Logf("warn", "还没有配置音乐目录")
-			j.SetStatus("error")
+			j.Logf("warn", "还没有配置音乐目录：请到「设置 → 音乐目录」添加，或在飞牛「系统设置 → 应用 → 乐库医生 → 访问权限」里授予曲库目录")
+			j.SetSummary(core.Obj{"warning": "尚未配置音乐目录"})
+			j.SetStage("完成", "尚未配置音乐目录")
+			j.SetStatus("done")
 			return
 		}
 		scanStarted := time.Now().Unix()
@@ -413,11 +415,18 @@ func StartScan(prevDB core.Obj, full bool, title string, bi string) *Job {
 		db["albums"] = meta
 		// 空扫描保护：目录存在却扫到 0 首（挂载空、排除规则过严、存储池内容
 		// 尚未同步）时绝不能用空 tmap 替换整库，否则曲目、人工标记与歌词关联全丢。
+		// 走到这里说明目录都可达（不可达在上面的 BadRoots 分支已 error 返回），
+		// 所以这属于「目录里没有音频文件」这类配置问题：用提示语气，不报失败。
 		if EmptyScanBlocked(len(tmap), len(prevTracks)) {
-			j.Logf("error", fmt.Sprintf("本次扫描 0 首，但原曲库有 %d 首；已停止，曲库未改动。请检查音乐目录、排除规则或存储池挂载", len(prevTracks)))
-			j.SetSummary(core.Obj{"error": "空扫描保护：曲库未改动", "found": 0, "previous": len(prevTracks)})
-			j.SetStatus("error")
+			j.Logf("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首）。为避免误清空曲库，本次结果未保存，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件、排除规则是否过严。", len(prevTracks)))
+			j.SetSummary(core.Obj{"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks)})
+			j.SetStage("完成", "未发现音频文件 · 曲库未改动")
+			releaseSlot()
+			j.SetStatus("done")
 			return
+		}
+		if len(tmap) == 0 {
+			j.Logf("warn", "这次扫描没有发现音频文件：请确认音乐目录路径、排除规则与目录读取权限")
 		}
 		db["updated"] = time.Now().Unix()
 		// 先把路径发生变化的歌词在写锁外查完，再进写锁；合并回调里不再做 NAS stat。
@@ -1446,10 +1455,12 @@ func StartAuto(req core.Obj, title string) *Job {
 				}
 			}
 			// 空扫描保护（同 StartScan）：0 首但原库有曲目时绝不写库。
+			// 目录可达但一首都没扫到属于配置问题，这里同样只提示、不报失败。
 			if EmptyScanBlocked(len(tmap), len(prevTracks)) {
-				j.Logf("warn", fmt.Sprintf("本次扫描 0 首，但原曲库有 %d 首；已停止，曲库未改动。请检查音乐目录、排除规则或存储池挂载", len(prevTracks)))
-				j.SetSummary(core.Obj{"error": "空扫描保护：曲库未改动", "found": 0, "previous": len(prevTracks)})
-				j.SetStatus("error")
+				j.Logf("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)))
+				j.SetSummary(core.Obj{"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks)})
+				j.SetStage("完成", "未发现音频文件 · 曲库未改动")
+				j.SetStatus("done")
 				return
 			}
 			db["tracks"] = tmap

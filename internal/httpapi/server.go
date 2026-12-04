@@ -1243,6 +1243,10 @@ func Handler(assets fs.FS) http.Handler {
 			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
 			return
 		}
+		if !aclAllows(r, core.Str(rec["path"])) {
+			WriteErr(w, 403, "当前用户无权访问该曲目")
+			return
+		}
 		p := core.Str(rec["lrc_path"])
 		text, enc := "", ""
 		if p != "" {
@@ -1309,6 +1313,11 @@ func Handler(assets fs.FS) http.Handler {
 		conf := store.LoadConfig()
 		if !safeInside(path, core.ParseStringList(conf["music_dirs"])) {
 			WriteErr(w, 403, "曲目路径不在音乐目录内")
+			return
+		}
+		// 按当前使用用户的 uid 校验路径权限（官方要求，失败时降级放行）。
+		if !aclAllows(r, path) {
+			WriteErr(w, 403, "当前用户无权访问该曲目")
 			return
 		}
 		fi, err := os.Stat(path) // #nosec G703 -- 上面 safeInside(path, music_dirs) 已校验授权音乐目录
@@ -1425,13 +1434,20 @@ func Handler(assets fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		var albumID string
+		var albumID, trackPath string
 		for _, t := range jobs.TrackList() {
 			if core.Str(t["id"]) != trackID {
 				continue
 			}
 			albumID = core.Str(t["album_id"])
+			trackPath = core.Str(t["path"])
 			if p := core.Str(t["cover_embedded_path"]); p != "" {
+				// 官方要求：返回预览内容前按当前使用用户校验路径权限。
+				// 列表缩略图走的就是这个接口，漏掉这里等于整条 ACL 被绕过。
+				if !aclAllows(r, trackPath) {
+					WriteErr(w, 403, "当前用户无权访问该曲目")
+					return
+				}
 				media.ServeCover(w, r, p)
 				return
 			}
@@ -1447,6 +1463,10 @@ func Handler(assets fs.FS) http.Handler {
 		for _, al := range albums {
 			if albumID != "" && core.Str(al["id"]) != albumID {
 				continue
+			}
+			if !aclAllows(r, core.Str(al["dir"])) {
+				WriteErr(w, 403, "当前用户无权访问该专辑")
+				return
 			}
 			single, _ := al["single"].(bool)
 			if cover := scan.FindCover(core.Str(al["dir"]), !single); cover != "" {
@@ -1468,6 +1488,10 @@ func Handler(assets fs.FS) http.Handler {
 		albums, _ := lib["albums"].([]core.Obj)
 		for _, al := range albums {
 			if core.Str(al["id"]) == albumID {
+				if !aclAllows(r, core.Str(al["dir"])) {
+					WriteErr(w, 403, "当前用户无权访问该专辑")
+					return
+				}
 				single, _ := al["single"].(bool)
 				if cover := scan.FindCover(core.Str(al["dir"]), !single); cover != "" {
 					media.ServeCover(w, r, cover)

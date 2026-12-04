@@ -59,7 +59,7 @@ python3 tools/build_fpk.py
 1. 读取 `fpk/manifest` 的 `version`。
 2. 检查 `build/MusicLibDoc` 是否存在。
 3. 打包 `server/MusicLibDoc`，并从 `cmd/musiclibdoc/web`、`cmd/musiclibdoc/ui` 读取前端与图标。
-4. 生成 `dist/MusicLibDoc-<version>.fpk`，并打印 MD5 / SHA256。
+4. 生成 `dist/MusicLibDoc-<version>-amd64.fpk`（或 `-arm64.fpk`），并打印 MD5 / SHA256。
 
 FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASCII，方便 GitHub Release 和命令行下载。
 

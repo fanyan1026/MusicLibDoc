@@ -1,0 +1,141 @@
+// Package trimapi 是飞牛开放 API 的最小后端客户端，只实现当前应用声明过的
+// api-scope（trim.file.userAcl）。按官方文档：
+//   - 端点：POST http://unix/api/v1/trimapp
+//   - 必须走 Unix Socket /var/run/trim_open_gateway_apiscope.socket
+//   - Authorization: Bearer $TRIM_API_TOKEN（系统注入，不可持久化、不可下发前端）
+//   - 请求体 {reqId, req, appName, data}，响应 {reqId, code, msg, data}，code=0 成功
+package trimapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	appName = "MusicLibDoc"
+)
+
+var (
+	// SocketPath 是官方约定位置；声明为变量以便测试替换。
+	SocketPath = "/var/run/trim_open_gateway_apiscope.socket"
+	// dialFunc 默认按 Unix Socket 拨号；测试可换成 TCP 回环，避免依赖 unix domain socket。
+	dialFunc = func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", SocketPath)
+	}
+	// socketExists 供测试绕过真实 socket 存在性检查。
+	socketExists = func() bool {
+		_, err := os.Stat(SocketPath)
+		return err == nil
+	}
+)
+
+// ACL 是 trim.file.checkUserACL 单条路径的结果。
+type ACL struct {
+	Path      string `json:"path"`
+	Readable  bool   `json:"readable"`
+	Writable  bool   `json:"writable"`
+	Deletable bool   `json:"deletable"`
+}
+
+type request struct {
+	ReqID   string      `json:"reqId"`
+	Req     string      `json:"req"`
+	AppName string      `json:"appName"`
+	Data    interface{} `json:"data"`
+}
+
+type response struct {
+	ReqID string          `json:"reqId"`
+	Code  int             `json:"code"`
+	Msg   string          `json:"msg"`
+	Data  json.RawMessage `json:"data"`
+}
+
+func token() string { return strings.TrimSpace(os.Getenv("TRIM_API_TOKEN")) }
+
+// Available 表示当前环境是否具备调用条件（token 存在、socket 存在）。
+// 不具备时调用方应降级为「按 OS 权限处理」，而不是拒绝服务。
+func Available() bool {
+	if token() == "" {
+		return false
+	}
+	return socketExists()
+}
+
+func client() *http.Client {
+	return &http.Client{
+		Timeout: 3 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return dialFunc(ctx)
+			},
+		},
+	}
+}
+
+func newReqID() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+func call(req string, data interface{}, out interface{}) error {
+	if !Available() {
+		return errors.New("开放 API 不可用（缺少 TRIM_API_TOKEN 或网关 socket）")
+	}
+	body, err := json.Marshal(request{ReqID: newReqID(), Req: req, AppName: appName, Data: data})
+	if err != nil {
+		return err
+	}
+	httpReq, err := http.NewRequest(http.MethodPost, "http://localhost/api/v1/trimapp", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+token())
+	resp, err := client().Do(httpReq)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("开放 API 返回 HTTP %d：%s", resp.StatusCode, strings.TrimSpace(string(snippet)))
+	}
+	var r response
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return err
+	}
+	if r.Code != 0 {
+		return fmt.Errorf("开放 API 错误 code=%d msg=%s", r.Code, r.Msg)
+	}
+	if out == nil || len(r.Data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(r.Data, out)
+}
+
+// CheckUserACL 按当前使用用户的 uid 检查路径权限。
+// 路径不存在或应用无权读取路径状态时，飞牛会返回三项全 false。
+func CheckUserACL(uid int, paths []string) ([]ACL, error) {
+	if uid <= 0 || len(paths) == 0 {
+		return nil, errors.New("checkUserACL 需要有效 uid 与路径")
+	}
+	var acls []ACL
+	err := call("trim.file.checkUserACL", map[string]interface{}{"uid": uid, "path": paths}, &acls)
+	return acls, err
+}

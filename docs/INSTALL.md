@@ -4,24 +4,53 @@
 
 - fnOS 0.9.0 或更高版本
 - x86_64 或 ARM64 架构；x86 包 `platform = x86`，ARM64 包 `platform = arm`
-- 应用以飞牛专用账号 `musiclibdoc`（`run-as: package`）运行，不再使用 root；该账号是安装时由平台创建的服务账号（UID 9xx），不会出现在 NAS 登录用户列表。若安装回调报「应用专用账号 musiclibdoc 不存在」，说明当前 fnOS 没有按 `config/privilege` 创建服务账号，此时不要改回 root，应改用平台已创建的应用账号或引用一个专用 NAS 账号后再打包。音乐库目录需要在该应用「授权目录」中授权给此账号，需要写入 `.lrc` 或内嵌歌词时还需可写
+- 2.3.06 起按官方规范以 `run-as: package` 运行：常驻服务与安装/升级脚本都以应用专用账号 `musiclibdoc` 执行，不再使用 root。该账号由 `config/privilege` 声明、安装时由平台创建（UID 9xx），不出现在 NAS 登录用户列表。若报「应用专用账号 musiclibdoc 不存在」，说明当前 fnOS 没有按 `config/privilege` 创建服务账号，应改用平台已创建的应用账号或引用一个专用 NAS 账号后再打包。
+- **曲库授权走官方路径**：安装后在「系统设置 → 应用 → 乐库医生 → 访问权限」把曲库目录授权给应用。系统会通过 `TRIM_DATA_ACCESSIBLE_PATHS` 把授权路径注入应用，首次启动时若配置里还没有音乐目录，会自动采用这些路径。也可以在「文件管理 → 选中目录 → 详情 → 权限 → 新增权限 → 应用 → 乐库医生」授予 读/写/执行（执行位是进目录必需），应用到「此文件夹、全部子文件夹和文件」；需要写入 `.lrc` 或内嵌歌词时还必须可写。没有授权时扫描会报权限错误。
 - 局域网内可访问 NAS 的 `5667`（飞牛 Web）和配置的直连端口（默认 `8899`）
 
 ## 从 FPK 安装
 
-1. 从 [Releases](https://github.com/fanyan1026/MusicLibDoc/releases) 下载对应架构的 FPK：x86 设备用 `MusicLibDoc-<版本>.fpk`，ARM64 设备用 `MusicLibDoc-<版本>-arm64.fpk`。
+1. 从 [Releases](https://github.com/fanyan1026/MusicLibDoc/releases) 下载对应架构的 FPK：x86 设备用 `MusicLibDoc-<版本>-amd64.fpk`，ARM64 设备用 `MusicLibDoc-<版本>-arm64.fpk`。
 2. 打开 fnOS「应用中心 → 手动安装」，选择 FPK。
-3. 按向导填写：
-   - **音乐库绝对路径**：例如 `/vol1/1000/music`，多个路径用分号或换行分隔。
-   - **管理员账号 / 密码**：用于局域网直连 `http://NAS_IP:8899`。
-   - **局域网直连端口**：默认 `8899`，范围 1–65535；非法值回退 `8899`。
+3. 向导只说明访问方式（不再填写音乐路径与端口）：
+   - 安装后到「系统设置 → 应用 → 乐库医生 → 访问权限」添加曲库目录，或在应用内「设置」里填音乐目录。
+   - 端口默认 `8899` 且只监听 `127.0.0.1`，局域网直连默认关闭；需要时在数据目录写 `bind` 文件为 `0.0.0.0` 后重启。
 4. 安装完成后从飞牛桌面打开「乐库医生」。
 
-桌面图标通过飞牛统一网关 `/app/MusicLibDoc/` 打开，自动继承飞牛登录身份，不需要重复登录。直连端口只影响 `http://NAS_IP:端口` 访问，不影响桌面图标。
+桌面图标通过飞牛统一网关 `/app/MusicLibDoc/` 打开，自动继承飞牛登录身份，不需要重复登录，也不需要记端口。直连端口只影响 `http://NAS_IP:端口` 访问，不影响桌面图标。
 
 `allUsers = true` 让所有飞牛用户都能看到并打开应用。普通飞牛用户进入后是**只读访客**：可以浏览曲库、搜索、试听、查看歌词和任务状态；扫描、修复、写歌词、清缓存、改设置等写操作仍只允许飞牛管理员（`X-Trim-Isadmin`）或「设置 → 网络选项 → 网关管理员白名单」中列出的用户。白名单可填飞牛用户名或用户 ID，每行一个；把普通用户加进白名单等于授予完整管理权限。
 
-安装脚本会把 `TRIM_PKGVAR` 数据目录 chown 给 `musiclibdoc` 应用账号（飞牛安装时自动创建，UID 一般 899，不出现在 NAS 登录用户列表）。音乐库不在数据目录里：安装后请在飞牛「系统设置 → 应用 → 乐库医生 → 授权目录」里把音乐文件夹授权给该应用账号，否则扫描会报权限错误。
+2.3.06 起安装脚本以应用账号 `musiclibdoc` 运行，数据目录（`TRIM_PKGVAR`）由飞牛创建并归属该账号；从 root 运行版（2.3.04 及以前）升级时，里面的 `config.json`、日志、`port`、`setup-code.txt` 属主可能仍是 root，安装会失败并提示执行一次：
+
+```bash
+sudo chown -R musiclibdoc:musiclibdoc /var/apps/MusicLibDoc/var
+```
+
+执行后重新安装即可，配置与曲库索引不会丢。新的安装不再依赖 `data-share`（备份体系已下线），文件管理器里不会再出现 `MusicLibDoc-backup` 空目录。
+
+**曲库授权两种方式（推荐第一种）**：
+
+1. 系统设置 → 应用 → 乐库医生 → 访问权限 → 添加曲库目录。授权路径会经 `TRIM_DATA_ACCESSIBLE_PATHS` 注入应用，首次启动若配置里没有音乐目录会自动采用。
+2. 文件管理 → 选中曲库目录 → 详情 → 权限 → 新增权限 → 切到「应用」页签 → 选「乐库医生」→ 勾 读/写/执行 → 应用于「此文件夹、全部子文件夹和文件」。这是 fnOS 的 Windows ACL 模型，可继承，qBittorrent 之后新下载的专辑会自动带上权限。
+
+命令行兜底（「应用」列表里找不到乐库医生时）：
+
+```bash
+sudo setfacl -R -m u:musiclibdoc:rwX "/vol1/1000/音乐"
+sudo setfacl -R -d -m u:musiclibdoc:rwX "/vol1/1000/音乐"
+```
+
+第二条 `-d` 是默认 ACL，让以后新建的文件自动继承；没有它，每下一张新专辑都要重跑一遍。注意用大写 `X`，小写 `x` 会给音频文件也加执行位。改完确认：
+
+```bash
+getfacl -p "/vol1/1000/音乐" | grep musiclibdoc
+sudo runuser -u musiclibdoc -- test -w "/vol1/1000/音乐" && echo OK
+```
+
+### 权限校验（2.3.06 新增）
+
+应用声明了 `trim.file.userAcl`：网关转发请求时，`/api/audio`、`/api/cover`、`/api/lyrics` 会按当前使用用户的 `uid` 调 `trim.file.checkUserACL`，只返回 `readable: true` 的内容；结果缓存 60 秒。开放 API 不可用（无 `TRIM_API_TOKEN` 或 socket）时自动降级为按 OS 权限处理并记一条 WARN，不影响自用。该能力依赖系统 ≥ `1.2.0401`、App ≥ `1.34.0`。
 
 飞牛网关按 `ui/config` 的相对 `gatewaySocket = app.sock` 查找 socket；绝对路径会被安装校验拒绝（`path must stay inside application target`）。真实 socket 在 `TRIM_PKGVAR/app.sock`，安装目录 `$TRIM_APPDEST/app.sock` 是指向它的软链。真机对照确认飞牛实际使用安装目录软链，不需要再往 `/var/apps` 写额外软链。如果桌面图标 502，先检查 `$TRIM_APPDEST/app.sock` 是否指向数据目录。
 
@@ -94,7 +123,7 @@ python3 tools/build_fpk.py --arch arm64 --build
 ```
 
 产物：
-- `dist/MusicLibDoc-<版本>.fpk`：x86_64，`platform = x86`
+- `dist/MusicLibDoc-<版本>-amd64.fpk`：x86_64，`platform = x86`
 - `dist/MusicLibDoc-<版本>-arm64.fpk`：ARM64，`platform = arm`
 
 脚本会校验包内二进制 ELF 架构，避免把 x86 二进制误装进 arm64 包。

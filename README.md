@@ -39,11 +39,11 @@
 
 ### 方式一：fnOS 应用中心（推荐）
 
-1. 从 [Releases](https://github.com/fanyan1026/MusicLibDoc/releases) 下载对应架构的 FPK：x86 设备用 `MusicLibDoc-<版本>.fpk`，ARM64 设备用 `MusicLibDoc-<版本>-arm64.fpk`。
+1. 从 [Releases](https://github.com/fanyan1026/MusicLibDoc/releases) 下载对应架构的 FPK：x86 设备用 `MusicLibDoc-<版本>-amd64.fpk`，ARM64 设备用 `MusicLibDoc-<版本>-arm64.fpk`。
 2. 打开 fnOS「应用中心 → 手动安装」，选择 FPK。
-3. 按向导填写音乐库绝对路径、管理员账号和直连端口（默认 `8899`）。
+3. 向导只说明访问方式，不填端口；装完直接到「系统设置 → 应用 → 乐库医生 → 访问权限」授权曲库目录（或在应用内设置曲库路径）。
 4. 安装完成后从飞牛桌面打开「乐库医生」；桌面图标走飞牛统一网关，自动继承飞牛登录身份。
-5. 局域网直连地址为 `http://NAS_IP:8899`，首次打开需要用应用数据目录里的 `setup-code.txt` 完成管理员设置。
+5. 服务默认只监听 `127.0.0.1`，局域网直连（`http://NAS_IP:8899`）默认关闭；确需开启时，在应用数据目录写好 `bind` 文件为 `0.0.0.0` 后重启应用。
 
 升级前建议先停止旧应用，尤其是直连端口被占用时。旧应用 `com.ryan.MusicLibDoc` 不会自动迁移数据，详见 [安装文档](docs/INSTALL.md)。
 
@@ -75,9 +75,9 @@ go vet ./...
 python3 tools/build_fpk.py --arch all --build
 ```
 
-产物：`dist/MusicLibDoc-<版本>.fpk`（x86）和 `dist/MusicLibDoc-<版本>-arm64.fpk`（ARM64）。
+产物：`dist/MusicLibDoc-<版本>-amd64.fpk`（x86）和 `dist/MusicLibDoc-<版本>-arm64.fpk`（ARM64）。
 
-`tools/build_fpk.py` 会读取 `fpk/manifest` 的版本号，生成 `dist/MusicLibDoc-<版本>.fpk`。
+`tools/build_fpk.py` 会读取 `fpk/manifest` 的版本号，按架构生成带后缀的安装包。
 
 发布新版本：
 
@@ -125,7 +125,7 @@ GitHub Actions 会运行测试、构建 Linux amd64/arm64 与 Windows 二进制�
 - Cookie 只保存在应用数据目录的 `config.json`，不会写入仓库。提交 Issue 前请删除日志和截图里的 Cookie、路径、账号信息。
 - 所有写入都走「留底 → 写入 → 读回校验 → 失败自动还原」，不再生成备份副本；操作记录追加在 `data/audit.jsonl`，不记录请求正文。
 - 路径校验会拒绝音乐库目录之外的音频和歌词路径，包括指向外部的软链接。
-- 2.2.85 起为私有 root 运行版：`run-as: root`，应用直接读写曲库，用于兼容 qBittorrent 等下载器产出的 `root:root 700` 文件，不需要手工 `setfacl`/`chgrp`。root 运行会让 Web 服务拥有整机文件权限，仅建议内网自用，不要做公网端口映射。
+- 2.3.06 起按飞牛官方规范运行：`run-as: package`，服务与生命周期脚本都以应用账号 `musiclibdoc` 执行，不再使用 root。曲库走官方授权路径——在「系统设置 → 应用 → 乐库医生 → 访问权限」添加目录，授权路径会经 `TRIM_DATA_ACCESSIBLE_PATHS` 注入并自动成为音乐目录；也可以在文件管理里给「应用」加 读/写/执行 ACL（或用 `setfacl -R -m u:musiclibdoc:rwX` + `-d` 兜底）。`/api/audio`、`/api/cover`、`/api/lyrics` 会按当前用户 `uid` 调 `trim.file.checkUserACL` 校验可读性。
 - 默认只监听 `127.0.0.1`，页面通过飞牛统一网关访问；需要局域网直连 8899 时，在数据目录写 `bind` 文件为 `0.0.0.0` 后重启。
 - 飞牛网关的真实 socket 位于数据目录 `TRIM_PKGVAR/app.sock`；安装目录 `$TRIM_APPDEST/app.sock` 是指向它的软链。`ui/config` 只能写相对 `app.sock`，绝对 `/var/apps/.../var/app.sock` 会被安装校验拒绝。真机对照确认不需要再往 `/var/apps` 写额外软链。
 - 飞牛网关多用户边界：`allUsers` 让所有飞牛用户都能打开应用；普通用户是只读访客，可浏览、搜索、试听、查看歌词和任务状态，写操作只允许飞牛管理员或 `gateway_admins` 白名单。只读访客拿到的 `/api/config` 会剥离管理员名单、通知、Cookie 和代理设置。

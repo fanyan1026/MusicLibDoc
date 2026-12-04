@@ -43,7 +43,7 @@ go build -trimpath -o build/MusicLibDoc ./cmd/musiclibdoc
 python3 tools/build_fpk.py
 ```
 
-The FPK is written to `dist/MusicLibDoc-<version>.fpk`.
+The FPK is written to `dist/MusicLibDoc-<version>-amd64.fpk` (x86_64) or `dist/MusicLibDoc-<version>-arm64.fpk` (ARM64).
 
 ## Documentation
 

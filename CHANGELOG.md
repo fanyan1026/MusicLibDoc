@@ -1,5 +1,72 @@
 # Changelog
 
+## 2.3.06
+
+> 按飞牛开放平台官方文档全面对齐：运行身份、文件授权、权限校验、资源声明、环境变量与网关 socket 位置全部改成官方形态。
+
+### 运行身份（官方：默认 run-as=package）
+
+- `fpk/config/privilege` 改为 `"run-as": "package"`，常驻服务与安装/升级脚本统一以应用账号 `musiclibdoc` 运行，不再以 root 常驻。
+- `cmd/main` 移除 root 阶段才需要的收权逻辑，改为启动前检查数据目录存在且可写；不可写时明确报错，并给出一次性修法 `chown -R musiclibdoc:musiclibdoc "$TRIM_PKGVAR"`。仍保留「被平台以 root 调用时顺手收权」的兼容分支。
+- `fpk/cmd/install_callback` 去掉 root 硬检查：以应用账号运行时只校验目录可写、二进制可执行、端口文件可写；目录不可写（从 root 版升级的典型情况）时输出一次性 `chown` 命令并退出，不再尝试自行 chown。
+
+### 文件授权（官方：应用设置授权目录）
+
+- 新增 `TRIM_DATA_ACCESSIBLE_PATHS` 适配：系统「设置 → 应用 → 访问权限」授权的目录，启动时自动填充为音乐目录（仅当配置里还没有音乐目录时），不需要用户再到应用内手填。
+- 文件管理里手工给「应用」加 ACL 退为兜底方案，文档同步说明两种方式与 `setfacl` 兜底命令。
+
+### 权限校验（官方：按 uid 调 trim.file.checkUserACL）
+
+- 新增 `internal/trimapi`：按官方约定走 Unix Socket `/var/run/trim_open_gateway_apiscope.socket` + `Authorization: Bearer $TRIM_API_TOKEN`，请求体 `{reqId, req, appName, data}`，只实现已声明的 `trim.file.userAcl`。
+- `/api/audio`、`/api/cover`、`/api/lyrics` 在返回内容前，按网关转发的 `X-Trim-Userid` 校验目标路径 `readable`；有权限的结果缓存 60 秒、无权限的只缓存 10 秒（授权生效有延迟），避免列表页逐条请求。
+- 接口不可用（无 token / 无 socket）或调用失败时降级放行并打一条 WARN，避免把自己锁在门外；本地直连与局域网端口登录不参与该校验。
+
+### 资源与配置（官方：只声明实际使用的资源）
+
+- `fpk/config/resource` 删除已下线的 `data-share: MusicLibDoc-backup`（备份体系早已移除，声明只会让文件管理器多出一个空共享目录），改为只声明 `api-scope: ["trim.file.userAcl"]`。
+
+### 端口与网关 socket
+
+- 端口默认取 `TRIM_SERVICE_PORT`，`TRIM_PKGVAR/port` 仍然优先（用户可自定义并持久化）。
+- 网关 socket 优先创建在应用 target 目录（官方要求 socket 位于已安装应用 target 内）；target 不可写时才退回数据目录并建软链，同时写 WARN 提示桌面图标可能 502。
+
+### 安装包命名与安装向导
+
+- x86 安装包也带上架构后缀：`MusicLibDoc-<版本>-amd64.fpk`（ARM64 仍是 `-arm64`），两个包从文件名即可区分，避免装机时拿错。
+- 安装向导去掉「局域网直连端口」输入框：服务默认只监听 `127.0.0.1`，端口直连本来就没开，填了也不会生效；改为只说明「从飞牛桌面图标打开」以及需要直连时写 `bind` 文件的做法。
+- 安装/升级提示页清掉过期文案：删除「设置 → 备份与记录 查看备份批次、还原/整批回滚」（备份体系 2.3.02 已下线），改为说明写入事务、日志位置、`port` 文件改端口与 `chown` 修法。
+
+### 扫描提示（不把配置问题报成故障）
+
+- 还没配置音乐目录、或目录里一首音频都没有时，改为 `WARN` + 任务显示「完成 · 尚未配置音乐目录 / 未发现音频文件」，不再显示「失败」。
+- 空扫描保护照旧生效：曲库原有曲目而这次扫到 0 首时仍然不写库、不清库，只是文案改成提示用户核对路径与权限。
+
+### 权限校验补漏（审计发现）
+
+- 修复 `/api/track/cover` 未做权限校验的漏洞：列表缩略图实际走的是这个接口，普通访客可借此看到无权曲目的封面，等于绕过了 `/api/audio`、`/api/lyrics` 上的校验。现在内嵌封面按曲目路径、专辑兜底按专辑目录各校验一次，与 `/api/cover` 一致。
+- 权限缓存满 4096 条时不再整表重建（会造成所有路径一次性失效、并发打满网关），改为先清过期项、再按过期时间淘汰最旧的四分之一。
+- `internal/trimapi` 支持注入拨号函数并补单测（成功、HTTP 401、业务码非 0、无 token 不可用），不再只能靠真机验证。
+
+### 升级须知
+
+- 从 root 运行版（2.3.04 及以前）升级时，`$TRIM_PKGVAR` 里的 `config.json`、日志、`port`、`setup-code.txt` 属主可能仍是 root，安装会失败并提示执行一次 `chown -R musiclibdoc:musiclibdoc "$TRIM_PKGVAR"`；执行后重新安装即可，配置与曲库索引不会丢。
+- 升级或重装后请到应用中心把应用**停止再启动**一次：升级过程中平台会换发 `TRIM_API_TOKEN`，沿用旧 token 调用开放 API 会返回 `401 Unauthorized`（此时权限校验自动降级放行，功能不受影响，只是按用户身份的拦截不生效）。
+
+## 2.3.05
+
+> 运行身份降权版：常驻服务从 root 切到应用账号 `musiclibdoc`，安装/升级脚本仍由飞牛以 root 调用。仅改运行方式，不改功能与界面。
+
+### 运行身份
+
+- `cmd/main` 启动分支改为降权执行：优先 `setpriv --reuid=musiclibdoc --regid=musiclibdoc --init-groups -- <bin>`（直接 exec，PID 即服务进程），缺少 `setpriv` 时回退 `runuser -u`，并用 `pgrep` 解析真实 PID，避免 `status`/`stop` 误杀包装进程。
+- 每次启动在 root 阶段对 `TRIM_PKGVAR` 顶层文件补一次 `chown musiclibdoc:musiclibdoc`，解决从 root 版升级上来后 `config.json` / 日志 / `port` / `setup-code.txt` 仍是 `root:root 0600`、降权后写不进去的问题；`install_callback` 同样补一次。
+- 启动日志新增一行 `INFO: 以 musiclibdoc:musiclibdoc 身份启动`，排查时可直接确认实际运行身份。
+- `PreserveOwner` 在无 `CAP_CHOWN` 时不再静默失败：首次失败写一条 WARN（只提示一次，避免逐首刷日志），说明文件将归应用账号所有，属降权运行的正常现象。
+
+### 权限要求
+
+- 曲库目录需在「文件管理 → 选中目录 → 详情 → 权限 → 新增权限 → 应用 → 乐库医生」授予 读/写/执行，并勾选「此文件夹、全部子文件夹和文件」（Windows ACL 可继承，新下载专辑自动生效）。安装完成提示与 `docs/INSTALL.md` 已同步该说明。
+
 ## 2.3.04
 
 > 2.3.03 之后的一次小版本，只做「少打扰磁盘」这一件事：不改功能、不改界面结构，只把周期性读写降下来，便于 NAS 休眠。

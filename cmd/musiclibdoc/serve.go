@@ -33,6 +33,8 @@ func removeStaleSocket(path string) error {
 }
 
 func startServers(port int, bind, socketPath string) {
+	// 官方授权路径：系统设置里授权给本应用的目录自动成为音乐目录候选。
+	store.AdoptAuthorizedPaths()
 	httpapi.LoadLoginState()
 	h := httpapi.Handler(webFS)
 

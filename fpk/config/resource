@@ -1,12 +1,5 @@
 {
-    "data-share": {
-        "shares": [
-            {
-                "name": "MusicLibDoc-backup",
-                "permission": {
-                    "rw": ["musiclibdoc"]
-                }
-            }
-        ]
-    }
+    "api-scope": [
+        "trim.file.userAcl"
+    ]
 }

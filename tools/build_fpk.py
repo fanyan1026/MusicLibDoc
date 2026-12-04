@@ -8,8 +8,8 @@
     python3 tools/build_fpk.py --arch all --build   # 同时生成 amd64 + arm64
 
 产物：
-    dist/MusicLibDoc-<version>.fpk              x86_64（amd64）
-    dist/MusicLibDoc-<version>-arm64.fpk        ARM64（manifest platform=arm）
+    dist/MusicLibDoc-<version>-amd64.fpk      x86_64（amd64，manifest platform=x86）
+    dist/MusicLibDoc-<version>-arm64.fpk      ARM64（manifest platform=arm）
 
 目录约定：
     build/MusicLibDoc            amd64 交叉编译产物（GOOS=linux GOARCH=amd64 CGO_ENABLED=0）
@@ -40,7 +40,7 @@ UI_DIR = os.path.join(ROOT, "cmd", "musiclibdoc", "ui")
 
 # arch -> (GOARCH, fnOS manifest platform, 包名后缀, 二进制名, ELF e_machine)
 ARCHES = {
-    "amd64": ("amd64", "x86", "", "MusicLibDoc", 0x3E),
+    "amd64": ("amd64", "x86", "-amd64", "MusicLibDoc", 0x3E),
     "arm64": ("arm64", "arm", "-arm64", "MusicLibDoc-arm64", 0xB7),
 }
 
