@@ -14,6 +14,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -151,4 +153,73 @@ func randHex(n int) string {
 		return fmt.Sprintf("%012x", int64(os.Getpid())*1e9+time.Now().UnixNano()%1e9)
 	}
 	return hex.EncodeToString(b)
+}
+
+// TxSweepMaxAge 是留底文件的「超龄」门槛。正常写入事务窗口是秒级，
+// 一小时还留在磁盘上的必然是进程中途被杀、来不及删的残留。
+const TxSweepMaxAge = time.Hour
+
+// txStageName 精确匹配留底文件名：.原文件名.mltx-<12 位小写十六进制>。
+// 不能只判「以点开头且含 .mltx-」，否则像 .mltx-backup 这种同名前缀的
+// 隐藏文件会被当成残骸删掉。
+var txStageName = regexp.MustCompile(`^\..+\.mltx-[0-9a-f]{12}$`)
+
+// SweepStaleTxFiles 清理 dirs（含子目录）里超龄的 .name.mltx-xxxx 留底文件。
+// 只删超龄的：正在写入的那些必须是新鲜的，否则会误删别人刚建的留底。
+// skip 里的目录整棵跳过（与扫描排除目录一致，避免走进 .git 之类无意义的地方）。
+// 返回删除的文件数和第一个错误；单个文件删不掉不影响其余。
+func SweepStaleTxFiles(dirs []string, maxAge time.Duration, skip map[string]bool) (int, error) {
+	if maxAge <= 0 {
+		return 0, nil
+	}
+	cutoff := time.Now().Add(-maxAge)
+	removed, firstErr := 0, error(nil)
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		dir = filepath.Clean(dir)
+		if dir == "" || dir == "." || seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				if firstErr == nil && !os.IsNotExist(err) {
+					firstErr = err
+				}
+				// 单个目录读不动（权限/掉线）时跳过它，不要把整轮清理中断。
+				if d != nil && d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if skip != nil && d.IsDir() && skip[path] {
+				return filepath.SkipDir
+			}
+			if d.IsDir() {
+				return nil
+			}
+			name := d.Name()
+			if !strings.HasPrefix(name, ".") || !txStageName.MatchString(name) {
+				return nil
+			}
+			info, statErr := d.Info()
+			if statErr != nil {
+				return nil
+			}
+			if !info.Mode().IsRegular() || info.ModTime().After(cutoff) {
+				return nil
+			}
+			// #nosec G122 -- 只删 WalkDir 自己报出来的、文件名严格匹配留底规则
+			// 且已超龄的普通文件；路径来自用户配置的音乐目录，不是外部输入。
+			if rmErr := os.Remove(path); rmErr != nil {
+				if firstErr == nil {
+					firstErr = rmErr
+				}
+				return nil
+			}
+			removed++
+			return nil
+		})
+	}
+	return removed, firstErr
 }

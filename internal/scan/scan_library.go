@@ -285,6 +285,10 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		// 按文件大小申请全局内存预算：M4A / WAV / APE 仍可能整文件读入，
 		// 仅靠 4 个 worker 挡不住大文件并发峰值。
 		weight := budget.acquire(estimatedReadBytes(j.path))
+		if weight == 0 {
+			// 预算已关闭：扫描被取消了，排在后面的曲目不再读盘。
+			return nil
+		}
 		defer budget.release(weight)
 		rec = InspectTrack(j.path, lp, cfg)
 		if rec == nil {
@@ -326,11 +330,18 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		close(results)
 	}()
 	go func() {
+		stopped := false
 		for i, a := range allAudio {
 			if shouldStop != nil && shouldStop() {
+				stopped = true
 				break
 			}
 			jobsCh <- job{idx: i, path: a}
+		}
+		if stopped {
+			// 取消后先关预算再关队列：正在等内存的 worker 会立刻返回 0 退出，
+			// 否则它们要等手上那个几百 MB 的文件读完才能让出（进程看起来像没停）。
+			budget.Close()
 		}
 		close(jobsCh)
 	}()

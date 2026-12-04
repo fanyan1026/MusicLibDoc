@@ -16,10 +16,11 @@ const scanMemoryBudgetBytes int64 = 256 << 20
 const minScanJobBytes int64 = 8 << 20
 
 type memBudget struct {
-	mu    sync.Mutex
-	cond  *sync.Cond
-	limit int64
-	used  int64
+	mu     sync.Mutex
+	cond   *sync.Cond
+	limit  int64
+	used   int64
+	closed bool
 }
 
 func newMemBudget(limit int64) *memBudget {
@@ -33,6 +34,8 @@ func newMemBudget(limit int64) *memBudget {
 
 // acquire 申请 n 字节预算。n 会被夹在 [minScanJobBytes, limit] 之间：
 // 单个超大文件降级为独占，不会因为永远凑不够预算而卡死。
+// 返回 0 表示预算已关闭（扫描被取消），调用方应直接放弃这个任务；
+// 因为 n 至少是 minScanJobBytes，0 不会与正常申请混淆。
 func (b *memBudget) acquire(n int64) int64 {
 	if n < minScanJobBytes {
 		n = minScanJobBytes
@@ -42,7 +45,15 @@ func (b *memBudget) acquire(n int64) int64 {
 	}
 	b.mu.Lock()
 	for b.used+n > b.limit {
+		if b.closed {
+			b.mu.Unlock()
+			return 0
+		}
 		b.cond.Wait()
+	}
+	if b.closed {
+		b.mu.Unlock()
+		return 0
 	}
 	b.used += n
 	b.mu.Unlock()
@@ -57,6 +68,15 @@ func (b *memBudget) release(n int64) {
 	}
 	b.mu.Unlock()
 	b.cond.Broadcast()
+}
+
+// Close 关闭预算：所有正在条件变量上等待的 worker 立刻拿到 0 返回，
+// 不必等当前那个大文件读完才退出。关闭后可重复调用。
+func (b *memBudget) Close() {
+	b.mu.Lock()
+	b.closed = true
+	b.cond.Broadcast()
+	b.mu.Unlock()
 }
 
 // estimatedReadBytes 估算一次 InspectTrack 的读取峰值。整文件读取的格式按

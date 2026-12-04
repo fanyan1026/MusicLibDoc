@@ -107,6 +107,9 @@
 - 新增 `Manager.BusyOfKind`：修复任务没有独立槽位，若上一批修复仍在跑，重试直接拒绝，避免两批任务并发写同一批文件；补 `TestBusyOfKindDetectsRunningFix`。
 - 重命名预览把 ids / album_ids / artist_ids 先转成集合，不再对每首曲目做线性查找。
 - **移除重命名预览功能**：删除 `POST /api/preview/rename`、`jobs.PreviewRename` 与前端预览弹窗/入口（曲目行「预览改名」、批量菜单两项、单曲三按钮）。预览本身是只读全量遍历，整库数万首时随曲目数与勾选数增长明显变慢，且只是为改名前多一次确认；改名执行不受影响，仍按 `PlanRenameAction` 同一套规则算目标名。规划逻辑文件由 `fix/preview_rename.go` 更名为 `fix/rename_plan.go`，删掉只用预览的 `FinalizeRenameItem` / `RenameScope`。
+- 扫描取消后能立刻停：`memBudget` 增加关闭标志与 `Close()`，取消时广播唤醒所有等内存的 worker，`acquire` 返回 0 表示「放弃」，worker 直接跳过该曲目，不再等手上几百 MB 的文件读完才退出；补 `TestMemBudgetCloseReleasesWaiters`。
+- 审计日志不再每条 `fsync`：批量写歌词（每首一个请求）过去等于等量逐条刷盘，审计属非关键数据，改为只写不刷盘，进程正常退出仍会落盘，只有断电可能丢最近几条。
+- 启动时清理写入事务残骸：进程被杀会留下 `.name.mltx-xxxxxxxxxxxx` 留底文件，现在后台扫一遍音乐目录（跳过排除目录），只删超过 1 小时的，正在写的那份（新鲜）不动；文件名按 `^\.<名>\.mltx-[0-9a-f]{12}$` 精确匹配，避免误删同名隐藏文件；补 `TestSweepStaleTxFiles`。
 
 ## 2.2.56
 

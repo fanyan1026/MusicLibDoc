@@ -64,7 +64,10 @@ func AppendAudit(action, target, user string, status int, detail string) error {
 	if _, err := f.Write(append(b, '\n')); err != nil {
 		return err
 	}
-	return f.Sync()
+	// 不逐条 fsync：审计记录属于「有个大概记录就行」的非关键数据，
+	// 批量写歌词这类场景每首一个请求，逐条刷盘等于把 4K 随机写放大成慢操作。
+	// Close 仍会把数据交给内核（进程正常退出不掉），只有断电才可能丢最近几条。
+	return nil
 }
 
 // ListAudit 返回最近 limit 条记录，按时间倒序。文件损坏时跳过坏行，

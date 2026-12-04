@@ -1,0 +1,14 @@
+﻿sc=0
+gosec=1
+  > 212: 			if rmErr := os.Remove(path); rmErr != nil {
+    213: 				if firstErr == nil {
+
+Autofix: 
+
+[1;36mSummary:[0m
+  Gosec  : dev
+  Files  : 71
+  Lines  : 26689
+  Nosec  : 69
+  Issues : [1;31m1[0m
+

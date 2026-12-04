@@ -115,7 +115,27 @@ func main() {
 	// 版本更新后台探测：10 秒后首次探一次，之后每 6 小时一次。失败静默降级，
 	// 前端刷新时也会通过 /api/update 按需触发强制检查。
 	go backgroundUpdateChecker()
+	// 写入事务的留底文件正常秒级就删掉；进程被杀才会留下 .mltx- 残骸。
+	// 启动后在后台扫一遍，只删超过 1 小时的，不会碰正在写的那份。
+	go sweepStaleTxFiles()
 	startServers(resolvePort(*port), resolveBind(*bind), *socketPath)
+}
+
+// sweepStaleTxFiles 清理音乐目录里崩溃遗留的写入留底文件。
+// 放在后台跑：整库走目录树可能耗时，不能挡住服务监听；删不掉只记日志。
+func sweepStaleTxFiles() {
+	cfg := store.LoadConfig()
+	dirs := store.MusicDirs(cfg)
+	if len(dirs) == 0 {
+		return
+	}
+	n, err := store.SweepStaleTxFiles(dirs, store.TxSweepMaxAge, store.ExcludeDirs(cfg))
+	if n > 0 {
+		logf("INFO", fmt.Sprintf("已清理 %d 个写入事务残留文件（.mltx-）", n))
+	}
+	if err != nil {
+		logf("WARN", "清理写入事务残留时出错："+err.Error())
+	}
 }
 
 func backgroundUpdateChecker() {
