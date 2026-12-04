@@ -26,4 +26,3 @@ func TestACLAllowsSkipsNonGateway(t *testing.T) {
 		t.Fatal("非网关请求不应被 ACL 校验拦截")
 	}
 }
-
