@@ -24,8 +24,10 @@ type neteaseArtistSearch struct {
 	} `json:"result"`
 }
 
-func neteaseArtistLookup(cfg Obj, name string) (*neteaseArtist, error) {
-	return neteaseArtistLookupCtx(context.Background(), cfg, name)
+// neteaseArtistLookup 必须由调用方透传 ctx（任务取消/请求超时），
+// 这样「取消任务」能立刻中断在途的网易云请求。
+func neteaseArtistLookup(ctx context.Context, cfg Obj, name string) (*neteaseArtist, error) {
+	return neteaseArtistLookupCtx(ctx, cfg, name)
 }
 
 func neteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*neteaseArtist, error) {

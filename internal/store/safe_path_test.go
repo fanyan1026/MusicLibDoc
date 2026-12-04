@@ -1,0 +1,143 @@
+package store
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// SafeInside 是 G304/G703 抑制点的共同前置校验：只要它能把越界路径挡住，
+// 那些“路径来自已入库记录/音乐根目录枚举”的抑制才有依据，而不是无条件放行。
+func TestSafeInsideGuard(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	sibling := root + "-evil"
+
+	if err := os.MkdirAll(filepath.Join(root, "album", "disc1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "album", "disc1", "song.mp3"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sibling, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sibling, "song.mp3"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(outside, "song.mp3")
+	if err := os.WriteFile(outsideFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	inRoot := filepath.Join(root, "album", "disc1", "song.mp3")
+	newLrc := filepath.Join(root, "album", "disc1", "song.lrc") // 尚不存在，靠父目录解析
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"目录本身", root, true},
+		{"根内文件", inRoot, true},
+		{"根内新建文件", newLrc, true},
+		{"根外文件", outsideFile, false},
+		{"前缀相同的兄弟目录", filepath.Join(sibling, "song.mp3"), false},
+		{"相对路径越界", filepath.Join(root, "..", filepath.Base(outside), "song.mp3"), false},
+		{"空路径", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SafeInside(tc.path, []string{root}); got != tc.want {
+				t.Fatalf("SafeInside(%q) = %v, want %v", tc.path, got, tc.want)
+			}
+		})
+	}
+
+	t.Run("未配置音乐目录", func(t *testing.T) {
+		if SafeInside(inRoot, nil) {
+			t.Fatal("没有音乐目录时不应放行")
+		}
+	})
+
+	t.Run("目录外软链", func(t *testing.T) {
+		link := filepath.Join(root, "escape")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		if SafeInside(filepath.Join(link, "song.mp3"), []string{root}) {
+			t.Fatal("指向音乐目录外的软链必须拒绝")
+		}
+	})
+
+	t.Run("目录内软链", func(t *testing.T) {
+		insideDir := filepath.Join(root, "album", "disc1")
+		link := filepath.Join(root, "alias")
+		if err := os.Symlink(insideDir, link); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		if !SafeInside(filepath.Join(link, "song.mp3"), []string{root}) {
+			t.Fatal("指向音乐目录内的软链应放行")
+		}
+	})
+}
+
+// 抑制点本身也要有最低质量门槛：不允许裸 #nosec，必须写规则 ID 和可核对理由。
+// 这样 gosec 仍能报出真实问题，同时把“受控抑制”与“偷懒静音”区分开。
+func TestNosecAnnotationsAreScoped(t *testing.T) {
+	root := filepath.Dir(filepath.Dir(filepath.Dir(mustCallerFile(t))))
+	count := 0
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "dist", "node_modules", "testdata":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if !strings.Contains(line, "#nosec") {
+				continue
+			}
+			count++
+			after := strings.TrimSpace(line[strings.Index(line, "#nosec")+len("#nosec"):])
+			fields := strings.Fields(after)
+			if len(fields) == 0 || !strings.HasPrefix(fields[0], "G") || len(fields[0]) < 4 {
+				t.Errorf("%s:%d 抑制缺少规则 ID: %s", path, i+1, line)
+				continue
+			}
+			sep := strings.Index(after, "--")
+			if sep < 0 || strings.TrimSpace(after[sep+2:]) == "" {
+				t.Errorf("%s:%d 抑制缺少理由: %s", path, i+1, line)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count == 0 {
+		t.Fatal("没有找到任何 #nosec，策略测试失效")
+	}
+	t.Logf("已检查 %d 个带规则 ID 与理由的抑制点", count)
+}
+
+func mustCallerFile(t *testing.T) string {
+	t.Helper()
+	// go test 的工作目录是包目录，因此 ../.. 就是仓库根；不依赖编译期绝对路径。
+	abs, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(abs, "internal", "store", "safe_path.go")
+}

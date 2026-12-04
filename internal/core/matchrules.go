@@ -58,6 +58,10 @@ func analyzeLyric(text string, track Obj, candDuration float64) Quality {
 	if len(p.Entries) == 0 {
 		return Quality{Ads: true, Reasons: []string{"没有可识别的时间轴"}}
 	}
+	sync := hasEffectiveLyricEntries(p)
+	if !sync {
+		reasons = append(reasons, "没有有效歌词正文")
+	}
 	score := 55.0
 	lines := len(p.Entries)
 	if lines >= 8 {
@@ -173,7 +177,7 @@ func analyzeLyric(text string, track Obj, candDuration float64) Quality {
 	if score > 100 {
 		score = 100
 	}
-	return Quality{Score: round1(score), Sync: true, Lines: lines,
+	return Quality{Score: round1(score), Sync: sync, Lines: lines,
 		Coverage: roundN(coverage, 2), Last: roundN(last, 2), Duration: roundN(duration, 2),
 		TailGap: round1(tailGap), AvgGap: round1(avgGap), Ads: len(adsHit) > 0,
 		Bilingual: bilingual, Reasons: reasons}
@@ -224,12 +228,10 @@ func combinedReasons(c Candidate, q Quality) []string {
 
 func headKey(text string) string {
 	var parts []string
-	for _, ln := range strings.Split(text, "\n") {
-		t := strings.TrimSpace(ln)
-		if t == "" || regexp.MustCompile(`^\[(ti|ar|al|by)`).MatchString(t) {
-			continue
+	for _, e := range parseText(text).Entries {
+		if k := normKey(e.Text); k != "" {
+			parts = append(parts, k)
 		}
-		parts = append(parts, normKey(t))
 		if len(parts) >= 5 {
 			break
 		}

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="ui/icon-256.png" width="112" height="112" alt="乐库医生图标">
+<img src="cmd/musiclibdoc/ui/icon-256.png" width="112" height="112" alt="乐库医生图标">
 
 # 乐库医生 · MusicLibDoc
 
@@ -21,12 +21,14 @@
 
 | 能力 | 说明 |
 | --- | --- |
-| **曲库体检** | 扫描 FLAC、MP3、M4A、OGG 等常见音频，配对同名 `.lrc`，检查缺歌词、乱码、无时间轴、时间轴异常、标签不一致和歌词错配。 |
+| **曲库体检** | 扫描 FLAC、MP3、M4A、OGG、DSF、DFF 等常见音频，配对同名 `.lrc`，检查缺歌词、乱码、无时间轴、时间轴异常、标签不一致和歌词错配。 |
 | **多源匹配** | 接入 LRCLIB、网易云音乐、QQ 音乐，按歌名、歌手、专辑、时长综合打分，列出可下载候选。 |
 | **歌词修复** | 补齐缺失歌词、替换错配歌词、修复乱码与抬头歌名，整理繁简和双语歌词。 |
 | **内嵌歌词** | 写入前预检，统一只保留一份 `LYRICS`，保留作词人字段。 |
-| **批量管理** | 专辑 / 歌手视图、问题清单、批量匹配、批量修复、全自动整理和后台任务队列。 |
-| **安全备份** | 写操作前自动备份；音频、歌词和配置路径做边界校验，避免误改音乐库外文件。 |
+| **批量管理** | 专辑 / 歌手视图、问题清单、批量匹配、批量修复、全自动整理和后台任务队列；新增独立「待确认」队列，自动匹配置信度低或版本差异大的专辑可以集中复核。 |
+| **失败重试** | 修复、下载和专辑匹配任务结束后，可按失败明细只重跑失败项，不重复处理已经成功的曲目。 |
+| **写入事务** | 写文件前在同目录留底、写后读回校验，校验不过自动还原；校验通过即删留底，不长期占用空间。操作记录在设置「操作记录」里可查。 |
+| **操作记录** | 保存设置、扫描、修复、写歌词、标签编辑、备份还原等写操作会追加到 `data/audit.jsonl`，可在设置里查看最近记录，不保存 Cookie、密码或请求正文。 |
 | **轻量部署** | Go 单文件二进制，不依赖 NAS 上的 Python；可作为 fnOS FPK 安装，也可直接运行。 |
 
 ## 界面
@@ -37,7 +39,7 @@
 
 ### 方式一：fnOS 应用中心（推荐）
 
-1. 从 [Releases](https://github.com/fanyan1026/MusicLibDoc/releases) 下载 `MusicLibDoc-<版本>.fpk`。
+1. 从 [Releases](https://github.com/fanyan1026/MusicLibDoc/releases) 下载对应架构的 FPK：x86 设备用 `MusicLibDoc-<版本>.fpk`，ARM64 设备用 `MusicLibDoc-<版本>-arm64.fpk`。
 2. 打开 fnOS「应用中心 → 手动安装」，选择 FPK。
 3. 按向导填写音乐库绝对路径、管理员账号和直连端口（默认 `8899`）。
 4. 安装完成后从飞牛桌面打开「乐库医生」；桌面图标走飞牛统一网关，自动继承飞牛登录身份。
@@ -61,7 +63,7 @@ chmod +x MusicLibDoc-linux-amd64
 2. **选择歌词源**：默认开启 LRCLIB、网易云和 QQ 音乐；可在设置里单独关闭。
 3. **按需填写 Cookie**：需要账号权益或高码率歌词时，在设置里粘贴网易云 / QQ 音乐 Web Cookie；页面会自动检测登录态。
 4. **扫描曲库**：先跑一次全量扫描，确认统计和问题清单。
-5. **先小范围试跑**：选一张专辑做「匹配专辑」或「下载歌词」，确认写入位置和备份正常后，再批量处理。
+5. **先小范围试跑**：选一张专辑做「匹配专辑」或「下载歌词」，确认写入位置正确后，再批量处理；之后可在「设置 → 操作记录」查看每次写入的动作与结果。
 
 ## 开发
 
@@ -70,9 +72,10 @@ chmod +x MusicLibDoc-linux-amd64
 ```bash
 go test ./...
 go vet ./...
-go build -trimpath -o build/MusicLibDoc .
-python3 tools/build_fpk.py
+python3 tools/build_fpk.py --arch all --build
 ```
+
+产物：`dist/MusicLibDoc-<版本>.fpk`（x86）和 `dist/MusicLibDoc-<版本>-arm64.fpk`（ARM64）。
 
 `tools/build_fpk.py` 会读取 `fpk/manifest` 的版本号，生成 `dist/MusicLibDoc-<版本>.fpk`。
 
@@ -89,10 +92,23 @@ GitHub Actions 会运行测试、构建 Linux amd64/arm64 与 Windows 二进制�
 
 ```text
 .
-├── main.go / server.go / jobs.go / providers.go   # Go 后端
-├── web/                                           # 前端静态资源（Go embed）
-├── ui/                                            # 桌面图标
-├── assets/                                        # 简繁转换词典
+├── cmd/musiclibdoc/                               # 程序入口与后端装配（Go）
+│   ├── main.go / server.go / jobs_*.go / scan_*.go
+│   ├── web/                                       # 前端静态资源（Go embed）
+│   └── ui/                                        # 桌面图标
+├── internal/
+│   ├── core/                                      # 纯算法：LRC、繁简、匹配打分
+│   ├── store/                                     # 配置、曲库、锁与备份
+│   ├── media/                                     # 标签读写、封面、M4A box
+│   ├── provider/                                  # LRCLIB / 网易云 / QQ 音乐
+│   ├── match/                                     # 候选打分与专辑槽位
+│   ├── scan/                                      # 扫描、命名、曲库视图
+│   ├── albummeta/                                 # 平台专辑元数据与刮削
+│   ├── fix/                                       # 本地歌词/标签修复动作
+│   ├── notify/                                    # 邮件与企业微信通知
+│   ├── jobs/                                      # 任务队列、监听、自动刮削
+│   └── httpapi/                                   # HTTP 路由、鉴权、试听缓存
+├── testdata/parity/                               # 等值对照测试数据
 ├── fpk/                                           # fnOS 安装包覆盖层
 │   ├── manifest
 │   ├── cmd/                                       # 启停脚本
@@ -107,8 +123,13 @@ GitHub Actions 会运行测试、构建 Linux amd64/arm64 与 Windows 二进制�
 
 - 应用默认只监听本机端口，并通过飞牛统一网关提供页面；不要直接暴露到公网。
 - Cookie 只保存在应用数据目录的 `config.json`，不会写入仓库。提交 Issue 前请删除日志和截图里的 Cookie、路径、账号信息。
-- 所有写入歌词的操作默认先备份，备份位于数据目录 `backups/`。
+- 所有写入都走「留底 → 写入 → 读回校验 → 失败自动还原」，不再生成备份副本；操作记录追加在 `data/audit.jsonl`，不记录请求正文。
 - 路径校验会拒绝音乐库目录之外的音频和歌词路径，包括指向外部的软链接。
+- 2.2.85 起为私有 root 运行版：`run-as: root`，应用直接读写曲库，用于兼容 qBittorrent 等下载器产出的 `root:root 700` 文件，不需要手工 `setfacl`/`chgrp`。root 运行会让 Web 服务拥有整机文件权限，仅建议内网自用，不要做公网端口映射。
+- 默认只监听 `127.0.0.1`，页面通过飞牛统一网关访问；需要局域网直连 8899 时，在数据目录写 `bind` 文件为 `0.0.0.0` 后重启。
+- 飞牛网关的真实 socket 位于数据目录 `TRIM_PKGVAR/app.sock`；安装目录 `$TRIM_APPDEST/app.sock` 是指向它的软链。`ui/config` 只能写相对 `app.sock`，绝对 `/var/apps/.../var/app.sock` 会被安装校验拒绝。真机对照确认不需要再往 `/var/apps` 写额外软链。
+- 飞牛网关多用户边界：`allUsers` 让所有飞牛用户都能打开应用；普通用户是只读访客，可浏览、搜索、试听、查看歌词和任务状态，写操作只允许飞牛管理员或 `gateway_admins` 白名单。只读访客拿到的 `/api/config` 会剥离管理员名单、通知、Cookie 和代理设置。
+- 首次设置口令、设置页改密、`--set-password`、`--reset-auth` 统一要求至少 8 个字符；初始密码只向网关管理员显示，本机回环只返回密码文件路径。
 - 首次设置使用一次性设置码，完成后 `setup-code.txt` 会自动删除。
 
 安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告，不要直接开公开 Issue。

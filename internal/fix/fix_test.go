@@ -1,0 +1,127 @@
+package fix
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+func TestLrcNewline(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"a\r\nb", "\r\n"},
+		{"a\nb", "\n"},
+		{"a\rb", "\r"},
+		{"", "\n"},
+	}
+	for _, c := range cases {
+		if got := lrcNewline([]byte(c.raw)); got != c.want {
+			t.Errorf("lrcNewline(%q)=%q，应为 %q", c.raw, got, c.want)
+		}
+	}
+}
+
+func TestApplyLRCNewline(t *testing.T) {
+	text := "a\nb\r\nc\rd"
+	if got := applyLRCNewline(text, "\n"); got != text {
+		t.Fatalf("LF 模式不应改写，实际 %q", got)
+	}
+	if got := applyLRCNewline(text, "\r\n"); got != "a\r\nb\r\nc\r\nd" {
+		t.Fatalf("CRLF=%q", got)
+	}
+	if got := applyLRCNewline(text, "\r"); got != "a\rb\rc\rd" {
+		t.Fatalf("CR=%q", got)
+	}
+}
+
+func TestInlineCapable(t *testing.T) {
+	for _, p := range []string{"a.flac", "a.MP3", "a.mp3", "a.wav", "a.ape", "a.dsf"} {
+		if !inlineCapable(p) {
+			t.Errorf("%s 应支持内嵌歌词", p)
+		}
+	}
+	for _, p := range []string{"a.m4a", "a.ogg", "a.dff", ""} {
+		if inlineCapable(p) {
+			t.Errorf("%s 不应支持内嵌歌词", p)
+		}
+	}
+}
+
+func TestManualOfAndLyricLocked(t *testing.T) {
+	if ManualOf(nil) != nil {
+		t.Fatal("nil 记录的 manual 应为 nil")
+	}
+	rec := core.Obj{"manual": core.Obj{"instrumental": true}}
+	if !LyricLocked(rec) {
+		t.Fatal("人工标记纯音乐应锁定歌词")
+	}
+	if LyricLocked(core.Obj{"perfect": true}) != true {
+		t.Fatal("perfect 应锁定歌词")
+	}
+	if LyricLocked(core.Obj{}) {
+		t.Fatal("普通记录不应锁定歌词")
+	}
+	if LyricLocked(nil) {
+		t.Fatal("nil 记录不应锁定歌词")
+	}
+}
+
+func TestFileSig(t *testing.T) {
+	if FileSig("") != "" {
+		t.Fatal("空路径应返回空签名")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.lrc")
+	if err := os.WriteFile(p, []byte("[00:01]hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sig := FileSig(p)
+	if len(sig) != 32 {
+		t.Fatalf("MD5 签名应为 32 位，实际 %q", sig)
+	}
+	if sig != FileSig(p) {
+		t.Fatal("同一文件签名应稳定")
+	}
+}
+
+func TestIsPlaceholderLrc(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.lrc")
+	if IsPlaceholderLrc(p) {
+		t.Fatal("不存在的文件不应判为占位歌词")
+	}
+	text := "[by:乐库医生]\n[00:00]纯音乐，请欣赏"
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !IsPlaceholderLrc(p) {
+		t.Fatal("带标记的占位歌词应识别成功")
+	}
+	if err := os.WriteFile(p, []byte("[00:01]真实歌词"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if IsPlaceholderLrc(p) {
+		t.Fatal("真实歌词不应判为占位")
+	}
+}
+
+func TestDropLyricIssuesKeepsEmptySlice(t *testing.T) {
+	rec := core.Obj{
+		"issues": []core.Obj{
+			{"code": "lyric_missing"},
+			{"code": "tag_mismatch"},
+		},
+	}
+	dropLyricIssues(rec, false)
+	issues, ok := rec["issues"].([]core.Obj)
+	if !ok {
+		t.Fatalf("issues 类型不对：%T", rec["issues"])
+	}
+	if issues == nil || len(issues) != 0 {
+		t.Fatalf("应保留空切片而不是 nil：%#v", issues)
+	}
+}

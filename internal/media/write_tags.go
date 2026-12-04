@@ -1,0 +1,502 @@
+package media
+
+// 标签写回：把标题/艺人/专辑、内嵌歌词与封面写进 FLAC / MP3 / M4A / WAV / APE / DSF / DFF。
+// DFF 仅支持标题/歌手（DIIN/DITI、DIIN/DIAR）。
+// 写入前统一按路径加锁，避免候选保存、自动下载与手动修复并发 last-wins。
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	mltag "github.com/hanxi/tag"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// WriteAudioTags 写 FLAC / MP3 标签。updates 为要改的文本字段；lyrics 非 nil 时写内嵌歌词，
+// 并清掉所有其它含 LYRIC 的字段（只留一份 LYRICS）。
+func WriteAudioTags(path string, updates map[string]string, lyrics *string, clearLyricLike bool) error {
+	return WriteAudioTagsWithCover(path, updates, nil, lyrics, clearLyricLike)
+}
+
+func WriteAudioTagsWithCover(path string, updates map[string]string, cover []byte, lyrics *string, clearLyricLike bool) error {
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	unlock := store.LockPath(realPath)
+	defer unlock()
+
+	plan, err := buildTagPlan(realPath, updates, cover, lyrics, clearLyricLike)
+	if err != nil {
+		return err
+	}
+	before, err := os.Stat(realPath)
+	if err != nil {
+		return err
+	}
+
+	// 所有修改都发生在同目录 staging 上；原文件只在最后一步 rename 时替换。
+	staging, cleanup, err := stageAudioFile(realPath)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	// MP3 歌词：库只清 USLT，不清 SYLT/歌词类 TXXX，先在 staging 上清掉旧歌词帧。
+	if plan.format == ".mp3" && (plan.lyrics != nil || plan.clearLyricLike) {
+		if err := stripMP3LyricFrames(staging); err != nil {
+			return fmt.Errorf("清理 MP3 旧歌词失败: %w", err)
+		}
+	}
+	// M4A 最小/缺 meta 容器：先补标准 udta/meta/ilst 布局，再交给库写标签。
+	if plan.format == ".m4a" || plan.format == ".m4b" || plan.format == ".mp4" {
+		need, err := needsM4ANormalize(staging)
+		if err != nil {
+			return fmt.Errorf("检查 M4A 容器失败: %w", err)
+		}
+		if need {
+			if err := normalizeM4AContainer(staging); err != nil {
+				return fmt.Errorf("规范化 M4A 容器失败: %w", err)
+			}
+		}
+	}
+
+	libraryUsed := true
+	if err := writeTagsWithLibrary(staging, plan); err != nil {
+		if !isRepairableLibraryError(err) {
+			return fmt.Errorf("写入音频标签失败: %w", err)
+		}
+		// 库拒绝非标准容器（缺 MPEG 帧、缺 mvhd 的最小 M4A 等）时，
+		// 只在 staging 上用旧 writer 做一次容器修复；原文件仍未被触碰。
+		libraryUsed = false
+		if repairErr := writeTagsWithRepair(staging, plan); repairErr != nil {
+			return fmt.Errorf("写入音频标签失败: %w；回退修复也失败: %v", err, repairErr)
+		}
+	}
+	if err := verifyStagedTags(staging, libraryUsed); err != nil {
+		return err
+	}
+	// 硬链接 staging 靠“库必须另建新文件再改名”才能保证原件不被牵连。
+	// 提交前确认 staging 已经独立；若仍是同一份数据，说明本次写入是原地改的，
+	// 直接中止，不把这份结果提交上去，并让上层记审计、把该曲标成待人工确认。
+	if stagingSharesOriginal(staging, realPath) {
+		return errors.New("标签写入疑似原地改写了原文件（staging 与原文件仍为同一份数据），已中止提交，请检查该文件")
+	}
+	// rename 前把 staging 的 owner/mode 对齐原文件；库自身只 chmod，不 chown。
+	store.PreserveOwner(staging, realPath)
+
+	changed, err := sourceChanged(realPath, before)
+	if err != nil {
+		return err
+	}
+	if changed {
+		return errors.New("源文件在写入期间被修改，已放弃本次写入")
+	}
+	return os.Rename(staging, realPath)
+}
+
+// tagPlan 是进入写入管线前的归一化结果。所有格式共用同一份字段模型，
+// 避免 MP3 只写三字段、M4A 只写五项之类的旧路径差异。
+type tagPlan struct {
+	format         string
+	updates        map[string]string
+	clear          []string
+	cover          []byte
+	lyrics         *string
+	clearLyricLike bool
+}
+
+func canonicalTagKey(key string) string {
+	switch key = strings.ToLower(strings.TrimSpace(key)); key {
+	case "album_artist":
+		return "albumartist"
+	case "date":
+		return "year"
+	case "tracknumber":
+		return "track"
+	case "discnumber":
+		return "disc"
+	default:
+		return key
+	}
+}
+
+func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *string, clearLyricLike bool) (tagPlan, error) {
+	format := strings.ToLower(filepath.Ext(path))
+	switch format {
+	case ".flac", ".mp3", ".m4a", ".m4b", ".mp4", ".wav", ".ape", ".dsf", ".dff":
+	default:
+		return tagPlan{}, errors.New("暂不支持写入该格式")
+	}
+
+	plan := tagPlan{
+		format:         format,
+		updates:        map[string]string{},
+		cover:          cover,
+		lyrics:         lyrics,
+		clearLyricLike: clearLyricLike,
+	}
+	seenClear := map[string]bool{}
+	clear := func(field string) {
+		if field == "" || seenClear[field] {
+			return
+		}
+		seenClear[field] = true
+		plan.clear = append(plan.clear, field)
+	}
+
+	for rawKey, value := range updates {
+		key := canonicalTagKey(rawKey)
+		if key == "" {
+			continue
+		}
+		if key == "lyrics" {
+			if strings.TrimSpace(value) == "" {
+				plan.clearLyricLike = true
+			} else if plan.lyrics == nil {
+				v := value
+				plan.lyrics = &v
+			}
+			continue
+		}
+		if strings.TrimSpace(value) == "" {
+			clear(key)
+			continue
+		}
+		plan.updates[key] = value
+	}
+	if plan.lyrics != nil && strings.TrimSpace(*plan.lyrics) == "" {
+		plan.lyrics = nil
+		plan.clearLyricLike = true
+	}
+	// hanxi/tag 的 DFF 写入只覆盖 DIIN/DITI、DIIN/DIAR（标题、歌手），
+	// 不写专辑、歌词、封面或自定义字段。这里提前拒绝，避免静默丢字段。
+	if format == ".dff" {
+		if plan.lyrics != nil || plan.clearLyricLike || len(plan.cover) > 0 {
+			return tagPlan{}, errors.New("DFF 目前只支持写入标题和歌手，不支持歌词/封面")
+		}
+		for key := range plan.updates {
+			if key != "title" && key != "artist" {
+				return tagPlan{}, fmt.Errorf("DFF 目前只支持写入标题和歌手，字段 %q 暂不支持", key)
+			}
+		}
+		for _, key := range plan.clear {
+			if key != "title" && key != "artist" {
+				return tagPlan{}, fmt.Errorf("DFF 目前只支持清空标题和歌手，字段 %q 暂不支持", key)
+			}
+		}
+	}
+	return plan, nil
+}
+
+// writeTagsWithLibrary 是唯一最终写标签的实现：字段映射、清空语义、
+// 封面和歌词都交给 hanxi/tag 的增量写接口。
+func writeTagsWithLibrary(path string, plan tagPlan) error {
+	opts := mltag.WriteOptions{Incremental: true}
+	for key, value := range plan.updates {
+		switch key {
+		case "title":
+			opts.Title = value
+		case "artist":
+			opts.Artist = value
+		case "album":
+			opts.Album = value
+		case "albumartist":
+			opts.AlbumArtist = value
+		case "year":
+			var year int
+			if _, err := fmt.Sscanf(value, "%d", &year); err != nil || year <= 0 {
+				return fmt.Errorf("年份字段无效：%q", value)
+			}
+			opts.Year = year
+		case "genre":
+			opts.Genre = value
+		case "track":
+			opts.Track = value
+		case "disc":
+			opts.Disc = value
+		case "language":
+			opts.Language = value
+		case "style":
+			opts.Style = value
+		default:
+			if opts.CustomTags == nil {
+				opts.CustomTags = map[string]string{}
+			}
+			opts.CustomTags[key] = value
+		}
+	}
+
+	for _, key := range plan.clear {
+		switch key {
+		case "title":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldTitle)
+		case "artist":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldArtist)
+		case "album":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldAlbum)
+		case "albumartist":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldAlbumArtist)
+		case "year":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldYear)
+		case "genre":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldGenre)
+		case "track":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldTrack)
+		case "disc":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldDisc)
+		case "language":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldLanguage)
+		case "style":
+			opts.ClearFields = append(opts.ClearFields, mltag.FieldStyle)
+		default:
+			if opts.CustomTags == nil {
+				opts.CustomTags = map[string]string{}
+			}
+			opts.CustomTags[key] = ""
+		}
+	}
+
+	if plan.lyrics != nil {
+		opts.Lyrics = *plan.lyrics
+		opts.ClearFields = append(opts.ClearFields, mltag.FieldLyrics)
+	} else if plan.clearLyricLike {
+		opts.ClearFields = append(opts.ClearFields, mltag.FieldLyrics)
+	}
+	if plan.lyrics != nil || plan.clearLyricLike {
+		clearLyricAliases(path, &opts)
+	}
+
+	if len(plan.cover) > 0 {
+		normalized, mime, err := NormalizeCoverForEmbedding(plan.cover)
+		if err != nil {
+			return err
+		}
+		opts.Picture = &mltag.Picture{MIMEType: mime, Data: normalized}
+	}
+
+	return mltag.WriteTag(path, opts)
+}
+
+// isRepairableLibraryError 只把库明确拒绝的“非标准容器”交给 staging 修复器，
+// 不把普通 IO/权限/字段错误也吞掉。
+func isRepairableLibraryError(err error) bool {
+	if errors.Is(err, mltag.ErrUnsupportedWrite) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "validate rewritten metadata") ||
+		strings.Contains(msg, "unexpected EOF") ||
+		strings.Contains(msg, "missing MPEG audio payload")
+}
+
+// writeTagsWithRepair 在 staging 上调用旧 writer，仅用于库无法解析的最小容器。
+// 它只负责把 staging 变成可提交文件；最终 rename 仍由外层统一做。
+func writeTagsWithRepair(path string, plan tagPlan) error {
+	if len(plan.clear) > 0 {
+		return errors.New("库不支持该容器，且存在显式清空字段，拒绝回退修复")
+	}
+	switch plan.format {
+	case ".flac":
+		return UpdateFlacTags(path, plan.updates, plan.lyrics, plan.clearLyricLike, plan.cover)
+	case ".mp3":
+		for key := range plan.updates {
+			switch key {
+			case "title", "artist", "album":
+			default:
+				return fmt.Errorf("库不支持该 MP3 容器，且字段 %q 无法由回退修复写入", key)
+			}
+		}
+		return updateMp3Tags(path, plan.updates, plan.lyrics, plan.clearLyricLike, plan.cover)
+	case ".m4a", ".m4b", ".mp4":
+		for key := range plan.updates {
+			switch key {
+			case "title", "artist", "album":
+			default:
+				return fmt.Errorf("库不支持该 M4A 容器，且字段 %q 无法由回退修复写入", key)
+			}
+		}
+		return UpdateM4ATags(path, plan.updates, plan.lyrics, plan.clearLyricLike, plan.cover)
+	default:
+		return fmt.Errorf("库不支持该 %s 容器，且没有可用的回退修复器", plan.format)
+	}
+}
+
+// clearLyricAliases 读取现有标签里所有“歌词类”键，用空 CustomTags 显式删除。
+// hanxi/tag 的 FieldLyrics 只映射规范的 LYRICS/USLT，不会碰 UNSYNCEDLYRICS、
+// SYNCLYRICS 等历史字段；这里补齐，保证写回后仍只留一份歌词。
+func clearLyricAliases(path string, opts *mltag.WriteOptions) {
+	info, err := ReadAudio(path)
+	if err != nil {
+		return
+	}
+	for _, lyric := range info.Lyrics {
+		key := strings.TrimSpace(lyric.Key)
+		// USLT/SYLT 不是 TXXX 描述，CustomTags 无法命中；FLAC/M4A 不会出现这两个键。
+		if key == "" || key == "USLT" || key == "SYLT" || strings.EqualFold(key, "lyrics") {
+			continue
+		}
+		if opts.CustomTags == nil {
+			opts.CustomTags = map[string]string{}
+		}
+		opts.CustomTags[key] = ""
+	}
+}
+
+func rebuildVorbisBLock(body []byte, updates map[string]string, lyrics *string, clearLyricLike bool) []byte {
+	comments := ParseVorbis(body)
+	upLower := map[string]string{}
+	for k, v := range updates {
+		upLower[strings.ToLower(k)] = v
+	}
+	var keep []Comment
+	for _, c := range comments {
+		lk := strings.ToLower(c.Key)
+		if _, ok := upLower[lk]; ok {
+			continue
+		}
+		if clearLyricLike && IsLyricField(lk) {
+			continue
+		}
+		keep = append(keep, c)
+	}
+	out := keep
+	order := []string{"title", "artist", "album", "lyrics"}
+	for _, k := range order {
+		if v, ok := upLower[k]; ok {
+			key := strings.ToUpper(k)
+			out = append(out, Comment{Key: key, Value: v})
+			delete(upLower, k)
+		}
+	}
+	var rest []string
+	for k := range upLower {
+		rest = append(rest, k)
+	}
+	sort.Strings(rest)
+	for _, k := range rest {
+		key := k
+		switch k {
+		case "syncedlyrics", "unsyncedlyrics", "uslt":
+			key = strings.ToUpper(k)
+		}
+		out = append(out, Comment{Key: key, Value: upLower[k]})
+	}
+	if lyrics != nil {
+		out = append(out, Comment{Key: "LYRICS", Value: *lyrics})
+	}
+	return BuildVorbis(out)
+}
+
+func UpdateFlacTags(path string, updates map[string]string, lyrics *string, clearLyricLike bool, cover []byte) error {
+	f, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，写回前由调用方做音乐根目录校验
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	head := make([]byte, 4)
+	if _, err := io.ReadFull(f, head); err != nil || string(head) != "fLaC" {
+		return errors.New("不是标准 FLAC 文件")
+	}
+	type block struct {
+		typ  byte
+		body []byte
+	}
+	var blocks []block
+	pos := 4
+	audioStart := 4
+	for {
+		h := make([]byte, 4)
+		if _, err := io.ReadFull(f, h); err != nil {
+			return errors.New("FLAC 元数据块损坏")
+		}
+		typ := h[0] & 0x7F
+		length := int(h[1])<<16 | int(h[2])<<8 | int(h[3])
+		body := make([]byte, length)
+		if _, err := io.ReadFull(f, body); err != nil {
+			return errors.New("FLAC 元数据块损坏")
+		}
+		blocks = append(blocks, block{typ, body})
+		last := h[0]&0x80 != 0
+		pos += 4 + length
+		if last {
+			audioStart = pos
+			break
+		}
+	}
+	if len(cover) > 0 {
+		var kept []block
+		for _, b := range blocks {
+			if b.typ != 6 {
+				kept = append(kept, b)
+			}
+		}
+		blocks = kept
+		pic := block{6, BuildPicture(cover)}
+		blocks = append(blocks[:1], append([]block{pic}, blocks[1:]...)...)
+	}
+	updatesCopy := updates
+	if updatesCopy == nil {
+		updatesCopy = map[string]string{}
+	}
+	if lyrics != nil {
+		updatesCopy["lyrics"] = *lyrics
+		clearLyricLike = true
+	}
+	found := false
+	for i := range blocks {
+		if blocks[i].typ == 4 {
+			blocks[i].body = rebuildVorbisBLock(blocks[i].body, updatesCopy, nil, clearLyricLike)
+			found = true
+		}
+	}
+	if !found {
+		nb := block{4, rebuildVorbisBLock(nil, updatesCopy, nil, clearLyricLike)}
+		blocks = append(blocks[:1], append([]block{nb}, blocks[1:]...)...)
+	}
+	var header []byte
+	header = append(header, []byte("fLaC")...)
+	for i, b := range blocks {
+		if len(b.body) > 0xFFFFFF {
+			return fmt.Errorf("FLAC 元数据块超过 24 位长度上限：%d 字节", len(b.body))
+		}
+		t := b.typ
+		if i == len(blocks)-1 {
+			t |= 0x80
+		}
+		length := len(b.body)
+		header = append(header, t, byteFromInt(length>>16), byteFromInt(length>>8), byteFromInt(length))
+		header = append(header, b.body...)
+	}
+	return writeAtomicStream(path, func(w io.Writer) error {
+		if _, err := w.Write(header); err != nil {
+			return err
+		}
+		if _, err := f.Seek(int64(audioStart), io.SeekStart); err != nil {
+			return err
+		}
+		if _, err := io.Copy(w, f); err != nil {
+			return err
+		}
+		// Windows 上打开着的文件不能 rename；复制完必须先关源文件。
+		return f.Close()
+	})
+}
+
+func updateMp3Tags(path string, updates map[string]string, lyrics *string, clearLyricLike bool, cover []byte) error {
+	texts := map[string]string{}
+	for k, v := range updates {
+		switch k {
+		case "title", "artist", "album":
+			texts[k] = v
+		}
+	}
+	dropLyric := lyrics != nil || clearLyricLike
+	return RewriteMP3(path, texts, lyrics, dropLyric, cover)
+}

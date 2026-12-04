@@ -49,7 +49,7 @@ func (c *LibraryCacheT) Get() core.Obj {
 	gen := c.gen
 	c.mu.RUnlock()
 
-	// 构建不持读写锁：buildLibrary 会扫目录、找封面，慢的时候不该把
+	// 构建不持读写锁：曲库视图构建会扫目录、找封面，慢的时候不该把
 	// /api/library 的所有并发请求一起堵住。buildMu 只合并同时到达的重复构建。
 	c.buildMu.Lock()
 	defer c.buildMu.Unlock()

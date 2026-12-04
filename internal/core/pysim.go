@@ -10,6 +10,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -135,10 +136,10 @@ func pyBlocks(a, b []string) [][3]int {
 
 var allowedCharsRe = regexp.MustCompile(`[\p{Han}A-Za-z0-9]+`)
 
-// pSim 等价 providers.sim：只留汉字/字母/数字，小写后按 difflib 算比例。
+// pSim 在 providers.sim 口径上统一繁简，只留汉字/字母/数字，小写后按 difflib 算比例。
 func pSim(a, b string) float64 {
-	ja := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(a), -1), "")
-	jb := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(b), -1), "")
+	ja := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(toSimplified(a)), -1), "")
+	jb := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(toSimplified(b)), -1), "")
 	return pyRatio(ja, jb)
 }
 
@@ -190,6 +191,19 @@ var (
 	audioExtRe = regexp.MustCompile(`(?i)\.(flac|mp3|m4a|wav|ape|ogg|aac|wma|dsf|dff)$`)
 )
 
+// artistSuffixReCache 缓存「去掉曲名结尾歌手名」的正则。原先在循环体内
+// regexp.MustCompile，逐曲逐歌手重复编译；按歌手名做包级缓存后行为不变。
+var artistSuffixReCache sync.Map // map[string]*regexp.Regexp
+
+func artistSuffixRe(form string) *regexp.Regexp {
+	if v, ok := artistSuffixReCache.Load(form); ok {
+		return v.(*regexp.Regexp)
+	}
+	re := regexp.MustCompile(`(?i)\s*[-\s]\s*` + regexp.QuoteMeta(form) + `$`)
+	artistSuffixReCache.Store(form, re)
+	return re
+}
+
 // trackFullTitle 等价 providers.track_full_title：从文件名还原完整曲名。
 func trackFullTitle(t Obj) string {
 	name := Str(t["name"])
@@ -199,7 +213,9 @@ func trackFullTitle(t Obj) string {
 	name = audioExtRe.ReplaceAllString(name, "")
 	name = nameLeadRe.ReplaceAllString(name, "")
 	for _, a := range splitArtists(Str(t["artist"])) {
-		name = regexp.MustCompile(`(?i)\s*[-\s]\s*`+regexp.QuoteMeta(a)+`$`).ReplaceAllString(name, "")
+		for _, form := range []string{a, toSimplified(a), toTraditional(a)} {
+			name = artistSuffixRe(form).ReplaceAllString(name, "")
+		}
 	}
 	if s := strings.TrimSpace(name); s != "" {
 		return s
@@ -234,7 +250,50 @@ func titleVariants(t Obj) []string {
 	return out
 }
 
+// trackSearchVariants 保留原始检索参数；本地含繁体时，再补一组简体参数。
+func trackSearchVariants(t Obj) []Obj {
+	simplified := make(Obj, len(t))
+	for k, v := range t {
+		simplified[k] = v
+	}
+	changed := false
+	for _, k := range []string{"title", "name", "artist", "album"} {
+		value := Str(t[k])
+		if value == "" {
+			continue
+		}
+		converted := toSimplified(value)
+		if converted != value {
+			simplified[k] = converted
+			changed = true
+		}
+	}
+	if !changed {
+		return []Obj{t}
+	}
+	return []Obj{t, simplified}
+}
+
 var langTagRe = regexp.MustCompile(`(?i)(mandarin|english|italian|japanese|korean|spanish|french|german|portuguese|粤语|国语|普通话|日语|韩语|英文|中文|意大利语)`)
+
+func canonicalLanguage(tag string) string {
+	switch strings.ToLower(toSimplified(strings.TrimSpace(tag))) {
+	case "mandarin", "国语", "普通话", "中文":
+		return "mandarin"
+	case "english", "英文":
+		return "english"
+	case "italian", "意大利语":
+		return "italian"
+	case "japanese", "日语":
+		return "japanese"
+	case "korean", "韩语":
+		return "korean"
+	case "粤语":
+		return "cantonese"
+	default:
+		return strings.ToLower(strings.TrimSpace(tag))
+	}
+}
 
 // scoreCandidatePy 等价 providers.score_candidate。
 // 权重与语言版惩罚都按 Python：标题 .55 / 艺人 .27 / 时长 .18，分数为百分制。
@@ -271,11 +330,11 @@ func scoreCandidatePy(track Obj, c *Candidate) float64 {
 	total := (titleS*0.55 + artistS*0.27 + durS*0.18) * 100
 	localLang := map[string]bool{}
 	candLang := map[string]bool{}
-	for _, x := range langTagRe.FindAllString(strings.ToLower(Str(track["title"])+" "+full), -1) {
-		localLang[strings.ToLower(x)] = true
+	for _, x := range langTagRe.FindAllString(strings.ToLower(toSimplified(Str(track["title"])+" "+full)), -1) {
+		localLang[canonicalLanguage(x)] = true
 	}
-	for _, x := range langTagRe.FindAllString(strings.ToLower(c.Title), -1) {
-		candLang[strings.ToLower(x)] = true
+	for _, x := range langTagRe.FindAllString(strings.ToLower(toSimplified(c.Title)), -1) {
+		candLang[canonicalLanguage(x)] = true
 	}
 	if len(candLang) > 0 && len(localLang) > 0 {
 		overlap := false
@@ -289,7 +348,7 @@ func scoreCandidatePy(track Obj, c *Candidate) float64 {
 			total *= 0.7
 		}
 	} else if len(candLang) > 0 {
-		if !(candLang["english"] || candLang["英文"]) {
+		if !candLang["english"] {
 			total *= 0.7
 		}
 	}

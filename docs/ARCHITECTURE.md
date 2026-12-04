@@ -7,7 +7,7 @@
         │
         ▼
 飞牛统一网关 /app/MusicLibDoc/
-        │  app.sock
+        │  $TRIM_APPDEST/app.sock -> $TRIM_PKGVAR/app.sock
         ▼
 MusicLibDoc（Go 单文件）
 ├── HTTP API / 静态页面
@@ -20,6 +20,7 @@ MusicLibDoc（Go 单文件）
     ├── config.json
     ├── tracks.json
     ├── backups/
+    ├── audit.jsonl
     └── MusicLibDoc.log
         │
         ▼
@@ -35,18 +36,26 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 
 ## 源码分层
 
-运行时仍是单个二进制，但源码按依赖方向拆成四层，编译期由包边界强制执行：
+运行时仍是单个二进制，但源码按依赖方向分层，编译期由包边界强制执行：
 
 | 层 | 位置 | 职责 | 允许依赖 |
 |---|---|---|---|
 | 纯算法 | `internal/core` | 歌词解析、繁简转换、拼音相似度、匹配打分、通用取值 | 仅标准库 |
-| 状态 | `internal/store` | 路径、配置/曲库读写、会话码、备份、缓存与锁 | `core` |
+| 状态 | `internal/store` | 路径、配置/曲库读写、会话码、备份、操作审计、缓存与锁 | `core` |
+| 音频文件 | `internal/media` | 标签读写（FLAC / MP3 / M4A）、内嵌封面缩略图、M4A box 重排 | `core`、`store` |
 | 外部源 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 HTTP 请求、封面与歌手查询 | `core`、`store` |
-| 装配与编排 | 根目录 `package main` | 扫描、任务队列、修复、HTTP 适配、命令行入口 | 以上三层 |
+| 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider` |
+| 扫描 | `internal/scan` | 目录遍历、命名/艺人解析、检测、曲库视图 | `core`、`store`、`media`、`provider`、`match` |
+| 专辑元数据 | `internal/albummeta` | 平台专辑搜索/详情缓存、槽位解析、标签刮削 | 以上各层 |
+| 修复动作 | `internal/fix` | 歌词/标签/改名等本地修复动作 | 以上各层 |
+| 通知 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
+| 任务 | `internal/jobs` | 扫描/下载/修复任务队列、监听、自动刮削、预览核对 | 以上各层 |
+| HTTP | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听缓存 | 以上各层 |
+| 入口 | `cmd/musiclibdoc`（`package main`） | 参数解析、一次性管理动作、依赖装配 | 以上各层 |
 
-`main` 包中的 `compat_*.go` 是兼容层：保留旧的函数名和类型名，把调用委托给新包。这样业务代码与回归测试不需要一次性改完所有调用点；新代码应直接引用 `core/store/provider` 的导出 API，不再扩充兼容层。
+依赖方向严格单向：`cmd → httpapi → jobs → fix/albummeta → scan/match → media/provider → store → core`。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
 
-跨层依赖只有两个显式注入点：`core.EnsureLyric` 由 `provider` 实现，`provider.ArtistNormKey` 由扫描层的归一化规则注入。除此之外没有反向依赖。
+`cmd/musiclibdoc` 中的 `compat_*.go` 是兼容层：保留旧的函数名和类型名，把调用委托给新包。新代码应直接引用各 `internal` 包的导出 API，不再扩充兼容层。
 
 大文件按职责进一步拆分：`jobs_*.go`（队列/查询/任务）、`scan_*.go`（命名/艺人/检测/扫描）、`albummeta_*.go`（网络/规则/接口）、`server_*.go`（鉴权/工具/网关），`main.go` 只负责参数解析、一次性管理动作和服务装配。
 
@@ -57,7 +66,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 `fpk/cmd/main` 负责启动 / 停止 / 状态检查：
 
 - 读取 `$TRIM_PKGVAR/port`，非法值回退 `8899`。
-- 监听 `$TRIM_APPDEST/app.sock`。
+- 真实 socket 监听 `$TRIM_PKGVAR/app.sock`；安装目录 `$TRIM_APPDEST/app.sock` 是指向它的软链。`ui/config` 的相对 `gatewaySocket = app.sock` 只能写相对路径（绝对 `/var/apps/.../var/app.sock` 会被飞牛以 `path must stay inside application target` 拒绝）。真机对照确认：删掉 `/var/apps/<appname>/app.sock` 后网关仍返回 200，飞牛实际用的是安装目录软链，不需要再往 `/var/apps` 写额外软链。
 - 数据目录为 `$TRIM_PKGVAR`。
 - 进程 PID 写入 `$TRIM_PKGVAR/app.pid`，启动脚本输出写入 `$TRIM_PKGVAR/server.log`，应用日志写入 `$TRIM_PKGVAR/MusicLibDoc.log`。
 
@@ -117,7 +126,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 
 ## 前端
 
-`web/index.html`、`web/app.js`、`web/style.css` 组成单页界面，通过 `go:embed` 打进二进制。界面支持：
+`cmd/musiclibdoc/web/` 下的 `index.html`、`app.js`、`style.css` 组成单页界面，通过 `go:embed` 打进二进制。界面支持：
 
 - 飞牛 iframe 内嵌窗口
 - 浅色 / 深色 / 自动 / 跟随系统

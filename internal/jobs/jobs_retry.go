@@ -1,0 +1,96 @@
+package jobs
+
+// 只重试失败项：从已完成任务保存的原始请求里复制动作/选项，
+// 把范围收窄到 summary 中 failed / failed_detail 的曲目或专辑。
+// 不重跑整批，避免成功项被重复写一遍。
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+func failedIDs(sum core.Obj) (tracks []string, albums []string) {
+	seenT := map[string]bool{}
+	seenA := map[string]bool{}
+	add := func(dst *[]string, seen map[string]bool, id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		*dst = append(*dst, id)
+	}
+	switch rows := sum["failed"].(type) {
+	case []interface{}:
+		for _, row := range rows {
+			if m, ok := row.(core.Obj); ok {
+				add(&tracks, seenT, core.Str(m["id"]))
+			}
+		}
+	case []core.Obj:
+		for _, m := range rows {
+			add(&tracks, seenT, core.Str(m["id"]))
+		}
+	}
+	switch detail := sum["failed_detail"].(type) {
+	case core.Obj:
+		for id := range detail {
+			add(&albums, seenA, id)
+		}
+	case map[string]string:
+		for id := range detail {
+			add(&albums, seenA, id)
+		}
+	}
+	return tracks, albums
+}
+
+// RetryFailedJob 按任务类型重新提交失败项。目前覆盖 fix / download / resolve；
+// 其他任务没有稳定的逐项失败明细，直接提示不支持，避免误重跑全库。
+func RetryFailedJob(id string) (*Job, error) {
+	old := Default.Get(id)
+	if old == nil {
+		return nil, fmt.Errorf("任务不存在")
+	}
+	switch old.GetStatus() {
+	case "done", "error", "cancelled":
+	default:
+		return nil, fmt.Errorf("任务还没结束，不能重试")
+	}
+	if old.Request == nil {
+		return nil, fmt.Errorf("这个任务没有保存原始参数，无法安全重试")
+	}
+	tracks, albums := failedIDs(old.Summary)
+	if old.Kind == "fix" || old.Kind == "download" {
+		if len(tracks) == 0 {
+			return nil, fmt.Errorf("这个任务没有可重试的失败曲目")
+		}
+		req := core.CloneObj(old.Request)
+		req["ids"] = core.ToAnySlice(tracks)
+		delete(req, "album_ids")
+		delete(req, "overwrite_ids")
+		req["dry_run"] = false
+		req["title"] = "重试失败项"
+		if old.Kind == "fix" {
+			return StartFix(req, "重试失败项"), nil
+		}
+		j := StartDownload(req, "重试失败项")
+		if j == nil {
+			return nil, fmt.Errorf("已有下载任务在进行，请等待完成后再重试")
+		}
+		return j, nil
+	}
+	if old.Kind == "resolve" {
+		if len(albums) == 0 {
+			return nil, fmt.Errorf("这个任务没有可重试的失败专辑")
+		}
+		req := core.CloneObj(old.Request)
+		req["album_ids"] = core.ToAnySlice(albums)
+		delete(req, "ids")
+		req["title"] = "重试失败项"
+		return StartResolve(req, "重试失败项"), nil
+	}
+	return nil, fmt.Errorf("当前任务类型不支持失败项重试")
+}

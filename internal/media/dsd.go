@@ -1,0 +1,330 @@
+package media
+
+// DSF / DFF（DSD）读取：扫描、内嵌标签与封面解析。
+// 浏览器不能直接播放 DSD，试听由 httpapi 转码成 mp3；这里只负责读取规格和 ID3。
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"io"
+	"os"
+	"strings"
+)
+
+func parseID3Tag(data []byte, info *AudioInfo) {
+	if len(data) < 10 || string(data[:3]) != "ID3" {
+		return
+	}
+	ver := data[3]
+	size := Syncsafe(data[6:10])
+	if size < 0 {
+		return
+	}
+	end := 10 + size
+	if ver >= 4 && data[5]&0x10 != 0 {
+		end += 10
+	}
+	if end > len(data) {
+		end = len(data)
+	}
+	if end <= 10 {
+		return
+	}
+	ParseID3WithHeader(data[10:end], ver, data[5], info)
+}
+
+// readID3At 从指定偏移读取一个完整的 ID3v2 标签。偏移/长度都按实际文件大小
+// 校验，避免相信 DSF 头里可能未回填的 fileSize。
+func readID3At(f *os.File, offset, fileSize int64) ([]byte, bool) {
+	if offset < 0 || offset+10 > fileSize {
+		return nil, false
+	}
+	head := make([]byte, 10)
+	if _, err := f.ReadAt(head, offset); err != nil || string(head[:3]) != "ID3" {
+		return nil, false
+	}
+	need := int64(10 + Syncsafe(head[6:10]))
+	if head[3] >= 4 && head[5]&0x10 != 0 {
+		need += 10 // ID3v2.4 footer
+	}
+	if need > fileSize-offset {
+		need = fileSize - offset
+	}
+	tag := make([]byte, need)
+	if _, err := f.ReadAt(tag, offset); err != nil {
+		return nil, false
+	}
+	return tag, true
+}
+
+// trailingID3Offset 在文件末尾反向找以 EOF 结束的 ID3 标签。用于第三方工具
+// 给 DSF 追加标签却没有回填 metadata pointer 的情况。
+func trailingID3Offset(f *os.File, fileSize int64) int64 {
+	if fileSize < 10 {
+		return -1
+	}
+	const maxWindow = 4 << 20
+	start := fileSize - maxWindow
+	if start < 0 {
+		start = 0
+	}
+	buf := make([]byte, fileSize-start)
+	if _, err := f.ReadAt(buf, start); err != nil {
+		return -1
+	}
+	for i := len(buf) - 10; i >= 0; i-- {
+		if !bytes.Equal(buf[i:i+3], []byte("ID3")) {
+			continue
+		}
+		ver := buf[i+3]
+		if ver < 2 || ver > 4 {
+			continue
+		}
+		need := 10 + Syncsafe(buf[i+6:i+10])
+		if ver >= 4 && buf[i+5]&0x10 != 0 {
+			need += 10
+		}
+		// 只有标签恰好结束在文件末尾才采信，避免把音频数据里的 "ID3" 误判成标签。
+		if i+need == len(buf) {
+			return start + int64(i)
+		}
+	}
+	return -1
+}
+
+// ReadDSF 读取 Sony DSF：DSD 头 + fmt 块，ID3 标签位置由文件头 metadata pointer 指定。
+func ReadDSF(path string) (*AudioInfo, error) {
+	f, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，API 层入口已做音乐根目录校验
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	hdr := make([]byte, 28)
+	if _, err := io.ReadFull(f, hdr); err != nil || string(hdr[:4]) != "DSD " {
+		return nil, errors.New("不是有效的 DSF 文件")
+	}
+	// DSF 头的 fileSize 可能被第三方工具漏回填；标签读取一律以实际文件大小为准。
+	actualSize := st.Size()
+	metaPtr := int64FromUint64(binary.LittleEndian.Uint64(hdr[20:28]))
+
+	fmtb := make([]byte, 52)
+	if _, err := io.ReadFull(f, fmtb); err != nil || string(fmtb[:4]) != "fmt " {
+		return nil, errors.New("DSF 缺少 fmt 块")
+	}
+	info := &AudioInfo{
+		Path:    path,
+		Format:  "dsf",
+		Codec:   "dsd_lsbf",
+		Bits:    1,
+		Size:    st.Size(),
+		MTime:   st.ModTime().Unix(),
+		Mp3Text: map[string]string{},
+	}
+	info.Channels = int(binary.LittleEndian.Uint32(fmtb[24:28]))
+	info.Rate = int(binary.LittleEndian.Uint32(fmtb[28:32]))
+	bits := int(binary.LittleEndian.Uint32(fmtb[32:36]))
+	if bits > 0 && bits < 32 {
+		info.Bits = bits
+	}
+	samples := binary.LittleEndian.Uint64(fmtb[36:44])
+	if info.Rate > 0 && samples > 0 {
+		info.Duration = float64(samples) / float64(info.Rate)
+	}
+	var tag []byte
+	if metaPtr > 0 {
+		tag, _ = readID3At(f, metaPtr, actualSize)
+	}
+	if len(tag) == 0 {
+		// metadata pointer 缺失/越界/指向非 ID3：从文件尾反推标签起点。
+		if off := trailingID3Offset(f, actualSize); off >= 0 {
+			tag, _ = readID3At(f, off, actualSize)
+		}
+	}
+	if len(tag) > 0 {
+		parseID3Tag(tag, info)
+	}
+	return info, nil
+}
+
+func parseDFFProp(body []byte, info *AudioInfo) {
+	if len(body) < 4 || string(body[:4]) != "SND " {
+		return
+	}
+	pos := 4
+	for pos+12 <= len(body) {
+		id := string(body[pos : pos+4])
+		rawSize := binary.BigEndian.Uint64(body[pos+4 : pos+12])
+		start := pos + 12
+		remaining := len(body) - start
+		if remaining < 0 || rawSize > uint64FromInt(remaining) {
+			break
+		}
+		size := intFromUint64(rawSize)
+		switch id {
+		case "FS  ":
+			if size >= 4 {
+				info.Rate = int(binary.BigEndian.Uint32(body[start : start+4]))
+			}
+		case "CHNL":
+			if size >= 2 {
+				info.Channels = int(binary.BigEndian.Uint16(body[start : start+2]))
+			}
+		case "CMPR":
+			if size >= 4 {
+				switch string(body[start : start+4]) {
+				case "DST ":
+					info.Codec = "dst"
+				default:
+					info.Codec = "dsd_msbf"
+				}
+			}
+		}
+		step := 12 + size
+		if size%2 == 1 {
+			step++
+		}
+		pos += step
+	}
+}
+
+func dffTextValue(body []byte) string {
+	if len(body) < 4 {
+		return ""
+	}
+	n := intFromUint64(uint64(binary.BigEndian.Uint32(body[:4])))
+	if n <= 0 || n > len(body)-4 {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimRight(string(body[4:4+n]), "\x00"))
+}
+
+// parseDFFDIIN 解析 DIIN 容器里的 DITI/DIAR 文本块。
+// hanxi/tag 的 DFF 写入只会更新这两个字段，读取侧必须能回读。
+func parseDFFDIIN(body []byte, info *AudioInfo) {
+	pos := 0
+	for pos+12 <= len(body) {
+		id := string(body[pos : pos+4])
+		rawSize := binary.BigEndian.Uint64(body[pos+4 : pos+12])
+		size := intFromUint64(rawSize)
+		if size > len(body)-pos-12 {
+			return
+		}
+		value := dffTextValue(body[pos+12 : pos+12+size])
+		switch id {
+		case "DITI":
+			if info.Title == "" {
+				info.Title = value
+			}
+		case "DIAR":
+			if info.Artist == "" {
+				info.Artist = value
+			}
+		}
+		step := 12 + size
+		if size%2 == 1 {
+			step++
+		}
+		pos += step
+	}
+}
+
+// ReadDFF 读取 Philips DSDIFF（.dff）。PROP/SND 提供采样率与声道，DSD/DST 块提供时长。
+func ReadDFF(path string) (*AudioInfo, error) {
+	f, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，API 层入口已做音乐根目录校验
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	head := make([]byte, 16)
+	if _, err := io.ReadFull(f, head); err != nil || string(head[:4]) != "FRM8" || string(head[12:16]) != "DSD " {
+		return nil, errors.New("不是有效的 DFF 文件")
+	}
+	info := &AudioInfo{
+		Path:    path,
+		Format:  "dff",
+		Codec:   "dsd_msbf",
+		Bits:    1,
+		Size:    st.Size(),
+		MTime:   st.ModTime().Unix(),
+		Mp3Text: map[string]string{},
+	}
+	var audioBytes int64
+	off := int64(16)
+	for off+12 <= st.Size() {
+		if _, err := f.Seek(off, io.SeekStart); err != nil {
+			break
+		}
+		ch := make([]byte, 12)
+		if _, err := io.ReadFull(f, ch); err != nil {
+			break
+		}
+		id := string(ch[:4])
+		rawSize := binary.BigEndian.Uint64(ch[4:12])
+		remaining := st.Size() - off - 12
+		if remaining < 0 || rawSize > uint64(remaining) {
+			break
+		}
+		size := int64FromUint64(rawSize)
+		bodyAt := off + 12
+		switch id {
+		case "PROP":
+			n := size
+			if n > 1<<20 {
+				n = 1 << 20
+			}
+			body := make([]byte, n)
+			if _, err := f.Seek(bodyAt, io.SeekStart); err == nil {
+				if _, err := io.ReadFull(f, body); err == nil {
+					parseDFFProp(body, info)
+				}
+			}
+		case "DSD ", "DST ":
+			if size > audioBytes {
+				audioBytes = size
+			}
+			if id == "DST " {
+				info.Codec = "dst"
+			}
+		case "ID3 ":
+			n := size
+			if n > 32<<20 {
+				n = 32 << 20
+			}
+			body := make([]byte, n)
+			if _, err := f.Seek(bodyAt, io.SeekStart); err == nil {
+				if _, err := io.ReadFull(f, body); err == nil {
+					parseID3Tag(body, info)
+				}
+			}
+		case "DIIN":
+			n := size
+			if n > 1<<20 {
+				n = 1 << 20
+			}
+			body := make([]byte, n)
+			if _, err := f.Seek(bodyAt, io.SeekStart); err == nil {
+				if _, err := io.ReadFull(f, body); err == nil {
+					parseDFFDIIN(body, info)
+				}
+			}
+		}
+		step := 12 + size
+		if size%2 == 1 {
+			step++
+		}
+		off += step
+	}
+	if audioBytes > 0 && info.Rate > 0 && info.Channels > 0 && info.Codec != "dst" {
+		info.Duration = float64(audioBytes*8) / float64(info.Channels*info.Rate)
+	}
+	return info, nil
+}

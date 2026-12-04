@@ -1,0 +1,64 @@
+package jobs
+
+// 任务队列：扫描 / 修复 / 下载 / 核对 / 全自动。
+// 前端靠 /api/jobs 轮询进度，所以字段（status/stage/progress/total/logs/summary）要与前端对齐。
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+// Logf 由 bootstrap 注入，jobs 包不直接依赖 main 的日志实现。
+var Logf = func(level, msg string) {}
+
+type Job struct {
+	ID       string
+	Title    string
+	Kind     string
+	Status   string // queued / running / cancelling / done / error / cancelled
+	Stage    string
+	Message  string
+	Progress int
+	Total    int
+	Logs     []core.Obj
+	// LiveItems 保存匹配任务最近命中的专辑摘要，供前端在任务运行中静默刷新列表。
+	// 只保留最近若干条，完整结果仍在任务结束后的 Summary / 曲库刷新里。
+	LiveItems []core.Obj
+	Summary   core.Obj
+	// Request 保存启动任务时的原始请求，供“只重试失败项”复用同样的动作/选项。
+	// 不放进 Snapshot，避免把内部参数和路径暴露给前端日志。
+	Request  core.Obj
+	Started  time.Time
+	Ended    time.Time
+	QPos     int
+	mu       sync.Mutex
+	cancel   bool
+	lastBeat time.Time
+	abortMsg string
+	// finishOnce 保证看门狗与正常结束只有一方做清理/调度下一任务。
+	finishOnce sync.Once
+	finished   atomic.Bool
+	// 任务是否持有全自动/扫描槽位；排队任务被取消时需要据此释放，避免误清
+	// 别的任务持有的槽位。NewJob 会先把指针放进任务表，列表接口可能立刻
+	// 暴露 ID 并触发取消，因此这两个标记必须用原子读写，不能是裸 bool。
+	HoldsAutoSlot     atomic.Bool
+	HoldsScanSlot     atomic.Bool
+	HoldsDownloadSlot atomic.Bool
+	slotsReleased     atomic.Bool
+	// ctx / stop 让任务可以中断在途的歌词源 HTTP 请求；stop 在取消或结束时调用。
+	ctx  context.Context
+	stop context.CancelFunc
+	Run  func(j *Job)
+}
+
+// Context 返回该任务的取消上下文；任务内发起的网络请求据此及时退出。
+func (j *Job) Context() context.Context {
+	if j.ctx == nil {
+		return context.Background()
+	}
+	return j.ctx
+}

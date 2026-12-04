@@ -38,8 +38,20 @@ jobs:
       - name: Test
         run: go test ./...
 
+      - name: Version consistency
+        run: python3 tools/check_version.py
+
       - name: Vet
         run: go vet ./...
+
+      - name: Install staticcheck
+        if: runner.os == 'Linux'
+        run: go install honnef.co/go/tools/cmd/staticcheck@2024.1.1
+
+      - name: Staticcheck
+        if: runner.os == 'Linux'
+        run: |
+          "$(go env GOPATH)/bin/staticcheck" ./...
 
       - name: Build
         run: go build -trimpath ./...

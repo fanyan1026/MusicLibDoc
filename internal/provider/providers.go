@@ -7,6 +7,7 @@ package provider
 //   - 候选取回时不带正文，正文按需 fetch_lyric（省请求、少触发风控）
 //   - 打分公式 score_candidate：标题 .55 / 艺人 .27 / 时长 .18，含语言版惩罚
 //   - 检索用「短名 + 文件名完整名」两档，混音/语言版本靠完整名才捞得回来
+//   - 本地繁体元数据保留原文检索，并补充简体关键词；候选评分统一繁简
 //   - 按 (source,id) 去重、按分数降序
 
 import (
@@ -238,6 +239,10 @@ func ctxOf(cfg Obj) context.Context {
 	return context.Background()
 }
 
+func ContextErr(cfg Obj) error {
+	return ctxOf(cfg).Err()
+}
+
 func httpGet(cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
 	return httpGetCtx(ctxOf(cfg), cfg, href, headers, cookie)
 }
@@ -265,10 +270,12 @@ func httpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]st
 		if err != nil {
 			lastErr = err
 		} else {
-			body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-			resp.Body.Close()
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, CoverEmbedMax+1))
+			resp.Body.Close() // #nosec G104 -- 只读响应体已读尽，Close 错误不影响业务结果
 			if readErr != nil {
 				lastErr = readErr
+			} else if len(body) > CoverEmbedMax {
+				lastErr = fmt.Errorf("响应体超过 %d 字节", CoverEmbedMax)
 			} else if resp.StatusCode < 400 {
 				return body, nil
 			} else {
@@ -585,17 +592,18 @@ func mergeTranslation(lyric, trans string) string {
 		if m == nil {
 			continue
 		}
-		if i, ok := idx[tsNormalKey(m[1], m[2])]; ok {
+		key := tsNormalKey(m[1], m[2])
+		if i, ok := idx[key]; ok {
 			body := strings.TrimSpace(ln)
 			body = strings.TrimSpace(tsHeadRe.ReplaceAllString(body, ""))
 			if body != "" {
 				lines = append(lines[:i+1], append([]string{body}, lines[i+1:]...)...)
-				i++
 				for k, v := range idx {
-					if v > i-1 {
+					if v > i {
 						idx[k] = v + 1
 					}
 				}
+				idx[key] = i + 1
 			}
 		}
 	}
@@ -1018,10 +1026,12 @@ func postJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers
 		if err != nil {
 			lastErr = err
 		} else {
-			out, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-			resp.Body.Close()
+			out, readErr := io.ReadAll(io.LimitReader(resp.Body, CoverEmbedMax+1))
+			resp.Body.Close() // #nosec G104 -- 只读响应体已读尽，Close 错误不影响业务结果
 			if readErr != nil {
 				lastErr = readErr
+			} else if len(out) > CoverEmbedMax {
+				lastErr = fmt.Errorf("响应体超过 %d 字节", CoverEmbedMax)
 			} else if resp.StatusCode < 400 {
 				return out, nil
 			} else {
@@ -1050,19 +1060,22 @@ func searchAll(track Obj, cfg Obj, limitPer int) []Candidate {
 		limitPer = 5
 	}
 	var all []Candidate
+	queryTracks := core.TrackSearchVariants(track)
 	for _, name := range []string{"netease", "qq", "lrclib"} {
-		var part []Candidate
-		switch name {
-		case "netease":
-			part = searchNetease(cfg, track, limitPer)
-		case "qq":
-			part = searchQQ(cfg, track, limitPer)
-		case "lrclib":
-			if providerOn(cfg, "lrclib") {
-				part = searchLRCLIB(cfg, track, limitPer)
+		for _, queryTrack := range queryTracks {
+			var part []Candidate
+			switch name {
+			case "netease":
+				part = searchNetease(cfg, queryTrack, limitPer)
+			case "qq":
+				part = searchQQ(cfg, queryTrack, limitPer)
+			case "lrclib":
+				if providerOn(cfg, "lrclib") {
+					part = searchLRCLIB(cfg, queryTrack, limitPer)
+				}
 			}
+			all = append(all, part...)
 		}
-		all = append(all, part...)
 	}
 	for i := range all {
 		all[i].Score = core.ScoreCandidatePy(track, &all[i])

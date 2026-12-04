@@ -20,7 +20,7 @@ C:\Users\<你>\DoubaoWork\tools\go\bin\go.exe
 ```bash
 go test ./...
 go vet ./...
-go run . --data-dir ./data --port 8899 --serve
+go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 ```
 
 打开 `http://127.0.0.1:8899`。首次启动需要一个设置码，本地会在数据目录生成 `setup-code.txt`。
@@ -30,7 +30,7 @@ go run . --data-dir ./data --port 8899 --serve
 ### 当前平台
 
 ```bash
-go build -trimpath -ldflags "-s -w" -o build/MusicLibDoc .
+go build -trimpath -ldflags "-s -w" -o build/MusicLibDoc ./cmd/musiclibdoc
 ```
 
 Windows 产物为 `build/MusicLibDoc.exe`。
@@ -38,14 +38,14 @@ Windows 产物为 `build/MusicLibDoc.exe`。
 ### Linux amd64（FPK 使用）
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o build/MusicLibDoc .
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o build/MusicLibDoc ./cmd/musiclibdoc
 ```
 
 ### Linux arm64 / Windows amd64（Release 附带）
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-linux-arm64 .
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-windows-amd64.exe .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-linux-arm64 ./cmd/musiclibdoc
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-windows-amd64.exe ./cmd/musiclibdoc
 ```
 
 ## 打包 FPK
@@ -58,7 +58,7 @@ python3 tools/build_fpk.py
 
 1. 读取 `fpk/manifest` 的 `version`。
 2. 检查 `build/MusicLibDoc` 是否存在。
-3. 打包 `server/MusicLibDoc`、`web/`、`ui/`、`data/` 初始文件。
+3. 打包 `server/MusicLibDoc`，并从 `cmd/musiclibdoc/web`、`cmd/musiclibdoc/ui` 读取前端与图标。
 4. 生成 `dist/MusicLibDoc-<version>.fpk`，并打印 MD5 / SHA256。
 
 FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASCII，方便 GitHub Release 和命令行下载。
@@ -67,7 +67,7 @@ FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASC
 
 需要同时修改：
 
-- `server.go` 的 `const VERSION`
+- `cmd/musiclibdoc/server.go` 的 `const VERSION`
 - `fpk/manifest` 的 `version`
 - `fpk/manifest` 的 `changelog` 首段
 
@@ -99,7 +99,7 @@ git push origin v2.2.16
 ## 代码约定
 
 - `gofmt` 格式化 Go 代码。
-- 新增文件写入逻辑必须带备份、路径边界校验和失败回滚。
+- 新增文件写入逻辑必须走写入事务（`store.TxWrite` 或 `fix.WriteTextVerified` / `WriteTextLocked`）、做路径边界校验，失败要能回滚或清理半成品；不再引入长期备份。
 - 测试不要写死本机路径；用 `t.TempDir()`。
 - 不要提交真实 Cookie、账号、NAS 路径、日志、`*.fpk`、`*.exe`。
 - 前端保持单页、无构建链；新增依赖前先说明原因。
@@ -108,18 +108,28 @@ git push origin v2.2.16
 
 | 路径 | 作用 |
 | --- | --- |
-| `server.go` | HTTP 路由、登录、网关、静态资源 |
-| `main.go` | 启动参数、安装向导动作 |
-| `scan.go` | 扫描、音频标签、歌词检查 |
-| `jobs.go` | 扫描 / 下载 / 修复 / 自动任务队列 |
-| `choose.go` | 候选打分与选择 |
-| `providers.go` | LRCLIB、网易云、QQ 音乐接口 |
-| `fix.go` | 本地歌词修复动作 |
-| `lrc.go` | LRC 解析、编码、时间轴 |
-| `web/` | 前端页面，`go:embed` 进二进制 |
+| `cmd/musiclibdoc/` | 程序入口与依赖装配（`package main`） |
+| `cmd/musiclibdoc/main.go` | 启动参数、安装向导动作 |
+| `cmd/musiclibdoc/serve.go` | TCP / 网关 Socket 启动 |
+| `cmd/musiclibdoc/bootstrap.go` | 跨包回调装配 |
+| `cmd/musiclibdoc/embed.go` | 前端与图标 `go:embed` |
+| `cmd/musiclibdoc/compat_*.go` | 旧函数名兼容层 |
+| `cmd/musiclibdoc/web/` | 前端页面，`go:embed` 进二进制 |
+| `cmd/musiclibdoc/ui/` | 桌面图标 |
+| `internal/core/` | 纯算法：LRC 解析、繁简转换、匹配打分 |
+| `internal/store/` | 配置、曲库、锁与备份 |
+| `internal/media/` | 音频标签读写、内嵌封面、M4A 标签与 box 重排 |
+| `internal/provider/` | LRCLIB、网易云、QQ 音乐接口 |
+| `internal/match/` | 候选打分、专辑槽位、在线别名 |
+| `internal/scan/` | 扫描、命名、艺人分组、曲库视图 |
+| `internal/albummeta/` | 平台专辑搜索/详情、槽位解析、标签刮削 |
+| `internal/fix/` | 本地歌词/标签/改名修复动作 |
+| `internal/notify/` | 邮件与企业微信通知 |
+| `internal/jobs/` | 任务队列、监听、自动刮削、预览核对 |
+| `internal/httpapi/` | HTTP 路由、鉴权、网关、试听缓存 |
+| `testdata/parity/` | 等值对照测试数据 |
 | `fpk/` | fnOS 安装包覆盖层 |
 | `tools/build_fpk.py` | FPK 打包 |
-| `assets/zhcdict.json` | 简繁转换词典 |
 
 ## 回归验证清单
 

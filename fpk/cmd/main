@@ -1,25 +1,60 @@
 #!/bin/bash
 # 乐库医生 · 启停与状态检查（Go 静态二进制，不再依赖 python3）
+set -u
 PID_FILE="${TRIM_PKGVAR}/app.pid"
 LOG_FILE="${TRIM_PKGVAR}/server.log"
 APP_DIR="${TRIM_APPDEST}/server"
 BIN="${APP_DIR}/MusicLibDoc"
 
+# PID 可能已被系统复用；只有 /proc 中的可执行文件仍属于本应用才允许操作。
+pid_is_app() {
+    case "$1" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    kill -0 "$1" 2>/dev/null || return 1
+    [ -L "/proc/$1/exe" ] || return 1
+    local exe expected
+    exe=$(readlink "/proc/$1/exe" 2>/dev/null) || return 1
+    expected=$(readlink -f "$BIN" 2>/dev/null) || return 1
+    [ "$exe" = "$expected" ] || [ "$exe" = "$expected (deleted)" ]
+}
+
 case "$1" in
 start)
     if [ -f "$PID_FILE" ]; then
         pid=$(tr -d '[:space:]' < "$PID_FILE")
-        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        if pid_is_app "$pid"; then
             exit 0
         fi
         rm -f "$PID_FILE"
     fi
-    mkdir -p "$TRIM_PKGVAR"
+    APP_USER="${TRIM_USERNAME:-musiclibdoc}"
+    APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
+    # 安装脚本以 package 身份运行，无法在 root:root 的 @appdata 下建目录；
+    # 这里由平台以 root 调用的 cmd/main 兜底创建数据目录并交给应用账号。
+    if [ ! -d "$TRIM_PKGVAR" ]; then
+        if [ "$(id -u)" != "0" ]; then
+            echo "数据目录不存在且当前不是 root，无法创建：$TRIM_PKGVAR" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        fi
+        mkdir -p "$TRIM_PKGVAR/backups" || {
+            echo "无法创建数据目录：$TRIM_PKGVAR" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        }
+        chown -R "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
+        chmod 700 "$TRIM_PKGVAR" 2>/dev/null || true
+    else
+        mkdir -p "$TRIM_PKGVAR/backups" 2>/dev/null || true
+        if [ "$(id -u)" = "0" ]; then
+            chown "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
+            chown -R "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR/backups" 2>/dev/null || true
+        fi
+    fi
     if [ ! -x "$BIN" ]; then
         chmod 755 "$BIN" 2>/dev/null
     fi
     if [ ! -x "$BIN" ]; then
-        echo "服务程序缺失或不可执行：$BIN" > "${TRIM_TEMP_LOGFILE}"
+        echo "服务程序缺失或不可执行：$BIN" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
         exit 1
     fi
     PORT_FILE="${TRIM_PKGVAR}/port"
@@ -33,44 +68,79 @@ start)
     if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] 2>/dev/null; then
         PORT=8899
     fi
-    SOCK="${TRIM_APPDEST}/app.sock"
+    SOCK="${TRIM_PKGVAR}/app.sock"
+    # 飞牛网关的 ui/config 仍写相对 app.sock（安装目录），这里用软链把
+    # 网关请求转到运行时数据目录，避免把可变 socket 落在只读 target。
+    if [ -d "$TRIM_APPDEST" ]; then
+        ln -sfn "$SOCK" "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
+    fi
+    if { [ -e "$SOCK" ] || [ -L "$SOCK" ]; } && [ ! -S "$SOCK" ]; then
+        echo "Socket 路径被普通文件或符号链接占用：$SOCK" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
     rm -f "$SOCK"
     cd "$APP_DIR" || {
-        echo "应用目录不存在：$APP_DIR" > "${TRIM_TEMP_LOGFILE}"
+        echo "应用目录不存在：$APP_DIR" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
         exit 1
     }
-    nohup "$BIN" --port "$PORT" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" >> "$LOG_FILE" 2>&1 &
-    echo $! > "$PID_FILE"
+    APP_USER="${APP_USER:-musiclibdoc}"
+    # 2.2.85 私有 root 版：不再用 setpriv/runuser 降权，直接以平台提供的身份运行。
+    # 监听地址默认只开回环，飞牛网关仍走 Unix Socket；需要局域网直连 8899 时，
+    # 在数据目录写 bind 文件（例如 echo 0.0.0.0 > "$TRIM_PKGVAR/bind"）后重启。
+    BIND="${MUSICLIB_BIND:-127.0.0.1}"
+    if [ -f "$TRIM_PKGVAR/bind" ]; then
+        BIND=$(tr -d '[:space:]' < "$TRIM_PKGVAR/bind")
+    fi
+    [ -n "$BIND" ] || BIND=127.0.0.1
+    if [ "$(id -u)" != "0" ]; then
+        echo "WARN: 当前不是 root，私有版可能无法读写其他所有者或 mode 700 的曲库文件" >> "$LOG_FILE"
+    fi
+    nohup "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" >> "$LOG_FILE" 2>&1 &
+    pid=$!
+
+    echo "$pid" > "$PID_FILE"
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sleep 1
-        if kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+        if pid_is_app "$pid"; then
             # 网关 Socket 没建出来时页面会 502，继续等一会儿再报错
             [ -S "$SOCK" ] && exit 0
+        else
+            break
         fi
     done
-    echo "启动超时，请查看日志：$LOG_FILE" > "${TRIM_TEMP_LOGFILE}"
+    # 超时只清理本次拉起的进程，避免残留 PID 让下次启动误判成功。
+    if pid_is_app "$pid"; then
+        kill "$pid" 2>/dev/null
+        for _ in 1 2 3 4 5; do
+            sleep 1
+            kill -0 "$pid" 2>/dev/null || break
+        done
+        pid_is_app "$pid" && kill -9 "$pid" 2>/dev/null
+    fi
+    rm -f "$PID_FILE" "$SOCK"
+    echo "启动超时，请查看日志：$LOG_FILE" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
     exit 1
     ;;
 stop)
     if [ -f "$PID_FILE" ]; then
         pid=$(tr -d '[:space:]' < "$PID_FILE")
-        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        if pid_is_app "$pid"; then
             kill "$pid" 2>/dev/null
             for _ in 1 2 3 4 5; do
                 sleep 1
                 kill -0 "$pid" 2>/dev/null || break
             done
-            kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
+            pid_is_app "$pid" && kill -9 "$pid" 2>/dev/null
         fi
         rm -f "$PID_FILE"
     fi
-    rm -f "${TRIM_APPDEST}/app.sock"
+    rm -f "${TRIM_PKGVAR}/app.sock"
     exit 0
     ;;
 status)
     if [ -f "$PID_FILE" ]; then
         pid=$(tr -d '[:space:]' < "$PID_FILE")
-        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        if pid_is_app "$pid"; then
             exit 0
         fi
         rm -f "$PID_FILE"

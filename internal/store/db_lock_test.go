@@ -60,3 +60,28 @@ func TestDBWriteLandsOnCurrentDB(t *testing.T) {
 		t.Fatalf("写库后内存曲目数 = %d", len(dbTracks(currentDB)))
 	}
 }
+
+func TestReplaceDBWithMergeRequiresExplicitFullScanRecovery(t *testing.T) {
+	oldDB, oldFile, oldCorrupt := currentDB, dbFile, dbCorrupt.Load()
+	defer func() {
+		currentDB, dbFile = oldDB, oldFile
+		dbCorrupt.Store(oldCorrupt)
+	}()
+
+	dbFile = filepath.Join(t.TempDir(), "tracks.json")
+	currentDB = core.Obj{"tracks": core.Obj{}}
+	dbCorrupt.Store(true)
+	next := core.Obj{"tracks": core.Obj{"t1": core.Obj{"id": "t1"}}}
+	if err := ReplaceDBWithMerge(next, nil); err == nil {
+		t.Fatal("普通替换不得绕过损坏保护")
+	}
+	if !dbCorrupt.Load() || len(dbTracks(currentDB)) != 0 {
+		t.Fatal("被拒绝的普通替换改动了损坏状态或当前曲库")
+	}
+	if err := ReplaceDBWithMergeForFullScan(next, nil); err != nil {
+		t.Fatalf("显式完整扫描恢复失败：%v", err)
+	}
+	if dbCorrupt.Load() || len(dbTracks(currentDB)) != 1 {
+		t.Fatal("显式完整扫描成功后应解除保护并安装新曲库")
+	}
+}

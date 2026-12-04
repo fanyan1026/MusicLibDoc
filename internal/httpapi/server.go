@@ -1,0 +1,2172 @@
+package httpapi
+
+// HTTP 服务：静态页面 + JSON API。与前端 app.js 的接口契约保持一致。
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/notify"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const VERSION = core.Version
+
+// Logf 由 bootstrap 注入，httpapi 包不直接依赖 main 的日志实现。
+var Logf = func(level, msg string) {}
+
+// firstSetupMu 保护首次设置的原子性（无密码时接受第一个请求，后续请求拒绝）。
+var firstSetupMu sync.Mutex
+
+// currentListenPort 从 DataDir()/port 文件读当前监听端口（fnOS 部署层配置）。
+// 文件不存在或内容非法时返回 8899（与 fnOS main 启动脚本一致）。
+func currentListenPort() int {
+	b, err := os.ReadFile(filepath.Join(store.DataDir(), "port"))
+	if err != nil {
+		return 8899
+	}
+	p, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || p < 1 || p > 65535 {
+		return 8899
+	}
+	return p
+}
+
+// GatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
+const GatewayPrefix = "/app/MusicLibDoc"
+
+type session struct {
+	User     string
+	Expire   time.Time
+	LastSeen time.Time
+}
+
+var (
+	sessMu   sync.Mutex
+	sessions = map[string]session{}
+)
+
+const maxSessions = 512
+
+func pruneSessionsLocked(now time.Time) {
+	for token, sess := range sessions {
+		if !now.Before(sess.Expire) || (!sess.LastSeen.IsZero() && now.Sub(sess.LastSeen) > SessionIdleTimeout) {
+			delete(sessions, token)
+		}
+	}
+}
+
+// trimSessionsLocked 在签发新会话前淘汰最旧的一条，防止长期运行后会话表无限增长。
+func trimSessionsLocked() {
+	if len(sessions) < maxSessions {
+		return
+	}
+	oldestToken := ""
+	var oldest time.Time
+	for token, sess := range sessions {
+		seen := sess.LastSeen
+		if seen.IsZero() {
+			seen = sess.Expire
+		}
+		if oldestToken == "" || seen.Before(oldest) {
+			oldestToken, oldest = token, seen
+		}
+	}
+	if oldestToken != "" {
+		delete(sessions, oldestToken)
+	}
+}
+
+// --- 版本更新检查（后台缓存 1 小时；失败则静默降级，不影响启动） ---
+type UpdateInfo struct {
+	Latest    string `json:"latest"`
+	Current   string `json:"current"`
+	HasUpdate bool   `json:"has_update"`
+	URL       string `json:"url"`
+	Note      string `json:"note,omitempty"`
+}
+
+var (
+	updateMu        sync.Mutex
+	updateCached    UpdateInfo
+	updateExpire    time.Time
+	updateLastForce time.Time
+)
+
+const updateRepo = "https://api.github.com/repos/fanyan1026/MusicLibDoc/releases/latest"
+
+func CheckUpdate(force bool) UpdateInfo {
+	// 强制刷新也必须在同一把锁内完成网络请求，避免并发 force=1 穿透缓存，
+	// 同时向 GitHub 发出多份请求并互相覆盖结果。
+	updateMu.Lock()
+	defer updateMu.Unlock()
+	if !force && !updateExpire.IsZero() && time.Now().Before(updateExpire) {
+		return updateCached
+	}
+	// force=1 是外部请求放大器：同一进程 60 秒内只允许真正出网一次。
+	if force && !updateLastForce.IsZero() && time.Since(updateLastForce) < time.Minute {
+		if updateCached.Current != "" {
+			return updateCached
+		}
+		return UpdateInfo{Current: VERSION}
+	}
+	if force {
+		updateLastForce = time.Now()
+	}
+	info := UpdateInfo{Current: VERSION}
+	client := &http.Client{Timeout: 8 * time.Second}
+	req, err := http.NewRequest("GET", updateRepo, nil)
+	if err != nil {
+		updateCached = info
+		updateExpire = time.Now().Add(15 * time.Minute)
+		return info
+	}
+	req.Header.Set("User-Agent", "MusicLibDoc/"+VERSION)
+	resp, err := client.Do(req)
+	if err != nil {
+		updateCached = info
+		updateExpire = time.Now().Add(15 * time.Minute)
+		return info
+	}
+	var body struct {
+		TagName string `json:"tag_name"`
+		HTMLURL string `json:"html_url"`
+		Body    string `json:"body"`
+	}
+	decodeErr := json.NewDecoder(resp.Body).Decode(&body)
+	resp.Body.Close() // #nosec G104 -- 响应体已交给 Decoder 读尽，Close 错误不改变更新检查结果
+	if resp.StatusCode >= 400 || decodeErr != nil || body.TagName == "" {
+		updateCached = info
+		updateExpire = time.Now().Add(15 * time.Minute)
+		return info
+	}
+	latest := strings.TrimPrefix(body.TagName, "v")
+	info.Latest = latest
+	info.URL = body.HTMLURL
+	info.HasUpdate = compareSemver(latest, VERSION) > 0
+	info.Note = FirstParagraph(body.Body)
+
+	updateCached = info
+	updateExpire = time.Now().Add(1 * time.Hour)
+	return info
+}
+
+func compareSemver(a, b string) int {
+	ap := strings.FieldsFunc(a, func(r rune) bool { return r == '.' || r == '-' })
+	bp := strings.FieldsFunc(b, func(r rune) bool { return r == '.' || r == '-' })
+	for i := 0; i < len(ap) || i < len(bp); i++ {
+		var an, bn int
+		if i < len(ap) {
+			n, _ := strconv.Atoi(ap[i])
+			an = n
+		}
+		if i < len(bp) {
+			n, _ := strconv.Atoi(bp[i])
+			bn = n
+		}
+		if an != bn {
+			if an > bn {
+				return 1
+			}
+			return -1
+		}
+	}
+	return 0
+}
+
+func FirstParagraph(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	idx := strings.IndexAny(s, "\n#")
+	if idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	// 按 rune 截断：Release Note 首段常含中文，按字节切会把多字节字符劈成
+	// 半个 UTF-8 序列，JSON 里变成 replacement char（更新提示乱码）。
+	// 保留 200 个 rune 的预算，语义与原 200 字节接近但不会切坏字符。
+	if utf8.RuneCountInString(s) > 200 {
+		s = string([]rune(s)[:200]) + "…"
+	}
+	return s
+}
+
+// trackForViewer 去掉普通飞牛访客不应看到的绝对路径。
+// 曲库字段是内部记录，viewer 只需要展示标题/歌手/专辑/状态，不需要部署目录结构。
+func trackForViewer(t core.Obj) core.Obj {
+	cp := core.CopyObj(t)
+	for _, k := range []string{"path", "lrc_path", "album_dir", "cover_embedded_path"} {
+		delete(cp, k)
+	}
+	return cp
+}
+
+// viewerAlbum 复制专辑视图并去掉部署目录。只复制单层字段，不能直接改缓存对象。
+func viewerAlbum(a core.Obj) core.Obj {
+	cp := core.CopyObj(a)
+	delete(cp, "dir")
+	delete(cp, "path")
+	return cp
+}
+
+func viewerAlbums(v interface{}) interface{} {
+	switch list := v.(type) {
+	case []core.Obj:
+		out := make([]core.Obj, 0, len(list))
+		for _, a := range list {
+			out = append(out, viewerAlbum(a))
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, 0, len(list))
+		for _, it := range list {
+			if a, ok := it.(core.Obj); ok {
+				out = append(out, viewerAlbum(a))
+			} else {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	return v
+}
+
+func viewerOrphans(v interface{}) interface{} {
+	switch list := v.(type) {
+	case []core.Obj:
+		out := make([]core.Obj, 0, len(list))
+		for _, o := range list {
+			cp := core.CopyObj(o)
+			delete(cp, "path")
+			out = append(out, cp)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, 0, len(list))
+		for _, it := range list {
+			if o, ok := it.(core.Obj); ok {
+				cp := core.CopyObj(o)
+				delete(cp, "path")
+				out = append(out, cp)
+			} else {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	return v
+}
+
+// libraryForViewer 去掉只读访客不应看到的绝对路径。专辑在 /api/library
+// 的 albums 和 artists[].albums 各有一份，两处都要脱敏，否则换条路径就能拿到目录。
+func libraryForViewer(lib core.Obj) core.Obj {
+	cp := core.CopyObj(lib)
+	cp["albums"] = viewerAlbums(cp["albums"])
+	cp["orphans"] = viewerOrphans(cp["orphans"])
+	switch artists := cp["artists"].(type) {
+	case []core.Obj:
+		out := make([]core.Obj, 0, len(artists))
+		for _, a := range artists {
+			ac := core.CopyObj(a)
+			ac["albums"] = viewerAlbums(ac["albums"])
+			out = append(out, ac)
+		}
+		cp["artists"] = out
+	case []interface{}:
+		out := make([]interface{}, 0, len(artists))
+		for _, it := range artists {
+			if a, ok := it.(core.Obj); ok {
+				ac := core.CopyObj(a)
+				ac["albums"] = viewerAlbums(ac["albums"])
+				out = append(out, ac)
+			} else {
+				out = append(out, it)
+			}
+		}
+		cp["artists"] = out
+	}
+	return cp
+}
+
+func Handler(assets fs.FS) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+		// first_setup 只表示「还没有管理员凭据」，绝不返回设置码本身。
+		cfg := store.LoadConfig()
+		_, hasAuth := store.AuthOf(cfg)
+		firstSetup := !hasAuth
+		mustChange := store.MustChangePassword(cfg)
+		setupCodeRequired := firstSetup && !GatewayAdmin(r) && !LoopbackClient(r)
+
+		initialPassword := ""
+		initialPasswordFile := ""
+		if mustChange {
+			// 初始密码文件路径也只给网关管理员/本机回环；匿名调用方只需知道
+			// “是否需要改密”，不能拿到部署数据目录的绝对路径。
+			if GatewayAdmin(r) || LoopbackClient(r) {
+				initialPasswordFile = store.InitialPasswordPath()
+			}
+			// 初始密码明文仍只返回给飞牛网关管理员；本机回环 TCP 不再返回明文，
+			// 避免同机非 root 进程在首次改密前直接读到管理员密码。
+			if GatewayAdmin(r) {
+				initialPassword = store.InitialPassword()
+			}
+		}
+		configCorrupt := store.ConfigCorrupt()
+		restoreAllowed := GatewayAdmin(r) || LoopbackClient(r)
+		configBackup := ""
+		if configCorrupt && restoreAllowed {
+			configBackup = store.ConfigRestoreCandidate()
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "version": VERSION,
+			"token_enabled": hasAuth, "setup_required": firstSetup, "first_setup": firstSetup,
+			"must_change_password":   mustChange,
+			"initial_password":       initialPassword,
+			"initial_password_file":  initialPasswordFile,
+			"setup_code_required":    setupCodeRequired,
+			"config_corrupt":         configCorrupt,
+			"config_backup":          configBackup,
+			"config_restore_allowed": restoreAllowed,
+			"viewer":                 GatewayViewer(r),
+			"gateway_admin":          GatewayAdmin(r),
+			"platform":               "go", "uptime": int(time.Since(startedAt).Seconds())})
+	})
+
+	// 配置损坏恢复：不要求登录（配置损坏后管理员凭据也随默认配置丢失），
+	// 但只允许飞牛网关管理员或本机回环调用，避免局域网任意用户覆盖配置。
+	mux.HandleFunc("/api/config/restore-corrupt", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			WriteErr(w, 405, "只支持 POST")
+			return
+		}
+		if !GatewayAdmin(r) && !LoopbackClient(r) {
+			WriteErr(w, http.StatusForbidden, "只允许飞牛网关管理员或 NAS 本机恢复配置")
+			return
+		}
+		if !store.ConfigCorrupt() {
+			WriteErr(w, 409, "配置当前不处于损坏状态，无需恢复")
+			return
+		}
+		source := r.URL.Query().Get("source")
+		restored, err := store.RestoreConfigBackup(source)
+		if err != nil {
+			WriteErr(w, 400, err.Error())
+			return
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "restored_from": restored})
+	})
+
+	mux.HandleFunc("/api/update", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		force := r.URL.Query().Get("force") == "1"
+		info := CheckUpdate(force)
+		WriteJSON(w, 200, info)
+	}))
+
+	mux.HandleFunc("/api/login", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			http.Redirect(w, r, "/login.html", http.StatusFound)
+			return
+		}
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		user := strings.TrimSpace(core.Str(body["username"]))
+		pass := core.Str(body["password"])
+		if msg := CredentialLengthError(user, pass); msg != "" {
+			WriteErr(w, http.StatusBadRequest, msg)
+			return
+		}
+		// 账号+IP 与独立 IP 两层计数：攻击者不断更换账号也不能绕过来源限流。
+		ip := ClientIP(r)
+		key := ip + "|" + strings.ToLower(user)
+		if wait, locked := LoginPeerLocked(ip); locked {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
+			WriteErr(w, http.StatusTooManyRequests,
+				fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", int(wait.Seconds())))
+			return
+		}
+		if wait, locked := LoginLocked(key); locked {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
+			WriteErr(w, http.StatusTooManyRequests,
+				fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", int(wait.Seconds())))
+			return
+		}
+		cfg := store.LoadConfig()
+		curUser, has := store.AuthOf(cfg)
+		if !has {
+			// 配置损坏时内存里是默认配置，管理员凭据看起来“丢失”。此时如果
+			// 继续首设，会把损坏文件的可恢复内容彻底覆盖，必须等显式恢复。
+			if store.ConfigCorrupt() {
+				WriteErr(w, 409, "配置文件损坏，已停止首次设置；请先从 .corrupt 备份或有效快照恢复配置")
+				return
+			}
+			// 首次设置：局域网直连必须带数据目录 setup-code.txt 里的一次性
+			// 设置码，否则同网段任何人都能在主人打开页面之前抢注管理员
+			// （AUTH-01）。只有飞牛网关管理员和本机回环免码；普通网关用户
+			// 即使能打开图标，也不能抢注管理员。
+			exempt := GatewayAdmin(r) || LoopbackClient(r)
+			if !exempt && !store.SetupCodeOK(core.Str(body["setup_code"])) {
+				LoginFail(key)
+				LoginPeerFail(ip)
+				WriteErr(w, http.StatusForbidden,
+					"设置码不正确：请查看应用数据目录下的 setup-code.txt（仅本机可读，设置成功后自动删除）")
+				return
+			}
+			// 接受 username + password + 可选的 music_dirs + listen_port。
+			if msg := PasswordPolicyError(pass); msg != "" {
+				WriteErr(w, 400, msg)
+				return
+			}
+			wantUser := user
+			if wantUser == "" {
+				wantUser = "admin"
+			}
+			// 原子写入：锁内重读配置、确认还没密码、写入账号密码。
+			firstSetupMu.Lock()
+			cfg2 := store.LoadConfig()
+			if _, has2 := store.AuthOf(cfg2); has2 {
+				firstSetupMu.Unlock()
+				WriteErr(w, 409, "已完成首次设置，请直接登录")
+				return
+			}
+			cfg2["username"] = wantUser
+			cfg2["must_change_password"] = false
+			store.SetPassword(cfg2, pass)
+			// 可选：音乐目录
+			if v, ok := body["music_dirs"]; ok {
+				var dirs []interface{}
+				for _, p := range core.ParseStringList(v) {
+					p = strings.TrimSpace(p)
+					if p != "" && store.ValidMusicDir(p) {
+						dirs = append(dirs, filepath.Clean(p))
+					}
+				}
+				if len(dirs) > 0 {
+					cfg2["music_dirs"] = dirs
+				}
+			}
+			if err := store.SaveConfig(cfg2); err != nil {
+				firstSetupMu.Unlock()
+				WriteErr(w, 500, "保存配置失败："+err.Error())
+				return
+			}
+			// 设置码是一次性的：落盘成功后再删除，避免保存失败把主人锁在门外。
+			store.RemoveSetupCodeFile()
+			store.RemoveInitialPasswordFile()
+			firstSetupMu.Unlock()
+			// 可选：监听端口（写到 port 文件，重启后生效）
+			if v, ok := body["listen_port"]; ok {
+				port := int(core.NumOr(v, 0))
+				if port >= 1 && port <= 65535 {
+					_ = os.WriteFile(filepath.Join(store.DataDir(), "port"), []byte(core.Str(port)), 0o600)
+				}
+			}
+			user = wantUser
+		} else {
+			// 无论用户名是否正确都先跑完整的 KDF，避免「用户名错时短路、
+			// 不计算哈希」产生的响应耗时差被用来枚举管理员账号。
+			passOK := store.PasswordOK(cfg, pass)
+			if user != curUser || !passOK {
+				LoginFail(key)
+				LoginPeerFail(ip)
+				WriteErr(w, 401, "账号或密码不正确")
+				return
+			}
+		}
+		loginOK(key)
+		loginPeerOK(ip)
+		// 老配置是明文，或仍用早期 iter-sha256：登录成功后顺手升级成标准
+		// PBKDF2-HMAC-SHA256（走锁内读-改-写）。
+		if store.PasswordHashNeedsUpgrade(cfg) {
+			_ = store.UpdateConfig(func(c core.Obj) error {
+				c["username"] = curUser
+				store.SetPassword(c, pass)
+				delete(c, "access_token")
+				return nil
+			})
+		}
+		// 网关模式靠 X-Trim-Userid 鉴权，不需要会话 Cookie；若签发 Path=/
+		// 的 Cookie，令牌会被发往同一 NAS 主机上的其它应用，存在泄露风险。
+		isGateway, _ := r.Context().Value(gatewayCtxKey{}).(bool)
+		if !isGateway {
+			tok := NewSessionToken()
+			now := time.Now()
+			sessMu.Lock()
+			pruneSessionsLocked(now)
+			trimSessionsLocked()
+			sessions[tok] = session{User: user, Expire: now.Add(SessionMaxAge), LastSeen: now}
+			sessMu.Unlock()
+			setCookie(w, r, "ld_sess", tok, int(SessionMaxAge.Seconds()))
+		}
+		WriteJSON(w, 200, core.Obj{
+			"ok":                   true,
+			"message":              "已登录",
+			"must_change_password": store.MustChangePassword(cfg),
+		})
+	})
+
+	mux.HandleFunc("/api/logout", func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie("ld_sess"); err == nil {
+			sessMu.Lock()
+			delete(sessions, c.Value)
+			sessMu.Unlock()
+		}
+		// 与登录对称：网关模式没有签发 Cookie，也就不发清除 Cookie。
+		isGateway, _ := r.Context().Value(gatewayCtxKey{}).(bool)
+		if !isGateway {
+			setCookie(w, r, "ld_sess", "", -1)
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true})
+	})
+
+	mux.HandleFunc("/api/password", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		user := strings.TrimSpace(core.Str(body["username"]))
+		pass := core.Str(body["password"])
+		cfg := store.LoadConfig()
+		curUser, hasAuth := store.AuthOf(cfg)
+		mustChange := store.MustChangePassword(cfg)
+		curPass := ""
+		// 已设置管理员凭据时，改账号或改密码必须额外提供当前密码（AUTH-02）：
+		// 仅凭一个有效会话不应直接升级为账号接管。
+		if hasAuth {
+			curPass = core.Str(body["current_password"])
+			if curPass == "" {
+				WriteErr(w, http.StatusForbidden, "请输入当前密码")
+				return
+			}
+			if !store.PasswordOK(cfg, curPass) {
+				WriteErr(w, http.StatusForbidden, "当前密码不正确")
+				return
+			}
+		}
+		if user == "" {
+			user = curUser
+		}
+		if mustChange && user != curUser {
+			WriteErr(w, http.StatusBadRequest, "首次使用只能修改密码，不能同时修改账号")
+			return
+		}
+		if msg := CredentialLengthError(user, pass); msg != "" {
+			WriteErr(w, 400, msg)
+			return
+		}
+		if pass != "" {
+			if msg := PasswordPolicyError(pass); msg != "" {
+				WriteErr(w, 400, msg)
+				return
+			}
+		}
+		if mustChange && pass == "" {
+			WriteErr(w, 400, "首次使用必须修改初始密码")
+			return
+		}
+		if mustChange && pass == curPass {
+			WriteErr(w, 400, "新密码不能与初始密码相同")
+			return
+		}
+		if pass == "" && user == curUser {
+			WriteErr(w, 400, "没有要修改的内容")
+			return
+		}
+		if err := store.UpdateConfig(func(c core.Obj) error {
+			c["username"] = user
+			if pass != "" {
+				store.SetPassword(c, pass)
+				if mustChange {
+					c["must_change_password"] = false
+				}
+			}
+			return nil
+		}); err != nil {
+			WriteErr(w, 500, "保存失败")
+			return
+		}
+		if pass != "" {
+			// 初始密码一经修改就作废，不再保留明文文件。
+			store.RemoveInitialPasswordFile()
+		}
+		if !mustChange {
+			sessMu.Lock()
+			sessions = map[string]session{}
+			sessMu.Unlock()
+		}
+		msg := "已保存，请用新账号密码重新登录"
+		if mustChange {
+			msg = "初始密码已修改，正在进入主界面"
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "username": user,
+			"must_change_password": false, "message": msg})
+	}))
+
+	mux.HandleFunc("/api/config", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			cfg := store.LoadConfig()
+			if GatewayViewer(r) {
+				WriteJSON(w, 200, ConfigForViewer(cfg))
+			} else {
+				WriteJSON(w, 200, ConfigForClient(cfg))
+			}
+			return
+		}
+		// 只开放 GET / POST：此前 PUT / DELETE / PATCH 也会落进保存分支写配置。
+		if r.Method != "POST" {
+			WriteErr(w, 405, "只支持 GET / POST")
+			return
+		}
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		if v, ok := body["music_dirs"]; ok {
+			// 只校验新增/改动的目录：NAS 挂载或存储池临时离线时，已保存的目录
+			// 允许保留，否则用户连 SMTP / 企业微信通知设置都改不了。离线目录
+			// 会在扫描阶段由 BadRoots 拦截，不会导致半份扫描覆盖整库。
+			oldDirs := map[string]bool{}
+			for _, p := range core.ParseStringList(store.LoadConfig()["music_dirs"]) {
+				oldDirs[filepath.Clean(strings.TrimSpace(p))] = true
+			}
+			for _, p := range core.ParseStringList(v) {
+				p = strings.TrimSpace(p)
+				if oldDirs[filepath.Clean(p)] {
+					continue
+				}
+				if !store.ValidMusicDir(p) {
+					WriteErr(w, 400, "音乐目录不存在或不是绝对路径："+p)
+					return
+				}
+			}
+		}
+		patch := store.SanitizeConfigPatch(body)
+		// 监听端口单独处理：写到 DataDir()/port 文件（fnOS 启动脚本从这里读），
+		// 不存 config.json——端口属于部署层配置，不该混进应用配置。
+		portChanged := false
+		if v, ok := body["listen_port"]; ok {
+			port := int(core.NumOr(v, 0))
+			if port < 1 || port > 65535 {
+				WriteErr(w, 400, "端口范围 1-65535")
+				return
+			}
+			portFile := filepath.Join(store.DataDir(), "port")
+			if err := os.WriteFile(portFile, []byte(core.Str(port)), 0o600); err != nil {
+				WriteErr(w, 500, "端口写入失败："+err.Error())
+				return
+			}
+			portChanged = true
+		}
+		if len(patch) == 0 && !portChanged {
+			WriteErr(w, 400, "没有可保存的设置")
+			return
+		}
+		// 锁内完成「读旧配置 → 合并补丁 → 保存」，避免并发写互相覆盖。
+		// 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
+		// 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
+		aliasesChanged := false
+		if err := store.UpdateConfig(func(cfg core.Obj) error {
+			if v, ok := patch["artist_aliases"]; ok {
+				aliasesChanged = !SameStringList(v, cfg["artist_aliases"])
+			}
+			store.MergeObj(cfg, patch)
+			return nil
+		}); err != nil {
+			WriteErr(w, 500, "保存失败")
+			return
+		}
+		scan.InvalidateRenameAudioCache()
+		// artist_aliases 存在 config.json 里、不经过曲库版本号；真的改了才让
+		// 聚合视图缓存失效，否则歌手合并结果最长 5 分钟都不会刷新。
+		if aliasesChanged {
+			scan.LibraryCache.Reset()
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "config": ConfigForClient(store.LoadConfig())})
+	}))
+
+	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			WriteErr(w, 405, "只支持 POST")
+			return
+		}
+		// 联网别名查询最多跑 120 秒，同步接口会被飞牛网关判 504。
+		// 改为后台任务：秒回 job 快照，结果通过 /api/job 的 summary 取回。
+		j := jobs.StartArtistAliases()
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/status", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		var stats core.Obj
+		store.DbRead(func(db core.Obj) {
+			stats = ComputeStats(db)
+		})
+		running, queued := jobs.Default.List()
+		last := jobs.Default.LastDoneSnapshot()
+		// 不再把整份 config 塞进状态接口：里面有 access_token_hash、第三方 Cookie。
+		WriteJSON(w, 200, core.Obj{"stats": stats, "running": running, "queued": queued, "job": last})
+	}))
+
+	mux.HandleFunc("/api/library", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		lib := scan.LibraryCache.Get()
+		if GatewayViewer(r) {
+			lib = libraryForViewer(lib)
+		}
+		WriteJSON(w, 200, lib)
+	}))
+
+	mux.HandleFunc("/api/tracks", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		tracks := jobs.TrackList()
+		viewer := GatewayViewer(r)
+		out := make([]interface{}, 0, len(tracks))
+		for _, t := range tracks {
+			if viewer {
+				t = trackForViewer(t)
+			}
+			out = append(out, t)
+		}
+		WriteJSON(w, 200, core.Obj{"tracks": out})
+	}))
+
+	mux.HandleFunc("/api/track", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		rec := jobs.TrackByID(id)
+		if rec == nil {
+			WriteErr(w, 404, "曲目不存在")
+			return
+		}
+		if GatewayViewer(r) {
+			rec = trackForViewer(rec)
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "track": rec})
+	}))
+
+	mux.HandleFunc("/api/job", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		j := jobs.Default.Get(id)
+		if j == nil {
+			WriteErr(w, 404, "任务不存在")
+			return
+		}
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/jobs", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		running, queued := jobs.Default.List()
+		WriteJSON(w, 200, core.Obj{"running": running, "queued": queued})
+	}))
+
+	mux.HandleFunc("/api/job/retry", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		j, err := jobs.RetryFailedJob(core.Str(body["id"]))
+		if err != nil {
+			WriteErr(w, 400, err.Error())
+			return
+		}
+		auditDetail(r, "重试失败项", j.ID, j.Title)
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/audit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			WriteErr(w, 405, "只支持 GET")
+			return
+		}
+		limit := int(core.NumOr(r.URL.Query().Get("limit"), 100))
+		if limit < 1 || limit > 500 {
+			limit = 100
+		}
+		WriteJSON(w, 200, core.Obj{"items": store.ListAudit(limit)})
+	}))
+
+	mux.HandleFunc("/api/job/cancel", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		j := jobs.Default.Get(core.Str(body["id"]))
+		if j == nil {
+			WriteErr(w, 404, "任务不存在")
+			return
+		}
+		if j.RequestCancel() {
+			WriteJSON(w, 200, core.Obj{"ok": true, "message": "已请求取消，当前这一步做完就停"})
+		} else {
+			WriteJSON(w, 200, core.Obj{"ok": false, "message": "任务已经结束"})
+		}
+	}))
+
+	mux.HandleFunc("/api/scan", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		full, _ := body["full"].(bool)
+		if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil {
+			WriteErr(w, 409, "已有扫描任务在进行，等它完成后再扫")
+			return
+		}
+		j := jobs.StartScan(store.LoadDBShared(), full, "扫描曲库", core.Str(body["bi"]))
+		if j == nil {
+			WriteErr(w, 409, "已有扫描任务在进行，等它完成后再扫")
+			return
+		}
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/preview/rename", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			WriteErr(w, http.StatusMethodNotAllowed, "只支持 POST")
+			return
+		}
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		res, errMsg := jobs.PreviewRename(body)
+		if errMsg != "" {
+			WriteErr(w, 400, errMsg)
+			return
+		}
+		WriteJSON(w, 200, res)
+	}))
+
+	mux.HandleFunc("/api/fix", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		title := core.Str(body["title"])
+		if title == "" {
+			title = "修复歌词"
+		}
+		j := jobs.StartFix(body, title)
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/download", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		title := core.Str(body["title"])
+		if title == "" {
+			title = "匹配歌词"
+		}
+		j := jobs.StartDownload(body, title)
+		if j == nil {
+			WriteErr(w, 409, "已有下载任务在进行，请等待完成后再试")
+			return
+		}
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/verify", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		j := jobs.StartVerify(body, "核对歌词内容")
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/fix/quick", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		j := jobs.StartQuickFix(body)
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/auto", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		title := core.Str(body["title"])
+		if title == "" {
+			title = "全自动整理"
+		}
+		if jobs.AutoScrapeBusy.Load() {
+			WriteJSON(w, 409, core.Obj{"error": "自动刮削正在运行，请稍后再试"})
+			return
+		}
+		j := jobs.StartAuto(body, title)
+		if j == nil {
+			WriteJSON(w, 409, core.Obj{"error": "已有扫描或全自动任务在运行"})
+			return
+		}
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/auto-scrape", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			WriteJSON(w, 200, jobs.AutoScrapeSnapshot())
+			return
+		case http.MethodPost:
+			// 继续走下面的触发逻辑。
+		default:
+			w.Header().Set("Allow", "GET, POST")
+			WriteErr(w, http.StatusMethodNotAllowed, "该接口只支持 GET / POST")
+			return
+		}
+		// 「立即检查新增/变更」是远程挂载/网盘没有 inotify 时的人工补漏入口，
+		// 不应被自动刮削总开关挡住；是否自动处理仍由 RunAutoScrapeCycle 内部
+		// 的下载/修复选项决定。
+		if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil || jobs.Default.ActiveByKind("download") != nil {
+			WriteErr(w, 409, "已有扫描、自动或下载任务在运行")
+			return
+		}
+		if !jobs.AutoScrapeBusy.CompareAndSwap(false, true) {
+			WriteErr(w, 409, "已有扫描、自动或下载任务在运行")
+			return
+		}
+		go func() {
+			defer func() { jobs.AutoScrapeBusy.Store(false) }()
+			jobs.RunAutoScrapeCycle()
+		}()
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": "已开始检查新增/变更曲目"})
+	}))
+
+	mux.HandleFunc("/api/notify/test", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		cfg := store.LoadConfig()
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		// 允许用当前表单里的值直接测试，不必先保存；凭据留空仍沿用已保存的值
+		// （sanitizeConfigPatch 现在不会把空的只写字段放进 patch）。
+		if raw, ok := body["notify"].(core.Obj); ok && len(raw) > 0 {
+			patch := store.SanitizeConfigPatch(core.Obj{"notify": raw})
+			cfg = store.MergeObj(cfg, patch)
+		}
+		// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
+		WriteJSON(w, 200, notify.SendNotifyTest(cfg, core.Str(body["channel"])))
+	}))
+
+	mux.HandleFunc("/api/candidates", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		// 多源检索 + 逐条拉正文耗时长，改为后台任务：接口秒回 job 快照，
+		// 结果通过 /api/job 的 summary 返回，避免飞牛网关超时（504）。
+		req := core.Obj{"track_id": q.Get("track_id")}
+		for _, k := range []string{"title", "artist", "album"} {
+			if v := q.Get(k); v != "" {
+				req[k] = v
+			}
+		}
+		j := jobs.StartCandidates(req, "检索歌词候选")
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/candidates/save", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		id := core.Str(body["track_id"])
+		rec := jobs.TrackByID(id)
+		if rec == nil {
+			WriteErr(w, 404, "曲目不存在")
+			return
+		}
+		base := core.CopyObj(rec)
+		if !jobs.TrackLrcPathOK(rec) {
+			WriteErr(w, 403, "曲目音频或歌词路径不在音乐目录内，已拒绝写入")
+			return
+		}
+		choice, _ := body["choice"].(core.Obj)
+		dryRun := false
+		if b, ok := body["dry_run"].(bool); ok {
+			dryRun = b
+		}
+		src := core.Str(choice["source"])
+		cid := core.Str(choice["id"])
+		cfg := store.LoadConfig()
+		lyricOpt := core.LyricOptionsFromReq(body)
+		cfg["bi"] = lyricOpt.Bi
+		var hit *core.Candidate
+		if text := core.Str(choice["text"]); text != "" {
+			// 前端已带回选中候选的完整正文：不再检索第二次（平台限流时原实现会 404 / 任务失败）
+			hit = &core.Candidate{Source: src, ID: cid, Text: text}
+		} else {
+			cands := provider.SearchAll(rec, cfg, 5)
+			for i := range cands {
+				if cands[i].Source == src && cands[i].ID == cid {
+					hit = &cands[i]
+					break
+				}
+			}
+			if hit == nil {
+				for i := range cands {
+					if cands[i].Source == src && core.Str(choice["title"]) != "" && cands[i].Title == core.Str(choice["title"]) {
+						hit = &cands[i]
+						break
+					}
+				}
+			}
+		}
+		if hit == nil {
+			WriteErr(w, 404, "这份候选已经失效，请重新检索")
+			return
+		}
+		j := jobs.NewJob("写入歌词", "save")
+		// 单曲写入只有一步：显式给 total，避免前端进度条长期为 0%。
+		j.SetTotal(1)
+		hitCopy := *hit
+		jobs.Default.Submit(j, func(j *jobs.Job) {
+			path, lines, err := fix.SaveLyricWithOptions(rec, hitCopy.Text, dryRun, lyricOpt)
+			if err != nil {
+				// 与 1.8.38 Python 版一致：候选只有说明文字、没有时间轴时，不报任务失败，
+				// 按纯音乐处理（标记 + 写占位歌词），避免用户点“使用这份歌词”只看到失败。
+				if !core.ParseText(hitCopy.Text).HasTimeline && strings.Contains(err.Error(), "没有时间轴") {
+					_, msg := fix.SetFlag(rec, "instrumental", true, dryRun)
+					if !dryRun {
+						fresh := jobs.RecheckTrack(rec, core.Str(rec["lrc_path"]), cfg)
+						if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
+							j.Logf("error", "占位歌词已写入，但曲库保存失败："+err.Error())
+							j.SetSummary(core.Obj{"error": "占位歌词已写入，但曲库保存失败"})
+							j.SetStatus("error")
+							return
+						}
+					}
+					j.Logf("warn", fmt.Sprintf("%s：%s", core.Str(rec["name"]), msg))
+					j.SetSummary(core.Obj{"applied": []interface{}{core.Obj{"id": id, "name": core.Str(rec["name"]),
+						"details": "候选没有时间轴，已按纯音乐处理"}}})
+					j.Tick(1, "")
+					j.SetStage("完成", "候选没有时间轴，已按纯音乐处理")
+					j.SetStatus("done")
+					return
+				}
+				j.Logf("error", err.Error())
+				j.SetStatus("error")
+				return
+			}
+			j.Logf("info", fmt.Sprintf("%s：%s 写入 %d 行", core.Str(rec["name"]), hitCopy.Source, lines))
+			if !dryRun {
+				rec["lrc_path"] = path
+				rec["lrc_name"] = filepath.Base(path)
+				fresh := jobs.RecheckTrack(rec, path, cfg)
+				if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
+					j.Logf("error", "歌词文件已写入，但曲库保存失败："+err.Error())
+					j.SetSummary(core.Obj{"error": "歌词文件已写入，但曲库保存失败"})
+					j.SetStatus("error")
+					return
+				}
+			}
+			j.SetSummary(core.Obj{"applied": []interface{}{core.Obj{"id": id, "name": core.Str(rec["name"]),
+				"details": fmt.Sprintf("%s → %d 行", hitCopy.Source, lines)}}})
+			j.Tick(1, "")
+			j.SetStage("完成", fmt.Sprintf("已写入 %d 行", lines))
+			j.SetStatus("done")
+		})
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/preview", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("track_id")
+		rec := jobs.TrackByID(id)
+		if rec == nil {
+			WriteErr(w, 404, "曲目不存在")
+			return
+		}
+		if !jobs.TrackLrcPathOK(rec) {
+			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			return
+		}
+		text, enc, needs := "", "", false
+		if p := core.Str(rec["lrc_path"]); p != "" {
+			if raw, err := os.ReadFile(p); err == nil { // #nosec G304 G703 -- 上面已用 TrackLrcPathOK 校验路径在授权音乐目录内
+				info := core.DetectEncoding(raw)
+				text, enc, needs = info.Text, info.Encoding, info.NeedsConvert
+			}
+		}
+		WriteJSON(w, 200, core.Obj{"track": core.Obj{"name": core.Str(rec["name"]), "title": core.Str(rec["title"])},
+			"lrc": text, "lrc_info": core.Obj{"encoding": enc, "needs_convert": needs}})
+	}))
+
+	mux.HandleFunc("/api/lrc/edit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("track_id")
+		rec := jobs.TrackByID(id)
+		if rec == nil {
+			WriteErr(w, 404, "曲目不存在")
+			return
+		}
+		if !jobs.TrackLrcPathOK(rec) {
+			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			return
+		}
+		path := core.Str(rec["lrc_path"])
+		text := ""
+		info := core.Obj{"encoding": "", "needs_convert": false}
+		if path != "" {
+			if raw, err := os.ReadFile(path); err == nil { // #nosec G304 G703 -- 入库路径由 TrackLrcPathOK 校验在授权音乐目录内
+				di := core.DetectEncoding(raw)
+				text = di.Text
+				info = core.Obj{"encoding": di.Encoding, "needs_convert": di.NeedsConvert}
+			}
+		}
+		badLines := 0
+		var samples []interface{}
+		for i, ln := range strings.Split(text, "\n") {
+			if strings.ContainsRune(ln, '\ufffd') {
+				badLines++
+				if len(samples) < 20 {
+					samples = append(samples, core.Obj{"line": i + 1, "text": ln})
+				}
+			}
+		}
+		lines := len(core.ParseText(text).Entries)
+		resp := core.Obj{"track": core.Obj{"name": core.Str(rec["name"])}, "text": text, "path": path,
+			"lrc_info": info, "stats": core.Obj{"lines": lines, "bad_lines": badLines, "bad_samples": samples}}
+		if GatewayViewer(r) {
+			delete(resp, "path")
+		}
+		WriteJSON(w, 200, resp)
+	}))
+
+	mux.HandleFunc("/api/lrc/save", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		id := core.Str(body["id"])
+		text := core.Str(body["text"])
+		dryRun := true
+		if b, ok := body["dry_run"].(bool); ok {
+			dryRun = b
+		}
+		rec := jobs.TrackByID(id)
+		if rec == nil {
+			WriteErr(w, 404, "曲目不存在")
+			return
+		}
+		base := core.CopyObj(rec)
+		if !jobs.TrackLrcPathOK(rec) {
+			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			return
+		}
+		text = core.NormalizeText(text)
+		target := core.Str(rec["lrc_path"])
+		if target == "" {
+			stem := strings.TrimSuffix(filepath.Base(core.Str(rec["path"])), filepath.Ext(core.Str(rec["path"])))
+			target = filepath.Join(filepath.Dir(core.Str(rec["path"])), stem+".lrc")
+		}
+		lines := len(core.ParseText(text).Entries)
+		if !dryRun {
+			// 同一个 .lrc 被两个请求/任务同时保存时会互相覆盖；写盘 + 复检 + 落库
+			// 全程按目标路径串行，和 writeAudioTagsWithCover 用的是同一把路径锁。
+			unlock := store.LockPath(target)
+			defer unlock()
+			if err := fix.WriteTextVerified(target, text); err != nil {
+				WriteErr(w, 500, "写入失败："+err.Error())
+				return
+			}
+			rec["lrc_path"] = target
+			rec["lrc_name"] = filepath.Base(target)
+			rec["edited_at"] = time.Now().Unix()
+			fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
+			fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
+			if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
+				WriteErr(w, 500, "歌词文件已写入，但曲库保存失败："+err.Error())
+				return
+			}
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": "歌词已保存", "lines": lines,
+			"bytes": len([]byte(text)), "path": target})
+	}))
+
+	mux.HandleFunc("/api/lrc/offset", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		offsetValue, ok := body["offset_ms"].(float64)
+		if !ok || offsetValue < -3600000 || offsetValue > 3600000 || offsetValue != float64(int(offsetValue)) {
+			WriteErr(w, 400, "offset_ms 必须是 -3600000 到 3600000 之间的整数")
+			return
+		}
+		rec := jobs.TrackByID(core.Str(body["id"]))
+		if rec == nil {
+			WriteErr(w, 404, "曲目不存在")
+			return
+		}
+		base := core.CopyObj(rec)
+		if !jobs.TrackLrcPathOK(rec) {
+			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			return
+		}
+		target := core.Str(rec["lrc_path"])
+		if target == "" {
+			WriteErr(w, 400, "这首曲目还没有可调整的歌词文件")
+			return
+		}
+		offsetMS := int(offsetValue)
+		unlock := store.LockPath(target)
+		defer unlock()
+		raw, err := os.ReadFile(target) // #nosec G304 G703 -- 前面 TrackLrcPathOK(rec) 已校验歌词路径在授权音乐目录内
+		if err != nil {
+			WriteErr(w, 500, "读取歌词失败："+err.Error())
+			return
+		}
+		text := core.SetLRCOffset(core.DetectEncoding(raw).Text, offsetMS)
+		if err := fix.WriteTextVerified(target, text); err != nil {
+			WriteErr(w, 500, "写入失败："+err.Error())
+			return
+		}
+		rec["edited_at"] = time.Now().Unix()
+		fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
+		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
+		if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
+			WriteErr(w, 500, "歌词文件已写入，但曲库保存失败："+err.Error())
+			return
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": "整体偏移已保存", "offset_ms": offsetMS,
+			"lines": len(core.ParseText(text).Entries), "path": target})
+	}))
+
+	mux.HandleFunc("/api/lyrics", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("track")
+		rec := jobs.TrackByID(id)
+		if rec == nil {
+			WriteErr(w, 404, "曲目不存在")
+			return
+		}
+		// 与 1.8.38 app.py 的 _track_or_err 一致：只允许曲库里的音乐目录内文件
+		if !jobs.TrackLrcPathOK(rec) {
+			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			return
+		}
+		p := core.Str(rec["lrc_path"])
+		text, enc := "", ""
+		if p != "" {
+			if b, err := os.ReadFile(p); err == nil { // #nosec G304 G703 -- p 来自已入库 rec，上面已校验音乐目录边界
+				di := core.DetectEncoding(b)
+				text, enc = di.Text, di.Encoding
+			}
+		}
+		parsed := core.ParseText(text)
+		var plain []interface{}
+		for _, e := range parsed.Entries {
+			plain = append(plain, core.Obj{"t": e.Start, "text": e.Text})
+		}
+		// 双语交错：同一时间戳的两行并成一条（英文在上、中文在下）
+		merged := MergeSameTimeForPlay(parsed.Entries)
+		lines := merged
+		meta := core.Obj{}
+		for k, v := range parsed.Meta {
+			meta[k] = v
+		}
+		audio := probeStream(core.Str(rec["path"]))
+		play := core.Obj{"sample_rate": audio["sample_rate"], "bits": audio["bits"],
+			"channels": audio["channels"], "fix": false, "transcode": false}
+		isFlac := strings.EqualFold(filepath.Ext(core.Str(rec["path"])), ".flac")
+		if isFlac && FlacBadPicture(core.Str(rec["path"])) {
+			play["fix"] = true
+		}
+		isDSD := strings.EqualFold(filepath.Ext(core.Str(rec["path"])), ".dsf") ||
+			strings.EqualFold(filepath.Ext(core.Str(rec["path"])), ".dff")
+		if isDSD {
+			play["dsd"] = true
+			if findFFmpeg() == "" {
+				play["ffmpeg_missing"] = true
+			} else {
+				play["transcode"] = true
+			}
+		} else if NeedsTranscode(audio) && findFFmpeg() != "" {
+			play["transcode"] = true
+		}
+		biCount := 0
+		for _, l := range lines {
+			if o, ok := l.(core.Obj); ok && strings.Contains(core.Str(o["text"]), "\n") {
+				biCount++
+			}
+		}
+		rawOut := text
+		if len([]rune(rawOut)) > 3000 {
+			rawOut = string([]rune(rawOut)[:3000])
+		}
+		dur, _ := rec["duration"].(float64)
+		WriteJSON(w, 200, core.Obj{"lines": lines, "plain": plain, "encoding": enc, "raw": rawOut,
+			"bilingual": biCount, "meta": meta, "duration": dur, "play": play,
+			"track": core.Str(rec["name"])})
+	}))
+
+	mux.HandleFunc("/api/audio", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("track")
+		rec := jobs.TrackByID(id)
+		if rec == nil {
+			WriteErr(w, 404, "曲目不存在")
+			return
+		}
+		path := core.Str(rec["path"])
+		conf := store.LoadConfig()
+		if !safeInside(path, core.ParseStringList(conf["music_dirs"])) {
+			WriteErr(w, 403, "曲目路径不在音乐目录内")
+			return
+		}
+		fi, err := os.Stat(path) // #nosec G703 -- 上面 safeInside(path, music_dirs) 已校验授权音乐目录
+		if err != nil || fi.IsDir() {
+			WriteErr(w, 404, "音频文件不存在")
+			return
+		}
+		ServeAudio(w, r, rec, path)
+	}))
+
+	// Diagnostics: 打开 http://NAS:8899/api/diag/cover 看封面管线断在哪一步。
+	mux.HandleFunc("/api/diag/cover", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if GatewayViewer(r) {
+			WriteErr(w, http.StatusForbidden, "只读访客不能使用诊断接口")
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		var tracks []core.Obj
+		store.DbRead(func(db core.Obj) {
+			all := store.DbTracks(db)
+			for _, v := range all {
+				if t, ok := v.(core.Obj); ok {
+					tracks = append(tracks, t)
+				}
+			}
+		})
+		fmt.Fprintf(w, "tracks total: %d\n", len(tracks))
+
+		// Check album_dir field
+		noDir := 0
+		hasDir := 0
+		hasEmbeddedPath := 0
+		hasOldEmbedded := 0
+		for _, t := range tracks {
+			if core.Str(t["album_dir"]) != "" {
+				hasDir++
+			} else {
+				noDir++
+			}
+			if core.Str(t["cover_embedded_path"]) != "" {
+				hasEmbeddedPath++
+			}
+			if v, ok := t["cover_embedded"]; ok {
+				switch v.(type) {
+				case string:
+					hasOldEmbedded++
+				case []byte, []interface{}:
+					hasOldEmbedded++
+				}
+			}
+		}
+		fmt.Fprintf(w, "with album_dir: %d  (empty: %d)\n", hasDir, noDir)
+		fmt.Fprintf(w, "with cover_embedded_path: %d\n", hasEmbeddedPath)
+		fmt.Fprintf(w, "with old cover_embedded: %d\n", hasOldEmbedded)
+
+		// Group by album, print first 15
+		byAlbum := map[string][]core.Obj{}
+		for _, t := range tracks {
+			aid := core.Str(t["album_id"])
+			if aid != "" {
+				byAlbum[aid] = append(byAlbum[aid], t)
+			}
+		}
+		fmt.Fprintf(w, "unique albums: %d\n\n", len(byAlbum))
+
+		n := 0
+		for aid, ts := range byAlbum {
+			if n >= 15 {
+				break
+			}
+			first := ts[0]
+			dir := core.Str(first["album_dir"])
+			single, _ := first["is_single"].(bool)
+			if !single && len(ts) == 1 && strings.TrimSpace(core.Str(first["album_artist_tag"])) == "" {
+				single = true
+			}
+			top := !single
+			var findCv, embCv, finalCv string
+			if dir == "" {
+				findCv = "(album_dir empty)"
+			} else {
+				findCv = scan.FindCover(dir, top)
+				if findCv == "" {
+					findCv = "(not found)"
+				}
+			}
+			embCv = scan.CoverFromEmbedded(ts)
+			if embCv == "" {
+				embCv = "(not found)"
+			}
+			finalCv = scan.CoverURL(aid, dir, top, ts)
+			if finalCv == "" {
+				finalCv = "(EMPTY — 这就是问题！)"
+			}
+			// ID 通常是 hash，但诊断接口要对任何数据都安全：短 ID/非 ASCII 时
+			// 直接切片会 panic 或切出半个 UTF-8 字符，用 rune 安全截断。
+			shortID := aid
+			rs := []rune(aid)
+			if len(rs) > 8 {
+				shortID = string(rs[:8])
+			}
+			fmt.Fprintf(w, "ALBUM %s  single=%v top=%v\n", shortID, single, top)
+			fmt.Fprintf(w, "  dir      = %s\n", dir)
+			fmt.Fprintf(w, "  scan.FindCover= %s\n", findCv)
+			fmt.Fprintf(w, "  embedded = %s\n", embCv)
+			fmt.Fprintf(w, "  FINAL    = %s\n\n", finalCv)
+			n++
+		}
+	}))
+
+	mux.HandleFunc("/api/track/cover", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		trackID := r.URL.Query().Get("track_id")
+		if trackID == "" {
+			http.NotFound(w, r)
+			return
+		}
+		var albumID string
+		for _, t := range jobs.TrackList() {
+			if core.Str(t["id"]) != trackID {
+				continue
+			}
+			albumID = core.Str(t["album_id"])
+			if p := core.Str(t["cover_embedded_path"]); p != "" {
+				media.ServeCover(w, r, p)
+				return
+			}
+			break
+		}
+		if albumID == "" {
+			http.NotFound(w, r)
+			return
+		}
+		// 没有这首自己的内嵌封面时，回落到所属专辑封面。
+		lib := scan.LibraryCache.Get()
+		albums, _ := lib["albums"].([]core.Obj)
+		for _, al := range albums {
+			if albumID != "" && core.Str(al["id"]) != albumID {
+				continue
+			}
+			single, _ := al["single"].(bool)
+			if cover := scan.FindCover(core.Str(al["dir"]), !single); cover != "" {
+				media.ServeCover(w, r, cover)
+				return
+			}
+			if cover := scan.CoverEmbeddedForAlbum(al); cover != "" {
+				media.ServeCover(w, r, cover)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+
+	mux.HandleFunc("/api/cover", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		albumID := r.URL.Query().Get("album")
+		lib := scan.LibraryCache.Get()
+		// 缓存为空 / builder 未注入时 albums 可能是 nil，直接断言会 panic。
+		albums, _ := lib["albums"].([]core.Obj)
+		for _, al := range albums {
+			if core.Str(al["id"]) == albumID {
+				single, _ := al["single"].(bool)
+				if cover := scan.FindCover(core.Str(al["dir"]), !single); cover != "" {
+					media.ServeCover(w, r, cover)
+					return
+				}
+				// 目录里找不到封面，兜底从音频文件内嵌封面读取。
+				if cover := scan.CoverEmbeddedForAlbum(al); cover != "" {
+					media.ServeCover(w, r, cover)
+					return
+				}
+			}
+		}
+		http.NotFound(w, r)
+	}))
+
+	mux.HandleFunc("/api/report", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		rows := [][]string{{"曲目", "专辑", "状态", "问题", "详情", "歌词路径"}}
+		lib := scan.LibraryCache.Get()
+		// 缓存为空 / builder 未注入时 albums 可能是 nil，直接断言会 panic。
+		albums, _ := lib["albums"].([]core.Obj)
+		for _, al := range albums {
+			tracks, _ := al["tracks"].([]interface{})
+			for _, tv := range tracks {
+				t, ok := tv.(core.Obj)
+				if !ok {
+					continue
+				}
+				var codes, details []string
+				if iss, ok := t["issues"].([]interface{}); ok {
+					for _, iv := range iss {
+						if i, ok := iv.(core.Obj); ok {
+							codes = append(codes, core.Str(i["label"]))
+							details = append(details, core.Str(i["detail"]))
+						}
+					}
+				}
+				rows = append(rows, []string{core.Str(t["name"]), core.Str(al["name"]), core.Str(t["status"]),
+					strings.Join(codes, " / "), strings.Join(details, "；"), core.Str(t["lrc_name"])})
+			}
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", "attachment; filename=MusicLibDoc-report.csv")
+		_, _ = w.Write([]byte("\xEF\xBB\xBF"))
+		for _, r := range rows {
+			for i := range r {
+				r[i] = CSVCell(r[i])
+			}
+			_, _ = w.Write([]byte(strings.Join(r, ",") + "\n"))
+		}
+	}))
+
+	mux.HandleFunc("/api/logs", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		b, err := os.ReadFile(store.LogFile())
+		if err != nil {
+			WriteJSON(w, 200, core.Obj{"text": ""})
+			return
+		}
+		lines := strings.Split(string(b), "\n")
+		if len(lines) > 400 {
+			lines = lines[len(lines)-400:]
+		}
+		WriteJSON(w, 200, core.Obj{"text": strings.Join(lines, "\n")})
+	}))
+
+	mux.HandleFunc("/api/cache", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		files, size := PlayCacheStats()
+		WriteJSON(w, 200, core.Obj{"files": files, "bytes": size, "dir": "playcache"})
+	}))
+
+	mux.HandleFunc("/api/cache/clear", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			WriteJSON(w, 405, core.Obj{"error": "只支持 POST"})
+			return
+		}
+		files, size, failed := ClearPlayCache()
+		msg := fmt.Sprintf("已清理 %d 个试听缓存文件，释放 %s", files, humanBytes(size))
+		if len(failed) > 0 {
+			msg += fmt.Sprintf("；%d 个文件删除失败", len(failed))
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "files": files, "bytes": size, "failed": failed, "message": msg})
+	}))
+
+	mux.HandleFunc("/api/sources", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		cfg := store.LoadConfig()
+		src := core.Obj{}
+		for _, name := range []string{"lrclib", "netease", "qq"} {
+			state := "unknown"
+			msg := ""
+			if provider.ProviderOn(cfg, name) {
+				if name == "lrclib" {
+					if lr, ok := cfg["lrclib"].(core.Obj); ok && core.Str(lr["contact"]) == "" {
+						state, msg = "warn", "LRCLIB 对匿名客户端限流较严，建议在「歌词选项」填联系邮箱；遇到 429 或提示受限时尤其需要"
+					} else {
+						state = "ok"
+					}
+				} else {
+					state = "ok"
+				}
+			} else {
+				state, msg = "warn", "已在设置里关闭"
+			}
+			label := map[string]string{"lrclib": "LRCLIB", "netease": "网易云", "qq": "QQ音乐"}[name]
+			src[name] = core.Obj{"state": state, "message": msg, "ts": time.Now().Unix(), "label": label}
+		}
+		out := core.Obj{"sources": src}
+		if r.URL.Query().Get("probe") == "1" {
+			sample := core.Obj{"netease": 0, "qq": 0, "qq_lyric": false}
+			probeTrack := core.Obj{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
+			if c := provider.SearchNetease(cfg, probeTrack, 8); len(c) > 0 {
+				sample["netease"] = len(c)
+			}
+			if c := provider.SearchQQ(cfg, probeTrack, 8); len(c) > 0 {
+				sample["qq"] = len(c)
+				if lyric := provider.QqLyric(cfg, c[0].ID); strings.TrimSpace(lyric) != "" {
+					sample["qq_lyric"] = true
+				}
+			}
+			out["sample"] = sample
+		}
+		WriteJSON(w, 200, out)
+	}))
+
+	mux.HandleFunc("/api/cookie/check", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			WriteErr(w, 405, "只支持 POST")
+			return
+		}
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		cfg := store.LoadConfig()
+		netCookie := provider.ProviderCookie(cfg, "netease")
+		qqCookie := provider.ProviderCookie(cfg, "qq")
+		// 只有显式粘贴了新 Cookie 才覆盖；空串表示「沿用已保存的 Cookie」。
+		// 保存后前端输入框出于安全不回显明文，若把空串当成覆盖值，重新打开
+		// 设置页的自动检测就会误报「未填写」，让人以为 Cookie 没保存上。
+		if v, ok := body["netease"]; ok {
+			if s := strings.TrimSpace(core.Str(v)); s != "" {
+				netCookie = s
+			}
+		}
+		if v, ok := body["qq"]; ok {
+			if s := strings.TrimSpace(core.Str(v)); s != "" {
+				qqCookie = s
+			}
+		}
+		netState, netMsg := provider.NeteaseCookieHealth(cfg, netCookie)
+		qqState, qqMsg := provider.QqCookieHealth(cfg, qqCookie)
+		now := time.Now().Unix()
+		WriteJSON(w, 200, core.Obj{
+			"netease": core.Obj{"state": netState, "message": netMsg, "ts": now},
+			"qq":      core.Obj{"state": qqState, "message": qqMsg, "ts": now},
+		})
+	}))
+
+	mux.HandleFunc("/api/netprobe", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		hosts := []string{"lrclib.net:443", "music.163.com:443", "u.y.qq.com:443"}
+		var rows []interface{}
+		okCount := 0
+		for _, h := range hosts {
+			start := time.Now()
+			conn, err := net.DialTimeout("tcp", h, 4*time.Second)
+			ms := time.Since(start).Milliseconds()
+			cell := core.Obj{"ok": err == nil, "ms": ms}
+			if err != nil {
+				cell["err"] = err.Error()
+			} else {
+				okCount++
+				_ = conn.Close() // 探测连接已建立，关闭失败不影响连通性结论
+			}
+			rows = append(rows, core.Obj{"host": h, "ipv4": []interface{}{}, "tcp4": cell,
+				"tls4": cell, "tcp6": nil, "http": cell})
+		}
+		verdict := "三个源都连不上，检查 NAS 的出网 / DNS / 代理设置"
+		if okCount == len(hosts) {
+			verdict = "三个源都能直连，歌词检索应该没问题"
+		} else if okCount > 0 {
+			verdict = fmt.Sprintf("%d/%d 个源可连通，失败的源会在检索时被跳过", okCount, len(hosts))
+		}
+		WriteJSON(w, 200, core.Obj{"rows": rows, "verdict": verdict})
+	}))
+
+	mux.HandleFunc("/api/track/flag", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		id := core.Str(body["id"])
+		rec := jobs.TrackByID(id)
+		if rec == nil {
+			WriteErr(w, 404, "曲目不存在")
+			return
+		}
+		dryRun := false
+		if b, ok := body["dry_run"].(bool); ok {
+			dryRun = b
+		}
+		flag := core.Str(body["flag"])
+		val, _ := body["value"].(bool)
+		// 带读取基线落盘：标记只改 flags/manual 相关字段，后台任务在这期间
+		// 写入的 lrc_path、标签、核对结论不能被整条记录覆盖。
+		base := core.CopyObj(rec)
+		ok, msg := fix.SetFlag(rec, flag, val, dryRun)
+		if !ok {
+			WriteErr(w, 400, msg)
+			return
+		}
+		// 历史脏数据：旧版本可能把清空的 issues 存成 JSON null，这里无论取消还是
+		// 标记都归一成 []，既修复库里的脏数据，也保证返回前端的记录不会让
+		// t.issues.length 抛「Cannot read properties of null」。
+		scan.SetIssues(rec, scan.IssueList(rec))
+		if !dryRun {
+			if err := jobs.SaveTrackBatch([]core.Obj{rec}, []core.Obj{base}); err != nil {
+				WriteErr(w, 500, "标记保存失败："+err.Error())
+				return
+			}
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "track": rec})
+	}))
+
+	mux.HandleFunc("/api/track/flag-batch", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		ids := core.ParseStringList(body["ids"])
+		flag := core.Str(body["flag"])
+		val, _ := body["value"].(bool)
+		dryRun := false
+		if b, ok := body["dry_run"].(bool); ok {
+			dryRun = b
+		}
+		if len(ids) == 0 {
+			WriteErr(w, 400, "未选择曲目")
+			return
+		}
+		switch flag {
+		case "instrumental", "perfect", "notbilingual", "clear":
+		default:
+			WriteErr(w, 400, "不支持的标记："+flag)
+			return
+		}
+		var tracks []interface{} = []interface{}{}
+		var skipped []interface{} = []interface{}{}
+		var updated []core.Obj
+		var updatedBases []core.Obj
+		for _, id := range ids {
+			rec := jobs.TrackByID(id)
+			if rec == nil {
+				skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不存在（可能还没扫描）"})
+				continue
+			}
+			base := core.CopyObj(rec)
+			if flag == "clear" {
+				// 与 1.8.38 批量「取消标记」一致：三种人工标记一起撤销
+				for _, n := range []string{"instrumental", "perfect", "notbilingual"} {
+					fix.SetFlag(rec, n, false, true)
+				}
+				scan.SetIssues(rec, scan.IssueList(rec)) // 归一历史 null issues
+				updated = append(updated, rec)
+				updatedBases = append(updatedBases, base)
+				tracks = append(tracks, rec)
+				continue
+			}
+			if ok, msg := fix.SetFlag(rec, flag, val, dryRun); ok {
+				scan.SetIssues(rec, scan.IssueList(rec)) // 同单曲入口：归一历史 null issues
+				updated = append(updated, rec)
+				updatedBases = append(updatedBases, base)
+				tracks = append(tracks, rec)
+			} else {
+				skipped = append(skipped, core.Obj{"id": id, "name": core.Str(rec["name"]), "reason": msg})
+			}
+		}
+		if len(updated) > 0 && !dryRun {
+			// 一次落盘；带读取基线，避免覆盖并发任务刚写入的其它字段。
+			if err := jobs.SaveTrackBatch(updated, updatedBases); err != nil {
+				WriteErr(w, 500, "标记保存失败："+err.Error())
+				return
+			}
+			scan.LibraryCache.Reset()
+		}
+		label := map[string]string{"perfect": "标记已处理", "instrumental": "标记纯音乐",
+			"notbilingual": "标记非双语", "clear": "取消标记"}[flag]
+		msg := label + fmt.Sprintf(" %d 首", len(tracks))
+		if len(skipped) > 0 {
+			msg += fmt.Sprintf("，跳过 %d 首", len(skipped))
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "tracks": tracks, "skipped": skipped})
+	}))
+
+	mux.HandleFunc("/api/album/versions", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		// 串行搜索多平台并拉专辑详情，改为后台任务避免网关超时（504）。
+		req := core.Obj{"album_id": q.Get("album_id"), "album_name": q.Get("album_name"),
+			"artist": q.Get("artist"), "platforms": q.Get("platforms")}
+		j := jobs.StartAlbumVersions(req, "查询专辑版本")
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/album/download/preview", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		// 逐首检索平台歌词生成差异，曲目多时很慢，改为后台任务避免网关超时（504）。
+		j := jobs.StartAlbumPreview(body, "生成整张专辑预览")
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/album/name", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		albumID := core.Str(body["album_id"])
+		if albumID == "" {
+			WriteErr(w, 400, "缺少 album_id")
+			return
+		}
+		source := core.OrDefault(core.Str(body["source"]), "手动")
+		pid := core.Str(body["album_meta_id"])
+		if pid == "" {
+			pid = core.Str(body["id"])
+		}
+		var songs []interface{}
+		if v, ok := body["songs"].([]interface{}); ok {
+			songs = v
+		}
+		var songsMeta []interface{}
+		if v, ok := body["songs_meta"].([]interface{}); ok {
+			songsMeta = v
+		}
+		tracksTotal := core.NumOr(body["tracks_total"], 0)
+		if pid != "" && len(songs) == 0 {
+			if det := albummeta.AlbumDetailFor(store.LoadConfig(), source, pid); det != nil {
+				songs = core.ToAnySlice(det.Songs)
+				songsMeta = albummeta.SongsMetaAny(det.SongsMeta)
+				if tracksTotal == 0 {
+					tracksTotal = float64(albummeta.OrDefaultInt(det.Size, len(det.Songs)))
+				}
+			}
+		}
+		meta := core.Obj{"name": core.Str(body["name"]), "artist": core.Str(body["artist"]),
+			"year": core.NumOr(body["year"], 0), "source": source, "id": pid,
+			"tracks_total": tracksTotal, "songs": songs, "songs_meta": songsMeta,
+			"score": core.NumOr(body["score"], 100), "title_rate": core.NumOr(body["title_rate"], 0),
+			"version_diff": 0, "checked": time.Now().Unix(),
+			"manual": true, "state": "auto"}
+		if err := albummeta.SaveAlbumMeta(albumID, meta); err != nil {
+			WriteErr(w, 500, "保存专辑信息失败："+err.Error())
+			return
+		}
+		// 默认只记录匹配，不下载。下载必须由前端明确传 download=true，
+		// 并且走差异预览确认，避免“选个版本就整张覆盖”。
+		download := false
+		if b, ok := body["download"].(bool); ok {
+			download = b
+		}
+		var ids []string
+		for _, t := range jobs.TrackList() {
+			if core.Str(t["album_id"]) == albumID {
+				ids = append(ids, core.Str(t["id"]))
+			}
+		}
+		var job interface{}
+		if download && len(ids) > 0 {
+			j := jobs.StartDownload(core.Obj{"ids": ids, "dry_run": false}, "整张专辑补歌词")
+			if j != nil {
+				job = j.Snapshot()
+			} else {
+				// 已有下载任务在跑：专辑匹配仍然成功，只是本次补歌词没排上队。
+				job = core.Obj{"error": "已有下载任务在进行，跳过本次补歌词"}
+			}
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "songs": len(ids), "job": job})
+	}))
+
+	mux.HandleFunc("/api/album/meta/edit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		albumID := core.Str(body["album_id"])
+		if albumID == "" {
+			WriteErr(w, 400, "缺少 album_id")
+			return
+		}
+		albumName := strings.TrimSpace(core.Str(body["album_name"]))
+		albumArtist := strings.TrimSpace(core.Str(body["album_artist"]))
+		if len(albumName) > 200 || len(albumArtist) > 200 {
+			WriteErr(w, 400, "专辑名/专辑艺人过长")
+			return
+		}
+		var albumTracks []core.Obj
+		for _, t := range jobs.TrackList() {
+			if core.Str(t["album_id"]) == albumID {
+				albumTracks = append(albumTracks, t)
+			}
+		}
+		if len(albumTracks) == 0 {
+			WriteErr(w, 404, "专辑不存在或没有曲目")
+			return
+		}
+		// 单曲级覆盖：只改用户明确提交的曲目，未提交的曲目保持原样。
+		overrides := map[string]core.Obj{}
+		if raw, ok := body["tracks"].([]interface{}); ok {
+			for _, x := range raw {
+				m, _ := x.(map[string]interface{})
+				id := core.Str(m["id"])
+				if id != "" {
+					overrides[id] = core.Obj(m)
+				}
+			}
+		}
+		recs := make([]core.Obj, 0, len(albumTracks))
+		bases := make([]core.Obj, 0, len(albumTracks))
+		failed := []string{}
+		for _, t := range albumTracks {
+			updates := map[string]string{}
+			var cover []byte
+			if albumName != "" && core.Str(t["album"]) != albumName {
+				updates["album"] = albumName
+			}
+			if albumArtist != "" && core.Str(t["album_artist_tag"]) != albumArtist {
+				updates["album_artist"] = albumArtist
+			}
+			if ov, ok := overrides[core.Str(t["id"])]; ok {
+				if v := strings.TrimSpace(core.Str(ov["title"])); v != "" && v != core.Str(t["title"]) {
+					updates["title"] = v
+				}
+				if v := strings.TrimSpace(core.Str(ov["artist"])); v != "" && v != core.Str(t["artist"]) {
+					updates["artist"] = v
+				}
+				if v := strings.TrimSpace(core.Str(ov["album"])); v != "" && v != core.Str(t["album"]) {
+					updates["album"] = v
+				}
+				if v := strings.TrimSpace(core.Str(ov["album_artist"])); v != "" && v != core.Str(t["album_artist_tag"]) {
+					updates["album_artist"] = v
+				}
+				if v := strings.TrimSpace(core.Str(ov["track_no"])); v != "" && v != core.Str(t["track_no"]) {
+					updates["track"] = v
+				}
+				if raw := strings.TrimSpace(core.Str(ov["cover_data"])); raw != "" {
+					if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
+						raw = raw[i+1:]
+					}
+					b, err := base64.StdEncoding.DecodeString(raw)
+					if err != nil {
+						failed = append(failed, core.Str(t["name"])+"：封面数据不是有效的 base64")
+						continue
+					}
+					if len(b) == 0 || len(b) > media.CoverEmbedMax {
+						failed = append(failed, core.Str(t["name"])+"：封面为空或超过大小上限")
+						continue
+					}
+					norm, _, err := media.NormalizeCoverForEmbedding(b)
+					if err != nil {
+						failed = append(failed, core.Str(t["name"])+"：封面无法识别 "+err.Error())
+						continue
+					}
+					cover = norm
+				}
+			}
+			if len(updates) == 0 && len(cover) == 0 {
+				continue
+			}
+			if b, _ := t["tag_writable"].(bool); !b {
+				failed = append(failed, core.Str(t["name"])+"：该格式不支持写标签")
+				continue
+			}
+			path := core.Str(t["path"])
+			if path == "" {
+				failed = append(failed, core.Str(t["name"])+"：路径为空")
+				continue
+			}
+			// 写标签由 media 层做 staging + 校验 + rename，不再额外留底。
+			if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
+				failed = append(failed, core.Str(t["name"])+"：写标签失败 "+err.Error())
+				continue
+			}
+			rec := core.CopyObj(t)
+			if len(cover) > 0 {
+				coverPath, coverBytes := scan.PickEmbeddedCover(path, cover)
+				if coverPath != "" {
+					if len(coverBytes) > 0 {
+						if err := os.MkdirAll(filepath.Dir(coverPath), 0o750); err == nil {
+							_ = os.WriteFile(coverPath, coverBytes, 0o600)
+						}
+					}
+					rec["cover_embedded_path"] = coverPath
+				}
+			}
+			if v, ok := updates["album"]; ok {
+				rec["album"] = v
+				rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
+				rec["album_display"] = rec["album_name"]
+				rec["is_single"] = false
+			}
+			if v, ok := updates["album_artist"]; ok {
+				rec["album_artist_tag"] = v
+				rec["album_artist"] = scan.ArtistMainOf(v)
+			}
+			if v, ok := updates["title"]; ok {
+				rec["title"] = v
+			}
+			if v, ok := updates["artist"]; ok {
+				rec["artist"] = v
+				rec["artist_main"] = scan.ArtistMainOf(v)
+				rec["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(v))
+			}
+			if v, ok := updates["track"]; ok {
+				rec["track_no"] = v
+			}
+			recs = append(recs, rec)
+			bases = append(bases, t)
+		}
+		if err := jobs.SaveTrackBatch(recs, bases); err != nil {
+			WriteErr(w, 500, "标签已写入，但曲库索引保存失败："+err.Error())
+			return
+		}
+		// 保存人工值并记录锁定：后续自动刮削看到 tag_locked 会跳过这张专辑。
+		// 只改单曲标题/演唱者时不动专辑元数据，避免凭空生成一条 review 状态。
+		metaChanged := albumName != "" || albumArtist != ""
+		metas := albummeta.LoadAlbumMeta()
+		var meta core.Obj
+		if m, ok := metas[albumID].(core.Obj); ok && m != nil {
+			meta = core.CopyObj(m)
+		} else {
+			meta = core.Obj{}
+		}
+		if albumName != "" {
+			meta["name"] = albumName
+			meta["manual"] = true
+			meta["state"] = "auto"
+		}
+		if albumArtist != "" {
+			meta["artist"] = albumArtist
+			meta["manual"] = true
+			meta["state"] = "auto"
+		}
+		if locked, ok := body["tag_locked"].(bool); ok {
+			if locked {
+				meta["tag_locked"] = true
+				metaChanged = true
+			} else {
+				if _, had := meta["tag_locked"]; had {
+					delete(meta, "tag_locked")
+					metaChanged = true
+				}
+			}
+		}
+		if metaChanged {
+			if err := albummeta.SaveAlbumMeta(albumID, meta); err != nil {
+				WriteErr(w, 500, "标签已写入，但专辑元数据保存失败："+err.Error())
+				return
+			}
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "changed": len(recs), "failed": failed})
+	}))
+
+	mux.HandleFunc("/api/album/tag/preview", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		albumID := r.URL.Query().Get("album_id")
+		if albumID == "" {
+			WriteErr(w, 400, "缺少 album_id")
+			return
+		}
+		var tracks []core.Obj
+		for _, t := range jobs.TrackList() {
+			if core.Str(t["album_id"]) == albumID {
+				tracks = append(tracks, t)
+			}
+		}
+		if len(tracks) == 0 {
+			WriteErr(w, 404, "专辑不存在或没有曲目")
+			return
+		}
+		metas := albummeta.LoadAlbumMeta()
+		meta := core.Obj{}
+		if m, ok := metas[albumID].(core.Obj); ok && m != nil {
+			meta = core.CopyObj(m)
+		}
+		name := core.Str(meta["name"])
+		if name == "" {
+			name = core.Str(tracks[0]["album_name"])
+		}
+		artist := core.Str(meta["artist"])
+		if artist == "" {
+			artist = core.Str(tracks[0]["album_artist"])
+		}
+		slots, kind := albummeta.TrackSlotMap(tracks, meta)
+		views := make([]interface{}, 0, len(tracks))
+		for _, t := range tracks {
+			item := core.Obj{
+				"id":       core.Str(t["id"]),
+				"name":     core.Str(t["name"]),
+				"title":    core.Str(t["title"]),
+				"artist":   core.Str(t["artist"]),
+				"track_no": core.Str(t["track_no"]),
+			}
+			if s, ok := slots[core.Str(t["id"])]; ok {
+				item["suggest_no"] = core.NumOr(s["no"], 0)
+				item["suggest_title"] = core.Str(s["title"])
+				item["match"] = core.Str(s["how"])
+			}
+			views = append(views, item)
+		}
+		WriteJSON(w, 200, core.Obj{
+			"ok": true, "album_id": albumID, "matched": kind != "no_songs", "kind": kind,
+			"album": core.Obj{"name": name, "artist": artist,
+				"year": core.NumOr(meta["year"], 0), "source": core.Str(meta["source"]),
+				"id": core.Str(meta["id"])},
+			"tracks": views,
+		})
+	}))
+
+	mux.HandleFunc("/api/albums/resolve", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		ids := core.ParseStringList(body["album_ids"])
+		if len(ids) == 0 {
+			// 空 ids 以前会解析全库；误调用会把整库发到平台并写专辑元数据。
+			WriteErr(w, 400, "album_ids 不能为空")
+			return
+		}
+		// 匹配是长耗时网络任务，改为后台队列执行，HTTP 立即返回任务快照，
+		// 避免飞牛网关/反代等待超时返回 504（前端表现为「响应解析失败」）。
+		if cur := jobs.Default.ActiveByKind("resolve"); cur != nil {
+			WriteJSON(w, 200, cur.Snapshot())
+			return
+		}
+		j := jobs.StartResolve(body, "自动匹配专辑")
+		WriteJSON(w, 200, j.Snapshot())
+	}))
+
+	// 静态资源
+	sub, _ := fs.Sub(assets, "web")
+	fileServer := http.FileServer(http.FS(sub))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// 网关普通用户也可以打开页面，但只读访客的写操作在 RequireAuth 里拦截。
+		// 页面/脚本/样式每次启动都重新校验：手机浏览器常把旧版 UI 缓存住，
+		// 表现就是「手机端跟不上 Web 端」。embed.FS 没有修改时间，只能显式声明。
+		switch filepath.Ext(r.URL.Path) {
+		case ".html", ".js", ".css", "":
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		}
+		// 除登录页外，所有 HTML 页面都要求已登录；将来新增页面默认受保护。
+		// JS / CSS / 图标保持公开，登录页本身需要它们才能渲染。
+		if (filepath.Ext(r.URL.Path) == ".html" && r.URL.Path != "/login.html") ||
+			r.URL.Path == "/" {
+			// 内置默认账号的初始密码还没改过：即使飞牛网关已认证，也先回
+			// 登录页完成一次改密，改完才能进主界面。
+			if store.MustChangePassword(store.LoadConfig()) {
+				http.Redirect(w, r, "/login.html", http.StatusFound)
+				return
+			}
+			// 首次使用必须先走登录/首次设置页。飞牛网关会注入 X-Trim-Userid，
+			// IsAuthed 会直接为 true；若只判断登录态，首次打开会绕过设置页
+			// 直接进主界面，再自动弹出设置抽屉。这里以「是否已设置管理员
+			// 凭据」为准，未设置时即使网关已认证也先跳 login.html。
+			if !TokenEnabled() || !IsAuthed(r) {
+				http.Redirect(w, r, "/login.html", http.StatusFound)
+				return
+			}
+		}
+		if r.URL.Path == "/ui-icon.png" {
+			if b, err := fs.ReadFile(assets, "ui/ui-icon.png"); err == nil {
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(b)
+				return
+			}
+		}
+		fileServer.ServeHTTP(w, r)
+	})
+	return GuardedHandler(mux)
+}
+
+// gatewayLocationWriter 把应用内部产生的绝对跳转（例如 /login.html）
+// 补上飞牛网关前缀，避免在 HTTPS 网关页面里跳到 NAS 根目录。
+type gatewayLocationWriter struct {
+	http.ResponseWriter
+	prefix string
+}

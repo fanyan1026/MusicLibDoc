@@ -181,7 +181,18 @@ func UpdateTracks(fn func(tracks core.Obj)) error {
 
 // ReplaceDBWithMerge 在锁内先让 merge 合并当前曲库中扫描期间产生的手工修改，
 // 再落盘并替换。merge 必须只写 next，不能把 cur 的 map 留到锁外。
+// 损坏保护下只允许用户显式完整扫描通过 ReplaceDBWithMergeForFullScan 恢复。
 func ReplaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj)) error {
+	return replaceDBWithMerge(db, merge, false)
+}
+
+// ReplaceDBWithMergeForFullScan 是用户显式完整扫描的恢复入口。
+// 自动流程必须调用 ReplaceDBWithMerge，即使其本次使用完整扫描也不能自动解除保护。
+func ReplaceDBWithMergeForFullScan(db core.Obj, merge func(cur, next core.Obj)) error {
+	return replaceDBWithMerge(db, merge, true)
+}
+
+func replaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj), allowCorruptRecovery bool) error {
 	dbMu.Lock()
 	defer dbMu.Unlock()
 	if db == nil {
@@ -190,6 +201,9 @@ func ReplaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj)) error {
 	if _, ok := db["tracks"].(core.Obj); !ok {
 		return fmt.Errorf("新曲库 tracks 字段结构异常，拒绝替换")
 	}
+	if dbCorrupt.Load() && !allowCorruptRecovery {
+		return fmt.Errorf("曲库文件损坏，请先重新执行完整扫描后再保存")
+	}
 	if merge != nil && currentDB != nil {
 		merge(currentDB, db)
 	}
@@ -197,13 +211,15 @@ func ReplaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj)) error {
 		return err
 	}
 	currentDB = db
-	dbCorrupt.Store(false)
+	if allowCorruptRecovery {
+		dbCorrupt.Store(false)
+	}
 	dataVersion.Add(1)
 	return nil
 }
 
 // ReplaceDB 在锁内落盘并替换当前曲库，避免调用方直接触碰 currentDB/dbMu。
-// 这是「完整扫描重建」的恢复入口：允许写，成功后解除损坏保护。
+// 与 ReplaceDBWithMerge 一样遵守损坏保护；显式全扫恢复使用专用入口。
 func ReplaceDB(db core.Obj) error {
 	return ReplaceDBWithMerge(db, nil)
 }

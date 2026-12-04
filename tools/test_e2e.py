@@ -1,9 +1,10 @@
-﻿"""Go 版歌词医生 端到端自测：扫描 / 内嵌歌词写入（只留一份 LYRICS）/ 导出 / 报告"""
+﻿"""Go 版乐库医生 端到端自测：扫描 / 内嵌歌词写入（只留一份 LYRICS）/ 导出 / 报告"""
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -12,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FF = os.environ.get("FFMPEG", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE", "ffprobe")
 EXE = os.environ.get("MUSICLIBDOC_BIN", os.path.join(ROOT, "build", "MusicLibDoc"))
-BASE = os.path.join(os.environ["TEMP"], "ldgo")
+BASE = os.path.join(tempfile.gettempdir(), "ldgo")
 LIB = os.path.join(BASE, "lib")
 DATA = os.path.join(BASE, "data")
 PORT = 18899

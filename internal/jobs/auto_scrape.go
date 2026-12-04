@@ -1,0 +1,293 @@
+package jobs
+
+import (
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+var AutoScrapeBusy atomic.Bool
+
+// AutoScrapeEnabled 报告「自动刮削」总开关是否开启。定时/实时监控路径据此
+// 决定是否自动调度；手动「立即检查」是人工补漏入口，不受该开关限制。
+func AutoScrapeEnabled() bool {
+	cfg := store.LoadConfig()
+	a, _ := cfg["auto_scrape"].(core.Obj)
+	return a != nil && core.Truthy(a["enabled"])
+}
+
+// RunAutoScrapeCycle 由「立即检查新增/变更」按钮触发，做一次全库增量扫描 +
+// 刮削。常驻定时器已移除：日常变化由实时监控（fsnotify）事件驱动，事件
+// 漏掉时（远程挂载/网盘无 inotify、队列溢出）由用户点此按钮人工补漏。
+// 只处理新增/变更/仍然有问题的曲目，不覆盖已有 .lrc，不写音频标签。
+func RunAutoScrapeCycle() {
+	if Default.ActiveByKind("scan") != nil || Default.ActiveByKind("auto") != nil || Default.ActiveByKind("download") != nil {
+		return
+	}
+	prev := dbSnapshot()
+	scanJob := StartScan(prev, false, "自动刮削 · 扫描", "std")
+	if scanJob == nil {
+		SetAutoScrapeState("scan_busy", "已有扫描任务在进行，本轮跳过")
+		return
+	}
+	if !waitJob(scanJob, 30*time.Minute) {
+		SetAutoScrapeState("scan_error", "扫描超过 30 分钟没有完成，已终止")
+		return
+	}
+	cfg := store.LoadConfig()
+	a, _ := cfg["auto_scrape"].(core.Obj)
+	batch := int(core.NumOr(a["max_batch"], 200))
+	if batch < 1 {
+		batch = 1
+	}
+	if batch > 1000 {
+		batch = 1000
+	}
+
+	now := dbSnapshot()
+	tracks := store.DbTracks(now)
+	var candidates []string
+	var markNormal []string
+	for id, tv := range tracks {
+		t, _ := tv.(core.Obj)
+		if t == nil {
+			continue
+		}
+		sig := core.Str(t["sig"])
+		seen := core.Str(t["auto_sig"])
+		if seen == sig && seen != "" {
+			continue
+		}
+		if seen == "" && !AutoNeedsAction(t) {
+			markNormal = append(markNormal, id)
+			continue
+		}
+		candidates = append(candidates, id)
+	}
+	if len(candidates) > batch {
+		candidates = candidates[:batch]
+	}
+	// 第一次开启时把本来正常的曲目记基线，避免下一轮把整库当"新增"再跑一遍。
+	if len(markNormal) > 0 {
+		if err := MarkAutoSeen(markNormal); err != nil {
+			SetAutoScrapeState("error", "自动刮削基线保存失败："+err.Error())
+			return
+		}
+	}
+	if len(candidates) == 0 {
+		SetAutoScrapeState("none", "没有新增、变更或待处理曲目")
+		return
+	}
+
+	title := fmt.Sprintf("自动刮削（%d 首）", len(candidates))
+	autoJob := StartAuto(core.Obj{
+		"ids": candidates, "download": true, "local_fix": true,
+		"album_match": true, "instrumental": true,
+		// tag_fix 尊重全局设置 tag_write（默认 false）。用户在设置页开了就自动写 tag。
+		"tag_fix":   store.CfgBool(store.LoadConfig(), "tag_write"),
+		"fill_meta": true, "title": title,
+	}, title)
+	if autoJob == nil {
+		SetAutoScrapeState("auto_busy", "已有全自动或扫描任务在进行，本轮跳过")
+		return
+	}
+	if !waitJob(autoJob, 3*time.Hour) {
+		SetAutoScrapeState("auto_error", "全自动整理超过 3 小时没有完成，已终止")
+		return
+	}
+	st := autoJob.GetStatus()
+	// waitJob 超时时任务可能仍在 running；必须走快照读，不能直接读字段，
+	// 否则与任务 goroutine 的 SetSummary/SetStage 构成 data race。
+	view := autoJob.Snapshot()
+	s := ""
+	if summary, _ := view["summary"].(core.Obj); summary != nil {
+		s = core.Str(summary["scope"]) + "；" + core.Str(view["stage"])
+	}
+	// 只有正常完成才记账：失败、取消或超时的半途结果绝不能写成 auto_sig，
+	// 否则下一轮会以为这些曲目已处理完而永远不再重试。
+	if st == "done" {
+		if err := MarkAutoResult(CompletedAutoIDs(autoJob, candidates)); err != nil {
+			st = "error"
+			s = "自动刮削结果保存失败：" + err.Error()
+		}
+	} else if st != "error" && st != "cancelled" {
+		st = "error" // waitJob 超时（仍在 running）也按失败记账
+	}
+	SetAutoScrapeState(st, s)
+}
+
+// MarkAutoResult 只把已经不再缺歌词/不再有问题的曲目记为完成；仍然有问题的曲目
+// 最多重试 3 轮，之后停止自动重试，避免源站一直不可用时每小时空跑。
+//
+// auto_sig 与 auto_try_sig 职责分离：
+//
+//	auto_sig       ：scan 阶段用来判断"这个文件版本我是否已处理过（修好或放弃）"。
+//	                 写了它 → scan 的 seen==sig 会跳过。只有修好或 try>=3 放弃时才写。
+//	auto_try_sig   ：MarkAutoResult 内部用来锚定 try 累加。needsAction 时也要写，
+//	                 否则下一轮 scan 进来后 MarkAutoResult 里 try 永远是 1 → 到不了 3。
+//	                 文件被重写后 sig 变化 → auto_try_sig != sig → try 重置为 1，给新文件满额机会。
+func MarkAutoResult(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return store.DbWrite(func(db core.Obj) {
+		tracks, _ := db["tracks"].(core.Obj)
+		if tracks == nil {
+			return
+		}
+		now := time.Now().Unix()
+		for _, id := range ids {
+			t, _ := tracks[id].(core.Obj)
+			if t == nil {
+				continue
+			}
+			sig := core.Str(t["sig"])
+			// try 累加：auto_try_sig 锚定"当前文件版本是否为同一个"。
+			// 文件被重写后 sig 变化 → try 重置为 1，清掉上代遗留的 auto_sig，
+			// 否则 scan 会把新文件当成上代已放弃的版本直接跳过。
+			try := 1
+			if core.Str(t["auto_try_sig"]) == sig && sig != "" {
+				try = int(core.NumOr(t["auto_try"], 0)) + 1
+			} else {
+				t["auto_sig"] = ""
+			}
+			if !AutoNeedsAction(t) {
+				// 已修好：记录基线并清零重试次数，将来文件再变更时重新计数。
+				t["auto_sig"] = sig
+				t["auto_try_sig"] = ""
+				t["auto_at"] = now
+				t["auto_try"] = 0
+				continue
+			}
+			// 还有问题：必须推进 try 计数 + 写 auto_try_sig，让下一轮 scan 进来时
+			// MarkAutoResult 能正确判断"这是第 N 次重试"。不写 auto_sig（除非放弃），
+			// 否则 scan 看到 seen==sig 会把还没真正处理完的版本给跳过。
+			t["auto_try"] = try
+			t["auto_try_sig"] = sig
+			if try >= 3 {
+				// 放弃：写 auto_sig = sig，让 scan 的 seen==sig 判断直接跳过，
+				// 停止自动重试；文件签名变化后仍会重新进入队列。
+				t["auto_sig"] = sig
+				t["auto_at"] = now
+			}
+		}
+	})
+}
+
+func AutoNeedsAction(t core.Obj) bool {
+	if b, _ := t["instrumental"].(bool); b {
+		return false
+	}
+	// 没有 .lrc、也没有内嵌歌词：真正缺歌词，交给联网下载。
+	if core.Str(t["lrc_path"]) == "" && core.Str(t["inline_key"]) == "" {
+		return true
+	}
+	// 有内嵌歌词但没有同名 .lrc：扫描时这条是 info 级 manual 提醒（inline_only），
+	// status 仍是 ok，单看上面那条会被判成"不缺歌词"而跳过。用户期望自动补一份
+	// .lrc 落到歌曲目录（走联网下载），所以这里必须把它算作待处理。
+	if core.Str(t["lrc_path"]) == "" && core.Str(t["inline_key"]) != "" {
+		return true
+	}
+	if core.Str(t["status"]) != "ok" {
+		return true
+	}
+	if len(core.AsList(t["issues"])) > 0 {
+		return true
+	}
+	return false
+}
+
+// MarkAutoSeen 只记录当前文件签名；写失败/没处理完的曲目在下一轮仍会因签名未变而保留。
+func MarkAutoSeen(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return store.DbWrite(func(db core.Obj) {
+		tracks, _ := db["tracks"].(core.Obj)
+		if tracks == nil {
+			return
+		}
+		for _, id := range ids {
+			t, _ := tracks[id].(core.Obj)
+			if t == nil {
+				continue
+			}
+			t["auto_sig"] = core.Str(t["sig"])
+			t["auto_at"] = time.Now().Unix()
+		}
+	})
+}
+
+func SetAutoScrapeState(status, summary string) {
+	// 后台 goroutine 与设置页 POST 可能并发写 config，必须走锁内读-改-写。
+	err := store.UpdateConfig(func(cfg core.Obj) error {
+		a, _ := cfg["auto_scrape"].(core.Obj)
+		if a == nil {
+			a = core.Obj{}
+		}
+		a["last_run"] = time.Now().Unix()
+		a["last_status"] = status
+		if summary != "" {
+			a["last_summary"] = summary
+		}
+		cfg["auto_scrape"] = a
+		return nil
+	})
+	if err != nil {
+		Logf("ERROR", "自动刮削状态保存失败："+err.Error())
+		return
+	}
+	Logf("INFO", "自动刮削："+status+" "+summary)
+}
+
+func CompletedAutoIDs(j *Job, fallback []string) []string {
+	if j != nil {
+		if summary, _ := j.Snapshot()["summary"].(core.Obj); summary != nil {
+			if ids := parseStringList(summary["scope_ids"]); len(ids) > 0 {
+				return ids
+			}
+		}
+	}
+	return fallback
+}
+
+func waitJob(j *Job, timeout time.Duration) bool {
+	if j == nil {
+		return true
+	}
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		switch j.GetStatus() {
+		case "done", "error", "cancelled":
+			return j.GetStatus() == "done"
+		}
+		time.Sleep(2 * time.Second)
+	}
+	// 超时不能只 return，也不能立刻 finish：任务可能仍卡在 SMB/NFS 的
+	// Read 里，旧 goroutine 没退出就释放槽位，下一轮扫描/自动任务会和它
+	// 并发写同一批文件。这里标记僵尸并中断在途请求，槽位保留到原 goroutine
+	// 真正 defer finish 为止；调用方拿到 false 会跳过本轮。
+	Default.markZombie(j, "任务超过 "+timeout.String()+" 没有完成，已标记取消并等待原任务退出")
+	return false
+}
+
+func AutoScrapeSnapshot() core.Obj {
+	cfg := store.LoadConfig()
+	a, _ := cfg["auto_scrape"].(core.Obj)
+	if a == nil {
+		a = core.Obj{}
+	}
+	out := core.Obj{
+		"enabled":          core.Truthy(a["enabled"]),
+		"interval_minutes": int(core.NumOr(a["interval_minutes"], 60)),
+		"max_batch":        int(core.NumOr(a["max_batch"], 200)),
+		"last_run":         int64(core.NumOr(a["last_run"], 0)),
+		"last_status":      core.Str(a["last_status"]),
+		"last_summary":     core.Str(a["last_summary"]),
+		"busy":             AutoScrapeBusy.Load(),
+	}
+	return out
+}

@@ -1,0 +1,283 @@
+package jobs
+
+import (
+	"fmt"
+	"reflect"
+	"sort"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+type TrackSaveEntry struct {
+	Rec  core.Obj
+	Base core.Obj
+}
+
+// SaveTrackBatch 是带读取基线的批量落盘。任务在读取曲目后可能运行很久，期间
+// 用户可能手工标记 perfect/非双语、改专辑名或完成联网核对；如果末尾直接用
+// 任务开始时的整条记录覆盖，就会把这些新修改静默抹掉。这里按顶层字段做
+// 三方合并：任务没改的字段保留当前库里的值，任务改过的字段才采用新值。
+func SaveTrackBatch(recs []core.Obj, bases []core.Obj) error {
+	if len(recs) == 0 {
+		return nil
+	}
+	entries := make([]TrackSaveEntry, 0, len(recs))
+	for i, rec := range recs {
+		var base core.Obj
+		if i < len(bases) {
+			base = bases[i]
+		}
+		entries = append(entries, TrackSaveEntry{Rec: rec, Base: base})
+	}
+	return saveTrackEntries(entries)
+}
+
+// MergeTrackSave 做顶层三方合并。base 是任务读取时看到的记录，next 是任务处理后
+// 准备写入的记录，cur 是当前曲库里最新的记录。任务没有改变某字段时保留 cur；
+// 任务改变了某字段时采用 next。嵌套值（manual/issues 等）由调用方整体替换，
+// 因此用 DeepEqual 判断是否发生变化即可。
+func MergeTrackSave(base, next, cur core.Obj) core.Obj {
+	if base == nil || cur == nil {
+		return next
+	}
+	if reflect.DeepEqual(base, cur) {
+		return next
+	}
+	out := CopyObj(next)
+	for k, cv := range cur {
+		bv, inBase := base[k]
+		nv, inNext := next[k]
+		if inBase && inNext && reflect.DeepEqual(bv, nv) {
+			// 任务没有动这个字段，保留任务运行期间新写入的值。
+			out[k] = cv
+			continue
+		}
+		if inBase && !inNext {
+			// 任务删除了字段；删除是任务语义，保留删除。
+			delete(out, k)
+			continue
+		}
+		if !inBase && !inNext {
+			// 当前库新增的字段，任务不知道，保留。
+			out[k] = cv
+			continue
+		}
+		// else: 任务修改/新增了字段，采用 next。
+	}
+	// 当前库删除了某字段，而任务没有改它：删除必须保留。
+	for k, bv := range base {
+		if _, hasCur := cur[k]; hasCur {
+			continue
+		}
+		if nv, hasNext := next[k]; hasNext && reflect.DeepEqual(bv, nv) {
+			delete(out, k)
+		}
+	}
+	return out
+}
+
+func saveTrackEntries(entries []TrackSaveEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	err := store.UpdateTracks(func(tracks core.Obj) {
+		ApplyTrackEntries(tracks, entries)
+	})
+	if err == nil {
+		// 只有磁盘上的新记录已经落盘，才允许调用方丢掉 prev_id；否则重试
+		// 时无法再按 prev_id 清理旧路径，会留下旧记录 + 新记录两份。
+		for _, e := range entries {
+			delete(e.Rec, "prev_id")
+		}
+	}
+	scan.LibraryCache.Reset()
+	return err
+}
+
+func ApplyTrackEntries(tracks core.Obj, entries []TrackSaveEntry) {
+	// 先为每条记录算出合并结果。所有 prev_id 必须等全部结果算完后再删，
+	// 否则“A 的新 id 恰好等于 B 的旧 id”的改名链会误删刚写入的新记录。
+	merged := make([]core.Obj, len(entries))
+	for i, e := range entries {
+		merged[i] = mergeOneTrack(tracks, e.Rec, e.Base)
+	}
+	for _, e := range entries {
+		if prev := core.Str(e.Rec["prev_id"]); prev != "" {
+			delete(tracks, prev)
+		}
+	}
+	for i, e := range entries {
+		entry := CopyObj(merged[i])
+		delete(entry, "prev_id")
+		tracks[core.Str(e.Rec["id"])] = entry
+	}
+}
+
+func mergeOneTrack(tracks core.Obj, rec, base core.Obj) core.Obj {
+	id := core.Str(rec["id"])
+	prev := core.Str(rec["prev_id"])
+	var cur core.Obj
+	// 改名链中目标 id 可能仍是另一首曲目的旧记录，必须优先从自身旧记录合并。
+	if prev != "" {
+		if v, ok := tracks[prev].(core.Obj); ok {
+			cur = CopyObj(v)
+		}
+	}
+	if cur == nil {
+		if v, ok := tracks[id].(core.Obj); ok {
+			cur = CopyObj(v)
+		}
+	}
+	if base == nil || cur == nil {
+		return rec
+	}
+	return MergeTrackSave(base, rec, cur)
+}
+
+// copyObj 浅拷贝一条记录：读出去之后即使任务在改原记录，也不会撞 map 并发。
+func CopyObj(src core.Obj) core.Obj { return core.CopyObj(src) }
+
+func TrackByID(id string) core.Obj {
+	var rec core.Obj
+	store.DbRead(func(db core.Obj) {
+		if t, ok := store.DbTracks(db)[id].(core.Obj); ok {
+			rec = CopyObj(t)
+		}
+	})
+	return rec
+}
+
+// TrackLrcPathOK 校验曲目的音频与歌词都落在配置的音乐目录内，
+// 防止曲目记录被写坏后读写库外的任意文件。
+func TrackLrcPathOK(rec core.Obj) bool {
+	dirs := parseStringList(store.LoadConfig()["music_dirs"])
+	if !store.SafeInside(core.Str(rec["path"]), dirs) {
+		return false
+	}
+	if lp := core.Str(rec["lrc_path"]); lp != "" && !store.SafeInside(lp, dirs) {
+		return false
+	}
+	return true
+}
+
+// RecheckTrack 等价 Python jobs._recheck：单曲复检后保留扫描阶段才有的
+// 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
+func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
+	fresh := scan.InspectTrack(core.Str(rec["path"]), lrcPath, cfg)
+	for _, k := range []string{"album_id", "artist_id", "album_artist", "album_artist_kind",
+		"album_artist_share", "artist_main", "artist_raw", "artist_feat", "artist_kind",
+		"instrumental", "instrumental_by", "manual", "perfect", "verify", "rules",
+		"fixed_actions", "prev_id", "lyric_review", "edited_at",
+		"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
+		if v, ok := rec[k]; ok {
+			fresh[k] = v
+		}
+	}
+	// scan.InspectTrack 只负责读取文件状态，不生成扫描签名；复检后必须按当前文件
+	// 重新计算 sig，否则歌词/标签写完后曲库仍留着旧签名，下一次增量扫描会
+	// 误判为“文件没变”，合并时也会把旧签名带回去。
+	fresh["sig"] = []interface{}{scan.AudioSig(core.Str(rec["path"])), scan.LrcSigArr(lrcPath), scan.RulesVer}
+	fix.ApplyVerdict(fresh, scan.RulesVer)
+	return fresh
+}
+
+func ApplyLyricReview(rec core.Obj, pr *match.PickResult) {
+	if pr != nil && pr.How == "direct_lowcov" {
+		rec["lyric_review"] = fmt.Sprintf("平台槽位歌词覆盖 %.0f%%、末尾空白 %.0fs，建议试听确认",
+			pr.Quality.Coverage*100, pr.Quality.TailGap)
+		return
+	}
+	delete(rec, "lyric_review")
+}
+
+func TrackList() []core.Obj {
+	var out []core.Obj
+	store.DbRead(func(db core.Obj) {
+		seen := map[string]bool{}
+		for _, key := range sortedKeys(store.DbTracks(db)) {
+			t, ok := store.DbTracks(db)[key].(core.Obj)
+			if !ok {
+				continue
+			}
+			id := core.Str(t["id"])
+			if id != "" {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+			}
+			out = append(out, CopyObj(t))
+		}
+	})
+	return out
+}
+
+// dbSnapshot 读取一份可安全遍历的曲库快照（扫描任务在 goroutine 里跑，不能直接读活 map）。
+func dbSnapshot() core.Obj {
+	out := core.Obj{"tracks": core.Obj{}, "albums": core.Obj{}}
+	store.DbRead(func(db core.Obj) {
+		tracks := core.Obj{}
+		for k, v := range store.DbTracks(db) {
+			if t, ok := v.(core.Obj); ok {
+				tracks[k] = CopyObj(t)
+			}
+		}
+		albums := core.Obj{}
+		if m, ok := db["albums"].(core.Obj); ok {
+			for k, v := range m {
+				if a, ok := v.(core.Obj); ok {
+					albums[k] = CopyObj(a)
+				} else {
+					albums[k] = v
+				}
+			}
+		}
+		out["tracks"] = tracks
+		out["albums"] = albums
+		// Go 早期版本把专辑元数据写在 album_meta 键下，扫描快照必须带上，
+		// 否则一次扫描就会把旧库的专辑规范名 / 平台匹配结果写成空 map。
+		if v, ok := db["album_meta"]; ok {
+			out["album_meta"] = v
+		}
+		if v, ok := db["orphans"]; ok {
+			out["orphans"] = v
+		}
+	})
+	return out
+}
+
+func sortedKeys(m core.Obj) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// ---------------- 修复任务 ----------------
+
+func parseStringList(v interface{}) []string { return core.ParseStringList(v) }
+
+func idsInAlbums(albumIDs []string) []string {
+	var out []string
+	for _, t := range TrackList() {
+		if contains(albumIDs, core.Str(t["album_id"])) {
+			out = append(out, core.Str(t["id"]))
+		}
+	}
+	return out
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}

@@ -1,0 +1,64 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"testing/fstest"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func TestConfigCorruptHealthAndSetupBlock(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+
+	if err := os.WriteFile(store.ConfigFile(), []byte(`{"username":"alice","access_token_hash":"hash"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store.LoadConfig() // 生成 lastgood 快照
+	if err := os.WriteFile(store.ConfigFile(), []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store.LoadConfig()
+	if !store.ConfigCorrupt() {
+		t.Fatal("测试前置：配置应处于损坏状态")
+	}
+
+	h := Handler(fstest.MapFS{})
+
+	health := httptest.NewRecorder()
+	h.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	var hj map[string]interface{}
+	if err := json.Unmarshal(health.Body.Bytes(), &hj); err != nil {
+		t.Fatalf("健康检查不是 JSON：%v", err)
+	}
+	if hj["config_corrupt"] != true {
+		t.Fatalf("健康检查应暴露 config_corrupt，实际 %v", hj["config_corrupt"])
+	}
+
+	loginBody := []byte(`{"username":"admin","password":"12345678"}`)
+	login := httptest.NewRequest(http.MethodPost, "/api/login", bytes.NewReader(loginBody))
+	login.Header.Set("Content-Type", "application/json")
+	login.RemoteAddr = "127.0.0.1:12345"
+	lw := httptest.NewRecorder()
+	h.ServeHTTP(lw, login)
+	if lw.Code != http.StatusConflict {
+		t.Fatalf("配置损坏时首设应返回 409，实际 %d：%s", lw.Code, lw.Body.String())
+	}
+
+	restore := httptest.NewRequest(http.MethodPost, "/api/config/restore-corrupt", nil)
+	restore.RemoteAddr = "127.0.0.1:12345"
+	rw := httptest.NewRecorder()
+	h.ServeHTTP(rw, restore)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("本机回环恢复应成功，实际 %d：%s", rw.Code, rw.Body.String())
+	}
+	if store.ConfigCorrupt() {
+		t.Fatal("恢复后损坏状态应清除")
+	}
+}

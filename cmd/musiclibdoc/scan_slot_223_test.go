@@ -1,0 +1,78 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+)
+
+func TestStartScanRefusesWhenSlotIsBusy(t *testing.T) {
+	old := jobs.ScanJobBusy.Load()
+	jobs.ScanJobBusy.Store(true)
+	t.Cleanup(func() { jobs.ScanJobBusy.Store(old) })
+
+	if j := jobs.StartScan(nil, false, "测试扫描", "std"); j != nil {
+		t.Fatalf("扫描槽位已占用时 jobs.StartScan 应返回 nil，got=%v", j)
+	}
+}
+
+func TestQueuedScanCancelReleasesSlot(t *testing.T) {
+	old := jobs.ScanJobBusy.Load()
+	jobs.ScanJobBusy.Store(true)
+	t.Cleanup(func() { jobs.ScanJobBusy.Store(old) })
+
+	j := &jobs.Job{Kind: "scan", Status: "queued"}
+	if !j.RequestCancel() {
+		t.Fatal("queued scan should accept cancel")
+	}
+	if jobs.ScanJobBusy.Load() {
+		t.Fatal("取消排队中的扫描后必须释放扫描槽位")
+	}
+}
+
+func TestSubmitDoesNotReviveCancelledScan(t *testing.T) {
+	old := jobs.ScanJobBusy.Load()
+	jobs.ScanJobBusy.Store(true)
+	t.Cleanup(func() { jobs.ScanJobBusy.Store(old) })
+
+	j := &jobs.Job{ID: "cancelled-submit", Kind: "scan", Status: "queued"}
+	if !j.RequestCancel() {
+		t.Fatal("queued scan should accept cancel")
+	}
+	// 模拟取消释放槽位后，另一个扫描已经成为槽位所有者。
+	jobs.ScanJobBusy.Store(true)
+	m := &jobs.Manager{Jobs: map[string]*jobs.Job{}, Running: map[string]*jobs.Job{}}
+	ran := make(chan struct{})
+	m.Submit(j, func(*jobs.Job) {
+		jobs.ScanJobBusy.Store(false)
+		close(ran)
+	})
+	if j.GetStatus() != "cancelled" || len(m.Running) != 0 || len(m.Queue) != 0 {
+		t.Fatalf("已取消任务被重新提交：status=%s running=%d queued=%d", j.GetStatus(), len(m.Running), len(m.Queue))
+	}
+	if !jobs.ScanJobBusy.Load() {
+		t.Fatal("已取消任务不得释放其他扫描的槽位")
+	}
+	select {
+	case <-ran:
+		t.Fatal("已取消任务函数不得执行")
+	default:
+	}
+}
+
+func TestExecKeepsAcceptedCancellationFinal(t *testing.T) {
+	oldJM := jobs.Default
+	m := &jobs.Manager{Jobs: map[string]*jobs.Job{}, Running: map[string]*jobs.Job{}}
+	jobs.Default = m
+	t.Cleanup(func() { jobs.Default = oldJM })
+
+	j := &jobs.Job{ID: "cancelled-exec", Kind: "fix", Status: "running"}
+	if !j.RequestCancel() {
+		t.Fatal("running job should accept cancel")
+	}
+	j.Run = func(j *jobs.Job) { j.SetStatus("done") }
+	m.Exec(j)
+	if got := j.GetStatus(); got != "cancelled" {
+		t.Fatalf("取消后任务收尾状态 = %s，应为 cancelled", got)
+	}
+}

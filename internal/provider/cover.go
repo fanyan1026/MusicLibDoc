@@ -10,7 +10,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-const coverEmbedMax = 12 << 20
+const CoverEmbedMax = 12 << 20
 
 func platformAlbumCoverURL(cfg Obj, meta Obj) string {
 	source := core.Str(meta["source"])
@@ -83,7 +83,7 @@ func fetchCoverImage(cfg Obj, u string) []byte {
 		return nil
 	}
 	b, err := httpGet(cfg, u, map[string]string{"User-Agent": "MusicLibDoc/2.2"}, "")
-	if err != nil || len(b) == 0 || len(b) > coverEmbedMax {
+	if err != nil || len(b) == 0 || len(b) > CoverEmbedMax {
 		return nil
 	}
 	if !looksLikeImage(b) {
@@ -93,20 +93,5 @@ func fetchCoverImage(cfg Obj, u string) []byte {
 }
 
 func looksLikeImage(b []byte) bool {
-	if len(b) < 4 {
-		return false
-	}
-	if string(b[:3]) == "\xff\xd8\xff" { // JPEG
-		return true
-	}
-	if len(b) > 8 && string(b[1:4]) == "PNG" { // PNG
-		return true
-	}
-	if string(b[:4]) == "GIF8" { // GIF
-		return true
-	}
-	if len(b) > 12 && string(b[8:12]) == "WEBP" { // WEBP
-		return true
-	}
-	return false
+	return core.LooksLikeImage(b)
 }

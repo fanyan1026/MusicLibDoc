@@ -5,7 +5,7 @@ package core
 
 import (
 	"bytes"
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- 兼容已落库的文件签名/导出指纹，不是安全校验
 	"encoding/hex"
 	"fmt"
 	"math"
@@ -25,7 +25,7 @@ import (
 
 var (
 	timeTagRe         = regexp.MustCompile(`\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]`)
-	metaTagRe         = regexp.MustCompile(`(?i)\[(ti|ar|al|by|offset|re|ve|length):([^\]]*)\]`)
+	metaTagRe         = regexp.MustCompile(`(?i)^\[([a-z][a-z0-9_-]*):([^\]]*)\]$`)
 	cjkRe             = regexp.MustCompile(`[\x{3400}-\x{9fff}\x{f900}-\x{faff}]`)
 	latinWordRe       = regexp.MustCompile(`[A-Za-z]{2,}`)
 	normLineRe        = regexp.MustCompile(`[^0-9A-Za-z\x{3400}-\x{9fff}\x{3040}-\x{30ff}]+`)
@@ -46,17 +46,29 @@ type LrcInfo struct {
 type Entry struct {
 	Start float64
 	Text  string
+	// Precision 记录原时间戳的小数位（0/1/2/3）；0 表示原文件没有小数部分。
+	// 不能全局按 2 位输出，否则 [00:01.234] 保真写回会变成 [00:01.23]。
+	Precision int
+	// RawStart 是未折算 [offset] 前的原始时间；Start 是播放器实际生效时间。
+	// 写回时用 RawStart + 原 [offset]，避免把 offset 折进每行后重复偏移。
+	RawStart float64
+	HasRaw   bool
 }
 
 type Parsed struct {
 	Meta        map[string]string
+	MetaOrder   []string
 	Entries     []Entry
 	HasTimeline bool
 	FirstStart  float64
 	LastStart   float64
+	// EOL 保留源文件换行风格（\n / \r\n / \r），写回时据此还原。
+	EOL string
 }
 
-func readRaw(path string) ([]byte, error) { return os.ReadFile(path) }
+func readRaw(path string) ([]byte, error) {
+	return os.ReadFile(path) // #nosec G304 -- 调用方为歌词解析/修复链路，路径源头已由音乐根目录校验
+}
 
 func decodeWith(raw []byte, enc string) (string, bool) {
 	switch enc {
@@ -96,10 +108,10 @@ func detectEncoding(raw []byte) LrcInfo {
 		return LrcInfo{"utf-8-sig", string(raw[3:]), true, 0.95, "文件含 UTF-8 BOM"}
 	}
 	if bytes.HasPrefix(raw, []byte{0xFF, 0xFE}) {
-		return LrcInfo{"utf-16-le(BOM)", decodeUTF16(raw, true), true, 0.95, "文件为 UTF-16 编码"}
+		return LrcInfo{"utf-16-le(BOM)", decodeUTF16(raw[2:], true), true, 0.95, "文件为 UTF-16 编码"}
 	}
 	if bytes.HasPrefix(raw, []byte{0xFE, 0xFF}) {
-		return LrcInfo{"utf-16-be(BOM)", decodeUTF16(raw, false), true, 0.95, "文件为 UTF-16 编码"}
+		return LrcInfo{"utf-16-be(BOM)", decodeUTF16(raw[2:], false), true, 0.95, "文件为 UTF-16 编码"}
 	}
 	// 纯 UTF-8 优先。老中文歌词常见 GB18030 或 Big5：以前固定按 gb18030、big5
 	// 顺序尝试，gb18030 几乎总能“成功”解码，Big5 分支实际上永远走不到。
@@ -174,7 +186,19 @@ func textProblems(text string) (bad, private int, hint bool) {
 	return
 }
 
+func detectEOL(text string) string {
+	if i := strings.IndexByte(text, '\n'); i > 0 && text[i-1] == '\r' {
+		return "\r\n"
+	}
+	if strings.ContainsRune(text, '\r') && !strings.ContainsRune(text, '\n') {
+		return "\r"
+	}
+	return "\n"
+}
+
 func normalizeText(text string) string {
+	eol := detectEOL(text)
+	// 统一到 LF 做控制符清理，最后再还原源文件的换行风格。
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	var b strings.Builder
@@ -183,31 +207,57 @@ func normalizeText(text string) string {
 			b.WriteRune(ch)
 		}
 	}
-	lines := strings.Split(b.String(), "\n")
-	var out []string
-	blank := 0
-	for _, ln := range lines {
-		ln = strings.TrimRight(ln, " \t")
-		if strings.TrimSpace(ln) == "" {
-			blank++
-			if blank > 1 {
-				continue
-			}
-		} else {
-			blank = 0
-		}
-		out = append(out, ln)
+	text = b.String()
+	// 保留行尾空格与空行，LE-05 要求修复不能顺手“美化”原文；
+	// 但统一补一个末尾换行会让没有末尾换行的文件被改写，因此按原样返回。
+	return strings.ReplaceAll(text, "\n", eol)
+}
+
+// parseTimeTagPrecision 在解析时间的同时返回小数位数，供原样写回使用。
+// 小数位为 0 时表示源标签没有小数部分（例如 [00:01]）。
+func parseTimeTagPrecision(ln string, loc []int) (float64, int, bool) {
+	mm, err := strconv.Atoi(ln[loc[2]:loc[3]])
+	if err != nil || mm < 0 {
+		return 0, 0, false
 	}
-	return strings.TrimSpace(strings.Join(out, "\n")) + "\n"
+	ss, err := strconv.Atoi(ln[loc[4]:loc[5]])
+	if err != nil || ss < 0 || ss > 59 {
+		return 0, 0, false
+	}
+	ms := 0
+	precision := 0
+	if loc[6] >= 0 {
+		frac := ln[loc[6]:loc[7]]
+		v, err := strconv.Atoi(frac)
+		if err != nil {
+			return 0, 0, false
+		}
+		precision = len(frac)
+		switch len(frac) {
+		case 1:
+			ms = v * 100
+		case 2:
+			ms = v * 10
+		default:
+			ms = v
+		}
+	}
+	return math.Round((float64(mm*60+ss)+float64(ms)/1000.0)*1000) / 1000, precision, true
 }
 
 func parseText(text string) Parsed {
 	meta := map[string]string{}
+	metaOrder := []string{}
 	entries := []Entry{}
+	eol := detectEOL(text)
 	for _, ln := range strings.Split(text, "\n") {
 		ln = strings.TrimSpace(ln)
 		if m := metaTagRe.FindStringSubmatch(ln); m != nil {
-			meta[strings.ToLower(m[1])] = strings.TrimSpace(m[2])
+			key := strings.ToLower(m[1])
+			if _, seen := meta[key]; !seen {
+				metaOrder = append(metaOrder, key)
+			}
+			meta[key] = strings.TrimSpace(m[2])
 			continue
 		}
 		locs := timeTagRe.FindAllStringSubmatchIndex(ln, -1)
@@ -215,26 +265,20 @@ func parseText(text string) Parsed {
 			continue
 		}
 		body := strings.TrimSpace(ln[locs[len(locs)-1][1]:])
+		starts := make([]float64, 0, len(locs))
+		precisions := make([]int, 0, len(locs))
 		for _, loc := range locs {
-			mm, _ := strconv.Atoi(ln[loc[2]:loc[3]])
-			ss, _ := strconv.Atoi(ln[loc[4]:loc[5]])
-			frac := ""
-			if loc[6] >= 0 {
-				frac = ln[loc[6]:loc[7]]
+			// 单个标签非法只丢弃该标签，不影响同一行其余合法标签与其他行。
+			if at, precision, ok := parseTimeTagPrecision(ln, loc); ok {
+				starts = append(starts, at)
+				precisions = append(precisions, precision)
 			}
-			ms := 0
-			if frac != "" {
-				v, _ := strconv.Atoi(frac)
-				switch len(frac) {
-				case 1:
-					ms = v * 100
-				case 2:
-					ms = v * 10
-				default:
-					ms = v
-				}
-			}
-			entries = append(entries, Entry{math.Round((float64(mm*60+ss)+float64(ms)/1000.0)*1000) / 1000, body})
+		}
+		for i, at := range starts {
+			entries = append(entries, Entry{
+				Start: at, Text: body, Precision: precisions[i],
+				RawStart: at, HasRaw: true,
+			})
 		}
 	}
 	off := 0
@@ -249,7 +293,7 @@ func parseText(text string) Parsed {
 		}
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Start < entries[j].Start })
-	p := Parsed{Meta: meta, Entries: entries, HasTimeline: len(entries) > 0}
+	p := Parsed{Meta: meta, MetaOrder: metaOrder, Entries: entries, HasTimeline: len(entries) > 0, EOL: eol}
 	if len(entries) > 0 {
 		p.FirstStart = entries[0].Start
 		p.LastStart = entries[len(entries)-1].Start
@@ -257,15 +301,129 @@ func parseText(text string) Parsed {
 	return p
 }
 
-func fmtTime(sec float64) string {
-	// 先四舍五入到厘秒再拆分，避免 59.999 被格式化成非法的 [00:60.00]
-	cs := int(math.Round(sec * 100))
-	if cs < 0 {
-		cs = 0
+func hasEffectiveLyricEntries(p Parsed) bool {
+	if !p.HasTimeline {
+		return false
 	}
-	m := cs / 6000
-	s := cs % 6000
-	return fmt.Sprintf("%02d:%02d.%02d", m, s/100, s%100)
+	for _, e := range p.Entries {
+		text := strings.TrimSpace(e.Text)
+		if text != "" && !isCreditLine(text) && !noiseRe.MatchString(text) && !matchNoiseLine.MatchString(text) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasEffectiveLyricText 判断时间轴中是否至少有一行可保存的真实歌词正文。
+func HasEffectiveLyricText(text string) bool {
+	return hasEffectiveLyricEntries(parseText(text))
+}
+
+// setLRCOffset 更新标准 offset 元数据，保留每行原始时间戳。
+func setLRCOffset(text string, offsetMS int) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines)+1)
+	found := false
+	for _, ln := range lines {
+		m := metaTagRe.FindStringSubmatch(strings.TrimSpace(ln))
+		if len(m) > 0 && strings.EqualFold(m[1], "offset") {
+			if !found && offsetMS != 0 {
+				out = append(out, fmt.Sprintf("[offset:%d]", offsetMS))
+			}
+			found = true
+			continue
+		}
+		out = append(out, ln)
+	}
+	if !found && offsetMS != 0 {
+		insertAt := 0
+		for insertAt < len(out) {
+			ln := strings.TrimSpace(out[insertAt])
+			if ln == "" || metaTagRe.FindStringSubmatch(ln) == nil {
+				break
+			}
+			insertAt++
+		}
+		out = append(out, "")
+		copy(out[insertAt+1:], out[insertAt:])
+		out[insertAt] = fmt.Sprintf("[offset:%d]", offsetMS)
+	}
+	return normalizeText(strings.Join(out, "\n"))
+}
+
+func fmtTime(sec float64) string {
+	return fmtTimePrecision(sec, 2)
+}
+
+// fmtTimePrecision 按源标签的小数位输出时间，0/1/2/3 位都支持。
+// 先按目标精度四舍五入再拆分，避免 59.999 被格式化成非法的 [00:60.00]。
+func fmtTimePrecision(sec float64, digits int) string {
+	if digits < 0 || digits > 3 {
+		digits = 2
+	}
+	unit := 1
+	for i := 0; i < digits; i++ {
+		unit *= 10
+	}
+	if sec < 0 {
+		sec = 0
+	}
+	n := int(math.Round(sec * float64(unit)))
+	m := n / (60 * unit)
+	s := (n % (60 * unit)) / unit
+	if digits == 0 {
+		return fmt.Sprintf("%02d:%02d", m, s)
+	}
+	frac := n % unit
+	return fmt.Sprintf("%02d:%02d.%0*d", m, s, digits, frac)
+}
+
+func entryRawTime(e Entry) float64 {
+	// 写回输出的是已经折算 offset 的生效时间；[offset] 本身不落盘，
+	// 否则再读一遍会把偏移应用两次。RawStart 保留给需要原时间戳的调用方。
+	return e.Start
+}
+
+func entryTimeTag(e Entry) string {
+	return fmtTimePrecision(entryRawTime(e), e.Precision)
+}
+
+// renderMetaLines 按源文件中的出现顺序输出元数据；没有顺序信息时退回
+// 常用四项顺序。未知标签也保留，不再只认 ti/ar/al/by。
+func renderMetaLines(p Parsed) []string {
+	order := p.MetaOrder
+	if len(order) == 0 {
+		order = []string{"ti", "ar", "al", "by"}
+		for _, k := range []string{"offset", "re", "ve", "length"} {
+			if _, ok := p.Meta[k]; ok {
+				order = append(order, k)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, k := range order {
+		if seen[k] || k == "offset" {
+			continue
+		}
+		seen[k] = true
+		if v := p.Meta[k]; v != "" {
+			out = append(out, fmt.Sprintf("[%s:%s]", k, v))
+		}
+	}
+	return out
+}
+
+func joinLRCLines(lines []string, eol string) string {
+	if eol == "" {
+		eol = "\n"
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, eol) + eol
 }
 
 func hasCJK(s string) bool       { return cjkRe.MatchString(s) }
@@ -435,15 +593,11 @@ func cleanTimeline(p Parsed, duration float64) string {
 	}
 	sort.Slice(cleaned, func(i, j int) bool { return cleaned[i].Start < cleaned[j].Start })
 	var lines []string
-	for _, k := range []string{"ti", "ar", "al", "by"} {
-		if v := p.Meta[k]; v != "" {
-			lines = append(lines, fmt.Sprintf("[%s:%s]", k, v))
-		}
-	}
+	lines = append(lines, renderMetaLines(p)...)
 	for _, e := range cleaned {
-		lines = append(lines, fmt.Sprintf("[%s]%s", fmtTime(e.Start), e.Text))
+		lines = append(lines, fmt.Sprintf("[%s]%s", entryTimeTag(e), e.Text))
 	}
-	return strings.TrimSpace(strings.Join(lines, "\n")) + "\n"
+	return joinLRCLines(lines, p.EOL)
 }
 
 // ---------------- 制作名单 / 干扰行 ----------------
@@ -594,11 +748,14 @@ func splitInlineBilingual(text string) (string, string, bool) {
 }
 
 type pair struct {
-	idx   int
-	Kind  string // ok / order / gap / inline
-	latin string
-	cjk   string
-	start float64
+	idx       int
+	Kind      string // ok / order / gap / inline
+	latin     string
+	cjk       string
+	start     float64
+	rawStart  float64
+	hasRaw    bool
+	precision int
 }
 
 func bilingualPairs(entries []Entry, gap float64) []pair {
@@ -640,7 +797,8 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 					i++
 					continue
 				}
-				out = append(out, pair{i, "order", b.Text, a.Text, a.Start})
+				out = append(out, pair{idx: i, Kind: "order", latin: b.Text, cjk: a.Text,
+					start: a.Start, rawStart: entryRawTime(a), hasRaw: a.HasRaw, precision: a.Precision})
 				i += 2
 				continue
 			}
@@ -649,7 +807,8 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 				if dt > sameTsTol {
 					Kind = "gap"
 				}
-				out = append(out, pair{i, Kind, a.Text, b.Text, a.Start})
+				out = append(out, pair{idx: i, Kind: Kind, latin: a.Text, cjk: b.Text,
+					start: a.Start, rawStart: entryRawTime(a), hasRaw: a.HasRaw, precision: a.Precision})
 				i += 2
 				continue
 			}
@@ -657,7 +816,8 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 		if !twoLineFile {
 			if latin, cjk, ok := splitInlineBilingual(a.Text); ok {
 				if isMeaningfulLatin(latin) && inlineRatioOk(latin, cjk) {
-					out = append(out, pair{i, "inline", latin, cjk, a.Start})
+					out = append(out, pair{idx: i, Kind: "inline", latin: latin, cjk: cjk,
+						start: a.Start, rawStart: entryRawTime(a), hasRaw: a.HasRaw, precision: a.Precision})
 					i++
 					continue
 				}
@@ -718,6 +878,12 @@ func standardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 	}
 	changed := removed
 	var lines []string
+	tagOf := func(e Entry) string {
+		return fmtTimePrecision(entryRawTime(e), e.Precision)
+	}
+	pairTag := func(pp pair) string {
+		return fmtTimePrecision(pp.start, pp.precision)
+	}
 	i := 0
 	for i < len(entries) {
 		if pp, ok := pairByIdx[i]; ok {
@@ -725,11 +891,11 @@ func standardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 				changed++
 			}
 			if merge {
-				lines = append(lines, fmt.Sprintf("[%s]%s / %s", fmtTime(pp.start),
+				lines = append(lines, fmt.Sprintf("[%s]%s / %s", pairTag(pp),
 					strings.TrimSpace(pp.latin), strings.TrimSpace(pp.cjk)))
 			} else {
-				lines = append(lines, fmt.Sprintf("[%s]%s", fmtTime(pp.start), strings.TrimSpace(pp.latin)))
-				lines = append(lines, fmt.Sprintf("[%s]%s", fmtTime(pp.start), strings.TrimSpace(pp.cjk)))
+				lines = append(lines, fmt.Sprintf("[%s]%s", pairTag(pp), strings.TrimSpace(pp.latin)))
+				lines = append(lines, fmt.Sprintf("[%s]%s", pairTag(pp), strings.TrimSpace(pp.cjk)))
 			}
 			if pp.Kind == "inline" {
 				i++
@@ -739,37 +905,21 @@ func standardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 			continue
 		}
 		if i < len(entries) {
-			lines = append(lines, fmt.Sprintf("[%s]%s", fmtTime(entries[i].Start), entries[i].Text))
+			lines = append(lines, fmt.Sprintf("[%s]%s", tagOf(entries[i]), entries[i].Text))
 		}
 		i++
 	}
-	var head []string
-	for _, k := range []string{"ti", "ar", "al", "by"} {
-		if v := p.Meta[k]; v != "" {
-			head = append(head, fmt.Sprintf("[%s:%s]", k, v))
-		}
-	}
-	if v := p.Meta["offset"]; v != "" {
-		head = append(head, fmt.Sprintf("[offset:%s]", v))
-	}
-	return strings.TrimSpace(strings.Join(append(head, lines...), "\n")) + "\n", changed
+	head := renderMetaLines(p)
+	return joinLRCLines(append(head, lines...), p.EOL), changed
 }
 
 func renderParsed(p Parsed) string {
-	var head []string
-	for _, k := range []string{"ti", "ar", "al", "by"} {
-		if v := p.Meta[k]; v != "" {
-			head = append(head, fmt.Sprintf("[%s:%s]", k, v))
-		}
-	}
-	if v := p.Meta["offset"]; v != "" {
-		head = append(head, fmt.Sprintf("[offset:%s]", v))
-	}
+	head := renderMetaLines(p)
 	var lines []string
 	for _, e := range p.Entries {
-		lines = append(lines, fmt.Sprintf("[%s]%s", fmtTime(e.Start), e.Text))
+		lines = append(lines, fmt.Sprintf("[%s]%s", entryTimeTag(e), e.Text))
 	}
-	return strings.TrimSpace(strings.Join(append(head, lines...), "\n")) + "\n"
+	return joinLRCLines(append(head, lines...), p.EOL)
 }
 
 func normLine(text string) string {
@@ -822,7 +972,7 @@ func safeFilename(name string) string {
 }
 
 func normKey(text string) string {
-	text = strings.ToLower(strings.TrimSpace(width.Narrow.String(text)))
+	text = strings.ToLower(toSimplified(strings.TrimSpace(width.Narrow.String(text))))
 	text = bracketContentsRe.ReplaceAllString(text, "")
 	text = nonWordRe.ReplaceAllString(text, "")
 	return text
@@ -845,7 +995,8 @@ func sameName(a, b string) bool {
 	if ka == kb {
 		return true
 	}
-	return len(ka) >= 2 && len(kb) >= 2 && (strings.Contains(ka, kb) || strings.Contains(kb, ka))
+	return utf8.RuneCountInString(ka) >= 2 && utf8.RuneCountInString(kb) >= 2 &&
+		(strings.Contains(ka, kb) || strings.Contains(kb, ka))
 }
 
 var placeholderTiRe = regexp.MustCompile(`(?i)^(?:track|title|ti|song|第|t)?\d{1,3}(?:of\d{1,3})?$`)
@@ -890,7 +1041,7 @@ func ensureMeta(text, title, artist string) string {
 	return strings.TrimSpace(strings.Join(append(head, lines...), "\n")) + "\n"
 }
 
-func metaMismatch(p Parsed, title, artist string) []string {
+func metaMismatch(p Parsed, title, artist string, albums ...string) []string {
 	var out []string
 	mti, mar := p.Meta["ti"], p.Meta["ar"]
 	if mti != "" && title != "" {
@@ -917,10 +1068,16 @@ func metaMismatch(p Parsed, title, artist string) []string {
 			out = append(out, fmt.Sprintf("LRC 抬头演唱者「%s」与标签「%s」不一致", mar, artist))
 		}
 	}
+	if len(albums) > 0 {
+		mal, album := strings.TrimSpace(p.Meta["al"]), strings.TrimSpace(albums[0])
+		if mal != "" && album != "" && !sameName(mal, album) {
+			out = append(out, fmt.Sprintf("LRC 抬头专辑「%s」与标签「%s」不一致", mal, album))
+		}
+	}
 	return out
 }
 
 func md5Hex(data []byte) string {
-	sum := md5.Sum(data)
+	sum := md5.Sum(data) // #nosec G401 -- 兼容已落库的文件签名/导出指纹，不是安全校验
 	return hex.EncodeToString(sum[:])
 }

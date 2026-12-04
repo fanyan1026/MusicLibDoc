@@ -1,54 +1,76 @@
 #!/bin/bash
-# 安装后：写入安装向导里的音乐目录、直连端口与管理员账号。
-# 关键：飞牛对「卸载时选保留数据 → 再重装」仍会展示 install 向导，且向导字段
-# 是静态默认值。若这里无条件写入，会把用户真实的音乐目录、管理员密码和端口
-# 覆盖掉。因此先检测 config.json：存在即视为保留数据重装，沿用已有配置。
-mkdir -p "$TRIM_PKGVAR"
-mkdir -p "$TRIM_PKGVAR/backups"
-BIN="${TRIM_APPDEST}/server/MusicLibDoc"
-chmod 755 "$BIN" 2>/dev/null
+# 安装后：以 root 身份准备数据目录、校验二进制与端口文件。
+# 2.2.86 起应用配置为 run-as: root；安装脚本不能再沿用 package 身份逻辑，
+# 否则重装/升级时写 port 文件会失败，飞牛界面只显示“执行脚本出错”。
+set -u
+APP_USER="${TRIM_USERNAME:-musiclibdoc}"
+APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
+PKGVAR="${TRIM_PKGVAR:-}"
+APPDEST="${TRIM_APPDEST:-}"
+LOG="${TRIM_TEMP_LOGFILE:-/dev/stderr}"
 
-if [ -f "$TRIM_PKGVAR/config.json" ]; then
-    # 保留数据重装：不覆盖音乐目录 / 账号 / 密码 / 端口。
-    # 仅当 port 文件缺失时用向导值补一个，避免应用启动读不到端口。
-    if [ ! -f "$TRIM_PKGVAR/port" ]; then
-        P="${wizard_port:-8899}"
-        case "$P" in
-            ''|*[!0-9]*) P=8899 ;;
-        esac
-        if [ "$P" -lt 1 ] || [ "$P" -gt 65535 ] 2>/dev/null; then
-            P=8899
-        fi
-        printf '%s\n' "$P" > "$TRIM_PKGVAR/port"
+if [ -z "$PKGVAR" ] || [ -z "$APPDEST" ]; then
+    echo "安装失败：TRIM_PKGVAR / TRIM_APPDEST 未设置，无法定位应用目录。" > "$LOG"
+    exit 1
+fi
+if [ "$(id -u)" != "0" ]; then
+    echo "安装失败：安装脚本未以 root 运行（当前 uid $(id -u)），无法准备 $PKGVAR。请确认应用权限配置为 run-as: root。" > "$LOG"
+    exit 1
+fi
+
+# 数据目录由飞牛创建；这里以 root 补齐 backups，并把数据目录/备份目录交给
+# 应用账号，保证 config/resource 声明的 MusicLibDoc-backup 权限可用。
+if ! mkdir -p "$PKGVAR/backups"; then
+    echo "安装失败：无法创建数据目录 $PKGVAR/backups。" > "$LOG"
+    exit 1
+fi
+chmod 700 "$PKGVAR" 2>/dev/null || true
+if id -u "$APP_USER" >/dev/null 2>&1; then
+    chown "$APP_USER:$APP_GROUP" "$PKGVAR" 2>/dev/null || true
+    chown -R "$APP_USER:$APP_GROUP" "$PKGVAR/backups" 2>/dev/null || true
+fi
+
+# 网关入口仍按相对 app.sock 查找；用软链指向数据目录里的真实 socket。
+# 安装目录可能只读，失败不阻断安装，cmd/main 每次启动会再尝试。
+ln -sfn "$PKGVAR/app.sock" "$APPDEST/app.sock" 2>/dev/null || true
+
+BIN="${APPDEST}/server/MusicLibDoc"
+if [ ! -f "$BIN" ]; then
+    echo "安装失败：找不到 $BIN" > "$LOG"
+    exit 1
+fi
+if ! chmod 755 "$BIN"; then
+    echo "安装失败：无法给 $BIN 设置执行权限" > "$LOG"
+    exit 1
+fi
+if [ ! -x "$BIN" ]; then
+    echo "安装失败：$BIN 不可执行" > "$LOG"
+    exit 1
+fi
+
+PORT_FILE="$PKGVAR/port"
+if [ -f "$PORT_FILE" ]; then
+    PORT="$(tr -d '[:space:]' < "$PORT_FILE" 2>/dev/null || true)"
+    if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
+        echo "已有端口文件内容无效（$PORT），重置为 8899"
+        printf '8899\n' > "$PORT_FILE" || {
+            echo "安装失败：无法写入端口文件 $PORT_FILE。" > "$LOG"
+            exit 1
+        }
     fi
+else
+    printf '8899\n' > "$PORT_FILE" || {
+        echo "安装失败：无法写入端口文件 $PORT_FILE。" > "$LOG"
+        exit 1
+    }
+fi
+
+if [ -f "$PKGVAR/config.json" ]; then
     echo "检测到已有配置（保留数据重装），已保留原有音乐目录、账号密码与端口。"
-    exit 0
+else
+    echo "乐库医生已安装。运行身份为 root（私有版），可直接读写曲库中其他所有者的文件。"
+    echo "从飞牛桌面图标或 NAS 本机打开可直接设置管理员账号密码。"
+    echo "若从局域网 IP 首次访问，需要读取应用数据目录下的 setup-code.txt（通常为 $PKGVAR/setup-code.txt）。"
+    echo "服务默认只监听 127.0.0.1；如确需局域网直连，在数据目录写 bind 文件为 0.0.0.0 后重启。"
 fi
-
-# 全新安装：按向导字段写入。向导字段即环境变量名，兼容旧版字段。
-MUSIC_DIR="${wizard_music_dir:-${music_dir:-}}"
-ADMIN_USER="${wizard_username:-${username:-}}"
-ADMIN_PASS="${wizard_password:-${password:-}}"
-PORT="${wizard_port:-8899}"
-
-case "$PORT" in
-    ''|*[!0-9]*) PORT=8899 ;;
-esac
-if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] 2>/dev/null; then
-    PORT=8899
-fi
-printf '%s\n' "$PORT" > "$TRIM_PKGVAR/port"
-
-if [ -n "$MUSIC_DIR" ] && [ -x "$BIN" ]; then
-    "$BIN" --data-dir "$TRIM_PKGVAR" --add-music-dir "$MUSIC_DIR" >/dev/null 2>&1
-fi
-if [ -n "$ADMIN_USER" ] || [ -n "$ADMIN_PASS" ]; then
-    # 密码通过标准输入传入，不出现在命令行参数里，避免同机其他用户经
-    # ps / /proc/<pid>/cmdline 读到明文管理员密码。
-    printf '%s\n' "$ADMIN_PASS" | "$BIN" --data-dir "$TRIM_PKGVAR" \
-        --set-username "$ADMIN_USER" --set-password-stdin >/dev/null 2>&1
-fi
-unset ADMIN_PASS wizard_password password 2>/dev/null || true
-
-echo "乐库医生已安装。局域网直连端口：$PORT；桌面图标走飞牛统一网关。"
 exit 0

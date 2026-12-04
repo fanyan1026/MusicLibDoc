@@ -15,6 +15,10 @@ A lyric health-check, matching, repair and embedding tool for local music librar
 - Match from LRCLIB, NetEase Cloud Music and QQ Music with title / artist / album / duration scoring.
 - Repair, convert between Simplified and Traditional Chinese, merge bilingual lyrics, and embed lyrics into audio tags.
 - Album and artist views, batch operations, background job queue and automatic backups.
+- A dedicated **Review** queue for low-confidence or version-different album matches.
+- Retry only failed items after repair, download or album-matching jobs, without reprocessing successful tracks.
+- **Backup center** in Settings: browse backup batches, restore a single file, or roll back a whole batch; the current file is backed up again before restore.
+- Append-only **operation audit** at `data/audit.jsonl`, viewable in Settings, without request bodies, cookies or passwords.
 - Single Go binary; no Python runtime required on the NAS.
 
 ## Install
@@ -35,7 +39,7 @@ Open `http://127.0.0.1:8899` and complete the first-run setup.
 ```bash
 go test ./...
 go vet ./...
-go build -trimpath -o build/MusicLibDoc .
+go build -trimpath -o build/MusicLibDoc ./cmd/musiclibdoc
 python3 tools/build_fpk.py
 ```
 

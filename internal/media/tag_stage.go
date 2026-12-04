@@ -1,0 +1,145 @@
+package media
+
+// 标签写入的单事务 staging：所有预处理和库写入都发生在这里，
+// 原文件只在最后 rename 时替换，避免 MP3 歌词预清理等步骤留下半写状态。
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	mltag "github.com/hanxi/tag"
+)
+
+// forceStageCopy 读 MUSICLIB_TAG_STAGE_COPY：设为 1/true/yes 时 staging 强制整份复制，
+// 不再用硬链接。给“不放心共享 inode”的大盘或网络盘用，代价是每次写标签多复制一遍。
+func forceStageCopy() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MUSICLIB_TAG_STAGE_COPY"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+// stageAudioFile 在目标同目录创建 staging。优先硬链接，零拷贝且共享原 inode；
+// 文件系统不支持硬链接时退化为复制。临时文件名保留原扩展名，保证库和 ReadAudio
+// 仍按扩展名/文件头正确识别。
+func stageAudioFile(path string) (string, func(), error) {
+	dir := filepath.Dir(path)
+	ext := filepath.Ext(path)
+	f, err := os.CreateTemp(dir, ".ldtag-*"+ext)
+	if err != nil {
+		return "", nil, err
+	}
+	staging := f.Name()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(staging)
+		return "", nil, err
+	}
+	// CreateTemp 已占用名字；先移除再硬链接，避免 link 命中已存在的空文件。
+	if err := os.Remove(staging); err != nil {
+		return "", nil, err
+	}
+	if !forceStageCopy() {
+		if err := os.Link(path, staging); err == nil {
+			cleanup := func() { _ = os.Remove(staging) }
+			return staging, cleanup, nil
+		}
+	}
+	if err := copyAudioFile(path, staging); err != nil {
+		_ = os.Remove(staging)
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.Remove(staging) }
+	return staging, cleanup, nil
+}
+
+// stagingSharesOriginal 报告 staging 与原文件是否仍指向同一份数据。
+// 硬链接 staging 在“库改写”之前与原文件同 inode；万一某个写入实现改成原地写，
+// staging 就还是那份原件——此时 rename 提交等于把被污染的数据当成结果。
+// 提交前必须用本函数确认 staging 已经独立。
+func stagingSharesOriginal(staging, original string) bool {
+	a, err := os.Stat(staging) // #nosec G304 -- staging 为本次写入的临时文件
+	if err != nil {
+		return false
+	}
+	b, err := os.Stat(original) // #nosec G304 -- original 为已校验的真实音频路径
+	if err != nil {
+		return false
+	}
+	return os.SameFile(a, b)
+}
+
+func copyAudioFile(srcPath, dstPath string) error {
+	src, err := os.Open(srcPath) // #nosec G304 -- srcPath 为已解析的真实音频路径，调用方已做音乐根目录校验
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	mode := os.FileMode(0o644)
+	if st, err := src.Stat(); err == nil {
+		mode = st.Mode().Perm()
+	}
+	dst, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) // #nosec G304 -- dstPath 由 CreateTemp 生成，位于目标同目录
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		_ = dst.Close()
+		_ = os.Remove(dstPath)
+		return err
+	}
+	if err := dst.Close(); err != nil {
+		_ = os.Remove(dstPath)
+		return err
+	}
+	return nil
+}
+
+// verifyStagedTags 在 rename 前回读 staging：
+// 1. 库写路径必须能被库重新解析，防止写坏容器；
+// 2. 回退修复路径只要求项目 ReadAudio 能读出音频（最小容器本身就不被库接受）。
+func verifyStagedTags(path string, libraryUsed bool) error {
+	if libraryUsed {
+		f, err := os.Open(path) // #nosec G304 -- path 为本次写入的 staging 文件
+		if err != nil {
+			return err
+		}
+		_, readErr := mltag.ReadFrom(f)
+		_ = f.Close()
+		if readErr != nil {
+			return fmt.Errorf("回读写入后的标签失败: %w", readErr)
+		}
+	}
+	if _, err := ReadAudio(path); err != nil {
+		return fmt.Errorf("回读写入后的音频失败: %w", err)
+	}
+	return nil
+}
+
+// sourceChanged 检查原文件在 staging 处理期间是否被其它进程替换或修改。
+// 与库自身的 SameFile/Size/ModTime/Mode 检查保持一致。
+func sourceChanged(path string, before os.FileInfo) (bool, error) {
+	after, err := os.Lstat(path)
+	if err != nil {
+		return false, err
+	}
+	if !os.SameFile(before, after) {
+		return true, nil
+	}
+	if before.Size() != after.Size() ||
+		!before.ModTime().Equal(after.ModTime()) ||
+		before.Mode() != after.Mode() {
+		return true, nil
+	}
+	return false, nil
+}
+
+// stripMP3LyricFrames 只清理旧歌词帧（USLT/SYLT/歌词类 TXXX），不写标题/歌手。
+// 之后由 hanxi/tag 负责写入唯一的新歌词，避免旧路径和新路径各写一份。
+func stripMP3LyricFrames(path string) error {
+	return RewriteMP3(path, nil, nil, true, nil)
+}

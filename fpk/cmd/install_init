@@ -1,6 +1,6 @@
 #!/bin/bash
-# 安装前：准备数据目录并给二进制加执行权限（不再检查 python3）
-mkdir -p "$TRIM_PKGVAR"
-mkdir -p "$TRIM_PKGVAR/backups"
-chmod 755 "${TRIM_APPDEST}/server/MusicLibDoc" 2>/dev/null
+# 安装前：不做任何目录创建。
+# fnOS 会在安装流程中创建并授权 TRIM_PKGVAR；此时平台可能还没建好数据目录。
+# 数据目录与 backups 由 install_callback / cmd/main 以 root 兜底创建并 chown。
+set -u
 exit 0

@@ -1,5 +1,15 @@
 #!/bin/bash
 # 升级后：给新二进制加执行权限并重启服务
 chmod 755 "${TRIM_APPDEST}/server/MusicLibDoc" 2>/dev/null
-"${TRIM_APPDEST}/../cmd/main" start >/dev/null 2>&1
-exit 0
+# cmd/main 与升级脚本同在升级包的 payload/cmd 目录；不能用
+# "${TRIM_APPDEST}/../cmd/main"，否则会解析到 @appcenter/cmd/main。
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)" || {
+    echo "升级失败：无法定位升级脚本目录" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+}
+if [ ! -x "$CMD_DIR/main" ]; then
+    echo "升级失败：找不到可执行的 $CMD_DIR/main" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+fi
+# 启动失败必须传给飞牛，不能显示“升级成功”但服务未运行。
+"$CMD_DIR/main" start

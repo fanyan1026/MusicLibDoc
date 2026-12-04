@@ -1,6 +1,6 @@
 # Contributing
 
-感谢你愿意改进歌词医生。这个项目主要面向 fnOS / NAS 本地音乐库，改动会直接接触用户的音频和歌词文件，所以请优先保证安全和可回滚。
+感谢你愿意改进乐库医生。这个项目主要面向 fnOS / NAS 本地音乐库，改动会直接接触用户的音频和歌词文件，所以请优先保证安全和可回滚。
 
 ## 开发环境
 
@@ -11,8 +11,7 @@
 ```bash
 go test ./...
 go vet ./...
-go build -trimpath -o build/MusicLibDoc .
-python3 tools/build_fpk.py
+python3 tools/build_fpk.py --arch all --build
 ```
 
 ## 提交前检查

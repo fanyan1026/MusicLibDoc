@@ -45,6 +45,10 @@ func ParseText(text string) Parsed {
 	return parseText(text)
 }
 
+func SetLRCOffset(text string, offsetMS int) string {
+	return setLRCOffset(text, offsetMS)
+}
+
 func FmtTime(sec float64) string {
 	return fmtTime(sec)
 }
@@ -161,8 +165,8 @@ func EnsureMeta(text string, title string, artist string) string {
 	return ensureMeta(text, title, artist)
 }
 
-func MetaMismatch(p Parsed, title string, artist string) []string {
-	return metaMismatch(p, title, artist)
+func MetaMismatch(p Parsed, title string, artist string, albums ...string) []string {
+	return metaMismatch(p, title, artist, albums...)
 }
 
 func Md5Hex(data []byte) string {
@@ -275,6 +279,10 @@ func TrackFullTitle(t Obj) string {
 
 func TitleVariants(t Obj) []string {
 	return titleVariants(t)
+}
+
+func TrackSearchVariants(t Obj) []Obj {
+	return trackSearchVariants(t)
 }
 
 func ScoreCandidatePy(track Obj, c *Candidate) float64 {

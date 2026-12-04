@@ -1,4 +1,8 @@
 #!/bin/bash
 # 卸载前：停止服务
-"${TRIM_APPDEST}/../cmd/main" stop >/dev/null 2>&1
+# cmd/main 与卸载脚本同目录；不要用 "${TRIM_APPDEST}/../cmd/main"。
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)" || exit 0
+if [ -x "$CMD_DIR/main" ]; then
+    "$CMD_DIR/main" stop >/dev/null 2>&1
+fi
 exit 0

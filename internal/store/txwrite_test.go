@@ -1,0 +1,142 @@
+package store
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestTxWriteSuccessLeavesNoStage(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := TxWrite(p, func() error { return os.WriteFile(p, []byte("new"), 0o644) }, func(path string) error {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if string(b) != "new" {
+			return errors.New("内容不符")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("写入应成功: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*.mltx-*")); len(left) != 0 {
+		t.Fatalf("成功后不应残留留底: %v", left)
+	}
+}
+
+func TestTxWriteRollbackRestoresContentAndMode(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(p, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	err := TxWrite(p, func() error { return os.WriteFile(p, []byte("half"), 0o600) }, func(path string) error {
+		return errors.New("读回不一致")
+	})
+	if err == nil || !strings.Contains(err.Error(), "已自动还原") {
+		t.Fatalf("应报已自动还原，得到 %v", err)
+	}
+	b, rerr := os.ReadFile(p)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if string(b) != "old" {
+		t.Fatalf("还原后内容应为 old，得到 %q", b)
+	}
+	if runtime.GOOS != "windows" { // Windows 只支持只读位，权限断言在 Linux 上验证
+		if info, serr := os.Stat(p); serr == nil {
+			if perm := info.Mode().Perm(); perm != 0o640 {
+				t.Fatalf("还原后权限应保持 0640，得到 %04o", perm)
+			}
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*.mltx-*")); len(left) != 0 {
+		t.Fatalf("还原成功后不应残留留底: %v", left)
+	}
+}
+
+func TestTxWriteWriteErrorAlsoRollsBack(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := TxWrite(p, func() error { return errors.New("磁盘满") }, nil)
+	if err == nil {
+		t.Fatal("写入失败应返回错误")
+	}
+	b, _ := os.ReadFile(p)
+	if string(b) != "old" {
+		t.Fatalf("写入失败应还原原内容，得到 %q", b)
+	}
+}
+
+func TestTxWriteNewFileFailureRemovesPartial(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "fresh.lrc")
+	err := TxWrite(p, func() error {
+		if err := os.WriteFile(p, []byte("partial"), 0o644); err != nil {
+			return err
+		}
+		return errors.New("写到一半失败")
+	}, nil)
+	if err == nil {
+		t.Fatal("应返回错误")
+	}
+	if _, serr := os.Stat(p); !os.IsNotExist(serr) {
+		t.Fatalf("新建失败应删掉半成品，仍存在: %v", serr)
+	}
+}
+
+func TestTxWriteVerifyFailureOnNewFileSaysCannotRestore(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "fresh.lrc")
+	err := TxWrite(p, func() error { return os.WriteFile(p, []byte("x"), 0o644) }, func(string) error {
+		return errors.New("校验失败")
+	})
+	if err == nil || !strings.Contains(err.Error(), "无法自动还原") {
+		t.Fatalf("新建文件校验失败应说明无法还原，得到 %v", err)
+	}
+}
+
+// 还原本身失败时（这里把原路径换成一个同名目录，rename 与整份复制都会失败），
+// 唯一一份原内容必须留在留底文件里，并提示路径，不能跟着一起删掉。
+func TestTxWriteKeepsStageWhenRestoreFails(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := TxWrite(p, func() error {
+		if rerr := os.Remove(p); rerr != nil {
+			return rerr
+		}
+		if merr := os.Mkdir(p, 0o755); merr != nil {
+			return merr
+		}
+		return errors.New("写入失败")
+	}, nil)
+	if err == nil || !strings.Contains(err.Error(), "原内容保留在") {
+		t.Fatalf("还原失败应提示留底位置，得到 %v", err)
+	}
+	left, _ := filepath.Glob(filepath.Join(dir, ".*.mltx-*"))
+	if len(left) == 0 {
+		t.Fatal("还原失败时留底不能被删除")
+	}
+	b, _ := os.ReadFile(left[0])
+	if string(b) != "old" {
+		t.Fatalf("留底内容应为原始内容，得到 %q", b)
+	}
+}

@@ -1,0 +1,109 @@
+package store
+
+// 操作审计：只追加 JSONL，最多保留最近一批记录。
+// 这里不记录请求体，避免把 Cookie、SMTP 密码等敏感字段写进日志；
+// 记录动作、目标、操作者、结果状态和简短说明即可。
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+const (
+	auditFileName = "audit.jsonl"
+	auditMaxBytes = 4 << 20
+)
+
+var auditMu sync.Mutex
+
+func auditPath() string {
+	return filepath.Join(DataDir(), auditFileName)
+}
+
+// AppendAudit 追加一条操作记录。写入失败不影响主操作，只返回错误供调用方记日志。
+func AppendAudit(action, target, user string, status int, detail string) error {
+	action = strings.TrimSpace(action)
+	if action == "" || dataDir == "" {
+		return nil
+	}
+	now := time.Now()
+	entry := core.Obj{
+		"time":   now.Format("2006-01-02 15:04:05"),
+		"unix":   now.Unix(),
+		"action": action,
+		"target": target,
+		"user":   user,
+		"status": status,
+		"detail": detail,
+	}
+	b, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+
+	auditMu.Lock()
+	defer auditMu.Unlock()
+
+	if info, err := os.Stat(auditPath()); err == nil && info.Size() > auditMaxBytes {
+		// 只保留上一份，避免审计文件无限增长。旧文件仍可人工查看。
+		_ = os.Remove(auditPath() + ".1")
+		_ = os.Rename(auditPath(), auditPath()+".1")
+	}
+	f, err := os.OpenFile(auditPath(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+// ListAudit 返回最近 limit 条记录，按时间倒序。文件损坏时跳过坏行，
+// 不让一条坏记录导致整个历史页打不开。
+func ListAudit(limit int) []core.Obj {
+	if limit <= 0 {
+		limit = 100
+	}
+	if dataDir == "" {
+		return []core.Obj{}
+	}
+	f, err := os.Open(auditPath())
+	if err != nil {
+		return []core.Obj{}
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	var all []core.Obj
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var item core.Obj
+		if json.Unmarshal([]byte(line), &item) != nil {
+			continue
+		}
+		all = append(all, item)
+	}
+	if err := sc.Err(); err != nil {
+		return []core.Obj{}
+	}
+	if len(all) > limit {
+		all = all[len(all)-limit:]
+	}
+	for i, j := 0, len(all)-1; i < j; i, j = i+1, j-1 {
+		all[i], all[j] = all[j], all[i]
+	}
+	return all
+}

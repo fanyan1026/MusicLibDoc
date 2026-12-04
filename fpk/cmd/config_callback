@@ -1,8 +1,16 @@
 #!/bin/bash
-# 配置后：如向导里改了音乐目录则写回配置（由二进制自己改 config.json）
-BIN="${TRIM_APPDEST}/server/MusicLibDoc"
-MUSIC_DIR="${wizard_music_dir:-${music_dir:-}}"
-if [ -n "$MUSIC_DIR" ] && [ -x "$BIN" ]; then
-    "$BIN" --data-dir "$TRIM_PKGVAR" --set-music-dirs "$MUSIC_DIR" >/dev/null 2>&1
+# 配置后回调：只写 port 文件，不写 config.json。
+# 2.2.57 起 wizard 里已移除 listen_port 静态字段；此脚本仍保留给旧版安装器
+# 兼容调用，但严格校验 1-65535，避免把空值或脏值写进 port 文件。
+TRIM_PKGVAR="${TRIM_PKGVAR:-/vol1/@appdata/MusicLibDoc}"
+
+PORT="${wizard_listen_port:-}"
+if [ -n "$PORT" ]; then
+    if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
+        echo "无效端口：$PORT（必须是 1-65535）" >&2
+        exit 1
+    fi
+    printf '%s\n' "$PORT" > "$TRIM_PKGVAR/port"
 fi
+
 exit 0

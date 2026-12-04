@@ -1,15 +1,21 @@
 [
     {
-        "stepTitle": "修改音乐库目录",
+        "stepTitle": "运行设置",
         "items": [
             {
+                "type": "tips",
+                "field": "wizard_tips",
+                "label": "说明",
+                "rules": [],
+                "options": [],
+                "helpText": "<b>乐库目录 / 账号密码 / 刮削源</b> 请通过应用内设置页修改。这里的端口只影响浏览器局域网直连（http://NAS:端口），桌面图标走飞牛统一网关，不受影响；改后需重启应用生效。备份批次、单文件还原 / 整批回滚和最近操作记录，可在应用内「设置 → 备份与记录」查看。"
+            },
+            {
                 "type": "text",
-                "field": "wizard_music_dir",
-                "label": "音乐库绝对路径（多个用分号或换行分隔）",
-                "initValue": "/vol1/1000/music",
-                "rules": [
-                    { "required": false }
-                ]
+                "field": "listen_port",
+                "label": "局域网直连端口（1-65535，留空则保持当前端口不变）",
+                "initValue": "",
+                "rules": []
             }
         ]
     }

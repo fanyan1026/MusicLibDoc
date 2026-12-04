@@ -1,0 +1,373 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func m4aSTCO(offsets ...uint32) []byte {
+	body := make([]byte, 8)
+	binary.BigEndian.PutUint32(body[4:8], uint32(len(offsets)))
+	for _, o := range offsets {
+		var b [4]byte
+		binary.BigEndian.PutUint32(b[:], o)
+		body = append(body, b[:]...)
+	}
+	return m4aBox("stco", body)
+}
+
+// 构造 ftyp + moov(trak>mdia>minf>stbl>stco) + mdat 的典型文件，
+// moov 在 mdat 之前——写标签后 moov 变长，stco 必须同步 +delta。
+func buildM4AWithChunks(t *testing.T, p string) []byte {
+	return buildM4AWithChunksStyle(t, p, false)
+}
+
+// bareMeta=true 时构造 QuickTime 风格裸 meta（头后直接 hdlr/ilst，无 version/flags）。
+func buildM4AWithChunksStyle(t *testing.T, p string, bareMeta bool) []byte {
+	t.Helper()
+	const mdatPayload = "AUDIO-DATA-AT-1000"
+	// 先放一个占位 mdat，稍后回填真实偏移（chunk offset 指向 mdat payload 起点）。
+	stbl := m4aBox("stbl", m4aSTCO(0))
+	minf := m4aBox("minf", stbl)
+	mdia := m4aBox("mdia", minf)
+	trak := m4aBox("trak", mdia)
+	ilst := m4aBox("ilst", m4aTextItem("\xa9nam", "旧标题"))
+	var meta []byte
+	if bareMeta {
+		meta = m4aBox("meta", m4aBox("hdlr", make([]byte, 8)), ilst)
+	} else {
+		meta = m4aBox("meta", []byte{0, 0, 0, 0}, m4aBox("hdlr"), ilst)
+	}
+	udta := m4aBox("udta", meta)
+	moov := m4aBox("moov", trak, udta)
+	ftyp := m4aBox("ftyp", []byte("M4A "))
+	mdat := m4aBox("mdat", []byte(mdatPayload))
+	data := append(append(append([]byte(nil), ftyp...), moov...), mdat...)
+
+	// 回填 stco：指向 mdat payload（mdat box 起点 + 8）
+	mdatStart := len(ftyp) + len(moov)
+	off := uint32(mdatStart + 8)
+	top := media.M4AParseBoxes(data, 0, len(data))
+	moovRef := media.M4AFindBox(top, "moov")
+	trakRef := media.M4AFindBox(media.M4AParseBoxes(data, moovRef.Body, moovRef.End), "trak")
+	mdiaRef := media.M4AFindBox(media.M4AParseBoxes(data, trakRef.Body, trakRef.End), "mdia")
+	minfRef := media.M4AFindBox(media.M4AParseBoxes(data, mdiaRef.Body, mdiaRef.End), "minf")
+	stblRef := media.M4AFindBox(media.M4AParseBoxes(data, minfRef.Body, minfRef.End), "stbl")
+	stco := media.M4AFindBox(media.M4AParseBoxes(data, stblRef.Body, stblRef.End), "stco")
+	if stco == nil {
+		t.Fatal("未找到 stco box")
+	}
+	// body 起点 + 8 = version/flags(4) + entry_count(4)，其后是第一个 offset
+	binary.BigEndian.PutUint32(data[stco.Body+8:stco.Body+12], off)
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return []byte(mdatPayload)
+}
+
+func readSTCO(t *testing.T, data []byte) uint32 {
+	t.Helper()
+	top := media.M4AParseBoxes(data, 0, len(data))
+	moov := media.M4AFindBox(top, "moov")
+	if moov == nil {
+		t.Fatal("缺少 moov")
+	}
+	trak := media.M4AFindBox(media.M4AParseBoxes(data, moov.Body, moov.End), "trak")
+	if trak == nil {
+		t.Fatal("缺少 trak")
+	}
+	mdia := media.M4AFindBox(media.M4AParseBoxes(data, trak.Body, trak.End), "mdia")
+	minf := media.M4AFindBox(media.M4AParseBoxes(data, mdia.Body, mdia.End), "minf")
+	stbl := media.M4AFindBox(media.M4AParseBoxes(data, minf.Body, minf.End), "stbl")
+	stco := media.M4AFindBox(media.M4AParseBoxes(data, stbl.Body, stbl.End), "stco")
+	if stco == nil || stco.Body+12 > stco.End {
+		t.Fatal("缺少 stco")
+	}
+	return binary.BigEndian.Uint32(data[stco.Body+8 : stco.Body+12])
+}
+
+func TestUpdateM4ATagsAndCover(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "song.m4a")
+	mdatPayload := buildM4AWithChunks(t, p)
+	before, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldOffset := readSTCO(t, before)
+	oldMdatPos := bytes.Index(before, mdatPayload)
+	if oldMdatPos < 0 || int(oldOffset) != oldMdatPos {
+		t.Fatalf("构造失败：stco=%d mdat payload=%d", oldOffset, oldMdatPos)
+	}
+
+	// 1x1 PNG
+	png := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}
+	updates := map[string]string{"title": "新标题", "artist": "平台歌手", "album": "平台专辑"}
+	if err := media.UpdateM4ATags(p, updates, nil, false, png); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := media.ReadM4A(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Title != "新标题" || info.Artist != "平台歌手" || info.Album != "平台专辑" {
+		t.Fatalf("标签未写回：%+v", info)
+	}
+	if !bytes.Equal(info.Cover, png) {
+		t.Fatalf("封面未写回：%v", info.Cover)
+	}
+
+	// moov 变长后 mdat 后移，stco 必须指向新的 mdat payload。
+	newMdatPos := bytes.Index(after, mdatPayload)
+	newOffset := readSTCO(t, after)
+	if newMdatPos < 0 || int(newOffset) != newMdatPos {
+		t.Fatalf("chunk 偏移未修正：stco=%d mdat payload=%d", newOffset, newMdatPos)
+	}
+	if newOffset <= oldOffset {
+		t.Fatalf("stco 应随 moov 变长而增大：%d -> %d", oldOffset, newOffset)
+	}
+	// 音频数据本身一字未改
+	if !bytes.Contains(after, mdatPayload) {
+		t.Fatal("mdat 音频数据被破坏")
+	}
+}
+
+func TestUpdateM4ATagsViaDispatcher(t *testing.T) {
+	for _, ext := range []string{".m4a", ".m4b", ".mp4"} {
+		p := filepath.Join(t.TempDir(), "song"+ext)
+		buildM4AWithChunks(t, p)
+		if err := media.WriteAudioTagsWithCover(p, map[string]string{"artist": "分发歌手"}, nil, nil, false); err != nil {
+			t.Fatalf("%s 分发写回失败：%v", ext, err)
+		}
+	}
+}
+
+func TestUpdateM4ATagsCreatesMetaWhenMissing(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "bare.m4a")
+	moov := m4aBox("moov", m4aBox("mvhd", make([]byte, 20)))
+	mdat := m4aBox("mdat", []byte("audio"))
+	if err := os.WriteFile(p, append(moov, mdat...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := media.UpdateM4ATags(p, map[string]string{"title": "裸文件标题"}, nil, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	info, err := media.ReadM4A(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Title != "裸文件标题" {
+		t.Fatalf("无 udta/meta 时应创建并写入，得到 %q", info.Title)
+	}
+}
+
+// QuickTime 风格裸 meta：头后直接就是 hdlr，没有 4 字节 version/flags。
+// 写死 +4 会把 hdlr size 当成 box 长度，整段 ilst 找不到；读写两端都要认。
+func TestM4ABareMetaReadWrite(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "bare-meta.m4a")
+	mdatPayload := buildM4AWithChunksStyle(t, p, true)
+
+	// 读：裸 meta 的旧标题必须能读到。
+	info, err := media.ReadM4A(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Title != "旧标题" {
+		t.Fatalf("裸 meta 读取失败，标题=%q", info.Title)
+	}
+
+	before, _ := os.ReadFile(p)
+	oldOffset := readSTCO(t, before)
+
+	// 写：裸 meta 保持裸结构（不能凭空塞 version/flags），标签/封面写回，stco 同步。
+	png := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}
+	if err := media.UpdateM4ATags(p, map[string]string{"title": "裸元标题", "artist": "裸元歌手"}, nil, false, png); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(p)
+	info, err = media.ReadM4A(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Title != "裸元标题" || info.Artist != "裸元歌手" {
+		t.Fatalf("裸 meta 写回失败：%+v", info)
+	}
+	if !bytes.Equal(info.Cover, png) {
+		t.Fatalf("裸 meta 封面未写回：%v", info.Cover)
+	}
+
+	// 结构校验：meta 内仍是裸 hdlr（头后 4:8 == "hdlr"），未被改成 FullBox。
+	top := media.M4AParseBoxes(after, 0, len(after))
+	moov := media.M4AFindBox(top, "moov")
+	udta := media.M4AFindBox(media.M4AParseBoxes(after, moov.Body, moov.End), "udta")
+	meta := media.M4AFindBox(media.M4AParseBoxes(after, udta.Body, udta.End), "meta")
+	if meta == nil || meta.Body+8 > meta.End || string(after[meta.Body+4:meta.Body+8]) != "hdlr" {
+		t.Fatal("裸 meta 被改成了 FullBox 结构")
+	}
+	newMdatPos := bytes.Index(after, mdatPayload)
+	newOffset := readSTCO(t, after)
+	if newMdatPos < 0 || int(newOffset) != newMdatPos || newOffset <= oldOffset {
+		t.Fatalf("裸 meta chunk 偏移未修正：stco=%d mdat payload=%d（原 %d）", newOffset, newMdatPos, oldOffset)
+	}
+}
+
+func TestTagWritableIncludesM4A(t *testing.T) {
+	// 直接验证 scan_inspect 的判定结果：构造一个带 M4A 扩展名的最小文件。
+	p := filepath.Join(t.TempDir(), "song.m4a")
+	ilst := m4aBox("ilst", m4aTextItem("\xa9nam", "曲"))
+	meta := m4aBox("meta", []byte{0, 0, 0, 0}, ilst)
+	moov := m4aBox("moov", m4aBox("udta", meta))
+	if err := os.WriteFile(p, moov, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := scan.InspectTrack(p, "", Obj{})
+	if b, _ := rec["tag_writable"].(bool); !b {
+		t.Fatalf("M4A 应可写标签，tag_writable=%v", rec["tag_writable"])
+	}
+}
+
+func m4aSTCORefs(data []byte, moov *media.M4ABoxRef) []media.M4ABoxRef {
+	var out []media.M4ABoxRef
+	for _, tr := range media.M4AParseBoxes(data, moov.Body, moov.End) {
+		if tr.Typ != "trak" {
+			continue
+		}
+		mdia := media.M4AFindBox(media.M4AParseBoxes(data, tr.Body, tr.End), "mdia")
+		if mdia == nil {
+			continue
+		}
+		minf := media.M4AFindBox(media.M4AParseBoxes(data, mdia.Body, mdia.End), "minf")
+		if minf == nil {
+			continue
+		}
+		stbl := media.M4AFindBox(media.M4AParseBoxes(data, minf.Body, minf.End), "stbl")
+		if stbl == nil {
+			continue
+		}
+		if stco := media.M4AFindBox(media.M4AParseBoxes(data, stbl.Body, stbl.End), "stco"); stco != nil {
+			out = append(out, *stco)
+		}
+	}
+	return out
+}
+
+func TestUpdateM4ATagsMixedMdatPatchesOnlyShiftedChunks(t *testing.T) {
+	newTrak := func() []byte {
+		return m4aBox("trak", m4aBox("mdia", m4aBox("minf", m4aBox("stbl", m4aSTCO(0)))))
+	}
+	ilst := m4aBox("ilst", m4aTextItem("\xa9nam", "旧"))
+	meta := m4aBox("meta", []byte{0, 0, 0, 0}, m4aBox("hdlr"), ilst)
+	moov := m4aBox("moov", newTrak(), newTrak(), m4aBox("udta", meta))
+	ftyp := m4aBox("ftyp", []byte("M4A "))
+	payloadA := []byte("AUDIO-BEFORE-MOOV-UNIQUE")
+	payloadB := []byte("AUDIO-AFTER-MOOV-UNIQUE")
+	mdatA := m4aBox("mdat", payloadA)
+	mdatB := m4aBox("mdat", payloadB)
+	data := append([]byte(nil), ftyp...)
+	data = append(data, mdatA...)
+	moovStart := len(data)
+	data = append(data, moov...)
+	moovEnd := len(data)
+	data = append(data, mdatB...)
+	oldA := len(ftyp) + 8
+	oldB := moovEnd + 8
+
+	top := media.M4AParseBoxes(data, 0, len(data))
+	mv := media.M4AFindBox(top, "moov")
+	if mv == nil || mv.Start != moovStart {
+		t.Fatal("夹具缺少预期 moov")
+	}
+	refs := m4aSTCORefs(data, mv)
+	if len(refs) != 2 {
+		t.Fatalf("夹具应有两条 stco，实际 %d", len(refs))
+	}
+	binary.BigEndian.PutUint32(data[refs[0].Body+8:refs[0].Body+12], uint32(oldA))
+	binary.BigEndian.PutUint32(data[refs[1].Body+8:refs[1].Body+12], uint32(oldB))
+	p := filepath.Join(t.TempDir(), "mixed-mdat.m4a")
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := media.UpdateM4ATags(p, map[string]string{"title": "一个明显更长的新标题"}, nil, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mv = media.M4AFindBox(media.M4AParseBoxes(after, 0, len(after)), "moov")
+	refs = m4aSTCORefs(after, mv)
+	if len(refs) != 2 {
+		t.Fatalf("重写后应有两条 stco，实际 %d", len(refs))
+	}
+	gotA := int(binary.BigEndian.Uint32(after[refs[0].Body+8 : refs[0].Body+12]))
+	gotB := int(binary.BigEndian.Uint32(after[refs[1].Body+8 : refs[1].Body+12]))
+	if gotA != oldA || gotA != bytes.Index(after, payloadA) {
+		t.Fatalf("前置 mdat 偏移不应改变：old=%d got=%d actual=%d", oldA, gotA, bytes.Index(after, payloadA))
+	}
+	if gotB != bytes.Index(after, payloadB) || gotB <= oldB {
+		t.Fatalf("后置 mdat 偏移未正确调整：old=%d got=%d actual=%d", oldB, gotB, bytes.Index(after, payloadB))
+	}
+}
+
+func m4aCoverDataType(t *testing.T, data []byte) uint32 {
+	t.Helper()
+	moov := media.M4AFindBox(media.M4AParseBoxes(data, 0, len(data)), "moov")
+	if moov == nil {
+		t.Fatal("缺少 moov")
+	}
+	udta := media.M4AFindBox(media.M4AParseBoxes(data, moov.Body, moov.End), "udta")
+	if udta == nil {
+		t.Fatal("缺少 udta")
+	}
+	meta := media.M4AFindBox(media.M4AParseBoxes(data, udta.Body, udta.End), "meta")
+	if meta == nil {
+		t.Fatal("缺少 meta")
+	}
+	inner := media.M4AMetaInnerStart(data, meta.Body, meta.End)
+	ilst := media.M4AFindBox(media.M4AParseBoxes(data, inner, meta.End), "ilst")
+	if ilst == nil {
+		t.Fatal("缺少 ilst")
+	}
+	covr := media.M4AFindBox(media.M4AParseBoxes(data, ilst.Body, ilst.End), "covr")
+	if covr == nil {
+		t.Fatal("缺少 covr")
+	}
+	dataBox := media.M4AFindBox(media.M4AParseBoxes(data, covr.Body, covr.End), "data")
+	if dataBox == nil || dataBox.Body+4 > dataBox.End {
+		t.Fatal("缺少 covr/data 类型")
+	}
+	return binary.BigEndian.Uint32(data[dataBox.Body : dataBox.Body+4])
+}
+
+func TestUpdateM4ATagsConvertsGIFAndWebPToJPEG(t *testing.T) {
+	for name, source := range map[string][]byte{"GIF": testGIFCover(t), "WebP": testWebPCover(t)} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "cover.m4a")
+			buildM4AWithChunks(t, p)
+			if err := media.UpdateM4ATags(p, nil, nil, false, source); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := m4aCoverDataType(t, raw); got != 13 {
+				t.Fatalf("转换后 covr/data 类型应为 JPEG(13)，实际 %d", got)
+			}
+			info, err := media.ReadM4A(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertJPEGCover(t, info.Cover)
+		})
+	}
+}

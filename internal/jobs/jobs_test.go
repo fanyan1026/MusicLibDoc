@@ -1,0 +1,175 @@
+package jobs
+
+import (
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+func newTestJob() *Job {
+	return &Job{
+		ID:      "j1",
+		Title:   "测试任务",
+		Kind:    "scan",
+		Status:  "queued",
+		Started: time.Now(),
+		Logs:    []core.Obj{},
+		Summary: core.Obj{},
+	}
+}
+
+func TestJobProgressSnapshot(t *testing.T) {
+	j := newTestJob()
+	j.SetTotal(10)
+	j.Tick(4, "处理中")
+	j.SetStage("scan", "扫描目录")
+	snap := j.Snapshot()
+	if snap["total"] != 10 || snap["progress"] != 4 {
+		t.Fatalf("进度快照不对：%#v", snap)
+	}
+	if snap["stage"] != "scan" || snap["message"] != "扫描目录" {
+		t.Fatalf("阶段/消息不对：%#v", snap)
+	}
+	if _, ok := snap["queue_pos"]; !ok {
+		t.Fatal("queued 任务快照应带 queue_pos")
+	}
+	if j.GetStatus() != "queued" {
+		t.Fatalf("状态=%q", j.GetStatus())
+	}
+}
+
+func TestJobCancelAndAbort(t *testing.T) {
+	j := newTestJob()
+	if !j.RequestCancel() {
+		t.Fatal("queued 任务应可取消")
+	}
+	if j.GetStatus() != "cancelled" {
+		t.Fatalf("排队任务取消后状态=%q", j.GetStatus())
+	}
+	if !j.Cancelled() {
+		t.Fatal("取消标记未生效")
+	}
+	if j.RequestCancel() {
+		t.Fatal("已取消任务不应再次取消")
+	}
+
+	done := &Job{Status: "done", Started: time.Now()}
+	if done.RequestCancel() {
+		t.Fatal("已完成任务不应可取消")
+	}
+}
+
+func TestEmptyScanBlocked(t *testing.T) {
+	if !EmptyScanBlocked(0, 10) {
+		t.Fatal("新扫描 0 首、旧库非空时应阻断")
+	}
+	if EmptyScanBlocked(5, 10) || EmptyScanBlocked(0, 0) {
+		t.Fatal("非空结果或空库不应阻断")
+	}
+}
+
+func TestMergeWatchOrphans(t *testing.T) {
+	root := filepath.Join("vol", "music")
+	out := MergeWatchOrphans(
+		[]string{filepath.Join(root, "keep"), filepath.Join("other", "orphan")},
+		[]string{filepath.Join(root, "new"), filepath.Join(root, "new")},
+		[]string{root},
+	)
+	want := []string{
+		filepath.Join("other", "orphan"),
+		filepath.Join(root, "new"),
+	}
+	if !reflect.DeepEqual(out, want) {
+		t.Fatalf("合并结果=%v，应为 %v", out, want)
+	}
+}
+
+func TestInAnyRootAndWatchRemovalRoots(t *testing.T) {
+	root := filepath.Join("vol", "music")
+	if !InAnyRoot(root, []string{root}) {
+		t.Fatal("根目录自身应算在范围内")
+	}
+	if !InAnyRoot(filepath.Join(root, "a", "b.flac"), []string{root}) {
+		t.Fatal("子路径应算在范围内")
+	}
+	if InAnyRoot(filepath.Join("vol", "music2", "a"), []string{root}) {
+		t.Fatal("同前缀的兄弟目录不应算在范围内")
+	}
+	if InAnyRoot("", []string{root}) {
+		t.Fatal("空路径不应算在范围内")
+	}
+
+	roots := []string{root, filepath.Join("vol", "music2")}
+	got := WatchRemovalRoots(roots, []string{root})
+	if len(got) != 1 || got[0] != roots[1] {
+		t.Fatalf("删除判定范围=%v", got)
+	}
+	if got := WatchRemovalRoots(roots, nil); len(got) != 2 {
+		t.Fatalf("无坏目录时应原样返回：%v", got)
+	}
+}
+
+func TestVerifyHelpers(t *testing.T) {
+	if got := VerifyNormBody("Hello, 世界！ 123"); got != "hello世界123" {
+		t.Fatalf("VerifyNormBody=%q", got)
+	}
+	if VerifySongKey("Hello") == "" {
+		t.Fatal("歌名 key 不应为空")
+	}
+	if got := VerifyBodyText("[00:01.00]第一句\n[00:03.00]第二句"); got != "第一句\n第二句" {
+		t.Fatalf("VerifyBodyText=%q", got)
+	}
+	lines := VerifyLyricLines("[00:01.00]第一句\n[00:03.00]第二句")
+	if len(lines) != 2 {
+		t.Fatalf("歌词行=%v", lines)
+	}
+}
+
+func TestBigramsAndSimilarity(t *testing.T) {
+	bg := Bigrams("abc")
+	if !bg["ab"] || !bg["bc"] || len(bg) != 2 {
+		t.Fatalf("Bigrams(abc)=%v", bg)
+	}
+	if bg := Bigrams("a"); !bg["a"] {
+		t.Fatalf("单字符 Bigrams=%v", bg)
+	}
+	if got := LyricSimilarityPy("abc", "abc"); got != 1.0 {
+		t.Fatalf("相同文本相似度=%v", got)
+	}
+	if got := LyricSimilarityPy("abc", "xyz"); got != 0.0 {
+		t.Fatalf("完全不同文本相似度=%v", got)
+	}
+}
+
+func TestRenamedScopeIDs(t *testing.T) {
+	recs := []core.Obj{
+		{"prev_id": "old1", "id": "new1"},
+		{"prev_id": "old2", "id": ""},
+	}
+	got := RenamedScopeIDs([]string{"old1", "old2", "keep"}, recs)
+	want := []string{"new1", "old2", "keep"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("重命名后 ID=%v，应为 %v", got, want)
+	}
+}
+
+func TestCompletedAutoIDs(t *testing.T) {
+	j := &Job{Started: time.Now(), Summary: core.Obj{"scope_ids": []interface{}{"a", "b"}}}
+	if got := CompletedAutoIDs(j, []string{"fallback"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Fatalf("应优先读任务 summary：%v", got)
+	}
+	if got := CompletedAutoIDs(nil, []string{"fallback"}); !reflect.DeepEqual(got, []string{"fallback"}) {
+		t.Fatalf("无任务应回退：%v", got)
+	}
+}
+
+func TestShortPaths(t *testing.T) {
+	paths := []string{filepath.Join("a", "1.flac"), filepath.Join("b", "2.flac"), filepath.Join("c", "3.flac")}
+	got := shortPaths(paths, 2)
+	if len(got) != 3 || got[0] != "1.flac" || got[2] != "等 3 个" {
+		t.Fatalf("shortPaths=%v", got)
+	}
+}

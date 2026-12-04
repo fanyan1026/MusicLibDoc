@@ -1,57 +1,14 @@
 [
     {
-        "stepTitle": "音乐库与管理员账号",
+        "stepTitle": "乐库医生",
         "items": [
             {
                 "type": "tips",
-                "helpText": "<b>首次安装</b>：请填写下方信息（已填好常用默认值，按需修改）。<br><br><b>卸载时选了「保留数据」后重新安装</b>：下方无需修改，直接点下一步即可——原有的音乐目录、账号密码和端口都会自动保留，这里填的任何值都会被安装脚本忽略、不会覆盖你的数据。<br><br>乐库医生会扫描音乐目录里的 FLAC / MP3 / M4A / OGG，按「歌手 / 专辑 / 曲目」目录结构识别专辑。多个目录可用分号或换行分隔，例如 <b>/vol1/1000/music</b>。装好后也能在应用内「音乐库目录」随时增删。"
-            },
-            {
-                "type": "text",
-                "field": "wizard_music_dir",
-                "label": "音乐库绝对路径（保留数据重装时忽略此项）",
-                "initValue": "/vol1/1000/music",
-                "rules": [
-                    { "required": false }
-                ]
-            },
-            {
-                "type": "text",
-                "field": "wizard_port",
-                "label": "局域网直连端口（留空用 8899；重装时忽略此项）",
-                "initValue": "8899",
-                "rules": [
-                    { "required": false },
-                    {
-                        "pattern": "^[0-9]*$",
-                        "message": "端口只能是数字"
-                    }
-                ]
+                "helpText": "<b>启动失败</b><br><br>先检查端口是否被占用，并修改新端口：<br>1. 打开飞牛「应用设置 → 运行设置」，点「编辑」。<br>2. 端口改成 1-65535 内未被占用端口，留空表示保持当前端口。<br>3. 保存后点「重启应用」，再重新打开桌面图标。<br><br>注：端口只影响浏览器直连 http://NAS:端口；桌面图标走飞牛统一网关，不受这个端口影响。安装完成后可在「设置 → 备份与记录」查看备份批次、还原 / 整批回滚和最近操作记录。"
             },
             {
                 "type": "tips",
-                "helpText": "这个端口只用于浏览器直连 http://NAS:端口；桌面图标走飞牛统一网关，改端口不影响图标打开。"
-            },
-            {
-                "type": "text",
-                "field": "wizard_username",
-                "label": "管理员账号（保留数据重装时忽略此项）",
-                "initValue": "admin",
-                "rules": [
-                    { "required": false }
-                ]
-            },
-            {
-                "type": "password",
-                "field": "wizard_password",
-                "label": "管理员密码（首次安装填写；保留数据重装时留空或随意填，均被忽略）",
-                "rules": [
-                    { "required": false }
-                ]
-            },
-            {
-                "type": "tips",
-                "helpText": "装好后用首次设置的账号密码登录即可。密码只存哈希、不存明文；忘记密码可在 NAS 终端用 <b>--reset-auth 新密码</b> 重置。保留数据重装时这些字段一律被忽略，原有配置不会被覆盖。"
+                "helpText": "<br><b>旧版本升级后启动失败？</b><br><br>多数是旧 config.json 里有不兼容字段，删除应用数据即可。<br>1. 在飞牛应用中心停止乐库医生。<br>2. 把应用数据目录 @appdata/MusicLibDoc/config.json 改名或删除。<br>3. 重新打开会生成内置 admin 和新的初始密码，按首次登录流程改密即可。<br><br>注：如果只是端口冲突，先按上一条改端口，不需要删配置。"
             }
         ]
     }
