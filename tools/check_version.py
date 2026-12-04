@@ -37,10 +37,21 @@ def normalize_tag(tag: str) -> str:
     return tag.strip().removeprefix("v").removeprefix("V")
 
 
+def default_tag() -> str:
+    """只在「tag 触发」时把 GITHUB_REF_NAME 当成版本号。
+
+    Actions 里推分支也会设 GITHUB_REF_NAME（值为 main 之类），旧实现直接把
+    它当 tag 比较，导致每次往 main 推 CI 都报「git tag 与 manifest 版本不一致」。
+    """
+    if os.environ.get("GITHUB_REF_TYPE", "") == "tag":
+        return os.environ.get("GITHUB_REF_NAME", "")
+    return ""
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="校验 MusicLibDoc 发布版本一致性")
-    parser.add_argument("--tag", default=os.environ.get("GITHUB_REF_NAME", ""),
-                        help="git tag 或版本号；默认读 GITHUB_REF_NAME，可留空跳过 tag 比较")
+    parser.add_argument("--tag", default=default_tag(),
+                        help="git tag 或版本号；默认读 GITHUB_REF_NAME（仅 tag 触发时），可留空跳过 tag 比较")
     args = parser.parse_args()
 
     manifest_ver = read_manifest_version()
