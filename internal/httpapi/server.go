@@ -836,23 +836,6 @@ func Handler(assets fs.FS) http.Handler {
 		WriteJSON(w, 200, j.Snapshot())
 	}))
 
-	mux.HandleFunc("/api/preview/rename", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			WriteErr(w, http.StatusMethodNotAllowed, "只支持 POST")
-			return
-		}
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		res, errMsg := jobs.PreviewRename(body)
-		if errMsg != "" {
-			WriteErr(w, 400, errMsg)
-			return
-		}
-		WriteJSON(w, 200, res)
-	}))
-
 	mux.HandleFunc("/api/fix", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := ReadBodyOrReject(w, r)
 		if !ok {

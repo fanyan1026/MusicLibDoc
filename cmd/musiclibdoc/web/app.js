@@ -429,7 +429,6 @@ function renderTrackResults() {
       const act = tool.getAttribute("data-ttool");
       if (act === "cand") openCandidates(id);
       else if (act === "fix") fixTrackCode(id, tool.getAttribute("data-code"));
-      else if (act === "renpreview") previewRename({ ids: [id] });
       else if (act === "renaudio") renameAudioTrack(id);
       else if (act === "inst") flagTrack(id, "instrumental", !(t && t.manual && t.manual.instrumental));
       else if (act === "perf") flagTrack(id, "perfect", !(t && t.perfect));
@@ -896,7 +895,6 @@ function renderToolActions() {
       html = menuBtn("track_verify", `核对所选${nT ? "（" + nT + " 首）" : ""}`, { primary: true, disabled: noneT, title: "只读核对：把本地歌词和平台歌词比一遍，不改文件" });
     }
     html += menuBtn("track_tag", `刮削标签${nT ? "（" + nT + " 首）" : ""}`, { disabled: noneT, title: "用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词" })
-      + menuBtn("track_preview_rename", `预览改名${nT ? "（" + nT + " 首）" : ""}`, { disabled: noneT, title: "只读：列出所选曲目的「现文件名 → 新文件名」，确认后再执行；不会直接改名" })
       + menuBtn("sel_all", `全选${tabName}${rows ? "（" + rows + " 首）" : ""}`, { disabled: !rows })
       + menuBtn("sel_none", "取消全选", { disabled: !rows || noneT });
     box.innerHTML = html || '<span class="menu-empty">当前类目没有可用动作</span>';
@@ -930,8 +928,7 @@ function renderToolActions() {
       + menuBtn("sel_all", `全选专辑${rowCount ? "（" + rowCount + " 张）" : ""}`, { disabled: !rowCount })
       + menuBtn("sel_none", "取消全选", { disabled: noneA });
   }
-  html += menuBtn("album_tag", `刮削标签${nA ? "（" + nA + " 张）" : ""}`, { disabled: noneA, title: "用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词" })
-    + menuBtn("album_preview_rename", `预览改名${nA ? "（" + nA + " 张）" : ""}`, { disabled: noneA, title: "只读：列出所选专辑里所有「现文件名 → 新文件名」，确认后再执行" });
+  html += menuBtn("album_tag", `刮削标签${nA ? "（" + nA + " 张）" : ""}`, { disabled: noneA, title: "用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词" });
   box.innerHTML = html;
 }
 
@@ -1248,9 +1245,6 @@ function trackActionPlan(t, opts) {
     add(t.notbilingual ? "unnb" : "nb", t.notbilingual ? "取消非双语" : "不是双语", "这首的中英同行不是译文，标记后不再报双语未整理");
   }
   if (q.showAlbum && t.album_id) add("album", "查看专辑", "打开这首歌所属的专辑");
-  if ((t.issues || []).some(i => i.fix === "rename_lrc" || i.fix === "adopt_named_lrc")) {
-    add("renpreview", "预览改名", "只读：先列出「现文件名 → 新文件名」和目标撞名情况，确认后再改名");
-  }
   if (S.config.rename_audio_with_lrc && t.tag_title) add("renaudio", "重命名音频", "按音频元数据的「音轨号 - 歌名 - 歌手」重命名；文件名已一致时跳过");
   add("meta", "编辑标签", "只改这一首的标题/演唱者/专辑/专辑艺人/轨号；写入前备份，不动其他曲目");
   add("tag", "刮削标签", "用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词");
@@ -1394,7 +1388,6 @@ function renderDetail() {
     else if (act === "unnb") flagTrack(b.getAttribute("data-track"), "notbilingual", false);
     else if (act === "tag") scrapeTrackTags(b.getAttribute("data-track"));
     else if (act === "renaudio") renameAudioTrack(b.getAttribute("data-track"));
-    else if (act === "renpreview") previewRename({ ids: [b.getAttribute("data-track")] });
     else if (act === "meta") openTrackMetaEditor(trackById(b.getAttribute("data-track")), null);
   }));
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
@@ -2255,115 +2248,6 @@ async function renameAudioTrack(id) {
 }
 
 /* ---------------- 重命名预览 ---------------- */
-/* 只读接口：后端算出每条「现路径 → 新路径」，这里列成对照表，
-   勾选确认后才提交 /api/fix；不再「点了按钮直接改名、事后才发现撞名」。 */
-const RENAME_STATUS_LABEL = { plan: "可改名", skip: "已规范", conflict: "撞名", error: "无法执行" };
-const RENAME_KIND_LABEL = { audio: "音频", lrc: "歌词", adopt: "改用同名歌词" };
-
-async function previewRename(scope) {
-  const body = scope || {};
-  const ids = body.ids || [];
-  const aids = body.album_ids || [];
-  if (!ids.length && !aids.length) return toast("先勾选曲目或专辑", "err");
-  const request = showModal("重命名预览", "只读：确认「现文件名 → 新文件名」后再执行", '<div class="empty"><span class="spin"></span>正在计算目标文件名…</div>', "");
-  let data;
-  try {
-    data = await api("/api/preview/rename", { method: "POST", body: JSON.stringify(body) });
-  } catch (e) {
-    if (isCurrentModalRequest(request)) $("#modalBody").innerHTML = `<div class="empty">预览失败：${esc(e.message)}</div>`;
-    return;
-  }
-  if (!isCurrentModalRequest(request)) return;
-  const items = Array.isArray(data.items) ? data.items : [];
-  const counts = data.counts || {};
-  if (!items.length) {
-    $("#modalBody").innerHTML = '<div class="empty">当前范围没有需要改名的曲目。<br><small>歌词文件名与音频主文件名一致、音频未开启重命名时，这里就是空的。</small></div>';
-    return;
-  }
-  const summary = `<div class="hint">共 ${counts.total || items.length} 条：可改名 ${(counts.rename_audio || 0) + (counts.rename_lrc || 0) + (counts.adopt || 0)} · 撞名 ${counts.conflict || 0} · 无法执行 ${counts.error || 0} · 无需改动 ${counts.skip || 0}${data.truncated ? "（超过 500 条，只显示前 500 条）" : ""}</div>`;
-  const rows = items.map((it, i) => {
-    const status = it.status || "plan";
-    const can = status === "plan";
-    const oldName = it.old_path ? it.old_path.split(/[\\/]/).pop() : "";
-    const newName = it.new_path ? it.new_path.split(/[\\/]/).pop() : "";
-    const adoptName = it.adopt_path ? it.adopt_path.split(/[\\/]/).pop() : "";
-    const badgeCls = status === "plan" ? "badge" : (status === "conflict" || status === "error" ? "badge miss" : "tag");
-    // 「改用同名歌词」不改名任何文件，预览里必须写成「改指哪一份」，
-    // 否则 new_path 等于原路径，会显示成「a.lrc → a.lrc」让人以为没变化。
-    const pathLine = it.kind === "adopt"
-      ? esc(oldName || "（无外挂歌词）") + " → 改用 " + esc(adoptName)
-      : esc(oldName) + " → " + esc(newName);
-    return `<div class="cand compact" data-ri="${i}">
-      <div class="cand-head">
-        <input type="checkbox" data-ripick="${i}" ${can ? "" : "disabled"} aria-label="选择 ${esc(it.name || "")}">
-        <span class="src">${esc(RENAME_KIND_LABEL[it.kind] || it.action || "")}</span>
-        <h4>${esc(it.name || oldName)}</h4>
-        <span class="${badgeCls}">${esc(RENAME_STATUS_LABEL[status] || status)}</span>
-        <span class="muted" style="margin-left:auto">${esc(it.reason || "")}</span>
-      </div>
-      <div class="sr-sub" style="margin-top:6px">${can ? pathLine : esc(oldName)}</div>
-    </div>`;
-  }).join("");
-  $("#modalBody").innerHTML = summary + rows;
-  const foot = $("#modalFoot");
-  if (foot) {
-    foot.innerHTML = `<button class="btn small ghost" id="mReAll">全选可改名</button>
-      <button class="btn small ghost" id="mReNone">取消全选</button>
-      <button class="btn small primary" id="mReGo" disabled>执行所选</button>
-      <button class="btn small ghost" data-mclose>关闭</button>`;
-    foot.classList.remove("hidden");
-    const pick = () => $$("#modalBody [data-ripick]:checked").map(el => items[+el.getAttribute("data-ripick")]);
-    const syncGo = () => {
-      const n = $$("#modalBody [data-ripick]:checked").length;
-      const go = $("#mReGo");
-      if (go) { go.disabled = !n; go.textContent = n ? `执行所选（${n} 条）` : "执行所选"; }
-    };
-    $("#mReAll").addEventListener("click", () => {
-      $$("#modalBody [data-ripick]:not([disabled])").forEach(el => { el.checked = true; });
-      syncGo();
-    });
-    $("#mReNone").addEventListener("click", () => {
-      $$("#modalBody [data-ripick]").forEach(el => { el.checked = false; });
-      syncGo();
-    });
-    $$("#modalFoot [data-mclose]").forEach(b => b.addEventListener("click", hideModal));
-    $("#modalBody").addEventListener("change", e => {
-      if (e.target.closest("[data-ripick]")) syncGo();
-    });
-    $("#mReGo").addEventListener("click", async () => {
-      const chosen = pick().filter(it => it.status === "plan");
-      if (!chosen.length) return toast("先勾选要改名的条目", "err");
-      // 关键：/api/fix 是按「ids × actions」跑笛卡尔积的，混在一起提交会把
-      // A 曲目的改名动作也套到 B 上（例如只预览了歌词改名，却顺手把音频也改了）。
-      // 所以按动作分组，每组只提交需要该动作的曲目。
-      const groups = new Map();
-      chosen.forEach(it => {
-        const a = it.action;
-        if (!a) return;
-        if (!groups.has(a)) groups.set(a, new Set());
-        groups.get(a).add(it.id);
-      });
-      if (!groups.size) return toast("所选条目没有可执行的动作", "err");
-      $("#mReGo").disabled = true;
-      let failed = 0;
-      for (const [action, idSet] of groups) {
-        try {
-          // 预览已经确认过，这里显式 dry_run=false，不受页面上「仅预检」勾选框影响。
-          await startJob(api("/api/fix", {
-            method: "POST",
-            body: JSON.stringify({ ids: Array.from(idSet), actions: [action], dry_run: false }),
-          }), "按预览改名", () => refreshData());
-        } catch (e) {
-          failed++;
-          toast(`「${action}」这一组提交失败：` + e.message, "err");
-        }
-      }
-      if (failed) syncGo(); else hideModal();
-    });
-  }
-}
-
-
 /* ---------------- 候选弹窗 ---------------- */
 /* 弹窗只认「关闭」按钮：背景/窗口里的任何点击都不关，避免候选看到一半、编辑的字还没保存就消失。
    Esc 保留为键盘快捷关闭（通知详情 → 弹窗 → 设置抽屉 依次关）。 */
@@ -4021,12 +3905,6 @@ function bindMenuActions() {
           await batchFixTracks(["merge_bilingual"]); break;
         case "track_quickfix":
           await batchFixTracks([]); break;
-        case "track_preview_rename":
-          if (!tids.length) return toast("先勾选曲目", "err");
-          await previewRename({ ids: tids }); break;
-        case "album_preview_rename":
-          if (!aids.length) return toast("先勾选专辑", "err");
-          await previewRename({ album_ids: aids }); break;
         case "track_verify":
           await verifyContent([], tids); break;
       }

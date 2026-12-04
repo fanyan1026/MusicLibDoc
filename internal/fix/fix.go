@@ -252,8 +252,8 @@ func ActAdoptLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 }
 
 func ActRenameLrc(track Obj, issue Obj, dryRun bool) (string, error) {
-	// 目标路径统一由 PlanRenameAction 计算，预览和执行不会算出两个不同的名字。
-	pl, err := PlanRenameAction(track, "rename_lrc", issue, NewRenameScope())
+	// 目标路径统一由 PlanRenameAction 计算，保证规划与执行只此一套逻辑。
+	pl, err := PlanRenameAction(track, "rename_lrc", issue)
 	if err != nil {
 		return "", err
 	}
@@ -416,8 +416,8 @@ func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptio
 }
 
 func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
-	// 目标路径、歌词联动与撞名判断全部来自 PlanRenameAction，预览与执行同源。
-	pl, err := PlanRenameAction(track, "rename_audio", issue, NewRenameScope())
+	// 目标路径、歌词联动与撞名判断全部来自 PlanRenameAction，规划与执行同源。
+	pl, err := PlanRenameAction(track, "rename_audio", issue)
 	if err != nil {
 		return "", err
 	}

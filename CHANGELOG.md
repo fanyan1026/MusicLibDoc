@@ -106,6 +106,7 @@
 - 只重试失败项不再强制 `dry_run=false`：预览任务点「重试」仍为预览，不会直接写盘。
 - 新增 `Manager.BusyOfKind`：修复任务没有独立槽位，若上一批修复仍在跑，重试直接拒绝，避免两批任务并发写同一批文件；补 `TestBusyOfKindDetectsRunningFix`。
 - 重命名预览把 ids / album_ids / artist_ids 先转成集合，不再对每首曲目做线性查找。
+- **移除重命名预览功能**：删除 `POST /api/preview/rename`、`jobs.PreviewRename` 与前端预览弹窗/入口（曲目行「预览改名」、批量菜单两项、单曲三按钮）。预览本身是只读全量遍历，整库数万首时随曲目数与勾选数增长明显变慢，且只是为改名前多一次确认；改名执行不受影响，仍按 `PlanRenameAction` 同一套规则算目标名。规划逻辑文件由 `fix/preview_rename.go` 更名为 `fix/rename_plan.go`，删掉只用预览的 `FinalizeRenameItem` / `RenameScope`。
 
 ## 2.2.56
 
