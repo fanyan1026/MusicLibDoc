@@ -100,6 +100,7 @@
 - 安装包描述中残留的「备份批次 / 整批回滚」文案改为写入校验；`docs/DEVELOPMENT.md`、`docs/INSTALL.md` 同步。
 - 不再规划「操作日志逆向撤销」：写入事务只保证“写完发现坏了能还原”，不做长期可撤销。
 - 新增测试：`internal/media/tag_stage_test.go`（硬链接→改写后独立、原地写被检出、强制复制）、`internal/scan/placeholder_test.go`（占位歌词写入与失败上报）。
+- 修正只读访客下发代理地址的问题：`ConfigForViewer` 原先删的是并不存在的顶层 `proxy` 键，代理实际配在 `net.proxy`，带用户名口令的代理 URL 会被访客读到；改为抹掉 `net.proxy`、只回 `proxy_set` 标记，并补 `TestConfigForViewerStripsProxy`。
 
 ## 2.2.56
 

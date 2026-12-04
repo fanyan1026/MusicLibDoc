@@ -74,6 +74,30 @@ func TestConfigForViewerStripsMusicDirs(t *testing.T) {
 	}
 }
 
+func TestConfigForViewerStripsProxy(t *testing.T) {
+	cfg := core.Obj{
+		"net":        core.Obj{"proxy": "http://user:pass@10.0.0.5:3128", "prefer_ipv4": true},
+		"music_dirs": []interface{}{"/vol2/音乐"},
+	}
+	out := ConfigForViewer(cfg)
+	n, ok := out["net"].(core.Obj)
+	if !ok {
+		t.Fatalf("访客配置丢失 net 段：%v", out["net"])
+	}
+	if _, has := n["proxy"]; has {
+		t.Fatalf("访客配置仍下发代理地址：%v", n["proxy"])
+	}
+	if n["proxy_set"] != true {
+		t.Fatalf("访客配置缺少代理已配置标记：%v", n["proxy_set"])
+	}
+	if n["prefer_ipv4"] != true {
+		t.Fatalf("访客配置不应影响 prefer_ipv4：%v", n["prefer_ipv4"])
+	}
+	if orig, ok := cfg["net"].(core.Obj); !ok || core.Str(orig["proxy"]) == "" {
+		t.Fatal("不应修改原配置对象")
+	}
+}
+
 func TestAlbumMetaEditIsPostOnly(t *testing.T) {
 	if !postOnlyAPIs["/api/album/meta/edit"] {
 		t.Fatal("/api/album/meta/edit 必须限制为 POST，避免 GET 触发写标签")

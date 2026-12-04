@@ -434,6 +434,14 @@ func ConfigForViewer(cfg core.Obj) core.Obj {
 	for _, k := range []string{"gateway_admins", "notify", "cookies", "proxy", "trusted_proxies"} {
 		delete(cp, k)
 	}
+	// 代理地址实际存放在 net.proxy（顶层没有 proxy 键，上面的 delete 只是兜底旧配置）。
+	// 代理 URL 可能带用户名口令，访客也用不到，这里整条抹掉，只留「是否已配置」。
+	if n, ok := cp["net"].(core.Obj); ok {
+		n2 := core.CopyObj(n)
+		n2["proxy_set"] = core.Str(n2["proxy"]) != ""
+		delete(n2, "proxy")
+		cp["net"] = n2
+	}
 	// 音乐目录是 NAS 绝对路径，普通访客只需要浏览曲库，不需要部署目录结构。
 	// 保留一个空数组给前端 settings 渲染，另给数量用于显示“已配置 N 个目录”。
 	if dirs := core.ParseStringList(cp["music_dirs"]); len(dirs) > 0 {
