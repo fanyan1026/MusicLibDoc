@@ -24,6 +24,24 @@ func TestFailedIDsFromSummary(t *testing.T) {
 	}
 }
 
+func TestBusyOfKindDetectsRunningFix(t *testing.T) {
+	j := newTestJob()
+	j.Kind = "fix"
+	j.Status = "done"
+	Default.Jobs[j.ID] = j
+	defer delete(Default.Jobs, j.ID)
+	if Default.BusyOfKind("fix") {
+		t.Fatal("已结束的修复任务不应算占用")
+	}
+	j.Status = "running"
+	if !Default.BusyOfKind("fix") {
+		t.Fatal("运行中的修复任务必须算占用，否则重试会并发写同一批文件")
+	}
+	if Default.BusyOfKind("download") {
+		t.Fatal("BusyOfKind 必须按任务类型区分")
+	}
+}
+
 func TestRetryFailedJobRequiresTerminalState(t *testing.T) {
 	j := newTestJob()
 	j.Kind = "fix"

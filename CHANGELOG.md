@@ -101,6 +101,11 @@
 - 不再规划「操作日志逆向撤销」：写入事务只保证“写完发现坏了能还原”，不做长期可撤销。
 - 新增测试：`internal/media/tag_stage_test.go`（硬链接→改写后独立、原地写被检出、强制复制）、`internal/scan/placeholder_test.go`（占位歌词写入与失败上报）。
 - 修正只读访客下发代理地址的问题：`ConfigForViewer` 原先删的是并不存在的顶层 `proxy` 键，代理实际配在 `net.proxy`，带用户名口令的代理 URL 会被访客读到；改为抹掉 `net.proxy`、只回 `proxy_set` 标记，并补 `TestConfigForViewerStripsProxy`。
+- **修复 P0 数据损坏：写歌词/封面会截掉无 ID3v2 的 MP3 开头 10 字节音频**。`RewriteMP3` 读标签头已把文件偏移推到 10，但原实现只在 `audioStart > 0` 时 Seek，没有 ID3v2 的老 MP3（只有 ID3v1 或裸帧）会从偏移 10 开始复制。改为始终 Seek 回标签结束处，并新增「实际搬运字节数必须等于原文件大小减标签长度」的校验，少一个字节就放弃提交；补 `TestRewriteMP3KeepsAudioWhenNoID3Header`。
+- ID3v2.2 升级补全 iTunes 早期非标准帧映射（TCP→TCMP、TDA→TDAT、TST→TSOT、TSP→TSOP、TSA→TSOA、TS2→TSO2、TSC→TSOC），修掉这类老文件「能扫不能修」；补 `TestRewriteMP3UpgradesV22NonStandardFrames`。
+- 只重试失败项不再强制 `dry_run=false`：预览任务点「重试」仍为预览，不会直接写盘。
+- 新增 `Manager.BusyOfKind`：修复任务没有独立槽位，若上一批修复仍在跑，重试直接拒绝，避免两批任务并发写同一批文件；补 `TestBusyOfKindDetectsRunningFix`。
+- 重命名预览把 ids / album_ids / artist_ids 先转成集合，不再对每首曲目做线性查找。
 
 ## 2.2.56
 

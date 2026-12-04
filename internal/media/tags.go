@@ -1026,6 +1026,8 @@ func parseID3v22(body []byte, info *AudioInfo) {
 
 // v22ToV23ID 把 ID3v2.2 的 3 字符帧 ID 映射到 ID3v2.3 的 4 字符 ID。
 // 只映射标准帧；未知帧在写回前拒绝，避免升级时静默丢弃。
+// 末尾 7 个是 iTunes 早期写在 ID3v2.2 里的非标准帧（归并/排序类），
+// 不映射会让这些老文件「能扫不能修」，所以按现行 v2.3 对应帧补全。
 var v22ToV23ID = map[string]string{
 	"BUF": "RBUF", "CNT": "PCNT", "COM": "COMM", "CRA": "AENC",
 	"EQU": "EQUA", "ETC": "ETCO", "GEO": "GEOB", "IPL": "IPLS",
@@ -1043,6 +1045,8 @@ var v22ToV23ID = map[string]string{
 	"UFI": "UFID", "ULT": "USLT", "WAF": "WOAF", "WAR": "WOAR",
 	"WAS": "WOAS", "WCM": "WCOM", "WCP": "WCOP", "WPB": "WPUB",
 	"WXX": "WXXX",
+	"TCP": "TCMP", "TDA": "TDAT", "TST": "TSOT", "TSP": "TSOP",
+	"TSA": "TSOA", "TS2": "TSO2", "TSC": "TSOC",
 }
 
 func v22PICToAPIC(body []byte) ([]byte, error) {
@@ -1544,17 +1548,31 @@ func RewriteMP3(path string, texts map[string]string, uslt *string, dropLyric bo
 	}
 	tag = append(tag, byteFromInt(ss>>21)&0x7F, byteFromInt(ss>>14)&0x7F, byteFromInt(ss>>7)&0x7F, byteFromInt(ss)&0x7F)
 	tag = append(tag, body...)
+	st, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	audioBytes := st.Size() - int64(audioStart)
+	if audioBytes < 0 {
+		return errors.New("ID3 标签长度超过文件实际大小，已拒绝写入")
+	}
 	return writeAtomicStream(path, func(w io.Writer) error {
 		if _, err := w.Write(tag); err != nil {
 			return err
 		}
-		if audioStart > 0 {
-			if _, err := src.Seek(int64(audioStart), io.SeekStart); err != nil {
-				return err
-			}
-		}
-		if _, err := io.Copy(w, src); err != nil {
+		// 无 ID3v2 时 audioStart 为 0，但上面读标签头已把文件偏移推到 10；
+		// 必须显式 Seek 回标签结束处，否则会把文件开头 10 字节音频丢掉（P0）。
+		if _, err := src.Seek(int64(audioStart), io.SeekStart); err != nil {
 			return err
+		}
+		n, err := io.Copy(w, src)
+		if err != nil {
+			return err
+		}
+		// 第二道保险：实际搬过来的音频字节数必须等于「原文件大小 - 标签长度」，
+		// 少一个字节也不提交，避免截断型损坏被 verifyStagedTags 放过。
+		if n != audioBytes {
+			return fmt.Errorf("音频数据长度不符（实际 %d 字节，应为 %d），已放弃提交", n, audioBytes)
 		}
 		// Windows 上打开着的文件不能 rename；复制完必须先关源文件。
 		return src.Close()

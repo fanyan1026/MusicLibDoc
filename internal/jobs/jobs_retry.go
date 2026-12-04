@@ -71,9 +71,15 @@ func RetryFailedJob(id string) (*Job, error) {
 		req["ids"] = core.ToAnySlice(tracks)
 		delete(req, "album_ids")
 		delete(req, "overwrite_ids")
-		req["dry_run"] = false
+		// 不再强制 dry_run=false：原任务是预览（默认 dry_run=true）时，
+		// 「重试失败项」也必须是预览，否则点一下重试就会直接把磁盘写掉。
 		req["title"] = "重试失败项"
 		if old.Kind == "fix" {
+			// 修复任务没有独立槽位，若上一批修复还在写盘，这里再开一批会
+			// 并发写同一批文件（LockPath 只保证单文件串行，进度与统计仍会互相覆盖）。
+			if Default.BusyOfKind("fix") {
+				return nil, fmt.Errorf("已有修复任务正在进行，请等它结束后再重试失败项")
+			}
 			return StartFix(req, "重试失败项"), nil
 		}
 		j := StartDownload(req, "重试失败项")

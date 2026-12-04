@@ -32,6 +32,22 @@ func PreviewRename(req core.Obj) (core.Obj, string) {
 	albumIDs := parseStringList(req["album_ids"])
 	artistIDs := parseStringList(req["artist_ids"])
 
+	// 预览是只读全量遍历：先把 id 列表转成集合，避免每首曲目都做一遍
+	// O(ids) 的线性查找（整库数万首 × 数百 ids 会明显拖慢预览）。
+	idSet := func(list []string) map[string]bool {
+		if len(list) == 0 {
+			return nil
+		}
+		m := make(map[string]bool, len(list))
+		for _, s := range list {
+			m[s] = true
+		}
+		return m
+	}
+	explicitSet := idSet(explicit)
+	albumSet := idSet(albumIDs)
+	artistSet := idSet(artistIDs)
+
 	tracks := TrackList()
 	items := []core.Obj{}
 	counts := core.Obj{"total": 0, "rename_audio": 0, "rename_lrc": 0, "adopt": 0, "conflict": 0, "error": 0, "skip": 0}
@@ -40,13 +56,13 @@ func PreviewRename(req core.Obj) (core.Obj, string) {
 	truncated := false
 
 	for _, t := range tracks {
-		if len(explicit) > 0 && !contains(explicit, core.Str(t["id"])) {
+		if explicitSet != nil && !explicitSet[core.Str(t["id"])] {
 			continue
 		}
-		if len(albumIDs) > 0 && !contains(albumIDs, core.Str(t["album_id"])) {
+		if albumSet != nil && !albumSet[core.Str(t["album_id"])] {
 			continue
 		}
-		if len(artistIDs) > 0 && !contains(artistIDs, core.Str(t["artist_id"])) {
+		if artistSet != nil && !artistSet[core.Str(t["artist_id"])] {
 			continue
 		}
 		issues := scan.IssueList(t)
