@@ -346,11 +346,19 @@ func ActFixLrcMeta(track Obj, issue Obj, dryRun bool) (string, error) {
 
 	final := map[string]string{}
 	var newHead []string
+	// 音频标签为空且歌词也无该抬头时，用显示值（文件名/目录兜底）补上。
+	// 否则 "无标签 + 歌词无抬头" 会走到 "保留原抬头（也是空）"，输出与原文一致，
+	// 返回 "无需修改" —— 任务记为成功，但歌词头一个都没补。
+	fallbackKey := map[string]string{"ti": "title", "ar": "artist", "al": "album"}
 	for _, k := range []string{"ti", "ar", "al"} {
 		v := want[k]
 		if v == "" {
 			// 音频标签为空时保留原有抬头，不拿空值把已有信息删掉。
 			v = existing[k]
+		}
+		if v == "" {
+			// 歌词本来就没有这个抬头：用显示值兜底，避免空转。
+			v = strings.TrimSpace(core.Str(track[fallbackKey[k]]))
 		}
 		// LRC 抬头是方括号字段，标签里的 ] 或换行会截断/注入新行。
 		v = strings.TrimSpace(core.CleanMeta(v))

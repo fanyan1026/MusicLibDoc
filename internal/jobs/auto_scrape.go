@@ -194,7 +194,26 @@ func AutoNeedsAction(t core.Obj) bool {
 	if core.Str(t["status"]) != "ok" {
 		return true
 	}
-	if len(core.AsList(t["issues"])) > 0 {
+	// 只把「有自动修复动作、且未人工锁定」的 issue 算作待处理，口径与
+	// scan.RecomputeStatus 一致。info 级纯提醒（inline_only / inline_mismatch /
+	// tag_mismatch 仅提醒等）没有自动修复动作、manual=true，永远清不掉；若按
+	// issues 非空就判待处理，这些曲目会被每轮扫描/实时监控反复塞进自动刮削，
+	// 任务完成又发 webhook，表现为「一直提示 N 首自动刮削」。inline_only 已在
+	// 上面单独按「有内嵌歌词但没有 .lrc」处理，这里再跳过不会漏掉补 .lrc。
+	for _, iv := range core.AsList(t["issues"]) {
+		is, ok := iv.(core.Obj)
+		if !ok {
+			continue
+		}
+		if core.Str(is["level"]) == "info" {
+			continue
+		}
+		if b, _ := is["manual"].(bool); b {
+			continue
+		}
+		if core.Str(is["fix"]) == "" {
+			continue
+		}
 		return true
 	}
 	return false

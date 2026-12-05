@@ -1,0 +1,106 @@
+package scan
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func testAlbumTracks(dir, albumID, albumName string, n int) []core.Obj {
+	out := make([]core.Obj, 0, n)
+	for i := 0; i < n; i++ {
+		path := filepathJoin(dir, string(rune('a'+i))+".flac")
+		out = append(out, core.Obj{
+			"id":                  albumID + "-" + string(rune('a'+i)),
+			"album_id":            albumID,
+			"path":                path,
+			"name":                string(rune('a'+i)) + ".flac",
+			"title":               string(rune('a' + i)),
+			"artist":              "Avril Lavigne",
+			"artist_main":         "Avril Lavigne",
+			"album_artist":        "Avril Lavigne",
+			"album":               albumName,
+			"album_name":          albumName,
+			"album_dir":           dir,
+			"track_no":            i + 1,
+			"status":              "ok",
+			"issues":              []interface{}{},
+			"tag_writable":        true,
+			"lrc_path":            "",
+			"inline_key":          "",
+			"instrumental":        false,
+			"cover_embedded_path": "",
+		})
+	}
+	return out
+}
+
+func filepathJoin(dir, name string) string {
+	return dir + string(filepath.Separator) + name
+}
+
+func TestBuildLibraryMergesSamePlatformAlbumInSameDir(t *testing.T) {
+	store.InitPathsForTest()
+	dir := "C:\\music\\Avril Lavigne\\2013 - Avril Lavigne"
+	meta := core.Obj{
+		"id": "2662056", "source": "网易云", "name": "Avril Lavigne (Expanded Edition)",
+		"manual": true, "state": "auto", "tracks_total": 16,
+	}
+	tracks := append(
+		testAlbumTracks(dir, "aid-big", "Avril Lavigne", 12),
+		testAlbumTracks(dir, "aid-small", "未分类专辑 (Avril Lavigne)", 1)...,
+	)
+	lib := buildLibrary(tracks, nil, core.Obj{
+		"aid-big":   core.CopyObj(meta),
+		"aid-small": core.CopyObj(meta),
+	})
+	albums, _ := lib["albums"].([]core.Obj)
+	if len(albums) != 1 {
+		t.Fatalf("同目录同平台专辑应合并成一张卡，实际 %d 张", len(albums))
+	}
+	if got := len(albums[0]["tracks"].([]interface{})); got != 13 {
+		t.Fatalf("合并后应有 13 首，实际 %d", got)
+	}
+	if got := core.Str(albums[0]["platform_id"]); got != "2662056" {
+		t.Fatalf("平台 ID 丢失：%q", got)
+	}
+	if got := core.Str(albums[0]["name"]); got != "Avril Lavigne (Expanded Edition)" {
+		t.Fatalf("应保留选定版本名，实际 %q", got)
+	}
+	if got := albums[0]["merged_ids"].([]interface{}); len(got) != 1 {
+		t.Fatalf("应记录被合并的 album_id，实际 %v", got)
+	}
+}
+
+func TestBuildLibraryKeepsSamePlatformAlbumInDifferentDirs(t *testing.T) {
+	store.InitPathsForTest()
+	meta := core.Obj{"id": "2662056", "source": "网易云", "name": "Avril Lavigne (Expanded Edition)", "manual": true, "state": "auto"}
+	tracks := append(
+		testAlbumTracks("C:\\music\\copy1", "aid-a", "Avril Lavigne", 3),
+		testAlbumTracks("C:\\music\\copy2", "aid-b", "Avril Lavigne", 3)...,
+	)
+	lib := buildLibrary(tracks, nil, core.Obj{
+		"aid-a": core.CopyObj(meta),
+		"aid-b": core.CopyObj(meta),
+	})
+	albums, _ := lib["albums"].([]core.Obj)
+	if len(albums) != 2 {
+		t.Fatalf("不同目录的同平台专辑不应合并，实际 %d 张", len(albums))
+	}
+}
+
+func TestBuildLibraryKeepsUnmatchedAlbumsSeparate(t *testing.T) {
+	store.InitPathsForTest()
+	dir := "C:\\music\\Avril Lavigne\\2013 - Avril Lavigne"
+	tracks := append(
+		testAlbumTracks(dir, "aid-a", "Avril Lavigne", 3),
+		testAlbumTracks(dir, "aid-b", "未分类专辑 (Avril Lavigne)", 1)...,
+	)
+	lib := buildLibrary(tracks, nil, core.Obj{})
+	albums, _ := lib["albums"].([]core.Obj)
+	if len(albums) != 2 {
+		t.Fatalf("没有平台 ID 时不应合并，实际 %d 张", len(albums))
+	}
+}

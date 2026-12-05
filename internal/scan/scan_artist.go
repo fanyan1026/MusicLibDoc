@@ -235,8 +235,64 @@ func AlbumArtistOf(tracks []Obj, aliases map[string]string) ArtistInfo {
 	return ArtistInfo{main, topKey, "", []string{}, Kind, share}
 }
 
+// normalizeFallbackAlbumNames 在生成 album_id 之前，把同一目录内走「未分类专辑」
+// 兜底名的曲目归并到该目录的真实专辑名。
+//
+// 背景：album_id 由 album_dir + album_name 分组决定。同一目录下部分曲目有 album
+// 标签（《25》），个别缺标签的曲目被 AlbumDisplayName 标成「未分类专辑（目录名）」，
+// 于是生成两个 album_id、页面拆成两张卡；即便给两组选了同一个平台版本，底层
+// album_id 仍不同。这里从源头把兜底名统一到真实名，而不是只在视图层遮掩。
+//
+// 安全边界：
+//   - 只在同目录内既有兜底名、又有真实名时才归并；
+//   - 真实名取该目录曲目数最多者（缺标签曲目是少数派）；
+//   - 一个目录下确有两张不同真实专辑时不动，避免误合并。
+func normalizeFallbackAlbumNames(tracks []Obj) {
+	byDir := map[string][]Obj{}
+	order := []string{}
+	for _, t := range tracks {
+		dir := core.Str(t["album_dir"])
+		if dir == "" {
+			continue
+		}
+		if _, ok := byDir[dir]; !ok {
+			order = append(order, dir)
+		}
+		byDir[dir] = append(byDir[dir], t)
+	}
+	for _, dir := range order {
+		items := byDir[dir]
+		realCount := map[string]int{}
+		for _, t := range items {
+			name := core.Str(t["album_name"])
+			if name == "" || strings.HasPrefix(name, "未分类专辑") {
+				continue
+			}
+			realCount[name]++
+		}
+		if len(realCount) == 0 {
+			// 整个目录都是兜底名：它们本来就聚成一组，无需归并。
+			continue
+		}
+		target, best := "", 0
+		for name, n := range realCount {
+			if n > best || (n == best && name < target) {
+				target, best = name, n
+			}
+		}
+		for _, t := range items {
+			name := core.Str(t["album_name"])
+			if name == "" || strings.HasPrefix(name, "未分类专辑") {
+				t["album_name"] = target
+				t["album_display"] = target
+			}
+		}
+	}
+}
+
 func assignAlbumArtists(tracks []Obj) {
 	aliases := loadArtistAliasMap()
+	normalizeFallbackAlbumNames(tracks)
 	groups := map[string][]Obj{}
 	order := []string{}
 	for _, t := range tracks {

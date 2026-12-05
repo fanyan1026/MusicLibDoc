@@ -204,3 +204,33 @@ func TestActFixLrcMetaPreservesHeadWhenTagEmpty(t *testing.T) {
 		t.Fatalf("不应把文件名兜底值写进抬头: %q", text)
 	}
 }
+
+// 音频标签为空 + 歌词本来就没有抬头时，必须补上显示值，
+// 不能返回「无需修改」却一个抬头都没补（任务记成功但歌词没变化）。
+func TestActFixLrcMetaFillsHeadFromFallbackWhenTagEmpty(t *testing.T) {
+	dir := t.TempDir()
+	lrc := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(lrc, []byte("[00:01.00]第一句\n[00:02.00]第二句\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	track := Obj{
+		"lrc_path":  lrc,
+		"tag_title": "", "tag_artist": "", "tag_album": "",
+		"title": "文件名歌名", "artist": "目录歌手", "album": "目录专辑",
+	}
+	msg, err := ActFixLrcMeta(track, Obj{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(msg, "无需修改") {
+		t.Fatalf("无标签且无抬头时不应报『无需修改』: %s", msg)
+	}
+	raw, _ := os.ReadFile(lrc)
+	text := string(raw)
+	if !strings.Contains(text, "[ti:文件名歌名]") || !strings.Contains(text, "[ar:目录歌手]") || !strings.Contains(text, "[al:目录专辑]") {
+		t.Fatalf("抬头未用显示值补齐: %q", text)
+	}
+	if !strings.Contains(text, "[00:01.00]第一句") {
+		t.Fatalf("正文被破坏: %q", text)
+	}
+}

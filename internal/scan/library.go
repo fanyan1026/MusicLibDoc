@@ -386,6 +386,84 @@ func CoverEmbeddedForAlbum(al Obj) string {
 	return CoverFromEmbedded(fullTracks)
 }
 
+type albumIdentityKey struct {
+	dir        string
+	source     string
+	platformID string
+}
+
+// coalesceAlbumIDs 把「同一目录 + 同一个平台专辑 ID」的多个 album_id 归到一张卡。
+//
+// 自动匹配把曲目拆成两张卡的典型场景：同一路径下，部分曲目有 album 标签、
+// 部分没有，扫描时 album_id 按「艺人 + 专辑显示名」算就分成两组；但用户已经
+// 给两组选了同一个平台版本（meta.id 相同）。此时按标签再分组没有意义，
+// 直接在这里合并视图，不改音频文件、不改 album_id 的扫描口径。
+func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]Obj, albumMeta Obj) ([]string, map[string][]Obj, map[string][]string) {
+	groups := map[albumIdentityKey][]string{}
+	var order []albumIdentityKey
+	for _, id := range albumOrder {
+		ts := byAlbum[id]
+		if len(ts) == 0 {
+			continue
+		}
+		m, _ := albumMeta[id].(Obj)
+		pid := strings.TrimSpace(core.Str(m["id"]))
+		if pid == "" {
+			continue
+		}
+		dir := strings.TrimSpace(core.Str(ts[0]["album_dir"]))
+		if dir == "" {
+			dir = filepath.Dir(core.Str(ts[0]["path"]))
+		}
+		if dir == "" {
+			continue
+		}
+		k := albumIdentityKey{dir: dir, source: core.Str(m["source"]), platformID: pid}
+		if _, ok := groups[k]; !ok {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], id)
+	}
+	alias := map[string]string{}
+	merged := map[string][]string{}
+	for _, k := range order {
+		ids := groups[k]
+		if len(ids) < 2 {
+			continue
+		}
+		canonical := ids[0]
+		for _, id := range ids[1:] {
+			if len(byAlbum[id]) > len(byAlbum[canonical]) ||
+				(len(byAlbum[id]) == len(byAlbum[canonical]) && id < canonical) {
+				canonical = id
+			}
+		}
+		for _, id := range ids {
+			if id == canonical {
+				continue
+			}
+			alias[id] = canonical
+			merged[canonical] = append(merged[canonical], id)
+		}
+	}
+	if len(alias) == 0 {
+		return albumOrder, byAlbum, nil
+	}
+	nextOrder := make([]string, 0, len(albumOrder))
+	nextBy := make(map[string][]Obj, len(byAlbum))
+	for _, id := range albumOrder {
+		target := alias[id]
+		if target == "" {
+			target = id
+		}
+		if _, seen := nextBy[target]; !seen {
+			nextOrder = append(nextOrder, target)
+		}
+		nextBy[target] = append(nextBy[target], byAlbum[id]...)
+	}
+	return nextOrder, nextBy, merged
+}
+
 func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 	if albumMeta == nil {
 		albumMeta = Obj{}
@@ -405,6 +483,7 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 		}
 		byAlbum[aid] = append(byAlbum[aid], t)
 	}
+	albumOrder, byAlbum, mergedIDs := coalesceAlbumIDs(albumOrder, byAlbum, albumMeta)
 	for _, albumID := range albumOrder {
 		ts := byAlbum[albumID]
 		first := ts[0]
@@ -499,6 +578,7 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 		a["dir_name"] = dirName
 		a["name_source"] = core.Str(meta["source"])
 		a["platform_id"] = core.Str(meta["id"])
+		a["merged_ids"] = core.ToAnySlice(mergedIDs[albumID])
 		a["manual"] = meta["manual"] == true
 		a["tag_locked"] = meta["tag_locked"] == true
 		a["ambiguous"] = meta["ambiguous"] == true
@@ -516,13 +596,9 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 		a["cover"] = ""
 	}
 	albums := make([]Obj, 0, len(albumsMap))
-	byAlbumAll := map[string][]Obj{}
-	for _, t := range tracks {
-		byAlbumAll[core.Str(t["album_id"])] = append(byAlbumAll[core.Str(t["album_id"])], t)
-	}
 	for _, albumID := range albumOrder {
 		a := albumsMap[albumID].(Obj)
-		tr := append([]Obj{}, byAlbumAll[albumID]...)
+		tr := append([]Obj{}, byAlbum[albumID]...)
 		sort.SliceStable(tr, func(i, j int) bool {
 			di, dj := core.NumOr(tr[i]["disc"], 0), core.NumOr(tr[j]["disc"], 0)
 			if di != dj {

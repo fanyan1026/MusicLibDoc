@@ -1,6 +1,7 @@
 package albummeta
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,6 +36,32 @@ func albumCoverBytes(cfg Obj, meta Obj, dir string) []byte {
 		}
 	}
 	return nil
+}
+
+// coverAlreadyPresent 判断音频文件里是否已有与目标内容等价的内嵌封面。
+// 用于封面写入幂等：已有一致封面时跳过写盘，避免 staging+rename 刷新 mtime
+// 而被实时监控再次捕获，形成"刮削→改mtime→重扫→再刮削"的自激循环。
+//
+// 比较在归一化后进行：写入路径会对 GIF/WebP 等转成 JPEG，读出的字节与原始
+// 目标可能不同；两边都过 NormalizeCoverForEmbedding 才能稳定判定等价。
+// 无法读取/解码的封面一律返回 false（保守：宁可重写一次，也不误判为已存在）。
+func coverAlreadyPresent(audioPath string, wantCover []byte) bool {
+	if len(wantCover) == 0 || audioPath == "" {
+		return false
+	}
+	want, _, err := media.NormalizeCoverForEmbedding(wantCover)
+	if err != nil || len(want) == 0 {
+		return false
+	}
+	info, err := media.ReadAudio(audioPath)
+	if err != nil || info == nil || len(info.Cover) == 0 {
+		return false
+	}
+	have, _, err := media.NormalizeCoverForEmbedding(info.Cover)
+	if err != nil || len(have) == 0 {
+		return false
+	}
+	return bytes.Equal(want, have)
 }
 
 func ScrapeAudioTagsFor(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) bool,
@@ -133,6 +160,14 @@ func ScrapeAudioTagsFor(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) bo
 			if stem != "" {
 				updates["title"] = stem
 			}
+		}
+		// 封面幂等：标签已经一致、只剩封面时，若音频里已有内容等价的封面就跳过
+		// 写入。WriteAudioTagsWithCover 走 staging + rename，即使内容完全相同也会
+		// 刷新音频 mtime；在开启实时监控的机器上，这会形成
+		// "刮削写封面 → mtime 变 → fsnotify → 增量扫描 → 再刮削" 的自激循环，
+		// 表现为 app 无人操作却反复触发"自动刮削（实时监控 N 首）"并刷 webhook。
+		if len(updates) == 0 && len(cover) > 0 && coverAlreadyPresent(core.Str(rec["path"]), cover) {
+			continue
 		}
 		if len(updates) == 0 && len(cover) == 0 {
 			continue
