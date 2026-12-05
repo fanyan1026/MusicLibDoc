@@ -155,7 +155,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .single-head { display: flex; align-items: center; gap: 8px; padding: 5px 8px; font-size: 12px; color: var(--muted); }
 .single-head span:first-child { flex: 1; letter-spacing: .04em; }
 .album-row.single { padding-left: 18px; }
-.album-row.single .nm { font-size: 12.5px; color: rgba(230,240,236,.82); }
+.album-row.single .nm { font-size: 12.5px; color: var(--text); opacity: .82; }
 
 /* 工具栏 */
 .toolbar { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -225,6 +225,13 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tag { font-size: 11px; padding: 1px 7px; border-radius: 20px; background: rgba(255,122,107,.12); color: var(--red); }
 .tag.warn { background: rgba(240,191,90,.12); color: var(--amber); }
 .tag.ok { background: rgba(95,211,154,.12); color: var(--green); }
+/* 待确认徽标旁的一键确认按钮：沿用标签外观，但明确可点 */
+button.tag.confirm {
+  font-family: inherit; font-size: 11px; line-height: 1.5;
+  border: 1px solid rgba(240,191,90,.55); background: rgba(240,191,90,.12);
+  color: var(--amber); cursor: pointer; white-space: nowrap;
+}
+button.tag.confirm:hover { background: rgba(240,191,90,.24); }
 .card-actions { display: flex; gap: 7px; }
 .card-actions button { flex: 1; padding: 7px 0; font-size: 12px; border-radius: 9px; border: 1px solid var(--line); background: rgba(255,255,255,.04); cursor: pointer; }
 .card-actions button:hover { border-color: var(--lime-dim); }
@@ -519,10 +526,14 @@ tr:hover td { background: rgba(255,255,255,.025); }
 /* 版本弹窗里的「手动查询」 */
 .vsearch { border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; background: var(--panel2); }
 .vsearch .hint { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
-.vsearch-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.vsearch-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.vsearch-row .vfield { display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; min-width: 160px; }
+.vsearch-row .vlabel { font-size: 11px; line-height: 1.2; color: var(--muted); }
 .vsearch-row input { flex: 1 1 220px; min-width: 160px; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); outline: none; }
+.vsearch-row .vfield input, .vsearch-row .vfield select { flex: 0 0 auto; width: 100%; box-sizing: border-box; }
 .vsearch-row input:focus { border-color: var(--lime-dim); }
 .vsearch-row select { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); }
+.vsearch-row > button { align-self: flex-end; }
 
 /* 歌词编辑弹窗 */
 .ed-meta { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
@@ -722,7 +733,9 @@ html { -webkit-text-size-adjust: 100%; }
   .lyric-line .lt { flex: 0 0 58px; }
   .cand-foot { flex-wrap: wrap; }
   .cand-foot .btn { flex: 1 1 calc(50% - 4px); }
+  .vsearch-row .vfield { flex: 1 1 100%; }
   .vsearch-row input, .vsearch-row select { flex: 1 1 100%; font-size: 16px; }
+  .vsearch-row > button { align-self: stretch; }
 
   /* 右侧抽屉：整屏 */
   .drawer-box { width: 100vw; border-left: 0; }

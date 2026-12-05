@@ -634,13 +634,24 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, rec core.Obj, path strin
 	// 一个声称有 Content-Length 的空响应，播放器只能看到“加载失败”。
 	f, err := os.Open(playPath) // #nosec G304 G703 -- playPath 为目标音频或应用私有试听缓存，目标入口已校验音乐目录
 	if err != nil {
-		WriteErr(w, 404, "音频文件不存在")
+		if os.IsPermission(err) {
+			// 飞牛 2.3.06 起应用按 run-as=package 以 musiclibdoc 账号运行，
+			// 当前用户 ACL 通过也不代表应用账号能读文件内容。这里必须区分，
+			// 否则前端只会显示误导性的「音频文件不存在」。
+			WriteErr(w, http.StatusForbidden, "应用账号无权读取该音频文件（permission denied）："+filepath.Base(playPath)+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，或修正文件/目录读取权限后重启应用")
+		} else {
+			WriteErr(w, http.StatusNotFound, "音频文件不存在："+err.Error())
+		}
 		return
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil || st.IsDir() {
-		WriteErr(w, 404, "音频文件不存在")
+		if err != nil && os.IsPermission(err) {
+			WriteErr(w, http.StatusForbidden, "应用账号无权读取该音频文件状态（permission denied）："+filepath.Base(playPath))
+		} else {
+			WriteErr(w, http.StatusNotFound, "音频文件不存在")
+		}
 		return
 	}
 	w.Header().Set("Content-Type", ctype)

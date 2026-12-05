@@ -16,6 +16,18 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// readAudioTitleForView 供曲库视图按需读取文件真实 TITLE 标签；可替换便于测试。
+var readAudioTitleForView = func(path string) string {
+	if path == "" {
+		return ""
+	}
+	info, err := media.ReadAudio(path)
+	if err != nil {
+		return ""
+	}
+	return core.Str(info.Title)
+}
+
 var coverNames = []string{
 	"cover.jpg", "cover.jpeg", "cover.png", "cover.gif", "cover.webp",
 	"folder.jpg", "folder.jpeg", "folder.png", "folder.gif",
@@ -49,6 +61,9 @@ type coverCacheEntry struct {
 var (
 	coverMu    sync.Mutex
 	coverCache = map[string]coverCacheEntry{}
+	// coverNoEmbedded 记录「这个文件确实没有内嵌封面」，避免没有封面的专辑
+	// 每次刷新页面都重新读一遍音频。键带 mtime，文件变了会再试。
+	coverNoEmbedded sync.Map
 )
 
 func coverDirMod(dir string) int64 {
@@ -95,6 +110,7 @@ func CoverClear() {
 	coverMu.Lock()
 	coverCache = map[string]coverCacheEntry{}
 	coverMu.Unlock()
+	coverNoEmbedded = sync.Map{}
 }
 
 func hasAnyWord(name string, words []string) bool {
@@ -294,7 +310,12 @@ func CoverURL(albumID, dir string, top bool, tracks []Obj) string {
 		cover = CoverFromEmbedded(tracks)
 	}
 	if cover == "" {
-		return ""
+		if len(tracks) == 0 {
+			return ""
+		}
+		// 老库里可能因为旧版缩略图逻辑丢过内嵌封面路径。这里仍给出封面地址，
+		// 由 /api/cover 按需从音频里读取内嵌图；没有图的专辑会 404，前端回退占位符。
+		return "/api/cover?album=" + albumID + "&v=0"
 	}
 	mt := "0"
 	if st, err := os.Stat(cover); err == nil {
@@ -351,6 +372,55 @@ func CoverFromEmbedded(tracks []Obj) string {
 	return ""
 }
 
+// ensureEmbeddedCoverFromAudio 在曲库里没有内嵌封面路径时，直接从音频文件读一次。
+// 老版本扫描遇到大封面会丢掉 cover_embedded_path，修好代码后不必全库重扫也能显示。
+func ensureEmbeddedCoverFromAudio(t Obj) (cover string) {
+	audioPath := core.Str(t["path"])
+	if audioPath == "" {
+		return ""
+	}
+	statKey := ""
+	if st, err := os.Stat(audioPath); err == nil {
+		statKey = audioPath + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+		if _, done := coverNoEmbedded.Load(statKey); done {
+			return ""
+		}
+		defer func() {
+			if cover == "" {
+				coverNoEmbedded.Store(statKey, struct{}{})
+			}
+		}()
+	}
+	info, err := media.ReadAudio(audioPath)
+	if err != nil || info == nil || len(info.Cover) == 0 {
+		return ""
+	}
+	coverPath, payload := PickEmbeddedCover(audioPath, info.Cover)
+	if coverPath == "" {
+		return ""
+	}
+	if len(payload) > 0 {
+		if err := os.MkdirAll(filepath.Dir(coverPath), 0o750); err != nil {
+			return ""
+		}
+		if err := os.WriteFile(coverPath, payload, 0o600); err != nil {
+			return ""
+		}
+	}
+	if _, err := os.Stat(coverPath); err != nil {
+		return ""
+	}
+	// 回写路径，后续请求/重建曲库不再重复读音频。
+	if id := core.Str(t["id"]); id != "" {
+		_ = store.DbWrite(func(db Obj) {
+			if rec, ok := store.DbTracks(db)[id].(Obj); ok {
+				rec["cover_embedded_path"] = coverPath
+			}
+		})
+	}
+	return coverPath
+}
+
 // CoverEmbeddedForAlbum 从 album view 对象（曲库视图缓存里的裁剪结果）出发，
 // 用其中的 track ids 去完整 tracks 库里查 track → 取 cover_embedded → 落地兜底。
 func CoverEmbeddedForAlbum(al Obj) string {
@@ -383,7 +453,16 @@ func CoverEmbeddedForAlbum(al Obj) string {
 	if len(fullTracks) == 0 {
 		return ""
 	}
-	return CoverFromEmbedded(fullTracks)
+	if cover := CoverFromEmbedded(fullTracks); cover != "" {
+		return cover
+	}
+	// 曲库里没留下路径时按需读一次音频，兼容旧库与先前被跳过的曲目。
+	for _, t := range fullTracks {
+		if cover := ensureEmbeddedCoverFromAudio(t); cover != "" {
+			return cover
+		}
+	}
+	return ""
 }
 
 type albumIdentityKey struct {
@@ -418,7 +497,16 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]Obj, albumMeta O
 		if dir == "" {
 			continue
 		}
-		k := albumIdentityKey{dir: dir, source: core.Str(m["source"]), platformID: pid}
+		// CD1/CD2 这类分盘目录是同一张实体专辑：匹配到同一个平台 ID 时
+		// 应合成一张卡。把分盘目录归一到父目录，让同专辑的不同分盘落到同一 key；
+		// 普通目录（两份拷贝）保持原样，不会被误合并。
+		keyDir := dir
+		if base := filepath.Base(dir); base != "" && LooksLikeAlbumFolder(base) {
+			if _, disc := splitDisc(base); disc > 0 {
+				keyDir = filepath.Dir(dir)
+			}
+		}
+		k := albumIdentityKey{dir: keyDir, source: core.Str(m["source"]), platformID: pid}
 		if _, ok := groups[k]; !ok {
 			order = append(order, k)
 		}
@@ -488,10 +576,29 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 		ts := byAlbum[albumID]
 		first := ts[0]
 		aa := AlbumArtistOf(ts, aliases)
+		// 正常标签直接用；只有标签被写成专辑目录名（如「2006 - Forever 新歌+精选
+		// 2CD」「2019 - The Fame Monster」）才需要纠正，否则专辑目录会越级成顶级
+		// 歌手节点，真实艺人（元数据里的 S.H.E）反而只出现在详情里。
+		existing := strings.TrimSpace(core.Str(first["album_artist"]))
 		name := ""
-		if existing := strings.TrimSpace(core.Str(first["album_artist"])); existing != "" {
+		badTag := existing != "" && looksLikeAlbumAsArtist(existing, core.Str(first["album_dir"]))
+		if existing != "" && !badTag {
 			name = canonicalArtistName(parseArtist(existing).Main, aliases)
-		} else {
+		}
+		if name == "" && badTag {
+			// 已刮削的专辑优先用平台真实艺人；未匹配的从目录层级往上找歌手目录。
+			if m, ok := albumMeta[albumID].(Obj); ok {
+				if real := strings.TrimSpace(core.Str(m["artist"])); real != "" {
+					name = canonicalArtistName(parseArtist(real).Main, aliases)
+				}
+			}
+			if name == "" {
+				if fromDir := inferArtistFromAlbumDir(core.Str(first["album_dir"])); fromDir != "" {
+					name = canonicalArtistName(parseArtist(fromDir).Main, aliases)
+				}
+			}
+		}
+		if name == "" {
 			name = aa.Main
 		}
 		kind := core.Str(first["album_artist_kind"])
@@ -575,7 +682,9 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 		a["suggest"] = suggest
 		a["state"] = state
 		a["version_diff"] = core.NumOr(meta["version_diff"], 0)
-		a["dir_name"] = dirName
+		// 文件夹名只用于说明专辑来自哪个目录，不能带「未分类专辑（…）」这类
+		// 扫描兜底标记——否则匹配成功后详情页仍显示「未分类专辑」，像没匹配上。
+		a["dir_name"] = stripAlbumFallbackMarker(dirName)
 		a["name_source"] = core.Str(meta["source"])
 		a["platform_id"] = core.Str(meta["id"])
 		a["merged_ids"] = core.ToAnySlice(mergedIDs[albumID])
@@ -631,12 +740,31 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 			}
 			instrumental, _ := x["instrumental"].(bool)
 			title := core.Str(x["title"])
+			// 老库 title 可能是旧版本写坏的（空、或误写成歌手名）。以音频文件的
+			// 真实 TITLE 标签为准纠正，不依赖文件名格式；只在疑似出错时才读文件，
+			// 避免整库几千首都做磁盘 IO。读不到标签才退回库值/文件名。
+			if title == "" || SameAudioName(title, core.Str(x["artist"])) ||
+				SameAudioName(title, core.Str(x["tag_artist"])) {
+				if real := readAudioTitleForView(core.Str(x["path"])); real != "" {
+					title = real
+				}
+			}
+			if title == "" {
+				title = core.Str(x["name"])
+			}
 			if title == "" {
 				title = core.Str(x["name"])
 			}
 			artistRaw := core.Str(x["artist_raw"])
 			if artistRaw == "" {
 				artistRaw = core.Str(x["artist"])
+			}
+			// 曲目行的「艺人」若也是被目录名兜底写坏的旧值（如
+			// 「2006 - Forever 新歌+精选 2CD」），用这张专辑已纠正的真实歌手
+			// 替换；正常标签（含客串艺人）一律不动。
+			realArtist := core.Str(a["artist"])
+			if artistRaw != "" && looksLikeAlbumAsArtist(artistRaw, core.Str(x["album_dir"])) && realArtist != "" {
+				artistRaw = realArtist
 			}
 			var feat interface{} = x["artist_feat"]
 			if feat == nil {
@@ -647,11 +775,15 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 			for _, i := range issues {
 				issList = append(issList, i)
 			}
+			trackArtist := core.Str(x["artist"])
+			if trackArtist != "" && looksLikeAlbumAsArtist(trackArtist, core.Str(x["album_dir"])) && realArtist != "" {
+				trackArtist = realArtist
+			}
 			views = append(views, Obj{
 				"id":               core.Str(x["id"]),
 				"name":             core.Str(x["name"]),
 				"title":            title,
-				"artist":           core.Str(x["artist"]),
+				"artist":           trackArtist,
 				"artist_raw":       artistRaw,
 				"artist_feat":      feat,
 				"album":            core.Str(x["album"]),

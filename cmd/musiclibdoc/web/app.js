@@ -983,9 +983,22 @@ function albumStateTags(al) {
   } else if (st === "auto_version") {
     // 扫描阶段不显示「版本差异」，避免整库一片黄；等用户在「选择版本」里确认后再提示
   } else if (st === "review") {
-    out.push(`<small class="tag warn" title="有候选但不放心，点「选择版本」确认">待确认${al.suggest ? "：" + esc(al.suggest) : ""}</small>`);
+    const canConfirm = !!al.suggest && !!al.platform_id && !!al.name_source;
+    const tip = canConfirm
+      ? "有候选但还不放心：点「确认匹配」采用建议版本，或点「手动选版本」换一个"
+      : "有候选但不放心，点「手动选版本」确认";
+    out.push(`<small class="tag warn" title="${esc(tip)}">待确认${al.suggest ? "：" + esc(al.suggest) : ""}</small>`);
+    // 一键确认只建立平台映射，不下载歌词；原始候选信息不全时仍走手动选版本。
+    if (canConfirm) {
+      out.push(`<button type="button" class="tag confirm" data-act="confirmalbum" data-album="${esc(al.id)}" title="采用建议版本「${esc(al.suggest)}」，只建立映射，不下载歌词">确认匹配</button>`);
+    }
   } else {
-    out.push('<small class="tag warn" title="平台没有找到这张专辑，展示文件夹名">未匹配</small>');
+    // 老数据可能只有平台映射、没有 state；有映射就按已匹配显示，别再打「未匹配」。
+    if (al.name_source || al.platform_id) {
+      out.push(`<small class="tag ok" title="已有平台映射">${esc(al.name_source || "已匹配")}</small>`);
+    } else {
+      out.push('<small class="tag warn" title="平台没有找到这张专辑，展示文件夹名">未匹配</small>');
+    }
   }
   if (al.artist_kind === "various") {
     out.push('<small class="tag" title="专辑内艺人各不相同，统一归到「群星」">群星</small>');
@@ -1120,6 +1133,7 @@ function renderGrid() {
     }
     if (act === "view") return openAlbum(id);
     if (act === "match") return autoMatchAlbum(albumById(id));
+    if (act === "confirmalbum") return confirmAlbumSuggestion(albumById(id));
     if (act === "verify") return verifyContent([id]);
     if (act === "dl") return openAlbumPlan([id], false, "download");
     if (act === "tag") return scrapeAlbumTags([id]);
@@ -1329,6 +1343,7 @@ function albumDetailPlan(al) {
   if (ui.fixable) add("fixalbum", `修复本专辑（${ui.fixable} 首）`, "只做本地确定性修复");
   add("verifyalbum", "核对歌词", "只读核对，不改文件");
   if (ui.matched) add("redownloadalbum", "强制重新下载", "覆盖整张专辑的非锁定歌词；先在预览里确认", false);
+  if (ui.matched) add("unmatchalbum", "取消匹配", "清除平台匹配，恢复为未匹配；不动音频标签和歌词");
   return { primary, secondary, more };
 }
 
@@ -1343,7 +1358,7 @@ function renderDetail() {
         <h2>${esc(al.name)} ${albumStateTags(al)}</h2>
         <p>${esc(al.artist)} · ${al.stats.tracks} 首${(al.discs || 0) > 1 ? ` · ${al.discs} 碟（已合并不拆分）` : ""} · ${al.stats.missing} 首缺歌词 · ${al.stats.issues} 处问题</p>
         ${(al.songs_total || 0) > 0 && al.stats.tracks > al.songs_total ? `<p style="font-size:12px;color:var(--amber);margin:2px 0 0">提醒：本地 ${al.stats.tracks} 首，平台专辑 ${al.songs_total} 首；多出的 ${al.stats.tracks - al.songs_total} 首没有平台槽位，不会按歌名换源。</p>` : ""}
-        ${al.name_source && al.dir_name && al.dir_name !== al.name ? `<p class="muted" style="font-size:12px">专辑名来源：${esc(al.name_source)}${al.platform_id ? " · id " + esc(al.platform_id) : ""}${al.year ? " · " + al.year : ""}｜文件夹名：${esc(al.dir_name)}</p>` : ""}
+        ${al.name_source ? `<p class="muted" style="font-size:12px">专辑名来源：${esc(al.name_source)}${al.platform_id ? " · id " + esc(al.platform_id) : ""}${al.year ? " · " + al.year : ""}${al.dir_name && al.dir_name !== al.name ? `｜文件夹名：${esc(al.dir_name)}` : ""}</p>` : ""}
         <p class="muted" style="font-size:12px">${esc(al.dir || al.path || "")}</p>
       </div>
       <div class="spacer"></div>
@@ -1366,7 +1381,9 @@ function renderDetail() {
     else if (act === "dlalbum") openAlbumPlan([al.id], false, "download");
     else if (act === "redownloadalbum") downloadAlbumFlow(al.id, { forceAll: true });
     else if (act === "autoresolve") autoMatchAlbum(al);
+    else if (act === "confirmalbum") confirmAlbumSuggestion(al);
     else if (act === "versions") openVersions(al.id, { matchOnly: true });
+    else if (act === "unmatchalbum") unmatchAlbum(al);
     else if (act === "fixalbum") fixAlbum(al);
     else if (act === "tagalbum") scrapeAlbumTags([al.id]);
     else if (act === "verifyalbum") verifyContent([al.id]);
@@ -1550,10 +1567,16 @@ async function startJob(promise, desc, onDone) {
 // 查询类任务（候选/专辑版本/下载预览）提交后秒回，结果放在 job.summary。
 // 这个函数提交任务、等它跑到终态，再把 summary 交给调用方渲染弹窗。
 // 与通用的 watchJob 不同：它返回 Promise，便于沿用原有的 async/await 渲染流程。
-function runQueryJob(promise, desc) {
+function runQueryJob(promise, desc, request) {
   return new Promise((resolve) => {
     promise.then(job => {
       if (!job || !job.id) return resolve({ __error__: desc + "：任务未创建" });
+      // 弹窗在任务创建前就已关闭：立刻取消，别让任务条空转。
+      if (request && !isCurrentModalRequest(request)) {
+        api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: job.id }) }).catch(() => {});
+        return resolve({ __error__: "任务已取消" });
+      }
+      trackModalJob(request, job.id);
       watchJob(job, true, (j) => {
         if (j.status === "error") {
           const logs = j.logs || [];
@@ -1661,6 +1684,34 @@ async function matchAlbums(ids) {
   await resolveAlbums(unmatched, true);
 }
 
+// 「待确认」徽标旁的一键确认：直接采用自动匹配留下的建议版本，
+// 只写专辑映射（manual=true），不下载歌词、不写标签。
+async function confirmAlbumSuggestion(al) {
+  if (!al || al.state !== "review" || !al.suggest) return toast("没有可确认的建议版本", "err");
+  if (!al.platform_id || !al.name_source) {
+    return toast("建议版本缺少平台信息，请点「手动选版本」重新选一次", "err");
+  }
+  try {
+    await api("/api/album/name", { method: "POST", body: JSON.stringify({
+      album_id: al.id,
+      name: al.suggest,
+      artist: al.artist || "",
+      year: al.year || 0,
+      source: al.name_source,
+      album_meta_id: al.platform_id,
+      tracks_total: al.tracks_total || 0,
+      score: al.meta_score || 0,
+      title_rate: al.title_rate || 0,
+      download: false,
+    }) });
+    toast(`已确认匹配「${al.suggest}」`);
+    await loadLibrary();
+    renderMain();
+  } catch (e) {
+    toast("确认失败：" + (e.message || "请求失败"), "err");
+  }
+}
+
 async function autoProcessAlbums(ids, label) {
   if (!ids.length) return toast("请先勾选专辑", "err");
   const body = withDryRun({
@@ -1721,13 +1772,13 @@ function versionSearchHtml(v) {
   return `<div class="vsearch">
     <div class="hint">名字不对、或者平台上换了名字？直接改下面两个框，手动再查一次（留空 = 用本地标签里的名字）。</div>
     <div class="vsearch-row">
-      <input id="mVName" type="text" placeholder="专辑名，如 光辉岁月-二十周年精选" value="${esc(q.name || "")}">
-      <input id="mVArtist" type="text" placeholder="歌手，如 BEYOND" value="${esc(q.artist || "")}">
-      <select id="mVPlat">
+      <label class="vfield"><span class="vlabel">专辑名</span><input id="mVName" type="text" placeholder="专辑名，如 光辉岁月-二十周年精选" value="${esc(q.name || "")}"></label>
+      <label class="vfield"><span class="vlabel">歌手</span><input id="mVArtist" type="text" placeholder="歌手，如 BEYOND" value="${esc(q.artist || "")}"></label>
+      <label class="vfield"><span class="vlabel">查询平台</span><select id="mVPlat">
         <option value="all"${plat === "all" ? " selected" : ""}>两个平台都查</option>
         <option value="qq"${plat === "qq" ? " selected" : ""}>只查 QQ音乐</option>
         <option value="netease"${plat === "netease" ? " selected" : ""}>只查 网易云</option>
-      </select>
+      </select></label>
       <button class="btn small primary" id="mVGo">手动查询</button>
     </div>
   </div>`;
@@ -1749,6 +1800,25 @@ function bindVersionSearch(albumId, q2) {
   });
 }
 
+// 取消专辑的平台匹配：只清匹配元数据，不动音频标签/歌词/扫描分组。
+// 若这张卡是同平台合并出来的，把被合并的 album_id 一起清掉，否则其中一张
+// 仍留着旧匹配，重新打开又会合回来。
+async function unmatchAlbum(al) {
+  if (!al) return;
+  const ids = [al.id].concat((al.merged_ids || []).map(String).filter(Boolean));
+  confirmDo("取消匹配", `确定取消「${esc(al.name || "")}」的平台匹配吗？<br>
+    只清除平台映射，恢复为未匹配状态；<b>不会</b>改动音频标签、歌词或已写入的封面，之后可重新选版本。`, "取消匹配", async () => {
+    try {
+      await api("/api/album/unmatch", { method: "POST", body: JSON.stringify({ ids }) });
+      toast("已取消匹配");
+      await loadLibrary();
+      renderMain();
+    } catch (e) {
+      toast("取消匹配失败：" + e.message, "err");
+    }
+  });
+}
+
 async function openVersions(albumId, opts) {
   const al = (S.lib.albums || []).find(a => a.id === albumId) || {};
   const q2 = opts || {};
@@ -1761,7 +1831,7 @@ async function openVersions(albumId, opts) {
   if (q2.platforms) qs.push("platforms=" + encodeURIComponent(q2.platforms));
   try {
     // 专辑版本查询改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = (await runQueryJob(api("/api/album/versions?" + qs.join("&")), "查询专辑版本")) || {};
+    const d = (await runQueryJob(api("/api/album/versions?" + qs.join("&")), "查询专辑版本", request)) || {};
     if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
       $("#modalBody").innerHTML = versionSearchHtml({
@@ -1970,7 +2040,7 @@ async function previewAlbumDownload(albumId, opts) {
     const d = await runQueryJob(api("/api/album/download/preview", {
       method: "POST",
       body: JSON.stringify({ album_id: albumId, force_all: !!q.forceAll }),
-    }), "生成整张专辑预览");
+    }), "生成整张专辑预览", request);
     if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
       showPreviewError(title, albumId, q, d.__error__);
@@ -2252,6 +2322,26 @@ async function renameAudioTrack(id) {
 /* 弹窗只认「关闭」按钮：背景/窗口里的任何点击都不关，避免候选看到一半、编辑的字还没保存就消失。
    Esc 保留为键盘快捷关闭（通知详情 → 弹窗 → 设置抽屉 依次关）。 */
 let modalRequestSeq = 0;
+// 弹窗 request -> 它启动的后台查询任务 id；关闭弹窗时一并取消，避免任务条一直转。
+const modalJobs = new Map();
+
+function trackModalJob(request, jobId) {
+  if (!request || !jobId) return;
+  let set = modalJobs.get(request);
+  if (!set) { set = new Set(); modalJobs.set(request, set); }
+  set.add(jobId);
+}
+
+async function cancelModalJobs(request) {
+  const set = modalJobs.get(request);
+  if (!set || !set.size) return;
+  modalJobs.delete(request);
+  for (const id of set) {
+    try {
+      await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id }) });
+    } catch (e) { /* 任务可能已自然结束，忽略 */ }
+  }
+}
 
 function showModal(title, sub, html, footer) {
   const request = ++modalRequestSeq;
@@ -2272,7 +2362,10 @@ function isCurrentModalRequest(request) {
 }
 
 function hideModal() {
+  const closing = modalRequestSeq;
   modalRequestSeq++;
+  // 关闭弹窗即取消它启动的后台查询任务（查询类任务只为渲染弹窗，关了就没意义）。
+  cancelModalJobs(closing);
   if (S.player) { try { S.player.pause(); } catch (e) {} S.player = null; }
   $("#modal").classList.add("hidden");
 }
@@ -2283,9 +2376,9 @@ function candidateSearchBar(t, q2, hint) {
   return `<div class="vsearch">
     <div class="hint">${esc(text)}</div>
     <div class="vsearch-row">
-      <input id="mCName" type="text" placeholder="歌名，如 海阔天空" value="${esc((q2 && q2.title) || (t && t.title) || "")}">
-      <input id="mCArtist" type="text" placeholder="歌手，如 BEYOND" value="${esc((q2 && q2.artist) || (t && t.artist) || "")}">
-      <input id="mCAlbum" type="text" placeholder="专辑（可空）" value="${esc((q2 && q2.album) || (t && t.album) || "")}">
+      <label class="vfield"><span class="vlabel">歌曲名</span><input id="mCName" type="text" placeholder="歌名，如 海阔天空" value="${esc((q2 && q2.title) || (t && t.title) || "")}"></label>
+      <label class="vfield"><span class="vlabel">歌手</span><input id="mCArtist" type="text" placeholder="歌手，如 BEYOND" value="${esc((q2 && q2.artist) || (t && t.artist) || "")}"></label>
+      <label class="vfield"><span class="vlabel">专辑名</span><input id="mCAlbum" type="text" placeholder="专辑（可空）" value="${esc((q2 && q2.album) || (t && t.album) || "")}"></label>
       <button class="btn small primary" id="mCGo">手动查询</button>
     </div>
   </div>`;
@@ -2299,17 +2392,28 @@ async function openCandidates(trackId, opts) {
   ["title", "artist", "album"].forEach(k => { if (q2[k]) qs.push(k + "=" + encodeURIComponent(q2[k])); });
   try {
     // 多源检索改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = await runQueryJob(api("/api/candidates?" + qs.join("&")), "检索歌词候选");
+    const d = await runQueryJob(api("/api/candidates?" + qs.join("&")), "检索歌词候选", request);
     if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
-      $("#modalBody").innerHTML = candidateSearchBar(t, q2) +
-        `<div class="empty">检索失败：${esc(d.__error__)}</div>`;
+      const qFail = d.query || {};
+      $("#modalBody").innerHTML = candidateSearchBar(t, {
+        title: q2.title || qFail.title,
+        artist: q2.artist || qFail.artist,
+        album: q2.album || qFail.album,
+      }) + `<div class="empty">检索失败：${esc(d.__error__)}</div>`;
       bindCandidateSearch(trackId, q2);
       return;
     }
     const list = Array.isArray(d.candidates) ? d.candidates : [];
-    const bar = candidateSearchBar(t, q2,
-      `已找到 ${list.length} 个可下载候选，按综合分排序。歌名/标签不对？手动写个名字再搜一次（留空 = 用本地标签，回车即查）。`);
+    // 后端已用文件真实标签纠正搜索词（库里的 artist/album 可能是目录名兜底值），
+    // 用它回填搜索框，否则框里显示的还是错的目录名。用户手动改过的值仍优先。
+    const qShow = d.query || {};
+    const bar = candidateSearchBar(t, {
+      title: q2.title || qShow.title,
+      artist: q2.artist || qShow.artist,
+      album: q2.album || qShow.album,
+    },
+      `已找到 ${list.length} 个可下载候选，按综合分排序。歌名/标签不对？手动写个名字再搜一次（留空 = 用文件标签，回车即查）。`);
     if (!list.length) {
       $("#modalBody").innerHTML = bar + `<div class="empty">没有找到候选${d.errors && d.errors.length ? "<br><small>" + esc(d.errors.join("；")) + "</small>" : ""}<br><small>如果这首本来就是纯音乐，直接在曲目行点「标纯音乐」即可。</small></div>`;
       bindCandidateSearch(trackId, q2);
@@ -2824,7 +2928,45 @@ async function playTrack(trackId) {
       }
     });
   }
+  const reportAudioError = async () => {
+    if (!audio.isConnected) return;
+    let detail = "";
+    try {
+      // 用带 Range 的 GET 而非 HEAD：后端错误 JSON 写在 body 里，HEAD 没有 body，
+      // 之前只显示「HTTP 404」看不到「音频文件不存在：xxx」这类确切原因。
+      // Range 只取首字节，命中音频时也不会下载整首歌。
+      const res = await fetch(audio.currentSrc || audio.src, { headers: { Range: "bytes=0-0" } });
+      if (!res.ok) {
+        let d = {};
+        try { d = await res.json(); } catch (e) { /* 非 JSON 响应 */ }
+        detail = d.error || ("HTTP " + res.status);
+      }
+    } catch (e) { detail = "连不上音频服务"; }
+    // 同时拉诊断接口，把 stat/ACL/权限错误码一起显示，直接区分「文件不在」和「无权限」。
+    let diag = "";
+    try {
+      const dr = await api("/api/diag/audio?track=" + encodeURIComponent(trackId));
+      const bits = [];
+      if (dr.stat_error) bits.push("stat失败:" + dr.stat_error);
+      if (dr.stat_ok) bits.push("stat成功 size=" + dr.size);
+      if (dr.safe_inside === false) bits.push("不在音乐目录");
+      if (dr.acl_allows === false) bits.push("用户ACL拒绝");
+      // stat 能过但 open 报 permission denied 时，几乎都是应用账号（musiclibdoc）
+      // 不是文件属主、且文件没有 others/group 读权限。把两边 uid 和权限位带出来，
+      // 一眼就能判断该去飞牛授权还是改文件权限。
+      if (dr.process_uid >= 0) bits.push("进程uid=" + dr.process_uid + ":" + dr.process_gid);
+      if (dr.file_uid >= 0) bits.push("文件uid=" + dr.file_uid + ":" + dr.file_gid + " mode=" + (dr.file_mode || "-"));
+      if (dr.open_error) bits.push("open失败:" + dr.open_error);
+      if (dr.step) bits.push("阶段:" + dr.step);
+      if (dr.name) bits.push("文件:" + dr.name);
+      diag = bits.join("；");
+    } catch (e) { /* 诊断失败不影响主提示 */ }
+    toast("试听加载失败：" + (detail || "浏览器无法解码该音频，或应用账号读不到文件") + (diag ? "\n诊断：" + diag : ""), "err");
+  };
+  audio.addEventListener("error", reportAudioError);
   S.player = audio;
+  // 「试听核对」按钮本身是用户手势，打开后直接起播；浏览器若拦截自动播放则静默忽略。
+  audio.play().catch(() => {});
 }
 
 function fmtTimeCS(sec) {

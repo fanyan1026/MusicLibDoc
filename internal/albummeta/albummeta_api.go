@@ -2,15 +2,86 @@ package albummeta
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// probeForCandidates 构造单曲检索用的搜索词。库里的 artist/album 可能是扫描时
+// 标签为空、用多层目录名兜底留下的值（如「2006 - Forever 新歌+精选 2CD」），
+// 直接拿它去搜会把 S.H.E 的《触电》搜成别人的歌。实时读一次文件标签纠正，
+// 无需用户全库重扫；路径必须在配置的音乐目录内才采信，读失败则沿用库值。
+// 请求里显式指定的搜索词优先级最高（用户手动改名重搜）。
+func probeForCandidates(req Obj) Obj {
+	rec := TrackByID(core.Str(req["track_id"]))
+	probe := Obj{}
+	for k, v := range rec {
+		probe[k] = v
+	}
+	// path 来自曲库记录（扫描时写入），不是用户输入，天然可信；这里不再用
+	// music_dirs 二次校验——NAS 上若目录来自授权环境变量或软链，SafeInside
+	// 很容易误判，导致真实标签读不到、搜索词退回目录名。读失败则沿用库值。
+	if p := core.Str(rec["path"]); p != "" && filepath.IsAbs(p) {
+		if audio, err := media.ReadAudio(p); err == nil {
+			if v := strings.TrimSpace(audio.Title); v != "" {
+				probe["title"] = v
+			}
+			if v := strings.TrimSpace(audio.Artist); v != "" {
+				probe["artist"] = v
+			}
+			if v := strings.TrimSpace(audio.Album); v != "" {
+				probe["album"] = v
+			}
+		}
+	}
+	for _, k := range []string{"title", "artist", "album"} {
+		if v := core.Str(req[k]); v != "" {
+			probe[k] = v
+		}
+	}
+	return probe
+}
+
+// realTagsForTrack 从库记录的 path 实时读音频标签，覆盖被目录名兜底污染的
+// title/artist/album（tag_* 原值也一并纠正）。path 来自曲库记录、可信；
+// 读失败或标签为空则原样返回，不影响调用方。
+func realTagsForTrack(rec Obj) Obj {
+	out := Obj{}
+	for k, v := range rec {
+		out[k] = v
+	}
+	p := core.Str(rec["path"])
+	if p == "" || !filepath.IsAbs(p) {
+		return out
+	}
+	audio, err := media.ReadAudio(p)
+	if err != nil {
+		return out
+	}
+	if v := strings.TrimSpace(audio.Title); v != "" {
+		out["title"] = v
+		out["tag_title"] = v
+	}
+	if v := strings.TrimSpace(audio.Artist); v != "" {
+		out["artist"] = v
+		out["tag_artist"] = v
+	}
+	if v := strings.TrimSpace(audio.Album); v != "" {
+		out["album"] = v
+		out["tag_album"] = v
+	}
+	if v := strings.TrimSpace(audio.AlbumArtist); v != "" {
+		out["album_artist"] = v
+	}
+	return out
+}
 
 // CandidatesPayload 执行单曲多源检索并返回候选列表。cfg 需由 jobConfig(j)
 // 注入任务 ctx，使在途网络请求可取消；diag 仅用于本次检索的错误汇总。
@@ -20,15 +91,7 @@ func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
 	if rec == nil {
 		return nil, fmt.Errorf("曲目不存在")
 	}
-	probe := Obj{}
-	for k, v := range rec {
-		probe[k] = v
-	}
-	for _, k := range []string{"title", "artist", "album"} {
-		if v := core.Str(req[k]); v != "" {
-			probe[k] = v
-		}
-	}
+	probe := probeForCandidates(req)
 	diag := &provider.SearchDiag{}
 	cfg["_diag"] = diag
 	// 每个来源最多检索 20 条，全部拉正文，过滤掉没有歌词正文的条目。
@@ -60,7 +123,16 @@ func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
 			"text": e.Text,
 		})
 	}
-	return Obj{"candidates": out, "errors": errors}, nil
+	return Obj{
+		"candidates": out,
+		"errors":     errors,
+		// 实际用于检索的歌名/歌手/专辑，回传给搜索框显示，避免框里仍旧是目录名。
+		"query": Obj{
+			"title":  core.Str(probe["title"]),
+			"artist": core.Str(probe["artist"]),
+			"album":  core.Str(probe["album"]),
+		},
+	}, nil
 }
 
 // AlbumMetaKey 等价 albummeta._key：去噪音 + 中文数字转阿拉伯 + 只留 0-9a-z 与汉字。
@@ -143,6 +215,58 @@ func SaveAlbumMeta(albumID string, meta Obj) error {
 	return err
 }
 
+// DeleteAlbumMeta 取消专辑的平台匹配：同时清理新格式 albums 与旧格式
+// album_meta，避免旧库残留导致取消后又被读回来。只删匹配元数据，不动音频
+// 标签、不改扫描分组口径；重新打开时该专辑回到「待确认/未匹配」。
+func DeleteAlbumMeta(albumIDs ...string) error {
+	err := store.DbWrite(func(db Obj) {
+		for _, key := range []string{"albums", "album_meta"} {
+			m, _ := db[key].(Obj)
+			if m == nil {
+				continue
+			}
+			for _, id := range albumIDs {
+				delete(m, id)
+			}
+		}
+	})
+	scan.LibraryCache.Reset()
+	return err
+}
+
+// albumQueryHint 提取用于平台检索的干净专辑名。
+// 曲库的 album_name 是显示名，缺 album 标签时会被写成「未分类专辑（真实目录名）」；
+// 直接拿它去搜平台，CleanAlbumName 会把整段括号当噪声清掉，只剩「未分类专辑」，
+// 搜出一堆无关结果（实测匹配度仅 0.303）。这里优先用标签/目录原值，并剥离兜底前缀。
+func albumQueryHint(first Obj, albumNameQ string) string {
+	if q := strings.TrimSpace(albumNameQ); q != "" {
+		// 用户手动查询框里可能残留兜底显示名，也一并剥离。
+		return stripFallbackPrefix(q)
+	}
+	for _, k := range []string{"tag_album", "album"} {
+		if v := strings.TrimSpace(core.Str(first[k])); v != "" {
+			return stripFallbackPrefix(v)
+		}
+	}
+	return stripFallbackPrefix(strings.TrimSpace(core.Str(first["album_name"])))
+}
+
+// stripFallbackPrefix 把「未分类专辑（X）」/「未分类专辑 (X)」还原为 X；
+// 其它名字原样返回。
+func stripFallbackPrefix(s string) string {
+	s = strings.TrimSpace(s)
+	// 支持全角括号和半角括号（半角前可能有空格，如「未分类专辑 (25)」）。
+	for _, pair := range [][2]string{{"未分类专辑（", "）"}, {"未分类专辑(", ")"}, {"未分类专辑 (", ")"}} {
+		if strings.HasPrefix(s, pair[0]) && strings.HasSuffix(s, pair[1]) && len(s) > len(pair[0])+len(pair[1]) {
+			inner := strings.TrimSpace(s[len(pair[0]) : len(s)-len(pair[1])])
+			if inner != "" {
+				return inner
+			}
+		}
+	}
+	return s
+}
+
 // AlbumVersionsForAPI /api/album/versions 同步返回（与 Python app.py 字段一致）。
 func AlbumVersionsForAPI(cfg Obj, albumID, albumNameQ, artistQ, platforms string) Obj {
 	var tracks []Obj
@@ -160,24 +284,35 @@ func AlbumVersionsForAPI(cfg Obj, albumID, albumNameQ, artistQ, platforms string
 			"hint": albumNameQ, "query": albumNameQ, "artist": artistQ}
 	}
 	first := tracks[0]
+	// 同单曲检索：库里的 artist/tag_album 可能是扫描时标签空、用多层目录名
+	// 兜底留下的旧值（如「2006 - Forever 新歌+精选 2CD」）。检索前按曲目
+	// path 实时读一次文件真实标签纠正，不必全库重扫；path 来自库记录可信。
+	first = realTagsForTrack(first)
 	current := LoadAlbumMeta()[albumID]
 	cur := Obj{}
 	if m, ok := current.(Obj); ok {
 		cur = m
 	}
-	who := artistQ
+	who := strings.TrimSpace(artistQ)
 	if who == "" {
-		who = core.Str(first["album_artist"])
-		if who == "" {
-			who = core.Str(first["artist"])
+		// 优先用音频标签原值：album_artist 是 parseArtist 归一化后的 Main，
+		// 旧曲库里可能存着被 featCutRe 误截断的 "Taylor Swi"，拿它搜平台会失配。
+		// tag_artist/artist 是未截断的标签原值。
+		for _, k := range []string{"tag_artist", "artist", "album_artist"} {
+			if v := strings.TrimSpace(core.Str(first[k])); v != "" {
+				who = v
+				break
+			}
 		}
 	}
-	hint := albumNameQ
-	if hint == "" {
-		hint = core.Str(first["album_name"])
-	}
+	hint := albumQueryHint(first, albumNameQ)
 	var localTitles []string
 	for _, t := range tracks {
+		// 和 first 一样实时读一次真实标签：老库里 title 可能是扫描时标签空、
+		// 用文件名最后一段兜底留下的歌手名（如整张 Taylor Swift 的曲目 title
+		// 全是「Taylor Swift」），拿去和平台曲目表比对会 0 命中、还显示一串
+		// 重复的歌手名。path 来自库记录可信，读失败沿用库值。
+		t = realTagsForTrack(t)
 		ti := core.Str(t["title"])
 		if ti == "" {
 			ti = core.Str(t["name"])

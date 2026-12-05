@@ -295,6 +295,38 @@ func canonicalLanguage(tag string) string {
 	}
 }
 
+// candDashSepRe 匹配候选标题里的 " - " / " – " 分隔符。
+var candDashSepRe = regexp.MustCompile(`\s+[-–—]\s+`)
+
+// stripCandidateArtistSuffix 剥掉候选标题尾部的歌手名（"歌曲 - 歌手" 格式）。
+// 只有当分隔符之后的部分与候选歌手或本地歌手高度相似时才剥，避免误伤标题里
+// 本来就带 " - " 的歌名（如 "Rock - Roll"）。
+func stripCandidateArtistSuffix(title, candArtist, localArtist string) string {
+	locs := candDashSepRe.FindAllStringIndex(title, -1)
+	if len(locs) == 0 {
+		return title
+	}
+	// 取最后一个分隔符：尾部通常为歌手名。
+	loc := locs[len(locs)-1]
+	tail := strings.TrimSpace(title[loc[1]:])
+	if tail == "" {
+		return title
+	}
+	sim := 0.0
+	if candArtist != "" {
+		sim = pSim(tail, candArtist)
+	}
+	if localArtist != "" {
+		if v := pSim(tail, localArtist); v > sim {
+			sim = v
+		}
+	}
+	if sim >= 0.6 {
+		return strings.TrimSpace(title[:loc[0]])
+	}
+	return title
+}
+
 // scoreCandidatePy 等价 providers.score_candidate。
 // 权重与语言版惩罚都按 Python：标题 .55 / 艺人 .27 / 时长 .18，分数为百分制。
 func scoreCandidatePy(track Obj, c *Candidate) float64 {
@@ -306,7 +338,12 @@ func scoreCandidatePy(track Obj, c *Candidate) float64 {
 	if full != "" && full != Str(track["title"]) {
 		base = full
 	}
-	titleS := titleSim(base, c.Title)
+	// 候选标题常写成 "歌曲 - 歌手"（LRCLIB/网易云常见）。比较标题时剥掉尾部的
+	// 歌手名，避免歌手名把标题分顶高：本地标题若填成 "Taylor Swift"，候选
+	// "Delicate - Taylor Swift"（同专辑另一首）会因含歌手名拿到 0.84 的虚高标题分，
+	// 进而靠歌词质量挤进推荐第一位——实测把整张专辑的歌词当成当前这首。
+	candTitle := stripCandidateArtistSuffix(c.Title, c.Artist, Str(track["artist"]))
+	titleS := titleSim(base, candTitle)
 	artistS := 0.0
 	for _, part := range splitArtists(Str(track["artist"])) {
 		if v := pSim(part, c.Artist); v > artistS {

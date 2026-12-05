@@ -1,7 +1,11 @@
 package httpapi
 
 import (
+	"errors"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +39,89 @@ var aclGate struct {
 	lastD time.Time
 }
 
+// 测试可替换，避免为了验证「管理员放行 / 普通用户拦截」去伪造 Unix Socket。
+var (
+	trimAPIAvailable  = trimapi.Available
+	checkUserACL      = trimapi.CheckUserACL
+	getSharedFolders  = trimapi.GetSharedAccessibleFolders
+	authorizedPathEnv = store.AuthorizedPaths
+)
+
+// sharedRootsCache 缓存「应用共享授权目录」的根路径，避免每次 ACL 校验都打网关。
+var sharedRootsCache struct {
+	sync.Mutex
+	roots   []string
+	expires time.Time
+}
+
+const sharedRootsTTL = 5 * time.Minute
+
+// sharedRootList 返回应用共享授权目录（不区分用户）。
+// 优先用官方 API trim.file.getSharedAccessibleFolders；旧系统不支持/调用失败时，
+// 降级到官方注入的环境变量 TRIM_DATA_ACCESSIBLE_PATHS（等价于共享授权目录）。
+func sharedRootList() []string {
+	now := time.Now()
+	sharedRootsCache.Lock()
+	if now.Before(sharedRootsCache.expires) && len(sharedRootsCache.roots) > 0 {
+		out := append([]string(nil), sharedRootsCache.roots...)
+		sharedRootsCache.Unlock()
+		return out
+	}
+	sharedRootsCache.Unlock()
+
+	roots, err := getSharedFolders()
+	if err != nil || len(roots) == 0 {
+		roots = authorizedPathEnv()
+	}
+	// 去掉尾部斜杠，便于 underRoot 做前缀匹配。
+	clean := make([]string, 0, len(roots))
+	for _, p := range roots {
+		p = strings.TrimSpace(p)
+		if p == "" || !filepath.IsAbs(p) {
+			continue
+		}
+		clean = append(clean, strings.TrimRight(p, "/"))
+	}
+
+	sharedRootsCache.Lock()
+	sharedRootsCache.roots = clean
+	sharedRootsCache.expires = now.Add(sharedRootsTTL)
+	sharedRootsCache.Unlock()
+	return append([]string(nil), clean...)
+}
+
+// underSharedRoot 判断 path 是否落在某个共享授权目录内（含其自身）。
+// 路径统一切成正斜杠再比较，兼容 Windows 本地测试与 NAS 上的 Unix 路径。
+func underSharedRoot(path string, roots []string) bool {
+	p := filepath.ToSlash(path)
+	for _, root := range roots {
+		r := filepath.ToSlash(root)
+		if p == r || strings.HasPrefix(p, r+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// osCanRead 用应用进程的实际 OS 权限实测路径是否可读。
+// 目录需能列出内容（等价于 fs.accessSync R_OK），文件只需能打开。
+func osCanRead(path string) bool {
+	f, err := os.Open(path) // #nosec G304 -- path 已经过调用方校验，仅做一次只读打开探测
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	if fi.IsDir() {
+		_, err = f.Readdirnames(1)
+		return err == nil || errors.Is(err, io.EOF)
+	}
+	return true
+}
+
 // aclAllows 返回当前请求的使用用户是否有权读取该路径。
 // 只在网关转发（可信身份头）且开放 API 可用时生效；本地直连/局域网端口登录、
 // 或者 API 不可用时返回 true，保持原有行为，避免把自己锁在门外。
@@ -46,11 +133,19 @@ func aclAllows(r *http.Request, path string) bool {
 	if !ok || id.UserID == "" {
 		return true
 	}
+	// 飞牛管理员（含 gateway_admins 白名单）在 NAS 侧拥有完整文件权限。
+	// 早期实现把管理员也按普通用户查 checkUserACL，部分系统授权目录会返回
+	// 全 false，导致管理员点「试听核对」反而报「当前用户无权访问该曲目」。
+	// 管理员与白名单用户和 GatewayAdmin 的权限语义保持一致，直接放行；
+	// 普通用户仍按官方要求逐路径校验。
+	if id.IsAdmin || gatewayAllowlisted(id) {
+		return true
+	}
 	uid, err := strconv.Atoi(strings.TrimSpace(id.UserID))
 	if err != nil || uid <= 0 {
 		return true
 	}
-	if !trimapi.Available() {
+	if !trimAPIAvailable() {
 		return true
 	}
 
@@ -64,7 +159,7 @@ func aclAllows(r *http.Request, path string) bool {
 	}
 	aclGate.Unlock()
 
-	acls, err := trimapi.CheckUserACL(uid, []string{path})
+	acls, err := checkUserACL(uid, []string{path})
 	if err != nil || len(acls) == 0 {
 		msg := errString(err)
 		if strings.Contains(msg, "401") {
@@ -80,6 +175,18 @@ func aclAllows(r *http.Request, path string) bool {
 	}
 
 	allow := acls[0].Readable
+	osFallback := false
+	if !allow {
+		// 「应用共享授权目录」由管理员授权给应用本身，不区分用户。飞牛的
+		// checkUserACL 对这类目录会按用户维度误判为不可读（官方约定：路径
+		// 不存在或应用无权读取路径状态时三项全 false）。参考官方应用的做法，
+		// 这类目录改以应用进程的实际 OS 权限为准；个人授权目录仍严格沿用 ACL。
+		// 只有「在共享授权目录内」且「OS 层确实可读」才放行，避免越权。
+		if underSharedRoot(path, sharedRootList()) && osCanRead(path) {
+			allow = true
+			osFallback = true
+		}
+	}
 	aclGate.Lock()
 	if len(aclGate.m) >= aclCacheLimit {
 		aclEvictLocked(now)
@@ -92,6 +199,15 @@ func aclAllows(r *http.Request, path string) bool {
 		ttl = aclDenyTTL
 	}
 	aclGate.m[key] = aclEntry{allow: allow, expires: now.Add(ttl)}
+	if osFallback {
+		aclGate.Unlock()
+		// 兜底放行不刷屏：每分钟最多一条，便于观察这种误判发生频率。
+		if now.Sub(aclGate.lastW) > time.Minute {
+			aclGate.lastW = now
+			store.Logf("INFO", "路径位于应用共享授权目录，checkUserACL 返回不可读但应用进程可实际读取，按官方应用做法放行（路径："+path+"）")
+		}
+		return allow
+	}
 	if !allow {
 		// 拒绝时不刷屏：每分钟最多一条，方便排查「封面/播放 403 但没日志」
 		var logIt bool
@@ -101,7 +217,7 @@ func aclAllows(r *http.Request, path string) bool {
 		}
 		aclGate.Unlock()
 		if logIt {
-			store.Logf("WARN", "checkUserACL 判定当前用户无权读取，已按官方要求拦截（路径："+path+"）")
+			store.Logf("WARN", "checkUserACL 判定当前用户无权读取，且应用进程 OS 层也不可读，已拦截（路径："+path+"）")
 		}
 		return allow
 	}

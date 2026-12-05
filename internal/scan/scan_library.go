@@ -16,21 +16,42 @@ import (
 
 var WalkFiles = filepath.Walk
 
-func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func() bool) ([]string, error) {
+// skippedDir 记录遍历中因权限等原因读不了、被跳过的子目录/文件。
+// 单个子目录不可访问不应拖垮整个音乐根目录：直接跳过并把路径和原因写进
+// 日志，让用户能自己看到是哪几个目录需要修权限。
+type skippedDir struct {
+	path string
+	err  string
+}
+
+func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func() bool) ([]string, []skippedDir, error) {
 	var out []string
+	var skipped []skippedDir
+	rootClean := filepath.Clean(root)
 	err := WalkFiles(root, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
-			return err
+			// 根目录本身读不了：交回上层记入 BadRoots（保护不丢）。
+			if filepath.Clean(p) == rootClean {
+				return err
+			}
+			// 子目录/文件读不了：记下并跳过，不让一个坏目录拖垮整棵树。
+			skipped = append(skipped, skippedDir{path: p, err: err.Error()})
+			if info != nil && info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if stop != nil && stop() {
 			return filepath.SkipAll
 		}
 		name := info.Name()
 		if info.IsDir() {
-			if p == root {
+			if filepath.Clean(p) == rootClean {
 				return nil
 			}
-			if (skipHidden && strings.HasPrefix(name, ".")) || excludes[name] {
+			// 隐藏目录无条件跳过：.acltest / .git / 系统临时目录这类不该进曲库，
+			// 也不该因为读不了就把整棵扫描判失败（skip_hidden 只管隐藏文件）。
+			if strings.HasPrefix(name, ".") || excludes[name] {
 				return filepath.SkipDir
 			}
 			return nil
@@ -48,7 +69,7 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 		out = append(out, p)
 		return nil
 	})
-	return out, err
+	return out, skipped, err
 }
 
 func AudioSig(path string) []interface{} {
@@ -134,6 +155,7 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	excludes := store.ExcludeDirs(cfg)
 	var allAudio, allLrc []string
 	var badRoots []string
+	var allSkipped []skippedDir
 	stopped := false
 	for _, root := range roots {
 		if shouldStop != nil && shouldStop() {
@@ -145,7 +167,8 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			badRoots = append(badRoots, root)
 			continue
 		}
-		files, err := iterFiles(root, skipHidden, excludes, shouldStop)
+		files, skipped, err := iterFiles(root, skipHidden, excludes, shouldStop)
+		allSkipped = append(allSkipped, skipped...)
 		if err != nil {
 			Logf("WARN", "目录遍历失败，跳过本次结果："+root+"："+err.Error())
 			badRoots = append(badRoots, root)
@@ -237,6 +260,15 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		progress(0, total, fmt.Sprintf("已发现 %d 个音频 / %d 个歌词", total, len(allLrc)))
 	}
 	prevTracks := store.DbTracks(prev)
+
+	// 子目录不可访问：直接跳过，逐条把路径和原因写进日志，让用户自己看到
+	// 是哪几个目录需要修权限。不再因为个别目录读不了就拦住整个曲库更新。
+	if len(allSkipped) > 0 {
+		Logf("WARN", fmt.Sprintf("扫描时跳过 %d 个不可访问的子目录/文件：", len(allSkipped)))
+		for _, sk := range allSkipped {
+			Logf("WARN", "  不可访问，已跳过："+sk.path+"："+sk.err)
+		}
+	}
 
 	type job struct {
 		idx  int
@@ -449,6 +481,7 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		"audio": len(allAudio), "lrc": len(allLrc), "paired": paired, "missing": missing,
 		"bad": bad, "warn": warn, "orphan_lrc": len(orphans), "reused": reused,
 		"checked": checked, "instrumental": instN, "removed": 0, "full": full,
+		"skipped": len(allSkipped),
 	}}
 }
 
@@ -478,16 +511,20 @@ func DuplicateLyrics(tracks []Obj) []DupHit {
 		if len(items) < 2 {
 			continue
 		}
-		keys := map[string]string{}
-		for _, t := range items {
-			keys[core.Str(t["id"])] = songKey(core.Str(t["title"]))
-		}
 		for _, t := range items {
 			var others []string
 			for _, x := range items {
-				if core.Str(x["id"]) != core.Str(t["id"]) && keys[core.Str(x["id"])] != keys[core.Str(t["id"])] {
-					others = append(others, core.Str(x["name"]))
+				if core.Str(x["id"]) == core.Str(t["id"]) {
+					continue
 				}
+				// 歌词正文相同不等于错配：同一首歌在精选集/原专辑各一份、或
+				// 文件名格式不同（音轨号、歌手前缀、版本后缀、繁简体）都会命中
+				// 同一份歌词。用宽松同曲判定把这些排除，只保留歌名实质不同的
+				// 真错配（如「雨天」却用了「第一天」的歌词）。
+				if sameSongForDup(t, x) {
+					continue
+				}
+				others = append(others, core.Str(x["name"]))
 			}
 			if len(others) == 0 {
 				continue
@@ -497,6 +534,19 @@ func DuplicateLyrics(tracks []Obj) []DupHit {
 		}
 	}
 	return out
+}
+
+// sameSongForDup 判断两条共用歌词的曲目是否其实是同一首歌。
+// 歌名（title）或文件名（name）任一维度宽松匹配即视为同曲：用 SameAudioName
+// 剥掉音轨号、歌手前缀、括号内容、繁简体和标点，既消除「06. S.H.E - 绿洲」
+// 与「6 - 绿洲」这类纯格式差异的误报，也兜住旧库里 title 被写坏成歌手名的情况。
+func sameSongForDup(a, b Obj) bool {
+	ta, tb := core.Str(a["title"]), core.Str(b["title"])
+	if ta != "" && tb != "" && SameAudioName(ta, tb) {
+		return true
+	}
+	na, nb := core.Str(a["name"]), core.Str(b["name"])
+	return na != "" && nb != "" && SameAudioName(na, nb)
 }
 
 func lyricFingerprint(text string) string {

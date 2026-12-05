@@ -139,3 +139,15 @@ func CheckUserACL(uid int, paths []string) ([]ACL, error) {
 	err := call("trim.file.checkUserACL", map[string]interface{}{"uid": uid, "path": paths}, &acls)
 	return acls, err
 }
+
+// GetSharedAccessibleFolders 返回「应用共享授权目录」（管理员在应用中心授权，
+// 不区分用户）。飞牛官方约定：这类目录的 ACL 可能按用户误判为不可读，
+// 应以应用进程的实际文件系统权限为准。旧系统可能不支持该接口，
+// 调用失败时调用方应降级到环境变量 TRIM_DATA_ACCESSIBLE_PATHS。
+func GetSharedAccessibleFolders() ([]string, error) {
+	var r struct {
+		Paths []string `json:"paths"`
+	}
+	err := call("trim.file.getSharedAccessibleFolders", map[string]interface{}{}, &r)
+	return r.Paths, err
+}

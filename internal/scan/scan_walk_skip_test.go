@@ -1,0 +1,163 @@
+package scan
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// walkWithBlocked 模拟某些子目录读不了：用带 err 的方式回调一次，
+// 再返回 SkipDir 阻止深入。模拟真实 filepath.Walk 读目录失败的行为。
+func walkWithBlocked(blocked map[string]bool) func(string, filepath.WalkFunc) error {
+	return func(root string, fn filepath.WalkFunc) error {
+		return filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+			if err != nil {
+				return fn(p, info, err)
+			}
+			if info.IsDir() && blocked[filepath.Clean(p)] {
+				r := fn(p, info, errors.New("open "+p+": permission denied"))
+				if r != nil {
+					return r
+				}
+				return filepath.SkipDir
+			}
+			return fn(p, info, nil)
+		})
+	}
+}
+
+// 隐藏目录无条件跳过：即使 skip_hidden=false 也不进入、不报错。
+func TestIterFilesSkipsHiddenDirUnconditionally(t *testing.T) {
+	root := t.TempDir()
+	hidden := filepath.Join(root, ".acltest")
+	if err := os.MkdirAll(hidden, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hidden, "hidden.flac"), []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "song.flac"), []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	files, skipped, err := iterFiles(root, false, map[string]bool{}, nil)
+	if err != nil {
+		t.Fatalf("隐藏目录不应导致遍历失败: %v", err)
+	}
+	if len(skipped) != 0 {
+		t.Fatalf("隐藏目录应被静默跳过，不应计入 skipped: %v", skipped)
+	}
+	for _, f := range files {
+		if f == filepath.Join(hidden, "hidden.flac") {
+			t.Fatal("隐藏目录里的文件不应被扫描")
+		}
+	}
+	found := false
+	for _, f := range files {
+		if f == filepath.Join(root, "song.flac") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("正常文件应被扫描")
+	}
+}
+
+// 单个子目录读不了：不判 BadRoots，其余曲目照常扫描。
+func TestScanSubdirDeniedDoesNotBlockWholeLibrary(t *testing.T) {
+	wireScanHooks(t)
+	root := t.TempDir()
+	blocked := filepath.Join(root, "blocked")
+	if err := os.MkdirAll(blocked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(blocked, "bad.flac"), []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ok := filepath.Join(root, "ok")
+	if err := os.MkdirAll(ok, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ok, "good.flac"), []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	oldWalk := WalkFiles
+	WalkFiles = walkWithBlocked(map[string]bool{filepath.Clean(blocked): true})
+	defer func() { WalkFiles = oldWalk }()
+
+	res := ScanLibraryIn(Obj{}, Obj{}, true, []string{root}, nil, nil)
+	if len(res.BadRoots) != 0 {
+		t.Fatalf("单个子目录不可读不应判 BadRoots: %v", res.BadRoots)
+	}
+	if len(res.Tracks) != 1 {
+		t.Fatalf("其余曲目应照常扫描，期望 1 首，实际 %d", len(res.Tracks))
+	}
+	if got := res.Stats["skipped"]; got != 1 {
+		t.Fatalf("skipped 计数期望 1，实际 %v", got)
+	}
+}
+
+// 不可访问目录涉及旧曲库比例再高也不拦截：直接跳过 + 日志列出路径。
+func TestScanSubdirDeniedNeverBlocksAndLogsPath(t *testing.T) {
+	wireScanHooks(t)
+	root := t.TempDir()
+	blocked := filepath.Join(root, "blocked")
+	if err := os.MkdirAll(blocked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(blocked, "a.flac"), []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ok := filepath.Join(root, "ok")
+	if err := os.MkdirAll(ok, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ok, "keep.flac"), []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 收集日志：不可访问的目录必须被列出来。
+	var logs []string
+	oldLog := Logf
+	Logf = func(level, msg string) { logs = append(logs, msg) }
+	defer func() { Logf = oldLog }()
+
+	// 旧曲库 10 首，其中 3 首在不可访问目录下 → 30%，也不应拦。
+	prevTracks := Obj{}
+	for i := 0; i < 10; i++ {
+		p := filepath.Join(ok, "old"+string(rune('a'+i))+".flac")
+		if i < 3 {
+			p = filepath.Join(blocked, "gone"+string(rune('a'+i))+".flac")
+		}
+		prevTracks[string(rune('k'+i))] = Obj{"path": p}
+	}
+	prev := Obj{"tracks": prevTracks}
+
+	oldWalk := WalkFiles
+	WalkFiles = walkWithBlocked(map[string]bool{filepath.Clean(blocked): true})
+	defer func() { WalkFiles = oldWalk }()
+
+	res := ScanLibraryIn(Obj{}, prev, true, []string{root}, nil, nil)
+	if len(res.BadRoots) != 0 {
+		t.Fatalf("子目录不可访问不应判 BadRoots 拦截（即使涉及旧曲库 30%%）: %v", res.BadRoots)
+	}
+	// 正常曲目仍照常扫描（blocked 里只是旧曲库记录，本次实际文件只有 keep）。
+	if len(res.Tracks) != 1 {
+		t.Fatalf("其余曲目应照常扫描，期望 1 首，实际 %d", len(res.Tracks))
+	}
+	logged := false
+	for _, line := range logs {
+		if strings.Contains(line, filepath.Clean(blocked)) {
+			logged = true
+		}
+	}
+	if !logged {
+		t.Fatalf("日志应列出不可访问的目录 %s，实际日志：%v", blocked, logs)
+	}
+	if got := res.Stats["skipped"]; got != 1 {
+		t.Fatalf("skipped 计数期望 1，实际 %v", got)
+	}
+}

@@ -91,6 +91,29 @@ func TestBuildLibraryKeepsSamePlatformAlbumInDifferentDirs(t *testing.T) {
 	}
 }
 
+// 同一张实体专辑被拆成 CD1/CD2 两个分盘目录，各自匹配到同一个平台 ID：
+// 应合并成一张卡，否则库里显示成两张。
+func TestBuildLibraryMergesDiscDirsSamePlatformAlbum(t *testing.T) {
+	store.InitPathsForTest()
+	root := "C:\\music\\S.H.E\\2006 - Forever 新歌+精选 2CD"
+	meta := core.Obj{"id": "371555", "source": "网易云", "name": "Forever 新歌+精选", "manual": true, "state": "auto", "tracks_total": 18}
+	tracks := append(
+		testAlbumTracks(filepath.Join(root, "S.H.E_Forever 新歌+精选 CD1"), "aid-cd1", "Forever 新歌+精选", 10),
+		testAlbumTracks(filepath.Join(root, "S.H.E_Forever 新歌+精选 CD2"), "aid-cd2", "Forever 新歌+精选", 8)...,
+	)
+	lib := buildLibrary(tracks, nil, core.Obj{
+		"aid-cd1": core.CopyObj(meta),
+		"aid-cd2": core.CopyObj(meta),
+	})
+	albums, _ := lib["albums"].([]core.Obj)
+	if len(albums) != 1 {
+		t.Fatalf("同平台 ID 的 CD1/CD2 应合并成一张卡，实际 %d 张", len(albums))
+	}
+	if got := len(albums[0]["tracks"].([]interface{})); got != 18 {
+		t.Fatalf("合并后应有 18 首，实际 %d", got)
+	}
+}
+
 func TestBuildLibraryKeepsUnmatchedAlbumsSeparate(t *testing.T) {
 	store.InitPathsForTest()
 	dir := "C:\\music\\Avril Lavigne\\2013 - Avril Lavigne"

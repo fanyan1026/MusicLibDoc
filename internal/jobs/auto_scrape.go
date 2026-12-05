@@ -191,15 +191,24 @@ func AutoNeedsAction(t core.Obj) bool {
 	if core.Str(t["lrc_path"]) == "" && core.Str(t["inline_key"]) != "" {
 		return true
 	}
-	if core.Str(t["status"]) != "ok" {
-		return true
-	}
 	// 只把「有自动修复动作、且未人工锁定」的 issue 算作待处理，口径与
 	// scan.RecomputeStatus 一致。info 级纯提醒（inline_only / inline_mismatch /
 	// tag_mismatch 仅提醒等）没有自动修复动作、manual=true，永远清不掉；若按
 	// issues 非空就判待处理，这些曲目会被每轮扫描/实时监控反复塞进自动刮削，
 	// 任务完成又发 webhook，表现为「一直提示 N 首自动刮削」。inline_only 已在
 	// 上面单独按「有内嵌歌词但没有 .lrc」处理，这里再跳过不会漏掉补 .lrc。
+	if core.Str(t["status"]) == "bad" {
+		return true
+	}
+	//
+	// 另外：离线判重产生的 lrc_wrong 是「歌词正文完全相同，可能不是本曲的」，
+	// 自动刮削没有可靠依据替用户决定保留哪一份；让它进自动任务只会反复下载/
+	// 写回同样内容，刷新歌词 mtime 后又触发 fsnotify 扫描，形成死循环。保留
+	// 警告展示，但不把它当自动刮削输入。
+	return hasAutoActionableIssue(t)
+}
+
+func hasAutoActionableIssue(t core.Obj) bool {
 	for _, iv := range core.AsList(t["issues"]) {
 		is, ok := iv.(core.Obj)
 		if !ok {
@@ -213,6 +222,11 @@ func AutoNeedsAction(t core.Obj) bool {
 		}
 		if core.Str(is["fix"]) == "" {
 			continue
+		}
+		if core.Str(is["code"]) == "lrc_wrong" {
+			if e, ok := is["extra"].(core.Obj); ok && core.Str(e["reason"]) == "duplicate" {
+				continue
+			}
 		}
 		return true
 	}

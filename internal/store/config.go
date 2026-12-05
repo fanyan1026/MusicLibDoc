@@ -353,6 +353,14 @@ func sanitizeConfigPatch(body Obj) Obj {
 			out[k] = b
 		}
 	}
+	// scan_workers 是设置页的扫描并发字段。之前白名单漏掉它，前端提交
+	// 的 1-8 会被静默丢弃：点保存看似成功，重新打开仍是默认 4。
+	// 0 保留为「按默认 4 处理」，与 defaultConfig / scan_library 一致。
+	if v, ok := body["scan_workers"]; ok {
+		if n := int(core.NumOr(v, 0)); n >= 0 && n <= 8 {
+			out["scan_workers"] = n
+		}
+	}
 	if raw, ok := body["jobs"].(Obj); ok {
 		if n := int(core.NumOr(raw["max_parallel"], 0)); n >= 1 && n <= 8 {
 			out["jobs"] = Obj{"max_parallel": n}

@@ -15,6 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -31,6 +32,60 @@ const VERSION = core.Version
 
 // Logf 由 bootstrap 注入，httpapi 包不直接依赖 main 的日志实现。
 var Logf = func(level, msg string) {}
+
+// diagnoseStatFailure 在 os.Stat(文件) 失败时区分两种原因：
+//   - 文件真的不在（父目录可列、但无此文件）
+//   - 应用账号对路径上某层目录无权限（Unix 下父目录无 x 权限时，stat 子进程
+//     会返回 ENOENT 伪装成"不存在"，os.IsPermission 为 false，容易被误判为 404）
+//
+// 做法：从父目录向上找第一个 stat 成功的目录，尝试 os.Open + Readdirnames(1)。
+// 列得出 → 目录可读，文件确实不存在；列不出（EACCES）→ 权限问题。
+func diagnoseStatFailure(path string) string {
+	dir := filepath.Dir(path)
+	for i := 0; i < 32; i++ {
+		st, err := os.Stat(dir)
+		if err == nil && st.IsDir() {
+			f, err := os.Open(dir) // #nosec G304 -- 只读探测库内路径的父目录权限
+			if err != nil {
+				return "应用账号对该目录无读取权限：" + dir
+			}
+			_, err = f.Readdirnames(1)
+			f.Close()
+			if err != nil && err != io.EOF {
+				return "应用账号对该目录无读取权限：" + dir
+			}
+			// 父目录可读但仍 stat 不到目标文件 → 文件确实不存在
+			return "文件在磁盘上不存在：" + filepath.Base(path) + "（所在目录可正常读取）"
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return "路径的上级目录都无法访问，极可能是权限问题：" + path
+}
+
+// pickRelocated 从多份同名音频候选中，用库里的 album_dir 选出最可能是原曲的那份：
+// 先按父目录 basename 精确匹配，再按父目录路径包含 album_dir 匹配；都不匹配
+// 返回空（宁可播不了也不播错歌）。繁简统一走 core.ToSimplified。
+func pickRelocated(hits []string, albumDir string) string {
+	want := strings.ToLower(core.ToSimplified(strings.TrimSpace(filepath.Base(albumDir))))
+	if want == "" {
+		return ""
+	}
+	for _, p := range hits {
+		if strings.ToLower(core.ToSimplified(filepath.Base(filepath.Dir(p)))) == want {
+			return p
+		}
+	}
+	for _, p := range hits {
+		if strings.Contains(strings.ToLower(core.ToSimplified(filepath.Dir(p))), want) {
+			return p
+		}
+	}
+	return ""
+}
 
 // firstSetupMu 保护首次设置的原子性（无密码时接受第一个请求，后续请求拒绝）。
 var firstSetupMu sync.Mutex
@@ -1302,6 +1357,63 @@ func Handler(assets fs.FS) http.Handler {
 			"track": core.Str(rec["name"])})
 	}))
 
+	// 库内 path 失效时的按文件名重新定位：文件被移动/重命名后，库里的旧 path
+	// stat 会失败（试听 404）。按文件名（繁简归一）在音乐目录内找唯一同名音频，
+	// 找到就用它播放，省去用户整库重扫。索引 5 分钟缓存，只在首次 404 时构建。
+	var audioRelocate struct {
+		sync.Mutex
+		at     time.Time
+		dirKey string
+		byName map[string][]string
+	}
+	// 建/刷新音频文件名索引（5 分钟缓存，只在首次路径失效时才真正遍历）。
+	ensureAudioIndex := func(dirs []string) {
+		key := strings.Join(dirs, "\x00")
+		audioRelocate.Lock()
+		defer audioRelocate.Unlock()
+		if audioRelocate.byName != nil && audioRelocate.dirKey == key && time.Since(audioRelocate.at) <= 5*time.Minute {
+			return
+		}
+		idx := map[string][]string{}
+		for _, d := range dirs {
+			if strings.TrimSpace(d) == "" {
+				continue
+			}
+			_ = filepath.Walk(d, func(p string, info os.FileInfo, walkErr error) error {
+				if walkErr != nil || info == nil || info.IsDir() {
+					return nil
+				}
+				switch strings.ToLower(filepath.Ext(p)) {
+				case ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".wav", ".ape", ".wma", ".dsf", ".dff", ".mp4", ".m4b":
+					k := strings.ToLower(core.ToSimplified(info.Name()))
+					idx[k] = append(idx[k], p)
+				}
+				return nil
+			})
+		}
+		audioRelocate.byName, audioRelocate.dirKey, audioRelocate.at = idx, key, time.Now()
+	}
+
+	// 库内 path 失效时按文件名重新定位同名文件。多份同名（同一首歌在多张专辑）
+	// 时用库里的 album_dir 消歧，优先选父目录匹配的那个；都不匹配返回空避免播错歌。
+	relocateAudioPath := func(name, albumDir string, dirs []string) string {
+		name = strings.ToLower(core.ToSimplified(strings.TrimSpace(name)))
+		if name == "" || len(dirs) == 0 {
+			return ""
+		}
+		ensureAudioIndex(dirs)
+		audioRelocate.Lock()
+		hits := append([]string(nil), audioRelocate.byName[name]...)
+		audioRelocate.Unlock()
+		if len(hits) == 0 {
+			return ""
+		}
+		if len(hits) == 1 {
+			return hits[0]
+		}
+		return pickRelocated(hits, albumDir)
+	}
+
 	mux.HandleFunc("/api/audio", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("track")
 		rec := jobs.TrackByID(id)
@@ -1311,7 +1423,8 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		path := core.Str(rec["path"])
 		conf := store.LoadConfig()
-		if !safeInside(path, core.ParseStringList(conf["music_dirs"])) {
+		dirs := core.ParseStringList(conf["music_dirs"])
+		if !safeInside(path, dirs) {
 			WriteErr(w, 403, "曲目路径不在音乐目录内")
 			return
 		}
@@ -1321,11 +1434,105 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		fi, err := os.Stat(path) // #nosec G703 -- 上面 safeInside(path, music_dirs) 已校验授权音乐目录
-		if err != nil || fi.IsDir() {
-			WriteErr(w, 404, "音频文件不存在")
+		if err != nil && !os.IsPermission(err) {
+			// 库里旧路径失效：按文件名在音乐目录内重新定位同名文件，用专辑目录消歧。
+			if moved := relocateAudioPath(core.Str(rec["name"]), core.Str(rec["album_dir"]), dirs); moved != "" && moved != path {
+				Logf("INFO", "试听路径自愈："+path+" -> "+moved)
+				path = moved
+				fi, err = os.Stat(path) // #nosec G703 -- moved 来自音乐目录内遍历结果
+			}
+		}
+		if err != nil {
+			diag := diagnoseStatFailure(path)
+			if os.IsPermission(err) || strings.Contains(diag, "权限") {
+				WriteErr(w, 403, "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用")
+			} else {
+				WriteErr(w, 404, "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径")
+			}
+			return
+		}
+		if fi.IsDir() {
+			WriteErr(w, 404, "音频文件不存在（库内路径指向目录）："+filepath.Base(path))
 			return
 		}
 		ServeAudio(w, r, rec, path)
+	}))
+
+	// Diagnostics: 打开 http://NAS:8899/api/diag/audio?track=<id> 看试听管线断在哪一步。
+	// 逐段返回：曲目是否存在、库里的 path、stat 结果、是否在音乐目录、ACL、
+	// 封面/转码判定与缓存路径、最终能否 os.Open。定位「试听 404」用。
+	mux.HandleFunc("/api/diag/audio", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if GatewayViewer(r) {
+			WriteErr(w, http.StatusForbidden, "只读访客不能使用诊断接口")
+			return
+		}
+		id := r.URL.Query().Get("track")
+		out := core.Obj{"track_id": id}
+		rec := jobs.TrackByID(id)
+		if rec == nil {
+			out["step"] = "track_missing"
+			WriteJSON(w, 200, out)
+			return
+		}
+		path := core.Str(rec["path"])
+		out["name"] = core.Str(rec["name"])
+		out["path"] = path
+		out["lrc_path"] = core.Str(rec["lrc_path"])
+		conf := store.LoadConfig()
+		dirs := core.ParseStringList(conf["music_dirs"])
+		out["music_dirs"] = dirs
+		out["safe_inside"] = safeInside(path, dirs)
+		out["acl_allows"] = aclAllows(r, path)
+		fi, err := os.Stat(path)
+		if err != nil {
+			out["step"] = "stat_failed"
+			out["stat_error"] = err.Error()
+			out["diagnosis"] = diagnoseStatFailure(path)
+			WriteJSON(w, 200, out)
+			return
+		}
+		out["stat_ok"] = true
+		out["size"] = fi.Size()
+		out["is_dir"] = fi.IsDir()
+		out["ext"] = strings.ToLower(filepath.Ext(path))
+		// stat 成功但 open 失败时，最常见的根因是「飞牛应用账号」与「文件属主」
+		// 不是同一个 Unix 用户：stat 只需要目录 x 权限，open 读内容需要文件 r 权限。
+		// 把进程 uid/gid 和文件 uid/gid/权限位一起带回前端，一眼就能区分是
+		// 当前用户 ACL、路径失效，还是应用账号 OS 权限不足。
+		puid, pgid := processIDs()
+		fuid, fgid := fileIDs(fi)
+		out["process_uid"] = puid
+		out["process_gid"] = pgid
+		out["file_uid"] = fuid
+		out["file_gid"] = fgid
+		out["file_mode"] = fi.Mode().String()
+		info := probeStream(path)
+		out["probe"] = info
+		out["needs_transcode"] = NeedsTranscode(info)
+		out["flac_bad_picture"] = strings.EqualFold(filepath.Ext(path), ".flac") && FlacBadPicture(path)
+		playPath := path
+		if strings.EqualFold(filepath.Ext(path), ".flac") && FlacBadPicture(path) {
+			if fixed := flacFixCache(path); fixed != "" {
+				playPath = fixed
+				out["flac_fix_cache"] = fixed
+			} else {
+				out["step"] = "flac_fix_failed"
+				WriteJSON(w, 200, out)
+				return
+			}
+		}
+		f, err := os.Open(playPath) // #nosec G304 G703 -- 诊断只读，路径来自库记录
+		if err != nil {
+			out["step"] = "open_failed"
+			out["open_path"] = playPath
+			out["open_error"] = err.Error()
+			WriteJSON(w, 200, out)
+			return
+		}
+		f.Close()
+		out["step"] = "ok"
+		out["open_path"] = playPath
+		WriteJSON(w, 200, out)
 	}))
 
 	// Diagnostics: 打开 http://NAS:8899/api/diag/cover 看封面管线断在哪一步。
@@ -1868,6 +2075,41 @@ func Handler(assets fs.FS) http.Handler {
 			}
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "songs": len(ids), "job": job})
+	}))
+
+	mux.HandleFunc("/api/album/unmatch", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		var ids []string
+		if v, ok := body["ids"].([]interface{}); ok {
+			for _, x := range v {
+				if s := strings.TrimSpace(core.Str(x)); s != "" {
+					ids = append(ids, s)
+				}
+			}
+		}
+		if id := strings.TrimSpace(core.Str(body["album_id"])); id != "" {
+			found := false
+			for _, x := range ids {
+				if x == id {
+					found = true
+				}
+			}
+			if !found {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			WriteErr(w, 400, "缺少 album_id")
+			return
+		}
+		if err := albummeta.DeleteAlbumMeta(ids...); err != nil {
+			WriteErr(w, 500, "取消匹配失败："+err.Error())
+			return
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "count": len(ids)})
 	}))
 
 	mux.HandleFunc("/api/album/meta/edit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {

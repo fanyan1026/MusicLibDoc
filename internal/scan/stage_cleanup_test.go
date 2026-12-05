@@ -20,7 +20,7 @@ func TestIterFilesCleansStaleStageCopies(t *testing.T) {
 	if err := os.Chtimes(old, past, past); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := iterFiles(dir, true, map[string]bool{}, nil); err != nil {
+	if _, _, err := iterFiles(dir, true, map[string]bool{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(old); !os.IsNotExist(err) {

@@ -15,6 +15,28 @@ import (
 
 func fileExt(p string) string { return strings.ToLower(filepath.Ext(p)) }
 
+// titleFromStem 在无标题标签时从文件名还原歌名。
+// 本项目命名格式是「音轨号 - 歌名 - 歌手」，最后一段常是歌手名；直接取
+// 最后一段会把整张 Taylor Swift 的曲目 title 都写成「Taylor Swift」。
+// 若最后一段与标签歌手/目录推断歌手一致，就取它前面的部分当歌名。
+func titleFromStem(stem, tagArtist, dirArtist string) string {
+	clean := stripTrackPrefix(stem)
+	parts := strings.Split(clean, " - ")
+	if len(parts) >= 2 {
+		last := strings.TrimSpace(parts[len(parts)-1])
+		if last != "" && (SameAudioName(last, tagArtist) || SameAudioName(last, dirArtist)) {
+			title := strings.TrimSpace(strings.Join(parts[:len(parts)-1], " - "))
+			if title != "" {
+				return title
+			}
+		}
+	}
+	if clean != "" {
+		return clean
+	}
+	return stem
+}
+
 func stripTrackPrefix(stem string) string {
 	s := strings.TrimSpace(stem)
 	if trackNoRe.MatchString(s) {
@@ -235,7 +257,7 @@ func LooksLikeAlbumFolder(name string) bool {
 	if rootDirNames[strings.ToLower(s)] {
 		return true
 	}
-	if discDirRe.MatchString(s) {
+	if discDirRe.MatchString(s) || discDirNumFirstRe.MatchString(s) {
 		return true
 	}
 	if albumYearFolderRe.MatchString(s) {
@@ -248,6 +270,80 @@ func LooksLikeAlbumFolder(name string) bool {
 		return true
 	}
 	return false
+}
+
+// looksLikeAlbumAsArtist 判断标签里的 album_artist 其实是不是「专辑目录名」。
+// 老库里有些文件的演唱者被写成了带年份或分盘的目录名（如
+// 「2006 - Forever 新歌+精选 2CD」「2019 - The Fame Monster」），若直接当歌手，
+// 左树就会出现一堆以年份开头的假歌手节点。
+// albumDir 是该曲目实际所在的专辑目录；标签名恰好等于该目录名（或其去掉分盘
+// 后缀的名字）时更确定，但带年份前缀本身就足以判为专辑名。
+func looksLikeAlbumAsArtist(tag, albumDir string) bool {
+	s := strings.TrimSpace(tag)
+	if s == "" {
+		return false
+	}
+	// 「2006 - xxx」「[2019] xxx」这类年份 + 分隔符是典型的专辑目录。
+	if albumYearFolderRe.MatchString(s) {
+		return true
+	}
+	// 「xxx 2CD」「xxx Disc 2」结尾带分盘标记的不是歌手名。
+	if base, disc := splitDisc(s); disc > 0 && base != s {
+		return true
+	}
+	if albumDiskFolderRe.MatchString(s) {
+		return true
+	}
+	// 标签名与所在专辑目录一致 => 它是目录名而不是歌手名。
+	if d := strings.TrimSpace(albumDir); d != "" {
+		if base := filepath.Base(d); base != "" && groupKey(base) == groupKey(s) {
+			return true
+		}
+	}
+	return false
+}
+
+// inferArtistFromAlbumDir 从专辑目录层级往上找回真正的歌手目录名。
+// 典型结构：音乐/中文歌单/S.H.E/2006 - Forever 新歌+精选/2CD/S.H.E_Forever 新歌+精选/CD2
+// 一路往上跳过容器目录（音乐/中文歌单）、分盘目录（CD2/2CD）和专辑目录
+// （带年份、含歌手_专辑），剩下的第一层就是歌手目录。
+func inferArtistFromAlbumDir(albumDir string) string {
+	d := strings.TrimSpace(albumDir)
+	if d == "" {
+		return ""
+	}
+	d = filepath.Clean(d)
+	for i := 0; i < 8 && d != "" && d != "." && d != string(filepath.Separator); i++ {
+		base := strings.TrimSpace(filepath.Base(d))
+		parent := filepath.Dir(d)
+		if base == "" || parent == d {
+			break
+		}
+		if !LooksLikeAlbumFolder(base) {
+			// 「S.H.E_Forever 新歌+精选」这类「歌手_专辑」混合目录：取下划线前
+			// 若能读出一个更短的歌手名就返回它，否则返回整段。
+			if cut := artistBeforeAlbumUnderscore(base); cut != "" {
+				return cut
+			}
+			return base
+		}
+		d = parent
+	}
+	return ""
+}
+
+// artistBeforeAlbumUnderscore 拆「歌手_专辑」目录名：下划线前一段若是合理的
+// 歌手名（2-40 字符、不像专辑），就返回它。仅处理单个下划线，避免误拆艺人名。
+func artistBeforeAlbumUnderscore(dirName string) string {
+	parts := strings.Split(dirName, "_")
+	if len(parts) < 2 || len(parts) > 3 {
+		return ""
+	}
+	head := strings.TrimSpace(parts[0])
+	if utf8.RuneCountInString(head) < 2 || utf8.RuneCountInString(head) > 40 || LooksLikeAlbumFolder(head) {
+		return ""
+	}
+	return head
 }
 
 // ---------------- 专辑名规范化 ----------------
@@ -309,7 +405,32 @@ func CleanAlbumName(name string) string {
 		s = trailDigitsRe.ReplaceAllString(s, "")
 	}
 	s = multiSpaceRe.ReplaceAllString(s, " ")
-	return strings.TrimSpace(strings.Trim(s, " -_·[]()（）【】"))
+	s = strings.TrimSpace(strings.Trim(s, " -_·[]【】"))
+	// 结尾 Trim 不能无条件吃掉圆括号：版本名 "1989 (Taylor's Version)"
+	// 的右括号一旦被削掉就变成 "1989 (Taylor's Version"，平台检索会失配。
+	// 只有当右括号落单（没有配对的左括号）时才当作噪声去掉。
+	for strings.HasSuffix(s, ")") && strings.Count(s, ")") > strings.Count(s, "(") {
+		s = strings.TrimSpace(strings.TrimSuffix(s, ")"))
+	}
+	for strings.HasSuffix(s, "）") && strings.Count(s, "）") > strings.Count(s, "（") {
+		s = strings.TrimSpace(strings.TrimSuffix(s, "）"))
+	}
+	return s
+}
+
+// stripAlbumFallbackMarker 把「未分类专辑（X）」/「未分类专辑 (X)」还原为 X。
+// album_name 在缺 album 标签时会被写成兜底显示名，它只适合未匹配时当专辑名用；
+// 一旦匹配成功，再拿它当「文件夹名」展示会让人误以为还没匹配。
+func stripAlbumFallbackMarker(s string) string {
+	s = strings.TrimSpace(s)
+	for _, pair := range [][2]string{{"未分类专辑（", "）"}, {"未分类专辑（", ")"}, {"未分类专辑 (", ")"}, {"未分类专辑(", ")"}} {
+		if strings.HasPrefix(s, pair[0]) && strings.HasSuffix(s, pair[1]) && len(s) > len(pair[0])+len(pair[1]) {
+			if inner := strings.TrimSpace(s[len(pair[0]) : len(s)-len(pair[1])]); inner != "" {
+				return inner
+			}
+		}
+	}
+	return s
 }
 
 // AlbumDisplayName 统一专辑显示名的优先级：专辑标签优先，目录名只做兜底。
@@ -401,7 +522,10 @@ func simRatio(a, b string) float64 {
 // ---------------- 歌手归一化 ----------------
 
 var (
-	featCutRe   = regexp.MustCompile(`(?i)(?:\s*[,，]?\s*(?:feat\.?|ft\.?|featuring|with)\s*)|(?:[,，]?\s*(?:合唱|伴唱|和声|助唱))`)
+	// feat/ft 前必须有词边界或分隔符，避免把 Taylor Swift 结尾的 "ft" 当成
+	// feat 缩写切掉（实测把歌手显示成 "Taylor Swi"）。\b 只覆盖 ASCII 边界，
+	// 中文歌手后直接跟 ft 的场景（周杰伦ft.）也允许。
+	featCutRe   = regexp.MustCompile(`(?i)(?:\s*[,，]?\s*\b(?:feat\.?|ft\.?|featuring|with)\b\s*)|(?:[,，]?\s*(?:合唱|伴唱|和声|助唱))`)
 	artistSepRe = regexp.MustCompile(`(?i)[&/、,;＋+]\s*|\s+x\s+`)
 	instRe      = regexp.MustCompile(`(?i)(instrumental|纯音乐|纯伴奏|无人声|无vocal|no\s+vocals?|\binst\.?\b|\bbgm\b|演奏版|背景音乐)`)
 )

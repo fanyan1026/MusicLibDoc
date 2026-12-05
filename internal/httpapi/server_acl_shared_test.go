@@ -1,0 +1,91 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/trimapi"
+)
+
+func resetACLGate(t *testing.T) {
+	t.Helper()
+	aclGate.Lock()
+	aclGate.m = nil
+	aclGate.lastD = time.Time{}
+	aclGate.lastW = time.Time{}
+	aclGate.Unlock()
+	sharedRootsCache.Lock()
+	sharedRootsCache.roots = nil
+	sharedRootsCache.expires = time.Time{}
+	sharedRootsCache.Unlock()
+}
+
+// mockACL 在测试期间替换所有 ACL 相关钩子，并在结束时还原。
+func mockACL(t *testing.T, roots []string, allow bool) {
+	t.Helper()
+	oldAvail, oldCheck, oldShared, oldEnv := trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv
+	trimAPIAvailable = func() bool { return true }
+	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+		return []trimapi.ACL{{Path: paths[0], Readable: allow}}, nil
+	}
+	getSharedFolders = func() ([]string, error) { return roots, nil }
+	authorizedPathEnv = func() []string { return nil }
+	resetACLGate(t)
+	t.Cleanup(func() {
+		trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv = oldAvail, oldCheck, oldShared, oldEnv
+		resetACLGate(t)
+	})
+}
+
+func gatewayUserReq(userID string) *http.Request {
+	r := httptest.NewRequest(http.MethodGet, "/api/lyrics?track=1", nil)
+	r = r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true))
+	r.Header.Set("X-Trim-Userid", userID)
+	return r
+}
+
+// 共享授权目录下的文件：checkUserACL 返回兜底 false，但应用进程 OS 层可读 → 应放行。
+// 这正是飞牛「共享授权目录不区分用户、ACL 按用户误判」的场景。
+func TestACLSharedRootFallsBackToOSRead(t *testing.T) {
+	dir := filepath.ToSlash(t.TempDir())
+	f := filepath.Join(dir, "a.flac")
+	if err := os.WriteFile(f, []byte("fLaC"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mockACL(t, []string{dir}, false)
+
+	if !aclAllows(gatewayUserReq("1000"), f) {
+		t.Fatal("共享授权目录内、OS 可读的文件，checkUserACL 兜底 false 时应放行")
+	}
+}
+
+// 非共享授权目录：checkUserACL 返回 false 时仍按官方要求拦截，不能越权。
+func TestACLNonSharedRootStillDenies(t *testing.T) {
+	dir := filepath.ToSlash(t.TempDir())
+	f := filepath.Join(dir, "a.flac")
+	if err := os.WriteFile(f, []byte("fLaC"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	otherRoot := filepath.ToSlash(t.TempDir())
+	mockACL(t, []string{otherRoot}, false)
+
+	if aclAllows(gatewayUserReq("1001"), f) {
+		t.Fatal("非共享授权目录内，checkUserACL 返回 false 时必须拦截")
+	}
+}
+
+// 共享授权目录下但文件已不存在：不能因为「在共享目录内」就无条件放行。
+func TestACLSharedRootMissingFileStillDenies(t *testing.T) {
+	dir := filepath.ToSlash(t.TempDir())
+	missing := filepath.Join(dir, "gone.flac")
+	mockACL(t, []string{dir}, false)
+
+	if aclAllows(gatewayUserReq("1001"), missing) {
+		t.Fatal("共享授权目录内但不存在的路径不应放行")
+	}
+}

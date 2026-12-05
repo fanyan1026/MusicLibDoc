@@ -134,6 +134,14 @@
         端口只用于浏览器直连 http://NAS:端口；桌面图标走飞牛统一网关，不受影响。<br>
         音乐目录也可以登录后再填（设置 → 乐库目录）。
       </div>
+      <details>
+        <summary>飞牛 NAS 试听报「无权访问 / 文件不存在」？需要命令授权</summary>
+        <div style="margin-top:8px;line-height:1.7">
+          飞牛应用以独立账号 <code style="color:var(--lime)">musiclibdoc</code> 运行。仅在「设置 → 应用 → 乐库医生 → 访问权限」授权目录还不够：若文件本身权限是 <code style="color:var(--lime)">700</code> / <code style="color:var(--lime)">600</code>，应用账号仍读不到，试听会失败。请在 NAS 的 SSH 里执行（路径换成你的音乐目录，多个目录逐条执行）：
+          <div style="margin:8px 0;padding:9px 11px;border-radius:10px;background:var(--input);border:1px solid var(--line);color:var(--lime);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all;overflow-wrap:anywhere">sudo chmod -R o+rX /vol2/1000/影视库2/音乐</div>
+          执行后重启乐库医生即可。这条命令只给「其他用户」加读权限，不改文件属主和属组。若仍失败，再执行 <code style="color:var(--lime)">sudo chmod o+x /vol2</code>（只给穿越、不给列目录）。
+        </div>
+      </details>
     </div>
     <button id="go" type="submit" disabled>进入</button>
     <div class="msg" id="msg"><!--MSG--></div>

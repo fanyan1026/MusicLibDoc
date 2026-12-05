@@ -42,6 +42,25 @@ func TestAutoNeedsActionIgnoresPureInfoIssues(t *testing.T) {
 	}
 }
 
+func TestAutoNeedsActionIgnoresDuplicateLyricWarning(t *testing.T) {
+	// 离线判重发现的「两首歌共用同一份歌词」需要人工判断，自动刮削没有
+	// 可靠依据替用户选哪一份。若把它算待处理，会反复重下歌词、刷新 mtime，
+	// 导致 fsnotify 扫描 → 又判重 → 又刮削的死循环。
+	tr := core.Obj{
+		"status":   "warn",
+		"lrc_path": "/vol1/music/a.lrc",
+		"issues": []interface{}{
+			core.Obj{
+				"code": "lrc_wrong", "level": "medium", "fix": "replace_lyric",
+				"extra": core.Obj{"reason": "duplicate"},
+			},
+		},
+	}
+	if AutoNeedsAction(tr) {
+		t.Fatal("重复歌词警告不应触发自动刮削循环")
+	}
+}
+
 func TestAutoNeedsActionStillTriggersForFixableIssues(t *testing.T) {
 	tr := core.Obj{
 		"status":   "warn",

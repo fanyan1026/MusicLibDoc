@@ -237,15 +237,12 @@ func ThumbnailJPEG(data []byte) []byte {
 	if len(data) == 0 || len(data) > CoverMaxSourceBytes {
 		return nil
 	}
-	select {
-	case coverDecodeSem <- struct{}{}:
-		defer func() { <-coverDecodeSem }()
-	default:
-		// 并发已满时本次跳过，下次扫描会再试。
-		return nil
-	}
+	// 这里必须等空位而不是“满了就跳过”：扫描阶段一次会处理大量大封面，
+	// 非阻塞跳过会让那几首曲目的 cover_embedded_path 永久留空，页面就不显示图。
+	coverDecodeSem <- struct{}{}
+	defer func() { <-coverDecodeSem }()
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= CoverThumbWidth || cfg.Height <= 0 {
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
@@ -256,7 +253,12 @@ func ThumbnailJPEG(data []byte) []byte {
 	if b.Dx() <= 0 || b.Dy() <= 0 {
 		return nil
 	}
-	dstw := CoverThumbWidth
+	// 宽度本来就不超过 240 的图不需要放大，但仍要重新编码成 JPEG：
+	// 旧逻辑遇到「尺寸小、字节数大」的 PNG 会直接 return nil，封面被丢掉。
+	dstw := b.Dx()
+	if dstw > CoverThumbWidth {
+		dstw = CoverThumbWidth
+	}
 	dsth := b.Dy() * dstw / b.Dx()
 	if dsth < 1 {
 		dsth = 1

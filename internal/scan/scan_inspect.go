@@ -52,11 +52,12 @@ func PickEmbeddedCover(audioPath string, data []byte) (string, []byte) {
 	}
 	payload := data
 	if len(data) > 200*1024 {
-		thumb := media.ThumbnailJPEG(data)
-		if len(thumb) == 0 {
-			return "", nil
+		if thumb := media.ThumbnailJPEG(data); len(thumb) > 0 {
+			payload = thumb
 		}
-		payload = thumb
+		// 缩略失败（畸形图、解码器不认识）以前会直接丢掉封面；这里改成
+		// 原样落盘（已受 CoverEmbedMax 限制），ServeCover 会再尝试缩略图，
+		// 即使仍失败也能把原图发给页面，至少不会白板。
 	}
 	return p, append([]byte(nil), payload...)
 }
@@ -290,7 +291,6 @@ func InspectTrack(path, lrcPath string, cfg Obj) Obj {
 	tagTrack := normTrackNo(audio.Track)
 	dirArtist, dirAlbum, dirDisc, dirAlbumRaw, discDir := ParseArtistDir(path)
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	stemClean := stripTrackPrefix(stem)
 	albumTagBase, albumTagDisc := splitDisc(album)
 	disc := dirDisc
 	if disc == 0 {
@@ -305,14 +305,7 @@ func InspectTrack(path, lrcPath string, cfg Obj) Obj {
 		trackNo = normTrackNo(m)
 	}
 	if title == "" {
-		last := stemClean
-		if idx := strings.LastIndex(stemClean, " - "); idx >= 0 {
-			last = stemClean[idx+3:]
-		}
-		title = strings.TrimSpace(last)
-		if title == "" {
-			title = stem
-		}
+		title = titleFromStem(stem, artist, dirArtist)
 	}
 	if artist == "" {
 		artist = dirArtist
@@ -467,17 +460,10 @@ func InspectTrack(path, lrcPath string, cfg Obj) Obj {
 			if !parsed.HasTimeline {
 				push("no_timeline", "high", "歌词没有时间轴，无法滚动同步", "download_lyric",
 					Obj{"fallback_fix": "report"})
-			} else {
-				dur, _ := rec["duration"].(float64)
-				level, problems := core.CheckTimeline(parsed, dur)
-				if len(problems) > 0 && level == "" {
-					level = "low"
-				}
-				if len(problems) > 0 {
-					push("timeline_invalid", level, strings.Join(problems, "；"), "repair_timeline",
-						Obj{"hidden": true})
-				}
 			}
+			// 不再生成 timeline_invalid（「时间轴异常」）提醒：该判定把长尾奏/纯音乐
+			// 结尾的正常留白误报成错位，却放过真正整体错位的场景，方向偏且价值低。
+			// 保留 CheckTimeline / repair_timeline 等代码以兼容历史库里已存的同类提醒。
 			if mp := core.MetaMismatch(parsed, tagTitle, tagArtist, tagAlbum); len(mp) > 0 {
 				push("tag_mismatch", "low", strings.Join(mp, "；"), "fix_lrc_meta", nil)
 			}
@@ -585,29 +571,9 @@ func InspectTrack(path, lrcPath string, cfg Obj) Obj {
 	// 「歌词主文件名与音频主文件名」这一条确定性检查。
 	// 只有当「文件夹名确实像一个歌手目录」且和标签歌手明显不同时才提醒。
 	// 目录层级错位（文件夹其实是专辑名/歌名/曲号前缀）时不报，避免误点把歌手标签改坏。
-	artistDirMismatch := dirArtist != "" && artist != "" && !LooksLikeAlbumFolder(dirArtist) &&
-		!IsVariousArtist(artist) && !IsVariousArtist(dirArtist) &&
-		!SameAudioName(artist, dirArtist) &&
-		!SameAudioName(dirAlbum, dirArtist) &&
-		!SameAudioName(title, dirArtist) &&
-		!SameAudioName(stemClean, dirArtist)
-	if artistDirMismatch {
-		// 纯提醒：不挂任何修复动作。要改真实标签请走「刮削标签」，
-		// 不能拿文件夹名覆盖，也不该让批量修复按 code 兜底去改歌词抬头。
-		detail := fmt.Sprintf("标签演唱者「%s」与文件夹「%s」不一致（仅提醒；如要修正请点「刮削标签」按平台真实标签写入）", artist, dirArtist)
-		push("tag_mismatch", "info", detail, "", Obj{"field": "artist", "current": artist})
-	}
-	albumCompare := albumTagBase
-	if albumCompare == "" {
-		albumCompare = album
-	}
-	albumDirMismatch := dirAlbum != "" && album != "" && !LooksLikeAlbumFolder(dirAlbum) &&
-		!sameAlbumName(dirAlbum, albumCompare) && !SameAudioName(album, dirAlbum) &&
-		!SameAudioName(title, dirAlbum) && !SameAudioName(stemClean, dirAlbum)
-	if albumDirMismatch {
-		detail := fmt.Sprintf("专辑标签「%s」与文件夹「%s」不一致（仅提醒；如要修正请点「刮削标签」按平台真实标签写入）", album, dirAlbum)
-		push("tag_mismatch", "info", detail, "", Obj{"field": "album", "current": album})
-	}
+	// 不再生成「文件夹名 vs 音频标签」的 tag_mismatch 纯提醒（歌手/专辑两个维度）。
+	// 命名习惯（中英文别名、群星合辑等）差异导致该类提醒价值低且无法自动修复。
+	// LRC 抬头 vs 标签不符（core.MetaMismatch，low 级、可修复）仍然保留。
 	dirArtistOK := dirArtist != "" && !LooksLikeAlbumFolder(dirArtist)
 	rawArtist = strings.TrimSpace(artist)
 	if rawArtist == "" && dirArtistOK {

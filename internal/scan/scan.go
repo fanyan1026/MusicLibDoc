@@ -69,9 +69,11 @@ var (
 	anyBracketRe    = regexp.MustCompile(`[\[(（【]\s*[^\]）)】]*[\])）】]`)
 	nameJunkRe      = regexp.MustCompile(`[^\p{L}\p{N}]`)
 	discDirRe       = regexp.MustCompile(`(?i)^(?:cd|disc|disk|dvd)\s*[-_.]?\s*\d{0,2}$`)
-	discInNameRe    = regexp.MustCompile(`(?i)(?:[\s\-_\[\(（]|^)(?:cd|disc|disk|dvd)\s*[-_.]?\s*(\d{1,2})(?:[\s\-_\]\)）]|$)`)
-	groupKeyRe      = regexp.MustCompile(`[^0-9a-z\p{Han}]+`)
-	yearInBracket   = regexp.MustCompile(`(?:19|20)\d{2}`)
+	// 数字在前的分盘目录（2CD / 1Disc / 3DVD），老库常见。
+	discDirNumFirstRe = regexp.MustCompile(`(?i)^\s*\d{1,2}\s*(?:cd|disc|disk|dvd)\s*$`)
+	discInNameRe      = regexp.MustCompile(`(?i)(?:[\s\-_\[\(（]|^)(?:cd|disc|disk|dvd)\s*[-_.]?\s*(\d{1,2})(?:[\s\-_\]\)）]|$)`)
+	groupKeyRe        = regexp.MustCompile(`[^0-9a-z\p{Han}]+`)
+	yearInBracket     = regexp.MustCompile(`(?:19|20)\d{2}`)
 )
 
 func init() {

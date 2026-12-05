@@ -94,8 +94,8 @@ func TestInspectTrackNoTagMismatchWhenDirIsAlbumName(t *testing.T) {
 	}
 }
 
-// 「标签不符」是纯提醒，不能挂修复动作（否则行内出现与刮削标签重复的按钮，
-// 批量修复还会按 code 兜底成补歌词抬头）。构造一个确实不一致的目录场景验证。
+// 文件夹名 vs 音频标签的「标签不符」提醒已移除：目录命名习惯差异价值低且无法
+// 自动修复。构造一个确实不一致的目录场景，验证不再产生该类提醒。
 func TestTagMismatchHasNoFixAction(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "中文歌手", "歌手指甲", "某专辑")
@@ -110,16 +110,10 @@ func TestTagMismatchHasNoFixAction(t *testing.T) {
 	}
 
 	rec := scan.InspectTrack(p, "", Obj{})
-	found := false
 	for _, i := range scan.IssueList(rec) {
-		if str(i["code"]) == "tag_mismatch" && strings.Contains(str(i["detail"]), "演唱者") {
-			found = true
-			if str(i["fix"]) != "" {
-				t.Fatalf("标签不符应是纯提醒，不应带修复动作：fix=%q", str(i["fix"]))
-			}
+		d := str(i["detail"])
+		if str(i["code"]) == "tag_mismatch" && (strings.Contains(d, "文件夹") || strings.Contains(d, "演唱者")) {
+			t.Fatalf("文件夹名与标签不符不应再产生提醒：%v", i)
 		}
-	}
-	if !found {
-		t.Fatal("期望出现歌手标签与文件夹不符的提醒")
 	}
 }
