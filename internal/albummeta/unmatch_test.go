@@ -12,7 +12,9 @@ import (
 func TestDeleteAlbumMetaClearsBothFormats(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
-	meta := func() Obj { return Obj{"id": "371555", "source": "网易云", "name": "Forever 新歌+精选", "manual": true, "state": "auto"} }
+	meta := func() Obj {
+		return Obj{"id": "371555", "source": "网易云", "name": "Forever 新歌+精选", "manual": true, "state": "auto"}
+	}
 
 	if err := SaveAlbumMeta("aid-cd1", meta()); err != nil {
 		t.Fatal(err)
