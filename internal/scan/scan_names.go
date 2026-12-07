@@ -537,3 +537,12 @@ func shortHash(s string) string {
 	h := sha1.Sum([]byte(s)) // #nosec G401 -- 稳定歌手/专辑 ID，非安全用途；换算法会破坏已有曲库关联
 	return hex.EncodeToString(h[:])[:12]
 }
+
+// AlbumIDOf 按扫描口径重算专辑 ID（artist_main + 专辑显示名 → shortHash）。
+// 标签编辑改了专辑名/专辑艺人后必须用它同步 album_id，否则曲库分组与
+// 下一次扫描的结果不一致：同一张卡混两个专辑名，或同一目录裂成两张卡。
+// artistMain 传曲目的 artist_main（与扫描分组口径一致），albumDisplay 传
+// AlbumDisplayName 的结果。
+func AlbumIDOf(artistMain, albumDisplay string) string {
+	return shortHash(ArtistNormKey(artistMain) + "|" + groupKey(albumDisplay))
+}

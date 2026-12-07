@@ -918,7 +918,11 @@ function bindDirTree() {
 function tracksInDir(dir) {
   const normDir = coreNormPath(dir).toLowerCase();
   return Object.values(S.tracks || {}).filter(t => {
-    const ad = coreNormPath(t.album_dir || "").toLowerCase();
+    // 与 buildDirTree 同一套兜底：album_dir 为空的老曲目用 path 父目录，
+    // 否则左栏树里可见（还带计数）、点进右侧却 0 首，勾选也无法命中。
+    let raw = t.album_dir || "";
+    if (!raw && t.path) raw = t.path.replace(/[\\/][^\\/]*$/, "");
+    const ad = coreNormPath(raw).toLowerCase();
     return ad === normDir || ad.startsWith(normDir + "/");
   });
 }
@@ -4499,7 +4503,7 @@ async function saveConfig() {
   const baseMsg = savedCookies.length
     ? `${savedCookies.join("、")} Cookie 已保存并生效（出于安全不回显明文，输入框保持空白）`
     : "设置已保存";
-  toast(baseMsg + (dirsChanged ? "；音乐目录已变化，正在后台重新探测写权限" : ""));
+  toast(baseMsg + (dirsChanged ? "；音乐目录已变化，将在后台重新探测写权限（有任务在写盘时自动顺延）" : ""));
   } catch (e) {
     toast("保存失败：" + (e.message || "请检查填写内容"), "err");
   } finally {

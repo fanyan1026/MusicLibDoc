@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,6 +54,9 @@ var (
 	dirProbeBusy    sync.Mutex
 	dirProbeRunning atomic.Bool
 	dirProbeAt      time.Time
+	// dirProbeDirty 表示「配置变化过，但自动重探被 guard 推迟还没跑」。
+	// 任务槽位释放时由 MaybeRetryDirProbe 补跑，避免提示了探测却永远没发生。
+	dirProbeDirty atomic.Bool
 )
 
 // AutoProbeEnabled 控制自动重探（保存配置触发的那轮）是否生效。生产入口
@@ -95,16 +99,16 @@ func probeOneRoot(root string, excludes map[string]bool) DirProbe {
 	if !p.Writable {
 		p.Failed = append(p.Failed, root)
 	}
-	// WalkDir 保证字典序，失败列表稳定可复现；跳过排除目录和探测临时文件。
-	// 子目录收集满即 fs.SkipAll 提前结束遍历：超大库（几十万目录）不用把
-	// readdir 走完，减少一次全树只读 IO。代价是 SubTotal 停止在计数到的那一刻，
-	// 变成下界而非精确总数——Truncated 已置位，UI 按「≥N」展示。
+	// WalkDir 保证字典序，失败列表稳定可复现。排除判定与扫描/watch 同口径：
+	// exclude_dirs 存的是目录名（basename），且跳过隐藏目录——否则 @eaDir、
+	// #recycle、.git 这类目录会被逐个 CreateTemp 探测，只读系统目录还会被
+	// 误报成「不可写」。命中排除/隐藏即 SkipDir，整棵子树不再下钻。
 	var children []string
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() || path == root {
 			return nil
 		}
-		if excludes[path] || excludes[filepath.Clean(path)+string(os.PathSeparator)] {
+		if strings.HasPrefix(d.Name(), ".") || excludes[d.Name()] {
 			return fs.SkipDir
 		}
 		if len(children) >= dirProbeMaxDirs-1 {
@@ -191,15 +195,34 @@ func DirProbeRunning() bool {
 }
 
 // maybeReprobeMusicDirs 自动重探的统一入口：开关 + 上层安全判断都过了才起。
-// 关掉（开关未置位 / guard 拒绝）时本轮不探，管理员可手动「重新探测」补。
+// guard 拒绝（有扫描/修复等任务在写盘）时置 dirty 标志，等任务结束后由
+// MaybeRetryDirProbe 补跑——而不是悄悄丢掉这轮探测。
 func maybeReprobeMusicDirs() {
 	if !AutoProbeEnabled.Load() {
 		return
 	}
 	if AutoProbeGuard != nil && !AutoProbeGuard() {
+		dirProbeDirty.Store(true)
 		return
 	}
 	go ProbeMusicDirs()
+}
+
+// MaybeRetryDirProbe 在任务槽位释放后调用：补跑被 guard 推迟的自动重探。
+func MaybeRetryDirProbe() {
+	if !AutoProbeEnabled.Load() || !dirProbeDirty.Load() {
+		return
+	}
+	if AutoProbeGuard != nil && !AutoProbeGuard() {
+		return
+	}
+	dirProbeDirty.Store(false)
+	go ProbeMusicDirs()
+}
+
+// DirProbeDirty 报告是否有「被推迟、还没补跑」的自动重探。
+func DirProbeDirty() bool {
+	return dirProbeDirty.Load()
 }
 
 // DirProbeResults 返回缓存的上次探测结果（克隆）；从未探测过时为空。

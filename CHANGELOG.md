@@ -18,6 +18,13 @@
 - **保存配置后提示重探**：音乐目录 / 排除目录变化保存成功时 toast 附带「正在后台重新探测写权限」，不用重开设置才发现结果没更新。
 - **死代码清理**：删除 `ClearDBCorrupt` / `ReplaceDB` / `AutoScrapeEnabled` / `WriteAtomic` 及迁移兼容层不可达包装（`cmd/musiclibdoc/compat_*.go` 653→228 行，`internal/core|provider|store` 的 export.go 与 `media/tags.go`、`core/lrc.go`、`core/zh.go` 共 66 个函数，`deadcode -test` 全量验证；保留 `core.EnsureLyric`、`provider.ArtistNormKey` 生产装配）。合计约 1500 行。
 - **杂项**：`/SHA256SUMS.txt` 加入 `.gitignore`（仓库根误放产物）；`fpk/manifest` 的 2.3.14 changelog 补全本轮功能；CI 增加 `GOPROXY=https://goproxy.cn,direct` 兜底（proxy.golang.org IPv6 不通时流水线偶发拉包失败）；dirprobe 日志从 `fmt.Println` 改为统一 `logf`（进应用日志文件）。
+- **批量改封面请求体上限修复**：前端承诺封面 ≤12MB，但全局请求体限流 4MiB——12MB 原图 base64 后约 16MB，超过 ~2.9MB 的封面必然 413，且报错与封面无关。`/api/tracks/tags/edit` 与 `/api/album/meta/edit` 改用 `ReadBodyOrRejectLimit`（24MiB，容纳 12MB 原图 + base64 膨胀 + JSON 其余字段），其余端点 4MiB 限流不变。
+- **dirprobe 排除目录口径修复**：`exclude_dirs` 全项目语义是目录名（basename），dirprobe 之前拿绝对路径去查 basename 的 map，永远不命中——`@eaDir` / `#recycle` / `.git` 会被逐个写探测，只读系统目录被误报「不可写」。改为与扫描 / watch 同口径：`excludes[d.Name()]` + 跳过 `.` 开头的隐藏目录。
+- **目录模式「树里有、列表没有」修复**：`album_dir` 为空的老曲目在 `buildDirTree` 有 path 父目录兜底、`tracksInDir` 与后端 `selectTagEditTargets` 没有——左栏可见带计数、点进去 0 首、批量写标签选不中。三处统一补上 path 父目录兜底（同一套规则）。
+- **改专辑标签后重算 album_id**：之前只改 `album` / `album_name` 不动 `album_id`——同一张卡混两个专辑名；下一次扫描按新名重算 id 时同一目录裂成两张卡；已匹配平台的专辑改名可能被旧名盖住。现在按扫描口径（`scan.AlbumIDOf` = artist_main + 专辑显示名 → shortHash）同步重算，并把匹配元数据迁到新 id（新卡保留平台映射 / 锁定状态、显示新名），旧 id 无曲目归属时清理避免幽灵卡。`/api/tracks/tags/edit` 与 `/api/album/meta/edit` 均修复。
+- **被推迟的自动重探不再丢失**：有扫描 / 修复 / 全自动 / 下载任务在跑时保存配置，重探被 guard 拒绝后此前直接丢弃——前端提示「正在探测」实际没探。现在置 dirty 标志，任务槽位释放（`ReleaseQueuedSlots`）时自动补跑（`MaybeRetryDirProbe`）；`/api/dirprobe` 响应带 `dirty` 状态，前端 toast 文案改为「有任务在写盘时自动顺延」。
+- **`StartAuto` 不再把 ErrNoChange 刷成 warn**：全自动批量动作对「本来就是目标状态」的曲目会刷 `warn：无需修改`，日志噪音看着像出错。与全自动其它路径一致改为静默跳过。
+- 新增回归测试：`selectTagEditTargets` 的 path 父目录兜底、`AlbumIDOf` 与扫描分组口径一致性。
 - **前端 XSS 审计（结论：无需改动）**：app.js 共 64 处 innerHTML，逐类核查——所有曲目名 / 专辑名 / 歌手名 / 路径 / 问题详情 / 修复原因 / 平台候选标题 / 任务日志插值均走 `esc()`；弹窗标题与副标题用 `textContent`，toast 与错误详情也过 `esc()`；其余裸插值只有内部 ID（服务端 `shortHash` 十六进制哈希，构造上不可注入）和数字统计。曲库数据源（文件名 / 标签）即使被写入恶意内容也不会逃出转义。
 
 ## 2.3.13

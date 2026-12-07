@@ -214,3 +214,28 @@ func TestTrimSessionsCapsAtLimit(t *testing.T) {
 		t.Fatal("最旧会话没有被淘汰")
 	}
 }
+
+// album_dir 为空的老曲目用 path 父目录兜底归属目录——与前端 buildDirTree /
+// tracksInDir 同一套规则；否则树里可见、批量写标签永远选不中。
+func TestSelectTagEditTargetsFallsBackToPathParent(t *testing.T) {
+	sep := string(filepath.Separator)
+	dir := filepath.Join(string(sep), "music", "albumA")
+	all := []core.Obj{
+		// 无 album_dir，path 兜底命中
+		{"id": "t1", "album_dir": "", "path": filepath.Join(dir, "01 song.flac")},
+		// 正常命中
+		{"id": "t2", "album_dir": dir},
+		// 兜底后在别的目录
+		{"id": "t3", "album_dir": "", "path": filepath.Join(string(sep), "music", "albumB", "x.mp3")},
+		// 两处都没有，跳过
+		{"id": "t4", "album_dir": "", "path": ""},
+	}
+	got := selectTagEditTargets(all, dir, nil)
+	ids := map[string]bool{}
+	for _, rec := range got {
+		ids[core.Str(rec["id"])] = true
+	}
+	if !ids["t1"] || !ids["t2"] || ids["t3"] || ids["t4"] {
+		t.Fatalf("path 兜底选择结果不符，期望 t1/t2 命中，实际 %v", ids)
+	}
+}

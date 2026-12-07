@@ -50,7 +50,14 @@ func selectTagEditTargets(all []core.Obj, dirNorm string, idSet map[string]bool)
 		if idSet != nil && !idSet[core.Str(t["id"])] {
 			continue
 		}
+		// 与前端 buildDirTree/tracksInDir 同一套兜底：album_dir 为空的老曲目
+		// 用 path 父目录归属目录，否则树里可见、列表和批量写永远选不中。
 		ad := core.Str(t["album_dir"])
+		if ad == "" {
+			if p := core.Str(t["path"]); p != "" {
+				ad = filepath.Dir(p)
+			}
+		}
 		if ad == "" {
 			continue
 		}
@@ -59,6 +66,49 @@ func selectTagEditTargets(all []core.Obj, dirNorm string, idSet map[string]bool)
 		}
 	}
 	return targets
+}
+
+// migrateAlbumMetaAfterReid 在标签编辑重算 album_id 后，把匹配元数据迁到新 id。
+// name 取本次写入的专辑名（保证新卡显示新名而不是旧元数据里的旧名）；
+// 旧 id 已无曲目归属时删除其元数据，避免幽灵卡。失败只记日志不阻断响应——
+// 标签已写进文件，元数据可由用户重新确认。
+func migrateAlbumMetaAfterReid(pairs map[string]string, albumName string, recs []core.Obj) {
+	if len(pairs) == 0 {
+		return
+	}
+	metas := albummeta.LoadAlbumMeta()
+	remaining := map[string]int{}
+	for _, t := range jobs.TrackList() {
+		remaining[core.Str(t["album_id"])]++
+	}
+	display := map[string]string{}
+	for _, rec := range recs {
+		if v := core.Str(rec["album_name"]); v != "" {
+			display[core.Str(rec["album_id"])] = v
+		}
+	}
+	for oldID, newID := range pairs {
+		meta := core.Obj{}
+		if m, ok := metas[oldID].(core.Obj); ok && m != nil {
+			meta = core.CopyObj(m)
+		}
+		name := albumName
+		if name == "" {
+			name = display[newID]
+		}
+		if name != "" {
+			meta["name"] = name
+			meta["manual"] = true
+			meta["state"] = "auto"
+		}
+		if err := albummeta.SaveAlbumMeta(newID, meta); err != nil {
+			Logf("warn", "专辑元数据迁移到新 album_id 失败 "+newID+"："+err.Error())
+			continue
+		}
+		if oldID != newID && remaining[oldID] == 0 {
+			_ = albummeta.DeleteAlbumMeta(oldID)
+		}
+	}
 }
 
 // Logf 由 bootstrap 注入，httpapi 包不直接依赖 main 的日志实现。
@@ -1516,6 +1566,7 @@ func Handler(assets fs.FS) http.Handler {
 			"at":      at.Format("2006-01-02 15:04:05"),
 			"probed":  !at.IsZero(),
 			"running": store.DirProbeRunning(),
+			"dirty":   store.DirProbeDirty(),
 		})
 	}))
 
@@ -2192,7 +2243,8 @@ func Handler(assets fs.FS) http.Handler {
 	}))
 
 	mux.HandleFunc("/api/album/meta/edit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
+		// 可能携带封面 data URL（12MB 原图 base64 后约 16MB），放宽请求体限额。
+		body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
 		if !ok {
 			return
 		}
@@ -2230,6 +2282,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		recs := make([]core.Obj, 0, len(albumTracks))
 		bases := make([]core.Obj, 0, len(albumTracks))
+		reidPairs := map[string]string{} // 旧 album_id → 新 album_id
 		failed := []string{}
 		for _, t := range albumTracks {
 			updates := map[string]string{}
@@ -2311,6 +2364,12 @@ func Handler(assets fs.FS) http.Handler {
 				rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
 				rec["album_display"] = rec["album_name"]
 				rec["is_single"] = false
+				// 与 tags/edit 同因：显示名变了按扫描口径重算 album_id，
+				// 保持曲库分组与下一次扫描一致，避免混名卡/裂卡。
+				if nid := scan.AlbumIDOf(core.Str(rec["artist_main"]), core.Str(rec["album_name"])); nid != "" && nid != core.Str(rec["album_id"]) {
+					reidPairs[core.Str(rec["album_id"])] = nid
+					rec["album_id"] = nid
+				}
 			}
 			if v, ok := updates["album_artist"]; ok {
 				rec["album_artist_tag"] = v
@@ -2365,10 +2424,39 @@ func Handler(assets fs.FS) http.Handler {
 				}
 			}
 		}
+		// album_id 重算后元数据要跟着迁到新 id：新卡显示新名 + 保留平台映射状态，
+		// 旧 id 若已无曲目归属则删除，避免幽灵卡按旧名显示。
+		targetMetaID := albumID
+		if len(reidPairs) > 0 {
+			// 整张编辑场景只有 album/meta/edit 的 override 会造成多个新 id；
+			// 取出现最多的那个作主迁移目标。name/artist 已按本次提交更新。
+			counts := map[string]int{}
+			for _, rec := range recs {
+				counts[core.Str(rec["album_id"])]++
+			}
+			best, bestN := albumID, -1
+			for id, n := range counts {
+				if n > bestN {
+					best, bestN = id, n
+				}
+			}
+			targetMetaID = best
+		}
 		if metaChanged {
-			if err := albummeta.SaveAlbumMeta(albumID, meta); err != nil {
+			if err := albummeta.SaveAlbumMeta(targetMetaID, meta); err != nil {
 				WriteErr(w, 500, "标签已写入，但专辑元数据保存失败："+err.Error())
 				return
+			}
+			if targetMetaID != albumID {
+				remaining := 0
+				for _, t := range jobs.TrackList() {
+					if core.Str(t["album_id"]) == albumID {
+						remaining++
+					}
+				}
+				if remaining == 0 {
+					_ = albummeta.DeleteAlbumMeta(albumID)
+				}
 			}
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "changed": len(recs), "failed": failed})
@@ -2380,7 +2468,8 @@ func Handler(assets fs.FS) http.Handler {
 	// ids 是右侧勾选集合：给了就只写这些曲目，且每首仍必须落在 dir（含子目录）内，
 	// 防止伪造 id 越过目录边界写别的文件夹；不给 ids 才兼容旧调用按整目录写。
 	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
+		// 可能携带封面 data URL（12MB 原图 base64 后约 16MB），放宽请求体限额。
+		body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
 		if !ok {
 			return
 		}
@@ -2447,6 +2536,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		recs := make([]core.Obj, 0, len(targets))
 		bases := make([]core.Obj, 0, len(targets))
+		reidPairs := map[string]string{} // 旧 album_id → 新 album_id（改了专辑显示名才出现）
 		failed := []string{}
 		changed := 0
 		for _, t := range targets {
@@ -2498,6 +2588,12 @@ func Handler(assets fs.FS) http.Handler {
 				rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
 				rec["album_display"] = rec["album_name"]
 				rec["is_single"] = false
+				// 专辑显示名变了必须按扫描口径重算 album_id，否则同一张卡混两个
+				// 专辑名（分组键没变），下一次扫描按新名重算时同一目录又裂成两张卡。
+				if nid := scan.AlbumIDOf(core.Str(rec["artist_main"]), core.Str(rec["album_name"])); nid != "" && nid != core.Str(rec["album_id"]) {
+					reidPairs[core.Str(rec["album_id"])] = nid
+					rec["album_id"] = nid
+				}
 			}
 			if v, ok := updates["album_artist"]; ok {
 				rec["album_artist_tag"] = v
@@ -2512,6 +2608,9 @@ func Handler(assets fs.FS) http.Handler {
 				WriteErr(w, 500, "标签已写入，但曲库索引保存失败："+err.Error())
 				return
 			}
+			// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，
+			// 旧 id 若已无曲目归属则一并清理，避免幽灵专辑。
+			migrateAlbumMetaAfterReid(reidPairs, core.Str(body["album_name"]), recs)
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "dir": dir, "count": len(targets), "changed": changed, "failed": failed, "dry_run": dryRun})
 	}))

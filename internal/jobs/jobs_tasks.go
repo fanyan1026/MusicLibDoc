@@ -1838,6 +1838,11 @@ func StartAuto(req core.Obj, title string) *Job {
 					}
 					msg, err := fix.RunActionWithOptions(rec, a, issueForAction(a), dryRun, lyricOpt)
 					if err != nil {
+						// 「本来就是目标状态」不是问题：与全自动路径（ErrNoChange 不计
+						// applied 也不刷 warn）保持一致，避免日志噪音看着像出错。
+						if errors.Is(err, fix.ErrNoChange) {
+							continue
+						}
 						j.Logf("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()))
 						continue
 					}
