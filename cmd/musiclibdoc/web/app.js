@@ -621,7 +621,8 @@ function openDirTagsEditor(dir) {
     <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">专辑艺人（album artist）</span>
       <input id="dteArtist" type="text" maxlength="200" style="width:100%" value="${esc(guessArtist)}" placeholder="留空则不改动这一项"></label>
     <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">演唱者（artist，逐首写入）</span>
-      <input id="dtePerformer" type="text" maxlength="200" style="width:100%" value="" placeholder="留空则不改动这一项；填写后统一写入所有勾选曲目"></label>
+      <input id="dtePerformer" type="text" maxlength="200" style="width:100%" value="" placeholder="留空则不改动这一项；填写后统一写入所有勾选曲目">
+      <span class="hint muted" style="font-size:11px">目录里的曲目若没有专辑艺人标签，下次扫描会按演唱者重新投票专辑归属；同时填写「专辑艺人」可锁定分组。</span></label>
     <div class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">专辑封面（可选）</span>
       <div style="display:flex;align-items:center;gap:12px;margin-top:4px">
         <div id="dteCoverBox" style="width:72px;height:72px;border-radius:6px;border:1px solid var(--border,#d0d0d0);display:flex;align-items:center;justify-content:center;overflow:hidden;background:rgba(127,127,127,.08);flex:none">

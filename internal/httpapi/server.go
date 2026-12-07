@@ -137,7 +137,10 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 		// 旧 id 仍有曲目 → 这是一次拆分而非整体改名。平台映射只能留一边：
 		// 新组曲目更多时迁到新组并清掉旧卡的平台字段；否则留在旧卡，新组
 		// 只带 name/artist。拆分卡暂时没封面，自动匹配成功后恢复。
-		mappingOnNew := oldN == 0 || mainN > oldN
+		// 曲目数相等时归新卡：用户改名的那张卡才该带封面/平台映射，
+		// 否则 10 首拆成 5/5 会出现「新名卡没封面、旧名卡有封面」。
+		// 改回原名时 new 组清零（oldN==0），映射会整份搬回去，不会来回搬。
+		mappingOnNew := oldN == 0 || mainN >= oldN
 		if mappingOnNew && oldN > 0 && albumMetaHasPlatform(oldMeta) {
 			stripped := albumMetaWithoutPlatform(oldMeta)
 			if len(stripped) > 0 {

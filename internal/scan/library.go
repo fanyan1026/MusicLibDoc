@@ -657,7 +657,12 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 			applied = true
 		}
 		if core.Str(meta["name"]) != "" && meta["state"] == nil {
-			if b, _ := meta["ambiguous"].(bool); !b {
+			// 只有名字没有平台映射不是「已匹配」：标签编辑拆分专辑时会把
+			// 少数派卡的平台字段清掉、只留 name/artist，若仅凭 name 判定
+			// applied，那张卡会显示「已自动匹配」却没有封面和 platform_id。
+			// 必须同时有 id 或 source 才算真正匹配到平台。
+			if b, _ := meta["ambiguous"].(bool); !b &&
+				(core.Str(meta["id"]) != "" || core.Str(meta["source"]) != "") {
 				applied = true
 			}
 		}

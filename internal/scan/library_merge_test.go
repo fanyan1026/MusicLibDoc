@@ -127,3 +127,24 @@ func TestBuildLibraryKeepsUnmatchedAlbumsSeparate(t *testing.T) {
 		t.Fatalf("没有平台 ID 时不应合并，实际 %d 张", len(albums))
 	}
 }
+
+// 标签编辑拆分专辑后，少数派卡的 meta 只留 name/artist（平台映射被清掉）。
+// 这种卡没有 platform_id 也没有封面，不能显示成「已自动匹配」。
+func TestBuildLibraryMetaWithoutPlatformIsNotApplied(t *testing.T) {
+	store.InitPathsForTest()
+	dir := "C://music//Split//单曲"
+	tracks := testAlbumTracks(dir, "split-new", "新名", 1)
+	lib := buildLibrary(tracks, nil, core.Obj{
+		"split-new": core.Obj{"name": "旧名", "artist": "平台艺人"},
+	})
+	albums, _ := lib["albums"].([]core.Obj)
+	if len(albums) != 1 {
+		t.Fatalf("应有 1 张卡，实际 %d", len(albums))
+	}
+	if got := core.Str(albums[0]["state"]); got != "review" {
+		t.Fatalf("无平台映射的卡 state=%q，应为 review（不能显示已匹配）", got)
+	}
+	if got := core.Str(albums[0]["platform_id"]); got != "" {
+		t.Fatalf("不应有 platform_id，实际 %q", got)
+	}
+}

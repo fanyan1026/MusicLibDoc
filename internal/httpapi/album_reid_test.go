@@ -304,6 +304,44 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 			t.Fatalf("旧卡应保留展示字段供自动匹配: %v", oldMeta)
 		}
 	})
+
+	t.Run("平分时映射归改名后的新卡", func(t *testing.T) {
+		newMeta, oldMeta := splitReidMetas(t, 5, 5)
+		if core.Str(newMeta["id"]) != "平台id" || core.Str(newMeta["cover"]) == "" {
+			t.Fatalf("5/5 平分时平台映射应归新名卡: %v", newMeta)
+		}
+		for _, k := range platformFields {
+			if _, ok := oldMeta[k]; ok {
+				t.Fatalf("旧名卡不应再带 %s=%v", k, oldMeta[k])
+			}
+		}
+	})
+
+	// 改回原名时映射要能整份搬回，不能因为平分时归了新卡就丢掉平台映射。
+	t.Run("改回原名映射搬回不丢", func(t *testing.T) {
+		useTempLibrary(t)
+		seedSplitReidDB(t, 5, 5)
+		migrateAlbumMetaAfterReid(map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
+		if err := store.DbWrite(func(db core.Obj) {
+			tracks := core.Obj{}
+			for i := 0; i < 10; i++ {
+				id := "back" + strconv.Itoa(i)
+				tracks[id] = core.Obj{"id": id, "album_id": "old-album"}
+			}
+			db["tracks"] = tracks
+		}); err != nil {
+			t.Fatal(err)
+		}
+		migrateAlbumMetaAfterReid(map[string]map[string]bool{"new-album": {"old-album": true}}, "旧名", false, nil)
+		metas := albummeta.LoadAlbumMeta()
+		oldMeta, ok := metas["old-album"].(core.Obj)
+		if !ok || core.Str(oldMeta["id"]) != "平台id" || core.Str(oldMeta["cover"]) == "" {
+			t.Fatalf("改回原名后平台映射应搬回旧卡: %v", metas)
+		}
+		if _, ok := metas["new-album"]; ok {
+			t.Fatal("新卡已无曲目，元数据应被清理")
+		}
+	})
 }
 
 // 快速修改标签新增的演唱者是曲目级标签：写索引时必须同步 artist_main /
