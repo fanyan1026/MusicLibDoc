@@ -538,11 +538,17 @@ func shortHash(s string) string {
 	return hex.EncodeToString(h[:])[:12]
 }
 
-// AlbumIDOf 按扫描口径重算专辑 ID（artist_main + 专辑显示名 → shortHash）。
-// 标签编辑改了专辑名/专辑艺人后必须用它同步 album_id，否则曲库分组与
-// 下一次扫描的结果不一致：同一张卡混两个专辑名，或同一目录裂成两张卡。
-// artistMain 传曲目的 artist_main（与扫描分组口径一致），albumDisplay 传
-// AlbumDisplayName 的结果。
-func AlbumIDOf(artistMain, albumDisplay string) string {
-	return shortHash(ArtistNormKey(artistMain) + "|" + groupKey(albumDisplay))
+// AlbumIDForGroup 按扫描口径为「同一目录内专辑显示名相同」的一组曲目重算
+// 统一 album_id：先组内投票出专辑艺人（与 assignAlbumArtists 一样走
+// AlbumArtistOf，含 album_artist_tag 优先、群星归并规则），再与专辑显示名
+// 拼哈希——整组共享一个 id。标签编辑改了专辑名/专辑艺人后必须用它同步
+// album_id；逐首拿 artist_main 计算会让合辑 / feat 专辑按演唱者裂成 N 张
+// 单曲卡（扫描时是组内投票，不是逐首）。
+func AlbumIDForGroup(group []Obj) string {
+	if len(group) == 0 {
+		return ""
+	}
+	a := AlbumArtistOf(group, loadArtistAliasMap())
+	albumName := core.Str(group[0]["album_name"])
+	return shortHash(groupKey(a.Key) + "|" + groupKey(albumName))
 }

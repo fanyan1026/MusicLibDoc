@@ -170,6 +170,11 @@ func ProbeMusicDirs() {
 	defer dirProbeBusy.Unlock()
 	dirProbeRunning.Store(true)
 	defer dirProbeRunning.Store(false)
+	// 拿到锁就保证会完整跑一轮，此时清 dirty 才安全：若清完锁没抢到
+	// （TryLock 失败），这轮补探会被静默丢弃且再也不会发生。抢锁失败时
+	// dirty 保持置位，由下一个任务槽位释放继续补跑。期间若又有配置变化，
+	// SaveConfig 会重新置 dirty / 重新触发，不依赖这里的状态。
+	dirProbeDirty.Store(false)
 	runDirProbes(LoadConfig())
 }
 
@@ -209,6 +214,9 @@ func maybeReprobeMusicDirs() {
 }
 
 // MaybeRetryDirProbe 在任务槽位释放后调用：补跑被 guard 推迟的自动重探。
+// 不在这里提前清 dirty——清了再起 goroutine，若此刻恰有一轮探测在跑，
+// 新起的这轮会被 TryLock 拒绝，dirty 已清，这轮补探就永久丢了。
+// 真正的清理由 ProbeMusicDirs 拿到锁后完成。
 func MaybeRetryDirProbe() {
 	if !AutoProbeEnabled.Load() || !dirProbeDirty.Load() {
 		return
@@ -216,7 +224,6 @@ func MaybeRetryDirProbe() {
 	if AutoProbeGuard != nil && !AutoProbeGuard() {
 		return
 	}
-	dirProbeDirty.Store(false)
 	go ProbeMusicDirs()
 }
 

@@ -69,11 +69,18 @@ func selectTagEditTargets(all []core.Obj, dirNorm string, idSet map[string]bool)
 }
 
 // migrateAlbumMetaAfterReid 在标签编辑重算 album_id 后，把匹配元数据迁到新 id。
-// name 取本次写入的专辑名（保证新卡显示新名而不是旧元数据里的旧名）；
-// 旧 id 已无曲目归属时删除其元数据，避免幽灵卡。失败只记日志不阻断响应——
-// 标签已写进文件，元数据可由用户重新确认。
-func migrateAlbumMetaAfterReid(pairs map[string]string, albumName string, recs []core.Obj) {
-	if len(pairs) == 0 {
+// reid 是 旧 album_id → 裂出的新 album_id 集合（同一旧组可能裂成多个新组）。
+// 迁移策略：
+//   - 每个旧组选曲目最多的新 id 作主迁移目标，完整继承旧元数据（平台映射/
+//     锁定状态不丢），并把专辑名更新为本次写入的新名；
+//   - 其余新组只写专辑名，不写 manual/state——否则自动匹配会永远跳过它们；
+//   - 旧 id 已无曲目归属时删除其元数据，避免幽灵卡。
+//
+// 注意：旧元数据为空（这张专辑还没匹配过）时绝不凭空写 manual=true——
+// 用户改个正确名字往往正是为了让它能匹配上，标了 manual 反而永远跳过。
+// 失败只记日志不阻断响应——标签已写进文件，元数据可由用户重新确认。
+func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string, recs []core.Obj) {
+	if len(reid) == 0 {
 		return
 	}
 	metas := albummeta.LoadAlbumMeta()
@@ -87,25 +94,37 @@ func migrateAlbumMetaAfterReid(pairs map[string]string, albumName string, recs [
 			display[core.Str(rec["album_id"])] = v
 		}
 	}
-	for oldID, newID := range pairs {
-		meta := core.Obj{}
+	for oldID, newIDs := range reid {
+		oldMeta := core.Obj{}
 		if m, ok := metas[oldID].(core.Obj); ok && m != nil {
-			meta = core.CopyObj(m)
+			oldMeta = core.CopyObj(m)
 		}
-		name := albumName
-		if name == "" {
-			name = display[newID]
+		mainNewID, mainN := "", -1
+		for nid := range newIDs {
+			if remaining[nid] > mainN || (remaining[nid] == mainN && nid < mainNewID) {
+				mainNewID, mainN = nid, remaining[nid]
+			}
 		}
-		if name != "" {
-			meta["name"] = name
-			meta["manual"] = true
-			meta["state"] = "auto"
+		for nid := range newIDs {
+			var meta core.Obj
+			if nid == mainNewID {
+				meta = core.CopyObj(oldMeta)
+			} else {
+				meta = core.Obj{}
+			}
+			name := albumName
+			if name == "" {
+				name = display[nid]
+			}
+			if name != "" {
+				meta["name"] = name
+			}
+			if err := albummeta.SaveAlbumMeta(nid, meta); err != nil {
+				Logf("warn", "专辑元数据迁移到新 album_id 失败 "+nid+"："+err.Error())
+				continue
+			}
 		}
-		if err := albummeta.SaveAlbumMeta(newID, meta); err != nil {
-			Logf("warn", "专辑元数据迁移到新 album_id 失败 "+newID+"："+err.Error())
-			continue
-		}
-		if oldID != newID && remaining[oldID] == 0 {
+		if oldID != mainNewID && remaining[oldID] == 0 {
 			_ = albummeta.DeleteAlbumMeta(oldID)
 		}
 	}
@@ -113,6 +132,71 @@ func migrateAlbumMetaAfterReid(pairs map[string]string, albumName string, recs [
 
 // Logf 由 bootstrap 注入，httpapi 包不直接依赖 main 的日志实现。
 var Logf = func(level, msg string) {}
+
+// recomputeAlbumIDsForRecs 在标签编辑写入后，按扫描口径整组重算 recs 的 album_id。
+// 扫描按 {album_dir, album_name} 分组、组内 AlbumArtistOf 投票出专辑艺人后
+// 整组共享一个 album_id；这里重建同样的分组——all 是曲库全量曲目，被编辑
+// 曲目用本次写入后的 rec 覆盖，未编辑曲目保持原值（与下一次扫描看到的数据
+// 一致）——逐组投票算新 id。必须整组算：逐首拿 artist_main 会让合辑 / feat
+// 专辑按演唱者当场裂成 N 张单曲卡。
+// 专辑名或专辑艺人任一变化都要重算（专辑艺人变了组内投票结果就变了）。
+// 返回 旧 album_id → 该旧组裂出的新 album_id 集合；新 id 与旧 id 相同时不记录。
+func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
+	if len(recs) == 0 {
+		return nil
+	}
+	dirOf := func(t core.Obj) string {
+		if ad := core.Str(t["album_dir"]); ad != "" {
+			return filepath.Clean(ad)
+		}
+		if p := core.Str(t["path"]); p != "" {
+			return filepath.Dir(p)
+		}
+		return ""
+	}
+	// 本次涉及的目录；投票组成员取目录内全部曲目（含未被编辑的同名曲目）。
+	dirs := map[string]bool{}
+	for _, rec := range recs {
+		if ad := dirOf(rec); ad != "" {
+			dirs[ad] = true
+		}
+	}
+	view := map[string]core.Obj{}
+	for _, t := range all {
+		if dirs[dirOf(t)] {
+			view[core.Str(t["id"])] = t
+		}
+	}
+	for _, rec := range recs {
+		if id := core.Str(rec["id"]); id != "" {
+			view[id] = rec
+		}
+	}
+	type groupKey struct{ dir, name string }
+	groups := map[groupKey][]core.Obj{}
+	for _, t := range view {
+		k := groupKey{dirOf(t), core.Str(t["album_name"])}
+		groups[k] = append(groups[k], t)
+	}
+	reid := map[string]map[string]bool{}
+	for _, rec := range recs {
+		g := groups[groupKey{dirOf(rec), core.Str(rec["album_name"])}]
+		if len(g) == 0 {
+			continue
+		}
+		nid := scan.AlbumIDForGroup(g)
+		if nid == "" || nid == core.Str(rec["album_id"]) {
+			continue
+		}
+		old := core.Str(rec["album_id"])
+		if reid[old] == nil {
+			reid[old] = map[string]bool{}
+		}
+		reid[old][nid] = true
+		rec["album_id"] = nid
+	}
+	return reid
+}
 
 // diagnoseStatFailure 在 os.Stat(文件) 失败时区分两种原因：
 //   - 文件真的不在（父目录可列、但无此文件）
@@ -2282,8 +2366,8 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		recs := make([]core.Obj, 0, len(albumTracks))
 		bases := make([]core.Obj, 0, len(albumTracks))
-		reidPairs := map[string]string{} // 旧 album_id → 新 album_id
 		failed := []string{}
+		tagsChanged := false
 		for _, t := range albumTracks {
 			updates := map[string]string{}
 			var cover []byte
@@ -2360,18 +2444,14 @@ func Handler(assets fs.FS) http.Handler {
 				}
 			}
 			if v, ok := updates["album"]; ok {
+				tagsChanged = true
 				rec["album"] = v
 				rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
 				rec["album_display"] = rec["album_name"]
 				rec["is_single"] = false
-				// 与 tags/edit 同因：显示名变了按扫描口径重算 album_id，
-				// 保持曲库分组与下一次扫描一致，避免混名卡/裂卡。
-				if nid := scan.AlbumIDOf(core.Str(rec["artist_main"]), core.Str(rec["album_name"])); nid != "" && nid != core.Str(rec["album_id"]) {
-					reidPairs[core.Str(rec["album_id"])] = nid
-					rec["album_id"] = nid
-				}
 			}
 			if v, ok := updates["album_artist"]; ok {
+				tagsChanged = true
 				rec["album_artist_tag"] = v
 				rec["album_artist"] = scan.ArtistMainOf(v)
 			}
@@ -2388,6 +2468,15 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			recs = append(recs, rec)
 			bases = append(bases, t)
+		}
+		// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
+		// 专辑艺人、整组共享一个 id），保持曲库分组与下一次扫描一致，避免
+		// 混名卡 / 按演唱者裂卡。必须放在所有字段更新完之后：只用旧
+		// artist_main 算会把新专辑艺人的正确 id 算错。
+		// 只改标题/封面时不算：曲库可能因别名配置变化等原因与当前投票口径
+		// 存在差异，这时重算只改到 recs、组内其余曲目留在旧 id，反而裂卡。
+		if tagsChanged {
+			recomputeAlbumIDsForRecs(jobs.TrackList(), recs)
 		}
 		if err := jobs.SaveTrackBatch(recs, bases); err != nil {
 			WriteErr(w, 500, "标签已写入，但曲库索引保存失败："+err.Error())
@@ -2424,12 +2513,12 @@ func Handler(assets fs.FS) http.Handler {
 				}
 			}
 		}
-		// album_id 重算后元数据要跟着迁到新 id：新卡显示新名 + 保留平台映射状态，
-		// 旧 id 若已无曲目归属则删除，避免幽灵卡按旧名显示。
+		// album_id 重算后元数据要跟着迁到新 id：主迁移目标（曲目最多的新 id）
+		// 保存本次提交的完整元数据；其余新 id 至少补上专辑名（不写 manual/
+		// state，保留被自动匹配处理的可能）；旧 id 若已无曲目归属则删除，
+		// 避免幽灵卡按旧名显示。
 		targetMetaID := albumID
-		if len(reidPairs) > 0 {
-			// 整张编辑场景只有 album/meta/edit 的 override 会造成多个新 id；
-			// 取出现最多的那个作主迁移目标。name/artist 已按本次提交更新。
+		{
 			counts := map[string]int{}
 			for _, rec := range recs {
 				counts[core.Str(rec["album_id"])]++
@@ -2446,6 +2535,23 @@ func Handler(assets fs.FS) http.Handler {
 			if err := albummeta.SaveAlbumMeta(targetMetaID, meta); err != nil {
 				WriteErr(w, 500, "标签已写入，但专辑元数据保存失败："+err.Error())
 				return
+			}
+			// 单曲级 override 造成多个新 id 时，主目标之外的组也要有元数据，
+			// 否则裂出来的卡全是裸 id。
+			seen := map[string]bool{targetMetaID: true, albumID: true}
+			for _, rec := range recs {
+				aid := core.Str(rec["album_id"])
+				if aid == "" || seen[aid] {
+					continue
+				}
+				seen[aid] = true
+				extra := core.Obj{}
+				if v := core.Str(rec["album_name"]); v != "" {
+					extra["name"] = v
+				}
+				if len(extra) > 0 {
+					_ = albummeta.SaveAlbumMeta(aid, extra)
+				}
 			}
 			if targetMetaID != albumID {
 				remaining := 0
@@ -2536,9 +2642,9 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		recs := make([]core.Obj, 0, len(targets))
 		bases := make([]core.Obj, 0, len(targets))
-		reidPairs := map[string]string{} // 旧 album_id → 新 album_id（改了专辑显示名才出现）
 		failed := []string{}
 		changed := 0
+		tagsChanged := false
 		for _, t := range targets {
 			updates := map[string]string{}
 			if albumName != "" && core.Str(t["album"]) != albumName {
@@ -2584,24 +2690,29 @@ func Handler(assets fs.FS) http.Handler {
 				}
 			}
 			if v, ok := updates["album"]; ok {
+				tagsChanged = true
 				rec["album"] = v
 				rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
 				rec["album_display"] = rec["album_name"]
 				rec["is_single"] = false
-				// 专辑显示名变了必须按扫描口径重算 album_id，否则同一张卡混两个
-				// 专辑名（分组键没变），下一次扫描按新名重算时同一目录又裂成两张卡。
-				if nid := scan.AlbumIDOf(core.Str(rec["artist_main"]), core.Str(rec["album_name"])); nid != "" && nid != core.Str(rec["album_id"]) {
-					reidPairs[core.Str(rec["album_id"])] = nid
-					rec["album_id"] = nid
-				}
 			}
 			if v, ok := updates["album_artist"]; ok {
+				tagsChanged = true
 				rec["album_artist_tag"] = v
 				rec["album_artist"] = scan.ArtistMainOf(v)
 			}
 			recs = append(recs, rec)
 			bases = append(bases, t)
 			changed++
+		}
+		// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
+		// 专辑艺人、整组共享一个 id），保持曲库分组与下一次扫描一致；逐首拿
+		// artist_main 计算会让合辑 / feat 专辑按演唱者裂成 N 张单曲卡。
+		// 只改封面时不算：曲库可能因别名配置变化等原因与当前投票口径存在
+		// 差异，这时重算只改到勾选曲目、同组其余曲目留在旧 id，反而裂卡。
+		var reid map[string]map[string]bool
+		if tagsChanged {
+			reid = recomputeAlbumIDsForRecs(jobs.TrackList(), recs)
 		}
 		if !dryRun && len(recs) > 0 {
 			if err := jobs.SaveTrackBatch(recs, bases); err != nil {
@@ -2610,7 +2721,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，
 			// 旧 id 若已无曲目归属则一并清理，避免幽灵专辑。
-			migrateAlbumMetaAfterReid(reidPairs, core.Str(body["album_name"]), recs)
+			migrateAlbumMetaAfterReid(reid, core.Str(body["album_name"]), recs)
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "dir": dir, "count": len(targets), "changed": changed, "failed": failed, "dry_run": dryRun})
 	}))
