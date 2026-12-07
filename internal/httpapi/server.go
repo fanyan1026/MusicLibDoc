@@ -68,16 +68,37 @@ func selectTagEditTargets(all []core.Obj, dirNorm string, idSet map[string]bool)
 	return targets
 }
 
+// albumMetaHasPlatform 判断元数据是否带平台映射。同一 platform id / 封面 /
+// manual 状态同时挂到两张卡上会让「版本对比」按旧专辑拉列表、封面错乱，
+// 拆分时必须只保留在一边。
+func albumMetaHasPlatform(meta core.Obj) bool {
+	return core.Str(meta["id"]) != "" || core.Str(meta["source"]) != "" || core.Str(meta["cover"]) != ""
+}
+
+// albumMetaWithoutPlatform 只保留卡片展示与用户标签锁字段，去掉平台映射，
+// 让拆出去的组走自动匹配（暂时没有封面，匹配成功后恢复）。
+func albumMetaWithoutPlatform(meta core.Obj) core.Obj {
+	out := core.Obj{}
+	for _, k := range []string{"name", "artist", "tag_locked"} {
+		if v, ok := meta[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // migrateAlbumMetaAfterReid 在标签编辑重算 album_id 后，把匹配元数据迁到新 id。
 // reid 是 旧 album_id → 裂出的新 album_id 集合（同一旧组可能裂成多个新组）。
 // 迁移策略：
-//   - 每个旧组选曲目最多的新 id 作主迁移目标，完整继承旧元数据（平台映射/
-//     锁定状态不丢），并把专辑名更新为本次写入的新名；
+//   - 平台映射只留在一张卡上：旧 id 已无曲目时整体迁到新 id；否则按曲目数
+//     决定归属——多数派保留完整元数据，拆出去的少数派只带 name/artist 走
+//     自动匹配。同一 platform id / 封面 / manual 挂两张卡会让版本对比按
+//     旧专辑拉列表，也让拆分卡显示原专辑封面；
 //   - artistChanged 为真表示本次确实改了专辑艺人，此时把每个新组的 meta.artist
 //     同步为重算后的组艺人——卡片文字优先取 meta.artist，不同步会出现「卡挂在
 //     新歌手节点下、卡上却写旧歌手名」。只在真改时覆盖，避免把已匹配平台的
 //     官方艺人名冲掉；
-//   - 其余新组只写专辑名，不写 manual/state——否则自动匹配会永远跳过它们；
+//   - 少数派不写 manual/state，自动匹配不会被永久跳过；
 //   - 旧 id 已无曲目归属时删除其元数据，避免幽灵卡。
 //
 // 注意：旧元数据为空（这张专辑还没匹配过）时绝不凭空写 manual=true——
@@ -106,15 +127,28 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 		if m, ok := metas[oldID].(core.Obj); ok && m != nil {
 			oldMeta = core.CopyObj(m)
 		}
+		oldN := remaining[oldID]
 		mainNewID, mainN := "", -1
 		for nid := range newIDs {
 			if remaining[nid] > mainN || (remaining[nid] == mainN && nid < mainNewID) {
 				mainNewID, mainN = nid, remaining[nid]
 			}
 		}
+		// 旧 id 仍有曲目 → 这是一次拆分而非整体改名。平台映射只能留一边：
+		// 新组曲目更多时迁到新组并清掉旧卡的平台字段；否则留在旧卡，新组
+		// 只带 name/artist。拆分卡暂时没封面，自动匹配成功后恢复。
+		mappingOnNew := oldN == 0 || mainN > oldN
+		if mappingOnNew && oldN > 0 && albumMetaHasPlatform(oldMeta) {
+			stripped := albumMetaWithoutPlatform(oldMeta)
+			if len(stripped) > 0 {
+				if err := albummeta.SaveAlbumMeta(oldID, stripped); err != nil {
+					Logf("warn", "清理旧专辑平台映射失败 "+oldID+"："+err.Error())
+				}
+			}
+		}
 		for nid := range newIDs {
 			var meta core.Obj
-			if nid == mainNewID {
+			if nid == mainNewID && mappingOnNew {
 				meta = core.CopyObj(oldMeta)
 			} else {
 				meta = core.Obj{}
@@ -255,14 +289,14 @@ func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
 func diagnoseStatFailure(path string) string {
 	dir := filepath.Dir(path)
 	for i := 0; i < 32; i++ {
-		st, err := os.Stat(dir)
+		st, err := os.Stat(dir) // #nosec G703 -- dir 来自曲库索引记录的父目录，非请求可控
 		if err == nil && st.IsDir() {
-			f, err := os.Open(dir) // #nosec G304 -- 只读探测库内路径的父目录权限
+			f, err := os.Open(dir) // #nosec G304 G703 -- 只读探测库内路径的父目录权限，非请求可控
 			if err != nil {
 				return "应用账号对该目录无读取权限：" + dir
 			}
 			_, err = f.Readdirnames(1)
-			f.Close()
+			_ = f.Close()
 			if err != nil && err != io.EOF {
 				return "应用账号对该目录无读取权限：" + dir
 			}
@@ -1744,7 +1778,7 @@ func Handler(assets fs.FS) http.Handler {
 		out["music_dirs"] = dirs
 		out["safe_inside"] = safeInside(path, dirs)
 		out["acl_allows"] = aclAllows(r, path)
-		fi, err := os.Stat(path)
+		fi, err := os.Stat(path) // #nosec G703 -- path 来自 jobs.TrackByID 的曲库记录，非请求可控
 		if err != nil {
 			out["step"] = "stat_failed"
 			out["stat_error"] = err.Error()
@@ -1790,7 +1824,7 @@ func Handler(assets fs.FS) http.Handler {
 			WriteJSON(w, 200, out)
 			return
 		}
-		f.Close()
+		_ = f.Close()
 		out["step"] = "ok"
 		out["open_path"] = playPath
 		WriteJSON(w, 200, out)
@@ -2546,6 +2580,7 @@ func Handler(assets fs.FS) http.Handler {
 		} else {
 			meta = core.Obj{}
 		}
+		oldMeta := core.CopyObj(meta) // 拆分后旧卡保留的展示字段从这里取
 		if albumName != "" {
 			meta["name"] = albumName
 			meta["manual"] = true
@@ -2647,6 +2682,14 @@ func Handler(assets fs.FS) http.Handler {
 				}
 				if remaining == 0 {
 					_ = albummeta.DeleteAlbumMeta(albumID)
+				} else if albumMetaHasPlatform(oldMeta) {
+					// 主目标已迁到新 id，但旧 id 还剩曲目：平台映射不能两边
+					// 都挂（版本对比会按旧专辑拉列表），旧卡只留展示字段。
+					if stripped := albumMetaWithoutPlatform(oldMeta); len(stripped) > 0 {
+						if err := albummeta.SaveAlbumMeta(albumID, stripped); err != nil {
+							Logf("warn", "清理旧专辑平台映射失败 "+albumID+"："+err.Error())
+						}
+					}
 				}
 			}
 		}

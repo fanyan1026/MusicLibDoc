@@ -76,7 +76,7 @@ func probeDirWritable(dir string) bool {
 		return false
 	}
 	name := f.Name()
-	f.Close()
+	_ = f.Close() // 只读探测句柄，关闭失败不影响探测结果
 	// 删除失败只留日志级痕迹：前缀固定，sweepStaleTxFiles 类清理可识别。
 	if err := os.Remove(name); err != nil {
 		logf("WARN", "写权限探测临时文件删除失败（可手工清理）: "+name+" "+err.Error())

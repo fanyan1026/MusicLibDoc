@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
@@ -225,6 +226,81 @@ func TestMigrateAlbumMetaAfterReidArtist(t *testing.T) {
 		m := reidMetaOf(t, false)
 		if got := core.Str(m["artist"]); got != "平台官方艺人" {
 			t.Fatalf("未改专辑艺人时不应覆盖 meta.artist，实际 %q", got)
+		}
+	})
+}
+
+// 拆分场景：旧卡仍有曲目，平台映射只能落在一边。否则同一 platform id /
+// 封面 / manual 状态同时挂两张卡，版本对比按旧专辑拉列表、拆分卡显示原封面。
+func seedSplitReidDB(t *testing.T, oldN, newN int) {
+	t.Helper()
+	tracks := core.Obj{}
+	for i := 0; i < oldN; i++ {
+		id := "old" + strconv.Itoa(i)
+		tracks[id] = core.Obj{"id": id, "album_id": "old-album", "album_name": "旧名", "album_artist": "旧艺人"}
+	}
+	for i := 0; i < newN; i++ {
+		id := "new" + strconv.Itoa(i)
+		tracks[id] = core.Obj{"id": id, "album_id": "new-album", "album_name": "新名", "album_artist": "新艺人"}
+	}
+	if err := store.DbWrite(func(db core.Obj) {
+		db["tracks"] = tracks
+		db["albums"] = core.Obj{"old-album": core.Obj{
+			"name": "旧名", "artist": "平台艺人", "id": "平台id", "source": "qq",
+			"cover": "/covers/old.jpg", "manual": true, "state": "auto",
+		}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func splitReidMetas(t *testing.T, oldN, newN int) (core.Obj, core.Obj) {
+	t.Helper()
+	useTempLibrary(t)
+	seedSplitReidDB(t, oldN, newN)
+	migrateAlbumMetaAfterReid(map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
+	metas := albummeta.LoadAlbumMeta()
+	newMeta, ok := metas["new-album"].(core.Obj)
+	if !ok {
+		t.Fatalf("新 id 应有迁移后的元数据: %v", metas)
+	}
+	oldMeta, ok := metas["old-album"].(core.Obj)
+	if !ok {
+		t.Fatalf("旧 id 仍有曲目，元数据不应被删: %v", metas)
+	}
+	return newMeta, oldMeta
+}
+
+func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
+	platformFields := []string{"id", "source", "cover", "manual", "state"}
+
+	t.Run("少数派新卡不继承平台映射", func(t *testing.T) {
+		newMeta, oldMeta := splitReidMetas(t, 9, 1)
+		if core.Str(newMeta["name"]) != "新名" {
+			t.Fatalf("拆分卡应显示新名: %v", newMeta)
+		}
+		for _, k := range platformFields {
+			if _, ok := newMeta[k]; ok {
+				t.Fatalf("拆出去的卡不应继承 %s=%v（会造成同平台 id 两张卡）", k, newMeta[k])
+			}
+		}
+		if core.Str(oldMeta["id"]) != "平台id" || core.Str(oldMeta["cover"]) == "" {
+			t.Fatalf("多数派旧卡应保留平台映射: %v", oldMeta)
+		}
+	})
+
+	t.Run("多数派新卡继承旧卡清平台字段", func(t *testing.T) {
+		newMeta, oldMeta := splitReidMetas(t, 1, 9)
+		if core.Str(newMeta["id"]) != "平台id" || core.Str(newMeta["cover"]) == "" {
+			t.Fatalf("多数派新卡应继承平台映射: %v", newMeta)
+		}
+		for _, k := range platformFields {
+			if _, ok := oldMeta[k]; ok {
+				t.Fatalf("旧卡只剩少数曲目，不应再带 %s=%v", k, oldMeta[k])
+			}
+		}
+		if core.Str(oldMeta["name"]) != "旧名" || core.Str(oldMeta["artist"]) != "平台艺人" {
+			t.Fatalf("旧卡应保留展示字段供自动匹配: %v", oldMeta)
 		}
 	})
 }

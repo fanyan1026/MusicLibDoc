@@ -106,7 +106,7 @@ func underSharedRoot(path string, roots []string) bool {
 // osCanRead 用应用进程的实际 OS 权限实测路径是否可读。
 // 目录需能列出内容（等价于 fs.accessSync R_OK），文件只需能打开。
 func osCanRead(path string) bool {
-	f, err := os.Open(path) // #nosec G304 -- path 已经过调用方校验，仅做一次只读打开探测
+	f, err := os.Open(path) // #nosec G304 G703 -- path 已经过调用方校验，仅做一次只读打开探测
 	if err != nil {
 		return false
 	}
