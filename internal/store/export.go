@@ -7,7 +7,20 @@ import (
 	"sync"
 )
 
-var AudioExt = audioExt
+// 手工维护：本文件只保留必须导出的别名与真实现，勿由迁移脚本覆盖。
+
+// AudioExt 返回受支持音频扩展名集合的副本，调用方改动不会影响包内共享状态。
+func AudioExt() map[string]bool {
+	cp := make(map[string]bool, len(audioExt))
+	for ext, ok := range audioExt {
+		cp[ext] = ok
+	}
+	return cp
+}
+
+// IsAudioExt 报告 ext 是否为受支持的音频扩展名。
+// 生产热路径用它，避免每次调用都构造一份副本。
+func IsAudioExt(ext string) bool { return audioExt[ext] }
 
 func DataDir() string    { return dataDir }
 func LogFile() string    { return logFile }

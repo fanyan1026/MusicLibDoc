@@ -88,7 +88,7 @@ func IsWatchablePath(path string, cfg core.Obj) (string, bool) {
 		return filepath.Clean(path), true
 	}
 	ext := strings.ToLower(filepath.Ext(path))
-	if !store.AudioExt[ext] && ext != ".lrc" {
+	if !store.IsAudioExt(ext) && ext != ".lrc" {
 		return "", false
 	}
 	// 只监听音乐目录内的路径，避免无关目录（软链指向库外）触发扫描

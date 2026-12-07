@@ -5,7 +5,8 @@
 > 删除迁移兼容层（`cmd/musiclibdoc/compat_*.go` 与 `internal/{core,provider,store}/export.go` 的薄包装），净减约 640 行。对外导出的 API 与生产装配完全不变，纯内部重构。
 
 - **删除 main 包 compat 兼容层**：三个 `compat_*.go`（旧名薄包装）整体删除，22 个调用文件改为直接引用 `internal/core|provider|store` 的导出函数并补齐 import。仅保留一个 30 行的 `aliases.go`——main 包（含测试）常用的短名类型别名（`Obj`/`Candidate` 等）与 `VERSION` 常量，以及两处生产装配（`core.EnsureLyric = provider.EnsureLyric`、`provider.ArtistNormKey = scan.ArtistNormKey`，此前藏在各 compat 文件的 `init` 里，曾有误删风险）。
-- **内联 core/provider/store 薄包装**：把 45+33+32 个 `func Upper(){return lower()}` 的小写实现直接改名为大写导出、同步更新包内调用，删掉薄包装。export.go 从 595 行降到 142 行，只保留真正需要的导出：类型/变量别名（如 `ZhDict`、`BilingualGap`）、真实现（`ResetClientCache`/`ClientCacheLen`/`LockPath`/`PathLockHeld`/`NormalizeLockKey`）、`PrefixSet` 方法与常量别名。所有对外 API 签名不变，包外调用方零改动。
+- **内联 core/provider/store 薄包装**：把 45+33+32 个 `func Upper(){return lower()}` 的小写函数实现直接改名为大写导出、同步更新包内调用，删掉薄包装。类型实现（如 `zhDict`）保留小写、仅通过导出别名（如 `ZhDict`）暴露，并非所有小写实现都改成了大写。export.go 从 595 行降到 142 行，只保留真正需要的导出：类型/变量别名（如 `ZhDict`、`BilingualGap`）、真实现（`ResetClientCache`/`ClientCacheLen`/`LockPath`/`PathLockHeld`/`NormalizeLockKey`）、`PrefixSet` 方法与常量别名。所有对外 API 签名不变，包外调用方零改动。
+- **export.go 注释与共享状态收紧**：三个 export.go 顶部错误的「Code generated / DO NOT EDIT / 兼容层」注释改为如实的手工维护说明，避免迁移脚本再把手改结果覆盖。`store.AudioExt` 从共享 map 变量改为返回副本的 `AudioExt()` 函数，另加 `IsAudioExt(ext)` 供生产热路径做 O(1) 判断（watch / scan_library 两处调用点已切换），杜绝调用方改到包内共享集合；新增副本隔离回归测试。
 - **全量验证**：`go build ./...`、`go vet ./...`、`gofmt -l`、`go test ./... -count=1`（13 个包全绿）均通过；版本校验一致。
 
 ## 2.3.14

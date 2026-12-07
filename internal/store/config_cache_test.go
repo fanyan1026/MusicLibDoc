@@ -51,6 +51,30 @@ func TestLoadConfigReturnsIsolatedCopy(t *testing.T) {
 	}
 }
 
+// AudioExt 必须返回副本：调用方增删键不能污染包内共享集合，
+// 否则一个测试改过之后，扫描/监听的扩展名判断会被悄悄改掉。
+func TestAudioExtReturnsIsolatedCopy(t *testing.T) {
+	first := AudioExt()
+	if !first[".flac"] || !first[".mp3"] {
+		t.Fatalf("副本应含常见音频扩展名：%v", first)
+	}
+	first[".flac"] = false
+	first[".hacked"] = true
+	delete(first, ".mp3")
+
+	second := AudioExt()
+	if !second[".flac"] || !second[".mp3"] {
+		t.Fatalf("调用方改动污染了包内共享集合：%v", second)
+	}
+	if second[".hacked"] {
+		t.Fatalf("调用方新增的键泄漏进了包内共享集合：%v", second)
+	}
+	if !IsAudioExt(".flac") || !IsAudioExt(".mp3") || IsAudioExt(".hacked") {
+		t.Fatalf("IsAudioExt 读到了被污染的共享状态：flac=%v mp3=%v hacked=%v",
+			IsAudioExt(".flac"), IsAudioExt(".mp3"), IsAudioExt(".hacked"))
+	}
+}
+
 func TestSaveConfigInvalidatesCache(t *testing.T) {
 	setupConfigDir(t)
 	if err := SaveConfig(Obj{"scan_workers": 2}); err != nil {

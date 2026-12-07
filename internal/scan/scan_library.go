@@ -183,7 +183,7 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		}
 		for _, p := range files {
 			ext := fileExt(p)
-			if store.AudioExt[ext] {
+			if store.IsAudioExt(ext) {
 				allAudio = append(allAudio, p)
 			} else if ext == ".lrc" {
 				allLrc = append(allLrc, p)
