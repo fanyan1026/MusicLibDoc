@@ -537,18 +537,3 @@ func shortHash(s string) string {
 	h := sha1.Sum([]byte(s)) // #nosec G401 -- 稳定歌手/专辑 ID，非安全用途；换算法会破坏已有曲库关联
 	return hex.EncodeToString(h[:])[:12]
 }
-
-// AlbumIDForGroup 按扫描口径为「同一目录内专辑显示名相同」的一组曲目重算
-// 统一 album_id：先组内投票出专辑艺人（与 assignAlbumArtists 一样走
-// AlbumArtistOf，含 album_artist_tag 优先、群星归并规则），再与专辑显示名
-// 拼哈希——整组共享一个 id。标签编辑改了专辑名/专辑艺人后必须用它同步
-// album_id；逐首拿 artist_main 计算会让合辑 / feat 专辑按演唱者裂成 N 张
-// 单曲卡（扫描时是组内投票，不是逐首）。
-func AlbumIDForGroup(group []Obj) string {
-	if len(group) == 0 {
-		return ""
-	}
-	a := AlbumArtistOf(group, loadArtistAliasMap())
-	albumName := core.Str(group[0]["album_name"])
-	return shortHash(groupKey(a.Key) + "|" + groupKey(albumName))
-}

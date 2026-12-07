@@ -119,6 +119,11 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 			if name != "" {
 				meta["name"] = name
 			}
+			// 只改专辑艺人（name 为空）且非主目标时 meta 会是空对象，落盘
+			// 只会留下一条无意义的空元数据。
+			if len(meta) == 0 {
+				continue
+			}
 			if err := albummeta.SaveAlbumMeta(nid, meta); err != nil {
 				Logf("warn", "专辑元数据迁移到新 album_id 失败 "+nid+"："+err.Error())
 				continue
@@ -133,12 +138,13 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 // Logf 由 bootstrap 注入，httpapi 包不直接依赖 main 的日志实现。
 var Logf = func(level, msg string) {}
 
-// recomputeAlbumIDsForRecs 在标签编辑写入后，按扫描口径整组重算 recs 的 album_id。
-// 扫描按 {album_dir, album_name} 分组、组内 AlbumArtistOf 投票出专辑艺人后
-// 整组共享一个 album_id；这里重建同样的分组——all 是曲库全量曲目，被编辑
-// 曲目用本次写入后的 rec 覆盖，未编辑曲目保持原值（与下一次扫描看到的数据
-// 一致）——逐组投票算新 id。必须整组算：逐首拿 artist_main 会让合辑 / feat
-// 专辑按演唱者当场裂成 N 张单曲卡。
+// recomputeAlbumIDsForRecs 在标签编辑写入后，按扫描口径整组重算 recs 的
+// album_id / artist_id / 专辑艺人字段。
+// 扫描流程：先做「未分类专辑」兜底名归并，再按 {album_dir, album_name} 分组、
+// 组内 AlbumArtistOf 投票出专辑艺人，整组共享一个 album_id（及其同源的
+// artist_id）。这里重建同样的过程——all 是曲库全量曲目，被编辑曲目用本次
+// 写入后的 rec 覆盖——逐组投票算新值。必须整组算：逐首拿 artist_main 会让
+// 合辑 / feat 专辑按演唱者当场裂成 N 张单曲卡。
 // 专辑名或专辑艺人任一变化都要重算（专辑艺人变了组内投票结果就变了）。
 // 返回 旧 album_id → 该旧组裂出的新 album_id 集合；新 id 与旧 id 相同时不记录。
 func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
@@ -161,39 +167,68 @@ func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
 			dirs[ad] = true
 		}
 	}
+	// 视图必须是副本：兜底名归并会就地改 album_name / album_display，直接改
+	// 曲库内存对象会让前端立刻显示错名。
 	view := map[string]core.Obj{}
 	for _, t := range all {
 		if dirs[dirOf(t)] {
-			view[core.Str(t["id"])] = t
+			view[core.Str(t["id"])] = core.CopyObj(t)
 		}
 	}
 	for _, rec := range recs {
 		if id := core.Str(rec["id"]); id != "" {
-			view[id] = rec
+			view[id] = core.CopyObj(rec)
 		}
 	}
+	flat := make([]core.Obj, 0, len(view))
+	for _, t := range view {
+		flat = append(flat, t)
+	}
+	// 与扫描一致：分组前先把「未分类专辑（目录名）」归并到目录真实专辑名，
+	// 否则兜底名曲目会单独成组，投票成员比扫描少，算出的 id 与下次扫描不同。
+	scan.NormalizeFallbackAlbumNames(flat)
 	type groupKey struct{ dir, name string }
 	groups := map[groupKey][]core.Obj{}
-	for _, t := range view {
+	for _, t := range flat {
 		k := groupKey{dirOf(t), core.Str(t["album_name"])}
 		groups[k] = append(groups[k], t)
 	}
+	// 同一组的投票结果只算一次（整组 50 首就投票 50 次纯属浪费）。
+	infos := map[groupKey]scan.AlbumGroupInfo{}
 	reid := map[string]map[string]bool{}
 	for _, rec := range recs {
-		g := groups[groupKey{dirOf(rec), core.Str(rec["album_name"])}]
+		vt := view[core.Str(rec["id"])]
+		if vt == nil {
+			continue
+		}
+		k := groupKey{dirOf(vt), core.Str(vt["album_name"])}
+		g := groups[k]
 		if len(g) == 0 {
 			continue
 		}
-		nid := scan.AlbumIDForGroup(g)
-		if nid == "" || nid == core.Str(rec["album_id"]) {
+		info, ok := infos[k]
+		if !ok {
+			info = scan.AlbumGroupInfoOf(g)
+			infos[k] = info
+		}
+		if info.AlbumID == "" {
 			continue
 		}
 		old := core.Str(rec["album_id"])
-		if reid[old] == nil {
-			reid[old] = map[string]bool{}
+		rec["album_id"] = info.AlbumID
+		// artist_id 与 album_id 同源：按歌手范围批量下载 / 修复 / 重试读的是
+		// 曲目 artist_id，只改 album_id 会让这些歌当场漏掉，等下次扫描才自愈。
+		rec["artist_id"] = info.ArtistID
+		rec["album_artist"] = info.AlbumArtist
+		rec["album_artist_kind"] = info.Kind
+		rec["album_artist_share"] = info.Share
+		rec["is_single"] = info.Single
+		if old != info.AlbumID {
+			if reid[old] == nil {
+				reid[old] = map[string]bool{}
+			}
+			reid[old][info.AlbumID] = true
 		}
-		reid[old][nid] = true
-		rec["album_id"] = nid
 	}
 	return reid
 }

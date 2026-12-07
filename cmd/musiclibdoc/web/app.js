@@ -4084,10 +4084,13 @@ async function loadDirProbe() {
     return;
   }
   if (!r.probed) {
-    body.innerHTML = `<span class="muted">${r.running ? "探测进行中，结果出来后刷新本页可见…" : "还没有探测结果：启动后在后台探测一次，稍后刷新本页可见。"}</span>`;
+    body.innerHTML = `<span class="muted">${r.running ? "探测进行中，结果出来后刷新本页可见…" : (r.dirty ? "目录配置已变更，等当前写盘任务结束后会自动补探一轮，稍后刷新本页可见。" : "还没有探测结果：启动后在后台探测一次，稍后刷新本页可见。")}</span>`;
     return;
   }
   const runningBar = r.running ? `<div class="hint" style="font-size:12px;color:var(--accent,#4a90d9)">⏳ 有一轮探测正在进行，本页结果是上次缓存，稍后自动更新。</div>` : "";
+  // dirty：配置变过但探测被写盘任务推迟。可能因上一轮探测占着锁而排到下一个
+  // 任务槽位释放，这里如实告知，避免「提示了探测却一直没结果」。
+  const dirtyBar = (!r.running && r.dirty) ? `<div class="hint" style="font-size:12px;color:var(--accent,#4a90d9)">⏳ 目录配置已变更，等当前写盘任务结束后会自动补探一轮。</div>` : "";
   const list = r.results || [];
   if (!list.length) {
     body.innerHTML = `<span class="muted">未配置音乐目录，填好保存后会自动探测。</span>`;
@@ -4109,7 +4112,7 @@ async function loadDirProbe() {
       <div style="font-size:12.5px"><b style="word-break:break-all">${esc(p.dir)}</b> — ${rw}<br>
       <span class="muted" style="font-size:11.5px">${esc(subTxt)}</span></div>${fails}</div>`;
   }).join("");
-  body.innerHTML = (runningBar || "") + rows
+  body.innerHTML = (runningBar || "") + (dirtyBar || "") + rows
     + `<div class="hint" style="margin-top:8px;font-size:11.5px">探测时间 ${esc(r.at)}。「可写」= 目录能建/删新文件；已有音频文件本身的写权限另见曲目的「标签可写」状态。</div>`;
 }
 

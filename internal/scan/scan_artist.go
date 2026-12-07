@@ -304,26 +304,65 @@ func assignAlbumArtists(tracks []Obj) {
 	}
 	for _, key := range order {
 		items := groups[key]
-		a := AlbumArtistOf(items, aliases)
-		aid := shortHash(groupKey(a.Key))
-		albumName := core.Str(items[0]["album_name"])
-		alb := shortHash(groupKey(a.Key) + "|" + groupKey(albumName))
-		hasAlbumArtistTag := false
+		g := albumGroupInfo(items, aliases)
 		for _, t := range items {
-			if strings.TrimSpace(core.Str(t["album_artist_tag"])) != "" {
-				hasAlbumArtistTag = true
-				break
-			}
+			t["artist_id"] = g.ArtistID
+			t["album_id"] = g.AlbumID
+			t["album_artist"] = g.AlbumArtist
+			t["album_artist_kind"] = g.Kind
+			t["album_artist_share"] = g.Share
+			t["is_single"] = g.Single
 		}
+	}
+}
+
+// NormalizeFallbackAlbumNames 导出给标签编辑重算：重算视图也要先做与扫描
+// 相同的「未分类专辑」兜底名归并，否则组内投票成员和扫描不一致，算出的
+// album_id 与下次扫描不同（先裂后合）。会就地修改传入曲目的 album_name /
+// album_display，调用方必须传副本，不要直接传曲库内存里的对象。
+func NormalizeFallbackAlbumNames(tracks []Obj) { normalizeFallbackAlbumNames(tracks) }
+
+// AlbumGroupInfo 是一组曲目（同一 {album_dir, album_name} 分组）按扫描口径
+// 得到的整组共享字段。artist_id 与 album_id 同源（都由组内投票出的专辑艺人
+// 键派生），标签编辑重算必须一起更新——song 级操作按 t["artist_id"] 过滤
+// （按歌手批量下载歌词 / 修复 / 重试），只改 album_id 会让这些歌漏掉，
+// 要等下次扫描才自愈。
+type AlbumGroupInfo struct {
+	AlbumID     string
+	ArtistID    string
+	AlbumArtist string
+	Kind        string
+	Share       float64
+	Single      bool
+}
+
+// AlbumGroupInfoOf 按扫描口径计算一组曲目的共享字段（内部加载歌手别名表）。
+// 与 assignAlbumArtists 共用 albumGroupInfo，保证两条路径的公式不可能漂移。
+func AlbumGroupInfoOf(items []Obj) AlbumGroupInfo {
+	return albumGroupInfo(items, loadArtistAliasMap())
+}
+
+// albumGroupInfo 用已加载的别名表计算整组共享字段（扫描与标签编辑重算共用）。
+func albumGroupInfo(items []Obj, aliases map[string]string) AlbumGroupInfo {
+	if len(items) == 0 {
+		return AlbumGroupInfo{}
+	}
+	a := AlbumArtistOf(items, aliases)
+	albumName := core.Str(items[0]["album_name"])
+	hasAlbumArtistTag := false
+	for _, t := range items {
+		if strings.TrimSpace(core.Str(t["album_artist_tag"])) != "" {
+			hasAlbumArtistTag = true
+			break
+		}
+	}
+	return AlbumGroupInfo{
+		AlbumID:     shortHash(groupKey(a.Key) + "|" + groupKey(albumName)),
+		ArtistID:    shortHash(groupKey(a.Key)),
+		AlbumArtist: a.Main,
+		Kind:        a.Kind,
+		Share:       a.Share,
 		// 没有专辑艺术家标签的单轨目录按「单曲」处理，前端单独挂在歌手下面。
-		single := len(items) == 1 && !hasAlbumArtistTag
-		for _, t := range items {
-			t["artist_id"] = aid
-			t["album_id"] = alb
-			t["album_artist"] = a.Main
-			t["album_artist_kind"] = a.Kind
-			t["album_artist_share"] = a.Share
-			t["is_single"] = single
-		}
+		Single: len(items) == 1 && !hasAlbumArtistTag,
 	}
 }
