@@ -217,9 +217,3 @@ func replaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj), allowCorrup
 	dataVersion.Add(1)
 	return nil
 }
-
-// ReplaceDB 在锁内落盘并替换当前曲库，避免调用方直接触碰 currentDB/dbMu。
-// 与 ReplaceDBWithMerge 一样遵守损坏保护；显式全扫恢复使用专用入口。
-func ReplaceDB(db core.Obj) error {
-	return ReplaceDBWithMerge(db, nil)
-}

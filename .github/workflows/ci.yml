@@ -21,6 +21,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
 
+    env:
+      # proxy.golang.org 在部分网络（IPv6 不通）下拉包超时，goproxy.cn 兜底；
+      # 已缓存的模块不受影响，direct 兜住私有/被代理漏掉的路径。
+      GOPROXY: https://goproxy.cn,direct
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,7 +37,7 @@ jobs:
           cache: true
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

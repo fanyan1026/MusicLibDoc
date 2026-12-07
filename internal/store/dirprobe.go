@@ -1,0 +1,241 @@
+package store
+
+// 目录写权限自检：run-as package 降权部署下，管理员很容易漏勾某个目录/子目录
+// 的 ACL——扫描（读）正常、写歌词/封面时才批量失败，且错误是泛化的
+// permission denied，不知道是哪个目录、哪一层权限不够。
+//
+// 设计要点（避免副作用）：
+//   - 只在「启动」和「music_dirs 配置变化」时后台探测，结果缓存在内存；
+//     /api/dirprobe 只读缓存，前端轮询路径（/api/health、/api/library）绝不写盘，
+//     不破坏 2.3.04 起的降频/防唤醒设计。
+//   - 探测 = CreateTemp + Remove，每个目录 2 次块层 IO；每个音乐根最多探测
+//     dirProbeMaxDirs 个目录，超大库不会一次写几千个临时文件。
+//   - 探测结果只代表「目录能建/删新文件」，不代表目录里每个已有文件都可写
+//     （写已存在文件看文件本身的 ACL，POSIX/Windows 都如此）；UI 需注明。
+//   - 临时文件删除失败只记日志，文件名带固定前缀 .mld-write-test- 便于识别清理。
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+const (
+	dirProbeFilePrefix = ".mld-write-test-"
+	// 每个音乐根最多探测的目录数（含根本身）。子目录超过这个数就标记 truncated，
+	// 提示管理员用「重新探测」或人工检查剩余目录。
+	dirProbeMaxDirs     = 500
+	dirProbeMaxFailList = 8
+)
+
+// DirProbe 是单个音乐根的探测结果。
+type DirProbe struct {
+	Dir       string   `json:"dir"`       // 音乐根的绝对路径
+	Readable  bool     `json:"readable"`  // 能否列出目录内容（扫描需要）
+	Writable  bool     `json:"writable"`  // 根目录能否建/删临时文件
+	SubTotal  int      `json:"sub_total"` // 发现的子目录数（不含根）；截断时为下界（≥），非精确总数
+	Checked   int      `json:"checked"`   // 实际写探测过的目录数（含根）
+	Truncated bool     `json:"truncated"` // 子目录超过上限，未全部探测/计数
+	Failed    []string `json:"failed"`    // 前 N 个不可写的目录绝对路径（含根，若根不可写）
+	At        string   `json:"at"`        // 探测完成时间
+}
+
+var (
+	dirProbeMu      sync.Mutex
+	dirProbeResults []DirProbe
+	dirProbeBusy    sync.Mutex
+	dirProbeRunning atomic.Bool
+	dirProbeAt      time.Time
+)
+
+// AutoProbeEnabled 控制自动重探（保存配置触发的那轮）是否生效。生产入口
+// main.go 置位；测试不置位——测试用 t.TempDir 做 music_dirs 再调 SaveConfig，
+// 后台探测 goroutine 会往里建临时文件，与 TempDir 清理 RemoveAll 打架
+// （Linux/CI 偶发 "directory is not empty"）。手动 /api/dirprobe/refresh 不受此开关影响。
+var AutoProbeEnabled atomic.Bool
+
+// AutoProbeGuard 由上层（main.go）注入：返回 false 表示现在不适合探测
+// （如扫描 / 修复任务正在写音乐目录，避免叠加 IO / 撞目录）。nil 表示不设限。
+var AutoProbeGuard func() bool
+
+// probeDirWritable 在 dir 里建一个临时文件再删掉，报告该目录是否可写。
+func probeDirWritable(dir string) bool {
+	f, err := os.CreateTemp(dir, dirProbeFilePrefix+"*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	f.Close()
+	// 删除失败只留日志级痕迹：前缀固定，sweepStaleTxFiles 类清理可识别。
+	if err := os.Remove(name); err != nil {
+		logf("WARN", "写权限探测临时文件删除失败（可手工清理）: "+name+" "+err.Error())
+	}
+	return true
+}
+
+// probeOneRoot 探测一个音乐根：根 + 前 dirProbeMaxDirs-1 个子目录。
+func probeOneRoot(root string, excludes map[string]bool) DirProbe {
+	p := DirProbe{Dir: root}
+	// 可读性：能列出目录内容（扫描的最基本前提）。ReadDir 失败后面也无从谈起。
+	if _, err := os.ReadDir(root); err != nil {
+		p.Failed = append(p.Failed, root)
+		p.At = time.Now().Format("2006-01-02 15:04:05")
+		return p
+	}
+	p.Readable = true
+	p.Writable = probeDirWritable(root)
+	p.Checked = 1
+	if !p.Writable {
+		p.Failed = append(p.Failed, root)
+	}
+	// WalkDir 保证字典序，失败列表稳定可复现；跳过排除目录和探测临时文件。
+	// 子目录收集满即 fs.SkipAll 提前结束遍历：超大库（几十万目录）不用把
+	// readdir 走完，减少一次全树只读 IO。代价是 SubTotal 停止在计数到的那一刻，
+	// 变成下界而非精确总数——Truncated 已置位，UI 按「≥N」展示。
+	var children []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || path == root {
+			return nil
+		}
+		if excludes[path] || excludes[filepath.Clean(path)+string(os.PathSeparator)] {
+			return fs.SkipDir
+		}
+		if len(children) >= dirProbeMaxDirs-1 {
+			return fs.SkipAll
+		}
+		children = append(children, path)
+		p.SubTotal++
+		return nil
+	})
+	if len(children) >= dirProbeMaxDirs-1 {
+		p.Truncated = true
+	}
+	for _, path := range children {
+		if probeDirWritable(path) {
+			continue
+		}
+		if len(p.Failed) < dirProbeMaxFailList {
+			p.Failed = append(p.Failed, path)
+		}
+	}
+	p.Checked += len(children)
+	p.At = time.Now().Format("2006-01-02 15:04:05")
+	return p
+}
+
+// runDirProbes 同步探测所有音乐根。调用方负责放到 goroutine 里。
+func runDirProbes(cfg Obj) {
+	dirs := MusicDirs(cfg)
+	if len(dirs) == 0 {
+		dirProbeMu.Lock()
+		dirProbeResults = nil
+		dirProbeAt = time.Now()
+		dirProbeMu.Unlock()
+		return
+	}
+	excludes := ExcludeDirs(cfg)
+	out := make([]DirProbe, 0, len(dirs))
+	for _, d := range dirs {
+		out = append(out, probeOneRoot(d, excludes))
+	}
+	dirProbeMu.Lock()
+	dirProbeResults = out
+	dirProbeAt = time.Now()
+	dirProbeMu.Unlock()
+	total := 0
+	for _, p := range out {
+		total += p.Checked
+	}
+	logf("INFO", "目录写权限自检完成，共探测 "+strconv.Itoa(total)+" 个目录")
+}
+
+// ProbeMusicDirs 在后台探测音乐目录写权限（启动 / 配置变化 / 手动刷新共用）。
+// 已有一轮在跑时不重复起；DirProbeRunning 让调用方（API/前端）能区分
+// 「新起了一轮」和「已被拒绝（探测进行中）」。
+func ProbeMusicDirs() {
+	if !dirProbeBusy.TryLock() {
+		return
+	}
+	defer dirProbeBusy.Unlock()
+	dirProbeRunning.Store(true)
+	defer dirProbeRunning.Store(false)
+	runDirProbes(LoadConfig())
+}
+
+// ProbeMusicDirsOnce 手动刷新入口：原子地「抢锁 + 起后台探测」，抢到才算
+// started。返回 false 表示已有一轮在跑（本轮被拒绝），API 据此返回准确的
+// already_running，消除先查询后启动之间的 TOCTOU 窗口。
+func ProbeMusicDirsOnce() bool {
+	if !dirProbeBusy.TryLock() {
+		return false
+	}
+	dirProbeRunning.Store(true)
+	go func() {
+		defer dirProbeBusy.Unlock()
+		defer dirProbeRunning.Store(false)
+		runDirProbes(LoadConfig())
+	}()
+	return true
+}
+
+// DirProbeRunning 报告当前是否有一轮探测正在进行。
+func DirProbeRunning() bool {
+	return dirProbeRunning.Load()
+}
+
+// maybeReprobeMusicDirs 自动重探的统一入口：开关 + 上层安全判断都过了才起。
+// 关掉（开关未置位 / guard 拒绝）时本轮不探，管理员可手动「重新探测」补。
+func maybeReprobeMusicDirs() {
+	if !AutoProbeEnabled.Load() {
+		return
+	}
+	if AutoProbeGuard != nil && !AutoProbeGuard() {
+		return
+	}
+	go ProbeMusicDirs()
+}
+
+// DirProbeResults 返回缓存的上次探测结果（克隆）；从未探测过时为空。
+func DirProbeResults() []DirProbe {
+	dirProbeMu.Lock()
+	defer dirProbeMu.Unlock()
+	if dirProbeResults == nil {
+		return nil
+	}
+	out := make([]DirProbe, len(dirProbeResults))
+	copy(out, dirProbeResults)
+	return out
+}
+
+// DirProbeAt 返回上次探测完成时间；零值表示还没探测过。
+func DirProbeAt() time.Time {
+	dirProbeMu.Lock()
+	defer dirProbeMu.Unlock()
+	return dirProbeAt
+}
+
+// musicDirsSignature 计算音乐目录 + 排除目录的稳定签名，用于判断配置是否变了。
+// 排除集合排序后拼接，同集合不同顺序签名一致。
+func musicDirsSignature(cfg Obj) string {
+	sig := ""
+	for _, d := range MusicDirs(cfg) {
+		sig += core.Str(d) + "\x00"
+	}
+	sig += "|excl:"
+	keys := make([]string, 0, 8)
+	for k := range ExcludeDirs(cfg) {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		sig += k + "\x00"
+	}
+	return sig
+}

@@ -11,14 +11,6 @@ import (
 
 var AutoScrapeBusy atomic.Bool
 
-// AutoScrapeEnabled 报告「自动刮削」总开关是否开启。定时/实时监控路径据此
-// 决定是否自动调度；手动「立即检查」是人工补漏入口，不受该开关限制。
-func AutoScrapeEnabled() bool {
-	cfg := store.LoadConfig()
-	a, _ := cfg["auto_scrape"].(core.Obj)
-	return a != nil && core.Truthy(a["enabled"])
-}
-
 // RunAutoScrapeCycle 由「立即检查新增/变更」按钮触发，做一次全库增量扫描 +
 // 刮削。常驻定时器已移除：日常变化由实时监控（fsnotify）事件驱动，事件
 // 漏掉时（远程挂载/网盘无 inotify、队列溢出）由用户点此按钮人工补漏。

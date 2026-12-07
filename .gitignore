@@ -9,6 +9,7 @@
 *.fpk
 *.tar.gz
 *.zip
+/SHA256SUMS.txt
 
 # Local runtime data
 /data/

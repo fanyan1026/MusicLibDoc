@@ -4,58 +4,12 @@ package main
 // main 包保持旧函数名的兼容包装，实际实现在 internal/provider。
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
-
-type searchDiag = provider.SearchDiag
-type neteaseArtist = provider.NeteaseArtist
-
-const (
-	qqMusicu     = provider.QQMusicu
-	qqSingleSong = provider.QQSingleSong
-	qqSmartbox   = provider.QQSmartbox
-)
-
-func neteaseArtistLookup(cfg Obj, name string) (*neteaseArtist, error) {
-	return provider.NeteaseArtistLookup(cfg, name)
-}
-
-func neteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*neteaseArtist, error) {
-	return provider.NeteaseArtistLookupCtx(ctx, cfg, name)
-}
-
-func platformAlbumCoverURL(cfg Obj, meta Obj) string {
-	return provider.PlatformAlbumCoverURL(cfg, meta)
-}
-
-func neteaseCoverURL(cfg Obj, albumID string) string {
-	return provider.NeteaseCoverURL(cfg, albumID)
-}
-
-func qqCoverURL(cfg Obj, albumMid string) string {
-	return provider.QqCoverURL(cfg, albumMid)
-}
-
-func fetchCoverImage(cfg Obj, u string) []byte {
-	return provider.FetchCoverImage(cfg, u)
-}
-
-func looksLikeImage(b []byte) bool {
-	return provider.LooksLikeImage(b)
-}
-
-func diagErr(cfg Obj, src string, err error) {
-	provider.DiagErr(cfg, src, err)
-}
-
-func diagList(cfg Obj) []interface{} {
-	return provider.DiagList(cfg)
-}
 
 func providerTransport(preferIPv4 bool, proxy *url.URL) *http.Transport {
 	return provider.ProviderTransport(preferIPv4, proxy)
@@ -65,80 +19,12 @@ func providerClient(cfg Obj) *http.Client {
 	return provider.ProviderClient(cfg)
 }
 
-func httpGet(cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
-	return provider.HttpGet(cfg, href, headers, cookie)
-}
-
-func httpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
-	return provider.HttpGetCtx(ctx, cfg, href, headers, cookie)
-}
-
-func getFirstOK(cfg Obj, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
-	return provider.GetFirstOK(cfg, hosts, headers, cookie)
-}
-
-func providerOn(cfg Obj, name string) bool {
-	return provider.ProviderOn(cfg, name)
-}
-
-func providerCookie(cfg Obj, name string) string {
-	return provider.ProviderCookie(cfg, name)
-}
-
-func neteaseHeaders() map[string]string {
-	return provider.NeteaseHeaders()
-}
-
-func qqHeaders() map[string]string {
-	return provider.QqHeaders()
-}
-
-func neteaseURLs(path string) []string {
-	return provider.NeteaseURLs(path)
-}
-
-func lrclibUA(cfg Obj) string {
-	return provider.LrclibUA(cfg)
-}
-
-func lrclibItem(it map[string]interface{}) Candidate {
-	return provider.LrclibItem(it)
-}
-
-func lrclibDuration(track Obj) string {
-	return provider.LrclibDuration(track)
-}
-
-func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
-	return provider.SearchLRCLIB(cfg, track, limit)
-}
-
-func parseNeteaseSongs(body []byte) []map[string]interface{} {
-	return provider.ParseNeteaseSongs(body)
-}
-
-func neteaseQuery(cfg Obj, q string, n int) []map[string]interface{} {
-	return provider.NeteaseQuery(cfg, q, n)
-}
-
-func searchNetease(cfg Obj, track Obj, limit int) []Candidate {
-	return provider.SearchNetease(cfg, track, limit)
-}
-
 func mergeTranslation(lyric string, trans string) string {
 	return provider.MergeTranslation(lyric, trans)
 }
 
-func neteaseLyric(cfg Obj, songID string) string {
-	return provider.NeteaseLyric(cfg, songID)
-}
-
 func qqLoginUinFromCookie(ck string) string {
 	return provider.QqLoginUinFromCookie(ck)
-}
-
-func qqLoginUin(cfg Obj) string {
-	return provider.QqLoginUin(cfg)
 }
 
 func neteaseCookieHealth(cfg Obj, cookie string) (string, string) {
@@ -153,56 +39,8 @@ func qqCookieHealth(cfg Obj, cookie string) (string, string) {
 	return provider.QqCookieHealth(cfg, cookie)
 }
 
-func qqBaseQuery(cfg Obj, key string) url.Values {
-	return provider.QqBaseQuery(cfg, key)
-}
-
-func qqSmartboxItems(cfg Obj, key string, limit int) []Candidate {
-	return provider.QqSmartboxItems(cfg, key, limit)
-}
-
-func qqLegacySearch(cfg Obj, track Obj, limit int) []Candidate {
-	return provider.QqLegacySearch(cfg, track, limit)
-}
-
-func searchQQ(cfg Obj, track Obj, limit int) []Candidate {
-	return provider.SearchQQ(cfg, track, limit)
-}
-
-func qqLyric(cfg Obj, songmid string) string {
-	return provider.QqLyric(cfg, songmid)
-}
-
-func decodeMaybeBase64(s string) string {
-	return provider.DecodeMaybeBase64(s)
-}
-
-func postJSON(cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
-	return provider.PostJSON(cfg, href, body, headers, cookie)
-}
-
-func postJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
-	return provider.PostJSONCtx(ctx, cfg, href, body, headers, cookie)
-}
-
-func searchAll(track Obj, cfg Obj, limitPer int) []Candidate {
-	return provider.SearchAll(track, cfg, limitPer)
-}
-
-func sortCandidates(list []Candidate) {
-	provider.SortCandidates(list)
-}
-
 func ensureLyric(cfg Obj, c *Candidate) string {
 	return provider.EnsureLyric(cfg, c)
-}
-
-func chooseLyric(track Obj, cfg Obj) *Candidate {
-	return provider.ChooseLyric(track, cfg)
-}
-
-func pickBestLyric(track Obj, cfg Obj) (*Candidate, error) {
-	return provider.PickBestLyric(track, cfg)
 }
 
 func init() { provider.ArtistNormKey = scan.ArtistNormKey }

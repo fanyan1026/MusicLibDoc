@@ -742,6 +742,8 @@ var postOnlyAPIs = map[string]bool{
 	"/api/track/flag-batch":       true,
 	"/api/album/download/preview": true,
 	"/api/album/meta/edit":        true,
+	"/api/tracks/tags/edit":       true,
+	"/api/album/unmatch":          true,
 	"/api/album/name":             true,
 	"/api/albums/resolve":         true,
 	"/api/job/retry":              true,

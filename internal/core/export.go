@@ -29,14 +29,6 @@ func DetectEncoding(raw []byte) LrcInfo {
 	return detectEncoding(raw)
 }
 
-func TextQuality(s string) int {
-	return textQuality(s)
-}
-
-func TextProblems(text string) (bad, private int, hint bool) {
-	return textProblems(text)
-}
-
 func NormalizeText(text string) string {
 	return normalizeText(text)
 }
@@ -53,34 +45,6 @@ func FmtTime(sec float64) string {
 	return fmtTime(sec)
 }
 
-func HasCJK(s string) bool {
-	return hasCJK(s)
-}
-
-func HasLatinWord(s string) bool {
-	return hasLatinWord(s)
-}
-
-func EnLine(s string) bool {
-	return enLine(s)
-}
-
-func ZhLine(s string) bool {
-	return zhLine(s)
-}
-
-func CjkOnly(s string) bool {
-	return cjkOnly(s)
-}
-
-func LatinOnly(s string) bool {
-	return latinOnly(s)
-}
-
-func CheckTimeline(p Parsed, duration float64) (string, []string) {
-	return checkTimeline(p, duration)
-}
-
 func MaxInt(a int, b int) int {
 	return maxInt(a, b)
 }
@@ -93,40 +57,12 @@ func IsCreditLine(text string) bool {
 	return isCreditLine(text)
 }
 
-func IsMeaningfulLatin(text string) bool {
-	return isMeaningfulLatin(text)
-}
-
-func InlineRatioOk(latin string, cjk string) bool {
-	return inlineRatioOk(latin, cjk)
-}
-
-func TidyPair(latin string, cjk string) (string, string, bool) {
-	return tidyPair(latin, cjk)
-}
-
-func SplitInlineBilingual(text string) (string, string, bool) {
-	return splitInlineBilingual(text)
-}
-
-func BilingualPairs(entries []Entry, gap float64) []pair {
-	return bilingualPairs(entries, gap)
-}
-
 func BilingualProblems(entries []Entry, gap float64) []pair {
 	return bilingualProblems(entries, gap)
 }
 
-func StandardizeBilingual(p Parsed, gap float64) (string, int) {
-	return standardizeBilingual(p, gap)
-}
-
 func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) {
 	return standardizeBilingualMode(p, gap, mode)
-}
-
-func RenderParsed(p Parsed) string {
-	return renderParsed(p)
 }
 
 func NormLine(text string) string {
@@ -137,20 +73,12 @@ func DuplicateLines(entries []Entry, tol float64) []Entry {
 	return duplicateLines(entries, tol)
 }
 
-func DedupeNearDups(entries []Entry, tol float64) []Entry {
-	return dedupeNearDups(entries, tol)
-}
-
 func SafeFilename(name string) string {
 	return safeFilename(name)
 }
 
 func NormKey(text string) string {
 	return normKey(text)
-}
-
-func NameKey(text string) string {
-	return nameKey(text)
 }
 
 func SameName(a string, b string) bool {
@@ -161,10 +89,6 @@ func CleanMeta(s string) string {
 	return cleanMeta(s)
 }
 
-func EnsureMeta(text string, title string, artist string) string {
-	return ensureMeta(text, title, artist)
-}
-
 func MetaMismatch(p Parsed, title string, artist string, albums ...string) []string {
 	return metaMismatch(p, title, artist, albums...)
 }
@@ -173,16 +97,8 @@ func Md5Hex(data []byte) string {
 	return md5Hex(data)
 }
 
-func DefaultLyricOptions() LyricWriteOptions {
-	return defaultLyricOptions()
-}
-
 func LyricOptionsFromReq(req Obj) LyricWriteOptions {
 	return lyricOptionsFromReq(req)
-}
-
-func NormalizeZhMode(v string) string {
-	return normalizeZhMode(v)
 }
 
 func NormalizeBiMode(v string) string {
@@ -191,10 +107,6 @@ func NormalizeBiMode(v string) string {
 
 func FinalizeLyricText(track Obj, text string, opt LyricWriteOptions) string {
 	return finalizeLyricText(track, text, opt)
-}
-
-func EnsureMetaFull(text string, title string, artist string, album string) string {
-	return ensureMetaFull(text, title, artist, album)
 }
 
 func BilingualModeLabel(v string) string {
@@ -217,20 +129,12 @@ func TimelineOK(q Quality) bool {
 	return timelineOK(q)
 }
 
-func SourcePrior(source string) float64 {
-	return sourcePrior(source)
-}
-
 func CombinedFinalScore(meta float64, quality float64, prior float64, consensus float64) float64 {
 	return combinedFinalScore(meta, quality, prior, consensus)
 }
 
 func CombinedScore(c Candidate, q Quality) float64 {
 	return combinedScore(c, q)
-}
-
-func CombinedReasons(c Candidate, q Quality) []string {
-	return combinedReasons(c, q)
 }
 
 func HeadKey(text string) string {
@@ -241,16 +145,8 @@ func EnrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriche
 	return enrichCandidates(track, cands, cfg, topN)
 }
 
-func NewSeqMatcher(a []string, b []string) *seqMatcher {
-	return newSeqMatcher(a, b)
-}
-
 func Runes(s string) []string {
 	return runes(s)
-}
-
-func PyRatio(a string, b string) float64 {
-	return pyRatio(a, b)
 }
 
 func PyBlocks(a []string, b []string) [][3]int {
@@ -261,20 +157,8 @@ func PSim(a string, b string) float64 {
 	return pSim(a, b)
 }
 
-func TitleParts(s string) (string, string) {
-	return titleParts(s)
-}
-
 func TitleSim(a string, b string) float64 {
 	return titleSim(a, b)
-}
-
-func SplitArtists(s string) []string {
-	return splitArtists(s)
-}
-
-func TrackFullTitle(t Obj) string {
-	return trackFullTitle(t)
 }
 
 func TitleVariants(t Obj) []string {
@@ -295,14 +179,6 @@ func MathRound1(v float64) float64 {
 
 func LoadZH() *zhDict {
 	return loadZH()
-}
-
-func ZhConvert(s string, locale string) string {
-	return zhConvert(s, locale)
-}
-
-func HasPrefix(prefix map[string]bool, runes []rune) bool {
-	return hasPrefix(prefix, runes)
 }
 
 func ToSimplified(s string) string {

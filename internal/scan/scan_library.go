@@ -129,6 +129,13 @@ func SameSig(a, b interface{}) bool {
 	return string(ja) == string(jb)
 }
 
+// TrackSig 是曲目签名的唯一构造入口。扫描阶段和单曲复检必须用同一套元素，
+// 否则 SameSig 因元素个数不同永远返回 false：复检过的曲目下次扫描会失去
+// reused 快路径，auto_try_sig 也会被误判为文件已变更而重置重试次数。
+func TrackSig(path string, lrcSig []interface{}, cfg Obj) []interface{} {
+	return []interface{}{AudioSig(path), lrcSig, RulesVer, core.NormalizeBiMode(core.Str(cfg["bi"]))}
+}
+
 type ScanResult struct {
 	Tracks  []Obj
 	Orphans []string
@@ -306,7 +313,7 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		} else {
 			lrcSig = LrcSigArrCached(lp, old)
 		}
-		sig := []interface{}{AudioSig(j.path), lrcSig, RulesVer, core.NormalizeBiMode(core.Str(cfg["bi"]))}
+		sig := TrackSig(j.path, lrcSig, cfg)
 		if !full && old != nil && core.Str(old["path"]) == j.path && core.Str(old["rules"]) == RulesVer {
 			if oldSig, ok := old["sig"]; ok && SameSig(oldSig, sig) {
 				rec := core.CloneObj(old)

@@ -100,7 +100,8 @@ func IsWatchablePath(path string, cfg core.Obj) (string, bool) {
 }
 
 // watchEventMask 只订阅对曲库有意义的事件。Chmod 也订阅：部分下载器写完
-// 只 chmod 不 rename，可据此判断文件已完成。
+// 只 chmod 不 rename，可据此判断文件已完成；纯 Chmod（== Chmod，无 Write）
+// 在事件循环里过滤，避免 Syncthing/ACL 工具的权限刷新触发空扫。
 const watchEventMask = fsnotify.Create | fsnotify.Write | fsnotify.Rename | fsnotify.Remove | fsnotify.Chmod
 
 // StartMusicWatcher 常驻监听所有音乐目录。配置变更（目录增删）时自动重建
@@ -304,6 +305,13 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 			if !ok {
 				flush() // watcher 意外关闭前先处理已聚合的变化，避免漏扫
 				return
+			}
+			// 纯 Chmod 事件直接过滤：Syncthing / ACL 工具会做纯权限刷新（不改
+			// 文件内容），放行会触发一轮只读到空变化的防抖扫描。注意用「等于」
+			// 而不是位与：Write|Chmod 组合（部分下载器写完只 chmod 落盘完成）
+			// 仍要处理，只有单独的 Chmod 才是噪音。
+			if ev.Op == fsnotify.Chmod {
+				continue
 			}
 			// 新目录出现/目录被重命名进库时补订阅，否则该目录内的后续文件
 			// 事件会丢失。Rename 也要处理：从库外/其它目录整体拖入一张专辑

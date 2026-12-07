@@ -449,114 +449,6 @@ func zhLine(s string) bool {
 func cjkOnly(s string) bool   { return hasCJK(s) && !hasLatinWord(s) }
 func latinOnly(s string) bool { return hasLatinWord(s) && !hasCJK(s) }
 
-func checkTimeline(p Parsed, duration float64) (string, []string) {
-	if !p.HasTimeline {
-		return "high", []string{"全文没有可识别的时间轴标签 [mm:ss.xx]"}
-	}
-	level := ""
-	var problems []string
-	starts := make([]float64, len(p.Entries))
-	for i, e := range p.Entries {
-		starts[i] = e.Start
-	}
-	for _, s := range starts {
-		if s < 0 {
-			problems = append(problems, "存在负数时间")
-			level = "high"
-			break
-		}
-	}
-	if p.FirstStart > 90 {
-		problems = append(problems, fmt.Sprintf("首行歌词出现于 %s，开头偏晚", fmtTime(p.FirstStart)))
-		if level == "" {
-			level = "mid"
-		}
-	}
-	counts := map[float64]int{}
-	for _, s := range starts {
-		counts[s]++
-	}
-	dup := 0
-	for _, v := range counts {
-		if v > 2 {
-			dup++
-		}
-	}
-	if dup > maxInt(3, len(starts)/10) {
-		problems = append(problems, fmt.Sprintf("时间戳重复过多（%d 处）", dup))
-		if level == "" {
-			level = "mid"
-		}
-	}
-	if duration > 0 {
-		over := 0
-		for _, e := range p.Entries {
-			if e.Start > duration+10 {
-				over++
-			}
-		}
-		if over > 0 {
-			ratio := float64(over) / float64(len(p.Entries))
-			if ratio < 0.6 {
-				problems = append(problems, fmt.Sprintf("有 %d 行时间戳超过音频时长（%.0fs）", over, duration))
-				level = "high"
-			} else {
-				problems = append(problems, fmt.Sprintf("整份歌词时间轴都超出音频时长（%.0fs），可能是时长信息不准或歌词版本不同", duration))
-				if level == "" {
-					level = "mid"
-				}
-			}
-		}
-		tailGap := duration - p.LastStart
-		gapLimit := 90.0
-		if p.FirstStart >= 25 {
-			gapLimit = 240
-		}
-		if tailGap > gapLimit && len(starts) > 10 {
-			problems = append(problems, fmt.Sprintf("最后一行歌词距音频结束还有 %.0fs，疑似时间轴错位", tailGap))
-			if level == "" {
-				level = "low"
-			}
-		}
-	}
-	var gaps []float64
-	for i := 0; i+1 < len(starts); i++ {
-		gaps = append(gaps, starts[i+1]-starts[i])
-	}
-	if len(gaps) > 0 && p.FirstStart < 25 {
-		big := 0
-		for _, g := range gaps {
-			if g > 40 {
-				big++
-			}
-		}
-		if big >= maxInt(2, len(gaps)/6) {
-			problems = append(problems, fmt.Sprintf("多处（%d 处）相邻歌词间隔超过 40 秒", big))
-			if level == "" {
-				level = "low"
-			}
-		}
-		same, run := 0, 1
-		for i := 1; i < len(starts); i++ {
-			if starts[i]-starts[i-1] <= 0.01 {
-				run++
-				if run == 3 {
-					same++
-				}
-			} else {
-				run = 1
-			}
-		}
-		if same > maxInt(2, len(gaps)/8) {
-			problems = append(problems, fmt.Sprintf("存在 %d 处相同时间戳的重复行", same))
-			if level == "" {
-				level = "low"
-			}
-		}
-	}
-	return level, problems
-}
-
 func maxInt(a, b int) int {
 	if a > b {
 		return a
@@ -854,15 +746,6 @@ func bilingualProblems(entries []Entry, gap float64) []pair {
 	return out
 }
 
-func standardizeBilingual(p Parsed, gap float64) (string, int) {
-	return standardizeBilingualMode(p, gap, "inter")
-}
-
-// standardizeBilingualMode 支持三种写盘形态：
-//
-//	inter：同一时间戳，英文一行、中文一行（兼容旧行为）
-//	merge：同一时间戳，英文 / 中文写在同一行
-//	std  ：不整理，由调用方保留原文
 func standardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) {
 	if normalizeBiMode(mode) == "std" {
 		return renderParsed(p), 0

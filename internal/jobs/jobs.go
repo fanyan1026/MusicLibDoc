@@ -48,6 +48,7 @@ type Job struct {
 	HoldsAutoSlot     atomic.Bool
 	HoldsScanSlot     atomic.Bool
 	HoldsDownloadSlot atomic.Bool
+	HoldsFixSlot      atomic.Bool
 	slotsReleased     atomic.Bool
 	// ctx / stop 让任务可以中断在途的歌词源 HTTP 请求；stop 在取消或结束时调用。
 	ctx  context.Context

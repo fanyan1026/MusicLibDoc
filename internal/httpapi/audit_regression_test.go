@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -98,12 +99,84 @@ func TestConfigForViewerStripsProxy(t *testing.T) {
 	}
 }
 
+func TestAlbumDirInside(t *testing.T) {
+	sep := string(filepath.Separator)
+	dir := filepath.Join(string(sep), "music", "Taylor Swift")
+	cases := []struct {
+		ad   string
+		want bool
+	}{
+		// 目录自身
+		{dir, true},
+		// 子目录
+		{filepath.Join(dir, "2021 - Red"), true},
+		// 更深层
+		{filepath.Join(dir, "CD1"), true},
+		// 前缀同名但不是子目录
+		{filepath.Join(string(sep), "music", "Taylor Swift 2"), false},
+		// 父目录
+		{filepath.Join(string(sep), "music"), false},
+		// 无关
+		{filepath.Join(string(sep), "other", "x"), false},
+	}
+	for _, c := range cases {
+		if got := albumDirInside(c.ad, dir); got != c.want {
+			t.Fatalf("albumDirInside(%q, %q)=%v，期望 %v", c.ad, dir, got, c.want)
+		}
+	}
+}
+
+func TestTracksTagsEditIsPostOnly(t *testing.T) {
+	if !postOnlyAPIs["/api/tracks/tags/edit"] {
+		t.Fatal("/api/tracks/tags/edit 必须限制为 POST，避免 GET 触发批量写标签")
+	}
+}
+
+func TestSelectTagEditTargetsRespectsSelectedIDsAndDirBoundary(t *testing.T) {
+	sep := string(filepath.Separator)
+	dir := filepath.Join(string(sep), "music", "albumA")
+	all := []core.Obj{
+		{"id": "t1", "album_dir": dir},                                             // 目录内，选中
+		{"id": "t2", "album_dir": filepath.Join(dir, "CD1")},                       // 子目录，选中
+		{"id": "t3", "album_dir": filepath.Join(string(sep), "music", "albumB")},   // 其它目录，即使 id 被伪造也不能写
+		{"id": "t4", "album_dir": filepath.Join(string(sep), "music", "albumA-2")}, // 前缀同名，边界外
+		{"id": "t5", "album_dir": ""},                                              // 无目录
+	}
+	idSet := map[string]bool{"t1": true, "t2": true, "t3": true, "t5": true} // t3 伪造混入
+	got := selectTagEditTargets(all, dir, idSet)
+	if len(got) != 2 {
+		t.Fatalf("勾选过滤后应有 2 首（t1/t2），实际 %d 首：%v", len(got), got)
+	}
+	for _, rec := range got {
+		id := core.Str(rec["id"])
+		if id != "t1" && id != "t2" {
+			t.Fatalf("越界曲目 %s 不应入选", id)
+		}
+	}
+	// 不传 ids：整目录（含子目录），仍受边界约束。
+	allDir := selectTagEditTargets(all, dir, nil)
+	if len(allDir) != 2 {
+		t.Fatalf("无 ids 应按整目录取 2 首，实际 %d 首", len(allDir))
+	}
+	// 只勾目录外的曲目：结果为空，后端应返回 404 而不是写盘。
+	none := selectTagEditTargets(all, dir, map[string]bool{"t3": true, "t4": true})
+	if len(none) != 0 {
+		t.Fatalf("只勾边界外曲目应无命中，实际 %d 首", len(none))
+	}
+}
+
 func TestAlbumMetaEditIsPostOnly(t *testing.T) {
 	if !postOnlyAPIs["/api/album/meta/edit"] {
 		t.Fatal("/api/album/meta/edit 必须限制为 POST，避免 GET 触发写标签")
 	}
 	if !postOnlyAPIs["/api/job/retry"] {
 		t.Fatal("失败重试必须限制为 POST")
+	}
+	// unmatch 会删曲库里的专辑映射（DeleteAlbumMeta），虽当前 GET 无 body 会
+	// 在缺 album_id 处 400，但必须纳入强制 POST，避免日后支持 query 参数后
+	// 变成顶层导航可触发的 CSRF 写操作。前端本就用 POST，不受影响。
+	if !postOnlyAPIs["/api/album/unmatch"] {
+		t.Fatal("/api/album/unmatch 必须限制为 POST，避免 GET 触发删除专辑映射")
 	}
 }
 

@@ -24,6 +24,11 @@ import (
 // Obj 沿用 core 的通用字典别名。
 type Obj = core.Obj
 
+// ErrNoChange 表示动作检查后确认「本来就是目标状态」，没有任何写入。
+// 调用方必须把它计入 skipped 而不是 applied，否则用户会看到
+// 「已处理 N 首」但文件一个字节都没动（预检/抬头已一致等场景）。
+var ErrNoChange = errors.New("无需修改")
+
 // WriteTextVerified 写回歌词文本，并做一次「写完读回来比对」的校验：
 // 不一致就自动还原成写入前的内容。校验通过后临时留底立即删除，不产生备份。
 // （音频标签写入本身已经是 staging + verify + rename，见 media.write_tags.go，
@@ -235,7 +240,7 @@ func ActAdoptLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 		return "", err
 	}
 	if core.AbsEqual(dest, guess) {
-		return "已是同名歌词，无需改名", nil
+		return "", ErrNoChange
 	}
 	if _, err := os.Stat(dest); err == nil {
 		return "", errors.New("目标文件已存在：" + filepath.Base(dest))
@@ -346,19 +351,17 @@ func ActFixLrcMeta(track Obj, issue Obj, dryRun bool) (string, error) {
 
 	final := map[string]string{}
 	var newHead []string
-	// 音频标签为空且歌词也无该抬头时，用显示值（文件名/目录兜底）补上。
-	// 否则 "无标签 + 歌词无抬头" 会走到 "保留原抬头（也是空）"，输出与原文一致，
-	// 返回 "无需修改" —— 任务记为成功，但歌词头一个都没补。
-	fallbackKey := map[string]string{"ti": "title", "ar": "artist", "al": "album"}
+	// 抬头只认真来源：音频标签（want，来自 tag_*）优先，其次保留歌词已有抬头。
+	// 三者都没有就留空、返回 ErrNoChange 计入 skipped —— 绝不用文件名/目录名猜。
+	// track["title"] 是 titleFromStem 从文件名猜的（IMG_1234、Track 01 都可能），
+	// track["album"]/["artist"] 无标签时是原始文件夹名，写进 LRC 抬头等于制造
+	// 错误元数据，而很多播放器把 LRC 抬头当权威信息。真正缺元数据的曲目应走
+	// 手动匹配 / 下载歌词流程拿到平台数据，而不是往歌词里塞一个猜出来的值。
 	for _, k := range []string{"ti", "ar", "al"} {
 		v := want[k]
 		if v == "" {
 			// 音频标签为空时保留原有抬头，不拿空值把已有信息删掉。
 			v = existing[k]
-		}
-		if v == "" {
-			// 歌词本来就没有这个抬头：用显示值兜底，避免空转。
-			v = strings.TrimSpace(core.Str(track[fallbackKey[k]]))
 		}
 		// LRC 抬头是方括号字段，标签里的 ] 或换行会截断/注入新行。
 		v = strings.TrimSpace(core.CleanMeta(v))
@@ -369,12 +372,13 @@ func ActFixLrcMeta(track Obj, issue Obj, dryRun bool) (string, error) {
 	}
 	out := strings.TrimSpace(strings.Join(append(append(headLines, newHead...), body...), "\n")) + "\n"
 	if strings.TrimSpace(out) == strings.TrimSpace(text) {
-		return "LRC 抬头已与音频元数据一致，无需修改", nil
+		return "", ErrNoChange
 	}
-	if !dryRun {
-		if err := WriteTextLocked(p, out); err != nil {
-			return "", err
-		}
+	if dryRun {
+		return fmt.Sprintf("预检：将同步 LRC 抬头：ti=%s ar=%s al=%s（未写入）", final["ti"], final["ar"], final["al"]), nil
+	}
+	if err := WriteTextLocked(p, out); err != nil {
+		return "", err
 	}
 	return fmt.Sprintf("已同步 LRC 抬头：ti=%s ar=%s al=%s", final["ti"], final["ar"], final["al"]), nil
 }
@@ -512,7 +516,7 @@ func ActFixTags(track Obj, issue Obj, dryRun bool) (string, error) {
 		return fmt.Sprintf("预检：将按平台真实标签把 %s「%s」→「%s」", field, cur, expected), nil
 	}
 	if cur == expected {
-		return "标签已是平台真实值「" + expected + "」，无需修改", nil
+		return "", ErrNoChange
 	}
 	updates := map[string]string{field: expected}
 	if err := media.WriteAudioTags(core.Str(track["path"]), updates, nil, false); err != nil {
@@ -610,6 +614,17 @@ func RunActionWithOptions(track Obj, action string, issue Obj, dryRun bool, opt 
 	if issue == nil {
 		issue = Obj{}
 	}
+	msg, err := runAction(track, action, issue, dryRun, opt)
+	// 预检模式下，动作返回的文案可能仍写成"已同步/已改名"，让用户误以为文件已改动。
+	// 统一标注未写入；已经自带"预检"字样的动作不重复加。ErrNoChange 原样透传，
+	// 由调用方计入 skipped。
+	if dryRun && err == nil && msg != "" && !strings.Contains(msg, "预检") {
+		msg = "预检（未写入）：" + msg
+	}
+	return msg, err
+}
+
+func runAction(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions) (string, error) {
 	switch action {
 	case "convert_encoding":
 		return ActConvertEncoding(track, issue, dryRun)

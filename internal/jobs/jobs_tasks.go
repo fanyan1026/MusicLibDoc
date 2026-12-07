@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -296,6 +297,13 @@ var AutoJobBusy atomic.Bool
 // 扫描/全自动，不会阻塞队列中其他类型的任务。
 var DownloadJobBusy atomic.Bool
 
+// FixJobBusy 保证同一时刻只有一个修复任务。文件级 LockPath 只保证同一物理
+// 路径串行：重命名音频会改路径，锁键随之变化，锁不住两个修复之间的「计划
+// 过期」竞态（对旧路径写失败 / 写到改名前的文件）；且并发修复的进度、统计、
+// 日志互相穿插覆盖（见 jobs_retry.go 的说明）。修复是人工触发的低频写盘
+// 操作，串行化只损失几乎用不到的并行吞吐，换来确定的执行语义与一半的 IO 峰值。
+var FixJobBusy atomic.Bool
+
 func StartScan(prevDB core.Obj, full bool, title string, bi string) *Job {
 	_ = prevDB
 	if !ScanJobBusy.CompareAndSwap(false, true) {
@@ -478,7 +486,13 @@ func StartScan(prevDB core.Obj, full bool, title string, bi string) *Job {
 }
 
 func StartFix(req core.Obj, title string) *Job {
+	// 修复槽位：CAS 抢占，抢不到直接返回 nil（调用方按 409 提示）。
+	// 槽位归属在 NewJob 暴露指针之前写好，排队期间被取消也能正确释放。
+	if !FixJobBusy.CompareAndSwap(false, true) {
+		return nil
+	}
 	j := NewJob(core.OrDefault(title, "修复歌词"), "fix")
+	j.HoldsFixSlot.Store(true)
 	j.Request = core.CloneObj(req)
 	ids := parseStringList(req["ids"])
 	hadIDs := req["ids"] != nil
@@ -498,6 +512,15 @@ func StartFix(req core.Obj, title string) *Job {
 		force = true
 	}
 	return Default.Submit(j, func(j *Job) {
+		// 槽位释放幂等：正常结束由 defer 释放；排队时被取消走 ReleaseQueuedSlots。
+		// 两处都经 j.slotsReleased CAS 保证只放一次，不会清掉下一个修复抢到的槽位。
+		var slotReleased atomic.Bool
+		releaseSlot := func() {
+			if slotReleased.CompareAndSwap(false, true) {
+				j.ReleaseQueuedSlots()
+			}
+		}
+		defer releaseSlot()
 		targets := ids
 		if len(targets) == 0 && !hadIDs && (len(actions) > 0 || len(forceActions) > 0) {
 			// 指定动作但没给曲目 ID 时，旧逻辑会把它当成“全库执行”。
@@ -624,6 +647,14 @@ func StartFix(req core.Obj, title string) *Job {
 					isReq["overwrite"] = true
 				}
 				msg, err := fix.RunActionWithOptions(rec, a, isReq, dryRun, lyricOpt)
+				if errors.Is(err, fix.ErrNoChange) {
+					// 动作检查后确认本来就是目标状态，没有写入任何东西。
+					// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
+					j.Logf("info", fmt.Sprintf("%s · %s：无需修改，已跳过", core.Str(rec["name"]), fix.ActionLabels[a]))
+					skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "无需修改"})
+					done[a] = "skip"
+					continue
+				}
 				if err != nil {
 					if dryRun {
 						j.Logf("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()))
@@ -2099,7 +2130,7 @@ func StartQuickFix(req core.Obj) *Job {
 		j := NewJob("批量修复", "fix")
 		return Default.Submit(j, func(j *Job) {
 			j.SetStatus("error")
-			j.Logf("error", "所选问题类型没有对应的自动修复动作，已拒绝全库修复")
+			j.Logf("error", "所选问题没有本地自动修复动作（如缺歌词/无时间轴需走「下载歌词」），未执行修复；不会回退到全库")
 		})
 	}
 	if _, ok := req["dry_run"]; ok {

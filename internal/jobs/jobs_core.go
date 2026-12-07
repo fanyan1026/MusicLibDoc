@@ -163,6 +163,9 @@ func (j *Job) ReleaseQueuedSlots() {
 	if j.HoldsDownloadSlot.Load() {
 		DownloadJobBusy.Store(false)
 	}
+	if j.HoldsFixSlot.Load() {
+		FixJobBusy.Store(false)
+	}
 }
 
 // claimRunning 在任务自己的锁内完成「检查是否已取消 + 置为 running」，

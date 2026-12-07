@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"io"
 	"os"
@@ -118,6 +119,17 @@ func main() {
 	// 写入事务的留底文件正常秒级就删掉；进程被杀才会留下 .mltx- 残骸。
 	// 启动后在后台扫一遍，只删超过 1 小时的，不会碰正在写的那份。
 	go sweepStaleTxFiles()
+	// 目录写权限自检：降权部署漏勾 ACL 时，写歌词会批量失败且报错泛化。
+	// 启动后在后台探测一次（临时文件建/删），结果缓存供设置页一眼看清；
+	// 只在启动和配置变化时跑，不进任何轮询路径，不产生持续磁盘写。
+	// 保存配置触发的自动重探受 AutoProbeEnabled 开关控制，并注入 guard：
+	// 扫描/修复/全自动/下载任务正在写音乐目录时推迟探测，避免叠加 IO 与撞目录。
+	store.AutoProbeEnabled.Store(true)
+	store.AutoProbeGuard = func() bool {
+		return !jobs.ScanJobBusy.Load() && !jobs.FixJobBusy.Load() &&
+			!jobs.AutoJobBusy.Load() && !jobs.DownloadJobBusy.Load()
+	}
+	go store.ProbeMusicDirs()
 	startServers(resolvePort(*port), resolveBind(*bind), *socketPath)
 }
 

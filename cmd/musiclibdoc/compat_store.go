@@ -4,13 +4,9 @@ package main
 // main 包保持旧函数名的兼容包装，实际实现在 internal/store。
 
 import (
-	"os"
-
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
-
-var audioExt = store.AudioExt
 
 func initPaths() {
 	store.InitPaths()
@@ -18,10 +14,6 @@ func initPaths() {
 
 func logf(level string, msg string) {
 	store.Logf(level, msg)
-}
-
-func defaultConfig() Obj {
-	return store.DefaultConfig()
 }
 
 func mergeObj(base Obj, over Obj) Obj {
@@ -40,76 +32,20 @@ func loadConfig() Obj {
 	return store.LoadConfig()
 }
 
-func atomicWrite(path string, data string) error {
-	return store.AtomicWrite(path, data)
-}
-
-func atomicWriteMode(path string, data string, mode os.FileMode) error {
-	return store.AtomicWriteMode(path, data, mode)
-}
-
 func saveConfig(cfg Obj) error {
 	return store.SaveConfig(cfg)
-}
-
-func loadDB() Obj {
-	return store.LoadDB()
-}
-
-func saveDBUnlocked(db Obj) error {
-	return store.SaveDBUnlocked(db)
-}
-
-func saveDB(db Obj) error {
-	return store.SaveDB(db)
 }
 
 func dbTracks(db Obj) Obj {
 	return store.DbTracks(db)
 }
 
-func cfgBool(cfg Obj, key string) bool {
-	return store.CfgBool(cfg, key)
-}
-
 func cfgStr(cfg Obj, key string) string {
 	return store.CfgStr(cfg, key)
 }
 
-func cfgInt(cfg Obj, key string) int {
-	return store.CfgInt(cfg, key)
-}
-
 func musicDirs(cfg Obj) []string {
 	return store.MusicDirs(cfg)
-}
-
-func excludeDirs(cfg Obj) map[string]bool {
-	return store.ExcludeDirs(cfg)
-}
-
-func authOf(cfg Obj) (string, bool) {
-	return store.AuthOf(cfg)
-}
-
-func hashPassword(pw string) string {
-	return store.HashPassword(pw)
-}
-
-func verifyPassword(stored string, pw string) bool {
-	return store.VerifyPassword(stored, pw)
-}
-
-func passwordOK(cfg Obj, pw string) bool {
-	return store.PasswordOK(cfg, pw)
-}
-
-func setupCodePath() string {
-	return store.SetupCodePath()
-}
-
-func ensureSetupCode() {
-	store.EnsureSetupCode()
 }
 
 func clearSetupCode(cfg Obj) {
@@ -125,19 +61,8 @@ func lockPath(path string) func() {
 	return store.LockPath(path)
 }
 
-func loadDBShared() core.Obj {
-	return store.LoadDBShared()
-}
-
-func dbRead(fn func(db core.Obj)) {
-	store.DbRead(fn)
-}
-
 func dbWrite(fn func(db core.Obj)) error {
 	return store.DbWrite(fn)
 }
 
 // updateTracks 只改 tracks 表，避免逐首保存时反复深拷贝整库。
-func updateTracks(fn func(tracks core.Obj)) error {
-	return store.UpdateTracks(fn)
-}

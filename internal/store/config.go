@@ -743,12 +743,33 @@ func saveConfig(cfg Obj) error {
 	if err := os.MkdirAll(filepath.Dir(configFile), 0o750); err != nil {
 		return err
 	}
+	// 目录写权限自检按 music_dirs 变化触发：先取旧配置的目录签名，写成功后
+	// 对比，变了才在后台补一轮探测（没变就不产生任何额外磁盘 IO）。
+	prevSig := musicDirsSignature(cachedConfigOrLoad())
 	if err := atomicWriteMode(configFile, string(b), 0o600); err != nil {
 		return err
 	}
 	// 写成功就把缓存作废，下一次 LoadConfig 直接读到新内容。
 	resetConfigCache()
+	maybeReprobeMusicDirsBySig(prevSig, cfg)
 	return nil
+}
+
+// cachedConfigOrLoad 取当前配置（优先缓存，未命中落盘读一次）；仅用于
+// saveConfig 前后的目录签名对比，保存是低频操作，多一次读取可忽略。
+func cachedConfigOrLoad() Obj {
+	if cfg, ok := cachedConfig(); ok {
+		return cfg
+	}
+	return loadConfig()
+}
+
+// maybeReprobeMusicDirsBySig 上一轮签名与本次不同时后台重探测。
+func maybeReprobeMusicDirsBySig(prevSig string, cfg Obj) {
+	if prevSig == musicDirsSignature(cfg) {
+		return
+	}
+	maybeReprobeMusicDirs()
 }
 
 // dbCorrupt 表示 tracks.json 读取/解析失败。此时内存里是空库，必须禁止
@@ -757,9 +778,6 @@ var dbCorrupt atomic.Bool
 
 // DBCorrupt 供上层判断曲库是否处于损坏保护状态。
 func DBCorrupt() bool { return dbCorrupt.Load() }
-
-// ClearDBCorrupt 由用户显式触发完整重扫后调用，解除写保护。
-func ClearDBCorrupt() { dbCorrupt.Store(false) }
 
 // validateDBShape 校验曲库顶层容易造成静默空数据的结构。只校验类型，不校验
 // 业务字段：旧版本可能缺字段，但类型不对时 dbTracks/专辑逻辑会把它当成空 map
@@ -879,12 +897,6 @@ func saveDBUnlocked(db Obj) error {
 }
 
 // saveDB 落盘。调用方不能已持有 dbMu，否则会死锁。
-func saveDB(db Obj) error {
-	dbMu.Lock()
-	defer dbMu.Unlock()
-	return saveDBUnlocked(db)
-}
-
 func dbTracks(db Obj) Obj {
 	if t, ok := db["tracks"].(Obj); ok {
 		return t

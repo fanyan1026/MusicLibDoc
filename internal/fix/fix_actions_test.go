@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -163,11 +164,11 @@ func TestActFixLrcMetaNoopWhenMatchesTags(t *testing.T) {
 		"tag_album":  "七里香",
 	}
 	msg, err := ActFixLrcMeta(track, Obj{}, false)
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, ErrNoChange) {
+		t.Fatalf("应返回 ErrNoChange 由调用方计入 skipped，实际 err=%v msg=%s", err, msg)
 	}
-	if !strings.Contains(msg, "无需修改") {
-		t.Fatalf("应识别为已一致，实际: %s", msg)
+	if msg != "" {
+		t.Fatalf("空转不应返回成功文案，实际: %s", msg)
 	}
 	raw, err := os.ReadFile(lrc)
 	if err != nil {
@@ -189,8 +190,10 @@ func TestActFixLrcMetaPreservesHeadWhenTagEmpty(t *testing.T) {
 		"tag_title": "",
 		"title":     "文件名兜底",
 	}
-	if _, err := ActFixLrcMeta(track, Obj{}, false); err != nil {
-		t.Fatal(err)
+	// 原抬头已存在且标签为空 → 保持原样、无需改动，返回 ErrNoChange 计入 skipped。
+	msg, err := ActFixLrcMeta(track, Obj{}, false)
+	if !errors.Is(err, ErrNoChange) {
+		t.Fatalf("应返回 ErrNoChange，实际 err=%v msg=%s", err, msg)
 	}
 	raw, err := os.ReadFile(lrc)
 	if err != nil {
@@ -205,12 +208,15 @@ func TestActFixLrcMetaPreservesHeadWhenTagEmpty(t *testing.T) {
 	}
 }
 
-// 音频标签为空 + 歌词本来就没有抬头时，必须补上显示值，
-// 不能返回「无需修改」却一个抬头都没补（任务记成功但歌词没变化）。
-func TestActFixLrcMetaFillsHeadFromFallbackWhenTagEmpty(t *testing.T) {
+// 音频标签为空 + 歌词本来就没有抬头时，三个抬头都不猜：
+// track["title"] 是 titleFromStem 从文件名猜的，track["album"]/["artist"]
+// 无标签时是原始目录名 —— 写进 LRC 抬头等于制造错误元数据。
+// 应返回 ErrNoChange 计入 skipped，歌词一个字节都不动。
+func TestActFixLrcMetaNoHeadGuessWhenTagEmpty(t *testing.T) {
 	dir := t.TempDir()
 	lrc := filepath.Join(dir, "song.lrc")
-	if err := os.WriteFile(lrc, []byte("[00:01.00]第一句\n[00:02.00]第二句\n"), 0o644); err != nil {
+	old := "[00:01.00]第一句\n[00:02.00]第二句\n"
+	if err := os.WriteFile(lrc, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	track := Obj{
@@ -219,18 +225,12 @@ func TestActFixLrcMetaFillsHeadFromFallbackWhenTagEmpty(t *testing.T) {
 		"title": "文件名歌名", "artist": "目录歌手", "album": "目录专辑",
 	}
 	msg, err := ActFixLrcMeta(track, Obj{}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(msg, "无需修改") {
-		t.Fatalf("无标签且无抬头时不应报『无需修改』: %s", msg)
+	if !errors.Is(err, ErrNoChange) {
+		t.Fatalf("无标签且无抬头时应返回 ErrNoChange 计入 skipped，实际 err=%v msg=%s", err, msg)
 	}
 	raw, _ := os.ReadFile(lrc)
 	text := string(raw)
-	if !strings.Contains(text, "[ti:文件名歌名]") || !strings.Contains(text, "[ar:目录歌手]") || !strings.Contains(text, "[al:目录专辑]") {
-		t.Fatalf("抬头未用显示值补齐: %q", text)
-	}
-	if !strings.Contains(text, "[00:01.00]第一句") {
-		t.Fatalf("正文被破坏: %q", text)
+	if text != old {
+		t.Fatalf("不应往歌词写入任何猜出来的抬头: %q", text)
 	}
 }

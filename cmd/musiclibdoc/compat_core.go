@@ -12,19 +12,14 @@ const VERSION = core.Version
 
 // 通用取值包装：扫描/匹配代码迁到 internal 包后，main 里仍按旧名调用。
 func str(v interface{}) string                 { return core.Str(v) }
-func orDefault(s, def string) string           { return core.OrDefault(s, def) }
-func lrcNameOf(p string) string                { return core.LrcNameOf(p) }
 func numOr(v interface{}, def float64) float64 { return core.NumOr(v, def) }
 func cloneObj(src Obj) Obj                     { return core.CloneObj(src) }
 func copyObj(src Obj) Obj                      { return core.CopyObj(src) }
 
 // 旧代码中的类型名 → core 包类型别名，保证调用方无需改动。
 type LrcInfo = core.LrcInfo
-type Entry = core.Entry
 type Parsed = core.Parsed
-type pair = core.Pair
 type Quality = core.Quality
-type Enriched = core.Enriched
 type LyricWriteOptions = core.LyricWriteOptions
 type zhDict = core.ZhDict
 
@@ -35,34 +30,12 @@ var (
 	placeholderTiRe = core.PlaceholderTiRe
 )
 
+// init 是生产装配的一部分：把 provider 的拉正文能力注入 core 打分路径。
+// ensureLyric 定义在 compat_provider.go。
 func init() { core.EnsureLyric = ensureLyric }
-
-func readRaw(path string) ([]byte, error) {
-	return core.ReadRaw(path)
-}
-
-func decodeWith(raw []byte, enc string) (string, bool) {
-	return core.DecodeWith(raw, enc)
-}
-
-func decodeUTF16(raw []byte, little bool) string {
-	return core.DecodeUTF16(raw, little)
-}
 
 func detectEncoding(raw []byte) LrcInfo {
 	return core.DetectEncoding(raw)
-}
-
-func textQuality(s string) int {
-	return core.TextQuality(s)
-}
-
-func textProblems(text string) (bad, private int, hint bool) {
-	return core.TextProblems(text)
-}
-
-func normalizeText(text string) string {
-	return core.NormalizeText(text)
 }
 
 func parseText(text string) Parsed {
@@ -77,140 +50,16 @@ func fmtTime(sec float64) string {
 	return core.FmtTime(sec)
 }
 
-func hasCJK(s string) bool {
-	return core.HasCJK(s)
-}
-
-func hasLatinWord(s string) bool {
-	return core.HasLatinWord(s)
-}
-
-func enLine(s string) bool {
-	return core.EnLine(s)
-}
-
-func zhLine(s string) bool {
-	return core.ZhLine(s)
-}
-
-func cjkOnly(s string) bool {
-	return core.CjkOnly(s)
-}
-
-func checkTimeline(p Parsed, duration float64) (string, []string) {
-	return core.CheckTimeline(p, duration)
-}
-
-func maxInt(a int, b int) int {
-	return core.MaxInt(a, b)
-}
-
-func cleanTimeline(p Parsed, duration float64) string {
-	return core.CleanTimeline(p, duration)
-}
-
-func isCreditLine(text string) bool {
-	return core.IsCreditLine(text)
-}
-
-func inlineRatioOk(latin string, cjk string) bool {
-	return core.InlineRatioOk(latin, cjk)
-}
-
-func tidyPair(latin string, cjk string) (string, string, bool) {
-	return core.TidyPair(latin, cjk)
-}
-
-func splitInlineBilingual(text string) (string, string, bool) {
-	return core.SplitInlineBilingual(text)
-}
-
-func bilingualPairs(entries []Entry, gap float64) []pair {
-	return core.BilingualPairs(entries, gap)
-}
-
-func bilingualProblems(entries []Entry, gap float64) []pair {
-	return core.BilingualProblems(entries, gap)
-}
-
-func standardizeBilingual(p Parsed, gap float64) (string, int) {
-	return core.StandardizeBilingual(p, gap)
-}
-
 func standardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) {
 	return core.StandardizeBilingualMode(p, gap, mode)
-}
-
-func normLine(text string) string {
-	return core.NormLine(text)
-}
-
-func duplicateLines(entries []Entry, tol float64) []Entry {
-	return core.DuplicateLines(entries, tol)
-}
-
-func dedupeNearDups(entries []Entry, tol float64) []Entry {
-	return core.DedupeNearDups(entries, tol)
-}
-
-func safeFilename(name string) string {
-	return core.SafeFilename(name)
-}
-
-func normKey(text string) string {
-	return core.NormKey(text)
 }
 
 func sameName(a string, b string) bool {
 	return core.SameName(a, b)
 }
 
-func cleanMeta(s string) string {
-	return core.CleanMeta(s)
-}
-
-func ensureMeta(text string, title string, artist string) string {
-	return core.EnsureMeta(text, title, artist)
-}
-
-func metaMismatch(p Parsed, title string, artist string) []string {
-	return core.MetaMismatch(p, title, artist)
-}
-
-func md5Hex(data []byte) string {
-	return core.Md5Hex(data)
-}
-
-func defaultLyricOptions() LyricWriteOptions {
-	return core.DefaultLyricOptions()
-}
-
-func lyricOptionsFromReq(req Obj) LyricWriteOptions {
-	return core.LyricOptionsFromReq(req)
-}
-
-func normalizeBiMode(v string) string {
-	return core.NormalizeBiMode(v)
-}
-
 func finalizeLyricText(track Obj, text string, opt LyricWriteOptions) string {
 	return core.FinalizeLyricText(track, text, opt)
-}
-
-func ensureMetaFull(text string, title string, artist string, album string) string {
-	return core.EnsureMetaFull(text, title, artist, album)
-}
-
-func bilingualModeLabel(v string) string {
-	return core.BilingualModeLabel(v)
-}
-
-func round1(v float64) float64 {
-	return core.Round1(v)
-}
-
-func roundN(v float64, n int) float64 {
-	return core.RoundN(v, n)
 }
 
 func analyzeLyric(text string, track Obj, candDuration float64) Quality {
@@ -219,10 +68,6 @@ func analyzeLyric(text string, track Obj, candDuration float64) Quality {
 
 func timelineOK(q Quality) bool {
 	return core.TimelineOK(q)
-}
-
-func sourcePrior(source string) float64 {
-	return core.SourcePrior(source)
 }
 
 func combinedFinalScore(meta float64, quality float64, prior float64, consensus float64) float64 {
@@ -237,44 +82,12 @@ func headKey(text string) string {
 	return core.HeadKey(text)
 }
 
-func enrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriched {
-	return core.EnrichCandidates(track, cands, cfg, topN)
-}
-
-func runes(s string) []string {
-	return core.Runes(s)
-}
-
-func pyRatio(a string, b string) float64 {
-	return core.PyRatio(a, b)
-}
-
-func pyBlocks(a []string, b []string) [][3]int {
-	return core.PyBlocks(a, b)
-}
-
 func pSim(a string, b string) float64 {
 	return core.PSim(a, b)
 }
 
-func titleParts(s string) (string, string) {
-	return core.TitleParts(s)
-}
-
 func titleSim(a string, b string) float64 {
 	return core.TitleSim(a, b)
-}
-
-func splitArtists(s string) []string {
-	return core.SplitArtists(s)
-}
-
-func trackFullTitle(t Obj) string {
-	return core.TrackFullTitle(t)
-}
-
-func titleVariants(t Obj) []string {
-	return core.TitleVariants(t)
 }
 
 func scoreCandidatePy(track Obj, c *Candidate) float64 {
@@ -287,16 +100,4 @@ func mathRound1(v float64) float64 {
 
 func loadZH() *zhDict {
 	return core.LoadZH()
-}
-
-func toSimplified(s string) string {
-	return core.ToSimplified(s)
-}
-
-func toTraditional(s string) string {
-	return core.ToTraditional(s)
-}
-
-func countTraditional(s string) (int, []string) {
-	return core.CountTraditional(s)
 }

@@ -752,9 +752,6 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 			if title == "" {
 				title = core.Str(x["name"])
 			}
-			if title == "" {
-				title = core.Str(x["name"])
-			}
 			artistRaw := core.Str(x["artist_raw"])
 			if artistRaw == "" {
 				artistRaw = core.Str(x["artist"])

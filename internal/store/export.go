@@ -21,10 +21,6 @@ func Logf(level string, msg string) {
 	logf(level, msg)
 }
 
-func DefaultConfig() Obj {
-	return defaultConfig()
-}
-
 func MergeObj(base Obj, over Obj) Obj {
 	return mergeObj(base, over)
 }
@@ -53,18 +49,6 @@ func SaveConfig(cfg Obj) error {
 	return saveConfig(cfg)
 }
 
-func LoadDB() Obj {
-	return loadDB()
-}
-
-func SaveDBUnlocked(db Obj) error {
-	return saveDBUnlocked(db)
-}
-
-func SaveDB(db Obj) error {
-	return saveDB(db)
-}
-
 func DbTracks(db Obj) Obj {
 	return dbTracks(db)
 }
@@ -91,14 +75,6 @@ func ExcludeDirs(cfg Obj) map[string]bool {
 
 func AuthOf(cfg Obj) (string, bool) {
 	return authOf(cfg)
-}
-
-func HashPassword(pw string) string {
-	return hashPassword(pw)
-}
-
-func VerifyPassword(stored string, pw string) bool {
-	return verifyPassword(stored, pw)
 }
 
 func PasswordOK(cfg Obj, pw string) bool {
@@ -172,10 +148,7 @@ var AudioExt = audioExt
 func DataDir() string    { return dataDir }
 func LogFile() string    { return logFile }
 func ConfigFile() string { return configFile }
-func DBFile() string     { return dbFile }
-
-// InitPathsForTest 让跨包测试可以把数据目录指向临时目录；生产代码不调用。
-func InitPathsForTest() { initPaths() }
+func InitPathsForTest()  { initPaths() }
 
 // pathLocks 用带引用计数的普通 map 管理写路径锁：最后一个使用者释放后立刻删除条目，
 // 避免长跑服务每写一个新文件就永久留一把锁。

@@ -180,7 +180,7 @@ func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 	// scan.InspectTrack 只负责读取文件状态，不生成扫描签名；复检后必须按当前文件
 	// 重新计算 sig，否则歌词/标签写完后曲库仍留着旧签名，下一次增量扫描会
 	// 误判为“文件没变”，合并时也会把旧签名带回去。
-	fresh["sig"] = []interface{}{scan.AudioSig(core.Str(rec["path"])), scan.LrcSigArr(lrcPath), scan.RulesVer}
+	fresh["sig"] = scan.TrackSig(core.Str(rec["path"]), scan.LrcSigArr(lrcPath), cfg)
 	fix.ApplyVerdict(fresh, scan.RulesVer)
 	return fresh
 }

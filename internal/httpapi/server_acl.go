@@ -260,3 +260,10 @@ func errString(err error) string {
 	}
 	return err.Error()
 }
+
+// relocateAllowed 在试听路径自愈（库内旧路径失效、按文件名重新定位到新路径）后，
+// 按当前用户对新路径复查 ACL。旧路径通过校验不代表同名文件的新位置也有权限：
+// 同名文件可能被重定位到当前用户无权访问的目录，直接播放会越权。
+func relocateAllowed(r *http.Request, moved string) bool {
+	return aclAllows(r, moved)
+}

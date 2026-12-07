@@ -257,10 +257,6 @@ func MakeID3Frame(ver byte, id string, body []byte) []byte {
 	return out
 }
 
-func APICFrame(cover []byte) []byte {
-	return APICFrameVersion(3, cover)
-}
-
 func APICFrameVersion(ver byte, cover []byte) []byte {
 	normalized, mime, err := NormalizeCoverForEmbedding(cover)
 	if err == nil {
@@ -1313,10 +1309,6 @@ func txxxFrameVersion(ver byte, key, value string) []byte {
 	return MakeID3Frame(ver, "TXXX", payload)
 }
 
-func USLTFrame(text string) []byte {
-	return usltFrameVersion(3, text)
-}
-
 func usltFrameVersion(ver byte, text string) []byte {
 	enc, descriptor := EncodeID3Text(ver, "MusicLibDoc")
 	_, encodedText := EncodeID3Text(ver, text)
@@ -1601,19 +1593,6 @@ func SplitFrames(body []byte, ver byte) []id3Frame {
 		pos += size
 	}
 	return out
-}
-
-func WriteAtomic(path string, data []byte) error {
-	// 临时文件必须与目标同目录且名字唯一：固定 path+".ldtmp" 会在并发写同一
-	// 文件时互相截断，崩溃/rename 失败还会留下按歌曲数累积的残留文件。
-	mode := os.FileMode(0o644)
-	if st, err := os.Stat(path); err == nil {
-		mode = st.Mode()
-	}
-	return writeAtomicStreamMode(path, mode, func(w io.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
 }
 
 // writeAtomicStream 用于大文件重写：音频正文直接 io.Copy 到临时文件，

@@ -3,7 +3,9 @@ package httpapi
 // HTTP 服务：静态页面 + JSON API。与前端 app.js 的接口契约保持一致。
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
@@ -29,6 +31,35 @@ import (
 )
 
 const VERSION = core.Version
+
+// albumDirInside 判断曲目专辑目录 ad 是否落在选中目录 dir 内（含自身与子目录）。
+// 用路径分隔符边界比较，避免 /music/a 把 /music/ab 也算进去。
+func albumDirInside(ad, dir string) bool {
+	if ad == dir {
+		return true
+	}
+	return strings.HasPrefix(ad, dir+string(filepath.Separator))
+}
+
+// selectTagEditTargets 从曲库全集中挑出本次要写标签的曲目：
+// 若 idSet 非空，只保留 id 命中的曲目（右侧勾选集合）；无论是否指定 id，
+// 每首仍必须落在 dir（含子目录）内，防止伪造/残留 id 越过目录边界写别的文件夹。
+func selectTagEditTargets(all []core.Obj, dirNorm string, idSet map[string]bool) []core.Obj {
+	var targets []core.Obj
+	for _, t := range all {
+		if idSet != nil && !idSet[core.Str(t["id"])] {
+			continue
+		}
+		ad := core.Str(t["album_dir"])
+		if ad == "" {
+			continue
+		}
+		if albumDirInside(filepath.Clean(ad), dirNorm) {
+			targets = append(targets, t)
+		}
+	}
+	return targets
+}
 
 // Logf 由 bootstrap 注入，httpapi 包不直接依赖 main 的日志实现。
 var Logf = func(level, msg string) {}
@@ -901,6 +932,10 @@ func Handler(assets fs.FS) http.Handler {
 			title = "修复歌词"
 		}
 		j := jobs.StartFix(body, title)
+		if j == nil {
+			WriteErr(w, 409, "已有修复任务在进行，等它完成后再试")
+			return
+		}
 		WriteJSON(w, 200, j.Snapshot())
 	}))
 
@@ -936,6 +971,10 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		j := jobs.StartQuickFix(body)
+		if j == nil {
+			WriteErr(w, 409, "已有修复任务在进行，等它完成后再试")
+			return
+		}
 		WriteJSON(w, 200, j.Snapshot())
 	}))
 
@@ -1437,6 +1476,12 @@ func Handler(assets fs.FS) http.Handler {
 		if err != nil && !os.IsPermission(err) {
 			// 库里旧路径失效：按文件名在音乐目录内重新定位同名文件，用专辑目录消歧。
 			if moved := relocateAudioPath(core.Str(rec["name"]), core.Str(rec["album_dir"]), dirs); moved != "" && moved != path {
+				// 自愈后的新路径必须按当前用户复查 ACL：旧路径通过校验不代表
+				// 同名文件的新位置也有权限，直接播放会越权访问别的目录。
+				if !relocateAllowed(r, moved) {
+					WriteErr(w, 403, "当前用户无权访问重新定位后的曲目")
+					return
+				}
 				Logf("INFO", "试听路径自愈："+path+" -> "+moved)
 				path = moved
 				fi, err = os.Stat(path) // #nosec G703 -- moved 来自音乐目录内遍历结果
@@ -1456,6 +1501,40 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		ServeAudio(w, r, rec, path)
+	}))
+
+	// 目录写权限自检：返回后台探测的缓存结果（启动 / music_dirs 变化时各探测
+	// 一次）。只读访客不能看：结果含音乐目录的绝对路径，且排错是管理员职责。
+	mux.HandleFunc("/api/dirprobe", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if GatewayViewer(r) {
+			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限自检")
+			return
+		}
+		at := store.DirProbeAt()
+		WriteJSON(w, 200, core.Obj{
+			"results": store.DirProbeResults(),
+			"at":      at.Format("2006-01-02 15:04:05"),
+			"probed":  !at.IsZero(),
+			"running": store.DirProbeRunning(),
+		})
+	}))
+
+	// 手动重新探测：后台起一轮，立即返回；结果几秒后通过 /api/dirprobe 可见。
+	// 已有一轮在跑时 TryLock 会被拒绝，此时返回 already_running 让前端提示，
+	// 而不是默默 200 让用户以为重探已经触发。
+	mux.HandleFunc("/api/dirprobe/refresh", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if GatewayViewer(r) {
+			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限自检")
+			return
+		}
+		if r.Method != http.MethodPost {
+			WriteErr(w, 405, "请用 POST")
+			return
+		}
+		// ProbeMusicDirsOnce 原子地「抢锁+起后台探测」，消除先查后起的 TOCTOU：
+		// 两个并发点击只有一个拿到 started=true，另一个如实返回 already_running。
+		started := store.ProbeMusicDirsOnce()
+		WriteJSON(w, 200, core.Obj{"ok": true, "already_running": !started})
 	}))
 
 	// Diagnostics: 打开 http://NAS:8899/api/diag/audio?track=<id> 看试听管线断在哪一步。
@@ -2295,6 +2374,148 @@ func Handler(assets fs.FS) http.Handler {
 		WriteJSON(w, 200, core.Obj{"ok": true, "changed": len(recs), "failed": failed})
 	}))
 
+	// 目录视图专属：按勾选曲目批量写 album / album_artist 标签，可选统一替换内嵌封面。
+	// 与 album/meta/edit 的区别是按 album_dir 取曲目，不走 album_id 归并，
+	// 因此同名多版本/被并到一张卡的专辑也能按各自文件夹分别写。
+	// ids 是右侧勾选集合：给了就只写这些曲目，且每首仍必须落在 dir（含子目录）内，
+	// 防止伪造 id 越过目录边界写别的文件夹；不给 ids 才兼容旧调用按整目录写。
+	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := ReadBodyOrReject(w, r)
+		if !ok {
+			return
+		}
+		dir := strings.TrimSpace(core.Str(body["dir"]))
+		albumName := strings.TrimSpace(core.Str(body["album_name"]))
+		albumArtist := strings.TrimSpace(core.Str(body["album_artist"]))
+		if dir == "" {
+			WriteErr(w, 400, "缺少目录路径")
+			return
+		}
+		// 可选统一封面：data URL 或裸 base64，解码后归一化；空串视为不改动封面。
+		var cover []byte
+		if raw := strings.TrimSpace(core.Str(body["cover_data"])); raw != "" {
+			if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
+				raw = raw[i+1:]
+			}
+			b, err := base64.StdEncoding.DecodeString(raw)
+			if err != nil {
+				WriteErr(w, 400, "封面数据不是有效的 base64")
+				return
+			}
+			if len(b) == 0 || len(b) > media.CoverEmbedMax {
+				WriteErr(w, 400, "封面为空或超过大小上限")
+				return
+			}
+			norm, _, err := media.NormalizeCoverForEmbedding(b)
+			if err != nil {
+				WriteErr(w, 400, "封面无法识别 "+err.Error())
+				return
+			}
+			cover = norm
+		}
+		var idSet map[string]bool
+		if raw, has := body["ids"]; has {
+			ids := core.ParseStringList(raw)
+			if len(ids) == 0 {
+				WriteErr(w, 400, "未选择曲目")
+				return
+			}
+			idSet = make(map[string]bool, len(ids))
+			for _, id := range ids {
+				idSet[id] = true
+			}
+		}
+		if albumName == "" && albumArtist == "" && len(cover) == 0 {
+			WriteErr(w, 400, "专辑名、专辑艺人、封面至少提供一个")
+			return
+		}
+		if len(albumName) > 200 || len(albumArtist) > 200 {
+			WriteErr(w, 400, "专辑名/专辑艺人过长")
+			return
+		}
+		dryRun := core.Truthy(body["dry_run"])
+		dirNorm := filepath.Clean(dir)
+		// 只认曲库里真实存在的目录，杜绝传任意路径写盘；传了 ids 时再按勾选集合过滤。
+		targets := selectTagEditTargets(jobs.TrackList(), dirNorm, idSet)
+		if len(targets) == 0 {
+			if idSet != nil {
+				WriteErr(w, 404, "所选曲目不在该目录下（或目录不在曲库中）")
+			} else {
+				WriteErr(w, 404, "该目录下没有曲目（或目录不在曲库中）")
+			}
+			return
+		}
+		recs := make([]core.Obj, 0, len(targets))
+		bases := make([]core.Obj, 0, len(targets))
+		failed := []string{}
+		changed := 0
+		for _, t := range targets {
+			updates := map[string]string{}
+			if albumName != "" && core.Str(t["album"]) != albumName {
+				updates["album"] = albumName
+			}
+			if albumArtist != "" && core.Str(t["album_artist_tag"]) != albumArtist {
+				updates["album_artist"] = albumArtist
+			}
+			// 没有文本改动也没有封面时跳过；只有封面时仍逐首写内嵌封面。
+			if len(updates) == 0 && len(cover) == 0 {
+				continue
+			}
+			// 不可写/无路径的曲目在 dry-run 也要计入 failed：预检的职责就是
+			// 真实预告「哪些会失败」，否则预检通过、实写却跳过，承诺对不上。
+			if b, _ := t["tag_writable"].(bool); !b {
+				failed = append(failed, core.Str(t["name"])+"：该格式不支持写标签")
+				continue
+			}
+			path := core.Str(t["path"])
+			if path == "" {
+				failed = append(failed, core.Str(t["name"])+"：路径为空")
+				continue
+			}
+			if dryRun {
+				changed++
+				continue
+			}
+			if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
+				failed = append(failed, core.Str(t["name"])+"：写标签失败 "+err.Error())
+				continue
+			}
+			rec := core.CopyObj(t)
+			if len(cover) > 0 {
+				// 与专辑级编辑一致：回填封面缓存路径并落盘 sidecar，封面立即在界面生效。
+				coverPath, coverBytes := scan.PickEmbeddedCover(path, cover)
+				if coverPath != "" {
+					if len(coverBytes) > 0 {
+						if err := os.MkdirAll(filepath.Dir(coverPath), 0o750); err == nil {
+							_ = os.WriteFile(coverPath, coverBytes, 0o600)
+						}
+					}
+					rec["cover_embedded_path"] = coverPath
+				}
+			}
+			if v, ok := updates["album"]; ok {
+				rec["album"] = v
+				rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
+				rec["album_display"] = rec["album_name"]
+				rec["is_single"] = false
+			}
+			if v, ok := updates["album_artist"]; ok {
+				rec["album_artist_tag"] = v
+				rec["album_artist"] = scan.ArtistMainOf(v)
+			}
+			recs = append(recs, rec)
+			bases = append(bases, t)
+			changed++
+		}
+		if !dryRun && len(recs) > 0 {
+			if err := jobs.SaveTrackBatch(recs, bases); err != nil {
+				WriteErr(w, 500, "标签已写入，但曲库索引保存失败："+err.Error())
+				return
+			}
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "dir": dir, "count": len(targets), "changed": changed, "failed": failed, "dry_run": dryRun})
+	}))
+
 	mux.HandleFunc("/api/album/tag/preview", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		albumID := r.URL.Query().Get("album_id")
 		if albumID == "" {
@@ -2405,6 +2626,25 @@ func Handler(assets fs.FS) http.Handler {
 			if b, err := fs.ReadFile(assets, "ui/ui-icon.png"); err == nil {
 				w.Header().Set("Content-Type", "image/png")
 				_, _ = w.Write(b)
+				return
+			}
+		}
+		// 主页面注入静态资源版本号：浏览器/网关（飞牛反代）常把 app.js/style.css
+		// 缓存住，升级后仍是旧 UI（表现为「装了新版、行为没变」）。带上版本号后
+		// URL 随版本变化，必然重新拉取；embed.FS 无修改时间，只能靠 URL 破缓存。
+		// 版本号不变、但内容变了的补丁版本（如 2.3.14 内迭代），再用 app.js 内容
+		// 的短哈希作后缀兜底，保证 URL 仍然变化。
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			if b, err := fs.ReadFile(assets, "web/index.html"); err == nil {
+				cacheKey := VERSION
+				if js, err := fs.ReadFile(assets, "web/app.js"); err == nil {
+					sum := sha256.Sum256(js)
+					cacheKey = VERSION + "-" + hex.EncodeToString(sum[:4])
+				}
+				page := strings.ReplaceAll(string(b), `src="app.js"`, `src="app.js?v=`+cacheKey+`"`)
+				page = strings.ReplaceAll(page, `href="style.css"`, `href="style.css?v=`+cacheKey+`"`)
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = io.WriteString(w, page)
 				return
 			}
 		}

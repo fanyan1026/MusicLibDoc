@@ -191,10 +191,6 @@ func zhConvert(s, locale string) string {
 
 // hasPrefix 判断 runes 是否为某个词的前缀。
 // 仍由 export.go 对外导出；内部匹配已合并到 prefix[frag] 判断中。
-func hasPrefix(prefix map[string]bool, runes []rune) bool {
-	return prefix[string(runes)]
-}
-
 func toSimplified(s string) string  { return zhConvert(s, "zh-hans") }
 func toTraditional(s string) string { return zhConvert(s, "zh-hant") }
 

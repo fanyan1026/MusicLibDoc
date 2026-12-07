@@ -58,6 +58,10 @@
   <div class="body">
     <aside class="sidebar">
       <div class="side-head">
+        <div class="side-tabs" id="sideTabs">
+          <button class="side-tab active" data-stab="album">歌手 / 专辑</button>
+          <button class="side-tab" data-stab="dir">目录</button>
+        </div>
         <input type="search" id="treeSearch" placeholder="搜索歌手 / 专辑 / 歌曲">
         <div class="side-tools">
           <button class="mini" id="btnSelectAll">全选当前</button>
@@ -164,6 +168,13 @@
               </label>
               <label class="field"><span>排除目录（逗号分隔，如 @eaDir,#recycle）</span><input type="text" id="cfgExclude" placeholder="@eaDir,#recycle"></label>
               <div class="hint">安装时写入的音乐库路径会自动带出，直接确认或修改后保存即可。</div>
+              <div class="src-panel" style="margin-top:14px">
+                <div class="src-head">
+                  <span>目录写权限自检</span>
+                  <button class="mini" id="btnDirProbeRefresh">重新探测</button>
+                </div>
+                <div id="dirProbeBody" class="hint" style="font-size:12.5px">启动后自动探测一次（结果缓存在服务端，不产生轮询写盘）。降权部署漏勾 ACL 时，这里会标出具体哪个目录、哪一层不可写。</div>
+              </div>
               <div class="src-panel" style="margin-top:14px">
                 <div class="src-head">
                   <span>试听缓存</span>
