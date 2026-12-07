@@ -17,8 +17,8 @@ func TestDBWriteMissingTracksDoesNotMutateCurrentOnFailure(t *testing.T) {
 	currentDB = core.Obj{"updated": 1}
 	dbCorrupt.Store(false)
 
-	err := dbWrite(func(db core.Obj) {
-		dbTracks(db)["a"] = core.Obj{"id": "a"}
+	err := DbWrite(func(db core.Obj) {
+		DbTracks(db)["a"] = core.Obj{"id": "a"}
 	})
 	if err == nil {
 		t.Fatal("写盘失败时 dbWrite 应返回错误")

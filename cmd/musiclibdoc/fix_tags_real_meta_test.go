@@ -22,7 +22,7 @@ func initFixTagsTestDB(t *testing.T) {
 func TestFixTagsUsesPlatformMetaNotFolderName(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-real"
-	if err := dbWrite(func(db Obj) {
+	if err := store.DbWrite(func(db Obj) {
 		albums, _ := db["albums"].(Obj)
 		if albums == nil {
 			albums = Obj{}
@@ -77,7 +77,7 @@ func TestFixTagsWritesMetaArtistValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	aid := "album-write"
-	if err := dbWrite(func(db Obj) {
+	if err := store.DbWrite(func(db Obj) {
 		albums, _ := db["albums"].(Obj)
 		if albums == nil {
 			albums = Obj{}

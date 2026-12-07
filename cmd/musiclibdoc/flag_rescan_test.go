@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"os"
@@ -65,7 +66,7 @@ func TestFlagSurvivesRescan(t *testing.T) {
 			}
 			// 被标记抑制的提示不能再出现。
 			for _, i := range scan.IssueList(out) {
-				switch str(i["code"]) {
+				switch core.Str(i["code"]) {
 				case "lyric_missing", "lrc_wrong":
 					t.Fatalf("重新扫描后标记 %s 的提示又出现了：%+v", flag, scan.IssueList(out))
 				}

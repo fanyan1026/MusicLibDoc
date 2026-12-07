@@ -20,18 +20,18 @@ func TestDBWriteRollsBackOnSaveFailure(t *testing.T) {
 	}}
 	dbCorrupt.Store(false)
 
-	err := dbWrite(func(db core.Obj) {
-		tr := dbTracks(db)["a"].(core.Obj)
+	err := DbWrite(func(db core.Obj) {
+		tr := DbTracks(db)["a"].(core.Obj)
 		tr["manual"] = core.Obj{"changed": true}
-		dbTracks(db)["b"] = core.Obj{"id": "b"}
+		DbTracks(db)["b"] = core.Obj{"id": "b"}
 	})
 	if err == nil {
 		t.Fatal("写盘失败时 dbWrite 应返回错误")
 	}
-	if len(dbTracks(currentDB)) != 1 {
-		t.Fatalf("写盘失败后内存曲库被新增了曲目：%v", dbTracks(currentDB))
+	if len(DbTracks(currentDB)) != 1 {
+		t.Fatalf("写盘失败后内存曲库被新增了曲目：%v", DbTracks(currentDB))
 	}
-	tr := dbTracks(currentDB)["a"].(core.Obj)
+	tr := DbTracks(currentDB)["a"].(core.Obj)
 	if _, changed := tr["manual"].(core.Obj)["changed"]; changed {
 		t.Fatalf("写盘失败后内存曲库仍保留本次修改：%v", tr["manual"])
 	}
@@ -58,7 +58,7 @@ func TestLoadDBCorruptWhenTracksNotObject(t *testing.T) {
 	if !dbCorrupt.Load() {
 		t.Fatal("tracks 不是对象时应进入损坏保护")
 	}
-	if len(dbTracks(got)) != 0 {
+	if len(DbTracks(got)) != 0 {
 		t.Fatalf("损坏曲库不应返回曲目：%v", got["tracks"])
 	}
 	if _, err := os.Stat(dbFile); !os.IsNotExist(err) {

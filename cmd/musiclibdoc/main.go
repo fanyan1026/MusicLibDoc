@@ -89,7 +89,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	initPaths()
+	store.InitPaths()
 	if err := secureLogFile(); err != nil {
 		fmt.Println("WARN: 无法将启动日志权限设为 0600：", err)
 	}
@@ -109,9 +109,9 @@ func main() {
 		return
 	}
 
-	logf("INFO", fmt.Sprintf("乐库医生 %s（Go 静态二进制）启动，数据目录 %s", VERSION, store.DataDir()))
+	store.Logf("INFO", fmt.Sprintf("乐库医生 %s（Go 静态二进制）启动，数据目录 %s", VERSION, store.DataDir()))
 	if pw, created := store.EnsureInitialAuth(); created && pw != "" {
-		logf("INFO", "已创建内置管理员 admin，初始密码见 "+store.InitialPasswordPath()+`（首次登录后必须修改）`)
+		store.Logf("INFO", "已创建内置管理员 admin，初始密码见 "+store.InitialPasswordPath()+`（首次登录后必须修改）`)
 	}
 	// 版本更新后台探测：10 秒后首次探一次，之后每 6 小时一次。失败静默降级，
 	// 前端刷新时也会通过 /api/update 按需触发强制检查。
@@ -143,10 +143,10 @@ func sweepStaleTxFiles() {
 	}
 	n, err := store.SweepStaleTxFiles(dirs, store.TxSweepMaxAge, store.ExcludeDirs(cfg))
 	if n > 0 {
-		logf("INFO", fmt.Sprintf("已清理 %d 个写入事务残留文件（.mltx-）", n))
+		store.Logf("INFO", fmt.Sprintf("已清理 %d 个写入事务残留文件（.mltx-）", n))
 	}
 	if err != nil {
-		logf("WARN", "清理写入事务残留时出错："+err.Error())
+		store.Logf("WARN", "清理写入事务残留时出错："+err.Error())
 	}
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,8 +18,8 @@ func initInstrumentalTest(t *testing.T, audioPath string) Obj {
 	dir := t.TempDir()
 	t.Setenv("TRIM_PKGVAR", dir)
 	store.InitPathsForTest()
-	cfg := loadConfig()
-	if err := saveConfig(cfg); err != nil {
+	cfg := store.LoadConfig()
+	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 	return Obj{
@@ -60,8 +61,8 @@ func TestInstrumentalReplacesWrongLyric(t *testing.T) {
 	if !fix.IsPlaceholderLrc(lrc) || strings.Contains(string(got), "这是一份错配") {
 		t.Fatalf("错配歌词应被替换为占位歌词，得到：%s", got)
 	}
-	if str(rec["lrc_path"]) != lrc {
-		t.Fatalf("lrc_path 应保持指向同一路径，得到 %q", str(rec["lrc_path"]))
+	if core.Str(rec["lrc_path"]) != lrc {
+		t.Fatalf("lrc_path 应保持指向同一路径，得到 %q", core.Str(rec["lrc_path"]))
 	}
 	// 不再产生备份：数据目录里不应留下任何 backups 目录或 .mltx 留底文件。
 	leftovers, _ := filepath.Glob(filepath.Join(dir, ".*.mltx-*"))

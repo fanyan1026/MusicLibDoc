@@ -30,8 +30,8 @@ func TestStripCandidateArtistSuffix(t *testing.T) {
 func TestScoreCandidateStripsArtistSuffix(t *testing.T) {
 	track := Obj{"title": "Taylor Swift", "artist": "Taylor Swift", "name": "Taylor Swift.flac", "duration": 232.0}
 	wrong := &Candidate{Source: "LRCLIB", Title: "Delicate - Taylor Swift", Artist: "Taylor Swift", Duration: 232}
-	withSuffix := titleSim(Str(track["title"]), wrong.Title)                                                                    // 未剥离：约 0.84
-	withoutSuffix := titleSim(Str(track["title"]), stripCandidateArtistSuffix(wrong.Title, wrong.Artist, Str(track["artist"]))) // 剥离后：约 0.46
+	withSuffix := TitleSim(Str(track["title"]), wrong.Title)                                                                    // 未剥离：约 0.84
+	withoutSuffix := TitleSim(Str(track["title"]), stripCandidateArtistSuffix(wrong.Title, wrong.Artist, Str(track["artist"]))) // 剥离后：约 0.46
 	if withoutSuffix >= withSuffix-0.2 {
 		t.Errorf("剥离歌手名后标题相似度未明显下降：%v -> %v", withSuffix, withoutSuffix)
 	}

@@ -27,7 +27,7 @@ var dbMu sync.RWMutex
 
 // ---------------- 数据访问 ----------------
 
-func loadDBShared() core.Obj {
+func LoadDBShared() core.Obj {
 	dbMu.Lock()
 	defer dbMu.Unlock()
 	if currentDB == nil {
@@ -45,7 +45,7 @@ func ensureDBLocked() core.Obj {
 }
 
 // dbRead 在读锁内访问曲库；回调里必须只用完即走，不能把 db 或其子 map 留到外面。
-func dbRead(fn func(db core.Obj)) {
+func DbRead(fn func(db core.Obj)) {
 	dbMu.RLock()
 	if currentDB == nil {
 		dbMu.RUnlock()
@@ -110,17 +110,17 @@ func cloneDB(db core.Obj) core.Obj {
 // 写入采用「改副本 → 落盘 → 成功后再替换」：以前直接改 currentDB，落盘失败
 // 时内存已经变了、磁盘还是旧的，后续一次成功写库会把这次报错的改动一起带进
 // 磁盘，调用方还会把缓存刷新成“已保存”的假状态。
-func dbWrite(fn func(db core.Obj)) error {
+func DbWrite(fn func(db core.Obj)) error {
 	dbMu.Lock()
 	defer dbMu.Unlock()
 	db := ensureDBLocked()
 	if dbCorrupt.Load() {
-		logf("ERROR", "曲库文件损坏保护中，已拒绝本次写库；请重新执行完整扫描后恢复")
+		Logf("ERROR", "曲库文件损坏保护中，已拒绝本次写库；请重新执行完整扫描后恢复")
 		return fmt.Errorf("曲库处于损坏保护状态，未写盘")
 	}
 	if v, ok := db["tracks"]; ok {
 		if _, good := v.(core.Obj); !good {
-			logf("ERROR", "曲库 tracks 字段结构异常，已拒绝写库（避免写入临时空 map 后静默丢失）")
+			Logf("ERROR", "曲库 tracks 字段结构异常，已拒绝写库（避免写入临时空 map 后静默丢失）")
 			return fmt.Errorf("曲库 tracks 字段结构异常，未写盘")
 		}
 	}
@@ -132,7 +132,7 @@ func dbWrite(fn func(db core.Obj)) error {
 	}
 	fn(next)
 	if err := saveDBUnlocked(next); err != nil {
-		logf("ERROR", "写入曲库失败："+err.Error())
+		Logf("ERROR", "写入曲库失败："+err.Error())
 		return err
 	}
 	currentDB = next
@@ -149,13 +149,13 @@ func UpdateTracks(fn func(tracks core.Obj)) error {
 	defer dbMu.Unlock()
 	db := ensureDBLocked()
 	if dbCorrupt.Load() {
-		logf("ERROR", "曲库文件损坏保护中，已拒绝本次写库；请重新执行完整扫描后恢复")
+		Logf("ERROR", "曲库文件损坏保护中，已拒绝本次写库；请重新执行完整扫描后恢复")
 		return fmt.Errorf("曲库处于损坏保护状态，未写盘")
 	}
 	tracks, ok := db["tracks"].(core.Obj)
 	if !ok {
 		if _, exists := db["tracks"]; exists {
-			logf("ERROR", "曲库 tracks 字段结构异常，已拒绝写库（避免写入临时空 map 后静默丢失）")
+			Logf("ERROR", "曲库 tracks 字段结构异常，已拒绝写库（避免写入临时空 map 后静默丢失）")
 			return fmt.Errorf("曲库 tracks 字段结构异常，未写盘")
 		}
 		tracks = core.Obj{}
@@ -171,7 +171,7 @@ func UpdateTracks(fn func(tracks core.Obj)) error {
 	}
 	next["tracks"] = nextTracks
 	if err := saveDBUnlocked(next); err != nil {
-		logf("ERROR", "写入曲库失败："+err.Error())
+		Logf("ERROR", "写入曲库失败："+err.Error())
 		return err
 	}
 	currentDB = next

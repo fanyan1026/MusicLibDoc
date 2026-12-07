@@ -41,16 +41,16 @@ type Enriched struct {
 	Recommended bool
 }
 
-func round1(v float64) float64 { return math.RoundToEven(v*10) / 10 }
-func roundN(v float64, n int) float64 {
+func Round1(v float64) float64 { return math.RoundToEven(v*10) / 10 }
+func RoundN(v float64, n int) float64 {
 	pow := math.Pow(10, float64(n))
 	return math.RoundToEven(v*pow) / pow
 }
 
 // analyzeLyric 等价 match.analyze_lyric。
-func analyzeLyric(text string, track Obj, candDuration float64) Quality {
+func AnalyzeLyric(text string, track Obj, candDuration float64) Quality {
 	var reasons []string
-	p := parseText(text)
+	p := ParseText(text)
 	duration := candDuration
 	if duration <= 0 {
 		duration = NumOr(track["duration"], 0)
@@ -149,7 +149,7 @@ func analyzeLyric(text string, track Obj, candDuration float64) Quality {
 	var texts []string
 	for _, e := range p.Entries {
 		if e.Text != "" {
-			texts = append(texts, normKey(e.Text))
+			texts = append(texts, NormKey(e.Text))
 		}
 	}
 	run, maxRun := 1, 1
@@ -177,14 +177,14 @@ func analyzeLyric(text string, track Obj, candDuration float64) Quality {
 	if score > 100 {
 		score = 100
 	}
-	return Quality{Score: round1(score), Sync: sync, Lines: lines,
-		Coverage: roundN(coverage, 2), Last: roundN(last, 2), Duration: roundN(duration, 2),
-		TailGap: round1(tailGap), AvgGap: round1(avgGap), Ads: len(adsHit) > 0,
+	return Quality{Score: Round1(score), Sync: sync, Lines: lines,
+		Coverage: RoundN(coverage, 2), Last: RoundN(last, 2), Duration: RoundN(duration, 2),
+		TailGap: Round1(tailGap), AvgGap: Round1(avgGap), Ads: len(adsHit) > 0,
 		Bilingual: bilingual, Reasons: reasons}
 }
 
 // timelineOK 等价 match.timeline_ok：覆盖 ≥60% 或尾部空白 ≤60s。
-func timelineOK(q Quality) bool {
+func TimelineOK(q Quality) bool {
 	if q.Duration <= 0 {
 		return true
 	}
@@ -196,7 +196,7 @@ func sourcePrior(source string) float64 { return sourcePriorMap[source] }
 // combinedFinalScore 把「元数据 0.42 + 歌词质量 0.43」先归一到 100 分刻度，
 // 再加源先验和共识分。原公式权重合计只有 0.85，两个 70 分的候选只算 61.5 分，
 // 会被默认 65 分阈值误杀。
-func combinedFinalScore(meta, quality, prior, consensus float64) float64 {
+func CombinedFinalScore(meta, quality, prior, consensus float64) float64 {
 	base := (meta*0.42 + quality*0.43) / 0.85
 	total := base + prior + consensus
 	if total < 0 {
@@ -209,8 +209,8 @@ func combinedFinalScore(meta, quality, prior, consensus float64) float64 {
 }
 
 // combinedScore 等价 match.combined，但使用 100 分刻度的综合分。
-func combinedScore(c Candidate, q Quality) float64 {
-	return round1(combinedFinalScore(c.Score, q.Score, sourcePrior(c.Source), 0))
+func CombinedScore(c Candidate, q Quality) float64 {
+	return Round1(CombinedFinalScore(c.Score, q.Score, sourcePrior(c.Source), 0))
 }
 
 func combinedReasons(c Candidate, q Quality) []string {
@@ -226,10 +226,10 @@ func combinedReasons(c Candidate, q Quality) []string {
 	return out
 }
 
-func headKey(text string) string {
+func HeadKey(text string) string {
 	var parts []string
-	for _, e := range parseText(text).Entries {
-		if k := normKey(e.Text); k != "" {
+	for _, e := range ParseText(text).Entries {
+		if k := NormKey(e.Text); k != "" {
 			parts = append(parts, k)
 		}
 		if len(parts) >= 5 {
@@ -240,7 +240,7 @@ func headKey(text string) string {
 }
 
 // enrichCandidates 等价 match.enrich：为前 topN 个候选拉正文并评估，多源首句一致给共识分。
-func enrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriched {
+func EnrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriched {
 	if topN <= 0 {
 		topN = 4
 	}
@@ -251,7 +251,7 @@ func enrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriche
 	seen := map[key]bool{}
 	var uniq []Candidate
 	for _, c := range cands {
-		k := key{c.Source, normKey(c.Title), normKey(c.Artist), int(c.Duration / 5)}
+		k := key{c.Source, NormKey(c.Title), NormKey(c.Artist), int(c.Duration / 5)}
 		if seen[k] {
 			continue
 		}
@@ -274,7 +274,7 @@ func enrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriche
 		if duration <= 0 {
 			duration = c.Duration
 		}
-		q := analyzeLyric(text, track, duration)
+		q := AnalyzeLyric(text, track, duration)
 		enriched = append(enriched, Enriched{Cand: c, Text: text, Quality: q})
 	}
 	consensus := map[int]float64{}
@@ -282,7 +282,7 @@ func enrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriche
 		if a.Text == "" {
 			continue
 		}
-		h := headKey(a.Text)
+		h := HeadKey(a.Text)
 		if h == "" {
 			continue
 		}
@@ -290,11 +290,11 @@ func enrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriche
 			if i == j || b.Text == "" || a.Cand.Source == b.Cand.Source {
 				continue
 			}
-			h2 := headKey(b.Text)
+			h2 := HeadKey(b.Text)
 			if h2 == "" {
 				continue
 			}
-			ha, hb := runes(h), runes(h2)
+			ha, hb := Runes(h), Runes(h2)
 			n := 20
 			if len(ha) < n {
 				n = len(ha)
@@ -310,7 +310,7 @@ func enrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriche
 		}
 	}
 	for i := range enriched {
-		enriched[i].FinalScore = round1(combinedFinalScore(
+		enriched[i].FinalScore = Round1(CombinedFinalScore(
 			enriched[i].Cand.Score, enriched[i].Quality.Score, sourcePrior(enriched[i].Cand.Source), consensus[i]))
 		enriched[i].Reasons = combinedReasons(enriched[i].Cand, enriched[i].Quality)
 		if consensus[i] != 0 {

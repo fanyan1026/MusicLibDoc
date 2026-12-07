@@ -79,7 +79,7 @@ func probeDirWritable(dir string) bool {
 	_ = f.Close() // 只读探测句柄，关闭失败不影响探测结果
 	// 删除失败只留日志级痕迹：前缀固定，sweepStaleTxFiles 类清理可识别。
 	if err := os.Remove(name); err != nil {
-		logf("WARN", "写权限探测临时文件删除失败（可手工清理）: "+name+" "+err.Error())
+		Logf("WARN", "写权限探测临时文件删除失败（可手工清理）: "+name+" "+err.Error())
 	}
 	return true
 }
@@ -157,7 +157,7 @@ func runDirProbes(cfg Obj) {
 	for _, p := range out {
 		total += p.Checked
 	}
-	logf("INFO", "目录写权限自检完成，共探测 "+strconv.Itoa(total)+" 个目录")
+	Logf("INFO", "目录写权限自检完成，共探测 "+strconv.Itoa(total)+" 个目录")
 }
 
 // ProbeMusicDirs 在后台探测音乐目录写权限（启动 / 配置变化 / 手动刷新共用）。

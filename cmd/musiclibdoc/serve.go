@@ -56,7 +56,7 @@ func startServers(port int, bind, socketPath string) {
 		}
 		if err := os.Chmod(socketPath, 0o600); err != nil {
 			_ = ln.Close()
-			logf("ERROR", "设置网关 Socket 权限失败，拒绝以默认权限继续监听："+err.Error())
+			store.Logf("ERROR", "设置网关 Socket 权限失败，拒绝以默认权限继续监听："+err.Error())
 			os.Exit(1)
 		}
 		gwSrv := &http.Server{
@@ -69,7 +69,7 @@ func startServers(port int, bind, socketPath string) {
 		}
 		go func() {
 			if err := gwSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
-				logf("ERROR", "网关 Socket 服务退出："+err.Error())
+				store.Logf("ERROR", "网关 Socket 服务退出："+err.Error())
 			}
 		}()
 		fmt.Printf("MusicLibDoc %s gateway on unix:%s%s (data: %s)\n", VERSION, socketPath, httpapi.GatewayPrefix, store.DataDir())

@@ -33,7 +33,7 @@ var (
 	zhData *zhDict
 )
 
-func loadZH() *zhDict {
+func LoadZH() *zhDict {
 	zhOnce.Do(func() {
 		d := &zhDict{}
 		b, err := zhFS.ReadFile("assets/zhcdict.json")
@@ -152,7 +152,7 @@ func zhConvert(s, locale string) string {
 	if s == "" || locale == "zh" {
 		return s
 	}
-	d := loadZH()
+	d := LoadZH()
 	dict := d.dictFor(locale)
 	if len(dict) == 0 {
 		return s
@@ -191,11 +191,11 @@ func zhConvert(s, locale string) string {
 
 // hasPrefix 判断 runes 是否为某个词的前缀。
 // 仍由 export.go 对外导出；内部匹配已合并到 prefix[frag] 判断中。
-func toSimplified(s string) string  { return zhConvert(s, "zh-hans") }
-func toTraditional(s string) string { return zhConvert(s, "zh-hant") }
+func ToSimplified(s string) string  { return zhConvert(s, "zh-hans") }
+func ToTraditional(s string) string { return zhConvert(s, "zh-hant") }
 
 // countTraditional 返回 (繁体字符数, 示例)
-func countTraditional(s string) (int, []string) {
+func CountTraditional(s string) (int, []string) {
 	conv := zhConvert(s, "zh-hans")
 	a := []rune(s)
 	b := []rune(conv)

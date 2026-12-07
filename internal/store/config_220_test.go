@@ -42,7 +42,7 @@ func TestConfigPatchPreservesOmittedFields(t *testing.T) {
 		"auto_scrape": core.Obj{"enabled": false},
 		"notify":      core.Obj{"on_error": true},
 	})
-	got := mergeObj(base, patch)
+	got := MergeObj(base, patch)
 	gotAuto := got["auto_scrape"].(core.Obj)
 	if gotAuto["interval_minutes"] != 120 || gotAuto["max_batch"] != 500 {
 		t.Fatalf("部分补丁重置了自动刮削缺省字段：%v", gotAuto)
@@ -61,7 +61,7 @@ func TestAtomicWriteRenameFailureRemovesTemp(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "child"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicWriteMode(target, "data", 0o644); err == nil {
+	if err := AtomicWriteMode(target, "data", 0o644); err == nil {
 		t.Fatal("文件重命名到非空目录应失败")
 	}
 	left, err := filepath.Glob(target + ".*.tmp")

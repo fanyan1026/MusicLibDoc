@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"net/http"
@@ -100,7 +101,7 @@ func TestPostJSONCtxHonoursCancellation(t *testing.T) {
 // 路径锁条目在最后一个使用者释放后必须删除，否则长跑服务内存会无限增长。
 func TestPathLockReleasesEntry(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "song.flac")
-	unlock := lockPath(p)
+	unlock := store.LockPath(p)
 	if !store.PathLockHeld(p) {
 		unlock()
 		t.Fatal("持锁期间条目应存在")
@@ -135,7 +136,7 @@ func TestLrcSigArrNoPanic(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := scan.LrcSigArr(f)
-	if len(got) != 3 || str(got[2]) == "" {
+	if len(got) != 3 || core.Str(got[2]) == "" {
 		t.Fatalf("正常歌词签名 = %v", got)
 	}
 }
@@ -216,10 +217,10 @@ func TestConfigForClientCookieMasked(t *testing.T) {
 
 // 只写字段语义：留空 = 保留，填新值 = 覆盖，clear = 显式清除。
 func TestSanitizeConfigPatchCookieWriteOnly(t *testing.T) {
-	if p := sanitizeConfigPatch(Obj{"cookies": Obj{"netease": "", "qq": ""}}); p["cookies"] != nil {
+	if p := store.SanitizeConfigPatch(Obj{"cookies": Obj{"netease": "", "qq": ""}}); p["cookies"] != nil {
 		t.Fatalf("空 Cookie 不应进入补丁: %v", p["cookies"])
 	}
-	p := sanitizeConfigPatch(Obj{"cookies": Obj{"netease": "NEW", "qq": ""}})
+	p := store.SanitizeConfigPatch(Obj{"cookies": Obj{"netease": "NEW", "qq": ""}})
 	c, _ := p["cookies"].(Obj)
 	if c["netease"] != "NEW" {
 		t.Fatalf("新值未进入补丁: %v", c)
@@ -227,7 +228,7 @@ func TestSanitizeConfigPatchCookieWriteOnly(t *testing.T) {
 	if _, ok := c["qq"]; ok {
 		t.Fatal("空值不应进入补丁")
 	}
-	p = sanitizeConfigPatch(Obj{"cookies": Obj{"clear": []interface{}{"netease"}}})
+	p = store.SanitizeConfigPatch(Obj{"cookies": Obj{"clear": []interface{}{"netease"}}})
 	c, _ = p["cookies"].(Obj)
 	if s, _ := c["netease"].(string); s != "" {
 		t.Fatalf("clear 应写入空串，实际 %q", s)
@@ -237,8 +238,8 @@ func TestSanitizeConfigPatchCookieWriteOnly(t *testing.T) {
 // 重新打开设置再保存（输入框为空）不能把已保存的 Cookie 抹掉。
 func TestEmptyCookiePatchKeepsSavedValue(t *testing.T) {
 	cfg := Obj{"cookies": Obj{"netease": "OLD", "qq": "QQOLD"}}
-	patch := sanitizeConfigPatch(Obj{"music_dirs": []interface{}{}, "cookies": Obj{"netease": "", "qq": ""}})
-	mergeObj(cfg, patch)
+	patch := store.SanitizeConfigPatch(Obj{"music_dirs": []interface{}{}, "cookies": Obj{"netease": "", "qq": ""}})
+	store.MergeObj(cfg, patch)
 	c, _ := cfg["cookies"].(Obj)
 	if c["netease"] != "OLD" || c["qq"] != "QQOLD" {
 		t.Fatalf("空值保存把旧 Cookie 清掉了: %v", c)
@@ -248,8 +249,8 @@ func TestEmptyCookiePatchKeepsSavedValue(t *testing.T) {
 // clear 必须真的清掉指定平台，且不影响另一个平台。
 func TestClearCookiePatchRemovesSavedValue(t *testing.T) {
 	cfg := Obj{"cookies": Obj{"netease": "OLD", "qq": "QQOLD"}}
-	patch := sanitizeConfigPatch(Obj{"cookies": Obj{"clear": []interface{}{"netease"}}})
-	mergeObj(cfg, patch)
+	patch := store.SanitizeConfigPatch(Obj{"cookies": Obj{"clear": []interface{}{"netease"}}})
+	store.MergeObj(cfg, patch)
 	c, _ := cfg["cookies"].(Obj)
 	if c["netease"] != "" || c["qq"] != "QQOLD" {
 		t.Fatalf("clear 结果 = %v", c)
@@ -273,13 +274,13 @@ func TestEmptyScanBlocked(t *testing.T) {
 // 否则用户改一个通知设置就会把离线目录从 config.json 里静默删掉。
 func TestSanitizeConfigPatchKeepsOfflineMusicDir(t *testing.T) {
 	offline := filepath.Join(t.TempDir(), "offline-mount")
-	p := sanitizeConfigPatch(Obj{"music_dirs": []interface{}{offline}})
+	p := store.SanitizeConfigPatch(Obj{"music_dirs": []interface{}{offline}})
 	dirs, ok := p["music_dirs"].([]interface{})
-	if !ok || len(dirs) != 1 || str(dirs[0]) != filepath.Clean(offline) {
+	if !ok || len(dirs) != 1 || core.Str(dirs[0]) != filepath.Clean(offline) {
 		t.Fatalf("离线目录应被保留，实际 %v", p["music_dirs"])
 	}
 	// 语法本身非法的路径仍要拒绝，不能因为不做 Stat 就放行。
-	p = sanitizeConfigPatch(Obj{"music_dirs": []interface{}{"relative/path", ""}})
+	p = store.SanitizeConfigPatch(Obj{"music_dirs": []interface{}{"relative/path", ""}})
 	dirs, _ = p["music_dirs"].([]interface{})
 	if len(dirs) != 0 {
 		t.Fatalf("相对路径 / 空串不应进入补丁：%v", dirs)

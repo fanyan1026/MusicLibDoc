@@ -18,11 +18,11 @@ func TestAnalyzeDirectLyricPrefersLocalDuration(t *testing.T) {
 		"[00:50.00]6\n[00:60.00]7\n[00:70.00]8\n[00:80.00]9\n[00:90.00]10"
 	track := Obj{"duration": 100.0}
 
-	if q := analyzeLyric(text, track, 240.0); timelineOK(q) {
+	if q := core.AnalyzeLyric(text, track, 240.0); core.TimelineOK(q) {
 		t.Fatalf("平台时长应判覆盖不足，实际 coverage=%.2f tail=%.1f", q.Coverage, q.TailGap)
 	}
 	q := match.AnalyzeDirectLyric(text, track, 240.0)
-	if !timelineOK(q) {
+	if !core.TimelineOK(q) {
 		t.Fatalf("本地时长应判覆盖正常，实际 coverage=%.2f tail=%.1f", q.Coverage, q.TailGap)
 	}
 	if q.Duration != 100.0 {
@@ -42,7 +42,7 @@ func TestAnalyzeDirectLyricFallsBackToPlatformDuration(t *testing.T) {
 func TestApplyLyricReviewMarksAndClears(t *testing.T) {
 	rec := Obj{}
 	jobs.ApplyLyricReview(rec, &match.PickResult{How: "direct_lowcov", Quality: Quality{Coverage: 0.4, TailGap: 75}})
-	if str(rec["lyric_review"]) == "" {
+	if core.Str(rec["lyric_review"]) == "" {
 		t.Fatalf("覆盖不足的直取结果应写入待确认标记")
 	}
 	jobs.ApplyLyricReview(rec, &match.PickResult{How: "direct"})
@@ -72,7 +72,7 @@ func TestSingleTrackScoreNormalizesChineseScripts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := scoreCandidatePy(tt.track, &tt.cand); got != 100 {
+			if got := core.ScoreCandidatePy(tt.track, &tt.cand); got != 100 {
 				t.Fatalf("繁简一致的标题、歌手和时长得分 = %.1f，应为 100", got)
 			}
 		})
@@ -159,8 +159,8 @@ func TestRefineSlotsByDurationKeepsUniqueOwners(t *testing.T) {
 	seenRemote := map[string]string{}
 	for _, localID := range []string{"A", "B", "C"} {
 		slot := got[localID]
-		no := int(numOr(slot["no"], 0))
-		remoteID := str(slot["song_id"])
+		no := int(core.NumOr(slot["no"], 0))
+		remoteID := core.Str(slot["song_id"])
 		if no < 1 || no > 3 || remoteID == "" {
 			t.Fatalf("%s 的槽位无效：%v", localID, slot)
 		}
@@ -215,10 +215,10 @@ func TestMergeResolvedAlbumChangesSkipsConcurrentManual(t *testing.T) {
 	}
 	items := Obj{"manual": "覆盖人工", "auto": "新自动专辑"}
 	albummeta.MergeResolvedAlbumChanges(cur, changed, items)
-	if str(cur["manual"].(Obj)["name"]) != "人工专辑" || items["manual"] != "人工专辑" {
+	if core.Str(cur["manual"].(Obj)["name"]) != "人工专辑" || items["manual"] != "人工专辑" {
 		t.Fatalf("最终合并覆盖了并发人工结果：cur=%v items=%v", cur, items)
 	}
-	if str(cur["auto"].(Obj)["name"]) != "新自动专辑" {
+	if core.Str(cur["auto"].(Obj)["name"]) != "新自动专辑" {
 		t.Fatalf("非人工结果仍应更新：%v", cur["auto"])
 	}
 }
@@ -247,7 +247,7 @@ func TestTrackMatchCandidatesHonoursPlatformFilter(t *testing.T) {
 		albummeta.AlbumDetailCacheMu.Unlock()
 	}()
 	got := albummeta.TrackMatchCandidates(Obj{}, artist, []string{"First Song", "Second Song"}, 2, limit, 8, []string{"网易云"})
-	if len(got) != 1 || str(got[0]["source"]) != "网易云" || str(got[0]["id"]) != "net-only" {
+	if len(got) != 1 || core.Str(got[0]["source"]) != "网易云" || core.Str(got[0]["id"]) != "net-only" {
 		t.Fatalf("平台限定被回退候选绕过：%v", got)
 	}
 	if albummeta.AlbumPlatformAllowed([]string{"网易云"}, "QQ音乐") {
@@ -282,10 +282,10 @@ func TestScoreCandidateCanonicalizesLanguageTags(t *testing.T) {
 		t.Run(tt.local+"→"+tt.candidate, func(t *testing.T) {
 			cand := Candidate{Title: tt.candidate, Artist: "Artist", Duration: 100}
 			track := Obj{"title": tt.local, "artist": "Artist", "duration": 100.0}
-			same := scoreCandidatePy(track, &cand)
+			same := core.ScoreCandidatePy(track, &cand)
 			track["title"] = tt.mismatch
-			mismatch := scoreCandidatePy(track, &cand)
-			if want := mathRound1(same * 0.7); mismatch != want {
+			mismatch := core.ScoreCandidatePy(track, &cand)
+			if want := core.MathRound1(same * 0.7); mismatch != want {
 				t.Fatalf("同义语言标签得分 %.1f，异义标签得分 %.1f，应为 %.1f", same, mismatch, want)
 			}
 		})

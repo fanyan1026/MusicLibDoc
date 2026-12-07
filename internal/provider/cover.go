@@ -12,7 +12,7 @@ import (
 
 const CoverEmbedMax = 12 << 20
 
-func platformAlbumCoverURL(cfg Obj, meta Obj) string {
+func PlatformAlbumCoverURL(cfg Obj, meta Obj) string {
 	source := core.Str(meta["source"])
 	id := core.Str(meta["id"])
 	if id == "" {
@@ -28,8 +28,8 @@ func platformAlbumCoverURL(cfg Obj, meta Obj) string {
 }
 
 func neteaseCoverURL(cfg Obj, albumID string) string {
-	for _, u := range neteaseURLs("/api/v1/album/" + albumID) {
-		body, err := httpGet(cfg, u, neteaseHeaders(), providerCookie(cfg, "netease"))
+	for _, u := range NeteaseURLs("/api/v1/album/" + albumID) {
+		body, err := HttpGet(cfg, u, NeteaseHeaders(), ProviderCookie(cfg, "netease"))
 		if err != nil {
 			continue
 		}
@@ -52,13 +52,13 @@ func qqCoverURL(cfg Obj, albumMid string) string {
 	q.Set("format", "json")
 	q.Set("platform", "yqq")
 	q.Set("g_tk", "5381")
-	q.Set("uin", qqLoginUin(cfg))
-	q.Set("loginUin", qqLoginUin(cfg))
+	q.Set("uin", QqLoginUin(cfg))
+	q.Set("loginUin", QqLoginUin(cfg))
 	q.Set("hostUin", "0")
 	q.Set("inCharset", "utf8")
 	q.Set("outCharset", "utf-8")
-	body, err := httpGet(cfg, "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg?"+q.Encode(),
-		qqHeaders(), providerCookie(cfg, "qq"))
+	body, err := HttpGet(cfg, "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg?"+q.Encode(),
+		QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
 		return ""
 	}
@@ -78,20 +78,20 @@ func qqCoverURL(cfg Obj, albumMid string) string {
 	return ""
 }
 
-func fetchCoverImage(cfg Obj, u string) []byte {
+func FetchCoverImage(cfg Obj, u string) []byte {
 	if u == "" {
 		return nil
 	}
-	b, err := httpGet(cfg, u, map[string]string{"User-Agent": "MusicLibDoc/2.2"}, "")
+	b, err := HttpGet(cfg, u, map[string]string{"User-Agent": "MusicLibDoc/2.2"}, "")
 	if err != nil || len(b) == 0 || len(b) > CoverEmbedMax {
 		return nil
 	}
-	if !looksLikeImage(b) {
+	if !LooksLikeImage(b) {
 		return nil
 	}
 	return b
 }
 
-func looksLikeImage(b []byte) bool {
+func LooksLikeImage(b []byte) bool {
 	return core.LooksLikeImage(b)
 }

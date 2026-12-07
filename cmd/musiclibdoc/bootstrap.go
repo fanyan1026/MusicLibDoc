@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -21,12 +22,12 @@ import (
 // init 把 main 提供的曲库存取、日志与人工标记实现注入 internal/scan、
 // internal/match 与 internal/albummeta，避免这些包反向依赖 main。
 func init() {
-	httpapi.Logf = logf
-	notify.Logf = logf
-	jobs.Logf = logf
-	scan.Logf = logf
-	fix.Logf = logf
-	scan.CloneObj = cloneObj
+	httpapi.Logf = store.Logf
+	notify.Logf = store.Logf
+	jobs.Logf = store.Logf
+	scan.Logf = store.Logf
+	fix.Logf = store.Logf
+	scan.CloneObj = core.CloneObj
 	scan.ManualOf = fix.ManualOf
 	scan.ApplyManual = fix.ApplyManual
 	scan.ApplyVerdict = fix.ApplyVerdict
@@ -45,7 +46,7 @@ func init() {
 	albummeta.RecheckTrack = jobs.RecheckTrack
 	albummeta.ApplyManual = fix.ApplyManual
 	albummeta.ManualOf = fix.ManualOf
-	albummeta.Logf = logf
+	albummeta.Logf = store.Logf
 }
 
 // albumSongsMeta 把平台专辑详情转成曲目表对象列表；没有详情时返回 nil。
@@ -67,14 +68,14 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 	if addMusicDir == "" && setMusicDirs == "" {
 		return true
 	}
-	cfg := loadConfig()
+	cfg := store.LoadConfig()
 	var dirs []string
 	src := addMusicDir
 	if setMusicDirs != "" {
 		src = setMusicDirs
 		dirs = nil
 	} else {
-		dirs = append(dirs, musicDirs(cfg)...)
+		dirs = append(dirs, store.MusicDirs(cfg)...)
 	}
 	for _, part := range strings.FieldsFunc(src, func(r rune) bool { return r == '\n' || r == '\r' || r == ';' }) {
 		p := strings.TrimSpace(part)
@@ -99,7 +100,7 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 	if _, ok := cfg["min_match_score"]; !ok {
 		cfg["min_match_score"] = 65
 	}
-	if err := saveConfig(cfg); err != nil {
+	if err := store.SaveConfig(cfg); err != nil {
 		fmt.Println("写入音乐目录失败：", err)
 		os.Exit(1)
 	}
@@ -112,7 +113,7 @@ func applyAdminFlags(setUsername, adminPass string, serve bool) bool {
 	if setUsername == "" && adminPass == "" {
 		return true
 	}
-	cfg := loadConfig()
+	cfg := store.LoadConfig()
 	if user := strings.TrimSpace(setUsername); user != "" {
 		cfg["username"] = user
 	}
@@ -121,16 +122,16 @@ func applyAdminFlags(setUsername, adminPass string, serve bool) bool {
 			fmt.Println(msg)
 			os.Exit(1)
 		}
-		setPassword(cfg, adminPass)
-		clearSetupCode(cfg)
+		store.SetPassword(cfg, adminPass)
+		store.ClearSetupCode(cfg)
 		cfg["must_change_password"] = false
 		store.RemoveInitialPasswordFile()
 	}
-	if err := saveConfig(cfg); err != nil {
+	if err := store.SaveConfig(cfg); err != nil {
 		fmt.Println("写入管理员账号失败：", err)
 		os.Exit(1)
 	}
-	fmt.Println("管理员账号已保存：", cfgStr(cfg, "username"))
+	fmt.Println("管理员账号已保存：", store.CfgStr(cfg, "username"))
 	return serve
 }
 
@@ -139,7 +140,7 @@ func applyResetAuth(resetAuth string, present, serve bool) bool {
 	if !present {
 		return true
 	}
-	cfg := loadConfig()
+	cfg := store.LoadConfig()
 	if resetAuth == "" {
 		delete(cfg, "access_token")
 		delete(cfg, "access_token_hash")
@@ -149,10 +150,10 @@ func applyResetAuth(resetAuth string, present, serve bool) bool {
 			fmt.Println(msg)
 			os.Exit(1)
 		}
-		setPassword(cfg, resetAuth)
+		store.SetPassword(cfg, resetAuth)
 		cfg["must_change_password"] = false
 	}
-	if err := saveConfig(cfg); err != nil {
+	if err := store.SaveConfig(cfg); err != nil {
 		fmt.Println("重置失败：", err)
 		os.Exit(1)
 	}
@@ -162,6 +163,6 @@ func applyResetAuth(resetAuth string, present, serve bool) bool {
 		store.RemoveInitialPasswordFile()
 		fmt.Println("已重置登录密码（config.json 中保存的是哈希，不是明文）")
 	}
-	fmt.Println("账号：", cfgStr(loadConfig(), "username"))
+	fmt.Println("账号：", store.CfgStr(store.LoadConfig(), "username"))
 	return serve
 }

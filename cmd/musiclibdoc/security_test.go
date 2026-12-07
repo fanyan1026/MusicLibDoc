@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"net/http"
 	"net/http/httptest"
@@ -59,7 +60,7 @@ func TestNotifyTestSelectsOneChannel(t *testing.T) {
 	if _, ok := out["wecom"]; ok {
 		t.Fatalf("email-only test returned wecom result: %#v", out)
 	}
-	if !strings.Contains(str(out["email"]), "未配置") {
+	if !strings.Contains(core.Str(out["email"]), "未配置") {
 		t.Fatalf("empty email config should report missing fields, got %#v", out)
 	}
 
@@ -67,14 +68,14 @@ func TestNotifyTestSelectsOneChannel(t *testing.T) {
 	if _, ok := out["email"]; ok {
 		t.Fatalf("wecom-only test returned email result: %#v", out)
 	}
-	if !strings.Contains(str(out["wecom"]), "未配置") {
+	if !strings.Contains(core.Str(out["wecom"]), "未配置") {
 		t.Fatalf("empty wecom config should report missing webhook, got %#v", out)
 	}
 
 	// 明确指定通道时不受启用开关影响，方便先测再启用。
 	cfg = Obj{"notify": Obj{"email_enabled": false, "wecom_enabled": false}}
 	out = notify.SendNotifyTest(cfg, "wecom")
-	if str(out["wecom"]) == "未启用" {
+	if core.Str(out["wecom"]) == "未启用" {
 		t.Fatalf("explicit channel test should ignore the enabled switch: %#v", out)
 	}
 }
@@ -83,13 +84,13 @@ func TestConfigForClientHidesMailPassword(t *testing.T) {
 	cfg := Obj{"notify": Obj{"email_user": "a@b.c", "email_pass": "secret"}}
 	out := httpapi.ConfigForClient(cfg)
 	n, _ := out["notify"].(Obj)
-	if str(n["email_pass"]) != "" || n["email_pass_set"] != true {
+	if core.Str(n["email_pass"]) != "" || n["email_pass_set"] != true {
 		t.Fatalf("email_pass should be hidden with a set marker, got %#v", n)
 	}
-	if str(n["email_user"]) != "a@b.c" {
+	if core.Str(n["email_user"]) != "a@b.c" {
 		t.Fatalf("non-secret field changed: %#v", n)
 	}
-	if str(cfg["notify"].(Obj)["email_pass"]) != "secret" {
+	if core.Str(cfg["notify"].(Obj)["email_pass"]) != "secret" {
 		t.Fatalf("source config was mutated")
 	}
 }

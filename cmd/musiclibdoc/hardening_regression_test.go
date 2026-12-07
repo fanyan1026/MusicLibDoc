@@ -333,7 +333,7 @@ func TestLocalLyricHelpersRejectOutsidePath(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("[00:01.00]secret\n[00:02.00]outside\n[00:03.00]lyric"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveConfig(Obj{"music_dirs": []interface{}{musicDir}}); err != nil {
+	if err := store.SaveConfig(Obj{"music_dirs": []interface{}{musicDir}}); err != nil {
 		t.Fatal(err)
 	}
 	rec := Obj{"path": audio, "lrc_path": outside}
@@ -406,7 +406,7 @@ func TestSecureLogFileKeepsPrivateMode(t *testing.T) {
 	if err := secureLogFile(); err != nil {
 		t.Fatal(err)
 	}
-	logf("INFO", "mode check")
+	store.Logf("INFO", "mode check")
 	st, err := os.Stat(store.LogFile())
 	if err != nil {
 		t.Fatal(err)

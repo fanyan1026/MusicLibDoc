@@ -21,8 +21,8 @@ func TestSameNameSpecialNamesNoFalsePositive(t *testing.T) {
 		{"方括号版与裸名", "25 [Live]", "25"},
 	}
 	for _, c := range cases {
-		if !sameName(c.lrc, c.tag) {
-			t.Errorf("%s: sameName(%q, %q) = false，应为 true", c.name, c.lrc, c.tag)
+		if !SameName(c.lrc, c.tag) {
+			t.Errorf("%s: SameName(%q, %q) = false，应为 true", c.name, c.lrc, c.tag)
 		}
 	}
 }
@@ -39,8 +39,8 @@ func TestSameNameSpecialNamesNoFalseNegative(t *testing.T) {
 		{"完全不同的名字", "Hello", "World"},
 	}
 	for _, c := range cases {
-		if sameName(c.a, c.b) {
-			t.Errorf("%s: sameName(%q, %q) = true，应为 false", c.name, c.a, c.b)
+		if SameName(c.a, c.b) {
+			t.Errorf("%s: SameName(%q, %q) = true，应为 false", c.name, c.a, c.b)
 		}
 	}
 }
@@ -55,13 +55,13 @@ func TestMetaMismatchArtistWithSeparators(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := Parsed{Meta: map[string]string{"ar": c.lrcArtist}}
-		if got := metaMismatch(p, "", c.tagArtist, ""); len(got) != 0 {
-			t.Errorf("%s: metaMismatch(%q, %q) = %v，不应有警告", c.name, c.lrcArtist, c.tagArtist, got)
+		if got := MetaMismatch(p, "", c.tagArtist, ""); len(got) != 0 {
+			t.Errorf("%s: MetaMismatch(%q, %q) = %v，不应有警告", c.name, c.lrcArtist, c.tagArtist, got)
 		}
 	}
 	// 真不同仍要报警。
 	p := Parsed{Meta: map[string]string{"ar": "A&B"}}
-	if got := metaMismatch(p, "", "A&C", ""); len(got) != 1 {
+	if got := MetaMismatch(p, "", "A&C", ""); len(got) != 1 {
 		t.Errorf("演唱者 A&B 与标签 A&C 应报一条不符，实际 %v", got)
 	}
 }
@@ -76,13 +76,13 @@ func TestMetaMismatchSpecialAlbumNames(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := Parsed{Meta: map[string]string{"al": c.lrcAlbum}}
-		if got := metaMismatch(p, "", "", c.tagAlbum); len(got) != 0 {
-			t.Errorf("%s: metaMismatch(%q, %q) = %v，不应有警告", c.name, c.lrcAlbum, c.tagAlbum, got)
+		if got := MetaMismatch(p, "", "", c.tagAlbum); len(got) != 0 {
+			t.Errorf("%s: MetaMismatch(%q, %q) = %v，不应有警告", c.name, c.lrcAlbum, c.tagAlbum, got)
 		}
 	}
 	// 真不同仍要报警。
 	p := Parsed{Meta: map[string]string{"al": "25"}}
-	if got := metaMismatch(p, "", "", "26"); len(got) != 1 {
+	if got := MetaMismatch(p, "", "", "26"); len(got) != 1 {
 		t.Errorf("专辑 25 与标签 26 应报一条不符，实际 %v", got)
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,33 +13,33 @@ import (
 
 func TestSetLRCOffsetUpdatesAndClearsMetadata(t *testing.T) {
 	in := "[ti:测试]\n[offset:100]\n[00:01.00]第一句\n[00:02.00]第二句\n"
-	out := setLRCOffset(in, -500)
+	out := core.SetLRCOffset(in, -500)
 	if strings.Count(strings.ToLower(out), "[offset:") != 1 || !strings.Contains(out, "[offset:-500]") {
 		t.Fatalf("应只保留一个新的 offset：%q", out)
 	}
-	parsed := parseText(out)
+	parsed := core.ParseText(out)
 	if len(parsed.Entries) != 2 || parsed.Entries[0].Start != 0.5 || parsed.Entries[1].Start != 1.5 {
 		t.Fatalf("负偏移应让歌词提前：%+v", parsed.Entries)
 	}
 	if !strings.Contains(out, "[00:01.00]第一句") || !strings.Contains(out, "[00:02.00]第二句") {
 		t.Fatalf("不应改写每行原始时间戳：%q", out)
 	}
-	cleared := setLRCOffset(out, 0)
+	cleared := core.SetLRCOffset(out, 0)
 	if strings.Contains(strings.ToLower(cleared), "[offset:") {
 		t.Fatalf("偏移归零时应删除 offset：%q", cleared)
 	}
-	if got := parseText(cleared).Entries[0].Start; got != 1 {
+	if got := core.ParseText(cleared).Entries[0].Start; got != 1 {
 		t.Fatalf("清除偏移后首行时间 = %v，应为 1", got)
 	}
 }
 
 func TestSetLRCOffsetInsertsAfterMetadata(t *testing.T) {
 	in := "[ti:标题]\r\n[ar:歌手]\r\n[00:02.00]歌词\r\n"
-	out := setLRCOffset(in, 250)
+	out := core.SetLRCOffset(in, 250)
 	if !strings.HasPrefix(out, "[ti:标题]\n[ar:歌手]\n[offset:250]\n") {
 		t.Fatalf("offset 应插入抬头之后：%q", out)
 	}
-	if got := parseText(out).Entries[0].Start; got != 2.25 {
+	if got := core.ParseText(out).Entries[0].Start; got != 2.25 {
 		t.Fatalf("正偏移后首行时间 = %v，应为 2.25", got)
 	}
 }
@@ -46,7 +47,7 @@ func TestSetLRCOffsetInsertsAfterMetadata(t *testing.T) {
 func TestFinalizeLyricTextZhAndMeta(t *testing.T) {
 	track := Obj{"title": "測試", "artist": "歌手", "album": "專輯"}
 	in := "[ti:旧标题]\n[00:01.00]這是繁體歌詞\n"
-	out := finalizeLyricText(track, in, LyricWriteOptions{Zh: "t2s", Bi: "std", FillMeta: true})
+	out := core.FinalizeLyricText(track, in, LyricWriteOptions{Zh: "t2s", Bi: "std", FillMeta: true})
 	if strings.Contains(out, "這是") {
 		t.Fatalf("繁体未转换为简体: %s", out)
 	}
@@ -58,7 +59,7 @@ func TestFinalizeLyricTextZhAndMeta(t *testing.T) {
 func TestFinalizeBilingualMerge(t *testing.T) {
 	track := Obj{"title": "Song", "artist": "Artist", "album": "Album"}
 	in := "[00:01.00]Hello\n[00:01.00]你好世界\n[00:02.00]World\n[00:02.00]美丽世界\n"
-	out := finalizeLyricText(track, in, LyricWriteOptions{Zh: "off", Bi: "merge", FillMeta: false})
+	out := core.FinalizeLyricText(track, in, LyricWriteOptions{Zh: "off", Bi: "merge", FillMeta: false})
 	if !strings.Contains(out, "Hello / 你好世界") || !strings.Contains(out, "World / 美丽世界") {
 		t.Fatalf("合并没有写成同一行: %s", out)
 	}
@@ -70,7 +71,7 @@ func TestFinalizeBilingualMerge(t *testing.T) {
 func TestFinalizeBilingualInter(t *testing.T) {
 	track := Obj{"title": "Song", "artist": "Artist", "album": "Album"}
 	in := "[00:01.00]Hello\n[00:01.00]你好世界\n"
-	out := finalizeLyricText(track, in, LyricWriteOptions{Zh: "off", Bi: "inter", FillMeta: false})
+	out := core.FinalizeLyricText(track, in, LyricWriteOptions{Zh: "off", Bi: "inter", FillMeta: false})
 	if !strings.Contains(out, "[00:01.00]Hello\n[00:01.00]你好世界") {
 		t.Fatalf("交错模式不是英文上/中文下: %s", out)
 	}
@@ -79,7 +80,7 @@ func TestFinalizeBilingualInter(t *testing.T) {
 func TestFinalizeBilingualStdKeepsText(t *testing.T) {
 	track := Obj{"title": "Song", "artist": "Artist", "album": "Album"}
 	in := "[00:01.00]你好 / Hello\n"
-	out := finalizeLyricText(track, in, LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: false})
+	out := core.FinalizeLyricText(track, in, LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: false})
 	if !strings.Contains(out, "你好 / Hello") {
 		t.Fatalf("标准模式不应改动原文: %s", out)
 	}
@@ -97,11 +98,11 @@ func TestStandardizeBilingualOffsetAppliedOnceAndIdempotent(t *testing.T) {
 		for _, mode := range []string{"std", "inter"} {
 			t.Run(tt.name+"/"+mode, func(t *testing.T) {
 				in := "[offset:" + strconv.Itoa(tt.offset) + "]\n[00:01.00]Hello\n[00:01.00]你好世界\n"
-				got, _ := standardizeBilingualMode(parseText(in), bilingualGap, mode)
+				got, _ := core.StandardizeBilingualMode(core.ParseText(in), bilingualGap, mode)
 				if strings.Contains(strings.ToLower(got), "[offset:") || !strings.Contains(got, tt.want) {
 					t.Fatalf("偏移被重复输出或应用：%q", got)
 				}
-				again, _ := standardizeBilingualMode(parseText(got), bilingualGap, mode)
+				again, _ := core.StandardizeBilingualMode(core.ParseText(got), bilingualGap, mode)
 				if again != got {
 					t.Fatalf("二次处理不幂等：\n第一次 %q\n第二次 %q", got, again)
 				}
@@ -128,7 +129,7 @@ func TestEffectiveLyricTextReplacesTimelineOnlySync(t *testing.T) {
 			if got := core.HasEffectiveLyricText(tt.text); got != tt.want {
 				t.Fatalf("HasEffectiveLyricText = %v，应为 %v", got, tt.want)
 			}
-			if got := analyzeLyric(tt.text, Obj{}, 0).Sync; got != tt.want {
+			if got := core.AnalyzeLyric(tt.text, Obj{}, 0).Sync; got != tt.want {
 				t.Fatalf("analyzeLyric.Sync = %v，应为 %v", got, tt.want)
 			}
 		})
@@ -143,7 +144,7 @@ func TestSaveLyricRejectsTimelineWithoutEffectiveText(t *testing.T) {
 }
 
 func TestParseTextOnlyTreatsWholeLineAsMetadata(t *testing.T) {
-	p := parseText("[ar:歌手]\n[00:01.00][ar:正文]\n[00:02.00]保留 [ti:正文标题]\n")
+	p := core.ParseText("[ar:歌手]\n[00:01.00][ar:正文]\n[00:02.00]保留 [ti:正文标题]\n")
 	if p.Meta["ar"] != "歌手" || p.Meta["ti"] != "" {
 		t.Fatalf("正文中的元标签被误吞：%+v", p.Meta)
 	}
@@ -158,19 +159,19 @@ func TestDetectEncodingUTF16DropsBOM(t *testing.T) {
 	for _, u := range utf16.Encode([]rune(want)) {
 		raw = append(raw, byte(u), byte(u>>8))
 	}
-	info := detectEncoding(raw)
+	info := core.DetectEncoding(raw)
 	if info.Text != want || strings.ContainsRune(info.Text, '\ufeff') {
 		t.Fatalf("UTF-16 解码 = %q，应为 %q", info.Text, want)
 	}
 }
 
 func TestHeadKeyUsesOnlyParsedEntryText(t *testing.T) {
-	a := headKey("[00:01.00]第一句\n[00:02.00]第二句\n")
-	b := headKey("[00:11.00]第一句\n[00:22.00]第二句\n")
+	a := core.HeadKey("[00:01.00]第一句\n[00:02.00]第二句\n")
+	b := core.HeadKey("[00:11.00]第一句\n[00:22.00]第二句\n")
 	if a == "" || a != b {
 		t.Fatalf("首句键不应包含时间戳：%q vs %q", a, b)
 	}
-	if got := headKey("[00:01.00]\n[00:02.00]   \n"); got != "" {
+	if got := core.HeadKey("[00:01.00]\n[00:02.00]   \n"); got != "" {
 		t.Fatalf("空正文首句键 = %q", got)
 	}
 }
@@ -179,16 +180,16 @@ func TestMergeTranslationKeepsSameTimestampOrder(t *testing.T) {
 	lyric := "[00:01.00]one\n[00:02.00]two"
 	trans := "[00:01.000]甲\n[00:01]乙\n[00:02.00]丙"
 	want := "[00:01.00]one\n甲\n乙\n[00:02.00]two\n丙"
-	if got := mergeTranslation(lyric, trans); got != want {
+	if got := provider.MergeTranslation(lyric, trans); got != want {
 		t.Fatalf("译文顺序/位置错误：\n%q\n应为：\n%q", got, want)
 	}
 }
 
 func TestSameNameCountsRunes(t *testing.T) {
-	if sameName("甲", "甲乙") {
+	if core.SameName("甲", "甲乙") {
 		t.Fatal("单个汉字不能被当成两个字以上的包含匹配")
 	}
-	if !sameName("甲乙", "甲乙丙") {
+	if !core.SameName("甲乙", "甲乙丙") {
 		t.Fatal("两个及以上汉字的包含匹配应保留")
 	}
 }

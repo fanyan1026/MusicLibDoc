@@ -66,11 +66,11 @@ type Parsed struct {
 	EOL string
 }
 
-func readRaw(path string) ([]byte, error) {
+func ReadRaw(path string) ([]byte, error) {
 	return os.ReadFile(path) // #nosec G304 -- 调用方为歌词解析/修复链路，路径源头已由音乐根目录校验
 }
 
-func decodeWith(raw []byte, enc string) (string, bool) {
+func DecodeWith(raw []byte, enc string) (string, bool) {
 	switch enc {
 	case "gb18030":
 		out, _, err := transform.Bytes(simplifiedchinese.GB18030.NewDecoder(), raw)
@@ -88,7 +88,7 @@ func decodeWith(raw []byte, enc string) (string, bool) {
 	return "", false
 }
 
-func decodeUTF16(raw []byte, little bool) string {
+func DecodeUTF16(raw []byte, little bool) string {
 	if len(raw)%2 != 0 {
 		raw = raw[:len(raw)-1]
 	}
@@ -103,15 +103,15 @@ func decodeUTF16(raw []byte, little bool) string {
 	return string(utf16.Decode(u))
 }
 
-func detectEncoding(raw []byte) LrcInfo {
+func DetectEncoding(raw []byte) LrcInfo {
 	if bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
 		return LrcInfo{"utf-8-sig", string(raw[3:]), true, 0.95, "文件含 UTF-8 BOM"}
 	}
 	if bytes.HasPrefix(raw, []byte{0xFF, 0xFE}) {
-		return LrcInfo{"utf-16-le(BOM)", decodeUTF16(raw[2:], true), true, 0.95, "文件为 UTF-16 编码"}
+		return LrcInfo{"utf-16-le(BOM)", DecodeUTF16(raw[2:], true), true, 0.95, "文件为 UTF-16 编码"}
 	}
 	if bytes.HasPrefix(raw, []byte{0xFE, 0xFF}) {
-		return LrcInfo{"utf-16-be(BOM)", decodeUTF16(raw[2:], false), true, 0.95, "文件为 UTF-16 编码"}
+		return LrcInfo{"utf-16-be(BOM)", DecodeUTF16(raw[2:], false), true, 0.95, "文件为 UTF-16 编码"}
 	}
 	// 纯 UTF-8 优先。老中文歌词常见 GB18030 或 Big5：以前固定按 gb18030、big5
 	// 顺序尝试，gb18030 几乎总能“成功”解码，Big5 分支实际上永远走不到。
@@ -131,7 +131,7 @@ func detectEncoding(raw []byte) LrcInfo {
 	}
 	var best cand
 	for _, enc := range []string{"gb18030", "big5"} {
-		text, ok := decodeWith(raw, enc)
+		text, ok := DecodeWith(raw, enc)
 		if !ok {
 			continue
 		}
@@ -143,7 +143,7 @@ func detectEncoding(raw []byte) LrcInfo {
 	if best.text != "" {
 		return LrcInfo{best.enc, best.text, true, 0.9, "非 UTF-8 编码（" + best.enc + "），播放器可能显示乱码"}
 	}
-	return LrcInfo{"utf-16?", decodeUTF16(raw, true), true, 0.4, "编码无法准确识别，已按 UTF-16 猜测"}
+	return LrcInfo{"utf-16?", DecodeUTF16(raw, true), true, 0.4, "编码无法准确识别，已按 UTF-16 猜测"}
 }
 
 // textQuality 粗略衡量解码结果像不像正常中文歌词：常用字加分，乱码/控制符重罚。
@@ -196,7 +196,7 @@ func detectEOL(text string) string {
 	return "\n"
 }
 
-func normalizeText(text string) string {
+func NormalizeText(text string) string {
 	eol := detectEOL(text)
 	// 统一到 LF 做控制符清理，最后再还原源文件的换行风格。
 	text = strings.ReplaceAll(text, "\r\n", "\n")
@@ -245,7 +245,7 @@ func parseTimeTagPrecision(ln string, loc []int) (float64, int, bool) {
 	return math.Round((float64(mm*60+ss)+float64(ms)/1000.0)*1000) / 1000, precision, true
 }
 
-func parseText(text string) Parsed {
+func ParseText(text string) Parsed {
 	meta := map[string]string{}
 	metaOrder := []string{}
 	entries := []Entry{}
@@ -307,7 +307,7 @@ func hasEffectiveLyricEntries(p Parsed) bool {
 	}
 	for _, e := range p.Entries {
 		text := strings.TrimSpace(e.Text)
-		if text != "" && !isCreditLine(text) && !noiseRe.MatchString(text) && !matchNoiseLine.MatchString(text) {
+		if text != "" && !IsCreditLine(text) && !noiseRe.MatchString(text) && !matchNoiseLine.MatchString(text) {
 			return true
 		}
 	}
@@ -316,11 +316,11 @@ func hasEffectiveLyricEntries(p Parsed) bool {
 
 // HasEffectiveLyricText 判断时间轴中是否至少有一行可保存的真实歌词正文。
 func HasEffectiveLyricText(text string) bool {
-	return hasEffectiveLyricEntries(parseText(text))
+	return hasEffectiveLyricEntries(ParseText(text))
 }
 
 // setLRCOffset 更新标准 offset 元数据，保留每行原始时间戳。
-func setLRCOffset(text string, offsetMS int) string {
+func SetLRCOffset(text string, offsetMS int) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	lines := strings.Split(text, "\n")
@@ -350,10 +350,10 @@ func setLRCOffset(text string, offsetMS int) string {
 		copy(out[insertAt+1:], out[insertAt:])
 		out[insertAt] = fmt.Sprintf("[offset:%d]", offsetMS)
 	}
-	return normalizeText(strings.Join(out, "\n"))
+	return NormalizeText(strings.Join(out, "\n"))
 }
 
-func fmtTime(sec float64) string {
+func FmtTime(sec float64) string {
 	return fmtTimePrecision(sec, 2)
 }
 
@@ -449,14 +449,14 @@ func zhLine(s string) bool {
 func cjkOnly(s string) bool   { return hasCJK(s) && !hasLatinWord(s) }
 func latinOnly(s string) bool { return hasLatinWord(s) && !hasCJK(s) }
 
-func maxInt(a, b int) int {
+func MaxInt(a, b int) int {
 	if a > b {
 		return a
 	}
 	return b
 }
 
-func cleanTimeline(p Parsed, duration float64) string {
+func CleanTimeline(p Parsed, duration float64) string {
 	entries := p.Entries
 	if duration > 0 {
 		var keep []Entry
@@ -501,7 +501,7 @@ var creditWordRe = regexp.MustCompile(`(?i)作词|作曲|编曲|制作|监制|�
 var roleRe = regexp.MustCompile(`(?i)Backing|Vocals?|Recorded?\s*By|Recording|Directed|Direction|Design|Photograph|Styling|Make.?Up|Hair|Management|A&R|Marketing|Supervisor|Coordinator|Assisted|Mixed|Mastered|Executive|Producer|Lead|Chorus|Strings|Conductor|Orchestra|Programming|Guitarist|Drummer|Bassist|Keyboardist|Engineer|Editing|Editor|Promotion|Publicity|Legal|Licen`)
 var dashRe = regexp.MustCompile(`[：:–—-]`)
 
-func isCreditLine(text string) bool {
+func IsCreditLine(text string) bool {
 	t := strings.TrimSpace(text)
 	if t == "" {
 		return false
@@ -586,7 +586,7 @@ func tidyPair(latin, cjk string) (string, string, bool) {
 	if latin == "" || cjk == "" {
 		return "", "", false
 	}
-	if isCreditLine(latin) || isCreditLine(cjk) {
+	if IsCreditLine(latin) || IsCreditLine(cjk) {
 		return "", "", false
 	}
 	if bracketsAnyRe.MatchString(latin) || bracketsAnyRe.MatchString(cjk) {
@@ -606,7 +606,7 @@ func tidyPair(latin, cjk string) (string, string, bool) {
 
 func splitInlineBilingual(text string) (string, string, bool) {
 	t := strings.TrimSpace(text)
-	if t == "" || isCreditLine(t) || noiseRe.MatchString(t) {
+	if t == "" || IsCreditLine(t) || noiseRe.MatchString(t) {
 		return "", "", false
 	}
 	if len(cjkRe.FindAllString(t, -1)) < 4 || len(latinWordRe.FindAllString(t, -1)) < 2 {
@@ -661,10 +661,10 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 		}
 		seen[e.Start] = true
 	}
-	twoLineFile := dupStarts >= maxInt(3, int(float64(n)*0.2))
+	twoLineFile := dupStarts >= MaxInt(3, int(float64(n)*0.2))
 	i := 0
 	for i < n {
-		if isCreditLine(entries[i].Text) {
+		if IsCreditLine(entries[i].Text) {
 			i++
 			continue
 		}
@@ -674,7 +674,7 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 			b = &entries[i+1]
 		}
 		var dt float64
-		hasB := b != nil && !isCreditLine(b.Text)
+		hasB := b != nil && !IsCreditLine(b.Text)
 		if hasB {
 			dt = b.Start - a.Start
 		}
@@ -685,7 +685,7 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 			}
 			if zhLine(a.Text) && enLine(b.Text) {
 				if i > 0 && enLine(entries[i-1].Text) &&
-					math.Abs(a.Start-entries[i-1].Start) <= sameTsTol && !isCreditLine(entries[i-1].Text) {
+					math.Abs(a.Start-entries[i-1].Start) <= sameTsTol && !IsCreditLine(entries[i-1].Text) {
 					i++
 					continue
 				}
@@ -723,7 +723,7 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 			inlineCount++
 		}
 	}
-	cover := float64(len(out)) / float64(maxInt(1, n))
+	cover := float64(len(out)) / float64(MaxInt(1, n))
 	if inlineCount > 0 && (inlineCount < inlineMin || cover < pairCoverMin) {
 		var keep []pair
 		for _, p := range out {
@@ -736,7 +736,7 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 	return out
 }
 
-func bilingualProblems(entries []Entry, gap float64) []pair {
+func BilingualProblems(entries []Entry, gap float64) []pair {
 	var out []pair
 	for _, p := range bilingualPairs(entries, gap) {
 		if p.Kind != "ok" {
@@ -746,11 +746,11 @@ func bilingualProblems(entries []Entry, gap float64) []pair {
 	return out
 }
 
-func standardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) {
-	if normalizeBiMode(mode) == "std" {
+func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) {
+	if NormalizeBiMode(mode) == "std" {
 		return renderParsed(p), 0
 	}
-	merge := normalizeBiMode(mode) == "merge"
+	merge := NormalizeBiMode(mode) == "merge"
 	raw := p.Entries
 	entries := dedupeNearDups(raw, dupTsTol)
 	removed := len(raw) - len(entries)
@@ -805,15 +805,15 @@ func renderParsed(p Parsed) string {
 	return joinLRCLines(append(head, lines...), p.EOL)
 }
 
-func normLine(text string) string {
+func NormLine(text string) string {
 	return strings.ToLower(normLineRe.ReplaceAllString(text, ""))
 }
 
-func duplicateLines(entries []Entry, tol float64) []Entry {
+func DuplicateLines(entries []Entry, tol float64) []Entry {
 	var out []Entry
 	seen := map[string]float64{}
 	for _, e := range entries {
-		k := normLine(e.Text)
+		k := NormLine(e.Text)
 		if k == "" {
 			continue
 		}
@@ -830,7 +830,7 @@ func dedupeNearDups(entries []Entry, tol float64) []Entry {
 	var out []Entry
 	seen := map[string]float64{}
 	for _, e := range entries {
-		k := normLine(e.Text)
+		k := NormLine(e.Text)
 		if k != "" {
 			if prev, ok := seen[k]; ok && math.Abs(e.Start-prev) <= tol {
 				continue
@@ -842,7 +842,7 @@ func dedupeNearDups(entries []Entry, tol float64) []Entry {
 	return out
 }
 
-func safeFilename(name string) string {
+func SafeFilename(name string) string {
 	for _, ch := range []string{"/", "\\", ":", "*", "?", "\"", "<", ">", "|"} {
 		name = strings.ReplaceAll(name, ch, "_")
 	}
@@ -854,8 +854,8 @@ func safeFilename(name string) string {
 	return name
 }
 
-func normKey(text string) string {
-	text = strings.ToLower(toSimplified(strings.TrimSpace(width.Narrow.String(text))))
+func NormKey(text string) string {
+	text = strings.ToLower(ToSimplified(strings.TrimSpace(width.Narrow.String(text))))
 	text = bracketContentsRe.ReplaceAllString(text, "")
 	text = nonWordRe.ReplaceAllString(text, "")
 	return text
@@ -864,15 +864,15 @@ func normKey(text string) string {
 var trackNoPrefixRe = regexp.MustCompile(`(?i)^\s*(?:track|title|第|t)?\s*\d{1,3}\s*[.\-_、:）)]?\s*`)
 
 func nameKey(text string) string {
-	s := strings.ToLower(toSimplified(strings.TrimSpace(width.Narrow.String(text))))
+	s := strings.ToLower(ToSimplified(strings.TrimSpace(width.Narrow.String(text))))
 	s = bracketContentsRe.ReplaceAllString(s, "")
 	s = trackNoPrefixRe.ReplaceAllString(s, "")
 	return nonWordRe.ReplaceAllString(s, "")
 }
 
-func sameName(a, b string) bool {
+func SameName(a, b string) bool {
 	ka, kb := nameKey(a), nameKey(b)
-	na, nb := normKey(a), normKey(b)
+	na, nb := NormKey(a), NormKey(b)
 	if ka != "" && kb != "" {
 		if ka == kb {
 			return true
@@ -906,7 +906,7 @@ func sameName(a, b string) bool {
 
 var placeholderTiRe = regexp.MustCompile(`(?i)^(?:track|title|ti|song|第|t)?\d{1,3}(?:of\d{1,3})?$`)
 
-func cleanMeta(s string) string {
+func CleanMeta(s string) string {
 	s = strings.ReplaceAll(s, "[", "")
 	s = strings.ReplaceAll(s, "]", "")
 	s = strings.ReplaceAll(s, "\r", "")
@@ -915,7 +915,7 @@ func cleanMeta(s string) string {
 }
 
 func ensureMeta(text, title, artist string) string {
-	title, artist = cleanMeta(title), cleanMeta(artist)
+	title, artist = CleanMeta(title), CleanMeta(artist)
 	if title == "" && artist == "" {
 		return text
 	}
@@ -946,13 +946,13 @@ func ensureMeta(text, title, artist string) string {
 	return strings.TrimSpace(strings.Join(append(head, lines...), "\n")) + "\n"
 }
 
-func metaMismatch(p Parsed, title, artist string, albums ...string) []string {
+func MetaMismatch(p Parsed, title, artist string, albums ...string) []string {
 	var out []string
 	mti, mar := p.Meta["ti"], p.Meta["ar"]
 	if mti != "" && title != "" {
-		k := normKey(mti)
+		k := NormKey(mti)
 		if !(k != "" && placeholderTiRe.MatchString(k)) {
-			if !sameName(mti, title) {
+			if !SameName(mti, title) {
 				out = append(out, fmt.Sprintf("LRC 抬头标题「%s」与标签「%s」不一致", mti, title))
 			}
 		}
@@ -961,14 +961,14 @@ func metaMismatch(p Parsed, title, artist string, albums ...string) []string {
 		// 先整体比一次：艺人名含 & / 、 时下面会拆开逐个比，
 		// 像「A&B」「周/李」这种每段只有一个字的名字会因为
 		// sameName 要求至少两个字而误判不符。整体相等时直接通过。
-		ok := sameName(artist, mar)
+		ok := SameName(artist, mar)
 		if !ok {
 			for _, part := range regexp.MustCompile(`[&/,、]`).Split(artist, -1) {
-				if strings.TrimSpace(part) != "" && sameName(strings.TrimSpace(part), mar) {
+				if strings.TrimSpace(part) != "" && SameName(strings.TrimSpace(part), mar) {
 					ok = true
 					break
 				}
-				if strings.TrimSpace(part) != "" && sameName(part, mar) {
+				if strings.TrimSpace(part) != "" && SameName(part, mar) {
 					ok = true
 					break
 				}
@@ -980,14 +980,14 @@ func metaMismatch(p Parsed, title, artist string, albums ...string) []string {
 	}
 	if len(albums) > 0 {
 		mal, album := strings.TrimSpace(p.Meta["al"]), strings.TrimSpace(albums[0])
-		if mal != "" && album != "" && !sameName(mal, album) {
+		if mal != "" && album != "" && !SameName(mal, album) {
 			out = append(out, fmt.Sprintf("LRC 抬头专辑「%s」与标签「%s」不一致", mal, album))
 		}
 	}
 	return out
 }
 
-func md5Hex(data []byte) string {
+func Md5Hex(data []byte) string {
 	sum := md5.Sum(data) // #nosec G401 -- 兼容已落库的文件签名/导出指纹，不是安全校验
 	return hex.EncodeToString(sum[:])
 }

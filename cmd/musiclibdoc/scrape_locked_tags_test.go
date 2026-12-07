@@ -4,6 +4,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,7 +22,7 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 	}
 
 	aid := "album-locked"
-	if err := dbWrite(func(db Obj) {
+	if err := store.DbWrite(func(db Obj) {
 		albums, _ := db["albums"].(Obj)
 		if albums == nil {
 			albums = Obj{}
@@ -60,7 +61,7 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 func TestScrapeTagsDryRunCountsLockedTrack(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-locked-dry"
-	if err := dbWrite(func(db Obj) {
+	if err := store.DbWrite(func(db Obj) {
 		albums, _ := db["albums"].(Obj)
 		if albums == nil {
 			albums = Obj{}

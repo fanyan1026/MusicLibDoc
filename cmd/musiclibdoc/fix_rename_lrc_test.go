@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -42,7 +43,7 @@ func TestActRenameLrcAdoptsExistingTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("目标已存在时应改用而不是报错：%v", err)
 	}
-	if got := str(track["lrc_path"]); got != target {
+	if got := core.Str(track["lrc_path"]); got != target {
 		t.Fatalf("曲目应指向已存在的规范歌词，得到 %q，期望 %q", got, target)
 	}
 	if _, err := os.Stat(cur); err != nil {
@@ -66,7 +67,7 @@ func TestActRenameLrcAdoptDryRunDoesNotMutate(t *testing.T) {
 	if _, err := fix.ActRenameLrc(track, issue, true); err != nil {
 		t.Fatalf("预检不应报错：%v", err)
 	}
-	if got := str(track["lrc_path"]); got != cur {
+	if got := core.Str(track["lrc_path"]); got != cur {
 		t.Fatalf("预检不应修改曲目路径，得到 %q", got)
 	}
 	if _, err := os.Stat(target); err != nil {
@@ -90,12 +91,12 @@ func TestInspectTrackSuggestsAdoptWhenNamedLrcExists(t *testing.T) {
 	rec := scan.InspectTrack(audio, cur, Obj{})
 	found := false
 	for _, i := range scan.IssueList(rec) {
-		if str(i["code"]) == "filename_mismatch" {
+		if core.Str(i["code"]) == "filename_mismatch" {
 			found = true
-			if str(i["fix"]) != "adopt_named_lrc" {
-				t.Fatalf("应给出 adopt_named_lrc，得到 %q（detail=%s）", str(i["fix"]), str(i["detail"]))
+			if core.Str(i["fix"]) != "adopt_named_lrc" {
+				t.Fatalf("应给出 adopt_named_lrc，得到 %q（detail=%s）", core.Str(i["fix"]), core.Str(i["detail"]))
 			}
-			if str(scan.GetExtra(i)["target_lrc"]) == "" {
+			if core.Str(scan.GetExtra(i)["target_lrc"]) == "" {
 				t.Fatal("应带上已存在的规范歌词路径")
 			}
 		}
@@ -114,8 +115,8 @@ func TestInspectTrackIgnoresStemCase(t *testing.T) {
 	lrc := writeTestLRC(t, dir, "song.lrc")
 	rec := scan.InspectTrack(audio, lrc, Obj{})
 	for _, i := range scan.IssueList(rec) {
-		if str(i["code"]) == "filename_mismatch" {
-			t.Fatalf("只差大小写不应报文件名不一致：%s", str(i["detail"]))
+		if core.Str(i["code"]) == "filename_mismatch" {
+			t.Fatalf("只差大小写不应报文件名不一致：%s", core.Str(i["detail"]))
 		}
 	}
 }

@@ -16,7 +16,7 @@ func defaultLyricOptions() LyricWriteOptions {
 	return LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: true}
 }
 
-func lyricOptionsFromReq(req Obj) LyricWriteOptions {
+func LyricOptionsFromReq(req Obj) LyricWriteOptions {
 	opt := defaultLyricOptions()
 	opt.Zh = Str(req["zh"])
 	if opt.Zh == "" {
@@ -25,7 +25,7 @@ func lyricOptionsFromReq(req Obj) LyricWriteOptions {
 		}
 	}
 	opt.Zh = normalizeZhMode(opt.Zh)
-	opt.Bi = normalizeBiMode(OrDefault(Str(req["bi"]), "std"))
+	opt.Bi = NormalizeBiMode(OrDefault(Str(req["bi"]), "std"))
 	if b, ok := req["fill_meta"].(bool); ok {
 		opt.FillMeta = b
 	}
@@ -41,7 +41,7 @@ func normalizeZhMode(v string) string {
 	}
 }
 
-func normalizeBiMode(v string) string {
+func NormalizeBiMode(v string) string {
 	switch v {
 	case "inter", "merge":
 		return v
@@ -51,19 +51,19 @@ func normalizeBiMode(v string) string {
 }
 
 // finalizeLyricText 是唯一允许在写盘前改动歌词正文的入口。
-func finalizeLyricText(track Obj, text string, opt LyricWriteOptions) string {
-	text = normalizeText(text)
+func FinalizeLyricText(track Obj, text string, opt LyricWriteOptions) string {
+	text = NormalizeText(text)
 	switch normalizeZhMode(opt.Zh) {
 	case "t2s":
-		text = toSimplified(text)
+		text = ToSimplified(text)
 	case "s2t":
-		text = toTraditional(text)
+		text = ToTraditional(text)
 	}
-	mode := normalizeBiMode(opt.Bi)
+	mode := NormalizeBiMode(opt.Bi)
 	if mode == "inter" || mode == "merge" {
-		parsed := parseText(text)
+		parsed := ParseText(text)
 		if len(parsed.Entries) > 0 && len(bilingualPairs(parsed.Entries, bilingualGap)) > 0 {
-			text, _ = standardizeBilingualMode(parsed, bilingualGap, mode)
+			text, _ = StandardizeBilingualMode(parsed, bilingualGap, mode)
 		}
 	}
 	if opt.FillMeta {
@@ -73,9 +73,9 @@ func finalizeLyricText(track Obj, text string, opt LyricWriteOptions) string {
 }
 
 func ensureMetaFull(text, title, artist, album string) string {
-	text = normalizeText(text)
+	text = NormalizeText(text)
 	text = ensureMeta(text, title, artist)
-	album = cleanMeta(album)
+	album = CleanMeta(album)
 	if album == "" {
 		return text
 	}
@@ -123,8 +123,8 @@ func ensureMetaFull(text, title, artist, album string) string {
 	return strings.TrimSpace(strings.Join(append(newHead, body...), "\n")) + "\n"
 }
 
-func bilingualModeLabel(v string) string {
-	switch normalizeBiMode(v) {
+func BilingualModeLabel(v string) string {
+	switch NormalizeBiMode(v) {
 	case "inter":
 		return "交错（英文上、中文下）"
 	case "merge":

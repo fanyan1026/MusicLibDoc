@@ -38,7 +38,7 @@ func TestSaveConfigPatchPersistsScanWorkers(t *testing.T) {
 		"tag_write":    true,
 	})
 	if err := UpdateConfig(func(cfg Obj) error {
-		mergeObj(cfg, patch)
+		MergeObj(cfg, patch)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestSaveConfigPatchPersistsScanWorkers(t *testing.T) {
 	// 再保存一次无关设置，不能把并发数冲回默认。
 	patch = SanitizeConfigPatch(Obj{"tag_write": false})
 	if err := UpdateConfig(func(cfg Obj) error {
-		mergeObj(cfg, patch)
+		MergeObj(cfg, patch)
 		return nil
 	}); err != nil {
 		t.Fatal(err)

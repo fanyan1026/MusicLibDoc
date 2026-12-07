@@ -116,7 +116,7 @@ func (m *seqMatcher) ratio() float64 {
 	return 2.0 * float64(matches) / float64(total)
 }
 
-func runes(s string) []string {
+func Runes(s string) []string {
 	out := make([]string, 0, utf8.RuneCountInString(s))
 	for _, r := range s {
 		out = append(out, string(r))
@@ -126,20 +126,20 @@ func runes(s string) []string {
 
 // pyRatio 等价 difflib.SequenceMatcher(None, a, b).ratio()（按字符）。
 func pyRatio(a, b string) float64 {
-	return newSeqMatcher(runes(a), runes(b)).ratio()
+	return newSeqMatcher(Runes(a), Runes(b)).ratio()
 }
 
 // pyBlocks 等价 difflib.SequenceMatcher(None, a, b).get_matching_blocks()（按元素）。
-func pyBlocks(a, b []string) [][3]int {
+func PyBlocks(a, b []string) [][3]int {
 	return newSeqMatcher(a, b).getMatchingBlocks()
 }
 
 var allowedCharsRe = regexp.MustCompile(`[\p{Han}A-Za-z0-9]+`)
 
 // pSim 在 providers.sim 口径上统一繁简，只留汉字/字母/数字，小写后按 difflib 算比例。
-func pSim(a, b string) float64 {
-	ja := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(toSimplified(a)), -1), "")
-	jb := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(toSimplified(b)), -1), "")
+func PSim(a, b string) float64 {
+	ja := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(ToSimplified(a)), -1), "")
+	jb := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(ToSimplified(b)), -1), "")
 	return pyRatio(ja, jb)
 }
 
@@ -158,17 +158,17 @@ func titleParts(s string) (string, string) {
 }
 
 // titleSim 等价 providers._title_sim：主标题 0.6 + 版本说明 0.4。
-func titleSim(a, b string) float64 {
+func TitleSim(a, b string) float64 {
 	coreA, restA := titleParts(a)
 	coreB, restB := titleParts(b)
-	coreS := pSim(coreA, coreB)
+	coreS := PSim(coreA, coreB)
 	var restS float64
 	if restA == "" && restB == "" {
 		restS = 1.0
 	} else if restA == "" || restB == "" {
 		restS = 0.0
 	} else {
-		restS = pSim(restA, restB)
+		restS = PSim(restA, restB)
 	}
 	return coreS*0.6 + restS*0.4
 }
@@ -213,7 +213,7 @@ func trackFullTitle(t Obj) string {
 	name = audioExtRe.ReplaceAllString(name, "")
 	name = nameLeadRe.ReplaceAllString(name, "")
 	for _, a := range splitArtists(Str(t["artist"])) {
-		for _, form := range []string{a, toSimplified(a), toTraditional(a)} {
+		for _, form := range []string{a, ToSimplified(a), ToTraditional(a)} {
 			name = artistSuffixRe(form).ReplaceAllString(name, "")
 		}
 	}
@@ -226,7 +226,7 @@ func trackFullTitle(t Obj) string {
 var multiSpaceRe2 = regexp.MustCompile(`\s{2,}`)
 
 // titleVariants 等价 providers.title_variants：短名 + 文件名完整名（最多 2 条）。
-func titleVariants(t Obj) []string {
+func TitleVariants(t Obj) []string {
 	var out []string
 	for _, v := range []string{Str(t["title"]), trackFullTitle(t)} {
 		v = strings.TrimSpace(multiSpaceRe2.ReplaceAllString(v, " "))
@@ -251,7 +251,7 @@ func titleVariants(t Obj) []string {
 }
 
 // trackSearchVariants 保留原始检索参数；本地含繁体时，再补一组简体参数。
-func trackSearchVariants(t Obj) []Obj {
+func TrackSearchVariants(t Obj) []Obj {
 	simplified := make(Obj, len(t))
 	for k, v := range t {
 		simplified[k] = v
@@ -262,7 +262,7 @@ func trackSearchVariants(t Obj) []Obj {
 		if value == "" {
 			continue
 		}
-		converted := toSimplified(value)
+		converted := ToSimplified(value)
 		if converted != value {
 			simplified[k] = converted
 			changed = true
@@ -277,7 +277,7 @@ func trackSearchVariants(t Obj) []Obj {
 var langTagRe = regexp.MustCompile(`(?i)(mandarin|english|italian|japanese|korean|spanish|french|german|portuguese|粤语|国语|普通话|日语|韩语|英文|中文|意大利语)`)
 
 func canonicalLanguage(tag string) string {
-	switch strings.ToLower(toSimplified(strings.TrimSpace(tag))) {
+	switch strings.ToLower(ToSimplified(strings.TrimSpace(tag))) {
 	case "mandarin", "国语", "普通话", "中文":
 		return "mandarin"
 	case "english", "英文":
@@ -314,10 +314,10 @@ func stripCandidateArtistSuffix(title, candArtist, localArtist string) string {
 	}
 	sim := 0.0
 	if candArtist != "" {
-		sim = pSim(tail, candArtist)
+		sim = PSim(tail, candArtist)
 	}
 	if localArtist != "" {
-		if v := pSim(tail, localArtist); v > sim {
+		if v := PSim(tail, localArtist); v > sim {
 			sim = v
 		}
 	}
@@ -329,7 +329,7 @@ func stripCandidateArtistSuffix(title, candArtist, localArtist string) string {
 
 // scoreCandidatePy 等价 providers.score_candidate。
 // 权重与语言版惩罚都按 Python：标题 .55 / 艺人 .27 / 时长 .18，分数为百分制。
-func scoreCandidatePy(track Obj, c *Candidate) float64 {
+func ScoreCandidatePy(track Obj, c *Candidate) float64 {
 	full := ""
 	if Str(track["name"]) != "" {
 		full = trackFullTitle(track)
@@ -343,10 +343,10 @@ func scoreCandidatePy(track Obj, c *Candidate) float64 {
 	// "Delicate - Taylor Swift"（同专辑另一首）会因含歌手名拿到 0.84 的虚高标题分，
 	// 进而靠歌词质量挤进推荐第一位——实测把整张专辑的歌词当成当前这首。
 	candTitle := stripCandidateArtistSuffix(c.Title, c.Artist, Str(track["artist"]))
-	titleS := titleSim(base, candTitle)
+	titleS := TitleSim(base, candTitle)
 	artistS := 0.0
 	for _, part := range splitArtists(Str(track["artist"])) {
-		if v := pSim(part, c.Artist); v > artistS {
+		if v := PSim(part, c.Artist); v > artistS {
 			artistS = v
 		}
 	}
@@ -367,10 +367,10 @@ func scoreCandidatePy(track Obj, c *Candidate) float64 {
 	total := (titleS*0.55 + artistS*0.27 + durS*0.18) * 100
 	localLang := map[string]bool{}
 	candLang := map[string]bool{}
-	for _, x := range langTagRe.FindAllString(strings.ToLower(toSimplified(Str(track["title"])+" "+full)), -1) {
+	for _, x := range langTagRe.FindAllString(strings.ToLower(ToSimplified(Str(track["title"])+" "+full)), -1) {
 		localLang[canonicalLanguage(x)] = true
 	}
-	for _, x := range langTagRe.FindAllString(strings.ToLower(toSimplified(c.Title)), -1) {
+	for _, x := range langTagRe.FindAllString(strings.ToLower(ToSimplified(c.Title)), -1) {
 		candLang[canonicalLanguage(x)] = true
 	}
 	if len(candLang) > 0 && len(localLang) > 0 {
@@ -389,10 +389,10 @@ func scoreCandidatePy(track Obj, c *Candidate) float64 {
 			total *= 0.7
 		}
 	}
-	return mathRound1(total)
+	return MathRound1(total)
 }
 
 // mathRound1 等价 Python round(x, 1)（银行家舍入，半数取偶）。
-func mathRound1(v float64) float64 {
+func MathRound1(v float64) float64 {
 	return math.RoundToEven(v*10) / 10
 }

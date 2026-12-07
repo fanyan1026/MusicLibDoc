@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"path/filepath"
 	"testing"
@@ -50,10 +51,10 @@ func TestMergeTrackSaveKeepsTaskDeletion(t *testing.T) {
 func TestApplyTrackEntriesRenameChainUsesOwnPreviousRecord(t *testing.T) {
 	baseA := Obj{"id": "a", "path": "/a.mp3", "artist": "A", "manual": Obj{"by": "A"}}
 	baseB := Obj{"id": "b", "path": "/b.mp3", "artist": "B", "manual": Obj{"by": "B"}}
-	tracks := Obj{"a": copyObj(baseA), "b": copyObj(baseB)}
-	recB := copyObj(baseB)
+	tracks := Obj{"a": core.CopyObj(baseA), "b": core.CopyObj(baseB)}
+	recB := core.CopyObj(baseB)
 	recB["id"], recB["prev_id"], recB["path"] = "c", "b", "/c.mp3"
-	recA := copyObj(baseA)
+	recA := core.CopyObj(baseA)
 	recA["id"], recA["prev_id"], recA["path"] = "b", "a", "/b.mp3"
 
 	// B 先 b→c 腾出 b，随后 A 才能 a→b；合并时 b 上仍是 B 的旧记录。

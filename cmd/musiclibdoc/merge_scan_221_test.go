@@ -1,8 +1,10 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,14 +37,14 @@ func TestMergeScanPrefersCurrentLRCWrittenAfterScanStart(t *testing.T) {
 	}}}
 
 	jobs.MergeScanWithCurrent(cur, next, 200)
-	got := dbTracks(next)["x"].(Obj)
-	if str(got["lrc_path"]) != b || str(got["lrc_name"]) != "b.lrc" {
+	got := store.DbTracks(next)["x"].(Obj)
+	if core.Str(got["lrc_path"]) != b || core.Str(got["lrc_name"]) != "b.lrc" {
 		t.Fatalf("扫描期间写入的新歌词路径应保留，got=%v", got["lrc_path"])
 	}
-	if str(got["status"]) != "ok" || numOr(got["issue_count"], 0) != 0 {
+	if core.Str(got["status"]) != "ok" || core.NumOr(got["issue_count"], 0) != 0 {
 		t.Fatalf("扫描期间编辑后的状态应保留：%v", got)
 	}
-	if !scan.SameSig(got["sig"], []interface{}{"new-sig"}) || str(got["inline_key"]) != "LYRICS" {
+	if !scan.SameSig(got["sig"], []interface{}{"new-sig"}) || core.Str(got["inline_key"]) != "LYRICS" {
 		t.Fatalf("编辑后的签名/内嵌歌词字段应保留：%v", got)
 	}
 }
@@ -61,7 +63,7 @@ func TestMergeScanKeepsNewScanLRCWhenCurrentUntouched(t *testing.T) {
 	}}}
 
 	jobs.MergeScanWithCurrent(cur, next, 200)
-	if got := str(dbTracks(next)["x"].(Obj)["lrc_path"]); got != b {
+	if got := core.Str(store.DbTracks(next)["x"].(Obj)["lrc_path"]); got != b {
 		t.Fatalf("当前记录未被编辑时扫描发现的新歌词应保留，got=%s", got)
 	}
 }
@@ -80,7 +82,7 @@ func TestMergeScanUsesPrecomputedPathState(t *testing.T) {
 	}}}
 
 	jobs.MergeScanWithCurrentFiles(cur, next, 200, map[string]bool{missing: true, a: true})
-	if got := str(dbTracks(next)["x"].(Obj)["lrc_path"]); got != missing {
+	if got := core.Str(store.DbTracks(next)["x"].(Obj)["lrc_path"]); got != missing {
 		t.Fatalf("预查表认为当前路径存在时应保留当前路径，got=%s", got)
 	}
 }
@@ -98,7 +100,7 @@ func TestMergeScanDropsMissingCurrentLRC(t *testing.T) {
 	}}}
 
 	jobs.MergeScanWithCurrent(cur, next, 200)
-	if got := str(dbTracks(next)["x"].(Obj)["lrc_path"]); got != a {
+	if got := core.Str(store.DbTracks(next)["x"].(Obj)["lrc_path"]); got != a {
 		t.Fatalf("当前路径文件不存在时应保留扫描路径，got=%s", got)
 	}
 }
@@ -115,7 +117,7 @@ func TestMergeScanKeepsConcurrentTagRefresh(t *testing.T) {
 		"album_name": "旧专辑", "cover_embedded_path": "/cache/old.jpg",
 	}}}
 	jobs.MergeScanWithCurrentFiles(cur, next, 200, map[string]bool{})
-	got := dbTracks(next)["x"].(Obj)
+	got := store.DbTracks(next)["x"].(Obj)
 	if got["title"] != "新标题" || got["artist"] != "新歌手" || got["album_name"] != "新专辑" || got["cover_embedded_path"] != "/cache/new.jpg" {
 		t.Fatalf("扫描回滚了并发标签/封面复检结果：%v", got)
 	}
@@ -133,8 +135,8 @@ func TestMergeScanKeepsRenameAndDropsMissingOldPath(t *testing.T) {
 		t.Fatalf("改名旧路径预查结果错误：%v", files)
 	}
 	jobs.MergeScanWithCurrentFiles(cur, next, 200, files)
-	if len(dbTracks(next)) != 1 || dbTracks(next)["new"] == nil || dbTracks(next)["old"] != nil {
-		t.Fatalf("并发改名后旧 ID 复活或新 ID 丢失：%v", dbTracks(next))
+	if len(store.DbTracks(next)) != 1 || store.DbTracks(next)["new"] == nil || store.DbTracks(next)["old"] != nil {
+		t.Fatalf("并发改名后旧 ID 复活或新 ID 丢失：%v", store.DbTracks(next))
 	}
 }
 

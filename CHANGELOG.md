@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.15
+
+> 删除迁移兼容层（`cmd/musiclibdoc/compat_*.go` 与 `internal/{core,provider,store}/export.go` 的薄包装），净减约 640 行。对外导出的 API 与生产装配完全不变，纯内部重构。
+
+- **删除 main 包 compat 兼容层**：三个 `compat_*.go`（旧名薄包装）整体删除，22 个调用文件改为直接引用 `internal/core|provider|store` 的导出函数并补齐 import。仅保留一个 30 行的 `aliases.go`——main 包（含测试）常用的短名类型别名（`Obj`/`Candidate` 等）与 `VERSION` 常量，以及两处生产装配（`core.EnsureLyric = provider.EnsureLyric`、`provider.ArtistNormKey = scan.ArtistNormKey`，此前藏在各 compat 文件的 `init` 里，曾有误删风险）。
+- **内联 core/provider/store 薄包装**：把 45+33+32 个 `func Upper(){return lower()}` 的小写实现直接改名为大写导出、同步更新包内调用，删掉薄包装。export.go 从 595 行降到 142 行，只保留真正需要的导出：类型/变量别名（如 `ZhDict`、`BilingualGap`）、真实现（`ResetClientCache`/`ClientCacheLen`/`LockPath`/`PathLockHeld`/`NormalizeLockKey`）、`PrefixSet` 方法与常量别名。所有对外 API 签名不变，包外调用方零改动。
+- **全量验证**：`go build ./...`、`go vet ./...`、`gofmt -l`、`go test ./... -count=1`（13 个包全绿）均通过；版本校验一致。
+
 ## 2.3.14
 
 > 目录视图「快速修改标签」改为只按右侧勾选的曲目写入，不再默认整夹全选；支持统一修改专辑封面；目录模式搜索支持歌曲，右侧新增搜索框；修复任务加互斥槽位；新增目录写权限自检；本轮审查修复（测试竞态、预检谎报、TOCTOU、探测时机）与死代码清理。本地测试版，不发布。提供 amd64 / arm64 两个架构的 FPK。

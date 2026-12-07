@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+)
 
 func TestQQLoginUinFromCookie(t *testing.T) {
 	cases := []struct {
@@ -14,8 +18,8 @@ func TestQQLoginUinFromCookie(t *testing.T) {
 		{"uin=oabc; qm_keyst=abc", "0"},
 	}
 	for _, tc := range cases {
-		if got := qqLoginUinFromCookie(tc.cookie); got != tc.want {
-			t.Errorf("qqLoginUinFromCookie(%q) = %q, want %q", tc.cookie, got, tc.want)
+		if got := provider.QqLoginUinFromCookie(tc.cookie); got != tc.want {
+			t.Errorf("provider.QqLoginUinFromCookie(%q) = %q, want %q", tc.cookie, got, tc.want)
 		}
 	}
 }
@@ -30,17 +34,17 @@ func TestQQMusicKeyCreatedAt(t *testing.T) {
 		{"qm_keyst=abc", 0},
 	}
 	for _, tc := range cases {
-		if got := qqMusicKeyCreatedAt(tc.cookie); got != tc.want {
-			t.Errorf("qqMusicKeyCreatedAt(%q) = %d, want %d", tc.cookie, got, tc.want)
+		if got := provider.QqMusicKeyCreatedAt(tc.cookie); got != tc.want {
+			t.Errorf("provider.QqMusicKeyCreatedAt(%q) = %d, want %d", tc.cookie, got, tc.want)
 		}
 	}
 }
 
 func TestCookieHealthUnset(t *testing.T) {
-	if state, _ := neteaseCookieHealth(Obj{}, "  "); state != "unset" {
+	if state, _ := provider.NeteaseCookieHealth(Obj{}, "  "); state != "unset" {
 		t.Errorf("netease unset state = %q", state)
 	}
-	if state, _ := qqCookieHealth(Obj{}, ""); state != "unset" {
+	if state, _ := provider.QqCookieHealth(Obj{}, ""); state != "unset" {
 		t.Errorf("qq unset state = %q", state)
 	}
 }

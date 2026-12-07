@@ -23,7 +23,7 @@ func TestParseTimeTagRange(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			p := parseText(c.text)
+			p := ParseText(c.text)
 			if len(p.Entries) != len(c.want) {
 				t.Fatalf("解析到 %d 条时间轴，期望 %d 条：%+v", len(p.Entries), len(c.want), p.Entries)
 			}

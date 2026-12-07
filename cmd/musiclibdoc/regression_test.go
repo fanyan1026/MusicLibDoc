@@ -8,6 +8,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"net/http"
 	"net/url"
 	"os"
@@ -30,7 +31,7 @@ func TestVerifyLyricLinesKeepsBody(t *testing.T) {
 }
 
 func TestZhPrefixSetConcurrent(t *testing.T) {
-	d := loadZH()
+	d := core.LoadZH()
 	locales := []string{"cn", "tw", "hk", "sg"}
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {
@@ -44,19 +45,19 @@ func TestZhPrefixSetConcurrent(t *testing.T) {
 }
 
 func TestCombinedFinalScoreNotCompressed(t *testing.T) {
-	if got := combinedFinalScore(70, 70, 0, 0); got < 69.9 || got > 70.1 {
+	if got := core.CombinedFinalScore(70, 70, 0, 0); got < 69.9 || got > 70.1 {
 		t.Fatalf("两个 70 分候选综合分应约 70，实际 %.2f", got)
 	}
 	c := Candidate{Score: 70, Source: "netease"}
 	q := Quality{Score: 70}
-	if got := combinedScore(c, q); got < 69.9 {
+	if got := core.CombinedScore(c, q); got < 69.9 {
 		t.Fatalf("combinedScore 不应被 0.85 权重压缩，实际 %.2f", got)
 	}
 }
 
 func TestSanitizeConfigPatchBlocksSensitiveFields(t *testing.T) {
 	dir := t.TempDir()
-	patch := sanitizeConfigPatch(Obj{
+	patch := store.SanitizeConfigPatch(Obj{
 		"access_token_hash": "evil",
 		"username":          "evil",
 		"music_dirs":        []interface{}{dir, "/"},
@@ -73,16 +74,16 @@ func TestSanitizeConfigPatchBlocksSensitiveFields(t *testing.T) {
 	if len(dirs) != 1 || filepath.Clean(dirs[0]) != filepath.Clean(dir) {
 		t.Fatalf("音乐目录应只保留合法目录，实际 %v", dirs)
 	}
-	if n := int(numOr(patch["min_match_score"], 0)); n != 100 {
+	if n := int(core.NumOr(patch["min_match_score"], 0)); n != 100 {
 		t.Fatalf("阈值应被夹到 100，实际 %d", n)
 	}
 }
 
 func TestValidMusicDirRejectsRootAndMissing(t *testing.T) {
-	if validMusicDir(string(os.PathSeparator)) {
+	if store.ValidMusicDir(string(os.PathSeparator)) {
 		t.Fatalf("根目录不能作为音乐目录")
 	}
-	if validMusicDir(filepath.Join(t.TempDir(), "missing")) {
+	if store.ValidMusicDir(filepath.Join(t.TempDir(), "missing")) {
 		t.Fatalf("不存在的目录不能作为音乐目录")
 	}
 }
@@ -153,18 +154,18 @@ func TestRewriteMP3KeepsTXXXLyricUnlessDropping(t *testing.T) {
 
 func TestProviderClientCacheAndProxyDial(t *testing.T) {
 	cfg := Obj{"net": Obj{"prefer_ipv4": true, "proxy": ""}}
-	c1 := providerClient(cfg)
-	c2 := providerClient(cfg)
+	c1 := provider.ProviderClient(cfg)
+	c2 := provider.ProviderClient(cfg)
 	if c1 != c2 {
 		t.Fatalf("相同网络配置没有复用 http.Client")
 	}
 	cfg2 := Obj{"net": Obj{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7890"}}
-	c3 := providerClient(cfg2)
+	c3 := provider.ProviderClient(cfg2)
 	if c3 == c1 {
 		t.Fatalf("换了代理仍复用了旧 http.Client")
 	}
 	// 走代理时不能强制 tcp4，否则仅 IPv6 的代理地址会连不上。
-	tr := providerTransport(true, &url.URL{Scheme: "http", Host: "[::1]:7890"})
+	tr := provider.ProviderTransport(true, &url.URL{Scheme: "http", Host: "[::1]:7890"})
 	if tr.DialContext != nil && reflect.ValueOf(tr.DialContext).Pointer() == reflect.ValueOf(provider.DialIPv4Ref()).Pointer() {
 		t.Fatalf("代理配置下仍把 DialContext 强制为 tcp4")
 	}
@@ -196,18 +197,18 @@ func TestProviderClientCacheBounded(t *testing.T) {
 	}
 
 	// 同一个代理写不写末尾斜杠应命中同一个缓存槽。
-	cA := providerClient(cfg(7900))
-	cB := providerClient(Obj{"net": Obj{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7900/"}})
+	cA := provider.ProviderClient(cfg(7900))
+	cB := provider.ProviderClient(Obj{"net": Obj{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7900/"}})
 	if cA != cB {
 		t.Fatalf("同一代理的两种写法没有复用 http.Client")
 	}
 
 	bKey := providerClientKey(7901)
-	providerClient(cfg(7901))
+	provider.ProviderClient(cfg(7901))
 	// 访问一次 A，把它移到 LRU 末尾；此时 B 才应该是最久未使用。
-	providerClient(cfg(7900))
+	provider.ProviderClient(cfg(7900))
 	for i := 2; i <= 7; i++ {
-		providerClient(cfg(7900 + i))
+		provider.ProviderClient(cfg(7900 + i))
 	}
 
 	if got := provider.ClientCacheLen(); got != provider.ClientCacheMax {
@@ -221,7 +222,7 @@ func TestProviderClientCacheBounded(t *testing.T) {
 	bClient.Transport = tracker
 
 	// 再创建第 9 个，应该淘汰最久未使用的 B，而不是刚访问过的 A。
-	providerClient(cfg(7908))
+	provider.ProviderClient(cfg(7908))
 
 	n := provider.ClientCacheLen()
 	aThere := provider.ClientCacheGet(providerClientKey(7900)) != nil
@@ -298,7 +299,7 @@ func TestScanResolvedDuplicateRecomputesStatus(t *testing.T) {
 		t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 	}
 	got := res.Tracks[0]
-	if len(scan.IssueList(got)) != 0 || str(got["status"]) != "ok" || numOr(got["issue_count"], -1) != 0 {
+	if len(scan.IssueList(got)) != 0 || core.Str(got["status"]) != "ok" || core.NumOr(got["issue_count"], -1) != 0 {
 		t.Fatalf("重复问题消失后状态未重算：status=%v count=%v issues=%v", got["status"], got["issue_count"], got["issues"])
 	}
 }

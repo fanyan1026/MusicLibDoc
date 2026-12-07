@@ -56,7 +56,7 @@ func diagErr(cfg Obj, src string, err error) {
 	d.mu.Unlock()
 }
 
-func diagList(cfg Obj) []interface{} {
+func DiagList(cfg Obj) []interface{} {
 	out := []interface{}{}
 	if cfg == nil {
 		return out
@@ -81,7 +81,7 @@ func dialIPv4(ctx context.Context, network, addr string) (net.Conn, error) {
 	return providerDialer.DialContext(ctx, "tcp4", addr)
 }
 
-func providerTransport(preferIPv4 bool, proxy *url.URL) *http.Transport {
+func ProviderTransport(preferIPv4 bool, proxy *url.URL) *http.Transport {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = http.ProxyFromEnvironment
 	if proxy != nil {
@@ -150,7 +150,7 @@ func evictClientsLocked() {
 	}
 }
 
-func providerClient(cfg Obj) *http.Client {
+func ProviderClient(cfg Obj) *http.Client {
 	preferIPv4 := true
 	proxy := ""
 	if n, ok := cfg["net"].(Obj); ok {
@@ -192,7 +192,7 @@ func providerClient(cfg Obj) *http.Client {
 		return c
 	}
 	evictClientsLocked()
-	c := &http.Client{Timeout: timeout, Transport: providerTransport(preferIPv4, proxyURL)}
+	c := &http.Client{Timeout: timeout, Transport: ProviderTransport(preferIPv4, proxyURL)}
 	clientCache[key] = c
 	clientOrder = append(clientOrder, key)
 	return c
@@ -243,11 +243,11 @@ func ContextErr(cfg Obj) error {
 	return ctxOf(cfg).Err()
 }
 
-func httpGet(cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
-	return httpGetCtx(ctxOf(cfg), cfg, href, headers, cookie)
+func HttpGet(cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
+	return HttpGetCtx(ctxOf(cfg), cfg, href, headers, cookie)
 }
 
-func httpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
+func HttpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -266,7 +266,7 @@ func httpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]st
 		if cookie != "" {
 			req.Header.Set("Cookie", cookie)
 		}
-		resp, err := providerClient(cfg).Do(req)
+		resp, err := ProviderClient(cfg).Do(req)
 		if err != nil {
 			lastErr = err
 		} else {
@@ -297,7 +297,7 @@ func httpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]st
 }
 
 // getFirstOK 依序试多个同源不同 CDN 的地址（NAS 到某个域名握手卡住时自动换下一个）。
-func getFirstOK(cfg Obj, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
+func GetFirstOK(cfg Obj, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
 	return getFirstOKCtx(ctxOf(cfg), cfg, hosts, headers, cookie)
 }
 
@@ -309,7 +309,7 @@ func getFirstOKCtx(ctx context.Context, cfg Obj, hosts []string, headers map[str
 			return nil, e
 		}
 		var body []byte
-		body, err = httpGetCtx(ctx, cfg, h, headers, cookie)
+		body, err = HttpGetCtx(ctx, cfg, h, headers, cookie)
 		if err == nil {
 			return body, nil
 		}
@@ -320,7 +320,7 @@ func getFirstOKCtx(ctx context.Context, cfg Obj, hosts []string, headers map[str
 	return nil, err
 }
 
-func providerOn(cfg Obj, name string) bool {
+func ProviderOn(cfg Obj, name string) bool {
 	p, ok := cfg["providers"].(Obj)
 	if !ok {
 		return true
@@ -339,7 +339,7 @@ func providerOn(cfg Obj, name string) bool {
 	return v
 }
 
-func providerCookie(cfg Obj, name string) string {
+func ProviderCookie(cfg Obj, name string) string {
 	c, ok := cfg["cookies"].(Obj)
 	if !ok {
 		return ""
@@ -347,21 +347,21 @@ func providerCookie(cfg Obj, name string) string {
 	return core.Str(c[name])
 }
 
-func neteaseHeaders() map[string]string {
+func NeteaseHeaders() map[string]string {
 	return map[string]string{
 		"Referer": "https://music.163.com/",
 		"Origin":  "https://music.163.com",
 	}
 }
 
-func qqHeaders() map[string]string {
+func QqHeaders() map[string]string {
 	return map[string]string{"Referer": "https://y.qq.com/"}
 }
 
 var neteaseHosts = []string{"https://music.163.com", "https://interface.music.163.com",
 	"https://interface3.music.163.com"}
 
-func neteaseURLs(path string) []string {
+func NeteaseURLs(path string) []string {
 	var out []string
 	for _, h := range neteaseHosts {
 		out = append(out, h+path)
@@ -371,7 +371,7 @@ func neteaseURLs(path string) []string {
 
 // ---------------- LRCLIB ----------------
 
-func lrclibUA(cfg Obj) string {
+func LrclibUA(cfg Obj) string {
 	lr, _ := cfg["lrclib"].(Obj)
 	if lr != nil {
 		if c := core.Str(lr["contact"]); c != "" {
@@ -400,7 +400,7 @@ func lrclibDuration(track Obj) string {
 
 func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
 	base := "https://lrclib.net/api/"
-	hdrs := map[string]string{"User-Agent": lrclibUA(cfg)}
+	hdrs := map[string]string{"User-Agent": LrclibUA(cfg)}
 	dur := lrclibDuration(track)
 	variants := core.TitleVariants(track)
 	for i := len(variants) - 1; i >= 0; i-- {
@@ -415,7 +415,7 @@ func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
 		if dur != "" {
 			q.Set("duration", dur)
 		}
-		body, err := httpGet(cfg, base+"get?"+q.Encode(), hdrs, "")
+		body, err := HttpGet(cfg, base+"get?"+q.Encode(), hdrs, "")
 		if err != nil {
 			diagErr(cfg, "LRCLIB", err)
 			continue
@@ -436,7 +436,7 @@ func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
 	if a := core.Str(track["artist"]); a != "" {
 		q2.Set("artist_name", a)
 	}
-	body, err := httpGet(cfg, base+"search?"+q2.Encode(), hdrs, "")
+	body, err := HttpGet(cfg, base+"search?"+q2.Encode(), hdrs, "")
 	if err != nil {
 		store.Logf("WARN", "LRCLIB 检索失败："+err.Error())
 		diagErr(cfg, "LRCLIB", err)
@@ -479,15 +479,15 @@ func neteaseQuery(cfg Obj, q string, n int) []map[string]interface{} {
 	v.Set("offset", "0")
 	v.Set("limit", strconv.Itoa(n))
 	v.Set("total", "true")
-	body, err := getFirstOK(cfg, neteaseURLs("/api/search/get/web?"+v.Encode()), neteaseHeaders(),
-		providerCookie(cfg, "netease"))
+	body, err := GetFirstOK(cfg, NeteaseURLs("/api/search/get/web?"+v.Encode()), NeteaseHeaders(),
+		ProviderCookie(cfg, "netease"))
 	if err == nil {
 		if songs := parseNeteaseSongs(body); len(songs) > 0 {
 			return songs
 		}
 	}
-	body2, err2 := getFirstOK(cfg, neteaseURLs("/api/cloudsearch/pc?"+v.Encode()), neteaseHeaders(),
-		providerCookie(cfg, "netease"))
+	body2, err2 := GetFirstOK(cfg, NeteaseURLs("/api/cloudsearch/pc?"+v.Encode()), NeteaseHeaders(),
+		ProviderCookie(cfg, "netease"))
 	if err2 != nil {
 		diagErr(cfg, "netease", err2)
 		return nil
@@ -495,8 +495,8 @@ func neteaseQuery(cfg Obj, q string, n int) []map[string]interface{} {
 	return parseNeteaseSongs(body2)
 }
 
-func searchNetease(cfg Obj, track Obj, limit int) []Candidate {
-	if !providerOn(cfg, "netease") {
+func SearchNetease(cfg Obj, track Obj, limit int) []Candidate {
+	if !ProviderOn(cfg, "netease") {
 		return nil
 	}
 	n := limit
@@ -576,7 +576,7 @@ func tsNormalKey(mins, secs string) string {
 // mergeTranslation 把翻译行按时间戳插到原歌词对应行之后。
 // 原歌词和翻译歌词的时间戳精度可能不一致（QQ trans 常省略毫秒，网易云 tlyric 带两位小数），
 // 现已统一规范化为总秒数 key，不再要求字符串完全相等。
-func mergeTranslation(lyric, trans string) string {
+func MergeTranslation(lyric, trans string) string {
 	if trans == "" {
 		return lyric
 	}
@@ -617,8 +617,8 @@ func neteaseLyric(cfg Obj, songID string) string {
 		v.Set("lv", level)
 		v.Set("kv", "0")
 		v.Set("tv", "-1")
-		body, err := getFirstOK(cfg, neteaseURLs("/api/song/lyric?"+v.Encode()), neteaseHeaders(),
-			providerCookie(cfg, "netease"))
+		body, err := GetFirstOK(cfg, NeteaseURLs("/api/song/lyric?"+v.Encode()), NeteaseHeaders(),
+			ProviderCookie(cfg, "netease"))
 		if err != nil {
 			continue
 		}
@@ -635,7 +635,7 @@ func neteaseLyric(cfg Obj, songID string) string {
 		}
 		lyric := strings.TrimSpace(res.Lrc.Lyric)
 		if lyric != "" {
-			return mergeTranslation(lyric, res.Tlyric.Lyric)
+			return MergeTranslation(lyric, res.Tlyric.Lyric)
 		}
 	}
 	return ""
@@ -651,7 +651,7 @@ const (
 	qqMusicu     = "https://u.y.qq.com/cgi-bin/musicu.fcg"
 )
 
-func qqLoginUinFromCookie(ck string) string {
+func QqLoginUinFromCookie(ck string) string {
 	re := regexp.MustCompile(`(?:^|;\s*)(?:uin|p_uin)=([^;]+)`)
 	m := re.FindStringSubmatch(ck)
 	if len(m) < 2 {
@@ -670,19 +670,19 @@ func qqLoginUinFromCookie(ck string) string {
 	return "0"
 }
 
-func qqLoginUin(cfg Obj) string {
-	return qqLoginUinFromCookie(providerCookie(cfg, "qq"))
+func QqLoginUin(cfg Obj) string {
+	return QqLoginUinFromCookie(ProviderCookie(cfg, "qq"))
 }
 
 // neteaseCookieHealth 检查网易云 Cookie 的登录态。
 // 匿名访问 /api/nuser/account/get 也返回 code=200，但 account/profile 为 null；
 // 只有带上有效 MUSIC_U 才会返回账号资料，因此用它区分「有效」和「失效」。
-func neteaseCookieHealth(cfg Obj, cookie string) (string, string) {
+func NeteaseCookieHealth(cfg Obj, cookie string) (string, string) {
 	ck := strings.TrimSpace(cookie)
 	if ck == "" {
 		return "unset", "尚未填写，填写后可检测登录态"
 	}
-	body, err := getFirstOK(cfg, neteaseURLs("/api/nuser/account/get"), neteaseHeaders(), ck)
+	body, err := GetFirstOK(cfg, NeteaseURLs("/api/nuser/account/get"), NeteaseHeaders(), ck)
 	if err != nil {
 		return "warn", "检测请求失败：" + err.Error()
 	}
@@ -715,7 +715,7 @@ func neteaseCookieHealth(cfg Obj, cookie string) (string, string) {
 }
 
 // qqMusicKeyCreatedAt 从 Cookie 里读 QQ 音乐登录密钥的创建时间（秒）。
-func qqMusicKeyCreatedAt(ck string) int64 {
+func QqMusicKeyCreatedAt(ck string) int64 {
 	m := regexp.MustCompile(`(?:^|;\s*)psrf_musickey_createtime=(\d+)`).FindStringSubmatch(ck)
 	if len(m) < 2 {
 		return 0
@@ -733,12 +733,12 @@ func qqMusicKeyCreatedAt(ck string) int64 {
 // GetUserInfo 对部分有效 Web Cookie 会返回 500003。
 // 网页 VIP 查询接口 SRFVipQuery_V2 只在带有效登录 Cookie 时返回 code=0，
 // 匿名请求返回 code=1000，因此用它判断登录态。
-func qqCookieHealth(cfg Obj, cookie string) (string, string) {
+func QqCookieHealth(cfg Obj, cookie string) (string, string) {
 	ck := strings.TrimSpace(cookie)
 	if ck == "" {
 		return "unset", "尚未填写，填写后可检测登录态"
 	}
-	uin := qqLoginUinFromCookie(ck)
+	uin := QqLoginUinFromCookie(ck)
 	if uin == "0" {
 		return "warn", "Cookie 缺少 uin / p_uin，无法验证登录态"
 	}
@@ -753,7 +753,7 @@ func qqCookieHealth(cfg Obj, cookie string) (string, string) {
 			"param":  map[string]interface{}{"uin_list": []string{uin}},
 		},
 	})
-	body, err := postJSON(cfg, qqMusicu, payload, qqHeaders(), ck)
+	body, err := PostJSON(cfg, qqMusicu, payload, QqHeaders(), ck)
 	if err != nil {
 		return "warn", "检测请求失败：" + err.Error()
 	}
@@ -780,7 +780,7 @@ func qqCookieHealth(cfg Obj, cookie string) (string, string) {
 	return "bad", "Cookie 未登录或已失效"
 }
 
-func qqBaseQuery(cfg Obj, key string) url.Values {
+func QqBaseQuery(cfg Obj, key string) url.Values {
 	q := url.Values{}
 	q.Set("key", key)
 	q.Set("format", "json")
@@ -795,12 +795,12 @@ func qqBaseQuery(cfg Obj, key string) url.Values {
 	return q
 }
 
-func qqSmartboxItems(cfg Obj, key string, limit int) []Candidate {
+func QqSmartboxItems(cfg Obj, key string, limit int) []Candidate {
 	if strings.TrimSpace(key) == "" {
 		return nil
 	}
-	body, err := httpGet(cfg, qqSmartbox+"?"+qqBaseQuery(cfg, key).Encode(), qqHeaders(),
-		providerCookie(cfg, "qq"))
+	body, err := HttpGet(cfg, qqSmartbox+"?"+QqBaseQuery(cfg, key).Encode(), QqHeaders(),
+		ProviderCookie(cfg, "qq"))
 	if err != nil {
 		diagErr(cfg, "qq", err)
 		return nil
@@ -859,7 +859,7 @@ func qqLegacySearch(cfg Obj, track Obj, limit int) []Candidate {
 	q.Set("inCharset", "utf8")
 	q.Set("outCharset", "utf-8")
 	q.Set("notice", "0")
-	body, err := httpGet(cfg, qqLegacySoso+"?"+q.Encode(), qqHeaders(), providerCookie(cfg, "qq"))
+	body, err := HttpGet(cfg, qqLegacySoso+"?"+q.Encode(), QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
 		diagErr(cfg, "qq", err)
 		return nil
@@ -902,8 +902,8 @@ func qqLegacySearch(cfg Obj, track Obj, limit int) []Candidate {
 	return out
 }
 
-func searchQQ(cfg Obj, track Obj, limit int) []Candidate {
-	if !providerOn(cfg, "qq") {
+func SearchQQ(cfg Obj, track Obj, limit int) []Candidate {
+	if !ProviderOn(cfg, "qq") {
 		return nil
 	}
 	var queries []string
@@ -917,7 +917,7 @@ func searchQQ(cfg Obj, track Obj, limit int) []Candidate {
 		queries = append(queries, strings.TrimSpace(a+" "+ar))
 	}
 	for _, key := range queries {
-		if out := qqSmartboxItems(cfg, key, limit); len(out) > 0 {
+		if out := QqSmartboxItems(cfg, key, limit); len(out) > 0 {
 			return out
 		}
 	}
@@ -927,7 +927,7 @@ func searchQQ(cfg Obj, track Obj, limit int) []Candidate {
 	return nil
 }
 
-func qqLyric(cfg Obj, songmid string) string {
+func QqLyric(cfg Obj, songmid string) string {
 	if songmid == "" {
 		return ""
 	}
@@ -941,7 +941,7 @@ func qqLyric(cfg Obj, songmid string) string {
 		},
 	}
 	b, _ := json.Marshal(payload)
-	body, err := postJSON(cfg, qqMusicu, b, qqHeaders(), providerCookie(cfg, "qq"))
+	body, err := PostJSON(cfg, qqMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err == nil {
 		var res struct {
 			Req0 struct {
@@ -953,20 +953,20 @@ func qqLyric(cfg Obj, songmid string) string {
 		}
 		if json.Unmarshal(body, &res) == nil {
 			lyric, trans := res.Req0.Data.Lyric, res.Req0.Data.Trans
-			lyric = decodeMaybeBase64(lyric)
-			trans = decodeMaybeBase64(trans)
-			if merged := mergeTranslation(lyric, trans); merged != "" {
+			lyric = DecodeMaybeBase64(lyric)
+			trans = DecodeMaybeBase64(trans)
+			if merged := MergeTranslation(lyric, trans); merged != "" {
 				return merged
 			}
 		}
 	}
-	q := qqBaseQuery(cfg, "")
+	q := QqBaseQuery(cfg, "")
 	q.Del("key")
 	q.Set("songmid", songmid)
 	q.Set("nobase64", "1")
-	h := qqHeaders()
+	h := QqHeaders()
 	h["Referer"] = "https://y.qq.com/n/ryqq/songDetail/" + songmid
-	body2, err2 := httpGet(cfg, qqLegacyLyr+"?"+q.Encode(), h, providerCookie(cfg, "qq"))
+	body2, err2 := HttpGet(cfg, qqLegacyLyr+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
 	if err2 != nil {
 		return ""
 	}
@@ -979,10 +979,10 @@ func qqLyric(cfg Obj, songmid string) string {
 	if json.Unmarshal([]byte(s), &res2) != nil {
 		return ""
 	}
-	return decodeMaybeBase64(res2.Lyric)
+	return DecodeMaybeBase64(res2.Lyric)
 }
 
-func decodeMaybeBase64(s string) string {
+func DecodeMaybeBase64(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" || strings.HasPrefix(s, "[") {
 		return s
@@ -997,13 +997,13 @@ func decodeMaybeBase64(s string) string {
 
 var htmlTagRe = regexp.MustCompile(`<[^>]+>`)
 
-func postJSON(cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
-	return postJSONCtx(ctxOf(cfg), cfg, href, body, headers, cookie)
+func PostJSON(cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
+	return PostJSONCtx(ctxOf(cfg), cfg, href, body, headers, cookie)
 }
 
 // postJSONCtx 与 httpGetCtx 对称：请求绑定任务的 ctx，重试退避也能被取消打断。
 // 之前用 http.NewRequest + time.Sleep，取消任务后在途 POST 要等满整个客户端超时。
-func postJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
+func PostJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -1022,7 +1022,7 @@ func postJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers
 		if cookie != "" {
 			req.Header.Set("Cookie", cookie)
 		}
-		resp, err := providerClient(cfg).Do(req)
+		resp, err := ProviderClient(cfg).Do(req)
 		if err != nil {
 			lastErr = err
 		} else {
@@ -1055,7 +1055,7 @@ func postJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers
 // ---------------- 统一入口 ----------------
 
 // searchAll 等价 providers.search_all：返回按得分排序、按 (source,id) 去重的候选（不含正文）。
-func searchAll(track Obj, cfg Obj, limitPer int) []Candidate {
+func SearchAll(track Obj, cfg Obj, limitPer int) []Candidate {
 	if limitPer <= 0 {
 		limitPer = 5
 	}
@@ -1066,11 +1066,11 @@ func searchAll(track Obj, cfg Obj, limitPer int) []Candidate {
 			var part []Candidate
 			switch name {
 			case "netease":
-				part = searchNetease(cfg, queryTrack, limitPer)
+				part = SearchNetease(cfg, queryTrack, limitPer)
 			case "qq":
-				part = searchQQ(cfg, queryTrack, limitPer)
+				part = SearchQQ(cfg, queryTrack, limitPer)
 			case "lrclib":
-				if providerOn(cfg, "lrclib") {
+				if ProviderOn(cfg, "lrclib") {
 					part = searchLRCLIB(cfg, queryTrack, limitPer)
 				}
 			}
@@ -1080,7 +1080,7 @@ func searchAll(track Obj, cfg Obj, limitPer int) []Candidate {
 	for i := range all {
 		all[i].Score = core.ScoreCandidatePy(track, &all[i])
 	}
-	sortCandidates(all)
+	SortCandidates(all)
 	seen := map[string]bool{}
 	uniq := make([]Candidate, 0, len(all))
 	for _, c := range all {
@@ -1094,7 +1094,7 @@ func searchAll(track Obj, cfg Obj, limitPer int) []Candidate {
 	return uniq
 }
 
-func sortCandidates(list []Candidate) {
+func SortCandidates(list []Candidate) {
 	for i := 1; i < len(list); i++ {
 		for j := i; j > 0 && list[j].Score > list[j-1].Score; j-- {
 			list[j], list[j-1] = list[j-1], list[j]
@@ -1103,7 +1103,7 @@ func sortCandidates(list []Candidate) {
 }
 
 // ensureLyric 等价 providers.fetch_lyric：候选没有正文时按源取一次。
-func ensureLyric(cfg Obj, c *Candidate) string {
+func EnsureLyric(cfg Obj, c *Candidate) string {
 	if c.Text != "" {
 		return c.Text
 	}
@@ -1111,7 +1111,7 @@ func ensureLyric(cfg Obj, c *Candidate) string {
 	case "网易云":
 		c.Text = neteaseLyric(cfg, c.ID)
 	case "QQ音乐":
-		c.Text = htmlTagRe.ReplaceAllString(qqLyric(cfg, c.ID), "")
+		c.Text = htmlTagRe.ReplaceAllString(QqLyric(cfg, c.ID), "")
 	}
 	return c.Text
 }

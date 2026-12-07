@@ -9,7 +9,7 @@ import (
 // TestDictForCached 锁住地区字典只合成一次的行为：
 // 之前 zhConvert 每次调用都会复制上万条目的 map，批量转换时开销很大。
 func TestDictForCached(t *testing.T) {
-	d := loadZH()
+	d := LoadZH()
 	for _, locale := range []string{"zh-hans", "zh-hant", "zh-cn", "zh-sg", "zh-my", "zh-tw", "zh-hk", "zh-mo"} {
 		a := d.dictFor(locale)
 		b := d.dictFor(locale)
@@ -21,7 +21,7 @@ func TestDictForCached(t *testing.T) {
 
 // TestDictForComposition 确认地区表叠加在基础表之上，且不会污染基础表。
 func TestDictForComposition(t *testing.T) {
-	d := loadZH()
+	d := LoadZH()
 	cn := d.dictFor("zh-cn")
 	hans := d.dictFor("zh-hans")
 	for k, v := range d.zh2CN {

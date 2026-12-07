@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"os"
@@ -46,7 +47,7 @@ func TestInspectTrackNoTagMismatchOnNestedContainer(t *testing.T) {
 
 	rec := scan.InspectTrack(p, "", Obj{})
 	for _, i := range scan.IssueList(rec) {
-		if str(i["code"]) == "tag_mismatch" {
+		if core.Str(i["code"]) == "tag_mismatch" {
 			t.Fatalf("标签与目录一致时不应报标签不符：%v", i)
 		}
 	}
@@ -67,7 +68,7 @@ func TestInspectTrackNoTagMismatchForVariousArtists(t *testing.T) {
 
 	rec := scan.InspectTrack(p, "", Obj{})
 	for _, i := range scan.IssueList(rec) {
-		if str(i["code"]) == "tag_mismatch" {
+		if core.Str(i["code"]) == "tag_mismatch" {
 			t.Fatalf("合辑里歌手标签为群星时不应报标签不符：%v", i)
 		}
 	}
@@ -88,7 +89,7 @@ func TestInspectTrackNoTagMismatchWhenDirIsAlbumName(t *testing.T) {
 
 	rec := scan.InspectTrack(p, "", Obj{})
 	for _, i := range scan.IssueList(rec) {
-		if str(i["code"]) == "tag_mismatch" {
+		if core.Str(i["code"]) == "tag_mismatch" {
 			t.Fatalf("目录层级错位（文件夹其实是专辑名）不应报标签不符：%v", i)
 		}
 	}
@@ -111,8 +112,8 @@ func TestTagMismatchHasNoFixAction(t *testing.T) {
 
 	rec := scan.InspectTrack(p, "", Obj{})
 	for _, i := range scan.IssueList(rec) {
-		d := str(i["detail"])
-		if str(i["code"]) == "tag_mismatch" && (strings.Contains(d, "文件夹") || strings.Contains(d, "演唱者")) {
+		d := core.Str(i["detail"])
+		if core.Str(i["code"]) == "tag_mismatch" && (strings.Contains(d, "文件夹") || strings.Contains(d, "演唱者")) {
 			t.Fatalf("文件夹名与标签不符不应再产生提醒：%v", i)
 		}
 	}

@@ -32,7 +32,7 @@ func AdoptAuthorizedPaths() int {
 		return 0
 	}
 	cfg := LoadConfig()
-	if len(musicDirs(cfg)) > 0 {
+	if len(MusicDirs(cfg)) > 0 {
 		return 0
 	}
 	dirs := make([]interface{}, 0, len(paths))

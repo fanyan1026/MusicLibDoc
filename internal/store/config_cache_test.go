@@ -17,7 +17,7 @@ func setupConfigDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("TRIM_PKGVAR", dir)
-	initPaths()
+	InitPaths()
 	t.Cleanup(resetConfigCache)
 	return dir
 }
@@ -103,11 +103,11 @@ func TestConfigCacheStableAcrossReads(t *testing.T) {
 // 日志改成常驻句柄 + 缓冲后，WARN/ERROR 必须立刻落盘，SyncLogs 能把剩余刷出去。
 func TestLogFallsBackToFileOnWarnAndSync(t *testing.T) {
 	setupConfigDir(t)
-	logf("INFO", "缓冲中的一行")
+	Logf("INFO", "缓冲中的一行")
 	if b, err := os.ReadFile(logFile); err == nil && strings.Contains(string(b), "缓冲中的一行") {
 		t.Fatalf("INFO 行不该立刻落盘，说明缓冲没生效：%q", b)
 	}
-	logf("ERROR", "必须立刻可见")
+	Logf("ERROR", "必须立刻可见")
 	b, err := os.ReadFile(logFile)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestLogFallsBackToFileOnWarnAndSync(t *testing.T) {
 	if s := string(b); !strings.Contains(s, "必须立刻可见") || !strings.Contains(s, "缓冲中的一行") {
 		t.Fatalf("ERROR 之前的缓冲行应一并落盘，实际：%q", s)
 	}
-	logf("INFO", "最后一行")
+	Logf("INFO", "最后一行")
 	SyncLogs()
 	b, err = os.ReadFile(logFile)
 	if err != nil {

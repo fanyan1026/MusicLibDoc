@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"os"
 	"path/filepath"
@@ -34,7 +35,7 @@ func TestReadMP3TruncatedID3NoPanic(t *testing.T) {
 }
 
 func TestFmtTimeNoSixtySeconds(t *testing.T) {
-	if got := fmtTime(59.999); strings.Contains(got, "00:60") {
+	if got := core.FmtTime(59.999); strings.Contains(got, "00:60") {
 		t.Fatalf("非法时间戳：%s", got)
 	}
 }
@@ -267,7 +268,7 @@ func TestDecodeSYLTDescriptorAndEncodingUnits(t *testing.T) {
 				body = syltTestAppendText(body, "second", enc)
 				binary.BigEndian.PutUint32(stamp[:], 65000)
 				body = append(body, stamp[:]...)
-				want := "[" + fmtTime(1) + "]第一句🎵\n[" + fmtTime(65) + "]second"
+				want := "[" + core.FmtTime(1) + "]第一句🎵\n[" + core.FmtTime(65) + "]second"
 				if got := media.DecodeSYLT(body); got != want {
 					t.Fatalf("SYLT 解码错误：\ngot  %q\nwant %q", got, want)
 				}

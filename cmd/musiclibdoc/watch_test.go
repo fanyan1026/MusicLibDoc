@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"os"
@@ -102,9 +103,9 @@ func TestWatchTreeRecursiveSubscribeAndRemove(t *testing.T) {
 
 func TestApplyWatchScanTracksMergesCurrentChanges(t *testing.T) {
 	base := Obj{"id": "a", "mtime": int64(1), "manual": Obj{"done": false}, "lrc_path": "/old.lrc"}
-	next := copyObj(base)
+	next := core.CopyObj(base)
 	next["mtime"] = int64(2)
-	cur := copyObj(base)
+	cur := core.CopyObj(base)
 	cur["manual"] = Obj{"done": true, "by": "user"}
 	cur["lrc_path"] = "/downloaded.lrc"
 	tracks := Obj{"a": cur}

@@ -40,7 +40,7 @@ var audioExt = map[string]bool{
 
 type Obj = core.Obj
 
-func initPaths() {
+func InitPaths() {
 	if v := os.Getenv("TRIM_PKGVAR"); v != "" {
 		dataDir = v
 	} else {
@@ -112,7 +112,7 @@ func SyncLogs() {
 	logMu.Unlock()
 }
 
-func logf(level, msg string) {
+func Logf(level, msg string) {
 	line := fmt.Sprintf("[%s] [%s] %s\n", time.Now().Format("2006-01-02 15:04:05"), level, msg)
 	logMu.Lock()
 	defer logMu.Unlock()
@@ -150,11 +150,11 @@ func defaultConfig() Obj {
 	}
 }
 
-func mergeObj(base Obj, over Obj) Obj {
+func MergeObj(base Obj, over Obj) Obj {
 	for k, v := range over {
 		if dv, ok := base[k].(Obj); ok {
 			if ov, ok2 := v.(Obj); ok2 {
-				base[k] = mergeObj(dv, ov)
+				base[k] = MergeObj(dv, ov)
 				continue
 			}
 		}
@@ -181,7 +181,7 @@ func validMusicDirSyntax(p string) bool {
 	return true
 }
 
-func validMusicDir(p string) bool {
+func ValidMusicDir(p string) bool {
 	if !validMusicDirSyntax(p) {
 		return false
 	}
@@ -192,7 +192,7 @@ func validMusicDir(p string) bool {
 // sanitizeConfigPatch 只允许改设置页真正需要的字段。
 // 以前 POST /api/config 会把任意 JSON 合并进配置，能改 access_token_hash，
 // 也能把 music_dirs 写成 "/"，让后面的路径校验形同虚设。
-func sanitizeConfigPatch(body Obj) Obj {
+func SanitizeConfigPatch(body Obj) Obj {
 	out := Obj{}
 	if v, ok := body["music_dirs"]; ok {
 		var dirs []interface{}
@@ -452,14 +452,14 @@ var cfgMu sync.Mutex
 func UpdateConfig(mutate func(cfg Obj) error) error {
 	cfgMu.Lock()
 	defer cfgMu.Unlock()
-	cfg := loadConfig()
+	cfg := LoadConfig()
 	if err := mutate(cfg); err != nil {
 		return err
 	}
-	return saveConfig(cfg)
+	return SaveConfig(cfg)
 }
 
-func loadConfig() Obj {
+func LoadConfig() Obj {
 	if cfg, ok := cachedConfig(); ok {
 		return cfg
 	}
@@ -559,7 +559,7 @@ func readConfigFromDisk() Obj {
 	if err == nil {
 		var stored Obj
 		if json.Unmarshal(b, &stored) == nil {
-			cfg = mergeObj(cfg, stored)
+			cfg = MergeObj(cfg, stored)
 			// 2.3.02 起备份体系下线：老版本 config.json 里的 auto_backup / backup_mode
 			// 直接丢弃，不再随保存写回，也不让前端看到已经不存在的开关。
 			delete(cfg, "auto_backup")
@@ -567,7 +567,7 @@ func readConfigFromDisk() Obj {
 			// 进程启动后的第一次成功读取留一份有效快照，供配置损坏时恢复。
 			// 不能每次 LoadConfig 都写：登录失败计数等路径会频繁读配置。
 			if len(b) > 0 && configSnapshotted.CompareAndSwap(false, true) {
-				if snapErr := atomicWriteMode(configFile+".lastgood", string(b), 0o600); snapErr != nil {
+				if snapErr := AtomicWriteMode(configFile+".lastgood", string(b), 0o600); snapErr != nil {
 					Logf("WARN", "配置有效快照写入失败："+snapErr.Error())
 				}
 			}
@@ -662,7 +662,7 @@ func RestoreConfigBackup(source string) (string, error) {
 	if len(parsed) == 0 {
 		return "", fmt.Errorf("恢复源是空配置，已拒绝覆盖")
 	}
-	if err := atomicWriteMode(configFile, string(b), 0o600); err != nil {
+	if err := AtomicWriteMode(configFile, string(b), 0o600); err != nil {
 		return "", fmt.Errorf("写回配置失败：%w", err)
 	}
 	configCorrupt.Store(false)
@@ -672,8 +672,8 @@ func RestoreConfigBackup(source string) (string, error) {
 	return src, nil
 }
 
-func atomicWrite(path, data string) error {
-	return atomicWriteMode(path, data, 0o644)
+func AtomicWrite(path, data string) error {
+	return AtomicWriteMode(path, data, 0o644)
 }
 
 func syncDirBestEffort(path string) {
@@ -687,7 +687,7 @@ func syncDirBestEffort(path string) {
 
 // atomicWriteMode 允许调用方为含敏感字段的文件指定更严格权限；
 // config.json 里有 Cookie、SMTP 密码和企业微信 Webhook，必须是 0600。
-func atomicWriteMode(path, data string, mode os.FileMode) error {
+func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	muFS.Lock()
 	defer muFS.Unlock()
 	tmp := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano())
@@ -720,7 +720,7 @@ func atomicWriteMode(path, data string, mode os.FileMode) error {
 	return nil
 }
 
-func saveConfig(cfg Obj) error {
+func SaveConfig(cfg Obj) error {
 	// 任务内使用的 cfg 克隆会带一个内部取消上下文标记（普通字符串），
 	// 绝不能把它写进 config.json。
 	if _, ok := cfg["__mld_request_ctx"]; ok {
@@ -746,7 +746,7 @@ func saveConfig(cfg Obj) error {
 	// 目录写权限自检按 music_dirs 变化触发：先取旧配置的目录签名，写成功后
 	// 对比，变了才在后台补一轮探测（没变就不产生任何额外磁盘 IO）。
 	prevSig := musicDirsSignature(cachedConfigOrLoad())
-	if err := atomicWriteMode(configFile, string(b), 0o600); err != nil {
+	if err := AtomicWriteMode(configFile, string(b), 0o600); err != nil {
 		return err
 	}
 	// 写成功就把缓存作废，下一次 LoadConfig 直接读到新内容。
@@ -761,7 +761,7 @@ func cachedConfigOrLoad() Obj {
 	if cfg, ok := cachedConfig(); ok {
 		return cfg
 	}
-	return loadConfig()
+	return LoadConfig()
 }
 
 // maybeReprobeMusicDirsBySig 上一轮签名与本次不同时后台重探测。
@@ -795,7 +795,7 @@ func validateDBShape(db Obj) error {
 		return fmt.Errorf("曲库结构异常：tracks 字段不是对象")
 	}
 	// 顶层 tracks 是对象还不够：单个条目的值若是字符串/数组，后续
-	// dbTracks(...).(Obj) 会静默跳过，曲目在界面上等于“消失”，直到下次
+	// DbTracks(...).(Obj) 会静默跳过，曲目在界面上等于“消失”，直到下次
 	// 写库把整条记录彻底覆盖。这里直接把异常条目当作损坏库处理并留档。
 	for id, v := range tracks {
 		if _, ok := v.(Obj); !ok {
@@ -875,13 +875,13 @@ func loadDB() Obj {
 		// 解析失败或结构异常：改名留档，避免后续写操作覆盖原始内容。
 		corrupt := fmt.Sprintf("%s.corrupt-%d", dbFile, time.Now().Unix())
 		if renErr := os.Rename(dbFile, corrupt); renErr == nil {
-			logf("ERROR", "曲库文件损坏或结构异常，已备份为 "+filepath.Base(corrupt)+"；已暂停自动写库，请重新完整扫描后恢复")
+			Logf("ERROR", "曲库文件损坏或结构异常，已备份为 "+filepath.Base(corrupt)+"；已暂停自动写库，请重新完整扫描后恢复")
 		} else {
-			logf("ERROR", "曲库文件损坏或结构异常且无法改名保留："+renErr.Error()+"；已暂停自动写库，请重新完整扫描后恢复")
+			Logf("ERROR", "曲库文件损坏或结构异常且无法改名保留："+renErr.Error()+"；已暂停自动写库，请重新完整扫描后恢复")
 		}
 	} else {
 		// 源文件还在，不要改名；等权限/存储池恢复后重新完整扫描即可解除保护。
-		logf("ERROR", "曲库文件读取失败，已暂停自动写库："+err.Error()+"；请检查数据目录权限或存储池状态后重新完整扫描")
+		Logf("ERROR", "曲库文件读取失败，已暂停自动写库："+err.Error()+"；请检查数据目录权限或存储池状态后重新完整扫描")
 	}
 	return Obj{"updated": 0, "tracks": Obj{}}
 }
@@ -893,27 +893,27 @@ func saveDBUnlocked(db Obj) error {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(dbFile, string(b))
+	return AtomicWrite(dbFile, string(b))
 }
 
 // saveDB 落盘。调用方不能已持有 dbMu，否则会死锁。
-func dbTracks(db Obj) Obj {
+func DbTracks(db Obj) Obj {
 	if t, ok := db["tracks"].(Obj); ok {
 		return t
 	}
 	return Obj{}
 }
 
-func cfgBool(cfg Obj, key string) bool {
+func CfgBool(cfg Obj, key string) bool {
 	v, _ := cfg[key].(bool)
 	return v
 }
 
-func cfgStr(cfg Obj, key string) string { return core.CfgStr(cfg, key) }
+func CfgStr(cfg Obj, key string) string { return core.CfgStr(cfg, key) }
 
-func cfgInt(cfg Obj, key string) int { return core.CfgInt(cfg, key) }
+func CfgInt(cfg Obj, key string) int { return core.CfgInt(cfg, key) }
 
-func musicDirs(cfg Obj) []string {
+func MusicDirs(cfg Obj) []string {
 	var out []string
 	switch v := cfg["music_dirs"].(type) {
 	case []interface{}:
@@ -928,7 +928,7 @@ func musicDirs(cfg Obj) []string {
 	return out
 }
 
-func excludeDirs(cfg Obj) map[string]bool {
+func ExcludeDirs(cfg Obj) map[string]bool {
 	m := map[string]bool{}
 	switch v := cfg["exclude_dirs"].(type) {
 	case []interface{}:
@@ -945,12 +945,12 @@ func excludeDirs(cfg Obj) map[string]bool {
 	return m
 }
 
-func authOf(cfg Obj) (string, bool) {
-	user := cfgStr(cfg, "username")
+func AuthOf(cfg Obj) (string, bool) {
+	user := CfgStr(cfg, "username")
 	if user == "" {
 		user = "admin"
 	}
-	has := cfgStr(cfg, "access_token_hash") != "" || cfgStr(cfg, "access_token") != ""
+	has := CfgStr(cfg, "access_token_hash") != "" || CfgStr(cfg, "access_token") != ""
 	return user, has
 }
 
@@ -1045,20 +1045,20 @@ func verifyPassword(stored, pw string) bool {
 }
 
 // PasswordHashNeedsUpgrade 判断当前保存的口令是否需要换成标准 PBKDF2。
-func passwordHashNeedsUpgrade(cfg Obj) bool {
-	h := cfgStr(cfg, "access_token_hash")
+func PasswordHashNeedsUpgrade(cfg Obj) bool {
+	h := CfgStr(cfg, "access_token_hash")
 	if h == "" {
-		return cfgStr(cfg, "access_token") != ""
+		return CfgStr(cfg, "access_token") != ""
 	}
 	return !strings.HasPrefix(h, "pbkdf2-hmac-sha256$")
 }
 
 // passwordOK 校验口令；老明文配置也能通过。
-func passwordOK(cfg Obj, pw string) bool {
-	if h := cfgStr(cfg, "access_token_hash"); h != "" {
+func PasswordOK(cfg Obj, pw string) bool {
+	if h := CfgStr(cfg, "access_token_hash"); h != "" {
 		return verifyPassword(h, pw)
 	}
-	return verifyPassword(cfgStr(cfg, "access_token"), pw)
+	return verifyPassword(CfgStr(cfg, "access_token"), pw)
 }
 
 // ---------------- 首次设置码 ----------------
@@ -1073,9 +1073,9 @@ const setupCodeLen = 10
 // 同时去掉了 0/O、1/I 这类容易抄错的字符。
 const setupCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-func setupCodePath() string { return filepath.Join(dataDir, "setup-code.txt") }
+func SetupCodePath() string { return filepath.Join(dataDir, "setup-code.txt") }
 
-func removeSetupCodeFile() { _ = os.Remove(setupCodePath()) }
+func RemoveSetupCodeFile() { _ = os.Remove(SetupCodePath()) }
 
 func randomSetupCode() string {
 	b := make([]byte, setupCodeLen)
@@ -1093,16 +1093,16 @@ func randomSetupCode() string {
 
 // ensureSetupCode 由启动流程显式调用：没有管理员凭据就保证设置码文件存在，
 // 已有凭据则清理残留。不要在 loadConfig 里做这件事——读配置不能有副作用。
-func ensureSetupCode() {
-	cfg := loadConfig()
-	if _, has := authOf(cfg); has {
-		removeSetupCodeFile()
+func EnsureSetupCode() {
+	cfg := LoadConfig()
+	if _, has := AuthOf(cfg); has {
+		RemoveSetupCodeFile()
 		return
 	}
-	if b, err := os.ReadFile(setupCodePath()); err == nil && strings.TrimSpace(string(b)) != "" {
+	if b, err := os.ReadFile(SetupCodePath()); err == nil && strings.TrimSpace(string(b)) != "" {
 		return
 	}
-	_ = atomicWriteMode(setupCodePath(), randomSetupCode()+"\n", 0o600)
+	_ = AtomicWriteMode(SetupCodePath(), randomSetupCode()+"\n", 0o600)
 }
 
 // ---------------- 默认管理员与一次性初始密码 ----------------
@@ -1112,7 +1112,7 @@ func ensureSetupCode() {
 
 const initialPasswordLen = 12
 
-func initialPasswordPath() string { return filepath.Join(dataDir, "initial-password.txt") }
+func InitialPasswordPath() string { return filepath.Join(dataDir, "initial-password.txt") }
 
 func randomInitialPassword() string {
 	b := make([]byte, initialPasswordLen)
@@ -1127,7 +1127,7 @@ func randomInitialPassword() string {
 	return string(out)
 }
 
-func mustChangePassword(cfg Obj) bool {
+func MustChangePassword(cfg Obj) bool {
 	switch v := cfg["must_change_password"].(type) {
 	case bool:
 		return v
@@ -1143,56 +1143,56 @@ func mustChangePassword(cfg Obj) bool {
 // ensureInitialAuth 在没有任何管理员凭据时创建内置 admin 账号和一次性随机
 // 初始密码，并把密码写入 0600 文件。已有凭据时只清理过期的初始密码文件。
 // 返回当前可用初始密码和本次是否新建了凭据。
-func ensureInitialAuth() (string, bool) {
-	cfg := loadConfig()
-	if _, has := authOf(cfg); has {
-		if mustChangePassword(cfg) {
-			if pw := readInitialPassword(); pw != "" {
+func EnsureInitialAuth() (string, bool) {
+	cfg := LoadConfig()
+	if _, has := AuthOf(cfg); has {
+		if MustChangePassword(cfg) {
+			if pw := InitialPassword(); pw != "" {
 				return pw, false
 			}
 			// 标记还在但文件丢了（升级或误删）：重新生成一个，避免用户被锁死。
 			pw := randomInitialPassword()
 			cfg["username"] = "admin"
 			cfg["must_change_password"] = true
-			setPassword(cfg, pw)
-			if err := saveConfig(cfg); err != nil {
-				logf("WARN", "生成初始密码失败："+err.Error())
+			SetPassword(cfg, pw)
+			if err := SaveConfig(cfg); err != nil {
+				Logf("WARN", "生成初始密码失败："+err.Error())
 				return "", false
 			}
-			_ = atomicWriteMode(initialPasswordPath(), pw+"\n", 0o600)
+			_ = AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600)
 			return pw, true
 		}
-		removeInitialPasswordFile()
+		RemoveInitialPasswordFile()
 		return "", false
 	}
 	pw := randomInitialPassword()
 	cfg["username"] = "admin"
 	cfg["must_change_password"] = true
-	setPassword(cfg, pw)
-	clearSetupCode(cfg)
-	if err := saveConfig(cfg); err != nil {
-		logf("WARN", "创建默认管理员失败："+err.Error())
+	SetPassword(cfg, pw)
+	ClearSetupCode(cfg)
+	if err := SaveConfig(cfg); err != nil {
+		Logf("WARN", "创建默认管理员失败："+err.Error())
 		return "", false
 	}
-	if err := atomicWriteMode(initialPasswordPath(), pw+"\n", 0o600); err != nil {
-		logf("WARN", "初始密码文件写入失败："+err.Error())
+	if err := AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600); err != nil {
+		Logf("WARN", "初始密码文件写入失败："+err.Error())
 	}
-	removeSetupCodeFile()
+	RemoveSetupCodeFile()
 	return pw, true
 }
 
-func readInitialPassword() string {
-	b, err := os.ReadFile(initialPasswordPath())
+func InitialPassword() string {
+	b, err := os.ReadFile(InitialPasswordPath())
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
 }
 
-func removeInitialPasswordFile() { _ = os.Remove(initialPasswordPath()) }
+func RemoveInitialPasswordFile() { _ = os.Remove(InitialPasswordPath()) }
 
 func readSetupCode() string {
-	b, err := os.ReadFile(setupCodePath())
+	b, err := os.ReadFile(SetupCodePath())
 	if err != nil {
 		return ""
 	}
@@ -1201,7 +1201,7 @@ func readSetupCode() string {
 
 // setupCodeOK 常量时间比较首设设置码。文件不存在或内容为空时一律返回 false，
 // 保证「没有设置码」不会被空串绕过。
-func setupCodeOK(code string) bool {
+func SetupCodeOK(code string) bool {
 	code = strings.TrimSpace(code)
 	if code == "" {
 		return false
@@ -1213,13 +1213,13 @@ func setupCodeOK(code string) bool {
 	return subtle.ConstantTimeCompare([]byte(want), []byte(code)) == 1
 }
 
-func clearSetupCode(cfg Obj) {
+func ClearSetupCode(cfg Obj) {
 	delete(cfg, "setup_code_hash")
-	removeSetupCodeFile()
+	RemoveSetupCodeFile()
 }
 
 // upgradePassword 把明文/新口令统一写成哈希。
-func setPassword(cfg Obj, pw string) {
+func SetPassword(cfg Obj, pw string) {
 	cfg["access_token_hash"] = hashPassword(pw)
 	delete(cfg, "access_token")
 }
