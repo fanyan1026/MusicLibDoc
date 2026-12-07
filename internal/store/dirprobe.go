@@ -167,13 +167,16 @@ func ProbeMusicDirs() {
 	if !dirProbeBusy.TryLock() {
 		return
 	}
-	defer dirProbeBusy.Unlock()
 	dirProbeRunning.Store(true)
-	defer dirProbeRunning.Store(false)
+	defer func() {
+		dirProbeRunning.Store(false)
+		dirProbeBusy.Unlock()
+		retryDirProbeIfDirty()
+	}()
 	// 拿到锁就保证会完整跑一轮，此时清 dirty 才安全：若清完锁没抢到
 	// （TryLock 失败），这轮补探会被静默丢弃且再也不会发生。抢锁失败时
 	// dirty 保持置位，由下一个任务槽位释放继续补跑。期间若又有配置变化，
-	// SaveConfig 会重新置 dirty / 重新触发，不依赖这里的状态。
+	// SaveConfig 会重新置 dirty，探测结束后由 retryDirProbeIfDirty 补跑。
 	dirProbeDirty.Store(false)
 	runDirProbes(LoadConfig())
 }
@@ -187,11 +190,29 @@ func ProbeMusicDirsOnce() bool {
 	}
 	dirProbeRunning.Store(true)
 	go func() {
-		defer dirProbeBusy.Unlock()
-		defer dirProbeRunning.Store(false)
+		defer func() {
+			dirProbeRunning.Store(false)
+			dirProbeBusy.Unlock()
+			retryDirProbeIfDirty()
+		}()
+		// 手动刷新也是完整的一轮，同样清 dirty：否则配置变更触发的排队
+		// 状态在手动探测完成后会一直挂着（UI 永远显示「等任务结束补探」）。
+		dirProbeDirty.Store(false)
 		runDirProbes(LoadConfig())
 	}()
 	return true
+}
+
+// retryDirProbeIfDirty 一轮探测完成后，若期间又有配置变化被记成 dirty，
+// 用最新配置再补一轮；guard 拒绝时留给 MaybeRetryDirProbe 在槽位释放时补。
+func retryDirProbeIfDirty() {
+	if !AutoProbeEnabled.Load() || !dirProbeDirty.Load() {
+		return
+	}
+	if AutoProbeGuard != nil && !AutoProbeGuard() {
+		return
+	}
+	go ProbeMusicDirs()
 }
 
 // DirProbeRunning 报告当前是否有一轮探测正在进行。
@@ -210,7 +231,11 @@ func maybeReprobeMusicDirs() {
 		dirProbeDirty.Store(true)
 		return
 	}
-	go ProbeMusicDirs()
+	// 抢不到锁说明已有一轮在跑；置 dirty，让那轮结束后用新配置补跑，
+	// 不能静默丢失这次配置变化（此前直接 go ProbeMusicDirs() 失败就丢了）。
+	if !ProbeMusicDirsOnce() {
+		dirProbeDirty.Store(true)
+	}
 }
 
 // MaybeRetryDirProbe 在任务槽位释放后调用：补跑被 guard 推迟的自动重探。
