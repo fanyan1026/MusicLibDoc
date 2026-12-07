@@ -73,13 +73,17 @@ func selectTagEditTargets(all []core.Obj, dirNorm string, idSet map[string]bool)
 // 迁移策略：
 //   - 每个旧组选曲目最多的新 id 作主迁移目标，完整继承旧元数据（平台映射/
 //     锁定状态不丢），并把专辑名更新为本次写入的新名；
+//   - artistChanged 为真表示本次确实改了专辑艺人，此时把每个新组的 meta.artist
+//     同步为重算后的组艺人——卡片文字优先取 meta.artist，不同步会出现「卡挂在
+//     新歌手节点下、卡上却写旧歌手名」。只在真改时覆盖，避免把已匹配平台的
+//     官方艺人名冲掉；
 //   - 其余新组只写专辑名，不写 manual/state——否则自动匹配会永远跳过它们；
 //   - 旧 id 已无曲目归属时删除其元数据，避免幽灵卡。
 //
 // 注意：旧元数据为空（这张专辑还没匹配过）时绝不凭空写 manual=true——
 // 用户改个正确名字往往正是为了让它能匹配上，标了 manual 反而永远跳过。
 // 失败只记日志不阻断响应——标签已写进文件，元数据可由用户重新确认。
-func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string, recs []core.Obj) {
+func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string, artistChanged bool, recs []core.Obj) {
 	if len(reid) == 0 {
 		return
 	}
@@ -88,10 +92,13 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 	for _, t := range jobs.TrackList() {
 		remaining[core.Str(t["album_id"])]++
 	}
-	display := map[string]string{}
+	display, displayArtist := map[string]string{}, map[string]string{}
 	for _, rec := range recs {
 		if v := core.Str(rec["album_name"]); v != "" {
 			display[core.Str(rec["album_id"])] = v
+		}
+		if v := core.Str(rec["album_artist"]); v != "" {
+			displayArtist[core.Str(rec["album_id"])] = v
 		}
 	}
 	for oldID, newIDs := range reid {
@@ -118,6 +125,11 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 			}
 			if name != "" {
 				meta["name"] = name
+			}
+			if artistChanged {
+				if a := displayArtist[nid]; a != "" {
+					meta["artist"] = a
+				}
 			}
 			// 只改专辑艺人（name 为空）且非主目标时 meta 会是空对象，落盘
 			// 只会留下一条无意义的空元数据。
@@ -2403,9 +2415,11 @@ func Handler(assets fs.FS) http.Handler {
 		bases := make([]core.Obj, 0, len(albumTracks))
 		failed := []string{}
 		tagsChanged := false
+		overrideAlbumChanged, overrideArtistChanged := false, false
 		for _, t := range albumTracks {
 			updates := map[string]string{}
 			var cover []byte
+			overrideAlbum, overrideArtist := false, false
 			if albumName != "" && core.Str(t["album"]) != albumName {
 				updates["album"] = albumName
 			}
@@ -2421,9 +2435,11 @@ func Handler(assets fs.FS) http.Handler {
 				}
 				if v := strings.TrimSpace(core.Str(ov["album"])); v != "" && v != core.Str(t["album"]) {
 					updates["album"] = v
+					overrideAlbum = true
 				}
 				if v := strings.TrimSpace(core.Str(ov["album_artist"])); v != "" && v != core.Str(t["album_artist_tag"]) {
 					updates["album_artist"] = v
+					overrideArtist = true
 				}
 				if v := strings.TrimSpace(core.Str(ov["track_no"])); v != "" && v != core.Str(t["track_no"]) {
 					updates["track"] = v
@@ -2501,6 +2517,9 @@ func Handler(assets fs.FS) http.Handler {
 			if v, ok := updates["track"]; ok {
 				rec["track_no"] = v
 			}
+			// 只在实际写成功后才记入 override 标志，预检/failed 不动元数据。
+			overrideAlbumChanged = overrideAlbumChanged || overrideAlbum
+			overrideArtistChanged = overrideArtistChanged || overrideArtist
 			recs = append(recs, rec)
 			bases = append(bases, t)
 		}
@@ -2558,18 +2577,49 @@ func Handler(assets fs.FS) http.Handler {
 			for _, rec := range recs {
 				counts[core.Str(rec["album_id"])]++
 			}
+			// 与 migrateAlbumMetaAfterReid 同口径：数量相同时按 id 字典序，
+			// 避免单曲 override 裂成两等份时主 meta 落到哪张不确定。
 			best, bestN := albumID, -1
 			for id, n := range counts {
-				if n > bestN {
+				if n > bestN || (n == bestN && id < best) {
 					best, bestN = id, n
 				}
 			}
 			targetMetaID = best
 		}
+		// 单曲 override 改了专辑名 / 专辑艺人，但 body 级参数为空时，metaChanged
+		// 此前为 false：不写 meta + 旧 id 清零被删 → 新卡丢封面 / 平台 id / 锁定。
+		// 另外 album_id 变了（recompute 产生新组）也必须跟着迁元数据。
+		if targetMetaID != albumID {
+			metaChanged = true
+		}
+		metaChanged = metaChanged || overrideAlbumChanged || overrideArtistChanged
+		if albumName == "" && overrideAlbumChanged {
+			for _, rec := range recs {
+				if core.Str(rec["album_id"]) == targetMetaID {
+					if v := core.Str(rec["album_name"]); v != "" {
+						meta["name"] = v
+					}
+					break
+				}
+			}
+		}
+		if albumArtist == "" && overrideArtistChanged {
+			for _, rec := range recs {
+				if core.Str(rec["album_id"]) == targetMetaID {
+					if v := core.Str(rec["album_artist"]); v != "" {
+						meta["artist"] = v
+					}
+					break
+				}
+			}
+		}
 		if metaChanged {
-			if err := albummeta.SaveAlbumMeta(targetMetaID, meta); err != nil {
-				WriteErr(w, 500, "标签已写入，但专辑元数据保存失败："+err.Error())
-				return
+			if len(meta) > 0 {
+				if err := albummeta.SaveAlbumMeta(targetMetaID, meta); err != nil {
+					WriteErr(w, 500, "标签已写入，但专辑元数据保存失败："+err.Error())
+					return
+				}
 			}
 			// 单曲级 override 造成多个新 id 时，主目标之外的组也要有元数据，
 			// 否则裂出来的卡全是裸 id。
@@ -2680,6 +2730,7 @@ func Handler(assets fs.FS) http.Handler {
 		failed := []string{}
 		changed := 0
 		tagsChanged := false
+		artistChanged := false
 		for _, t := range targets {
 			updates := map[string]string{}
 			if albumName != "" && core.Str(t["album"]) != albumName {
@@ -2733,6 +2784,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			if v, ok := updates["album_artist"]; ok {
 				tagsChanged = true
+				artistChanged = true
 				rec["album_artist_tag"] = v
 				rec["album_artist"] = scan.ArtistMainOf(v)
 			}
@@ -2756,7 +2808,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，
 			// 旧 id 若已无曲目归属则一并清理，避免幽灵专辑。
-			migrateAlbumMetaAfterReid(reid, core.Str(body["album_name"]), recs)
+			migrateAlbumMetaAfterReid(reid, core.Str(body["album_name"]), artistChanged, recs)
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "dir": dir, "count": len(targets), "changed": changed, "failed": failed, "dry_run": dryRun})
 	}))
