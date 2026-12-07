@@ -79,6 +79,11 @@ python3 tools/build_fpk.py --arch all --build
 
 `tools/build_fpk.py` 会读取 `fpk/manifest` 的版本号，按架构生成带后缀的安装包。
 
+打包方式默认对齐飞牛官方 `fnpack`：自动查找本机 `fnpack`（也可用 `--fnpack` 指定路径），
+调用 `fnpack build --nosign` 产出**未签名**包，结构与在飞牛开发者中心上架的签名包一致。
+没有安装 fnpack 时会自动回退到内置纯 Python 打包（等价旧行为），也可用 `--legacy` 强制回退。
+注意：未签名包仅供本地调试/手动安装；上架飞牛应用中心需用开发者证书重新签名打包。
+
 发布新版本：
 
 ```bash

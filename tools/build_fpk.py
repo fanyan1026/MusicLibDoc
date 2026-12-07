@@ -2,14 +2,26 @@
 # -*- coding: utf-8 -*-
 """把 Go 版乐库医生打成 fnOS 可安装的 .fpk
 
+打包方式默认对齐飞牛官方 fnpack（https://developer.fnnas.com/docs/cli/fnpack/）：
+组装 fnpack 所需的源码目录，调用 `fnpack build --nosign` 产出**未签名**包，
+包结构与在飞牛开发者中心上架的签名包一致（只是没有 META-INF 签名数据）。
+正式上架时请用带签名的流程（见 Desktop/fnos/build_signed.py 或开发者中心）。
+
+找不到 fnpack 时会自动回退到内置的纯 Python 打包（legacy 模式），
+保证没有安装 fnpack 的机器 / CI 仍能打包；也可用 --legacy 强制回退。
+
 用法：
-    python3 tools/build_fpk.py                     # 默认 amd64，要求 build/MusicLibDoc 已存在
+    python3 tools/build_fpk.py                      # 默认 amd64，要求 build/MusicLibDoc 已存在
     python3 tools/build_fpk.py --arch arm64 --build # 交叉编译 arm64 并打包
     python3 tools/build_fpk.py --arch all --build   # 同时生成 amd64 + arm64
+    python3 tools/build_fpk.py --legacy             # 强制用旧的纯 Python 打包
+    python3 tools/build_fpk.py --fnpack /path/fnpack  # 显式指定 fnpack 可执行文件
 
 产物：
     dist/MusicLibDoc-<version>-amd64.fpk      x86_64（amd64，manifest platform=x86）
     dist/MusicLibDoc-<version>-arm64.fpk      ARM64（manifest platform=arm）
+
+fnpack 查找顺序：--fnpack > 环境变量 FNPACK > PATH > 用户主目录 fnpack/ 或 ~/.local/bin/
 
 目录约定：
     build/MusicLibDoc            amd64 交叉编译产物（GOOS=linux GOARCH=amd64 CGO_ENABLED=0）
@@ -137,6 +149,25 @@ def find_go(explicit=None):
     raise SystemExit("找不到 go 可执行文件，请用 --go 指定，或把 Go 的 bin 目录加入 PATH")
 
 
+def find_fnpack(explicit=None):
+    """按 --fnpack > FNPACK 环境变量 > PATH > 用户主目录常见位置查找 fnpack。"""
+    home = os.path.expanduser("~")
+    candidates = [
+        explicit,
+        os.environ.get("FNPACK"),
+        shutil.which("fnpack"),
+        shutil.which("fnpack.exe"),
+        os.path.join(home, "fnpack", "fnpack.exe"),
+        os.path.join(home, "fnpack", "fnpack"),
+        os.path.join(home, ".local", "bin", "fnpack"),
+        "/usr/local/bin/fnpack",
+    ]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    return None
+
+
 def build_binary(arch, binary, go):
     goarch = ARCHES[arch][0]
     os.makedirs(BUILD_DIR, exist_ok=True)
@@ -149,6 +180,73 @@ def build_binary(arch, binary, go):
     print("building %s: GOOS=linux GOARCH=%s" % (arch, goarch))
     subprocess.run(cmd, cwd=ROOT, env=env, check=True)
 
+
+# ---------------------------------------------------------------------------
+# 方式一：fnpack（默认，对齐飞牛官方打包）
+# ---------------------------------------------------------------------------
+
+def prepare_fnpack_source(arch, binary, manifest_source, workdir):
+    """组装 fnpack 要求的源码目录：app/(server+ui) + cmd/config/wizard/manifest/图标。"""
+    _, platform, _, _, _ = ARCHES[arch]
+    if os.path.isdir(workdir):
+        shutil.rmtree(workdir)
+    for d in ("app/server", "app/ui/images", "cmd", "config", "wizard"):
+        os.makedirs(os.path.join(workdir, d), exist_ok=True)
+
+    # 应用二进制
+    shutil.copy2(binary, os.path.join(workdir, "app", "server", "MusicLibDoc"))
+    # UI 入口配置与图标
+    with open(os.path.join(workdir, "app", "ui", "config"), "w", encoding="utf-8") as f:
+        f.write(UI_CONFIG)
+    for icon in ("icon-64.png", "icon-256.png"):
+        shutil.copy2(os.path.join(UI_DIR, icon),
+                     os.path.join(workdir, "app", "ui", "images", icon))
+    # 商店/详情图标
+    for icon in ("ICON.PNG", "ICON_256.PNG"):
+        shutil.copy2(os.path.join(OVERLAY, icon), os.path.join(workdir, icon))
+    # cmd / config / wizard：只复制正式脚本，排除隐藏文件与编辑器临时文件
+    for sub in ("cmd", "config", "wizard"):
+        sdir = os.path.join(OVERLAY, sub)
+        for name in sorted(os.listdir(sdir)):
+            fp = os.path.join(sdir, name)
+            if not os.path.isfile(fp):
+                continue
+            if name.startswith((".", "__")) or name.endswith((".pyc", ".swp", ".tmp", "~")):
+                continue
+            shutil.copy2(fp, os.path.join(workdir, sub, name))
+    # manifest：fnpack 自己算 checksum（去掉旧占位行），platform 按架构改写
+    man = re.sub(r"(?m)^checksum\s*=.*\n?", "", manifest_source)
+    man = re.sub(r"(?m)^platform\s*=.*$", "platform              = " + platform, man)
+    with open(os.path.join(workdir, "manifest"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(man)
+    return workdir
+
+
+def build_package_fnpack(arch, binary, version, manifest_source, fnpack):
+    _, platform, suffix, _, expected_machine = ARCHES[arch]
+    check_elf_machine(binary, expected_machine, arch)
+    workdir = os.path.join(BUILD_DIR, "fnpack-src-" + arch)
+    prepare_fnpack_source(arch, binary, manifest_source, workdir)
+
+    print("fnpack %s" % os.path.basename(fnpack))
+    print("build  %s via fnpack build --nosign (platform=%s)" % (arch, platform))
+    subprocess.run([fnpack, "build", "--nosign"], cwd=workdir, check=True)
+
+    made = os.path.join(workdir, "MusicLibDoc.fpk")
+    if not os.path.isfile(made):
+        raise SystemExit("fnpack 未产出 %s" % made)
+
+    out_dir = os.path.join(ROOT, "dist")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, "MusicLibDoc-%s%s.fpk" % (version, suffix))
+    shutil.copy2(made, out)
+    report_package(out, arch, platform)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 方式二：legacy（内置纯 Python 打包，无 fnpack 时的回退）
+# ---------------------------------------------------------------------------
 
 def build_app_tgz(binary, arch):
     if not os.path.isfile(binary):
@@ -174,7 +272,7 @@ def build_app_tgz(binary, arch):
     return gz.getvalue()
 
 
-def build_package(arch, binary, version, manifest_source):
+def build_package_legacy(arch, binary, version, manifest_source):
     _, platform, suffix, _, _ = ARCHES[arch]
     app_bytes = build_app_tgz(binary, arch)
     app_md5 = hashlib.md5(app_bytes).hexdigest()
@@ -196,7 +294,6 @@ def build_package(arch, binary, version, manifest_source):
         if not os.path.isdir(dpath):
             continue
         for f in sorted(os.listdir(dpath)):
-            # 只打包正式脚本/配置：排除 __pycache__、编辑器临时文件、隐藏文件。
             fp = os.path.join(dpath, f)
             if not os.path.isfile(fp):
                 continue
@@ -231,17 +328,17 @@ def build_package(arch, binary, version, manifest_source):
     with open(out, "wb") as fh:
         with gzip.GzipFile(filename=os.path.basename(out), mode="wb", mtime=0, fileobj=fh) as gz:
             gz.write(raw)
+    report_package(out, arch, platform)
+    return out
 
+
+def report_package(out, arch, platform):
     data = open(out, "rb").read()
     print("fpk     %s" % out)
     print("arch    %s / platform=%s" % (arch, platform))
     print("size    %d" % len(data))
     print("md5     %s" % hashlib.md5(data).hexdigest().upper())
     print("sha256  %s" % hashlib.sha256(data).hexdigest())
-    print("app.tgz %d bytes / %d files" % (
-        len(app_bytes), len(tarfile.open(fileobj=io.BytesIO(app_bytes)).getnames())
-    ))
-    print("manifest checksum (app.tgz md5) %s" % app_md5)
     print()
 
 
@@ -253,10 +350,26 @@ def main():
                         help="先调用 go build 交叉编译目标二进制")
     parser.add_argument("--binary", help="自定义二进制路径（仅 --arch amd64/arm64 时可用）")
     parser.add_argument("--go", help="go 可执行文件路径；默认从 PATH/GOROOT/常见安装目录查找")
+    parser.add_argument("--fnpack", help="fnpack 可执行文件路径；默认从 PATH/FNPACK/常见位置查找")
+    parser.add_argument("--legacy", action="store_true",
+                        help="强制使用内置纯 Python 打包（不使用 fnpack）")
     args = parser.parse_args()
 
     if args.binary and args.arch == "all":
         parser.error("--binary 不能和 --arch all 一起使用")
+
+    fnpack = None
+    if not args.legacy:
+        fnpack = find_fnpack(args.fnpack)
+        if args.fnpack and not fnpack:
+            raise SystemExit("指定的 --fnpack 不存在或不可执行：%s" % args.fnpack)
+        if fnpack:
+            print("packer  fnpack: %s" % fnpack)
+        else:
+            print("packer  fnpack 未找到，回退到内置纯 Python 打包（--legacy 模式）")
+            print("        如需对齐官方打包，请安装 fnpack 或用 --fnpack 指定路径")
+    else:
+        print("packer  legacy（内置纯 Python 打包）")
 
     go = find_go(args.go) if args.build else None
     version = read_version()
@@ -267,7 +380,10 @@ def main():
         binary = args.binary or binary_for_arch(arch)
         if args.build:
             build_binary(arch, binary, go)
-        build_package(arch, binary, version, manifest_source)
+        if fnpack:
+            build_package_fnpack(arch, binary, version, manifest_source, fnpack)
+        else:
+            build_package_legacy(arch, binary, version, manifest_source)
 
 
 if __name__ == "__main__":
