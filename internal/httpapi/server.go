@@ -184,6 +184,16 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 // Logf 由 bootstrap 注入，httpapi 包不直接依赖 main 的日志实现。
 var Logf = func(level, msg string) {}
 
+// applyTrackArtistFields 把曲目演唱者写进索引记录，并同步由它派生的
+// artist_main / artist_feat。专辑分组键是 album_artist，不是曲目演唱者，
+// 因此这里刻意不动 album_id / artist_id：只写勾选曲目时重算整组会把同组
+// 其余曲目留在旧 id 而当场裂卡（与专辑页编辑 artist 的处理一致）。
+func applyTrackArtistFields(rec core.Obj, artist string) {
+	rec["artist"] = artist
+	rec["artist_main"] = scan.ArtistMainOf(artist)
+	rec["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(artist))
+}
+
 // recomputeAlbumIDsForRecs 在标签编辑写入后，按扫描口径整组重算 recs 的
 // album_id / artist_id / 专辑艺人字段。
 // 扫描流程：先做「未分类专辑」兜底名归并，再按 {album_dir, album_name} 分组、
@@ -2710,6 +2720,7 @@ func Handler(assets fs.FS) http.Handler {
 		dir := strings.TrimSpace(core.Str(body["dir"]))
 		albumName := strings.TrimSpace(core.Str(body["album_name"]))
 		albumArtist := strings.TrimSpace(core.Str(body["album_artist"]))
+		artist := strings.TrimSpace(core.Str(body["artist"])) // 曲目演唱者（artist），与专辑艺人分开
 		if dir == "" {
 			WriteErr(w, 400, "缺少目录路径")
 			return
@@ -2748,12 +2759,12 @@ func Handler(assets fs.FS) http.Handler {
 				idSet[id] = true
 			}
 		}
-		if albumName == "" && albumArtist == "" && len(cover) == 0 {
-			WriteErr(w, 400, "专辑名、专辑艺人、封面至少提供一个")
+		if albumName == "" && albumArtist == "" && artist == "" && len(cover) == 0 {
+			WriteErr(w, 400, "专辑名、专辑艺人、演唱者、封面至少提供一个")
 			return
 		}
-		if len(albumName) > 200 || len(albumArtist) > 200 {
-			WriteErr(w, 400, "专辑名/专辑艺人过长")
+		if len(albumName) > 200 || len(albumArtist) > 200 || len(artist) > 200 {
+			WriteErr(w, 400, "专辑名/专辑艺人/演唱者过长")
 			return
 		}
 		dryRun := core.Truthy(body["dry_run"])
@@ -2781,6 +2792,9 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			if albumArtist != "" && core.Str(t["album_artist_tag"]) != albumArtist {
 				updates["album_artist"] = albumArtist
+			}
+			if artist != "" && core.Str(t["artist"]) != artist {
+				updates["artist"] = artist
 			}
 			// 没有文本改动也没有封面时跳过；只有封面时仍逐首写内嵌封面。
 			if len(updates) == 0 && len(cover) == 0 {
@@ -2830,6 +2844,9 @@ func Handler(assets fs.FS) http.Handler {
 				artistChanged = true
 				rec["album_artist_tag"] = v
 				rec["album_artist"] = scan.ArtistMainOf(v)
+			}
+			if v, ok := updates["artist"]; ok {
+				applyTrackArtistFields(rec, v)
 			}
 			recs = append(recs, rec)
 			bases = append(bases, t)

@@ -613,13 +613,15 @@ function openDirTagsEditor(dir) {
   let coverData = ""; // 选中的封面 data URL；空 = 不动封面
   showModal("快速修改标签", `文件夹：${coreNormPath(dir)}`, `
     <div class="hint" style="font-size:13px;line-height:1.7;margin-bottom:10px">
-      已勾选 <b>${tracks.length}</b> 首（只改这些，不改整个文件夹），其中 <b>${writable.length}</b> 首格式支持写标签${readonly ? `，<b>${readonly}</b> 首会被跳过` : ""}。统一写入 <b>专辑名</b> 和 <b>专辑艺人</b> 标签，并可选统一修改 <b>专辑封面</b>；不改每首歌的标题与演唱者。
+      已勾选 <b>${tracks.length}</b> 首（只改这些，不改整个文件夹），其中 <b>${writable.length}</b> 首格式支持写标签${readonly ? `，<b>${readonly}</b> 首会被跳过` : ""}。统一写入 <b>专辑名</b>、<b>专辑艺人</b> 与 <b>演唱者</b> 标签，并可选统一修改 <b>专辑封面</b>；不改每首歌的标题与音轨号。
     </div>
     <details class="hint" style="font-size:12px;margin-bottom:10px"><summary>查看将修改的曲目（${tracks.length} 首）</summary><div style="max-height:160px;overflow:auto;margin-top:6px">${preview}</div></details>
     <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">专辑名（album）</span>
       <input id="dteAlbum" type="text" maxlength="200" style="width:100%" value="${esc(folderName)}"></label>
     <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">专辑艺人（album artist）</span>
       <input id="dteArtist" type="text" maxlength="200" style="width:100%" value="${esc(guessArtist)}" placeholder="留空则不改动这一项"></label>
+    <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">演唱者（artist，逐首写入）</span>
+      <input id="dtePerformer" type="text" maxlength="200" style="width:100%" value="" placeholder="留空则不改动这一项；填写后统一写入所有勾选曲目"></label>
     <div class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">专辑封面（可选）</span>
       <div style="display:flex;align-items:center;gap:12px;margin-top:4px">
         <div id="dteCoverBox" style="width:72px;height:72px;border-radius:6px;border:1px solid var(--border,#d0d0d0);display:flex;align-items:center;justify-content:center;overflow:hidden;background:rgba(127,127,127,.08);flex:none">
@@ -669,10 +671,11 @@ function openDirTagsEditor(dir) {
     if (b.disabled) return;
     const albumName = ($("#dteAlbum") || {}).value.trim() || "";
     const albumArtist = ($("#dteArtist") || {}).value.trim() || "";
-    if (!albumName && !albumArtist && !coverData) return toast("专辑名、专辑艺人、封面至少填/选一个", "err");
+    const performer = ($("#dtePerformer") || {}).value.trim() || "";
+    if (!albumName && !albumArtist && !performer && !coverData) return toast("专辑名、专辑艺人、演唱者、封面至少填/选一个", "err");
     const btn = b; btn.disabled = true; const old = btn.textContent; btn.textContent = "写入中…";
     try {
-      const payload = withDryRun({ dir, ids: tracks.map(t => t.id), album_name: albumName, album_artist: albumArtist });
+      const payload = withDryRun({ dir, ids: tracks.map(t => t.id), album_name: albumName, album_artist: albumArtist, artist: performer });
       if (coverData) payload.cover_data = coverData;
       const r = await api("/api/tracks/tags/edit", { method: "POST", body: JSON.stringify(payload) });
       hideModal();
@@ -1371,7 +1374,7 @@ function renderToolActions() {
     const rows = S.dirFilter ? tracksInDir(S.dirFilter).length : 0;
     // 快速修改标签只认右侧勾选的曲目，不再默认整夹全选。
     const chosen = S.dirFilter ? selectedTracksInDir(S.dirFilter).length : 0;
-    html = menuBtn("dir_edittags", `快速修改标签${chosen ? `（选中 ${chosen} 首）` : "（先勾选曲目）"}`, { primary: true, disabled: !chosen, title: "只对右侧勾选的曲目写专辑名 / 专辑艺人标签，可选统一替换专辑封面；不走专辑匹配分组" })
+    html = menuBtn("dir_edittags", `快速修改标签${chosen ? `（选中 ${chosen} 首）` : "（先勾选曲目）"}`, { primary: true, disabled: !chosen, title: "只对右侧勾选的曲目写专辑名 / 专辑艺人 / 演唱者标签，可选统一替换专辑封面；不走专辑匹配分组" })
       + menuBtn("sel_all", `全选（${rows} 首）`, { disabled: !rows })
       + menuBtn("sel_none", "取消全选", { disabled: !rows || !nT });
     box.innerHTML = html;

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
@@ -303,4 +304,29 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 			t.Fatalf("旧卡应保留展示字段供自动匹配: %v", oldMeta)
 		}
 	})
+}
+
+// 快速修改标签新增的演唱者是曲目级标签：写索引时必须同步 artist_main /
+// artist_feat，但专辑分组键是 album_artist，不能顺手改 album_id / artist_id
+// （只写勾选曲目时重算整组会把同组其余曲目留在旧 id 而当场裂卡）。
+func TestApplyTrackArtistFields(t *testing.T) {
+	rec := core.Obj{
+		"artist": "旧演唱者", "artist_main": "旧演唱者", "artist_feat": []interface{}{},
+		"album_id": "keep-album", "artist_id": "keep-group",
+	}
+	applyTrackArtistFields(rec, "周杰伦 feat. 林俊杰")
+
+	if got := core.Str(rec["artist"]); got != "周杰伦 feat. 林俊杰" {
+		t.Fatalf("artist=%q，应为写入值", got)
+	}
+	if got := core.Str(rec["artist_main"]); got != "周杰伦" {
+		t.Fatalf("artist_main=%q，应为「周杰伦」", got)
+	}
+	feat, ok := rec["artist_feat"].([]interface{})
+	if !ok || len(feat) != 1 || !strings.Contains(core.Str(feat[0]), "林俊杰") {
+		t.Fatalf("artist_feat=%v，应解析出「林俊杰」", rec["artist_feat"])
+	}
+	if core.Str(rec["album_id"]) != "keep-album" || core.Str(rec["artist_id"]) != "keep-group" {
+		t.Fatalf("改曲目演唱者不应动分组 id: %v", rec)
+	}
 }
