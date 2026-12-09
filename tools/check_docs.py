@@ -11,6 +11,13 @@ import re
 import sys
 from pathlib import Path
 
+# Windows 的 CI 控制台默认 cp1252，中文提示会直接 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 ROOT = Path(__file__).resolve().parent.parent
 errors = []
 
