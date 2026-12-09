@@ -66,6 +66,14 @@ func coverAlreadyPresent(audioPath string, wantCover []byte) bool {
 
 func ScrapeAudioTagsFor(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) bool,
 	getRec func(string) Obj, dryRun bool) (tagged, covers, saveFailed int, cancelled bool) {
+	return ScrapeAudioTagsRange(j, cfg, source, inScope, getRec, dryRun, 0, 100)
+}
+
+// ScrapeAudioTagsRange 与 ScrapeAudioTagsFor 相同，但把逐曲进度映射到
+// [from, to] 这段百分比里。全自动任务的总进度是 0–100，标签阶段从 80 开始；
+// 如果用曲目序号直接 Tick，进度会从 80 倒退甚至超过 100。
+func ScrapeAudioTagsRange(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) bool,
+	getRec func(string) Obj, dryRun bool, from, to int) (tagged, covers, saveFailed int, cancelled bool) {
 	metas := LoadAlbumMeta()
 	coverMemo := map[string][]byte{}
 	coverDone := map[string]bool{}
@@ -115,7 +123,11 @@ func ScrapeAudioTagsFor(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) bo
 			return
 		}
 		if j != nil {
-			j.Tick(i, "刮削标签 "+core.Str(t["name"]))
+			pct := to
+			if n := len(source); n > 0 {
+				pct = from + (i*(to-from))/n
+			}
+			j.Tick(pct, "刮削标签 "+core.Str(t["name"]))
 		}
 		rec := t
 		if getRec != nil {
@@ -152,13 +164,23 @@ func ScrapeAudioTagsFor(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) bo
 		if albumName != "" && core.Str(rec["album_name"]) != albumName {
 			updates["album"] = albumName
 		}
-		if artist != "" && core.Str(rec["artist"]) != artist {
-			updates["artist"] = artist
+		// 专辑艺人只能写 albumartist，绝不能覆盖曲目级 artist：
+		// 以前这里写 updates["artist"]，多艺人专辑/合集里每首曲目的
+		// 「A feat. B / 群星 - 某某」会被统一改成专辑艺人，写盘还是无备份的
+		// staging 替换；随后按 tag_artist 重命名，文件名也一起被污染。
+		if artist != "" && core.Str(rec["album_artist_tag"]) != artist {
+			updates["albumartist"] = artist
 		}
 		if core.Str(rec["title"]) == "" {
-			stem := strings.TrimSuffix(core.Str(rec["name"]), filepath.Ext(core.Str(rec["name"])))
+			// 不能直接拿整段文件名当标题：stem 里通常还带「01 - 」和歌手名，
+			// 写进去就是脏标题，之后重命名还会把这个脏值带到路径上。
+			// 复用扫描同一套去前缀/去歌手逻辑。
+			name := core.Str(rec["name"])
+			stem := strings.TrimSuffix(name, filepath.Ext(name))
 			if stem != "" {
-				updates["title"] = stem
+				if t := scan.TitleFromStem(stem, core.Str(rec["tag_artist"]), core.Str(rec["artist"])); t != "" {
+					updates["title"] = t
+				}
 			}
 		}
 		// 封面幂等：标签已经一致、只剩封面时，若音频里已有内容等价的封面就跳过

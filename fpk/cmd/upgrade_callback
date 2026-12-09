@@ -12,4 +12,18 @@ if [ ! -x "$CMD_DIR/main" ]; then
     exit 1
 fi
 # 启动失败必须传给飞牛，不能显示“升级成功”但服务未运行。
-"$CMD_DIR/main" start
+if ! "$CMD_DIR/main" start; then
+    PREV="${TRIM_PKGVAR:-}/backups/MusicLibDoc.prev"
+    if [ -f "$PREV" ] && [ -n "${TRIM_APPDEST:-}" ]; then
+        echo "升级后启动失败，正在回滚旧二进制：$PREV" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        cp -p "$PREV" "${TRIM_APPDEST}/server/MusicLibDoc" && chmod 755 "${TRIM_APPDEST}/server/MusicLibDoc" || {
+            echo "回滚失败：无法恢复 ${TRIM_APPDEST}/server/MusicLibDoc" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        }
+        "$CMD_DIR/main" start || {
+            echo "回滚后仍启动失败，请查看 ${TRIM_PKGVAR:-}/server.log" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        }
+    fi
+    exit 1
+fi

@@ -1,6 +1,7 @@
 package albummeta
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -186,8 +187,15 @@ func albumDetailNeteaseFetch(cfg Obj, albumID string) *AlbumDetail {
 	// /api/v1/album/{id} 仍是同一份数据且匿名可用，所以按「三档路径 × 三个 CDN」依次试。
 	urls := append(provider.NeteaseURLs("/api/album/"+albumID), provider.NeteaseURLs("/api/v1/album/"+albumID)...)
 	urls = append(urls, provider.NeteaseURLs("/api/v2/album/"+albumID)...)
+	// 9 个入口 × 每次最多 2 次重试 × 8 秒，最坏能拖十几分钟；给单张专辑一个总预算，
+	// 到点立刻收手，剩下的入口交给下一次请求（失败缓存 10 分钟后再试）。
+	ctx, cancel := context.WithTimeout(provider.Ctx(cfg), 20*time.Second)
+	defer cancel()
 	for _, u := range urls {
-		body, err = provider.HttpGet(cfg, u, provider.NeteaseHeaders(), provider.ProviderCookie(cfg, "netease"))
+		if ctx.Err() != nil {
+			break
+		}
+		body, err = provider.HttpGetCtx(ctx, cfg, u, provider.NeteaseHeaders(), provider.ProviderCookie(cfg, "netease"))
 		if err != nil {
 			continue
 		}
@@ -211,6 +219,10 @@ func albumDetailNeteaseFetch(cfg Obj, albumID string) *AlbumDetail {
 		}
 	}
 	if !found {
+		// 任务被取消不是「9 个入口都失败」，不打 WARN，也不走失败缓存。
+		if ctx.Err() != nil {
+			return nil
+		}
 		Logf("WARN", "专辑详情抓取失败（网易云 id="+albumID+"）：已尝试全部入口")
 		return nil
 	}
@@ -260,6 +272,10 @@ func qqAlbumDetail(cfg Obj, albumMid string) *AlbumDetail {
 	if albumMid == "" {
 		return nil
 	}
+	// 老接口与 musicu 各 2 次重试，单张最坏能拖到半分钟；给两条路径一个总预算，
+	// 到点即收手，避免串行 8 张候选把一次核对拖成几分钟。
+	ctx, cancel := context.WithTimeout(provider.Ctx(cfg), 20*time.Second)
+	defer cancel()
 	q := url.Values{}
 	q.Set("albummid", albumMid)
 	q.Set("format", "json")
@@ -272,7 +288,7 @@ func qqAlbumDetail(cfg Obj, albumMid string) *AlbumDetail {
 	q.Set("inCharset", "utf8")
 	q.Set("outCharset", "utf-8")
 	q.Set("notice", "0")
-	if body, err := provider.HttpGet(cfg, "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg?"+q.Encode(),
+	if body, err := provider.HttpGetCtx(ctx, cfg, "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg?"+q.Encode(),
 		provider.QqHeaders(), provider.ProviderCookie(cfg, "qq")); err == nil {
 		var raw map[string]interface{}
 		if json.Unmarshal(body, &raw) == nil {
@@ -334,7 +350,7 @@ func qqAlbumDetail(cfg Obj, albumMid string) *AlbumDetail {
 		},
 	}
 	b, _ := json.Marshal(payload)
-	body, err := provider.PostJSON(cfg, provider.QQMusicu, b, provider.QqHeaders(), provider.ProviderCookie(cfg, "qq"))
+	body, err := provider.PostJSONCtx(ctx, cfg, provider.QQMusicu, b, provider.QqHeaders(), provider.ProviderCookie(cfg, "qq"))
 	if err != nil {
 		return nil
 	}
@@ -531,6 +547,11 @@ func qqArtistAlbums(cfg Obj, artist string, limit int) []AlbumItem {
 		max = 120
 	}
 	for _, c := range provider.QqSmartboxItems(cfg, artist, 3) {
+		// smartbox 是按歌名搜的，同名歌/翻唱会返回别的歌手；不核对歌手就把
+		// 别人的专辑列表写进这个艺人的缓存，后续 15 分钟都会串。
+		if strings.TrimSpace(c.Artist) != "" && core.PSim(artist, c.Artist) < 0.5 {
+			continue
+		}
 		det := qqSongDetail(cfg, c.ID)
 		if det == nil {
 			continue
@@ -643,6 +664,11 @@ func DetailCached(cfg Obj, source, albumID string) *AlbumDetail {
 	}
 	AlbumDetailCacheMu.Unlock()
 	det := AlbumDetailFor(cfg, source, albumID)
+	// 平台可能返回「成功但 0 曲目」（QQ 风控/专辑下架）：按成功缓存 12 小时会让
+	// has_detail 长期为 false。这里降级成失败，10 分钟后自动重试。
+	if det != nil && len(det.Songs) == 0 && len(det.SongsMeta) == 0 {
+		det = nil
+	}
 	if det != nil || provider.ContextErr(cfg) == nil {
 		AlbumDetailCacheMu.Lock()
 		if len(AlbumDetailCache) > 200 {

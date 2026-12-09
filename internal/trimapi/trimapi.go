@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -74,15 +75,30 @@ func Available() bool {
 	return socketExists()
 }
 
+// 整个进程只用一个 client：以前每次 call 都新建 Transport、用完即弃，
+// 空闲连接池里的 readLoop goroutine 会一直持有 unix socket，Transport 也
+// 无法被回收。ACL 校验（每个 uid+路径一次）长期跑下来 fd/goroutine 单调增长，
+// 最终 EMFILE 让所有权限校验失败、整站 403，只能重启恢复。
+var (
+	clientOnce   sync.Once
+	sharedClient *http.Client
+)
+
 func client() *http.Client {
-	return &http.Client{
-		Timeout: 3 * time.Second,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return dialFunc(ctx)
+	clientOnce.Do(func() {
+		sharedClient = &http.Client{
+			Timeout: 3 * time.Second,
+			Transport: &http.Transport{
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return dialFunc(ctx)
+				},
+				MaxIdleConns:        8,
+				MaxIdleConnsPerHost: 8,
+				IdleConnTimeout:     90 * time.Second,
 			},
-		},
-	}
+		}
+	})
+	return sharedClient
 }
 
 func newReqID() string {

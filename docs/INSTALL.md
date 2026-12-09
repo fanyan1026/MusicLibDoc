@@ -69,7 +69,8 @@ FPK 的数据目录由 `TRIM_PKGVAR` 决定，通常在：
 
 ```text
 config.json        配置
-tracks.json        曲库索引
+tracks.sqlite      曲库索引（默认；SQLite）
+tracks.json        仅 MUSICLIB_STORE=json 时使用；首次启动会从这里迁移到 SQLite
 audit.jsonl        写操作记录（追加写入，不保存 Cookie / 密码 / 请求正文）
 MusicLibDoc.log    运行日志
 setup-code.txt     首次设置码（设置完成后删除）
@@ -87,7 +88,7 @@ setup-code.txt     首次设置码（设置完成后删除）
 ## 卸载
 
 - 卸载向导默认保留应用数据；选择删除数据时，音乐库和 `.lrc` 文件不受影响。
-- 卸载前建议备份 `config.json`、`tracks.json` 和 `backups/`。
+- 卸载前建议备份 `config.json`、`tracks.sqlite`（以及 JSON 回退时的 `tracks.json`）和 `backups/`。
 - 应用数据删除后，重新安装需要重新扫描曲库。
 
 ## 直接运行二进制

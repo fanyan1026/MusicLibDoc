@@ -1,7 +1,7 @@
 GO ?= go
 PYTHON ?= python3
 
-.PHONY: all test vet build fpk clean
+.PHONY: all test vet web build fpk clean
 
 all: test build fpk
 
@@ -11,7 +11,11 @@ test:
 vet:
 	$(GO) vet ./...
 
-build:
+# 前端源码在 cmd/musiclibdoc/web-src/NN-*.js，运行时仍用单文件 web/app.js。
+web:
+	$(PYTHON) tools/build_web.py
+
+build: web
 	mkdir -p build
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "-s -w" -o build/MusicLibDoc ./cmd/musiclibdoc
 

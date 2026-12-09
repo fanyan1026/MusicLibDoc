@@ -68,6 +68,9 @@ func TestParitySim(t *testing.T) {
 	}
 }
 
+// 与 Python 口径有一处已知有意分歧（2.3.43）：
+// 候选时长缺失时不再固定塞 0.6，而是按标题/艺人重归一；本地无语言标签时不再
+// ×0.7。第 3 条（id=3，标题/艺人都不匹配且时长缺失）因此由 7.6 变为 0.0。
 func TestParityScore(t *testing.T) {
 	d := loadParity(t)
 	for i, item := range d["score"].([]interface{}) {

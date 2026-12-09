@@ -28,6 +28,57 @@ import (
 	"time"
 )
 
+// 同一缓存 key 只允许一个构建任务，并且全局最多 2 个 ffmpeg/重排并发：
+// 播放器拖动进度条会并发发多个 Range 请求，之前每个请求都 stat 失败后各拉一个
+// ffmpeg，CPU/IO 直接被同一个文件打满，同步阻塞的处理还会拖住整个 HTTP 栈。
+var (
+	playCacheLockMu    sync.Mutex
+	playCacheLocks     = map[string]*sync.Mutex{}
+	playCacheBuildSema = make(chan struct{}, 2)
+)
+
+// lockPlayCache 取某个缓存文件的构建锁（先键锁再进全局信号量），返回解锁函数。
+func lockPlayCache(key string) func() {
+	playCacheLockMu.Lock()
+	m := playCacheLocks[key]
+	if m == nil {
+		m = &sync.Mutex{}
+		playCacheLocks[key] = m
+	}
+	playCacheLockMu.Unlock()
+	m.Lock()
+	playCacheBuildSema <- struct{}{}
+	return func() {
+		<-playCacheBuildSema
+		m.Unlock()
+	}
+}
+
+// tryLockPlayCache 非阻塞取构建锁：拿不到（别的请求正在建/正在用）就返回 false。
+// GC 用它避免删掉另一个请求刚 rename、还没 os.Open 的缓存文件。
+func tryLockPlayCache(key string) (func(), bool) {
+	playCacheLockMu.Lock()
+	m := playCacheLocks[key]
+	if m == nil {
+		m = &sync.Mutex{}
+		playCacheLocks[key] = m
+	}
+	playCacheLockMu.Unlock()
+	if !m.TryLock() {
+		return nil, false
+	}
+	select {
+	case playCacheBuildSema <- struct{}{}:
+		return func() {
+			<-playCacheBuildSema
+			m.Unlock()
+		}, true
+	default:
+		m.Unlock()
+		return nil, false
+	}
+}
+
 var ffmpegCandidates = []string{
 	"/usr/bin/ffmpeg",
 	"/usr/local/bin/ffmpeg",
@@ -204,8 +255,45 @@ var picMagic = [][]byte{
 	[]byte("GIF87a"), []byte("GIF89a"), []byte("BM"),
 }
 
-// FlacBadPicture 判断 FLAC 里的 PICTURE 块（type=6）是否坏（MIME 非 image/* 或图像头不认识）。
+type flacPicVerdict struct {
+	bad   bool
+	size  int64
+	mtime int64
+}
+
+var (
+	flacPicMu    sync.Mutex
+	flacPicCache = map[string]flacPicVerdict{}
+)
+
+const flacPicCacheMax = 2048
+
+// FlacBadPicture 带按「路径 + 大小 + mtime」的缓存：播放器一次试听会发多个
+// Range 请求，每请求都整块读 16MB PICTURE 在 SMB 上会让首帧明显变慢。
 func FlacBadPicture(path string) bool {
+	st, err := os.Stat(path) // #nosec G703 -- path 为 API 层已校验音乐目录后的曲目/缓存路径
+	if err != nil {
+		return false
+	}
+	key := path
+	flacPicMu.Lock()
+	if v, ok := flacPicCache[key]; ok && v.size == st.Size() && v.mtime == st.ModTime().UnixNano() {
+		flacPicMu.Unlock()
+		return v.bad
+	}
+	flacPicMu.Unlock()
+	bad := flacBadPictureUncached(path)
+	flacPicMu.Lock()
+	if len(flacPicCache) >= flacPicCacheMax {
+		// 粗暴但足够：试听缓存不需要精确 LRU，满了整表清一次。
+		flacPicCache = map[string]flacPicVerdict{}
+	}
+	flacPicCache[key] = flacPicVerdict{bad: bad, size: st.Size(), mtime: st.ModTime().UnixNano()}
+	flacPicMu.Unlock()
+	return bad
+}
+
+func flacBadPictureUncached(path string) bool {
 	st, err := os.Stat(path) // #nosec G703 -- path 为 API 层已校验音乐目录后的曲目/缓存路径
 	if err != nil || st.Size() < 8 {
 		return false
@@ -351,20 +439,25 @@ func touchCache(path string) {
 	_ = os.Chtimes(path, now, now)
 }
 
-// playCacheKey 按「路径+大小+修改时间」做键（与 Python _cache_key 一致，20 位）。
-func playCacheKey(path string) (string, error) {
-	st, err := os.Stat(path) // #nosec G703 -- path 为 API 层已校验音乐目录后的曲目/缓存路径
+// playCacheKeyOf 用 identity（源文件）的身份算键。链式转码时实际要转的是
+// 去封面产物，而它命中时会被 touch（刷新 mtime）；若拿它算键，每次试听都会
+// 得到新键、重跑 ffmpeg。所以键必须锚定源文件。
+func playCacheKeyOf(identity string) (string, error) {
+	st, err := os.Stat(identity) // #nosec G703 -- identity 为 API 层已校验音乐目录后的曲目路径
 	if err != nil {
 		return "", err
 	}
 	// 纳秒级 mtime：同一秒内被替换的音频不能复用旧的去封面/转码缓存。
-	raw := fmt.Sprintf("%s|%d|%d", path, st.Size(), st.ModTime().UnixNano())
+	raw := fmt.Sprintf("%s|%d|%d", identity, st.Size(), st.ModTime().UnixNano())
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])[:20], nil
 }
 
-func playCachePath(path, ext string) (string, bool) {
-	key, err := playCacheKey(path)
+func playCachePath(path, ext string) (string, bool) { return playCachePathFrom(path, path, ext) }
+
+// playCachePathFrom 用 identity 算键、按 ext 取缓存路径；identity 缺省时等于 path。
+func playCachePathFrom(identity, path, ext string) (string, bool) {
+	key, err := playCacheKeyOf(identity)
 	if err != nil {
 		return "", false
 	}
@@ -377,6 +470,8 @@ func flacFixCache(path string) string {
 	if !ok {
 		return ""
 	}
+	unlock := lockPlayCache(out)
+	defer unlock()
 	if st, err := os.Stat(out); err == nil && st.Size() > 1024 {
 		touchCache(out)
 		return out
@@ -391,16 +486,20 @@ func flacFixCache(path string) string {
 	return ""
 }
 
-// playCacheMp3 极端规格兜底转码：data/playcache/<hash>.mp3。
-func playCacheMp3(path string) string {
+// playCacheMp3From 极端规格兜底转码：data/playcache/<hash>.mp3。
+// playCacheMp3From 的 identity 用来算缓存键（源文件），path 是实际要转码的文件
+// （链式场景下是修封面后的 .nopic.flac）。
+func playCacheMp3From(identity, path string) string {
 	exe := findFFmpeg()
 	if exe == "" {
 		return ""
 	}
-	out, ok := playCachePath(path, ".mp3")
+	out, ok := playCachePathFrom(identity, path, ".mp3")
 	if !ok {
 		return ""
 	}
+	unlock := lockPlayCache(out)
+	defer unlock()
 	if st, err := os.Stat(out); err == nil && st.Size() > 0 {
 		touchCache(out)
 		return out
@@ -471,6 +570,8 @@ func m4aFaststartCache(path string) string {
 	if !ok {
 		return ""
 	}
+	unlock := lockPlayCache(out)
+	defer unlock()
 	if st, err := os.Stat(out); err == nil && st.Size() > 1024 {
 		touchCache(out)
 		return out
@@ -577,13 +678,13 @@ func audioCtype(path string) string {
 		return "audio/mp4"
 	case ".aac":
 		return "audio/aac"
-	case ".ogg":
+	case ".ogg", ".opus", ".oga":
 		return "audio/ogg"
 	case ".wav":
 		return "audio/wav"
 	case ".ape":
 		return "audio/x-ape"
-	case ".wma":
+	case ".wma", ".asf":
 		return "audio/x-ms-wma"
 	case ".dsf":
 		return "audio/x-dsf"
@@ -612,16 +713,30 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, rec core.Obj, path strin
 	// DSF / DFF 是 1-bit DSD，浏览器没有解码器，必须一律转 mp3。
 	// 不能先 probe 再判断：即使 ffprobe 探不到，也不能把原始 DSD 丢给浏览器。
 	if ext == ".dsf" || ext == ".dff" {
-		cached := playCacheMp3(playPath)
+		cached := playCacheMp3From(path, playPath)
 		if cached == "" {
 			WriteErr(w, 415, "DSD 试听需要服务器上的 ffmpeg（且包含 DSD 解码器）；请先在飞牛应用中心安装/修复 ffmpeg，或把该曲目转成 FLAC 后再试听")
 			return
 		}
 		playPath, ctype = cached, "audio/mpeg"
+	} else if ext == ".wma" || ext == ".asf" {
+		// 浏览器没有 WMA 解码器（Chrome/Firefox 都不支持），必须转码；
+		// 不能直接把原始 WMA 交给播放器，那样只会得到一句「无法播放」。
+		if cached := playCacheMp3From(path, playPath); cached != "" {
+			playPath, ctype = cached, "audio/mpeg"
+		} else {
+			WriteErr(w, 415, "WMA 试听需要服务器上的 ffmpeg（用于转码）；请先在飞牛应用中心安装/修复 ffmpeg，或把该曲目转成 FLAC/MP3 后再试听")
+			return
+		}
 	} else if NeedsTranscode(probeStream(playPath)) {
 		// ALAC / 超规格：转码成 mp3。转码产物本身浏览器可直接播，无需 faststart。
-		if cached := playCacheMp3(playPath); cached != "" {
+		// 键锚定源文件：修封面产物在命中时会被 touch，用它算键会永远 miss。
+		// 转码失败必须明确 415，不能把原文件直接丢给浏览器——那样只会静默无声。
+		if cached := playCacheMp3From(path, playPath); cached != "" {
 			playPath, ctype = cached, "audio/mpeg"
+		} else {
+			WriteErr(w, 415, "该曲目需要 ffmpeg 转码成 MP3 才能试听（ALAC 或超出浏览器支持的规格），但服务器转码失败或未安装 ffmpeg；请安装/修复 ffmpeg，或把该曲目转成普通 FLAC/MP3 后再试听")
+			return
 		}
 	} else if ext == ".m4a" || ext == ".m4b" || ext == ".mp4" || ext == ".aac" {
 		// 浏览器能解码（普通 AAC），但 moov 在文件尾时读不到时长（进度条 0/0）。
@@ -640,7 +755,7 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, rec core.Obj, path strin
 			// 否则前端只会显示误导性的「音频文件不存在」。
 			WriteErr(w, http.StatusForbidden, "应用账号无权读取该音频文件（permission denied）："+filepath.Base(playPath)+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，或修正文件/目录读取权限后重启应用")
 		} else {
-			WriteErr(w, http.StatusNotFound, "音频文件不存在："+err.Error())
+			WriteErr(w, http.StatusNotFound, "音频文件不存在："+filepath.Base(playPath))
 		}
 		return
 	}
@@ -785,7 +900,15 @@ func PlayCacheGCKeep(keep string) (freed int, saved int64) {
 		if keep != "" && filepath.Clean(it.path) == filepath.Clean(keep) {
 			continue
 		}
-		if err := os.Remove(it.path); err != nil {
+		// 只保护发起方自己的 keep 不够：另一个请求可能刚 rename 完、还没
+		// os.Open。拿不到构建锁就跳过这一轮，别制造偶发 404。
+		unlock, ok := tryLockPlayCache(it.path)
+		if !ok {
+			continue
+		}
+		err := os.Remove(it.path)
+		unlock()
+		if err != nil {
 			continue
 		}
 		total -= it.size

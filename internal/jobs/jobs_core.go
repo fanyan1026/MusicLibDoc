@@ -65,6 +65,16 @@ func (j *Job) SetSummary(sum core.Obj) {
 	j.mu.Unlock()
 }
 
+// AddSummary 在不覆盖已有统计的前提下补一个字段（例如「体检没起来」）。
+func (j *Job) AddSummary(key string, val interface{}) {
+	j.mu.Lock()
+	if j.Summary == nil {
+		j.Summary = core.Obj{}
+	}
+	j.Summary[key] = val
+	j.mu.Unlock()
+}
+
 // AddLiveItem 记录一条运行中结果。匹配任务是长任务，前端靠 /api/jobs 的
 // 快照静默刷新列表；这里只保留最近一段，避免快照随专辑数量无限增大。
 func (j *Job) AddLiveItem(it core.Obj) {
@@ -166,6 +176,12 @@ func (j *Job) ReleaseQueuedSlots() {
 	if j.HoldsFixSlot.Load() {
 		FixJobBusy.Store(false)
 	}
+	if j.HoldsCueSlot.Load() {
+		cueSlot.release(nil)
+	}
+	if j.HoldsRegionSlot.Load() {
+		regionJobRunning.Store(false)
+	}
 	// 目录写权限自检若因「有任务在写盘」被推迟（dirprobe dirty），任务结束
 	// 空出来后在这里补跑；没有待补的探测时零成本返回。
 	store.MaybeRetryDirProbe()
@@ -204,11 +220,14 @@ func (j *Job) Snapshot() core.Obj {
 	for _, it := range j.LiveItems {
 		live = append(live, it)
 	}
+	// summary 必须深拷贝：AddSummary 会在任务锁外原地写这个 map，
+	// 而 /api/jobs 每秒都在把快照序列化成 JSON。共享 map 会触发
+	// "concurrent map read and map write" 这种 fatal error（进程直接退出）。
 	out := core.Obj{
 		"id": j.ID, "title": j.Title, "kind": j.Kind, "status": j.Status,
 		"stage": j.Stage, "progress": j.Progress, "total": j.Total,
 		"elapsed": elapsed, "message": j.Message, "logs": logs,
-		"summary": j.Summary, "live_items": live,
+		"summary": core.CloneObj(j.Summary), "live_items": live,
 	}
 	if j.Status == "queued" {
 		out["queue_pos"] = j.QPos
@@ -261,13 +280,22 @@ func NewJob(title, kind string) *Job {
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，
 	// RequestCancel 会看到 false 而漏放槽位，之后所有扫描/自动都被 409 卡住。
 	switch kind {
-	case "scan":
+	case "scan", "pathcheck", "organize":
 		j.HoldsScanSlot.Store(true)
 	case "auto":
 		j.HoldsAutoSlot.Store(true)
 		j.HoldsScanSlot.Store(true)
 	case "download":
 		j.HoldsDownloadSlot.Store(true)
+		j.HoldsScanSlot.Store(true)
+	case "fix":
+		j.HoldsFixSlot.Store(true)
+		j.HoldsScanSlot.Store(true)
+	case "cue", "cue_tag":
+		j.HoldsCueSlot.Store(true)
+		j.HoldsScanSlot.Store(true)
+	case "region":
+		j.HoldsRegionSlot.Store(true)
 	}
 	Default.mu.Lock()
 	Default.Jobs[id] = j
@@ -348,6 +376,23 @@ func (m *Manager) markZombie(j *Job, msg string) {
 		j.mu.Unlock()
 		return
 	}
+	// 排队中的任务从来没被 Exec 过，finish 永远不会执行。如果按 running 处理，
+	// 它会一直停在 cancelling 并占着扫描/自动槽位，之后同类功能一律 409。
+	// 这里按「取消排队任务」语义处理：出队 + 终止 + 释放槽位。
+	if j.Status == "queued" {
+		j.cancel = true
+		j.abortMsg = msg
+		j.Status = "cancelled"
+		stop := j.stop
+		j.mu.Unlock()
+		j.Logf("error", msg)
+		if stop != nil {
+			stop()
+		}
+		Default.DropQueued(j.ID)
+		j.ReleaseQueuedSlots()
+		return
+	}
 	j.cancel = true
 	j.abortMsg = msg
 	j.Status = "cancelling"
@@ -404,16 +449,19 @@ func (m *Manager) finish(j *Job) {
 		Default.lastDone = j
 		var next *Job
 		if len(Default.Queue) > 0 {
-			for i, q := range Default.Queue {
-				// claimRunning 与 RequestCancel 共用 q.mu，取消不会 resurrect。
-				if !q.claimRunning() {
+			// claimRunning 与 RequestCancel 共用 q.mu，取消不会 resurrect。
+			// 认领失败的项（已被取消/已收尾）必须从队列摘掉，否则它会一直
+			// 占着队列位置、把后面任务的 queue_pos 虚增。
+			kept := Default.Queue[:0]
+			for _, q := range Default.Queue {
+				if next == nil && q.claimRunning() {
+					next = q
+					Default.Running[q.ID] = q
 					continue
 				}
-				next = q
-				Default.Queue = append(Default.Queue[:i], Default.Queue[i+1:]...)
-				Default.Running[next.ID] = next
-				break
+				kept = append(kept, q)
 			}
+			Default.Queue = kept
 		}
 		Default.mu.Unlock()
 		if j.Kind == "download" || j.Kind == "auto" {

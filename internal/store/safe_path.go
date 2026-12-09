@@ -4,26 +4,90 @@ package store
 // 放在 store 是因为 main 与 internal/fix 都需要同一份实现，不能各复制一套。
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
+// evalSymlinks 区分「路径不存在」与「解析失败」。
+//
+// 之前把所有 EvalSymlinks 错误都当成「不存在」继续向上回退，于是一个已经存在
+// 但解析失败的软链（环、权限不足、Windows 上的异常联接）会被当成普通目录名
+// 拼回库内路径，越界软链就可能被放行。只有 fs.ErrNotExist 才允许回退，
+// 其它错误一律失败关闭。
+//
+// Windows 上还出现过「软链存在、解析却返回 ErrNotExist」的情况：此时若直接
+// 回退，会把尚未展开的软链名当作普通目录拼回库内。因此 ErrNotExist 时先
+// Lstat + Readlink 一次：看到软链/junction 就失败关闭；确实不存在才允许回退；
+// Lstat 的其它错误（权限等）同样失败关闭。
+// Windows 的最终路径由 safeFinalPath 用句柄解析，可同时展开符号链接与 junction。
+func evalSymlinks(p string) (string, bool, bool) {
+	real, err := safeFinalPath(p)
+	if err == nil {
+		return filepath.Clean(real), true, false
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		if pathBlocksFallback(p) {
+			return "", false, true
+		}
+		return "", false, false
+	}
+	return "", false, true // 解析失败：调用方必须拒绝
+}
+
+// pathBlocksFallback 判断 ErrNotExist 之后的 Lstat/Readlink 结果是否必须失败关闭。
+// 只有「确实不存在」才允许继续向上找祖先；看到软链、junction（Windows 上
+// Lstat 只显示普通目录）或无法确认都拒绝。
+func pathBlocksFallback(p string) bool {
+	fi, lerr := os.Lstat(p)
+	if lerr != nil {
+		return !errors.Is(lerr, fs.ErrNotExist)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return true
+	}
+	// junction 和软链都能 Readlink；普通文件/目录会返回错误。
+	_, rerr := os.Readlink(p)
+	return rerr == nil
+}
+
 // resolveForCheck 把路径解析成绝对路径，并尽量展开符号链接。
+//
+// 目标本身或它的若干层父目录可能还不存在（新建专辑目录、准备新建的 .lrc）。
+// 这时向上找到最近的已存在祖先，解析它的软链，再把尚不存在的层级拼回去：
+//   - 不能因为「目录还没建」就把库内的合法新路径判成库外（手动入库/整理落位
+//     的目标目录几乎都还不存在）；
+//   - 指向库外的软链仍然会在解析已存在祖先时暴露出来，越界照样被拒。
 func resolveForCheck(p string) (string, bool) {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", false
 	}
-	// 目标文件可能还不存在（比如准备新建 .lrc）：解析父目录，再拼回文件名。
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		return filepath.Clean(real), true
-	}
-	parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
-	if err != nil {
+	abs = filepath.Clean(abs)
+	if real, ok, failed := evalSymlinks(abs); failed {
 		return "", false
+	} else if ok {
+		return real, true
 	}
-	return filepath.Clean(filepath.Join(parent, filepath.Base(abs))), true
+	// rest 累积「不存在的那一段」，cur 向上退到最近一个能解析的祖先。
+	rest := ""
+	cur := abs
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			// 退到卷根仍不存在：路径本身有问题（比如跨盘或 UNC 异常）。
+			return "", false
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
+		if real, ok, failed := evalSymlinks(cur); failed {
+			return "", false
+		} else if ok {
+			return filepath.Clean(filepath.Join(real, rest)), true
+		}
+	}
 }
 
 // SafeInside 判断路径是否在允许的音乐目录内（对应 Python app.py 的 _safe_inside）。

@@ -12,6 +12,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -23,6 +24,28 @@ import (
 // 此时绝不能用空结果替换整库，否则曲目、人工标记与歌词关联全部丢失。
 func EmptyScanBlocked(found, previous int) bool {
 	return found == 0 && previous > 0
+}
+
+// PreserveSkippedRecords 把先前记录中「路径落在本次跳过目录下、且新扫描结果
+// 里没有」的曲目复制回 tmap，返回保留条数。跳过的目录读不了不代表文件没了。
+func PreserveSkippedRecords(prev, tmap map[string]interface{}, skipped []string) int {
+	kept := 0
+	for id, tv := range prev {
+		if _, ok := tmap[id]; ok {
+			continue
+		}
+		ct, _ := tv.(core.Obj)
+		if ct == nil || !UnderSkippedPath(core.Str(ct["path"]), skipped) {
+			continue
+		}
+		tmap[id] = core.CopyObj(ct)
+		kept++
+	}
+	return kept
+}
+
+func UnderSkippedPath(path string, skipped []string) bool {
+	return scan.UnderSkipped(path, skipped)
 }
 
 // MergeScanWithCurrent 在扫描结果落盘前，把扫描期间用户通过 HTTP 做的手工
@@ -41,17 +64,21 @@ func MergeScanWithCurrent(cur, next core.Obj, startedAt int64) {
 func MergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists map[string]bool) {
 	curTracks := store.DbTracks(cur)
 	nextTracks := store.DbTracks(next)
-	// 旧库 cover_embedded 存 base64 膨胀 JSON；merge 前清掉两边，
-	// 避免 Marshal 峰值内存爆高（已知用户 8GB+）。
-	// 封面数据已在 scan.FlushEmbeddedCovers 落地文件，track 只保留 cover_embedded_path。
-	for _, v := range curTracks {
+	// 旧库 cover_embedded 存 base64 膨胀 JSON；合并结果里一律不带（封面数据已在
+	// scan.FlushEmbeddedCovers 落地文件，track 只保留 cover_embedded_path），避免
+	// Marshal 峰值内存爆高（已知用户 8GB+）。
+	//
+	// 只清理 next：cur 是「当前库」的活对象，也是差集计算的旧值，一个字节都不能
+	// 改。以前连 cur 一起清，等于把 prev 也改成「没有 cover_embedded」，diffDB 就
+	// 认为该行没变化，SQLite 里的旧封面字段永远清不掉；写盘失败时内存也已经被
+	// 提前改过，违反「失败不改内存」。
+	for id, v := range nextTracks {
 		if o, ok := v.(core.Obj); ok {
-			delete(o, "cover_embedded")
-		}
-	}
-	for _, v := range nextTracks {
-		if o, ok := v.(core.Obj); ok {
-			delete(o, "cover_embedded")
+			if _, has := o["cover_embedded"]; has {
+				c := core.CopyObj(o)
+				delete(c, "cover_embedded")
+				nextTracks[id] = c
+			}
 		}
 	}
 	for id, nv := range nextTracks {
@@ -148,13 +175,71 @@ func MergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists m
 	}
 	// 扫描期间改名后的新 ID 不在扫描结果里，必须保留当前新记录；旧路径
 	// 已不存在时删除对应旧 ID，避免同一次改名变成两份曲目。
+	//
+	// 但「任务碰过 + 文件不存在」也可能是扫描期间被别的任务删掉的幽灵。
+	// 判据是「扫描结果里是否有一条即将因路径不存在被删掉的同名新记录」：
+	// 改名必然一进一出；纯粹消失的旧记录没有配对者，不该补录。
+	missingNew := false
+	for id, nv := range nextTracks {
+		if _, exists := curTracks[id]; exists {
+			continue
+		}
+		nt, ok := nv.(core.Obj)
+		if !ok {
+			continue
+		}
+		p := core.Str(nt["path"])
+		exists := true
+		if fileExists != nil {
+			if v, checked := fileExists[p]; checked {
+				exists = v
+			}
+		} else {
+			exists = regularFileExists(p)
+		}
+		if !exists {
+			missingNew = true
+			break
+		}
+	}
 	for id, cv := range curTracks {
 		ct, ok := cv.(core.Obj)
 		if !ok || !trackTouchedSince(ct, startedAt) {
 			continue
 		}
 		if _, exists := nextTracks[id]; !exists {
+			// 任务碰过的记录不一定是「改名后的新记录」：也可能是扫描期间被
+			// 改写、但文件已被别的进程删掉的幽灵。文件不在了就不补录，
+			// 免得它留到下次扫描、把 removed 统计压成 0。
+			// 带 prev_id 的才是改名产生的新记录，路径一定有对应文件；
+			// 其余没有 prev_id 的必须确认文件真的在，才补录。
+			if p := core.Str(ct["path"]); p != "" && core.Str(ct["prev_id"]) == "" {
+				ok := false
+				if fileExists != nil {
+					if v, checked := fileExists[p]; checked {
+						ok = v
+					} else {
+						ok = regularFileExists(p)
+					}
+				} else {
+					ok = regularFileExists(p)
+				}
+				if !ok && !missingNew {
+					continue
+				}
+			}
 			nextTracks[id] = CopyObj(ct)
+		}
+	}
+	// 合并过程中会把当前记录整份复制进来（改名/扫描后改写/keepWhole），
+	// 这些副本同样可能带回 cover_embedded，收尾时统一清掉。
+	for id, v := range nextTracks {
+		if o, ok := v.(core.Obj); ok {
+			if _, has := o["cover_embedded"]; has {
+				c := core.CopyObj(o)
+				delete(c, "cover_embedded")
+				nextTracks[id] = c
+			}
 		}
 	}
 	for id, nv := range nextTracks {
@@ -305,9 +390,24 @@ var DownloadJobBusy atomic.Bool
 var FixJobBusy atomic.Bool
 
 func StartScan(prevDB core.Obj, full bool, title string, bi string) *Job {
+	return StartScanWithHook(prevDB, full, title, bi, nil)
+}
+
+// StartScanWithHook 与 StartScan 相同，只是在抢到扫描槽位之后、任务真正起跑
+// 之前同步执行 hook。
+//
+// 重建必须靠这个顺序：先确认槽位到手（抢不到时 StartScan 返回 nil，任务根本
+// 不会跑），再做「清账本 / 作废体检结论」这类不可回滚的写操作。若把清账本放
+// 在 StartScan 之前，槽位被别的扫描/整理/全自动占着时账本已经被清空、任务却没
+// 起来，用户在「最近入库」里只会看到一片空白。hook 又在任务起跑前执行，扫描
+// 自己回写的入库记录不会被随后的 Clear 抹掉。
+func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook func()) *Job {
 	_ = prevDB
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return nil
+	}
+	if hook != nil {
+		hook()
 	}
 	j := NewJob(core.OrDefault(title, "扫描曲库"), "scan")
 	j.HoldsScanSlot.Store(true)
@@ -370,6 +470,15 @@ func StartScan(prevDB core.Obj, full bool, title string, bi string) *Job {
 		prevTracks := store.DbTracks(snap)
 		for _, t := range res.Tracks {
 			tmap[core.Str(t["id"])] = t
+		}
+		// 遍历时读不了的子目录：里面的曲目这次没被枚举到，但文件还在。
+		// 不能把它们当成「已删除」，否则一次权限抖动就抹掉整棵子树的记录
+		// 和人工标记。保留旧记录原样，等权限修好后的下一次扫描再更新。
+		if len(res.SkippedDirs) > 0 {
+			if kept := PreserveSkippedRecords(prevTracks, tmap, res.SkippedDirs); kept > 0 {
+				j.Logf("warn", fmt.Sprintf("有 %d 个目录读不了（共 %d 首），这些曲目本次保留原记录：%s",
+					len(res.SkippedDirs), kept, strings.Join(shortPaths(res.SkippedDirs, 3), "；")))
+			}
 		}
 		// scan.ScanLibrary 每次重建曲目对象；自动刮削基线必须跨扫描保留，否则每次扫描
 		// 都会把整库当成“新增”重新处理。
@@ -491,6 +600,12 @@ func StartFix(req core.Obj, title string) *Job {
 	if !FixJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
+	// 修复会原地改名/写标签，必须与扫描互斥：否则监听触发的增量扫描会扫到
+	// 半写标签或改名中间态，在曲库里留下幽灵记录。抢不到就回滚修复槽。
+	if !ScanJobBusy.CompareAndSwap(false, true) {
+		FixJobBusy.Store(false)
+		return nil
+	}
 	j := NewJob(core.OrDefault(title, "修复歌词"), "fix")
 	j.HoldsFixSlot.Store(true)
 	j.Request = core.CloneObj(req)
@@ -557,9 +672,32 @@ func StartFix(req core.Obj, title string) *Job {
 			}
 			if err := SaveTrackBatch(pendingFresh, pendingBase); err != nil {
 				j.Logf("error", fmt.Sprintf("修复结果：%d 首曲库保存失败：%s", len(pendingFresh), err.Error()))
+				// 改名动作在写库之前就动了磁盘：不把文件搬回去，曲库会指向一个
+				// 已不存在的旧路径，下次扫描按新路径重建记录，人工标记全丢。
+				rolled, notRolled := 0, 0
+				for i := range pendingBase {
+					if i >= len(pendingFresh) {
+						break
+					}
+					if ok := rollbackRenamed(pendingBase[i], pendingFresh[i]); ok {
+						rolled++
+					} else if core.Str(pendingBase[i]["path"]) != core.Str(pendingFresh[i]["path"]) {
+						notRolled++
+					}
+				}
+				if rolled > 0 {
+					j.Logf("warn", fmt.Sprintf("曲库保存失败，已把 %d 首改名的文件搬回原位", rolled))
+				}
+				if notRolled > 0 {
+					j.Logf("error", fmt.Sprintf("%d 首改名回滚失败，文件可能已不在曲库记录的旧路径上，请手动核对", notRolled))
+				}
 				for _, item := range pendingApplied {
 					row, _ := item.(core.Obj)
-					failed = append(failed, core.Obj{"id": row["id"], "action": "save", "reason": "歌词已处理，但曲库保存失败"})
+					reason := "曲库保存失败"
+					if notRolled > 0 {
+						reason += "，改名已尽量回滚（部分失败，见日志）"
+					}
+					failed = append(failed, core.Obj{"id": row["id"], "action": "save", "reason": reason})
 				}
 			} else {
 				applied = append(applied, pendingApplied...)
@@ -593,12 +731,26 @@ func StartFix(req core.Obj, title string) *Job {
 			done := map[string]string{}
 			details := []string{}
 			acts := []string{}
-			// 自建请求：只做请求里的动作
+			// 这首曲目自身真实存在的问题动作。
+			own := map[string]bool{}
+			for _, is := range scan.IssueList(rec) {
+				if f := core.Str(is["fix"]); f != "" {
+					own[f] = true
+				}
+			}
+			// 自建请求：只做请求里的、且这首曲目确实存在的问题动作。
+			// 多选修复时前端传的是所选曲目的问题码并集，逐首照单全跑会把简繁转换、
+			// 补抬头、修标签等动作套到没有该问题的曲目上，产生大量无意义失败。
 			if len(actions) > 0 {
 				for _, a := range actions {
-					if _, ok := fix.ActionLabels[a]; ok {
-						acts = append(acts, a)
+					if _, ok := fix.ActionLabels[a]; !ok {
+						continue
 					}
+					if !own[a] {
+						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "曲目没有该问题，未执行"})
+						continue
+					}
+					acts = append(acts, a)
 				}
 			} else {
 				for _, is := range scan.IssueList(rec) {
@@ -706,6 +858,11 @@ func StartDownload(req core.Obj, title string) *Job {
 	// 下载槽位：同一时刻只允许一个 download 任务，已有任务在跑时返回 nil，
 	// 调用方据此提示「已有下载任务在进行」。其他类型任务不受影响。
 	if !DownloadJobBusy.CompareAndSwap(false, true) {
+		return nil
+	}
+	// 下载同样写盘（写 .lrc、写标签），与扫描互斥；抢不到回滚下载槽。
+	if !ScanJobBusy.CompareAndSwap(false, true) {
+		DownloadJobBusy.Store(false)
 		return nil
 	}
 	j := NewJob(core.OrDefault(title, "匹配歌词"), "download")
@@ -833,6 +990,11 @@ func StartDownload(req core.Obj, title string) *Job {
 				}
 			}
 			pr := match.ChooseForTrack(rec, cfg, j.Logf)
+			if pr != nil && pr.Err != nil {
+				failed = append(failed, core.Obj{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error()})
+				j.Logf("warn", core.Str(rec["name"])+"：平台取词失败，可重试："+pr.Err.Error())
+				continue
+			}
 			if pr == nil || pr.Text == "" {
 				skipped = append(skipped, core.Obj{"id": id, "reason": "没有匹配够好的候选"})
 				j.Logf("info", core.Str(rec["name"])+"：没有匹配够好的候选")
@@ -844,8 +1006,11 @@ func StartDownload(req core.Obj, title string) *Job {
 				j.Logf("error", core.Str(rec["name"])+"："+err.Error())
 				continue
 			}
+			// 摘要里只放 id/名字/来源/行数/评分：歌词正文动辄几十 KB，
+			// 塞进 summary 会被 /api/jobs 每秒轮询放大到几十~几百 MB，
+			// 并且随曲目数线性占内存（快照还保留最近 60 个完成的任务）。
 			row := core.Obj{"id": id, "name": core.Str(rec["name"]), "source": pr.Cand.Source,
-				"score": pr.Score, "lines": lines, "text": pr.Text, "path": path}
+				"score": pr.Score, "lines": lines, "path": path}
 			if !dryRun {
 				rec["lrc_path"] = path
 				rec["lrc_name"] = filepath.Base(path)
@@ -1064,6 +1229,7 @@ func StartVerify(req core.Obj, title string) *Job {
 			full = b
 		}
 		good, warn, wrong, unknown := 0, 0, 0, 0
+		reused := 0
 		skippedOld := 0
 		skippedNoLRC := 0
 		saveFailed := 0
@@ -1085,6 +1251,7 @@ func StartVerify(req core.Obj, title string) *Job {
 			flushPending()
 			j.SetSummary(core.Obj{"ok": good, "warn": warn, "wrong": wrong, "unknown": unknown,
 				"this_run": good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld,
+				"reused":        reused,
 				"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed,
 				"cancelled": true})
 			j.SetStatus("cancelled")
@@ -1116,22 +1283,19 @@ func StartVerify(req core.Obj, title string) *Job {
 				st := core.Str(v["status"])
 				if scan.SameSig(v["sig"], fix.FileSig(core.Str(rec["lrc_path"]))) && core.Str(v["rules"]) == scan.RulesVer &&
 					(st == "ok" || st == "warn" || st == "wrong" || st == "unknown") {
-					switch st {
-					case "ok":
-						good++
-					case "warn":
-						warn++
-					case "wrong":
-						wrong++
-					default:
-						unknown++
-					}
+					// 复用上轮结论：算「跳过」，不能累加 ok/warn/wrong，
+					// 否则 this_run 会把没发起网络核对的曲目也算进去。
+					reused++
 					j.Tick(i+1, core.Str(rec["name"]))
 					skippedOld++
 					continue
 				}
 			}
 			j.Tick(i+1, core.Str(rec["name"]))
+			// base 必须在 CheckTrack 之前取：识别出的 instrumental 是在 rec 上
+			// 原地改的，先 CopyObj 会把这条结论丢掉，三方合并时又按「任务没改
+			// 这个字段」回退库里的旧值。
+			base := CopyObj(rec)
 			res := CheckTrack(rec, cfg, 5, 2, 0.3, 0.55)
 			if b, ok := res["instrumental"].(bool); ok && b {
 				rec["instrumental"] = true
@@ -1151,7 +1315,6 @@ func StartVerify(req core.Obj, title string) *Job {
 				unknown++
 			}
 			detail := core.Str(res["detail"])
-			base := CopyObj(rec)
 			scan.DropIssue(rec, "lrc_wrong")
 			if status == "wrong" {
 				scan.AddIssue(rec, "lrc_wrong", "high", detail, "replace_lyric",
@@ -1176,6 +1339,7 @@ func StartVerify(req core.Obj, title string) *Job {
 		flushPending()
 		j.SetSummary(core.Obj{"ok": good, "warn": warn, "wrong": wrong, "unknown": unknown,
 			"this_run": good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld,
+			"reused":        reused,
 			"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed})
 		j.SetStage("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
 			good, warn, wrong, unknown, skippedNoLRC))
@@ -1358,6 +1522,13 @@ func StartAuto(req core.Obj, title string) *Job {
 		doTagFix := boolReq(req, "tag_fix", store.CfgBool(store.LoadConfig(), "tag_write")) // 默认尊重全局 tag_write 设置；前端显式传 tag_fix 可覆盖
 		doAlbumMatch := boolReq(req, "album_match", true)
 		doInstrumental := boolReq(req, "instrumental", true)
+		// 自动整理落位的曲目：路径由整理决定，自动流程只补歌词，不写标签、不改名。
+		ownedPaths, ownedErr := organizeOwnedPaths()
+		if ownedErr != nil {
+			// 账本读不出时无法判断哪些路径由整理决定：自动改名一律跳过。
+			// 以前这里返回空集合，护栏静默失效，整理好的目录会被按标签重排冲掉。
+			Logf("WARN", "入库账本不可用，自动流程跳过所有自动改名："+ownedErr.Error())
+		}
 		lyricOpt := core.LyricOptionsFromReq(req)
 		cfg["bi"] = lyricOpt.Bi
 		if _, ok := req["fill_meta"].(bool); !ok {
@@ -1398,6 +1569,7 @@ func StartAuto(req core.Obj, title string) *Job {
 		}
 		instrumentalDone, saveFailed := 0, 0
 		got, axisGot, plannedDownload := 0, 0, 0
+		downloadFailed := 0
 		fixed, formatted := 0, 0
 		tagged, covers := 0, 0
 		albumResolved, albumFailed := 0, 0
@@ -1414,7 +1586,8 @@ func StartAuto(req core.Obj, title string) *Job {
 				"planned_download": plannedDownload, "fixed": fixed, "formatted": formatted,
 				"instrumental": instrumentalDone, "album_resolved": albumResolved,
 				"album_failed": albumFailed, "tagged": tagged, "covers": covers,
-				"save_failed": saveFailed, "dry_run": dryRun, "cancelled": true,
+				"download_failed": downloadFailed,
+				"save_failed":     saveFailed, "dry_run": dryRun, "cancelled": true,
 			})
 			releaseSlots()
 			j.SetStatus("cancelled")
@@ -1693,6 +1866,10 @@ func StartAuto(req core.Obj, title string) *Job {
 				base := CopyObj(rec)
 				j.Tick(30+i*30/core.MaxInt(1, len(downloads)), core.Str(rec["name"]))
 				pr := match.ChooseForTrack(rec, cfg, j.Logf)
+				if pr != nil && pr.Err != nil {
+					j.Logf("warn", core.Str(rec["name"])+"：平台取词失败（网络/风控），本次跳过，可重试："+pr.Err.Error())
+					continue
+				}
 				if pr == nil || pr.Text == "" {
 					continue
 				}
@@ -1732,6 +1909,7 @@ func StartAuto(req core.Obj, title string) *Job {
 					}
 					j.Logf("info", fmt.Sprintf("%s：%s写入 %d 行（%s，%s）", core.Str(rec["name"]), action, lines, pr.Cand.Source, pr.How))
 				} else {
+					downloadFailed++
 					j.Logf("warn", fmt.Sprintf("%s：%s", core.Str(rec["name"]), err.Error()))
 				}
 			}
@@ -1807,6 +1985,12 @@ func StartAuto(req core.Obj, title string) *Job {
 						continue
 					}
 					if b, _ := is["manual"].(bool); b {
+						continue
+					}
+					// 整理落位的文件，路径是按标签算出来的：标签可以改（改完由路径体检
+					// 发现并重排），但文件名不能由自动流程改——自动改名只动文件名不动目录，
+					// 会让目录和文件名的口径分裂，改名统一交给人工的重排。
+					if (ownedErr != nil || pathOwned(ownedPaths, rec)) && fix == "rename_audio" {
 						continue
 					}
 					if fix == "rename_audio" {
@@ -1962,7 +2146,11 @@ func StartAuto(req core.Obj, title string) *Job {
 			j.Tick(80, "正在刮削标签与封面…")
 			// 全自动的 total 是 100 百分比，标签刮削内部按曲目序号 Tick 会让进度倒退；
 			// 这里只展示阶段消息，完成时统一推到 100。
-			tagged, covers, tagSaveFailed, tagCancelled = albummeta.ScrapeAudioTagsFor(nil, cfg, tagSource, inScope, getRec, dryRun)
+			// 传 j 而不是 nil：nil 会让刮削跳过所有逐曲取消检查，用户点了取消
+			// 之后标签、封面和曲库更新还会一路写到整批结束。
+			// 标签阶段占 80–100：内部 Tick 必须映射到这段，按曲目序号直接 Tick
+			// 会让总进度从 80 倒退，曲目数超过 100 时还会越过 100。
+			tagged, covers, tagSaveFailed, tagCancelled = albummeta.ScrapeAudioTagsRange(j, cfg, tagSource, inScope, getRec, dryRun, 80, 100)
 			saveFailed += tagSaveFailed
 			if tagCancelled || j.Cancelled() {
 				setAutoCancelled()
@@ -1984,14 +2172,31 @@ func StartAuto(req core.Obj, title string) *Job {
 				scopeLabel = fmt.Sprintf("选中 %d 张专辑", len(albumIDs))
 			}
 		}
+		// done_ids 与 scope_ids 分开：scope_ids 是本轮「试过」的全部曲目（下载/写库
+		// 失败的也在内，记账要靠它推进重试次数），done_ids 只留任务结束时真的
+		// 不再需要处理的曲目，供自动刮削汇报「完成几首」。
+		doneIDs := []string{}
+		for _, id := range trackIDs {
+			rec := getRec(id)
+			if rec == nil {
+				continue
+			}
+			if !AutoNeedsAction(rec) {
+				doneIDs = append(doneIDs, id)
+			}
+		}
 		j.SetSummary(core.Obj{"tracks": scopeTracks, "downloaded": got, "axis_downloaded": axisGot,
 			"planned_download": plannedDownload, "fixed": fixed, "formatted": formatted,
 			"instrumental": instrumentalDone, "album_resolved": albumResolved, "album_failed": albumFailed,
-			"tagged": tagged, "covers": covers, "save_failed": saveFailed,
-			"stats": snap["stats"], "scope_ids": append([]string(nil), trackIDs...), "dry_run": dryRun, "tag_fix": doTagFix,
+			"tagged": tagged, "covers": covers, "save_failed": saveFailed, "download_failed": downloadFailed,
+			"stats": snap["stats"], "scope_ids": append([]string(nil), trackIDs...), "done_ids": doneIDs,
+			"dry_run": dryRun, "tag_fix": doTagFix,
 			"zh": lyricOpt.Zh, "bi": lyricOpt.Bi, "album_match": doAlbumMatch, "scope": scopeLabel})
 		msg := fmt.Sprintf("%s 共 %d 首，新补歌词 %d 首（其中补时间轴 %d 首），本地修复 %d 首，格式统一 %d 首，标签 %d 首 / 封面 %d 首",
 			scopeLabel, scopeTracks, got, axisGot, fixed, formatted, tagged, covers)
+		if downloadFailed > 0 {
+			msg += fmt.Sprintf("，歌词写入失败 %d 首", downloadFailed)
+		}
 		if saveFailed > 0 {
 			msg += fmt.Sprintf("，曲库保存失败 %d 首", saveFailed)
 		}
@@ -2147,4 +2352,46 @@ func StartQuickFix(req core.Obj) *Job {
 		}
 	}
 	return StartFix(req2, "批量修复")
+}
+
+// rollbackRenamed 在改名动作之后、曲库保存失败时把磁盘搬回原位。
+// base 是动作前的记录，fresh 是动作后的记录；只有路径确实变了才动文件。
+// 返回 true 表示要么没改名、要么已成功回滚。
+func rollbackRenamed(base, fresh core.Obj) bool {
+	bp, fp := core.Str(base["path"]), core.Str(fresh["path"])
+	ok := true
+	if bp != "" && fp != "" && filepath.Clean(bp) != filepath.Clean(fp) {
+		if _, err := os.Stat(fp); err == nil {
+			if _, err := os.Stat(bp); err != nil {
+				if err := os.Rename(fp, bp); err != nil {
+					Logf("ERROR", "改名回滚失败："+fp+" → "+bp+"："+err.Error())
+					ok = false
+				}
+			} else {
+				// 原位又出现了同名文件（别处刚放进来），不能覆盖，只能报错。
+				Logf("ERROR", "改名回滚放弃：原位置已有同名文件 "+bp)
+				ok = false
+			}
+		} else {
+			ok = false
+		}
+		if ok {
+			if led, err := intake.Default(); err == nil {
+				if _, serr := led.RelocateChecked(fp, bp); serr != nil {
+					Logf("WARN", "改名回滚后账本更新失败："+serr.Error())
+				}
+			}
+		}
+	}
+	bl, fl := core.Str(base["lrc_path"]), core.Str(fresh["lrc_path"])
+	if ok && bl != "" && fl != "" && filepath.Clean(bl) != filepath.Clean(fl) {
+		if _, err := os.Stat(fl); err == nil {
+			if _, err := os.Stat(bl); err != nil {
+				if err := os.Rename(fl, bl); err != nil {
+					Logf("WARN", "歌词改名回滚失败："+fl+" → "+bl+"："+err.Error())
+				}
+			}
+		}
+	}
+	return ok
 }

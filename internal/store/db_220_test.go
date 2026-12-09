@@ -13,6 +13,7 @@ func TestDBWriteRollsBackOnSaveFailure(t *testing.T) {
 	t.Cleanup(func() {
 		currentDB, dbFile = oldDB, oldFile
 		dbCorrupt.Store(oldCorrupt)
+		ResetRepo()
 	})
 	dbFile = filepath.Join(t.TempDir(), "missing-parent", "tracks.json")
 	currentDB = core.Obj{"tracks": core.Obj{
@@ -45,6 +46,7 @@ func TestLoadDBCorruptWhenTracksNotObject(t *testing.T) {
 	t.Cleanup(func() {
 		currentDB, dbFile = oldDB, oldFile
 		dbCorrupt.Store(oldCorrupt)
+		ResetRepo()
 	})
 	dir := t.TempDir()
 	dbFile = filepath.Join(dir, "tracks.json")

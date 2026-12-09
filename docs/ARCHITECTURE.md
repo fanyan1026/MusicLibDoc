@@ -18,7 +18,7 @@ MusicLibDoc（Go 单文件）
 ├── 后台任务队列
 └── 数据目录
     ├── config.json
-    ├── tracks.json
+    ├── tracks.sqlite（默认曲库索引；JSON 回退时为 tracks.json）
     ├── backups/
     ├── audit.jsonl
     └── MusicLibDoc.log
@@ -80,11 +80,11 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 - 网关请求会带 `X-Trim-Userid`；应用只在确认请求来自 Unix Socket 时信任该头。
 - 网关内直接使用飞牛登录身份，不要求重复登录乐库医生。
 - 局域网直连 `http://NAS:8899` 仍使用应用自己的管理员账号 / 密码会话。
-- 会话 Cookie `ld_sess`，24 小时空闲失效。
+- 会话 Cookie `ld_sess`：7 天无操作失效，最长 30 天（绝对上限）；网关 SSO 不签发该 Cookie，不受这两个时限影响。
 
 ## 数据模型
 
-`config.json` 保存配置；`tracks.json` 保存曲库索引。两者与旧 Python 版结构兼容，便于迁移。
+`config.json` 保存配置；`tracks.sqlite` 是默认曲库索引。只有设置 `MUSICLIB_STORE=json` 时才退回 `tracks.json`；旧数据首次启动会从 `tracks.json` 迁移到 SQLite。`tracks.json` 仍是旧 Python 版迁移来源，配置结构保持兼容，便于迁移。
 
 曲目记录主要字段：
 

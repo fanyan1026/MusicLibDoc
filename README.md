@@ -9,7 +9,7 @@
 [![CI](https://github.com/fanyan1026/MusicLibDoc/actions/workflows/ci.yml/badge.svg)](https://github.com/fanyan1026/MusicLibDoc/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fanyan1026/MusicLibDoc)](https://github.com/fanyan1026/MusicLibDoc/releases)
 [![License](https://img.shields.io/github/license/fanyan1026/MusicLibDoc)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.22+-00ADD8?logo=go)](go.mod)
+[![Go](https://img.shields.io/badge/Go-1.26.0+-00ADD8?logo=go)](go.mod)
 
 [安装](docs/INSTALL.md) · [配置](docs/CONFIGURATION.md) · [开发](docs/DEVELOPMENT.md) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 
@@ -67,7 +67,7 @@ chmod +x MusicLibDoc-linux-amd64
 
 ## 开发
 
-要求 Go 1.22+。
+要求 Go 1.26.0+（以 `go.mod` 为准）。
 
 ```bash
 go test ./...

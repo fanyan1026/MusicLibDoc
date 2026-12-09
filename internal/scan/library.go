@@ -17,15 +17,30 @@ import (
 )
 
 // readAudioTitleForView 供曲库视图按需读取文件真实 TITLE 标签；可替换便于测试。
+// titleViewCache 缓存「按需读音频真实 TITLE」的结果（命中与空结果都缓存），
+// 键是 path + mtime。老库里 title 被写成歌手名时，每次重建视图都会命中这段
+// 纠错逻辑；以前每命中一首就整文件读一次音频，几千首能把首屏从毫秒拖到几十秒。
+var titleViewCache sync.Map
+
 var readAudioTitleForView = func(path string) string {
 	if path == "" {
 		return ""
 	}
-	info, err := media.ReadAudio(path)
-	if err != nil {
+	key := path
+	if st, err := os.Stat(path); err == nil {
+		key = path + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	} else {
 		return ""
 	}
-	return core.Str(info.Title)
+	if v, ok := titleViewCache.Load(key); ok {
+		return v.(string)
+	}
+	title := ""
+	if info, err := media.ReadAudio(path); err == nil && info != nil {
+		title = core.Str(info.Title)
+	}
+	titleViewCache.Store(key, title)
+	return title
 }
 
 var coverNames = []string{
@@ -52,6 +67,17 @@ var coverLowPriority = []string{
 var coverExts = map[string]bool{
 	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true,
 }
+
+type albumLoc struct {
+	dir    string
+	single bool
+}
+
+var (
+	albumLocMu  sync.Mutex
+	albumLocIdx map[string]albumLoc
+	albumLocVer uint64
+)
 
 type coverCacheEntry struct {
 	path   string
@@ -374,6 +400,13 @@ func CoverFromEmbedded(tracks []Obj) string {
 
 // ensureEmbeddedCoverFromAudio 在曲库里没有内嵌封面路径时，直接从音频文件读一次。
 // 老版本扫描遇到大封面会丢掉 cover_embedded_path，修好代码后不必全库重扫也能显示。
+// embeddedCoverMemo 缓存「这个音频文件的内嵌封面落地路径」（空串表示没有），
+// 键是 path + mtime。以前每次重建视图都重新读音频，靠回写 cover_embedded_path
+// 才不用再读；旧库第一次访问时仍要读，这里保证同一文件只读一次。
+var embeddedCoverMemo sync.Map
+
+// ensureEmbeddedCoverFromAudio 在曲库里没有内嵌封面路径时，直接从音频文件读一次。
+// 老版本扫描遇到大封面会丢掉 cover_embedded_path，修好代码后不必全库重扫也能显示。
 func ensureEmbeddedCoverFromAudio(t Obj) (cover string) {
 	audioPath := core.Str(t["path"])
 	if audioPath == "" {
@@ -382,10 +415,14 @@ func ensureEmbeddedCoverFromAudio(t Obj) (cover string) {
 	statKey := ""
 	if st, err := os.Stat(audioPath); err == nil {
 		statKey = audioPath + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+		if v, ok := embeddedCoverMemo.Load(statKey); ok {
+			return v.(string)
+		}
 		if _, done := coverNoEmbedded.Load(statKey); done {
 			return ""
 		}
 		defer func() {
+			embeddedCoverMemo.Store(statKey, cover)
 			if cover == "" {
 				coverNoEmbedded.Store(statKey, struct{}{})
 			}
@@ -421,6 +458,70 @@ func ensureEmbeddedCoverFromAudio(t Obj) (cover string) {
 	return coverPath
 }
 
+// AlbumCoverLocator 只从曲库 tracks 里取 album_id → {album_dir, single}，
+// 不构建整份曲库视图。封面接口以前用 LibraryCache.Get()，缓存被 Reset 后
+// 浏览器并发拉几十张封面会各触发一次全库视图构建。
+func AlbumCoverLocator(albumID string) (dir string, single bool, ok bool) {
+	if albumID == "" {
+		return "", false, false
+	}
+	ver := store.DataVersion()
+	albumLocMu.Lock()
+	if albumLocIdx != nil && albumLocVer == ver {
+		if v, has := albumLocIdx[albumID]; has {
+			albumLocMu.Unlock()
+			return v.dir, v.single, true
+		}
+		albumLocMu.Unlock()
+		return "", false, false
+	}
+	albumLocMu.Unlock()
+	idx := map[string]albumLoc{}
+	store.DbRead(func(db Obj) {
+		for _, raw := range store.DbTracks(db) {
+			t, isObj := raw.(Obj)
+			if !isObj {
+				continue
+			}
+			aid := core.Str(t["album_id"])
+			if aid == "" {
+				continue
+			}
+			if _, has := idx[aid]; has {
+				continue
+			}
+			single, _ := t["is_single"].(bool)
+			idx[aid] = albumLoc{dir: core.Str(t["album_dir"]), single: single}
+		}
+	})
+	albumLocMu.Lock()
+	albumLocIdx = idx
+	albumLocVer = ver
+	albumLocMu.Unlock()
+	if v, has := idx[albumID]; has {
+		return v.dir, v.single, true
+	}
+	return "", false, false
+}
+
+// CoverEmbeddedForAlbumID 按 album_id 直接从曲库取内嵌封面，不依赖视图对象。
+func CoverEmbeddedForAlbumID(albumID string) string {
+	if albumID == "" {
+		return ""
+	}
+	var full []Obj
+	store.DbRead(func(db Obj) {
+		for _, raw := range store.DbTracks(db) {
+			t, isObj := raw.(Obj)
+			if !isObj || core.Str(t["album_id"]) != albumID {
+				continue
+			}
+			full = append(full, t)
+		}
+	})
+	return coverEmbeddedForTracks(full)
+}
+
 // CoverEmbeddedForAlbum 从 album view 对象（曲库视图缓存里的裁剪结果）出发，
 // 用其中的 track ids 去完整 tracks 库里查 track → 取 cover_embedded → 落地兜底。
 func CoverEmbeddedForAlbum(al Obj) string {
@@ -450,15 +551,34 @@ func CoverEmbeddedForAlbum(al Obj) string {
 			}
 		}
 	})
+	return coverEmbeddedForTracks(fullTracks)
+}
+
+// coverEmbeddedForTracks 先查库里的 cover_embedded_path，缺失时按需读音频；
+// 读到的结果一次性回写，不逐首 DbWrite。
+func coverEmbeddedForTracks(fullTracks []Obj) string {
 	if len(fullTracks) == 0 {
 		return ""
 	}
 	if cover := CoverFromEmbedded(fullTracks); cover != "" {
 		return cover
 	}
-	// 曲库里没留下路径时按需读一次音频，兼容旧库与先前被跳过的曲目。
+	pending := map[string]string{}
 	for _, t := range fullTracks {
 		if cover := ensureEmbeddedCoverFromAudio(t); cover != "" {
+			if id := core.Str(t["id"]); id != "" {
+				pending[id] = cover
+			}
+			if len(pending) > 0 {
+				_ = store.DbWrite(func(db Obj) {
+					tracks := store.DbTracks(db)
+					for id, path := range pending {
+						if rec, ok := tracks[id].(Obj); ok {
+							rec["cover_embedded_path"] = path
+						}
+					}
+				})
+			}
 			return cover
 		}
 	}

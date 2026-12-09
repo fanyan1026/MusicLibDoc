@@ -1,9 +1,60 @@
 #!/bin/bash
-# 升级前：停止旧进程
+# 升级前：备份旧二进制，再停止旧进程；任一步失败都不能继续升级。
 # cmd/main 与升级脚本同在升级包的 payload/cmd 目录；不要用
 # "${TRIM_APPDEST}/../cmd/main"，那会解析到 @appcenter/cmd/main（不存在）。
-CMD_DIR="$(cd "$(dirname "$0")" && pwd)" || exit 0
+set -u
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)" || {
+    echo "升级失败：无法定位升级脚本目录" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+}
+APPDEST="${TRIM_APPDEST:-}"
+PKGVAR="${TRIM_PKGVAR:-}"
+
+# 旧二进制先留一份：新版启动失败时 upgrade_callback 会用它回滚。
+if [ -n "$APPDEST" ] && [ -f "$APPDEST/server/MusicLibDoc" ]; then
+    if [ -z "$PKGVAR" ]; then
+        echo "升级失败：TRIM_PKGVAR 未设置，无法备份旧二进制" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    mkdir -p "$PKGVAR/backups" || {
+        echo "升级失败：无法创建备份目录 $PKGVAR/backups" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    }
+    cp -p "$APPDEST/server/MusicLibDoc" "$PKGVAR/backups/MusicLibDoc.prev" || {
+        echo "升级失败：备份旧二进制失败，已终止升级以免无法回滚" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    }
+fi
+
 if [ -x "$CMD_DIR/main" ]; then
-    "$CMD_DIR/main" stop >/dev/null 2>&1
+    if ! "$CMD_DIR/main" stop; then
+        echo "升级失败：停止旧服务失败，已终止升级（避免新旧进程抢端口）" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    # stop 返回 0 也可能因为 PID 文件丢失而没真正停掉；status=0 表示仍在运行。
+    if "$CMD_DIR/main" status >/dev/null 2>&1; then
+        echo "升级失败：旧进程仍在运行，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    # 再确认端口已释放：进程可能没有 PID 文件（手工启动/异常退出），
+    # 只要旧监听还在，覆盖二进制后新版就起不来。
+    PORT=8899
+    if [ -n "$PKGVAR" ] && [ -f "$PKGVAR/port" ]; then
+        PORT=$(tr -d '[:space:]' < "$PKGVAR/port")
+    fi
+    case "$PORT" in
+        ''|*[!0-9]*) PORT=8899 ;;
+    esac
+    if command -v ss >/dev/null 2>&1; then
+        if ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE ":${PORT}$"; then
+            echo "升级失败：端口 $PORT 仍被占用，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        fi
+    elif command -v netstat >/dev/null 2>&1; then
+        if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -qE ":${PORT}$"; then
+            echo "升级失败：端口 $PORT 仍被占用，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        fi
+    fi
 fi
 exit 0

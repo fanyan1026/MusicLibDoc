@@ -43,9 +43,9 @@ start)
         exit 1
     fi
     if [ "$(id -u)" = "0" ]; then
-        chown "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
-        find "$TRIM_PKGVAR" -maxdepth 1 -type f \
-            -exec chown "$APP_USER:$APP_GROUP" {} \; 2>/dev/null || true
+        # 全量递归收权：旧版本以 root 跑过之后，缓存/备份等子目录仍归 root，
+        # 只改第一层会让降权后的进程写不进这些子目录。
+        chown -R "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
     fi
     if [ ! -x "$BIN" ]; then
         chmod 755 "$BIN" 2>/dev/null
@@ -162,10 +162,21 @@ stop)
                 kill -0 "$pid" 2>/dev/null || break
             done
             pid_is_app "$pid" && kill -9 "$pid" 2>/dev/null
+            # kill -9 后仍存活（D 状态/权限问题）要明确失败，升级脚本据此中止，
+            # 否则旧进程占着端口，新版启动会失败且已覆盖旧二进制。
+            if pid_is_app "$pid"; then
+                echo "停止失败：进程 $pid 仍在运行" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+                exit 1
+            fi
         fi
         rm -f "$PID_FILE"
     fi
     rm -f "${TRIM_PKGVAR}/app.sock"
+    # target 目录里可能留有上一条分支建的 app.sock 软链；不清理的话，下次
+    # target 变为可写时 serve 侧会把残留软链当成「非 Socket」直接退出。
+    if [ -L "${TRIM_APPDEST}/app.sock" ]; then
+        rm -f "${TRIM_APPDEST}/app.sock"
+    fi
     exit 0
     ;;
 status)

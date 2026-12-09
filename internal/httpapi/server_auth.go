@@ -232,6 +232,22 @@ func setCookie(w http.ResponseWriter, r *http.Request, name, value string, maxAg
 	http.SetCookie(w, c) // #nosec G124 -- 同上，Cookie 字段已在上一行完整设置
 }
 
+// LoginPeerKey 给「来源」限流桶算 key。
+//
+// 网关模式下所有请求都走 Unix Socket，RemoteAddr 是空的，ClientIP 只能返回
+// 常量 "gateway"——用它当桶会让任意一个网关用户连错 5 次就锁死全站登录。
+// 网关已经把登录用户放在 X-Trim-Userid 里，拿它做桶才是一人一桶。
+func LoginPeerKey(r *http.Request) string {
+	ip := ClientIP(r)
+	if ip != "gateway" {
+		return ip
+	}
+	if uid := strings.TrimSpace(r.Header.Get("X-Trim-Userid")); uid != "" {
+		return "gw:" + uid
+	}
+	return ip
+}
+
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err != nil {
@@ -557,7 +573,35 @@ func ViewerReadOnly(r *http.Request) bool {
 	case "/api/logs", "/api/cookie/check", "/api/netprobe", "/api/audit":
 		return false
 	}
+	// 写接口一律不给访客：即使某个处理器漏了 RequireWrite，只要它在写接口清单里，
+	// 只读访客也进不去。
+	if postOnlyAPIs[r.URL.Path] {
+		return false
+	}
 	return strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/"
+}
+
+// RequireWrite 是所有写接口的第一道闸：必须 POST，且必须是管理员（会话登录
+// 或网关管理员/白名单）。
+//
+// 为什么不能只靠 postOnlyAPIs 的路由清单：清单靠人维护，新增写接口时极容易
+// 漏掉；一旦漏掉，只读访客用 GET 就能触发整理/重建/删除源文件。把闸门放在
+// 处理器入口，写接口自己负责拒绝错误方法，与路由表是否更新无关。
+func RequireWrite(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		WriteErr(w, http.StatusMethodNotAllowed, "该接口只支持 POST")
+		return false
+	}
+	if GatewayTrusted(r) && !GatewayAdmin(r) {
+		WriteErr(w, http.StatusForbidden, "只读访客不能执行此操作")
+		return false
+	}
+	if !IsAuthed(r) {
+		WriteErr(w, http.StatusUnauthorized, "请先登录")
+		return false
+	}
+	return true
 }
 
 // LoopbackClient 判断请求是否来自本机回环。首次设置码是给「局域网内其他人
@@ -677,6 +721,16 @@ var auditDetailPaths = map[string]bool{
 	"/api/job/retry": true,
 }
 
+// auditWriteMethod 判断是否应按写操作记审计。除了幂等读方法，PUT/DELETE/PATCH
+// 等未来新增的写方法也必须记，不能只盯 POST。
+func auditWriteMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return true
+}
+
 func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// 飞牛网关已经完成用户认证。普通用户不再直接 403，而是降级为只读访客；
@@ -692,8 +746,9 @@ func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 				WriteErr(w, http.StatusForbidden, "首次使用：请先修改初始密码")
 				return
 			}
-			// 所有 POST 写操作统一记一条审计；具体业务接口成功后再补目标/明细。
-			if r.Method == http.MethodPost {
+			// 所有写操作统一记一条审计；具体业务接口成功后再补目标/明细。
+			// 不只看 POST：PUT/DELETE/PATCH 等新增写接口也要留痕。
+			if auditWriteMethod(r.Method) {
 				sw := &auditStatusWriter{ResponseWriter: w}
 				next(sw, r)
 				if sw.status == 0 {
@@ -749,6 +804,21 @@ var postOnlyAPIs = map[string]bool{
 	"/api/job/retry":              true,
 	"/api/artist-aliases/suggest": true,
 	"/api/cache/clear":            true,
+	// 新增写接口：漏在这里就等于给只读访客留了 GET 触发口，必须与处理器里的
+	// RequireWrite 双保险。
+	"/api/organize/run":           true,
+	"/api/organize/one":           true,
+	"/api/paths/check":            true,
+	"/api/paths/relayout":         true,
+	"/api/cue/split":              true,
+	"/api/cue/tag":                true,
+	"/api/artist-regions/check":   true,
+	"/api/artist-regions/forget":  true,
+	"/api/rebuild":                true,
+	"/api/intake/revert":          true,
+	"/api/intake/forget":          true,
+	"/api/dirprobe/refresh":       true,
+	"/api/config/restore-corrupt": true,
 }
 
 // sameOriginWrite 对写请求做 Origin/Referer 同源校验（AUTH-04）：
@@ -761,15 +831,29 @@ func sameOriginWrite(r *http.Request) bool {
 	}
 	// 飞牛网关走 Unix Socket，r.Host 常是 localhost/内部地址，而浏览器 Origin
 	// 是 NAS 外部域名；网关已经做过用户鉴权，不能再按 Host 字符串误杀所有 POST。
-	if GatewayTrusted(r) {
-		return true
+	//
+	// 但网关鉴权解决的是「你是谁」，不是「请求从哪来」：跨站页面照样能带着
+	// 网关 Cookie 发 POST。本应用前端所有写接口都走 JSON fetch，跨站表单发不出
+	// application/json（要预检），所以网关下先要求 JSON 内容类型；非 JSON 的
+	// 客户端（curl 等）则必须带能对上 X-Forwarded-Host 的 Origin/Referer。
+	gw := GatewayTrusted(r)
+	// 本应用前端所有写接口都是 JSON fetch（fetch 必带 Content-Type）；
+	// 跨站表单发不出 application/json，跨站 JSON 又要先过 CORS 预检，
+	// 所以网关下 JSON 内容类型本身就是一道 CSRF 门槛。
+	if gw {
+		ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+		if strings.HasPrefix(ct, "application/json") {
+			return true
+		}
 	}
 	ref := strings.TrimSpace(r.Header.Get("Origin"))
 	if ref == "" {
 		ref = strings.TrimSpace(r.Header.Get("Referer"))
 	}
 	if ref == "" {
-		return true
+		// 网关下的非 JSON 客户端（curl 等）没有来源头，无法判断，拦掉；
+		// 直连保持放行以免影响 CLI/脚本/测试。
+		return !gw
 	}
 	u, err := url.Parse(ref)
 	if err != nil || u.Host == "" || u.Scheme == "" {
@@ -781,7 +865,9 @@ func sameOriginWrite(r *http.Request) bool {
 	// 反代常把 Host 改成 upstream（127.0.0.1:8899），真实外部 host 在
 	// X-Forwarded-Host；只在直连方是可信代理时采信，避免局域网伪造。
 	candidates := []string{r.Host}
-	if TrustedProxyPeer(r) {
+	// 网关/反代会把外部域名放在 X-Forwarded-Host；网关下这是官方注入的头，
+	// 直连时只在 peer 是可信代理才采信。
+	if gw || TrustedProxyPeer(r) {
 		if xfh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xfh != "" {
 			if i := strings.IndexByte(xfh, ','); i >= 0 {
 				xfh = xfh[:i]

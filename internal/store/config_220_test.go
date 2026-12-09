@@ -11,11 +11,11 @@ import (
 func TestSanitizeConfigPatchDropsAutoScrapeRuntimeState(t *testing.T) {
 	patch := SanitizeConfigPatch(core.Obj{
 		"auto_scrape": core.Obj{
-			"enabled":          true,
-			"interval_minutes": float64(60),
-			"last_run":         "2026-11-29T00:00:00Z",
-			"last_status":      "ok",
-			"last_summary":     core.Obj{"total": float64(1)},
+			"enabled":      true,
+			"max_batch":    float64(200),
+			"last_run":     "2026-11-29T00:00:00Z",
+			"last_status":  "ok",
+			"last_summary": core.Obj{"total": float64(1)},
 		},
 	})
 	auto, ok := patch["auto_scrape"].(core.Obj)
@@ -27,7 +27,7 @@ func TestSanitizeConfigPatchDropsAutoScrapeRuntimeState(t *testing.T) {
 			t.Fatalf("客户端不应能写自动刮削运行状态 %s", k)
 		}
 	}
-	if auto["enabled"] != true || auto["interval_minutes"] != 60 {
+	if auto["enabled"] != true || auto["max_batch"] != 200 {
 		t.Fatalf("正常自动刮削设置被误删：%v", auto)
 	}
 }
@@ -35,7 +35,7 @@ func TestSanitizeConfigPatchDropsAutoScrapeRuntimeState(t *testing.T) {
 func TestConfigPatchPreservesOmittedFields(t *testing.T) {
 	base := defaultConfig()
 	auto := base["auto_scrape"].(core.Obj)
-	auto["interval_minutes"], auto["max_batch"] = 120, 500
+	auto["max_batch"] = 500
 	notify := base["notify"].(core.Obj)
 	notify["email_port"] = 2525
 	patch := SanitizeConfigPatch(core.Obj{
@@ -44,7 +44,7 @@ func TestConfigPatchPreservesOmittedFields(t *testing.T) {
 	})
 	got := MergeObj(base, patch)
 	gotAuto := got["auto_scrape"].(core.Obj)
-	if gotAuto["interval_minutes"] != 120 || gotAuto["max_batch"] != 500 {
+	if gotAuto["max_batch"] != 500 {
 		t.Fatalf("部分补丁重置了自动刮削缺省字段：%v", gotAuto)
 	}
 	if gotNotify := got["notify"].(core.Obj); gotNotify["email_port"] != 2525 {

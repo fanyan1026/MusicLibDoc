@@ -142,11 +142,11 @@ func writePlaceholderEx(rec Obj, overwrite, dryRun bool) (string, bool, bool) {
 		if !overwrite || IsPlaceholderLrc(target) {
 			return target, false, true
 		}
-		// 已有非占位歌词，本次要纠偏：预检不写盘，正式执行带校验覆盖。
+		// 已有非占位歌词，本次要纠偏：预检不写盘，正式执行先留底再校验覆盖。
 		if dryRun {
 			return target, true, true
 		}
-		if err := WriteTextVerified(target, text); err != nil {
+		if err := WriteTextWithBackup(target, text); err != nil {
 			return "", false, false
 		}
 		return target, true, true

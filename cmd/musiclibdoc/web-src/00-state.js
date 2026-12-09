@@ -1,0 +1,196 @@
+/* 乐库医生 MusicLibDoc —— 状态层
+ *
+ * 全局状态 S 的字段登记、专辑/目录两种浏览模式的快照与还原、统一写入口。
+ * 所有分段在构建时按文件名顺序拼成单个 app.js，仍在同一作用域里，
+ * 因此 S 的访问方式与拆分前完全一致（不改调用点、不引入 Proxy）。
+ *
+ * 为什么要有字段登记（STATE_SCHEMA）：
+ *   1. 「切模式快照哪些字段、默认值是什么」只保留一份真相，避免
+ *      MODE_STATE_KEYS 与 defaultsForMode 两处手写清单各自漂移（之前就出过漏字段）；
+ *   2. 新增字段忘了登记时，?statecheck=1 能直接抓出来；
+ *   3. dumpState() 给出可读快照，排查「切 tab 串台」不用再靠猜。
+ */
+
+const S = {
+  // ---- 服务端数据 ----
+  config: { music_dirs: [], providers: {}, min_match_score: 65 },
+  lib: { artists: [], albums: [], orphan_count: 0 },
+  tracks: {},
+  tracksReady: false,      // 曲目全量是否已按需加载（首屏只拉专辑骨架）
+  tracksError: "",         // 上一次拉 /api/tracks 的错误，供占位/重试按钮用
+  libVersion: 0,           // 每次重建骨架 +1，供曲目筛选的 albumOf 缓存失效判断
+  tracksVersion: 0,        // 每次重拉 /api/tracks +1，供目录树缓存失效判断
+  stats: {},
+  viewer: false,           // 飞牛网关普通用户：只读访客，隐藏写操作
+  // ---- 任务跟随 ----
+  jobId: null,
+  jobKind: "",
+  job: null,
+  jobDetailOpen: false,
+  pollTimer: null,
+  jobWatchers: [],   // 支持多个任务同时被跟随，避免后来提交的任务把前一个弹窗的回调顶掉
+  // ---- 播放 ----
+  player: null,
+  // ---- 界面偏好 ----
+  sideTab: "album",          // album | dir，两种互不干扰的浏览模式
+  // 每种模式各自保存一套完整状态：切换时 saveMode 快照、restoreMode 还原，互不干扰。
+  // 之前所有模式共用 S 顶层字段、切 tab 硬重置一堆字段，导致串台（切回专辑还是曲目视图）。
+  modes: {
+    album: null,             // 首次进入时用 defaultsForMode 初始化
+    dir: null,
+  },
+  // ---- 浏览模式（每模式一份）----
+  view: "albums",          // albums | detail | tracks | dirtracks
+  dirFilter: "",             // 目录视图选中的目录路径，主视图只列这个目录（含子目录）的曲目
+  currentAlbum: null,
+  filter: "all",           // all / none / review / matched / missing / bad / warn
+  artistFilter: "",        // 左树点「专辑艺术家」后，主视图只列该艺术家的专辑
+  lastScopeArtist: "",     // 最近一次选中的艺术家；仅内部记忆，不再用于残留「范围」行
+  statKind: null,
+  statPage: 1,
+  gridPage: 1,             // 专辑卡片分页：一页 24 张，避免几千张专辑拖垮页面
+  search: "",
+  treeSearch: "",
+  dirSearch: "",          // 目录模式右侧搜索框：只过滤右侧曲目列表，与专辑模式 S.search 互不影响
+  selTracks: new Set(),
+  selAlbums: new Set(),
+  selArtists: new Set(),
+  openArtists: new Set(),
+  dirCollapsed: new Set(),   // 目录视图里「用户手动折叠」的节点；默认全展开，扫描出新节点也展开
+  // ---- 内部 ----
+  rev: 0,                    // setState 的写入计数，仅用于调试追踪
+};
+
+/* ---------------- 字段登记 ---------------- */
+// scope: server 服务端数据 / task 任务跟随 / player 播放 / ui 界面偏好 /
+//        mode 每模式一份（参与快照） / internal 内部字段
+// def 一律写成工厂函数：对象与 Set 必须每次新建，共享引用会导致两个模式互相污染。
+// set: true 表示该字段是 Set 类型，快照时需要拷贝一份。
+const STATE_SCHEMA = {
+  // server
+  config:          { scope: "server", def: () => ({ music_dirs: [], providers: {}, min_match_score: 65 }) },
+  lib:             { scope: "server", def: () => ({ artists: [], albums: [], orphan_count: 0 }) },
+  tracks:          { scope: "server", def: () => ({}) },
+  tracksReady:     { scope: "server", def: () => false },
+  tracksError:     { scope: "server", def: () => "" },
+  libVersion:      { scope: "server", def: () => 0 },
+  tracksVersion:   { scope: "server", def: () => 0 },
+  stats:           { scope: "server", def: () => ({}) },
+  viewer:          { scope: "server", def: () => false },
+  // task
+  jobId:           { scope: "task", def: () => null },
+  jobKind:         { scope: "task", def: () => "" },
+  job:             { scope: "task", def: () => null },
+  jobDetailOpen:   { scope: "task", def: () => false },
+  pollTimer:       { scope: "task", def: () => null },
+  jobWatchers:     { scope: "task", def: () => [] },
+  // player
+  player:          { scope: "player", def: () => null },
+  // ui
+  sideTab:         { scope: "ui", def: () => "album" },
+  modes:           { scope: "ui", def: () => ({ album: null, dir: null }) },
+  // mode
+  view:            { scope: "mode", def: (tab) => (tab === "dir" ? "dirtracks" : "albums") },
+  dirFilter:       { scope: "mode", def: () => "" },
+  currentAlbum:    { scope: "mode", def: () => null },
+  filter:          { scope: "mode", def: () => "all" },
+  artistFilter:    { scope: "mode", def: () => "" },
+  lastScopeArtist: { scope: "mode", def: () => "" },
+  statKind:        { scope: "mode", def: () => null },
+  statPage:        { scope: "mode", def: () => 1 },
+  gridPage:        { scope: "mode", def: () => 1 },
+  search:          { scope: "mode", def: () => "" },
+  treeSearch:      { scope: "mode", def: () => "" },
+  dirSearch:       { scope: "mode", def: () => "" },
+  selTracks:       { scope: "mode", def: () => new Set(), set: true },
+  selAlbums:       { scope: "mode", def: () => new Set(), set: true },
+  selArtists:      { scope: "mode", def: () => new Set(), set: true },
+  openArtists:     { scope: "mode", def: () => new Set(), set: true },
+  dirCollapsed:    { scope: "mode", def: () => new Set(), set: true },
+  // internal
+  rev:             { scope: "internal", def: () => 0 },
+};
+
+/* ---------------- 浏览模式：专辑模式 / 目录模式各自独立 ----------------
+ * 需要隔离的状态：主视图(mode/view)、选中项、展开项、筛选、分页、搜索词。
+ * saveMode 把当前这些字段打包进 S.modes[tab]；restoreMode 从目标模式还原。
+ * 这样在目录模式选了目录/勾了歌，切到专辑模式做别的事，再切回来原样恢复。
+ */
+const MODE_ALL_KEYS = Object.keys(STATE_SCHEMA).filter(k => STATE_SCHEMA[k].scope === "mode");
+const MODE_STATE_KEYS = MODE_ALL_KEYS.filter(k => !STATE_SCHEMA[k].set);
+const MODE_SET_KEYS = MODE_ALL_KEYS.filter(k => STATE_SCHEMA[k].set);
+
+function defaultsForMode(tab) {
+  const out = {};
+  MODE_ALL_KEYS.forEach(k => { out[k] = STATE_SCHEMA[k].def(tab); });
+  return out;
+}
+
+function saveMode(tab) {
+  const snap = {};
+  MODE_STATE_KEYS.forEach(k => { snap[k] = S[k]; });
+  MODE_SET_KEYS.forEach(k => { snap[k] = new Set(S[k]); });
+  S.modes[tab] = snap;
+}
+
+function restoreMode(tab) {
+  const snap = S.modes[tab] || defaultsForMode(tab);
+  MODE_STATE_KEYS.forEach(k => { S[k] = snap[k]; });
+  MODE_SET_KEYS.forEach(k => { S[k] = new Set(snap[k]); });
+  S.sideTab = tab;
+  // 目录模式永远是曲目列表视图；专辑模式若残留 dirtracks 则归位到专辑网格。
+  if (tab === "dir") S.view = "dirtracks";
+  else if (S.view === "dirtracks") S.view = "albums";
+}
+
+/* ---------------- 统一写入口 ---------------- */
+// 一次写多个字段，递增 S.rev 便于定位改动来源。
+// Set 字段直接传新 Set（例如 { selAlbums: new Set() }），这里不再克隆 ——
+// 保留「拿到 S.selAlbums 后原地 add()」的既有写法，不制造两套语义。
+// 返回是否真的发生了值变化（引用比较），调用方据此决定要不要重绘。
+function setState(patch) {
+  let changed = false;
+  for (const k in patch) {
+    if (!Object.prototype.hasOwnProperty.call(patch, k)) continue;
+    if (S[k] !== patch[k]) changed = true;
+    S[k] = patch[k];
+  }
+  S.rev = (S.rev || 0) + 1;
+  return changed;
+}
+
+/* ---------------- 调试与自检 ---------------- */
+// 控制台里 mldState() 看可读快照（Set 展开为数组），排查串台用。
+function dumpState() {
+  const replacer = (k, v) => (v instanceof Set ? Array.from(v) : v);
+  try { console.log(JSON.stringify(S, replacer, 2)); } catch (e) { console.log(S); }
+  return S;
+}
+
+// ?statecheck=1 打开：核对 S 上的字段与登记表是否一致。
+// 只做检查，不改变任何运行时行为。
+function stateCheck() {
+  const registered = Object.keys(STATE_SCHEMA);
+  const actual = Object.keys(S);
+  const missing = registered.filter(k => !(k in S));
+  const unregistered = actual.filter(k => !registered.includes(k));
+  const byScope = {};
+  registered.forEach(k => {
+    const s = STATE_SCHEMA[k].scope;
+    byScope[s] = (byScope[s] || 0) + 1;
+  });
+  try {
+    console.groupCollapsed("[state] 字段自检");
+    console.log("域分布", byScope);
+    if (missing.length) console.warn("登记了但 S 上缺失：", missing);
+    if (unregistered.length) console.warn("S 上存在但未登记（新增字段请补 STATE_SCHEMA）：", unregistered);
+    if (!missing.length && !unregistered.length) console.log("字段登记完整");
+    console.groupEnd();
+  } catch (e) { /* 控制台不可用时忽略 */ }
+  return { missing, unregistered, byScope };
+}
+
+try {
+  window.mldState = dumpState;
+  if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
+} catch (e) { /* 非浏览器环境忽略 */ }

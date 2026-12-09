@@ -77,8 +77,14 @@ func readLibraryAudio(path, format, codec string) (*AudioInfo, error) {
 		Size:        st.Size(),
 		MTime:       st.ModTime().Unix(),
 	}
-	if n, _ := meta.Track(); n > 0 {
-		info.Track = strconv.Itoa(n)
+	if n, total := meta.Track(); n > 0 {
+		// 保留「7/12」这种总轨数，页面和整理模板能看出专辑规模；
+		// 各处解析（normalizeTrack / normTrackNo）本来就只取斜杠前一段。
+		if total > 0 {
+			info.Track = strconv.Itoa(n) + "/" + strconv.Itoa(total)
+		} else {
+			info.Track = strconv.Itoa(n)
+		}
 	}
 	if info.Rate == 0 {
 		info.Rate = rawInt(raw, "sample_rate")

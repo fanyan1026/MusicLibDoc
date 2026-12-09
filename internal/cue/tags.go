@@ -1,0 +1,224 @@
+package cue
+
+// 多 FILE 的 cue（一轨一个文件）不需要分割：文件已经是分好的。
+// 这里做的是「按 cue 的元数据补标签 + 按曲号歌名改名」，然后文件留在原地，
+// 由「预览整理」按标签算路径入库——cue 只当一份更可信的元数据表。
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
+)
+
+// TagResult 是一轨补标签/改名的结果。
+type TagResult struct {
+	No    int
+	Old   string // 原文件路径
+	New   string // 改名后的路径（没改名就是原路径）
+	Title string
+	Err   string
+}
+
+// TagOptions 控制补标签的行为。
+type TagOptions struct {
+	// Progress 每处理完一轨回调一次（从 1 开始计数）。
+	Progress func(i, total int, msg string)
+	// Cancelled 每轨开始前调用；返回 true 时立即停止，不再写标签/改名。
+	// 没有它的时候界面显示「已取消」，磁盘却已经被改完。
+	Cancelled func() bool
+}
+
+// TagAndRename 按 cue 给每个文件写标签并改名，返回逐轨结果。
+//
+// 不改扩展名（mp3 还是 mp3），不转码，不移动目录。单轨失败不影响其它轨，
+// 失败原因写进 TagResult.Err 让前端逐行显示。
+func TagAndRename(sh *Sheet, baseDir string, opt TagOptions) ([]TagResult, error) {
+	if sh == nil || len(sh.Tracks) == 0 {
+		return nil, errors.New("cue 里没有 TRACK")
+	}
+	groups := sh.Groups
+	if len(groups) == 0 {
+		groups = []Group{{File: sh.File, Start: 0, Count: len(sh.Tracks)}}
+	}
+	res := make([]TagResult, 0, len(sh.Tracks))
+	for _, g := range groups {
+		if g.Count > 1 {
+			// 一个 FILE 挂多轨是「整轨」写法，补标签必须一轨一个文件；
+			// 硬走这条路只会把同一个文件反复改名、标签互相覆盖。
+			for i := g.Start; i < g.Start+g.Count && i < len(sh.Tracks); i++ {
+				t := sh.Tracks[i]
+				res = append(res, TagResult{No: t.No, Title: t.Title,
+					Old: filepath.Join(baseDir, g.File), New: filepath.Join(baseDir, g.File),
+					Err: "这条 cue 的一个 FILE 下挂了多轨（整轨写法），请先分割再补标签"})
+			}
+			continue
+		}
+		audio := resolveAudio(baseDir, g.File)
+		ambiguous := false
+		if audio == "" && g.Count == 1 && g.Start < len(sh.Tracks) {
+			// 重跑一次时 cue 里还是旧文件名（上一轮已经改过名），
+			// 按「曲号 - 歌名」把它找回来，避免第二次补标签全军覆没。
+			// 只按曲号认领会把标签写到同目录另一张专辑的文件上，所以还要
+			// 比对文件名里的歌名；出现多个候选就拒绝，绝不猜。
+			audio, ambiguous = findByTrackNo(baseDir, sh.Tracks[g.Start].No, sh.Tracks[g.Start].Title)
+		}
+		if audio == "" && len(sh.Tracks) == 1 {
+			if ambiguous {
+				return res, fmt.Errorf("目录里有多个「%02d - 」候选音频，无法确定对应文件；请先修正 cue 里的 FILE 名", sh.Tracks[g.Start].No)
+			}
+			return res, fmt.Errorf("找不到 cue 里写的音频文件：%s", g.File)
+		}
+		for i := g.Start; i < g.Start+g.Count && i < len(sh.Tracks); i++ {
+			if opt.Cancelled != nil && opt.Cancelled() {
+				return res, ErrCancelled
+			}
+			t := sh.Tracks[i]
+			r := TagResult{No: t.No, Title: t.Title}
+			if audio == "" {
+				r.Old = filepath.Join(baseDir, g.File)
+				r.New = r.Old
+				r.Err = "找不到这一轨对应的音频文件：" + g.File
+				if ambiguous {
+					r.Err = fmt.Sprintf("目录里有多个「%02d - 」候选音频，无法确定对应文件；请先修正 cue 里的 FILE 名", t.No)
+				}
+				res = append(res, r)
+				if opt.Progress != nil {
+					opt.Progress(len(res), len(sh.Tracks), fmt.Sprintf("第 %d 轨缺文件", t.No))
+				}
+				continue
+			}
+			r.Old = audio
+			r.New = audio
+			updates := trackTagUpdates(sh, t)
+			if err := media.WriteAudioTags(audio, updates, nil, false); err != nil {
+				r.Err = "写标签失败：" + err.Error()
+			} else {
+				r.New = renameTo(audio, t)
+				if r.New != audio {
+					if err := os.Rename(audio, r.New); err != nil {
+						r.New = audio
+						r.Err = "改名失败：" + err.Error()
+					}
+				}
+			}
+			// 改名后后续轨（理论上不会出现，组内只有一轨）也要指向新路径。
+			audio = r.New
+			res = append(res, r)
+			if opt.Progress != nil {
+				opt.Progress(len(res), len(sh.Tracks), filepath.Base(r.New))
+			}
+		}
+	}
+	return res, nil
+}
+
+// trackTagUpdates 把 cue 的元数据摊成标签更新表。
+// 用 media 认的小写键：year / track / albumartist 会被内部归一化。
+func trackTagUpdates(sh *Sheet, t Track) map[string]string {
+	u := map[string]string{}
+	if v := strings.TrimSpace(t.Title); v != "" {
+		u["title"] = v
+	}
+	artist := strings.TrimSpace(t.Artist)
+	if artist == "" {
+		artist = strings.TrimSpace(sh.Artist)
+	}
+	if artist != "" {
+		u["artist"] = artist
+	}
+	// albumartist 是专辑级字段：有专辑歌手就用它，没有才退回曲目歌手。
+	albumArtist := strings.TrimSpace(sh.Artist)
+	if albumArtist == "" {
+		albumArtist = artist
+	}
+	if albumArtist != "" {
+		u["albumartist"] = albumArtist
+	}
+	if v := strings.TrimSpace(sh.Album); v != "" {
+		u["album"] = v
+	}
+	if v := strings.TrimSpace(sh.Date); v != "" {
+		u["year"] = v
+	}
+	if v := strings.TrimSpace(sh.Genre); v != "" {
+		u["genre"] = v
+	}
+	u["track"] = strconv.Itoa(t.No)
+	if n := len(sh.Tracks); n > 0 {
+		u["tracktotal"] = strconv.Itoa(n)
+	}
+	return u
+}
+
+// audioNameExts 是补标签/改名时当作「音频」的扩展名。
+var audioNameExts = map[string]bool{
+	".flac": true, ".mp3": true, ".m4a": true, ".m4b": true, ".mp4": true,
+	".wav": true, ".ape": true, ".wv": true, ".tta": true, ".dsf": true, ".dff": true,
+}
+
+// findByTrackNo 在目录里找上一轮改名生成的「NN - 歌名.ext」。
+//
+// 只按曲号前缀认领是危险的：同目录里另一张专辑/另一个来源也可能有
+// 「01 - xxx.flac」。所以还必须比对歌名（renameTo 用的正是这首歌名），
+// 有多个候选或歌名对不上时返回 ambiguous=true，由调用方报错让用户修 cue，
+// 绝不写到无关文件上。
+func findByTrackNo(dir string, no int, title string) (string, bool) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	prefix := fmt.Sprintf("%02d - ", no)
+	title = strings.TrimSpace(safeName(title))
+	var matched []string
+	var prefixed []string
+	for _, e := range ents {
+		if e.IsDir() || !audioNameExts[strings.ToLower(filepath.Ext(e.Name()))] {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		prefixed = append(prefixed, name)
+		if title == "" {
+			continue
+		}
+		rest := strings.TrimSuffix(name[len(prefix):], filepath.Ext(name))
+		if strings.EqualFold(strings.TrimSpace(rest), title) {
+			matched = append(matched, name)
+		}
+	}
+	if len(matched) == 1 {
+		return filepath.Join(dir, matched[0]), false
+	}
+	if len(matched) > 1 {
+		return "", true
+	}
+	if title == "" && len(prefixed) == 1 {
+		// cue 没写 TITLE，目录里又只有一个该曲号的文件，才敢认。
+		return filepath.Join(dir, prefixed[0]), false
+	}
+	if len(prefixed) > 0 {
+		return "", true
+	}
+	return "", false
+}
+
+// renameTo 算改名后的路径：同目录 + 「01 - 歌名」+ 原扩展名。
+// 目标已存在且不是自己时保持原名，避免覆盖别人的文件。
+func renameTo(path string, t Track) string {
+	dir := filepath.Dir(path)
+	dst := filepath.Join(dir, OutputNameExt(t, filepath.Ext(path)))
+	if dst == path {
+		return path
+	}
+	if _, err := os.Stat(dst); err == nil {
+		return path
+	}
+	return dst
+}

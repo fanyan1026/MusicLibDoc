@@ -173,6 +173,9 @@ func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 		for _, l := range g.Locals {
 			addAlias(l.Name)
 		}
+		// 平台主名和本地写法不同时也要给一条：组里只有一种本地写法时，
+		// 之前 aliasSet 为空直接跳过，用户就看不到「本地名 = 平台名」这条最有用的建议。
+		addAlias(g.PlatformName)
 		if len(aliasSet) == 0 {
 			continue
 		}

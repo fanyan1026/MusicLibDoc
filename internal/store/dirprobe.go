@@ -105,7 +105,18 @@ func probeOneRoot(root string, excludes map[string]bool) DirProbe {
 	// 误报成「不可写」。命中排除/隐藏即 SkipDir，整棵子树不再下钻。
 	var children []string
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() || path == root {
+		if err != nil {
+			// 子目录不可读本身就是要报的问题：静默跳过会让自检全绿，
+			// 而扫描/写歌词仍在该目录失败。计入 Failed 并跳过整棵子树。
+			if d == nil || d.IsDir() {
+				if len(p.Failed) < dirProbeMaxFailList {
+					p.Failed = append(p.Failed, path)
+				}
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() || path == root {
 			return nil
 		}
 		if strings.HasPrefix(d.Name(), ".") || excludes[d.Name()] {
@@ -163,7 +174,7 @@ func runDirProbes(cfg Obj) {
 // ProbeMusicDirs 在后台探测音乐目录写权限（启动 / 配置变化 / 手动刷新共用）。
 // 已有一轮在跑时不重复起；DirProbeRunning 让调用方（API/前端）能区分
 // 「新起了一轮」和「已被拒绝（探测进行中）」。
-func ProbeMusicDirs() {
+func probeMusicDirsSync() {
 	if !dirProbeBusy.TryLock() {
 		return
 	}
@@ -212,7 +223,7 @@ func retryDirProbeIfDirty() {
 	if AutoProbeGuard != nil && !AutoProbeGuard() {
 		return
 	}
-	go ProbeMusicDirs()
+	go probeMusicDirsSync()
 }
 
 // DirProbeRunning 报告当前是否有一轮探测正在进行。
@@ -232,7 +243,7 @@ func maybeReprobeMusicDirs() {
 		return
 	}
 	// 抢不到锁说明已有一轮在跑；置 dirty，让那轮结束后用新配置补跑，
-	// 不能静默丢失这次配置变化（此前直接 go ProbeMusicDirs() 失败就丢了）。
+	// 不能静默丢失这次配置变化（此前直接 go probeMusicDirsSync() 失败就丢了）。
 	if !ProbeMusicDirsOnce() {
 		dirProbeDirty.Store(true)
 	}
@@ -241,7 +252,7 @@ func maybeReprobeMusicDirs() {
 // MaybeRetryDirProbe 在任务槽位释放后调用：补跑被 guard 推迟的自动重探。
 // 不在这里提前清 dirty——清了再起 goroutine，若此刻恰有一轮探测在跑，
 // 新起的这轮会被 TryLock 拒绝，dirty 已清，这轮补探就永久丢了。
-// 真正的清理由 ProbeMusicDirs 拿到锁后完成。
+// 真正的清理由 probeMusicDirsSync 拿到锁后完成。
 func MaybeRetryDirProbe() {
 	if !AutoProbeEnabled.Load() || !dirProbeDirty.Load() {
 		return
@@ -249,7 +260,7 @@ func MaybeRetryDirProbe() {
 	if AutoProbeGuard != nil && !AutoProbeGuard() {
 		return
 	}
-	go ProbeMusicDirs()
+	go probeMusicDirsSync()
 }
 
 // DirProbeDirty 报告是否有「被推迟、还没补跑」的自动重探。
@@ -265,7 +276,13 @@ func DirProbeResults() []DirProbe {
 		return nil
 	}
 	out := make([]DirProbe, len(dirProbeResults))
-	copy(out, dirProbeResults)
+	for i, p := range dirProbeResults {
+		// Failed 切片也要拷一份：浅拷贝会让调用方与缓存共享底层数组。
+		if len(p.Failed) > 0 {
+			p.Failed = append([]string(nil), p.Failed...)
+		}
+		out[i] = p
+	}
 	return out
 }
 

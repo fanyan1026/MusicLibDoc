@@ -135,8 +135,22 @@ func TestSameOriginWrite(t *testing.T) {
 
 	gw := newReq(http.MethodPost, "localhost", "https://music.example.com")
 	gw = gw.WithContext(context.WithValue(gw.Context(), gatewayCtxKey{}, true))
-	if !sameOriginWrite(gw) {
-		t.Fatal("网关请求应直接放行")
+	if sameOriginWrite(gw) {
+		t.Fatal("网关下跨站且非 JSON 的写请求应拒绝")
+	}
+	// 前端真实请求：JSON fetch，网关下直接放行（Host 对不上也无所谓）。
+	gwJSON := newReq(http.MethodPost, "localhost", "https://music.example.com")
+	gwJSON = gwJSON.WithContext(context.WithValue(gwJSON.Context(), gatewayCtxKey{}, true))
+	gwJSON.Header.Set("Content-Type", "application/json")
+	if !sameOriginWrite(gwJSON) {
+		t.Fatal("网关下 JSON 写请求应放行")
+	}
+	gwJSONHost := newReq(http.MethodPost, "localhost", "https://music.example.com")
+	gwJSONHost = gwJSONHost.WithContext(context.WithValue(gwJSONHost.Context(), gatewayCtxKey{}, true))
+	gwJSONHost.Header.Set("Content-Type", "application/json")
+	gwJSONHost.Header.Set("X-Forwarded-Host", "music.example.com")
+	if !sameOriginWrite(gwJSONHost) {
+		t.Fatal("网关注入的 X-Forwarded-Host 应被采信")
 	}
 }
 
@@ -161,5 +175,75 @@ func TestLoopbackClientIgnoresProxyForwardedFor(t *testing.T) {
 	r.Header.Del("X-Forwarded-For")
 	if !LoopbackClient(r) {
 		t.Fatal("直连回环应识别为本机")
+	}
+}
+
+// 回归：写接口不能靠 GET 触发，也不允许只读访客调用。
+// 审计报告的漏洞是 GET /api/organize/run 会直接开始整理（默认删源）。
+func TestWriteEndpointsRefuseGETAndViewer(t *testing.T) {
+	writePaths := []string{
+		"/api/organize/run", "/api/organize/one",
+		"/api/paths/check", "/api/paths/relayout",
+		"/api/cue/split", "/api/cue/tag",
+		"/api/artist-regions/check", "/api/artist-regions/forget",
+		"/api/rebuild", "/api/intake/revert", "/api/intake/forget",
+		"/api/dirprobe/refresh", "/api/config/restore-corrupt",
+		"/api/scan", "/api/fix", "/api/lrc/save",
+	}
+	for _, p := range writePaths {
+		if !postOnlyAPIs[p] {
+			t.Errorf("%s 是写接口，必须登记在 postOnlyAPIs", p)
+		}
+		called := false
+		h := GuardedHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if called || rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("GET %s 应被 405 拦下，实际 code=%d called=%v", p, rec.Code, called)
+		}
+	}
+}
+
+// 回归：设置页用 GET 拉的只读接口不能被当成写接口，否则页面直接「读取失败」。
+func TestReadOnlyEndpointsNotBlocked(t *testing.T) {
+	for _, p := range []string{"/api/organize/style", "/api/auto-scrape", "/api/organize/preview"} {
+		if postOnlyAPIs[p] {
+			t.Errorf("%s 是只读接口，不能被登记进 postOnlyAPIs", p)
+		}
+		called := false
+		h := GuardedHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if !called {
+			t.Errorf("GET %s 不应被路由层拦下，实际 code=%d", p, rec.Code)
+		}
+	}
+}
+
+func TestRequireWriteRejectsViewerAndGet(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/organize/run", nil)
+	rec := httptest.NewRecorder()
+	if RequireWrite(rec, getReq) || rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET 应被拒绝，实际 code=%d", rec.Code)
+	}
+
+	viewer := httptest.NewRequest(http.MethodPost, "/api/organize/run", nil)
+	viewer.Header.Set("X-Trim-Userid", "1000")
+	viewer = viewer.WithContext(context.WithValue(viewer.Context(), gatewayCtxKey{}, true))
+	rec = httptest.NewRecorder()
+	if RequireWrite(rec, viewer) || rec.Code != http.StatusForbidden {
+		t.Fatalf("只读访客 POST 应被拒绝，实际 code=%d", rec.Code)
+	}
+
+	admin := httptest.NewRequest(http.MethodPost, "/api/organize/run", nil)
+	admin.Header.Set("X-Trim-Userid", "1000")
+	admin.Header.Set("X-Trim-Isadmin", "1")
+	admin = admin.WithContext(context.WithValue(admin.Context(), gatewayCtxKey{}, true))
+	rec = httptest.NewRecorder()
+	if !RequireWrite(rec, admin) {
+		t.Fatalf("网关管理员 POST 应放行，实际 code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

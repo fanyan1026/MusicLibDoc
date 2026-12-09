@@ -12,6 +12,7 @@ func TestDBWriteMissingTracksDoesNotMutateCurrentOnFailure(t *testing.T) {
 	t.Cleanup(func() {
 		currentDB, dbFile = oldDB, oldFile
 		dbCorrupt.Store(oldCorrupt)
+		ResetRepo()
 	})
 	dbFile = filepath.Join(t.TempDir(), "missing-parent", "tracks.json")
 	currentDB = core.Obj{"updated": 1}

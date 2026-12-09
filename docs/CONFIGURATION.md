@@ -112,6 +112,6 @@ Cookie 只保存在本机 `config.json`，不会提交到仓库。网页会显�
 
 ## 安全建议
 
-- 不要把 `config.json`、`tracks.json`、日志或 `backups/` 上传到公开仓库。
+- 不要把 `config.json`、`tracks.sqlite`（或 JSON 回退时的 `tracks.json`）、日志或 `backups/` 上传到公开仓库。
 - 不要把 `8899` 暴露到公网；优先使用飞牛统一网关。
 - 分享截图前检查是否包含 Cookie、内网 IP、NAS 路径和账号信息。

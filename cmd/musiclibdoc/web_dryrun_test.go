@@ -1,0 +1,41 @@
+package main
+
+// 第二十份审计（major 1）：批量刮削标签/封面漏传 dry_run，勾着「仅预检不写入」
+// 仍会真写标签并嵌入封面。源码已改成 withDryRun 包住请求体，这里在产物层再守一道：
+// 运行时 app.js 里每个 tag_fix: true 的请求体前面都必须出现 withDryRun(。
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestScrapeTagBodiesUseWithDryRun(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("web", "app.js"))
+	if err != nil {
+		t.Fatalf("读取 web/app.js 失败：%v", err)
+	}
+	src := string(data)
+	const anchor = "tag_fix: true"
+	idx, found := 0, 0
+	for {
+		i := strings.Index(src[idx:], anchor)
+		if i < 0 {
+			break
+		}
+		pos := idx + i
+		found++
+		start := pos - 700
+		if start < 0 {
+			start = 0
+		}
+		if !strings.Contains(src[start:pos], "withDryRun(") {
+			t.Fatalf("tag_fix: true 的请求体没有走 withDryRun，预检模式下会真写盘（偏移 %d）", pos)
+		}
+		idx = pos + len(anchor)
+	}
+	if found == 0 {
+		t.Fatal("app.js 里没有找到 tag_fix: true，测试锚点已失效，请同步更新")
+	}
+}

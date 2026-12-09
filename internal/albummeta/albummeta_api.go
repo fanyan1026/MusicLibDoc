@@ -116,7 +116,7 @@ func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
 			"quality": Obj{"score": e.Quality.Score, "sync": e.Quality.Sync,
 				"lines": e.Quality.Lines, "coverage": e.Quality.Coverage,
 				"last": e.Quality.Last, "duration": e.Quality.Duration,
-				"tail_gap": e.Quality.TailGap, "avg_gap": e.Quality.AvgGap,
+				"tail_gap": e.Quality.TailGap, "avg_gap": e.Quality.SecPerLine,
 				"ads": e.Quality.Ads, "bilingual": e.Quality.Bilingual,
 				"reasons": core.ToAnySlice(e.Quality.Reasons)},
 			"reasons": core.ToAnySlice(e.Reasons), "recommended": e.Recommended, "preview": preview,
@@ -373,8 +373,20 @@ func MergeResolvedAlbumChanges(cur, changed, items Obj) {
 	for k, v := range changed {
 		if existing, _ := cur[k].(Obj); existing != nil {
 			manual, _ := existing["manual"].(bool)
-			if manual && core.Str(existing["name"]) != "" {
+			locked, _ := existing["tag_locked"].(bool)
+			if (manual || locked) && core.Str(existing["name"]) != "" {
 				items[k] = core.Str(existing["name"])
+				continue
+			}
+			// 即便允许覆盖元数据，也要把用户的「标签锁定」原样带过去：
+			// 锁的是标签，不是专辑匹配结果，换匹配不该顺手解锁。
+			if m, ok := v.(Obj); ok && locked {
+				m = core.CopyObj(m)
+				m["tag_locked"] = true
+				if reason := core.Str(existing["tag_lock_reason"]); reason != "" {
+					m["tag_lock_reason"] = reason
+				}
+				cur[k] = m
 				continue
 			}
 		}
@@ -423,16 +435,29 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 		_, hasState := existing["state"]
 		_, hasSongs := existing["songs"]
 		manual, _ := existing["manual"].(bool)
-		if existing != nil && core.Str(existing["name"]) != "" && (manual || (!force && (hasState || hasSongs))) {
+		locked, _ := existing["tag_locked"].(bool)
+		// tag_locked 表示用户锁了标签，强制重新匹配也不能动它；
+		// 以前只判 manual，锁过的专辑被 force 覆盖后锁字段消失，后续自动刮削
+		// 会直接盖掉手工标签。
+		if existing != nil && core.Str(existing["name"]) != "" && (manual || locked || (!force && (hasState || hasSongs))) {
 			items[aid] = core.Str(existing["name"])
 			continue
 		}
-		first := ts[0]
-		artist := core.Str(first["album_artist"])
-		if artist == "" {
-			artist = core.Str(first["artist"])
+		// 与 AlbumVersionsForAPI 共用同一套取词：先按 path 实时读一次真实
+		// 标签，再优先用 tag_artist/artist 的标签原值（album_artist 是
+		// parseArtist 归一化后的 Main，可能已被 feat 截断）。
+		// 以前这里直接拿库里的 album_artist + album_name，标签空、被目录名
+		// 兜底污染的专辑会带着「其他 / 未分类专辑」去检索，命中率极低；
+		// 同一张专辑在「版本查询」里能匹配、在「批量匹配」里却失败。
+		first := realTagsForTrack(ts[0])
+		artist := ""
+		for _, k := range []string{"tag_artist", "artist", "album_artist"} {
+			if v := strings.TrimSpace(core.Str(first[k])); v != "" {
+				artist = v
+				break
+			}
 		}
-		hint := core.Str(first["album_name"])
+		hint := albumQueryHint(first, "")
 		var titles []string
 		for _, t := range ts {
 			ti := core.Str(t["title"])
@@ -468,6 +493,9 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 		}
 		MergeResolvedAlbumChanges(cur, changed, items)
 		db["albums"] = cur
+		// 旧版把匹配结果存在 album_meta 键下；新键接管后旧键必须一起清掉，
+		// 否则别处按旧键回读会拿到过期结果（与 DeleteAlbumMeta 保持一致）。
+		delete(db, "album_meta")
 	}); err != nil {
 		for aid := range changed {
 			delete(items, aid)

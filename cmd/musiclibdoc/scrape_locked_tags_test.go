@@ -52,8 +52,13 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Artist != "平台歌手" || info.Album != "平台专辑" {
-		t.Fatalf("标签未被刮削写入：artist=%q album=%q", info.Artist, info.Album)
+	// 专辑艺人只写 albumartist：曲目级 artist 不能被专辑艺人覆盖，
+	// 否则多艺人专辑/合集的演唱者（含 feat./客串）会被永久改掉。
+	if info.Artist != "旧歌手" {
+		t.Fatalf("曲目 artist 不应被覆盖：artist=%q", info.Artist)
+	}
+	if info.AlbumArtist != "平台歌手" || info.Album != "平台专辑" {
+		t.Fatalf("标签未被刮削写入：albumartist=%q album=%q", info.AlbumArtist, info.Album)
 	}
 }
 

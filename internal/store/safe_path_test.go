@@ -33,6 +33,9 @@ func TestSafeInsideGuard(t *testing.T) {
 
 	inRoot := filepath.Join(root, "album", "disc1", "song.mp3")
 	newLrc := filepath.Join(root, "album", "disc1", "song.lrc") // 尚不存在，靠父目录解析
+	// 手动入库/整理落位的目标目录往往还没建：整段父目录都不存在也必须判为库内。
+	newAlbum := filepath.Join(root, "新专辑", "cd1", "song.flac")
+	outsideNew := filepath.Join(outside, "新专辑", "song.flac")
 	cases := []struct {
 		name string
 		path string
@@ -41,6 +44,8 @@ func TestSafeInsideGuard(t *testing.T) {
 		{"目录本身", root, true},
 		{"根内文件", inRoot, true},
 		{"根内新建文件", newLrc, true},
+		{"根内新建目录下的文件", newAlbum, true},
+		{"根外新建目录下的文件", outsideNew, false},
 		{"根外文件", outsideFile, false},
 		{"前缀相同的兄弟目录", filepath.Join(sibling, "song.mp3"), false},
 		{"相对路径越界", filepath.Join(root, "..", filepath.Base(outside), "song.mp3"), false},
@@ -80,6 +85,56 @@ func TestSafeInsideGuard(t *testing.T) {
 			t.Fatal("指向音乐目录内的软链应放行")
 		}
 	})
+
+	// 软链存在但目标已被删除：EvalSymlinks 报 ErrNotExist，不能当成普通目录放行。
+	t.Run("悬空软链失败关闭", func(t *testing.T) {
+		gone := filepath.Join(outside, "gone")
+		if err := os.MkdirAll(gone, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(root, "dangling")
+		if err := os.Symlink(gone, link); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		if err := os.RemoveAll(gone); err != nil {
+			t.Fatal(err)
+		}
+		if SafeInside(filepath.Join(link, "song.mp3"), []string{root}) {
+			t.Fatal("软链存在但目标已不在时必须拒绝，不能当新路径放行")
+		}
+	})
+
+	// 解析失败（软链成环）不等于「路径不存在」：不能当成普通目录拼回库内放行。
+	t.Run("成环软链失败关闭", func(t *testing.T) {
+		a := filepath.Join(root, "loop_a")
+		b := filepath.Join(root, "loop_b")
+		if err := os.Symlink(b, a); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		if err := os.Symlink(a, b); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		if SafeInside(filepath.Join(a, "song.mp3"), []string{root}) {
+			t.Fatal("软链解析失败时必须拒绝，不能当普通路径放行")
+		}
+	})
+}
+
+func TestPathBlocksFallback(t *testing.T) {
+	dir := t.TempDir()
+	if pathBlocksFallback(dir) {
+		t.Fatal("普通目录不应阻止回退")
+	}
+	if pathBlocksFallback(filepath.Join(dir, "missing")) {
+		t.Fatal("确实不存在的路径不应阻止回退")
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	if !pathBlocksFallback(link) {
+		t.Fatal("软链存在时必须阻止回退")
+	}
 }
 
 // 抑制点本身也要有最低质量门槛：不允许裸 #nosec，必须写规则 ID 和可核对理由。

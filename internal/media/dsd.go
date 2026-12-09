@@ -34,6 +34,10 @@ func parseID3Tag(data []byte, info *AudioInfo) {
 	ParseID3WithHeader(data[10:end], ver, data[5], info)
 }
 
+// id3MaxRead 是 ID3 标签读取上限：size 字段损坏时 syncsafe 上限约 256MB，
+// 一次性分配会把小内存的 fnOS 机器直接 OOM。
+const id3MaxRead = 32 << 20
+
 // readID3At 从指定偏移读取一个完整的 ID3v2 标签。偏移/长度都按实际文件大小
 // 校验，避免相信 DSF 头里可能未回填的 fileSize。
 func readID3At(f *os.File, offset, fileSize int64) ([]byte, bool) {
@@ -47,6 +51,11 @@ func readID3At(f *os.File, offset, fileSize int64) ([]byte, bool) {
 	need := int64(10 + Syncsafe(head[6:10]))
 	if head[3] >= 4 && head[5]&0x10 != 0 {
 		need += 10 // ID3v2.4 footer
+	}
+	// size 字段损坏时 syncsafe 上限约 256MB，一次性分配会在 1–2GB 的机器上
+	// 直接 OOM；与 Ogg 头部扫描、DFF 的 ID3 块一样封顶 32MB。
+	if need > id3MaxRead {
+		need = id3MaxRead
 	}
 	if need > fileSize-offset {
 		need = fileSize - offset
@@ -296,8 +305,8 @@ func ReadDFF(path string) (*AudioInfo, error) {
 			}
 		case "ID3 ":
 			n := size
-			if n > 32<<20 {
-				n = 32 << 20
+			if n > id3MaxRead {
+				n = id3MaxRead
 			}
 			body := make([]byte, n)
 			if _, err := f.Seek(bodyAt, io.SeekStart); err == nil {

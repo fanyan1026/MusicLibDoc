@@ -445,6 +445,10 @@ func InspectTrack(path, lrcPath string, cfg Obj) Obj {
 			rec["lrc_encoding"] = info.Encoding
 			parsed := core.ParseText(text)
 			rec["lrc_lines"] = len(parsed.Entries)
+			// 判重（DuplicateLyrics）用的指纹在这里顺手算掉：扫描本来就要读
+			// 歌词正文，存进记录后判重不必再逐首 os.ReadFile 一遍，
+			// 增量扫描「不读全部歌词」的优化才不会被判重抵消。
+			rec["lrc_fp"] = lyricFingerprint(text)
 			if inlineText != "" && len(parsed.Entries) > 0 {
 				if a, b, diff, mismatch := lyricDiff(parsed.Entries, inlineText); mismatch {
 					push("inline_mismatch", "info",

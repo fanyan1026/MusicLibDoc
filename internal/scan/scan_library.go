@@ -59,7 +59,10 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 		if strings.HasPrefix(name, ".") {
 			// 写入事务的留底文件（.名字.mltx-xxxx）在进程崩溃时会残留；隐藏文件
 			// 不参与扫描，随手清掉超过 1 小时的，避免长期占空间，也避开正在写的。
-			if strings.Contains(name, ".mltx-") && time.Since(info.ModTime()) > time.Hour {
+			// 只清 txwrite 的精确留底名 .原名.mltx-<12 位十六进制>；
+			// 以前用 strings.Contains(name, ".mltx-")，连 .mltx-notes 这种
+			// 名字里只是恰好含该片段的隐藏文件也会被删。
+			if store.IsTxStageName(name) && time.Since(info.ModTime()) > time.Hour {
 				_ = os.Remove(p)
 			}
 			if skipHidden {
@@ -70,6 +73,56 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 		return nil
 	})
 	return out, skipped, err
+}
+
+// UnderSkipped 判断路径是否落在本次扫描跳过的目录里。
+// 跳过的目录下「没扫到」不等于「已删除」，合并曲库时必须保留旧记录。
+func UnderSkipped(path string, skipped []string) bool {
+	if path == "" || len(skipped) == 0 {
+		return false
+	}
+	p := strings.ToLower(filepath.Clean(path))
+	for _, s := range skipped {
+		if s == "" {
+			continue
+		}
+		d := strings.ToLower(filepath.Clean(s))
+		if p == d || strings.HasPrefix(p, d+string(os.PathSeparator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// remapPaths 把真实目录下的路径换回配置里的逻辑根前缀。
+func remapPaths(paths []string, realRoot, logicalRoot string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		rel, err := filepath.Rel(realRoot, p)
+		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			out = append(out, p)
+			continue
+		}
+		out = append(out, filepath.Join(logicalRoot, rel))
+	}
+	return out
+}
+
+func remapSkipped(list []skippedDir, realRoot, logicalRoot string) []skippedDir {
+	if len(list) == 0 {
+		return list
+	}
+	out := make([]skippedDir, 0, len(list))
+	for _, sk := range list {
+		rel, err := filepath.Rel(realRoot, sk.path)
+		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			out = append(out, sk)
+			continue
+		}
+		sk.path = filepath.Join(logicalRoot, rel)
+		out = append(out, sk)
+	}
+	return out
 }
 
 func AudioSig(path string) []interface{} {
@@ -146,6 +199,9 @@ type ScanResult struct {
 	BadRoots []string
 	// Stopped 表示扫描被取消（shouldStop 触发）而提前结束，结果是半份数据。
 	Stopped bool
+	// SkippedDirs 是遍历中因权限/IO 读不了而被跳过的子目录（或文件）。
+	// 这些路径下的旧记录在本次结果里「恰好不存在」，调用方绝不能据此删记录。
+	SkippedDirs []string
 }
 
 // ScanLibrary 是全库入口。ScanLibraryIn 支持只遍历指定根目录（文件变化监听
@@ -174,7 +230,22 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			badRoots = append(badRoots, root)
 			continue
 		}
-		files, skipped, err := iterFiles(root, skipHidden, excludes, shouldStop)
+		// 音乐根自己可能是软链（比如指向存储池里的真实目录）。os.Stat 会跟随
+		// 软链所以预检通过，但 filepath.Walk 用 Lstat，看到的是「软链文件」，
+		// 于是整棵树都扫不到、旧记录反被当成已删除。
+		// 解决方式是遍历真实目录，再把路径前缀映射回配置里写的逻辑根，
+		// 保证曲目 ID 与用户配置一致，不因为一次修复就整库换 ID。
+		walkRoot := root
+		if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			if real, err := filepath.EvalSymlinks(root); err == nil {
+				walkRoot = real
+			}
+		}
+		files, skipped, err := iterFiles(walkRoot, skipHidden, excludes, shouldStop)
+		if walkRoot != root {
+			files = remapPaths(files, walkRoot, root)
+			skipped = remapSkipped(skipped, walkRoot, root)
+		}
 		allSkipped = append(allSkipped, skipped...)
 		if err != nil {
 			Logf("WARN", "目录遍历失败，跳过本次结果："+root+"："+err.Error())
@@ -202,6 +273,18 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		}
 		perDirLrc[d][strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))] = p
 	}
+	// 目录内 lrc 按键排序后再匹配：同一目录有多份同 key 的 .lrc 时，
+	// 遍历 map 的随机顺序会让两次扫描选中不同的文件，lrc_path 抖动还会
+	// 触发重新检测。
+	dirLrcKeys := map[string][]string{}
+	for d, lm := range perDirLrc {
+		keys := make([]string, 0, len(lm))
+		for k := range lm {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		dirLrcKeys[d] = keys
+	}
 	pair := map[string]string{}
 	usedLrc := map[string]bool{}
 	audioByDir := map[string][]string{}
@@ -217,7 +300,8 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			continue
 		}
 		clean := stripTrackPrefix(stem)
-		for s, p := range lm {
+		for _, s := range dirLrcKeys[filepath.Dir(a)] {
+			p := lm[s]
 			if usedLrc[p] {
 				continue
 			}
@@ -231,7 +315,8 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			continue
 		}
 		base := core.NormKey(stripVersionSuffix(core.OrDefault(clean, stem)))
-		for s, p := range lm {
+		for _, s := range dirLrcKeys[filepath.Dir(a)] {
+			p := lm[s]
 			if usedLrc[p] {
 				continue
 			}
@@ -252,8 +337,8 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			continue
 		}
 		var left []string
-		for _, p := range perDirLrc[d] {
-			if !usedLrc[p] {
+		for _, s := range dirLrcKeys[d] {
+			if p := perDirLrc[d][s]; !usedLrc[p] {
 				left = append(left, p)
 			}
 		}
@@ -283,7 +368,8 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		rec  Obj
 	}
 	jobsCh := make(chan job, 4)
-	workers := store.CfgInt(store.LoadConfig(), "scan_workers")
+	// 复用本次扫描已经读进来的 cfg，别为拿 worker 数再整份读一次配置。
+	workers := store.CfgInt(cfg, "scan_workers")
 	if workers <= 0 {
 		workers = 4
 	}
@@ -293,7 +379,9 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	}
 	budget := newMemBudget(scanMemoryBudgetBytes)
 
-	results := make(chan job, total+1)
+	// 缓冲只为吸收 worker 抖动，不需要按曲目总数预分配：几千首的库
+	// 直接开 total+1 的缓冲会白占一段常驻内存。
+	results := make(chan job, workers*2)
 	var wg sync.WaitGroup
 	wg.Add(workers)
 	processScanJob := func(j job) (rec Obj) {
@@ -484,7 +572,11 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	if shouldStop != nil && shouldStop() {
 		stopped = true
 	}
-	return ScanResult{Tracks: tracks, Orphans: orphans, BadRoots: badRoots, Stopped: stopped, Stats: Obj{
+	var skippedPaths []string
+	for _, sk := range allSkipped {
+		skippedPaths = append(skippedPaths, sk.path)
+	}
+	return ScanResult{Tracks: tracks, Orphans: orphans, BadRoots: badRoots, Stopped: stopped, SkippedDirs: skippedPaths, Stats: Obj{
 		"audio": len(allAudio), "lrc": len(allLrc), "paired": paired, "missing": missing,
 		"bad": bad, "warn": warn, "orphan_lrc": len(orphans), "reused": reused,
 		"checked": checked, "instrumental": instN, "removed": 0, "full": full,
@@ -503,13 +595,19 @@ func DuplicateLyrics(tracks []Obj) []DupHit {
 		if core.Str(t["lrc_path"]) == "" {
 			continue
 		}
-		raw, err := os.ReadFile(core.Str(t["lrc_path"]))
-		if err != nil {
-			continue
-		}
-		fp := lyricFingerprint(string(raw))
+		fp := core.Str(t["lrc_fp"])
 		if fp == "" {
-			continue
+			// 老记录没有指纹（或指纹判定为空）：读一次并回写到记录上，
+			// 随本次写库持久化，下次扫描不再读。
+			raw, err := os.ReadFile(core.Str(t["lrc_path"]))
+			if err != nil {
+				continue
+			}
+			fp = lyricFingerprint(string(raw))
+			if fp == "" {
+				continue
+			}
+			t["lrc_fp"] = fp
 		}
 		groups[fp] = append(groups[fp], t)
 	}

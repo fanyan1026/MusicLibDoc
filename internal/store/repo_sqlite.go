@@ -1,0 +1,372 @@
+package store
+
+// SQLite 实现：曲库拆成「按 id 的行」存，写入只落变化的行。
+// 表结构刻意做得极简（docs + meta），这样加字段不需要改 schema，
+// 业务侧的 core.Obj 也完全不用改——记录仍是 JSON，只是按 id 分行存。
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	sqlite "modernc.org/sqlite" // 纯 Go 驱动，无 cgo，amd64/arm64 都能交叉编译
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+const (
+	sqlUpsertDoc = `INSERT INTO docs(kind,id,json) VALUES(?,?,?)
+ON CONFLICT(kind,id) DO UPDATE SET json=excluded.json`
+	sqlDelDoc      = `DELETE FROM docs WHERE kind=? AND id=?`
+	sqlUpsertMeta  = `INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`
+	sqlDelMeta     = `DELETE FROM meta WHERE k=?`
+	sqlSchemaStmts = `
+CREATE TABLE IF NOT EXISTS docs(
+  kind TEXT NOT NULL,
+  id   TEXT NOT NULL,
+  json TEXT NOT NULL,
+  PRIMARY KEY(kind,id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS meta(
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
+) WITHOUT ROWID;`
+)
+
+type sqliteRepo struct {
+	jsonPath string // 迁移来源：data/tracks.json
+	path     string // data/tracks.sqlite
+	db       *sql.DB
+	ready    bool // WAL 与建表只在首次打开时做
+}
+
+func (r *sqliteRepo) Name() string { return "sqlite" }
+
+func (r *sqliteRepo) open() error {
+	if r.db != nil {
+		return nil
+	}
+	// 不在 open 里创建目录：数据目录由 InitPaths 负责，这里若顺手建目录，
+	// 「父目录不可写」会变成静默成功，写盘失败反而测不出来。
+	db, err := sql.Open("sqlite", r.path)
+	if err != nil {
+		return err
+	}
+	// 写库本身已在 dbMu 下串行，连接池限制为 1 可以彻底避免 SQLITE_BUSY，
+	// 代价是读也要排队——但 Load 只在启动/重载时调用，可以接受。
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	// busy_timeout / synchronous 是连接级设置，每次打开都要设；
+	// WAL 是库级持久属性、建表也只需一次，放进 ready 标记里跳过。
+	for _, pragma := range []string{
+		"PRAGMA busy_timeout=5000",
+		"PRAGMA synchronous=NORMAL",
+	} {
+		if _, err := db.Exec(pragma); err != nil {
+			_ = db.Close()
+			return err
+		}
+	}
+	if !r.ready {
+		if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+			_ = db.Close()
+			return err
+		}
+		if _, err := db.Exec(sqlSchemaStmts); err != nil {
+			_ = db.Close()
+			return err
+		}
+		r.ready = true
+	}
+	r.db = db
+	return nil
+}
+
+func (r *sqliteRepo) Close() error {
+	if r.db == nil {
+		return nil
+	}
+	err := r.db.Close()
+	r.db = nil
+	return err
+}
+
+func (r *sqliteRepo) Load() (core.Obj, error) {
+	if _, err := os.Stat(r.path); os.IsNotExist(err) {
+		// SQLite 库还不存在：有旧 JSON 就先迁移，否则算首次启动。
+		if _, jerr := os.Stat(r.jsonPath); jerr == nil {
+			return r.migrateFromJSON()
+		}
+		return nil, ErrRepoNotExist
+	}
+	if err := r.open(); err != nil {
+		_, serr := os.Stat(r.path)
+		switch {
+		case serr == nil:
+			// 库文件在但打不开。只有真正的格式损坏才交给上层改名留档；
+			// busy / 权限 / 只读 / I/O 抖动都是可恢复的，改名会把健康库锁死，
+			// 必须按「读取失败」处理（失败关闭但不搬文件）。
+			if sqliteIsCorrupt(err) {
+				return nil, fmt.Errorf("%w: %v", ErrRepoCorrupt, err)
+			}
+			return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		case errors.Is(serr, os.ErrNotExist):
+			// 文件确实不存在（从未建库或整库被移走）：退回 JSON 至少能启动。
+			return activateJSONFallback(r.jsonPath).Load()
+		default:
+			// 权限/EIO 等导致 Stat 也失败：库状态未知。此时降级 JSON 会凭空
+			// 造出第二份曲库并往那边写，必须按读取失败返回，让上层重试/报错。
+			return nil, fmt.Errorf("%w: 无法确认库文件状态：%v", ErrRepoReadFail, serr)
+		}
+	}
+	// 用完即关：曲库操作频率很低（启动读一次、保存时写一次），
+	// 长期持有连接会在 Windows 上锁住文件（测试删临时目录、用户换存储都会踩到）。
+	defer r.Close()
+
+	db := core.Obj{}
+	for _, kind := range tableKeys() {
+		db[kind] = core.Obj{}
+	}
+	rows, err := r.db.Query(`SELECT kind,id,json FROM docs`)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, id, js string
+		if err := rows.Scan(&kind, &id, &js); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		}
+		var rec core.Obj
+		if err := json.Unmarshal([]byte(js), &rec); err != nil {
+			return nil, fmt.Errorf("%w: 曲目记录解析失败(%s/%s): %v", ErrRepoCorrupt, kind, id, err)
+		}
+		tbl, _ := db[kind].(core.Obj)
+		if tbl == nil {
+			continue
+		}
+		tbl[id] = rec
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+	}
+
+	mrows, err := r.db.Query(`SELECT k,v FROM meta`)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+	}
+	defer mrows.Close()
+	for mrows.Next() {
+		var k, v string
+		if err := mrows.Scan(&k, &v); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		}
+		var val interface{}
+		if err := json.Unmarshal([]byte(v), &val); err != nil {
+			continue // 单个 meta 坏掉不该让整库读不出来
+		}
+		db[k] = val
+	}
+	if err := mrows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+	}
+
+	if _, ok := db["updated"]; !ok {
+		db["updated"] = 0
+	}
+	return db, nil
+}
+
+// migrateFromJSON 把旧单文件曲库一次性导入 SQLite。
+// 成功后才把 tracks.json 改名留档（内容原样保留，不删除），失败则回滚。
+func (r *sqliteRepo) migrateFromJSON() (core.Obj, error) {
+	b, err := os.ReadFile(r.jsonPath) // #nosec G304 -- 固定私有数据目录下的曲库路径
+	if os.IsNotExist(err) {
+		return nil, ErrRepoNotExist
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+	}
+	db, perr := parseDBBytes(b)
+	if perr != nil {
+		return nil, perr // ErrRepoCorrupt：交给上层改名留档，不迁移坏数据
+	}
+	if err := r.open(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+	}
+	defer r.Close()
+	if err := r.saveAll(db); err != nil {
+		_ = r.Close()
+		_ = os.Remove(r.path)
+		return nil, fmt.Errorf("%w: 迁移写入失败: %v", ErrRepoReadFail, err)
+	}
+	// 条数对不上说明迁移中途丢了数据，宁可退回 JSON 也不接受半份库。
+	if got, cerr := r.countDocs(); cerr != nil || got != countDBRows(db) {
+		_ = r.Close()
+		_ = os.Remove(r.path)
+		return nil, fmt.Errorf("%w: 迁移校验失败(期望 %d 行，实际 %d)", ErrRepoReadFail, countDBRows(db), got)
+	}
+	bak := fmt.Sprintf("%s.migrated-%d", r.jsonPath, time.Now().Unix())
+	if rerr := os.Rename(r.jsonPath, bak); rerr != nil {
+		Logf("WARN", "曲库迁移完成，但旧文件改名失败（下次启动会跳过迁移）："+rerr.Error())
+	} else {
+		Logf("INFO", "曲库已从 JSON 迁移到 SQLite，旧文件保留为 "+filepath.Base(bak))
+	}
+	return db, nil
+}
+
+func (r *sqliteRepo) countDocs() (int, error) {
+	var n int
+	err := r.db.QueryRow(`SELECT COUNT(*) FROM docs`).Scan(&n)
+	return n, err
+}
+
+func countDBRows(db core.Obj) int {
+	n := 0
+	for _, kind := range tableKeys() {
+		if tbl, ok := db[kind].(core.Obj); ok {
+			n += len(tbl)
+		}
+	}
+	return n
+}
+
+func (r *sqliteRepo) Save(prev, next core.Obj) error {
+	if err := r.open(); err != nil {
+		return err
+	}
+	defer r.Close()
+	if prev == nil {
+		return r.saveAll(next)
+	}
+	ch := diffDB(prev, next)
+	if ch.Empty() {
+		return nil
+	}
+
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }() // 已 Commit 时是空操作
+
+	for _, kind := range tableKeys() {
+		for id, rec := range tableOf(ch, kind) {
+			if rec == nil {
+				if _, err := tx.Exec(sqlDelDoc, kind, id); err != nil {
+					return err
+				}
+				continue
+			}
+			b, merr := json.Marshal(*rec)
+			if merr != nil {
+				return merr
+			}
+			if _, err := tx.Exec(sqlUpsertDoc, kind, id, string(b)); err != nil {
+				return err
+			}
+		}
+	}
+	for k, v := range ch.MetaSet {
+		b, merr := json.Marshal(v)
+		if merr != nil {
+			return merr
+		}
+		if _, err := tx.Exec(sqlUpsertMeta, k, string(b)); err != nil {
+			return err
+		}
+	}
+	for _, k := range ch.MetaDel {
+		if _, err := tx.Exec(sqlDelMeta, k); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// saveAll 用于全库替换（扫描结果整体落库）：清空后一次写完，仍然是一个事务。
+func (r *sqliteRepo) saveAll(db core.Obj) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM docs`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM meta`); err != nil {
+		return err
+	}
+	for _, kind := range tableKeys() {
+		tbl, _ := db[kind].(core.Obj)
+		for id, v := range tbl {
+			rec, ok := v.(core.Obj)
+			if !ok {
+				continue
+			}
+			b, merr := json.Marshal(rec)
+			if merr != nil {
+				return merr
+			}
+			if _, err := tx.Exec(sqlUpsertDoc, kind, id, string(b)); err != nil {
+				return err
+			}
+		}
+	}
+	for k, v := range db {
+		if isTableKey(k) {
+			continue
+		}
+		b, merr := json.Marshal(v)
+		if merr != nil {
+			return merr
+		}
+		if _, err := tx.Exec(sqlUpsertMeta, k, string(b)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// sqliteIsCorrupt 区分「数据库文件本身坏了」与「暂时打不开」。
+// 只有 SQLITE_CORRUPT / SQLITE_NOTADB（以及等价的驱动报错文本）才允许
+// 上层把文件改名留档；busy、permission、read-only、I/O 错误都必须保持原样，
+// 等环境恢复后重试，否则一次锁冲突就把健康曲库搬走。
+func sqliteIsCorrupt(err error) bool {
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		switch se.Code() {
+		case 11, 26, 267: // SQLITE_CORRUPT / SQLITE_NOTADB / SQLITE_CORRUPT_VTAB
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "file is not a database") ||
+		strings.Contains(msg, "database disk image is malformed")
+}
+
+func (r *sqliteRepo) BackupCorrupt() (string, error) {
+	_ = r.Close()
+	// 迁移阶段损坏的是 JSON，SQLite 还没建起来，改名的应是 JSON 原文件。
+	if _, err := os.Stat(r.path); os.IsNotExist(err) {
+		if _, jerr := os.Stat(r.jsonPath); jerr == nil {
+			bak := fmt.Sprintf("%s.corrupt-%d", r.jsonPath, time.Now().Unix())
+			return bak, os.Rename(r.jsonPath, bak)
+		}
+	}
+	bak := fmt.Sprintf("%s.corrupt-%d", r.path, time.Now().Unix())
+	if err := os.Rename(r.path, bak); err != nil {
+		return "", err
+	}
+	_ = os.Remove(r.path + "-wal")
+	_ = os.Remove(r.path + "-shm")
+	// 坏库已经移走，下一次打开会是全新的空库：必须重新做 WAL 与建表，
+	// 否则 ready 还停在 true，新库没有表，保存时报 no such table。
+	r.ready = false
+	return bak, nil
+}

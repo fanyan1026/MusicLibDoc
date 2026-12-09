@@ -5,10 +5,33 @@ import (
 	"encoding/binary"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+// testTinyPNG 生成真正完整的 1×1 PNG：封面上限现在会校验 IEND，
+// 原来 12 字节的假 PNG 头会被当成截断图拒绝。
+func testTinyPNG(t *testing.T) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func testTinyJPEG(t *testing.T) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1)), nil); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
 
 func m4aSTCO(offsets ...uint32) []byte {
 	body := make([]byte, 8)
@@ -105,9 +128,9 @@ func TestUpdateM4ATagsAndCover(t *testing.T) {
 	}
 
 	// 1x1 PNG
-	png := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}
+	pngData := testTinyPNG(t)
 	updates := map[string]string{"title": "新标题", "artist": "平台歌手", "album": "平台专辑"}
-	if err := media.UpdateM4ATags(p, updates, nil, false, png); err != nil {
+	if err := media.UpdateM4ATags(p, updates, nil, false, pngData); err != nil {
 		t.Fatal(err)
 	}
 
@@ -122,7 +145,7 @@ func TestUpdateM4ATagsAndCover(t *testing.T) {
 	if info.Title != "新标题" || info.Artist != "平台歌手" || info.Album != "平台专辑" {
 		t.Fatalf("标签未写回：%+v", info)
 	}
-	if !bytes.Equal(info.Cover, png) {
+	if !bytes.Equal(info.Cover, pngData) {
 		t.Fatalf("封面未写回：%v", info.Cover)
 	}
 
@@ -189,8 +212,8 @@ func TestM4ABareMetaReadWrite(t *testing.T) {
 	oldOffset := readSTCO(t, before)
 
 	// 写：裸 meta 保持裸结构（不能凭空塞 version/flags），标签/封面写回，stco 同步。
-	png := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}
-	if err := media.UpdateM4ATags(p, map[string]string{"title": "裸元标题", "artist": "裸元歌手"}, nil, false, png); err != nil {
+	pngData := testTinyPNG(t)
+	if err := media.UpdateM4ATags(p, map[string]string{"title": "裸元标题", "artist": "裸元歌手"}, nil, false, pngData); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(p)
@@ -201,7 +224,7 @@ func TestM4ABareMetaReadWrite(t *testing.T) {
 	if info.Title != "裸元标题" || info.Artist != "裸元歌手" {
 		t.Fatalf("裸 meta 写回失败：%+v", info)
 	}
-	if !bytes.Equal(info.Cover, png) {
+	if !bytes.Equal(info.Cover, pngData) {
 		t.Fatalf("裸 meta 封面未写回：%v", info.Cover)
 	}
 

@@ -47,6 +47,24 @@ func SendJobNotification(snap core.Obj) {
 	if !NotifyGate(n, status, kind, sum) {
 		return
 	}
+	body := JobBody(title, status, sum)
+	subject := "【乐库医生】" + title + " · " + map[string]string{"done": "完成", "error": "失败", "cancelled": "已取消"}[status]
+	go func() {
+		if core.Truthy(n["email_enabled"]) {
+			if err := SendEmail(cfg, subject, body); err != nil {
+				Logf("WARN", "邮件通知失败："+err.Error())
+			}
+		}
+		if core.Truthy(n["wecom_enabled"]) {
+			if err := SendWecom(cfg, body); err != nil {
+				Logf("WARN", "企业微信通知失败："+err.Error())
+			}
+		}
+	}()
+}
+
+// JobBody 组装通知正文（纯函数，便于回归测试逐项核对计数）。
+func JobBody(title, status string, sum core.Obj) string {
 	got := int(core.NumOr(sum["downloaded"], 0))
 	axis := int(core.NumOr(sum["axis_downloaded"], 0))
 	fixed := int(core.NumOr(sum["fixed"], 0))
@@ -54,6 +72,9 @@ func SendJobNotification(snap core.Obj) {
 	tagged := int(core.NumOr(sum["tagged"], 0))
 	covers := int(core.NumOr(sum["covers"], 0))
 	resolved := int(core.NumOr(sum["album_resolved"], 0))
+	albumFailed := int(core.NumOr(sum["album_failed"], 0))
+	saveFailed := int(core.NumOr(sum["save_failed"], 0))
+	failed := listCount(sum["failed"]) + int(core.NumOr(sum["download_failed"], 0))
 	lines := []string{
 		fmt.Sprintf("状态：%s", map[string]string{"done": "完成", "error": "失败", "cancelled": "已取消"}[status]),
 		fmt.Sprintf("范围：%s", core.Str(sum["scope"])),
@@ -70,26 +91,24 @@ func SendJobNotification(snap core.Obj) {
 	if tagged > 0 || covers > 0 {
 		lines = append(lines, fmt.Sprintf("标签：%d 首；封面：%d 首", tagged, covers))
 	}
-	if resolved > 0 {
-		lines = append(lines, fmt.Sprintf("专辑匹配：%d 张成功，%d 张未匹配", resolved, int(core.NumOr(sum["album_failed"], 0))))
+	if resolved > 0 || albumFailed > 0 {
+		lines = append(lines, fmt.Sprintf("专辑匹配：%d 张成功，%d 张未匹配", resolved, albumFailed))
+	}
+	if saveFailed > 0 {
+		// 曲库保存失败是「已经动了文件但索引没落盘」，比未匹配更严重，必须单独露出来。
+		lines = append(lines, fmt.Sprintf("曲库保存失败：%d 首（文件已处理，索引未落盘，请重试）", saveFailed))
+	}
+	if failed > 0 {
+		// 全部失败时 downloaded 是 0，以前正文只写成功数，用户看不出「一首都没成」。
+		lines = append(lines, fmt.Sprintf("下载/处理失败：%d 首", failed))
+		if r := listFirstReason(sum["failed"]); r != "" {
+			lines = append(lines, "首个失败原因："+r)
+		}
 	}
 	if e := core.Str(sum["error"]); e != "" {
 		lines = append(lines, "失败原因："+e)
 	}
-	body := "【乐库医生】" + title + "\n" + strings.Join(lines, "\n")
-	subject := "【乐库医生】" + title + " · " + map[string]string{"done": "完成", "error": "失败", "cancelled": "已取消"}[status]
-	go func() {
-		if core.Truthy(n["email_enabled"]) {
-			if err := SendEmail(cfg, subject, body); err != nil {
-				Logf("WARN", "邮件通知失败："+err.Error())
-			}
-		}
-		if core.Truthy(n["wecom_enabled"]) {
-			if err := SendWecom(cfg, body); err != nil {
-				Logf("WARN", "企业微信通知失败："+err.Error())
-			}
-		}
-	}()
+	return "【乐库医生】" + title + "\n" + strings.Join(lines, "\n")
 }
 
 // NotifyGate 判断一次任务是否值得发通知（纯逻辑，便于回归测试）。
@@ -111,13 +130,47 @@ func NotifyGate(n core.Obj, status, kind string, sum core.Obj) bool {
 		return false
 	}
 	total := 0
-	for _, k := range []string{"downloaded", "axis_downloaded", "fixed", "formatted", "tagged", "covers", "album_resolved"} {
+	// album_failed / save_failed 也是「有结果」：整批专辑全没匹配上、或全部保存失败时，
+	// 主结果计数都是 0，旧逻辑会因此一条通知都不发。
+	for _, k := range []string{"downloaded", "axis_downloaded", "fixed", "formatted", "tagged", "covers",
+		"album_resolved", "album_failed", "save_failed", "download_failed"} {
 		total += int(core.NumOr(sum[k], 0))
 	}
+	// failed 是失败明细列表（下载/重试任务），有没有元素同样代表「有结果」：
+	// 一次任务 0 成功、N 失败时主计数是 0，旧逻辑一条通知都不发。
+	total += listCount(sum["failed"])
 	if status == "done" && total == 0 {
 		return false
 	}
 	return true
+}
+
+// listCount / listFirstReason 读取任务摘要里的失败明细（[]core.Obj 或
+// []interface{}，历史快照两种都出现过）。
+func listCount(v interface{}) int {
+	switch x := v.(type) {
+	case []core.Obj:
+		return len(x)
+	case []interface{}:
+		return len(x)
+	}
+	return 0
+}
+
+func listFirstReason(v interface{}) string {
+	switch x := v.(type) {
+	case []core.Obj:
+		if len(x) > 0 {
+			return strings.TrimSpace(core.Str(x[0]["reason"]))
+		}
+	case []interface{}:
+		if len(x) > 0 {
+			if o, ok := x[0].(core.Obj); ok {
+				return strings.TrimSpace(core.Str(o["reason"]))
+			}
+		}
+	}
+	return ""
 }
 
 func HeaderSafe(s string) string {
@@ -130,6 +183,28 @@ func MailAddress(s string) string {
 		return a.Address
 	}
 	return strings.TrimSpace(s)
+}
+
+// plainAuthInsecure 是用户显式选择「明文」时的 AUTH PLAIN 实现。
+// 标准库 smtp.PlainAuth 在非 TLS 连接上会直接报错（防止明文口令被窃听），
+// 但部分内网 SMTP 中继确实只支持明文；这里只跳过「必须 TLS」的本地检查，
+// 仍校验服务器名，避免把口令发给意外解析到的别的主机。
+type plainAuthInsecure struct {
+	user, pass, host string
+}
+
+func (a *plainAuthInsecure) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	if !strings.EqualFold(server.Name, a.host) {
+		return "", nil, fmt.Errorf("SMTP 服务器名不匹配：%s", server.Name)
+	}
+	return "PLAIN", []byte(a.user + "\x00" + a.user + "\x00" + a.pass), nil
+}
+
+func (a *plainAuthInsecure) Next(fromServer []byte, more bool) ([]byte, error) {
+	if more {
+		return nil, fmt.Errorf("SMTP 服务器要求额外的认证步骤，明文模式不支持")
+	}
+	return nil, nil
 }
 
 func SendEmail(cfg core.Obj, subject, body string) error {
@@ -189,7 +264,11 @@ func SendEmail(cfg core.Obj, subject, body string) error {
 		if ok, _ := c.Extension("AUTH"); !ok {
 			return fmt.Errorf("SMTP 服务器不支持 AUTH，已停止发送")
 		}
-		if err := c.Auth(smtp.PlainAuth("", user, pass, host)); err != nil {
+		var auth smtp.Auth = smtp.PlainAuth("", user, pass, host)
+		if !tlsOn {
+			auth = &plainAuthInsecure{user: user, pass: pass, host: host}
+		}
+		if err := c.Auth(auth); err != nil {
 			return err
 		}
 	}

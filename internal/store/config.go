@@ -11,6 +11,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -34,7 +35,8 @@ var (
 
 var audioExt = map[string]bool{
 	".flac": true, ".mp3": true, ".m4a": true, ".ogg": true,
-	".opus": true, ".wav": true, ".ape": true, ".wma": true,
+	".opus": true, ".oga": true, ".wav": true, ".ape": true,
+	".wma": true, ".asf": true,
 	".dsf": true, ".dff": true,
 }
 
@@ -50,6 +52,9 @@ func InitPaths() {
 	logFile = filepath.Join(dataDir, "MusicLibDoc.log")
 	configFile = filepath.Join(dataDir, "config.json")
 	dbFile = filepath.Join(dataDir, "tracks.json")
+	// 路径变了，旧的曲库实现（以及它的 SQLite 连接）必须弃用，
+	// 否则测试改写 dbFile 之后还会继续读到上一个临时目录。
+	ResetRepo()
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")
 	configSnapshotted.Store(false)
@@ -125,37 +130,100 @@ func Logf(level, msg string) {
 
 func defaultConfig() Obj {
 	return Obj{
-		"music_dirs":             []interface{}{},
-		"providers":              Obj{"lrclib": true, "netease": true, "qq": true},
-		"cookies":                Obj{"netease": "", "qq": ""},
-		"artist_aliases":         []interface{}{},
-		"net":                    Obj{"prefer_ipv4": true, "proxy": ""},
-		"lrclib":                 Obj{"contact": "", "app_id": ""},
-		"min_match_score":        65,
-		"skip_hidden":            true,
-		"scan_workers":           0,
-		"exclude_dirs":           []interface{}{"@eaDir", ".@__thumb", "#recycle", "@Recycle", "lost+found"},
-		"rename_audio_with_lrc":  false,
-		"write_instrumental_lrc": true,
-		"tag_write":              false, // 刮削时是否把元数据（封面/标题/专辑等）写回音频文件；默认 false，保持存量行为
-		"existing_compare":       "auto",
-		"username":               "admin",
-		"gateway_admins":         []interface{}{},
-		"access_token":           "",
-		"access_token_hash":      "",
-		"jobs":                   Obj{"max_parallel": 3},
-		"auto_scrape":            Obj{"enabled": false, "interval_minutes": 60, "max_batch": 200, "last_run": 0, "last_status": "", "last_summary": ""},
-		"watch":                  Obj{"enabled": true, "debounce_seconds": 30},
-		"notify":                 Obj{"email_enabled": false, "email_host": "", "email_port": 465, "email_tls": true, "email_user": "", "email_pass": "", "email_from": "", "email_to": "", "wecom_enabled": false, "wecom_webhook": "", "on_download": true, "on_auto": true, "on_error": true},
+		"music_dirs":               []interface{}{},
+		"providers":                Obj{"lrclib": true, "netease": true, "qq": true},
+		"cookies":                  Obj{"netease": "", "qq": ""},
+		"artist_aliases":           []interface{}{},
+		"net":                      Obj{"prefer_ipv4": true, "proxy": ""},
+		"lrclib":                   Obj{"contact": "", "app_id": ""},
+		"min_match_score":          65,
+		"skip_hidden":              true,
+		"scan_workers":             0,
+		"exclude_dirs":             []interface{}{"@eaDir", ".@__thumb", "#recycle", "@Recycle", "lost+found"},
+		"rename_audio_with_lrc":    false,
+		"verify_skip_instrumental": true,
+		"write_instrumental_lrc":   true,
+		"tag_write":                false, // 刮削时是否把元数据（封面/标题/专辑等）写回音频文件；默认 false，保持存量行为
+		"existing_compare":         "auto",
+		"username":                 "admin",
+		"gateway_admins":           []interface{}{},
+		"access_token":             "",
+		"access_token_hash":        "",
+		"jobs":                     Obj{"max_parallel": 3},
+		"auto_scrape":              Obj{"enabled": false, "max_batch": 200, "last_run": 0, "last_status": "", "last_summary": ""},
+		"watch":                    Obj{"enabled": true, "debounce_seconds": 30},
+		// 自动整理入库（P1 只做只读预览）：待整理目录、目标根、命名模板、
+		// 分类规则表与覆盖策略。enabled 目前不影响行为，留给执行阶段。
+		"organize": Obj{
+			"enabled":       false,
+			"inbox":         "",
+			"root":          "",
+			"template":      "{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}",
+			"overwrite":     "quality",
+			"categories":    []interface{}{},
+			"delete_source": true,
+			// 复用库里已有的同专辑目录（只差年份写法），避免一张专辑被拆成两个目录。
+			"reuse_album_dir": true,
+			// 分类层靠地区时，国家码 → 分类目录的映射。
+			// 只影响「库里没有的新艺人」怎么落位，库里已有的目录永远优先。
+			"regions": Obj{
+				"enabled": true,
+				"map": Obj{"CN": "华语", "HK": "华语", "TW": "华语", "MO": "华语",
+					"SG": "华语", "JP": "日韩", "KR": "日韩", "KP": "日韩"},
+				"default": "",
+				// 细分层：地区下面再按性别/组合分一层，只对库里没有的新艺人生效。
+				// mode=auto 表示跟着库里已有结构走：平三层库保持平，
+				// 已经细分过的分类才给新艺人补一层。
+				"split": Obj{"mode": "auto", "male": "男歌手", "female": "女歌手", "group": "组合"},
+			},
+		},
+		"notify": Obj{"email_enabled": false, "email_host": "", "email_port": 465, "email_tls": true, "email_user": "", "email_pass": "", "email_from": "", "email_to": "", "wecom_enabled": false, "wecom_webhook": "", "on_download": true, "on_auto": true, "on_error": true},
 	}
+}
+
+// 类型不符的键会在合并时告警（每个键只报一次），避免"设置项莫名消失"却无日志。
+var cfgTypeWarned sync.Map
+
+func warnCfgType(key, want, got string) {
+	if _, loaded := cfgTypeWarned.LoadOrStore(key, true); loaded {
+		return
+	}
+	Logf("WARN", "配置项 "+key+" 类型不符（期望"+want+"，实际"+got+"），已按原值保留，请在设置页重新保存")
+}
+
+func kindName(v interface{}) string {
+	switch v.(type) {
+	case nil:
+		return "空"
+	case Obj:
+		return "对象"
+	case []interface{}, []string:
+		return "数组"
+	case string:
+		return "字符串"
+	case bool:
+		return "布尔"
+	case float64, float32, int, int64:
+		return "数字"
+	}
+	return "其他"
 }
 
 func MergeObj(base Obj, over Obj) Obj {
 	for k, v := range over {
-		if dv, ok := base[k].(Obj); ok {
-			if ov, ok2 := v.(Obj); ok2 {
-				base[k] = MergeObj(dv, ov)
+		if v == nil {
+			base[k] = v
+			continue
+		}
+		if dv, ok := base[k]; ok {
+			_, baseIsObj := dv.(Obj)
+			_, overIsObj := v.(Obj)
+			if baseIsObj && overIsObj {
+				base[k] = MergeObj(dv.(Obj), v.(Obj))
 				continue
+			}
+			if kindName(dv) != kindName(v) {
+				warnCfgType(k, kindName(dv), kindName(v))
 			}
 		}
 		base[k] = v
@@ -250,6 +318,143 @@ func SanitizeConfigPatch(body Obj) Obj {
 			}
 		}
 		out["artist_aliases"] = aliases
+	}
+	if raw, ok := body["organize"].(Obj); ok {
+		o := Obj{}
+		if b, ok := raw["enabled"].(bool); ok {
+			o["enabled"] = b
+		}
+		if b, ok := raw["delete_source"].(bool); ok {
+			o["delete_source"] = b
+		}
+		if b, ok := raw["reuse_album_dir"].(bool); ok {
+			o["reuse_album_dir"] = b
+		}
+		// 这两条都是路径：只做语法校验，不 stat。NAS 存储池离线时 stat 会失败，
+		// 用 stat 过滤会把用户已保存的目录静默清空。
+		for _, k := range []string{"inbox", "root"} {
+			if v, ok := raw[k].(string); ok {
+				p := strings.TrimSpace(v)
+				if p == "" {
+					o[k] = ""
+				} else if validMusicDirSyntax(p) {
+					o[k] = filepath.Clean(p)
+				}
+			}
+		}
+		if v, ok := raw["template"].(string); ok {
+			t := strings.TrimSpace(v)
+			// 空模板会让文件直接落到根目录，所以空值一律恢复默认；
+			// 含 ".." 的模板可能把文件写出音乐库，直接拒收。
+			if t == "" || len([]rune(t)) > 200 || strings.Contains(t, "..") {
+				t = ""
+			}
+			o["template"] = t
+		}
+		if v, ok := raw["overwrite"].(string); ok {
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "quality", "never", "always":
+				o["overwrite"] = strings.ToLower(strings.TrimSpace(v))
+			}
+		}
+		if list, ok := raw["categories"].([]interface{}); ok {
+			cats := make([]interface{}, 0, len(list))
+			for _, x := range list {
+				m, ok := x.(Obj)
+				if !ok {
+					continue
+				}
+				dir := strings.TrimSpace(core.Str(m["dir"]))
+				// 分类目录名会直接变成路径的一层，含斜杠或超长一律丢弃。
+				if dir == "" || len([]rune(dir)) > 40 || strings.ContainsAny(dir, `/\`) {
+					continue
+				}
+				c := Obj{"dir": dir}
+				var kws []interface{}
+				if k, ok := m["keywords"].([]interface{}); ok {
+					for _, s := range k {
+						if v := strings.TrimSpace(core.Str(s)); v != "" && len([]rune(v)) <= 40 {
+							kws = append(kws, v)
+						}
+					}
+				}
+				c["keywords"] = kws
+				if b, ok := m["cjk"].(bool); ok {
+					c["cjk"] = b
+				}
+				// script 决定按艺人名字形判地区，只接受四个固定值，
+				// 写错了就地丢弃（不猜、不纠正），免得整条规则变成空规则。
+				switch strings.ToLower(strings.TrimSpace(core.Str(m["script"]))) {
+				case "han", "kana", "hangul", "latin":
+					c["script"] = strings.ToLower(strings.TrimSpace(core.Str(m["script"])))
+				}
+				cats = append(cats, c)
+			}
+			o["categories"] = cats
+		}
+		if raw, ok := raw["regions"].(Obj); ok {
+			reg := Obj{}
+			// 只写这次真的传了的键：以前只要带 regions 就无条件写 enabled/default，
+			// 补丁只改 split 时会把已保存的 enabled=false 和默认分类目录悄悄重置。
+			if b, has := raw["enabled"].(bool); has {
+				reg["enabled"] = b
+			}
+			// 国家码 → 分类目录。码统一大写成两位字母；
+			// 目录名和分类规则同样限制：不含斜杠、不超过 40 字。
+			m := Obj{}
+			if src, ok := raw["map"].(Obj); ok {
+				for k, v := range src {
+					code := strings.ToUpper(strings.TrimSpace(k))
+					dir := strings.TrimSpace(core.Str(v))
+					if len([]rune(code)) > 3 || code == "" || strings.ContainsAny(code, `/\`) {
+						continue
+					}
+					if dir == "" || len([]rune(dir)) > 40 || strings.ContainsAny(dir, `/\`) {
+						continue
+					}
+					m[code] = dir
+				}
+			}
+			reg["map"] = m
+			if v, has := raw["default"]; has {
+				def := strings.TrimSpace(core.Str(v))
+				if len([]rune(def)) > 40 || strings.ContainsAny(def, `/\`) {
+					def = ""
+				}
+				reg["default"] = def
+			}
+			// 细分层的三个目录名和分类目录同样限制：不含斜杠、不超过 40 字。
+			// 只写用户真的传了的键，没传的沿用已保存值（空串表示该档不单列）。
+			if src, ok := raw["split"].(Obj); ok {
+				sp := Obj{}
+				if m, has := src["mode"].(string); has {
+					switch strings.ToLower(strings.TrimSpace(m)) {
+					case "auto", "on", "off":
+						sp["mode"] = strings.ToLower(strings.TrimSpace(m))
+					}
+				}
+				if b, has := src["enabled"].(bool); has {
+					// 老字段保留兼容：关掉等价于 mode=off，打开不强制，交给 auto。
+					if !b {
+						sp["mode"] = "off"
+					} else if _, hasMode := sp["mode"]; !hasMode {
+						sp["mode"] = "auto"
+					}
+				}
+				for _, k := range []string{"male", "female", "group"} {
+					if v, has := src[k].(string); has {
+						v = strings.TrimSpace(v)
+						if len([]rune(v)) > 40 || strings.ContainsAny(v, `/\`) {
+							v = ""
+						}
+						sp[k] = v
+					}
+				}
+				reg["split"] = sp
+			}
+			o["regions"] = reg
+		}
+		out["organize"] = o
 	}
 	if raw, ok := body["providers"].(Obj); ok {
 		p := Obj{}
@@ -348,7 +553,7 @@ func SanitizeConfigPatch(body Obj) Obj {
 		}
 		out["lrclib"] = l
 	}
-	for _, k := range []string{"rename_audio_with_lrc", "skip_hidden", "write_instrumental_lrc", "tag_write"} {
+	for _, k := range []string{"rename_audio_with_lrc", "skip_hidden", "write_instrumental_lrc", "tag_write", "verify_skip_instrumental"} {
 		if b, ok := body[k].(bool); ok {
 			out[k] = b
 		}
@@ -370,16 +575,6 @@ func SanitizeConfigPatch(body Obj) Obj {
 		a := Obj{}
 		if b, ok := raw["enabled"].(bool); ok {
 			a["enabled"] = b
-		}
-		if _, ok := raw["interval_minutes"]; ok {
-			interval := int(core.NumOr(raw["interval_minutes"], 60))
-			if interval < 5 {
-				interval = 5
-			}
-			if interval > 1440 {
-				interval = 1440
-			}
-			a["interval_minutes"] = interval
 		}
 		if _, ok := raw["max_batch"]; ok {
 			batch := int(core.NumOr(raw["max_batch"], 200))
@@ -463,8 +658,19 @@ func LoadConfig() Obj {
 	if cfg, ok := cachedConfig(); ok {
 		return cfg
 	}
+	// 读盘到写缓存之间可能被并发保存抢先：SaveConfig 会作废缓存并换掉文件。
+	// 若此时把「旧内容」配上「新签名」写进缓存，之后会一直命中旧配置（旧口令、
+	// 旧目录都可能继续生效），直到重启。这里先记签名、读完再核对，变了就重读。
+	for attempt := 0; attempt < 3; attempt++ {
+		sig := configFileSig()
+		cfg := readConfigFromDisk()
+		if configFileSig() != sig {
+			continue
+		}
+		storeConfigCacheAt(cfg, sig)
+		return cloneCfg(cfg)
+	}
 	cfg := readConfigFromDisk()
-	storeConfigCache(cfg)
 	// 返回深拷贝：调用方常拿 LoadConfig 的结果就地改字段再 SaveConfig，
 	// 直接返回缓存对象会让这些改动悄悄污染缓存。
 	return cloneCfg(cfg)
@@ -509,13 +715,11 @@ func cachedConfig() (Obj, bool) {
 	return cloneCfg(e.cfg), true
 }
 
-func storeConfigCache(cfg Obj) {
+// storeConfigCacheAt 只在「读到的内容」与「读前记下的签名」仍一致时调用，
+// 避免把过期内容冠上新签名。
+func storeConfigCacheAt(cfg Obj, sig string) {
 	cfgCacheMu.Lock()
-	cfgCache = &configCacheEntry{
-		path: configFile,
-		sig:  configFileSig(),
-		cfg:  cfg,
-	}
+	cfgCache = &configCacheEntry{path: configFile, sig: sig, cfg: cfg}
 	cfgCacheMu.Unlock()
 }
 
@@ -703,8 +907,13 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	// chmod 在 exFAT/NTFS/SMB/CIFS 上可能返回 EPERM/EOPNOTSUPP；权限没设上
 	// 不应该让整个保存失败（旧代码失败即删临时文件，配置/歌词会写不进去）。
 	_ = f.Chmod(mode)
-	// rename 前把文件内容刷到磁盘；目录 fsync 放在 rename 之后 best-effort。
-	_ = f.Sync()
+	// rename 前必须真的把内容刷到磁盘：Sync 失败（EIO/ENOSPC）还继续改名，
+	// 掉电后可能只剩空文件或半截配置，原文件也已被顶掉。失败就删临时文件保留原文件。
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
 		return err
@@ -820,61 +1029,23 @@ func validateDBShape(db Obj) error {
 }
 
 func loadDB() Obj {
-	// NAS 瞬时 I/O 抖动常表现为一次 ReadFile 失败；重试几次再判定损坏，
-	// 避免启动瞬间把正常曲库当成坏库而进入写保护。
-	var b []byte
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		b, err = os.ReadFile(dbFile) // #nosec G304 -- dbFile 是固定私有数据目录下的曲库数据库路径
-		if err == nil || os.IsNotExist(err) {
-			break
-		}
-		if attempt < 2 {
-			time.Sleep(250 * time.Millisecond)
-		}
+	db, err := activeRepo().Load()
+	if err == nil {
+		fillLrcName(db)
+		return db
 	}
-	readOK := err == nil
-	if readOK {
-		var db Obj
-		if uerr := json.Unmarshal(b, &db); uerr != nil {
-			err = uerr
-		} else if db == nil {
-			err = fmt.Errorf("曲库内容为空对象")
-		} else {
-			// tracks / albums / album_meta / orphans 的类型必须一次校验完。
-			// 只校验 tracks 时，albums 是数组或字符串也能通过，后续扫描会把
-			// 专辑匹配信息静默当成空 map 覆盖掉。
-			if err = validateDBShape(db); err == nil {
-				// 老库可能没有 lrc_name（2.0.2 早期 inspect 漏写），读入时补上，免得界面/报表空着
-				if tm, ok := db["tracks"].(Obj); ok {
-					for _, v := range tm {
-						t, ok := v.(Obj)
-						if !ok {
-							continue
-						}
-						if core.Str(t["lrc_name"]) == "" {
-							if p := core.Str(t["lrc_path"]); p != "" {
-								t["lrc_name"] = core.LrcNameOf(p)
-							}
-						}
-					}
-				}
-				return db
-			}
-		}
-	}
-	// 只有「首次启动、文件不存在」才允许按空库启动。
-	if os.IsNotExist(err) {
+	// 只有「首次启动、库文件不存在」才允许按空库启动。
+	if errors.Is(err, ErrRepoNotExist) {
 		return Obj{"updated": 0, "tracks": Obj{}}
 	}
 	// 其余情况都说明磁盘上的曲库此刻不可信：权限错误、NAS 瞬时 I/O 失败、
-	// 文件被锁，或文件读到了但 JSON 解析失败/结构异常。一律进入写保护，避免
+	// 文件被锁，或文件读到了但解析失败/结构异常。一律进入写保护，避免
 	// 内存空库在后续扫描/保存时把原文件覆盖掉。
 	dbCorrupt.Store(true)
-	if readOK {
+	if errors.Is(err, ErrRepoCorrupt) {
 		// 解析失败或结构异常：改名留档，避免后续写操作覆盖原始内容。
-		corrupt := fmt.Sprintf("%s.corrupt-%d", dbFile, time.Now().Unix())
-		if renErr := os.Rename(dbFile, corrupt); renErr == nil {
+		repo := activeRepo()
+		if corrupt, renErr := repo.BackupCorrupt(); renErr == nil {
 			Logf("ERROR", "曲库文件损坏或结构异常，已备份为 "+filepath.Base(corrupt)+"；已暂停自动写库，请重新完整扫描后恢复")
 		} else {
 			Logf("ERROR", "曲库文件损坏或结构异常且无法改名保留："+renErr.Error()+"；已暂停自动写库，请重新完整扫描后恢复")
@@ -886,14 +1057,32 @@ func loadDB() Obj {
 	return Obj{"updated": 0, "tracks": Obj{}}
 }
 
-func saveDBUnlocked(db Obj) error {
+// fillLrcName 老库可能没有 lrc_name（2.0.2 早期 inspect 漏写），读入时补上，
+// 免得界面/报表空着。两种存储实现共用，避免迁移前后行为不一致。
+func fillLrcName(db Obj) {
+	tm, ok := db["tracks"].(Obj)
+	if !ok {
+		return
+	}
+	for _, v := range tm {
+		t, ok := v.(Obj)
+		if !ok {
+			continue
+		}
+		if core.Str(t["lrc_name"]) == "" {
+			if p := core.Str(t["lrc_path"]); p != "" {
+				t["lrc_name"] = core.LrcNameOf(p)
+			}
+		}
+	}
+}
+
+// saveDBUnlocked 落盘。prev 是写前的曲库快照，SQLite 实现据此只写变化的行；
+// 传 nil 表示全库替换（完整扫描）。
+func saveDBUnlocked(prev, db Obj) error {
 	db["rev"] = time.Now().UnixMilli()
 	db["updated"] = time.Now().Unix()
-	b, err := json.Marshal(db)
-	if err != nil {
-		return err
-	}
-	return AtomicWrite(dbFile, string(b))
+	return activeRepo().Save(prev, db)
 }
 
 // saveDB 落盘。调用方不能已持有 dbMu，否则会死锁。
@@ -924,6 +1113,12 @@ func MusicDirs(cfg Obj) []string {
 		}
 	case []string:
 		out = v
+	case string:
+		// 老版本/手改配置可能把目录写成单个字符串，兼容一下免得目录"消失"。
+		if strings.TrimSpace(v) != "" {
+			out = []string{v}
+			warnCfgType("music_dirs", "数组", "字符串")
+		}
 	}
 	return out
 }
@@ -1144,6 +1339,12 @@ func MustChangePassword(cfg Obj) bool {
 // 初始密码，并把密码写入 0600 文件。已有凭据时只清理过期的初始密码文件。
 // 返回当前可用初始密码和本次是否新建了凭据。
 func EnsureInitialAuth() (string, bool) {
+	// config.json 已损坏时绝不能凭空重建管理员：readConfigFromDisk 刚把坏文件
+	// 备份并置了 config_corrupt，这里再 SetPassword+SaveConfig 等于把“损坏保护”
+	// 变成静默重置，用户会以为所有设置被清空却又能用新初始密码登录。
+	if ConfigCorrupt() {
+		return "", false
+	}
 	cfg := LoadConfig()
 	if _, has := AuthOf(cfg); has {
 		if MustChangePassword(cfg) {

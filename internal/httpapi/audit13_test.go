@@ -1,0 +1,127 @@
+package httpapi
+
+import (
+	"bytes"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// 缺歌词的曲目已计入 missing，不能再进 ok，否则前端「正常 + 缺歌词」会超过总数。
+func TestComputeStatsOKExcludesMissing(t *testing.T) {
+	db := core.Obj{"tracks": core.Obj{
+		"a": core.Obj{"lrc_path": "/l/a.lrc", "status": "ok"},
+		"b": core.Obj{"status": "ok"},
+		"c": core.Obj{"status": "warn"},
+		"d": core.Obj{"status": "ok", "instrumental": true},
+	}}
+	st := ComputeStats(db)
+	if got := core.CfgInt(st, "tracks"); got != 4 {
+		t.Fatalf("tracks=%d", got)
+	}
+	missing, okCnt, warn := core.CfgInt(st, "missing"), core.CfgInt(st, "ok"), core.CfgInt(st, "warn")
+	if missing != 2 || okCnt != 2 || warn != 1 {
+		t.Fatalf("missing=%d ok=%d warn=%d", missing, okCnt, warn)
+	}
+	if okCnt+missing > 4 {
+		t.Fatalf("ok+missing 超过总数：%d+%d>4", okCnt, missing)
+	}
+}
+
+// StatsSnapshot 必须随曲库版本失效，命中缓存时返回互不共享的副本。
+func TestStatsSnapshotCachedByVersion(t *testing.T) {
+	old, had := os.LookupEnv("TRIM_PKGVAR")
+	if err := os.Setenv("TRIM_PKGVAR", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	store.InitPathsForTest()
+	t.Cleanup(func() {
+		if had {
+			_ = os.Setenv("TRIM_PKGVAR", old)
+		} else {
+			_ = os.Unsetenv("TRIM_PKGVAR")
+		}
+		store.InitPathsForTest()
+	})
+
+	if err := store.DbWrite(func(db core.Obj) {
+		db["tracks"] = core.Obj{"a": core.Obj{"id": "a"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := core.CfgInt(StatsSnapshot(), "tracks"); got != 1 {
+		t.Fatalf("首次统计 tracks=%d", got)
+	}
+	// 缓存副本被调用方改写后，下一次仍返回原值。
+	first := StatsSnapshot()
+	first["tracks"] = 999
+	if got := core.CfgInt(StatsSnapshot(), "tracks"); got != 1 {
+		t.Fatalf("缓存被调用方污染：tracks=%d", got)
+	}
+
+	if err := store.DbWrite(func(db core.Obj) {
+		db["tracks"] = core.Obj{"a": core.Obj{"id": "a"}, "b": core.Obj{"id": "b"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := core.CfgInt(StatsSnapshot(), "tracks"); got != 2 {
+		t.Fatalf("写库后统计未失效：tracks=%d", got)
+	}
+}
+
+func TestCSVCellFormulaPrefix(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"=1+1", "\"'=1+1\""},
+		{"＝1+1", "\"'＝1+1\""},
+		{"－1", "\"'－1\""},
+		{"+1", "\"'+1\""},
+		{"@sum", "\"'@sum\""},
+		{"中文名", "\"中文名\""},
+		{"", "\"\""},
+	}
+	for _, c := range cases {
+		if got := CSVCell(c.in); got != c.want {
+			t.Fatalf("CSVCell(%q)=%s，期望 %s", c.in, got, c.want)
+		}
+	}
+}
+
+// 包装器要在 Write 与 WriteHeader 上都补前缀，并透传 Flush / ReadFrom。
+func TestGatewayLocationWriter(t *testing.T) {
+	rec := httptest.NewRecorder()
+	w := &gatewayLocationWriter{ResponseWriter: rec, prefix: "/app/music"}
+	w.Header().Set("Location", "/login")
+	if _, err := w.Write([]byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if loc := rec.Header().Get("Location"); loc != "/app/music/login" {
+		t.Fatalf("隐式 200 时未补前缀：%q", loc)
+	}
+	// 幂等：再写一次不会叠加前缀。
+	if _, err := w.Write([]byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if loc := rec.Header().Get("Location"); loc != "/app/music/login" {
+		t.Fatalf("前缀被叠加：%q", loc)
+	}
+
+	// ReadFrom 走 io.Copy 兜底（ResponseRecorder 不实现 ReaderFrom）。
+	n, err := w.ReadFrom(strings.NewReader("abcdef"))
+	if err != nil || n != 6 {
+		t.Fatalf("ReadFrom n=%d err=%v", n, err)
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte("abcdef")) {
+		t.Fatalf("ReadFrom 内容未写入：%q", rec.Body.String())
+	}
+
+	w.Flush()
+	if !rec.Flushed {
+		t.Fatal("Flush 未透传到下层")
+	}
+}

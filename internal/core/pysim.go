@@ -134,12 +134,19 @@ func PyBlocks(a, b []string) [][3]int {
 	return newSeqMatcher(a, b).getMatchingBlocks()
 }
 
-var allowedCharsRe = regexp.MustCompile(`[\p{Han}A-Za-z0-9]+`)
+// 假名/谚文必须保留：只留汉字+ASCII 时，纯假名或纯谚文的标题/艺人会被滤成
+// 空串，difflib 对空序列返回 1.0，不同日韩歌就会互相「满分匹配」。
+var allowedCharsRe = regexp.MustCompile(`[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}A-Za-z0-9]+`)
 
 // pSim 在 providers.sim 口径上统一繁简，只留汉字/字母/数字，小写后按 difflib 算比例。
 func PSim(a, b string) float64 {
 	ja := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(ToSimplified(a)), -1), "")
 	jb := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(ToSimplified(b)), -1), "")
+	// 过滤后两边都为空（纯符号/数字外的字符被清光）不能算 1.0：这是「都没法
+	// 比」，不是「完全一致」。difflib 的 1.0 只保留在 pyRatio 内部。
+	if ja == "" && jb == "" {
+		return 0
+	}
 	return pyRatio(ja, jb)
 }
 
@@ -152,9 +159,9 @@ func titleParts(s string) (string, string) {
 	if loc == nil {
 		return strings.TrimSpace(s), ""
 	}
-	core := s[:loc[0]]
-	rest := s[len(core):]
-	return strings.TrimSpace(core), strings.TrimSpace(titleBracketCharsRe.ReplaceAllString(rest, " "))
+	head := s[:loc[0]]
+	rest := s[len(head):]
+	return strings.TrimSpace(head), strings.TrimSpace(titleBracketCharsRe.ReplaceAllString(rest, " "))
 }
 
 // titleSim 等价 providers._title_sim：主标题 0.6 + 版本说明 0.4。
@@ -199,7 +206,9 @@ func artistSuffixRe(form string) *regexp.Regexp {
 	if v, ok := artistSuffixReCache.Load(form); ok {
 		return v.(*regexp.Regexp)
 	}
-	re := regexp.MustCompile(`(?i)\s*[-\s]\s*` + regexp.QuoteMeta(form) + `$`)
+	// 全角连字符、破折号、间隔号也要认：`歌名－周杰伦` / `歌名·周杰伦`
+	// 以前剥不掉，整串会被当成标题参与打分。
+	re := regexp.MustCompile(`(?i)\s*[-\s－–—·・]+\s*` + regexp.QuoteMeta(form) + `$`)
 	artistSuffixReCache.Store(form, re)
 	return re
 }
@@ -274,7 +283,7 @@ func TrackSearchVariants(t Obj) []Obj {
 	return []Obj{t, simplified}
 }
 
-var langTagRe = regexp.MustCompile(`(?i)(mandarin|english|italian|japanese|korean|spanish|french|german|portuguese|粤语|国语|普通话|日语|韩语|英文|中文|意大利语)`)
+var langTagRe = regexp.MustCompile(`(?i)(mandarin|english|italian|japanese|korean|cantonese|spanish|french|german|portuguese|粤语|国语|普通话|日语|韩语|英文|中文|意大利语)`)
 
 func canonicalLanguage(tag string) string {
 	switch strings.ToLower(ToSimplified(strings.TrimSpace(tag))) {
@@ -288,7 +297,7 @@ func canonicalLanguage(tag string) string {
 		return "japanese"
 	case "korean", "韩语":
 		return "korean"
-	case "粤语":
+	case "粤语", "cantonese":
 		return "cantonese"
 	default:
 		return strings.ToLower(strings.TrimSpace(tag))
@@ -364,7 +373,14 @@ func ScoreCandidatePy(track Obj, c *Candidate) float64 {
 	} else {
 		durS = 0.6
 	}
-	total := (titleS*0.55 + artistS*0.27 + durS*0.18) * 100
+	var total float64
+	if dur > 0 && c.Duration > 0 {
+		total = (titleS*0.55 + artistS*0.27 + durS*0.18) * 100
+	} else {
+		// 时长缺失时不用固定 0.6 硬塞：按剩余两项重新归一到 100，
+		// 避免「时长未知」白丢 0.18*100 的一部分分。
+		total = (titleS*0.55 + artistS*0.27) / (0.55 + 0.27) * 100
+	}
 	localLang := map[string]bool{}
 	candLang := map[string]bool{}
 	for _, x := range langTagRe.FindAllString(strings.ToLower(ToSimplified(Str(track["title"])+" "+full)), -1) {
@@ -384,11 +400,9 @@ func ScoreCandidatePy(track Obj, c *Candidate) float64 {
 		if !overlap {
 			total *= 0.7
 		}
-	} else if len(candLang) > 0 {
-		if !candLang["english"] {
-			total *= 0.7
-		}
 	}
+	// 本地没有语言标签时不惩罚：原版本可能本来就和本地同一语言，
+	// 只有「双方都有标签且完全不重叠」才算语言版冲突。
 	return MathRound1(total)
 }
 

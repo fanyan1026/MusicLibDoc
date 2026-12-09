@@ -89,6 +89,10 @@ func M4AItemReplacement(typ string, updates map[string]string, cover []byte, lyr
 		if v := updates["album"]; v != "" {
 			return BuildM4ATextItem(typ, v), true
 		}
+	case "aART":
+		if v := updates["albumartist"]; v != "" {
+			return BuildM4ATextItem(typ, v), true
+		}
 	case "covr":
 		if len(cover) > 0 {
 			return BuildM4ACoverItem(cover), true
@@ -123,7 +127,7 @@ func BuildM4AILST(data []byte, ilst *M4ABoxRef, updates map[string]string, cover
 		}
 	}
 	for _, kv := range []struct{ typ, val string }{
-		{"\xa9nam", updates["title"]}, {"\xa9ART", updates["artist"]}, {"\xa9alb", updates["album"]},
+		{"\xa9nam", updates["title"]}, {"\xa9ART", updates["artist"]}, {"\xa9alb", updates["album"]}, {"aART", updates["albumartist"]},
 	} {
 		if kv.val != "" && !written[kv.typ] {
 			payload = append(payload, BuildM4ATextItem(kv.typ, kv.val)...)
@@ -313,25 +317,40 @@ func UpdateM4ATags(path string, updates map[string]string, lyrics *string, clear
 	}
 
 	var udta, meta, ilst *M4ABoxRef
-	if u := M4AFindBox(M4AParseBoxes(moovData, moov.Body, moov.End), "udta"); u != nil {
-		udta = u
-		if m := M4AFindBox(M4AParseBoxes(moovData, udta.Body, udta.End), "meta"); m != nil {
-			meta = m
-			if inner := M4AMetaInnerStart(moovData, meta.Body, meta.End); inner < meta.End {
-				ilst = M4AFindBox(M4AParseBoxes(moovData, inner, meta.End), "ilst")
-			}
+	udta = M4AFindBox(M4AParseBoxes(moovData, moov.Body, moov.End), "udta")
+	if udta != nil {
+		meta = M4AFindBox(M4AParseBoxes(moovData, udta.Body, udta.End), "meta")
+	}
+	// QuickTime 风格封装把 meta 直接挂在 moov 下（没有 udta）。旧逻辑只在 udta
+	// 里找 meta，找不到就新建一份 udta/meta/ilst，于是 moov 下原有的 meta 与
+	// 新建的那份并存：读取拿到第一份旧值，回读校验永远对不上。
+	moovMeta := false
+	if meta == nil {
+		meta = M4AFindBox(M4AParseBoxes(moovData, moov.Body, moov.End), "meta")
+		moovMeta = meta != nil
+	}
+	if meta != nil {
+		if inner := M4AMetaInnerStart(moovData, meta.Body, meta.End); inner < meta.End {
+			ilst = M4AFindBox(M4AParseBoxes(moovData, inner, meta.End), "ilst")
 		}
 	}
 
 	newIlst := BuildM4AILST(moovData, ilst, updates, cover, lyrics, clearLyricLike)
 	newMeta := RebuildM4AMeta(moovData, meta, newIlst)
-	newUdta := RebuildM4AWithChild(moovData, udta, "meta", newMeta, func() []byte {
-		return BuildM4ABox("udta", newMeta)
-	})
-	newMoov := RebuildM4AWithChild(moovData, moov, "udta", newUdta, func() []byte {
-		// moov 上面已判空，此分支当前不可达；保留正确的语义以防后续改动。
-		return BuildM4ABox("moov", newUdta)
-	})
+	var newMoov []byte
+	if moovMeta {
+		// 已有 moov/meta：原地替换，不再追加 udta，避免文件里出现两份标签。
+		newMoov = RebuildM4AWithChild(moovData, moov, "meta", newMeta, func() []byte {
+			return BuildM4ABox("moov", newMeta)
+		})
+	} else {
+		newUdta := RebuildM4AWithChild(moovData, udta, "meta", newMeta, func() []byte {
+			return BuildM4ABox("udta", newMeta)
+		})
+		newMoov = RebuildM4AWithChild(moovData, moov, "udta", newUdta, func() []byte {
+			return BuildM4ABox("moov", newUdta)
+		})
+	}
 
 	// moov 变长会把它之后的所有数据后移；无论 moov 前面是否已有 mdat，
 	// 原绝对偏移 >= moovEnd 的 chunk 都必须同步加上 delta。

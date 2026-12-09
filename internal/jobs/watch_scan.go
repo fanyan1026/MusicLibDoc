@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -100,12 +101,16 @@ func StartWatchScan(dirs []string) *Job {
 			if _, still := tmap[id]; still {
 				continue
 			}
+			// 本次遍历跳过的子目录：里面的文件没被枚举到，不代表已经删除。
+			if scan.UnderSkipped(core.Str(t["path"]), res.SkippedDirs) {
+				continue
+			}
 			if InAnyRoot(core.Str(t["path"]), removalRoots) {
 				removeIDs = append(removeIDs, id)
 			}
 		}
 
-		orphans := MergeWatchOrphans(parseStringList(snap["orphans"]), res.Orphans, removalRoots)
+		orphans := MergeWatchOrphansSkip(parseStringList(snap["orphans"]), res.Orphans, removalRoots, res.SkippedDirs)
 		// 曲目和孤立歌词必须在同一次写库中更新，否则新增/删除/配对 LRC 后，
 		// 页面会长期保留上次全库扫描时的 orphan 状态。
 		if err := store.DbWrite(func(db core.Obj) {
@@ -118,6 +123,12 @@ func StartWatchScan(dirs []string) *Job {
 		}
 		scan.LibraryCache.Reset()
 		scan.CoverClear()
+
+		// 入库记账：扫描是「文件已经出现在库里」的唯一事实来源。
+		// 这里只认「本次新增」——曲目 id 由路径生成，移动会表现为一增一删，
+		// 所以新增判定足以覆盖「用户投放」和「整理落位」两种情况。
+		// 已经由整理任务记过 placed 的，改成 scanned；其余记为手动投放。
+		recordIntakeOnScan(prevTracks, tmap)
 		j.Tick(len(tmap), "完成")
 		j.SetStage("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(tmap), len(removeIDs)))
 		j.SetSummary(core.Obj{
@@ -131,6 +142,76 @@ func StartWatchScan(dirs []string) *Job {
 		// 有问题的曲目，复用现有 StartAuto 链路，不再等人工补漏。
 		triggerWatchAutoScrape(tmap)
 	})
+}
+
+// recordIntakeOnScan 把本次扫描新增的曲目登记到入库账本。
+//
+// 分工：整理任务负责记「谁从待整理目录搬来的」（placed），扫描只负责
+// 把「文件确实已经在库里」这件事补上（scanned）。同一条记录不会被记两遍。
+func recordIntakeOnScan(prevTracks core.Obj, tmap map[string]core.Obj) {
+	led, err := intake.Default()
+	if err != nil {
+		return
+	}
+	for id, t := range tmap {
+		if _, had := prevTracks[id]; had {
+			continue
+		}
+		p := core.Str(t["path"])
+		if p == "" {
+			continue
+		}
+		if intakesDonor(led, p) {
+			continue
+		}
+		_, _ = led.Add(intake.Entry{
+			Source: intake.SourceManual,
+			Src:    p,
+			Dst:    p,
+			Size:   int64(core.NumOr(t["size"], 0)),
+			Status: intake.StatusScanned,
+		})
+	}
+	// 还有一种情况：文件早就进了库（上一轮扫描就收过），账本却还停在 placed。
+	// 典型是整理落位后扫描任务被别的任务占着槽位没跑成，之后再扫只算「已存在」。
+	// 这里按路径现查一遍，把这类记录补到 scanned，别让状态永远卡在「等扫描」。
+	advancePlacedIntake(led, tmap)
+}
+
+// advancePlacedIntake 把账本里仍为 placed 的记录，按 dst 在曲库里存在与否推进状态。
+func advancePlacedIntake(led *intake.Ledger, tmap map[string]core.Obj) {
+	if len(tmap) == 0 {
+		return
+	}
+	paths := make(map[string]bool, len(tmap))
+	for _, t := range tmap {
+		if p := core.Str(t["path"]); p != "" {
+			paths[p] = true
+		}
+	}
+	for _, e := range led.List(300, "", intake.StatusPlaced) {
+		if !paths[e.Dst] {
+			continue
+		}
+		if _, serr := led.UpdateChecked(e.ID, intake.StatusScanned, "已入库"); serr != nil {
+			Logf("WARN", "扫描推进入库账本失败："+serr.Error())
+		}
+	}
+}
+
+// intakesDonor 若该路径已有整理任务留下的记录，就地推进状态并返回 true。
+func intakesDonor(led *intake.Ledger, path string) bool {
+	e, ok := led.FindByDst(path)
+	if !ok {
+		return false
+	}
+	if e.Source == intake.SourceInbox && e.Status == intake.StatusPlaced {
+		if _, serr := led.UpdateChecked(e.ID, intake.StatusScanned, ""); serr != nil {
+			Logf("WARN", "推进入库账本失败："+serr.Error())
+		}
+	}
+	// 任何来源已有记录，都不再重复记一条。
+	return true
 }
 
 func ApplyWatchScanTracks(tracks, prevTracks core.Obj, next map[string]core.Obj, removeIDs []string) {
@@ -148,10 +229,21 @@ func ApplyWatchScanTracks(tracks, prevTracks core.Obj, next map[string]core.Obj,
 
 // NormalizeWatchRoots 过滤并去重变化目录；dirs 为空返回配置里的全部音乐目录。
 func MergeWatchOrphans(current, scanned []string, scannedRoots []string) []string {
+	return MergeWatchOrphansSkip(current, scanned, scannedRoots, nil)
+}
+
+// MergeWatchOrphansSkip 与 MergeWatchOrphans 相同，但额外保护本次被跳过的子目录：
+// 子目录因权限/SMB 抖动被 SkipDir 时，里面的歌词文件并没有消失，旧记录不能删。
+func MergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(current)+len(scanned))
 	for _, p := range current {
-		if InAnyRoot(p, scannedRoots) || seen[p] {
+		if seen[p] {
+			continue
+		}
+		// 落在扫描根内、且这次真的枚举过的子目录 → 旧的孤立记录确实失效；
+		// 落在被跳过目录里的保留，等下次扫到再判断。
+		if InAnyRoot(p, scannedRoots) && !scan.UnderSkipped(p, skipped) {
 			continue
 		}
 		seen[p] = true

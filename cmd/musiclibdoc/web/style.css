@@ -211,6 +211,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .menu-subchip { padding: 4px 9px; border-radius: 20px; border: 1px dashed var(--line); background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
 .menu-subchip.active { border-style: solid; border-color: var(--lime-dim); color: var(--lime); background: rgba(182,224,74,.08); }
 .menu-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-left: auto; }
+/* 宽屏下次要入口常显，「更多设置」没有意义；窄屏才需要它收起 extra。 */
+.menu-settings #btnMoreTools { display: none; }
 .menu-empty { color: var(--muted); font-size: 12px; }
 
 /* 专辑网格 */
@@ -665,6 +667,7 @@ html { -webkit-text-size-adjust: 100%; }
   .menu-settings { width: 100%; margin-left: 0; justify-content: flex-start; gap: 8px; min-width: 0; }
   .menu-settings .extra { display: none; }
   .menu-settings.more-open .extra { display: flex; }
+  .menu-settings #btnMoreTools { display: flex; }
   .menu-settings .btn, .menu-settings .switch-inline { flex: 1 1 calc(50% - 4px); justify-content: center; min-width: 0; }
   .chips { flex-wrap: wrap; overflow-x: visible; padding-bottom: 0; }
   .chip { flex: 0 0 auto; padding: 8px 12px; font-size: 12.5px; }
@@ -1157,6 +1160,7 @@ html.in-iframe .toasts { right: 10px; bottom: 10px; width: min(380px, calc(100vw
 
 /* 飞牛网关普通用户：只读访客。保留浏览、搜索、试听，隐藏管理入口。 */
 body.viewer #btnSettings,
+body.viewer #btnMenuLibrary,
 body.viewer #btnScan,
 body.viewer #btnAuto,
 body.viewer .switch-inline { display: none !important; }
@@ -1169,3 +1173,27 @@ body.viewer .topbar .actions::before {
   color: var(--muted);
   font-size: 12px;
 }
+
+
+/* 自动整理预览表：只在设置抽屉里出现，跟着主题走 */
+.org-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+.org-table th { text-align: left; font-weight: 500; padding: 4px 6px; opacity: .65; border-bottom: 1px solid rgba(127,127,127,.35); }
+.org-table td { padding: 5px 6px; border-bottom: 1px solid rgba(127,127,127,.16); vertical-align: top; word-break: break-all; }
+.org-badge { display: inline-block; padding: 1px 6px; border-radius: 6px; font-size: 11.5px; white-space: nowrap; }
+.org-badge.ok { background: rgba(58,160,90,.14); color: #2e8b57; }
+.org-badge.warn { background: rgba(200,140,20,.16); color: #a8720a; }
+.org-badge.bad { background: rgba(200,60,60,.14); color: #b03030; }
+/* 手动入库的目标路径是输入框：给足宽度，等宽小字，避免和表格挤在一起。 */
+/* 路径体检：路径拆两行，目录小字、文件名加粗，长路径允许断词 */
+.org-table .path-cell {
+  font-size: 11.5px;
+  line-height: 1.45;
+  word-break: break-all;
+  color: var(--muted);
+}
+.org-table .path-cell b { font-size: 12px; color: var(--fg); font-weight: 600; }
+
+.org-table .org-dst { width: 100%; box-sizing: border-box; font-size: 12px; padding: 3px 6px;
+  border: 1px solid rgba(127,127,127,.3); border-radius: 5px; background: transparent; color: inherit; }
+.org-table .org-dst:focus { outline: none; border-color: rgba(58,120,200,.55); }
+.org-table .org-res { margin-top: 3px; }

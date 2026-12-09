@@ -2,6 +2,7 @@ package store
 
 import (
 	"os"
+	"path"
 	"strings"
 )
 
@@ -13,11 +14,23 @@ func AuthorizedPaths() []string {
 		return nil
 	}
 	var out []string
+	seen := map[string]bool{}
 	for _, p := range strings.Split(raw, ":") {
 		p = strings.TrimSpace(p)
 		if p == "" || !strings.HasPrefix(p, "/") {
 			continue
 		}
+		p = path.Clean(p)
+		// 飞牛「访问权限」里授权整个存储池（/vol1）甚至根目录很常见。
+		// 直接当音乐目录会把池里其它应用的数据一起扫描，覆盖入库/改名/删源
+		// 都可能落到非音乐文件上，所以根与挂载根一律不采用。
+		if p == "/" || path.Dir(p) == "/" {
+			continue
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
 		out = append(out, p)
 	}
 	return out
@@ -31,19 +44,26 @@ func AdoptAuthorizedPaths() int {
 	if len(paths) == 0 {
 		return 0
 	}
-	cfg := LoadConfig()
-	if len(MusicDirs(cfg)) > 0 {
-		return 0
-	}
 	dirs := make([]interface{}, 0, len(paths))
 	for _, p := range paths {
 		dirs = append(dirs, p)
 	}
-	cfg["music_dirs"] = dirs
-	if err := SaveConfig(cfg); err != nil {
+	added := 0
+	// 走 UpdateConfig 的 cfgMu，和并发的设置保存序列化，避免互相覆盖。
+	if err := UpdateConfig(func(cfg Obj) error {
+		if len(MusicDirs(cfg)) > 0 {
+			return nil
+		}
+		cfg["music_dirs"] = dirs
+		added = len(paths)
+		return nil
+	}); err != nil {
 		Logf("WARN", "写入系统授权目录失败："+err.Error())
 		return 0
 	}
+	if added == 0 {
+		return 0
+	}
 	Logf("INFO", "已采用飞牛授权的可访问路径作为音乐目录："+strings.Join(paths, ", "))
-	return len(paths)
+	return added
 }

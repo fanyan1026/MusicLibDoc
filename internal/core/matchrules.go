@@ -14,22 +14,27 @@ var (
 		"关注主播", "每晚直播", "点击收听", "独家", "版权所有", "首发", "试听", "DJ版",
 		"伴奏", "纯音乐", " instrumental"}
 	matchNoiseLine = regexp.MustCompile(`(?i)^[（(【\[]?(纯音乐|暂无歌词|instrumental|no lyrics)[)）】\]]?$`)
+	// 广告/版权整行：这类行即使带时间轴也是推广，不是歌词正文。
+	promoLineRe  = regexp.MustCompile(`(?i)^(本歌曲来自|未经许可|关注主播|每晚直播|点击收听|版权所有|请勿转载|版权归)`)
+	lrcTagRe     = regexp.MustCompile(`^\[[^\]]*\]`)
+	lrcTimeTagRe = regexp.MustCompile(`^\d{1,3}:\d{2}(?:[.:]\d{1,3})?$`)
 )
 
 var sourcePriorMap = map[string]float64{"LRCLIB": 6, "网易云": 2, "QQ音乐": 1}
 
 type Quality struct {
-	Score     float64
-	Sync      bool
-	Lines     int
-	Coverage  float64
-	Last      float64
-	Duration  float64
-	TailGap   float64
-	AvgGap    float64
-	Ads       bool
-	Bilingual bool
-	Reasons   []string
+	Score      float64
+	Sync       bool
+	Lines      int
+	Coverage   float64
+	Last       float64
+	Duration   float64
+	TailGap    float64
+	SecPerLine float64
+	Ads        bool
+	NoTimeline bool
+	Bilingual  bool
+	Reasons    []string
 }
 
 type Enriched struct {
@@ -55,27 +60,31 @@ func AnalyzeLyric(text string, track Obj, candDuration float64) Quality {
 	if duration <= 0 {
 		duration = NumOr(track["duration"], 0)
 	}
-	if len(p.Entries) == 0 {
-		return Quality{Ads: true, Reasons: []string{"没有可识别的时间轴"}}
+	if len(p.Entries) == 0 || !p.HasTimeline {
+		// 这不是「含广告」，是「没有时间轴」：得分 0、明确淘汰原因。
+		return Quality{NoTimeline: true, Reasons: []string{"没有可识别的时间轴"}}
 	}
 	sync := hasEffectiveLyricEntries(p)
 	if !sync {
 		reasons = append(reasons, "没有有效歌词正文")
 	}
 	score := 55.0
-	lines := len(p.Entries)
+	// 行数只统计有效正文：纯音乐占位行不算，否则会先吃「行数≥8 +8」
+	// 再在下面被扣 25，评分口径前后矛盾。
+	lines := 0
+	for _, e := range p.Entries {
+		t := strings.TrimSpace(e.Text)
+		if t != "" && !matchNoiseLine.MatchString(t) {
+			lines++
+		}
+	}
 	if lines >= 8 {
 		score += 8
 	} else if lines <= 3 {
 		score -= 15
 		reasons = append(reasons, fmt.Sprintf("歌词行数过少（%d 行）", lines))
 	}
-	var adsHit []string
-	for _, w := range adWords {
-		if strings.Contains(text, w) {
-			adsHit = append(adsHit, w)
-		}
-	}
+	adsHit := adHits(text)
 	if len(adsHit) > 0 {
 		pen := float64(6 * len(adsHit))
 		if pen > 20 {
@@ -95,7 +104,7 @@ func AnalyzeLyric(text string, track Obj, candDuration float64) Quality {
 			break
 		}
 	}
-	var coverage, avgGap, tailGap float64
+	var coverage, secPerLine, tailGap float64
 	last := p.Entries[len(p.Entries)-1].Start
 	if duration > 0 {
 		coverage = last / duration
@@ -107,7 +116,8 @@ func AnalyzeLyric(text string, track Obj, candDuration float64) Quality {
 		if den < 1 {
 			den = 1
 		}
-		avgGap = duration / float64(den)
+		// 每行占多少秒（行密度），不是行间平均间隔。
+		secPerLine = duration / float64(den)
 		if last > duration+15 {
 			score -= 10
 			reasons = append(reasons, fmt.Sprintf("末行超出时长 %.0fs", last-duration))
@@ -122,11 +132,11 @@ func AnalyzeLyric(text string, track Obj, candDuration float64) Quality {
 			score -= 10
 			reasons = append(reasons, fmt.Sprintf("时间轴仅覆盖 %.0f%%，疑似截断", coverage*100))
 		}
-		if avgGap >= 2 && avgGap <= 14 {
+		if secPerLine >= 2 && secPerLine <= 14 {
 			score += 6
-		} else if avgGap < 0.8 {
+		} else if secPerLine < 0.8 {
 			score -= 5
-			reasons = append(reasons, fmt.Sprintf("平均 %.1fs 一行，时间轴偏密", avgGap))
+			reasons = append(reasons, fmt.Sprintf("平均 %.1fs 一行，时间轴偏密", secPerLine))
 		}
 	}
 	starts := map[float64]bool{}
@@ -179,19 +189,89 @@ func AnalyzeLyric(text string, track Obj, candDuration float64) Quality {
 	}
 	return Quality{Score: Round1(score), Sync: sync, Lines: lines,
 		Coverage: RoundN(coverage, 2), Last: RoundN(last, 2), Duration: RoundN(duration, 2),
-		TailGap: Round1(tailGap), AvgGap: Round1(avgGap), Ads: len(adsHit) > 0,
+		TailGap: Round1(tailGap), SecPerLine: Round1(secPerLine), Ads: len(adsHit) > 0,
 		Bilingual: bilingual, Reasons: reasons}
 }
 
-// timelineOK 等价 match.timeline_ok：覆盖 ≥60% 或尾部空白 ≤60s。
+// TimelineOK 等价 match.timeline_ok：覆盖 ≥60% 或尾部空白 ≤60s，
+// 但末行明显晚于音频结束的必须先掐掉。
+//
+// 旧判定只有「覆盖高 或 尾部空白小」这个或条件：末行远超时长时覆盖率必然
+// 被顶到 1.2 的上限、尾部空白是负数也必然「够小」，长混音/串烧/错版本的歌词
+// 就这样一路合格。超出 60 秒的余量足够容下版本差异和片尾字幕，再长就不合理。
 func TimelineOK(q Quality) bool {
 	if q.Duration <= 0 {
 		return true
+	}
+	if q.Last > q.Duration+60 {
+		return false
 	}
 	return q.Coverage >= 0.60 || q.TailGap <= 60.0
 }
 
 func sourcePrior(source string) float64 { return sourcePriorMap[source] }
+
+// metaPriorFloor：元数据分低于这个值说明候选可能同名不同曲，
+// 此时不再叠加源先验（否则 LRCLIB +6 可能压过元数据正确的其它源）。
+const metaPriorFloor = 45.0
+
+func effectivePrior(c Candidate) float64 {
+	if c.Score < metaPriorFloor {
+		return 0
+	}
+	return sourcePrior(c.Source)
+}
+
+// adHits 只在「正文之外」找推广词：整行推广文案（即使带时间轴），
+// 以及没有时间轴的独立行。正文歌词行里出现「翻唱/独家/首发/试听」
+// 这类普通词不算广告，避免正常歌词被误扣 6–20 分。
+func adHits(text string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(w string) {
+		if w == "" || seen[w] {
+			return
+		}
+		seen[w] = true
+		out = append(out, w)
+	}
+	for _, raw := range strings.Split(text, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		timed := false
+		for strings.HasPrefix(line, "[") {
+			m := lrcTagRe.FindString(line)
+			if m == "" {
+				break
+			}
+			tag := strings.Trim(m, "[]")
+			if lrcTimeTagRe.MatchString(tag) {
+				timed = true
+			}
+			line = strings.TrimSpace(line[len(m):])
+		}
+		if line == "" {
+			continue
+		}
+		if promoLineRe.MatchString(line) {
+			if w := promoLineRe.FindString(line); w != "" {
+				add(w)
+			}
+			continue
+		}
+		if !timed {
+			low := strings.ToLower(line)
+			for _, w := range adWords {
+				if strings.Contains(low, strings.ToLower(w)) {
+					add(w)
+				}
+			}
+		}
+	}
+	return out
+}
 
 // combinedFinalScore 把「元数据 0.42 + 歌词质量 0.43」先归一到 100 分刻度，
 // 再加源先验和共识分。原公式权重合计只有 0.85，两个 70 分的候选只算 61.5 分，
@@ -210,7 +290,7 @@ func CombinedFinalScore(meta, quality, prior, consensus float64) float64 {
 
 // combinedScore 等价 match.combined，但使用 100 分刻度的综合分。
 func CombinedScore(c Candidate, q Quality) float64 {
-	return Round1(CombinedFinalScore(c.Score, q.Score, sourcePrior(c.Source), 0))
+	return Round1(CombinedFinalScore(c.Score, q.Score, effectivePrior(c), 0))
 }
 
 func combinedReasons(c Candidate, q Quality) []string {
@@ -220,8 +300,10 @@ func combinedReasons(c Candidate, q Quality) []string {
 		out = append(out, fmt.Sprintf("歌词质量 %.0f（%d 行，覆盖 %.0f%%）", q.Score, q.Lines, q.Coverage*100))
 	}
 	out = append(out, q.Reasons...)
-	if p := sourcePrior(c.Source); p != 0 {
+	if p := effectivePrior(c); p != 0 {
 		out = append(out, fmt.Sprintf("%s 源可信度 +%d", c.Source, int(p)))
+	} else if sourcePrior(c.Source) != 0 {
+		out = append(out, fmt.Sprintf("%s 元数据偏低，不计源先验", c.Source))
 	}
 	return out
 }
@@ -277,12 +359,18 @@ func EnrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriche
 		q := AnalyzeLyric(text, track, duration)
 		enriched = append(enriched, Enriched{Cand: c, Text: text, Quality: q})
 	}
+	heads := make([]string, len(enriched))
+	for i := range enriched {
+		if enriched[i].Text != "" {
+			heads[i] = HeadKey(enriched[i].Text)
+		}
+	}
 	consensus := map[int]float64{}
 	for i, a := range enriched {
 		if a.Text == "" {
 			continue
 		}
-		h := HeadKey(a.Text)
+		h := heads[i]
 		if h == "" {
 			continue
 		}
@@ -290,7 +378,7 @@ func EnrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriche
 			if i == j || b.Text == "" || a.Cand.Source == b.Cand.Source {
 				continue
 			}
-			h2 := HeadKey(b.Text)
+			h2 := heads[j]
 			if h2 == "" {
 				continue
 			}
@@ -311,7 +399,7 @@ func EnrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriche
 	}
 	for i := range enriched {
 		enriched[i].FinalScore = Round1(CombinedFinalScore(
-			enriched[i].Cand.Score, enriched[i].Quality.Score, sourcePrior(enriched[i].Cand.Source), consensus[i]))
+			enriched[i].Cand.Score, enriched[i].Quality.Score, effectivePrior(enriched[i].Cand), consensus[i]))
 		enriched[i].Reasons = combinedReasons(enriched[i].Cand, enriched[i].Quality)
 		if consensus[i] != 0 {
 			enriched[i].Reasons = append(enriched[i].Reasons,

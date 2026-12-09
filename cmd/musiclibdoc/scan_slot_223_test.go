@@ -16,6 +16,28 @@ func TestStartScanRefusesWhenSlotIsBusy(t *testing.T) {
 	}
 }
 
+// cue 任务会原地写标签、os.Rename 改名：若 cue 目录在 music_dirs 内，watcher
+// 的增量扫描可能扫到中间态。它必须和扫描共用槽位，槽位被占时直接拒绝，且
+// 不能把 cueJobRunning 卡死在 true（否则之后所有 cue 任务都起不来）。
+func TestCueJobsRefuseWhenScanSlotBusy(t *testing.T) {
+	old := jobs.ScanJobBusy.Load()
+	jobs.ScanJobBusy.Store(true)
+	t.Cleanup(func() { jobs.ScanJobBusy.Store(old) })
+
+	if j := jobs.StartCueSplit("x.cue", "x.flac", t.TempDir(), false); j != nil {
+		t.Fatalf("扫描槽位已占用时 CUE 分割应返回 nil，got=%v", j)
+	}
+	if j := jobs.StartCueTag("x.cue"); j != nil {
+		t.Fatalf("扫描槽位已占用时 CUE 补标签应返回 nil，got=%v", j)
+	}
+
+	// 失败路径必须把 cue 互斥让出来：槽位空出后应能正常启动。
+	jobs.ScanJobBusy.Store(false)
+	if j := jobs.StartCueTag("x.cue"); j == nil {
+		t.Fatal("槽位空出后 CUE 任务应能启动")
+	}
+}
+
 func TestQueuedScanCancelReleasesSlot(t *testing.T) {
 	old := jobs.ScanJobBusy.Load()
 	jobs.ScanJobBusy.Store(true)

@@ -144,9 +144,16 @@ func CheckTrack(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64
 		return core.Obj{"id": id, "name": name, "status": status, "detail": detail,
 			"sim": sim, "source": source}
 	}
-	if b, ok := rec["instrumental"].(bool); ok && b {
+	// instrumental 来自文件名/标题的启发式，可能把录音室版误标。默认跳过，
+	// 但设置里可关闭；跳过时在 detail 里写清原因，别让用户以为核对过。
+	skipInstr := true
+	if v, ok := cfg["verify_skip_instrumental"].(bool); ok {
+		skipInstr = v
+	}
+	if b, ok := rec["instrumental"].(bool); ok && b && skipInstr {
 		return core.Obj{"id": id, "name": name, "status": "unknown",
-			"detail": "纯音乐，无需核对歌词", "sim": 0.0, "source": "", "instrumental": true}
+			"detail": "纯音乐（按曲目标记跳过核对；若为误标，可在设置里关闭「核对时跳过纯音乐」）",
+			"sim":    0.0, "source": "", "instrumental": true}
 	}
 	local := ReadVerifyBody(rec)
 	n := 0

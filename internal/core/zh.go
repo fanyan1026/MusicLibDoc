@@ -78,6 +78,9 @@ func LoadZH() *zhDict {
 		d.dicts = map[string]map[string]string{}
 		d.prefixes = map[string]map[string]bool{}
 		zhData = d
+		// 预热最常用的简体表：前缀集首次构建要遍历上万词条，
+		// 放到首次转换（HTTP 请求或任务循环）里会让首曲明显卡顿。
+		d.prefixSet("zh-hans")
 	})
 	return zhData
 }
@@ -86,6 +89,7 @@ func LoadZH() *zhDict {
 // 避免 zhConvert 每次调用都复制上万条目的 map（批量转换时 CPU/GC 开销显著）。
 // 返回的 map 是共享只读数据，调用方不得修改。
 func (d *zhDict) dictFor(locale string) map[string]string {
+	locale = normalizeZHLocale(locale)
 	switch locale {
 	case "zh-hans":
 		return d.zh2Hans
@@ -127,6 +131,48 @@ func (d *zhDict) dictFor(locale string) map[string]string {
 	return out
 }
 
+// normalizeZHLocale 把 BCP-47 写法的 locale 归一到支持的键：
+// zh-Hant、zh-Hant-TW、zh_TW 之类的变体不再静默拿到空表（等于不转换）。
+func normalizeZHLocale(locale string) string {
+	l := strings.ToLower(strings.TrimSpace(locale))
+	l = strings.ReplaceAll(l, "_", "-")
+	switch l {
+	case "", "zh":
+		return "zh"
+	case "zh-hans", "zh-hant", "zh-cn", "zh-sg", "zh-my", "zh-tw", "zh-hk", "zh-mo":
+		return l
+	}
+	has := func(parts ...string) bool {
+		for _, p := range parts {
+			if strings.Contains(l, p) {
+				return true
+			}
+		}
+		return false
+	}
+	if has("hant") || has("-tw", "-hk", "-mo") {
+		switch {
+		case has("-tw"):
+			return "zh-tw"
+		case has("-hk"):
+			return "zh-hk"
+		case has("-mo"):
+			return "zh-mo"
+		}
+		return "zh-hant"
+	}
+	if has("hans") || has("-cn", "-sg", "-my") {
+		switch {
+		case has("-sg"):
+			return "zh-sg"
+		case has("-my"):
+			return "zh-my"
+		}
+		return "zh-cn"
+	}
+	return ""
+}
+
 func (d *zhDict) prefixSet(locale string) map[string]bool {
 	d.prefixMu.Lock()
 	defer d.prefixMu.Unlock()
@@ -149,7 +195,11 @@ func (d *zhDict) prefixSet(locale string) map[string]bool {
 }
 
 func zhConvert(s, locale string) string {
-	if s == "" || locale == "zh" {
+	if s == "" {
+		return s
+	}
+	locale = normalizeZHLocale(locale)
+	if locale == "zh" || locale == "" {
 		return s
 	}
 	d := LoadZH()
@@ -196,27 +246,28 @@ func ToTraditional(s string) string { return zhConvert(s, "zh-hant") }
 
 // countTraditional 返回 (繁体字符数, 示例)
 func CountTraditional(s string) (int, []string) {
-	conv := zhConvert(s, "zh-hans")
-	a := []rune(s)
-	b := []rune(conv)
+	// 按「单字转换后是否变化」逐 rune 判断：整句转换后逐位对齐会被
+	// 长度变化的词条（3 字→4 字）整体带偏，计数与样例都不可信。
 	n := 0
 	var samples []string
-	for i := 0; i < len(a) && i < len(b); i++ {
-		if a[i] != b[i] && strings.TrimSpace(string(a[i])) != "" {
-			n++
-			ch := string(a[i])
-			if len(samples) < 5 {
-				dup := false
-				for _, x := range samples {
-					if x == ch {
-						dup = true
-						break
-					}
-				}
-				if !dup {
-					samples = append(samples, ch)
-				}
+	for _, r := range s {
+		ch := string(r)
+		if strings.TrimSpace(ch) == "" {
+			continue
+		}
+		if zhConvert(ch, "zh-hans") == ch {
+			continue
+		}
+		n++
+		dup := false
+		for _, x := range samples {
+			if x == ch {
+				dup = true
+				break
 			}
+		}
+		if !dup && len(samples) < 5 {
+			samples = append(samples, ch)
 		}
 	}
 	return n, samples

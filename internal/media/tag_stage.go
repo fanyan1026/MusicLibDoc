@@ -37,13 +37,15 @@ func stageAudioFile(path string) (string, func(), error) {
 	staging := f.Name()
 	if err := f.Close(); err != nil {
 		_ = os.Remove(staging)
-		return "", nil, err
+		return "", nil, fmt.Errorf("关闭 staging 失败：%w（残留 %s）", err, staging)
 	}
 	// CreateTemp 已占用名字；先移除再硬链接，避免 link 命中已存在的空文件。
 	if err := os.Remove(staging); err != nil {
-		return "", nil, err
+		// 删不掉就留下一个空隐藏文件：把路径带进错误，方便人工清理，
+		// 也避免调用方在日志里只看到 “permission denied” 不知道删哪个。
+		return "", nil, fmt.Errorf("清理 staging 占位文件 %s 失败：%w", staging, err)
 	}
-	if !forceStageCopy() {
+	if !forceStageCopy() && linkCount(path) == 1 {
 		if err := os.Link(path, staging); err == nil {
 			cleanup := func() { _ = os.Remove(staging) }
 			return staging, cleanup, nil
@@ -51,7 +53,7 @@ func stageAudioFile(path string) (string, func(), error) {
 	}
 	if err := copyAudioFile(path, staging); err != nil {
 		_ = os.Remove(staging)
-		return "", nil, err
+		return "", nil, fmt.Errorf("复制 staging 失败：%w（残留 %s）", err, staging)
 	}
 	cleanup := func() { _ = os.Remove(staging) }
 	return staging, cleanup, nil
@@ -64,11 +66,12 @@ func stageAudioFile(path string) (string, func(), error) {
 func stagingSharesOriginal(staging, original string) bool {
 	a, err := os.Stat(staging) // #nosec G304 -- staging 为本次写入的临时文件
 	if err != nil {
-		return false
+		// 判定不了就按「共享」处理：宁可拒绝提交，也不把可能被污染的 staging 当成结果。
+		return true
 	}
 	b, err := os.Stat(original) // #nosec G304 -- original 为已校验的真实音频路径
 	if err != nil {
-		return false
+		return true
 	}
 	return os.SameFile(a, b)
 }

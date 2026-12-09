@@ -12,11 +12,15 @@ import (
 func withStoreTestState(t *testing.T) {
 	t.Helper()
 	oldDB, oldFile, oldCorrupt := currentDB, dbFile, dbCorrupt.Load()
+	// TempDir() 必须在 Cleanup 之前调用：t.Cleanup 是后进先出，
+	// 这样关闭 SQLite 连接的清理会先于临时目录删除执行（Windows 上句柄不释放就无法 unlink）。
+	dir := t.TempDir()
 	t.Cleanup(func() {
 		currentDB, dbFile = oldDB, oldFile
 		dbCorrupt.Store(oldCorrupt)
+		ResetRepo()
 	})
-	dbFile = filepath.Join(t.TempDir(), "tracks.json")
+	dbFile = filepath.Join(dir, "tracks.json")
 	dbCorrupt.Store(false)
 }
 

@@ -6,6 +6,7 @@ package media
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"image"
@@ -38,6 +39,10 @@ const (
 	// v3：缩放从「全尺寸 RGBA 中间层 + 盒式采样」改为 ApproxBiLinear 直缩，
 	// 输出像素会有细微差异，因此必须换版本号让旧文件重新生成。
 	CoverThumbVersion = "v3-240"
+	// CoverMaxPixels 限制单张封面解码后的像素总量。4000 万像素按 RGBA 约 160MB，
+	// 两路并发也是 320MB 级；而 20000×20000 的纯色 PNG 只有几百 KB，
+	// 光看字节数完全挡不住这种「解压炸弹」。
+	CoverMaxPixels = 40 * 1000 * 1000
 )
 
 var (
@@ -67,6 +72,48 @@ func EmbeddedCoverMIME(data []byte) string {
 	}
 }
 
+// coverPixelsOK 在 DecodeConfig 之后、整图 Decode 之前挡住解压炸弹。
+// 用除法比较避免 Width*Height 在 int 上溢出。
+func coverPixelsOK(cfg image.Config) bool {
+	return cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= CoverMaxPixels/cfg.Height
+}
+
+// coverBytesComplete 廉价校验图片尾部，不解码整图：
+// 截断的 JPEG 没有 EOI（FF D9），截断的 PNG 没有 IEND 块；
+// GIF 必须以 0x3B 结尾，WebP 的 RIFF 长度字段不能大于实际剩余字节。
+// 允许 JPEG 末尾 16 字节内出现 EOI，兼容部分相机追加的填充字节。
+func coverBytesComplete(data []byte, mime string) bool {
+	switch mime {
+	case "image/jpeg":
+		start := len(data) - 2
+		floor := len(data) - 16
+		if floor < 0 {
+			floor = 0
+		}
+		for i := start; i >= floor; i-- {
+			if data[i] == 0xFF && data[i+1] == 0xD9 {
+				return true
+			}
+		}
+		return false
+	case "image/png":
+		return len(data) >= 16 && string(data[len(data)-8:len(data)-4]) == "IEND"
+	case "image/gif":
+		return len(data) > 0 && data[len(data)-1] == 0x3B
+	case "image/webp":
+		// RIFF: "RIFF" + uint32(LE) 数据长度 + "WEBP" + chunks。
+		// 长度字段只覆盖 WEBP 四个字节及其后的 chunk，不含前 8 字节头。
+		if len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WEBP" {
+			return false
+		}
+		declared := int64(binary.LittleEndian.Uint32(data[4:8]))
+		available := int64(len(data) - 8)
+		return declared >= 4 && declared <= available
+	default:
+		return false
+	}
+}
+
 // NormalizeCoverForEmbedding 统一容器可移植的封面格式：JPEG/PNG 原样保留，
 // 其它已注册格式（GIF/WebP 等）转为 JPEG，避免把不兼容字节错标成 JPEG。
 func NormalizeCoverForEmbedding(cover []byte) ([]byte, string, error) {
@@ -79,8 +126,30 @@ func NormalizeCoverForEmbedding(cover []byte) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("封面超过内嵌上限 %d 字节", CoverEmbedMax)
 	}
 	mime := EmbeddedCoverMIME(cover)
+	if mime == "" {
+		return nil, "", fmt.Errorf("不支持的封面格式")
+	}
+	// 魔数只能证明文件头对，截断的 JPEG/PNG/GIF/WebP 也能过这一关；写进标签后
+	// 播放器会读到半张图。这里先做尾部完整性校验，再进入尺寸/转码流程。
+	if !coverBytesComplete(cover, mime) {
+		return nil, "", fmt.Errorf("封面数据不完整（%s 尾部校验失败）", mime)
+	}
 	if mime == "image/jpeg" || mime == "image/png" {
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(cover))
+		if err != nil {
+			return nil, "", fmt.Errorf("封面头部解析失败：%w", err)
+		}
+		if !coverPixelsOK(cfg) {
+			return nil, "", fmt.Errorf("封面尺寸 %dx%d 超过解码像素上限 %d", cfg.Width, cfg.Height, CoverMaxPixels)
+		}
 		return cover, mime, nil
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(cover))
+	if err != nil {
+		return nil, "", fmt.Errorf("封面头部解析失败：%w", err)
+	}
+	if !coverPixelsOK(cfg) {
+		return nil, "", fmt.Errorf("封面尺寸 %dx%d 超过解码像素上限 %d", cfg.Width, cfg.Height, CoverMaxPixels)
 	}
 	img, _, err := image.Decode(bytes.NewReader(cover))
 	if err != nil {
@@ -189,6 +258,9 @@ func FinishCoverThumb(src, dst string) bool {
 	if err != nil || cfg.Width <= CoverThumbWidth || cfg.Height <= 0 {
 		return false
 	}
+	if !coverPixelsOK(cfg) {
+		return false
+	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return false
 	}
@@ -243,6 +315,9 @@ func ThumbnailJPEG(data []byte) []byte {
 	defer func() { <-coverDecodeSem }()
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil
+	}
+	if !coverPixelsOK(cfg) {
 		return nil
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))

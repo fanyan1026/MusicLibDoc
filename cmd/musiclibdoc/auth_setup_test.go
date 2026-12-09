@@ -115,12 +115,26 @@ func TestInitialPasswordMustChangeBeforeUse(t *testing.T) {
 		t.Fatal("改密后初始密码文件应被删除")
 	}
 
+	// 改密会清掉所有旧会话：旧 Cookie 必须失效，不能再拿它进主界面。
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "login.html") {
+		t.Fatalf("改密后旧会话应失效并跳登录页，实际 %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	// 用新密码重新登录后主界面正常进入。
+	login = postAuthJSON(t, h, "/api/login", `{"username":"admin","password":"NewStrongPass1"}`, nil)
+	if login.Code != 200 {
+		t.Fatalf("新密码应能登录，实际 %d：%s", login.Code, login.Body.String())
+	}
+	cookies = login.Result().Cookies()
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
 	req.AddCookie(cookies[0])
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 {
-		t.Fatalf("改密后主界面应可进入，实际 %d", rec.Code)
+		t.Fatalf("改密后重新登录，主界面应可进入，实际 %d", rec.Code)
 	}
 }
 

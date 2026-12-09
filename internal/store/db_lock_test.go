@@ -14,6 +14,7 @@ func TestDBWriteRejectsBeforeMutationWhenCorrupt(t *testing.T) {
 	defer func() {
 		currentDB, dbFile = oldDB, oldFile
 		dbCorrupt.Store(oldCorrupt)
+		ResetRepo()
 	}()
 
 	dbFile = filepath.Join(t.TempDir(), "tracks.json")
@@ -42,6 +43,7 @@ func TestDBWriteLandsOnCurrentDB(t *testing.T) {
 	defer func() {
 		currentDB, dbFile = oldDB, oldFile
 		dbCorrupt.Store(oldCorrupt)
+		ResetRepo()
 	}()
 
 	dbFile = filepath.Join(t.TempDir(), "tracks.json")
@@ -66,6 +68,7 @@ func TestReplaceDBWithMergeRequiresExplicitFullScanRecovery(t *testing.T) {
 	defer func() {
 		currentDB, dbFile = oldDB, oldFile
 		dbCorrupt.Store(oldCorrupt)
+		ResetRepo()
 	}()
 
 	dbFile = filepath.Join(t.TempDir(), "tracks.json")

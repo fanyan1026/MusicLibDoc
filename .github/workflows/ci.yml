@@ -53,6 +53,11 @@ jobs:
         # （存在但执行即报错）。统一用 setup-python 备好解释器再跑。
         run: python tools/check_version.py
 
+      - name: Docs consistency
+        # go.mod 升了 Go 下限、曲库换成 tracks.sqlite、会话时限改过时，
+        # 这几处部署/排障文档最容易漏改，CI 直接拦住。
+        run: python tools/check_docs.py
+
       - name: Vet
         run: go vet ./...
 

@@ -129,7 +129,7 @@ func main() {
 		return !jobs.ScanJobBusy.Load() && !jobs.FixJobBusy.Load() &&
 			!jobs.AutoJobBusy.Load() && !jobs.DownloadJobBusy.Load()
 	}
-	go store.ProbeMusicDirs()
+	go store.ProbeMusicDirsOnce()
 	startServers(resolvePort(*port), resolveBind(*bind), *socketPath)
 }
 

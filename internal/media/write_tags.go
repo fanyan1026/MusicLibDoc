@@ -5,6 +5,7 @@ package media
 // 写入前统一按路径加锁，避免候选保存、自动下载与手动修复并发 last-wins。
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -98,7 +99,35 @@ func WriteAudioTagsWithCover(path string, updates map[string]string, cover []byt
 	if changed {
 		return errors.New("源文件在写入期间被修改，已放弃本次写入")
 	}
-	return os.Rename(staging, realPath)
+	// rename 只保证目录项原子，不保证内容已经落盘：掉电后可能把空的/截断的
+	// staging 顶到正式路径，而原文件已被替换掉。提交前必须刷 staging 内容，
+	// 刷盘失败就中止，原件保持不动。
+	if err := syncStagedFile(staging); err != nil {
+		return err
+	}
+	if err := os.Rename(staging, realPath); err != nil {
+		return err
+	}
+	// rename 后同步父目录，让新的目录项本身也落盘。
+	syncDirBestEffort(filepath.Dir(realPath))
+	return nil
+}
+
+// syncStagedFile 把待提交的临时文件内容刷到磁盘。用读写句柄打开：
+// 部分平台对只读句柄的 fsync 会直接失败。
+func syncStagedFile(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("标签临时文件刷盘失败: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("标签临时文件关闭失败: %w", err)
+	}
+	return nil
 }
 
 // tagPlan 是进入写入管线前的归一化结果。所有格式共用同一份字段模型，
@@ -157,7 +186,8 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 			continue
 		}
 		if key == "lyrics" {
-			if strings.TrimSpace(value) == "" {
+			value = SanitizeTagText(value, true)
+			if value == "" {
 				plan.clearLyricLike = true
 			} else if plan.lyrics == nil {
 				v := value
@@ -165,15 +195,25 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 			}
 			continue
 		}
-		if strings.TrimSpace(value) == "" {
+		// 标签文本统一在这里归一：调用方可能来自网页表单、接口或批量修复，
+		// 含 NUL/控制符/非法 UTF-8 的值一旦写进 ID3v2.4 或 Vorbis 注释，
+		// 播放器会截断甚至整帧丢弃。清空语义仍按归一后的结果判断。
+		value = SanitizeTagText(value, false)
+		if value == "" {
 			clear(key)
 			continue
 		}
 		plan.updates[key] = value
 	}
-	if plan.lyrics != nil && strings.TrimSpace(*plan.lyrics) == "" {
-		plan.lyrics = nil
-		plan.clearLyricLike = true
+	// 单独传入的歌词（不走 updates）也要过同一套清洗。
+	if plan.lyrics != nil {
+		v := SanitizeTagText(*plan.lyrics, true)
+		if v == "" {
+			plan.lyrics = nil
+			plan.clearLyricLike = true
+		} else {
+			plan.lyrics = &v
+		}
 	}
 	// hanxi/tag 的 DFF 写入只覆盖 DIIN/DITI、DIIN/DIAR（标题、歌手），
 	// 不写专辑、歌词、封面或自定义字段。这里提前拒绝，避免静默丢字段。
@@ -308,7 +348,7 @@ func writeTagsWithRepair(path string, plan tagPlan) error {
 	case ".mp3":
 		for key := range plan.updates {
 			switch key {
-			case "title", "artist", "album":
+			case "title", "artist", "album", "albumartist":
 			default:
 				return fmt.Errorf("库不支持该 MP3 容器，且字段 %q 无法由回退修复写入", key)
 			}
@@ -317,7 +357,7 @@ func writeTagsWithRepair(path string, plan tagPlan) error {
 	case ".m4a", ".m4b", ".mp4":
 		for key := range plan.updates {
 			switch key {
-			case "title", "artist", "album":
+			case "title", "artist", "album", "albumartist":
 			default:
 				return fmt.Errorf("库不支持该 M4A 容器，且字段 %q 无法由回退修复写入", key)
 			}
@@ -431,11 +471,17 @@ func UpdateFlacTags(path string, updates map[string]string, lyrics *string, clea
 		}
 	}
 	if len(cover) > 0 {
+		// 只替换正面(front=3)与其它(other=0)封面；封底、内页、艺人照等多图
+		// 资产一旦被全删就不可恢复（修复回退路径会走到这里）。
 		var kept []block
 		for _, b := range blocks {
-			if b.typ != 6 {
-				kept = append(kept, b)
+			if b.typ == 6 && isReplaceablePictureBlock(b.body) {
+				continue
 			}
+			kept = append(kept, b)
+		}
+		if len(kept) == 0 {
+			kept = blocks
 		}
 		blocks = kept
 		pic := block{6, BuildPicture(cover)}
@@ -489,11 +535,21 @@ func UpdateFlacTags(path string, updates map[string]string, lyrics *string, clea
 	})
 }
 
+// isReplaceablePictureBlock 判断 FLAC PICTURE 块是否属于「本次封面可以覆盖」的类型。
+// PICTURE 块前 4 字节是 picture type（大端），3=front cover，0=other。
+func isReplaceablePictureBlock(body []byte) bool {
+	if len(body) < 4 {
+		return true // 结构异常，按可替换处理
+	}
+	pt := int(binary.BigEndian.Uint32(body[:4]))
+	return pt == 3 || pt == 0
+}
+
 func updateMp3Tags(path string, updates map[string]string, lyrics *string, clearLyricLike bool, cover []byte) error {
 	texts := map[string]string{}
 	for k, v := range updates {
 		switch k {
-		case "title", "artist", "album":
+		case "title", "artist", "album", "albumartist":
 			texts[k] = v
 		}
 	}

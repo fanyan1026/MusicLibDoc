@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -94,20 +95,34 @@ func ProviderTransport(preferIPv4 bool, proxy *url.URL) *http.Transport {
 	return tr
 }
 
-// 同一主机两次请求至少间隔 300ms，避免并行任务把平台打到限流。
 var (
 	hostMu   sync.Mutex
 	hostLast = map[string]time.Time{}
 )
 
-func throttleHost(href string) {
+// 同一主机两次请求的最小间隔。平台接口 300ms 足够，但 MusicBrainz 公共接口
+// 明确要求约 1 次/秒，之前跟其它主机共用 300ms，批量识别地区时几乎必然被限流。
+func hostMinInterval(host string) time.Duration {
+	switch {
+	case strings.EqualFold(host, "musicbrainz.org"), strings.HasSuffix(strings.ToLower(host), ".musicbrainz.org"):
+		return 1100 * time.Millisecond
+	}
+	return 300 * time.Millisecond
+}
+
+// throttleHostCtx 按主机各自的间隔排队：先算出还要等多久，再把「已预定的下一空档」
+// 写回，多个并发请求因此不会同时冲出去。
+// throttleHostCtx 与 throttleHost 同语义，但等待期间响应任务取消：
+// 429 的 Retry-After 最长 60s，用 time.Sleep 会让「已取消」的任务继续挂着，
+// 下载槽位也就迟迟不释放。
+func throttleHostCtx(ctx context.Context, href string) error {
 	u, err := url.Parse(href)
 	if err != nil || u.Host == "" {
-		return
+		return nil
 	}
 	hostMu.Lock()
 	now := time.Now()
-	wait := 300*time.Millisecond - now.Sub(hostLast[u.Host])
+	wait := hostMinInterval(u.Host) - now.Sub(hostLast[u.Host])
 	if wait > 0 {
 		hostLast[u.Host] = now.Add(wait)
 	} else {
@@ -115,8 +130,51 @@ func throttleHost(href string) {
 	}
 	hostMu.Unlock()
 	if wait > 0 {
-		time.Sleep(wait)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
 	}
+	return nil
+}
+
+// deferHost 把某主机的下一次可用时间往后推，用于 429 的 Retry-After：
+// 只让当前请求退避是不够的，同一批任务里的下一个请求要一起等。
+func deferHost(href string, d time.Duration) {
+	u, err := url.Parse(href)
+	if err != nil || u.Host == "" || d <= 0 {
+		return
+	}
+	until := time.Now().Add(d)
+	hostMu.Lock()
+	if until.After(hostLast[u.Host]) {
+		hostLast[u.Host] = until
+	}
+	hostMu.Unlock()
+}
+
+// retryAfterDelay 读 429 的 Retry-After（秒数或 HTTP 日期），读不到给默认值。
+// 上限 60 秒：对方写个离谱的日期也不能让任务干等半小时。
+func retryAfterDelay(resp *http.Response, def time.Duration) time.Duration {
+	const maxWait = 60 * time.Second
+	d := def
+	if v := strings.TrimSpace(resp.Header.Get("Retry-After")); v != "" {
+		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+			d = time.Duration(secs) * time.Second
+		} else if t, err := http.ParseTime(v); err == nil {
+			if until := time.Until(t); until > 0 {
+				d = until
+			}
+		}
+	}
+	if d > maxWait {
+		d = maxWait
+	}
+	if d <= 0 {
+		d = def
+	}
+	return d
 }
 
 // 管理员可能在运行时反复改代理，缓存必须有上限，否则每个代理字符串都会
@@ -243,6 +301,11 @@ func ContextErr(cfg Obj) error {
 	return ctxOf(cfg).Err()
 }
 
+// Ctx 返回 cfg 绑定的任务上下文；没有绑定任务时等价于 context.Background()。
+// 需要在已有 ctx 上再叠总预算的调用方（如专辑详情多入口抓取）用它派生，
+// 这样取消任务能直接打断剩余入口，而不是把 20 秒预算走完。
+func Ctx(cfg Obj) context.Context { return ctxOf(cfg) }
+
 func HttpGet(cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
 	return HttpGetCtx(ctxOf(cfg), cfg, href, headers, cookie)
 }
@@ -253,7 +316,9 @@ func HttpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]st
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		throttleHost(href)
+		if err := throttleHostCtx(ctx, href); err != nil {
+			return nil, err
+		}
 		req, err := http.NewRequestWithContext(ctx, "GET", href, nil)
 		if err != nil {
 			return nil, err
@@ -266,17 +331,35 @@ func HttpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]st
 		if cookie != "" {
 			req.Header.Set("Cookie", cookie)
 		}
-		resp, err := ProviderClient(cfg).Do(req)
+		// retry 只承载 429 的 Retry-After；传输层错误没有响应头可用，
+		// 统一走下面的默认退避。等待必须放在「收到响应」之外：连不上/代理断开
+		// 时也要等，否则两次请求会紧挨着打出去，反而更容易触发限流。
+		retry := time.Duration(0)
+		// 浅拷贝同一个 client（共享 Transport，不会新建连接池），只把重定向
+		// 改成「原样返回」：入口 302 到登录页时能拿到 3xx 本身并明确报错，
+		// 而不是跟随跳转后拿到 200 HTML、上层只报 JSON 解析失败。
+		cl := *ProviderClient(cfg)
+		cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := cl.Do(req)
 		if err != nil {
 			lastErr = err
 		} else {
+			if resp.StatusCode == 429 {
+				retry = retryAfterDelay(resp, time.Second)
+				deferHost(href, retry)
+			}
 			body, readErr := io.ReadAll(io.LimitReader(resp.Body, CoverEmbedMax+1))
 			resp.Body.Close() // #nosec G104 -- 只读响应体已读尽，Close 错误不影响业务结果
 			if readErr != nil {
 				lastErr = readErr
 			} else if len(body) > CoverEmbedMax {
 				lastErr = fmt.Errorf("响应体超过 %d 字节", CoverEmbedMax)
-			} else if resp.StatusCode < 400 {
+			} else if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+				// 3xx 不能再当成功：入口返回 302 登录页/跳转页时，上层只会看到
+				// 「JSON 解析失败」，排查困难。这里直接带上 Location 报错。
+				return nil, fmt.Errorf("HTTP %d 重定向（Location: %s），接口入口可能已变更或被风控拦截",
+					resp.StatusCode, strings.TrimSpace(resp.Header.Get("Location")))
+			} else if resp.StatusCode < 300 {
 				return body, nil
 			} else {
 				lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
@@ -286,10 +369,13 @@ func HttpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]st
 			}
 		}
 		if attempt == 0 {
+			if retry <= 0 {
+				retry = 400 * time.Millisecond
+			}
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(400 * time.Millisecond):
+			case <-time.After(retry):
 			}
 		}
 	}
@@ -610,7 +696,10 @@ func MergeTranslation(lyric, trans string) string {
 	return strings.Join(lines, "\n")
 }
 
-func neteaseLyric(cfg Obj, songID string) string {
+// neteaseLyricEx 与 neteaseLyric 相同，但把「网络/风控失败」和「平台确实没有
+// 歌词」分开：前者返回 error，调用方可以标成可重试的失败而不是当成无歌词。
+func neteaseLyricEx(cfg Obj, songID string) (string, error) {
+	var lastErr error
 	for _, level := range []string{"1", "3"} {
 		v := url.Values{}
 		v.Set("id", songID)
@@ -620,6 +709,7 @@ func neteaseLyric(cfg Obj, songID string) string {
 		body, err := GetFirstOK(cfg, NeteaseURLs("/api/song/lyric?"+v.Encode()), NeteaseHeaders(),
 			ProviderCookie(cfg, "netease"))
 		if err != nil {
+			lastErr = err
 			continue
 		}
 		var res struct {
@@ -631,25 +721,16 @@ func neteaseLyric(cfg Obj, songID string) string {
 			} `json:"tlyric"`
 		}
 		if json.Unmarshal(body, &res) != nil {
+			lastErr = errors.New("网易云歌词响应解析失败")
 			continue
 		}
 		lyric := strings.TrimSpace(res.Lrc.Lyric)
 		if lyric != "" {
-			return MergeTranslation(lyric, res.Tlyric.Lyric)
+			return MergeTranslation(lyric, res.Tlyric.Lyric), nil
 		}
 	}
-	return ""
+	return "", lastErr
 }
-
-// ---------------- QQ 音乐 ----------------
-
-const (
-	qqSmartbox   = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"
-	qqLegacySoso = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
-	qqLegacyLyr  = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg"
-	qqSingleSong = "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg"
-	qqMusicu     = "https://u.y.qq.com/cgi-bin/musicu.fcg"
-)
 
 func QqLoginUinFromCookie(ck string) string {
 	re := regexp.MustCompile(`(?:^|;\s*)(?:uin|p_uin)=([^;]+)`)
@@ -927,17 +1008,33 @@ func SearchQQ(cfg Obj, track Obj, limit int) []Candidate {
 	return nil
 }
 
+// ---------------- QQ 音乐 ----------------
+
+const (
+	qqSmartbox   = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"
+	qqLegacySoso = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
+	qqLegacyLyr  = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg"
+	qqSingleSong = "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg"
+	qqMusicu     = "https://u.y.qq.com/cgi-bin/musicu.fcg"
+)
+
 func QqLyric(cfg Obj, songmid string) string {
+	text, _ := QqLyricEx(cfg, songmid)
+	return text
+}
+
+// QqLyricEx 把网络/解析失败与「平台没有歌词」分开返回，供自动下载区分
+// 「可重试的失败」与「确实无歌词」。
+func QqLyricEx(cfg Obj, songmid string) (string, error) {
 	if songmid == "" {
-		return ""
+		return "", nil
 	}
 	payload := map[string]interface{}{
 		"comm": map[string]interface{}{"ct": 24, "cv": 0, "uin": "0"},
 		"req_0": map[string]interface{}{
 			"module": "music.musichallSong.PlayLyricInfo",
 			"method": "GetPlayLyricInfo",
-			"param": map[string]interface{}{"songMID": songmid, "songID": 0,
-				"lrc_t": 0, "qrc_t": 0, "trans_t": 0, "format": "lrc", "type": 1},
+			"param":  map[string]interface{}{"songMID": songmid, "songID": 0, "lrc_t": 0, "qrc_t": 0, "trans_t": 0, "format": "lrc", "type": 1},
 		},
 	}
 	b, _ := json.Marshal(payload)
@@ -956,8 +1053,10 @@ func QqLyric(cfg Obj, songmid string) string {
 			lyric = DecodeMaybeBase64(lyric)
 			trans = DecodeMaybeBase64(trans)
 			if merged := MergeTranslation(lyric, trans); merged != "" {
-				return merged
+				return merged, nil
 			}
+		} else {
+			err = errors.New("QQ 音乐歌词响应解析失败")
 		}
 	}
 	q := QqBaseQuery(cfg, "")
@@ -968,7 +1067,10 @@ func QqLyric(cfg Obj, songmid string) string {
 	h["Referer"] = "https://y.qq.com/n/ryqq/songDetail/" + songmid
 	body2, err2 := HttpGet(cfg, qqLegacyLyr+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
 	if err2 != nil {
-		return ""
+		if err != nil {
+			return "", err
+		}
+		return "", err2
 	}
 	s := strings.TrimSpace(string(body2))
 	s = strings.TrimPrefix(s, "MusicJsonCallback(")
@@ -977,9 +1079,9 @@ func QqLyric(cfg Obj, songmid string) string {
 		Lyric string `json:"lyric"`
 	}
 	if json.Unmarshal([]byte(s), &res2) != nil {
-		return ""
+		return "", errors.New("QQ 音乐旧接口歌词响应解析失败")
 	}
-	return DecodeMaybeBase64(res2.Lyric)
+	return DecodeMaybeBase64(res2.Lyric), nil
 }
 
 func DecodeMaybeBase64(s string) string {
@@ -1009,7 +1111,9 @@ func PostJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		throttleHost(href)
+		if err := throttleHostCtx(ctx, href); err != nil {
+			return nil, err
+		}
 		req, err := http.NewRequestWithContext(ctx, "POST", href, strings.NewReader(string(body)))
 		if err != nil {
 			return nil, err
@@ -1022,10 +1126,15 @@ func PostJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers
 		if cookie != "" {
 			req.Header.Set("Cookie", cookie)
 		}
+		retry := time.Duration(0)
 		resp, err := ProviderClient(cfg).Do(req)
 		if err != nil {
 			lastErr = err
 		} else {
+			if resp.StatusCode == 429 {
+				retry = retryAfterDelay(resp, time.Second)
+				deferHost(href, retry)
+			}
 			out, readErr := io.ReadAll(io.LimitReader(resp.Body, CoverEmbedMax+1))
 			resp.Body.Close() // #nosec G104 -- 只读响应体已读尽，Close 错误不影响业务结果
 			if readErr != nil {
@@ -1042,10 +1151,13 @@ func PostJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers
 			}
 		}
 		if attempt == 0 {
+			if retry <= 0 {
+				retry = 400 * time.Millisecond
+			}
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(400 * time.Millisecond):
+			case <-time.After(retry):
 			}
 		}
 	}
@@ -1104,16 +1216,26 @@ func SortCandidates(list []Candidate) {
 
 // ensureLyric 等价 providers.fetch_lyric：候选没有正文时按源取一次。
 func EnsureLyric(cfg Obj, c *Candidate) string {
+	text, _ := EnsureLyricEx(cfg, c)
+	return text
+}
+
+// EnsureLyricEx 取歌词并把「网络/风控失败」与「平台确实没有歌词」分开：
+// 只返回 error 时才是可重试的失败，空文本 + nil 表示平台没有这份歌词。
+func EnsureLyricEx(cfg Obj, c *Candidate) (string, error) {
 	if c.Text != "" {
-		return c.Text
+		return c.Text, nil
 	}
+	var err error
 	switch c.Source {
 	case "网易云":
-		c.Text = neteaseLyric(cfg, c.ID)
+		c.Text, err = neteaseLyricEx(cfg, c.ID)
 	case "QQ音乐":
-		c.Text = htmlTagRe.ReplaceAllString(QqLyric(cfg, c.ID), "")
+		var text string
+		text, err = QqLyricEx(cfg, c.ID)
+		c.Text = htmlTagRe.ReplaceAllString(text, "")
 	}
-	return c.Text
+	return c.Text, err
 }
 
 // chooseLyric 近似 1.8.38 的 choose.pick（无平台槽位时的检索择优路径）：

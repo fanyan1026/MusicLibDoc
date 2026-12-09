@@ -144,29 +144,15 @@ func ReadFLAC(path string) (*AudioInfo, error) {
 			break
 		}
 	}
-	for _, c := range info.Comments {
-		switch strings.ToUpper(c.Key) {
-		case "TITLE":
-			info.Title = c.Value
-		case "ARTIST":
-			info.Artist = c.Value
-		case "ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST":
-			if info.AlbumArtist == "" {
-				info.AlbumArtist = c.Value
-			}
-		case "ALBUM":
-			info.Album = c.Value
-		case "TRACKNUMBER":
-			info.Track = c.Value
-		}
-		if IsLyricField(c.Key) && strings.TrimSpace(c.Value) != "" {
-			info.Lyrics = append(info.Lyrics, InlineLyric{c.Key, c.Value})
-		}
-	}
+	applyVorbisComments(info, info.Comments)
+	return info, nil
+}
+
+// sortLyrics 按歌词类型优先级排序（同步歌词优先、纯文本靠后）。
+func sortLyrics(info *AudioInfo) {
 	sort.Slice(info.Lyrics, func(i, j int) bool {
 		return lyricRank(info.Lyrics[i].Key) < lyricRank(info.Lyrics[j].Key)
 	})
-	return info, nil
 }
 
 func ParseVorbis(body []byte) []Comment {
@@ -209,9 +195,13 @@ func ParsePicture(body []byte) *Pic {
 	mime := string(body[pos : pos+mimeLen])
 	pos += mimeLen
 	descLen := int(binary.BigEndian.Uint32(body[pos : pos+4]))
+	// 先校验再累加。descLen 来自外部数据：32 位平台上超大值会让 int 溢出成
+	// 负数，pos 反而回退，后面的切片越界 panic。本项目只支持 64 位，但校验
+	// 前移成本为零；同时把后续要读的 20 字节（尺寸信息 + 数据长度）一并留够。
+	if descLen < 0 || int64(pos)+4+int64(descLen)+20 > int64(len(body)) {
+		return nil
+	}
 	pos += 4 + descLen
-	// 这里还要继续读 16 字节尺寸信息和 4 字节数据长度，总共 20 字节；
-	// 原来只校验了 16，损坏封面块会在读 dataLen 时越界 panic。
 	if pos+20 > len(body) {
 		return nil
 	}
@@ -412,7 +402,11 @@ func ParseM4AILST(data []byte, start, end int, info *AudioInfo) {
 		case "\xa9ART":
 			info.Artist = text
 		case "aART":
-			if info.AlbumArtist == "" {
+			// 与 title/artist 一致取最后一份非空值：历史文件可能同时有
+			// moov/meta 和 udta/meta 两份标签，后写的 udta 才是新值。
+			// 以前「第一个非空」会拿到 direct meta 里的旧 albumartist，
+			// 写入后回读校验永远失败。
+			if text != "" {
 				info.AlbumArtist = text
 			}
 		case "\xa9alb":
@@ -658,16 +652,23 @@ func ReadMP3(path string) (*AudioInfo, error) {
 			}
 		}
 	}
+	audioBytes := st.Size() - audioStart
 	// 没有 v2 或 v2 字段不完整时，用末尾 128 字节的 ID3v1 兜底。
 	if st.Size() >= 128 {
 		tail := make([]byte, 128)
 		if n, _ := f.ReadAt(tail, st.Size()-128); n == 128 {
+			if string(tail[:3]) == "TAG" {
+				// 末尾的 ID3v1 不是音频数据，算码率时长时不能计入。
+				if audioBytes > 128 {
+					audioBytes -= 128
+				}
+			}
 			parseID3v1(tail, info)
 		}
 	}
 	audio := make([]byte, 8192)
 	n, _ := f.ReadAt(audio, audioStart)
-	info.Duration = EstimateMP3Duration(audio[:n])
+	info.Duration = EstimateMP3Duration(audio[:n], audioBytes)
 	return info, nil
 }
 
@@ -896,6 +897,16 @@ func ParseID3WithHeader(body []byte, ver byte, flags byte, info *AudioInfo) {
 	parseID3Frames(body, ver, tagUnsync, info)
 }
 
+// hasComment 判断注释里是否已经有这个键（不区分大小写）。
+func hasComment(info *AudioInfo, key string) bool {
+	for _, c := range info.Comments {
+		if strings.EqualFold(strings.TrimSpace(c.Key), key) {
+			return true
+		}
+	}
+	return false
+}
+
 func parseID3Frames(body []byte, ver byte, tagUnsync bool, info *AudioInfo) {
 	pos := 0
 	for pos+10 <= len(body) {
@@ -937,6 +948,15 @@ func parseID3Frames(body []byte, ver byte, tagUnsync bool, info *AudioInfo) {
 			info.Album = DecodeTextFrame(text)
 		case "TRCK":
 			info.Track = DecodeTextFrame(text)
+		case "TDRC", "TYER":
+			// 年份：ID3v2.4 写 TDRC，老文件是 TYER。统一补一条 date 注释，
+			// 让只认 date/year 的整理与展示逻辑不至于把「年」这一层算空。
+			if v := strings.TrimSpace(DecodeTextFrame(text)); v != "" {
+				info.Mp3Text[id] = v
+				if !hasComment(info, "date") {
+					info.Comments = append(info.Comments, Comment{Key: "date", Value: v})
+				}
+			}
 		case "APIC":
 			// 内嵌封面：多张时取字节最大的那张（通常是最高分辨率的 front cover）。
 			if pic := DecodeAPIC(text); len(pic) > len(info.Cover) {
@@ -993,6 +1013,14 @@ func parseID3v22(body []byte, info *AudioInfo) {
 			info.Album = DecodeTextFrame(text)
 		case "TRK":
 			info.Track = DecodeTextFrame(text)
+		case "TYE":
+			// v2.2 的年份帧：和 v2.3/2.4 一样补一条 date 注释。
+			if v := strings.TrimSpace(DecodeTextFrame(text)); v != "" {
+				info.Mp3Text["TYE"] = v
+				if !hasComment(info, "date") {
+					info.Comments = append(info.Comments, Comment{Key: "date", Value: v})
+				}
+			}
 		case "PIC":
 			if pic := DecodePIC(text); len(pic) > len(info.Cover) {
 				info.Cover = pic
@@ -1246,26 +1274,73 @@ func DecodeSYLT(body []byte) string {
 var mp3Bitrates = map[int]int{1: 32, 2: 40, 3: 48, 4: 56, 5: 64, 6: 80, 7: 96, 8: 112, 9: 128,
 	10: 160, 11: 192, 12: 224, 13: 256, 14: 320}
 
-func EstimateMP3Duration(audio []byte) float64 {
-	for i := 0; i+4 < len(audio) && i < 8192; i++ {
-		if audio[i] != 0xFF || audio[i+1]&0xE0 != 0xE0 {
+// MPEG 版本 -> 采样率表（按采样率索引）。版本 1 是保留值，不参与。
+var mp3SampleRates = map[int][3]int{
+	3: {44100, 48000, 32000}, // MPEG1
+	2: {22050, 24000, 16000}, // MPEG2
+	0: {11025, 12000, 8000},  // MPEG2.5
+}
+
+// EstimateMP3Duration 估算整首时长。
+//
+// 旧实现拿「读到的前 8 KiB」当整首音频长度算：128 kbps 的文件会算出约 0.5 秒，
+// 于是歌词时间轴清理把 duration+5 秒之后的整段歌词当成多余行删掉。
+// 现在用文件里的真实音频字节数，并优先读首帧的 Xing/Info 帧数（VBR 也准）。
+func EstimateMP3Duration(head []byte, audioBytes int64) float64 {
+	for i := 0; i+4 < len(head) && i < 8192; i++ {
+		if head[i] != 0xFF || head[i+1]&0xE0 != 0xE0 {
 			continue
 		}
-		version := (audio[i+1] >> 3) & 0x03
-		layer := (audio[i+1] >> 1) & 0x03
-		bri := int(audio[i+2] >> 4)
+		version := int((head[i+1] >> 3) & 0x03) // 3=MPEG1 2=MPEG2 0=MPEG2.5
+		layer := int((head[i+1] >> 1) & 0x03)   // 1=Layer III
+		bri := int(head[i+2] >> 4)
+		sri := int((head[i+2] >> 1) & 0x03)
+		if layer != 1 || version == 1 || sri == 3 {
+			continue
+		}
 		br, ok := mp3Bitrates[bri]
-		if !ok || layer == 0 || version == 1 {
+		if !ok {
 			continue
 		}
+		rates, ok := mp3SampleRates[version]
+		if !ok {
+			continue
+		}
+		rate := rates[sri]
 		kbps := br
-		if version == 2 || version == 0 { // MPEG2 / MPEG2.5 码率表减半
+		samplesPerFrame := 1152
+		sideInfo := 32
+		if version == 3 {
+			if (head[i+3]>>6)&0x03 == 3 { // 单声道
+				sideInfo = 17
+			}
+		} else {
 			kbps = br / 2
+			samplesPerFrame = 576
+			sideInfo = 17
+			if (head[i+3]>>6)&0x03 == 3 {
+				sideInfo = 9
+			}
 		}
-		if kbps <= 0 {
+		if kbps <= 0 || rate <= 0 {
 			continue
 		}
-		return float64(len(audio)) * 8 / (float64(kbps) * 1000)
+		// VBR：首帧里带 Xing/Info（LAME 也写在这里），帧数 × 每帧采样数最准。
+		if p := i + 4 + sideInfo; p+12 <= len(head) {
+			if tag := string(head[p : p+4]); tag == "Xing" || tag == "Info" {
+				flags := binary.BigEndian.Uint32(head[p+4 : p+8])
+				if flags&1 != 0 {
+					if frames := binary.BigEndian.Uint32(head[p+8 : p+12]); frames > 0 {
+						return float64(frames) * float64(samplesPerFrame) / float64(rate)
+					}
+				}
+			}
+		}
+		bytes := audioBytes
+		if bytes <= 0 {
+			bytes = int64(len(head))
+		}
+		return float64(bytes) * 8 / (float64(kbps) * 1000)
 	}
 	return 0
 }
@@ -1485,6 +1560,13 @@ func RewriteMP3(path string, texts map[string]string, uslt *string, dropLyric bo
 				continue
 			}
 		}
+		// albumartist 统一走 TPE2：旧版本写过的 TXXX:albumartist 在这里丢掉，
+		// 否则同一字段两种表示并存，读取可能拿到旧 TXXX 值。
+		if fr.ID == "TXXX" && texts["albumartist"] != "" {
+			if k, _, ok := DecodeTXXX(fr.Body); ok && strings.EqualFold(strings.TrimSpace(k), "albumartist") {
+				continue
+			}
+		}
 		// 只替换本次真正要改的帧。只嵌封面/只写歌词时 texts 为空，
 		// 原有标题、歌手、专辑必须原样保留，不能静默清空元数据。
 		switch fr.ID {
@@ -1500,8 +1582,12 @@ func RewriteMP3(path string, texts map[string]string, uslt *string, dropLyric bo
 			if _, ok := texts["album"]; ok {
 				continue
 			}
+		case "TPE2":
+			if _, ok := texts["albumartist"]; ok {
+				continue
+			}
 		}
-		if len(cover) > 0 && fr.ID == "APIC" {
+		if len(cover) > 0 && fr.ID == "APIC" && apicReplaceable(fr.Body) {
 			continue
 		}
 		kept = append(kept, fr)
@@ -1519,6 +1605,9 @@ func RewriteMP3(path string, texts map[string]string, uslt *string, dropLyric bo
 	if v, ok := texts["album"]; ok && v != "" {
 		body = append(body, TextFrameVersion(ver, "TALB", v)...)
 	}
+	if v, ok := texts["albumartist"]; ok && v != "" {
+		body = append(body, TextFrameVersion(ver, "TPE2", v)...)
+	}
 	if len(cover) > 0 {
 		body = append(body, APICFrameVersion(ver, cover)...)
 	}
@@ -1526,7 +1615,10 @@ func RewriteMP3(path string, texts map[string]string, uslt *string, dropLyric bo
 		body = append(body, usltFrameVersion(ver, *uslt)...)
 	}
 	for k, v := range texts {
-		if k == "title" || k == "artist" || k == "album" || v == "" {
+		// 只补上面没有显式写过的字段：albumartist 已写成 TPE2，cover/lyrics
+		// 走专用帧，不能再用 TXXX 复制一份。
+		if k == "title" || k == "artist" || k == "album" || k == "albumartist" ||
+			k == "cover" || k == "lyrics" || v == "" || IsLyricField(k) {
 			continue
 		}
 		body = append(body, txxxFrameVersion(ver, k, v)...)
@@ -1548,6 +1640,16 @@ func RewriteMP3(path string, texts map[string]string, uslt *string, dropLyric bo
 	if audioBytes < 0 {
 		return errors.New("ID3 标签长度超过文件实际大小，已拒绝写入")
 	}
+	// 文件尾如果有 ID3v1，那 128 字节要先从音频正文里扣掉，再用新值重写，
+	// 否则老播放器/车机仍显示旧标题。
+	v1, hasV1 := readID3v1(path)
+	copyBytes := audioBytes
+	if hasV1 {
+		copyBytes -= 128
+		if copyBytes < 0 {
+			return errors.New("ID3v1 标签长度超过文件实际大小，已拒绝写入")
+		}
+	}
 	return writeAtomicStream(path, func(w io.Writer) error {
 		if _, err := w.Write(tag); err != nil {
 			return err
@@ -1557,18 +1659,47 @@ func RewriteMP3(path string, texts map[string]string, uslt *string, dropLyric bo
 		if _, err := src.Seek(int64(audioStart), io.SeekStart); err != nil {
 			return err
 		}
-		n, err := io.Copy(w, src)
+		n, err := io.CopyN(w, src, copyBytes)
 		if err != nil {
 			return err
 		}
 		// 第二道保险：实际搬过来的音频字节数必须等于「原文件大小 - 标签长度」，
 		// 少一个字节也不提交，避免截断型损坏被 verifyStagedTags 放过。
-		if n != audioBytes {
-			return fmt.Errorf("音频数据长度不符（实际 %d 字节，应为 %d），已放弃提交", n, audioBytes)
+		if n != copyBytes {
+			return fmt.Errorf("音频数据长度不符（实际 %d 字节，应为 %d），已放弃提交", n, copyBytes)
+		}
+		if hasV1 {
+			if _, err := w.Write(buildID3v1(v1, texts)); err != nil {
+				return err
+			}
 		}
 		// Windows 上打开着的文件不能 rename；复制完必须先关源文件。
 		return src.Close()
 	})
+}
+
+// apicReplaceable 判断这条 APIC（封面）帧是否可以被新封面覆盖。
+// APIC 体：编码(1) + MIME(0结尾) + 描述(0结尾) + 图片类型(1) + 图片数据。
+// 3=front cover，0=other 会被替换；封底(4)、内页(5)、艺人照(8) 等保留。
+func apicReplaceable(body []byte) bool {
+	if len(body) < 4 {
+		return true
+	}
+	pos := 1
+	for ; pos < len(body); pos++ {
+		if body[pos] == 0 {
+			pos++
+			break
+		}
+	}
+	if pos >= len(body) {
+		return true
+	}
+	// APIC 顺序是 mime NUL → pictureType(1) → description，pictureType 紧跟
+	// mime 终止符。以前按 description 解析，会把图片首字节当成类型，
+	// 旧封面永远判成「不可替换」，替换后留下两个 APIC。
+	pt := body[pos]
+	return pt == 3 || pt == 0
 }
 
 func SplitFrames(body []byte, ver byte) []id3Frame {
@@ -1609,9 +1740,12 @@ func writeAtomicStream(path string, fn func(io.Writer) error) error {
 func syncDirBestEffort(path string) {
 	d, err := os.Open(path) // #nosec G304 -- path 是调用方刚写入文件的父目录，仅用于目录 fsync
 	if err != nil {
+		store.Logf("WARN", "目录 fsync 打开失败："+path+"："+err.Error())
 		return
 	}
-	_ = d.Sync()
+	if err := d.Sync(); err != nil {
+		store.Logf("WARN", "目录 fsync 失败："+path+"："+err.Error())
+	}
 	_ = d.Close()
 }
 
@@ -1630,7 +1764,13 @@ func writeAtomicStreamMode(path string, mode os.FileMode, fn func(io.Writer) err
 	_ = f.Chmod(mode)
 	// rename 前刷文件内容；目录同步放在 rename 后 best-effort，减少掉电后
 	// “目录项已更新、内容没落盘”的空文件窗口。
-	_ = f.Sync()
+	// SMB/NFS/exFAT 常在 sync 阶段才报 ENOSPC/EIO，这里必须把错误当成写失败，
+	// 否则未落盘的半截内容会被 rename 成正式文件。
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
 		return err
@@ -1662,6 +1802,10 @@ func ReadAudio(path string) (*AudioInfo, error) {
 		return ReadDSF(path)
 	case ".dff":
 		return ReadDFF(path)
+	case ".ogg", ".opus", ".oga":
+		return ReadOgg(path)
+	case ".wma", ".asf":
+		return ReadWMA(path)
 	}
 	return nil, errors.New("暂不支持该音频格式")
 }

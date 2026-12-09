@@ -164,6 +164,12 @@ const TxSweepMaxAge = time.Hour
 // 隐藏文件会被当成残骸删掉。
 var txStageName = regexp.MustCompile(`^\..+\.mltx-[0-9a-f]{12}$`)
 
+// IsTxStageName 判断文件名是否是 txwrite 的留底文件（.原名.mltx-<12 位十六进制>）。
+// 扫描清理残留时复用同一判定，避免误删名字只是含 .mltx- 的普通隐藏文件。
+func IsTxStageName(name string) bool {
+	return txStageName.MatchString(name)
+}
+
 // SweepStaleTxFiles 清理 dirs（含子目录）里超龄的 .name.mltx-xxxx 留底文件。
 // 只删超龄的：正在写入的那些必须是新鲜的，否则会误删别人刚建的留底。
 // skip 里的目录整棵跳过（与扫描排除目录一致，避免走进 .git 之类无意义的地方）。
@@ -192,7 +198,10 @@ func SweepStaleTxFiles(dirs []string, maxAge time.Duration, skip map[string]bool
 				}
 				return nil
 			}
-			if skip != nil && d.IsDir() && skip[path] {
+			// 排除目录的配置项既可能是绝对路径，也可能只写目录名（如 ".git"、
+			// "缓存"）。只按绝对路径查 skip 会让「按目录名排除」的目录被走进去，
+			// 里面的超龄留底文件照样被删。两种写法都要认。
+			if skip != nil && d.IsDir() && (skip[path] || skip[d.Name()]) {
 				return filepath.SkipDir
 			}
 			if d.IsDir() {

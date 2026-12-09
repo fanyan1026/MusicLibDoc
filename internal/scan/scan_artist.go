@@ -166,19 +166,37 @@ func AlbumArtistOf(tracks []Obj, aliases map[string]string) ArtistInfo {
 				topKey, topN = k, n
 			}
 		}
-		share := float64(topN) / float64(tagTotal)
-		if topKey == ArtistNormKey("群星") {
-			return ArtistInfo{"群星", topKey, "", []string{}, "various", share}
+		// 占比按「整张专辑曲目数」算，而不是只按「带标签的曲目数」：
+		// 12 首里只有 1 首带 AlbumArtist 时 tagTotal 也是 1，按 tagTotal 算
+		// 占比恒为 100%，门槛形同虚设。
+		share := float64(topN) / float64(len(tracks))
+		if share > 1 {
+			share = 1
 		}
-		main := tagDisplay[topKey]
-		if main == "" {
-			main = "其他"
+		// 标签投票必须有占比门槛：一张 12 首的专辑里只要 1 首带了
+		// AlbumArtist="Various Artists" 之类的残留标签，以前那一票就能
+		// 决定整张专辑的 album_artist → album_id 变化 → 旧卡的匹配结果、
+		// 封面、年份全部失联，专辑还会从左树真实歌手挪到「群星」下。
+		// 「群星 / 其他」本身是弱证据，只有压倒性多数时才采信。
+		weak := topKey == ArtistNormKey("群星") || topKey == ArtistNormKey("其他")
+		if !weak && share >= 0.6 {
+			main := tagDisplay[topKey]
+			if main == "" {
+				main = "其他"
+			}
+			Kind := "normal"
+			if main == "其他" {
+				Kind = "other"
+			}
+			return ArtistInfo{main, topKey, "", []string{}, Kind, share}
 		}
-		Kind := "normal"
-		if main == "其他" {
-			Kind = "other"
+		if weak && share >= 0.9 {
+			if topKey == ArtistNormKey("群星") {
+				return ArtistInfo{"群星", topKey, "", []string{}, "various", share}
+			}
+			return ArtistInfo{"其他", topKey, "", []string{}, "other", share}
 		}
-		return ArtistInfo{main, topKey, "", []string{}, Kind, share}
+		// 票数不够：退回按曲目 artist 投票，别让单点标签劫持整张专辑。
 	}
 
 	counts := map[string]int{}

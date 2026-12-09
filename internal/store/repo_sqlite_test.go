@@ -1,0 +1,222 @@
+package store
+
+// 存储层架构测试：验证「迁移一次」「增量只写变化行」「未改记录不丢」「回退开关」。
+// 这些行为是后续所有功能的地基，比 UI 更需要回归保护。
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+func withRepo(t *testing.T, mode string) string {
+	t.Helper()
+	oldMode := os.Getenv("MUSICLIB_STORE")
+	if mode == "" {
+		_ = os.Unsetenv("MUSICLIB_STORE")
+	} else {
+		_ = os.Setenv("MUSICLIB_STORE", mode)
+	}
+	dir := t.TempDir()
+	oldFile := dbFile
+	dbFile = filepath.Join(dir, "tracks.json")
+	ResetRepo()
+	t.Cleanup(func() {
+		ResetRepo()
+		dbFile = oldFile
+		if oldMode == "" {
+			_ = os.Unsetenv("MUSICLIB_STORE")
+		} else {
+			_ = os.Setenv("MUSICLIB_STORE", oldMode)
+		}
+	})
+	return dir
+}
+
+func writeJSONFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigratesJSONOnceAndKeepsBackup(t *testing.T) {
+	dir := withRepo(t, "")
+	writeJSONFile(t, dbFile, `{"updated":1,"tracks":{"x":{"id":"x"}},"albums":{},"album_meta":{},"orphans":[]}`)
+
+	if _, err := os.Stat(filepath.Join(dir, "tracks.sqlite")); !os.IsNotExist(err) {
+		t.Fatalf("迁移前不应存在 sqlite 文件")
+	}
+	db, err := activeRepo().Load()
+	if err != nil {
+		t.Fatalf("迁移失败: %v", err)
+	}
+	if _, ok := DbTracks(db)["x"]; !ok {
+		t.Fatalf("迁移后曲目丢失: %v", db)
+	}
+	if RepoMode() != "sqlite" {
+		t.Fatalf("默认应为 sqlite，实际 %q", RepoMode())
+	}
+	// 旧文件必须留档，不能删。
+	if _, err := os.Stat(dbFile); !os.IsNotExist(err) {
+		t.Fatalf("迁移后 tracks.json 应改名留档")
+	}
+	matches, _ := filepath.Glob(dbFile + ".migrated-*")
+	if len(matches) != 1 {
+		t.Fatalf("应有且仅有一个 .migrated-* 留档，实际 %v", matches)
+	}
+	// 留档内容必须可读回，等于原数据。
+	b, rerr := os.ReadFile(matches[0])
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	var old core.Obj
+	if uerr := json.Unmarshal(b, &old); uerr != nil {
+		t.Fatalf("留档文件不可解析: %v", uerr)
+	}
+	if _, ok := DbTracks(old)["x"]; !ok {
+		t.Fatalf("留档内容与原库不一致")
+	}
+
+	// 第二次 Load 不应再迁移，也不能丢数据。
+	ResetRepo()
+	db2, err := activeRepo().Load()
+	if err != nil || len(DbTracks(db2)) != 1 {
+		t.Fatalf("二次加载异常: err=%v tracks=%v", err, DbTracks(db2))
+	}
+}
+
+func TestSaveWritesOnlyChangedRows(t *testing.T) {
+	withRepo(t, "")
+	wait := core.Obj{
+		"updated": 1,
+		"tracks": core.Obj{
+			"a": core.Obj{"id": "a", "path": "/m/a.mp3"},
+			"b": core.Obj{"id": "b", "path": "/m/b.mp3"},
+		},
+		"albums": core.Obj{},
+	}
+	if err := activeRepo().Save(nil, wait); err != nil {
+		t.Fatal(err)
+	}
+
+	next := core.Obj{
+		"tracks": core.Obj{
+			"a": core.Obj{"id": "a", "path": "/m/a.mp3"},                // 未改
+			"b": core.Obj{"id": "b", "path": "/m/b.mp3", "title": "改过"}, // 变了
+			"c": core.Obj{"id": "c", "path": "/m/c.mp3"},                // 新增
+		},
+		"albums": core.Obj{},
+	}
+	if err := activeRepo().Save(wait, next); err != nil {
+		t.Fatal(err)
+	}
+
+	// 差集应当只包含 b（改）和 c（增），不含 a。
+	ch := diffDB(wait, next)
+	if _, ok := ch.Tracks["a"]; ok {
+		t.Fatalf("未改动的曲目不应进入差集")
+	}
+	if _, ok := ch.Tracks["b"]; !ok {
+		t.Fatalf("改动曲目未进入差集")
+	}
+	if _, ok := ch.Tracks["c"]; !ok {
+		t.Fatalf("新增曲目未进入差集")
+	}
+
+	ResetRepo()
+	got, err := activeRepo().Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(DbTracks(got)) != 3 {
+		t.Fatalf("保存后应有 3 首，实际 %d: %v", len(DbTracks(got)), got)
+	}
+	if core.Str(DbTracks(got)["b"].(core.Obj)["title"]) != "改过" {
+		t.Fatalf("改动未落盘")
+	}
+	if core.Str(DbTracks(got)["a"].(core.Obj)["path"]) != "/m/a.mp3" {
+		t.Fatalf("未改记录被破坏")
+	}
+}
+
+func TestSaveDeletesRemovedRows(t *testing.T) {
+	withRepo(t, "")
+	wait := core.Obj{"tracks": core.Obj{"a": core.Obj{"id": "a"}, "b": core.Obj{"id": "b"}}}
+	if err := activeRepo().Save(nil, wait); err != nil {
+		t.Fatal(err)
+	}
+	next := core.Obj{"tracks": core.Obj{"a": core.Obj{"id": "a"}}}
+	ch := diffDB(wait, next)
+	if v, ok := ch.Tracks["b"]; !ok || v != nil {
+		t.Fatalf("删除的记录应以 nil 进入差集，实际 %v", ch.Tracks)
+	}
+	if err := activeRepo().Save(wait, next); err != nil {
+		t.Fatal(err)
+	}
+	ResetRepo()
+	got, err := activeRepo().Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := DbTracks(got)["b"]; ok {
+		t.Fatalf("删除的记录仍在库中")
+	}
+}
+
+func TestJSONFallbackByEnv(t *testing.T) {
+	dir := withRepo(t, "json")
+	writeJSONFile(t, dbFile, `{"updated":1,"tracks":{"x":{"id":"x"}}}`)
+	db, err := activeRepo().Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := DbTracks(db)["x"]; !ok {
+		t.Fatalf("JSON 回退实现没读到曲目")
+	}
+	if RepoMode() != "json" {
+		t.Fatalf("MUSICLIB_STORE=json 时应为 json，实际 %q", RepoMode())
+	}
+	// 回退时不应产生 sqlite 文件。
+	if _, err := os.Stat(filepath.Join(dir, "tracks.sqlite")); !os.IsNotExist(err) {
+		t.Fatalf("JSON 模式不应创建 sqlite 文件")
+	}
+}
+
+func TestCorruptJSONIsBackedUpBeforeMigration(t *testing.T) {
+	withRepo(t, "")
+	writeJSONFile(t, dbFile, `{"tracks":[]}`)
+	_, err := activeRepo().Load()
+	if err == nil {
+		t.Fatal("结构异常应返回 ErrRepoCorrupt")
+	}
+	if !errors.Is(err, ErrRepoCorrupt) {
+		t.Fatalf("错误类型应为 ErrRepoCorrupt，实际 %v", err)
+	}
+	bak, berr := activeRepo().BackupCorrupt()
+	if berr != nil {
+		t.Fatalf("留档失败: %v", berr)
+	}
+	if _, serr := os.Stat(bak); serr != nil {
+		t.Fatalf("留档文件不存在: %v", serr)
+	}
+	if _, serr := os.Stat(dbFile); !os.IsNotExist(serr) {
+		t.Fatalf("损坏的 tracks.json 应已改名")
+	}
+}
+
+func TestDiffDBIgnoresMetaNoise(t *testing.T) {
+	prev := core.Obj{"updated": 1, "tracks": core.Obj{}, "stats": core.Obj{"n": 1}}
+	next := core.Obj{"updated": 2, "tracks": core.Obj{}, "stats": core.Obj{"n": 1}}
+	ch := diffDB(prev, next)
+	if _, ok := ch.MetaSet["stats"]; ok {
+		t.Fatalf("未变的 stats 不应进入差集")
+	}
+	if _, ok := ch.MetaSet["updated"]; !ok {
+		t.Fatalf("变化的 updated 应进入差集")
+	}
+}

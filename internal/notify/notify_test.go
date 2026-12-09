@@ -2,12 +2,30 @@ package notify
 
 import (
 	"errors"
+	"net/smtp"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
+
+func TestPlainAuthInsecure(t *testing.T) {
+	a := &plainAuthInsecure{user: "u", pass: "p", host: "smtp.example.com"}
+	mech, resp, err := a.Start(&smtp.ServerInfo{Name: "smtp.example.com"})
+	if err != nil || mech != "PLAIN" {
+		t.Fatalf("Start: mech=%q err=%v", mech, err)
+	}
+	if string(resp) != "u\x00u\x00p" {
+		t.Fatalf("PLAIN 响应 = %q", resp)
+	}
+	if _, _, err := a.Start(&smtp.ServerInfo{Name: "evil.example.com"}); err == nil {
+		t.Fatal("服务器名不匹配应拒绝")
+	}
+	if _, err := a.Next(nil, true); err == nil {
+		t.Fatal("额外的认证挑战应拒绝")
+	}
+}
 
 func TestNotifyGate(t *testing.T) {
 	cases := []struct {
@@ -26,11 +44,29 @@ func TestNotifyGate(t *testing.T) {
 		{"出错没勾不发", core.Obj{}, "error", "download", core.Obj{}, false},
 		{"自动开关关不发", core.Obj{}, "done", "auto", core.Obj{"fixed": 1}, false},
 		{"专辑匹配成功算结果", core.Obj{"on_auto": true}, "done", "auto", core.Obj{"album_resolved": 1}, true},
+		{"专辑全部未匹配也要发", core.Obj{"on_auto": true}, "done", "auto", core.Obj{"album_failed": 3}, true},
+		{"曲库保存全失败也要发", core.Obj{"on_auto": true}, "done", "auto", core.Obj{"save_failed": 5}, true},
 	}
 	for _, c := range cases {
 		if got := NotifyGate(c.n, c.status, c.kind, c.sum); got != c.want {
 			t.Errorf("%s: NotifyGate=%v，应为 %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestJobBodyShowsAlbumAndSaveFailures(t *testing.T) {
+	body := JobBody("全自动刮削", "done", core.Obj{
+		"scope": "全部曲目", "album_failed": 3, "save_failed": 5, "tagged": 2,
+	})
+	for _, want := range []string{"0 张成功，3 张未匹配", "曲库保存失败：5 首", "标签：2 首"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("通知正文缺 %q：\n%s", want, body)
+		}
+	}
+	// 只失败、主计数全 0 的任务也必须能组成「有内容」的正文，不能是空表。
+	onlyFail := JobBody("全自动刮削", "done", core.Obj{"album_failed": 4})
+	if !strings.Contains(onlyFail, "4 张未匹配") {
+		t.Fatalf("全失败任务正文丢了失败计数：\n%s", onlyFail)
 	}
 }
 
@@ -119,5 +155,39 @@ func TestRandomHex(t *testing.T) {
 	}
 	if RandomHex(8) == s {
 		t.Fatal("两次随机值不应相同")
+	}
+}
+
+// 一次下载任务 0 成功、N 失败时必须发通知，正文要带失败数与首个原因。
+func TestNotifyGateAllFailedDownload(t *testing.T) {
+	n := core.Obj{"on_download": true}
+	sum := core.Obj{
+		"downloaded": 0,
+		"failed": []core.Obj{
+			{"id": "t1", "reason": "平台取词失败（网络/风控），可重试：timeout"},
+			{"id": "t2", "reason": "没有匹配够好的候选"},
+		},
+	}
+	if !NotifyGate(n, "done", "download", sum) {
+		t.Fatal("全部失败的任务应当发通知")
+	}
+	body := JobBody("下载歌词", "done", sum)
+	if !strings.Contains(body, "下载/处理失败：2 首") {
+		t.Fatalf("正文缺失败数: %s", body)
+	}
+	if !strings.Contains(body, "首个失败原因：平台取词失败") {
+		t.Fatalf("正文缺首个失败原因: %s", body)
+	}
+}
+
+// 自动整理用 download_failed 计数，同样要计入通知门槛与正文。
+func TestNotifyGateAutoDownloadFailed(t *testing.T) {
+	n := core.Obj{"on_auto": true}
+	sum := core.Obj{"download_failed": 3}
+	if !NotifyGate(n, "done", "auto", sum) {
+		t.Fatal("自动整理全部下载失败也应当发通知")
+	}
+	if body := JobBody("自动整理", "done", sum); !strings.Contains(body, "下载/处理失败：3 首") {
+		t.Fatalf("正文缺下载失败数: %s", body)
 	}
 }

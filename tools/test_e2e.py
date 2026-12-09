@@ -1,5 +1,6 @@
 ﻿"""Go 版乐库医生 端到端自测：扫描 / 内嵌歌词写入（只留一份 LYRICS）/ 导出 / 报告"""
 import json
+import hashlib
 import os
 import shutil
 import subprocess
@@ -214,12 +215,17 @@ def main():
         k01 = lyric_keys(tags_of(a1))
         check("01 写入后同样只剩一份 LYRICS", len(k01) == 1 and k01[0].upper() == "LYRICS", k01)
 
-        # 预检模式不能动文件
+        # 预检模式不能动文件：只比大小会漏掉“等长改写”，再比内容哈希。
         before = os.path.getsize(a2)
+        with open(a2, "rb") as _f:
+            before_hash = hashlib.sha256(_f.read()).hexdigest()
         st, d = c.req("/api/fix", {"ids": [t2["id"]], "force_actions": ["write_inline_lyrics"],
                                   "force": True, "overwrite": True, "dry_run": True})
         job = c.wait_job(d.get("id") or d.get("job", {}).get("id"))
-        check("预检不写文件", os.path.getsize(a2) == before and job.get("status") == "done", os.path.getsize(a2))
+        with open(a2, "rb") as _f:
+            after_hash = hashlib.sha256(_f.read()).hexdigest()
+        check("预检不写文件", os.path.getsize(a2) == before and after_hash == before_hash
+              and job.get("status") == "done", os.path.getsize(a2))
 
         st, d = c.req("/api/preview?track_id=" + str(t2["id"]))
         check("/api/preview 返回 lrc_info", bool((d.get("lrc_info") or {}).get("encoding")), d.get("lrc_info"))

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -22,7 +23,17 @@ func withFakeGateway(t *testing.T, handler http.HandlerFunc) {
 		return d.DialContext(ctx, "tcp", addr)
 	}
 	socketExists = func() bool { return true }
-	t.Cleanup(func() { dialFunc, socketExists = oldDial, oldExists })
+	t.Cleanup(func() {
+		dialFunc, socketExists = oldDial, oldExists
+		// client() 是进程级单例，Transport 会把上一个 httptest.Server 的连接留成
+		// 空闲连接；下一个用例换端口后，POST 命中旧连接会直接 EOF。每个用例结束
+		// 主动关掉空闲连接并重置单例，保证测试之间不共享连接池。
+		if sharedClient != nil {
+			sharedClient.CloseIdleConnections()
+			sharedClient = nil
+		}
+		clientOnce = sync.Once{}
+	})
 	t.Setenv("TRIM_API_TOKEN", "test-token")
 }
 

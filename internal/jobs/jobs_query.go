@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
@@ -102,8 +103,9 @@ func ApplyTrackEntries(tracks core.Obj, entries []TrackSaveEntry) {
 	// 先为每条记录算出合并结果。所有 prev_id 必须等全部结果算完后再删，
 	// 否则“A 的新 id 恰好等于 B 的旧 id”的改名链会误删刚写入的新记录。
 	merged := make([]core.Obj, len(entries))
+	drop := make([]bool, len(entries))
 	for i, e := range entries {
-		merged[i] = mergeOneTrack(tracks, e.Rec, e.Base)
+		merged[i], drop[i] = mergeOneTrack(tracks, e.Rec, e.Base)
 	}
 	for _, e := range entries {
 		if prev := core.Str(e.Rec["prev_id"]); prev != "" {
@@ -111,13 +113,19 @@ func ApplyTrackEntries(tracks core.Obj, entries []TrackSaveEntry) {
 		}
 	}
 	for i, e := range entries {
+		// drop：有读取基线、但当前记录已不存在（任务期间被改名/删除/重排）。
+		// 继续写回会用旧 id 复活一条幽灵记录，与新 id 并存。保留删除、跳过保存。
+		if drop[i] {
+			continue
+		}
 		entry := CopyObj(merged[i])
 		delete(entry, "prev_id")
 		tracks[core.Str(e.Rec["id"])] = entry
 	}
 }
 
-func mergeOneTrack(tracks core.Obj, rec, base core.Obj) core.Obj {
+// mergeOneTrack 返回合并结果，以及是否应当跳过保存（第二个返回值为 true）。
+func mergeOneTrack(tracks core.Obj, rec, base core.Obj) (core.Obj, bool) {
 	id := core.Str(rec["id"])
 	prev := core.Str(rec["prev_id"])
 	var cur core.Obj
@@ -133,9 +141,9 @@ func mergeOneTrack(tracks core.Obj, rec, base core.Obj) core.Obj {
 		}
 	}
 	if base == nil || cur == nil {
-		return rec
+		return rec, base != nil
 	}
-	return MergeTrackSave(base, rec, cur)
+	return MergeTrackSave(base, rec, cur), false
 }
 
 // copyObj 浅拷贝一条记录：读出去之后即使任务在改原记录，也不会撞 map 并发。
@@ -197,9 +205,13 @@ func ApplyLyricReview(rec core.Obj, pr *match.PickResult) {
 func TrackList() []core.Obj {
 	var out []core.Obj
 	store.DbRead(func(db core.Obj) {
+		tracks := store.DbTracks(db)
+		// 键集合只在增删曲目时变，排序结果按曲库版本号复用，省掉每次调用的
+		// O(n log n) 排序与一次切片分配；长度校验兜住「某条写路径漏 bump 版本」。
+		keys := sortedTrackKeys(store.DataVersion(), tracks)
 		seen := map[string]bool{}
-		for _, key := range sortedKeys(store.DbTracks(db)) {
-			t, ok := store.DbTracks(db)[key].(core.Obj)
+		for _, key := range keys {
+			t, ok := tracks[key].(core.Obj)
 			if !ok {
 				continue
 			}
@@ -214,6 +226,32 @@ func TrackList() []core.Obj {
 		}
 	})
 	return out
+}
+
+// sortedTrackKeys 复用上一次的排序结果。返回的切片是共享只读的，
+// 调用方只能遍历，不能原地修改（TrackList 内部使用）。
+var trackKeysCache struct {
+	mu   sync.Mutex
+	ver  uint64
+	n    int
+	keys []string
+}
+
+func sortedTrackKeys(ver uint64, tracks core.Obj) []string {
+	trackKeysCache.mu.Lock()
+	if trackKeysCache.keys != nil && trackKeysCache.ver == ver && trackKeysCache.n == len(tracks) {
+		k := trackKeysCache.keys
+		trackKeysCache.mu.Unlock()
+		return k
+	}
+	trackKeysCache.mu.Unlock()
+
+	keys := sortedKeys(tracks)
+
+	trackKeysCache.mu.Lock()
+	trackKeysCache.ver, trackKeysCache.n, trackKeysCache.keys = ver, len(tracks), keys
+	trackKeysCache.mu.Unlock()
+	return keys
 }
 
 // dbSnapshot 读取一份可安全遍历的曲库快照（扫描任务在 goroutine 里跑，不能直接读活 map）。

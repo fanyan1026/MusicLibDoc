@@ -49,7 +49,11 @@ type Job struct {
 	HoldsScanSlot     atomic.Bool
 	HoldsDownloadSlot atomic.Bool
 	HoldsFixSlot      atomic.Bool
-	slotsReleased     atomic.Bool
+	// CUE 与地区识别有各自独立的运行标志（不是槽位），排队期间被取消也必须在
+	// ReleaseQueuedSlots 里一并释放，否则同类功能会一直 409 到重启。
+	HoldsCueSlot    atomic.Bool
+	HoldsRegionSlot atomic.Bool
+	slotsReleased   atomic.Bool
 	// ctx / stop 让任务可以中断在途的歌词源 HTTP 请求；stop 在取消或结束时调用。
 	ctx  context.Context
 	stop context.CancelFunc

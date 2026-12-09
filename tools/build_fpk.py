@@ -168,8 +168,22 @@ def find_fnpack(explicit=None):
     return None
 
 
+def glue_web():
+    """打包前确认 web/src 已拼进 web/app.js。
+
+    前端的源码拆成了 cmd/musiclibdoc/web-src/NN-*.js（便于编辑），运行时仍使用
+    单文件 app.js（embed 与缓存键不变）。这里只做一致性校验：改了 src 却忘记
+    拼接就直接报错，避免打出一个跑着旧前端、却看不出问题的包。
+    """
+    script = os.path.join(ROOT, "tools", "build_web.py")
+    if not os.path.exists(script):
+        return
+    subprocess.run([sys.executable, script, "--check"], cwd=ROOT, check=True)
+
+
 def build_binary(arch, binary, go):
     goarch = ARCHES[arch][0]
+    glue_web()
     os.makedirs(BUILD_DIR, exist_ok=True)
     env = os.environ.copy()
     env.update({"GOOS": "linux", "GOARCH": goarch, "CGO_ENABLED": "0"})
@@ -185,6 +199,18 @@ def build_binary(arch, binary, go):
 # 方式一：fnpack（默认，对齐飞牛官方打包）
 # ---------------------------------------------------------------------------
 
+def set_exec(path):
+    """把文件权限设为 0755。
+
+    Windows 检出的仓库文件没有 Unix 执行位，shutil.copy2 会原样带过来；
+    fnOS 的安装/升级脚本靠这个位执行，丢了这个位会直接「安装失败」。
+    """
+    try:
+        os.chmod(path, 0o755)
+    except OSError as e:
+        raise SystemExit("设置可执行权限失败：%s（%s）" % (path, e))
+
+
 def prepare_fnpack_source(arch, binary, manifest_source, workdir):
     """组装 fnpack 要求的源码目录：app/(server+ui) + cmd/config/wizard/manifest/图标。"""
     _, platform, _, _, _ = ARCHES[arch]
@@ -195,6 +221,7 @@ def prepare_fnpack_source(arch, binary, manifest_source, workdir):
 
     # 应用二进制
     shutil.copy2(binary, os.path.join(workdir, "app", "server", "MusicLibDoc"))
+    set_exec(os.path.join(workdir, "app", "server", "MusicLibDoc"))
     # UI 入口配置与图标
     with open(os.path.join(workdir, "app", "ui", "config"), "w", encoding="utf-8") as f:
         f.write(UI_CONFIG)
@@ -213,7 +240,9 @@ def prepare_fnpack_source(arch, binary, manifest_source, workdir):
                 continue
             if name.startswith((".", "__")) or name.endswith((".pyc", ".swp", ".tmp", "~")):
                 continue
-            shutil.copy2(fp, os.path.join(workdir, sub, name))
+            dest = os.path.join(workdir, sub, name)
+            shutil.copy2(fp, dest)
+            set_exec(dest)
     # manifest：fnpack 自己算 checksum（去掉旧占位行），platform 按架构改写
     man = re.sub(r"(?m)^checksum\s*=.*\n?", "", manifest_source)
     man = re.sub(r"(?m)^platform\s*=.*$", "platform              = " + platform, man)
@@ -229,8 +258,20 @@ def build_package_fnpack(arch, binary, version, manifest_source, fnpack):
     prepare_fnpack_source(arch, binary, manifest_source, workdir)
 
     print("fnpack %s" % os.path.basename(fnpack))
-    print("build  %s via fnpack build --nosign (platform=%s)" % (arch, platform))
-    subprocess.run([fnpack, "build", "--nosign"], cwd=workdir, check=True)
+    # fnpack 1.3.x 才支持 --nosign；1.2.x 默认就是未签名包，传该参数会直接报错。
+    # 先查 build 子命令帮助，按实际支持情况决定是否带 --nosign，避免把官方 1.2.x
+    # 误判成打包失败后再回退到 legacy。
+    help_txt = subprocess.run(
+        [fnpack, "build", "--help"], cwd=workdir,
+        capture_output=True, text=True, errors="replace",
+    )
+    build_args = [fnpack, "build"]
+    unsigned = "--nosign" in (help_txt.stdout + help_txt.stderr)
+    if unsigned:
+        build_args.append("--nosign")
+    print("build  %s via fnpack build%s (platform=%s)" % (
+        arch, " --nosign" if unsigned else "（1.2.x 默认未签名）", platform))
+    subprocess.run(build_args, cwd=workdir, check=True)
 
     made = os.path.join(workdir, "MusicLibDoc.fpk")
     if not os.path.isfile(made):
@@ -342,6 +383,31 @@ def report_package(out, arch, platform):
     print()
 
 
+def binary_versions(path):
+    """从二进制里粗略提取形如 2.3.56 的版本号集合。
+
+    Go 的 const Version 会以纯字符串落在 rodata，-s -w 也不会抹掉；
+    Go 运行时自身也可能带 1.25.x 之类的版本串，所以只要求目标版本在集合里。
+    """
+    with open(path, "rb") as f:
+        data = f.read()
+    return {m.decode("ascii") for m in re.findall(rb"(?<!\d)\d+\.\d+\.\d+(?!\d)", data)}
+
+
+def check_binary_version(path, version):
+    """打包前确认二进制实际版本与 manifest/源码一致，避免 old build + new manifest。"""
+    if not os.path.isfile(path):
+        raise SystemExit("缺少二进制 %s；请先交叉编译或加 --build" % path)
+    found = binary_versions(path)
+    if version not in found:
+        listed = ", ".join(sorted(found)) or "未找到任何版本串"
+        raise SystemExit(
+            "二进制版本与 manifest 不一致：%s 里没有 %s（发现：%s）。"
+            "请先重新交叉编译（--build），不要直接用 build/ 里的旧产物。"
+            % (path, version, listed)
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description="打包 fnOS FPK（amd64 / arm64）")
     parser.add_argument("--arch", choices=["amd64", "arm64", "all"], default="amd64",
@@ -380,6 +446,7 @@ def main():
         binary = args.binary or binary_for_arch(arch)
         if args.build:
             build_binary(arch, binary, go)
+        check_binary_version(binary, version)
         if fnpack:
             build_package_fnpack(arch, binary, version, manifest_source, fnpack)
         else:

@@ -31,8 +31,9 @@ func TestArtistNormKeyMergesCommonBandSuffix(t *testing.T) {
 
 func TestAlbumArtistTagWinsOverTrackArtistVote(t *testing.T) {
 	tracks := []Obj{
+		// 标签要占多数（≥60%）才采信：单首残留标签不能决定整张专辑。
 		{"artist_main": "甲", "album_artist_tag": "正确歌手"},
-		{"artist_main": "甲", "album_artist_tag": ""},
+		{"artist_main": "甲", "album_artist_tag": "正确歌手"},
 		{"artist_main": "甲", "album_artist_tag": ""},
 	}
 	a := scan.AlbumArtistOf(tracks, nil)

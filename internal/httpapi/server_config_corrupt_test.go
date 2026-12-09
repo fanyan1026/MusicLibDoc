@@ -61,4 +61,16 @@ func TestConfigCorruptHealthAndSetupBlock(t *testing.T) {
 	if store.ConfigCorrupt() {
 		t.Fatal("恢复后损坏状态应清除")
 	}
+	// 恢复配置绕过 RequireAuth，必须自己补审计，不能因为不经过中间件就静默。
+	audit := store.ListAudit(10)
+	found := false
+	for _, item := range audit {
+		if item["action"] == "恢复损坏配置" && item["status"] == float64(http.StatusOK) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("恢复配置后应留下审计记录，实际 %v", audit)
+	}
 }

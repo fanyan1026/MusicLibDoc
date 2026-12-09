@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -15,13 +17,105 @@ import (
 )
 
 func WriteJSON(w http.ResponseWriter, code int, v interface{}) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(v)
+	writeJSON(w, code, v, "no-store")
 }
+
+func writeJSON(w http.ResponseWriter, code int, v interface{}, cacheControl string) {
+	// 先编码到 buffer 再落盘：直接在 ResponseWriter 上 Encode 时，编码失败会
+	// 已经发出 200 和半截 JSON，客户端拿到一段无法解析的响应。代价是整份响应
+	// 多占一倍内存（曲库视图这类大响应尤其明显），换来的是「要么完整、要么
+	// 500 + 结构化错误」的确定语义。
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		buf.Reset()
+		code = http.StatusInternalServerError
+		enc = json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(core.Obj{"ok": false, "error": "响应序列化失败", "message": "响应序列化失败：" + err.Error()})
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", cacheControl)
+	w.WriteHeader(code)
+	_, _ = w.Write(buf.Bytes())
+}
+
+// weakETag 生成弱 ETag：只声明语义等价，不追求逐字节一致。
+// 用 FNV-1a 而不是 crypto/sha256，是因为标签只在进程内比较，不需要抗碰撞强度。
+func weakETag(parts ...string) string {
+	const offset64 = 14695981039346656037
+	const prime64 = 1099511628211
+	h := uint64(offset64)
+	for _, p := range parts {
+		for i := 0; i < len(p); i++ {
+			h ^= uint64(p[i])
+			h *= prime64
+		}
+		h ^= uint64('|')
+		h *= prime64
+	}
+	return "W/\"" + fmt.Sprintf("%x", h) + "\""
+}
+
+// ifNoneMatch 判断 If-None-Match 是否命中。按 RFC 9110 处理逗号列表与 W/ 前缀。
+// 特别注意 "*" 不当作命中：GET 上的 "*" 语义是「资源存在就 304」，一旦网关或
+// 中间层把条件头改写成 "*"（飞牛网关实测会这样），照字面返回 304 会让浏览器
+// 在数据已更新后继续使用旧缓存。宁可多发一次完整响应，也不返回错误的 304。
+func ifNoneMatch(header, etag string) bool {
+	if header == "" {
+		return false
+	}
+	bare := strings.TrimPrefix(etag, "W/")
+	for _, raw := range strings.Split(header, ",") {
+		t := strings.TrimSpace(raw)
+		if t == "" || t == "*" {
+			continue
+		}
+		if strings.TrimPrefix(t, "W/") == bare {
+			return true
+		}
+	}
+	return false
+}
+
+// boolMark 把布尔维度（只读访客与否）编进 ETag，避免两种身份的响应共用标签。
+func boolMark(v bool) string {
+	if v {
+		return "v"
+	}
+	return "u"
+}
+
+// WriteJSONCacheable 用于可重复读取的派生视图（曲库视图、曲目列表）：
+// 带 ETag + private,no-cache，客户端下次带 If-None-Match 就能拿到 304，省掉
+// 整包序列化与传输。no-cache 表示「可以存，但每次使用前必须回来验证」，
+// 与 no-store 不同；private 表示「只准存进单用户缓存（浏览器）」，共享缓存
+// 根本不落盘。
+func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v interface{}, etag string) {
+	if etag == "" {
+		WriteJSON(w, code, v)
+		return
+	}
+	w.Header().Set("ETag", etag)
+	// 同一 ETag 对匿名、登录用户、普通访客可能不同（viewer 过滤会剥掉部署
+	// 路径）。飞牛网关模式下身份来自 X-Trim-Userid / X-Trim-Isadmin 请求头，
+	// 没有会话 Cookie：只声明 Vary: Cookie 对中间/共享缓存是无效的，viewer
+	// 可能直接命中管理员的缓存条目并拿到未裁剪的 album_dir。这里三个维度都
+	// 声明，同时把 Cache-Control 收到 private，双层保证共享缓存不会串号。
+	w.Header().Add("Vary", "Cookie")
+	w.Header().Add("Vary", "X-Trim-Userid")
+	w.Header().Add("Vary", "X-Trim-Isadmin")
+	if r != nil && ifNoneMatch(r.Header.Get("If-None-Match"), etag) {
+		w.Header().Set("Cache-Control", cachePrivateNoCache)
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	writeJSON(w, code, v, cachePrivateNoCache)
+}
+
+// cachePrivateNoCache 只允许浏览器（单用户）缓存，且每次使用前必须回源验证。
+const cachePrivateNoCache = "private, no-cache"
 
 func WriteErr(w http.ResponseWriter, code int, msg string) {
 	WriteJSON(w, code, core.Obj{"ok": false, "error": msg, "message": msg})
@@ -29,8 +123,13 @@ func WriteErr(w http.ResponseWriter, code int, msg string) {
 
 // CSVCell 防止 CSV 公式注入：Excel/表格软件会把以 = + - @ 或制表符开头的单元格当公式执行。
 func CSVCell(s string) string {
-	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
-		s = "'" + s
+	// 用 utf8.DecodeRuneInString 取真正的首字符：rune(s[0]) 是把首字节当码点，
+	// 多字节字符虽然恰好不会误判，但语义是错的。全角 ＝＋－＠ 一并拦截，部分
+	// 表格软件会把它们同样当成公式起始。
+	if s != "" {
+		if r, _ := utf8.DecodeRuneInString(s); strings.ContainsRune("=+-@\t\r＝＋－＠", r) {
+			s = "'" + s
+		}
 	}
 	return "\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\""
 }
@@ -122,6 +221,50 @@ func TrackHasInfo(rec core.Obj) bool {
 	return false
 }
 
+// statsCache 让 /api/status 这种高频轮询接口不必每次都在 dbRead 读锁里跑完整
+// 遍历：统计结果随曲库版本号缓存，只有数据真的变了才重算。TrackHasInfo →
+// scan.IssueList 每首都分配一次切片，万级曲库把这段压在读锁里会拖慢写者
+// （保存标签、扫描）。
+var statsCache struct {
+	mu      sync.Mutex
+	ready   bool
+	version uint64
+	stats   core.Obj
+}
+
+// StatsSnapshot 返回当前曲库统计。命中缓存时只做一次浅拷贝（统计对象只有
+// 扁平标量），未命中时在 dbRead 里算一次并缓存。
+func StatsSnapshot() core.Obj {
+	ver := store.DataVersion()
+	statsCache.mu.Lock()
+	if statsCache.ready && statsCache.version == ver {
+		st := statsCopy(statsCache.stats)
+		statsCache.mu.Unlock()
+		return st
+	}
+	// 重算放在锁内：并发轮询时只有一个请求遍历曲库，其余排队拿同一个结果，
+	// 比 N 个轮询各自把读锁占满一遍更省。版本号只增不减，若这里读到的仍是
+	// 旧版本，下次调用会发现版本不一致而重算，不会长期返回过期统计。
+	var st core.Obj
+	store.DbRead(func(db core.Obj) {
+		st = ComputeStats(db)
+	})
+	statsCache.stats, statsCache.version, statsCache.ready = st, ver, true
+	st = statsCopy(st)
+	statsCache.mu.Unlock()
+	return st
+}
+
+func statsCopy(in core.Obj) core.Obj {
+	out := make(core.Obj, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// ComputeStats 遍历曲库统计各状态数量。调用方已持有 dbRead 读锁时不要再在这里
+// 取读锁（RWMutex 读者递归会在写者等待时互等）；HTTP 侧统一走 StatsSnapshot。
 func ComputeStats(db core.Obj) core.Obj {
 	// 必须在调用方已持有的 dbRead 回调内只读传入的 db，不能在这里再调用
 	// jobs.TrackList()/dbRead：Go RWMutex 不允许读者在写者等待时递归获取读锁，
@@ -138,7 +281,8 @@ func ComputeStats(db core.Obj) core.Obj {
 		trackCount++
 		hasLrc := core.Str(t["lrc_path"]) != ""
 		isInst, _ := t["instrumental"].(bool)
-		if !hasLrc && !isInst {
+		noLrc := !hasLrc && !isInst
+		if noLrc {
 			missing++
 		}
 		switch core.Str(t["status"]) {
@@ -149,7 +293,10 @@ func ComputeStats(db core.Obj) core.Obj {
 		default:
 			if TrackHasInfo(t) {
 				info++
-			} else {
+			} else if !noLrc {
+				// 缺歌词的曲目已经计入 missing，不能再算 ok：否则前端把 ok 当
+				// 「正常」，会出现「正常 + 缺歌词 > 总曲目数」。纯音乐没歌词是
+				// 常态，仍算 ok。
 				ok++
 			}
 		}

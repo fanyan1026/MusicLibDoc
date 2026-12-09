@@ -136,3 +136,43 @@ func TestReadMP3FallsBackToID3v1(t *testing.T) {
 		t.Fatalf("ID3v1 兜底失败：%+v", info)
 	}
 }
+
+// 封面块里的 descLen 是外部数据。必须先校验再累加 pos：32 位平台上超大值
+// 会让 int 溢出成负数、pos 回退，后续切片越界 panic。这里用 0xFFFFFFFF 覆盖
+// 该边界，同时验证结构合法的封面仍能解析。
+func TestParsePictureRejectsHugeDescLen(t *testing.T) {
+	build := func(descLen uint32, withTail bool) []byte {
+		var b []byte
+		b = append(b, 0, 0, 0, 3) // picture type = front cover
+		mime := []byte("image/jpeg")
+		var n [4]byte
+		n[0], n[1], n[2], n[3] = 0, 0, 0, byte(len(mime))
+		b = append(b, n[:]...)
+		b = append(b, mime...)
+		n[0], n[1], n[2], n[3] = byte(descLen>>24), byte(descLen>>16), byte(descLen>>8), byte(descLen)
+		b = append(b, n[:]...)
+		if withTail {
+			b = append(b, make([]byte, 16)...) // width/height/depth/colors
+			data := []byte{0xFF, 0xD8, 0xFF, 0xD9}
+			n[0], n[1], n[2], n[3] = 0, 0, 0, byte(len(data))
+			b = append(b, n[:]...)
+			b = append(b, data...)
+		}
+		return b
+	}
+
+	if got := ParsePicture(build(0xFFFFFFFF, false)); got != nil {
+		t.Fatalf("超大 descLen 必须拒绝，得到 %+v", got)
+	}
+	if got := ParsePicture(build(0x7FFFFFFF, false)); got != nil {
+		t.Fatalf("越界 descLen 必须拒绝，得到 %+v", got)
+	}
+
+	pic := ParsePicture(build(0, true))
+	if pic == nil {
+		t.Fatal("结构合法的封面块应能解析")
+	}
+	if pic.Mime != "image/jpeg" || !bytes.Equal(pic.Data, []byte{0xFF, 0xD8, 0xFF, 0xD9}) {
+		t.Fatalf("封面解析结果不对：mime=%q data=%v", pic.Mime, pic.Data)
+	}
+}

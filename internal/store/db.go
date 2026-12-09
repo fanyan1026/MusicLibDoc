@@ -131,7 +131,7 @@ func DbWrite(fn func(db core.Obj)) error {
 		next["tracks"] = core.Obj{}
 	}
 	fn(next)
-	if err := saveDBUnlocked(next); err != nil {
+	if err := saveDBUnlocked(db, next); err != nil {
 		Logf("ERROR", "写入曲库失败："+err.Error())
 		return err
 	}
@@ -170,7 +170,7 @@ func UpdateTracks(fn func(tracks core.Obj)) error {
 		next[k] = v
 	}
 	next["tracks"] = nextTracks
-	if err := saveDBUnlocked(next); err != nil {
+	if err := saveDBUnlocked(db, next); err != nil {
 		Logf("ERROR", "写入曲库失败："+err.Error())
 		return err
 	}
@@ -204,13 +204,15 @@ func replaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj), allowCorrup
 	if dbCorrupt.Load() && !allowCorruptRecovery {
 		return fmt.Errorf("曲库文件损坏，请先重新执行完整扫描后再保存")
 	}
+	// merge 传入的是活 map 时，任何「顺手写 cur」的实现都会污染当前内存曲库；
+	// 落盘后再深拷贝一份，调用方之后改自己的 db 也不会改到内存里的库。
 	if merge != nil && currentDB != nil {
-		merge(currentDB, db)
+		merge(cloneDB(currentDB), db)
 	}
-	if err := saveDBUnlocked(db); err != nil {
+	if err := saveDBUnlocked(currentDB, db); err != nil {
 		return err
 	}
-	currentDB = db
+	currentDB = cloneDB(db)
 	if allowCorruptRecovery {
 		dbCorrupt.Store(false)
 	}

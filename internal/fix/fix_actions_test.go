@@ -129,6 +129,7 @@ func TestActRenameAudioUsesTagTrack(t *testing.T) {
 
 func TestActFixLrcMetaRewritesHead(t *testing.T) {
 	dir := t.TempDir()
+	allowMusicDirForTest(t, dir)
 	lrc := filepath.Join(dir, "song.lrc")
 	if err := os.WriteFile(lrc, []byte("[ti:旧名]\n[00:01.00]第一句\n[00:02.00]第二句"), 0o644); err != nil {
 		t.Fatal(err)
@@ -152,6 +153,7 @@ func TestActFixLrcMetaRewritesHead(t *testing.T) {
 
 func TestActFixLrcMetaNoopWhenMatchesTags(t *testing.T) {
 	dir := t.TempDir()
+	allowMusicDirForTest(t, dir)
 	lrc := filepath.Join(dir, "song.lrc")
 	old := "[ti:晴天]\n[ar:周杰伦]\n[al:七里香]\n[00:01.00]第一句\n"
 	if err := os.WriteFile(lrc, []byte(old), 0o644); err != nil {
@@ -181,6 +183,7 @@ func TestActFixLrcMetaNoopWhenMatchesTags(t *testing.T) {
 
 func TestActFixLrcMetaPreservesHeadWhenTagEmpty(t *testing.T) {
 	dir := t.TempDir()
+	allowMusicDirForTest(t, dir)
 	lrc := filepath.Join(dir, "song.lrc")
 	if err := os.WriteFile(lrc, []byte("[ti:原有歌名]\n[00:01.00]第一句\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -214,6 +217,7 @@ func TestActFixLrcMetaPreservesHeadWhenTagEmpty(t *testing.T) {
 // 应返回 ErrNoChange 计入 skipped，歌词一个字节都不动。
 func TestActFixLrcMetaNoHeadGuessWhenTagEmpty(t *testing.T) {
 	dir := t.TempDir()
+	allowMusicDirForTest(t, dir)
 	lrc := filepath.Join(dir, "song.lrc")
 	old := "[00:01.00]第一句\n[00:02.00]第二句\n"
 	if err := os.WriteFile(lrc, []byte(old), 0o644); err != nil {

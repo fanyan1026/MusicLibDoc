@@ -71,6 +71,12 @@ func RetryFailedJob(id string) (*Job, error) {
 		req["ids"] = core.ToAnySlice(tracks)
 		delete(req, "album_ids")
 		delete(req, "overwrite_ids")
+		// 预览下载是 mode=selected + overwrite_ids；把 overwrite_ids 删掉后
+		// 已有 .lrc 的失败项会被「未勾选覆盖」规则整批跳过，任务照样 done、
+		// downloaded=0，用户以为重试成功了。这里把本次失败项作为覆盖名单。
+		if old.Kind == "download" && core.Str(req["mode"]) == "selected" {
+			req["overwrite_ids"] = core.ToAnySlice(tracks)
+		}
 		// 不再强制 dry_run=false：原任务是预览（默认 dry_run=true）时，
 		// 「重试失败项」也必须是预览，否则点一下重试就会直接把磁盘写掉。
 		req["title"] = "重试失败项"

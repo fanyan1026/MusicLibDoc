@@ -1,0 +1,323 @@
+package organize
+
+// 随行文件（同名 .lrc / 专辑封面）单测：认文件、算目标、跟着落位、跟着撤回。
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSidecarsFor(tt *testing.T) {
+	dir := tt.TempDir()
+	audio := filepath.Join(dir, "01 - 夜曲.flac")
+	must := func(err error) {
+		if err != nil {
+			tt.Fatal(err)
+		}
+	}
+	must(os.WriteFile(audio, []byte("x"), 0o644))
+	must(os.WriteFile(filepath.Join(dir, "01 - 夜曲.lrc"), []byte("[00:00]"), 0o644))
+	must(os.WriteFile(filepath.Join(dir, "folder.JPG"), []byte("img"), 0o644))
+	must(os.WriteFile(filepath.Join(dir, "cover.png"), []byte("img"), 0o644))
+	// 这些不该被认成这首歌的随行文件
+	must(os.WriteFile(filepath.Join(dir, "02 - 发如雪.lrc"), []byte("other"), 0o644))
+	must(os.WriteFile(filepath.Join(dir, "scan01.jpg"), []byte("scan"), 0o644))
+
+	lyric, cover := SidecarsFor(audio)
+	if filepath.Base(lyric) != "01 - 夜曲.lrc" {
+		tt.Errorf("歌词应认同名 .lrc，得到 %q", lyric)
+	}
+	// 默认优先 cover.png（名字排前面），但 jpg 优先于 png：folder.JPG 应该赢
+	if filepath.Base(cover) != "folder.JPG" {
+		tt.Errorf("多张封面时应优先 jpg，得到 %q", cover)
+	}
+}
+
+func TestSidecarsForNoSidecars(tt *testing.T) {
+	dir := tt.TempDir()
+	audio := filepath.Join(dir, "a.flac")
+	if err := os.WriteFile(audio, []byte("x"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	lyric, cover := SidecarsFor(audio)
+	if lyric != "" || cover != "" {
+		tt.Errorf("没有任何随行文件时应返回空，得到 %q / %q", lyric, cover)
+	}
+}
+
+func TestSidecarTargetsFollowAudioName(tt *testing.T) {
+	dst := filepath.Join("lib", "华语", "周杰伦", "2005 - 十一月的萧邦", "01 - 夜曲.flac")
+	lyricDst, coverDst := SidecarTargets(dst, "inbox/01 - 夜曲.LRC", "inbox/folder.jpg")
+	want := filepath.Join("lib", "华语", "周杰伦", "2005 - 十一月的萧邦", "01 - 夜曲.LRC")
+	if lyricDst != want {
+		tt.Errorf("歌词目标应跟音频同基名，得到 %q，期望 %q", lyricDst, want)
+	}
+	wantCover := filepath.Join("lib", "华语", "周杰伦", "2005 - 十一月的萧邦", "folder.jpg")
+	if coverDst != wantCover {
+		tt.Errorf("封面目标应落专辑目录，得到 %q，期望 %q", coverDst, wantCover)
+	}
+}
+
+func TestExecuteCopiesSidecars(tt *testing.T) {
+	root := tt.TempDir()
+	inbox := filepath.Join(root, "inbox")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	it := testItem(root)
+	it.Src = filepath.Join(inbox, "01 - 测试.wav")
+	if err := makeWAV(it.Src, 1); err != nil {
+		tt.Fatal(err)
+	}
+	it.Lyric = filepath.Join(inbox, "01 - 测试.lrc")
+	it.Cover = filepath.Join(inbox, "cover.jpg")
+	if err := os.WriteFile(it.Lyric, []byte("[00:01]测试"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.WriteFile(it.Cover, []byte("jpeg"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+
+	out := ExecuteItem(it, ExecOptions{DeleteSource: true})
+	if out.Status != ExecPlaced {
+		tt.Fatalf("落位失败：%s %s", out.Status, out.Note)
+	}
+	if len(out.Sidecars) != 2 {
+		tt.Fatalf("应落位 2 个随行文件，得到 %v", out.Sidecars)
+	}
+	lyricDst := filepath.Join(it.DstDir, "01 - 测试.lrc")
+	coverDst := filepath.Join(it.DstDir, "cover.jpg")
+	for _, p := range []string{lyricDst, coverDst} {
+		if _, err := os.Stat(p); err != nil {
+			tt.Errorf("随行文件没落位：%s", p)
+		}
+	}
+	// 删源：音频与歌词要清掉，封面留着（同专辑别的歌可能还要用）
+	if _, err := os.Stat(it.Src); !os.IsNotExist(err) {
+		tt.Error("源音频应已删除")
+	}
+	if _, err := os.Stat(it.Lyric); !os.IsNotExist(err) {
+		tt.Error("已复制的源歌词应随音频一起删除")
+	}
+	if _, err := os.Stat(it.Cover); err != nil {
+		tt.Error("封面源不该被删")
+	}
+}
+
+func TestExecuteSidecarsDoNotOverwrite(tt *testing.T) {
+	root := tt.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "inbox"), 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	it := testItem(root)
+	if err := makeWAV(it.Src, 1); err != nil {
+		tt.Fatal(err)
+	}
+	it.Lyric = filepath.Join(root, "inbox", "01 - 测试.lrc")
+	if err := os.WriteFile(it.Lyric, []byte("new"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	// 库里已经有同名歌词：不许覆盖
+	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	existing := filepath.Join(it.DstDir, "01 - 测试.lrc")
+	if err := os.WriteFile(existing, []byte("old"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+
+	out := ExecuteItem(it, ExecOptions{DeleteSource: false})
+	if out.Status != ExecPlaced {
+		tt.Fatalf("音频应照常落位：%s", out.Status)
+	}
+	got, err := os.ReadFile(existing)
+	if err != nil || string(got) != "old" {
+		tt.Errorf("已有歌词被覆盖了：%q %v", got, err)
+	}
+	if len(out.Sidecars) != 0 {
+		tt.Errorf("没复制成功的文件不该记进 Sidecars：%v", out.Sidecars)
+	}
+}
+
+// 回归：库里已有同名歌词、但内容不同时，不能把它当成「歌词已落位」，
+// 更不能删源歌词——那份可能是旧的或空占位，删了源就找不回来了。
+func TestExecuteKeepsLyricSourceWhenExistingDiffers(tt *testing.T) {
+	root := tt.TempDir()
+	inbox := filepath.Join(root, "inbox")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	it := testItem(root)
+	it.Src = filepath.Join(inbox, "01 - 测试.wav")
+	if err := makeWAV(it.Src, 1); err != nil {
+		tt.Fatal(err)
+	}
+	it.Lyric = filepath.Join(inbox, "01 - 测试.lrc")
+	if err := os.WriteFile(it.Lyric, []byte("[00:01]新歌词，内容和库里不同"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	existing := filepath.Join(it.DstDir, "01 - 测试.lrc")
+	if err := os.WriteFile(existing, []byte("旧"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+
+	out := ExecuteItem(it, ExecOptions{DeleteSource: true})
+	if out.Status != ExecPlaced {
+		tt.Fatalf("音频应照常落位：%s", out.Status)
+	}
+	if _, err := os.Stat(it.Lyric); err != nil {
+		tt.Fatal("库里的同名歌词内容不同，源歌词不该被删")
+	}
+	if !strings.Contains(out.Note, "内容不同") {
+		tt.Errorf("备注应说明源歌词被保留，实际 %q", out.Note)
+	}
+}
+
+// 内容完全一致时才算「歌词已落位」，源歌词可以随音频一起清掉。
+func TestExecuteDeletesLyricSourceWhenExistingSame(tt *testing.T) {
+	root := tt.TempDir()
+	inbox := filepath.Join(root, "inbox")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	it := testItem(root)
+	it.Src = filepath.Join(inbox, "01 - 测试.wav")
+	if err := makeWAV(it.Src, 1); err != nil {
+		tt.Fatal(err)
+	}
+	it.Lyric = filepath.Join(inbox, "01 - 测试.lrc")
+	body := []byte("[00:01]同一份歌词")
+	if err := os.WriteFile(it.Lyric, body, 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(it.DstDir, "01 - 测试.lrc"), body, 0o644); err != nil {
+		tt.Fatal(err)
+	}
+
+	out := ExecuteItem(it, ExecOptions{DeleteSource: true})
+	if out.Status != ExecPlaced {
+		tt.Fatalf("音频应照常落位：%s", out.Status)
+	}
+	if _, err := os.Stat(it.Lyric); !os.IsNotExist(err) {
+		tt.Fatal("库里已有内容一致的歌词，源歌词应随音频一起删除")
+	}
+}
+
+func TestRevertSidecars(tt *testing.T) {
+	root := tt.TempDir()
+	srcDir := filepath.Join(root, "inbox")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	lyric := filepath.Join(root, "lib", "01 - 测试.lrc")
+	if err := os.MkdirAll(filepath.Dir(lyric), 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.WriteFile(lyric, []byte("[00:01]"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	// 原目录已有同名文件：这一个留着，不许覆盖
+	blocked := filepath.Join(root, "lib", "info.txt")
+	if err := os.WriteFile(blocked, []byte("x"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "info.txt"), []byte("old"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+
+	moved, kept, shared := RevertSidecars([]string{lyric, blocked}, srcDir)
+	if len(moved) != 1 || len(kept) != 1 || len(shared) != 0 {
+		tt.Fatalf("应退回 1 个、留 1 个、共用封面 0 个，得到 moved=%v kept=%v shared=%v", moved, kept, shared)
+	}
+	if _, err := os.Stat(filepath.Join(srcDir, "01 - 测试.lrc")); err != nil {
+		tt.Error("歌词应退回原目录")
+	}
+	if _, err := os.Stat(blocked); err != nil {
+		tt.Error("目标已有同名时不该删掉库里的那个")
+	}
+}
+
+// 专辑共用封面不能被单条记录的撤销搬回待整理目录：搬走会让同专辑其它
+// 仍在库里的曲目集体失去封面，而且没有副本。
+func TestRevertKeepsAlbumCover(tt *testing.T) {
+	root := tt.TempDir()
+	srcDir := filepath.Join(root, "inbox")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	cover := filepath.Join(root, "lib", "华语", "某专辑", "cover.jpg")
+	if err := os.MkdirAll(filepath.Dir(cover), 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.WriteFile(cover, []byte("jpeg"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	moved, kept, shared := RevertSidecars([]string{cover}, srcDir)
+	if len(moved) != 0 || len(kept) != 0 || len(shared) != 1 {
+		tt.Fatalf("封面应归入 shared，得到 moved=%v kept=%v shared=%v", moved, kept, shared)
+	}
+	if _, err := os.Stat(cover); err != nil {
+		tt.Error("封面应留在库里")
+	}
+	if _, err := os.Stat(filepath.Join(srcDir, "cover.jpg")); err == nil {
+		tt.Error("封面不该被搬回待整理目录")
+	}
+}
+
+// 回归：封面复制成功不能让「歌词没落位」的源歌词被删。
+// 旧实现的判据是 len(placed) > 0，封面成功即非空，源歌词被悄悄清掉。
+func TestExecuteKeepsLyricSourceWhenLyricCopyFails(tt *testing.T) {
+	root := tt.TempDir()
+	inbox := filepath.Join(root, "inbox")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	it := testItem(root)
+	it.Src = filepath.Join(inbox, "01 - 测试.wav")
+	if err := makeWAV(it.Src, 1); err != nil {
+		tt.Fatal(err)
+	}
+	it.Lyric = filepath.Join(inbox, "01 - 测试.lrc")
+	it.Cover = filepath.Join(inbox, "cover.jpg")
+	if err := os.WriteFile(it.Lyric, []byte("[00:01]测试"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.WriteFile(it.Cover, []byte("jpeg"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	// 让歌词复制必然失败：把它的中间态路径占成一个目录。
+	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	blocked := filepath.Join(it.DstDir, ".01 - 测试.lrc"+partSuffix)
+	if err := os.MkdirAll(blocked, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	// 目录里放个文件，os.Remove 删不掉它，复制中间态就会失败。
+	if err := os.WriteFile(filepath.Join(blocked, "keep"), []byte("x"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+
+	out := ExecuteItem(it, ExecOptions{DeleteSource: true})
+	if out.Status != ExecPlaced {
+		tt.Fatalf("音频本身应落位成功：%s %s", out.Status, out.Note)
+	}
+	tt.Helper()
+	if _, err := os.Stat(it.Cover); err != nil {
+		tt.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(it.DstDir, "cover.jpg")); err != nil {
+		tt.Fatalf("封面应复制成功，用于验证“封面成功”这一前提：%v", err)
+	}
+	if _, err := os.Stat(it.Lyric); err != nil {
+		tt.Fatalf("歌词没复制成功时不能删源歌词，否则内容彻底丢失：%v", err)
+	}
+}

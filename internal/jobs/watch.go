@@ -190,6 +190,21 @@ func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excl
 	}
 }
 
+// excludeSig 把 exclude_dirs 归一成一个可比较的签名（排序后拼接），
+// 用于会话重建判断。
+func excludeSig(cfg core.Obj) string {
+	m := store.ExcludeDirs(cfg)
+	if len(m) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, "\x00")
+}
+
 func RemoveWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]bool) {
 	prefix := root + string(os.PathSeparator)
 	for p := range watched {
@@ -242,6 +257,12 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 			timerC = timer.C
 			return
 		}
+		// Go 1.23 之前，timer 已触发但 tick 还没被 select 取走时 Reset 不会
+		// 清掉旧 tick，flush 会提前一轮执行。先非阻塞 drain 再 Reset。
+		select {
+		case <-timerC:
+		default:
+		}
 		timer.Reset(debounce)
 	}
 	stopTimer := func() {
@@ -280,11 +301,29 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 	defer configTick.Stop()
 	lastDirs := strings.Join(dirs, "\x00")
 	lastDebounce := debounce
+	lastExcludes := excludeSig(cfg)
 	for {
 		select {
 		case <-configTick.C:
 			retryFailedWatches(watcher, watched, excludes)
 			cur := store.LoadConfig()
+			// 根目录在启动时不存在（NAS 挂载未就绪）或运行中被删除后，会话里
+			// 就没有它的订阅；:337 的处理还会把根自己从 watched 摘掉。这里每
+			// 30 秒对配置的音乐目录做一次兜底订阅，避免「新文件永不入库」。
+			for _, d := range store.MusicDirs(cur) {
+				dc := filepath.Clean(d)
+				if watched[dc] {
+					continue
+				}
+				if st, err := os.Stat(d); err == nil && st.IsDir() {
+					before := len(watched)
+					AddWatchTree(watcher, d, watched, excludes)
+					if len(watched) > before {
+						Logf("INFO", "实时监控补订阅根目录："+d)
+						schedule(dc)
+					}
+				}
+			}
 			w, _ := cur["watch"].(core.Obj)
 			nowDirs := strings.Join(store.MusicDirs(cur), "\x00")
 			nowDebounce := 30 * time.Second
@@ -297,7 +336,10 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 					nowDebounce = 300 * time.Second
 				}
 			}
-			if w == nil || !core.Truthy(w["enabled"]) || nowDirs != lastDirs || nowDebounce != lastDebounce {
+			// exclude_dirs 变化也要重建会话：已经订阅的目录不会因为被排除
+			// 而自动取消订阅，会持续上报事件、触发防抖扫描和日志噪音。
+			if w == nil || !core.Truthy(w["enabled"]) || nowDirs != lastDirs ||
+				nowDebounce != lastDebounce || excludeSig(cur) != lastExcludes {
 				flush()
 				return
 			}

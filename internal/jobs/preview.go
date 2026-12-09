@@ -5,14 +5,66 @@ package jobs
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// 预览缓存：整张专辑预览要逐首检索平台歌词，同主机限流下 20–50 首会拖到
+// 十几秒，容易顶到反代超时。用户「打开预览→确认→再打开」是常见路径，
+// 第二次必须直接命中。键含数据版本与平台开关，库或设置变了自动失效。
+const previewCacheTTL = 5 * time.Minute
+
+var previewCache = struct {
+	sync.Mutex
+	m map[string]previewCacheEntry
+}{m: map[string]previewCacheEntry{}}
+
+type previewCacheEntry struct {
+	at  time.Time
+	val core.Obj
+}
+
+func previewCacheKey(albumID string, forceAll bool, cfg core.Obj) string {
+	p := core.Obj{}
+	if v, ok := cfg["providers"].(core.Obj); ok {
+		p = v
+	}
+	return fmt.Sprintf("%s|%t|%d|%t|%t|%t", albumID, forceAll, store.DataVersion(),
+		core.Truthy(p["lrclib"]), core.Truthy(p["netease"]), core.Truthy(p["qq"]))
+}
+
+func previewCacheGet(key string) (core.Obj, bool) {
+	previewCache.Lock()
+	defer previewCache.Unlock()
+	e, ok := previewCache.m[key]
+	if !ok || time.Since(e.at) > previewCacheTTL {
+		if ok {
+			delete(previewCache.m, key)
+		}
+		return nil, false
+	}
+	return core.CloneObj(e.val), true
+}
+
+func previewCachePut(key string, val core.Obj) {
+	previewCache.Lock()
+	defer previewCache.Unlock()
+	// 顺手清掉过期项，避免专辑切换多了以后一直涨。
+	for k, e := range previewCache.m {
+		if time.Since(e.at) > previewCacheTTL {
+			delete(previewCache.m, k)
+		}
+	}
+	previewCache.m[key] = previewCacheEntry{at: time.Now(), val: core.CloneObj(val)}
+}
 
 // PreviewAlbumDownloadWithCfg 生成整张专辑的下载差异预览。cfg 可携带带任务
 // context 的配置：逐首检索平台歌词时绑定任务 ctx，取消任务能中断在途请求。
@@ -30,6 +82,12 @@ func PreviewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 	state := core.Str(meta["state"])
 	matched := len(songs) > 0 && state != "none" && state != "review"
 
+	cacheKey := previewCacheKey(albumID, forceAll, cfg)
+	if v, ok := previewCacheGet(cacheKey); ok {
+		v["cached"] = true
+		return v, nil
+	}
+
 	first := tracks[0]
 	albumName := core.Str(meta["name"])
 	if albumName == "" {
@@ -38,9 +96,11 @@ func PreviewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 	if albumName == "" {
 		albumName = core.Str(first["album"])
 	}
-	artist := core.Str(first["album_artist"])
+	// 优先真实演唱者标签：album_artist 可能是兜底的「其他/未知」，
+	// 预览标题写着「其他」会很突兀。
+	artist := core.Str(first["artist"])
 	if artist == "" {
-		artist = core.Str(first["artist"])
+		artist = core.Str(first["album_artist"])
 	}
 	base := core.Obj{
 		"ok": true, "album_id": albumID, "album_name": albumName, "artist": artist,
@@ -94,6 +154,7 @@ func PreviewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 	}
 	base["items"] = items
 	base["counts"] = counts
+	previewCachePut(cacheKey, base)
 	return base, nil
 }
 
@@ -137,20 +198,20 @@ func previewOneTrack(track core.Obj, cfg core.Obj, allMeta, albumMeta core.Obj, 
 		item["action"] = "locked"
 		item["reason"] = "人工已确认或手动标记，默认锁定"
 	}
+	if hasLrc && !locked {
+		item["status"] = "existing"
+	}
 
 	localQ := core.Quality{}
 	localLines := 0
 	if hasLrc {
-		localQ = core.AnalyzeLyric(local, track, 0)
+		// 传真实时长：覆盖率/时间轴判定直接决定 closeEnough 与 upgradeAxis。
+		localQ = core.AnalyzeLyric(local, track, core.NumOr(track["duration"], 0))
 		localLines = LyricLineCount(local)
 	}
 	item["local"] = core.Obj{"text": local, "lines": localLines,
 		"coverage": core.RoundN(localQ.Coverage, 2), "sync": localQ.Sync}
 
-	item["status"] = "missing"
-	if hasLrc {
-		item["status"] = "existing"
-	}
 	slot := match.SlotForTrack(track, allMeta)
 	if slot == nil {
 		if locked {

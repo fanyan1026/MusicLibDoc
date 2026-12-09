@@ -44,6 +44,12 @@ func (b *memBudget) acquire(n int64) int64 {
 		n = b.limit
 	}
 	b.mu.Lock()
+	// 已关闭（扫描被取消）时无条件返回 0：哪怕预算还够，也不该再开始
+	// 一次整文件读取，取消要立刻生效。
+	if b.closed {
+		b.mu.Unlock()
+		return 0
+	}
 	for b.used+n > b.limit {
 		if b.closed {
 			b.mu.Unlock()

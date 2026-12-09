@@ -1,0 +1,464 @@
+package organize
+
+// 歌手地区缓存与「国家码 → 分类目录」映射。
+//
+// 分工：
+//   - 库里已有目录（scanArtistRegions）最可信，优先用；
+//   - 库里没有的新艺人，用这里缓存的国家码映射到分类目录；
+//   - 缓存由「识别歌手地区」任务填充，任务只在用户点按钮时跑，不自动联网。
+//
+// 缓存是普通的 JSON 文件（data/artist_region.json），可以手工改、可以删。
+// 识别错了的直接改掉即可，不会影响已经在库里的目录。
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// ArtistRegionFile 是缓存文件名，和曲库、账本同目录。
+const ArtistRegionFile = "artist_region.json"
+
+// RegionEntry 是一个艺人的地区识别结果。
+type RegionEntry struct {
+	Code   string `json:"code"`             // ISO 3166-1 国家码，可能为空（查不到）
+	Area   string `json:"area"`             // 地区名，如 United Kingdom
+	Gender string `json:"gender,omitempty"` // MusicBrainz 的 gender：male / female / 其他
+	Type   string `json:"type,omitempty"`   // MusicBrainz 的 type：Person / Group …
+	At     int64  `json:"at"`               // 识别时间
+	Source string `json:"source"`           // musicbrainz（目前唯一来源）
+}
+
+// RegionCachePath 返回缓存文件绝对路径。
+func RegionCachePath() string { return filepath.Join(store.DataDir(), ArtistRegionFile) }
+
+// regionMu 保护地区缓存的「读—改—写」。识别任务与「忘记某位艺人」会并发
+// 改同一份文件；没有互斥时后者删掉的条目会被前者用启动时的旧快照写回去。
+var regionMu sync.Mutex
+
+// LoadRegionCache 读缓存。文件不存在或损坏都返回空表，不阻断整理。
+func LoadRegionCache() map[string]RegionEntry {
+	regionMu.Lock()
+	defer regionMu.Unlock()
+	return loadRegionCacheLocked()
+}
+
+func loadRegionCacheLocked() map[string]RegionEntry {
+	out := map[string]RegionEntry{}
+	b, err := os.ReadFile(RegionCachePath())
+	if err != nil {
+		return out
+	}
+	var raw map[string]RegionEntry
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return out
+	}
+	for k, v := range raw {
+		out[normArtistKey(k)] = v
+	}
+	return out
+}
+
+// SaveRegionCache 原子写回缓存（临时文件 + 改名），避免断电留下半个文件。
+func SaveRegionCache(m map[string]RegionEntry) error {
+	regionMu.Lock()
+	defer regionMu.Unlock()
+	return saveRegionCacheLocked(m)
+}
+
+// MergeRegionCache 只把本次真正查到的条目合并进磁盘上的最新缓存，不会用
+// 任务启动时的整份快照覆盖别人（例如用户刚点的「忘记」）的改动。
+func MergeRegionCache(delta map[string]RegionEntry) (int, error) {
+	regionMu.Lock()
+	defer regionMu.Unlock()
+	cur := loadRegionCacheLocked()
+	for k, v := range delta {
+		cur[normArtistKey(k)] = v
+	}
+	if err := saveRegionCacheLocked(cur); err != nil {
+		return 0, err
+	}
+	return len(cur), nil
+}
+
+// UpdateRegionCache 在锁内做一次 load-modify-save，供「忘记某位艺人」使用。
+func UpdateRegionCache(fn func(map[string]RegionEntry)) (int, error) {
+	regionMu.Lock()
+	defer regionMu.Unlock()
+	cur := loadRegionCacheLocked()
+	fn(cur)
+	if err := saveRegionCacheLocked(cur); err != nil {
+		return 0, err
+	}
+	return len(cur), nil
+}
+
+func saveRegionCacheLocked(m map[string]RegionEntry) error {
+	b, err := json.MarshalIndent(m, "", " ")
+	if err != nil {
+		return err
+	}
+	path := RegionCachePath()
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	// 临时文件名必须唯一：固定 ".tmp" 时两个写者会互相踩，写出半个/交错 JSON，
+	// 加载失败又会被当成空表，表现为地区分类整体失效。
+	f, err := os.CreateTemp(dir, ArtistRegionFile+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// RegionMapFromConfig 取配置里的「国家码 → 分类目录」映射与兜底目录。
+//
+// 默认值覆盖中文音乐库最常见的三档：大中华区 → 华语，日韩 → 日韩，
+// 其他有国家码的一律 → 欧美（只在用户没删掉默认时才生效）。
+func RegionMapFromConfig(cfg core.Obj) (map[string]string, string, bool) {
+	org, _ := cfg["organize"].(core.Obj)
+	reg, _ := org["regions"].(core.Obj)
+	enabled := true
+	if b, ok := reg["enabled"].(bool); ok {
+		enabled = b
+	}
+	out := map[string]string{}
+	if m, ok := reg["map"].(core.Obj); ok {
+		for k, v := range m {
+			code := strings.ToUpper(strings.TrimSpace(k))
+			dir := strings.TrimSpace(core.Str(v))
+			if code != "" && dir != "" {
+				out[code] = dir
+			}
+		}
+	}
+	def := strings.TrimSpace(core.Str(reg["default"]))
+	return out, def, enabled
+}
+
+// CategoryForCountry 把国家码换成分类目录名。命中不了返回空串。
+func CategoryForCountry(code string, m map[string]string, def string) string {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" {
+		return ""
+	}
+	if dir, ok := m[code]; ok {
+		return dir
+	}
+	return def
+}
+
+// MergeCachedRegions 把缓存里已识别的地区补进「艺人 → 分类」映射。
+//
+// 库里已有目录的映射优先：同一艺人在库里已经有分类目录时，不去改它。
+// 这样用户手工调整过的分类不会被联网结果覆盖。
+// useSplit 决定某个分类要不要细分（nil 表示细分层不可用）。
+func MergeCachedRegions(regions map[string]string, cache map[string]RegionEntry, m map[string]string, def string, sp RegionSplit, useSplit func(cat string) bool) {
+	for key, e := range cache {
+		if _, exists := regions[key]; exists {
+			continue
+		}
+		cat := CategoryForCountry(e.Code, m, def)
+		if cat == "" {
+			continue
+		}
+		if useSplit == nil || !useSplit(cat) {
+			regions[key] = cat
+			continue
+		}
+		regions[key] = JoinCategory(cat, SubDirForEntry(e, sp))
+	}
+}
+
+// regionAliases 是「标准分类名 → 库里实际可能叫的名字」。
+//
+// 同一个意思各家库叫法不同：华语 / 中文歌手 / 国语，日韩 / 日本韩国，欧美 / 西方。
+// 映射表里写的是标准名，落到路径时再对齐成你库里用的那个目录名。
+var regionAliases = map[string][]string{
+	"华语": {"华语", "中文歌手", "中文", "国语", "华语歌手", "华语音乐"},
+	"日韩": {"日韩", "日韩歌手", "日韩音乐"},
+	// 日本/韩国单独成条目：只服务各自的语种，不再让「日韩」在两者里
+	// 按 ReadDir 顺序挑第一个，否则韩国歌手会被搬进日本目录。
+	"日本": {"日本", "日本歌手"},
+	"韩国": {"韩国", "韩国歌手"},
+	"欧美": {"欧美", "西方", "欧美歌手", "西乐", "外文", "其他"},
+}
+
+// AlignRegionMap 把「国家码 → 分类目录」里的标准名，换成库里真正在用的目录名；
+// 没配兜底目录时，用库里已有的「欧美」类目录兜底（因为剩下的是剩下的）。
+//
+// 例：库里只有「华语 / 欧美 / 日韩」三类，映射写 CN→华语 会原样命中；
+// 库里叫「中文歌手」时，CN→华语 会被改成 CN→中文歌手，不会新建一个「华语」。
+// 库里压根没有某一类（比如没有「欧美」目录）时不动它——那说明确实要新建。
+func AlignRegionMap(root string, m map[string]string, def string) (map[string]string, string) {
+	stdToDir := map[string]string{}
+	if ents, err := os.ReadDir(root); err == nil {
+		for _, e := range ents {
+			if !e.IsDir() {
+				continue
+			}
+			name := strings.TrimSpace(e.Name())
+			if name == "" {
+				continue
+			}
+			for std, aliases := range regionAliases {
+				if _, done := stdToDir[std]; done {
+					continue
+				}
+				for _, a := range aliases {
+					if normArtistKey(name) == normArtistKey(a) {
+						stdToDir[std] = name
+						break
+					}
+				}
+			}
+		}
+	}
+	if len(stdToDir) == 0 {
+		return m, def
+	}
+	jpDir, jpOK := stdToDir["日本"]
+	krDir, krOK := stdToDir["韩国"]
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		// 日韩分开建目录时按国家码选目录：JP 只认「日本」，KR/KP 只认
+		// 「韩国」，两边都存在时也不会串。
+		if v == "日韩" {
+			switch strings.ToUpper(strings.TrimSpace(k)) {
+			case "JP":
+				if jpOK {
+					out[k] = jpDir
+					continue
+				}
+			case "KR", "KP":
+				if krOK {
+					out[k] = krDir
+					continue
+				}
+			}
+		}
+		if d, ok := stdToDir[v]; ok {
+			out[k] = d
+		} else {
+			out[k] = v
+		}
+	}
+	if def != "" {
+		if d, ok := stdToDir[def]; ok {
+			def = d
+		}
+	} else if d, ok := stdToDir["欧美"]; ok {
+		// 三类库里「其余都是欧美」，指定兜底才算真的分得进去。
+		def = d
+	}
+	return out, def
+}
+
+// RegionStamp 是给前端看的「识别于」时间。
+func RegionStamp() int64 { return time.Now().Unix() }
+
+// ---- 地区层下面的「性别 / 组合」细分 ----
+//
+// 库结构常见两种：平的三层（华语 / 周杰伦 / 专辑）和细的四层
+// （华语 / 男歌手 / 周杰伦 / 专辑）。这里只解决「库里没有的新艺人」该落到哪，
+// 库里已有的目录一律以库里为准——用户挪过、改过的目录不该被规则拉回来。
+
+// RegionSplit 是细分层的三个目录名；留空表示该档不分（例如只分男女、不单列组合）。
+type RegionSplit struct {
+	Male   string
+	Female string
+	Group  string
+}
+
+// 细分层的三种用法：自动跟库、一直细分、关掉。
+const (
+	SplitAuto = "auto"
+	SplitOn   = "on"
+	SplitOff  = "off"
+)
+
+// RegionSplitFromConfig 读细分配置，缺省用「男歌手 / 女歌手 / 组合」。
+//
+// 默认 auto：跟着库里现有结构走——库是平三层（华语/周杰伦/专辑）时新艺人也平，
+// 库里已经有「华语/女歌手/蔡依林/专辑」这种四层时新艺人才细分成四层。
+// 强制细分 / 强制关掉各是一个显式选择。
+func RegionSplitFromConfig(cfg core.Obj) (RegionSplit, string) {
+	org, _ := cfg["organize"].(core.Obj)
+	reg, _ := org["regions"].(core.Obj)
+	split, _ := reg["split"].(core.Obj)
+	mode := SplitAuto
+	if m, ok := split["mode"].(string); ok {
+		switch strings.ToLower(strings.TrimSpace(m)) {
+		case SplitOn:
+			mode = SplitOn
+		case SplitOff:
+			mode = SplitOff
+		}
+	} else if b, ok := split["enabled"].(bool); ok {
+		// 老配置只有 enabled：真用细分过的库才保留「强制开」，
+		// 默认值 true 不代表用户想细分，按 auto 处理更稳。
+		if !b {
+			mode = SplitOff
+		} else if _, explicit := split["male"]; explicit {
+			mode = SplitOn
+		}
+	}
+	name := func(k, def string) string {
+		if v := strings.TrimSpace(core.Str(split[k])); v != "" {
+			return v
+		}
+		return def
+	}
+	sp := RegionSplit{
+		Male:   name("male", "男歌手"),
+		Female: name("female", "女歌手"),
+		Group:  name("group", "组合"),
+	}
+	if sp.Male == "" && sp.Female == "" && sp.Group == "" {
+		mode = SplitOff
+	}
+	return sp, mode
+}
+
+// SplitShape 记录某个分类目录下「已有专辑」的层数分布。
+type SplitShape struct {
+	Flat int // 分类/艺人/专辑
+	Deep int // 分类/…/艺人/专辑（艺人上面还有一层）
+}
+
+// DetectSplitShape 统计库里每个分类实际用了几层。
+//
+// 判断和 scanArtistRegionsFrom 一致：直接放音频的目录是专辑，父是艺人，
+// 艺人之上直到分类层之间的层就是「细分层」。不认名字、只数层数，
+// 所以库里叫「男声 / 女声 / 乐队」也照样认得出来。
+func DetectSplitShape(root string, rules []CategoryRule, albumDirs []string) map[string]SplitShape {
+	out := map[string]SplitShape{}
+	root = filepath.Clean(strings.TrimSpace(root))
+	if root == "" || root == "." || len(albumDirs) == 0 {
+		return out
+	}
+	catOf := map[string]string{}
+	for _, r := range rules {
+		if d := strings.TrimSpace(r.Dir); d != "" {
+			catOf[normDirName(d)] = r.Dir
+		}
+	}
+	if len(catOf) == 0 {
+		return out
+	}
+	for _, albumDir := range albumDirs {
+		albumDir = filepath.Clean(albumDir)
+		if !withinRoot(albumDir, root) {
+			continue
+		}
+		artistDir := filepath.Dir(albumDir)
+		if _, isCat := catOf[normDirName(filepath.Base(artistDir))]; isCat || artistDir == root {
+			artistDir = albumDir
+		}
+		// 往上找分类层，同时数中间隔了几层。
+		catName, middle := "", 0
+		p := filepath.Dir(artistDir)
+		for withinRoot(p, root) || p == root {
+			if c, ok := catOf[normDirName(filepath.Base(p))]; ok {
+				catName = c
+				break
+			}
+			middle++
+			if p == root {
+				break
+			}
+			p = filepath.Dir(p)
+		}
+		if catName == "" {
+			continue
+		}
+		sh := out[catName]
+		if middle > 0 {
+			sh.Deep++
+		} else {
+			sh.Flat++
+		}
+		out[catName] = sh
+	}
+	return out
+}
+
+// SplitWanted 决定某个分类要不要落细分层。
+//
+// auto 下只在「库里多数已有专辑已经细分」时才细分：一半以上的专辑是四层，
+// 说明这个分类本来就那么组织。库里一条细分痕迹都没有（全新库、平三层库）
+// 就保持平——不会因为默认值悄悄多造一层目录。
+func SplitWanted(mode string, sp RegionSplit, cat string, shape map[string]SplitShape) bool {
+	if mode == SplitOff || cat == "" {
+		return false
+	}
+	if sp.Male == "" && sp.Female == "" && sp.Group == "" {
+		return false
+	}
+	if mode == SplitOn {
+		return true
+	}
+	sh := shape[cat]
+	return sh.Deep > 0 && sh.Deep >= sh.Flat
+}
+
+// SubDirForEntry 按 type/gender 选细分目录名。
+//
+// Group 优先：乐团/组合没有性别意义，MusicBrainz 也不会给 Group 填 gender。
+// 性别只认 male / female；non-binary / agender / 空值一律不细分——
+// 宁可少一层目录，也不要凭猜测造出一个不存在的档。
+func SubDirForEntry(e RegionEntry, sp RegionSplit) string {
+	if strings.EqualFold(strings.TrimSpace(e.Type), "Group") {
+		return sp.Group
+	}
+	switch strings.ToLower(strings.TrimSpace(e.Gender)) {
+	case "male":
+		return sp.Male
+	case "female":
+		return sp.Female
+	}
+	return ""
+}
+
+// JoinCategory 把地区层和细分层拼成「华语/女歌手」。
+// 渲染模板时值里的 / 会被拆成两层目录，所以用户模板不用改。
+func JoinCategory(cat, sub string) string {
+	cat = strings.TrimSpace(cat)
+	if cat == "" {
+		return ""
+	}
+	if sub = strings.TrimSpace(sub); sub == "" {
+		return cat
+	}
+	return cat + "/" + sub
+}

@@ -9,9 +9,12 @@ import (
 
 func TestIterFilesCleansStaleStageCopies(t *testing.T) {
 	dir := t.TempDir()
-	old := filepath.Join(dir, ".song.lrc.mltx-abc123")
-	fresh := filepath.Join(dir, ".song2.lrc.mltx-def456")
-	for _, p := range []string{old, fresh} {
+	// 留底名必须是 .原名.mltx-<12 位十六进制>；只是名字里含 .mltx- 的
+	// 普通隐藏文件（.mltx-notes）不在清理范围内。
+	old := filepath.Join(dir, ".song.lrc.mltx-0123456789ab")
+	fresh := filepath.Join(dir, ".song2.lrc.mltx-cdef01234567")
+	notes := filepath.Join(dir, ".mltx-notes")
+	for _, p := range []string{old, fresh, notes} {
 		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -28,5 +31,11 @@ func TestIterFilesCleansStaleStageCopies(t *testing.T) {
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Fatalf("刚写入的留底不能删: %v", err)
+	}
+	if err := os.Chtimes(notes, past, past); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(notes); err != nil {
+		t.Fatalf("非留底的同前缀隐藏文件不能删: %v", err)
 	}
 }

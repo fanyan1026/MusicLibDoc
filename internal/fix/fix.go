@@ -56,10 +56,25 @@ func WriteTextVerified(path, text string) error {
 
 // WriteTextLocked 在路径锁内做一次带校验的文本写入。曲库扫描/批量任务会并发
 // 处理不同曲目，但同一个 .lrc 可能被候选保存与自动任务同时写，统一在这里串行化。
+// WriteTextWithBackup 覆盖已有歌词前先留一份 .bak，再做带校验的写入。
+// 机器输出（补抬头/繁简/双语合并/补轴/内嵌导出）覆盖用户校对过的歌词后
+// 必须留一份可恢复副本，UI 文案承诺的「覆盖前会留底」才算兑现。
+// 内容相同不留；新文件（无旧内容）也不留。
+func WriteTextWithBackup(path, text string) error {
+	if old, err := os.ReadFile(path); err == nil && len(old) > 0 && // #nosec G304 -- path 为已校验音乐目录内歌词
+		strings.TrimSpace(string(old)) != strings.TrimSpace(text) {
+		// #nosec G306 -- 备份跟随原歌词文件，0644 可读即可
+		if berr := os.WriteFile(path+".bak", old, 0o644); berr != nil { // #nosec G703 -- 备份路径由已校验目标派生
+			Logf("WARN", "歌词备份写入失败："+path+".bak："+berr.Error())
+		}
+	}
+	return WriteTextVerified(path, text)
+}
+
 func WriteTextLocked(path, text string) error {
 	unlock := store.LockPath(path)
 	defer unlock()
-	return WriteTextVerified(path, text)
+	return WriteTextWithBackup(path, text)
 }
 
 func lrcNewline(raw []byte) string {
@@ -102,6 +117,11 @@ func ActConvertEncoding(track Obj, issue Obj, dryRun bool) (string, error) {
 		return "", err
 	}
 	text = core.NormalizeText(text)
+	if enc == "UTF-8" {
+		if raw, rerr := os.ReadFile(p); rerr == nil && string(raw) == text { // #nosec G304 -- 已入库歌词文件
+			return "", ErrNoChange
+		}
+	}
 	if !dryRun {
 		if err := WriteTextLocked(p, text); err != nil {
 			return "", err
@@ -122,12 +142,23 @@ func ActRepairTimeline(track Obj, issue Obj, dryRun bool) (string, error) {
 	}
 	before := len(parsed.Entries)
 	out := core.CleanTimeline(parsed, core.NumOr(track["duration"], 0))
+	after := len(core.ParseText(out).Entries)
+	// 清理必须防止「一清到底」：duration 偏小（旧库记录或其它格式时长异常）
+	// 会把整份歌词当越界删到只剩抬头，而写入前的校验备份随即被丢弃，无法恢复。
+	if after == 0 {
+		return "", errors.New("清理后没有剩下任何歌词行，已拒绝写回，请核对时长")
+	}
+	if before >= 10 && after*2 < before {
+		return "", fmt.Errorf("清理后行数从 %d 降到 %d（不足一半），疑似时长异常，已拒绝写回；如确认要清理请先核对曲目时长", before, after)
+	}
+	if after == before && out == text {
+		return "", ErrNoChange
+	}
 	if !dryRun {
 		if err := WriteTextLocked(p, out); err != nil {
 			return "", err
 		}
 	}
-	after := len(core.ParseText(out).Entries)
 	return fmt.Sprintf("时间轴清理：%d → %d 行", before, after), nil
 }
 
@@ -143,7 +174,7 @@ func ActMergeBilingual(track Obj, issue Obj, dryRun bool, mode string) (string, 
 	parsed := core.ParseText(core.NormalizeText(text))
 	out, changed := core.StandardizeBilingualMode(parsed, core.BilingualGap, mode)
 	if changed == 0 {
-		return "双语已于所选形态，无需整理", nil
+		return "", ErrNoChange
 	}
 	if !dryRun {
 		if err := WriteTextLocked(p, out); err != nil {
@@ -181,19 +212,18 @@ func ActZhConvert(track Obj, dryRun bool, toTrad bool) (string, error) {
 	} else {
 		conv = core.ToSimplified(text)
 	}
+	// 简繁替换会改变文本长度，按 rune 下标逐位比对会数错；改为按行比对，
+	// 统计真正被改写的行数（同一行内多处替换只算一行，宁可少说不多说）。
 	n := 0
-	a := []rune(text)
-	b := []rune(conv)
-	for i := 0; i < len(a) && i < len(b); i++ {
-		if a[i] != b[i] {
+	la := strings.Split(text, "\n")
+	lb := strings.Split(conv, "\n")
+	for i := 0; i < len(la) && i < len(lb); i++ {
+		if la[i] != lb[i] {
 			n++
 		}
 	}
 	if n == 0 {
-		if toTrad {
-			return "已经是繁体，无需转换", nil
-		}
-		return "没有需要转换的繁体字", nil
+		return "", ErrNoChange
 	}
 	if !dryRun {
 		if err := WriteTextLocked(p, conv); err != nil {
@@ -204,7 +234,7 @@ func ActZhConvert(track Obj, dryRun bool, toTrad bool) (string, error) {
 	if toTrad {
 		name = "简转繁"
 	}
-	msg := fmt.Sprintf("%s：%d 个字符", name, n)
+	msg := fmt.Sprintf("%s：%d 行有改动", name, n)
 	if dryRun {
 		msg += "（预检，未写入）"
 	} else {
@@ -228,8 +258,13 @@ func requireMusicPath(paths ...string) error {
 
 func ActAdoptLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 	guess := core.Str(scan.GetExtra(issue)["guess_lrc"])
+	// 扫描把孤立歌词存进 db["orphans"]，从不写成曲目 issue，所以这里必须自己
+	// 找回候选，否则「配对歌词」这个动作在 Go 版里 100% 失败。
 	if guess == "" {
-		return "", errors.New("没有找到疑似同名的孤立歌词")
+		guess = findOrphanLrcForTrack(track)
+		if guess == "" {
+			return "", errors.New("没有找到疑似同名的孤立歌词")
+		}
 	}
 	if _, err := os.Stat(guess); err != nil {
 		return "", errors.New("疑似歌词文件已不存在：" + filepath.Base(guess))
@@ -245,15 +280,166 @@ func ActAdoptLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 	if _, err := os.Stat(dest); err == nil {
 		return "", errors.New("目标文件已存在：" + filepath.Base(dest))
 	}
-	if !dryRun {
-		if err := os.Rename(guess, dest); err != nil {
-			return "", err
-		}
-		track["lrc_path"] = dest
-		track["lrc_name"] = filepath.Base(dest)
-		track["edited_at"] = time.Now().Unix()
+	if dryRun {
+		return fmt.Sprintf("歌词改名 → %s（由 %s 配对）", filepath.Base(dest), filepath.Base(guess)), nil
 	}
+	// 改名走「锁 + 读回校验」；跨挂载点（孤儿歌词在别的盘）rename 会 EXDEV，
+	// 此时退化成复制 + 校验 + 删源文件，不能直接失败。
+	unlock := store.LockPath(dest)
+	defer unlock()
+	if err := moveFileVerified(guess, dest); err != nil {
+		return "", err
+	}
+	removeOrphanLrc(guess)
+	track["lrc_path"] = dest
+	track["lrc_name"] = filepath.Base(dest)
+	track["edited_at"] = time.Now().Unix()
 	return fmt.Sprintf("歌词改名 → %s（由 %s 配对）", filepath.Base(dest), filepath.Base(guess)), nil
+}
+
+// findOrphanLrcForTrack 在 db["orphans"]（扫描发现的孤立歌词）里挑一首候选：
+// 只认同目录，且文件名（去扩展名）与音频同名或互相包含。
+func findOrphanLrcForTrack(track Obj) string {
+	audioPath := core.Str(track["path"])
+	if audioPath == "" {
+		return ""
+	}
+	dir := filepath.Dir(audioPath)
+	stem := core.NormKey(strings.TrimSuffix(filepath.Base(audioPath), filepath.Ext(audioPath)))
+	if stem == "" {
+		return ""
+	}
+	// 音频文件名常带「NN - 」前缀，孤立歌词常常只有歌名；把标签标题也当作
+	// 比对基准，否则「01 - 晴天.lrc」永远配不上「周杰伦 - 晴天.flac」。
+	stems := []string{stem}
+	if tt := core.NormKey(core.Str(track["title"])); tt != "" && tt != stem {
+		stems = append(stems, tt)
+	}
+	best, bestScore := "", 0
+	for _, p := range orphanLrcPaths() {
+		if !core.AbsEqual(filepath.Dir(p), dir) {
+			continue
+		}
+		cs := core.NormKey(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
+		if cs == "" {
+			continue
+		}
+		score := 0
+		for _, s := range stems {
+			switch {
+			case cs == s:
+				if 3 > score {
+					score = 3
+				}
+			case strings.Contains(cs, s) || strings.Contains(s, cs):
+				if 2 > score {
+					score = 2
+				}
+			}
+		}
+		// 同分时取文件名更长的那个（更具体的候选），保证两次执行结果一致。
+		if score > 0 && (score > bestScore || (score == bestScore && len(filepath.Base(p)) > len(filepath.Base(best)))) {
+			best, bestScore = p, score
+		}
+	}
+	if bestScore >= 2 {
+		return best
+	}
+	return ""
+}
+
+func orphanLrcPaths() []string {
+	var out []string
+	store.DbRead(func(db Obj) {
+		switch list := db["orphans"].(type) {
+		case []string:
+			out = append(out, list...)
+		case []interface{}:
+			for _, it := range list {
+				if s := core.Str(it); s != "" {
+					out = append(out, s)
+				}
+			}
+		}
+	})
+	return out
+}
+
+func removeOrphanLrc(p string) {
+	_ = store.DbWrite(func(db Obj) {
+		switch list := db["orphans"].(type) {
+		case []string:
+			keep := make([]string, 0, len(list))
+			for _, s := range list {
+				if !core.AbsEqual(s, p) {
+					keep = append(keep, s)
+				}
+			}
+			db["orphans"] = keep
+		case []interface{}:
+			keep := make([]interface{}, 0, len(list))
+			for _, it := range list {
+				if s := core.Str(it); s != "" && core.AbsEqual(s, p) {
+					continue
+				}
+				keep = append(keep, it)
+			}
+			db["orphans"] = keep
+		}
+	})
+}
+
+// addOrphanLrc 把不再被任何曲目引用的歌词登记进 db["orphans"]，
+// 避免「改用同名歌词」后旧文件在扫描前一直不出现在待配对列表里。
+func addOrphanLrc(p string) {
+	if p == "" {
+		return
+	}
+	if _, err := os.Stat(p); err != nil {
+		return
+	}
+	_ = store.DbWrite(func(db Obj) {
+		switch list := db["orphans"].(type) {
+		case []string:
+			for _, s := range list {
+				if core.AbsEqual(s, p) {
+					return
+				}
+			}
+			db["orphans"] = append(list, p)
+		case []interface{}:
+			for _, it := range list {
+				if core.AbsEqual(core.Str(it), p) {
+					return
+				}
+			}
+			db["orphans"] = append(list, p)
+		}
+	})
+}
+
+// moveFileVerified 把歌词移到目标路径：先 rename；EXDEV 等失败时退化为
+// 复制 → 读回校验 → 删源，避免孤立歌词在另一个挂载点时永远配不上。
+func moveFileVerified(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	raw, err := os.ReadFile(src) // #nosec G304 -- src 为已校验音乐目录内歌词
+	if err != nil {
+		return err
+	}
+	if err := store.AtomicWrite(dst, string(raw)); err != nil {
+		return err
+	}
+	got, err := os.ReadFile(dst) // #nosec G304 -- 刚写入的目标歌词
+	if err != nil || !bytes.Equal(got, raw) {
+		_ = os.Remove(dst)
+		return errors.New("复制歌词后读回校验失败，已放弃改名")
+	}
+	if err := os.Remove(src); err != nil {
+		return fmt.Errorf("歌词已复制到 %s，但删除原文件失败：%v", filepath.Base(dst), err)
+	}
+	return nil
 }
 
 func ActRenameLrc(track Obj, issue Obj, dryRun bool) (string, error) {
@@ -266,7 +452,9 @@ func ActRenameLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 	dest := core.Str(pl["new_path"])
 	expected := filepath.Base(dest)
 	if core.Str(pl["status"]) == RenameSkip {
-		return "文件名已符合规范", nil
+		if filepath.Base(p) == expected {
+			return "", ErrNoChange
+		}
 	}
 	if core.Str(pl["kind"]) == RenameKindAdopt {
 		// 目标文件已存在时不再直接报错：同目录里可能已经有按规范命名的
@@ -298,6 +486,11 @@ func ActAdoptNamedLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 		return "", err
 	}
 	if !dryRun {
+		// 旧歌词不再被本曲目引用：登记为孤立歌词，页面统计与「歌词待配对」
+		// 列表在下次扫描前就保持一致（扫描后会按实际磁盘重算）。
+		if old := core.Str(track["lrc_path"]); old != "" && !core.AbsEqual(old, target) {
+			addOrphanLrc(old)
+		}
 		track["lrc_path"] = target
 		track["lrc_name"] = filepath.Base(target)
 		track["edited_at"] = time.Now().Unix()
@@ -316,6 +509,11 @@ func lrcMetaValue(track Obj, rawKey, fallbackKey string) string {
 
 func ActFixLrcMeta(track Obj, issue Obj, dryRun bool) (string, error) {
 	p := core.Str(track["lrc_path"])
+	// lrc_path 可能被历史数据写坏；改写前必须确认目标仍在音乐目录内，
+	// 否则这里会去改写音乐目录外的任意文本文件（同类动作与终处理已有此校验）。
+	if err := requireMusicPath(p); err != nil {
+		return "", err
+	}
 	text, _, err := ReadLrcText(p)
 	if err != nil {
 		return "", err
@@ -401,6 +599,15 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 		// 加锁，避免两个写入方 last-wins 把已校对的歌词覆盖掉。
 		unlock := store.LockPath(target)
 		defer unlock()
+		// 覆盖已有 .lrc 前先留一份 .bak：用户手写的翻译/校对/offset 一旦被
+		// 自动补轴或整批重下覆盖就找不回来了，而自动补轴是无人值守路径。
+		if old, err := os.ReadFile(target); err == nil && len(old) > 0 && // #nosec G304 -- target 已通过 SafeInside 音乐目录校验
+			strings.TrimSpace(string(old)) != strings.TrimSpace(text) {
+			// #nosec G306 -- 备份跟随原歌词文件，只需 0644 可读
+			if berr := os.WriteFile(target+".bak", old, 0o644); berr != nil { // #nosec G703 -- 同上，备份路径由已校验目标派生
+				Logf("WARN", "歌词备份写入失败："+target+".bak："+berr.Error())
+			}
+		}
 		if err := WriteTextVerified(target, text); err != nil {
 			return "", 0, err
 		}
@@ -427,6 +634,10 @@ func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptio
 	return fmt.Sprintf("重新下载歌词 → %s（评分 %.0f，%s，%d 行）", pr.Cand.Source, pr.Score, pr.How, lines), nil
 }
 
+// PathMoved 在音频文件真的被改名之后调用，让上层把账本等「按路径索引」的记录跟着改。
+// fix 包不直接依赖入库账本，避免把整理这一层的概念塞进修复逻辑。
+var PathMoved func(oldPath, newPath string)
+
 func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 	// 目标路径、歌词联动与撞名判断全部来自 PlanRenameAction，规划与执行同源。
 	pl, err := PlanRenameAction(track, "rename_audio", issue)
@@ -434,7 +645,7 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 		return "", err
 	}
 	if core.Str(pl["status"]) == RenameSkip {
-		return "无需重命名", nil
+		return "", ErrNoChange
 	}
 	if core.Str(pl["status"]) == RenameConflict {
 		return "", errors.New(core.Str(pl["reason"]))
@@ -446,37 +657,59 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 	newLrc := core.Str(pl["new_lrc"])
 	moveLrc, _ := pl["move_lrc"].(bool)
 	adoptLrc, _ := pl["adopt_lrc"].(bool)
-	if !dryRun {
-		if err := os.Rename(p, dest); err != nil {
-			return "", err
-		}
-		if moveLrc {
-			if err := os.Rename(curLrc, newLrc); err != nil {
-				// 音频已经改名成功，歌词改名失败时必须回滚音频，否则 lrc_path 仍指向
-				// 已被移走的旧文件，曲目会一直显示缺歌词/原地打转。
-				if rbErr := os.Rename(dest, p); rbErr != nil {
-					return "", fmt.Errorf("歌词改名失败（%v），音频已改名且回滚失败（%v），请手动检查", err, rbErr)
-				}
-				return "", fmt.Errorf("歌词改名失败，已回滚音频：%v", err)
+	if dryRun {
+		return "音频重命名 → " + expected + renameSuffix(moveLrc, adoptLrc), nil
+	}
+	// 与 WriteAudioTagsWithCover 按旧路径加的锁同键：改名和写标签并发时，
+	// 对方不会在改名把旧文件名重新写回来，形成一份幽灵副本。
+	unlock := store.LockPath(p)
+	if err := os.Rename(p, dest); err != nil {
+		unlock()
+		return "", err
+	}
+	if moveLrc {
+		if err := os.Rename(curLrc, newLrc); err != nil {
+			// 音频已经改名成功，歌词改名失败时必须回滚音频，否则 lrc_path 仍指向
+			// 已被移走的旧文件，曲目会一直显示缺歌词/原地打转。
+			if rbErr := os.Rename(dest, p); rbErr != nil {
+				unlock()
+				return "", fmt.Errorf("歌词改名失败（%v），音频已改名且回滚失败（%v），请手动检查", err, rbErr)
 			}
+			unlock()
+			return "", fmt.Errorf("歌词改名失败，已回滚音频：%v", err)
 		}
-		if moveLrc || adoptLrc {
-			track["lrc_path"] = newLrc
-			track["lrc_name"] = filepath.Base(newLrc)
-			track["edited_at"] = time.Now().Unix()
-		}
-		track["prev_id"] = track["id"]
-		track["path"] = dest
-		track["name"] = filepath.Base(dest)
+	}
+	if moveLrc || adoptLrc {
+		track["lrc_path"] = newLrc
+		track["lrc_name"] = filepath.Base(newLrc)
 		track["edited_at"] = time.Now().Unix()
 	}
-	suffix := ""
-	if moveLrc {
-		suffix = "（歌词同步改名）"
-	} else if adoptLrc {
-		suffix = "（已改用同名歌词）"
+	oldID := core.Str(track["id"])
+	track["prev_id"] = oldID
+	track["path"] = dest
+	track["name"] = filepath.Base(dest)
+	// 曲目主键 = 路径哈希，必须一起换：只改 path 不改 id，下一次增量扫描会
+	// 按新路径生成新记录、把旧 id 当删除，人工标记/核对结论/歌词路径全部丢失；
+	// 与扫描并发时还会同一路径两条记录（重复展示、重复批量处理）。
+	track["id"] = scan.TrackID(dest)
+	track["edited_at"] = time.Now().Unix()
+	// 路径变了，任何按旧路径索引的记录（入库账本）都要跟着改，
+	// 否则撤销会指向一个已经不存在的文件。
+	if PathMoved != nil {
+		PathMoved(p, dest)
 	}
-	return "音频重命名 → " + expected + suffix, nil
+	unlock()
+	return "音频重命名 → " + expected + renameSuffix(moveLrc, adoptLrc), nil
+}
+
+func renameSuffix(moveLrc, adoptLrc bool) string {
+	if moveLrc {
+		return "（歌词同步改名）"
+	}
+	if adoptLrc {
+		return "（已改用同名歌词）"
+	}
+	return ""
 }
 
 func ActFixTags(track Obj, issue Obj, dryRun bool) (string, error) {

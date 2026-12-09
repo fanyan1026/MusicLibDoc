@@ -19,8 +19,8 @@ func TestRewriteMP3EmbedsAndReplacesCover(t *testing.T) {
 	if err := os.WriteFile(p, append(id3v23(nil), audio...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	jpeg := []byte{0xff, 0xd8, 0xff, 0x01, 0x02}
-	png := []byte{0x89, 'P', 'N', 'G', 0x01, 0x02, 0x03, 0x04, 0x05}
+	jpeg := testTinyJPEG(t)
+	png := testTinyPNG(t)
 	if err := media.RewriteMP3(p, map[string]string{"album": "Album"}, nil, false, jpeg); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestRewriteMP3KeepsTextFramesUnlessAskedToChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 只写封面：三个文本帧必须原样保留。
-	if err := media.RewriteMP3(p, nil, nil, false, []byte{0xff, 0xd8, 0xff, 0x01}); err != nil {
+	if err := media.RewriteMP3(p, nil, nil, false, testTinyJPEG(t)); err != nil {
 		t.Fatal(err)
 	}
 	info, err := media.ReadMP3(p)

@@ -19,6 +19,10 @@ func fileExt(p string) string { return strings.ToLower(filepath.Ext(p)) }
 // 本项目命名格式是「音轨号 - 歌名 - 歌手」，最后一段常是歌手名；直接取
 // 最后一段会把整张 Taylor Swift 的曲目 title 都写成「Taylor Swift」。
 // 若最后一段与标签歌手/目录推断歌手一致，就取它前面的部分当歌名。
+func TitleFromStem(stem, tagArtist, dirArtist string) string {
+	return titleFromStem(stem, tagArtist, dirArtist)
+}
+
 func titleFromStem(stem, tagArtist, dirArtist string) string {
 	clean := stripTrackPrefix(stem)
 	parts := strings.Split(clean, " - ")

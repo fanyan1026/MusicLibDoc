@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/trimapi"
 )
@@ -90,12 +92,42 @@ func sharedRootList() []string {
 	return append([]string(nil), clean...)
 }
 
+// canonAclPath 把路径归一化成可比较形式：Clean + 尽量解析软链 + Windows 小写。
+// 与 osCanRead 的语义保持一致——后者会跟随软链，比较时也必须先解析，
+// 否则形如 /share/../share2 或经软链的路径能绕过共享根前缀判定。
+func canonAclPath(path string) string {
+	p := filepath.Clean(path)
+	if rp, err := filepath.EvalSymlinks(p); err == nil {
+		p = rp
+	} else if rd, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		p = filepath.Join(rd, filepath.Base(p))
+	}
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+	}
+	return filepath.ToSlash(p)
+}
+
 // underSharedRoot 判断 path 是否落在某个共享授权目录内（含其自身）。
-// 路径统一切成正斜杠再比较，兼容 Windows 本地测试与 NAS 上的 Unix 路径。
+// 两边都做 canonAclPath 后再比较，避免 "root/../root/x" 这类写法绕过前缀判断。
+// aclForRequestPath 在 checkUserACL 的多条结果里找出请求路径对应的那一条。
+// 老网关可能不回 path 字段，这种情况下只有单条结果时才敢直接采用。
+func aclForRequestPath(path string, acls []trimapi.ACL) (trimapi.ACL, bool) {
+	for _, a := range acls {
+		if strings.TrimSpace(a.Path) != "" && core.AbsEqual(a.Path, path) {
+			return a, true
+		}
+	}
+	if len(acls) == 1 && strings.TrimSpace(acls[0].Path) == "" {
+		return acls[0], true
+	}
+	return trimapi.ACL{}, false
+}
+
 func underSharedRoot(path string, roots []string) bool {
-	p := filepath.ToSlash(path)
+	p := canonAclPath(path)
 	for _, root := range roots {
-		r := filepath.ToSlash(root)
+		r := canonAclPath(root)
 		if p == r || strings.HasPrefix(p, r+"/") {
 			return true
 		}
@@ -130,8 +162,18 @@ func aclAllows(r *http.Request, path string) bool {
 		return true
 	}
 	id, ok := gatewayIdentity(r)
-	if !ok || id.UserID == "" {
+	if !ok {
+		// 没有网关身份：本地直连/局域网端口登录，走应用自身身份。
+		if GatewayTrusted(r) {
+			// 但确实是网关转发的请求、身份头缺失或为空：无法核对，拒绝。
+			store.Logf("WARN", "网关请求缺少用户身份头，无法核对文件权限，已拒绝")
+			return false
+		}
 		return true
+	}
+	if id.UserID == "" {
+		store.Logf("WARN", "网关请求缺少用户 UID，无法核对文件权限，已拒绝（用户："+id.UserName+"）")
+		return false
 	}
 	// 飞牛管理员（含 gateway_admins 白名单）在 NAS 侧拥有完整文件权限。
 	// 早期实现把管理员也按普通用户查 checkUserACL，部分系统授权目录会返回
@@ -143,10 +185,15 @@ func aclAllows(r *http.Request, path string) bool {
 	}
 	uid, err := strconv.Atoi(strings.TrimSpace(id.UserID))
 	if err != nil || uid <= 0 {
-		return true
+		// 网关明确给了身份，但 UID 缺失/非法：无法校验就不能装作能校验。
+		store.Logf("WARN", "网关用户身份缺少合法 UID，无法核对文件权限，已拒绝（用户："+id.UserID+"）")
+		return false
 	}
 	if !trimAPIAvailable() {
-		return true
+		// 以前这里直接放行：只要进程本身能读，权限没校验也照给。
+		// 现在一律失败关闭，避免「ACL 查不了 = 谁都能读」。
+		store.Logf("WARN", "文件权限校验接口不可用，已拒绝本次读取")
+		return false
 	}
 
 	key := id.UserID + "|" + path
@@ -165,16 +212,30 @@ func aclAllows(r *http.Request, path string) bool {
 		if strings.Contains(msg, "401") {
 			msg += "（token 失效：升级/重装后请到应用中心停止再启动，以换取新 token）"
 		}
+		// 查询失败不能当成「有权限」：宁可让用户看到 403 并重试，
+		// 也不能让一个没校验过的用户把文件读走。
 		aclGate.Lock()
 		if now.Sub(aclGate.lastW) > time.Minute {
 			aclGate.lastW = now
-			store.Logf("WARN", "checkUserACL 调用失败，本次按 OS 权限放行："+msg)
+			store.Logf("WARN", "checkUserACL 调用失败，无法核对权限，已拒绝："+msg)
 		}
 		aclGate.Unlock()
-		return true
+		return false
 	}
 
-	allow := acls[0].Readable
+	entry, matched := aclForRequestPath(path, acls)
+	if !matched {
+		// 网关乱序或少返回条目时不能拿别的路径的结果凑数：按条目里的 path
+		// 精确匹配，匹配不上就按「校验失败」拒绝，绝不按 acls[0] 放行。
+		aclGate.Lock()
+		if now.Sub(aclGate.lastW) > time.Minute {
+			aclGate.lastW = now
+			store.Logf("WARN", "checkUserACL 返回条目与请求路径不对应，已拒绝："+path)
+		}
+		aclGate.Unlock()
+		return false
+	}
+	allow := entry.Readable
 	osFallback := false
 	if !allow {
 		// 「应用共享授权目录」由管理员授权给应用本身，不区分用户。飞牛的
@@ -200,10 +261,15 @@ func aclAllows(r *http.Request, path string) bool {
 	}
 	aclGate.m[key] = aclEntry{allow: allow, expires: now.Add(ttl)}
 	if osFallback {
-		aclGate.Unlock()
 		// 兜底放行不刷屏：每分钟最多一条，便于观察这种误判发生频率。
+		// lastW 的读写都在锁内完成，避免并发命中共享根时成为数据竞争。
+		logIt := false
 		if now.Sub(aclGate.lastW) > time.Minute {
 			aclGate.lastW = now
+			logIt = true
+		}
+		aclGate.Unlock()
+		if logIt {
 			store.Logf("INFO", "路径位于应用共享授权目录，checkUserACL 返回不可读但应用进程可实际读取，按官方应用做法放行（路径："+path+"）")
 		}
 		return allow
@@ -259,6 +325,22 @@ func errString(err error) string {
 		return "无结果"
 	}
 	return err.Error()
+}
+
+// TrackACLAllows 是逐用户 ACL 的曲目级入口：音频与随行歌词都必须对当前用户可读。
+// 歌词接口（/api/preview、/api/lrc/edit 等）曾只校验「路径在音乐库内」，
+// 被 /api/lyrics 拒绝的访客换个接口就能读到同一首歌词。
+func TrackACLAllows(r *http.Request, rec core.Obj) bool {
+	if rec == nil {
+		return false
+	}
+	if !aclAllows(r, core.Str(rec["path"])) {
+		return false
+	}
+	if p := core.Str(rec["lrc_path"]); p != "" && !aclAllows(r, p) {
+		return false
+	}
+	return true
 }
 
 // relocateAllowed 在试听路径自愈（库内旧路径失效、按文件名重新定位到新路径）后，

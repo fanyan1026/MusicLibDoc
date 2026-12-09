@@ -78,6 +78,11 @@
         <div class="menu-tabs" id="filterChips"></div>
         <div class="menu-body">
           <div class="tool-actions" id="toolActions"></div>
+          <div class="menu-settings" id="menuSettings">
+            <button class="mini extra" id="btnMenuLibrary" title="音乐目录、扫描、Cookie、通知等设置">目录与设置</button>
+            <button class="mini extra" id="btnMenuAppearance" title="切换液态玻璃外观">外观</button>
+            <button class="mini" id="btnMoreTools" aria-expanded="false">更多设置</button>
+          </div>
         </div>
       </div>
       <div class="main-search" id="mainSearch">
@@ -149,6 +154,7 @@
         <nav class="drawer-tabs" id="drawerTabs" aria-label="设置分类">
           <button class="drawer-tab active" data-dtab="library">乐库目录</button>
           <button class="drawer-tab" data-dtab="record">操作记录</button>
+          <button class="drawer-tab" data-dtab="intake">最近入库</button>
           <button class="drawer-tab" data-dtab="appearance">外观设置</button>
           <button class="drawer-tab" data-dtab="artists">歌手分组</button>
           <button class="drawer-tab" data-dtab="network">网络选项</button>
@@ -156,6 +162,7 @@
           <button class="drawer-tab" data-dtab="account">账号相关</button>
           <button class="drawer-tab" data-dtab="lyrics">歌词选项</button>
           <button class="drawer-tab" data-dtab="automation">自动刮削</button>
+          <button class="drawer-tab" data-dtab="paths">路径体检</button>
           <button class="drawer-tab" data-dtab="notify">通知设置</button>
           <button class="drawer-tab" data-dtab="about">关于</button>
         </nav>
@@ -183,6 +190,60 @@
                 <div id="cacheInfo" class="hint muted">正在读取…</div>
                 <div class="hint">试听 FLAC 时生成的去封面无损副本会存放在 <code>data/playcache</code>，不计入音乐库；删除后下次试听会按需重新生成，不会删除原始音乐、歌词或备份。</div>
               </div>
+              <div class="src-panel" style="margin-top:14px">
+                <div class="src-head">
+                  <span>自动整理</span>
+                  <span style="display:flex;gap:6px">
+                    <button class="mini" id="btnOrgPreview">预览整理</button>
+                    <button class="mini" id="btnOrgRun">开始整理</button>
+                  </span>
+                </div>
+                <label class="field"><span>待整理目录（绝对路径，把新歌丢进去）</span><input type="text" id="cfgOrgInbox" placeholder="/vol2/1000/影视库2/音乐/待整理"></label>
+                <label class="field"><span>目标音乐库目录</span><input type="text" id="cfgOrgRoot" placeholder="/vol2/1000/影视库2/音乐"></label>
+                <label class="field"><span>命名风格</span><select id="cfgOrgStyle"><option value="">自定义（见下方模板）</option></select></label>
+                <div class="src-head" style="margin-top:2px">
+                  <span class="hint" style="font-size:12.5px">不确定选哪个？直接按库里现有的样子反推</span>
+                  <button class="mini" id="btnOrgDetect">按现有库推断</button>
+                </div>
+                <div id="orgStyleBody" class="hint" style="font-size:12px"></div>
+                <label class="field"><span>命名模板（用 / 分层，最后一层是文件名）</span><input type="text" id="cfgOrgTemplate" placeholder="{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}"></label>
+                <label class="field"><span>同名冲突时</span><select id="cfgOrgOverwrite"><option value="quality">比音质：源更好才覆盖</option><option value="never">一律不覆盖</option><option value="always">一律覆盖</option></select></label>
+                <div class="checks" style="margin-top:8px">
+                  <label><input type="checkbox" id="cfgOrgDeleteSource" checked> 落位校验通过后删除源文件（记录可撤销）</label>
+                  <label><input type="checkbox" id="cfgOrgReuseAlbum" checked> 复用库里已有的同专辑目录（只差年份写法时不新建兄弟目录）</label>
+                </div>
+                <div class="src-panel" style="margin-top:12px">
+                  <div class="src-head">
+                    <span>分类层（地区 / 语种）</span>
+                    <button class="mini" id="btnRegionCheck">识别歌手地区</button>
+                  </div>
+                  <div class="hint">只在模板里有 <code>{分类}</code> 时起作用。判定顺序：库里已有该艺人的分类目录（最准，零网络）→ 标签里的流派/语种关键词 → 艺人名字形（汉字 / 假名 / 韩文 / 拉丁）→ 地区缓存。识别只在点按钮时联网查，平时的整理与刮削不会联网。</div>
+                  <label class="field"><span>分类规则（每行「目录 | 关键词，逗号分隔 | 字形」，后两段可省）</span><textarea id="cfgOrgCategories" rows="4" placeholder="华语 | mandopop,国语,华语 | han&#10;日韩 | jpop,kpop,k-rock | kana&#10;欧美 | pop,rock,欧美"></textarea></label>
+                  <label class="field"><span>国家码 → 分类目录（每行「CN 华语」，只用于库里没有的新艺人）</span><textarea id="cfgOrgRegionMap" rows="4" placeholder="CN 华语&#10;TW 华语&#10;JP 日韩&#10;KR 日韩"></textarea></label>
+                  <label class="field"><span>没映射到的国家码落到（可留空，留空就猜不出不落分类）</span><input type="text" id="cfgOrgRegionDefault" placeholder="欧美"></label>
+                  <label class="field"><span>细分层：地区下面再分「男歌手 / 女歌手 / 组合」（只影响库里没有的新艺人，已有目录不动）</span>
+                    <select id="cfgOrgSplitMode">
+                      <option value="auto">自动：跟着库里现有结构（平三层库保持平，已细分的分类才细分）</option>
+                      <option value="on">一直细分：新艺人都落成 华语/女歌手/…</option>
+                      <option value="off">关掉：不分这一层</option>
+                    </select></label>
+                  <label class="field"><span>男歌手目录</span><input type="text" id="cfgOrgSplitMale" placeholder="男歌手"></label>
+                  <label class="field"><span>女歌手目录</span><input type="text" id="cfgOrgSplitFemale" placeholder="女歌手"></label>
+                  <label class="field"><span>组合目录（乐团 / 乐队；留空表示不单列这一档）</span><input type="text" id="cfgOrgSplitGroup" placeholder="组合"></label>
+                  <div id="orgRegionBody" class="hint" style="font-size:12px;margin-top:6px"></div>
+                </div>
+                <div class="hint">「预览整理」只计算目标路径，不动任何文件。每行也可以逐条「入库」，目标路径当场可改（标签算得不对就按你给的路径走）；「开始整理」按整批规则跑，不覆盖任何已有文件。执行时会真正复制进库：先写半成品、校验可读，再提交；任何一个文件失败都不会在库里留下半个文件，源文件也只在校验通过后才删除。落位后的曲目，自动刮削只补歌词，不写标签、不改名——不管「刮削时写回标签」和「按标签重命名」怎么设，整理定下的路径都不会被冲掉。</div>
+                <div class="src-panel" style="margin-top:12px">
+                  <div class="src-head">
+                    <span>CUE 分割（整轨 + .cue）</span>
+                    <button class="mini" id="btnCueScan">扫描待整理目录</button>
+                  </div>
+                  <div class="hint">把「整轨 + .cue」切成逐轨 FLAC，输出到待整理目录下的专辑子目录（源整轨与 cue 不删，切完再点「预览整理」按标签入库；被 cue 指向的整轨会自动跳过，不会重复入库）。输出统一 FLAC：APE / WAV 无损转码，顺带写入曲名、歌手、曲号与同目录封面。</div>
+                  <div id="cueBody" class="hint" style="font-size:12px"></div>
+                </div>
+                <div id="orgPreviewBody" class="hint" style="margin-top:10px"></div>
+                <div id="orgRunBody" class="hint" style="margin-top:8px"></div>
+              </div>
             </section>
 
             <section class="drawer-panel" data-dpanel="record">
@@ -193,6 +254,47 @@
                   <button class="mini" id="btnAuditOpen">查看记录</button>
                 </div>
                 <div class="hint">记录操作时间、操作者、动作与结果；不保存 Cookie、密码或请求正文。审计文件位于 <code>data/audit.jsonl</code>，超过大小上限会自动轮换一份旧文件。</div>
+              </div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="intake">
+              <div class="settings-sec" style="margin-top:0;padding-top:0;border-top:0">最近入库</div>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>入库账本</span>
+                  <button class="mini" id="btnIntakeRefresh">刷新</button>
+                </div>
+                <div class="hint">从「待整理」整理进来的、以及直接投放进音乐库的文件都在这里。刮削进度直接从曲库现读；「撤销」只对还没处理完的记录开放，会把文件搬回原处并清掉新建的空目录。</div>
+                <label class="field" style="margin-top:8px"><span>筛选</span>
+                  <select id="intakeFilter">
+                    <option value="">全部</option>
+                    <option value="waiting">等扫描</option>
+                    <option value="manual">手动投放</option>
+                    <option value="reverted">已撤销</option>
+                  </select>
+                </label>
+                <div id="intakeBody" class="hint" style="font-size:12.5px;margin-top:8px">正在读取…</div>
+              </div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="paths">
+              <div class="settings-sec" style="margin-top:0;padding-top:0;border-top:0">路径体检</div>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>标签与磁盘位置比对</span>
+                  <button class="mini" id="btnPathCheck">立即体检</button>
+                </div>
+                <div class="hint">逐首读取文件标签，按当前命名模板重算「这首应该在哪」，再和磁盘上的实际位置比较。全程只读、不动文件。入库时算出的路径只是那一刻的结果：刮削写回标签、你在修复页改专辑，都会让目录名变旧，这里把差的地方列出来。</div>
+                <div class="hint" id="pathDriftMeta" style="font-size:12.5px;margin-top:8px">还没体检过。</div>
+                <div id="pathDriftBody" style="margin-top:8px"></div>
+              </div>
+              <div class="src-panel" style="margin-top:12px">
+                <div class="src-head">
+                  <span>重建曲库（搬过库之后）</span>
+                  <button class="mini" id="btnRebuild">重建</button>
+                </div>
+                <div class="hint">手动把专辑目录搬走或改名之后点这里：清空入库账本、作废旧体检结果，然后全量扫描并重做体检。曲目 id 由路径生成，搬过的曲目会当成新曲目，手动标记（已处理 / 纯音乐 / 不是双语）和歌词锁定需要重新核对。</div>
+                <div class="hint" id="rebuildMeta" style="font-size:12.5px;margin-top:8px"></div>
               </div>
             </section>
 
@@ -323,7 +425,7 @@
                   <span>新密码（留空则不改；至少 8 位）</span>
                   <input type="password" id="cfgPwd" placeholder="不修改就留空" autocomplete="new-password">
                 </label>
-                <div class="hint">忘记密码时，清空 config.json 里的 <code>access_token_hash</code>，再重新设置。登录连续失败 5 次会锁 10 分钟（同一 IP）。</div>
+                <div class="hint">修改账号或密码后，请点右上角「保存登录信息」；底部「保存设置」只保存其它配置，不会修改登录信息。忘记密码时，清空 config.json 里的 <code>access_token_hash</code>，再重新设置。登录连续失败 5 次会锁 10 分钟（同一 IP）。</div>
               </div>
               <div class="src-panel">
                 <div class="src-head">
@@ -371,6 +473,7 @@
               <div class="checks">
                 <label class="switch-inline" title="只检查、不落盘：修复与写入内嵌都只出结果不写文件；取消勾选才会真正改写（都有备份）"><input type="checkbox" id="dryRun"> 仅预检不写入</label>
                 <label class="switch-inline" title="刮削元数据（专辑/演唱者标签、内嵌封面）时是否把结果写回音频文件；默认关闭，保持存量行为；开启后全自动/批量刮削会真正改写音频"><input type="checkbox" id="cfgTagWrite"> 刮削时写入音频标签 / 封面</label>
+                <label class="switch-inline" title="歌词核对时，把标记为纯音乐的曲目直接判为「无需核对」；关闭后仍会尝试核对（适合录音室版被误标纯音乐的情况）"><input type="checkbox" id="cfgVerifySkipInstr"> 核对时跳过纯音乐</label>
                                 <div class="hint">备份统一整份复制：每份备份都是独立文件，改原文件不会影响备份，也不挑文件系统。代价是占双份空间、备份时多一次磁盘写。</div>
                 <label class="switch-inline" title="扫描时并发读取音频标签的线程数；机械盘建议 2，SSD/缓存盘可 4-8。默认 4"><input type="number" id="cfgScanWorkers" min="1" max="8" step="1" class="sel-mini"> 扫描并发</label>
                 <label class="switch-inline" title="扫描时跳过以点号开头的隐藏文件/目录；默认开启。关闭后隐藏曲目也会被纳入曲库"><input type="checkbox" id="cfgSkipHidden"> 跳过隐藏文件</label>

@@ -10,6 +10,7 @@ package match
 import (
 	"fmt"
 	"sort"
+	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -41,6 +42,9 @@ type PickResult struct {
 	Quality Quality
 	Score   float64
 	How     string // album_perfect / direct / direct_lowcov / search / album_perfect_lowcov / slot_fallback
+	// Err 只在「平台直取时网络/风控失败」这类可重试错误上非空；此时 Text 为空，
+	// 调用方应把它算作失败而不是「平台没有歌词」。
+	Err error
 }
 
 func noopLog(string, string) {}
@@ -54,6 +58,79 @@ func AlbumTracks(albumID string) []Obj {
 		}
 	}
 	return out
+}
+
+// albumCalc 是一张专辑在一次任务内的共享计算结果：本地曲目、槽位表、
+// 是否「完美对上」。下载/重下歌词时每首曲目都会问一次 SlotForTrack +
+// AlbumPerfect，以前每次都把整库记录深拷贝一遍、再对整张专辑重跑
+// TrackSlotMap，6000 首的库是 O(N²)。这里按键缓存，同一专辑只算一次。
+type albumCalc struct {
+	meta    Obj
+	tracks  []Obj
+	slotMap map[string]Obj
+	perfect bool
+}
+
+var (
+	albumCalcMu  sync.Mutex
+	albumCalcGen uint64
+	albumCalcMap = map[string]*albumCalc{}
+)
+
+// AlbumCalcCacheReset 手动清空专辑计算缓存（曲库被外部整体替换时用）。
+func AlbumCalcCacheReset() {
+	albumCalcMu.Lock()
+	albumCalcMap = map[string]*albumCalc{}
+	albumCalcGen = 0
+	albumCalcMu.Unlock()
+}
+
+// albumCalcFor 取（或首次计算）某专辑的共享结果。键含专辑 id、平台版本
+// id/source 与曲库版本号：写库（保存歌词会改 lyric_path）后版本号变化，
+// 缓存自然失效，不会拿到旧曲目。
+func albumCalcFor(albumID string, albumMeta Obj) *albumCalc {
+	if albumID == "" {
+		return nil
+	}
+	m := core.CopyObj(AlbumMetaFor(albumMeta, albumID))
+	key := albumID + "\x00" + core.Str(m["id"]) + "\x00" + core.Str(m["source"])
+	for _, x := range []string{"songs", "songs_meta"} {
+		key += "\x00" + fmt.Sprint(len(core.AsList(m[x])))
+	}
+	gen := store.DataVersion()
+	albumCalcMu.Lock()
+	if albumCalcGen != gen {
+		albumCalcMap = map[string]*albumCalc{}
+		albumCalcGen = gen
+	}
+	if c, ok := albumCalcMap[key]; ok {
+		albumCalcMu.Unlock()
+		return c
+	}
+	albumCalcMu.Unlock()
+
+	if len(core.AsList(m["songs_meta"])) == 0 && core.Str(m["id"]) != "" && core.Str(m["source"]) != "" && AlbumSongsMeta != nil {
+		if songs := AlbumSongsMeta(store.LoadConfig(), core.Str(m["source"]), core.Str(m["id"])); len(songs) > 0 {
+			m["songs_meta"] = songs
+		}
+	}
+	var tracks []Obj
+	if TrackList != nil {
+		// 测试/上游未注入回调时按「没有本地曲目」处理，不能在这里 panic。
+		tracks = AlbumTracks(albumID)
+	}
+	c := &albumCalc{meta: m, tracks: tracks}
+	if len(core.AsList(m["songs_meta"])) > 0 && TrackSlotMap != nil {
+		c.slotMap, _ = TrackSlotMap(c.tracks, m)
+	}
+	if len(core.AsList(m["songs"])) > 0 && len(core.AsList(m["songs_meta"])) > 0 && metaTrusted(m) &&
+		len(c.tracks) > 0 && len(c.tracks) == len(core.AsList(m["songs"])) {
+		c.perfect = len(c.slotMap) == len(c.tracks)
+	}
+	albumCalcMu.Lock()
+	albumCalcMap[key] = c
+	albumCalcMu.Unlock()
+	return c
 }
 
 func AlbumMetaFor(albumMeta Obj, albumID string) Obj {
@@ -81,21 +158,11 @@ func SlotForTrack(track Obj, albumMeta Obj) Obj {
 	if aid == "" {
 		return nil
 	}
-	m := core.CopyObj(AlbumMetaFor(albumMeta, aid))
-	if !metaTrusted(m) {
+	c := albumCalcFor(aid, albumMeta)
+	if c == nil || !metaTrusted(c.meta) || len(core.AsList(c.meta["songs_meta"])) == 0 {
 		return nil
 	}
-	if len(core.AsList(m["songs_meta"])) == 0 && core.Str(m["id"]) != "" && core.Str(m["source"]) != "" {
-		if meta := AlbumSongsMeta(store.LoadConfig(), core.Str(m["source"]), core.Str(m["id"])); len(meta) > 0 {
-			m["songs_meta"] = meta
-		}
-	}
-	if len(core.AsList(m["songs_meta"])) == 0 {
-		return nil
-	}
-	tracks := AlbumTracks(aid)
-	smap, _ := TrackSlotMap(tracks, m)
-	return smap[core.Str(track["id"])]
+	return c.slotMap[core.Str(track["id"])]
 }
 
 // AlbumPerfect 专辑版本与本地曲目一一对上（数量相同、每首都定位到平台单曲）。
@@ -104,16 +171,8 @@ func AlbumPerfect(track Obj, albumMeta Obj) bool {
 	if aid == "" {
 		return false
 	}
-	m := AlbumMetaFor(albumMeta, aid)
-	if len(core.AsList(m["songs"])) == 0 || len(core.AsList(m["songs_meta"])) == 0 || !metaTrusted(m) {
-		return false
-	}
-	tracks := AlbumTracks(aid)
-	if len(tracks) == 0 || len(tracks) != len(core.AsList(m["songs"])) {
-		return false
-	}
-	smap, _ := TrackSlotMap(tracks, m)
-	return len(smap) == len(tracks)
+	c := albumCalcFor(aid, albumMeta)
+	return c != nil && c.perfect
 }
 
 func pickLog(logf func(string, string)) func(string, string) {
@@ -149,8 +208,13 @@ func PickLyric(track Obj, cfg Obj, slot Obj, albumMeta Obj,
 		}
 		direct := Candidate{Source: src, ID: core.Str(slot["song_id"]), Title: core.Str(slot["title"]),
 			Duration: core.NumOr(slot["duration"], 0)}
-		dtext := provider.EnsureLyric(cfg, &direct)
+		dtext, derr := provider.EnsureLyricEx(cfg, &direct)
 		if dtext == "" {
+			if derr != nil {
+				emit("warn", fmt.Sprintf("平台取歌词失败（网络/风控，可重试）：%s → 第 %s 首《%s》：%v",
+					core.Str(track["name"]), core.Str(slot["no"]), core.Str(slot["title"]), derr))
+				return &PickResult{Cand: direct, How: "direct_error", Err: derr}
+			}
 			emit("warn", fmt.Sprintf("平台曲目表指向的单曲没有取到歌词，按规则不按歌名换源：%s → 第 %s 首《%s》",
 				core.Str(track["name"]), core.Str(slot["no"]), core.Str(slot["title"])))
 			return nil
@@ -172,6 +236,13 @@ func PickLyric(track Obj, cfg Obj, slot Obj, albumMeta Obj,
 			emit("info", fmt.Sprintf("按平台曲目表直取：%s → 第 %s 首《%s》（%d 行，覆盖 %.0f%%）",
 				core.Str(track["name"]), core.Str(slot["no"]), core.Str(slot["title"]), q.Lines, q.Coverage*100))
 			return &PickResult{Cand: direct, Text: dtext, Quality: q, Score: 95, How: "direct"}
+		}
+		if q.Sync && q.Duration > 0 && q.Last > q.Duration+60 {
+			// 末行远超本地音频：这是串烧/错版本的典型特征，不能当「覆盖偏低」
+			// 保留下来——那种情况覆盖率反而最高，最容易被误判成合格。
+			emit("warn", fmt.Sprintf("平台槽位歌词末行 %.0fs 远超本地音频 %.0fs，按规则不采用：%s → 第 %s 首《%s》",
+				q.Last, q.Duration, core.Str(track["name"]), core.Str(slot["no"]), core.Str(slot["title"])))
+			return nil
 		}
 		if q.Sync {
 			// 有平台 id 就信这份歌词。覆盖偏低也不搜歌名换源，只标记待确认。

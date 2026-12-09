@@ -20,8 +20,9 @@ const InstrumentalLrc = "[ti:%s]\n[ar:%s]\n[al:%s]\n[by:乐库医生]\n[00:00.00
 
 // 以下回调由 main 在启动时注入：扫描包不反向依赖 cmd/musiclibdoc 的实现。
 var (
-	// Logf 写入运行日志。
-	Logf func(level, msg string)
+	// Logf 写入运行日志。默认空实现：单测直接调用扫描逻辑时不会因为没注入
+	// 回调而空指针 panic；main 启动时再替换成真实日志。
+	Logf = func(level, msg string) {}
 	// CloneObj 深拷贝曲目记录。
 	CloneObj func(src Obj) Obj
 	// ManualOf 读取曲目上的人工标记。

@@ -3,10 +3,12 @@ package httpapi
 // HTTP 服务：静态页面 + JSON API。与前端 app.js 的接口契约保持一致。
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -44,6 +46,13 @@ func albumDirInside(ad, dir string) bool {
 // selectTagEditTargets 从曲库全集中挑出本次要写标签的曲目：
 // 若 idSet 非空，只保留 id 命中的曲目（右侧勾选集合）；无论是否指定 id，
 // 每首仍必须落在 dir（含子目录）内，防止伪造/残留 id 越过目录边界写别的文件夹。
+// tagEditCoverIntent 判断这次批量改标签是否需要动封面。
+// 实写时必须真的有封面字节（cover），绝不凭 has_cover 意图写空封面；
+// 预检（dry_run）允许只传 has_cover，省掉 12MB 图的 base64 往返。
+func tagEditCoverIntent(body core.Obj, cover []byte, dryRun bool) bool {
+	return len(cover) > 0 || (dryRun && core.Truthy(body["has_cover"]))
+}
+
 func selectTagEditTargets(all []core.Obj, dirNorm string, idSet map[string]bool) []core.Obj {
 	var targets []core.Obj
 	for _, t := range all {
@@ -349,6 +358,9 @@ func pickRelocated(hits []string, albumDir string) string {
 // firstSetupMu 保护首次设置的原子性（无密码时接受第一个请求，后续请求拒绝）。
 var firstSetupMu sync.Mutex
 
+// errFirstSetupDone 用于在 UpdateConfig 的 mutate 里中止保存（已经设过密码）。
+var errFirstSetupDone = errors.New("first setup already done")
+
 // currentListenPort 从 DataDir()/port 文件读当前监听端口（fnOS 部署层配置）。
 // 文件不存在或内容非法时返回 8899（与 fnOS main 启动脚本一致）。
 func currentListenPort() int {
@@ -620,6 +632,101 @@ func libraryForViewer(lib core.Obj) core.Obj {
 	return cp
 }
 
+// viewerSkeleton 同时做「只读访客脱敏」和「骨架剥离曲目」，一次复制完成。
+// 以前先 libraryForViewer 复制整份曲库（每张专辑都复制一遍），再 Skeleton
+// 又逐张专辑复制一遍，大库首屏要多付一整轮对象分配。
+func viewerSkeleton(lib core.Obj) core.Obj {
+	if lib == nil {
+		return nil
+	}
+	out := core.CopyObj(lib)
+	skel := func(a core.Obj) core.Obj {
+		c := core.CopyObj(a)
+		delete(c, "dir")
+		delete(c, "path")
+		delete(c, "tracks")
+		return c
+	}
+	byID := map[string]core.Obj{}
+	switch list := lib["albums"].(type) {
+	case []core.Obj:
+		sk := make([]core.Obj, 0, len(list))
+		for _, a := range list {
+			c := skel(a)
+			sk = append(sk, c)
+			byID[core.Str(a["id"])] = c
+		}
+		out["albums"] = sk
+	case []interface{}:
+		sk := make([]interface{}, 0, len(list))
+		for _, it := range list {
+			if a, ok := it.(core.Obj); ok {
+				c := skel(a)
+				sk = append(sk, c)
+				byID[core.Str(a["id"])] = c
+				continue
+			}
+			sk = append(sk, it)
+		}
+		out["albums"] = sk
+	}
+	subAlbums := func(v interface{}) interface{} {
+		switch list := v.(type) {
+		case []core.Obj:
+			res := make([]core.Obj, 0, len(list))
+			for _, al := range list {
+				if c, ok := byID[core.Str(al["id"])]; ok {
+					res = append(res, c)
+					continue
+				}
+				res = append(res, skel(al))
+			}
+			return res
+		case []interface{}:
+			res := make([]interface{}, 0, len(list))
+			for _, it := range list {
+				if al, ok := it.(core.Obj); ok {
+					if c, hit := byID[core.Str(al["id"])]; hit {
+						res = append(res, c)
+						continue
+					}
+					res = append(res, skel(al))
+					continue
+				}
+				res = append(res, it)
+			}
+			return res
+		}
+		return v
+	}
+	switch artists := lib["artists"].(type) {
+	case []core.Obj:
+		as := make([]core.Obj, 0, len(artists))
+		for _, ar := range artists {
+			c := core.CopyObj(ar)
+			c["albums"] = subAlbums(ar["albums"])
+			as = append(as, c)
+		}
+		out["artists"] = as
+	case []interface{}:
+		as := make([]interface{}, 0, len(artists))
+		for _, it := range artists {
+			if ar, ok := it.(core.Obj); ok {
+				c := core.CopyObj(ar)
+				c["albums"] = subAlbums(ar["albums"])
+				as = append(as, c)
+				continue
+			}
+			as = append(as, it)
+		}
+		out["artists"] = as
+	}
+	if v, ok := lib["orphans"]; ok {
+		out["orphans"] = viewerOrphans(v)
+	}
+	return out
+}
+
 func Handler(assets fs.FS) http.Handler {
 	mux := http.NewServeMux()
 
@@ -686,6 +793,11 @@ func Handler(assets fs.FS) http.Handler {
 			WriteErr(w, 400, err.Error())
 			return
 		}
+		// 这条路由绕过 RequireAuth，不经过统一写操作审计中间件；恢复配置属于
+		// 敏感操作，成功时必须自己补一条，否则账本里看不到谁在什么时候恢复过。
+		if err := store.AppendAudit("恢复损坏配置", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
+			Logf("WARN", "操作审计写入失败："+err.Error())
+		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "restored_from": restored})
 	})
 
@@ -710,8 +822,9 @@ func Handler(assets fs.FS) http.Handler {
 			WriteErr(w, http.StatusBadRequest, msg)
 			return
 		}
-		// 账号+IP 与独立 IP 两层计数：攻击者不断更换账号也不能绕过来源限流。
-		ip := ClientIP(r)
+		// 账号+IP 与独立来源两层计数：攻击者不断更换账号也不能绕过来源限流。
+		// 网关下来源取网关用户 ID，避免全站共用一个桶被一键锁死。
+		ip := LoginPeerKey(r)
 		key := ip + "|" + strings.ToLower(user)
 		if wait, locked := LoginPeerLocked(ip); locked {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
@@ -755,39 +868,44 @@ func Handler(assets fs.FS) http.Handler {
 			if wantUser == "" {
 				wantUser = "admin"
 			}
-			// 原子写入：锁内重读配置、确认还没密码、写入账号密码。
-			firstSetupMu.Lock()
-			cfg2 := store.LoadConfig()
-			if _, has2 := store.AuthOf(cfg2); has2 {
-				firstSetupMu.Unlock()
-				WriteErr(w, 409, "已完成首次设置，请直接登录")
-				return
-			}
-			cfg2["username"] = wantUser
-			cfg2["must_change_password"] = false
-			store.SetPassword(cfg2, pass)
-			// 可选：音乐目录
+			// 可选：音乐目录（先解析，真正写入放在 cfgMu 锁内）
+			var dirs []interface{}
 			if v, ok := body["music_dirs"]; ok {
-				var dirs []interface{}
 				for _, p := range core.ParseStringList(v) {
 					p = strings.TrimSpace(p)
 					if p != "" && store.ValidMusicDir(p) {
 						dirs = append(dirs, filepath.Clean(p))
 					}
 				}
+			}
+			// 原子写入：走 store.UpdateConfig 的 cfgMu，与并发的 /api/config 保存
+			// 序列化，避免两边各自读旧快照后互相覆盖。
+			firstSetupMu.Lock()
+			err := store.UpdateConfig(func(cfg2 core.Obj) error {
+				if _, has2 := store.AuthOf(cfg2); has2 {
+					return errFirstSetupDone
+				}
+				cfg2["username"] = wantUser
+				cfg2["must_change_password"] = false
+				store.SetPassword(cfg2, pass)
 				if len(dirs) > 0 {
 					cfg2["music_dirs"] = dirs
 				}
+				return nil
+			})
+			firstSetupMu.Unlock()
+			if errors.Is(err, errFirstSetupDone) {
+				WriteErr(w, 409, "已完成首次设置，请直接登录")
+				return
 			}
-			if err := store.SaveConfig(cfg2); err != nil {
-				firstSetupMu.Unlock()
+			if err != nil {
 				WriteErr(w, 500, "保存配置失败："+err.Error())
 				return
 			}
 			// 设置码是一次性的：落盘成功后再删除，避免保存失败把主人锁在门外。
 			store.RemoveSetupCodeFile()
 			store.RemoveInitialPasswordFile()
-			firstSetupMu.Unlock()
+			// 锁已在 UpdateConfig 返回后释放，这里不能再 Unlock（会 fatal）。
 			// 可选：监听端口（写到 port 文件，重启后生效）
 			if v, ok := body["listen_port"]; ok {
 				port := int(core.NumOr(v, 0))
@@ -923,10 +1041,26 @@ func Handler(assets fs.FS) http.Handler {
 			// 初始密码一经修改就作废，不再保留明文文件。
 			store.RemoveInitialPasswordFile()
 		}
-		if !mustChange {
+		credsChanged := pass != "" || user != curUser
+		if credsChanged {
+			// 旧密码/初始密码换来的会话必须全部失效，否则改密只是一句提示。
 			sessMu.Lock()
 			sessions = map[string]session{}
 			sessMu.Unlock()
+		}
+		// 首次强制改密是「改完直接进主界面」的流程：给这次请求补一张新会话，
+		// 免得用户刚改完就被自己的清空逻辑踢回登录页。网关模式靠请求头鉴权，
+		// 不签发 Cookie（Path=/ 的令牌会泄露给同主机其它应用）。
+		if credsChanged && mustChange {
+			isGateway, _ := r.Context().Value(gatewayCtxKey{}).(bool)
+			if !isGateway {
+				tok := NewSessionToken()
+				now := time.Now()
+				sessMu.Lock()
+				sessions[tok] = session{User: user, Expire: now.Add(SessionMaxAge), LastSeen: now}
+				sessMu.Unlock()
+				setCookie(w, r, "ld_sess", tok, int(SessionMaxAge.Seconds()))
+			}
 		}
 		msg := "已保存，请用新账号密码重新登录"
 		if mustChange {
@@ -960,7 +1094,14 @@ func Handler(assets fs.FS) http.Handler {
 			// 允许保留，否则用户连 SMTP / 企业微信通知设置都改不了。离线目录
 			// 会在扫描阶段由 BadRoots 拦截，不会导致半份扫描覆盖整库。
 			oldDirs := map[string]bool{}
-			for _, p := range core.ParseStringList(store.LoadConfig()["music_dirs"]) {
+			curDirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
+			// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
+			// 这里兜一层：已有目录的情况下不允许提交空列表。
+			if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {
+				WriteErr(w, 400, "音乐目录不能为空（当前配置里有 "+fmt.Sprint(len(curDirs))+" 个目录）")
+				return
+			}
+			for _, p := range curDirs {
 				oldDirs[filepath.Clean(strings.TrimSpace(p))] = true
 			}
 			for _, p := range core.ParseStringList(v) {
@@ -1030,10 +1171,8 @@ func Handler(assets fs.FS) http.Handler {
 	}))
 
 	mux.HandleFunc("/api/status", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		var stats core.Obj
-		store.DbRead(func(db core.Obj) {
-			stats = ComputeStats(db)
-		})
+		// 统计随曲库版本缓存：轮询时不再每次都在 dbRead 读锁里跑完整遍历。
+		stats := StatsSnapshot()
 		running, queued := jobs.Default.List()
 		last := jobs.Default.LastDoneSnapshot()
 		// 不再把整份 config 塞进状态接口：里面有 access_token_hash、第三方 Cookie。
@@ -1042,11 +1181,68 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/library", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		lib := scan.LibraryCache.Get()
+		viewer := GatewayViewer(r)
+		// skeleton=1：剥掉每张专辑的曲目明细，只下发「有哪些专辑」。
+		// 页面首屏只用到专辑本身（名字/歌手/封面/统计），曲目等打开专辑时
+		// 再用 /api/library/album?id= 单独拉。不带这个参数时保持原样，
+		// 导出、第三方这类需要整份数据的调用方不受影响。
+		skel := r.URL.Query().Get("skeleton") == "1"
+		switch {
+		case skel && viewer:
+			// 骨架 + 只读访客合并处理：一次复制同时脱敏与剥离曲目。
+			lib = viewerSkeleton(lib)
+		case skel:
+			lib = scan.Skeleton(lib)
+		case viewer:
+			lib = libraryForViewer(lib)
+		}
+		WriteJSONCacheable(w, r, 200, lib, weakETag("library", scan.LibraryCache.Revision(), boolMark(viewer), boolMark(skel), etagUser(r)))
+	}))
+
+	// 单张专辑：骨架版曲库里没有曲目，前端打开专辑时按 id 补这一张。
+	// 从完整视图里取，不重算，保证和列表里的统计口径一致。
+	mux.HandleFunc("/api/library/album", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		if id == "" {
+			WriteErr(w, 400, "缺少 id")
+			return
+		}
+		lib := scan.LibraryCache.Get()
 		if GatewayViewer(r) {
 			lib = libraryForViewer(lib)
 		}
-		WriteJSON(w, 200, lib)
+		al := scan.AlbumByID(lib, id)
+		if al == nil {
+			WriteErr(w, 404, "专辑不存在")
+			return
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "album": al})
 	}))
+
+	// 自动整理预览：只算路径，不碰文件（P1）。
+	// 放在 /api/tracks 之前注册，和曲库读接口归在一起。
+	mux.HandleFunc("/api/organize/preview", RequireAuth(handleOrganizePreview))
+	// 执行整理与入库账本。执行是任务化的，前端拿 job_id 看进度；
+	// 账本只读，撤销是唯一的写操作。
+	mux.HandleFunc("/api/organize/run", RequireAuth(handleOrganizeRun))
+	mux.HandleFunc("/api/organize/one", RequireAuth(handleOrganizeOne))
+	mux.HandleFunc("/api/organize/style", RequireAuth(handleOrganizeStyle))
+	// 路径体检与重排：体检只读，重排是人工确认后的单条搬移。
+	mux.HandleFunc("/api/paths/check", RequireAuth(handlePathCheckRun))
+	mux.HandleFunc("/api/paths/drift", RequireAuth(handlePathDrift))
+	mux.HandleFunc("/api/paths/relayout", RequireAuth(handlePathRelayout))
+	// CUE 分割：整轨 + .cue → 分轨，落在待整理目录里等入库。
+	mux.HandleFunc("/api/cue/list", RequireAuth(handleCueList))
+	mux.HandleFunc("/api/cue/split", RequireAuth(handleCueSplit))
+	mux.HandleFunc("/api/cue/tag", RequireAuth(handleCueTag))
+	mux.HandleFunc("/api/artist-regions", RequireAuth(handleRegions))
+	mux.HandleFunc("/api/artist-regions/check", RequireAuth(handleRegionCheck))
+	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(handleRegionForget))
+	// 重建：库结构整体变过（手动把专辑搬走/改名）之后，一次把派生数据全部重来。
+	mux.HandleFunc("/api/rebuild", RequireAuth(handleRebuild))
+	mux.HandleFunc("/api/intake/recent", RequireAuth(handleIntakeRecent))
+	mux.HandleFunc("/api/intake/revert", RequireAuth(handleIntakeRevert))
+	mux.HandleFunc("/api/intake/forget", RequireAuth(handleIntakeForget))
 
 	mux.HandleFunc("/api/tracks", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		tracks := jobs.TrackList()
@@ -1058,7 +1254,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			out = append(out, t)
 		}
-		WriteJSON(w, 200, core.Obj{"tracks": out})
+		WriteJSONCacheable(w, r, 200, core.Obj{"tracks": out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
 	}))
 
 	mux.HandleFunc("/api/track", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1233,6 +1429,10 @@ func Handler(assets fs.FS) http.Handler {
 			WriteJSON(w, 200, jobs.AutoScrapeSnapshot())
 			return
 		case http.MethodPost:
+			// 触发扫描是写操作：必须是 POST 且管理员（GET 只读状态，不受此限制）。
+			if !RequireWrite(w, r) {
+				return
+			}
 			// 继续走下面的触发逻辑。
 		default:
 			w.Header().Set("Allow", "GET, POST")
@@ -1402,6 +1602,10 @@ func Handler(assets fs.FS) http.Handler {
 			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
 			return
 		}
+		if !TrackACLAllows(r, rec) {
+			WriteErr(w, 403, "当前用户无权访问该曲目")
+			return
+		}
 		text, enc, needs := "", "", false
 		if p := core.Str(rec["lrc_path"]); p != "" {
 			if raw, err := os.ReadFile(p); err == nil { // #nosec G304 G703 -- 上面已用 TrackLrcPathOK 校验路径在授权音乐目录内
@@ -1422,6 +1626,10 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		if !jobs.TrackLrcPathOK(rec) {
 			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			return
+		}
+		if !TrackACLAllows(r, rec) {
+			WriteErr(w, 403, "当前用户无权访问该曲目")
 			return
 		}
 		path := core.Str(rec["lrc_path"])
@@ -1651,7 +1859,7 @@ func Handler(assets fs.FS) http.Handler {
 					return nil
 				}
 				switch strings.ToLower(filepath.Ext(p)) {
-				case ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".wav", ".ape", ".wma", ".dsf", ".dff", ".mp4", ".m4b":
+				case ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".oga", ".wav", ".ape", ".wma", ".asf", ".dsf", ".dff", ".mp4", ".m4b":
 					k := strings.ToLower(core.ToSimplified(info.Name()))
 					idx[k] = append(idx[k], p)
 				}
@@ -1998,26 +2206,25 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/cover", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		albumID := r.URL.Query().Get("album")
-		lib := scan.LibraryCache.Get()
-		// 缓存为空 / builder 未注入时 albums 可能是 nil，直接断言会 panic。
-		albums, _ := lib["albums"].([]core.Obj)
-		for _, al := range albums {
-			if core.Str(al["id"]) == albumID {
-				if !aclAllows(r, core.Str(al["dir"])) {
-					WriteErr(w, 403, "当前用户无权访问该专辑")
-					return
-				}
-				single, _ := al["single"].(bool)
-				if cover := scan.FindCover(core.Str(al["dir"]), !single); cover != "" {
-					media.ServeCover(w, r, cover)
-					return
-				}
-				// 目录里找不到封面，兜底从音频文件内嵌封面读取。
-				if cover := scan.CoverEmbeddedForAlbum(al); cover != "" {
-					media.ServeCover(w, r, cover)
-					return
-				}
-			}
+		// 只按 album id 查 tracks 索引取目录，不再为一张封面构建整份曲库视图：
+		// 缓存 Reset 后浏览器并发拉几十张封面，以前每个请求都会全量重建一次视图。
+		dir, single, ok := scan.AlbumCoverLocator(albumID)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if !aclAllows(r, dir) {
+			WriteErr(w, 403, "当前用户无权访问该专辑")
+			return
+		}
+		if cover := scan.FindCover(dir, !single); cover != "" {
+			media.ServeCover(w, r, cover)
+			return
+		}
+		// 目录里找不到封面，兜底从音频文件内嵌封面读取。
+		if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" {
+			media.ServeCover(w, r, cover)
+			return
 		}
 		http.NotFound(w, r)
 	}))
@@ -2113,16 +2320,29 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		out := core.Obj{"sources": src}
 		if r.URL.Query().Get("probe") == "1" {
-			sample := core.Obj{"netease": 0, "qq": 0, "qq_lyric": false}
+			// 同步接口里串行打多个平台，最坏要几分钟：飞牛网关/反代早超时了，
+			// 用户拿到的是 504 错误页而不是 JSON。这里给整次探测一个总超时，
+			// 用 WithCtx 把 ctx 挂到 provider 层，超时即中断在途请求。
+			probeCtx, cancelProbe := context.WithTimeout(r.Context(), 45*time.Second)
+			defer cancelProbe()
+			pcfg, done := provider.WithCtx(cfg, probeCtx)
+			defer done()
+			sample := core.Obj{"netease": 0, "qq": 0, "qq_lyric": false, "timeout": false}
 			probeTrack := core.Obj{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
-			if c := provider.SearchNetease(cfg, probeTrack, 8); len(c) > 0 {
+			if c := provider.SearchNetease(pcfg, probeTrack, 8); len(c) > 0 {
 				sample["netease"] = len(c)
 			}
-			if c := provider.SearchQQ(cfg, probeTrack, 8); len(c) > 0 {
-				sample["qq"] = len(c)
-				if lyric := provider.QqLyric(cfg, c[0].ID); strings.TrimSpace(lyric) != "" {
-					sample["qq_lyric"] = true
+			if probeCtx.Err() == nil {
+				if c := provider.SearchQQ(pcfg, probeTrack, 8); len(c) > 0 {
+					sample["qq"] = len(c)
+					if lyric := provider.QqLyric(pcfg, c[0].ID); strings.TrimSpace(lyric) != "" {
+						sample["qq_lyric"] = true
+					}
 				}
+			}
+			if probeCtx.Err() != nil {
+				sample["timeout"] = true
+				out["probe_note"] = "探测超时（45 秒），部分平台状态可能没取到，可稍后重试"
 			}
 			out["sample"] = sample
 		}
@@ -2714,6 +2934,8 @@ func Handler(assets fs.FS) http.Handler {
 	// 因此同名多版本/被并到一张卡的专辑也能按各自文件夹分别写。
 	// ids 是右侧勾选集合：给了就只写这些曲目，且每首仍必须落在 dir（含子目录）内，
 	// 防止伪造 id 越过目录边界写别的文件夹；不给 ids 才兼容旧调用按整目录写。
+	// 批量改标签时是否「要动封面」：实写必须拿到真实字节；预检允许只传意图位。
+	// 抽成包级函数便于单测（预检传 12MB base64 只为拿回“将会写入”不值当）。
 	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		// 可能携带封面 data URL（12MB 原图 base64 后约 16MB），放宽请求体限额。
 		body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
@@ -2762,7 +2984,11 @@ func Handler(assets fs.FS) http.Handler {
 				idSet[id] = true
 			}
 		}
-		if albumName == "" && albumArtist == "" && artist == "" && len(cover) == 0 {
+		dryRun := core.Truthy(body["dry_run"])
+		// 预检只需要「会改封面」这个事实：前端不带 12MB 图的 base64（省请求体和解码），
+		// 用 has_cover 表达意图；实写时仍然必须有真实字节，绝不允许只凭意图写空封面。
+		coverIntent := tagEditCoverIntent(body, cover, dryRun)
+		if albumName == "" && albumArtist == "" && artist == "" && !coverIntent {
 			WriteErr(w, 400, "专辑名、专辑艺人、演唱者、封面至少提供一个")
 			return
 		}
@@ -2770,7 +2996,6 @@ func Handler(assets fs.FS) http.Handler {
 			WriteErr(w, 400, "专辑名/专辑艺人/演唱者过长")
 			return
 		}
-		dryRun := core.Truthy(body["dry_run"])
 		dirNorm := filepath.Clean(dir)
 		// 只认曲库里真实存在的目录，杜绝传任意路径写盘；传了 ids 时再按勾选集合过滤。
 		targets := selectTagEditTargets(jobs.TrackList(), dirNorm, idSet)
@@ -2800,7 +3025,8 @@ func Handler(assets fs.FS) http.Handler {
 				updates["artist"] = artist
 			}
 			// 没有文本改动也没有封面时跳过；只有封面时仍逐首写内嵌封面。
-			if len(updates) == 0 && len(cover) == 0 {
+			// 预检时 coverIntent 里可能只有 has_cover 意图（没有真实字节），也要如实计入。
+			if len(updates) == 0 && !coverIntent {
 				continue
 			}
 			// 不可写/无路径的曲目在 dry-run 也要计入 failed：预检的职责就是
