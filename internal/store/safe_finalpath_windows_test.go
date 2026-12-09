@@ -5,8 +5,8 @@ package store
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -38,7 +38,16 @@ func TestTrimExtendedPrefix(t *testing.T) {
 	}
 }
 
-// samePath 在 Windows 上按大小写不敏感比较；GetFinalPathName 可能规范化盘符大小写。
+// samePath 用文件身份比较，不直接比字符串：Windows 的 GetFinalPathName 会
+// 把 8.3 短名（RUNNER~1）展开成长名（runneradmin），两者其实是同一目录。
 func samePath(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(ai, bi)
 }
