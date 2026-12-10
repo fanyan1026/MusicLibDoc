@@ -404,11 +404,18 @@ func ServeCover(w http.ResponseWriter, r *http.Request, src string) bool {
 		// 这里再 ServeFile 一次只会得到 404。
 		return false
 	}
-	// 专辑目录原图先确认存在：文件在 FindCover 之后被删时直接返回 false，
-	// 让调用方继续走 cover_hash / 内嵌封面，而不是先写一个 404 再无法回退。
-	if st, err := os.Stat(src); err != nil || st.Size() == 0 {
+	// 专辑目录原图用「先打开再发送」：Stat 之后、ServeFile 之前文件被删时，
+	// ServeFile 会写出 404 却仍返回 true，调用方无法回退到 cover_hash。
+	// 打开成功后 fd 仍然有效（POSIX 删除不影响已打开的句柄），能真正发送出内容。
+	f, err := os.Open(src) // #nosec G304 -- src 来自扫描结果的封面路径
+	if err != nil {
 		return false
 	}
-	http.ServeFile(w, r, src)
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() || st.Size() == 0 {
+		return false
+	}
+	http.ServeContent(w, r, filepath.Base(src), st.ModTime(), f)
 	return true
 }

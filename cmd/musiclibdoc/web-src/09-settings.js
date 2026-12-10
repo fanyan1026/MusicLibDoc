@@ -552,6 +552,10 @@ function setDrawerOpen(open) {
     // drawerOpen=false 过滤掉；这里补一次，让进行中的体检继续轮询。
     // 只有当前停在「目录设置」页才需要请求，避免打开别的标签也多一次调用。
     if (cacheSectionVisible()) loadDirProbe();
+    // 同理：封面缓存按钮的「任务进行中」轮询也要求 drawerOpen=true，
+    // 首次打开时那次 loadCacheInfo 不会起轮询，这里必须重新拉一次，
+    // 否则有扫描/下载在跑时按钮会一直卡在禁用态，直到切标签或重开抽屉。
+    if (cacheSectionVisible()) loadCacheInfo();
   } else if (!open && wasOpen) {
     document.body.style.top = "";
     window.scrollTo(0, drawerScrollY);

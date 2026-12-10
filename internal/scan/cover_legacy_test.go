@@ -300,3 +300,31 @@ func TestFlushEmbeddedCoverPathWritesOnlyRequested(t *testing.T) {
 		t.Fatal("空路径应返回 false")
 	}
 }
+
+// 复用「已存在但 mtime 较旧」的封面时必须刷新成最近写入：单曲复检落盘后要等
+// 调用方 SaveTrackBatch 才写库，这中间文件没有被曲库引用，而封面 GC 只保护
+// 最近写入的文件，force GC 恰好跑到就会把它当无引用缓存删掉。
+func TestFlushEmbeddedCoverPathRefreshesStaleMtime(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+
+	data := []byte("stale-cover")
+	path := embeddedCoverPath(data)
+	if err := media.WriteCoverFileAtomic(path, data); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if !FlushEmbeddedCoverPath(path) {
+		t.Fatal("已存在的封面应可用")
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(st.ModTime()) > time.Minute {
+		t.Fatalf("旧封面的 mtime 应被刷新成当前时间，实际 %v", st.ModTime())
+	}
+}

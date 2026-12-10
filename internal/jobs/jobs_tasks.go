@@ -537,6 +537,10 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			j.SetSummary(core.Obj{
 				"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
 				"empty_roots": emptyRoots,
+				// 空扫描最常见的原因就是整根不可读，跳过清单必须一起给出来，
+				// 否则前端没有「下载完整清单」入口，刚存下的诊断反而不可达。
+				"skipped_count": len(res.SkippedDirs), "skipped_dirs": capSkippedDirs(res.SkippedDirs),
+				"skipped_dirs_total": len(res.SkippedDirs),
 			})
 			j.SetStage("完成", "未发现音频文件 · 曲库未改动")
 			releaseSlot()
@@ -1762,6 +1766,9 @@ func StartAuto(req core.Obj, title string) *Job {
 				j.SetSummary(core.Obj{
 					"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
 					"empty_roots": emptyRoots,
+					// 与手动扫描一致：跳过目录清单要有数量与可下载入口。
+					"skipped_count": len(res.SkippedDirs), "skipped_dirs": capSkippedDirs(res.SkippedDirs),
+					"skipped_dirs_total": len(res.SkippedDirs),
 				})
 				j.SetStage("完成", "未发现音频文件 · 曲库未改动")
 				// 先释放槽位再置 done（与 StartScan 一致）：前端看到 done 立刻

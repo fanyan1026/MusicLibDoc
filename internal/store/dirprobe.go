@@ -100,8 +100,13 @@ func CheckDirAccess(dir string, needWrite bool) error {
 	}
 	name := f.Name()
 	_ = f.Close() // 只读探测句柄，关闭失败不影响探测结果
-	// 删除失败只留日志级痕迹：前缀固定，便于人工/启动清理识别。
-	if err := os.Remove(name); err != nil {
+	// 删除失败不能一律当成功：飞牛的 ACL 可能允许「新建」但不允许「删除/改名」，
+	// 这时体检说「可写」，实际封面落盘、整理改名照样失败，用户会以为权限已修好。
+	// EBUSY 之类（杀毒/索引临时占用）不改变权限结论，只记日志。
+	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrPermission) || isReadOnlyFS(err) || isPermissionText(err) {
+			return err
+		}
 		Logf("WARN", "写权限探测临时文件删除失败（可手工清理）: "+name+" "+err.Error())
 	}
 	return nil

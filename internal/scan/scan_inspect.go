@@ -158,13 +158,15 @@ func FlushEmbeddedCovers() (failed int, failedPaths map[string]bool) {
 // FlushEmbeddedCoverPath 只落盘单曲暂存里的指定封面，返回该路径是否可用。
 // 单曲复检必须用它而不是整表 FlushEmbeddedCovers：整表 flush 会把并发请求
 // 刚登记、还没写库的封面一起消费掉，其中一个失败就再也拿不到自己的字节。
-// 这里不 pin：pin 必须由「写库的人」在写库后释放，否则会永久泄漏。落盘到
-// 写库之间的 GC 窗口由 SaveTrackBatch 统一在写库前 pin、写库后释放。
+// 这里不 pin：pin 必须由「写库的人」在写库后释放，否则调用方提前返回就永久泄漏。
+// 落盘到写库之间的 GC 窗口改为「刷新 mtime」来覆盖：封面 GC 只保护最近写入的
+// 文件，复用一份旧文件时可能正好落在删除窗口里，写库后曲库就会指向失效路径。
 func FlushEmbeddedCoverPath(path string) bool {
 	if path == "" {
 		return false
 	}
 	if st, err := os.Stat(path); err == nil && st.Size() > 0 {
+		refreshCoverFreshness(path, st)
 		return true
 	}
 	v, ok := EmbeddedCoverWork.LoadAndDelete(path)
@@ -179,11 +181,25 @@ func FlushEmbeddedCoverPath(path string) bool {
 		store.Logf("WARN", "封面落盘失败（"+path+"）："+store.DescribeFSAccessError(err, filepath.Dir(path), true))
 		return false
 	}
-	if st, err := os.Stat(path); err != nil || st.Size() == 0 {
+	st, err := os.Stat(path)
+	if err != nil || st.Size() == 0 {
 		return false
 	}
+	refreshCoverFreshness(path, st)
 	coverExists.Store(path, struct{}{})
 	return true
+}
+
+// refreshCoverFreshness 把「已存在但 mtime 较旧」的封面刷新成当前时间，让封面 GC
+// 的最近写入保护覆盖「落盘 → 写库」这段窗口。已经足够新的不碰，避免在 NAS 上
+// 无谓唤醒机械盘；刷新失败不阻塞流程（GC 最多提前删掉，写库后下次复检会重建）。
+func refreshCoverFreshness(path string, st os.FileInfo) {
+	const freshWindow = 2 * time.Minute
+	if st == nil || time.Since(st.ModTime()) < freshWindow {
+		return
+	}
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
 }
 
 // flushEmbeddedCoverWork 单 goroutine 批量落盘内嵌封面。pin 非空时，复用或
