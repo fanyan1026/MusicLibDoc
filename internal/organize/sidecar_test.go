@@ -3,11 +3,24 @@ package organize
 // 随行文件（同名 .lrc / 专辑封面）单测：认文件、算目标、跟着落位、跟着撤回。
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// 发布时目标已存在，提示必须说清「没覆盖、源文件还在」，不能说成目录不可写。
+func TestSidecarCopyNoteExplainsLateTarget(tt *testing.T) {
+	err := &os.LinkError{Op: "link", Old: "a", New: "b", Err: fs.ErrExist}
+	note := sidecarCopyNote("封面没复制过去", err, "src.jpg", "dst.jpg")
+	if !strings.Contains(note, "未覆盖") || !strings.Contains(note, "源文件保留") {
+		tt.Fatalf("目标已存在时的提示不正确：%s", note)
+	}
+	if strings.Contains(note, "写") {
+		tt.Fatalf("目标已存在不应被说成目录写入问题：%s", note)
+	}
+}
 
 func TestSidecarsFor(tt *testing.T) {
 	dir := tt.TempDir()

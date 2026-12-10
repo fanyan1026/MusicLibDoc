@@ -95,6 +95,23 @@ func TestCanonicalRootsKeepsFileRootAsBadRoot(t *testing.T) {
 	}
 }
 
+// 被 exclude_dirs 排除后单独配置的子根指向的是另一批文件，不是软链别名；
+// 否则它下面的旧记录会被错误地映射到父根下同名的另一个文件上。
+func TestSameFileAliasesIgnoresConfiguredChild(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "skipme")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Obj{
+		"music_dirs":   []interface{}{root, child},
+		"exclude_dirs": []interface{}{"skipme"},
+	}
+	if got := sameFileAliases(cfg, root); len(got) != 0 {
+		t.Fatalf("普通子根不是软链别名，得到 %v", got)
+	}
+}
+
 func TestAliasRootsMapsConfiguredAliasSubpath(t *testing.T) {
 	base := t.TempDir()
 	realRoot := filepath.Join(base, "pool", "music")

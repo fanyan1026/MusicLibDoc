@@ -345,6 +345,10 @@ func sidecarCopyNote(action string, err error, src, dst string) string {
 	if errors.Is(err, fs.ErrNotExist) {
 		return action + "（源文件不存在，可能已被移动或删除）：" + src
 	}
+	if errors.Is(err, fs.ErrExist) {
+		// 目标是在「检查不存在」之后、发布之前才出现的：没有覆盖它，源文件也还在。
+		return action + "（复制期间目标位置出现了同名文件，未覆盖，源文件保留）：" + dst
+	}
 	var se *srcReadError
 	if errors.As(err, &se) {
 		return action + "（源文件不可读）：" + store.DescribeFSAccessError(se.err, filepath.Dir(src), false)

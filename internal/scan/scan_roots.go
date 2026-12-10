@@ -175,6 +175,29 @@ func scanCoversChild(cfg Obj, parent, child string) bool {
 	return true
 }
 
+// sameFileAliases 返回 root 在配置里的其它逻辑别名：与 root 解析到同一个真实
+// 目录、相对子路径也一致的配置根。例如 root=/pool/music/album、/link→/pool/music
+// 时，别名是 /link/album。别名和 root 指向同一批文件，用来迁移旧库里的记录。
+//
+// 被 exclude_dirs/隐藏目录排除后单独配置的子根不是别名（指向的是别的文件），
+// 不在这里返回。
+func sameFileAliases(cfg Obj, root string) []string {
+	clean := filepath.Clean(root)
+	real, err := store.ResolveWalkRoot(clean)
+	if err != nil || real == "" {
+		return nil
+	}
+	var out []string
+	for _, c := range configuredScanRoots(cfg) {
+		alias, ok := mapToConfiguredRoot(real, []scanRoot{c})
+		if !ok || alias == clean {
+			continue
+		}
+		out = append(out, alias)
+	}
+	return out
+}
+
 func rootIsDir(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
@@ -185,32 +208,30 @@ func rootIsDir(p string) bool {
 //   - 多个候选时选最外层（真实路径最短），父根优先覆盖子根；
 //   - 同层多个别名时选配置顺序里的第一个。
 func mapToConfiguredRoot(real string, configured []scanRoot) (string, bool) {
-	best := -1
-	for i, c := range configured {
+	best, found := scanRoot{}, false
+	for _, c := range configured {
 		if !pathContains(c.real, real) {
 			continue
 		}
-		if best < 0 {
-			best = i
-			continue
+		if found {
+			bd, cd := pathDepth(best.real), pathDepth(c.real)
+			if !(cd < bd || (cd == bd && len(c.real) < len(best.real))) {
+				continue
+			}
 		}
-		bd, cd := pathDepth(configured[best].real), pathDepth(c.real)
-		if cd < bd || (cd == bd && len(c.real) < len(configured[best].real)) {
-			best = i
-		}
+		best, found = c, true
 	}
-	if best < 0 {
+	if !found {
 		return "", false
 	}
-	c := configured[best]
-	rel, err := filepath.Rel(c.real, real)
+	rel, err := filepath.Rel(best.real, real)
 	if err != nil || rel == "." {
-		return c.logical, true
+		return best.logical, true
 	}
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return "", false
 	}
-	return filepath.Join(c.logical, rel), true
+	return filepath.Join(best.logical, rel), true
 }
 
 func pathContains(parent, child string) bool {

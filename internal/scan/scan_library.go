@@ -95,6 +95,75 @@ func UnderSkipped(path string, skipped []string) bool {
 	return false
 }
 
+// legacyTrack 是旧库里按软链别名路径保存的一条记录。
+type legacyTrack struct {
+	rec Obj
+	id  string
+}
+
+// legacyAliasTracks 找出旧库里按软链别名路径记录、主路径下还没有自己记录的曲目，
+// 按主路径的曲目 ID 建索引。曲目 ID 由路径生成，同一个文件换了逻辑路径就是新 ID；
+// 不做这层映射，旧记录上的人工标记、核对结论会随别名记录一起被删掉。
+//
+// 只认「配置里的软链别名 + 相同相对子路径」：别名在扫描时解析到同一个真实目录，
+// 映射前后的路径指向同一个文件，所以不需要再逐首比对文件。
+func legacyAliasTracks(cfg Obj, roots []string, prevTracks map[string]interface{}) map[string]legacyTrack {
+	var out map[string]legacyTrack
+	for _, root := range roots {
+		for _, alias := range sameFileAliases(cfg, root) {
+			for key, tv := range prevTracks {
+				t, ok := tv.(Obj)
+				if !ok || t == nil {
+					continue
+				}
+				p := filepath.Clean(core.Str(t["path"]))
+				if !pathContains(alias, p) {
+					continue
+				}
+				rel, err := filepath.Rel(alias, p)
+				if err != nil {
+					continue
+				}
+				id := TrackID(filepath.Join(root, rel))
+				// 主路径已经有自己的记录时不迁移：两条记录并存说明主路径记录
+				// 才是当前有效的那条，别名记录按重复数据处理。
+				if _, has := prevTracks[id]; has {
+					continue
+				}
+				if out == nil {
+					out = map[string]legacyTrack{}
+				}
+				if _, dup := out[id]; dup {
+					continue
+				}
+				out[id] = legacyTrack{rec: t, id: key}
+			}
+		}
+	}
+	return out
+}
+
+// aliasStateKeys 是随曲目保存、不依赖路径的状态：人工标记、核对结论、
+// 自动刮削基线。与 jobs 里扫描合并时保留的字段保持同一范围（不含 prev_id，
+// 它是改名流程专用的字段）。
+var aliasStateKeys = []string{
+	"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
+	"notbilingual", "verify", "compare", "lyric_review", "fixed_actions",
+	"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at",
+}
+
+// inheritAliasState 把别名旧记录上的状态补到新记录里；新记录已经有的不覆盖。
+func inheritAliasState(rec, legacy Obj) {
+	for _, k := range aliasStateKeys {
+		if _, has := rec[k]; has {
+			continue
+		}
+		if v, ok := legacy[k]; ok {
+			rec[k] = v
+		}
+	}
+}
+
 // remapPaths 把真实目录下的路径换回配置里的逻辑根前缀。
 func remapPaths(paths []string, realRoot, logicalRoot string) []string {
 	out := make([]string, 0, len(paths))
@@ -217,6 +286,10 @@ type ScanResult struct {
 	// SkippedDirs 是遍历中因权限/IO 读不了而被跳过的子目录（或文件）。
 	// 这些路径下的旧记录在本次结果里「恰好不存在」，调用方绝不能据此删记录。
 	SkippedDirs []string
+	// AliasCarried 记录本次从旧别名路径迁移过来的曲目：键是主路径的新曲目 ID，
+	// 值是旧库里软链别名路径下的旧 ID。它们不是新入库的文件，入库账本等
+	// 「按新增统计」的逻辑要排除这些 ID。
+	AliasCarried map[string]string
 	// coverSession 只在延迟提交模式随结果交给调用方；曲库写入结束后必须 Release。
 	coverSession *embeddedCoverSession
 }
@@ -421,6 +494,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		progress(0, total, fmt.Sprintf("已发现 %d 个音频 / %d 个歌词", total, len(allLrc)))
 	}
 	prevTracks := store.DbTracks(prev)
+	legacy := legacyAliasTracks(cfg, roots, prevTracks)
 	covers := newEmbeddedCoverSession()
 
 	// 子目录不可访问：直接跳过，逐条把路径和原因写进日志，让用户自己看到
@@ -433,9 +507,10 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	}
 
 	type job struct {
-		idx  int
-		path string
-		rec  Obj
+		idx       int
+		path      string
+		rec       Obj
+		aliasFrom string
 	}
 	jobsCh := make(chan job, 4)
 	// 复用本次扫描已经读进来的 cfg，别为拿 worker 数再整份读一次配置。
@@ -454,8 +529,17 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	results := make(chan job, workers*2)
 	var wg sync.WaitGroup
 	wg.Add(workers)
-	processScanJob := func(j job) (rec Obj) {
-		old, _ := prevTracks[TrackID(j.path)].(Obj)
+	processScanJob := func(j job) (rec Obj, aliasFrom string) {
+		id := TrackID(j.path)
+		old, _ := prevTracks[id].(Obj)
+		if old == nil {
+			// 旧库可能把同一个文件记在软链别名路径下。扫描统一到主路径后 ID 变了，
+			// 必须把别名旧记录当作这首歌的旧记录，否则人工标记、核对结论会随
+			// 别名记录一起被删掉。复用判定要求路径相同，所以这里不会被误复用。
+			if lg, ok := legacy[id]; ok {
+				old, aliasFrom = lg.rec, lg.id
+			}
+		}
 		// 一个曲目坏掉不能带走整个扫描进程：InspectTrack 之后的
 		// applyManual / 旧记录合并同样可能 panic，必须整段兜住。
 		defer func() {
@@ -466,6 +550,9 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 					// 避免全库扫描把一首畸形文件从曲库里静默抹掉。
 					rec = core.CloneObj(old)
 					rec["path"] = j.path
+					if aliasFrom != "" {
+						rec["id"] = id
+					}
 					dropInvalidCoverRef(rec)
 					return
 				}
@@ -484,7 +571,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			if oldSig, ok := old["sig"]; ok && SameSig(oldSig, sig) {
 				rec := core.CloneObj(old)
 				rec["reused"] = true
-				return rec
+				return rec, aliasFrom
 			}
 		}
 		// 按文件大小申请全局内存预算：M4A / WAV / APE 仍可能整文件读入，
@@ -492,12 +579,12 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		weight := budget.acquire(estimatedReadBytes(j.path))
 		if weight == 0 {
 			// 预算已关闭：扫描被取消了，排在后面的曲目不再读盘。
-			return nil
+			return nil, ""
 		}
 		defer budget.release(weight)
 		rec = inspectTrackWithCovers(j.path, lp, cfg, covers)
 		if rec == nil {
-			return nil
+			return nil, ""
 		}
 		if AudioReadFailed(rec) && old != nil {
 			// 全库扫描遇到暂时读不了的文件时，inspect 只能给出文件名/目录名兜底值。
@@ -535,13 +622,20 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			}
 		}
 		ApplyManual(rec, ManualOf(old), ManualOf(rec))
-		return rec
+		if aliasFrom != "" {
+			// 记录必须改用主路径的 ID，否则写库时仍落在旧别名 ID 上，下次扫描
+			// 找不到对应记录，人工字段还是会丢。上面按旧记录合并只覆盖了
+			// 核对结论和 manual，其余随曲目保存的状态在这里补齐。
+			rec["id"] = id
+			inheritAliasState(rec, old)
+		}
+		return rec, aliasFrom
 	}
 	for w := 0; w < workers; w++ {
 		go func() {
 			defer wg.Done()
 			for j := range jobsCh {
-				j.rec = processScanJob(j)
+				j.rec, j.aliasFrom = processScanJob(j)
 				results <- j
 			}
 		}()
@@ -567,11 +661,15 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		close(jobsCh)
 	}()
 	tracks := make([]Obj, 0, total)
+	aliasCarried := map[string]string{}
 	count := 0
 	for j := range results {
 		count++
 		if j.rec != nil {
 			tracks = append(tracks, j.rec)
+			if j.aliasFrom != "" {
+				aliasCarried[core.Str(j.rec["id"])] = j.aliasFrom
+			}
 		}
 		if progress != nil {
 			progress(count, total, filepath.Base(j.path))
@@ -672,7 +770,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	for _, sk := range allSkipped {
 		skippedPaths = append(skippedPaths, sk.path)
 	}
-	res := ScanResult{Tracks: tracks, Orphans: orphans, BadRoots: badRoots, Stopped: stopped, SkippedDirs: skippedPaths, Stats: Obj{
+	res := ScanResult{Tracks: tracks, Orphans: orphans, BadRoots: badRoots, Stopped: stopped, SkippedDirs: skippedPaths, AliasCarried: aliasCarried, Stats: Obj{
 		"audio": len(allAudio), "lrc": len(allLrc), "paired": paired, "missing": missing,
 		"bad": bad, "warn": warn, "orphan_lrc": len(orphans), "reused": reused,
 		"checked": checked, "instrumental": instN, "removed": 0, "full": full,

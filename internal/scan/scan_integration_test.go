@@ -196,6 +196,52 @@ func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
 	}
 }
 
+// 旧库把曲目记在软链别名路径下时，扫描改用主路径的新 ID；人工标记、核对
+// 结论和刮削基线必须跟着迁过去，不能随别名旧记录一起丢掉。
+func TestScanCarriesLegacyAliasRecordState(t *testing.T) {
+	wireScanHooks(t)
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "pool", "music")
+	audio := filepath.Join(realRoot, "01.flac")
+	writeFile(t, audio, "")
+	link := filepath.Join(base, "music-link")
+	if err := os.Symlink(realRoot, link); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	cfg := Obj{"music_dirs": []interface{}{realRoot, link}}
+	oldID := TrackID(filepath.Join(link, "01.flac"))
+	old := Obj{
+		"id":        oldID,
+		"path":      filepath.Join(link, "01.flac"),
+		"verify":    Obj{"status": "ok"},
+		"perfect":   true,
+		"edited_at": 123,
+		"auto_try":  2,
+	}
+	prev := Obj{"tracks": Obj{oldID: old}}
+	res := ScanLibraryIn(cfg, prev, true, []string{realRoot}, nil, nil)
+	if len(res.Tracks) != 1 {
+		t.Fatalf("应只有一条记录，实际 %d", len(res.Tracks))
+	}
+	got := res.Tracks[0]
+	newID := TrackID(audio)
+	if core.Str(got["id"]) != newID || filepath.Clean(core.Str(got["path"])) != filepath.Clean(audio) {
+		t.Fatalf("记录应改用主路径及其 ID：id=%s path=%s", core.Str(got["id"]), core.Str(got["path"]))
+	}
+	if b, _ := got["perfect"].(bool); !b {
+		t.Fatal("人工标记 perfect 没有迁移到新记录")
+	}
+	if core.NumOr(got["edited_at"], 0) != 123 || core.NumOr(got["auto_try"], 0) != 2 {
+		t.Fatalf("编辑时间/刮削计数没有迁移：%v / %v", got["edited_at"], got["auto_try"])
+	}
+	if v, _ := got["verify"].(Obj); v == nil || core.Str(v["status"]) != "ok" {
+		t.Fatalf("核对结论没有迁移到新记录：%v", got["verify"])
+	}
+	if res.AliasCarried[newID] != oldID {
+		t.Fatalf("应登记别名迁移 %s -> %s，实际 %v", oldID, newID, res.AliasCarried)
+	}
+}
+
 func TestScanLibraryDedupesSymlinkAliasRoot(t *testing.T) {
 	wireScanHooks(t)
 	base := t.TempDir()

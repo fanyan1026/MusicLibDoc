@@ -179,13 +179,16 @@ func StartWatchScan(dirs []string) *Job {
 		// 这里只认「本次新增」——曲目 id 由路径生成，移动会表现为一增一删，
 		// 所以新增判定足以覆盖「用户投放」和「整理落位」两种情况。
 		// 已经由整理任务记过 placed 的，改成 scanned；其余记为手动投放。
-		recordIntakeOnScan(prevTracks, tmap)
+		recordIntakeOnScan(prevTracks, tmap, res.AliasCarried)
 		j.Tick(len(tmap), "完成")
 		j.SetStage("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(tmap), len(removeIDs)))
 		// 增量扫描的跳过目录以前完全不可见：只参与删除保护，不进日志和 summary。
 		// 这里与手动扫描一致地给出数量与前 200 条，完整清单走 /api/scan/skipped。
 		if len(res.SkippedDirs) > 0 {
 			j.Logf("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(res.SkippedDirs)))
+		}
+		if len(res.AliasCarried) > 0 {
+			j.Logf("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(res.AliasCarried)))
 		}
 		SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
 		j.SetSummary(core.Obj{
@@ -208,13 +211,17 @@ func StartWatchScan(dirs []string) *Job {
 //
 // 分工：整理任务负责记「谁从待整理目录搬来的」（placed），扫描只负责
 // 把「文件确实已经在库里」这件事补上（scanned）。同一条记录不会被记两遍。
-func recordIntakeOnScan(prevTracks core.Obj, tmap map[string]core.Obj) {
+// carried 是本次从旧别名路径迁移过来的曲目 ID：文件早就在库里，不算新增。
+func recordIntakeOnScan(prevTracks core.Obj, tmap map[string]core.Obj, carried map[string]string) {
 	led, err := intake.Default()
 	if err != nil {
 		return
 	}
 	for id, t := range tmap {
 		if _, had := prevTracks[id]; had {
+			continue
+		}
+		if _, moved := carried[id]; moved {
 			continue
 		}
 		p := core.Str(t["path"])

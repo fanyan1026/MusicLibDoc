@@ -599,6 +599,9 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		for _, t := range res.Tracks {
 			tmap[core.Str(t["id"])] = t
 		}
+		if len(res.AliasCarried) > 0 {
+			j.Logf("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(res.AliasCarried)))
+		}
 		// 空扫描保护必须排在下面所有 PreserveSkippedRecords 之前，并且按「本次
 		// 真实扫到的曲目数」判断：保留逻辑会把旧记录复制回 tmap，用 len(tmap)
 		// 判断会被旧记录掩盖，全库 0 首时保护就失效了（页面显示 0 首、曲库其实

@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // 同一真实目录配置了 direct 与软链两个逻辑根时，watch 事件无论从哪个
@@ -30,8 +32,31 @@ func TestNormalizeWatchRootsUsesConfiguredAlias(t *testing.T) {
 	}
 }
 
-// 扫描根收敛到主根后，删除判定还必须覆盖旧库里的别名子路径，否则
-// 升级前按软链路径写入的曲目不会被增量清掉，和新主根记录重复。
+// 从旧别名路径迁移过来的曲目文件早就在库里，不能被入库账本记成一次新的手动投放。
+func TestRecordIntakeOnScanSkipsAliasCarried(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+
+	moved := filepath.Clean("/music/moved/01.flac")
+	fresh := filepath.Clean("/music/fresh/01.flac")
+	tmap := map[string]core.Obj{
+		"moved": core.Obj{"id": "moved", "path": moved},
+		"fresh": core.Obj{"id": "fresh", "path": fresh},
+	}
+	recordIntakeOnScan(core.Obj{}, tmap, map[string]string{"moved": "old-id"})
+
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	if _, ok := led.FindByDst(moved); ok {
+		t.Fatal("别名迁移的曲目不应记成新的入库记录")
+	}
+	if _, ok := led.FindByDst(fresh); !ok {
+		t.Fatal("真正新增的曲目仍要登记入库")
+	}
+}
+
 func TestWatchRemovalRootsCoverLegacyAliasSubpath(t *testing.T) {
 	base := t.TempDir()
 	realRoot := filepath.Join(base, "pool", "music")
