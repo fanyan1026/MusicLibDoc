@@ -16,7 +16,7 @@ func walkWithBlocked(blocked map[string]bool) func(string, filepath.WalkFunc) er
 			if err != nil {
 				return fn(p, info, err)
 			}
-			if info.IsDir() && blocked[filepath.Clean(p)] {
+			if info.IsDir() && blockedDir(blocked, p) {
 				r := fn(p, info, errors.New("open "+p+": permission denied"))
 				if r != nil {
 					return r
@@ -26,6 +26,25 @@ func walkWithBlocked(blocked map[string]bool) func(string, filepath.WalkFunc) er
 			return fn(p, info, nil)
 		})
 	}
+}
+
+// blockedDir 判断目录是否在屏蔽名单里。Windows 的 TEMP 可能是 8.3 短名
+// （RUNNER~1），而扫描拿到的是解析后的长名，字符串比不上时按文件身份比较。
+func blockedDir(blocked map[string]bool, p string) bool {
+	if blocked[filepath.Clean(p)] {
+		return true
+	}
+	pi, err := os.Stat(p)
+	if err != nil {
+		return false
+	}
+	for b := range blocked {
+		bi, err := os.Stat(b)
+		if err == nil && os.SameFile(pi, bi) {
+			return true
+		}
+	}
+	return false
 }
 
 // 隐藏目录无条件跳过：即使 skip_hidden=false 也不进入、不报错。
@@ -148,10 +167,17 @@ func TestScanSubdirDeniedNeverBlocksAndLogsPath(t *testing.T) {
 	if len(res.Tracks) != 1 {
 		t.Fatalf("其余曲目应照常扫描，期望 1 首，实际 %d", len(res.Tracks))
 	}
+	// 日志里写的是扫描实际走过的路径：Windows 上短名会展开成长名，两种写法都算命中。
+	blockedForms := []string{filepath.Clean(blocked)}
+	if long, err := filepath.EvalSymlinks(blocked); err == nil {
+		blockedForms = append(blockedForms, long)
+	}
 	logged := false
 	for _, line := range logs {
-		if strings.Contains(line, filepath.Clean(blocked)) {
-			logged = true
+		for _, form := range blockedForms {
+			if strings.Contains(line, form) {
+				logged = true
+			}
 		}
 	}
 	if !logged {

@@ -62,6 +62,9 @@ func TestWatchSymlinkRootSubscribesRealTreeAndMapsBack(t *testing.T) {
 	if real == logical {
 		t.Fatal("软链根应解析成真实路径")
 	}
+	// 后续一律用解析结果拼路径：Windows 的 TEMP 可能是 8.3 短名（RUNNER~1），
+	// 解析后会变成长名，再拿短名拼出来的路径去比对会全部落空。
+	album = filepath.Join(real, "album")
 	watched := map[string]bool{}
 	AddWatchTree(watcher, real, watched, map[string]bool{})
 	if !watched[real] || !watched[album] {
@@ -96,9 +99,12 @@ func TestWatchSymlinkMapKeepsAllLogicalRoots(t *testing.T) {
 		t.Skip("当前环境不支持创建符号链接（Windows 需开发者模式或管理员）：" + err.Error())
 	}
 	roots := &watchRootMap{}
-	roots.add(logical1)
-	roots.add(logical2)
-	got := roots.toLogicalAll(filepath.Join(realRoot, "album", "01.flac"))
+	real := roots.add(logical1)
+	if roots.add(logical2) != real {
+		t.Fatal("指向同一目录的两个软链根应解析成同一个真实路径")
+	}
+	// 事件路径是解析后的真实路径（Windows 上长名），不能拿配置时的写法去拼。
+	got := roots.toLogicalAll(filepath.Join(real, "album", "01.flac"))
 	want := []string{
 		filepath.Join(logical1, "album", "01.flac"),
 		filepath.Join(logical2, "album", "01.flac"),

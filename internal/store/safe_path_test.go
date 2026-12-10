@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -137,11 +138,26 @@ func TestPathBlocksFallback(t *testing.T) {
 	}
 }
 
+// sameFilePath 按文件身份比较两个路径。
+// Windows 的 EvalSymlinks 会把 8.3 短名（RUNNER~1）展开成长名（runneradmin），
+// 两者其实是同一个目录；其它系统上等价于字符串相等。
+func sameFilePath(a, b string) bool {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(ai, bi)
+}
+
 func TestResolveWalkRoot(t *testing.T) {
 	dir := t.TempDir()
 	got, err := ResolveWalkRoot(dir)
-	if err != nil || got != filepath.Clean(dir) {
-		t.Fatalf("普通目录应原样返回：got %s err %v", got, err)
+	if err != nil || (got != filepath.Clean(dir) && !(runtime.GOOS == "windows" && sameFilePath(got, dir))) {
+		t.Fatalf("普通目录应原样返回（Windows 上允许 8.3 短名展开成长名）：got %s err %v", got, err)
 	}
 
 	broken := filepath.Join(dir, "broken-link")
