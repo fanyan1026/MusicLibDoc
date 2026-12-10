@@ -192,14 +192,19 @@ func FlushEmbeddedCoverPath(path string) bool {
 
 // refreshCoverFreshness 把「已存在但 mtime 较旧」的封面刷新成当前时间，让封面 GC
 // 的最近写入保护覆盖「落盘 → 写库」这段窗口。已经足够新的不碰，避免在 NAS 上
-// 无谓唤醒机械盘；刷新失败不阻塞流程（GC 最多提前删掉，写库后下次复检会重建）。
+// 无谓唤醒机械盘；刷新失败不阻塞流程（GC 最多提前删掉，写库后下次复检会重建），
+// 但要留一条 WARN：文件允许删除却不允许改 mtime 的 ACL 会让保护静默失效，
+// 之后出现「刚复检完封面又 404」时能从这里确认原因。
 func refreshCoverFreshness(path string, st os.FileInfo) {
 	const freshWindow = 2 * time.Minute
 	if st == nil || time.Since(st.ModTime()) < freshWindow {
 		return
 	}
 	now := time.Now()
-	_ = os.Chtimes(path, now, now)
+	if err := os.Chtimes(path, now, now); err != nil {
+		store.Logf("WARN", "封面 mtime 刷新失败，写库前可能被封面 GC 删除："+path+" "+
+			store.DescribeFSAccessError(err, filepath.Dir(path), true))
+	}
 }
 
 // flushEmbeddedCoverWork 单 goroutine 批量落盘内嵌封面。pin 非空时，复用或
