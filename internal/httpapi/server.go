@@ -1869,14 +1869,23 @@ func Handler(assets fs.FS) http.Handler {
 			if strings.TrimSpace(d) == "" {
 				continue
 			}
-			_ = filepath.Walk(d, func(p string, info os.FileInfo, walkErr error) error {
+			walkRoot, werr := store.ResolveWalkRoot(d)
+			if werr != nil {
+				continue
+			}
+			logicalRoot := filepath.Clean(d)
+			_ = filepath.Walk(walkRoot, func(p string, info os.FileInfo, walkErr error) error {
 				if walkErr != nil || info == nil || info.IsDir() {
 					return nil
 				}
-				switch strings.ToLower(filepath.Ext(p)) {
+				lp := p
+				if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
+					lp = logicalRoot + p[len(walkRoot):]
+				}
+				switch strings.ToLower(filepath.Ext(lp)) {
 				case ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".oga", ".wav", ".ape", ".wma", ".asf", ".dsf", ".dff", ".mp4", ".m4b":
 					k := strings.ToLower(core.ToSimplified(info.Name()))
-					idx[k] = append(idx[k], p)
+					idx[k] = append(idx[k], lp)
 				}
 				return nil
 			})

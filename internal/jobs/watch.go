@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -253,7 +254,7 @@ func (m *watchRootMap) add(dir string) string {
 		return real
 	}
 	for _, p := range m.pairs {
-		if p.real == real {
+		if watchPathEqual(p.real, real) && watchPathEqual(p.logical, logical) {
 			return real
 		}
 	}
@@ -263,18 +264,53 @@ func (m *watchRootMap) add(dir string) string {
 	return real
 }
 
+// watchPathEqual 在 Windows 上按大小写不敏感比较，Linux 仍严格区分大小写。
+func watchPathEqual(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// watchPathHasPrefix 与 watchPathEqual 保持同样的平台语义。
+func watchPathHasPrefix(p, prefix string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.HasPrefix(strings.ToLower(p), strings.ToLower(prefix))
+	}
+	return strings.HasPrefix(p, prefix)
+}
+
 // toLogical 把真实路径映射回配置的逻辑路径；不在软链根下时原样返回。
 func (m *watchRootMap) toLogical(p string) string {
+	paths := m.toLogicalAll(p)
+	return paths[0]
+}
+
+// toLogicalAll 返回真实路径对应的全部逻辑路径。允许用户同时配置同一个真实目录的
+// 两个软链逻辑根，事件要分别映射回去，否则第二个逻辑根下的曲目不会增量更新。
+func (m *watchRootMap) toLogicalAll(p string) []string {
 	clean := filepath.Clean(p)
+	out := make([]string, 0, len(m.pairs))
+	seen := map[string]bool{}
 	for _, pair := range m.pairs {
-		if clean == pair.real {
-			return pair.logical
+		var logical string
+		switch {
+		case watchPathEqual(clean, pair.real):
+			logical = pair.logical
+		case watchPathHasPrefix(clean, pair.real+string(os.PathSeparator)):
+			logical = pair.logical + clean[len(pair.real):]
+		default:
+			continue
 		}
-		if strings.HasPrefix(clean, pair.real+string(os.PathSeparator)) {
-			return pair.logical + clean[len(pair.real):]
+		if !seen[logical] {
+			seen[logical] = true
+			out = append(out, logical)
 		}
 	}
-	return clean
+	if len(out) == 0 {
+		return []string{clean}
+	}
+	return out
 }
 
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
@@ -423,18 +459,26 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 			// 时，inotify 只会给 Rename，不会补 Create。
 			if ev.Op&(fsnotify.Create|fsnotify.Rename) != 0 {
 				// 事件路径是订阅时的真实路径；逻辑路径才是配置里的音乐目录。
+				// 同一真实目录可能配置了多个软链根，每个逻辑根都要补扫。
 				evReal := filepath.Clean(ev.Name)
-				evLogical := roots.toLogical(evReal)
-				if st, err := os.Stat(evLogical); err == nil && st.IsDir() && store.SafeInside(evLogical, dirs) {
-					base := filepath.Base(evLogical)
-					if !strings.HasPrefix(base, ".") && !excludes[base] {
-						AddWatchTree(watcher, evReal, watched, excludes)
-						// 关键：补订阅前后，目录内可能已经在创建文件（例如一次性
-						// 复制整张专辑），这些文件的 Create 事件发生在订阅生效前会
-						// 永久丢失。所以每次发现新目录都无条件把该目录纳入防抖重扫，
-						// 用一次目录枚举兜住事件空窗期，而不是只依赖后续文件事件。
-						schedule(evLogical)
+				created := false
+				for _, evLogical := range roots.toLogicalAll(evReal) {
+					if st, err := os.Stat(evLogical); err != nil || !st.IsDir() || !store.SafeInside(evLogical, dirs) {
+						continue
 					}
+					base := filepath.Base(evLogical)
+					if strings.HasPrefix(base, ".") || excludes[base] {
+						continue
+					}
+					created = true
+					// 关键：补订阅前后，目录内可能已经在创建文件（例如一次性
+					// 复制整张专辑），这些文件的 Create 事件发生在订阅生效前会
+					// 永久丢失。所以每次发现新目录都无条件把该目录纳入防抖重扫，
+					// 用一次目录枚举兜住事件空窗期，而不是只依赖后续文件事件。
+					schedule(evLogical)
+				}
+				if created {
+					AddWatchTree(watcher, evReal, watched, excludes)
 				}
 			}
 			if ev.Op&watchEventMask == 0 {
@@ -445,12 +489,16 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 			if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 && watched[filepath.Clean(ev.Name)] {
 				clean := filepath.Clean(ev.Name)
 				RemoveWatchTree(watcher, clean, watched)
-				if parent := roots.toLogical(filepath.Dir(clean)); store.SafeInside(parent, dirs) {
-					schedule(parent)
+				for _, parent := range roots.toLogicalAll(filepath.Dir(clean)) {
+					if store.SafeInside(parent, dirs) {
+						schedule(parent)
+					}
 				}
 			}
-			if dir, ok := IsWatchablePath(roots.toLogical(ev.Name), cfg); ok {
-				schedule(dir)
+			for _, eventPath := range roots.toLogicalAll(ev.Name) {
+				if dir, ok := IsWatchablePath(eventPath, cfg); ok {
+					schedule(dir)
+				}
 			}
 		case err, ok := <-watcher.Errors:
 			if !ok {

@@ -276,9 +276,19 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		// 保证曲目 ID 与用户配置一致，不因为一次修复就整库换 ID。
 		walkRoot := root
 		if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			if real, err := filepath.EvalSymlinks(root); err == nil {
-				walkRoot = real
+			real, err := store.ResolveWalkRoot(root)
+			if err != nil || real == "" {
+				// 软链根解析失败不能退回 WalkFiles(root)：那会把软链当成一个
+				// 非目录文件，返回空结果且 err=nil，等于把整根当成“已清空”。
+				detail := "解析结果为空"
+				if err != nil {
+					detail = err.Error()
+				}
+				Logf("WARN", "音乐根软链接无法解析，跳过本次结果："+root+"："+detail)
+				badRoots = append(badRoots, root)
+				continue
 			}
+			walkRoot = real
 		}
 		files, skipped, err := iterFiles(walkRoot, skipHidden, excludes, shouldStop)
 		if walkRoot != root {

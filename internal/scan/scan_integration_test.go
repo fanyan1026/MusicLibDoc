@@ -77,6 +77,15 @@ func TestScanLibraryInTempDir(t *testing.T) {
 	}
 }
 
+func TestAudioReadFailedUsesKeyPresence(t *testing.T) {
+	if !AudioReadFailed(Obj{audioReadErrorKey: ""}) {
+		t.Fatal("空错误消息也必须算读音频失败，不能按字符串非空判断")
+	}
+	if AudioReadFailed(Obj{}) {
+		t.Fatal("没有标记的记录不应算失败")
+	}
+}
+
 func TestEmbeddedCoverMemoRejectsDeletedFile(t *testing.T) {
 	root := t.TempDir()
 	audio := filepath.Join(root, "a.flac")

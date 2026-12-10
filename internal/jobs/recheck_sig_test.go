@@ -52,12 +52,24 @@ func TestRecheckUnreadableAudioKeepsOldCover(t *testing.T) {
 	base := core.Obj{
 		"id":                  "a",
 		"path":                filepath.Join(dir, "missing.flac"),
+		"title":               "原来的标题",
+		"artist":              "原来的歌手",
+		"album":               "原来的专辑",
+		"tag_year":            "2001",
+		"duration":            float64(180),
 		"cover_embedded_path": oldCover,
 		"cover_hash":          "0123456789abcdef",
 	}
 	fresh := RecheckTrack(base, "", core.Obj{})
 	if fresh["cover_embedded_path"] != oldCover || fresh["cover_hash"] != "0123456789abcdef" {
 		t.Fatalf("读音频失败时应沿用旧封面：%v %v", fresh["cover_embedded_path"], fresh["cover_hash"])
+	}
+	// 读音频失败时 InspectTrack 只能给文件名/目录名兜底值；这类假值绝不能覆盖
+	// 曲库中原本有效的元数据。
+	for _, k := range []string{"title", "artist", "album", "tag_year", "duration"} {
+		if fresh[k] != base[k] {
+			t.Fatalf("读音频失败后 %s 被兜底值覆盖：got %v want %v", k, fresh[k], base[k])
+		}
 	}
 	if scan.AudioReadFailed(fresh) {
 		t.Fatal("内部读音频失败标记不应泄漏到复检结果")

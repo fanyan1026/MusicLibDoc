@@ -363,8 +363,13 @@ func pickReusedAlbumDir(dstDir string, readDir func(string) []string) (string, b
 // collectAudio 递归收集待整理目录下的全部音频文件（只记路径，不截断）。
 // 截断交给调用方在过滤 CUE 整轨之后做，避免「先截后滤」把合格文件饿死。
 func collectAudio(dir string) ([]string, error) {
+	logicalRoot := filepath.Clean(dir)
+	walkRoot, err := store.ResolveWalkRoot(dir)
+	if err != nil {
+		return nil, err
+	}
 	var files []string
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			// 单个子目录读不了不该让整次预览失败。
 			if d != nil && d.IsDir() {
@@ -373,7 +378,7 @@ func collectAudio(dir string) ([]string, error) {
 			return nil
 		}
 		if d.IsDir() {
-			if p == dir {
+			if filepath.Clean(p) == walkRoot {
 				return nil
 			}
 			name := d.Name()
@@ -384,6 +389,11 @@ func collectAudio(dir string) ([]string, error) {
 		}
 		if !store.IsAudioExt(strings.ToLower(filepath.Ext(p))) {
 			return nil
+		}
+		// 软链根按真实路径遍历，但对外仍返回用户配置的逻辑前缀，后续
+		// insideDir/整理落位才不会把整批文件判成“库外”。
+		if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
+			p = logicalRoot + p[len(walkRoot):]
 		}
 		files = append(files, p)
 		return nil

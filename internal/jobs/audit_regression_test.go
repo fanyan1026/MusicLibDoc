@@ -78,3 +78,44 @@ func TestWatchSymlinkRootSubscribesRealTreeAndMapsBack(t *testing.T) {
 		t.Fatalf("库外路径不应被改写：%s", got)
 	}
 }
+
+// 同一个真实目录可以配置两个软链根（例如 /lib 和 /lib2 指向同一存储池）。
+// 事件映射必须保留全部逻辑根，否则第二个根下的曲目不会触发增量扫描。
+func TestWatchSymlinkMapKeepsAllLogicalRoots(t *testing.T) {
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "pool", "music")
+	if err := os.MkdirAll(realRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	logical1 := filepath.Join(base, "music-link-1")
+	logical2 := filepath.Join(base, "music-link-2")
+	if err := os.Symlink(realRoot, logical1); err != nil {
+		t.Skip("当前环境不支持创建符号链接（Windows 需开发者模式或管理员）：" + err.Error())
+	}
+	if err := os.Symlink(realRoot, logical2); err != nil {
+		t.Skip("当前环境不支持创建符号链接（Windows 需开发者模式或管理员）：" + err.Error())
+	}
+	roots := &watchRootMap{}
+	roots.add(logical1)
+	roots.add(logical2)
+	got := roots.toLogicalAll(filepath.Join(realRoot, "album", "01.flac"))
+	want := []string{
+		filepath.Join(logical1, "album", "01.flac"),
+		filepath.Join(logical2, "album", "01.flac"),
+	}
+	if len(got) != len(want) {
+		t.Fatalf("同一真实根的两个逻辑根都要映射：got %v want %v", got, want)
+	}
+	for _, w := range want {
+		found := false
+		for _, g := range got {
+			if g == w {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("缺少逻辑根映射 %s：got %v", w, got)
+		}
+	}
+}

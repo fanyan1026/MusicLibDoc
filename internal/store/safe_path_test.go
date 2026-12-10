@@ -137,6 +137,22 @@ func TestPathBlocksFallback(t *testing.T) {
 	}
 }
 
+func TestResolveWalkRoot(t *testing.T) {
+	dir := t.TempDir()
+	got, err := ResolveWalkRoot(dir)
+	if err != nil || got != filepath.Clean(dir) {
+		t.Fatalf("普通目录应原样返回：got %s err %v", got, err)
+	}
+
+	broken := filepath.Join(dir, "broken-link")
+	if err := os.Symlink(filepath.Join(dir, "missing"), broken); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	if _, err := ResolveWalkRoot(broken); err == nil {
+		t.Fatal("断链根必须返回错误，不能退回字面软链路径")
+	}
+}
+
 // 抑制点本身也要有最低质量门槛：不允许裸 #nosec，必须写规则 ID 和可核对理由。
 // 这样 gosec 仍能报出真实问题，同时把“受控抑制”与“偷懒静音”区分开。
 func TestNosecAnnotationsAreScoped(t *testing.T) {

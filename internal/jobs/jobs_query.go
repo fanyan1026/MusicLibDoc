@@ -217,14 +217,25 @@ func keepOldCoverOnFlushFailure(fresh, rec core.Obj) {
 // RecheckTrack 等价 Python jobs._recheck：单曲复检后保留扫描阶段才有的
 // 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
 func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
-	fresh := scan.InspectTrack(core.Str(rec["path"]), lrcPath, cfg)
+	path := core.Str(rec["path"])
+	fresh := scan.InspectTrack(path, lrcPath, cfg)
 	audioReadFailed := scan.AudioReadFailed(fresh)
 	scan.ClearAudioReadError(fresh)
-	// 读音频失败时 InspectTrack 会返回空封面字段，这并不代表文件里的内嵌封面
-	// 被删掉了。此时必须沿用旧封面，否则 MergeTrackSave 会把封面当成主动删除。
 	if audioReadFailed {
-		keepOldCoverOnFlushFailure(fresh, rec)
-	} else if cp := core.Str(fresh["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
+		// 读音频失败时 InspectTrack 只能退回文件名/目录名和空标签。这份兜底结果
+		// 一旦交给 MergeTrackSave，title/artist/album/tag_*/duration 都会被覆盖成
+		// 假值。整条记录按旧值原样返回，只刷新 sig（文件确实可能被移动过），
+		// 让上层保存成为 no-op；等文件恢复可读后再由下一次复检更新元数据。
+		out := core.Obj{}
+		for k, v := range rec {
+			out[k] = v
+		}
+		out["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), cfg)
+		fix.ApplyVerdict(out, scan.RulesVer)
+		return out
+	}
+	// 读音频成功但不是每条都带封面：此时才允许用旧封面兜底落盘失败。
+	if cp := core.Str(fresh["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
 		// InspectTrack 的单曲路径只把新内嵌封面放进全局暂存，真正落盘要显式 flush；
 		// 生产上只有扫描任务会调用 ScanResult.FlushEmbeddedCovers，单曲复检这条路
 		// 不 flush 就会把「还没写出来的缓存路径」交给 SaveTrackBatch，接口随后 404。

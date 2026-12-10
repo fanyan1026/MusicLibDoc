@@ -474,7 +474,11 @@ const audioReadErrorKey = "_audio_read_error"
 
 // AudioReadFailed 判断本次 InspectTrack 是否读音频失败。
 func AudioReadFailed(rec Obj) bool {
-	return core.Str(rec[audioReadErrorKey]) != ""
+	if rec == nil {
+		return false
+	}
+	_, ok := rec[audioReadErrorKey]
+	return ok
 }
 
 // ClearAudioReadError 清掉内部标记，避免它被写进曲库或参与三方合并。

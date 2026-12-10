@@ -65,22 +65,33 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items := make([]core.Obj, 0, 16)
-	rootDepth := strings.Count(filepath.Clean(dir), string(os.PathSeparator))
-	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
+	logicalRoot := filepath.Clean(dir)
+	walkRoot, werr := store.ResolveWalkRoot(dir)
+	if werr != nil {
+		WriteErr(w, 400, "目录无法解析："+dir+"："+werr.Error())
+		return
+	}
+	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
+	filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
 		if err != nil {
 			return nil
 		}
+		// 软链根按真实路径遍历，但 CUE 列表仍用用户配置的逻辑路径。
+		lp := p
+		if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
+			lp = logicalRoot + p[len(walkRoot):]
+		}
 		if d.IsDir() {
-			if strings.Count(filepath.Clean(p), string(os.PathSeparator))-rootDepth >= 3 {
+			if strings.Count(filepath.Clean(lp), string(os.PathSeparator))-rootDepth >= 3 {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if !strings.EqualFold(filepath.Ext(p), ".cue") {
+		if !strings.EqualFold(filepath.Ext(lp), ".cue") {
 			return nil
 		}
-		it := core.Obj{"cue": p, "name": filepath.Base(p), "dir": filepath.Dir(p)}
-		sh, perr := cue.ParseFile(p)
+		it := core.Obj{"cue": lp, "name": filepath.Base(lp), "dir": filepath.Dir(lp)}
+		sh, perr := cue.ParseFile(lp)
 		if perr != nil {
 			it["error"] = perr.Error()
 			items = append(items, it)
@@ -91,7 +102,7 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 		it["genre"] = sh.Genre
 		it["date"] = sh.Date
 		it["tracks"] = len(sh.Tracks)
-		dir := filepath.Dir(p)
+		cueDir := filepath.Dir(lp)
 		if sh.OneTrackPerFile() {
 			// 一轨一个文件：不分割，改成按 cue 补标签 + 改名，文件原地不动。
 			it["multi"] = true
@@ -99,7 +110,7 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 			files := make([]string, 0, len(sh.Groups))
 			missing := make([]string, 0, len(sh.Groups))
 			for gi := range sh.Groups {
-				ap := findCueAudio(dir, sh.GroupAudio(gi))
+				ap := findCueAudio(cueDir, sh.GroupAudio(gi))
 				if ap == "" {
 					missing = append(missing, oneLine(sh.GroupAudio(gi)))
 					continue
@@ -118,7 +129,7 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 				// 有的是「一个 FILE 挂多轨」的写法：按第一组取源，切分时按组各切各的。
 				want = sh.GroupAudio(0)
 			}
-			audio := findCueAudio(dir, want)
+			audio := findCueAudio(cueDir, want)
 			if audio == "" {
 				it["error"] = "同目录里找不到整轨音频（cue 写的 FILE 是 " + oneLine(sh.File) + "）"
 			}
@@ -127,7 +138,7 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 			// 前端会把这个值放进输入框，用户可以改。
 			name := organize.SafeName(strings.TrimSpace(sh.Album))
 			if name == "" {
-				name = organize.SafeName(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
+				name = organize.SafeName(strings.TrimSuffix(filepath.Base(lp), filepath.Ext(lp)))
 			}
 			base := inbox
 			if base == "" {
