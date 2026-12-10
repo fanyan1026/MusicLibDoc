@@ -1253,7 +1253,8 @@ function openOrgTagEditor(src) {
     return;
   }
   const val = (x) => esc(x == null ? "" : String(x));
-  showModal("修改标签", name(it.src), `
+  const base = it.src.replace(/\\/g, "/").split("/").pop() || it.src;
+  showModal("修改标签", base, `
     <div class="hint">只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。</div>
     <div class="tag-form">
       <label class="vfield wide"><span class="vlabel">标题</span><input id="orgTagTitle" type="text" value="${val(it.title)}"></label>
