@@ -513,11 +513,9 @@ func StartScan(prevDB core.Obj, full bool, title string, bi string) *Job {
 // StartScanWithHook 与 StartScan 相同，只是在抢到扫描槽位之后、任务真正起跑
 // 之前同步执行 hook。
 //
-// 重建必须靠这个顺序：先确认槽位到手（抢不到时 StartScan 返回 nil，任务根本
-// 不会跑），再做「清账本 / 作废体检结论」这类不可回滚的写操作。若把清账本放
-// 在 StartScan 之前，槽位被别的扫描/整理/全自动占着时账本已经被清空、任务却没
-// 起来，用户在「最近入库」里只会看到一片空白。hook 又在任务起跑前执行，扫描
-// 自己回写的入库记录不会被随后的 Clear 抹掉。
+// 顺序要求：先确认槽位到手（抢不到时 StartScan 返回 nil，任务根本不会跑），
+// 再做不可回滚的写操作。否则槽位被别的扫描/整理/全自动占着时数据已经改了、
+// 任务却没起来。hook 在任务起跑前执行，扫描自己回写的记录不会被随后清掉。
 func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook func()) *Job {
 	_ = prevDB
 	if !ScanJobBusy.CompareAndSwap(false, true) {
@@ -2212,9 +2210,9 @@ func StartAuto(req core.Obj, title string) *Job {
 					if b, _ := is["manual"].(bool); b {
 						continue
 					}
-					// 整理落位的文件，路径是按标签算出来的：标签可以改（改完由路径体检
-					// 发现并重排），但文件名不能由自动流程改——自动改名只动文件名不动目录，
-					// 会让目录和文件名的口径分裂，改名统一交给人工的重排。
+					// 整理落位的文件，路径是按标签算出来的：标签可以改，但文件名不能
+					// 由自动流程改——自动改名只动文件名不动目录，会让目录和文件名的
+					// 口径分裂。
 					if (ownedErr != nil || pathOwned(ownedPaths, rec)) && fix == "rename_audio" {
 						continue
 					}

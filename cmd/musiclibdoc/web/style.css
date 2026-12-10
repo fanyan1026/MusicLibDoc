@@ -15,6 +15,9 @@
 
 * { box-sizing: border-box; }
 
+/* 通用显隐：页面/面板切 tab 时只留当前这一块，避免两块同时出现 */
+.hidden { display: none !important; }
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -130,6 +133,15 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .side-tab { flex: 1; padding: 7px 4px; font-size: 12.5px; color: var(--muted); background: transparent; border: 0; border-radius: 7px; cursor: pointer; }
 .side-tab:hover { color: var(--text); }
 .side-tab.active { background: var(--lime-dim); color: var(--bg2); font-weight: 600; }
+/* 左侧树形入口：乐库（歌手/专辑、目录）与待整理（自动整理、CUE 分割） */
+.side-group { display: flex; align-items: center; gap: 6px; margin: 10px 2px 6px; font-size: 12.5px; color: var(--muted); }
+.side-head .side-group:first-child { margin-top: 0; }
+.side-caret { font-size: 10px; opacity: .8; }
+.tool-folder { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px 5px 18px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12px; text-align: left; cursor: pointer; }
+.tool-folder:hover { color: var(--text); background: var(--bg2); }
+.tool-folder.active { color: var(--text); background: var(--bg2); font-weight: 600; }
+.tool-folder .n { margin-left: auto; opacity: .65; }
+body.tool-mode #treeSearch { display: none; }
 .dir-node { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; }
 .dir-node:hover { background: rgba(255,255,255,.05); }
 .dir-node.sel { background: rgba(182,224,74,.12); box-shadow: inset 0 0 0 1px rgba(182,224,74,.25); }
@@ -217,6 +229,18 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 /* 专辑网格 */
 .view { min-height: 320px; }
+/* 待整理工作台：顶部按钮，下面是该工具自己的配置与结果列表 */
+.tool-view { padding: 2px 2px 24px; }
+.tool-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.tool-title-wrap h2 { margin: 0; font-size: 17px; }
+.tool-title-wrap p { margin: 4px 0 0; font-size: 12.5px; }
+.tool-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+.tool-body > .hint:first-child { margin-top: 0; }
+/* 待整理预览行的操作与单文件改标签表单 */
+.org-ops { white-space: nowrap; }
+.org-ops .mini { margin-right: 4px; }
+.tag-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 10px; }
+.tag-form .wide { grid-column: 1 / -1; }
 .searchbar { margin-bottom: 14px; display: flex; gap: 10px; }
 .searchbar input { flex: 1; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); outline: none; }
 .searchbar input:focus { border-color: var(--lime-dim); }
@@ -1185,15 +1209,6 @@ body.viewer .topbar .actions::before {
 .org-badge.warn { background: rgba(200,140,20,.16); color: #a8720a; }
 .org-badge.bad { background: rgba(200,60,60,.14); color: #b03030; }
 /* 手动入库的目标路径是输入框：给足宽度，等宽小字，避免和表格挤在一起。 */
-/* 路径体检：路径拆两行，目录小字、文件名加粗，长路径允许断词 */
-.org-table .path-cell {
-  font-size: 11.5px;
-  line-height: 1.45;
-  word-break: break-all;
-  color: var(--muted);
-}
-.org-table .path-cell b { font-size: 12px; color: var(--fg); font-weight: 600; }
-
 .org-table .org-dst { width: 100%; box-sizing: border-box; font-size: 12px; padding: 3px 6px;
   border: 1px solid rgba(127,127,127,.3); border-radius: 5px; background: transparent; color: inherit; }
 .org-table .org-dst:focus { outline: none; border-color: rgba(58,120,200,.55); }

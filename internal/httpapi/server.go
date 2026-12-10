@@ -1237,11 +1237,8 @@ func Handler(assets fs.FS) http.Handler {
 	// 账本只读，撤销是唯一的写操作。
 	mux.HandleFunc("/api/organize/run", RequireAuth(handleOrganizeRun))
 	mux.HandleFunc("/api/organize/one", RequireAuth(handleOrganizeOne))
+	mux.HandleFunc("/api/organize/tags", RequireAuth(handleOrganizeTags))
 	mux.HandleFunc("/api/organize/style", RequireAuth(handleOrganizeStyle))
-	// 路径体检与重排：体检只读，重排是人工确认后的单条搬移。
-	mux.HandleFunc("/api/paths/check", RequireAuth(handlePathCheckRun))
-	mux.HandleFunc("/api/paths/drift", RequireAuth(handlePathDrift))
-	mux.HandleFunc("/api/paths/relayout", RequireAuth(handlePathRelayout))
 	// CUE 分割：整轨 + .cue → 分轨，落在待整理目录里等入库。
 	mux.HandleFunc("/api/cue/list", RequireAuth(handleCueList))
 	mux.HandleFunc("/api/cue/split", RequireAuth(handleCueSplit))
@@ -1249,8 +1246,6 @@ func Handler(assets fs.FS) http.Handler {
 	mux.HandleFunc("/api/artist-regions", RequireAuth(handleRegions))
 	mux.HandleFunc("/api/artist-regions/check", RequireAuth(handleRegionCheck))
 	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(handleRegionForget))
-	// 重建：库结构整体变过（手动把专辑搬走/改名）之后，一次把派生数据全部重来。
-	mux.HandleFunc("/api/rebuild", RequireAuth(handleRebuild))
 	mux.HandleFunc("/api/intake/recent", RequireAuth(handleIntakeRecent))
 	mux.HandleFunc("/api/intake/revert", RequireAuth(handleIntakeRevert))
 	mux.HandleFunc("/api/intake/forget", RequireAuth(handleIntakeForget))

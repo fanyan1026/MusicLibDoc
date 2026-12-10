@@ -312,6 +312,27 @@ function bindEvents() {
   if (btnOrgDetect) btnOrgDetect.addEventListener("click", detectOrgStyle);
   const btnRegionCheck = $("#btnRegionCheck");
   if (btnRegionCheck) btnRegionCheck.addEventListener("click", runRegionCheck);
+  // 左侧「待整理」下的两个页面：和歌手/专辑、目录一样是四个互斥的 tab。
+  $$("#toolTabs .side-tab").forEach(b => b.addEventListener("click", () => {
+    const name = b.getAttribute("data-tool");
+    if (S.toolPage === name) return;
+    openToolPage(name);
+  }));
+  // 工具页左侧的文件夹分组：只过滤右侧列表，不重新请求。
+  const toolTree = $("#toolTree");
+  if (toolTree) {
+    toolTree.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-folder]");
+      if (!b) return;
+      setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
+      renderToolFolders();
+      if (S.toolPage === "organize" && S.orgPreviewData) renderOrganizePreview(S.orgPreviewData);
+      if (S.toolPage === "cue" && S.cueData) renderCueList(S.cueData);
+    });
+  }
+  // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
+  const btnToolCfg = $("#btnToolCfg");
+  if (btnToolCfg) btnToolCfg.addEventListener("click", () => openDrawer("library"));
   // 地区缓存列表里的「忘记」：删掉一条，下次识别会重新查。
   const orgRegionBody = $("#orgRegionBody");
   if (orgRegionBody) {
@@ -325,6 +346,11 @@ function bindEvents() {
   const orgPreviewBody = $("#orgPreviewBody");
   if (orgPreviewBody) {
     orgPreviewBody.addEventListener("click", (ev) => {
+      const tagBtn = ev.target.closest("[data-orgtag]");
+      if (tagBtn) {
+        openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
+        return;
+      }
       const btn = ev.target.closest("[data-orgsrc]");
       if (!btn) return;
       const row = btn.closest("tr");
@@ -342,17 +368,6 @@ function bindEvents() {
   }
   const btnIntakeRefresh = $("#btnIntakeRefresh");
   if (btnIntakeRefresh) btnIntakeRefresh.addEventListener("click", loadIntake);
-  const btnPathCheck = $("#btnPathCheck");
-  if (btnPathCheck) btnPathCheck.addEventListener("click", runPathCheck);
-  const btnRebuild = $("#btnRebuild");
-  if (btnRebuild) btnRebuild.addEventListener("click", runRebuild);
-  const pathBody = $("#pathDriftBody");
-  if (pathBody) {
-    pathBody.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-path-move]");
-      if (b) relayoutPath(b.getAttribute("data-path-move"));
-    });
-  }
   const intakeFilter = $("#intakeFilter");
   if (intakeFilter) intakeFilter.addEventListener("change", loadIntake);
   const btnAuditOpen = $("#btnAuditOpen");
@@ -464,6 +479,7 @@ function bindEvents() {
   });
 
   $$("#sideTabs .side-tab").forEach(b => b.addEventListener("click", () => {
+    if (S.toolPage) closeToolPage();
     const tab = b.getAttribute("data-stab");
     if (tab === S.sideTab) return;
     // 两种模式各自保存/还原状态，互不干扰；不再共用一套字段、不再硬重置。

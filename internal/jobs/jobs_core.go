@@ -277,7 +277,7 @@ func NewJob(title, kind string) *Job {
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，
 	// RequestCancel 会看到 false 而漏放槽位，之后所有扫描/自动都被 409 卡住。
 	switch kind {
-	case "scan", "pathcheck", "organize":
+	case "scan", "organize":
 		j.HoldsScanSlot.Store(true)
 	case "auto":
 		j.HoldsAutoSlot.Store(true)

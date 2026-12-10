@@ -54,6 +54,8 @@ function albumScopeIds() {
 }
 
 function renderMain() {
+  // 待整理工作台是独立页面：后台刷新（扫描/整理任务回调）不能把它顶回乐库视图。
+  if (S.toolPage) return;
   renderMenu();
   updateSelInfo();
   // 目录模式也显示右侧搜索框：搜的是右侧曲目列表（歌曲/演唱者），与专辑模式共用同一个输入框。

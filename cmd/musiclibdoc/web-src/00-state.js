@@ -32,6 +32,11 @@ const S = {
   scanBusyRemote: false, // 后端全局扫描槽位占用（别的浏览器/设备启动的扫描、下载）
   // ---- 播放 ----
   player: null,
+  // ---- 待整理工作台 ----
+  toolPage: null,          // null | organize | cue：左侧待整理的两个独立页面
+  toolFolders: { organize: "", cue: "" }, // 两个工具各自记住选中的子目录，互不干扰
+  orgPreviewData: null,    // 最近一次预览整理结果：左侧目录树与文件夹过滤都基于它
+  cueData: null,           // 最近一次 CUE 扫描结果
   // ---- 界面偏好 ----
   sideTab: "album",          // album | dir，两种互不干扰的浏览模式
   // 每种模式各自保存一套完整状态：切换时 saveMode 快照、restoreMode 还原，互不干扰。
@@ -88,6 +93,10 @@ const STATE_SCHEMA = {
   // player
   player:          { scope: "player", def: () => null },
   // ui
+  toolPage:        { scope: "ui", def: () => null },
+  toolFolders:     { scope: "ui", def: () => ({ organize: "", cue: "" }) },
+  orgPreviewData:  { scope: "ui", def: () => null },
+  cueData:         { scope: "ui", def: () => null },
   sideTab:         { scope: "ui", def: () => "album" },
   modes:           { scope: "ui", def: () => ({ album: null, dir: null }) },
   // mode

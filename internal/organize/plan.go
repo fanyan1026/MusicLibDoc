@@ -76,17 +76,18 @@ type Item struct {
 	// Blocked 表示路径依赖了「未知艺人 / 未知专辑 / 未知标题」这类兜底值。
 	// 这种路径落进库里只会多出垃圾目录，所以执行阶段一律不落库，先让用户补标签。
 	// 缺音轨号、缺年份、分类未命中都不算 blocked：路径仍然是确定的。
-	Blocked  bool
-	Notes    []string
-	Quality  int
-	Reason   string // 冲突的可读原因
-	Title    string
-	Artist   string
-	Album    string
-	Track    string
-	Disc     string
-	Year     string
-	Category string
+	Blocked     bool
+	Notes       []string
+	Quality     int
+	Reason      string // 冲突的可读原因
+	Title       string
+	Artist      string
+	AlbumArtist string
+	Album       string
+	Track       string
+	Disc        string
+	Year        string
+	Category    string
 	// Lyric / Cover 是随行文件（同名 .lrc、专辑封面图）的源路径。
 	// 空表示没有。落位时一起复制，但不参与路径计算。
 	Lyric    string
@@ -137,7 +138,8 @@ func PlanFile(info *media.AudioInfo, r Rule, probe Probe) Item {
 
 	// ---- 字段取值：标签优先，其次文件名/父目录，最后才用兜底值 ----
 	title := strings.TrimSpace(info.Title)
-	artist := strings.TrimSpace(info.AlbumArtist)
+	it.AlbumArtist = strings.TrimSpace(info.AlbumArtist)
+	artist := it.AlbumArtist
 	if artist == "" {
 		artist = strings.TrimSpace(info.Artist)
 	}

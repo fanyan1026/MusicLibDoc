@@ -196,7 +196,6 @@ function setDrawerTab(name) {
   });
   // 入库账本是按需读取的：切到这一页才拉，不在每次打开设置时都读一遍文件。
   if (name === "intake" && typeof loadIntake === "function") loadIntake();
-  if (name === "paths" && typeof loadPathDrift === "function") loadPathDrift();
   const panels = $("#drawerPanels");
   if (panels) panels.scrollTop = 0;
   if (name === "library") {
@@ -459,27 +458,7 @@ async function openDrawer(tab) {
   $("#cfgExisting").value = c.existing_compare || "auto";
   $("#cfgExclude").value = (c.exclude_dirs || []).join(",");
   $("#cfgArtistAliases").value = (c.artist_aliases || []).join("\n");
-  // 自动整理：把已保存的设置回填到预览面板，方便直接点预览。
-  const og = c.organize || {};
-  if ($("#cfgOrgInbox")) $("#cfgOrgInbox").value = og.inbox || "";
-  if ($("#cfgOrgRoot")) $("#cfgOrgRoot").value = og.root || "";
-  if ($("#cfgOrgTemplate")) $("#cfgOrgTemplate").value = og.template || "";
-  if ($("#cfgOrgOverwrite")) $("#cfgOrgOverwrite").value = og.overwrite || "quality";
-  if ($("#cfgOrgDeleteSource")) $("#cfgOrgDeleteSource").checked = og.delete_source !== false;
-  if ($("#cfgOrgReuseAlbum")) $("#cfgOrgReuseAlbum").checked = og.reuse_album_dir !== false;
-  // 分类与地区：回填成可读的文本行。用户在库里已经分好的目录不在这里，
-  // 这里只展示规则与缓存——两者都只是「新艺人」的落位依据。
-  if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = categoryLines(og.categories || []);
-  const rg = og.regions || {};
-  if ($("#cfgOrgRegionMap")) $("#cfgOrgRegionMap").value = regionLines(rg.map || {});
-  if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
-  const spl = rg.split || {};
-  // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
-  const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
-  if ($("#cfgOrgSplitMode")) $("#cfgOrgSplitMode").value = splitMode;
-  if ($("#cfgOrgSplitMale")) $("#cfgOrgSplitMale").value = spl.male || "男歌手";
-  if ($("#cfgOrgSplitFemale")) $("#cfgOrgSplitFemale").value = spl.female || "女歌手";
-  if ($("#cfgOrgSplitGroup")) $("#cfgOrgSplitGroup").value = spl.group || "组合";
+  fillOrgForm(c);
   // 打开设置时顺手拉一次地区缓存，别让面板一直空着。
   loadRegions(false);
   const p = c.providers || {};
@@ -536,6 +515,174 @@ async function openDrawer(tab) {
   setDrawerOpen(true);
   loadSourceHealth(false);
   loadAutoScrapeState();
+}
+
+// 自动整理配置回填：设置抽屉与待整理工作台共用同一份表单。
+function fillOrgForm(c) {
+  const og = (c && c.organize) || {};
+  if ($("#cfgOrgInbox")) $("#cfgOrgInbox").value = og.inbox || "";
+  if ($("#cfgOrgRoot")) $("#cfgOrgRoot").value = og.root || "";
+  if ($("#cfgOrgTemplate")) $("#cfgOrgTemplate").value = og.template || "";
+  if ($("#cfgOrgOverwrite")) $("#cfgOrgOverwrite").value = og.overwrite || "quality";
+  if ($("#cfgOrgDeleteSource")) $("#cfgOrgDeleteSource").checked = og.delete_source !== false;
+  if ($("#cfgOrgReuseAlbum")) $("#cfgOrgReuseAlbum").checked = og.reuse_album_dir !== false;
+  // 分类与地区：回填成可读的文本行。用户在库里已经分好的目录不在这里，
+  // 这里只展示规则与缓存——两者都只是「新艺人」的落位依据。
+  if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = categoryLines(og.categories || []);
+  const rg = og.regions || {};
+  if ($("#cfgOrgRegionMap")) $("#cfgOrgRegionMap").value = regionLines(rg.map || {});
+  if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
+  const spl = rg.split || {};
+  // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
+  const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
+  if ($("#cfgOrgSplitMode")) $("#cfgOrgSplitMode").value = splitMode;
+  if ($("#cfgOrgSplitMale")) $("#cfgOrgSplitMale").value = spl.male || "男歌手";
+  if ($("#cfgOrgSplitFemale")) $("#cfgOrgSplitFemale").value = spl.female || "女歌手";
+  if ($("#cfgOrgSplitGroup")) $("#cfgOrgSplitGroup").value = spl.group || "组合";
+}
+
+/* ---------------- 待整理工作台 ----------------
+ * 自动整理 / CUE 分割从设置抽屉搬到左侧「待整理」下，各自一个页面：
+ * 左侧列出结果按源目录分组的文件夹，右侧顶部是操作按钮，下面是所选文件夹的列表。
+ */
+const TOOL_PAGES = {
+  organize: {
+    title: "待整理",
+    sub: "待整理目录里的歌曲按标签算出目标路径，预览确认后再入库；参数在设置里。",
+  },
+  cue: {
+    title: "CUE 分割",
+    sub: "扫描待整理目录里的整轨 + .cue，切成逐轨 FLAC 后再去自动整理入库。",
+  },
+};
+
+function openToolPage(name) {
+  const meta = TOOL_PAGES[name];
+  if (!meta) return;
+  S.toolPage = name;
+  document.body.classList.add("tool-mode");
+  $("#mainView").classList.add("hidden");
+  $("#toolView").classList.remove("hidden");
+  const toolbar = document.querySelector(".toolbar.menu");
+  if (toolbar) toolbar.classList.add("hidden");
+  $("#mainSearch").classList.add("hidden");
+  const pf = $("#pageFoot");
+  if (pf) pf.classList.add("hidden");
+  $("#tree").classList.add("hidden");
+  $("#toolTree").classList.remove("hidden");
+  $$("#sideTabs .side-tab, #toolTabs .side-tab").forEach(b => b.classList.remove("active"));
+  $$("#toolTabs .side-tab").forEach(b => b.classList.toggle("active", b.getAttribute("data-tool") === name));
+  $("#toolTitle").textContent = meta.title;
+  $("#toolSub").textContent = meta.sub;
+  const org = name === "organize";
+  $("#toolOrganize").classList.toggle("hidden", !org);
+  $("#toolCue").classList.toggle("hidden", org);
+  $("#btnToolCfg").classList.toggle("hidden", !org);
+  $("#btnOrgPreview").classList.toggle("hidden", !org);
+  $("#btnOrgRun").classList.toggle("hidden", !org);
+  $("#btnCueScan").classList.toggle("hidden", org);
+  if (org) initOrganizeTool(); else initCueTool();
+}
+
+function closeToolPage() {
+  if (!S.toolPage) return;
+  S.toolPage = null;
+  document.body.classList.remove("tool-mode");
+  $("#toolView").classList.add("hidden");
+  $("#mainView").classList.remove("hidden");
+  const toolbar = document.querySelector(".toolbar.menu");
+  if (toolbar) toolbar.classList.remove("hidden");
+  $("#toolTree").classList.add("hidden");
+  $("#tree").classList.remove("hidden");
+  $$("#toolTabs .side-tab").forEach(b => b.classList.remove("active"));
+  renderMain();
+}
+
+async function initOrganizeTool() {
+  if (!S.config || S.configLoadFailed) {
+    try {
+      S.config = await api("/api/config");
+      S.configLoadFailed = false;
+    } catch (e) { /* 读不到配置时保持上一次回填的值，避免把表单清空 */ }
+  }
+  fillOrgForm(S.config || {});
+  loadOrgStyle(false);
+  loadRegions(false);
+  renderToolFolders();
+  if (S.orgPreviewData) renderOrganizePreview(S.orgPreviewData);
+  else previewOrganize();
+}
+
+function initCueTool() {
+  renderToolFolders();
+  if (S.cueData) renderCueList(S.cueData);
+  else scanCue();
+}
+
+// 结果按「源文件所在目录」分组：组织整理看 src，CUE 看 cue 文件本身。
+function toolPathOf(it, name) {
+  const p = name === "organize" ? (it.src || "") : (it.cue || "");
+  const t = p.replace(/\\/g, "/");
+  const i = t.lastIndexOf("/");
+  return i > 0 ? t.slice(0, i) : t;
+}
+
+function toolFolderLabel(p) {
+  const t = (p || "").replace(/\\/g, "/");
+  return t.slice(t.lastIndexOf("/") + 1) || t || "待整理根目录";
+}
+
+function toolFilteredItems(data, name) {
+  const items = (data && data.items) ? data.items : [];
+  const folder = currentToolFolder(name);
+  if (!folder) return items;
+  return items.filter(it => toolPathOf(it, name) === folder);
+}
+
+// 每个工具各自记住选中的文件夹：切到另一个工具再切回来，筛选不会串。
+function currentToolFolder(name) {
+  const key = name || S.toolPage;
+  return (S.toolFolders && S.toolFolders[key]) || "";
+}
+
+function setToolFolder(name, folder) {
+  if (!S.toolFolders) S.toolFolders = { organize: "", cue: "" };
+  S.toolFolders[name] = folder || "";
+}
+
+function renderToolFolders() {
+  const box = $("#toolTree");
+  if (!box) return;
+  const name = S.toolPage;
+  if (!name) { box.innerHTML = ""; return; }
+  const data = name === "organize" ? S.orgPreviewData : S.cueData;
+  if (!data) {
+    box.innerHTML = '<div class="empty">' + (name === "organize" ? "正在读取待整理目录…" : "正在扫描 .cue…") + '</div>';
+    return;
+  }
+  if (data.failed) {
+    box.innerHTML = '<div class="empty">' + (name === "organize"
+      ? "读取失败：检查「整理设置」里的待整理目录与目标库路径。"
+      : "扫描失败：检查待整理目录是否可读。") + '</div>';
+    return;
+  }
+  const items = (data.items || []).filter(it => name === "organize" || !it.error);
+  if (!items.length) {
+    box.innerHTML = '<div class="empty">待整理目录里还没有可处理的内容。</div>';
+    return;
+  }
+  const counts = new Map();
+  for (const it of items) {
+    const k = toolPathOf(it, name);
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  const folder = currentToolFolder(name);
+  let html = `<button class="tool-folder${folder ? "" : " active"}" data-folder="">全部<span class="n">${items.length}</span></button>`;
+  Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, "zh")).forEach(k => {
+    html += `<button class="tool-folder${folder === k ? " active" : ""}" data-folder="${esc(k)}" title="${esc(k)}">` +
+      `${esc(toolFolderLabel(k))}<span class="n">${counts.get(k)}</span></button>`;
+  });
+  box.innerHTML = html;
 }
 
 let drawerScrollY = 0;
@@ -821,6 +968,8 @@ async function lookupArtistAliases() {
 async function scanCue() {
   const body = $("#cueBody");
   const btn = $("#btnCueScan");
+  S.cueData = null;
+  renderToolFolders();
   if (body) body.innerHTML = '<div class="hint">正在扫描待整理目录里的 cue…</div>';
   if (btn) { btn.disabled = true; btn.textContent = "扫描中…"; }
   try {
@@ -828,6 +977,8 @@ async function scanCue() {
     renderCueList(d);
   } catch (e) {
     if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || "扫描失败")}</div>`;
+    S.cueData = { items: [], failed: true };
+    renderToolFolders();
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "扫描待整理目录"; }
   }
@@ -836,9 +987,16 @@ async function scanCue() {
 function renderCueList(d) {
   const body = $("#cueBody");
   if (!body) return;
-  const items = d.items || [];
-  if (!items.length) {
+  S.cueData = d;
+  const all = d.items || [];
+  renderToolFolders();
+  const items = toolFilteredItems(d, "cue");
+  if (!all.length) {
     body.innerHTML = '待整理目录里没有 .cue。把「整轨音频 + 同名 cue」放进待整理目录后再扫描。';
+    return;
+  }
+  if (!items.length) {
+    body.innerHTML = '这个文件夹里没有可处理的 .cue。';
     return;
   }
   let html = '';
@@ -987,9 +1145,13 @@ async function previewOrganize() {
       method: "POST",
       body: JSON.stringify({ organize: orgFormSnapshot() }),
     });
+    S.orgPreviewData = d;
+    renderToolFolders();
     renderOrganizePreview(d);
   } catch (e) {
     if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || "预览失败")}</div>`;
+    S.orgPreviewData = { items: [], failed: true };
+    renderToolFolders();
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "预览整理"; }
   }
@@ -1015,7 +1177,9 @@ function orgBadge(it) {
 function renderOrganizePreview(d) {
   const body = $("#orgPreviewBody");
   if (!body) return;
-  const items = d.items || [];
+  S.orgPreviewData = d;
+  const all = d.items || [];
+  const items = toolFilteredItems(d, "organize");
   const s = d.summary || {};
   const root = (d.root || "").replace(/\\/g, "/");
   const rel = (p) => {
@@ -1031,11 +1195,19 @@ function renderOrganizePreview(d) {
   for (const w of (d.warnings || [])) {
     html += `<div class="hint" style="color:#a8720a">⚠ ${esc(w)}</div>`;
   }
-  if (!items.length) {
+  const folder = currentToolFolder("organize");
+  if (folder) {
+    html += `<div class="hint" style="font-size:12.5px">当前文件夹：${esc(toolFolderLabel(folder))} · ${items.length} 首</div>`;
+  }
+  if (!all.length) {
     body.innerHTML = html + '<div class="hint">待整理目录里没有可整理的音频文件。</div>';
     return;
   }
-  html += '<table class="org-table"><thead><tr><th style="width:20%">源文件</th><th>目标路径（可改）</th><th style="width:13%">判定</th><th style="width:9%">操作</th></tr></thead><tbody>';
+  if (!items.length) {
+    body.innerHTML = html + '<div class="hint">这个文件夹里没有可整理的音频。</div>';
+    return;
+  }
+  html += '<table class="org-table"><thead><tr><th style="width:20%">源文件</th><th>目标路径（可改）</th><th style="width:13%">判定</th><th style="width:15%">操作</th></tr></thead><tbody>';
   for (const it of items.slice(0, 200)) {
     const note = it.reason
       ? `<div class="hint" style="font-size:11.5px;margin-top:2px">${esc(it.reason)}</div>`
@@ -1062,7 +1234,8 @@ function renderOrganizePreview(d) {
       : `<button class="mini" data-orgsrc="${esc(it.src)}" data-orgov="${exists ? 1 : 0}">${exists ? "覆盖入库" : "入库"}</button>`;
     html += `<tr><td>${esc(name(it.src))}</td>`
       + `<td><input class="org-dst" spellcheck="false" value="${esc(it.dst)}"${blocked ? " readonly" : ""}>${side}${note}${hint}${reuse}<div class="hint org-res"></div></td>`
-      + `<td>${orgBadge(it)}</td><td>${btn}</td></tr>`;
+      + `<td>${orgBadge(it)}</td><td class="org-ops">`
+      + `<button class="mini" data-orgtag="${esc(it.src)}">改标签</button>${btn}</td></tr>`;
   }
   html += '</tbody></table>';
   if (items.length > 200) html += `<div class="hint">表格只显示前 200 首，本次共 ${items.length} 首。</div>`;
@@ -1070,6 +1243,53 @@ function renderOrganizePreview(d) {
   body.innerHTML = html;
 }
 
+
+/* 待整理目录里的文件还不在库里，走不了库内批量改标签；
+ * 这里直接写源文件的标签，保存后自动重新预览，目标路径按新标签重算。 */
+function openOrgTagEditor(src) {
+  const it = ((S.orgPreviewData && S.orgPreviewData.items) || []).find(x => x.src === src);
+  if (!it) {
+    toast("这条预览已经过期，请重新预览后再改", "warn");
+    return;
+  }
+  const val = (x) => esc(x == null ? "" : String(x));
+  showModal("修改标签", name(it.src), `
+    <div class="hint">只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。</div>
+    <div class="tag-form">
+      <label class="vfield wide"><span class="vlabel">标题</span><input id="orgTagTitle" type="text" value="${val(it.title)}"></label>
+      <label class="vfield"><span class="vlabel">演唱者</span><input id="orgTagArtist" type="text" value="${val(it.artist)}"></label>
+      <label class="vfield"><span class="vlabel">专辑艺人</span><input id="orgTagAlbumArtist" type="text" value="${val(it.album_artist || it.artist)}"></label>
+      <label class="vfield wide"><span class="vlabel">专辑</span><input id="orgTagAlbum" type="text" value="${val(it.album)}"></label>
+      <label class="vfield"><span class="vlabel">年份</span><input id="orgTagYear" type="text" placeholder="如 2004，留空清除" value="${val(it.year)}"></label>
+      <label class="vfield"><span class="vlabel">音轨号</span><input id="orgTagTrack" type="text" placeholder="如 03，留空清除" value="${val(it.track)}"></label>
+      <label class="vfield"><span class="vlabel">碟号</span><input id="orgTagDisc" type="text" placeholder="如 1，留空清除" value="${val(it.disc)}"></label>
+    </div>`,
+  '<button class="btn ghost" id="orgTagCancel">取消</button><button class="btn primary" id="orgTagSave">保存标签</button>');
+  $("#orgTagCancel").addEventListener("click", hideModal);
+  $("#orgTagSave").addEventListener("click", async () => {
+    const btn = $("#orgTagSave");
+    btn.disabled = true;
+    const body = {
+      src: it.src,
+      title: $("#orgTagTitle").value.trim(),
+      artist: $("#orgTagArtist").value.trim(),
+      album_artist: $("#orgTagAlbumArtist").value.trim(),
+      album: $("#orgTagAlbum").value.trim(),
+      year: $("#orgTagYear").value.trim(),
+      track: $("#orgTagTrack").value.trim(),
+      disc: $("#orgTagDisc").value.trim(),
+    };
+    try {
+      await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
+      hideModal();
+      toast("标签已保存，正在按新标签重新预览");
+      previewOrganize();
+    } catch (e) {
+      btn.disabled = false;
+      toast(e.message || "保存标签失败", "err");
+    }
+  });
+}
 
 /* ---------------- 自动整理：执行 ----------------
  * 「开始整理」是这次唯一会真正动文件的入口。提交前必须确认，因为一旦勾了
@@ -1260,152 +1480,6 @@ async function revertIntake(id) {
     loadIntake();
   } catch (e) {
     alert(e.message || "撤销失败");
-  }
-}
-
-/* ---------------- 路径体检 ---------------- */
-
-function pathWhen(at) {
-  if (!at) return "";
-  const d = new Date(at * 1000);
-  const p2 = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-}
-
-async function loadPathDrift() {
-  const body = $("#pathDriftBody");
-  if (!body) return;
-  try {
-    const d = await api("/api/paths/drift");
-    renderPathDrift(d);
-  } catch (e) {
-    body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || "读取失败")}</div>`;
-  }
-}
-
-function renderPathDrift(d) {
-  const meta = $("#pathDriftMeta");
-  const body = $("#pathDriftBody");
-  if (!body) return;
-  const items = d.items || [];
-  if (!d.at) {
-    if (meta) meta.textContent = "还没体检过。点「立即体检」逐首读标签、重算路径；全程只读，不动任何文件。";
-    body.innerHTML = "";
-    return;
-  }
-  let tail = "";
-  if (d.missing) tail += `，${d.missing} 首文件已不在原位`;
-  if (d.failed) tail += `，${d.failed} 首读不出标签`;
-  if (d.no_rule) tail += `，${d.no_rule} 首标签不足（先补标签）`;
-  if (meta) meta.textContent = `${pathWhen(d.at)} 体检：${d.checked || 0} 首按标签算过，${items.length} 首位置与标签不符${tail}。`;
-  if (!items.length) {
-    body.innerHTML = '<div class="hint" style="color:#2f7a3e">全部对齐，没有发现错位。</div>';
-    return;
-  }
-  const dir = (p) => {
-    const t = (p || "").replace(/\\/g, "/");
-    return t.slice(0, Math.max(0, t.lastIndexOf("/")));
-  };
-  const base = (p) => {
-    const t = (p || "").replace(/\\/g, "/");
-    return t.slice(t.lastIndexOf("/") + 1);
-  };
-  let html = '<table class="org-table"><thead><tr><th>曲目</th><th>现在的位置</th><th>按标签应为</th><th style="width:14%"></th></tr></thead><tbody>';
-  for (const it of items) {
-    const sub = [it.artist, it.album].filter(Boolean).join(" · ");
-    html += "<tr>" +
-      `<td>${esc(it.title || base(it.path))}${sub ? `<div class="hint" style="font-size:11.5px;margin-top:2px">${esc(sub)}</div>` : ""}</td>` +
-      `<td class="path-cell">${esc(dir(it.path))}<br><b>${esc(base(it.path))}</b></td>` +
-      `<td class="path-cell">${esc(dir(it.expected))}<br><b>${esc(base(it.expected))}</b></td>` +
-      `<td><span class="org-badge warn">${esc(it.reason)}</span><br>` +
-      `<button class="mini" data-path-move="${esc(it.id)}" style="margin-top:6px">重排</button></td>` +
-      "</tr>";
-  }
-  html += "</tbody></table>";
-  html += '<div class="hint" style="margin-top:6px">「重排」只搬这一首：同盘直接改名，跨盘先复制校验再删旧文件；目标已有同名文件会拒绝，绝不覆盖。搬完曲库路径、入库账本会一起更新。</div>';
-  body.innerHTML = html;
-}
-
-async function runPathCheck() {
-  const btn = $("#btnPathCheck");
-  if (btn) { btn.disabled = true; btn.textContent = "体检中…"; }
-  const restore = () => { if (btn) { btn.disabled = false; btn.textContent = "立即体检"; } };
-  try {
-    const d = await api("/api/paths/check", { method: "POST", body: "{}" });
-    watchJob(d.job, false, () => { restore(); loadPathDrift(); });
-    const body = $("#pathDriftBody");
-    if (body) body.innerHTML = '<div class="hint">正在逐首读取标签…可以在下方任务条看进度。</div>';
-  } catch (e) {
-    restore();
-    alert(e.message || "启动体检失败");
-  }
-}
-
-async function runRebuild() {
-  const ok = confirm("重建会清空入库账本、作废旧体检结果，然后全量扫描并重新体检。\n\n搬过的曲目会被当成新曲目，手动标记和歌词锁定需要重新核对。确定继续？");
-  if (!ok) return;
-  const btn = $("#btnRebuild");
-  const meta = $("#rebuildMeta");
-  if (btn) { btn.disabled = true; btn.textContent = "重建中…"; }
-  const restore = () => { if (btn) { btn.disabled = false; btn.textContent = "重建"; } };
-  // 记下体检结果的时间戳：重建会先把缓存作废（at 归零），扫描结束后后台跑完体检
-  // 才会写入新结果。靠前后对比来等第二阶段，比盯任务列表可靠。
-  let beforeAt = 0;
-  try {
-    const cur = await api("/api/paths/drift");
-    beforeAt = cur.at || 0;
-  } catch (e) { /* 读不到就当 0，后面只要出现新结果就会刷新 */ }
-  try {
-    const d = await api("/api/rebuild", { method: "POST", body: "{}" });
-    if (meta) {
-      meta.textContent = d.ledger_warning
-        ? `警告：${d.ledger_warning}；扫描已开始，扫描结束后自动体检。`
-        : `已清空入库账本 ${d.ledger_cleared || 0} 条，正在扫描；扫描结束后自动体检。`;
-    }
-    watchJob(d.job, false, (j) => {
-      restore();
-      loadPathDrift();
-      if (j.status !== "done") {
-        // 失败/取消时不会起体检，别让用户白等 10 分钟轮询。
-        if (meta) meta.textContent = jobFailText(j, "重建扫描") + "；未启动后台体检。";
-        return;
-      }
-      if (meta) meta.textContent = "扫描完成，已在后台体检；体检结束后上面的表格会更新。";
-      waitRebuildCheckup(beforeAt, meta);
-    });
-  } catch (e) {
-    restore();
-    alert(e.message || "启动重建失败");
-  }
-}
-
-// 重建的第二阶段（体检）不在返回的任务里，扫描结束它才在后台起来。
-// 一直轮询体检结果，等到出现新时间戳再渲染；最多等 10 分钟，超时就提示手动查看。
-async function waitRebuildCheckup(beforeAt, meta) {
-  const deadline = Date.now() + 10 * 60 * 1000;
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 2000));
-    try {
-      const d = await api("/api/paths/drift");
-      if (!d) continue;
-      if (d.at && d.at !== beforeAt) {
-        renderPathDrift(d);
-        if (meta) meta.textContent = `重建完成：${pathWhen(d.at)} 体检，${(d.items || []).length} 首位置与标签不符。`;
-        return;
-      }
-    } catch (e) { /* 网络抖动就下一轮再试 */ }
-  }
-  if (meta) meta.textContent = "扫描完成，体检仍在后台进行；可稍后点「立即体检」或刷新页面查看结果。";
-}
-
-async function relayoutPath(id) {
-  if (!window.confirm("按当前命名模板把这首歌移动到目标路径？这会实际搬动文件，不能只靠撤销恢复。")) return;
-  try {
-    const d = await api("/api/paths/relayout", { method: "POST", body: JSON.stringify({ id }) });
-    if (d.status === "same") alert("这首已经在对的位置，不需要搬。");
-    await loadPathDrift();
-  } catch (e) {
-    alert(e.message || "重排失败");
   }
 }
 

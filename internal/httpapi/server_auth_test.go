@@ -183,10 +183,9 @@ func TestLoopbackClientIgnoresProxyForwardedFor(t *testing.T) {
 func TestWriteEndpointsRefuseGETAndViewer(t *testing.T) {
 	writePaths := []string{
 		"/api/organize/run", "/api/organize/one",
-		"/api/paths/check", "/api/paths/relayout",
 		"/api/cue/split", "/api/cue/tag",
 		"/api/artist-regions/check", "/api/artist-regions/forget",
-		"/api/rebuild", "/api/intake/revert", "/api/intake/forget",
+		"/api/intake/revert", "/api/intake/forget",
 		"/api/dirprobe/refresh", "/api/config/restore-corrupt",
 		"/api/scan", "/api/fix", "/api/lrc/save",
 	}

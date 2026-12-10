@@ -154,7 +154,7 @@ func Collect(cfg core.Obj, limit int) (*CollectResult, error) {
 	}
 
 	// 从库里已有的目录反推「艺人 → 分类」，再用地区缓存补新艺人、按库形状
-	// 决定细分层。与体检/重排共用 EnrichRuleRegions，三处算出的路径必须一致。
+	// 决定细分层：整理落位必须沿用库里已有的结构，不能各算各的。
 	EnrichRuleRegions(cfg, &res.Rule)
 
 	res.Items = make([]Item, 0, len(files))

@@ -14,6 +14,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -65,18 +66,27 @@ func handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]core.Obj, 0, len(res.Items))
 	for _, it := range res.Items {
+		// filepath.Base("") 会返回 "."，随行文件为空时必须留空，
+		// 否则前端会显示「随行：歌词 . · 封面 .」。
+		lyric, cover := "", ""
+		if it.Lyric != "" {
+			lyric = filepath.Base(it.Lyric)
+		}
+		if it.Cover != "" {
+			cover = filepath.Base(it.Cover)
+		}
 		items = append(items, core.Obj{
 			"src": it.Src, "dst": it.Dst, "dir": it.DstDir, "name": it.DstName,
 			"ext": it.Ext, "conflict": it.Conflict, "verdict": it.Verdict,
 			"reason": it.Reason, "quality": it.Quality, "target_quality": it.TargetQuality,
-			"title": it.Title, "artist": it.Artist, "album": it.Album,
+			"title": it.Title, "artist": it.Artist, "album_artist": it.AlbumArtist, "album": it.Album,
 			"track": it.Track, "disc": it.Disc, "year": it.Year,
 			"category": it.Category, "size": it.Size, "duration": it.Duration,
 			"notes": it.Notes, "dir_hint": it.DirHint, "reused": it.ReusedDir,
 			"blocked": it.Blocked,
 			// 随行文件：只报「有没有」，不把待整理目录里的文件名塞进预览。
-			"lyric": filepath.Base(it.Lyric),
-			"cover": filepath.Base(it.Cover),
+			"lyric": lyric,
+			"cover": cover,
 			"warn":  it.Conflict == "" && (len(it.Notes) > 0 || it.DirHint != ""),
 		})
 	}
@@ -185,6 +195,58 @@ func handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	}
 	// 直接回一份任务快照：前端拿到就能开始跟随进度，不用再猜 id 去列表里找。
 	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "delete_source": deleteSource})
+}
+
+// handleOrganizeTags 修改待整理目录里单个文件的文本标签。
+// 只允许「待整理」目录内的音频文件；改完前端重新预览，目标路径会按新标签重算。
+func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
+	if !RequireWrite(w, r) {
+		return
+	}
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	src := strings.TrimSpace(core.Str(body["src"]))
+	if src == "" {
+		WriteErr(w, 400, "缺少文件路径")
+		return
+	}
+	cfg := store.LoadConfig()
+	org, _ := cfg["organize"].(core.Obj)
+	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	if inbox == "" {
+		WriteErr(w, 400, "待整理目录未设置")
+		return
+	}
+	if !pathWithin(inbox, src) {
+		WriteErr(w, 400, "只允许修改「待整理」目录里的文件")
+		return
+	}
+	st, err := os.Stat(src)
+	if err != nil || !st.Mode().IsRegular() {
+		WriteErr(w, 400, "文件不存在或不是普通文件")
+		return
+	}
+	if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
+		WriteErr(w, 400, "不是支持的音频格式")
+		return
+	}
+	updates := map[string]string{}
+	for _, k := range []string{"title", "artist", "album", "album_artist", "year", "track", "disc", "genre"} {
+		if v, ok := body[k]; ok {
+			updates[k] = strings.TrimSpace(core.Str(v))
+		}
+	}
+	if len(updates) == 0 {
+		WriteErr(w, 400, "没有要写入的标签")
+		return
+	}
+	if err := media.WriteAudioTags(src, updates, nil, false); err != nil {
+		WriteErr(w, 500, "写标签失败："+err.Error())
+		return
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "src": viewerPath(r, src)})
 }
 
 // pathWithin 判断 p 是否严格在 root 内部（root 自身不算）。

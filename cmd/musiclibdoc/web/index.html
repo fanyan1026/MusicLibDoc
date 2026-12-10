@@ -58,9 +58,15 @@
   <div class="body">
     <aside class="sidebar">
       <div class="side-head">
+        <div class="side-group"><span class="side-caret">▾</span>乐库</div>
         <div class="side-tabs" id="sideTabs">
           <button class="side-tab active" data-stab="album">歌手 / 专辑</button>
           <button class="side-tab" data-stab="dir">目录</button>
+        </div>
+        <div class="side-group"><span class="side-caret">▾</span>待整理</div>
+        <div class="side-tabs" id="toolTabs">
+          <button class="side-tab" data-tool="organize">待整理</button>
+          <button class="side-tab" data-tool="cue">CUE 分割</button>
         </div>
         <input type="search" id="treeSearch" placeholder="搜索歌手 / 专辑 / 歌曲">
         <div class="side-tools">
@@ -71,6 +77,7 @@
         </div>
       </div>
       <div id="tree" class="tree"><div class="empty">还没有曲库数据：先在「目录设置」填音乐库路径，再点「扫描音乐库」</div></div>
+      <div id="toolTree" class="tree hidden"></div>
     </aside>
 
     <main class="main">
@@ -105,6 +112,33 @@
         </div>
       </div>
       <div id="mainView" class="view"></div>
+
+      <!-- 待整理工作台：左侧工具节点切换这里的内容，配置与操作都放在页内，不再塞进设置抽屉 -->
+      <div id="toolView" class="tool-view hidden">
+        <div class="tool-head">
+          <div class="tool-title-wrap">
+            <h2 id="toolTitle">自动整理</h2>
+            <p class="muted" id="toolSub"></p>
+          </div>
+          <div class="tool-actions">
+            <button class="btn ghost hidden" id="btnToolCfg">整理设置</button>
+            <button class="btn ghost hidden" id="btnOrgPreview">预览整理</button>
+            <button class="btn primary hidden" id="btnOrgRun">开始整理</button>
+            <button class="btn ghost hidden" id="btnCueScan">扫描待整理目录</button>
+          </div>
+        </div>
+
+        <section id="toolOrganize" class="tool-body hidden">
+          <div class="hint">整理参数（待整理目录、目标库、模板、分类与地区）在「设置 → 乐库目录 → 自动整理设置」里维护。「预览整理」只计算目标路径，不动任何文件。以左侧选中的文件夹为准：右侧每行也可以逐条「入库」，目标路径当场可改；「开始整理」按整批规则跑，不覆盖任何已有文件。执行时会真正复制进库：先写半成品、校验可读，再提交；任何一个文件失败都不会在库里留下半个文件，源文件也只在校验通过后才删除。落位后的曲目，自动刮削只补歌词，不写标签、不改名——整理定下的路径不会被冲掉。</div>
+          <div id="orgPreviewBody" class="hint" style="margin-top:10px"></div>
+          <div id="orgRunBody" class="hint" style="margin-top:8px"></div>
+        </section>
+
+        <section id="toolCue" class="tool-body hidden">
+          <div class="hint">把「整轨 + .cue」切成逐轨 FLAC，输出到待整理目录下的专辑子目录（源整轨与 cue 不删，切完再点「预览整理」按标签入库；被 cue 指向的整轨会自动跳过，不会重复入库）。输出统一 FLAC：APE / WAV 无损转码，顺带写入曲名、歌手、曲号与同目录封面。</div>
+          <div id="cueBody" style="font-size:12px"></div>
+        </section>
+      </div>
     </main>
   </div>
   <!-- 分页条放在列表外面：侧栏与卡片底边对齐，页码说明单独压在最底部 -->
@@ -160,7 +194,6 @@
           <button class="drawer-tab" data-dtab="account">账号相关</button>
           <button class="drawer-tab" data-dtab="lyrics">歌词选项</button>
           <button class="drawer-tab" data-dtab="automation">自动刮削</button>
-          <button class="drawer-tab" data-dtab="paths">路径体检</button>
           <button class="drawer-tab" data-dtab="notify">通知设置</button>
           <button class="drawer-tab" data-dtab="about">关于</button>
         </nav>
@@ -193,11 +226,8 @@
               </div>
               <div class="src-panel" style="margin-top:14px">
                 <div class="src-head">
-                  <span>自动整理</span>
-                  <span style="display:flex;gap:6px">
-                    <button class="mini" id="btnOrgPreview">预览整理</button>
-                    <button class="mini" id="btnOrgRun">开始整理</button>
-                  </span>
+                  <span>自动整理设置</span>
+                  <span class="hint" style="font-size:12px">预览与执行在左侧「待整理 → 自动整理」</span>
                 </div>
                 <label class="field"><span>待整理目录（绝对路径，把新歌丢进去）</span><input type="text" id="cfgOrgInbox" placeholder="/vol2/1000/影视库2/音乐/待整理"></label>
                 <label class="field"><span>目标音乐库目录</span><input type="text" id="cfgOrgRoot" placeholder="/vol2/1000/影视库2/音乐"></label>
@@ -233,17 +263,6 @@
                   <label class="field"><span>组合目录（乐团 / 乐队；留空表示不单列这一档）</span><input type="text" id="cfgOrgSplitGroup" placeholder="组合"></label>
                   <div id="orgRegionBody" class="hint" style="font-size:12px;margin-top:6px"></div>
                 </div>
-                <div class="hint">「预览整理」只计算目标路径，不动任何文件。每行也可以逐条「入库」，目标路径当场可改（标签算得不对就按你给的路径走）；「开始整理」按整批规则跑，不覆盖任何已有文件。执行时会真正复制进库：先写半成品、校验可读，再提交；任何一个文件失败都不会在库里留下半个文件，源文件也只在校验通过后才删除。落位后的曲目，自动刮削只补歌词，不写标签、不改名——不管「刮削时写回标签」和「按标签重命名」怎么设，整理定下的路径都不会被冲掉。</div>
-                <div class="src-panel" style="margin-top:12px">
-                  <div class="src-head">
-                    <span>CUE 分割（整轨 + .cue）</span>
-                    <button class="mini" id="btnCueScan">扫描待整理目录</button>
-                  </div>
-                  <div class="hint">把「整轨 + .cue」切成逐轨 FLAC，输出到待整理目录下的专辑子目录（源整轨与 cue 不删，切完再点「预览整理」按标签入库；被 cue 指向的整轨会自动跳过，不会重复入库）。输出统一 FLAC：APE / WAV 无损转码，顺带写入曲名、歌手、曲号与同目录封面。</div>
-                  <div id="cueBody" style="font-size:12px"></div>
-                </div>
-                <div id="orgPreviewBody" class="hint" style="margin-top:10px"></div>
-                <div id="orgRunBody" class="hint" style="margin-top:8px"></div>
               </div>
             </section>
 
@@ -275,27 +294,6 @@
                   </select>
                 </label>
                 <div id="intakeBody" class="hint" style="font-size:12.5px;margin-top:8px">正在读取…</div>
-              </div>
-            </section>
-
-            <section class="drawer-panel" data-dpanel="paths">
-              <div class="settings-sec" style="margin-top:0;padding-top:0;border-top:0">路径体检</div>
-              <div class="src-panel">
-                <div class="src-head">
-                  <span>标签与磁盘位置比对</span>
-                  <button class="mini" id="btnPathCheck">立即体检</button>
-                </div>
-                <div class="hint">逐首读取文件标签，按当前命名模板重算「这首应该在哪」，再和磁盘上的实际位置比较。全程只读、不动文件。入库时算出的路径只是那一刻的结果：刮削写回标签、你在修复页改专辑，都会让目录名变旧，这里把差的地方列出来。</div>
-                <div class="hint" id="pathDriftMeta" style="font-size:12.5px;margin-top:8px">还没体检过。</div>
-                <div id="pathDriftBody" style="margin-top:8px"></div>
-              </div>
-              <div class="src-panel" style="margin-top:12px">
-                <div class="src-head">
-                  <span>重建曲库（搬过库之后）</span>
-                  <button class="mini" id="btnRebuild">重建</button>
-                </div>
-                <div class="hint">手动把专辑目录搬走或改名之后点这里：清空入库账本、作废旧体检结果，然后全量扫描并重做体检。曲目 id 由路径生成，搬过的曲目会当成新曲目，手动标记（已处理 / 纯音乐 / 不是双语）和歌词锁定需要重新核对。</div>
-                <div class="hint" id="rebuildMeta" style="font-size:12.5px;margin-top:8px"></div>
               </div>
             </section>
 
