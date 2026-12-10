@@ -139,6 +139,34 @@ func TestPinCoverPathProtectsFromForceGC(t *testing.T) {
 	}
 }
 
+// 根目录旧图（32/64 位 hex 专辑缩略图、embedded-*.jpg）反解不出 16 位哈希，
+// 按契约不支持 pin：PinCoverPath 返回 nil，GC 靠「删除标记 + 请求等待」保证
+// 不并发删除。固定这个契约，避免以后误以为根目录也受 pin 保护。
+func TestRootLegacyCoverIsNotPinnable(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	if err := os.MkdirAll(CoverRoot(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	name := "1122334455667788aabbccddeeff0011.jpg" // 32 位 hex：旧版专辑缩略图
+	p := CoverRoot() + string(os.PathSeparator) + name
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if unpin := PinCoverPath(p); unpin != nil {
+		unpin()
+		t.Fatal("根目录旧图不应支持 pin")
+	}
+	old := time.Now().Add(-24 * time.Hour)
+	if err := os.Chtimes(p, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, removed, failed, statFailed := CoverStoreGC(map[string]bool{}, map[string]bool{}, 0); removed != 1 {
+		t.Fatalf("未 pin 的根目录旧图应被 force GC 清理，实际 removed=%d failed=%d statFailed=%d",
+			removed, failed, statFailed)
+	}
+}
+
 // 自动 GC 用 abort 给任务让路：任务一开始就不再删除，剩余文件留到下一轮。
 func TestCoverStoreGCAbortStopsDeleting(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())

@@ -104,10 +104,16 @@ func CheckDirAccess(dir string, needWrite bool) error {
 	// 这时体检说「可写」，实际封面落盘、整理改名照样失败，用户会以为权限已修好。
 	// EBUSY 之类（杀毒/索引临时占用）不改变权限结论，只记日志。
 	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		if errors.Is(err, fs.ErrPermission) || isReadOnlyFS(err) || isPermissionText(err) {
-			return err
-		}
+		// 这个文件删不掉就只能留在用户目录里，必须把完整路径写进日志：
+		// 体检界面只显示目录级原因，不写这里的话修好 ACL 后没人知道还有残留。
 		Logf("WARN", "写权限探测临时文件删除失败（可手工清理）: "+name+" "+err.Error())
+		if errors.Is(err, fs.ErrPermission) || isReadOnlyFS(err) || isPermissionText(err) {
+			// 只读挂载走 EROFS 提示；权限类再区分「能建不能删」，给出要勾的 ACL 项。
+			if isReadOnlyFS(err) {
+				return err
+			}
+			return &dirDeleteDeniedError{err: err}
+		}
 	}
 	return nil
 }
@@ -128,6 +134,21 @@ func isPermissionText(err error) bool {
 	return false
 }
 
+// dirDeleteDeniedError 标记「目录允许新建，但删除探测文件被拒」。
+// 飞牛的 ACL 把「删除自身 / 删除子文件夹及文件」和创建分开授权（官方文档明确
+// 支持「可上传但不可删除」），这种目录对我们其实不可写：原子写封面要 rename
+// 覆盖、整理要移除源文件、失败回滚要删临时文件。带上标记是为了给出可照做的提示。
+type dirDeleteDeniedError struct{ err error }
+
+func (e *dirDeleteDeniedError) Error() string { return e.err.Error() }
+func (e *dirDeleteDeniedError) Unwrap() error { return e.err }
+
+// isDeleteDenied 判断是否为「能建不能删」的 ACL 场景。
+func isDeleteDenied(err error) bool {
+	var d *dirDeleteDeniedError
+	return errors.As(err, &d)
+}
+
 // DescribeFSAccessError 把底层 errno 翻译成管理员能直接照做的中文提示。
 // EROFS（存储池只读）与 EACCES/EPERM（ACL 没授权）修法不同，必须分开说。
 func DescribeFSAccessError(err error, dir string, needWrite bool) string {
@@ -144,6 +165,9 @@ func DescribeFSAccessError(err error, dir string, needWrite bool) string {
 	case isReadOnlyFS(err):
 		return dir + " 所在存储池当前为只读挂载（EROFS），应用无法" + action +
 			"；请检查飞牛存储池状态（是否降级/写保护）后重试"
+	case isDeleteDenied(err):
+		// 按飞牛官方术语给出要勾的项：只给「授权该目录」会让人反复重试仍失败。
+		return dir + " 允许新建文件但禁止删除/改名（ACL 缺少删除权限）；请到飞牛「设置 → 应用 → 乐库医生 → 访问权限」勾选「删除自身」「删除子文件夹及文件」，或直接改为「读写」后重试"
 	case errors.Is(err, fs.ErrPermission) || isPermissionText(err):
 		return "应用账号无权" + action + " " + dir +
 			"。请到飞牛「设置 → 应用 → 乐库医生 → 访问权限」授权该目录后重试"
@@ -221,11 +245,28 @@ func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 	}
 	p.Checked = 1
 
+	// 音乐根允许配成软链（如 /mnt/music -> 真实池目录）。CheckDirAccess 走 os.Stat
+	// 会跟随软链，但 WalkDir 不跟随，直接遍历软链根只会得到「1 个目录、全绿」的假结论。
+	// 这里按真实路径遍历，报告时再把前缀换回用户配置的路径。
+	walkRoot := root
+	if real, err := filepath.EvalSymlinks(root); err == nil && real != "" && real != root {
+		walkRoot = real
+	}
+	display := func(p string) string {
+		switch {
+		case walkRoot == root, p == walkRoot:
+			return p
+		case strings.HasPrefix(p, walkRoot+string(os.PathSeparator)):
+			return root + p[len(walkRoot):]
+		}
+		return p
+	}
+
 	// WalkDir 保证字典序，失败列表稳定可复现。排除判定与扫描/watch 同口径：
 	// exclude_dirs 存目录名（basename），且跳过隐藏目录——否则 @eaDir、#recycle、
 	// .git 这类目录会被逐个探测，只读系统目录还会被误报成「不可写」。
 	var children []string
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, err error) error {
 		if dirProbeCancel.Load() {
 			return fs.SkipAll
 		}
@@ -233,12 +274,12 @@ func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 			// 子目录不可读本身就是要报的问题：静默跳过会让体检全绿，
 			// 而扫描/写歌词仍在该目录失败。计入 Failed 并跳过整棵子树。
 			if d == nil || d.IsDir() {
-				p.Failed = append(p.Failed, DirProbeFailure{Dir: path, Reason: DescribeFSAccessError(err, path, false)})
+				p.Failed = append(p.Failed, DirProbeFailure{Dir: display(path), Reason: DescribeFSAccessError(err, display(path), false)})
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if !d.IsDir() || path == root {
+		if !d.IsDir() || path == walkRoot {
 			return nil
 		}
 		if strings.HasPrefix(d.Name(), ".") || excludes[d.Name()] {
@@ -258,7 +299,7 @@ func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 		p.Checked++
 		dirProbeChecked.Add(1)
 		if err != nil {
-			p.Failed = append(p.Failed, DirProbeFailure{Dir: path, Reason: DescribeFSAccessError(err, path, true)})
+			p.Failed = append(p.Failed, DirProbeFailure{Dir: display(path), Reason: DescribeFSAccessError(err, display(path), true)})
 		}
 	}
 	p.At = time.Now().Format("2006-01-02 15:04:05")

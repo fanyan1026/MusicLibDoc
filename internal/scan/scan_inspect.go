@@ -166,8 +166,9 @@ func FlushEmbeddedCoverPath(path string) bool {
 		return false
 	}
 	if st, err := os.Stat(path); err == nil && st.Size() > 0 {
-		refreshCoverFreshness(path, st)
-		return true
+		// 复用旧文件时刷新失败就放弃它：mtime 保护失效意味着 force GC 可能在
+		// 写库前删掉，返回 true 会让曲库落到 404 路径，比暂时没有封面更糟。
+		return refreshCoverFreshness(path, st)
 	}
 	v, ok := EmbeddedCoverWork.LoadAndDelete(path)
 	if !ok {
@@ -185,26 +186,30 @@ func FlushEmbeddedCoverPath(path string) bool {
 	if err != nil || st.Size() == 0 {
 		return false
 	}
-	refreshCoverFreshness(path, st)
+	if !refreshCoverFreshness(path, st) {
+		return false
+	}
 	coverExists.Store(path, struct{}{})
 	return true
 }
 
 // refreshCoverFreshness 把「已存在但 mtime 较旧」的封面刷新成当前时间，让封面 GC
 // 的最近写入保护覆盖「落盘 → 写库」这段窗口。已经足够新的不碰，避免在 NAS 上
-// 无谓唤醒机械盘；刷新失败不阻塞流程（GC 最多提前删掉，写库后下次复检会重建），
-// 但要留一条 WARN：文件允许删除却不允许改 mtime 的 ACL 会让保护静默失效，
-// 之后出现「刚复检完封面又 404」时能从这里确认原因。
-func refreshCoverFreshness(path string, st os.FileInfo) {
+// 无谓唤醒机械盘。返回 false 表示刷新失败、保护没有生效，调用方不应再把这个
+// 路径当成可用封面（否则写库后可能正好被 force GC 删掉，页面上就是 404）。
+func refreshCoverFreshness(path string, st os.FileInfo) bool {
 	const freshWindow = 2 * time.Minute
 	if st == nil || time.Since(st.ModTime()) < freshWindow {
-		return
+		return true
 	}
 	now := time.Now()
 	if err := os.Chtimes(path, now, now); err != nil {
-		store.Logf("WARN", "封面 mtime 刷新失败，写库前可能被封面 GC 删除："+path+" "+
+		// ACL 允许删除却不允许改 mtime 时保护会静默失效，日志带上完整路径与授权提示。
+		store.Logf("WARN", "封面 mtime 刷新失败，本次不引用该封面："+path+" "+
 			store.DescribeFSAccessError(err, filepath.Dir(path), true))
+		return false
 	}
+	return true
 }
 
 // flushEmbeddedCoverWork 单 goroutine 批量落盘内嵌封面。pin 非空时，复用或
