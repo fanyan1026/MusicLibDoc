@@ -249,8 +249,20 @@ func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 	// 会跟随软链，但 WalkDir 不跟随，直接遍历软链根只会得到「1 个目录、全绿」的假结论。
 	// 这里按真实路径遍历，报告时再把前缀换回用户配置的路径。
 	walkRoot := root
-	if real, err := filepath.EvalSymlinks(root); err == nil && real != "" && real != root {
-		walkRoot = real
+	if li, err := os.Lstat(root); err == nil && li.Mode()&os.ModeSymlink != 0 {
+		real, err := filepath.EvalSymlinks(root)
+		if err != nil || real == "" {
+			// 软链解析不了（目标不存在/中途断开）时不能退回 WalkDir(root)：
+			// 那样只会遍历到 1 个目录，用户看到的是假的「全绿」。
+			reason := "软链接无法解析（目标不存在或当前账号无权访问），未能检查子目录"
+			if err != nil {
+				reason += "：" + err.Error()
+			}
+			p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: reason})
+			p.At = time.Now().Format("2006-01-02 15:04:05")
+			return p
+		}
+		walkRoot = filepath.Clean(real)
 	}
 	display := func(p string) string {
 		switch {

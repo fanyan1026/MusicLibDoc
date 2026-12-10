@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func mp4Box(typ string, parts ...[]byte) []byte {
@@ -93,5 +96,77 @@ func TestStreamM4AFaststartAlreadyFastIsNoop(t *testing.T) {
 	}
 	if changed || out.Len() != 0 {
 		t.Fatal("本来就是 faststart 的文件不应生成缓存")
+	}
+}
+
+// 构建函数解锁后到 ServeAudio os.Open 之间，文件没有任何引用；只靠 keep 只保护
+// 发起方那一轮 GC，并发请求的 GC 仍可能删掉它。这里固定「刚构建的缓存不许被
+// 任何一轮 GC 删除」。
+func TestPlayCacheFreshSurvivesGCWithoutKeep(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	dir := filepath.Join(store.DataDir(), "playcache")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldPath := filepath.Join(dir, "old.nopic.flac")
+	freshPath := filepath.Join(dir, "fresh.mp3")
+	sizes := map[string]int64{
+		oldPath:   int64(200 * 1024 * 1024),
+		freshPath: int64(400 * 1024 * 1024),
+	}
+	for path, size := range sizes {
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Truncate(size); err != nil {
+			_ = f.Close()
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTime := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(oldPath, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	markPlayCacheFresh(freshPath)
+	defer func() {
+		playCacheFreshMu.Lock()
+		delete(playCacheFresh, filepath.Clean(freshPath))
+		playCacheFreshMu.Unlock()
+	}()
+	if !playCacheRecentlyBuilt(freshPath) {
+		t.Fatal("刚登记的缓存应处于新鲜期")
+	}
+	// 600MiB 超过上限，删掉 200MiB 后仍在 350MiB 水位之上：没有新鲜度保护时
+	// 第二个候选（本次要 os.Open 的文件）会被删掉。
+	freed, saved := PlayCacheGCKeep("")
+	if freed != 1 || saved != sizes[oldPath] {
+		t.Fatalf("GC freed=%d saved=%d，应只删掉那个旧文件", freed, saved)
+	}
+	if _, err := os.Stat(freshPath); err != nil {
+		t.Fatalf("新鲜期内未被 keep 点名的缓存被 GC 删除：%v", err)
+	}
+}
+
+func TestPlayCacheFreshExpires(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.mp3")
+	markPlayCacheFresh(p)
+	defer func() {
+		playCacheFreshMu.Lock()
+		delete(playCacheFresh, filepath.Clean(p))
+		playCacheFreshMu.Unlock()
+	}()
+	if !playCacheRecentlyBuilt(p) {
+		t.Fatal("刚登记应判定为新鲜")
+	}
+	playCacheFreshMu.Lock()
+	playCacheFresh[filepath.Clean(p)] = time.Now().Add(-playCacheFreshTTL - time.Second)
+	playCacheFreshMu.Unlock()
+	if playCacheRecentlyBuilt(p) {
+		t.Fatal("超过 TTL 后不应再算新鲜")
 	}
 }

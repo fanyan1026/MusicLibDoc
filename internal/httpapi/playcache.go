@@ -37,6 +37,41 @@ var (
 	playCacheBuildSema = make(chan struct{}, 2)
 )
 
+// playCacheFreshTTL 是「刚构建/刚命中」的缓存文件在内存里的保留期。
+// 构建函数解锁后、调用方 os.Open 之前没有任何引用，仅靠 PlayCacheGCKeep
+// 只能保护发起方自己那一轮 GC；另一个并发请求的 GC 仍可能刚好删掉这个文件，
+// 用户就会看到偶发「音频文件不存在」。把最近可用的缓存登记 2 分钟即可跨轮保护。
+const playCacheFreshTTL = 2 * time.Minute
+
+var (
+	playCacheFreshMu sync.Mutex
+	playCacheFresh   = map[string]time.Time{}
+)
+
+// markPlayCacheFresh 登记一个「马上会被 os.Open」的缓存文件，期间 GC 不删它。
+func markPlayCacheFresh(p string) {
+	if p == "" {
+		return
+	}
+	now := time.Now()
+	playCacheFreshMu.Lock()
+	playCacheFresh[filepath.Clean(p)] = now
+	// 顺手清过期项，避免 GC 不跑时 map 只增不减。
+	for k, t := range playCacheFresh {
+		if now.Sub(t) > playCacheFreshTTL {
+			delete(playCacheFresh, k)
+		}
+	}
+	playCacheFreshMu.Unlock()
+}
+
+func playCacheRecentlyBuilt(p string) bool {
+	playCacheFreshMu.Lock()
+	defer playCacheFreshMu.Unlock()
+	t, ok := playCacheFresh[filepath.Clean(p)]
+	return ok && time.Since(t) <= playCacheFreshTTL
+}
+
 // lockPlayCache 取某个缓存文件的构建锁（先键锁再进全局信号量），返回解锁函数。
 func lockPlayCache(key string) func() {
 	playCacheLockMu.Lock()
@@ -472,6 +507,8 @@ func flacFixCache(path string) string {
 	}
 	unlock := lockPlayCache(out)
 	defer unlock()
+	// 从这一刻起（构建或命中）到调用方 os.Open 完成，文件必须不被 GC 删除。
+	markPlayCacheFresh(out)
 	if st, err := os.Stat(out); err == nil && st.Size() > 1024 {
 		touchCache(out)
 		return out
@@ -500,6 +537,7 @@ func playCacheMp3From(identity, path string) string {
 	}
 	unlock := lockPlayCache(out)
 	defer unlock()
+	markPlayCacheFresh(out)
 	if st, err := os.Stat(out); err == nil && st.Size() > 0 {
 		touchCache(out)
 		return out
@@ -572,6 +610,7 @@ func m4aFaststartCache(path string) string {
 	}
 	unlock := lockPlayCache(out)
 	defer unlock()
+	markPlayCacheFresh(out)
 	if st, err := os.Stat(out); err == nil && st.Size() > 1024 {
 		touchCache(out)
 		return out
@@ -898,6 +937,11 @@ func PlayCacheGCKeep(keep string) (freed int, saved int64) {
 			break
 		}
 		if keep != "" && filepath.Clean(it.path) == filepath.Clean(keep) {
+			continue
+		}
+		// 刚构建/刚命中的缓存：调用方可能还没 os.Open，2 分钟内一律不作为
+		// 删除候选。keep 只覆盖发起方自己的那一轮 GC，这个登记才能跨轮生效。
+		if playCacheRecentlyBuilt(it.path) {
 			continue
 		}
 		// 只保护发起方自己的 keep 不够：另一个请求可能刚 rename 完、还没

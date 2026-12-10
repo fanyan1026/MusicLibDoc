@@ -217,6 +217,66 @@ func RemoveWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]
 	}
 }
 
+// watchRealRoot 返回真正交给 inotify 订阅的路径。音乐目录本身是软链时，
+// 必须解析到目标目录：inotify 不跟随软链，filepath.Walk 见到软链根
+// （Lstat 语义）会直接当作非目录跳过，一个子目录都订阅不到。
+// 解析失败时退回 Clean 后的原路径，让订阅失败进入 30 秒重试流程。
+func watchRealRoot(dir string) string {
+	clean := filepath.Clean(dir)
+	if li, err := os.Lstat(clean); err == nil && li.Mode()&os.ModeSymlink == 0 {
+		return clean
+	}
+	real, err := filepath.EvalSymlinks(clean)
+	if err != nil || real == "" {
+		return clean
+	}
+	return filepath.Clean(real)
+}
+
+// watchRootMap 维护「真实路径 -> 配置里的逻辑路径」映射，只在软链根时两者不同。
+// 订阅、watched、RemoveWatchTree 必须用真实路径（inotify 上报的也是真实路径），
+// 而 SafeInside、schedule、日志都用用户配置的逻辑路径，所以事件一进循环先映射回来。
+type watchRootMap struct {
+	pairs []watchRootPair
+}
+
+type watchRootPair struct {
+	real    string
+	logical string
+}
+
+// add 登记一个配置目录并返回其真实路径。
+func (m *watchRootMap) add(dir string) string {
+	logical := filepath.Clean(dir)
+	real := watchRealRoot(logical)
+	if real == logical {
+		return real
+	}
+	for _, p := range m.pairs {
+		if p.real == real {
+			return real
+		}
+	}
+	m.pairs = append(m.pairs, watchRootPair{real: real, logical: logical})
+	// 长前缀优先：配置了 /lib 与 /lib/sub 这类嵌套根时按最具体的根映射。
+	sort.Slice(m.pairs, func(i, j int) bool { return len(m.pairs[i].real) > len(m.pairs[j].real) })
+	return real
+}
+
+// toLogical 把真实路径映射回配置的逻辑路径；不在软链根下时原样返回。
+func (m *watchRootMap) toLogical(p string) string {
+	clean := filepath.Clean(p)
+	for _, pair := range m.pairs {
+		if clean == pair.real {
+			return pair.logical
+		}
+		if strings.HasPrefix(clean, pair.real+string(os.PathSeparator)) {
+			return pair.logical + clean[len(pair.real):]
+		}
+	}
+	return clean
+}
+
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
 // StartWatchScan。会话在 configs 的目录集合变化时返回，让上层重建。
 func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
@@ -230,9 +290,11 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 
 	watched := map[string]bool{}
 	excludes := store.ExcludeDirs(cfg)
+	// 软链根：订阅用 EvalSymlinks 后的真实路径，事件再映射回逻辑路径。
+	roots := &watchRootMap{}
 	for _, d := range dirs {
 		if st, err := os.Stat(d); err == nil && st.IsDir() {
-			AddWatchTree(watcher, d, watched, excludes)
+			AddWatchTree(watcher, roots.add(d), watched, excludes)
 		}
 	}
 	if len(watched) == 0 {
@@ -312,12 +374,13 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 			// 30 秒对配置的音乐目录做一次兜底订阅，避免「新文件永不入库」。
 			for _, d := range store.MusicDirs(cur) {
 				dc := filepath.Clean(d)
-				if watched[dc] {
+				real := roots.add(d)
+				if watched[real] {
 					continue
 				}
 				if st, err := os.Stat(d); err == nil && st.IsDir() {
 					before := len(watched)
-					AddWatchTree(watcher, d, watched, excludes)
+					AddWatchTree(watcher, real, watched, excludes)
 					if len(watched) > before {
 						Logf("INFO", "实时监控补订阅根目录："+d)
 						schedule(dc)
@@ -359,15 +422,18 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 			// 事件会丢失。Rename 也要处理：从库外/其它目录整体拖入一张专辑
 			// 时，inotify 只会给 Rename，不会补 Create。
 			if ev.Op&(fsnotify.Create|fsnotify.Rename) != 0 {
-				if st, err := os.Stat(ev.Name); err == nil && st.IsDir() && store.SafeInside(ev.Name, dirs) {
-					base := filepath.Base(ev.Name)
+				// 事件路径是订阅时的真实路径；逻辑路径才是配置里的音乐目录。
+				evReal := filepath.Clean(ev.Name)
+				evLogical := roots.toLogical(evReal)
+				if st, err := os.Stat(evLogical); err == nil && st.IsDir() && store.SafeInside(evLogical, dirs) {
+					base := filepath.Base(evLogical)
 					if !strings.HasPrefix(base, ".") && !excludes[base] {
-						AddWatchTree(watcher, ev.Name, watched, excludes)
+						AddWatchTree(watcher, evReal, watched, excludes)
 						// 关键：补订阅前后，目录内可能已经在创建文件（例如一次性
 						// 复制整张专辑），这些文件的 Create 事件发生在订阅生效前会
 						// 永久丢失。所以每次发现新目录都无条件把该目录纳入防抖重扫，
 						// 用一次目录枚举兜住事件空窗期，而不是只依赖后续文件事件。
-						schedule(filepath.Clean(ev.Name))
+						schedule(evLogical)
 					}
 				}
 			}
@@ -379,11 +445,11 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 			if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 && watched[filepath.Clean(ev.Name)] {
 				clean := filepath.Clean(ev.Name)
 				RemoveWatchTree(watcher, clean, watched)
-				if parent := filepath.Dir(clean); store.SafeInside(parent, dirs) {
+				if parent := roots.toLogical(filepath.Dir(clean)); store.SafeInside(parent, dirs) {
 					schedule(parent)
 				}
 			}
-			if dir, ok := IsWatchablePath(ev.Name, cfg); ok {
+			if dir, ok := IsWatchablePath(roots.toLogical(ev.Name), cfg); ok {
 				schedule(dir)
 			}
 		case err, ok := <-watcher.Errors:

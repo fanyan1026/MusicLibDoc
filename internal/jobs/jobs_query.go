@@ -191,6 +191,24 @@ func TrackLrcPathOK(rec core.Obj) bool {
 	return true
 }
 
+// keepOldCoverOnFlushFailure 处理「复检封面落盘失败」。不能简单删掉字段：
+// MergeTrackSave 会把「base 有、next 没有」当成任务主动删除，连曲库里原本有效的
+// 封面一起抹掉。有旧封面时把字段还原成旧值，合并时会保留曲库当前封面，用户看到
+// 的是一张可能不够新的图，而不是 404；原本就没有封面才清空，避免指向不存在的文件。
+func keepOldCoverOnFlushFailure(fresh, rec core.Obj) {
+	if old := core.Str(rec["cover_embedded_path"]); old != "" {
+		fresh["cover_embedded_path"] = old
+		if oh, ok := rec["cover_hash"]; ok {
+			fresh["cover_hash"] = oh
+		} else {
+			delete(fresh, "cover_hash")
+		}
+		return
+	}
+	delete(fresh, "cover_embedded_path")
+	delete(fresh, "cover_hash")
+}
+
 // RecheckTrack 等价 Python jobs._recheck：单曲复检后保留扫描阶段才有的
 // 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
 func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
@@ -199,11 +217,8 @@ func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 	// 生产上只有扫描任务会调用 ScanResult.FlushEmbeddedCovers，单曲复检这条路
 	// 不 flush 就会把「还没写出来的缓存路径」交给 SaveTrackBatch，接口随后 404。
 	// 只落盘这一条记录的封面：整表 flush 会把并发请求的暂存一起消耗掉。
-	if cp := core.Str(fresh["cover_embedded_path"]); cp != "" {
-		if !scan.FlushEmbeddedCoverPath(cp) {
-			delete(fresh, "cover_embedded_path")
-			delete(fresh, "cover_hash")
-		}
+	if cp := core.Str(fresh["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
+		keepOldCoverOnFlushFailure(fresh, rec)
 	}
 	for _, k := range []string{"album_id", "artist_id", "album_artist", "album_artist_kind",
 		"album_artist_share", "artist_main", "artist_raw", "artist_feat", "artist_kind",

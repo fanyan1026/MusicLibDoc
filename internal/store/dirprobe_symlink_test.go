@@ -39,3 +39,27 @@ func TestProbeOneRootFullFollowsRootSymlink(t *testing.T) {
 		}
 	}
 }
+
+// 软链根解析失败（目标不存在/中途断开）时不能退回 WalkDir(软链)，否则只遍历到
+// 1 个目录就得出「可读可写、全绿」的假结论——实际情况是整个库一个子目录都没查。
+func TestProbeOneRootFullBrokenSymlinkIsNotGreen(t *testing.T) {
+	base := t.TempDir()
+	link := filepath.Join(base, "music-link")
+	if err := os.Symlink(filepath.Join(base, "not-exist"), link); err != nil {
+		t.Skip("当前环境不支持创建符号链接（Windows 需开发者模式或管理员）：" + err.Error())
+	}
+
+	p := probeOneRootFull(link, nil)
+	if p.Readable && p.Writable && len(p.Failed) == 0 {
+		t.Fatalf("断链根不应给出全绿结论：%+v", p)
+	}
+	if len(p.Failed) == 0 {
+		t.Fatal("断链根必须记录失败项")
+	}
+	if p.Dir != link {
+		t.Fatalf("结果应保留用户配置的软链路径，实际 %s", p.Dir)
+	}
+	if p.SubTotal != 0 {
+		t.Fatalf("未能遍历时不应伪造子目录数：%d", p.SubTotal)
+	}
+}

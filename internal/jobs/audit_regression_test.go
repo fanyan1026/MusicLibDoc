@@ -2,7 +2,11 @@ package jobs
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 func TestMarkZombieKeepsSlotsUntilGoroutineExits(t *testing.T) {
@@ -23,5 +27,54 @@ func TestMarkZombieKeepsSlotsUntilGoroutineExits(t *testing.T) {
 	case <-ctx.Done():
 	default:
 		t.Fatal("僵尸任务在途请求未被中断")
+	}
+}
+
+// 音乐根本身是软链时，inotify 必须订阅解析后的真实路径：filepath.Walk 见到软链根
+// （Lstat 语义）直接按非目录返回，一个子目录都订阅不到，实时监控等于失效。
+// 而事件路径是真实路径，必须映射回配置的逻辑路径，否则 SafeInside/扫描根校验会拒绝。
+func TestWatchSymlinkRootSubscribesRealTreeAndMapsBack(t *testing.T) {
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "pool", "music")
+	album := filepath.Join(realRoot, "album")
+	if err := os.MkdirAll(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	logical := filepath.Join(base, "music-link")
+	if err := os.Symlink(realRoot, logical); err != nil {
+		t.Skip("当前环境不支持创建符号链接（Windows 需开发者模式或管理员）：" + err.Error())
+	}
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watcher.Close()
+
+	// 直接订阅软链路径（旧行为）什么都拿不到，这正是需要解析的原因。
+	direct := map[string]bool{}
+	AddWatchTree(watcher, logical, direct, map[string]bool{})
+	if len(direct) != 0 {
+		t.Fatalf("软链根按字面路径订阅理应拿不到目录，实际 %v", direct)
+	}
+
+	roots := &watchRootMap{}
+	real := roots.add(logical)
+	if real == logical {
+		t.Fatal("软链根应解析成真实路径")
+	}
+	watched := map[string]bool{}
+	AddWatchTree(watcher, real, watched, map[string]bool{})
+	if !watched[real] || !watched[album] {
+		t.Fatalf("软链根的真实目录树未订阅全：%v", watched)
+	}
+
+	if got, want := roots.toLogical(filepath.Join(album, "01.flac")), filepath.Join(logical, "album", "01.flac"); got != want {
+		t.Fatalf("事件路径应映射回逻辑路径：got %s want %s", got, want)
+	}
+	if got := roots.toLogical(real); got != logical {
+		t.Fatalf("根自身应映射回逻辑路径：%s", got)
+	}
+	if got := roots.toLogical(filepath.Join(base, "other", "x.flac")); got != filepath.Join(base, "other", "x.flac") {
+		t.Fatalf("库外路径不应被改写：%s", got)
 	}
 }

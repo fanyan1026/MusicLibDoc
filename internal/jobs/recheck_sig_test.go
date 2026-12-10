@@ -40,3 +40,51 @@ func TestRecheckTrackSigVariesByBi(t *testing.T) {
 		t.Fatalf("不同 bi 模式不应得到相同签名：%v", sigStd)
 	}
 }
+
+// 复检封面落盘失败（常见是复用旧图时 mtime 刷新被 ACL 拒绝）时，不能把字段
+// 当成「任务主动删除」，否则合并会把曲库里原本有效的封面一起抹掉。这里固定
+// 「保留旧图」的语义：有旧封面就沿用，没有才清空。
+func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
+	base := core.Obj{
+		"id":                  "a",
+		"title":               "歌",
+		"cover_embedded_path": "/data/covers/old.jpg",
+		"cover_hash":          "0123456789abcdef",
+	}
+	fresh := core.Obj{
+		"id":                  "a",
+		"title":               "歌",
+		"cover_embedded_path": "/data/covers/new.jpg",
+		"cover_hash":          "fedcba9876543210",
+	}
+	keepOldCoverOnFlushFailure(fresh, base)
+	if fresh["cover_embedded_path"] != "/data/covers/old.jpg" || fresh["cover_hash"] != "0123456789abcdef" {
+		t.Fatalf("落盘失败应沿用旧封面字段：%v %v", fresh["cover_embedded_path"], fresh["cover_hash"])
+	}
+	cur := CopyObj(base)
+	cur["title"] = "任务运行期间改过的标题"
+	merged := MergeTrackSave(base, fresh, cur)
+	if merged["cover_embedded_path"] != "/data/covers/old.jpg" || merged["cover_hash"] != "0123456789abcdef" {
+		t.Fatalf("合并后曲库封面被误删：%v", merged)
+	}
+	if merged["title"] != "任务运行期间改过的标题" {
+		t.Fatalf("其他字段仍应按三方合并保留最新值：%v", merged["title"])
+	}
+	// 复检期间曲库把封面换成了更新的图：任务没改动封面就应保留当前值。
+	cur2 := CopyObj(base)
+	cur2["cover_embedded_path"] = "/data/covers/newer.jpg"
+	cur2["cover_hash"] = "aaaabbbbccccdddd"
+	if got := MergeTrackSave(base, fresh, cur2)["cover_embedded_path"]; got != "/data/covers/newer.jpg" {
+		t.Fatalf("并发更新的封面应优先保留：%v", got)
+	}
+
+	// 原来就没有封面：只能清空，不能留一条指向不存在文件的路径。
+	empty := core.Obj{"id": "b", "cover_embedded_path": "/data/covers/new.jpg", "cover_hash": "x"}
+	keepOldCoverOnFlushFailure(empty, core.Obj{"id": "b"})
+	if _, ok := empty["cover_embedded_path"]; ok {
+		t.Fatal("无旧封面时必须清空路径")
+	}
+	if _, ok := empty["cover_hash"]; ok {
+		t.Fatal("无旧封面时必须清空 hash")
+	}
+}
