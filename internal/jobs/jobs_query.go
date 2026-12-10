@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"sort"
 	"sync"
@@ -193,17 +194,21 @@ func TrackLrcPathOK(rec core.Obj) bool {
 
 // keepOldCoverOnFlushFailure 处理「复检封面落盘失败」。不能简单删掉字段：
 // MergeTrackSave 会把「base 有、next 没有」当成任务主动删除，连曲库里原本有效的
-// 封面一起抹掉。有旧封面时把字段还原成旧值，合并时会保留曲库当前封面，用户看到
-// 的是一张可能不够新的图，而不是 404；原本就没有封面才清空，避免指向不存在的文件。
+// 封面一起抹掉。旧封面仍在磁盘上时把字段还原成旧值，合并会保留曲库当前封面，
+// 用户看到的是一张可能不够新的图，而不是 404。
+// 旧路径不存在（记录本来就指向失效文件）时清空，别把 404 继续留在曲库。
 func keepOldCoverOnFlushFailure(fresh, rec core.Obj) {
-	if old := core.Str(rec["cover_embedded_path"]); old != "" {
-		fresh["cover_embedded_path"] = old
-		if oh, ok := rec["cover_hash"]; ok {
-			fresh["cover_hash"] = oh
-		} else {
-			delete(fresh, "cover_hash")
+	old := core.Str(rec["cover_embedded_path"])
+	if old != "" {
+		if st, err := os.Stat(old); err == nil && st.Size() > 0 {
+			fresh["cover_embedded_path"] = old
+			if oh, ok := rec["cover_hash"]; ok {
+				fresh["cover_hash"] = oh
+			} else {
+				delete(fresh, "cover_hash")
+			}
+			return
 		}
-		return
 	}
 	delete(fresh, "cover_embedded_path")
 	delete(fresh, "cover_hash")
