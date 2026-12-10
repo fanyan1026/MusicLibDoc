@@ -269,17 +269,25 @@ function notifyFormBody() {
   };
 }
 
+// 企业微信 Webhook 是否已保存过。GET 不回显地址（只回 wecom_webhook_set），
+// 打开设置时输入框始终为空，校验时用它区分「留空沿用」和「真的没填」。
+let wecomHookSaved = false;
+
 /* 通知配置的前端预校验：后端只在真正发送时 WARN，保存阶段会把
     “启用了但没填地址”的配置写进去，用户以为已经生效。这里在提交前挡住。 */
 function validateNotifyConfig(n) {
   if (!n) return "";
   if (n.wecom_enabled) {
-    if (!n.wecom_webhook) return "企业微信通知已启用，请填写 Webhook 地址";
-    let u = null;
-    try { u = new URL(n.wecom_webhook); } catch (e) { return "企业微信 Webhook 不是合法 URL"; }
-    if (u.protocol !== "https:" || u.hostname !== "qyapi.weixin.qq.com" ||
-        u.pathname !== "/cgi-bin/webhook/send" || !u.searchParams.get("key")) {
-      return "企业微信 Webhook 必须是 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…";
+    if (!n.wecom_webhook) {
+      // Webhook 只写不读：打开设置时输入框为空，留空提交表示沿用已保存的值。
+      if (!wecomHookSaved) return "企业微信通知已启用，请填写 Webhook 地址";
+    } else {
+      let u = null;
+      try { u = new URL(n.wecom_webhook); } catch (e) { return "企业微信 Webhook 不是合法 URL"; }
+      if (u.protocol !== "https:" || u.hostname !== "qyapi.weixin.qq.com" ||
+          u.pathname !== "/cgi-bin/webhook/send" || !u.searchParams.get("key")) {
+        return "企业微信 Webhook 必须是 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…";
+      }
     }
   }
   if (n.email_enabled) {
@@ -515,6 +523,7 @@ async function openDrawer(tab) {
   $("#cfgMailTo").value = n.email_to || "";
   $("#cfgNotifyWecom").checked = !!n.wecom_enabled;
   $("#cfgWecomHook").value = "";
+  wecomHookSaved = !!n.wecom_webhook_set;
   $("#cfgWecomHook").placeholder = n.wecom_webhook_set ? "已保存 Webhook，留空保持不变；填新值可覆盖" : "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...";
   $("#cfgNotifyDownload").checked = n.on_download !== false;
   $("#cfgNotifyAuto").checked = n.on_auto !== false;
