@@ -1160,7 +1160,6 @@ html.in-iframe .toasts { right: 10px; bottom: 10px; width: min(380px, calc(100vw
 
 /* 飞牛网关普通用户：只读访客。保留浏览、搜索、试听，隐藏管理入口。 */
 body.viewer #btnSettings,
-body.viewer #btnMenuLibrary,
 body.viewer #btnScan,
 body.viewer #btnAuto,
 body.viewer .switch-inline { display: none !important; }

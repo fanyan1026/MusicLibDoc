@@ -282,10 +282,6 @@ function bindEvents() {
   if (sbc) sbc.addEventListener("click", () => setSidebar(false));
   const mt = $("#btnMoreTools");
   if (mt) mt.addEventListener("click", () => setMoreTools(!$("#menuSettings").classList.contains("more-open")));
-  const ml = $("#btnMenuLibrary");
-  if (ml) ml.addEventListener("click", () => openDrawer("library"));
-  const ma = $("#btnMenuAppearance");
-  if (ma) ma.addEventListener("click", () => openDrawer("appearance"));
   $("#drawerClose").addEventListener("click", closeDrawer);
   const drawerTabs = $("#drawerTabs");
   if (drawerTabs) drawerTabs.addEventListener("click", e => {
