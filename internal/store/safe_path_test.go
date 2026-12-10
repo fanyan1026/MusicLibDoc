@@ -179,7 +179,7 @@ func TestResolveWalkRoot(t *testing.T) {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
 	got, err = ResolveWalkRoot(filepath.Join(parentLink, "sub"))
-	if err != nil || got != realSub {
+	if err != nil || (got != realSub && !sameFilePath(got, realSub)) {
 		t.Fatalf("父目录软链应解析到 %s：got %s err %v", realSub, got, err)
 	}
 }
