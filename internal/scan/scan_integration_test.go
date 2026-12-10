@@ -139,6 +139,63 @@ func TestScanLibraryDedupesNestedRoots(t *testing.T) {
 	}
 }
 
+// 父根排除了某个子目录，但用户又把该子目录单独配置为音乐根时，显式
+// music_dirs 必须优先：子根要自己作为遍历根，不能因父根的 exclude 被吞掉。
+func TestScanExplicitExcludedChildRootStillScanned(t *testing.T) {
+	wireScanHooks(t)
+	root := t.TempDir()
+	sub := filepath.Join(root, "excluded")
+	writeFile(t, filepath.Join(sub, "01.flac"), "")
+	cfg := Obj{
+		"music_dirs":   []interface{}{root, sub},
+		"exclude_dirs": []interface{}{"excluded"},
+	}
+	res := ScanLibraryIn(cfg, Obj{}, true, []string{root, sub}, nil, nil)
+	if len(res.Tracks) != 1 {
+		t.Fatalf("显式排除子根应仍被扫描，实际 %d 首；bad=%v", len(res.Tracks), res.BadRoots)
+	}
+	if len(res.BadRoots) != 0 {
+		t.Fatalf("显式排除子根不应被判坏根：%v", res.BadRoots)
+	}
+}
+
+// 解析器/合并阶段 panic 不等于文件已删除：有旧记录时必须保留旧元数据，
+// 并清掉已经不存在的旧封面引用，不能把整条记录当成删除。
+func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
+	wireScanHooks(t)
+	ApplyVerdict = func(rec Obj, rules string) bool {
+		panic("test inspect panic")
+	}
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "panic.flac")
+	if err := os.WriteFile(audio, []byte("not a flac"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := Obj{
+		"id":                  TrackID(audio),
+		"path":                audio,
+		"title":               "旧标题",
+		"artist":              "旧歌手",
+		"verify":              "old-verdict",
+		"cover_embedded_path": filepath.Join(dir, "gone.jpg"),
+		"cover_hash":          "deadbeefdeadbeef",
+	}
+	prev := Obj{"tracks": Obj{TrackID(audio): old}}
+	res := ScanLibraryIn(Obj{}, prev, true, []string{dir}, nil, nil)
+	if len(res.Tracks) != 1 {
+		t.Fatalf("panic 后应保留旧记录，实际 %d 条", len(res.Tracks))
+	}
+	if res.Tracks[0]["title"] != old["title"] || res.Tracks[0]["artist"] != old["artist"] {
+		t.Fatalf("panic 后旧元数据被覆盖：%v", res.Tracks[0])
+	}
+	if _, ok := res.Tracks[0]["cover_embedded_path"]; ok {
+		t.Fatalf("panic 兜底仍保留失效封面路径：%v", res.Tracks[0]["cover_embedded_path"])
+	}
+	if _, ok := res.Tracks[0]["cover_hash"]; ok {
+		t.Fatalf("panic 兜底仍保留失效 cover_hash：%v", res.Tracks[0]["cover_hash"])
+	}
+}
+
 func TestScanLibraryDedupesSymlinkAliasRoot(t *testing.T) {
 	wireScanHooks(t)
 	base := t.TempDir()

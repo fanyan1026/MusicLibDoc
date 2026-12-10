@@ -1,6 +1,8 @@
 package jobs
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -46,6 +48,49 @@ func TestSuspiciousEmptyRoots(t *testing.T) {
 	got := SuspiciousEmptyRoots(roots, prev, scanned, []string{"/music/bad"})
 	if len(got) != 1 || got[0] != "/music/lost" {
 		t.Fatalf("可疑空根=%v，应只有 /music/lost", got)
+	}
+}
+
+// 旧库可能只有软链别名路径。空根保护统计上次曲目时必须把别名展开，
+// 否则新增的别名删除范围会把空挂载点下的旧记录误删。
+func TestSuspiciousEmptyRootsWithAliasRecords(t *testing.T) {
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "pool", "music")
+	if err := os.MkdirAll(realRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "music-link")
+	if err := os.Symlink(realRoot, link); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	cfg := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
+	prev := core.Obj{"old": core.Obj{"path": filepath.Join(link, "01.flac")}}
+	got := SuspiciousEmptyRootsWithAliases(cfg, []string{realRoot}, prev, nil, nil)
+	if len(got) != 1 || got[0] != realRoot {
+		t.Fatalf("别名旧记录应识别空根 %q，得到 %v", realRoot, got)
+	}
+}
+
+// 全库扫描的空根保护要把软链别名映射到主根，否则拿别名和本次扫描结果
+// 比较会永远判空；普通嵌套子根必须保留，才能发现单个子根变空。
+func TestCanonicalTopRootsKeepsNestedAndMapsAlias(t *testing.T) {
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "pool", "music")
+	child := filepath.Join(realRoot, "album")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "music-link")
+	if err := os.Symlink(realRoot, link); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	cfgAlias := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
+	if got := CanonicalTopRoots(cfgAlias, []string{link}); len(got) != 1 || got[0] != realRoot {
+		t.Fatalf("别名根应映射到主根 %q，得到 %v", realRoot, got)
+	}
+	cfgNested := core.Obj{"music_dirs": []interface{}{realRoot, child}, "exclude_dirs": []interface{}{}}
+	if got := CanonicalTopRoots(cfgNested, []string{realRoot, child}); len(got) != 2 || got[0] != realRoot || got[1] != child {
+		t.Fatalf("普通嵌套子根应保留，得到 %v", got)
 	}
 }
 

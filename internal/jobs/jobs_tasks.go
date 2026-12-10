@@ -69,6 +69,80 @@ func SuspiciousEmptyRoots(roots []string, prevTracks core.Obj, scanned []core.Ob
 	return out
 }
 
+// SuspiciousEmptyRootsWithAliases 是 SuspiciousEmptyRoots 的别名感知版本：
+// 旧库可能把同一真实目录记在软链路径下，判断「上次有曲目、本次为空」时必须
+// 同时统计这些别名；本次扫描结果仍按规范主根统计，避免别名导致永远非空。
+func SuspiciousEmptyRootsWithAliases(cfg core.Obj, roots []string, prevTracks core.Obj, scanned []core.Obj, badRoots []string) []string {
+	candidates := WatchRemovalRoots(roots, badRoots)
+	if len(candidates) == 0 || len(prevTracks) == 0 {
+		return nil
+	}
+	previous := make(map[string]int, len(candidates))
+	current := make(map[string]int, len(candidates))
+	prevRoots := make(map[string][]string, len(candidates))
+	for _, root := range candidates {
+		prevRoots[root] = scan.AliasRoots(cfg, []string{root})
+	}
+	for _, tv := range prevTracks {
+		t, _ := tv.(core.Obj)
+		if t == nil {
+			continue
+		}
+		path := core.Str(t["path"])
+		for _, root := range candidates {
+			for _, pr := range prevRoots[root] {
+				if UnderSkippedPath(path, []string{pr}) {
+					previous[root]++
+					break
+				}
+			}
+		}
+	}
+	for _, t := range scanned {
+		path := core.Str(t["path"])
+		for _, root := range candidates {
+			if UnderSkippedPath(path, []string{root}) {
+				current[root]++
+			}
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, root := range candidates {
+		key := filepath.Clean(root)
+		if !seen[key] && previous[root] > 0 && current[root] == 0 {
+			out = append(out, root)
+			seen[key] = true
+		}
+	}
+	return out
+}
+
+// CanonicalTopRoots 把配置根整理成空根保护使用的候选路径：普通嵌套子根
+// 保留自己的路径，便于发现「某个子根变空」；软链别名映射到主根，避免拿
+// 别名路径和本次扫描结果比较时永远判空。
+func CanonicalTopRoots(cfg core.Obj, roots []string) []string {
+	out := make([]string, 0, len(roots))
+	seen := map[string]bool{}
+	add := func(p string) {
+		clean := filepath.Clean(p)
+		if clean == "" || seen[clean] {
+			return
+		}
+		seen[clean] = true
+		out = append(out, clean)
+	}
+	for _, root := range roots {
+		candidate := filepath.Clean(root)
+		canonical := scan.CanonicalRoots(cfg, []string{root})
+		if len(canonical) == 1 && !UnderSkippedPath(candidate, canonical) {
+			candidate = canonical[0]
+		}
+		add(candidate)
+	}
+	return out
+}
+
 // PreserveSkippedRecords 把先前记录中「路径落在本次跳过目录下、且新扫描结果
 // 里没有」的曲目复制回 tmap，返回保留条数。跳过的目录读不了不代表文件没了。
 func PreserveSkippedRecords(prev, tmap map[string]interface{}, skipped []string) int {
@@ -529,7 +603,7 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		// 真实扫到的曲目数」判断：保留逻辑会把旧记录复制回 tmap，用 len(tmap)
 		// 判断会被旧记录掩盖，全库 0 首时保护就失效了（页面显示 0 首、曲库其实
 		// 原样回写，也没有任何警告）。
-		emptyRoots := SuspiciousEmptyRoots(dirs, prevTracks, res.Tracks, res.BadRoots)
+		emptyRoots := SuspiciousEmptyRootsWithAliases(cfg, CanonicalTopRoots(cfg, dirs), prevTracks, res.Tracks, res.BadRoots)
 		if EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
 			// 空扫描也可能伴随大量跳过目录（整根不可读），完整清单同样要留存。
 			SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
@@ -550,7 +624,8 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		var skippedTop []string
 		var skippedCount int
 		if len(res.SkippedDirs) > 0 {
-			kept := PreserveSkippedRecords(prevTracks, tmap, res.SkippedDirs)
+			skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(cfg, res.SkippedDirs)...)
+			kept := PreserveSkippedRecords(prevTracks, tmap, skippedProtect)
 			skippedCount = len(res.SkippedDirs)
 			// 日志只打前 20 个，几千个不可读目录也不会撑爆一条日志；
 			// 完整清单写进最终 summary，前端可以折叠或下载。
@@ -565,7 +640,7 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		// 空目录本身可以是正常状态，但「上次有曲目、本次整根为 0」更像 NAS
 		// 挂载点后的空目录。保留该根旧记录，其它正常根仍按本次结果更新。
 		if len(emptyRoots) > 0 {
-			kept := PreserveSkippedRecords(prevTracks, tmap, emptyRoots)
+			kept := PreserveSkippedRecords(prevTracks, tmap, scan.AliasRoots(cfg, emptyRoots))
 			j.Logf("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录，防止空挂载点误删曲库：%s",
 				len(emptyRoots), kept, strings.Join(emptyRoots, "；")))
 		}
@@ -1759,7 +1834,7 @@ func StartAuto(req core.Obj, title string) *Job {
 			// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
 			// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
 			// 拿空 source 继续往下走。
-			emptyRoots := SuspiciousEmptyRoots(store.MusicDirs(scanCfg), prevTracks, res.Tracks, res.BadRoots)
+			emptyRoots := SuspiciousEmptyRootsWithAliases(scanCfg, CanonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, res.Tracks, res.BadRoots)
 			if EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
 				SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
 				j.Logf("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)))
@@ -1780,12 +1855,13 @@ func StartAuto(req core.Obj, title string) *Job {
 			// 全自动与手动扫描使用同一条数据保护线：跳过目录和可疑空根下
 			// 的旧记录都不能因为本次结果缺失而被整库替换删掉。
 			if len(res.SkippedDirs) > 0 {
-				kept := PreserveSkippedRecords(prevTracks, tmap, res.SkippedDirs)
+				skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)
+				kept := PreserveSkippedRecords(prevTracks, tmap, skippedProtect)
 				j.Logf("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的 %d 首旧记录已保留",
 					len(res.SkippedDirs), kept))
 			}
 			if len(emptyRoots) > 0 {
-				kept := PreserveSkippedRecords(prevTracks, tmap, emptyRoots)
+				kept := PreserveSkippedRecords(prevTracks, tmap, scan.AliasRoots(scanCfg, emptyRoots))
 				j.Logf("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录：%s",
 					len(emptyRoots), kept, strings.Join(emptyRoots, "；")))
 			}

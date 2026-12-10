@@ -4,7 +4,7 @@ package organize
 //
 // 边界（和规划层一样硬）：
 //   - 只处理目标不存在的项；冲突项一律跳过，绝不覆盖已有文件。
-//   - 先复制成 ".mldpart" 半成品，校验大小与可读性都通过，才 rename 成最终名。
+//   - 先复制成 ".mldpart" 半成品，校验大小与可读性都通过，才发布成最终名。
 //   - 源文件只在校验通过后才删除；删除失败不算落位失败，只记备注。
 //   - 复制期间源被改动（大小或 mtime 变了）→ 丢弃副本，记 unknown，由人工决定，
 //     不自动重放。
@@ -374,7 +374,7 @@ func sameFileContent(a, b string) bool {
 	return bytes.Equal(ba, bb)
 }
 
-// copySidecar 复制小文件：先写隐藏半成品，再改名，避免中断留下半个封面。
+// copySidecar 复制小文件：先写隐藏半成品，再以不覆盖目标的方式发布，避免中断留下半个封面。
 func copySidecar(src, dst string) error {
 	st, err := os.Stat(src)
 	if err != nil {
@@ -391,10 +391,50 @@ func copySidecar(src, dst string) error {
 		_ = os.Remove(part)
 		return err
 	}
-	if err := os.Rename(part, dst); err != nil {
+	if err := publishNoReplace(part, dst); err != nil {
 		_ = os.Remove(part)
 		return err
 	}
+	return nil
+}
+
+// publishNoReplace 把已经写完的临时文件发布到最终名，但绝不覆盖发布瞬间
+// 才出现的同名目标。placeSidecars 的 Stat 检查与这里的发布之间存在竞态：
+// 用户/其他任务可能在两步之间创建同名歌词或封面，直接 Rename 会覆盖它。
+//
+// 优先用硬链接（原子地“目标不存在才成功”）；文件系统不支持硬链接时，
+// 退回 O_EXCL 创建再复制，至少保证不会覆盖已有目标。
+func publishNoReplace(part, dst string) error {
+	if err := os.Link(part, dst); err == nil {
+		_ = os.Remove(part)
+		return nil
+	} else if errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	st, err := os.Stat(part)
+	if err != nil {
+		return err
+	}
+	in, err := os.Open(part) // #nosec G304 -- part 是 copySidecar 刚创建的本次中间文件
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, st.Mode()) // #nosec G304 -- dst 由 placeSidecars 生成并已做目录校验
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		_ = os.Remove(dst)
+		return copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(dst)
+		return closeErr
+	}
+	_ = os.Remove(part)
 	return nil
 }
 

@@ -74,24 +74,43 @@ func StartWatchScan(dirs []string) *Job {
 		}
 		// 不可访问的目录不能参与删除判定：挂载抖动时该目录下所有曲目都会因为
 		// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
-		removalRoots := WatchRemovalRoots(roots, res.BadRoots)
+		// 扫描本身用 CanonicalRoots 的主根；删除范围还必须包含同一真实目录的
+		// 其它配置别名，否则旧库里按别名写入的记录不会随本次增量清掉。
+		removalRoots := WatchRemovalRoots(scan.AliasRoots(cfg, roots), res.BadRoots)
 
 		// 只有本次扫描完整覆盖顶层音乐根时才做空根保护。普通子目录变空是
 		// 正常的删除事件，不能据此保留整个音乐根的旧记录。
 		var coveredTopRoots []string
 		seenTopRoot := map[string]bool{}
 		for _, topRoot := range store.MusicDirs(cfg) {
-			key := filepath.Clean(topRoot)
+			candidate := topRoot
+			if !UnderSkippedPath(candidate, roots) {
+				// 别名根的字面路径不在主根范围内，用规范主根做覆盖判断；
+				// 普通嵌套子根仍保留自己的路径，避免把「某个子根变空」误判
+				// 成整个父根变空、或反过来漏掉子根的空根保护。
+				canonical := scan.CanonicalRoots(cfg, []string{topRoot})
+				if len(canonical) != 1 {
+					continue
+				}
+				candidate = canonical[0]
+				if !UnderSkippedPath(candidate, roots) {
+					continue
+				}
+			}
+			key := filepath.Clean(candidate)
 			if seenTopRoot[key] {
 				continue
 			}
-			if UnderSkippedPath(topRoot, roots) {
-				seenTopRoot[key] = true
-				coveredTopRoots = append(coveredTopRoots, topRoot)
-			}
+			seenTopRoot[key] = true
+			coveredTopRoots = append(coveredTopRoots, candidate)
 		}
-		emptyRoots := SuspiciousEmptyRoots(coveredTopRoots, prevTracks, res.Tracks, res.BadRoots)
+		emptyRoots := SuspiciousEmptyRootsWithAliases(cfg, coveredTopRoots, prevTracks, res.Tracks, res.BadRoots)
 		protectDirs := append(append([]string{}, res.SkippedDirs...), emptyRoots...)
+		// 旧记录可能来自配置别名的路径。保护/删除判定都要把别名展开，
+		// 否则同一个坏根或空根从软链路径命中时仍可能误删。
+		protectDirs = append(protectDirs, scan.AliasRoots(cfg, res.SkippedDirs)...)
+		protectDirs = append(protectDirs, scan.AliasRoots(cfg, emptyRoots)...)
+		protectDirs = append(protectDirs, scan.AliasRoots(cfg, res.BadRoots)...)
 		if len(emptyRoots) > 0 {
 			j.Logf("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(emptyRoots, "；"))
 		}

@@ -280,7 +280,10 @@ func TestCopySidecarKeepsExistingPartFile(t *testing.T) {
 	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	dst := filepath.Join(dir, "cover.jpg")
+	dst := filepath.Join(dir, "out", "cover.jpg")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	userPart := filepath.Join(dir, ".cover.jpg.mldpart")
 	if err := os.WriteFile(userPart, []byte("用户文件"), 0o644); err != nil {
 		t.Fatal(err)
@@ -293,6 +296,24 @@ func TestCopySidecarKeepsExistingPartFile(t *testing.T) {
 	}
 	if data, err := os.ReadFile(dst); err != nil || string(data) != "new" {
 		t.Fatalf("封面未复制成功：%q err=%v", data, err)
+	}
+}
+
+// copySidecar 的 Stat 检查与发布之间仍有窗口：发布时必须用“不覆盖”语义，
+// 不能在窗口内出现的用户同名文件上直接 Rename 覆盖。
+func TestCopySidecarDoesNotOverwriteLateTarget(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "cover.jpg")
+	dst := filepath.Join(dir, "cover.jpg")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// dst 与 src 同路径，等价于“检查不存在后、发布前目标已经出现”。
+	if err := copySidecar(src, dst); err == nil {
+		t.Fatal("目标已存在时 copySidecar 应返回错误，不能覆盖")
+	}
+	if data, err := os.ReadFile(dst); err != nil || string(data) != "new" {
+		t.Fatalf("目标被破坏：%q err=%v", data, err)
 	}
 }
 
