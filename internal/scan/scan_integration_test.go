@@ -86,6 +86,52 @@ func TestAudioReadFailedUsesKeyPresence(t *testing.T) {
 	}
 }
 
+func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
+	wireScanHooks(t)
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "坏文件.flac")
+	if err := os.WriteFile(audio, []byte("not a flac"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := Obj{
+		"id":       TrackID(audio),
+		"path":     audio,
+		"title":    "旧标题",
+		"artist":   "旧歌手",
+		"album":    "旧专辑",
+		"duration": float64(180),
+	}
+	prev := Obj{"tracks": Obj{TrackID(audio): old}}
+	res := ScanLibraryIn(Obj{}, prev, true, []string{dir}, nil, nil)
+	if len(res.Tracks) != 1 {
+		t.Fatalf("应只有一条曲目记录，实际 %d", len(res.Tracks))
+	}
+	for _, k := range []string{"title", "artist", "album", "duration"} {
+		if res.Tracks[0][k] != old[k] {
+			t.Fatalf("全库扫描读音频失败后 %s 被兜底值覆盖：got %v want %v", k, res.Tracks[0][k], old[k])
+		}
+	}
+}
+
+func TestScanLibraryDedupesSymlinkAliasRoot(t *testing.T) {
+	wireScanHooks(t)
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "pool", "music")
+	album := filepath.Join(realRoot, "album")
+	writeFile(t, filepath.Join(album, "01.flac"), "")
+	logical := filepath.Join(base, "music-link")
+	if err := os.Symlink(realRoot, logical); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	res := ScanLibraryIn(Obj{}, Obj{}, true, []string{realRoot, logical}, nil, nil)
+	if len(res.Tracks) != 1 {
+		t.Fatalf("同一真实根经直接路径和软链别名扫描应只产生一条记录，实际 %d", len(res.Tracks))
+	}
+	if len(res.BadRoots) != 0 {
+		t.Fatalf("软链别名不应被判坏根：%v", res.BadRoots)
+	}
+}
+
 func TestEmbeddedCoverMemoRejectsDeletedFile(t *testing.T) {
 	root := t.TempDir()
 	audio := filepath.Join(root, "a.flac")

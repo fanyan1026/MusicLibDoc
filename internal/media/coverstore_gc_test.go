@@ -364,7 +364,7 @@ func TestCoverStoreStatsReportsReadError(t *testing.T) {
 	if err := os.WriteFile(CoverRoot(), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, _, err, _ := CoverStoreStats(); err == nil {
+	if _, _, _, _, _, err := CoverStoreStats(); err == nil {
 		t.Fatal("covers/ 不可读时应返回错误")
 	}
 }

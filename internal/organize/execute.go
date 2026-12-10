@@ -435,6 +435,13 @@ func copyFileWithMode(srcPath, dstPath string, mode os.FileMode) error {
 		return &srcReadError{err: err}
 	}
 	defer src.Close()
+	if st, err := src.Stat(); err != nil {
+		return &srcReadError{err: err}
+	} else if st.IsDir() {
+		// Linux 的 io.Copy 可能走 copy_file_range，把 EISDIR 报成目标 write 错误；
+		// 在进入复制前先识别源目录，统一按源读取错误处理。
+		return &srcReadError{err: fmt.Errorf("源路径是目录：%s", srcPath)}
+	}
 
 	// #nosec G304 -- dstPath 由规划器在音乐库根目录下拼出，且带固定中间后缀
 	dst, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode.Perm())

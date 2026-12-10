@@ -230,6 +230,9 @@ func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 		for k, v := range rec {
 			out[k] = v
 		}
+		// 元数据沿旧值，但旧封面字段仍要过一遍有效文件检查：封面可能已被 GC
+		// 删除或原本就是目录，不能把一条失效路径继续留在曲库。
+		keepOldCoverOnFlushFailure(out, rec)
 		out["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), cfg)
 		fix.ApplyVerdict(out, scan.RulesVer)
 		return out

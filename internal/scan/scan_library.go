@@ -258,6 +258,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	var allAudio, allLrc []string
 	var badRoots []string
 	var allSkipped []skippedDir
+	seenRealRoots := map[string]bool{}
 	stopped := false
 	for _, root := range roots {
 		if shouldStop != nil && shouldStop() {
@@ -290,6 +291,14 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			}
 			walkRoot = real
 		}
+		canonicalRoot := filepath.Clean(walkRoot)
+		if seenRealRoots[canonicalRoot] {
+			// 同一真实目录经直接路径和软链别名配置两次时，不能按两个逻辑根
+			// 分别生成记录：TrackID 按逻辑路径算，会变成两条不同 ID 的重复曲目。
+			Logf("WARN", "音乐根重复（同一真实目录），已跳过："+root)
+			continue
+		}
+		seenRealRoots[canonicalRoot] = true
 		files, skipped, err := iterFiles(walkRoot, skipHidden, excludes, shouldStop)
 		if walkRoot != root {
 			files = remapPaths(files, walkRoot, root)
@@ -471,7 +480,18 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		if rec == nil {
 			return nil
 		}
-		// 读音频失败标记只服务于单曲复检的封面保护，不进扫描结果/曲库。
+		if AudioReadFailed(rec) && old != nil {
+			// 全库扫描遇到暂时读不了的文件时，inspect 只能给出文件名/目录名兜底值。
+			// 有旧记录就沿用它，避免把有效标题/歌手/专辑/标签/时长/封面覆盖成假值；
+			// 路径和签名仍用本次扫描结果，下一次能读时再正常更新。
+			oldMtime := rec["mtime"]
+			rec = core.CloneObj(old)
+			rec["path"] = j.path
+			if oldMtime != nil {
+				rec["mtime"] = oldMtime
+			}
+		}
+		// 读音频失败标记只服务于本次扫描判断，不进扫描结果/曲库。
 		ClearAudioReadError(rec)
 		rec["sig"] = sig
 		rec["rules"] = RulesVer

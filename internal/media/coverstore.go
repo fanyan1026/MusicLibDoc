@@ -374,7 +374,7 @@ func isCoverThumbFileName(name string) bool {
 // 调用方应展示错误而不是「空缓存」。fileErrCount 是「单个文件 Info() 读不了」
 // 的数量：目录本身可读、只是个别缓存文件异常，两者文案要分开，不能把单个
 // 文件 ACL 异常误报成“整个目录不可读”。
-func CoverStoreStats() (newFiles int, newBytes int64, legacyFiles int, legacyBytes int64, dirErr error, fileErrCount int) {
+func CoverStoreStats() (newFiles int, newBytes int64, legacyFiles int, legacyBytes int64, fileErrCount int, dirErr error) {
 	if ents, e := os.ReadDir(CoverStoreDir()); e == nil {
 		for _, ent := range ents {
 			if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".jpg") {
@@ -421,7 +421,7 @@ func CoverStoreStats() (newFiles int, newBytes int64, legacyFiles int, legacyByt
 			dirErr = e
 		}
 	}
-	return newFiles, newBytes, legacyFiles, legacyBytes, dirErr, fileErrCount
+	return newFiles, newBytes, legacyFiles, legacyBytes, fileErrCount, dirErr
 }
 
 // noteCoverRootReadErr 把缓存目录不可读（权限/ACL，不含「还不存在」）记录出来，

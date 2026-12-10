@@ -79,6 +79,27 @@ func TestRecheckUnreadableAudioKeepsOldCover(t *testing.T) {
 	}
 }
 
+func TestRecheckUnreadableAudioDropsMissingCover(t *testing.T) {
+	dir := t.TempDir()
+	base := core.Obj{
+		"id":                  "a",
+		"path":                filepath.Join(dir, "missing.flac"),
+		"title":               "原来的标题",
+		"cover_embedded_path": filepath.Join(dir, "gone.jpg"),
+		"cover_hash":          "0123456789abcdef",
+	}
+	fresh := RecheckTrack(base, "", core.Obj{})
+	if _, ok := fresh["cover_embedded_path"]; ok {
+		t.Fatalf("旧封面文件不存在时必须清空路径：%v", fresh)
+	}
+	if _, ok := fresh["cover_hash"]; ok {
+		t.Fatalf("旧封面文件不存在时必须清空 hash：%v", fresh)
+	}
+	if fresh["title"] != "原来的标题" {
+		t.Fatalf("其他元数据仍应保留：%v", fresh["title"])
+	}
+}
+
 // 复检封面落盘失败（常见是复用旧图时 mtime 刷新被 ACL 拒绝）时，不能把字段
 // 当成「任务主动删除」，否则合并会把曲库里原本有效的封面一起抹掉。这里固定
 // 「保留旧图」的语义：旧图仍在磁盘上就沿用，原本没有（或文件已失效）才清空。

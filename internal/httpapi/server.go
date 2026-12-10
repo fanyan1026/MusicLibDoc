@@ -2396,7 +2396,7 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/cache", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		files, size := PlayCacheStats()
-		nf, nb, lf, lb, coverDirErr, coverFileErrs := media.CoverStoreStats()
+		nf, nb, lf, lb, coverFileErrs, coverDirErr := media.CoverStoreStats()
 		coverErrText := ""
 		switch {
 		case coverDirErr != nil:

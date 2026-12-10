@@ -545,10 +545,10 @@ func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCover
 		tagSource == "wav" || tagSource == "ape" ||
 		tagSource == "dsf" || tagSource == "dff"
 	var coverPath string
-	var coverBytes []byte
 	if covers != nil {
-		coverPath, coverBytes = covers.pick(path, audio.Cover)
+		coverPath, _ = covers.pick(path, audio.Cover)
 	} else {
+		var coverBytes []byte
 		coverPath, coverBytes = PickEmbeddedCover(path, audio.Cover)
 		if coverPath != "" && len(coverBytes) > 0 {
 			// 单曲调用沿用全局暂存；全库扫描由独立 session 管理，避免跨扫描残留。
