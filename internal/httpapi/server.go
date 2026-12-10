@@ -378,6 +378,11 @@ func currentListenPort() int {
 // GatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const GatewayPrefix = "/app/MusicLibDoc"
 
+// dirProbeFailedJSONCap 是 /api/dirprobe 每个音乐根回传的失败目录上限。
+// 整库只读时子目录可能上千，全量 JSON 会让设置页首屏明显变慢；
+// 完整清单由 /api/dirprobe/failed 以纯文本提供。
+const dirProbeFailedJSONCap = 200
+
 type session struct {
 	User     string
 	Expire   time.Time
@@ -1140,13 +1145,14 @@ func Handler(assets fs.FS) http.Handler {
 		// 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
 		// 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
 		aliasesChanged := false
-		if err := store.UpdateConfig(func(cfg core.Obj) error {
+		warns, err := store.UpdateConfigWithWarnings(func(cfg core.Obj) error {
 			if v, ok := patch["artist_aliases"]; ok {
 				aliasesChanged = !SameStringList(v, cfg["artist_aliases"])
 			}
 			store.MergeObj(cfg, patch)
 			return nil
-		}); err != nil {
+		})
+		if err != nil {
 			WriteErr(w, 500, "保存失败")
 			return
 		}
@@ -1156,7 +1162,12 @@ func Handler(assets fs.FS) http.Handler {
 		if aliasesChanged {
 			scan.LibraryCache.Reset()
 		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "config": ConfigForClient(store.LoadConfig())})
+		// warnings 非致命：配置已保存，但新增音乐目录当前不可写。
+		// 前端直接展示目录和授权位置，避免用户以为保存后就能立刻整理入库。
+		WriteJSON(w, 200, core.Obj{
+			"ok": true, "warnings": warns,
+			"config": ConfigForClient(store.LoadConfig()),
+		})
 	}))
 
 	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1282,7 +1293,11 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/jobs", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		running, queued := jobs.Default.List()
-		WriteJSON(w, 200, core.Obj{"running": running, "queued": queued})
+		// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
+		// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
+		// 否则点下去就是 409。前端低频轮询它，本地任务仍走 1 秒轮询。
+		WriteJSON(w, 200, core.Obj{"running": running, "queued": queued,
+			"scan_busy": jobs.ScanJobBusy.Load()})
 	}))
 
 	mux.HandleFunc("/api/job/retry", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1939,39 +1954,104 @@ func Handler(assets fs.FS) http.Handler {
 		ServeAudio(w, r, rec, path)
 	}))
 
-	// 目录写权限自检：返回后台探测的缓存结果（启动 / music_dirs 变化时各探测
-	// 一次）。只读访客不能看：结果含音乐目录的绝对路径，且排错是管理员职责。
+	// 目录访问体检：只返回用户手动触发过的全库体检结果，绝不自动探测。
+	// 没体检过时 probed=false，前端显示「未体检」，不默认给全库打绿勾。
+	// 只读访客不能看：结果含音乐目录的绝对路径，且排错是管理员职责。
 	mux.HandleFunc("/api/dirprobe", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限自检")
+			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限体检")
 			return
 		}
-		at := store.DirProbeAt()
+		// 一次拿到 results + at + running：三者分开读时，体检完成或清理的瞬间
+		// 会出现「未体检 + 已有结果」或「空结果 + 有时间」，前端会停止轮询或显示旧结果。
+		results, at, running := store.DirProbeSnapshot(dirProbeFailedJSONCap)
+		// pending 的目录检查结果只在真正渲染体检区的请求里消费：
+		// refreshDirProbe 启动前也会 GET 一次状态，若无条件消费，提示会被吞掉。
+		var warns []string
+		if r.URL.Query().Get("consume_warnings") == "1" {
+			warns = store.TakePendingDirWarnings()
+		}
+		// 每个根只回传前 200 条失败目录，避免整库只读时 JSON 体积失控；
+		// 真实总数和截断标记一起返回，完整清单走 /api/dirprobe/failed。
 		WriteJSON(w, 200, core.Obj{
-			"results": store.DirProbeResults(),
-			"at":      at.Format("2006-01-02 15:04:05"),
-			"probed":  !at.IsZero(),
-			"running": store.DirProbeRunning(),
-			"dirty":   store.DirProbeDirty(),
+			"results":  results,
+			"at":       at.Format("2006-01-02 15:04:05"),
+			"probed":   !at.IsZero() || len(results) > 0,
+			"running":  running,
+			"checked":  store.DirProbeChecked(),
+			"warnings": warns,
 		})
 	}))
 
-	// 手动重新探测：后台起一轮，立即返回；结果几秒后通过 /api/dirprobe 可见。
-	// 已有一轮在跑时 TryLock 会被拒绝，此时返回 already_running 让前端提示，
-	// 而不是默默 200 让用户以为重探已经触发。
+	// 完整失败目录清单（纯文本下载）。体检结果里被截断的部分只能从这里拿到；
+	// 内容包含完整文件系统路径，和 /api/dirprobe 一样拒绝只读访客。
+	mux.HandleFunc("/api/dirprobe/failed", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if GatewayViewer(r) {
+			WriteErr(w, http.StatusForbidden, "只读访客不能查看目录权限体检")
+			return
+		}
+		if r.Method != http.MethodGet {
+			WriteErr(w, 405, "请用 GET")
+			return
+		}
+		var b strings.Builder
+		total := 0
+		for _, p := range store.DirProbeResults() {
+			if len(p.Failed) == 0 {
+				continue
+			}
+			fmt.Fprintf(&b, "== %s（%d 个失败目录，体检时间 %s）==\n", p.Dir, len(p.Failed), p.At)
+			for _, f := range p.Failed {
+				b.WriteString(f.Dir)
+				if f.Reason != "" {
+					b.WriteString("  —  " + f.Reason)
+				}
+				b.WriteString("\n")
+			}
+			b.WriteString("\n")
+			total += len(p.Failed)
+		}
+		if total == 0 {
+			b.WriteString("没有失败目录。\n")
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="dirprobe-failed.txt"`)
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(b.String()))
+	}))
+
+	// 最近一次扫描的完整诊断清单（纯文本下载）。任务 summary 里的 skipped_dirs
+	// 只保留前 200 条，被截断的跳过目录、可疑空根和不可访问的音乐根只能从这里
+	// 拿到。内容包含完整文件系统路径，和目录体检一样拒绝只读访客。
+	mux.HandleFunc("/api/scan/skipped", RequireAuth(handleScanSkipped))
+
+	// 手动全库体检：后台遍历所有音乐目录（会唤醒磁盘），不设目录上限。
+	// 已有一轮在跑时 TryLock 会被拒绝，返回 already_running，不让用户误以为已触发。
 	mux.HandleFunc("/api/dirprobe/refresh", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限自检")
+			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限体检")
 			return
 		}
 		if r.Method != http.MethodPost {
 			WriteErr(w, 405, "请用 POST")
 			return
 		}
-		// ProbeMusicDirsOnce 原子地「抢锁+起后台探测」，消除先查后起的 TOCTOU：
-		// 两个并发点击只有一个拿到 started=true，另一个如实返回 already_running。
-		started := store.ProbeMusicDirsOnce()
+		started := store.StartDirProbe()
 		WriteJSON(w, 200, core.Obj{"ok": true, "already_running": !started})
+	}))
+
+	// 取消正在进行的全库体检：保留上一次的完整结果，不写入半份结论。
+	mux.HandleFunc("/api/dirprobe/cancel", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if GatewayViewer(r) {
+			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限体检")
+			return
+		}
+		if r.Method != http.MethodPost {
+			WriteErr(w, 405, "请用 POST")
+			return
+		}
+		store.CancelDirProbe()
+		WriteJSON(w, 200, core.Obj{"ok": true})
 	}))
 
 	// Diagnostics: 打开 http://NAS:8899/api/diag/audio?track=<id> 看试听管线断在哪一步。
@@ -2164,6 +2244,19 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			albumID = core.Str(t["album_id"])
 			trackPath = core.Str(t["path"])
+			// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
+			if h := scan.CoverHashOfTrack(t); h != "" {
+				if !aclAllows(r, trackPath) {
+					WriteErr(w, 403, "当前用户无权访问该曲目")
+					return
+				}
+				if media.ServeCoverHash(w, r, h) {
+					return
+				}
+				// 缓存文件丢了（GC 竞态/误删/恢复备份缺 data/covers）：不能直接 404，
+				// 继续尝试这首曲目自己的 cover_embedded_path，再走专辑封面兜底。
+				// 旧库字段不一致时只有 hash 失效、路径仍可用的情形只能在这里兜住。
+			}
 			if p := core.Str(t["cover_embedded_path"]); p != "" {
 				// 官方要求：返回预览内容前按当前使用用户校验路径权限。
 				// 列表缩略图走的就是这个接口，漏掉这里等于整条 ACL 被绕过。
@@ -2171,8 +2264,10 @@ func Handler(assets fs.FS) http.Handler {
 					WriteErr(w, 403, "当前用户无权访问该曲目")
 					return
 				}
-				media.ServeCover(w, r, p)
-				return
+				if media.ServeCover(w, r, p) {
+					return
+				}
+				// 文件在查库之后被删/读不出：继续往下走专辑封面兜底。
 			}
 			break
 		}
@@ -2181,25 +2276,27 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		// 没有这首自己的内嵌封面时，回落到所属专辑封面。
-		lib := scan.LibraryCache.Get()
-		albums, _ := lib["albums"].([]core.Obj)
-		for _, al := range albums {
-			if albumID != "" && core.Str(al["id"]) != albumID {
-				continue
-			}
-			if !aclAllows(r, core.Str(al["dir"])) {
-				WriteErr(w, 403, "当前用户无权访问该专辑")
-				return
-			}
-			single, _ := al["single"].(bool)
-			if cover := scan.FindCover(core.Str(al["dir"]), !single); cover != "" {
-				media.ServeCover(w, r, cover)
-				return
-			}
-			if cover := scan.CoverEmbeddedForAlbum(al); cover != "" {
-				media.ServeCover(w, r, cover)
-				return
-			}
+		// 用 DB 索引而不是 LibraryCache：扫描刚结束、缓存被 Reset 时也能兜底。
+		dir, single, ok := scan.AlbumCoverLocator(albumID)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		// album_dir 为空说明这条记录本身不完整（正常扫描一定写入专辑目录），
+		// 此时既没法扫目录、也没法做 ACL 校验：直接 404，不能拿空路径绕过目录权限。
+		if dir == "" {
+			http.NotFound(w, r)
+			return
+		}
+		if !aclAllows(r, dir) {
+			WriteErr(w, 403, "当前用户无权访问该专辑")
+			return
+		}
+		if cover := scan.FindCover(dir, !single); cover != "" && media.ServeCover(w, r, cover) {
+			return
+		}
+		if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" && media.ServeCover(w, r, cover) {
+			return
 		}
 		http.NotFound(w, r)
 	}))
@@ -2213,17 +2310,27 @@ func Handler(assets fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		// album_dir 为空属于脏数据：不能拿空串跳过 ACL 去发缓存封面。
+		if dir == "" {
+			http.NotFound(w, r)
+			return
+		}
 		if !aclAllows(r, dir) {
 			WriteErr(w, 403, "当前用户无权访问该专辑")
 			return
 		}
-		if cover := scan.FindCover(dir, !single); cover != "" {
-			media.ServeCover(w, r, cover)
+		if cover := scan.FindCover(dir, !single); cover != "" && media.ServeCover(w, r, cover) {
 			return
 		}
-		// 目录里找不到封面，兜底从音频文件内嵌封面读取。
-		if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" {
-			media.ServeCover(w, r, cover)
+		// 目录里没有封面文件，或 FindCover 之后文件刚好被删/读不出：继续走
+		// album → cover_hash → 内嵌封面，不能把一次 404 当成最终结果。
+		if hash := scan.AlbumCoverHash(albumID); hash != "" {
+			if media.ServeCoverHash(w, r, hash) {
+				return
+			}
+		}
+		// 老库没有 cover_hash：兜底从音频文件内嵌封面读取并补写缓存。
+		if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" && media.ServeCover(w, r, cover) {
 			return
 		}
 		http.NotFound(w, r)
@@ -2280,7 +2387,94 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/cache", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		files, size := PlayCacheStats()
-		WriteJSON(w, 200, core.Obj{"files": files, "bytes": size, "dir": "playcache"})
+		nf, nb, lf, lb, coverDirErr, coverFileErrs := media.CoverStoreStats()
+		coverErrText := ""
+		switch {
+		case coverDirErr != nil:
+			// 不把原始错误串下发（会带 data/covers 等本地路径），详情只进日志。
+			coverErrText = "封面缓存目录不可读，详见服务端日志"
+		case coverFileErrs > 0:
+			// 目录本身可读，只是个别缓存文件 Info() 失败：不能误报成“目录不可读”。
+			coverErrText = "部分缓存文件读取失败，详见服务端日志"
+		}
+		WriteJSON(w, 200, core.Obj{
+			"files": files, "bytes": size, "dir": "playcache",
+			"cover_files": nf, "cover_bytes": nb,
+			// 旧版嵌入封面 + 专辑目录派生缩略图（均可重建，不是音乐文件）。
+			"cover_legacy_files": lf, "cover_legacy_bytes": lb,
+			// 目录读不了时计数为 0 不代表空缓存：前端要显示错误并保留清理按钮。
+			"cover_readable":      coverDirErr == nil,
+			"cover_file_errors":   coverFileErrs,
+			"cover_stats_error":   coverErrText,
+			"cover_limit_bytes":   scan.CoverCacheLimitBytes(),
+			"cover_limit_is_soft": true, // 软上限：只回收无引用旧图，被引用的封面不会删
+			// job_busy 与 /api/cover/gc 的互斥标志完全一致：前端据此禁用
+			// 「清理封面缓存」按钮，不需要自己维护一份任务类型清单。
+			"job_busy": jobs.ScanJobBusy.Load(),
+		})
+	}))
+
+	// 手动清理封面缓存：删曲库无引用的缓存。专辑目录里的 cover.jpg 原图不碰；
+	// 根目录 64 位 hex 是专辑封面的派生缩略图，属于可重建缓存，会被清掉。
+	// force 也只保留 2 分钟「刚写入」保护，因此必须持有扫描槽位：否则扫描已落盘、
+	// 尚未 replace 的新封面会被当成无引用文件删掉，曲库提交后便指向 404。
+	mux.HandleFunc("/api/cover/gc", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if GatewayViewer(r) {
+			WriteErr(w, http.StatusForbidden, "只读访客不能清理封面缓存")
+			return
+		}
+		if r.Method != http.MethodPost {
+			WriteErr(w, 405, "请用 POST")
+			return
+		}
+		if !jobs.ScanJobBusy.CompareAndSwap(false, true) {
+			WriteErr(w, http.StatusConflict, "扫描、修复或整理任务进行中，请等任务结束后再清理封面缓存")
+			return
+		}
+		defer jobs.ScanJobBusy.Store(false)
+		// 曲库损坏时底层 GC 会直接返回 0（宁可不清也不能删空缓存）。必须在接口层
+		// 说清楚是「跳过」而不是「没有可清理的文件」，否则用户只会看到清 0 个。
+		if store.DBCorrupt() {
+			WriteErr(w, http.StatusConflict, "曲库文件损坏，已跳过清理：请先修复曲库或恢复备份，否则无法判断哪些封面仍被引用")
+			return
+		}
+		freed, removed, failed, statFailed := scan.CoverStoreGC(true)
+		msg := fmt.Sprintf("已清理 %d 个未引用的封面缓存，释放 %s", removed, humanBytes(freed))
+		if failed > 0 {
+			msg += fmt.Sprintf("；另有 %d 个删除失败（文件被占用或缓存目录不可写），详见日志", failed)
+		}
+		if statFailed > 0 {
+			msg += fmt.Sprintf("；另有 %d 个文件或目录无法检查（权限或 IO 异常），详见日志", statFailed)
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "removed": removed, "failed": failed,
+			"stat_failed": statFailed, "bytes": freed, "message": msg})
+	}))
+
+	// 轻量互斥状态：设置页在「任务进行中」时用它轮询何时恢复清理按钮，
+	// 避免每 5 秒重新统计一次封面目录（大库上是实打实的磁盘 IO）。
+	// 单独路径而不是复用 /api/cover/gc：后者在 postOnlyAPIs 清单里，只允许 POST。
+	mux.HandleFunc("/api/cover/gc/status", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if GatewayViewer(r) {
+			WriteErr(w, http.StatusForbidden, "只读访客不能查看缓存维护状态")
+			return
+		}
+		if r.Method != http.MethodGet {
+			WriteErr(w, 405, "请用 GET")
+			return
+		}
+		// ?wait=1 长轮询：任务结束立即返回（最多挂 20 秒），
+		// 前端不用按固定间隔反复问，按钮恢复也从「最多 5 秒」变成「最多 200ms」。
+		if r.URL.Query().Get("wait") == "1" {
+			deadline := time.Now().Add(20 * time.Second)
+			for jobs.ScanJobBusy.Load() && time.Now().Before(deadline) {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(200 * time.Millisecond):
+				}
+			}
+		}
+		WriteJSON(w, 200, core.Obj{"job_busy": jobs.ScanJobBusy.Load()})
 	}))
 
 	mux.HandleFunc("/api/cache/clear", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -2681,6 +2875,14 @@ func Handler(assets fs.FS) http.Handler {
 		recs := make([]core.Obj, 0, len(albumTracks))
 		bases := make([]core.Obj, 0, len(albumTracks))
 		failed := []string{}
+		// 选中封面到写库完成之间钉住缓存文件，避免并发手动 GC 把旧缓存删掉后
+		// 曲库落库指向不存在的文件。SaveTrackBatch 在函数末尾，defer 到最后才 unpin。
+		coverPins := []func(){}
+		defer func() {
+			for _, unpin := range coverPins {
+				unpin()
+			}
+		}()
 		tagsChanged := false
 		overrideAlbumChanged, overrideArtistChanged := false, false
 		for _, t := range albumTracks {
@@ -2751,14 +2953,31 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			rec := core.CopyObj(t)
 			if len(cover) > 0 {
+				// 新封面写入前先清掉旧引用：缓存写失败或 pin 失败时 rec 不能
+				// 还留着旧 cover_embedded_path / cover_hash / cover_embedded，
+				// 否则页面继续指向旧图（旧缓存被 GC 后 404），CoverFromEmbedded
+				// 还会从旧 base64 回退。只在 pin 成功后才写回新路径。
+				delete(rec, "cover_embedded_path")
+				delete(rec, "cover_hash")
+				delete(rec, "cover_embedded")
 				coverPath, coverBytes := scan.PickEmbeddedCover(path, cover)
 				if coverPath != "" {
 					if len(coverBytes) > 0 {
-						if err := os.MkdirAll(filepath.Dir(coverPath), 0o750); err == nil {
-							_ = os.WriteFile(coverPath, coverBytes, 0o600)
+						if werr := media.WriteCoverFileAtomic(coverPath, coverBytes); werr != nil {
+							// 缓存没写成功就不能把曲库指向不存在的文件，否则封面必然 404。
+							failed = append(failed, core.Str(t["name"])+"：封面缓存写入失败 "+werr.Error())
+							coverPath = ""
 						}
 					}
-					rec["cover_embedded_path"] = coverPath
+					if coverPath != "" {
+						if unpin := media.PinCoverPath(coverPath); unpin != nil {
+							coverPins = append(coverPins, unpin)
+							rec["cover_embedded_path"] = coverPath
+							rec["cover_hash"] = scan.CoverHashOfPath(coverPath)
+						} else {
+							failed = append(failed, core.Str(t["name"])+"：封面缓存文件已丢失，请重试")
+						}
+					}
 				}
 			}
 			if v, ok := updates["album"]; ok {
@@ -3010,6 +3229,13 @@ func Handler(assets fs.FS) http.Handler {
 		recs := make([]core.Obj, 0, len(targets))
 		bases := make([]core.Obj, 0, len(targets))
 		failed := []string{}
+		// 选中封面到写库完成之间钉住缓存文件（同上，SaveTrackBatch 在函数末尾）。
+		coverPins := []func(){}
+		defer func() {
+			for _, unpin := range coverPins {
+				unpin()
+			}
+		}()
 		changed := 0
 		tagsChanged := false
 		artistChanged := false
@@ -3050,15 +3276,32 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			rec := core.CopyObj(t)
 			if len(cover) > 0 {
+				// 新封面写入前先清掉旧引用：缓存写失败或 pin 失败时 rec 不能
+				// 还留着旧 cover_embedded_path / cover_hash / cover_embedded，
+				// 否则页面继续指向旧图（旧缓存被 GC 后 404），CoverFromEmbedded
+				// 还会从旧 base64 回退。只在 pin 成功后才写回新路径。
+				delete(rec, "cover_embedded_path")
+				delete(rec, "cover_hash")
+				delete(rec, "cover_embedded")
 				// 与专辑级编辑一致：回填封面缓存路径并落盘 sidecar，封面立即在界面生效。
+				// 写入失败时不回填，避免曲库指向不存在文件导致封面 404。
 				coverPath, coverBytes := scan.PickEmbeddedCover(path, cover)
 				if coverPath != "" {
 					if len(coverBytes) > 0 {
-						if err := os.MkdirAll(filepath.Dir(coverPath), 0o750); err == nil {
-							_ = os.WriteFile(coverPath, coverBytes, 0o600)
+						if werr := media.WriteCoverFileAtomic(coverPath, coverBytes); werr != nil {
+							failed = append(failed, core.Str(t["name"])+"：封面缓存写入失败 "+werr.Error())
+							coverPath = ""
 						}
 					}
-					rec["cover_embedded_path"] = coverPath
+					if coverPath != "" {
+						if unpin := media.PinCoverPath(coverPath); unpin != nil {
+							coverPins = append(coverPins, unpin)
+							rec["cover_embedded_path"] = coverPath
+							rec["cover_hash"] = scan.CoverHashOfPath(coverPath)
+						} else {
+							failed = append(failed, core.Str(t["name"])+"：封面缓存文件已丢失，请重试")
+						}
+					}
 				}
 			}
 			if v, ok := updates["album"]; ok {
@@ -3237,6 +3480,55 @@ func Handler(assets fs.FS) http.Handler {
 		fileServer.ServeHTTP(w, r)
 	})
 	return GuardedHandler(mux)
+}
+
+// handleScanSkipped 下载最近一次扫描的完整诊断清单。任务 summary 里的
+// skipped_dirs 被截断到 200 条（避免 /api/jobs 轮询 JSON 过大），这里给全量。
+// 内容包含完整的文件系统路径，因此和目录体检失败清单一样拒绝只读访客。
+func handleScanSkipped(w http.ResponseWriter, r *http.Request) {
+	if GatewayViewer(r) {
+		WriteErr(w, http.StatusForbidden, "只读访客不能查看扫描诊断清单")
+		return
+	}
+	if r.Method != http.MethodGet {
+		WriteErr(w, 405, "请用 GET")
+		return
+	}
+	var b strings.Builder
+	jobID := strings.TrimSpace(r.URL.Query().Get("job_id"))
+	if jobID == "" {
+		WriteErr(w, 400, "缺少 job_id")
+		return
+	}
+	diag := jobs.LastScanDiag(jobID)
+	if diag == nil {
+		b.WriteString("该任务的扫描诊断清单已过期（只保留最近 30 个任务），请重新扫描后再下载。\n")
+	} else if len(diag.Skipped) == 0 && len(diag.EmptyRoots) == 0 && len(diag.BadRoots) == 0 {
+		b.WriteString("该任务没有读取失败的目录。\n")
+	} else {
+		fmt.Fprintf(&b, "扫描任务：%s（%s）\n\n", diag.Title, diag.At.Format("2006-01-02 15:04:05"))
+		writeScanDiagSection(&b, "读取失败目录", diag.Skipped)
+		writeScanDiagSection(&b, "可疑空根（上次有曲目、本次 0 首，旧记录已保留）", diag.EmptyRoots)
+		writeScanDiagSection(&b, "不可访问的音乐根", diag.BadRoots)
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="scan-skipped.txt"`)
+	w.WriteHeader(200)
+	_, _ = w.Write([]byte(b.String()))
+}
+
+// writeScanDiagSection 把一个诊断分组写进纯文本下载内容；空分组直接跳过，
+// 避免清单里出现只有标题、下面没有路径的空段。
+func writeScanDiagSection(b *strings.Builder, title string, items []string) {
+	if len(items) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "== %s（%d 个）==\n", title, len(items))
+	for _, p := range items {
+		b.WriteString(p)
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
 }
 
 // gatewayLocationWriter 把应用内部产生的绝对跳转（例如 /login.html）

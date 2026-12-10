@@ -22,9 +22,10 @@ func TestCoverThumbGCCleansOnlyOldThumbs(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldThumb := filepath.Join(dir, strings.Repeat("a", 32)+".jpg")
+	oldThumb64 := filepath.Join(dir, strings.Repeat("b", 64)+".jpg")
 	embedded := filepath.Join(dir, "embedded-abc123.jpg")
 	marker := filepath.Join(dir, ".thumb-version")
-	for _, p := range []string{oldThumb, embedded} {
+	for _, p := range []string{oldThumb, oldThumb64, embedded} {
 		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -33,11 +34,16 @@ func TestCoverThumbGCCleansOnlyOldThumbs(t *testing.T) {
 	if _, err := hex.DecodeString(strings.Repeat("a", 32)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := hex.DecodeString(strings.Repeat("b", 64)); err != nil {
+		t.Fatal(err)
+	}
 
 	media.ThumbGC()
 
-	if _, err := os.Stat(oldThumb); !os.IsNotExist(err) {
-		t.Fatal("旧 hex 缩略图应被清理")
+	for _, p := range []string{oldThumb, oldThumb64} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("旧 32/64 位 hex 缩略图应被清理：%s", filepath.Base(p))
+		}
 	}
 	if _, err := os.Stat(embedded); err != nil {
 		t.Fatal("embedded-* 封面不应被清理")

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -202,18 +203,56 @@ type ScanResult struct {
 	// SkippedDirs 是遍历中因权限/IO 读不了而被跳过的子目录（或文件）。
 	// 这些路径下的旧记录在本次结果里「恰好不存在」，调用方绝不能据此删记录。
 	SkippedDirs []string
+	// coverSession 只在延迟提交模式随结果交给调用方；曲库写入结束后必须 Release。
+	coverSession *embeddedCoverSession
 }
 
-// ScanLibrary 是全库入口。ScanLibraryIn 支持只遍历指定根目录（文件变化监听
-// 的增量扫描用），其余检测、配对、去重、统计逻辑两者完全共用。
+// FlushEmbeddedCovers 在调用方确认要提交曲库后批量写封面，并清掉失败路径。
+// 取消、坏根、空扫描或 dry-run 不调用本方法，直接 ReleaseEmbeddedCovers 即可。
+func (r *ScanResult) FlushEmbeddedCovers() {
+	if r.coverSession == nil {
+		return
+	}
+	failed, failedPaths := flushEmbeddedCoverWork(&r.coverSession.work, r.coverSession.pin)
+	if dropped := DropFailedEmbeddedCovers(r.Tracks, failedPaths); dropped > 0 {
+		Logf("WARN", "已清掉 "+strconv.Itoa(dropped)+" 首曲目指向不存在封面缓存的记录")
+	}
+	if failed > 0 {
+		Logf("WARN", "共 "+strconv.Itoa(failed)+" 个内嵌封面落盘失败，请检查 data/covers/obj 目录写权限")
+	}
+	r.Stats["cover_failed"] = failed
+}
+
+// ReleaseEmbeddedCovers 释放本次扫描的全部 pin 与未提交暂存，重复调用安全。
+func (r *ScanResult) ReleaseEmbeddedCovers() {
+	if r.coverSession == nil {
+		return
+	}
+	r.coverSession.release()
+	r.coverSession = nil
+}
+
+// ScanLibrary 是全库入口，保持「返回前已 flush」的调用约定。
 func ScanLibrary(cfg Obj, prev Obj, full bool, progress func(int, int, string), shouldStop func() bool) ScanResult {
-	return ScanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop)
+	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, false)
 }
 
-// ScanLibraryIn 与 ScanLibrary 相同，但只遍历 roots 指定的目录。roots 为空
-// 时等价于全库（调用方负责保证不会误传）。localOnly 为 true 时，缺失的 root
-// 记入 BadRoots 后仍返回（增量扫描不能因单个子目录消失就整库停摆）。
+// ScanLibraryDeferred 供任务层使用：封面暂存与 pin 随结果返回，确认提交后再 flush。
+func ScanLibraryDeferred(cfg Obj, prev Obj, full bool, progress func(int, int, string), shouldStop func() bool) ScanResult {
+	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true)
+}
+
+// ScanLibraryIn 只遍历 roots 指定的目录，并在返回前按旧约定处理封面。
 func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(int, int, string), shouldStop func() bool) ScanResult {
+	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, false)
+}
+
+// ScanLibraryInDeferred 是局部扫描的延迟封面提交版本。
+func ScanLibraryInDeferred(cfg Obj, prev Obj, full bool, roots []string, progress func(int, int, string), shouldStop func() bool) ScanResult {
+	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, true)
+}
+
+func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(int, int, string), shouldStop func() bool, deferCoverFlush bool) ScanResult {
 	skipHidden, _ := cfg["skip_hidden"].(bool)
 	excludes := store.ExcludeDirs(cfg)
 	var allAudio, allLrc []string
@@ -352,6 +391,7 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		progress(0, total, fmt.Sprintf("已发现 %d 个音频 / %d 个歌词", total, len(allLrc)))
 	}
 	prevTracks := store.DbTracks(prev)
+	covers := newEmbeddedCoverSession()
 
 	// 子目录不可访问：直接跳过，逐条把路径和原因写进日志，让用户自己看到
 	// 是哪几个目录需要修权限。不再因为个别目录读不了就拦住整个曲库更新。
@@ -417,7 +457,7 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			return nil
 		}
 		defer budget.release(weight)
-		rec = InspectTrack(j.path, lp, cfg)
+		rec = inspectTrackWithCovers(j.path, lp, cfg, covers)
 		if rec == nil {
 			return nil
 		}
@@ -487,9 +527,11 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		}
 	}
 	assignAlbumArtists(tracks)
-	// 扫描阶段 worker 只登记内嵌封面、不并发写盘。所有 worker 完成后
-	// 这里单 goroutine 批量落盘，避免 4 并发打 NAS 文件系统。
-	FlushEmbeddedCovers()
+	if shouldStop != nil && shouldStop() {
+		stopped = true
+	}
+	// 扫描阶段只登记封面暂存与 pin。是否落盘由结果返回处的调用约定决定：
+	// 普通调用在这里提交，任务层可推迟到确认真正要写曲库之后。
 	// 清掉所有 track 里残留的 cover_embedded（旧版把 []byte 直接存进 tracks.json，
 	// json roundtrip 后变 base64 string，膨胀 JSON 导致 Marshal 峰值内存 8GB+）。
 	// 新版统一用 cover_embedded_path 存文件路径，封面数据落地 DataDir/covers/。
@@ -576,12 +618,24 @@ func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	for _, sk := range allSkipped {
 		skippedPaths = append(skippedPaths, sk.path)
 	}
-	return ScanResult{Tracks: tracks, Orphans: orphans, BadRoots: badRoots, Stopped: stopped, SkippedDirs: skippedPaths, Stats: Obj{
+	res := ScanResult{Tracks: tracks, Orphans: orphans, BadRoots: badRoots, Stopped: stopped, SkippedDirs: skippedPaths, Stats: Obj{
 		"audio": len(allAudio), "lrc": len(allLrc), "paired": paired, "missing": missing,
 		"bad": bad, "warn": warn, "orphan_lrc": len(orphans), "reused": reused,
 		"checked": checked, "instrumental": instN, "removed": 0, "full": full,
-		"skipped": len(allSkipped),
-	}}
+		"skipped": len(allSkipped), "cover_failed": 0,
+	}, coverSession: covers}
+	if stopped {
+		res.ReleaseEmbeddedCovers()
+		return res
+	}
+	if !deferCoverFlush {
+		// 坏根结果不会被全量任务提交，也不应留下批量无引用封面。
+		if len(badRoots) == 0 {
+			res.FlushEmbeddedCovers()
+		}
+		res.ReleaseEmbeddedCovers()
+	}
+	return res
 }
 
 type DupHit struct {

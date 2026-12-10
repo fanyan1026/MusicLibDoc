@@ -177,18 +177,21 @@
               <div class="hint">安装时写入的音乐库路径会自动带出，直接确认或修改后保存即可。</div>
               <div class="src-panel" style="margin-top:14px">
                 <div class="src-head">
-                  <span>目录写权限自检</span>
-                  <button class="mini" id="btnDirProbeRefresh">重新探测</button>
+                  <span>目录访问体检</span>
+                  <button class="mini" id="btnDirProbeRefresh">全库体检</button>
                 </div>
-                <div id="dirProbeBody" class="hint" style="font-size:12.5px">启动后自动探测一次（结果缓存在服务端，不产生轮询写盘）。降权部署漏勾 ACL 时，这里会标出具体哪个目录、哪一层不可写。</div>
+                <div id="dirProbeBody" class="hint" style="font-size:12.5px">未体检。点「全库体检」会遍历所有音乐目录并唤醒磁盘，只在排查权限问题时使用；平时权限错误会在扫描/整理时直接指出具体目录。</div>
               </div>
               <div class="src-panel" style="margin-top:14px">
                 <div class="src-head">
-                  <span>试听缓存</span>
-                  <button class="mini danger" id="btnCacheClear" disabled>清理试听缓存</button>
+                  <span>试听 / 封面缓存</span>
+                  <span style="display:flex;gap:6px">
+                    <button class="mini" id="btnCoverGc">清理封面缓存</button>
+                    <button class="mini danger" id="btnCacheClear" disabled>清理试听缓存</button>
+                  </span>
                 </div>
                 <div id="cacheInfo" class="hint muted">正在读取…</div>
-                <div class="hint">试听 FLAC 时生成的去封面无损副本会存放在 <code>data/playcache</code>，不计入音乐库；删除后下次试听会按需重新生成，不会删除原始音乐、歌词或备份。</div>
+                <div class="hint">试听 FLAC 时生成的去封面无损副本会存放在 <code>data/playcache</code>；内嵌封面按内容哈希存放在 <code>data/covers/obj</code>，同一张图全库只存一份。清理封面缓存只删曲库无引用的旧图，不会碰专辑目录里的封面文件。总容量默认 2 GiB，可用配置项 <code>cover_cache_max_mb</code> 调整。</div>
               </div>
               <div class="src-panel" style="margin-top:14px">
                 <div class="src-head">

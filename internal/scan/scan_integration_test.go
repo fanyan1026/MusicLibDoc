@@ -3,6 +3,7 @@ package scan
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -73,6 +74,30 @@ func TestScanLibraryInTempDir(t *testing.T) {
 	}
 	if paired != 1 {
 		t.Fatalf("配对曲目=%d", paired)
+	}
+}
+
+func TestEmbeddedCoverMemoRejectsDeletedFile(t *testing.T) {
+	root := t.TempDir()
+	audio := filepath.Join(root, "a.flac")
+	writeFile(t, audio, "not-audio")
+	st, err := os.Stat(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statKey := audio + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	stale := filepath.Join(root, "deleted.jpg")
+	embeddedCoverMemo.Store(statKey, stale)
+	t.Cleanup(CoverExistsClear)
+
+	// 无效音频不会生成新封面，关键是绝不能直接返回 memo 里的已删除路径。
+	if got := ensureEmbeddedCoverFromAudio(Obj{"path": audio}); got == stale {
+		t.Fatal("memo 中的文件已删除时不得继续返回旧路径")
+	}
+	embeddedCoverMemo.Store("memo-key", "memo-value")
+	CoverExistsClear()
+	if _, ok := embeddedCoverMemo.Load("memo-key"); ok {
+		t.Fatal("CoverExistsClear 应同时清空 embeddedCoverMemo")
 	}
 }
 

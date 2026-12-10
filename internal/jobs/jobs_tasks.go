@@ -26,6 +26,49 @@ func EmptyScanBlocked(found, previous int) bool {
 	return found == 0 && previous > 0
 }
 
+// SuspiciousEmptyRoots 找出「上次有曲目、本次却一首都没有」的音乐根。
+// NAS 存储池掉线时挂载点可能仍是可读的空目录，不会进入 BadRoots；这种根下
+// 的旧记录必须保留，不能当成用户已经删除全部文件。普通子目录不在此列，
+// 由调用方只传本次完整覆盖的顶层音乐根，避免局部增量扫描误判整根为空。
+func SuspiciousEmptyRoots(roots []string, prevTracks core.Obj, scanned []core.Obj, badRoots []string) []string {
+	candidates := WatchRemovalRoots(roots, badRoots)
+	if len(candidates) == 0 || len(prevTracks) == 0 {
+		return nil
+	}
+	previous := make(map[string]int, len(candidates))
+	current := make(map[string]int, len(candidates))
+	for _, tv := range prevTracks {
+		t, _ := tv.(core.Obj)
+		if t == nil {
+			continue
+		}
+		path := core.Str(t["path"])
+		for _, root := range candidates {
+			if UnderSkippedPath(path, []string{root}) {
+				previous[root]++
+			}
+		}
+	}
+	for _, t := range scanned {
+		path := core.Str(t["path"])
+		for _, root := range candidates {
+			if UnderSkippedPath(path, []string{root}) {
+				current[root]++
+			}
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, root := range candidates {
+		key := filepath.Clean(root)
+		if !seen[key] && previous[root] > 0 && current[root] == 0 {
+			out = append(out, root)
+			seen[key] = true
+		}
+	}
+	return out
+}
+
 // PreserveSkippedRecords 把先前记录中「路径落在本次跳过目录下、且新扫描结果
 // 里没有」的曲目复制回 tmap，返回保留条数。跳过的目录读不了不代表文件没了。
 func PreserveSkippedRecords(prev, tmap map[string]interface{}, skipped []string) int {
@@ -436,6 +479,16 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			return
 		}
 		scanStarted := time.Now().Unix()
+		// 扫描只需要读：根目录读不了就中止，别等枚举到一半才发现，
+		// 也避免把「临时离线」当成「曲目全被删除」。
+		if err := store.CheckMusicRoots(dirs, false); err != nil {
+			msg := "音乐目录不可读取，扫描已中止：" + err.Error()
+			j.Logf("error", msg)
+			j.SetSummary(core.Obj{"error": msg})
+			j.SetStage("失败", "音乐目录不可读取")
+			j.SetStatus("error")
+			return
+		}
 		snap := dbSnapshot()
 		j.SetStage("扫描", "正在发现音频与歌词…")
 		if full {
@@ -443,7 +496,7 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		} else {
 			j.Logf("info", "增量模式：音频与歌词都没改动的曲目沿用上次结论")
 		}
-		res := scan.ScanLibrary(cfg, snap, full, func(i, total int, msg string) {
+		res := scan.ScanLibraryDeferred(cfg, snap, full, func(i, total int, msg string) {
 			if total > 0 {
 				j.SetTotal(total)
 			}
@@ -452,6 +505,7 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 				j.SetStage("检测", msg)
 			}
 		}, j.Cancelled)
+		defer res.ReleaseEmbeddedCovers()
 		if j.Cancelled() || res.Stopped {
 			j.Logf("warn", "扫描已取消，曲库未改动")
 			j.SetStatus("cancelled")
@@ -471,14 +525,45 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		for _, t := range res.Tracks {
 			tmap[core.Str(t["id"])] = t
 		}
-		// 遍历时读不了的子目录：里面的曲目这次没被枚举到，但文件还在。
-		// 不能把它们当成「已删除」，否则一次权限抖动就抹掉整棵子树的记录
-		// 和人工标记。保留旧记录原样，等权限修好后的下一次扫描再更新。
+		// 空扫描保护必须排在下面所有 PreserveSkippedRecords 之前，并且按「本次
+		// 真实扫到的曲目数」判断：保留逻辑会把旧记录复制回 tmap，用 len(tmap)
+		// 判断会被旧记录掩盖，全库 0 首时保护就失效了（页面显示 0 首、曲库其实
+		// 原样回写，也没有任何警告）。
+		emptyRoots := SuspiciousEmptyRoots(dirs, prevTracks, res.Tracks, res.BadRoots)
+		if EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
+			// 空扫描也可能伴随大量跳过目录（整根不可读），完整清单同样要留存。
+			SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
+			j.Logf("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首）。为避免误清空曲库，本次结果未保存，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件、排除规则是否过严。", len(prevTracks)))
+			j.SetSummary(core.Obj{
+				"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
+				"empty_roots": emptyRoots,
+			})
+			j.SetStage("完成", "未发现音频文件 · 曲库未改动")
+			releaseSlot()
+			j.SetStatus("done")
+			return
+		}
+		var skippedTop []string
+		var skippedCount int
 		if len(res.SkippedDirs) > 0 {
-			if kept := PreserveSkippedRecords(prevTracks, tmap, res.SkippedDirs); kept > 0 {
-				j.Logf("warn", fmt.Sprintf("有 %d 个目录读不了（共 %d 首），这些曲目本次保留原记录：%s",
-					len(res.SkippedDirs), kept, strings.Join(shortPaths(res.SkippedDirs, 3), "；")))
+			kept := PreserveSkippedRecords(prevTracks, tmap, res.SkippedDirs)
+			skippedCount = len(res.SkippedDirs)
+			// 日志只打前 20 个，几千个不可读目录也不会撑爆一条日志；
+			// 完整清单写进最终 summary，前端可以折叠或下载。
+			if len(res.SkippedDirs) > 20 {
+				skippedTop = res.SkippedDirs[:20]
+			} else {
+				skippedTop = res.SkippedDirs
 			}
+			j.Logf("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留（共 %d 首）。前 20 个：%s",
+				skippedCount, kept, strings.Join(skippedTop, "；")))
+		}
+		// 空目录本身可以是正常状态，但「上次有曲目、本次整根为 0」更像 NAS
+		// 挂载点后的空目录。保留该根旧记录，其它正常根仍按本次结果更新。
+		if len(emptyRoots) > 0 {
+			kept := PreserveSkippedRecords(prevTracks, tmap, emptyRoots)
+			j.Logf("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录，防止空挂载点误删曲库：%s",
+				len(emptyRoots), kept, strings.Join(emptyRoots, "；")))
 		}
 		// scan.ScanLibrary 每次重建曲目对象；自动刮削基线必须跨扫描保留，否则每次扫描
 		// 都会把整库当成“新增”重新处理。
@@ -530,18 +615,6 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			meta = core.Obj{}
 		}
 		db["albums"] = meta
-		// 空扫描保护：目录存在却扫到 0 首（挂载空、排除规则过严、存储池内容
-		// 尚未同步）时绝不能用空 tmap 替换整库，否则曲目、人工标记与歌词关联全丢。
-		// 走到这里说明目录都可达（不可达在上面的 BadRoots 分支已 error 返回），
-		// 所以这属于「目录里没有音频文件」这类配置问题：用提示语气，不报失败。
-		if EmptyScanBlocked(len(tmap), len(prevTracks)) {
-			j.Logf("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首）。为避免误清空曲库，本次结果未保存，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件、排除规则是否过严。", len(prevTracks)))
-			j.SetSummary(core.Obj{"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks)})
-			j.SetStage("完成", "未发现音频文件 · 曲库未改动")
-			releaseSlot()
-			j.SetStatus("done")
-			return
-		}
 		if len(tmap) == 0 {
 			j.Logf("warn", "这次扫描没有发现音频文件：请确认音乐目录路径、排除规则与目录读取权限")
 		}
@@ -565,6 +638,8 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			// 只有用户显式点击完整扫描可以解除损坏保护；全自动即使 full 也不走此入口。
 			replace = store.ReplaceDBWithMergeForFullScan
 		}
+		// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
+		res.FlushEmbeddedCovers()
 		if err := replace(db, func(cur, next core.Obj) {
 			MergeScanWithCurrentFiles(cur, next, scanStarted, mergeFiles)
 		}); err != nil {
@@ -572,6 +647,9 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			j.SetStatus("error")
 			return
 		}
+		// replace 成功后曲库里已经有 cover_hash 引用，GC 只会删「曲库没用到
+		// 且长期未访问」的旧图。GC 挪到下面 SetStatus("done") 之后的后台执行：
+		// NAS 慢盘上它可能耗时，不应拉长“扫描完成”的感知时间。
 		scan.LibraryCache.Reset()
 		scan.CoverClear()
 		j.Tick(len(res.Tracks), "完成")
@@ -585,13 +663,32 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			"reused": store.CfgInt(res.Stats, "reused"), "checked": store.CfgInt(res.Stats, "checked"),
 			"added": added, "removed": removed, "instrumental": store.CfgInt(res.Stats, "instrumental"),
 			"full": full, "dry_run": false,
+			"cover_failed":  store.CfgInt(res.Stats, "cover_failed"),
+			"skipped_count": skippedCount, "skipped_dirs": capSkippedDirs(res.SkippedDirs),
+			"skipped_dirs_total": len(res.SkippedDirs), "empty_roots": emptyRoots,
 		})
+		// summary 只带前 200 条跳过目录，完整清单留给 /api/scan/skipped 下载。
+		SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
 		// 任务状态置 done 时自动刮削会立刻接着启动全自动；先释放扫描槽位，
 		// 避免它看到 done 后抢不到槽位而白跳过一轮。releaseSlot 幂等，
 		// defer 不会把之后新任务抢到的槽位清掉。
 		releaseSlot()
 		j.SetStatus("done")
+		// 封面缓存 GC 放后台：MaybeCoverStoreGC 内部有 10 分钟节流和 in-flight
+		// 互斥，并发调用安全；不阻塞任务条显示“完成”。下一次扫描启动后立刻
+		// 中止本轮 GC，避免它拿着旧库引用快照删除新扫描正在复用的封面。
+		go scan.MaybeCoverStoreGC(func() bool { return ScanJobBusy.Load() })
 	})
+}
+
+// capSkippedDirs 限制任务 summary 里的读取失败目录条数：大库几千个目录会
+// 把任务 JSON 和前端详情文本撑大。总数由调用方用 len 单独给出。
+func capSkippedDirs(dirs []string) []string {
+	const maxSkippedDirs = 200
+	if len(dirs) > maxSkippedDirs {
+		return dirs[:maxSkippedDirs]
+	}
+	return dirs
 }
 
 func StartFix(req core.Obj, title string) *Job {
@@ -715,6 +812,13 @@ func StartFix(req core.Obj, title string) *Job {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		cfg["bi"] = lyricOpt.Bi
+		// 修复任务原地写已有文件（覆盖标签、更新 .lrc）：POSIX/Windows ACL
+		// 都可能出现「目录不可建新文件但已有文件可写」的场景。
+		// 去掉整根预检（blockedRootsForPaths 用 os.CreateTemp 测目录创建权限），
+		// 让实际写入失败时由 media.WriteAudioTagsWithCover / store.AtomicWrite
+		// 返回真实错误；下面是最后一道保险：即使标签库只返回裸的 permission denied
+		// （不是 *os.PathError），也用曲目路径补上「哪个目录、怎么授权」。
+		// 整批任务的根不可写保护在任务层已不存在——写盘失败自然停在那一首，其余继续。
 		for i, id := range targets {
 			if j.Cancelled() {
 				cancel()
@@ -808,6 +912,9 @@ func StartFix(req core.Obj, title string) *Job {
 					continue
 				}
 				if err != nil {
+					// 标签/歌词库可能只回裸的 "permission denied"，不带路径；
+					// 用曲目路径补上下文（非权限错误会原样返回，不改变文案）。
+					err = store.WrapDirWriteError(err, core.Str(rec["path"]))
 					if dryRun {
 						j.Logf("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()))
 						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": err.Error()})
@@ -1619,11 +1726,12 @@ func StartAuto(req core.Obj, title string) *Job {
 			if dryRun {
 				scanCfg["write_instrumental_lrc"] = false
 			}
-			res := scan.ScanLibrary(scanCfg, dbSnapshot(), full, func(i, total int, msg string) {
+			res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot(), full, func(i, total int, msg string) {
 				if total > 0 {
 					j.Tick(i*30/total, msg)
 				}
 			}, j.Cancelled)
+			defer res.ReleaseEmbeddedCovers()
 			// 取消或目录不可访问时结果残缺，绝不能写库，否则会用半份/空结果
 			// 覆盖整库，丢掉未扫描曲目与人工标记。
 			if j.Cancelled() || res.Stopped {
@@ -1643,9 +1751,39 @@ func StartAuto(req core.Obj, title string) *Job {
 			for _, t := range res.Tracks {
 				tmap[core.Str(t["id"])] = t
 			}
+			prevTracks := store.DbTracks(dbSnapshot())
+			// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
+			// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
+			// 拿空 source 继续往下走。
+			emptyRoots := SuspiciousEmptyRoots(store.MusicDirs(scanCfg), prevTracks, res.Tracks, res.BadRoots)
+			if EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
+				SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
+				j.Logf("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)))
+				j.SetSummary(core.Obj{
+					"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
+					"empty_roots": emptyRoots,
+				})
+				j.SetStage("完成", "未发现音频文件 · 曲库未改动")
+				// 先释放槽位再置 done（与 StartScan 一致）：前端看到 done 立刻
+				// 点扫描时不能再被 409 卡一下。releaseSlots 幂等，defer 里再调无副作用。
+				releaseSlots()
+				j.SetStatus("done")
+				return
+			}
+			// 全自动与手动扫描使用同一条数据保护线：跳过目录和可疑空根下
+			// 的旧记录都不能因为本次结果缺失而被整库替换删掉。
+			if len(res.SkippedDirs) > 0 {
+				kept := PreserveSkippedRecords(prevTracks, tmap, res.SkippedDirs)
+				j.Logf("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的 %d 首旧记录已保留",
+					len(res.SkippedDirs), kept))
+			}
+			if len(emptyRoots) > 0 {
+				kept := PreserveSkippedRecords(prevTracks, tmap, emptyRoots)
+				j.Logf("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录：%s",
+					len(emptyRoots), kept, strings.Join(emptyRoots, "；")))
+			}
 			// 与 StartScan 一致：自动刮削基线跨扫描保留，否则每次全自动整理
 			// 都会把整库当成「新增」重新处理，重试计数也被清零。
-			prevTracks := store.DbTracks(dbSnapshot())
 			for id, tv := range tmap {
 				t, _ := tv.(core.Obj)
 				old, _ := prevTracks[id].(core.Obj)
@@ -1658,15 +1796,7 @@ func StartAuto(req core.Obj, title string) *Job {
 					}
 				}
 			}
-			// 空扫描保护（同 StartScan）：0 首但原库有曲目时绝不写库。
-			// 目录可达但一首都没扫到属于配置问题，这里同样只提示、不报失败。
-			if EmptyScanBlocked(len(tmap), len(prevTracks)) {
-				j.Logf("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)))
-				j.SetSummary(core.Obj{"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks)})
-				j.SetStage("完成", "未发现音频文件 · 曲库未改动")
-				j.SetStatus("done")
-				return
-			}
+			// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
 			db["tracks"] = tmap
 			snapAlbums := dbSnapshot()
 			m, _ := snapAlbums["albums"].(core.Obj)
@@ -1693,6 +1823,8 @@ func StartAuto(req core.Obj, title string) *Job {
 					setAutoCancelled()
 					return
 				}
+				// dry-run 不进入这里，因此不会写封面；正式提交前才统一落盘。
+				res.FlushEmbeddedCovers()
 				if err := store.ReplaceDBWithMerge(db, func(cur, next core.Obj) {
 					MergeScanWithCurrentFiles(cur, next, scanStarted, mergeFiles)
 				}); err != nil {
@@ -1701,7 +1833,14 @@ func StartAuto(req core.Obj, title string) *Job {
 					return
 				}
 				scan.LibraryCache.Reset()
+				// 与 StartScan / StartWatchScan 一致：本次可能写入了新的内嵌封面，
+				// 必须清掉「无内嵌封面 / 读取失败」等负缓存，否则旧结论会继续
+				// 让 /api/cover 走兜底或直接跳过新封面。
+				scan.CoverClear()
 			}
+			// 全自动的跳过目录同样只在前端显示前 200 条，完整清单要留存；
+			// dry-run 也会跳过目录，扫描诊断与是否写库无关，放在这里一并记录。
+			SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
 			snap = db
 		}
 

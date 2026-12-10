@@ -698,6 +698,12 @@ func auditActionLabel(path string) string {
 		return "保存匹配候选"
 	case "/api/cache/clear":
 		return "清理试听缓存"
+	case "/api/cover/gc":
+		return "清理封面缓存"
+	case "/api/dirprobe/refresh":
+		return "全库目录体检"
+	case "/api/dirprobe/cancel":
+		return "取消目录体检"
 	case "/api/notify/test":
 		return "测试通知"
 	case "/api/password":
@@ -818,6 +824,8 @@ var postOnlyAPIs = map[string]bool{
 	"/api/intake/revert":          true,
 	"/api/intake/forget":          true,
 	"/api/dirprobe/refresh":       true,
+	"/api/dirprobe/cancel":        true,
+	"/api/cover/gc":               true,
 	"/api/config/restore-corrupt": true,
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -84,6 +85,24 @@ func MergeTrackSave(base, next, cur core.Obj) core.Obj {
 func saveTrackEntries(entries []TrackSaveEntry) error {
 	if len(entries) == 0 {
 		return nil
+	}
+	// 先把本次要写入的封面路径钉住，写库成功后再释放：RecheckTrack 之类会在
+	// 返回前把封面落盘，但真正写库要等调用方 SaveTrackBatch。中间这段时间
+	// 文件还没被曲库引用，force GC 若恰好跑起来会把它当无引用缓存删掉，随后
+	// 曲库就指向一个不存在的文件（页面 404）。pin 失败（文件不在）不阻塞写库，
+	// 与之前的行为一致。
+	var unpins []func()
+	defer func() {
+		for _, unpin := range unpins {
+			unpin()
+		}
+	}()
+	for _, e := range entries {
+		if p := core.Str(e.Rec["cover_embedded_path"]); p != "" {
+			if unpin := media.PinCoverPath(p); unpin != nil {
+				unpins = append(unpins, unpin)
+			}
+		}
 	}
 	err := store.UpdateTracks(func(tracks core.Obj) {
 		ApplyTrackEntries(tracks, entries)
@@ -176,6 +195,16 @@ func TrackLrcPathOK(rec core.Obj) bool {
 // 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
 func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 	fresh := scan.InspectTrack(core.Str(rec["path"]), lrcPath, cfg)
+	// InspectTrack 的单曲路径只把新内嵌封面放进全局暂存，真正落盘要显式 flush；
+	// 生产上只有扫描任务会调用 ScanResult.FlushEmbeddedCovers，单曲复检这条路
+	// 不 flush 就会把「还没写出来的缓存路径」交给 SaveTrackBatch，接口随后 404。
+	// 只落盘这一条记录的封面：整表 flush 会把并发请求的暂存一起消耗掉。
+	if cp := core.Str(fresh["cover_embedded_path"]); cp != "" {
+		if !scan.FlushEmbeddedCoverPath(cp) {
+			delete(fresh, "cover_embedded_path")
+			delete(fresh, "cover_hash")
+		}
+	}
 	for _, k := range []string{"album_id", "artist_id", "album_artist", "album_artist_kind",
 		"album_artist_share", "artist_main", "artist_raw", "artist_feat", "artist_kind",
 		"instrumental", "instrumental_by", "manual", "perfect", "verify", "rules",

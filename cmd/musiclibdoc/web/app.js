@@ -29,6 +29,7 @@ const S = {
   jobDetailOpen: false,
   pollTimer: null,
   jobWatchers: [],   // 支持多个任务同时被跟随，避免后来提交的任务把前一个弹窗的回调顶掉
+  scanBusyRemote: false, // 后端全局扫描槽位占用（别的浏览器/设备启动的扫描、下载）
   // ---- 播放 ----
   player: null,
   // ---- 界面偏好 ----
@@ -3934,21 +3935,48 @@ async function pollJobs() {
 
 /* 扫描进行中时锁住「扫描 / 全自动」按钮：连点只会堆出一串重复扫描，
    后端现在也会对重复扫描返回 409，这里先在前端挡住。 */
-function setScanBusy(on) {
+function setScanBusy(on, label) {
   const scan = $("#btnScan"), auto = $("#btnAuto");
   if (scan) {
     scan.disabled = !!on;
-    scan.textContent = on ? "扫描中…" : "扫描音乐库";
+    scan.textContent = on ? (label || "扫描中…") : "扫描音乐库";
   }
   if (auto) auto.disabled = !!on;
 }
 
 // 扫描/全自动按钮的锁定状态由所有正在被跟随的任务共同决定。
 // 以前只看全局 S.jobKind：扫描中点一次候选检索，扫描完成后按钮会永久卡在禁用态。
+// 这些任务类型都占用后端的扫描槽位（ScanJobBusy），只要有一个在跑，再点扫描
+// 只会拿到 409，所以按钮必须一起锁住。download / cue_tag 也在 NewJob 里置了
+// HoldsScanSlot（下载要独占扫描槽位），漏加就会出现「按钮能点、后端 409」。
+const SCAN_SLOT_KINDS = ["scan", "auto", "watchscan", "fix", "organize", "pathcheck", "cue", "cue_tag", "download"];
 function syncScanBusy() {
-  const busy = (S.jobWatchers || []).some(w => !w.done &&
-    (w.kind === "scan" || w.kind === "auto"));
-  setScanBusy(busy);
+  // 本地跟随的任务 + 后端全局槽位占用：另一台设备/另一个浏览器启动扫描或下载时，
+  // 本页面没有对应的 watcher，只看本地会把按钮放出来，点下去就是 409。
+  const local = (S.jobWatchers || []).filter(w => !w.done &&
+    SCAN_SLOT_KINDS.includes(w.kind));
+  const scanning = local.some(w => w.kind === "scan" || w.kind === "auto" || w.kind === "watchscan");
+  // 占槽位的也可能是下载/整理，此时显示「任务进行中」，不要谎称正在扫描。
+  setScanBusy(local.length > 0 || !!S.scanBusyRemote, scanning ? "扫描中…" : "任务进行中…");
+}
+
+/* 跨客户端扫描槽位探测：本页面没有跟随任何任务时，1 秒轮询是停的，看不到别的
+   浏览器/设备启动的扫描或下载。这里低频读后端全局 scan_busy，只更新按钮可用性，
+   不渲染别人的任务（它们的日志/进度不属于当前页面）。 */
+let _scanBusyTimer = null;
+function ensureScanBusyPoll() {
+  if (_scanBusyTimer) return;
+  _scanBusyTimer = setInterval(async () => {
+    if (document.hidden || liveWatchers().length) return; // 本地任务由 1 秒轮询顺带更新
+    try {
+      const d = await api("/api/jobs");
+      const next = !!(d && d.scan_busy);
+      if (next !== !!S.scanBusyRemote) {
+        S.scanBusyRemote = next;
+        syncScanBusy();
+      }
+    } catch (e) { /* 网络抖动忽略，下次再试 */ }
+  }, 4000);
 }
 
 // 关闭按钮的可见性只看当前显示的任务：正在跑时藏起来（避免把进度条关掉后再也
@@ -3998,6 +4026,10 @@ async function pollWatchersOnce() {
     let d = null;
     try { d = await api("/api/jobs"); } catch (e) { d = null; }
     if (d) renderJobList(d.running, d.queued);
+    if (d) {
+      S.scanBusyRemote = !!d.scan_busy;
+      syncScanBusy();
+    }
     const running = (d && d.running) || [];
     const queued = (d && d.queued) || [];
     for (const w of live) {
@@ -4233,6 +4265,8 @@ function renderJob(j) {
     if (sum.added != null) bits.push(`新增 ${sum.added}`);
     if (sum.removed) bits.push(`移除 ${sum.removed}`);
     if (sum.instrumental) bits.push(`纯音乐 ${sum.instrumental}`);
+    if (sum.cover_failed) bits.push(`封面落盘失败 ${sum.cover_failed}`);
+    if (sum.skipped_count) bits.push(`目录读取失败 ${sum.skipped_count}`);
     if (sum.full) bits.push("全量模式");
   }
   if (j.kind === "verify") {
@@ -4254,6 +4288,9 @@ function renderJob(j) {
   }
   if (sum.doubt_count) bits.push(`时间轴存疑 ${sum.doubt_count}`);
   if (sum.aligned) bits.push(`整张对齐 ${sum.aligned}`);
+  // 扫描类任务用 warning 下发「未发现音频文件 / 旧记录已保留」这类必须让
+  // 用户看到的信息；以前只写进日志，任务条显示「0 首」看不出异常。
+  if (sum.warning) bits.push(String(sum.warning));
   if (finished && sum.dry_run) bits.push("仅预检：没有写入任何文件（取消勾选「仅预检不写入」才会真正修改）");
   const rows = [];
   (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.label || a.action || "修复")}</td><td>${esc(a.name)}</td><td>${esc(a.detail || a.details || (a.source ? a.source + " · " + a.score + " 分" : ""))}</td></tr>`));
@@ -4262,11 +4299,26 @@ function renderJob(j) {
     (Array.isArray(sum.skipped) ? sum.skipped : []);
   skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? "存疑" : "跳过"}</td><td>${esc(a.name || a.id)}</td><td>${esc(a.reason || a.detail || "")}</td></tr>`));
   const hasRows = rows.length > 0;
-  if (finished && (hasRows || bits.length)) {
+  const skippedDirs = (j.kind === "scan" || j.kind === "watchscan" || sum.reused != null) &&
+    Array.isArray(sum.skipped_dirs) ? sum.skipped_dirs : [];
+  const skippedDirsTotal = Number(sum.skipped_dirs_total || skippedDirs.length);
+  // 完整目录清单放在折叠块里，不塞进表格逐行渲染；summary 只带前 200 条，
+  // 被截断的部分只能从 /api/scan/skipped 下载（和目录体检的下载入口一致）。
+  const skippedDirsLink = skippedDirsTotal > skippedDirs.length ?
+    ` <a href="${API_BASE}/api/scan/skipped?job_id=${encodeURIComponent(j.id)}" download>下载完整清单</a>` : "";
+  const skippedDirsBlock = skippedDirs.length ?
+    `<details style="margin-top:8px"><summary>读取失败目录（共 ${skippedDirsTotal} 个${skippedDirsTotal > skippedDirs.length ? `，仅显示前 ${skippedDirs.length} 个` : "，点击展开完整清单"}）</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(skippedDirs.join("\n"))}</pre>${skippedDirsLink}</details>` : "";
+  // 可疑空根：上次有曲目、本次整根 0 首。旧记录被保留，必须让用户知道
+  // 「页面显示 0 首」不等于「曲库已被清空」。
+  const emptyRoots = Array.isArray(sum.empty_roots) ? sum.empty_roots : [];
+  const emptyRootsBlock = emptyRoots.length ?
+    `<details style="margin-top:8px"><summary style="color:var(--amber)">可疑空根（共 ${emptyRoots.length} 个，旧记录已保留）</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(emptyRoots.join("\n"))}</pre></details>` : "";
+  if (finished && (hasRows || bits.length || skippedDirsBlock || emptyRootsBlock)) {
     $("#jobResult").classList.remove("hidden");
     $("#jobResult").innerHTML =
       (bits.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">${bits.join(" · ")}</div>` : "") +
-      (hasRows ? `<table><thead><tr><th>动作</th><th>曲目</th><th>结果</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "");
+      (hasRows ? `<table><thead><tr><th>动作</th><th>曲目</th><th>结果</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "") +
+      skippedDirsBlock + emptyRootsBlock;
   } else {
     $("#jobResult").classList.add("hidden");
     $("#jobResult").innerHTML = "";
@@ -4442,19 +4494,99 @@ async function openAuditHistory() {
   }
 }
 
+// 任务占用时按钮会被禁用；停在这里时每 5 秒重查一次，任务结束后自动恢复，
+// 不需要用户反复重开设置页。
+let cacheBusyTimer = null;
+// 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
+// 请求在关闭抽屉之后才返回时仍会判定「可见」，必须再看这个状态。
+let drawerOpen = false;
+
+function cacheSectionVisible() {
+  // 注意：openDrawer 里是先 setDrawerTab（触发本函数）再 setDrawerOpen(true)，
+  // 所以这里不能判断 #drawer 是否 hidden，否则首次打开永远判定为不可见。
+  // 抽屉关闭时由 setDrawerOpen(false) 主动清掉定时器。
+  const panel = document.querySelector('#drawerPanels .drawer-panel[data-dpanel="library"]');
+  return !panel || panel.classList.contains("active");
+}
+
 async function loadCacheInfo() {
   const box = $("#cacheInfo");
   const btn = $("#btnCacheClear");
+  const cbtn = $("#btnCoverGc");
   if (!box) return;
+  if (cacheBusyTimer) { clearTimeout(cacheBusyTimer); cacheBusyTimer = null; }
   try {
     const d = await api("/api/cache");
     const files = Number(d.files) || 0;
-    box.innerHTML = `试听缓存：<b>${files}</b> 个文件，共 <b>${fmtBytes(d.bytes)}</b>（<code>data/playcache</code>）`;
+    const cfiles = Number(d.cover_files) || 0;
+    const lfiles = Number(d.cover_legacy_files) || 0;
+    const limit = Number(d.cover_limit_bytes) || 0;
+    const isSoft = !!d.cover_limit_is_soft;
+    const fileErrs = Number(d.cover_file_errors) || 0;
+    // 目录不可读，或只是个别缓存文件读失败，都要提示（后端已区分文案）。
+    const statsErr = (d.cover_readable === false || fileErrs > 0) ? String(d.cover_stats_error || "缓存统计异常") : "";
+    let legacy = "";
+    if (lfiles > 0) {
+      legacy = `<br><span class="muted">旧版封面 / 专辑缩略图缓存：${lfiles} 个，共 ${fmtBytes(d.cover_legacy_bytes)}（<code>data/covers/*.jpg</code>，含当前专辑目录封面的派生缩略图，删除后按需重建）</span>`;
+    }
+    box.innerHTML = `试听缓存：<b>${files}</b> 个文件，共 <b>${fmtBytes(d.bytes)}</b>（<code>data/playcache</code>）<br>`
+      + `封面缓存（新）：<b>${cfiles}</b> 个文件（含缩略图），共 <b>${fmtBytes(d.cover_bytes)}</b>`
+      + (limit > 0 ? `（${isSoft ? "软上限" : "上限"} ${fmtBytes(limit)}，仅回收无引用旧图）` : "")
+      + legacy
+      + (statsErr ? `<br><span class="bad">封面缓存统计失败：${esc(statsErr)}（计数可能为 0，可点「清理封面缓存」查看具体错误）</span>` : "");
     if (btn) btn.disabled = files === 0;
+    if (cbtn) {
+      // 目录读不了时计数为 0 不代表空缓存：保留按钮，让用户能触发并看到失败提示。
+      const empty = !statsErr && cfiles === 0 && lfiles === 0;
+      // job_busy 与后端 /api/cover/gc 的 ScanJobBusy 是同一个标志，
+      // 任务类型增减时前端不需要跟着改。
+      const busy = !!d.job_busy;
+      cbtn.disabled = empty || busy;
+      cbtn.textContent = busy ? "任务进行中，结束后可清理" : "清理封面缓存";
+      cbtn.title = busy ? "扫描/修复/整理等任务正在写盘，此时清理可能误删尚未写入曲库的新封面" : (statsErr ? "统计失败，仍可尝试清理；目录不可写时会提示删除失败数" : "");
+      // 只在设置页当前可见时轮询，关闭抽屉/切走标签后自然停止。
+      if (busy && drawerOpen && cacheSectionVisible()) cacheBusyTimer = setTimeout(pollCoverBusy, 5000);
+    }
   } catch (e) {
     box.innerHTML = `<span class="bad">读取失败：${esc(e.message)}</span>`;
     if (btn) btn.disabled = true;
+    if (cbtn) cbtn.disabled = true;
   }
+}
+
+// 长轮询：只问互斥状态，不重新统计封面目录。任务一结束接口立即返回，
+// 再刷新一次缓存信息恢复按钮（恢复延迟 ≈ 200ms，而不是固定 5 秒）。
+async function pollCoverBusy() {
+  cacheBusyTimer = null;
+  let st = null;
+  try { st = await api("/api/cover/gc/status?wait=1"); }
+  catch (e) {
+    // 单次请求失败不能让按钮永远卡在「任务进行中」：保留错误提示，稍后重试。
+    if (drawerOpen && cacheSectionVisible()) cacheBusyTimer = setTimeout(pollCoverBusy, 5000);
+    return;
+  }
+  if (!st || !st.job_busy) { await loadCacheInfo(); return; }
+  if (drawerOpen && cacheSectionVisible()) cacheBusyTimer = setTimeout(pollCoverBusy, 500);
+}
+
+function clearCoverCache() {
+  confirmDo("清理封面缓存",
+    "清理 <code>data/covers</code> 下所有「曲库无引用」的封面：包括内容寻址缓存（<code>obj/</code>）、旧版 <code>embedded-*.jpg</code> 和专辑目录缩略图（32/64 位十六进制命名，删除后按需重建）。<br>刚写入 2 分钟内的文件会保留（防止误删正在落盘的新封面），正在扫描时会被拒绝；专辑目录里的 <code>cover.jpg</code> 和音乐文件不会被删除。",
+    "确认清理", async () => {
+      const btn = $("#btnCoverGc");
+      if (btn) { btn.disabled = true; btn.textContent = "清理中…"; }
+      try {
+        const d = await api("/api/cover/gc", { method: "POST" });
+        // 删除失败或文件无法检查（权限/IO）时都用警告色，别让用户以为全部成功。
+        const trouble = Number(d.failed || 0) + Number(d.stat_failed || 0);
+        toast(d.message || "封面缓存已清理", trouble > 0 ? "warn" : "ok");
+      } catch (e) {
+        toast("清理失败：" + e.message, "err");
+      } finally {
+        if (btn) btn.textContent = "清理封面缓存";
+        await loadCacheInfo();
+      }
+    });
 }
 
 function clearPlayCache() {
@@ -4489,7 +4621,14 @@ function setDrawerTab(name) {
   if (name === "paths" && typeof loadPathDrift === "function") loadPathDrift();
   const panels = $("#drawerPanels");
   if (panels) panels.scrollTop = 0;
-  if (name === "library") { loadCacheInfo(); if (typeof loadOrgStyle === "function") loadOrgStyle(); }
+  if (name === "library") {
+    loadCacheInfo();
+    if (drawerOpen) loadDirProbe();
+    if (typeof loadOrgStyle === "function") loadOrgStyle();
+  } else {
+    stopDirProbeTimer();
+    if (cacheBusyTimer) { clearTimeout(cacheBusyTimer); cacheBusyTimer = null; }
+  }
   if (name === "cookie") checkCookies();
 }
 
@@ -4597,33 +4736,84 @@ async function testNotifyChannel(channel) {  const isEmail = channel === "email"
   }
 }
 
-/* 目录写权限自检：读取服务端缓存的后台探测结果，降权漏勾 ACL 一眼看清。
-   结果只代表「目录能建/删新文件」，已有音频文件本身的写权限看各曲目 tag_writable。 */
+/* 目录访问体检：默认不探测。只有用户主动点「全库体检」才遍历整库（会唤醒磁盘），
+   后台执行、显示进度、可取消。没体检过时明确显示「未体检」，不默认打绿勾。 */
 let dirProbeTimer = null;
+// 体检进行中每 3 秒轮询一次；只能有一个定时器，且抽屉关闭 / 切离乐库页时停止，
+// 否则网络盘卡住时页面会一直后台请求。
+function scheduleDirProbe(ms) {
+  if (dirProbeTimer) { clearTimeout(dirProbeTimer); dirProbeTimer = null; }
+  if (!drawerOpen || !cacheSectionVisible()) return;
+  dirProbeTimer = setTimeout(loadDirProbe, ms);
+}
+function stopDirProbeTimer() {
+  if (dirProbeTimer) { clearTimeout(dirProbeTimer); dirProbeTimer = null; }
+}
+// 单个音乐根内联渲染的失败目录上限；其余折叠进 <details>，
+// 整库只读几千个目录时避免一次生成几千个 DOM 节点。
+const DIR_PROBE_FAIL_PREVIEW = 30;
+
+function dirProbeFailLine(f) {
+  const dir = typeof f === "string" ? f : ((f && f.dir) || "");
+  const why = (f && f.reason) || "";
+  return `<div style="margin-left:14px;font-size:11.5px;color:var(--red)">✕ ${esc(dir)}${why ? " — " + esc(why) : ""}</div>`;
+}
+
+function dirProbeFailText(f) {
+  const dir = typeof f === "string" ? f : ((f && f.dir) || "");
+  const why = (f && f.reason) || "";
+  return dir + (why ? " — " + why : "");
+}
+
+function dirProbeFailedBlock(p) {
+  const list = p.failed || [];
+  if (!list.length) return "";
+  const total = Number(p.failed_total) || list.length;
+  const head = list.slice(0, DIR_PROBE_FAIL_PREVIEW).map(dirProbeFailLine).join("");
+  let block = head;
+  if (list.length > DIR_PROBE_FAIL_PREVIEW) {
+    const rest = list.slice(DIR_PROBE_FAIL_PREVIEW).map(dirProbeFailText).join("\n");
+    block += `<details style="margin-left:14px;margin-top:4px">
+      <summary style="font-size:11.5px;color:var(--red)">其余 ${list.length - DIR_PROBE_FAIL_PREVIEW} 个失败目录（点击展开）</summary>
+      <pre style="white-space:pre-wrap;word-break:break-all;font-size:11.5px;margin:4px 0 0">${esc(rest)}</pre>
+    </details>`;
+  }
+  // 接口每个根最多回传 200 条；被截断时给完整清单下载入口。
+  if (p.failed_truncated || total > list.length) {
+    block += `<div style="margin-left:14px;font-size:11.5px" class="muted">共 ${total} 个失败目录，页面仅展示前 ${list.length} 个；<a href="${API_BASE}/api/dirprobe/failed" download>下载完整清单</a></div>`;
+  }
+  return block;
+}
 
 async function loadDirProbe() {
   const body = $("#dirProbeBody");
   if (!body) return;
   let r;
-  try { r = await api("/api/dirprobe"); }
+  try { r = await api("/api/dirprobe?consume_warnings=1"); }
   catch (e) {
-    body.innerHTML = `<span style="color:var(--red)">读取自检结果失败：${esc(e.message || e)}</span>`;
+    body.innerHTML = `<span style="color:var(--red)">读取体检结果失败：${esc(e.message || e)}</span>`;
+    // 体检可能还在跑：保留错误提示，但稍后继续拉，避免进度永久冻结。
+    if (drawerOpen && cacheSectionVisible()) scheduleDirProbe(3000);
     return;
   }
   if (dirProbeTimer) { clearTimeout(dirProbeTimer); dirProbeTimer = null; }
-  if (!r.probed) {
-    body.innerHTML = `<span class="muted">${r.running ? "探测进行中，结果出来后本页会自动刷新…" : (r.dirty ? "目录配置已变更，等当前写盘任务结束后会自动补探一轮，稍后刷新本页可见。" : "还没有探测结果：启动后在后台探测一次，稍后刷新本页可见。")}</span>`;
-    // 探测是后台异步跑的：只要还在跑就低频续拉，别让「稍后自动更新」变成永远不更新。
-    if (r.running) dirProbeTimer = setTimeout(loadDirProbe, 3000);
+  const btn = $("#btnDirProbeRefresh");
+  if (btn) btn.textContent = r.running ? "取消体检" : "全库体检";
+  // 保存配置时权限检查超时、之后才返回的失败提示：只在这一次拉取时展示。
+  const lateWarns = (r.warnings || [])
+    .map(w => `<div style="font-size:11.5px;color:var(--red)">✕ ${esc(w)}</div>`).join("");
+  if (r.running) {
+    body.innerHTML = lateWarns + `<div class="hint" style="font-size:12px;color:var(--accent,#4a90d9)">⏳ 正在全库体检：已检查 ${Number(r.checked || 0)} 个目录…（本页会自动刷新；点「取消体检」可中止）</div>`;
+    scheduleDirProbe(3000);
     return;
   }
-  const runningBar = r.running ? `<div class="hint" style="font-size:12px;color:var(--accent,#4a90d9)">⏳ 有一轮探测正在进行，本页结果是上次缓存，稍后自动更新。</div>` : "";
-  // dirty：配置变过但探测被写盘任务推迟。可能因上一轮探测占着锁而排到下一个
-  // 任务槽位释放，这里如实告知，避免「提示了探测却一直没结果」。
-  const dirtyBar = (!r.running && r.dirty) ? `<div class="hint" style="font-size:12px;color:var(--accent,#4a90d9)">⏳ 目录配置已变更，等当前写盘任务结束后会自动补探一轮。</div>` : "";
+  if (!r.probed) {
+    body.innerHTML = lateWarns + `<span class="muted">未体检。点「全库体检」会遍历所有音乐目录并唤醒磁盘，只在排查权限问题时使用。</span>`;
+    return;
+  }
   const list = r.results || [];
   if (!list.length) {
-    body.innerHTML = `<span class="muted">未配置音乐目录，填好保存后会自动探测。</span>`;
+    body.innerHTML = lateWarns + `<span class="muted">未配置音乐目录，填好保存后再做体检。</span>`;
     return;
   }
   const rows = list.map(p => {
@@ -4632,31 +4822,36 @@ async function loadDirProbe() {
       : p.writable
         ? `读 <span style="color:var(--green)">✓</span> / 写 <span style="color:var(--green)">✓</span>`
         : `读 <span style="color:var(--green)">✓</span> / 写 <span style="color:var(--red)">✕</span>`;
-    const subTxt = p.truncated
-      ? `子目录 ≥${p.sub_total}（超出上限，已探测前 ${Math.max(p.checked - 1, 0)} 个，其余请人工检查）`
-      : `子目录 ${p.sub_total} 个已全部探测`;
-    const fails = (p.failed || []).map(f =>
-      `<div style="margin-left:14px;font-size:11.5px;color:var(--red)">✕ 不可写：${esc(f)}</div>`).join("")
-      + ((p.failed || []).length >= 8 ? `<div class="muted" style="margin-left:14px;font-size:11px">…仅列出前 8 个失败目录，请人工检查其余目录</div>` : "");
+    const fails = dirProbeFailedBlock(p);
     return `<div style="padding:6px 0;border-bottom:1px dashed rgba(127,127,127,.25)">
       <div style="font-size:12.5px"><b style="word-break:break-all">${esc(p.dir)}</b> — ${rw}<br>
-      <span class="muted" style="font-size:11.5px">${esc(subTxt)}</span></div>${fails}</div>`;
+      <span class="muted" style="font-size:11.5px">已检查 ${Number(p.checked || 0)} 个目录（子目录 ${Number(p.sub_total || 0)} 个）</span></div>${fails}</div>`;
   }).join("");
-  if (r.running) dirProbeTimer = setTimeout(loadDirProbe, 3000);
-  body.innerHTML = (runningBar || "") + (dirtyBar || "") + rows
-    + `<div class="hint" style="margin-top:8px;font-size:11.5px">探测时间 ${esc(r.at)}。「可写」= 目录能建/删新文件；已有音频文件本身的写权限另见曲目的「标签可写」状态。</div>`;
+  body.innerHTML = lateWarns + rows
+    + `<div class="hint" style="margin-top:8px;font-size:11.5px">体检时间 ${esc(r.at)}。「可写」= 目录能建/删新文件；已有音频文件本身的写权限另见曲目的「标签可写」状态。</div>`;
 }
 
 async function refreshDirProbe(btn) {
-  btn.disabled = true; const old = btn.textContent; btn.textContent = "探测中…";
+  // 先取状态：正在跑时这个按钮是「取消体检」，不重复触发。
+  let state = null;
+  try { state = await api("/api/dirprobe"); } catch (e) { /* 状态读不到就直接尝试启动 */ }
+  if (state && state.running) {
+    if (!confirm("正在体检中，确定取消这一轮吗？取消后保留上一次的体检结果。")) return;
+    btn.disabled = true;
+    try { await api("/api/dirprobe/cancel", { method: "POST" }); toast("已请求取消体检"); }
+    catch (e) { toast("取消失败：" + e.message, "err"); }
+    btn.disabled = false;
+    scheduleDirProbe(800);
+    return;
+  }
+  if (!confirm("全库体检会遍历所有音乐目录并唤醒磁盘，目录很多时可能持续较久。确定开始？")) return;
+  btn.disabled = true;
   try {
     const r = await api("/api/dirprobe/refresh", { method: "POST" });
-    // 后端 TryLock 拒绝了重复触发（已有一轮在跑）时明确提示，不让用户以为重探已生效。
-    if (r && r.already_running) toast("已有一轮探测在进行中，正在展示其结果，无需重复触发");
-  } catch (e) { toast("触发探测失败：" + e.message, "err"); }
-  // 探测在后台异步跑，2.5s / 6s 各拉一次结果；第二次拉完恢复按钮。
-  setTimeout(loadDirProbe, 2500);
-  setTimeout(async () => { await loadDirProbe(); btn.disabled = false; btn.textContent = old; }, 6000);
+    if (r && r.already_running) toast("已有一轮体检在进行中，无需重复触发");
+  } catch (e) { toast("触发体检失败：" + e.message, "err"); }
+  btn.disabled = false;
+  scheduleDirProbe(800);
 }
 
 async function openDrawer(tab) {
@@ -4674,7 +4869,6 @@ async function openDrawer(tab) {
   }
   const c = S.config;
   $("#cfgDirs").value = (c.music_dirs || []).join("\n");
-  loadDirProbe();
   $("#cfgScore").value = c.min_match_score != null ? c.min_match_score : 65;
   $("#cfgExisting").value = c.existing_compare || "auto";
   $("#cfgExclude").value = (c.exclude_dirs || []).join(",");
@@ -4763,6 +4957,12 @@ function setDrawerOpen(open) {
   if (!d) return;
   const wasOpen = !d.classList.contains("hidden");
   d.classList.toggle("hidden", !open);
+  drawerOpen = open;
+  // 抽屉关闭后停止「任务进行中」的按钮状态轮询和目录体检轮询。
+  if (!open) {
+    if (cacheBusyTimer) { clearTimeout(cacheBusyTimer); cacheBusyTimer = null; }
+    stopDirProbeTimer();
+  }
   document.documentElement.classList.toggle("drawer-open", open);
   document.body.classList.toggle("drawer-open", open);
   if (open && !wasOpen) {
@@ -4770,6 +4970,10 @@ function setDrawerOpen(open) {
     // 固定 body 并记住原滚动位置，关闭时无跳动地恢复。
     drawerScrollY = window.scrollY || 0;
     document.body.style.top = `-${drawerScrollY}px`;
+    // openDrawer 里的首次加载发生在抽屉真正打开之前，当时会被
+    // drawerOpen=false 过滤掉；这里补一次，让进行中的体检继续轮询。
+    // 只有当前停在「目录设置」页才需要请求，避免打开别的标签也多一次调用。
+    if (cacheSectionVisible()) loadDirProbe();
   } else if (!open && wasOpen) {
     document.body.style.top = "";
     window.scrollTo(0, drawerScrollY);
@@ -5904,8 +6108,14 @@ async function saveConfig() {
     },
     notify: notifyFormBody(),
   };
-  const prevDirs = ((S.config || {}).music_dirs || []).join("\n");
-  const prevExcl = ((S.config || {}).exclude_dirs || []).join(",");
+  // 目录体检结果只受「目录集合」影响，顺序变化不算变化：和后端
+  // SameDirProbeInputs 一样先 trim、去空、排序再比较，避免拖动排序就误报作废。
+  const sortedDirs = (list) => (Array.isArray(list) ? list : [])
+    .map(s => String(s || "").trim()).filter(Boolean).sort();
+  // 必须在保存/回读之前快照旧配置：回读会把 S.config 换成本次保存后的值，
+  // 那时再比较两边永远相等，提示就不会出现。
+  const prevMusicDirs = JSON.stringify(sortedDirs((S.config || {}).music_dirs));
+  const prevExcludeDirs = JSON.stringify(sortedDirs((S.config || {}).exclude_dirs));
   // 启用通知但必填项为空/格式不对时不要提交：后端只在发送时告警，
   // 保存“成功”会让用户误以为通知已经可用。
   const notifyErr = validateNotifyConfig(body.notify);
@@ -5913,13 +6123,16 @@ async function saveConfig() {
     toast(notifyErr, "err");
     return;
   }
+  let saveResp = null;
   try {
-    await api("/api/config", { method: "POST", body: JSON.stringify(body) });
+    saveResp = await api("/api/config", { method: "POST", body: JSON.stringify(body) });
   } catch (e) {
     // 提交阶段失败：配置一定没写进去，可以让用户改完重试。
     toast("保存失败：" + (e.message || "请检查填写内容"), "err");
     return;
   }
+  // 非致命告警：配置已保存，但新增的音乐目录当前不可写（server 端 warnings）。
+  const saveWarns = (saveResp && Array.isArray(saveResp.warnings)) ? saveResp.warnings : [];
   // 回读失败是另一回事：配置已经写入，再提示「保存失败」会让用户重复提交。
   let readbackErr = null;
   try { S.config = await api("/api/config"); } catch (e) { readbackErr = e; }
@@ -5934,15 +6147,19 @@ async function saveConfig() {
   closeDrawer();
   // 音乐目录/排除目录变了，后端正在后台重探：抽屉已关，给一句提示，
   // 用户重新打开设置就能看到新目录的自检结果。
-  const dirsChanged = body.music_dirs.join("\n") !== prevDirs
-    || body.exclude_dirs.join(",") !== prevExcl;
+  const dirsChanged = JSON.stringify(sortedDirs(body.music_dirs)) !== prevMusicDirs
+    || JSON.stringify(sortedDirs(body.exclude_dirs)) !== prevExcludeDirs;
   const baseMsg = savedCookies.length
     ? `${savedCookies.join("、")} Cookie 已保存并生效（出于安全不回显明文，输入框保持空白）`
     : "设置已保存";
-  toast(baseMsg
-    + (dirsChanged ? "；音乐目录已变化，将在后台重新探测写权限（有任务在写盘时自动顺延）" : "")
+  // 目录体检不再自动触发；配置变更后旧结果已作废，提示用户手动体检。
+  const dirMsg = dirsChanged ? "；音乐目录/排除目录已变化，旧体检结果已作废，需要时在设置页点「全库体检」" : "";
+  const warnMsg = saveWarns.length
+    ? "；目录权限检查未通过：" + saveWarns[0] + (saveWarns.length > 1 ? `（另有 ${saveWarns.length - 1} 个目录）` : "")
+    : "";
+  toast(baseMsg + dirMsg + warnMsg
     + (readbackErr ? "；注意：设置已写入，但回读失败，请刷新页面确认" : ""),
-  readbackErr ? "warn" : "ok");
+  (readbackErr || saveWarns.length) ? "warn" : "ok");
   } catch (e) {
     toast("保存失败：" + (e.message || "请检查填写内容"), "err");
   } finally {
@@ -6227,6 +6444,8 @@ function bindEvents() {
   $("#btnNetprobe").addEventListener("click", runNetprobe);
   const btnCache = $("#btnCacheClear");
   if (btnCache) btnCache.addEventListener("click", clearPlayCache);
+  const btnCoverGc = $("#btnCoverGc");
+  if (btnCoverGc) btnCoverGc.addEventListener("click", clearCoverCache);
   const btnAliases = $("#btnArtistLookup");
   if (btnAliases) btnAliases.addEventListener("click", lookupArtistAliases);
 
@@ -6510,6 +6729,8 @@ async function checkUpdateNow() {
     }
   });
   loadVersion();
+  // 放在 try 之外：即使曲库接口暂时失败，按钮锁也要跟着后端槽位走。
+  ensureScanBusyPoll(); // 跨客户端占用：别的设备在扫描时锁住「扫描音乐库」
   try {
     await loadConfig();
     await loadStatus();

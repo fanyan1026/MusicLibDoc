@@ -645,13 +645,28 @@ var cfgMu sync.Mutex
 // UpdateConfig 在锁内完成读-改-写，返回保存错误。所有需要写回配置的路径
 // 都应走这里，避免并发写静默丢失更新。
 func UpdateConfig(mutate func(cfg Obj) error) error {
+	_, err := UpdateConfigWithWarnings(mutate)
+	return err
+}
+
+// UpdateConfigWithWarnings 与 UpdateConfig 相同，但把「新增音乐目录当前不可写」
+// 这类不致命问题返回给调用方，让保存接口能把目录和授权位置直接提示给用户，
+// 而不是只写一条 WARN 日志。
+func UpdateConfigWithWarnings(mutate func(cfg Obj) error) ([]string, error) {
 	cfgMu.Lock()
-	defer cfgMu.Unlock()
 	cfg := LoadConfig()
 	if err := mutate(cfg); err != nil {
-		return err
+		cfgMu.Unlock()
+		return nil, err
 	}
-	return SaveConfig(cfg)
+	newDirs, err := saveConfigLocked(cfg)
+	cfgMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	// 文件检查放在锁外等待：网络盘 Stat/CreateTemp 可能很慢，
+	// 不能让一次保存把其他配置写入（Cookie、密码等）一起堵住。
+	return waitDirCheck(newDirs), nil
 }
 
 func LoadConfig() Obj {
@@ -897,12 +912,12 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	tmp := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano())
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode) // #nosec G304 -- tmp 由 path 同目录固定后缀生成
 	if err != nil {
-		return err
+		return WrapDirWriteError(err, path)
 	}
 	if _, err := f.WriteString(data); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
-		return err
+		return WrapDirWriteError(err, path)
 	}
 	// chmod 在 exFAT/NTFS/SMB/CIFS 上可能返回 EPERM/EOPNOTSUPP；权限没设上
 	// 不应该让整个保存失败（旧代码失败即删临时文件，配置/歌词会写不进去）。
@@ -912,24 +927,39 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
-		return err
+		return WrapDirWriteError(err, path)
 	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
-		return err
+		return WrapDirWriteError(err, path)
 	}
 	// 应用账号（或 root）在用户曲库新建的 .lrc 不能改变原文件属主；保留原文件
 	// 所有者，新建文件则继承父目录所有者（无法获取时静默跳过）。
 	PreserveOwner(tmp, path)
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
-		return err
+		return WrapDirWriteError(err, path)
 	}
 	syncDirBestEffort(filepath.Dir(path))
 	return nil
 }
 
 func SaveConfig(cfg Obj) error {
+	cfgMu.Lock()
+	newDirs, err := saveConfigLocked(cfg)
+	cfgMu.Unlock()
+	if err != nil {
+		return err
+	}
+	// 启动/迁移等路径不需要立刻拿到检查结果：入队后立即返回，
+	// 由唯一的后台 worker 顺序执行，避免每次保存都新起 goroutine。
+	enqueueDirCheck(newDirs, true)
+	return nil
+}
+
+// saveConfigLocked 要求调用方已持有 cfgMu。只负责落盘与缓存失效，
+// 不在这里等目录检查结果。
+func saveConfigLocked(cfg Obj) ([]string, error) {
 	// 任务内使用的 cfg 克隆会带一个内部取消上下文标记（普通字符串），
 	// 绝不能把它写进 config.json。
 	if _, ok := cfg["__mld_request_ctx"]; ok {
@@ -945,27 +975,283 @@ func SaveConfig(cfg Obj) error {
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		// 以前忽略序列化错误会把 config.json 写成空内容，配置全丢。
-		return err
+		return nil, err
 	}
 	// 数据目录被外部清理/迁移后，保存配置不应因为父目录消失而失败；
 	// 这里补一次 MkdirAll，权限沿用数据目录的 0750。
 	if err := os.MkdirAll(filepath.Dir(configFile), 0o750); err != nil {
-		return err
+		// 裸错误只会显示 "mkdir /vol2/...: permission denied"，用户不知道该给
+		// 哪个目录授权；这里统一包装成可执行的提示。
+		return nil, WrapDirWriteErrorDir(err, filepath.Dir(configFile))
 	}
-	// 目录写权限自检按 music_dirs 变化触发：先取旧配置的目录签名，写成功后
-	// 对比，变了才在后台补一轮探测（没变就不产生任何额外磁盘 IO）。
-	prevSig := musicDirsSignature(cachedConfigOrLoad())
+	// 目录写权限不再在保存配置时遍历全库探测（大库会把磁盘挨个叫醒）。
+	// 只对本次新增（含改动后变成的新路径）的目录做一次单点写检查。
+	prevCfg := cachedConfigOrLoad()
 	if err := AtomicWriteMode(configFile, string(b), 0o600); err != nil {
-		return err
+		return nil, err
 	}
 	// 写成功就把缓存作废，下一次 LoadConfig 直接读到新内容。
 	resetConfigCache()
-	maybeReprobeMusicDirsBySig(prevSig, cfg)
-	return nil
+	// music_dirs 真的变了就把上一次目录体检标记 stale：同进程内刚改完配置
+	// 继续显示旧目录列表的体检结果会误导用户。只对目录变化触发，其他字段
+	// （比如 cover_cache_max_mb / smtp）不影响体检有效性。
+	// music_dirs 或 exclude_dirs 真的变了就把上一次目录体检标记 stale：
+	// 体检同时受两者影响，只看 music_dirs 会让排除目录的改动继续显示旧结果。
+	if !SameDirProbeInputs(prevCfg, cfg) {
+		MarkDirProbeStale()
+	}
+	return NewMusicDirs(prevCfg, cfg), nil
+}
+
+// ---------------- 新增目录写权限检查（单 worker + 有界等待） ----------------
+
+const (
+	// 超时后迟到结果最多攒这么多条，防止极端情况下无限增长。
+	dirCheckPendingMax = 50
+	// worker 被卡死时，排队批次的上限；超过后新保存不再堆积，直接提示未检查。
+	dirCheckQueueMax = 64
+)
+
+// 检查参数做成变量，便于测试用短超时验证超时/看门狗行为。
+var (
+	// 保存请求等待检查结果的上限。
+	dirCheckWait = 2 * time.Second
+	// 单批检查超过这个时长仍未返回，判定 worker 被存储卡死。
+	dirCheckStuckAfter = 30 * time.Second
+	// 同时允许多少个「已放弃但仍阻塞」的 worker。每个只泄漏一个 goroutine；
+	// 达到上限后新保存直接提示不可用，已返回的 worker 会让配额自动恢复。
+	dirCheckMaxStuck = 3
+	// 检查函数本身，测试可替换。
+	dirCheckFn = checkNewMusicDirs
+)
+
+type dirCheckBatch struct {
+	dirs   []string
+	silent bool // 不关心结果（SaveConfig 启动路径），只保留 WARN 日志
+
+	// ready 关闭表示 result 已就绪。不能用「非阻塞 send」通知等待方：
+	// 发送方可能抢在接收方 park 之前执行，结果会被误判成超时丢掉。
+	mu     sync.Mutex
+	result []string
+	done   bool
+	late   bool // 等待方已超时离开，结果转为 pending 提示
+	ready  chan struct{}
+}
+
+var (
+	dirCheckMu         sync.Mutex
+	dirCheckQueue      []*dirCheckBatch
+	dirCheckRunning    bool
+	dirCheckGen        int // 当前有效 worker 代次；卡死后 +1 让旧 worker 退出
+	dirCheckInFlight   *dirCheckBatch
+	dirCheckInFlightAt time.Time
+	dirCheckAbandoned  int // 已被放弃、goroutine 仍阻塞在 syscall 里的 worker 数
+	dirCheckPending    []string
+)
+
+func appendDirCheckPendingLocked(msgs []string) {
+	room := dirCheckPendingMax - len(dirCheckPending)
+	if room <= 0 {
+		return
+	}
+	if len(msgs) > room {
+		msgs = msgs[:room]
+	}
+	dirCheckPending = append(dirCheckPending, msgs...)
+}
+
+// failDirCheckQueueLocked 把排队批次标记为「未能执行」：仍在等待的保存请求
+// 立即拿到明确原因，不用白等 2 秒超时；已经超时离开的批次转入 pending。
+// 调用方需持有 dirCheckMu。
+func failDirCheckQueueLocked() {
+	const msg = "目录权限检查未能执行：存储长时间无响应，请检查网络盘/存储池后重试"
+	for _, b := range dirCheckQueue {
+		if b.silent {
+			continue
+		}
+		b.mu.Lock()
+		if b.late {
+			b.done = true
+			b.mu.Unlock()
+			appendDirCheckPendingLocked([]string{msg})
+			continue
+		}
+		b.result = []string{msg}
+		b.done = true
+		b.mu.Unlock()
+		close(b.ready)
+	}
+}
+
+// enqueueDirCheck 追加一批目录检查。正常情况下全局只有一个 worker；
+// 若它被存储卡死，看门狗会放弃这一代并交给新 worker，最多放弃 dirCheckMaxStuck 个。
+func enqueueDirCheck(dirs []string, silent bool) *dirCheckBatch {
+	if len(dirs) == 0 {
+		return nil
+	}
+	dirCheckMu.Lock()
+	if len(dirCheckQueue) >= dirCheckQueueMax || dirCheckAbandoned >= dirCheckMaxStuck {
+		dirCheckMu.Unlock()
+		return nil
+	}
+	b := &dirCheckBatch{dirs: dirs, silent: silent, ready: make(chan struct{})}
+	dirCheckQueue = append(dirCheckQueue, b)
+	start := !dirCheckRunning
+	if start {
+		dirCheckRunning = true
+		dirCheckGen++
+	}
+	gen := dirCheckGen
+	dirCheckMu.Unlock()
+	if start {
+		go dirCheckLoop(gen)
+		go dirCheckWatchdog(gen)
+	}
+	return b
+}
+
+func dirCheckLoop(gen int) {
+	for {
+		dirCheckMu.Lock()
+		if dirCheckGen != gen {
+			// 已被看门狗放弃：不再消费队列（避免和新 worker 重复执行）。
+			dirCheckMu.Unlock()
+			return
+		}
+		if len(dirCheckQueue) == 0 {
+			dirCheckRunning = false
+			dirCheckInFlight = nil
+			dirCheckMu.Unlock()
+			return
+		}
+		b := dirCheckQueue[0]
+		dirCheckQueue = dirCheckQueue[1:]
+		dirCheckInFlight = b
+		dirCheckInFlightAt = time.Now()
+		fn := dirCheckFn // 在锁内取快照，避免与测试替换钩子并发读写
+		dirCheckMu.Unlock()
+
+		warns := fn(b.dirs)
+
+		dirCheckMu.Lock()
+		if dirCheckGen == gen {
+			dirCheckInFlight = nil
+		} else if dirCheckAbandoned > 0 {
+			// 被放弃的 worker 终于返回：归还一个并发配额（存储重新响应）。
+			dirCheckAbandoned--
+		}
+		dirCheckMu.Unlock()
+
+		if b.silent {
+			continue
+		}
+		// 结果先落到批次里再关 ready，等待方无论何时被唤醒都能读到。
+		b.mu.Lock()
+		b.result = warns
+		toPending := b.late
+		b.done = true
+		b.mu.Unlock()
+		close(b.ready)
+		if toPending {
+			// 调用方已经超时离开：结果先存着，设置页下次拉取体检结果时展示。
+			dirCheckMu.Lock()
+			appendDirCheckPendingLocked(warns)
+			dirCheckMu.Unlock()
+		}
+	}
+}
+
+// dirCheckWatchdog 监视某一代 worker；单批超过 dirCheckStuckAfter 就判定卡死，
+// 放弃该代并把队列交给新 worker。被放弃的 goroutine 无法强制取消（阻塞的
+// syscall 只有进程退出才能解除），但数量被 dirCheckMaxStuck 严格限制。
+func dirCheckWatchdog(gen int) {
+	dirCheckMu.Lock()
+	stuckAfter := dirCheckStuckAfter
+	dirCheckMu.Unlock()
+	tick := stuckAfter / 3
+	if tick < 5*time.Millisecond {
+		tick = 5 * time.Millisecond
+	}
+	ticker := time.NewTicker(tick)
+	defer ticker.Stop()
+	for range ticker.C {
+		dirCheckMu.Lock()
+		if dirCheckGen != gen || !dirCheckRunning {
+			dirCheckMu.Unlock()
+			return
+		}
+		if dirCheckInFlight == nil || time.Since(dirCheckInFlightAt) < stuckAfter {
+			dirCheckMu.Unlock()
+			continue
+		}
+		// 当前这一代卡死：作废它。
+		dirCheckAbandoned++
+		dirCheckInFlight = nil
+		if dirCheckAbandoned >= dirCheckMaxStuck || len(dirCheckQueue) == 0 {
+			// 不再重启（可能存储已离线）：排队批次立刻写回明确原因，
+			// 不让保存请求白等 2 秒超时；已超时离开的转 pending。
+			failDirCheckQueueLocked()
+			dirCheckQueue = nil
+			dirCheckRunning = false
+			dirCheckGen++
+			dirCheckMu.Unlock()
+			return
+		}
+		// 还有配额：换一代 worker 继续处理队列。
+		dirCheckGen++
+		newGen := dirCheckGen
+		dirCheckMu.Unlock()
+		go dirCheckLoop(newGen)
+		go dirCheckWatchdog(newGen)
+		return
+	}
+}
+
+// waitDirCheck 等待本次检查最多 2 秒。超时不取消检查（阻塞的 syscall 无法取消），
+// 迟到结果会转成 pending 提示；存储彻底卡死时由看门狗兜底并返回明确提示。
+func waitDirCheck(dirs []string) []string {
+	if len(dirs) == 0 {
+		return nil
+	}
+	b := enqueueDirCheck(dirs, false)
+	if b == nil {
+		return []string{"目录权限检查暂不可用（存储可能长时间无响应或排队过多），配置已保存；请检查存储后在设置页手动全库体检"}
+	}
+	dirCheckMu.Lock()
+	wait := dirCheckWait
+	dirCheckMu.Unlock()
+	select {
+	case <-b.ready:
+		b.mu.Lock()
+		out := b.result
+		b.mu.Unlock()
+		return out
+	case <-time.After(wait):
+		b.mu.Lock()
+		if b.done {
+			// 结果其实已经就绪，只是刚好撞上超时分支：直接取走。
+			out := b.result
+			b.mu.Unlock()
+			return out
+		}
+		b.late = true
+		b.mu.Unlock()
+		return []string{"新增目录权限检查超时（目录可能在休眠的网络盘上），配置已保存；检查结果稍后显示在设置页「目录权限体检」区"}
+	}
+}
+
+// TakePendingDirWarnings 返回并清空超时批次后来才完成的失败提示，
+// 由 /api/dirprobe 随体检结果一起带给前端。
+func TakePendingDirWarnings() []string {
+	dirCheckMu.Lock()
+	defer dirCheckMu.Unlock()
+	out := dirCheckPending
+	dirCheckPending = nil
+	return out
 }
 
 // cachedConfigOrLoad 取当前配置（优先缓存，未命中落盘读一次）；仅用于
-// saveConfig 前后的目录签名对比，保存是低频操作，多一次读取可忽略。
+// 保存配置前后的新增目录对比，保存是低频操作，多一次读取可忽略。
 func cachedConfigOrLoad() Obj {
 	if cfg, ok := cachedConfig(); ok {
 		return cfg
@@ -973,12 +1259,18 @@ func cachedConfigOrLoad() Obj {
 	return LoadConfig()
 }
 
-// maybeReprobeMusicDirsBySig 上一轮签名与本次不同时后台重探测。
-func maybeReprobeMusicDirsBySig(prevSig string, cfg Obj) {
-	if prevSig == musicDirsSignature(cfg) {
-		return
+// checkNewMusicDirs 只检查本次新增的音乐目录能否写入，不遍历子目录。
+// 返回每条失败提示，供保存接口原样展示给用户。
+func checkNewMusicDirs(dirs []string) []string {
+	var warns []string
+	for _, d := range dirs {
+		if err := CheckDirAccess(d, true); err != nil {
+			msg := "新增音乐目录权限检查未通过：" + DescribeFSAccessError(err, d, true)
+			Logf("WARN", msg)
+			warns = append(warns, msg)
+		}
 	}
-	maybeReprobeMusicDirs()
+	return warns
 }
 
 // dbCorrupt 表示 tracks.json 读取/解析失败。此时内存里是空库，必须禁止

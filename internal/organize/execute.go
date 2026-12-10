@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -119,7 +120,12 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	before, err := os.Stat(it.Src)
 	if err != nil {
 		out.Status = ExecSkipped
-		out.Note = "源文件已不存在：" + err.Error()
+		if errors.Is(err, fs.ErrNotExist) {
+			out.Note = "源文件已不存在：" + err.Error()
+		} else {
+			// 权限/IO 错误不能写成「不存在」：用户需要知道去授权待整理目录。
+			out.Note = "无法读取源文件：" + store.DescribeFSAccessError(err, filepath.Dir(it.Src), false)
+		}
 		return out
 	}
 	if before.IsDir() {
@@ -151,6 +157,12 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 			return out
 		}
 		targetExists = true
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		// stat 失败不等于目标不存在：EACCES/EPERM/EIO 时继续落位，Unix 上
+		// os.Rename 会直接覆盖一个实际存在的目标文件，违背「默认绝不覆盖」。
+		out.Status = ExecFailed
+		out.Note = "无法确认目标文件是否存在，未落位：" + store.DescribeFSAccessError(err, it.Dst, false)
+		return out
 	}
 
 	// 符号链接边界：目标或其父目录在库内是软链、实际指向库外时，规划层的
@@ -163,21 +175,27 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 
 	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
 		out.Status = ExecFailed
-		out.Note = "创建目标目录失败：" + err.Error()
+		out.Note = "创建目标目录失败：" + store.WrapDirWriteErrorDir(err, it.DstDir).Error()
 		return out
 	}
 
 	part, perr := uniquePartPath(it.Dst)
 	if perr != nil {
 		out.Status = ExecFailed
-		out.Note = "创建中间文件失败：" + perr.Error()
+		out.Note = "创建中间文件失败：" + store.WrapDirWriteErrorDir(perr, it.DstDir).Error()
 		return out
 	}
 
 	if err := copyFileWithMode(it.Src, part, before.Mode()); err != nil {
 		_ = os.Remove(part)
 		out.Status = ExecFailed
-		out.Note = "复制失败：" + err.Error()
+		var se *srcReadError
+		if errors.As(err, &se) {
+			// 源文件读不了和「目标目录不可写」修法完全不同，必须分开说。
+			out.Note = "读取源文件失败：" + store.DescribeFSAccessError(se.err, filepath.Dir(it.Src), false)
+		} else {
+			out.Note = "复制失败：" + store.WrapDirWriteErrorDir(err, it.DstDir).Error()
+		}
 		return out
 	}
 
@@ -224,7 +242,7 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 		if err := os.Rename(it.Dst, backup); err != nil {
 			_ = os.Remove(part)
 			out.Status = ExecFailed
-			out.Note = "备份旧文件失败：" + err.Error()
+			out.Note = "备份旧文件失败：" + store.WrapDirWriteErrorDir(err, it.DstDir).Error()
 			return out
 		}
 	}
@@ -241,7 +259,7 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 			return out
 		}
 		out.Status = ExecFailed
-		out.Note = "提交失败：" + err.Error()
+		out.Note = "提交失败：" + store.WrapDirWriteErrorDir(err, it.DstDir).Error()
 		return out
 	}
 	if backup != "" {
@@ -266,7 +284,7 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 
 	if opt.DeleteSource {
 		if err := os.Remove(it.Src); err != nil {
-			out.Note = joinNote(out.Note, "已落位，但删除源文件失败："+err.Error())
+			out.Note = joinNote(out.Note, "已落位，但删除源文件失败："+store.DescribeFSAccessError(err, filepath.Dir(it.Src), true))
 		}
 		// 歌词源跟着音频一起清掉；封面是整张专辑共用的，别删——
 		// 同一专辑还有别的歌要靠它。
@@ -303,7 +321,7 @@ func placeSidecars(it Item) (placed []string, lyricSettled bool, notes []string)
 				notes = append(notes, "库里已有同名歌词但内容不同，保留库里的版本（源歌词未删除）")
 			}
 		} else if err := copySidecar(it.Lyric, lyricDst); err != nil {
-			notes = append(notes, "歌词没复制过去："+err.Error())
+			notes = append(notes, sidecarCopyNote("歌词没复制过去", err, it.Lyric, lyricDst))
 		} else {
 			placed = append(placed, lyricDst)
 			lyricSettled = true
@@ -313,12 +331,25 @@ func placeSidecars(it Item) (placed []string, lyricSettled bool, notes []string)
 		if _, err := os.Stat(coverDst); err == nil {
 			notes = append(notes, "专辑目录已有封面，未覆盖")
 		} else if err := copySidecar(it.Cover, coverDst); err != nil {
-			notes = append(notes, "封面没复制过去："+err.Error())
+			notes = append(notes, sidecarCopyNote("封面没复制过去", err, it.Cover, coverDst))
 		} else {
 			placed = append(placed, coverDst)
 		}
 	}
 	return placed, lyricSettled, notes
+}
+
+// sidecarCopyNote 区分「源文件读不了 / 不存在」与「目标目录写不了」：两者修法完全不同。
+func sidecarCopyNote(action string, err error, src, dst string) string {
+	// 规划到落位之间源文件被移走/删掉，属于源侧问题：不能提示成目标目录不可写。
+	if errors.Is(err, fs.ErrNotExist) {
+		return action + "（源文件不存在，可能已被移动或删除）：" + src
+	}
+	var se *srcReadError
+	if errors.As(err, &se) {
+		return action + "（源文件不可读）：" + store.DescribeFSAccessError(se.err, filepath.Dir(src), false)
+	}
+	return action + "：" + store.WrapDirWriteError(err, dst).Error()
 }
 
 // sameFileContent 判断两个文件内容是否完全相同（先比大小，再逐字节比）。
@@ -347,7 +378,10 @@ func sameFileContent(a, b string) bool {
 func copySidecar(src, dst string) error {
 	st, err := os.Stat(src)
 	if err != nil {
-		return err
+		if errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return &srcReadError{err: err}
 	}
 	part := filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+partSuffix)
 	_ = os.Remove(part)
@@ -382,6 +416,15 @@ func backupPath(dst string) string {
 	return filepath.Join(filepath.Dir(dst), "."+stem+".mldbak"+ext)
 }
 
+// srcReadError 标记「源文件读不了」：调用方要按源目录给授权提示，
+// 不能笼统地包装成「目标目录不可写」。
+type srcReadError struct {
+	err error
+}
+
+func (e *srcReadError) Error() string { return e.err.Error() }
+func (e *srcReadError) Unwrap() error { return e.err }
+
 // copyFileWithMode 把 src 整份复制到 dst（dst 由调用方保证不存在）。
 func copyFileWithMode(srcPath, dstPath string, mode os.FileMode) error {
 	if mode == 0 {
@@ -389,7 +432,7 @@ func copyFileWithMode(srcPath, dstPath string, mode os.FileMode) error {
 	}
 	src, err := os.Open(srcPath) // #nosec G304 -- srcPath 为规划器给出的待整理文件
 	if err != nil {
-		return err
+		return &srcReadError{err: err}
 	}
 	defer src.Close()
 
@@ -400,6 +443,12 @@ func copyFileWithMode(srcPath, dstPath string, mode os.FileMode) error {
 	}
 	if _, err := io.Copy(dst, src); err != nil {
 		_ = dst.Close()
+		// io.Copy 的读错误来自源文件（*fs.PathError Op=read），必须按源目录提示，
+		// 否则调用方会误报成「目标目录不可写」。
+		var pe *fs.PathError
+		if errors.As(err, &pe) && pe.Op == "read" {
+			return &srcReadError{err: err}
+		}
 		return err
 	}
 	if err := dst.Sync(); err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"io"
 	"os"
 	"runtime/debug"
@@ -98,6 +99,16 @@ func main() {
 	media.ThumbGC()
 	// 启动时对试听缓存做一次懒清理：上限 500MB，LRU 回收至 350MB 以下。
 	httpapi.PlayCacheGC()
+	// 封面缓存（内容寻址）延迟 3 分钟做一次容量回收，错开首屏与启动扫描；
+	// 只删「曲库无引用且长期未访问」的旧图，不碰专辑目录里的封面文件。
+	// 避开启动阶段正在跑的扫描/整理：让这些任务先把新封面落进曲库引用，
+	// 否则 GC 会把它们当成无引用删掉（与 ScanLibraryIn 提前 GC 同类竞态）。
+	go func() {
+		time.Sleep(3 * time.Minute)
+		// 自动 GC 不占任务槽位：任务一开始 ScanJobBusy 就为真，GC 检测到后
+		// 每个删除动作前都会收手，用户点扫描不会再被拒绝；没清完的留给下一轮。
+		scan.MaybeCoverStoreGC(func() bool { return jobs.ScanJobBusy.Load() })
+	}()
 
 	if !applyMusicDirFlags(*addMusicDir, *setMusicDirs, *serve) {
 		return
@@ -119,17 +130,9 @@ func main() {
 	// 写入事务的留底文件正常秒级就删掉；进程被杀才会留下 .mltx- 残骸。
 	// 启动后在后台扫一遍，只删超过 1 小时的，不会碰正在写的那份。
 	go sweepStaleTxFiles()
-	// 目录写权限自检：降权部署漏勾 ACL 时，写歌词会批量失败且报错泛化。
-	// 启动后在后台探测一次（临时文件建/删），结果缓存供设置页一眼看清；
-	// 只在启动和配置变化时跑，不进任何轮询路径，不产生持续磁盘写。
-	// 保存配置触发的自动重探受 AutoProbeEnabled 开关控制，并注入 guard：
-	// 扫描/修复/全自动/下载任务正在写音乐目录时推迟探测，避免叠加 IO 与撞目录。
-	store.AutoProbeEnabled.Store(true)
-	store.AutoProbeGuard = func() bool {
-		return !jobs.ScanJobBusy.Load() && !jobs.FixJobBusy.Load() &&
-			!jobs.AutoJobBusy.Load() && !jobs.DownloadJobBusy.Load()
-	}
-	go store.ProbeMusicDirsOnce()
+	// 目录写权限不再在启动时预判全库：那会把每块磁盘挨个叫醒，大库还只能
+	// 抽样 500 个目录。权限问题在任务真正读/写时暴露，并给出目录级的中文提示；
+	// 想提前排查时由用户在设置页手动点「全库体检」。
 	startServers(resolvePort(*port), resolveBind(*bind), *socketPath)
 }
 

@@ -55,12 +55,13 @@ func StartWatchScan(dirs []string) *Job {
 		j.SetStage("检测", fmt.Sprintf("增量扫描 %d 个变化目录", len(roots)))
 		j.Logf("info", "实时监控触发："+strings.Join(shortPaths(roots, 3), "；"))
 
-		res := scan.ScanLibraryIn(cfg, snap, false, roots, func(i, total int, msg string) {
+		res := scan.ScanLibraryInDeferred(cfg, snap, false, roots, func(i, total int, msg string) {
 			if total > 0 {
 				j.SetTotal(total)
 			}
 			j.Tick(i, msg)
 		}, j.Cancelled)
+		defer res.ReleaseEmbeddedCovers()
 		if j.Cancelled() || res.Stopped {
 			j.Logf("warn", "增量扫描已取消，曲库未改动")
 			j.SetStatus("cancelled")
@@ -74,6 +75,26 @@ func StartWatchScan(dirs []string) *Job {
 		// 不可访问的目录不能参与删除判定：挂载抖动时该目录下所有曲目都会因为
 		// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
 		removalRoots := WatchRemovalRoots(roots, res.BadRoots)
+
+		// 只有本次扫描完整覆盖顶层音乐根时才做空根保护。普通子目录变空是
+		// 正常的删除事件，不能据此保留整个音乐根的旧记录。
+		var coveredTopRoots []string
+		seenTopRoot := map[string]bool{}
+		for _, topRoot := range store.MusicDirs(cfg) {
+			key := filepath.Clean(topRoot)
+			if seenTopRoot[key] {
+				continue
+			}
+			if UnderSkippedPath(topRoot, roots) {
+				seenTopRoot[key] = true
+				coveredTopRoots = append(coveredTopRoots, topRoot)
+			}
+		}
+		emptyRoots := SuspiciousEmptyRoots(coveredTopRoots, prevTracks, res.Tracks, res.BadRoots)
+		protectDirs := append(append([]string{}, res.SkippedDirs...), emptyRoots...)
+		if len(emptyRoots) > 0 {
+			j.Logf("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(emptyRoots, "；"))
+		}
 
 		// 生成变化记录：保留自动刮削基线与人工字段，和完整扫描口径一致。
 		tmap := map[string]core.Obj{}
@@ -101,8 +122,8 @@ func StartWatchScan(dirs []string) *Job {
 			if _, still := tmap[id]; still {
 				continue
 			}
-			// 本次遍历跳过的子目录：里面的文件没被枚举到，不代表已经删除。
-			if scan.UnderSkipped(core.Str(t["path"]), res.SkippedDirs) {
+			// 跳过目录和可疑空根里的文件没被可靠枚举到，不代表已经删除。
+			if scan.UnderSkipped(core.Str(t["path"]), protectDirs) {
 				continue
 			}
 			if InAnyRoot(core.Str(t["path"]), removalRoots) {
@@ -110,7 +131,9 @@ func StartWatchScan(dirs []string) *Job {
 			}
 		}
 
-		orphans := MergeWatchOrphansSkip(parseStringList(snap["orphans"]), res.Orphans, removalRoots, res.SkippedDirs)
+		orphans := MergeWatchOrphansSkip(parseStringList(snap["orphans"]), res.Orphans, removalRoots, protectDirs)
+		// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
+		res.FlushEmbeddedCovers()
 		// 曲目和孤立歌词必须在同一次写库中更新，否则新增/删除/配对 LRC 后，
 		// 页面会长期保留上次全库扫描时的 orphan 状态。
 		if err := store.DbWrite(func(db core.Obj) {
@@ -124,6 +147,15 @@ func StartWatchScan(dirs []string) *Job {
 		scan.LibraryCache.Reset()
 		scan.CoverClear()
 
+		// 全根为空：本次完整覆盖的顶层音乐根都「上次有曲目、这次 0 首」，
+		// 旧记录被保护住，但任务条只会显示 0 首，看起来像什么都没发生。
+		// 增量扫描不做整库替换，所以这里只给明确提示，不阻止写库。
+		warning := ""
+		if len(res.Tracks) == 0 && len(emptyRoots) > 0 && len(emptyRoots) == len(coveredTopRoots) {
+			warning = "本次增量扫描没有发现音频文件：可疑空根下的旧记录已保留，曲库未清空"
+			j.Logf("warn", warning+"。若确实已清空这些音乐根，请手动删除对应曲目。")
+		}
+
 		// 入库记账：扫描是「文件已经出现在库里」的唯一事实来源。
 		// 这里只认「本次新增」——曲目 id 由路径生成，移动会表现为一增一删，
 		// 所以新增判定足以覆盖「用户投放」和「整理落位」两种情况。
@@ -131,13 +163,22 @@ func StartWatchScan(dirs []string) *Job {
 		recordIntakeOnScan(prevTracks, tmap)
 		j.Tick(len(tmap), "完成")
 		j.SetStage("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(tmap), len(removeIDs)))
+		// 增量扫描的跳过目录以前完全不可见：只参与删除保护，不进日志和 summary。
+		// 这里与手动扫描一致地给出数量与前 200 条，完整清单走 /api/scan/skipped。
+		if len(res.SkippedDirs) > 0 {
+			j.Logf("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(res.SkippedDirs)))
+		}
+		SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
 		j.SetSummary(core.Obj{
 			"tracks": len(tmap), "removed": len(removeIDs), "dirs": len(roots), "watch": true,
+			"empty_roots": emptyRoots, "warning": warning,
+			"skipped_count": len(res.SkippedDirs), "skipped_dirs": capSkippedDirs(res.SkippedDirs),
+			"skipped_dirs_total": len(res.SkippedDirs),
 		})
-		j.SetStatus("done")
-
-		// 必须先释放扫描槽位，否则 trigger 里的 StartAuto 抢不到同一个槽位。
+		// 必须先释放扫描槽位，否则 trigger 里的 StartAuto 抢不到同一个槽位；
+		// 也要先于 SetStatus("done")，否则前端一看到 done 就点扫描会撞上 409。
 		releaseSlot()
+		j.SetStatus("done")
 		// 变化曲目写库后立刻触发自动刮削（若开启）：只处理本次新增/变更且仍
 		// 有问题的曲目，复用现有 StartAuto 链路，不再等人工补漏。
 		triggerWatchAutoScrape(tmap)

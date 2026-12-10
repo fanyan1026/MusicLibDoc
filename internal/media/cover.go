@@ -18,10 +18,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	xdraw "golang.org/x/image/draw"
@@ -203,7 +201,7 @@ func coverGenUnlock(e *coverLockEntry) {
 	coverGenMu.Unlock()
 }
 
-// ThumbGC 在版本标记变化时清理旧缩略图：只删 32 位 hex 命名的 .jpg（缩略图），
+// ThumbGC 在版本标记变化时清理旧缩略图：只删 32/64 位 hex 命名的 .jpg（缩略图），
 // embedded-*.jpg 等内嵌封面落地文件不受影响。只在启动时（main 里 initPaths 之后）
 // 调用一次；版本标记一致时只是一次小文件读取，后续不会重复删。
 func ThumbGC() {
@@ -221,22 +219,26 @@ func ThumbGC() {
 	}
 	for _, ent := range ents {
 		name := ent.Name()
-		if ent.IsDir() || len(name) != 36 || !strings.HasSuffix(name, ".jpg") {
-			continue
-		}
-		stem := name[:32]
-		if _, err := hex.DecodeString(stem); err != nil {
-			continue // 非 hex 文件名（如 embedded-xxx.jpg）一律不动
+		if ent.IsDir() || !isCoverThumbFileName(name) {
+			continue // 非缩略图文件名（如 embedded-xxx.jpg）一律不动
 		}
 		_ = os.Remove(filepath.Join(dir, name))
 	}
 	_ = os.WriteFile(marker, []byte(CoverThumbVersion), 0o600)
 }
 
-// FinishCoverThumb 从源图生成 240px 宽的 JPEG 缩略图，失败返回 false（调用方发原图）。
-// 直接把解码结果缩到 240px 画布，不再按源图全尺寸分配 image.RGBA——
-// 4000x4000 的 RGBA 约 64MB，sem=2 时是主要的内存峰值来源。
+// FinishCoverThumb 从源图生成 240px 宽的 JPEG 缩略图（专辑目录封面用），失败返回 false。
 func FinishCoverThumb(src, dst string) bool {
+	return finishCoverThumb(src, dst, CoverThumbWidth)
+}
+
+// finishCoverThumb 按指定宽度生成缩略图。直接把解码结果缩到目标画布，
+// 不再按源图全尺寸分配 image.RGBA——4000x4000 的 RGBA 约 64MB，
+// sem=2 时是主要的内存峰值来源。
+func finishCoverThumb(src, dst string, width int) bool {
+	if width <= 0 {
+		return false
+	}
 	if st, err := os.Stat(src); err != nil || st.Size() > CoverMaxSourceBytes {
 		return false
 	}
@@ -254,11 +256,16 @@ func FinishCoverThumb(src, dst string) bool {
 	}
 	defer f.Close()
 	// 先读文件头尺寸：已经够小的图直接发原图，省掉整张解码和重编码。
+	// 像素上限必须在「宽度够小」之前判断：极窄但超长的图宽度不超目标，
+	// 却仍可能在解码时吃掉大量内存。
 	cfg, _, err := image.DecodeConfig(f)
-	if err != nil || cfg.Width <= CoverThumbWidth || cfg.Height <= 0 {
+	if err != nil || cfg.Height <= 0 {
 		return false
 	}
 	if !coverPixelsOK(cfg) {
+		return false
+	}
+	if cfg.Width <= width {
 		return false
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -273,7 +280,7 @@ func FinishCoverThumb(src, dst string) bool {
 	if b.Dx() <= 0 || b.Dy() <= 0 {
 		return false
 	}
-	dstw := CoverThumbWidth
+	dstw := width
 	dsth := b.Dy() * dstw / b.Dx()
 	if dsth < 1 {
 		dsth = 1
@@ -288,15 +295,9 @@ func FinishCoverThumb(src, dst string) bool {
 	if err := jpeg.Encode(&buf, thumb, &jpeg.Options{Quality: 80}); err != nil {
 		return false
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
-		return false
-	}
-	tmp := dst + "." + strconv.FormatInt(time.Now().UnixNano(), 10) + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
-		return false
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
+	// 走统一的原子写入：tmp+rename 且失败会清理 tmp，避免 obj/ 或 covers/
+	// 根目录留下不计入统计的 .tmp 残骸。
+	if err := WriteCoverFileAtomic(dst, buf.Bytes()); err != nil {
 		return false
 	}
 	return true
@@ -306,7 +307,13 @@ func FinishCoverThumb(src, dst string) bool {
 // 扫描阶段遇到大于 200KB 的内嵌封面时不再把整张原图塞进扫描期的封面暂存表：
 // 上千首曲目的内嵌图会把内存撑爆，而界面本来就只用缩略图。
 func ThumbnailJPEG(data []byte) []byte {
-	if len(data) == 0 || len(data) > CoverMaxSourceBytes {
+	return ThumbnailJPEGWidth(data, CoverThumbWidth)
+}
+
+// ThumbnailJPEGWidth 按指定宽度生成 JPEG：宽度超过目标才缩小，小图不放大但会重新
+// 编码成 JPEG（PNG/GIF/WebP 也能直接进封面缓存）。
+func ThumbnailJPEGWidth(data []byte, width int) []byte {
+	if len(data) == 0 || len(data) > CoverMaxSourceBytes || width <= 0 {
 		return nil
 	}
 	// 这里必须等空位而不是“满了就跳过”：扫描阶段一次会处理大量大封面，
@@ -328,11 +335,11 @@ func ThumbnailJPEG(data []byte) []byte {
 	if b.Dx() <= 0 || b.Dy() <= 0 {
 		return nil
 	}
-	// 宽度本来就不超过 240 的图不需要放大，但仍要重新编码成 JPEG：
+	// 宽度本来就不超过目标的图不需要放大，但仍要重新编码成 JPEG：
 	// 旧逻辑遇到「尺寸小、字节数大」的 PNG 会直接 return nil，封面被丢掉。
 	dstw := b.Dx()
-	if dstw > CoverThumbWidth {
-		dstw = CoverThumbWidth
+	if dstw > width {
+		dstw = width
 	}
 	dsth := b.Dy() * dstw / b.Dx()
 	if dsth < 1 {
@@ -348,31 +355,60 @@ func ThumbnailJPEG(data []byte) []byte {
 }
 
 // ServeCover 返回封面：优先自有缩略图（磁盘缓存），失败回落到原图。
-func ServeCover(w http.ResponseWriter, r *http.Request, src string) {
+// 返回 true 表示已经写出可用响应（含 304）；返回 false 表示这张源图不可用
+// （文件消失/读不出/生图失败且无可回退），调用方应继续走 hash、内嵌封面等兜底。
+func ServeCover(w http.ResponseWriter, r *http.Request, src string) bool {
 	dst := CoverThumbPath(src)
-	if st, err := os.Stat(dst); err == nil && st.Size() > 0 {
-		w.Header().Set("Cache-Control", "public, max-age=86400")
-		http.ServeFile(w, r, dst)
-		return
+	if st, err := os.Stat(dst); err != nil || st.Size() == 0 {
+		e := coverGenLock(dst)
+		// 闭包 + defer 保证即使 FinishCoverThumb 里出现 panic（畸形图、越界等），
+		// 锁也会被释放，否则同一封面的后续请求会永久卡住。
+		// 生成在 coverStoreMu 之外完成：FinishCoverThumb 内部写入会拿读锁。
+		func() {
+			e.mu.Lock()
+			defer coverGenUnlock(e)
+			if st, err := os.Stat(dst); err == nil && st.Size() > 0 {
+				return
+			}
+			_ = FinishCoverThumb(src, dst)
+		}()
 	}
-	e := coverGenLock(dst)
-	// 闭包 + defer 保证即使 FinishCoverThumb 里出现 panic（畸形图、越界等），
-	// 锁也会被释放，否则同一封面的后续请求会永久卡住。
-	done := func() bool {
-		e.mu.Lock()
-		defer coverGenUnlock(e)
-		if st, err := os.Stat(dst); err == nil && st.Size() > 0 {
-			return true
-		}
-		return FinishCoverThumb(src, dst)
-	}()
-	if done {
+	// 锁内把小封面读进内存即释放：慢客户端不占读锁阻塞 GC；不持有 fd 也避免
+	// Windows 上 GC 并发删除时出现“文件被占用”的假性失败。
+	coverStoreMu.RLock()
+	data, modTime, ok := readCoverForServe(dst)
+	coverStoreMu.RUnlock()
+	if ok {
+		// 只记内存命中时间（帮助 GC 不删热图），不写 mtime，避免唤醒 NAS 机械盘。
+		touchCoverThumb(dst)
 		w.Header().Set("Cache-Control", "public, max-age=86400")
-		http.ServeFile(w, r, dst)
-		return
+		http.ServeContent(w, r, filepath.Base(dst), modTime, bytes.NewReader(data))
+		return true
 	}
 	// 回退原图只缓存 1 分钟：否则并发满/生成失败时浏览器会把大图缓存一天，
 	// 之后再也不会来请求缩略图。
 	w.Header().Set("Cache-Control", "public, max-age=60")
+	// 专辑目录原图不是 GC 的删除对象，直接 ServeFile 流式发送，避免每个并发
+	// 请求都把最高 25MiB 的原图读进内存。只有缓存目录里的回退图需要在锁内
+	// 读入内存，防止 Windows 慢客户端长期占用 fd 让 GC 删除失败。
+	if rel, err := filepath.Rel(CoverRoot(), src); err == nil && rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+		coverStoreMu.RLock()
+		data, modTime, ok = readCoverForServe(src)
+		coverStoreMu.RUnlock()
+		if ok {
+			http.ServeContent(w, r, filepath.Base(src), modTime, bytes.NewReader(data))
+			return true
+		}
+		// 缓存目录里的回退图也读不出来（刚被 GC 删掉）：交给调用方走 hash/内嵌兜底，
+		// 这里再 ServeFile 一次只会得到 404。
+		return false
+	}
+	// 专辑目录原图先确认存在：文件在 FindCover 之后被删时直接返回 false，
+	// 让调用方继续走 cover_hash / 内嵌封面，而不是先写一个 404 再无法回退。
+	if st, err := os.Stat(src); err != nil || st.Size() == 0 {
+		return false
+	}
 	http.ServeFile(w, r, src)
+	return true
 }

@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -28,6 +29,56 @@ func TestPreserveSkippedRecords(t *testing.T) {
 	}
 	if core.Str(tmap["a"].(core.Obj)["manual"]) != "keep" {
 		t.Fatal("保留的旧记录应连人工标记一起保留")
+	}
+}
+
+// 回归：可读的空挂载点不会进入 BadRoots，但上次有曲目、本次整根为 0 时
+// 仍必须识别为可疑空根；本来就空的根、不可访问的根和正常根都不能误报。
+func TestSuspiciousEmptyRoots(t *testing.T) {
+	prev := core.Obj{
+		"ok":      core.Obj{"path": "/music/ok/01.flac"},
+		"lost":    core.Obj{"path": "/music/lost/01.flac"},
+		"bad":     core.Obj{"path": "/music/bad/01.flac"},
+		"sibling": core.Obj{"path": "/music/sibling2/01.flac"},
+	}
+	scanned := []core.Obj{{"path": "/music/ok/new.flac"}}
+	roots := []string{"/music/ok", "/music/lost", "/music/empty", "/music/bad", "/music/sibling"}
+	got := SuspiciousEmptyRoots(roots, prev, scanned, []string{"/music/bad"})
+	if len(got) != 1 || got[0] != "/music/lost" {
+		t.Fatalf("可疑空根=%v，应只有 /music/lost", got)
+	}
+}
+
+// 回归：空扫描保护必须在「保留跳过目录 / 保留可疑空根旧记录」之前判断。
+// 保留逻辑会把旧记录塞回 tmap，若用 len(tmap) 判断，全库 0 首会被掩盖：
+// 页面显示「0 首」，曲库却被原样回写，也没有任何警告。
+func TestEmptyScanNotMaskedByPreservedRecords(t *testing.T) {
+	prev := core.Obj{}
+	for i := 0; i < 6; i++ {
+		id := "a" + string(rune('0'+i))
+		prev[id] = core.Obj{"id": id, "path": "/music/a/" + id + ".flac"}
+		id = "b" + string(rune('0'+i))
+		prev[id] = core.Obj{"id": id, "path": "/music/b/" + id + ".flac"}
+	}
+	roots := []string{"/music/a", "/music/b"}
+	scanned := []core.Obj{} // 两个根都可读，但一首都没扫到
+	tmap := map[string]interface{}{}
+	for _, tr := range scanned {
+		tmap[core.Str(tr["id"])] = tr
+	}
+	emptyRoots := SuspiciousEmptyRoots(roots, prev, scanned, nil)
+	if len(emptyRoots) != 2 {
+		t.Fatalf("两个根都应为可疑空根，实际 %v", emptyRoots)
+	}
+	if kept := PreserveSkippedRecords(prev, tmap, emptyRoots); kept != len(prev) {
+		t.Fatalf("可疑空根的旧记录应全部保留，实际 %d", kept)
+	}
+	// 旧写法用 tmap 判断会被保留的记录掩盖；必须用本次真实扫描数。
+	if EmptyScanBlocked(len(tmap), len(prev)) {
+		t.Fatal("前提变了：保留记录后 tmap 非空，这正是旧写法的坑")
+	}
+	if !EmptyScanBlocked(len(scanned), len(prev)) {
+		t.Fatal("全库 0 首时必须触发空扫描保护，曲库不能被替换")
 	}
 }
 
@@ -70,5 +121,71 @@ func TestMergeDropsCoverFromWholesaleCopiedRecord(t *testing.T) {
 	}
 	if _, has := nt["cover_embedded"]; has {
 		t.Fatal("整份复制的记录也必须去掉 cover_embedded")
+	}
+}
+
+// 回归：任务 summary 只带前 200 条跳过目录，完整清单按任务 id 保存，
+// 不能跟着 summary 一起截断，也不能把调用方的切片直接存进去（scan 结果复用）。
+// 按任务 id 保存还保证手动扫描的清单不会被随后的自动任务覆盖。
+func TestScanDiagKeepsFullSkippedList(t *testing.T) {
+	SaveScanDiag("job-manual", "第一次扫描", []string{"/music/a", "/music/b"}, []string{"/music/empty"}, nil)
+	diag := LastScanDiag("job-manual")
+	if diag == nil || diag.Title != "第一次扫描" || len(diag.Skipped) != 2 || len(diag.EmptyRoots) != 1 {
+		t.Fatalf("诊断快照内容不正确：%+v", diag)
+	}
+
+	skipped := make([]string, 0, 500)
+	for i := 0; i < 500; i++ {
+		skipped = append(skipped, "/music/broken/"+strconv.Itoa(i))
+	}
+	SaveScanDiag("job-manual", "第一次扫描", skipped, nil, []string{"/music/gone"})
+	// 快照必须是副本：调用方改写原切片不能污染已保存的清单。
+	skipped[0] = "/music/changed"
+
+	diag = LastScanDiag("job-manual")
+	if diag.Title != "第一次扫描" || len(diag.Skipped) != 500 {
+		t.Fatalf("同一任务的快照应覆盖为最新一次且保留全量：%+v", diag)
+	}
+	if diag.Skipped[0] != "/music/broken/0" {
+		t.Fatalf("快照不能共享调用方切片：%q", diag.Skipped[0])
+	}
+	// 返回的副本同样不能被调用方改写后影响下一次读取。
+	diag.Skipped[0] = "/music/mutated"
+	if again := LastScanDiag("job-manual"); again.Skipped[0] != "/music/broken/0" {
+		t.Fatalf("返回的清单必须是副本：%q", again.Skipped[0])
+	}
+
+	// 自动任务写自己的诊断，不能覆盖手动扫描那一份。
+	SaveScanDiag("job-auto", "自动整理", []string{"/music/auto-skip"}, nil, nil)
+	if got := LastScanDiag("job-manual"); got == nil || got.Title != "第一次扫描" || len(got.Skipped) != 500 {
+		t.Fatalf("自动任务不应覆盖手动扫描的清单：%+v", got)
+	}
+	if got := LastScanDiag("job-auto"); got == nil || got.Skipped[0] != "/music/auto-skip" {
+		t.Fatalf("自动任务应能取到自己的清单：%+v", got)
+	}
+	if LastScanDiag("job-missing") != nil {
+		t.Fatal("未知任务不应返回别人的诊断")
+	}
+	if LastScanDiag("") != nil {
+		t.Fatal("空任务 id 不应返回任何诊断")
+	}
+
+	// 同一任务重复写入不能把自己的快照挤掉：order 里出现重复 id 时，
+	// 淘汰逻辑会 delete 掉仍在保留窗口内的最新快照。
+	for i := 0; i < scanDiagKeep+5; i++ {
+		SaveScanDiag("job-repeat", "重复写入", []string{"/music/r"}, nil, nil)
+	}
+	if got := LastScanDiag("job-repeat"); got == nil || got.Title != "重复写入" {
+		t.Fatalf("重复写入的任务不应被自己的旧记录挤掉：%+v", got)
+	}
+	// 超出保留上限时淘汰最旧的任务，最新的必须还在。
+	for i := 0; i < scanDiagKeep+10; i++ {
+		SaveScanDiag("job-evict-"+strconv.Itoa(i), "旧任务", nil, nil, nil)
+	}
+	if LastScanDiag("job-evict-0") != nil {
+		t.Fatal("超过保留上限的最旧任务应被淘汰")
+	}
+	if LastScanDiag("job-evict-"+strconv.Itoa(scanDiagKeep+9)) == nil {
+		t.Fatal("最新任务必须保留在窗口内")
 	}
 }

@@ -52,8 +52,38 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 		}
 
 		root := ""
+		inbox := ""
 		if org, ok := cfg["organize"].(core.Obj); ok {
 			root = strings.TrimSpace(core.Str(org["root"]))
+			inbox = strings.TrimSpace(core.Str(org["inbox"]))
+		}
+
+		// 搬动任何文件之前只检查「待整理目录可读 + 目标根可写」这一次，
+		// 失败直接中止并给可执行的授权提示；子目录的写入错误在落位时逐项捕获。
+		abort := func(msg string) {
+			j.SetStage("失败", msg)
+			j.SetSummary(core.Obj{"error": msg, "placed": 0, "failed": 0})
+			j.Logf("error", msg)
+			j.SetStatus("error")
+		}
+		if inbox != "" {
+			// deleteSource 时要逐项删源文件，源目录必须可写；否则会跑到落位
+			// 阶段才逐项失败，用户看到的是一堆「无法删除源文件」而不是一条预检提示。
+			if err := store.CheckDirAccess(inbox, deleteSource); err != nil {
+				abort("待整理目录不可读取或不可写入，本次未搬动任何文件：" + store.DescribeFSAccessError(err, inbox, deleteSource))
+				return
+			}
+		}
+		if root != "" {
+			// 目标根必须已存在：不自动创建。若存储池未挂载、但 /vol2 之类的父目录
+			// 还在，MkdirAll 会把目录建到系统盘上，文件会落到用户找不到的位置。
+			if _, statErr := os.Stat(root); os.IsNotExist(statErr) {
+				abort("目标音乐库目录不存在，本次未搬动任何文件。请先在飞牛文件管理里创建该目录（或确认存储池已挂载）后再试：" + root)
+				return
+			} else if err := store.CheckDirAccess(root, true); err != nil {
+				abort("目标音乐库目录不可写入，本次未搬动任何文件：" + store.DescribeFSAccessError(err, root, true))
+				return
+			}
 		}
 
 		res, err := organize.Collect(cfg, organizeExecuteLimit)

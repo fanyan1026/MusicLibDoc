@@ -29,6 +29,7 @@ const S = {
   jobDetailOpen: false,
   pollTimer: null,
   jobWatchers: [],   // 支持多个任务同时被跟随，避免后来提交的任务把前一个弹窗的回调顶掉
+  scanBusyRemote: false, // 后端全局扫描槽位占用（别的浏览器/设备启动的扫描、下载）
   // ---- 播放 ----
   player: null,
   // ---- 界面偏好 ----

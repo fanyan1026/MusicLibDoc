@@ -70,21 +70,48 @@ async function pollJobs() {
 
 /* 扫描进行中时锁住「扫描 / 全自动」按钮：连点只会堆出一串重复扫描，
    后端现在也会对重复扫描返回 409，这里先在前端挡住。 */
-function setScanBusy(on) {
+function setScanBusy(on, label) {
   const scan = $("#btnScan"), auto = $("#btnAuto");
   if (scan) {
     scan.disabled = !!on;
-    scan.textContent = on ? "扫描中…" : "扫描音乐库";
+    scan.textContent = on ? (label || "扫描中…") : "扫描音乐库";
   }
   if (auto) auto.disabled = !!on;
 }
 
 // 扫描/全自动按钮的锁定状态由所有正在被跟随的任务共同决定。
 // 以前只看全局 S.jobKind：扫描中点一次候选检索，扫描完成后按钮会永久卡在禁用态。
+// 这些任务类型都占用后端的扫描槽位（ScanJobBusy），只要有一个在跑，再点扫描
+// 只会拿到 409，所以按钮必须一起锁住。download / cue_tag 也在 NewJob 里置了
+// HoldsScanSlot（下载要独占扫描槽位），漏加就会出现「按钮能点、后端 409」。
+const SCAN_SLOT_KINDS = ["scan", "auto", "watchscan", "fix", "organize", "pathcheck", "cue", "cue_tag", "download"];
 function syncScanBusy() {
-  const busy = (S.jobWatchers || []).some(w => !w.done &&
-    (w.kind === "scan" || w.kind === "auto"));
-  setScanBusy(busy);
+  // 本地跟随的任务 + 后端全局槽位占用：另一台设备/另一个浏览器启动扫描或下载时，
+  // 本页面没有对应的 watcher，只看本地会把按钮放出来，点下去就是 409。
+  const local = (S.jobWatchers || []).filter(w => !w.done &&
+    SCAN_SLOT_KINDS.includes(w.kind));
+  const scanning = local.some(w => w.kind === "scan" || w.kind === "auto" || w.kind === "watchscan");
+  // 占槽位的也可能是下载/整理，此时显示「任务进行中」，不要谎称正在扫描。
+  setScanBusy(local.length > 0 || !!S.scanBusyRemote, scanning ? "扫描中…" : "任务进行中…");
+}
+
+/* 跨客户端扫描槽位探测：本页面没有跟随任何任务时，1 秒轮询是停的，看不到别的
+   浏览器/设备启动的扫描或下载。这里低频读后端全局 scan_busy，只更新按钮可用性，
+   不渲染别人的任务（它们的日志/进度不属于当前页面）。 */
+let _scanBusyTimer = null;
+function ensureScanBusyPoll() {
+  if (_scanBusyTimer) return;
+  _scanBusyTimer = setInterval(async () => {
+    if (document.hidden || liveWatchers().length) return; // 本地任务由 1 秒轮询顺带更新
+    try {
+      const d = await api("/api/jobs");
+      const next = !!(d && d.scan_busy);
+      if (next !== !!S.scanBusyRemote) {
+        S.scanBusyRemote = next;
+        syncScanBusy();
+      }
+    } catch (e) { /* 网络抖动忽略，下次再试 */ }
+  }, 4000);
 }
 
 // 关闭按钮的可见性只看当前显示的任务：正在跑时藏起来（避免把进度条关掉后再也
@@ -134,6 +161,10 @@ async function pollWatchersOnce() {
     let d = null;
     try { d = await api("/api/jobs"); } catch (e) { d = null; }
     if (d) renderJobList(d.running, d.queued);
+    if (d) {
+      S.scanBusyRemote = !!d.scan_busy;
+      syncScanBusy();
+    }
     const running = (d && d.running) || [];
     const queued = (d && d.queued) || [];
     for (const w of live) {
@@ -369,6 +400,8 @@ function renderJob(j) {
     if (sum.added != null) bits.push(`新增 ${sum.added}`);
     if (sum.removed) bits.push(`移除 ${sum.removed}`);
     if (sum.instrumental) bits.push(`纯音乐 ${sum.instrumental}`);
+    if (sum.cover_failed) bits.push(`封面落盘失败 ${sum.cover_failed}`);
+    if (sum.skipped_count) bits.push(`目录读取失败 ${sum.skipped_count}`);
     if (sum.full) bits.push("全量模式");
   }
   if (j.kind === "verify") {
@@ -390,6 +423,9 @@ function renderJob(j) {
   }
   if (sum.doubt_count) bits.push(`时间轴存疑 ${sum.doubt_count}`);
   if (sum.aligned) bits.push(`整张对齐 ${sum.aligned}`);
+  // 扫描类任务用 warning 下发「未发现音频文件 / 旧记录已保留」这类必须让
+  // 用户看到的信息；以前只写进日志，任务条显示「0 首」看不出异常。
+  if (sum.warning) bits.push(String(sum.warning));
   if (finished && sum.dry_run) bits.push("仅预检：没有写入任何文件（取消勾选「仅预检不写入」才会真正修改）");
   const rows = [];
   (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.label || a.action || "修复")}</td><td>${esc(a.name)}</td><td>${esc(a.detail || a.details || (a.source ? a.source + " · " + a.score + " 分" : ""))}</td></tr>`));
@@ -398,11 +434,26 @@ function renderJob(j) {
     (Array.isArray(sum.skipped) ? sum.skipped : []);
   skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? "存疑" : "跳过"}</td><td>${esc(a.name || a.id)}</td><td>${esc(a.reason || a.detail || "")}</td></tr>`));
   const hasRows = rows.length > 0;
-  if (finished && (hasRows || bits.length)) {
+  const skippedDirs = (j.kind === "scan" || j.kind === "watchscan" || sum.reused != null) &&
+    Array.isArray(sum.skipped_dirs) ? sum.skipped_dirs : [];
+  const skippedDirsTotal = Number(sum.skipped_dirs_total || skippedDirs.length);
+  // 完整目录清单放在折叠块里，不塞进表格逐行渲染；summary 只带前 200 条，
+  // 被截断的部分只能从 /api/scan/skipped 下载（和目录体检的下载入口一致）。
+  const skippedDirsLink = skippedDirsTotal > skippedDirs.length ?
+    ` <a href="${API_BASE}/api/scan/skipped?job_id=${encodeURIComponent(j.id)}" download>下载完整清单</a>` : "";
+  const skippedDirsBlock = skippedDirs.length ?
+    `<details style="margin-top:8px"><summary>读取失败目录（共 ${skippedDirsTotal} 个${skippedDirsTotal > skippedDirs.length ? `，仅显示前 ${skippedDirs.length} 个` : "，点击展开完整清单"}）</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(skippedDirs.join("\n"))}</pre>${skippedDirsLink}</details>` : "";
+  // 可疑空根：上次有曲目、本次整根 0 首。旧记录被保留，必须让用户知道
+  // 「页面显示 0 首」不等于「曲库已被清空」。
+  const emptyRoots = Array.isArray(sum.empty_roots) ? sum.empty_roots : [];
+  const emptyRootsBlock = emptyRoots.length ?
+    `<details style="margin-top:8px"><summary style="color:var(--amber)">可疑空根（共 ${emptyRoots.length} 个，旧记录已保留）</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(emptyRoots.join("\n"))}</pre></details>` : "";
+  if (finished && (hasRows || bits.length || skippedDirsBlock || emptyRootsBlock)) {
     $("#jobResult").classList.remove("hidden");
     $("#jobResult").innerHTML =
       (bits.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">${bits.join(" · ")}</div>` : "") +
-      (hasRows ? `<table><thead><tr><th>动作</th><th>曲目</th><th>结果</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "");
+      (hasRows ? `<table><thead><tr><th>动作</th><th>曲目</th><th>结果</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "") +
+      skippedDirsBlock + emptyRootsBlock;
   } else {
     $("#jobResult").classList.add("hidden");
     $("#jobResult").innerHTML = "";

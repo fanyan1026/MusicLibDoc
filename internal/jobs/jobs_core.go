@@ -182,9 +182,6 @@ func (j *Job) ReleaseQueuedSlots() {
 	if j.HoldsRegionSlot.Load() {
 		regionJobRunning.Store(false)
 	}
-	// 目录写权限自检若因「有任务在写盘」被推迟（dirprobe dirty），任务结束
-	// 空出来后在这里补跑；没有待补的探测时零成本返回。
-	store.MaybeRetryDirProbe()
 }
 
 // claimRunning 在任务自己的锁内完成「检查是否已取消 + 置为 running」，

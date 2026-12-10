@@ -84,8 +84,14 @@ async function saveConfig() {
     },
     notify: notifyFormBody(),
   };
-  const prevDirs = ((S.config || {}).music_dirs || []).join("\n");
-  const prevExcl = ((S.config || {}).exclude_dirs || []).join(",");
+  // 目录体检结果只受「目录集合」影响，顺序变化不算变化：和后端
+  // SameDirProbeInputs 一样先 trim、去空、排序再比较，避免拖动排序就误报作废。
+  const sortedDirs = (list) => (Array.isArray(list) ? list : [])
+    .map(s => String(s || "").trim()).filter(Boolean).sort();
+  // 必须在保存/回读之前快照旧配置：回读会把 S.config 换成本次保存后的值，
+  // 那时再比较两边永远相等，提示就不会出现。
+  const prevMusicDirs = JSON.stringify(sortedDirs((S.config || {}).music_dirs));
+  const prevExcludeDirs = JSON.stringify(sortedDirs((S.config || {}).exclude_dirs));
   // 启用通知但必填项为空/格式不对时不要提交：后端只在发送时告警，
   // 保存“成功”会让用户误以为通知已经可用。
   const notifyErr = validateNotifyConfig(body.notify);
@@ -93,13 +99,16 @@ async function saveConfig() {
     toast(notifyErr, "err");
     return;
   }
+  let saveResp = null;
   try {
-    await api("/api/config", { method: "POST", body: JSON.stringify(body) });
+    saveResp = await api("/api/config", { method: "POST", body: JSON.stringify(body) });
   } catch (e) {
     // 提交阶段失败：配置一定没写进去，可以让用户改完重试。
     toast("保存失败：" + (e.message || "请检查填写内容"), "err");
     return;
   }
+  // 非致命告警：配置已保存，但新增的音乐目录当前不可写（server 端 warnings）。
+  const saveWarns = (saveResp && Array.isArray(saveResp.warnings)) ? saveResp.warnings : [];
   // 回读失败是另一回事：配置已经写入，再提示「保存失败」会让用户重复提交。
   let readbackErr = null;
   try { S.config = await api("/api/config"); } catch (e) { readbackErr = e; }
@@ -114,15 +123,19 @@ async function saveConfig() {
   closeDrawer();
   // 音乐目录/排除目录变了，后端正在后台重探：抽屉已关，给一句提示，
   // 用户重新打开设置就能看到新目录的自检结果。
-  const dirsChanged = body.music_dirs.join("\n") !== prevDirs
-    || body.exclude_dirs.join(",") !== prevExcl;
+  const dirsChanged = JSON.stringify(sortedDirs(body.music_dirs)) !== prevMusicDirs
+    || JSON.stringify(sortedDirs(body.exclude_dirs)) !== prevExcludeDirs;
   const baseMsg = savedCookies.length
     ? `${savedCookies.join("、")} Cookie 已保存并生效（出于安全不回显明文，输入框保持空白）`
     : "设置已保存";
-  toast(baseMsg
-    + (dirsChanged ? "；音乐目录已变化，将在后台重新探测写权限（有任务在写盘时自动顺延）" : "")
+  // 目录体检不再自动触发；配置变更后旧结果已作废，提示用户手动体检。
+  const dirMsg = dirsChanged ? "；音乐目录/排除目录已变化，旧体检结果已作废，需要时在设置页点「全库体检」" : "";
+  const warnMsg = saveWarns.length
+    ? "；目录权限检查未通过：" + saveWarns[0] + (saveWarns.length > 1 ? `（另有 ${saveWarns.length - 1} 个目录）` : "")
+    : "";
+  toast(baseMsg + dirMsg + warnMsg
     + (readbackErr ? "；注意：设置已写入，但回读失败，请刷新页面确认" : ""),
-  readbackErr ? "warn" : "ok");
+  (readbackErr || saveWarns.length) ? "warn" : "ok");
   } catch (e) {
     toast("保存失败：" + (e.message || "请检查填写内容"), "err");
   } finally {
@@ -407,6 +420,8 @@ function bindEvents() {
   $("#btnNetprobe").addEventListener("click", runNetprobe);
   const btnCache = $("#btnCacheClear");
   if (btnCache) btnCache.addEventListener("click", clearPlayCache);
+  const btnCoverGc = $("#btnCoverGc");
+  if (btnCoverGc) btnCoverGc.addEventListener("click", clearCoverCache);
   const btnAliases = $("#btnArtistLookup");
   if (btnAliases) btnAliases.addEventListener("click", lookupArtistAliases);
 
@@ -690,6 +705,8 @@ async function checkUpdateNow() {
     }
   });
   loadVersion();
+  // 放在 try 之外：即使曲库接口暂时失败，按钮锁也要跟着后端槽位走。
+  ensureScanBusyPoll(); // 跨客户端占用：别的设备在扫描时锁住「扫描音乐库」
   try {
     await loadConfig();
     await loadStatus();

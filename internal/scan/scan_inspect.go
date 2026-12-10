@@ -1,8 +1,6 @@
 package scan
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"math"
@@ -23,72 +21,237 @@ var (
 	coverExists sync.Map // map[string]struct{}
 )
 
-// embeddedCoverPath 只算路径、不写盘。路径同时包含音频路径和封面内容签名，
-// 同一音频更换封面后不会继续命中旧图。
-func embeddedCoverPath(audioPath string, data []byte) string {
-	h := sha256.New()
-	_, _ = h.Write([]byte(audioPath))
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write(data)
-	fname := "embedded-" + hex.EncodeToString(h.Sum(nil)) + ".jpg"
-	return filepath.Join(store.DataDir(), "covers", fname)
+// embeddedCoverPath 只算路径、不写盘。内容寻址：同一张图全库共用一份文件，
+// 换封面自然换哈希，不会再命中旧图。
+func embeddedCoverPath(data []byte) string {
+	return media.CoverStorePath(media.CoverHash(data))
+}
+
+// CoverExistsClear 清空封面文件与音频内嵌封面的内存缓存。
+// GC 物理删除文件后必须同时清掉 embeddedCoverMemo，否则下一次扫描或视图重建
+// 会把 memo 中已删除的路径重新写回曲库。
+func CoverExistsClear() {
+	coverExists.Range(func(k, _ interface{}) bool {
+		coverExists.Delete(k)
+		return true
+	})
+	embeddedCoverMemo.Range(func(k, _ interface{}) bool {
+		embeddedCoverMemo.Delete(k)
+		return true
+	})
 }
 
 // PickEmbeddedCover 扫描阶段算出内嵌封面的落地路径，并返回真正需要落盘的字节。
 // 真正写盘由 FlushEmbeddedCovers 在扫描结束后统一做（单 goroutine 批量写入，
 // 避免 4 worker 并发 os.MkdirAll / os.Stat / os.WriteFile 打 NAS）。
-// 大于 200KB 的封面先缩成 240px 缩略图，避免整张原图常驻内存导致大库爆内存。
+// 超过 1MiB 的封面只保留 1000px 预览，避免整张原图常驻内存导致大库爆内存。
 func PickEmbeddedCover(audioPath string, data []byte) (string, []byte) {
+	_ = audioPath // 内容寻址后与音频路径无关：同一张图跨曲目/跨专辑共用
 	if len(data) == 0 || len(data) > media.CoverEmbedMax {
 		return "", nil
 	}
-	p := embeddedCoverPath(audioPath, data)
+	p := embeddedCoverPath(data)
 	if _, done := coverExists.Load(p); done {
-		return p, nil
+		// 缓存命中后仍二次确认文件确实存在：进程内曾发生过 GC，
+		// coverExists 还留着但物理文件已经被删；直接返回会让曲库指向 404。
+		if st, err := os.Stat(p); err == nil && st.Size() > 0 {
+			return p, nil
+		}
+		coverExists.Delete(p)
 	}
-	if _, err := os.Stat(p); err == nil {
+	if st, err := os.Stat(p); err == nil && st.Size() > 0 {
 		coverExists.Store(p, struct{}{})
 		return p, nil
 	}
 	payload := data
-	if len(data) > 200*1024 {
-		if thumb := media.ThumbnailJPEG(data); len(thumb) > 0 {
-			payload = thumb
+	if len(data) > media.CoverStoreOrigMax {
+		if prev := media.PreviewJPEG(data); len(prev) > 0 {
+			payload = prev
 		}
-		// 缩略失败（畸形图、解码器不认识）以前会直接丢掉封面；这里改成
-		// 原样落盘（已受 CoverEmbedMax 限制），ServeCover 会再尝试缩略图，
-		// 即使仍失败也能把原图发给页面，至少不会白板。
+		// 缩略失败（畸形图、解码器不认识）时原样落盘（已受 CoverEmbedMax 限制），
+		// ServeCoverHash 仍能发出原图，至少不会白板。
 	}
 	return p, append([]byte(nil), payload...)
 }
 
-// EmbeddedCoverWork 扫描阶段暂存的封面写入任务（路径 → bytes）。
-// 扫描结束后 FlushEmbeddedCovers 统一落盘。
+// EmbeddedCoverWork 保留给 InspectTrack 的单曲调用方。全库扫描使用独立
+// embeddedCoverSession，避免一次取消扫描的暂存字节残留到下一次扫描。
 var EmbeddedCoverWork sync.Map
 
-// FlushEmbeddedCovers 扫描结束后单 goroutine 批量落盘内嵌封面。
-func FlushEmbeddedCovers() {
+// embeddedCoverSession 保存一次扫描的封面暂存与 pin。复用旧文件时 Pick 只
+// 返回路径、不写盘，mtime 保护不到这种文件，必须在曲库引用提交前显式 pin。
+type embeddedCoverSession struct {
+	work   sync.Map
+	pinsMu sync.Mutex
+	pins   map[string]func()
+}
+
+func newEmbeddedCoverSession() *embeddedCoverSession {
+	return &embeddedCoverSession{pins: map[string]func(){}}
+}
+
+func (s *embeddedCoverSession) pick(audioPath string, data []byte) (string, []byte) {
+	// Pin 与 Pick 的 stat 之间文件可能被 GC 删除；失败后重取一次，让 Pick
+	// 返回待写入字节。仍失败就不把失效路径交给曲目记录。
+	for attempt := 0; attempt < 2; attempt++ {
+		path, payload := PickEmbeddedCover(audioPath, data)
+		if path == "" {
+			return "", nil
+		}
+		if len(payload) > 0 {
+			s.work.Store(path, payload)
+			return path, payload
+		}
+		if s.pin(path) {
+			return path, nil
+		}
+	}
+	return "", nil
+}
+
+func (s *embeddedCoverSession) pin(path string) bool {
+	s.pinsMu.Lock()
+	if _, ok := s.pins[path]; ok {
+		s.pinsMu.Unlock()
+		return true
+	}
+	s.pinsMu.Unlock()
+	unpin := media.PinCoverPath(path)
+	if unpin == nil {
+		return false
+	}
+	s.pinsMu.Lock()
+	if _, exists := s.pins[path]; exists {
+		s.pinsMu.Unlock()
+		unpin()
+		return true
+	}
+	s.pins[path] = unpin
+	s.pinsMu.Unlock()
+	return true
+}
+
+func (s *embeddedCoverSession) release() {
+	// 未提交的暂存字节直接丢弃；已落盘文件是否回收由 DB 引用与后续 GC 决定。
+	s.work.Range(func(k, _ interface{}) bool {
+		s.work.Delete(k)
+		return true
+	})
+	s.pinsMu.Lock()
+	pins := make([]func(), 0, len(s.pins))
+	for path, unpin := range s.pins {
+		pins = append(pins, unpin)
+		delete(s.pins, path)
+	}
+	s.pinsMu.Unlock()
+	for _, unpin := range pins {
+		unpin()
+	}
+}
+
+// FlushEmbeddedCovers 落盘 InspectTrack 单曲调用登记的全局暂存。
+// 全库扫描走 ScanResult.FlushEmbeddedCovers，使用本次扫描独立的暂存与 pin。
+func FlushEmbeddedCovers() (failed int, failedPaths map[string]bool) {
+	return flushEmbeddedCoverWork(&EmbeddedCoverWork, nil)
+}
+
+// FlushEmbeddedCoverPath 只落盘单曲暂存里的指定封面，返回该路径是否可用。
+// 单曲复检必须用它而不是整表 FlushEmbeddedCovers：整表 flush 会把并发请求
+// 刚登记、还没写库的封面一起消费掉，其中一个失败就再也拿不到自己的字节。
+// 这里不 pin：pin 必须由「写库的人」在写库后释放，否则会永久泄漏。落盘到
+// 写库之间的 GC 窗口由 SaveTrackBatch 统一在写库前 pin、写库后释放。
+func FlushEmbeddedCoverPath(path string) bool {
+	if path == "" {
+		return false
+	}
+	if st, err := os.Stat(path); err == nil && st.Size() > 0 {
+		return true
+	}
+	v, ok := EmbeddedCoverWork.LoadAndDelete(path)
+	if !ok {
+		return false
+	}
+	data, _ := v.([]byte)
+	if len(data) == 0 {
+		return false
+	}
+	if err := media.WriteCoverFileAtomic(path, data); err != nil {
+		store.Logf("WARN", "封面落盘失败（"+path+"）："+store.DescribeFSAccessError(err, filepath.Dir(path), true))
+		return false
+	}
+	if st, err := os.Stat(path); err != nil || st.Size() == 0 {
+		return false
+	}
+	coverExists.Store(path, struct{}{})
+	return true
+}
+
+// flushEmbeddedCoverWork 单 goroutine 批量落盘内嵌封面。pin 非空时，复用或
+// 新写入的文件都必须成功 pin 才算可用，防止曲库提交前被 GC 删除。
+func flushEmbeddedCoverWork(work *sync.Map, pin func(string) bool) (failed int, failedPaths map[string]bool) {
+	failedPaths = map[string]bool{}
 	coverOnce.Do(func() { _ = os.MkdirAll(filepath.Join(store.DataDir(), "covers"), 0o750) })
-	EmbeddedCoverWork.Range(func(k, v interface{}) bool {
-		// 落盘后立刻从暂存表移除。这张表只是扫描期的缓冲，留着会让所有内嵌封面
-		// 字节在进程生命周期内常驻（上千张专辑上百 MB，扫描后内存不回落）。
-		// sync.Map 允许在 Range 内 Delete。
-		defer EmbeddedCoverWork.Delete(k)
+	work.Range(func(k, v interface{}) bool {
+		// 落盘后立刻从暂存表移除，避免封面字节在进程生命周期内常驻。
+		defer work.Delete(k)
 		path := k.(string)
 		data := v.([]byte)
-		// 内存缓存命中就跳过（之前已写过）
 		if _, done := coverExists.Load(path); done {
-			return true
+			if st, err := os.Stat(path); err == nil && st.Size() > 0 {
+				if pin == nil || pin(path) {
+					return true
+				}
+			}
+			coverExists.Delete(path)
 		}
-		if _, err := os.Stat(path); err == nil {
-			coverExists.Store(path, struct{}{})
-			return true
+		if st, err := os.Stat(path); err == nil && st.Size() > 0 {
+			if pin == nil || pin(path) {
+				coverExists.Store(path, struct{}{})
+				return true
+			}
 		}
-		if err := os.WriteFile(path, data, 0o600); err == nil {
-			coverExists.Store(path, struct{}{})
+		if err := media.WriteCoverFileAtomic(path, data); err == nil {
+			if pin == nil || pin(path) {
+				coverExists.Store(path, struct{}{})
+				return true
+			}
+			failed++
+			failedPaths[path] = true
+			if failed <= 5 {
+				store.Logf("WARN", "封面缓存写入后文件已丢失（"+path+"），请检查是否并发清理缓存")
+			}
+		} else {
+			failed++
+			failedPaths[path] = true
+			// WARN 会立即刷盘。目录整体不可写时逐张记录会形成日志/磁盘风暴，
+			// 只保留前 5 条具体路径；完整失败数由 ScanResult.Stats.cover_failed 汇总。
+			if failed <= 5 {
+				store.Logf("WARN", "封面落盘失败（"+path+"）："+store.DescribeFSAccessError(err, filepath.Dir(path), true))
+			}
 		}
 		return true
 	})
+	return failed, failedPaths
+}
+
+// DropFailedEmbeddedCovers 清掉落盘失败曲目的封面字段：曲库不能指向
+// 不存在的缓存文件，否则封面接口必然 404，GC 还会把它当成有效引用。
+// 返回被清空的曲目数。
+func DropFailedEmbeddedCovers(tracks []Obj, failedPaths map[string]bool) int {
+	if len(failedPaths) == 0 {
+		return 0
+	}
+	dropped := 0
+	for _, t := range tracks {
+		p := core.Str(t["cover_embedded_path"])
+		if p == "" || !failedPaths[p] {
+			continue
+		}
+		delete(t, "cover_embedded_path")
+		delete(t, "cover_hash")
+		dropped++
+	}
+	return dropped
 }
 
 // writePlaceholderLrc 写纯音乐占位歌词。新建文件没有留底，所以只做“写后读回校验”：
@@ -276,6 +439,10 @@ func lyricDiff(entries []Entry, inlineText string) (int, int, int, bool) {
 }
 
 func InspectTrack(path, lrcPath string, cfg Obj) Obj {
+	return inspectTrackWithCovers(path, lrcPath, cfg, nil)
+}
+
+func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCoverSession) Obj {
 	biMode := core.NormalizeBiMode(core.Str(cfg["bi"]))
 	audio, err := media.ReadAudio(path)
 	if err != nil {
@@ -333,10 +500,20 @@ func InspectTrack(path, lrcPath string, cfg Obj) Obj {
 		tagSource == "m4a" || tagSource == "m4b" || tagSource == "mp4" ||
 		tagSource == "wav" || tagSource == "ape" ||
 		tagSource == "dsf" || tagSource == "dff"
-	coverPath, coverBytes := PickEmbeddedCover(path, audio.Cover)
-	if coverPath != "" && len(coverBytes) > 0 {
-		// 扫描阶段只登记待写任务，真正写盘交给 FlushEmbeddedCovers（单 goroutine）
-		EmbeddedCoverWork.Store(coverPath, coverBytes)
+	var coverPath string
+	var coverBytes []byte
+	if covers != nil {
+		coverPath, coverBytes = covers.pick(path, audio.Cover)
+	} else {
+		coverPath, coverBytes = PickEmbeddedCover(path, audio.Cover)
+		if coverPath != "" && len(coverBytes) > 0 {
+			// 单曲调用沿用全局暂存；全库扫描由独立 session 管理，避免跨扫描残留。
+			EmbeddedCoverWork.Store(coverPath, coverBytes)
+		}
+	}
+	coverHash := ""
+	if coverPath != "" {
+		coverHash = strings.TrimSuffix(filepath.Base(coverPath), ".jpg")
 	}
 	rec := Obj{
 		"id":                  TrackID(path),
@@ -362,6 +539,7 @@ func InspectTrack(path, lrcPath string, cfg Obj) Obj {
 		"tag_source":          tagSource,
 		"tag_writable":        tagWritable,
 		"cover_embedded_path": coverPath,
+		"cover_hash":          coverHash,
 		"lrc_path":            lrcPath,
 		"lrc_name":            core.LrcNameOf(lrcPath),
 		"inline_key":          inlineKey,

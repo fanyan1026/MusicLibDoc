@@ -1,20 +1,24 @@
 package store
 
-// 目录写权限自检：run-as package 降权部署下，管理员很容易漏勾某个目录/子目录
-// 的 ACL——扫描（读）正常、写歌词/封面时才批量失败，且错误是泛化的
-// permission denied，不知道是哪个目录、哪一层权限不够。
+// 目录访问权限：懒检测 + 手动全库体检。
 //
-// 设计要点（避免副作用）：
-//   - 只在「启动」和「music_dirs 配置变化」时后台探测，结果缓存在内存；
-//     /api/dirprobe 只读缓存，前端轮询路径（/api/health、/api/library）绝不写盘，
-//     不破坏 2.3.04 起的降频/防唤醒设计。
-//   - 探测 = CreateTemp + Remove，每个目录 2 次块层 IO；每个音乐根最多探测
-//     dirProbeMaxDirs 个目录，超大库不会一次写几千个临时文件。
-//   - 探测结果只代表「目录能建/删新文件」，不代表目录里每个已有文件都可写
-//     （写已存在文件看文件本身的 ACL，POSIX/Windows 都如此）；UI 需注明。
-//   - 临时文件删除失败只记日志，文件名带固定前缀 .mld-write-test- 便于识别清理。
+// 历史实现会在启动和保存配置时自动遍历全部音乐目录、逐个建/删临时文件探测。
+// 大库（几百上千个专辑目录）等于每次启动都把磁盘挨个叫醒一遍，而真正的权限
+// 问题往往只发生在个别目录上。现在改成：
+//
+//   - 任务真正开始时只检查本任务涉及的根目录（扫描查可读，整理/写标签查可写），
+//     失败直接中止并给出「哪个目录、哪种权限、怎么修」的中文提示；
+//   - 子目录写入直接捕获真实错误，包装成同样的提示，只影响当前这一首/这张专辑；
+//   - 只有用户主动点「全库体检」才遍历整库，不设目录上限，后台执行、可取消、
+//     有进度；没体检过时 UI 显示「未体检」，不默认给全库打绿勾。
+//
+// 探测 = CreateTemp + Remove（每个目录 2 次块层 IO），只用于低频路径，绝不放进
+// 任何轮询接口。
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,94 +28,207 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-const (
-	dirProbeFilePrefix = ".mld-write-test-"
-	// 每个音乐根最多探测的目录数（含根本身）。子目录超过这个数就标记 truncated，
-	// 提示管理员用「重新探测」或人工检查剩余目录。
-	dirProbeMaxDirs     = 500
-	dirProbeMaxFailList = 8
-)
+const dirProbeFilePrefix = ".mld-write-test-"
 
-// DirProbe 是单个音乐根的探测结果。
+// DirProbeFailure 记录一个不可访问的目录及可执行的中文原因。
+type DirProbeFailure struct {
+	Dir    string `json:"dir"`
+	Reason string `json:"reason"`
+}
+
+// DirProbe 是单个音乐根的体检结果。
 type DirProbe struct {
-	Dir       string   `json:"dir"`       // 音乐根的绝对路径
-	Readable  bool     `json:"readable"`  // 能否列出目录内容（扫描需要）
-	Writable  bool     `json:"writable"`  // 根目录能否建/删临时文件
-	SubTotal  int      `json:"sub_total"` // 发现的子目录数（不含根）；截断时为下界（≥），非精确总数
-	Checked   int      `json:"checked"`   // 实际写探测过的目录数（含根）
-	Truncated bool     `json:"truncated"` // 子目录超过上限，未全部探测/计数
-	Failed    []string `json:"failed"`    // 前 N 个不可写的目录绝对路径（含根，若根不可写）
-	At        string   `json:"at"`        // 探测完成时间
+	Dir      string            `json:"dir"`       // 音乐根的绝对路径
+	Readable bool              `json:"readable"`  // 能否列出目录内容（扫描需要）
+	Writable bool              `json:"writable"`  // 根目录能否建/删临时文件
+	SubTotal int               `json:"sub_total"` // 发现的子目录数（不含根）
+	Checked  int               `json:"checked"`   // 实际检查过的目录数（含根）
+	Failed   []DirProbeFailure `json:"failed"`    // 不可读/不可写的目录
+	// FailedTotal 是该根真实的失败目录总数。接口只返回前 N 条时，
+	// 前端仍能显示「共 N 个」，完整清单走 /api/dirprobe/failed 下载。
+	FailedTotal     int    `json:"failed_total"`
+	FailedTruncated bool   `json:"failed_truncated,omitempty"`
+	At              string `json:"at"` // 体检完成时间
 }
 
 var (
 	dirProbeMu      sync.Mutex
 	dirProbeResults []DirProbe
+	dirProbeAt      time.Time
 	dirProbeBusy    sync.Mutex
 	dirProbeRunning atomic.Bool
-	dirProbeAt      time.Time
-	// dirProbeDirty 表示「配置变化过，但自动重探被 guard 推迟还没跑」。
-	// 任务槽位释放时由 MaybeRetryDirProbe 补跑，避免提示了探测却永远没发生。
-	dirProbeDirty atomic.Bool
+	dirProbeCancel  atomic.Bool
+	dirProbeChecked atomic.Int64
+	// dirProbeStartMu 串行化「启动体检 / 取消体检 / 作废旧结果」的状态切换，
+	// 避免保存配置与用户点「全库体检」几乎同时发生时互相覆盖。
+	dirProbeStartMu sync.Mutex
 )
 
-// AutoProbeEnabled 控制自动重探（保存配置触发的那轮）是否生效。生产入口
-// main.go 置位；测试不置位——测试用 t.TempDir 做 music_dirs 再调 SaveConfig，
-// 后台探测 goroutine 会往里建临时文件，与 TempDir 清理 RemoveAll 打架
-// （Linux/CI 偶发 "directory is not empty"）。手动 /api/dirprobe/refresh 不受此开关影响。
-var AutoProbeEnabled atomic.Bool
-
-// AutoProbeGuard 由上层（main.go）注入：返回 false 表示现在不适合探测
-// （如扫描 / 修复任务正在写音乐目录，避免叠加 IO / 撞目录）。nil 表示不设限。
-var AutoProbeGuard func() bool
-
-// probeDirWritable 在 dir 里建一个临时文件再删掉，报告该目录是否可写。
-func probeDirWritable(dir string) bool {
+// CheckDirAccess 单点检查目录能否读取（扫描需要）或写入（整理/写标签需要）。
+// needWrite 会建一个临时文件再删除；只应在任务启动、保存新增目录、手动体检时调用。
+func CheckDirAccess(dir string, needWrite bool) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return fmt.Errorf("目录为空")
+	}
+	st, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return fmt.Errorf("路径不是目录")
+	}
+	// 只验证「能不能列出内容」：不能把整个目录条目表读进内存。
+	// 大单根库（几万个专辑目录）用 os.ReadDir 会在扫描启动瞬间分配一整份切片。
+	d, err := os.Open(dir) // #nosec G304 -- dir 来自配置的音乐根，只做一次只读列举
+	if err != nil {
+		return err
+	}
+	_, rerr := d.Readdirnames(1)
+	_ = d.Close()
+	if rerr != nil && !errors.Is(rerr, io.EOF) {
+		return rerr
+	}
+	if !needWrite {
+		return nil
+	}
 	f, err := os.CreateTemp(dir, dirProbeFilePrefix+"*")
 	if err != nil {
-		return false
+		return err
 	}
 	name := f.Name()
 	_ = f.Close() // 只读探测句柄，关闭失败不影响探测结果
-	// 删除失败只留日志级痕迹：前缀固定，sweepStaleTxFiles 类清理可识别。
+	// 删除失败只留日志级痕迹：前缀固定，便于人工/启动清理识别。
 	if err := os.Remove(name); err != nil {
 		Logf("WARN", "写权限探测临时文件删除失败（可手工清理）: "+name+" "+err.Error())
 	}
-	return true
+	return nil
 }
 
-// probeOneRoot 探测一个音乐根：根 + 前 dirProbeMaxDirs-1 个子目录。
-func probeOneRoot(root string, excludes map[string]bool) DirProbe {
+// isPermissionText 兜底识别不带 errno 的权限错误：标签库/歌词库有时只返回
+// errors.New("permission denied")，没有 *os.PathError，无法用 errors.Is 判断。
+// 不识别的话，用户只能看到裸的 permission denied，拿不到目录和授权位置。
+func isPermissionText(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, s := range []string{"permission denied", "access is denied", "operation not permitted"} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// DescribeFSAccessError 把底层 errno 翻译成管理员能直接照做的中文提示。
+// EROFS（存储池只读）与 EACCES/EPERM（ACL 没授权）修法不同，必须分开说。
+func DescribeFSAccessError(err error, dir string, needWrite bool) string {
+	if err == nil {
+		return ""
+	}
+	action := "读取"
+	if needWrite {
+		action = "写入"
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "目录不存在：" + dir + "（存储池未挂载或路径填错）"
+	case isReadOnlyFS(err):
+		return dir + " 所在存储池当前为只读挂载（EROFS），应用无法" + action +
+			"；请检查飞牛存储池状态（是否降级/写保护）后重试"
+	case errors.Is(err, fs.ErrPermission) || isPermissionText(err):
+		return "应用账号无权" + action + " " + dir +
+			"。请到飞牛「设置 → 应用 → 乐库医生 → 访问权限」授权该目录后重试"
+	default:
+		return "无法" + action + " " + dir + "：" + err.Error()
+	}
+}
+
+// dirWriteError 让 WrapDirWriteError 幂等：底层（如 store.AtomicWrite）已经
+// 包过一层授权提示时，任务层再包不会叠出两段完全相同的文案。
+type dirWriteError struct {
+	msg string
+	err error
+}
+
+func (e *dirWriteError) Error() string { return e.msg + ": " + e.err.Error() }
+func (e *dirWriteError) Unwrap() error { return e.err }
+
+// WrapDirWriteError 给写盘错误补上「哪个目录、哪种权限、怎么修」的上下文；
+// 与权限无关的错误原样返回。保留 %w，调用方仍可用 errors.Is 判断根因。
+// path 是文件路径，提示里用它的父目录。
+func WrapDirWriteError(err error, path string) error {
+	return WrapDirWriteErrorDir(err, filepath.Dir(path))
+}
+
+// WrapDirWriteErrorDir 与 WrapDirWriteError 相同，但 dir 本身就是出错的目录。
+// 目录场景（MkdirAll、目录 rename、sidecar 复制）必须用它，否则提示会指到
+// 上一级目录，用户按提示授权也修不好。
+func WrapDirWriteErrorDir(err error, dir string) error {
+	if err == nil {
+		return nil
+	}
+	var already *dirWriteError
+	if errors.As(err, &already) {
+		return err
+	}
+	if !errors.Is(err, fs.ErrPermission) && !isReadOnlyFS(err) && !isPermissionText(err) {
+		return err
+	}
+	return &dirWriteError{msg: DescribeFSAccessError(err, dir, true), err: err}
+}
+
+// CheckMusicRoots 在任务启动时检查一组根目录，把所有失败原因合并成一条提示。
+// needWrite=false 用于扫描（只需要读），true 用于整理/写标签。
+func CheckMusicRoots(dirs []string, needWrite bool) error {
+	var msgs []string
+	for _, d := range dirs {
+		if strings.TrimSpace(d) == "" {
+			continue
+		}
+		if err := CheckDirAccess(d, needWrite); err != nil {
+			msgs = append(msgs, DescribeFSAccessError(err, d, needWrite))
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s", strings.Join(msgs, "；"))
+}
+
+// probeOneRootFull 完整体检一个音乐根：根 + 全部子目录，不设数量上限。
+func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 	p := DirProbe{Dir: root}
-	// 可读性：能列出目录内容（扫描的最基本前提）。ReadDir 失败后面也无从谈起。
-	if _, err := os.ReadDir(root); err != nil {
-		p.Failed = append(p.Failed, root)
+	if err := CheckDirAccess(root, false); err != nil {
+		p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: DescribeFSAccessError(err, root, false)})
 		p.At = time.Now().Format("2006-01-02 15:04:05")
 		return p
 	}
 	p.Readable = true
-	p.Writable = probeDirWritable(root)
-	p.Checked = 1
-	if !p.Writable {
-		p.Failed = append(p.Failed, root)
+	dirProbeChecked.Add(1)
+	if err := CheckDirAccess(root, true); err != nil {
+		p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: DescribeFSAccessError(err, root, true)})
+	} else {
+		p.Writable = true
 	}
+	p.Checked = 1
+
 	// WalkDir 保证字典序，失败列表稳定可复现。排除判定与扫描/watch 同口径：
-	// exclude_dirs 存的是目录名（basename），且跳过隐藏目录——否则 @eaDir、
-	// #recycle、.git 这类目录会被逐个 CreateTemp 探测，只读系统目录还会被
-	// 误报成「不可写」。命中排除/隐藏即 SkipDir，整棵子树不再下钻。
+	// exclude_dirs 存目录名（basename），且跳过隐藏目录——否则 @eaDir、#recycle、
+	// .git 这类目录会被逐个探测，只读系统目录还会被误报成「不可写」。
 	var children []string
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if dirProbeCancel.Load() {
+			return fs.SkipAll
+		}
 		if err != nil {
-			// 子目录不可读本身就是要报的问题：静默跳过会让自检全绿，
+			// 子目录不可读本身就是要报的问题：静默跳过会让体检全绿，
 			// 而扫描/写歌词仍在该目录失败。计入 Failed 并跳过整棵子树。
 			if d == nil || d.IsDir() {
-				if len(p.Failed) < dirProbeMaxFailList {
-					p.Failed = append(p.Failed, path)
-				}
+				p.Failed = append(p.Failed, DirProbeFailure{Dir: path, Reason: DescribeFSAccessError(err, path, false)})
 				return fs.SkipDir
 			}
 			return nil
@@ -122,45 +239,47 @@ func probeOneRoot(root string, excludes map[string]bool) DirProbe {
 		if strings.HasPrefix(d.Name(), ".") || excludes[d.Name()] {
 			return fs.SkipDir
 		}
-		if len(children) >= dirProbeMaxDirs-1 {
-			return fs.SkipAll
-		}
 		children = append(children, path)
 		p.SubTotal++
 		return nil
 	})
-	if len(children) >= dirProbeMaxDirs-1 {
-		p.Truncated = true
-	}
 	for _, path := range children {
-		if probeDirWritable(path) {
-			continue
+		if dirProbeCancel.Load() {
+			break
 		}
-		if len(p.Failed) < dirProbeMaxFailList {
-			p.Failed = append(p.Failed, path)
+		// 计数放在真正 CheckDirAccess 之后：录取目录时先加会让取消/中途失败
+		// 时前端「已探测 N 个」大于实际检查数，看起来像体检漏跑。
+		err := CheckDirAccess(path, true)
+		p.Checked++
+		dirProbeChecked.Add(1)
+		if err != nil {
+			p.Failed = append(p.Failed, DirProbeFailure{Dir: path, Reason: DescribeFSAccessError(err, path, true)})
 		}
 	}
-	p.Checked += len(children)
 	p.At = time.Now().Format("2006-01-02 15:04:05")
 	return p
 }
 
-// runDirProbes 同步探测所有音乐根。调用方负责放到 goroutine 里。
-func runDirProbes(cfg Obj) {
+// runFullDirProbe 同步体检所有音乐根。调用方负责放到 goroutine 里。
+func runFullDirProbe(cfg Obj) {
 	dirs := MusicDirs(cfg)
-	if len(dirs) == 0 {
-		dirProbeMu.Lock()
-		dirProbeResults = nil
-		dirProbeAt = time.Now()
-		dirProbeMu.Unlock()
-		return
-	}
 	excludes := ExcludeDirs(cfg)
 	out := make([]DirProbe, 0, len(dirs))
 	for _, d := range dirs {
-		out = append(out, probeOneRoot(d, excludes))
+		if dirProbeCancel.Load() {
+			break
+		}
+		out = append(out, probeOneRootFull(d, excludes))
 	}
+	// 取消检查和结果写入必须在同一把锁里完成：配置变更会先置取消标记，
+	// 再等这把锁清空结果。这样旧体检要么先写完再被清空，要么直接放弃，
+	// 不会在 MarkDirProbeStale 之后把旧目录结果重新写回来。
 	dirProbeMu.Lock()
+	if dirProbeCancel.Load() {
+		dirProbeMu.Unlock()
+		Logf("WARN", "全库体检已取消，未写入本次结果")
+		return
+	}
 	dirProbeResults = out
 	dirProbeAt = time.Now()
 	dirProbeMu.Unlock()
@@ -168,110 +287,59 @@ func runDirProbes(cfg Obj) {
 	for _, p := range out {
 		total += p.Checked
 	}
-	Logf("INFO", "目录写权限自检完成，共探测 "+strconv.Itoa(total)+" 个目录")
+	Logf("INFO", "全库体检完成，共检查 "+strconv.Itoa(total)+" 个目录")
 }
 
-// ProbeMusicDirs 在后台探测音乐目录写权限（启动 / 配置变化 / 手动刷新共用）。
-// 已有一轮在跑时不重复起；DirProbeRunning 让调用方（API/前端）能区分
-// 「新起了一轮」和「已被拒绝（探测进行中）」。
-func probeMusicDirsSync() {
-	if !dirProbeBusy.TryLock() {
-		return
-	}
-	dirProbeRunning.Store(true)
-	defer func() {
-		dirProbeRunning.Store(false)
-		dirProbeBusy.Unlock()
-		retryDirProbeIfDirty()
-	}()
-	// 拿到锁就保证会完整跑一轮，此时清 dirty 才安全：若清完锁没抢到
-	// （TryLock 失败），这轮补探会被静默丢弃且再也不会发生。抢锁失败时
-	// dirty 保持置位，由下一个任务槽位释放继续补跑。期间若又有配置变化，
-	// SaveConfig 会重新置 dirty，探测结束后由 retryDirProbeIfDirty 补跑。
-	dirProbeDirty.Store(false)
-	runDirProbes(LoadConfig())
-}
-
-// ProbeMusicDirsOnce 手动刷新入口：原子地「抢锁 + 起后台探测」，抢到才算
-// started。返回 false 表示已有一轮在跑（本轮被拒绝），API 据此返回准确的
-// already_running，消除先查询后启动之间的 TOCTOU 窗口。
-func ProbeMusicDirsOnce() bool {
+// StartDirProbe 手动全库体检入口：原子地「抢锁 + 起后台体检」，抢到才算
+// started。返回 false 表示已有一轮在跑，API 据此返回准确的 already_running。
+func StartDirProbe() bool {
+	dirProbeStartMu.Lock()
+	defer dirProbeStartMu.Unlock()
 	if !dirProbeBusy.TryLock() {
 		return false
 	}
 	dirProbeRunning.Store(true)
+	dirProbeCancel.Store(false)
+	dirProbeChecked.Store(0)
 	go func() {
 		defer func() {
 			dirProbeRunning.Store(false)
 			dirProbeBusy.Unlock()
-			retryDirProbeIfDirty()
 		}()
-		// 手动刷新也是完整的一轮，同样清 dirty：否则配置变更触发的排队
-		// 状态在手动探测完成后会一直挂着（UI 永远显示「等任务结束补探」）。
-		dirProbeDirty.Store(false)
-		runDirProbes(LoadConfig())
+		runFullDirProbe(LoadConfig())
 	}()
 	return true
 }
 
-// retryDirProbeIfDirty 一轮探测完成后，若期间又有配置变化被记成 dirty，
-// 用最新配置再补一轮；guard 拒绝时留给 MaybeRetryDirProbe 在槽位释放时补。
-func retryDirProbeIfDirty() {
-	if !AutoProbeEnabled.Load() || !dirProbeDirty.Load() {
-		return
-	}
-	if AutoProbeGuard != nil && !AutoProbeGuard() {
-		return
-	}
-	go probeMusicDirsSync()
+// CancelDirProbe 请求中止正在进行的全库体检；未在运行时是空操作。
+func CancelDirProbe() {
+	dirProbeStartMu.Lock()
+	defer dirProbeStartMu.Unlock()
+	cancelDirProbeLocked()
 }
 
-// DirProbeRunning 报告当前是否有一轮探测正在进行。
+func cancelDirProbeLocked() {
+	dirProbeCancel.Store(true)
+}
+
+// DirProbeRunning 报告当前是否有一轮体检正在进行。
 func DirProbeRunning() bool {
 	return dirProbeRunning.Load()
 }
 
-// maybeReprobeMusicDirs 自动重探的统一入口：开关 + 上层安全判断都过了才起。
-// guard 拒绝（有扫描/修复等任务在写盘）时置 dirty 标志，等任务结束后由
-// MaybeRetryDirProbe 补跑——而不是悄悄丢掉这轮探测。
-func maybeReprobeMusicDirs() {
-	if !AutoProbeEnabled.Load() {
-		return
-	}
-	if AutoProbeGuard != nil && !AutoProbeGuard() {
-		dirProbeDirty.Store(true)
-		return
-	}
-	// 抢不到锁说明已有一轮在跑；置 dirty，让那轮结束后用新配置补跑，
-	// 不能静默丢失这次配置变化（此前直接 go probeMusicDirsSync() 失败就丢了）。
-	if !ProbeMusicDirsOnce() {
-		dirProbeDirty.Store(true)
-	}
+// DirProbeChecked 返回本轮体检已检查的目录数（用于进度显示）。
+func DirProbeChecked() int64 {
+	return dirProbeChecked.Load()
 }
 
-// MaybeRetryDirProbe 在任务槽位释放后调用：补跑被 guard 推迟的自动重探。
-// 不在这里提前清 dirty——清了再起 goroutine，若此刻恰有一轮探测在跑，
-// 新起的这轮会被 TryLock 拒绝，dirty 已清，这轮补探就永久丢了。
-// 真正的清理由 probeMusicDirsSync 拿到锁后完成。
-func MaybeRetryDirProbe() {
-	if !AutoProbeEnabled.Load() || !dirProbeDirty.Load() {
-		return
-	}
-	if AutoProbeGuard != nil && !AutoProbeGuard() {
-		return
-	}
-	go probeMusicDirsSync()
-}
-
-// DirProbeDirty 报告是否有「被推迟、还没补跑」的自动重探。
-func DirProbeDirty() bool {
-	return dirProbeDirty.Load()
-}
-
-// DirProbeResults 返回缓存的上次探测结果（克隆）；从未探测过时为空。
+// DirProbeResults 返回缓存的上次体检结果（克隆）；从未体检过时为空。
 func DirProbeResults() []DirProbe {
 	dirProbeMu.Lock()
 	defer dirProbeMu.Unlock()
+	return cloneDirProbeResultsLocked()
+}
+
+func cloneDirProbeResultsLocked() []DirProbe {
 	if dirProbeResults == nil {
 		return nil
 	}
@@ -279,35 +347,145 @@ func DirProbeResults() []DirProbe {
 	for i, p := range dirProbeResults {
 		// Failed 切片也要拷一份：浅拷贝会让调用方与缓存共享底层数组。
 		if len(p.Failed) > 0 {
-			p.Failed = append([]string(nil), p.Failed...)
+			p.Failed = append([]DirProbeFailure(nil), p.Failed...)
 		}
 		out[i] = p
 	}
 	return out
 }
 
-// DirProbeAt 返回上次探测完成时间；零值表示还没探测过。
+// DirProbeResultsCapped 返回深拷贝，并把每个根的 Failed 截断到 limit 条，
+// 同时保留真实总数（FailedTotal）和截断标记。整库只读时失败目录可能有几千个，
+// 全量塞进 /api/dirprobe 的 JSON 会明显变慢；完整清单由下载接口单独提供。
+// limit<=0 表示不截断。
+func DirProbeResultsCapped(limit int) []DirProbe {
+	dirProbeMu.Lock()
+	defer dirProbeMu.Unlock()
+	return capDirProbeResultsLocked(limit)
+}
+
+func capDirProbeResultsLocked(limit int) []DirProbe {
+	out := cloneDirProbeResultsLocked()
+	for i := range out {
+		out[i].FailedTotal = len(out[i].Failed)
+		if limit > 0 && len(out[i].Failed) > limit {
+			out[i].Failed = out[i].Failed[:limit]
+			out[i].FailedTruncated = true
+		}
+	}
+	return out
+}
+
+// DirProbeSnapshot 在同一把锁内取结果、完成时间和运行状态。分开调用时，
+// 体检完成或 MarkDirProbeStale 清理的瞬间会读到「旧结果 + 零时间」或
+// 「空结果 + 有时间」，前端会短暂显示「已体检但没有结果」或旧结果。
+func DirProbeSnapshot(limit int) ([]DirProbe, time.Time, bool) {
+	dirProbeMu.Lock()
+	defer dirProbeMu.Unlock()
+	return capDirProbeResultsLocked(limit), dirProbeAt, dirProbeRunning.Load()
+}
+
+// DirProbeAt 返回上次体检完成时间；零值表示还没体检过。
 func DirProbeAt() time.Time {
 	dirProbeMu.Lock()
 	defer dirProbeMu.Unlock()
 	return dirProbeAt
 }
 
-// musicDirsSignature 计算音乐目录 + 排除目录的稳定签名，用于判断配置是否变了。
-// 排除集合排序后拼接，同集合不同顺序签名一致。
-func musicDirsSignature(cfg Obj) string {
-	sig := ""
-	for _, d := range MusicDirs(cfg) {
-		sig += core.Str(d) + "\x00"
+// NewMusicDirs 返回本次配置里新增的音乐目录（旧配置没有的），
+// 供保存配置时只对新增目录做一次单点写检查。
+func NewMusicDirs(prev, cur Obj) []string {
+	old := map[string]bool{}
+	for _, d := range MusicDirs(prev) {
+		old[strings.TrimSpace(d)] = true
 	}
-	sig += "|excl:"
-	keys := make([]string, 0, 8)
-	for k := range ExcludeDirs(cfg) {
-		keys = append(keys, k)
+	var out []string
+	seen := map[string]bool{}
+	for _, d := range MusicDirs(cur) {
+		d = strings.TrimSpace(d)
+		if d == "" || old[d] || seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, d)
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		sig += k + "\x00"
+	return out
+}
+
+// MarkDirProbeStale 配置变更（music_dirs 或 exclude_dirs 变化）后调用，清空旧体检结果。
+// 同进程内用户改完目录配置，上一次体检的输入已经不匹配，继续显示会误导。
+// 不删目录内容，只清 dirProbeResults / dirProbeAt，让 UI 回到「未体检」状态。
+func MarkDirProbeStale() {
+	// 与 StartDirProbe 共用一把锁：保证「检查是否在跑 + 置取消」不会被
+	// 同时启动的体检绕过，避免旧一轮带着旧配置继续跑并回写结果。
+	dirProbeStartMu.Lock()
+	defer dirProbeStartMu.Unlock()
+	if DirProbeRunning() {
+		cancelDirProbeLocked()
 	}
-	return sig
+	dirProbeMu.Lock()
+	dirProbeResults = nil
+	dirProbeAt = time.Time{}
+	dirProbeMu.Unlock()
+	// 进度数字也归零：否则接口会返回「未体检 + checked=N」的自相矛盾状态。
+	dirProbeChecked.Store(0)
+}
+
+// SameDirProbeInputs 比较两次体检的输入是否等价：music_dirs + exclude_dirs。
+// 两者都做 TrimSpace、排序后比较——只重排不算变，只改排除目录必须算变。
+func SameDirProbeInputs(a, b Obj) bool {
+	return sameDirSet(MusicDirs(a), MusicDirs(b)) && sameDirMap(ExcludeDirs(a), ExcludeDirs(b))
+}
+
+func sameDirMap(a, b map[string]bool) bool {
+	na, nb := normalizeDirMap(a), normalizeDirMap(b)
+	if len(na) != len(nb) {
+		return false
+	}
+	for k := range na {
+		if !nb[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeDirMap(in map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(in))
+	for k, v := range in {
+		if k = strings.TrimSpace(k); k != "" && v {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+// SameMusicDirs 比较两个配置的 music_dirs 是否一致（忽略顺序、空项与首尾空格）。
+func SameMusicDirs(a, b Obj) bool {
+	return sameDirSet(MusicDirs(a), MusicDirs(b))
+}
+
+func sameDirSet(a, b []string) bool {
+	na, nb := normalizeDirList(a), normalizeDirList(b)
+	if len(na) != len(nb) {
+		return false
+	}
+	for i := range na {
+		if na[i] != nb[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeDirList(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, d := range in {
+		d = strings.TrimSpace(d)
+		if d != "" {
+			out = append(out, d)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

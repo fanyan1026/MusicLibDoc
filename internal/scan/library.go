@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
@@ -90,7 +91,15 @@ var (
 	// coverNoEmbedded 记录「这个文件确实没有内嵌封面」，避免没有封面的专辑
 	// 每次刷新页面都重新读一遍音频。键带 mtime，文件变了会再试。
 	coverNoEmbedded sync.Map
+	// coverReadFailed 记录「读音频失败」的短 TTL：临时权限/IO 错误不能永久
+	// 当成没有封面，但也不能每次视图构建都重新解析整首音频。60 秒后自动重试。
+	coverReadFailed sync.Map
 )
+
+const coverReadFailedTTL = 60 * time.Second
+
+// readAudioForCover 供测试模拟读音频失败/恢复；生产环境就是 media.ReadAudio。
+var readAudioForCover = media.ReadAudio
 
 func coverDirMod(dir string) int64 {
 	if st, err := os.Stat(dir); err == nil {
@@ -136,7 +145,17 @@ func CoverClear() {
 	coverMu.Lock()
 	coverCache = map[string]coverCacheEntry{}
 	coverMu.Unlock()
-	coverNoEmbedded = sync.Map{}
+	// sync.Map 不能整体赋值：扫描结束时 HTTP 视图构建可能正在 Load/Store，
+	// 整体替换既不是并发安全的，也可能丢掉并发写入的条目。
+	coverNoEmbedded.Range(func(k, _ interface{}) bool {
+		coverNoEmbedded.Delete(k)
+		return true
+	})
+	coverReadFailed.Range(func(k, _ interface{}) bool {
+		coverReadFailed.Delete(k)
+		return true
+	})
+	CoverExistsClear()
 }
 
 func hasAnyWord(name string, words []string) bool {
@@ -331,9 +350,13 @@ func albumStats(tracks []Obj) Obj {
 
 // CoverURL 返回专辑封面 URL。先搜目录独立文件，目录没有时兜底从音频文件内嵌封面读取。
 func CoverURL(albumID, dir string, top bool, tracks []Obj) string {
+	return coverURL(albumID, dir, top, tracks, nil)
+}
+
+func coverURL(albumID, dir string, top bool, tracks []Obj, refs *legacyCoverRefBatch) string {
 	cover := FindCover(dir, top)
 	if cover == "" {
-		cover = CoverFromEmbedded(tracks)
+		cover = coverFromEmbedded(tracks, refs)
 	}
 	if cover == "" {
 		if len(tracks) == 0 {
@@ -344,23 +367,31 @@ func CoverURL(albumID, dir string, top bool, tracks []Obj) string {
 		return "/api/cover?album=" + albumID + "&v=0"
 	}
 	mt := "0"
-	if st, err := os.Stat(cover); err == nil {
+	if h := CoverHashOfPath(cover); h != "" {
+		// 内容寻址封面：用内容哈希做版本号，换封面后 URL 必然变化，
+		// 不会被浏览器按 immutable 长缓存锁在旧图上。
+		mt = h
+	} else if st, err := os.Stat(cover); err == nil {
 		// 纳秒级版本号：同一秒内替换封面时浏览器不会继续拿旧的缓存图。
 		mt = strconv.FormatInt(st.ModTime().UnixNano(), 10)
 	}
 	return "/api/cover?album=" + albumID + "&v=" + mt
 }
 
-// coverFromEmbedded 从专辑曲目中取第一首有内嵌封面的 track，落地成临时 jpg 缓存并返回路径。
-// 只在目录里找不到任何封面文件时才调用。
+// CoverFromEmbedded 从专辑曲目中取第一首有内嵌封面的 track，落地成缓存并返回路径。
+// 单曲请求立即回写引用；buildLibrary 传入 batch，整份视图只批量写库一次。
 func CoverFromEmbedded(tracks []Obj) string {
+	return coverFromEmbedded(tracks, nil)
+}
+
+func coverFromEmbedded(tracks []Obj, refs *legacyCoverRefBatch) string {
 	if len(tracks) == 0 {
 		return ""
 	}
 	for _, t := range tracks {
 		// 新格式：cover_embedded_path = 落地文件路径（string）
 		if p := core.Str(t["cover_embedded_path"]); p != "" {
-			if _, err := os.Stat(p); err == nil {
+			if st, err := os.Stat(p); err == nil && st.Size() > 0 {
 				return p
 			}
 		}
@@ -385,17 +416,133 @@ func CoverFromEmbedded(tracks []Obj) string {
 			}
 		}
 		if len(data) == 0 || len(data) > 200*1024 {
+			// 旧库内存兜底仍用 200KB 上限：这里要把整张图读进内存，阈值不能
+			// 直接按新扫描路径的 1MiB 改，否则旧库首屏可能一次解压上千张大图。
 			continue
 		}
-		path := embeddedCoverPath(core.Str(t["path"]), data)
-		if _, err := os.Stat(path); err == nil {
-			return path
+		path := embeddedCoverPath(data)
+		if st, err := os.Stat(path); err == nil && st.Size() > 0 {
+			// 文件已存在也必须补写曲库引用：否则 GC 看不到这条引用，
+			// 会反复把它当无引用删掉，下次视图又重建，形成无效写盘。
+			if refs.save(t, path) {
+				return path
+			}
+			continue
 		}
-		if err := os.WriteFile(path, data, 0o600); err == nil {
-			return path
+		if err := media.WriteCoverFileAtomic(path, data); err == nil {
+			if refs.save(t, path) {
+				return path
+			}
 		}
 	}
 	return ""
+}
+
+// legacyCoverRefBatch 收集视图构建期间的旧库封面引用。每个文件从选中起
+// 保持 pin，整份视图完成后一次 UpdateTracks，避免「专辑数 × 全库深拷贝」。
+type legacyCoverRefBatch struct {
+	refs map[string]string
+	pins []func()
+}
+
+func newLegacyCoverRefBatch() *legacyCoverRefBatch {
+	return &legacyCoverRefBatch{refs: map[string]string{}}
+}
+
+func (b *legacyCoverRefBatch) save(t Obj, path string) bool {
+	if b == nil {
+		return legacyCoverRef(t, path)
+	}
+	id := core.Str(t["id"])
+	if id == "" {
+		return false
+	}
+	if _, exists := b.refs[id]; exists {
+		return true
+	}
+	unpin := media.PinCoverPath(path)
+	if unpin == nil {
+		return false
+	}
+	b.refs[id] = path
+	b.pins = append(b.pins, unpin)
+	return true
+}
+
+func (b *legacyCoverRefBatch) flush() {
+	if b == nil || len(b.refs) == 0 {
+		return
+	}
+	err := store.UpdateTracks(func(tracks Obj) {
+		for id, path := range b.refs {
+			rec, _ := tracks[id].(Obj)
+			if rec == nil {
+				continue
+			}
+			if !coverRefWritable(rec, path) {
+				continue
+			}
+			next := core.CopyObj(rec)
+			next["cover_embedded_path"] = path
+			next["cover_hash"] = CoverHashOfPath(path)
+			tracks[id] = next
+		}
+	})
+	if err != nil {
+		store.Logf("WARN", "批量回写旧库封面引用失败："+err.Error())
+	}
+}
+
+// coverRefWritable 判断这条记录现在还能不能补写内嵌封面引用。视图构建到批量
+// 写库之间用户可能刚手工换过封面：当前记录已经有别的路径/哈希时必须让用户
+// 的选择优先，不能再把旧缓存路径覆盖回去。
+func coverRefWritable(rec Obj, path string) bool {
+	hash := CoverHashOfPath(path)
+	if cur := core.Str(rec["cover_hash"]); cur != "" && cur != hash {
+		return false
+	}
+	if cur := core.Str(rec["cover_embedded_path"]); cur != "" && cur != path {
+		return false
+	}
+	return true
+}
+
+func (b *legacyCoverRefBatch) release() {
+	if b == nil {
+		return
+	}
+	for _, unpin := range b.pins {
+		unpin()
+	}
+	b.pins = nil
+}
+
+// legacyCoverRef 单曲请求立即回写引用，并在写库完成前 pin 住文件。
+func legacyCoverRef(t Obj, path string) bool {
+	unpin := media.PinCoverPath(path)
+	if unpin == nil {
+		return false
+	}
+	defer unpin()
+	id := core.Str(t["id"])
+	if id == "" {
+		return false
+	}
+	found := false
+	err := store.UpdateTracks(func(tracks Obj) {
+		if rec, ok := tracks[id].(Obj); ok {
+			found = true
+			// 用户在这期间手工改过封面时保留用户的选择，不回退成旧缓存路径。
+			if !coverRefWritable(rec, path) {
+				return
+			}
+			next := core.CopyObj(rec)
+			next["cover_embedded_path"] = path
+			next["cover_hash"] = CoverHashOfPath(path)
+			tracks[id] = next
+		}
+	})
+	return err == nil && found
 }
 
 // ensureEmbeddedCoverFromAudio 在曲库里没有内嵌封面路径时，直接从音频文件读一次。
@@ -407,29 +554,49 @@ var embeddedCoverMemo sync.Map
 
 // ensureEmbeddedCoverFromAudio 在曲库里没有内嵌封面路径时，直接从音频文件读一次。
 // 老版本扫描遇到大封面会丢掉 cover_embedded_path，修好代码后不必全库重扫也能显示。
+// 只有「读音频成功且确实没有封面」才写负缓存：临时权限/IO 错误如果也被记成
+// 「没有封面」，权限恢复后只要 mtime 没变就永远不会重试，封面一直不出现。
 func ensureEmbeddedCoverFromAudio(t Obj) (cover string) {
 	audioPath := core.Str(t["path"])
 	if audioPath == "" {
 		return ""
 	}
-	statKey := ""
+	// statKey 默认用一个不依赖 mtime 的稳定键：父目录权限/ACL 导致 stat 失败时，
+	// 仍然要能记「读音频失败」的 60 秒 TTL，否则整库不可读时每次视图构建都会重试。
+	statKey := audioPath + "\x00stat"
 	if st, err := os.Stat(audioPath); err == nil {
 		statKey = audioPath + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
-		if v, ok := embeddedCoverMemo.Load(statKey); ok {
-			return v.(string)
-		}
-		if _, done := coverNoEmbedded.Load(statKey); done {
+	}
+	if v, ok := embeddedCoverMemo.Load(statKey); ok {
+		memoPath := v.(string)
+		if memoPath == "" {
 			return ""
 		}
-		defer func() {
-			embeddedCoverMemo.Store(statKey, cover)
-			if cover == "" {
-				coverNoEmbedded.Store(statKey, struct{}{})
-			}
-		}()
+		// memo 只证明上次落盘成功；GC 可能已把文件删掉。
+		// 命中后仍确认一次，不存在就丢弃 memo 并重新读音频、重建缓存。
+		if st, err := os.Stat(memoPath); err == nil && st.Size() > 0 {
+			return memoPath
+		}
+		embeddedCoverMemo.Delete(statKey)
 	}
-	info, err := media.ReadAudio(audioPath)
-	if err != nil || info == nil || len(info.Cover) == 0 {
+	if _, done := coverNoEmbedded.Load(statKey); done {
+		return ""
+	}
+	if v, ok := coverReadFailed.Load(statKey); ok {
+		if time.Since(time.Unix(0, v.(int64))) < coverReadFailedTTL {
+			return ""
+		}
+		coverReadFailed.Delete(statKey)
+	}
+	info, err := readAudioForCover(audioPath)
+	if err != nil || info == nil {
+		// 读取失败（权限/IO/临时占用）：不写「没有封面」负缓存，但记 60 秒 TTL，
+		// 避免整库无权限时每次视图构建都重复解析音频。
+		coverReadFailed.Store(statKey, time.Now().UnixNano())
+		return ""
+	}
+	if len(info.Cover) == 0 {
+		coverNoEmbedded.Store(statKey, struct{}{})
 		return ""
 	}
 	coverPath, payload := PickEmbeddedCover(audioPath, info.Cover)
@@ -437,25 +604,70 @@ func ensureEmbeddedCoverFromAudio(t Obj) (cover string) {
 		return ""
 	}
 	if len(payload) > 0 {
-		if err := os.MkdirAll(filepath.Dir(coverPath), 0o750); err != nil {
-			return ""
-		}
-		if err := os.WriteFile(coverPath, payload, 0o600); err != nil {
+		if err := media.WriteCoverFileAtomic(coverPath, payload); err != nil {
+			// 落盘失败同样不缓存：存储恢复后应能重新生成，而不是一直 404。
 			return ""
 		}
 	}
-	if _, err := os.Stat(coverPath); err != nil {
+	if st, err := os.Stat(coverPath); err != nil || st.Size() == 0 {
 		return ""
 	}
-	// 回写路径，后续请求/重建曲库不再重复读音频。
-	if id := core.Str(t["id"]); id != "" {
-		_ = store.DbWrite(func(db Obj) {
-			if rec, ok := store.DbTracks(db)[id].(Obj); ok {
-				rec["cover_embedded_path"] = coverPath
-			}
-		})
+	id := core.Str(t["id"])
+	if id == "" {
+		// 没有 id 无法把路径写进曲库，返回它会被 GC 当成无引用缓存删掉。
+		if statKey != "" {
+			embeddedCoverMemo.Delete(statKey)
+		}
+		return ""
 	}
+	// 回写路径与内容哈希，后续请求/重建曲库不再重复读音频，GC 也能据此保留引用。
+	// 回写完成前钉住文件：写库是异步的，force GC 可能在这个窗口把旧缓存删掉。
+	unpin := media.PinCoverPath(coverPath)
+	if unpin == nil {
+		// 文件在写缓存与回写之间被删掉了（例如并发 GC）：本次不要返回失效路径。
+		if statKey != "" {
+			embeddedCoverMemo.Delete(statKey)
+		}
+		return ""
+	}
+	found := false
+	err = store.UpdateTracks(func(tracks Obj) {
+		if rec, ok := tracks[id].(Obj); ok {
+			// 用户可能正在 /api/cover 换封面：当前引用与本次缓存路径不同就放弃
+			// 回写，否则会把刚选的封面覆盖回旧内嵌图（和批量回写同一道防线）。
+			if !coverRefWritable(rec, coverPath) {
+				return
+			}
+			found = true
+			next := core.CopyObj(rec)
+			next["cover_embedded_path"] = coverPath
+			next["cover_hash"] = CoverHashOfPath(coverPath)
+			tracks[id] = next
+		}
+	})
+	unpin()
+	if err != nil || !found {
+		// 曲库里找不到这条记录时不能把路径交出去：GC 看不到引用会删掉它。
+		if statKey != "" {
+			embeddedCoverMemo.Delete(statKey)
+		}
+		return ""
+	}
+	// memo 只能在曲库引用提交成功后发布，否则并发请求会拿到 GC 看不见
+	// 引用的路径，文件被回收后形成 404。
+	embeddedCoverMemo.Store(statKey, coverPath)
 	return coverPath
+}
+
+// isSingleAlbum 与 buildLibrary 共用同一套单曲判定：除了原始 is_single 标记，
+// 只有一首曲目且没有 album_artist_tag 时也按单曲处理。必须让封面定位
+// （AlbumCoverLocator）和曲库视图构建走同一口径，否则缺标记的旧库单曲会被
+// 当成合集，FindCover(top=true) 会把歌手照/截图当成封面。
+func isSingleAlbum(first Obj, trackCount int) bool {
+	if v, _ := first["is_single"].(bool); v {
+		return true
+	}
+	return trackCount == 1 && strings.TrimSpace(core.Str(first["album_artist_tag"])) == ""
 }
 
 // AlbumCoverLocator 只从曲库 tracks 里取 album_id → {album_dir, single}，
@@ -465,20 +677,30 @@ func AlbumCoverLocator(albumID string) (dir string, single bool, ok bool) {
 	if albumID == "" {
 		return "", false, false
 	}
-	ver := store.DataVersion()
 	albumLocMu.Lock()
+	defer albumLocMu.Unlock()
+	ver := store.DataVersion()
 	if albumLocIdx != nil && albumLocVer == ver {
 		if v, has := albumLocIdx[albumID]; has {
-			albumLocMu.Unlock()
 			return v.dir, v.single, true
 		}
-		albumLocMu.Unlock()
 		return "", false, false
 	}
-	albumLocMu.Unlock()
 	idx := map[string]albumLoc{}
-	store.DbRead(func(db Obj) {
-		for _, raw := range store.DbTracks(db) {
+	// 先统计每首曲目的出现次数，并保留首个曲目：单曲兜底判定需要「这张专辑
+	// 只有一首歌」，不能只看首个曲目的 is_single（buildLibrary 也是先有 ts
+	// 全部再算 single）。重建也持同一把锁，避免缓存失效时并发全表扫描。
+	//
+	// 代表曲目必须固定：buildLibrary 的 ts[0] 来自按曲目键排序的 TrackList，
+	// 而 map 遍历顺序每次随机；同一专辑内 is_single / album_artist_tag /
+	// album_dir 不一致时，随机挑代表会让 single、dir 在两次重建之间翻转，
+	// 封面接口就会时而放行文件夹里任意图（歌手照/碟面），时而只认内嵌图。
+	// 这里取「曲目键最小」的那首，和视图口径完全一致。
+	counts := map[string]int{}
+	firsts := map[string]Obj{}
+	firstKeys := map[string]string{}
+	coverIndexDBRead(func(db Obj) {
+		for key, raw := range store.DbTracks(db) {
 			t, isObj := raw.(Obj)
 			if !isObj {
 				continue
@@ -487,17 +709,25 @@ func AlbumCoverLocator(albumID string) (dir string, single bool, ok bool) {
 			if aid == "" {
 				continue
 			}
-			if _, has := idx[aid]; has {
+			counts[aid]++
+			if prev, has := firstKeys[aid]; has && prev < key {
 				continue
 			}
-			single, _ := t["is_single"].(bool)
-			idx[aid] = albumLoc{dir: core.Str(t["album_dir"]), single: single}
+			firstKeys[aid] = key
+			firsts[aid] = t
 		}
 	})
-	albumLocMu.Lock()
-	albumLocIdx = idx
-	albumLocVer = ver
-	albumLocMu.Unlock()
+	for aid, first := range firsts {
+		idx[aid] = albumLoc{
+			dir:    core.Str(first["album_dir"]),
+			single: isSingleAlbum(first, counts[aid]),
+		}
+	}
+	// 版本在构建期间改变时，不把旧快照发布成新版本缓存。
+	if store.DataVersion() == ver {
+		albumLocIdx = idx
+		albumLocVer = ver
+	}
 	if v, has := idx[albumID]; has {
 		return v.dir, v.single, true
 	}
@@ -505,14 +735,22 @@ func AlbumCoverLocator(albumID string) (dir string, single bool, ok bool) {
 }
 
 // CoverEmbeddedForAlbumID 按 album_id 直接从曲库取内嵌封面，不依赖视图对象。
+// 按曲目键排序后再收集：coverEmbeddedForTracks 取「第一首有封面」的曲目，
+// map 遍历顺序随机会让同一专辑在不同重建之间换图。
 func CoverEmbeddedForAlbumID(albumID string) string {
 	if albumID == "" {
 		return ""
 	}
 	var full []Obj
 	store.DbRead(func(db Obj) {
-		for _, raw := range store.DbTracks(db) {
-			t, isObj := raw.(Obj)
+		tracks := store.DbTracks(db)
+		keys := make([]string, 0, len(tracks))
+		for key := range tracks {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			t, isObj := tracks[key].(Obj)
 			if !isObj || core.Str(t["album_id"]) != albumID {
 				continue
 			}
@@ -555,7 +793,7 @@ func CoverEmbeddedForAlbum(al Obj) string {
 }
 
 // coverEmbeddedForTracks 先查库里的 cover_embedded_path，缺失时按需读音频；
-// 读到的结果一次性回写，不逐首 DbWrite。
+// 回写由 ensureEmbeddedCoverFromAudio 自己完成（带 pin），这里不再重复写库。
 func coverEmbeddedForTracks(fullTracks []Obj) string {
 	if len(fullTracks) == 0 {
 		return ""
@@ -563,22 +801,8 @@ func coverEmbeddedForTracks(fullTracks []Obj) string {
 	if cover := CoverFromEmbedded(fullTracks); cover != "" {
 		return cover
 	}
-	pending := map[string]string{}
 	for _, t := range fullTracks {
 		if cover := ensureEmbeddedCoverFromAudio(t); cover != "" {
-			if id := core.Str(t["id"]); id != "" {
-				pending[id] = cover
-			}
-			if len(pending) > 0 {
-				_ = store.DbWrite(func(db Obj) {
-					tracks := store.DbTracks(db)
-					for id, path := range pending {
-						if rec, ok := tracks[id].(Obj); ok {
-							rec["cover_embedded_path"] = path
-						}
-					}
-				})
-			}
 			return cover
 		}
 	}
@@ -673,6 +897,8 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]Obj, albumMeta O
 }
 
 func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
+	coverRefs := newLegacyCoverRefBatch()
+	defer coverRefs.release()
 	if albumMeta == nil {
 		albumMeta = Obj{}
 	}
@@ -740,10 +966,7 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 		if core.Str(meta["artist"]) != "" {
 			artistName = core.Str(meta["artist"])
 		}
-		single, _ := first["is_single"].(bool)
-		if !single && len(ts) == 1 && strings.TrimSpace(core.Str(first["album_artist_tag"])) == "" {
-			single = true
-		}
+		single := isSingleAlbum(first, len(ts))
 		alb := Obj{
 			"id": albumID, "artist": artistName, "artist_id": artistID,
 			"artist_kind": kind, "dir": dir, "tracks": []interface{}{},
@@ -929,7 +1152,7 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 		a["tracks"] = views
 		a["stats"] = albumStats(tr)
 		single, _ := a["single"].(bool)
-		a["cover"] = CoverURL(albumID, core.Str(a["dir"]), !single, tr)
+		a["cover"] = coverURL(albumID, core.Str(a["dir"]), !single, tr, coverRefs)
 		ids := make([]interface{}, 0, len(tr))
 		for _, x := range tr {
 			ids = append(ids, core.Str(x["id"]))
@@ -990,5 +1213,8 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 	for _, p := range orph {
 		orphView = append(orphView, Obj{"path": p, "name": filepath.Base(p)})
 	}
+	// 整份视图共享一次曲库版本递增，AlbumCoverLocator/Hash 也不会再按专辑
+	// 数量反复失效重建；pin 由上面的 defer 在写库结束后统一释放。
+	coverRefs.flush()
 	return Obj{"artists": artists, "albums": albums, "orphans": orphView, "orphan_count": len(orphans)}
 }
