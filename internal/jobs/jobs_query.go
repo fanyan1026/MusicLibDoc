@@ -192,7 +192,7 @@ func TrackLrcPathOK(rec core.Obj) bool {
 	return true
 }
 
-// keepOldCoverOnFlushFailure 处理「复检封面落盘失败」。不能简单删掉字段：
+// keepOldCoverOnFlushFailure 处理「复检封面读取/落盘失败」。不能简单删掉字段：
 // MergeTrackSave 会把「base 有、next 没有」当成任务主动删除，连曲库里原本有效的
 // 封面一起抹掉。旧封面仍在磁盘上时把字段还原成旧值，合并会保留曲库当前封面，
 // 用户看到的是一张可能不够新的图，而不是 404。
@@ -200,7 +200,7 @@ func TrackLrcPathOK(rec core.Obj) bool {
 func keepOldCoverOnFlushFailure(fresh, rec core.Obj) {
 	old := core.Str(rec["cover_embedded_path"])
 	if old != "" {
-		if st, err := os.Stat(old); err == nil && st.Size() > 0 {
+		if st, err := os.Stat(old); err == nil && st.Size() > 0 && st.Mode().IsRegular() {
 			fresh["cover_embedded_path"] = old
 			if oh, ok := rec["cover_hash"]; ok {
 				fresh["cover_hash"] = oh
@@ -218,11 +218,17 @@ func keepOldCoverOnFlushFailure(fresh, rec core.Obj) {
 // 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
 func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 	fresh := scan.InspectTrack(core.Str(rec["path"]), lrcPath, cfg)
-	// InspectTrack 的单曲路径只把新内嵌封面放进全局暂存，真正落盘要显式 flush；
-	// 生产上只有扫描任务会调用 ScanResult.FlushEmbeddedCovers，单曲复检这条路
-	// 不 flush 就会把「还没写出来的缓存路径」交给 SaveTrackBatch，接口随后 404。
-	// 只落盘这一条记录的封面：整表 flush 会把并发请求的暂存一起消耗掉。
-	if cp := core.Str(fresh["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
+	audioReadFailed := scan.AudioReadFailed(fresh)
+	scan.ClearAudioReadError(fresh)
+	// 读音频失败时 InspectTrack 会返回空封面字段，这并不代表文件里的内嵌封面
+	// 被删掉了。此时必须沿用旧封面，否则 MergeTrackSave 会把封面当成主动删除。
+	if audioReadFailed {
+		keepOldCoverOnFlushFailure(fresh, rec)
+	} else if cp := core.Str(fresh["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
+		// InspectTrack 的单曲路径只把新内嵌封面放进全局暂存，真正落盘要显式 flush；
+		// 生产上只有扫描任务会调用 ScanResult.FlushEmbeddedCovers，单曲复检这条路
+		// 不 flush 就会把「还没写出来的缓存路径」交给 SaveTrackBatch，接口随后 404。
+		// 只落盘这一条记录的封面：整表 flush 会把并发请求的暂存一起消耗掉。
 		keepOldCoverOnFlushFailure(fresh, rec)
 	}
 	for _, k := range []string{"album_id", "artist_id", "album_artist", "album_artist_kind",

@@ -56,7 +56,10 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 	}
 	if verr := verify(path); verr != nil {
 		if stage == "" {
-			return fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原）：%w", verr)
+			// 新建文件没有留底可还原。校验失败时文件已经写出来了，不能把
+			// 可能内容不对的半成品留在曲库目录里给下一次扫描当正式歌词。
+			_ = os.Remove(path)
+			return fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原；已删除新建文件）：%w", verr)
 		}
 		if rerr := restoreFile(stage, path); rerr != nil {
 			return fmt.Errorf("写入后校验失败：%v；自动还原失败（原内容保留在 %s）：%v", verr, stage, rerr)

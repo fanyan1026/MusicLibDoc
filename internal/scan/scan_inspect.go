@@ -468,6 +468,20 @@ func InspectTrack(path, lrcPath string, cfg Obj) Obj {
 	return inspectTrackWithCovers(path, lrcPath, cfg, nil)
 }
 
+// audioReadErrorKey 是 InspectTrack 的内部状态，不写曲库。RecheckTrack 需要知道
+// 「这条记录是读音频失败后的兜底记录」才能避免把旧封面当成主动删除。
+const audioReadErrorKey = "_audio_read_error"
+
+// AudioReadFailed 判断本次 InspectTrack 是否读音频失败。
+func AudioReadFailed(rec Obj) bool {
+	return core.Str(rec[audioReadErrorKey]) != ""
+}
+
+// ClearAudioReadError 清掉内部标记，避免它被写进曲库或参与三方合并。
+func ClearAudioReadError(rec Obj) {
+	delete(rec, audioReadErrorKey)
+}
+
 func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCoverSession) Obj {
 	biMode := core.NormalizeBiMode(core.Str(cfg["bi"]))
 	audio, err := media.ReadAudio(path)
@@ -575,6 +589,11 @@ func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCover
 		"status":              "ok",
 		"fixed_actions":       []interface{}{},
 		"mtime":               audio.MTime,
+	}
+	if err != nil {
+		// 只作单曲复检的内部信号：读音频失败时封面字段是空的，不能据此判断
+		// 用户真的删掉了内嵌封面。全库扫描会在写库前清掉这个字段。
+		rec[audioReadErrorKey] = err.Error()
 	}
 	if st, err := os.Stat(path); err == nil {
 		rec["mtime"] = st.ModTime().Unix()

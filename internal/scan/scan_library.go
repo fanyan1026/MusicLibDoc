@@ -461,6 +461,8 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		if rec == nil {
 			return nil
 		}
+		// 读音频失败标记只服务于单曲复检的封面保护，不进扫描结果/曲库。
+		ClearAudioReadError(rec)
 		rec["sig"] = sig
 		rec["rules"] = RulesVer
 		rec["reused"] = false

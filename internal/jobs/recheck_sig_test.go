@@ -43,6 +43,30 @@ func TestRecheckTrackSigVariesByBi(t *testing.T) {
 	}
 }
 
+func TestRecheckUnreadableAudioKeepsOldCover(t *testing.T) {
+	dir := t.TempDir()
+	oldCover := filepath.Join(dir, "old.jpg")
+	if err := os.WriteFile(oldCover, []byte("jpeg"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	base := core.Obj{
+		"id":                  "a",
+		"path":                filepath.Join(dir, "missing.flac"),
+		"cover_embedded_path": oldCover,
+		"cover_hash":          "0123456789abcdef",
+	}
+	fresh := RecheckTrack(base, "", core.Obj{})
+	if fresh["cover_embedded_path"] != oldCover || fresh["cover_hash"] != "0123456789abcdef" {
+		t.Fatalf("读音频失败时应沿用旧封面：%v %v", fresh["cover_embedded_path"], fresh["cover_hash"])
+	}
+	if scan.AudioReadFailed(fresh) {
+		t.Fatal("内部读音频失败标记不应泄漏到复检结果")
+	}
+	if got := MergeTrackSave(base, fresh, CopyObj(base))["cover_embedded_path"]; got != oldCover {
+		t.Fatalf("合并后旧封面被误删：%v", got)
+	}
+}
+
 // 复检封面落盘失败（常见是复用旧图时 mtime 刷新被 ACL 拒绝）时，不能把字段
 // 当成「任务主动删除」，否则合并会把曲库里原本有效的封面一起抹掉。这里固定
 // 「保留旧图」的语义：旧图仍在磁盘上就沿用，原本没有（或文件已失效）才清空。

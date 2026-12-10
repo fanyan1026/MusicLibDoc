@@ -109,6 +109,9 @@ func TestTxWriteVerifyFailureOnNewFileSaysCannotRestore(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "无法自动还原") {
 		t.Fatalf("新建文件校验失败应说明无法还原，得到 %v", err)
 	}
+	if _, serr := os.Stat(p); !os.IsNotExist(serr) {
+		t.Fatalf("新建文件校验失败应删掉半成品，仍存在: %v", serr)
+	}
 }
 
 // 还原本身失败时（这里把原路径换成一个同名目录，rename 与整份复制都会失败），
