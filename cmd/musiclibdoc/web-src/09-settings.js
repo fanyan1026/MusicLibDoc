@@ -1158,6 +1158,11 @@ async function previewOrganize() {
 }
 
 function orgBadge(it) {
+  // 缺标签的路径会落到「未知艺人 / 未知专辑」目录，先于冲突判定：
+  // 否则「同名已存在」会盖掉真正的原因，看起来像只是撞了重名文件。
+  if (it.blocked) {
+    return '<span class="org-badge bad" title="先点「改标签」补齐缺失项">需先修正 · 不入库</span>';
+  }
   if (it.conflict === "exists") {
     if (it.verdict === "replace") return '<span class="org-badge ok">建议覆盖 · 未开放</span>';
     if (it.verdict === "skip_unknown") return '<span class="org-badge warn">跳过 · 目标音质未知</span>';
@@ -1172,6 +1177,35 @@ function orgBadge(it) {
     return `<span class="org-badge warn" title="${esc(why)}">可入库 · 有小瑕疵</span>`;
   }
   return '<span class="org-badge ok">可入库</span>';
+}
+
+// 顶部统计文案：单独成函数，手动入库后只换这一行，不用重绘整张表（别的行可能已改过路径）。
+function orgPreviewMeta(d, shown) {
+  const s = (d && d.summary) || {};
+  const n = s.inbox_total == null ? shown : s.inbox_total;
+  return `<div class="hint" id="orgPreviewMeta" style="font-size:12.5px">待整理目录共 ${n} 首音频：可直接入库 ${s.ready || 0}，能入库但有小瑕疵 ${s.warned || 0}，需先修正不入库 ${s.uncertain || 0}，同名冲突 ${s.conflicts || 0}（本次一律跳过）。这是预览，没有改动任何文件。</div>`;
+}
+
+// 手动入库成功后同步本页状态：从预览数据里去掉这一条，并按后端同一套口径
+// 重算数字。否则切左侧文件夹时会用旧数据把已入库的行画回来（看着像没入库）。
+function orgDropItem(src, deletedSource) {
+  const d = S.orgPreviewData;
+  if (!d || !Array.isArray(d.items)) return;
+  d.items = d.items.filter(x => x.src !== src);
+  const s = d.summary || (d.summary = {});
+  let ready = 0, warned = 0, uncertain = 0, conflicts = 0;
+  for (const it of d.items) {
+    if (it.conflict === "unknown") uncertain++;
+    else if (it.conflict === "exists" || it.conflict === "dup") conflicts++;
+    else if ((it.notes || []).length || it.dir_hint) warned++;
+    else ready++;
+  }
+  s.total = d.items.length;
+  s.ready = ready; s.warned = warned; s.uncertain = uncertain; s.conflicts = conflicts;
+  // 只有真的删了源文件，待整理目录里的总数才少一首；保留源文件时它下次还会出现。
+  if (deletedSource && s.inbox_total != null) s.inbox_total = Math.max(0, s.inbox_total - 1);
+  const meta = $("#orgPreviewMeta");
+  if (meta) meta.outerHTML = orgPreviewMeta(d, toolFilteredItems(d, "organize").length);
 }
 
 function renderOrganizePreview(d) {
@@ -1191,7 +1225,7 @@ function renderOrganizePreview(d) {
     const t = (p || "").replace(/\\/g, "/");
     return t.slice(t.lastIndexOf("/") + 1);
   };
-  let html = `<div class="hint" style="font-size:12.5px">待整理目录共 ${s.inbox_total == null ? items.length : s.inbox_total} 首音频：可直接入库 ${s.ready || 0}，能入库但有小瑕疵 ${s.warned || 0}，需先修正不入库 ${s.uncertain || 0}，同名冲突 ${s.conflicts || 0}（本次一律跳过）。这是预览，没有改动任何文件。</div>`;
+  let html = orgPreviewMeta(d, items.length);
   for (const w of (d.warnings || [])) {
     html += `<div class="hint" style="color:#a8720a">⚠ ${esc(w)}</div>`;
   }
@@ -1209,11 +1243,13 @@ function renderOrganizePreview(d) {
   }
   html += '<table class="org-table"><thead><tr><th style="width:20%">源文件</th><th>目标路径（可改）</th><th style="width:13%">判定</th><th style="width:15%">操作</th></tr></thead><tbody>';
   for (const it of items.slice(0, 200)) {
-    const note = it.reason
-      ? `<div class="hint" style="font-size:11.5px;margin-top:2px">${esc(it.reason)}</div>`
-      : (it.warn && (it.notes || []).length
-        ? `<div class="hint" style="font-size:11.5px;margin-top:2px;opacity:.75">${esc((it.notes || []).join("；"))}</div>`
-        : "");
+    // 冲突原因和标签缺项是两件事，都要显示：以前 reason 把 notes 顶掉，
+    // 撞了同名文件的行就看不到「标签缺专辑/艺人/标题」。
+    const notes = (it.notes || []).length ? (it.notes || []).join("；") : "";
+    const noteText = [it.reason, notes].filter(Boolean).join("；");
+    const note = noteText
+      ? `<div class="hint" style="font-size:11.5px;margin-top:2px">${esc(noteText)}</div>`
+      : "";
     // 目录重名比文件重名更隐蔽：库里同一张专辑已经有目录，模板只是年份写法不同，
     // 整理完就变成两个目录。这里必须显式提示，不能靠用户自己发现。
     const hint = it.dir_hint ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#a8720a">⚠ ${esc(it.dir_hint)}</div>` : "";
@@ -1227,10 +1263,12 @@ function renderOrganizePreview(d) {
       : "";
     // 手动入库：路径是输入框，人可以直接改（比如标签算出来的专辑名不对，
     // 但你知道该放哪）。改完点「入库」按你给的路径走，服务端还会再校验一次。
-    const blocked = it.conflict === "unknown" || it.conflict === "dup";
+    // blocked 优先于冲突：缺标题/专辑/艺人会落到「未知…」目录，哪怕目标正好
+    // 撞了同名文件也不给入库入口，只留「改标签」。
+    const blocked = !!it.blocked || it.conflict === "unknown" || it.conflict === "dup";
     const exists = it.conflict === "exists";
     const btn = blocked
-      ? '<button class="mini" disabled>入库</button>'
+      ? '<button class="mini" disabled title="先点左侧「改标签」补齐缺失项">需先修正</button>'
       : `<button class="mini" data-orgsrc="${esc(it.src)}" data-orgov="${exists ? 1 : 0}">${exists ? "覆盖入库" : "入库"}</button>`;
     html += `<tr><td>${esc(name(it.src))}</td>`
       + `<td><input class="org-dst" spellcheck="false" value="${esc(it.dst)}"${blocked ? " readonly" : ""}>${side}${note}${hint}${reuse}<div class="hint org-res"></div></td>`
@@ -1255,7 +1293,7 @@ function openOrgTagEditor(src) {
   const val = (x) => esc(x == null ? "" : String(x));
   const base = it.src.replace(/\\/g, "/").split("/").pop() || it.src;
   showModal("修改标签", base, `
-    <div class="hint">只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。</div>
+    <div class="hint">只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。框里的值可能是自动推断出来的（文件名、目录名、专辑艺人），确认无误可直接采用。</div>
     <div class="tag-form">
       <label class="vfield wide"><span class="vlabel">标题</span><input id="orgTagTitle" type="text" value="${val(it.title)}"></label>
       <label class="vfield"><span class="vlabel">演唱者</span><input id="orgTagArtist" type="text" value="${val(it.artist)}"></label>
@@ -1315,6 +1353,8 @@ async function organizeOne(src, dst, overwrite, row) {
       if (res) res.textContent = "已入库" + extra;
       // 成功就移除这一行，避免同一首被点两次
       if (row) row.remove();
+      // 预览数据也要同步：否则切左侧文件夹时旧数据会把这一行画回来。
+      orgDropItem(src, del);
       if (typeof loadIntake === "function") loadIntake();
       return;
     }
