@@ -151,6 +151,21 @@ func TestResolveWalkRoot(t *testing.T) {
 	if _, err := ResolveWalkRoot(broken); err == nil {
 		t.Fatal("断链根必须返回错误，不能退回字面软链路径")
 	}
+
+	// 父目录是软链、最后一级是普通目录时，也必须解析到真实目录：
+	// 否则 /link/sub 和 /real/sub 会被当成两个真实根重复扫描。
+	realSub := filepath.Join(dir, "real", "sub")
+	if err := os.MkdirAll(realSub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	parentLink := filepath.Join(dir, "parent-link")
+	if err := os.Symlink(filepath.Join(dir, "real"), parentLink); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	got, err = ResolveWalkRoot(filepath.Join(parentLink, "sub"))
+	if err != nil || got != realSub {
+		t.Fatalf("父目录软链应解析到 %s：got %s err %v", realSub, got, err)
+	}
 }
 
 // 抑制点本身也要有最低质量门槛：不允许裸 #nosec，必须写规则 ID 和可核对理由。

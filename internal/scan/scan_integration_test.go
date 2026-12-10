@@ -100,6 +100,9 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 		"artist":   "旧歌手",
 		"album":    "旧专辑",
 		"duration": float64(180),
+		// 旧封面已经被用户删除：读音频失败时不能继续保留这个 404 路径。
+		"cover_embedded_path": filepath.Join(dir, "gone.jpg"),
+		"cover_hash":          "deadbeefdeadbeef",
 	}
 	prev := Obj{"tracks": Obj{TrackID(audio): old}}
 	res := ScanLibraryIn(Obj{}, prev, true, []string{dir}, nil, nil)
@@ -110,6 +113,29 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 		if res.Tracks[0][k] != old[k] {
 			t.Fatalf("全库扫描读音频失败后 %s 被兜底值覆盖：got %v want %v", k, res.Tracks[0][k], old[k])
 		}
+	}
+	if _, ok := res.Tracks[0]["cover_embedded_path"]; ok {
+		t.Fatalf("旧封面已不存在时仍保留了 404 的 cover_embedded_path：%v", res.Tracks[0]["cover_embedded_path"])
+	}
+	if _, ok := res.Tracks[0]["cover_hash"]; ok {
+		t.Fatalf("旧封面失效后仍保留了 cover_hash：%v", res.Tracks[0]["cover_hash"])
+	}
+}
+
+func TestScanLibraryDedupesNestedRoots(t *testing.T) {
+	wireScanHooks(t)
+	root := t.TempDir()
+	sub := filepath.Join(root, "album")
+	writeFile(t, filepath.Join(sub, "01.flac"), "")
+
+	// 配置里父根和子根都出现时，只应扫描父根一次；否则同一文件会被
+	// 产生两条同 ID/同路径的记录，统计与删除范围都会翻倍。
+	res := ScanLibraryIn(Obj{}, Obj{}, true, []string{sub, root}, nil, nil)
+	if len(res.Tracks) != 1 {
+		t.Fatalf("嵌套根应只产生一条记录，实际 %d；stats=%v", len(res.Tracks), res.Stats)
+	}
+	if len(res.BadRoots) != 0 {
+		t.Fatalf("嵌套根不应被判坏根：%v", res.BadRoots)
 	}
 }
 

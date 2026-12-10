@@ -91,6 +91,39 @@ func partPath(dst string) string {
 	return filepath.Join(filepath.Dir(dst), "."+stem+partSuffix+ext)
 }
 
+// uniquePartPath 生成唯一的隐藏中间态路径，保留扩展名方便 ffmpeg 选容器。
+// 不再使用固定 .mldpart 名并先删除：用户目录里恰有同名文件时不能被误删。
+func uniquePartPath(dst string) (string, error) {
+	ext := filepath.Ext(dst)
+	stem := strings.TrimSuffix(filepath.Base(dst), ext)
+	return uniqueTempPath(dst, "."+stem+partSuffix+"-*"+ext)
+}
+
+// uniqueBackupPath 生成唯一的旧文件备份名，不覆盖用户已有文件。
+func uniqueBackupPath(dst string) (string, error) {
+	ext := filepath.Ext(dst)
+	stem := strings.TrimSuffix(filepath.Base(dst), ext)
+	return uniqueTempPath(dst, "."+stem+".mldbak-*"+ext)
+}
+
+func uniqueTempPath(dst, pattern string) (string, error) {
+	f, err := os.CreateTemp(filepath.Dir(dst), pattern)
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	if cerr := f.Close(); cerr != nil {
+		_ = os.Remove(name)
+		return "", cerr
+	}
+	// 只借 CreateTemp 占唯一名字；后续 rename 前移走占位文件，
+	// Windows 上 rename 不能覆盖已存在的目标。
+	if err := os.Remove(name); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
 // SplitOptions 控制输出位置与封面。
 type SplitOptions struct {
 	// OutDir 输出目录；为空则报错（调用方必须明确落点）。
@@ -269,8 +302,10 @@ func SplitAll(sh *Sheet, baseDir string, opt SplitOptions) ([]string, error) {
 			}
 			// 先写隐藏中间态，成功后再改名成最终文件：ffmpeg 中途被杀/磁盘写满
 			// 只会留下可清理的半成品，不会顶着一个看起来正常的正式文件名。
-			tmp := partPath(dst)
-			_ = os.Remove(tmp)
+			tmp, terr := uniquePartPath(dst)
+			if terr != nil {
+				return out, fmt.Errorf("第 %d 轨创建中间文件失败：%v", t.No, terr)
+			}
 			args := buildArgs(audio, tmp, t, dur, cover, sh, len(sh.Tracks))
 			var cmd *exec.Cmd
 			if opt.Ctx != nil {
@@ -292,10 +327,14 @@ func SplitAll(sh *Sheet, baseDir string, opt SplitOptions) ([]string, error) {
 			// 覆盖不能「先删后改名」：rename 失败（权限/跨设备/占用）时旧文件
 			// 已经没了。先把旧文件改名成备份，提交成功再删。
 			bak := ""
+			var berr error
 			if opt.Overwrite {
 				if _, serr := os.Stat(dst); serr == nil {
-					bak = dst + ".mldbak"
-					_ = os.Remove(bak)
+					bak, berr = uniqueBackupPath(dst)
+					if berr != nil {
+						_ = os.Remove(tmp)
+						return out, fmt.Errorf("第 %d 轨创建备份名失败：%v", t.No, berr)
+					}
 					if rerr := os.Rename(dst, bak); rerr != nil {
 						_ = os.Remove(tmp)
 						return out, fmt.Errorf("第 %d 轨备份旧文件失败：%v", t.No, rerr)

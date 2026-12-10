@@ -43,3 +43,42 @@ func TestSplitPartPathIsHiddenWithExt(t *testing.T) {
 		t.Fatal("中间态不能等于目标")
 	}
 }
+
+// 中间态和备份都必须用唯一名字：固定 .mldpart/.mldbak 一旦恰好是用户文件，
+// 旧实现的 os.Remove 会在覆盖/切轨前把它删掉。
+func TestSplitUniquePathsDoNotReuseUserFiles(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "01 - 夜曲.flac")
+	fixedPart := partPath(dst)
+	if err := os.WriteFile(fixedPart, []byte("用户文件"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p1, err := uniquePartPath(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := uniquePartPath(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1 == fixedPart || p2 == fixedPart {
+		t.Fatalf("唯一中间态不能复用固定 .mldpart 路径：%s", fixedPart)
+	}
+	if p1 == p2 {
+		t.Fatalf("两次生成的中间态路径应不同：%s", p1)
+	}
+	if data, err := os.ReadFile(fixedPart); err != nil || string(data) != "用户文件" {
+		t.Fatalf("固定 .mldpart 用户文件被改动：%q err=%v", data, err)
+	}
+	if !strings.HasPrefix(filepath.Base(p1), ".") || filepath.Ext(p1) != ".flac" {
+		t.Fatalf("唯一中间态仍须隐藏并保留扩展名：%s", p1)
+	}
+
+	b1, err := uniqueBackupPath(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b1 == dst || !strings.Contains(filepath.Base(b1), ".mldbak") {
+		t.Fatalf("备份名不应等于目标，且要带 .mldbak 标记：%s", b1)
+	}
+}

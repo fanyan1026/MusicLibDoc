@@ -71,7 +71,7 @@ func TestExecutePlacesAndRemovesSource(t *testing.T) {
 	if _, err := os.Stat(it.Src); !os.IsNotExist(err) {
 		t.Fatalf("源文件应已删除，实际 err=%v", err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(it.DstDir, "*"+partSuffix+"*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(it.DstDir, ".*.mld*")); len(left) > 0 {
 		t.Fatalf("中间文件应已清理，实际残留 %v", left)
 	}
 }
@@ -171,6 +171,40 @@ func TestExecuteOverwriteReplacesTarget(t *testing.T) {
 	}
 }
 
+// 覆盖前备份不能使用固定 .歌名.mldbak.ext：用户自己恰好有同名文件时，
+// 旧实现会无条件 os.Remove 把它删掉，崩溃后连唯一副本都没了。
+func TestExecuteOverwriteKeepsUserBackupFile(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "inbox", "歌.wav")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(src, 4); err != nil {
+		t.Fatal(err)
+	}
+	dstDir := filepath.Join(dir, "library", "专辑")
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dstDir, "歌.wav")
+	if err := makeWAV(dst, 1); err != nil {
+		t.Fatal(err)
+	}
+	userBackup := filepath.Join(dstDir, ".歌.mldbak.wav")
+	if err := os.WriteFile(userBackup, []byte("用户自己的备份"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out := ExecuteItem(Item{Src: src, Dst: dst, DstDir: dstDir, DstName: filepath.Base(dst)},
+		ExecOptions{DeleteSource: true, Overwrite: true})
+	if out.Status != ExecPlaced {
+		t.Fatalf("覆盖应成功，得到 %s：%s", out.Status, out.Note)
+	}
+	if _, err := os.Stat(userBackup); err != nil {
+		t.Fatalf("用户已有的同名 .mldbak 文件被删掉：%v", err)
+	}
+}
+
 // 预览要把「能入库」和「需先修正」分开数：用户拿这个数字决定是自己先改标签，还是直接跑。
 func TestSummarizeTiers(t *testing.T) {
 	items := []Item{
@@ -203,7 +237,7 @@ func TestExecuteFailsOnUnreadableCopy(t *testing.T) {
 	if _, err := os.Stat(it.Dst); !os.IsNotExist(err) {
 		t.Fatal("校验失败时目标不能存在")
 	}
-	if left, _ := filepath.Glob(filepath.Join(it.DstDir, "*"+partSuffix+"*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(it.DstDir, ".*.mld*")); len(left) > 0 {
 		t.Fatalf("校验失败时中间文件必须清理，实际残留 %v", left)
 	}
 	if _, err := os.Stat(it.Src); err != nil {

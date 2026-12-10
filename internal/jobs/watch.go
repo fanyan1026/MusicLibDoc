@@ -218,16 +218,13 @@ func RemoveWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]
 	}
 }
 
-// watchRealRoot 返回真正交给 inotify 订阅的路径。音乐目录本身是软链时，
-// 必须解析到目标目录：inotify 不跟随软链，filepath.Walk 见到软链根
+// watchRealRoot 返回真正交给 inotify 订阅的路径。音乐目录本身是软链、或父目录
+// 是软链时，必须解析到目标目录：inotify 不跟随软链，filepath.Walk 见到软链根
 // （Lstat 语义）会直接当作非目录跳过，一个子目录都订阅不到。
 // 解析失败时退回 Clean 后的原路径，让订阅失败进入 30 秒重试流程。
 func watchRealRoot(dir string) string {
 	clean := filepath.Clean(dir)
-	if li, err := os.Lstat(clean); err == nil && li.Mode()&os.ModeSymlink == 0 {
-		return clean
-	}
-	real, err := filepath.EvalSymlinks(clean)
+	real, err := store.ResolveWalkRoot(clean)
 	if err != nil || real == "" {
 		return clean
 	}

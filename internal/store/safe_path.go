@@ -54,26 +54,28 @@ func pathBlocksFallback(p string) bool {
 }
 
 // ResolveWalkRoot 返回遍历目录时应使用的真实路径。
-// 普通目录原样返回；软链根解析到目标目录。解析失败返回错误，调用方必须把该根
-// 记成坏根/跳过，不能退回 filepath.Walk 的字面软链路径——那会把软链当普通文件，
-// 遍历出 0 个条目却返回成功。
+// 根目录自身、以及根路径中的任一父目录是软链/junction 时，都解析到真实目录；
+// 普通目录也走同一条解析路径，保证 /link/sub（父目录是软链）不会与 /real/sub
+// 被当成两个不同的真实根。解析失败返回错误，调用方必须把该根记成坏根/跳过，
+// 不能退回 filepath.Walk 的字面软链路径——那会把软链当普通文件，遍历出 0 个
+// 条目却返回成功。
 func ResolveWalkRoot(dir string) (string, error) {
 	clean := filepath.Clean(dir)
-	fi, err := os.Lstat(clean)
-	if err != nil {
-		return clean, err
+	real, exists, failed := evalSymlinks(clean)
+	if failed {
+		return clean, errors.New("路径无法解析（悬空软链、成环或权限不足）")
 	}
-	if fi.Mode()&os.ModeSymlink == 0 {
-		return clean, nil
-	}
-	real, err := filepath.EvalSymlinks(clean)
-	if err != nil {
-		return clean, err
+	if !exists {
+		return clean, fs.ErrNotExist
 	}
 	if real == "" {
 		return clean, errors.New("软链接解析为空路径")
 	}
-	return filepath.Clean(real), nil
+	real = filepath.Clean(real)
+	if real == clean {
+		return clean, nil
+	}
+	return real, nil
 }
 
 // resolveForCheck 把路径解析成绝对路径，并尽量展开符号链接。

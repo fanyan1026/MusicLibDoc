@@ -133,6 +133,20 @@ func AudioSig(path string) []interface{} {
 	return []interface{}{0, 0}
 }
 
+// dropInvalidCoverRef 清掉已经失效的旧封面引用。
+// 全库扫描读音频失败会沿用旧记录，但旧记录里的 cover_embedded_path 可能已经
+// 被用户删掉或变成目录；继续保留会让 /api/cover 永久 404，而不是回退到内嵌封面。
+func dropInvalidCoverRef(rec Obj) {
+	path := core.Str(rec["cover_embedded_path"])
+	if path != "" {
+		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+			return
+		}
+	}
+	delete(rec, "cover_embedded_path")
+	delete(rec, "cover_hash")
+}
+
 func LrcSigArr(path string) []interface{} {
 	if path == "" {
 		return []interface{}{0, 0, ""}
@@ -253,6 +267,9 @@ func ScanLibraryInDeferred(cfg Obj, prev Obj, full bool, roots []string, progres
 }
 
 func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(int, int, string), shouldStop func() bool, deferCoverFlush bool) ScanResult {
+	// 先把根统一到配置里的规范主根，并去掉嵌套/别名重复：
+	// 全库扫描和 watch 增量都经过这里，TrackID 不能因调用方传的目录顺序而漂移。
+	roots = CanonicalRoots(cfg, roots)
 	skipHidden, _ := cfg["skip_hidden"].(bool)
 	excludes := store.ExcludeDirs(cfg)
 	var allAudio, allLrc []string
@@ -265,44 +282,38 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			stopped = true
 			break
 		}
-		if st, err := os.Stat(root); err != nil || !st.IsDir() {
-			Logf("WARN", "目录不存在，跳过："+root)
+		logicalRoot := filepath.Clean(root)
+		if st, err := os.Stat(logicalRoot); err != nil || !st.IsDir() {
+			Logf("WARN", "目录不存在，跳过："+logicalRoot)
 			badRoots = append(badRoots, root)
 			continue
 		}
-		// 音乐根自己可能是软链（比如指向存储池里的真实目录）。os.Stat 会跟随
-		// 软链所以预检通过，但 filepath.Walk 用 Lstat，看到的是「软链文件」，
-		// 于是整棵树都扫不到、旧记录反被当成已删除。
-		// 解决方式是遍历真实目录，再把路径前缀映射回配置里写的逻辑根，
-		// 保证曲目 ID 与用户配置一致，不因为一次修复就整库换 ID。
-		walkRoot := root
-		if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			real, err := store.ResolveWalkRoot(root)
-			if err != nil || real == "" {
-				// 软链根解析失败不能退回 WalkFiles(root)：那会把软链当成一个
-				// 非目录文件，返回空结果且 err=nil，等于把整根当成“已清空”。
-				detail := "解析结果为空"
-				if err != nil {
-					detail = err.Error()
-				}
-				Logf("WARN", "音乐根软链接无法解析，跳过本次结果："+root+"："+detail)
-				badRoots = append(badRoots, root)
-				continue
+		// 音乐根自己或它的父目录可能是软链（比如 /vol2/link/music，link 指向
+		// 存储池里的真实目录）。os.Stat 会跟随软链所以预检通过，但 filepath.Walk
+		// 用 Lstat，看到的是软链本身，整棵树都扫不到、旧记录反被当成已删除。
+		// 遍历真实目录，再把路径前缀映射回规范逻辑根，保证 TrackID 与配置一致。
+		walkRoot, err := store.ResolveWalkRoot(logicalRoot)
+		if err != nil || walkRoot == "" {
+			detail := "解析结果为空"
+			if err != nil {
+				detail = err.Error()
 			}
-			walkRoot = real
+			Logf("WARN", "音乐根软链接无法解析，跳过本次结果："+logicalRoot+"："+detail)
+			badRoots = append(badRoots, root)
+			continue
 		}
 		canonicalRoot := filepath.Clean(walkRoot)
 		if seenRealRoots[canonicalRoot] {
 			// 同一真实目录经直接路径和软链别名配置两次时，不能按两个逻辑根
 			// 分别生成记录：TrackID 按逻辑路径算，会变成两条不同 ID 的重复曲目。
-			Logf("WARN", "音乐根重复（同一真实目录），已跳过："+root)
+			Logf("WARN", "音乐根重复（同一真实目录），已跳过："+logicalRoot)
 			continue
 		}
 		seenRealRoots[canonicalRoot] = true
 		files, skipped, err := iterFiles(walkRoot, skipHidden, excludes, shouldStop)
-		if walkRoot != root {
-			files = remapPaths(files, walkRoot, root)
-			skipped = remapSkipped(skipped, walkRoot, root)
+		if walkRoot != logicalRoot {
+			files = remapPaths(files, walkRoot, logicalRoot)
+			skipped = remapSkipped(skipped, walkRoot, logicalRoot)
 		}
 		allSkipped = append(allSkipped, skipped...)
 		if err != nil {
@@ -444,16 +455,24 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	var wg sync.WaitGroup
 	wg.Add(workers)
 	processScanJob := func(j job) (rec Obj) {
+		old, _ := prevTracks[TrackID(j.path)].(Obj)
 		// 一个曲目坏掉不能带走整个扫描进程：InspectTrack 之后的
 		// applyManual / 旧记录合并同样可能 panic，必须整段兜住。
 		defer func() {
 			if r := recover(); r != nil {
 				Logf("ERROR", fmt.Sprintf("检测失败 %s: %v", j.path, r))
+				if old != nil {
+					// 解析器 panic 不等于文件已删除：保留旧记录，只更新路径，
+					// 避免全库扫描把一首畸形文件从曲库里静默抹掉。
+					rec = core.CloneObj(old)
+					rec["path"] = j.path
+					dropInvalidCoverRef(rec)
+					return
+				}
 				rec = nil
 			}
 		}()
 		lp := pair[j.path]
-		old, _ := prevTracks[TrackID(j.path)].(Obj)
 		var lrcSig []interface{}
 		if full {
 			lrcSig = LrcSigArr(lp)
@@ -490,6 +509,9 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			if oldMtime != nil {
 				rec["mtime"] = oldMtime
 			}
+			// 旧封面必须仍在磁盘上且是非空普通文件；否则清掉引用，
+			// 让前端回退到重新探测/内嵌封面，而不是指向一个 404 路径。
+			dropInvalidCoverRef(rec)
 		}
 		// 读音频失败标记只服务于本次扫描判断，不进扫描结果/曲库。
 		ClearAudioReadError(rec)

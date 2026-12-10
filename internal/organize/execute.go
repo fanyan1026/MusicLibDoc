@@ -34,12 +34,6 @@ const (
 	ExecUnknown = "unknown" // 结果不明，需人工确认
 )
 
-// partSuffix 是复制中间态的后缀，和最终名同目录，避免跨盘二次复制。
-//
-// 中间态必须是隐藏文件（点号开头），否则 watcher 会把它当成正式曲目扫进库；
-// 同时又必须保留原扩展名，ReadAudio 靠扩展名分派格式。
-const partSuffix = ".mldpart"
-
 // 进程内按「目标路径」串行化：check-then-act（先 stat 判定目标不存在、
 // 再复制提交）在并发下双双判「不存在」，后到者会覆盖先到者且没有备份。
 // 手动入库和整理任务共用 ExecuteItem，所以锁放在这里。
@@ -237,8 +231,14 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	// Windows 上 rename 不能直接顶替已存在的文件，靠这个顺序才能跨平台一致。
 	backup := ""
 	if targetExists {
-		backup = backupPath(it.Dst)
-		_ = os.Remove(backup)
+		var berr error
+		backup, berr = backupPath(it.Dst)
+		if berr != nil {
+			_ = os.Remove(part)
+			out.Status = ExecFailed
+			out.Note = "创建旧文件备份名失败：" + store.WrapDirWriteErrorDir(berr, it.DstDir).Error()
+			return out
+		}
 		if err := os.Rename(it.Dst, backup); err != nil {
 			_ = os.Remove(part)
 			out.Status = ExecFailed
@@ -383,8 +383,10 @@ func copySidecar(src, dst string) error {
 		}
 		return &srcReadError{err: err}
 	}
-	part := filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+partSuffix)
-	_ = os.Remove(part)
+	part, err := uniquePartPath(dst)
+	if err != nil {
+		return err
+	}
 	if err := copyFileWithMode(src, part, st.Mode()); err != nil {
 		_ = os.Remove(part)
 		return err
@@ -409,11 +411,27 @@ func conflictNote(conflict string) string {
 	}
 }
 
-// backupPath 生成覆盖前的旧文件暂存名：隐藏、带固定标记、保留扩展名。
-func backupPath(dst string) string {
+// backupPath 生成覆盖前的旧文件暂存名：隐藏、带 .mldbak 标记、随机后缀。
+// 不再使用固定名字，也不删除同名文件：用户自己恰好有 .歌名.mldbak.ext 时，
+// 旧实现会把它当成本次备份删掉，崩溃后连唯一副本都没有了。
+func backupPath(dst string) (string, error) {
 	ext := filepath.Ext(dst)
 	stem := strings.TrimSuffix(filepath.Base(dst), ext)
-	return filepath.Join(filepath.Dir(dst), "."+stem+".mldbak"+ext)
+	f, err := os.CreateTemp(filepath.Dir(dst), "."+stem+".mldbak-*"+ext)
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	if cerr := f.Close(); cerr != nil {
+		_ = os.Remove(name)
+		return "", cerr
+	}
+	// 只借 CreateTemp 占一个唯一名字；rename 前必须移走占位文件，
+	// 否则 Windows 上 rename 不能覆盖已存在目标。
+	if err := os.Remove(name); err != nil {
+		return "", err
+	}
+	return name, nil
 }
 
 // srcReadError 标记「源文件读不了」：调用方要按源目录给授权提示，

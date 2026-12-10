@@ -304,7 +304,7 @@ func MergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []s
 func NormalizeWatchRoots(cfg core.Obj, dirs []string) []string {
 	configured := store.MusicDirs(cfg)
 	if len(dirs) == 0 {
-		return configured
+		return scan.CanonicalRoots(cfg, configured)
 	}
 	excludes := store.ExcludeDirs(cfg)
 	valid := map[string]bool{}
@@ -342,7 +342,9 @@ func NormalizeWatchRoots(cfg core.Obj, dirs []string) []string {
 			compact = append(compact, d)
 		}
 	}
-	return compact
+	// 同一真实目录的多个逻辑别名、以及父目录软链下的子根，必须映射回
+	// 配置里的主逻辑根；否则 watch 增量和全库扫描会各选一个别名生成 TrackID。
+	return scan.CanonicalRoots(cfg, compact)
 }
 
 func InAnyRoot(path string, roots []string) bool {

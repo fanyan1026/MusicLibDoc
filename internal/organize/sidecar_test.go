@@ -272,6 +272,30 @@ func TestRevertKeepsAlbumCover(tt *testing.T) {
 	}
 }
 
+// 复制小文件也不能先把固定 .mldpart 删掉：那是用户的文件时必须保留，
+// 新实现改用随机隐藏中间态，复制成功后只清理本次创建的文件。
+func TestCopySidecarKeepsExistingPartFile(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "cover.jpg")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "cover.jpg")
+	userPart := filepath.Join(dir, ".cover.jpg.mldpart")
+	if err := os.WriteFile(userPart, []byte("用户文件"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := copySidecar(src, dst); err != nil {
+		t.Fatalf("复制封面失败：%v", err)
+	}
+	if data, err := os.ReadFile(userPart); err != nil || string(data) != "用户文件" {
+		t.Fatalf("固定 .mldpart 用户文件被删除/覆盖：%q err=%v", data, err)
+	}
+	if data, err := os.ReadFile(dst); err != nil || string(data) != "new" {
+		t.Fatalf("封面未复制成功：%q err=%v", data, err)
+	}
+}
+
 // 回归：封面复制成功不能让「歌词没落位」的源歌词被删。
 // 旧实现的判据是 len(placed) > 0，封面成功即非空，源歌词被悄悄清掉。
 func TestExecuteKeepsLyricSourceWhenLyricCopyFails(tt *testing.T) {
@@ -293,16 +317,12 @@ func TestExecuteKeepsLyricSourceWhenLyricCopyFails(tt *testing.T) {
 	if err := os.WriteFile(it.Cover, []byte("jpeg"), 0o644); err != nil {
 		tt.Fatal(err)
 	}
-	// 让歌词复制必然失败：把它的中间态路径占成一个目录。
-	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
+	// 让歌词复制必然失败：把源歌词路径做成目录，copyFileWithMode 会在
+	// 打开后识别出不是普通文件并报 srcReadError，避免中间态文件名碰撞。
+	if err := os.Remove(it.Lyric); err != nil {
 		tt.Fatal(err)
 	}
-	blocked := filepath.Join(it.DstDir, ".01 - 测试.lrc"+partSuffix)
-	if err := os.MkdirAll(blocked, 0o755); err != nil {
-		tt.Fatal(err)
-	}
-	// 目录里放个文件，os.Remove 删不掉它，复制中间态就会失败。
-	if err := os.WriteFile(filepath.Join(blocked, "keep"), []byte("x"), 0o644); err != nil {
+	if err := os.MkdirAll(it.Lyric, 0o755); err != nil {
 		tt.Fatal(err)
 	}
 
