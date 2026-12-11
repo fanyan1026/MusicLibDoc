@@ -1,29 +1,44 @@
 package jobs
 
-// 自动入库前的音频完整性校验：调用系统 ffmpeg 把整首音频解码一遍，
-// 半成品/截断文件会在解码中途报错，从而留在待整理目录，不会被搬进库。
+// 自动入库前的音频完整性校验：
+//  1. 解析文件头，拿到格式声明的「应有」时长/样本数/结束标记；
+//  2. 用 ffmpeg 完整解码，拿到实际解码到的时长；
+//  3. 两者对不上 → 文件不完整；头里没有声明值 → 无法判定，也不自动入库。
 //
-// 为什么用 ffmpeg：项目本身只解析标签，不做音频解码；而飞牛等 NAS 系统
-// 普遍内置 ffmpeg。纯 Go 解码覆盖不了 APE/WMA/DSF 这些格式，硬加依赖会
-// 让包体变大且仍不全。
+// 为什么不能只看“文件不再增长”或“能解码”：半截文件同样可能看起来静止、
+// 也能正常解码到它自己的末尾；必须和文件头声明的期望值做对照。
 
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
 	"io"
+	"math"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // integrityDecodeTimeout 是单首完整解码的上限。按 20 倍实时解码估算，
 // 3 小时的现场录音也能在 10 分钟内解完；超时视为未通过，文件原地保留。
 const integrityDecodeTimeout = 15 * time.Minute
+
+type integrityStatus int
+
+const (
+	integrityOK integrityStatus = iota
+	integrityBad
+	integrityUnknown
+)
 
 // resolveFFmpeg 决定用哪个 ffmpeg：
 // 1. 用户在设置里显式填写的路径；
@@ -52,11 +67,11 @@ func resolveFFmpeg(configured string) (string, error) {
 	return "", fmt.Errorf("找不到 ffmpeg（可在设置里填写完整路径）")
 }
 
-// verifyAudioIntegrity 完整解码音频。退出码非 0（含解码错误、文件截断、
-// 超时）都算不完整；只把 stderr 前一段带回去，避免日志被 ffmpeg 刷屏。
-func verifyAudioIntegrity(ffmpegPath, file string) error {
+// decodeAudioDuration 完整解码音频，返回 ffmpeg 实际解到的秒数。
+// 退出码非 0（含解码错误、文件截断、超时）都算不完整。
+func decodeAudioDuration(ffmpegPath, file string) (float64, error) {
 	if strings.TrimSpace(ffmpegPath) == "" {
-		return fmt.Errorf("未指定 ffmpeg")
+		return 0, fmt.Errorf("未指定 ffmpeg")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), integrityDecodeTimeout)
 	defer cancel()
@@ -70,15 +85,16 @@ func verifyAudioIntegrity(ffmpegPath, file string) error {
 		"-threads", "1",
 		"-i", file,
 		"-vn",
+		"-progress", "pipe:1",
 		"-f", "null",
 		"-",
 	)
-	var stderr bytes.Buffer
-	cmd.Stdout = io.Discard
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
-		return fmt.Errorf("解码超时（超过 %s）", integrityDecodeTimeout)
+		return 0, fmt.Errorf("解码超时（超过 %s）", integrityDecodeTimeout)
 	}
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
@@ -88,13 +104,249 @@ func verifyAudioIntegrity(ffmpegPath, file string) error {
 		if len(msg) > 500 {
 			msg = msg[:500] + "…"
 		}
-		return fmt.Errorf("%s", msg)
+		return 0, fmt.Errorf("%s", msg)
 	}
-	return nil
+	sec, ok := progressDuration(stdout.Bytes())
+	if !ok {
+		return 0, fmt.Errorf("解码结束但拿不到实际时长，无法与文件头声明值对比")
+	}
+	return sec, nil
+}
+
+// progressDuration 从 ffmpeg -progress 的 key=value 输出里取最后一个
+// out_time_us（老版本会给 out_time_ms，但单位同样是微秒）。
+func progressDuration(out []byte) (float64, bool) {
+	var us int64
+	var found bool
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		var raw string
+		switch {
+		case strings.HasPrefix(line, "out_time_us="):
+			raw = strings.TrimPrefix(line, "out_time_us=")
+		case strings.HasPrefix(line, "out_time_ms="):
+			raw = strings.TrimPrefix(line, "out_time_ms=")
+		default:
+			continue
+		}
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 {
+			continue
+		}
+		us, found = n, true
+	}
+	if !found {
+		return 0, false
+	}
+	return float64(us) / 1e6, true
+}
+
+type byteCounter int64
+
+func (c *byteCounter) Write(p []byte) (int, error) {
+	*c += byteCounter(len(p))
+	return len(p), nil
+}
+
+// decodeFLACPCM 把 FLAC 解成原始 PCM，边写边算 MD5 和总字节数。
+// 这样一次解码同时得到「实际时长」和 FLAC STREAMINFO 里声明的 PCM MD5 对比值，
+// 不需要落临时文件，也不会把整首 PCM 读进内存。
+func decodeFLACPCM(ffmpegPath, file string, bits, channels, rate int) (float64, string, error) {
+	var codec, format string
+	var bytesPerSample int
+	switch bits {
+	case 16:
+		codec, format, bytesPerSample = "pcm_s16le", "s16le", 2
+	case 24:
+		codec, format, bytesPerSample = "pcm_s24le", "s24le", 3
+	case 32:
+		codec, format, bytesPerSample = "pcm_s32le", "s32le", 4
+	default:
+		return 0, "", fmt.Errorf("FLAC 位深 %d 暂不支持 PCM MD5 对比", bits)
+	}
+	if channels <= 0 || rate <= 0 {
+		return 0, "", fmt.Errorf("FLAC 头里的声道数/采样率无效")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), integrityDecodeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ffmpegPath,
+		"-nostdin",
+		"-hide_banner",
+		"-v", "error",
+		"-xerror",
+		"-err_detect", "crccheck",
+		"-threads", "1",
+		"-i", file,
+		"-map", "0:a:0",
+		"-vn",
+		"-c:a", codec,
+		"-f", format,
+		"pipe:1",
+	)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	h := md5.New()
+	var count byteCounter
+	cmd.Stdout = io.MultiWriter(h, &count)
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		return 0, "", fmt.Errorf("解码超时（超过 %s）", integrityDecodeTimeout)
+	}
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		if len(msg) > 500 {
+			msg = msg[:500] + "…"
+		}
+		return 0, "", fmt.Errorf("%s", msg)
+	}
+	seconds := float64(count) / float64(channels*bytesPerSample*rate)
+	return seconds, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+type expectedDuration struct {
+	Seconds float64
+	Known   bool
+	Bad     bool
+	Reason  string
+
+	// FLAC 专用：STREAMINFO 里声明的原始 PCM MD5，以及解码输出 PCM 需要的参数。
+	StreamMD5 string
+	Bits      int
+	Channels  int
+	Rate      int
+}
+
+// declaredDuration 读取文件头声明的期望时长。
+// 只有头里真的写了总样本数/总时长，才算 Known；按文件大小估算的不算。
+func declaredDuration(path string) expectedDuration {
+	info, err := media.ReadAudio(path)
+	if err != nil {
+		return expectedDuration{Bad: true, Reason: "读取文件头失败：" + err.Error()}
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+
+	switch ext {
+	case ".ogg", ".oga", ".opus":
+		if !oggHasEOS(path) {
+			return expectedDuration{Bad: true, Reason: "OGG 缺少结束页（EOS），文件没写完"}
+		}
+	case ".mp3":
+		// TLEN 是 ID3 标签里声明时长的字段；Xing/Info 头声明帧数。
+		// 两者都没有时，现有解析只能按文件大小估算——半截文件会自己“算短”，
+		// 这种期望值没有意义，必须判为无法判定。
+		if d, ok := mp3TLen(info); ok {
+			return expectedDuration{Seconds: d, Known: true}
+		}
+		if !info.DurationDeclared {
+			return expectedDuration{Reason: "MP3 没有 Xing/Info 帧数，也没有 TLEN 时长"}
+		}
+	}
+
+	if info.Duration <= 0 {
+		return expectedDuration{Reason: "文件头没有声明可用的时长/总样本数"}
+	}
+	return expectedDuration{
+		Seconds:   info.Duration,
+		Known:     true,
+		StreamMD5: info.StreamMD5,
+		Bits:      info.Bits,
+		Channels:  info.Channels,
+		Rate:      info.Rate,
+	}
+}
+
+func mp3TLen(info *media.AudioInfo) (float64, bool) {
+	if info == nil {
+		return 0, false
+	}
+	for k, v := range info.Mp3Text {
+		if !strings.EqualFold(strings.TrimSpace(k), "TLEN") {
+			continue
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err == nil && n > 0 {
+			return float64(n) / 1000, true
+		}
+	}
+	return 0, false
+}
+
+// oggHasEOS 读文件末尾最后一个 OggS 页，看 header_type 的 EOS 位。
+// 下载到一半的 OGG 通常没有最后一页结束标记。
+func oggHasEOS(path string) bool {
+	f, err := os.Open(path) // #nosec G304 -- 路径来自待整理目录，调用方已做边界校验
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.Size() < 27 {
+		return false
+	}
+	read := int64(65536)
+	if st.Size() < read {
+		read = st.Size()
+	}
+	buf := make([]byte, read)
+	if _, err := f.ReadAt(buf, st.Size()-read); err != nil && err != io.EOF {
+		return false
+	}
+	idx := bytes.LastIndex(buf, []byte("OggS"))
+	if idx < 0 || idx+6 > len(buf) {
+		return false
+	}
+	return buf[idx+5]&0x04 != 0
+}
+
+func integrityTolerance(expected float64) float64 {
+	return math.Min(1.0, math.Max(0.25, expected*0.002))
+}
+
+// evaluateIntegrity 返回最终判定。只有「头声明值存在且实际解码结果对得上」
+// 才返回 OK；残缺返回 Bad；头里没有可对照的声明值返回 Unknown。
+func evaluateIntegrity(ffmpegPath, file string) (integrityStatus, string) {
+	exp := declaredDuration(file)
+	if exp.Bad {
+		return integrityBad, exp.Reason
+	}
+
+	// FLAC 的 STREAMINFO 同时声明了总样本数和原始 PCM 的 MD5：
+	// 解码时直接算 PCM MD5 并对比，能查出截断，也能查出采样数据损坏。
+	ext := strings.ToLower(filepath.Ext(file))
+	if ext == ".flac" && exp.Known && exp.StreamMD5 != "" &&
+		(exp.Bits == 16 || exp.Bits == 24 || exp.Bits == 32) {
+		actual, md5hex, err := decodeFLACPCM(ffmpegPath, file, exp.Bits, exp.Channels, exp.Rate)
+		if err != nil {
+			return integrityBad, "完整解码失败：" + err.Error()
+		}
+		if math.Abs(exp.Seconds-actual) > integrityTolerance(exp.Seconds) {
+			return integrityBad, fmt.Sprintf("文件头声明 %.3f 秒，实际只解码到 %.3f 秒", exp.Seconds, actual)
+		}
+		if !strings.EqualFold(md5hex, exp.StreamMD5) {
+			return integrityBad, fmt.Sprintf("FLAC 头里的 PCM MD5 是 %s，实际解码得到 %s", exp.StreamMD5, md5hex)
+		}
+		return integrityOK, ""
+	}
+
+	actual, err := decodeAudioDuration(ffmpegPath, file)
+	if err != nil {
+		return integrityBad, "完整解码失败：" + err.Error()
+	}
+	if !exp.Known {
+		return integrityUnknown, exp.Reason
+	}
+	if math.Abs(exp.Seconds-actual) > integrityTolerance(exp.Seconds) {
+		return integrityBad, fmt.Sprintf("文件头声明 %.3f 秒，实际只解码到 %.3f 秒", exp.Seconds, actual)
+	}
+	return integrityOK, ""
 }
 
 // integrityFailureSig 是「同一个文件、同样的大小和修改时间」的指纹。
-// 校验失败过的文件在没发生变化前不再重复解码，避免每分钟白跑一遍 ffmpeg。
+// 判定失败/无法判定的文件在没发生变化前不再重复解码，避免每分钟白跑 ffmpeg。
 type integrityFailureSig struct {
 	Size  int64
 	MTime int64
@@ -102,6 +354,13 @@ type integrityFailureSig struct {
 
 func integritySigOf(size int64, mtime int64) integrityFailureSig {
 	return integrityFailureSig{Size: size, MTime: mtime}
+}
+
+// integrityMemo 记住一次判定及其指纹。
+type integrityMemo struct {
+	Sig    integrityFailureSig
+	Status integrityStatus
+	Reason string
 }
 
 func fileBase(path string) string { return filepath.Base(path) }

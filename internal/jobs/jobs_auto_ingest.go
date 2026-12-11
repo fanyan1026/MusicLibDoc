@@ -112,15 +112,23 @@ func runAutoIngestOnce() {
 				continue
 			}
 			sig := integritySigOf(st.Size(), st.ModTime().Unix())
-			if prev, ok := autoIngestIntegrityFailures.Load(it.Src); ok && prev == sig {
-				// 上次已经判定不完整，文件还是原样：不再重复解码。
-				skipped++
-				continue
+			if prev, ok := autoIngestIntegrityFailures.Load(it.Src); ok {
+				if m, ok := prev.(integrityMemo); ok && m.Sig == sig {
+					// 上次已经判定不完整/无法判定，文件还是原样：不再重复解码。
+					skipped++
+					continue
+				}
 			}
-			if ierr := verifyAudioIntegrity(ffmpegPath, it.Src); ierr != nil {
-				autoIngestIntegrityFailures.Store(it.Src, sig)
-				failed++
-				store.Logf("WARN", fmt.Sprintf("自动入库：%s 完整性校验未通过，原地保留：%v", fileBase(it.Src), ierr))
+			status, reason := evaluateIntegrity(ffmpegPath, it.Src)
+			if status != integrityOK {
+				autoIngestIntegrityFailures.Store(it.Src, integrityMemo{Sig: sig, Status: status, Reason: reason})
+				if status == integrityBad {
+					failed++
+					store.Logf("WARN", fmt.Sprintf("自动入库：%s 完整性校验未通过，原地保留：%s", fileBase(it.Src), reason))
+				} else {
+					skipped++
+					store.Logf("WARN", fmt.Sprintf("自动入库：%s 无法判定完整性，原地保留：%s", fileBase(it.Src), reason))
+				}
 				continue
 			}
 			autoIngestIntegrityFailures.Delete(it.Src)

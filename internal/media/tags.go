@@ -6,6 +6,7 @@ package media
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -32,23 +33,27 @@ type Pic struct {
 type AudioInfo struct {
 	Path        string
 	Format      string // flac / mp3 / other
+	StreamMD5   string // FLAC STREAMINFO 里的原始 PCM MD5（小写 hex；全 0 时为空）
 	Title       string
 	Artist      string
 	AlbumArtist string
 	Album       string
 	Track       string
 	Duration    float64
-	Rate        int
-	Bits        int
-	Channels    int
-	Codec       string // 音频编码：aac / alac / mp3 / flac ...（用于试听兼容性判断）
-	Lyrics      []InlineLyric
-	Cover       []byte
-	Size        int64
-	MTime       int64
-	Comments    []Comment
-	Mp3Text     map[string]string
-	Mp3USLT     string
+	// DurationDeclared 表示 Duration 来自文件头的明确声明（如 MP3 的 Xing 帧数），
+	// 而不是按文件大小估算。前者可以用来判断文件是否完整，后者不行。
+	DurationDeclared bool
+	Rate             int
+	Bits             int
+	Channels         int
+	Codec            string // 音频编码：aac / alac / mp3 / flac ...（用于试听兼容性判断）
+	Lyrics           []InlineLyric
+	Cover            []byte
+	Size             int64
+	MTime            int64
+	Comments         []Comment
+	Mp3Text          map[string]string
+	Mp3USLT          string
 }
 
 type InlineLyric struct {
@@ -122,7 +127,7 @@ func ReadFLAC(path string) (*AudioInfo, error) {
 		}
 		switch btype {
 		case 0:
-			if len(body) >= 18 {
+			if len(body) >= 34 {
 				rate := uint32(body[10])<<12 | uint32(body[11])<<4 | uint32(body[12])>>4
 				channels := int((body[12]>>1)&0x07) + 1
 				bits := int((body[12]&0x01)<<4|body[13]>>4) + 1
@@ -130,6 +135,17 @@ func ReadFLAC(path string) (*AudioInfo, error) {
 				info.Rate, info.Channels, info.Bits = int(rate), channels, bits
 				if rate > 0 {
 					info.Duration = float64(total) / float64(rate)
+				}
+				md5sum := body[18:34]
+				zero := true
+				for _, b := range md5sum {
+					if b != 0 {
+						zero = false
+						break
+					}
+				}
+				if !zero {
+					info.StreamMD5 = hex.EncodeToString(md5sum)
 				}
 			}
 		case 4:
@@ -668,7 +684,7 @@ func ReadMP3(path string) (*AudioInfo, error) {
 	}
 	audio := make([]byte, 8192)
 	n, _ := f.ReadAt(audio, audioStart)
-	info.Duration = EstimateMP3Duration(audio[:n], audioBytes)
+	info.Duration, info.DurationDeclared = estimateMP3Duration(audio[:n], audioBytes)
 	return info, nil
 }
 
@@ -1287,6 +1303,13 @@ var mp3SampleRates = map[int][3]int{
 // 于是歌词时间轴清理把 duration+5 秒之后的整段歌词当成多余行删掉。
 // 现在用文件里的真实音频字节数，并优先读首帧的 Xing/Info 帧数（VBR 也准）。
 func EstimateMP3Duration(head []byte, audioBytes int64) float64 {
+	d, _ := estimateMP3Duration(head, audioBytes)
+	return d
+}
+
+// estimateMP3Duration 在返回时说明时长是不是头里声明的：
+// 只有 Xing/Info 的帧数算声明值；按文件大小算出来的只能当估算。
+func estimateMP3Duration(head []byte, audioBytes int64) (float64, bool) {
 	for i := 0; i+4 < len(head) && i < 8192; i++ {
 		if head[i] != 0xFF || head[i+1]&0xE0 != 0xE0 {
 			continue
@@ -1331,7 +1354,7 @@ func EstimateMP3Duration(head []byte, audioBytes int64) float64 {
 				flags := binary.BigEndian.Uint32(head[p+4 : p+8])
 				if flags&1 != 0 {
 					if frames := binary.BigEndian.Uint32(head[p+8 : p+12]); frames > 0 {
-						return float64(frames) * float64(samplesPerFrame) / float64(rate)
+						return float64(frames) * float64(samplesPerFrame) / float64(rate), true
 					}
 				}
 			}
@@ -1340,9 +1363,9 @@ func EstimateMP3Duration(head []byte, audioBytes int64) float64 {
 		if bytes <= 0 {
 			bytes = int64(len(head))
 		}
-		return float64(bytes) * 8 / (float64(kbps) * 1000)
+		return float64(bytes) * 8 / (float64(kbps) * 1000), false
 	}
-	return 0
+	return 0, false
 }
 
 func EncodeID3Text(ver byte, text string) (byte, []byte) {
