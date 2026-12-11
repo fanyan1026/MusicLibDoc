@@ -342,8 +342,9 @@ func normalizeFallbackAlbumNames(tracks []Obj) {
 	byDir := map[string][]Obj{}
 	order := []string{}
 	for _, t := range tracks {
-		dir := core.Str(t["album_dir"])
+		dir := AlbumDirOf(t)
 		if dir == "" {
+			// album_dir 与 path 都为空，没有可靠的分组依据，保持原样。
 			continue
 		}
 		if _, ok := byDir[dir]; !ok {

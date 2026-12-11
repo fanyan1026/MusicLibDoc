@@ -123,3 +123,24 @@ func TestAlbumDirOfUsesScanFallback(t *testing.T) {
 		t.Fatalf("没有目录信息时应返回空，得到 %q", got)
 	}
 }
+
+// 老库里 album_dir 为空的曲目，应回退用 path 所在目录参与兜底名归并，
+// 不能因为缺 album_dir 就单独成卡。
+func TestFallbackMergeUsesPathWhenAlbumDirEmpty(t *testing.T) {
+	dir := filepath.FromSlash("/music/Avril Lavigne/2013 - Avril Lavigne")
+	tracks := []Obj{
+		artistMergeTrack("1", "", "25", "Avril Lavigne"),
+		artistMergeTrack("2", "", "", "Avril Lavigne"),
+	}
+	tracks[0]["path"] = filepath.Join(dir, "01.flac")
+	tracks[1]["path"] = filepath.Join(dir, "02.flac")
+
+	assignAlbumArtists(tracks)
+
+	if name := core.Str(tracks[1]["album_name"]); name != "25" {
+		t.Fatalf("缺 album_dir 的兜底曲目应按 path 目录归并到 25，实际 %q", name)
+	}
+	if tracks[0]["album_id"] != tracks[1]["album_id"] {
+		t.Fatalf("同目录曲目应得到同一 album_id：%v vs %v", tracks[0]["album_id"], tracks[1]["album_id"])
+	}
+}
