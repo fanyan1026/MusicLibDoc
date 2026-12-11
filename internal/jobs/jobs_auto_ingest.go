@@ -26,6 +26,10 @@ const (
 
 var autoIngestOnce sync.Once
 
+// 完整性校验失败的文件按「路径 + 大小 + 修改时间」记忆：文件没变化前
+// 不重复跑 ffmpeg；用户补完文件后指纹变化，会自然重试。
+var autoIngestIntegrityFailures sync.Map
+
 // StartAutoIngest 启动后台轮询。开关在配置里（organize.auto_ingest），默认关闭。
 func StartAutoIngest() {
 	autoIngestOnce.Do(func() {
@@ -63,6 +67,21 @@ func runAutoIngestOnce() {
 	if v, ok := org["delete_source"].(bool); ok {
 		deleteSource = v
 	}
+	verifyIntegrity := true
+	if v, ok := org["verify_integrity"].(bool); ok {
+		verifyIntegrity = v
+	}
+	ffmpegPath := ""
+	if verifyIntegrity {
+		p, ferr := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
+		if ferr != nil {
+			// 开着完整性校验却找不到 ffmpeg 时不能放行：宁可原地等配置，
+			// 也不要把可能只写了一半的文件搬进乐库。
+			warnFFmpegMissing("自动入库已暂停：完整性校验开启，但" + ferr.Error())
+			return
+		}
+		ffmpegPath = p
+	}
 
 	led, err := intake.Default()
 	if err != nil {
@@ -85,6 +104,26 @@ func runAutoIngestOnce() {
 		if !autoIngestReady(it, delay) {
 			skipped++
 			continue
+		}
+		if verifyIntegrity {
+			st, statErr := os.Stat(it.Src)
+			if statErr != nil {
+				failed++
+				continue
+			}
+			sig := integritySigOf(st.Size(), st.ModTime().Unix())
+			if prev, ok := autoIngestIntegrityFailures.Load(it.Src); ok && prev == sig {
+				// 上次已经判定不完整，文件还是原样：不再重复解码。
+				skipped++
+				continue
+			}
+			if ierr := verifyAudioIntegrity(ffmpegPath, it.Src); ierr != nil {
+				autoIngestIntegrityFailures.Store(it.Src, sig)
+				failed++
+				store.Logf("WARN", fmt.Sprintf("自动入库：%s 完整性校验未通过，原地保留：%v", fileBase(it.Src), ierr))
+				continue
+			}
+			autoIngestIntegrityFailures.Delete(it.Src)
 		}
 		processed++
 		st, statErr := os.Stat(it.Src)

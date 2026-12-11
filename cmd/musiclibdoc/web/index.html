@@ -257,6 +257,12 @@
                   </div>
                   <label class="field" style="margin-top:8px"><span>文件静置多少秒后才搬（30–3600，默认 120）</span>
                     <input type="number" id="cfgOrgAutoDelay" min="30" max="3600" step="10" value="120"></label>
+                  <div class="checks" style="margin-top:6px">
+                    <label><input type="checkbox" id="cfgOrgVerifyIntegrity" checked> 入库前完整解码校验（调用系统 ffmpeg，防止半成品被搬进库）</label>
+                  </div>
+                  <label class="field" style="margin-top:8px"><span>ffmpeg 路径（留空自动查找；飞牛一般已内置）</span>
+                    <input type="text" id="cfgOrgFfmpegPath" placeholder="/usr/bin/ffmpeg"></label>
+                  <div class="hint" style="font-size:12px;margin-top:4px">开启后每首会完整解码一遍，校验不通过的文件留在待整理并写日志；关掉则只按文件大小和修改时间判断。</div>
                   <div class="hint" style="font-size:12px;margin-top:4px">缺标签、目标路径算不出来、或库里已有同名文件的曲目会留在待整理里，等你在「预览整理」里处理。自动入库的每一首也会记进「最近入库」，可以整张撤销。</div>
                 </div>
                 <div class="src-panel" style="margin-top:12px">

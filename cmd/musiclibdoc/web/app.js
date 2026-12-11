@@ -5151,6 +5151,8 @@ function fillOrgForm(c) {
   if ($("#cfgOrgDeleteSource")) $("#cfgOrgDeleteSource").checked = og.delete_source !== false;
   if ($("#cfgOrgReuseAlbum")) $("#cfgOrgReuseAlbum").checked = og.reuse_album_dir !== false;
   if ($("#cfgOrgAutoIngest")) $("#cfgOrgAutoIngest").checked = !!og.auto_ingest;
+  if ($("#cfgOrgVerifyIntegrity")) $("#cfgOrgVerifyIntegrity").checked = og.verify_integrity !== false;
+  if ($("#cfgOrgFfmpegPath")) $("#cfgOrgFfmpegPath").value = og.ffmpeg_path || "";
   if ($("#cfgOrgAutoDelay")) {
     const n = Number(og.auto_ingest_delay);
     $("#cfgOrgAutoDelay").value = String(Number.isFinite(n) && n >= 30 ? n : 120);
@@ -5766,6 +5768,8 @@ function orgFormSnapshot() {
     reuse_album_dir: c("cfgOrgReuseAlbum", true),
     auto_ingest: c("cfgOrgAutoIngest", false),
     auto_ingest_delay: Math.min(3600, Math.max(30, Number(v("cfgOrgAutoDelay", "120")) || 120)),
+    verify_integrity: c("cfgOrgVerifyIntegrity", true),
+    ffmpeg_path: v("cfgOrgFfmpegPath").trim(),
     categories: cat.categories,
     // 与保存时同一套取值：预览/执行看到的就是表格当前的样子。
     regions: orgRegionsPayload(),
@@ -6890,6 +6894,8 @@ async function saveConfig() {
       delete_source: $("#cfgOrgDeleteSource") ? $("#cfgOrgDeleteSource").checked : true,
       reuse_album_dir: $("#cfgOrgReuseAlbum") ? $("#cfgOrgReuseAlbum").checked : true,
       auto_ingest: $("#cfgOrgAutoIngest") ? $("#cfgOrgAutoIngest").checked : false,
+      verify_integrity: $("#cfgOrgVerifyIntegrity") ? $("#cfgOrgVerifyIntegrity").checked : true,
+      ffmpeg_path: $("#cfgOrgFfmpegPath") ? $("#cfgOrgFfmpegPath").value.trim() : "",
       auto_ingest_delay: (() => {
         const n = Number($("#cfgOrgAutoDelay") ? $("#cfgOrgAutoDelay").value : 120);
         return Number.isFinite(n) ? Math.min(3600, Math.max(30, n)) : 120;

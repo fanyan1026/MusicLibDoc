@@ -176,6 +176,10 @@ func defaultConfig() Obj {
 			// 开关默认关闭，delay 是文件写入后至少静置多少秒才搬（防下载器还在写）。
 			"auto_ingest":       false,
 			"auto_ingest_delay": 120,
+			// 自动入库前是否完整解码一遍（调用系统 ffmpeg）。
+			// 飞牛自带 ffmpeg；没有时自动入库会停下来等配置，而不是冒险搬半成品。
+			"verify_integrity": true,
+			"ffmpeg_path":      "",
 			// 复用库里已有的同专辑目录（只差年份写法），避免一张专辑被拆成两个目录。
 			"reuse_album_dir": true,
 			// 分类层靠地区时，国家码 → 分类目录的映射。
@@ -392,6 +396,12 @@ func SanitizeConfigPatch(body Obj) Obj {
 		}
 		if b, ok := raw["reuse_album_dir"].(bool); ok {
 			o["reuse_album_dir"] = b
+		}
+		if b, ok := raw["verify_integrity"].(bool); ok {
+			o["verify_integrity"] = b
+		}
+		if v, ok := raw["ffmpeg_path"].(string); ok {
+			o["ffmpeg_path"] = strings.TrimSpace(v)
 		}
 		// 这两条都是路径：只做语法校验，不 stat。NAS 存储池离线时 stat 会失败，
 		// 用 stat 过滤会把用户已保存的目录静默清空。
