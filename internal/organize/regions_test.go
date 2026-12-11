@@ -416,3 +416,20 @@ func TestMultiLanguageRegionByScript(t *testing.T) {
 		t.Fatalf("英文名应兜底：%#v", regions)
 	}
 }
+
+func TestManualRegionAcceptsDirName(t *testing.T) {
+	// 旧界面会把「库里文件夹名」写进 regions.manual；读取时要转回类别名，
+	// 否则预览按类别找不到规则，落位会和页面显示不一致。
+	cfg := core.Obj{"organize": core.Obj{
+		"regions": core.Obj{"dirs": core.Obj{"华语": "1", "欧美": "2"}, "manual": core.Obj{"Adele": "2"}},
+	}}
+	if got := ManualRegionsFromConfig(cfg)[normArtistKey("Adele")]; got != "欧美" {
+		t.Fatalf("目录名 2 应转成类别「欧美」，得到 %q", got)
+	}
+	cfg2 := core.Obj{"organize": core.Obj{
+		"regions": core.Obj{"dirs": core.Obj{"华语": "1", "欧美": "2"}, "manual": core.Obj{"Adele": "欧美"}},
+	}}
+	if got := ManualRegionsFromConfig(cfg2)[normArtistKey("Adele")]; got != "欧美" {
+		t.Fatalf("类别名不该被改坏，得到 %q", got)
+	}
+}

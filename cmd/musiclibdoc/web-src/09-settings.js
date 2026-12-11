@@ -2110,26 +2110,40 @@ function renderRegions(d) {
   }
   const items = d.items || [];
   const unmapped = d.unmapped || 0;
-  const rows = items.slice(0, 60).map((it) => {
+  const builtin = d.builtin || 0;
+  const cats = d.cats || [];
+  if (!items.length) {
+    body.innerHTML = `库里没有需要人工确认的艺人。内置清单 ${builtin} 条只在后台参与匹配，不在这里展示。` +
+      '<div class="muted" style="font-size:11.5px;margin-top:4px">点「识别歌手地区」会补查库里还没分类的艺人；查到的结果会出现在这里。</div>';
+    return;
+  }
+  const rows = items.slice(0, 500).map((it) => {
+    // 下拉本身已经显示「类别（目录）」，这里只在细分层或未映射时补一行说明。
     const cat = it.category
-      ? `<span style="color:#1a7f37">${esc(it.category)}</span>`
+      ? (it.category.indexOf(" / ") >= 0 ? `<span style="color:#1a7f37">${esc(it.category)}</span>` : "")
       : '<span style="color:#a8720a">未映射</span>';
     const kind = [it.type, it.gender].filter(Boolean).join(" · ");
-    // 手工归类：这一列的输入框就是「把这位歌手固定到某个类」的入口，
-    // 改完点「归类」写进配置；清空再点 = 恢复按识别结果自动判。
-    return `<tr><td>${esc(it.key)}${it.manual ? ' <span class="muted" style="font-size:11px">手工</span>' : ""}</td>` +
+    // 下拉里只放用户类别表里的类别名；空值 = 恢复按识别结果自动判。
+    const opts = ['<option value="">自动判定</option>'].concat(
+      cats.map((c) => {
+        const label = c.name && c.name !== c.dir ? `${c.name}（${c.dir}）` : (c.dir || c.name);
+        return `<option value="${esc(c.name || c.dir)}"${(c.name === it.base || c.dir === it.base) ? " selected" : ""}>${esc(label)}</option>`;
+      })
+    ).join("");
+    return `<tr><td>${esc(it.name || it.key)}${it.manual ? ' <span class="muted" style="font-size:11px">手工</span>' : ""}</td>` +
       `<td>${esc(it.code || "?")} ${esc(it.area || "")}` +
       (kind ? `<div class="muted" style="font-size:11px">${esc(kind)}</div>` : "") +
-      `</td><td>${cat}<div style="margin-top:3px"><input type="text" class="mini-cat" data-regioncat="${esc(it.key)}" ` +
-      `value="${esc(it.category || "")}" list="orgCatDirList" placeholder="改成哪个类">` +
-      `<button class="mini" data-regionset="${esc(it.key)}">归类</button></div></td>` +
-      `<td><button class="mini" data-regionforget="${esc(it.key)}">忘记</button></td></tr>`;
+      `</td><td>${cat}<div style="margin-top:3px;display:flex;gap:4px;align-items:center">` +
+      `<select class="mini-cat" data-regioncat="${esc(it.key)}">${opts}</select>` +
+      `<button class="mini" style="white-space:nowrap" data-regionset="${esc(it.key)}">归类</button></div></td>` +
+      `<td><button class="mini" style="white-space:nowrap" data-regionforget="${esc(it.key)}">忘记</button></td></tr>`;
   }).join("");
-  body.innerHTML = `已识别 <b>${total}</b> 位艺人` +
+  body.innerHTML = `需要你确认的艺人 <b>${total}</b> 位` +
     (unmapped ? `，其中 <b>${unmapped}</b> 位没映射到分类` : "") +
+    (builtin ? `；内置清单 <b>${builtin}</b> 条已在后台匹配，不在此列` : "") +
     (items.length < total ? `（下列前 ${items.length} 位）` : "") +
     `<table class="org-table" style="margin-top:6px"><thead><tr><th>艺人</th><th>国家 / 地区</th><th>会落到 / 手工改</th><th></th></tr></thead><tbody>${rows}</tbody></table>` +
-    '<div class="muted" style="font-size:11.5px;margin-top:4px">这里改过的归类会固定下来（配置里的 regions.manual），下次识别不会覆盖；清空输入框再点「归类」就恢复自动判定。库里已分好目录的艺人不走这张表——那些直接用你现有的分类目录。</div>';
+    '<div class="muted" style="font-size:11.5px;margin-top:4px">这里只列库里识别到、需要人工确认的艺人。改完点「归类」固定到配置里的 regions.manual，下次识别不会覆盖；选「自动判定」再点归类 = 恢复自动。库里已分好目录的艺人不走这张表。</div>';
 }
 
 /* 手工归类：把某位艺人固定到某个类别（清空 = 恢复自动）。 */
@@ -2173,3 +2187,4 @@ async function runRegionCheck() {
     if (btn) { btn.disabled = false; btn.textContent = "识别歌手地区"; }
   }
 }
+

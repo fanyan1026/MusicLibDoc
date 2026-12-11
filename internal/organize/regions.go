@@ -27,6 +27,7 @@ const ArtistRegionFile = "artist_region.json"
 
 // RegionEntry 是一个艺人的地区识别结果。
 type RegionEntry struct {
+	Name   string `json:"name,omitempty"`   // 展示用的原始艺人名；键是归一化后的，不能直接给用户看
 	Code   string `json:"code"`             // ISO 3166-1 国家码，可能为空（查不到）
 	Area   string `json:"area"`             // 地区名，如 United Kingdom
 	Gender string `json:"gender,omitempty"` // MusicBrainz 的 gender：male / female / 其他
@@ -269,11 +270,25 @@ func ManualRegionsFromConfig(cfg core.Obj) map[string]string {
 	org, _ := cfg["organize"].(core.Obj)
 	reg, _ := org["regions"].(core.Obj)
 	if raw, ok := reg["manual"].(core.Obj); ok {
+		dirs := CategoryDirsFromConfig(cfg)
+		// 早期界面把「库里文件夹名」（如 2）写进了手工归类；这里转回类别名，
+		// 否则预览时按类别找不到规则，会落到意料之外的目录。
+		dirToCat := map[string]string{}
+		for c, d := range dirs {
+			if d = strings.TrimSpace(d); d != "" {
+				dirToCat[d] = c
+			}
+		}
 		for k, v := range raw {
 			key := normArtistKey(k)
 			cat := strings.TrimSpace(core.Str(v))
 			if key == "" || cat == "" {
 				continue
+			}
+			if _, isCat := dirs[cat]; !isCat {
+				if c, ok := dirToCat[cat]; ok {
+					cat = c
+				}
 			}
 			out[key] = cat
 		}

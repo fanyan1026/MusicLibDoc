@@ -76,6 +76,9 @@ func loadSeedArtists() {
 			// 清单条目没有「识别时间」，用进程启动时间占位，避免界面上出现 1970 年。
 			At: time.Now().Unix(),
 		}
+		if len(a.Names) > 0 {
+			e.Name = strings.TrimSpace(a.Names[0])
+		}
 		for _, n := range a.Names {
 			// 别名可能带「·」「.」这类分隔符，归一化后再进索引。
 			if k := normArtistKey(n); k != "" {
@@ -132,7 +135,7 @@ func loadSeedTSV(b []byte) {
 		}
 		e := RegionEntry{
 			Code: code, Area: areaNames[code],
-			Source: "local", At: time.Now().Unix(),
+			Source: "local", At: time.Now().Unix(), Name: name,
 		}
 		if strings.EqualFold(kind, "group") {
 			e.Type = "Group"

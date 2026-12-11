@@ -133,7 +133,7 @@ func StartRegionCheck() *Job {
 				// 查不到也记一笔，避免每次点按钮都重查同一批；note 里标明来源。
 				// gender/type 也留着：有的艺人没有国家码，但性别/组合仍然可判。
 				cache[key] = organize.RegionEntry{
-					Code: "", Area: info.Area, Gender: info.Gender, Type: info.Type,
+					Code: "", Area: info.Area, Gender: info.Gender, Type: info.Type, Name: name,
 					At: time.Now().Unix(), Source: "musicbrainz",
 				}
 				delta[key] = cache[key]
@@ -141,7 +141,7 @@ func StartRegionCheck() *Job {
 			}
 			found++
 			cache[key] = organize.RegionEntry{
-				Code: info.Country, Area: info.Area, Gender: info.Gender, Type: info.Type,
+				Code: info.Country, Area: info.Area, Gender: info.Gender, Type: info.Type, Name: name,
 				At: time.Now().Unix(), Source: "musicbrainz",
 			}
 			delta[key] = cache[key]

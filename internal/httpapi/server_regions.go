@@ -67,43 +67,72 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(keys)
 	list := make([]core.Obj, 0, len(keys))
 	unmapped := 0
+	// 内置清单条目只用来「命中即定类」，不参与人工纠错：它们会自己落对，
+	// 库里也未必有这个人，全列出来只会淹没真正需要处理的行。
+	builtin := 0
 	// 手工归类与整理时同样先换成库里的目录名，页面显示才不会和实际落位对不上。
 	manual := organize.ManualRegionsFromConfig(cfg)
 	dirs := organize.CategoryDirsFromConfig(cfg)
+	// 下拉里给人看的标签：目录名 + 类别名（华语（1）），值仍然是库里真实目录名，
+	// 这样手工归类写进去的就是能直接落位的名字。
+	type catChoice struct{ dir, name string }
+	choices := make([]catChoice, 0, len(dirs))
+	for cat, d := range dirs {
+		if d = strings.TrimSpace(d); d != "" {
+			choices = append(choices, catChoice{dir: d, name: cat})
+		}
+	}
+	sort.Slice(choices, func(i, j int) bool { return choices[i].name < choices[j].name })
 	for _, k := range keys {
 		manCat := ""
 		if mc, ok := manual[k]; ok {
 			manCat = mc
-			if dir, has := dirs[mc]; has {
-				manCat = dir
-			}
 		}
 		e := cache[k]
-		cat := manCat
-		if cat == "" {
-			cat = organize.CategoryForArtistRegion(k, e.Code, m, def)
+		if e.Source == "local" && manCat == "" {
+			builtin++
+			continue
 		}
+		base := manCat
+		if base == "" {
+			base = organize.CategoryForArtistRegion(k, e.Code, m, def)
+		}
+		cat := base
 		if cat == "" {
 			unmapped++
-		} else if organize.SplitWanted(mode, sp, cat, shape) {
-			cat = organize.JoinCategory(cat, organize.SubDirForEntry(e, sp))
+		} else {
+			if organize.SplitWanted(mode, sp, cat, shape) {
+				cat = organize.JoinCategory(cat, organize.SubDirForEntry(e, sp))
+			}
+			// 展示用「类别名（库里文件夹）」：库里叫 1/2/3/4 时，只看类别名不知道落哪。
+			if dir := strings.TrimSpace(dirs[base]); dir != "" && dir != base {
+				cat = cat + "（" + dir + "）"
+			}
+		}
+		name := strings.TrimSpace(e.Name)
+		if name == "" {
+			name = k
 		}
 		list = append(list, core.Obj{
-			"key": k, "code": e.Code, "area": e.Area,
+			"key": k, "name": name, "code": e.Code, "area": e.Area,
 			"gender": e.Gender, "type": e.Type,
-			"at": e.At, "category": cat,
+			"at": e.At, "category": cat, "base": base,
 			"manual": manual[k] != "",
 		})
 	}
+	relevant := len(list)
 	truncated := false
 	if len(list) > 500 {
-		// 截断后不能再让前端按 total/unmapped 去列表里找条目：明确标记
-		// truncated 并给出实际返回条数，前端据此提示「缩小范围」。
 		list = list[:500]
 		truncated = true
 	}
+	cats := make([]core.Obj, 0, len(choices))
+	for _, c := range choices {
+		cats = append(cats, core.Obj{"dir": c.dir, "name": c.name})
+	}
 	WriteJSON(w, 200, core.Obj{
-		"enabled": enabled, "total": len(cache), "unmapped": unmapped,
+		"enabled": enabled, "total": relevant, "unmapped": unmapped,
+		"builtin": builtin, "cats": cats,
 		"shown": len(list), "truncated": truncated,
 		"default": def, "map": m, "items": list,
 	})
