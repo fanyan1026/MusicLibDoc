@@ -4992,7 +4992,9 @@ const BUILTIN_CAT_CODES = {
   "华语": ["CN", "HK", "TW", "MO", "SG"],
   "日韩": ["JP", "KR", "KP"],
   "欧美": ["US", "GB", "CA", "AU", "NZ", "IE", "FR", "DE", "IT", "ES", "PT", "NL",
-    "BE", "CH", "AT", "SE", "NO", "DK", "FI", "PL", "RU", "GR", "CZ"],
+    "BE", "CH", "AT", "SE", "NO", "DK", "FI", "PL", "RU", "GR", "CZ",
+    "TR", "IL", "SA", "AE", "QA", "KW", "BH", "OM", "JO", "LB", "IQ", "IR", "EG", "MA", "DZ", "TN",
+    "BR", "MX", "AR", "CL", "CO", "PE", "VE", "UY", "EC", "BO", "PY", "CR", "CU", "DO", "PA", "GT", "SV", "HN", "NI", "TT"],
   "其它": [],
 };
 const BUILTIN_CATS = ["华语", "日韩", "欧美", "其它"];
@@ -5031,11 +5033,14 @@ function catDirRowsFromConfig(og) {
   });
   return order.map(cat => {
     const own = (codesOf[cat] || []).sort();
+    const builtin = BUILTIN_CAT_CODES[cat] || [];
+    // 内置码和已存的码合并展示：中东/拉美/俄罗斯/澳洲这类后加的口径，
+    // 老配置打开表就能看到，保存即写入。
+    const codes = own.length ? Array.from(new Set(own.concat(builtin))).sort() : builtin;
     return {
       cat: cat,
       dir: String(dirs[cat] || ""),
-      // 这一类还没有任何国家码时，用内置清单垫上，保存后就成了显式配置。
-      codes: (own.length ? own : (BUILTIN_CAT_CODES[cat] || [])).join(","),
+      codes: codes.join(","),
     };
   });
 }

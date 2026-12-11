@@ -380,3 +380,20 @@ func TestBuiltinRegionMatching(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinCountryGroups(t *testing.T) {
+	// 中东 / 拉美 / 俄罗斯 / 澳洲内置算欧美：配置里只要用了欧美这一类，
+	// 这些没写进 map 的码也能落欧美；用户没启用欧美时仍走兜底。
+	m := map[string]string{"US": "欧美"}
+	for _, code := range []string{"BR", "MX", "SA", "AE", "TR", "IL", "RU", "AU"} {
+		if got := CategoryForCountry(code, m, "其它"); got != "欧美" {
+			t.Fatalf("%s = %q，应当欧美", code, got)
+		}
+	}
+	if got := CategoryForCountry("BR", map[string]string{"CN": "华语"}, "其它"); got != "其它" {
+		t.Fatalf("没启用欧美时 BR = %q，应当兜底", got)
+	}
+	if got := CategoryForCountry("CN", m, "其它"); got != "其它" {
+		t.Fatalf("CN 不在映射里 = %q，应当兜底", got)
+	}
+}

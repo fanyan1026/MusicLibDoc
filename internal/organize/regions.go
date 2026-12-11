@@ -278,7 +278,40 @@ func CategoryForCountry(code string, m map[string]string, def string) string {
 	if dir, ok := m[code]; ok {
 		return dir
 	}
+	// 内置口径：中东、拉美、俄罗斯、澳洲都算欧美。只在用户确实用了「欧美」
+	// 这一类（映射里出现过）时才补，避免把用户删掉的类别又变出来；
+	// 用户自己往别的类别里加同一个码，永远优先。
+	if builtinCat, ok := builtinCodeGroups[code]; ok && usesCategory(m, builtinCat) {
+		return builtinCat
+	}
 	return def
+}
+
+// builtinCodeGroups 是程序内置的「国家码 → 标准类别」口径。
+var builtinCodeGroups = map[string]string{}
+
+func init() {
+	west := []string{
+		// 俄罗斯 / 澳洲
+		"RU", "AU", "NZ",
+		// 中东
+		"TR", "IL", "SA", "AE", "QA", "KW", "BH", "OM", "JO", "LB", "IQ", "IR", "EG", "MA", "DZ", "TN",
+		// 拉美
+		"BR", "MX", "AR", "CL", "CO", "PE", "VE", "UY", "EC", "BO", "PY", "CR", "CU", "DO", "PA",
+		"GT", "SV", "HN", "NI", "TT",
+	}
+	for _, c := range west {
+		builtinCodeGroups[c] = "欧美"
+	}
+}
+
+func usesCategory(m map[string]string, cat string) bool {
+	for _, v := range m {
+		if v == cat {
+			return true
+		}
+	}
+	return false
 }
 
 // MergeCachedRegions 把缓存里已识别的地区补进「艺人 → 分类」映射。
