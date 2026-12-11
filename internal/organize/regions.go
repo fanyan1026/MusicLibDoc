@@ -305,6 +305,40 @@ func init() {
 	}
 }
 
+// CategoryForArtistRegion 给「多语种地区」的艺人定类：新加坡、马来西亚、
+// 印尼、泰国等地本地也出中文歌手，汉字名算华语，其他按兜底，
+// 不能像 CN/US 那样按国家一刀切。其他地区直接按国家码映射。
+func CategoryForArtistRegion(key, code string, m map[string]string, def string) string {
+	if MultiLanguageRegion(code) {
+		if detectScript(key) == "han" {
+			return chineseCategoryDir(m)
+		}
+		return def
+	}
+	return CategoryForCountry(code, m, def)
+}
+
+// multiLanguageRegions 是「本地也出中文歌手」的国家/地区：新加坡、马来西亚、
+// 印尼、泰国、菲律宾、越南、缅甸、柬埔寨、老挝、文莱。这些地方不能按国家一刀切，
+// 要按歌手名字形再判：汉字名算华语，其余按兜底。
+var multiLanguageRegions = map[string]bool{
+	"SG": true, "MY": true, "ID": true, "TH": true, "PH": true,
+	"VN": true, "MM": true, "KH": true, "LA": true, "BN": true,
+}
+
+// MultiLanguageRegion 报告这个国家码是否属于「多语种、需按字形再判」的地区。
+func MultiLanguageRegion(code string) bool {
+	return multiLanguageRegions[strings.ToUpper(strings.TrimSpace(code))]
+}
+
+// chineseCategoryDir 返回「华语」这一类在库里的真实目录名。
+func chineseCategoryDir(m map[string]string) string {
+	if dir, ok := m["CN"]; ok && dir != "" {
+		return dir
+	}
+	return "华语"
+}
+
 func usesCategory(m map[string]string, cat string) bool {
 	for _, v := range m {
 		if v == cat {
@@ -324,7 +358,12 @@ func MergeCachedRegions(regions map[string]string, cache map[string]RegionEntry,
 		if _, exists := regions[key]; exists {
 			continue
 		}
-		cat := CategoryForCountry(e.Code, m, def)
+		var cat string
+		if MultiLanguageRegion(e.Code) {
+			cat = CategoryForArtistRegion(key, e.Code, m, def)
+		} else {
+			cat = CategoryForCountry(e.Code, m, def)
+		}
 		if cat == "" {
 			continue
 		}

@@ -81,7 +81,7 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 		e := cache[k]
 		cat := manCat
 		if cat == "" {
-			cat = organize.CategoryForCountry(e.Code, m, def)
+			cat = organize.CategoryForArtistRegion(k, e.Code, m, def)
 		}
 		if cat == "" {
 			unmapped++

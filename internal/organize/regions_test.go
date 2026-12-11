@@ -397,3 +397,22 @@ func TestBuiltinCountryGroups(t *testing.T) {
 		t.Fatalf("CN 不在映射里 = %q，应当兜底", got)
 	}
 }
+
+func TestMultiLanguageRegionByScript(t *testing.T) {
+	// 新加坡/马来西亚不能按国家一刀切：中文名（梁静茹、林俊杰）进华语，
+	// 当地英文名艺人按兜底走，不硬塞进欧美。
+	m := map[string]string{"CN": "国语", "US": "欧美"}
+	regions := map[string]string{}
+	cache := map[string]RegionEntry{
+		normArtistKey("梁静茹"):             {Code: "MY"},
+		normArtistKey("林俊杰"):             {Code: "SG"},
+		normArtistKey("The Sam Willows"): {Code: "SG"},
+	}
+	MergeCachedRegions(regions, cache, m, "其它", RegionSplit{}, nil)
+	if regions[normArtistKey("梁静茹")] != "国语" || regions[normArtistKey("林俊杰")] != "国语" {
+		t.Fatalf("中文名应进华语：%#v", regions)
+	}
+	if regions[normArtistKey("The Sam Willows")] != "其它" {
+		t.Fatalf("英文名应兜底：%#v", regions)
+	}
+}

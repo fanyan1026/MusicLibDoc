@@ -4989,7 +4989,10 @@ let catDirRows = [];
 
 // 内置四类与它们默认认的国家码：欧美 / 其它 不填也能用，用户要改就覆盖。
 const BUILTIN_CAT_CODES = {
-  "华语": ["CN", "HK", "TW", "MO", "SG"],
+  "华语": ["CN", "HK", "TW", "MO"],
+  // SG / MY / ID / TH / PH / VN 等不是按国家定类，而是看歌手是不是中文名，
+  // 所以不写进内置码表：写在表里会把当地英文歌手也硬塞成华语。
+
   "日韩": ["JP", "KR", "KP"],
   "欧美": ["US", "GB", "CA", "AU", "NZ", "IE", "FR", "DE", "IT", "ES", "PT", "NL",
     "BE", "CH", "AT", "SE", "NO", "DK", "FI", "PL", "RU", "GR", "CZ",
@@ -4998,6 +5001,9 @@ const BUILTIN_CAT_CODES = {
   "其它": [],
 };
 const BUILTIN_CATS = ["华语", "日韩", "欧美", "其它"];
+// 这些地区本地也出中文歌手：不按国家定类，按歌手名是不是中文来判，
+// 所以从「华语」那一列里剔掉，免得把当地的英文歌手也塞成华语。
+const MULTI_LANG_CODES = ["SG", "MY", "ID", "TH", "PH", "VN", "MM", "KH", "LA", "BN"];
 
 // 没有任何配置时的四行底稿，让打开设置就能照着填。
 function catDirSeedRows() {
@@ -5036,7 +5042,8 @@ function catDirRowsFromConfig(og) {
     const builtin = BUILTIN_CAT_CODES[cat] || [];
     // 内置码和已存的码合并展示：中东/拉美/俄罗斯/澳洲这类后加的口径，
     // 老配置打开表就能看到，保存即写入。
-    const codes = own.length ? Array.from(new Set(own.concat(builtin))).sort() : builtin;
+    let codes = own.length ? Array.from(new Set(own.concat(builtin))).sort() : builtin;
+    if (cat === "华语") codes = codes.filter(c => !MULTI_LANG_CODES.includes(c));
     return {
       cat: cat,
       dir: String(dirs[cat] || ""),
