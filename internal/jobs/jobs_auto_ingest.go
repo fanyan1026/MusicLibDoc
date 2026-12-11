@@ -30,6 +30,24 @@ var autoIngestOnce sync.Once
 // 不重复跑 ffmpeg；用户补完文件后指纹变化，会自然重试。
 var autoIngestIntegrityFailures sync.Map
 
+// pruneIntegrityFailures 清理已经失效的失败缓存：文件删掉/改名/被补完，
+// 或者大小、修改时间变化，都应该丢掉旧结论，下一轮重新判定。
+func pruneIntegrityFailures() {
+	autoIngestIntegrityFailures.Range(func(k, v any) bool {
+		path, ok := k.(string)
+		if !ok {
+			autoIngestIntegrityFailures.Delete(k)
+			return true
+		}
+		memo, ok := v.(integrityMemo)
+		st, err := os.Stat(path)
+		if !ok || err != nil || st.IsDir() || memo.Sig != integritySigOf(st.Size(), st.ModTime().Unix()) {
+			autoIngestIntegrityFailures.Delete(path)
+		}
+		return true
+	})
+}
+
 // StartAutoIngest 启动后台轮询。开关在配置里（organize.auto_ingest），默认关闭。
 func StartAutoIngest() {
 	autoIngestOnce.Do(func() {
@@ -91,8 +109,13 @@ func runAutoIngestOnce() {
 	// 用户刚撤销回待整理的文件不能再自动搬一遍，否则「撤销」永远撤不掉。
 	reverted := autoIngestReverted(led)
 
+	// 清掉已经删除/改名/被补完的失败缓存，避免 sync.Map 只增不减。
+	// 文件还在但大小或修改时间变了，也删除，让下一轮重新校验。
+	pruneIntegrityFailures()
+
 	placed, skipped, failed := 0, 0, 0
 	processed := 0
+	integrityChecks := 0
 	for _, it := range res.Items {
 		if processed >= autoIngestBatch {
 			break
@@ -119,6 +142,12 @@ func runAutoIngestOnce() {
 					continue
 				}
 			}
+			// 每轮最多真正解码 autoIngestBatch 首。命中上面的失败缓存不计入，
+			// 避免坏文件占满预算后把后面的正常文件永久饿住。
+			if integrityChecks >= autoIngestBatch {
+				break
+			}
+			integrityChecks++
 			status, reason := evaluateIntegrity(ffmpegPath, it.Src)
 			if status != integrityOK {
 				autoIngestIntegrityFailures.Store(it.Src, integrityMemo{Sig: sig, Status: status, Reason: reason})

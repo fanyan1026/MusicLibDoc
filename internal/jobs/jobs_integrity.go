@@ -11,7 +11,7 @@ package jobs
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- FLAC STREAMINFO 规范固定用 MD5 校验 PCM，不是安全哈希
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -57,6 +58,7 @@ func resolveFFmpeg(configured string) (string, error) {
 	for _, p := range []string{
 		"/usr/bin/ffmpeg",
 		"/usr/local/bin/ffmpeg",
+		"/usr/trim/lib/mediasrv/ffmpeg", // 飞牛 fnOS 的 media 服务 ffmpeg（/usr/bin/ffmpeg 通常软链到这里）
 		"/usr/trim/bin/ffmpeg",
 		"/usr/trim/ffmpeg",
 	} {
@@ -76,7 +78,7 @@ func decodeAudioDuration(ffmpegPath, file string) (float64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), integrityDecodeTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, ffmpegPath,
+	cmd := exec.CommandContext(ctx, ffmpegPath, // #nosec G204 -- ffmpeg 路径来自管理员配置/PATH，参数固定，不经 shell
 		"-nostdin",
 		"-hide_banner",
 		"-v", "error",
@@ -113,32 +115,52 @@ func decodeAudioDuration(ffmpegPath, file string) (float64, error) {
 	return sec, nil
 }
 
-// progressDuration 从 ffmpeg -progress 的 key=value 输出里取最后一个
-// out_time_us（老版本会给 out_time_ms，但单位同样是微秒）。
+// progressDuration 从 ffmpeg -progress 的 key=value 输出里取实际解码时长。
+// 优先用 out_time（HH:MM:SS.ffffff），它没有单位歧义；其次 out_time_us。
+// out_time_ms 历史上既有按毫秒也有按微秒实现的版本，不能安全换算，直接忽略。
 func progressDuration(out []byte) (float64, bool) {
+	var timed float64
+	var haveTime bool
 	var us int64
-	var found bool
+	var haveUS bool
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
-		var raw string
 		switch {
+		case strings.HasPrefix(line, "out_time="):
+			if v, ok := parseFFmpegTime(strings.TrimPrefix(line, "out_time=")); ok {
+				timed, haveTime = v, true
+			}
 		case strings.HasPrefix(line, "out_time_us="):
-			raw = strings.TrimPrefix(line, "out_time_us=")
-		case strings.HasPrefix(line, "out_time_ms="):
-			raw = strings.TrimPrefix(line, "out_time_ms=")
-		default:
-			continue
+			raw := strings.TrimPrefix(line, "out_time_us=")
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err == nil && n >= 0 {
+				us, haveUS = n, true
+			}
 		}
-		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || n < 0 {
-			continue
-		}
-		us, found = n, true
 	}
-	if !found {
+	if haveTime {
+		return timed, true
+	}
+	if haveUS {
+		return float64(us) / 1e6, true
+	}
+	return 0, false
+}
+
+// parseFFmpegTime 解析 ffmpeg 的 out_time 值：HH:MM:SS.ffffff，
+// 小时位可能超过两位，小数位也可能不是 6 位。
+func parseFFmpegTime(raw string) (float64, bool) {
+	parts := strings.Split(strings.TrimSpace(raw), ":")
+	if len(parts) != 3 {
 		return 0, false
 	}
-	return float64(us) / 1e6, true
+	h, err1 := strconv.ParseInt(parts[0], 10, 64)
+	m, err2 := strconv.ParseInt(parts[1], 10, 64)
+	s, err3 := strconv.ParseFloat(parts[2], 64)
+	if err1 != nil || err2 != nil || err3 != nil || h < 0 || m < 0 || s < 0 {
+		return 0, false
+	}
+	return float64(h)*3600 + float64(m)*60 + s, true
 }
 
 type byteCounter int64
@@ -170,7 +192,7 @@ func decodeFLACPCM(ffmpegPath, file string, bits, channels, rate int) (float64, 
 
 	ctx, cancel := context.WithTimeout(context.Background(), integrityDecodeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffmpegPath,
+	cmd := exec.CommandContext(ctx, ffmpegPath, // #nosec G204 -- ffmpeg 路径来自管理员配置/PATH，参数固定，不经 shell
 		"-nostdin",
 		"-hide_banner",
 		"-v", "error",
@@ -186,7 +208,7 @@ func decodeFLACPCM(ffmpegPath, file string, bits, channels, rate int) (float64, 
 	)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	h := md5.New()
+	h := md5.New() // #nosec G401 -- FLAC STREAMINFO 规范固定使用 MD5，不是安全用途
 	var count byteCounter
 	cmd.Stdout = io.MultiWriter(h, &count)
 	err := cmd.Run()
@@ -235,9 +257,11 @@ func declaredDuration(path string) expectedDuration {
 			return expectedDuration{Bad: true, Reason: "OGG 缺少结束页（EOS），文件没写完"}
 		}
 	case ".mp3":
-		// TLEN 是 ID3 标签里声明时长的字段；Xing/Info 头声明帧数。
-		// 两者都没有时，现有解析只能按文件大小估算——半截文件会自己“算短”，
-		// 这种期望值没有意义，必须判为无法判定。
+		// Xing/Info 头声明的是精确帧数，优先级高于 TLEN：TLEN 只是标签里
+		// 写的毫秒数，有些工具会根据旧时长写入过期值，不能反过来覆盖 Xing。
+		if info.DurationDeclared && info.Duration > 0 {
+			break
+		}
 		if d, ok := mp3TLen(info); ok {
 			return expectedDuration{Seconds: d, Known: true}
 		}
@@ -273,6 +297,32 @@ func mp3TLen(info *media.AudioInfo) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// VerifyIntegrityForIngest 给手动入库/整张入库复用的完整性检查。
+// 设置关闭时直接放行；开启时和自动入库使用同一套严格判定：
+// 不完整或无法判定都不搬进乐库。
+func VerifyIntegrityForIngest(org core.Obj, file string) (bool, string) {
+	verify := true
+	if v, ok := org["verify_integrity"].(bool); ok {
+		verify = v
+	}
+	if !verify {
+		return true, ""
+	}
+	ffmpegPath, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
+	if err != nil {
+		return false, "完整性校验开启，但" + err.Error()
+	}
+	status, reason := evaluateIntegrity(ffmpegPath, file)
+	switch status {
+	case integrityOK:
+		return true, ""
+	case integrityBad:
+		return false, "文件未通过完整性校验，已原地保留：" + reason
+	default:
+		return false, "无法判定文件是否完整，已原地保留：" + reason
+	}
 }
 
 // oggHasEOS 读文件末尾最后一个 OggS 页，看 header_type 的 EOS 位。

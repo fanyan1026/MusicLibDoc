@@ -973,6 +973,12 @@ func parseID3Frames(body []byte, ver byte, tagUnsync bool, info *AudioInfo) {
 					info.Comments = append(info.Comments, Comment{Key: "date", Value: v})
 				}
 			}
+		case "TLEN":
+			// TLEN 是 ID3v2.3/2.4 标准的时长帧（毫秒）。以前只从 TXXX:TLEN
+			// 取，标准写入器写的 TLEN 读不到，导致完整 MP3 被判无法判定。
+			if v := strings.TrimSpace(DecodeTextFrame(text)); v != "" {
+				info.Mp3Text[id] = v
+			}
 		case "APIC":
 			// 内嵌封面：多张时取字节最大的那张（通常是最高分辨率的 front cover）。
 			if pic := DecodeAPIC(text); len(pic) > len(info.Cover) {
@@ -1036,6 +1042,11 @@ func parseID3v22(body []byte, info *AudioInfo) {
 				if !hasComment(info, "date") {
 					info.Comments = append(info.Comments, Comment{Key: "date", Value: v})
 				}
+			}
+		case "TLE":
+			// v2.2 的标准时长帧，对应 v2.3/2.4 的 TLEN。
+			if v := strings.TrimSpace(DecodeTextFrame(text)); v != "" {
+				info.Mp3Text["TLEN"] = v
 			}
 		case "PIC":
 			if pic := DecodePIC(text); len(pic) > len(info.Cover) {

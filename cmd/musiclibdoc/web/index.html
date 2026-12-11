@@ -262,7 +262,7 @@
                   </div>
                   <label class="field" style="margin-top:8px"><span>ffmpeg 路径（留空自动查找；飞牛一般已内置）</span>
                     <input type="text" id="cfgOrgFfmpegPath" placeholder="/usr/bin/ffmpeg"></label>
-                  <div class="hint" style="font-size:12px;margin-top:4px">开启后先读文件头声明的时长/总样本数（FLAC 还会读原始 PCM 的 MD5），再用 ffmpeg 完整解码到实际结束位置；两者对不上就留在待整理。头里没有可对照的声明值（例如无 Xing 帧数、无 TLEN 的 MP3）也留在待整理，不会放行。关掉则只按文件大小和修改时间判断。</div>
+                  <div class="hint" style="font-size:12px;margin-top:4px">开启后先读文件头声明的时长/总样本数（FLAC 还会读原始 PCM 的 MD5），再用 ffmpeg 完整解码到实际结束位置；两者对不上就留在待整理。头里没有可对照的声明值（例如无 Xing 帧数、无 TLEN 的 MP3）也留在待整理，不会放行。自动入库、手动入库和整张入库都走同一套校验；关掉则跳过这层校验，自动入库仍会等文件静置。</div>
                   <div class="hint" style="font-size:12px;margin-top:4px">缺标签、目标路径算不出来、或库里已有同名文件的曲目会留在待整理里，等你在「预览整理」里处理。自动入库的每一首也会记进「最近入库」，可以整张撤销。</div>
                 </div>
                 <div class="src-panel" style="margin-top:12px">

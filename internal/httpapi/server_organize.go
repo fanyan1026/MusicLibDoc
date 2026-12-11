@@ -374,6 +374,11 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 400, "源文件必须位于待整理目录或音乐目录内")
 		return
 	}
+	// 手动/整张入库和自动入库共用同一套完整性校验；设置里开启后不能绕过。
+	if ok, reason := jobs.VerifyIntegrityForIngest(org, src); !ok {
+		WriteErr(w, 400, reason)
+		return
+	}
 
 	// 随行文件（同名 .lrc、专辑封面）跟着一起入库：手动入库也享受，不另外要开关。
 	lyric, cover := organize.SidecarsFor(src)
