@@ -30,6 +30,10 @@ func EnrichRuleRegions(cfg core.Obj, r *Rule) {
 		return
 	}
 	if m, def, enabled := RegionMapFromConfig(core.Obj{"organize": org}); enabled {
+		// 没显式配兜底时，用「其它」这一类兜底：识别不出地区的直接进其它。
+		if strings.TrimSpace(def) == "" {
+			def = ImplicitOtherFallback(cfg)
+		}
 		// 用户固定了「华语→国语」这类目录名时，先换名再对齐：
 		// 显式指定的名字就是最终名字，库里有同名目录会直接复用，没有就按它新建。
 		m, def = RenameRegionMap(m, def, CategoryDirsFromConfig(cfg))
@@ -38,5 +42,22 @@ func EnrichRuleRegions(cfg core.Obj, r *Rule) {
 		shape := DetectSplitShape(r.Root, r.Categories, libraryAlbumDirs())
 		MergeCachedRegions(r.ArtistRegions, LoadRegionCache(), m, def, sp,
 			func(cat string) bool { return SplitWanted(mode, sp, cat, shape) })
+
+		// 手工归类最后盖一层：用户在「地区分配表」里纠正过的艺人，
+		// 不再受识别结果影响；类别名同样先换成库里的目录名。
+		if manual := ManualRegionsFromConfig(cfg); len(manual) > 0 {
+			dirs := CategoryDirsFromConfig(cfg)
+			for key, cat := range manual {
+				if dir, ok := dirs[cat]; ok {
+					cat = dir
+				}
+				if SplitWanted(mode, sp, cat, shape) {
+					// 手工只定类别，细分档按缓存里的性别/组合推。
+					entry := LoadRegionCache()[key]
+					cat = JoinCategory(cat, SubDirForEntry(entry, sp))
+				}
+				r.ArtistRegions[key] = cat
+			}
+		}
 	}
 }

@@ -819,6 +819,7 @@ var postOnlyAPIs = map[string]bool{
 	"/api/cue/tag":                true,
 	"/api/artist-regions/check":   true,
 	"/api/artist-regions/forget":  true,
+	"/api/artist-regions/manual":  true,
 	"/api/intake/revert":          true,
 	"/api/intake/forget":          true,
 	"/api/intake/mark":            true,

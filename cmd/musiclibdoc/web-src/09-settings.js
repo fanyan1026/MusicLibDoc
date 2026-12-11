@@ -520,6 +520,151 @@ async function openDrawer(tab) {
 }
 
 // 自动整理配置回填：设置抽屉与待整理工作台共用同一份表单。
+// 库根下第一层文件夹名，给「地区类别表」的文件夹名一列当候选：
+// 用户库里可能叫「1」「中文」这种看不出地区的名字，只能由他来指定。
+let catDirCandidates = null;
+
+async function loadCatDirCandidates(force) {
+  const list = $("#orgCatDirList");
+  if (!list) return;
+  if (!catDirCandidates || force) {
+    try {
+      const d = await api("/api/library/top-dirs");
+      catDirCandidates = (d && d.names) || [];
+    } catch (e) {
+      catDirCandidates = [];
+      return;
+    }
+  }
+  list.innerHTML = catDirCandidates
+    .map(n => `<option value="${escapeAttr(n)}"></option>`)
+    .join("");
+}
+
+/* ---------------- 地区类别表 ----------------
+ * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
+ * 而 CN / TW 的歌手算华语。所以把 categories（类别）/ dirs（类别→文件夹名）/
+ * map（国家码→类别）三份配置合成一张表，一行就是「类别 | 库里文件夹叫 | 国家码」。
+ */
+let catDirRows = [];
+
+// 没有任何配置时的四行底稿，让打开设置就能照着填。
+function catDirSeedRows() {
+  return ["华语", "日韩", "欧美", "其它"].map(cat => ({ cat: cat, dir: "", codes: "" }));
+}
+
+function catDirRowsFromConfig(og) {
+  const rg = (og && og.regions) || {};
+  const dirs = rg.dirs || {};
+  const map = rg.map || {};
+  const order = [];
+  const seen = {};
+  const push = (c) => {
+    c = String(c || "").trim();
+    if (!c || seen[c]) return;
+    seen[c] = true;
+    order.push(c);
+  };
+  (og.categories || []).forEach(x => push(x && x.dir));
+  Object.keys(dirs).sort().forEach(push);
+  Object.keys(map).forEach(k => push(map[k]));
+  if (!order.length) push("华语");
+  const codesOf = {};
+  Object.keys(map).forEach(k => {
+    const c = String(map[k] || "").trim();
+    if (!c) return;
+    (codesOf[c] = codesOf[c] || []).push(k.toUpperCase());
+  });
+  const rows = order.map(cat => ({
+    cat: cat,
+    dir: String(dirs[cat] || ""),
+    codes: (codesOf[cat] || []).sort().join(","),
+  }));
+  // 一个类别都没写的，补上底稿，别让用户对着空表。
+  if (rows.length === 1 && rows[0].cat === "华语" && !rows[0].dir && !rows[0].codes) return catDirSeedRows();
+  return rows;
+}
+
+function renderCatDirRows() {
+  const box = $("#orgCatDirRows");
+  if (!box) return;
+  if (!catDirRows.length) catDirRows = catDirSeedRows();
+  const head = `<div class="catdir-row catdir-head"><span>地区类别</span><span>库里该类的文件夹叫什么</span><span>哪些国家码算这一类</span><span></span></div>`;
+  const body = catDirRows.map((r, i) => `<div class="catdir-row">
+      <input type="text" data-i="${i}" data-k="cat" value="${escapeAttr(r.cat)}" placeholder="华语">
+      <input type="text" data-i="${i}" data-k="dir" value="${escapeAttr(r.dir)}" list="orgCatDirList" placeholder="选库里文件夹，如 中文">
+      <input type="text" data-i="${i}" data-k="codes" value="${escapeAttr(r.codes)}" placeholder="CN,TW">
+      <button class="mini catdir-del" data-i="${i}" title="删掉这一类">删除</button>
+    </div>`).join("");
+  box.innerHTML = head + body;
+}
+
+// 行内编辑直接写回 catDirRows，保存时统一收集，不用逐行读 DOM。
+function bindCatDirRows() {
+  const box = $("#orgCatDirRows");
+  if (!box || box.dataset.bound) return;
+  box.dataset.bound = "1";
+  box.addEventListener("input", (e) => {
+    const t = e.target;
+    const i = Number(t.getAttribute("data-i"));
+    const k = t.getAttribute("data-k");
+    if (!k || !catDirRows[i]) return;
+    catDirRows[i][k] = t.value;
+  });
+  box.addEventListener("click", (e) => {
+    if (!e.target.classList.contains("catdir-del")) return;
+    const i = Number(e.target.getAttribute("data-i"));
+    catDirRows.splice(i, 1);
+    renderCatDirRows();
+  });
+}
+
+/* 表 → 配置：类别名同时补进分类规则（没有关键词也留着，好让扫描去认库里已有的目录）。 */
+function orgCategoryTablePayload() {
+  const dirs = {};
+  const map = {};
+  const cats = [];
+  catDirRows.forEach((r) => {
+    const cat = String(r.cat || "").trim();
+    if (!cat) return;
+    if (!cats.includes(cat)) cats.push(cat);
+    const dir = String(r.dir || "").trim();
+    if (dir) dirs[cat] = dir;
+    String(r.codes || "").split(/[,，、\s]+/).forEach((c) => {
+      c = c.trim().toUpperCase();
+      if (c) map[c] = cat;
+    });
+  });
+  const rules = parseCategoryLines($("#cfgOrgCategories") ? $("#cfgOrgCategories").value : "");
+  cats.forEach((cat) => {
+    if (!rules.some(x => x.dir === cat)) rules.push({ dir: cat });
+  });
+  return { categories: rules, dirs: dirs, map: map };
+}
+
+/* 整理表单里「分类层」这一段：预览、执行、保存共用，避免预览用一套、入库用另一套。 */
+function orgRegionsPayload() {
+  const t = orgCategoryTablePayload();
+  return {
+    enabled: $("#cfgOrgRegionOn") ? $("#cfgOrgRegionOn").checked : true,
+    map: t.map,
+    default: $("#cfgOrgRegionDefault") ? $("#cfgOrgRegionDefault").value.trim() : "",
+    dirs: t.dirs,
+    split: {
+      mode: ($("#cfgOrgSplitOn") && !$("#cfgOrgSplitOn").checked)
+        ? "off"
+        : ($("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto"),
+      male: $("#cfgOrgSplitMale") ? $("#cfgOrgSplitMale").value.trim() : "",
+      female: $("#cfgOrgSplitFemale") ? $("#cfgOrgSplitFemale").value.trim() : "",
+      group: $("#cfgOrgSplitGroup") ? $("#cfgOrgSplitGroup").value.trim() : "",
+    },
+  };
+}
+
+function escapeAttr(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
 function fillOrgForm(c) {
   const og = (c && c.organize) || {};
   if ($("#cfgOrgInbox")) $("#cfgOrgInbox").value = og.inbox || "";
@@ -534,16 +679,12 @@ function fillOrgForm(c) {
   const rg = og.regions || {};
   // 两个开关：地区分类层总开关；性别/组合细分开关（关掉等于老的 mode=off）。
   if ($("#cfgOrgRegionOn")) $("#cfgOrgRegionOn").checked = rg.enabled !== false;
-  $$("#cfgOrgCategories, #cfgOrgRegionMap, #cfgOrgRegionDefault, #cfgOrgDirCJK, #cfgOrgDirJPKR, #cfgOrgDirWest, #cfgOrgDirOther")
-    .forEach(el => { el.disabled = rg.enabled === false; });
-  if ($("#cfgOrgRegionMap")) $("#cfgOrgRegionMap").value = regionLines(rg.map || {});
+  $$("#cfgOrgCategories, #cfgOrgRegionDefault").forEach(el => { el.disabled = rg.enabled === false; });
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
-  // 四类目录固定名：库里叫「国语」就填国语，规则里的「华语」会换成它。
-  const dirs = rg.dirs || {};
-  if ($("#cfgOrgDirCJK")) $("#cfgOrgDirCJK").value = dirs["华语"] || "";
-  if ($("#cfgOrgDirJPKR")) $("#cfgOrgDirJPKR").value = dirs["日韩"] || "";
-  if ($("#cfgOrgDirWest")) $("#cfgOrgDirWest").value = dirs["欧美"] || "";
-  if ($("#cfgOrgDirOther")) $("#cfgOrgDirOther").value = dirs["其它"] || "";
+  // 地区类别表：类别 / 库里文件夹名 / 国家码，三处配置合成一张表。
+  catDirRows = catDirRowsFromConfig(og);
+  renderCatDirRows();
+  loadCatDirCandidates();
   const spl = rg.split || {};
   // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
   const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
@@ -1133,6 +1274,7 @@ async function splitCue(btn, resume) {
 function orgFormSnapshot() {
   const v = (id, def = "") => { const el = $("#" + id); return el && typeof el.value === "string" ? el.value : def; };
   const c = (id, def) => { const el = $("#" + id); return el ? !!el.checked : def; };
+  const cat = orgCategoryTablePayload();
   return {
     inbox: v("cfgOrgInbox").trim(),
     root: v("cfgOrgRoot").trim(),
@@ -1140,26 +1282,9 @@ function orgFormSnapshot() {
     overwrite: v("cfgOrgOverwrite", "quality") || "quality",
     delete_source: c("cfgOrgDeleteSource", true),
     reuse_album_dir: c("cfgOrgReuseAlbum", true),
-    categories: parseCategoryLines(v("cfgOrgCategories")),
-    regions: {
-      // 与保存时同一套取值：预览/执行看到的就是开关当前的样子。
-      enabled: c("cfgOrgRegionOn", true),
-      map: parseRegionLines(v("cfgOrgRegionMap")),
-      default: v("cfgOrgRegionDefault").trim(),
-      // 四类固定目录名，预览时要跟保存后一致，否则「国语」预览显示成「华语」。
-      dirs: {
-        "华语": v("cfgOrgDirCJK").trim(),
-        "日韩": v("cfgOrgDirJPKR").trim(),
-        "欧美": v("cfgOrgDirWest").trim(),
-        "其它": v("cfgOrgDirOther").trim(),
-      },
-      split: {
-        mode: c("cfgOrgSplitOn", true) ? (v("cfgOrgSplitMode", "auto") || "auto") : "off",
-        male: v("cfgOrgSplitMale").trim(),
-        female: v("cfgOrgSplitFemale").trim(),
-        group: v("cfgOrgSplitGroup").trim(),
-      },
-    },
+    categories: cat.categories,
+    // 与保存时同一套取值：预览/执行看到的就是表格当前的样子。
+    regions: orgRegionsPayload(),
   };
 }
 
@@ -1962,16 +2087,35 @@ function renderRegions(d) {
       ? `<span style="color:#1a7f37">${esc(it.category)}</span>`
       : '<span style="color:#a8720a">未映射</span>';
     const kind = [it.type, it.gender].filter(Boolean).join(" · ");
-    return `<tr><td>${esc(it.key)}</td><td>${esc(it.code || "?")} ${esc(it.area || "")}` +
+    // 手工归类：这一列的输入框就是「把这位歌手固定到某个类」的入口，
+    // 改完点「归类」写进配置；清空再点 = 恢复按识别结果自动判。
+    return `<tr><td>${esc(it.key)}${it.manual ? ' <span class="muted" style="font-size:11px">手工</span>' : ""}</td>` +
+      `<td>${esc(it.code || "?")} ${esc(it.area || "")}` +
       (kind ? `<div class="muted" style="font-size:11px">${esc(kind)}</div>` : "") +
-      `</td><td>${cat}</td>` +
+      `</td><td>${cat}<div style="margin-top:3px"><input type="text" class="mini-cat" data-regioncat="${esc(it.key)}" ` +
+      `value="${esc(it.category || "")}" list="orgCatDirList" placeholder="改成哪个类">` +
+      `<button class="mini" data-regionset="${esc(it.key)}">归类</button></div></td>` +
       `<td><button class="mini" data-regionforget="${esc(it.key)}">忘记</button></td></tr>`;
   }).join("");
   body.innerHTML = `已识别 <b>${total}</b> 位艺人` +
     (unmapped ? `，其中 <b>${unmapped}</b> 位没映射到分类` : "") +
     (items.length < total ? `（下列前 ${items.length} 位）` : "") +
-    `<table class="org-table" style="margin-top:6px"><thead><tr><th>艺人</th><th>国家 / 地区</th><th>会落到</th><th></th></tr></thead><tbody>${rows}</tbody></table>` +
-    '<div class="muted" style="font-size:11.5px;margin-top:4px">库里已分好目录的艺人不走这张表——那些直接用你现有的分类目录。识别错了点「忘记」，下次重新查。</div>';
+    `<table class="org-table" style="margin-top:6px"><thead><tr><th>艺人</th><th>国家 / 地区</th><th>会落到 / 手工改</th><th></th></tr></thead><tbody>${rows}</tbody></table>` +
+    '<div class="muted" style="font-size:11.5px;margin-top:4px">这里改过的归类会固定下来（配置里的 regions.manual），下次识别不会覆盖；清空输入框再点「归类」就恢复自动判定。库里已分好目录的艺人不走这张表——那些直接用你现有的分类目录。</div>';
+}
+
+/* 手工归类：把某位艺人固定到某个类别（清空 = 恢复自动）。 */
+async function setRegionCategory(key, cat) {
+  const body = $("#orgRegionBody");
+  try {
+    await api("/api/artist-regions/manual", {
+      method: "POST",
+      body: JSON.stringify({ artist: key, category: (cat || "").trim() }),
+    });
+    await loadRegions(true);
+  } catch (e) {
+    if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || "归类失败")}</span>`;
+  }
 }
 
 async function forgetRegion(key) {

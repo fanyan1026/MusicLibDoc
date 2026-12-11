@@ -184,7 +184,7 @@ func TestWriteEndpointsRefuseGETAndViewer(t *testing.T) {
 	writePaths := []string{
 		"/api/organize/run", "/api/organize/one",
 		"/api/cue/split", "/api/cue/tag",
-		"/api/artist-regions/check", "/api/artist-regions/forget",
+		"/api/artist-regions/check", "/api/artist-regions/forget", "/api/artist-regions/manual",
 		"/api/intake/revert", "/api/intake/forget",
 		"/api/intake/mark", "/api/intake/move",
 		"/api/dirprobe/refresh", "/api/config/restore-corrupt",

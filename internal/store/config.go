@@ -174,6 +174,9 @@ func defaultConfig() Obj {
 				// 标准分类名 → 库里实际目录名。库里把华语那层叫「国语」「中文歌手」时，
 				// 在这里固定下来，规则和地区映射里的「华语」都会换成那个目录名。
 				"dirs": Obj{},
+				// 手工归类：艺人 → 类别。用户在「地区分配表」里改一条就写到这里，
+				// 优先级高于识别结果，用来纠正识别错的人。
+				"manual": Obj{},
 				// 细分层：地区下面再按性别/组合分一层，只对库里没有的新艺人生效。
 				// mode=auto 表示跟着库里已有结构走：平三层库保持平，
 				// 已经细分过的分类才给新艺人补一层。
@@ -426,15 +429,14 @@ func SanitizeConfigPatch(body Obj) Obj {
 				}
 				reg["default"] = def
 			}
-			// 标准分类名 → 库里实际目录名（华语→国语 这类固定映射）。
-			// 只认四类标准名，值按目录名规则校验；空值表示这一类不固定。
+			// 地区类别 → 库里实际目录名（华语→中文 这类固定映射）。
+			// 键就是用户在「地区类别表」里写的类别名，不限定四类；
+			// 值按目录名规则校验；空值表示这一类不固定，按库里现有目录自动对齐。
 			if src, ok := raw["dirs"].(Obj); ok {
 				dirs := Obj{}
 				for k, v := range src {
-					std := strings.TrimSpace(k)
-					switch std {
-					case "华语", "日韩", "欧美", "日本", "韩国", "其它":
-					default:
+					cat := strings.TrimSpace(k)
+					if cat == "" || len([]rune(cat)) > 40 || strings.ContainsAny(cat, `/\`) {
 						continue
 					}
 					dir := strings.TrimSpace(core.Str(v))
@@ -444,9 +446,28 @@ func SanitizeConfigPatch(body Obj) Obj {
 					if len([]rune(dir)) > 40 || strings.ContainsAny(dir, `/\`) {
 						continue
 					}
-					dirs[std] = dir
+					dirs[cat] = dir
 				}
 				reg["dirs"] = dirs
+			}
+			// 手工归类：艺人 → 类别，值按目录名规则校验；空值表示删掉这条覆盖。
+			if src, ok := raw["manual"].(Obj); ok {
+				manual := Obj{}
+				for k, v := range src {
+					artist := strings.TrimSpace(k)
+					if artist == "" || len([]rune(artist)) > 80 || strings.ContainsAny(artist, `/\`) {
+						continue
+					}
+					cat := strings.TrimSpace(core.Str(v))
+					if len([]rune(cat)) > 40 || strings.ContainsAny(cat, `/\`) {
+						continue
+					}
+					if cat == "" {
+						continue
+					}
+					manual[artist] = cat
+				}
+				reg["manual"] = manual
 			}
 			// 细分层的三个目录名和分类目录同样限制：不含斜杠、不超过 40 字。
 			// 只写用户真的传了的键，没传的沿用已保存值（空串表示该档不单列）。

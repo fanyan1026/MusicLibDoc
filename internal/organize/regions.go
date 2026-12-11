@@ -230,11 +230,50 @@ func RegionMapFromConfig(cfg core.Obj) (map[string]string, string, bool) {
 	return out, def, enabled
 }
 
-// CategoryForCountry 把国家码换成分类目录名。命中不了返回空串。
+// ManualRegionsFromConfig 读「手工归类」：艺人生成到类别，优先级高于识别结果。
+func ManualRegionsFromConfig(cfg core.Obj) map[string]string {
+	out := map[string]string{}
+	org, _ := cfg["organize"].(core.Obj)
+	reg, _ := org["regions"].(core.Obj)
+	if raw, ok := reg["manual"].(core.Obj); ok {
+		for k, v := range raw {
+			key := normArtistKey(k)
+			cat := strings.TrimSpace(core.Str(v))
+			if key == "" || cat == "" {
+				continue
+			}
+			out[key] = cat
+		}
+	}
+	return out
+}
+
+// ImplicitOtherFallback 没配兜底类时，把「其它」这一类当兜底。
+//
+// 用户的预期是「识别不出地区的直接进其它」。只要分类规则或地区类别表里
+// 有「其它」这一类，就让空国家码、没映射的码都落到它的目录名上。
+func ImplicitOtherFallback(cfg core.Obj) string {
+	dirs := CategoryDirsFromConfig(cfg)
+	if d := strings.TrimSpace(dirs["其它"]); d != "" {
+		return d
+	}
+	for _, r := range CategoryRulesFromConfig(cfg) {
+		if strings.TrimSpace(r.Dir) == "其它" {
+			return "其它"
+		}
+	}
+	return ""
+}
+
+// CategoryForCountry 把国家码换成分类目录名。
+//
+// 没识别出国家码（空码）或码没映射时，都落到 def（「其它」这类兜底类）：
+// 以前空码直接返回空串，导致识别不出来的艺人哪一层都不进，
+// 用户还得手工再分一次。
 func CategoryForCountry(code string, m map[string]string, def string) string {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if code == "" {
-		return ""
+		return def
 	}
 	if dir, ok := m[code]; ok {
 		return dir

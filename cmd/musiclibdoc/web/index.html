@@ -260,16 +260,15 @@
                   <div class="checks" style="margin:6px 0">
                     <label><input type="checkbox" id="cfgOrgRegionOn" checked> 启用地区 / 语种分类层（关掉后新歌一律不落分类目录，库里原有分类目录保持原样）</label>
                   </div>
-                  <label class="field"><span>分类规则（每行「目录 | 关键词，逗号分隔 | 字形」，后两段可省）</span><textarea id="cfgOrgCategories" rows="4" placeholder="华语 | mandopop,国语,华语 | han&#10;日韩 | jpop,kpop,k-rock | kana&#10;欧美 | pop,rock,欧美"></textarea></label>
-                  <div class="hint">下面四格是「库里这类文件夹到底叫什么」：写了就固定用这个名字，规则里写「华语」也会落成你填的目录名；留空按库里现有目录自动对齐（华语 / 中文歌手 / 中文 / 国语 / 华语歌手 / 华语音乐）。</div>
-                  <div class="row">
-                    <label class="field"><span>华语类目录叫</span><input type="text" id="cfgOrgDirCJK" placeholder="如：国语"></label>
-                    <label class="field"><span>日韩类目录叫</span><input type="text" id="cfgOrgDirJPKR" placeholder="如：日韩"></label>
-                    <label class="field"><span>欧美类目录叫</span><input type="text" id="cfgOrgDirWest" placeholder="如：欧美"></label>
-                    <label class="field"><span>其它/兜底目录叫</span><input type="text" id="cfgOrgDirOther" placeholder="如：其它"></label>
+                  <div class="src-head" style="margin-top:10px">
+                    <span>地区类别表</span>
+                    <button class="mini" id="btnCatDirAdd">+ 新增类别</button>
                   </div>
-                  <label class="field"><span>国家码 → 分类目录（每行「CN 华语」，只用于库里没有的新艺人）</span><textarea id="cfgOrgRegionMap" rows="4" placeholder="CN 华语&#10;TW 华语&#10;JP 日韩&#10;KR 日韩"></textarea></label>
-                  <label class="field"><span>没映射到的国家码落到（可留空，留空就猜不出不落分类）</span><input type="text" id="cfgOrgRegionDefault" placeholder="欧美"></label>
+                  <div class="hint">一行一个地区类别。<b>中间那列填「你库里这一类的文件夹叫什么」</b>：库里的文件夹叫「中文」，就在华语那行填「中文」，以后 CN / TW 的歌手都会落进 <code>库/中文/…</code>；留空则按库里现有目录自动对齐。右边那列填哪些国家码算这一类（如 <code>CN,TW,HK</code>）。中间的名字和你实际的文件夹一字不差，才会直接用那个目录。</div>
+                  <div id="orgCatDirRows" class="catdir"></div>
+                  <datalist id="orgCatDirList"></datalist>
+                  <label class="field"><span>分类规则（判定用的关键词与字形，第一列必须与上表类别同名）</span><textarea id="cfgOrgCategories" rows="4" placeholder="华语 | mandopop,国语,华语 | han&#10;日韩 | jpop,kpop,k-rock | kana&#10;欧美 | pop,rock,欧美"></textarea></label>
+                  <label class="field"><span>没映射到的国家码算哪一类（留空 = 自动进「其它」那一类；识别不出国家码的也走这里）</span><input type="text" id="cfgOrgRegionDefault" placeholder="其它"></label>
                   <div class="checks" style="margin:8px 0 6px">
                     <label><input type="checkbox" id="cfgOrgSplitOn"> 按「男歌手 / 女歌手 / 组合」再分一层（只影响库里没有的新艺人，已有目录不动）</label>
                   </div>

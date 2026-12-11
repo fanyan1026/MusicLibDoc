@@ -7,6 +7,7 @@ package httpapi
 
 import (
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 
@@ -37,6 +38,10 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 	cfg := store.LoadConfig()
 	cache := organize.LoadRegionCache()
 	m, def, enabled := organize.RegionMapFromConfig(cfg)
+	// 和整理时同一套兜底：识别不出国家码的会进「其它」。
+	if strings.TrimSpace(def) == "" {
+		def = organize.ImplicitOtherFallback(cfg)
+	}
 	// 展示的必须和整理时用的是同一套映射：库里叫「中文歌手」就显示中文歌手，
 	// 否则页面上写着「未映射」，实际入库时又分得进去，对不上。
 	if org, ok := cfg["organize"].(core.Obj); ok {
@@ -62,9 +67,22 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(keys)
 	list := make([]core.Obj, 0, len(keys))
 	unmapped := 0
+	// 手工归类与整理时同样先换成库里的目录名，页面显示才不会和实际落位对不上。
+	manual := organize.ManualRegionsFromConfig(cfg)
+	dirs := organize.CategoryDirsFromConfig(cfg)
 	for _, k := range keys {
+		manCat := ""
+		if mc, ok := manual[k]; ok {
+			manCat = mc
+			if dir, has := dirs[mc]; has {
+				manCat = dir
+			}
+		}
 		e := cache[k]
-		cat := organize.CategoryForCountry(e.Code, m, def)
+		cat := manCat
+		if cat == "" {
+			cat = organize.CategoryForCountry(e.Code, m, def)
+		}
 		if cat == "" {
 			unmapped++
 		} else if organize.SplitWanted(mode, sp, cat, shape) {
@@ -74,6 +92,7 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 			"key": k, "code": e.Code, "area": e.Area,
 			"gender": e.Gender, "type": e.Type,
 			"at": e.At, "category": cat,
+			"manual": manual[k] != "",
 		})
 	}
 	truncated := false
@@ -88,6 +107,63 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 		"shown": len(list), "truncated": truncated,
 		"default": def, "map": m, "items": list,
 	})
+}
+
+// handleRegionManual 手工把某位艺人归到某个类别（或清空恢复自动判定）。
+//
+// 识别结果只写缓存，这里写的是配置里的 regions.manual：用户在「地区分配表」
+// 里对某一行改了归类，就固定按他写的来，不再被下次识别覆盖。
+func handleRegionManual(w http.ResponseWriter, r *http.Request) {
+	if !RequireWrite(w, r) {
+		return
+	}
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	artist := strings.TrimSpace(core.Str(body["artist"]))
+	cat := strings.TrimSpace(core.Str(body["category"]))
+	if artist == "" || len([]rune(artist)) > 80 || strings.ContainsAny(artist, `/\`) {
+		WriteErr(w, 400, "艺人名不合法")
+		return
+	}
+	if len([]rune(cat)) > 40 || strings.ContainsAny(cat, `/\`) {
+		WriteErr(w, 400, "类别名不能带斜杠，也不要超过 40 字")
+		return
+	}
+	key := organize.NormArtistKey(artist)
+	err := store.UpdateConfig(func(cfg core.Obj) error {
+		org, _ := cfg["organize"].(core.Obj)
+		if org == nil {
+			org = core.Obj{}
+		}
+		reg, _ := org["regions"].(core.Obj)
+		if reg == nil {
+			reg = core.Obj{}
+		}
+		man, _ := reg["manual"].(core.Obj)
+		if man == nil {
+			man = core.Obj{}
+		}
+		// 先按归一化后的名字清一遍，避免「周杰伦 / 周杰倫」两条互相打架。
+		for k := range man {
+			if organize.NormArtistKey(core.Str(k)) == key {
+				delete(man, k)
+			}
+		}
+		if cat != "" {
+			man[artist] = cat
+		}
+		reg["manual"] = man
+		org["regions"] = reg
+		cfg["organize"] = org
+		return nil
+	})
+	if err != nil {
+		WriteErr(w, 500, "保存失败："+err.Error())
+		return
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true})
 }
 
 // handleRegionForget 删掉缓存里的一条，下次识别会重新查。
@@ -118,4 +194,57 @@ func handleRegionForget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "left": left})
+}
+
+// handleLibraryTopDirs 列出库根下的第一层文件夹名。
+//
+// 用户库里那层可能叫「中文」「1」「A」这种完全看不出地区的名字，
+// 光靠猜猜不出来。设置里的「地区类别表」拿这张表当候选，由用户指定
+// 「哪个文件夹代表华语」，而不是让程序去猜。
+func handleLibraryTopDirs(w http.ResponseWriter, r *http.Request) {
+	cfg := store.LoadConfig()
+	roots := make([]string, 0, 4)
+	if org, ok := cfg["organize"].(core.Obj); ok {
+		if root := strings.TrimSpace(core.Str(org["root"])); root != "" {
+			roots = append(roots, root)
+		}
+	}
+	for _, d := range core.ParseStringList(cfg["music_dirs"]) {
+		if d = strings.TrimSpace(d); d != "" {
+			roots = append(roots, d)
+		}
+	}
+	excl := map[string]bool{}
+	for _, x := range core.ParseStringList(cfg["exclude_dirs"]) {
+		excl[strings.TrimSpace(x)] = true
+	}
+	names := []string{}
+	seen := map[string]bool{}
+	used := []string{}
+	for _, root := range roots {
+		ents, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		used = append(used, root)
+		for _, e := range ents {
+			if !e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if name == "" || strings.HasPrefix(name, ".") || excl[name] {
+				continue
+			}
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			names = append(names, name)
+			if len(names) >= 500 {
+				break
+			}
+		}
+	}
+	sort.Strings(names)
+	WriteJSON(w, 200, core.Obj{"names": names, "roots": used})
 }

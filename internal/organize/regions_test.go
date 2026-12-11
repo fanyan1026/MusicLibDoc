@@ -10,6 +10,34 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
+func TestManualRegionsOverride(t *testing.T) {
+	// 手工归类优先级最高：识别结果、字形都改不了它；类别名也按 dirs 换成库里目录名。
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "中文"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.Obj{"organize": core.Obj{
+		"regions": core.Obj{
+			"enabled": true,
+			"dirs":    core.Obj{"华语": "中文"},
+			"manual":  core.Obj{"周杰伦": "华语"},
+		},
+		"categories": []interface{}{core.Obj{"dir": "华语", "script": "han"}},
+	}}
+	if got := ManualRegionsFromConfig(cfg)[normArtistKey("周杰伦")]; got != "华语" {
+		t.Fatalf("手工归类没读到：%q", got)
+	}
+	if got := ManualRegionsFromConfig(core.Obj{})[normArtistKey("周杰伦")]; got != "" {
+		t.Fatalf("空配置不该有手工归类：%q", got)
+	}
+	r := &Rule{Template: "{分类}/{歌名}", Root: root,
+		Categories: CategoryRulesFromConfig(cfg)}
+	EnrichRuleRegions(cfg, r)
+	if got := r.ArtistRegions[normArtistKey("周杰伦")]; got != "中文" {
+		t.Fatalf("手工归类应换成库里目录名「中文」，得到 %q", got)
+	}
+}
+
 func TestCategoryForCountry(t *testing.T) {
 	m := map[string]string{"CN": "华语", "JP": "日韩"}
 	cases := []struct{ code, want string }{
@@ -17,7 +45,7 @@ func TestCategoryForCountry(t *testing.T) {
 		{"jp", "日韩"},   // 小写也要认
 		{" CN ", "华语"}, // 空格要吃掉
 		{"GB", "欧美"},   // 没映射 → 兜底
-		{"", ""},       // 空码永远不猜
+		{"", "欧美"},     // 识别不出国家码 → 也进兜底类（「其它」）
 	}
 	for _, c := range cases {
 		if got := CategoryForCountry(c.code, m, "欧美"); got != c.want {
@@ -105,8 +133,9 @@ func TestMergeCachedRegionsKeepsLibraryFirst(t *testing.T) {
 	if regions[normArtistKey("Adele")] != "欧美" {
 		t.Errorf("缓存里的 Adele 没补进来：%q", regions[normArtistKey("Adele")])
 	}
-	if _, ok := regions[normArtistKey("查不到")]; ok {
-		t.Error("国家码为空的记录不该进映射")
+	// 识别不出国家码（空码）的，直接落兜底类「其它」，不再悬空。
+	if regions[normArtistKey("查不到")] != "欧美" {
+		t.Errorf("空国家码应落兜底类，得到 %q", regions[normArtistKey("查不到")])
 	}
 }
 

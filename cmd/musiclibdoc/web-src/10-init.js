@@ -67,30 +67,10 @@ async function saveConfig() {
       overwrite: $("#cfgOrgOverwrite") ? $("#cfgOrgOverwrite").value : "quality",
       delete_source: $("#cfgOrgDeleteSource") ? $("#cfgOrgDeleteSource").checked : true,
       reuse_album_dir: $("#cfgOrgReuseAlbum") ? $("#cfgOrgReuseAlbum").checked : true,
-      // 分类规则与地区映射一起保存：文本行 → 结构化，后端还会再做一遍白名单校验。
-      categories: $("#cfgOrgCategories") ? parseCategoryLines($("#cfgOrgCategories").value) : [],
-      regions: {
-        // 地区分类层总开关：关掉后新歌不落分类目录，规则/映射都不参与。
-        enabled: $("#cfgOrgRegionOn") ? $("#cfgOrgRegionOn").checked : true,
-        map: $("#cfgOrgRegionMap") ? parseRegionLines($("#cfgOrgRegionMap").value) : {},
-        default: $("#cfgOrgRegionDefault") ? $("#cfgOrgRegionDefault").value.trim() : "",
-        // 四类目录的固定名字：留空表示按库里现有目录自动对齐。
-        dirs: {
-          "华语": $("#cfgOrgDirCJK") ? $("#cfgOrgDirCJK").value.trim() : "",
-          "日韩": $("#cfgOrgDirJPKR") ? $("#cfgOrgDirJPKR").value.trim() : "",
-          "欧美": $("#cfgOrgDirWest") ? $("#cfgOrgDirWest").value.trim() : "",
-          "其它": $("#cfgOrgDirOther") ? $("#cfgOrgDirOther").value.trim() : "",
-        },
-        // 细分层：开关关掉就是 off；打开时按下拉决定 auto（跟库）/ on（一律细分）。
-        split: {
-          mode: ($("#cfgOrgSplitOn") && !$("#cfgOrgSplitOn").checked)
-            ? "off"
-            : ($("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto"),
-          male: $("#cfgOrgSplitMale") ? $("#cfgOrgSplitMale").value.trim() : "",
-          female: $("#cfgOrgSplitFemale") ? $("#cfgOrgSplitFemale").value.trim() : "",
-          group: $("#cfgOrgSplitGroup") ? $("#cfgOrgSplitGroup").value.trim() : "",
-        },
-      },
+      // 分类规则与地区类别表一起保存：表格里的类别名会补进分类规则，
+      // 「库里文件夹叫什么」「哪些国家码算这一类」都从表里取。
+      categories: orgCategoryTablePayload().categories,
+      regions: orgRegionsPayload(),
     },
     notify: notifyFormBody(),
   };
@@ -305,8 +285,18 @@ function bindEvents() {
   // 两个开关勾掉时灰掉它管着的输入框：免得用户改了规则/映射，却发现没生效。
   const regionOn = $("#cfgOrgRegionOn");
   if (regionOn) regionOn.addEventListener("change", () => {
-    $$("#cfgOrgCategories, #cfgOrgRegionMap, #cfgOrgRegionDefault, #cfgOrgDirCJK, #cfgOrgDirJPKR, #cfgOrgDirWest, #cfgOrgDirOther")
-      .forEach(el => { el.disabled = !regionOn.checked; });
+    $$("#cfgOrgCategories, #cfgOrgRegionDefault").forEach(el => { el.disabled = !regionOn.checked; });
+    $$("#orgCatDirRows input").forEach(el => { el.disabled = !regionOn.checked; });
+  });
+  // 地区类别表：行内编辑与「新增类别」。
+  bindCatDirRows();
+  const btnCatDirAdd = $("#btnCatDirAdd");
+  if (btnCatDirAdd) btnCatDirAdd.addEventListener("click", () => {
+    if (!catDirRows.length) catDirRows = catDirSeedRows();
+    catDirRows.push({ cat: "", dir: "", codes: "" });
+    renderCatDirRows();
+    const last = $$("#orgCatDirRows [data-k=cat]").pop();
+    if (last) last.focus();
   });
   const splitOn = $("#cfgOrgSplitOn");
   if (splitOn) splitOn.addEventListener("change", () => {
@@ -369,8 +359,17 @@ function bindEvents() {
   if (orgRegionBody) {
     orgRegionBody.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-regionforget]");
-      if (!btn) return;
-      forgetRegion(btn.getAttribute("data-regionforget"));
+      if (btn) {
+        forgetRegion(btn.getAttribute("data-regionforget"));
+        return;
+      }
+      // 「归类」：把同行输入框里的类别固定给这位艺人。
+      const setBtn = ev.target.closest("[data-regionset]");
+      if (setBtn) {
+        const key = setBtn.getAttribute("data-regionset");
+        const inp = ev.target.closest("td").querySelector("[data-regioncat]");
+        setRegionCategory(key, inp ? inp.value : "");
+      }
     });
   }
   // 预览表格代理：[data-orgsrc] 按钮 = 手动入库单条
