@@ -21,7 +21,11 @@ func TestOrganizeOwnedPathsOnlyInbox(t *testing.T) {
 	}
 	placed := filepath.Clean("/music/华语/整理落位.flac")
 	scanned := filepath.Clean("/music/华语/手动投放.flac")
+	autoPlaced := filepath.Clean("/music/华语/自动入库.flac")
 	if _, err := led.Add(intake.Entry{Source: intake.SourceInbox, Src: "inbox/a.flac", Dst: placed, Status: intake.StatusScanned}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := led.Add(intake.Entry{Source: intake.SourceAuto, Src: "inbox/b.flac", Dst: autoPlaced, Status: intake.StatusPlaced}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := led.Add(intake.Entry{Source: intake.SourceManual, Src: scanned, Dst: scanned, Status: intake.StatusScanned}); err != nil {
@@ -37,6 +41,9 @@ func TestOrganizeOwnedPathsOnlyInbox(t *testing.T) {
 	}
 	if owned[scanned] {
 		t.Fatal("扫描补记的曲目不该获得「路径归整理所有」的语义")
+	}
+	if !owned[autoPlaced] {
+		t.Fatal("自动入库的曲目也必须保护整理算出的路径，否则自动改名会让账本对不上")
 	}
 }
 

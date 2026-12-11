@@ -130,10 +130,13 @@ func Logf(level, msg string) {
 
 func defaultConfig() Obj {
 	return Obj{
-		"music_dirs":               []interface{}{},
-		"providers":                Obj{"lrclib": true, "netease": true, "qq": true},
-		"cookies":                  Obj{"netease": "", "qq": ""},
-		"artist_aliases":           []interface{}{},
+		"music_dirs":     []interface{}{},
+		"providers":      Obj{"lrclib": true, "netease": true, "qq": true},
+		"cookies":        Obj{"netease": "", "qq": ""},
+		"artist_aliases": []interface{}{},
+		// 歌手分组是否自动套用内置别名清单（中文名/英文名/拼音归到同一位）。
+		// 缺省开启；用户显式关掉时必须能存下来，否则每次保存又被默认值盖回去。
+		"artist_alias_seed":        true,
 		"net":                      Obj{"prefer_ipv4": true, "proxy": ""},
 		"lrclib":                   Obj{"contact": "", "app_id": ""},
 		"min_match_score":          65,
@@ -354,6 +357,9 @@ func SanitizeConfigPatch(body Obj) Obj {
 			}
 		}
 		out["artist_aliases"] = aliases
+	}
+	if b, ok := body["artist_alias_seed"].(bool); ok {
+		out["artist_alias_seed"] = b
 	}
 	if raw, ok := body["organize"].(Obj); ok {
 		o := Obj{}

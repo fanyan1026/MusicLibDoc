@@ -411,14 +411,10 @@ function renderDetail() {
     else if (act === "fixalbum") fixAlbum(al);
     else if (act === "tagalbum") scrapeAlbumTags([al.id]);
     else if (act === "editalbumtags") {
-      // 整张改标签 = 先勾上这张专辑的全部曲目，再走已有的「快速修改标签」，
-      // 只写专辑名/专辑艺人/演唱者/封面，标题与轨号不动。
-      S.selTracks.clear();
-      (al.tracks || []).forEach(t => S.selTracks.add(t.id));
-      if (typeof updateSelInfo === "function") updateSelInfo();
+      // 整张改标签：把这张专辑的曲目直接交给批量编辑器，不改用户当前的勾选。
       const dir = al.dir || al.path || "";
       if (!dir) toast("这张专辑没有目录路径，无法整张改标签", "err");
-      else openDirTagsEditor(dir);
+      else openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
     }
     else if (act === "verifyalbum") verifyContent([al.id]);
     else if (act === "cand") openCandidates(b.getAttribute("data-track"));

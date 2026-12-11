@@ -1628,10 +1628,14 @@ async function organizeAlbum(key, label, btn) {
     const rowBtn = Array.from(document.querySelectorAll("[data-orgsrc]"))
       .find(b => b.getAttribute("data-orgsrc") === it.src);
     const row = rowBtn ? rowBtn.closest("tr") : null;
+    // 批量入库也按用户当场改过的目标路径走，不能用预览时的旧值把改动吞了。
+    const dstInput = row ? row.querySelector(".org-dst") : null;
+    const dst = dstInput ? dstInput.value.trim() : it.dst;
+    if (!dst) { fail++; if (!firstErr) firstErr = "目标路径为空"; continue; }
     try {
       const d = await api("/api/organize/one", {
         method: "POST",
-        body: JSON.stringify({ src: it.src, dst: it.dst, overwrite: false, delete_source: del }),
+        body: JSON.stringify({ src: it.src, dst, overwrite: false, delete_source: del }),
       });
       if (d && d.status === "placed") {
         done++;
@@ -1761,7 +1765,7 @@ function renderIntake(items) {
   };
   let html = '<table class="org-table"><thead><tr><th style="width:14%">时间</th><th style="width:14%">来源</th><th>文件</th><th style="width:20%">状态</th><th style="width:10%"></th></tr></thead><tbody>';
   for (const it of items) {
-    const src = it.source === "inbox" ? "待整理" : "手动投放";
+    const src = it.source === "inbox" ? "待整理" : (it.source === "auto" ? "自动入库" : "手动投放");
     const canRevert = it.status === "placed" || it.status === "scanned";
     // 撤不回去的记录（源文件没删、库里文件又被别处改过）也要有结案出口，
     // 否则它会永远挂在「已入库」，并且一直被当成整理独占。fail/unknown 同样

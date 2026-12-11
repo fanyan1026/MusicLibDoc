@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -68,12 +69,18 @@ func runAutoIngestOnce() {
 		store.Logf("WARN", "自动入库：入库账本不可用，本轮不搬动任何文件："+err.Error())
 		return
 	}
+	// 用户刚撤销回待整理的文件不能再自动搬一遍，否则「撤销」永远撤不掉。
+	reverted := autoIngestReverted(led)
 
 	placed, skipped, failed := 0, 0, 0
 	processed := 0
 	for _, it := range res.Items {
 		if processed >= autoIngestBatch {
 			break
+		}
+		if autoIngestWasReverted(it.Src, reverted) {
+			skipped++
+			continue
 		}
 		if !autoIngestReady(it, delay) {
 			skipped++
@@ -110,6 +117,39 @@ func runAutoIngestOnce() {
 	if placed > 0 {
 		store.Logf("INFO", fmt.Sprintf("自动入库：落位 %d 首，跳过 %d，失败 %d", placed, skipped, failed))
 	}
+}
+
+// autoIngestReverted 收集「已被用户撤销」的源路径与撤销时间。
+// 文件名/修改时间没有变化时，这些文件不再自动入库：撤销是用户的明确决定。
+func autoIngestReverted(led *intake.Ledger) map[string]int64 {
+	out := map[string]int64{}
+	for _, e := range led.List(0, "", "") {
+		if e.Status != intake.StatusReverted || strings.TrimSpace(e.Src) == "" {
+			continue
+		}
+		k := filepath.Clean(e.Src)
+		if e.At > out[k] {
+			out[k] = e.At
+		}
+	}
+	return out
+}
+
+// autoIngestWasReverted 判断文件是否在撤销之后没再变化。
+// 用户重新放一份同名但更新的文件进来时，仍允许自动入库。
+func autoIngestWasReverted(src string, reverted map[string]int64) bool {
+	if len(reverted) == 0 || src == "" {
+		return false
+	}
+	at, ok := reverted[filepath.Clean(src)]
+	if !ok {
+		return false
+	}
+	st, err := os.Stat(src)
+	if err != nil {
+		return false
+	}
+	return st.ModTime().Unix() <= at
 }
 
 // autoIngestReady 只放行「无阻塞、无冲突、来源文件已经写完」的条目。

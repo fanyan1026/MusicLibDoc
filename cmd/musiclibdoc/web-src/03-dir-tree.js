@@ -14,8 +14,11 @@ function selectedTracksInDir(dir) {
   return Array.from(S.selTracks).map(id => S.tracks[id]).filter(t => t && inDir.has(t.id));
 }
 
-function openDirTagsEditor(dir) {
-  const tracks = selectedTracksInDir(dir);
+function openDirTagsEditor(dir, trackIds) {
+  // trackIds 来自「专辑详情 → 整张改标签」：不改用户当前勾选状态，只改这一批。
+  const tracks = Array.isArray(trackIds) && trackIds.length
+    ? trackIds.map(x => (typeof x === "string" ? S.tracks[x] : x)).filter(Boolean)
+    : selectedTracksInDir(dir);
   if (!tracks.length) return toast("请先在右侧勾选要修改的曲目", "err");
   const folderName = coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
   const writable = tracks.filter(t => t.tag_writable);

@@ -388,6 +388,9 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 			newEntry, aerr := led.Add(intake.Entry{
 				Source: intake.SourceInbox, Src: src, Dst: dst, Size: fi.Size(),
 				Status: intake.StatusPlaced, Note: "手动入库",
+				// 手动/整张入库也必须有任务号：否则不进「最近入库」待确认队列，
+				// 用户点完整张入库就找不到撤销入口。
+				JobID:    "manual",
 				Sidecars: out.Sidecars,
 			})
 			if aerr != nil {

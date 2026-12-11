@@ -826,8 +826,11 @@ function selectedTracksInDir(dir) {
   return Array.from(S.selTracks).map(id => S.tracks[id]).filter(t => t && inDir.has(t.id));
 }
 
-function openDirTagsEditor(dir) {
-  const tracks = selectedTracksInDir(dir);
+function openDirTagsEditor(dir, trackIds) {
+  // trackIds 来自「专辑详情 → 整张改标签」：不改用户当前勾选状态，只改这一批。
+  const tracks = Array.isArray(trackIds) && trackIds.length
+    ? trackIds.map(x => (typeof x === "string" ? S.tracks[x] : x)).filter(Boolean)
+    : selectedTracksInDir(dir);
   if (!tracks.length) return toast("请先在右侧勾选要修改的曲目", "err");
   const folderName = coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
   const writable = tracks.filter(t => t.tag_writable);
@@ -2251,14 +2254,10 @@ function renderDetail() {
     else if (act === "fixalbum") fixAlbum(al);
     else if (act === "tagalbum") scrapeAlbumTags([al.id]);
     else if (act === "editalbumtags") {
-      // 整张改标签 = 先勾上这张专辑的全部曲目，再走已有的「快速修改标签」，
-      // 只写专辑名/专辑艺人/演唱者/封面，标题与轨号不动。
-      S.selTracks.clear();
-      (al.tracks || []).forEach(t => S.selTracks.add(t.id));
-      if (typeof updateSelInfo === "function") updateSelInfo();
+      // 整张改标签：把这张专辑的曲目直接交给批量编辑器，不改用户当前的勾选。
       const dir = al.dir || al.path || "";
       if (!dir) toast("这张专辑没有目录路径，无法整张改标签", "err");
-      else openDirTagsEditor(dir);
+      else openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
     }
     else if (act === "verifyalbum") verifyContent([al.id]);
     else if (act === "cand") openCandidates(b.getAttribute("data-track"));
@@ -6078,10 +6077,14 @@ async function organizeAlbum(key, label, btn) {
     const rowBtn = Array.from(document.querySelectorAll("[data-orgsrc]"))
       .find(b => b.getAttribute("data-orgsrc") === it.src);
     const row = rowBtn ? rowBtn.closest("tr") : null;
+    // 批量入库也按用户当场改过的目标路径走，不能用预览时的旧值把改动吞了。
+    const dstInput = row ? row.querySelector(".org-dst") : null;
+    const dst = dstInput ? dstInput.value.trim() : it.dst;
+    if (!dst) { fail++; if (!firstErr) firstErr = "目标路径为空"; continue; }
     try {
       const d = await api("/api/organize/one", {
         method: "POST",
-        body: JSON.stringify({ src: it.src, dst: it.dst, overwrite: false, delete_source: del }),
+        body: JSON.stringify({ src: it.src, dst, overwrite: false, delete_source: del }),
       });
       if (d && d.status === "placed") {
         done++;
@@ -6211,7 +6214,7 @@ function renderIntake(items) {
   };
   let html = '<table class="org-table"><thead><tr><th style="width:14%">时间</th><th style="width:14%">来源</th><th>文件</th><th style="width:20%">状态</th><th style="width:10%"></th></tr></thead><tbody>';
   for (const it of items) {
-    const src = it.source === "inbox" ? "待整理" : "手动投放";
+    const src = it.source === "inbox" ? "待整理" : (it.source === "auto" ? "自动入库" : "手动投放");
     const canRevert = it.status === "placed" || it.status === "scanned";
     // 撤不回去的记录（源文件没删、库里文件又被别处改过）也要有结案出口，
     // 否则它会永远挂在「已入库」，并且一直被当成整理独占。fail/unknown 同样

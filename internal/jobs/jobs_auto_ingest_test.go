@@ -47,6 +47,34 @@ func TestAutoIngestReadyGates(t *testing.T) {
 	}
 }
 
+func TestAutoIngestSkipsRevertedFile(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "undo.flac")
+	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(src, old, old); err != nil {
+		t.Fatal(err)
+	}
+	reverted := map[string]int64{filepath.Clean(src): time.Now().Unix()}
+	if !autoIngestWasReverted(src, reverted) {
+		t.Fatal("撤销后未变化的文件必须跳过，否则用户撤销会被自动重新入库")
+	}
+
+	// 用户重新放了一份更新的同名文件：应允许再次自动入库。
+	fresh := time.Now().Add(time.Minute)
+	if err := os.Chtimes(src, fresh, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if autoIngestWasReverted(src, reverted) {
+		t.Fatal("更新的同名文件不应被旧撤销记录永久拦住")
+	}
+	if autoIngestWasReverted(filepath.Join(dir, "never.flac"), reverted) {
+		t.Fatal("没有撤销记录的路径不应跳过")
+	}
+}
+
 func TestAutoIngestDelayBounds(t *testing.T) {
 	cases := []struct {
 		in   interface{}

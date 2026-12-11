@@ -53,7 +53,8 @@ func organizeOwnedPaths() (map[string]bool, error) {
 		// 扫描已确认进库，两者是同一批文件的生命周期推进。
 		// 扫描补记的 SourceManual 记录（用户手动投放/存量发现）不在此列：它们
 		// 的路径不是整理算出来的，拦自动改名会把「新入库曲目自动改名」整体废掉。
-		if e.Source != intake.SourceInbox {
+		// SourceAuto 是后台自动入库，路径同样由整理模板算出，必须一起保护。
+		if e.Source != intake.SourceInbox && e.Source != intake.SourceAuto {
 			continue
 		}
 		if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
