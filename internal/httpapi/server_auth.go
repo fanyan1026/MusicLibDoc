@@ -815,6 +815,7 @@ var postOnlyAPIs = map[string]bool{
 	"/api/organize/run":           true,
 	"/api/organize/one":           true,
 	"/api/organize/tags":          true,
+	"/api/organize/tags/batch":    true,
 	"/api/cue/split":              true,
 	"/api/cue/tag":                true,
 	"/api/artist-regions/check":   true,

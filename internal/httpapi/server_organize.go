@@ -3,6 +3,7 @@ package httpapi
 // 自动整理：预览（只读）、执行（任务化）、以及入库账本的查询与撤销。
 
 import (
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -250,6 +251,124 @@ func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "src": viewerPath(r, src)})
+}
+
+// 待整理批量改标签：同一张专辑一次改公共字段。
+// 只接受待整理目录里的文件；先全部校验再写，避免一半在库外时已经改了另一半。
+const maxOrganizeTagBatch = 500
+
+func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
+	if !RequireWrite(w, r) {
+		return
+	}
+	body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
+	if !ok {
+		return
+	}
+	cfg := store.LoadConfig()
+	org, _ := cfg["organize"].(core.Obj)
+	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	if inbox == "" {
+		WriteErr(w, 400, "待整理目录未设置")
+		return
+	}
+
+	srcs := core.ParseStringList(body["srcs"])
+	if len(srcs) == 0 {
+		WriteErr(w, 400, "缺少要修改的文件")
+		return
+	}
+	if len(srcs) > maxOrganizeTagBatch {
+		WriteErr(w, 400, "一次最多批量修改 "+strconv.Itoa(maxOrganizeTagBatch)+" 首")
+		return
+	}
+
+	updates := map[string]string{}
+	for _, k := range []string{"artist", "album_artist", "album", "year", "disc", "genre"} {
+		if v, ok := body[k]; ok {
+			// 批量里空字符串表示「这项不修改」；逐首清空仍走单文件接口。
+			if s := strings.TrimSpace(core.Str(v)); s != "" {
+				updates[k] = s
+			}
+		}
+	}
+	if len(updates) == 0 {
+		// 允许只换封面；下面会再判断 cover 是否真的有字节。
+		if strings.TrimSpace(core.Str(body["cover_data"])) == "" {
+			WriteErr(w, 400, "没有要写入的标签")
+			return
+		}
+	}
+
+	var cover []byte
+	if raw := strings.TrimSpace(core.Str(body["cover_data"])); raw != "" {
+		if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
+			raw = raw[i+1:]
+		}
+		b, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			WriteErr(w, 400, "封面数据不是有效的 base64")
+			return
+		}
+		if len(b) == 0 || len(b) > media.CoverEmbedMax {
+			WriteErr(w, 400, "封面为空或超过大小上限")
+			return
+		}
+		norm, _, err := media.NormalizeCoverForEmbedding(b)
+		if err != nil {
+			WriteErr(w, 400, "封面无法识别："+err.Error())
+			return
+		}
+		cover = norm
+	}
+
+	seen := map[string]bool{}
+	clean := make([]string, 0, len(srcs))
+	for _, raw := range srcs {
+		src := strings.TrimSpace(raw)
+		if src == "" || seen[src] {
+			continue
+		}
+		seen[src] = true
+		if !pathWithin(inbox, src) {
+			WriteErr(w, 400, "批量改标签只允许待整理目录里的文件："+filepath.Base(src))
+			return
+		}
+		st, err := os.Stat(src)
+		if err != nil || !st.Mode().IsRegular() {
+			WriteErr(w, 400, "文件不存在或不是普通文件："+filepath.Base(src))
+			return
+		}
+		if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
+			WriteErr(w, 400, "不是支持的音频格式："+filepath.Base(src))
+			return
+		}
+		clean = append(clean, src)
+	}
+	if len(clean) == 0 {
+		WriteErr(w, 400, "没有可修改的文件")
+		return
+	}
+
+	updated := 0
+	errs := make([]string, 0)
+	for _, src := range clean {
+		var err error
+		if len(cover) > 0 {
+			err = media.WriteAudioTagsWithCover(src, updates, cover, nil, false)
+		} else {
+			err = media.WriteAudioTags(src, updates, nil, false)
+		}
+		if err != nil {
+			errs = append(errs, filepath.Base(src)+"："+err.Error())
+			continue
+		}
+		updated++
+	}
+	WriteJSON(w, 200, core.Obj{
+		"ok": len(errs) == 0, "updated": updated, "failed": len(errs),
+		"errors": errs,
+	})
 }
 
 // pathWithin 判断 p 是否严格在 root 内部（root 自身不算）。

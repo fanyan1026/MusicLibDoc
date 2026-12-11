@@ -1238,6 +1238,7 @@ func Handler(assets fs.FS) http.Handler {
 	mux.HandleFunc("/api/organize/run", RequireAuth(handleOrganizeRun))
 	mux.HandleFunc("/api/organize/one", RequireAuth(handleOrganizeOne))
 	mux.HandleFunc("/api/organize/tags", RequireAuth(handleOrganizeTags))
+	mux.HandleFunc("/api/organize/tags/batch", RequireAuth(handleOrganizeTagsBatch))
 	mux.HandleFunc("/api/organize/style", RequireAuth(handleOrganizeStyle))
 	// CUE 分割：整轨 + .cue → 分轨，落在待整理目录里等入库。
 	mux.HandleFunc("/api/cue/list", RequireAuth(handleCueList))

@@ -395,6 +395,11 @@ function bindEvents() {
         openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
         return;
       }
+      const albumTagBtn = ev.target.closest("[data-orgalbumtag]");
+      if (albumTagBtn) {
+        openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
+        return;
+      }
       const albumBtn = ev.target.closest("[data-orgalbum]");
       if (albumBtn) {
         organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
