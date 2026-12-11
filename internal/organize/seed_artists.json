@@ -88,7 +88,7 @@
   {"n": ["IU", "李知恩"], "code": "KR", "area": "韩国", "gender": "female"},
   {"n": ["TWICE"], "code": "KR", "area": "韩国", "type": "Group"},
   {"n": ["EXO"], "code": "KR", "area": "韩国", "type": "Group"},
-  {"n": ["泰妍", "Taeyeon"], "code": "KR", "area": "韩国", "gender": "female"},
+  {"n": ["泰妍", "Taeyeon", "太妍"], "code": "KR", "area": "韩国", "gender": "female"},
   {"n": ["Rain", "郑智薰"], "code": "KR", "area": "韩国", "gender": "male"},
   {"n": ["东方神起", "TVXQ"], "code": "KR", "area": "韩国", "type": "Group"},
   {"n": ["Super Junior"], "code": "KR", "area": "韩国", "type": "Group"},

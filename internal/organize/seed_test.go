@@ -96,6 +96,23 @@ func TestSeedTSVNoDuplicateArtistRows(t *testing.T) {
 	}
 }
 
+// 清单整表重写时的覆盖守护：这些写法以前能命中，清理重复行后必须继续命中。
+// 尤其是繁体主名 + 简体别名的组合：normArtistKey 不做繁转简，只留一半会漏。
+func TestSeedAliasCoverageDoesNotRegress(t *testing.T) {
+	cases := []struct{ name, code string }{
+		{"太妍", "KR"},
+		{"Edith Piaf", "FR"},
+		{"請夏", "KR"},
+		{"山口百恵", "JP"},
+	}
+	for _, c := range cases {
+		e, ok := seedLookup(c.name)
+		if !ok || e.Code != c.code {
+			t.Fatalf("%s 命中 %q ok=%v，想要 %q", c.name, e.Code, ok, c.code)
+		}
+	}
+}
+
 func TestSeedScaleAndSamples(t *testing.T) {
 	all := SeedArtists()
 	if len(all) < 2000 {
