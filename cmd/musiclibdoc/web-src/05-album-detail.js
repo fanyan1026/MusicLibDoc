@@ -363,6 +363,7 @@ function albumDetailPlan(al) {
   };
   add("versions", "手动选版本", "从平台候选挑一个版本，只建立映射；要下载再点「下载歌词」");
   add("tagalbum", "刮削标签与封面", "先读取平台结果，逐首确认/修改后再写入；不改歌词");
+  add("editalbumtags", "整张改标签", "把这张专辑的所有曲目一起改专辑名、专辑艺人、演唱者与封面；标题和轨号不动");
   if (ui.fixable) add("fixalbum", `修复本专辑（${ui.fixable} 首）`, "只做本地确定性修复");
   add("verifyalbum", "核对歌词", "只读核对，不改文件");
   if (ui.matched) add("redownloadalbum", "强制重新下载", "覆盖整张专辑的非锁定歌词；先在预览里确认", false);
@@ -409,6 +410,16 @@ function renderDetail() {
     else if (act === "unmatchalbum") unmatchAlbum(al);
     else if (act === "fixalbum") fixAlbum(al);
     else if (act === "tagalbum") scrapeAlbumTags([al.id]);
+    else if (act === "editalbumtags") {
+      // 整张改标签 = 先勾上这张专辑的全部曲目，再走已有的「快速修改标签」，
+      // 只写专辑名/专辑艺人/演唱者/封面，标题与轨号不动。
+      S.selTracks.clear();
+      (al.tracks || []).forEach(t => S.selTracks.add(t.id));
+      if (typeof updateSelInfo === "function") updateSelInfo();
+      const dir = al.dir || al.path || "";
+      if (!dir) toast("这张专辑没有目录路径，无法整张改标签", "err");
+      else openDirTagsEditor(dir);
+    }
     else if (act === "verifyalbum") verifyContent([al.id]);
     else if (act === "cand") openCandidates(b.getAttribute("data-track"));
     else if (act === "preview") previewTrack(b.getAttribute("data-track"));

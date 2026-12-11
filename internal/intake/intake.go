@@ -33,6 +33,9 @@ func newID() string {
 const (
 	SourceInbox  = "inbox"  // 从「待整理」目录整理进来的
 	SourceManual = "manual" // 用户/外部工具直接投放进音乐库的
+	// SourceAuto 是后台自动入库：没有手动整理任务，但同样要进待确认队列，
+	// 否则用户根本不知道它悄悄搬了文件。
+	SourceAuto = "auto"
 )
 
 // 状态。
@@ -302,7 +305,10 @@ func (l *Ledger) Queue(limit int) []Entry {
 	defer l.mu.Unlock()
 	out := make([]Entry, 0, len(l.entries))
 	for _, e := range l.entries {
-		if e.JobID == "" || e.Review == ReviewOK {
+		if e.Review == ReviewOK {
+			continue
+		}
+		if e.JobID == "" && e.Source != SourceAuto {
 			continue
 		}
 		if e.Status != StatusPlaced && e.Status != StatusScanned {

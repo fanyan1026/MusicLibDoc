@@ -36,6 +36,7 @@ async function saveConfig() {
     existing_compare: val("cfgExisting", "auto"),
     exclude_dirs: val("cfgExclude").split(",").map(s => s.trim()).filter(Boolean),
     artist_aliases: val("cfgArtistAliases").split("\n").map(s => s.trim()).filter(Boolean),
+    artist_alias_seed: chk("cfgArtistSeed", true),
     providers: { lrclib: chk("cfgLrclib"), netease: chk("cfgNetease"), qq: chk("cfgQq") },
     lrclib: { contact: val("cfgLrclibContact").trim(), app_id: ((S.config || {}).lrclib || {}).app_id || "" },
     cookies: { netease: newNetCookie, qq: newQqCookie },
@@ -67,6 +68,11 @@ async function saveConfig() {
       overwrite: $("#cfgOrgOverwrite") ? $("#cfgOrgOverwrite").value : "quality",
       delete_source: $("#cfgOrgDeleteSource") ? $("#cfgOrgDeleteSource").checked : true,
       reuse_album_dir: $("#cfgOrgReuseAlbum") ? $("#cfgOrgReuseAlbum").checked : true,
+      auto_ingest: $("#cfgOrgAutoIngest") ? $("#cfgOrgAutoIngest").checked : false,
+      auto_ingest_delay: (() => {
+        const n = Number($("#cfgOrgAutoDelay") ? $("#cfgOrgAutoDelay").value : 120);
+        return Number.isFinite(n) ? Math.min(3600, Math.max(30, n)) : 120;
+      })(),
       // 分类规则与地区类别表一起保存：表格里的类别名会补进分类规则，
       // 「库里文件夹叫什么」「哪些国家码算这一类」都从表里取。
       categories: orgCategoryTablePayload().categories,
@@ -385,6 +391,11 @@ function bindEvents() {
       const tagBtn = ev.target.closest("[data-orgtag]");
       if (tagBtn) {
         openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
+        return;
+      }
+      const albumBtn = ev.target.closest("[data-orgalbum]");
+      if (albumBtn) {
+        organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
         return;
       }
       const btn = ev.target.closest("[data-orgsrc]");

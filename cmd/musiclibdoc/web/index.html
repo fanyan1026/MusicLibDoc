@@ -251,6 +251,15 @@
                   <label><input type="checkbox" id="cfgOrgReuseAlbum" checked> 复用库里已有的同专辑目录（只差年份写法时不新建兄弟目录）</label>
                 </div>
                 <div class="src-panel" style="margin-top:12px">
+                  <div class="src-head"><span>自动入库</span><span class="hint">识别不了的原地不动</span></div>
+                  <div class="checks">
+                    <label><input type="checkbox" id="cfgOrgAutoIngest"> 开启自动入库：文件静置后自动落位，只处理艺人/专辑/标题识别完整且无同名冲突的曲目</label>
+                  </div>
+                  <label class="field" style="margin-top:8px"><span>文件静置多少秒后才搬（30–3600，默认 120）</span>
+                    <input type="number" id="cfgOrgAutoDelay" min="30" max="3600" step="10" value="120"></label>
+                  <div class="hint" style="font-size:12px;margin-top:4px">缺标签、目标路径算不出来、或库里已有同名文件的曲目会留在待整理里，等你在「预览整理」里处理。自动入库的每一首也会记进「最近入库」，可以整张撤销。</div>
+                </div>
+                <div class="src-panel" style="margin-top:12px">
                   <div class="src-head">
                     <span>分类层（地区 / 语种）</span>
                     <button class="mini" id="btnRegionCheck">识别歌手地区</button>
@@ -335,6 +344,8 @@
                 <textarea id="cfgArtistAliases" rows="8" placeholder="周深 = Zhou Shen&#10;周深 = 查无此神&#10;张学友 = Jacky Cheung"></textarea>
               </label>
               <div class="hint">繁简体会自动合并；「黑豹 / 黑豹乐队」「S.H.E. / S.H.E」这类只差标点、乐队后缀的写法也会自动归并。中英文名、艺名这种字面完全无关的写法没有可靠的自动识别方式，在这里手工合并最稳。保存后重新扫描音乐库生效。</div>
+              <label><input type="checkbox" id="cfgArtistSeed" checked> 自动套用内置别名清单（标签里一个写中文、一个写英文时自动归到同一位歌手）</label>
+              <div class="hint">内置清单与「识别歌手地区」共用同一份数据；这里的自动归并只影响歌手分组，不改地区判定。手工写的别名优先，内置只补空缺。</div>
               <div class="src-panel">
                 <div class="src-head">
                   <span>联网查询歌手别名</span>

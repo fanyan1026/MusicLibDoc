@@ -169,6 +169,10 @@ func defaultConfig() Obj {
 				Obj{"dir": "其它"},
 			},
 			"delete_source": true,
+			// 自动入库：后台定时把「识别完整、无同名冲突」的文件直接落位；
+			// 开关默认关闭，delay 是文件写入后至少静置多少秒才搬（防下载器还在写）。
+			"auto_ingest":       false,
+			"auto_ingest_delay": 120,
 			// 复用库里已有的同专辑目录（只差年份写法），避免一张专辑被拆成两个目录。
 			"reuse_album_dir": true,
 			// 分类层靠地区时，国家码 → 分类目录的映射。
@@ -358,6 +362,27 @@ func SanitizeConfigPatch(body Obj) Obj {
 		}
 		if b, ok := raw["delete_source"].(bool); ok {
 			o["delete_source"] = b
+		}
+		if b, ok := raw["auto_ingest"].(bool); ok {
+			o["auto_ingest"] = b
+		}
+		if v, ok := raw["auto_ingest_delay"]; ok {
+			sec := 0
+			switch n := v.(type) {
+			case float64:
+				sec = int(n)
+			case int:
+				sec = n
+			case int64:
+				sec = int(n)
+			}
+			if sec < 30 {
+				sec = 30
+			}
+			if sec > 3600 {
+				sec = 3600
+			}
+			o["auto_ingest_delay"] = sec
 		}
 		if b, ok := raw["reuse_album_dir"].(bool); ok {
 			o["reuse_album_dir"] = b

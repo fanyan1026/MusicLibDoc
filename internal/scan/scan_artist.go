@@ -2,8 +2,10 @@ package scan
 
 import (
 	"strings"
+	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -99,9 +101,34 @@ func ArtistNormKey(s string) string {
 	return k
 }
 
+var (
+	seedAliasOnce sync.Once
+	seedAliasNorm map[string]string
+)
+
+// builtinArtistAliases 把内置清单的别名按扫描口径归一化一次，之后复用。
+// 清单是编译进二进制的，不会在运行中变化。
+func builtinArtistAliases() map[string]string {
+	seedAliasOnce.Do(func() {
+		seedAliasNorm = map[string]string{}
+		for alias, primary := range organize.SeedAliasPairs() {
+			k := ArtistNormKey(alias)
+			if k == "" {
+				continue
+			}
+			if _, exists := seedAliasNorm[k]; !exists {
+				seedAliasNorm[k] = primary
+			}
+		}
+	})
+	return seedAliasNorm
+}
+
 func loadArtistAliasMap() map[string]string {
 	m := map[string]string{}
-	for _, raw := range core.ParseStringList(store.LoadConfig()["artist_aliases"]) {
+	cfg := store.LoadConfig()
+	// 手工别名优先：用户写过的对照不能被内置清单覆盖。
+	for _, raw := range core.ParseStringList(cfg["artist_aliases"]) {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -117,6 +144,19 @@ func loadArtistAliasMap() map[string]string {
 		}
 		m[ArtistNormKey(alias)] = canonical
 		m[ArtistNormKey(canonical)] = canonical
+	}
+	// 自动套用内置清单：标签一个写中文、一个写英文时自动归到同一位歌手。
+	// 配置里没有这一项时默认开启；用户显式关掉才跳过。
+	seedOn := true
+	if v, ok := cfg["artist_alias_seed"].(bool); ok {
+		seedOn = v
+	}
+	if seedOn {
+		for k, primary := range builtinArtistAliases() {
+			if _, exists := m[k]; !exists {
+				m[k] = primary
+			}
+		}
 	}
 	return m
 }

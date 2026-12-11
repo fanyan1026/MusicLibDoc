@@ -121,6 +121,8 @@ func startServers(port int, bind, socketPath string) {
 	fmt.Printf("MusicLibDoc %s listening on http://%s (data: %s)\n", VERSION, addr, store.DataDir())
 	log.Printf("ready")
 	jobs.StartMusicWatcher()
+	// 自动入库默认关闭，开启后每分钟检查一次「待整理」；只搬识别完整且无冲突的文件。
+	jobs.StartAutoIngest()
 
 	// SIGTERM/SIGINT 优雅退出：先停止接受新请求，等在途请求收尾，再刷日志。
 	// 否则升级/容器停止直接 kill，.mltx 事务留底、改名中间态和最后几行日志都会丢。

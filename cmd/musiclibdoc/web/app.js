@@ -2203,6 +2203,7 @@ function albumDetailPlan(al) {
   };
   add("versions", "手动选版本", "从平台候选挑一个版本，只建立映射；要下载再点「下载歌词」");
   add("tagalbum", "刮削标签与封面", "先读取平台结果，逐首确认/修改后再写入；不改歌词");
+  add("editalbumtags", "整张改标签", "把这张专辑的所有曲目一起改专辑名、专辑艺人、演唱者与封面；标题和轨号不动");
   if (ui.fixable) add("fixalbum", `修复本专辑（${ui.fixable} 首）`, "只做本地确定性修复");
   add("verifyalbum", "核对歌词", "只读核对，不改文件");
   if (ui.matched) add("redownloadalbum", "强制重新下载", "覆盖整张专辑的非锁定歌词；先在预览里确认", false);
@@ -2249,6 +2250,16 @@ function renderDetail() {
     else if (act === "unmatchalbum") unmatchAlbum(al);
     else if (act === "fixalbum") fixAlbum(al);
     else if (act === "tagalbum") scrapeAlbumTags([al.id]);
+    else if (act === "editalbumtags") {
+      // 整张改标签 = 先勾上这张专辑的全部曲目，再走已有的「快速修改标签」，
+      // 只写专辑名/专辑艺人/演唱者/封面，标题与轨号不动。
+      S.selTracks.clear();
+      (al.tracks || []).forEach(t => S.selTracks.add(t.id));
+      if (typeof updateSelInfo === "function") updateSelInfo();
+      const dir = al.dir || al.path || "";
+      if (!dir) toast("这张专辑没有目录路径，无法整张改标签", "err");
+      else openDirTagsEditor(dir);
+    }
     else if (act === "verifyalbum") verifyContent([al.id]);
     else if (act === "cand") openCandidates(b.getAttribute("data-track"));
     else if (act === "preview") previewTrack(b.getAttribute("data-track"));
@@ -4898,6 +4909,7 @@ async function openDrawer(tab) {
   $("#cfgExisting").value = c.existing_compare || "auto";
   $("#cfgExclude").value = (c.exclude_dirs || []).join(",");
   $("#cfgArtistAliases").value = (c.artist_aliases || []).join("\n");
+  $("#cfgArtistSeed").checked = c.artist_alias_seed !== false;
   fillOrgForm(c);
   // 打开设置时顺手拉一次地区缓存，别让面板一直空着。
   loadRegions(false);
@@ -5139,6 +5151,11 @@ function fillOrgForm(c) {
   if ($("#cfgOrgOverwrite")) $("#cfgOrgOverwrite").value = og.overwrite || "quality";
   if ($("#cfgOrgDeleteSource")) $("#cfgOrgDeleteSource").checked = og.delete_source !== false;
   if ($("#cfgOrgReuseAlbum")) $("#cfgOrgReuseAlbum").checked = og.reuse_album_dir !== false;
+  if ($("#cfgOrgAutoIngest")) $("#cfgOrgAutoIngest").checked = !!og.auto_ingest;
+  if ($("#cfgOrgAutoDelay")) {
+    const n = Number(og.auto_ingest_delay);
+    $("#cfgOrgAutoDelay").value = String(Number.isFinite(n) && n >= 30 ? n : 120);
+  }
   // 分类与地区：回填成可读的文本行。用户在库里已经分好的目录不在这里，
   // 这里只展示规则与缓存——两者都只是「新艺人」的落位依据。
   if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = categoryLines(og.categories || []);
@@ -5748,6 +5765,8 @@ function orgFormSnapshot() {
     overwrite: v("cfgOrgOverwrite", "quality") || "quality",
     delete_source: c("cfgOrgDeleteSource", true),
     reuse_album_dir: c("cfgOrgReuseAlbum", true),
+    auto_ingest: c("cfgOrgAutoIngest", false),
+    auto_ingest_delay: Math.min(3600, Math.max(30, Number(v("cfgOrgAutoDelay", "120")) || 120)),
     categories: cat.categories,
     // 与保存时同一套取值：预览/执行看到的就是表格当前的样子。
     regions: orgRegionsPayload(),
@@ -5836,6 +5855,28 @@ function orgDropItem(src, deletedSource) {
   if (meta) meta.outerHTML = orgPreviewMeta(d, toolFilteredItems(d, "organize").length);
 }
 
+// 待整理按「目标专辑目录」分组：同一张专辑的文件一次入库，不用逐首点。
+function orgAlbumKey(it) {
+  const dir = (it.dir || "").replace(/\\/g, "/");
+  if (dir) return dir;
+  const dst = (it.dst || "").replace(/\\/g, "/");
+  const cut = dst.lastIndexOf("/");
+  return cut > 0 ? dst.slice(0, cut) : "（未识别目录）";
+}
+
+function orgAlbumLabel(it) {
+  if (it.album) return it.album;
+  const dir = orgAlbumKey(it).replace(/\\/g, "/");
+  const name = dir.split("/").filter(Boolean).pop();
+  return name || "（未识别目录）";
+}
+
+// 只自动/批量处理「目标路径可算、不会覆盖同名」的行；缺标签和冲突留给人工。
+function orgCanPlace(it) {
+  if (it.blocked || it.conflict === "unknown" || it.conflict === "dup" || it.conflict === "exists") return false;
+  return true;
+}
+
 function renderOrganizePreview(d) {
   const body = $("#orgPreviewBody");
   if (!body) return;
@@ -5870,38 +5911,59 @@ function renderOrganizePreview(d) {
     return;
   }
   html += '<table class="org-table"><thead><tr><th style="width:20%">源文件</th><th>目标路径（可改）</th><th style="width:13%">判定</th><th style="width:15%">操作</th></tr></thead><tbody>';
-  for (const it of items.slice(0, 200)) {
-    // 冲突原因和标签缺项是两件事，都要显示：以前 reason 把 notes 顶掉，
-    // 撞了同名文件的行就看不到「标签缺专辑/艺人/标题」。
-    const notes = (it.notes || []).length ? (it.notes || []).join("；") : "";
-    const noteText = [it.reason, notes].filter(Boolean).join("；");
-    const note = noteText
-      ? `<div class="hint" style="font-size:11.5px;margin-top:2px">${esc(noteText)}</div>`
-      : "";
-    // 目录重名比文件重名更隐蔽：库里同一张专辑已经有目录，模板只是年份写法不同，
-    // 整理完就变成两个目录。这里必须显式提示，不能靠用户自己发现。
-    const hint = it.dir_hint ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#a8720a">⚠ ${esc(it.dir_hint)}</div>` : "";
-    // 复用了库里已有目录：这是「好事」，但用户得知道文件没进按模板算出的新目录。
-    const reuse = it.reused
-      ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#2f7a3e">已复用库里已有目录「${esc(it.reused)}」</div>`
-      : "";
-    // 随行文件：歌词与封面会跟着一起进库。提前写出来，免得入完发现「怎么没有封面」。
-    const side = (it.lyric || it.cover)
-      ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#3a6ba5">随行：${[it.lyric ? "歌词 " + it.lyric : "", it.cover ? "封面 " + it.cover : ""].filter(Boolean).map(esc).join(" · ")}</div>`
-      : "";
-    // 手动入库：路径是输入框，人可以直接改（比如标签算出来的专辑名不对，
-    // 但你知道该放哪）。改完点「入库」按你给的路径走，服务端还会再校验一次。
-    // blocked 优先于冲突：缺标题/专辑/艺人会落到「未知…」目录，哪怕目标正好
-    // 撞了同名文件也不给入库入口，只留「改标签」。
-    const blocked = !!it.blocked || it.conflict === "unknown" || it.conflict === "dup";
-    const exists = it.conflict === "exists";
-    const btn = blocked
-      ? '<button class="mini" disabled title="先点左侧「改标签」补齐缺失项">需先修正</button>'
-      : `<button class="mini" data-orgsrc="${esc(it.src)}" data-orgov="${exists ? 1 : 0}">${exists ? "覆盖入库" : "入库"}</button>`;
-    html += `<tr><td>${esc(name(it.src))}</td>`
-      + `<td><input class="org-dst" spellcheck="false" value="${esc(it.dst)}"${blocked ? " readonly" : ""}>${side}${note}${hint}${reuse}<div class="hint org-res"></div></td>`
-      + `<td>${orgBadge(it)}</td><td class="org-ops">`
-      + `<button class="mini" data-orgtag="${esc(it.src)}">改标签</button>${btn}</td></tr>`;
+  // 按专辑分组：组头一行显示整张统计与「整张入库」，下面仍是可逐条改的明细。
+  const shown = items.slice(0, 200);
+  const groups = [];
+  const groupIndex = new Map();
+  for (const it of shown) {
+    const key = orgAlbumKey(it);
+    let g = groupIndex.get(key);
+    if (!g) {
+      g = { key, label: orgAlbumLabel(it), items: [], ok: 0, skip: 0 };
+      groupIndex.set(key, g);
+      groups.push(g);
+    }
+    g.items.push(it);
+    if (orgCanPlace(it)) g.ok++; else g.skip++;
+  }
+  for (const g of groups) {
+    html += `<tr class="org-album-row"><td colspan="4" style="background:rgba(127,127,127,.07);padding:8px 10px">`
+      + `<b>${esc(g.label)}</b> <span class="hint" style="font-size:12px">共 ${g.items.length} 首 · 可入库 ${g.ok}${g.skip ? ` · 跳过 ${g.skip}` : ""}</span>`
+      + `<button class="mini" style="margin-left:10px" data-orgalbum="${esc(g.key)}" data-orgalbumname="${esc(g.label)}"${g.ok ? "" : " disabled"}>整张入库</button>`
+      + `</td></tr>`;
+    for (const it of g.items) {
+      // 冲突原因和标签缺项是两件事，都要显示：以前 reason 把 notes 顶掉，
+      // 撞了同名文件的行就看不到「标签缺专辑/艺人/标题」。
+      const notes = (it.notes || []).length ? (it.notes || []).join("；") : "";
+      const noteText = [it.reason, notes].filter(Boolean).join("；");
+      const note = noteText
+        ? `<div class="hint" style="font-size:11.5px;margin-top:2px">${esc(noteText)}</div>`
+        : "";
+      // 目录重名比文件重名更隐蔽：库里同一张专辑已经有目录，模板只是年份写法不同，
+      // 整理完就变成两个目录。这里必须显式提示，不能靠用户自己发现。
+      const hint = it.dir_hint ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#a8720a">⚠ ${esc(it.dir_hint)}</div>` : "";
+      // 复用了库里已有目录：这是「好事」，但用户得知道文件没进按模板算出的新目录。
+      const reuse = it.reused
+        ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#2f7a3e">已复用库里已有目录「${esc(it.reused)}」</div>`
+        : "";
+      // 随行文件：歌词与封面会跟着一起进库。提前写出来，免得入完发现「怎么没有封面」。
+      const side = (it.lyric || it.cover)
+        ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#3a6ba5">随行：${[it.lyric ? "歌词 " + it.lyric : "", it.cover ? "封面 " + it.cover : ""].filter(Boolean).map(esc).join(" · ")}</div>`
+        : "";
+      // 手动入库：路径是输入框，人可以直接改（比如标签算出来的专辑名不对，
+      // 但你知道该放哪）。改完点「入库」按你给的路径走，服务端还会再校验一次。
+      // blocked 优先于冲突：缺标题/专辑/艺人会落到「未知…」目录，哪怕目标正好
+      // 撞了同名文件也不给入库入口，只留「改标签」。
+      const blocked = !!it.blocked || it.conflict === "unknown" || it.conflict === "dup";
+      const exists = it.conflict === "exists";
+      const btn = blocked
+        ? '<button class="mini" disabled title="先点左侧「改标签」补齐缺失项">需先修正</button>'
+        : `<button class="mini" data-orgsrc="${esc(it.src)}" data-orgov="${exists ? 1 : 0}">${exists ? "覆盖入库" : "入库"}</button>`;
+      html += `<tr><td>${esc(name(it.src))}</td>`
+        + `<td><input class="org-dst" spellcheck="false" value="${esc(it.dst)}"${blocked ? " readonly" : ""}>${side}${note}${hint}${reuse}<div class="hint org-res"></div></td>`
+        + `<td>${orgBadge(it)}</td><td class="org-ops">`
+        + `<button class="mini" data-orgtag="${esc(it.src)}">改标签</button>${btn}</td></tr>`;
+    }
   }
   html += '</tbody></table>';
   if (items.length > 200) html += `<div class="hint">表格只显示前 200 首，本次共 ${items.length} 首。</div>`;
@@ -5993,6 +6055,54 @@ async function organizeOne(src, dst, overwrite, row) {
     if (res) { res.style.color = "#c0392b"; res.textContent = "入库失败：" + (err && err.message ? err.message : err); }
     if (btn) btn.disabled = false;
   }
+}
+
+// 整张专辑入库：只处理目标路径可算、不会覆盖同名文件的行；缺标签/冲突跳过。
+async function organizeAlbum(key, label, btn) {
+  const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => orgAlbumKey(it) === key);
+  const ok = all.filter(orgCanPlace);
+  const skip = all.length - ok.length;
+  if (!ok.length) {
+    toast("这张专辑没有可直接入库的曲目：先补标签或处理同名冲突", "warn");
+    return;
+  }
+  const del = $("#cfgOrgDeleteSource") ? $("#cfgOrgDeleteSource").checked : true;
+  const ask = `整张入库「${label}」\n\n可入库 ${ok.length} 首${skip ? `，跳过 ${skip} 首（缺标签或同名冲突）` : ""}。`
+    + (del ? "校验通过后会删除源文件（可在「最近入库」撤销）。" : "源文件保留。")
+    + "\n\n继续？";
+  if (!window.confirm(ask)) return;
+  if (btn) { btn.disabled = true; btn.textContent = `入库中 0/${ok.length}`; }
+  let done = 0, fail = 0;
+  let firstErr = "";
+  for (const it of ok) {
+    const rowBtn = Array.from(document.querySelectorAll("[data-orgsrc]"))
+      .find(b => b.getAttribute("data-orgsrc") === it.src);
+    const row = rowBtn ? rowBtn.closest("tr") : null;
+    try {
+      const d = await api("/api/organize/one", {
+        method: "POST",
+        body: JSON.stringify({ src: it.src, dst: it.dst, overwrite: false, delete_source: del }),
+      });
+      if (d && d.status === "placed") {
+        done++;
+        if (row) row.remove();
+        orgDropItem(it.src, del);
+      } else {
+        fail++;
+        if (!firstErr) firstErr = (d && (d.note || d.status)) || "未入库";
+      }
+    } catch (e) {
+      fail++;
+      if (!firstErr) firstErr = (e && e.message) || "请求失败";
+    }
+    if (btn) btn.textContent = `入库中 ${done + fail}/${ok.length}`;
+  }
+  if (btn) btn.textContent = "整张入库";
+  if (typeof loadIntake === "function") loadIntake();
+  toast(`「${label}」入库完成：成功 ${done} 首${fail ? `，失败 ${fail} 首（${firstErr}）` : ""}${skip ? `，跳过 ${skip} 首` : ""}`,
+        fail ? "warn" : "ok");
+  // 重新算一遍预览，避免分组头统计和行数对不上。
+  previewOrganize();
 }
 
 async function runOrganize() {
@@ -6206,6 +6316,24 @@ function intakeTitleOf(it) {
   return tail.replace(/\.(flac|mp3|m4a|wav|ape|dsf|ogg|wma|aac)$/i, "");
 }
 
+// 同一次入库的专辑：目标路径的目录相同就视为同一张，批量确认/撤销按这个分组。
+function intakeAlbumKey(it) {
+  const p = ((it && it.dst) || "").replace(/\\/g, "/");
+  const cut = p.lastIndexOf("/");
+  return cut > 0 ? p.slice(0, cut) : p;
+}
+
+function intakeAlbumName(it) {
+  if (it && it.album) return it.album;
+  const parts = intakeAlbumKey(it).split("/").filter(Boolean);
+  return parts.pop() || "（单曲）";
+}
+
+function intakeAlbumItems(it) {
+  const key = intakeAlbumKey(it);
+  return (S.intakeQueue || []).filter(x => intakeAlbumKey(x) === key);
+}
+
 function intakeSideTag(it) {
   if (!it.in_library) return "待扫描";
   if (it.track_status === "bad") return "有问题";
@@ -6223,7 +6351,15 @@ function renderIntakeList() {
     return;
   }
   let html = "";
+  let lastKey = null;
   for (const it of items) {
+    const key = intakeAlbumKey(it);
+    if (key !== lastKey) {
+      const n = items.filter(x => intakeAlbumKey(x) === key).length;
+      html += `<div class="hint" style="padding:8px 10px 2px;font-size:12px;font-weight:600;opacity:.85">`
+        + `${esc(intakeAlbumName(it))} <span style="font-weight:400;opacity:.7">· ${n} 首</span></div>`;
+      lastKey = key;
+    }
     html += `<button class="tool-folder${it.id === S.intakeSel ? " active" : ""}" data-intake-id="${esc(it.id)}" title="${esc(it.dst || "")}">` +
       `${esc(intakeTitleOf(it))}<span class="n">${esc(intakeSideTag(it))}</span></button>`;
   }
@@ -6253,6 +6389,14 @@ function renderIntakeDetail() {
     ? `<div class="hint" style="font-size:12px;margin-top:2px">随行文件：${(it.sidecars || []).map(esc).join(" · ")}（改路径时会一起走）</div>`
     : "";
   const note = it.note ? `<div class="hint" style="font-size:12px;margin-top:2px">${esc(it.note)}</div>` : "";
+  const siblings = intakeAlbumItems(it);
+  const albumTools = siblings.length > 1
+    ? `<div class="tool-actions" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,.25)">
+        <span class="hint" style="font-size:12px">这张专辑还有 ${siblings.length - 1} 首在队列里：</span>
+        <button class="btn ghost" id="intakeMarkAlbum">整张标记无误（${siblings.length} 首）</button>
+        <button class="btn ghost" id="intakeRevertAlbum">整张撤销（${siblings.length} 首）</button>
+      </div>`
+    : "";
   body.innerHTML = `
     <div class="intake-head">
       <h3>${esc(intakeTitleOf(it))}</h3>
@@ -6271,6 +6415,7 @@ function renderIntakeDetail() {
       <button class="btn ghost" id="intakeRevertOne">撤销入库</button>
       <button class="btn ghost" id="intakeIgnoreOne">忽略</button>
     </div>
+    ${albumTools}
     <div class="hint" id="intakeRes" style="margin-top:8px"></div>`;
   const btnDst = $("#intakeSaveDst");
   if (btnDst) btnDst.addEventListener("click", () => saveIntakePath(it));
@@ -6282,6 +6427,10 @@ function renderIntakeDetail() {
   if (btnRev) btnRev.addEventListener("click", () => revertIntake(it.id));
   const btnIgn = $("#intakeIgnoreOne");
   if (btnIgn) btnIgn.addEventListener("click", () => ignoreIntake(it.id));
+  const btnMarkAl = $("#intakeMarkAlbum");
+  if (btnMarkAl) btnMarkAl.addEventListener("click", () => markIntakeAlbum(it));
+  const btnRevAl = $("#intakeRevertAlbum");
+  if (btnRevAl) btnRevAl.addEventListener("click", () => revertIntakeAlbum(it));
 }
 
 function initIntakeTool() {
@@ -6386,6 +6535,47 @@ async function markIntake(it) {
   } catch (e) {
     alert(e.message || "标记失败");
   }
+}
+
+// 整张确认：队列里同一目录的曲目一次标记完毕，省得一张专辑点十几遍。
+async function markIntakeAlbum(it) {
+  const items = intakeAlbumItems(it);
+  if (!items.length) return;
+  if (!window.confirm(`确认「${intakeAlbumName(it)}」这 ${items.length} 首落位都没问题？确认后会从待确认列表消失（记录仍保留，随时可撤销）。`)) return;
+  let done = 0, fail = 0, first = "";
+  for (const x of items) {
+    try {
+      await api("/api/intake/mark", { method: "POST", body: JSON.stringify({ id: x.id, review: "ok" }) });
+      done++;
+    } catch (e) {
+      fail++;
+      if (!first) first = (e && e.message) || "标记失败";
+    }
+  }
+  toast(`整张标记完成：成功 ${done} 首${fail ? `，失败 ${fail} 首（${first}）` : ""}`, fail ? "warn" : "ok");
+  await loadIntakeQueue();
+  loadIntake();
+}
+
+// 整张撤销：逐条搬回原位置；已刮削/文件已不在的记录会失败并说明，不影响其他首。
+async function revertIntakeAlbum(it) {
+  const items = intakeAlbumItems(it);
+  if (!items.length) return;
+  if (!window.confirm(`把「${intakeAlbumName(it)}」这 ${items.length} 首一起从音乐库搬回原来的位置？新建的空目录会一起清掉。`)) return;
+  let done = 0, fail = 0, first = "";
+  for (const x of items) {
+    try {
+      await api("/api/intake/revert", { method: "POST", body: JSON.stringify({ id: x.id }) });
+      done++;
+    } catch (e) {
+      fail++;
+      if (!first) first = (e && e.message) || "撤销失败";
+    }
+  }
+  toast(`整张撤销完成：成功 ${done} 首${fail ? `，失败 ${fail} 首（${first}）` : ""}`, fail ? "warn" : "ok");
+  await refreshData();
+  loadIntake();
+  loadIntakeQueue();
 }
 
 /* ---------------- 命名风格：预设 + 反推 ---------------- */
@@ -6664,6 +6854,7 @@ async function saveConfig() {
     existing_compare: val("cfgExisting", "auto"),
     exclude_dirs: val("cfgExclude").split(",").map(s => s.trim()).filter(Boolean),
     artist_aliases: val("cfgArtistAliases").split("\n").map(s => s.trim()).filter(Boolean),
+    artist_alias_seed: chk("cfgArtistSeed", true),
     providers: { lrclib: chk("cfgLrclib"), netease: chk("cfgNetease"), qq: chk("cfgQq") },
     lrclib: { contact: val("cfgLrclibContact").trim(), app_id: ((S.config || {}).lrclib || {}).app_id || "" },
     cookies: { netease: newNetCookie, qq: newQqCookie },
@@ -6695,6 +6886,11 @@ async function saveConfig() {
       overwrite: $("#cfgOrgOverwrite") ? $("#cfgOrgOverwrite").value : "quality",
       delete_source: $("#cfgOrgDeleteSource") ? $("#cfgOrgDeleteSource").checked : true,
       reuse_album_dir: $("#cfgOrgReuseAlbum") ? $("#cfgOrgReuseAlbum").checked : true,
+      auto_ingest: $("#cfgOrgAutoIngest") ? $("#cfgOrgAutoIngest").checked : false,
+      auto_ingest_delay: (() => {
+        const n = Number($("#cfgOrgAutoDelay") ? $("#cfgOrgAutoDelay").value : 120);
+        return Number.isFinite(n) ? Math.min(3600, Math.max(30, n)) : 120;
+      })(),
       // 分类规则与地区类别表一起保存：表格里的类别名会补进分类规则，
       // 「库里文件夹叫什么」「哪些国家码算这一类」都从表里取。
       categories: orgCategoryTablePayload().categories,
@@ -7013,6 +7209,11 @@ function bindEvents() {
       const tagBtn = ev.target.closest("[data-orgtag]");
       if (tagBtn) {
         openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
+        return;
+      }
+      const albumBtn = ev.target.closest("[data-orgalbum]");
+      if (albumBtn) {
+        organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
         return;
       }
       const btn = ev.target.closest("[data-orgsrc]");
