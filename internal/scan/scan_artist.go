@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -380,13 +381,26 @@ func normalizeFallbackAlbumNames(tracks []Obj) {
 	}
 }
 
+// AlbumDirOf 返回专辑分组用的目录键：album_dir 有值就 Clean，空值退回曲目
+// 所在目录。标签编辑重算与扫描必须共用这一口径，否则老库里的空值/非规范
+// 写法会让编辑后算出的 album_id 与下次扫描不同。
+func AlbumDirOf(t Obj) string {
+	if ad := core.Str(t["album_dir"]); ad != "" {
+		return filepath.Clean(ad)
+	}
+	if p := core.Str(t["path"]); p != "" {
+		return filepath.Dir(p)
+	}
+	return ""
+}
+
 func assignAlbumArtists(tracks []Obj) {
 	aliases := loadArtistAliasMap()
 	normalizeFallbackAlbumNames(tracks)
 	groups := map[string][]Obj{}
 	order := []string{}
 	for _, t := range tracks {
-		key := core.Str(t["album_dir"]) + "\x00" + core.Str(t["album_name"])
+		key := AlbumDirOf(t) + "\x00" + core.Str(t["album_name"])
 		if _, ok := groups[key]; !ok {
 			order = append(order, key)
 		}

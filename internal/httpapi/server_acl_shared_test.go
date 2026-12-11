@@ -22,6 +22,7 @@ func resetACLGate(t *testing.T) {
 	sharedRootsCache.Lock()
 	sharedRootsCache.roots = nil
 	sharedRootsCache.expires = time.Time{}
+	sharedRootsCache.loaded = false
 	sharedRootsCache.Unlock()
 }
 
@@ -47,6 +48,24 @@ func gatewayUserReq(userID string) *http.Request {
 	r = r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true))
 	r.Header.Set("X-Trim-Userid", userID)
 	return r
+}
+
+func TestSharedRootListCachesEmptyResult(t *testing.T) {
+	oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+	t.Cleanup(func() { getSharedFolders, authorizedPathEnv = oldShared, oldEnv; resetACLGate(t) })
+	calls := 0
+	getSharedFolders = func() ([]string, error) { calls++; return nil, nil }
+	authorizedPathEnv = func() []string { return nil }
+	resetACLGate(t)
+
+	for i := 0; i < 3; i++ {
+		if roots := sharedRootList(); len(roots) != 0 {
+			t.Fatalf("没有共享授权目录时应返回空，得到 %v", roots)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("空结果也应缓存，getSharedAccessibleFolders 应只调 1 次，实际 %d 次", calls)
+	}
 }
 
 // 共享授权目录下的文件：checkUserACL 返回兜底 false，但应用进程 OS 层可读 → 应放行。

@@ -24,21 +24,18 @@ func TestFailedIDsFromSummary(t *testing.T) {
 	}
 }
 
-func TestBusyOfKindDetectsRunningFix(t *testing.T) {
-	j := newTestJob()
-	j.Kind = "fix"
-	j.Status = "done"
-	Default.Jobs[j.ID] = j
-	defer delete(Default.Jobs, j.ID)
-	if Default.BusyOfKind("fix") {
-		t.Fatal("已结束的修复任务不应算占用")
+func TestFixJobBusyIsExclusive(t *testing.T) {
+	FixJobBusy.Store(false)
+	defer FixJobBusy.Store(false)
+	if !FixJobBusy.CompareAndSwap(false, true) {
+		t.Fatal("修复槽位空闲时应能抢到")
 	}
-	j.Status = "running"
-	if !Default.BusyOfKind("fix") {
-		t.Fatal("运行中的修复任务必须算占用，否则重试会并发写同一批文件")
+	if FixJobBusy.CompareAndSwap(false, true) {
+		t.Fatal("已有修复任务时不能再次抢到，否则重试会并发写同一批文件")
 	}
-	if Default.BusyOfKind("download") {
-		t.Fatal("BusyOfKind 必须按任务类型区分")
+	FixJobBusy.Store(false)
+	if !FixJobBusy.CompareAndSwap(false, true) {
+		t.Fatal("修复结束后槽位必须能再次抢到")
 	}
 }
 

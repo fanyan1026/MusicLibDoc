@@ -501,23 +501,6 @@ func (m *Manager) DropQueued(id string) {
 	}
 }
 
-// BusyOfKind 判断某类任务是否还有 running / queued 的实例。
-// 修复（fix）任务没有独立槽位，靠它拦住「上一批还在写盘、重试又开一批」。
-func (m *Manager) BusyOfKind(kind string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, j := range m.Jobs {
-		if j == nil || j.Kind != kind {
-			continue
-		}
-		switch j.GetStatus() {
-		case "running", "queued", "cancelling":
-			return true
-		}
-	}
-	return false
-}
-
 func (m *Manager) List() (running []core.Obj, queued []core.Obj) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

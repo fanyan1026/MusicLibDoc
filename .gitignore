@@ -19,6 +19,8 @@
 /setup-code.txt
 /backups/
 *.log
+# 试听转码缓存：运行时生成，不能进版本库（曾误提交 58MB flac）
+internal/httpapi/playcache/
 
 # Editor / OS
 .vscode/

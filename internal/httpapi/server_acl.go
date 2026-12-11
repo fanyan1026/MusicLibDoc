@@ -54,6 +54,7 @@ var sharedRootsCache struct {
 	sync.Mutex
 	roots   []string
 	expires time.Time
+	loaded  bool
 }
 
 const sharedRootsTTL = 5 * time.Minute
@@ -64,7 +65,7 @@ const sharedRootsTTL = 5 * time.Minute
 func sharedRootList() []string {
 	now := time.Now()
 	sharedRootsCache.Lock()
-	if now.Before(sharedRootsCache.expires) && len(sharedRootsCache.roots) > 0 {
+	if sharedRootsCache.loaded && now.Before(sharedRootsCache.expires) {
 		out := append([]string(nil), sharedRootsCache.roots...)
 		sharedRootsCache.Unlock()
 		return out
@@ -88,6 +89,7 @@ func sharedRootList() []string {
 	sharedRootsCache.Lock()
 	sharedRootsCache.roots = clean
 	sharedRootsCache.expires = now.Add(sharedRootsTTL)
+	sharedRootsCache.loaded = true
 	sharedRootsCache.Unlock()
 	return append([]string(nil), clean...)
 }

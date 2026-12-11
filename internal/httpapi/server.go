@@ -219,19 +219,10 @@ func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
 	if len(recs) == 0 {
 		return nil
 	}
-	dirOf := func(t core.Obj) string {
-		if ad := core.Str(t["album_dir"]); ad != "" {
-			return filepath.Clean(ad)
-		}
-		if p := core.Str(t["path"]); p != "" {
-			return filepath.Dir(p)
-		}
-		return ""
-	}
 	// 本次涉及的目录；投票组成员取目录内全部曲目（含未被编辑的同名曲目）。
 	dirs := map[string]bool{}
 	for _, rec := range recs {
-		if ad := dirOf(rec); ad != "" {
+		if ad := scan.AlbumDirOf(rec); ad != "" {
 			dirs[ad] = true
 		}
 	}
@@ -239,7 +230,7 @@ func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
 	// 曲库内存对象会让前端立刻显示错名。
 	view := map[string]core.Obj{}
 	for _, t := range all {
-		if dirs[dirOf(t)] {
+		if dirs[scan.AlbumDirOf(t)] {
 			view[core.Str(t["id"])] = core.CopyObj(t)
 		}
 	}
@@ -258,7 +249,7 @@ func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
 	type groupKey struct{ dir, name string }
 	groups := map[groupKey][]core.Obj{}
 	for _, t := range flat {
-		k := groupKey{dirOf(t), core.Str(t["album_name"])}
+		k := groupKey{scan.AlbumDirOf(t), core.Str(t["album_name"])}
 		groups[k] = append(groups[k], t)
 	}
 	// 同一组的投票结果只算一次（整组 50 首就投票 50 次纯属浪费）。
@@ -269,7 +260,7 @@ func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
 		if vt == nil {
 			continue
 		}
-		k := groupKey{dirOf(vt), core.Str(vt["album_name"])}
+		k := groupKey{scan.AlbumDirOf(vt), core.Str(vt["album_name"])}
 		g := groups[k]
 		if len(g) == 0 {
 			continue
