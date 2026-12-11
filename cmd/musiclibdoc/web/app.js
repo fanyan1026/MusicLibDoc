@@ -1446,10 +1446,11 @@ function renderMenu() {
   const scopeTab = scopeArtist ? `<button class="menu-tab scope-tab ${S.artistFilter ? "active" : ""}" data-filter="scope" title="只统计 ${esc(scopeArtist.name)} 的专辑与曲目；点上面一行可回到全库">范围 · ${esc(scopeArtist.name)}<span class="tab-n">${scopeCounts.all} 张</span></button>` : "";
   // 「最近入库」不是专辑口径，是自动入库的待确认队列；放在主类目行末尾当入口，
   // 点进去是左侧列表 + 右侧内容的独立工作台。
-  const intakeChip = `<button class="menu-tab intake-tab" data-intake-open="1" title="自动整理刚放进库、还没确认的曲目；不标记会一直留着">最近入库<span class="tab-n">${S.intakeCount || 0} 首</span></button>`;
-  $("#filterChips").innerHTML = `<div class="menu-row">${MENU_TABS.map(tabHtml).join("")}${intakeChip}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
-  const intakeOpen = $("#filterChips [data-intake-open]");
-  if (intakeOpen) intakeOpen.addEventListener("click", () => openToolPage("intake"));
+  // 「最近入库」不是专辑口径，不挤进这一排类目；它的入口在左侧「乐库」组、
+  // 「目录」旁边，点进去是左侧列表 + 右侧内容的工作台。
+  $("#filterChips").innerHTML = `<div class="menu-row">${MENU_TABS.map(tabHtml).join("")}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
+  const intakeN = $("#sideIntakeN");
+  if (intakeN) intakeN.textContent = `${S.intakeCount || 0} 首`;
   $$("#filterChips .menu-tab[data-filter]").forEach(b => b.addEventListener("click", () => {
     const k = b.getAttribute("data-filter");
     S.search = "";
@@ -5015,7 +5016,7 @@ function openToolPage(name) {
   $("#tree").classList.add("hidden");
   $("#toolTree").classList.remove("hidden");
   $$("#sideTabs .side-tab, #toolTabs .side-tab").forEach(b => b.classList.remove("active"));
-  $$("#toolTabs .side-tab").forEach(b => b.classList.toggle("active", b.getAttribute("data-tool") === name));
+  $$(".side-tab[data-tool]").forEach(b => b.classList.toggle("active", b.getAttribute("data-tool") === name));
   $("#toolTitle").textContent = meta.title;
   $("#toolSub").textContent = meta.sub;
   const org = name === "organize";
@@ -5045,7 +5046,7 @@ function closeToolPage() {
   if (toolbar) toolbar.classList.remove("hidden");
   $("#toolTree").classList.add("hidden");
   $("#tree").classList.remove("hidden");
-  $$("#toolTabs .side-tab").forEach(b => b.classList.remove("active"));
+  $$(".side-tab[data-tool]").forEach(b => b.classList.remove("active"));
   renderMain();
 }
 
@@ -6731,7 +6732,8 @@ function bindEvents() {
   const btnRegionCheck = $("#btnRegionCheck");
   if (btnRegionCheck) btnRegionCheck.addEventListener("click", runRegionCheck);
   // 左侧「待整理」下的两个页面：和歌手/专辑、目录一样是四个互斥的 tab。
-  $$("#toolTabs .side-tab").forEach(b => b.addEventListener("click", () => {
+  // 工具页入口：待整理 / CUE 分割 / 最近入库，和歌手-专辑、目录互斥。
+  $$(".side-tab[data-tool]").forEach(b => b.addEventListener("click", () => {
     const name = b.getAttribute("data-tool");
     if (S.toolPage === name) return;
     openToolPage(name);
@@ -6905,14 +6907,14 @@ function bindEvents() {
     localStorage.setItem("ld_bi", S.bi);
   });
 
-  $$("#sideTabs .side-tab").forEach(b => b.addEventListener("click", () => {
+  $$("#sideTabs .side-tab[data-stab]").forEach(b => b.addEventListener("click", () => {
     if (S.toolPage) closeToolPage();
     const tab = b.getAttribute("data-stab");
     if (tab === S.sideTab) return;
     // 两种模式各自保存/还原状态，互不干扰；不再共用一套字段、不再硬重置。
     saveMode(S.sideTab);
     restoreMode(tab);
-    $$("#sideTabs .side-tab").forEach(x => x.classList.toggle("active", x === b));
+    $$("#sideTabs .side-tab[data-stab]").forEach(x => x.classList.toggle("active", x === b));
     const input = $("#treeSearch");
     if (input) {
       input.value = S.treeSearch;

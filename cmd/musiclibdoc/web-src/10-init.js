@@ -313,7 +313,8 @@ function bindEvents() {
   const btnRegionCheck = $("#btnRegionCheck");
   if (btnRegionCheck) btnRegionCheck.addEventListener("click", runRegionCheck);
   // 左侧「待整理」下的两个页面：和歌手/专辑、目录一样是四个互斥的 tab。
-  $$("#toolTabs .side-tab").forEach(b => b.addEventListener("click", () => {
+  // 工具页入口：待整理 / CUE 分割 / 最近入库，和歌手-专辑、目录互斥。
+  $$(".side-tab[data-tool]").forEach(b => b.addEventListener("click", () => {
     const name = b.getAttribute("data-tool");
     if (S.toolPage === name) return;
     openToolPage(name);
@@ -487,14 +488,14 @@ function bindEvents() {
     localStorage.setItem("ld_bi", S.bi);
   });
 
-  $$("#sideTabs .side-tab").forEach(b => b.addEventListener("click", () => {
+  $$("#sideTabs .side-tab[data-stab]").forEach(b => b.addEventListener("click", () => {
     if (S.toolPage) closeToolPage();
     const tab = b.getAttribute("data-stab");
     if (tab === S.sideTab) return;
     // 两种模式各自保存/还原状态，互不干扰；不再共用一套字段、不再硬重置。
     saveMode(S.sideTab);
     restoreMode(tab);
-    $$("#sideTabs .side-tab").forEach(x => x.classList.toggle("active", x === b));
+    $$("#sideTabs .side-tab[data-stab]").forEach(x => x.classList.toggle("active", x === b));
     const input = $("#treeSearch");
     if (input) {
       input.value = S.treeSearch;

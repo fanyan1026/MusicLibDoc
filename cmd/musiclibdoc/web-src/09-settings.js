@@ -577,7 +577,7 @@ function openToolPage(name) {
   $("#tree").classList.add("hidden");
   $("#toolTree").classList.remove("hidden");
   $$("#sideTabs .side-tab, #toolTabs .side-tab").forEach(b => b.classList.remove("active"));
-  $$("#toolTabs .side-tab").forEach(b => b.classList.toggle("active", b.getAttribute("data-tool") === name));
+  $$(".side-tab[data-tool]").forEach(b => b.classList.toggle("active", b.getAttribute("data-tool") === name));
   $("#toolTitle").textContent = meta.title;
   $("#toolSub").textContent = meta.sub;
   const org = name === "organize";
@@ -607,7 +607,7 @@ function closeToolPage() {
   if (toolbar) toolbar.classList.remove("hidden");
   $("#toolTree").classList.add("hidden");
   $("#tree").classList.remove("hidden");
-  $$("#toolTabs .side-tab").forEach(b => b.classList.remove("active"));
+  $$(".side-tab[data-tool]").forEach(b => b.classList.remove("active"));
   renderMain();
 }
 
