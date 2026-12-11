@@ -84,7 +84,7 @@ function setScanBusy(on, label) {
 // 这些任务类型都占用后端的扫描槽位（ScanJobBusy），只要有一个在跑，再点扫描
 // 只会拿到 409，所以按钮必须一起锁住。download / cue_tag 也在 NewJob 里置了
 // HoldsScanSlot（下载要独占扫描槽位），漏加就会出现「按钮能点、后端 409」。
-const SCAN_SLOT_KINDS = ["scan", "auto", "watchscan", "fix", "organize", "pathcheck", "cue", "cue_tag", "download"];
+const SCAN_SLOT_KINDS = ["scan", "auto", "watchscan", "fix", "organize", "cue", "cue_tag", "download"];
 function syncScanBusy() {
   // 本地跟随的任务 + 后端全局槽位占用：另一台设备/另一个浏览器启动扫描或下载时，
   // 本页面没有对应的 watcher，只看本地会把按钮放出来，点下去就是 409。
@@ -251,8 +251,12 @@ async function finishWatcher(w, j) {
   syncJobClose();
   const kind = j.kind || w.kind || "";
   // 查询类任务不改曲库，没必要为了渲染弹窗再全量拉一遍曲库。
-  if (!["candidates", "album_versions", "album_preview", "artist_aliases", "region", "pathcheck"].includes(kind)) {
+  if (!["candidates", "album_versions", "album_preview", "artist_aliases", "region"].includes(kind)) {
     await scheduleLibRefresh();
+    // 扫描 / 自动入库 / 整理 / CUE 分割或补标签都会改变待整理目录里的文件。
+    // 任务收尾后把整理预览标成过期，避免用户回到待整理页还看到切分前的旧行。
+    if (["scan", "auto", "watchscan", "resolve", "organize", "cue"].includes(kind)
+        && typeof orgMarkPreviewStale === "function") orgMarkPreviewStale();
     // 修复任务：补抬头这类改动只落在单曲记录上，整库刷新偶尔会慢一拍；
     // 直接按 summary.applied 里的 id 拉最新记录就地刷新，点完立刻能看到问题消失。
     const done = ((j.summary || {}).applied || []).filter(a => a && a.id);

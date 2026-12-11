@@ -132,6 +132,7 @@
 
         <section id="toolOrganize" class="tool-body hidden">
           <div class="hint">整理参数（待整理目录、目标库、模板、分类与地区）在「设置 → 乐库目录 → 自动整理设置」里维护。「预览整理」只计算目标路径，不动任何文件。以左侧选中的文件夹为准：右侧每行也可以逐条「入库」，目标路径当场可改；「开始整理」按整批规则跑，不覆盖任何已有文件。执行时会真正复制进库：先写半成品、校验可读，再提交；任何一个文件失败都不会在库里留下半个文件，源文件也只在校验通过后才删除。落位后的曲目，自动刮削只补歌词，不写标签、不改名——整理定下的路径不会被冲掉。</div>
+          <div id="orgPreviewStale" class="hint hidden" style="margin-top:8px;color:#a8720a">待整理目录在预览后发生了变化（自动入库或其它任务搬走了文件），当前列表已过期。点「预览整理」重新计算。</div>
           <div id="orgPreviewBody" class="hint" style="margin-top:10px"></div>
           <div id="orgRunBody" class="hint" style="margin-top:8px"></div>
         </section>
@@ -143,7 +144,11 @@
 
         <!-- 最近入库：左边是刚入库、还没确认的曲目，右边是这条的路径/标签与处理按钮 -->
         <section id="toolIntake" class="tool-body hidden">
-          <div class="hint">这里只放「自动整理」刚放进音乐库、你还没确认过的曲目。左边选一条，右边能改路径、改标签；确认无误点「标记」就从列表消失（记录仍保留，随时可撤销）。不点标记它会一直留在这里。</div>
+          <div class="tool-actions" id="intakeScopeTabs" style="margin-bottom:6px">
+            <button class="btn primary" data-intake-scope="pending">待确认 <span id="intakePendingN">0</span></button>
+            <button class="btn ghost" data-intake-scope="confirmed">已确认 <span id="intakeConfirmedN">0</span></button>
+          </div>
+          <div class="hint">待确认：自动整理或手动入库刚放进音乐库、还没确认过的曲目；已确认：点过「标记无误」的记录，30 天内仍可取消确认或撤销，超期自动归档、不再显示。列表每次加载 200 条，可点「加载更早」。</div>
           <div id="intakeDetail" class="intake-detail hint" style="margin-top:10px">从左边选一条记录。</div>
         </section>
       </div>

@@ -50,6 +50,9 @@ const (
 	// StatusIgnored 用户手动结案：记录保留以便追溯，但不再参与撤销/整理独占判定。
 	// 给「源与目标相同」「库里文件已被别处改名」这类永远撤不了的记录一个出口。
 	StatusIgnored = "ignored"
+	// StatusArchived 已确认满保留期，退出工作台和撤销范围，只保留追溯信息；
+	// 账本超过 maxEntries 时也会先裁掉这批。
+	StatusArchived = "archived"
 )
 
 // 人工确认标记。空串是默认状态（还没人看过），ReviewOK 表示用户确认无误。
@@ -57,6 +60,9 @@ const (
 	ReviewPending = ""
 	ReviewOK      = "ok"
 )
+
+// ConfirmedRetentionDays 是已确认记录在工作台保留的天数；超期转为 archived。
+const ConfirmedRetentionDays = 30
 
 // maxEntries 上限必须大于单次整理批量（organize.DefaultLimit=500），否则
 // 一批 500 首里最早落位的会被当场截掉：既撤不回去，也退出「整理独占」集合，
@@ -82,6 +88,8 @@ type Entry struct {
 	// ReviewOK 表示用户已确认这条落位没问题。它不影响状态机，只决定这条记录
 	// 还要不要留在工作台的待确认列表里。
 	Review string `json:"review,omitempty"`
+	// ReviewAt 是确认时间。旧账本没有这个字段时按 At 估算保留期。
+	ReviewAt int64 `json:"review_at,omitempty"`
 }
 
 // Ledger 是账本的内存视图 + 落盘入口。
@@ -141,11 +149,20 @@ func (l *Ledger) saveLocked() error {
 				keep = append(keep, e)
 			}
 		}
+		// 再保留其余记录；archived 优先级最低，账本超限时先裁掉它们。
 		for _, e := range l.entries {
 			if len(keep) >= maxEntries {
 				break
 			}
-			if e.Status != StatusPlaced && e.Status != StatusScanned {
+			if e.Status != StatusPlaced && e.Status != StatusScanned && e.Status != StatusArchived {
+				keep = append(keep, e)
+			}
+		}
+		for _, e := range l.entries {
+			if len(keep) >= maxEntries {
+				break
+			}
+			if e.Status == StatusArchived {
 				keep = append(keep, e)
 			}
 		}
@@ -212,6 +229,44 @@ func (l *Ledger) UpdateChecked(id, status, note string) (bool, error) {
 		return true, l.saveLocked()
 	}
 	return false, nil
+}
+
+// UpdateCheckedMany 批量做条件状态更新，只在最后落盘一次。
+// 只改「当前状态仍等于 from」的记录：调用方通常是先取快照、再读曲库、最后写回，
+// 这个窗口里用户可能已经撤销/忽略，不能凭旧快照把记录改回已入库。
+func (l *Ledger) UpdateCheckedMany(ids []string, from, to, note string) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	want := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			want[id] = struct{}{}
+		}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	changed := 0
+	for i := range l.entries {
+		e := &l.entries[i]
+		if _, ok := want[e.ID]; !ok {
+			continue
+		}
+		if from != "" && e.Status != from {
+			continue
+		}
+		if to != "" {
+			e.Status = to
+		}
+		if note != "" {
+			e.Note = note
+		}
+		changed++
+	}
+	if changed == 0 {
+		return 0, nil
+	}
+	return changed, l.saveLocked()
 }
 
 // Relocate 在文件被改名或移动之后，把指向旧路径的入库记录改到新路径。
@@ -291,27 +346,54 @@ func (l *Ledger) MarkReview(id, review string) (bool, error) {
 			return false, nil
 		}
 		e.Review = review
+		if review == ReviewOK {
+			if e.ReviewAt == 0 {
+				e.ReviewAt = time.Now().Unix()
+			}
+		} else {
+			e.ReviewAt = 0
+		}
 		return true, l.saveLocked()
 	}
 	return false, nil
 }
 
-// Queue 返回「自动整理刚放进库、还没被人工确认」的记录（最新在前）。
-//
-// 只看自动整理产生的条目：手动入库是用户当场点的，不需要再确认一遍；
+// queueEligible 判断一条记录是否属于「最近入库」工作台跟踪的范围。
+// 自动入库没有任务号，但必须待在确认队列里；手动/整张入库带 JobID，也跟。
+func queueEligible(e Entry) bool {
+	if e.JobID == "" && e.Source != SourceAuto {
+		return false
+	}
+	return e.Status == StatusPlaced || e.Status == StatusScanned
+}
+
+// Queue 返回「刚放进库、还没被人工确认」的记录（最新在前）。
 // 已撤销/已忽略/失败的不在库里，也不该占着待确认队列。
 func (l *Ledger) Queue(limit int) []Entry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	out := make([]Entry, 0, len(l.entries))
 	for _, e := range l.entries {
-		if e.Review == ReviewOK {
+		if e.Review == ReviewOK || !queueEligible(e) {
 			continue
 		}
-		if e.JobID == "" && e.Source != SourceAuto {
-			continue
+		out = append(out, e)
+		if limit > 0 && len(out) >= limit {
+			break
 		}
-		if e.Status != StatusPlaced && e.Status != StatusScanned {
+	}
+	return out
+}
+
+// Confirmed 返回「已经人工确认、但仍在库里」的记录（最新在前）。
+// 确认只是从待办队列里摘掉，撤销入口不能跟着消失；工作台的「已确认」
+// 视图就靠它把记录重新列出来。
+func (l *Ledger) Confirmed(limit int) []Entry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]Entry, 0, len(l.entries))
+	for _, e := range l.entries {
+		if e.Review != ReviewOK || !queueEligible(e) {
 			continue
 		}
 		out = append(out, e)
@@ -364,6 +446,34 @@ func (l *Ledger) List(limit int, source, status string) []Entry {
 		}
 	}
 	return out
+}
+
+// ArchiveConfirmed 把确认时间早于 cut 的记录转为 archived。
+// 只动已确认且仍在库的记录：待确认、失败、忽略、撤销都不碰；归档后不再出现在
+// 「已确认」里，也不再参与撤销/整理独占，账本超限时会被 saveLocked 优先裁掉。
+func (l *Ledger) ArchiveConfirmed(cut int64) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	changed := 0
+	for i := range l.entries {
+		e := &l.entries[i]
+		if e.Review != ReviewOK || !queueEligible(*e) {
+			continue
+		}
+		base := e.ReviewAt
+		if base == 0 {
+			base = e.At // 旧账本没有 review_at，按入库时间估算
+		}
+		if base <= 0 || base >= cut {
+			continue
+		}
+		e.Status = StatusArchived
+		changed++
+	}
+	if changed == 0 {
+		return 0, nil
+	}
+	return changed, l.saveLocked()
 }
 
 // Prune 删除早于 cut 的记录，返回删除条数。

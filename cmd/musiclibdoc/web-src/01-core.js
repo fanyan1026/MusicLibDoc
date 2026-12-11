@@ -137,7 +137,13 @@ async function api(path, opts) {
     location.replace((API_BASE || "") + "/login.html");
     throw new Error(data.error || "未登录");
   }
-  if (!res.ok || data.error) throw new Error(data.error || ("HTTP " + res.status));
+  if (!res.ok || data.error) {
+    const err = new Error(data.error || ("HTTP " + res.status));
+    // 调用方需要区分“文件已经移动但账本状态变了”(409) 和其它失败：
+    // 前者不能显示成“移动失败”，否则用户会以为没搬而重复操作。
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"net/http"
 
@@ -518,7 +519,7 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 				Sidecars: out.Sidecars,
 			})
 			if aerr != nil {
-				ledgerNote = "文件已入库，但入库账本保存失败（撤销记录可能丢失）：" + aerr.Error()
+				ledgerNote = "入库账本保存失败（撤销记录可能丢失）：" + aerr.Error()
 			} else if overwrite {
 				// 覆盖入库后，仍指着同一目标路径的旧记录必须作废：
 				// 否则点撤销会把现在占位的这一首搬到旧歌的待整理目录。
@@ -526,12 +527,12 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 					(old.Status == intake.StatusPlaced || old.Status == intake.StatusScanned) {
 					if _, uerr := led.UpdateChecked(old.ID, intake.StatusReverted,
 						"目标路径被手动入库覆盖，原记录作废（避免撤销搬错文件）"); uerr != nil {
-						ledgerNote = "文件已入库，但旧记录作废失败：" + uerr.Error()
+						ledgerNote = "旧记录作废失败：" + uerr.Error()
 					}
 				}
 			}
 		} else {
-			ledgerNote = "文件已入库，但入库账本不可用（撤销记录可能丢失）：" + err.Error()
+			ledgerNote = "入库账本不可用（撤销记录可能丢失）：" + err.Error()
 		}
 		WriteJSON(w, 200, core.Obj{
 			"status": out.Status, "note": out.Note, "dst": dst,
@@ -563,6 +564,75 @@ func IntakeSourceAllowed(cfg store.Obj, root, src string) bool {
 	return store.SafeInside(src, allowed)
 }
 
+// intakeAlbumKey 与前端「同目录即同一张专辑」的判定保持一致。
+func intakeAlbumKey(p string) string {
+	return filepath.ToSlash(filepath.Dir(p))
+}
+
+// intakePage 按 offset/limit 切页；limit=0 表示从 offset 起全部。
+func intakePage(all []intake.Entry, offset, limit int) ([]intake.Entry, bool) {
+	if offset > len(all) {
+		offset = len(all)
+	}
+	if len(all) == 0 || offset == len(all) {
+		return []intake.Entry{}, false
+	}
+	end := len(all)
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	return all[offset:end], end < len(all)
+}
+
+// IntakeMaintenance 是后台维护入口：归档超期已确认记录，并把「已落位且已进曲库」
+// 的记录推进到 scanned。放到定时任务里跑，读列表接口就不再负责写账本。
+func IntakeMaintenance() {
+	led, err := intake.Default()
+	if err != nil {
+		store.Logf("WARN", "入库账本维护失败："+err.Error())
+		return
+	}
+	if n, aerr := led.ArchiveConfirmed(time.Now().AddDate(0, 0, -intake.ConfirmedRetentionDays).Unix()); aerr != nil {
+		store.Logf("WARN", "入库账本归档已确认记录失败："+aerr.Error())
+	} else if n > 0 {
+		store.Logf("INFO", "已归档 "+strconv.Itoa(n)+" 条超过保留期的已确认入库记录")
+	}
+
+	entries := led.List(0, "", "")
+	placed := make([]intake.Entry, 0, len(entries))
+	for _, e := range entries {
+		if e.Status == intake.StatusPlaced {
+			placed = append(placed, e)
+		}
+	}
+	if len(placed) == 0 {
+		return
+	}
+	tracksByPath := map[string]bool{}
+	store.DbRead(func(db core.Obj) {
+		for _, raw := range store.DbTracks(db) {
+			t, ok := raw.(core.Obj)
+			if !ok {
+				continue
+			}
+			if p := core.Str(t["path"]); p != "" {
+				tracksByPath[p] = true
+			}
+		}
+	})
+	ids := make([]string, 0, len(placed))
+	for _, e := range placed {
+		if tracksByPath[e.Dst] {
+			ids = append(ids, e.ID)
+		}
+	}
+	if len(ids) > 0 {
+		if _, serr := led.UpdateCheckedMany(ids, intake.StatusPlaced, intake.StatusScanned, "已入库"); serr != nil {
+			store.Logf("WARN", "入库账本批量推进状态失败："+serr.Error())
+		}
+	}
+}
+
 // handleIntakeRecent 返回最近的入库记录，并附上曲库里的当前状态。
 // 账本只记事实（谁、从哪来、到哪去）；「现在处理到哪一步」一律从曲库现读，
 // 不维护第二套状态机，避免状态漂移。
@@ -572,14 +642,53 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 500, "入库账本不可用："+err.Error())
 		return
 	}
-	limit := int(core.NumOr(r.URL.Query().Get("limit"), 50))
-	if limit <= 0 || limit > 300 {
-		limit = 50
+	limit := 50
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		// Query 里是字符串，core.NumOr 不解析字符串；0 必须被当成 0（不截断），
+		// 不能再回落到默认 50。
+		if n, cerr := strconv.Atoi(raw); cerr == nil {
+			limit = n
+		}
+		if limit < 0 {
+			limit = 50
+		}
+		if limit > 1200 {
+			limit = 1200
+		}
 	}
-	entries := led.List(limit, r.URL.Query().Get("source"), r.URL.Query().Get("status"))
-	if r.URL.Query().Get("scope") == "queue" {
-		// 「最近入库」工作台只关心自动整理刚放进来、还没人确认的那批。
-		entries = led.Queue(limit)
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if n, cerr := strconv.Atoi(raw); cerr == nil && n > 0 {
+			offset = n
+		}
+	}
+	scope := r.URL.Query().Get("scope")
+	var entries []intake.Entry
+	total, truncated, hasMore := 0, false, false
+	albumCounts := map[string]int{}
+	switch scope {
+	case "queue", "confirmed":
+		var all []intake.Entry
+		if scope == "queue" {
+			all = led.Queue(0)
+		} else {
+			all = led.Confirmed(0)
+		}
+		total = len(all)
+		for _, e := range all {
+			albumCounts[intakeAlbumKey(e.Dst)]++
+		}
+		entries, hasMore = intakePage(all, offset, limit)
+		truncated = hasMore
+	default:
+		// 不带 scope 的老接口也按完整集合算 total；limit 只控制返回条数。
+		all := led.List(0, r.URL.Query().Get("source"), r.URL.Query().Get("status"))
+		total = len(all)
+		for _, e := range all {
+			albumCounts[intakeAlbumKey(e.Dst)]++
+		}
+		entries, hasMore = intakePage(all, offset, limit)
+		truncated = hasMore
 	}
 
 	tracksByPath := map[string]core.Obj{}
@@ -603,6 +712,11 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 			"status": e.Status, "note": e.Note, "review": e.Review,
 			"job_id": e.JobID,
 		}
+		albumKey := intakeAlbumKey(e.Dst)
+		o["album_key"] = albumKey
+		if n := albumCounts[albumKey]; n > 0 {
+			o["album_count"] = n
+		}
 		if len(e.Sidecars) > 0 {
 			// 只报文件名：完整路径对用户没意义，还占屏幕。
 			names := make([]interface{}, 0, len(e.Sidecars))
@@ -612,16 +726,6 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 			o["sidecars"] = names
 		}
 		if t, ok := tracksByPath[e.Dst]; ok {
-			// 已经进库了就把账本推到 scanned。扫描侧的推进只在「本次新增」时生效，
-			// 万一那一轮扫描被整理任务占着槽位没跑成，这里现读曲库也能自愈。
-			if e.Status == intake.StatusPlaced {
-				if hit, serr := led.UpdateChecked(e.ID, intake.StatusScanned, "已入库"); hit {
-					e.Status = intake.StatusScanned
-					o["status"] = intake.StatusScanned
-				} else if serr != nil {
-					store.Logf("WARN", "入库账本推进状态失败："+serr.Error())
-				}
-			}
 			o["in_library"] = true
 			o["track_status"] = core.Str(t["status"])
 			o["lrc"] = core.Str(t["lrc_path"]) != "" || core.Str(t["inline_key"]) != ""
@@ -641,7 +745,11 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, o)
 	}
-	WriteJSON(w, 200, core.Obj{"items": items, "queue": len(led.Queue(0))})
+	WriteJSON(w, 200, core.Obj{
+		"items": items, "queue": len(led.Queue(0)),
+		"confirmed": len(led.Confirmed(0)), "total": total, "truncated": truncated,
+		"offset": offset, "has_more": hasMore,
+	})
 }
 
 // handleIntakeRevert 撤销一条入库：文件从库里搬回原处，并清理空的专辑目录。
@@ -666,6 +774,10 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	e, ok := led.FindByID(id)
 	if !ok {
 		WriteErr(w, 404, "找不到这条入库记录")
+		return
+	}
+	if e.Status == intake.StatusArchived {
+		WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，不能再撤销入库")
 		return
 	}
 	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
@@ -764,6 +876,10 @@ func handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 404, "找不到这条入库记录")
 		return
 	}
+	if e.Status == intake.StatusArchived {
+		WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，无需忽略")
+		return
+	}
 	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
 		WriteErr(w, 409, "这条记录已经处理过，无需忽略")
 		return
@@ -800,12 +916,22 @@ func handleIntakeMark(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 500, "入库账本不可用："+err.Error())
 		return
 	}
-	if _, ok := led.FindByID(id); !ok {
+	entry, ok := led.FindByID(id)
+	if !ok {
 		WriteErr(w, 404, "找不到这条入库记录")
+		return
+	}
+	if entry.Status == intake.StatusArchived {
+		WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，不能再确认或取消确认")
 		return
 	}
 	hit, serr := led.MarkReview(id, review)
 	if !hit {
+		// 检查之后记录也可能被并发归档；再读一次状态，避免把 archived 说成已撤销/已忽略。
+		if e, ok := led.FindByID(id); ok && e.Status == intake.StatusArchived {
+			WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，不能再确认或取消确认")
+			return
+		}
 		WriteErr(w, 409, "这条记录已撤销或已忽略，不能再确认")
 		return
 	}
@@ -844,6 +970,10 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	e, ok := led.FindByID(id)
 	if !ok {
 		WriteErr(w, 404, "找不到这条入库记录")
+		return
+	}
+	if e.Status == intake.StatusArchived {
+		WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，不能再改路径")
 		return
 	}
 	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
@@ -912,9 +1042,16 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	if out.Note != "" {
 		note += "；" + out.Note
 	}
-	if _, serr := led.Repathed(id, dst, sidecars, note); serr != nil {
+	hit, serr := led.Repathed(id, dst, sidecars, note)
+	if serr != nil {
 		// 文件已经在新位置了，账本没跟上：撤销会去找旧路径。必须报错，不能装作成功。
-		WriteErr(w, 500, "文件已移动，但入库账本保存失败："+serr.Error()+"；请重试或手改 data/intake.json")
+		WriteErr(w, 500, "文件已移动，但入库账本保存失败："+serr.Error()+"；请刷新列表后核对")
+		return
+	}
+	if !hit {
+		// 移动前后记录可能被并发撤销/忽略，Repathed 会返回未命中。
+		// 文件确实已经搬走，但账本状态已经变化，不能回「成功」让前端以为旧路径还可用。
+		WriteErr(w, 409, "文件已移动到新路径，但账本状态已变化（可能被并发撤销或忽略）；请刷新列表核对")
 		return
 	}
 	WriteJSON(w, 200, core.Obj{

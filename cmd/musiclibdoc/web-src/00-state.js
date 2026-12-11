@@ -33,10 +33,16 @@ const S = {
   // ---- 播放 ----
   player: null,
   // ---- 待整理工作台 ----
-  toolPage: null,          // null | organize | cue：左侧待整理的两个独立页面
+  toolPage: null,          // null | organize | cue | intake：左侧待整理下的独立页面
   toolFolders: { organize: "", cue: "" }, // 两个工具各自记住选中的子目录，互不干扰
   orgPreviewData: null,    // 最近一次预览整理结果：左侧目录树与文件夹过滤都基于它
+  orgPreviewStale: false,  // 目录内容在预览后发生变化（自动入库/整理/扫描），下次进入需重算
   cueData: null,           // 最近一次 CUE 扫描结果
+  intakeScope: "pending",  // 最近入库工作台：pending 待确认 | confirmed 已确认
+  intakeConfirmedCount: 0, // 已确认记录数（侧栏/页签用）
+  intakeOffset: 0,        // 当前分页已加载到第几条
+  intakeHasMore: false,   // 是否还有更早的记录可加载
+  intakeTotal: 0,         // 当前视图的总条数（分页提示用）
   // ---- 界面偏好 ----
   sideTab: "album",          // album | dir，两种互不干扰的浏览模式
   // 每种模式各自保存一套完整状态：切换时 saveMode 快照、restoreMode 还原，互不干扰。
@@ -96,7 +102,13 @@ const STATE_SCHEMA = {
   toolPage:        { scope: "ui", def: () => null },
   toolFolders:     { scope: "ui", def: () => ({ organize: "", cue: "" }) },
   orgPreviewData:  { scope: "ui", def: () => null },
+  orgPreviewStale: { scope: "ui", def: () => false },
   cueData:         { scope: "ui", def: () => null },
+  intakeScope:     { scope: "ui", def: () => "pending" },
+  intakeConfirmedCount: { scope: "ui", def: () => 0 },
+  intakeOffset:    { scope: "ui", def: () => 0 },
+  intakeHasMore:   { scope: "ui", def: () => false },
+  intakeTotal:     { scope: "ui", def: () => 0 },
   sideTab:         { scope: "ui", def: () => "album" },
   modes:           { scope: "ui", def: () => ({ album: null, dir: null }) },
   // mode

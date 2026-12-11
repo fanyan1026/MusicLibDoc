@@ -363,8 +363,15 @@ function bindEvents() {
       if (S.toolPage === "cue" && S.cueData) renderCueList(S.cueData);
     });
   }
+  const intakeScopeTabs = $("#intakeScopeTabs");
+  if (intakeScopeTabs) {
+    intakeScopeTabs.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-intake-scope]");
+      if (btn) setIntakeScope(btn.getAttribute("data-intake-scope"));
+    });
+  }
   const btnIntakeReload = $("#btnIntakeReload");
-  if (btnIntakeReload) btnIntakeReload.addEventListener("click", loadIntakeQueue);
+  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => loadIntakeQueue());
   // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
   const btnToolCfg = $("#btnToolCfg");
   if (btnToolCfg) btnToolCfg.addEventListener("click", () => openDrawer("library"));
@@ -420,10 +427,6 @@ function bindEvents() {
       organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
     });
   }
-  const btnIntakeRefresh = $("#btnIntakeRefresh");
-  if (btnIntakeRefresh) btnIntakeRefresh.addEventListener("click", loadIntake);
-  const intakeFilter = $("#intakeFilter");
-  if (intakeFilter) intakeFilter.addEventListener("change", loadIntake);
   const btnAuditOpen = $("#btnAuditOpen");
   if (btnAuditOpen) btnAuditOpen.addEventListener("click", openAuditHistory);
   const btnAutoRun = $("#btnAutoRun");

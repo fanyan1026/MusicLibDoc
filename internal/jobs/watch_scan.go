@@ -256,13 +256,19 @@ func advancePlacedIntake(led *intake.Ledger, tmap map[string]core.Obj) {
 			paths[p] = true
 		}
 	}
+	ids := make([]string, 0, 300)
 	for _, e := range led.List(300, "", intake.StatusPlaced) {
-		if !paths[e.Dst] {
-			continue
+		if paths[e.Dst] {
+			ids = append(ids, e.ID)
 		}
-		if _, serr := led.UpdateChecked(e.ID, intake.StatusScanned, "已入库"); serr != nil {
-			Logf("WARN", "扫描推进入库账本失败："+serr.Error())
-		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	// 条件批量写：只把仍为 placed 的记录推到 scanned。快照之后被撤销/忽略的
+	// 记录不能捡回来；命中多条也只落盘一次，不再逐条重写整份账本。
+	if _, serr := led.UpdateCheckedMany(ids, intake.StatusPlaced, intake.StatusScanned, "已入库"); serr != nil {
+		Logf("WARN", "扫描推进入库账本失败："+serr.Error())
 	}
 }
 
