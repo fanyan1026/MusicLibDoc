@@ -43,8 +43,7 @@ const (
 
 // resolveFFmpeg 决定用哪个 ffmpeg：
 // 1. 用户在设置里显式填写的路径；
-// 2. PATH 里的 ffmpeg；
-// 3. 飞牛/常见 NAS 的固定位置。
+// 2. 与试听共用同一套 PATH / 飞牛/常见 NAS 候选位置。
 func resolveFFmpeg(configured string) (string, error) {
 	if p := strings.TrimSpace(configured); p != "" {
 		if _, err := exec.LookPath(p); err != nil {
@@ -52,19 +51,8 @@ func resolveFFmpeg(configured string) (string, error) {
 		}
 		return p, nil
 	}
-	if p, err := exec.LookPath("ffmpeg"); err == nil {
+	if p := media.FindFFmpeg(); p != "" {
 		return p, nil
-	}
-	for _, p := range []string{
-		"/usr/bin/ffmpeg",
-		"/usr/local/bin/ffmpeg",
-		"/usr/trim/lib/mediasrv/ffmpeg", // 飞牛 fnOS 的 media 服务 ffmpeg（/usr/bin/ffmpeg 通常软链到这里）
-		"/usr/trim/bin/ffmpeg",
-		"/usr/trim/ffmpeg",
-	} {
-		if _, err := exec.LookPath(p); err == nil {
-			return p, nil
-		}
 	}
 	return "", fmt.Errorf("找不到 ffmpeg（可在设置里填写完整路径）")
 }
@@ -299,21 +287,46 @@ func mp3TLen(info *media.AudioInfo) (float64, bool) {
 	return 0, false
 }
 
-// VerifyIntegrityForIngest 给手动入库/整张入库复用的完整性检查。
-// 设置关闭时直接放行；开启时和自动入库使用同一套严格判定：
-// 不完整或无法判定都不搬进乐库。
+// VerifyIntegrityForIngest 是严格版：缺 ffmpeg 也视为不通过。
+// 自动入库走这条判定，宁可原地等配置，也不搬可能只写了一半的文件。
 func VerifyIntegrityForIngest(org core.Obj, file string) (bool, string) {
-	verify := true
-	if v, ok := org["verify_integrity"].(bool); ok {
-		verify = v
-	}
-	if !verify {
+	if !integrityEnabled(org) {
 		return true, ""
 	}
 	ffmpegPath, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
 	if err != nil {
 		return false, "完整性校验开启，但" + err.Error()
 	}
+	return evaluateForIngest(ffmpegPath, file)
+}
+
+// CheckIntegrityForIngest 给手动入库/整张入库复用，并额外返回一条降级警告。
+//
+// 手动入库是人已经明确点过「入库」的动作。完整性校验开启但机器上确实
+// 找不到 ffmpeg 时，不能把整条操作硬挡住：返回 warning，让调用方把文件
+// 按用户意愿落位，同时在界面上说明「这次没做完整性校验」。一旦 ffmpeg
+// 可用，仍然和自动入库使用同一套严格判定。
+func CheckIntegrityForIngest(org core.Obj, file string) (bool, string, string) {
+	if !integrityEnabled(org) {
+		return true, "", ""
+	}
+	ffmpegPath, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
+	if err != nil {
+		return true, "", "完整性校验开启，但找不到 ffmpeg，本次无法判定文件是否完整，已按你的确认继续入库：" + err.Error()
+	}
+	ok, reason := evaluateForIngest(ffmpegPath, file)
+	return ok, reason, ""
+}
+
+func integrityEnabled(org core.Obj) bool {
+	verify := true
+	if v, ok := org["verify_integrity"].(bool); ok {
+		verify = v
+	}
+	return verify
+}
+
+func evaluateForIngest(ffmpegPath, file string) (bool, string) {
 	status, reason := evaluateIntegrity(ffmpegPath, file)
 	switch status {
 	case integrityOK:

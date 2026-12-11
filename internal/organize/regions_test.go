@@ -360,6 +360,39 @@ func TestMergeCachedRegionsSplitsByGender(t *testing.T) {
 	}
 }
 
+func TestMultiLanguageRegionUsesDisplayName(t *testing.T) {
+	// 缓存键是归一化后的英文写法（ericmoo），但展示名还是中文。
+	// 字形判断必须看展示名，否则巫启贤会被归到「其它」。
+	cache := map[string]RegionEntry{
+		normArtistKey("Eric Moo"): {Name: "巫启贤", Code: "MY"},
+	}
+	regions := map[string]string{}
+	m := map[string]string{"CN": "国语"}
+	MergeCachedRegions(regions, cache, m, "其它", RegionSplit{}, nil)
+	if got := regions[normArtistKey("Eric Moo")]; got != "国语" {
+		t.Fatalf("巫启贤应按中文展示名进华语，得到 %q", got)
+	}
+}
+
+func TestAppendBuiltinCategoryRulesWhenEmpty(t *testing.T) {
+	// 用户把分类表清空后，仍要补回内置四类，否则新艺人没有兜底可落。
+	rules := CategoryRulesFromConfig(core.Obj{"organize": core.Obj{
+		"categories": []interface{}{},
+	}})
+	if len(rules) != 4 {
+		t.Fatalf("空分类表应补回内置四类，得到 %#v", rules)
+	}
+	hasOther := false
+	for _, r := range rules {
+		if r.Dir == "其它" && r.Other {
+			hasOther = true
+		}
+	}
+	if !hasOther {
+		t.Fatalf("内置规则应包含「其它」兜底：%#v", rules)
+	}
+}
+
 func TestBuiltinRegionMatching(t *testing.T) {
 	// 用户只写了一类（华语），欧美/其它由程序内置：日韩按假名、欧美按拉丁名、
 	// 谁都对不上的落「其它」，不再摊在库根。

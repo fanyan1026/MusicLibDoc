@@ -491,8 +491,10 @@ var builtinCategoryRules = []CategoryRule{
 }
 
 func appendBuiltinCategoryRules(rules []CategoryRule) []CategoryRule {
+	// 分类表被用户清空时也要补回内置四类：修复前这里直接 return，
+	// 清空后新艺人既没有地区兜底，也没有「其它」兜底，会悬空在库根。
 	if len(rules) == 0 {
-		return rules
+		return append([]CategoryRule(nil), builtinCategoryRules...)
 	}
 	has := map[string]bool{}
 	for _, r := range rules {

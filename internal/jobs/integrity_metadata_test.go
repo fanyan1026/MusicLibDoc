@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -59,6 +60,24 @@ func TestVerifyIntegrityForIngestDisabled(t *testing.T) {
 	ok, reason := VerifyIntegrityForIngest(core.Obj{"verify_integrity": false}, "missing.flac")
 	if !ok || reason != "" {
 		t.Fatalf("关闭校验时应直接放行，实际 ok=%v reason=%q", ok, reason)
+	}
+}
+
+func TestCheckIntegrityForIngestMissingFFmpegWarns(t *testing.T) {
+	org := core.Obj{
+		"verify_integrity": true,
+		"ffmpeg_path":      filepath.Join(t.TempDir(), "no-such-ffmpeg"),
+	}
+	ok, reason, warning := CheckIntegrityForIngest(org, "missing.flac")
+	if !ok || reason != "" {
+		t.Fatalf("手动入库缺 ffmpeg 时应降级放行，实际 ok=%v reason=%q", ok, reason)
+	}
+	if !strings.Contains(warning, "无法判定文件是否完整") {
+		t.Fatalf("降级时必须给出明确警告，实际 %q", warning)
+	}
+	// 自动入库仍用严格版：同样的配置不能悄悄放行。
+	if ok, _ := VerifyIntegrityForIngest(org, "missing.flac"); ok {
+		t.Fatal("严格版在缺 ffmpeg 时不应放行")
 	}
 }
 

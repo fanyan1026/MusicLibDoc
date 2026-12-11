@@ -114,34 +114,10 @@ func tryLockPlayCache(key string) (func(), bool) {
 	}
 }
 
-var ffmpegCandidates = []string{
-	"/usr/bin/ffmpeg",
-	"/usr/local/bin/ffmpeg",
-	"/vol1/@appcenter/trim.media/bin/ffmpeg",
-	"/var/apps/trim.media/target/bin/ffmpeg",
-}
-
-var ffprobeCandidates = []string{
-	"/usr/bin/ffprobe",
-	"/usr/local/bin/ffprobe",
-	"/vol1/@appcenter/trim.media/bin/ffprobe",
-	"/var/apps/trim.media/target/bin/ffprobe",
-}
-
-func findExe(candidates []string, name string) string {
-	if p, err := exec.LookPath(name); err == nil && p != "" {
-		return p
-	}
-	for _, p := range candidates {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			return p
-		}
-	}
-	return ""
-}
-
-func findFFmpeg() string  { return findExe(ffmpegCandidates, "ffmpeg") }
-func findFFprobe() string { return findExe(ffprobeCandidates, "ffprobe") }
+// ffmpeg / ffprobe 的候选路径统一由 internal/media 维护：
+// 试听和完整性校验必须看到同一套结果，否则会出现「试听正常、入库找不到 ffmpeg」。
+func findFFmpeg() string  { return media.FindFFmpeg() }
+func findFFprobe() string { return media.FindFFprobe() }
 
 // probeCache 按「路径+大小+修改时间」缓存规格，拖动进度条时不再反复起 ffprobe。
 var (

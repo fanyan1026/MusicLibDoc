@@ -494,10 +494,14 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 400, "源文件必须位于待整理目录或音乐目录内")
 		return
 	}
-	// 手动/整张入库和自动入库共用同一套完整性校验；设置里开启后不能绕过。
-	if ok, reason := jobs.VerifyIntegrityForIngest(org, src); !ok {
+	// 手动/整张入库和自动入库共用同一套完整性校验；设置开启但机器上找不到
+	// ffmpeg 时，手动操作只降级为警告（人已经明确确认过入库），自动入库仍严格暂停。
+	integrityWarning := ""
+	if ok, reason, warning := jobs.CheckIntegrityForIngest(org, src); !ok {
 		WriteErr(w, 400, reason)
 		return
+	} else {
+		integrityWarning = warning
 	}
 
 	// 随行文件（同名 .lrc、专辑封面）跟着一起入库：手动入库也享受，不另外要开关。
@@ -537,6 +541,7 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, 200, core.Obj{
 			"status": out.Status, "note": out.Note, "dst": dst,
 			"sidecars": len(out.Sidecars), "ledger_warning": ledgerNote,
+			"integrity_warning": integrityWarning,
 		})
 		return
 	}

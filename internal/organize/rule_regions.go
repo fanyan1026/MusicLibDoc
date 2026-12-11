@@ -40,7 +40,10 @@ func EnrichRuleRegions(cfg core.Obj, r *Rule) {
 		m, def = AlignRegionMap(r.Root, m, def)
 		sp, mode := RegionSplitFromConfig(core.Obj{"organize": org})
 		shape := DetectSplitShape(r.Root, r.Categories, libraryAlbumDirs())
-		MergeCachedRegions(r.ArtistRegions, LoadRegionCache(), m, def, sp,
+		// 缓存只读一次：LoadRegionCache 要持全局锁、读盘并复制整份内置清单，
+		// 手工归类循环里逐条调用会变成 N 次磁盘读 + N 次大 map 复制。
+		cache := LoadRegionCache()
+		MergeCachedRegions(r.ArtistRegions, cache, m, def, sp,
 			func(cat string) bool { return SplitWanted(mode, sp, cat, shape) })
 
 		// 手工归类最后盖一层：用户在「地区分配表」里纠正过的艺人，
@@ -53,7 +56,7 @@ func EnrichRuleRegions(cfg core.Obj, r *Rule) {
 				}
 				if SplitWanted(mode, sp, cat, shape) {
 					// 手工只定类别，细分档按缓存里的性别/组合推。
-					entry := LoadRegionCache()[key]
+					entry := cache[key]
 					cat = JoinCategory(cat, SubDirForEntry(entry, sp))
 				}
 				r.ArtistRegions[key] = cat

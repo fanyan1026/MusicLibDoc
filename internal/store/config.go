@@ -42,6 +42,11 @@ var audioExt = map[string]bool{
 
 type Obj = core.Obj
 
+// ReplaceObj 标记「整表替换」的嵌套对象补丁：MergeObj 遇到它时不再逐键递归合并，
+// 而是用补丁里的内容覆盖旧对象。地区类别表这类「删掉一行就是真删掉」的映射表要用它，
+// 否则 patch 里没出现的旧键会被 MergeObj 原样保留，用户清空后刷新又长回来。
+type ReplaceObj map[string]interface{}
+
 func InitPaths() {
 	if v := os.Getenv("TRIM_PKGVAR"); v != "" {
 		dataDir = v
@@ -256,6 +261,10 @@ func MergeObj(base Obj, over Obj) Obj {
 	for k, v := range over {
 		if v == nil {
 			base[k] = v
+			continue
+		}
+		if rv, ok := v.(ReplaceObj); ok {
+			base[k] = Obj(rv)
 			continue
 		}
 		if dv, ok := base[k]; ok {
@@ -474,8 +483,9 @@ func SanitizeConfigPatch(body Obj) Obj {
 			}
 			// 国家码 → 分类目录。码统一大写成两位字母；
 			// 目录名和分类规则同样限制：不含斜杠、不超过 40 字。
-			m := Obj{}
+			// 整表替换：用户删掉某个国家码后，旧映射不能靠 MergeObj 递归保留。
 			if src, ok := raw["map"].(Obj); ok {
+				m := Obj{}
 				for k, v := range src {
 					code := strings.ToUpper(strings.TrimSpace(k))
 					dir := strings.TrimSpace(core.Str(v))
@@ -487,8 +497,12 @@ func SanitizeConfigPatch(body Obj) Obj {
 					}
 					m[code] = dir
 				}
+				reg["map"] = ReplaceObj(m)
 			}
-			reg["map"] = m
+			// 表是否被用户明确保存过：首屏要展示内置码，用户清空某一行后则必须保持为空。
+			if b, has := raw["map_explicit"].(bool); has {
+				reg["map_explicit"] = b
+			}
 			if v, has := raw["default"]; has {
 				def := strings.TrimSpace(core.Str(v))
 				if len([]rune(def)) > 40 || strings.ContainsAny(def, `/\`) {
@@ -515,7 +529,8 @@ func SanitizeConfigPatch(body Obj) Obj {
 					}
 					dirs[cat] = dir
 				}
-				reg["dirs"] = dirs
+				// 和 map 一样整表替换：删掉类别行后，目录映射也要跟着消失。
+				reg["dirs"] = ReplaceObj(dirs)
 			}
 			// 手工归类：艺人 → 类别，值按目录名规则校验；空值表示删掉这条覆盖。
 			if src, ok := raw["manual"].(Obj); ok {
@@ -897,12 +912,35 @@ func cloneCfgValue(v interface{}) interface{} {
 	}
 }
 
+// markRegionTablesForReplace 把磁盘配置里的地区映射表标记为整表替换。
+// 只在读取默认配置与磁盘配置合并时使用：默认 map 有完整内置码，
+// 逐键合并会把用户已经删掉的码补回来。
+func markRegionTablesForReplace(stored Obj) {
+	org, ok := stored["organize"].(Obj)
+	if !ok {
+		return
+	}
+	reg, ok := org["regions"].(Obj)
+	if !ok {
+		return
+	}
+	for _, k := range []string{"map", "dirs"} {
+		if v, ok := reg[k].(Obj); ok {
+			reg[k] = ReplaceObj(v)
+		}
+	}
+}
+
 func readConfigFromDisk() Obj {
 	cfg := defaultConfig()
 	b, err := os.ReadFile(configFile) // #nosec G304 -- configFile 是固定私有数据目录下的配置文件
 	if err == nil {
 		var stored Obj
 		if json.Unmarshal(b, &stored) == nil {
+			// 默认配置里有一整套内置国家码。stored 里已经有 map/dirs 时，
+			// 这两张表必须以磁盘上的为准，否则用户删掉的码会在每次启动/读配置时
+			// 被默认值补回来，保存时的整表替换也等于没生效。
+			markRegionTablesForReplace(stored)
 			cfg = MergeObj(cfg, stored)
 			// 2.3.02 起备份体系下线：老版本 config.json 里的 auto_backup / backup_mode
 			// 直接丢弃，不再随保存写回，也不让前端看到已经不存在的开关。

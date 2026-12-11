@@ -583,6 +583,9 @@ function catDirRowsFromConfig(og) {
   const rg = (og && og.regions) || {};
   const dirs = rg.dirs || {};
   const map = rg.map || {};
+  // 只有用户还没明确保存过这张表时才展示内置码。保存过一次后，表格就是唯一依据：
+  // 清空某行的国家码不能被内置码重新填回来，否则用户永远删不掉。
+  const mapExplicit = rg.map_explicit === true;
   const order = [];
   const seen = {};
   const push = (c) => {
@@ -604,9 +607,9 @@ function catDirRowsFromConfig(og) {
   });
   return order.map(cat => {
     const own = (codesOf[cat] || []).sort();
-    const builtin = BUILTIN_CAT_CODES[cat] || [];
-    // 内置码和已存的码合并展示：中东/拉美/俄罗斯/澳洲这类后加的口径，
-    // 老配置打开表就能看到，保存即写入。
+    const builtin = mapExplicit ? [] : (BUILTIN_CAT_CODES[cat] || []);
+    // 没保存过这张表时，内置码和已存的码合并展示；保存过以后只认已存的码，
+    // 这样清空「欧美」的国家码、或删掉自建类别后，刷新不会又长回来。
     let codes = own.length ? Array.from(new Set(own.concat(builtin))).sort() : builtin;
     if (cat === "华语") codes = codes.filter(c => !MULTI_LANG_CODES.includes(c));
     return {
@@ -668,10 +671,13 @@ function orgCategoryTablePayload() {
     });
   });
   const rules = parseCategoryLines($("#cfgOrgCategories") ? $("#cfgOrgCategories").value : "");
+  // 表格是类别清单的唯一依据：删掉一行后，分类规则里同名的旧行也要一起丢弃，
+  // 否则下次 catDirRowsFromConfig 会从 categories 把这一行重新画回来。
+  const tableRules = rules.filter(x => cats.includes(x.dir));
   cats.forEach((cat) => {
-    if (!rules.some(x => x.dir === cat)) rules.push({ dir: cat });
+    if (!tableRules.some(x => x.dir === cat)) tableRules.push({ dir: cat });
   });
-  return { categories: rules, dirs: dirs, map: map };
+  return { categories: tableRules, dirs: dirs, map: map };
 }
 
 /* 整理表单里「分类层」这一段：预览、执行、保存共用，避免预览用一套、入库用另一套。 */
@@ -680,6 +686,8 @@ function orgRegionsPayload() {
   return {
     enabled: $("#cfgOrgRegionOn") ? $("#cfgOrgRegionOn").checked : true,
     map: t.map,
+    // 这次提交的 map/dirs 是整张表的真实状态：保存后前端不再补内置码。
+    map_explicit: true,
     default: $("#cfgOrgRegionDefault") ? $("#cfgOrgRegionDefault").value.trim() : "",
     dirs: t.dirs,
     split: {
@@ -1734,6 +1742,9 @@ async function organizeOne(src, dst, overwrite, row) {
       if (row) row.remove();
       // 预览数据也要同步：否则切左侧文件夹时旧数据会把这一行画回来。
       orgDropItem(src, del);
+      if (d.integrity_warning) {
+        toast(d.integrity_warning, "warn");
+      }
       // 文件已落位但账本没保存 = 这次入库没有撤销记录，不能说「完全成功」。
       // d.ledger_warning 只含原因（后端不再带「文件已入库，但」），这里统一补语气。
       if (d.ledger_warning) {
@@ -1784,9 +1795,9 @@ async function organizeAlbum(key, label, btn) {
       });
       if (d && d.status === "placed") {
         done++;
-        if (d.ledger_warning) {
+        if (d.integrity_warning || d.ledger_warning) {
           warn++;
-          if (!firstWarn) firstWarn = d.ledger_warning;
+          if (!firstWarn) firstWarn = d.integrity_warning || d.ledger_warning;
         }
         if (row) row.remove();
         orgDropItem(it.src, del);
@@ -1802,7 +1813,7 @@ async function organizeAlbum(key, label, btn) {
   }
   if (btn) btn.textContent = "整张入库";
   if (typeof loadIntakeQueue === "function") loadIntakeQueue();
-  const warnText = warn ? `，${warn} 首已入库但账本有警告：${firstWarn}` : "";
+  const warnText = warn ? `，${warn} 首已入库但有警告：${firstWarn}` : "";
   toast(`「${label}」入库完成：成功 ${done} 首${fail ? `，失败 ${fail} 首（${firstErr}）` : ""}${warnText}${skip ? `，跳过 ${skip} 首` : ""}`,
         fail || warn ? "warn" : "ok");
   // 重新算一遍预览，避免分组头统计和行数对不上。

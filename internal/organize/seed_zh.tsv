@@ -1,20 +1,20 @@
 # 华语歌手 / 组合：主名|国家码|male/female/Group|别名（分号分隔）
 陈粒|CN|female|Chen Li
-房东的猫|CN|Group|The Landlord's Cat
+房东的猫|CN|Group|The Landlord's Cat;房东的猫组合
 好妹妹乐队|CN|Group|好妹妹;Hao Mei Mei
 痛仰乐队|CN|Group|Miserable Faith
 万能青年旅店|CN|Group|Omnipotent Youth Society
-唐朝乐队|CN|Group|Tang Dynasty
-黑豹乐队|CN|Group|Black Panther
+唐朝乐队|CN|Group|Tang Dynasty;唐朝
+黑豹乐队|CN|Group|Black Panther;黑豹
 窦唯|CN|male|Dou Wei
 何勇|CN|male|He Yong
 张楚|CN|male|Zhang Chu
 郑钧|CN|male|Zheng Jun
-许巍|CN|male|Xu Wei
+许巍|CN|male|Xu Wei;许巍老师
 李志|CN|male|Li Zhi
-赵雷|CN|male|Zhao Lei
-宋冬野|CN|male|Song Dongye
-马頔|CN|male|Ma Di
+赵雷|CN|male|Zhao Lei;雷子
+宋冬野|CN|male|Song Dongye;宋胖子
+马頔|CN|male|Ma Di;马老板
 陈鸿宇|CN|male|Chen Hongyu
 谢春花|CN|female|Xie Chunhua
 程璧|CN|female|Cheng Bi
@@ -31,27 +31,27 @@ GAI|CN|male|周延;GAI周延
 王以太|CN|male|Wang Yitai
 刘柏辛|CN|female|Lexie Liu
 袁娅维|CN|female|Tia Ray
-黄龄|CN|female|Huang Ling
-郁可唯|CN|female|Yisa Yu
+黄龄|CN|female|Huang Ling;黄龄老师
+郁可唯|CN|female|Yisa Yu;Yisa
 金玟岐|CN|female|Jin Wenqi
-刘惜君|CN|female|Liu Xijun
+刘惜君|CN|female|Liu Xijun;Sara
 张韶涵|TW|female|Angela Chang
-范玮琪|TW|female|Christine Fan
-梁咏琪|HK|female|Gigi Leung
+范玮琪|TW|female|Christine Fan;Christine
+梁咏琪|HK|female|Gigi Leung;Gigi
 杨宗纬|TW|male|Aska Yang
-张信哲|TW|male|Jeff Chang
-庾澄庆|TW|male|Harlem Yu
-齐秦|TW|male|Chyi Chin
+张信哲|TW|male|Jeff Chang;Jeff
+庾澄庆|TW|male|Harlem Yu;哈林
+齐秦|TW|male|Chyi Chin;小哥
 齐豫|TW|female|Chyi Yu
 童安格|TW|male|Tong Ange
 姜育恒|TW|male|Jiang Yuheng
-小虫|TW|male|Chen Huan-Chang
+小虫|TW|male|Chen Huan-Chang;陈焕昌
 黄舒骏|TW|male|Huang Shujun
-陈升|TW|male|Chen Sheng;Bobby Chen
-伍思凯|TW|male|Sky Wu
-张宇|TW|male|Phil Chang
-游鸿明|TW|male|Chris Yu
-熊天平|TW|male|Panda Hsiung
+陈升|TW|male|Chen Sheng;Bobby Chen;升哥
+伍思凯|TW|male|Sky Wu;Sky
+张宇|TW|male|Phil Chang;张博翔
+游鸿明|TW|male|Chris Yu;Chris
+熊天平|TW|male|Panda Hsiung;熊威
 动力火车|TW|Group|Power Station
 信乐团|TW|Group|Shin
 飞儿乐团|TW|Group|F.I.R.
@@ -59,7 +59,7 @@ GAI|CN|male|周延;GAI周延
 八三夭|TW|Group|831
 告五人|TW|Group|Accusefive
 麋先生|TW|Group|Mixer
-茄子蛋|TW|Group|EggPlantEgg
+茄子蛋|TW|Group|EggPlantEgg;茄子蛋乐团
 老王乐队|TW|Group|Your Woman Sleep with Others
 草东没有派对|TW|Group|No Party for Cao Dong
 落日飞车|TW|Group|Sunset Rollercoaster
@@ -67,21 +67,21 @@ deca joins|TW|Group|Deca Joins
 傻子与白痴|TW|Group|Fool and Idiot
 宇宙人|TW|Group|Cosmos People
 卢广仲|TW|male|Crowd Lu
-韦礼安|TW|male|WeiBird
-徐佳莹|TW|female|Lala Hsu
+韦礼安|TW|male|WeiBird;William Wei
+徐佳莹|TW|female|Lala Hsu;Lala
 艾怡良|TW|female|Eve Ai
-魏如萱|TW|female|Waa Wei
-吴青峰|TW|male|Wu Qing-feng
-陈珊妮|TW|female|Sandee Chan
-范晓萱|TW|female|Mavis Fan
+魏如萱|TW|female|Waa Wei;娃娃
+吴青峰|TW|male|Wu Qing-feng;青峰
+陈珊妮|TW|female|Sandee Chan;Sandee
+范晓萱|TW|female|Mavis Fan;Mavis
 安溥|TW|female|张悬;Deserts Chang
 胡德夫|TW|male|Hu De-fu
-张雨生|TW|male|Tom Chang
+张雨生|TW|male|Tom Chang;小宝
 郑智化|TW|male|Zheng Zhihua
-苏芮|TW|female|Julie Sue
+苏芮|TW|female|Julie Sue;Julie
 潘越云|TW|female|Michelle Pan
 万芳|TW|female|Wan Fang
-辛晓琪|TW|female|Winnie Hsin
+辛晓琪|TW|female|Winnie Hsin;Winnie
 赵咏华|TW|female|Cyndi Chao
 陈淑桦|TW|female|Sarah Chen
 邓丽君|TW|female|Teresa Teng
@@ -91,85 +91,85 @@ deca joins|TW|Group|Deca Joins
 李翊君|TW|female|Li Yi-jun
 潘美辰|TW|female|Pan Mei-chen
 方季惟|TW|female|Fang Ji-wei
-伊能静|TW|female|Annie Yi
+伊能静|TW|female|Annie Yi;Annie
 巫启贤|MY|male|Eric Moo
 周传雄|TW|male|Steve Chou;小刚
 黄品源|TW|male|Huang Pin-yuan
 李心洁|MY|female|Angelica Lee
-刘若英|TW|female|Rene Liu
-许茹芸|TW|female|Valen Hsu
-郭静|TW|female|Claire Kuo
+刘若英|TW|female|Rene Liu;Rene
+许茹芸|TW|female|Valen Hsu;Valen
+郭静|TW|female|Claire Kuo;Claire
 曾沛慈|TW|female|Pets Tseng
 李佳薇|MY|female|Jess Lee
 梁文音|TW|female|Rachel Liang
-卓文萱|TW|female|Genie Chuo
+卓文萱|TW|female|Genie Chuo;Genie
 郭采洁|TW|female|Amber Kuo
 林凡|TW|female|Freya Lim
 阎奕格|TW|female|Janice Yan
 黄美珍|TW|female|Jane Huang
 飞轮海|TW|Group|Fahrenheit
 S.H.E|TW|Group|SHE
-5566|TW|Group|5566
+5566|TW|Group
 ENERGY|TW|Group|Energy
 棒棒堂|TW|Group|Lollipop
-黄鸿升|TW|male|Alien Huang
-炎亚纶|TW|male|Aaron Yan
-汪东城|TW|male|Jiro Wang
-辰亦儒|TW|male|Calvin Chen
+黄鸿升|TW|male|Alien Huang;小鬼
+炎亚纶|TW|male|Aaron Yan;Aaron
+汪东城|TW|male|Jiro Wang;Jiro
+辰亦儒|TW|male|Calvin Chen;Calvin
 吴宗宪|TW|male|Jacky Wu
 陶晶莹|TW|female|Matilda Tao
-古巨基|HK|male|Leo Ku
-侧田|HK|male|Justin Lo
-张敬轩|HK|male|Hins Cheung
-卫兰|HK|female|Janice Vidal
-吴雨霏|HK|female|Kary Ng
-薛凯琪|HK|female|Fiona Sit
-邓丽欣|HK|female|Stephy Tang
-方大同|HK|male|Khalil Fong
-王菀之|HK|female|Ivana Wong
-何韵诗|HK|female|Denise Ho
+古巨基|HK|male|Leo Ku;Leo
+侧田|HK|male|Justin Lo;Justin
+张敬轩|HK|male|Hins Cheung;Hins
+卫兰|HK|female|Janice Vidal;Janice
+吴雨霏|HK|female|Kary Ng;Kary
+薛凯琪|HK|female|Fiona Sit;Fiona
+邓丽欣|HK|female|Stephy Tang;Stephy
+方大同|HK|male|Khalil Fong;Khalil
+王菀之|HK|female|Ivana Wong;Ivana
+何韵诗|HK|female|Denise Ho;Denise
 卢巧音|HK|female|Candy Lo
 麦浚龙|HK|male|Juno Mak
-陈柏宇|HK|male|Jason Chan
-周柏豪|HK|male|Pakho Chau
+陈柏宇|HK|male|Jason Chan;Jason
+周柏豪|HK|male|Pakho Chau;Pakho
 林奕匡|HK|male|Phil Lam
 冯允谦|HK|male|Jay Fung
-Dear Jane|HK|Group|Dear Jane
-Supper Moment|HK|Group|Supper Moment
-RubberBand|HK|Group|RubberBand
-达明一派|HK|Group|Tat Ming Pair
-黄耀明|HK|male|Anthony Wong
-林子祥|HK|male|George Lam
-谭咏麟|HK|male|Alan Tam
-钟镇涛|HK|male|Kenny Bee
-叶倩文|HK|female|Sally Yeh
-陈慧琳|HK|female|Kelly Chen
-梁汉文|HK|male|Edmond Leung
-苏永康|HK|male|William So
+Dear Jane|HK|Group
+Supper Moment|HK|Group
+RubberBand|HK|Group
+达明一派|HK|Group|Tat Ming Pair;达明
+黄耀明|HK|male|Anthony Wong;Anthony
+林子祥|HK|male|George Lam;阿Lam
+谭咏麟|HK|male|Alan Tam;谭校长
+钟镇涛|HK|male|Kenny Bee;阿B
+叶倩文|HK|female|Sally Yeh;Sally
+陈慧琳|HK|female|Kelly Chen;Kelly
+梁汉文|HK|male|Edmond Leung;Edmond
+苏永康|HK|male|William So;William
 许志安|HK|male|Andy Hui
 张智霖|HK|male|Julian Cheung
-关淑怡|HK|female|Shirley Kwan
-彭羚|HK|female|Cass Phang
-周慧敏|HK|female|Vivian Chow
-王馨平|HK|female|Linda Wong
-李蕙敏|HK|female|Amanda Lee
-汤宝如|HK|female|Karen Tong
+关淑怡|HK|female|Shirley Kwan;Shirley
+彭羚|HK|female|Cass Phang;Cass
+周慧敏|HK|female|Vivian Chow;Vivian
+王馨平|HK|female|Linda Wong;Linda
+李蕙敏|HK|female|Amanda Lee;Amanda
+汤宝如|HK|female|Karen Tong;Karen
 陈松伶|HK|female|Adia Chan
-叶丽仪|HK|female|Frances Yip
+叶丽仪|HK|female|Frances Yip;Frances
 罗文|HK|male|Roman Tam
 甄妮|HK|female|Jenny Tseng
-徐小凤|HK|female|Paula Tsui
-汪明荃|HK|female|Liza Wang
+徐小凤|HK|female|Paula Tsui;小凤姐
+汪明荃|HK|female|Liza Wang;Liza
 郑少秋|HK|male|Adam Cheng
 许冠杰|HK|male|Sam Hui
 关正杰|HK|male|Michael Kwan
-区瑞强|HK|male|Albert Au
+区瑞强|HK|male|Albert Au;Albert
 卢冠廷|HK|male|Lowell Lo
 夏韶声|HK|male|Danny Summer
-黄凯芹|HK|male|Christopher Wong
-杜德伟|HK|male|Alex To
+黄凯芹|HK|male|Christopher Wong;Christopher
+杜德伟|HK|male|Alex To;Alex
 草蜢|HK|Group|Grasshopper
-太极乐队|HK|Group|Tai Chi
+太极乐队|HK|Group|Tai Chi;太极
 蓝战士|HK|Group|Blue Jeans
 张立基|HK|male|Cheung Lap-kei
 伦永亮|HK|male|Anthony Lun
@@ -180,8 +180,6 @@ RubberBand|HK|Group|RubberBand
 
 # ---- 扩充：内地摇滚/民谣/流行 ----
 崔健|CN|male|中国摇滚教父
-黑豹乐队|CN|Group|黑豹
-唐朝乐队|CN|Group|唐朝
 零点乐队|CN|Group|零点
 超载乐队|CN|Group|超载
 指南针乐队|CN|Group|指南针
@@ -191,10 +189,10 @@ RubberBand|HK|Group|RubberBand
 呼吸乐队|CN|Group|呼吸
 新裤子乐队|CN|Group|新裤子
 花儿乐队|CN|Group|花儿
-麦田守望者|CN|Group|麦田守望者
-果味VC|CN|Group|果味VC
+麦田守望者|CN|Group
+果味VC|CN|Group
 便利商店乐队|CN|Group|便利商店
-后海大鲨鱼|CN|Group|后海大鲨鱼
+后海大鲨鱼|CN|Group
 刺猬乐队|CN|Group|刺猬
 反光镜乐队|CN|Group|反光镜
 逃跑计划|CN|Group|Escape Plan
@@ -211,115 +209,99 @@ Joyside|CN|Group|Joyside乐队
 与非门|CN|Group|与非门乐队
 惘闻|CN|Group|惘闻乐队
 汪峰|CN|male|汪峰老师
-许巍|CN|male|许巍老师
-郑钧|CN|male|
-朴树|CN|male|
+朴树|CN|male
 李健|CN|male|音乐诗人
 老狼|CN|male|老狼老师
-叶蓓|CN|female|
-水木年华|CN|Group|
-羽泉|CN|Group|
-陈羽凡|CN|male|
-胡海泉|CN|male|
+叶蓓|CN|female
+水木年华|CN|Group
+羽泉|CN|Group
+陈羽凡|CN|male
+胡海泉|CN|male
 高晓松|CN|male|矮大紧
 大张伟|CN|male|大老师
-窦唯|CN|male|
-张楚|CN|male|
-何勇|CN|male|
-臧天朔|CN|male|
+臧天朔|CN|male
 周深|CN|male|卡布叻
 华晨宇|CN|male|火星弟弟
-张碧晨|CN|female|
+张碧晨|CN|female
 张靓颖|CN|female|Jane Zhang
 李宇春|CN|female|春春
 张杰|CN|male|张杰杰
 周笔畅|CN|female|笔笔
-何洁|CN|female|
+何洁|CN|female
 尚雯婕|CN|female|Laure
-谭维维|CN|female|
-郁可唯|CN|female|Yisa
-刘惜君|CN|female|Sara
+谭维维|CN|female
 吉克隽逸|CN|female|Summer
 吴莫愁|CN|female|Momo
-金志文|CN|male|
+金志文|CN|male
 平安|CN|male|光头平安
 许嵩|CN|male|Vae
 汪苏泷|CN|male|Silence
 毛不易|CN|male|毛毛
 薛之谦|CN|male|段子手
 韩红|CN|female|韩红老师
-孙楠|CN|male|
-刘欢|CN|male|
+孙楠|CN|male
+刘欢|CN|male
 那英|CN|female|那姐
-毛阿敏|CN|female|
-田震|CN|female|
-韦唯|CN|female|
+毛阿敏|CN|female
+田震|CN|female
+韦唯|CN|female
 腾格尔|CN|male|腾格尔老师
 斯琴格日乐|CN|female|斯琴格日勒
 凤凰传奇|CN|Group|凤凰传奇组合
-玖月奇迹|CN|Group|
-乌兰图雅|CN|female|
-降央卓玛|CN|female|
-韩磊|CN|male|
-满文军|CN|male|
-林依轮|CN|male|
-解晓东|CN|male|
-庞龙|CN|male|
+玖月奇迹|CN|Group
+乌兰图雅|CN|female
+降央卓玛|CN|female
+韩磊|CN|male
+满文军|CN|male
+林依轮|CN|male
+解晓东|CN|male
+庞龙|CN|male
 杨坤|CN|male|杨32郎
-沙宝亮|CN|male|
-满江|CN|male|
-小柯|CN|male|
-郑源|CN|male|
+沙宝亮|CN|male
+满江|CN|male
+小柯|CN|male
+郑源|CN|male
 刀郎|CN|male|罗林
-龚琳娜|CN|female|
+龚琳娜|CN|female
 萨顶顶|CN|female|周鹏
-谭晶|CN|female|
-雷佳|CN|female|
-王晰|CN|male|
-阿云嘎|CN|male|
-霍尊|CN|male|
+谭晶|CN|female
+雷佳|CN|female
+王晰|CN|male
+阿云嘎|CN|male
+霍尊|CN|male
 李荣浩|CN|male|浩哥
 郭顶|CN|male|郭顶老师
-赵雷|CN|male|雷子
-宋冬野|CN|male|宋胖子
-马頔|CN|male|马老板
-尧十三|CN|male|
-陈鸿宇|CN|male|
-房东的猫|CN|Group|房东的猫组合
-好妹妹乐队|CN|Group|好妹妹
+尧十三|CN|male
 丢火车乐队|CN|Group|丢火车
 声音碎片|CN|Group|声音碎片乐队
 谢天笑|CN|male|谢天笑与冷血动物
 冷血动物|CN|Group|冷血动物乐队
-左小祖咒|CN|male|
-周云蓬|CN|male|
-万晓利|CN|male|
+左小祖咒|CN|male
+周云蓬|CN|male
+万晓利|CN|male
 苏阳|CN|male|苏阳乐队
-张玮玮|CN|male|
-郭龙|CN|male|
+张玮玮|CN|male
+郭龙|CN|male
 低苦艾|CN|Group|低苦艾乐队
 野孩子|CN|Group|野孩子乐队
 杭盖乐队|CN|Group|杭盖
 旅行团乐队|CN|Group|旅行团
 牛奶咖啡|CN|Group|牛奶咖啡组合
-金玟岐|CN|female|金玟岐
-程璧|CN|female|
-钟立风|CN|male|
-曹方|CN|female|
-丁薇|CN|female|
-艾敬|CN|female|
+钟立风|CN|male
+曹方|CN|female
+丁薇|CN|female
+艾敬|CN|female
 朱哲琴|CN|female|Dadawa
-黄龄|CN|female|黄龄老师
 金莎|CN|female|Kym
-王筝|CN|female|
-张也|CN|female|
-宋祖英|CN|female|
-祖海|CN|female|
-陈思思|CN|female|
-于文华|CN|female|
-李娜|CN|female|
+王筝|CN|female
+张也|CN|female
+宋祖英|CN|female
+祖海|CN|female
+陈思思|CN|female
+于文华|CN|female
+李娜|CN|female
 戴荃|CN|male|戴荃老师
-张艺兴|CN|male|Lay;张艺兴
+张艺兴|CN|male|Lay
 鹿晗|CN|male|Luhan
 吴亦凡|CN|male|Kris
 黄子韬|CN|male|Tao
@@ -328,45 +310,26 @@ Joyside|CN|Group|Joyside乐队
 易烊千玺|CN|male|Jackson
 TFBOYS|CN|Group|加油男孩
 时代少年团|CN|Group|TNT
-R1SE|CN|Group|
-INTO1|CN|Group|
-硬糖少女303|CN|Group|
-火箭少女101|CN|Group|
-SNH48|CN|Group|
-GNZ48|CN|Group|
-BEJ48|CN|Group|
+R1SE|CN|Group
+INTO1|CN|Group
+硬糖少女303|CN|Group
+火箭少女101|CN|Group
+SNH48|CN|Group
+GNZ48|CN|Group
+BEJ48|CN|Group
 
 # ---- 扩充：香港 ----
-谭咏麟|HK|male|谭校长
 张国荣|HK|male|哥哥;Leslie
 梅艳芳|HK|female|梅姐;Anita Mui
 陈百强|HK|male|Danny
-许冠杰|HK|male|Sam Hui
-林子祥|HK|male|阿Lam
-徐小凤|HK|female|小凤姐
-罗文|HK|male|Roman Tam
-甄妮|HK|female|Jenny Tseng
-叶丽仪|HK|female|Frances
-汪明荃|HK|female|Liza
-叶倩文|HK|female|Sally
 林忆莲|HK|female|Sandy Lam
 陈慧娴|HK|female|Priscilla
-关淑怡|HK|female|Shirley
-彭羚|HK|female|Cass
-李蕙敏|HK|female|Amanda
-汤宝如|HK|female|Karen
-周慧敏|HK|female|Vivian
-王馨平|HK|female|Linda
 黎瑞恩|HK|female|Vivian Lai
 邝美云|HK|female|Cally
 刘美君|HK|female|Prudence
-陈慧琳|HK|female|Kelly
 杨千嬅|HK|female|Miriam
 容祖儿|HK|female|Joey
 郑秀文|HK|female|Sammi
-梁咏琪|HK|female|Gigi
-邓丽欣|HK|female|Stephy
-吴雨霏|HK|female|Kary
 连诗雅|HK|female|Shiga
 钟嘉欣|HK|female|Linda Chung
 郑融|HK|female|Stephanie
@@ -374,11 +337,7 @@ BEJ48|CN|Group|
 郑欣宜|HK|female|Joyce
 林二汶|HK|female|Eman
 卢凯彤|HK|female|Ellen
-何韵诗|HK|female|Denise
-王菀之|HK|female|Ivana
 谢安琪|HK|female|Kay
-薛凯琪|HK|female|Fiona
-卫兰|HK|female|Janice
 卫诗|HK|female|Jill
 李幸倪|HK|female|Gin Lee
 AGA|HK|female|江海迦
@@ -394,10 +353,6 @@ JW|HK|female|王灏儿
 郭富城|HK|male|Aaron
 黎明|HK|male|Leon
 陈奕迅|HK|male|Eason
-许志安|HK|male|Andy Hui
-苏永康|HK|male|William
-梁汉文|HK|male|Edmond
-古巨基|HK|male|Leo
 谢霆锋|HK|male|Nicholas
 陈冠希|HK|male|Edison
 余文乐|HK|male|Shawn
@@ -408,42 +363,26 @@ JW|HK|female|王灏儿
 吴业坤|HK|male|James
 胡鸿钧|HK|male|Hubert
 郑俊弘|HK|male|Fred
-黄耀明|HK|male|Anthony
-钟镇涛|HK|male|阿B
-杜德伟|HK|male|Alex
 吕方|HK|male|David
 蒋志光|HK|male|Ram
-黄凯芹|HK|male|Christopher
 蔡枫华|HK|male|Ken
-区瑞强|HK|male|Albert
-张明敏|HK|male|
+张明敏|HK|male
 钟汉良|HK|male|Wallace
 方力申|HK|male|Alex Fong
-侧田|HK|male|Justin
 小肥|HK|male|Terence
-张敬轩|HK|male|Hins
-陈柏宇|HK|male|Jason
 洪卓立|HK|male|Ken
-周柏豪|HK|male|Pakho
 陈伟霆|HK|male|William Chan
 关智斌|HK|male|Kenny
 张致恒|HK|male|Steven
-方大同|HK|male|Khalil
-达明一派|HK|Group|达明
 软硬天师|HK|Group|软硬
-草蜢|HK|Group|Grasshopper
-太极乐队|HK|Group|太极
 温拿乐队|HK|Group|Wynners
 Twins|HK|Group|蔡卓妍;钟欣潼;阿Sa;阿娇
-Cookies|HK|Group|
+Cookies|HK|Group
 Boy'z|HK|Group|Boyz
-Shine|HK|Group|
-at17|HK|Group|
+Shine|HK|Group
+at17|HK|Group
 My Little Airport|HK|Group|MLA
-Supper Moment|HK|Group|
-Dear Jane|HK|Group|
-RubberBand|HK|Group|
-Kolor|HK|Group|
+Kolor|HK|Group
 Mr.|HK|Group|Mr乐队
 LMF|HK|Group|大懒堂
 24味|HK|Group|24Herbs
@@ -455,40 +394,16 @@ LMF|HK|Group|大懒堂
 罗志祥|TW|male|小猪
 杨丞琳|TW|female|Rainie
 王心凌|TW|female|Cyndi
-郭静|TW|female|Claire
-卓文萱|TW|female|Genie
-范玮琪|TW|female|Christine
 徐怀钰|TW|female|Yuki
-范晓萱|TW|female|Mavis
 许哲佩|TW|female|Peggy
 张悬|TW|female|焦安溥;安溥
-陈珊妮|TW|female|Sandee
-魏如萱|TW|female|娃娃
-卢广仲|TW|male|Crowd Lu
-吴青峰|TW|male|青峰
-韦礼安|TW|male|William Wei
-徐佳莹|TW|female|Lala
 林宥嘉|TW|male|Yoga
 田馥甄|TW|female|Hebe
-炎亚纶|TW|male|Aaron
-汪东城|TW|male|Jiro
-辰亦儒|TW|male|Calvin
 吴尊|TW|male|Wu Chun
-黄鸿升|TW|male|小鬼
 陶喆|TW|male|David Tao
-庾澄庆|TW|male|哈林
-张信哲|TW|male|Jeff
 张震岳|TW|male|A-Yue
 伍佰|TW|male|伍佰 & China Blue
-动力火车|TW|Group|Power Station
-齐秦|TW|male|小哥
-齐豫|TW|female|
-辛晓琪|TW|female|Winnie
-许茹芸|TW|female|Valen
-万芳|TW|female|
-张清芳|TW|female|
-潘越云|TW|female|
-陈淑桦|TW|female|
+张清芳|TW|female
 李宗盛|TW|male|大哥
 罗大佑|TW|male|音乐教父
 顺子|TW|female|Shunza
@@ -496,40 +411,23 @@ LMF|HK|Group|大懒堂
 A-Lin|TW|female|黄丽玲
 彭佳慧|TW|female|Julia
 黄小琥|TW|female|灭绝师太
-赵传|TW|male|
-张宇|TW|male|张博翔
-游鸿明|TW|male|Chris
-熊天平|TW|male|熊威
-刘若英|TW|female|Rene
+赵传|TW|male
 张艾嘉|TW|female|Sylvia
-伊能静|TW|female|Annie
-孟庭苇|TW|female|
-方季惟|TW|female|
-裘海正|TW|female|
-陈明真|TW|female|
-李碧华|TW|female|
-周治平|TW|male|
-黄舒骏|TW|male|
-陈升|TW|male|升哥
-伍思凯|TW|male|Sky
-小虫|TW|male|陈焕昌
-郑智化|TW|male|
-童安格|TW|male|
+裘海正|TW|female
+陈明真|TW|female
+李碧华|TW|female
+周治平|TW|male
 王杰|TW|male|Dave Wang
-姜育恒|TW|male|
-高明骏|TW|male|
-张雨生|TW|male|小宝
+高明骏|TW|male
 费翔|TW|male|Kris Phillips
-欧阳菲菲|TW|female|
-苏芮|TW|female|Julie
-凤飞飞|TW|female|
+欧阳菲菲|TW|female
 江蕙|TW|female|二姐
-黄乙玲|TW|female|
-张秀卿|TW|female|
-龙千玉|TW|female|
-蔡小虎|TW|male|
-叶启田|TW|male|
-陈雷|TW|male|
+黄乙玲|TW|female
+张秀卿|TW|female
+龙千玉|TW|female
+蔡小虎|TW|male
+叶启田|TW|male
+陈雷|TW|male
 张惠妹|TW|female|A-Mei;阿妹
 范逸臣|TW|male|Van
 李圣杰|TW|male|Sam
@@ -540,31 +438,25 @@ A-Lin|TW|female|黄丽玲
 兄弟本色|TW|Group|G.U.T.S
 顽童MJ116|TW|Group|MJ116
 玖壹壹|TW|Group|911
-ØZI|TW|male|
+ØZI|TW|male
 吴卓源|TW|female|Julia Wu
-9m88|TW|female|
+9m88|TW|female
 陈零九|TW|male|Nine Chen
 娄峻硕|TW|male|Shou
 高尔宣|TW|male|OSN
 瘦子|TW|male|E.SO
 小春|TW|male|Kenzy
 大渊|TW|male|Muta
-茄子蛋|TW|Group|茄子蛋乐团
 灭火器乐团|TW|Group|灭火器
-美秀集团|TW|Group|
-八三夭|TW|Group|831
-宇宙人|TW|Group|Cosmos People
-麋先生|TW|Group|Mixer
+美秀集团|TW|Group
 董事长乐团|TW|Group|董事长
 闪灵乐团|TW|Group|闪灵;Chthonic
-Tizzy Bac|TW|Group|
+Tizzy Bac|TW|Group
 旺福|TW|Group|旺福乐团
 轻松玩乐团|TW|Group|轻松玩
-929|TW|Group|
+929|TW|Group
 F.I.R.飞儿乐团|TW|Group|飞儿乐团;F.I.R
-南拳妈妈|TW|Group|
 # ---- 扩充：新马华人歌手 ----
-巫启贤|MY|male|Eric Moo
 张智成|MY|male|Z-Chen
 光良|MY|male|Michael Wong
 品冠|MY|male|Victor
@@ -574,20 +466,13 @@ F.I.R.飞儿乐团|TW|Group|飞儿乐团;F.I.R
 张栋梁|MY|male|Nicholas
 阿牛|MY|male|陈庆祥
 黄明志|MY|male|Namewee
-李佳薇|MY|female|Jess Lee
 四叶草|MY|female|朱主爱;Joyce Chu
-许美静|SG|female|
+许美静|SG|female
 陈洁仪|SG|female|Kit Chan
 范文芳|SG|female|Fann Wong
 黄义达|SG|male|Yida
-陈伟联|SG|male|
-郭美美|SG|female|
+陈伟联|SG|male
+郭美美|SG|female
 蔡淳佳|SG|female|Joi Chua
-S.H.E|TW|Group|SHE;任家萱;田馥甄;陈嘉桦;Selina;Hebe;Ella
 萧敬腾|TW|male|Jam;老萧
-杨宗纬|TW|male|Aska Yang
-炎亚纶|TW|male|Aaron Yan
-飞轮海|TW|Group|Fahrenheit
-5566|TW|Group|
-信乐团|TW|Group|信
 苏见信|TW|male|信

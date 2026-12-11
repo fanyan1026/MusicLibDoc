@@ -1,6 +1,22 @@
 package organize
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"unicode"
+)
+
+// seedDupKey 把大小写、空格和常见标点抹平，只用于发现「同一艺人同一国家码」
+// 的重复行；不参与运行时的艺人归并。
+func seedDupKey(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
 
 func TestSeedArtistsLookup(t *testing.T) {
 	// 本地清单：中文名、英文名、别名都能命中同一个人。
@@ -49,6 +65,33 @@ func TestSeedAliasTable(t *testing.T) {
 		e, ok := seedLookup(c.name)
 		if !ok || e.Code != c.code {
 			t.Fatalf("%s 命中 %q ok=%v，想要 %q", c.name, e.Code, ok, c.code)
+		}
+	}
+}
+
+func TestSeedTSVNoDuplicateArtistRows(t *testing.T) {
+	// 清单扩充时容易直接追加：同一个「主名|国家码」出现两行，后一行别名会被
+	// 先到先得吞掉。去重后这里应保持零重复。
+	for _, f := range []string{"seed_zh.tsv", "seed_jpkr.tsv", "seed_west.tsv"} {
+		b, err := seedArtistFS.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]int{}
+		for i, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			parts := strings.Split(line, "|")
+			if len(parts) < 2 {
+				continue
+			}
+			key := seedDupKey(parts[0]) + "|" + strings.ToUpper(strings.TrimSpace(parts[1]))
+			if first, ok := seen[key]; ok {
+				t.Fatalf("%s 第 %d 行与第 %d 行重复：%s", f, i+1, first, key)
+			}
+			seen[key] = i + 1
 		}
 	}
 }

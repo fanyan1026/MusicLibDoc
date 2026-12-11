@@ -108,15 +108,40 @@ var (
 
 // builtinArtistAliases 把内置清单的别名按扫描口径归一化一次，之后复用。
 // 清单是编译进二进制的，不会在运行中变化。
+//
+// 归一化会把不同艺人撞到同一个 key（例如 The Killers 的「杀手乐队」和
+// Slayer 的「杀手」都会变成「杀手」）。这种情况必须整条跳过，不能按 map
+// 遍历顺序「先到先得」——否则同一份曲库在两个进程里会归并成不同歌手。
 func builtinArtistAliases() map[string]string {
 	seedAliasOnce.Do(func() {
-		seedAliasNorm = map[string]string{}
+		// key -> 该写法可能指向的主名（按主名归一 key 去重）。
+		votes := map[string]map[string]string{}
 		for alias, primary := range organize.SeedAliasPairs() {
 			k := ArtistNormKey(alias)
 			if k == "" {
 				continue
 			}
-			if _, exists := seedAliasNorm[k]; !exists {
+			pk := ArtistNormKey(primary)
+			if pk == "" {
+				continue
+			}
+			if k == pk {
+				// 「阿黛尔 → Adele」这种别名和主名归一后相同，没有归并价值。
+				continue
+			}
+			if votes[k] == nil {
+				votes[k] = map[string]string{}
+			}
+			votes[k][pk] = primary
+		}
+		seedAliasNorm = map[string]string{}
+		for k, primaries := range votes {
+			// 一个写法只能对应一位主名；有多个候选时说明清单本身有歧义，
+			// 宁可不归并，也不要把两位艺人随机合成一位。
+			if len(primaries) != 1 {
+				continue
+			}
+			for _, primary := range primaries {
 				seedAliasNorm[k] = primary
 			}
 		}

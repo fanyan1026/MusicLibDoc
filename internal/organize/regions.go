@@ -356,9 +356,10 @@ func init() {
 // CategoryForArtistRegion 给「多语种地区」的艺人定类：新加坡、马来西亚、
 // 印尼、泰国等地本地也出中文歌手，汉字名算华语，其他按兜底，
 // 不能像 CN/US 那样按国家一刀切。其他地区直接按国家码映射。
-func CategoryForArtistRegion(key, code string, m map[string]string, def string) string {
+// name 应当是展示用的原始艺人名，不能用归一化后的 key（会丢掉汉字）。
+func CategoryForArtistRegion(name, code string, m map[string]string, def string) string {
 	if MultiLanguageRegion(code) {
-		if detectScript(key) == "han" {
+		if detectScript(name) == "han" {
 			return chineseCategoryDir(m)
 		}
 		return def
@@ -408,7 +409,14 @@ func MergeCachedRegions(regions map[string]string, cache map[string]RegionEntry,
 		}
 		var cat string
 		if MultiLanguageRegion(e.Code) {
-			cat = CategoryForArtistRegion(key, e.Code, m, def)
+			// 缓存键是归一化后的写法（英文名会变成 ericmoo），不能拿它判字形：
+			// 巫启贤这类「中文主名 + 英文别名」会被误判成 latin。优先用展示名，
+			// 没有展示名时才退回 key。
+			name := strings.TrimSpace(e.Name)
+			if name == "" {
+				name = key
+			}
+			cat = CategoryForArtistRegion(name, e.Code, m, def)
 		} else {
 			cat = CategoryForCountry(e.Code, m, def)
 		}
