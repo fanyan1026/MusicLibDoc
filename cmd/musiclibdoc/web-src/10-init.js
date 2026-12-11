@@ -73,6 +73,13 @@ async function saveConfig() {
         enabled: true,
         map: $("#cfgOrgRegionMap") ? parseRegionLines($("#cfgOrgRegionMap").value) : {},
         default: $("#cfgOrgRegionDefault") ? $("#cfgOrgRegionDefault").value.trim() : "",
+        // 四类目录的固定名字：留空表示按库里现有目录自动对齐。
+        dirs: {
+          "华语": $("#cfgOrgDirCJK") ? $("#cfgOrgDirCJK").value.trim() : "",
+          "日韩": $("#cfgOrgDirJPKR") ? $("#cfgOrgDirJPKR").value.trim() : "",
+          "欧美": $("#cfgOrgDirWest") ? $("#cfgOrgDirWest").value.trim() : "",
+          "其它": $("#cfgOrgDirOther") ? $("#cfgOrgDirOther").value.trim() : "",
+        },
         // 细分层：auto 跟着库里已有结构走，on/off 是显式强制。
         split: {
           mode: $("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto",

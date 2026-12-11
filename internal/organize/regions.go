@@ -141,6 +141,59 @@ func saveRegionCacheLocked(m map[string]RegionEntry) error {
 	return nil
 }
 
+// CategoryDirsFromConfig 读「标准分类名 → 库里实际目录名」的固定映射。
+//
+// 有的库把华语那层叫「国语」「中文歌手」，靠 regionAliases 猜只能覆盖常见叫法；
+// 用户在设置里固定下来以后，规则里的「华语」直接换成那个目录名，不再走猜测。
+func CategoryDirsFromConfig(cfg core.Obj) map[string]string {
+	org, _ := cfg["organize"].(core.Obj)
+	reg, _ := org["regions"].(core.Obj)
+	src, _ := reg["dirs"].(core.Obj)
+	if len(src) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for k, v := range src {
+		std := strings.TrimSpace(k)
+		dir := strings.TrimSpace(core.Str(v))
+		if std != "" && dir != "" {
+			out[std] = dir
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// RenameCategoryDirs 把一条规则里的标准分类名换成用户固定的目录名。
+func RenameCategoryDirs(cats []CategoryRule, dirs map[string]string) {
+	if len(dirs) == 0 {
+		return
+	}
+	for i := range cats {
+		if d, ok := dirs[cats[i].Dir]; ok && d != "" {
+			cats[i].Dir = d
+		}
+	}
+}
+
+// RenameRegionMap 同一套固定映射，作用在「国家码 → 分类目录」和兜底目录上。
+func RenameRegionMap(m map[string]string, def string, dirs map[string]string) (map[string]string, string) {
+	if len(dirs) == 0 {
+		return m, def
+	}
+	for k, v := range m {
+		if d, ok := dirs[v]; ok && d != "" {
+			m[k] = d
+		}
+	}
+	if d, ok := dirs[def]; ok && d != "" {
+		def = d
+	}
+	return m, def
+}
+
 // RegionMapFromConfig 取配置里的「国家码 → 分类目录」映射与兜底目录。
 //
 // 默认值覆盖中文音乐库最常见的三档：大中华区 → 华语，日韩 → 日韩，

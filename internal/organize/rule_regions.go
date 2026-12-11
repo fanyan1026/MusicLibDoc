@@ -15,12 +15,18 @@ func EnrichRuleRegions(cfg core.Obj, r *Rule) {
 	if r == nil || len(r.Categories) == 0 || !strings.Contains(r.Template, "{分类}") {
 		return
 	}
+	// 先把规则里的标准分类名换成用户固定的目录名，再拿它去扫库里已有目录：
+	// 否则「华语」规则永远匹配不到叫「国语」的那一层，库里的目录会被当成不存在。
+	RenameCategoryDirs(r.Categories, CategoryDirsFromConfig(cfg))
 	r.ArtistRegions = scanArtistRegions(r.Root, r.Categories)
 	org, _ := cfg["organize"].(core.Obj)
 	if len(org) == 0 {
 		return
 	}
 	if m, def, enabled := RegionMapFromConfig(core.Obj{"organize": org}); enabled {
+		// 用户固定了「华语→国语」这类目录名时，先换名再对齐：
+		// 显式指定的名字就是最终名字，库里有同名目录会直接复用，没有就按它新建。
+		m, def = RenameRegionMap(m, def, CategoryDirsFromConfig(cfg))
 		m, def = AlignRegionMap(r.Root, m, def)
 		sp, mode := RegionSplitFromConfig(core.Obj{"organize": org})
 		shape := DetectSplitShape(r.Root, r.Categories, libraryAlbumDirs())

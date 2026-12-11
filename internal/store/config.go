@@ -171,6 +171,9 @@ func defaultConfig() Obj {
 				"map": Obj{"CN": "华语", "HK": "华语", "TW": "华语", "MO": "华语",
 					"SG": "华语", "JP": "日韩", "KR": "日韩", "KP": "日韩"},
 				"default": "",
+				// 标准分类名 → 库里实际目录名。库里把华语那层叫「国语」「中文歌手」时，
+				// 在这里固定下来，规则和地区映射里的「华语」都会换成那个目录名。
+				"dirs": Obj{},
 				// 细分层：地区下面再按性别/组合分一层，只对库里没有的新艺人生效。
 				// mode=auto 表示跟着库里已有结构走：平三层库保持平，
 				// 已经细分过的分类才给新艺人补一层。
@@ -422,6 +425,28 @@ func SanitizeConfigPatch(body Obj) Obj {
 					def = ""
 				}
 				reg["default"] = def
+			}
+			// 标准分类名 → 库里实际目录名（华语→国语 这类固定映射）。
+			// 只认四类标准名，值按目录名规则校验；空值表示这一类不固定。
+			if src, ok := raw["dirs"].(Obj); ok {
+				dirs := Obj{}
+				for k, v := range src {
+					std := strings.TrimSpace(k)
+					switch std {
+					case "华语", "日韩", "欧美", "日本", "韩国", "其它":
+					default:
+						continue
+					}
+					dir := strings.TrimSpace(core.Str(v))
+					if dir == "" {
+						continue
+					}
+					if len([]rune(dir)) > 40 || strings.ContainsAny(dir, `/\`) {
+						continue
+					}
+					dirs[std] = dir
+				}
+				reg["dirs"] = dirs
 			}
 			// 细分层的三个目录名和分类目录同样限制：不含斜杠、不超过 40 字。
 			// 只写用户真的传了的键，没传的沿用已保存值（空串表示该档不单列）。

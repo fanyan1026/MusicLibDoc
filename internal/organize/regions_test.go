@@ -29,6 +29,38 @@ func TestCategoryForCountry(t *testing.T) {
 	}
 }
 
+func TestCategoryDirsRenameStandardNames(t *testing.T) {
+	// 库里华语那层叫「国语」、欧美那层叫「西乐」：设置里固定下来以后，
+	// 规则和国家码映射里的标准名都要换过去，不能再去新建「华语」目录。
+	cfg := core.Obj{"organize": core.Obj{"regions": core.Obj{
+		"dirs": core.Obj{"华语": "国语", "欧美": "西乐", "其它": "", "日韩": "日韩"},
+	}}}
+	dirs := CategoryDirsFromConfig(cfg)
+	if dirs["华语"] != "国语" || dirs["欧美"] != "西乐" {
+		t.Fatalf("读到固定目录名不对：%#v", dirs)
+	}
+	if _, ok := dirs["其它"]; ok {
+		t.Fatalf("空值不该进映射：%#v", dirs)
+	}
+
+	cats := []CategoryRule{{Dir: "华语", Script: "han"}, {Dir: "日韩", Script: "kana"}, {Dir: "欧美"}}
+	RenameCategoryDirs(cats, dirs)
+	if cats[0].Dir != "国语" || cats[1].Dir != "日韩" || cats[2].Dir != "西乐" {
+		t.Fatalf("规则换名不对：%#v", cats)
+	}
+
+	m := map[string]string{"CN": "华语", "JP": "日韩", "GB": "欧美"}
+	m, def := RenameRegionMap(m, "华语", dirs)
+	if m["CN"] != "国语" || m["JP"] != "日韩" || m["GB"] != "西乐" || def != "国语" {
+		t.Fatalf("国家码映射换名不对：%#v def=%q", m, def)
+	}
+
+	// 没配固定名时原样返回，不能把已有行为改掉。
+	if got := CategoryDirsFromConfig(core.Obj{}); got != nil {
+		t.Fatalf("空配置不该产出映射：%#v", got)
+	}
+}
+
 func TestMergeCachedRegionsKeepsLibraryFirst(t *testing.T) {
 	// 库里已经有「飞儿乐团 → 中文歌手」，缓存里说什么都不该覆盖。
 	regions := map[string]string{normArtistKey("飞儿乐团"): "中文歌手"}

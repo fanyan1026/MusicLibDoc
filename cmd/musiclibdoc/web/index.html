@@ -258,6 +258,13 @@
                   </div>
                   <div class="hint">只在模板里有 <code>{分类}</code> 时起作用。判定顺序：库里已有该艺人的分类目录（最准，零网络）→ 标签里的流派/语种关键词 → 艺人名字形（汉字 / 假名 / 韩文 / 拉丁）→ 地区缓存。识别只在点按钮时联网查，平时的整理与刮削不会联网。</div>
                   <label class="field"><span>分类规则（每行「目录 | 关键词，逗号分隔 | 字形」，后两段可省）</span><textarea id="cfgOrgCategories" rows="4" placeholder="华语 | mandopop,国语,华语 | han&#10;日韩 | jpop,kpop,k-rock | kana&#10;欧美 | pop,rock,欧美"></textarea></label>
+                  <div class="hint">下面四格是「库里这类文件夹到底叫什么」：写了就固定用这个名字，规则里写「华语」也会落成你填的目录名；留空按库里现有目录自动对齐（华语 / 中文歌手 / 中文 / 国语 / 华语歌手 / 华语音乐）。</div>
+                  <div class="row">
+                    <label class="field"><span>华语类目录叫</span><input type="text" id="cfgOrgDirCJK" placeholder="如：国语"></label>
+                    <label class="field"><span>日韩类目录叫</span><input type="text" id="cfgOrgDirJPKR" placeholder="如：日韩"></label>
+                    <label class="field"><span>欧美类目录叫</span><input type="text" id="cfgOrgDirWest" placeholder="如：欧美"></label>
+                    <label class="field"><span>其它/兜底目录叫</span><input type="text" id="cfgOrgDirOther" placeholder="如：其它"></label>
+                  </div>
                   <label class="field"><span>国家码 → 分类目录（每行「CN 华语」，只用于库里没有的新艺人）</span><textarea id="cfgOrgRegionMap" rows="4" placeholder="CN 华语&#10;TW 华语&#10;JP 日韩&#10;KR 日韩"></textarea></label>
                   <label class="field"><span>没映射到的国家码落到（可留空，留空就猜不出不落分类）</span><input type="text" id="cfgOrgRegionDefault" placeholder="欧美"></label>
                   <label class="field"><span>细分层：地区下面再分「男歌手 / 女歌手 / 组合」（只影响库里没有的新艺人，已有目录不动）</span>

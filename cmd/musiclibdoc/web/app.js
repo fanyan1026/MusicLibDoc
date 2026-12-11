@@ -4973,6 +4973,12 @@ function fillOrgForm(c) {
   const rg = og.regions || {};
   if ($("#cfgOrgRegionMap")) $("#cfgOrgRegionMap").value = regionLines(rg.map || {});
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
+  // 四类目录固定名：库里叫「国语」就填国语，规则里的「华语」会换成它。
+  const dirs = rg.dirs || {};
+  if ($("#cfgOrgDirCJK")) $("#cfgOrgDirCJK").value = dirs["华语"] || "";
+  if ($("#cfgOrgDirJPKR")) $("#cfgOrgDirJPKR").value = dirs["日韩"] || "";
+  if ($("#cfgOrgDirWest")) $("#cfgOrgDirWest").value = dirs["欧美"] || "";
+  if ($("#cfgOrgDirOther")) $("#cfgOrgDirOther").value = dirs["其它"] || "";
   const spl = rg.split || {};
   // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
   const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
@@ -6492,6 +6498,13 @@ async function saveConfig() {
         enabled: true,
         map: $("#cfgOrgRegionMap") ? parseRegionLines($("#cfgOrgRegionMap").value) : {},
         default: $("#cfgOrgRegionDefault") ? $("#cfgOrgRegionDefault").value.trim() : "",
+        // 四类目录的固定名字：留空表示按库里现有目录自动对齐。
+        dirs: {
+          "华语": $("#cfgOrgDirCJK") ? $("#cfgOrgDirCJK").value.trim() : "",
+          "日韩": $("#cfgOrgDirJPKR") ? $("#cfgOrgDirJPKR").value.trim() : "",
+          "欧美": $("#cfgOrgDirWest") ? $("#cfgOrgDirWest").value.trim() : "",
+          "其它": $("#cfgOrgDirOther") ? $("#cfgOrgDirOther").value.trim() : "",
+        },
         // 细分层：auto 跟着库里已有结构走，on/off 是显式强制。
         split: {
           mode: $("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto",

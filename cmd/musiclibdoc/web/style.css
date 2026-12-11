@@ -130,11 +130,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 
 /* 左栏视图切换：歌手/专辑 · 目录 */
 .side-tabs { display: flex; gap: 4px; margin-bottom: 10px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
-.side-tab { flex: 1; padding: 7px 4px; font-size: 12.5px; color: var(--muted); background: transparent; border: 0; border-radius: 7px; cursor: pointer; }
+.side-tab { flex: 1; padding: 7px 4px; font-size: 12.5px; color: var(--muted); background: transparent; border: 0; border-radius: 7px; cursor: pointer; white-space: nowrap; }
 .side-tab:hover { color: var(--text); }
 .side-tab.active { background: var(--lime-dim); color: var(--bg2); font-weight: 600; }
 /* 侧栏标签上的数字（最近入库 N 首）：跟文字同排，别抢视觉 */
-.side-tab .tab-n { margin-left: 4px; font-size: 11px; font-weight: 400; opacity: .78; }
+.side-tab .tab-n { margin-left: 3px; font-size: 10.5px; font-weight: 400; opacity: .78; white-space: nowrap; }
 /* 左侧树形入口：乐库（歌手/专辑、目录）与待整理（自动整理、CUE 分割） */
 .side-group { display: flex; align-items: center; gap: 6px; margin: 10px 2px 6px; font-size: 12.5px; color: var(--muted); }
 .side-head .side-group:first-child { margin-top: 0; }

@@ -534,6 +534,12 @@ function fillOrgForm(c) {
   const rg = og.regions || {};
   if ($("#cfgOrgRegionMap")) $("#cfgOrgRegionMap").value = regionLines(rg.map || {});
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
+  // 四类目录固定名：库里叫「国语」就填国语，规则里的「华语」会换成它。
+  const dirs = rg.dirs || {};
+  if ($("#cfgOrgDirCJK")) $("#cfgOrgDirCJK").value = dirs["华语"] || "";
+  if ($("#cfgOrgDirJPKR")) $("#cfgOrgDirJPKR").value = dirs["日韩"] || "";
+  if ($("#cfgOrgDirWest")) $("#cfgOrgDirWest").value = dirs["欧美"] || "";
+  if ($("#cfgOrgDirOther")) $("#cfgOrgDirOther").value = dirs["其它"] || "";
   const spl = rg.split || {};
   // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
   const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");

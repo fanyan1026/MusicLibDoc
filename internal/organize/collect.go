@@ -452,9 +452,13 @@ func ParseCategoryRules(raw interface{}) []CategoryRule {
 }
 
 // CategoryRulesFromConfig 从整份配置里取分类规则（供后台任务复用）。
+// 和整理时一样先把标准分类名换成用户固定的库内目录名，避免后台统计
+// 按「华语」去库里找、而库里的那一层其实叫「国语」。
 func CategoryRulesFromConfig(cfg core.Obj) []CategoryRule {
 	org, _ := cfg["organize"].(core.Obj)
-	return ParseCategoryRules(org["categories"])
+	rules := ParseCategoryRules(org["categories"])
+	RenameCategoryDirs(rules, CategoryDirsFromConfig(cfg))
+	return rules
 }
 
 // LibraryAlbumDirs 从当前曲库读出所有专辑目录，供后台做结构统计
