@@ -196,8 +196,7 @@ function setDrawerTab(name) {
   $$("#drawerPanels .drawer-panel").forEach(p => {
     p.classList.toggle("active", p.getAttribute("data-dpanel") === name);
   });
-  // 入库账本是按需读取的：切到这一页才拉，不在每次打开设置时都读一遍文件。
-  if (name === "intake" && typeof loadIntake === "function") loadIntake();
+  // 「最近入库」已经移到左侧「待整理」组，不再是设置页，这里不再按需拉账本。
   const panels = $("#drawerPanels");
   if (panels) panels.scrollTop = 0;
   if (name === "library") {

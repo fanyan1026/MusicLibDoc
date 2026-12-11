@@ -62,12 +62,12 @@
         <div class="side-tabs" id="sideTabs">
           <button class="side-tab active" data-stab="album">歌手 / 专辑</button>
           <button class="side-tab" data-stab="dir">目录</button>
-          <button class="side-tab" data-tool="intake">最近入库<span class="tab-n" id="sideIntakeN">0 首</span></button>
         </div>
         <div class="side-group"><span class="side-caret">▾</span>待整理</div>
         <div class="side-tabs" id="toolTabs">
           <button class="side-tab" data-tool="organize">待整理</button>
           <button class="side-tab" data-tool="cue">CUE 分割</button>
+          <button class="side-tab" data-tool="intake">最近入库<span class="tab-n" id="sideIntakeN">0 首</span></button>
         </div>
         <input type="search" id="treeSearch" placeholder="搜索歌手 / 专辑 / 歌曲">
         <div class="side-tools">
@@ -194,7 +194,6 @@
         <nav class="drawer-tabs" id="drawerTabs" aria-label="设置分类">
           <button class="drawer-tab active" data-dtab="library">乐库目录</button>
           <button class="drawer-tab" data-dtab="record">操作记录</button>
-          <button class="drawer-tab" data-dtab="intake">最近入库</button>
           <button class="drawer-tab" data-dtab="appearance">外观设置</button>
           <button class="drawer-tab" data-dtab="artists">歌手分组</button>
           <button class="drawer-tab" data-dtab="network">网络选项</button>
@@ -293,26 +292,6 @@
                   <button class="mini" id="btnAuditOpen">查看记录</button>
                 </div>
                 <div class="hint">记录操作时间、操作者、动作与结果；不保存 Cookie、密码或请求正文。审计文件位于 <code>data/audit.jsonl</code>，超过大小上限会自动轮换一份旧文件。</div>
-              </div>
-            </section>
-
-            <section class="drawer-panel" data-dpanel="intake">
-              <div class="settings-sec" style="margin-top:0;padding-top:0;border-top:0">最近入库</div>
-              <div class="src-panel">
-                <div class="src-head">
-                  <span>入库账本</span>
-                  <button class="mini" id="btnIntakeRefresh">刷新</button>
-                </div>
-                <div class="hint">从「待整理」整理进来的、以及直接投放进音乐库的文件都在这里。刮削进度直接从曲库现读；「撤销」只对还没处理完的记录开放，会把文件搬回原处并清掉新建的空目录。</div>
-                <label class="field" style="margin-top:8px"><span>筛选</span>
-                  <select id="intakeFilter">
-                    <option value="">全部</option>
-                    <option value="waiting">等扫描</option>
-                    <option value="manual">手动投放</option>
-                    <option value="reverted">已撤销</option>
-                  </select>
-                </label>
-                <div id="intakeBody" class="hint" style="font-size:12.5px;margin-top:8px">正在读取…</div>
               </div>
             </section>
 
