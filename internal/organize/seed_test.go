@@ -52,3 +52,29 @@ func TestSeedAliasTable(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedScaleAndSamples(t *testing.T) {
+	all := SeedArtists()
+	if len(all) < 700 {
+		t.Fatalf("清单只有 %d 条别名索引，扩充后应远大于 700", len(all))
+	}
+	cases := []struct{ name, code, kind string }{
+		{"痛仰乐队", "CN", "Group"},
+		{"草东没有派对", "TW", "Group"},
+		{"Official髭男dism", "JP", "Group"},
+		{"宇多田ヒカル", "JP", "female"},
+		{"Doja Cat", "US", "female"},
+		{"ABBA", "SE", "Group"},
+		{"Fleet Foxes", "US", "Group"},
+		{"万能青年旅店", "CN", "Group"},
+	}
+	for _, c := range cases {
+		e, ok := seedLookup(c.name)
+		if !ok || e.Code != c.code {
+			t.Fatalf("%s = %q ok=%v，想要 %q", c.name, e.Code, ok, c.code)
+		}
+		if c.kind == "Group" && e.Type != "Group" {
+			t.Fatalf("%s 的 type = %q，想要 Group", c.name, e.Type)
+		}
+	}
+}

@@ -14,8 +14,21 @@ import (
 	"time"
 )
 
-//go:embed seed_artists.json seed_aliases.json
+//go:embed seed_artists.json seed_aliases.json seed_zh.tsv seed_jpkr.tsv seed_west.tsv
 var seedArtistFS embed.FS
+
+// areaNames 把国家码换成界面上的地区名（清单文件只写码，省体积）。
+var areaNames = map[string]string{
+	"CN": "中国", "TW": "台湾", "HK": "香港", "MO": "澳门", "SG": "新加坡", "MY": "马来西亚",
+	"JP": "日本", "KR": "韩国", "KP": "朝鲜",
+	"US": "美国", "GB": "英国", "CA": "加拿大", "AU": "澳大利亚", "NZ": "新西兰", "IE": "爱尔兰",
+	"FR": "法国", "DE": "德国", "IT": "意大利", "ES": "西班牙", "PT": "葡萄牙", "NL": "荷兰",
+	"BE": "比利时", "CH": "瑞士", "AT": "奥地利", "SE": "瑞典", "NO": "挪威", "DK": "丹麦",
+	"FI": "芬兰", "PL": "波兰", "RU": "俄罗斯", "GR": "希腊", "CZ": "捷克", "IS": "冰岛",
+	"TR": "土耳其", "IL": "以色列", "SA": "沙特", "AE": "阿联酋", "EG": "埃及", "LB": "黎巴嫩",
+	"BR": "巴西", "MX": "墨西哥", "AR": "阿根廷", "CL": "智利", "CO": "哥伦比亚", "PE": "秘鲁",
+	"UY": "乌拉圭", "VE": "委内瑞拉", "PR": "波多黎各",
+}
 
 // seedArtist 是清单里的一条。n 是各种写法（中文名、英文名、别名），
 // 命中任意一个都算同一个人。
@@ -86,6 +99,52 @@ func loadSeedArtists() {
 				if k == "" {
 					continue
 				}
+				if _, exists := seedMap[k]; !exists {
+					seedMap[k] = e
+				}
+			}
+		}
+	}
+	// 分地区的清单（每行：主名|国家码|male/female/Group|别名;别名）。
+	// 数量多，放在纯文本里便于扩充，不占用 JSON 的引号与缩进。
+	for _, f := range []string{"seed_zh.tsv", "seed_jpkr.tsv", "seed_west.tsv"} {
+		if b, err := seedArtistFS.ReadFile(f); err == nil {
+			loadSeedTSV(b)
+		}
+	}
+}
+
+func loadSeedTSV(b []byte) {
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.Split(line, "|")
+		if len(parts) < 3 {
+			continue
+		}
+		name := strings.TrimSpace(parts[0])
+		code := strings.ToUpper(strings.TrimSpace(parts[1]))
+		kind := strings.TrimSpace(parts[2])
+		if name == "" || code == "" {
+			continue
+		}
+		e := RegionEntry{
+			Code: code, Area: areaNames[code],
+			Source: "local", At: time.Now().Unix(),
+		}
+		if strings.EqualFold(kind, "group") {
+			e.Type = "Group"
+		} else if kind != "" {
+			e.Gender = strings.ToLower(kind)
+		}
+		names := []string{name}
+		if len(parts) > 3 && strings.TrimSpace(parts[3]) != "" {
+			names = append(names, strings.Split(parts[3], ";")...)
+		}
+		for _, n := range names {
+			if k := normArtistKey(n); k != "" {
 				if _, exists := seedMap[k]; !exists {
 					seedMap[k] = e
 				}
