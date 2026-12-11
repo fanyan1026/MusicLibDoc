@@ -15,6 +15,12 @@ func EnrichRuleRegions(cfg core.Obj, r *Rule) {
 	if r == nil || len(r.Categories) == 0 || !strings.Contains(r.Template, "{分类}") {
 		return
 	}
+	// 总开关关掉：分类层整体不参与，{分类}/ 这一层按「取不到分类」处理，
+	// 库里已分好的目录不动，只是新歌不再往分类目录里落。
+	if !RegionLayerEnabled(cfg) {
+		r.Categories = nil
+		return
+	}
 	// 先把规则里的标准分类名换成用户固定的目录名，再拿它去扫库里已有目录：
 	// 否则「华语」规则永远匹配不到叫「国语」的那一层，库里的目录会被当成不存在。
 	RenameCategoryDirs(r.Categories, CategoryDirsFromConfig(cfg))

@@ -70,7 +70,8 @@ async function saveConfig() {
       // 分类规则与地区映射一起保存：文本行 → 结构化，后端还会再做一遍白名单校验。
       categories: $("#cfgOrgCategories") ? parseCategoryLines($("#cfgOrgCategories").value) : [],
       regions: {
-        enabled: true,
+        // 地区分类层总开关：关掉后新歌不落分类目录，规则/映射都不参与。
+        enabled: $("#cfgOrgRegionOn") ? $("#cfgOrgRegionOn").checked : true,
         map: $("#cfgOrgRegionMap") ? parseRegionLines($("#cfgOrgRegionMap").value) : {},
         default: $("#cfgOrgRegionDefault") ? $("#cfgOrgRegionDefault").value.trim() : "",
         // 四类目录的固定名字：留空表示按库里现有目录自动对齐。
@@ -80,9 +81,11 @@ async function saveConfig() {
           "欧美": $("#cfgOrgDirWest") ? $("#cfgOrgDirWest").value.trim() : "",
           "其它": $("#cfgOrgDirOther") ? $("#cfgOrgDirOther").value.trim() : "",
         },
-        // 细分层：auto 跟着库里已有结构走，on/off 是显式强制。
+        // 细分层：开关关掉就是 off；打开时按下拉决定 auto（跟库）/ on（一律细分）。
         split: {
-          mode: $("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto",
+          mode: ($("#cfgOrgSplitOn") && !$("#cfgOrgSplitOn").checked)
+            ? "off"
+            : ($("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto"),
           male: $("#cfgOrgSplitMale") ? $("#cfgOrgSplitMale").value.trim() : "",
           female: $("#cfgOrgSplitFemale") ? $("#cfgOrgSplitFemale").value.trim() : "",
           group: $("#cfgOrgSplitGroup") ? $("#cfgOrgSplitGroup").value.trim() : "",
@@ -299,6 +302,17 @@ function bindEvents() {
   $("#cfgSave").addEventListener("click", saveConfig);
   const btnOrgPreview = $("#btnOrgPreview");
   if (btnOrgPreview) btnOrgPreview.addEventListener("click", previewOrganize);
+  // 两个开关勾掉时灰掉它管着的输入框：免得用户改了规则/映射，却发现没生效。
+  const regionOn = $("#cfgOrgRegionOn");
+  if (regionOn) regionOn.addEventListener("change", () => {
+    $$("#cfgOrgCategories, #cfgOrgRegionMap, #cfgOrgRegionDefault, #cfgOrgDirCJK, #cfgOrgDirJPKR, #cfgOrgDirWest, #cfgOrgDirOther")
+      .forEach(el => { el.disabled = !regionOn.checked; });
+  });
+  const splitOn = $("#cfgOrgSplitOn");
+  if (splitOn) splitOn.addEventListener("change", () => {
+    $$("#cfgOrgSplitMode, #cfgOrgSplitMale, #cfgOrgSplitFemale, #cfgOrgSplitGroup")
+      .forEach(el => { el.disabled = !splitOn.checked; });
+  });
 
   const btnCueScan = $("#btnCueScan");
   if (btnCueScan) btnCueScan.addEventListener("click", scanCue);

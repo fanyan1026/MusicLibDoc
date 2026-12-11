@@ -257,6 +257,9 @@
                     <button class="mini" id="btnRegionCheck">识别歌手地区</button>
                   </div>
                   <div class="hint">只在模板里有 <code>{分类}</code> 时起作用。判定顺序：库里已有该艺人的分类目录（最准，零网络）→ 标签里的流派/语种关键词 → 艺人名字形（汉字 / 假名 / 韩文 / 拉丁）→ 地区缓存。识别只在点按钮时联网查，平时的整理与刮削不会联网。</div>
+                  <div class="checks" style="margin:6px 0">
+                    <label><input type="checkbox" id="cfgOrgRegionOn" checked> 启用地区 / 语种分类层（关掉后新歌一律不落分类目录，库里原有分类目录保持原样）</label>
+                  </div>
                   <label class="field"><span>分类规则（每行「目录 | 关键词，逗号分隔 | 字形」，后两段可省）</span><textarea id="cfgOrgCategories" rows="4" placeholder="华语 | mandopop,国语,华语 | han&#10;日韩 | jpop,kpop,k-rock | kana&#10;欧美 | pop,rock,欧美"></textarea></label>
                   <div class="hint">下面四格是「库里这类文件夹到底叫什么」：写了就固定用这个名字，规则里写「华语」也会落成你填的目录名；留空按库里现有目录自动对齐（华语 / 中文歌手 / 中文 / 国语 / 华语歌手 / 华语音乐）。</div>
                   <div class="row">
@@ -267,11 +270,13 @@
                   </div>
                   <label class="field"><span>国家码 → 分类目录（每行「CN 华语」，只用于库里没有的新艺人）</span><textarea id="cfgOrgRegionMap" rows="4" placeholder="CN 华语&#10;TW 华语&#10;JP 日韩&#10;KR 日韩"></textarea></label>
                   <label class="field"><span>没映射到的国家码落到（可留空，留空就猜不出不落分类）</span><input type="text" id="cfgOrgRegionDefault" placeholder="欧美"></label>
-                  <label class="field"><span>细分层：地区下面再分「男歌手 / 女歌手 / 组合」（只影响库里没有的新艺人，已有目录不动）</span>
+                  <div class="checks" style="margin:8px 0 6px">
+                    <label><input type="checkbox" id="cfgOrgSplitOn"> 按「男歌手 / 女歌手 / 组合」再分一层（只影响库里没有的新艺人，已有目录不动）</label>
+                  </div>
+                  <label class="field"><span>细分力度</span>
                     <select id="cfgOrgSplitMode">
                       <option value="auto">自动：跟着库里现有结构（平三层库保持平，已细分的分类才细分）</option>
                       <option value="on">一直细分：新艺人都落成 华语/女歌手/…</option>
-                      <option value="off">关掉：不分这一层</option>
                     </select></label>
                   <label class="field"><span>男歌手目录</span><input type="text" id="cfgOrgSplitMale" placeholder="男歌手"></label>
                   <label class="field"><span>女歌手目录</span><input type="text" id="cfgOrgSplitFemale" placeholder="女歌手"></label>

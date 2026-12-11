@@ -141,6 +141,17 @@ func saveRegionCacheLocked(m map[string]RegionEntry) error {
 	return nil
 }
 
+// RegionLayerEnabled 返回「地区 / 语种分类层」的总开关。默认开，
+// 只有明确写成 regions.enabled=false 才关。
+func RegionLayerEnabled(cfg core.Obj) bool {
+	org, _ := cfg["organize"].(core.Obj)
+	reg, _ := org["regions"].(core.Obj)
+	if b, ok := reg["enabled"].(bool); ok {
+		return b
+	}
+	return true
+}
+
 // CategoryDirsFromConfig 读「标准分类名 → 库里实际目录名」的固定映射。
 //
 // 有的库把华语那层叫「国语」「中文歌手」，靠 regionAliases 猜只能覆盖常见叫法；

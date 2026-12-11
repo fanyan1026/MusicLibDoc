@@ -455,6 +455,9 @@ func ParseCategoryRules(raw interface{}) []CategoryRule {
 // 和整理时一样先把标准分类名换成用户固定的库内目录名，避免后台统计
 // 按「华语」去库里找、而库里的那一层其实叫「国语」。
 func CategoryRulesFromConfig(cfg core.Obj) []CategoryRule {
+	if !RegionLayerEnabled(cfg) {
+		return nil
+	}
 	org, _ := cfg["organize"].(core.Obj)
 	rules := ParseCategoryRules(org["categories"])
 	RenameCategoryDirs(rules, CategoryDirsFromConfig(cfg))

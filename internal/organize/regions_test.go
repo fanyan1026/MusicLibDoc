@@ -29,6 +29,35 @@ func TestCategoryForCountry(t *testing.T) {
 	}
 }
 
+func TestRegionLayerSwitchOff(t *testing.T) {
+	// 关掉地区层以后，规则整体不参与：{分类}/ 这一层取不到值，路径少一层。
+	off := core.Obj{"organize": core.Obj{
+		"regions":    core.Obj{"enabled": false},
+		"categories": []interface{}{core.Obj{"dir": "华语", "script": "han"}},
+	}}
+	if RegionLayerEnabled(off) {
+		t.Fatal("enabled=false 应该判定为关")
+	}
+	if got := CategoryRulesFromConfig(off); got != nil {
+		t.Fatalf("关掉后不该再返回分类规则：%#v", got)
+	}
+	r := &Rule{Template: "{分类}/{歌名}", Root: t.TempDir(),
+		Categories: CategoryRulesFromConfig(core.Obj{"organize": core.Obj{
+			"enabled":    true,
+			"categories": []interface{}{core.Obj{"dir": "华语", "script": "han"}},
+		}})}
+	if len(r.Categories) != 1 {
+		t.Fatalf("开着时规则应该还在：%#v", r.Categories)
+	}
+	EnrichRuleRegions(off, r)
+	if len(r.Categories) != 0 {
+		t.Fatalf("跑完补全后规则应被清空：%#v", r.Categories)
+	}
+	if !RegionLayerEnabled(core.Obj{}) {
+		t.Fatal("没写 enabled 时默认按开处理")
+	}
+}
+
 func TestCategoryDirsRenameStandardNames(t *testing.T) {
 	// 库里华语那层叫「国语」、欧美那层叫「西乐」：设置里固定下来以后，
 	// 规则和国家码映射里的标准名都要换过去，不能再去新建「华语」目录。

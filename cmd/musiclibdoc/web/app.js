@@ -4971,6 +4971,10 @@ function fillOrgForm(c) {
   // 这里只展示规则与缓存——两者都只是「新艺人」的落位依据。
   if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = categoryLines(og.categories || []);
   const rg = og.regions || {};
+  // 两个开关：地区分类层总开关；性别/组合细分开关（关掉等于老的 mode=off）。
+  if ($("#cfgOrgRegionOn")) $("#cfgOrgRegionOn").checked = rg.enabled !== false;
+  $$("#cfgOrgCategories, #cfgOrgRegionMap, #cfgOrgRegionDefault, #cfgOrgDirCJK, #cfgOrgDirJPKR, #cfgOrgDirWest, #cfgOrgDirOther")
+    .forEach(el => { el.disabled = rg.enabled === false; });
   if ($("#cfgOrgRegionMap")) $("#cfgOrgRegionMap").value = regionLines(rg.map || {});
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
   // 四类目录固定名：库里叫「国语」就填国语，规则里的「华语」会换成它。
@@ -4982,7 +4986,12 @@ function fillOrgForm(c) {
   const spl = rg.split || {};
   // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
   const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
-  if ($("#cfgOrgSplitMode")) $("#cfgOrgSplitMode").value = splitMode;
+  if ($("#cfgOrgSplitOn")) $("#cfgOrgSplitOn").checked = splitMode !== "off";
+  // 下拉只留 auto / on；off 由上面的开关表达，老配置的 off 也要能显示。
+  if ($("#cfgOrgSplitMode")) $("#cfgOrgSplitMode").value = splitMode === "on" ? "on" : "auto";
+  const splOff = splitMode === "off";
+  $$("#cfgOrgSplitMode, #cfgOrgSplitMale, #cfgOrgSplitFemale, #cfgOrgSplitGroup")
+    .forEach(el => { el.disabled = splOff; });
   if ($("#cfgOrgSplitMale")) $("#cfgOrgSplitMale").value = spl.male || "男歌手";
   if ($("#cfgOrgSplitFemale")) $("#cfgOrgSplitFemale").value = spl.female || "女歌手";
   if ($("#cfgOrgSplitGroup")) $("#cfgOrgSplitGroup").value = spl.group || "组合";
@@ -5572,11 +5581,19 @@ function orgFormSnapshot() {
     reuse_album_dir: c("cfgOrgReuseAlbum", true),
     categories: parseCategoryLines(v("cfgOrgCategories")),
     regions: {
-      enabled: true,
+      // 与保存时同一套取值：预览/执行看到的就是开关当前的样子。
+      enabled: c("cfgOrgRegionOn", true),
       map: parseRegionLines(v("cfgOrgRegionMap")),
       default: v("cfgOrgRegionDefault").trim(),
+      // 四类固定目录名，预览时要跟保存后一致，否则「国语」预览显示成「华语」。
+      dirs: {
+        "华语": v("cfgOrgDirCJK").trim(),
+        "日韩": v("cfgOrgDirJPKR").trim(),
+        "欧美": v("cfgOrgDirWest").trim(),
+        "其它": v("cfgOrgDirOther").trim(),
+      },
       split: {
-        mode: v("cfgOrgSplitMode", "auto") || "auto",
+        mode: c("cfgOrgSplitOn", true) ? (v("cfgOrgSplitMode", "auto") || "auto") : "off",
         male: v("cfgOrgSplitMale").trim(),
         female: v("cfgOrgSplitFemale").trim(),
         group: v("cfgOrgSplitGroup").trim(),
@@ -6495,7 +6512,8 @@ async function saveConfig() {
       // 分类规则与地区映射一起保存：文本行 → 结构化，后端还会再做一遍白名单校验。
       categories: $("#cfgOrgCategories") ? parseCategoryLines($("#cfgOrgCategories").value) : [],
       regions: {
-        enabled: true,
+        // 地区分类层总开关：关掉后新歌不落分类目录，规则/映射都不参与。
+        enabled: $("#cfgOrgRegionOn") ? $("#cfgOrgRegionOn").checked : true,
         map: $("#cfgOrgRegionMap") ? parseRegionLines($("#cfgOrgRegionMap").value) : {},
         default: $("#cfgOrgRegionDefault") ? $("#cfgOrgRegionDefault").value.trim() : "",
         // 四类目录的固定名字：留空表示按库里现有目录自动对齐。
@@ -6505,9 +6523,11 @@ async function saveConfig() {
           "欧美": $("#cfgOrgDirWest") ? $("#cfgOrgDirWest").value.trim() : "",
           "其它": $("#cfgOrgDirOther") ? $("#cfgOrgDirOther").value.trim() : "",
         },
-        // 细分层：auto 跟着库里已有结构走，on/off 是显式强制。
+        // 细分层：开关关掉就是 off；打开时按下拉决定 auto（跟库）/ on（一律细分）。
         split: {
-          mode: $("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto",
+          mode: ($("#cfgOrgSplitOn") && !$("#cfgOrgSplitOn").checked)
+            ? "off"
+            : ($("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto"),
           male: $("#cfgOrgSplitMale") ? $("#cfgOrgSplitMale").value.trim() : "",
           female: $("#cfgOrgSplitFemale") ? $("#cfgOrgSplitFemale").value.trim() : "",
           group: $("#cfgOrgSplitGroup") ? $("#cfgOrgSplitGroup").value.trim() : "",
@@ -6724,6 +6744,17 @@ function bindEvents() {
   $("#cfgSave").addEventListener("click", saveConfig);
   const btnOrgPreview = $("#btnOrgPreview");
   if (btnOrgPreview) btnOrgPreview.addEventListener("click", previewOrganize);
+  // 两个开关勾掉时灰掉它管着的输入框：免得用户改了规则/映射，却发现没生效。
+  const regionOn = $("#cfgOrgRegionOn");
+  if (regionOn) regionOn.addEventListener("change", () => {
+    $$("#cfgOrgCategories, #cfgOrgRegionMap, #cfgOrgRegionDefault, #cfgOrgDirCJK, #cfgOrgDirJPKR, #cfgOrgDirWest, #cfgOrgDirOther")
+      .forEach(el => { el.disabled = !regionOn.checked; });
+  });
+  const splitOn = $("#cfgOrgSplitOn");
+  if (splitOn) splitOn.addEventListener("change", () => {
+    $$("#cfgOrgSplitMode, #cfgOrgSplitMale, #cfgOrgSplitFemale, #cfgOrgSplitGroup")
+      .forEach(el => { el.disabled = !splitOn.checked; });
+  });
 
   const btnCueScan = $("#btnCueScan");
   if (btnCueScan) btnCueScan.addEventListener("click", scanCue);

@@ -532,6 +532,10 @@ function fillOrgForm(c) {
   // 这里只展示规则与缓存——两者都只是「新艺人」的落位依据。
   if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = categoryLines(og.categories || []);
   const rg = og.regions || {};
+  // 两个开关：地区分类层总开关；性别/组合细分开关（关掉等于老的 mode=off）。
+  if ($("#cfgOrgRegionOn")) $("#cfgOrgRegionOn").checked = rg.enabled !== false;
+  $$("#cfgOrgCategories, #cfgOrgRegionMap, #cfgOrgRegionDefault, #cfgOrgDirCJK, #cfgOrgDirJPKR, #cfgOrgDirWest, #cfgOrgDirOther")
+    .forEach(el => { el.disabled = rg.enabled === false; });
   if ($("#cfgOrgRegionMap")) $("#cfgOrgRegionMap").value = regionLines(rg.map || {});
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
   // 四类目录固定名：库里叫「国语」就填国语，规则里的「华语」会换成它。
@@ -543,7 +547,12 @@ function fillOrgForm(c) {
   const spl = rg.split || {};
   // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
   const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
-  if ($("#cfgOrgSplitMode")) $("#cfgOrgSplitMode").value = splitMode;
+  if ($("#cfgOrgSplitOn")) $("#cfgOrgSplitOn").checked = splitMode !== "off";
+  // 下拉只留 auto / on；off 由上面的开关表达，老配置的 off 也要能显示。
+  if ($("#cfgOrgSplitMode")) $("#cfgOrgSplitMode").value = splitMode === "on" ? "on" : "auto";
+  const splOff = splitMode === "off";
+  $$("#cfgOrgSplitMode, #cfgOrgSplitMale, #cfgOrgSplitFemale, #cfgOrgSplitGroup")
+    .forEach(el => { el.disabled = splOff; });
   if ($("#cfgOrgSplitMale")) $("#cfgOrgSplitMale").value = spl.male || "男歌手";
   if ($("#cfgOrgSplitFemale")) $("#cfgOrgSplitFemale").value = spl.female || "女歌手";
   if ($("#cfgOrgSplitGroup")) $("#cfgOrgSplitGroup").value = spl.group || "组合";
@@ -1133,11 +1142,19 @@ function orgFormSnapshot() {
     reuse_album_dir: c("cfgOrgReuseAlbum", true),
     categories: parseCategoryLines(v("cfgOrgCategories")),
     regions: {
-      enabled: true,
+      // 与保存时同一套取值：预览/执行看到的就是开关当前的样子。
+      enabled: c("cfgOrgRegionOn", true),
       map: parseRegionLines(v("cfgOrgRegionMap")),
       default: v("cfgOrgRegionDefault").trim(),
+      // 四类固定目录名，预览时要跟保存后一致，否则「国语」预览显示成「华语」。
+      dirs: {
+        "华语": v("cfgOrgDirCJK").trim(),
+        "日韩": v("cfgOrgDirJPKR").trim(),
+        "欧美": v("cfgOrgDirWest").trim(),
+        "其它": v("cfgOrgDirOther").trim(),
+      },
       split: {
-        mode: v("cfgOrgSplitMode", "auto") || "auto",
+        mode: c("cfgOrgSplitOn", true) ? (v("cfgOrgSplitMode", "auto") || "auto") : "off",
         male: v("cfgOrgSplitMale").trim(),
         female: v("cfgOrgSplitFemale").trim(),
         group: v("cfgOrgSplitGroup").trim(),
