@@ -67,7 +67,7 @@ func TestBuiltinAliasesSkipAmbiguousCollisions(t *testing.T) {
 func TestSeedAliasesHaveNoAmbiguity(t *testing.T) {
 	votes := map[string]map[string]string{}
 	raw := map[string][]string{}
-	for alias, primaries := range organize.SeedAliasPairs() {
+	for alias, primaries := range organize.SeedAliasCandidates() {
 		k := ArtistNormKey(alias)
 		if k == "" {
 			continue

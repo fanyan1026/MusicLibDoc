@@ -118,7 +118,7 @@ func builtinArtistAliases() map[string]string {
 	seedAliasOnce.Do(func() {
 		// key -> 该写法可能指向的主名（按主名归一 key 去重）。
 		votes := map[string]map[string]string{}
-		for alias, primaries := range organize.SeedAliasPairs() {
+		for alias, primaries := range organize.SeedAliasCandidates() {
 			k := ArtistNormKey(alias)
 			if k == "" {
 				continue
@@ -128,15 +128,9 @@ func builtinArtistAliases() map[string]string {
 				if pk == "" {
 					continue
 				}
-				if k == pk {
-					// 「阿黛尔 → Adele」这种写法和主名归一后相同，不产生归并。
-					// 仍要记一票：别的艺人若把同一写法当别名，这里才能发现冲突。
-					if votes[k] == nil {
-						votes[k] = map[string]string{}
-					}
-					votes[k][pk] = primary
-					continue
-				}
+				// 自映射（如「阿黛尔 → Adele」归一后相同）也要记一票：
+				// 别的艺人把同一写法当别名时，这里才能发现冲突；后续单票自映射
+				// 会被跳过，不会产生多余的归并项。
 				if votes[k] == nil {
 					votes[k] = map[string]string{}
 				}

@@ -49,9 +49,9 @@ var (
 	seedAliasRaw map[string][]string
 )
 
-// SeedAliasPairs 返回内置清单的原始对照（写法 → 可能指向的主名列表）。返回副本，
+// SeedAliasCandidates 返回内置清单的原始对照（写法 → 可能指向的主名列表）。返回副本，
 // 调用方可按自己的归一化规则建索引，不影响地区识别用的 seedMap。
-func SeedAliasPairs() map[string][]string {
+func SeedAliasCandidates() map[string][]string {
 	seedOnce.Do(loadSeedArtists)
 	out := make(map[string][]string, len(seedAliasRaw))
 	for k, v := range seedAliasRaw {
