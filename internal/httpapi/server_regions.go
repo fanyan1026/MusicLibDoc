@@ -193,6 +193,42 @@ func handleRegionForget(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 500, "保存失败："+err.Error())
 		return
 	}
+	// 本地清单里的艺人不在磁盘缓存里，删缓存不会让它消失：记进 regions.skip，
+	// 下次读缓存就不再回补这一条。用户手工再归类时 manual 优先级更高，不受影响。
+	if entry, ok := cache[key]; ok && entry.Source == "local" {
+		if err := store.UpdateConfig(func(cfg core.Obj) error {
+			org, _ := cfg["organize"].(core.Obj)
+			if org == nil {
+				org = core.Obj{}
+			}
+			reg, _ := org["regions"].(core.Obj)
+			if reg == nil {
+				reg = core.Obj{}
+			}
+			list := core.ParseStringList(reg["skip"])
+			has := false
+			for _, s := range list {
+				if organize.NormArtistKey(s) == key {
+					has = true
+					break
+				}
+			}
+			if !has {
+				out := make([]interface{}, 0, len(list)+1)
+				for _, s := range list {
+					out = append(out, s)
+				}
+				out = append(out, key)
+				reg["skip"] = out
+			}
+			org["regions"] = reg
+			cfg["organize"] = org
+			return nil
+		}); err != nil {
+			WriteErr(w, 500, "保存失败："+err.Error())
+			return
+		}
+	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "left": left})
 }
 

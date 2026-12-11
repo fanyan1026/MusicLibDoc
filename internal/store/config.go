@@ -201,6 +201,8 @@ func defaultConfig() Obj {
 				// 手工归类：艺人 → 类别。用户在「地区分配表」里改一条就写到这里，
 				// 优先级高于识别结果，用来纠正识别错的人。
 				"manual": Obj{},
+				// 用户点过「忘记」的本地清单艺人：下次读缓存不再回补这些条目。
+				"skip": []interface{}{},
 				// 细分层：地区下面再按性别/组合分一层，只对库里没有的新艺人生效。
 				// mode=auto 表示跟着库里已有结构走：平三层库保持平，
 				// 已经细分过的分类才给新艺人补一层。
@@ -495,6 +497,18 @@ func SanitizeConfigPatch(body Obj) Obj {
 			}
 			// 细分层的三个目录名和分类目录同样限制：不含斜杠、不超过 40 字。
 			// 只写用户真的传了的键，没传的沿用已保存值（空串表示该档不单列）。
+			// 「忘记」过、不再回补的本地清单艺人（归一化后的名字）。
+			if list, ok := raw["skip"].([]interface{}); ok {
+				skip := make([]interface{}, 0, len(list))
+				for _, x := range list {
+					v := strings.TrimSpace(core.Str(x))
+					if v == "" || len([]rune(v)) > 80 {
+						continue
+					}
+					skip = append(skip, v)
+				}
+				reg["skip"] = skip
+			}
 			if src, ok := raw["split"].(Obj); ok {
 				sp := Obj{}
 				if m, has := src["mode"].(string); has {

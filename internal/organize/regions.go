@@ -50,6 +50,22 @@ func LoadRegionCache() map[string]RegionEntry {
 }
 
 func loadRegionCacheLocked() map[string]RegionEntry {
+	// 先铺内置本地清单：常见歌手不用联网就能定类，识别任务也会跳过他们。
+	out := SeedArtists()
+	// 用户点过「忘记」的清单条目不再回来（配置 regions.skip 里记着归一后的名字）。
+	for _, k := range RegionsSkip(store.LoadConfig()) {
+		delete(out, normArtistKey(k))
+	}
+	// 联网结果覆盖本地清单：查到的更准，用户「忘记」后重查的也以磁盘为准。
+	for k, v := range loadRegionDisk() {
+		out[normArtistKey(k)] = v
+	}
+	return out
+}
+
+// loadRegionDisk 只读磁盘缓存文件，不含内置清单。写回时要用这个，
+// 否则每次保存都会把几百条清单条目固化进用户文件，之后清单更新也覆盖不掉。
+func loadRegionDisk() map[string]RegionEntry {
 	out := map[string]RegionEntry{}
 	b, err := os.ReadFile(RegionCachePath())
 	if err != nil {
@@ -61,6 +77,23 @@ func loadRegionCacheLocked() map[string]RegionEntry {
 	}
 	for k, v := range raw {
 		out[normArtistKey(k)] = v
+	}
+	return out
+}
+
+// RegionsSkip 读配置里的 regions.skip（用户点过「忘记」的清单艺人）。
+func RegionsSkip(cfg core.Obj) []string {
+	org, _ := cfg["organize"].(core.Obj)
+	reg, _ := org["regions"].(core.Obj)
+	if reg == nil {
+		return nil
+	}
+	list := core.ParseStringList(reg["skip"])
+	out := make([]string, 0, len(list))
+	for _, s := range list {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
 	}
 	return out
 }
@@ -77,7 +110,7 @@ func SaveRegionCache(m map[string]RegionEntry) error {
 func MergeRegionCache(delta map[string]RegionEntry) (int, error) {
 	regionMu.Lock()
 	defer regionMu.Unlock()
-	cur := loadRegionCacheLocked()
+	cur := loadRegionDisk()
 	for k, v := range delta {
 		cur[normArtistKey(k)] = v
 	}
@@ -91,7 +124,7 @@ func MergeRegionCache(delta map[string]RegionEntry) (int, error) {
 func UpdateRegionCache(fn func(map[string]RegionEntry)) (int, error) {
 	regionMu.Lock()
 	defer regionMu.Unlock()
-	cur := loadRegionCacheLocked()
+	cur := loadRegionDisk()
 	fn(cur)
 	if err := saveRegionCacheLocked(cur); err != nil {
 		return 0, err
