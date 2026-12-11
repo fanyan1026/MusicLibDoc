@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-//go:embed seed_artists.json
+//go:embed seed_artists.json seed_aliases.json
 var seedArtistFS embed.FS
 
 // seedArtist 是清单里的一条。n 是各种写法（中文名、英文名、别名），
@@ -72,6 +72,26 @@ func loadSeedArtists() {
 			}
 		}
 	}
+	// 别名表：拼音、英文名、中文译名、俗称 → 主名。主名必须在上面的人名单里，
+	// 找不到对应艺人就跳过，避免别名表写错人。
+	if b, err := seedArtistFS.ReadFile("seed_aliases.json"); err == nil {
+		var aliases map[string]string
+		if json.Unmarshal(b, &aliases) == nil {
+			for alias, primary := range aliases {
+				e, ok := seedMap[normArtistKey(primary)]
+				if !ok {
+					continue
+				}
+				k := normArtistKey(alias)
+				if k == "" {
+					continue
+				}
+				if _, exists := seedMap[k]; !exists {
+					seedMap[k] = e
+				}
+			}
+		}
+	}
 }
 
 // seedLookup 在清单里找一位艺人：名字整体匹配，或去掉括号补充说明后匹配
@@ -92,4 +112,3 @@ func seedLookup(name string) (RegionEntry, bool) {
 	}
 	return RegionEntry{}, false
 }
-

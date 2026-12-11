@@ -32,3 +32,23 @@ func TestSeedArtistsFeedRegionCache(t *testing.T) {
 		t.Fatalf("坂井泉水 = %#v，应当在本地清单里是 JP", e)
 	}
 }
+
+func TestSeedAliasTable(t *testing.T) {
+	// 别名表把拼音、英文名、中文译名、俗称都指到同一个主名。
+	cases := []struct{ name, code string }{
+		{"Zhou Jielun", "CN"},
+		{"周董", "CN"},
+		{"阿黛尔", "GB"},
+		{"霉霉", "US"},
+		{"Izumi Sakai", "JP"},
+		{"米津玄师", "JP"},
+		{"黄老板", "GB"},
+		{"火星哥", "US"},
+	}
+	for _, c := range cases {
+		e, ok := seedLookup(c.name)
+		if !ok || e.Code != c.code {
+			t.Fatalf("%s 命中 %q ok=%v，想要 %q", c.name, e.Code, ok, c.code)
+		}
+	}
+}
