@@ -55,8 +55,8 @@ func TestSeedAliasTable(t *testing.T) {
 
 func TestSeedScaleAndSamples(t *testing.T) {
 	all := SeedArtists()
-	if len(all) < 700 {
-		t.Fatalf("清单只有 %d 条别名索引，扩充后应远大于 700", len(all))
+	if len(all) < 2000 {
+		t.Fatalf("清单只有 %d 条别名索引，扩充后应远大于 2000", len(all))
 	}
 	cases := []struct{ name, code, kind string }{
 		{"痛仰乐队", "CN", "Group"},
@@ -67,6 +67,13 @@ func TestSeedScaleAndSamples(t *testing.T) {
 		{"ABBA", "SE", "Group"},
 		{"Fleet Foxes", "US", "Group"},
 		{"万能青年旅店", "CN", "Group"},
+		{"张学友", "HK", "male"},
+		{"陈奕迅", "HK", "male"},
+		{"S.H.E", "TW", "Group"},
+		{"五月天", "TW", "Group"},
+		{"霉霉", "US", "female"},
+		{"黄老板", "GB", "male"},
+		{"邓紫棋", "HK", "female"},
 	}
 	for _, c := range cases {
 		e, ok := seedLookup(c.name)
