@@ -155,12 +155,19 @@ func defaultConfig() Obj {
 		// 自动整理入库（P1 只做只读预览）：待整理目录、目标根、命名模板、
 		// 分类规则表与覆盖策略。enabled 目前不影响行为，留给执行阶段。
 		"organize": Obj{
-			"enabled":       false,
-			"inbox":         "",
-			"root":          "",
-			"template":      "{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}",
-			"overwrite":     "quality",
-			"categories":    []interface{}{},
+			"enabled":   false,
+			"inbox":     "",
+			"root":      "",
+			"template":  "{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}",
+			"overwrite": "quality",
+			// 内置四类：华语 / 日韩 / 欧美 / 其它。字形兜底让新艺人先有地方落，
+			// 用户可以在设置里改成自己库里的目录名或再加类别。
+			"categories": []interface{}{
+				Obj{"dir": "华语", "keywords": []interface{}{"mandopop", "cantopop", "国语", "华语", "粤语", "中文"}, "script": "han"},
+				Obj{"dir": "日韩", "keywords": []interface{}{"jpop", "kpop", "j-rock", "k-rock"}, "script": "kana"},
+				Obj{"dir": "欧美", "keywords": []interface{}{"pop", "rock", "jazz", "classical", "electronic", "country", "folk", "hiphop", "rnb"}, "script": "latin"},
+				Obj{"dir": "其它"},
+			},
 			"delete_source": true,
 			// 复用库里已有的同专辑目录（只差年份写法），避免一张专辑被拆成两个目录。
 			"reuse_album_dir": true,
@@ -168,9 +175,17 @@ func defaultConfig() Obj {
 			// 只影响「库里没有的新艺人」怎么落位，库里已有的目录永远优先。
 			"regions": Obj{
 				"enabled": true,
-				"map": Obj{"CN": "华语", "HK": "华语", "TW": "华语", "MO": "华语",
-					"SG": "华语", "JP": "日韩", "KR": "日韩", "KP": "日韩"},
-				"default": "",
+				// 内置国家码：华语 / 日韩 / 欧美都在，剩下的落「其它」。
+				// 用户库里叫别的名字时，由 regions.dirs 决定真实目录名。
+				"map": Obj{
+					"CN": "华语", "HK": "华语", "TW": "华语", "MO": "华语", "SG": "华语",
+					"JP": "日韩", "KR": "日韩", "KP": "日韩",
+					"US": "欧美", "GB": "欧美", "CA": "欧美", "AU": "欧美", "NZ": "欧美", "IE": "欧美",
+					"FR": "欧美", "DE": "欧美", "IT": "欧美", "ES": "欧美", "PT": "欧美", "NL": "欧美",
+					"BE": "欧美", "CH": "欧美", "AT": "欧美", "SE": "欧美", "NO": "欧美", "DK": "欧美",
+					"FI": "欧美", "PL": "欧美", "RU": "欧美", "GR": "欧美", "CZ": "欧美",
+				},
+				"default": "其它",
 				// 标准分类名 → 库里实际目录名。库里把华语那层叫「国语」「中文歌手」时，
 				// 在这里固定下来，规则和地区映射里的「华语」都会换成那个目录名。
 				"dirs": Obj{},

@@ -293,10 +293,16 @@ function bindEvents() {
   const btnCatDirAdd = $("#btnCatDirAdd");
   if (btnCatDirAdd) btnCatDirAdd.addEventListener("click", () => {
     if (!catDirRows.length) catDirRows = catDirSeedRows();
-    catDirRows.push({ cat: "", dir: "", codes: "" });
-    renderCatDirRows();
+    // 末尾已经是一行空的，就别再叠一行空的：否则满屏「新类别」看不出真假。
+    const lastRow = catDirRows[catDirRows.length - 1];
+    const blank = lastRow && !String(lastRow.cat || "").trim()
+      && !String(lastRow.dir || "").trim() && !String(lastRow.codes || "").trim();
+    if (!blank) {
+      catDirRows.push({ cat: "", dir: "", codes: "" });
+      renderCatDirRows();
+    }
     const last = $$("#orgCatDirRows [data-k=cat]").pop();
-    if (last) last.focus();
+    if (last) { last.focus(); last.scrollIntoView({ block: "nearest" }); }
   });
   const splitOn = $("#cfgOrgSplitOn");
   if (splitOn) splitOn.addEventListener("change", () => {

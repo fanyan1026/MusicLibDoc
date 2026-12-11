@@ -42,6 +42,8 @@ type CategoryRule struct {
 	// Script 按艺人名的字形判地区，比 CJK 精确：han（只有汉字）、
 	// kana（含平假名/片假名）、hangul（含韩文）。空表示不按字形判。
 	Script string
+	// Other 标记「其它」这一类：谁都对不上时落这里，兜底用。
+	Other bool
 }
 
 // Rule 是一次整理要用的全部规则。
@@ -489,9 +491,11 @@ func pickCategory(rules []CategoryRule, info *media.AudioInfo, artist string) (s
 			}
 		}
 	}
-	// 第二轮：字形规则（韩文 → 韩语，假名 → 日语，纯汉字 → 中文）。
+	// 第二轮：字形规则（韩文 → 韩语，假名 → 日语，纯汉字 → 中文，纯拉丁 → 欧美）。
+	// 拉丁只认规则里显式写了 latin 的那条；名字里连一个拉丁字母都没有（例如乱码、
+	// 纯符号）就不往欧美塞，留给最后的「其它」兜底。
 	script := detectScript(artist)
-	if script != "" && script != "latin" {
+	if script != "" && !(script == "latin" && !hasLatinLetter(artist)) {
 		for _, r := range rules {
 			if r.Script != "" && strings.EqualFold(r.Script, script) {
 				return r.Dir, true
@@ -501,6 +505,12 @@ func pickCategory(rules []CategoryRule, info *media.AudioInfo, artist string) (s
 	// 第三轮：老配置的 CJK 布尔，两种都认。
 	for _, r := range rules {
 		if r.CJK && (script == "han" || script == "kana" || script == "hangul") {
+			return r.Dir, true
+		}
+	}
+	// 最后一档：标了「其它」的那一类，认不出的艺人落这里，别摊在库根。
+	for _, r := range rules {
+		if r.Other {
 			return r.Dir, true
 		}
 	}
@@ -524,6 +534,16 @@ func detectScript(s string) string {
 		}
 	}
 	return "latin"
+}
+
+// hasLatinLetter 判断名字里有没有真正的拉丁字母，用来区分「英文名」和「乱码/符号」。
+func hasLatinLetter(s string) bool {
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			return true
+		}
+	}
+	return false
 }
 
 // normArtistKey 给艺人名做归一，用于映射表查找：忽略大小写、空格与常见标点。

@@ -4987,9 +4987,23 @@ async function loadCatDirCandidates(force) {
  */
 let catDirRows = [];
 
+// 内置四类与它们默认认的国家码：欧美 / 其它 不填也能用，用户要改就覆盖。
+const BUILTIN_CAT_CODES = {
+  "华语": ["CN", "HK", "TW", "MO", "SG"],
+  "日韩": ["JP", "KR", "KP"],
+  "欧美": ["US", "GB", "CA", "AU", "NZ", "IE", "FR", "DE", "IT", "ES", "PT", "NL",
+    "BE", "CH", "AT", "SE", "NO", "DK", "FI", "PL", "RU", "GR", "CZ"],
+  "其它": [],
+};
+const BUILTIN_CATS = ["华语", "日韩", "欧美", "其它"];
+
 // 没有任何配置时的四行底稿，让打开设置就能照着填。
 function catDirSeedRows() {
-  return ["华语", "日韩", "欧美", "其它"].map(cat => ({ cat: cat, dir: "", codes: "" }));
+  return BUILTIN_CATS.map(cat => ({
+    cat: cat,
+    dir: "",
+    codes: (BUILTIN_CAT_CODES[cat] || []).join(","),
+  }));
 }
 
 function catDirRowsFromConfig(og) {
@@ -5007,21 +5021,23 @@ function catDirRowsFromConfig(og) {
   (og.categories || []).forEach(x => push(x && x.dir));
   Object.keys(dirs).sort().forEach(push);
   Object.keys(map).forEach(k => push(map[k]));
-  if (!order.length) push("华语");
+  // 内置四类始终在表里：用户不用自己加「欧美」「其它」。
+  BUILTIN_CATS.forEach(push);
   const codesOf = {};
   Object.keys(map).forEach(k => {
     const c = String(map[k] || "").trim();
     if (!c) return;
     (codesOf[c] = codesOf[c] || []).push(k.toUpperCase());
   });
-  const rows = order.map(cat => ({
-    cat: cat,
-    dir: String(dirs[cat] || ""),
-    codes: (codesOf[cat] || []).sort().join(","),
-  }));
-  // 一个类别都没写的，补上底稿，别让用户对着空表。
-  if (rows.length === 1 && rows[0].cat === "华语" && !rows[0].dir && !rows[0].codes) return catDirSeedRows();
-  return rows;
+  return order.map(cat => {
+    const own = (codesOf[cat] || []).sort();
+    return {
+      cat: cat,
+      dir: String(dirs[cat] || ""),
+      // 这一类还没有任何国家码时，用内置清单垫上，保存后就成了显式配置。
+      codes: (own.length ? own : (BUILTIN_CAT_CODES[cat] || [])).join(","),
+    };
+  });
 }
 
 function renderCatDirRows() {
@@ -5030,9 +5046,9 @@ function renderCatDirRows() {
   if (!catDirRows.length) catDirRows = catDirSeedRows();
   const head = `<div class="catdir-row catdir-head"><span>地区类别</span><span>库里该类的文件夹叫什么</span><span>哪些国家码算这一类</span><span></span></div>`;
   const body = catDirRows.map((r, i) => `<div class="catdir-row">
-      <input type="text" data-i="${i}" data-k="cat" value="${escapeAttr(r.cat)}" placeholder="华语">
-      <input type="text" data-i="${i}" data-k="dir" value="${escapeAttr(r.dir)}" list="orgCatDirList" placeholder="选库里文件夹，如 中文">
-      <input type="text" data-i="${i}" data-k="codes" value="${escapeAttr(r.codes)}" placeholder="CN,TW">
+      <input type="text" data-i="${i}" data-k="cat" value="${escapeAttr(r.cat)}" placeholder="新类别">
+      <input type="text" data-i="${i}" data-k="dir" value="${escapeAttr(r.dir)}" list="orgCatDirList" placeholder="选库里文件夹">
+      <input type="text" data-i="${i}" data-k="codes" value="${escapeAttr(r.codes)}" placeholder="如 CN,HK">
       <button class="mini catdir-del" data-i="${i}" title="删掉这一类">删除</button>
     </div>`).join("");
   box.innerHTML = head + body;
@@ -6879,10 +6895,16 @@ function bindEvents() {
   const btnCatDirAdd = $("#btnCatDirAdd");
   if (btnCatDirAdd) btnCatDirAdd.addEventListener("click", () => {
     if (!catDirRows.length) catDirRows = catDirSeedRows();
-    catDirRows.push({ cat: "", dir: "", codes: "" });
-    renderCatDirRows();
+    // 末尾已经是一行空的，就别再叠一行空的：否则满屏「新类别」看不出真假。
+    const lastRow = catDirRows[catDirRows.length - 1];
+    const blank = lastRow && !String(lastRow.cat || "").trim()
+      && !String(lastRow.dir || "").trim() && !String(lastRow.codes || "").trim();
+    if (!blank) {
+      catDirRows.push({ cat: "", dir: "", codes: "" });
+      renderCatDirRows();
+    }
     const last = $$("#orgCatDirRows [data-k=cat]").pop();
-    if (last) last.focus();
+    if (last) { last.focus(); last.scrollIntoView({ block: "nearest" }); }
   });
   const splitOn = $("#cfgOrgSplitOn");
   if (splitOn) splitOn.addEventListener("change", () => {

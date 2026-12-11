@@ -76,10 +76,12 @@ func Collect(cfg core.Obj, limit int) (*CollectResult, error) {
 	res := &CollectResult{
 		Inbox: inbox, Root: root, Template: tpl, Overwrite: overwrite, Limit: limit,
 		Rule: Rule{
-			Template:   tpl,
-			Root:       root,
-			Inbox:      inbox,
-			Categories: ParseCategoryRules(org["categories"]),
+			Template: tpl,
+			Root:     root,
+			Inbox:    inbox,
+			// 与地区层共用一套规则：内置华语/日韩/欧美/其它兜底、目录改名都在里面，
+			// 不能只 ParseCategoryRules，否则配置里少写几类就没有兜底了。
+			Categories: CategoryRulesFromConfig(cfg),
 			Overwrite:  overwrite,
 		},
 	}
@@ -460,7 +462,48 @@ func CategoryRulesFromConfig(cfg core.Obj) []CategoryRule {
 	}
 	org, _ := cfg["organize"].(core.Obj)
 	rules := ParseCategoryRules(org["categories"])
-	RenameCategoryDirs(rules, CategoryDirsFromConfig(cfg))
+	// 华语 / 日韩 / 欧美 内置兜底规则：老配置没写这三类时也能按名字形判个大概，
+	// 免得没识别到国家码的新艺人只能落「其它」。用户自己写的规则永远排在前面。
+	rules = appendBuiltinCategoryRules(rules)
+	dirs := CategoryDirsFromConfig(cfg)
+	RenameCategoryDirs(rules, dirs)
+	// 「其它」那一类打上兜底标记：改名成库里的「其他」之后仍然认得出来。
+	otherDir := strings.TrimSpace(core.Str(dirs["其它"]))
+	if otherDir == "" {
+		otherDir = "其它"
+	}
+	for i := range rules {
+		if strings.TrimSpace(rules[i].Dir) == otherDir {
+			rules[i].Other = true
+			break
+		}
+	}
+	return rules
+}
+
+// builtinCategoryRules 是内置于程序的三个地区判据，用户可在设置里覆盖。
+var builtinCategoryRules = []CategoryRule{
+	{Dir: "华语", Keywords: []string{"mandopop", "cantopop", "国语", "华语", "粤语", "中文"}, Script: "han"},
+	{Dir: "日韩", Keywords: []string{"jpop", "kpop", "j-rock", "k-rock"}, Script: "kana"},
+	{Dir: "欧美", Keywords: []string{"pop", "rock", "jazz", "classical", "electronic", "country", "folk", "hiphop", "rnb"}, Script: "latin"},
+	// 「其它」不按关键词也不按字形，只当兜底：认不出的都归它。
+	{Dir: "其它", Other: true},
+}
+
+func appendBuiltinCategoryRules(rules []CategoryRule) []CategoryRule {
+	if len(rules) == 0 {
+		return rules
+	}
+	has := map[string]bool{}
+	for _, r := range rules {
+		has[strings.TrimSpace(r.Dir)] = true
+	}
+	for _, b := range builtinCategoryRules {
+		if has[b.Dir] {
+			continue
+		}
+		rules = append(rules, b)
+	}
 	return rules
 }
 

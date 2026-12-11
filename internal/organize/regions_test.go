@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
 )
 
 func TestManualRegionsOverride(t *testing.T) {
@@ -74,7 +75,8 @@ func TestRegionLayerSwitchOff(t *testing.T) {
 			"enabled":    true,
 			"categories": []interface{}{core.Obj{"dir": "华语", "script": "han"}},
 		}})}
-	if len(r.Categories) != 1 {
+	// 写着华语一类，另外三类（日韩/欧美/其它）由程序内置兜底补上，共四条。
+	if len(r.Categories) != 4 {
 		t.Fatalf("开着时规则应该还在：%#v", r.Categories)
 	}
 	EnrichRuleRegions(off, r)
@@ -355,5 +357,26 @@ func TestMergeCachedRegionsSplitsByGender(t *testing.T) {
 	}
 	if regions[normArtistKey("某人")] != "华语" {
 		t.Fatalf("无性别 = %q，应当只到地区层", regions[normArtistKey("某人")])
+	}
+}
+
+func TestBuiltinRegionMatching(t *testing.T) {
+	// 用户只写了一类（华语），欧美/其它由程序内置：日韩按假名、欧美按拉丁名、
+	// 谁都对不上的落「其它」，不再摊在库根。
+	cfg := core.Obj{"organize": core.Obj{
+		"categories": []interface{}{core.Obj{"dir": "华语", "script": "han"}},
+		"regions":    core.Obj{"dirs": core.Obj{"华语": "国语", "其它": "其他"}},
+	}}
+	r := Rule{Categories: CategoryRulesFromConfig(cfg)}
+	cases := []struct{ artist, want string }{
+		{"周杰伦", "国语"},
+		{"宇多田ヒカル", "日韩"},
+		{"Adele", "欧美"},
+		{"???", "其他"},
+	}
+	for _, c := range cases {
+		if got, ok := pickCategoryFor(r, &media.AudioInfo{}, c.artist); !ok || got != c.want {
+			t.Fatalf("%s 落地 %q ok=%v，想要 %q", c.artist, got, ok, c.want)
+		}
 	}
 }
