@@ -6,6 +6,8 @@ function refreshData() {
       _libStatsSig = JSON.stringify(S.stats || {});
       renderMain();
       if (S.view === "detail") renderDetail();
+      // 顶部「最近入库」的待确认计数要跟着曲库一起更新。
+      if (typeof loadIntakeQueue === "function") loadIntakeQueue();
     })
     .finally(() => { _refreshPromise = null; });
   return _refreshPromise;
@@ -554,6 +556,10 @@ const TOOL_PAGES = {
     title: "CUE 分割",
     sub: "扫描待整理目录里的整轨 + .cue，切成逐轨 FLAC 后再去自动整理入库。",
   },
+  intake: {
+    title: "最近入库",
+    sub: "自动整理刚放进库里、还没确认的曲目：左边选一条，右边改路径或标签，确认无误点标记。",
+  },
 };
 
 function openToolPage(name) {
@@ -575,13 +581,20 @@ function openToolPage(name) {
   $("#toolTitle").textContent = meta.title;
   $("#toolSub").textContent = meta.sub;
   const org = name === "organize";
+  const cue = name === "cue";
+  const intake = name === "intake";
   $("#toolOrganize").classList.toggle("hidden", !org);
-  $("#toolCue").classList.toggle("hidden", org);
+  $("#toolCue").classList.toggle("hidden", !cue);
+  $("#toolIntake").classList.toggle("hidden", !intake);
   $("#btnToolCfg").classList.toggle("hidden", !org);
   $("#btnOrgPreview").classList.toggle("hidden", !org);
   $("#btnOrgRun").classList.toggle("hidden", !org);
-  $("#btnCueScan").classList.toggle("hidden", org);
-  if (org) initOrganizeTool(); else initCueTool();
+  $("#btnCueScan").classList.toggle("hidden", !cue);
+  const btnIntakeReload = $("#btnIntakeReload");
+  if (btnIntakeReload) btnIntakeReload.classList.toggle("hidden", !intake);
+  if (intake) initIntakeTool();
+  else if (org) initOrganizeTool();
+  else initCueTool();
 }
 
 function closeToolPage() {
@@ -655,6 +668,7 @@ function renderToolFolders() {
   if (!box) return;
   const name = S.toolPage;
   if (!name) { box.innerHTML = ""; return; }
+  if (name === "intake") { renderIntakeList(); return; }
   const data = name === "organize" ? S.orgPreviewData : S.cueData;
   if (!data) {
     box.innerHTML = '<div class="empty">' + (name === "organize" ? "正在读取待整理目录…" : "正在扫描 .cue…") + '</div>';
@@ -1508,8 +1522,9 @@ async function ignoreIntake(id) {
   try {
     await api("/api/intake/forget", { method: "POST", body: JSON.stringify({ id }) });
     loadIntake();
+    loadIntakeQueue();
   } catch (e) {
-    alert(e.message || "忽略失败");
+    if (!intakeError(e, "忽略失败")) alert(e.message || "忽略失败");
   }
 }
 
@@ -1519,8 +1534,243 @@ async function revertIntake(id) {
     await api("/api/intake/revert", { method: "POST", body: JSON.stringify({ id }) });
     await refreshData();
     loadIntake();
+    loadIntakeQueue();
   } catch (e) {
-    alert(e.message || "撤销失败");
+    if (!intakeError(e, "撤销失败")) alert(e.message || "撤销失败");
+  }
+}
+
+// 工作台打开时把错误写进右侧结果行；设置抽屉里没有这一行，才回退到 alert。
+function intakeError(e, fallback) {
+  const res = $("#intakeRes");
+  if (!res) return false;
+  res.style.color = "#c0392b";
+  res.textContent = (e && e.message) || fallback;
+  return true;
+}
+
+/* ---------------- 最近入库工作台 ----------------
+ * 设置抽屉里的「最近入库」是入库流水（全量、含手动与已撤销）；这里是待办队列：
+ * 只列「自动整理刚放进库、还没被确认」的曲目。左边一条一条列，右边是这条的
+ * 目标路径、标签与处理按钮。确认过的不再出现，没确认的会一直留着。
+ */
+let intakeQueueSeq = 0;
+
+async function loadIntakeQueue() {
+  const seq = ++intakeQueueSeq;
+  try {
+    const d = await api("/api/intake/recent?scope=queue&limit=200");
+    if (seq !== intakeQueueSeq) return;
+    S.intakeQueue = d.items || [];
+    S.intakeCount = Number(d.queue || 0);
+    // 选中的那条被标记/撤销后从队列消失，自动落到第一条，别让右侧停在空气上。
+    if (!intakeItemById(S.intakeSel)) S.intakeSel = (S.intakeQueue[0] || {}).id || null;
+    renderIntakeList();
+    renderIntakeDetail();
+    renderMenu();
+  } catch (e) {
+    if (seq !== intakeQueueSeq) return;
+    S.intakeQueue = null;
+    S.intakeCount = 0;
+    const box = $("#toolTree");
+    if (S.toolPage === "intake" && box) {
+      box.innerHTML = `<div class="empty">读取失败：${esc(e.message || "未知错误")}</div>`;
+    }
+    renderMenu();
+  }
+}
+
+function intakeItemById(id) {
+  return (S.intakeQueue || []).find(x => x.id === id);
+}
+
+function intakeTitleOf(it) {
+  // 优先标签标题：刚落库还没扫到索引时 title 只是磁盘文件名，
+  // 同专辑里两首同名文件就分不出谁是谁；有 tag_title 就用它。
+  const raw = (it && (it.tag_title || it.title || it.dst)) || "";
+  const tail = raw.replace(/\\/g, "/").split("/").pop() || raw;
+  return tail.replace(/\.(flac|mp3|m4a|wav|ape|dsf|ogg|wma|aac)$/i, "");
+}
+
+function intakeSideTag(it) {
+  if (!it.in_library) return "待扫描";
+  if (it.track_status === "bad") return "有问题";
+  return it.lrc ? "有歌词" : "缺歌词";
+}
+
+function renderIntakeList() {
+  const box = $("#toolTree");
+  if (!box) return;
+  if (S.intakeQueue === null) { box.innerHTML = '<div class="empty">读取失败，点右上角「刷新列表」重试。</div>'; return; }
+  if (S.intakeQueue === undefined) { box.innerHTML = '<div class="empty">正在读取最近入库…</div>'; return; }
+  const items = S.intakeQueue || [];
+  if (!items.length) {
+    box.innerHTML = '<div class="empty">没有待确认的自动入库曲目。</div>';
+    return;
+  }
+  let html = "";
+  for (const it of items) {
+    html += `<button class="tool-folder${it.id === S.intakeSel ? " active" : ""}" data-intake-id="${esc(it.id)}" title="${esc(it.dst || "")}">` +
+      `${esc(intakeTitleOf(it))}<span class="n">${esc(intakeSideTag(it))}</span></button>`;
+  }
+  box.innerHTML = html;
+}
+
+function renderIntakeDetail() {
+  const body = $("#intakeDetail");
+  if (!body) return;
+  const it = intakeItemById(S.intakeSel);
+  if (!it) {
+    body.innerHTML = `<div class="hint">${S.intakeQueue && S.intakeQueue.length
+      ? "从左边选一条记录。"
+      : "目前没有待确认的自动入库曲目。自动整理把文件放进库后，没确认过的会出现在这里。"}</div>`;
+    return;
+  }
+  const when = (at) => {
+    if (!at) return "";
+    const d = new Date(at * 1000);
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return `${mm}-${dd} ${hh}:${mi}`;
+  };
+  const side = (it.sidecars || []).length
+    ? `<div class="hint" style="font-size:12px;margin-top:2px">随行文件：${(it.sidecars || []).map(esc).join(" · ")}（改路径时会一起走）</div>`
+    : "";
+  const note = it.note ? `<div class="hint" style="font-size:12px;margin-top:2px">${esc(it.note)}</div>` : "";
+  body.innerHTML = `
+    <div class="intake-head">
+      <h3>${esc(intakeTitleOf(it))}</h3>
+      <span class="org-badge ${it.track_status === "bad" ? "bad" : "ok"}">${esc(intakeSideTag(it))}</span>
+    </div>
+    <div class="hint" style="font-size:12px;margin-top:4px">入库时间 ${esc(when(it.at))} · 专辑 ${esc(it.album || "（未知）")}${it.lrc ? " · 已有歌词" : ""}</div>
+    <label class="field" style="margin-top:10px">
+      <span>当前路径（整条改，含文件名；必须在音乐库内，不会覆盖已有文件）</span>
+      <input id="intakeDst" type="text" spellcheck="false" value="${esc(it.dst || "")}">
+    </label>
+    ${side}${note}
+    <div class="tool-actions" style="margin-top:10px">
+      <button class="btn primary" id="intakeSaveDst">保存新路径</button>
+      <button class="btn ghost" id="intakeEditTags">改标签</button>
+      <button class="btn ghost" id="intakeMark">标记无误</button>
+      <button class="btn ghost" id="intakeRevertOne">撤销入库</button>
+      <button class="btn ghost" id="intakeIgnoreOne">忽略</button>
+    </div>
+    <div class="hint" id="intakeRes" style="margin-top:8px"></div>`;
+  const btnDst = $("#intakeSaveDst");
+  if (btnDst) btnDst.addEventListener("click", () => saveIntakePath(it));
+  const btnTag = $("#intakeEditTags");
+  if (btnTag) btnTag.addEventListener("click", () => openIntakeTagEditor(it));
+  const btnMark = $("#intakeMark");
+  if (btnMark) btnMark.addEventListener("click", () => markIntake(it));
+  const btnRev = $("#intakeRevertOne");
+  if (btnRev) btnRev.addEventListener("click", () => revertIntake(it.id));
+  const btnIgn = $("#intakeIgnoreOne");
+  if (btnIgn) btnIgn.addEventListener("click", () => ignoreIntake(it.id));
+}
+
+function initIntakeTool() {
+  renderToolFolders();
+  renderIntakeDetail();
+  loadIntakeQueue();
+}
+
+function intakeResBox() { return $("#intakeRes"); }
+
+async function saveIntakePath(it) {
+  const input = $("#intakeDst");
+  const res = intakeResBox();
+  const dst = input ? input.value.trim() : "";
+  if (!dst) { if (res) { res.style.color = "#c0392b"; res.textContent = "路径不能为空"; } return; }
+  if (dst === it.dst) { if (res) { res.style.color = ""; res.textContent = "路径没有变化"; } return; }
+  const ask = `把这首歌从\n${it.dst}\n移动到\n${dst}\n\n歌词会一起移动，库里已有同名文件时不会覆盖。确定？`;
+  if (!window.confirm(ask)) return;
+  if (res) { res.style.color = ""; res.textContent = "移动中…"; }
+  try {
+    const d = await api("/api/intake/move", { method: "POST", body: JSON.stringify({ id: it.id, dst }) });
+    if (!d || d.status !== "placed") {
+      if (res) { res.style.color = "#a8720a"; res.textContent = "未移动：" + ((d && d.note) || (d && d.status) || "未知原因"); }
+      return;
+    }
+    toast("已移动，正在重新扫描曲库更新索引");
+    await loadIntakeQueue();
+    triggerIntakeScan();
+  } catch (e) {
+    if (res) { res.style.color = "#c0392b"; res.textContent = "移动失败：" + (e.message || e); }
+  }
+}
+
+function triggerIntakeScan() {
+  // 移动/改标签后曲库索引还指着旧路径或旧标签，必须重扫一次才对得上。
+  if (typeof startJob !== "function") return;
+  startJob(api("/api/scan", { method: "POST", body: JSON.stringify({ bi: S.bi || "std" }) }), "扫描曲库");
+}
+
+function openIntakeTagEditor(it) {
+  const val = (x) => esc(x == null ? "" : String(x));
+  showModal("修改标签", intakeTitleOf(it), `
+    <div class="hint">直接写进这个音频文件的标签；保存后会自动重新扫描曲库。想换位置请用「保存新路径」，改标签不会移动文件。<b>留空或没改的字段不会写入</b>，所以不会误清掉文件里原有的年份、音轨号。框里的值来自曲库索引，可能与文件里的旧标签有出入，确认后再保存。</div>
+    <div class="tag-form">
+      <label class="vfield wide"><span class="vlabel">标题</span><input id="intakeTagTitle" type="text" value="${val(it.tag_title || it.title)}"></label>
+      <label class="vfield"><span class="vlabel">演唱者</span><input id="intakeTagArtist" type="text" value="${val(it.tag_artist || it.artist)}"></label>
+      <label class="vfield"><span class="vlabel">专辑艺人</span><input id="intakeTagAlbumArtist" type="text" value="${val(it.album_artist_tag || it.artist)}"></label>
+      <label class="vfield wide"><span class="vlabel">专辑</span><input id="intakeTagAlbum" type="text" value="${val(it.tag_album || it.album)}"></label>
+      <label class="vfield"><span class="vlabel">音轨号</span><input id="intakeTagTrack" type="text" value="${val(it.track_no)}"></label>
+      <label class="vfield"><span class="vlabel">碟号</span><input id="intakeTagDisc" type="text" value="${val(it.disc)}"></label>
+    </div>`,
+  '<button class="btn ghost" id="intakeTagCancel">取消</button><button class="btn primary" id="intakeTagSave">保存标签</button>');
+  $("#intakeTagCancel").addEventListener("click", hideModal);
+  $("#intakeTagSave").addEventListener("click", async () => {
+    const btn = $("#intakeTagSave");
+    // 只发改过的非空字段：留空/没动的一律不传，避免把文件里原有标签（如年份、音轨号）清掉。
+    const cur = {
+      title: it.tag_title || it.title || "",
+      artist: it.tag_artist || it.artist || "",
+      album_artist: it.album_artist_tag || it.artist || "",
+      album: it.tag_album || it.album || "",
+      track: it.track_no || "",
+      disc: it.disc || "",
+    };
+    const form = {
+      title: $("#intakeTagTitle").value.trim(),
+      artist: $("#intakeTagArtist").value.trim(),
+      album_artist: $("#intakeTagAlbumArtist").value.trim(),
+      album: $("#intakeTagAlbum").value.trim(),
+      track: $("#intakeTagTrack").value.trim(),
+      disc: $("#intakeTagDisc").value.trim(),
+    };
+    const body = { src: it.dst };
+    for (const k of Object.keys(form)) {
+      if (form[k] && form[k] !== cur[k]) body[k] = form[k];
+    }
+    if (Object.keys(body).length === 1) {
+      toast("没有改动，标签未写入", "warn");
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
+      hideModal();
+      toast("标签已保存，正在重新扫描曲库");
+      loadIntakeQueue();
+      triggerIntakeScan();
+    } catch (e) {
+      btn.disabled = false;
+      toast(e.message || "保存标签失败", "err");
+    }
+  });
+}
+
+async function markIntake(it) {
+  if (!window.confirm("确认这条落位没问题？确认后会从待确认列表消失（记录仍保留，随时可撤销）。")) return;
+  try {
+    await api("/api/intake/mark", { method: "POST", body: JSON.stringify({ id: it.id, review: "ok" }) });
+    toast("已标记，后续可从「最近入库」撤销");
+    loadIntakeQueue();
+    loadIntake();
+  } catch (e) {
+    alert(e.message || "标记失败");
   }
 }
 

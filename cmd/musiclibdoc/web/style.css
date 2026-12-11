@@ -246,6 +246,12 @@ body.tool-mode #treeSearch { display: none; }
 .tag-form input { width: 100%; box-sizing: border-box; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); outline: none; }
 .tag-form input:focus { border-color: var(--lime-dim); }
 .tag-form .wide { grid-column: 1 / -1; }
+/* 最近入库工作台：右侧这条记录的标题、路径与操作 */
+.intake-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.intake-head h3 { margin: 0; font-size: 15px; }
+.intake-detail { font-size: 12.5px; }
+.intake-detail .field { margin: 0; }
+.intake-detail input { width: 100%; box-sizing: border-box; }
 .searchbar { margin-bottom: 14px; display: flex; gap: 10px; }
 .searchbar input { flex: 1; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); outline: none; }
 .searchbar input:focus { border-color: var(--lime-dim); }

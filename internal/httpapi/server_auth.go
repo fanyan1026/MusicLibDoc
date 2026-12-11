@@ -821,6 +821,8 @@ var postOnlyAPIs = map[string]bool{
 	"/api/artist-regions/forget":  true,
 	"/api/intake/revert":          true,
 	"/api/intake/forget":          true,
+	"/api/intake/mark":            true,
+	"/api/intake/move":            true,
 	"/api/dirprobe/refresh":       true,
 	"/api/dirprobe/cancel":        true,
 	"/api/cover/gc":               true,

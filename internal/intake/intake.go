@@ -49,6 +49,12 @@ const (
 	StatusIgnored = "ignored"
 )
 
+// 人工确认标记。空串是默认状态（还没人看过），ReviewOK 表示用户确认无误。
+const (
+	ReviewPending = ""
+	ReviewOK      = "ok"
+)
+
 // maxEntries 上限必须大于单次整理批量（organize.DefaultLimit=500），否则
 // 一批 500 首里最早落位的会被当场截掉：既撤不回去，也退出「整理独占」集合，
 // 后续自动改名会把整理算出的路径冲掉。这里留出余量给历史记录。
@@ -69,6 +75,10 @@ type Entry struct {
 	// Sidecars 是这次跟着一起落位的随行文件目标路径（歌词、封面）。
 	// 撤销时要把它们一并退回原目录，否则库里会留下孤立的 .lrc 和封面。
 	Sidecars []string `json:"sidecars,omitempty"`
+	// Review 是「人工确认」标记："" 表示还没人看过（进了最近入库的待确认队列），
+	// ReviewOK 表示用户已确认这条落位没问题。它不影响状态机，只决定这条记录
+	// 还要不要留在工作台的待确认列表里。
+	Review string `json:"review,omitempty"`
 }
 
 // Ledger 是账本的内存视图 + 落盘入口。
@@ -234,6 +244,76 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 		return true, l.saveLocked()
 	}
 	return false, nil
+}
+
+// Repathed 记录用户在「最近入库」里手动改过路径之后的新目标与随行文件。
+// 只改 dst/随行文件/备注，源路径（撤销时要退回的位置）必须原样保留，
+// 否则撤销会把歌搬到一个用户没预期的目录。
+func (l *Ledger) Repathed(id, dst string, sidecars []string, note string) (bool, error) {
+	dst = strings.TrimSpace(dst)
+	if id == "" || dst == "" {
+		return false, nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := range l.entries {
+		e := &l.entries[i]
+		if e.ID != id {
+			continue
+		}
+		if e.Status != StatusPlaced && e.Status != StatusScanned {
+			return false, nil
+		}
+		e.Dst = dst
+		e.Sidecars = sidecars
+		if note != "" {
+			e.Note = note
+		}
+		return true, l.saveLocked()
+	}
+	return false, nil
+}
+
+// MarkReview 设置人工确认标记（ReviewOK 或 ReviewPending 取消确认）。
+// 不动文件、不改状态，只影响「最近入库」待确认队列里还要不要显示这条。
+func (l *Ledger) MarkReview(id, review string) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := range l.entries {
+		e := &l.entries[i]
+		if e.ID != id {
+			continue
+		}
+		if e.Status != StatusPlaced && e.Status != StatusScanned {
+			return false, nil
+		}
+		e.Review = review
+		return true, l.saveLocked()
+	}
+	return false, nil
+}
+
+// Queue 返回「自动整理刚放进库、还没被人工确认」的记录（最新在前）。
+//
+// 只看自动整理产生的条目：手动入库是用户当场点的，不需要再确认一遍；
+// 已撤销/已忽略/失败的不在库里，也不该占着待确认队列。
+func (l *Ledger) Queue(limit int) []Entry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]Entry, 0, len(l.entries))
+	for _, e := range l.entries {
+		if e.JobID == "" || e.Review == ReviewOK {
+			continue
+		}
+		if e.Status != StatusPlaced && e.Status != StatusScanned {
+			continue
+		}
+		out = append(out, e)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
 }
 
 // FindByDst 找落位到该路径的记录（取最新一条）。

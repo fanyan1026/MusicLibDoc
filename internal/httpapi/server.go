@@ -1249,6 +1249,8 @@ func Handler(assets fs.FS) http.Handler {
 	mux.HandleFunc("/api/intake/recent", RequireAuth(handleIntakeRecent))
 	mux.HandleFunc("/api/intake/revert", RequireAuth(handleIntakeRevert))
 	mux.HandleFunc("/api/intake/forget", RequireAuth(handleIntakeForget))
+	mux.HandleFunc("/api/intake/mark", RequireAuth(handleIntakeMark))
+	mux.HandleFunc("/api/intake/move", RequireAuth(handleIntakeMove))
 
 	mux.HandleFunc("/api/tracks", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		tracks := jobs.TrackList()

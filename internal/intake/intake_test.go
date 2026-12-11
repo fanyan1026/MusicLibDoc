@@ -147,3 +147,93 @@ func TestClearReportsSaveError(t *testing.T) {
 		t.Fatal("Clear 落盘失败必须返回错误")
 	}
 }
+
+// 「最近入库」待确认队列：只收自动整理产生、还没确认、还在库里的记录。
+func TestQueueOnlyAutoUnreviewedInLibrary(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	auto := Entry{Source: SourceInbox, Src: "in/a.flac", Dst: "lib/a.flac", JobID: "j1"}
+	if _, err := led.Add(auto); err != nil {
+		t.Fatal(err)
+	}
+	// 手动入库（没有 JobID）
+	if _, err := led.Add(Entry{Source: SourceInbox, Src: "in/b.flac", Dst: "lib/b.flac", Note: "手动入库"}); err != nil {
+		t.Fatal(err)
+	}
+	// 自动整理但已确认
+	okEntry := Entry{Source: SourceInbox, Src: "in/c.flac", Dst: "lib/c.flac", JobID: "j1", Review: ReviewOK}
+	if _, err := led.Add(okEntry); err != nil {
+		t.Fatal(err)
+	}
+	// 自动整理但已撤销：文件不在库里，不该再占队列
+	if _, err := led.Add(Entry{Source: SourceInbox, Src: "in/d.flac", Dst: "lib/d.flac", JobID: "j1", Status: StatusReverted}); err != nil {
+		t.Fatal(err)
+	}
+	q := led.Queue(0)
+	if len(q) != 1 || q[0].Src != "in/a.flac" {
+		t.Fatalf("队列应只剩自动整理那条，实际 %+v", q)
+	}
+	if got := led.Queue(1); len(got) != 1 {
+		t.Fatalf("limit 生效后仍应是 1 条，实际 %d", len(got))
+	}
+}
+
+// 确认标记与改路径都要落盘：否则重启后队列又满、撤销又指向旧路径。
+func TestMarkReviewAndRepathedPersist(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	e, err := led.Add(Entry{
+		Source: SourceInbox, Src: "in/a.flac", Dst: "lib/x/a.flac", JobID: "j1",
+		Sidecars: []string{"lib/x/a.lrc", "lib/x/cover.jpg"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hit, serr := led.MarkReview(e.ID, ReviewOK); !hit || serr != nil {
+		t.Fatalf("标记确认应命中且不报错：hit=%v err=%v", hit, serr)
+	}
+	if len(led.Queue(0)) != 0 {
+		t.Fatal("已确认的记录不应再出现在队列里")
+	}
+	if hit, serr := led.MarkReview(e.ID, ReviewPending); !hit || serr != nil {
+		t.Fatalf("取消确认应命中且不报错：hit=%v err=%v", hit, serr)
+	}
+	if len(led.Queue(0)) != 1 {
+		t.Fatal("取消确认后应回到队列")
+	}
+
+	if hit, serr := led.Repathed(e.ID, "lib/y/a.flac", []string{"lib/y/a.lrc"}, "路径已改：a.flac"); !hit || serr != nil {
+		t.Fatalf("改路径应命中且不报错：hit=%v err=%v", hit, serr)
+	}
+	// 重新打开验证落盘
+	led2, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重开账本失败：%v", err)
+	}
+	got, ok := led2.FindByID(e.ID)
+	if !ok {
+		t.Fatal("重开后找不到记录")
+	}
+	if got.Dst != "lib/y/a.flac" || len(got.Sidecars) != 1 || got.Sidecars[0] != "lib/y/a.lrc" {
+		t.Fatalf("新路径/随行文件没有持久化：%+v", got)
+	}
+	if got.Review != ReviewPending || got.Src != "in/a.flac" {
+		t.Fatalf("确认标记或源路径被意外改动：%+v", got)
+	}
+	// 已撤销的记录不能再改路径/确认：文件已经退回原处了。
+	if _, serr := led.UpdateChecked(e.ID, StatusReverted, "撤销"); serr != nil {
+		t.Fatal(serr)
+	}
+	if hit, _ := led.Repathed(e.ID, "lib/z/a.flac", nil, ""); hit {
+		t.Fatal("已撤销的记录不应再被改路径")
+	}
+	if hit, _ := led.MarkReview(e.ID, ReviewOK); hit {
+		t.Fatal("已撤销的记录不应再被确认")
+	}
+}

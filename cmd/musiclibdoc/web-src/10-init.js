@@ -322,6 +322,13 @@ function bindEvents() {
   const toolTree = $("#toolTree");
   if (toolTree) {
     toolTree.addEventListener("click", (ev) => {
+      const row = ev.target.closest("[data-intake-id]");
+      if (row) {
+        S.intakeSel = row.getAttribute("data-intake-id");
+        renderIntakeList();
+        renderIntakeDetail();
+        return;
+      }
       const b = ev.target.closest("[data-folder]");
       if (!b) return;
       setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
@@ -330,6 +337,8 @@ function bindEvents() {
       if (S.toolPage === "cue" && S.cueData) renderCueList(S.cueData);
     });
   }
+  const btnIntakeReload = $("#btnIntakeReload");
+  if (btnIntakeReload) btnIntakeReload.addEventListener("click", loadIntakeQueue);
   // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
   const btnToolCfg = $("#btnToolCfg");
   if (btnToolCfg) btnToolCfg.addEventListener("click", () => openDrawer("library"));

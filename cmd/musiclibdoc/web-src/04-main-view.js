@@ -156,8 +156,13 @@ function renderMenu() {
     return `<button class="menu-tab ${active ? "active" : ""}" data-filter="${k}">${esc(label)}<span class="tab-n">${counts[k] || 0} ${albumTab ? "张" : "首"}</span></button>`;
   };
   const scopeTab = scopeArtist ? `<button class="menu-tab scope-tab ${S.artistFilter ? "active" : ""}" data-filter="scope" title="只统计 ${esc(scopeArtist.name)} 的专辑与曲目；点上面一行可回到全库">范围 · ${esc(scopeArtist.name)}<span class="tab-n">${scopeCounts.all} 张</span></button>` : "";
-  $("#filterChips").innerHTML = `<div class="menu-row">${MENU_TABS.map(tabHtml).join("")}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
-  $$("#filterChips .menu-tab").forEach(b => b.addEventListener("click", () => {
+  // 「最近入库」不是专辑口径，是自动入库的待确认队列；放在主类目行末尾当入口，
+  // 点进去是左侧列表 + 右侧内容的独立工作台。
+  const intakeChip = `<button class="menu-tab intake-tab" data-intake-open="1" title="自动整理刚放进库、还没确认的曲目；不标记会一直留着">最近入库<span class="tab-n">${S.intakeCount || 0} 首</span></button>`;
+  $("#filterChips").innerHTML = `<div class="menu-row">${MENU_TABS.map(tabHtml).join("")}${intakeChip}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
+  const intakeOpen = $("#filterChips [data-intake-open]");
+  if (intakeOpen) intakeOpen.addEventListener("click", () => openToolPage("intake"));
+  $$("#filterChips .menu-tab[data-filter]").forEach(b => b.addEventListener("click", () => {
     const k = b.getAttribute("data-filter");
     S.search = "";
     const gs = $("#gridSearch");

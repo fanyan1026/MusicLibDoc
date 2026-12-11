@@ -67,6 +67,7 @@
         <div class="side-tabs" id="toolTabs">
           <button class="side-tab" data-tool="organize">待整理</button>
           <button class="side-tab" data-tool="cue">CUE 分割</button>
+          <button class="side-tab" data-tool="intake">最近入库</button>
         </div>
         <input type="search" id="treeSearch" placeholder="搜索歌手 / 专辑 / 歌曲">
         <div class="side-tools">
@@ -125,6 +126,7 @@
             <button class="btn ghost hidden" id="btnOrgPreview">预览整理</button>
             <button class="btn primary hidden" id="btnOrgRun">开始整理</button>
             <button class="btn ghost hidden" id="btnCueScan">扫描待整理目录</button>
+            <button class="btn ghost hidden" id="btnIntakeReload">刷新列表</button>
           </div>
         </div>
 
@@ -137,6 +139,12 @@
         <section id="toolCue" class="tool-body hidden">
           <div class="hint">把「整轨 + .cue」切成逐轨 FLAC，输出到待整理目录下的专辑子目录（源整轨与 cue 不删，切完再点「预览整理」按标签入库；被 cue 指向的整轨会自动跳过，不会重复入库）。输出统一 FLAC：APE / WAV 无损转码，顺带写入曲名、歌手、曲号与同目录封面。</div>
           <div id="cueBody" style="font-size:12px"></div>
+        </section>
+
+        <!-- 最近入库：左边是刚入库、还没确认的曲目，右边是这条的路径/标签与处理按钮 -->
+        <section id="toolIntake" class="tool-body hidden">
+          <div class="hint">这里只放「自动整理」刚放进音乐库、你还没确认过的曲目。左边选一条，右边能改路径、改标签；确认无误点「标记」就从列表消失（记录仍保留，随时可撤销）。不点标记它会一直留在这里。</div>
+          <div id="intakeDetail" class="intake-detail hint" style="margin-top:10px">从左边选一条记录。</div>
         </section>
       </div>
     </main>

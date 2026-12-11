@@ -197,8 +197,10 @@ func handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "delete_source": deleteSource})
 }
 
-// handleOrganizeTags 修改待整理目录里单个文件的文本标签。
-// 只允许「待整理」目录内的音频文件；改完前端重新预览，目标路径会按新标签重算。
+// handleOrganizeTags 修改单个文件的文本标签。
+// 允许两种来源：①「待整理」目录里的文件——改完前端重新预览，目标路径会按新标签重算；
+// ②本应用刚刚放进库里、账本里还有记录的曲目——「最近入库」工作台里改标签用。
+// 第二种按账本目标路径白名单比对，不接受任意路径，避免变成「认证用户可写库内任意文件」。
 func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
@@ -215,12 +217,13 @@ func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	cfg := store.LoadConfig()
 	org, _ := cfg["organize"].(core.Obj)
 	inbox := strings.TrimSpace(core.Str(org["inbox"]))
-	if inbox == "" {
+	libTarget := intakeTagTarget(src)
+	if inbox == "" && !libTarget {
 		WriteErr(w, 400, "待整理目录未设置")
 		return
 	}
-	if !pathWithin(inbox, src) {
-		WriteErr(w, 400, "只允许修改「待整理」目录里的文件")
+	if !pathWithin(inbox, src) && !libTarget {
+		WriteErr(w, 400, "只允许修改「待整理」目录里的文件，或本应用入库过的曲目")
 		return
 	}
 	st, err := os.Stat(src)
@@ -263,6 +266,28 @@ func pathWithin(root, p string) bool {
 		return false
 	}
 	return store.SafeInside(p, []string{root})
+}
+
+// intakeTagTarget 判断路径是不是本应用入库过、还没结案的曲目目标。
+// 只认账本里的 dst：文件后来被用户自己挪走、账本没跟着走的，一律不认。
+func intakeTagTarget(p string) bool {
+	clean := filepath.Clean(strings.TrimSpace(p))
+	if clean == "" || clean == "." {
+		return false
+	}
+	led, err := intake.Default()
+	if err != nil {
+		return false
+	}
+	for _, e := range led.List(0, "", "") {
+		if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+			continue
+		}
+		if strings.EqualFold(filepath.Clean(e.Dst), clean) {
+			return true
+		}
+	}
+	return false
 }
 
 // handleOrganizeOne 手动入库：人确认过的单条落位。
@@ -425,6 +450,10 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 		limit = 50
 	}
 	entries := led.List(limit, r.URL.Query().Get("source"), r.URL.Query().Get("status"))
+	if r.URL.Query().Get("scope") == "queue" {
+		// 「最近入库」工作台只关心自动整理刚放进来、还没人确认的那批。
+		entries = led.Queue(limit)
+	}
 
 	tracksByPath := map[string]core.Obj{}
 	store.DbRead(func(db core.Obj) {
@@ -444,7 +473,8 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 		o := core.Obj{
 			"id": e.ID, "at": e.At, "source": e.Source,
 			"src": viewerPath(r, e.Src), "dst": viewerPath(r, e.Dst), "size": e.Size,
-			"status": e.Status, "note": e.Note,
+			"status": e.Status, "note": e.Note, "review": e.Review,
+			"job_id": e.JobID,
 		}
 		if len(e.Sidecars) > 0 {
 			// 只报文件名：完整路径对用户没意义，还占屏幕。
@@ -473,10 +503,18 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 			o["issues"] = t["issues"]
 			o["album"] = core.Str(t["album"])
 			o["title"] = core.Str(t["name"])
+			// 工作台改标签要拿库里现值回填（文件标签与曲库索引同源，扫描后一致）。
+			o["tag_title"] = core.Str(t["tag_title"])
+			o["tag_artist"] = core.Str(t["tag_artist"])
+			o["tag_album"] = core.Str(t["tag_album"])
+			o["album_artist_tag"] = core.Str(t["album_artist_tag"])
+			o["artist"] = core.Str(t["artist"])
+			o["track_no"] = core.Str(t["track_no"])
+			o["disc"] = core.Str(t["disc"])
 		}
 		items = append(items, o)
 	}
-	WriteJSON(w, 200, core.Obj{"items": items})
+	WriteJSON(w, 200, core.Obj{"items": items, "queue": len(led.Queue(0))})
 }
 
 // handleIntakeRevert 撤销一条入库：文件从库里搬回原处，并清理空的专辑目录。
@@ -608,4 +646,166 @@ func handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "status": intake.StatusIgnored})
+}
+
+// handleIntakeMark 人工确认一条自动入库记录（或撤销确认）。
+// 不动文件、不动曲库，只改账本里的 review 标记：确认后就不再进「最近入库」的待确认列表。
+func handleIntakeMark(w http.ResponseWriter, r *http.Request) {
+	if !RequireWrite(w, r) {
+		return
+	}
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(core.Str(body["id"]))
+	if id == "" {
+		WriteErr(w, 400, "缺少记录 id")
+		return
+	}
+	review := strings.TrimSpace(core.Str(body["review"]))
+	if review != "" && review != intake.ReviewOK {
+		WriteErr(w, 400, "review 只能是空串（取消确认）或 ok（确认无误）")
+		return
+	}
+	led, err := intake.Default()
+	if err != nil {
+		WriteErr(w, 500, "入库账本不可用："+err.Error())
+		return
+	}
+	if _, ok := led.FindByID(id); !ok {
+		WriteErr(w, 404, "找不到这条入库记录")
+		return
+	}
+	hit, serr := led.MarkReview(id, review)
+	if !hit {
+		WriteErr(w, 409, "这条记录已撤销或已忽略，不能再确认")
+		return
+	}
+	if serr != nil {
+		WriteErr(w, 500, "确认标记保存失败："+serr.Error())
+		return
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "review": review})
+}
+
+// handleIntakeMove 在「最近入库」里把一首已经进库的曲目挪到新路径。
+//
+// 存在意义：自动整理算出来的路径不对（缺标签、地区判错）时，删掉路径体检之后
+// 用户唯一的补救手段是「撤销—改标签—重新整理」，整条重来代价太大。这里允许
+// 就地改一次目标路径：音频与同名歌词一起移动，账本跟着改，源位置不动（撤销仍然有效）。
+// 只接受账本里记录过的、还没结案的曲目，目标是音乐库内且不覆盖任何已有文件。
+func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
+	if !RequireWrite(w, r) {
+		return
+	}
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(core.Str(body["id"]))
+	dst := strings.TrimSpace(core.Str(body["dst"]))
+	if id == "" || dst == "" {
+		WriteErr(w, 400, "缺少记录 id 或新路径")
+		return
+	}
+	led, err := intake.Default()
+	if err != nil {
+		WriteErr(w, 500, "入库账本不可用："+err.Error())
+		return
+	}
+	e, ok := led.FindByID(id)
+	if !ok {
+		WriteErr(w, 404, "找不到这条入库记录")
+		return
+	}
+	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+		WriteErr(w, 409, "这条记录已撤销或已忽略，不能再改路径")
+		return
+	}
+	cfg := store.LoadConfig()
+	org, _ := cfg["organize"].(core.Obj)
+	root := strings.TrimSpace(core.Str(org["root"]))
+	if root == "" || !store.ValidMusicDir(root) {
+		WriteErr(w, 400, "目标音乐库目录未设置，无法改路径")
+		return
+	}
+
+	dst = filepath.Clean(dst)
+	if !pathWithin(root, dst) {
+		WriteErr(w, 400, "新路径必须落在「目标音乐库」目录里")
+		return
+	}
+	if strings.EqualFold(dst, filepath.Clean(e.Dst)) {
+		WriteErr(w, 400, "新路径和当前位置相同")
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(dst))
+	if !store.IsAudioExt(ext) {
+		WriteErr(w, 400, "新路径必须是支持的音频格式")
+		return
+	}
+	if !strings.EqualFold(ext, filepath.Ext(e.Dst)) {
+		WriteErr(w, 400, "扩展名必须和原文件一致")
+		return
+	}
+	if _, serr := os.Stat(dst); serr == nil {
+		WriteErr(w, 409, "新位置已经有同名文件，这里绝不覆盖；换个目录名再试")
+		return
+	} else if !errors.Is(serr, os.ErrNotExist) {
+		WriteErr(w, 500, "无法确认新位置是否为空："+serr.Error())
+		return
+	}
+	if fi, serr := os.Stat(e.Dst); serr != nil || fi.IsDir() {
+		WriteErr(w, 409, "库里已经找不到这个文件（可能被手动挪走或删掉），先扫描一次再回来改路径")
+		return
+	}
+
+	// 歌词跟音频走；封面是整张专辑共用的，留在原专辑目录，别跟着单曲搬空。
+	lyric, _ := organize.SidecarsFor(e.Dst)
+	out := organize.ExecuteItem(organize.Item{
+		Src: e.Dst, Dst: dst, DstDir: filepath.Dir(dst), DstName: filepath.Base(dst),
+		Lyric: lyric,
+	}, organize.ExecOptions{DeleteSource: true, Root: root})
+	if out.Status != organize.ExecPlaced {
+		// 没搬成：可能校验失败、也可能中途被别的进程动了；如实回报，不谎报成功。
+		WriteJSON(w, 200, core.Obj{
+			"status": out.Status, "note": out.Note, "dst": viewerPath(r, e.Dst),
+		})
+		return
+	}
+
+	sidecars := repathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
+	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
+	// 保留原来的备注（可能是「落位时缺标签」之类的原因），再接上这次改路径。
+	note := "路径已改：" + filepath.Base(dst)
+	if e.Note != "" {
+		note = e.Note + "；" + note
+	}
+	if out.Note != "" {
+		note += "；" + out.Note
+	}
+	if _, serr := led.Repathed(id, dst, sidecars, note); serr != nil {
+		// 文件已经在新位置了，账本没跟上：撤销会去找旧路径。必须报错，不能装作成功。
+		WriteErr(w, 500, "文件已移动，但入库账本保存失败："+serr.Error()+"；请重试或手改 data/intake.json")
+		return
+	}
+	WriteJSON(w, 200, core.Obj{
+		"ok": true, "status": out.Status, "dst": viewerPath(r, dst),
+		"note": out.Note, "sidecars": len(sidecars), "need_scan": true,
+	})
+}
+
+// repathedSidecars 给出改路径后的随行文件清单：同名歌词跟着改名换成新路径，
+// 别的（专辑封面等）保持原地不动，再把这次真正落位的新文件并进来。
+func repathedSidecars(old []string, oldDst string, placed []string) []string {
+	base := strings.TrimSuffix(filepath.Base(oldDst), filepath.Ext(oldDst))
+	out := make([]string, 0, len(old)+len(placed))
+	for _, sc := range old {
+		if strings.EqualFold(filepath.Base(sc), base+".lrc") {
+			continue
+		}
+		out = append(out, sc)
+	}
+	return append(out, placed...)
 }
