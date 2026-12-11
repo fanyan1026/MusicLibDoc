@@ -288,7 +288,9 @@ func mp3TLen(info *media.AudioInfo) (float64, bool) {
 }
 
 // VerifyIntegrityForIngest 是严格版：缺 ffmpeg 也视为不通过。
-// 自动入库走这条判定，宁可原地等配置，也不搬可能只写了一半的文件。
+// 生产环境的自动入库在 jobs_auto_ingest.go 里自己解析 ffmpeg 后调用
+// evaluateIntegrity（需要先知道可执行文件路径来批量判定），这条只保留给
+// 测试和外部复用；不要据此认为自动入库走了这里。
 func VerifyIntegrityForIngest(org core.Obj, file string) (bool, string) {
 	if !integrityEnabled(org) {
 		return true, ""

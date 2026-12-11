@@ -45,6 +45,9 @@ type Obj = core.Obj
 // ReplaceObj 标记「整表替换」的嵌套对象补丁：MergeObj 遇到它时不再逐键递归合并，
 // 而是用补丁里的内容覆盖旧对象。地区类别表这类「删掉一行就是真删掉」的映射表要用它，
 // 否则 patch 里没出现的旧键会被 MergeObj 原样保留，用户清空后刷新又长回来。
+//
+// 注意它是定义类型，不是 Obj 的别名：SanitizeConfigPatch 的返回值必须再经过
+// MergeObj 才会变回 Obj。直接对未合并的补丁做 .(Obj) 断言会失败并拿到空映射。
 type ReplaceObj map[string]interface{}
 
 func InitPaths() {
@@ -257,6 +260,9 @@ func kindName(v interface{}) string {
 	return "其他"
 }
 
+// MergeObj 把配置补丁叠到旧配置上：嵌套 Obj 递归合并，ReplaceObj 整表替换。
+// 配置补丁必须先经过这里再使用；SanitizeConfigPatch 返回的 regions.map/dirs
+// 是 ReplaceObj，不是 Obj，直接断言会得到空映射。
 func MergeObj(base Obj, over Obj) Obj {
 	for k, v := range over {
 		if v == nil {
@@ -309,9 +315,12 @@ func ValidMusicDir(p string) bool {
 	return err == nil && info.IsDir()
 }
 
-// sanitizeConfigPatch 只允许改设置页真正需要的字段。
+// SanitizeConfigPatch 只允许改设置页真正需要的字段。
 // 以前 POST /api/config 会把任意 JSON 合并进配置，能改 access_token_hash，
 // 也能把 music_dirs 写成 "/"，让后面的路径校验形同虚设。
+//
+// 返回的补丁里，regions.map/dirs 是 ReplaceObj 而不是 Obj；调用方必须先用
+// MergeObj 叠到已保存配置上，再做断言或落盘，否则这两张表会变成空映射。
 func SanitizeConfigPatch(body Obj) Obj {
 	out := Obj{}
 	if v, ok := body["music_dirs"]; ok {

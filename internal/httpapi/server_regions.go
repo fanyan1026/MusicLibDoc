@@ -93,9 +93,15 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 			builtin++
 			continue
 		}
+		name := strings.TrimSpace(e.Name)
+		if name == "" {
+			name = k
+		}
 		base := manCat
 		if base == "" {
-			base = organize.CategoryForArtistRegion(k, e.Code, m, def)
+			// 字形判据是给展示名用的：东南亚歌手常是「巫启贤|MY|Eric Moo」，
+			// 用归一化 key 判会丢掉汉字，落到「其它」。这里和落位侧保持一致。
+			base = organize.CategoryForArtistRegion(name, e.Code, m, def)
 		}
 		cat := base
 		if cat == "" {
@@ -108,10 +114,6 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 			if dir := strings.TrimSpace(dirs[base]); dir != "" && dir != base {
 				cat = cat + "（" + dir + "）"
 			}
-		}
-		name := strings.TrimSpace(e.Name)
-		if name == "" {
-			name = k
 		}
 		list = append(list, core.Obj{
 			"key": k, "name": name, "code": e.Code, "area": e.Area,

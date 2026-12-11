@@ -27,7 +27,7 @@
 GAI|CN|male|周延;GAI周延
 法老|CN|male|Pharaoh
 万妮达|CN|female|Vinida
-艾热|CN|male|AIR
+艾热|CN|male
 王以太|CN|male|Wang Yitai
 刘柏辛|CN|female|Lexie Liu
 袁娅维|CN|female|Tia Ray
@@ -39,7 +39,7 @@ GAI|CN|male|周延;GAI周延
 范玮琪|TW|female|Christine Fan;Christine
 梁咏琪|HK|female|Gigi Leung;Gigi
 杨宗纬|TW|male|Aska Yang
-张信哲|TW|male|Jeff Chang;Jeff
+张信哲|TW|male|Jeff Chang
 庾澄庆|TW|male|Harlem Yu;哈林
 齐秦|TW|male|Chyi Chin;小哥
 齐豫|TW|female|Chyi Yu
@@ -54,7 +54,6 @@ GAI|CN|male|周延;GAI周延
 熊天平|TW|male|Panda Hsiung;熊威
 动力火车|TW|Group|Power Station
 信乐团|TW|Group|Shin
-飞儿乐团|TW|Group|F.I.R.
 南拳妈妈|TW|Group|Nan Quan Mama
 八三夭|TW|Group|831
 告五人|TW|Group|Accusefive
@@ -73,8 +72,8 @@ deca joins|TW|Group|Deca Joins
 魏如萱|TW|female|Waa Wei;娃娃
 吴青峰|TW|male|Wu Qing-feng;青峰
 陈珊妮|TW|female|Sandee Chan;Sandee
-范晓萱|TW|female|Mavis Fan;Mavis
-安溥|TW|female|张悬;Deserts Chang
+范晓萱|TW|female|Mavis Fan
+安溥|TW|female|张悬;焦安溥;Deserts Chang
 胡德夫|TW|male|Hu De-fu
 张雨生|TW|male|Tom Chang;小宝
 郑智化|TW|male|Zheng Zhihua
@@ -113,7 +112,7 @@ S.H.E|TW|Group|SHE
 ENERGY|TW|Group|Energy
 棒棒堂|TW|Group|Lollipop
 黄鸿升|TW|male|Alien Huang;小鬼
-炎亚纶|TW|male|Aaron Yan;Aaron
+炎亚纶|TW|male|Aaron Yan
 汪东城|TW|male|Jiro Wang;Jiro
 辰亦儒|TW|male|Calvin Chen;Calvin
 吴宗宪|TW|male|Jacky Wu
@@ -365,18 +364,18 @@ JW|HK|female|王灏儿
 郑俊弘|HK|male|Fred
 吕方|HK|male|David
 蒋志光|HK|male|Ram
-蔡枫华|HK|male|Ken
+蔡枫华|HK|male
 张明敏|HK|male
 钟汉良|HK|male|Wallace
 方力申|HK|male|Alex Fong
 小肥|HK|male|Terence
-洪卓立|HK|male|Ken
+洪卓立|HK|male
 陈伟霆|HK|male|William Chan
 关智斌|HK|male|Kenny
 张致恒|HK|male|Steven
 软硬天师|HK|Group|软硬
 温拿乐队|HK|Group|Wynners
-Twins|HK|Group|蔡卓妍;钟欣潼;阿Sa;阿娇
+Twins|HK|Group
 Cookies|HK|Group
 Boy'z|HK|Group|Boyz
 Shine|HK|Group
@@ -396,7 +395,6 @@ LMF|HK|Group|大懒堂
 王心凌|TW|female|Cyndi
 徐怀钰|TW|female|Yuki
 许哲佩|TW|female|Peggy
-张悬|TW|female|焦安溥;安溥
 林宥嘉|TW|male|Yoga
 田馥甄|TW|female|Hebe
 吴尊|TW|male|Wu Chun
@@ -433,7 +431,7 @@ A-Lin|TW|female|黄丽玲
 李圣杰|TW|male|Sam
 柯有伦|TW|male|Alan
 黄立行|TW|male|Stanley
-黄立成|TW|male|Jeff
+黄立成|TW|male
 麻吉|TW|Group|Machi
 兄弟本色|TW|Group|G.U.T.S
 顽童MJ116|TW|Group|MJ116
@@ -463,7 +461,7 @@ F.I.R.飞儿乐团|TW|Group|飞儿乐团;F.I.R
 戴佩妮|MY|female|Penny
 曹格|MY|male|Gary
 陈势安|MY|male|Andrew Tan
-张栋梁|MY|male|Nicholas
+张栋梁|MY|male
 阿牛|MY|male|陈庆祥
 黄明志|MY|male|Namewee
 四叶草|MY|female|朱主爱;Joyce Chu

@@ -3,7 +3,13 @@ package scan
 // 内置别名清单是「歌手分组」和「地区识别」共用的数据源：中文别名要能落到英文主名，
 // 否则同一歌手的中文标签与英文标签会被分成两个歌手。
 
-import "testing"
+import (
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+)
 
 func TestBuiltinAliasMapsChineseToEnglish(t *testing.T) {
 	m := builtinArtistAliases()
@@ -38,17 +44,56 @@ func TestBuiltinAliasesSkipAmbiguousCollisions(t *testing.T) {
 		t.Fatalf("Hebe 应归到田馥甄，得到 %q", got)
 	}
 	// 信乐团和信（苏见信）是两个条目，别名「信」只属于苏见信。
+	// 归一化不再把「信乐团」压成一个字，乐团和主唱能分开。
 	if got := m[ArtistNormKey("信")]; ArtistNormKey(got) != ArtistNormKey("苏见信") {
 		t.Fatalf("信 应归到苏见信，得到 %q", got)
 	}
-	// 「杀手乐队」与 Slayer 的「杀手」归一后撞车，必须跳过而不是随机选一个。
-	if got, ok := m[ArtistNormKey("杀手")]; ok {
-		t.Fatalf("有歧义的「杀手」不应被归并，得到 %q", got)
+	if _, ok := m[ArtistNormKey("信乐团")]; ok {
+		t.Fatalf("信乐团不应再被归并到苏见信，得到 %q", m[ArtistNormKey("信乐团")])
 	}
-	// 两次构建结果必须一致，不能依赖 map 遍历顺序漂移。
-	first := m[ArtistNormKey("杀手乐队")]
-	if first != "" {
-		t.Fatalf("有歧义的「杀手乐队」也不应被归并，得到 %q", first)
+	// 「杀手」和「杀手乐队」在归一化后都会变成「杀手」，无法区分 Slayer 和
+	// The Killers。两条中文别名都已从清单删除，宁可不归并，也不把一支乐队
+	// 的歌算到另一位艺人名下。
+	if got, ok := m[ArtistNormKey("杀手")]; ok {
+		t.Fatalf("已删除的「杀手」别名不应生效，得到 %q", got)
+	}
+	if got, ok := m[ArtistNormKey("杀手乐队")]; ok {
+		t.Fatalf("已删除的「杀手乐队」别名不应生效，得到 %q", got)
+	}
+}
+
+// 清单里同一个写法被两位艺人声明、或与另一位艺人的主名撞车，都会被整条跳过。
+// 跳过虽然安全，但属于「配了却不生效」，所以清单本身要保持零歧义。
+func TestSeedAliasesHaveNoAmbiguity(t *testing.T) {
+	votes := map[string]map[string]string{}
+	raw := map[string][]string{}
+	for alias, primaries := range organize.SeedAliasPairs() {
+		k := ArtistNormKey(alias)
+		if k == "" {
+			continue
+		}
+		for _, primary := range primaries {
+			pk := ArtistNormKey(primary)
+			if pk == "" {
+				continue
+			}
+			if votes[k] == nil {
+				votes[k] = map[string]string{}
+			}
+			votes[k][pk] = primary
+			raw[k] = append(raw[k], alias+" -> "+primary)
+		}
+	}
+	var bad []string
+	for k, primaries := range votes {
+		if len(primaries) > 1 {
+			sort.Strings(raw[k])
+			bad = append(bad, k+": "+strings.Join(raw[k], " / "))
+		}
+	}
+	sort.Strings(bad)
+	if len(bad) > 0 {
+		t.Fatalf("内置清单仍有 %d 组归一冲突：\n%s", len(bad), strings.Join(bad, "\n"))
 	}
 }
 

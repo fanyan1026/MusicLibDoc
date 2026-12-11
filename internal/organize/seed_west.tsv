@@ -246,7 +246,7 @@ Sam Cooke|US|male|山姆·库克
 Prince|US|male|普林斯
 Lenny Kravitz|US|male|蓝尼·克罗维兹
 Dave Matthews Band|US|Group|戴夫·马修斯乐队
-The Killers|US|Group|杀手乐队
+The Killers|US|Group
 Imagine Dragons|US|Group|梦龙乐队;Imagine Dragon
 OneRepublic|US|Group|共和时代
 The Neighbourhood|US|Group|街区乐队
@@ -437,7 +437,7 @@ LCD Soundsystem|US|Group
 # ---- 扩充：金属/古典/爵士补充 ----
 Metallica|US|Group|金属乐队
 Megadeth|US|Group|麦加帝斯
-Slayer|US|Group|杀手
+Slayer|US|Group
 Anthrax|US|Group|炭疽
 Pantera|US|Group|潘特拉
 Def Leppard|GB|Group|威豹乐队
@@ -465,7 +465,6 @@ Indila|FR|female|安迪拉
 Stromae|BE|male|斯特罗马
 Angèle|BE|female|安琪儿
 Jacques Brel|BE|male|雅克·布雷尔
-Edith Piaf|FR|female|艾迪特·皮雅芙
 Serge Gainsbourg|FR|male|塞尔日·甘斯布
 Yves Montand|FR|male|伊夫·蒙当
 Charles Aznavour|FR|male|查尔斯·阿兹纳吾尔

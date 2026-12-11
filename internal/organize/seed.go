@@ -43,18 +43,19 @@ type seedArtist struct {
 var (
 	seedOnce sync.Once
 	seedMap  map[string]RegionEntry
-	// seedAliasRaw 是「清单里的别名写法 → 主名」的原始对照（未经归一化），
-	// 给歌手分组复用：标签里一个写中文、一个写英文时能归到同一位歌手。
-	seedAliasRaw map[string]string
+	// seedAliasRaw 是「清单里的写法 → 它可能指向的主名」的原始对照。
+	// 同一写法可能被多个艺人声明（如 Jeff 既是张信哲的别名，也是黄立成的别名），
+	// 这里保留全部候选，交给调用方判断歧义；不能先到先得。
+	seedAliasRaw map[string][]string
 )
 
-// SeedAliasPairs 返回内置清单的原始别名对照（别名 → 主名）。返回副本，
+// SeedAliasPairs 返回内置清单的原始对照（写法 → 可能指向的主名列表）。返回副本，
 // 调用方可按自己的归一化规则建索引，不影响地区识别用的 seedMap。
-func SeedAliasPairs() map[string]string {
+func SeedAliasPairs() map[string][]string {
 	seedOnce.Do(loadSeedArtists)
-	out := make(map[string]string, len(seedAliasRaw))
+	out := make(map[string][]string, len(seedAliasRaw))
 	for k, v := range seedAliasRaw {
-		out[k] = v
+		out[k] = append([]string(nil), v...)
 	}
 	return out
 }
@@ -71,7 +72,7 @@ func SeedArtists() map[string]RegionEntry {
 
 func loadSeedArtists() {
 	seedMap = map[string]RegionEntry{}
-	seedAliasRaw = map[string]string{}
+	seedAliasRaw = map[string][]string{}
 	b, err := seedArtistFS.ReadFile("seed_artists.json")
 	if err != nil {
 		return
@@ -174,17 +175,20 @@ func loadSeedTSV(b []byte) {
 	}
 }
 
-// addSeedAliasRaw 记一条原始别名对照；同一别名在清单里出现多次时以先写的为准，
-// 与 seedMap 的「先到先得」保持一致。
+// addSeedAliasRaw 记一条原始对照。同一写法被多个艺人声明时全部保留，
+// 让调用方识别歧义；如果先到先得，后面的候选会被悄悄吞掉，最终随机归并。
 func addSeedAliasRaw(alias, primary string) {
 	alias = strings.TrimSpace(alias)
 	primary = strings.TrimSpace(primary)
-	if alias == "" || primary == "" || normArtistKey(alias) == normArtistKey(primary) {
+	if alias == "" || primary == "" {
 		return
 	}
-	if _, exists := seedAliasRaw[alias]; !exists {
-		seedAliasRaw[alias] = primary
+	for _, old := range seedAliasRaw[alias] {
+		if old == primary {
+			return
+		}
 	}
+	seedAliasRaw[alias] = append(seedAliasRaw[alias], primary)
 }
 
 // seedLookup 在清单里找一位艺人：名字整体匹配，或去掉括号补充说明后匹配

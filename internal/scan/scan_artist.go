@@ -89,7 +89,9 @@ func ArtistNormKey(s string) string {
 			changed = true
 		}
 		for _, suffix := range []string{"乐队组合", "乐团组合", "合唱团", "乐队", "乐团", "组合", "band", "group", "orchestra"} {
-			if strings.HasSuffix(k, suffix) && len([]rune(k)) > len([]rune(suffix)) {
+			// 去掉后缀后至少留两个字符：否则「信乐团」会归一成「信」，
+			// 与苏见信的艺名「信」撞车，乐团和主唱再也分不开。
+			if strings.HasSuffix(k, suffix) && len([]rune(k)) > len([]rune(suffix))+1 {
 				k = strings.TrimSuffix(k, suffix)
 				changed = true
 			}
@@ -116,23 +118,30 @@ func builtinArtistAliases() map[string]string {
 	seedAliasOnce.Do(func() {
 		// key -> 该写法可能指向的主名（按主名归一 key 去重）。
 		votes := map[string]map[string]string{}
-		for alias, primary := range organize.SeedAliasPairs() {
+		for alias, primaries := range organize.SeedAliasPairs() {
 			k := ArtistNormKey(alias)
 			if k == "" {
 				continue
 			}
-			pk := ArtistNormKey(primary)
-			if pk == "" {
-				continue
+			for _, primary := range primaries {
+				pk := ArtistNormKey(primary)
+				if pk == "" {
+					continue
+				}
+				if k == pk {
+					// 「阿黛尔 → Adele」这种写法和主名归一后相同，不产生归并。
+					// 仍要记一票：别的艺人若把同一写法当别名，这里才能发现冲突。
+					if votes[k] == nil {
+						votes[k] = map[string]string{}
+					}
+					votes[k][pk] = primary
+					continue
+				}
+				if votes[k] == nil {
+					votes[k] = map[string]string{}
+				}
+				votes[k][pk] = primary
 			}
-			if k == pk {
-				// 「阿黛尔 → Adele」这种别名和主名归一后相同，没有归并价值。
-				continue
-			}
-			if votes[k] == nil {
-				votes[k] = map[string]string{}
-			}
-			votes[k][pk] = primary
 		}
 		seedAliasNorm = map[string]string{}
 		for k, primaries := range votes {
@@ -142,6 +151,10 @@ func builtinArtistAliases() map[string]string {
 				continue
 			}
 			for _, primary := range primaries {
+				if ArtistNormKey(primary) == k {
+					// 只有主名自己声明过这个写法，没有归并价值。
+					continue
+				}
 				seedAliasNorm[k] = primary
 			}
 		}

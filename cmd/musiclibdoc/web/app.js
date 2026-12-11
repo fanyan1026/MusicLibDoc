@@ -5102,7 +5102,8 @@ function renderCatDirRows() {
       <input type="text" data-i="${i}" data-k="codes" value="${escapeAttr(r.codes)}" placeholder="如 CN,HK">
       <button class="mini catdir-del" data-i="${i}" title="删掉这一类">删除</button>
     </div>`).join("");
-  box.innerHTML = head + body;
+  const hint = `<div class="catdir-hint">保存后这张表就是唯一依据：之后版本新增的内置国家码不会自动补回，需要时请手工加一行。</div>`;
+  box.innerHTML = head + body + hint;
 }
 
 // 行内编辑直接写回 catDirRows，保存时统一收集，不用逐行读 DOM。

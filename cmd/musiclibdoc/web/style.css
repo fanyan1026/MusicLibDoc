@@ -538,6 +538,7 @@ tr:hover td { background: rgba(255,255,255,.025); }
 .catdir { display: grid; gap: 6px; margin: 8px 0 14px; }
 .catdir-row { display: grid; grid-template-columns: 0.85fr 1fr 1.25fr auto; gap: 6px; align-items: center; }
 .catdir-head { font-size: 12px; color: var(--muted); }
+.catdir-hint { font-size: 12px; color: var(--muted); margin-top: 2px; grid-column: 1 / -1; }
 .catdir input { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); outline: none; }
 .catdir input:focus { border-color: var(--lime-dim); }
 /* 窄屏（设置抽屉在手机上）三列挤不下，改成一行一个输入框依次堆叠。 */
