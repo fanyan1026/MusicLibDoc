@@ -13,6 +13,13 @@ import hashlib
 import os
 import sys
 
+# Windows 的 CI 控制台默认 cp1252，中文提示会直接 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "cmd", "musiclibdoc", "web")
 APP = os.path.join(WEB, "app.js")
