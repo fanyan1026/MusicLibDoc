@@ -1820,10 +1820,27 @@ func writeAtomicStreamMode(path string, mode os.FileMode, fn func(io.Writer) err
 }
 
 // ReadAudio 统一入口，按扩展名分发。
-func ReadAudio(path string) (*AudioInfo, error) {
+func ReadAudio(path string) (info *AudioInfo, err error) {
 	ext := strings.ToLower(filepath.Ext(path))
+	defer func() {
+		if err == nil || tagio.KindOf(err) != "" {
+			return
+		}
+		err = &tagio.Error{
+			Kind:    tagio.KindReadFailed,
+			Op:      "read",
+			Format:  ext,
+			Message: err.Error(),
+			Cause:   err,
+		}
+	}()
 	if !tagio.CapsFor(ext).Read {
-		return nil, errors.New("暂不支持该音频格式")
+		return nil, &tagio.Error{
+			Kind:    tagio.KindUnsupportedFormat,
+			Op:      "read",
+			Format:  ext,
+			Message: "暂不支持该音频格式",
+		}
 	}
 	switch ext {
 	case ".flac":

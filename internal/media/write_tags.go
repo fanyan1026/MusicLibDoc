@@ -25,6 +25,20 @@ func WriteAudioTags(path string, updates map[string]string, lyrics *string, clea
 }
 
 func WriteAudioTagsWithCover(path string, updates map[string]string, cover []byte, lyrics *string, clearLyricLike bool) error {
+	err := writeAudioTagsWithCover(path, updates, cover, lyrics, clearLyricLike)
+	if err == nil || tagio.KindOf(err) != "" {
+		return err
+	}
+	return &tagio.Error{
+		Kind:    tagio.KindWriteFailed,
+		Op:      "write",
+		Format:  strings.ToLower(filepath.Ext(path)),
+		Message: err.Error(),
+		Cause:   err,
+	}
+}
+
+func writeAudioTagsWithCover(path string, updates map[string]string, cover []byte, lyrics *string, clearLyricLike bool) error {
 	realPath, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
@@ -159,7 +173,12 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 	format := strings.ToLower(filepath.Ext(path))
 	caps := tagio.CapsFor(format)
 	if !caps.Write {
-		return tagPlan{}, errors.New("暂不支持写入该格式")
+		return tagPlan{}, &tagio.Error{
+			Kind:    tagio.KindUnsupportedFormat,
+			Op:      "write",
+			Format:  format,
+			Message: "暂不支持写入该格式",
+		}
 	}
 
 	plan := tagPlan{
@@ -249,25 +268,39 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 }
 
 func unsupportedTagFeature(caps tagio.Caps, feature string) error {
+	field := tagio.FieldLyrics
+	msg := fmt.Sprintf("%s 不支持写入%s", caps.Name, feature)
 	if caps.Name == "DFF" {
-		return errors.New("DFF 目前只支持写入标题和歌手，不支持歌词/封面")
+		msg = "DFF 目前只支持写入标题和歌手，不支持歌词/封面"
 	}
-	return fmt.Errorf("%s 不支持写入%s", caps.Name, feature)
+	if feature == "封面" {
+		field = tagio.FieldCover
+	}
+	return &tagio.Error{
+		Kind:    tagio.KindUnsupportedField,
+		Op:      "write",
+		Format:  caps.Ext,
+		Field:   string(field),
+		Message: msg,
+	}
 }
 
 func unsupportedTagField(caps tagio.Caps, field string, clear bool) error {
-	if caps.Name == "DFF" {
-		action := "写入"
-		if clear {
-			action = "清空"
-		}
-		return fmt.Errorf("DFF 目前只支持%s标题和歌手，字段 %q 暂不支持", action, field)
-	}
 	action := "写入"
 	if clear {
 		action = "清空"
 	}
-	return fmt.Errorf("%s 不支持%s字段 %q", caps.Name, action, field)
+	msg := fmt.Sprintf("%s 不支持%s字段 %q", caps.Name, action, field)
+	if caps.Name == "DFF" {
+		msg = fmt.Sprintf("DFF 目前只支持%s标题和歌手，字段 %q 暂不支持", action, field)
+	}
+	return &tagio.Error{
+		Kind:    tagio.KindUnsupportedField,
+		Op:      "write",
+		Format:  caps.Ext,
+		Field:   field,
+		Message: msg,
+	}
 }
 
 // writeTagsWithLibrary 是唯一最终写标签的实现：字段映射、清空语义、
@@ -287,7 +320,13 @@ func writeTagsWithLibrary(path string, plan tagPlan) error {
 		case "year":
 			var year int
 			if _, err := fmt.Sscanf(value, "%d", &year); err != nil || year <= 0 {
-				return fmt.Errorf("年份字段无效：%q", value)
+				return &tagio.Error{
+					Kind:    tagio.KindInvalidValue,
+					Op:      "write",
+					Format:  plan.format,
+					Field:   "year",
+					Message: fmt.Sprintf("年份字段无效：%q", value),
+				}
 			}
 			opts.Year = year
 		case "genre":
