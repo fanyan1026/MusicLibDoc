@@ -147,7 +147,7 @@ function runQueryJob(promise, desc, request) {
         if (j.status === "error") {
           const logs = j.logs || [];
           const last = [...logs].reverse().find(l => l.level === "error" || l.l === "error");
-          resolve({ __error__: (last && (last.m || last.message || last.msg)) || j.stage || j.message || tr("{desc}：任务失败", { desc }) });
+          resolve({ __error__: tr((last && (last.m || last.message || last.msg)) || j.stage || j.message || tr("{desc}：任务失败", { desc })) });
         } else if (j.status === "cancelled") {
           resolve({ __error__: tr("任务已取消") });
         } else {

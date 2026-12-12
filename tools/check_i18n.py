@@ -356,6 +356,38 @@ def go_code_missing():
     return missing
 
 
+JOB_TEXT_PATTERNS = (
+    re.compile(r'SetStage\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)'),
+    re.compile(r'Tick\(\s*[^,]+,\s*"([^"]*)"\s*\)'),
+    re.compile(r'Logf\(\s*"[^"]*"\s*,\s*"([^"]*)"\s*\)'),
+    re.compile(r'NewJob\(\s*"([^"]*)"\s*,'),
+)
+
+
+def go_job_missing():
+    """任务标题/阶段/固定消息/固定日志必须有英文条目。
+
+    只检查直接写成单个字符串字面量的调用；拼接和 fmt.Sprintf 生成的
+    动态消息后续改 code+params，不在这里强求。
+    """
+    keys = en_dict_keys()
+    missing = []
+    for path in sorted((ROOT / "internal" / "jobs").glob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for pat in JOB_TEXT_PATTERNS:
+            for m in pat.finditer(text):
+                groups = m.groups()
+                for s in groups:
+                    if not s or not re.search(r"[\u4e00-\u9fff]", s):
+                        continue
+                    if s not in keys:
+                        line = text.count("\n", 0, m.start()) + 1
+                        missing.append(f"{path.name}:{line} {s[:40]}")
+    return missing
+
+
 def scan():
     counts = {}
     for path in sorted(SRC.glob("*.js")):
@@ -423,6 +455,15 @@ def main():
     missing = go_code_missing()
     if missing:
         print("以下 WriteErrC 错误码缺少 @api/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_job_missing()
+    if missing:
+        print("以下任务标题/阶段/固定消息缺少英文条目：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

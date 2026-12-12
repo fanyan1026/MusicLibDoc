@@ -36,8 +36,8 @@ function renderJobList(running, queued) {
     const tag = queuedThis ? tr("排队 {n}", { n: j.queue_pos || "" }) :
       (j.status === "cancelling" ? tr("取消中") : (noTotalRunning ? tr("处理中") : `${pct}%`));
     return `<div class="job-row" data-id="${esc(j.id)}">
-      <span class="jr-title">${queuedThis ? "" : '<span class="spin"></span>'}${esc(j.title)}</span>
-      <span class="jr-stage muted">${esc(queuedThis ? j.message || tr("排队中") : (j.stage || ""))}</span>
+      <span class="jr-title">${queuedThis ? "" : '<span class="spin"></span>'}${esc(tr(j.title || ""))}</span>
+      <span class="jr-stage muted">${esc(queuedThis ? tr(j.message || tr("排队中")) : tr(j.stage || ""))}</span>
       <span class="jr-count">${esc(tag)}</span>
       <button class="mini danger jr-cancel" data-id="${esc(j.id)}">${tr("取消")}</button>
     </div>`;
@@ -287,8 +287,8 @@ async function finishWatcher(w, j) {
       const lastErr = (j.logs || []).filter(l => l.level === "error" || l.l === "error").pop();
       if (lastErr) {
         const detail = lastErr.m || lastErr.message || lastErr.msg;
-        if (detail) msg += tr("：{detail}", { detail });
-      } else if (j.stage) msg += tr("：{detail}", { detail: j.stage });
+        if (detail) msg += tr("：{detail}", { detail: tr(detail) });
+      } else if (j.stage) msg += tr("：{detail}", { detail: tr(j.stage) });
     }
     toast(msg, j.status === "error" ? "err" : "ok");
   }
@@ -380,21 +380,21 @@ function renderJob(j) {
   const queued = j.status === "queued";
   const pct = jobPct(j);
   const indeterminate = busy && !j.total;
-  $("#jobTitle").innerHTML = `${busy || queued ? '<span class="spin"></span>' : ""}${esc(j.title)}`;
+  $("#jobTitle").innerHTML = `${busy || queued ? '<span class="spin"></span>' : ""}${esc(tr(j.title || ""))}`;
   const stageMap = { done: tr("已完成"), error: tr("失败"), cancelled: tr("已取消"), cancelling: tr("正在取消…"), queued: tr("排队中") };
-  $("#jobStage").textContent = stageMap[j.status] || j.stage || "";
+  $("#jobStage").textContent = stageMap[j.status] || tr(j.stage || "");
   const elapsed = Number(j.elapsed) || 0;
   let count = j.total ? `${j.progress}/${j.total} · ${pct}% · ${elapsed}s` : `${elapsed}s`;
   if (queued && j.queue_pos) count += tr(" · 前面还有 {n} 个任务", { n: j.queue_pos - 1 });
   $("#jobCount").textContent = count;
   $("#jobBar").classList.toggle("indeterminate", indeterminate);
   $("#jobBar").style.width = indeterminate ? "" : (queued ? 0 : pct) + "%";
-  $("#jobMsg").textContent = j.message || "";
+  $("#jobMsg").textContent = tr(j.message || "");
   const cancelBtn = $("#jobCancel");
   cancelBtn.style.display = (busy || queued) ? "" : "none";
   cancelBtn.disabled = j.status === "cancelling";
   $("#jobLog").innerHTML = (j.logs || []).map(l =>
-    `<div class="l-${esc(l.l)}">${esc(l.t)} ${esc(l.m)}</div>`).join("");
+    `<div class="l-${esc(l.l)}">${esc(l.t)} ${esc(tr(l.m || ""))}</div>`).join("");
   const sum = j.summary || {};
   const finished = JOB_FINAL.includes(j.status);
   const bits = [];
@@ -489,9 +489,9 @@ function renderJobDetail(j) {
   const countText = j.total ? `${j.progress || 0}/${j.total}（${pct}%）` : `${j.progress || 0}`;
   const queuePos = j.status === "queued" && j.queue_pos ? tr("第 {n} 位", { n: j.queue_pos }) : "-";
   const meta = [
-    [tr("任务"), j.title || "-"],
+    [tr("任务"), tr(j.title || "-")],
     [tr("状态"), jobStatusText(j)],
-    [tr("阶段"), j.stage || "-"],
+    [tr("阶段"), tr(j.stage || "-")],
     [tr("进度"), countText],
     [tr("已用时间"), tr("{n} 秒", { n: j.elapsed || 0 })],
     [tr("任务类型"), j.kind || "-"],
@@ -510,7 +510,7 @@ function renderJobDetail(j) {
   $("#jobModalSub").textContent = `${j.id || ""} · ${j.kind || ""}`;
   $("#jobModalBody").innerHTML = `
     <div class="job-detail-grid">${meta}</div>
-    ${j.message ? `<div class="job-detail-sec">${tr("当前消息")}</div><div class="hint">${esc(j.message)}</div>` : ""}
+    ${j.message ? `<div class="job-detail-sec">${tr("当前消息")}</div><div class="hint">${esc(tr(j.message))}</div>` : ""}
     <div class="job-detail-sec" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
       <span>${tr("结果汇总")}${retryCount ? tr(" · {n} 项失败", { n: retryCount }) : ""}</span>
       ${retryCount ? `<button class="mini danger" id="jobRetryFailed">${tr("只重试失败项")}</button>` : ""}
@@ -537,7 +537,7 @@ function renderJobDetail(j) {
       toast(tr("已提交失败项重试"), "ok");
       watchJob(Object.assign({
         status: "queued", kind: j.kind,
-        title: tr("{title}（重试失败项）", { title: j.title || tr("任务") }),
+        title: tr("{title}（重试失败项）", { title: tr(j.title || tr("任务")) }),
       }, d), false);
     } catch (e) {
       toast(tr("重试失败：{msg}", { msg: e.message }), "err");
