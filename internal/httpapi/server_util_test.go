@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 func TestWriteErrCKeepsFallbackAndAddsCode(t *testing.T) {
@@ -39,5 +40,24 @@ func TestWriteErrCOmitsParamsWhenEmpty(t *testing.T) {
 	}
 	if _, ok := body["params"]; ok {
 		t.Fatalf("params should be omitted: %#v", body)
+	}
+}
+
+func TestTagDetailCarriesKindAndField(t *testing.T) {
+	err := error(&tagio.Error{
+		Kind:    tagio.KindUnsupportedField,
+		Format:  ".dsf",
+		Field:   "lyrics",
+		Message: "DSF 不支持写入歌词字段",
+	})
+	p := tagDetail(err)
+	if p["detail_code"] != "tagio_unsupported_field" {
+		t.Fatalf("detail_code = %#v", p["detail_code"])
+	}
+	if p["format"] != ".dsf" || p["field"] != "lyrics" {
+		t.Fatalf("format/field = %#v", p)
+	}
+	if p["detail"] != "DSF 不支持写入歌词字段" {
+		t.Fatalf("detail fallback = %#v", p["detail"])
 	}
 }

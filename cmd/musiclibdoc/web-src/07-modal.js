@@ -313,7 +313,7 @@ function openMetaEditor(tracks, opts) {
         failed: failed.length ? tr("，{n} 首失败", { n: failed.length }) : "",
       }), failed.length ? "err" : "ok");
       if (failed.length) {
-        confirmDo(tr("部分曲目写入失败"), failed.map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
+        confirmDo(tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
       }
     } catch (e) {
       btn.disabled = false;

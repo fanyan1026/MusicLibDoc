@@ -65,7 +65,7 @@ const I18N_TEXT = {
     "@api/alias_lookup_note": "Checked {finished}/{total} artists; matched {matched}, generated {suggested} alias suggestions.",
     "@api/alias_lookup_note_failed": "Checked {finished}/{total} artists; matched {matched}, generated {suggested} alias suggestions; {failed} requests failed.",
     "@api/alias_lookup_note_timeout": "Checked {finished}/{total} artists; matched {matched}, generated {suggested} alias suggestions; {failed} requests failed (120s limit reached, re-run in batches).",
-    "@api/batch_tag_write_failed": "Failed to write tags for {name}: {detail}",
+    "@api/batch_tag_write_failed": "Failed to write tags for {name}: {detail_text}",
     "@api/cue_files_missing": "{count} FILE entries have no matching file: {files}",
     "@api/cue_audio_missing": "No full-track audio found in the same directory (FILE in cue: {file})",
     "@joblog/cue_duration_unknown": "Could not detect the full track duration; the last track will be cut to the end of the file.",
@@ -253,6 +253,14 @@ const I18N_TEXT = {
     "查询": "Query",
     "标签": "Tags",
     "读取": "Read",
+    "@detail/tagio_unsupported_format": "This audio format does not support tag editing.",
+    "@detail/tagio_unsupported_field": "This format does not support the tag field: {field}",
+    "@detail/tagio_invalid_value": "Invalid value for the tag field: {field}",
+    "@detail/tagio_read_failed": "Failed to read the tags.",
+    "@detail/tagio_write_failed": "Failed to write the tags.",
+    "@detail/tagio_io": "File I/O failed while accessing the tags.",
+    "@detail/tagio_partial": "Only part of the tags were written.",
+    "@detail/tagio_error": "Tag operation failed.",
     "@api/unsupported_mark": "Unsupported mark: {flag}",
     "@api/config_backup_missing": "No usable config backup is available.",
     "@api/config_corrupt_backup_missing": "No corrupted-config backup is available.",
@@ -279,7 +287,7 @@ const I18N_TEXT = {
     "@api/target_check_failed": "Cannot confirm whether the new location is empty: {detail}",
     "@api/tags_saved_index_failed": "Tags were written, but saving the library index failed: {detail}",
     "@api/tags_saved_album_meta_failed": "Tags were written, but saving album metadata failed: {detail}",
-    "@api/tag_write_failed": "Failed to write tags: {detail}",
+    "@api/tag_write_failed": "Failed to write tags: {detail_text}",
     "@api/source_file_missing": "Source file does not exist: {detail}",
     "@api/regions_save_failed": "Save failed: {detail}",
     "@api/region_artist_not_cached": "This artist is not in the cache: {artist}",
@@ -302,7 +310,13 @@ const I18N_TEXT = {
     "@api/cue_file_not_found": "File not found: {path}",
     "@api/cue_dir_resolve_failed": "Cannot resolve directory: {dir}: {detail}",
     "@api/cue_dir_not_found": "Directory not found: {dir}",
-    "@api/cover_unrecognized": "Unrecognized cover: {detail}",
+    "@api/cover_invalid_base64": "The cover data is not valid base64.",
+    "@api/cover_empty": "The cover is empty or exceeds the size limit.",
+    "@api/cover_cache_write_failed": "Failed to write the cover cache: {detail}",
+    "@api/cover_cache_missing": "The cover cache file is gone; try again.",
+    "@api/tags_unsupported_format": "This audio format does not support tag writing.",
+    "@api/path_empty": "Track path is empty.",
+    "@api/cover_unrecognized": "Unrecognized cover image.",
     "@api/config_save_failed": "Failed to save config: {detail}",
     "@api/batch_too_large": "At most {max} tracks can be edited in one batch",
     "@api/batch_outside_unsorted": "Batch tag editing only allows files in the unsorted directory: {name}",
@@ -2087,6 +2101,21 @@ function trServer(text) {
   return source;
 }
 
+/* 后端把底层错误拆成 detail_code 时，先按 @detail/<code> 本地化再填模板；
+   没有 code 的旧响应仍用 detail 原文，兼容不变。 */
+function trApiParams(params) {
+  const p = Object.assign({}, params || {});
+  const code = String(p.detail_code || "");
+  if (!code) {
+    if (p.detail != null) p.detail_text = String(p.detail);
+    return p;
+  }
+  const dict = I18N_TEXT[currentLang()] || {};
+  const key = "@detail/" + code;
+  p.detail_text = dict[key] ? formatText(dict[key], p) : String(p.detail || "");
+  return p;
+}
+
 /* API 错误优先用 code + params 本地化；没有 code 时退回中文原文查表。 */
 function trApi(data) {
   if (!data) return "";
@@ -2094,7 +2123,7 @@ function trApi(data) {
   if (code) {
     const key = "@api/" + code;
     const dict = I18N_TEXT[currentLang()] || {};
-    if (dict[key]) return formatText(dict[key], data.params || {});
+    if (dict[key]) return formatText(dict[key], trApiParams(data.params));
   }
   return trServer(data.error || data.message || "");
 }
@@ -2106,7 +2135,7 @@ function trApiItem(item) {
   if (code) {
     const key = "@api/" + code;
     const dict = I18N_TEXT[currentLang()] || {};
-    if (dict[key]) return formatText(dict[key], item.error_params || item.params || {});
+    if (dict[key]) return formatText(dict[key], trApiParams(item.error_params || item.params));
   }
   return trServer(item.error || item.message || "");
 }
@@ -2115,7 +2144,7 @@ function trApiItem(item) {
 function apiErrTexts(data, n) {
   const items = (data && data.error_items) || [];
   if (items.length) return items.slice(0, n).map(trApiItem);
-  return ((data && data.errors) || []).slice(0, n).map(s => trServer(s));
+  return ((data && (data.errors || data.failed)) || []).slice(0, n).map(s => trServer(s));
 }
 
 /* 任务消息里的范围标签：后端只传 scope_code，前端按 @scope/<code> 本地化。 */

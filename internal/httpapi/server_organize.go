@@ -248,7 +248,7 @@ func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := media.WriteAudioTags(src, updates, nil, false); err != nil {
-		WriteErrC(w, 500, "tag_write_failed", "写标签失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "tag_write_failed", "写标签失败："+err.Error(), tagDetail(err))
 		return
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "src": viewerPath(r, src)})
@@ -363,10 +363,12 @@ func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			name := filepath.Base(src)
+			detail := tagDetail(err)
+			detail["name"] = name
 			errs = append(errs, name+"："+err.Error())
 			errItems = append(errItems, core.Obj{
 				"error_code": "batch_tag_write_failed",
-				"params":     core.Obj{"name": name, "detail": err.Error()},
+				"params":     detail,
 				"error":      name + "：" + err.Error(),
 			})
 			continue

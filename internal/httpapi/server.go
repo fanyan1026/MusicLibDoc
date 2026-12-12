@@ -2911,6 +2911,18 @@ func Handler(assets fs.FS) http.Handler {
 		recs := make([]core.Obj, 0, len(albumTracks))
 		bases := make([]core.Obj, 0, len(albumTracks))
 		failed := []string{}
+		failedItems := []core.Obj{}
+		fail := func(t core.Obj, code, msg string, params core.Obj) {
+			name := core.Str(t["name"])
+			p := core.Obj{"name": name}
+			for k, v := range params {
+				p[k] = v
+			}
+			failed = append(failed, name+"："+msg)
+			failedItems = append(failedItems, core.Obj{
+				"error_code": code, "params": p, "error": name + "：" + msg,
+			})
+		}
 		// 选中封面到写库完成之间钉住缓存文件，避免并发手动 GC 把旧缓存删掉后
 		// 曲库落库指向不存在的文件。SaveTrackBatch 在函数末尾，defer 到最后才 unpin。
 		coverPins := []func(){}
@@ -2955,16 +2967,16 @@ func Handler(assets fs.FS) http.Handler {
 					}
 					b, err := base64.StdEncoding.DecodeString(raw)
 					if err != nil {
-						failed = append(failed, core.Str(t["name"])+"：封面数据不是有效的 base64")
+						fail(t, "cover_invalid_base64", "封面数据不是有效的 base64", nil)
 						continue
 					}
 					if len(b) == 0 || len(b) > media.CoverEmbedMax {
-						failed = append(failed, core.Str(t["name"])+"：封面为空或超过大小上限")
+						fail(t, "cover_empty", "封面为空或超过大小上限", nil)
 						continue
 					}
 					norm, _, err := media.NormalizeCoverForEmbedding(b)
 					if err != nil {
-						failed = append(failed, core.Str(t["name"])+"：封面无法识别 "+err.Error())
+						fail(t, "cover_unrecognized", "封面无法识别 "+err.Error(), core.Obj{"detail": err.Error()})
 						continue
 					}
 					cover = norm
@@ -2974,17 +2986,17 @@ func Handler(assets fs.FS) http.Handler {
 				continue
 			}
 			if b, _ := t["tag_writable"].(bool); !b {
-				failed = append(failed, core.Str(t["name"])+"：该格式不支持写标签")
+				fail(t, "tags_unsupported_format", "该格式不支持写标签", nil)
 				continue
 			}
 			path := core.Str(t["path"])
 			if path == "" {
-				failed = append(failed, core.Str(t["name"])+"：路径为空")
+				fail(t, "path_empty", "路径为空", nil)
 				continue
 			}
 			// 写标签由 media 层做 staging + 校验 + rename，不再额外留底。
 			if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
-				failed = append(failed, core.Str(t["name"])+"：写标签失败 "+err.Error())
+				fail(t, "tag_write_failed", "写标签失败 "+err.Error(), tagDetail(err))
 				continue
 			}
 			rec := core.CopyObj(t)
@@ -3001,7 +3013,7 @@ func Handler(assets fs.FS) http.Handler {
 					if len(coverBytes) > 0 {
 						if werr := media.WriteCoverFileAtomic(coverPath, coverBytes); werr != nil {
 							// 缓存没写成功就不能把曲库指向不存在的文件，否则封面必然 404。
-							failed = append(failed, core.Str(t["name"])+"：封面缓存写入失败 "+werr.Error())
+							fail(t, "cover_cache_write_failed", "封面缓存写入失败 "+werr.Error(), core.Obj{"detail": werr.Error()})
 							coverPath = ""
 						}
 					}
@@ -3011,7 +3023,7 @@ func Handler(assets fs.FS) http.Handler {
 							rec["cover_embedded_path"] = coverPath
 							rec["cover_hash"] = scan.CoverHashOfPath(coverPath)
 						} else {
-							failed = append(failed, core.Str(t["name"])+"：封面缓存文件已丢失，请重试")
+							fail(t, "cover_cache_missing", "封面缓存文件已丢失，请重试", nil)
 						}
 					}
 				}
@@ -3181,7 +3193,7 @@ func Handler(assets fs.FS) http.Handler {
 				}
 			}
 		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "changed": len(recs), "failed": failed})
+		WriteJSON(w, 200, core.Obj{"ok": true, "changed": len(recs), "failed": failed, "error_items": failedItems})
 	}))
 
 	// 目录视图专属：按勾选曲目批量写 album / album_artist 标签，可选统一替换内嵌封面。
@@ -3265,6 +3277,18 @@ func Handler(assets fs.FS) http.Handler {
 		recs := make([]core.Obj, 0, len(targets))
 		bases := make([]core.Obj, 0, len(targets))
 		failed := []string{}
+		failedItems := []core.Obj{}
+		fail := func(t core.Obj, code, msg string, params core.Obj) {
+			name := core.Str(t["name"])
+			p := core.Obj{"name": name}
+			for k, v := range params {
+				p[k] = v
+			}
+			failed = append(failed, name+"："+msg)
+			failedItems = append(failedItems, core.Obj{
+				"error_code": code, "params": p, "error": name + "：" + msg,
+			})
+		}
 		// 选中封面到写库完成之间钉住缓存文件（同上，SaveTrackBatch 在函数末尾）。
 		coverPins := []func(){}
 		defer func() {
@@ -3294,12 +3318,12 @@ func Handler(assets fs.FS) http.Handler {
 			// 不可写/无路径的曲目在 dry-run 也要计入 failed：预检的职责就是
 			// 真实预告「哪些会失败」，否则预检通过、实写却跳过，承诺对不上。
 			if b, _ := t["tag_writable"].(bool); !b {
-				failed = append(failed, core.Str(t["name"])+"：该格式不支持写标签")
+				fail(t, "tags_unsupported_format", "该格式不支持写标签", nil)
 				continue
 			}
 			path := core.Str(t["path"])
 			if path == "" {
-				failed = append(failed, core.Str(t["name"])+"：路径为空")
+				fail(t, "path_empty", "路径为空", nil)
 				continue
 			}
 			if dryRun {
@@ -3307,7 +3331,7 @@ func Handler(assets fs.FS) http.Handler {
 				continue
 			}
 			if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
-				failed = append(failed, core.Str(t["name"])+"：写标签失败 "+err.Error())
+				fail(t, "tag_write_failed", "写标签失败 "+err.Error(), tagDetail(err))
 				continue
 			}
 			rec := core.CopyObj(t)
@@ -3325,7 +3349,7 @@ func Handler(assets fs.FS) http.Handler {
 				if coverPath != "" {
 					if len(coverBytes) > 0 {
 						if werr := media.WriteCoverFileAtomic(coverPath, coverBytes); werr != nil {
-							failed = append(failed, core.Str(t["name"])+"：封面缓存写入失败 "+werr.Error())
+							fail(t, "cover_cache_write_failed", "封面缓存写入失败 "+werr.Error(), core.Obj{"detail": werr.Error()})
 							coverPath = ""
 						}
 					}
@@ -3335,7 +3359,7 @@ func Handler(assets fs.FS) http.Handler {
 							rec["cover_embedded_path"] = coverPath
 							rec["cover_hash"] = scan.CoverHashOfPath(coverPath)
 						} else {
-							failed = append(failed, core.Str(t["name"])+"：封面缓存文件已丢失，请重试")
+							fail(t, "cover_cache_missing", "封面缓存文件已丢失，请重试", nil)
 						}
 					}
 				}
@@ -3378,7 +3402,7 @@ func Handler(assets fs.FS) http.Handler {
 			// 旧 id 若已无曲目归属则一并清理，避免幽灵专辑。
 			migrateAlbumMetaAfterReid(reid, core.Str(body["album_name"]), artistChanged, recs)
 		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "dir": dir, "count": len(targets), "changed": changed, "failed": failed, "dry_run": dryRun})
+		WriteJSON(w, 200, core.Obj{"ok": true, "dir": dir, "count": len(targets), "changed": changed, "failed": failed, "error_items": failedItems, "dry_run": dryRun})
 	}))
 
 	mux.HandleFunc("/api/album/tag/preview", RequireAuth(func(w http.ResponseWriter, r *http.Request) {

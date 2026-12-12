@@ -14,6 +14,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 func WriteJSON(w http.ResponseWriter, code int, v interface{}) {
@@ -140,6 +141,22 @@ func WriteErrE(w http.ResponseWriter, status int, err error, fallbackCode string
 	}
 	msg := err.Error()
 	WriteErrC(w, status, fallbackCode, msg, core.Obj{"detail": msg})
+}
+
+// tagDetail 把 tagio 的行为契约错误翻译成 detail_code + 字段参数；前端据此
+// 本地化详情，detail 原文继续保留给日志和老客户端。
+func tagDetail(err error) core.Obj {
+	p := core.Obj{"detail": err.Error(), "detail_code": "tagio_error"}
+	if te := tagio.AsError(err); te != nil {
+		p["detail_code"] = "tagio_" + string(te.Kind)
+		if te.Format != "" {
+			p["format"] = te.Format
+		}
+		if te.Field != "" {
+			p["field"] = te.Field
+		}
+	}
+	return p
 }
 
 // CSVCell 防止 CSV 公式注入：Excel/表格软件会把以 = + - @ 或制表符开头的单元格当公式执行。
