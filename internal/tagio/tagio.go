@@ -46,35 +46,57 @@ type Meta struct {
 	Raw         map[string]interface{}
 }
 
-// ClearField 是显式清空字段的领域名，避免把库的 Field 常量泄漏到上层。
-type ClearField string
+// Field 是项目自己的标签字段名，和库的 Field 常量解耦。
+type Field string
 
 const (
-	ClearTitle       ClearField = "title"
-	ClearArtist      ClearField = "artist"
-	ClearAlbum       ClearField = "album"
-	ClearAlbumArtist ClearField = "albumartist"
-	ClearYear        ClearField = "year"
-	ClearGenre       ClearField = "genre"
-	ClearTrack       ClearField = "track"
-	ClearDisc        ClearField = "disc"
-	ClearLanguage    ClearField = "language"
-	ClearStyle       ClearField = "style"
-	ClearLyrics      ClearField = "lyrics"
+	FieldTitle       Field = "title"
+	FieldArtist      Field = "artist"
+	FieldAlbum       Field = "album"
+	FieldAlbumArtist Field = "albumartist"
+	FieldYear        Field = "year"
+	FieldGenre       Field = "genre"
+	FieldTrack       Field = "track"
+	FieldDisc        Field = "disc"
+	FieldLanguage    Field = "language"
+	FieldStyle       Field = "style"
+	FieldLyrics      Field = "lyrics"
+	FieldCover       Field = "cover"
+	FieldComment     Field = "comment"
 )
 
-var clearFieldMap = map[ClearField]string{
-	ClearTitle:       mltag.FieldTitle,
-	ClearArtist:      mltag.FieldArtist,
-	ClearAlbum:       mltag.FieldAlbum,
-	ClearAlbumArtist: mltag.FieldAlbumArtist,
-	ClearYear:        mltag.FieldYear,
-	ClearGenre:       mltag.FieldGenre,
-	ClearTrack:       mltag.FieldTrack,
-	ClearDisc:        mltag.FieldDisc,
-	ClearLanguage:    mltag.FieldLanguage,
-	ClearStyle:       mltag.FieldStyle,
-	ClearLyrics:      mltag.FieldLyrics,
+// ClearField 是显式清空字段的领域名。保留别名是为了让写标签调用点
+// 继续用 ClearXxx 表达“清空”，底层字段定义仍然只有 Field 一套。
+type ClearField = Field
+
+const (
+	ClearTitle       = FieldTitle
+	ClearArtist      = FieldArtist
+	ClearAlbum       = FieldAlbum
+	ClearAlbumArtist = FieldAlbumArtist
+	ClearYear        = FieldYear
+	ClearGenre       = FieldGenre
+	ClearTrack       = FieldTrack
+	ClearDisc        = FieldDisc
+	ClearLanguage    = FieldLanguage
+	ClearStyle       = FieldStyle
+	ClearLyrics      = FieldLyrics
+	ClearCover       = FieldCover
+)
+
+var clearFieldMap = map[Field]string{
+	FieldTitle:       mltag.FieldTitle,
+	FieldArtist:      mltag.FieldArtist,
+	FieldAlbum:       mltag.FieldAlbum,
+	FieldAlbumArtist: mltag.FieldAlbumArtist,
+	FieldYear:        mltag.FieldYear,
+	FieldGenre:       mltag.FieldGenre,
+	FieldTrack:       mltag.FieldTrack,
+	FieldDisc:        mltag.FieldDisc,
+	FieldLanguage:    mltag.FieldLanguage,
+	FieldStyle:       mltag.FieldStyle,
+	FieldLyrics:      mltag.FieldLyrics,
+	FieldCover:       mltag.FieldPicture,
 }
 
 // WriteOptions 是增量写标签的领域参数。零值字段表示“不修改”，

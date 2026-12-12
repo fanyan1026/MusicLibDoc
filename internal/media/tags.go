@@ -18,6 +18,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 type Comment struct {
@@ -1821,6 +1822,9 @@ func writeAtomicStreamMode(path string, mode os.FileMode, fn func(io.Writer) err
 // ReadAudio 统一入口，按扩展名分发。
 func ReadAudio(path string) (*AudioInfo, error) {
 	ext := strings.ToLower(filepath.Ext(path))
+	if !tagio.CapsFor(ext).Read {
+		return nil, errors.New("暂不支持该音频格式")
+	}
 	switch ext {
 	case ".flac":
 		return ReadFLAC(path)

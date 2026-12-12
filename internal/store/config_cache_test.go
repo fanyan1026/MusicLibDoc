@@ -3,11 +3,13 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 // 配置缓存必须做到两件事：读到的是副本（调用方就地改不影响下一次读）、
@@ -72,6 +74,12 @@ func TestAudioExtReturnsIsolatedCopy(t *testing.T) {
 	if !IsAudioExt(".flac") || !IsAudioExt(".mp3") || IsAudioExt(".hacked") {
 		t.Fatalf("IsAudioExt 读到了被污染的共享状态：flac=%v mp3=%v hacked=%v",
 			IsAudioExt(".flac"), IsAudioExt(".mp3"), IsAudioExt(".hacked"))
+	}
+}
+
+func TestAudioExtIsDerivedFromTagioCaps(t *testing.T) {
+	if got, want := AudioExt(), tagio.ScanExtensions(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("audioExt 与 tagio 能力表不一致：got=%v want=%v", got, want)
 	}
 }
 

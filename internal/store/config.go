@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 var (
@@ -33,12 +34,8 @@ var (
 	muFS       sync.Mutex
 )
 
-var audioExt = map[string]bool{
-	".flac": true, ".mp3": true, ".m4a": true, ".ogg": true,
-	".opus": true, ".oga": true, ".wav": true, ".ape": true,
-	".wma": true, ".asf": true,
-	".dsf": true, ".dff": true,
-}
+// 扫描准入的唯一真源在 tagio.Caps；这里只保留派生副本，供 store 内部判断。
+var audioExt = tagio.ScanExtensions()
 
 type Obj = core.Obj
 

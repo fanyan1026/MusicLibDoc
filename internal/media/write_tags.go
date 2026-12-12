@@ -157,9 +157,8 @@ func canonicalTagKey(key string) string {
 
 func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *string, clearLyricLike bool) (tagPlan, error) {
 	format := strings.ToLower(filepath.Ext(path))
-	switch format {
-	case ".flac", ".mp3", ".m4a", ".m4b", ".mp4", ".wav", ".ape", ".dsf", ".dff":
-	default:
+	caps := tagio.CapsFor(format)
+	if !caps.Write {
 		return tagPlan{}, errors.New("暂不支持写入该格式")
 	}
 
@@ -214,24 +213,61 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 			plan.lyrics = &v
 		}
 	}
-	// hanxi/tag 的 DFF 写入只覆盖 DIIN/DITI、DIIN/DIAR（标题、歌手），
-	// 不写专辑、歌词、封面或自定义字段。这里提前拒绝，避免静默丢字段。
-	if format == ".dff" {
-		if plan.lyrics != nil || plan.clearLyricLike || len(plan.cover) > 0 {
-			return tagPlan{}, errors.New("DFF 目前只支持写入标题和歌手，不支持歌词/封面")
-		}
-		for key := range plan.updates {
-			if key != "title" && key != "artist" {
-				return tagPlan{}, fmt.Errorf("DFF 目前只支持写入标题和歌手，字段 %q 暂不支持", key)
+	// 能力表是唯一判定来源：歌词/封面先看独立能力，文本字段和自定义字段
+	// 再逐个检查。DFF 的字段限制也在表里，不再写一段专门的格式分支。
+	if (plan.lyrics != nil || plan.clearLyricLike) && !caps.CanWrite(tagio.FieldLyrics) {
+		return tagPlan{}, unsupportedTagFeature(caps, "歌词")
+	}
+	if len(plan.cover) > 0 && !caps.Cover {
+		return tagPlan{}, unsupportedTagFeature(caps, "封面")
+	}
+	for key := range plan.updates {
+		field := tagio.Field(key)
+		if tagio.IsKnownField(field) {
+			if !caps.CanWrite(field) {
+				return tagPlan{}, unsupportedTagField(caps, key, false)
 			}
+			continue
 		}
-		for _, key := range plan.clear {
-			if key != "title" && key != "artist" {
-				return tagPlan{}, fmt.Errorf("DFF 目前只支持清空标题和歌手，字段 %q 暂不支持", key)
+		if !caps.CustomTags {
+			return tagPlan{}, unsupportedTagField(caps, key, false)
+		}
+	}
+	for _, key := range plan.clear {
+		field := tagio.Field(key)
+		if tagio.IsKnownField(field) {
+			if !caps.CanWrite(field) {
+				return tagPlan{}, unsupportedTagField(caps, key, true)
 			}
+			continue
+		}
+		if !caps.CustomTags {
+			return tagPlan{}, unsupportedTagField(caps, key, true)
 		}
 	}
 	return plan, nil
+}
+
+func unsupportedTagFeature(caps tagio.Caps, feature string) error {
+	if caps.Name == "DFF" {
+		return errors.New("DFF 目前只支持写入标题和歌手，不支持歌词/封面")
+	}
+	return fmt.Errorf("%s 不支持写入%s", caps.Name, feature)
+}
+
+func unsupportedTagField(caps tagio.Caps, field string, clear bool) error {
+	if caps.Name == "DFF" {
+		action := "写入"
+		if clear {
+			action = "清空"
+		}
+		return fmt.Errorf("DFF 目前只支持%s标题和歌手，字段 %q 暂不支持", action, field)
+	}
+	action := "写入"
+	if clear {
+		action = "清空"
+	}
+	return fmt.Errorf("%s 不支持%s字段 %q", caps.Name, action, field)
 }
 
 // writeTagsWithLibrary 是唯一最终写标签的实现：字段映射、清空语义、
