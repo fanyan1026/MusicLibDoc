@@ -314,9 +314,23 @@ func VerifyIntegrityForIngest(org core.Obj, file string) (bool, string) {
 func CheckIntegrityForIngest(org core.Obj, file string) (bool, string, string) {
 	ok, issue, warning := CheckIntegrityForIngestDetail(org, file)
 	if !ok {
-		return false, issue.Text, warning
+		return false, issue.Text, warningText(warning)
 	}
-	return true, "", warning
+	return true, "", warningText(warning)
+}
+
+// IngestIntegrityWarning 是可降级继续入库的完整性告警；Text 保留中文兜底。
+type IngestIntegrityWarning struct {
+	Code   string
+	Params core.Obj
+	Text   string
+}
+
+func warningText(w *IngestIntegrityWarning) string {
+	if w == nil {
+		return ""
+	}
+	return w.Text
 }
 
 // IngestIntegrityIssue 是入库完整性判定的结构化结果：API 是接口层错误码，
@@ -342,15 +356,21 @@ func (i IngestIntegrityIssue) Payload() core.Obj {
 
 // CheckIntegrityForIngestDetail 与 CheckIntegrityForIngest 判定一致，额外返回
 // 结构化原因；手动/整张入库用它给前端稳定 code。
-func CheckIntegrityForIngestDetail(org core.Obj, file string) (bool, IngestIntegrityIssue, string) {
+func CheckIntegrityForIngestDetail(org core.Obj, file string) (bool, IngestIntegrityIssue, *IngestIntegrityWarning) {
 	if !integrityEnabled(org) {
-		return true, IngestIntegrityIssue{}, ""
+		return true, IngestIntegrityIssue{}, nil
 	}
 	ffmpegPath, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
 	if err != nil {
-		return true, IngestIntegrityIssue{}, "完整性校验开启，但找不到 ffmpeg，本次无法判定文件是否完整，已按你的确认继续入库：" + err.Error()
+		detail := err.Error()
+		return true, IngestIntegrityIssue{}, &IngestIntegrityWarning{
+			Code:   "integrity_ffmpeg_missing",
+			Params: core.Obj{"detail": detail},
+			Text:   "完整性校验开启，但找不到 ffmpeg，本次无法判定文件是否完整，已按你的确认继续入库：" + detail,
+		}
 	}
-	return evaluateForIngestDetail(ffmpegPath, file)
+	ok, issue, _ := evaluateForIngestDetail(ffmpegPath, file)
+	return ok, issue, nil
 }
 
 func integrityEnabled(org core.Obj) bool {

@@ -252,6 +252,10 @@ const I18N_TEXT = {
     "@organize/organize_cover_source_unreadable": "Cover was not copied (source file unreadable): {detail}",
     "@organize/organize_cover_copy_failed": "Cover was not copied: {detail}",
     "@organize/organize_delete_source_failed": "Placed, but failed to delete the source file: {detail}",
+    "@organize/integrity_ffmpeg_missing": "Integrity check is enabled but ffmpeg was not found, so completeness could not be verified this time. Imported as you confirmed: {detail}",
+    "@organize/intake_ledger_save_failed": "Failed to save the intake ledger (undo record may be lost): {detail}",
+    "@organize/intake_ledger_void_failed": "Failed to void the old record: {detail}",
+    "@organize/intake_ledger_unavailable": "Intake ledger unavailable (undo record may be lost): {detail}",
     "目标已存在（覆盖策略尚未开放），跳过": "Target already exists (overwrite is not enabled yet); skipped.",
     "同一批里另有文件已占该目标，跳过": "Another file in this batch already uses that target; skipped.",
     "标签缺专辑/艺人/标题，路径会落到「未知…」目录，先补标签再整理": "Tags are missing album/artist/title, so the path would land in an “unknown” directory. Fill in the tags before organizing.",
@@ -2253,6 +2257,37 @@ function trApiParams(params) {
   const fill = Object.assign({}, p, { detail: raw });
   p.detail_text = dict[key] ? formatText(dict[key], fill) : raw;
   return p;
+}
+
+/* 整理/改路径返回的执行说明：note_code / note_parts + 中文 note 兜底。 */
+function trOrganizeNote(d) {
+  if (!d) return "";
+  const dict = I18N_TEXT[currentLang()] || {};
+  if (Array.isArray(d.note_parts) && d.note_parts.length) {
+    return d.note_parts.map(part => {
+      const key = "@organize/" + String(part.note_code || "");
+      const merged = Object.assign({}, part, part.note_params || {});
+      return dict[key] ? formatText(dict[key], merged) : trServer(part.text || "");
+    }).join(" ");
+  }
+  if (d.note_code) {
+    const key = "@organize/" + d.note_code;
+    const merged = Object.assign({}, d.note_params || {});
+    if (dict[key]) return formatText(dict[key], merged);
+  }
+  return trServer(d.note || "");
+}
+
+/* 入库响应里的降级告警：xxx_warning_code + xxx_warning_params，原文兜底。 */
+function trResponseWarning(d, kind) {
+  if (!d) return "";
+  const code = d[kind + "_warning_code"];
+  if (code) {
+    const key = "@organize/" + String(code);
+    const dict = I18N_TEXT[currentLang()] || {};
+    if (dict[key]) return formatText(dict[key], d[kind + "_warning_params"] || {});
+  }
+  return trServer(d[kind + "_warning"] || "");
 }
 
 /* API 错误优先用 code + params 本地化；没有 code 时退回中文原文查表。 */

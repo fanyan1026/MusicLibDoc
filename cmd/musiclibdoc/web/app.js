@@ -6279,18 +6279,18 @@ async function organizeOne(src, dst, overwrite, row) {
       // 预览数据也要同步：否则切左侧文件夹时旧数据会把这一行画回来。
       orgDropItem(src, del);
       if (d.integrity_warning) {
-        toast(d.integrity_warning, "warn");
+        toast(trResponseWarning(d, "integrity"), "warn");
       }
       // 文件已落位但账本没保存 = 这次入库没有撤销记录，不能说「完全成功」。
       // d.ledger_warning 只含原因（后端不再带「文件已入库，但」），这里统一补语气。
       if (d.ledger_warning) {
-        toast(tr("已入库，但{warning}", { warning: d.ledger_warning }), "warn");
+        toast(tr("已入库，但{warning}", { warning: trResponseWarning(d, "ledger") }), "warn");
       }
       // 手动入库会进待确认队列，侧栏数字要立刻更新。
       if (typeof loadIntakeQueue === "function") loadIntakeQueue();
       return;
     }
-    const why = (d && (d.note || d.status)) || tr("未入库");
+    const why = (d && (trOrganizeNote(d) || d.status)) || tr("未入库");
     if (res) { res.style.color = "#a8720a"; res.textContent = tr("未入库：{why}", { why }); }
     if (btn) btn.disabled = false;
   } catch (err) {
@@ -6337,13 +6337,13 @@ async function organizeAlbum(key, label, btn) {
         done++;
         if (d.integrity_warning || d.ledger_warning) {
           warn++;
-          if (!firstWarn) firstWarn = d.integrity_warning || d.ledger_warning;
+          if (!firstWarn) firstWarn = trResponseWarning(d, "integrity") || trResponseWarning(d, "ledger");
         }
         if (row) row.remove();
         orgDropItem(it.src, del);
       } else {
         fail++;
-        if (!firstErr) firstErr = (d && (d.note || d.status)) || tr("未入库");
+        if (!firstErr) firstErr = (d && (trOrganizeNote(d) || d.status)) || tr("未入库");
       }
     } catch (e) {
       fail++;
@@ -6725,7 +6725,7 @@ async function saveIntakePath(it) {
   try {
     const d = await api("/api/intake/move", { method: "POST", body: JSON.stringify({ id: it.id, dst }) });
     if (!d || d.status !== "placed") {
-      if (res) { res.style.color = "#a8720a"; res.textContent = tr("未移动：{why}", { why: (d && d.note) || (d && d.status) || tr("未知原因") }); }
+      if (res) { res.style.color = "#a8720a"; res.textContent = tr("未移动：{why}", { why: (d && (trOrganizeNote(d) || d.status)) || tr("未知原因") }); }
       return;
     }
     toast(tr("已移动，正在重新扫描曲库更新索引"));

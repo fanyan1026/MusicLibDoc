@@ -496,6 +496,8 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 	// 手动/整张入库和自动入库共用同一套完整性校验；设置开启但机器上找不到
 	// ffmpeg 时，手动操作只降级为警告（人已经明确确认过入库），自动入库仍严格暂停。
 	integrityWarning := ""
+	integrityWarnCode := ""
+	var integrityWarnParams core.Obj
 	if ok, issue, warning := jobs.CheckIntegrityForIngestDetail(org, src); !ok {
 		msg := issue.Text
 		if msg == "" {
@@ -503,8 +505,10 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		}
 		WriteErrC(w, 400, issue.API, msg, issue.Payload())
 		return
-	} else {
-		integrityWarning = warning
+	} else if warning != nil {
+		integrityWarning = warning.Text
+		integrityWarnCode = warning.Code
+		integrityWarnParams = warning.Params
 	}
 
 	// 随行文件（同名 .lrc、专辑封面）跟着一起入库：手动入库也享受，不另外要开关。
@@ -515,7 +519,8 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 	}, organize.ExecOptions{DeleteSource: deleteSource, Overwrite: overwrite})
 
 	if out.Status == organize.ExecPlaced {
-		ledgerNote := ""
+		ledgerNote, ledgerCode := "", ""
+		var ledgerParams core.Obj
 		if led, err := intake.Default(); err == nil {
 			newEntry, aerr := led.Add(intake.Entry{
 				Source: intake.SourceInbox, Src: src, Dst: dst, Size: fi.Size(),
@@ -527,6 +532,8 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 			})
 			if aerr != nil {
 				ledgerNote = "入库账本保存失败（撤销记录可能丢失）：" + aerr.Error()
+				ledgerCode = "intake_ledger_save_failed"
+				ledgerParams = core.Obj{"detail": aerr.Error()}
 			} else if overwrite {
 				// 覆盖入库后，仍指着同一目标路径的旧记录必须作废：
 				// 否则点撤销会把现在占位的这一首搬到旧歌的待整理目录。
@@ -535,23 +542,61 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 					if _, uerr := led.UpdateChecked(old.ID, intake.StatusReverted,
 						"目标路径被手动入库覆盖，原记录作废（避免撤销搬错文件）"); uerr != nil {
 						ledgerNote = "旧记录作废失败：" + uerr.Error()
+						ledgerCode = "intake_ledger_void_failed"
+						ledgerParams = core.Obj{"detail": uerr.Error()}
 					}
 				}
 			}
 		} else {
 			ledgerNote = "入库账本不可用（撤销记录可能丢失）：" + err.Error()
+			ledgerCode = "intake_ledger_unavailable"
+			ledgerParams = core.Obj{"detail": err.Error()}
 		}
-		WriteJSON(w, 200, core.Obj{
-			"status": out.Status, "note": out.Note, "dst": dst,
-			"sidecars": len(out.Sidecars), "ledger_warning": ledgerNote,
-			"integrity_warning": integrityWarning,
-		})
+		resp := outcomeResponse(out)
+		resp["dst"] = dst
+		resp["sidecars"] = len(out.Sidecars)
+		resp["ledger_warning"] = ledgerNote
+		resp["ledger_warning_code"] = ledgerCode
+		if len(ledgerParams) > 0 {
+			resp["ledger_warning_params"] = ledgerParams
+		}
+		resp["integrity_warning"] = integrityWarning
+		resp["integrity_warning_code"] = integrityWarnCode
+		if len(integrityWarnParams) > 0 {
+			resp["integrity_warning_params"] = integrityWarnParams
+		}
+		WriteJSON(w, 200, resp)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{
-		"status": out.Status, "note": out.Note, "dst": dst,
-		"sidecars": len(out.Sidecars),
-	})
+	resp := outcomeResponse(out)
+	resp["dst"] = dst
+	resp["sidecars"] = len(out.Sidecars)
+	WriteJSON(w, 200, resp)
+}
+
+// outcomeResponse 把执行结果里的说明同时给出中文兜底和稳定 code；
+// 多条说明按顺序放在 note_parts，单条仍保留 note_code/note_params 便于旧前端。
+func outcomeResponse(out organize.Outcome) core.Obj {
+	resp := core.Obj{"status": out.Status, "note": out.Note}
+	switch len(out.Notes) {
+	case 0:
+	case 1:
+		resp["note_code"] = out.Notes[0].Code
+		if len(out.Notes[0].Params) > 0 {
+			resp["note_params"] = out.Notes[0].Params
+		}
+	default:
+		parts := make([]interface{}, 0, len(out.Notes))
+		for _, p := range out.Notes {
+			part := core.Obj{"note_code": p.Code, "text": p.Text}
+			if len(p.Params) > 0 {
+				part["note_params"] = p.Params
+			}
+			parts = append(parts, part)
+		}
+		resp["note_parts"] = parts
+	}
+	return resp
 }
 
 // IntakeSourceAllowed 判断手动入库的源路径是否在允许范围内：
@@ -1034,9 +1079,9 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	}, organize.ExecOptions{DeleteSource: true, Root: root})
 	if out.Status != organize.ExecPlaced {
 		// 没搬成：可能校验失败、也可能中途被别的进程动了；如实回报，不谎报成功。
-		WriteJSON(w, 200, core.Obj{
-			"status": out.Status, "note": out.Note, "dst": viewerPath(r, e.Dst),
-		})
+		resp := outcomeResponse(out)
+		resp["dst"] = viewerPath(r, e.Dst)
+		WriteJSON(w, 200, resp)
 		return
 	}
 
@@ -1062,10 +1107,12 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "intake_ledger_changed", "文件已移动到新路径，但账本状态已变化（可能被并发撤销或忽略）；请刷新列表核对", nil)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{
-		"ok": true, "status": out.Status, "dst": viewerPath(r, dst),
-		"note": out.Note, "sidecars": len(sidecars), "need_scan": true,
-	})
+	resp := outcomeResponse(out)
+	resp["ok"] = true
+	resp["dst"] = viewerPath(r, dst)
+	resp["sidecars"] = len(sidecars)
+	resp["need_scan"] = true
+	WriteJSON(w, 200, resp)
 }
 
 // repathedSidecars 给出改路径后的随行文件清单：同名歌词跟着改名换成新路径，
