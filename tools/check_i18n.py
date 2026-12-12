@@ -364,6 +364,22 @@ JOB_TEXT_PATTERNS = (
 )
 
 
+def go_apperr_code_missing():
+    """core.NewAppError 的领域错误码必须有 @api/<code> 英文模板。"""
+    keys = en_dict_keys()
+    missing = []
+    for path in sorted((ROOT / "internal").rglob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'NewAppError\(\s*"([a-z][a-z0-9_]+)"', text):
+            code = m.group(1)
+            if "@api/" + code not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.relative_to(ROOT)}:{line} @api/{code}")
+    return missing
+
+
 def go_job_missing():
     """任务标题/阶段/固定消息/固定日志必须有英文条目。
 
@@ -518,6 +534,15 @@ def main():
     missing = go_code_missing()
     if missing:
         print("以下 WriteErrC 错误码缺少 @api/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_apperr_code_missing()
+    if missing:
+        print("以下领域错误码缺少 @api/<code> 英文模板：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

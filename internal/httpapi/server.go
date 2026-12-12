@@ -819,7 +819,7 @@ func Handler(assets fs.FS) http.Handler {
 		source := r.URL.Query().Get("source")
 		restored, err := store.RestoreConfigBackup(source)
 		if err != nil {
-			WriteErr(w, 400, err.Error())
+			WriteErrE(w, 400, err, "config_restore_failed")
 			return
 		}
 		// 这条路由绕过 RequireAuth，不经过统一写操作审计中间件；恢复配置属于
@@ -1333,7 +1333,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		j, err := jobs.RetryFailedJob(core.Str(body["id"]))
 		if err != nil {
-			WriteErr(w, 400, err.Error())
+			WriteErrE(w, 400, err, "job_retry_failed")
 			return
 		}
 		auditDetail(r, "重试失败项", j.ID, j.Title)

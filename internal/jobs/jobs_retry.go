@@ -5,7 +5,6 @@ package jobs
 // 不重跑整批，避免成功项被重复写一遍。
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -52,20 +51,20 @@ func failedIDs(sum core.Obj) (tracks []string, albums []string) {
 func RetryFailedJob(id string) (*Job, error) {
 	old := Default.Get(id)
 	if old == nil {
-		return nil, fmt.Errorf("任务不存在")
+		return nil, core.NewAppError("job_not_found", "任务不存在", nil)
 	}
 	switch old.GetStatus() {
 	case "done", "error", "cancelled":
 	default:
-		return nil, fmt.Errorf("任务还没结束，不能重试")
+		return nil, core.NewAppError("job_not_finished", "任务还没结束，不能重试", nil)
 	}
 	if old.Request == nil {
-		return nil, fmt.Errorf("这个任务没有保存原始参数，无法安全重试")
+		return nil, core.NewAppError("job_request_missing", "这个任务没有保存原始参数，无法安全重试", nil)
 	}
 	tracks, albums := failedIDs(old.Summary)
 	if old.Kind == "fix" || old.Kind == "download" {
 		if len(tracks) == 0 {
-			return nil, fmt.Errorf("这个任务没有可重试的失败曲目")
+			return nil, core.NewAppError("job_no_failed_tracks", "这个任务没有可重试的失败曲目", nil)
 		}
 		req := core.CloneObj(old.Request)
 		req["ids"] = core.ToAnySlice(tracks)
@@ -85,19 +84,19 @@ func RetryFailedJob(id string) (*Job, error) {
 			// StartFix 抢不到槽位会返回 nil，这里转成明确错误提示。
 			j := StartFix(req, "重试失败项")
 			if j == nil {
-				return nil, fmt.Errorf("已有修复任务正在进行，请等它结束后再重试失败项")
+				return nil, core.NewAppError("job_fix_busy", "已有修复任务正在进行，请等它结束后再重试失败项", nil)
 			}
 			return j, nil
 		}
 		j := StartDownload(req, "重试失败项")
 		if j == nil {
-			return nil, fmt.Errorf("已有下载任务在进行，请等待完成后再重试")
+			return nil, core.NewAppError("job_download_busy", "已有下载任务在进行，请等待完成后再重试", nil)
 		}
 		return j, nil
 	}
 	if old.Kind == "resolve" {
 		if len(albums) == 0 {
-			return nil, fmt.Errorf("这个任务没有可重试的失败专辑")
+			return nil, core.NewAppError("job_no_failed_albums", "这个任务没有可重试的失败专辑", nil)
 		}
 		req := core.CloneObj(old.Request)
 		req["album_ids"] = core.ToAnySlice(albums)
@@ -105,5 +104,5 @@ func RetryFailedJob(id string) (*Job, error) {
 		req["title"] = "重试失败项"
 		return StartResolve(req, "重试失败项"), nil
 	}
-	return nil, fmt.Errorf("当前任务类型不支持失败项重试")
+	return nil, core.NewAppError("job_retry_unsupported", "当前任务类型不支持失败项重试", nil)
 }

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestConfigCorruptStateAndRestore(t *testing.T) {
@@ -42,6 +44,8 @@ func TestConfigCorruptStateAndRestore(t *testing.T) {
 	// 损坏备份本身不是有效 JSON，直接恢复必须拒绝，不能把坏配置写回去。
 	if _, err := RestoreConfigBackup("corrupt"); err == nil {
 		t.Fatal("无效的 .corrupt 备份不应被直接恢复")
+	} else if ae, ok := core.AppErrorOf(err); !ok || ae.Code != "config_restore_invalid_json" {
+		t.Fatalf("应返回 config_restore_invalid_json，实际 %#v", err)
 	}
 
 	restored, err := RestoreConfigBackup("")

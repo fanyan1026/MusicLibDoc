@@ -131,6 +131,17 @@ func WriteErrC(w http.ResponseWriter, status int, code, msg string, params core.
 	WriteJSON(w, status, v)
 }
 
+// WriteErrE 优先使用领域错误自带的 code/params；没有包装的错误退回
+// fallbackCode，原文仍放在 message 和 params.detail 里供排查。
+func WriteErrE(w http.ResponseWriter, status int, err error, fallbackCode string) {
+	if ae, ok := core.AppErrorOf(err); ok {
+		WriteErrC(w, status, ae.Code, ae.Error(), ae.Params)
+		return
+	}
+	msg := err.Error()
+	WriteErrC(w, status, fallbackCode, msg, core.Obj{"detail": msg})
+}
+
 // CSVCell 防止 CSV 公式注入：Excel/表格软件会把以 = + - @ 或制表符开头的单元格当公式执行。
 func CSVCell(s string) string {
 	// 用 utf8.DecodeRuneInString 取真正的首字符：rune(s[0]) 是把首字节当码点，
@@ -159,10 +170,10 @@ func ReadBody(r *http.Request) (core.Obj, int, error) {
 func ReadBodyWithLimit(r *http.Request, max int64) (core.Obj, int, error) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, max+1))
 	if err != nil {
-		return nil, http.StatusBadRequest, fmt.Errorf("读取请求体失败")
+		return nil, http.StatusBadRequest, core.NewAppError("body_read_failed", "读取请求体失败", core.Obj{"detail": err.Error()})
 	}
 	if len(body) > int(max) {
-		return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("请求体不能超过 %d MiB", max>>20)
+		return nil, http.StatusRequestEntityTooLarge, core.NewAppError("body_too_large", fmt.Sprintf("请求体不能超过 %d MiB", max>>20), core.Obj{"limit_mb": max >> 20})
 	}
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 {
@@ -170,7 +181,11 @@ func ReadBodyWithLimit(r *http.Request, max int64) (core.Obj, int, error) {
 	}
 	var out core.Obj
 	if err := json.Unmarshal(body, &out); err != nil || out == nil {
-		return nil, http.StatusBadRequest, fmt.Errorf("请求体必须是一个有效的 JSON 对象，且不能包含尾随数据")
+		detail := "null"
+		if err != nil {
+			detail = err.Error()
+		}
+		return nil, http.StatusBadRequest, core.NewAppError("body_invalid_json", "请求体必须是一个有效的 JSON 对象，且不能包含尾随数据", core.Obj{"detail": detail})
 	}
 	return out, 0, nil
 }
@@ -178,7 +193,7 @@ func ReadBodyWithLimit(r *http.Request, max int64) (core.Obj, int, error) {
 func ReadBodyOrReject(w http.ResponseWriter, r *http.Request) (core.Obj, bool) {
 	body, status, err := ReadBody(r)
 	if err != nil {
-		WriteErr(w, status, err.Error())
+		WriteErrE(w, status, err, "bad_request")
 		return nil, false
 	}
 	return body, true
@@ -188,7 +203,7 @@ func ReadBodyOrReject(w http.ResponseWriter, r *http.Request) (core.Obj, bool) {
 func ReadBodyOrRejectLimit(w http.ResponseWriter, r *http.Request, max int64) (core.Obj, bool) {
 	body, status, err := ReadBodyWithLimit(r, max)
 	if err != nil {
-		WriteErr(w, status, err.Error())
+		WriteErrE(w, status, err, "bad_request")
 		return nil, false
 	}
 	return body, true
