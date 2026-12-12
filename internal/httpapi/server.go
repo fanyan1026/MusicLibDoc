@@ -847,8 +847,8 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		user := strings.TrimSpace(core.Str(body["username"]))
 		pass := core.Str(body["password"])
-		if msg := CredentialLengthError(user, pass); msg != "" {
-			WriteErr(w, http.StatusBadRequest, msg)
+		if e := CredentialLengthErrorC(user, pass); e != nil {
+			WriteErrE(w, http.StatusBadRequest, e, "credential_invalid")
 			return
 		}
 		// 账号+IP 与独立来源两层计数：攻击者不断更换账号也不能绕过来源限流。
@@ -886,13 +886,12 @@ func Handler(assets fs.FS) http.Handler {
 			if !exempt && !store.SetupCodeOK(core.Str(body["setup_code"])) {
 				LoginFail(key)
 				LoginPeerFail(ip)
-				WriteErr(w, http.StatusForbidden,
-					"设置码不正确：请查看应用数据目录下的 setup-code.txt（仅本机可读，设置成功后自动删除）")
+				WriteErrC(w, http.StatusForbidden, "setup_code_invalid", "设置码不正确：请查看应用数据目录下的 setup-code.txt（仅本机可读，设置成功后自动删除）", nil)
 				return
 			}
 			// 接受 username + password + 可选的 music_dirs + listen_port。
-			if msg := PasswordPolicyError(pass); msg != "" {
-				WriteErr(w, 400, msg)
+			if e := PasswordPolicyErrorC(pass); e != nil {
+				WriteErrE(w, 400, e, "password_policy_invalid")
 				return
 			}
 			wantUser := user
@@ -1033,13 +1032,13 @@ func Handler(assets fs.FS) http.Handler {
 			WriteErrC(w, http.StatusBadRequest, "password_first_change_only", "首次使用只能修改密码，不能同时修改账号", nil)
 			return
 		}
-		if msg := CredentialLengthError(user, pass); msg != "" {
-			WriteErr(w, 400, msg)
+		if e := CredentialLengthErrorC(user, pass); e != nil {
+			WriteErrE(w, 400, e, "credential_invalid")
 			return
 		}
 		if pass != "" {
-			if msg := PasswordPolicyError(pass); msg != "" {
-				WriteErr(w, 400, msg)
+			if e := PasswordPolicyErrorC(pass); e != nil {
+				WriteErrE(w, 400, e, "password_policy_invalid")
 				return
 			}
 		}

@@ -145,25 +145,41 @@ const (
 )
 
 func CredentialLengthError(username, password string) string {
-	if len(username) > MaxUsernameBytes {
-		return "账号不能超过 256 字节"
-	}
-	if len(password) > MaxPasswordBytes {
-		return "密码不能超过 1024 字节"
+	if e := CredentialLengthErrorC(username, password); e != nil {
+		return e.Msg
 	}
 	return ""
+}
+
+// CredentialLengthErrorC 返回带稳定码和上限参数的字段校验错误，供 HTTP 层直接本地化。
+func CredentialLengthErrorC(username, password string) *core.AppError {
+	if len(username) > MaxUsernameBytes {
+		return core.NewAppError("username_too_long", "账号不能超过 256 字节", core.Obj{"max": MaxUsernameBytes})
+	}
+	if len(password) > MaxPasswordBytes {
+		return core.NewAppError("password_too_long", "密码不能超过 1024 字节", core.Obj{"max": MaxPasswordBytes})
+	}
+	return nil
 }
 
 // PasswordPolicyError 校验新密码的最小长度。所有设置/重置密码入口都必须经过这里，
 // 防止旧的首设分支或 --reset-auth 留下弱口令。
 func PasswordPolicyError(password string) string {
-	if len(password) > MaxPasswordBytes {
-		return "密码不能超过 1024 字节"
-	}
-	if utf8.RuneCountInString(password) < MinPasswordRunes {
-		return "密码至少 8 位"
+	if e := PasswordPolicyErrorC(password); e != nil {
+		return e.Msg
 	}
 	return ""
+}
+
+// PasswordPolicyErrorC 返回带稳定码和长度参数的密码策略错误。
+func PasswordPolicyErrorC(password string) *core.AppError {
+	if len(password) > MaxPasswordBytes {
+		return core.NewAppError("password_too_long", "密码不能超过 1024 字节", core.Obj{"max": MaxPasswordBytes})
+	}
+	if utf8.RuneCountInString(password) < MinPasswordRunes {
+		return core.NewAppError("password_too_short", "密码至少 8 位", core.Obj{"min": MinPasswordRunes})
+	}
+	return nil
 }
 
 // TrustedProxy 判断直连方是否是允许代传 X-Forwarded-For 的代理。

@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -20,6 +22,18 @@ func TestPasswordPolicyError(t *testing.T) {
 	}
 	if msg := PasswordPolicyError("密码密码密码密码"); msg != "" {
 		t.Fatalf("8 个汉字应通过，实际 %q", msg)
+	}
+}
+
+func TestCredentialErrorsCarryCodes(t *testing.T) {
+	if e := CredentialLengthErrorC(strings.Repeat("u", MaxUsernameBytes+1), "pass"); e == nil || e.Code != "username_too_long" || core.NumOr(e.Params["max"], 0) != MaxUsernameBytes {
+		t.Fatalf("用户名超长应带 username_too_long 与上限，实际 %+v", e)
+	}
+	if e := CredentialLengthErrorC("admin", strings.Repeat("p", MaxPasswordBytes+1)); e == nil || e.Code != "password_too_long" {
+		t.Fatalf("密码超长应带 password_too_long，实际 %+v", e)
+	}
+	if e := PasswordPolicyErrorC("1234567"); e == nil || e.Code != "password_too_short" || core.NumOr(e.Params["min"], 0) != MinPasswordRunes {
+		t.Fatalf("弱密码应带 password_too_short 与下限，实际 %+v", e)
 	}
 }
 
