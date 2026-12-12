@@ -315,6 +315,135 @@ const I18N_TEXT = {
     "已取消：目录里已有同名分轨（可用续切跳过它们）":
       "Cancelled: same-name tracks already exist (resume split to skip them)",
     "分割失败": "Split failed",
+    "{what}已取消，未完成的文件保持原样": "{what} cancelled; unfinished files are unchanged",
+    "{what}失败": "{what} failed",
+    "（详见任务日志）": " (see task logs)",
+    "正在计算目标路径…": "Calculating target paths…",
+    "计算中…": "Calculating…",
+    "预览失败": "Preview failed",
+    "预览整理": "Preview organize",
+    "先点「改标签」补齐缺失项": "Click Tag first to fill in missing fields",
+    "需先修正 · 不入库": "Fix first · not ingested",
+    "建议覆盖 · 未开放": "Replace suggested · not available",
+    "跳过 · 目标音质未知": "Skip · target quality unknown",
+    "跳过 · 已有更好版本": "Skip · better version exists",
+    "跳过 · 不覆盖": "Skip · do not overwrite",
+    "同名已存在": "Same name exists",
+    "批内重复": "Duplicate in batch",
+    "可入库 · 有小瑕疵": "Ingestible · minor issues",
+    "可入库": "Ingestible",
+    "待整理目录共 {n} 首音频：可直接入库 {ready}，能入库但有小瑕疵 {warned}，需先修正不入库 {uncertain}，同名冲突 {conflicts}（本次一律跳过）。这是预览，没有改动任何文件。":
+      "{n} tracks in the inbox: {ready} ready, {warned} ingestible with minor issues, {uncertain} need fixes, {conflicts} name conflicts (all skipped). This is a preview; no files were changed.",
+    "（未识别目录）": "(unknown folder)",
+    "当前文件夹：{folder} · {n} 首": "Current folder: {folder} · {n} tracks",
+    "待整理目录里没有可整理的音频文件。": "No audio files to organize in the inbox.",
+    "这个文件夹里没有可整理的音频。": "No audio to organize in this folder.",
+    "源文件": "Source file",
+    "目标路径（可改）": "Target path (editable)",
+    "判定": "Verdict",
+    "操作": "Actions",
+    "共 {n} 首 · 可入库 {ok}": "{n} tracks · {ok} ingestible",
+    " · 跳过 {n}": " · {n} skipped",
+    "整张入库": "Ingest album",
+    "批量改标签": "Batch edit tags",
+    "已复用库里已有目录「{dir}」": "Reused existing library folder “{dir}”",
+    "随行：{list}": "Sidecars: {list}",
+    "歌词 {name}": "lyrics {name}",
+    "封面 {name}": "cover {name}",
+    "先点左侧「改标签」补齐缺失项": "Click Tag on the left to fill in missing fields",
+    "需先修正": "Fix first",
+    "覆盖入库": "Overwrite and ingest",
+    "入库": "Ingest",
+    "改标签": "Edit tags",
+    "表格只显示前 200 首，本次共 {n} 首。": "The table shows the first 200 tracks; {n} total.",
+    "待整理目录里的文件超过预览上限，只算了一部分。":
+      "The inbox exceeds the preview limit; only part of it was calculated.",
+    "这条预览已经过期，请重新预览后再改": "This preview is stale; preview again before editing",
+    "修改标签": "Edit tags",
+    "只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。框里的值可能是自动推断出来的（文件名、目录名、专辑艺人），确认无误可直接采用。":
+      "Only this file's tags are changed; its current location is untouched. Saving triggers a new preview and recalculates target paths from the new tags. Values may be inferred from filename, folder or album artist; use them if correct.",
+    "标题": "Title",
+    "演唱者": "Artist",
+    "专辑艺人": "Album artist",
+    "专辑": "Album",
+    "年份": "Year",
+    "音轨号": "Track number",
+    "碟号": "Disc number",
+    "如 2004，留空清除": "e.g. 2004; leave blank to clear",
+    "如 03，留空清除": "e.g. 03; leave blank to clear",
+    "如 1，留空清除": "e.g. 1; leave blank to clear",
+    "保存标签": "Save tags",
+    "标签已保存，正在按新标签重新预览": "Tags saved; previewing with the new tags",
+    "保存标签失败": "Failed to save tags",
+    "这组预览已经过期，请重新预览后再改": "This group preview is stale; preview again before editing",
+    "批量修改标签": "Batch edit tags",
+    "{label} · {n} 首": "{label} · {n} tracks",
+    "下面填了值的字段会写入这组全部 {n} 首；留空表示保持每首原样。同一张专辑的艺术家、专辑艺术家、专辑名和图片通常一致，可以在这里一次改好；标题和音轨号仍按每首保留。":
+      "Fields with a value are written to all {n} tracks in this group; blank fields keep each track's original value. Artist, album artist, album and cover are usually shared across an album, so edit them here once; titles and track numbers stay per track.",
+    "艺术家": "Artist",
+    "专辑名": "Album title",
+    "如 {year}，留空不改": "e.g. {year}; leave blank to keep",
+    "如 {disc}，留空不改": "e.g. {disc}; leave blank to keep",
+    "流派": "Genre",
+    "留空不改": "Leave blank to keep",
+    "专辑图片": "Album cover",
+    "新封面预览": "New cover preview",
+    "保存后会直接改写这些源文件的标签和封面，然后自动重新预览；目标路径按新标签重算。不选封面就保持每首原封面。":
+      "Saving writes tags and cover directly to the source files, then previews again; target paths are recalculated from the new tags. Without a cover, each track keeps its original cover.",
+    "保存到整组": "Save to group",
+    "请选择图片文件": "Choose an image file",
+    "封面原图不能超过 12 MB": "Cover image must be 12 MB or smaller",
+    "读取封面图片失败": "Failed to read cover image",
+    "所有字段都是空的：至少填一项标签或选一张封面": "All fields are empty: fill at least one tag or choose a cover",
+    "没有文件写入成功": "No files were written",
+    "批量改标签失败：{why}": "Batch tag edit failed: {why}",
+    "已更新 {updated} 首，{failed} 首失败：{why}": "Updated {updated} tracks; {failed} failed: {why}",
+    "已更新 {n} 首的标签/封面，正在按新标签重新预览": "Updated tags/covers for {n} tracks; previewing with the new tags",
+    "批量保存标签失败": "Failed to save batch tags",
+    "入库中…": "Ingesting…",
+    "，随行 {n} 个": ", {n} sidecars",
+    "已入库": "Ingested",
+    "已入库，但{warning}": "Ingested, but {warning}",
+    "未入库": "Not ingested",
+    "未入库：{why}": "Not ingested: {why}",
+    "入库失败：{error}": "Ingest failed: {error}",
+    "这张专辑没有可直接入库的曲目：先补标签或处理同名冲突":
+      "No tracks in this album can be ingested directly: fix tags or resolve name conflicts first",
+    "整张入库「{label}」\n\n可入库 {n} 首{skipPart}。": "Ingest album “{label}”\n\n{n} tracks can be ingested{skipPart}.",
+    "，跳过 {skip} 首（缺标签或同名冲突）": ", {skip} skipped (missing tags or name conflicts)",
+    "校验通过后会删除源文件（可在「最近入库」撤销）。":
+      "Source files are deleted after verification (can be reverted in Recently added).",
+    "源文件保留。": "Source files are kept.",
+    "\n\n继续？": "\n\nContinue?",
+    "入库中 {done}/{total}": "Ingesting {done}/{total}",
+    "目标路径为空": "Target path is empty",
+    "请求失败": "Request failed",
+    "「{label}」入库完成：成功 {done} 首{failPart}{warnPart}{skipPart}":
+      "“{label}” ingested: {done} succeeded{failPart}{warnPart}{skipPart}",
+    "，失败 {n} 首（{error}）": ", {n} failed ({error})",
+    "，{n} 首已入库但有警告：{warning}": ", {n} ingested with warnings: {warning}",
+    "，跳过 {n} 首": ", {n} skipped",
+    "本次生效：待整理 {inbox} → 音乐库 {root}；模板 {template}。\n\n":
+      "Effective now: inbox {inbox} → library {root}; template {template}.\n\n",
+    "（未填）": "(empty)",
+    "（默认）": "(default)",
+    "将把「待整理」目录里的文件复制到音乐库，逐个校验可读后才删除源文件。\n\n每一条落位都会记进「最近入库」，可随时撤销。是否继续？":
+      "Files in the inbox will be copied to the library; each source is deleted only after it verifies as readable.\n\nEvery placement is recorded in Recently added and can be reverted. Continue?",
+    "将把「待整理」目录里的文件复制到音乐库，源文件保留。是否继续？":
+      "Files in the inbox will be copied to the library; source files are kept. Continue?",
+    "已开始整理，进度见底部任务条；完成后这里会给出统计。":
+      "Organizing started; watch the task bar at the bottom. Statistics will appear here when done.",
+    "整理": "Organize",
+    "提交失败": "Submit failed",
+    "开始整理": "Start organizing",
+    "落位 {placed} 首，跳过 {skipped} 首，失败 {failed} 首，待确认 {unknown} 首。明细见「最近入库」。":
+      "Placed {placed}, skipped {skipped}, failed {failed}, pending confirmation {unknown}. See Recently added for details.",
+    "把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。":
+      "Mark this record as ignored? Files are not moved; it just stops appearing in pending/organize-only views.",
+    "把这首歌从音乐库搬回原来的位置？新建的空目录会一起清掉。":
+      "Move this track from the library back to its original location? Newly created empty folders will also be removed.",
+    "忽略失败": "Ignore failed",
+    "撤销失败": "Revert failed",
   },
 };
 
@@ -6223,10 +6352,11 @@ function orgFormSnapshot() {
 /* 任务失败/取消时的统一文案：别把失败收尾成「结束了，去下一步」。 */
 function jobFailText(j, what) {
   const st = (j && j.status) || "error";
-  if (st === "cancelled") return what + "已取消，未完成的文件保持原样";
+  if (st === "cancelled") return tr("{what}已取消，未完成的文件保持原样", { what });
   const err = ((j && j.logs) || []).filter(l => (l.level || l.l) === "error").pop();
   const detail = err ? (err.m || err.message || err.msg || "") : "";
-  return what + "失败" + (detail ? "：" + detail : "（详见任务日志）");
+  const base = tr("{what}失败", { what });
+  return base + (detail ? tr("：{detail}", { detail }) : tr("（详见任务日志）"));
 }
 
 // 预览过期只提示，不立刻重算：用户可能正在改路径/标签，直接重绘会吞掉输入。
@@ -6253,8 +6383,8 @@ async function previewOrganize() {
   const seq = ++orgPreviewSeq;
   const staleSeq = orgStaleMarkSeq;
   orgClearPreviewStale();
-  if (body) body.innerHTML = '<div class="hint">正在计算目标路径…</div>';
-  if (btn) { btn.disabled = true; btn.textContent = "计算中…"; }
+  if (body) body.innerHTML = `<div class="hint">${tr("正在计算目标路径…")}</div>`;
+  if (btn) { btn.disabled = true; btn.textContent = tr("计算中…"); }
   try {
     const d = await api("/api/organize/preview", {
       method: "POST",
@@ -6271,11 +6401,11 @@ async function previewOrganize() {
     renderOrganizePreview(d);
   } catch (e) {
     if (seq !== orgPreviewSeq) return;
-    if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || "预览失败")}</div>`;
+    if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("预览失败"))}</div>`;
     S.orgPreviewData = { items: [], failed: true };
     renderToolFolders();
   } finally {
-    if (seq === orgPreviewSeq && btn) { btn.disabled = false; btn.textContent = "预览整理"; }
+    if (seq === orgPreviewSeq && btn) { btn.disabled = false; btn.textContent = tr("预览整理"); }
   }
 }
 
@@ -6283,29 +6413,35 @@ function orgBadge(it) {
   // 缺标签的路径会落到「未知艺人 / 未知专辑」目录，先于冲突判定：
   // 否则「同名已存在」会盖掉真正的原因，看起来像只是撞了重名文件。
   if (it.blocked) {
-    return '<span class="org-badge bad" title="先点「改标签」补齐缺失项">需先修正 · 不入库</span>';
+    return `<span class="org-badge bad" title="${tr("先点「改标签」补齐缺失项")}">${tr("需先修正 · 不入库")}</span>`;
   }
   if (it.conflict === "exists") {
-    if (it.verdict === "replace") return '<span class="org-badge ok">建议覆盖 · 未开放</span>';
-    if (it.verdict === "skip_unknown") return '<span class="org-badge warn">跳过 · 目标音质未知</span>';
-    if (it.verdict === "skip_lower") return '<span class="org-badge warn">跳过 · 已有更好版本</span>';
-    if (it.verdict === "skip") return '<span class="org-badge warn">跳过 · 不覆盖</span>';
-    return '<span class="org-badge warn">同名已存在</span>';
+    if (it.verdict === "replace") return `<span class="org-badge ok">${tr("建议覆盖 · 未开放")}</span>`;
+    if (it.verdict === "skip_unknown") return `<span class="org-badge warn">${tr("跳过 · 目标音质未知")}</span>`;
+    if (it.verdict === "skip_lower") return `<span class="org-badge warn">${tr("跳过 · 已有更好版本")}</span>`;
+    if (it.verdict === "skip") return `<span class="org-badge warn">${tr("跳过 · 不覆盖")}</span>`;
+    return `<span class="org-badge warn">${tr("同名已存在")}</span>`;
   }
-  if (it.conflict === "dup") return '<span class="org-badge bad">批内重复</span>';
-  if (it.conflict === "unknown") return '<span class="org-badge bad">需先修正 · 不入库</span>';
+  if (it.conflict === "dup") return `<span class="org-badge bad">${tr("批内重复")}</span>`;
+  if (it.conflict === "unknown") return `<span class="org-badge bad">${tr("需先修正 · 不入库")}</span>`;
   if (it.warn) {
     const why = (it.notes || []).join("；");
-    return `<span class="org-badge warn" title="${esc(why)}">可入库 · 有小瑕疵</span>`;
+    return `<span class="org-badge warn" title="${esc(why)}">${tr("可入库 · 有小瑕疵")}</span>`;
   }
-  return '<span class="org-badge ok">可入库</span>';
+  return `<span class="org-badge ok">${tr("可入库")}</span>`;
 }
 
 // 顶部统计文案：单独成函数，手动入库后只换这一行，不用重绘整张表（别的行可能已改过路径）。
 function orgPreviewMeta(d, shown) {
   const s = (d && d.summary) || {};
   const n = s.inbox_total == null ? shown : s.inbox_total;
-  return `<div class="hint" id="orgPreviewMeta" style="font-size:12.5px">待整理目录共 ${n} 首音频：可直接入库 ${s.ready || 0}，能入库但有小瑕疵 ${s.warned || 0}，需先修正不入库 ${s.uncertain || 0}，同名冲突 ${s.conflicts || 0}（本次一律跳过）。这是预览，没有改动任何文件。</div>`;
+  return `<div class="hint" id="orgPreviewMeta" style="font-size:12.5px">${tr("待整理目录共 {n} 首音频：可直接入库 {ready}，能入库但有小瑕疵 {warned}，需先修正不入库 {uncertain}，同名冲突 {conflicts}（本次一律跳过）。这是预览，没有改动任何文件。", {
+    n,
+    ready: s.ready || 0,
+    warned: s.warned || 0,
+    uncertain: s.uncertain || 0,
+    conflicts: s.conflicts || 0,
+  })}</div>`;
 }
 
 // 手动入库成功后同步本页状态：从预览数据里去掉这一条，并按后端同一套口径
@@ -6336,14 +6472,14 @@ function orgAlbumKey(it) {
   if (dir) return dir;
   const dst = (it.dst || "").replace(/\\/g, "/");
   const cut = dst.lastIndexOf("/");
-  return cut > 0 ? dst.slice(0, cut) : "（未识别目录）";
+  return cut > 0 ? dst.slice(0, cut) : tr("（未识别目录）");
 }
 
 function orgAlbumLabel(it) {
   if (it.album) return it.album;
   const dir = orgAlbumKey(it).replace(/\\/g, "/");
   const name = dir.split("/").filter(Boolean).pop();
-  return name || "（未识别目录）";
+  return name || tr("（未识别目录）");
 }
 
 // 只自动/批量处理「目标路径可算、不会覆盖同名」的行；缺标签和冲突留给人工。
@@ -6375,17 +6511,17 @@ function renderOrganizePreview(d) {
   }
   const folder = currentToolFolder("organize");
   if (folder) {
-    html += `<div class="hint" style="font-size:12.5px">当前文件夹：${esc(toolFolderLabel(folder))} · ${items.length} 首</div>`;
+    html += `<div class="hint" style="font-size:12.5px">${tr("当前文件夹：{folder} · {n} 首", { folder: esc(toolFolderLabel(folder)), n: items.length })}</div>`;
   }
   if (!all.length) {
-    body.innerHTML = html + '<div class="hint">待整理目录里没有可整理的音频文件。</div>';
+    body.innerHTML = html + `<div class="hint">${tr("待整理目录里没有可整理的音频文件。")}</div>`;
     return;
   }
   if (!items.length) {
-    body.innerHTML = html + '<div class="hint">这个文件夹里没有可整理的音频。</div>';
+    body.innerHTML = html + `<div class="hint">${tr("这个文件夹里没有可整理的音频。")}</div>`;
     return;
   }
-  html += '<table class="org-table"><thead><tr><th style="width:20%">源文件</th><th>目标路径（可改）</th><th style="width:13%">判定</th><th style="width:15%">操作</th></tr></thead><tbody>';
+  html += `<table class="org-table"><thead><tr><th style="width:20%">${tr("源文件")}</th><th>${tr("目标路径（可改）")}</th><th style="width:13%">${tr("判定")}</th><th style="width:15%">${tr("操作")}</th></tr></thead><tbody>`;
   // 按专辑分组：组头一行显示整张统计与「整张入库」，下面仍是可逐条改的明细。
   const shown = items.slice(0, 200);
   const groups = [];
@@ -6403,10 +6539,10 @@ function renderOrganizePreview(d) {
   }
   for (const g of groups) {
     html += `<tr class="org-album-row"><td colspan="4" style="background:rgba(127,127,127,.07);padding:8px 10px">`
-      + `<b>${esc(g.label)}</b> <span class="hint" style="font-size:12px">共 ${g.items.length} 首 · 可入库 ${g.ok}${g.skip ? ` · 跳过 ${g.skip}` : ""}</span>`
-      + `<button class="mini" style="margin-left:10px" data-orgalbum="${esc(g.key)}" data-orgalbumname="${esc(g.label)}"${g.ok ? "" : " disabled"}>整张入库</button>`
+      + `<b>${esc(g.label)}</b> <span class="hint" style="font-size:12px">${tr("共 {n} 首 · 可入库 {ok}", { n: g.items.length, ok: g.ok })}${g.skip ? tr(" · 跳过 {n}", { n: g.skip }) : ""}</span>`
+      + `<button class="mini" style="margin-left:10px" data-orgalbum="${esc(g.key)}" data-orgalbumname="${esc(g.label)}"${g.ok ? "" : " disabled"}>${tr("整张入库")}</button>`
       + (g.items.length > 1
-        ? `<button class="mini" style="margin-left:6px" data-orgalbumtag="${esc(g.key)}" data-orgalbumtaglabel="${esc(g.label)}">批量改标签</button>`
+        ? `<button class="mini" style="margin-left:6px" data-orgalbumtag="${esc(g.key)}" data-orgalbumtaglabel="${esc(g.label)}">${tr("批量改标签")}</button>`
         : "")
       + `</td></tr>`;
     for (const it of g.items) {
@@ -6422,11 +6558,13 @@ function renderOrganizePreview(d) {
       const hint = it.dir_hint ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#a8720a">⚠ ${esc(it.dir_hint)}</div>` : "";
       // 复用了库里已有目录：这是「好事」，但用户得知道文件没进按模板算出的新目录。
       const reuse = it.reused
-        ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#2f7a3e">已复用库里已有目录「${esc(it.reused)}」</div>`
+        ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#2f7a3e">${tr("已复用库里已有目录「{dir}」", { dir: esc(it.reused) })}</div>`
         : "";
       // 随行文件：歌词与封面会跟着一起进库。提前写出来，免得入完发现「怎么没有封面」。
       const side = (it.lyric || it.cover)
-        ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#3a6ba5">随行：${[it.lyric ? "歌词 " + it.lyric : "", it.cover ? "封面 " + it.cover : ""].filter(Boolean).map(esc).join(" · ")}</div>`
+        ? `<div class="hint" style="font-size:11.5px;margin-top:2px;color:#3a6ba5">${tr("随行：{list}", {
+          list: [it.lyric ? tr("歌词 {name}", { name: it.lyric }) : "", it.cover ? tr("封面 {name}", { name: it.cover }) : ""].filter(Boolean).map(esc).join(" · "),
+        })}</div>`
         : "";
       // 手动入库：路径是输入框，人可以直接改（比如标签算出来的专辑名不对，
       // 但你知道该放哪）。改完点「入库」按你给的路径走，服务端还会再校验一次。
@@ -6435,17 +6573,17 @@ function renderOrganizePreview(d) {
       const blocked = !!it.blocked || it.conflict === "unknown" || it.conflict === "dup";
       const exists = it.conflict === "exists";
       const btn = blocked
-        ? '<button class="mini" disabled title="先点左侧「改标签」补齐缺失项">需先修正</button>'
-        : `<button class="mini" data-orgsrc="${esc(it.src)}" data-orgov="${exists ? 1 : 0}">${exists ? "覆盖入库" : "入库"}</button>`;
+        ? `<button class="mini" disabled title="${tr("先点左侧「改标签」补齐缺失项")}">${tr("需先修正")}</button>`
+        : `<button class="mini" data-orgsrc="${esc(it.src)}" data-orgov="${exists ? 1 : 0}">${exists ? tr("覆盖入库") : tr("入库")}</button>`;
       html += `<tr><td>${esc(name(it.src))}</td>`
         + `<td><input class="org-dst" spellcheck="false" value="${esc(it.dst)}"${blocked ? " readonly" : ""}>${side}${note}${hint}${reuse}<div class="hint org-res"></div></td>`
         + `<td>${orgBadge(it)}</td><td class="org-ops">`
-        + `<button class="mini" data-orgtag="${esc(it.src)}">改标签</button>${btn}</td></tr>`;
+        + `<button class="mini" data-orgtag="${esc(it.src)}">${tr("改标签")}</button>${btn}</td></tr>`;
     }
   }
   html += '</tbody></table>';
-  if (items.length > 200) html += `<div class="hint">表格只显示前 200 首，本次共 ${items.length} 首。</div>`;
-  if (s.truncated) html += '<div class="hint">待整理目录里的文件超过预览上限，只算了一部分。</div>';
+  if (items.length > 200) html += `<div class="hint">${tr("表格只显示前 200 首，本次共 {n} 首。", { n: items.length })}</div>`;
+  if (s.truncated) html += `<div class="hint">${tr("待整理目录里的文件超过预览上限，只算了一部分。")}</div>`;
   body.innerHTML = html;
 }
 
@@ -6455,23 +6593,23 @@ function renderOrganizePreview(d) {
 function openOrgTagEditor(src) {
   const it = ((S.orgPreviewData && S.orgPreviewData.items) || []).find(x => x.src === src);
   if (!it) {
-    toast("这条预览已经过期，请重新预览后再改", "warn");
+    toast(tr("这条预览已经过期，请重新预览后再改"), "warn");
     return;
   }
   const val = (x) => esc(x == null ? "" : String(x));
   const base = it.src.replace(/\\/g, "/").split("/").pop() || it.src;
-  showModal("修改标签", base, `
-    <div class="hint">只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。框里的值可能是自动推断出来的（文件名、目录名、专辑艺人），确认无误可直接采用。</div>
+  showModal(tr("修改标签"), base, `
+    <div class="hint">${tr("只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。框里的值可能是自动推断出来的（文件名、目录名、专辑艺人），确认无误可直接采用。")}</div>
     <div class="tag-form">
-      <label class="vfield wide"><span class="vlabel">标题</span><input id="orgTagTitle" type="text" value="${val(it.title)}"></label>
-      <label class="vfield"><span class="vlabel">演唱者</span><input id="orgTagArtist" type="text" value="${val(it.artist)}"></label>
-      <label class="vfield"><span class="vlabel">专辑艺人</span><input id="orgTagAlbumArtist" type="text" value="${val(it.album_artist || it.artist)}"></label>
-      <label class="vfield wide"><span class="vlabel">专辑</span><input id="orgTagAlbum" type="text" value="${val(it.album)}"></label>
-      <label class="vfield"><span class="vlabel">年份</span><input id="orgTagYear" type="text" placeholder="如 2004，留空清除" value="${val(it.year)}"></label>
-      <label class="vfield"><span class="vlabel">音轨号</span><input id="orgTagTrack" type="text" placeholder="如 03，留空清除" value="${val(it.track)}"></label>
-      <label class="vfield"><span class="vlabel">碟号</span><input id="orgTagDisc" type="text" placeholder="如 1，留空清除" value="${val(it.disc)}"></label>
+      <label class="vfield wide"><span class="vlabel">${tr("标题")}</span><input id="orgTagTitle" type="text" value="${val(it.title)}"></label>
+      <label class="vfield"><span class="vlabel">${tr("演唱者")}</span><input id="orgTagArtist" type="text" value="${val(it.artist)}"></label>
+      <label class="vfield"><span class="vlabel">${tr("专辑艺人")}</span><input id="orgTagAlbumArtist" type="text" value="${val(it.album_artist || it.artist)}"></label>
+      <label class="vfield wide"><span class="vlabel">${tr("专辑")}</span><input id="orgTagAlbum" type="text" value="${val(it.album)}"></label>
+      <label class="vfield"><span class="vlabel">${tr("年份")}</span><input id="orgTagYear" type="text" placeholder="${tr("如 2004，留空清除")}" value="${val(it.year)}"></label>
+      <label class="vfield"><span class="vlabel">${tr("音轨号")}</span><input id="orgTagTrack" type="text" placeholder="${tr("如 03，留空清除")}" value="${val(it.track)}"></label>
+      <label class="vfield"><span class="vlabel">${tr("碟号")}</span><input id="orgTagDisc" type="text" placeholder="${tr("如 1，留空清除")}" value="${val(it.disc)}"></label>
     </div>`,
-  '<button class="btn ghost" id="orgTagCancel">取消</button><button class="btn primary" id="orgTagSave">保存标签</button>');
+  `<button class="btn ghost" id="orgTagCancel">${tr("取消")}</button><button class="btn primary" id="orgTagSave">${tr("保存标签")}</button>`);
   $("#orgTagCancel").addEventListener("click", hideModal);
   $("#orgTagSave").addEventListener("click", async () => {
     const btn = $("#orgTagSave");
@@ -6489,11 +6627,11 @@ function openOrgTagEditor(src) {
     try {
       await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
       hideModal();
-      toast("标签已保存，正在按新标签重新预览");
+      toast(tr("标签已保存，正在按新标签重新预览"));
       previewOrganize();
     } catch (e) {
       btn.disabled = false;
-      toast(e.message || "保存标签失败", "err");
+      toast(e.message || tr("保存标签失败"), "err");
     }
   });
 }
@@ -6504,26 +6642,26 @@ function openOrgTagEditor(src) {
 function openOrgAlbumTagEditor(key, label) {
   const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => orgAlbumKey(it) === key);
   if (!all.length) {
-    toast("这组预览已经过期，请重新预览后再改", "warn");
+    toast(tr("这组预览已经过期，请重新预览后再改"), "warn");
     return;
   }
   const first = all[0] || {};
   const val = (x) => esc(x == null ? "" : String(x));
   let coverData = "";
-  showModal("批量修改标签", `${label} · ${all.length} 首`, `
-    <div class="hint">下面填了值的字段会写入这组全部 ${all.length} 首；留空表示保持每首原样。同一张专辑的艺术家、专辑艺术家、专辑名和图片通常一致，可以在这里一次改好；标题和音轨号仍按每首保留。</div>
+  showModal(tr("批量修改标签"), tr("{label} · {n} 首", { label, n: all.length }), `
+    <div class="hint">${tr("下面填了值的字段会写入这组全部 {n} 首；留空表示保持每首原样。同一张专辑的艺术家、专辑艺术家、专辑名和图片通常一致，可以在这里一次改好；标题和音轨号仍按每首保留。", { n: all.length })}</div>
     <div class="tag-form">
-      <label class="vfield"><span class="vlabel">艺术家</span><input id="orgBatchArtist" type="text" placeholder="${val(first.artist)}"></label>
-      <label class="vfield"><span class="vlabel">专辑艺术家</span><input id="orgBatchAlbumArtist" type="text" placeholder="${val(first.album_artist || first.artist)}"></label>
-      <label class="vfield wide"><span class="vlabel">专辑名</span><input id="orgBatchAlbum" type="text" placeholder="${val(first.album)}"></label>
-      <label class="vfield"><span class="vlabel">年份</span><input id="orgBatchYear" type="text" placeholder="如 ${val(first.year || 2024)}，留空不改"></label>
-      <label class="vfield"><span class="vlabel">碟号</span><input id="orgBatchDisc" type="text" placeholder="如 ${val(first.disc || 1)}，留空不改"></label>
-      <label class="vfield"><span class="vlabel">流派</span><input id="orgBatchGenre" type="text" placeholder="留空不改"></label>
-      <label class="vfield wide"><span class="vlabel">专辑图片</span><input id="orgBatchCover" type="file" accept="image/*"><span id="orgBatchCoverName" class="hint" style="font-size:12px"></span></label>
+      <label class="vfield"><span class="vlabel">${tr("艺术家")}</span><input id="orgBatchArtist" type="text" placeholder="${val(first.artist)}"></label>
+      <label class="vfield"><span class="vlabel">${tr("专辑艺术家")}</span><input id="orgBatchAlbumArtist" type="text" placeholder="${val(first.album_artist || first.artist)}"></label>
+      <label class="vfield wide"><span class="vlabel">${tr("专辑名")}</span><input id="orgBatchAlbum" type="text" placeholder="${val(first.album)}"></label>
+      <label class="vfield"><span class="vlabel">${tr("年份")}</span><input id="orgBatchYear" type="text" placeholder="${tr("如 {year}，留空不改", { year: val(first.year || 2024) })}"></label>
+      <label class="vfield"><span class="vlabel">${tr("碟号")}</span><input id="orgBatchDisc" type="text" placeholder="${tr("如 {disc}，留空不改", { disc: val(first.disc || 1) })}"></label>
+      <label class="vfield"><span class="vlabel">${tr("流派")}</span><input id="orgBatchGenre" type="text" placeholder="${tr("留空不改")}"></label>
+      <label class="vfield wide"><span class="vlabel">${tr("专辑图片")}</span><input id="orgBatchCover" type="file" accept="image/*"><span id="orgBatchCoverName" class="hint" style="font-size:12px"></span></label>
     </div>
-    <img id="orgBatchCoverPreview" alt="新封面预览" style="display:none;max-width:140px;max-height:140px;margin-top:8px;border-radius:6px">
-    <div class="hint" style="margin-top:8px">保存后会直接改写这些源文件的标签和封面，然后自动重新预览；目标路径按新标签重算。不选封面就保持每首原封面。</div>`,
-  '<button class="btn ghost" id="orgBatchTagCancel">取消</button><button class="btn primary" id="orgBatchTagSave">保存到整组</button>');
+    <img id="orgBatchCoverPreview" alt="${tr("新封面预览")}" style="display:none;max-width:140px;max-height:140px;margin-top:8px;border-radius:6px">
+    <div class="hint" style="margin-top:8px">${tr("保存后会直接改写这些源文件的标签和封面，然后自动重新预览；目标路径按新标签重算。不选封面就保持每首原封面。")}</div>`,
+  `<button class="btn ghost" id="orgBatchTagCancel">${tr("取消")}</button><button class="btn primary" id="orgBatchTagSave">${tr("保存到整组")}</button>`);
   $("#orgBatchTagCancel").addEventListener("click", hideModal);
   $("#orgBatchCover").addEventListener("change", () => {
     const f = $("#orgBatchCover").files[0];
@@ -6534,12 +6672,12 @@ function openOrgAlbumTagEditor(key, label) {
     if (name) name.textContent = "";
     if (!f) return;
     if (!f.type || !f.type.startsWith("image/")) {
-      toast("请选择图片文件", "warn");
+      toast(tr("请选择图片文件"), "warn");
       $("#orgBatchCover").value = "";
       return;
     }
     if (f.size > 12 * 1024 * 1024) {
-      toast("封面原图不能超过 12 MB", "warn");
+      toast(tr("封面原图不能超过 12 MB"), "warn");
       $("#orgBatchCover").value = "";
       return;
     }
@@ -6549,7 +6687,7 @@ function openOrgAlbumTagEditor(key, label) {
       if (p) { p.src = coverData; p.style.display = "block"; }
       if (name) name.textContent = f.name;
     };
-    fr.onerror = () => toast("读取封面图片失败", "err");
+    fr.onerror = () => toast(tr("读取封面图片失败"), "err");
     fr.readAsDataURL(f);
   });
   $("#orgBatchTagSave").addEventListener("click", async () => {
@@ -6569,7 +6707,7 @@ function openOrgAlbumTagEditor(key, label) {
     }
     if (!n) {
       if (!coverData) {
-        toast("所有字段都是空的：至少填一项标签或选一张封面", "warn");
+        toast(tr("所有字段都是空的：至少填一项标签或选一张封面"), "warn");
         return;
       }
     }
@@ -6580,18 +6718,20 @@ function openOrgAlbumTagEditor(key, label) {
       const updated = (d && d.updated) || 0;
       const failed = (d && d.failed) || 0;
       if (!updated) {
-        const why = ((d && d.errors) || []).slice(0, 3).join("；") || "没有文件写入成功";
-        toast("批量改标签失败：" + why, "err");
+        const why = ((d && d.errors) || []).slice(0, 3).join("；") || tr("没有文件写入成功");
+        toast(tr("批量改标签失败：{why}", { why }), "err");
         btn.disabled = false;
         return;
       }
       hideModal();
-      if (failed) toast(`已更新 ${updated} 首，${failed} 首失败：${((d.errors || []).slice(0, 2).join("；"))}`, "warn");
-      else toast(`已更新 ${updated} 首的标签/封面，正在按新标签重新预览`);
+      if (failed) toast(tr("已更新 {updated} 首，{failed} 首失败：{why}", {
+        updated, failed, why: (d.errors || []).slice(0, 2).join("；"),
+      }), "warn");
+      else toast(tr("已更新 {n} 首的标签/封面，正在按新标签重新预览", { n: updated }));
       previewOrganize();
     } catch (e) {
       btn.disabled = false;
-      toast(e.message || "批量保存标签失败", "err");
+      toast(e.message || tr("批量保存标签失败"), "err");
     }
   });
 }
@@ -6608,15 +6748,15 @@ async function organizeOne(src, dst, overwrite, row) {
   const btn = row ? row.querySelector("[data-orgsrc]") : null;
   const del = $("#cfgOrgDeleteSource") ? $("#cfgOrgDeleteSource").checked : true;
   if (btn) btn.disabled = true;
-  if (res) { res.style.color = ""; res.textContent = "入库中…"; }
+  if (res) { res.style.color = ""; res.textContent = tr("入库中…"); }
   try {
     const d = await api("/api/organize/one", {
       method: "POST",
       body: JSON.stringify({ src, dst, overwrite: !!overwrite, delete_source: del }),
     });
     if (d && d.status === "placed") {
-      const extra = d.sidecars ? `，随行 ${d.sidecars} 个` : "";
-      if (res) res.textContent = "已入库" + extra;
+      const extra = d.sidecars ? tr("，随行 {n} 个", { n: d.sidecars }) : "";
+      if (res) res.textContent = tr("已入库") + extra;
       // 成功就移除这一行，避免同一首被点两次
       if (row) row.remove();
       // 预览数据也要同步：否则切左侧文件夹时旧数据会把这一行画回来。
@@ -6627,17 +6767,17 @@ async function organizeOne(src, dst, overwrite, row) {
       // 文件已落位但账本没保存 = 这次入库没有撤销记录，不能说「完全成功」。
       // d.ledger_warning 只含原因（后端不再带「文件已入库，但」），这里统一补语气。
       if (d.ledger_warning) {
-        toast("已入库，但" + d.ledger_warning, "warn");
+        toast(tr("已入库，但{warning}", { warning: d.ledger_warning }), "warn");
       }
       // 手动入库会进待确认队列，侧栏数字要立刻更新。
       if (typeof loadIntakeQueue === "function") loadIntakeQueue();
       return;
     }
-    const why = (d && (d.note || d.status)) || "未入库";
-    if (res) { res.style.color = "#a8720a"; res.textContent = "未入库：" + why; }
+    const why = (d && (d.note || d.status)) || tr("未入库");
+    if (res) { res.style.color = "#a8720a"; res.textContent = tr("未入库：{why}", { why }); }
     if (btn) btn.disabled = false;
   } catch (err) {
-    if (res) { res.style.color = "#c0392b"; res.textContent = "入库失败：" + (err && err.message ? err.message : err); }
+    if (res) { res.style.color = "#c0392b"; res.textContent = tr("入库失败：{error}", { error: (err && err.message) || err }); }
     if (btn) btn.disabled = false;
   }
 }
@@ -6648,15 +6788,19 @@ async function organizeAlbum(key, label, btn) {
   const ok = all.filter(orgCanPlace);
   const skip = all.length - ok.length;
   if (!ok.length) {
-    toast("这张专辑没有可直接入库的曲目：先补标签或处理同名冲突", "warn");
+    toast(tr("这张专辑没有可直接入库的曲目：先补标签或处理同名冲突"), "warn");
     return;
   }
   const del = $("#cfgOrgDeleteSource") ? $("#cfgOrgDeleteSource").checked : true;
-  const ask = `整张入库「${label}」\n\n可入库 ${ok.length} 首${skip ? `，跳过 ${skip} 首（缺标签或同名冲突）` : ""}。`
-    + (del ? "校验通过后会删除源文件（可在「最近入库」撤销）。" : "源文件保留。")
-    + "\n\n继续？";
+  const ask = tr("整张入库「{label}」\n\n可入库 {n} 首{skipPart}。", {
+    label,
+    n: ok.length,
+    skipPart: skip ? tr("，跳过 {skip} 首（缺标签或同名冲突）", { skip }) : "",
+  })
+    + (del ? tr("校验通过后会删除源文件（可在「最近入库」撤销）。") : tr("源文件保留。"))
+    + tr("\n\n继续？");
   if (!window.confirm(ask)) return;
-  if (btn) { btn.disabled = true; btn.textContent = `入库中 0/${ok.length}`; }
+  if (btn) { btn.disabled = true; btn.textContent = tr("入库中 {done}/{total}", { done: 0, total: ok.length }); }
   let done = 0, fail = 0, warn = 0;
   let firstErr = "", firstWarn = "";
   for (const it of ok) {
@@ -6666,7 +6810,7 @@ async function organizeAlbum(key, label, btn) {
     // 批量入库也按用户当场改过的目标路径走，不能用预览时的旧值把改动吞了。
     const dstInput = row ? row.querySelector(".org-dst") : null;
     const dst = dstInput ? dstInput.value.trim() : it.dst;
-    if (!dst) { fail++; if (!firstErr) firstErr = "目标路径为空"; continue; }
+    if (!dst) { fail++; if (!firstErr) firstErr = tr("目标路径为空"); continue; }
     try {
       const d = await api("/api/organize/one", {
         method: "POST",
@@ -6682,19 +6826,22 @@ async function organizeAlbum(key, label, btn) {
         orgDropItem(it.src, del);
       } else {
         fail++;
-        if (!firstErr) firstErr = (d && (d.note || d.status)) || "未入库";
+        if (!firstErr) firstErr = (d && (d.note || d.status)) || tr("未入库");
       }
     } catch (e) {
       fail++;
-      if (!firstErr) firstErr = (e && e.message) || "请求失败";
+      if (!firstErr) firstErr = (e && e.message) || tr("请求失败");
     }
-    if (btn) btn.textContent = `入库中 ${done + fail}/${ok.length}`;
+    if (btn) btn.textContent = tr("入库中 {done}/{total}", { done: done + fail, total: ok.length });
   }
-  if (btn) btn.textContent = "整张入库";
+  if (btn) btn.textContent = tr("整张入库");
   if (typeof loadIntakeQueue === "function") loadIntakeQueue();
-  const warnText = warn ? `，${warn} 首已入库但有警告：${firstWarn}` : "";
-  toast(`「${label}」入库完成：成功 ${done} 首${fail ? `，失败 ${fail} 首（${firstErr}）` : ""}${warnText}${skip ? `，跳过 ${skip} 首` : ""}`,
-        fail || warn ? "warn" : "ok");
+  const failPart = fail ? tr("，失败 {n} 首（{error}）", { n: fail, error: firstErr }) : "";
+  const warnPart = warn ? tr("，{n} 首已入库但有警告：{warning}", { n: warn, warning: firstWarn }) : "";
+  const skipPart = skip ? tr("，跳过 {n} 首", { n: skip }) : "";
+  toast(tr("「{label}」入库完成：成功 {done} 首{failPart}{warnPart}{skipPart}", {
+    label, done, failPart, warnPart, skipPart,
+  }), fail || warn ? "warn" : "ok");
   // 重新算一遍预览，避免分组头统计和行数对不上。
   previewOrganize();
 }
@@ -6705,25 +6852,29 @@ async function runOrganize() {
   const snap = orgFormSnapshot();
   const del = snap.delete_source;
   // 确认框里直接写本次真正生效的目录和模板，避免「以为按新配置搬，其实按旧的」。
-  const scope = `本次生效：待整理 ${snap.inbox || "（未填）"} → 音乐库 ${snap.root || "（未填）"}；模板 ${snap.template || "（默认）"}。\n\n`;
+  const scope = tr("本次生效：待整理 {inbox} → 音乐库 {root}；模板 {template}。\n\n", {
+    inbox: snap.inbox || tr("（未填）"),
+    root: snap.root || tr("（未填）"),
+    template: snap.template || tr("（默认）"),
+  });
   const ask = scope + (del
-    ? "将把「待整理」目录里的文件复制到音乐库，逐个校验可读后才删除源文件。\n\n每一条落位都会记进「最近入库」，可随时撤销。是否继续？"
-    : "将把「待整理」目录里的文件复制到音乐库，源文件保留。是否继续？");
+    ? tr("将把「待整理」目录里的文件复制到音乐库，逐个校验可读后才删除源文件。\n\n每一条落位都会记进「最近入库」，可随时撤销。是否继续？")
+    : tr("将把「待整理」目录里的文件复制到音乐库，源文件保留。是否继续？"));
   if (!window.confirm(ask)) return;
   if (body) body.innerHTML = "";
-  if (btn) { btn.disabled = true; btn.textContent = "提交中…"; }
+  if (btn) { btn.disabled = true; btn.textContent = tr("提交中…"); }
   try {
     const d = await api("/api/organize/run", {
       method: "POST",
       body: JSON.stringify({ delete_source: del, organize: snap }),
     });
     if (d && d.job) {
-      if (body) body.innerHTML = '<div class="hint">已开始整理，进度见底部任务条；完成后这里会给出统计。</div>';
+      if (body) body.innerHTML = `<div class="hint">${tr("已开始整理，进度见底部任务条；完成后这里会给出统计。")}</div>`;
       watchJob(d.job, false, (j) => {
         if (body) {
           body.innerHTML = j.status === "done"
             ? orgRunSummary(j)
-            : `<div class="hint" style="color:#a8720a">${esc(jobFailText(j, "整理"))}</div>`;
+            : `<div class="hint" style="color:#a8720a">${esc(jobFailText(j, tr("整理")))}</div>`;
         }
         // 文件已经被搬走（删源时源文件也不在了）。旧预览里的行不能再点，
         // 清掉缓存并重算一次，目录分组/数量才和磁盘一致。
@@ -6734,9 +6885,9 @@ async function runOrganize() {
       });
     }
   } catch (e) {
-    if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || "提交失败")}</div>`;
+    if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("提交失败"))}</div>`;
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "开始整理"; }
+    if (btn) { btn.disabled = false; btn.textContent = tr("开始整理"); }
   }
 }
 
@@ -6744,28 +6895,33 @@ function orgRunSummary(j) {
   const s = (j && j.summary) || {};
   const fail = (s.failed || 0) + (s.unknown || 0);
   const color = fail > 0 ? "color:#a8720a" : "";
-  return `<div class="hint" style="${color}">落位 ${s.placed || 0} 首，跳过 ${s.skipped || 0} 首，失败 ${s.failed || 0} 首，待确认 ${s.unknown || 0} 首。明细见「最近入库」。</div>`;
+  return `<div class="hint" style="${color}">${tr("落位 {placed} 首，跳过 {skipped} 首，失败 {failed} 首，待确认 {unknown} 首。明细见「最近入库」。", {
+    placed: s.placed || 0,
+    skipped: s.skipped || 0,
+    failed: s.failed || 0,
+    unknown: s.unknown || 0,
+  })}</div>`;
 }
 
 /* ---------------- 最近入库 ---------------- */
 async function ignoreIntake(id) {
-  if (!window.confirm("把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。")) return;
+  if (!window.confirm(tr("把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。"))) return;
   try {
     await api("/api/intake/forget", { method: "POST", body: JSON.stringify({ id }) });
     loadIntakeQueue();
   } catch (e) {
-    if (!intakeError(e, "忽略失败")) alert(e.message || "忽略失败");
+    if (!intakeError(e, tr("忽略失败"))) alert(e.message || tr("忽略失败"));
   }
 }
 
 async function revertIntake(id) {
-  if (!window.confirm("把这首歌从音乐库搬回原来的位置？新建的空目录会一起清掉。")) return;
+  if (!window.confirm(tr("把这首歌从音乐库搬回原来的位置？新建的空目录会一起清掉。"))) return;
   try {
     await api("/api/intake/revert", { method: "POST", body: JSON.stringify({ id }) });
     await refreshData();
     loadIntakeQueue();
   } catch (e) {
-    if (!intakeError(e, "撤销失败")) alert(e.message || "撤销失败");
+    if (!intakeError(e, tr("撤销失败"))) alert(e.message || tr("撤销失败"));
   }
 }
 
