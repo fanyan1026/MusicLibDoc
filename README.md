@@ -96,8 +96,8 @@ python3 tools/build_fpk.py --arch all --build
 发布新版本：
 
 ```bash
-git tag v2.3.17
-git push origin v2.3.17
+git tag v2.3.18
+git push origin v2.3.18
 ```
 
 GitHub Actions 会运行测试、构建 Linux amd64/arm64 与 Windows 二进制，并打包 FPK 上传到 Release。

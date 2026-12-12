@@ -184,7 +184,7 @@ func ToAnySlice(list []string) []interface{} {
 }
 
 // Version 是程序版本号的唯一来源；main / notify / httpapi 都以别名的形式引用。
-const Version = "2.3.17"
+const Version = "2.3.18"
 
 // LooksLikeImage 按文件头判断字节是否像 JPEG / PNG / GIF / WEBP。
 func LooksLikeImage(b []byte) bool {
