@@ -20,6 +20,8 @@ C:\Users\<你>\DoubaoWork\tools\go\bin\go.exe
 ```bash
 go test ./...
 go vet ./...
+python tools/check_docs.py
+python tools/check_hardcode.py
 go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 ```
 

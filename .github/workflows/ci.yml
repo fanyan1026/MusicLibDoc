@@ -58,6 +58,10 @@ jobs:
         # 这几处部署/排障文档最容易漏改，CI 直接拦住。
         run: python tools/check_docs.py
 
+      - name: Hardcode guard
+        # 新增裸 URL、系统绝对路径、监听端口或手写环境变量名时直接拦住。
+        run: python tools/check_hardcode.py
+
       - name: Vet
         run: go vet ./...
 

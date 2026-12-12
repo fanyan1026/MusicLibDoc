@@ -34,6 +34,9 @@ jobs:
       - name: Docs consistency
         run: python3 tools/check_docs.py
 
+      - name: Hardcode guard
+        run: python3 tools/check_hardcode.py
+
       - name: Build Linux amd64
         run: |
           mkdir -p build dist

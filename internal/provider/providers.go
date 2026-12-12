@@ -451,6 +451,10 @@ const (
 	QQAlbumInfoURL    = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg"
 	LRCLIBAPIBase     = "https://lrclib.net/api/"
 	MusicBrainzWSBase = "https://musicbrainz.org/ws/2"
+
+	// 项目自身地址，以及 GitHub Release 更新检查入口。
+	ProjectURL             = "https://github.com/fanyan1026/MusicLibDoc"
+	GitHubReleaseLatestURL = "https://api.github.com/repos/fanyan1026/MusicLibDoc/releases/latest"
 )
 
 func NeteaseHeaders() map[string]string {

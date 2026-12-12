@@ -437,7 +437,7 @@ var (
 	updateLastForce time.Time
 )
 
-const updateRepo = "https://api.github.com/repos/fanyan1026/MusicLibDoc/releases/latest"
+const updateRepo = provider.GitHubReleaseLatestURL
 
 // 设置页「网络连通性」检测的三个固定目标。
 const (
