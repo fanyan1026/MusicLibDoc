@@ -73,7 +73,7 @@ async function ensureAlbumTracks(id) {
   } catch (e) {
     // 不要写成空数组：Array.isArray 为真会让这张专辑永远显示 0 首、不再重试。
     al.tracks = undefined;
-    al.tracksError = e && e.message ? e.message : "读取曲目失败";
+    al.tracksError = e && e.message ? e.message : tr("读取曲目失败");
   }
   return al;
 }
@@ -105,7 +105,7 @@ function ensureTracks() {
     S.tracksVersion = (S.tracksVersion || 0) + 1;   // 目录树等按曲目版本做的缓存据此失效
     return S.tracks;
   }).catch(e => {
-    S.tracksError = (e && e.message) || "读取曲目失败";
+    S.tracksError = (e && e.message) || tr("读取曲目失败");
     throw e;
   }).finally(() => {
     _tracksPromise = null;
@@ -118,11 +118,11 @@ function ensureTracks() {
 function tracksPending(el, rerender) {
   if (S.tracksReady) return false;
   if (S.tracksError && !_tracksPromise) {
-    el.innerHTML = `<div class="empty" style="padding:40px 20px">读取曲目失败：${esc(S.tracksError)}<br><button class="btn small ghost" data-tracks-retry>重试</button></div>`;
+    el.innerHTML = `<div class="empty" style="padding:40px 20px">${tr("读取曲目失败：{why}", { why: esc(S.tracksError) })}<br><button class="btn small ghost" data-tracks-retry>${tr("重试")}</button></div>`;
     el.onclick = e => { if (e.target.closest("[data-tracks-retry]")) { S.tracksError = ""; rerender(); } };
     return true;
   }
-  el.innerHTML = `<div class="empty" style="padding:40px 20px">正在加载曲目数据…<br><span class="hint muted" style="font-size:12px">首屏只加载专辑清单，曲目明细按需加载</span></div>`;
+  el.innerHTML = `<div class="empty" style="padding:40px 20px">${tr("正在加载曲目数据…")}<br><span class="hint muted" style="font-size:12px">${tr("首屏只加载专辑清单，曲目明细按需加载")}</span></div>`;
   onTracksReady(rerender);
   ensureTracks().catch(() => {});
   return true;
@@ -139,22 +139,22 @@ async function loadTracks() {
 function renderStats() {
   const st = S.stats || {};
   const items = [
-    ["all", "曲目", st.tracks || 0],
-    ["missing", "缺少歌词", st.missing || 0],
-    ["bad", "严重问题", st.bad || 0],
-    ["warn", "警告提醒", (st.warn || 0) + (st.info || 0)],
-    ["ok", "正常", st.ok || 0],
+    ["all", tr("曲目"), st.tracks || 0],
+    ["missing", tr("缺少歌词"), st.missing || 0],
+    ["bad", tr("严重问题"), st.bad || 0],
+    ["warn", tr("警告提醒"), (st.warn || 0) + (st.info || 0)],
+    ["ok", tr("正常"), st.ok || 0],
   ];
   $("#stats").innerHTML = items.map(([k, label, v]) =>
     `<button type="button" class="stat clickable" data-stat="${k}">${label}<b>${v}</b></button>`).join("") +
-    (st.updated ? `<div class="stat">上次扫描<b>${new Date(st.updated * 1000).toLocaleString()}</b></div>` : "");
+    (st.updated ? `<div class="stat">${tr("上次扫描")}<b>${new Date(st.updated * 1000).toLocaleString()}</b></div>` : "");
 }
 
 /* 顶栏统计数字直达：列出该状态的全部曲目，可点进专辑。
    数据取 /api/tracks 的原始曲目（带 lrc_path / instrumental），口径与后端 computeStats 一致；
    之前用专辑视图里的精简字段，和顶部数字会对不上（缺歌词把纯音乐算进去、严重/警告为空）。
    2.0.13：类目统一在主页内显示列表，不再一部分弹窗、一部分直接切专辑列表。 */
-const STAT_LABEL = { all: "全部曲目", missing: "缺少歌词", bad: "严重问题", warn: "警告提醒", ok: "正常" };
+const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: tr("严重问题"), warn: tr("警告提醒"), ok: tr("正常") };
 
 function hasInfoIssue(t) {
   return (t.issues || []).some(i => i.level === "info");
@@ -220,18 +220,18 @@ function statRowHtml(t, al, opts) {
   // 没归入专辑的曲目名做成普通文本：以前是 data-open="" 的空链接，点了没反应像坏链接。
   // 目录模式下也一律不可点（跳到专辑要切浏览模式，容易把用户甩出当前视图）。
   const linkable = !(opts && opts.link === false) && !!(al && al.id);
-  const st = ({ bad: "严重问题", warn: "警告", ok: hasInfoIssue(t) ? "提醒" : "正常" })[t.status] || (t.status || "");
+  const st = ({ bad: tr("严重问题"), warn: tr("警告"), ok: hasInfoIssue(t) ? tr("提醒") : tr("正常") })[t.status] || (t.status || "");
   const iss = (t.issues || []).filter((i, idx, arr) => {
     const key = (i.label || i.code || "");
     return arr.findIndex(x => (x.label || x.code || "") === key) === idx;
   });
   return `<div class="stat-row">
-    <div class="sr-check"><input type="checkbox" data-tk="${esc(t.id)}" ${S.selTracks.has(t.id) ? "checked" : ""} aria-label="选择 ${esc(t.name)}"></div>
+    <div class="sr-check"><input type="checkbox" data-tk="${esc(t.id)}" ${S.selTracks.has(t.id) ? "checked" : ""} aria-label="${tr("选择 {name}", { name: esc(t.name) })}"></div>
     <div class="sr-main">
       ${linkable ? `<a href="javascript:void(0)" data-open="${esc(al.id)}" class="sr-name">${esc(t.name)}</a>`
         : `<span class="sr-name">${esc(t.name)}</span>`}
       <div class="sr-sub">${t.duration ? Number(t.duration).toFixed(0) + "s · " : ""}${esc(t.title || "")}</div>
-      <div class="sr-sub">${al ? esc(al.name) + " · " + esc(al.artist || "") : "未归入专辑"}${t.perfect ? ' · <span style="color:var(--lime)">已处理</span>' : ""}${t.instrumental ? " · 纯音乐" : ""}${t.lyric_review ? ` · <span style="color:var(--amber)" title="${esc(t.lyric_review)}">待确认</span>` : ""}</div>
+      <div class="sr-sub">${al ? esc(al.name) + " · " + esc(al.artist || "") : tr("未归入专辑")}${t.perfect ? ` · <span style="color:var(--lime)">${tr("已处理")}</span>` : ""}${t.instrumental ? tr(" · 纯音乐") : ""}${t.lyric_review ? ` · <span style="color:var(--amber)" title="${esc(t.lyric_review)}">${tr("待确认")}</span>` : ""}</div>
     </div>
     <div class="sr-mid">
       <span class="sr-status"><span class="status-dot ${esc(t.status)}"></span>${esc(st)}</span>
@@ -280,33 +280,33 @@ function renderTrackResults() {
   S.statPage = pg.page;
   const shown = rows.slice(pg.start, pg.end);
   const hint = kind === "missing"
-    ? "口径：没有 .lrc 且未标记纯音乐的曲目（纯音乐写占位歌词后不再算缺歌词）。勾选或全选后，用上方「下载歌词」按专辑进入匹配/预览。"
+    ? tr("口径：没有 .lrc 且未标记纯音乐的曲目（纯音乐写占位歌词后不再算缺歌词）。勾选或全选后，用上方「下载歌词」按专辑进入匹配/预览。")
     : kind === "bad"
-      ? "严重问题：编码乱码、无时间轴。勾选或全选后，用上方「修复所选（仅严重）」只处理这两类问题。"
+      ? tr("严重问题：编码乱码、无时间轴。勾选或全选后，用上方「修复所选（仅严重）」只处理这两类问题。")
       : kind === "warn"
-        ? "警告提醒：双语未整理、歌词没有抬头，以及不影响播放的低级别问题。上方只修警告类；「跳过并锁定」只改状态，不改歌词。"
+        ? tr("警告提醒：双语未整理、歌词没有抬头，以及不影响播放的低级别问题。上方只修警告类；「跳过并锁定」只改状态，不改歌词。")
         : kind === "ok"
-          ? "正常：当前没有检测到问题。每行主按钮是「试听核对」，其他操作收在「更多」里。"
-          : "勾选曲目后可批量修复、核对或标记；点曲目名跳到专辑，每行主按钮是当前最该做的下一步。";
+          ? tr("正常：当前没有检测到问题。每行主按钮是「试听核对」，其他操作收在「更多」里。")
+          : tr("勾选曲目后可批量修复、核对或标记；点曲目名跳到专辑，每行主按钮是当前最该做的下一步。");
   const artist = S.artistFilter ? (S.lib.artists || []).find(a => a.id === S.artistFilter) : null;
   const scope = artist ? `<div class="artist-scope">
-      <div><span class="hint">当前范围</span> <strong>${esc(artist.name)}</strong> <span class="hint">· ${rows.length} 首${esc(label)}</span></div>
-      <button class="btn small ghost" data-clear-artist>清除范围</button>
+      <div><span class="hint">${tr("当前范围")}</span> <strong>${esc(artist.name)}</strong> <span class="hint">· ${tr("{n} 首{label}", { n: rows.length, label: esc(label) })}</span></div>
+      <button class="btn small ghost" data-clear-artist>${tr("清除范围")}</button>
     </div>` : "";
   $("#mainView").innerHTML = `${scope}
     <div class="track-results">
       <div class="tr-head">
         <div class="tr-title">
-          <h2>${esc(label)} <span class="tr-count">${rows.length} 首</span></h2>
+          <h2>${esc(label)} <span class="tr-count">${tr("{n} 首", { n: rows.length })}</span></h2>
           <p class="hint muted">${hint}</p>
         </div>
         <div class="row-actions">
-          <button class="btn small ghost" data-back>返回专辑</button>
+          <button class="btn small ghost" data-back>${tr("返回专辑")}</button>
         </div>
       </div>
-      ${rows.length ? `<div class="stat-list" id="statList">${shown.map(r => statRowHtml(r.t, r.al)).join("")}</div>` : `<div class="empty">当前库里没有「${esc(label)}」的曲目</div>`}
+      ${rows.length ? `<div class="stat-list" id="statList">${shown.map(r => statRowHtml(r.t, r.al)).join("")}</div>` : `<div class="empty">${tr("当前库里没有「{label}」的曲目", { label: esc(label) })}</div>`}
     </div>`;
-  setPager(rows.length ? pagerHtml(pg.page, pg.pages, rows.length, "首", "spage") : "");
+  setPager(rows.length ? pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
@@ -362,8 +362,8 @@ function renderDirTracks() {
   // 目录模式未选目录：显示引导，保持曲目列表视图，绝不回落到专辑网格。
   if (!dir) {
     $("#mainView").innerHTML = `<div class="empty" style="padding:48px 20px">
-      <div style="font-size:16px;margin-bottom:8px">目录浏览模式</div>
-      <div style="font-size:12.5px;line-height:1.8">从左侧目录树点一个文件夹，这里就会列出该文件夹（含子目录）的所有曲目。<br>此模式按文件真实路径取歌，不受专辑匹配分组影响。</div>
+      <div style="font-size:16px;margin-bottom:8px">${tr("目录浏览模式")}</div>
+      <div style="font-size:12.5px;line-height:1.8">${tr("从左侧目录树点一个文件夹，这里就会列出该文件夹（含子目录）的所有曲目。")}<br>${tr("此模式按文件真实路径取歌，不受专辑匹配分组影响。")}</div>
     </div>`;
     setPager("");
     return;
@@ -383,20 +383,20 @@ function renderDirTracks() {
   const shown = rows.slice(pg.start, pg.end);
   const folderName = coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
   const countLabel = kwDir
-    ? `${rows.length} / ${allDirRows.length} 首`
-    : `${allDirRows.length} 首`;
+    ? tr("{show} / {total} 首", { show: rows.length, total: allDirRows.length })
+    : tr("{n} 首", { n: allDirRows.length });
   $("#mainView").innerHTML = `
     <div class="track-results">
       <div class="tr-head">
         <div class="tr-title">
           <h2>${esc(folderName)} <span class="tr-count">${countLabel}</span></h2>
-          <p class="hint muted">按文件夹真实路径取曲目（含子目录），不受专辑匹配分组影响。勾选曲目后可用右上角「快速修改标签」只改所选曲目。</p>
+          <p class="hint muted">${tr("按文件夹真实路径取曲目（含子目录），不受专辑匹配分组影响。勾选曲目后可用右上角「快速修改标签」只改所选曲目。")}</p>
         </div>
-        <div class="row-actions"><button class="btn small ghost" data-dir-back>返回目录树</button></div>
+        <div class="row-actions"><button class="btn small ghost" data-dir-back>${tr("返回目录树")}</button></div>
       </div>
-      ${rows.length ? `<div class="stat-list" id="statList">${shown.map(t => statRowHtml(t, albumOfTrack(t), { link: false })).join("")}</div>` : `<div class="empty">${kwDir ? "没有匹配的歌名 / 演唱者" : "这个目录下没有曲目"}</div>`}
+      ${rows.length ? `<div class="stat-list" id="statList">${shown.map(t => statRowHtml(t, albumOfTrack(t), { link: false })).join("")}</div>` : `<div class="empty">${kwDir ? tr("没有匹配的歌名 / 演唱者") : tr("这个目录下没有曲目")}</div>`}
     </div>`;
-  setPager(rows.length ? pagerHtml(pg.page, pg.pages, rows.length, "首", "spage") : "");
+  setPager(rows.length ? pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);

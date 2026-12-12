@@ -561,6 +561,97 @@ const I18N_TEXT = {
     "已开始识别。每个艺人约一秒，进度在右下角任务栏看。":
       "Recognition started; about one second per artist. Watch progress in the task bar at the bottom right.",
     "识别歌手地区": "Recognize artist regions",
+    "请先在右侧勾选要修改的曲目": "Select the tracks to edit on the right first",
+    "…还有 {n} 首": "…{n} more tracks",
+    "快速修改标签": "Quick tag edit",
+    "文件夹：{path}": "Folder: {path}",
+    "已勾选 {n} 首（只改这些，不改整个文件夹），其中 {writable} 首格式支持写标签{readonlyPart}。统一写入专辑名、专辑艺人、演唱者标签，并可选统一修改专辑封面；不改每首歌的标题与音轨号。":
+      "{n} tracks selected (only these, not the whole folder); {writable} are in writable formats{readonlyPart}. Album title, album artist and artist tags are written uniformly, and the album cover can optionally be changed for all; per-track titles and track numbers are untouched.",
+    "，{n} 首会被跳过": ", {n} will be skipped",
+    "查看将修改的曲目（{n} 首）": "Show tracks to be changed ({n})",
+    "专辑名（album）": "Album title (album)",
+    "专辑艺人（album artist）": "Album artist",
+    "留空则不改动这一项": "Leave blank to keep this field",
+    "演唱者（artist，逐首写入）": "Artist (written per track)",
+    "留空则不改动这一项；填写后统一写入所有勾选曲目":
+      "Leave blank to keep this field; when filled, written to all selected tracks",
+    "目录里的曲目若没有专辑艺人标签，下次扫描会按演唱者重新投票专辑归属；同时填写「专辑艺人」可锁定分组。":
+      "Tracks without an album artist tag will have album grouping re-voted from artist on the next scan; fill Album artist to lock the grouping.",
+    "专辑封面（可选）": "Album cover (optional)",
+    "未选择": "None selected",
+    "选择图片…": "Choose image…",
+    "清除": "Clear",
+    "留空则不动封面；选定后写入所有勾选曲目（jpg / png / webp，≤12MB）":
+      "Leave empty to keep the cover; once chosen it is written to all selected tracks (jpg / png / webp, ≤12MB)",
+    "文本留空且未选封面则不写入。写入采用 staging + 校验，失败不破坏原文件；完成后会记录人工锁定，避免自动刮削再覆盖。":
+      "Nothing is written if all text is blank and no cover is chosen. Writes use staging + verification and never damage the original on failure; a manual lock is recorded so auto-scraping does not overwrite it.",
+    "确认写入 {n} 首": "Write {n} tracks",
+    "只支持 jpg / png / webp 图片": "Only jpg / png / webp images are supported",
+    "图片太大（{mb}MB），上限 12MB": "Image too large ({mb}MB); limit is 12MB",
+    "读取图片失败": "Failed to read image",
+    "专辑名、专辑艺人、演唱者、封面至少填/选一个":
+      "Fill or choose at least one of album title, album artist, artist or cover",
+    "写入中…": "Writing…",
+    "预检：将写入 {n} 首（未写入）{failedPart}": "Dry run: would write {n} tracks (nothing written){failedPart}",
+    "，{n} 首会被跳过/失败": ", {n} will be skipped/fail",
+    "已写入 {n} 首{failedPart}": "Wrote {n} tracks{failedPart}",
+    "，{n} 首失败": ", {n} failed",
+    "部分曲目写入失败": "Some tracks failed to write",
+    "知道了": "Got it",
+    "写入失败：{error}": "Write failed: {error}",
+    "还没有曲目数据，点右上角「扫描音乐库」": "No track data yet; click Scan library at the top right",
+    "缺{n}": "{n} missing",
+    "单曲": "Singles",
+    "没有匹配的歌手 / 专辑": "No matching artists / albums",
+    "音乐库": "Music library",
+    "还没有目录数据": "No folder data yet",
+    "曲库 {total} 首，其中有路径信息 {withDir} 首": "{total} tracks in the library, {withDir} with path info",
+    "曲库 {n} 首": "{n} tracks in the library",
+    "没有匹配的目录": "No matching folders",
+    "已清空 {n} 首之前的勾选": "Cleared the previous selection of {n} tracks",
+    "读取曲目失败": "Failed to load tracks",
+    "重试": "Retry",
+    "正在加载曲目数据…": "Loading track data…",
+    "首屏只加载专辑清单，曲目明细按需加载":
+      "The first screen loads albums only; track details load on demand",
+    "缺少歌词": "Missing lyrics",
+    "严重问题": "Serious issues",
+    "警告提醒": "Warnings",
+    "上次扫描": "Last scan",
+    "全部曲目": "All tracks",
+    "提醒": "Notes",
+    "选择 {name}": "Select {name}",
+    "未归入专辑": "Not in an album",
+    "已处理": "Done",
+    " · 纯音乐": " · instrumental",
+    "待确认": "Pending confirmation",
+    "口径：没有 .lrc 且未标记纯音乐的曲目（纯音乐写占位歌词后不再算缺歌词）。勾选或全选后，用上方「下载歌词」按专辑进入匹配/预览。":
+      "Definition: tracks without an .lrc and not marked instrumental (instrumentals with placeholder lyrics are no longer missing lyrics). Select some or all, then use Download lyrics above to match/preview by album.",
+    "严重问题：编码乱码、无时间轴。勾选或全选后，用上方「修复所选（仅严重）」只处理这两类问题。":
+      "Serious issues: garbled encoding or missing timestamps. Select some or all, then use Fix selected (serious only) above to handle just these two.",
+    "警告提醒：双语未整理、歌词没有抬头，以及不影响播放的低级别问题。上方只修警告类；「跳过并锁定」只改状态，不改歌词。":
+      "Warnings: unorganized bilingual lyrics, missing lyric headers, and low-level issues that do not affect playback. The action above fixes warnings only; Skip and lock changes status only, not lyrics.",
+    "正常：当前没有检测到问题。每行主按钮是「试听核对」，其他操作收在「更多」里。":
+      "Normal: no issues detected. Each row's main button is Audition & verify; other actions are under More.",
+    "勾选曲目后可批量修复、核对或标记；点曲目名跳到专辑，每行主按钮是当前最该做的下一步。":
+      "Select tracks to batch fix, verify or flag; clicking a track name opens its album. Each row's main button is the next best step.",
+    "当前范围": "Current scope",
+    "{n} 首{label}": "{n} tracks{label}",
+    "清除范围": "Clear scope",
+    "返回专辑": "Back to albums",
+    "当前库里没有「{label}」的曲目": "No “{label}” tracks in the library",
+    "首": "tracks",
+    "目录浏览模式": "Folder browsing mode",
+    "从左侧目录树点一个文件夹，这里就会列出该文件夹（含子目录）的所有曲目。":
+      "Click a folder in the folder tree on the left to list all its tracks (including subfolders).",
+    "此模式按文件真实路径取歌，不受专辑匹配分组影响。":
+      "This mode uses real file paths and is not affected by album grouping.",
+    "{show} / {total} 首": "{show} / {total} tracks",
+    "返回目录树": "Back to folder tree",
+    "按文件夹真实路径取曲目（含子目录），不受专辑匹配分组影响。勾选曲目后可用右上角「快速修改标签」只改所选曲目。":
+      "Tracks are taken by real folder path (including subfolders), unaffected by album grouping. After selecting tracks, use Quick tag edit at the top right to change only the selected ones.",
+    "没有匹配的歌名 / 演唱者": "No matching titles / artists",
+    "这个目录下没有曲目": "No tracks in this folder",
   },
 };
 

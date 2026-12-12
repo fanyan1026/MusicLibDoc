@@ -1,8 +1,8 @@
 {
   "00-state.js": 5,
   "01-core.js": 16,
-  "02-library.js": 37,
-  "03-dir-tree.js": 27,
+  "02-library.js": 1,
+  "03-dir-tree.js": 0,
   "04-main-view.js": 137,
   "05-album-detail.js": 54,
   "06-actions.js": 107,

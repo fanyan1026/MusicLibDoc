@@ -19,46 +19,50 @@ function openDirTagsEditor(dir, trackIds) {
   const tracks = Array.isArray(trackIds) && trackIds.length
     ? trackIds.map(x => (typeof x === "string" ? S.tracks[x] : x)).filter(Boolean)
     : selectedTracksInDir(dir);
-  if (!tracks.length) return toast("请先在右侧勾选要修改的曲目", "err");
+  if (!tracks.length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
   const folderName = coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
   const writable = tracks.filter(t => t.tag_writable);
   const readonly = tracks.length - writable.length;
   const first = tracks[0] || {};
   const guessArtist = first.album_artist_tag || first.album_artist || first.artist || "";
   const preview = tracks.slice(0, 12).map(t => `<div class="cand-row" style="padding:3px 0">${esc(t.name || t.title || t.id)}</div>`).join("")
-    + (tracks.length > 12 ? `<div class="hint muted" style="padding:3px 0">…还有 ${tracks.length - 12} 首</div>` : "");
+    + (tracks.length > 12 ? `<div class="hint muted" style="padding:3px 0">${tr("…还有 {n} 首", { n: tracks.length - 12 })}</div>` : "");
   let coverData = ""; // 选中的封面 data URL；空 = 不动封面
-  showModal("快速修改标签", `文件夹：${coreNormPath(dir)}`, `
+  showModal(tr("快速修改标签"), tr("文件夹：{path}", { path: coreNormPath(dir) }), `
     <div class="hint" style="font-size:13px;line-height:1.7;margin-bottom:10px">
-      已勾选 <b>${tracks.length}</b> 首（只改这些，不改整个文件夹），其中 <b>${writable.length}</b> 首格式支持写标签${readonly ? `，<b>${readonly}</b> 首会被跳过` : ""}。统一写入 <b>专辑名</b>、<b>专辑艺人</b> 与 <b>演唱者</b> 标签，并可选统一修改 <b>专辑封面</b>；不改每首歌的标题与音轨号。
+      ${tr("已勾选 {n} 首（只改这些，不改整个文件夹），其中 {writable} 首格式支持写标签{readonlyPart}。统一写入专辑名、专辑艺人、演唱者标签，并可选统一修改专辑封面；不改每首歌的标题与音轨号。", {
+        n: `<b>${tracks.length}</b>`,
+        writable: `<b>${writable.length}</b>`,
+        readonlyPart: readonly ? tr("，{n} 首会被跳过", { n: `<b>${readonly}</b>` }) : "",
+      })}
     </div>
-    <details class="hint" style="font-size:12px;margin-bottom:10px"><summary>查看将修改的曲目（${tracks.length} 首）</summary><div style="max-height:160px;overflow:auto;margin-top:6px">${preview}</div></details>
-    <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">专辑名（album）</span>
+    <details class="hint" style="font-size:12px;margin-bottom:10px"><summary>${tr("查看将修改的曲目（{n} 首）", { n: tracks.length })}</summary><div style="max-height:160px;overflow:auto;margin-top:6px">${preview}</div></details>
+    <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">${tr("专辑名（album）")}</span>
       <input id="dteAlbum" type="text" maxlength="200" style="width:100%" value="${esc(folderName)}"></label>
-    <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">专辑艺人（album artist）</span>
-      <input id="dteArtist" type="text" maxlength="200" style="width:100%" value="${esc(guessArtist)}" placeholder="留空则不改动这一项"></label>
-    <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">演唱者（artist，逐首写入）</span>
-      <input id="dtePerformer" type="text" maxlength="200" style="width:100%" value="" placeholder="留空则不改动这一项；填写后统一写入所有勾选曲目">
-      <span class="hint muted" style="font-size:11px">目录里的曲目若没有专辑艺人标签，下次扫描会按演唱者重新投票专辑归属；同时填写「专辑艺人」可锁定分组。</span></label>
-    <div class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">专辑封面（可选）</span>
+    <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">${tr("专辑艺人（album artist）")}</span>
+      <input id="dteArtist" type="text" maxlength="200" style="width:100%" value="${esc(guessArtist)}" placeholder="${tr("留空则不改动这一项")}"></label>
+    <label class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">${tr("演唱者（artist，逐首写入）")}</span>
+      <input id="dtePerformer" type="text" maxlength="200" style="width:100%" value="" placeholder="${tr("留空则不改动这一项；填写后统一写入所有勾选曲目")}">
+      <span class="hint muted" style="font-size:11px">${tr("目录里的曲目若没有专辑艺人标签，下次扫描会按演唱者重新投票专辑归属；同时填写「专辑艺人」可锁定分组。")}</span></label>
+    <div class="vfield" style="display:block;margin-bottom:10px"><span class="vlabel">${tr("专辑封面（可选）")}</span>
       <div style="display:flex;align-items:center;gap:12px;margin-top:4px">
         <div id="dteCoverBox" style="width:72px;height:72px;border-radius:6px;border:1px solid var(--border,#d0d0d0);display:flex;align-items:center;justify-content:center;overflow:hidden;background:rgba(127,127,127,.08);flex:none">
-          <span id="dteCoverEmpty" class="hint muted" style="font-size:11px;text-align:center">未选择</span>
+          <span id="dteCoverEmpty" class="hint muted" style="font-size:11px;text-align:center">${tr("未选择")}</span>
           <img id="dteCoverImg" style="display:none;width:100%;height:100%;object-fit:cover">
         </div>
         <div style="display:flex;flex-direction:column;gap:6px">
           <div style="display:flex;gap:8px">
-            <button type="button" class="btn small ghost" id="dteCoverPick">选择图片…</button>
-            <button type="button" class="btn small ghost" id="dteCoverClear" style="display:none">清除</button>
+            <button type="button" class="btn small ghost" id="dteCoverPick">${tr("选择图片…")}</button>
+            <button type="button" class="btn small ghost" id="dteCoverClear" style="display:none">${tr("清除")}</button>
           </div>
-          <span class="hint muted" style="font-size:11px">留空则不动封面；选定后写入所有勾选曲目（jpg / png / webp，≤12MB）</span>
+          <span class="hint muted" style="font-size:11px">${tr("留空则不动封面；选定后写入所有勾选曲目（jpg / png / webp，≤12MB）")}</span>
           <input id="dteCoverFile" type="file" accept="image/jpeg,image/png,image/webp" style="display:none">
         </div>
       </div></div>
-    <div class="hint" style="font-size:12px;margin-top:10px">文本留空且未选封面则不写入。写入采用 staging + 校验，失败不破坏原文件；完成后会记录人工锁定，避免自动刮削再覆盖。</div>
+    <div class="hint" style="font-size:12px;margin-top:10px">${tr("文本留空且未选封面则不写入。写入采用 staging + 校验，失败不破坏原文件；完成后会记录人工锁定，避免自动刮削再覆盖。")}</div>
     <div class="cand-foot" style="margin-top:14px">
-      <button class="btn small ghost" data-dte="no">取消</button>
-      <button class="btn small primary" data-dte="yes"${writable.length ? "" : " disabled"}>确认写入 ${writable.length} 首</button>
+      <button class="btn small ghost" data-dte="no">${tr("取消")}</button>
+      <button class="btn small primary" data-dte="yes"${writable.length ? "" : " disabled"}>${tr("确认写入 {n} 首", { n: writable.length })}</button>
     </div>`);
   // 封面选择：本地读文件 → data URL 预览，不提前上传。
   const coverFile = $("#dteCoverFile");
@@ -77,11 +81,11 @@ function openDirTagsEditor(dir, trackIds) {
   coverFile.addEventListener("change", () => {
     const f = coverFile.files && coverFile.files[0];
     if (!f) return;
-    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return toast("只支持 jpg / png / webp 图片", "err");
-    if (f.size > DIR_TAGS_COVER_MAX) return toast(`图片太大（${(f.size / 1048576).toFixed(1)}MB），上限 12MB`, "err");
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return toast(tr("只支持 jpg / png / webp 图片"), "err");
+    if (f.size > DIR_TAGS_COVER_MAX) return toast(tr("图片太大（{mb}MB），上限 12MB", { mb: (f.size / 1048576).toFixed(1) }), "err");
     const rd = new FileReader();
     rd.onload = () => showCover(String(rd.result || ""));
-    rd.onerror = () => toast("读取图片失败", "err");
+    rd.onerror = () => toast(tr("读取图片失败"), "err");
     rd.readAsDataURL(f);
   });
   $$("#modalBody [data-dte]").forEach(b => b.addEventListener("click", async () => {
@@ -90,8 +94,8 @@ function openDirTagsEditor(dir, trackIds) {
     const albumName = ($("#dteAlbum") || {}).value.trim() || "";
     const albumArtist = ($("#dteArtist") || {}).value.trim() || "";
     const performer = ($("#dtePerformer") || {}).value.trim() || "";
-    if (!albumName && !albumArtist && !performer && !coverData) return toast("专辑名、专辑艺人、演唱者、封面至少填/选一个", "err");
-    const btn = b; btn.disabled = true; const old = btn.textContent; btn.textContent = "写入中…";
+    if (!albumName && !albumArtist && !performer && !coverData) return toast(tr("专辑名、专辑艺人、演唱者、封面至少填/选一个"), "err");
+    const btn = b; btn.disabled = true; const old = btn.textContent; btn.textContent = tr("写入中…");
     try {
       const payload = withDryRun({ dir, ids: tracks.map(t => t.id), album_name: albumName, album_artist: albumArtist, artist: performer });
       if (coverData) {
@@ -107,13 +111,19 @@ function openDirTagsEditor(dir, trackIds) {
       const failed = r.failed || [];
       // 预检模式后端没写盘，必须如实说「未写入」，不能沿用「已写入」文案。
       if (r.dry_run) {
-        toast(`预检：将写入 ${r.changed || 0} 首（未写入）` + (failed.length ? `，${failed.length} 首会被跳过/失败` : ""), failed.length ? "err" : "ok");
+        toast(tr("预检：将写入 {n} 首（未写入）{failedPart}", {
+          n: r.changed || 0,
+          failedPart: failed.length ? tr("，{n} 首会被跳过/失败", { n: failed.length }) : "",
+        }), failed.length ? "err" : "ok");
       } else {
-        toast(`已写入 ${r.changed || 0} 首` + (failed.length ? `，${failed.length} 首失败` : ""), failed.length ? "err" : "ok");
+        toast(tr("已写入 {n} 首{failedPart}", {
+          n: r.changed || 0,
+          failedPart: failed.length ? tr("，{n} 首失败", { n: failed.length }) : "",
+        }), failed.length ? "err" : "ok");
       }
-      if (failed.length) confirmDo("部分曲目写入失败", failed.map(x => `<div>${esc(x)}</div>`).join(""), "知道了", () => {});
+      if (failed.length) confirmDo(tr("部分曲目写入失败"), failed.map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
     } catch (e) {
-      toast("写入失败：" + e.message, "err");
+      toast(tr("写入失败：{error}", { error: e.message }), "err");
       btn.disabled = false; btn.textContent = old;
     }
   }));
@@ -130,7 +140,7 @@ function renderAlbumTree() {
   const tree = $("#tree");
   const artists = S.lib.artists || [];
   if (!artists.length) {
-    tree.innerHTML = '<div class="empty">还没有曲目数据，点右上角「扫描音乐库」</div>';
+    tree.innerHTML = `<div class="empty">${tr("还没有曲目数据，点右上角「扫描音乐库」")}</div>`;
     updateSelInfo();
     return;
   }
@@ -184,19 +194,19 @@ function renderAlbumTree() {
         <input type="checkbox" class="a-check" data-artist="${a.id}"
           ${selCount === allIds.length ? "checked" : ""} ${selCount && selCount < allIds.length ? "data-indet=1" : ""}>
         <span class="artist-name" title="${esc(a.name)}">${esc(a.name)}</span>
-        ${missCount ? `<span class="badge miss">缺${missCount}</span>` : ""}
+        ${missCount ? `<span class="badge miss">${tr("缺{n}", { n: missCount })}</span>` : ""}
         <span class="badge">${all.length}</span>
       </div>
       <div class="albums ${open ? "open" : ""}">
         ${albumRows}
         ${singles.length ? `<div class="single-group">
-          <div class="single-head"><span>单曲</span><span class="badge">${singles.length}</span></div>
+          <div class="single-head"><span>${tr("单曲")}</span><span class="badge">${singles.length}</span></div>
           ${singleRows}
         </div>` : ""}
       </div>
     </div>`;
   });
-  tree.innerHTML = shown ? html : '<div class="empty">没有匹配的歌手 / 专辑</div>';
+  tree.innerHTML = shown ? html : `<div class="empty">${tr("没有匹配的歌手 / 专辑")}</div>`;
   $$(".a-check", tree).forEach(cb => { if (cb.getAttribute("data-indet")) cb.indeterminate = true; });
   updateSelInfo();
   bindTree();
@@ -216,7 +226,7 @@ function buildDirTree() {
   const roots = rootList.filter(Boolean).map(d => String(d).replace(/[\\/]+$/, ""));
   const cacheKey = (S.tracksVersion || 0) + "|" + roots.map(r => coreNormPath(r)).join(" ; ");
   if (_dirTreeCache && _dirTreeCache.key === cacheKey) return _dirTreeCache.root;
-  const root = { name: "音乐库", path: "", children: {}, direct: [], count: 0, isRoot: true };
+  const root = { name: tr("音乐库"), path: "", children: {}, direct: [], count: 0, isRoot: true };
   const norm = p => coreNormPath(p);
   // 节点按 dirKey 归并；path 保留原样（显示文件夹名要用真实大小写）。
   const nodes = new Map();
@@ -325,7 +335,7 @@ function renderDirTree() {
   if (allNodes.length <= 1) {
     const total = Object.keys(S.tracks || {}).length;
     const withDir = Object.values(S.tracks || {}).filter(t => t.album_dir || t.path).length;
-    tree.innerHTML = `<div class="empty">还没有目录数据<br><span style="font-size:11px">曲库 ${total} 首，其中有路径信息 ${withDir} 首</span></div>`;
+    tree.innerHTML = `<div class="empty">${tr("还没有目录数据")}<br><span style="font-size:11px">${tr("曲库 {total} 首，其中有路径信息 {withDir} 首", { total, withDir })}</span></div>`;
     updateSelInfo();
     return;
   }
@@ -357,7 +367,7 @@ function renderDirTree() {
     const pad = n.isRoot ? 0 : depth;
     let html = `<div class="dir-node${selected ? " sel" : ""}" data-dir="${esc(n.path)}" style="padding-left:${8 + pad * 15}px">`
       + (children.length ? `<span class="caret dir-caret ${open ? "open" : ""}" data-dir-toggle="${esc(n.path)}">▶</span>` : '<span class="caret-dir-space"></span>')
-      + `<span class="dir-name" title="${esc(n.path)}">${esc(n.isRoot ? "音乐库" : n.name)}</span>`
+      + `<span class="dir-name" title="${esc(n.path)}">${esc(n.isRoot ? tr("音乐库") : n.name)}</span>`
       + (n.isRoot ? "" : `<span class="badge">${n.count}</span>`)
       + `</div>`;
     if (open && children.length) {
@@ -370,8 +380,8 @@ function renderDirTree() {
   // children 是「路径→节点」的对象 map，没有 .length；此前误用 .length 恒为 undefined，
   // 导致 !root.children.length 恒为 true——不搜索(kw 为空)时整棵树被替换成空提示，
   // 一搜索(kw 非空)才显示。这就是「扫描后目录不显示、搜一下才出来」的根本原因。
-  if (!Object.keys(root.children).length && !kw) html = `<div class="empty">还没有目录数据<br><span style="font-size:11px">曲库 ${Object.keys(S.tracks || {}).length} 首</span></div>`;
-  tree.innerHTML = html || '<div class="empty">没有匹配的目录</div>';
+  if (!Object.keys(root.children).length && !kw) html = `<div class="empty">${tr("还没有目录数据")}<br><span style="font-size:11px">${tr("曲库 {n} 首", { n: Object.keys(S.tracks || {}).length })}</span></div>`;
+  tree.innerHTML = html || `<div class="empty">${tr("没有匹配的目录")}</div>`;
   bindDirTree();
   updateSelInfo();
 }
@@ -396,7 +406,7 @@ function bindDirTree() {
       S.view = "dirtracks";
       // 切目录会清空勾选（不同目录的曲目混在一起批量写标签会写错文件夹），
       // 但必须明确告诉用户，否则从别的目录切回来发现勾选全没了，像是界面丢状态。
-      if (S.selTracks.size) toast(`已清空 ${S.selTracks.size} 首之前的勾选`, "ok");
+      if (S.selTracks.size) toast(tr("已清空 {n} 首之前的勾选", { n: S.selTracks.size }), "ok");
       S.selTracks.clear();
       renderMain();
       renderTree();
