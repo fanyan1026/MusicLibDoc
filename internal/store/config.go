@@ -1145,20 +1145,21 @@ func saveConfigLocked(cfg Obj) ([]string, error) {
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		// 以前忽略序列化错误会把 config.json 写成空内容，配置全丢。
-		return nil, err
+		return nil, core.NewDetailError("config_marshal_failed", err, core.Obj{"detail": err.Error()})
 	}
 	// 数据目录被外部清理/迁移后，保存配置不应因为父目录消失而失败；
 	// 这里补一次 MkdirAll，权限沿用数据目录的 0750。
 	if err := os.MkdirAll(filepath.Dir(configFile), 0o750); err != nil {
 		// 裸错误只会显示 "mkdir /vol2/...: permission denied"，用户不知道该给
 		// 哪个目录授权；这里统一包装成可执行的提示。
-		return nil, WrapDirWriteErrorDir(err, filepath.Dir(configFile))
+		werr := WrapDirWriteErrorDir(err, filepath.Dir(configFile))
+		return nil, core.NewDetailError("config_dir_create_failed", werr, core.Obj{"detail": werr.Error()})
 	}
 	// 目录写权限不再在保存配置时遍历全库探测（大库会把磁盘挨个叫醒）。
 	// 只对本次新增（含改动后变成的新路径）的目录做一次单点写检查。
 	prevCfg := cachedConfigOrLoad()
 	if err := AtomicWriteMode(configFile, string(b), 0o600); err != nil {
-		return nil, err
+		return nil, core.NewDetailError("config_write_failed", err, core.Obj{"detail": err.Error()})
 	}
 	// 写成功就把缓存作废，下一次 LoadConfig 直接读到新内容。
 	resetConfigCache()

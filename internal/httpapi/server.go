@@ -930,7 +930,7 @@ func Handler(assets fs.FS) http.Handler {
 				return
 			}
 			if err != nil {
-				WriteErrC(w, 500, "config_save_failed", "保存配置失败："+err.Error(), core.Obj{"detail": err.Error()})
+				WriteErrC(w, 500, "config_save_failed", "保存配置失败："+err.Error(), causeDetail(err))
 				return
 			}
 			// 设置码是一次性的：落盘成功后再删除，避免保存失败把主人锁在门外。
@@ -2457,7 +2457,7 @@ func Handler(assets fs.FS) http.Handler {
 	// 尚未 replace 的新封面会被当成无引用文件删掉，曲库提交后便指向 404。
 	mux.HandleFunc("/api/cover/gc", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能清理封面缓存")
+			WriteErrC(w, http.StatusForbidden, "cover_gc_viewer_denied", "只读访客不能清理封面缓存", nil)
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -2465,14 +2465,14 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		if !jobs.ScanJobBusy.CompareAndSwap(false, true) {
-			WriteErr(w, http.StatusConflict, "扫描、修复或整理任务进行中，请等任务结束后再清理封面缓存")
+			WriteErrC(w, http.StatusConflict, "cover_gc_busy", "扫描、修复或整理任务进行中，请等任务结束后再清理封面缓存", nil)
 			return
 		}
 		defer jobs.ScanJobBusy.Store(false)
 		// 曲库损坏时底层 GC 会直接返回 0（宁可不清也不能删空缓存）。必须在接口层
 		// 说清楚是「跳过」而不是「没有可清理的文件」，否则用户只会看到清 0 个。
 		if store.DBCorrupt() {
-			WriteErr(w, http.StatusConflict, "曲库文件损坏，已跳过清理：请先修复曲库或恢复备份，否则无法判断哪些封面仍被引用")
+			WriteErrC(w, http.StatusConflict, "cover_gc_db_corrupt", "曲库文件损坏，已跳过清理：请先修复曲库或恢复备份，否则无法判断哪些封面仍被引用", nil)
 			return
 		}
 		freed, removed, failed, statFailed := scan.CoverStoreGC(true)
