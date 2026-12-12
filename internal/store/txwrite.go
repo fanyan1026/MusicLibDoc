@@ -21,6 +21,34 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
+// 会派生事务状态后缀的明细码。门禁会读这两个声明，断言每个
+// base + suffix 组合都在 00-i18n.js 里有 @detail/<code> 英文模板。
+var txDetailBaseCodes = []string{
+	"lrc_readback_io",
+	"lrc_write_verify_failed",
+	"lrc_write_io",
+}
+
+const (
+	txDetailRestoredSuffix = "_restored"
+	txDetailDeletedSuffix  = "_deleted"
+)
+
+func txDerivedDetailCode(code string, restored, deleted bool) string {
+	for _, base := range txDetailBaseCodes {
+		if code != base {
+			continue
+		}
+		switch {
+		case deleted:
+			return code + txDetailDeletedSuffix
+		case restored:
+			return code + txDetailRestoredSuffix
+		}
+	}
+	return code
+}
+
 // withTxResult 把事务最终状态挂到 DetailError 的 params 上，同时保留内层
 // detail_code。外层 error 文案继续说明“已自动还原/已删除新建文件”，前端
 // 既能看到文件最终状态，也能按内层 code 本地化真正原因。
@@ -35,16 +63,7 @@ func withTxResult(err error, restored, deleted bool) error {
 	}
 	params["tx_restored"] = restored
 	params["tx_deleted"] = deleted
-	code := de.Code
-	switch code {
-	case "lrc_readback_io", "lrc_write_verify_failed", "lrc_write_io":
-		switch {
-		case deleted:
-			code += "_deleted"
-		case restored:
-			code += "_restored"
-		}
-	}
+	code := txDerivedDetailCode(de.Code, restored, deleted)
 	return core.NewDetailError(code, err, params)
 }
 

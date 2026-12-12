@@ -290,6 +290,72 @@ def decode_js_escapes(text):
     return "".join(out)
 
 
+_GO_SIMPLE_ESCAPES = {
+    "a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
+    "v": "\v", "\\": "\\", "'": "'", '"': '"',
+}
+
+
+def decode_go_escapes(text):
+    """解码 Go 字符串字面量里的 \\uXXXX / \\UXXXXXXXX / \\xXX / 八进制等。
+
+    Go 的 \\x 和八进制是字节转义，连续多字节要按 UTF-8 合成一个字符；
+    \\u / \\U 才是 Unicode 码点。
+    """
+    out = []
+    byte_buf = []
+
+    def flush_bytes():
+        if byte_buf:
+            out.append(bytes(byte_buf).decode("utf-8", "replace"))
+            byte_buf.clear()
+
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c != "\\" or i + 1 >= n:
+            flush_bytes()
+            out.append(c)
+            i += 1
+            continue
+        nxt = text[i + 1]
+        if nxt in ("u", "U"):
+            width = 4 if nxt == "u" else 8
+            hexs = text[i + 2:i + 2 + width]
+            if len(hexs) == width and all(ch in "0123456789abcdefABCDEF" for ch in hexs):
+                flush_bytes()
+                out.append(chr(int(hexs, 16)))
+                i += 2 + width
+                continue
+        elif nxt == "x":
+            hexs = text[i + 2:i + 4]
+            if len(hexs) == 2 and all(ch in "0123456789abcdefABCDEF" for ch in hexs):
+                byte_buf.append(int(hexs, 16))
+                i += 4
+                continue
+        elif nxt in "01234567":
+            octs = text[i + 1:i + 4]
+            if len(octs) == 3 and all(ch in "01234567" for ch in octs):
+                byte_buf.append(int(octs, 8))
+                i += 4
+                continue
+        elif nxt in _GO_SIMPLE_ESCAPES:
+            flush_bytes()
+            out.append(_GO_SIMPLE_ESCAPES[nxt])
+            i += 2
+            continue
+        elif nxt == "\n":
+            flush_bytes()
+            i += 2
+            continue
+        flush_bytes()
+        out.append(nxt)
+        i += 2
+    flush_bytes()
+    return "".join(out)
+
+
 def literal_has_chinese(content, is_template=False):
     text = template_static_text(content) if is_template else content
     return bool(re.search(r"[\u4e00-\u9fff]", decode_js_escapes(text)))
@@ -421,7 +487,7 @@ def go_err_missing():
             lm = re.search(r'"((?:[^"\\]|\\.)*)"\s*$', m.group(1))
             if not lm:
                 continue
-            msg = lm.group(1)
+            msg = decode_go_escapes(lm.group(1))
             if re.search(r"[\u4e00-\u9fff]", msg) and msg not in keys:
                 line = text.count("\n", 0, m.start()) + 1
                 missing.append(f"{path.name}:{line} {msg}")
@@ -487,6 +553,36 @@ def go_detail_code_missing():
     return missing
 
 
+def go_tx_derived_detail_code_missing():
+    """txwrite.go 动态派生的事务码也必须有 @detail/<code> 模板。
+
+    这里的 code 是 base + "_restored"/"_deleted" 拼出来的，普通
+    NewDetailError("...") 字面量扫描看不到。直接读 base 列表和后缀常量，
+    以后在 txDetailBaseCodes 里加码会自动被拦住。
+    """
+    src = ROOT / "internal" / "store" / "txwrite.go"
+    if not src.exists():
+        return []
+    text = src.read_text(encoding="utf-8")
+    base_block = re.search(
+        r"txDetailBaseCodes\s*=\s*\[\]string\{([\s\S]*?)\}", text)
+    if not base_block:
+        return ["internal/store/txwrite.go 找不到 txDetailBaseCodes"]
+    bases = re.findall(r'"([a-z][a-z0-9_]+)"', base_block.group(1))
+    suffixes = re.findall(
+        r'txDetail(?:Restored|Deleted)Suffix\s*=\s*"([^"]+)"', text)
+    if not suffixes:
+        return ["internal/store/txwrite.go 找不到 txDetail 状态后缀"]
+    keys = en_dict_keys()
+    missing = []
+    for base in bases:
+        for suffix in suffixes:
+            code = base + suffix
+            if "@detail/" + code not in keys:
+                missing.append(f"internal/store/txwrite.go @detail/{code}")
+    return missing
+
+
 def go_job_missing():
     """任务标题/阶段/固定消息/固定日志必须有英文条目。
 
@@ -503,7 +599,10 @@ def go_job_missing():
             for m in pat.finditer(text):
                 groups = m.groups()
                 for s in groups:
-                    if not s or not re.search(r"[\u4e00-\u9fff]", s):
+                    if not s:
+                        continue
+                    s = decode_go_escapes(s)
+                    if not re.search(r"[\u4e00-\u9fff]", s):
                         continue
                     if s not in keys:
                         line = text.count("\n", 0, m.start()) + 1
@@ -706,6 +805,15 @@ def main():
     missing = go_detail_code_missing()
     if missing:
         print("以下明细错误码缺少 @detail/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_tx_derived_detail_code_missing()
+    if missing:
+        print("以下事务派生的明细码缺少 @detail/<code> 英文模板：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

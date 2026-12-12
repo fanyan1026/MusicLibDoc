@@ -11,6 +11,23 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
+func TestTxDerivedDetailCodeCoversAllBases(t *testing.T) {
+	for _, base := range txDetailBaseCodes {
+		if got := txDerivedDetailCode(base, true, false); got != base+txDetailRestoredSuffix {
+			t.Fatalf("%s 还原状态应为 %s，得到 %s", base, base+txDetailRestoredSuffix, got)
+		}
+		if got := txDerivedDetailCode(base, false, true); got != base+txDetailDeletedSuffix {
+			t.Fatalf("%s 删除状态应为 %s，得到 %s", base, base+txDetailDeletedSuffix, got)
+		}
+		if got := txDerivedDetailCode(base, false, false); got != base {
+			t.Fatalf("%s 无状态不应改码，得到 %s", base, got)
+		}
+	}
+	if got := txDerivedDetailCode("other_code", true, false); got != "other_code" {
+		t.Fatalf("非事务码不应派生后缀，得到 %s", got)
+	}
+}
+
 func TestTxWriteSuccessLeavesNoStage(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "song.lrc")

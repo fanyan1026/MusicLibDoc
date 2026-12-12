@@ -463,6 +463,7 @@ const I18N_TEXT = {
     "@detail/lrc_readback_io_restored": "Could not read the lyrics file back after writing: {detail_reason_text}. The original file was restored automatically.",
     "@detail/lrc_readback_io_deleted": "Could not read the lyrics file back after writing: {detail_reason_text}. The partially written new file was deleted.",
     "@detail/lrc_write_io_restored": "File write failed: {detail}. The original file was restored automatically.",
+    "@detail/lrc_write_io_deleted": "File write failed: {detail}. The partially written new file was deleted.",
     "@detail/lrc_read_io": "Could not read the lyrics file: {detail}",
     "@detail/db_corrupt": "The library is in corrupt-protection mode and refused the write. Run a full scan to recover.",
     "@detail/db_tracks_invalid": "The library's track table has an invalid structure and refused the write.",
