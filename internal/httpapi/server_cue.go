@@ -309,7 +309,7 @@ func handleCueSplit(w http.ResponseWriter, r *http.Request) {
 	// 目录本身由 cue.Split 在真正开切时创建。
 	job := jobs.StartCueSplit(cuePath, audio, out, resume)
 	if job == nil {
-		WriteErr(w, 409, "已有分割任务、扫描或整理任务在进行，请等它结束")
+		WriteErrC(w, 409, "cue_busy", "已有分割任务、扫描或整理任务在进行，请等它结束", nil)
 		return
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "out_dir": out})
@@ -350,7 +350,7 @@ func handleCueTag(w http.ResponseWriter, r *http.Request) {
 	}
 	job := jobs.StartCueTag(cuePath)
 	if job == nil {
-		WriteErr(w, 409, "已有 CUE 任务、扫描或整理任务在进行，请等它结束")
+		WriteErrC(w, 409, "cue_busy", "已有 CUE 任务、扫描或整理任务在进行，请等它结束", nil)
 		return
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "tracks": len(sh.Tracks)})

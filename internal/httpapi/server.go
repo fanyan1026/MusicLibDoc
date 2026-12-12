@@ -1376,12 +1376,12 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		full, _ := body["full"].(bool)
 		if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil {
-			WriteErr(w, 409, "已有扫描任务在进行，等它完成后再扫")
+			WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 			return
 		}
 		j := jobs.StartScan(store.LoadDBShared(), full, "扫描曲库", core.Str(body["bi"]))
 		if j == nil {
-			WriteErr(w, 409, "已有扫描任务在进行，等它完成后再扫")
+			WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 			return
 		}
 		WriteJSON(w, 200, j.Snapshot())
@@ -1398,7 +1398,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		j := jobs.StartFix(body, title)
 		if j == nil {
-			WriteErr(w, 409, "已有修复任务在进行，等它完成后再试")
+			WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
 			return
 		}
 		WriteJSON(w, 200, j.Snapshot())
@@ -1415,7 +1415,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		j := jobs.StartDownload(body, title)
 		if j == nil {
-			WriteErr(w, 409, "已有下载任务在进行，请等待完成后再试")
+			WriteErrC(w, 409, "download_busy", "已有下载任务在进行，请等待完成后再试", nil)
 			return
 		}
 		WriteJSON(w, 200, j.Snapshot())
@@ -1484,11 +1484,11 @@ func Handler(assets fs.FS) http.Handler {
 		// 不应被自动刮削总开关挡住；是否自动处理仍由 RunAutoScrapeCycle 内部
 		// 的下载/修复选项决定。
 		if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil || jobs.Default.ActiveByKind("download") != nil {
-			WriteErr(w, 409, "已有扫描、自动或下载任务在运行")
+			WriteErrC(w, 409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
 			return
 		}
 		if !jobs.AutoScrapeBusy.CompareAndSwap(false, true) {
-			WriteErr(w, 409, "已有扫描、自动或下载任务在运行")
+			WriteErrC(w, 409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
 			return
 		}
 		go func() {

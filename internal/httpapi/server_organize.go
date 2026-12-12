@@ -192,7 +192,7 @@ func handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	}
 	job := jobs.StartOrganize(deleteSource, core.Str(body["title"]), override)
 	if job == nil {
-		WriteErr(w, 409, "已有扫描或全自动任务在进行，请等它结束后再整理")
+		WriteErrC(w, 409, "organize_busy", "已有扫描或全自动任务在进行，请等它结束后再整理", nil)
 		return
 	}
 	// 直接回一份任务快照：前端拿到就能开始跟随进度，不用再猜 id 去列表里找。
