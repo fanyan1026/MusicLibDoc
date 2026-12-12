@@ -2977,7 +2977,7 @@ func Handler(assets fs.FS) http.Handler {
 					}
 					norm, _, err := media.NormalizeCoverForEmbedding(b)
 					if err != nil {
-						fail(t, "cover_unrecognized", "封面无法识别 "+err.Error(), core.Obj{"detail": err.Error()})
+						fail(t, "cover_unrecognized", "封面无法识别 "+err.Error(), core.Obj{"detail": err.Error(), "detail_code": "cover_decode_failed"})
 						continue
 					}
 					cover = norm
@@ -3014,7 +3014,7 @@ func Handler(assets fs.FS) http.Handler {
 					if len(coverBytes) > 0 {
 						if werr := media.WriteCoverFileAtomic(coverPath, coverBytes); werr != nil {
 							// 缓存没写成功就不能把曲库指向不存在的文件，否则封面必然 404。
-							fail(t, "cover_cache_write_failed", "封面缓存写入失败 "+werr.Error(), core.Obj{"detail": werr.Error()})
+							fail(t, "cover_cache_write_failed", "封面缓存写入失败 "+werr.Error(), core.Obj{"detail": werr.Error(), "detail_code": "cover_cache_write_io"})
 							coverPath = ""
 						}
 					}
@@ -3226,16 +3226,17 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			b, err := base64.StdEncoding.DecodeString(raw)
 			if err != nil {
-				WriteErr(w, 400, "封面数据不是有效的 base64")
+				WriteErrC(w, 400, "cover_invalid_base64", "封面数据不是有效的 base64", nil)
 				return
 			}
 			if len(b) == 0 || len(b) > media.CoverEmbedMax {
-				WriteErr(w, 400, "封面为空或超过大小上限")
+				WriteErrC(w, 400, "cover_empty", "封面为空或超过大小上限", nil)
 				return
 			}
 			norm, _, err := media.NormalizeCoverForEmbedding(b)
 			if err != nil {
-				WriteErrC(w, 400, "cover_unrecognized", "封面无法识别 "+err.Error(), core.Obj{"detail": err.Error()})
+				err = core.NewDetailError("cover_decode_failed", err, core.Obj{"detail": err.Error()})
+				WriteErrC(w, 400, "cover_unrecognized", "封面无法识别 "+err.Error(), causeDetail(err))
 				return
 			}
 			cover = norm
@@ -3350,7 +3351,7 @@ func Handler(assets fs.FS) http.Handler {
 				if coverPath != "" {
 					if len(coverBytes) > 0 {
 						if werr := media.WriteCoverFileAtomic(coverPath, coverBytes); werr != nil {
-							fail(t, "cover_cache_write_failed", "封面缓存写入失败 "+werr.Error(), core.Obj{"detail": werr.Error()})
+							fail(t, "cover_cache_write_failed", "封面缓存写入失败 "+werr.Error(), core.Obj{"detail": werr.Error(), "detail_code": "cover_cache_write_io"})
 							coverPath = ""
 						}
 					}

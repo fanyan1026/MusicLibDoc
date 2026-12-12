@@ -308,16 +308,17 @@ func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 		}
 		b, err := base64.StdEncoding.DecodeString(raw)
 		if err != nil {
-			WriteErr(w, 400, "封面数据不是有效的 base64")
+			WriteErrC(w, 400, "cover_invalid_base64", "封面数据不是有效的 base64", nil)
 			return
 		}
 		if len(b) == 0 || len(b) > media.CoverEmbedMax {
-			WriteErr(w, 400, "封面为空或超过大小上限")
+			WriteErrC(w, 400, "cover_empty", "封面为空或超过大小上限", nil)
 			return
 		}
 		norm, _, err := media.NormalizeCoverForEmbedding(b)
 		if err != nil {
-			WriteErrC(w, 400, "cover_unrecognized", "封面无法识别："+err.Error(), core.Obj{"detail": err.Error()})
+			err = core.NewDetailError("cover_decode_failed", err, core.Obj{"detail": err.Error()})
+			WriteErrC(w, 400, "cover_unrecognized", "封面无法识别："+err.Error(), causeDetail(err))
 			return
 		}
 		cover = norm
