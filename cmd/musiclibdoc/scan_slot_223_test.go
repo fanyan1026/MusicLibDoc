@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 )
@@ -33,8 +34,22 @@ func TestCueJobsRefuseWhenScanSlotBusy(t *testing.T) {
 
 	// 失败路径必须把 cue 互斥让出来：槽位空出后应能正常启动。
 	jobs.ScanJobBusy.Store(false)
-	if j := jobs.StartCueTag("x.cue"); j == nil {
+	j := jobs.StartCueTag("x.cue")
+	if j == nil {
 		t.Fatal("槽位空出后 CUE 任务应能启动")
+	}
+	// 等这个真实任务收尾再结束用例：它在后台 goroutine 里释放 ScanJobBusy，
+	// 不等的话释放动作会落到下一个用例，把别人刚置上的槽位清掉（-race 下必现）。
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		switch j.GetStatus() {
+		case "done", "error", "cancelled":
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("CUE 任务未在 10 秒内收尾：status=%s", j.GetStatus())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
