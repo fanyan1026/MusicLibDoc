@@ -26,7 +26,7 @@ jobs:
         run: python3 tools/check_version.py --tag "${GITHUB_REF_NAME}"
 
       - name: Test
-        run: go test ./...
+        run: go test -count=1 ./...
 
       - name: Build Linux amd64
         run: |

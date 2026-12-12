@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
 permissions:
@@ -46,7 +46,7 @@ jobs:
         run: test -z "$(gofmt -l .)"
 
       - name: Test
-        run: go test ./...
+        run: go test -count=1 ./...
 
       - name: Version consistency
         # 不能直接写 python3：windows runner 上 python3 往往是应用商店的占位符
