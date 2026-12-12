@@ -7,7 +7,7 @@ function fmtTimeCS(sec) {
 
 function offsetLabel(ms) {
   const value = (Number(ms) || 0) / 1000;
-  return (value > 0 ? "+" : "") + value.toFixed(1) + " 秒";
+  return (value > 0 ? "+" : "") + tr("{n} 秒", { n: value.toFixed(1) });
 }
 
 /* ---------------- 任务面板 ---------------- */
@@ -33,13 +33,13 @@ function renderJobList(running, queued) {
     const pct = jobPct(j);
     const queuedThis = j.status === "queued";
     const noTotalRunning = j.status === "running" && !j.total;
-    const tag = queuedThis ? `排队 ${j.queue_pos || ""}` :
-      (j.status === "cancelling" ? "取消中" : (noTotalRunning ? "处理中" : `${pct}%`));
+    const tag = queuedThis ? tr("排队 {n}", { n: j.queue_pos || "" }) :
+      (j.status === "cancelling" ? tr("取消中") : (noTotalRunning ? tr("处理中") : `${pct}%`));
     return `<div class="job-row" data-id="${esc(j.id)}">
       <span class="jr-title">${queuedThis ? "" : '<span class="spin"></span>'}${esc(j.title)}</span>
-      <span class="jr-stage muted">${esc(queuedThis ? j.message || "排队中" : (j.stage || ""))}</span>
+      <span class="jr-stage muted">${esc(queuedThis ? j.message || tr("排队中") : (j.stage || ""))}</span>
       <span class="jr-count">${esc(tag)}</span>
-      <button class="mini danger jr-cancel" data-id="${esc(j.id)}">取消</button>
+      <button class="mini danger jr-cancel" data-id="${esc(j.id)}">${tr("取消")}</button>
     </div>`;
   }).join("");
   box.querySelectorAll(".jr-cancel").forEach(btn => {
@@ -47,7 +47,7 @@ function renderJobList(running, queued) {
       btn.disabled = true;
       try {
         const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
-        toast(r.message || "已请求取消", "ok");
+        toast(r.message || tr("已请求取消"), "ok");
       } catch (e) {
         toast(e.message, "err");
       } finally {
@@ -74,7 +74,7 @@ function setScanBusy(on, label) {
   const scan = $("#btnScan"), auto = $("#btnAuto");
   if (scan) {
     scan.disabled = !!on;
-    scan.textContent = on ? (label || "扫描中…") : "扫描音乐库";
+    scan.textContent = on ? (label || tr("扫描中…")) : tr("扫描音乐库");
   }
   if (auto) auto.disabled = !!on;
 }
@@ -92,7 +92,7 @@ function syncScanBusy() {
     SCAN_SLOT_KINDS.includes(w.kind));
   const scanning = local.some(w => w.kind === "scan" || w.kind === "auto" || w.kind === "watchscan");
   // 占槽位的也可能是下载/整理，此时显示「任务进行中」，不要谎称正在扫描。
-  setScanBusy(local.length > 0 || !!S.scanBusyRemote, scanning ? "扫描中…" : "任务进行中…");
+  setScanBusy(local.length > 0 || !!S.scanBusyRemote, scanning ? tr("扫描中…") : tr("任务进行中…"));
 }
 
 /* 跨客户端扫描槽位探测：本页面没有跟随任何任务时，1 秒轮询是停的，看不到别的
@@ -275,33 +275,33 @@ async function finishWatcher(w, j) {
   // 不再弹「已匹配 X 张」打断操作；只有失败才保留错误提示。
   const quietResolve = kind === "resolve" && (j.status === "done" || j.status === "cancelled");
   if (!w.silent && !quietResolve) {
-    let msg = { done: "任务完成", cancelled: "任务已取消" }[j.status] || "任务失败";
+    let msg = { done: tr("任务完成"), cancelled: tr("任务已取消") }[j.status] || tr("任务失败");
     // 自动匹配：显示成功/未命中数量，未命中保持未匹配（见后端注释）。
     if (kind === "resolve" && (j.status === "done" || j.status === "cancelled")) {
       const sum = j.summary || {};
       const ok = sum.matched || 0, bad = sum.failed || 0;
-      msg = `已匹配 ${ok} 张，${bad} 张未命中；未命中的保持未匹配，可手动选版本或按单曲补缺`;
-      if (j.status === "cancelled") msg = "已取消匹配（已匹配 " + ok + " 张已保存）：" + msg;
+      msg = tr("已匹配 {ok} 张，{bad} 张未命中；未命中的保持未匹配，可手动选版本或按单曲补缺", { ok, bad });
+      if (j.status === "cancelled") msg = tr("已取消匹配（已匹配 {ok} 张已保存）：{msg}", { ok, msg });
     }
     if (j.status === "error") {
       const lastErr = (j.logs || []).filter(l => l.level === "error" || l.l === "error").pop();
       if (lastErr) {
         const detail = lastErr.m || lastErr.message || lastErr.msg;
-        if (detail) msg += "：" + detail;
-      } else if (j.stage) msg += "：" + j.stage;
+        if (detail) msg += tr("：{detail}", { detail });
+      } else if (j.stage) msg += tr("：{detail}", { detail: j.stage });
     }
     toast(msg, j.status === "error" ? "err" : "ok");
   }
   // 查询类任务的完成回调：把 summary 交回调用方渲染弹窗（候选/版本/预览）。
   if (w.onDone) {
-    try { w.onDone(j); } catch (e) { console.error("任务完成回调失败", e); }
+    try { w.onDone(j); } catch (e) { console.error(tr("任务完成回调失败"), e); }
   }
 }
 
 // 连续 5 次拿不到进度：构造一个错误终态收尾，让查询 Promise 结束、扫描按钮恢复。
 function finishWatcherWithError(w) {
   if (w.done) return;
-  const message = "任务进度获取失败，任务可能仍在后台运行";
+  const message = tr("任务进度获取失败，任务可能仍在后台运行");
   const j = Object.assign({}, w.last || {}, {
     kind: w.kind,
     status: "error",
@@ -328,7 +328,7 @@ function finishWatcherWithError(w) {
   syncJobClose();
   toast(message, "warn");
   if (w.onDone) {
-    try { w.onDone(j); } catch (err) { console.error("任务失败回调失败", err); }
+    try { w.onDone(j); } catch (err) { console.error(tr("任务失败回调失败"), err); }
   }
 }
 
@@ -362,15 +362,15 @@ async function cancelJob() {
   if (!S.jobId) return;
   const btn = $("#jobCancel");
   btn.disabled = true;
-  btn.textContent = "取消中…";
+  btn.textContent = tr("取消中…");
   try {
     const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: S.jobId }) });
-    toast(r.message || "已请求取消", "ok");
+    toast(r.message || tr("已请求取消"), "ok");
   } catch (e) {
     toast(e.message, "err");
   } finally {
     btn.disabled = false;
-    btn.textContent = "取消任务";
+    btn.textContent = tr("取消任务");
   }
 }
 
@@ -381,11 +381,11 @@ function renderJob(j) {
   const pct = jobPct(j);
   const indeterminate = busy && !j.total;
   $("#jobTitle").innerHTML = `${busy || queued ? '<span class="spin"></span>' : ""}${esc(j.title)}`;
-  const stageMap = { done: "已完成", error: "失败", cancelled: "已取消", cancelling: "正在取消…", queued: "排队中" };
+  const stageMap = { done: tr("已完成"), error: tr("失败"), cancelled: tr("已取消"), cancelling: tr("正在取消…"), queued: tr("排队中") };
   $("#jobStage").textContent = stageMap[j.status] || j.stage || "";
   const elapsed = Number(j.elapsed) || 0;
   let count = j.total ? `${j.progress}/${j.total} · ${pct}% · ${elapsed}s` : `${elapsed}s`;
-  if (queued && j.queue_pos) count += ` · 前面还有 ${j.queue_pos - 1} 个任务`;
+  if (queued && j.queue_pos) count += tr(" · 前面还有 {n} 个任务", { n: j.queue_pos - 1 });
   $("#jobCount").textContent = count;
   $("#jobBar").classList.toggle("indeterminate", indeterminate);
   $("#jobBar").style.width = indeterminate ? "" : (queued ? 0 : pct) + "%";
@@ -399,44 +399,44 @@ function renderJob(j) {
   const finished = JOB_FINAL.includes(j.status);
   const bits = [];
   if (j.kind === "scan" || sum.reused != null) {
-    if (sum.reused != null) bits.push(`复用 ${sum.reused}`);
-    if (sum.checked != null) bits.push(`重检 ${sum.checked}`);
-    if (sum.added != null) bits.push(`新增 ${sum.added}`);
-    if (sum.removed) bits.push(`移除 ${sum.removed}`);
-    if (sum.instrumental) bits.push(`纯音乐 ${sum.instrumental}`);
-    if (sum.cover_failed) bits.push(`封面落盘失败 ${sum.cover_failed}`);
-    if (sum.skipped_count) bits.push(`目录读取失败 ${sum.skipped_count}`);
-    if (sum.full) bits.push("全量模式");
+    if (sum.reused != null) bits.push(tr("复用 {n}", { n: sum.reused }));
+    if (sum.checked != null) bits.push(tr("重检 {n}", { n: sum.checked }));
+    if (sum.added != null) bits.push(tr("新增 {n}", { n: sum.added }));
+    if (sum.removed) bits.push(tr("移除 {n}", { n: sum.removed }));
+    if (sum.instrumental) bits.push(tr("纯音乐 {n}", { n: sum.instrumental }));
+    if (sum.cover_failed) bits.push(tr("封面落盘失败 {n}", { n: sum.cover_failed }));
+    if (sum.skipped_count) bits.push(tr("目录读取失败 {n}", { n: sum.skipped_count }));
+    if (sum.full) bits.push(tr("全量模式"));
   }
   if (j.kind === "verify") {
     const thisRun = sum.this_run != null ? sum.this_run :
       ((sum.ok || 0) + (sum.warn || 0) + (sum.wrong || 0) + (sum.unknown || 0));
-    if (thisRun) bits.push(`本次比对 ${thisRun}`);
-    if (sum.ok) bits.push(`相似 ${sum.ok}`);
-    if (sum.warn) bits.push(`偏低 ${sum.warn}`);
-    if (sum.wrong) bits.push(`疑似错配 ${sum.wrong}`);
-    if (sum.unknown) bits.push(`未核对 ${sum.unknown}`);
+    if (thisRun) bits.push(tr("本次比对 {n}", { n: thisRun }));
+    if (sum.ok) bits.push(tr("相似 {n}", { n: sum.ok }));
+    if (sum.warn) bits.push(tr("偏低 {n}", { n: sum.warn }));
+    if (sum.wrong) bits.push(tr("疑似错配 {n}", { n: sum.wrong }));
+    if (sum.unknown) bits.push(tr("未核对 {n}", { n: sum.unknown }));
     // skipped 在 verify 里是「沿用上次」的数量（number），在其它任务里是明细数组。
     // 同一字段两种语义，渲染必须按类型分支；新任务请下发 skipped_count /
     // skipped_items，这里优先读新键，旧任务按类型兜底。
     const skippedCount = sum.skipped_count != null ? Number(sum.skipped_count) :
       (typeof sum.skipped === "number" ? sum.skipped : 0);
-    if (skippedCount > 0) bits.push(`沿用上次 ${skippedCount}`);
-    if (sum.count != null) bits.push(`共 ${sum.count} 条`);
-    if (sum.workers) bits.push(`${sum.workers} 线程`);
+    if (skippedCount > 0) bits.push(tr("沿用上次 {n}", { n: skippedCount }));
+    if (sum.count != null) bits.push(tr("共 {n} 条", { n: sum.count }));
+    if (sum.workers) bits.push(tr("{n} 线程", { n: sum.workers }));
   }
-  if (sum.doubt_count) bits.push(`时间轴存疑 ${sum.doubt_count}`);
-  if (sum.aligned) bits.push(`整张对齐 ${sum.aligned}`);
+  if (sum.doubt_count) bits.push(tr("时间轴存疑 {n}", { n: sum.doubt_count }));
+  if (sum.aligned) bits.push(tr("整张对齐 {n}", { n: sum.aligned }));
   // 扫描类任务用 warning 下发「未发现音频文件 / 旧记录已保留」这类必须让
   // 用户看到的信息；以前只写进日志，任务条显示「0 首」看不出异常。
   if (sum.warning) bits.push(String(sum.warning));
-  if (finished && sum.dry_run) bits.push("仅预检：没有写入任何文件（取消勾选「仅预检不写入」才会真正修改）");
+  if (finished && sum.dry_run) bits.push(tr("仅预检：没有写入任何文件（取消勾选「仅预检不写入」才会真正修改）"));
   const rows = [];
-  (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.label || a.action || "修复")}</td><td>${esc(a.name)}</td><td>${esc(a.detail || a.details || (a.source ? a.source + " · " + a.score + " 分" : ""))}</td></tr>`));
-  (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">失败</td><td>${esc(a.name || a.id)}</td><td>${esc(a.error || a.reason || "")}</td></tr>`));
+  (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.label || a.action || tr("修复"))}</td><td>${esc(a.name)}</td><td>${esc(a.detail || a.details || (a.source ? tr("{source} · {score} 分", { source: a.source, score: a.score }) : ""))}</td></tr>`));
+  (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">${tr("失败")}</td><td>${esc(a.name || a.id)}</td><td>${esc(a.error || a.reason || "")}</td></tr>`));
   const skippedRows = Array.isArray(sum.skipped_items) ? sum.skipped_items :
     (Array.isArray(sum.skipped) ? sum.skipped : []);
-  skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? "存疑" : "跳过"}</td><td>${esc(a.name || a.id)}</td><td>${esc(a.reason || a.detail || "")}</td></tr>`));
+  skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? tr("存疑") : tr("跳过")}</td><td>${esc(a.name || a.id)}</td><td>${esc(a.reason || a.detail || "")}</td></tr>`));
   const hasRows = rows.length > 0;
   const skippedDirs = (j.kind === "scan" || j.kind === "watchscan" || sum.reused != null) &&
     Array.isArray(sum.skipped_dirs) ? sum.skipped_dirs : [];
@@ -444,19 +444,22 @@ function renderJob(j) {
   // 完整目录清单放在折叠块里，不塞进表格逐行渲染；summary 只带前 200 条，
   // 被截断的部分只能从 /api/scan/skipped 下载（和目录体检的下载入口一致）。
   const skippedDirsLink = skippedDirsTotal > skippedDirs.length ?
-    ` <a href="${API_BASE}/api/scan/skipped?job_id=${encodeURIComponent(j.id)}" download>下载完整清单</a>` : "";
+    ` <a href="${API_BASE}/api/scan/skipped?job_id=${encodeURIComponent(j.id)}" download>${tr("下载完整清单")}</a>` : "";
+  const skippedDirsSuffix = skippedDirsTotal > skippedDirs.length
+    ? tr("，仅显示前 {n} 个", { n: skippedDirs.length })
+    : tr("，点击展开完整清单");
   const skippedDirsBlock = skippedDirs.length ?
-    `<details style="margin-top:8px"><summary>读取失败目录（共 ${skippedDirsTotal} 个${skippedDirsTotal > skippedDirs.length ? `，仅显示前 ${skippedDirs.length} 个` : "，点击展开完整清单"}）</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(skippedDirs.join("\n"))}</pre>${skippedDirsLink}</details>` : "";
+    `<details style="margin-top:8px"><summary>${tr("读取失败目录（共 {n} 个{suffix}）", { n: skippedDirsTotal, suffix: skippedDirsSuffix })}</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(skippedDirs.join("\n"))}</pre>${skippedDirsLink}</details>` : "";
   // 可疑空根：上次有曲目、本次整根 0 首。旧记录被保留，必须让用户知道
   // 「页面显示 0 首」不等于「曲库已被清空」。
   const emptyRoots = Array.isArray(sum.empty_roots) ? sum.empty_roots : [];
   const emptyRootsBlock = emptyRoots.length ?
-    `<details style="margin-top:8px"><summary style="color:var(--amber)">可疑空根（共 ${emptyRoots.length} 个，旧记录已保留）</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(emptyRoots.join("\n"))}</pre></details>` : "";
+    `<details style="margin-top:8px"><summary style="color:var(--amber)">${tr("可疑空根（共 {n} 个，旧记录已保留）", { n: emptyRoots.length })}</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(emptyRoots.join("\n"))}</pre></details>` : "";
   if (finished && (hasRows || bits.length || skippedDirsBlock || emptyRootsBlock)) {
     $("#jobResult").classList.remove("hidden");
     $("#jobResult").innerHTML =
       (bits.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">${bits.join(" · ")}</div>` : "") +
-      (hasRows ? `<table><thead><tr><th>动作</th><th>曲目</th><th>结果</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "") +
+      (hasRows ? `<table><thead><tr><th>${tr("动作")}</th><th>${tr("曲目")}</th><th>${tr("结果")}</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "") +
       skippedDirsBlock + emptyRootsBlock;
   } else {
     $("#jobResult").classList.add("hidden");
@@ -471,8 +474,8 @@ function renderJob(j) {
 
 function jobStatusText(j) {
   return {
-    queued: "排队中", running: "进行中", cancelling: "取消中",
-    done: "已完成", error: "失败", cancelled: "已取消"
+    queued: tr("排队中"), running: tr("进行中"), cancelling: tr("取消中"),
+    done: tr("已完成"), error: tr("失败"), cancelled: tr("已取消")
   }[j.status] || (j.status || "-");
 }
 
@@ -484,16 +487,16 @@ function renderJobDetail(j) {
   if (!j) return;
   const pct = jobPct(j);
   const countText = j.total ? `${j.progress || 0}/${j.total}（${pct}%）` : `${j.progress || 0}`;
-  const queuePos = j.status === "queued" && j.queue_pos ? `第 ${j.queue_pos} 位` : "-";
+  const queuePos = j.status === "queued" && j.queue_pos ? tr("第 {n} 位", { n: j.queue_pos }) : "-";
   const meta = [
-    ["任务", j.title || "-"],
-    ["状态", jobStatusText(j)],
-    ["阶段", j.stage || "-"],
-    ["进度", countText],
-    ["已用时间", (j.elapsed || 0) + " 秒"],
-    ["任务类型", j.kind || "-"],
-    ["排队位置", queuePos],
-    ["任务 ID", j.id || "-"],
+    [tr("任务"), j.title || "-"],
+    [tr("状态"), jobStatusText(j)],
+    [tr("阶段"), j.stage || "-"],
+    [tr("进度"), countText],
+    [tr("已用时间"), tr("{n} 秒", { n: j.elapsed || 0 })],
+    [tr("任务类型"), j.kind || "-"],
+    [tr("排队位置"), queuePos],
+    [tr("任务 ID"), j.id || "-"],
   ].map(([k, v]) => jobDetailCell(k, v)).join("");
   const result = $("#jobResult").innerHTML.trim();
   const queue = $("#jobList").innerHTML.trim();
@@ -503,43 +506,43 @@ function renderJobDetail(j) {
   const failedRows = Array.isArray(j.summary?.failed) ? j.summary.failed : [];
   const failedMap = j.summary?.failed_detail && typeof j.summary.failed_detail === "object" ? Object.keys(j.summary.failed_detail) : [];
   const retryCount = failedRows.length || failedMap.length;
-  $("#jobModalTitle").textContent = "任务详情";
+  $("#jobModalTitle").textContent = tr("任务详情");
   $("#jobModalSub").textContent = `${j.id || ""} · ${j.kind || ""}`;
   $("#jobModalBody").innerHTML = `
     <div class="job-detail-grid">${meta}</div>
-    ${j.message ? `<div class="job-detail-sec">当前消息</div><div class="hint">${esc(j.message)}</div>` : ""}
+    ${j.message ? `<div class="job-detail-sec">${tr("当前消息")}</div><div class="hint">${esc(j.message)}</div>` : ""}
     <div class="job-detail-sec" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-      <span>结果汇总${retryCount ? ` · ${retryCount} 项失败` : ""}</span>
-      ${retryCount ? `<button class="mini danger" id="jobRetryFailed">只重试失败项</button>` : ""}
+      <span>${tr("结果汇总")}${retryCount ? tr(" · {n} 项失败", { n: retryCount }) : ""}</span>
+      ${retryCount ? `<button class="mini danger" id="jobRetryFailed">${tr("只重试失败项")}</button>` : ""}
     </div>
-    <div class="job-result">${result || '<div class="job-detail-empty">暂无结果汇总</div>'}</div>
-    <div class="job-detail-sec">任务队列</div>
-    <div class="job-list">${queue || '<div class="job-detail-empty">当前没有其他排队任务</div>'}</div>
-    <div class="job-detail-sec">运行日志（${logCount} 条）</div>
-    <div class="job-log">${logs || '<div class="job-detail-empty">暂无日志</div>'}</div>
+    <div class="job-result">${result || `<div class="job-detail-empty">${tr("暂无结果汇总")}</div>`}</div>
+    <div class="job-detail-sec">${tr("任务队列")}</div>
+    <div class="job-list">${queue || `<div class="job-detail-empty">${tr("当前没有其他排队任务")}</div>`}</div>
+    <div class="job-detail-sec">${tr("运行日志（{n} 条）", { n: logCount })}</div>
+    <div class="job-log">${logs || `<div class="job-detail-empty">${tr("暂无日志")}</div>`}</div>
     <details class="job-json">
-      <summary>原始汇总数据</summary>
+      <summary>${tr("原始汇总数据")}</summary>
       <pre>${esc(summaryText)}</pre>
     </details>`;
   const retry = $("#jobRetryFailed");
   if (retry) retry.addEventListener("click", async () => {
     retry.disabled = true;
-    retry.textContent = "提交中…";
+    retry.textContent = tr("提交中…");
     try {
       const d = await api("/api/job/retry", { method: "POST", body: JSON.stringify({ id: j.id }) });
       // 后端可能只回 {ok, id, message}，不能直接当任务快照渲染（会立刻显示空标题/
       // 未知状态）。与 startJob 一样走「拿到 id 再 watchJob」：先给一个排队占位，
       // 真正的状态由轮询补齐。
-      if (!d || !d.id) throw new Error("后端没有返回任务 ID");
-      toast("已提交失败项重试", "ok");
+      if (!d || !d.id) throw new Error(tr("后端没有返回任务 ID"));
+      toast(tr("已提交失败项重试"), "ok");
       watchJob(Object.assign({
         status: "queued", kind: j.kind,
-        title: (j.title || "任务") + "（重试失败项）",
+        title: tr("{title}（重试失败项）", { title: j.title || tr("任务") }),
       }, d), false);
     } catch (e) {
-      toast("重试失败：" + e.message, "err");
+      toast(tr("重试失败：{msg}", { msg: e.message }), "err");
       retry.disabled = false;
-      retry.textContent = "只重试失败项";
+      retry.textContent = tr("只重试失败项");
     }
   });
 }

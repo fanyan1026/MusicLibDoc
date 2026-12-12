@@ -35,9 +35,50 @@ TR_RE = re.compile(
 )
 
 
+def strip_js_comments(src):
+    """去掉 // 与 /* */ 注释，保留字符串和模板字符串里的 //。"""
+    out = []
+    i = 0
+    quote = None
+    while i < len(src):
+        c = src[i]
+        nxt = src[i + 1] if i + 1 < len(src) else ""
+        if quote:
+            out.append(c)
+            if c == "\\" and i + 1 < len(src):
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in ('"', "'", "`"):
+            quote = c
+            out.append(c)
+            i += 1
+            continue
+        if c == "/" and nxt == "/":
+            while i < len(src) and src[i] != "\n":
+                i += 1
+            continue
+        if c == "/" and nxt == "*":
+            i += 2
+            while i + 1 < len(src) and not (src[i] == "*" and src[i + 1] == "/"):
+                if src[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def count_file(path):
-    text = path.read_text(encoding="utf-8")
-    text = TR_RE.sub("", text)
+    text = strip_js_comments(path.read_text(encoding="utf-8"))
+    # 用空字符串替换整个 tr("...") 前缀，避免留下引号把后面的代码误配成字符串。
+    text = TR_RE.sub('""', text)
     return len(STR_RE.findall(text))
 
 
