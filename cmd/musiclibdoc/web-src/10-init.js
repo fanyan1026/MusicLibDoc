@@ -280,6 +280,14 @@ function bindEvents() {
   $("#btnSettings").addEventListener("click", () => openDrawer("library"));
   const themeBtn = $("#btnTheme");
   if (themeBtn) themeBtn.addEventListener("click", () => openDrawer("appearance"));
+  const langSel = $("#cfgLang");
+  if (langSel) {
+    langSel.value = currentLang();
+    langSel.addEventListener("change", () => {
+      setLang(langSel.value);
+      location.reload();
+    });
+  }
   const sb = $("#btnSidebar");
   if (sb) sb.addEventListener("click", () => setSidebar(!document.body.classList.contains("side-open")));
   const sbc = $("#btnSidebarClose");

@@ -10,6 +10,7 @@
 import json
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 for _stream in (sys.stdout, sys.stderr):
@@ -20,8 +21,11 @@ for _stream in (sys.stdout, sys.stderr):
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "cmd" / "musiclibdoc" / "web-src"
+INDEX = ROOT / "cmd" / "musiclibdoc" / "web" / "index.html"
 BASELINE = ROOT / "tools" / "i18n_baseline.json"
 EXEMPT = {"00-i18n.js"}
+# 语言选择器用各语言的自称，不翻译，也不计入 HTML 裸文案。
+HTML_ALLOW = {"简体中文", "English"}
 
 STR_RE = re.compile(
     r'''"(?:\\.|[^"\\])*?[\u4e00-\u9fff]+(?:\\.|[^"\\])*"'''
@@ -225,12 +229,52 @@ def count_file(path):
     )
 
 
+class _HTMLText(HTMLParser):
+    """收集可见文本节点，跳过 script/style。"""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.skip = 0
+        self.text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self.skip += 1
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self.skip = max(0, self.skip - 1)
+
+    def handle_data(self, data):
+        if self.skip:
+            return
+        text = " ".join(data.split())
+        if text and re.search(r"[\u4e00-\u9fff]", text):
+            self.text.append(text)
+
+
+def en_dict_keys():
+    """00-i18n.js 的 en 表 key 集合，用来判断 HTML 文案是否有英文。"""
+    src = (SRC / "00-i18n.js").read_text(encoding="utf-8")
+    return set(re.findall(r'\n    "((?:[^"\\]|\\.)*)"\s*:', src))
+
+
+def count_html(path):
+    """静态 HTML 可见中文是否都有英文表 key；语言自称不计。"""
+    parser = _HTMLText()
+    parser.feed(path.read_text(encoding="utf-8"))
+    keys = en_dict_keys()
+    return sum(1 for text in parser.text if text not in HTML_ALLOW and text not in keys)
+
+
 def scan():
     counts = {}
     for path in sorted(SRC.glob("*.js")):
         if path.name in EXEMPT:
             continue
         counts[path.name] = count_file(path)
+    if INDEX.exists():
+        counts["index.html"] = count_html(INDEX)
     return counts
 
 
