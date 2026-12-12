@@ -35,7 +35,7 @@ PATH_RE = re.compile(r'(?:"|`)((?:/vol[0-9]+|/usr/|/var/|/home/|/opt/|/mnt/|[A-Z
 # 端口识别不靠“所有 4/5 位数字”，而是看它是否紧跟在 port/listen/addr/host
 # 语境里，或写成 URL/裸冒号端口的 :port；避免把年份、超时、字节数误报成端口。
 PORT_CONTEXT_RE = re.compile(r'(?i)(?:^|[^A-Za-z0-9])(?:[A-Za-z]*Port|port|listen|addr|host)\s*(?::=|:|=|is)?\s*(\d{2,5})\b')
-PORT_URL_RE = re.compile(r'(?i)(?:https?://[^"`\s]+|[\w.-]+):(\d{3,5})(?:["`/\s]|$)')
+PORT_URL_RE = re.compile(r'(?i)(?:https?://[^"`\s]+|(?=[\w.-]*[A-Za-z.])[\w.-]+):(\d{3,5})(?:["`/\s]|$)')
 # Go 最常见的监听写法是 Addr: ":8899"；冒号前没有主机段、关键字后也没有
 # 直接跟数字，必须按「引号 + :port + 引号/结尾」单独识别。
 PORT_BARE_RE = re.compile(r'(?i)(?:"|`|\'):(\d{3,5})(?:["`\'/\s]|$)')
