@@ -444,6 +444,97 @@ const I18N_TEXT = {
       "Move this track from the library back to its original location? Newly created empty folders will also be removed.",
     "忽略失败": "Ignore failed",
     "撤销失败": "Revert failed",
+    "未知错误": "Unknown error",
+    "加载更早失败：{why}": "Failed to load older items: {why}",
+    "读取失败：{why}": "Read failed: {why}",
+    "（单曲）": "(Single track)",
+    "待扫描": "Pending scan",
+    "有问题": "Has issues",
+    "有歌词": "Has lyrics",
+    "缺歌词": "No lyrics",
+    "已确认 · {tag}": "Confirmed · {tag}",
+    "读取失败，重新进入本页重试。": "Read failed; reopen this page to retry.",
+    "正在读取最近入库…": "Loading recently added…",
+    "还没有已确认的记录。点过「标记无误」的曲目会出现在这里，30 天内仍可取消确认或撤销。":
+      "No confirmed records yet. Tracks marked as verified appear here and can be unconfirmed or reverted within 30 days.",
+    "没有待确认的自动入库曲目。": "No auto-ingested tracks awaiting confirmation.",
+    "{n} 首": "{n} tracks",
+    "已加载 {loaded} / {total} 条": "Loaded {loaded} / {total}",
+    "加载更早": "Load older",
+    "加载中…": "Loading…",
+    "从左边选一条记录。": "Select a record on the left.",
+    "还没有已确认的记录。点过「标记无误」的曲目会出现在这里，仍可取消确认或撤销。":
+      "No confirmed records yet. Tracks marked as verified appear here and can still be unconfirmed or reverted.",
+    "目前没有待确认的自动入库曲目。自动整理或手动入库把文件放进库后，没确认过的会出现在这里。":
+      "No auto-ingested tracks awaiting confirmation. Files placed by auto-organize or manual ingest that have not been confirmed appear here.",
+    "随行文件：{files}（改路径时会一起走）": "Sidecar files: {files} (they move along when the path changes)",
+    "这张专辑共 {n} 首{state}：": "This album has {n} tracks {state}:",
+    "已确认": "confirmed",
+    "在队列里": "in the queue",
+    "整张取消确认": "Unconfirm album",
+    "整张标记无误": "Mark album verified",
+    "整张撤销": "Revert album",
+    "（未知）": "(unknown)",
+    " · 已有歌词": " · has lyrics",
+    " · 已确认": " · confirmed",
+    "当前路径（整条改，含文件名；必须在音乐库内，不会覆盖已有文件）":
+      "Current path (whole path incl. filename; must be inside the library; never overwrites existing files)",
+    "保存新路径": "Save new path",
+    "取消确认": "Unconfirm",
+    "标记无误": "Mark verified",
+    "撤销入库": "Revert ingest",
+    "忽略": "Ignore",
+    "路径不能为空": "Path cannot be empty",
+    "路径没有变化": "Path is unchanged",
+    "把这首歌从\n{src}\n移动到\n{dst}\n\n歌词会一起移动，库里已有同名文件时不会覆盖。确定？":
+      "Move this track from\n{src}\nto\n{dst}\n\nLyrics move with it; an existing file with the same name is not overwritten. OK?",
+    "移动中…": "Moving…",
+    "未移动：{why}": "Not moved: {why}",
+    "未知原因": "Unknown reason",
+    "已移动，正在重新扫描曲库更新索引": "Moved; rescanning the library to update the index",
+    "移动失败：{error}": "Move failed: {error}",
+    "扫描曲库": "Scan library",
+    "直接写进这个音频文件的标签；保存后会自动重新扫描曲库。想换位置请用「保存新路径」，改标签不会移动文件。":
+      "Writes tags directly into this audio file; a library rescan follows automatically. To change location use “Save new path”; editing tags never moves files.",
+    "留空或没改的字段不会写入": "Blank or unchanged fields are not written",
+    "，所以不会误清掉文件里原有的年份、音轨号。框里的值来自曲库索引，可能与文件里的旧标签有出入，确认后再保存。":
+      ", so existing year and track numbers are not cleared by accident. Values come from the library index and may differ from the file's tags; verify before saving.",
+    "没有改动，标签未写入": "Nothing changed; tags were not written",
+    "标签已保存，正在重新扫描曲库": "Tags saved; rescanning the library",
+    "取消这条确认？它会回到「待确认」列表，记录和文件都不动。":
+      "Unconfirm this item? It returns to the pending list; neither the record nor the file changes.",
+    "确认这条落位没问题？确认后会从待确认列表移到「已确认」，记录仍保留，随时可撤销或取消确认。":
+      "Confirm this placement? It moves from pending to confirmed; the record is kept and can be reverted or unconfirmed at any time.",
+    "已取消确认，记录回到待确认列表": "Unconfirmed; the record is back in the pending list",
+    "已标记，记录在「已确认」里，可随时撤销": "Marked; the record is in confirmed and can be reverted at any time",
+    "取消确认失败": "Unconfirm failed",
+    "标记失败": "Mark failed",
+    "只读到 {got} 首，应有 {want} 首，请刷新后重试": "Only {got} of {want} tracks were read; refresh and retry",
+    "无法读取完整专辑：{why}": "Could not read the full album: {why}",
+    "无法读取完整专辑": "Could not read the full album",
+    "取消「{album}」这 {n} 首的确认？它们会整张回到待确认列表，文件和记录都不动。":
+      "Unconfirm all {n} tracks of “{album}”? They return to the pending list; files and records are untouched.",
+    "确认「{album}」这 {n} 首落位都没问题？确认后会从待确认列表移到「已确认」，记录仍保留，随时可撤销或取消确认。":
+      "Confirm all {n} placements of “{album}”? They move from pending to confirmed; records are kept and can be reverted or unconfirmed anytime.",
+    "整张{action}完成：成功 {done} 首{failPart}": "Album {action} done: {done} succeeded{failPart}",
+    "把「{album}」这 {n} 首一起从音乐库搬回原来的位置？新建的空目录会一起清掉。":
+      "Move all {n} tracks of “{album}” back to their original locations? Newly created empty folders are removed too.",
+    "整张撤销完成：成功 {done} 首{failPart}": "Album revert done: {done} succeeded{failPart}",
+    "读取失败": "Read failed",
+    "自定义（见下方模板）": "Custom (see template below)",
+    "当前模板：{template}": "Current template: {template}",
+    "自定义模板：改下方输入框，用 / 分层，支持 {分类} {专辑艺人} {艺人} {年} {专辑} {碟盘} {曲号:02} {歌名}。":
+      "Custom template: edit the input below; use / for levels; supports {分类} {专辑艺人} {艺人} {年} {专辑} {碟盘} {曲号:02} {歌名}.",
+    "正在统计…": "Analyzing…",
+    "曲库里还没有足够路径可参考（至少要有「目录 + 文件」两层）。先扫描一次曲库，或手动选一个预设。":
+      "The library has too few paths to infer from (needs at least folder + file levels). Scan the library first or choose a preset manually.",
+    "已按曲库 {matched}/{total} 条路径（{pct}%）推断：{template}":
+      "Inferred from {matched}/{total} library paths ({pct}%): {template}",
+    "参考路径：": "Example paths:",
+    "已写入下方模板输入框，核对后再保存设置。要套用它，点「预览整理」看结果。":
+      "Written into the template input below; verify before saving. To apply it, click Preview organize.",
+    "推断失败": "Inference failed",
+    "按现有库推断": "Infer from library",
   },
 };
 
