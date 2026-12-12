@@ -71,7 +71,7 @@ async function openCandidates(trackId, opts) {
     },
       tr("已找到 {n} 个可下载候选，按综合分排序。歌名/标签不对？手动写个名字再搜一次（留空 = 用文件标签，回车即查）。", { n: list.length }));
     if (!list.length) {
-      $("#modalBody").innerHTML = bar + `<div class="empty">${tr("没有找到候选")}${d.errors && d.errors.length ? "<br><small>" + esc(d.errors.join("; ")) + "</small>" : ""}<br><small>${tr("如果这首本来就是纯音乐，直接在曲目行点「标纯音乐」即可。")}</small></div>`;
+      $("#modalBody").innerHTML = bar + `<div class="empty">${tr("没有找到候选")}${d.errors && d.errors.length ? "<br><small>" + esc(apiErrTexts(d, 10).join("; ")) + "</small>" : ""}<br><small>${tr("如果这首本来就是纯音乐，直接在曲目行点「标纯音乐」即可。")}</small></div>`;
       bindCandidateSearch(trackId, q2);
       return;
     }
@@ -91,7 +91,7 @@ async function openCandidates(trackId, opts) {
           <button class="btn small ghost" data-inst="${i}" title="${tr("这首歌没有真人声/平台只给了说明文字：标记纯音乐并写占位歌词，之后不再报缺歌词")}">${tr("这是纯音乐")}</button>
           <button class="btn small primary" data-use="${i}">${i === 0 ? tr("使用这份歌词") : tr("改用这份")}</button>
         </div>
-      </div>`).join("") + (d.errors && d.errors.length ? `<div class="hint">${tr("部分源不可用：{errors}", { errors: esc(d.errors.join("; ")) })}</div>` : "");
+      </div>`).join("") + (d.errors && d.errors.length ? `<div class="hint">${tr("部分源不可用：{errors}", { errors: esc(apiErrTexts(d, 10).join("; ")) })}</div>` : "");
 
     bindCandidateSearch(trackId, opts);
     $$("#modalBody [data-toggle]").forEach(btn => btn.addEventListener("click", () => {

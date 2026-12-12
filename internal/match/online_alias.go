@@ -112,6 +112,7 @@ func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 	sem := make(chan struct{}, 4)
 	finished, failed := 0, 0
 	errs := []string{}
+	errItems := []Obj{}
 	for _, a := range locals {
 		if ctx.Err() != nil {
 			break
@@ -132,6 +133,11 @@ func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 				failed++
 				if len(errs) < 20 && ctx.Err() == nil {
 					errs = append(errs, a.Name+"："+err.Error())
+					errItems = append(errItems, Obj{
+						"error_code":   "alias_lookup_failed",
+						"error_params": core.Obj{"name": a.Name, "detail": err.Error()},
+						"error":        a.Name + "：" + err.Error(),
+					})
 				}
 				mu.Unlock()
 				return
@@ -203,19 +209,33 @@ func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 	if failed > 0 {
 		note += fmt.Sprintf("；%d 次请求失败", failed)
 	}
-	if ctx.Err() != nil {
+	timedOut := ctx.Err() != nil
+	if timedOut {
 		note += "（达到 120 秒总时限，已提前结束；可分批再查）"
 	}
+	noteCode := "alias_lookup_note"
+	if failed > 0 {
+		noteCode = "alias_lookup_note_failed"
+	}
+	if timedOut {
+		noteCode = "alias_lookup_note_timeout"
+	}
 	return Obj{
-		"checked":   finished,
-		"requested": len(locals),
-		"matched":   len(results),
-		"failed":    failed,
-		"suggested": len(suggestions),
-		"truncated": truncated,
-		"timed_out": ctx.Err() != nil,
-		"errors":    errs,
-		"note":      note,
-		"groups":    suggestions,
+		"checked":     finished,
+		"requested":   len(locals),
+		"matched":     len(results),
+		"failed":      failed,
+		"suggested":   len(suggestions),
+		"truncated":   truncated,
+		"timed_out":   timedOut,
+		"errors":      errs,
+		"error_items": errItems,
+		"note":        note,
+		"note_code":   noteCode,
+		"note_params": core.Obj{
+			"finished": finished, "total": len(locals), "matched": len(results),
+			"suggested": len(suggestions), "failed": failed, "timed_out": timedOut,
+		},
+		"groups": suggestions,
 	}
 }

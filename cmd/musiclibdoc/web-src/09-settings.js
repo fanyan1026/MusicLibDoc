@@ -1171,9 +1171,10 @@ async function lookupArtistAliases() {
       box.value = (box.value.trim() ? box.value.trim() + "\n" : "") + add.join("\n");
     }
     const extra = d.truncated ? tr("；另有 {n} 位歌手未查询，可分批处理", { n: d.truncated }) : "";
-    const firstErr = (d.errors || [])[0];
+    const firstErr = apiErrTexts(d, 1)[0] || "";
     const errText = firstErr ? tr("；首个错误：{error}", { error: firstErr }) : "";
-    info.innerHTML = `<span class="${add.length ? "ok" : "muted"}">${esc(d.note || "")}${extra}${esc(errText)}。${add.length ? tr("已填入 {n} 条别名草稿，确认无误后点「保存设置」，再重新扫描音乐库。", { n: add.length }) : tr("没有新的可确定别名。")}</span>`;
+    const note = trApiItem({ error_code: d.note_code, error_params: d.note_params, error: d.note });
+    info.innerHTML = `<span class="${add.length ? "ok" : "muted"}">${esc(note)}${extra}${esc(errText)}。${add.length ? tr("已填入 {n} 条别名草稿，确认无误后点「保存设置」，再重新扫描音乐库。", { n: add.length }) : tr("没有新的可确定别名。")}</span>`;
   } catch (e) {
     info.innerHTML = `<span class="bad">${tr("查询失败：{error}", { error: esc(e.message) })}</span><br><button class="btn small ghost" id="aliasRetry">${tr("重试查询")}</button>`;
     const retry = $("#aliasRetry");

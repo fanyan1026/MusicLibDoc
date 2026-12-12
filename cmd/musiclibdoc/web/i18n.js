@@ -8,6 +8,11 @@ const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
 const I18N_TEXT = {
   "zh-CN": {},
   en: {
+    "@api/provider_unavailable": "Source {source} unavailable: {detail}",
+    "@api/alias_lookup_failed": "Artist alias lookup failed for {name}: {detail}",
+    "@api/alias_lookup_note": "Checked {finished}/{total} artists; matched {matched}, generated {suggested} alias suggestions.",
+    "@api/alias_lookup_note_failed": "Checked {finished}/{total} artists; matched {matched}, generated {suggested} alias suggestions; {failed} requests failed.",
+    "@api/alias_lookup_note_timeout": "Checked {finished}/{total} artists; matched {matched}, generated {suggested} alias suggestions; {failed} requests failed (120s limit reached, re-run in batches).",
     "@api/batch_tag_write_failed": "Failed to write tags for {name}: {detail}",
     "@api/cue_files_missing": "{count} FILE entries have no matching file: {files}",
     "@api/cue_audio_missing": "No full-track audio found in the same directory (FILE in cue: {file})",

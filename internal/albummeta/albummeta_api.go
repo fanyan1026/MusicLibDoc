@@ -124,8 +124,9 @@ func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
 		})
 	}
 	return Obj{
-		"candidates": out,
-		"errors":     errors,
+		"candidates":  out,
+		"errors":      errors,
+		"error_items": provider.DiagItems(cfg),
 		// 实际用于检索的歌名/歌手/专辑，回传给搜索框显示，避免框里仍旧是目录名。
 		"query": Obj{
 			"title":  core.Str(probe["title"]),

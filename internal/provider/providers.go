@@ -35,8 +35,9 @@ import (
 // searchDiag 收集本次检索中各平台的失败原因（与 1.8.38 search_all 的 errors 一致）。
 // 通过 cfg["_diag"] 传入，只在本轮请求内使用，不会落盘。
 type searchDiag struct {
-	mu   sync.Mutex
-	errs []string
+	mu    sync.Mutex
+	errs  []string
+	items []Obj
 }
 
 func diagErr(cfg Obj, src string, err error) {
@@ -54,7 +55,30 @@ func diagErr(cfg Obj, src string, err error) {
 	}
 	d.mu.Lock()
 	d.errs = append(d.errs, fmt.Sprintf("%s: %v", src, err))
+	d.items = append(d.items, Obj{
+		"error_code":   "provider_unavailable",
+		"error_params": core.Obj{"source": src, "detail": msg},
+		"error":        fmt.Sprintf("%s: %v", src, err),
+	})
 	d.mu.Unlock()
+}
+
+// DiagItems 返回带 error_code / error_params 的逐项诊断，供接口 error_items 使用。
+func DiagItems(cfg Obj) []Obj {
+	out := []Obj{}
+	if cfg == nil {
+		return out
+	}
+	d, ok := cfg["_diag"].(*searchDiag)
+	if !ok || d == nil {
+		return out
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, e := range d.items {
+		out = append(out, e)
+	}
+	return out
 }
 
 func DiagList(cfg Obj) []interface{} {
