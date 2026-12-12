@@ -66,6 +66,11 @@ jobs:
         # 新增中文界面文案必须走 tr()，不能继续散落在页面代码里。
         run: python tools/check_i18n.py
 
+      - name: Web bundle sync
+        # 改了 web-src 却忘了重建 web/app.js、web/i18n.js 时直接拦住；
+        # 否则 go build 仍然通过，只有出包前才会发现前端产物是旧的。
+        run: python tools/build_web.py --check
+
       - name: Vet
         run: go vet ./...
 
