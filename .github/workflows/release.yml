@@ -28,6 +28,12 @@ jobs:
       - name: Test
         run: go test -count=1 ./...
 
+      - name: Vet
+        run: go vet ./...
+
+      - name: Docs consistency
+        run: python3 tools/check_docs.py
+
       - name: Build Linux amd64
         run: |
           mkdir -p build dist
