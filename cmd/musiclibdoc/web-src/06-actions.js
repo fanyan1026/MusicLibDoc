@@ -219,12 +219,12 @@ async function quickFix(codes, ids, extra, trackIds) {
 
 async function batchFixTracks(codes, onlyIds) {
   const ids = onlyIds || selectedTrackIds();
-  if (!ids.length) return toast("先勾选或全选曲目", "err");
+  if (!ids.length) return toast(tr("先勾选或全选曲目"), "err");
   await quickFix(codes, [], { zh: S.zhMode }, ids);
 }
 
 async function batchFixAlbums(ids) {
-  if (!ids.length) return toast("请先勾选专辑", "err");
+  if (!ids.length) return toast(tr("请先勾选专辑"), "err");
   const albums = (S.lib.albums || []).filter(a => ids.includes(a.id));
   const tids = [];
   const failed = [];

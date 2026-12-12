@@ -2533,7 +2533,7 @@ async function loadRegions(force) {
     orgRegionsCache = d;
     renderRegions(d);
   } catch (e) {
-    body.innerHTML = `<span style="color:#b03030">${esc(e.message || "读取失败")}</span>`;
+    body.innerHTML = `<span style="color:#b03030">${esc(e.message || tr("读取失败"))}</span>`;
   }
 }
 

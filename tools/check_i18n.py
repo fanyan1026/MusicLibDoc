@@ -76,87 +76,109 @@ def strip_js_comments(src):
 
 
 def iter_js_strings(src):
-    """逐个产出 JS 字符串字面量：(起始行, 内容, 是否 tr() 的源文案)。
+    """逐个产出 JS 字符串字面量：(起始行, 内容, 是否 tr() 的源文案, 引号)。
 
-    直接扫描字符，不用正则配对引号，避免把非中文字符串的收尾引号
-    当成下一段字符串的开头，从而把中间代码误算成裸文案。
+    用帧栈扫描：代码 / 模板字符串 / 模板占位 ${...} 表达式。
+    模板里嵌套模板（如 `${cond ? `<b>${x}</b>` : ""}`）时，
+    内层反引号不会再把外层模板提前结束，避免整段代码被误当成一个字符串。
     """
     i = 0
-    quote = None
-    buf = []
     line = 1
-    start_line = 1
-    is_tr = False
+    frames = [{"kind": "code", "quote": None, "buf": [], "start": 1, "is_tr": False}]
+
+    def at_tr_prefix(pos):
+        return bool(re.search(r"\btr\s*\($", src[:pos]))
+
+    def bump(n):
+        nonlocal line
+        line += n
+
     while i < len(src):
+        f = frames[-1]
         c = src[i]
         nxt = src[i + 1] if i + 1 < len(src) else ""
-        if quote:
-            if c == "\\":
-                buf.append(src[i:i + 2])
-                if nxt == "\n":
-                    line += 1
-                i += 2
-                continue
-            if c == quote:
-                yield start_line, "".join(buf), is_tr, quote
-                quote = None
-                buf = []
+
+        if f["kind"] in ("code", "expr"):
+            if c in ('"', "'", "`"):
+                frames.append({
+                    "kind": "template" if c == "`" else "string",
+                    "quote": c, "buf": [], "start": line,
+                    "is_tr": at_tr_prefix(i), "depth": 1,
+                })
                 i += 1
                 continue
-            if c == "\n":
-                line += 1
-            buf.append(c)
-            i += 1
-            continue
-        if c in ('"', "'", "`"):
-            prefix = src[:i]
-            is_tr = bool(re.search(r"\btr\s*\($", prefix))
-            quote = c
-            start_line = line
-            buf = []
-            i += 1
-            continue
-        if c == "/" and nxt == "/":
-            while i < len(src) and src[i] != "\n":
-                i += 1
-            continue
-        if c == "/" and nxt == "*":
-            i += 2
-            while i + 1 < len(src) and not (src[i] == "*" and src[i + 1] == "/"):
-                if src[i] == "\n":
-                    line += 1
-                i += 1
-            i += 2
-            continue
-        if c == "/":
-            # 正则字面量里的引号不是字符串分隔符，必须跳过整个 /.../。
-            prev = ""
-            j = i - 1
-            while j >= 0 and src[j].isspace():
-                j -= 1
-            if j >= 0:
-                prev = src[j]
-            if prev == "" or prev in "([{:;,=!&|?+-*%<>~^":
-                i += 1
-                in_class = False
-                while i < len(src):
-                    ch = src[i]
-                    if ch == "\\":
-                        i += 2
-                        continue
-                    if ch == "[":
-                        in_class = True
-                    elif ch == "]":
-                        in_class = False
-                    elif ch == "/" and not in_class:
-                        i += 1
-                        break
-                    elif ch == "\n":
-                        break
+            if c == "/" and nxt == "/":
+                while i < len(src) and src[i] != "\n":
                     i += 1
                 continue
+            if c == "/" and nxt == "*":
+                i += 2
+                while i + 1 < len(src) and not (src[i] == "*" and src[i + 1] == "/"):
+                    if src[i] == "\n":
+                        bump(1)
+                    i += 1
+                i += 2
+                continue
+            if c == "/":
+                prev = ""
+                j = i - 1
+                while j >= 0 and src[j].isspace():
+                    j -= 1
+                if j >= 0:
+                    prev = src[j]
+                if prev == "" or prev in "([{:;,=!&|?+-*%<>~^":
+                    i += 1
+                    in_class = False
+                    while i < len(src):
+                        ch = src[i]
+                        if ch == "\\":
+                            i += 2
+                            continue
+                        if ch == "[":
+                            in_class = True
+                        elif ch == "]":
+                            in_class = False
+                        elif ch == "/" and not in_class:
+                            i += 1
+                            break
+                        elif ch == "\n":
+                            break
+                        i += 1
+                    continue
+            if f["kind"] == "expr":
+                if c == "{":
+                    f["depth"] += 1
+                elif c == "}":
+                    f["depth"] -= 1
+                    if f["depth"] == 0:
+                        frames.pop()
+                        i += 1
+                        continue
+            if c == "\n":
+                bump(1)
+            i += 1
+            continue
+
+        # 字符串 / 模板字符串内部
+        if c == "\\":
+            f["buf"].append(src[i:i + 2])
+            if nxt == "\n":
+                bump(1)
+            i += 2
+            continue
+        if f["kind"] == "template" and c == "$" and nxt == "{":
+            frames.append({"kind": "expr", "quote": None, "buf": [], "start": line,
+                           "is_tr": False, "depth": 1})
+            i += 2
+            continue
+        if c == f["quote"]:
+            yield f["start"], "".join(f["buf"]), f["is_tr"], f["quote"]
+            frames.pop()
+            i += 1
+            continue
         if c == "\n":
-            line += 1
+            bump(1)
+        f["buf"].append(c)
         i += 1
 
 

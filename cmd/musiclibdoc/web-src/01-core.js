@@ -7,7 +7,7 @@ const STAT_PAGE_SIZE = 30;
 
 /* ---------------- 液态玻璃外观：自动 / 跟随系统 / 浅色 / 深色 ---------------- */
 const THEME_KEY = "ld_theme";
-const THEME_CHOICES = { auto: "自动", system: "跟随系统", light: "浅色", dark: "深色" };
+const THEME_CHOICES = { auto: tr("自动"), system: tr("跟随系统"), light: tr("浅色"), dark: tr("深色") };
 let themeTimer = null;
 
 function markEmbedded() {
@@ -130,16 +130,16 @@ async function api(path, opts) {
   try {
     res = await fetch(url, Object.assign({ headers }, opts || {}));
   } catch (e) {
-    throw new Error("连不上服务：" + url + "\n当前页面：" + location.href + "\n" +
-      "常见原因：①端口没放行/没映射；②协议不对（页面是 https 而服务是 http，或反过来）；" +
-      "③经过反向代理时没转发子路径；④域名没解析到这台 NAS / 主机。\n原始错误：" + e.message);
+    throw new Error(tr("连不上服务：{url}\n当前页面：{page}\n常见原因：①端口没放行/没映射；②协议不对（页面是 https 而服务是 http，或反过来）；③经过反向代理时没转发子路径；④域名没解析到这台 NAS / 主机。\n原始错误：{error}", {
+      url: url, page: location.href, error: e.message,
+    }));
   }
   let data = {};
-  try { data = await res.json(); } catch (e) { data = { error: "响应解析失败（HTTP " + res.status + "）" }; }
+  try { data = await res.json(); } catch (e) { data = { error: tr("响应解析失败（HTTP {status}）", { status: res.status }) }; }
   if (res.status === 401) {
     // 会话过期 / 改了密码：直接回登录页（前缀与 API_BASE 一致，反代下也能命中）
     location.replace((API_BASE || "") + "/login.html");
-    throw new Error(data.error || "未登录");
+    throw new Error(data.error || tr("未登录"));
   }
   if (!res.ok || data.error) {
     const err = new Error(data.error || ("HTTP " + res.status));
@@ -164,7 +164,7 @@ function mediaUrl(url) {
 let NOTICE = { msg: "", kind: "ok", time: "" };
 function openNotice(msg, kind, time) {
   NOTICE = { msg: String(msg == null ? "" : msg), kind: kind || "ok", time: time || new Date().toLocaleString() };
-  const title = tr(kind === "err" ? "错误详情" : kind === "warn" ? "警告详情" : "提示详情");
+  const title = tr(kind === "err" ? tr("错误详情") : kind === "warn" ? tr("警告详情") : tr("提示详情"));
   $("#noticeTitle").textContent = title;
   $("#noticeTime").textContent = NOTICE.time;
   $("#noticeText").textContent = NOTICE.msg;
@@ -179,7 +179,7 @@ function toast(msg, kind) {
   if (!box) return;
   const item = document.createElement("div");
   item.className = "toast" + (kind === "err" ? " err" : kind === "warn" ? " warn" : "");
-  const label = tr(kind === "err" ? "错误" : kind === "warn" ? "警告" : "提示");
+  const label = tr(kind === "err" ? tr("错误") : kind === "warn" ? tr("警告") : tr("提示"));
   const when = new Date().toLocaleTimeString();
   const long = String(msg || "").length > 52;
   item.innerHTML = `<div class="toast-head"><span>${label}</span><span class="t">${when}</span></div>` +

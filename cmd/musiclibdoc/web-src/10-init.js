@@ -1,11 +1,11 @@
 
 async function saveConfig() {
   if (S.configLoadFailed) {
-    toast("设置没有加载成功，已阻止保存以免覆盖现有配置，请关闭后重试", "err");
+    toast(tr("设置没有加载成功，已阻止保存以免覆盖现有配置，请关闭后重试"), "err");
     return;
   }
   const btn = $("#cfgSave");
-  if (btn) { btn.disabled = true; btn.textContent = "保存中…"; }
+  if (btn) { btn.disabled = true; btn.textContent = tr("保存中…"); }
   try {
   // 统一兜底取值：浏览器缓存了旧 HTML、或某个控件被条件隐藏时，
   // $("#x").value 会抛 TypeError 让整次保存失败（organize 段一直这么写，这里补齐）。
@@ -23,7 +23,7 @@ async function saveConfig() {
   const accDirty = (accUser && accUser.value.trim() !== savedUser)
     || (accPwd && accPwd.value) || (accCur && accCur.value);
   if (accDirty) {
-    toast("账号或密码有改动：请点上方「保存登录信息」单独保存；底部「保存设置」不会修改登录信息", "err");
+    toast(tr("账号或密码有改动：请点上方「保存登录信息」单独保存；底部「保存设置」不会修改登录信息"), "err");
     return;
   }
   const newNetCookie = val("cfgCookieNetease").trim();
@@ -102,7 +102,7 @@ async function saveConfig() {
     saveResp = await api("/api/config", { method: "POST", body: JSON.stringify(body) });
   } catch (e) {
     // 提交阶段失败：配置一定没写进去，可以让用户改完重试。
-    toast("保存失败：" + (e.message || "请检查填写内容"), "err");
+    toast(tr("保存失败：{error}", { error: e.message || tr("请检查填写内容") }), "err");
     return;
   }
   // 非致命告警：配置已保存，但新增的音乐目录当前不可写（server 端 warnings）。
@@ -116,52 +116,58 @@ async function saveConfig() {
   const qqBox = $("#cfgCookieQq"); if (qqBox) qqBox.value = "";
   renderCookieSaved();
   const savedCookies = [];
-  if (newNetCookie) savedCookies.push("网易云");
-  if (newQqCookie) savedCookies.push("QQ 音乐");
+  if (newNetCookie) savedCookies.push(tr("网易云"));
+  if (newQqCookie) savedCookies.push(tr("QQ 音乐"));
   closeDrawer();
   // 音乐目录/排除目录变了，后端正在后台重探：抽屉已关，给一句提示，
   // 用户重新打开设置就能看到新目录的自检结果。
   const dirsChanged = JSON.stringify(sortedDirs(body.music_dirs)) !== prevMusicDirs
     || JSON.stringify(sortedDirs(body.exclude_dirs)) !== prevExcludeDirs;
   const baseMsg = savedCookies.length
-    ? `${savedCookies.join("、")} Cookie 已保存并生效（出于安全不回显明文，输入框保持空白）`
-    : "设置已保存";
+    ? tr("{names} Cookie 已保存并生效（出于安全不回显明文，输入框保持空白）", { names: savedCookies.join(", ") })
+    : tr("设置已保存");
   // 目录体检不再自动触发；配置变更后旧结果已作废，提示用户手动体检。
-  const dirMsg = dirsChanged ? "；音乐目录/排除目录已变化，旧体检结果已作废，需要时在设置页点「全库体检」" : "";
+  const dirMsg = dirsChanged ? tr("；音乐目录/排除目录已变化，旧体检结果已作废，需要时在设置页点「全库体检」") : "";
   const warnMsg = saveWarns.length
-    ? "；目录权限检查未通过：" + saveWarns[0] + (saveWarns.length > 1 ? `（另有 ${saveWarns.length - 1} 个目录）` : "")
+    ? tr("；目录权限检查未通过：{first}{more}", {
+        first: saveWarns[0],
+        more: saveWarns.length > 1 ? tr("（另有 {n} 个目录）", { n: saveWarns.length - 1 }) : "",
+      })
     : "";
   toast(baseMsg + dirMsg + warnMsg
-    + (readbackErr ? "；注意：设置已写入，但回读失败，请刷新页面确认" : ""),
+    + (readbackErr ? tr("；注意：设置已写入，但回读失败，请刷新页面确认") : ""),
   (readbackErr || saveWarns.length) ? "warn" : "ok");
   } catch (e) {
-    toast("保存失败：" + (e.message || "请检查填写内容"), "err");
+    toast(tr("保存失败：{error}", { error: e.message || tr("请检查填写内容") }), "err");
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "保存设置"; }
+    if (btn) { btn.disabled = false; btn.textContent = tr("保存设置"); }
   }
 }
 
 /* ---------------- 全自动弹窗 ---------------- */
 function openAutoModal() {
   if (!(S.config.music_dirs || []).length) {
-    toast("请先在「目录设置」里添加音乐库路径", "err");
+    toast(tr("请先在「目录设置」里添加音乐库路径"), "err");
     return openDrawer();
   }
   const scope = S.selAlbums.size;
-  showModal("全自动整理", "全库走完整流程：扫描 → 专辑匹配 → 纯音乐 → 下载/补轴 → 本地修复 → 简繁/中英/抬头", `
+  showModal(tr("全自动整理"), tr("全库走完整流程：扫描 → 专辑匹配 → 纯音乐 → 下载/补轴 → 本地修复 → 简繁/中英/抬头"), `
     <div class="checks">
-      <label><input type="checkbox" id="autoDry"> 仅预检，不写入任何文件</label>
-      <label><input type="checkbox" id="autoLocal" checked> 本地修复：乱码、时间轴、文件名、重复行，并统一简繁/中英/抬头</label>
-      <label><input type="checkbox" id="autoDl" checked> 匹配缺失歌词 / 已有歌词但无时间轴（智能择优源）</label>
-      <label><input type="checkbox" id="autoAlbum" checked> 先自动匹配平台专辑；失败后按单曲逐首补</label>
-      <label><input type="checkbox" id="autoInst" checked> 纯音乐自动写占位歌词</label>
-      <label><input type="checkbox" id="autoMeta" checked> 自动补齐歌词抬头（ti / ar / al）</label>
-      <label><input type="checkbox" id="autoTag"> 同时刮削音频标签 / 封面（会改写音频文件并嵌入封面）</label>
-      <label><input type="checkbox" id="autoScope" ${scope ? "" : "disabled"} ${scope ? "checked" : ""}> 仅处理已选 ${scope || 0} 张专辑（不勾选则整个音乐库）</label>
+      <label><input type="checkbox" id="autoDry"> ${tr("仅预检，不写入任何文件")}</label>
+      <label><input type="checkbox" id="autoLocal" checked> ${tr("本地修复：乱码、时间轴、文件名、重复行，并统一简繁/中英/抬头")}</label>
+      <label><input type="checkbox" id="autoDl" checked> ${tr("匹配缺失歌词 / 已有歌词但无时间轴（智能择优源）")}</label>
+      <label><input type="checkbox" id="autoAlbum" checked> ${tr("先自动匹配平台专辑；失败后按单曲逐首补")}</label>
+      <label><input type="checkbox" id="autoInst" checked> ${tr("纯音乐自动写占位歌词")}</label>
+      <label><input type="checkbox" id="autoMeta" checked> ${tr("自动补齐歌词抬头（ti / ar / al）")}</label>
+      <label><input type="checkbox" id="autoTag"> ${tr("同时刮削音频标签 / 封面（会改写音频文件并嵌入封面）")}</label>
+      <label><input type="checkbox" id="autoScope" ${scope ? "" : "disabled"} ${scope ? "checked" : ""}> ${tr("仅处理已选 {n} 张专辑（不勾选则整个音乐库）", { n: scope || 0 })}</label>
     </div>
-    <div class="hint">简繁：${esc({off:"不转换",t2s:"繁转简",s2t:"简转繁"}[S.zhMode] || S.zhMode)}；中英：${esc({inter:"交错",merge:"合并",std:"标准"}[S.bi] || S.bi)}。真正写入前会在原目录留底并做写后校验，校验不过自动还原；勾选「仅预检」则只报告计划，不改任何文件。</div>
-    <div class="cand-foot"><button class="btn small ghost" id="autoCancel">取消</button>
-      <button class="btn primary" id="autoStart">开始整理</button></div>`);
+    <div class="hint">${tr("简繁：{zh}；中英：{bi}。真正写入前会在原目录留底并做写后校验，校验不过自动还原；勾选「仅预检」则只报告计划，不改任何文件。", {
+      zh: esc({off: tr("不转换"), t2s: tr("繁转简"), s2t: tr("简转繁")}[S.zhMode] || S.zhMode),
+      bi: esc({inter: tr("交错"), merge: tr("合并"), std: tr("标准")}[S.bi] || S.bi),
+    })}</div>
+    <div class="cand-foot"><button class="btn small ghost" id="autoCancel">${tr("取消")}</button>
+      <button class="btn primary" id="autoStart">${tr("开始整理")}</button></div>`);
   $("#autoCancel").addEventListener("click", hideModal);
   $("#autoStart").addEventListener("click", async () => {
     const body = {
@@ -178,7 +184,7 @@ function openAutoModal() {
     };
     if ($("#autoScope").checked && S.selAlbums.size) body.album_ids = Array.from(S.selAlbums);
     hideModal();
-    await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), "启动全自动");
+    await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
   });
 }
 
@@ -197,38 +203,38 @@ function bindMenuActions() {
         case "sel_all": selectCurrentList(true); break;
         case "sel_none": selectCurrentList(false); break;
         case "dir_edittags":
-          if (!S.dirFilter) return toast("请先在左侧选一个目录", "err");
-          if (!selectedTracksInDir(S.dirFilter).length) return toast("请先在右侧勾选要修改的曲目", "err");
+          if (!S.dirFilter) return toast(tr("请先在左侧选一个目录"), "err");
+          if (!selectedTracksInDir(S.dirFilter).length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
           openDirTagsEditor(S.dirFilter); break;
         case "album_verify":
-          if (!aids.length) return toast("先勾选专辑", "err");
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
           await verifyContent(aids); break;
         case "album_plan":
-          if (!aids.length) return toast("先勾选专辑", "err");
-          await autoProcessAlbums(aids, `整理所选（${aids.length} 张）`); break;
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
+          await autoProcessAlbums(aids, tr("整理所选（{n} 张）", { n: aids.length })); break;
         case "album_auto":
-          if (!aids.length) return toast("先勾选专辑", "err");
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
           await autoProcessAlbums(aids); break;
         case "album_match":
-          if (!aids.length) return toast("先勾选专辑", "err");
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
           matchAlbums(aids); break;
         case "album_autoresolve": {
           const list = aids.length ? aids : viewAlbums().map(a => a.id);
-          if (!list.length) return toast("当前没有可自动匹配的专辑", "err");
+          if (!list.length) return toast(tr("当前没有可自动匹配的专辑"), "err");
           await resolveAlbums(list, true);
           break;
         }
         case "album_download":
-          if (!aids.length) return toast("先勾选专辑", "err");
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
           await downloadAlbums(aids); break;
         case "album_resolve":
-          if (!aids.length) return toast("先勾选专辑", "err");
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
           resolveAlbums(aids, true); break;
         case "album_tag":
-          if (!aids.length) return toast("先勾选专辑", "err");
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
           await scrapeAlbumTags(aids); break;
         case "album_redownload":
-          if (!aids.length) return toast("先勾选专辑", "err");
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
           await downloadAlbums(aids, true); break;
         case "album_mark":
           await markAlbums(aids, "perfect", true); break;
@@ -237,7 +243,7 @@ function bindMenuActions() {
         case "track_download":
           await downloadTracks(tids); break;
         case "track_tag":
-          if (!tids.length) return toast("先勾选曲目", "err");
+          if (!tids.length) return toast(tr("先勾选曲目"), "err");
           await scrapeTrackTags(tids); break;
         case "track_quick_severe":
           await batchFixSelected("high"); break;
@@ -245,8 +251,8 @@ function bindMenuActions() {
           await batchFixSelected("warn"); break;
         case "track_mark":
         case "track_perfect":
-          if (!tids.length) return toast("先勾选曲目", "err");
-          confirmDo("跳过并锁定", `将把选中的 ${tids.length} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。`, "确认锁定", () => flagTracks(tids, "perfect", true));
+          if (!tids.length) return toast(tr("先勾选曲目"), "err");
+          confirmDo(tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => flagTracks(tids, "perfect", true));
           break;
         case "track_inst":
           await flagTracks(tids, "instrumental", true); break;
@@ -260,7 +266,7 @@ function bindMenuActions() {
           await verifyContent([], tids); break;
       }
     } catch (err) {
-      toast("操作失败：" + err.message, "err");
+      toast(tr("操作失败：{error}", { error: err.message }), "err");
     }
   });
 }
@@ -419,11 +425,11 @@ function bindEvents() {
       const dst = input ? input.value.trim() : "";
       const res = row ? row.querySelector(".org-res") : null;
       if (!dst) {
-        if (res) { res.style.color = "#c0392b"; res.textContent = "目标路径不能为空"; }
+        if (res) { res.style.color = "#c0392b"; res.textContent = tr("目标路径不能为空"); }
         return;
       }
       const overwrite = btn.getAttribute("data-orgov") === "1";
-      if (overwrite && !window.confirm("库里已有同名文件，入库会把它替换掉（旧文件删除，不能恢复）。确定覆盖？")) return;
+      if (overwrite && !window.confirm(tr("库里已有同名文件，入库会把它替换掉（旧文件删除，不能恢复）。确定覆盖？"))) return;
       organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
     });
   }
@@ -443,9 +449,9 @@ function bindEvents() {
     const password = $("#cfgPwd").value;
     const curInput = $("#cfgPwdCur");
     const current_password = curInput ? curInput.value : "";
-    if (!current_password) return toast("请先填写当前密码", "err");
-    if (password && password.length < 8) return toast("新密码至少 8 位", "err");
-    if (!password && !username) return toast("没有要修改的内容", "err");
+    if (!current_password) return toast(tr("请先填写当前密码"), "err");
+    if (password && password.length < 8) return toast(tr("新密码至少 8 位"), "err");
+    if (!password && !username) return toast(tr("没有要修改的内容"), "err");
     try {
       const r = await api("/api/password", {
         method: "POST", body: JSON.stringify({ username, password, current_password })
@@ -453,14 +459,14 @@ function bindEvents() {
       $("#cfgPwd").value = "";
       if (curInput) curInput.value = "";
       if (password) {
-        toast("账号密码已更新，其它设备的登录已失效，请重新登录", "ok");
+        toast(tr("账号密码已更新，其它设备的登录已失效，请重新登录"), "ok");
         setTimeout(() => location.replace((API_BASE || "") + "/"), 800);
       } else {
-        toast("账号已更新：" + (r.username || username), "ok");
+        toast(tr("账号已更新：{name}", { name: r.username || username }), "ok");
       }
       refreshData();
     } catch (e) {
-      toast("保存失败：" + e.message, "err");
+      toast(tr("保存失败：{error}", { error: e.message }), "err");
     }
   });
   const btnLogout = $("#btnLogout");
@@ -494,10 +500,10 @@ function bindEvents() {
   if (btnAliases) btnAliases.addEventListener("click", lookupArtistAliases);
 
   $("#btnScan").addEventListener("click", async () => {
-    if (!(S.config.music_dirs || []).length) { toast("请先添加音乐目录", "err"); return openDrawer(); }
+    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return openDrawer(); }
     const full = !!($("#scanFull") && $("#scanFull").checked);
     await startJob(api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
-                   full ? "扫描（全量）" : "扫描");
+                   full ? tr("扫描（全量）") : tr("扫描"));
   });
 
   $("#btnAuto").addEventListener("click", openAutoModal);
@@ -546,7 +552,7 @@ function bindEvents() {
     const input = $("#treeSearch");
     if (input) {
       input.value = S.treeSearch;
-      input.placeholder = tab === "dir" ? "搜索目录 / 歌曲" : "搜索歌手 / 专辑 / 歌曲";
+      input.placeholder = tab === "dir" ? tr("搜索目录 / 歌曲") : tr("搜索歌手 / 专辑 / 歌曲");
     }
     renderTree();
     renderMain();
@@ -572,13 +578,13 @@ function bindEvents() {
     const text = NOTICE.msg || "";
     try {
       await navigator.clipboard.writeText(text);
-      toast("已复制到剪贴板");
+      toast(tr("已复制到剪贴板"));
     } catch (e) {
       const ta = document.createElement("textarea");
       ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
       document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); toast("已复制到剪贴板"); }
-      catch (_) { toast("复制失败，请手动选中文本", "err"); }
+      try { document.execCommand("copy"); toast(tr("已复制到剪贴板")); }
+      catch (_) { toast(tr("复制失败，请手动选中文本"), "err"); }
       ta.remove();
     }
   });
@@ -593,7 +599,7 @@ async function loadVersion() {
       $("#verBadge").textContent = "v" + j.version + (j.platform === "go" ? " · Go" : "");
       $("#aboutVer").textContent = "v" + j.version;
       $("#aboutCurrent").textContent = "v" + j.version;
-      $("#aboutPlatform").textContent = j.platform === "go" ? "Go 静态二进制" : (j.platform || "—");
+      $("#aboutPlatform").textContent = j.platform === "go" ? tr("Go 静态二进制") : (j.platform || "—");
       $("#aboutUptime").textContent = formatUptime(j.uptime || 0);
     }
     // uptime 只在「关于」面板真正打开、且页面前台时刷新，5 秒一次。
@@ -622,14 +628,14 @@ async function loadVersion() {
 
 // formatUptime 秒 → 人类可读 "3 天 4 小时 / 12 分钟 / 45 秒"
 function formatUptime(sec) {
-  if (sec < 60) return sec + " 秒";
-  if (sec < 3600) return Math.floor(sec/60) + " 分钟 " + (sec%60) + " 秒";
+  if (sec < 60) return tr("{n} 秒", { n: sec });
+  if (sec < 3600) return tr("{m} 分钟 {s} 秒", { m: Math.floor(sec/60), s: sec%60 });
   if (sec < 86400) {
     const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60);
-    return h + " 小时 " + m + " 分钟";
+    return tr("{h} 小时 {m} 分钟", { h: h, m: m });
   }
   const d = Math.floor(sec/86400), h = Math.floor((sec%86400)/3600);
-  return d + " 天 " + h + " 小时";
+  return tr("{d} 天 {h} 小时", { d: d, h: h });
 }
 
 // updateAboutPanel 把更新检查结果渲染到关于面板 + 顶部胶囊
@@ -651,7 +657,7 @@ function updateAboutPanel(j) {
   if (!j || !j.latest) {
     // GitHub 不可达或缓存过期：隐藏卡片，状态说清楚
     if (status) {
-      const hint = j ? "暂时无法访问 GitHub，稍后再试" : "版本号信息未就绪";
+      const hint = j ? tr("暂时无法访问 GitHub，稍后再试") : tr("版本号信息未就绪");
       status.textContent = hint;
       status.classList.add("muted");
     }
@@ -661,7 +667,7 @@ function updateAboutPanel(j) {
   if (j.has_update) {
     // 有新版本：显示新版本号 + Release Notes + 顶部胶囊
     if (status) {
-      status.textContent = `发现新版本 v${j.latest}（当前 v${j.current}）`;
+      status.textContent = tr("发现新版本 v{latest}（当前 v{current}）", { latest: j.latest, current: j.current });
       status.classList.remove("muted");
       status.style.color = "var(--brand)";
     }
@@ -677,14 +683,14 @@ function updateAboutPanel(j) {
       hint.href = j.url || "https://github.com/fanyan1026/MusicLibDoc/releases/latest";
       hint.target = "_blank"; hint.rel = "noopener";
       hint.className = "update-hint";
-      hint.textContent = `有更新 v${j.latest}`;
-      hint.title = j.note || "点击查看 Release Notes";
+      hint.textContent = tr("有更新 v{version}", { version: j.latest });
+      hint.title = j.note || tr("点击查看 Release Notes");
       ver.parentElement.appendChild(hint);
     }
   } else {
     // 已是最新：卡片隐藏，tag 回归当前版本
     if (status) {
-      status.textContent = `已是最新版本（v${j.current}）`;
+      status.textContent = tr("已是最新版本（v{version}）", { version: j.current });
       status.classList.add("muted");
       status.style.color = "";
     }
@@ -701,17 +707,17 @@ async function checkUpdateNow() {
   const btn = $("#btnCheckUpdate");
   const status = $("#aboutUpdateStatus");
   const card = $("#aboutUpdateCard");
-  if (btn) { btn.disabled = true; btn.textContent = "检查中…"; }
-  if (status) { status.textContent = "正在从 GitHub 拉取…"; status.style.color = ""; status.classList.remove("muted"); }
+  if (btn) { btn.disabled = true; btn.textContent = tr("检查中…"); }
+  if (status) { status.textContent = tr("正在从 GitHub 拉取…"); status.style.color = ""; status.classList.remove("muted"); }
   try {
     const r = await fetch(apiUrl("/api/update?force=1"), { method: "POST" });
     const j = await r.json();
     updateAboutPanel(j);
   } catch (e) {
-    if (status) { status.textContent = "检查失败：网络问题或 GitHub 不可达"; status.classList.add("muted"); }
+    if (status) { status.textContent = tr("检查失败：网络问题或 GitHub 不可达"); status.classList.add("muted"); }
     if (card) card.classList.add("hidden");
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "立即检查更新"; }
+    if (btn) { btn.disabled = false; btn.textContent = tr("立即检查更新"); }
   }
 }
 
@@ -729,8 +735,8 @@ async function checkUpdateNow() {
       if (bar) {
         bar.classList.remove("hidden");
         $("#configCorruptText").textContent =
-          "配置文件损坏，已停止首次设置与配置写入。" +
-          (health.config_backup ? " 可用恢复源：" + health.config_backup : " 未找到可用备份。");
+          tr("配置文件损坏，已停止首次设置与配置写入。") +
+          (health.config_backup ? tr(" 可用恢复源：{path}", { path: health.config_backup }) : tr(" 未找到可用备份。"));
         if (!health.config_restore_allowed) $("#btnRestoreConfig").hidden = true;
       }
     }
@@ -744,19 +750,19 @@ async function checkUpdateNow() {
   const restoreCfgBtn = $("#btnRestoreConfig");
   if (restoreCfgBtn) {
     restoreCfgBtn.addEventListener("click", async () => {
-      if (!confirm("从最近的配置备份恢复会覆盖当前 config.json，继续？")) return;
+      if (!confirm(tr("从最近的配置备份恢复会覆盖当前 config.json，继续？"))) return;
       restoreCfgBtn.disabled = true;
-      restoreCfgBtn.textContent = "恢复中…";
+      restoreCfgBtn.textContent = tr("恢复中…");
       try {
         const r = await fetch(apiUrl("/api/config/restore-corrupt"), { method: "POST" });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-        toast("配置已恢复，正在重新载入", "ok");
+        toast(tr("配置已恢复，正在重新载入"), "ok");
         setTimeout(() => location.reload(), 700);
       } catch (e) {
-        toast("恢复失败：" + e.message, "err");
+        toast(tr("恢复失败：{error}", { error: e.message }), "err");
         restoreCfgBtn.disabled = false;
-        restoreCfgBtn.textContent = "从备份恢复配置";
+        restoreCfgBtn.textContent = tr("从备份恢复配置");
       }
     });
   }
@@ -786,10 +792,10 @@ async function checkUpdateNow() {
     // 首次使用引导：没有音乐目录时自动打开设置抽屉的「乐库目录」tab。
     // 首次安装直接在登录页设置管理员账号和密码，登录后在这里引导填音乐目录。
     if (!(S.config.music_dirs || []).length) {
-      toast("首次使用：请先填写音乐库目录", "ok");
+      toast(tr("首次使用：请先填写音乐库目录"), "ok");
       setTimeout(() => openDrawer("library"), 600);
     }
   } catch (e) {
-    toast("初始化失败：" + e.message, "err");
+    toast(tr("初始化失败：{error}", { error: e.message }), "err");
   }
 })();
