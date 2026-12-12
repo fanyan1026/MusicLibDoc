@@ -25,6 +25,11 @@ var cueAudioExts = map[string]bool{
 	".m4a": true, ".mp3": true, ".dsf": true, ".dff": true, ".tta": true,
 }
 
+// cueParseDetail 给 CUE 解析失败一个稳定明细码，原始解析器文案仍放在 detail。
+func cueParseDetail(err error) core.Obj {
+	return causeDetail(core.NewDetailError("cue_parse_invalid", err, core.Obj{"detail": err.Error()}))
+}
+
 // cueAllowedDirs 是分割允许触碰的目录：音乐目录 + 待整理目录 + 整理根。
 // cue 通常躺在待整理目录里，只认 music_dirs 会把最常见的情况挡在外面。
 func cueAllowedDirs(cfg core.Obj) []string {
@@ -272,7 +277,7 @@ func handleCueSplit(w http.ResponseWriter, r *http.Request) {
 	// 只解析一次 cue：多 FILE 判断和默认专辑名都用这一份结果。
 	sh, err := cue.ParseFile(cuePath)
 	if err != nil {
-		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), cueParseDetail(err))
 		return
 	}
 	// 多 FILE 的 cue 每个文件本身就是一轨，切了只是白转一道码必须转一遍，
@@ -336,7 +341,7 @@ func handleCueTag(w http.ResponseWriter, r *http.Request) {
 	}
 	sh, err := cue.ParseFile(cuePath)
 	if err != nil {
-		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), cueParseDetail(err))
 		return
 	}
 	if !sh.OneTrackPerFile() {
