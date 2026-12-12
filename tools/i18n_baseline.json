@@ -1,13 +1,13 @@
 {
   "00-state.js": 5,
-  "01-core.js": 22,
-  "02-library.js": 35,
-  "03-dir-tree.js": 23,
-  "04-main-view.js": 129,
-  "05-album-detail.js": 34,
+  "01-core.js": 16,
+  "02-library.js": 37,
+  "03-dir-tree.js": 27,
+  "04-main-view.js": 137,
+  "05-album-detail.js": 54,
   "06-actions.js": 107,
-  "07-modal.js": 101,
+  "07-modal.js": 82,
   "08-jobs.js": 0,
-  "09-settings.js": 254,
-  "10-init.js": 82
+  "09-settings.js": 256,
+  "10-init.js": 83
 }

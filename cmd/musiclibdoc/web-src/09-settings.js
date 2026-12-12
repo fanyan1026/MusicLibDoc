@@ -31,7 +31,7 @@ async function checkLibraryAutoRefresh() {
     // 不一致。先标过期，用户下次进入时重算；不要直接覆盖用户正在改的路径。
     orgMarkPreviewStale();
     await refreshData();
-    toast("曲库已更新，列表已自动刷新", "ok");
+    toast(tr("曲库已更新，列表已自动刷新"), "ok");
   } catch (_) { /* 轮询失败静默，下一轮重试 */ }
 }
 function startLibraryAutoRefresh() {
@@ -67,14 +67,14 @@ async function openAuditHistory() {
         <td>${esc(it.detail || it.target || "")}</td>
       </tr>`;
     }).join("");
-    showModal("操作记录", "最近 200 条写操作与备份回滚", `
-      <div class="hint" style="margin-bottom:12px">只记录动作、目标、操作者和结果，不保存 Cookie、密码或请求正文。新记录在前。</div>
-      ${rows ? `<table><thead><tr><th>时间</th><th>动作</th><th>操作者</th><th>状态</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">还没有操作记录。保存设置、扫描、修复、写歌词或还原备份后会出现在这里。</div>'}
-    `, `<button class="btn small ghost" id="auditModalClose">关闭</button>`);
+    showModal(tr("操作记录"), tr("最近 200 条写操作与备份回滚"), `
+      <div class="hint" style="margin-bottom:12px">${tr("只记录动作、目标、操作者和结果，不保存 Cookie、密码或请求正文。新记录在前。")}</div>
+      ${rows ? `<table><thead><tr><th>${tr("时间")}</th><th>${tr("动作")}</th><th>${tr("操作者")}</th><th>${tr("状态")}</th><th>${tr("说明")}</th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="empty">${tr("还没有操作记录。保存设置、扫描、修复、写歌词或还原备份后会出现在这里。")}</div>`}
+    `, `<button class="btn small ghost" id="auditModalClose">${tr("关闭")}</button>`);
     const close = $("#auditModalClose");
     if (close) close.addEventListener("click", hideModal);
   } catch (e) {
-    toast("读取操作记录失败：" + e.message, "err");
+    toast(tr("读取操作记录失败：{error}", { error: e.message }), "err");
   }
 }
 
@@ -108,16 +108,16 @@ async function loadCacheInfo() {
     const isSoft = !!d.cover_limit_is_soft;
     const fileErrs = Number(d.cover_file_errors) || 0;
     // 目录不可读，或只是个别缓存文件读失败，都要提示（后端已区分文案）。
-    const statsErr = (d.cover_readable === false || fileErrs > 0) ? String(d.cover_stats_error || "缓存统计异常") : "";
+    const statsErr = (d.cover_readable === false || fileErrs > 0) ? String(d.cover_stats_error || tr("缓存统计异常")) : "";
     let legacy = "";
     if (lfiles > 0) {
-      legacy = `<br><span class="muted">旧版封面 / 专辑缩略图缓存：${lfiles} 个，共 ${fmtBytes(d.cover_legacy_bytes)}（<code>data/covers/*.jpg</code>，含当前专辑目录封面的派生缩略图，删除后按需重建）</span>`;
+      legacy = `<br><span class="muted">${tr("旧版封面 / 专辑缩略图缓存：{files} 个，共 {size}（<code>data/covers/*.jpg</code>，含当前专辑目录封面的派生缩略图，删除后按需重建）", { files: lfiles, size: fmtBytes(d.cover_legacy_bytes) })}</span>`;
     }
-    box.innerHTML = `试听缓存：<b>${files}</b> 个文件，共 <b>${fmtBytes(d.bytes)}</b>（<code>data/playcache</code>）<br>`
-      + `封面缓存（新）：<b>${cfiles}</b> 个文件（含缩略图），共 <b>${fmtBytes(d.cover_bytes)}</b>`
-      + (limit > 0 ? `（${isSoft ? "软上限" : "上限"} ${fmtBytes(limit)}，仅回收无引用旧图）` : "")
+    box.innerHTML = tr("试听缓存：<b>{files}</b> 个文件，共 <b>{size}</b>（<code>data/playcache</code>）<br>", { files, size: fmtBytes(d.bytes) })
+      + tr("封面缓存（新）：<b>{files}</b> 个文件（含缩略图），共 <b>{size}</b>", { files: cfiles, size: fmtBytes(d.cover_bytes) })
+      + (limit > 0 ? tr("（{kind} {limit}，仅回收无引用旧图）", { kind: isSoft ? tr("软上限") : tr("上限"), limit: fmtBytes(limit) }) : "")
       + legacy
-      + (statsErr ? `<br><span class="bad">封面缓存统计失败：${esc(statsErr)}（计数可能为 0，可点「清理封面缓存」查看具体错误）</span>` : "");
+      + (statsErr ? `<br><span class="bad">${tr("封面缓存统计失败：{error}（计数可能为 0，可点「清理封面缓存」查看具体错误）", { error: esc(statsErr) })}</span>` : "");
     if (btn) btn.disabled = files === 0;
     if (cbtn) {
       // 目录读不了时计数为 0 不代表空缓存：保留按钮，让用户能触发并看到失败提示。
@@ -126,13 +126,13 @@ async function loadCacheInfo() {
       // 任务类型增减时前端不需要跟着改。
       const busy = !!d.job_busy;
       cbtn.disabled = empty || busy;
-      cbtn.textContent = busy ? "任务进行中，结束后可清理" : "清理封面缓存";
-      cbtn.title = busy ? "扫描/修复/整理等任务正在写盘，此时清理可能误删尚未写入曲库的新封面" : (statsErr ? "统计失败，仍可尝试清理；目录不可写时会提示删除失败数" : "");
+      cbtn.textContent = busy ? tr("任务进行中，结束后可清理") : tr("清理封面缓存");
+      cbtn.title = busy ? tr("扫描/修复/整理等任务正在写盘，此时清理可能误删尚未写入曲库的新封面") : (statsErr ? tr("统计失败，仍可尝试清理；目录不可写时会提示删除失败数") : "");
       // 只在设置页当前可见时轮询，关闭抽屉/切走标签后自然停止。
       if (busy && drawerOpen && cacheSectionVisible()) cacheBusyTimer = setTimeout(pollCoverBusy, 5000);
     }
   } catch (e) {
-    box.innerHTML = `<span class="bad">读取失败：${esc(e.message)}</span>`;
+    box.innerHTML = `<span class="bad">${tr("读取失败：{error}", { error: esc(e.message) })}</span>`;
     if (btn) btn.disabled = true;
     if (cbtn) cbtn.disabled = true;
   }
@@ -154,38 +154,38 @@ async function pollCoverBusy() {
 }
 
 function clearCoverCache() {
-  confirmDo("清理封面缓存",
-    "清理 <code>data/covers</code> 下所有「曲库无引用」的封面：包括内容寻址缓存（<code>obj/</code>）、旧版 <code>embedded-*.jpg</code> 和专辑目录缩略图（32/64 位十六进制命名，删除后按需重建）。<br>刚写入 2 分钟内的文件会保留（防止误删正在落盘的新封面），正在扫描时会被拒绝；专辑目录里的 <code>cover.jpg</code> 和音乐文件不会被删除。",
-    "确认清理", async () => {
+  confirmDo(tr("清理封面缓存"),
+    tr("清理 <code>data/covers</code> 下所有「曲库无引用」的封面：包括内容寻址缓存（<code>obj/</code>）、旧版 <code>embedded-*.jpg</code> 和专辑目录缩略图（32/64 位十六进制命名，删除后按需重建）。<br>刚写入 2 分钟内的文件会保留（防止误删正在落盘的新封面），正在扫描时会被拒绝；专辑目录里的 <code>cover.jpg</code> 和音乐文件不会被删除。"),
+    tr("确认清理"), async () => {
       const btn = $("#btnCoverGc");
-      if (btn) { btn.disabled = true; btn.textContent = "清理中…"; }
+      if (btn) { btn.disabled = true; btn.textContent = tr("清理中…"); }
       try {
         const d = await api("/api/cover/gc", { method: "POST" });
         // 删除失败或文件无法检查（权限/IO）时都用警告色，别让用户以为全部成功。
         const trouble = Number(d.failed || 0) + Number(d.stat_failed || 0);
-        toast(d.message || "封面缓存已清理", trouble > 0 ? "warn" : "ok");
+        toast(d.message || tr("封面缓存已清理"), trouble > 0 ? "warn" : "ok");
       } catch (e) {
-        toast("清理失败：" + e.message, "err");
+        toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {
-        if (btn) btn.textContent = "清理封面缓存";
+        if (btn) btn.textContent = tr("清理封面缓存");
         await loadCacheInfo();
       }
     });
 }
 
 function clearPlayCache() {
-  confirmDo("清理试听缓存",
-    "只会删除 <code>data/playcache</code> 里的试听副本，不会碰音乐库和歌词。<br>删除后下次试听会按需重新生成。",
-    "确认清理", async () => {
+  confirmDo(tr("清理试听缓存"),
+    tr("只会删除 <code>data/playcache</code> 里的试听副本，不会碰音乐库和歌词。<br>删除后下次试听会按需重新生成。"),
+    tr("确认清理"), async () => {
       const btn = $("#btnCacheClear");
-      if (btn) { btn.disabled = true; btn.textContent = "清理中…"; }
+      if (btn) { btn.disabled = true; btn.textContent = tr("清理中…"); }
       try {
         const d = await api("/api/cache/clear", { method: "POST" });
-        toast(d.message || "试听缓存已清理", "ok");
+        toast(d.message || tr("试听缓存已清理"), "ok");
       } catch (e) {
-        toast("清理失败：" + e.message, "err");
+        toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {
-        if (btn) btn.textContent = "清理试听缓存";
+        if (btn) btn.textContent = tr("清理试听缓存");
         await loadCacheInfo();
       }
     });
@@ -219,12 +219,12 @@ async function loadAutoScrapeState() {
   if (!box) return null;
   try {
     const s = await api("/api/auto-scrape");
-    const when = s.last_run ? new Date(s.last_run * 1000).toLocaleString() : "尚未运行";
-    const st = { done: "完成", none: "没有要处理的曲目", error: "失败", scan_error: "扫描失败", scan_busy: "扫描占用中", auto_busy: "已有任务占用" }[s.last_status] || s.last_status || "等待首次运行";
-    box.innerHTML = `<b>${esc(st)}</b>${s.busy ? " · 正在检查" : ""}<br><span class="muted">上次：${esc(when)}${s.last_summary ? " · " + esc(s.last_summary) : ""}</span>`;
+    const when = s.last_run ? new Date(s.last_run * 1000).toLocaleString() : tr("尚未运行");
+    const st = { done: tr("完成"), none: tr("没有要处理的曲目"), error: tr("失败"), scan_error: tr("扫描失败"), scan_busy: tr("扫描占用中"), auto_busy: tr("已有任务占用") }[s.last_status] || s.last_status || tr("等待首次运行");
+    box.innerHTML = `<b>${esc(st)}</b>${s.busy ? tr(" · 正在检查") : ""}<br><span class="muted">${tr("上次：{when}", { when: esc(when) })}${s.last_summary ? " · " + esc(s.last_summary) : ""}</span>`;
     return s;
   } catch (e) {
-    box.innerHTML = '<span class="muted">状态读取失败</span>';
+    box.innerHTML = `<span class="muted">${tr("状态读取失败")}</span>`;
     return null;
   }
 }
@@ -242,15 +242,15 @@ async function pollAutoScrapeUntilIdle(maxMs) {
 
 async function triggerAutoScrape() {
   const btn = $("#btnAutoRun");
-  if (btn) { btn.disabled = true; btn.textContent = "检查中…"; }
+  if (btn) { btn.disabled = true; btn.textContent = tr("检查中…"); }
   try {
     await api("/api/auto-scrape", { method: "POST", body: "{}" });
-    toast("已开始检查新增/变更曲目");
+    toast(tr("已开始检查新增/变更曲目"));
     pollAutoScrapeUntilIdle();
   } catch (e) {
-    toast(e.message || "启动失败", "err");
+    toast(e.message || tr("启动失败"), "err");
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "立即检查新增/变更"; }
+    if (btn) { btn.disabled = false; btn.textContent = tr("立即检查新增/变更"); }
   }
 }
 
@@ -284,25 +284,25 @@ function validateNotifyConfig(n) {
   if (n.wecom_enabled) {
     if (!n.wecom_webhook) {
       // Webhook 只写不读：打开设置时输入框为空，留空提交表示沿用已保存的值。
-      if (!wecomHookSaved) return "企业微信通知已启用，请填写 Webhook 地址";
+      if (!wecomHookSaved) return tr("企业微信通知已启用，请填写 Webhook 地址");
     } else {
       let u = null;
-      try { u = new URL(n.wecom_webhook); } catch (e) { return "企业微信 Webhook 不是合法 URL"; }
+      try { u = new URL(n.wecom_webhook); } catch (e) { return tr("企业微信 Webhook 不是合法 URL"); }
       if (u.protocol !== "https:" || u.hostname !== "qyapi.weixin.qq.com" ||
           u.pathname !== "/cgi-bin/webhook/send" || !u.searchParams.get("key")) {
-        return "企业微信 Webhook 必须是 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…";
+        return tr("企业微信 Webhook 必须是 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…");
       }
     }
   }
   if (n.email_enabled) {
     const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!n.email_host) return "邮件通知已启用，请填写 SMTP 服务器地址";
+    if (!n.email_host) return tr("邮件通知已启用，请填写 SMTP 服务器地址");
     const from = n.email_from || n.email_user;
-    if (!from) return "邮件通知已启用，请填写发件人邮箱";
-    if (!emailRe.test(from)) return "发件人邮箱格式不正确：" + from;
-    if (!n.email_to) return "邮件通知已启用，请填写收件人邮箱";
+    if (!from) return tr("邮件通知已启用，请填写发件人邮箱");
+    if (!emailRe.test(from)) return tr("发件人邮箱格式不正确：{email}", { email: from });
+    if (!n.email_to) return tr("邮件通知已启用，请填写收件人邮箱");
     const bad = n.email_to.split(/[,;，；\s]+/).filter(Boolean).find(x => !emailRe.test(x));
-    if (bad) return "收件人邮箱格式不正确：" + bad;
+    if (bad) return tr("收件人邮箱格式不正确：{email}", { email: bad });
   }
   return "";
 }
@@ -311,16 +311,16 @@ async function testNotifyChannel(channel) {  const isEmail = channel === "email"
   const btn = $(isEmail ? "#btnNotifyTestEmail" : "#btnNotifyTestWecom");
   const box = $(isEmail ? "#notifyTestEmailResult" : "#notifyTestWecomResult");
   const label = btn ? btn.textContent : "";
-  if (btn) { btn.disabled = true; btn.textContent = "发送中…"; }
-  if (box) box.innerHTML = `<span class="muted">正在用当前表单里的${isEmail ? "邮件" : "企业微信"}配置发送…</span>`;
+  if (btn) { btn.disabled = true; btn.textContent = tr("发送中…"); }
+  if (box) box.innerHTML = `<span class="muted">${tr("正在用当前表单里的{channel}配置发送…", { channel: isEmail ? tr("邮件") : tr("企业微信") })}</span>`;
   try {
     // 只测当前通道，并且直接用页面上当前输入，不需要先保存。
     const r = await api("/api/notify/test", { method: "POST", body: JSON.stringify({ notify: notifyFormBody(), channel }) });
     const res = isEmail ? r.email : r.wecom;
     const ok = res === "已发送";
-    if (box) box.innerHTML = `<span${ok ? "" : ' style="color:var(--red)"'}>${esc(res || "没有返回结果")}</span>`;
+    if (box) box.innerHTML = `<span${ok ? "" : ' style="color:var(--red)"'}>${esc(res ? tr(res) : tr("没有返回结果"))}</span>`;
   } catch (e) {
-    if (box) box.innerHTML = `<span style="color:var(--red)">${esc(e.message || "发送失败")}</span>`;
+    if (box) box.innerHTML = `<span style="color:var(--red)">${esc(e.message || tr("发送失败"))}</span>`;
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = label; }
   }
@@ -364,13 +364,13 @@ function dirProbeFailedBlock(p) {
   if (list.length > DIR_PROBE_FAIL_PREVIEW) {
     const rest = list.slice(DIR_PROBE_FAIL_PREVIEW).map(dirProbeFailText).join("\n");
     block += `<details style="margin-left:14px;margin-top:4px">
-      <summary style="font-size:11.5px;color:var(--red)">其余 ${list.length - DIR_PROBE_FAIL_PREVIEW} 个失败目录（点击展开）</summary>
+      <summary style="font-size:11.5px;color:var(--red)">${tr("其余 {n} 个失败目录（点击展开）", { n: list.length - DIR_PROBE_FAIL_PREVIEW })}</summary>
       <pre style="white-space:pre-wrap;word-break:break-all;font-size:11.5px;margin:4px 0 0">${esc(rest)}</pre>
     </details>`;
   }
   // 接口每个根最多回传 200 条；被截断时给完整清单下载入口。
   if (p.failed_truncated || total > list.length) {
-    block += `<div style="margin-left:14px;font-size:11.5px" class="muted">共 ${total} 个失败目录，页面仅展示前 ${list.length} 个；<a href="${API_BASE}/api/dirprobe/failed" download>下载完整清单</a></div>`;
+    block += `<div style="margin-left:14px;font-size:11.5px" class="muted">${tr("共 {total} 个失败目录，页面仅展示前 {shown} 个；", { total, shown: list.length })}<a href="${API_BASE}/api/dirprobe/failed" download>${tr("下载完整清单")}</a></div>`;
   }
   return block;
 }
@@ -381,44 +381,44 @@ async function loadDirProbe() {
   let r;
   try { r = await api("/api/dirprobe?consume_warnings=1"); }
   catch (e) {
-    body.innerHTML = `<span style="color:var(--red)">读取体检结果失败：${esc(e.message || e)}</span>`;
+    body.innerHTML = `<span style="color:var(--red)">${tr("读取体检结果失败：{error}", { error: esc(e.message || e) })}</span>`;
     // 体检可能还在跑：保留错误提示，但稍后继续拉，避免进度永久冻结。
     if (drawerOpen && cacheSectionVisible()) scheduleDirProbe(3000);
     return;
   }
   if (dirProbeTimer) { clearTimeout(dirProbeTimer); dirProbeTimer = null; }
   const btn = $("#btnDirProbeRefresh");
-  if (btn) btn.textContent = r.running ? "取消体检" : "全库体检";
+  if (btn) btn.textContent = r.running ? tr("取消体检") : tr("全库体检");
   // 保存配置时权限检查超时、之后才返回的失败提示：只在这一次拉取时展示。
   const lateWarns = (r.warnings || [])
     .map(w => `<div style="font-size:11.5px;color:var(--red)">✕ ${esc(w)}</div>`).join("");
   if (r.running) {
-    body.innerHTML = lateWarns + `<div class="hint" style="font-size:12px;color:var(--accent,#4a90d9)">⏳ 正在全库体检：已检查 ${Number(r.checked || 0)} 个目录…（本页会自动刷新；点「取消体检」可中止）</div>`;
+    body.innerHTML = lateWarns + `<div class="hint" style="font-size:12px;color:var(--accent,#4a90d9)">${tr("⏳ 正在全库体检：已检查 {n} 个目录…（本页会自动刷新；点「取消体检」可中止）", { n: Number(r.checked || 0) })}</div>`;
     scheduleDirProbe(3000);
     return;
   }
   if (!r.probed) {
-    body.innerHTML = lateWarns + `<span class="muted">未体检。点「全库体检」会遍历所有音乐目录并唤醒磁盘，只在排查权限问题时使用。</span>`;
+    body.innerHTML = lateWarns + `<span class="muted">${tr("未体检。点「全库体检」会遍历所有音乐目录并唤醒磁盘，只在排查权限问题时使用。")}</span>`;
     return;
   }
   const list = r.results || [];
   if (!list.length) {
-    body.innerHTML = lateWarns + `<span class="muted">未配置音乐目录，填好保存后再做体检。</span>`;
+    body.innerHTML = lateWarns + `<span class="muted">${tr("未配置音乐目录，填好保存后再做体检。")}</span>`;
     return;
   }
   const rows = list.map(p => {
     const rw = !p.readable
-      ? `读 <span style="color:var(--red)">✕</span> / 写 <span style="color:var(--red)">✕</span>`
+      ? `${tr("读")} <span style="color:var(--red)">✕</span> / ${tr("写")} <span style="color:var(--red)">✕</span>`
       : p.writable
-        ? `读 <span style="color:var(--green)">✓</span> / 写 <span style="color:var(--green)">✓</span>`
-        : `读 <span style="color:var(--green)">✓</span> / 写 <span style="color:var(--red)">✕</span>`;
+        ? `${tr("读")} <span style="color:var(--green)">✓</span> / ${tr("写")} <span style="color:var(--green)">✓</span>`
+        : `${tr("读")} <span style="color:var(--green)">✓</span> / ${tr("写")} <span style="color:var(--red)">✕</span>`;
     const fails = dirProbeFailedBlock(p);
     return `<div style="padding:6px 0;border-bottom:1px dashed rgba(127,127,127,.25)">
       <div style="font-size:12.5px"><b style="word-break:break-all">${esc(p.dir)}</b> — ${rw}<br>
-      <span class="muted" style="font-size:11.5px">已检查 ${Number(p.checked || 0)} 个目录（子目录 ${Number(p.sub_total || 0)} 个）</span></div>${fails}</div>`;
+      <span class="muted" style="font-size:11.5px">${tr("已检查 {n} 个目录（子目录 {sub} 个）", { n: Number(p.checked || 0), sub: Number(p.sub_total || 0) })}</span></div>${fails}</div>`;
   }).join("");
   body.innerHTML = lateWarns + rows
-    + `<div class="hint" style="margin-top:8px;font-size:11.5px">体检时间 ${esc(r.at)}。「可写」= 目录能建/删新文件；已有音频文件本身的写权限另见曲目的「标签可写」状态。</div>`;
+    + `<div class="hint" style="margin-top:8px;font-size:11.5px">${tr("体检时间 {at}。「可写」= 目录能建/删新文件；已有音频文件本身的写权限另见曲目的「标签可写」状态。", { at: esc(r.at) })}</div>`;
 }
 
 async function refreshDirProbe(btn) {
@@ -426,20 +426,20 @@ async function refreshDirProbe(btn) {
   let state = null;
   try { state = await api("/api/dirprobe"); } catch (e) { /* 状态读不到就直接尝试启动 */ }
   if (state && state.running) {
-    if (!confirm("正在体检中，确定取消这一轮吗？取消后保留上一次的体检结果。")) return;
+    if (!confirm(tr("正在体检中，确定取消这一轮吗？取消后保留上一次的体检结果。"))) return;
     btn.disabled = true;
-    try { await api("/api/dirprobe/cancel", { method: "POST" }); toast("已请求取消体检"); }
-    catch (e) { toast("取消失败：" + e.message, "err"); }
+    try { await api("/api/dirprobe/cancel", { method: "POST" }); toast(tr("已请求取消体检")); }
+    catch (e) { toast(tr("取消失败：{error}", { error: e.message }), "err"); }
     btn.disabled = false;
     scheduleDirProbe(800);
     return;
   }
-  if (!confirm("全库体检会遍历所有音乐目录并唤醒磁盘，目录很多时可能持续较久。确定开始？")) return;
+  if (!confirm(tr("全库体检会遍历所有音乐目录并唤醒磁盘，目录很多时可能持续较久。确定开始？"))) return;
   btn.disabled = true;
   try {
     const r = await api("/api/dirprobe/refresh", { method: "POST" });
-    if (r && r.already_running) toast("已有一轮体检在进行中，无需重复触发");
-  } catch (e) { toast("触发体检失败：" + e.message, "err"); }
+    if (r && r.already_running) toast(tr("已有一轮体检在进行中，无需重复触发"));
+  } catch (e) { toast(tr("触发体检失败：{error}", { error: e.message }), "err"); }
   btn.disabled = false;
   scheduleDirProbe(800);
 }
@@ -450,12 +450,12 @@ async function openDrawer(tab) {
   S.configLoadFailed = false;
   try { S.config = await api("/api/config"); } catch (e) {
     S.configLoadFailed = true;
-    toast("读取设置失败，本次不提供保存：" + e.message, "err");
+    toast(tr("读取设置失败，本次不提供保存：{error}", { error: e.message }), "err");
   }
   const cfgSaveBtn = $("#cfgSave");
   if (cfgSaveBtn) {
     cfgSaveBtn.disabled = !!S.configLoadFailed;
-    cfgSaveBtn.title = S.configLoadFailed ? "读取设置失败，请关闭后重试" : "";
+    cfgSaveBtn.title = S.configLoadFailed ? tr("读取设置失败，请关闭后重试") : "";
   }
   const c = S.config;
   $("#cfgDirs").value = (c.music_dirs || []).join("\n");
@@ -503,13 +503,13 @@ async function openDrawer(tab) {
   $("#cfgMailTls").value = n.email_tls === false ? "0" : "1";
   $("#cfgMailUser").value = n.email_user || "";
   $("#cfgMailPass").value = "";
-  $("#cfgMailPass").placeholder = n.email_pass_set ? "已保存授权码，留空保持不变" : "留空则保持原密码";
+  $("#cfgMailPass").placeholder = n.email_pass_set ? tr("已保存授权码，留空保持不变") : tr("留空则保持原密码");
   $("#cfgMailFrom").value = n.email_from || "";
   $("#cfgMailTo").value = n.email_to || "";
   $("#cfgNotifyWecom").checked = !!n.wecom_enabled;
   $("#cfgWecomHook").value = "";
   wecomHookSaved = !!n.wecom_webhook_set;
-  $("#cfgWecomHook").placeholder = n.wecom_webhook_set ? "已保存 Webhook，留空保持不变；填新值可覆盖" : "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...";
+  $("#cfgWecomHook").placeholder = n.wecom_webhook_set ? tr("已保存 Webhook，留空保持不变；填新值可覆盖") : "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...";
   $("#cfgNotifyDownload").checked = n.on_download !== false;
   $("#cfgNotifyAuto").checked = n.on_auto !== false;
   $("#cfgNotifyError").checked = n.on_error !== false;
@@ -753,16 +753,16 @@ function fillOrgForm(c) {
  */
 const TOOL_PAGES = {
   organize: {
-    title: "待整理",
-    sub: "待整理目录里的歌曲按标签算出目标路径，预览确认后再入库；参数在设置里。",
+    title: tr("待整理"),
+    sub: tr("待整理目录里的歌曲按标签算出目标路径，预览确认后再入库；参数在设置里。"),
   },
   cue: {
-    title: "CUE 分割",
-    sub: "扫描待整理目录里的整轨 + .cue，切成逐轨 FLAC 后再去自动整理入库。",
+    title: tr("CUE 分割"),
+    sub: tr("扫描待整理目录里的整轨 + .cue，切成逐轨 FLAC 后再去自动整理入库。"),
   },
   intake: {
-    title: "最近入库",
-    sub: "自动整理刚放进库里、还没确认的曲目：左边选一条，右边改路径或标签，确认无误点标记。",
+    title: tr("最近入库"),
+    sub: tr("自动整理刚放进库里、还没确认的曲目：左边选一条，右边改路径或标签，确认无误点标记。"),
   },
 };
 
@@ -848,7 +848,7 @@ function toolPathOf(it, name) {
 
 function toolFolderLabel(p) {
   const t = (p || "").replace(/\\/g, "/");
-  return t.slice(t.lastIndexOf("/") + 1) || t || "待整理根目录";
+  return t.slice(t.lastIndexOf("/") + 1) || t || tr("待整理根目录");
 }
 
 function toolFilteredItems(data, name) {
@@ -877,18 +877,18 @@ function renderToolFolders() {
   if (name === "intake") { renderIntakeList(); return; }
   const data = name === "organize" ? S.orgPreviewData : S.cueData;
   if (!data) {
-    box.innerHTML = '<div class="empty">' + (name === "organize" ? "正在读取待整理目录…" : "正在扫描 .cue…") + '</div>';
+    box.innerHTML = `<div class="empty">${name === "organize" ? tr("正在读取待整理目录…") : tr("正在扫描 .cue…")}</div>`;
     return;
   }
   if (data.failed) {
-    box.innerHTML = '<div class="empty">' + (name === "organize"
-      ? "读取失败：检查「整理设置」里的待整理目录与目标库路径。"
-      : "扫描失败：检查待整理目录是否可读。") + '</div>';
+    box.innerHTML = `<div class="empty">${name === "organize"
+      ? tr("读取失败：检查「整理设置」里的待整理目录与目标库路径。")
+      : tr("扫描失败：检查待整理目录是否可读。")}</div>`;
     return;
   }
   const items = (data.items || []).filter(it => name === "organize" || !it.error);
   if (!items.length) {
-    box.innerHTML = '<div class="empty">待整理目录里还没有可处理的内容。</div>';
+    box.innerHTML = `<div class="empty">${tr("待整理目录里还没有可处理的内容。")}</div>`;
     return;
   }
   const counts = new Map();
@@ -897,7 +897,7 @@ function renderToolFolders() {
     counts.set(k, (counts.get(k) || 0) + 1);
   }
   const folder = currentToolFolder(name);
-  let html = `<button class="tool-folder${folder ? "" : " active"}" data-folder="">全部<span class="n">${items.length}</span></button>`;
+  let html = `<button class="tool-folder${folder ? "" : " active"}" data-folder="">${tr("全部")}<span class="n">${items.length}</span></button>`;
   Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, "zh")).forEach(k => {
     html += `<button class="tool-folder${folder === k ? " active" : ""}" data-folder="${esc(k)}" title="${esc(k)}">` +
       `${esc(toolFolderLabel(k))}<span class="n">${counts.get(k)}</span></button>`;
