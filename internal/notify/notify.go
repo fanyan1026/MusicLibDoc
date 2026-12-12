@@ -27,6 +27,13 @@ import (
 // Logf 由 bootstrap 注入，notify 包不直接依赖 main 的日志实现。
 var Logf = func(level, msg string) {}
 
+// 通知发送的超时：SMTP 建连、整段 SMTP 会话、HTTP webhook 各自分开。
+const (
+	smtpDialTimeout    = 15 * time.Second
+	smtpSessionTimeout = 45 * time.Second
+	notifyHTTPTimeout  = 20 * time.Second
+)
+
 // SendJobNotification 只发任务级摘要，不逐首刷屏；邮件和企业微信都异步发出。
 func SendJobNotification(snap core.Obj) {
 	if snap == nil {
@@ -236,9 +243,9 @@ func SendEmail(cfg core.Obj, subject, body string) error {
 	conf := &tls.Config{ServerName: host}
 	if tlsOn && port == 465 {
 		// tls.Dial 不带连接超时，服务器不响应时可能永久挂住；改用带 Dialer 的变体。
-		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: 15 * time.Second}, "tcp", addr, conf)
+		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: smtpDialTimeout}, "tcp", addr, conf)
 	} else {
-		conn, err = net.DialTimeout("tcp", addr, 15*time.Second)
+		conn, err = net.DialTimeout("tcp", addr, smtpDialTimeout)
 	}
 	if err != nil {
 		return err
@@ -246,7 +253,7 @@ func SendEmail(cfg core.Obj, subject, body string) error {
 	defer conn.Close()
 	// 整个 SMTP 会话设总超时：连接建好后服务器若在 AUTH / DATA 阶段不回应，
 	// 也不能让通知 goroutine 或 /api/notify/test 一直挂住。
-	_ = conn.SetDeadline(time.Now().Add(45 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(smtpSessionTimeout))
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {
 		return err
@@ -394,7 +401,7 @@ func SendWecom(cfg core.Obj, content string) error {
 	payload := core.Obj{"msgtype": "text", "text": core.Obj{"content": content}}
 	b, _ := json.Marshal(payload)
 	// 通知测试是同步请求，webhook 卡住时不能让接口永久挂起。
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), notifyHTTPTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(b))
 	if err != nil {

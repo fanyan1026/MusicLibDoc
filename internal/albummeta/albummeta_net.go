@@ -22,7 +22,7 @@ func AlbumSearch(cfg Obj, artist, albumHint string, limit int) []AlbumItem {
 	}
 	ck := fmt.Sprintf("%s\x00%s\x00%d", strings.TrimSpace(artist), strings.TrimSpace(albumHint), limit)
 	AlbumSearchCacheMu.Lock()
-	if hit, ok := AlbumSearchCache[ck]; ok && time.Since(hit.At) < 10*time.Minute {
+	if hit, ok := AlbumSearchCache[ck]; ok && time.Since(hit.At) < albumSearchCacheTTL {
 		AlbumSearchCacheMu.Unlock()
 		return hit.Items
 	}
@@ -142,6 +142,14 @@ var (
 const detailOKTTL = 12 * time.Hour
 const detailBadTTL = 10 * time.Minute
 
+// 刮削网络请求的缓存与等待时间：搜索结果 10 分钟、QQ 歌手缓存 15 分钟，
+// 单次平台请求最多等 20 秒。
+const (
+	albumSearchCacheTTL = 10 * time.Minute
+	qqArtistCacheTTL    = 15 * time.Minute
+	albumNetTimeout     = 20 * time.Second
+)
+
 func AlbumDetailNetease(cfg Obj, albumID string) *AlbumDetail {
 	if albumID == "" {
 		return nil
@@ -189,7 +197,7 @@ func albumDetailNeteaseFetch(cfg Obj, albumID string) *AlbumDetail {
 	urls = append(urls, provider.NeteaseURLs("/api/v2/album/"+albumID)...)
 	// 9 个入口 × 每次最多 2 次重试 × 8 秒，最坏能拖十几分钟；给单张专辑一个总预算，
 	// 到点立刻收手，剩下的入口交给下一次请求（失败缓存 10 分钟后再试）。
-	ctx, cancel := context.WithTimeout(provider.Ctx(cfg), 20*time.Second)
+	ctx, cancel := context.WithTimeout(provider.Ctx(cfg), albumNetTimeout)
 	defer cancel()
 	for _, u := range urls {
 		if ctx.Err() != nil {
@@ -274,7 +282,7 @@ func qqAlbumDetail(cfg Obj, albumMid string) *AlbumDetail {
 	}
 	// 老接口与 musicu 各 2 次重试，单张最坏能拖到半分钟；给两条路径一个总预算，
 	// 到点即收手，避免串行 8 张候选把一次核对拖成几分钟。
-	ctx, cancel := context.WithTimeout(provider.Ctx(cfg), 20*time.Second)
+	ctx, cancel := context.WithTimeout(provider.Ctx(cfg), albumNetTimeout)
 	defer cancel()
 	q := url.Values{}
 	q.Set("albummid", albumMid)
@@ -530,7 +538,7 @@ func qqArtistAlbums(cfg Obj, artist string, limit int) []AlbumItem {
 	}
 	ck := strings.ToLower(strings.TrimSpace(artist))
 	qqArtistCacheMu.Lock()
-	if hit, ok := qqArtistCache[ck]; ok && time.Since(hit.at) < 15*time.Minute {
+	if hit, ok := qqArtistCache[ck]; ok && time.Since(hit.at) < qqArtistCacheTTL {
 		items := hit.items
 		qqArtistCacheMu.Unlock()
 		if limit > 0 && len(items) > limit {

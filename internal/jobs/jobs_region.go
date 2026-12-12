@@ -22,6 +22,10 @@ import (
 // regionJobRunning 防止重复点「识别」起两个联网任务。
 var regionJobRunning atomic.Bool
 
+// regionLookupTimeout 是单个艺人的 MusicBrainz 查询上限，避免一个慢请求
+// 拖住整批地区识别。
+const regionLookupTimeout = 20 * time.Second
+
 // RegionJobMax 单次任务最多查多少个艺人。一次全查几千个会把 MusicBrainz 拖垮，
 // 也没必要——每次点按钮往下推进一批，剩下的下次继续。
 const RegionJobMax = 400
@@ -117,7 +121,7 @@ func StartRegionCheck() *Job {
 			name := names[key]
 			j.Tick(i+1, name)
 			// 继承任务上下文：取消任务时立刻中断在途请求，不必干等当前请求满 20 秒。
-			ctx, cancel := context.WithTimeout(j.Context(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(j.Context(), regionLookupTimeout)
 			info, err := provider.MusicBrainzArtistInfoCtx(ctx, cfg, name)
 			cancel()
 			if err != nil {

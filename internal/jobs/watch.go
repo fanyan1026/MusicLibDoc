@@ -25,6 +25,16 @@ import (
 // 在设置页点「立即检查新增/变更」人工补漏（定时轮询已在 2.2.45 移除）。
 // 另外 inotify 队列溢出时会触发一次全库扫描兜底。
 
+// 实时监控的固定节奏：启动失败/无目录时 30 秒后重试，配置兜底订阅每
+// 30 秒一次；目录防抖默认 30 秒，允许在 5–300 秒内调整。
+const (
+	watchLoopIdle        = 30 * time.Second
+	watchConfigTick      = 30 * time.Second
+	watchDebounceDefault = 30 * time.Second
+	watchDebounceMin     = 5 * time.Second
+	watchDebounceMax     = 300 * time.Second
+)
+
 // watchTempSuffixes 下载/中转过程中的中间文件：这些文件写完会被改名成正式
 // 音频，若在写入过程中就扫描会读到半截文件，必须过滤。
 var watchTempSuffixes = []string{
@@ -123,18 +133,18 @@ func StartMusicWatcher() {
 			cfg := store.LoadConfig()
 			w, _ := cfg["watch"].(core.Obj)
 			if w == nil || !core.Truthy(w["enabled"]) {
-				time.Sleep(30 * time.Second)
+				time.Sleep(watchLoopIdle)
 				continue
 			}
-			debounce := int(core.NumOr(w["debounce_seconds"], 30))
-			if debounce < 5 {
-				debounce = 5
+			debounce := time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
+			if debounce < watchDebounceMin {
+				debounce = watchDebounceMin
 			}
-			if debounce > 300 {
-				debounce = 300
+			if debounce > watchDebounceMax {
+				debounce = watchDebounceMax
 			}
 			// 一次 watcher 会话：订阅当前全部目录，直到配置变化时退出重建。
-			runWatchSession(cfg, store.MusicDirs(cfg), time.Duration(debounce)*time.Second)
+			runWatchSession(cfg, store.MusicDirs(cfg), debounce)
 		}
 	}()
 }
@@ -316,7 +326,7 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		Logf("WARN", "实时监控启动失败："+err.Error())
-		time.Sleep(30 * time.Second)
+		time.Sleep(watchLoopIdle)
 		return
 	}
 	defer watcher.Close()
@@ -335,7 +345,7 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 		// configTick 会重试失败目录；inotify 上限释放后即可自动恢复。
 		if len(dirs) == 0 {
 			Logf("WARN", "实时监控没有可监听的音乐目录")
-			time.Sleep(30 * time.Second)
+			time.Sleep(watchLoopIdle)
 			return
 		}
 		Logf("WARN", "实时监控暂未订阅到任何目录，将每 30 秒重试")
@@ -392,7 +402,7 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 		arm()
 	}
 
-	configTick := time.NewTicker(30 * time.Second)
+	configTick := time.NewTicker(watchConfigTick)
 	defer configTick.Stop()
 	lastDirs := strings.Join(dirs, "\x00")
 	lastDebounce := debounce
@@ -422,14 +432,14 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 			}
 			w, _ := cur["watch"].(core.Obj)
 			nowDirs := strings.Join(store.MusicDirs(cur), "\x00")
-			nowDebounce := 30 * time.Second
+			nowDebounce := watchDebounceDefault
 			if w != nil {
-				nowDebounce = time.Duration(int(core.NumOr(w["debounce_seconds"], 30))) * time.Second
-				if nowDebounce < 5*time.Second {
-					nowDebounce = 5 * time.Second
+				nowDebounce = time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
+				if nowDebounce < watchDebounceMin {
+					nowDebounce = watchDebounceMin
 				}
-				if nowDebounce > 300*time.Second {
-					nowDebounce = 300 * time.Second
+				if nowDebounce > watchDebounceMax {
+					nowDebounce = watchDebounceMax
 				}
 			}
 			// exclude_dirs 变化也要重建会话：已经订阅的目录不会因为被排除

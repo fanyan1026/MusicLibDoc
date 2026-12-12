@@ -74,7 +74,17 @@ func DiagList(cfg Obj) []interface{} {
 	return out
 }
 
-var providerDialer = &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+// providerDialer 使用的超时与请求总超时：普通接口 8 秒，走代理时放宽到 12 秒；
+// 封面图片由独立的 60 秒预算控制（见 provider/cover.go）。
+const (
+	providerDialTimeout         = 30 * time.Second
+	providerKeepAlive           = 30 * time.Second
+	providerRequestTimeout      = 8 * time.Second
+	providerRequestTimeoutProxy = 12 * time.Second
+	providerCoverTimeout        = 60 * time.Second
+)
+
+var providerDialer = &net.Dialer{Timeout: providerDialTimeout, KeepAlive: providerKeepAlive}
 
 // 勾选「优先 IPv4」时强制用 tcp4 拨号；部分 NAS 的 IPv6 出口不通，
 // 否则 http.Transport 会先试 IPv6，白白耗掉整个超时。
@@ -236,9 +246,9 @@ func ProviderClient(cfg Obj) *http.Client {
 		}
 		proxyKey = pu.String()
 	}
-	timeout := 8 * time.Second
+	timeout := providerRequestTimeout
 	if proxyURL != nil {
-		timeout = 12 * time.Second
+		timeout = providerRequestTimeoutProxy
 	}
 	// 用解析后的代理 URL 做 key：非法代理、省略 http://、末尾斜杠等写法
 	// 不再各自占一个缓存槽，避免无意义的重复 Client。

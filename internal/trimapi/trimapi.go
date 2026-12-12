@@ -27,6 +27,10 @@ import (
 
 const (
 	appName = "MusicLibDoc"
+
+	// 飞牛开放 API 走 Unix Socket，单次请求 3 秒足够；连接池空闲 90 秒回收。
+	trimAPIHTTPTimeout     = 3 * time.Second
+	trimAPIIdleConnTimeout = 90 * time.Second
 )
 
 var (
@@ -89,14 +93,14 @@ var (
 func client() *http.Client {
 	clientOnce.Do(func() {
 		sharedClient = &http.Client{
-			Timeout: 3 * time.Second,
+			Timeout: trimAPIHTTPTimeout,
 			Transport: &http.Transport{
 				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 					return dialFunc(ctx)
 				},
 				MaxIdleConns:        8,
 				MaxIdleConnsPerHost: 8,
-				IdleConnTimeout:     90 * time.Second,
+				IdleConnTimeout:     trimAPIIdleConnTimeout,
 			},
 		}
 	})

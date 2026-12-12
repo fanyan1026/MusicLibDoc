@@ -372,10 +372,13 @@ var renameAudioCache struct {
 	val bool
 }
 
+// renameAudioCacheTTL 控制 rename_audio_with_lrc 配置的内存缓存刷新间隔。
+const renameAudioCacheTTL = 3 * time.Second
+
 func renameAudioOn() bool {
 	renameAudioCache.mu.Lock()
 	defer renameAudioCache.mu.Unlock()
-	if time.Since(renameAudioCache.at) < 3*time.Second {
+	if time.Since(renameAudioCache.at) < renameAudioCacheTTL {
 		return renameAudioCache.val
 	}
 	cfg := store.LoadConfig()

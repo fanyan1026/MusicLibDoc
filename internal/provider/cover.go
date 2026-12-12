@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -121,7 +120,7 @@ func FetchCoverImage(cfg Obj, u string) []byte {
 	// 封面是 1000px 级别的大图（1–3 MB），弱网/跨境代理下用接口的 8s 总超时
 	// （含读 body）必然掐断，以前静默当「没有封面」。图片单独给 60s deadline，
 	// 失败留日志，便于和「平台上确实没有封面」区分。
-	ctx, cancel := context.WithTimeout(ctxOf(cfg), 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctxOf(cfg), providerCoverTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {

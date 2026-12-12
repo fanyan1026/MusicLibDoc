@@ -23,6 +23,10 @@ type localArtistName struct {
 	Albums int
 }
 
+// onlineAliasTimeout 是单次「联网查询歌手别名」的总上限，避免平台接口
+// 偶发卡住时整批任务一直不返回。
+const onlineAliasTimeout = 120 * time.Second
+
 type onlineArtistLookup struct {
 	Local  string
 	Albums int
@@ -100,7 +104,7 @@ func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 	}
 	// 给整批查询一个总预算：单个请求 8 秒、4 并发、最多 300 位歌手，
 	// 没有总超时最坏能拖十几分钟，页面只能一直转圈。
-	ctx, cancel := context.WithTimeout(parent, 120*time.Second)
+	ctx, cancel := context.WithTimeout(parent, onlineAliasTimeout)
 	defer cancel()
 	results := make([]onlineArtistLookup, 0, len(locals))
 	var mu sync.Mutex

@@ -406,7 +406,8 @@ func (m *Manager) markZombie(j *Job, msg string) {
 // 僵尸状态并中断在途请求，槽位保留到原 goroutine 真正退出，避免并发写同一批文件。
 func (m *Manager) watchdog(j *Job) {
 	const idleLimit = 30 * time.Minute
-	ticker := time.NewTicker(30 * time.Second)
+	const watchdogTick = 30 * time.Second
+	ticker := time.NewTicker(watchdogTick)
 	defer ticker.Stop()
 	for range ticker.C {
 		if j.finished.Load() {

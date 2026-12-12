@@ -56,6 +56,16 @@ const CoverThumbSuffix = coverThumbSuffix
 // 刻意不 os.Chtimes——那会让 NAS 机械盘被每次看图唤醒。
 const coverThumbTTL = 30 * 24 * time.Hour
 
+// 封面缓存的清理窗口：崩溃残留临时文件超过 1 小时才删；自动 GC 保留
+// 10 分钟内的派生缩略图，手动清理仍保留 2 分钟「刚写入」保护；文件读失败
+// 日志每小时最多打一条，避免大库刷屏。
+const (
+	coverTmpSweepAge      = time.Hour
+	coverGCPinWindow      = 10 * time.Minute
+	coverGCPinWindowForce = 2 * time.Minute
+	coverErrLogInterval   = time.Hour
+)
+
 // 专辑缩略图的最近命中时间只放内存：用于自动 GC 判断「这张图最近还有人看」，
 // 避免删掉常用热图。刻意不 os.Chtimes——那会让 NAS 机械盘被每次看图唤醒。
 var (
@@ -456,7 +466,7 @@ func noteCoverFileReadErr(path string, err error) {
 	}
 	now := time.Now().Unix()
 	prev := coverFileErrLogAt.Load()
-	if now-prev < 3600 || !coverFileErrLogAt.CompareAndSwap(prev, now) {
+	if now-prev < int64(coverErrLogInterval/time.Second) || !coverFileErrLogAt.CompareAndSwap(prev, now) {
 		return
 	}
 	store.Logf("WARN", fmt.Sprintf("封面缓存文件不可读：%s：%v", path, err))
@@ -467,7 +477,7 @@ func noteCoverFileReadErr(path string, err error) {
 // 但崩溃后残留既不计入 CoverStoreStats（只统计 .jpg），也不会被 GC 枚举命中，
 // 会一直占磁盘且不进入容量上限。只删超过 1 小时的，避免误删正在写的那份。
 func sweepCoverTmpFiles(shouldAbort func() bool) (aborted bool) {
-	cutoff := time.Now().Add(-time.Hour)
+	cutoff := time.Now().Add(-coverTmpSweepAge)
 	removed := 0
 	var lastErr error
 	defer func() {
@@ -563,12 +573,12 @@ func CoverStoreGC(refs map[string]bool, legacyRefs map[string]bool, limit int64,
 	// hex 专辑缩略图是像浏览器缓存一样的派生文件：自动模式按 TTL 回收，
 	// 手动 force 直接清空（保留 2 分钟刚生成保护）。
 	now := time.Now()
-	cutoff := now.Add(-10 * time.Minute).Unix()
+	cutoff := now.Add(-coverGCPinWindow).Unix()
 	if limit <= 0 {
 		// 手动 force 也保留一个很短的「刚写入」保护：封面编辑/按需补封面
 		// 是先写缓存、后保存曲库，两者之间没有引用，删掉就会让曲库指向 404。
 		// 2 分钟足够覆盖「写标签 + 落库」的窗口，又不会让按钮看起来没反应。
-		cutoff = now.Add(-2 * time.Minute).Unix()
+		cutoff = now.Add(-coverGCPinWindowForce).Unix()
 	}
 	// 访问表预加载放在写锁外：只受 coverAccessMu 保护，不需要和删除互斥；
 	// 放在写锁内只会多占封面请求的排队时间。

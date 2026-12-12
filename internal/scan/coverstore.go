@@ -168,6 +168,9 @@ var (
 	coverGCRunning bool
 )
 
+// coverGCInterval 是自动封面缓存清理的最小间隔，避免每次扫描都统计。
+const coverGCInterval = 10 * time.Minute
+
 // MaybeCoverStoreGC 按需清理；10 分钟内最多执行一次，避免每次扫描都统计。
 // 自动模式有两个触发来源，日志不假定一定是「超限」：
 //  1. obj/ 总量超过 cover_cache_max_mb；
@@ -180,7 +183,7 @@ func MaybeCoverStoreGC(abort ...func() bool) {
 		return
 	}
 	coverGCMu.Lock()
-	if coverGCRunning || time.Since(coverGCLast) < 10*time.Minute {
+	if coverGCRunning || time.Since(coverGCLast) < coverGCInterval {
 		coverGCMu.Unlock()
 		return
 	}

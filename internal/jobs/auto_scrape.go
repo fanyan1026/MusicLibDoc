@@ -13,6 +13,15 @@ import (
 
 var AutoScrapeBusy atomic.Bool
 
+// 自动刮削一轮的等待上限：扫描 30 分钟，后续自动任务 3 小时；
+// waitJob 轮询从 2 秒指数退避到 30 秒，避免长任务把 CPU 唤醒打满。
+const (
+	autoScrapeScanWait     = 30 * time.Minute
+	autoScrapeCycleWait    = 3 * time.Hour
+	waitJobInitialInterval = 2 * time.Second
+	waitJobMaxInterval     = 30 * time.Second
+)
+
 // RunAutoScrapeCycle 由「立即检查新增/变更」按钮触发，做一次全库增量扫描 +
 // 刮削。常驻定时器已移除：日常变化由实时监控（fsnotify）事件驱动，事件
 // 漏掉时（远程挂载/网盘无 inotify、队列溢出）由用户点此按钮人工补漏。
@@ -27,8 +36,8 @@ func RunAutoScrapeCycle() {
 		SetAutoScrapeState("scan_busy", "已有扫描任务在进行，本轮跳过")
 		return
 	}
-	if !waitJob(scanJob, 30*time.Minute) {
-		SetAutoScrapeState("scan_error", "扫描超过 30 分钟没有完成，已终止")
+	if !waitJob(scanJob, autoScrapeScanWait) {
+		SetAutoScrapeState("scan_error", fmt.Sprintf("扫描超过 %d 分钟没有完成，已终止", int(autoScrapeScanWait/time.Minute)))
 		return
 	}
 	// 同一轮只取一份配置快照：以前 batch 用扫描前的配置、tag_fix 用扫描后的最新
@@ -71,8 +80,8 @@ func RunAutoScrapeCycle() {
 		SetAutoScrapeState("auto_busy", "已有全自动或扫描任务在进行，本轮跳过")
 		return
 	}
-	if !waitJob(autoJob, 3*time.Hour) {
-		SetAutoScrapeState("auto_error", "全自动整理超过 3 小时没有完成，已终止")
+	if !waitJob(autoJob, autoScrapeCycleWait) {
+		SetAutoScrapeState("auto_error", fmt.Sprintf("全自动整理超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour)))
 		return
 	}
 	st := autoJob.GetStatus()
@@ -373,8 +382,8 @@ func waitJob(j *Job, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	// 指数退避：2s → 30s。固定 2 秒轮询在 3 小时上限下要唤醒约 5400 次，
 	// 每次都取任务锁读状态；任务通常几分钟内结束，前几次 2 秒足够灵敏。
-	interval := 2 * time.Second
-	const maxInterval = 30 * time.Second
+	interval := waitJobInitialInterval
+	const maxInterval = waitJobMaxInterval
 	for {
 		switch j.GetStatus() {
 		case "done", "error", "cancelled":

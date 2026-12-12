@@ -18,6 +18,9 @@ import (
 // ErrUnsafeURL 表示地址不是可请求的外网 http(s) 资源。
 var ErrUnsafeURL = errors.New("地址不是可请求的外网 http(s) 资源")
 
+// dnsGuardTimeout 是 URL 安全校验时单次 DNS 解析的上限。
+const dnsGuardTimeout = 3 * time.Second
+
 // CheckExternalURL 校验一个外部地址是否允许服务端请求。
 // 域名会解析后逐个检查，任一解析结果是内网/本机就整体拒绝。
 func CheckExternalURL(raw string) error {
@@ -45,7 +48,7 @@ func CheckExternalURL(raw string) error {
 		return nil
 	}
 	// 域名必须解析后再判定：攻击者可以用一个公网域名解析到 127.0.0.1。
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dnsGuardTimeout)
 	defer cancel()
 	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil || len(addrs) == 0 {
@@ -72,7 +75,7 @@ func dialChecked(ctx context.Context, network, addr string) (net.Conn, error) {
 	if ip := net.ParseIP(host); ip != nil {
 		ips = []net.IP{ip}
 	} else {
-		rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		rctx, cancel := context.WithTimeout(ctx, dnsGuardTimeout)
 		defer cancel()
 		addrs, lerr := net.DefaultResolver.LookupIPAddr(rctx, host)
 		if lerr != nil || len(addrs) == 0 {

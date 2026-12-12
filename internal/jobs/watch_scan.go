@@ -471,8 +471,8 @@ func triggerWatchAutoScrape(tmap map[string]core.Obj) {
 		if autoJob == nil {
 			return
 		}
-		if !waitJob(autoJob, 3*time.Hour) {
-			SetAutoScrapeState("error", "实时监控刮削超过 3 小时没有完成，已终止")
+		if !waitJob(autoJob, autoScrapeCycleWait) {
+			SetAutoScrapeState("error", fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour)))
 			return
 		}
 		st := autoJob.GetStatus()

@@ -448,6 +448,16 @@ const (
 	updateForceMinInterval = time.Minute
 )
 
+// HTTP 层里的等待窗口：缓存维护长轮询、平台连通性探测、网络探测拨号，
+// 以及按文件名兜底找路径的索引缓存。
+const (
+	coverGCStatusWait     = 20 * time.Second
+	coverGCStatusPoll     = 200 * time.Millisecond
+	providerProbeTimeout  = 45 * time.Second
+	netProbeDialTimeout   = 4 * time.Second
+	audioRelocateIndexTTL = 5 * time.Minute
+)
+
 func CheckUpdate(force bool) UpdateInfo {
 	// 强制刷新也必须在同一把锁内完成网络请求，避免并发 force=1 穿透缓存，
 	// 同时向 GitHub 发出多份请求并互相覆盖结果。
@@ -1866,7 +1876,7 @@ func Handler(assets fs.FS) http.Handler {
 		key := strings.Join(dirs, "\x00")
 		audioRelocate.Lock()
 		defer audioRelocate.Unlock()
-		if audioRelocate.byName != nil && audioRelocate.dirKey == key && time.Since(audioRelocate.at) <= 5*time.Minute {
+		if audioRelocate.byName != nil && audioRelocate.dirKey == key && time.Since(audioRelocate.at) <= audioRelocateIndexTTL {
 			return
 		}
 		idx := map[string][]string{}
@@ -2480,12 +2490,12 @@ func Handler(assets fs.FS) http.Handler {
 		// ?wait=1 长轮询：任务结束立即返回（最多挂 20 秒），
 		// 前端不用按固定间隔反复问，按钮恢复也从「最多 5 秒」变成「最多 200ms」。
 		if r.URL.Query().Get("wait") == "1" {
-			deadline := time.Now().Add(20 * time.Second)
+			deadline := time.Now().Add(coverGCStatusWait)
 			for jobs.ScanJobBusy.Load() && time.Now().Before(deadline) {
 				select {
 				case <-r.Context().Done():
 					return
-				case <-time.After(200 * time.Millisecond):
+				case <-time.After(coverGCStatusPoll):
 				}
 			}
 		}
@@ -2532,7 +2542,7 @@ func Handler(assets fs.FS) http.Handler {
 			// 同步接口里串行打多个平台，最坏要几分钟：飞牛网关/反代早超时了，
 			// 用户拿到的是 504 错误页而不是 JSON。这里给整次探测一个总超时，
 			// 用 WithCtx 把 ctx 挂到 provider 层，超时即中断在途请求。
-			probeCtx, cancelProbe := context.WithTimeout(r.Context(), 45*time.Second)
+			probeCtx, cancelProbe := context.WithTimeout(r.Context(), providerProbeTimeout)
 			defer cancelProbe()
 			pcfg, done := provider.WithCtx(cfg, probeCtx)
 			defer done()
@@ -2551,7 +2561,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			if probeCtx.Err() != nil {
 				sample["timeout"] = true
-				out["probe_note"] = "探测超时（45 秒），部分平台状态可能没取到，可稍后重试"
+				out["probe_note"] = fmt.Sprintf("探测超时（%d 秒），部分平台状态可能没取到，可稍后重试", int(providerProbeTimeout/time.Second))
 			}
 			out["sample"] = sample
 		}
@@ -2598,7 +2608,7 @@ func Handler(assets fs.FS) http.Handler {
 		okCount := 0
 		for _, h := range hosts {
 			start := time.Now()
-			conn, err := net.DialTimeout("tcp", h, 4*time.Second)
+			conn, err := net.DialTimeout("tcp", h, netProbeDialTimeout)
 			ms := time.Since(start).Milliseconds()
 			cell := core.Obj{"ok": err == nil, "ms": ms}
 			if err != nil {
