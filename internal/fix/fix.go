@@ -40,18 +40,26 @@ func WriteTextVerified(path, text string) error {
 	if raw, err := os.ReadFile(path); err == nil { // #nosec G304 -- path 为已入库歌词文件，修复入口已校验音乐目录
 		final = applyLRCNewline(text, lrcNewline(raw))
 	}
-	return store.TxWrite(path, func() error {
+	err := store.TxWrite(path, func() error {
 		return store.AtomicWrite(path, final)
 	}, func(p string) error {
 		got, err := os.ReadFile(p) // #nosec G304 -- 刚写入的歌词文件
 		if err != nil {
-			return err
+			return core.NewDetailError("lrc_write_verify_failed", err, core.Obj{"path": filepath.Base(p), "detail": err.Error()})
 		}
 		if string(got) != final {
-			return fmt.Errorf("读回内容与写入不一致（写入 %d 字节，读回 %d 字节）", len(final), len(got))
+			msg := fmt.Sprintf("读回内容与写入不一致（写入 %d 字节，读回 %d 字节）", len(final), len(got))
+			return core.NewDetailError("lrc_write_verify_failed", errors.New(msg), core.Obj{"written": len(final), "read": len(got)})
 		}
 		return nil
 	})
+	if err != nil {
+		if _, ok := core.DetailErrorOf(err); ok {
+			return err
+		}
+		return core.NewDetailError("lrc_write_io", err, core.Obj{"path": filepath.Base(path), "detail": err.Error()})
+	}
+	return nil
 }
 
 // WriteTextLocked 在路径锁内做一次带校验的文本写入。曲库扫描/批量任务会并发

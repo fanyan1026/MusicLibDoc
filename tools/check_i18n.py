@@ -381,18 +381,23 @@ def go_apperr_code_missing():
 
 
 def go_detail_code_missing():
-    """响应里写死的 detail_code 必须有 @detail/<code> 英文模板。"""
+    """detail_code 与 NewDetailError 的码必须有 @detail/<code> 英文模板。"""
     keys = en_dict_keys()
     missing = []
+    patterns = (
+        r'"detail_code"\s*:\s*"([a-z][a-z0-9_]+)"',
+        r'NewDetailError\(\s*"([a-z][a-z0-9_]+)"',
+    )
     for path in sorted((ROOT / "internal").rglob("*.go")):
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r'"detail_code"\s*:\s*"([a-z][a-z0-9_]+)"', text):
-            code = m.group(1)
-            if "@detail/" + code not in keys:
-                line = text.count("\n", 0, m.start()) + 1
-                missing.append(f"{path.relative_to(ROOT)}:{line} @detail/{code}")
+        for pat in patterns:
+            for m in re.finditer(pat, text):
+                code = m.group(1)
+                if "@detail/" + code not in keys:
+                    line = text.count("\n", 0, m.start()) + 1
+                    missing.append(f"{path.relative_to(ROOT)}:{line} @detail/{code}")
     return missing
 
 

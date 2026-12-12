@@ -261,6 +261,12 @@ const I18N_TEXT = {
     "@detail/tagio_io": "File I/O failed while accessing the tags.",
     "@detail/tagio_partial": "Only part of the tags were written.",
     "@detail/tagio_error": "Tag operation failed.",
+    "@detail/lrc_write_io": "File write failed: {detail}",
+    "@detail/lrc_write_verify_failed": "The lyrics file did not match after writing (wrote {written} bytes, read back {read}).",
+    "@detail/lrc_read_io": "Could not read the lyrics file: {detail}",
+    "@detail/db_corrupt": "The library is in corrupt-protection mode and refused the write. Run a full scan to recover.",
+    "@detail/db_tracks_invalid": "The library's track table has an invalid structure and refused the write.",
+    "@detail/db_save_failed": "Library write failed: {detail}",
     "@api/unsupported_mark": "Unsupported mark: {flag}",
     "@api/config_backup_missing": "No usable config backup is available.",
     "@api/config_corrupt_backup_missing": "No corrupted-config backup is available.",
@@ -295,9 +301,9 @@ const I18N_TEXT = {
     "@api/music_dirs_empty": "Music directories cannot be empty (the current config has {count})",
     "@api/music_dir_invalid": "Music directory does not exist or is not an absolute path: {path}",
     "@api/mark_save_failed": "Failed to save the mark: {detail}",
-    "@api/lyrics_write_failed": "Write failed: {detail}",
-    "@api/lyrics_saved_index_failed": "The lyrics file was written, but the library save failed: {detail}",
-    "@api/lyrics_read_failed": "Failed to read lyrics: {detail}",
+    "@api/lyrics_write_failed": "{detail_text}",
+    "@api/lyrics_saved_index_failed": "The lyrics file was written, but the library save failed: {detail_text}",
+    "@api/lyrics_read_failed": "{detail_text}",
     "@api/login_rate_limited": "Too many sign-in attempts. Try again in {seconds}s",
     "@api/intake_undo_ledger_failed": "The file was returned to its source directory, but the intake ledger could not be saved: {detail}. After restart the record may still show as imported; retry undo or edit data/intake.json manually",
     "@api/intake_undo_failed": "Undo failed: {detail}",
@@ -2105,14 +2111,16 @@ function trServer(text) {
    没有 code 的旧响应仍用 detail 原文，兼容不变。 */
 function trApiParams(params) {
   const p = Object.assign({}, params || {});
+  const raw = p.detail != null ? trServer(String(p.detail)) : "";
   const code = String(p.detail_code || "");
   if (!code) {
-    if (p.detail != null) p.detail_text = String(p.detail);
+    if (p.detail != null) p.detail_text = raw;
     return p;
   }
   const dict = I18N_TEXT[currentLang()] || {};
   const key = "@detail/" + code;
-  p.detail_text = dict[key] ? formatText(dict[key], p) : String(p.detail || "");
+  const fill = Object.assign({}, p, { detail: raw });
+  p.detail_text = dict[key] ? formatText(dict[key], fill) : raw;
   return p;
 }
 

@@ -24,3 +24,28 @@ func AppErrorOf(err error) (*AppError, bool) {
 	}
 	return nil, false
 }
+
+// DetailError 给「外层已有 API 错误码、只需要给明细原因一个稳定码」的场景用。
+// 它保留原始错误文本与 %w 链，Error() 不额外加前缀，日志和老客户端看到的
+// 仍是原来那句话；HTTP 层把 Code/Params 放进 params.detail_code。
+type DetailError struct {
+	Code   string
+	Params Obj
+	Err    error
+}
+
+func (e *DetailError) Error() string { return e.Err.Error() }
+
+func (e *DetailError) Unwrap() error { return e.Err }
+
+func NewDetailError(code string, err error, params Obj) *DetailError {
+	return &DetailError{Code: code, Params: params, Err: err}
+}
+
+func DetailErrorOf(err error) (*DetailError, bool) {
+	var target *DetailError
+	if errors.As(err, &target) {
+		return target, true
+	}
+	return nil, false
+}

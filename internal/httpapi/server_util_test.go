@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http/httptest"
 	"testing"
 
@@ -58,6 +60,17 @@ func TestTagDetailCarriesKindAndField(t *testing.T) {
 		t.Fatalf("format/field = %#v", p)
 	}
 	if p["detail"] != "DSF 不支持写入歌词字段" {
+		t.Fatalf("detail fallback = %#v", p["detail"])
+	}
+}
+
+func TestCauseDetailCarriesDetailErrorCode(t *testing.T) {
+	err := core.NewDetailError("lrc_write_io", errors.New("permission denied"), core.Obj{"path": "x.lrc"})
+	p := causeDetail(fmt.Errorf("外层：%w", err))
+	if p["detail_code"] != "lrc_write_io" || p["path"] != "x.lrc" {
+		t.Fatalf("causeDetail = %#v", p)
+	}
+	if p["detail"] != "permission denied" {
 		t.Fatalf("detail fallback = %#v", p["detail"])
 	}
 }

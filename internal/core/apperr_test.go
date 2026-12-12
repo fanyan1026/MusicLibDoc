@@ -26,3 +26,16 @@ func TestAppErrorSurvivesWrapping(t *testing.T) {
 		t.Fatalf("errors.As 应穿透 %%w 包装，得到 %#v ok=%v", got, ok)
 	}
 }
+
+func TestDetailErrorKeepsMessageAndSurvivesWrapping(t *testing.T) {
+	base := fmt.Errorf("permission denied")
+	err := NewDetailError("lrc_write_io", base, Obj{"path": "x.lrc"})
+	if err.Error() != "permission denied" {
+		t.Fatalf("DetailError 不应改写原始消息，得到 %q", err.Error())
+	}
+	wrapped := fmt.Errorf("外层：%w", err)
+	got, ok := DetailErrorOf(wrapped)
+	if !ok || got.Code != "lrc_write_io" || got.Params["path"] != "x.lrc" {
+		t.Fatalf("errors.As 应穿透 %%w 包装，得到 %#v ok=%v", got, ok)
+	}
+}

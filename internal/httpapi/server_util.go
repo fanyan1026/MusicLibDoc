@@ -159,6 +159,20 @@ func tagDetail(err error) core.Obj {
 	return p
 }
 
+// causeDetail 把底层 DetailError 的稳定码带进 params.detail_code；调用方保留
+// 自己的外层 code（例如 lyrics_write_failed），只把「为什么失败」交给前端本地化。
+func causeDetail(err error) core.Obj {
+	p := core.Obj{"detail": err.Error()}
+	if de, ok := core.DetailErrorOf(err); ok {
+		p["detail"] = de.Err.Error()
+		p["detail_code"] = de.Code
+		for k, v := range de.Params {
+			p[k] = v
+		}
+	}
+	return p
+}
+
 // CSVCell 防止 CSV 公式注入：Excel/表格软件会把以 = + - @ 或制表符开头的单元格当公式执行。
 func CSVCell(s string) string {
 	// 用 utf8.DecodeRuneInString 取真正的首字符：rune(s[0]) 是把首字节当码点，

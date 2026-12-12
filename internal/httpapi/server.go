@@ -1736,7 +1736,7 @@ func Handler(assets fs.FS) http.Handler {
 			unlock := store.LockPath(target)
 			defer unlock()
 			if err := fix.WriteTextVerified(target, text); err != nil {
-				WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), core.Obj{"detail": err.Error()})
+				WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 				return
 			}
 			rec["lrc_path"] = target
@@ -1745,7 +1745,7 @@ func Handler(assets fs.FS) http.Handler {
 			fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
 			fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 			if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-				WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+				WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 				return
 			}
 		}
@@ -1783,19 +1783,20 @@ func Handler(assets fs.FS) http.Handler {
 		defer unlock()
 		raw, err := os.ReadFile(target) // #nosec G304 G703 -- 前面 TrackLrcPathOK(rec) 已校验歌词路径在授权音乐目录内
 		if err != nil {
-			WriteErrC(w, 500, "lyrics_read_failed", "读取歌词失败："+err.Error(), core.Obj{"detail": err.Error()})
+			err = core.NewDetailError("lrc_read_io", err, core.Obj{"path": filepath.Base(target), "detail": err.Error()})
+			WriteErrC(w, 500, "lyrics_read_failed", "读取歌词失败："+err.Error(), causeDetail(err))
 			return
 		}
 		text := core.SetLRCOffset(core.DetectEncoding(raw).Text, offsetMS)
 		if err := fix.WriteTextVerified(target, text); err != nil {
-			WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), core.Obj{"detail": err.Error()})
+			WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 			return
 		}
 		rec["edited_at"] = time.Now().Unix()
 		fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
 		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 		if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-			WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+			WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 			return
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "message": "整体偏移已保存", "offset_ms": offsetMS,
