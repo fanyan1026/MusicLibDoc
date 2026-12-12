@@ -405,18 +405,20 @@ def go_job_code_missing():
 
 
 def go_job_log_missing():
-    """LogC 的固定任务日志 code 必须有 @joblog/<code> 英文模板。"""
+    """LogC / LogP 的任务日志 code 必须有 @joblog/<code> 英文模板。"""
     keys = en_dict_keys()
     missing = []
     for path in sorted((ROOT / "internal" / "jobs").glob("*.go")):
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r'LogC\([\s\S]{0,500}?"([a-z][a-z0-9_]+)"\s*\)', text):
-            code = m.group(1)
-            if "@joblog/" + code not in keys:
-                line = text.count("\n", 0, m.start()) + 1
-                missing.append(f"{path.name}:{line} @joblog/{code}")
+        for pat in (r'LogP\([\s\S]{0,500}?"([a-z][a-z0-9_]+)"\s*,\s*core\.Obj',
+                    r'LogC\([\s\S]{0,500}?"([a-z][a-z0-9_]+)"\s*\)'):
+            for m in re.finditer(pat, text):
+                code = m.group(1)
+                if "@joblog/" + code not in keys:
+                    line = text.count("\n", 0, m.start()) + 1
+                    missing.append(f"{path.name}:{line} @joblog/{code}")
     return missing
 
 

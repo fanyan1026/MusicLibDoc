@@ -204,4 +204,10 @@ func TestLogCCarriesCode(t *testing.T) {
 	if _, ok := last["log_code"]; ok {
 		t.Fatalf("Logf 不应带 log_code: %#v", last)
 	}
+	j.LogP("error", "下载结果：3 首曲库保存失败：磁盘已满", "lyrics_save_failed", core.Obj{"n": 3, "detail": "磁盘已满"})
+	last = j.Logs[len(j.Logs)-1]
+	params, ok := last["log_params"].(core.Obj)
+	if last["log_code"] != "lyrics_save_failed" || !ok || core.NumOr(params["n"], 0) != 3 {
+		t.Fatalf("LogP entry=%#v", last)
+	}
 }

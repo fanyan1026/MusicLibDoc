@@ -24,6 +24,11 @@ func (j *Job) LogC(level, msg, code string) {
 	j.logf(level, msg, code, nil)
 }
 
+// LogP 记一条带参数的日志：msg 是中文兜底，code + params 供前端本地化。
+func (j *Job) LogP(level, msg, code string, params core.Obj) {
+	j.logf(level, msg, code, params)
+}
+
 func (j *Job) logf(level, msg, code string, params core.Obj) {
 	j.mu.Lock()
 	j.lastBeat = time.Now()

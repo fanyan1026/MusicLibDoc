@@ -586,7 +586,8 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		// 有音乐目录不可访问时，本次结果是残缺的：绝不能用它整库替换，
 		// 否则挂载点/存储池临时离线会把该目录下所有曲目从曲库删掉。
 		if len(res.BadRoots) > 0 {
-			j.Logf("error", "以下音乐目录不可访问，已停止，曲库未改动："+strings.Join(res.BadRoots, "；"))
+			j.LogP("error", "以下音乐目录不可访问，已停止，曲库未改动："+strings.Join(res.BadRoots, "；"),
+				"scan_bad_roots", core.Obj{"roots": strings.Join(res.BadRoots, "; ")})
 			j.SetSummary(core.Obj{"error": "音乐目录不可访问，曲库未改动", "bad_roots": res.BadRoots})
 			j.SetStatus("error")
 			return
@@ -598,7 +599,8 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			tmap[core.Str(t["id"])] = t
 		}
 		if len(res.AliasCarried) > 0 {
-			j.Logf("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(res.AliasCarried)))
+			j.LogP("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(res.AliasCarried)),
+				"scan_alias_carried", core.Obj{"n": len(res.AliasCarried)})
 		}
 		// 空扫描保护必须排在下面所有 PreserveSkippedRecords 之前，并且按「本次
 		// 真实扫到的曲目数」判断：保留逻辑会把旧记录复制回 tmap，用 len(tmap)
@@ -608,7 +610,8 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		if EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
 			// 空扫描也可能伴随大量跳过目录（整根不可读），完整清单同样要留存。
 			SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
-			j.Logf("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首）。为避免误清空曲库，本次结果未保存，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件、排除规则是否过严。", len(prevTracks)))
+			j.LogP("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首）。为避免误清空曲库，本次结果未保存，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件、排除规则是否过严。", len(prevTracks)),
+				"scan_no_audio_prev", core.Obj{"prev": len(prevTracks)})
 			j.SetSummary(core.Obj{
 				"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
 				"empty_roots": emptyRoots,
@@ -635,15 +638,17 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			} else {
 				skippedTop = res.SkippedDirs
 			}
-			j.Logf("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留（共 %d 首）。前 20 个：%s",
-				skippedCount, kept, strings.Join(skippedTop, "；")))
+			j.LogP("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留（共 %d 首）。前 20 个：%s",
+				skippedCount, kept, strings.Join(skippedTop, "；")),
+				"scan_dirs_skipped", core.Obj{"count": skippedCount, "kept": kept, "top": strings.Join(skippedTop, "; ")})
 		}
 		// 空目录本身可以是正常状态，但「上次有曲目、本次整根为 0」更像 NAS
 		// 挂载点后的空目录。保留该根旧记录，其它正常根仍按本次结果更新。
 		if len(emptyRoots) > 0 {
 			kept := PreserveSkippedRecords(prevTracks, tmap, scan.AliasRoots(cfg, emptyRoots))
-			j.Logf("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录，防止空挂载点误删曲库：%s",
-				len(emptyRoots), kept, strings.Join(emptyRoots, "；")))
+			j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录，防止空挂载点误删曲库：%s",
+				len(emptyRoots), kept, strings.Join(emptyRoots, "；")),
+				"scan_empty_roots", core.Obj{"count": len(emptyRoots), "kept": kept, "roots": strings.Join(emptyRoots, "; ")})
 		}
 		// scan.ScanLibrary 每次重建曲目对象；自动刮削基线必须跨扫描保留，否则每次扫描
 		// 都会把整库当成“新增”重新处理。
@@ -723,7 +728,8 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		if err := replace(db, func(cur, next core.Obj) {
 			MergeScanWithCurrentFiles(cur, next, scanStarted, mergeFiles)
 		}); err != nil {
-			j.Logf("error", "写入曲库失败："+err.Error())
+			j.LogP("error", "写入曲库失败："+err.Error(),
+				"scan_save_failed", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
@@ -853,7 +859,8 @@ func StartFix(req core.Obj, title string) *Job {
 				return
 			}
 			if err := SaveTrackBatch(pendingFresh, pendingBase); err != nil {
-				j.Logf("error", fmt.Sprintf("修复结果：%d 首曲库保存失败：%s", len(pendingFresh), err.Error()))
+				j.LogP("error", fmt.Sprintf("修复结果：%d 首曲库保存失败：%s", len(pendingFresh), err.Error()),
+					"fix_save_failed", core.Obj{"n": len(pendingFresh), "detail": err.Error()})
 				// 改名动作在写库之前就动了磁盘：不把文件搬回去，曲库会指向一个
 				// 已不存在的旧路径，下次扫描按新路径重建记录，人工标记全丢。
 				rolled, notRolled := 0, 0
@@ -868,10 +875,12 @@ func StartFix(req core.Obj, title string) *Job {
 					}
 				}
 				if rolled > 0 {
-					j.Logf("warn", fmt.Sprintf("曲库保存失败，已把 %d 首改名的文件搬回原位", rolled))
+					j.LogP("warn", fmt.Sprintf("曲库保存失败，已把 %d 首改名的文件搬回原位", rolled),
+						"fix_rollback_ok", core.Obj{"n": rolled})
 				}
 				if notRolled > 0 {
-					j.Logf("error", fmt.Sprintf("%d 首改名回滚失败，文件可能已不在曲库记录的旧路径上，请手动核对", notRolled))
+					j.LogP("error", fmt.Sprintf("%d 首改名回滚失败，文件可能已不在曲库记录的旧路径上，请手动核对", notRolled),
+						"fix_rollback_fail", core.Obj{"n": notRolled})
 				}
 				for _, item := range pendingApplied {
 					row, _ := item.(core.Obj)
@@ -991,7 +1000,8 @@ func StartFix(req core.Obj, title string) *Job {
 				if errors.Is(err, fix.ErrNoChange) {
 					// 动作检查后确认本来就是目标状态，没有写入任何东西。
 					// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
-					j.Logf("info", fmt.Sprintf("%s · %s：无需修改，已跳过", core.Str(rec["name"]), fix.ActionLabels[a]))
+					j.LogP("info", fmt.Sprintf("%s · %s：无需修改，已跳过", core.Str(rec["name"]), fix.ActionLabels[a]),
+						"fix_item_skip", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a]})
 					skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "无需修改"})
 					done[a] = "skip"
 					continue
@@ -1001,10 +1011,12 @@ func StartFix(req core.Obj, title string) *Job {
 					// 用曲目路径补上下文（非权限错误会原样返回，不改变文案）。
 					err = store.WrapDirWriteError(err, core.Str(rec["path"]))
 					if dryRun {
-						j.Logf("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()))
+						j.LogP("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
+							"fix_item_precheck_warn", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "detail": err.Error()})
 						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": err.Error()})
 					} else {
-						j.Logf("error", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()))
+						j.LogP("error", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
+							"fix_item_error", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "detail": err.Error()})
 						failed = append(failed, core.Obj{"id": id, "action": a, "reason": err.Error()})
 					}
 					done[a] = "fail"
@@ -1014,7 +1026,8 @@ func StartFix(req core.Obj, title string) *Job {
 				details = append(details, msg)
 			}
 			if len(details) > 0 {
-				j.Logf("info", core.Str(rec["name"])+"："+strings.Join(details, "；"))
+				j.LogP("info", core.Str(rec["name"])+"："+strings.Join(details, "；"),
+					"fix_item_done", core.Obj{"name": core.Str(rec["name"]), "details": strings.Join(details, "；")})
 				row := core.Obj{"id": id, "name": core.Str(rec["name"]), "details": strings.Join(details, "；")}
 				if dryRun {
 					applied = append(applied, row)
@@ -1129,7 +1142,8 @@ func StartDownload(req core.Obj, title string) *Job {
 				return
 			}
 			if err := SaveTrackBatch(pendingFresh, pendingBase); err != nil {
-				j.Logf("error", fmt.Sprintf("下载结果：%d 首曲库保存失败：%s", len(pendingFresh), err.Error()))
+				j.LogP("error", fmt.Sprintf("下载结果：%d 首曲库保存失败：%s", len(pendingFresh), err.Error()),
+					"lyrics_save_failed", core.Obj{"n": len(pendingFresh), "detail": err.Error()})
 				for _, item := range pendingDownloaded {
 					row, _ := item.(core.Obj)
 					failed = append(failed, core.Obj{"id": row["id"], "reason": "歌词已写入，但曲库保存失败"})
@@ -1184,18 +1198,21 @@ func StartDownload(req core.Obj, title string) *Job {
 			pr := match.ChooseForTrack(rec, cfg, j.Logf)
 			if pr != nil && pr.Err != nil {
 				failed = append(failed, core.Obj{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error()})
-				j.Logf("warn", core.Str(rec["name"])+"：平台取词失败，可重试："+pr.Err.Error())
+				j.LogP("warn", core.Str(rec["name"])+"：平台取词失败，可重试："+pr.Err.Error(),
+					"lyrics_platform_failed", core.Obj{"name": core.Str(rec["name"]), "detail": pr.Err.Error()})
 				continue
 			}
 			if pr == nil || pr.Text == "" {
 				skipped = append(skipped, core.Obj{"id": id, "reason": "没有匹配够好的候选"})
-				j.Logf("info", core.Str(rec["name"])+"：没有匹配够好的候选")
+				j.LogP("info", core.Str(rec["name"])+"：没有匹配够好的候选",
+					"lyrics_no_candidate", core.Obj{"name": core.Str(rec["name"])})
 				continue
 			}
 			path, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, dryRun, lyricOpt)
 			if err != nil {
 				failed = append(failed, core.Obj{"id": id, "reason": err.Error()})
-				j.Logf("error", core.Str(rec["name"])+"："+err.Error())
+				j.LogP("error", core.Str(rec["name"])+"："+err.Error(),
+					"lyrics_write_failed", core.Obj{"name": core.Str(rec["name"]), "detail": err.Error()})
 				continue
 			}
 			// 摘要里只放 id/名字/来源/行数/评分：歌词正文动辄几十 KB，
@@ -1214,7 +1231,8 @@ func StartDownload(req core.Obj, title string) *Job {
 			} else {
 				downloaded = append(downloaded, row)
 			}
-			j.Logf("info", fmt.Sprintf("%s：%s 写入 %d 行（评分 %.0f，%s）", core.Str(rec["name"]), pr.Cand.Source, lines, pr.Score, pr.How))
+			j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行（评分 %.0f，%s）", core.Str(rec["name"]), pr.Cand.Source, lines, pr.Score, pr.How),
+				"lyrics_written", core.Obj{"name": core.Str(rec["name"]), "source": pr.Cand.Source, "lines": lines, "score": pr.Score, "how": pr.How})
 		}
 		flushPending()
 		j.SetSummary(core.Obj{"downloaded": downloaded, "skipped": skipped, "failed": failed, "dry_run": dryRun, "mode": mode})
@@ -1286,7 +1304,8 @@ func StartResolve(req core.Obj, title string) *Job {
 			j.SetStatus("cancelled")
 			return
 		}
-		j.Logf("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)))
+		j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)),
+			"resolve_result", core.Obj{"ok": len(matched), "bad": len(failed)})
 		j.SetSummary(core.Obj{"matched": len(matched), "failed": len(failed),
 			"items": matched, "failed_detail": failed, "failed_detail_items": failedItems})
 		j.SetStatus("done")
@@ -1306,7 +1325,7 @@ func StartCandidates(req core.Obj, title string) *Job {
 		if err != nil {
 			j.SetStage("失败", err.Error())
 			j.SetSummary(core.Obj{"error": err.Error()})
-			j.Logf("error", err.Error())
+			j.LogP("error", err.Error(), "candidates_error", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
@@ -1369,7 +1388,7 @@ func StartAlbumPreview(req core.Obj, title string) *Job {
 		if err != nil {
 			j.SetStage("失败", err.Error())
 			j.SetSummary(core.Obj{"error": err.Error()})
-			j.Logf("error", err.Error())
+			j.LogP("error", err.Error(), "album_preview_error", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
@@ -1434,7 +1453,8 @@ func StartVerify(req core.Obj, title string) *Job {
 			}
 			if err := SaveTrackBatch(pending, pendingBase); err != nil {
 				saveFailed += len(pending)
-				j.Logf("error", fmt.Sprintf("核对结果：%d 首曲库保存失败：%s", len(pending), err.Error()))
+				j.LogP("error", fmt.Sprintf("核对结果：%d 首曲库保存失败：%s", len(pending), err.Error()),
+					"verify_save_failed", core.Obj{"n": len(pending), "detail": err.Error()})
 			}
 			pending = nil
 			pendingBase = nil
@@ -1525,7 +1545,8 @@ func StartVerify(req core.Obj, title string) *Job {
 			pending = append(pending, rec)
 			pendingBase = append(pendingBase, base)
 			if i%5 == 0 && detail != "" {
-				j.Logf("info", core.Str(rec["name"])+"："+detail)
+				j.LogP("info", core.Str(rec["name"])+"："+detail,
+					"verify_item", core.Obj{"name": core.Str(rec["name"]), "detail": detail})
 			}
 		}
 		flushPending()
@@ -1825,7 +1846,8 @@ func StartAuto(req core.Obj, title string) *Job {
 				return
 			}
 			if len(res.BadRoots) > 0 {
-				j.Logf("error", "以下音乐目录不可访问，自动整理已停止，曲库未改动："+strings.Join(res.BadRoots, "；"))
+				j.LogP("error", "以下音乐目录不可访问，自动整理已停止，曲库未改动："+strings.Join(res.BadRoots, "；"),
+					"auto_org_bad_roots", core.Obj{"roots": strings.Join(res.BadRoots, "; ")})
 				j.SetSummary(core.Obj{"error": "音乐目录不可访问，曲库未改动", "bad_roots": res.BadRoots})
 				j.SetStatus("error")
 				return
@@ -1843,7 +1865,8 @@ func StartAuto(req core.Obj, title string) *Job {
 			emptyRoots := SuspiciousEmptyRootsWithAliases(scanCfg, CanonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, res.Tracks, res.BadRoots)
 			if EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
 				SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
-				j.Logf("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)))
+				j.LogP("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)),
+					"auto_org_no_audio_prev", core.Obj{"prev": len(prevTracks)})
 				j.SetSummary(core.Obj{
 					"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
 					"empty_roots": emptyRoots,
@@ -1863,13 +1886,15 @@ func StartAuto(req core.Obj, title string) *Job {
 			if len(res.SkippedDirs) > 0 {
 				skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)
 				kept := PreserveSkippedRecords(prevTracks, tmap, skippedProtect)
-				j.Logf("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的 %d 首旧记录已保留",
-					len(res.SkippedDirs), kept))
+				j.LogP("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的 %d 首旧记录已保留",
+					len(res.SkippedDirs), kept),
+					"auto_org_dirs_skipped", core.Obj{"count": len(res.SkippedDirs), "kept": kept})
 			}
 			if len(emptyRoots) > 0 {
 				kept := PreserveSkippedRecords(prevTracks, tmap, scan.AliasRoots(scanCfg, emptyRoots))
-				j.Logf("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录：%s",
-					len(emptyRoots), kept, strings.Join(emptyRoots, "；")))
+				j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录：%s",
+					len(emptyRoots), kept, strings.Join(emptyRoots, "；")),
+					"auto_org_empty_roots", core.Obj{"count": len(emptyRoots), "kept": kept, "roots": strings.Join(emptyRoots, "; ")})
 			}
 			// 与 StartScan 一致：自动刮削基线跨扫描保留，否则每次全自动整理
 			// 都会把整库当成「新增」重新处理，重试计数也被清零。
@@ -1917,7 +1942,8 @@ func StartAuto(req core.Obj, title string) *Job {
 				if err := store.ReplaceDBWithMerge(db, func(cur, next core.Obj) {
 					MergeScanWithCurrentFiles(cur, next, scanStarted, mergeFiles)
 				}); err != nil {
-					j.Logf("error", "写入曲库失败，自动整理停止："+err.Error())
+					j.LogP("error", "写入曲库失败，自动整理停止："+err.Error(),
+						"auto_org_save_failed", core.Obj{"detail": err.Error()})
 					j.SetStatus("error")
 					return
 				}
@@ -1954,8 +1980,9 @@ func StartAuto(req core.Obj, title string) *Job {
 						return
 					}
 					albumResolved, albumFailed = len(items), len(failed)
-					j.Logf("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张；未匹配后续按单曲逐首匹配。",
-						albumResolved, albumFailed))
+					j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张；未匹配后续按单曲逐首匹配。",
+						albumResolved, albumFailed),
+						"auto_org_resolve_result", core.Obj{"ok": albumResolved, "bad": albumFailed})
 				}
 			}
 		}
@@ -1992,7 +2019,8 @@ func StartAuto(req core.Obj, title string) *Job {
 				if b, _ := t["instrumental"].(bool); b && core.Str(t["lrc_path"]) == "" {
 					if dryRun {
 						instrumentalDone++
-						j.Logf("info", core.Str(t["name"])+"：预检可写纯音乐占位歌词")
+						j.LogP("info", core.Str(t["name"])+"：预检可写纯音乐占位歌词",
+							"inst_precheck", core.Obj{"name": core.Str(t["name"])})
 						continue
 					}
 					rec := getRec(core.Str(t["id"]))
@@ -2009,16 +2037,19 @@ func StartAuto(req core.Obj, title string) *Job {
 						rec["lrc_name"] = core.LrcNameOf(p)
 						pendingInst = append(pendingInst, rec)
 						pendingInstBase = append(pendingInstBase, base)
-						j.Logf("info", core.Str(rec["name"])+"：已写纯音乐占位歌词")
+						j.LogP("info", core.Str(rec["name"])+"：已写纯音乐占位歌词",
+							"inst_written", core.Obj{"name": core.Str(rec["name"])})
 					} else {
-						j.Logf("warn", core.Str(rec["name"])+"：纯音乐占位歌词写入失败（目录可能无写权限）")
+						j.LogP("warn", core.Str(rec["name"])+"：纯音乐占位歌词写入失败（目录可能无写权限）",
+							"inst_write_failed", core.Obj{"name": core.Str(rec["name"])})
 					}
 				}
 			}
 			if len(pendingInst) > 0 {
 				if err := SaveTrackBatch(pendingInst, pendingInstBase); err != nil {
 					saveFailed += len(pendingInst)
-					j.Logf("error", fmt.Sprintf("纯音乐占位：%d 首曲库保存失败：%s", len(pendingInst), err.Error()))
+					j.LogP("error", fmt.Sprintf("纯音乐占位：%d 首曲库保存失败：%s", len(pendingInst), err.Error()),
+						"inst_save_failed", core.Obj{"n": len(pendingInst), "detail": err.Error()})
 				} else {
 					instrumentalDone += len(pendingInst)
 				}
@@ -2061,7 +2092,8 @@ func StartAuto(req core.Obj, title string) *Job {
 				}
 				if err := SaveTrackBatch(pendingDl, pendingDlBase); err != nil {
 					saveFailed += len(pendingDl)
-					j.Logf("error", fmt.Sprintf("自动补歌词：%d 首曲库保存失败：%s", len(pendingDl), err.Error()))
+					j.LogP("error", fmt.Sprintf("自动补歌词：%d 首曲库保存失败：%s", len(pendingDl), err.Error()),
+						"auto_lyrics_save_failed", core.Obj{"n": len(pendingDl), "detail": err.Error()})
 				} else {
 					got += pendingGot
 					axisGot += pendingAxis
@@ -2095,7 +2127,8 @@ func StartAuto(req core.Obj, title string) *Job {
 				j.Tick(30+i*30/core.MaxInt(1, len(downloads)), core.Str(rec["name"]))
 				pr := match.ChooseForTrack(rec, cfg, j.Logf)
 				if pr != nil && pr.Err != nil {
-					j.Logf("warn", core.Str(rec["name"])+"：平台取词失败（网络/风控），本次跳过，可重试："+pr.Err.Error())
+					j.LogP("warn", core.Str(rec["name"])+"：平台取词失败（网络/风控），本次跳过，可重试："+pr.Err.Error(),
+						"auto_lyrics_platform_failed", core.Obj{"name": core.Str(rec["name"]), "detail": pr.Err.Error()})
 					continue
 				}
 				if pr == nil || pr.Text == "" {
@@ -2103,16 +2136,19 @@ func StartAuto(req core.Obj, title string) *Job {
 				}
 				parsed := core.ParseText(core.NormalizeText(pr.Text))
 				if !parsed.HasTimeline || len(parsed.Entries) == 0 {
-					j.Logf("warn", core.Str(rec["name"])+"：平台候选没有时间轴，跳过")
+					j.LogP("warn", core.Str(rec["name"])+"：平台候选没有时间轴，跳过",
+						"auto_lyrics_no_timeline", core.Obj{"name": core.Str(rec["name"])})
 					continue
 				}
 				hadLrc := core.Str(rec["lrc_path"]) != ""
 				if dryRun {
 					plannedDownload++
 					if hadLrc {
-						j.Logf("info", fmt.Sprintf("%s：预检可补时间轴（%s，%s），未写入", core.Str(rec["name"]), pr.Cand.Source, pr.How))
+						j.LogP("info", fmt.Sprintf("%s：预检可补时间轴（%s，%s），未写入", core.Str(rec["name"]), pr.Cand.Source, pr.How),
+							"auto_lyrics_precheck_timeline", core.Obj{"name": core.Str(rec["name"]), "source": pr.Cand.Source, "how": pr.How})
 					} else {
-						j.Logf("info", fmt.Sprintf("%s：预检可补歌词（%s，%s），未写入", core.Str(rec["name"]), pr.Cand.Source, pr.How))
+						j.LogP("info", fmt.Sprintf("%s：预检可补歌词（%s，%s），未写入", core.Str(rec["name"]), pr.Cand.Source, pr.How),
+							"auto_lyrics_precheck", core.Obj{"name": core.Str(rec["name"]), "source": pr.Cand.Source, "how": pr.How})
 					}
 					continue
 				}
@@ -2132,13 +2168,17 @@ func StartAuto(req core.Obj, title string) *Job {
 						pendingAxis++
 					}
 					action := "补歌词"
+					actionCode := "auto_lyrics_written"
 					if hadLrc {
 						action = "补时间轴"
+						actionCode = "auto_lyrics_written_axis"
 					}
-					j.Logf("info", fmt.Sprintf("%s：%s写入 %d 行（%s，%s）", core.Str(rec["name"]), action, lines, pr.Cand.Source, pr.How))
+					j.LogP("info", fmt.Sprintf("%s：%s写入 %d 行（%s，%s）", core.Str(rec["name"]), action, lines, pr.Cand.Source, pr.How),
+						actionCode, core.Obj{"name": core.Str(rec["name"]), "lines": lines, "source": pr.Cand.Source, "how": pr.How})
 				} else {
 					downloadFailed++
-					j.Logf("warn", fmt.Sprintf("%s：%s", core.Str(rec["name"]), err.Error()))
+					j.LogP("warn", fmt.Sprintf("%s：%s", core.Str(rec["name"]), err.Error()),
+						"auto_lyrics_item_warn", core.Obj{"name": core.Str(rec["name"]), "detail": err.Error()})
 				}
 			}
 			flushDl()
@@ -2178,7 +2218,8 @@ func StartAuto(req core.Obj, title string) *Job {
 				nextScopeIDs := RenamedScopeIDs(trackIDs, pendingFix)
 				if err := SaveTrackBatch(pendingFix, pendingFixBase); err != nil {
 					saveFailed += len(pendingFix)
-					j.Logf("error", fmt.Sprintf("自动修复：%d 首曲库保存失败：%s", len(pendingFix), err.Error()))
+					j.LogP("error", fmt.Sprintf("自动修复：%d 首曲库保存失败：%s", len(pendingFix), err.Error()),
+						"auto_fix_save_failed", core.Obj{"n": len(pendingFix), "detail": err.Error()})
 				} else {
 					fixed += len(pendingFix)
 					trackIDs = nextScopeIDs
@@ -2255,13 +2296,15 @@ func StartAuto(req core.Obj, title string) *Job {
 						if errors.Is(err, fix.ErrNoChange) {
 							continue
 						}
-						j.Logf("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()))
+						j.LogP("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
+							"auto_fix_item_warn", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "detail": err.Error()})
 						continue
 					}
 					details = append(details, msg)
 				}
 				if len(details) > 0 {
-					j.Logf("info", core.Str(rec["name"])+"："+strings.Join(details, "；"))
+					j.LogP("info", core.Str(rec["name"])+"："+strings.Join(details, "；"),
+						"auto_fix_item_done", core.Obj{"name": core.Str(rec["name"]), "details": strings.Join(details, "；")})
 					if !dryRun {
 						fresh := RecheckTrack(rec, core.Str(rec["lrc_path"]), cfg)
 						fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
@@ -2302,7 +2345,8 @@ func StartAuto(req core.Obj, title string) *Job {
 				}
 				if err := SaveTrackBatch(pendingFmt, pendingFmtBase); err != nil {
 					saveFailed += len(pendingFmt)
-					j.Logf("error", fmt.Sprintf("格式统一：%d 首曲库保存失败：%s", len(pendingFmt), err.Error()))
+					j.LogP("error", fmt.Sprintf("格式统一：%d 首曲库保存失败：%s", len(pendingFmt), err.Error()),
+						"format_save_failed", core.Obj{"n": len(pendingFmt), "detail": err.Error()})
 				} else {
 					formatted += len(pendingFmt)
 				}
@@ -2326,7 +2370,8 @@ func StartAuto(req core.Obj, title string) *Job {
 				j.Tick(70+i*10/core.MaxInt(1, len(fixSource)), core.Str(rec["name"]))
 				changed, err := FinalizeLocalLyric(rec, lyricOpt, dryRun)
 				if err != nil {
-					j.Logf("warn", core.Str(rec["name"])+" · 统一格式："+err.Error())
+					j.LogP("warn", core.Str(rec["name"])+" · 统一格式："+err.Error(),
+						"format_item_error", core.Obj{"name": core.Str(rec["name"]), "detail": err.Error()})
 					continue
 				}
 				if changed {
@@ -2334,7 +2379,12 @@ func StartAuto(req core.Obj, title string) *Job {
 					if dryRun {
 						suffix = "（预检）"
 					}
-					j.Logf("info", core.Str(rec["name"])+"：已按简繁/中英/抬头设置统一"+suffix)
+					doneCode := "format_item_done"
+					if dryRun {
+						doneCode = "format_item_precheck"
+					}
+					j.LogP("info", core.Str(rec["name"])+"：已按简繁/中英/抬头设置统一"+suffix,
+						doneCode, core.Obj{"name": core.Str(rec["name"])})
 					if !dryRun {
 						fresh := RecheckTrack(rec, core.Str(rec["lrc_path"]), cfg)
 						fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
