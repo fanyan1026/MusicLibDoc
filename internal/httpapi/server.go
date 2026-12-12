@@ -805,15 +805,15 @@ func Handler(assets fs.FS) http.Handler {
 	// 但只允许飞牛网关管理员或本机回环调用，避免局域网任意用户覆盖配置。
 	mux.HandleFunc("/api/config/restore-corrupt", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
-			WriteErr(w, 405, "只支持 POST")
+			WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
 			return
 		}
 		if !GatewayAdmin(r) && !LoopbackClient(r) {
-			WriteErr(w, http.StatusForbidden, "只允许飞牛网关管理员或 NAS 本机恢复配置")
+			WriteErrC(w, http.StatusForbidden, "config_restore_admin_only", "只允许飞牛网关管理员或 NAS 本机恢复配置", nil)
 			return
 		}
 		if !store.ConfigCorrupt() {
-			WriteErr(w, 409, "配置当前不处于损坏状态，无需恢复")
+			WriteErrC(w, 409, "config_restore_not_corrupt", "配置当前不处于损坏状态，无需恢复", nil)
 			return
 		}
 		source := r.URL.Query().Get("source")
@@ -952,7 +952,7 @@ func Handler(assets fs.FS) http.Handler {
 			if user != curUser || !passOK {
 				LoginFail(key)
 				LoginPeerFail(ip)
-				WriteErr(w, 401, "账号或密码不正确")
+				WriteErrC(w, 401, "login_invalid_credentials", "账号或密码不正确", nil)
 				return
 			}
 		}
@@ -1018,11 +1018,11 @@ func Handler(assets fs.FS) http.Handler {
 		if hasAuth {
 			curPass = core.Str(body["current_password"])
 			if curPass == "" {
-				WriteErr(w, http.StatusForbidden, "请输入当前密码")
+				WriteErrC(w, http.StatusForbidden, "password_current_required", "请输入当前密码", nil)
 				return
 			}
 			if !store.PasswordOK(cfg, curPass) {
-				WriteErr(w, http.StatusForbidden, "当前密码不正确")
+				WriteErrC(w, http.StatusForbidden, "password_current_wrong", "当前密码不正确", nil)
 				return
 			}
 		}
@@ -1030,7 +1030,7 @@ func Handler(assets fs.FS) http.Handler {
 			user = curUser
 		}
 		if mustChange && user != curUser {
-			WriteErr(w, http.StatusBadRequest, "首次使用只能修改密码，不能同时修改账号")
+			WriteErrC(w, http.StatusBadRequest, "password_first_change_only", "首次使用只能修改密码，不能同时修改账号", nil)
 			return
 		}
 		if msg := CredentialLengthError(user, pass); msg != "" {
@@ -1044,15 +1044,15 @@ func Handler(assets fs.FS) http.Handler {
 			}
 		}
 		if mustChange && pass == "" {
-			WriteErr(w, 400, "首次使用必须修改初始密码")
+			WriteErrC(w, 400, "password_change_required", "首次使用必须修改初始密码", nil)
 			return
 		}
 		if mustChange && pass == curPass {
-			WriteErr(w, 400, "新密码不能与初始密码相同")
+			WriteErrC(w, 400, "password_same_as_initial", "新密码不能与初始密码相同", nil)
 			return
 		}
 		if pass == "" && user == curUser {
-			WriteErr(w, 400, "没有要修改的内容")
+			WriteErrC(w, 400, "password_nothing_changed", "没有要修改的内容", nil)
 			return
 		}
 		if err := store.UpdateConfig(func(c core.Obj) error {
@@ -1065,7 +1065,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			return nil
 		}); err != nil {
-			WriteErr(w, 500, "保存失败")
+			WriteErrC(w, 500, "password_save_failed", "保存失败", nil)
 			return
 		}
 		if pass != "" {
@@ -1164,7 +1164,7 @@ func Handler(assets fs.FS) http.Handler {
 			portChanged = true
 		}
 		if len(patch) == 0 && !portChanged {
-			WriteErr(w, 400, "没有可保存的设置")
+			WriteErrC(w, 400, "config_nothing_to_save", "没有可保存的设置", nil)
 			return
 		}
 		// 锁内完成「读旧配置 → 合并补丁 → 保存」，避免并发写互相覆盖。
@@ -1179,7 +1179,7 @@ func Handler(assets fs.FS) http.Handler {
 			return nil
 		})
 		if err != nil {
-			WriteErr(w, 500, "保存失败")
+			WriteErrC(w, 500, "config_save_failed", "保存失败", causeDetail(err))
 			return
 		}
 		scan.InvalidateRenameAudioCache()
@@ -1198,7 +1198,7 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
-			WriteErr(w, 405, "只支持 POST")
+			WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
 			return
 		}
 		// 联网别名查询最多跑 120 秒，同步接口会被飞牛网关判 504。
@@ -2516,7 +2516,7 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/cache/clear", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
-			WriteErr(w, 405, "只支持 POST")
+			WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
 			return
 		}
 		files, size, failed := ClearPlayCache()
@@ -2582,7 +2582,7 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/cookie/check", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
-			WriteErr(w, 405, "只支持 POST")
+			WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
 			return
 		}
 		body, ok := ReadBodyOrReject(w, r)
