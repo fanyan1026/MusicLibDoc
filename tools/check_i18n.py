@@ -325,6 +325,23 @@ def tr_missing():
     return missing
 
 
+def go_err_missing():
+    """httpapi 里 WriteErr 的单一中文字面量必须能在英文表里查到。"""
+    keys = en_dict_keys()
+    missing = []
+    for path in sorted((ROOT / "internal" / "httpapi").glob("*.go")):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"WriteErr\(([^\n]*?)\)", text):
+            lm = re.search(r'"((?:[^"\\]|\\.)*)"\s*$', m.group(1))
+            if not lm:
+                continue
+            msg = lm.group(1)
+            if re.search(r"[\u4e00-\u9fff]", msg) and msg not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} {msg}")
+    return missing
+
+
 def scan():
     counts = {}
     for path in sorted(SRC.glob("*.js")):
@@ -374,6 +391,15 @@ def main():
     missing = tr_missing()
     if missing:
         print("以下 tr() 文案缺少英文条目：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_err_missing()
+    if missing:
+        print("以下后端 WriteErr 中文没有英文条目：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:
