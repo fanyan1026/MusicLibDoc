@@ -1113,7 +1113,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		// 只开放 GET / POST：此前 PUT / DELETE / PATCH 也会落进保存分支写配置。
 		if r.Method != "POST" {
-			WriteErr(w, 405, "只支持 GET / POST")
+			WriteErrC(w, 405, "method_get_post_only", "只支持 GET / POST", nil)
 			return
 		}
 		body, ok := ReadBodyOrReject(w, r)
@@ -1153,7 +1153,7 @@ func Handler(assets fs.FS) http.Handler {
 		if v, ok := body["listen_port"]; ok {
 			port := int(core.NumOr(v, 0))
 			if port < 1 || port > 65535 {
-				WriteErr(w, 400, "端口范围 1-65535")
+				WriteErrC(w, 400, "port_range_invalid", "端口范围 1-65535", core.Obj{"min": 1, "max": 65535})
 				return
 			}
 			portFile := filepath.Join(store.DataDir(), "port")
@@ -1241,7 +1241,7 @@ func Handler(assets fs.FS) http.Handler {
 	mux.HandleFunc("/api/library/album", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSpace(r.URL.Query().Get("id"))
 		if id == "" {
-			WriteErr(w, 400, "缺少 id")
+			WriteErrC(w, 400, "missing_id", "缺少 id", nil)
 			return
 		}
 		lib := scan.LibraryCache.Get()
@@ -1250,7 +1250,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		al := scan.AlbumByID(lib, id)
 		if al == nil {
-			WriteErr(w, 404, "专辑不存在")
+			WriteErrC(w, 404, "album_not_found", "专辑不存在", nil)
 			return
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "album": al})
@@ -1298,7 +1298,7 @@ func Handler(assets fs.FS) http.Handler {
 		id := r.URL.Query().Get("id")
 		rec := jobs.TrackByID(id)
 		if rec == nil {
-			WriteErr(w, 404, "曲目不存在")
+			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 			return
 		}
 		if GatewayViewer(r) {
@@ -1311,7 +1311,7 @@ func Handler(assets fs.FS) http.Handler {
 		id := r.URL.Query().Get("id")
 		j := jobs.Default.Get(id)
 		if j == nil {
-			WriteErr(w, 404, "任务不存在")
+			WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
 			return
 		}
 		WriteJSON(w, 200, j.Snapshot())
@@ -1342,7 +1342,7 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/audit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			WriteErr(w, 405, "只支持 GET")
+			WriteErrC(w, 405, "method_get_only", "只支持 GET", nil)
 			return
 		}
 		limit := int(core.NumOr(r.URL.Query().Get("limit"), 100))
@@ -1359,7 +1359,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		j := jobs.Default.Get(core.Str(body["id"]))
 		if j == nil {
-			WriteErr(w, 404, "任务不存在")
+			WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
 			return
 		}
 		if j.RequestCancel() {
@@ -1437,7 +1437,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		j := jobs.StartQuickFix(body)
 		if j == nil {
-			WriteErr(w, 409, "已有修复任务在进行，等它完成后再试")
+			WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
 			return
 		}
 		WriteJSON(w, 200, j.Snapshot())
@@ -1536,12 +1536,12 @@ func Handler(assets fs.FS) http.Handler {
 		id := core.Str(body["track_id"])
 		rec := jobs.TrackByID(id)
 		if rec == nil {
-			WriteErr(w, 404, "曲目不存在")
+			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 			return
 		}
 		base := core.CopyObj(rec)
 		if !jobs.TrackLrcPathOK(rec) {
-			WriteErr(w, 403, "曲目音频或歌词路径不在音乐目录内，已拒绝写入")
+			WriteErrC(w, 403, "track_path_outside_library", "曲目音频或歌词路径不在音乐目录内，已拒绝写入", nil)
 			return
 		}
 		choice, _ := body["choice"].(core.Obj)
@@ -1576,7 +1576,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 		}
 		if hit == nil {
-			WriteErr(w, 404, "这份候选已经失效，请重新检索")
+			WriteErrC(w, 404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
 			return
 		}
 		j := jobs.NewJob("写入歌词", "save")
@@ -1636,15 +1636,15 @@ func Handler(assets fs.FS) http.Handler {
 		id := r.URL.Query().Get("track_id")
 		rec := jobs.TrackByID(id)
 		if rec == nil {
-			WriteErr(w, 404, "曲目不存在")
+			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 			return
 		}
 		if !jobs.TrackLrcPathOK(rec) {
-			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 			return
 		}
 		if !TrackACLAllows(r, rec) {
-			WriteErr(w, 403, "当前用户无权访问该曲目")
+			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 			return
 		}
 		text, enc, needs := "", "", false
@@ -1662,15 +1662,15 @@ func Handler(assets fs.FS) http.Handler {
 		id := r.URL.Query().Get("track_id")
 		rec := jobs.TrackByID(id)
 		if rec == nil {
-			WriteErr(w, 404, "曲目不存在")
+			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 			return
 		}
 		if !jobs.TrackLrcPathOK(rec) {
-			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 			return
 		}
 		if !TrackACLAllows(r, rec) {
-			WriteErr(w, 403, "当前用户无权访问该曲目")
+			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 			return
 		}
 		path := core.Str(rec["lrc_path"])
@@ -1715,12 +1715,12 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		rec := jobs.TrackByID(id)
 		if rec == nil {
-			WriteErr(w, 404, "曲目不存在")
+			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 			return
 		}
 		base := core.CopyObj(rec)
 		if !jobs.TrackLrcPathOK(rec) {
-			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 			return
 		}
 		text = core.NormalizeText(text)
@@ -1760,22 +1760,22 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		offsetValue, ok := body["offset_ms"].(float64)
 		if !ok || offsetValue < -3600000 || offsetValue > 3600000 || offsetValue != float64(int(offsetValue)) {
-			WriteErr(w, 400, "offset_ms 必须是 -3600000 到 3600000 之间的整数")
+			WriteErrC(w, 400, "lyrics_offset_invalid", "offset_ms 必须是 -3600000 到 3600000 之间的整数", nil)
 			return
 		}
 		rec := jobs.TrackByID(core.Str(body["id"]))
 		if rec == nil {
-			WriteErr(w, 404, "曲目不存在")
+			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 			return
 		}
 		base := core.CopyObj(rec)
 		if !jobs.TrackLrcPathOK(rec) {
-			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 			return
 		}
 		target := core.Str(rec["lrc_path"])
 		if target == "" {
-			WriteErr(w, 400, "这首曲目还没有可调整的歌词文件")
+			WriteErrC(w, 400, "track_lyrics_missing", "这首曲目还没有可调整的歌词文件", nil)
 			return
 		}
 		offsetMS := int(offsetValue)
@@ -1807,16 +1807,16 @@ func Handler(assets fs.FS) http.Handler {
 		id := r.URL.Query().Get("track")
 		rec := jobs.TrackByID(id)
 		if rec == nil {
-			WriteErr(w, 404, "曲目不存在")
+			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 			return
 		}
 		// 与 1.8.38 app.py 的 _track_or_err 一致：只允许曲库里的音乐目录内文件
 		if !jobs.TrackLrcPathOK(rec) {
-			WriteErr(w, 403, "曲目或歌词路径不在音乐目录内")
+			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 			return
 		}
 		if !aclAllows(r, core.Str(rec["path"])) {
-			WriteErr(w, 403, "当前用户无权访问该曲目")
+			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 			return
 		}
 		p := core.Str(rec["lrc_path"])
@@ -1945,19 +1945,19 @@ func Handler(assets fs.FS) http.Handler {
 		id := r.URL.Query().Get("track")
 		rec := jobs.TrackByID(id)
 		if rec == nil {
-			WriteErr(w, 404, "曲目不存在")
+			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 			return
 		}
 		path := core.Str(rec["path"])
 		conf := store.LoadConfig()
 		dirs := core.ParseStringList(conf["music_dirs"])
 		if !safeInside(path, dirs) {
-			WriteErr(w, 403, "曲目路径不在音乐目录内")
+			WriteErrC(w, 403, "track_path_outside_library", "曲目路径不在音乐目录内", nil)
 			return
 		}
 		// 按当前使用用户的 uid 校验路径权限（官方要求，失败时降级放行）。
 		if !aclAllows(r, path) {
-			WriteErr(w, 403, "当前用户无权访问该曲目")
+			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 			return
 		}
 		fi, err := os.Stat(path) // #nosec G703 -- 上面 safeInside(path, music_dirs) 已校验授权音乐目录
@@ -1967,7 +1967,7 @@ func Handler(assets fs.FS) http.Handler {
 				// 自愈后的新路径必须按当前用户复查 ACL：旧路径通过校验不代表
 				// 同名文件的新位置也有权限，直接播放会越权访问别的目录。
 				if !relocateAllowed(r, moved) {
-					WriteErr(w, 403, "当前用户无权访问重新定位后的曲目")
+					WriteErrC(w, 403, "track_access_denied", "当前用户无权访问重新定位后的曲目", nil)
 					return
 				}
 				Logf("INFO", "试听路径自愈："+path+" -> "+moved)
@@ -2284,7 +2284,7 @@ func Handler(assets fs.FS) http.Handler {
 			// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
 			if h := scan.CoverHashOfTrack(t); h != "" {
 				if !aclAllows(r, trackPath) {
-					WriteErr(w, 403, "当前用户无权访问该曲目")
+					WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 					return
 				}
 				if media.ServeCoverHash(w, r, h) {
@@ -2298,7 +2298,7 @@ func Handler(assets fs.FS) http.Handler {
 				// 官方要求：返回预览内容前按当前使用用户校验路径权限。
 				// 列表缩略图走的就是这个接口，漏掉这里等于整条 ACL 被绕过。
 				if !aclAllows(r, trackPath) {
-					WriteErr(w, 403, "当前用户无权访问该曲目")
+					WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 					return
 				}
 				if media.ServeCover(w, r, p) {
@@ -2326,7 +2326,7 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		if !aclAllows(r, dir) {
-			WriteErr(w, 403, "当前用户无权访问该专辑")
+			WriteErrC(w, 403, "album_access_denied", "当前用户无权访问该专辑", nil)
 			return
 		}
 		if cover := scan.FindCover(dir, !single); cover != "" && media.ServeCover(w, r, cover) {
@@ -2353,7 +2353,7 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		if !aclAllows(r, dir) {
-			WriteErr(w, 403, "当前用户无权访问该专辑")
+			WriteErrC(w, 403, "album_access_denied", "当前用户无权访问该专辑", nil)
 			return
 		}
 		if cover := scan.FindCover(dir, !single); cover != "" && media.ServeCover(w, r, cover) {
@@ -2649,7 +2649,7 @@ func Handler(assets fs.FS) http.Handler {
 		id := core.Str(body["id"])
 		rec := jobs.TrackByID(id)
 		if rec == nil {
-			WriteErr(w, 404, "曲目不存在")
+			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 			return
 		}
 		dryRun := false
@@ -2692,7 +2692,7 @@ func Handler(assets fs.FS) http.Handler {
 			dryRun = b
 		}
 		if len(ids) == 0 {
-			WriteErr(w, 400, "未选择曲目")
+			WriteErrC(w, 400, "no_tracks_selected", "未选择曲目", nil)
 			return
 		}
 		switch flag {
@@ -2775,7 +2775,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		albumID := core.Str(body["album_id"])
 		if albumID == "" {
-			WriteErr(w, 400, "缺少 album_id")
+			WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
 			return
 		}
 		source := core.OrDefault(core.Str(body["source"]), "手动")
@@ -2861,7 +2861,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 		}
 		if len(ids) == 0 {
-			WriteErr(w, 400, "缺少 album_id")
+			WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
 			return
 		}
 		if err := albummeta.DeleteAlbumMeta(ids...); err != nil {
@@ -2879,13 +2879,13 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		albumID := core.Str(body["album_id"])
 		if albumID == "" {
-			WriteErr(w, 400, "缺少 album_id")
+			WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
 			return
 		}
 		albumName := strings.TrimSpace(core.Str(body["album_name"]))
 		albumArtist := strings.TrimSpace(core.Str(body["album_artist"]))
 		if len(albumName) > 200 || len(albumArtist) > 200 {
-			WriteErr(w, 400, "专辑名/专辑艺人过长")
+			WriteErrC(w, 400, "album_meta_too_long", "专辑名/专辑艺人过长", nil)
 			return
 		}
 		var albumTracks []core.Obj
@@ -2895,7 +2895,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 		}
 		if len(albumTracks) == 0 {
-			WriteErr(w, 404, "专辑不存在或没有曲目")
+			WriteErrC(w, 404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 			return
 		}
 		// 单曲级覆盖：只改用户明确提交的曲目，未提交的曲目保持原样。
@@ -3215,7 +3215,7 @@ func Handler(assets fs.FS) http.Handler {
 		albumArtist := strings.TrimSpace(core.Str(body["album_artist"]))
 		artist := strings.TrimSpace(core.Str(body["artist"])) // 曲目演唱者（artist），与专辑艺人分开
 		if dir == "" {
-			WriteErr(w, 400, "缺少目录路径")
+			WriteErrC(w, 400, "missing_dir_path", "缺少目录路径", nil)
 			return
 		}
 		// 可选统一封面：data URL 或裸 base64，解码后归一化；空串视为不改动封面。
@@ -3245,7 +3245,7 @@ func Handler(assets fs.FS) http.Handler {
 		if raw, has := body["ids"]; has {
 			ids := core.ParseStringList(raw)
 			if len(ids) == 0 {
-				WriteErr(w, 400, "未选择曲目")
+				WriteErrC(w, 400, "no_tracks_selected", "未选择曲目", nil)
 				return
 			}
 			idSet = make(map[string]bool, len(ids))
@@ -3258,11 +3258,11 @@ func Handler(assets fs.FS) http.Handler {
 		// 用 has_cover 表达意图；实写时仍然必须有真实字节，绝不允许只凭意图写空封面。
 		coverIntent := tagEditCoverIntent(body, cover, dryRun)
 		if albumName == "" && albumArtist == "" && artist == "" && !coverIntent {
-			WriteErr(w, 400, "专辑名、专辑艺人、演唱者、封面至少提供一个")
+			WriteErrC(w, 400, "album_meta_empty", "专辑名、专辑艺人、演唱者、封面至少提供一个", nil)
 			return
 		}
 		if len(albumName) > 200 || len(albumArtist) > 200 || len(artist) > 200 {
-			WriteErr(w, 400, "专辑名/专辑艺人/演唱者过长")
+			WriteErrC(w, 400, "album_meta_too_long", "专辑名/专辑艺人/演唱者过长", nil)
 			return
 		}
 		dirNorm := filepath.Clean(dir)
@@ -3270,9 +3270,9 @@ func Handler(assets fs.FS) http.Handler {
 		targets := selectTagEditTargets(jobs.TrackList(), dirNorm, idSet)
 		if len(targets) == 0 {
 			if idSet != nil {
-				WriteErr(w, 404, "所选曲目不在该目录下（或目录不在曲库中）")
+				WriteErrC(w, 404, "directory_tracks_not_found", "所选曲目不在该目录下（或目录不在曲库中）", nil)
 			} else {
-				WriteErr(w, 404, "该目录下没有曲目（或目录不在曲库中）")
+				WriteErrC(w, 404, "directory_empty", "该目录下没有曲目（或目录不在曲库中）", nil)
 			}
 			return
 		}
@@ -3410,7 +3410,7 @@ func Handler(assets fs.FS) http.Handler {
 	mux.HandleFunc("/api/album/tag/preview", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		albumID := r.URL.Query().Get("album_id")
 		if albumID == "" {
-			WriteErr(w, 400, "缺少 album_id")
+			WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
 			return
 		}
 		var tracks []core.Obj
@@ -3420,7 +3420,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 		}
 		if len(tracks) == 0 {
-			WriteErr(w, 404, "专辑不存在或没有曲目")
+			WriteErrC(w, 404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 			return
 		}
 		metas := albummeta.LoadAlbumMeta()
@@ -3470,7 +3470,7 @@ func Handler(assets fs.FS) http.Handler {
 		ids := core.ParseStringList(body["album_ids"])
 		if len(ids) == 0 {
 			// 空 ids 以前会解析全库；误调用会把整库发到平台并写专辑元数据。
-			WriteErr(w, 400, "album_ids 不能为空")
+			WriteErrC(w, 400, "album_ids_empty", "album_ids 不能为空", nil)
 			return
 		}
 		// 匹配是长耗时网络任务，改为后台队列执行，HTTP 立即返回任务快照，
@@ -3559,7 +3559,7 @@ func handleScanSkipped(w http.ResponseWriter, r *http.Request) {
 	var b strings.Builder
 	jobID := strings.TrimSpace(r.URL.Query().Get("job_id"))
 	if jobID == "" {
-		WriteErr(w, 400, "缺少 job_id")
+		WriteErrC(w, 400, "missing_job_id", "缺少 job_id", nil)
 		return
 	}
 	diag := jobs.LastScanDiag(jobID)
