@@ -84,6 +84,9 @@ jobs:
       - name: Hardcode guard
         run: python3 tools/check_hardcode.py
 
+      - name: Frontend copy guard
+        run: python3 tools/check_i18n.py
+
       - name: Install staticcheck
         # 2024.1.1 只支持到旧版 Go，在 go 1.25 的模块上「安装」这一步编译就失败，
         # Staticcheck 步骤因此永远跳过（看起来像通过）。换成覆盖当前 go.mod 的版本。

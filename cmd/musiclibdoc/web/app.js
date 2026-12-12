@@ -1,3 +1,109 @@
+/* 前端文案层：中文是源文案，英文按需在 I18N_TEXT.en 里补。
+ * 迁移时优先把共享/动态文案写成 tr("中文 {变量}", {变量: ...})，
+ * 页面专属长文案可以留在原处，按页面批次逐步迁。
+ */
+const I18N_LANG_KEY = "ld_lang";
+const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
+
+const I18N_TEXT = {
+  "zh-CN": {},
+  en: {
+    "自动": "Auto",
+    "跟随系统": "System",
+    "浅色": "Light",
+    "深色": "Dark",
+    "外观 · {theme}": "Theme · {theme}",
+    "·夜": " · Night",
+    "·日": " · Day",
+    "深色玻璃": "Dark glass",
+    "浅色玻璃": "Light glass",
+    "当前外观：{theme}（{mode}）": "Theme: {theme} ({mode})",
+    "错误详情": "Error details",
+    "警告详情": "Warning details",
+    "提示详情": "Notice details",
+    "错误": "Error",
+    "警告": "Warning",
+    "提示": "Notice",
+    "内容较长，点击查看全文 ›": "Long message — click to view ›",
+  },
+};
+
+let i18nLang = null;
+
+function normalizeLang(lang) {
+  return I18N_LANGS[lang] ? lang : "zh-CN";
+}
+
+function currentLang() {
+  if (i18nLang && I18N_LANGS[i18nLang]) return i18nLang;
+  try {
+    i18nLang = normalizeLang(localStorage.getItem(I18N_LANG_KEY) || "zh-CN");
+  } catch (e) {
+    i18nLang = "zh-CN";
+  }
+  return i18nLang;
+}
+
+function formatText(text, vars) {
+  if (!vars) return text;
+  return String(text).replace(/\{(\w+)\}/g, (m, k) => vars[k] == null ? m : String(vars[k]));
+}
+
+/* 以中文源文案为 key；没有对应 translation 时原样返回中文，便于渐进迁移。 */
+function tr(text, vars) {
+  const source = String(text == null ? "" : text);
+  const lang = currentLang();
+  const dict = I18N_TEXT[lang] || {};
+  return formatText(dict[source] || source, vars);
+}
+
+/* 静态 HTML 的中文文本节点/标题占位文案。只翻译字典里存在的整段文本，
+ * 不碰脚本、样式和 data 值，避免把歌手名/专辑名当成 UI 文案。
+ */
+function applyI18nDOM(root) {
+  if (!root || !document.createTreeWalker) return;
+  const lang = currentLang();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || /^(SCRIPT|STYLE|TEXTAREA)$/.test(parent.tagName)) return NodeFilter.FILTER_REJECT;
+      return /[\u4e00-\u9fff]/.test(node.nodeValue || "") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(node => {
+    const raw = node.nodeValue || "";
+    if (!node.__i18nSrc) node.__i18nSrc = raw.trim();
+    const src = node.__i18nSrc;
+    if (!src) return;
+    const left = raw.match(/^\s*/)[0];
+    const right = raw.match(/\s*$/)[0];
+    const out = lang === "zh-CN" ? src : tr(src);
+    if (out !== raw.trim()) node.nodeValue = left + out + right;
+  });
+
+  const attrs = ["title", "placeholder", "aria-label"];
+  const els = root.querySelectorAll ? Array.from(root.querySelectorAll("*")) : [];
+  els.forEach(el => {
+    attrs.forEach(attr => {
+      const raw = el.getAttribute(attr);
+      if (!raw || !/[\u4e00-\u9fff]/.test(raw)) return;
+      const key = "__i18n_" + attr.replace(/-/g, "_");
+      if (!el[key]) el[key] = raw;
+      const out = lang === "zh-CN" ? el[key] : tr(el[key]);
+      if (out !== raw) el.setAttribute(attr, out);
+    });
+  });
+}
+
+function setLang(lang) {
+  const next = normalizeLang(lang);
+  try { localStorage.setItem(I18N_LANG_KEY, next); } catch (e) {}
+  i18nLang = next;
+  applyI18nDOM(document);
+  document.dispatchEvent(new CustomEvent("ld:lang", { detail: { lang: next } }));
+}
 /* 乐库医生 MusicLibDoc —— 状态层
  *
  * 全局状态 S 的字段登记、专辑/目录两种浏览模式的快照与还原、统一写入口。
@@ -266,17 +372,21 @@ function applyTheme() {
   root.dataset.theme = resolved;
   root.dataset.themePref = pref;
   root.style.colorScheme = resolved;
+  const themeName = tr(THEME_CHOICES[pref]);
   const label = $("#themeLabel");
-  if (label) label.textContent = "外观 · " + THEME_CHOICES[pref] + (pref === "auto" || pref === "system" ? (resolved === "dark" ? "·夜" : "·日") : "");
+  if (label) label.textContent = tr("外观 · {theme}", { theme: themeName }) + (pref === "auto" || pref === "system" ? (resolved === "dark" ? tr("·夜") : tr("·日")) : "");
   const now = $("#themeNow");
-  if (now) now.textContent = resolved === "dark" ? "深色玻璃" : "浅色玻璃";
+  if (now) now.textContent = resolved === "dark" ? tr("深色玻璃") : tr("浅色玻璃");
   $$("#themeGrid .theme-card").forEach(b => {
     const on = b.getAttribute("data-theme-choice") === pref;
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
   const btn = $("#btnTheme");
-  if (btn) btn.title = "当前外观：" + THEME_CHOICES[pref] + "（" + (resolved === "dark" ? "深色" : "浅色") + "）";
+  if (btn) btn.title = tr("当前外观：{theme}（{mode}）", {
+    theme: themeName,
+    mode: resolved === "dark" ? tr("深色") : tr("浅色"),
+  });
   scheduleThemeTimer(pref);
 }
 
@@ -378,7 +488,7 @@ function mediaUrl(url) {
 let NOTICE = { msg: "", kind: "ok", time: "" };
 function openNotice(msg, kind, time) {
   NOTICE = { msg: String(msg == null ? "" : msg), kind: kind || "ok", time: time || new Date().toLocaleString() };
-  const title = kind === "err" ? "错误详情" : kind === "warn" ? "警告详情" : "提示详情";
+  const title = tr(kind === "err" ? "错误详情" : kind === "warn" ? "警告详情" : "提示详情");
   $("#noticeTitle").textContent = title;
   $("#noticeTime").textContent = NOTICE.time;
   $("#noticeText").textContent = NOTICE.msg;
@@ -393,12 +503,12 @@ function toast(msg, kind) {
   if (!box) return;
   const item = document.createElement("div");
   item.className = "toast" + (kind === "err" ? " err" : kind === "warn" ? " warn" : "");
-  const label = kind === "err" ? "错误" : kind === "warn" ? "警告" : "提示";
+  const label = tr(kind === "err" ? "错误" : kind === "warn" ? "警告" : "提示");
   const when = new Date().toLocaleTimeString();
   const long = String(msg || "").length > 52;
   item.innerHTML = `<div class="toast-head"><span>${label}</span><span class="t">${when}</span></div>` +
     `<div class="toast-body">${esc(msg)}</div>` +
-    (long ? `<div class="toast-more">内容较长，点击查看全文 ›</div>` : "");
+    (long ? `<div class="toast-more">${tr("内容较长，点击查看全文 ›")}</div>` : "");
   const dismiss = () => item.remove();
   item.addEventListener("click", () => { openNotice(msg, kind, when); dismiss(); });
   box.appendChild(item);
@@ -7776,6 +7886,7 @@ async function checkUpdateNow() {
 
 (async function boot() {
   markEmbedded();
+  applyI18nDOM(document);
   // 双保险：旧缓存页面/网关直接打开时，先看后端是否还没完成首次设置。
   // 未设置管理员凭据就回登录页，避免主界面先渲染再弹设置抽屉。
   try {

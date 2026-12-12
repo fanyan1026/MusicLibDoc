@@ -717,6 +717,7 @@ async function checkUpdateNow() {
 
 (async function boot() {
   markEmbedded();
+  applyI18nDOM(document);
   // 双保险：旧缓存页面/网关直接打开时，先看后端是否还没完成首次设置。
   // 未设置管理员凭据就回登录页，避免主界面先渲染再弹设置抽屉。
   try {

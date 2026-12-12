@@ -37,6 +37,9 @@ jobs:
       - name: Hardcode guard
         run: python3 tools/check_hardcode.py
 
+      - name: Frontend copy guard
+        run: python3 tools/check_i18n.py
+
       - name: Build Linux amd64
         run: |
           mkdir -p build dist

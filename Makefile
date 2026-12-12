@@ -1,7 +1,7 @@
 GO ?= go
 PYTHON ?= python3
 
-.PHONY: all test vet hardcode web build fpk clean
+.PHONY: all test vet hardcode i18n web build fpk clean
 
 all: test build fpk
 
@@ -13,6 +13,9 @@ vet:
 
 hardcode:
 	$(PYTHON) tools/check_hardcode.py
+
+i18n:
+	$(PYTHON) tools/check_i18n.py
 
 # 前端源码在 cmd/musiclibdoc/web-src/NN-*.js，运行时仍用单文件 web/app.js。
 web:

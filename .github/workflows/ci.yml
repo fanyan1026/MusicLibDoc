@@ -62,6 +62,10 @@ jobs:
         # 新增裸 URL、系统绝对路径、监听端口或手写环境变量名时直接拦住。
         run: python tools/check_hardcode.py
 
+      - name: Frontend copy guard
+        # 新增中文界面文案必须走 tr()，不能继续散落在页面代码里。
+        run: python tools/check_i18n.py
+
       - name: Vet
         run: go vet ./...
 

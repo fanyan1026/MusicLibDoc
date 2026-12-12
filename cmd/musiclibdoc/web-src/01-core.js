@@ -48,17 +48,21 @@ function applyTheme() {
   root.dataset.theme = resolved;
   root.dataset.themePref = pref;
   root.style.colorScheme = resolved;
+  const themeName = tr(THEME_CHOICES[pref]);
   const label = $("#themeLabel");
-  if (label) label.textContent = "外观 · " + THEME_CHOICES[pref] + (pref === "auto" || pref === "system" ? (resolved === "dark" ? "·夜" : "·日") : "");
+  if (label) label.textContent = tr("外观 · {theme}", { theme: themeName }) + (pref === "auto" || pref === "system" ? (resolved === "dark" ? tr("·夜") : tr("·日")) : "");
   const now = $("#themeNow");
-  if (now) now.textContent = resolved === "dark" ? "深色玻璃" : "浅色玻璃";
+  if (now) now.textContent = resolved === "dark" ? tr("深色玻璃") : tr("浅色玻璃");
   $$("#themeGrid .theme-card").forEach(b => {
     const on = b.getAttribute("data-theme-choice") === pref;
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
   const btn = $("#btnTheme");
-  if (btn) btn.title = "当前外观：" + THEME_CHOICES[pref] + "（" + (resolved === "dark" ? "深色" : "浅色") + "）";
+  if (btn) btn.title = tr("当前外观：{theme}（{mode}）", {
+    theme: themeName,
+    mode: resolved === "dark" ? tr("深色") : tr("浅色"),
+  });
   scheduleThemeTimer(pref);
 }
 
@@ -160,7 +164,7 @@ function mediaUrl(url) {
 let NOTICE = { msg: "", kind: "ok", time: "" };
 function openNotice(msg, kind, time) {
   NOTICE = { msg: String(msg == null ? "" : msg), kind: kind || "ok", time: time || new Date().toLocaleString() };
-  const title = kind === "err" ? "错误详情" : kind === "warn" ? "警告详情" : "提示详情";
+  const title = tr(kind === "err" ? "错误详情" : kind === "warn" ? "警告详情" : "提示详情");
   $("#noticeTitle").textContent = title;
   $("#noticeTime").textContent = NOTICE.time;
   $("#noticeText").textContent = NOTICE.msg;
@@ -175,12 +179,12 @@ function toast(msg, kind) {
   if (!box) return;
   const item = document.createElement("div");
   item.className = "toast" + (kind === "err" ? " err" : kind === "warn" ? " warn" : "");
-  const label = kind === "err" ? "错误" : kind === "warn" ? "警告" : "提示";
+  const label = tr(kind === "err" ? "错误" : kind === "warn" ? "警告" : "提示");
   const when = new Date().toLocaleTimeString();
   const long = String(msg || "").length > 52;
   item.innerHTML = `<div class="toast-head"><span>${label}</span><span class="t">${when}</span></div>` +
     `<div class="toast-body">${esc(msg)}</div>` +
-    (long ? `<div class="toast-more">内容较长，点击查看全文 ›</div>` : "");
+    (long ? `<div class="toast-more">${tr("内容较长，点击查看全文 ›")}</div>` : "");
   const dismiss = () => item.remove();
   item.addEventListener("click", () => { openNotice(msg, kind, when); dismiss(); });
   box.appendChild(item);
