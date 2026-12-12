@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -118,7 +119,7 @@ func (l *Ledger) load() error {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
-		return err
+		return core.NewDetailError("intake_read_failed", err, core.Obj{"detail": err.Error()})
 	}
 	var doc struct {
 		Entries []Entry `json:"entries"`
@@ -138,7 +139,7 @@ func (l *Ledger) saveLocked() error {
 		return nil
 	}
 	if err := os.MkdirAll(l.dir, 0o755); err != nil {
-		return err
+		return core.NewDetailError("intake_dir_create_failed", err, core.Obj{"detail": err.Error()})
 	}
 	if len(l.entries) > maxEntries {
 		// 先保「还没结案」的记录（placed/scanned），它们是可撤销、且决定整理独占
@@ -173,13 +174,16 @@ func (l *Ledger) saveLocked() error {
 	}{Entries: l.entries}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return err
+		return core.NewDetailError("intake_marshal_failed", err, core.Obj{"detail": err.Error()})
 	}
 	tmp := l.path() + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
-		return err
+		return core.NewDetailError("intake_write_failed", err, core.Obj{"detail": err.Error()})
 	}
-	return os.Rename(tmp, l.path())
+	if err := os.Rename(tmp, l.path()); err != nil {
+		return core.NewDetailError("intake_rename_failed", err, core.Obj{"detail": err.Error()})
+	}
+	return nil
 }
 
 // Add 追加一条记录（插到最前，最新优先）。

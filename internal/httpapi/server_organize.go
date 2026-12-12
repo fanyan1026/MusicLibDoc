@@ -458,7 +458,7 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 
 	fi, err := os.Stat(src)
 	if err != nil {
-		WriteErrC(w, 400, "source_file_missing", "源文件不存在："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 400, "source_file_missing", "源文件不存在："+err.Error(), causeDetail(err))
 		return
 	}
 	if fi.IsDir() {
@@ -654,7 +654,7 @@ func IntakeMaintenance() {
 func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 	led, err := intake.Default()
 	if err != nil {
-		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 		return
 	}
 	limit := 50
@@ -783,7 +783,7 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	}
 	led, err := intake.Default()
 	if err != nil {
-		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 		return
 	}
 	e, ok := led.FindByID(id)
@@ -827,7 +827,7 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := organize.RevertItem(e.Src, e.Dst, root, allowed, e.Size); err != nil {
-		WriteErrC(w, 500, "intake_undo_failed", "撤销失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "intake_undo_failed", "撤销失败："+err.Error(), causeDetail(err))
 		return
 	}
 	// 随行文件一起退回原目录；退不回去的（目标已有同名）就留在库里，
@@ -848,7 +848,7 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	if _, serr := led.UpdateChecked(e.ID, intake.StatusReverted, note); serr != nil {
 		// 文件已经退回原处，但账本没写进去：重启后这条记录会「复活」成已入库。
 		// 不能报成功让用户以为一切都对上了。
-		WriteErrC(w, 500, "intake_undo_ledger_failed", "文件已退回原目录，但入库账本保存失败："+serr.Error()+"；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json", core.Obj{"detail": serr.Error()})
+		WriteErrC(w, 500, "intake_undo_ledger_failed", "文件已退回原目录，但入库账本保存失败："+serr.Error()+"；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json", causeDetail(serr))
 		return
 	}
 	WriteJSON(w, 200, core.Obj{
@@ -883,7 +883,7 @@ func handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 	}
 	led, err := intake.Default()
 	if err != nil {
-		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 		return
 	}
 	e, ok := led.FindByID(id)
@@ -900,7 +900,7 @@ func handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, serr := led.UpdateChecked(id, intake.StatusIgnored, "用户手动忽略：不再跟踪这条记录"); serr != nil {
-		WriteErrC(w, 500, "intake_ledger_update_failed", "修改账本失败："+serr.Error(), core.Obj{"detail": serr.Error()})
+		WriteErrC(w, 500, "intake_ledger_update_failed", "修改账本失败："+serr.Error(), causeDetail(serr))
 		return
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "status": intake.StatusIgnored})
@@ -928,7 +928,7 @@ func handleIntakeMark(w http.ResponseWriter, r *http.Request) {
 	}
 	led, err := intake.Default()
 	if err != nil {
-		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 		return
 	}
 	entry, ok := led.FindByID(id)
@@ -951,7 +951,7 @@ func handleIntakeMark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if serr != nil {
-		WriteErrC(w, 500, "intake_confirm_save_failed", "确认标记保存失败："+serr.Error(), core.Obj{"detail": serr.Error()})
+		WriteErrC(w, 500, "intake_confirm_save_failed", "确认标记保存失败："+serr.Error(), causeDetail(serr))
 		return
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "review": review})
@@ -979,7 +979,7 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	}
 	led, err := intake.Default()
 	if err != nil {
-		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 		return
 	}
 	e, ok := led.FindByID(id)
@@ -1025,7 +1025,7 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, 409, "新位置已经有同名文件，这里绝不覆盖；换个目录名再试")
 		return
 	} else if !errors.Is(serr, os.ErrNotExist) {
-		WriteErrC(w, 500, "target_check_failed", "无法确认新位置是否为空："+serr.Error(), core.Obj{"detail": serr.Error()})
+		WriteErrC(w, 500, "target_check_failed", "无法确认新位置是否为空："+serr.Error(), causeDetail(serr))
 		return
 	}
 	if fi, serr := os.Stat(e.Dst); serr != nil || fi.IsDir() {
@@ -1060,7 +1060,7 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	hit, serr := led.Repathed(id, dst, sidecars, note)
 	if serr != nil {
 		// 文件已经在新位置了，账本没跟上：撤销会去找旧路径。必须报错，不能装作成功。
-		WriteErrC(w, 500, "intake_move_ledger_failed", "文件已移动，但入库账本保存失败："+serr.Error()+"；请刷新列表后核对", core.Obj{"detail": serr.Error()})
+		WriteErrC(w, 500, "intake_move_ledger_failed", "文件已移动，但入库账本保存失败："+serr.Error()+"；请刷新列表后核对", causeDetail(serr))
 		return
 	}
 	if !hit {
