@@ -2222,6 +2222,7 @@ const I18N_TEXT = {
     "退出后本机浏览器需要重新输入账号密码，其它设备上的登录不受影响。": "After logging out, this browser must enter the account and password again; other devices are unaffected.",
     "退出登录": "Log out",
     "通知按任务汇总发送（补了多少首、修了多少首、标签/封面多少首），不会逐首刷屏。邮件和企业微信都在后台异步发送，不阻塞任务。": "Notifications are summarized per task (how many lyrics added/fixed, how many tags/covers), not one per track. Email and WeCom are sent asynchronously in the background and do not block tasks.",
+    "自动入库完成时通知": "Notify when auto ingest completes",
     "通知时机": "Notification timing",
     "通知设置": "Notification settings",
     "邮件测试": "Email test",

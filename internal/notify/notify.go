@@ -70,6 +70,52 @@ func SendJobNotification(snap core.Obj) {
 	}()
 }
 
+// SendIngestNotification 自动入库每轮有结果时发一条任务级摘要，
+// 与自动刮削的通知风格一致，不逐首刷屏。
+func SendIngestNotification(placed, failed int, firstReason string) {
+	if placed == 0 && failed == 0 {
+		return
+	}
+	cfg := store.LoadConfig()
+	n, _ := cfg["notify"].(core.Obj)
+	if n == nil || !core.Truthy(n["on_ingest"]) {
+		return
+	}
+	body := IngestBody(placed, failed, firstReason)
+	status := "完成"
+	if placed == 0 && failed > 0 {
+		status = "失败"
+	}
+	subject := "【乐库医生】自动入库 · " + status
+	go func() {
+		if core.Truthy(n["email_enabled"]) {
+			if err := SendEmail(cfg, subject, body); err != nil {
+				Logf("WARN", "Email notification failed: "+err.Error())
+			}
+		}
+		if core.Truthy(n["wecom_enabled"]) {
+			if err := SendWecom(cfg, body); err != nil {
+				Logf("WARN", "WeCom notification failed: "+err.Error())
+			}
+		}
+	}()
+}
+
+// IngestBody 组装自动入库通知正文（纯函数，便于回归测试）。
+func IngestBody(placed, failed int, firstReason string) string {
+	lines := []string{
+		"范围：待整理目录",
+		fmt.Sprintf("已入库：%d 首", placed),
+	}
+	if failed > 0 {
+		lines = append(lines, fmt.Sprintf("失败：%d 首（原地保留，等待处理）", failed))
+		if firstReason != "" {
+			lines = append(lines, "首个失败原因："+firstReason)
+		}
+	}
+	return "【乐库医生】自动入库\n" + strings.Join(lines, "\n")
+}
+
 // JobBody 组装通知正文（纯函数，便于回归测试逐项核对计数）。
 func JobBody(title, status string, sum core.Obj) string {
 	got := int(core.NumOr(sum["downloaded"], 0))

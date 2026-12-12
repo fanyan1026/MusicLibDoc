@@ -276,6 +276,7 @@ function notifyFormBody() {
     on_download: $("#cfgNotifyDownload").checked,
     on_auto: $("#cfgNotifyAuto").checked,
     on_error: $("#cfgNotifyError").checked,
+    on_ingest: $("#cfgNotifyIngest").checked,
   };
 }
 
@@ -522,6 +523,7 @@ async function openDrawer(tab) {
   $("#cfgNotifyDownload").checked = n.on_download !== false;
   $("#cfgNotifyAuto").checked = n.on_auto !== false;
   $("#cfgNotifyError").checked = n.on_error !== false;
+  $("#cfgNotifyIngest").checked = !!n.on_ingest;
   $("#cfgUser").value = c.username || "admin";
   $("#cfgPwd").value = "";
   $("#cfgPwdCur").value = "";

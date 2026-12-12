@@ -226,7 +226,7 @@ func defaultConfig() Obj {
 				"split": Obj{"mode": "auto", "male": "男歌手", "female": "女歌手", "group": "组合"},
 			},
 		},
-		"notify": Obj{"email_enabled": false, "email_host": "", "email_port": 465, "email_tls": true, "email_user": "", "email_pass": "", "email_from": "", "email_to": "", "wecom_enabled": false, "wecom_webhook": "", "on_download": true, "on_auto": true, "on_error": true},
+		"notify": Obj{"email_enabled": false, "email_host": "", "email_port": 465, "email_tls": true, "email_user": "", "email_pass": "", "email_from": "", "email_to": "", "wecom_enabled": false, "wecom_webhook": "", "on_download": true, "on_auto": true, "on_error": true, "on_ingest": false},
 	}
 }
 
@@ -756,7 +756,7 @@ func SanitizeConfigPatch(body Obj) Obj {
 	}
 	if raw, ok := body["notify"].(Obj); ok {
 		n := Obj{}
-		for _, k := range []string{"email_enabled", "email_tls", "wecom_enabled", "on_download", "on_auto", "on_error"} {
+		for _, k := range []string{"email_enabled", "email_tls", "wecom_enabled", "on_download", "on_auto", "on_error", "on_ingest"} {
 			if b, ok := raw[k].(bool); ok {
 				n[k] = b
 			}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -114,6 +115,7 @@ func runAutoIngestOnce() {
 	pruneIntegrityFailures()
 
 	placed, skipped, failed := 0, 0, 0
+	firstFail := ""
 	processed := 0
 	integrityChecks := 0
 	for _, it := range res.Items {
@@ -153,6 +155,9 @@ func runAutoIngestOnce() {
 				autoIngestIntegrityFailures.Store(it.Src, integrityMemo{Sig: sig, Status: status, Reason: reason})
 				if status == integrityBad {
 					failed++
+					if firstFail == "" {
+						firstFail = fileBase(it.Src) + "：" + reason
+					}
 					store.Logf("WARN", fmt.Sprintf("Auto import: %s failed the integrity check; left in place: %s", fileBase(it.Src), reason))
 				} else {
 					skipped++
@@ -186,6 +191,9 @@ func runAutoIngestOnce() {
 			}
 		case organize.ExecFailed:
 			failed++
+			if firstFail == "" {
+				firstFail = filepath.Base(it.Src) + "：" + out.Note
+			}
 			store.Logf("WARN", fmt.Sprintf("Auto import: %s failed: %s", filepath.Base(it.Src), out.Note))
 		default:
 			skipped++
@@ -194,6 +202,7 @@ func runAutoIngestOnce() {
 	if placed > 0 {
 		store.Logf("INFO", fmt.Sprintf("Auto import: placed %d, skipped %d, failed %d", placed, skipped, failed))
 	}
+	notify.SendIngestNotification(placed, failed, firstFail)
 }
 
 // autoIngestReverted 收集「已被用户撤销」的源路径与撤销时间。
