@@ -229,6 +229,92 @@ const I18N_TEXT = {
     "扫描失败：检查待整理目录是否可读。": "Scan failed: check that the inbox is readable.",
     "待整理目录里还没有可处理的内容。": "Nothing to process in the inbox yet.",
     "全部": "All",
+    "地区类别": "Region category",
+    "库里该类的文件夹叫什么": "Folder name in library",
+    "哪些国家码算这一类": "Country codes in this category",
+    "新类别": "New category",
+    "选库里文件夹": "Pick a library folder",
+    "如 CN,HK": "e.g. CN,HK",
+    "删掉这一类": "Delete this category",
+    "删除": "Delete",
+    "保存后这张表就是唯一依据：之后版本新增的内置国家码不会自动补回，需要时请手工加一行。":
+      "After saving, this table is the only source of truth: built-in country codes added in later versions are not merged back automatically; add a row manually if needed.",
+    "正常": "OK",
+    "无结果": "No results",
+    "被风控降级": "Rate-limited",
+    "不可用": "Unavailable",
+    "受限": "Restricted",
+    "未检测": "Not checked",
+    "尚未检测": "Not checked yet",
+    "正在请求三个源…": "Probing three sources…",
+    "体检完成：网易云 {netease} 条，QQ {qq} 条，QQ 歌词{status}":
+      "Check complete: NetEase {netease} results, QQ {qq} results, QQ lyrics {status}",
+    "检测失败：{error}": "Check failed: {error}",
+    "✓ 已保存（{n} 字符，明文不回显）": "✓ Saved ({n} chars; plaintext not shown)",
+    "未保存": "Not saved",
+    "留空 = 沿用已保存的 Cookie；粘贴新值可覆盖": "Leave blank to keep the saved cookie; paste a new value to replace it",
+    "清除已保存": "Clear saved",
+    "再点一次确认清除": "Click again to confirm clearing",
+    "网易云": "NetEase",
+    "QQ 音乐": "QQ Music",
+    "清除失败：{error}": "Clear failed: {error}",
+    "{label} Cookie 已清除，但回读配置失败，请刷新页面确认":
+      "{label} cookie cleared, but reading the config back failed; refresh the page to confirm",
+    "{label} Cookie 已清除，该平台将退回匿名访问":
+      "{label} cookie cleared; this platform will fall back to anonymous access",
+    "有效": "Valid",
+    "失效": "Invalid",
+    "未填写": "Not set",
+    "正在检测登录态…": "Checking sign-in status…",
+    "域名": "Host",
+    "通": "OK",
+    "握手": "Handshake",
+    "正在分层探测各域名（最多约 20 秒）…": "Probing each host by layer (about 20 seconds max)…",
+    "诊断失败：{error}": "Diagnosis failed: {error}",
+    "查询中…": "Querying…",
+    "正在逐个查询网易云歌手搜索，歌手多时需要一会儿…":
+      "Querying NetEase artist search one by one; this can take a while with many artists…",
+    "联网查询歌手别名": "Look up artist aliases online",
+    "；另有 {n} 位歌手未查询，可分批处理": "; {n} more artists not queried; process them in batches",
+    "；首个错误：{error}": "; first error: {error}",
+    "已填入 {n} 条别名草稿，确认无误后点「保存设置」，再重新扫描音乐库。":
+      "Added {n} alias drafts; after checking them, click Save settings, then rescan the library.",
+    "没有新的可确定别名。": "No new aliases could be determined.",
+    "查询失败：{error}": "Query failed: {error}",
+    "重试查询": "Retry query",
+    "开始查询": "Start query",
+    "正在扫描待整理目录里的 cue…": "Scanning the inbox for cue files…",
+    "扫描待整理目录": "Scan inbox",
+    "待整理目录里没有 .cue。把「整轨音频 + 同名 cue」放进待整理目录后再扫描。":
+      "No .cue files in the inbox. Put a full-album track plus a matching cue there, then scan again.",
+    "这个文件夹里没有可处理的 .cue。": "No processable .cue files in this folder.",
+    "轨": "tracks",
+    "一轨一个文件，不需要分割": "One file per track; no split needed",
+    "补标签 + 改名": "Tag + rename",
+    "整轨 {audio}": "Full track {audio}",
+    "输出目录": "Output folder",
+    "分割": "Split",
+    "处理中…": "Processing…",
+    "正在按 cue 写标签并改名，进度看顶部任务条": "Writing tags and renaming from the cue; watch the task bar at the top",
+    "已开始，文件留在原目录，补完去点「预览整理」入库":
+      "Started; files stay in the original folder. When done, click Preview organize to ingest.",
+    "补标签 + 改名结束：去点「预览整理」按标签入库":
+      "Tag + rename finished: click Preview organize to ingest by tags",
+    "处理失败": "Processing failed",
+    "续切中…": "Resuming split…",
+    "分割中…": "Splitting…",
+    "正在续切，已存在的同名分轨会跳过": "Resuming; existing same-name tracks will be skipped",
+    "正在切分，进度看顶部任务条": "Splitting; watch the task bar at the top",
+    "已开始，切完会在待整理目录里出现分轨文件": "Started; split tracks will appear in the inbox when done",
+    "切分结束：去点「预览整理」按标签入库": "Split finished: click Preview organize to ingest by tags",
+    "续切": "Resume split",
+    "切分": "Split",
+    "（残缺分轨可先清掉再重切）": " (clear partial tracks and split again)",
+    "目录里已有上次切出的分轨，是否续切？已存在的同名文件会跳过，只补没切完的。":
+      "The folder already contains tracks from a previous split. Resume? Existing same-name files are skipped; only missing tracks are written.",
+    "已取消：目录里已有同名分轨（可用续切跳过它们）":
+      "Cancelled: same-name tracks already exist (resume split to skip them)",
+    "分割失败": "Split failed",
   },
 };
 
@@ -5412,14 +5498,14 @@ function renderCatDirRows() {
   const box = $("#orgCatDirRows");
   if (!box) return;
   if (!catDirRows.length) catDirRows = catDirSeedRows();
-  const head = `<div class="catdir-row catdir-head"><span>地区类别</span><span>库里该类的文件夹叫什么</span><span>哪些国家码算这一类</span><span></span></div>`;
+  const head = `<div class="catdir-row catdir-head"><span>${tr("地区类别")}</span><span>${tr("库里该类的文件夹叫什么")}</span><span>${tr("哪些国家码算这一类")}</span><span></span></div>`;
   const body = catDirRows.map((r, i) => `<div class="catdir-row">
-      <input type="text" data-i="${i}" data-k="cat" value="${escapeAttr(r.cat)}" placeholder="新类别">
-      <input type="text" data-i="${i}" data-k="dir" value="${escapeAttr(r.dir)}" list="orgCatDirList" placeholder="选库里文件夹">
-      <input type="text" data-i="${i}" data-k="codes" value="${escapeAttr(r.codes)}" placeholder="如 CN,HK">
-      <button class="mini catdir-del" data-i="${i}" title="删掉这一类">删除</button>
+      <input type="text" data-i="${i}" data-k="cat" value="${escapeAttr(r.cat)}" placeholder="${tr("新类别")}">
+      <input type="text" data-i="${i}" data-k="dir" value="${escapeAttr(r.dir)}" list="orgCatDirList" placeholder="${tr("选库里文件夹")}">
+      <input type="text" data-i="${i}" data-k="codes" value="${escapeAttr(r.codes)}" placeholder="${tr("如 CN,HK")}">
+      <button class="mini catdir-del" data-i="${i}" title="${tr("删掉这一类")}">${tr("删除")}</button>
     </div>`).join("");
-  const hint = `<div class="catdir-hint">保存后这张表就是唯一依据：之后版本新增的内置国家码不会自动补回，需要时请手工加一行。</div>`;
+  const hint = `<div class="catdir-hint">${tr("保存后这张表就是唯一依据：之后版本新增的内置国家码不会自动补回，需要时请手工加一行。")}</div>`;
   box.innerHTML = head + body + hint;
 }
 
@@ -5732,12 +5818,12 @@ function closeDrawer() {
 
 /* 接口状态 / 体检 */
 const SRC_STATE = {
-  ok: { text: "正常", cls: "ok" },
-  empty: { text: "无结果", cls: "warn" },
-  degraded: { text: "被风控降级", cls: "bad" },
-  down: { text: "不可用", cls: "bad" },
-  warn: { text: "受限", cls: "warn" },
-  unknown: { text: "未检测", cls: "" },
+  ok: { text: tr("正常"), cls: "ok" },
+  empty: { text: tr("无结果"), cls: "warn" },
+  degraded: { text: tr("被风控降级"), cls: "bad" },
+  down: { text: tr("不可用"), cls: "bad" },
+  warn: { text: tr("受限"), cls: "warn" },
+  unknown: { text: tr("未检测"), cls: "" },
 };
 
 function renderSourceHealth(d) {
@@ -5745,7 +5831,7 @@ function renderSourceHealth(d) {
   if (!box) return;
   const list = (d && d.sources) || {};
   const names = Object.keys(list);
-  if (!names.length) { box.innerHTML = '<span class="muted">尚未检测</span>'; return; }
+  if (!names.length) { box.innerHTML = `<span class="muted">${tr("尚未检测")}</span>`; return; }
   box.innerHTML = names.map(n => {
     const s = list[n] || {};
     const st = SRC_STATE[s.state] || SRC_STATE.unknown;
@@ -5761,16 +5847,20 @@ function renderSourceHealth(d) {
 
 async function loadSourceHealth(probe) {
   const box = $("#srcHealth");
-  if (probe && box) box.innerHTML = '<span class="muted"><span class="spin"></span>正在请求三个源…</span>';
+  if (probe && box) box.innerHTML = `<span class="muted"><span class="spin"></span>${tr("正在请求三个源…")}</span>`;
   try {
     const d = await api("/api/sources" + (probe ? "?probe=1" : ""));
     renderSourceHealth(d);
     if (probe) {
       const sample = d.sample || {};
-      toast(`体检完成：网易云 ${sample.netease || 0} 条，QQ ${sample.qq || 0} 条，QQ 歌词${sample.qq_lyric ? "正常" : "失败"}`);
+      toast(tr("体检完成：网易云 {netease} 条，QQ {qq} 条，QQ 歌词{status}", {
+        netease: sample.netease || 0,
+        qq: sample.qq || 0,
+        status: sample.qq_lyric ? tr("正常") : tr("失败"),
+      }));
     }
   } catch (e) {
-    if (box) box.innerHTML = `<span class="muted">检测失败：${esc(e.message)}</span>`;
+    if (box) box.innerHTML = `<span class="muted">${tr("检测失败：{error}", { error: esc(e.message) })}</span>`;
   }
 }
 
@@ -5787,14 +5877,14 @@ function renderCookieSaved() {
     const n = Number(sizes[key]) || 0;
     if (badge) {
       badge.className = "ck-saved " + (on ? "on" : "off");
-      badge.textContent = on ? `✓ 已保存（${n} 字符，明文不回显）` : "未保存";
+      badge.textContent = on ? tr("✓ 已保存（{n} 字符，明文不回显）", { n }) : tr("未保存");
     }
-    if (input) input.placeholder = on ? "留空 = 沿用已保存的 Cookie；粘贴新值可覆盖" : sample;
+    if (input) input.placeholder = on ? tr("留空 = 沿用已保存的 Cookie；粘贴新值可覆盖") : sample;
     if (btn) {
       btn.style.display = on ? "" : "none";
       btn.dataset.armed = "";
       btn.classList.remove("armed");
-      btn.textContent = "清除已保存";
+      btn.textContent = tr("清除已保存");
     }
   });
 }
@@ -5804,20 +5894,20 @@ async function clearCookie(platform, suffix, btn) {
   if (btn && btn.dataset.armed !== "1") {
     btn.dataset.armed = "1";
     btn.classList.add("armed");
-    btn.textContent = "再点一次确认清除";
+    btn.textContent = tr("再点一次确认清除");
     setTimeout(() => {
       if (!btn.isConnected) return;
       btn.dataset.armed = "";
       btn.classList.remove("armed");
-      btn.textContent = "清除已保存";
+      btn.textContent = tr("清除已保存");
     }, 4000);
     return;
   }
-  const label = platform === "netease" ? "网易云" : "QQ 音乐";
+  const label = platform === "netease" ? tr("网易云") : tr("QQ 音乐");
   try {
     await api("/api/config", { method: "POST", body: JSON.stringify({ cookies: { clear: [platform] } }) });
   } catch (e) {
-    toast("清除失败：" + (e.message || ""), "err");
+    toast(tr("清除失败：{error}", { error: e.message || "" }), "err");
     return;
   }
   // 提交已成功，回读失败不能再报「清除失败」——否则用户会以为没清掉而重复操作。
@@ -5828,24 +5918,24 @@ async function clearCookie(platform, suffix, btn) {
   renderCookieSaved();
   invalidateCookieState(suffix);
   toast(readbackErr
-    ? `${label} Cookie 已清除，但回读配置失败，请刷新页面确认`
-    : `${label} Cookie 已清除，该平台将退回匿名访问`, readbackErr ? "warn" : "ok");
+    ? tr("{label} Cookie 已清除，但回读配置失败，请刷新页面确认", { label })
+    : tr("{label} Cookie 已清除，该平台将退回匿名访问", { label }), readbackErr ? "warn" : "ok");
 }
 
 /* Cookie 登录态检测 */
 const COOKIE_STATE = {
-  ok: { text: "有效", cls: "ok" },
-  bad: { text: "失效", cls: "bad" },
-  warn: { text: "受限", cls: "warn" },
-  unset: { text: "未填写", cls: "warn" },
-  unknown: { text: "未检测", cls: "" },
+  ok: { text: tr("有效"), cls: "ok" },
+  bad: { text: tr("失效"), cls: "bad" },
+  warn: { text: tr("受限"), cls: "warn" },
+  unset: { text: tr("未填写"), cls: "warn" },
+  unknown: { text: tr("未检测"), cls: "" },
 };
 
 function renderCookieState(suffix, d) {
   const box = $("#cookieState" + suffix);
   if (!box) return;
   if (!d) {
-    box.innerHTML = '<span class="muted">未检测</span>';
+    box.innerHTML = `<span class="muted">${tr("未检测")}</span>`;
     return;
   }
   const st = COOKIE_STATE[d.state] || COOKIE_STATE.unknown;
@@ -5882,7 +5972,7 @@ async function checkCookies() {
   if (qq) payload.qq = qq;
   ["Netease", "Qq"].forEach(k => {
     const box = $("#cookieState" + k);
-    if (box) box.innerHTML = '<span class="muted"><span class="spin"></span>正在检测登录态…</span>';
+    if (box) box.innerHTML = `<span class="muted"><span class="spin"></span>${tr("正在检测登录态…")}</span>`;
   });
   try {
     const d = await api("/api/cookie/check", {
@@ -5895,7 +5985,7 @@ async function checkCookies() {
     if (seq !== cookieCheckSeq) return;
     ["Netease", "Qq"].forEach(k => {
       const box = $("#cookieState" + k);
-      if (box) box.innerHTML = `<span class="src-tag bad">失败</span><span class="src-msg">${esc(e.message)}</span>`;
+      if (box) box.innerHTML = `<span class="src-tag bad">${tr("失败")}</span><span class="src-msg">${esc(e.message)}</span>`;
     });
   }
 }
@@ -5908,29 +5998,29 @@ function renderNet(d) {
   const rows = d.rows || [];
   const cell = (o, okText) => {
     if (!o) return '<span class="muted">—</span>';
-    return o.ok ? `<span class="ok">${okText} ${o.ms}ms</span>` : `<span class="bad">${esc((o.err || "失败").slice(0, 46))}</span>`;
+    return o.ok ? `<span class="ok">${okText} ${o.ms}ms</span>` : `<span class="bad">${esc((o.err || tr("失败")).slice(0, 46))}</span>`;
   };
   box.innerHTML = `<div class="hint" style="margin-bottom:10px">${esc(d.verdict || "")}</div>
     <table class="net-table"><thead><tr>
-      <th>域名</th><th>IPv4</th><th>TCP4</th><th>TLS4</th><th>TCP6</th><th>HTTPS</th>
+      <th>${tr("域名")}</th><th>IPv4</th><th>TCP4</th><th>TLS4</th><th>TCP6</th><th>HTTPS</th>
     </tr></thead><tbody>${rows.map(r => `<tr>
       <td>${esc(r.host)}</td>
       <td class="muted">${esc((r.ipv4 || []).join(", ").slice(0, 40))}</td>
-      <td>${cell(r.tcp4, "通")}</td>
-      <td>${cell(r.tls4, "握手")}</td>
-      <td>${cell(r.tcp6, "通")}</td>
+      <td>${cell(r.tcp4, tr("通"))}</td>
+      <td>${cell(r.tls4, tr("握手"))}</td>
+      <td>${cell(r.tcp6, tr("通"))}</td>
       <td>${cell(r.http, "HTTP")}</td>
     </tr>`).join("")}</tbody></table>`;
 }
 
 async function runNetprobe() {
   const box = $("#netResult");
-  if (box) box.innerHTML = '<span class="muted"><span class="spin"></span>正在分层探测各域名（最多约 20 秒）…</span>';
+  if (box) box.innerHTML = `<span class="muted"><span class="spin"></span>${tr("正在分层探测各域名（最多约 20 秒）…")}</span>`;
   try {
     const d = await api("/api/netprobe");
     renderNet(d);
   } catch (e) {
-    if (box) box.innerHTML = `<span class="muted">诊断失败：${esc(e.message)}</span>`;
+    if (box) box.innerHTML = `<span class="muted">${tr("诊断失败：{error}", { error: esc(e.message) })}</span>`;
   }
 }
 
@@ -5939,11 +6029,11 @@ async function lookupArtistAliases() {
   const info = $("#artistLookupInfo");
   if (!btn || !info) return;
   btn.disabled = true;
-  btn.textContent = "查询中…";
-  info.innerHTML = '<span class="muted">正在逐个查询网易云歌手搜索，歌手多时需要一会儿…</span>';
+  btn.textContent = tr("查询中…");
+  info.innerHTML = `<span class="muted">${tr("正在逐个查询网易云歌手搜索，歌手多时需要一会儿…")}</span>`;
   try {
     // 联网查询最多 120 秒，改为后台任务避免网关 504；结果从 job.summary 取回。
-    const d = await runQueryJob(api("/api/artist-aliases/suggest", { method: "POST", body: "{}" }), "联网查询歌手别名");
+    const d = await runQueryJob(api("/api/artist-aliases/suggest", { method: "POST", body: "{}" }), tr("联网查询歌手别名"));
     if (d.__error__) throw new Error(d.__error__);
     const box = $("#cfgArtistAliases");
     const existing = new Set(box.value.split("\n").map(s => s.trim()).filter(Boolean));
@@ -5954,17 +6044,17 @@ async function lookupArtistAliases() {
     if (add.length) {
       box.value = (box.value.trim() ? box.value.trim() + "\n" : "") + add.join("\n");
     }
-    const extra = d.truncated ? `；另有 ${d.truncated} 位歌手未查询，可分批处理` : "";
+    const extra = d.truncated ? tr("；另有 {n} 位歌手未查询，可分批处理", { n: d.truncated }) : "";
     const firstErr = (d.errors || [])[0];
-    const errText = firstErr ? `；首个错误：${firstErr}` : "";
-    info.innerHTML = `<span class="${add.length ? "ok" : "muted"}">${esc(d.note || "")}${extra}${esc(errText)}。${add.length ? "已填入 " + add.length + " 条别名草稿，确认无误后点「保存设置」，再重新扫描音乐库。" : "没有新的可确定别名。"}</span>`;
+    const errText = firstErr ? tr("；首个错误：{error}", { error: firstErr }) : "";
+    info.innerHTML = `<span class="${add.length ? "ok" : "muted"}">${esc(d.note || "")}${extra}${esc(errText)}。${add.length ? tr("已填入 {n} 条别名草稿，确认无误后点「保存设置」，再重新扫描音乐库。", { n: add.length }) : tr("没有新的可确定别名。")}</span>`;
   } catch (e) {
-    info.innerHTML = `<span class="bad">查询失败：${esc(e.message)}</span><br><button class="btn small ghost" id="aliasRetry">重试查询</button>`;
+    info.innerHTML = `<span class="bad">${tr("查询失败：{error}", { error: esc(e.message) })}</span><br><button class="btn small ghost" id="aliasRetry">${tr("重试查询")}</button>`;
     const retry = $("#aliasRetry");
     if (retry) retry.addEventListener("click", lookupArtistAliases);
   } finally {
     btn.disabled = false;
-    btn.textContent = "开始查询";
+    btn.textContent = tr("开始查询");
   }
 }
 
@@ -5978,17 +6068,17 @@ async function scanCue() {
   const btn = $("#btnCueScan");
   S.cueData = null;
   renderToolFolders();
-  if (body) body.innerHTML = '<div class="hint">正在扫描待整理目录里的 cue…</div>';
-  if (btn) { btn.disabled = true; btn.textContent = "扫描中…"; }
+  if (body) body.innerHTML = `<div class="hint">${tr("正在扫描待整理目录里的 cue…")}</div>`;
+  if (btn) { btn.disabled = true; btn.textContent = tr("扫描中…"); }
   try {
     const d = await api("/api/cue/list");
     renderCueList(d);
   } catch (e) {
-    if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || "扫描失败")}</div>`;
+    if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("扫描失败"))}</div>`;
     S.cueData = { items: [], failed: true };
     renderToolFolders();
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "扫描待整理目录"; }
+    if (btn) { btn.disabled = false; btn.textContent = tr("扫描待整理目录"); }
   }
 }
 
@@ -6000,11 +6090,11 @@ function renderCueList(d) {
   renderToolFolders();
   const items = toolFilteredItems(d, "cue");
   if (!all.length) {
-    body.innerHTML = '待整理目录里没有 .cue。把「整轨音频 + 同名 cue」放进待整理目录后再扫描。';
+    body.innerHTML = tr("待整理目录里没有 .cue。把「整轨音频 + 同名 cue」放进待整理目录后再扫描。");
     return;
   }
   if (!items.length) {
-    body.innerHTML = '这个文件夹里没有可处理的 .cue。';
+    body.innerHTML = tr("这个文件夹里没有可处理的 .cue。");
     return;
   }
   let html = '';
@@ -6016,19 +6106,19 @@ function renderCueList(d) {
     if (it.mode === "tag") {
       // 一轨一个文件：不分割，补标签 + 改名，原地不动。
       html += `<div class="hint" style="margin-top:8px">${esc(it.name)} · ${esc(it.album || "")}` +
-        `${it.artist ? " / " + esc(it.artist) : ""} · <b>${it.tracks}</b> 轨 · ` +
-        `<span style="color:#2f6b2f">一轨一个文件，不需要分割</span></div>` +
+        `${it.artist ? " / " + esc(it.artist) : ""} · <b>${it.tracks}</b> ${tr("轨")} · ` +
+        `<span style="color:#2f6b2f">${tr("一轨一个文件，不需要分割")}</span></div>` +
         `<div style="display:flex;gap:8px;align-items:center;margin:4px 0 0">` +
-        `<button class="mini" data-cuetag="${esc(it.cue)}">补标签 + 改名</button>` +
+        `<button class="mini" data-cuetag="${esc(it.cue)}">${tr("补标签 + 改名")}</button>` +
         `<span class="hint org-res"></span></div>`;
       continue;
     }
     const audio = (it.audio || "").replace(/\\/g, "/").split("/").pop();
     html += `<div class="hint" style="margin-top:8px">${esc(it.name)} · ${esc(it.album || "")}` +
-      `${it.artist ? " / " + esc(it.artist) : ""} · <b>${it.tracks}</b> 轨 · 整轨 ${esc(audio)}</div>` +
+      `${it.artist ? " / " + esc(it.artist) : ""} · <b>${it.tracks}</b> ${tr("轨")} · ${tr("整轨 {audio}", { audio: esc(audio) })}</div>` +
       `<div style="display:flex;gap:8px;align-items:center;margin:4px 0 0">` +
-      `<input class="org-dst cue-out" spellcheck="false" style="flex:1" value="${esc(it.out_dir || "")}" title="输出目录">` +
-      `<button class="mini" data-cuesplit="${esc(it.cue)}" data-cueaudio="${esc(it.audio)}">分割</button>` +
+      `<input class="org-dst cue-out" spellcheck="false" style="flex:1" value="${esc(it.out_dir || "")}" title="${tr("输出目录")}">` +
+      `<button class="mini" data-cuesplit="${esc(it.cue)}" data-cueaudio="${esc(it.audio)}">${tr("分割")}</button>` +
       `<span class="hint org-res"></span></div>`;
   }
   body.innerHTML = html;
@@ -6039,25 +6129,25 @@ async function tagCue(btn) {
   const row = btn.parentElement;
   const res = row ? row.querySelector(".org-res") : null;
   btn.disabled = true;
-  btn.textContent = "处理中…";
-  if (res) res.textContent = "正在按 cue 写标签并改名，进度看顶部任务条";
+  btn.textContent = tr("处理中…");
+  if (res) res.textContent = tr("正在按 cue 写标签并改名，进度看顶部任务条");
   try {
     const r = await api("/api/cue/tag", {
       method: "POST",
       body: JSON.stringify({ cue }),
     });
-    if (res) res.textContent = "已开始，文件留在原目录，补完去点「预览整理」入库";
+    if (res) res.textContent = tr("已开始，文件留在原目录，补完去点「预览整理」入库");
     watchJob(r.job, false, (j) => {
       // 失败/取消不再说「结束，去入库」：那会引导用户去整理一批没写好标签的文件。
       if (res) res.textContent = j.status === "done"
-        ? "补标签 + 改名结束：去点「预览整理」按标签入库"
-        : jobFailText(j, "补标签 + 改名");
+        ? tr("补标签 + 改名结束：去点「预览整理」按标签入库")
+        : jobFailText(j, tr("补标签 + 改名"));
       scanCue();
     });
   } catch (e) {
     btn.disabled = false;
-    btn.textContent = "补标签 + 改名";
-    if (res) res.textContent = e.message || "处理失败";
+    btn.textContent = tr("补标签 + 改名");
+    if (res) res.textContent = e.message || tr("处理失败");
   }
 }
 
@@ -6069,18 +6159,18 @@ async function splitCue(btn, resume) {
   const res = row ? row.querySelector(".org-res") : null;
   const out = input ? input.value.trim() : "";
   btn.disabled = true;
-  btn.textContent = resume ? "续切中…" : "分割中…";
-  if (res) res.textContent = resume ? "正在续切，已存在的同名分轨会跳过" : "正在切分，进度看顶部任务条";
+  btn.textContent = resume ? tr("续切中…") : tr("分割中…");
+  if (res) res.textContent = resume ? tr("正在续切，已存在的同名分轨会跳过") : tr("正在切分，进度看顶部任务条");
   try {
     const r = await api("/api/cue/split", {
       method: "POST",
       body: JSON.stringify({ cue, audio, out_dir: out, resume: !!resume }),
     });
-    if (res) res.textContent = "已开始，切完会在待整理目录里出现分轨文件";
+    if (res) res.textContent = tr("已开始，切完会在待整理目录里出现分轨文件");
     watchJob(r.job, false, (j) => {
       if (res) res.textContent = j.status === "done"
-        ? "切分结束：去点「预览整理」按标签入库"
-        : jobFailText(j, resume ? "续切" : "切分") + "（残缺分轨可先清掉再重切）";
+        ? tr("切分结束：去点「预览整理」按标签入库")
+        : jobFailText(j, resume ? tr("续切") : tr("切分")) + tr("（残缺分轨可先清掉再重切）");
       scanCue();
     });
   } catch (e) {
@@ -6089,16 +6179,16 @@ async function splitCue(btn, resume) {
     // 这里给一次「续切」机会：已切好的跳过，只补剩下的。
     if (!resume && msg.includes("目标文件已存在")) {
       btn.disabled = false;
-      btn.textContent = "分割";
-      if (window.confirm("目录里已有上次切出的分轨，是否续切？已存在的同名文件会跳过，只补没切完的。")) {
+      btn.textContent = tr("分割");
+      if (window.confirm(tr("目录里已有上次切出的分轨，是否续切？已存在的同名文件会跳过，只补没切完的。"))) {
         return splitCue(btn, true);
       }
-      if (res) res.textContent = "已取消：目录里已有同名分轨（可用续切跳过它们）";
+      if (res) res.textContent = tr("已取消：目录里已有同名分轨（可用续切跳过它们）");
       return;
     }
     btn.disabled = false;
-    btn.textContent = "分割";
-    if (res) res.textContent = msg || "分割失败";
+    btn.textContent = tr("分割");
+    if (res) res.textContent = msg || tr("分割失败");
   }
 }
 
