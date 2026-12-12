@@ -11,39 +11,23 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 )
 
-var ffmpegCandidates = []string{
-	"/usr/bin/ffmpeg",
-	"/usr/local/bin/ffmpeg",
-	"/vol1/@appcenter/trim.media/bin/ffmpeg",
-	"/var/apps/trim.media/target/bin/ffmpeg",
-}
-
 // FindFFmpeg 找一个可用的 ffmpeg（PATH 优先，其次常见安装位置）。
-func FindFFmpeg() string {
-	if p, err := exec.LookPath("ffmpeg"); err == nil && p != "" {
-		return p
-	}
-	for _, p := range ffmpegCandidates {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			return p
-		}
-	}
-	return ""
-}
+func FindFFmpeg() string { return avio.FindFFmpeg() }
 
 // ProbeDuration 取整轨总时长（秒）。ffprobe 不可用时退回解析 ffmpeg 的
 // 「Duration: 00:04:12.34」输出——缺 ffprobe 的 NAS 上不至于整条链路失效。
 func ProbeDuration(audioPath string) float64 {
-	if p, err := exec.LookPath("ffprobe"); err == nil && p != "" {
-		out, err := exec.Command(p, "-v", "error", "-show_entries", "format=duration",
-			"-of", "default=nw=1:nk=1", audioPath).Output() // #nosec G204 -- p 来自 LookPath，路径由调用方校验
+	if p := avio.FindFFprobe(); p != "" {
+		out, err := avio.Output(context.Background(), p, "-v", "error", "-show_entries", "format=duration",
+			"-of", "default=nw=1:nk=1", audioPath) // #nosec G204 -- p 来自固定候选/LookPath，路径由调用方校验
 		if err == nil {
 			if v, e := strconv.ParseFloat(strings.TrimSpace(string(out)), 64); e == nil && v > 0 {
 				return v
@@ -54,7 +38,7 @@ func ProbeDuration(audioPath string) float64 {
 	if exe == "" {
 		return 0
 	}
-	out, _ := exec.Command(exe, "-hide_banner", "-i", audioPath).CombinedOutput() // #nosec G204 -- 同上
+	out, _ := avio.CombinedOutput(context.Background(), exe, "-hide_banner", "-i", audioPath) // #nosec G204 -- 同上
 	s := string(out)
 	i := strings.Index(s, "Duration: ")
 	if i < 0 {
@@ -307,11 +291,11 @@ func SplitAll(sh *Sheet, baseDir string, opt SplitOptions) ([]string, error) {
 				return out, fmt.Errorf("第 %d 轨创建中间文件失败：%v", t.No, terr)
 			}
 			args := buildArgs(audio, tmp, t, dur, cover, sh, len(sh.Tracks))
-			var cmd *exec.Cmd
+			var cmd *avio.Cmd
 			if opt.Ctx != nil {
-				cmd = exec.CommandContext(opt.Ctx, exe, args...) // #nosec G204 -- exe 来自固定候选/LookPath，参数由受控路径与 cue 文本拼成
+				cmd = avio.CommandContext(opt.Ctx, exe, args...) // #nosec G204 -- exe 来自固定候选/LookPath，参数由受控路径与 cue 文本拼成
 			} else {
-				cmd = exec.Command(exe, args...) // #nosec G204 -- 同上
+				cmd = avio.Command(exe, args...) // #nosec G204 -- 同上
 			}
 			if b, err := cmd.CombinedOutput(); err != nil {
 				_ = os.Remove(tmp)

@@ -17,13 +17,13 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -46,12 +46,12 @@ const (
 // 2. 与试听共用同一套 PATH / 飞牛/常见 NAS 候选位置。
 func resolveFFmpeg(configured string) (string, error) {
 	if p := strings.TrimSpace(configured); p != "" {
-		if _, err := exec.LookPath(p); err != nil {
+		if _, err := avio.LookPath(p); err != nil {
 			return "", fmt.Errorf("设置里的 ffmpeg 路径不可用：%s", p)
 		}
 		return p, nil
 	}
-	if p := media.FindFFmpeg(); p != "" {
+	if p := avio.FindFFmpeg(); p != "" {
 		return p, nil
 	}
 	return "", fmt.Errorf("找不到 ffmpeg（可在设置里填写完整路径）")
@@ -66,7 +66,7 @@ func decodeAudioDuration(ffmpegPath, file string) (float64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), integrityDecodeTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, ffmpegPath, // #nosec G204 -- ffmpeg 路径来自管理员配置/PATH，参数固定，不经 shell
+	cmd := avio.CommandContext(ctx, ffmpegPath, // #nosec G204 -- ffmpeg 路径来自管理员配置/PATH，参数固定，不经 shell
 		"-nostdin",
 		"-hide_banner",
 		"-v", "error",
@@ -180,7 +180,7 @@ func decodeFLACPCM(ffmpegPath, file string, bits, channels, rate int) (float64, 
 
 	ctx, cancel := context.WithTimeout(context.Background(), integrityDecodeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffmpegPath, // #nosec G204 -- ffmpeg 路径来自管理员配置/PATH，参数固定，不经 shell
+	cmd := avio.CommandContext(ctx, ffmpegPath, // #nosec G204 -- ffmpeg 路径来自管理员配置/PATH，参数固定，不经 shell
 		"-nostdin",
 		"-hide_banner",
 		"-v", "error",

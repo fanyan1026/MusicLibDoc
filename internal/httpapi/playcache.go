@@ -13,13 +13,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -114,10 +114,10 @@ func tryLockPlayCache(key string) (func(), bool) {
 	}
 }
 
-// ffmpeg / ffprobe 的候选路径统一由 internal/media 维护：
+// ffmpeg / ffprobe 的候选路径统一由 internal/avio 维护：
 // 试听和完整性校验必须看到同一套结果，否则会出现「试听正常、入库找不到 ffmpeg」。
-func findFFmpeg() string  { return media.FindFFmpeg() }
-func findFFprobe() string { return media.FindFFprobe() }
+func findFFmpeg() string  { return avio.FindFFmpeg() }
+func findFFprobe() string { return avio.FindFFprobe() }
 
 // probeCache 按「路径+大小+修改时间」缓存规格，拖动进度条时不再反复起 ffprobe。
 var (
@@ -216,22 +216,7 @@ func intOf(v interface{}) (int, bool) {
 }
 
 func runWithTimeout(exe string, timeout time.Duration, args ...string) ([]byte, error) {
-	cmd := exec.Command(exe, args...) // #nosec G204 G702 -- exe 只来自固定候选列表/LookPath 的 ffmpeg/ffprobe，args 为受控音频与缓存路径
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case <-time.After(timeout):
-		_ = cmd.Process.Kill()
-		<-done
-		return nil, fmt.Errorf("timeout")
-	case err := <-done:
-		return out.Bytes(), err
-	}
+	return avio.Run(exe, timeout, args...)
 }
 
 // NeedsTranscode 判断浏览器是否能直接播放，不能则转码成 mp3。
