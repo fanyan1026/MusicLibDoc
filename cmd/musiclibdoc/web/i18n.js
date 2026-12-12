@@ -147,6 +147,18 @@ const I18N_TEXT = {
     "@organize/organize_backup_failed": "Failed to back up the old file: {detail}",
     "@organize/organize_commit_exists_unknown": "Target already exists at commit time; outcome unknown: {detail}",
     "@organize/organize_commit_failed": "Commit failed: {detail}",
+    "@organize/organize_lyric_same": "Same-name lyrics already exist in the library with identical content; not overwritten.",
+    "@organize/organize_lyric_differs": "Same-name lyrics already exist in the library but content differs; kept the library copy (source lyrics not deleted).",
+    "@organize/organize_cover_exists": "A cover already exists in the album directory; not overwritten.",
+    "@organize/organize_lyric_source_missing": "Lyrics were not copied (source file missing; it may have been moved or deleted): {path}",
+    "@organize/organize_lyric_target_appeared": "Lyrics were not copied (a same-name file appeared at the target during copy; not overwritten, source kept): {path}",
+    "@organize/organize_lyric_source_unreadable": "Lyrics were not copied (source file unreadable): {detail}",
+    "@organize/organize_lyric_copy_failed": "Lyrics were not copied: {detail}",
+    "@organize/organize_cover_source_missing": "Cover was not copied (source file missing; it may have been moved or deleted): {path}",
+    "@organize/organize_cover_target_appeared": "Cover was not copied (a same-name file appeared at the target during copy; not overwritten, source kept): {path}",
+    "@organize/organize_cover_source_unreadable": "Cover was not copied (source file unreadable): {detail}",
+    "@organize/organize_cover_copy_failed": "Cover was not copied: {detail}",
+    "@organize/organize_delete_source_failed": "Placed, but failed to delete the source file: {detail}",
     "目标已存在（覆盖策略尚未开放），跳过": "Target already exists (overwrite is not enabled yet); skipped.",
     "同一批里另有文件已占该目标，跳过": "Another file in this batch already uses that target; skipped.",
     "标签缺专辑/艺人/标题，路径会落到「未知…」目录，先补标签再整理": "Tags are missing album/artist/title, so the path would land in an “unknown” directory. Fill in the tags before organizing.",
@@ -2097,7 +2109,15 @@ function trJobLog(log) {
       if (params.action_code) {
         params = Object.assign({}, params, { action: trAction(params.action_code) });
       }
-      if (params.note_code) {
+      if (Array.isArray(params.note_parts) && params.note_parts.length) {
+        params = Object.assign({}, params, {
+          note: params.note_parts.map(part => {
+            const noteKey = "@organize/" + String(part.note_code || "");
+            const merged = Object.assign({}, params, part);
+            return dict[noteKey] ? formatText(dict[noteKey], merged) : tr(part.text || "");
+          }).join(" "),
+        });
+      } else if (params.note_code) {
         const noteKey = "@organize/" + params.note_code;
         if (dict[noteKey]) {
           params = Object.assign({}, params, { note: formatText(dict[noteKey], params) });

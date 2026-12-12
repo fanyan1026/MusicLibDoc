@@ -149,11 +149,16 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 			sum.Count(out)
 			if out.Note != "" {
 				p := core.Obj{"name": organize.BaseName(it.Src), "note": out.Note}
-				if out.NoteCode != "" {
-					p["note_code"] = out.NoteCode
-					for k, v := range out.NoteParams {
-						p[k] = v
+				if len(out.Notes) > 0 {
+					parts := make([]core.Obj, 0, len(out.Notes))
+					for _, n := range out.Notes {
+						part := core.Obj{"text": n.Text, "note_code": n.Code}
+						for k, v := range n.Params {
+							part[k] = v
+						}
+						parts = append(parts, part)
 					}
+					p["note_parts"] = parts
 				}
 				j.LogP("warn", fmt.Sprintf("%s：%s", organize.BaseName(it.Src), out.Note), "organize_item_note", p)
 			}

@@ -88,22 +88,27 @@ type ExecOptions struct {
 	Overwrite bool
 }
 
+// NotePart 是一条可本地化的执行说明；Text 始终保留中文兜底。
+type NotePart struct {
+	Text   string
+	Code   string
+	Params core.Obj
+}
+
 // Outcome 是单个文件的执行结果。
 type Outcome struct {
 	Item   Item
 	Status string
 	Note   string
-	// NoteCode / NoteParams 给前端本地化用；Note 始终保留中文兜底。
-	NoteCode   string
-	NoteParams core.Obj
+	// Notes 给前端本地化用；Note 是这些说明拼起来的中文兜底。
+	Notes []NotePart
 	// Sidecars 是这次真正落位的随行文件目标路径（歌词、封面），供账本登记与撤销。
 	Sidecars []string
 }
 
 func (o *Outcome) note(code, msg string, params core.Obj) {
-	o.Note = msg
-	o.NoteCode = code
-	o.NoteParams = params
+	o.Notes = append(o.Notes, NotePart{Text: msg, Code: code, Params: params})
+	o.Note = joinNote(o.Note, msg)
 }
 
 // ExecuteItem 把一个规划项落到目标路径。
@@ -295,15 +300,13 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	placed, lyricSettled, notes := placeSidecars(it)
 	out.Sidecars = placed
 	for _, n := range notes {
-		if out.Note != "" {
-			out.Note += "；"
-		}
-		out.Note += n
+		out.note(n.Code, n.Text, n.Params)
 	}
 
 	if opt.DeleteSource {
 		if err := os.Remove(it.Src); err != nil {
-			out.Note = joinNote(out.Note, "已落位，但删除源文件失败："+store.DescribeFSAccessError(err, filepath.Dir(it.Src), true))
+			detail := store.DescribeFSAccessError(err, filepath.Dir(it.Src), true)
+			out.note("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, core.Obj{"detail": detail})
 		}
 		// 歌词源跟着音频一起清掉；封面是整张专辑共用的，别删——
 		// 同一专辑还有别的歌要靠它。
@@ -327,20 +330,26 @@ func joinNote(base, add string) string {
 // placeSidecars 把歌词与封面复制到目标目录。已存在的不覆盖。
 // lyricSettled 表示歌词目标确实有文件（刚复制过去或库里本来就有同名歌词），
 // 只有这时删源歌词才是安全的。
-func placeSidecars(it Item) (placed []string, lyricSettled bool, notes []string) {
+func placeSidecars(it Item) (placed []string, lyricSettled bool, notes []NotePart) {
 	lyricDst, coverDst := SidecarTargets(it.Dst, it.Lyric, it.Cover)
 	if lyricDst != "" {
 		if _, err := os.Stat(lyricDst); err == nil {
 			// 「库里已有同名歌词」不能直接当成功：那份可能是旧的、甚至空占位。
 			// 只有内容确实等价时，删源歌词才算安全；不同就保留源文件并写进备注。
 			if sameFileContent(it.Lyric, lyricDst) {
-				notes = append(notes, "库里已有同名歌词且内容一致，未覆盖")
+				notes = append(notes, NotePart{
+					Text: "库里已有同名歌词且内容一致，未覆盖",
+					Code: "organize_lyric_same",
+				})
 				lyricSettled = true
 			} else {
-				notes = append(notes, "库里已有同名歌词但内容不同，保留库里的版本（源歌词未删除）")
+				notes = append(notes, NotePart{
+					Text: "库里已有同名歌词但内容不同，保留库里的版本（源歌词未删除）",
+					Code: "organize_lyric_differs",
+				})
 			}
 		} else if err := copySidecar(it.Lyric, lyricDst); err != nil {
-			notes = append(notes, sidecarCopyNote("歌词没复制过去", err, it.Lyric, lyricDst))
+			notes = append(notes, sidecarCopyNote("lyric", "歌词没复制过去", err, it.Lyric, lyricDst))
 		} else {
 			placed = append(placed, lyricDst)
 			lyricSettled = true
@@ -348,9 +357,12 @@ func placeSidecars(it Item) (placed []string, lyricSettled bool, notes []string)
 	}
 	if coverDst != "" {
 		if _, err := os.Stat(coverDst); err == nil {
-			notes = append(notes, "专辑目录已有封面，未覆盖")
+			notes = append(notes, NotePart{
+				Text: "专辑目录已有封面，未覆盖",
+				Code: "organize_cover_exists",
+			})
 		} else if err := copySidecar(it.Cover, coverDst); err != nil {
-			notes = append(notes, sidecarCopyNote("封面没复制过去", err, it.Cover, coverDst))
+			notes = append(notes, sidecarCopyNote("cover", "封面没复制过去", err, it.Cover, coverDst))
 		} else {
 			placed = append(placed, coverDst)
 		}
@@ -359,20 +371,38 @@ func placeSidecars(it Item) (placed []string, lyricSettled bool, notes []string)
 }
 
 // sidecarCopyNote 区分「源文件读不了 / 不存在」与「目标目录写不了」：两者修法完全不同。
-func sidecarCopyNote(action string, err error, src, dst string) string {
+func sidecarCopyNote(kind, action string, err error, src, dst string) NotePart {
 	// 规划到落位之间源文件被移走/删掉，属于源侧问题：不能提示成目标目录不可写。
 	if errors.Is(err, fs.ErrNotExist) {
-		return action + "（源文件不存在，可能已被移动或删除）：" + src
+		return NotePart{
+			Text:   action + "（源文件不存在，可能已被移动或删除）：" + src,
+			Code:   "organize_" + kind + "_source_missing",
+			Params: core.Obj{"path": src},
+		}
 	}
 	if errors.Is(err, fs.ErrExist) {
 		// 目标是在「检查不存在」之后、发布之前才出现的：没有覆盖它，源文件也还在。
-		return action + "（复制期间目标位置出现了同名文件，未覆盖，源文件保留）：" + dst
+		return NotePart{
+			Text:   action + "（复制期间目标位置出现了同名文件，未覆盖，源文件保留）：" + dst,
+			Code:   "organize_" + kind + "_target_appeared",
+			Params: core.Obj{"path": dst},
+		}
 	}
 	var se *srcReadError
 	if errors.As(err, &se) {
-		return action + "（源文件不可读）：" + store.DescribeFSAccessError(se.err, filepath.Dir(src), false)
+		detail := store.DescribeFSAccessError(se.err, filepath.Dir(src), false)
+		return NotePart{
+			Text:   action + "（源文件不可读）：" + detail,
+			Code:   "organize_" + kind + "_source_unreadable",
+			Params: core.Obj{"detail": detail},
+		}
 	}
-	return action + "：" + store.WrapDirWriteError(err, dst).Error()
+	detail := store.WrapDirWriteError(err, dst).Error()
+	return NotePart{
+		Text:   action + "：" + detail,
+		Code:   "organize_" + kind + "_copy_failed",
+		Params: core.Obj{"detail": detail},
+	}
 }
 
 // sameFileContent 判断两个文件内容是否完全相同（先比大小，再逐字节比）。
