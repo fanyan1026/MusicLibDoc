@@ -25,14 +25,14 @@ func TestFlagNeverLeavesNullIssues(t *testing.T) {
 
 	// 标记纯音乐：唯一的歌词类 issue 被清掉，issues 必须仍是 []
 	rec := makeRec()
-	if ok, _ := fix.SetFlag(rec, "instrumental", true, true); !ok {
+	if ok, _, _ := fix.SetFlag(rec, "instrumental", true, true); !ok {
 		t.Fatal("标记纯音乐应成功")
 	}
 	assertIssuesArray(t, rec, "标记纯音乐")
 
 	// 标记已处理：scan.SetIssues(rec, []Obj{}) 路径
 	rec = makeRec()
-	if ok, _ := fix.SetFlag(rec, "perfect", true, true); !ok {
+	if ok, _, _ := fix.SetFlag(rec, "perfect", true, true); !ok {
 		t.Fatal("标记已处理应成功")
 	}
 	assertIssuesArray(t, rec, "标记已处理")
@@ -76,7 +76,7 @@ func TestFlagNormalizesLegacyNullIssues(t *testing.T) {
 	// 归一后再取消标记（instrumental=false 分支不碰 issues），仍须是 []
 	rec["instrumental"] = true
 	rec["flags_at"] = int64(0)
-	if ok, _ := fix.SetFlag(rec, "instrumental", false, true); !ok {
+	if ok, _, _ := fix.SetFlag(rec, "instrumental", false, true); !ok {
 		t.Fatal("取消纯音乐应成功")
 	}
 	scan.SetIssues(rec, scan.IssueList(rec))

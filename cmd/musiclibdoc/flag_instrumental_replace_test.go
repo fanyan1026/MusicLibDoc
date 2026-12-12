@@ -47,7 +47,7 @@ func TestInstrumentalReplacesWrongLyric(t *testing.T) {
 	rec["lrc_path"] = lrc
 	rec["lrc_name"] = "song.lrc"
 
-	ok, msg := fix.SetFlag(rec, "instrumental", true, false)
+	ok, _, msg := fix.SetFlag(rec, "instrumental", true, false)
 	if !ok {
 		t.Fatal("标记纯音乐应成功")
 	}
@@ -87,7 +87,7 @@ func TestInstrumentalPlaceholderIsIdempotent(t *testing.T) {
 	rec["lrc_path"] = lrc
 	rec["lrc_name"] = "song.lrc"
 
-	ok, msg := fix.SetFlag(rec, "instrumental", true, false)
+	ok, _, msg := fix.SetFlag(rec, "instrumental", true, false)
 	if !ok {
 		t.Fatal("标记纯音乐应成功")
 	}
@@ -112,7 +112,7 @@ func TestInstrumentalDryRunDoesNotWrite(t *testing.T) {
 	rec["lrc_path"] = lrc
 	rec["lrc_name"] = "song.lrc"
 
-	ok, msg := fix.SetFlag(rec, "instrumental", true, true)
+	ok, _, msg := fix.SetFlag(rec, "instrumental", true, true)
 	if !ok {
 		t.Fatal("预检应通过")
 	}

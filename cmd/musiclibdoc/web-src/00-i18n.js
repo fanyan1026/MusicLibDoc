@@ -104,6 +104,8 @@ const I18N_TEXT = {
     "@api/directory_empty": "No tracks in that directory (or the directory is not in the library).",
     "@api/album_ids_empty": "album_ids cannot be empty.",
     "@api/port_range_invalid": "Port must be between {min} and {max}.",
+    "@api/flag_lyrics_missing": "This track has no lyric file yet, so that mark cannot be applied.",
+    "@api/flag_unknown": "Unknown flag: {name}",
     "@api/album_resolve_save_failed": "Failed to save the matched album: {detail}",
     "@api/auto_scrape_busy": "Auto scraping is running; try again later.",
     "@api/auto_job_busy": "A scan or full-auto job is already running.",

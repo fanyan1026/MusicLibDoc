@@ -1588,7 +1588,7 @@ func Handler(assets fs.FS) http.Handler {
 				// 与 1.8.38 Python 版一致：候选只有说明文字、没有时间轴时，不报任务失败，
 				// 按纯音乐处理（标记 + 写占位歌词），避免用户点“使用这份歌词”只看到失败。
 				if !core.ParseText(hitCopy.Text).HasTimeline && strings.Contains(err.Error(), "没有时间轴") {
-					_, msg := fix.SetFlag(rec, "instrumental", true, dryRun)
+					_, _, msg := fix.SetFlag(rec, "instrumental", true, dryRun)
 					if !dryRun {
 						fresh := jobs.RecheckTrack(rec, core.Str(rec["lrc_path"]), cfg)
 						if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
@@ -2660,9 +2660,9 @@ func Handler(assets fs.FS) http.Handler {
 		// 带读取基线落盘：标记只改 flags/manual 相关字段，后台任务在这期间
 		// 写入的 lrc_path、标签、核对结论不能被整条记录覆盖。
 		base := core.CopyObj(rec)
-		ok, msg := fix.SetFlag(rec, flag, val, dryRun)
+		ok, code, msg := fix.SetFlag(rec, flag, val, dryRun)
 		if !ok {
-			WriteErr(w, 400, msg)
+			WriteErrC(w, 400, code, msg, core.Obj{"name": flag})
 			return
 		}
 		// 历史脏数据：旧版本可能把清空的 issues 存成 JSON null，这里无论取消还是
@@ -2722,13 +2722,13 @@ func Handler(assets fs.FS) http.Handler {
 				tracks = append(tracks, rec)
 				continue
 			}
-			if ok, msg := fix.SetFlag(rec, flag, val, dryRun); ok {
+			if ok, code, msg := fix.SetFlag(rec, flag, val, dryRun); ok {
 				scan.SetIssues(rec, scan.IssueList(rec)) // 同单曲入口：归一历史 null issues
 				updated = append(updated, rec)
 				updatedBases = append(updatedBases, base)
 				tracks = append(tracks, rec)
 			} else {
-				skipped = append(skipped, core.Obj{"id": id, "name": core.Str(rec["name"]), "reason": msg})
+				skipped = append(skipped, core.Obj{"id": id, "name": core.Str(rec["name"]), "reason": msg, "reason_code": code})
 			}
 		}
 		if len(updated) > 0 && !dryRun {

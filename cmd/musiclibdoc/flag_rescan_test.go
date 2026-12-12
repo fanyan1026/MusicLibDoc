@@ -30,7 +30,7 @@ func TestFlagSurvivesRescan(t *testing.T) {
 				},
 				"status": "bad",
 			}
-			if ok, msg := fix.SetFlag(rec, flag, true, false); !ok {
+			if ok, _, msg := fix.SetFlag(rec, flag, true, false); !ok {
 				t.Fatalf("标记 %s 失败：%s", flag, msg)
 			}
 			if len(scan.IssueList(rec)) != 0 {

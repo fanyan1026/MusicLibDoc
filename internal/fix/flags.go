@@ -169,7 +169,7 @@ func WritePlaceholder(rec Obj) string {
 	return p
 }
 
-func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string) {
+func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string) {
 	rec["flags_at"] = time.Now().Unix()
 	manual := Obj{}
 	for k, v := range ManualOf(rec) {
@@ -197,30 +197,30 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string) {
 			}
 			dropLyricIssues(rec, true)
 			if !ok || (!dryRun && core.Str(rec["lrc_path"]) == "") {
-				return true, "已标记纯音乐，但占位歌词写入失败（目录可能没有写权限）"
+				return true, "", "已标记纯音乐，但占位歌词写入失败（目录可能没有写权限）"
 			}
 			if dryRun {
 				if replaced {
-					return true, "预检：将把现有歌词替换为纯音乐占位歌词"
+					return true, "", "预检：将把现有歌词替换为纯音乐占位歌词"
 				}
-				return true, "预检：将为纯音乐生成占位歌词"
+				return true, "", "预检：将为纯音乐生成占位歌词"
 			}
 			if replaced {
-				return true, "已标记纯音乐，错配歌词已替换为占位歌词"
+				return true, "", "已标记纯音乐，错配歌词已替换为占位歌词"
 			}
-			return true, "已标记纯音乐，并已确保有占位歌词"
+			return true, "", "已标记纯音乐，并已确保有占位歌词"
 		}
 		delete(manual, "instrumental")
 		delete(manual, "instrumental_at")
 		rec["manual"] = manual
 		rec["instrumental"] = false
 		rec["instrumental_by"] = ""
-		return true, "已取消纯音乐标记"
+		return true, "", "已取消纯音乐标记"
 	case "notbilingual":
 		if on {
 			p := core.Str(rec["lrc_path"])
 			if p == "" {
-				return false, "这首歌还没有歌词文件，不能标记非双语"
+				return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记非双语"
 			}
 			manual["notbilingual"] = true
 			manual["notbilingual_sig"] = FileSig(p)
@@ -229,7 +229,7 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string) {
 			rec["notbilingual"] = true
 			scan.DropIssue(rec, "bilingual_unmerged")
 			scan.RecomputeStatus(rec)
-			return true, "已标记「非双语」，这首歌不再报双语未整理"
+			return true, "", "已标记「非双语」，这首歌不再报双语未整理"
 		}
 		delete(manual, "notbilingual")
 		delete(manual, "notbilingual_sig")
@@ -237,12 +237,12 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string) {
 		rec["manual"] = manual
 		rec["notbilingual"] = false
 		delete(rec, "notbilingual_note")
-		return true, "已取消「非双语」标记，下次扫描会重新判定"
+		return true, "", "已取消「非双语」标记，下次扫描会重新判定"
 	case "perfect":
 		if on {
 			p := core.Str(rec["lrc_path"])
 			if p == "" {
-				return false, "这首歌还没有歌词文件，不能标记为已处理"
+				return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记为已处理"
 			}
 			manual["perfect"] = true
 			manual["perfect_sig"] = FileSig(p)
@@ -251,16 +251,16 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string) {
 			rec["perfect"] = true
 			scan.SetIssues(rec, []Obj{})
 			scan.RecomputeStatus(rec)
-			return true, "已标记为已处理，后续库没变化时跳过处理"
+			return true, "", "已标记为已处理，后续库没变化时跳过处理"
 		}
 		delete(manual, "perfect")
 		delete(manual, "perfect_sig")
 		delete(manual, "perfect_at")
 		rec["manual"] = manual
 		rec["perfect"] = false
-		return true, "已取消「已处理」标记"
+		return true, "", "已取消「已处理」标记"
 	}
-	return false, "未知标记：" + name
+	return false, "flag_unknown", "未知标记：" + name
 }
 
 func ApplyManual(rec Obj, manual, recManual Obj) Obj {
