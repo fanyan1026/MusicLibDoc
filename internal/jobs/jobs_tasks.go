@@ -544,7 +544,7 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		}
 		dirs := store.MusicDirs(cfg)
 		if len(dirs) == 0 {
-			j.Logf("warn", "还没有配置音乐目录：请到「设置 → 音乐目录」添加，或在飞牛「系统设置 → 应用 → 乐库医生 → 访问权限」里授予曲库目录")
+			j.LogC("warn", "还没有配置音乐目录：请到「设置 → 音乐目录」添加，或在飞牛「系统设置 → 应用 → 乐库医生 → 访问权限」里授予曲库目录", "no_music_dirs")
 			j.SetSummary(core.Obj{"warning": "尚未配置音乐目录"})
 			j.SetStage("完成", "尚未配置音乐目录")
 			j.SetStatus("done")
@@ -564,9 +564,9 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		snap := dbSnapshot()
 		j.SetStage("扫描", "正在发现音频与歌词…")
 		if full {
-			j.Logf("info", "全量模式：忽略曲库缓存，逐首重新读取标签与歌词")
+			j.LogC("info", "全量模式：忽略曲库缓存，逐首重新读取标签与歌词", "scan_full_mode")
 		} else {
-			j.Logf("info", "增量模式：音频与歌词都没改动的曲目沿用上次结论")
+			j.LogC("info", "增量模式：音频与歌词都没改动的曲目沿用上次结论", "scan_incremental_mode")
 		}
 		res := scan.ScanLibraryDeferred(cfg, snap, full, func(i, total int, msg string) {
 			if total > 0 {
@@ -579,7 +579,7 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		}, j.Cancelled)
 		defer res.ReleaseEmbeddedCovers()
 		if j.Cancelled() || res.Stopped {
-			j.Logf("warn", "扫描已取消，曲库未改动")
+			j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
 			j.SetStatus("cancelled")
 			return
 		}
@@ -696,20 +696,20 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		}
 		db["albums"] = meta
 		if len(tmap) == 0 {
-			j.Logf("warn", "这次扫描没有发现音频文件：请确认音乐目录路径、排除规则与目录读取权限")
+			j.LogC("warn", "这次扫描没有发现音频文件：请确认音乐目录路径、排除规则与目录读取权限", "scan_no_audio")
 		}
 		db["updated"] = time.Now().Unix()
 		// 先把路径发生变化的歌词在写锁外查完，再进写锁；合并回调里不再做 NAS stat。
 		mergeFiles, prefetched := LrcPathExists(dbSnapshot(), db, j.Cancelled)
 		if !prefetched {
-			j.Logf("warn", "扫描已取消，曲库未改动")
+			j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
 			j.SetStatus("cancelled")
 			return
 		}
 		// 预查可能耗时；在提交写库前再检查一次取消，避免用户刚点取消时
 		// 曲库仍被替换成扫描结果。
 		if j.Cancelled() {
-			j.Logf("warn", "扫描已取消，曲库未改动")
+			j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
 			j.SetStatus("cancelled")
 			return
 		}
@@ -1282,7 +1282,7 @@ func StartResolve(req core.Obj, title string) *Job {
 		j.Tick(len(ids), "")
 		if j.Cancelled() {
 			j.SetSummary(core.Obj{"matched": len(matched), "failed": len(failed), "cancelled": true})
-			j.Logf("info", "任务已取消，已匹配的专辑已保存")
+			j.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
 			j.SetStatus("cancelled")
 			return
 		}
@@ -1820,7 +1820,7 @@ func StartAuto(req core.Obj, title string) *Job {
 			// 取消或目录不可访问时结果残缺，绝不能写库，否则会用半份/空结果
 			// 覆盖整库，丢掉未扫描曲目与人工标记。
 			if j.Cancelled() || res.Stopped {
-				j.Logf("warn", "扫描已取消，曲库未改动，自动整理停止")
+				j.LogC("warn", "扫描已取消，曲库未改动，自动整理停止", "auto_organize_scan_cancelled")
 				setAutoCancelled()
 				return
 			}
@@ -1936,7 +1936,7 @@ func StartAuto(req core.Obj, title string) *Job {
 		// 专辑级匹配：自动流程自己先做；失败不影响后续逐首兜底。
 		if doAlbumMatch {
 			if dryRun {
-				j.Logf("info", "预检模式：跳过专辑匹配请求（不改专辑元数据）")
+				j.LogC("info", "预检模式：跳过专辑匹配请求（不改专辑元数据）", "auto_organize_precheck")
 			} else {
 				if j.Cancelled() {
 					setAutoCancelled()
@@ -2528,7 +2528,7 @@ func StartQuickFix(req core.Obj) *Job {
 		j := NewJob("批量修复", "fix")
 		return Default.Submit(j, func(j *Job) {
 			j.SetStatus("error")
-			j.Logf("error", "没有指定曲目、专辑或歌手范围，已拒绝全库修复")
+			j.LogC("error", "没有指定曲目、专辑或歌手范围，已拒绝全库修复", "fix_no_scope")
 		})
 	}
 	for _, t := range TrackList() {
@@ -2552,7 +2552,7 @@ func StartQuickFix(req core.Obj) *Job {
 		j := NewJob("批量修复", "fix")
 		return Default.Submit(j, func(j *Job) {
 			j.SetStatus("error")
-			j.Logf("error", "所选范围内没有匹配的问题，未执行修复（不会回退到全库）")
+			j.LogC("error", "所选范围内没有匹配的问题，未执行修复（不会回退到全库）", "fix_no_matches")
 		})
 	}
 	req2 := core.Obj{"ids": ids, "dry_run": false}
@@ -2568,7 +2568,7 @@ func StartQuickFix(req core.Obj) *Job {
 		j := NewJob("批量修复", "fix")
 		return Default.Submit(j, func(j *Job) {
 			j.SetStatus("error")
-			j.Logf("error", "所选问题没有本地自动修复动作（如缺歌词/无时间轴需走「下载歌词」），未执行修复；不会回退到全库")
+			j.LogC("error", "所选问题没有本地自动修复动作（如缺歌词/无时间轴需走「下载歌词」），未执行修复；不会回退到全库", "fix_no_local_action")
 		})
 	}
 	if _, ok := req["dry_run"]; ok {

@@ -129,7 +129,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 		cancelled := false
 		for i, it := range res.Items {
 			if j.Cancelled() {
-				j.Logf("warn", "整理已取消，剩余文件未处理")
+				j.LogC("warn", "整理已取消，剩余文件未处理", "organize_cancelled")
 				cancelled = true
 				break
 			}

@@ -77,7 +77,7 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 		}
 		total := cue.ProbeDuration(audioPath)
 		if total <= 0 {
-			j.Logf("warn", "探测不到整轨总时长：最后一轨会一直切到文件结尾")
+			j.LogC("warn", "探测不到整轨总时长：最后一轨会一直切到文件结尾", "cue_duration_unknown")
 		}
 
 		j.SetTotal(len(sh.Tracks))
@@ -98,7 +98,7 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 		j.SetSummary(sum)
 		if err != nil {
 			if errors.Is(err, cue.ErrCancelled) || j.Cancelled() {
-				j.Logf("warn", "已取消：已切出的文件保留，未再继续转码")
+				j.LogC("warn", "已取消：已切出的文件保留，未再继续转码", "cue_split_cancelled")
 				j.SetStageC("已取消", "已取消，已切出 "+itoa(len(files))+" 个文件", "cue_split_cancelled", core.Obj{"n": len(files)})
 				j.SetStatus("cancelled")
 				return
@@ -163,7 +163,7 @@ func StartCueTag(cuePath string) *Job {
 		j.SetSummary(sum)
 		if err != nil {
 			if errors.Is(err, cue.ErrCancelled) || j.Cancelled() {
-				j.Logf("warn", "已取消：已处理的文件保留，未再继续写标签")
+				j.LogC("warn", "已取消：已处理的文件保留，未再继续写标签", "cue_tag_cancelled")
 				j.SetStageC("已取消", "已取消，已处理 "+itoa(len(results))+" 轨", "cue_tag_cancelled", core.Obj{"n": len(results)})
 				j.SetStatus("cancelled")
 				return

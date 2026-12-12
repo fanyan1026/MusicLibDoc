@@ -191,3 +191,17 @@ func TestSnapshotCarriesMessageCode(t *testing.T) {
 		t.Fatalf("固定消息不应带旧 code: %#v", snap)
 	}
 }
+
+func TestLogCCarriesCode(t *testing.T) {
+	j := newTestJob()
+	j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
+	last := j.Logs[len(j.Logs)-1]
+	if last["log_code"] != "scan_cancelled" || last["m"] != "扫描已取消，曲库未改动" {
+		t.Fatalf("log entry=%#v", last)
+	}
+	j.Logf("info", "扫描已取消，曲库未改动")
+	last = j.Logs[len(j.Logs)-1]
+	if _, ok := last["log_code"]; ok {
+		t.Fatalf("Logf 不应带 log_code: %#v", last)
+	}
+}

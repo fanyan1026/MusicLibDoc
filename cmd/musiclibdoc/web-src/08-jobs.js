@@ -286,8 +286,8 @@ async function finishWatcher(w, j) {
     if (j.status === "error") {
       const lastErr = (j.logs || []).filter(l => l.level === "error" || l.l === "error").pop();
       if (lastErr) {
-        const detail = lastErr.m || lastErr.message || lastErr.msg;
-        if (detail) msg += tr("：{detail}", { detail: tr(detail) });
+        const detail = trJobLog(lastErr);
+        if (detail) msg += tr("：{detail}", { detail });
       } else if (j.stage) msg += tr("：{detail}", { detail: tr(j.stage) });
     }
     toast(msg, j.status === "error" ? "err" : "ok");
@@ -394,7 +394,7 @@ function renderJob(j) {
   cancelBtn.style.display = (busy || queued) ? "" : "none";
   cancelBtn.disabled = j.status === "cancelling";
   $("#jobLog").innerHTML = (j.logs || []).map(l =>
-    `<div class="l-${esc(l.l)}">${esc(l.t)} ${esc(tr(l.m || ""))}</div>`).join("");
+    `<div class="l-${esc(l.l)}">${esc(l.t)} ${esc(trJobLog(l))}</div>`).join("");
   const sum = j.summary || {};
   const finished = JOB_FINAL.includes(j.status);
   const bits = [];

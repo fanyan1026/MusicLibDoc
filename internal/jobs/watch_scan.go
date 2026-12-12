@@ -48,7 +48,7 @@ func StartWatchScan(dirs []string) *Job {
 		// 过滤掉已被排除/不在配置内的目录，并去掉父子重复（父目录已覆盖子目录）。
 		roots := NormalizeWatchRoots(cfg, dirs)
 		if len(roots) == 0 {
-			j.Logf("warn", "没有需要扫描的变化目录")
+			j.LogC("warn", "没有需要扫描的变化目录", "watch_no_changes")
 			j.SetStatus("done")
 			return
 		}
@@ -63,7 +63,7 @@ func StartWatchScan(dirs []string) *Job {
 		}, j.Cancelled)
 		defer res.ReleaseEmbeddedCovers()
 		if j.Cancelled() || res.Stopped {
-			j.Logf("warn", "增量扫描已取消，曲库未改动")
+			j.LogC("warn", "增量扫描已取消，曲库未改动", "watch_scan_cancelled")
 			j.SetStatus("cancelled")
 			return
 		}

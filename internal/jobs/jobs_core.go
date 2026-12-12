@@ -16,13 +16,29 @@ import (
 )
 
 func (j *Job) Logf(level, msg string) {
+	j.logf(level, msg, "", nil)
+}
+
+// LogC 记一条固定日志：msg 是中文兜底，code 供前端按 @joblog/<code> 本地化。
+func (j *Job) LogC(level, msg, code string) {
+	j.logf(level, msg, code, nil)
+}
+
+func (j *Job) logf(level, msg, code string, params core.Obj) {
 	j.mu.Lock()
 	j.lastBeat = time.Now()
-	j.Logs = append(j.Logs, core.Obj{
+	entry := core.Obj{
 		"t": time.Now().Format("15:04:05"),
 		"l": strings.ToLower(level),
 		"m": msg,
-	})
+	}
+	if code != "" {
+		entry["log_code"] = code
+	}
+	if len(params) > 0 {
+		entry["log_params"] = core.CloneObj(params)
+	}
+	j.Logs = append(j.Logs, entry)
 	if len(j.Logs) > 400 {
 		j.Logs = j.Logs[len(j.Logs)-400:]
 	}

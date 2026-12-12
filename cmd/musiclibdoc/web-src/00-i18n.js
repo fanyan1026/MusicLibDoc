@@ -8,6 +8,23 @@ const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
 const I18N_TEXT = {
   "zh-CN": {},
   en: {
+    "@joblog/cue_duration_unknown": "Could not detect the full track duration; the last track will be cut to the end of the file.",
+    "@joblog/cue_split_cancelled": "Cancelled; files already split are kept and no further conversion was done.",
+    "@joblog/cue_tag_cancelled": "Cancelled; files already processed are kept and no further tags were written.",
+    "@joblog/organize_cancelled": "Organize cancelled; remaining files were not processed.",
+    "@joblog/no_music_dirs": "No music directories configured yet. Add one in Settings → Music directories, or grant the library folder in fnOS System settings → Apps → MusicLibDoc → Access permissions.",
+    "@joblog/scan_full_mode": "Full mode: ignore the library cache and re-read tags and lyrics for every track.",
+    "@joblog/scan_incremental_mode": "Incremental mode: reuse the previous result when both the audio and lyrics are unchanged.",
+    "@joblog/scan_cancelled": "Scan cancelled; library unchanged.",
+    "@joblog/scan_no_audio": "This scan found no audio files. Check the music directory path, exclusion rules, and directory read permission.",
+    "@joblog/resolve_cancelled": "Task cancelled; albums already matched were saved.",
+    "@joblog/auto_organize_scan_cancelled": "Scan cancelled; library unchanged and auto organize stopped.",
+    "@joblog/auto_organize_precheck": "Precheck mode: skip album matching requests (album metadata unchanged).",
+    "@joblog/fix_no_scope": "No track, album, or artist scope was specified; a whole-library repair was refused.",
+    "@joblog/fix_no_matches": "No matching issues in the selected scope; repair was not run (it will not fall back to the whole library).",
+    "@joblog/fix_no_local_action": "The selected issues have no local automatic repair action (missing lyrics or no timeline need Download lyrics); repair was not run and will not fall back to the whole library.",
+    "@joblog/watch_no_changes": "No changed directories need scanning.",
+    "@joblog/watch_scan_cancelled": "Incremental scan cancelled; library unchanged.",
     "@job/cue_split_start": "Splitting each track to FLAC ({n} tracks in the full file)…",
     "@job/cue_split_cancelled": "Cancelled; {n} files were split.",
     "@job/cue_split_failed": "Interrupted after splitting {n} files: {detail}",
@@ -1899,6 +1916,18 @@ function trJobMessage(job) {
     if (dict[key]) return formatText(dict[key], job.message_params || {});
   }
   return tr(job.message || "");
+}
+
+/* 任务运行日志：固定提示走 @joblog/<code>，动态日志保留中文诊断原文。 */
+function trJobLog(log) {
+  if (!log) return "";
+  const code = String(log.log_code || "");
+  if (code) {
+    const key = "@joblog/" + code;
+    const dict = I18N_TEXT[currentLang()] || {};
+    if (dict[key]) return formatText(dict[key], log.log_params || {});
+  }
+  return tr(log.m || log.message || log.msg || "");
 }
 
 /* 静态 HTML 的中文文本节点/标题占位文案。只翻译字典里存在的整段文本，
