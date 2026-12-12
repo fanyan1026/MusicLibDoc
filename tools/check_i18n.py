@@ -10,6 +10,7 @@
 import json
 import re
 import sys
+from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -417,6 +418,14 @@ def en_dict_keys():
     return {decode_js_escapes(k) for k in re.findall(r'\n    "((?:[^"\\]|\\.)*)"\s*:', src)}
 
 
+def en_dict_duplicate_keys():
+    """en 表重复 key 会静默覆盖前一条，直接判失败。"""
+    src = (SRC / "00-i18n.js").read_text(encoding="utf-8")
+    keys = [decode_js_escapes(k)
+            for k in re.findall(r'\n    "((?:[^"\\]|\\.)*)"\s*:', src)]
+    return sorted((key, n) for key, n in Counter(keys).items() if n > 1)
+
+
 def html_missing_items(path):
     """静态 HTML 可见中文里，没有英文表 key 的部分。"""
     parser = _HTMLText()
@@ -720,6 +729,13 @@ def scan():
 
 
 def main():
+    dupes = en_dict_duplicate_keys()
+    if dupes:
+        print("英文表存在重复 key（对象字面量会静默覆盖前一条）：", file=sys.stderr)
+        for key, n in dupes:
+            print(f"  {key} ×{n}", file=sys.stderr)
+        return 1
+
     items = scan_items()
     counts = {name: len(values) for name, values in items.items()}
     if "--write" in sys.argv:
