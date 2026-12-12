@@ -6,7 +6,9 @@ package jobs
 // 每次只处理一小批，避免 NAS 上突然几千首把磁盘和扫描槽位打满。
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +32,67 @@ var autoIngestOnce sync.Once
 // 完整性校验失败的文件按「路径 + 大小 + 修改时间」记忆：文件没变化前
 // 不重复跑 ffmpeg；用户补完文件后指纹变化，会自然重试。
 var autoIngestIntegrityFailures sync.Map
+
+// stat 失败时拿不到大小/修改时间，用不可能出现的负数指纹表示「路径不可读」。
+var ingestStatErrorSig = integrityFailureSig{Size: -1, MTime: -1}
+
+// notifiedFailure 记一次「已通知」的失败及发生时间。
+type notifiedFailure struct {
+	Sig integrityFailureSig
+	At  time.Time
+}
+
+// 已通知过的失败指纹：路径冲突、权限不足这类失败每轮都会重试，文件会一直
+// 留在待整理。同一个文件版本只通知一次，避免每 60 秒重复推送同一条。
+var autoIngestNotifiedFailures sync.Map
+
+// 清理节流：失败记录很少，不需要每分钟都去 stat 一遍。
+var ingestNotifiedPruneAt time.Time
+
+func noteIngestFailure(path string, sig integrityFailureSig) bool {
+	if prev, ok := autoIngestNotifiedFailures.Load(path); ok {
+		if nf, ok := prev.(notifiedFailure); ok && nf.Sig == sig {
+			return false
+		}
+	}
+	autoIngestNotifiedFailures.Store(path, notifiedFailure{Sig: sig, At: time.Now()})
+	return true
+}
+
+// pruneNotifiedFailures 在文件被删除/改动后清掉「已通知」结论，
+// 让下一次真实失败仍能通知；最多每小时扫一次。
+func pruneNotifiedFailures() {
+	now := time.Now()
+	if now.Sub(ingestNotifiedPruneAt) < time.Hour {
+		return
+	}
+	ingestNotifiedPruneAt = now
+	autoIngestNotifiedFailures.Range(func(k, v any) bool {
+		path, ok := k.(string)
+		if !ok {
+			autoIngestNotifiedFailures.Delete(k)
+			return true
+		}
+		nf, ok := v.(notifiedFailure)
+		if !ok {
+			autoIngestNotifiedFailures.Delete(path)
+			return true
+		}
+		st, err := os.Stat(path)
+		if err != nil {
+			// 只有文件真的不在了才遗忘。EACCES/EIO 等仍要保留记录，
+			// 否则不可读的文件会每轮被当成「新失败」重复通知。
+			if errors.Is(err, fs.ErrNotExist) {
+				autoIngestNotifiedFailures.Delete(path)
+			}
+			return true
+		}
+		if st.IsDir() || integritySigOf(st.Size(), st.ModTime().Unix()) != nf.Sig {
+			autoIngestNotifiedFailures.Delete(path)
+		}
+		return true
+	})
+}
 
 // pruneIntegrityFailures 清理已经失效的失败缓存：文件删掉/改名/被补完，
 // 或者大小、修改时间变化，都应该丢掉旧结论，下一轮重新判定。
@@ -113,8 +176,10 @@ func runAutoIngestOnce() {
 	// 清掉已经删除/改名/被补完的失败缓存，避免 sync.Map 只增不减。
 	// 文件还在但大小或修改时间变了，也删除，让下一轮重新校验。
 	pruneIntegrityFailures()
+	pruneNotifiedFailures()
 
 	placed, skipped, failed := 0, 0, 0
+	newFailed := 0
 	firstFail := ""
 	processed := 0
 	integrityChecks := 0
@@ -134,6 +199,12 @@ func runAutoIngestOnce() {
 			st, statErr := os.Stat(it.Src)
 			if statErr != nil {
 				failed++
+				if noteIngestFailure(it.Src, ingestStatErrorSig) {
+					newFailed++
+					if firstFail == "" {
+						firstFail = fileBase(it.Src) + "：" + statErr.Error()
+					}
+				}
 				continue
 			}
 			sig := integritySigOf(st.Size(), st.ModTime().Unix())
@@ -171,12 +242,21 @@ func runAutoIngestOnce() {
 		st, statErr := os.Stat(it.Src)
 		if statErr != nil {
 			failed++
+			if noteIngestFailure(it.Src, ingestStatErrorSig) {
+				newFailed++
+				if firstFail == "" {
+					firstFail = fileBase(it.Src) + "：" + statErr.Error()
+				}
+			}
 			continue
 		}
+		failSig := integritySigOf(st.Size(), st.ModTime().Unix())
 		out := organize.ExecuteItem(it, organize.ExecOptions{DeleteSource: deleteSource, Root: res.Root})
 		switch out.Status {
 		case organize.ExecPlaced:
 			placed++
+			// 已经成功落位，旧的失败记录不再有意义。
+			autoIngestNotifiedFailures.Delete(it.Src)
 			if _, err := led.Add(intake.Entry{
 				Source:    intake.SourceAuto,
 				Src:       it.Src,
@@ -191,8 +271,11 @@ func runAutoIngestOnce() {
 			}
 		case organize.ExecFailed:
 			failed++
-			if firstFail == "" {
-				firstFail = filepath.Base(it.Src) + "：" + out.Note
+			if noteIngestFailure(it.Src, failSig) {
+				newFailed++
+				if firstFail == "" {
+					firstFail = filepath.Base(it.Src) + "：" + out.Note
+				}
 			}
 			store.Logf("WARN", fmt.Sprintf("Auto import: %s failed: %s", filepath.Base(it.Src), out.Note))
 		default:
@@ -202,7 +285,9 @@ func runAutoIngestOnce() {
 	if placed > 0 {
 		store.Logf("INFO", fmt.Sprintf("Auto import: placed %d, skipped %d, failed %d", placed, skipped, failed))
 	}
-	notify.SendIngestNotification(placed, failed, firstFail)
+	if placed > 0 || newFailed > 0 {
+		notify.SendIngestNotification(placed, failed, firstFail)
+	}
 }
 
 // autoIngestReverted 收集「已被用户撤销」的源路径与撤销时间。
