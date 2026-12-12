@@ -590,15 +590,15 @@ func ViewerReadOnly(r *http.Request) bool {
 func RequireWrite(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		WriteErr(w, http.StatusMethodNotAllowed, "该接口只支持 POST")
+		WriteErrC(w, http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil)
 		return false
 	}
 	if GatewayTrusted(r) && !GatewayAdmin(r) {
-		WriteErr(w, http.StatusForbidden, "只读访客不能执行此操作")
+		WriteErrC(w, http.StatusForbidden, "viewer_forbidden", "只读访客不能执行此操作", nil)
 		return false
 	}
 	if !IsAuthed(r) {
-		WriteErr(w, http.StatusUnauthorized, "请先登录")
+		WriteErrC(w, http.StatusUnauthorized, "auth_required", "请先登录", nil)
 		return false
 	}
 	return true
@@ -742,14 +742,14 @@ func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 		// 飞牛网关已经完成用户认证。普通用户不再直接 403，而是降级为只读访客；
 		// 扫描、修复、写歌词、改设置等写操作仍只放行管理员/白名单。
 		if GatewayTrusted(r) && !GatewayAdmin(r) && !ViewerReadOnly(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能执行此操作")
+			WriteErrC(w, http.StatusForbidden, "viewer_forbidden", "只读访客不能执行此操作", nil)
 			return
 		}
 		if IsAuthed(r) {
 			// 初始密码未修改前只放行改密和退出，其余接口一律拒绝，避免
 			// 用户绕过登录页直接调用 API 操作曲库或改配置。
 			if MustChangePassword() && r.URL.Path != "/api/password" && r.URL.Path != "/api/logout" {
-				WriteErr(w, http.StatusForbidden, "首次使用：请先修改初始密码")
+				WriteErrC(w, http.StatusForbidden, "password_change_required", "首次使用：请先修改初始密码", nil)
 				return
 			}
 			// 所有写操作统一记一条审计；具体业务接口成功后再补目标/明细。
@@ -772,9 +772,9 @@ func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			if !TokenEnabled() {
-				WriteErr(w, http.StatusUnauthorized, "请先在登录页完成首次管理员设置")
+				WriteErrC(w, http.StatusUnauthorized, "first_setup_required", "请先在登录页完成首次管理员设置", nil)
 			} else {
-				WriteErr(w, http.StatusUnauthorized, "请先登录")
+				WriteErrC(w, http.StatusUnauthorized, "auth_required", "请先登录", nil)
 			}
 			return
 		}
@@ -927,11 +927,11 @@ func GuardedHandler(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "same-origin")
 		if postOnlyAPIs[r.URL.Path] && r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
-			WriteErr(w, http.StatusMethodNotAllowed, "该接口只支持 POST")
+			WriteErrC(w, http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil)
 			return
 		}
 		if !sameOriginWrite(r) {
-			WriteErr(w, http.StatusForbidden, "跨站请求已被拒绝")
+			WriteErrC(w, http.StatusForbidden, "csrf_rejected", "跨站请求已被拒绝", nil)
 			return
 		}
 		next.ServeHTTP(w, r)

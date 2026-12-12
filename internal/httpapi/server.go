@@ -875,7 +875,7 @@ func Handler(assets fs.FS) http.Handler {
 			// 配置损坏时内存里是默认配置，管理员凭据看起来“丢失”。此时如果
 			// 继续首设，会把损坏文件的可恢复内容彻底覆盖，必须等显式恢复。
 			if store.ConfigCorrupt() {
-				WriteErr(w, 409, "配置文件损坏，已停止首次设置；请先从 .corrupt 备份或有效快照恢复配置")
+				WriteErrC(w, 409, "first_setup_config_corrupt", "配置文件损坏，已停止首次设置；请先从 .corrupt 备份或有效快照恢复配置", nil)
 				return
 			}
 			// 首次设置：局域网直连必须带数据目录 setup-code.txt 里的一次性
@@ -926,7 +926,7 @@ func Handler(assets fs.FS) http.Handler {
 			})
 			firstSetupMu.Unlock()
 			if errors.Is(err, errFirstSetupDone) {
-				WriteErr(w, 409, "已完成首次设置，请直接登录")
+				WriteErrC(w, 409, "first_setup_done", "已完成首次设置，请直接登录", nil)
 				return
 			}
 			if err != nil {
@@ -1477,7 +1477,7 @@ func Handler(assets fs.FS) http.Handler {
 			// 继续走下面的触发逻辑。
 		default:
 			w.Header().Set("Allow", "GET, POST")
-			WriteErr(w, http.StatusMethodNotAllowed, "该接口只支持 GET / POST")
+			WriteErrC(w, http.StatusMethodNotAllowed, "method_get_post_only", "该接口只支持 GET / POST", nil)
 			return
 		}
 		// 「立即检查新增/变更」是远程挂载/网盘没有 inotify 时的人工补漏入口，
@@ -1996,7 +1996,7 @@ func Handler(assets fs.FS) http.Handler {
 	// 只读访客不能看：结果含音乐目录的绝对路径，且排错是管理员职责。
 	mux.HandleFunc("/api/dirprobe", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限体检")
+			WriteErrC(w, http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 			return
 		}
 		// 一次拿到 results + at + running：三者分开读时，体检完成或清理的瞬间
@@ -2024,11 +2024,11 @@ func Handler(assets fs.FS) http.Handler {
 	// 内容包含完整文件系统路径，和 /api/dirprobe 一样拒绝只读访客。
 	mux.HandleFunc("/api/dirprobe/failed", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能查看目录权限体检")
+			WriteErrC(w, http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能查看目录权限体检", nil)
 			return
 		}
 		if r.Method != http.MethodGet {
-			WriteErr(w, 405, "请用 GET")
+			WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
 			return
 		}
 		var b strings.Builder
@@ -2066,11 +2066,11 @@ func Handler(assets fs.FS) http.Handler {
 	// 已有一轮在跑时 TryLock 会被拒绝，返回 already_running，不让用户误以为已触发。
 	mux.HandleFunc("/api/dirprobe/refresh", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限体检")
+			WriteErrC(w, http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 			return
 		}
 		if r.Method != http.MethodPost {
-			WriteErr(w, 405, "请用 POST")
+			WriteErrC(w, 405, "method_post_only", "请用 POST", nil)
 			return
 		}
 		started := store.StartDirProbe()
@@ -2080,11 +2080,11 @@ func Handler(assets fs.FS) http.Handler {
 	// 取消正在进行的全库体检：保留上一次的完整结果，不写入半份结论。
 	mux.HandleFunc("/api/dirprobe/cancel", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能使用目录权限体检")
+			WriteErrC(w, http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 			return
 		}
 		if r.Method != http.MethodPost {
-			WriteErr(w, 405, "请用 POST")
+			WriteErrC(w, 405, "method_post_only", "请用 POST", nil)
 			return
 		}
 		store.CancelDirProbe()
@@ -2096,7 +2096,7 @@ func Handler(assets fs.FS) http.Handler {
 	// 封面/转码判定与缓存路径、最终能否 os.Open。定位「试听 404」用。
 	mux.HandleFunc("/api/diag/audio", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能使用诊断接口")
+			WriteErrC(w, http.StatusForbidden, "viewer_diag_denied", "只读访客不能使用诊断接口", nil)
 			return
 		}
 		id := r.URL.Query().Get("track")
@@ -2171,7 +2171,7 @@ func Handler(assets fs.FS) http.Handler {
 	// Diagnostics: 打开 http://NAS:8899/api/diag/cover 看封面管线断在哪一步。
 	mux.HandleFunc("/api/diag/cover", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能使用诊断接口")
+			WriteErrC(w, http.StatusForbidden, "viewer_diag_denied", "只读访客不能使用诊断接口", nil)
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -2461,7 +2461,7 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			WriteErr(w, 405, "请用 POST")
+			WriteErrC(w, 405, "method_post_only", "请用 POST", nil)
 			return
 		}
 		if !jobs.ScanJobBusy.CompareAndSwap(false, true) {
@@ -2492,11 +2492,11 @@ func Handler(assets fs.FS) http.Handler {
 	// 单独路径而不是复用 /api/cover/gc：后者在 postOnlyAPIs 清单里，只允许 POST。
 	mux.HandleFunc("/api/cover/gc/status", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
-			WriteErr(w, http.StatusForbidden, "只读访客不能查看缓存维护状态")
+			WriteErrC(w, http.StatusForbidden, "viewer_cover_status_denied", "只读访客不能查看缓存维护状态", nil)
 			return
 		}
 		if r.Method != http.MethodGet {
-			WriteErr(w, 405, "请用 GET")
+			WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
 			return
 		}
 		// ?wait=1 长轮询：任务结束立即返回（最多挂 20 秒），
@@ -3549,11 +3549,11 @@ func Handler(assets fs.FS) http.Handler {
 // 内容包含完整的文件系统路径，因此和目录体检失败清单一样拒绝只读访客。
 func handleScanSkipped(w http.ResponseWriter, r *http.Request) {
 	if GatewayViewer(r) {
-		WriteErr(w, http.StatusForbidden, "只读访客不能查看扫描诊断清单")
+		WriteErrC(w, http.StatusForbidden, "viewer_scan_diag_denied", "只读访客不能查看扫描诊断清单", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		WriteErr(w, 405, "请用 GET")
+		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
 		return
 	}
 	var b strings.Builder
