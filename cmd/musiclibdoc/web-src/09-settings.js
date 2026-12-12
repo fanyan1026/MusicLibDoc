@@ -1226,7 +1226,7 @@ function renderCueList(d) {
   let html = '';
   for (const it of items) {
     if (it.error) {
-      html += `<div class="hint" style="color:#a8720a">⚠ ${esc(it.name)}：${esc(it.error)}</div>`;
+      html += `<div class="hint" style="color:#a8720a">⚠ ${esc(it.name)}：${esc(trApiItem(it))}</div>`;
       continue;
     }
     if (it.mode === "tag") {
@@ -1715,14 +1715,14 @@ function openOrgAlbumTagEditor(key, label) {
       const updated = (d && d.updated) || 0;
       const failed = (d && d.failed) || 0;
       if (!updated) {
-        const why = ((d && d.errors) || []).slice(0, 3).join("；") || tr("没有文件写入成功");
+        const why = apiErrTexts(d, 3).join("；") || tr("没有文件写入成功");
         toast(tr("批量改标签失败：{why}", { why }), "err");
         btn.disabled = false;
         return;
       }
       hideModal();
       if (failed) toast(tr("已更新 {updated} 首，{failed} 首失败：{why}", {
-        updated, failed, why: (d.errors || []).slice(0, 2).join("；"),
+        updated, failed, why: apiErrTexts(d, 2).join("；"),
       }), "warn");
       else toast(tr("已更新 {n} 首的标签/封面，正在按新标签重新预览", { n: updated }));
       previewOrganize();

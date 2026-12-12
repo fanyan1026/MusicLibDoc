@@ -94,6 +94,8 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 		sh, perr := cue.ParseFile(lp)
 		if perr != nil {
 			it["error"] = perr.Error()
+			it["error_code"] = "cue_parse_failed"
+			it["error_params"] = core.Obj{"detail": perr.Error()}
 			items = append(items, it)
 			return nil
 		}
@@ -121,6 +123,8 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 			if len(missing) > 0 {
 				it["error"] = "有 " + strconv.Itoa(len(missing)) + " 个 FILE 找不到对应文件：" +
 					strings.Join(missing, "、")
+				it["error_code"] = "cue_files_missing"
+				it["error_params"] = core.Obj{"count": len(missing), "files": strings.Join(missing, ", ")}
 			}
 		} else {
 			it["mode"] = "split"
@@ -132,6 +136,8 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 			audio := findCueAudio(cueDir, want)
 			if audio == "" {
 				it["error"] = "同目录里找不到整轨音频（cue 写的 FILE 是 " + oneLine(sh.File) + "）"
+				it["error_code"] = "cue_audio_missing"
+				it["error_params"] = core.Obj{"file": oneLine(sh.File)}
 			}
 			it["audio"] = audio
 			// 建议落点：待整理目录/专辑名；专辑名缺就用 cue 文件名。

@@ -8,6 +8,9 @@ const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
 const I18N_TEXT = {
   "zh-CN": {},
   en: {
+    "@api/batch_tag_write_failed": "Failed to write tags for {name}: {detail}",
+    "@api/cue_files_missing": "{count} FILE entries have no matching file: {files}",
+    "@api/cue_audio_missing": "No full-track audio found in the same directory (FILE in cue: {file})",
     "@joblog/cue_duration_unknown": "Could not detect the full track duration; the last track will be cut to the end of the file.",
     "@joblog/cue_split_cancelled": "Cancelled; files already split are kept and no further conversion was done.",
     "@joblog/cue_tag_cancelled": "Cancelled; files already processed are kept and no further tags were written.",
@@ -1904,6 +1907,25 @@ function trApi(data) {
     if (dict[key]) return formatText(dict[key], data.params || {});
   }
   return trServer(data.error || data.message || "");
+}
+
+/* 逐项错误（批量改标签、CUE 列表等）：item 里带 error_code / error_params。 */
+function trApiItem(item) {
+  if (!item) return "";
+  const code = String(item.error_code || item.code || "");
+  if (code) {
+    const key = "@api/" + code;
+    const dict = I18N_TEXT[currentLang()] || {};
+    if (dict[key]) return formatText(dict[key], item.error_params || item.params || {});
+  }
+  return trServer(item.error || item.message || "");
+}
+
+/* 从接口响应里取前 n 条逐项错误文案，优先结构化 error_items。 */
+function apiErrTexts(data, n) {
+  const items = (data && data.error_items) || [];
+  if (items.length) return items.slice(0, n).map(trApiItem);
+  return ((data && data.errors) || []).slice(0, n).map(s => trServer(s));
 }
 
 /* 任务消息优先用 message_code + message_params 本地化；没有 code 时回退中文原文。 */
