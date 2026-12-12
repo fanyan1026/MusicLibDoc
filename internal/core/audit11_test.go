@@ -24,6 +24,21 @@ func TestPSimKeepsKanaHangul(t *testing.T) {
 	}
 }
 
+// 文件名还原曲名时，扫描准入之外但产品会遇到的容器扩展名也要剥掉。
+func TestTrackFullTitleStripsAudioExtensions(t *testing.T) {
+	for _, name := range []string{
+		"晴天.flac", "晴天.mp3", "晴天.m4a", "晴天.m4b", "晴天.mp4",
+		"晴天.wav", "晴天.ape", "晴天.ogg", "晴天.oga", "晴天.opus",
+		"晴天.aac", "晴天.wma", "晴天.asf", "晴天.dsf", "晴天.dff",
+		"晴天.wv", "晴天.tta",
+	} {
+		track := Obj{"name": name, "artist": "周杰伦", "title": "晴天"}
+		if got := trackFullTitle(track); got != "晴天" {
+			t.Fatalf("%s 应剥成 晴天，实际 %s", name, got)
+		}
+	}
+}
+
 // 全角连字符/间隔号后的歌手名也要剥掉。
 func TestArtistSuffixFullWidth(t *testing.T) {
 	cases := []struct {

@@ -79,8 +79,10 @@ func Run(exe string, timeout time.Duration, args ...string) ([]byte, error) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	select {
-	case <-time.After(timeout):
+	case <-timer.C:
 		_ = cmd.Process.Kill()
 		<-done
 		return nil, fmt.Errorf("timeout")

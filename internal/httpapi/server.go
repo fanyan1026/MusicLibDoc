@@ -19,6 +19,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 	"io"
 	"io/fs"
 	"net"
@@ -1873,8 +1874,9 @@ func Handler(assets fs.FS) http.Handler {
 				if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
 					lp = logicalRoot + p[len(walkRoot):]
 				}
-				switch strings.ToLower(filepath.Ext(lp)) {
-				case ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".oga", ".wav", ".ape", ".wma", ".asf", ".dsf", ".dff", ".mp4", ".m4b":
+				ext := strings.ToLower(filepath.Ext(lp))
+				// 主名单统一从能力表派生；.aac 只在重命名索引里作为历史格式保留。
+				if store.IsAudioExt(ext) || tagio.CapsFor(ext).Read || ext == ".aac" {
 					k := strings.ToLower(core.ToSimplified(info.Name()))
 					idx[k] = append(idx[k], lp)
 				}

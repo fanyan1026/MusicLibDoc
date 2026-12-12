@@ -195,7 +195,7 @@ func splitArtists(s string) []string {
 
 var (
 	nameLeadRe = regexp.MustCompile(`^\s*[\[\(]?\d{1,3}[\]\)]?\s*[-\s._]+\s*`)
-	audioExtRe = regexp.MustCompile(`(?i)\.(flac|mp3|m4a|wav|ape|ogg|aac|wma|dsf|dff)$`)
+	audioExtRe = regexp.MustCompile(`(?i)\.(flac|mp3|m4a|m4b|mp4|wav|ape|ogg|oga|opus|aac|wma|asf|dsf|dff|wv|tta)$`)
 )
 
 // artistSuffixReCache 缓存「去掉曲名结尾歌手名」的正则。原先在循环体内

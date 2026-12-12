@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 // TagResult 是一轨补标签/改名的结果。
@@ -155,10 +156,11 @@ func trackTagUpdates(sh *Sheet, t Track) map[string]string {
 	return u
 }
 
-// audioNameExts 是补标签/改名时当作「音频」的扩展名。
-var audioNameExts = map[string]bool{
-	".flac": true, ".mp3": true, ".m4a": true, ".m4b": true, ".mp4": true,
-	".wav": true, ".ape": true, ".wv": true, ".tta": true, ".dsf": true, ".dff": true,
+// isAudioNameExt 判断补标签/改名时是否当作音频。主名单从能力表的可写
+// 格式派生；wv/tta 是 CUE 场景额外支持、但不在扫描准入里的两种容器。
+func isAudioNameExt(ext string) bool {
+	ext = strings.ToLower(ext)
+	return ext == ".wv" || ext == ".tta" || tagio.CapsFor(ext).Write
 }
 
 // findByTrackNo 在目录里找上一轮改名生成的「NN - 歌名.ext」。
@@ -177,7 +179,7 @@ func findByTrackNo(dir string, no int, title string) (string, bool) {
 	var matched []string
 	var prefixed []string
 	for _, e := range ents {
-		if e.IsDir() || !audioNameExts[strings.ToLower(filepath.Ext(e.Name()))] {
+		if e.IsDir() || !isAudioNameExt(filepath.Ext(e.Name())) {
 			continue
 		}
 		name := e.Name()
