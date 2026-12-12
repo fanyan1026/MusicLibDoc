@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -241,78 +240,4 @@ func sweepStaleTxInDir(dir string) {
 		}
 		_ = os.Remove(filepath.Join(dir, ent.Name()))
 	}
-}
-
-// SweepStaleTxFiles 清理 dirs（含子目录）里超龄的 .name.mltx-xxxx 留底文件。
-// 只删超龄的：正在写入的那些必须是新鲜的，否则会误删别人刚建的留底。
-// skip 里的目录整棵跳过（与扫描排除目录一致，避免走进 .git 之类无意义的地方）。
-// 返回删除的文件数和第一个错误；单个文件删不掉不影响其余。
-func SweepStaleTxFiles(dirs []string, maxAge time.Duration, skip map[string]bool) (int, error) {
-	if maxAge <= 0 {
-		return 0, nil
-	}
-	cutoff := time.Now().Add(-maxAge)
-	removed, firstErr := 0, error(nil)
-	seen := map[string]bool{}
-	for _, dir := range dirs {
-		dir = filepath.Clean(dir)
-		if dir == "" || dir == "." || seen[dir] {
-			continue
-		}
-		seen[dir] = true
-		walkRoot, werr := ResolveWalkRoot(dir)
-		if werr != nil {
-			if !os.IsNotExist(werr) && firstErr == nil {
-				firstErr = werr
-			}
-			continue
-		}
-		_ = filepath.WalkDir(walkRoot, func(path string, d os.DirEntry, err error) error {
-			skipPath := path
-			if walkRoot != dir && strings.HasPrefix(path, walkRoot+string(os.PathSeparator)) {
-				skipPath = dir + path[len(walkRoot):]
-			}
-			if err != nil {
-				if firstErr == nil && !os.IsNotExist(err) {
-					firstErr = err
-				}
-				// 单个目录读不动（权限/掉线）时跳过它，不要把整轮清理中断。
-				if d != nil && d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			// 排除目录的配置项既可能是绝对路径，也可能只写目录名（如 ".git"、
-			// "缓存"）。只按绝对路径查 skip 会让「按目录名排除」的目录被走进去，
-			// 里面的超龄留底文件照样被删。两种写法都要认。
-			if skip != nil && d.IsDir() && (skip[skipPath] || skip[d.Name()]) {
-				return filepath.SkipDir
-			}
-			if d.IsDir() {
-				return nil
-			}
-			name := d.Name()
-			if !strings.HasPrefix(name, ".") || !txStageName.MatchString(name) {
-				return nil
-			}
-			info, statErr := d.Info()
-			if statErr != nil {
-				return nil
-			}
-			if !info.Mode().IsRegular() || info.ModTime().After(cutoff) {
-				return nil
-			}
-			// #nosec G122 -- 只删 WalkDir 自己报出来的、文件名严格匹配留底规则
-			// 且已超龄的普通文件；路径来自用户配置的音乐目录，不是外部输入。
-			if rmErr := os.Remove(path); rmErr != nil {
-				if firstErr == nil {
-					firstErr = rmErr
-				}
-				return nil
-			}
-			removed++
-			return nil
-		})
-	}
-	return removed, firstErr
 }
