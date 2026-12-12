@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 )
 
 // 固定 fixture 由 ffmpeg 生成：0.5 秒静音音频 + 64x64 红色 JPEG。
@@ -25,10 +27,7 @@ var m4aFixture []byte
 var coverFixture []byte
 
 func lookFFprobe() (string, error) {
-	for _, p := range []string{os.Getenv("FFPROBE_PATH"), `F:\media_tools\ffmpeg\bin\ffprobe.exe`} {
-		if p == "" {
-			continue
-		}
+	if p := os.Getenv(envkeys.FFprobePath); p != "" {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
 			return p, nil
 		}

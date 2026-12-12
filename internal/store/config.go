@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
@@ -48,7 +49,7 @@ type Obj = core.Obj
 type ReplaceObj map[string]interface{}
 
 func InitPaths() {
-	if v := os.Getenv("TRIM_PKGVAR"); v != "" {
+	if v := os.Getenv(envkeys.TrimPkgVar); v != "" {
 		dataDir = v
 	} else {
 		exe, _ := os.Executable()

@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 )
 
 const (
@@ -64,7 +66,7 @@ type response struct {
 	Data  json.RawMessage `json:"data"`
 }
 
-func token() string { return strings.TrimSpace(os.Getenv("TRIM_API_TOKEN")) }
+func token() string { return strings.TrimSpace(os.Getenv(envkeys.TrimAPIToken)) }
 
 // Available 表示当前环境是否具备调用条件（token 存在、socket 存在）。
 // 不具备时调用方应降级为「按 OS 权限处理」，而不是拒绝服务。

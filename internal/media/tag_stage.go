@@ -10,13 +10,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 // forceStageCopy 读 MUSICLIB_TAG_STAGE_COPY：设为 1/true/yes 时 staging 强制整份复制，
 // 不再用硬链接。给“不放心共享 inode”的大盘或网络盘用，代价是每次写标签多复制一遍。
 func forceStageCopy() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("MUSICLIB_TAG_STAGE_COPY"))) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(envkeys.MusicLibTagStageCopy))) {
 	case "1", "true", "yes", "on":
 		return true
 	default:

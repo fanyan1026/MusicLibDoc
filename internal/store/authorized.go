@@ -4,12 +4,14 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 )
 
 // AuthorizedPaths 返回飞牛注入的「用户/管理员授权给本应用的路径」。
 // 官方环境变量：TRIM_DATA_ACCESSIBLE_PATHS，多个路径用 ':' 分隔。
 func AuthorizedPaths() []string {
-	raw := strings.TrimSpace(os.Getenv("TRIM_DATA_ACCESSIBLE_PATHS"))
+	raw := strings.TrimSpace(os.Getenv(envkeys.TrimDataAccessiblePaths))
 	if raw == "" {
 		return nil
 	}

@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
@@ -29,19 +30,19 @@ import (
 // 默认 GOGC=50；可用环境变量覆盖，MUSICLIB_MEM_LIMIT 设置软上限（0/未设为不启用）。
 func tuneGC() {
 	percent := 50
-	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("MUSICLIB_GOGC"))); err == nil && v > 0 {
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(envkeys.MusicLibGOGC))); err == nil && v > 0 {
 		percent = v
 	}
 	debug.SetGCPercent(percent)
 
-	if v, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("MUSICLIB_MEM_LIMIT")), 10, 64); err == nil && v > 0 {
+	if v, err := strconv.ParseInt(strings.TrimSpace(os.Getenv(envkeys.MusicLibMemLimit)), 10, 64); err == nil && v > 0 {
 		debug.SetMemoryLimit(v << 20) // 环境变量单位为 MiB
 	}
 }
 
 func main() {
 	tuneGC()
-	port := flag.Int("port", 0, "监听端口（默认读环境变量 TRIM_SERVICE_PORT 或 8899）")
+	port := flag.Int("port", 0, fmt.Sprintf("监听端口（默认读环境变量 %s、%s 或 %d）", envkeys.TrimServicePort, envkeys.Port, httpapi.DefaultListenPort))
 	bind := flag.String("bind", "", "监听地址（默认 0.0.0.0；私有 root 包由 cmd/main 传 127.0.0.1）")
 	socketPath := flag.String("socket", "", "飞牛统一网关的 Unix Socket 路径（例如 $TRIM_PKGVAR/app.sock）")
 	dataDirFlag := flag.String("data-dir", "", "数据目录（默认 TRIM_PKGVAR 或可执行文件旁的 data）")
@@ -183,13 +184,15 @@ func secureLogFile() error {
 	return f.Chmod(0o600)
 }
 
+const defaultBind = "0.0.0.0"
+
 func resolveBind(bind string) string {
 	bind = strings.TrimSpace(bind)
 	if bind == "" {
-		bind = strings.TrimSpace(os.Getenv("MUSICLIB_BIND"))
+		bind = strings.TrimSpace(os.Getenv(envkeys.MusicLibBind))
 	}
 	if bind == "" {
-		return "0.0.0.0"
+		return defaultBind
 	}
 	return bind
 }
@@ -200,9 +203,9 @@ func resolvePort(port int) int {
 	}
 	if port != 0 {
 		fmt.Println("WARN: 命令行端口超出 1-65535，将使用默认端口")
-		return 8899
+		return httpapi.DefaultListenPort
 	}
-	for _, name := range []string{"TRIM_SERVICE_PORT", "PORT"} {
+	for _, name := range []string{envkeys.TrimServicePort, envkeys.Port} {
 		v := strings.TrimSpace(os.Getenv(name))
 		if v == "" {
 			continue
@@ -213,7 +216,7 @@ func resolvePort(port int) int {
 		}
 		fmt.Printf("WARN: %s 无法解析为有效端口，将尝试下一项配置\n", name)
 	}
-	return 8899
+	return httpapi.DefaultListenPort
 }
 
 func hasFlag(name string) bool {

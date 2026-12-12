@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 )
 
 var (
@@ -217,7 +218,7 @@ func activeRepo() Repo {
 // 其余情况（含未设置）一律使用 SQLite。回退开关的意义是：出问题时 SSH 改一行
 // 环境变量重启即可回到旧实现，不需要换 fpk。
 func StoreModeFromEnv() string {
-	if strings.ToLower(strings.TrimSpace(os.Getenv("MUSICLIB_STORE"))) == "json" {
+	if strings.ToLower(strings.TrimSpace(os.Getenv(envkeys.MusicLibStore))) == "json" {
 		return "json"
 	}
 	return "sqlite"

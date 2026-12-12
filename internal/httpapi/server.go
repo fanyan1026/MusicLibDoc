@@ -353,16 +353,20 @@ var firstSetupMu sync.Mutex
 // errFirstSetupDone 用于在 UpdateConfig 的 mutate 里中止保存（已经设过密码）。
 var errFirstSetupDone = errors.New("first setup already done")
 
+// DefaultListenPort 是 fnOS 部署层未写 port 文件时的默认监听端口，
+// 与 fpk 启动脚本和安装向导保持一致。
+const DefaultListenPort = 8899
+
 // currentListenPort 从 DataDir()/port 文件读当前监听端口（fnOS 部署层配置）。
-// 文件不存在或内容非法时返回 8899（与 fnOS main 启动脚本一致）。
+// 文件不存在或内容非法时返回 DefaultListenPort。
 func currentListenPort() int {
 	b, err := os.ReadFile(filepath.Join(store.DataDir(), "port"))
 	if err != nil {
-		return 8899
+		return DefaultListenPort
 	}
 	p, err := strconv.Atoi(strings.TrimSpace(string(b)))
 	if err != nil || p < 1 || p > 65535 {
-		return 8899
+		return DefaultListenPort
 	}
 	return p
 }
@@ -435,6 +439,15 @@ var (
 
 const updateRepo = "https://api.github.com/repos/fanyan1026/MusicLibDoc/releases/latest"
 
+// 更新检查的缓存与网络等待：成功结果缓存 1 小时，失败/异常缓存 15 分钟，
+// 强制刷新 60 秒内只真正出网一次。
+const (
+	updateHTTPTimeout      = 8 * time.Second
+	updateFailTTL          = 15 * time.Minute
+	updateSuccessTTL       = time.Hour
+	updateForceMinInterval = time.Minute
+)
+
 func CheckUpdate(force bool) UpdateInfo {
 	// 强制刷新也必须在同一把锁内完成网络请求，避免并发 force=1 穿透缓存，
 	// 同时向 GitHub 发出多份请求并互相覆盖结果。
@@ -444,7 +457,7 @@ func CheckUpdate(force bool) UpdateInfo {
 		return updateCached
 	}
 	// force=1 是外部请求放大器：同一进程 60 秒内只允许真正出网一次。
-	if force && !updateLastForce.IsZero() && time.Since(updateLastForce) < time.Minute {
+	if force && !updateLastForce.IsZero() && time.Since(updateLastForce) < updateForceMinInterval {
 		if updateCached.Current != "" {
 			return updateCached
 		}
@@ -454,18 +467,18 @@ func CheckUpdate(force bool) UpdateInfo {
 		updateLastForce = time.Now()
 	}
 	info := UpdateInfo{Current: VERSION}
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := &http.Client{Timeout: updateHTTPTimeout}
 	req, err := http.NewRequest("GET", updateRepo, nil)
 	if err != nil {
 		updateCached = info
-		updateExpire = time.Now().Add(15 * time.Minute)
+		updateExpire = time.Now().Add(updateFailTTL)
 		return info
 	}
 	req.Header.Set("User-Agent", "MusicLibDoc/"+VERSION)
 	resp, err := client.Do(req)
 	if err != nil {
 		updateCached = info
-		updateExpire = time.Now().Add(15 * time.Minute)
+		updateExpire = time.Now().Add(updateFailTTL)
 		return info
 	}
 	var body struct {
@@ -477,7 +490,7 @@ func CheckUpdate(force bool) UpdateInfo {
 	resp.Body.Close() // #nosec G104 -- 响应体已交给 Decoder 读尽，Close 错误不改变更新检查结果
 	if resp.StatusCode >= 400 || decodeErr != nil || body.TagName == "" {
 		updateCached = info
-		updateExpire = time.Now().Add(15 * time.Minute)
+		updateExpire = time.Now().Add(updateFailTTL)
 		return info
 	}
 	latest := strings.TrimPrefix(body.TagName, "v")
@@ -487,7 +500,7 @@ func CheckUpdate(force bool) UpdateInfo {
 	info.Note = FirstParagraph(body.Body)
 
 	updateCached = info
-	updateExpire = time.Now().Add(1 * time.Hour)
+	updateExpire = time.Now().Add(updateSuccessTTL)
 	return info
 }
 

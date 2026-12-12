@@ -43,6 +43,15 @@ var (
 // 用户就会看到偶发「音频文件不存在」。把最近可用的缓存登记 2 分钟即可跨轮保护。
 const playCacheFreshTTL = 2 * time.Minute
 
+// 外部命令等待时间：探测只读文件头，转码要处理整首；两者分开命名，
+// 避免以后调一个超时误伤另一条路径。
+const (
+	playCacheProbeTimeout     = 15 * time.Second
+	playCacheTranscodeTimeout = 600 * time.Second
+	// 小于这个字节数视为转码/重排没有产出有效音频。
+	playCacheMinValidBytes = 1024
+)
+
 var (
 	playCacheFreshMu sync.Mutex
 	playCacheFresh   = map[string]time.Time{}
@@ -144,7 +153,7 @@ func probeStream(path string) core.Obj {
 	probeCacheMu.Unlock()
 
 	if exe := findFFprobe(); exe != "" {
-		out, err := runWithTimeout(exe, 15*time.Second,
+		out, err := runWithTimeout(exe, playCacheProbeTimeout,
 			"-v", "quiet", "-print_format", "json", "-show_streams", "-select_streams", "a:0", path)
 		if err == nil {
 			var data struct {
@@ -419,7 +428,7 @@ func flacStripPictures(src, dst string) bool {
 	if err := o.Close(); err != nil {
 		return false
 	}
-	if st, err := os.Stat(tmp); err == nil && st.Size() > 1024 {
+	if st, err := os.Stat(tmp); err == nil && st.Size() > playCacheMinValidBytes {
 		if err := os.Rename(tmp, dst); err == nil {
 			return true
 		}
@@ -514,13 +523,13 @@ func playCacheMp3From(identity, path string) string {
 		return ""
 	}
 	defer func() { _ = os.Remove(tmp) }()
-	_, err := runWithTimeout(exe, 600*time.Second, "-v", "error", "-y", "-i", path, "-vn",
+	_, err := runWithTimeout(exe, playCacheTranscodeTimeout, "-v", "error", "-y", "-i", path, "-vn",
 		"-map", "0:a:0", "-ac", "2", "-ar", "48000", "-b:a", "192k", "-f", "mp3", tmp)
 	if err != nil {
 		Logf("WARN", "试听转码失败："+path+" "+err.Error())
 		return ""
 	}
-	if st, err := os.Stat(tmp); err == nil && st.Size() > 1024 {
+	if st, err := os.Stat(tmp); err == nil && st.Size() > playCacheMinValidBytes {
 		if err := os.Rename(tmp, out); err == nil {
 			Logf("INFO", "试听转码："+filepath.Base(path)+" -> "+filepath.Base(out))
 			PlayCacheGCKeep(out)
