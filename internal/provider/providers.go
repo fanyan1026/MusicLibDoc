@@ -75,10 +75,7 @@ func DiagItems(cfg Obj) []Obj {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, e := range d.items {
-		out = append(out, e)
-	}
-	return out
+	return append(out, d.items...)
 }
 
 func DiagList(cfg Obj) []interface{} {
