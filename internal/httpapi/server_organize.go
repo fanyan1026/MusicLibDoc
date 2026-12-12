@@ -213,7 +213,7 @@ func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	}
 	src := strings.TrimSpace(core.Str(body["src"]))
 	if src == "" {
-		WriteErr(w, 400, "缺少文件路径")
+		WriteErrC(w, 400, "missing_src_path", "缺少文件路径", nil)
 		return
 	}
 	cfg := store.LoadConfig()
@@ -221,20 +221,20 @@ func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	inbox := strings.TrimSpace(core.Str(org["inbox"]))
 	libTarget := intakeTagTarget(src)
 	if inbox == "" && !libTarget {
-		WriteErr(w, 400, "待整理目录未设置")
+		WriteErrC(w, 400, "organize_inbox_unset", "待整理目录未设置", nil)
 		return
 	}
 	if !pathWithin(inbox, src) && !libTarget {
-		WriteErr(w, 400, "只允许修改「待整理」目录里的文件，或本应用入库过的曲目")
+		WriteErrC(w, 400, "organize_path_not_allowed", "只允许修改「待整理」目录里的文件，或本应用入库过的曲目", nil)
 		return
 	}
 	st, err := os.Stat(src)
 	if err != nil || !st.Mode().IsRegular() {
-		WriteErr(w, 400, "文件不存在或不是普通文件")
+		WriteErrC(w, 400, "file_not_regular", "文件不存在或不是普通文件", core.Obj{"name": filepath.Base(src)})
 		return
 	}
 	if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
-		WriteErr(w, 400, "不是支持的音频格式")
+		WriteErrC(w, 400, "unsupported_audio_format", "不是支持的音频格式", core.Obj{"name": filepath.Base(src)})
 		return
 	}
 	updates := map[string]string{}
@@ -244,7 +244,7 @@ func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(updates) == 0 {
-		WriteErr(w, 400, "没有要写入的标签")
+		WriteErrC(w, 400, "organize_tags_empty", "没有要写入的标签", nil)
 		return
 	}
 	if err := media.WriteAudioTags(src, updates, nil, false); err != nil {
@@ -270,13 +270,13 @@ func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 	org, _ := cfg["organize"].(core.Obj)
 	inbox := strings.TrimSpace(core.Str(org["inbox"]))
 	if inbox == "" {
-		WriteErr(w, 400, "待整理目录未设置")
+		WriteErrC(w, 400, "organize_inbox_unset", "待整理目录未设置", nil)
 		return
 	}
 
 	srcs := core.ParseStringList(body["srcs"])
 	if len(srcs) == 0 {
-		WriteErr(w, 400, "缺少要修改的文件")
+		WriteErrC(w, 400, "organize_srcs_missing", "缺少要修改的文件", nil)
 		return
 	}
 	if len(srcs) > maxOrganizeTagBatch {
@@ -296,7 +296,7 @@ func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 	if len(updates) == 0 {
 		// 允许只换封面；下面会再判断 cover 是否真的有字节。
 		if strings.TrimSpace(core.Str(body["cover_data"])) == "" {
-			WriteErr(w, 400, "没有要写入的标签")
+			WriteErrC(w, 400, "organize_tags_empty", "没有要写入的标签", nil)
 			return
 		}
 	}
@@ -348,7 +348,7 @@ func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 		clean = append(clean, src)
 	}
 	if len(clean) == 0 {
-		WriteErr(w, 400, "没有可修改的文件")
+		WriteErrC(w, 400, "organize_files_empty", "没有可修改的文件", nil)
 		return
 	}
 
@@ -439,20 +439,20 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 	src := strings.TrimSpace(core.Str(body["src"]))
 	dst := strings.TrimSpace(core.Str(body["dst"]))
 	if src == "" || dst == "" {
-		WriteErr(w, 400, "缺少源文件或目标路径")
+		WriteErrC(w, 400, "organize_src_dst_missing", "缺少源文件或目标路径", nil)
 		return
 	}
 	cfg := store.LoadConfig()
 	org, _ := cfg["organize"].(core.Obj)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	if root == "" || !store.ValidMusicDir(root) {
-		WriteErr(w, 400, "目标音乐库目录未设置，无法入库")
+		WriteErrC(w, 400, "organize_target_root_unset", "目标音乐库目录未设置，无法入库", nil)
 		return
 	}
 
 	dst = filepath.Clean(dst)
 	if !pathWithin(root, dst) {
-		WriteErr(w, 400, "目标路径必须落在「目标音乐库」目录里")
+		WriteErrC(w, 400, "organize_target_outside_root", "目标路径必须落在「目标音乐库」目录里", nil)
 		return
 	}
 
@@ -462,31 +462,31 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fi.IsDir() {
-		WriteErr(w, 400, "源路径是目录")
+		WriteErrC(w, 400, "organize_source_is_dir", "源路径是目录", nil)
 		return
 	}
 	ext := strings.ToLower(filepath.Ext(src))
 	if !store.IsAudioExt(ext) {
-		WriteErr(w, 400, "源文件不是支持的音频格式")
+		WriteErrC(w, 400, "organize_source_not_audio", "源文件不是支持的音频格式", nil)
 		return
 	}
 	if !strings.EqualFold(filepath.Ext(dst), ext) {
-		WriteErr(w, 400, "目标文件扩展名必须和源文件一致")
+		WriteErrC(w, 400, "organize_target_ext_mismatch", "目标文件扩展名必须和源文件一致", nil)
 		return
 	}
 	if dst == filepath.Clean(src) {
-		WriteErr(w, 400, "目标路径和源路径相同")
+		WriteErrC(w, 400, "organize_same_path", "目标路径和源路径相同", nil)
 		return
 	}
 	if dfi, statErr := os.Stat(dst); statErr == nil {
 		if dfi.IsDir() {
-			WriteErr(w, 400, "目标路径是一个目录")
+			WriteErrC(w, 400, "organize_target_is_dir", "目标路径是一个目录", nil)
 			return
 		}
 		// 路径字符串不同不代表是两个文件：软链/硬链可以指向同一份数据。
 		// 覆盖+删源时 os.Remove(src) 会把刚落位的目标删掉，这里直接拒绝。
 		if os.SameFile(fi, dfi) {
-			WriteErr(w, 400, "源文件与目标路径指向同一个文件（软链/硬链），不能互相覆盖")
+			WriteErrC(w, 400, "organize_same_file", "源文件与目标路径指向同一个文件（软链/硬链），不能互相覆盖", nil)
 			return
 		}
 	}
@@ -501,7 +501,7 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 	// 否则已认证调用者可以让进程把库外任意可读音频复制进来，再删掉原文件
 	// 及其同名歌词——这是删除白名单外文件的能力，必须挡住。
 	if !IntakeSourceAllowed(cfg, root, src) {
-		WriteErr(w, 400, "源文件必须位于待整理目录或音乐目录内")
+		WriteErrC(w, 400, "organize_source_outside_roots", "源文件必须位于待整理目录或音乐目录内", nil)
 		return
 	}
 	// 手动/整张入库和自动入库共用同一套完整性校验；设置开启但机器上找不到
@@ -778,7 +778,7 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(core.Str(body["id"]))
 	if id == "" {
-		WriteErr(w, 400, "缺少记录 id")
+		WriteErrC(w, 400, "intake_record_id_missing", "缺少记录 id", nil)
 		return
 	}
 	led, err := intake.Default()
@@ -788,21 +788,21 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	}
 	e, ok := led.FindByID(id)
 	if !ok {
-		WriteErr(w, 404, "找不到这条入库记录")
+		WriteErrC(w, 404, "intake_record_not_found", "找不到这条入库记录", nil)
 		return
 	}
 	if e.Status == intake.StatusArchived {
-		WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，不能再撤销入库")
+		WriteErrC(w, 409, "intake_record_archived", "这条记录已过 30 天保留期，已归档，不能再撤销入库", nil)
 		return
 	}
 	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
-		WriteErr(w, 409, "这条记录已经处理过，不能撤销")
+		WriteErrC(w, 409, "intake_record_handled", "这条记录已经处理过，不能撤销", nil)
 		return
 	}
 	// 扫描补记的记录 Src==Dst：文件本来就在库里，没有「退回」这回事。
 	// 直接说清楚并提示忽略，别让用户反复点撤销每次都 500。
 	if sameCleanPath(e.Src, e.Dst) {
-		WriteErr(w, 409, "这条记录是扫描补记的（源与目标相同），没有可退回的位置；如不再需要跟踪，请点「忽略」结案")
+		WriteErrC(w, 409, "intake_record_no_source", "这条记录是扫描补记的（源与目标相同），没有可退回的位置；如不再需要跟踪，请点「忽略」结案", nil)
 		return
 	}
 
@@ -810,7 +810,7 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	org, _ := cfg["organize"].(core.Obj)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	if root == "" || !store.ValidMusicDir(root) {
-		WriteErr(w, 400, "目标音乐库目录未设置，无法撤销")
+		WriteErrC(w, 400, "intake_target_root_unset", "目标音乐库目录未设置，无法撤销", nil)
 		return
 	}
 
@@ -822,7 +822,7 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 		allowed = append(allowed, inbox)
 	}
 	if !store.SafeInside(e.Src, allowed) {
-		WriteErr(w, 400, "这条记录的源路径不在待整理目录或音乐目录内，已拒绝撤销")
+		WriteErrC(w, 400, "intake_source_outside_roots", "这条记录的源路径不在待整理目录或音乐目录内，已拒绝撤销", nil)
 		return
 	}
 
@@ -878,7 +878,7 @@ func handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(core.Str(body["id"]))
 	if id == "" {
-		WriteErr(w, 400, "缺少记录 id")
+		WriteErrC(w, 400, "intake_record_id_missing", "缺少记录 id", nil)
 		return
 	}
 	led, err := intake.Default()
@@ -888,15 +888,15 @@ func handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 	}
 	e, ok := led.FindByID(id)
 	if !ok {
-		WriteErr(w, 404, "找不到这条入库记录")
+		WriteErrC(w, 404, "intake_record_not_found", "找不到这条入库记录", nil)
 		return
 	}
 	if e.Status == intake.StatusArchived {
-		WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，无需忽略")
+		WriteErrC(w, 409, "intake_record_archived", "这条记录已过 30 天保留期，已归档，无需忽略", nil)
 		return
 	}
 	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
-		WriteErr(w, 409, "这条记录已经处理过，无需忽略")
+		WriteErrC(w, 409, "intake_record_handled", "这条记录已经处理过，无需忽略", nil)
 		return
 	}
 	if _, serr := led.UpdateChecked(id, intake.StatusIgnored, "用户手动忽略：不再跟踪这条记录"); serr != nil {
@@ -918,12 +918,12 @@ func handleIntakeMark(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(core.Str(body["id"]))
 	if id == "" {
-		WriteErr(w, 400, "缺少记录 id")
+		WriteErrC(w, 400, "intake_record_id_missing", "缺少记录 id", nil)
 		return
 	}
 	review := strings.TrimSpace(core.Str(body["review"]))
 	if review != "" && review != intake.ReviewOK {
-		WriteErr(w, 400, "review 只能是空串（取消确认）或 ok（确认无误）")
+		WriteErrC(w, 400, "intake_review_invalid", "review 只能是空串（取消确认）或 ok（确认无误）", nil)
 		return
 	}
 	led, err := intake.Default()
@@ -933,21 +933,21 @@ func handleIntakeMark(w http.ResponseWriter, r *http.Request) {
 	}
 	entry, ok := led.FindByID(id)
 	if !ok {
-		WriteErr(w, 404, "找不到这条入库记录")
+		WriteErrC(w, 404, "intake_record_not_found", "找不到这条入库记录", nil)
 		return
 	}
 	if entry.Status == intake.StatusArchived {
-		WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，不能再确认或取消确认")
+		WriteErrC(w, 409, "intake_record_archived", "这条记录已过 30 天保留期，已归档，不能再确认或取消确认", nil)
 		return
 	}
 	hit, serr := led.MarkReview(id, review)
 	if !hit {
 		// 检查之后记录也可能被并发归档；再读一次状态，避免把 archived 说成已撤销/已忽略。
 		if e, ok := led.FindByID(id); ok && e.Status == intake.StatusArchived {
-			WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，不能再确认或取消确认")
+			WriteErrC(w, 409, "intake_record_archived", "这条记录已过 30 天保留期，已归档，不能再确认或取消确认", nil)
 			return
 		}
-		WriteErr(w, 409, "这条记录已撤销或已忽略，不能再确认")
+		WriteErrC(w, 409, "intake_record_revoked", "这条记录已撤销或已忽略，不能再确认", nil)
 		return
 	}
 	if serr != nil {
@@ -974,7 +974,7 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(core.Str(body["id"]))
 	dst := strings.TrimSpace(core.Str(body["dst"]))
 	if id == "" || dst == "" {
-		WriteErr(w, 400, "缺少记录 id 或新路径")
+		WriteErrC(w, 400, "intake_move_fields_missing", "缺少记录 id 或新路径", nil)
 		return
 	}
 	led, err := intake.Default()
@@ -984,52 +984,52 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	}
 	e, ok := led.FindByID(id)
 	if !ok {
-		WriteErr(w, 404, "找不到这条入库记录")
+		WriteErrC(w, 404, "intake_record_not_found", "找不到这条入库记录", nil)
 		return
 	}
 	if e.Status == intake.StatusArchived {
-		WriteErr(w, 409, "这条记录已过 30 天保留期，已归档，不能再改路径")
+		WriteErrC(w, 409, "intake_record_archived", "这条记录已过 30 天保留期，已归档，不能再改路径", nil)
 		return
 	}
 	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
-		WriteErr(w, 409, "这条记录已撤销或已忽略，不能再改路径")
+		WriteErrC(w, 409, "intake_record_revoked", "这条记录已撤销或已忽略，不能再改路径", nil)
 		return
 	}
 	cfg := store.LoadConfig()
 	org, _ := cfg["organize"].(core.Obj)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	if root == "" || !store.ValidMusicDir(root) {
-		WriteErr(w, 400, "目标音乐库目录未设置，无法改路径")
+		WriteErrC(w, 400, "intake_target_root_unset", "目标音乐库目录未设置，无法改路径", nil)
 		return
 	}
 
 	dst = filepath.Clean(dst)
 	if !pathWithin(root, dst) {
-		WriteErr(w, 400, "新路径必须落在「目标音乐库」目录里")
+		WriteErrC(w, 400, "intake_path_outside_root", "新路径必须落在「目标音乐库」目录里", nil)
 		return
 	}
 	if strings.EqualFold(dst, filepath.Clean(e.Dst)) {
-		WriteErr(w, 400, "新路径和当前位置相同")
+		WriteErrC(w, 400, "intake_path_unchanged", "新路径和当前位置相同", nil)
 		return
 	}
 	ext := strings.ToLower(filepath.Ext(dst))
 	if !store.IsAudioExt(ext) {
-		WriteErr(w, 400, "新路径必须是支持的音频格式")
+		WriteErrC(w, 400, "intake_path_not_audio", "新路径必须是支持的音频格式", nil)
 		return
 	}
 	if !strings.EqualFold(ext, filepath.Ext(e.Dst)) {
-		WriteErr(w, 400, "扩展名必须和原文件一致")
+		WriteErrC(w, 400, "intake_ext_mismatch", "扩展名必须和原文件一致", nil)
 		return
 	}
 	if _, serr := os.Stat(dst); serr == nil {
-		WriteErr(w, 409, "新位置已经有同名文件，这里绝不覆盖；换个目录名再试")
+		WriteErrC(w, 409, "intake_target_exists", "新位置已经有同名文件，这里绝不覆盖；换个目录名再试", nil)
 		return
 	} else if !errors.Is(serr, os.ErrNotExist) {
 		WriteErrC(w, 500, "target_check_failed", "无法确认新位置是否为空："+serr.Error(), causeDetail(serr))
 		return
 	}
 	if fi, serr := os.Stat(e.Dst); serr != nil || fi.IsDir() {
-		WriteErr(w, 409, "库里已经找不到这个文件（可能被手动挪走或删掉），先扫描一次再回来改路径")
+		WriteErrC(w, 409, "intake_source_file_missing", "库里已经找不到这个文件（可能被手动挪走或删掉），先扫描一次再回来改路径", nil)
 		return
 	}
 
@@ -1066,7 +1066,7 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	if !hit {
 		// 移动前后记录可能被并发撤销/忽略，Repathed 会返回未命中。
 		// 文件确实已经搬走，但账本状态已经变化，不能回「成功」让前端以为旧路径还可用。
-		WriteErr(w, 409, "文件已移动到新路径，但账本状态已变化（可能被并发撤销或忽略）；请刷新列表核对")
+		WriteErrC(w, 409, "intake_ledger_changed", "文件已移动到新路径，但账本状态已变化（可能被并发撤销或忽略）；请刷新列表核对", nil)
 		return
 	}
 	WriteJSON(w, 200, core.Obj{
