@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	mltag "github.com/hanxi/tag"
@@ -204,7 +206,13 @@ func Write(path string, opts WriteOptions) error {
 	for _, field := range opts.ClearFields {
 		libField, ok := clearFieldMap[field]
 		if !ok {
-			return fmt.Errorf("未知的清空字段：%q", field)
+			return &Error{
+				Kind:    KindUnsupportedField,
+				Op:      "write",
+				Format:  strings.ToLower(filepath.Ext(path)),
+				Field:   string(field),
+				Message: fmt.Sprintf("未知的清空字段：%q", field),
+			}
 		}
 		lib.ClearFields = append(lib.ClearFields, libField)
 	}

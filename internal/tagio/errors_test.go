@@ -26,3 +26,14 @@ func TestKindOfPlainErrorIsEmpty(t *testing.T) {
 		t.Fatalf("普通错误不应被误分类：%q", got)
 	}
 }
+
+func TestWriteUnknownClearFieldIsTyped(t *testing.T) {
+	err := Write("x.mp3", WriteOptions{ClearFields: []ClearField{"bogus"}})
+	if KindOf(err) != KindUnsupportedField {
+		t.Fatalf("未知清空字段应返回 unsupported_field，实际 %v（kind=%q）", err, KindOf(err))
+	}
+	e := AsError(err)
+	if e == nil || e.Field != "bogus" || e.Format != ".mp3" {
+		t.Fatalf("错误上下文不符：%+v", e)
+	}
+}
