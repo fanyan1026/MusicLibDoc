@@ -24,7 +24,7 @@ func handleRegionCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	job := jobs.StartRegionCheck()
 	if job == nil {
-		WriteErr(w, 409, "识别任务已在运行，等它跑完再点")
+		WriteErrC(w, 409, "region_check_busy", "识别任务已在运行，等它跑完再点", nil)
 		return
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot()})
@@ -155,11 +155,11 @@ func handleRegionManual(w http.ResponseWriter, r *http.Request) {
 	artist := strings.TrimSpace(core.Str(body["artist"]))
 	cat := strings.TrimSpace(core.Str(body["category"]))
 	if artist == "" || len([]rune(artist)) > 80 || strings.ContainsAny(artist, `/\`) {
-		WriteErr(w, 400, "艺人名不合法")
+		WriteErrC(w, 400, "region_artist_invalid", "艺人名不合法", nil)
 		return
 	}
 	if len([]rune(cat)) > 40 || strings.ContainsAny(cat, `/\`) {
-		WriteErr(w, 400, "类别名不能带斜杠，也不要超过 40 字")
+		WriteErrC(w, 400, "region_category_invalid", "类别名不能带斜杠，也不要超过 40 字", core.Obj{"max": 40})
 		return
 	}
 	key := organize.NormArtistKey(artist)
@@ -208,7 +208,7 @@ func handleRegionForget(w http.ResponseWriter, r *http.Request) {
 	}
 	key := organize.NormArtistKey(core.Str(body["artist"]))
 	if key == "" {
-		WriteErr(w, 400, "缺少艺人名")
+		WriteErrC(w, 400, "region_artist_missing", "缺少艺人名", nil)
 		return
 	}
 	cache := organize.LoadRegionCache()

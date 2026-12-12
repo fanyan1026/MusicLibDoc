@@ -725,7 +725,7 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, rec core.Obj, path strin
 	if ext == ".dsf" || ext == ".dff" {
 		cached := playCacheMp3From(path, playPath)
 		if cached == "" {
-			WriteErr(w, 415, "DSD 试听需要服务器上的 ffmpeg（且包含 DSD 解码器）；请先在飞牛应用中心安装/修复 ffmpeg，或把该曲目转成 FLAC 后再试听")
+			WriteErrC(w, 415, "play_dsd_ffmpeg_missing", "DSD 试听需要服务器上的 ffmpeg（且包含 DSD 解码器）；请先在飞牛应用中心安装/修复 ffmpeg，或把该曲目转成 FLAC 后再试听", nil)
 			return
 		}
 		playPath, ctype = cached, "audio/mpeg"
@@ -735,7 +735,7 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, rec core.Obj, path strin
 		if cached := playCacheMp3From(path, playPath); cached != "" {
 			playPath, ctype = cached, "audio/mpeg"
 		} else {
-			WriteErr(w, 415, "WMA 试听需要服务器上的 ffmpeg（用于转码）；请先在飞牛应用中心安装/修复 ffmpeg，或把该曲目转成 FLAC/MP3 后再试听")
+			WriteErrC(w, 415, "play_wma_ffmpeg_missing", "WMA 试听需要服务器上的 ffmpeg（用于转码）；请先在飞牛应用中心安装/修复 ffmpeg，或把该曲目转成 FLAC/MP3 后再试听", nil)
 			return
 		}
 	} else if NeedsTranscode(probeStream(playPath)) {
@@ -745,7 +745,7 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, rec core.Obj, path strin
 		if cached := playCacheMp3From(path, playPath); cached != "" {
 			playPath, ctype = cached, "audio/mpeg"
 		} else {
-			WriteErr(w, 415, "该曲目需要 ffmpeg 转码成 MP3 才能试听（ALAC 或超出浏览器支持的规格），但服务器转码失败或未安装 ffmpeg；请安装/修复 ffmpeg，或把该曲目转成普通 FLAC/MP3 后再试听")
+			WriteErrC(w, 415, "play_transcode_failed", "该曲目需要 ffmpeg 转码成 MP3 才能试听（ALAC 或超出浏览器支持的规格），但服务器转码失败或未安装 ffmpeg；请安装/修复 ffmpeg，或把该曲目转成普通 FLAC/MP3 后再试听", nil)
 			return
 		}
 	} else if ext == ".m4a" || ext == ".m4b" || ext == ".mp4" || ext == ".aac" {
@@ -775,7 +775,7 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, rec core.Obj, path strin
 		if err != nil && os.IsPermission(err) {
 			WriteErrC(w, http.StatusForbidden, "audio_stat_denied", "应用账号无权读取该音频文件状态（permission denied）："+filepath.Base(playPath), core.Obj{"name": filepath.Base(playPath)})
 		} else {
-			WriteErr(w, http.StatusNotFound, "音频文件不存在")
+			WriteErrC(w, http.StatusNotFound, "audio_not_found", "音频文件不存在："+filepath.Base(playPath), core.Obj{"name": filepath.Base(playPath)})
 		}
 		return
 	}

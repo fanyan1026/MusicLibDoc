@@ -118,12 +118,9 @@ func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v inte
 // cachePrivateNoCache 只允许浏览器（单用户）缓存，且每次使用前必须回源验证。
 const cachePrivateNoCache = "private, no-cache"
 
-func WriteErr(w http.ResponseWriter, code int, msg string) {
-	WriteJSON(w, code, core.Obj{"ok": false, "error": msg, "message": msg})
-}
-
 // WriteErrC 在保留中文 error/message 兼容字段的同时给出稳定 code 和参数，
 // 前端据此做本地化；老客户端仍可直接显示中文兜底。
+// 所有错误响应都必须带 code；不再提供只写中文的 WriteErr，避免新代码绕过本地化。
 func WriteErrC(w http.ResponseWriter, status int, code, msg string, params core.Obj) {
 	v := core.Obj{"ok": false, "error": msg, "message": msg, "code": code}
 	if len(params) > 0 {
