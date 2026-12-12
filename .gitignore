@@ -36,6 +36,9 @@ venv/
 
 # WorkBuddy 项目本地数据（不属于发布源码）
 /.workbuddy/
+
+# 本地 Skill / AI 配置（只在本机使用，不入库）
+/.trae/
 *.exe
 *.test
 *.out
