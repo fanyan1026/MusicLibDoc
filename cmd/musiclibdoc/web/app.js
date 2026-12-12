@@ -652,6 +652,257 @@ const I18N_TEXT = {
       "Tracks are taken by real folder path (including subfolders), unaffected by album grouping. After selecting tracks, use Quick tag edit at the top right to change only the selected ones.",
     "没有匹配的歌名 / 演唱者": "No matching titles / artists",
     "这个目录下没有曲目": "No tracks in this folder",
+    "{n} 张专辑": "{n} albums",
+    "{n} 首曲目": "{n} tracks",
+    "已选 {items}": "Selected {items}",
+    "匹配 {n} 张专辑": "Match {n} albums",
+    "整专辑匹配歌词": "Match whole albums",
+    "标记已处理": "Mark done",
+    "标记纯音乐": "Mark instrumental",
+    "标记不是双语": "Mark not bilingual",
+    "取消标记": "Clear mark",
+    "标记": "Mark",
+    "先勾选曲目": "Select tracks first",
+    "{action}完成": "{action} done",
+    "{action}失败：{error}": "{action} failed: {error}",
+    "先勾选专辑": "Select albums first",
+    "选中的专辑没有曲目": "The selected albums have no tracks",
+    "搜索歌曲 / 演唱者": "Search titles / artists",
+    "在当前视图搜索专辑 / 歌手": "Search albums / artists in the current view",
+    "全部专辑": "All albums",
+    "未匹配": "Unmatched",
+    "已匹配": "Matched",
+    "目录模式 · 从左侧选文件夹，可整夹修改标签":
+      "Folder mode · choose a folder on the left to tag the whole folder",
+    "张": "albums",
+    "只统计 {name} 的专辑与曲目；点上面一行可回到全库":
+      "Counts only albums and tracks of {name}; click the row above to return to the full library",
+    "范围 · {name}": "Scope · {name}",
+    "{n} 张": "{n} albums",
+    "列表加载失败：{error}": "Failed to load list: {error}",
+    "打开专辑详情": "Open album details",
+    "查看专辑": "View album",
+    "只建立平台专辑映射，不下载歌词": "Only map the platform album; no lyrics are downloaded",
+    "匹配专辑": "Match album",
+    "先选平台专辑（元数据），再进入歌词预览；确认后才写盘":
+      "Choose the platform album (metadata) first, then preview lyrics; nothing is written until you confirm",
+    "下载歌词": "Download lyrics",
+    "写专辑/演唱者标签并嵌入封面；不改歌词":
+      "Writes album/artist tags and embeds the cover; lyrics are untouched",
+    "刮削标签": "Scrape tags",
+    "按整张专辑生成补缺与差异预览，确认后才写盘":
+      "Builds a fill/diff preview for the whole album; nothing is written until you confirm",
+    "核对": "Verify",
+    "只读核对，不改歌词": "Read-only verification; lyrics are untouched",
+    "补歌词（{n} 首：缺歌词/无时间轴）": "Fill lyrics ({n} tracks: missing lyrics / no timestamps)",
+    "已有下载任务在进行；这批缺歌词/无时间轴曲目请用「下载歌词」按钮补":
+      "Another download job is running; use Download lyrics for these missing-lyrics/no-timestamp tracks",
+    "自动补歌词失败：{error}": "Auto lyric fill failed: {error}",
+    "所选曲目没有可修复的问题": "The selected tracks have no fixable issues",
+    "所选曲目没有可修复的警告问题": "The selected tracks have no fixable warnings",
+    "核对歌词": "Verify lyrics",
+    "歌词完整，只读核对": "Lyrics complete; read-only check",
+    "匹配这张": "Match this album",
+    "先选平台专辑（元数据），再进入歌词预览": "Choose the platform album (metadata), then preview lyrics",
+    "只建立平台身份": "Only establish platform identity",
+    "预览补缺 {n} 首": "Preview filling {n} tracks",
+    "缺 {n} 首": "{n} missing",
+    "修复 {n} 首": "Fix {n} tracks",
+    "本地问题 {n} 处": "{n} local issues",
+    "{n} 处本地问题": "{n} local issues",
+    "预览对比": "Preview diff",
+    "平台曲目数与本地不同": "Platform track count differs from local",
+    "按整张专辑预览，已有且差异不大的歌词保留":
+      "Preview the whole album; existing lyrics with small differences are kept",
+    "未命名专辑": "Untitled album",
+    "下载所选专辑歌词": "Download lyrics for selected albums",
+    "重新整理所选专辑": "Re-organize selected albums",
+    "整理所选专辑": "Organize selected albums",
+    "逐张进入歌词预览；未匹配先选平台专辑，确认后才写盘":
+      "Opens lyrics preview album by album; unmatched albums pick a platform album first, and nothing is written until confirmed",
+    "先看计划，再逐张处理；这里不会一次写盘":
+      "Review the plan, then process album by album; nothing is written all at once here",
+    "共 {n} 张。点每张专辑的按钮进入对应的预览或修复；写盘仍然要再确认。":
+      "{n} albums. Use each album's button to open its preview or fix; writes still require confirmation.",
+    "只读访客：可以浏览、搜索、试听和查看歌词；整理/修复/写入操作仅管理员可用":
+      "Read-only guest: browse, search, audition and view lyrics; organizing/fixing/writing is admin only",
+    "快速修改标签{state}": "Quick tag edit{state}",
+    "（选中 {n} 首）": " ({n} selected)",
+    "（先勾选曲目）": " (select tracks first)",
+    "只对右侧勾选的曲目写专辑名 / 专辑艺人 / 演唱者标签，可选统一替换专辑封面；不走专辑匹配分组":
+      "Writes album title / album artist / artist tags only to tracks checked on the right, optionally replacing the album cover; does not use album grouping",
+    "全选（{n} 首）": "Select all ({n} tracks)",
+    "取消全选": "Deselect all",
+    "严重": "Serious",
+    "（{n} 首）": " ({n} tracks)",
+    "修复所选（仅严重）": "Fix selected (serious only)",
+    "本地可修的严重问题（编码乱码等）就地修；缺歌词/无时间轴自动联网补歌词（自动匹配专辑，不弹确认）":
+      "Fixes serious local issues (garbled encoding etc.) in place; missing lyrics/no timestamps are fetched online with automatic album matching and no confirmation prompt",
+    "修复所选（仅警告）": "Fix selected (warnings only)",
+    "只修复警告类问题（双语未整理、抬头缺失、标签不符等），不碰严重类":
+      "Fixes warnings only (unorganized bilingual lyrics, missing headers, tag mismatch etc.), never serious issues",
+    "跳过并锁定": "Skip and lock",
+    "歌词保持不变，之后不再反复处理这些曲目":
+      "Lyrics stay unchanged and these tracks will not be reprocessed",
+    "核对所选": "Verify selected",
+    "只读核对：把本地歌词和平台歌词比一遍，不改文件":
+      "Read-only check: compares local and platform lyrics without changing files",
+    "用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词":
+      "Writes album/artist from platform metadata and embeds the cover; lyrics are untouched",
+    "全选{tab}{n}": "Select all {tab}{n}",
+    "当前类目没有可用动作": "No actions available for this category",
+    "匹配所选": "Match selected",
+    "只建立平台专辑映射，不下载歌词；失败保持未匹配":
+      "Only maps platform albums, no lyric download; failures stay unmatched",
+    "直接启动后台任务：先匹配平台专辑（元数据），再按整张专辑补歌词/补时间轴":
+      "Starts a background job: map platform albums (metadata) first, then fill lyrics/timestamps per album",
+    "全选未匹配": "Select all unmatched",
+    "（{n} 张）": " ({n} albums)",
+    "直接启动后台任务：按整张专辑补缺/补时间轴；已有且差异不大的歌词保留":
+      "Starts a background job: fill gaps/timestamps per album; existing lyrics with small differences are kept",
+    "全选已匹配": "Select all matched",
+    "直接启动后台任务：未匹配先匹配平台专辑（元数据），已匹配按整张专辑补缺/补时间轴":
+      "Starts a background job: unmatched albums are matched first (metadata), matched albums fill gaps/timestamps",
+    "整理所选": "Organize selected",
+    "直接启动完整自动整理，不再逐张弹计划窗":
+      "Starts full auto-organize without per-album plan dialogs",
+    "全选专辑": "Select all albums",
+    "用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词":
+      "Writes album/artist tags from platform metadata and embeds the cover; lyrics are untouched",
+    "缺歌词 {n}": "Missing lyrics {n}",
+    "乱码 {n}": "Garbled {n}",
+    "无轴 {n}": "No timestamps {n}",
+    "轴异常 {n}": "Timeline issues {n}",
+    "标签 {n}": "Tags {n}",
+    "已核对 {done}/{total}": "Verified {done}/{total}",
+    " · 疑似 {n}": " · {n} suspect",
+    "歌词完好": "Lyrics intact",
+    "文件夹名：{name}": "Folder name: {name}",
+    "手动选定的版本": "Manually chosen version",
+    "已选版本": "Version chosen",
+    "平台曲目数与本地不同（缺或多）": "Platform track count differs from local (missing or extra)",
+    "版本差异 {local}/{platform}": "Version diff {local}/{platform}",
+    "平台自动匹配": "Auto-matched from platform",
+    "有候选但还不放心：点「确认匹配」采用建议版本，或点「手动选版本」换一个":
+      "Candidates found but unsure: click Confirm match to use the suggestion, or Choose version to pick another",
+    "有候选但不放心，点「手动选版本」确认":
+      "Candidates found but unsure; click Choose version to confirm",
+    "：{name}": ": {name}",
+    "采用建议版本「{name}」，只建立映射，不下载歌词":
+      "Use suggested version “{name}”; only maps, no lyric download",
+    "确认匹配": "Confirm match",
+    "已有平台映射": "Platform mapping exists",
+    "平台没有找到这张专辑，展示文件夹名":
+      "Platform did not find this album; showing the folder name",
+    "专辑内艺人各不相同，统一归到「群星」":
+      "Artists differ within the album; grouped as Various Artists",
+    "群星": "Various Artists",
+    "共 {total} {unit}": "{total} {unit}",
+    "上一页": "Previous",
+    "下一页": "Next",
+    "第 {page}/{pages} 页 · 共 {total} {unit}": "Page {page}/{pages} · {total} {unit}",
+    "没有匹配的专辑": "No matching albums",
+    "该艺术家没有符合条件的专辑": "This artist has no matching albums",
+    "没有符合条件的专辑，先扫描或换个筛选": "No albums match; scan first or change the filter",
+    " · {n} 碟": " · {n} discs",
+    "收起设置": "Hide settings",
+    "更多设置": "More settings",
+    "重命名歌词": "Rename lyrics",
+    "改用同名歌词": "Use same-name lyrics",
+    "重命名音频": "Rename audio",
+    "补齐抬头": "Fill header",
+    "修复标签": "Fix tags",
+    "整理双语": "Merge bilingual",
+    "修复编码": "Fix encoding",
+    "修复时间轴": "Repair timeline",
+    "配对歌词": "Pair lyrics",
+    "转简体": "To simplified Chinese",
+    "转繁体": "To traditional Chinese",
+    "整理重复行": "Merge duplicate lines",
+    "修复此问题": "Fix this issue",
+    "智能匹配": "Smart match",
+    "这首歌没有歌词，先检索候选": "This track has no lyrics; search candidates first",
+    "当前歌词疑似错配，重新检索候选": "Current lyrics look mismatched; search candidates again",
+    "只按这首歌当前的问题做本地修复": "Fix only this track's current issues locally",
+    "查看本地歌词与平台差异": "Compare local lyrics with the platform version",
+    "试听核对": "Audition & verify",
+    "边听边核对歌词时间轴": "Listen and verify lyric timing",
+    "预览": "Preview",
+    "查看当前 .lrc 内容": "View current .lrc content",
+    "多源检索并评估歌词": "Search multiple sources and evaluate lyrics",
+    "按当前问题做本地修复": "Fix current issues locally",
+    "写入内嵌": "Write inline",
+    "把同名 .lrc 写入音频内嵌歌词，会先备份并确认": "Writes the same-name .lrc into embedded lyrics; backs up and confirms first",
+    "导出 lrc": "Export lrc",
+    "把音频内嵌歌词导出成同名 .lrc": "Exports embedded lyrics to a same-name .lrc",
+    "编辑": "Edit",
+    "编辑当前 .lrc 并保存": "Edit and save the current .lrc",
+    "取消纯音乐": "Unmark instrumental",
+    "标纯音乐": "Mark instrumental",
+    "取消纯音乐标记": "Clear the instrumental mark",
+    "纯音乐：写占位歌词；若已有错配歌词会先备份再替换为占位，不再按缺歌词处理":
+      "Instrumental: writes placeholder lyrics; mismatched existing lyrics are backed up and replaced, and the track is no longer treated as missing lyrics",
+    "取消已处理": "Unmark done",
+    "标已处理": "Mark done",
+    "歌词文件不变就不再处理这首歌": "Keeps the lyric file and stops reprocessing this track",
+    "取消非双语": "Unmark not-bilingual",
+    "不是双语": "Not bilingual",
+    "这首的中英同行不是译文，标记后不再报双语未整理":
+      "The Chinese/English lines here are not a translation; after marking, it is no longer reported as unmerged bilingual",
+    "打开这首歌所属的专辑": "Open the album containing this track",
+    "按音频元数据的「音轨号 - 歌名 - 歌手」重命名；文件名已一致时跳过":
+      "Renames as “track number - title - artist” from audio metadata; skipped when already matching",
+    "编辑标签": "Edit tags",
+    "只改这一首的标题/演唱者/专辑/专辑艺人/轨号；写入前备份，不动其他曲目":
+      "Changes only this track's title/artist/album/album artist/track number; backs up before writing and leaves other tracks alone",
+    "艺人 {name}": "Artist {name}",
+    "与平台一致": "Matches platform",
+    "本地更优": "Local better",
+    "平台更优": "Platform better",
+    "正文不符": "Text mismatch",
+    "时间轴达标": "Timing OK",
+    "时间轴偏短": "Timing too short",
+    "已比对：{verdict}": "Compared: {verdict}",
+    "纯音乐": "Instrumental",
+    "人工标记：这首不按双语处理": "Manual mark: not treated as bilingual",
+    "非双语": "Not bilingual",
+    " 错配": " mismatch",
+    " 疑似": " suspected",
+    "已核对{state} {pct}%": "Verified{state} {pct}%",
+    "提醒 · ": "Note · ",
+    "无问题": "No issues",
+    "CD{disc} · {track}　": "CD{disc} · {track} ",
+    "下载歌词（补缺 {n} 首）": "Download lyrics (fill {n} tracks)",
+    "按整张专辑生成补缺与差异预览；已有且差异不大的歌词默认保留，确认后才写盘":
+      "Builds a fill/diff preview for the whole album; existing lyrics with small differences are kept by default, and nothing is written until confirmed",
+    "手动选版本": "Choose version manually",
+    "从平台候选挑一个版本，只建立映射；要下载再点「下载歌词」":
+      "Picks one platform candidate and only maps it; use Download lyrics to download",
+    "刮削标签与封面": "Scrape tags and cover",
+    "先读取平台结果，逐首确认/修改后再写入；不改歌词":
+      "Reads platform results first, then writes after per-track confirmation/editing; lyrics are untouched",
+    "整张改标签": "Edit album tags",
+    "把这张专辑的所有曲目一起改专辑名、专辑艺人、演唱者与封面；标题和轨号不动":
+      "Changes album title, album artist, artist and cover for all tracks; titles and track numbers are untouched",
+    "修复本专辑（{n} 首）": "Fix this album ({n} tracks)",
+    "只做本地确定性修复": "Only deterministic local fixes",
+    "强制重新下载": "Force re-download",
+    "覆盖整张专辑的非锁定歌词；先在预览里确认":
+      "Overwrites non-locked lyrics for the whole album; confirm in the preview first",
+    "取消匹配": "Unmatch",
+    "清除平台匹配，恢复为未匹配；不动音频标签和歌词":
+      "Clears the platform match and returns to unmatched; audio tags and lyrics are untouched",
+    " · {n} 碟（已合并不拆分）": " · {n} discs (merged, not split)",
+    "{n} 首缺歌词 · {issues} 处问题": "{n} missing lyrics · {issues} issues",
+    "提醒：本地 {local} 首，平台专辑 {platform} 首；多出的 {extra} 首没有平台槽位，不会按歌名换源。":
+      "Note: {local} local tracks vs {platform} platform tracks; the extra {extra} have no platform slot and will not be re-sourced by title.",
+    "专辑名来源：{source}": "Album title source: {source}",
+    "｜文件夹名：{name}": " | Folder name: {name}",
+    "← 返回专辑": "← Back to albums",
+    "正在读取曲目…": "Loading tracks…",
+    "这张专辑没有目录路径，无法整张改标签":
+      "This album has no folder path; album-wide tag editing is unavailable",
+    "确定": "OK",
   },
 };
 
@@ -2058,11 +2309,11 @@ function bindTree() {
 function updateSelInfo() {
   const n = S.selAlbums.size, m = S.selTracks.size;
   const parts = [];
-  if (n) parts.push(`${n} 张专辑`);
-  if (m) parts.push(`${m} 首曲目`);
-  $("#selInfo").textContent = parts.length ? "已选 " + parts.join(" / ") : "未选择";
+  if (n) parts.push(tr("{n} 张专辑", { n }));
+  if (m) parts.push(tr("{n} 首曲目", { n: m }));
+  $("#selInfo").textContent = parts.length ? tr("已选 {items}", { items: parts.join(" / ") }) : tr("未选择");
   const dl = $("#btnAlbumDownload"), fx = $("#btnAlbumFix");
-  if (dl) dl.textContent = n ? `匹配 ${n} 张专辑` : "整专辑匹配歌词";
+  if (dl) dl.textContent = n ? tr("匹配 {n} 张专辑", { n }) : tr("整专辑匹配歌词");
 }
 
 /* 标记接口会立刻返回最新记录；先就地更新，避免 /api/library 缓存慢一拍导致“点了没反应” */
@@ -2076,30 +2327,30 @@ function patchLocalTrack(view) {
 }
 
 async function flagTracks(ids, flag, value) {
-  const label = { perfect: "标记已处理", instrumental: "标记纯音乐", notbilingual: "标记不是双语", clear: "取消标记" }[flag] || "标记";
-  if (!ids.length) return toast("先勾选曲目", "err");
+  const label = { perfect: tr("标记已处理"), instrumental: tr("标记纯音乐"), notbilingual: tr("标记不是双语"), clear: tr("取消标记") }[flag] || tr("标记");
+  if (!ids.length) return toast(tr("先勾选曲目"), "err");
   try {
     // 批量标记必须跟单曲标记一样尊重「仅预检不写入」：后端 dry_run 缺省是实写，
     // 漏传时勾了预检也会真的写标记和占位歌词。
     const r = await api("/api/track/flag-batch", {
       method: "POST", body: JSON.stringify(withDryRun({ ids, flag, value }))
     });
-    toast(r.message || (label + "完成"), r.skipped && r.skipped.length ? "err" : "ok");
+    toast(r.message || tr("{action}完成", { action: label }), r.skipped && r.skipped.length ? "err" : "ok");
     S.selTracks.clear();
     (r.tracks || []).forEach(patchLocalTrack);
     renderMain();
     refreshData();
-  } catch (e) { toast(label + "失败：" + e.message, "err"); }
+  } catch (e) { toast(tr("{action}失败：{error}", { action: label, error: e.message }), "err"); }
 }
 
 async function markAlbums(ids, flag, value) {
-  if (!ids.length) return toast("先勾选专辑", "err");
+  if (!ids.length) return toast(tr("先勾选专辑"), "err");
   const tids = [];
   for (const al of (S.lib.albums || []).filter(a => ids.includes(a.id))) {
     await ensureAlbumTracks(al.id);
     (al.tracks || []).forEach(t => tids.push(t.id));
   }
-  if (!tids.length) return toast("选中的专辑没有曲目", "err");
+  if (!tids.length) return toast(tr("选中的专辑没有曲目"), "err");
   await flagTracks(tids, flag, value);
 }
 
@@ -2120,10 +2371,10 @@ function renderMain() {
   const gs = $("#gridSearch");
   if (showSearch && gs) {
     if (S.sideTab === "dir") {
-      gs.placeholder = "搜索歌曲 / 演唱者";
+      gs.placeholder = tr("搜索歌曲 / 演唱者");
       if (gs.value !== S.dirSearch) gs.value = S.dirSearch;
     } else {
-      gs.placeholder = "在当前视图搜索专辑 / 歌手";
+      gs.placeholder = tr("在当前视图搜索专辑 / 歌手");
       if (gs.value !== S.search) gs.value = S.search;
     }
   }
@@ -2146,8 +2397,8 @@ function renderMain() {
 
 /* 类目菜单：八个主类目，动作栏只显示当前类目的按钮 */
 const MENU_TABS = [
-  ["all", "全部专辑"], ["none", "未匹配"], ["review", "待确认"], ["matched", "已匹配"],
-  ["missing", "缺少歌词"], ["bad", "严重问题"], ["warn", "警告提醒"], ["ok", "正常"]
+  ["all", tr("全部专辑")], ["none", tr("未匹配")], ["review", tr("待确认")], ["matched", tr("已匹配")],
+  ["missing", tr("缺少歌词")], ["bad", tr("严重问题")], ["warn", tr("警告提醒")], ["ok", tr("正常")]
 ];
 
 function categoryCounts(scopeId = S.artistFilter) {
@@ -2192,7 +2443,7 @@ function renderMenu() {
   // 目录模式是独立模式：顶部不显示专辑类目 chips（那些会切到专辑模式），
   // 只留目录专属动作栏，避免两个模式的入口混在一起。
   if (S.sideTab === "dir") {
-    $("#filterChips").innerHTML = '<div class="menu-row"><span class="menu-empty">目录模式 · 从左侧选文件夹，可整夹修改标签</span></div>';
+    $("#filterChips").innerHTML = `<div class="menu-row"><span class="menu-empty">${tr("目录模式 · 从左侧选文件夹，可整夹修改标签")}</span></div>`;
     renderToolActions();
     updateSelInfo();
     return;
@@ -2209,16 +2460,16 @@ function renderMenu() {
   const tabHtml = ([k, label]) => {
     const albumTab = k === "all" || k === "none" || k === "review" || k === "matched";
     const active = !S.artistFilter && cur === k;
-    return `<button class="menu-tab ${active ? "active" : ""}" data-filter="${k}">${esc(label)}<span class="tab-n">${counts[k] || 0} ${albumTab ? "张" : "首"}</span></button>`;
+    return `<button class="menu-tab ${active ? "active" : ""}" data-filter="${k}">${esc(label)}<span class="tab-n">${counts[k] || 0} ${albumTab ? tr("张") : tr("首")}</span></button>`;
   };
-  const scopeTab = scopeArtist ? `<button class="menu-tab scope-tab ${S.artistFilter ? "active" : ""}" data-filter="scope" title="只统计 ${esc(scopeArtist.name)} 的专辑与曲目；点上面一行可回到全库">范围 · ${esc(scopeArtist.name)}<span class="tab-n">${scopeCounts.all} 张</span></button>` : "";
+  const scopeTab = scopeArtist ? `<button class="menu-tab scope-tab ${S.artistFilter ? "active" : ""}" data-filter="scope" title="${tr("只统计 {name} 的专辑与曲目；点上面一行可回到全库", { name: esc(scopeArtist.name) })}">${tr("范围 · {name}", { name: esc(scopeArtist.name) })}<span class="tab-n">${tr("{n} 张", { n: scopeCounts.all })}</span></button>` : "";
   // 「最近入库」不是专辑口径，是自动入库的待确认队列；放在主类目行末尾当入口，
   // 点进去是左侧列表 + 右侧内容的独立工作台。
   // 「最近入库」不是专辑口径，不挤进这一排类目；它的入口在左侧「乐库」组、
   // 「目录」旁边，点进去是左侧列表 + 右侧内容的工作台。
   $("#filterChips").innerHTML = `<div class="menu-row">${MENU_TABS.map(tabHtml).join("")}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
   const intakeN = $("#sideIntakeN");
-  if (intakeN) intakeN.textContent = `${S.intakeCount || 0} 首`;
+  if (intakeN) intakeN.textContent = tr("{n} 首", { n: S.intakeCount || 0 });
   $$("#filterChips .menu-tab[data-filter]").forEach(b => b.addEventListener("click", () => {
     const k = b.getAttribute("data-filter");
     S.search = "";
@@ -2239,7 +2490,7 @@ function renderMenu() {
         renderMain();
         window.scrollTo({ top: 0, behavior: "smooth" });
       } catch (e) {
-        toast("列表加载失败：" + e.message, "err");
+        toast(tr("列表加载失败：{error}", { error: e.message }), "err");
       }
       return;
     }
@@ -2265,7 +2516,7 @@ function renderMenu() {
       renderMain();
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
-      toast("列表加载失败：" + e.message, "err");
+      toast(tr("列表加载失败：{error}", { error: e.message }), "err");
     }
   }));
   renderToolActions();
@@ -2300,17 +2551,17 @@ function albumUiState(al) {
 }
 
 function albumCardActions(al) {
-  const view = `<button data-act="view" data-album="${al.id}" title="打开专辑详情">查看专辑</button>`;
+  const view = `<button data-act="view" data-album="${al.id}" title="${tr("打开专辑详情")}">${tr("查看专辑")}</button>`;
   if (!albumIsMatched(al)) {
     return view
-      + `<button data-act="match" data-album="${al.id}" class="primary" title="只建立平台专辑映射，不下载歌词">匹配专辑</button>`
-      + `<button data-act="dl" data-album="${al.id}" title="先选平台专辑（元数据），再进入歌词预览；确认后才写盘">下载歌词</button>`
-      + `<button data-act="tag" data-album="${al.id}" title="写专辑/演唱者标签并嵌入封面；不改歌词">刮削标签</button>`;
+      + `<button data-act="match" data-album="${al.id}" class="primary" title="${tr("只建立平台专辑映射，不下载歌词")}">${tr("匹配专辑")}</button>`
+      + `<button data-act="dl" data-album="${al.id}" title="${tr("先选平台专辑（元数据），再进入歌词预览；确认后才写盘")}">${tr("下载歌词")}</button>`
+      + `<button data-act="tag" data-album="${al.id}" title="${tr("写专辑/演唱者标签并嵌入封面；不改歌词")}">${tr("刮削标签")}</button>`;
   }
   return view
-    + `<button data-act="dl" data-album="${al.id}" class="primary" title="按整张专辑生成补缺与差异预览，确认后才写盘">下载歌词</button>`
-    + `<button data-act="verify" data-album="${al.id}" title="只读核对，不改歌词">核对</button>`
-    + `<button data-act="tag" data-album="${al.id}" title="写专辑/演唱者标签并嵌入封面；不改歌词">刮削标签</button>`;
+    + `<button data-act="dl" data-album="${al.id}" class="primary" title="${tr("按整张专辑生成补缺与差异预览，确认后才写盘")}">${tr("下载歌词")}</button>`
+    + `<button data-act="verify" data-album="${al.id}" title="${tr("只读核对，不改歌词")}">${tr("核对")}</button>`
+    + `<button data-act="tag" data-album="${al.id}" title="${tr("写专辑/演唱者标签并嵌入封面；不改歌词")}">${tr("刮削标签")}</button>`;
 }
 
 function selectedIssueCodes(kind) {
@@ -2360,7 +2611,7 @@ async function autoDownloadForFix(ids) {
     fill_meta: true,
     zh: S.zhMode || "off",
     bi: S.bi || "std",
-    title: `补歌词（${ids.length} 首：缺歌词/无时间轴）`,
+    title: tr("补歌词（{n} 首：缺歌词/无时间轴）", { n: ids.length }),
   });
   try {
     const job = await api("/api/auto", { method: "POST", body: JSON.stringify(body) });
@@ -2369,9 +2620,9 @@ async function autoDownloadForFix(ids) {
   } catch (e) {
     // 已有下载任务在跑时后端返回 409：不算失败，提示用户稍后手动补。
     if (/已有.*任务|正在/.test(e.message || "")) {
-      toast("已有下载任务在进行；这批缺歌词/无时间轴曲目请用「下载歌词」按钮补", "err");
+      toast(tr("已有下载任务在进行；这批缺歌词/无时间轴曲目请用「下载歌词」按钮补"), "err");
     } else {
-      toast("自动补歌词失败：" + (e.message || ""), "err");
+      toast(tr("自动补歌词失败：{error}", { error: (e.message || "") }), "err");
     }
     return false;
   }
@@ -2381,7 +2632,7 @@ async function batchFixSelected(kind) {
   const codes = selectedIssueCodes(kind);
   const dlIds = kind === "high" ? selectedDownloadTrackIds() : []; // 缺歌词/无时间轴都是 high
   if (!codes.length && !dlIds.length) {
-    return toast(kind === "high" ? "所选曲目没有可修复的问题" : "所选曲目没有可修复的警告问题", "err");
+    return toast(kind === "high" ? tr("所选曲目没有可修复的问题") : tr("所选曲目没有可修复的警告问题"), "err");
   }
   if (codes.length) {
     // 同一首既本地可修又需下载（如编码乱码+无时间轴）时排除出本地修复：
@@ -2397,7 +2648,7 @@ async function batchFixSelected(kind) {
 function openAlbumPlan(ids, overwrite, mode) {
   const wantDownload = mode === "download";
   const list = ids.map(albumById).filter(Boolean);
-  if (!list.length) return toast("先勾选专辑", "err");
+  if (!list.length) return toast(tr("先勾选专辑"), "err");
   if (list.length === 1) {
     const al = list[0];
     if (!albumIsMatched(al)) {
@@ -2409,33 +2660,33 @@ function openAlbumPlan(ids, overwrite, mode) {
   }
   const rows = list.map(al => {
     const ui = albumUiState(al);
-    let act = "verify", label = "核对歌词", hint = "歌词完整，只读核对";
+    let act = "verify", label = tr("核对歌词"), hint = tr("歌词完整，只读核对");
     if (!ui.matched) {
       act = wantDownload ? "download" : "match";
-      label = wantDownload ? "下载歌词" : "匹配这张";
-      hint = wantDownload ? "先选平台专辑（元数据），再进入歌词预览" : "只建立平台身份";
+      label = wantDownload ? tr("下载歌词") : tr("匹配这张");
+      hint = wantDownload ? tr("先选平台专辑（元数据），再进入歌词预览") : tr("只建立平台身份");
     } else if (ui.missing) {
-      act = "preview"; label = wantDownload ? "下载歌词" : `预览补缺 ${ui.missing} 首`; hint = `缺 ${ui.missing} 首`;
+      act = "preview"; label = wantDownload ? tr("下载歌词") : tr("预览补缺 {n} 首", { n: ui.missing }); hint = tr("缺 {n} 首", { n: ui.missing });
     } else if (ui.fixable > 0 || (ui.fixable < 0 && ui.issues > 0)) {
       act = wantDownload ? "preview" : "fix";
-      label = wantDownload ? "下载歌词" : (ui.fixable > 0 ? `修复 ${ui.fixable} 首` : `本地问题 ${ui.issues} 处`);
-      hint = `${ui.issues} 处本地问题`;
+      label = wantDownload ? tr("下载歌词") : (ui.fixable > 0 ? tr("修复 {n} 首", { n: ui.fixable }) : tr("本地问题 {n} 处", { n: ui.issues }));
+      hint = tr("{n} 处本地问题", { n: ui.issues });
     } else if (ui.diff) {
-      act = "preview"; label = wantDownload ? "下载歌词" : "预览对比"; hint = "平台曲目数与本地不同";
+      act = "preview"; label = wantDownload ? tr("下载歌词") : tr("预览对比"); hint = tr("平台曲目数与本地不同");
     } else if (wantDownload) {
-      act = "preview"; label = "下载歌词"; hint = "按整张专辑预览，已有且差异不大的歌词保留";
+      act = "preview"; label = tr("下载歌词"); hint = tr("按整张专辑预览，已有且差异不大的歌词保留");
     }
     return `<div class="job-row" style="align-items:flex-start;gap:12px">
       <div style="flex:1;min-width:0">
-        <div class="jr-title" style="white-space:normal;font-weight:600">${esc(al.name || al.dir_name || "未命名专辑")}</div>
-        <div class="jr-stage" style="white-space:normal;color:var(--muted)">${esc(al.artist || "")} · ${ui.tracks} 首 · ${esc(hint)}</div>
+        <div class="jr-title" style="white-space:normal;font-weight:600">${esc(al.name || al.dir_name || tr("未命名专辑"))}</div>
+        <div class="jr-stage" style="white-space:normal;color:var(--muted)">${esc(al.artist || "")} · ${tr("{n} 首", { n: ui.tracks })} · ${esc(hint)}</div>
       </div>
       <button class="btn small ghost" data-plan-act="${act}" data-plan-id="${al.id}">${label}</button>
     </div>`;
   }).join("");
-  showModal(wantDownload ? "下载所选专辑歌词" : (overwrite ? "重新整理所选专辑" : "整理所选专辑"),
-    wantDownload ? "逐张进入歌词预览；未匹配先选平台专辑，确认后才写盘" : "先看计划，再逐张处理；这里不会一次写盘", `
-    <div class="hint" style="margin-bottom:10px">共 ${list.length} 张。点每张专辑的按钮进入对应的预览或修复；写盘仍然要再确认。</div>
+  showModal(wantDownload ? tr("下载所选专辑歌词") : (overwrite ? tr("重新整理所选专辑") : tr("整理所选专辑")),
+    wantDownload ? tr("逐张进入歌词预览；未匹配先选平台专辑，确认后才写盘") : tr("先看计划，再逐张处理；这里不会一次写盘"), `
+    <div class="hint" style="margin-bottom:10px">${tr("共 {n} 张。点每张专辑的按钮进入对应的预览或修复；写盘仍然要再确认。", { n: list.length })}</div>
     <div class="job-list" style="max-height:52vh;display:flex">${rows}</div>`);
   $$("#modalBody [data-plan-act]").forEach(b => b.addEventListener("click", () => {
     const id = b.getAttribute("data-plan-id");
@@ -2457,7 +2708,7 @@ function renderToolActions() {
   const box = $("#toolActions");
   if (!box) return;
   if (S.viewer) {
-    box.innerHTML = '<span class="menu-empty">只读访客：可以浏览、搜索、试听和查看歌词；整理/修复/写入操作仅管理员可用</span>';
+    box.innerHTML = `<span class="menu-empty">${tr("只读访客：可以浏览、搜索、试听和查看歌词；整理/修复/写入操作仅管理员可用")}</span>`;
     return;
   }
   const body = box.closest(".menu-body");
@@ -2470,9 +2721,9 @@ function renderToolActions() {
     const rows = S.dirFilter ? tracksInDir(S.dirFilter).length : 0;
     // 快速修改标签只认右侧勾选的曲目，不再默认整夹全选。
     const chosen = S.dirFilter ? selectedTracksInDir(S.dirFilter).length : 0;
-    html = menuBtn("dir_edittags", `快速修改标签${chosen ? `（选中 ${chosen} 首）` : "（先勾选曲目）"}`, { primary: true, disabled: !chosen, title: "只对右侧勾选的曲目写专辑名 / 专辑艺人 / 演唱者标签，可选统一替换专辑封面；不走专辑匹配分组" })
-      + menuBtn("sel_all", `全选（${rows} 首）`, { disabled: !rows })
-      + menuBtn("sel_none", "取消全选", { disabled: !rows || !nT });
+    html = menuBtn("dir_edittags", tr("快速修改标签{state}", { state: chosen ? tr("（选中 {n} 首）", { n: chosen }) : tr("（先勾选曲目）") }), { primary: true, disabled: !chosen, title: tr("只对右侧勾选的曲目写专辑名 / 专辑艺人 / 演唱者标签，可选统一替换专辑封面；不走专辑匹配分组") })
+      + menuBtn("sel_all", tr("全选（{n} 首）", { n: rows }), { disabled: !rows })
+      + menuBtn("sel_none", tr("取消全选"), { disabled: !rows || !nT });
     box.innerHTML = html;
     return;
   }
@@ -2480,21 +2731,22 @@ function renderToolActions() {
     const kind = S.statKind;
     const rows = statRows(kind).length;
     const noneT = nT === 0;
-    const tabName = { missing: "缺歌词", bad: "严重", warn: "警告", ok: "正常", info: "提醒" }[kind] || "曲目";
+    const tabName = { missing: tr("缺歌词"), bad: tr("严重"), warn: tr("警告"), ok: tr("正常"), info: tr("提醒") }[kind] || tr("曲目");
+    const sufT = nT ? tr("（{n} 首）", { n: nT }) : "";
     if (kind === "missing") {
-      html = menuBtn("track_download", `下载歌词${nT ? "（" + nT + " 首）" : ""}`, { primary: true, disabled: noneT, title: "按曲目所属专辑分组；未匹配先选平台专辑（元数据），已匹配按整张专辑生成补缺预览" });
+      html = menuBtn("track_download", tr("下载歌词") + sufT, { primary: true, disabled: noneT, title: tr("按曲目所属专辑分组；未匹配先选平台专辑（元数据），已匹配按整张专辑生成补缺预览") });
     } else if (kind === "bad") {
-      html = menuBtn("track_quick_severe", `修复所选（仅严重）${nT ? "（" + nT + " 首）" : ""}`, { primary: true, disabled: noneT, title: "本地可修的严重问题（编码乱码等）就地修；缺歌词/无时间轴自动联网补歌词（自动匹配专辑，不弹确认）" });
+      html = menuBtn("track_quick_severe", tr("修复所选（仅严重）") + sufT, { primary: true, disabled: noneT, title: tr("本地可修的严重问题（编码乱码等）就地修；缺歌词/无时间轴自动联网补歌词（自动匹配专辑，不弹确认）") });
     } else if (kind === "warn") {
-      html = menuBtn("track_quick_warn", `修复所选（仅警告）${nT ? "（" + nT + " 首）" : ""}`, { primary: true, disabled: noneT, title: "只修复警告类问题（双语未整理、抬头缺失、标签不符等），不碰严重类" })
-        + menuBtn("track_mark", `跳过并锁定${nT ? "（" + nT + " 首）" : ""}`, { disabled: noneT, title: "歌词保持不变，之后不再反复处理这些曲目" });
+      html = menuBtn("track_quick_warn", tr("修复所选（仅警告）") + sufT, { primary: true, disabled: noneT, title: tr("只修复警告类问题（双语未整理、抬头缺失、标签不符等），不碰严重类") })
+        + menuBtn("track_mark", tr("跳过并锁定") + sufT, { disabled: noneT, title: tr("歌词保持不变，之后不再反复处理这些曲目") });
     } else if (kind === "ok" || kind === "info") {
-      html = menuBtn("track_verify", `核对所选${nT ? "（" + nT + " 首）" : ""}`, { primary: true, disabled: noneT, title: "只读核对：把本地歌词和平台歌词比一遍，不改文件" });
+      html = menuBtn("track_verify", tr("核对所选") + sufT, { primary: true, disabled: noneT, title: tr("只读核对：把本地歌词和平台歌词比一遍，不改文件") });
     }
-    html += menuBtn("track_tag", `刮削标签${nT ? "（" + nT + " 首）" : ""}`, { disabled: noneT, title: "用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词" })
-      + menuBtn("sel_all", `全选${tabName}${rows ? "（" + rows + " 首）" : ""}`, { disabled: !rows })
-      + menuBtn("sel_none", "取消全选", { disabled: !rows || noneT });
-    box.innerHTML = html || '<span class="menu-empty">当前类目没有可用动作</span>';
+    html += menuBtn("track_tag", tr("刮削标签") + sufT, { disabled: noneT, title: tr("用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词") })
+      + menuBtn("sel_all", tr("全选{tab}{n}", { tab: tabName, n: rows ? tr("（{n} 首）", { n: rows }) : "" }), { disabled: !rows })
+      + menuBtn("sel_none", tr("取消全选"), { disabled: !rows || noneT });
+    box.innerHTML = html || `<span class="menu-empty">${tr("当前类目没有可用动作")}</span>`;
     return;
   }
 
@@ -2508,24 +2760,26 @@ function renderToolActions() {
   const rowCount = viewAlbums().length;
   const noneA = nA === 0;
   const sub = S.filter || "all";
+  const sufA = nA ? tr("（{n} 张）", { n: nA }) : "";
+  const sufRow = rowCount ? tr("（{n} 张）", { n: rowCount }) : "";
   if (sub === "none") {
-    html = menuBtn("album_match", `匹配所选${nA ? "（" + nA + " 张）" : ""}`, { primary: true, disabled: noneA, title: "只建立平台专辑映射，不下载歌词；失败保持未匹配" })
-      + menuBtn("album_download", `下载歌词${nA ? "（" + nA + " 张）" : ""}`, { disabled: noneA, title: "直接启动后台任务：先匹配平台专辑（元数据），再按整张专辑补歌词/补时间轴" })
-      + menuBtn("sel_all", `全选未匹配${rowCount ? "（" + rowCount + " 张）" : ""}`, { disabled: !rowCount })
-      + menuBtn("sel_none", "取消全选", { disabled: noneA });
+    html = menuBtn("album_match", tr("匹配所选") + sufA, { primary: true, disabled: noneA, title: tr("只建立平台专辑映射，不下载歌词；失败保持未匹配") })
+      + menuBtn("album_download", tr("下载歌词") + sufA, { disabled: noneA, title: tr("直接启动后台任务：先匹配平台专辑（元数据），再按整张专辑补歌词/补时间轴") })
+      + menuBtn("sel_all", tr("全选未匹配") + sufRow, { disabled: !rowCount })
+      + menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
   } else if (sub === "matched") {
-    html = menuBtn("album_download", `下载歌词${nA ? "（" + nA + " 张）" : ""}`, { primary: true, disabled: noneA, title: "直接启动后台任务：按整张专辑补缺/补时间轴；已有且差异不大的歌词保留" })
-      + menuBtn("album_verify", `核对歌词${nA ? "（" + nA + " 张）" : ""}`, { disabled: noneA, title: "只读核对，不改歌词" })
-      + menuBtn("sel_all", `全选已匹配${rowCount ? "（" + rowCount + " 张）" : ""}`, { disabled: !rowCount })
-      + menuBtn("sel_none", "取消全选", { disabled: noneA });
+    html = menuBtn("album_download", tr("下载歌词") + sufA, { primary: true, disabled: noneA, title: tr("直接启动后台任务：按整张专辑补缺/补时间轴；已有且差异不大的歌词保留") })
+      + menuBtn("album_verify", tr("核对歌词") + sufA, { disabled: noneA, title: tr("只读核对，不改歌词") })
+      + menuBtn("sel_all", tr("全选已匹配") + sufRow, { disabled: !rowCount })
+      + menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
   } else {
-    html = menuBtn("album_download", `下载歌词${nA ? "（" + nA + " 张）" : ""}`, { primary: true, disabled: noneA, title: "直接启动后台任务：未匹配先匹配平台专辑（元数据），已匹配按整张专辑补缺/补时间轴" })
-      + menuBtn("album_plan", `整理所选${nA ? "（" + nA + " 张）" : ""}`, { disabled: noneA, title: "直接启动完整自动整理，不再逐张弹计划窗" })
-      + menuBtn("album_verify", `核对歌词${nA ? "（" + nA + " 张）" : ""}`, { disabled: noneA, title: "只读核对，不改歌词" })
-      + menuBtn("sel_all", `全选专辑${rowCount ? "（" + rowCount + " 张）" : ""}`, { disabled: !rowCount })
-      + menuBtn("sel_none", "取消全选", { disabled: noneA });
+    html = menuBtn("album_download", tr("下载歌词") + sufA, { primary: true, disabled: noneA, title: tr("直接启动后台任务：未匹配先匹配平台专辑（元数据），已匹配按整张专辑补缺/补时间轴") })
+      + menuBtn("album_plan", tr("整理所选") + sufA, { disabled: noneA, title: tr("直接启动完整自动整理，不再逐张弹计划窗") })
+      + menuBtn("album_verify", tr("核对歌词") + sufA, { disabled: noneA, title: tr("只读核对，不改歌词") })
+      + menuBtn("sel_all", tr("全选专辑") + sufRow, { disabled: !rowCount })
+      + menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
   }
-  html += menuBtn("album_tag", `刮削标签${nA ? "（" + nA + " 张）" : ""}`, { disabled: noneA, title: "用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词" });
+  html += menuBtn("album_tag", tr("刮削标签") + sufA, { disabled: noneA, title: tr("用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词") });
   box.innerHTML = html;
 }
 
@@ -2550,21 +2804,21 @@ function selectCurrentList(on) {
 function albumIssueTags(al) {
   const st = al.stats || {};
   const tags = [];
-  if (st.instrumental) tags.push(`<span class="tag">纯音乐 ${st.instrumental}</span>`);
-  if (st.missing) tags.push(`<span class="tag">缺歌词 ${st.missing}</span>`);
-  if (st.encoding) tags.push(`<span class="tag">乱码 ${st.encoding}</span>`);
-  if (st.no_timeline) tags.push(`<span class="tag">无轴 ${st.no_timeline}</span>`);
-  if (st.timeline) tags.push(`<span class="tag warn">轴异常 ${st.timeline}</span>`);
-  if (st.tag) tags.push(`<span class="tag warn">标签 ${st.tag}</span>`);
-  if (st.verified) tags.push(`<span class="tag ${st.verify_bad ? "warn" : "ok"}">已核对 ${st.verified}/${st.tracks}${st.verify_bad ? " · 疑似 " + st.verify_bad : ""}</span>`);
-  if (!tags.length) tags.push(`<span class="tag ok">歌词完好</span>`);
+  if (st.instrumental) tags.push(`<span class="tag">${tr("纯音乐 {n}", { n: st.instrumental })}</span>`);
+  if (st.missing) tags.push(`<span class="tag">${tr("缺歌词 {n}", { n: st.missing })}</span>`);
+  if (st.encoding) tags.push(`<span class="tag">${tr("乱码 {n}", { n: st.encoding })}</span>`);
+  if (st.no_timeline) tags.push(`<span class="tag">${tr("无轴 {n}", { n: st.no_timeline })}</span>`);
+  if (st.timeline) tags.push(`<span class="tag warn">${tr("轴异常 {n}", { n: st.timeline })}</span>`);
+  if (st.tag) tags.push(`<span class="tag warn">${tr("标签 {n}", { n: st.tag })}</span>`);
+  if (st.verified) tags.push(`<span class="tag ${st.verify_bad ? "warn" : "ok"}">${tr("已核对 {done}/{total}", { done: st.verified, total: st.tracks })}${st.verify_bad ? tr(" · 疑似 {n}", { n: st.verify_bad }) : ""}</span>`);
+  if (!tags.length) tags.push(`<span class="tag ok">${tr("歌词完好")}</span>`);
   return tags.join("");
 }
 
 function albumNameLine(al) {
   // 专辑名以平台查到的结果为准；与文件夹名不同时把文件夹名作为线索附注
   const norm = al.name_source && al.dir_name && al.dir_name !== al.name
-    ? `<small class="muted" style="display:block;font-size:11px">文件夹名：${esc(al.dir_name)}${al.year ? " · " + al.year : ""}</small>`
+    ? `<small class="muted" style="display:block;font-size:11px">${tr("文件夹名：{name}", { name: esc(al.dir_name) })}${al.year ? " · " + al.year : ""}</small>`
     : "";
   return norm;
 }
@@ -2574,35 +2828,35 @@ function albumStateTags(al) {
   const out = [];
   const st = al.state || (al.name_source ? "auto" : "");
   if (al.manual) {
-    out.push('<small class="tag ok" title="手动选定的版本">已选版本</small>');
+    out.push(`<small class="tag ok" title="${tr("手动选定的版本")}">${tr("已选版本")}</small>`);
     // 手动选过平台版本、且平台曲目数与本地确实不同，才提示差异
     if (al.tracks_total && al.stats && al.tracks_total !== al.stats.tracks) {
-      out.push(`<small class="tag warn" title="平台曲目数与本地不同（缺或多）">版本差异 ${al.stats.tracks}/${al.tracks_total}</small>`);
+      out.push(`<small class="tag warn" title="${tr("平台曲目数与本地不同（缺或多）")}">${tr("版本差异 {local}/{platform}", { local: al.stats.tracks, platform: al.tracks_total })}</small>`);
     }
   } else if (st === "auto") {
-    if (al.name_source) out.push(`<small class="tag ok" title="平台自动匹配">${esc(al.name_source)}</small>`);
+    if (al.name_source) out.push(`<small class="tag ok" title="${tr("平台自动匹配")}">${esc(al.name_source)}</small>`);
   } else if (st === "auto_version") {
     // 扫描阶段不显示「版本差异」，避免整库一片黄；等用户在「选择版本」里确认后再提示
   } else if (st === "review") {
     const canConfirm = !!al.suggest && !!al.platform_id && !!al.name_source;
     const tip = canConfirm
-      ? "有候选但还不放心：点「确认匹配」采用建议版本，或点「手动选版本」换一个"
-      : "有候选但不放心，点「手动选版本」确认";
-    out.push(`<small class="tag warn" title="${esc(tip)}">待确认${al.suggest ? "：" + esc(al.suggest) : ""}</small>`);
+      ? tr("有候选但还不放心：点「确认匹配」采用建议版本，或点「手动选版本」换一个")
+      : tr("有候选但不放心，点「手动选版本」确认");
+    out.push(`<small class="tag warn" title="${esc(tip)}">${tr("待确认")}${al.suggest ? tr("：{name}", { name: esc(al.suggest) }) : ""}</small>`);
     // 一键确认只建立平台映射，不下载歌词；原始候选信息不全时仍走手动选版本。
     if (canConfirm) {
-      out.push(`<button type="button" class="tag confirm" data-act="confirmalbum" data-album="${esc(al.id)}" title="采用建议版本「${esc(al.suggest)}」，只建立映射，不下载歌词">确认匹配</button>`);
+      out.push(`<button type="button" class="tag confirm" data-act="confirmalbum" data-album="${esc(al.id)}" title="${tr("采用建议版本「{name}」，只建立映射，不下载歌词", { name: esc(al.suggest) })}">${tr("确认匹配")}</button>`);
     }
   } else {
     // 老数据可能只有平台映射、没有 state；有映射就按已匹配显示，别再打「未匹配」。
     if (al.name_source || al.platform_id) {
-      out.push(`<small class="tag ok" title="已有平台映射">${esc(al.name_source || "已匹配")}</small>`);
+      out.push(`<small class="tag ok" title="${tr("已有平台映射")}">${esc(al.name_source || tr("已匹配"))}</small>`);
     } else {
-      out.push('<small class="tag warn" title="平台没有找到这张专辑，展示文件夹名">未匹配</small>');
+      out.push(`<small class="tag warn" title="${tr("平台没有找到这张专辑，展示文件夹名")}">${tr("未匹配")}</small>`);
     }
   }
   if (al.artist_kind === "various") {
-    out.push('<small class="tag" title="专辑内艺人各不相同，统一归到「群星」">群星</small>');
+    out.push(`<small class="tag" title="${tr("专辑内艺人各不相同，统一归到「群星」")}">${tr("群星")}</small>`);
   }
   return out.join("");
 }
@@ -2648,15 +2902,15 @@ function pageNumbers(cur, pages) {
 // attr：grid 用 gpage，曲目清单用 spage，避免两套分页按钮互相抢事件
 function pagerHtml(page, pages, total, unit, attr) {
   if (!total) return "";
-  if (pages <= 1) return `<div class="pager"><span class="pager-info">共 ${total} ${unit}</span></div>`;
+  if (pages <= 1) return `<div class="pager"><span class="pager-info">${tr("共 {total} {unit}", { total, unit })}</span></div>`;
   const nums = pageNumbers(page, pages).map(n => n === "..."
     ? '<span class="pager-gap">…</span>'
     : `<button class="mini page-btn ${n === page ? "active" : ""}" data-${attr}="${n}"${n === page ? ' aria-current="page"' : ""}>${n}</button>`).join("");
   return `<div class="pager">
-    <button class="mini page-btn" data-${attr}="${page - 1}"${page <= 1 ? " disabled" : ""}>上一页</button>
+    <button class="mini page-btn" data-${attr}="${page - 1}"${page <= 1 ? " disabled" : ""}>${tr("上一页")}</button>
     ${nums}
-    <button class="mini page-btn" data-${attr}="${page + 1}"${page >= pages ? " disabled" : ""}>下一页</button>
-    <span class="pager-info">第 ${page}/${pages} 页 · 共 ${total} ${unit}</span>
+    <button class="mini page-btn" data-${attr}="${page + 1}"${page >= pages ? " disabled" : ""}>${tr("下一页")}</button>
+    <span class="pager-info">${tr("第 {page}/{pages} 页 · 共 {total} {unit}", { page, pages, total, unit })}</span>
   </div>`;
 }
 
@@ -2692,7 +2946,7 @@ function renderGrid() {
   const kw = (S.search || "").trim();
   const artist = S.artistFilter ? (S.lib.artists || []).find(a => a.id === S.artistFilter) : null;
   if (!matched.length) {
-    $("#mainView").innerHTML = `<div class="empty">${kw ? "没有匹配的专辑" : (artist ? "该艺术家没有符合条件的专辑" : "没有符合条件的专辑，先扫描或换个筛选")}</div>`;
+    $("#mainView").innerHTML = `<div class="empty">${kw ? tr("没有匹配的专辑") : (artist ? tr("该艺术家没有符合条件的专辑") : tr("没有符合条件的专辑，先扫描或换个筛选"))}</div>`;
     setPager("");
     return;
   }
@@ -2710,14 +2964,14 @@ function renderGrid() {
         <div class="card-body">
           <h3 title="${esc(al.name)}">${esc(al.name)} ${albumStateTags(al)}</h3>
           ${albumNameLine(al)}
-          <p>${esc(al.artist)} · ${(al.stats || {}).tracks || 0} 首${(al.discs || 0) > 1 ? ` · ${al.discs} 碟` : ""}</p>
+          <p>${esc(al.artist)} · ${tr("{n} 首", { n: (al.stats || {}).tracks || 0 })}${(al.discs || 0) > 1 ? tr(" · {n} 碟", { n: al.discs }) : ""}</p>
           <div class="tags">${albumIssueTags(al)}</div>
           <div class="card-actions">
             ${albumCardActions(al)}
           </div>
         </div>
       </div>`).join("")}</div>`;
-  setPager(pagerHtml(pg.page, pg.pages, matched.length, "张", "gpage"));
+  setPager(pagerHtml(pg.page, pg.pages, matched.length, tr("张"), "gpage"));
   $$("#mainView .card-check").forEach(cb => cb.addEventListener("change", () => {
     const id = cb.getAttribute("data-album");
     if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
@@ -2798,7 +3052,7 @@ function setMoreTools(open) {
   box.classList.toggle("more-open", open);
   const b = $("#btnMoreTools");
   if (b) b.setAttribute("aria-expanded", open ? "true" : "false");
-  if (b) b.textContent = open ? "收起设置" : "更多设置";
+  if (b) b.textContent = open ? tr("收起设置") : tr("更多设置");
 }
 
 async function openAlbum(id) {
@@ -2823,30 +3077,30 @@ async function openAlbum(id) {
 function trackFixLabel(t) {
   const issue = (t.issues || []).find(i => i.fix && !i.manual && i.fix !== "download_lyric" && i.fix !== "replace_lyric") || {};
   const byAction = {
-    rename_lrc: "重命名歌词",
-    adopt_named_lrc: "改用同名歌词",
-    rename_audio: "重命名音频",
-    fix_lrc_meta: "补齐抬头",
-    fix_tags: "修复标签",
-    merge_bilingual: "整理双语",
-    convert_encoding: "修复编码",
-    repair_timeline: "修复时间轴",
-    adopt_lrc: "配对歌词",
-    to_simplified: "转简体",
-    to_traditional: "转繁体",
+    rename_lrc: tr("重命名歌词"),
+    adopt_named_lrc: tr("改用同名歌词"),
+    rename_audio: tr("重命名音频"),
+    fix_lrc_meta: tr("补齐抬头"),
+    fix_tags: tr("修复标签"),
+    merge_bilingual: tr("整理双语"),
+    convert_encoding: tr("修复编码"),
+    repair_timeline: tr("修复时间轴"),
+    adopt_lrc: tr("配对歌词"),
+    to_simplified: tr("转简体"),
+    to_traditional: tr("转繁体"),
   };
   const byCode = {
-    tag_mismatch: "修复标签",
-    lrc_no_title: "补齐抬头",
-    bilingual_unmerged: "整理双语",
-    lyric_duplicated: "整理重复行",
-    encoding_bad: "修复编码",
-    timeline_invalid: "修复时间轴",
-    filename_mismatch: "重命名歌词",
-    lrc_orphan: "配对歌词",
-    traditional_text: "转简体",
+    tag_mismatch: tr("修复标签"),
+    lrc_no_title: tr("补齐抬头"),
+    bilingual_unmerged: tr("整理双语"),
+    lyric_duplicated: tr("整理重复行"),
+    encoding_bad: tr("修复编码"),
+    timeline_invalid: tr("修复时间轴"),
+    filename_mismatch: tr("重命名歌词"),
+    lrc_orphan: tr("配对歌词"),
+    traditional_text: tr("转简体"),
   };
-  return byAction[issue.fix] || byCode[issue.code] || "修复此问题";
+  return byAction[issue.fix] || byCode[issue.code] || tr("修复此问题");
 }
 
 function trackActionPlan(t, opts) {
@@ -2860,15 +3114,15 @@ function trackActionPlan(t, opts) {
   const needsReplace = (t.issues || []).some(i => i.code === "lrc_wrong" || i.fix === "replace_lyric");
   const compareBad = !!(t.compare && ["doubt", "text_wrong", "axis_short"].includes(t.compare.verdict));
   let primary;
-  if (!hasLrc && !inst) primary = { act: "cand", label: "智能匹配", title: "这首歌没有歌词，先检索候选" };
-  else if (needsReplace) primary = { act: "cand", label: "智能匹配", title: "当前歌词疑似错配，重新检索候选" };
-  else if (fixable) primary = { act: "fix", label: trackFixLabel(t), title: "只按这首歌当前的问题做本地修复", code: fixCode };
-  else if (compareBad) primary = { act: "preview", label: "预览对比", title: "查看本地歌词与平台差异" };
-  else primary = { act: "play", label: "试听核对", title: "边听边核对歌词时间轴" };
+  if (!hasLrc && !inst) primary = { act: "cand", label: tr("智能匹配"), title: tr("这首歌没有歌词，先检索候选") };
+  else if (needsReplace) primary = { act: "cand", label: tr("智能匹配"), title: tr("当前歌词疑似错配，重新检索候选") };
+  else if (fixable) primary = { act: "fix", label: trackFixLabel(t), title: tr("只按这首歌当前的问题做本地修复"), code: fixCode };
+  else if (compareBad) primary = { act: "preview", label: tr("预览对比"), title: tr("查看本地歌词与平台差异") };
+  else primary = { act: "play", label: tr("试听核对"), title: tr("边听边核对歌词时间轴") };
   let secondary = null;
   if (hasLrc) {
-    if (primary.act === "play") secondary = { act: "preview", label: "预览", title: "查看当前 .lrc 内容" };
-    else secondary = { act: "play", label: "试听核对", title: "边听边核对歌词时间轴" };
+    if (primary.act === "play") secondary = { act: "preview", label: tr("预览"), title: tr("查看当前 .lrc 内容") };
+    else secondary = { act: "play", label: tr("试听核对"), title: tr("边听边核对歌词时间轴") };
   }
   const more = [];
   const seen = new Set([primary.act, secondary && secondary.act].filter(Boolean));
@@ -2877,22 +3131,22 @@ function trackActionPlan(t, opts) {
     seen.add(act);
     more.push({ act, label, title, disabled: !!disabled, code: code || "" });
   };
-  add("cand", "智能匹配", "多源检索并评估歌词");
-  if (fixable) add("fix", "修复", "按当前问题做本地修复", false, fixCode);
-  if (hasLrc) add("inwrite", "写入内嵌", "把同名 .lrc 写入音频内嵌歌词，会先备份并确认");
-  if (hasInline) add("inexport", "导出 lrc", "把音频内嵌歌词导出成同名 .lrc");
-  add("preview", "预览", "查看当前 .lrc 内容");
-  add("edit", "编辑", "编辑当前 .lrc 并保存");
-  add("play", "试听核对", "边听边核对歌词时间轴");
-  add("inst", inst ? "取消纯音乐" : "标纯音乐", inst ? "取消纯音乐标记" : "纯音乐：写占位歌词；若已有错配歌词会先备份再替换为占位，不再按缺歌词处理");
-  add("perf", t.perfect ? "取消已处理" : "标已处理", "歌词文件不变就不再处理这首歌");
+  add("cand", tr("智能匹配"), tr("多源检索并评估歌词"));
+  if (fixable) add("fix", tr("修复"), tr("按当前问题做本地修复"), false, fixCode);
+  if (hasLrc) add("inwrite", tr("写入内嵌"), tr("把同名 .lrc 写入音频内嵌歌词，会先备份并确认"));
+  if (hasInline) add("inexport", tr("导出 lrc"), tr("把音频内嵌歌词导出成同名 .lrc"));
+  add("preview", tr("预览"), tr("查看当前 .lrc 内容"));
+  add("edit", tr("编辑"), tr("编辑当前 .lrc 并保存"));
+  add("play", tr("试听核对"), tr("边听边核对歌词时间轴"));
+  add("inst", inst ? tr("取消纯音乐") : tr("标纯音乐"), inst ? tr("取消纯音乐标记") : tr("纯音乐：写占位歌词；若已有错配歌词会先备份再替换为占位，不再按缺歌词处理"));
+  add("perf", t.perfect ? tr("取消已处理") : tr("标已处理"), tr("歌词文件不变就不再处理这首歌"));
   if (t.notbilingual || (t.issues || []).some(i => i.code === "bilingual_unmerged")) {
-    add(t.notbilingual ? "unnb" : "nb", t.notbilingual ? "取消非双语" : "不是双语", "这首的中英同行不是译文，标记后不再报双语未整理");
+    add(t.notbilingual ? "unnb" : "nb", t.notbilingual ? tr("取消非双语") : tr("不是双语"), tr("这首的中英同行不是译文，标记后不再报双语未整理"));
   }
-  if (q.showAlbum && t.album_id) add("album", "查看专辑", "打开这首歌所属的专辑");
-  if (S.config.rename_audio_with_lrc && t.tag_title) add("renaudio", "重命名音频", "按音频元数据的「音轨号 - 歌名 - 歌手」重命名；文件名已一致时跳过");
-  add("meta", "编辑标签", "只改这一首的标题/演唱者/专辑/专辑艺人/轨号；写入前备份，不动其他曲目");
-  add("tag", "刮削标签", "用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词");
+  if (q.showAlbum && t.album_id) add("album", tr("查看专辑"), tr("打开这首歌所属的专辑"));
+  if (S.config.rename_audio_with_lrc && t.tag_title) add("renaudio", tr("重命名音频"), tr("按音频元数据的「音轨号 - 歌名 - 歌手」重命名；文件名已一致时跳过"));
+  add("meta", tr("编辑标签"), tr("只改这一首的标题/演唱者/专辑/专辑艺人/轨号；写入前备份，不动其他曲目"));
+  add("tag", tr("刮削标签"), tr("用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词"));
   return { primary, secondary, more, hasLrc, inst, fixable };
 }
 
@@ -2909,34 +3163,34 @@ function albumTrackToolsHtml(t) {
 }
 
 function albumTrackCardHtml(t, al) {
-  const st = ({ bad: "严重", warn: "警告", ok: "正常" })[t.status] || esc(t.status || "");
+  const st = ({ bad: tr("严重"), warn: tr("警告"), ok: tr("正常") })[t.status] || esc(t.status || "");
   const meta = [];
   if (t.duration) meta.push(Number(t.duration).toFixed(0) + "s");
   if (t.title) meta.push(esc(t.title));
-  if (t.artist_raw && t.artist_raw !== al.artist) meta.push("艺人 " + esc(t.artist_raw));
+  if (t.artist_raw && t.artist_raw !== al.artist) meta.push(tr("艺人 {name}", { name: esc(t.artist_raw) }));
   if (t.compare && t.compare.verdict) {
     const verdict = {
-      same: "与平台一致", local_better: "本地更优", remote_better: "平台更优",
-      text_wrong: "正文不符", doubt: "存疑", axis_ok: "时间轴达标", axis_short: "时间轴偏短"
+      same: tr("与平台一致"), local_better: tr("本地更优"), remote_better: tr("平台更优"),
+      text_wrong: tr("正文不符"), doubt: tr("存疑"), axis_ok: tr("时间轴达标"), axis_short: tr("时间轴偏短")
     }[t.compare.verdict] || t.compare.verdict;
     const color = ["doubt", "text_wrong", "axis_short"].includes(t.compare.verdict) ? "var(--amber)" : "var(--muted)";
-    meta.push(`<span title="${esc(t.compare.detail || "")}" style="color:${color}">已比对：${esc(verdict)}</span>`);
+    meta.push(`<span title="${esc(t.compare.detail || "")}" style="color:${color}">${tr("已比对：{verdict}", { verdict: esc(verdict) })}</span>`);
   }
-  if (t.instrumental) meta.push("纯音乐");
-  if (t.lyric_review) meta.push(`<span style="color:var(--amber)" title="${esc(t.lyric_review)}">待确认</span>`);
-  if (t.perfect) meta.push('<span style="color:var(--lime)">已处理</span>');
-  if (t.notbilingual) meta.push('<span style="color:var(--muted)" title="人工标记：这首不按双语处理">非双语</span>');
+  if (t.instrumental) meta.push(tr("纯音乐"));
+  if (t.lyric_review) meta.push(`<span style="color:var(--amber)" title="${esc(t.lyric_review)}">${tr("待确认")}</span>`);
+  if (t.perfect) meta.push(`<span style="color:var(--lime)">${tr("已处理")}</span>`);
+  if (t.notbilingual) meta.push(`<span style="color:var(--muted)" title="${tr("人工标记：这首不按双语处理")}">${tr("非双语")}</span>`);
   if (t.verify && ["ok", "warn", "wrong"].includes(t.verify.status)) {
-    const vs = t.verify.status === "wrong" ? " 错配" : (t.verify.status === "warn" ? " 疑似" : "");
-    meta.push(`<span style="color:${t.verify.status === "ok" ? "var(--lime)" : "var(--amber)"}">已核对${vs} ${Math.round((t.verify.sim || 0) * 100)}%</span>`);
+    const vs = t.verify.status === "wrong" ? tr(" 错配") : (t.verify.status === "warn" ? tr(" 疑似") : "");
+    meta.push(`<span style="color:${t.verify.status === "ok" ? "var(--lime)" : "var(--amber)"}">${tr("已核对{state} {pct}%", { state: vs, pct: Math.round((t.verify.sim || 0) * 100) })}</span>`);
   }
   const safeIssues = t.issues || [];
   const issues = safeIssues.length ? `<div class="album-issues">${safeIssues.map(i =>
-    `<span class="issue ${i.level === "high" ? "bad" : ""}${i.level === "info" ? " info" : ""}" title="${esc(i.detail)}">${i.level === "info" ? "提醒 · " : ""}${esc(i.label || i.code)}<small> · ${esc(i.detail)}</small></span>`).join("")}</div>`
-    : '<div class="sr-sub muted">无问题</div>';
-  const disc = (al.discs || 0) > 1 ? `<small class="muted">CD${t.disc || 1} · ${esc(t.track_no || "")}　</small>` : "";
+    `<span class="issue ${i.level === "high" ? "bad" : ""}${i.level === "info" ? " info" : ""}" title="${esc(i.detail)}">${i.level === "info" ? tr("提醒 · ") : ""}${esc(i.label || i.code)}<small> · ${esc(i.detail)}</small></span>`).join("")}</div>`
+    : `<div class="sr-sub muted">${tr("无问题")}</div>`;
+  const disc = (al.discs || 0) > 1 ? `<small class="muted">${tr("CD{disc} · {track}　", { disc: t.disc || 1, track: esc(t.track_no || "") })}</small>` : "";
   return `<div class="stat-row album-track">
-    <div class="sr-check"><input type="checkbox" data-tk="${t.id}" ${S.selTracks.has(t.id) ? "checked" : ""} aria-label="选择 ${esc(t.name)}"></div>
+    <div class="sr-check"><input type="checkbox" data-tk="${t.id}" ${S.selTracks.has(t.id) ? "checked" : ""} aria-label="${tr("选择 {name}", { name: esc(t.name) })}"></div>
     <div class="sr-main">
       <div class="sr-name">${disc}${esc(t.name)}</div>
       <div class="sr-sub">${meta.join(" · ")}</div>
@@ -2951,16 +3205,16 @@ function albumDetailPlan(al) {
   const ui = albumUiState(al);
   let primary, secondary = null;
   if (!ui.matched) {
-    primary = { act: "autoresolve", label: "匹配专辑", title: "只建立平台专辑映射，不下载歌词" };
+    primary = { act: "autoresolve", label: tr("匹配专辑"), title: tr("只建立平台专辑映射，不下载歌词") };
     // 未匹配也保留下载入口：先选平台专辑（元数据），再进入歌词预览。
-    secondary = { act: "dlalbum", label: "下载歌词", title: "先选平台专辑（元数据），再进入歌词预览；确认后才写盘" };
+    secondary = { act: "dlalbum", label: tr("下载歌词"), title: tr("先选平台专辑（元数据），再进入歌词预览；确认后才写盘") };
   } else {
     primary = {
       act: "dlalbum",
-      label: ui.missing ? `下载歌词（补缺 ${ui.missing} 首）` : "下载歌词",
-      title: "按整张专辑生成补缺与差异预览；已有且差异不大的歌词默认保留，确认后才写盘",
+      label: ui.missing ? tr("下载歌词（补缺 {n} 首）", { n: ui.missing }) : tr("下载歌词"),
+      title: tr("按整张专辑生成补缺与差异预览；已有且差异不大的歌词默认保留，确认后才写盘"),
     };
-    secondary = { act: "verifyalbum", label: "核对歌词", title: "只读核对，不改文件" };
+    secondary = { act: "verifyalbum", label: tr("核对歌词"), title: tr("只读核对，不改文件") };
   }
   const more = [];
   const seen = new Set([primary.act, secondary && secondary.act].filter(Boolean));
@@ -2969,13 +3223,13 @@ function albumDetailPlan(al) {
     seen.add(act);
     more.push({ act, label, title, disabled: !!disabled });
   };
-  add("versions", "手动选版本", "从平台候选挑一个版本，只建立映射；要下载再点「下载歌词」");
-  add("tagalbum", "刮削标签与封面", "先读取平台结果，逐首确认/修改后再写入；不改歌词");
-  add("editalbumtags", "整张改标签", "把这张专辑的所有曲目一起改专辑名、专辑艺人、演唱者与封面；标题和轨号不动");
-  if (ui.fixable) add("fixalbum", `修复本专辑（${ui.fixable} 首）`, "只做本地确定性修复");
-  add("verifyalbum", "核对歌词", "只读核对，不改文件");
-  if (ui.matched) add("redownloadalbum", "强制重新下载", "覆盖整张专辑的非锁定歌词；先在预览里确认", false);
-  if (ui.matched) add("unmatchalbum", "取消匹配", "清除平台匹配，恢复为未匹配；不动音频标签和歌词");
+  add("versions", tr("手动选版本"), tr("从平台候选挑一个版本，只建立映射；要下载再点「下载歌词」"));
+  add("tagalbum", tr("刮削标签与封面"), tr("先读取平台结果，逐首确认/修改后再写入；不改歌词"));
+  add("editalbumtags", tr("整张改标签"), tr("把这张专辑的所有曲目一起改专辑名、专辑艺人、演唱者与封面；标题和轨号不动"));
+  if (ui.fixable) add("fixalbum", tr("修复本专辑（{n} 首）", { n: ui.fixable }), tr("只做本地确定性修复"));
+  add("verifyalbum", tr("核对歌词"), tr("只读核对，不改文件"));
+  if (ui.matched) add("redownloadalbum", tr("强制重新下载"), tr("覆盖整张专辑的非锁定歌词；先在预览里确认"), false);
+  if (ui.matched) add("unmatchalbum", tr("取消匹配"), tr("清除平台匹配，恢复为未匹配；不动音频标签和歌词"));
   return { primary, secondary, more };
 }
 
@@ -2988,14 +3242,14 @@ function renderDetail() {
       ${al.cover ? `<img src="${mediaUrl(al.cover)}" onerror="this.style.display='none'">` : ""}
       <div>
         <h2>${esc(al.name)} ${albumStateTags(al)}</h2>
-        <p>${esc(al.artist)} · ${al.stats.tracks} 首${(al.discs || 0) > 1 ? ` · ${al.discs} 碟（已合并不拆分）` : ""} · ${al.stats.missing} 首缺歌词 · ${al.stats.issues} 处问题</p>
-        ${(al.songs_total || 0) > 0 && al.stats.tracks > al.songs_total ? `<p style="font-size:12px;color:var(--amber);margin:2px 0 0">提醒：本地 ${al.stats.tracks} 首，平台专辑 ${al.songs_total} 首；多出的 ${al.stats.tracks - al.songs_total} 首没有平台槽位，不会按歌名换源。</p>` : ""}
-        ${al.name_source ? `<p class="muted" style="font-size:12px">专辑名来源：${esc(al.name_source)}${al.platform_id ? " · id " + esc(al.platform_id) : ""}${al.year ? " · " + al.year : ""}${al.dir_name && al.dir_name !== al.name ? `｜文件夹名：${esc(al.dir_name)}` : ""}</p>` : ""}
+        <p>${esc(al.artist)} · ${tr("{n} 首", { n: al.stats.tracks })}${(al.discs || 0) > 1 ? tr(" · {n} 碟（已合并不拆分）", { n: al.discs }) : ""} · ${tr("{n} 首缺歌词 · {issues} 处问题", { n: al.stats.missing, issues: al.stats.issues })}</p>
+        ${(al.songs_total || 0) > 0 && al.stats.tracks > al.songs_total ? `<p style="font-size:12px;color:var(--amber);margin:2px 0 0">${tr("提醒：本地 {local} 首，平台专辑 {platform} 首；多出的 {extra} 首没有平台槽位，不会按歌名换源。", { local: al.stats.tracks, platform: al.songs_total, extra: al.stats.tracks - al.songs_total })}</p>` : ""}
+        ${al.name_source ? `<p class="muted" style="font-size:12px">${tr("专辑名来源：{source}", { source: esc(al.name_source) })}${al.platform_id ? " · id " + esc(al.platform_id) : ""}${al.year ? " · " + al.year : ""}${al.dir_name && al.dir_name !== al.name ? tr("｜文件夹名：{name}", { name: esc(al.dir_name) }) : ""}</p>` : ""}
         <p class="muted" style="font-size:12px">${esc(al.dir || al.path || "")}</p>
       </div>
       <div class="spacer"></div>
       <div class="detail-actions-wrap">
-        <button class="btn small ghost" data-act="back">← 返回专辑</button>
+        <button class="btn small ghost" data-act="back">${tr("← 返回专辑")}</button>
         ${(() => {
           const plan = albumDetailPlan(al);
           const all = [plan.primary, plan.secondary, ...plan.more].filter(Boolean);
@@ -3005,7 +3259,7 @@ function renderDetail() {
       </div>
     </div>
     <div class="stat-list album-track-list">
-      ${S.detailLoading ? '<div class="empty">正在读取曲目…</div>' : (al.tracks || []).map(t => albumTrackCardHtml(t, al)).join("")}
+      ${S.detailLoading ? `<div class="empty">${tr("正在读取曲目…")}</div>` : (al.tracks || []).map(t => albumTrackCardHtml(t, al)).join("")}
     </div>`;
   $$("#mainView [data-act]").forEach(b => b.addEventListener("click", () => {
     const act = b.getAttribute("data-act");
@@ -3021,7 +3275,7 @@ function renderDetail() {
     else if (act === "editalbumtags") {
       // 整张改标签：把这张专辑的曲目直接交给批量编辑器，不改用户当前的勾选。
       const dir = al.dir || al.path || "";
-      if (!dir) toast("这张专辑没有目录路径，无法整张改标签", "err");
+      if (!dir) toast(tr("这张专辑没有目录路径，无法整张改标签"), "err");
       else openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
     }
     else if (act === "verifyalbum") verifyContent([al.id]);
@@ -3058,8 +3312,8 @@ function confirmDo(title, bodyHtml, okText, onOk) {
   showModal(title, "", `
     <div class="hint" style="font-size:14px;line-height:1.8">${bodyHtml}</div>
     <div class="cand-foot" style="margin-top:14px">
-      <button class="btn small ghost" data-cfm="no">取消</button>
-      <button class="btn small primary" data-cfm="yes">${esc(okText || "确定")}</button>
+      <button class="btn small ghost" data-cfm="no">${tr("取消")}</button>
+      <button class="btn small primary" data-cfm="yes">${esc(okText || tr("确定"))}</button>
     </div>`);
   $$("#modalBody [data-cfm]").forEach(b => b.addEventListener("click", () => {
     const yes = b.getAttribute("data-cfm") === "yes";
