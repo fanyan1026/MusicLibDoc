@@ -64,6 +64,7 @@ type ScrapeJob interface {
 	Cancelled() bool
 	Tick(progress int, msg string)
 	Logf(level, msg string)
+	LogP(level, msg, code string, params core.Obj)
 }
 
 var (

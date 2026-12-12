@@ -202,11 +202,11 @@ function stateCheck() {
     byScope[s] = (byScope[s] || 0) + 1;
   });
   try {
-    console.groupCollapsed("[state] 字段自检");
-    console.log("域分布", byScope);
-    if (missing.length) console.warn("登记了但 S 上缺失：", missing);
-    if (unregistered.length) console.warn("S 上存在但未登记（新增字段请补 STATE_SCHEMA）：", unregistered);
-    if (!missing.length && !unregistered.length) console.log("字段登记完整");
+    console.groupCollapsed("[state] schema self-check");
+    console.log("scope distribution", byScope);
+    if (missing.length) console.warn("registered but missing on S:", missing);
+    if (unregistered.length) console.warn("present on S but not registered (add new fields to STATE_SCHEMA):", unregistered);
+    if (!missing.length && !unregistered.length) console.log("schema is complete");
     console.groupEnd();
   } catch (e) { /* 控制台不可用时忽略 */ }
   return { missing, unregistered, byScope };

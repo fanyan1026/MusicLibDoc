@@ -98,7 +98,7 @@ func ScrapeAudioTagsRange(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) 
 		if err := SaveTrackBatch(recs, bases); err != nil {
 			saveFailed += len(pending)
 			if j != nil {
-				j.Logf("error", fmt.Sprintf("标签刮削：%d 首曲库保存失败：%s", len(pending), err.Error()))
+				j.LogP("error", fmt.Sprintf("标签刮削：%d 首曲库保存失败：%s", len(pending), err.Error()), "tag_scrape_db_save_failed", core.Obj{"n": len(pending), "detail": err.Error()})
 			}
 		} else {
 			for _, p := range pending {
@@ -202,7 +202,7 @@ func ScrapeAudioTagsRange(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) 
 				covers++
 			}
 			if j != nil {
-				j.Logf("info", core.Str(rec["name"])+"：预检可写标签/封面")
+				j.LogP("info", core.Str(rec["name"])+"：预检可写标签/封面", "tag_scrape_precheck", core.Obj{"name": core.Str(rec["name"])})
 			}
 			continue
 		}
@@ -210,7 +210,7 @@ func ScrapeAudioTagsRange(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) 
 		// 不再额外做备份。
 		if err := media.WriteAudioTagsWithCover(core.Str(rec["path"]), updates, cover, nil, false); err != nil {
 			if j != nil {
-				j.Logf("warn", fmt.Sprintf("%s · 写标签/封面失败：%s", core.Str(rec["name"]), err.Error()))
+				j.LogP("warn", fmt.Sprintf("%s · 写标签/封面失败：%s", core.Str(rec["name"]), err.Error()), "tag_scrape_write_failed", core.Obj{"name": core.Str(rec["name"]), "detail": err.Error()})
 			}
 			continue
 		}

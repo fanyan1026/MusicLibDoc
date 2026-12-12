@@ -1592,7 +1592,7 @@ func Handler(assets fs.FS) http.Handler {
 					if !dryRun {
 						fresh := jobs.RecheckTrack(rec, core.Str(rec["lrc_path"]), cfg)
 						if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-							j.Logf("error", "占位歌词已写入，但曲库保存失败："+err.Error())
+							j.LogP("error", "占位歌词已写入，但曲库保存失败："+err.Error(), "lrc_placeholder_db_save_failed", core.Obj{"detail": err.Error()})
 							j.SetSummary(core.Obj{"error": "占位歌词已写入，但曲库保存失败"})
 							j.SetStatus("error")
 							return
@@ -1610,13 +1610,13 @@ func Handler(assets fs.FS) http.Handler {
 				j.SetStatus("error")
 				return
 			}
-			j.Logf("info", fmt.Sprintf("%s：%s 写入 %d 行", core.Str(rec["name"]), hitCopy.Source, lines))
+			j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行", core.Str(rec["name"]), hitCopy.Source, lines), "lrc_written", core.Obj{"name": core.Str(rec["name"]), "source": hitCopy.Source, "lines": lines})
 			if !dryRun {
 				rec["lrc_path"] = path
 				rec["lrc_name"] = filepath.Base(path)
 				fresh := jobs.RecheckTrack(rec, path, cfg)
 				if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-					j.Logf("error", "歌词文件已写入，但曲库保存失败："+err.Error())
+					j.LogP("error", "歌词文件已写入，但曲库保存失败："+err.Error(), "lrc_db_save_failed", core.Obj{"detail": err.Error()})
 					j.SetSummary(core.Obj{"error": "歌词文件已写入，但曲库保存失败"})
 					j.SetStatus("error")
 					return
