@@ -296,7 +296,7 @@ func qqAlbumDetail(cfg Obj, albumMid string) *AlbumDetail {
 	q.Set("inCharset", "utf8")
 	q.Set("outCharset", "utf-8")
 	q.Set("notice", "0")
-	if body, err := provider.HttpGetCtx(ctx, cfg, "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg?"+q.Encode(),
+	if body, err := provider.HttpGetCtx(ctx, cfg, provider.QQAlbumInfoURL+"?"+q.Encode(),
 		provider.QqHeaders(), provider.ProviderCookie(cfg, "qq")); err == nil {
 		var raw map[string]interface{}
 		if json.Unmarshal(body, &raw) == nil {
@@ -416,7 +416,7 @@ func qqSongDetail(cfg Obj, songmid string) map[string]interface{} {
 	q.Set("outCharset", "utf-8")
 	q.Set("notice", "0")
 	h := provider.QqHeaders()
-	h["Referer"] = "https://y.qq.com/n/ryqq/songDetail/" + songmid
+	h["Referer"] = provider.QQWebBase + "/n/ryqq/songDetail/" + songmid
 	body, err := provider.HttpGet(cfg, provider.QQSingleSong+"?"+q.Encode(), h, provider.ProviderCookie(cfg, "qq"))
 	if err != nil {
 		return nil

@@ -28,6 +28,9 @@ import (
 const (
 	appName = "MusicLibDoc"
 
+	// 飞牛 fnOS 的本地开放 API 入口，固定走本机 Unix Socket 代理。
+	trimAppEndpoint = "http://localhost/api/v1/trimapp"
+
 	// 飞牛开放 API 走 Unix Socket，单次请求 3 秒足够；连接池空闲 90 秒回收。
 	trimAPIHTTPTimeout     = 3 * time.Second
 	trimAPIIdleConnTimeout = 90 * time.Second
@@ -123,7 +126,7 @@ func call(req string, data interface{}, out interface{}) error {
 	if err != nil {
 		return err
 	}
-	httpReq, err := http.NewRequest(http.MethodPost, "http://localhost/api/v1/trimapp", bytes.NewReader(body))
+	httpReq, err := http.NewRequest(http.MethodPost, trimAppEndpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

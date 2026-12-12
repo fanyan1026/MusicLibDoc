@@ -76,7 +76,7 @@ func qqCoverURL(cfg Obj, albumMid string) string {
 	q.Set("hostUin", "0")
 	q.Set("inCharset", "utf8")
 	q.Set("outCharset", "utf-8")
-	body, err := HttpGet(cfg, "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg?"+q.Encode(),
+	body, err := HttpGet(cfg, QQAlbumInfoURL+"?"+q.Encode(),
 		QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
 		return ""

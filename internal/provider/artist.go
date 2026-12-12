@@ -32,14 +32,14 @@ func NeteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*netease
 
 func neteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*neteaseArtist, error) {
 	q := url.QueryEscape(name)
-	href := "https://music.163.com/api/search/get/web?csrf_token=&s=" + q + "&type=100&offset=0&total=true&limit=5"
+	href := NeteaseWebBase + "/api/search/get/web?csrf_token=&s=" + q + "&type=100&offset=0&total=true&limit=5"
 	cookie := ""
 	if c, ok := cfg["cookies"].(Obj); ok {
 		cookie = core.Str(c["netease"])
 	}
 	body, err := HttpGetCtx(ctx, cfg, href, map[string]string{
-		"Referer": "https://music.163.com/",
-		"Origin":  "https://music.163.com",
+		"Referer": NeteaseWebBase + "/",
+		"Origin":  NeteaseWebBase,
 	}, cookie)
 	if err != nil {
 		return nil, err

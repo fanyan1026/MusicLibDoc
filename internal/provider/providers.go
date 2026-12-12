@@ -443,18 +443,28 @@ func ProviderCookie(cfg Obj, name string) string {
 	return core.Str(c[name])
 }
 
+// 外部平台的固定入口。放在这里是为了让 Referer、Origin、接口路径和
+// 多入口候选共用同一份主机名，避免同一个域名在多个文件里各写一遍。
+const (
+	NeteaseWebBase    = "https://music.163.com"
+	QQWebBase         = "https://y.qq.com"
+	QQAlbumInfoURL    = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg"
+	LRCLIBAPIBase     = "https://lrclib.net/api/"
+	MusicBrainzWSBase = "https://musicbrainz.org/ws/2"
+)
+
 func NeteaseHeaders() map[string]string {
 	return map[string]string{
-		"Referer": "https://music.163.com/",
-		"Origin":  "https://music.163.com",
+		"Referer": NeteaseWebBase + "/",
+		"Origin":  NeteaseWebBase,
 	}
 }
 
 func QqHeaders() map[string]string {
-	return map[string]string{"Referer": "https://y.qq.com/"}
+	return map[string]string{"Referer": QQWebBase + "/"}
 }
 
-var neteaseHosts = []string{"https://music.163.com", "https://interface.music.163.com",
+var neteaseHosts = []string{NeteaseWebBase, "https://interface.music.163.com",
 	"https://interface3.music.163.com"}
 
 func NeteaseURLs(path string) []string {
@@ -495,7 +505,7 @@ func lrclibDuration(track Obj) string {
 }
 
 func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
-	base := "https://lrclib.net/api/"
+	base := LRCLIBAPIBase
 	hdrs := map[string]string{"User-Agent": LrclibUA(cfg)}
 	dur := lrclibDuration(track)
 	variants := core.TitleVariants(track)
@@ -1074,7 +1084,7 @@ func QqLyricEx(cfg Obj, songmid string) (string, error) {
 	q.Set("songmid", songmid)
 	q.Set("nobase64", "1")
 	h := QqHeaders()
-	h["Referer"] = "https://y.qq.com/n/ryqq/songDetail/" + songmid
+	h["Referer"] = QQWebBase + "/n/ryqq/songDetail/" + songmid
 	body2, err2 := HttpGet(cfg, qqLegacyLyr+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
 	if err2 != nil {
 		if err != nil {
