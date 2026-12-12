@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestTxWriteSuccessLeavesNoStage(t *testing.T) {
@@ -43,10 +45,17 @@ func TestTxWriteRollbackRestoresContentAndMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := TxWrite(p, func() error { return os.WriteFile(p, []byte("half"), 0o600) }, func(path string) error {
-		return errors.New("读回不一致")
+		return core.NewDetailError("lrc_readback_io", errors.New("读回不一致"), core.Obj{"path": "song.lrc"})
 	})
 	if err == nil || !strings.Contains(err.Error(), "已自动还原") {
 		t.Fatalf("应报已自动还原，得到 %v", err)
+	}
+	de, ok := core.DetailErrorOf(err)
+	if !ok || de.Code != "lrc_readback_io_restored" {
+		t.Fatalf("事务包装后 code 应保留并带还原状态，得到 %#v", de)
+	}
+	if de.Params["tx_restored"] != true || de.Params["tx_deleted"] != false {
+		t.Fatalf("事务状态参数 = %#v", de.Params)
 	}
 	b, rerr := os.ReadFile(p)
 	if rerr != nil {

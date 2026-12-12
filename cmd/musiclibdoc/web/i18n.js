@@ -12,6 +12,55 @@ const I18N_TEXT = {
     "@api/notify_failed": "Failed: {detail}",
     "@api/notify_disabled": "Not enabled",
     "@api/cue_target_exists": "Target file already exists; overwrite was not enabled: {file}",
+    "@api/cue_target_duplicate": "Tracks {first} and {second} would both produce {file}; the whole batch was rejected.",
+    "@api/cover_gc_done": "Cleared {removed} unreferenced cover cache files, freed {size}.",
+    "@api/cover_gc_done_warn": "Cleared {removed} unreferenced cover cache files, freed {size}; {failed} could not be deleted and {stat_failed} could not be checked. See logs.",
+    "@api/play_cache_clear_done": "Cleared {files} preview cache files, freed {size}.",
+    "@api/play_cache_clear_done_warn": "Cleared {files} preview cache files, freed {size}; {failed} files could not be deleted.",
+    "@api/flag_batch_perfect": "Marked {n} tracks as handled.",
+    "@api/flag_batch_instrumental": "Marked {n} tracks as instrumental.",
+    "@api/flag_batch_notbilingual": "Marked {n} tracks as non-bilingual.",
+    "@api/flag_batch_clear": "Cleared marks on {n} tracks.",
+    "@api/flag_batch_skipped": "Skipped tracks: {skipped}",
+    "@issue/lyric_missing": "Missing lyrics",
+    "@issue/lrc_orphan": "Lyrics not paired",
+    "@issue/lrc_wrong": "Lyrics possibly mismatched",
+    "@issue/lrc_axis_doubt": "Timeline suspect",
+    "@issue/encoding_bad": "Encoding garbled",
+    "@issue/no_timeline": "No timeline",
+    "@issue/timeline_invalid": "Invalid timeline",
+    "@issue/filename_mismatch": "Lyrics filename does not match the audio",
+    "@issue/tag_mismatch": "Tags do not match",
+    "@issue/lrc_no_title": "Lyrics missing song title",
+    "@issue/lrc_meta_missing": "Lyrics missing header",
+    "@issue/bilingual_unmerged": "Bilingual lyrics not merged",
+    "@issue/lyric_duplicated": "Duplicate lyric lines",
+    "@issue/traditional_text": "Traditional Chinese lyrics",
+    "@issue/instrumental": "Instrumental",
+    "@issue/inline_mismatch": "Embedded lyrics differ",
+    "@issue/inline_only": "Embedded lyrics need export",
+    "@issue/lyric_review_lowcov": "Platform-slot lyrics cover {coverage}% of the track and leave {tail_gap}s blank at the end. Preview before accepting.",
+    "@issue/cue_target_duplicate": "Tracks {first} and {second} would both produce {file}; the whole batch was rejected.",
+    "已标记纯音乐，但占位歌词写入失败（目录可能没有写权限）": "Marked as instrumental, but writing the placeholder lyrics failed (the directory may be read-only).",
+    "预检：将把现有歌词替换为纯音乐占位歌词": "Pre-check: the existing lyrics will be replaced with instrumental placeholder lyrics.",
+    "预检：将为纯音乐生成占位歌词": "Pre-check: placeholder lyrics will be created for the instrumental track.",
+    "已标记纯音乐，错配歌词已替换为占位歌词": "Marked as instrumental; the mismatched lyrics were replaced with a placeholder.",
+    "已标记纯音乐，并已确保有占位歌词": "Marked as instrumental and ensured placeholder lyrics exist.",
+    "已取消纯音乐标记": "Instrumental mark cleared.",
+    "已标记「非双语」，这首歌不再报双语未整理": "Marked as non-bilingual; this track will no longer be reported as unmerged bilingual lyrics.",
+    "已取消「非双语」标记，下次扫描会重新判定": "Non-bilingual mark cleared; the next scan will re-evaluate it.",
+    "已标记为已处理，后续库没变化时跳过处理": "Marked as handled; skipped while the library remains unchanged.",
+    "已取消「已处理」标记": "Handled mark cleared.",
+    "歌词已保存": "Lyrics saved.",
+    "曲目不在曲库里": "Track is no longer in the library.",
+    "曲目没有该问题，未执行": "The track does not have that issue; nothing was executed.",
+    "无需修改": "No changes needed.",
+    "纯音乐": "Instrumental.",
+    "已有歌词": "Already has lyrics.",
+    "已有歌词，未勾选覆盖": "Already has lyrics; overwrite was not selected.",
+    "已人工确认或标记，默认保留": "Manually confirmed or marked; kept by default.",
+    "没有匹配够好的候选": "No sufficiently good candidate matched.",
+    "歌词已写入，但曲库保存失败": "Lyrics were written, but saving them to the library failed.",
     "@joblog/lyrics_save_failed": "Save result: failed to save {n} tracks to the library: {detail}",
     "@joblog/lyrics_platform_failed": "{name}: platform lookup failed, can retry: {detail}",
     "@joblog/lyrics_no_candidate": "{name}: no sufficiently good candidate",
@@ -318,6 +367,7 @@ const I18N_TEXT = {
     "@job/cue_split_cancelled": "Cancelled; {n} files were split.",
     "@job/cue_split_failed": "Interrupted after splitting {n} files: {detail}",
     "@job/cue_target_exists": "Split stopped: the output file already exists ({file}). Use resume split to keep existing tracks and fill the rest.",
+    "@job/cue_target_duplicate": "Split stopped: tracks {first} and {second} would both produce {file}; the whole batch was rejected.",
     "@job/cue_split_done": "Split {n} files to {dir}. The source full file and cue were not deleted; use Preview organize to import them by tag.",
     "@job/cue_tag_start": "Writing tags and renaming {n} files from the cue…",
     "@job/cue_tag_cancelled": "Cancelled; {n} tracks were processed.",
@@ -408,6 +458,12 @@ const I18N_TEXT = {
     "@detail/tagio_error": "Tag operation failed.",
     "@detail/lrc_write_io": "File write failed: {detail}",
     "@detail/lrc_write_verify_failed": "The lyrics file did not match after writing (wrote {written} bytes, read back {read}).",
+    "@detail/lrc_write_verify_failed_restored": "The lyrics file did not match after writing (wrote {written} bytes, read back {read}). The original file was restored automatically.",
+    "@detail/lrc_write_verify_failed_deleted": "The lyrics file did not match after writing (wrote {written} bytes, read back {read}). The partially written new file was deleted.",
+    "@detail/lrc_readback_io": "Could not read the lyrics file back after writing: {detail_reason_text}",
+    "@detail/lrc_readback_io_restored": "Could not read the lyrics file back after writing: {detail_reason_text}. The original file was restored automatically.",
+    "@detail/lrc_readback_io_deleted": "Could not read the lyrics file back after writing: {detail_reason_text}. The partially written new file was deleted.",
+    "@detail/lrc_write_io_restored": "File write failed: {detail}. The original file was restored automatically.",
     "@detail/lrc_read_io": "Could not read the lyrics file: {detail}",
     "@detail/db_corrupt": "The library is in corrupt-protection mode and refused the write. Run a full scan to recover.",
     "@detail/db_tracks_invalid": "The library's track table has an invalid structure and refused the write.",
@@ -651,7 +707,7 @@ const I18N_TEXT = {
     "首次登录": "First sign-in",
     "请输入内置账号 admin 和初始密码，登录成功后必须先修改密码才能使用。": "Enter the built-in admin account and initial password; after signing in you must change the password before using the app.",
     "乐库医生 MusicLibDoc · 配置损坏": "MusicLibDoc · Config corrupt",
-    "当前入口不允许恢复，请从飞牛桌面图标或 NAS 本机操作。": "Restore is not allowed from this entry point; use the Feiniu desktop icon or the NAS itself.",
+    " 当前入口不允许恢复，请从飞牛桌面图标或 NAS 本机操作。": " Restore is not allowed from this entry point; use the Feiniu desktop icon or the NAS itself.",
     "未找到可用备份，请手工修复数据目录中的 .corrupt 文件。": "No usable backup found; repair the .corrupt file in the data directory manually.",
     "配置文件 config.json 解析失败，已停止首次设置。": "Failed to parse config.json; first-time setup stopped.",
     "登录入口已锁定": "Sign-in locked",
@@ -682,7 +738,7 @@ const I18N_TEXT = {
     "· 正在检查": "· Checking",
     "· {n} 项失败": "· {n} failed",
     "· 前面还有 {n} 个任务": "· {n} tasks ahead",
-    "· 建议保存为 UTF-8": "· Recommended to save as UTF-8",
+    " · 建议保存为 UTF-8": " · Recommended to save as UTF-8",
     "无歌词": "No lyrics",
     "· 正文基本一致，候选可补时间轴": "· Lyrics mostly match; a candidate can provide the timeline",
     "· 无时间轴": "· No timeline",
@@ -2296,16 +2352,38 @@ function trServer(text) {
 function trApiParams(params) {
   const p = Object.assign({}, params || {});
   const raw = p.detail != null ? trServer(String(p.detail)) : "";
+  const reason = p.detail_reason != null ? trServer(String(p.detail_reason)) : raw;
+  p.detail_text = raw;
+  p.detail_reason_text = reason;
   const code = String(p.detail_code || "");
-  if (!code) {
-    if (p.detail != null) p.detail_text = raw;
-    return p;
-  }
+  if (!code) return p;
   const dict = I18N_TEXT[currentLang()] || {};
   const key = "@detail/" + code;
-  const fill = Object.assign({}, p, { detail: raw });
+  const fill = Object.assign({}, p, { detail: raw, detail_reason_text: reason });
   p.detail_text = dict[key] ? formatText(dict[key], fill) : raw;
   return p;
+}
+
+/* 扫描问题标签：label 由后端中文兜底，英文按 issue.code 查 @issue/<code>。 */
+function trIssueLabel(item) {
+  if (!item) return "";
+  const code = String(item.code || "");
+  const dict = I18N_TEXT[currentLang()] || {};
+  const key = code ? "@issue/" + code : "";
+  if (key && dict[key]) return dict[key];
+  return trServer(item.label || code);
+}
+
+/* 平台槽位歌词的审核提示：新数据带 code/params，旧数据仍显示中文原文。 */
+function trLyricReview(track) {
+  if (!track) return "";
+  const code = String(track.lyric_review_code || "");
+  if (code) {
+    const dict = I18N_TEXT[currentLang()] || {};
+    const key = "@issue/" + code;
+    if (dict[key]) return formatText(dict[key], track.lyric_review_params || {});
+  }
+  return trServer(track.lyric_review || "");
 }
 
 /* 整理/改路径返回的执行说明：note_code / note_parts + 中文 note 兜底。 */

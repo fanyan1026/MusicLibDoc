@@ -312,10 +312,10 @@ function albumTrackCardHtml(t, al) {
       text_wrong: tr("正文不符"), doubt: tr("存疑"), axis_ok: tr("时间轴达标"), axis_short: tr("时间轴偏短")
     }[t.compare.verdict] || t.compare.verdict;
     const color = ["doubt", "text_wrong", "axis_short"].includes(t.compare.verdict) ? "var(--amber)" : "var(--muted)";
-    meta.push(`<span title="${esc(t.compare.detail || "")}" style="color:${color}">${tr("已比对：{verdict}", { verdict: esc(verdict) })}</span>`);
+    meta.push(`<span title="${esc(trServer(t.compare.detail || ""))}" style="color:${color}">${tr("已比对：{verdict}", { verdict: esc(verdict) })}</span>`);
   }
   if (t.instrumental) meta.push(tr("纯音乐"));
-  if (t.lyric_review) meta.push(`<span style="color:var(--amber)" title="${esc(t.lyric_review)}">${tr("待确认")}</span>`);
+  if (t.lyric_review) meta.push(`<span style="color:var(--amber)" title="${esc(trLyricReview(t))}">${tr("待确认")}</span>`);
   if (t.perfect) meta.push(`<span style="color:var(--lime)">${tr("已处理")}</span>`);
   if (t.notbilingual) meta.push(`<span style="color:var(--muted)" title="${tr("人工标记：这首不按双语处理")}">${tr("非双语")}</span>`);
   if (t.verify && ["ok", "warn", "wrong"].includes(t.verify.status)) {
@@ -324,7 +324,7 @@ function albumTrackCardHtml(t, al) {
   }
   const safeIssues = t.issues || [];
   const issues = safeIssues.length ? `<div class="album-issues">${safeIssues.map(i =>
-    `<span class="issue ${i.level === "high" ? "bad" : ""}${i.level === "info" ? " info" : ""}" title="${esc(i.detail)}">${i.level === "info" ? tr("提醒 · ") : ""}${esc(i.label || i.code)}<small> · ${esc(i.detail)}</small></span>`).join("")}</div>`
+    `<span class="issue ${i.level === "high" ? "bad" : ""}${i.level === "info" ? " info" : ""}" title="${esc(trServer(i.detail))}">${i.level === "info" ? tr("提醒 · ") : ""}${esc(trIssueLabel(i))}<small> · ${esc(trServer(i.detail))}</small></span>`).join("")}</div>`
     : `<div class="sr-sub muted">${tr("无问题")}</div>`;
   const disc = (al.discs || 0) > 1 ? `<small class="muted">${tr("CD{disc} · {track}　", { disc: t.disc || 1, track: esc(t.track_no || "") })}</small>` : "";
   return `<div class="stat-row album-track">

@@ -66,7 +66,7 @@ async function flagTrack(id, flag, value) {
     const r = await api("/api/track/flag", {
       method: "POST", body: JSON.stringify(withDryRun({ id, flag, value }))
     });
-    toast(r.message || tr("已更新标记"), "ok");
+    toast(trServer(r.message) || tr("已更新标记"), "ok");
     if (r.track) patchLocalTrack(r.track);
     if (S.view === "detail") renderDetail();
     renderMain();

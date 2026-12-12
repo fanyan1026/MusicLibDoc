@@ -135,13 +135,13 @@ def iter_js_strings(src):
                 i += 2
                 continue
             if c == "/":
-                prev = ""
-                j = i - 1
-                while j >= 0 and src[j].isspace():
-                    j -= 1
-                if j >= 0:
-                    prev = src[j]
-                if prev == "" or prev in "([{:;,=!&|?+-*%<>~^":
+                prefix = src[:i].rstrip()
+                prev = prefix[-1:] or ""
+                # return /"/ 这类正则字面量前面是关键字而不是单个符号；
+                # 只按上一个字符判断会把 / 当除法，随后 " 被误当成 JS 字符串。
+                regex_context = bool(re.search(
+                    r"(?:return|case|typeof|delete|void|throw|in|of|yield|await)\s*$", prefix))
+                if prev == "" or prev in "([{:;,=!&|?+-*%<>~^" or regex_context:
                     i += 1
                     in_class = False
                     while i < len(src):
@@ -236,11 +236,18 @@ def count_file(path):
     return count_text(path.read_text(encoding="utf-8"))
 
 
+def bare_js_texts(text):
+    """返回未经 tr() 的中文字面量集合；模板只取静态文本。"""
+    items = []
+    for _, content, is_tr, quote in iter_js_strings(text):
+        if is_tr or not literal_has_chinese(content, quote == "`"):
+            continue
+        items.append(template_static_text(content) if quote == "`" else content)
+    return sorted(set(items))
+
+
 def count_text(text):
-    return sum(
-        1 for _, content, is_tr, quote in iter_js_strings(text)
-        if not is_tr and literal_has_chinese(content, quote == "`")
-    )
+    return len(bare_js_texts(text))
 
 
 class _HTMLText(HTMLParser):
@@ -257,7 +264,7 @@ class _HTMLText(HTMLParser):
             self.skip += 1
         if not self.skip:
             for name, value in attrs:
-                if name in ("title", "placeholder", "aria-label") and value:
+                if name in ("title", "placeholder", "aria-label", "alt") and value:
                     value = " ".join(value.split())
                     if re.search(r"[\u4e00-\u9fff]", value):
                         self.attrs.append(value)
@@ -280,20 +287,31 @@ def en_dict_keys():
     return set(re.findall(r'\n    "((?:[^"\\]|\\.)*)"\s*:', src))
 
 
-def count_html(path):
-    """静态 HTML 可见中文是否都有英文表 key；语言自称不计。"""
+def html_missing_items(path):
+    """静态 HTML 可见中文里，没有英文表 key 的部分。"""
     parser = _HTMLText()
     parser.feed(path.read_text(encoding="utf-8"))
     keys = en_dict_keys()
     items = parser.text + parser.attrs
-    return sum(1 for text in items if text not in HTML_ALLOW and text not in keys)
+    return sorted({text for text in items if text not in HTML_ALLOW and text not in keys})
+
+
+def count_html(path):
+    return len(html_missing_items(path))
+
+
+def html_script_missing_items(path):
+    text = path.read_text(encoding="utf-8")
+    bodies = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", text, re.S)
+    items = []
+    for body in bodies:
+        items.extend(bare_js_texts(body))
+    return sorted(set(items))
 
 
 def count_html_scripts(path):
-    """登录页的内联脚本不在 web-src 里，单独按 JS 字面量统计。"""
-    text = path.read_text(encoding="utf-8")
-    bodies = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", text, re.S)
-    return sum(count_text(body) for body in bodies)
+    """登录页/首页的内联脚本不在 web-src 里，单独按 JS 字面量统计。"""
+    return len(html_script_missing_items(path))
 
 
 def count_tr_missing_text(text, keys):
@@ -302,7 +320,8 @@ def count_tr_missing_text(text, keys):
         if not is_tr or not literal_has_chinese(content, quote == "`"):
             continue
         key = template_static_text(content) if quote == "`" else content
-        key = " ".join(key.split())
+        # 不做空白压缩：运行时 tr() 按原始整串精确查表，门禁压缩后会把
+        # 多行/带空格的 key 误判为已翻译，实际运行时仍回退中文。
         if key and key not in keys:
             missing.append((line, key))
     return missing
@@ -475,6 +494,33 @@ def go_item_code_missing():
     return missing
 
 
+def go_common_response_code_missing():
+    """审计动作码与通知测试 result code 也必须有英文模板。
+
+    auditmeta 的 action_code 不在 WriteErrC 里，notify 的 email_code/wecom_code
+    也不是错误码，之前的门禁都扫不到；新增漏翻会静默显示英文表里的原码。
+    """
+    keys = en_dict_keys()
+    missing = []
+    audit_src = ROOT / "internal" / "auditmeta" / "actions.go"
+    if audit_src.exists():
+        text = audit_src.read_text(encoding="utf-8")
+        codes = set(re.findall(r'(?:Code:\s*|,\s*)"([a-z][a-z0-9_]+)"', text))
+        for code in sorted(codes):
+            if "@audit/" + code not in keys:
+                missing.append(f"internal/auditmeta/actions.go @audit/{code}")
+    for path in sorted((ROOT / "internal").rglob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'"(?:email|wecom)_code"\s*:\s*"([a-z][a-z0-9_]+)"', text):
+            code = m.group(1)
+            if "@api/" + code not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.relative_to(ROOT)}:{line} @api/{code}")
+    return missing
+
+
 def go_bare_error():
     """错误响应必须走 WriteErr/WriteErrC，不能直接 WriteJSON 一个 error 字段。"""
     missing = []
@@ -488,25 +534,33 @@ def go_bare_error():
     return missing
 
 
-def scan():
-    counts = {}
+def scan_items():
+    items = {}
     for path in sorted(SRC.glob("*.js")):
         if path.name in EXEMPT:
             continue
-        counts[path.name] = count_file(path)
+        items[path.name] = bare_js_texts(path.read_text(encoding="utf-8"))
     if INDEX.exists():
-        counts["index.html"] = count_html(INDEX)
+        items["index.html"] = html_missing_items(INDEX)
+        items["index.html#script"] = html_script_missing_items(INDEX)
     if LOGIN.exists():
-        counts["login.html"] = count_html(LOGIN)
-        counts["login.html#script"] = count_html_scripts(LOGIN)
-    return counts
+        items["login.html"] = html_missing_items(LOGIN)
+        items["login.html#script"] = html_script_missing_items(LOGIN)
+    return items
+
+
+def scan():
+    return {name: len(values) for name, values in scan_items().items()}
 
 
 def main():
-    counts = scan()
+    items = scan_items()
+    counts = {name: len(values) for name, values in items.items()}
     if "--write" in sys.argv:
+        data = {name: {"count": len(values), "items": values}
+                for name, values in sorted(items.items())}
         BASELINE.write_text(
-            json.dumps(counts, ensure_ascii=False, indent=2) + "\n",
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         print(f"已写入 {BASELINE.relative_to(ROOT)}")
@@ -523,8 +577,20 @@ def main():
         if old is None:
             if count:
                 errors.append(f"{name}: 新文件有 {count} 个裸中文文案")
-        elif count > old:
-            errors.append(f"{name}: 裸中文文案从 {old} 增加到 {count}")
+            continue
+        if isinstance(old, int):
+            old_count = old
+            old_items = None
+        else:
+            old_count = int(old.get("count", len(old.get("items", []))))
+            old_items = set(old.get("items", []))
+        if count > old_count:
+            errors.append(f"{name}: 裸中文文案从 {old_count} 增加到 {count}")
+        if old_items is not None:
+            added = sorted(set(items.get(name, [])) - old_items)
+            if added:
+                sample = "、".join(added[:3])
+                errors.append(f"{name}: 出现基线外的新裸文案：{sample}")
 
     if errors:
         print("前端文案门禁未通过：", file=sys.stderr)
@@ -618,6 +684,15 @@ def main():
     missing = go_bare_error()
     if missing:
         print("以下错误响应绕过了统一写入函数：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_common_response_code_missing()
+    if missing:
+        print("以下审计/通知稳定码缺少英文模板：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

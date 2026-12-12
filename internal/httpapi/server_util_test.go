@@ -70,7 +70,10 @@ func TestCauseDetailCarriesDetailErrorCode(t *testing.T) {
 	if p["detail_code"] != "lrc_write_io" || p["path"] != "x.lrc" {
 		t.Fatalf("causeDetail = %#v", p)
 	}
-	if p["detail"] != "permission denied" {
-		t.Fatalf("detail fallback = %#v", p["detail"])
+	if p["detail"] != "外层：permission denied" {
+		t.Fatalf("detail 应保留外层事务结果 = %#v", p["detail"])
+	}
+	if p["detail_reason"] != "permission denied" {
+		t.Fatalf("detail_reason 应保留内层原因 = %#v", p["detail_reason"])
 	}
 }

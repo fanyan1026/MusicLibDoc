@@ -28,7 +28,10 @@ async function flagTracks(ids, flag, value) {
     const r = await api("/api/track/flag-batch", {
       method: "POST", body: JSON.stringify(withDryRun({ ids, flag, value }))
     });
-    toast(r.message || tr("{action}完成", { action: label }), r.skipped && r.skipped.length ? "err" : "ok");
+    const msg = r.message_code
+      ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
+      : (trServer(r.message) || tr("{action}完成", { action: label }));
+    toast(msg, r.skipped && r.skipped.length ? "err" : "ok");
     S.selTracks.clear();
     (r.tracks || []).forEach(patchLocalTrack);
     renderMain();

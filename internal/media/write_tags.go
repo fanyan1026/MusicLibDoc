@@ -37,7 +37,8 @@ func wrapWriteError(err error, format string) error {
 		return nil
 	}
 	switch tagio.KindOf(err) {
-	case tagio.KindUnsupportedFormat, tagio.KindUnsupportedField, tagio.KindInvalidValue:
+	case tagio.KindUnsupportedFormat, tagio.KindUnsupportedField, tagio.KindInvalidValue,
+		tagio.KindIO, tagio.KindPartial:
 		return err
 	}
 	return &tagio.Error{

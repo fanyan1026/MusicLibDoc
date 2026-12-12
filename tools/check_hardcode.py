@@ -7,7 +7,8 @@
 - 外部 URL 只允许出现在 provider 的平台入口注册表；
 - 可执行文件/系统绝对路径只允许出现在 avio 的发现候选，或 trimapi 的固定
   socket 路径；
-- 监听端口只允许出现在 httpapi 的 DefaultListenPort 定义；
+- 监听端口只允许出现在 httpapi 的 DefaultListenPort 定义；`port`/`ListenPort`
+  语境和 URL 里的裸端口都会检查，标准协议端口（80/443/465 等）豁免；
 - 生产代码不再直接 os.Getenv("...")，统一走 internal/envkeys。
 
 测试文件不扫：测试里的样例路径和临时端口本来就是可读性优先。
@@ -26,16 +27,25 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parent.parent
 SCAN_DIRS = [ROOT / "internal", ROOT / "cmd"]
 
-URL_RE = re.compile(r'"(?:https?://)([^"\s]+)"')
-PATH_RE = re.compile(r'"(?:/vol[0-9]+|/usr/|/var/|/home/|/opt/|/mnt/|[A-Za-z]:\\\\)([^"]*)"')
-PORT_RE = re.compile(r"\b8899\b")
+URL_RE = re.compile(r'(?i)(?:"|`)(https?://[^"`\s]*)(?:"|`)')
+PATH_RE = re.compile(r'(?:"|`)((?:/vol[0-9]+|/usr/|/var/|/home/|/opt/|/mnt/|[A-Za-z]:\\\\)[^"`]*)')
+# 端口识别不靠“所有 4/5 位数字”，而是看它是否紧跟在 port/listen/addr/host
+# 语境里，或写成 URL 的 :port；避免把年份、超时、字节数误报成端口。
+PORT_CONTEXT_RE = re.compile(r'(?i)(?:^|[^A-Za-z0-9])(?:[A-Za-z]*Port|port|listen|addr|host)\s*(?::=|:|=|is)?\s*(\d{2,5})\b')
+PORT_URL_RE = re.compile(r'(?i)(?:https?://[^"`\s]+|[\w.-]+):(\d{3,5})(?:["`/\s]|$)')
 GETENV_RE = re.compile(r'(?:os\.Getenv|os\.LookupEnv)\s*\(\s*"')
+# 协议标准端口（HTTP/HTTPS/SMTP/IMAP/POP3）不是业务监听端口，不要求收口。
+ALLOW_PORT_VALUES = {"0", "1", "25", "80", "110", "143", "443", "465", "587", "993", "995", "65535"}
 
 ALLOW_URL = {
     # 平台入口注册表：外部主机名集中在这里。
     "internal/provider/providers.go": {"*"},
     # 飞牛本地开放 API 的固定入口。
     "internal/trimapi/trimapi.go": {"http://localhost/api/v1/trimapp"},
+    # 封面 URL 的协议嗅探（只判断前缀，不拼主机）。
+    "internal/provider/cover.go": {"http://", "https://"},
+    # Webhook URL 的协议前缀校验。
+    "internal/notify/notify.go": {"http://", "https://"},
 }
 ALLOW_PATH = {
     # ffmpeg/ffprobe 的候选路径集中在这里。
@@ -60,6 +70,10 @@ def allowed(table, rel, value):
     return "*" in rules or value in rules
 
 
+def allowed_port(rel, value):
+    return value in ALLOW_PORT_VALUES or allowed(ALLOW_PORT, rel, value)
+
+
 def scan_value(rel, line_no, value, table, label):
     if allowed(table, rel, value):
         return
@@ -75,13 +89,16 @@ def scan_file(path):
             continue
 
         for m in URL_RE.finditer(raw):
-            scan_value(rel, line_no, m.group(0)[1:-1], ALLOW_URL, "URL")
+            scan_value(rel, line_no, m.group(1), ALLOW_URL, "URL")
 
         for m in PATH_RE.finditer(raw):
-            scan_value(rel, line_no, m.group(0)[1:-1], ALLOW_PATH, "绝对路径")
+            scan_value(rel, line_no, m.group(1), ALLOW_PATH, "绝对路径")
 
-        if PORT_RE.search(raw):
-            scan_value(rel, line_no, "8899", ALLOW_PORT, "端口")
+        ports = {m.group(1) for m in PORT_CONTEXT_RE.finditer(raw)}
+        ports |= {m.group(1) for m in PORT_URL_RE.finditer(raw)}
+        for port in sorted(ports):
+            if not allowed_port(rel, port):
+                errors.append(f"{rel}:{line_no} 出现裸端口：{port}")
 
         if GETENV_RE.search(raw):
             errors.append(f'{rel}:{line_no} 直接写了环境变量名，应改用 internal/envkeys')

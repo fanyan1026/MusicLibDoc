@@ -429,14 +429,14 @@ function renderJob(j) {
   if (sum.aligned) bits.push(tr("整张对齐 {n}", { n: sum.aligned }));
   // 扫描类任务用 warning 下发「未发现音频文件 / 旧记录已保留」这类必须让
   // 用户看到的信息；以前只写进日志，任务条显示「0 首」看不出异常。
-  if (sum.warning) bits.push(String(sum.warning));
+  if (sum.warning) bits.push(trServer(String(sum.warning)));
   if (finished && sum.dry_run) bits.push(tr("仅预检：没有写入任何文件（取消勾选「仅预检不写入」才会真正修改）"));
   const rows = [];
-  (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.label || a.action || tr("修复"))}</td><td>${esc(a.name)}</td><td>${esc(a.detail || a.details || (a.source ? tr("{source} · {score} 分", { source: a.source, score: a.score }) : ""))}</td></tr>`));
-  (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">${tr("失败")}</td><td>${esc(a.name || a.id)}</td><td>${esc(a.error || a.reason || "")}</td></tr>`));
+  (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.action_code ? trAction(a.action_code, a.label || a.action || tr("修复")) : trServer(a.label || a.action || tr("修复")))}</td><td>${esc(a.name)}</td><td>${esc(trServer(a.detail || a.details || (a.source ? tr("{source} · {score} 分", { source: a.source, score: a.score }) : "")))}</td></tr>`));
+  (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">${tr("失败")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trServer(a.error || a.reason || ""))}</td></tr>`));
   const skippedRows = Array.isArray(sum.skipped_items) ? sum.skipped_items :
     (Array.isArray(sum.skipped) ? sum.skipped : []);
-  skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? tr("存疑") : tr("跳过")}</td><td>${esc(a.name || a.id)}</td><td>${esc(a.reason || a.detail || "")}</td></tr>`));
+  skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? tr("存疑") : tr("跳过")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trServer(a.reason || a.detail || ""))}</td></tr>`));
   const hasRows = rows.length > 0;
   const skippedDirs = (j.kind === "scan" || j.kind === "watchscan" || sum.reused != null) &&
     Array.isArray(sum.skipped_dirs) ? sum.skipped_dirs : [];

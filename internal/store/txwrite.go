@@ -17,7 +17,36 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
+
+// withTxResult 把事务最终状态挂到 DetailError 的 params 上，同时保留内层
+// detail_code。外层 error 文案继续说明“已自动还原/已删除新建文件”，前端
+// 既能看到文件最终状态，也能按内层 code 本地化真正原因。
+func withTxResult(err error, restored, deleted bool) error {
+	de, ok := core.DetailErrorOf(err)
+	if !ok {
+		return err
+	}
+	params := core.Obj{}
+	for k, v := range de.Params {
+		params[k] = v
+	}
+	params["tx_restored"] = restored
+	params["tx_deleted"] = deleted
+	code := de.Code
+	switch code {
+	case "lrc_readback_io", "lrc_write_verify_failed", "lrc_write_io":
+		switch {
+		case deleted:
+			code += "_deleted"
+		case restored:
+			code += "_restored"
+		}
+	}
+	return core.NewDetailError(code, err, params)
+}
 
 // TxWrite 执行一次「留底 → 写入 → 校验 → 失败自动还原」。
 // path 不存在（新建文件）时不留底；此时写入失败会删除写了一半的新文件，
@@ -48,7 +77,7 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 			return fmt.Errorf("%v；自动还原失败（原内容保留在 %s）：%v", werr, stage, rerr)
 		}
 		restored = true
-		return werr
+		return withTxResult(werr, true, false)
 	}
 	if verify == nil {
 		restored = true
@@ -59,13 +88,13 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 			// 新建文件没有留底可还原。校验失败时文件已经写出来了，不能把
 			// 可能内容不对的半成品留在曲库目录里给下一次扫描当正式歌词。
 			_ = os.Remove(path)
-			return fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原；已删除新建文件）：%w", verr)
+			return withTxResult(fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原；已删除新建文件）：%w", verr), false, true)
 		}
 		if rerr := restoreFile(stage, path); rerr != nil {
 			return fmt.Errorf("写入后校验失败：%v；自动还原失败（原内容保留在 %s）：%v", verr, stage, rerr)
 		}
 		restored = true
-		return fmt.Errorf("写入后校验失败，已自动还原：%w", verr)
+		return withTxResult(fmt.Errorf("写入后校验失败，已自动还原：%w", verr), true, false)
 	}
 	restored = true
 	return nil

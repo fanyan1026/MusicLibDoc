@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
@@ -102,6 +103,13 @@ func ListAudit(limit int) []core.Obj {
 		var item core.Obj
 		if json.Unmarshal([]byte(line), &item) != nil {
 			continue
+		}
+		// 旧记录只有中文 action。读取时回填 action_code，前端无需再匹配中文，
+		// 历史高风险操作（恢复备份/恢复损坏配置）也能继续高亮。
+		if _, ok := item["action_code"]; !ok {
+			if code := auditmeta.CodeForLabel(core.Str(item["action"])); code != "" {
+				item["action_code"] = code
+			}
 		}
 		all = append(all, item)
 	}

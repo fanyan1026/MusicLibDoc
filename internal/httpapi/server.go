@@ -2482,8 +2482,15 @@ func Handler(assets fs.FS) http.Handler {
 		if statFailed > 0 {
 			msg += fmt.Sprintf("；另有 %d 个文件或目录无法检查（权限或 IO 异常），详见日志", statFailed)
 		}
+		code := "cover_gc_done"
+		if failed > 0 || statFailed > 0 {
+			code = "cover_gc_done_warn"
+		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "removed": removed, "failed": failed,
-			"stat_failed": statFailed, "bytes": freed, "message": msg})
+			"stat_failed": statFailed, "bytes": freed, "message": msg,
+			"message_code": code,
+			"message_params": core.Obj{"removed": removed, "size": humanBytes(freed),
+				"failed": failed, "stat_failed": statFailed}})
 	}))
 
 	// 轻量互斥状态：设置页在「任务进行中」时用它轮询何时恢复清理按钮，
@@ -2523,7 +2530,13 @@ func Handler(assets fs.FS) http.Handler {
 		if len(failed) > 0 {
 			msg += fmt.Sprintf("；%d 个文件删除失败", len(failed))
 		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "files": files, "bytes": size, "failed": failed, "message": msg})
+		code := "play_cache_clear_done"
+		if len(failed) > 0 {
+			code = "play_cache_clear_done_warn"
+		}
+		WriteJSON(w, 200, core.Obj{"ok": true, "files": files, "bytes": size, "failed": failed, "message": msg,
+			"message_code":   code,
+			"message_params": core.Obj{"files": files, "size": humanBytes(size), "failed": len(failed)}})
 	}))
 
 	mux.HandleFunc("/api/sources", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -2745,7 +2758,13 @@ func Handler(assets fs.FS) http.Handler {
 		if len(skipped) > 0 {
 			msg += fmt.Sprintf("，跳过 %d 首", len(skipped))
 		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "tracks": tracks, "skipped": skipped})
+		code := map[string]string{
+			"perfect": "flag_batch_perfect", "instrumental": "flag_batch_instrumental",
+			"notbilingual": "flag_batch_notbilingual", "clear": "flag_batch_clear",
+		}[flag]
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "tracks": tracks, "skipped": skipped,
+			"message_code":   code,
+			"message_params": core.Obj{"n": len(tracks), "skipped": len(skipped)}})
 	}))
 
 	mux.HandleFunc("/api/album/versions", RequireAuth(func(w http.ResponseWriter, r *http.Request) {

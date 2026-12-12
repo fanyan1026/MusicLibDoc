@@ -1842,6 +1842,18 @@ func ReadAudio(path string) (info *AudioInfo, err error) {
 			Message: "暂不支持该音频格式",
 		}
 	}
+	// 0 字节文件不是可解析音频。部分容器解析器对空文件很宽容，会返回空元数据
+	// 而不是报错；这里统一拒绝，避免扫描把空壳当成正常曲目。
+	if info, statErr := os.Stat(path); statErr != nil {
+		return nil, statErr
+	} else if info.Size() == 0 {
+		return nil, &tagio.Error{
+			Kind:    tagio.KindReadFailed,
+			Op:      "read",
+			Format:  ext,
+			Message: "音频文件为空",
+		}
+	}
 	switch ext {
 	case ".flac":
 		return ReadFLAC(path)

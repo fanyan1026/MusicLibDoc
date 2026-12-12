@@ -1,16 +1,70 @@
 {
-  "00-state.js": 0,
-  "01-core.js": 0,
-  "02-library.js": 0,
-  "03-dir-tree.js": 0,
-  "04-main-view.js": 0,
-  "05-album-detail.js": 0,
-  "06-actions.js": 0,
-  "07-modal.js": 0,
-  "08-jobs.js": 0,
-  "09-settings.js": 12,
-  "10-init.js": 0,
-  "index.html": 0,
-  "login.html": 0,
-  "login.html#script": 0
+  "00-state.js": {
+    "count": 0,
+    "items": []
+  },
+  "01-core.js": {
+    "count": 0,
+    "items": []
+  },
+  "02-library.js": {
+    "count": 0,
+    "items": []
+  },
+  "03-dir-tree.js": {
+    "count": 0,
+    "items": []
+  },
+  "04-main-view.js": {
+    "count": 0,
+    "items": []
+  },
+  "05-album-detail.js": {
+    "count": 0,
+    "items": []
+  },
+  "06-actions.js": {
+    "count": 0,
+    "items": []
+  },
+  "07-modal.js": {
+    "count": 0,
+    "items": []
+  },
+  "08-jobs.js": {
+    "count": 0,
+    "items": []
+  },
+  "09-settings.js": {
+    "count": 7,
+    "items": [
+      "其它",
+      "华语",
+      "女歌手",
+      "日韩",
+      "欧美",
+      "男歌手",
+      "组合"
+    ]
+  },
+  "10-init.js": {
+    "count": 0,
+    "items": []
+  },
+  "index.html": {
+    "count": 0,
+    "items": []
+  },
+  "index.html#script": {
+    "count": 0,
+    "items": []
+  },
+  "login.html": {
+    "count": 0,
+    "items": []
+  },
+  "login.html#script": {
+    "count": 0,
+    "items": []
+  }
 }

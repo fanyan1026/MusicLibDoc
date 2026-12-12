@@ -99,6 +99,9 @@ func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
 	cands := provider.SearchAll(probe, cfg, candidateLimit)
 	enriched := core.EnrichCandidates(probe, cands, cfg, len(cands))
 	errors := provider.DiagList(cfg)
+	// DiagItems 依赖 cfg["_diag"]；必须在 delete 之前取快照，否则结构化诊断
+	// 永远返回空数组，前端也拿不到 provider_unavailable 的明细。
+	errorItems := provider.DiagItems(cfg)
 	delete(cfg, "_diag")
 	out := make([]interface{}, 0, len(enriched))
 	for _, e := range enriched {
@@ -126,7 +129,7 @@ func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
 	return Obj{
 		"candidates":  out,
 		"errors":      errors,
-		"error_items": provider.DiagItems(cfg),
+		"error_items": errorItems,
 		// 实际用于检索的歌名/歌手/专辑，回传给搜索框显示，避免框里仍旧是目录名。
 		"query": Obj{
 			"title":  core.Str(probe["title"]),

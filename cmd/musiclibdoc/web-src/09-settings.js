@@ -164,7 +164,10 @@ function clearCoverCache() {
         const d = await api("/api/cover/gc", { method: "POST" });
         // 删除失败或文件无法检查（权限/IO）时都用警告色，别让用户以为全部成功。
         const trouble = Number(d.failed || 0) + Number(d.stat_failed || 0);
-        toast(d.message || tr("封面缓存已清理"), trouble > 0 ? "warn" : "ok");
+        const msg = d.message_code
+          ? trApiItem({ error_code: d.message_code, error_params: d.message_params, error: d.message })
+          : (trServer(d.message) || tr("封面缓存已清理"));
+        toast(msg, trouble > 0 ? "warn" : "ok");
       } catch (e) {
         toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {
@@ -182,7 +185,9 @@ function clearPlayCache() {
       if (btn) { btn.disabled = true; btn.textContent = tr("清理中…"); }
       try {
         const d = await api("/api/cache/clear", { method: "POST" });
-        toast(d.message || tr("试听缓存已清理"), "ok");
+        toast(d.message_code
+          ? trApiItem({ error_code: d.message_code, error_params: d.message_params, error: d.message })
+          : (trServer(d.message) || tr("试听缓存已清理")), "ok");
       } catch (e) {
         toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {

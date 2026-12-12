@@ -159,12 +159,25 @@ func tagDetail(err error) core.Obj {
 // causeDetail 把底层 DetailError 的稳定码带进 params.detail_code；调用方保留
 // 自己的外层 code（例如 lyrics_write_failed），只把「为什么失败」交给前端本地化。
 func causeDetail(err error) core.Obj {
+	// 外层 err 可能来自 store.TxWrite，带“已自动还原/已删除新建文件”等事务
+	// 结果；DetailError 的内层 Err 只是“为什么校验失败”。两层都保留：
+	// detail 给中文兜底，detail_reason 给前端按 @detail/<code> 本地化原因。
 	p := core.Obj{"detail": err.Error()}
 	if de, ok := core.DetailErrorOf(err); ok {
-		p["detail"] = de.Err.Error()
 		p["detail_code"] = de.Code
 		for k, v := range de.Params {
+			if k == "detail" {
+				if s := core.Str(v); s != "" && s != err.Error() {
+					p["detail_reason"] = s
+				}
+				continue
+			}
 			p[k] = v
+		}
+		if de.Err != nil && de.Err.Error() != err.Error() {
+			if _, exists := p["detail_reason"]; !exists {
+				p["detail_reason"] = de.Err.Error()
+			}
 		}
 	}
 	return p

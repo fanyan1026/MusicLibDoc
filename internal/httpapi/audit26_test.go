@@ -1,6 +1,10 @@
 package httpapi
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
+)
 
 // 第二十六份复审 minor：统一审计不能只覆盖 POST，后续新增 PUT/DELETE/PATCH
 // 写接口也应自动留痕；GET/HEAD/OPTIONS 仍视为读操作。
@@ -30,8 +34,8 @@ func TestAuditActionCode(t *testing.T) {
 		"/api/unknown/write":    "write_op",
 	}
 	for path, want := range cases {
-		if _, got := auditAction(path); got != want {
-			t.Fatalf("auditAction(%q) code=%q，期望 %q", path, got, want)
+		if got := auditmeta.ForPath(path).Code; got != want {
+			t.Fatalf("auditmeta.ForPath(%q) code=%q，期望 %q", path, got, want)
 		}
 	}
 }

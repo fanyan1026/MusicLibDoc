@@ -45,7 +45,7 @@ func WriteTextVerified(path, text string) error {
 	}, func(p string) error {
 		got, err := os.ReadFile(p) // #nosec G304 -- 刚写入的歌词文件
 		if err != nil {
-			return core.NewDetailError("lrc_write_verify_failed", err, core.Obj{"path": filepath.Base(p), "detail": err.Error()})
+			return core.NewDetailError("lrc_readback_io", err, core.Obj{"path": filepath.Base(p), "detail": err.Error()})
 		}
 		if string(got) != final {
 			msg := fmt.Sprintf("读回内容与写入不一致（写入 %d 字节，读回 %d 字节）", len(final), len(got))

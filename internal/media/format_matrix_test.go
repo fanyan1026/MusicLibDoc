@@ -33,7 +33,7 @@ func assertReadEmptyFileTyped(t *testing.T, ext string) {
 	}
 	_, err := ReadAudio(path)
 	if err == nil {
-		t.Skip("空文件意外解析成功")
+		t.Fatal("空文件不应被当成可解析的音频")
 	}
 	if kind := tagio.KindOf(err); kind != tagio.KindReadFailed && kind != tagio.KindUnsupportedFormat {
 		t.Fatalf("读取失败未分类：%v（kind=%q）", err, kind)

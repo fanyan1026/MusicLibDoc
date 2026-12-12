@@ -248,7 +248,7 @@ func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 	for _, k := range []string{"album_id", "artist_id", "album_artist", "album_artist_kind",
 		"album_artist_share", "artist_main", "artist_raw", "artist_feat", "artist_kind",
 		"instrumental", "instrumental_by", "manual", "perfect", "verify", "rules",
-		"fixed_actions", "prev_id", "lyric_review", "edited_at",
+		"fixed_actions", "prev_id", "lyric_review", "lyric_review_code", "lyric_review_params", "edited_at",
 		"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
 		if v, ok := rec[k]; ok {
 			fresh[k] = v
@@ -266,9 +266,16 @@ func ApplyLyricReview(rec core.Obj, pr *match.PickResult) {
 	if pr != nil && pr.How == "direct_lowcov" {
 		rec["lyric_review"] = fmt.Sprintf("平台槽位歌词覆盖 %.0f%%、末尾空白 %.0fs，建议试听确认",
 			pr.Quality.Coverage*100, pr.Quality.TailGap)
+		rec["lyric_review_code"] = "lyric_review_lowcov"
+		rec["lyric_review_params"] = core.Obj{
+			"coverage": fmt.Sprintf("%.0f", pr.Quality.Coverage*100),
+			"tail_gap": fmt.Sprintf("%.0f", pr.Quality.TailGap),
+		}
 		return
 	}
 	delete(rec, "lyric_review")
+	delete(rec, "lyric_review_code")
+	delete(rec, "lyric_review_params")
 }
 
 func TrackList() []core.Obj {

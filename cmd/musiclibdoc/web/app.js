@@ -1357,7 +1357,10 @@ async function flagTracks(ids, flag, value) {
     const r = await api("/api/track/flag-batch", {
       method: "POST", body: JSON.stringify(withDryRun({ ids, flag, value }))
     });
-    toast(r.message || tr("{action}完成", { action: label }), r.skipped && r.skipped.length ? "err" : "ok");
+    const msg = r.message_code
+      ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
+      : (trServer(r.message) || tr("{action}完成", { action: label }));
+    toast(msg, r.skipped && r.skipped.length ? "err" : "ok");
     S.selTracks.clear();
     (r.tracks || []).forEach(patchLocalTrack);
     renderMain();
@@ -2196,10 +2199,10 @@ function albumTrackCardHtml(t, al) {
       text_wrong: tr("正文不符"), doubt: tr("存疑"), axis_ok: tr("时间轴达标"), axis_short: tr("时间轴偏短")
     }[t.compare.verdict] || t.compare.verdict;
     const color = ["doubt", "text_wrong", "axis_short"].includes(t.compare.verdict) ? "var(--amber)" : "var(--muted)";
-    meta.push(`<span title="${esc(t.compare.detail || "")}" style="color:${color}">${tr("已比对：{verdict}", { verdict: esc(verdict) })}</span>`);
+    meta.push(`<span title="${esc(trServer(t.compare.detail || ""))}" style="color:${color}">${tr("已比对：{verdict}", { verdict: esc(verdict) })}</span>`);
   }
   if (t.instrumental) meta.push(tr("纯音乐"));
-  if (t.lyric_review) meta.push(`<span style="color:var(--amber)" title="${esc(t.lyric_review)}">${tr("待确认")}</span>`);
+  if (t.lyric_review) meta.push(`<span style="color:var(--amber)" title="${esc(trLyricReview(t))}">${tr("待确认")}</span>`);
   if (t.perfect) meta.push(`<span style="color:var(--lime)">${tr("已处理")}</span>`);
   if (t.notbilingual) meta.push(`<span style="color:var(--muted)" title="${tr("人工标记：这首不按双语处理")}">${tr("非双语")}</span>`);
   if (t.verify && ["ok", "warn", "wrong"].includes(t.verify.status)) {
@@ -2208,7 +2211,7 @@ function albumTrackCardHtml(t, al) {
   }
   const safeIssues = t.issues || [];
   const issues = safeIssues.length ? `<div class="album-issues">${safeIssues.map(i =>
-    `<span class="issue ${i.level === "high" ? "bad" : ""}${i.level === "info" ? " info" : ""}" title="${esc(i.detail)}">${i.level === "info" ? tr("提醒 · ") : ""}${esc(i.label || i.code)}<small> · ${esc(i.detail)}</small></span>`).join("")}</div>`
+    `<span class="issue ${i.level === "high" ? "bad" : ""}${i.level === "info" ? " info" : ""}" title="${esc(trServer(i.detail))}">${i.level === "info" ? tr("提醒 · ") : ""}${esc(trIssueLabel(i))}<small> · ${esc(trServer(i.detail))}</small></span>`).join("")}</div>`
     : `<div class="sr-sub muted">${tr("无问题")}</div>`;
   const disc = (al.discs || 0) > 1 ? `<small class="muted">${tr("CD{disc} · {track}　", { disc: t.disc || 1, track: esc(t.track_no || "") })}</small>` : "";
   return `<div class="stat-row album-track">
@@ -2411,7 +2414,7 @@ async function flagTrack(id, flag, value) {
     const r = await api("/api/track/flag", {
       method: "POST", body: JSON.stringify(withDryRun({ id, flag, value }))
     });
-    toast(r.message || tr("已更新标记"), "ok");
+    toast(trServer(r.message) || tr("已更新标记"), "ok");
     if (r.track) patchLocalTrack(r.track);
     if (S.view === "detail") renderDetail();
     renderMain();
@@ -3417,7 +3420,7 @@ async function openCandidates(trackId, opts) {
         const r = await api("/api/track/flag", {
           method: "POST", body: JSON.stringify({ id: trackId, flag: "instrumental", value: true })
         });
-        toast(r.message || tr("已标记纯音乐"), "ok");
+        toast(trServer(r.message) || tr("已标记纯音乐"), "ok");
         if (isCurrentModalRequest(request)) hideModal();
         await refreshData();
       } catch (e) {
@@ -3762,11 +3765,11 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
     // 保存期间用户可能已经关掉这个编辑框、又打开了另一首歌：
     // 这时只如实提示这次保存的结果，绝不能替用户关掉新弹窗，也不按旧数据刷新界面。
     if (!isCurrentModalRequest(reqId)) {
-      toast(r.message + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
+      toast(trServer(r.message) + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
       if (!dryRun && r.job && r.job.id) watchJob(r.job);
       return;
     }
-    toast(r.message + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
+    toast(trServer(r.message) + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
     if (!dryRun) {
       hideModal();
       if (r.job && r.job.id) watchJob(r.job);
@@ -4390,14 +4393,14 @@ function renderJob(j) {
   if (sum.aligned) bits.push(tr("整张对齐 {n}", { n: sum.aligned }));
   // 扫描类任务用 warning 下发「未发现音频文件 / 旧记录已保留」这类必须让
   // 用户看到的信息；以前只写进日志，任务条显示「0 首」看不出异常。
-  if (sum.warning) bits.push(String(sum.warning));
+  if (sum.warning) bits.push(trServer(String(sum.warning)));
   if (finished && sum.dry_run) bits.push(tr("仅预检：没有写入任何文件（取消勾选「仅预检不写入」才会真正修改）"));
   const rows = [];
-  (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.label || a.action || tr("修复"))}</td><td>${esc(a.name)}</td><td>${esc(a.detail || a.details || (a.source ? tr("{source} · {score} 分", { source: a.source, score: a.score }) : ""))}</td></tr>`));
-  (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">${tr("失败")}</td><td>${esc(a.name || a.id)}</td><td>${esc(a.error || a.reason || "")}</td></tr>`));
+  (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.action_code ? trAction(a.action_code, a.label || a.action || tr("修复")) : trServer(a.label || a.action || tr("修复")))}</td><td>${esc(a.name)}</td><td>${esc(trServer(a.detail || a.details || (a.source ? tr("{source} · {score} 分", { source: a.source, score: a.score }) : "")))}</td></tr>`));
+  (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">${tr("失败")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trServer(a.error || a.reason || ""))}</td></tr>`));
   const skippedRows = Array.isArray(sum.skipped_items) ? sum.skipped_items :
     (Array.isArray(sum.skipped) ? sum.skipped : []);
-  skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? tr("存疑") : tr("跳过")}</td><td>${esc(a.name || a.id)}</td><td>${esc(a.reason || a.detail || "")}</td></tr>`));
+  skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? tr("存疑") : tr("跳过")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trServer(a.reason || a.detail || ""))}</td></tr>`));
   const hasRows = rows.length > 0;
   const skippedDirs = (j.kind === "scan" || j.kind === "watchscan" || sum.reused != null) &&
     Array.isArray(sum.skipped_dirs) ? sum.skipped_dirs : [];
@@ -4689,7 +4692,10 @@ function clearCoverCache() {
         const d = await api("/api/cover/gc", { method: "POST" });
         // 删除失败或文件无法检查（权限/IO）时都用警告色，别让用户以为全部成功。
         const trouble = Number(d.failed || 0) + Number(d.stat_failed || 0);
-        toast(d.message || tr("封面缓存已清理"), trouble > 0 ? "warn" : "ok");
+        const msg = d.message_code
+          ? trApiItem({ error_code: d.message_code, error_params: d.message_params, error: d.message })
+          : (trServer(d.message) || tr("封面缓存已清理"));
+        toast(msg, trouble > 0 ? "warn" : "ok");
       } catch (e) {
         toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {
@@ -4707,7 +4713,9 @@ function clearPlayCache() {
       if (btn) { btn.disabled = true; btn.textContent = tr("清理中…"); }
       try {
         const d = await api("/api/cache/clear", { method: "POST" });
-        toast(d.message || tr("试听缓存已清理"), "ok");
+        toast(d.message_code
+          ? trApiItem({ error_code: d.message_code, error_params: d.message_params, error: d.message })
+          : (trServer(d.message) || tr("试听缓存已清理")), "ok");
       } catch (e) {
         toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {
