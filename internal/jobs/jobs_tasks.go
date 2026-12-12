@@ -1052,7 +1052,13 @@ func StartFix(req core.Obj, title string) *Job {
 		if dryRun {
 			msg += "（仅预检，未写入）"
 		}
-		j.SetStage("完成", msg)
+		code := "fix_done"
+		if dryRun {
+			code = "fix_precheck_done"
+		}
+		j.SetStageC("完成", msg, code, core.Obj{
+			"applied": len(applied), "failed": len(failed), "skipped": len(skipped), "dry_run": dryRun,
+		})
 		j.SetStatus("done")
 	})
 }
@@ -2483,7 +2489,23 @@ func StartAuto(req core.Obj, title string) *Job {
 				scopeLabel, scopeTracks, plannedDownload, fixed, formatted)
 		}
 		j.Tick(100, "")
-		j.SetStage("完成", msg)
+		scopeCode := "library"
+		scopeN := 0
+		if len(trackIDs) > 0 {
+			scopeCode, scopeN = "tracks", len(trackIDs)
+		} else if len(albumIDs) > 0 {
+			scopeCode, scopeN = "albums", len(albumIDs)
+		}
+		code := "auto_all_done"
+		if dryRun {
+			code = "auto_all_done_precheck"
+		}
+		j.SetStageC("完成", msg, code, core.Obj{
+			"scope_code": scopeCode, "scope_n": scopeN, "tracks": scopeTracks,
+			"lyrics": got, "axis": axisGot, "fixed": fixed, "formatted": formatted,
+			"tags": tagged, "covers": covers, "lyrics_failed": downloadFailed, "save_failed": saveFailed,
+			"precheck_lyrics": plannedDownload,
+		})
 		releaseSlots()
 		j.SetStatus("done")
 	})

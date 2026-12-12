@@ -197,6 +197,13 @@ const I18N_TEXT = {
     "@job/organize_ledger_unavailable": "Intake ledger unavailable; no files were moved this run to avoid an unrecoverable placement: {detail}",
     "@job/region_cache_save_failed": "Failed to save the region cache: {detail}",
     "@job/scan_roots_unreadable": "Music directories are not readable; scan aborted: {detail}",
+    "@job/fix_done": "Processed {applied}; failed {failed}; skipped {skipped}.",
+    "@job/fix_precheck_done": "Precheck: {applied} tracks can be repaired; skipped {skipped}; failed {failed} (nothing written).",
+    "@job/auto_all_done": "Scope: {scope}. {tracks} tracks; lyrics added {lyrics} ({axis} with timeline), locally repaired {fixed}, format-normalized {formatted}, tagged {tags} / covers {covers}; lyrics write failures {lyrics_failed}, library save failures {save_failed}.",
+    "@job/auto_all_done_precheck": "Scope: {scope}. {tracks} tracks; precheck can add lyrics for {precheck_lyrics}, repair {fixed}, normalize format for {formatted} (nothing written).",
+    "@scope/library": "Library-wide",
+    "@scope/tracks": "Selected tracks ({scope_n})",
+    "@scope/albums": "Selected albums ({scope_n})",
     "核对歌词内容": "Verify lyrics",
     "整张专辑补歌词": "Fill lyrics for the album",
     "还没有配置音乐目录：请到「设置 → 音乐目录」添加，或在飞牛「系统设置 → 应用 → 乐库医生 → 访问权限」里授予曲库目录": "No music directories configured yet. Add one in Settings → Music directories, or grant the library folder in fnOS System settings → Apps → MusicLibDoc → Access permissions.",
@@ -2077,6 +2084,14 @@ function apiErrTexts(data, n) {
   return ((data && data.errors) || []).slice(0, n).map(s => trServer(s));
 }
 
+/* 任务消息里的范围标签：后端只传 scope_code，前端按 @scope/<code> 本地化。 */
+function trScope(params) {
+  const code = String((params && params.scope_code) || "");
+  if (!code) return "";
+  const dict = I18N_TEXT[currentLang()] || {};
+  return formatText(dict["@scope/" + code] || code, params || {});
+}
+
 /* 任务消息优先用 message_code + message_params 本地化；没有 code 时回退中文原文。 */
 function trJobMessage(job) {
   if (!job) return "";
@@ -2084,7 +2099,11 @@ function trJobMessage(job) {
   if (code) {
     const key = "@job/" + code;
     const dict = I18N_TEXT[currentLang()] || {};
-    if (dict[key]) return formatText(dict[key], job.message_params || {});
+    if (dict[key]) {
+      let params = Object.assign({}, job.message_params || {});
+      if (params.scope_code) params.scope = trScope(params);
+      return formatText(dict[key], params);
+    }
   }
   return tr(job.message || "");
 }
