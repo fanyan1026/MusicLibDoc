@@ -93,6 +93,9 @@ const I18N_TEXT = {
     "@joblog/organize_collect_failed": "Could not read the unsorted directory: {detail}",
     "@joblog/organize_ledger_unavailable": "Intake ledger unavailable; no files were moved this run: {detail}",
     "@joblog/organize_warning": "Warning: {detail}",
+    "@joblog/organize_inbox_inaccessible": "The unsorted directory is not readable or writable; no files were moved this run: {detail}",
+    "@joblog/organize_root_missing": "The target music library directory does not exist; no files were moved this run. Create it in the fnOS file manager (or check that the storage pool is mounted) and try again: {dir}",
+    "@joblog/organize_root_unwritable": "The target music library directory is not writable; no files were moved this run: {detail}",
     "@joblog/organize_item_note": "{name}: {note}",
     "@joblog/organize_intake_log_failed": "Failed to record the placed file in the intake ledger: {detail}",
     "@joblog/region_lookup_failed": "Artist lookup failed for {artist}: {detail}",
@@ -121,6 +124,29 @@ const I18N_TEXT = {
     "@action/replace_lyric": "Re-download lyrics",
     "@action/write_inline_lyrics": "Write inline lyrics",
     "@action/export_inline_lyrics": "Export inline lyrics to .lrc",
+    "@organize/organize_conflict_exists": "Target already exists (overwrite is not enabled yet); skipped.",
+    "@organize/organize_conflict_dup": "Another file in this batch already uses that target; skipped.",
+    "@organize/organize_conflict_unknown": "Tags are missing album/artist/title, so the path would land in an “unknown” directory. Fill in the tags before organizing.",
+    "@organize/organize_plan_missing_path": "The plan is missing a source or target path.",
+    "@organize/organize_source_missing": "Source file no longer exists: {detail}",
+    "@organize/organize_source_unreadable": "Cannot read the source file: {detail}",
+    "@organize/organize_source_is_dir": "The source path is a directory.",
+    "@organize/organize_same_file": "Source and destination point to the same file (symlink/hardlink); refusing to overwrite.",
+    "@organize/organize_target_exists": "Target already exists; not overwritten.",
+    "@organize/organize_target_stat_failed": "Cannot confirm whether the target exists; not placed: {detail}",
+    "@organize/organize_target_outside_root": "The resolved target is outside the library root (likely a symlink pointing outside); not placed.",
+    "@organize/organize_mkdir_failed": "Failed to create the target directory: {detail}",
+    "@organize/organize_temp_create_failed": "Failed to create the temporary file: {detail}",
+    "@organize/organize_source_read_failed": "Failed to read the source file: {detail}",
+    "@organize/organize_copy_failed": "Copy failed: {detail}",
+    "@organize/organize_size_mismatch": "Size mismatch after copy (source {size} bytes).",
+    "@organize/organize_copy_unreadable": "Audio unreadable after copy: {detail}",
+    "@organize/organize_source_changed": "The source file changed during copy; the copy was discarded.",
+    "@organize/organize_target_appeared": "The target appeared before commit (possibly written by another process); not overwritten.",
+    "@organize/organize_backup_name_failed": "Failed to create a backup name for the old file: {detail}",
+    "@organize/organize_backup_failed": "Failed to back up the old file: {detail}",
+    "@organize/organize_commit_exists_unknown": "Target already exists at commit time; outcome unknown: {detail}",
+    "@organize/organize_commit_failed": "Commit failed: {detail}",
     "目标已存在（覆盖策略尚未开放），跳过": "Target already exists (overwrite is not enabled yet); skipped.",
     "同一批里另有文件已占该目标，跳过": "Another file in this batch already uses that target; skipped.",
     "标签缺专辑/艺人/标题，路径会落到「未知…」目录，先补标签再整理": "Tags are missing album/artist/title, so the path would land in an “unknown” directory. Fill in the tags before organizing.",
@@ -152,6 +178,13 @@ const I18N_TEXT = {
     "@job/lyrics_match_start": "Matching lyrics for {n} tracks…",
     "@job/watch_scan_start": "Incremental scan of {n} changed directories.",
     "@job/watch_scan_done": "Updated {updated}, removed {removed}.",
+    "@job/organize_inbox_inaccessible": "The unsorted directory is not readable or writable; no files were moved this run: {detail}",
+    "@job/organize_root_missing": "The target music library directory does not exist; no files were moved this run. Create it in the fnOS file manager (or check that the storage pool is mounted) and try again: {dir}",
+    "@job/organize_root_unwritable": "The target music library directory is not writable; no files were moved this run: {detail}",
+    "@job/organize_collect_failed": "Could not read the unsorted directory; no files were moved this run: {detail}",
+    "@job/organize_ledger_unavailable": "Intake ledger unavailable; no files were moved this run to avoid an unrecoverable placement: {detail}",
+    "@job/region_cache_save_failed": "Failed to save the region cache: {detail}",
+    "@job/scan_roots_unreadable": "Music directories are not readable; scan aborted: {detail}",
     "核对歌词内容": "Verify lyrics",
     "整张专辑补歌词": "Fill lyrics for the album",
     "还没有配置音乐目录：请到「设置 → 音乐目录」添加，或在飞牛「系统设置 → 应用 → 乐库医生 → 访问权限」里授予曲库目录": "No music directories configured yet. Add one in Settings → Music directories, or grant the library folder in fnOS System settings → Apps → MusicLibDoc → Access permissions.",
@@ -2064,7 +2097,14 @@ function trJobLog(log) {
       if (params.action_code) {
         params = Object.assign({}, params, { action: trAction(params.action_code) });
       }
-      if (params.note) params = Object.assign({}, params, { note: tr(params.note) });
+      if (params.note_code) {
+        const noteKey = "@organize/" + params.note_code;
+        if (dict[noteKey]) {
+          params = Object.assign({}, params, { note: formatText(dict[noteKey], params) });
+        }
+      } else if (params.note) {
+        params = Object.assign({}, params, { note: tr(params.note) });
+      }
       if (params.detail) params = Object.assign({}, params, { detail: tr(params.detail) });
       return formatText(dict[key], params);
     }

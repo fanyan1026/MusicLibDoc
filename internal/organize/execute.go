@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -92,8 +93,17 @@ type Outcome struct {
 	Item   Item
 	Status string
 	Note   string
+	// NoteCode / NoteParams 给前端本地化用；Note 始终保留中文兜底。
+	NoteCode   string
+	NoteParams core.Obj
 	// Sidecars 是这次真正落位的随行文件目标路径（歌词、封面），供账本登记与撤销。
 	Sidecars []string
+}
+
+func (o *Outcome) note(code, msg string, params core.Obj) {
+	o.Note = msg
+	o.NoteCode = code
+	o.NoteParams = params
 }
 
 // ExecuteItem 把一个规划项落到目标路径。
@@ -102,12 +112,12 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 
 	if it.Conflict != "" {
 		out.Status = ExecSkipped
-		out.Note = conflictNote(it.Conflict)
+		out.note("organize_conflict_"+it.Conflict, conflictNote(it.Conflict), nil)
 		return out
 	}
 	if it.Src == "" || it.Dst == "" || it.DstDir == "" {
 		out.Status = ExecFailed
-		out.Note = "规划结果缺少源或目标路径"
+		out.note("organize_plan_missing_path", "规划结果缺少源或目标路径", nil)
 		return out
 	}
 
@@ -115,16 +125,17 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	if err != nil {
 		out.Status = ExecSkipped
 		if errors.Is(err, fs.ErrNotExist) {
-			out.Note = "源文件已不存在：" + err.Error()
+			out.note("organize_source_missing", "源文件已不存在："+err.Error(), core.Obj{"detail": err.Error()})
 		} else {
 			// 权限/IO 错误不能写成「不存在」：用户需要知道去授权待整理目录。
-			out.Note = "无法读取源文件：" + store.DescribeFSAccessError(err, filepath.Dir(it.Src), false)
+			detail := store.DescribeFSAccessError(err, filepath.Dir(it.Src), false)
+			out.note("organize_source_unreadable", "无法读取源文件："+detail, core.Obj{"detail": detail})
 		}
 		return out
 	}
 	if before.IsDir() {
 		out.Status = ExecSkipped
-		out.Note = "源路径是目录"
+		out.note("organize_source_is_dir", "源路径是目录", nil)
 		return out
 	}
 
@@ -142,12 +153,12 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 		// 再 os.Remove(src) 把刚落位的目标一起删掉；不覆盖时也无事可做。
 		if sameFile {
 			out.Status = ExecFailed
-			out.Note = "源文件与目标指向同一个文件（软链/硬链），拒绝覆盖"
+			out.note("organize_same_file", "源文件与目标指向同一个文件（软链/硬链），拒绝覆盖", nil)
 			return out
 		}
 		if !opt.Overwrite {
 			out.Status = ExecSkipped
-			out.Note = "目标已存在，未覆盖"
+			out.note("organize_target_exists", "目标已存在，未覆盖", nil)
 			return out
 		}
 		targetExists = true
@@ -155,7 +166,8 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 		// stat 失败不等于目标不存在：EACCES/EPERM/EIO 时继续落位，Unix 上
 		// os.Rename 会直接覆盖一个实际存在的目标文件，违背「默认绝不覆盖」。
 		out.Status = ExecFailed
-		out.Note = "无法确认目标文件是否存在，未落位：" + store.DescribeFSAccessError(err, it.Dst, false)
+		detail := store.DescribeFSAccessError(err, it.Dst, false)
+		out.note("organize_target_stat_failed", "无法确认目标文件是否存在，未落位："+detail, core.Obj{"detail": detail})
 		return out
 	}
 
@@ -163,20 +175,22 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	// 字符串拼接看不出来。这里按解析后的真实路径复核，越界一律不落位。
 	if opt.Root != "" && !store.SafeInside(it.Dst, []string{opt.Root}) {
 		out.Status = ExecFailed
-		out.Note = "目标解析后不在音乐库根目录内（疑似软链指向库外），未落位"
+		out.note("organize_target_outside_root", "目标解析后不在音乐库根目录内（疑似软链指向库外），未落位", nil)
 		return out
 	}
 
 	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
 		out.Status = ExecFailed
-		out.Note = "创建目标目录失败：" + store.WrapDirWriteErrorDir(err, it.DstDir).Error()
+		detail := store.WrapDirWriteErrorDir(err, it.DstDir).Error()
+		out.note("organize_mkdir_failed", "创建目标目录失败："+detail, core.Obj{"detail": detail})
 		return out
 	}
 
 	part, perr := uniquePartPath(it.Dst)
 	if perr != nil {
 		out.Status = ExecFailed
-		out.Note = "创建中间文件失败：" + store.WrapDirWriteErrorDir(perr, it.DstDir).Error()
+		detail := store.WrapDirWriteErrorDir(perr, it.DstDir).Error()
+		out.note("organize_temp_create_failed", "创建中间文件失败："+detail, core.Obj{"detail": detail})
 		return out
 	}
 
@@ -186,9 +200,11 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 		var se *srcReadError
 		if errors.As(err, &se) {
 			// 源文件读不了和「目标目录不可写」修法完全不同，必须分开说。
-			out.Note = "读取源文件失败：" + store.DescribeFSAccessError(se.err, filepath.Dir(it.Src), false)
+			detail := store.DescribeFSAccessError(se.err, filepath.Dir(it.Src), false)
+			out.note("organize_source_read_failed", "读取源文件失败："+detail, core.Obj{"detail": detail})
 		} else {
-			out.Note = "复制失败：" + store.WrapDirWriteErrorDir(err, it.DstDir).Error()
+			detail := store.WrapDirWriteErrorDir(err, it.DstDir).Error()
+			out.note("organize_copy_failed", "复制失败："+detail, core.Obj{"detail": detail})
 		}
 		return out
 	}
@@ -197,7 +213,7 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	if err != nil || partInfo.Size() != before.Size() {
 		_ = os.Remove(part)
 		out.Status = ExecFailed
-		out.Note = fmt.Sprintf("复制后大小不一致（源 %d）", before.Size())
+		out.note("organize_size_mismatch", fmt.Sprintf("复制后大小不一致（源 %d）", before.Size()), core.Obj{"size": before.Size()})
 		return out
 	}
 
@@ -205,7 +221,7 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	if _, err := media.ReadAudio(part); err != nil {
 		_ = os.Remove(part)
 		out.Status = ExecFailed
-		out.Note = "复制后读不出音频：" + err.Error()
+		out.note("organize_copy_unreadable", "复制后读不出音频："+err.Error(), core.Obj{"detail": err.Error()})
 		return out
 	}
 
@@ -215,7 +231,7 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 		!after.ModTime().Equal(before.ModTime()) {
 		_ = os.Remove(part)
 		out.Status = ExecUnknown
-		out.Note = "复制期间源文件被改动，已丢弃副本"
+		out.note("organize_source_changed", "复制期间源文件被改动，已丢弃副本", nil)
 		return out
 	}
 
@@ -223,7 +239,7 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	if _, serr := os.Stat(it.Dst); serr == nil && !targetExists {
 		_ = os.Remove(part)
 		out.Status = ExecSkipped
-		out.Note = "提交前目标已出现（可能是别的进程刚写入），未覆盖"
+		out.note("organize_target_appeared", "提交前目标已出现（可能是别的进程刚写入），未覆盖", nil)
 		return out
 	}
 
@@ -236,13 +252,15 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 		if berr != nil {
 			_ = os.Remove(part)
 			out.Status = ExecFailed
-			out.Note = "创建旧文件备份名失败：" + store.WrapDirWriteErrorDir(berr, it.DstDir).Error()
+			detail := store.WrapDirWriteErrorDir(berr, it.DstDir).Error()
+			out.note("organize_backup_name_failed", "创建旧文件备份名失败："+detail, core.Obj{"detail": detail})
 			return out
 		}
 		if err := os.Rename(it.Dst, backup); err != nil {
 			_ = os.Remove(part)
 			out.Status = ExecFailed
-			out.Note = "备份旧文件失败：" + store.WrapDirWriteErrorDir(err, it.DstDir).Error()
+			detail := store.WrapDirWriteErrorDir(err, it.DstDir).Error()
+			out.note("organize_backup_failed", "备份旧文件失败："+detail, core.Obj{"detail": detail})
 			return out
 		}
 	}
@@ -255,11 +273,12 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 		// Linux 上 rename 覆盖目标；这里再确认一次，避免误判成功。
 		if _, statErr := os.Stat(it.Dst); statErr == nil {
 			out.Status = ExecUnknown
-			out.Note = "提交时目标已存在，结果不明：" + err.Error()
+			out.note("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), core.Obj{"detail": err.Error()})
 			return out
 		}
 		out.Status = ExecFailed
-		out.Note = "提交失败：" + store.WrapDirWriteErrorDir(err, it.DstDir).Error()
+		detail := store.WrapDirWriteErrorDir(err, it.DstDir).Error()
+		out.note("organize_commit_failed", "提交失败："+detail, core.Obj{"detail": detail})
 		return out
 	}
 	if backup != "" {

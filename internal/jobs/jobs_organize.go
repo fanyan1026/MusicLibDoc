@@ -60,17 +60,19 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 
 		// 搬动任何文件之前只检查「待整理目录可读 + 目标根可写」这一次，
 		// 失败直接中止并给可执行的授权提示；子目录的写入错误在落位时逐项捕获。
-		abort := func(msg string) {
-			j.SetStage("失败", msg)
+		abort := func(msg, code string, params core.Obj) {
+			j.SetStageC("失败", msg, code, params)
 			j.SetSummary(core.Obj{"error": msg, "placed": 0, "failed": 0})
-			j.LogP("error", msg, "organize_precheck_failed", core.Obj{"detail": msg})
+			j.LogP("error", msg, code, params)
 			j.SetStatus("error")
 		}
 		if inbox != "" {
 			// deleteSource 时要逐项删源文件，源目录必须可写；否则会跑到落位
 			// 阶段才逐项失败，用户看到的是一堆「无法删除源文件」而不是一条预检提示。
 			if err := store.CheckDirAccess(inbox, deleteSource); err != nil {
-				abort("待整理目录不可读取或不可写入，本次未搬动任何文件：" + store.DescribeFSAccessError(err, inbox, deleteSource))
+				detail := store.DescribeFSAccessError(err, inbox, deleteSource)
+				abort("待整理目录不可读取或不可写入，本次未搬动任何文件："+detail,
+					"organize_inbox_inaccessible", core.Obj{"dir": inbox, "detail": detail})
 				return
 			}
 		}
@@ -78,17 +80,20 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 			// 目标根必须已存在：不自动创建。若存储池未挂载、但 /vol2 之类的父目录
 			// 还在，MkdirAll 会把目录建到系统盘上，文件会落到用户找不到的位置。
 			if _, statErr := os.Stat(root); os.IsNotExist(statErr) {
-				abort("目标音乐库目录不存在，本次未搬动任何文件。请先在飞牛文件管理里创建该目录（或确认存储池已挂载）后再试：" + root)
+				abort("目标音乐库目录不存在，本次未搬动任何文件。请先在飞牛文件管理里创建该目录（或确认存储池已挂载）后再试："+root,
+					"organize_root_missing", core.Obj{"dir": root})
 				return
 			} else if err := store.CheckDirAccess(root, true); err != nil {
-				abort("目标音乐库目录不可写入，本次未搬动任何文件：" + store.DescribeFSAccessError(err, root, true))
+				detail := store.DescribeFSAccessError(err, root, true)
+				abort("目标音乐库目录不可写入，本次未搬动任何文件："+detail,
+					"organize_root_unwritable", core.Obj{"dir": root, "detail": detail})
 				return
 			}
 		}
 
 		res, err := organize.Collect(cfg, organizeExecuteLimit)
 		if err != nil {
-			j.SetStage("失败", err.Error())
+			j.SetStageC("失败", err.Error(), "organize_collect_failed", core.Obj{"detail": err.Error()})
 			j.SetSummary(core.Obj{"error": err.Error()})
 			j.LogP("error", err.Error(), "organize_collect_failed", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
@@ -114,7 +119,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 		if ledErr != nil {
 			msg := "入库账本不可用，为避免落位后无法撤销，本次未搬动任何文件：" + ledErr.Error()
 			j.LogP("error", msg, "organize_ledger_unavailable", core.Obj{"detail": ledErr.Error()})
-			j.SetStage("失败", msg)
+			j.SetStageC("失败", msg, "organize_ledger_unavailable", core.Obj{"detail": ledErr.Error()})
 			j.SetSummary(core.Obj{"error": msg, "placed": 0, "failed": 0})
 			j.SetStatus("error")
 			return
@@ -143,7 +148,14 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 			out := organize.ExecuteItem(it, organize.ExecOptions{DeleteSource: deleteSource, Root: root})
 			sum.Count(out)
 			if out.Note != "" {
-				j.LogP("warn", fmt.Sprintf("%s：%s", organize.BaseName(it.Src), out.Note), "organize_item_note", core.Obj{"name": organize.BaseName(it.Src), "note": out.Note})
+				p := core.Obj{"name": organize.BaseName(it.Src), "note": out.Note}
+				if out.NoteCode != "" {
+					p["note_code"] = out.NoteCode
+					for k, v := range out.NoteParams {
+						p[k] = v
+					}
+				}
+				j.LogP("warn", fmt.Sprintf("%s：%s", organize.BaseName(it.Src), out.Note), "organize_item_note", p)
 			}
 			if out.Status == organize.ExecPlaced {
 				if _, err := led.Add(intake.Entry{

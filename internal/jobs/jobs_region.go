@@ -160,7 +160,7 @@ func StartRegionCheck() *Job {
 			// 结果没落盘却报「完成」会让用户以为已经识别好了；明确置为失败。
 			msg := "地区缓存保存失败：" + err.Error()
 			j.LogP("error", msg, "region_cache_save_failed", core.Obj{"detail": err.Error()})
-			j.SetStage("失败", msg)
+			j.SetStageC("失败", msg, "region_cache_save_failed", core.Obj{"detail": err.Error()})
 			j.SetSummary(core.Obj{
 				"error": msg, "checked": len(keys), "found": found,
 				"notfound": notFound, "failed": failed + 1, "cached": cachedTotal,

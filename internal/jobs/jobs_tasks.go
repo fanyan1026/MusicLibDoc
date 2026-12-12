@@ -557,7 +557,7 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			msg := "音乐目录不可读取，扫描已中止：" + err.Error()
 			j.LogP("error", msg, "scan_roots_unreadable", core.Obj{"detail": err.Error()})
 			j.SetSummary(core.Obj{"error": msg})
-			j.SetStage("失败", "音乐目录不可读取")
+			j.SetStageC("失败", "音乐目录不可读取", "scan_roots_unreadable", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
