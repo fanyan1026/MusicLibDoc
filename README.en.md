@@ -10,20 +10,23 @@ A lyric health-check, matching, repair and embedding tool for local music librar
 
 ## Features
 
-- Scan local audio files and pair same-name `.lrc` files.
-- Detect missing lyrics, encoding issues, missing timelines, timeline errors, tag mismatches and mismatched lyrics.
-- Match from LRCLIB, NetEase Cloud Music and QQ Music with title / artist / album / duration scoring.
-- Repair, convert between Simplified and Traditional Chinese, merge bilingual lyrics, and embed lyrics into audio tags.
-- Album and artist views, batch operations, background job queue and automatic backups.
-- A dedicated **Review** queue for low-confidence or version-different album matches.
+- Scan FLAC / MP3 / M4A / OGG / WAV / APE / WMA / DSF / DFF files, pair same-name `.lrc` lyrics, and detect missing lyrics, encoding issues, missing or broken timelines, tag mismatches and mismatched lyrics; export a CSV report.
+- Match lyrics from LRCLIB, NetEase Cloud Music and QQ Music using title / artist / album / duration scoring.
+- Repair missing or mismatched lyrics, fix encoding and title prefixes, convert between Simplified and Traditional Chinese, and merge bilingual lyrics.
+- Embed lyrics with pre-write checks, keeping a single `LYRICS` field and preserving lyricist fields.
+- Album and artist views, issue lists, batch matching, batch repair, batch tag and cover editing, automatic organization and a background job queue.
+- **Review** queue for low-confidence or version-different album matches.
+- **Recent intake** workbench for automatically or manually ingested tracks: review pending / confirmed items separately, edit target paths and tags, ingest a whole album, batch-edit tags, undo a confirmation; confirmed records are archived after 30 days.
+- **Region classification** by country code and a built-in artist list, grouping artists into Chinese / Japanese-Korean / Western / Other; category folder names and country codes are configurable, and the region assignment table supports manual overrides.
 - Retry only failed items after repair, download or album-matching jobs, without reprocessing successful tracks.
-- **Backup center** in Settings: browse backup batches, restore a single file, or roll back a whole batch; the current file is backed up again before restore.
+- **Write transaction**: stage a copy beside the file, write, read back and verify, and restore automatically on failure; the staged copy is removed after a successful check, so no long-term backup batches are kept.
 - Append-only **operation audit** at `data/audit.jsonl`, viewable in Settings, without request bodies, cookies or passwords.
 - Single Go binary; no Python runtime required on the NAS.
+- Built-in administrator must change the initial password after first login.
 
 ## Install
 
-Download `MusicLibDoc-<version>.fpk` from [Releases](https://github.com/fanyan1026/MusicLibDoc/releases), then install it from the fnOS App Center via **Manual Install**.
+Download `MusicLibDoc-<version>-amd64.fpk` for x86 or `MusicLibDoc-<version>-arm64.fpk` for ARM64 from [Releases](https://github.com/fanyan1026/MusicLibDoc/releases), then install it from the fnOS App Center via **Manual Install**.
 
 For direct binary usage:
 
