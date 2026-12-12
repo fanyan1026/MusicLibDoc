@@ -321,7 +321,7 @@ async function testNotifyChannel(channel) {  const isEmail = channel === "email"
     const code = String((isEmail ? r.email_code : r.wecom_code) || "");
     const params = (isEmail ? r.email_params : r.wecom_params) || {};
     const ok = code === "notify_sent";
-    const text = code ? trApiItem({ error_code: code, error_params: params }) : (res ? tr(res) : tr("没有返回结果"));
+    const text = code ? trApiItem({ error_code: code, error_params: params, error: res }) : (res ? tr(res) : tr("没有返回结果"));
     if (box) box.innerHTML = `<span${ok ? "" : ' style="color:var(--red)"'}>${esc(text)}</span>`;
   } catch (e) {
     if (box) box.innerHTML = `<span style="color:var(--red)">${esc(e.message || tr("发送失败"))}</span>`;
