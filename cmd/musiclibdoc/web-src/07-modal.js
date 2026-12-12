@@ -618,7 +618,7 @@ async function playTrack(trackId) {
       if (!res.ok) {
         let d = {};
         try { d = await res.json(); } catch (e) { /* 非 JSON 响应 */ }
-        detail = d.error || ("HTTP " + res.status);
+        detail = trApi(d) || ("HTTP " + res.status);
       }
     } catch (e) { detail = tr("连不上音频服务"); }
     // 同时拉诊断接口，把 stat/ACL/权限错误码一起显示，直接区分「文件不在」和「无权限」。

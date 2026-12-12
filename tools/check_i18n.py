@@ -342,6 +342,20 @@ def go_err_missing():
     return missing
 
 
+def go_code_missing():
+    """WriteErrC 的错误码必须有 @api/<code> 英文模板。"""
+    keys = en_dict_keys()
+    missing = []
+    for path in sorted((ROOT / "internal" / "httpapi").glob("*.go")):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'WriteErrC\(\s*[^,]+,\s*[^,]+,\s*"([a-z_]+)"', text):
+            code = m.group(1)
+            if "@api/" + code not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} @api/{code}")
+    return missing
+
+
 def scan():
     counts = {}
     for path in sorted(SRC.glob("*.js")):
@@ -400,6 +414,15 @@ def main():
     missing = go_err_missing()
     if missing:
         print("以下后端 WriteErr 中文没有英文条目：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_code_missing()
+    if missing:
+        print("以下 WriteErrC 错误码缺少 @api/<code> 英文模板：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

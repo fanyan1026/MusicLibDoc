@@ -121,6 +121,16 @@ func WriteErr(w http.ResponseWriter, code int, msg string) {
 	WriteJSON(w, code, core.Obj{"ok": false, "error": msg, "message": msg})
 }
 
+// WriteErrC 在保留中文 error/message 兼容字段的同时给出稳定 code 和参数，
+// 前端据此做本地化；老客户端仍可直接显示中文兜底。
+func WriteErrC(w http.ResponseWriter, status int, code, msg string, params core.Obj) {
+	v := core.Obj{"ok": false, "error": msg, "message": msg, "code": code}
+	if len(params) > 0 {
+		v["params"] = params
+	}
+	WriteJSON(w, status, v)
+}
+
 // CSVCell 防止 CSV 公式注入：Excel/表格软件会把以 = + - @ 或制表符开头的单元格当公式执行。
 func CSVCell(s string) string {
 	// 用 utf8.DecodeRuneInString 取真正的首字符：rune(s[0]) 是把首字节当码点，

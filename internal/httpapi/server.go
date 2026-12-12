@@ -857,14 +857,16 @@ func Handler(assets fs.FS) http.Handler {
 		key := ip + "|" + strings.ToLower(user)
 		if wait, locked := LoginPeerLocked(ip); locked {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
-			WriteErr(w, http.StatusTooManyRequests,
-				fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", int(wait.Seconds())))
+			WriteErrC(w, http.StatusTooManyRequests, "login_rate_limited",
+				fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", int(wait.Seconds())),
+				core.Obj{"seconds": int(wait.Seconds())})
 			return
 		}
 		if wait, locked := LoginLocked(key); locked {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
-			WriteErr(w, http.StatusTooManyRequests,
-				fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", int(wait.Seconds())))
+			WriteErrC(w, http.StatusTooManyRequests, "login_rate_limited",
+				fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", int(wait.Seconds())),
+				core.Obj{"seconds": int(wait.Seconds())})
 			return
 		}
 		cfg := store.LoadConfig()
@@ -928,7 +930,7 @@ func Handler(assets fs.FS) http.Handler {
 				return
 			}
 			if err != nil {
-				WriteErr(w, 500, "保存配置失败："+err.Error())
+				WriteErrC(w, 500, "config_save_failed", "保存配置失败："+err.Error(), core.Obj{"detail": err.Error()})
 				return
 			}
 			// 设置码是一次性的：落盘成功后再删除，避免保存失败把主人锁在门外。
@@ -1127,7 +1129,7 @@ func Handler(assets fs.FS) http.Handler {
 			// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
 			// 这里兜一层：已有目录的情况下不允许提交空列表。
 			if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {
-				WriteErr(w, 400, "音乐目录不能为空（当前配置里有 "+fmt.Sprint(len(curDirs))+" 个目录）")
+				WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前配置里有 "+fmt.Sprint(len(curDirs))+" 个目录）", core.Obj{"count": len(curDirs)})
 				return
 			}
 			for _, p := range curDirs {
@@ -1139,7 +1141,7 @@ func Handler(assets fs.FS) http.Handler {
 					continue
 				}
 				if !store.ValidMusicDir(p) {
-					WriteErr(w, 400, "音乐目录不存在或不是绝对路径："+p)
+					WriteErrC(w, 400, "music_dir_invalid", "音乐目录不存在或不是绝对路径："+p, core.Obj{"path": p})
 					return
 				}
 			}
@@ -1156,7 +1158,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			portFile := filepath.Join(store.DataDir(), "port")
 			if err := os.WriteFile(portFile, []byte(core.Str(port)), 0o600); err != nil {
-				WriteErr(w, 500, "端口写入失败："+err.Error())
+				WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), core.Obj{"detail": err.Error()})
 				return
 			}
 			portChanged = true
@@ -1734,7 +1736,7 @@ func Handler(assets fs.FS) http.Handler {
 			unlock := store.LockPath(target)
 			defer unlock()
 			if err := fix.WriteTextVerified(target, text); err != nil {
-				WriteErr(w, 500, "写入失败："+err.Error())
+				WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), core.Obj{"detail": err.Error()})
 				return
 			}
 			rec["lrc_path"] = target
@@ -1743,7 +1745,7 @@ func Handler(assets fs.FS) http.Handler {
 			fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
 			fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 			if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-				WriteErr(w, 500, "歌词文件已写入，但曲库保存失败："+err.Error())
+				WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 				return
 			}
 		}
@@ -1781,19 +1783,19 @@ func Handler(assets fs.FS) http.Handler {
 		defer unlock()
 		raw, err := os.ReadFile(target) // #nosec G304 G703 -- 前面 TrackLrcPathOK(rec) 已校验歌词路径在授权音乐目录内
 		if err != nil {
-			WriteErr(w, 500, "读取歌词失败："+err.Error())
+			WriteErrC(w, 500, "lyrics_read_failed", "读取歌词失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}
 		text := core.SetLRCOffset(core.DetectEncoding(raw).Text, offsetMS)
 		if err := fix.WriteTextVerified(target, text); err != nil {
-			WriteErr(w, 500, "写入失败："+err.Error())
+			WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}
 		rec["edited_at"] = time.Now().Unix()
 		fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
 		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 		if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-			WriteErr(w, 500, "歌词文件已写入，但曲库保存失败："+err.Error())
+			WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "message": "整体偏移已保存", "offset_ms": offsetMS,
@@ -1975,14 +1977,14 @@ func Handler(assets fs.FS) http.Handler {
 		if err != nil {
 			diag := diagnoseStatFailure(path)
 			if os.IsPermission(err) || strings.Contains(diag, "权限") {
-				WriteErr(w, 403, "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用")
+				WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", core.Obj{"detail": diag})
 			} else {
-				WriteErr(w, 404, "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径")
+				WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", core.Obj{"detail": diag})
 			}
 			return
 		}
 		if fi.IsDir() {
-			WriteErr(w, 404, "音频文件不存在（库内路径指向目录）："+filepath.Base(path))
+			WriteErrC(w, 404, "audio_is_directory", "音频文件不存在（库内路径指向目录）："+filepath.Base(path), core.Obj{"name": filepath.Base(path)})
 			return
 		}
 		ServeAudio(w, r, rec, path)
@@ -2669,7 +2671,7 @@ func Handler(assets fs.FS) http.Handler {
 		scan.SetIssues(rec, scan.IssueList(rec))
 		if !dryRun {
 			if err := jobs.SaveTrackBatch([]core.Obj{rec}, []core.Obj{base}); err != nil {
-				WriteErr(w, 500, "标记保存失败："+err.Error())
+				WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 				return
 			}
 		}
@@ -2695,7 +2697,7 @@ func Handler(assets fs.FS) http.Handler {
 		switch flag {
 		case "instrumental", "perfect", "notbilingual", "clear":
 		default:
-			WriteErr(w, 400, "不支持的标记："+flag)
+			WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, core.Obj{"flag": flag})
 			return
 		}
 		var tracks []interface{} = []interface{}{}
@@ -2732,7 +2734,7 @@ func Handler(assets fs.FS) http.Handler {
 		if len(updated) > 0 && !dryRun {
 			// 一次落盘；带读取基线，避免覆盖并发任务刚写入的其它字段。
 			if err := jobs.SaveTrackBatch(updated, updatedBases); err != nil {
-				WriteErr(w, 500, "标记保存失败："+err.Error())
+				WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 				return
 			}
 			scan.LibraryCache.Reset()
@@ -2805,7 +2807,7 @@ func Handler(assets fs.FS) http.Handler {
 			"version_diff": 0, "checked": time.Now().Unix(),
 			"manual": true, "state": "auto"}
 		if err := albummeta.SaveAlbumMeta(albumID, meta); err != nil {
-			WriteErr(w, 500, "保存专辑信息失败："+err.Error())
+			WriteErrC(w, 500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}
 		// 默认只记录匹配，不下载。下载必须由前端明确传 download=true，
@@ -2862,7 +2864,7 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		if err := albummeta.DeleteAlbumMeta(ids...); err != nil {
-			WriteErr(w, 500, "取消匹配失败："+err.Error())
+			WriteErrC(w, 500, "unmatch_failed", "取消匹配失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "count": len(ids)})
@@ -3053,7 +3055,7 @@ func Handler(assets fs.FS) http.Handler {
 			recomputeAlbumIDsForRecs(jobs.TrackList(), recs)
 		}
 		if err := jobs.SaveTrackBatch(recs, bases); err != nil {
-			WriteErr(w, 500, "标签已写入，但曲库索引保存失败："+err.Error())
+			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}
 		// 保存人工值并记录锁定：后续自动刮削看到 tag_locked 会跳过这张专辑。
@@ -3138,7 +3140,7 @@ func Handler(assets fs.FS) http.Handler {
 		if metaChanged {
 			if len(meta) > 0 {
 				if err := albummeta.SaveAlbumMeta(targetMetaID, meta); err != nil {
-					WriteErr(w, 500, "标签已写入，但专辑元数据保存失败："+err.Error())
+					WriteErrC(w, 500, "tags_saved_album_meta_failed", "标签已写入，但专辑元数据保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 					return
 				}
 			}
@@ -3220,7 +3222,7 @@ func Handler(assets fs.FS) http.Handler {
 			}
 			norm, _, err := media.NormalizeCoverForEmbedding(b)
 			if err != nil {
-				WriteErr(w, 400, "封面无法识别 "+err.Error())
+				WriteErrC(w, 400, "cover_unrecognized", "封面无法识别 "+err.Error(), core.Obj{"detail": err.Error()})
 				return
 			}
 			cover = norm
@@ -3369,7 +3371,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		if !dryRun && len(recs) > 0 {
 			if err := jobs.SaveTrackBatch(recs, bases); err != nil {
-				WriteErr(w, 500, "标签已写入，但曲库索引保存失败："+err.Error())
+				WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 				return
 			}
 			// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，

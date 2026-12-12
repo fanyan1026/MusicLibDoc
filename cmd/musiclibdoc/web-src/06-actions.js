@@ -470,7 +470,7 @@ async function openVersions(albumId, opts) {
       }
     };
     let html = "";
-    if (d.error) html += `<div class="empty">${esc(d.error)}</div>`;
+    if (d.error) html += `<div class="empty">${esc(trApi(d))}</div>`;
     html += versionSearchHtml({
       name: q2.album_name || d.query || d.hint || al.name || "",
       artist: q2.artist || d.artist || al.artist || "",

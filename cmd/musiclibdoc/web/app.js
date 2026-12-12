@@ -357,10 +357,10 @@ async function api(path, opts) {
   if (res.status === 401) {
     // 会话过期 / 改了密码：直接回登录页（前缀与 API_BASE 一致，反代下也能命中）
     location.replace((API_BASE || "") + "/login.html");
-    throw new Error(trServer(data.error) || tr("未登录"));
+    throw new Error(trApi(data) || tr("未登录"));
   }
   if (!res.ok || data.error) {
-    const err = new Error(trServer(data.error) || ("HTTP " + res.status));
+    const err = new Error(trApi(data) || ("HTTP " + res.status));
     // 调用方需要区分“文件已经移动但账本状态变了”(409) 和其它失败：
     // 前者不能显示成“移动失败”，否则用户会以为没搬而重复操作。
     err.status = res.status;
@@ -2809,7 +2809,7 @@ async function openVersions(albumId, opts) {
       }
     };
     let html = "";
-    if (d.error) html += `<div class="empty">${esc(d.error)}</div>`;
+    if (d.error) html += `<div class="empty">${esc(trApi(d))}</div>`;
     html += versionSearchHtml({
       name: q2.album_name || d.query || d.hint || al.name || "",
       artist: q2.artist || d.artist || al.artist || "",
@@ -3921,7 +3921,7 @@ async function playTrack(trackId) {
       if (!res.ok) {
         let d = {};
         try { d = await res.json(); } catch (e) { /* 非 JSON 响应 */ }
-        detail = d.error || ("HTTP " + res.status);
+        detail = trApi(d) || ("HTTP " + res.status);
       }
     } catch (e) { detail = tr("连不上音频服务"); }
     // 同时拉诊断接口，把 stat/ACL/权限错误码一起显示，直接区分「文件不在」和「无权限」。
@@ -7910,11 +7910,11 @@ async function checkUpdateNow() {
       try {
         const r = await fetch(apiUrl("/api/config/restore-corrupt"), { method: "POST" });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+        if (!r.ok) { const err = new Error(j.error || ("HTTP " + r.status)); err.api = j.error ? j : { error: err.message }; throw err; }
         toast(tr("配置已恢复，正在重新载入"), "ok");
         setTimeout(() => location.reload(), 700);
       } catch (e) {
-        toast(tr("恢复失败：{error}", { error: e.message }), "err");
+        toast(tr("恢复失败：{error}", { error: trApi(e.api || { error: e.message }) }), "err");
         restoreCfgBtn.disabled = false;
         restoreCfgBtn.textContent = tr("从备份恢复配置");
       }

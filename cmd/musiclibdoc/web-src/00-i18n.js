@@ -8,6 +8,46 @@ const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
 const I18N_TEXT = {
   "zh-CN": {},
   en: {
+    "@api/unsupported_mark": "Unsupported mark: {flag}",
+    "@api/unsupported_audio_format": "Unsupported audio format: {name}",
+    "@api/unmatch_failed": "Failed to cancel the match: {detail}",
+    "@api/target_check_failed": "Cannot confirm whether the new location is empty: {detail}",
+    "@api/tags_saved_index_failed": "Tags were written, but saving the library index failed: {detail}",
+    "@api/tags_saved_album_meta_failed": "Tags were written, but saving album metadata failed: {detail}",
+    "@api/tag_write_failed": "Failed to write tags: {detail}",
+    "@api/source_file_missing": "Source file does not exist: {detail}",
+    "@api/regions_save_failed": "Save failed: {detail}",
+    "@api/region_artist_not_cached": "This artist is not in the cache: {artist}",
+    "@api/port_write_failed": "Failed to write the port: {detail}",
+    "@api/music_dirs_empty": "Music directories cannot be empty (the current config has {count})",
+    "@api/music_dir_invalid": "Music directory does not exist or is not an absolute path: {path}",
+    "@api/mark_save_failed": "Failed to save the mark: {detail}",
+    "@api/lyrics_write_failed": "Write failed: {detail}",
+    "@api/lyrics_saved_index_failed": "The lyrics file was written, but the library save failed: {detail}",
+    "@api/lyrics_read_failed": "Failed to read lyrics: {detail}",
+    "@api/login_rate_limited": "Too many sign-in attempts. Try again in {seconds}s",
+    "@api/intake_undo_ledger_failed": "The file was returned to its source directory, but the intake ledger could not be saved: {detail}. After restart the record may still show as imported; retry undo or edit data/intake.json manually",
+    "@api/intake_undo_failed": "Undo failed: {detail}",
+    "@api/intake_move_ledger_failed": "The file was moved, but the intake ledger could not be saved: {detail}. Refresh the list to verify",
+    "@api/intake_ledger_update_failed": "Failed to update the ledger: {detail}",
+    "@api/intake_ledger_unavailable": "The intake ledger is unavailable: {detail}",
+    "@api/intake_confirm_save_failed": "Failed to save the confirmation flag: {detail}",
+    "@api/file_not_regular": "File not found or not a regular file: {name}",
+    "@api/cue_parse_failed": "Failed to parse cue: {detail}",
+    "@api/cue_file_not_found": "File not found: {path}",
+    "@api/cue_dir_resolve_failed": "Cannot resolve directory: {dir}: {detail}",
+    "@api/cue_dir_not_found": "Directory not found: {dir}",
+    "@api/cover_unrecognized": "Unrecognized cover: {detail}",
+    "@api/config_save_failed": "Failed to save config: {detail}",
+    "@api/batch_too_large": "At most {max} tracks can be edited in one batch",
+    "@api/batch_outside_unsorted": "Batch tag editing only allows files in the unsorted directory: {name}",
+    "@api/audio_stat_denied": "The app account cannot read this audio file's status (permission denied): {name}",
+    "@api/audio_read_denied": "The app account cannot read this audio file: {detail}. Add the music directory in “Settings → Apps → MusicLibDoc → Access permissions”, then restart",
+    "@api/audio_permission_denied": "The app account cannot read this audio file (permission denied): {name}. Add the music directory in “Settings → Apps → MusicLibDoc → Access permissions”, or fix file/directory read permissions and restart",
+    "@api/audio_path_stale": "Audio file not found (library path is stale): {detail}. If the file is still in the music directories, scan again to refresh the path",
+    "@api/audio_not_found": "Audio file not found: {name}",
+    "@api/audio_is_directory": "Audio file not found (library path points to a directory): {name}",
+    "@api/album_meta_save_failed": "Failed to save album info: {detail}",
     "缺少艺人名": "Missing artist name",
     "类别名不能带斜杠，也不要超过 40 字": "Category names cannot contain slashes and must not exceed 40 characters",
     "艺人名不合法": "Invalid artist name",
@@ -1766,6 +1806,18 @@ function trServer(text) {
     if (m) return make(m);
   }
   return source;
+}
+
+/* API 错误优先用 code + params 本地化；没有 code 时退回中文原文查表。 */
+function trApi(data) {
+  if (!data) return "";
+  const code = String(data.code || "");
+  if (code) {
+    const key = "@api/" + code;
+    const dict = I18N_TEXT[currentLang()] || {};
+    if (dict[key]) return formatText(dict[key], data.params || {});
+  }
+  return trServer(data.error || data.message || "");
 }
 
 /* 静态 HTML 的中文文本节点/标题占位文案。只翻译字典里存在的整段文本，

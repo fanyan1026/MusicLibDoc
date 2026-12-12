@@ -60,7 +60,7 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInside 白名单校验
-		WriteErr(w, 400, "目录不存在："+dir)
+		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, core.Obj{"dir": dir})
 		return
 	}
 
@@ -68,7 +68,7 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 	logicalRoot := filepath.Clean(dir)
 	walkRoot, werr := store.ResolveWalkRoot(dir)
 	if werr != nil {
-		WriteErr(w, 400, "目录无法解析："+dir+"："+werr.Error())
+		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), core.Obj{"dir": dir, "detail": werr.Error()})
 		return
 	}
 	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
@@ -259,14 +259,14 @@ func handleCueSplit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
-			WriteErr(w, 400, "文件不存在："+p)
+			WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+p, core.Obj{"path": p})
 			return
 		}
 	}
 	// 只解析一次 cue：多 FILE 判断和默认专辑名都用这一份结果。
 	sh, err := cue.ParseFile(cuePath)
 	if err != nil {
-		WriteErr(w, 400, "解析 cue 失败："+err.Error())
+		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), core.Obj{"detail": err.Error()})
 		return
 	}
 	// 多 FILE 的 cue 每个文件本身就是一轨，切了只是白转一道码必须转一遍，
@@ -325,12 +325,12 @@ func handleCueTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st, err := os.Stat(cuePath); err != nil || st.IsDir() {
-		WriteErr(w, 400, "文件不存在："+cuePath)
+		WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+cuePath, core.Obj{"path": cuePath})
 		return
 	}
 	sh, err := cue.ParseFile(cuePath)
 	if err != nil {
-		WriteErr(w, 400, "解析 cue 失败："+err.Error())
+		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), core.Obj{"detail": err.Error()})
 		return
 	}
 	if !sh.OneTrackPerFile() {

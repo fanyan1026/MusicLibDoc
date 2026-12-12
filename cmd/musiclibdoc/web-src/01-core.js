@@ -139,10 +139,10 @@ async function api(path, opts) {
   if (res.status === 401) {
     // 会话过期 / 改了密码：直接回登录页（前缀与 API_BASE 一致，反代下也能命中）
     location.replace((API_BASE || "") + "/login.html");
-    throw new Error(trServer(data.error) || tr("未登录"));
+    throw new Error(trApi(data) || tr("未登录"));
   }
   if (!res.ok || data.error) {
-    const err = new Error(trServer(data.error) || ("HTTP " + res.status));
+    const err = new Error(trApi(data) || ("HTTP " + res.status));
     // 调用方需要区分“文件已经移动但账本状态变了”(409) 和其它失败：
     // 前者不能显示成“移动失败”，否则用户会以为没搬而重复操作。
     err.status = res.status;

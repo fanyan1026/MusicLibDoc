@@ -764,11 +764,11 @@ async function checkUpdateNow() {
       try {
         const r = await fetch(apiUrl("/api/config/restore-corrupt"), { method: "POST" });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+        if (!r.ok) { const err = new Error(j.error || ("HTTP " + r.status)); err.api = j.error ? j : { error: err.message }; throw err; }
         toast(tr("配置已恢复，正在重新载入"), "ok");
         setTimeout(() => location.reload(), 700);
       } catch (e) {
-        toast(tr("恢复失败：{error}", { error: e.message }), "err");
+        toast(tr("恢复失败：{error}", { error: trApi(e.api || { error: e.message }) }), "err");
         restoreCfgBtn.disabled = false;
         restoreCfgBtn.textContent = tr("从备份恢复配置");
       }
