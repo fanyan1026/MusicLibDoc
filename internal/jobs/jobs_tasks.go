@@ -733,9 +733,14 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		scan.LibraryCache.Reset()
 		scan.CoverClear()
 		j.Tick(len(res.Tracks), "完成")
-		j.SetStage("完成", fmt.Sprintf("曲目 %d / 缺歌词 %d / 严重 %d / 警告 %d（重检 %d · 复用 %d%s）",
+		scanCode := "scan_done"
+		if full {
+			scanCode = "scan_done_full"
+		}
+		j.SetStageC("完成", fmt.Sprintf("曲目 %d / 缺歌词 %d / 严重 %d / 警告 %d（重检 %d · 复用 %d%s）",
 			len(res.Tracks), store.CfgInt(res.Stats, "missing"), store.CfgInt(res.Stats, "bad"), store.CfgInt(res.Stats, "warn"),
-			store.CfgInt(res.Stats, "checked"), store.CfgInt(res.Stats, "reused"), map[bool]string{true: " · 全量", false: ""}[full]))
+			store.CfgInt(res.Stats, "checked"), store.CfgInt(res.Stats, "reused"), map[bool]string{true: " · 全量", false: ""}[full]), scanCode,
+			core.Obj{"tracks": len(res.Tracks), "missing": store.CfgInt(res.Stats, "missing"), "bad": store.CfgInt(res.Stats, "bad"), "warn": store.CfgInt(res.Stats, "warn"), "checked": store.CfgInt(res.Stats, "checked"), "reused": store.CfgInt(res.Stats, "reused")})
 		// 前端任务条按 summary.reused / checked / full 展示，必须平铺返回，
 		// 只塞在 stats 里页面读不到（之前完成时看起来“什么都没做”就是这里）。
 		j.SetSummary(core.Obj{
@@ -1213,7 +1218,7 @@ func StartDownload(req core.Obj, title string) *Job {
 		}
 		flushPending()
 		j.SetSummary(core.Obj{"downloaded": downloaded, "skipped": skipped, "failed": failed, "dry_run": dryRun, "mode": mode})
-		j.SetStage("完成", fmt.Sprintf("写入 %d 首，跳过 %d，失败 %d", len(downloaded), len(skipped), len(failed)))
+		j.SetStageC("完成", fmt.Sprintf("写入 %d 首，跳过 %d，失败 %d", len(downloaded), len(skipped), len(failed)), "lyrics_download_done", core.Obj{"n": len(downloaded), "skipped": len(skipped), "failed": len(failed)})
 		j.SetStatus("done")
 	})
 }
@@ -1528,8 +1533,8 @@ func StartVerify(req core.Obj, title string) *Job {
 			"this_run": good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld,
 			"reused":        reused,
 			"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed})
-		j.SetStage("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
-			good, warn, wrong, unknown, skippedNoLRC))
+		j.SetStageC("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
+			good, warn, wrong, unknown, skippedNoLRC), "lyrics_verify_done", core.Obj{"good": good, "warn": warn, "wrong": wrong, "unknown": unknown, "skipped": skippedNoLRC})
 		j.SetStatus("done")
 	})
 }
@@ -2046,7 +2051,7 @@ func StartAuto(req core.Obj, title string) *Job {
 		}
 		// 全自动管线天生是批量（整库/整范围跑），不做逐文件留底。
 		if doDownload {
-			j.SetStage("下载", fmt.Sprintf("正在匹配 %d 首歌词…", len(downloads)))
+			j.SetStageC("下载", fmt.Sprintf("正在匹配 %d 首歌词…", len(downloads)), "lyrics_match_start", core.Obj{"n": len(downloads)})
 			pendingDl := []core.Obj{}
 			pendingDlBase := []core.Obj{}
 			pendingGot, pendingAxis := 0, 0

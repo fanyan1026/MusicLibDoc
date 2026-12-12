@@ -173,3 +173,21 @@ func TestShortPaths(t *testing.T) {
 		t.Fatalf("shortPaths=%v", got)
 	}
 }
+
+func TestSnapshotCarriesMessageCode(t *testing.T) {
+	j := newTestJob()
+	j.SetStageC("扫描", "正在匹配 3 首歌词…", "lyrics_match_start", core.Obj{"n": 3})
+	snap := j.Snapshot()
+	if snap["message_code"] != "lyrics_match_start" {
+		t.Fatalf("message_code=%v", snap["message_code"])
+	}
+	params, ok := snap["message_params"].(map[string]interface{})
+	if !ok || core.NumOr(params["n"], 0) != 3 {
+		t.Fatalf("message_params=%#v", snap["message_params"])
+	}
+	j.SetStage("完成", "扫描已取消，曲库未改动")
+	snap = j.Snapshot()
+	if _, ok := snap["message_code"]; ok {
+		t.Fatalf("固定消息不应带旧 code: %#v", snap)
+	}
+}

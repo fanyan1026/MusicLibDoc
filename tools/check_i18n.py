@@ -388,6 +388,22 @@ def go_job_missing():
     return missing
 
 
+def go_job_code_missing():
+    """SetStageC 的任务消息 code 必须有 @job/<code> 英文模板。"""
+    keys = en_dict_keys()
+    missing = []
+    for path in sorted((ROOT / "internal" / "jobs").glob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'SetStageC\([\s\S]{0,800}?"([a-z][a-z0-9_]+)"\s*,\s*core\.Obj', text):
+            code = m.group(1)
+            if "@job/" + code not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} @job/{code}")
+    return missing
+
+
 def scan():
     counts = {}
     for path in sorted(SRC.glob("*.js")):
@@ -464,6 +480,15 @@ def main():
     missing = go_job_missing()
     if missing:
         print("以下任务标题/阶段/固定消息缺少英文条目：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_job_code_missing()
+    if missing:
+        print("以下任务消息 code 缺少 @job/<code> 英文模板：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

@@ -16,15 +16,18 @@ import (
 var Logf = func(level, msg string) {}
 
 type Job struct {
-	ID       string
-	Title    string
-	Kind     string
-	Status   string // queued / running / cancelling / done / error / cancelled
-	Stage    string
-	Message  string
-	Progress int
-	Total    int
-	Logs     []core.Obj
+	ID      string
+	Title   string
+	Kind    string
+	Status  string // queued / running / cancelling / done / error / cancelled
+	Stage   string
+	Message string
+	// MessageCode / MessageParams 是 Message 的结构化版本，供前端本地化。
+	MessageCode   string
+	MessageParams core.Obj
+	Progress      int
+	Total         int
+	Logs          []core.Obj
 	// LiveItems 保存匹配任务最近命中的专辑摘要，供前端在任务运行中静默刷新列表。
 	// 只保留最近若干条，完整结果仍在任务结束后的 Summary / 曲库刷新里。
 	LiveItems []core.Obj

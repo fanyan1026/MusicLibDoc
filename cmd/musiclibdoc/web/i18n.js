@@ -8,6 +8,26 @@ const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
 const I18N_TEXT = {
   "zh-CN": {},
   en: {
+    "@job/cue_split_start": "Splitting each track to FLAC ({n} tracks in the full file)…",
+    "@job/cue_split_cancelled": "Cancelled; {n} files were split.",
+    "@job/cue_split_failed": "Interrupted after splitting {n} files: {detail}",
+    "@job/cue_split_done": "Split {n} files to {dir}. The source full file and cue were not deleted; use Preview organize to import them by tag.",
+    "@job/cue_tag_start": "Writing tags and renaming {n} files from the cue…",
+    "@job/cue_tag_cancelled": "Cancelled; {n} tracks were processed.",
+    "@job/cue_tag_failed": "Interrupted after processing {n} tracks: {detail}",
+    "@job/cue_tag_done_partial": "Processed {n} tracks: renamed {renamed}, failed {failed}. Source files remain in the original directory; see the log for failure reasons.",
+    "@job/cue_tag_done": "Tagged and renamed {n} files (renamed {renamed}). Files remain in {dir}; use Preview organize to import them by tag.",
+    "@job/organize_start": "Organizing {n} tracks ({total} in the unsorted directory).",
+    "@job/organize_cancelled": "Processed {n}, {left} not started; placed {placed}, skipped {skipped}, failed {failed}, pending confirmation {unknown}.",
+    "@job/organize_done": "Placed {placed}, skipped {skipped}, failed {failed}, pending confirmation {unknown}.",
+    "@job/region_done": "Identified {n} artists: found {found}, not found {notfound}, failed {failed}; cache has {cached}, {mapped} can be mapped to categories ({split} with gender/group).",
+    "@job/scan_done": "Tracks {tracks} / missing lyrics {missing} / severe {bad} / warnings {warn} (checked {checked} · reused {reused}).",
+    "@job/scan_done_full": "Tracks {tracks} / missing lyrics {missing} / severe {bad} / warnings {warn} (checked {checked} · reused {reused} · full mode).",
+    "@job/lyrics_download_done": "Wrote {n}, skipped {skipped}, failed {failed}.",
+    "@job/lyrics_verify_done": "Similar {good}, low {warn}, suspected mismatch {wrong}, unchecked {unknown}, skipped without lyrics {skipped}.",
+    "@job/lyrics_match_start": "Matching lyrics for {n} tracks…",
+    "@job/watch_scan_start": "Incremental scan of {n} changed directories.",
+    "@job/watch_scan_done": "Updated {updated}, removed {removed}.",
     "核对歌词内容": "Verify lyrics",
     "整张专辑补歌词": "Fill lyrics for the album",
     "还没有配置音乐目录：请到「设置 → 音乐目录」添加，或在飞牛「系统设置 → 应用 → 乐库医生 → 访问权限」里授予曲库目录": "No music directories configured yet. Add one in Settings → Music directories, or grant the library folder in fnOS System settings → Apps → MusicLibDoc → Access permissions.",
@@ -1867,6 +1887,18 @@ function trApi(data) {
     if (dict[key]) return formatText(dict[key], data.params || {});
   }
   return trServer(data.error || data.message || "");
+}
+
+/* 任务消息优先用 message_code + message_params 本地化；没有 code 时回退中文原文。 */
+function trJobMessage(job) {
+  if (!job) return "";
+  const code = String(job.message_code || "");
+  if (code) {
+    const key = "@job/" + code;
+    const dict = I18N_TEXT[currentLang()] || {};
+    if (dict[key]) return formatText(dict[key], job.message_params || {});
+  }
+  return tr(job.message || "");
 }
 
 /* 静态 HTML 的中文文本节点/标题占位文案。只翻译字典里存在的整段文本，

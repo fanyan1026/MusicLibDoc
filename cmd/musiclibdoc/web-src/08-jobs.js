@@ -37,7 +37,7 @@ function renderJobList(running, queued) {
       (j.status === "cancelling" ? tr("取消中") : (noTotalRunning ? tr("处理中") : `${pct}%`));
     return `<div class="job-row" data-id="${esc(j.id)}">
       <span class="jr-title">${queuedThis ? "" : '<span class="spin"></span>'}${esc(tr(j.title || ""))}</span>
-      <span class="jr-stage muted">${esc(queuedThis ? tr(j.message || tr("排队中")) : tr(j.stage || ""))}</span>
+      <span class="jr-stage muted">${esc(queuedThis ? trJobMessage(j) || tr("排队中") : tr(j.stage || ""))}</span>
       <span class="jr-count">${esc(tag)}</span>
       <button class="mini danger jr-cancel" data-id="${esc(j.id)}">${tr("取消")}</button>
     </div>`;
@@ -389,7 +389,7 @@ function renderJob(j) {
   $("#jobCount").textContent = count;
   $("#jobBar").classList.toggle("indeterminate", indeterminate);
   $("#jobBar").style.width = indeterminate ? "" : (queued ? 0 : pct) + "%";
-  $("#jobMsg").textContent = tr(j.message || "");
+  $("#jobMsg").textContent = trJobMessage(j);
   const cancelBtn = $("#jobCancel");
   cancelBtn.style.display = (busy || queued) ? "" : "none";
   cancelBtn.disabled = j.status === "cancelling";
@@ -510,7 +510,7 @@ function renderJobDetail(j) {
   $("#jobModalSub").textContent = `${j.id || ""} · ${j.kind || ""}`;
   $("#jobModalBody").innerHTML = `
     <div class="job-detail-grid">${meta}</div>
-    ${j.message ? `<div class="job-detail-sec">${tr("当前消息")}</div><div class="hint">${esc(tr(j.message))}</div>` : ""}
+    ${j.message ? `<div class="job-detail-sec">${tr("当前消息")}</div><div class="hint">${esc(trJobMessage(j))}</div>` : ""}
     <div class="job-detail-sec" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
       <span>${tr("结果汇总")}${retryCount ? tr(" · {n} 项失败", { n: retryCount }) : ""}</span>
       ${retryCount ? `<button class="mini danger" id="jobRetryFailed">${tr("只重试失败项")}</button>` : ""}

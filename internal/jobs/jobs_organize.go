@@ -121,7 +121,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 		}
 
 		j.SetTotal(len(res.Items))
-		j.SetStage("整理", fmt.Sprintf("共 %d 首（待整理目录共 %d 首）", len(res.Items), res.Total))
+		j.SetStageC("整理", fmt.Sprintf("共 %d 首（待整理目录共 %d 首）", len(res.Items), res.Total), "organize_start", core.Obj{"n": len(res.Items), "total": res.Total})
 
 		sum := organize.Summary{}
 		details := make([]core.Obj, 0, 200)
@@ -181,14 +181,14 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 			summary["cancelled"] = true
 			summary["unprocessed"] = left
 			j.SetSummary(summary)
-			j.SetStage("已取消", fmt.Sprintf("已处理 %d 首，剩余 %d 首未动；落位 %d，跳过 %d，失败 %d，待确认 %d",
-				processed, left, sum.Placed, sum.Skipped, sum.Failed, sum.Unknown))
+			j.SetStageC("已取消", fmt.Sprintf("已处理 %d 首，剩余 %d 首未动；落位 %d，跳过 %d，失败 %d，待确认 %d",
+				processed, left, sum.Placed, sum.Skipped, sum.Failed, sum.Unknown), "organize_cancelled", core.Obj{"n": processed, "left": left, "placed": sum.Placed, "skipped": sum.Skipped, "failed": sum.Failed, "unknown": sum.Unknown})
 			j.SetStatus("cancelled")
 			return
 		}
 		j.SetSummary(summary)
-		j.SetStage("完成", fmt.Sprintf("落位 %d 首，跳过 %d，失败 %d，待确认 %d",
-			sum.Placed, sum.Skipped, sum.Failed, sum.Unknown))
+		j.SetStageC("完成", fmt.Sprintf("落位 %d 首，跳过 %d，失败 %d，待确认 %d",
+			sum.Placed, sum.Skipped, sum.Failed, sum.Unknown), "organize_done", core.Obj{"placed": sum.Placed, "skipped": sum.Skipped, "failed": sum.Failed, "unknown": sum.Unknown})
 		// 部分失败也是正常结束：失败项在库里没有半成品，重跑一次即可重试。
 		j.SetStatus("done")
 	})

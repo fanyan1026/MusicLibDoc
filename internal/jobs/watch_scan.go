@@ -52,7 +52,7 @@ func StartWatchScan(dirs []string) *Job {
 			j.SetStatus("done")
 			return
 		}
-		j.SetStage("检测", fmt.Sprintf("增量扫描 %d 个变化目录", len(roots)))
+		j.SetStageC("检测", fmt.Sprintf("增量扫描 %d 个变化目录", len(roots)), "watch_scan_start", core.Obj{"n": len(roots)})
 		j.Logf("info", "实时监控触发："+strings.Join(shortPaths(roots, 3), "；"))
 
 		res := scan.ScanLibraryInDeferred(cfg, snap, false, roots, func(i, total int, msg string) {
@@ -181,7 +181,7 @@ func StartWatchScan(dirs []string) *Job {
 		// 已经由整理任务记过 placed 的，改成 scanned；其余记为手动投放。
 		recordIntakeOnScan(prevTracks, tmap, res.AliasCarried)
 		j.Tick(len(tmap), "完成")
-		j.SetStage("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(tmap), len(removeIDs)))
+		j.SetStageC("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(tmap), len(removeIDs)), "watch_scan_done", core.Obj{"updated": len(tmap), "removed": len(removeIDs)})
 		// 增量扫描的跳过目录以前完全不可见：只参与删除保护，不进日志和 summary。
 		// 这里与手动扫描一致地给出数量与前 200 条，完整清单走 /api/scan/skipped。
 		if len(res.SkippedDirs) > 0 {

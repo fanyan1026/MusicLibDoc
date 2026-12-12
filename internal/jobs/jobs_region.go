@@ -187,10 +187,10 @@ func StartRegionCheck() *Job {
 			"checked": len(keys), "found": found, "notfound": notFound,
 			"failed": failed, "cached": cachedTotal, "mapped": mapped, "split": split,
 		})
-		j.SetStage("完成", "识别 "+itoa(len(keys))+" 位艺人：识别到 "+itoa(found)+
+		j.SetStageC("完成", "识别 "+itoa(len(keys))+" 位艺人：识别到 "+itoa(found)+
 			" 位，查不到 "+itoa(notFound)+" 位，失败 "+itoa(failed)+" 位；缓存共 "+
 			itoa(cachedTotal)+" 位，可映射到分类 "+itoa(mapped)+" 位（其中能分到性别/组合 "+
-			itoa(split)+" 位）")
+			itoa(split)+" 位）", "region_done", core.Obj{"n": len(keys), "found": found, "notfound": notFound, "failed": failed, "cached": cachedTotal, "mapped": mapped, "split": split})
 		j.SetStatus("done")
 	})
 	if out == nil {

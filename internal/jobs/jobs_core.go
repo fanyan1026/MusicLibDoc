@@ -48,6 +48,22 @@ func (j *Job) SetStage(stage, msg string) {
 	j.Stage = stage
 	if msg != "" {
 		j.Message = msg
+		j.MessageCode = ""
+		j.MessageParams = nil
+	}
+	j.mu.Unlock()
+}
+
+// SetStageC 在保留中文 message 兜底的同时记录稳定的消息 code 和参数，
+// 前端优先按 code 做本地化。老客户端继续显示中文。
+func (j *Job) SetStageC(stage, msg, code string, params core.Obj) {
+	j.mu.Lock()
+	j.lastBeat = time.Now()
+	j.Stage = stage
+	if msg != "" {
+		j.Message = msg
+		j.MessageCode = code
+		j.MessageParams = core.CloneObj(params)
 	}
 	j.mu.Unlock()
 }
@@ -99,6 +115,8 @@ func (j *Job) Tick(progress int, msg string) {
 	j.Progress = progress
 	if msg != "" {
 		j.Message = msg
+		j.MessageCode = ""
+		j.MessageParams = nil
 	}
 	j.mu.Unlock()
 }
@@ -225,6 +243,12 @@ func (j *Job) Snapshot() core.Obj {
 		"stage": j.Stage, "progress": j.Progress, "total": j.Total,
 		"elapsed": elapsed, "message": j.Message, "logs": logs,
 		"summary": core.CloneObj(j.Summary), "live_items": live,
+	}
+	if j.MessageCode != "" {
+		out["message_code"] = j.MessageCode
+		if len(j.MessageParams) > 0 {
+			out["message_params"] = core.CloneObj(j.MessageParams)
+		}
 	}
 	if j.Status == "queued" {
 		out["queue_pos"] = j.QPos

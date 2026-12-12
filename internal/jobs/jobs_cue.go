@@ -81,7 +81,7 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 		}
 
 		j.SetTotal(len(sh.Tracks))
-		j.SetStage("分割", "逐轨转成 FLAC（整轨 "+itoa(len(sh.Tracks))+" 轨）…")
+		j.SetStageC("分割", "逐轨转成 FLAC（整轨 "+itoa(len(sh.Tracks))+" 轨）…", "cue_split_start", core.Obj{"n": len(sh.Tracks)})
 		files, err := cue.Split(sh, audioPath, cue.SplitOptions{
 			OutDir: outDir,
 			Total:  total,
@@ -99,17 +99,17 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 		if err != nil {
 			if errors.Is(err, cue.ErrCancelled) || j.Cancelled() {
 				j.Logf("warn", "已取消：已切出的文件保留，未再继续转码")
-				j.SetStage("已取消", "已取消，已切出 "+itoa(len(files))+" 个文件")
+				j.SetStageC("已取消", "已取消，已切出 "+itoa(len(files))+" 个文件", "cue_split_cancelled", core.Obj{"n": len(files)})
 				j.SetStatus("cancelled")
 				return
 			}
 			j.Logf("error", err.Error())
-			j.SetStage("失败", "已切出 "+itoa(len(files))+" 个文件后中断："+err.Error())
+			j.SetStageC("失败", "已切出 "+itoa(len(files))+" 个文件后中断："+err.Error(), "cue_split_failed", core.Obj{"n": len(files), "detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
-		j.SetStage("完成", "已切出 "+itoa(len(files))+" 个文件到 "+outDir+
-			"；源整轨与 cue 未删除，可在「预览整理」里按标签入库")
+		j.SetStageC("完成", "已切出 "+itoa(len(files))+" 个文件到 "+outDir+
+			"；源整轨与 cue 未删除，可在「预览整理」里按标签入库", "cue_split_done", core.Obj{"n": len(files), "dir": outDir})
 		j.SetStatus("done")
 	})
 	if out == nil {
@@ -140,7 +140,7 @@ func StartCueTag(cuePath string) *Job {
 		}
 		dir := filepath.Dir(cuePath)
 		j.SetTotal(len(sh.Tracks))
-		j.SetStage("补标签", "按 cue 给 "+itoa(len(sh.Tracks))+" 个文件写标签并改名…")
+		j.SetStageC("补标签", "按 cue 给 "+itoa(len(sh.Tracks))+" 个文件写标签并改名…", "cue_tag_start", core.Obj{"n": len(sh.Tracks)})
 
 		results, err := cue.TagAndRename(sh, dir, cue.TagOptions{
 			Progress:  func(i, n int, msg string) { j.Tick(i, msg) },
@@ -164,23 +164,23 @@ func StartCueTag(cuePath string) *Job {
 		if err != nil {
 			if errors.Is(err, cue.ErrCancelled) || j.Cancelled() {
 				j.Logf("warn", "已取消：已处理的文件保留，未再继续写标签")
-				j.SetStage("已取消", "已取消，已处理 "+itoa(len(results))+" 轨")
+				j.SetStageC("已取消", "已取消，已处理 "+itoa(len(results))+" 轨", "cue_tag_cancelled", core.Obj{"n": len(results)})
 				j.SetStatus("cancelled")
 				return
 			}
 			j.Logf("error", err.Error())
-			j.SetStage("失败", "已处理 "+itoa(len(results))+" 轨后中断："+err.Error())
+			j.SetStageC("失败", "已处理 "+itoa(len(results))+" 轨后中断："+err.Error(), "cue_tag_failed", core.Obj{"n": len(results), "detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
 		if failed > 0 {
-			j.SetStage("完成（有失败）", "已处理 "+itoa(len(results))+" 轨，改名 "+itoa(renamed)+
-				" 个，失败 "+itoa(failed)+" 个；源文件都在原目录，失败原因见日志")
+			j.SetStageC("完成（有失败）", "已处理 "+itoa(len(results))+" 轨，改名 "+itoa(renamed)+
+				" 个，失败 "+itoa(failed)+" 个；源文件都在原目录，失败原因见日志", "cue_tag_done_partial", core.Obj{"n": len(results), "renamed": renamed, "failed": failed})
 			j.SetStatus("done")
 			return
 		}
-		j.SetStage("完成", "已给 "+itoa(len(results))+" 个文件补好标签并改名（改名 "+
-			itoa(renamed)+" 个）；文件仍在 "+dir+"，可在「预览整理」里按标签入库")
+		j.SetStageC("完成", "已给 "+itoa(len(results))+" 个文件补好标签并改名（改名 "+
+			itoa(renamed)+" 个）；文件仍在 "+dir+"，可在「预览整理」里按标签入库", "cue_tag_done", core.Obj{"n": len(results), "renamed": renamed, "dir": dir})
 		j.SetStatus("done")
 	})
 	if out == nil {
