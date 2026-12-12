@@ -1001,7 +1001,7 @@ func StartFix(req core.Obj, title string) *Job {
 					// 动作检查后确认本来就是目标状态，没有写入任何东西。
 					// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
 					j.LogP("info", fmt.Sprintf("%s · %s：无需修改，已跳过", core.Str(rec["name"]), fix.ActionLabels[a]),
-						"fix_item_skip", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a]})
+						"fix_item_skip", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a})
 					skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "无需修改"})
 					done[a] = "skip"
 					continue
@@ -1012,11 +1012,11 @@ func StartFix(req core.Obj, title string) *Job {
 					err = store.WrapDirWriteError(err, core.Str(rec["path"]))
 					if dryRun {
 						j.LogP("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
-							"fix_item_precheck_warn", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "detail": err.Error()})
+							"fix_item_precheck_warn", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a, "detail": err.Error()})
 						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": err.Error()})
 					} else {
 						j.LogP("error", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
-							"fix_item_error", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "detail": err.Error()})
+							"fix_item_error", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a, "detail": err.Error()})
 						failed = append(failed, core.Obj{"id": id, "action": a, "reason": err.Error()})
 					}
 					done[a] = "fail"
@@ -2297,7 +2297,7 @@ func StartAuto(req core.Obj, title string) *Job {
 							continue
 						}
 						j.LogP("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
-							"auto_fix_item_warn", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "detail": err.Error()})
+							"auto_fix_item_warn", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a, "detail": err.Error()})
 						continue
 					}
 					details = append(details, msg)

@@ -106,6 +106,32 @@ const I18N_TEXT = {
     "@joblog/watch_save_failed": "Failed to write the incremental scan to the library: {detail}",
     "@joblog/watch_skipped_dirs": "{n} directories could not be read; old records under them were kept. Download the full list after the task finishes.",
     "@joblog/watch_alias_carried": "{n} tracks were previously recorded under an old alias path and now use the current music directory path; manual flags and verification results were kept.",
+    "@action/convert_encoding": "Convert encoding to UTF-8",
+    "@action/repair_timeline": "Repair timeline",
+    "@action/rename_lrc": "Rename lyrics file",
+    "@action/adopt_named_lrc": "Use same-name lyrics",
+    "@action/adopt_lrc": "Rename lyrics to pair",
+    "@action/fix_lrc_meta": "Fill title/sync header",
+    "@action/merge_bilingual": "Merge bilingual (English above, Chinese below)",
+    "@action/to_simplified": "Traditional → Simplified",
+    "@action/to_traditional": "Simplified → Traditional",
+    "@action/rename_audio": "Rename audio",
+    "@action/fix_tags": "Fix audio tags",
+    "@action/download_lyric": "Download lyrics",
+    "@action/replace_lyric": "Re-download lyrics",
+    "@action/write_inline_lyrics": "Write inline lyrics",
+    "@action/export_inline_lyrics": "Export inline lyrics to .lrc",
+    "目标已存在（覆盖策略尚未开放），跳过": "Target already exists (overwrite is not enabled yet); skipped.",
+    "同一批里另有文件已占该目标，跳过": "Another file in this batch already uses that target; skipped.",
+    "标签缺专辑/艺人/标题，路径会落到「未知…」目录，先补标签再整理": "Tags are missing album/artist/title, so the path would land in an “unknown” directory. Fill in the tags before organizing.",
+    "冲突，跳过": "Conflict; skipped.",
+    "规划结果缺少源或目标路径": "The plan is missing a source or target path.",
+    "源文件与目标指向同一个文件（软链/硬链），拒绝覆盖": "Source and target point to the same file (symlink/hardlink); refusing to overwrite.",
+    "目标已存在，未覆盖": "Target already exists; not overwritten.",
+    "目标解析后不在音乐库根目录内（疑似软链指向库外），未落位": "The resolved target is outside the library root (likely a symlink pointing outside); not placed.",
+    "复制期间源文件被改动，已丢弃副本": "The source file changed during copy; the copy was discarded.",
+    "提交前目标已出现（可能是别的进程刚写入），未覆盖": "The target appeared before commit (possibly written by another process); not overwritten.",
+    "「待整理」目录在目标音乐库内部：扫描会先把这里的文件当成正式曲目收录，建议放到音乐库之外": "The unsorted directory is inside the target music library: scanning will treat its files as regular tracks first. Put it outside the music library instead.",
     "@job/cue_split_start": "Splitting each track to FLAC ({n} tracks in the full file)…",
     "@job/cue_split_cancelled": "Cancelled; {n} files were split.",
     "@job/cue_split_failed": "Interrupted after splitting {n} files: {detail}",
@@ -2018,14 +2044,30 @@ function trJobMessage(job) {
   return tr(job.message || "");
 }
 
-/* 任务运行日志：固定提示走 @joblog/<code>，动态日志保留中文诊断原文。 */
+/* 修复动作名：后端只传动作 code，前端按 @action/<code> 本地化。 */
+function trAction(code) {
+  code = String(code || "");
+  if (!code) return "";
+  const dict = I18N_TEXT[currentLang()] || {};
+  return dict["@action/" + code] || code;
+}
+
+/* 任务运行日志：固定提示和动态日志都走 @joblog/<code> + 参数；没有 code 时回退中文原文。 */
 function trJobLog(log) {
   if (!log) return "";
   const code = String(log.log_code || "");
   if (code) {
     const key = "@joblog/" + code;
     const dict = I18N_TEXT[currentLang()] || {};
-    if (dict[key]) return formatText(dict[key], log.log_params || {});
+    if (dict[key]) {
+      let params = log.log_params || {};
+      if (params.action_code) {
+        params = Object.assign({}, params, { action: trAction(params.action_code) });
+      }
+      if (params.note) params = Object.assign({}, params, { note: tr(params.note) });
+      if (params.detail) params = Object.assign({}, params, { detail: tr(params.detail) });
+      return formatText(dict[key], params);
+    }
   }
   return tr(log.m || log.message || log.msg || "");
 }
