@@ -302,10 +302,10 @@ func (r *ScanResult) FlushEmbeddedCovers() {
 	}
 	failed, failedPaths := flushEmbeddedCoverWork(&r.coverSession.work, r.coverSession.pin)
 	if dropped := DropFailedEmbeddedCovers(r.Tracks, failedPaths); dropped > 0 {
-		Logf("WARN", "已清掉 "+strconv.Itoa(dropped)+" 首曲目指向不存在封面缓存的记录")
+		Logf("WARN", "Removed "+strconv.Itoa(dropped)+" tracks pointing to missing cover-cache entries")
 	}
 	if failed > 0 {
-		Logf("WARN", "共 "+strconv.Itoa(failed)+" 个内嵌封面落盘失败，请检查 data/covers/obj 目录写权限")
+		Logf("WARN", "Total "+strconv.Itoa(failed)+" embedded covers failed to save; check write permission on data/covers/obj")
 	}
 	r.Stats["cover_failed"] = failed
 }
@@ -357,7 +357,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		}
 		logicalRoot := filepath.Clean(root)
 		if st, err := os.Stat(logicalRoot); err != nil || !st.IsDir() {
-			Logf("WARN", "目录不存在，跳过："+logicalRoot)
+			Logf("WARN", "Directory does not exist; skipped: "+logicalRoot)
 			badRoots = append(badRoots, root)
 			continue
 		}
@@ -371,7 +371,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			if err != nil {
 				detail = err.Error()
 			}
-			Logf("WARN", "音乐根软链接无法解析，跳过本次结果："+logicalRoot+"："+detail)
+			Logf("WARN", "Music root symlink cannot be resolved; skipping this result: "+logicalRoot+"："+detail)
 			badRoots = append(badRoots, root)
 			continue
 		}
@@ -379,7 +379,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		if seenRealRoots[canonicalRoot] {
 			// 同一真实目录经直接路径和软链别名配置两次时，不能按两个逻辑根
 			// 分别生成记录：TrackID 按逻辑路径算，会变成两条不同 ID 的重复曲目。
-			Logf("WARN", "音乐根重复（同一真实目录），已跳过："+logicalRoot)
+			Logf("WARN", "Duplicate music root (same real directory); skipped: "+logicalRoot)
 			continue
 		}
 		seenRealRoots[canonicalRoot] = true
@@ -390,7 +390,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		}
 		allSkipped = append(allSkipped, skipped...)
 		if err != nil {
-			Logf("WARN", "目录遍历失败，跳过本次结果："+root+"："+err.Error())
+			Logf("WARN", "Directory walk failed; skipping this result: "+root+"："+err.Error())
 			badRoots = append(badRoots, root)
 			continue
 		}
@@ -500,9 +500,9 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	// 子目录不可访问：直接跳过，逐条把路径和原因写进日志，让用户自己看到
 	// 是哪几个目录需要修权限。不再因为个别目录读不了就拦住整个曲库更新。
 	if len(allSkipped) > 0 {
-		Logf("WARN", fmt.Sprintf("扫描时跳过 %d 个不可访问的子目录/文件：", len(allSkipped)))
+		Logf("WARN", fmt.Sprintf("Scan skipped %d inaccessible subdirectories/files: ", len(allSkipped)))
 		for _, sk := range allSkipped {
-			Logf("WARN", "  不可访问，已跳过："+sk.path+"："+sk.err)
+			Logf("WARN", "  inaccessible; skipped: "+sk.path+"："+sk.err)
 		}
 	}
 
@@ -544,7 +544,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 		// applyManual / 旧记录合并同样可能 panic，必须整段兜住。
 		defer func() {
 			if r := recover(); r != nil {
-				Logf("ERROR", fmt.Sprintf("检测失败 %s: %v", j.path, r))
+				Logf("ERROR", fmt.Sprintf("Check failed %s: %v", j.path, r))
 				if old != nil {
 					// 解析器 panic 不等于文件已删除：保留旧记录，只更新路径，
 					// 避免全库扫描把一首畸形文件从曲库里静默抹掉。

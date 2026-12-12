@@ -77,7 +77,7 @@ func runAutoIngestOnce() {
 
 	res, err := organize.Collect(cfg, organize.DefaultLimit)
 	if err != nil {
-		store.Logf("WARN", "自动入库：读取待整理目录失败："+err.Error())
+		store.Logf("WARN", "Auto import: failed to read inbox: "+err.Error())
 		return
 	}
 	delay := autoIngestDelay(org)
@@ -103,7 +103,7 @@ func runAutoIngestOnce() {
 
 	led, err := intake.Default()
 	if err != nil {
-		store.Logf("WARN", "自动入库：入库账本不可用，本轮不搬动任何文件："+err.Error())
+		store.Logf("WARN", "Auto import: intake ledger unavailable; not moving any files this run: "+err.Error())
 		return
 	}
 	// 用户刚撤销回待整理的文件不能再自动搬一遍，否则「撤销」永远撤不掉。
@@ -153,10 +153,10 @@ func runAutoIngestOnce() {
 				autoIngestIntegrityFailures.Store(it.Src, integrityMemo{Sig: sig, Status: status, Reason: reason})
 				if status == integrityBad {
 					failed++
-					store.Logf("WARN", fmt.Sprintf("自动入库：%s 完整性校验未通过，原地保留：%s", fileBase(it.Src), reason))
+					store.Logf("WARN", fmt.Sprintf("Auto import: %s failed the integrity check; left in place: %s", fileBase(it.Src), reason))
 				} else {
 					skipped++
-					store.Logf("WARN", fmt.Sprintf("自动入库：%s 无法判定完整性，原地保留：%s", fileBase(it.Src), reason))
+					store.Logf("WARN", fmt.Sprintf("Auto import: cannot determine integrity for %s; left in place: %s", fileBase(it.Src), reason))
 				}
 				continue
 			}
@@ -182,17 +182,17 @@ func runAutoIngestOnce() {
 				Note:      "自动入库",
 				NoteParts: []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
 			}); err != nil {
-				store.Logf("WARN", "自动入库：记账失败（文件已落位）："+err.Error())
+				store.Logf("WARN", "Auto import: failed to record the intake (file already placed): "+err.Error())
 			}
 		case organize.ExecFailed:
 			failed++
-			store.Logf("WARN", fmt.Sprintf("自动入库：%s 失败：%s", filepath.Base(it.Src), out.Note))
+			store.Logf("WARN", fmt.Sprintf("Auto import: %s failed: %s", filepath.Base(it.Src), out.Note))
 		default:
 			skipped++
 		}
 	}
 	if placed > 0 {
-		store.Logf("INFO", fmt.Sprintf("自动入库：落位 %d 首，跳过 %d，失败 %d", placed, skipped, failed))
+		store.Logf("INFO", fmt.Sprintf("Auto import: placed %d, skipped %d, failed %d", placed, skipped, failed))
 	}
 }
 

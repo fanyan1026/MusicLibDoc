@@ -241,7 +241,7 @@ func activateJSONFallback(jsonPath string) Repo {
 	r := &jsonRepo{path: jsonPath}
 	currentRepo = r
 	repoForPath = dbFile
-	Logf("WARN", "SQLite 曲库不可用，本次退回 JSON 实现")
+	Logf("WARN", "SQLite library unavailable; falling back to the JSON implementation")
 	return r
 }
 

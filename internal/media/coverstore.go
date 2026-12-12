@@ -6,7 +6,7 @@ package media
 //
 // 专辑目录里的 cover.jpg/folder.jpg/front.jpg 仍按专辑共用，不复制进缓存。
 //
-// 容量：默认 2 GiB，可用配置项 cover_cache_max_mb 调整。GC 只在「超限 / 启动
+// 容量：默认 2 GiB，可用Config key cover_cache_max_mb 调整。GC 只在「超限 / 启动
 // 延迟 / 手动」时执行，删除「曲库里没有任何引用、且最久未访问」的旧图；不会
 // 在整理完立即清空缓存。访问时间只记在内存，GC 时随引用裁剪批量落盘；
 // 不给每次看图都 touch 文件，也不因首次看图立刻唤醒数据盘。
@@ -116,7 +116,7 @@ func pruneCoverThumbHits(seen map[string]bool) {
 }
 
 // coverStoreMu 协调「写缓存文件」与「GC 删除标记」：写入持读锁，GC 只在
-// 复核引用/pin 并标记路径时持写锁，实际磁盘删除由 coverDeleting 继续隔离。
+// 复核引用/pin 并标记路径时持写锁, got 磁盘删除由 coverDeleting 继续隔离。
 // 只靠 ScanJobBusy 挡不住封面编辑/按需补封面，force GC 会把刚写入、
 // 还没进曲库引用的新封面当成无引用删掉，随后曲库落盘就指向 404。
 var coverStoreMu sync.RWMutex
@@ -473,7 +473,7 @@ func noteCoverRootReadErr(op, dir string, err error) {
 	if !coverRootErrLogAt.CompareAndSwap(prev, now) {
 		return
 	}
-	store.Logf("WARN", fmt.Sprintf("封面缓存目录不可读（%s %s）：%v", op, dir, err))
+	store.Logf("WARN", fmt.Sprintf("Cover cache directory unreadable (%s %s): %v", op, dir, err))
 }
 
 // noteCoverFileReadErr 记录单个缓存文件读不了的具体路径，与目录级错误各自按小时限流，
@@ -487,7 +487,7 @@ func noteCoverFileReadErr(path string, err error) {
 	if now-prev < int64(coverErrLogInterval/time.Second) || !coverFileErrLogAt.CompareAndSwap(prev, now) {
 		return
 	}
-	store.Logf("WARN", fmt.Sprintf("封面缓存文件不可读：%s：%v", path, err))
+	store.Logf("WARN", fmt.Sprintf("Cover cache file unreadable: %s: %v", path, err))
 }
 
 // sweepCoverTmpFiles 清掉进程被 kill/崩溃时留下的 .tmp 残骸。
@@ -500,10 +500,10 @@ func sweepCoverTmpFiles(shouldAbort func() bool) (aborted bool) {
 	var lastErr error
 	defer func() {
 		if removed > 0 {
-			store.Logf("INFO", fmt.Sprintf("已清理 %d 个封面缓存残留临时文件", removed))
+			store.Logf("INFO", fmt.Sprintf("Cleaned %d leftover cover-cache temporary files", removed))
 		}
 		if lastErr != nil {
-			store.Logf("WARN", "清理封面缓存残留临时文件失败："+lastErr.Error())
+			store.Logf("WARN", "Failed to clean leftover cover-cache temporary files: "+lastErr.Error())
 		}
 	}()
 	for _, dir := range []string{CoverRoot(), CoverStoreDir()} {
@@ -976,10 +976,10 @@ func CoverStoreGC(refs map[string]bool, legacyRefs map[string]bool, limit int64,
 		pruneCoverAccess(keepHashes())
 	}
 	if firstErr != nil {
-		store.Logf("WARN", fmt.Sprintf("封面缓存清理有 %d 个删除失败，首个错误：%s", failed, firstErr.Error()))
+		store.Logf("WARN", fmt.Sprintf("Cover cache cleanup failed to delete %d entries; first error: %s", failed, firstErr.Error()))
 	}
 	if firstStatErr != nil {
-		store.Logf("WARN", fmt.Sprintf("封面缓存有 %d 个文件/目录无法读取信息，首个错误：%s", statFailed, firstStatErr.Error()))
+		store.Logf("WARN", fmt.Sprintf("Cannot stat %d cover-cache files/directories; first error: %s", statFailed, firstStatErr.Error()))
 	}
 	return freed, removed, failed, statFailed
 }
@@ -1042,7 +1042,7 @@ func ensureCoverAccessLoadedLocked() bool {
 	var m map[string]int64
 	if err := json.Unmarshal(b, &m); err != nil {
 		// 内容损坏无法恢复：记一条日志后按空表继续，GC 会重写一份。
-		store.Logf("WARN", "封面缓存访问表损坏，已按空表重建："+err.Error())
+		store.Logf("WARN", "Cover cache access table corrupted; rebuilt as empty: "+err.Error())
 		coverAccessLoaded = true
 		// 即使 keep 恰好和内存表一致也要重写，避免损坏文件一直留着。
 		coverAccessDirty = true
@@ -1077,18 +1077,18 @@ func ensureCoverAccessLoadedLocked() bool {
 
 func writeCoverAccessFile(m map[string]int64) error {
 	if err := os.MkdirAll(filepath.Dir(coverAccessFile()), 0o750); err != nil {
-		store.Logf("WARN", "写入封面缓存访问表失败："+err.Error())
+		store.Logf("WARN", "Failed to write the cover cache access table: "+err.Error())
 		return err
 	}
 	b, err := json.Marshal(m)
 	if err != nil {
-		store.Logf("WARN", "序列化封面缓存访问表失败："+err.Error())
+		store.Logf("WARN", "Failed to serialize the cover cache access table: "+err.Error())
 		return err
 	}
 	// GC 的实际文件删除已在锁外进行；访问表写入仍走统一的读锁与路径等待，
 	// 避免和 tmp 清理或另一份 access.json 写入交错。
 	if err := WriteCoverFileAtomic(coverAccessFile(), b); err != nil {
-		store.Logf("WARN", "写入封面缓存访问表失败："+err.Error())
+		store.Logf("WARN", "Failed to write the cover cache access table: "+err.Error())
 		return err
 	}
 	return nil
@@ -1134,7 +1134,7 @@ func pruneCoverAccess(keep map[string]int64) {
 	coverAccessMu.Lock()
 	if !ensureCoverAccessLoadedLocked() {
 		coverAccessMu.Unlock()
-		store.Logf("WARN", "封面缓存访问表暂不可读，本次跳过访问记录裁剪（不写盘）")
+		store.Logf("WARN", "Cover cache access table temporarily unreadable; skipping access pruning this time (no write)")
 		return
 	}
 	snap := make(map[string]int64, len(keep))

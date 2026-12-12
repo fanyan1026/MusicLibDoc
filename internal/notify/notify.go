@@ -59,12 +59,12 @@ func SendJobNotification(snap core.Obj) {
 	go func() {
 		if core.Truthy(n["email_enabled"]) {
 			if err := SendEmail(cfg, subject, body); err != nil {
-				Logf("WARN", "邮件通知失败："+err.Error())
+				Logf("WARN", "Email notification failed: "+err.Error())
 			}
 		}
 		if core.Truthy(n["wecom_enabled"]) {
 			if err := SendWecom(cfg, body); err != nil {
-				Logf("WARN", "企业微信通知失败："+err.Error())
+				Logf("WARN", "WeCom notification failed: "+err.Error())
 			}
 		}
 	}()

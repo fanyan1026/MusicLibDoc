@@ -572,7 +572,7 @@ func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
 	}
 	body, err := HttpGet(cfg, base+"search?"+q2.Encode(), hdrs, "")
 	if err != nil {
-		store.Logf("WARN", "LRCLIB 检索失败："+err.Error())
+		store.Logf("WARN", "LRCLIB lookup failed: "+err.Error())
 		diagErr(cfg, "LRCLIB", err)
 		return nil
 	}

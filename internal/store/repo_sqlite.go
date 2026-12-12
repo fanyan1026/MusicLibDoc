@@ -209,13 +209,13 @@ func (r *sqliteRepo) migrateFromJSON() (core.Obj, error) {
 	if got, cerr := r.countDocs(); cerr != nil || got != countDBRows(db) {
 		_ = r.Close()
 		_ = os.Remove(r.path)
-		return nil, fmt.Errorf("%w: 迁移校验失败(期望 %d 行，实际 %d)", ErrRepoReadFail, countDBRows(db), got)
+		return nil, fmt.Errorf("%w: 迁移校验失败(期望 %d 行, got  %d)", ErrRepoReadFail, countDBRows(db), got)
 	}
 	bak := fmt.Sprintf("%s.migrated-%d", r.jsonPath, time.Now().Unix())
 	if rerr := os.Rename(r.jsonPath, bak); rerr != nil {
-		Logf("WARN", "曲库迁移完成，但旧文件改名失败（下次启动会跳过迁移）："+rerr.Error())
+		Logf("WARN", "Library migration completed, but renaming the old file failed (migration will be skipped next start): "+rerr.Error())
 	} else {
-		Logf("INFO", "曲库已从 JSON 迁移到 SQLite，旧文件保留为 "+filepath.Base(bak))
+		Logf("INFO", "Library migrated from JSON to SQLite; old file kept as "+filepath.Base(bak))
 	}
 	return db, nil
 }

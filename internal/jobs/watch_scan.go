@@ -160,7 +160,7 @@ func StartWatchScan(dirs []string) *Job {
 			ApplyWatchScanTracks(store.DbTracks(db), prevTracks, tmap, removeIDs)
 			db["orphans"] = orphans
 		}); err != nil {
-			j.LogP("error", "增量写入曲库失败："+err.Error(), "watch_save_failed", core.Obj{"detail": err.Error()})
+			j.LogP("error", "增量Failed to write the library: "+err.Error(), "watch_save_failed", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
@@ -186,7 +186,7 @@ func StartWatchScan(dirs []string) *Job {
 		// 增量扫描的跳过目录以前完全不可见：只参与删除保护，不进日志和 summary。
 		// 这里与手动扫描一致地给出数量与前 200 条，完整清单走 /api/scan/skipped。
 		if len(res.SkippedDirs) > 0 {
-			j.LogP("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(res.SkippedDirs)), "watch_skipped_dirs", core.Obj{"n": len(res.SkippedDirs)})
+			j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(res.SkippedDirs)), "watch_skipped_dirs", core.Obj{"n": len(res.SkippedDirs)})
 		}
 		if len(res.AliasCarried) > 0 {
 			j.LogP("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(res.AliasCarried)), "watch_alias_carried", core.Obj{"n": len(res.AliasCarried)})
@@ -270,7 +270,7 @@ func advancePlacedIntake(led *intake.Ledger, tmap map[string]core.Obj) {
 	// 记录不能捡回来；命中多条也只落盘一次，不再逐条重写整份账本。
 	if _, serr := led.UpdateCheckedManyParts(ids, intake.StatusPlaced, intake.StatusScanned, "已入库",
 		[]intake.NotePart{{Text: "已入库", Code: "intake_note_checked"}}); serr != nil {
-		Logf("WARN", "扫描推进入库账本失败："+serr.Error())
+		Logf("WARN", "Failed to advance the intake ledger after scan: "+serr.Error())
 	}
 }
 
@@ -282,7 +282,7 @@ func intakesDonor(led *intake.Ledger, path string) bool {
 	}
 	if e.Source == intake.SourceInbox && e.Status == intake.StatusPlaced {
 		if _, serr := led.UpdateChecked(e.ID, intake.StatusScanned, ""); serr != nil {
-			Logf("WARN", "推进入库账本失败："+serr.Error())
+			Logf("WARN", "Failed to advance the intake ledger: "+serr.Error())
 		}
 	}
 	// 任何来源已有记录，都不再重复记一条。

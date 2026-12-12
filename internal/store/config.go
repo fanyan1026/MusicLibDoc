@@ -237,7 +237,7 @@ func warnCfgType(key, want, got string) {
 	if _, loaded := cfgTypeWarned.LoadOrStore(key, true); loaded {
 		return
 	}
-	Logf("WARN", "配置项 "+key+" 类型不符（期望"+want+"，实际"+got+"），已按原值保留，请在设置页重新保存")
+	Logf("WARN", "Config key "+key+" has the wrong type (expected "+want+", got "+got+"); kept the original value. Re-save it on the settings page")
 }
 
 func kindName(v interface{}) string {
@@ -957,7 +957,7 @@ func readConfigFromDisk() Obj {
 			// 不能每次 LoadConfig 都写：登录失败计数等路径会频繁读配置。
 			if len(b) > 0 && configSnapshotted.CompareAndSwap(false, true) {
 				if snapErr := AtomicWriteMode(configFile+".lastgood", string(b), 0o600); snapErr != nil {
-					Logf("WARN", "配置有效快照写入失败："+snapErr.Error())
+					Logf("WARN", "Failed to write the valid config snapshot: "+snapErr.Error())
 				}
 			}
 		} else {
@@ -968,14 +968,14 @@ func readConfigFromDisk() Obj {
 			configCorrupt.Store(true)
 			configCorruptBackup.Store("")
 			if renameErr := os.Rename(configFile, backup); renameErr != nil {
-				Logf("WARN", "配置文件损坏且备份失败："+renameErr.Error())
+				Logf("WARN", "Config file corrupted and backup failed: "+renameErr.Error())
 			} else {
 				configCorruptBackup.Store(backup)
-				Logf("WARN", "配置文件损坏，已备份到 "+backup+"，本次使用默认配置")
+				Logf("WARN", "Config file corrupted; backed up to "+backup+"; using defaults this time")
 			}
 		}
 	} else if !os.IsNotExist(err) {
-		Logf("WARN", "读取配置文件失败："+err.Error())
+		Logf("WARN", "Failed to read the config file: "+err.Error())
 	}
 	return cfg
 }
@@ -1057,7 +1057,7 @@ func RestoreConfigBackup(source string) (string, error) {
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")
 	configSnapshotted.Store(true)
-	Logf("INFO", "配置已从备份恢复："+src)
+	Logf("INFO", "Config restored from backup: "+src)
 	return src, nil
 }
 
@@ -1509,13 +1509,13 @@ func loadDB() Obj {
 		// 解析失败或结构异常：改名留档，避免后续写操作覆盖原始内容。
 		repo := activeRepo()
 		if corrupt, renErr := repo.BackupCorrupt(); renErr == nil {
-			Logf("ERROR", "曲库文件损坏或结构异常，已备份为 "+filepath.Base(corrupt)+"；已暂停自动写库，请重新完整扫描后恢复")
+			Logf("ERROR", "Library file corrupted or structurally invalid; backed up as "+filepath.Base(corrupt)+"; automatic library writes paused. Run a full scan to recover")
 		} else {
-			Logf("ERROR", "曲库文件损坏或结构异常且无法改名保留："+renErr.Error()+"；已暂停自动写库，请重新完整扫描后恢复")
+			Logf("ERROR", "Library file corrupted or structurally invalid and cannot be renamed for retention: "+renErr.Error()+"; automatic library writes paused. Run a full scan to recover")
 		}
 	} else {
 		// 源文件还在，不要改名；等权限/存储池恢复后重新完整扫描即可解除保护。
-		Logf("ERROR", "曲库文件读取失败，已暂停自动写库："+err.Error()+"；请检查数据目录权限或存储池状态后重新完整扫描")
+		Logf("ERROR", "Failed to read the library file; automatic writes paused: "+err.Error()+"; check data-directory permissions or storage-pool status, then run a full scan")
 	}
 	return Obj{"updated": 0, "tracks": Obj{}}
 }
@@ -1820,7 +1820,7 @@ func EnsureInitialAuth() (string, bool) {
 			cfg["must_change_password"] = true
 			SetPassword(cfg, pw)
 			if err := SaveConfig(cfg); err != nil {
-				Logf("WARN", "生成初始密码失败："+err.Error())
+				Logf("WARN", "Failed to generate the initial password: "+err.Error())
 				return "", false
 			}
 			_ = AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600)
@@ -1835,11 +1835,11 @@ func EnsureInitialAuth() (string, bool) {
 	SetPassword(cfg, pw)
 	ClearSetupCode(cfg)
 	if err := SaveConfig(cfg); err != nil {
-		Logf("WARN", "创建默认管理员失败："+err.Error())
+		Logf("WARN", "Failed to create the default administrator: "+err.Error())
 		return "", false
 	}
 	if err := AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600); err != nil {
-		Logf("WARN", "初始密码文件写入失败："+err.Error())
+		Logf("WARN", "Failed to write the initial password file: "+err.Error())
 	}
 	RemoveSetupCodeFile()
 	return pw, true

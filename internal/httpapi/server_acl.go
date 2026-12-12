@@ -168,13 +168,13 @@ func aclAllows(r *http.Request, path string) bool {
 		// 没有网关身份：本地直连/局域网端口登录，走应用自身身份。
 		if GatewayTrusted(r) {
 			// 但确实是网关转发的请求、身份头缺失或为空：无法核对，拒绝。
-			store.Logf("WARN", "网关请求缺少用户身份头，无法核对文件权限，已拒绝")
+			store.Logf("WARN", "Gateway request has no user identity header; cannot verify file permissions; denied")
 			return false
 		}
 		return true
 	}
 	if id.UserID == "" {
-		store.Logf("WARN", "网关请求缺少用户 UID，无法核对文件权限，已拒绝（用户："+id.UserName+"）")
+		store.Logf("WARN", "Gateway request has no user UID; cannot verify file permissions; denied (user: "+id.UserName+")")
 		return false
 	}
 	// 飞牛管理员（含 gateway_admins 白名单）在 NAS 侧拥有完整文件权限。
@@ -188,13 +188,13 @@ func aclAllows(r *http.Request, path string) bool {
 	uid, err := strconv.Atoi(strings.TrimSpace(id.UserID))
 	if err != nil || uid <= 0 {
 		// 网关明确给了身份，但 UID 缺失/非法：无法校验就不能装作能校验。
-		store.Logf("WARN", "网关用户身份缺少合法 UID，无法核对文件权限，已拒绝（用户："+id.UserID+"）")
+		store.Logf("WARN", "Gateway user identity has no valid UID; cannot verify file permissions; denied (user: "+id.UserID+")")
 		return false
 	}
 	if !trimAPIAvailable() {
 		// 以前这里直接放行：只要进程本身能读，权限没校验也照给。
 		// 现在一律失败关闭，避免「ACL 查不了 = 谁都能读」。
-		store.Logf("WARN", "文件权限校验接口不可用，已拒绝本次读取")
+		store.Logf("WARN", "File permission check API unavailable; denied this read")
 		return false
 	}
 
@@ -219,7 +219,7 @@ func aclAllows(r *http.Request, path string) bool {
 		aclGate.Lock()
 		if now.Sub(aclGate.lastW) > time.Minute {
 			aclGate.lastW = now
-			store.Logf("WARN", "checkUserACL 调用失败，无法核对权限，已拒绝："+msg)
+			store.Logf("WARN", "checkUserACL call failed; cannot verify permissions; denied: "+msg)
 		}
 		aclGate.Unlock()
 		return false
@@ -232,7 +232,7 @@ func aclAllows(r *http.Request, path string) bool {
 		aclGate.Lock()
 		if now.Sub(aclGate.lastW) > time.Minute {
 			aclGate.lastW = now
-			store.Logf("WARN", "checkUserACL 返回条目与请求路径不对应，已拒绝："+path)
+			store.Logf("WARN", "checkUserACL returned an entry that does not match the requested path; denied: "+path)
 		}
 		aclGate.Unlock()
 		return false
@@ -272,7 +272,7 @@ func aclAllows(r *http.Request, path string) bool {
 		}
 		aclGate.Unlock()
 		if logIt {
-			store.Logf("INFO", "路径位于应用共享授权目录，checkUserACL 返回不可读但应用进程可实际读取，按官方应用做法放行（路径："+path+"）")
+			store.Logf("INFO", "Path is in the app-shared authorized directory; checkUserACL says unreadable but the app process can read it; allowing as official apps do (path: "+path+")")
 		}
 		return allow
 	}
@@ -285,7 +285,7 @@ func aclAllows(r *http.Request, path string) bool {
 		}
 		aclGate.Unlock()
 		if logIt {
-			store.Logf("WARN", "checkUserACL 判定当前用户无权读取，且应用进程 OS 层也不可读，已拦截（路径："+path+"）")
+			store.Logf("WARN", "checkUserACL says the current user cannot read it, and the app process cannot read it at the OS level either; blocked (path: "+path+")")
 		}
 		return allow
 	}

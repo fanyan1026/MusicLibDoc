@@ -73,7 +73,7 @@ func WriteTextWithBackup(path, text string) error {
 		strings.TrimSpace(string(old)) != strings.TrimSpace(text) {
 		// #nosec G306 -- 备份跟随原歌词文件，0644 可读即可
 		if berr := os.WriteFile(path+".bak", old, 0o644); berr != nil { // #nosec G703 -- 备份路径由已校验目标派生
-			Logf("WARN", "歌词备份写入失败："+path+".bak："+berr.Error())
+			Logf("WARN", "Failed to write lyrics backup: "+path+".bak："+berr.Error())
 		}
 	}
 	return WriteTextVerified(path, text)
@@ -613,7 +613,7 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 			strings.TrimSpace(string(old)) != strings.TrimSpace(text) {
 			// #nosec G306 -- 备份跟随原歌词文件，只需 0644 可读
 			if berr := os.WriteFile(target+".bak", old, 0o644); berr != nil { // #nosec G703 -- 同上，备份路径由已校验目标派生
-				Logf("WARN", "歌词备份写入失败："+target+".bak："+berr.Error())
+				Logf("WARN", "Failed to write lyrics backup: "+target+".bak："+berr.Error())
 			}
 		}
 		if err := WriteTextVerified(target, text); err != nil {

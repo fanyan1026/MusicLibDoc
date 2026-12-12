@@ -1775,11 +1775,11 @@ func writeAtomicStream(path string, fn func(io.Writer) error) error {
 func syncDirBestEffort(path string) {
 	d, err := os.Open(path) // #nosec G304 -- path 是调用方刚写入文件的父目录，仅用于目录 fsync
 	if err != nil {
-		store.Logf("WARN", "目录 fsync 打开失败："+path+"："+err.Error())
+		store.Logf("WARN", "Failed to open directory for fsync: "+path+"："+err.Error())
 		return
 	}
 	if err := d.Sync(); err != nil {
-		store.Logf("WARN", "目录 fsync 失败："+path+"："+err.Error())
+		store.Logf("WARN", "Directory fsync failed: "+path+"："+err.Error())
 	}
 	_ = d.Close()
 }

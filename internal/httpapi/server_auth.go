@@ -101,7 +101,7 @@ func saveLoginStateLocked() {
 		return
 	}
 	if err := store.AtomicWriteMode(loginStatePath(), string(b), 0o600); err != nil {
-		Logf("WARN", "登录锁定状态保存失败："+err.Error())
+		Logf("WARN", "Failed to save login lockout state: "+err.Error())
 	}
 }
 
@@ -475,7 +475,7 @@ func ConfigForViewer(cfg core.Obj) core.Obj {
 		cp["net"] = n2
 	}
 	// 音乐目录是 NAS 绝对路径，普通访客只需要浏览曲库，不需要部署目录结构。
-	// 保留一个空数组给前端 settings 渲染，另给数量用于显示“已配置 N 个目录”。
+	// 保留一个空数组给前端 settings 渲染，另给数量用于显示“已配置 N directories”。
 	if dirs := core.ParseStringList(cp["music_dirs"]); len(dirs) > 0 {
 		cp["music_dirs_redacted"] = len(dirs)
 	}
@@ -734,7 +734,7 @@ func auditActionLabel(path string) string {
 
 func auditDetail(r *http.Request, action, target, detail string) {
 	if err := store.AppendAudit(action, target, auditUserName(r), http.StatusOK, detail); err != nil {
-		Logf("WARN", "操作审计写入失败："+err.Error())
+		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 	}
 }
 
@@ -778,7 +778,7 @@ func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 				}
 				if !auditDetailPaths[r.URL.Path] {
 					if err := store.AppendAudit(auditActionLabel(r.URL.Path), "", auditUserName(r), sw.status, ""); err != nil {
-						Logf("WARN", "操作审计写入失败："+err.Error())
+						Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 					}
 				}
 				return

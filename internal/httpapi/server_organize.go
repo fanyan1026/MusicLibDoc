@@ -644,13 +644,13 @@ func intakePage(all []intake.Entry, offset, limit int) ([]intake.Entry, bool) {
 func IntakeMaintenance() {
 	led, err := intake.Default()
 	if err != nil {
-		store.Logf("WARN", "入库账本维护失败："+err.Error())
+		store.Logf("WARN", "Failed to maintain the intake ledger: "+err.Error())
 		return
 	}
 	if n, aerr := led.ArchiveConfirmed(time.Now().AddDate(0, 0, -intake.ConfirmedRetentionDays).Unix()); aerr != nil {
-		store.Logf("WARN", "入库账本归档已确认记录失败："+aerr.Error())
+		store.Logf("WARN", "Failed to archive confirmed intake records: "+aerr.Error())
 	} else if n > 0 {
-		store.Logf("INFO", "已归档 "+strconv.Itoa(n)+" 条超过保留期的已确认入库记录")
+		store.Logf("INFO", "Archived "+strconv.Itoa(n)+" confirmed intake records past the retention period")
 	}
 
 	entries := led.List(0, "", "")
@@ -684,7 +684,7 @@ func IntakeMaintenance() {
 	if len(ids) > 0 {
 		if _, serr := led.UpdateCheckedManyParts(ids, intake.StatusPlaced, intake.StatusScanned, "已入库",
 			[]intake.NotePart{{Text: "已入库", Code: "intake_note_checked"}}); serr != nil {
-			store.Logf("WARN", "入库账本批量推进状态失败："+serr.Error())
+			store.Logf("WARN", "Failed to batch-advance intake ledger status: "+serr.Error())
 		}
 	}
 }

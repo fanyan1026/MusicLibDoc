@@ -231,7 +231,7 @@ func albumDetailNeteaseFetch(cfg Obj, albumID string) *AlbumDetail {
 		if ctx.Err() != nil {
 			return nil
 		}
-		Logf("WARN", "专辑详情抓取失败（网易云 id="+albumID+"）：已尝试全部入口")
+		Logf("WARN", "Failed to fetch album details (NetEase id="+albumID+"); all endpoints tried")
 		return nil
 	}
 	var raw map[string]interface{}

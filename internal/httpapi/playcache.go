@@ -486,11 +486,11 @@ func flacFixCache(path string) string {
 	}
 	_ = os.MkdirAll(filepath.Dir(out), 0o750)
 	if flacStripPictures(path, out) {
-		Logf("INFO", "试听修封面元数据："+filepath.Base(path))
+		Logf("INFO", "Playback: fixing cover metadata: "+filepath.Base(path))
 		PlayCacheGCKeep(out)
 		return out
 	}
-	Logf("WARN", "试听去封面失败："+path)
+	Logf("WARN", "Playback: failed to remove the cover: "+path)
 	return ""
 }
 
@@ -527,17 +527,17 @@ func playCacheMp3From(identity, path string) string {
 	_, err := runWithTimeout(exe, playCacheTranscodeTimeout, "-v", "error", "-y", "-i", path, "-vn",
 		"-map", "0:a:0", "-ac", "2", "-ar", "48000", "-b:a", "192k", "-f", "mp3", tmp)
 	if err != nil {
-		Logf("WARN", "试听转码失败："+path+" "+err.Error())
+		Logf("WARN", "Playback: transcode failed: "+path+" "+err.Error())
 		return ""
 	}
 	if st, err := os.Stat(tmp); err == nil && st.Size() > playCacheMinValidBytes {
 		if err := os.Rename(tmp, out); err == nil {
-			Logf("INFO", "试听转码："+filepath.Base(path)+" -> "+filepath.Base(out))
+			Logf("INFO", "Playback: transcoding: "+filepath.Base(path)+" -> "+filepath.Base(out))
 			PlayCacheGCKeep(out)
 			return out
 		}
 	}
-	Logf("WARN", "试听转码失败（无输出）："+path)
+	Logf("WARN", "Playback: transcode failed (no output): "+path)
 	return ""
 }
 
@@ -611,7 +611,7 @@ func m4aFaststartCache(path string) string {
 	if err := os.Rename(tmp, out); err != nil {
 		return ""
 	}
-	Logf("INFO", "试听 faststart 重排："+filepath.Base(path))
+	Logf("INFO", "Playback: faststart reorder: "+filepath.Base(path))
 	PlayCacheGCKeep(out)
 	return out
 }
@@ -963,7 +963,7 @@ func PlayCacheGCKeep(keep string) (freed int, saved int64) {
 		saved += it.size
 	}
 	if freed > 0 {
-		Logf("INFO", fmt.Sprintf("试听缓存 LRU 清理：删 %d 个，省 %s；剩余 %s",
+		Logf("INFO", fmt.Sprintf("Playback cache LRU cleanup: removed %d, freed %s; remaining %s",
 			freed, humanBytes(saved), humanBytes(total)))
 	}
 	return freed, saved

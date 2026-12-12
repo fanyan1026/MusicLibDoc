@@ -47,7 +47,7 @@ type DirProbe struct {
 	Checked  int               `json:"checked"`   // 实际检查过的目录数（含根）
 	Failed   []DirProbeFailure `json:"failed"`    // 不可读/不可写的目录
 	// FailedTotal 是该根真实的失败目录总数。接口只返回前 N 条时，
-	// 前端仍能显示「共 N 个」，完整清单走 /api/dirprobe/failed 下载。
+	// 前端仍能显示「Total N 个」，完整清单走 /api/dirprobe/failed 下载。
 	FailedTotal     int    `json:"failed_total"`
 	FailedTruncated bool   `json:"failed_truncated,omitempty"`
 	At              string `json:"at"` // 体检完成时间
@@ -101,12 +101,12 @@ func CheckDirAccess(dir string, needWrite bool) error {
 	name := f.Name()
 	_ = f.Close() // 只读探测句柄，关闭失败不影响探测结果
 	// 删除失败不能一律当成功：飞牛的 ACL 可能允许「新建」但不允许「删除/改名」，
-	// 这时体检说「可写」，实际封面落盘、整理改名照样失败，用户会以为权限已修好。
+	// 这时体检说「可写」, got 封面落盘、整理改名照样失败，用户会以为权限已修好。
 	// EBUSY 之类（杀毒/索引临时占用）不改变权限结论，只记日志。
 	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		// 这个文件删不掉就只能留在用户目录里，必须把完整路径写进日志：
 		// 体检界面只显示目录级原因，不写这里的话修好 ACL 后没人知道还有残留。
-		Logf("WARN", "写权限探测临时文件删除失败（可手工清理）: "+name+" "+err.Error())
+		Logf("WARN", "Failed to delete the write-probe temporary file (can be cleaned manually): "+name+" "+err.Error())
 		if errors.Is(err, fs.ErrPermission) || isReadOnlyFS(err) || isPermissionText(err) {
 			// 只读挂载走 EROFS 提示；权限类再区分「能建不能删」，给出要勾的 ACL 项。
 			if isReadOnlyFS(err) {
@@ -246,14 +246,14 @@ func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 	p.Checked = 1
 
 	// 音乐根允许配成软链（如 /mnt/music -> 真实池目录）。CheckDirAccess 走 os.Stat
-	// 会跟随软链，但 WalkDir 不跟随，直接遍历软链根只会得到「1 个目录、全绿」的假结论。
+	// 会跟随软链，但 WalkDir 不跟随，直接遍历软链根只会得到「1 directories、全绿」的假结论。
 	// 这里按真实路径遍历，报告时再把前缀换回用户配置的路径。
 	walkRoot := root
 	if li, err := os.Lstat(root); err == nil && li.Mode()&os.ModeSymlink != 0 {
 		real, err := filepath.EvalSymlinks(root)
 		if err != nil || real == "" {
 			// 软链解析不了（目标不存在/中途断开）时不能退回 WalkDir(root)：
-			// 那样只会遍历到 1 个目录，用户看到的是假的「全绿」。
+			// 那样只会遍历到 1 directories，用户看到的是假的「全绿」。
 			reason := "软链接无法解析（目标不存在或当前账号无权访问），未能检查子目录"
 			if err != nil {
 				reason += "：" + err.Error()
@@ -335,7 +335,7 @@ func runFullDirProbe(cfg Obj) {
 	dirProbeMu.Lock()
 	if dirProbeCancel.Load() {
 		dirProbeMu.Unlock()
-		Logf("WARN", "全库体检已取消，未写入本次结果")
+		Logf("WARN", "Full-library health check cancelled; result not written")
 		return
 	}
 	dirProbeResults = out
@@ -345,7 +345,7 @@ func runFullDirProbe(cfg Obj) {
 	for _, p := range out {
 		total += p.Checked
 	}
-	Logf("INFO", "全库体检完成，共检查 "+strconv.Itoa(total)+" 个目录")
+	Logf("INFO", "Full-library health check complete; checked "+strconv.Itoa(total)+" directories")
 }
 
 // StartDirProbe 手动全库体检入口：原子地「抢锁 + 起后台体检」，抢到才算

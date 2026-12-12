@@ -60,12 +60,12 @@ func AdoptAuthorizedPaths() int {
 		added = len(paths)
 		return nil
 	}); err != nil {
-		Logf("WARN", "写入系统授权目录失败："+err.Error())
+		Logf("WARN", "Failed to write the system authorized directory: "+err.Error())
 		return 0
 	}
 	if added == 0 {
 		return 0
 	}
-	Logf("INFO", "已采用飞牛授权的可访问路径作为音乐目录："+strings.Join(paths, ", "))
+	Logf("INFO", "Using fnOS-authorized accessible paths as music directories: "+strings.Join(paths, ", "))
 	return added
 }

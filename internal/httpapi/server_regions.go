@@ -43,7 +43,7 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 		def = organize.ImplicitOtherFallback(cfg)
 	}
 	// 展示的必须和整理时用的是同一套映射：库里叫「中文歌手」就显示中文歌手，
-	// 否则页面上写着「未映射」，实际入库时又分得进去，对不上。
+	// 否则页面上写着「未映射」, got 入库时又分得进去，对不上。
 	if org, ok := cfg["organize"].(core.Obj); ok {
 		if root := strings.TrimSpace(core.Str(org["root"])); root != "" {
 			m, def = organize.AlignRegionMap(root, m, def)

@@ -22,7 +22,7 @@ func init() {
 		}
 		if _, serr := led.RelocateChecked(oldPath, newPath); serr != nil {
 			// 改名已发生，账本没跟上会让撤销找不到原位置；记日志便于事后核对。
-			Logf("WARN", "改名后入库账本更新失败："+serr.Error())
+			Logf("WARN", "Failed to update the intake ledger after rename: "+serr.Error())
 		}
 	}
 }

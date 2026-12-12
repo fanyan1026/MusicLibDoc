@@ -638,7 +638,7 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 			} else {
 				skippedTop = res.SkippedDirs
 			}
-			j.LogP("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留（共 %d 首）。前 20 个：%s",
+			j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的旧记录已保留（Total %d 首）。前 20 个：%s",
 				skippedCount, kept, strings.Join(skippedTop, "；")),
 				"scan_dirs_skipped", core.Obj{"count": skippedCount, "kept": kept, "top": strings.Join(skippedTop, "; ")})
 		}
@@ -728,7 +728,7 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		if err := replace(db, func(cur, next core.Obj) {
 			MergeScanWithCurrentFiles(cur, next, scanStarted, mergeFiles)
 		}); err != nil {
-			j.LogP("error", "写入曲库失败："+err.Error(),
+			j.LogP("error", "Failed to write the library: "+err.Error(),
 				"scan_save_failed", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
@@ -1746,7 +1746,7 @@ func StartAuto(req core.Obj, title string) *Job {
 		if ownedErr != nil {
 			// 账本读不出时无法判断哪些路径由整理决定：自动改名一律跳过。
 			// 以前这里返回空集合，护栏静默失效，整理好的目录会被按标签重排冲掉。
-			Logf("WARN", "入库账本不可用，自动流程跳过所有自动改名："+ownedErr.Error())
+			Logf("WARN", "Intake ledger unavailable; skipping all automatic renames: "+ownedErr.Error())
 		}
 		lyricOpt := core.LyricOptionsFromReq(req)
 		cfg["bi"] = lyricOpt.Bi
@@ -1892,7 +1892,7 @@ func StartAuto(req core.Obj, title string) *Job {
 			if len(res.SkippedDirs) > 0 {
 				skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)
 				kept := PreserveSkippedRecords(prevTracks, tmap, skippedProtect)
-				j.LogP("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的 %d 首旧记录已保留",
+				j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的 %d 首旧记录已保留",
 					len(res.SkippedDirs), kept),
 					"auto_org_dirs_skipped", core.Obj{"count": len(res.SkippedDirs), "kept": kept})
 			}
@@ -2476,7 +2476,7 @@ func StartAuto(req core.Obj, title string) *Job {
 			"stats": snap["stats"], "scope_ids": append([]string(nil), trackIDs...), "done_ids": doneIDs,
 			"dry_run": dryRun, "tag_fix": doTagFix,
 			"zh": lyricOpt.Zh, "bi": lyricOpt.Bi, "album_match": doAlbumMatch, "scope": scopeLabel})
-		msg := fmt.Sprintf("%s 共 %d 首，新补歌词 %d 首（其中补时间轴 %d 首），本地修复 %d 首，格式统一 %d 首，标签 %d 首 / 封面 %d 首",
+		msg := fmt.Sprintf("%s Total %d 首，新补歌词 %d 首（其中补时间轴 %d 首），本地修复 %d 首，格式统一 %d 首，标签 %d 首 / 封面 %d 首",
 			scopeLabel, scopeTracks, got, axisGot, fixed, formatted, tagged, covers)
 		if downloadFailed > 0 {
 			msg += fmt.Sprintf("，歌词写入失败 %d 首", downloadFailed)
@@ -2485,7 +2485,7 @@ func StartAuto(req core.Obj, title string) *Job {
 			msg += fmt.Sprintf("，曲库保存失败 %d 首", saveFailed)
 		}
 		if dryRun {
-			msg = fmt.Sprintf("%s 共 %d 首，预检可补歌词 %d 首，可本地修复 %d 首，可统一格式 %d 首（未写入任何文件）",
+			msg = fmt.Sprintf("%s Total %d 首，预检可补歌词 %d 首，可本地修复 %d 首，可统一格式 %d 首（未写入任何文件）",
 				scopeLabel, scopeTracks, plannedDownload, fixed, formatted)
 		}
 		j.Tick(100, "")
@@ -2664,12 +2664,12 @@ func rollbackRenamed(base, fresh core.Obj) bool {
 		if _, err := os.Stat(fp); err == nil {
 			if _, err := os.Stat(bp); err != nil {
 				if err := os.Rename(fp, bp); err != nil {
-					Logf("ERROR", "改名回滚失败："+fp+" → "+bp+"："+err.Error())
+					Logf("ERROR", "Rename rollback failed: "+fp+" → "+bp+"："+err.Error())
 					ok = false
 				}
 			} else {
 				// 原位又出现了同名文件（别处刚放进来），不能覆盖，只能报错。
-				Logf("ERROR", "改名回滚放弃：原位置已有同名文件 "+bp)
+				Logf("ERROR", "Rename rollback abandoned: a same-name file already exists at the original path "+bp)
 				ok = false
 			}
 		} else {
@@ -2678,7 +2678,7 @@ func rollbackRenamed(base, fresh core.Obj) bool {
 		if ok {
 			if led, err := intake.Default(); err == nil {
 				if _, serr := led.RelocateChecked(fp, bp); serr != nil {
-					Logf("WARN", "改名回滚后账本更新失败："+serr.Error())
+					Logf("WARN", "Failed to update the intake ledger after rename rollback: "+serr.Error())
 				}
 			}
 		}
@@ -2688,7 +2688,7 @@ func rollbackRenamed(base, fresh core.Obj) bool {
 		if _, err := os.Stat(fl); err == nil {
 			if _, err := os.Stat(bl); err != nil {
 				if err := os.Rename(fl, bl); err != nil {
-					Logf("WARN", "歌词改名回滚失败："+fl+" → "+bl+"："+err.Error())
+					Logf("WARN", "Lyrics rename rollback failed: "+fl+" → "+bl+": "+err.Error())
 				}
 			}
 		}

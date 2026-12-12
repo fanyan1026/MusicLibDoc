@@ -33,7 +33,7 @@ func PreserveOwner(tmp, target string) {
 	if uid >= 0 && gid >= 0 {
 		if err := os.Chown(tmp, uid, gid); err != nil {
 			ownerWarnOnce.Do(func() {
-				Logf("WARN", "无法把写入文件属主对齐原文件（降权运行时的正常现象，文件将归应用账号所有）："+err.Error())
+				Logf("WARN", "Cannot align the written file's owner with the original (normal when running unprivileged; the file will belong to the app account): "+err.Error())
 			})
 		}
 	}

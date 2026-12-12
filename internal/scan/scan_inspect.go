@@ -179,7 +179,7 @@ func FlushEmbeddedCoverPath(path string) bool {
 		return false
 	}
 	if err := media.WriteCoverFileAtomic(path, data); err != nil {
-		store.Logf("WARN", "封面落盘失败（"+path+"）："+store.DescribeFSAccessError(err, filepath.Dir(path), true))
+		store.Logf("WARN", "Failed to save cover ("+path+"): "+store.DescribeFSAccessError(err, filepath.Dir(path), true))
 		return false
 	}
 	st, err := os.Stat(path)
@@ -205,7 +205,7 @@ func refreshCoverFreshness(path string, st os.FileInfo) bool {
 	now := time.Now()
 	if err := os.Chtimes(path, now, now); err != nil {
 		// ACL 允许删除却不允许改 mtime 时保护会静默失效，日志带上完整路径与授权提示。
-		store.Logf("WARN", "封面 mtime 刷新失败，本次不引用该封面："+path+" "+
+		store.Logf("WARN", "Failed to refresh cover mtime; not referencing this cover: "+path+" "+
 			store.DescribeFSAccessError(err, filepath.Dir(path), true))
 		return false
 	}
@@ -244,7 +244,7 @@ func flushEmbeddedCoverWork(work *sync.Map, pin func(string) bool) (failed int, 
 			failed++
 			failedPaths[path] = true
 			if failed <= 5 {
-				store.Logf("WARN", "封面缓存写入后文件已丢失（"+path+"），请检查是否并发清理缓存")
+				store.Logf("WARN", "Cover cache file disappeared after writing ("+path+"); check for concurrent cache cleanup")
 			}
 		} else {
 			failed++
@@ -252,7 +252,7 @@ func flushEmbeddedCoverWork(work *sync.Map, pin func(string) bool) (failed int, 
 			// WARN 会立即刷盘。目录整体不可写时逐张记录会形成日志/磁盘风暴，
 			// 只保留前 5 条具体路径；完整失败数由 ScanResult.Stats.cover_failed 汇总。
 			if failed <= 5 {
-				store.Logf("WARN", "封面落盘失败（"+path+"）："+store.DescribeFSAccessError(err, filepath.Dir(path), true))
+				store.Logf("WARN", "Failed to save cover ("+path+"): "+store.DescribeFSAccessError(err, filepath.Dir(path), true))
 			}
 		}
 		return true
@@ -649,9 +649,9 @@ func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCover
 				rec["lrc_path"] = target
 				rec["lrc_name"] = core.LrcNameOf(target)
 				lrcPath = target
-				Logf("INFO", "纯音乐写入占位歌词："+target)
+				Logf("INFO", "Instrumental: writing placeholder lyrics: "+target)
 			} else {
-				Logf("WARN", "纯音乐占位歌词写入失败："+target+"："+werr.Error())
+				Logf("WARN", "Failed to write placeholder lyrics for instrumental: "+target+"："+werr.Error())
 				rec["lrc_write_error"] = werr.Error()
 			}
 		}

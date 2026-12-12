@@ -55,7 +55,7 @@ func markWatchFailed(path string, err error) {
 	watchFailed[path] = true
 	watchFailMu.Unlock()
 	if first {
-		Logf("WARN", fmt.Sprintf("实时监控无法订阅 %s：%v", path, err))
+		Logf("WARN", fmt.Sprintf("Realtime watch cannot subscribe to %s: %v", path, err))
 	}
 }
 
@@ -325,7 +325,7 @@ func (m *watchRootMap) toLogicalAll(p string) []string {
 func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		Logf("WARN", "实时监控启动失败："+err.Error())
+		Logf("WARN", "Failed to start realtime watch: "+err.Error())
 		time.Sleep(watchLoopIdle)
 		return
 	}
@@ -344,13 +344,13 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 		// 目录存在但全部订阅失败时不能直接退出等 30 秒：保留会话，
 		// configTick 会重试失败目录；inotify 上限释放后即可自动恢复。
 		if len(dirs) == 0 {
-			Logf("WARN", "实时监控没有可监听的音乐目录")
+			Logf("WARN", "Realtime watch has no music directory to watch")
 			time.Sleep(watchLoopIdle)
 			return
 		}
-		Logf("WARN", "实时监控暂未订阅到任何目录，将每 30 秒重试")
+		Logf("WARN", "Realtime watch has not subscribed to any directory yet; retrying every 30 seconds")
 	}
-	Logf("INFO", fmt.Sprintf("实时监控已启动：%d 个目录，防抖 %ds", len(watched), int(debounce.Seconds())))
+	Logf("INFO", fmt.Sprintf("Realtime watch started: %d directories, debounce %ds", len(watched), int(debounce.Seconds())))
 
 	// pending 按目录聚合待扫描路径；timer 是「最后一个事件后 debounce 秒」触发。
 	pending := map[string]bool{}
@@ -425,7 +425,7 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 					before := len(watched)
 					AddWatchTree(watcher, real, watched, excludes)
 					if len(watched) > before {
-						Logf("INFO", "实时监控补订阅根目录："+d)
+						Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
 						schedule(dc)
 					}
 				}
@@ -512,7 +512,7 @@ func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 				flush()
 				return
 			}
-			Logf("WARN", "实时监控事件错误："+err.Error())
+			Logf("WARN", "Realtime watch event error: "+err.Error())
 			retryFailedWatches(watcher, watched, excludes)
 			// 任何 watcher 错误都可能已经丢事件；不区分 overflow，统一把配置的
 			// 音乐目录纳入一次防抖重扫兜底（错误很少发生，不会变成周期全扫）。

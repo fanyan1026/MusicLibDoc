@@ -218,7 +218,7 @@ func MaybeCoverStoreGC(abort ...func() bool) {
 		coverGCMu.Unlock()
 	}
 	if removed > 0 {
-		store.Logf("INFO", fmt.Sprintf("封面缓存自动回收：清理 %d 个无引用旧图，释放 %s",
+		store.Logf("INFO", fmt.Sprintf("Cover cache auto-GC: removed %d unreferenced old images, freed %s",
 			removed, strconv.FormatInt(freed>>20, 10)+" MiB"))
 	}
 }

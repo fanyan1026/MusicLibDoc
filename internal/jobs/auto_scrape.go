@@ -277,7 +277,7 @@ func SetAutoScrapeState(status, summary string) {
 	now := time.Now()
 	if status == autoStateThrottle.status && summary == autoStateThrottle.summary &&
 		now.Sub(autoStateThrottle.at) < autoStateRepeatWindow {
-		Logf("INFO", "自动刮削："+status+" "+summary)
+		Logf("INFO", "Auto scrape: "+status+" "+summary)
 		return
 	}
 	err := store.UpdateConfig(func(cfg core.Obj) error {
@@ -294,11 +294,11 @@ func SetAutoScrapeState(status, summary string) {
 		return nil
 	})
 	if err != nil {
-		Logf("ERROR", "自动刮削状态保存失败："+err.Error())
+		Logf("ERROR", "Failed to save auto-scrape state: "+err.Error())
 		return
 	}
 	autoStateThrottle.status, autoStateThrottle.summary, autoStateThrottle.at = status, summary, now
-	Logf("INFO", "自动刮削："+status+" "+summary)
+	Logf("INFO", "Auto scrape: "+status+" "+summary)
 }
 
 // autoScrapePick 从曲库挑出本轮要跑自动刮削的曲目，同时给出只需记基线的曲目。

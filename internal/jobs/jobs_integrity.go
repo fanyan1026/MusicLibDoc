@@ -479,7 +479,7 @@ func evaluateIntegrityDetail(ffmpegPath, file string) (integrityStatus, IngestIn
 					"declared": fmt.Sprintf("%.3f", exp.Seconds),
 					"actual":   fmt.Sprintf("%.3f", actual),
 				},
-				Text: fmt.Sprintf("文件头声明 %.3f 秒，实际只解码到 %.3f 秒", exp.Seconds, actual),
+				Text: fmt.Sprintf("文件头声明 %.3f 秒, got 只解码到 %.3f 秒", exp.Seconds, actual),
 			}
 		}
 		if !strings.EqualFold(md5hex, exp.StreamMD5) {
@@ -489,7 +489,7 @@ func evaluateIntegrityDetail(ffmpegPath, file string) (integrityStatus, IngestIn
 					"expected": exp.StreamMD5,
 					"actual":   md5hex,
 				},
-				Text: fmt.Sprintf("FLAC 头里的 PCM MD5 是 %s，实际解码得到 %s", exp.StreamMD5, md5hex),
+				Text: fmt.Sprintf("FLAC 头里的 PCM MD5 是 %s, got 解码得到 %s", exp.StreamMD5, md5hex),
 			}
 		}
 		return integrityOK, IngestIntegrityIssue{}
@@ -512,7 +512,7 @@ func evaluateIntegrityDetail(ffmpegPath, file string) (integrityStatus, IngestIn
 				"declared": fmt.Sprintf("%.3f", exp.Seconds),
 				"actual":   fmt.Sprintf("%.3f", actual),
 			},
-			Text: fmt.Sprintf("文件头声明 %.3f 秒，实际只解码到 %.3f 秒", exp.Seconds, actual),
+			Text: fmt.Sprintf("文件头声明 %.3f 秒, got 只解码到 %.3f 秒", exp.Seconds, actual),
 		}
 	}
 	return integrityOK, IngestIntegrityIssue{}

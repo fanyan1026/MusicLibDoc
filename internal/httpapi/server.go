@@ -155,7 +155,7 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 			stripped := albumMetaWithoutPlatform(oldMeta)
 			if len(stripped) > 0 {
 				if err := albummeta.SaveAlbumMeta(oldID, stripped); err != nil {
-					Logf("warn", "清理旧专辑平台映射失败 "+oldID+"："+err.Error())
+					Logf("warn", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
 				}
 			}
 		}
@@ -184,7 +184,7 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 				continue
 			}
 			if err := albummeta.SaveAlbumMeta(nid, meta); err != nil {
-				Logf("warn", "专辑元数据迁移到新 album_id 失败 "+nid+"："+err.Error())
+				Logf("warn", "Failed to migrate album metadata to the new album_id "+nid+"："+err.Error())
 				continue
 			}
 		}
@@ -825,7 +825,7 @@ func Handler(assets fs.FS) http.Handler {
 		// 这条路由绕过 RequireAuth，不经过统一写操作审计中间件；恢复配置属于
 		// 敏感操作，成功时必须自己补一条，否则账本里看不到谁在什么时候恢复过。
 		if err := store.AppendAudit("恢复损坏配置", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
-			Logf("WARN", "操作审计写入失败："+err.Error())
+			Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "restored_from": restored})
 	})
@@ -1128,7 +1128,7 @@ func Handler(assets fs.FS) http.Handler {
 			// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
 			// 这里兜一层：已有目录的情况下不允许提交空列表。
 			if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {
-				WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前配置里有 "+fmt.Sprint(len(curDirs))+" 个目录）", core.Obj{"count": len(curDirs)})
+				WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前配置里有 "+fmt.Sprint(len(curDirs))+" directories）", core.Obj{"count": len(curDirs)})
 				return
 			}
 			for _, p := range curDirs {
@@ -1969,7 +1969,7 @@ func Handler(assets fs.FS) http.Handler {
 					WriteErrC(w, 403, "track_access_denied", "当前用户无权访问重新定位后的曲目", nil)
 					return
 				}
-				Logf("INFO", "试听路径自愈："+path+" -> "+moved)
+				Logf("INFO", "Playback path self-heal: "+path+" -> "+moved)
 				path = moved
 				fi, err = os.Stat(path) // #nosec G703 -- moved 来自音乐目录内遍历结果
 			}
@@ -3187,7 +3187,7 @@ func Handler(assets fs.FS) http.Handler {
 					// 都挂（版本对比会按旧专辑拉列表），旧卡只留展示字段。
 					if stripped := albumMetaWithoutPlatform(oldMeta); len(stripped) > 0 {
 						if err := albummeta.SaveAlbumMeta(albumID, stripped); err != nil {
-							Logf("warn", "清理旧专辑平台映射失败 "+albumID+"："+err.Error())
+							Logf("warn", "Failed to clean up the old album platform mapping "+albumID+"："+err.Error())
 						}
 					}
 				}

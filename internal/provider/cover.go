@@ -150,17 +150,17 @@ func FetchCoverImage(cfg Obj, u string) []byte {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		store.Logf("WARN", "封面下载失败（"+u+"）："+err.Error())
+		store.Logf("WARN", "Cover download failed ("+u+"): "+err.Error())
 		return nil
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		store.Logf("WARN", "封面下载返回 HTTP "+resp.Status+"（"+u+"）")
+		store.Logf("WARN", "Cover download returned HTTP "+resp.Status+" ("+u+")")
 		return nil
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, CoverEmbedMax+1))
 	if err != nil {
-		store.Logf("WARN", "封面读取失败（"+u+"）："+err.Error())
+		store.Logf("WARN", "Failed to read the cover ("+u+"): "+err.Error())
 		return nil
 	}
 	if len(b) == 0 || len(b) > CoverEmbedMax {

@@ -489,7 +489,7 @@ func (b *legacyCoverRefBatch) flush() {
 		}
 	})
 	if err != nil {
-		store.Logf("WARN", "批量回写旧库封面引用失败："+err.Error())
+		store.Logf("WARN", "Failed to write back old-library cover references in bulk: "+err.Error())
 	}
 }
 

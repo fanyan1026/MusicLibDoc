@@ -57,7 +57,7 @@ func readLyricFile(path string) ([]byte, bool) {
 		return nil, false
 	}
 	if st.Size() > maxLyricReadBytes {
-		Logf("WARN", fmt.Sprintf("歌词文件超过 %d MiB 读取上限，已跳过：%s", maxLyricReadBytes>>20, path))
+		Logf("WARN", fmt.Sprintf("Lyrics file exceeds %d MiB read limit; skipped: %s", maxLyricReadBytes>>20, path))
 		return nil, false
 	}
 	b, err := os.ReadFile(path) // #nosec G304 -- path 为已入库歌词文件，修复流程入口已校验音乐目录

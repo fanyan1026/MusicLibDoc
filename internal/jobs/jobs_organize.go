@@ -126,7 +126,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 		}
 
 		j.SetTotal(len(res.Items))
-		j.SetStageC("整理", fmt.Sprintf("共 %d 首（待整理目录共 %d 首）", len(res.Items), res.Total), "organize_start", core.Obj{"n": len(res.Items), "total": res.Total})
+		j.SetStageC("整理", fmt.Sprintf("Total %d 首（待整理目录Total %d 首）", len(res.Items), res.Total), "organize_start", core.Obj{"n": len(res.Items), "total": res.Total})
 
 		sum := organize.Summary{}
 		details := make([]core.Obj, 0, 200)

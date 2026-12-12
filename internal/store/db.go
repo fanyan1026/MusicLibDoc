@@ -115,12 +115,12 @@ func DbWrite(fn func(db core.Obj)) error {
 	defer dbMu.Unlock()
 	db := ensureDBLocked()
 	if dbCorrupt.Load() {
-		Logf("ERROR", "曲库文件损坏保护中，已拒绝本次写库；请重新执行完整扫描后恢复")
+		Logf("ERROR", "Library file is in corruption-protection mode; write refused. Run a full scan to recover")
 		return fmt.Errorf("曲库处于损坏保护状态，未写盘")
 	}
 	if v, ok := db["tracks"]; ok {
 		if _, good := v.(core.Obj); !good {
-			Logf("ERROR", "曲库 tracks 字段结构异常，已拒绝写库（避免写入临时空 map 后静默丢失）")
+			Logf("ERROR", "Library tracks field has an invalid structure; write refused (to avoid silently writing an empty map)")
 			return fmt.Errorf("曲库 tracks 字段结构异常，未写盘")
 		}
 	}
@@ -132,7 +132,7 @@ func DbWrite(fn func(db core.Obj)) error {
 	}
 	fn(next)
 	if err := saveDBUnlocked(db, next); err != nil {
-		Logf("ERROR", "写入曲库失败："+err.Error())
+		Logf("ERROR", "Failed to write the library: "+err.Error())
 		return core.NewDetailError("db_save_failed", err, core.Obj{"detail": err.Error()})
 	}
 	currentDB = next
@@ -149,13 +149,13 @@ func UpdateTracks(fn func(tracks core.Obj)) error {
 	defer dbMu.Unlock()
 	db := ensureDBLocked()
 	if dbCorrupt.Load() {
-		Logf("ERROR", "曲库文件损坏保护中，已拒绝本次写库；请重新执行完整扫描后恢复")
+		Logf("ERROR", "Library file is in corruption-protection mode; write refused. Run a full scan to recover")
 		return core.NewDetailError("db_corrupt", fmt.Errorf("曲库处于损坏保护状态，未写盘"), nil)
 	}
 	tracks, ok := db["tracks"].(core.Obj)
 	if !ok {
 		if _, exists := db["tracks"]; exists {
-			Logf("ERROR", "曲库 tracks 字段结构异常，已拒绝写库（避免写入临时空 map 后静默丢失）")
+			Logf("ERROR", "Library tracks field has an invalid structure; write refused (to avoid silently writing an empty map)")
 			return core.NewDetailError("db_tracks_invalid", fmt.Errorf("曲库 tracks 字段结构异常，未写盘"), nil)
 		}
 		tracks = core.Obj{}
@@ -171,7 +171,7 @@ func UpdateTracks(fn func(tracks core.Obj)) error {
 	}
 	next["tracks"] = nextTracks
 	if err := saveDBUnlocked(db, next); err != nil {
-		Logf("ERROR", "写入曲库失败："+err.Error())
+		Logf("ERROR", "Failed to write the library: "+err.Error())
 		return core.NewDetailError("db_save_failed", err, core.Obj{"detail": err.Error()})
 	}
 	currentDB = next
