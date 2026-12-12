@@ -5484,7 +5484,7 @@ function renderSourceHealth(d) {
     return `<div class="src-row">
       <span class="src-name">${esc(n)}</span>
       <span class="src-tag ${st.cls}">${st.text}</span>
-      <span class="src-msg">${esc(s.message || "")}</span>
+      <span class="src-msg">${esc(trServer(s.message || ""))}</span>
       <span class="src-time">${esc(when)}</span>
     </div>`;
   }).join("");
@@ -5586,7 +5586,7 @@ function renderCookieState(suffix, d) {
   const st = COOKIE_STATE[d.state] || COOKIE_STATE.unknown;
   const when = d.ts ? new Date(d.ts * 1000).toLocaleTimeString() : "";
   box.innerHTML = `<span class="src-tag ${st.cls}">${st.text}</span>` +
-    `<span class="src-msg">${esc(d.message || "")}</span>` +
+    `<span class="src-msg">${esc(trServer(d.message || ""))}</span>` +
     (when ? `<span class="src-time">${esc(when)}</span>` : "");
 }
 
@@ -6927,7 +6927,7 @@ function fillOrgStyles(sel, d) {
   const cur = ($("#cfgOrgTemplate") || {}).value || "";
   const presets = d.presets || [];
   sel.innerHTML = `<option value="">${tr("自定义（见下方模板）")}</option>` +
-    presets.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join("");
+    presets.map((p, i) => `<option value="${i}">${esc(tr(p.name))}</option>`).join("");
   let idx = "";
   for (let i = 0; i < presets.length; i++) {
     if (presets[i].template === cur) { idx = String(i); break; }
@@ -6953,7 +6953,7 @@ function applyOrgPreset() {
   }
   const p = presets[i];
   input.value = p.template;
-  if (body) body.innerHTML = `<code>${esc(p.template)}</code><br>${esc(p.note || "")}`;
+  if (body) body.innerHTML = `<code>${esc(p.template)}</code><br>${esc(tr(p.note || ""))}`;
 }
 
 async function detectOrgStyle() {
