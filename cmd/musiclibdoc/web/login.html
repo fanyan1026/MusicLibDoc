@@ -290,7 +290,7 @@
       }
       location.replace(BASE);
     } catch (e) {
-      msg.textContent = e.message || tr("登录失败");
+      msg.textContent = trServer(e.message) || tr("登录失败");
       go.disabled = false;
       pwd.select();
     }
@@ -315,7 +315,7 @@
       changeMsg.textContent = tr("初始密码已修改，正在进入主界面…");
       location.replace(BASE);
     } catch (e) {
-      changeMsg.textContent = e.message || tr("修改失败");
+      changeMsg.textContent = trServer(e.message) || tr("修改失败");
       changeGo.disabled = false; changeGo.textContent = tr("保存新密码并进入");
     }
   });
@@ -332,7 +332,7 @@
       restoreMsg.textContent = tr("配置已恢复，正在重新载入页面…");
       setTimeout(() => location.reload(), 600);
     } catch (e) {
-      restoreMsg.textContent = e.message || tr("恢复失败");
+      restoreMsg.textContent = trServer(e.message) || tr("恢复失败");
       restoreBtn.disabled = false;
     }
   });

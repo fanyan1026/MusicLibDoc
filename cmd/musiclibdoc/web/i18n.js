@@ -8,6 +8,23 @@ const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
 const I18N_TEXT = {
   "zh-CN": {},
   en: {
+    "登录尝试过于频繁，请 {seconds} 秒后再试": "Too many sign-in attempts. Try again in {seconds}s",
+    "配置文件损坏，已停止首次设置；请先从 .corrupt 备份或有效快照恢复配置": "Config file corrupt; first-time setup stopped. Restore from the .corrupt backup or a valid snapshot first",
+    "设置码不正确：请查看应用数据目录下的 setup-code.txt（仅本机可读，设置成功后自动删除）": "Incorrect setup code: see setup-code.txt in the app data directory (readable only locally, deleted after setup)",
+    "已完成首次设置，请直接登录": "First-time setup is already done; please sign in",
+    "跨站请求已被拒绝": "Cross-site request rejected",
+    "请先在登录页完成首次管理员设置": "Complete the first-time admin setup on the sign-in page first",
+    "首次使用：请先修改初始密码": "First use: change the initial password first",
+    "请先登录": "Please sign in first",
+    "只读访客不能执行此操作": "Read-only viewers cannot perform this action",
+    "该接口只支持 POST": "This endpoint only accepts POST",
+    "密码至少 8 位": "Password must be at least 8 characters",
+    "密码不能超过 1024 字节": "Password cannot exceed 1024 bytes",
+    "账号不能超过 256 字节": "Account name cannot exceed 256 bytes",
+    "首次使用必须修改初始密码": "You must change the initial password before first use",
+    "首次使用只能修改密码，不能同时修改账号": "During first use you can only change the password, not the account",
+    "当前密码不正确": "Current password is incorrect",
+    "账号或密码不正确": "Incorrect account or password",
     "乐库医生 MusicLibDoc · 首次设置": "MusicLibDoc · First setup",
     "完成设置并进入": "Complete setup and enter",
     "首次设置": "First setup",
@@ -1622,6 +1639,24 @@ function tr(text, vars) {
   const lang = currentLang();
   const dict = I18N_TEXT[lang] || {};
   return formatText(dict[source] || source, vars);
+}
+
+/* 后端直接返回的中文提示：先按整段查表，再处理少数带变量的固定句式。 */
+const I18N_SERVER_PATTERNS = [
+  [/^登录尝试过于频繁，请 (\d+) 秒后再试$/, m => tr("登录尝试过于频繁，请 {seconds} 秒后再试", { seconds: m[1] })],
+];
+
+function trServer(text) {
+  const source = String(text == null ? "" : text);
+  if (!source) return source;
+  if (currentLang() === "zh-CN") return source;
+  const exact = tr(source);
+  if (exact !== source) return exact;
+  for (const [re, make] of I18N_SERVER_PATTERNS) {
+    const m = source.match(re);
+    if (m) return make(m);
+  }
+  return source;
 }
 
 /* 静态 HTML 的中文文本节点/标题占位文案。只翻译字典里存在的整段文本，
