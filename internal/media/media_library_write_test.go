@@ -7,16 +7,16 @@ import (
 	"strings"
 	"testing"
 
-	mltag "github.com/hanxi/tag"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
-func seedTagFixture(t *testing.T, name string, data []byte, opts mltag.WriteOptions) string {
+func seedTagFixture(t *testing.T, name string, data []byte, opts tagio.WriteOptions) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := mltag.WriteTag(path, opts); err != nil {
+	if err := tagio.Write(path, opts); err != nil {
 		t.Fatalf("准备 fixture 标签失败: %v", err)
 	}
 	return path
@@ -24,16 +24,11 @@ func seedTagFixture(t *testing.T, name string, data []byte, opts mltag.WriteOpti
 
 func rawTagKeys(t *testing.T, path string) map[string]any {
 	t.Helper()
-	f, err := os.Open(path)
+	meta, err := tagio.Read(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	meta, err := mltag.ReadFrom(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return meta.Raw()
+	return meta.Raw
 }
 
 // 用成熟库写入后，项目再改标题/歌手/专辑时，库必须保留文件里原有的未知字段。
@@ -49,7 +44,7 @@ func TestLibraryWritePreservesUnknownFields(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			path := seedTagFixture(t, "song."+tc.name, tc.data, mltag.WriteOptions{
+			path := seedTagFixture(t, "song."+tc.name, tc.data, tagio.WriteOptions{
 				Title:       "旧标题",
 				Incremental: true,
 				CustomTags:  map[string]string{"COMMENT": "keep-me", "CUSTOMKEY": "keep-value"},
@@ -90,7 +85,7 @@ func TestWriteLyricsClearsLegacyAliases(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			path := seedTagFixture(t, "song."+tc.name, tc.data, mltag.WriteOptions{
+			path := seedTagFixture(t, "song."+tc.name, tc.data, tagio.WriteOptions{
 				Incremental: true,
 				Lyrics:      "旧歌词",
 				CustomTags: map[string]string{
@@ -123,7 +118,7 @@ func TestClearLyricsWithoutNewText(t *testing.T) {
 		data []byte
 	}{{"mp3", mp3Fixture}, {"flac", flacFixture}, {"m4a", m4aFixture}} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := seedTagFixture(t, "song."+tc.name, tc.data, mltag.WriteOptions{
+			path := seedTagFixture(t, "song."+tc.name, tc.data, tagio.WriteOptions{
 				Incremental: true,
 				Lyrics:      "旧歌词",
 				CustomTags:  map[string]string{"UNSYNCEDLYRICS": "stale"},
@@ -177,10 +172,10 @@ func TestLibraryTextWriteKeepsCover(t *testing.T) {
 		data []byte
 	}{{"mp3", mp3Fixture}, {"flac", flacFixture}, {"m4a", m4aFixture}} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := seedTagFixture(t, "song."+tc.name, tc.data, mltag.WriteOptions{
+			path := seedTagFixture(t, "song."+tc.name, tc.data, tagio.WriteOptions{
 				Title:       "旧标题",
 				Incremental: true,
-				Picture:     &mltag.Picture{MIMEType: "image/jpeg", Data: coverFixture},
+				Picture:     &tagio.Picture{MIMEType: "image/jpeg", Data: coverFixture},
 			})
 			if err := WriteAudioTags(path, map[string]string{"artist": "新歌手"}, nil, false); err != nil {
 				t.Fatal(err)

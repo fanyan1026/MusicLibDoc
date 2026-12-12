@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	mltag "github.com/hanxi/tag"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 // forceStageCopy 读 MUSICLIB_TAG_STAGE_COPY：设为 1/true/yes 时 staging 强制整份复制，
@@ -107,14 +107,8 @@ func copyAudioFile(srcPath, dstPath string) error {
 // 2. 回退修复路径只要求项目 ReadAudio 能读出音频（最小容器本身就不被库接受）。
 func verifyStagedTags(path string, libraryUsed bool) error {
 	if libraryUsed {
-		f, err := os.Open(path) // #nosec G304 -- path 为本次写入的 staging 文件
-		if err != nil {
-			return err
-		}
-		_, readErr := mltag.ReadFrom(f)
-		_ = f.Close()
-		if readErr != nil {
-			return fmt.Errorf("回读写入后的标签失败: %w", readErr)
+		if err := tagio.Validate(path); err != nil {
+			return fmt.Errorf("回读写入后的标签失败: %w", err)
 		}
 	}
 	if _, err := ReadAudio(path); err != nil {

@@ -4,12 +4,11 @@ package media
 // WAV 的 RIFF INFO / ID3 chunk、APE 的 APEv2 都由库统一处理，避免再写一套容器解析。
 
 import (
-	"os"
 	"sort"
 	"strconv"
 	"strings"
 
-	mltag "github.com/hanxi/tag"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 func rawInt(raw map[string]interface{}, key string) int {
@@ -48,49 +47,40 @@ func rawInt(raw map[string]interface{}, key string) int {
 }
 
 func readLibraryAudio(path, format, codec string) (*AudioInfo, error) {
-	f, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，API 层入口已做音乐根目录校验
+	meta, err := tagio.Read(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	meta, err := mltag.ReadFrom(f)
-	if err != nil {
-		return nil, err
-	}
-	raw := meta.Raw()
+	raw := meta.Raw
 	info := &AudioInfo{
 		Path:        path,
 		Format:      format,
 		Codec:       codec,
-		Title:       meta.Title(),
-		Artist:      meta.Artist(),
-		AlbumArtist: meta.AlbumArtist(),
-		Album:       meta.Album(),
-		Duration:    meta.Duration().Seconds(),
-		Rate:        meta.SampleRate(),
+		Title:       meta.Title,
+		Artist:      meta.Artist,
+		AlbumArtist: meta.AlbumArtist,
+		Album:       meta.Album,
+		Duration:    meta.Duration.Seconds(),
+		Rate:        meta.SampleRate,
 		Bits:        rawInt(raw, "bits_per_sample"),
 		Channels:    rawInt(raw, "channels"),
-		Size:        st.Size(),
-		MTime:       st.ModTime().Unix(),
+		Size:        meta.Size,
+		MTime:       meta.MTime,
 	}
-	if n, total := meta.Track(); n > 0 {
+	if meta.Track > 0 {
 		// 保留「7/12」这种总轨数，页面和整理模板能看出专辑规模；
 		// 各处解析（normalizeTrack / normTrackNo）本来就只取斜杠前一段。
-		if total > 0 {
-			info.Track = strconv.Itoa(n) + "/" + strconv.Itoa(total)
+		if meta.TrackTotal > 0 {
+			info.Track = strconv.Itoa(meta.Track) + "/" + strconv.Itoa(meta.TrackTotal)
 		} else {
-			info.Track = strconv.Itoa(n)
+			info.Track = strconv.Itoa(meta.Track)
 		}
 	}
 	if info.Rate == 0 {
 		info.Rate = rawInt(raw, "sample_rate")
 	}
-	if pic := meta.Picture(); pic != nil {
-		info.Cover = pic.Data
+	if meta.Picture != nil {
+		info.Cover = meta.Picture.Data
 	}
 	for k, v := range raw {
 		switch strings.ToLower(k) {
@@ -101,7 +91,7 @@ func readLibraryAudio(path, format, codec string) (*AudioInfo, error) {
 			info.Comments = append(info.Comments, Comment{Key: k, Value: s})
 		}
 	}
-	if s := strings.TrimSpace(meta.Comment()); s != "" {
+	if s := strings.TrimSpace(meta.Comment); s != "" {
 		info.Comments = append(info.Comments, Comment{Key: "comment", Value: s})
 	}
 	hasLyric := false
@@ -111,7 +101,7 @@ func readLibraryAudio(path, format, codec string) (*AudioInfo, error) {
 			info.Lyrics = append(info.Lyrics, InlineLyric{Key: c.Key, Text: c.Value})
 		}
 	}
-	if s := strings.TrimSpace(meta.Lyrics()); s != "" && !hasLyric {
+	if s := strings.TrimSpace(meta.Lyrics); s != "" && !hasLyric {
 		info.Lyrics = append(info.Lyrics, InlineLyric{Key: "lyrics", Text: s})
 	}
 	sort.Slice(info.Lyrics, func(i, j int) bool {

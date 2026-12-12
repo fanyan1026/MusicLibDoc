@@ -14,9 +14,8 @@ import (
 	"sort"
 	"strings"
 
-	mltag "github.com/hanxi/tag"
-
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 // WriteAudioTags 写 FLAC / MP3 标签。updates 为要改的文本字段；lyrics 非 nil 时写内嵌歌词，
@@ -238,7 +237,7 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 // writeTagsWithLibrary 是唯一最终写标签的实现：字段映射、清空语义、
 // 封面和歌词都交给 hanxi/tag 的增量写接口。
 func writeTagsWithLibrary(path string, plan tagPlan) error {
-	opts := mltag.WriteOptions{Incremental: true}
+	opts := tagio.WriteOptions{Incremental: true}
 	for key, value := range plan.updates {
 		switch key {
 		case "title":
@@ -276,25 +275,25 @@ func writeTagsWithLibrary(path string, plan tagPlan) error {
 	for _, key := range plan.clear {
 		switch key {
 		case "title":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldTitle)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearTitle)
 		case "artist":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldArtist)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearArtist)
 		case "album":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldAlbum)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearAlbum)
 		case "albumartist":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldAlbumArtist)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearAlbumArtist)
 		case "year":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldYear)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearYear)
 		case "genre":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldGenre)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearGenre)
 		case "track":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldTrack)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearTrack)
 		case "disc":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldDisc)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearDisc)
 		case "language":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldLanguage)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearLanguage)
 		case "style":
-			opts.ClearFields = append(opts.ClearFields, mltag.FieldStyle)
+			opts.ClearFields = append(opts.ClearFields, tagio.ClearStyle)
 		default:
 			if opts.CustomTags == nil {
 				opts.CustomTags = map[string]string{}
@@ -305,9 +304,9 @@ func writeTagsWithLibrary(path string, plan tagPlan) error {
 
 	if plan.lyrics != nil {
 		opts.Lyrics = *plan.lyrics
-		opts.ClearFields = append(opts.ClearFields, mltag.FieldLyrics)
+		opts.ClearFields = append(opts.ClearFields, tagio.ClearLyrics)
 	} else if plan.clearLyricLike {
-		opts.ClearFields = append(opts.ClearFields, mltag.FieldLyrics)
+		opts.ClearFields = append(opts.ClearFields, tagio.ClearLyrics)
 	}
 	if plan.lyrics != nil || plan.clearLyricLike {
 		clearLyricAliases(path, &opts)
@@ -318,16 +317,16 @@ func writeTagsWithLibrary(path string, plan tagPlan) error {
 		if err != nil {
 			return err
 		}
-		opts.Picture = &mltag.Picture{MIMEType: mime, Data: normalized}
+		opts.Picture = &tagio.Picture{MIMEType: mime, Data: normalized}
 	}
 
-	return mltag.WriteTag(path, opts)
+	return tagio.Write(path, opts)
 }
 
 // isRepairableLibraryError 只把库明确拒绝的“非标准容器”交给 staging 修复器，
 // 不把普通 IO/权限/字段错误也吞掉。
 func isRepairableLibraryError(err error) bool {
-	if errors.Is(err, mltag.ErrUnsupportedWrite) {
+	if tagio.IsUnsupportedWrite(err) {
 		return true
 	}
 	msg := err.Error()
@@ -371,7 +370,7 @@ func writeTagsWithRepair(path string, plan tagPlan) error {
 // clearLyricAliases 读取现有标签里所有“歌词类”键，用空 CustomTags 显式删除。
 // hanxi/tag 的 FieldLyrics 只映射规范的 LYRICS/USLT，不会碰 UNSYNCEDLYRICS、
 // SYNCLYRICS 等历史字段；这里补齐，保证写回后仍只留一份歌词。
-func clearLyricAliases(path string, opts *mltag.WriteOptions) {
+func clearLyricAliases(path string, opts *tagio.WriteOptions) {
 	info, err := ReadAudio(path)
 	if err != nil {
 		return
