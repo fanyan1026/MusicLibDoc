@@ -1453,12 +1453,12 @@ func Handler(assets fs.FS) http.Handler {
 			title = "全自动整理"
 		}
 		if jobs.AutoScrapeBusy.Load() {
-			WriteJSON(w, 409, core.Obj{"error": "自动刮削正在运行，请稍后再试"})
+			WriteErrC(w, 409, "auto_scrape_busy", "自动刮削正在运行，请稍后再试", nil)
 			return
 		}
 		j := jobs.StartAuto(body, title)
 		if j == nil {
-			WriteJSON(w, 409, core.Obj{"error": "已有扫描或全自动任务在运行"})
+			WriteErrC(w, 409, "auto_job_busy", "已有扫描或全自动任务在运行", nil)
 			return
 		}
 		WriteJSON(w, 200, j.Snapshot())
@@ -2515,7 +2515,7 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/cache/clear", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
-			WriteJSON(w, 405, core.Obj{"error": "只支持 POST"})
+			WriteErr(w, 405, "只支持 POST")
 			return
 		}
 		files, size, failed := ClearPlayCache()

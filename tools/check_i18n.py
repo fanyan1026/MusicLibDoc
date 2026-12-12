@@ -421,18 +421,31 @@ def go_job_log_missing():
 
 
 def go_item_code_missing():
-    """逐项错误 error_code 必须有 @api/<code> 英文模板。"""
+    """逐项错误/提示 code 必须有 @api/<code> 英文模板。"""
     keys = en_dict_keys()
     missing = []
     for path in sorted((ROOT / "internal").rglob("*.go")):
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r'"error_code"\s*:\s*"([a-z][a-z0-9_]+)"', text):
+        for m in re.finditer(r'"(?:error|note)_code"\s*:\s*"([a-z][a-z0-9_]+)"', text):
             code = m.group(1)
             if "@api/" + code not in keys:
                 line = text.count("\n", 0, m.start()) + 1
                 missing.append(f"{path.relative_to(ROOT)}:{line} @api/{code}")
+    return missing
+
+
+def go_bare_error():
+    """错误响应必须走 WriteErr/WriteErrC，不能直接 WriteJSON 一个 error 字段。"""
+    missing = []
+    for path in sorted((ROOT / "internal" / "httpapi").glob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'WriteJSON\([\s\S]{0,160}?core\.Obj\{"error"', text):
+            line = text.count("\n", 0, m.start()) + 1
+            missing.append(f"{path.name}:{line} 直接 WriteJSON error")
     return missing
 
 
@@ -539,6 +552,15 @@ def main():
     missing = go_item_code_missing()
     if missing:
         print("以下逐项错误 code 缺少 @api/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_bare_error()
+    if missing:
+        print("以下错误响应绕过了统一写入函数：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

@@ -1271,7 +1271,7 @@ func StartResolve(req core.Obj, title string) *Job {
 		// jobPct(j) = progress/0 永远是 0%，进度条不显示百分比。
 		j.SetTotal(len(ids))
 		j.Tick(0, "准备匹配平台专辑…")
-		matched, failed := albummeta.ResolveAlbumsEx(cfg, ids, force,
+		matched, failed, failedItems := albummeta.ResolveAlbumsEx(cfg, ids, force,
 			func(done, total int) {
 				j.Tick(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total))
 			},
@@ -1288,7 +1288,7 @@ func StartResolve(req core.Obj, title string) *Job {
 		}
 		j.Logf("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)))
 		j.SetSummary(core.Obj{"matched": len(matched), "failed": len(failed),
-			"items": matched, "failed_detail": failed})
+			"items": matched, "failed_detail": failed, "failed_detail_items": failedItems})
 		j.SetStatus("done")
 	})
 }

@@ -367,7 +367,8 @@ func AlbumVersionsForAPI(cfg Obj, albumID, albumNameQ, artistQ, platforms string
 
 // ResolveAlbums 批量规范化（同步版本，供全自动任务内部复用）。
 func ResolveAlbums(cfg Obj, albumIDs []string, force bool) (Obj, Obj) {
-	return ResolveAlbumsEx(cfg, albumIDs, force, nil, nil, nil)
+	items, failed, _ := ResolveAlbumsEx(cfg, albumIDs, force, nil, nil, nil)
+	return items, failed
 }
 
 func MergeResolvedAlbumChanges(cur, changed, items Obj) {
@@ -404,13 +405,14 @@ func MergeResolvedAlbumChanges(cur, changed, items Obj) {
 // 已解析成功的专辑仍会落盘，避免丢失中途结果。
 func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 	onProgress func(done, total int), cancelled func() bool,
-	onMatched func(albumID string, meta Obj)) (Obj, Obj) {
+	onMatched func(albumID string, meta Obj)) (Obj, Obj, Obj) {
 	metas := LoadAlbumMeta()
 	// 只记录本次真正解析成功的专辑，写回时按键合并，避免用锁外读到的
 	// 整表快照覆盖掉并发的手工保存结果。
 	changed := Obj{}
 	items := Obj{}
 	failed := Obj{}
+	failedItems := Obj{}
 	local := map[string][]Obj{}
 	var order []string
 	for _, t := range TrackList() {
@@ -469,7 +471,13 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 		}
 		meta := resolvePy(cfg, artist, hint, len(ts), titles)
 		if meta == nil {
-			failed[aid] = fmt.Sprintf("平台未找到匹配专辑（线索「%s / %s」）", artist, scan.CleanAlbumName(hint))
+			album := scan.CleanAlbumName(hint)
+			failed[aid] = fmt.Sprintf("平台未找到匹配专辑（线索「%s / %s」）", artist, album)
+			failedItems[aid] = Obj{
+				"error_code":   "album_resolve_not_found",
+				"error_params": core.Obj{"artist": artist, "album": album},
+				"error":        failed[aid],
+			}
 			continue
 		}
 		metas[aid] = meta
@@ -501,8 +509,13 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 		for aid := range changed {
 			delete(items, aid)
 			failed[aid] = "保存失败：" + err.Error()
+			failedItems[aid] = Obj{
+				"error_code":   "album_resolve_save_failed",
+				"error_params": core.Obj{"detail": err.Error()},
+				"error":        failed[aid],
+			}
 		}
 	}
 	scan.LibraryCache.Reset()
-	return items, failed
+	return items, failed, failedItems
 }

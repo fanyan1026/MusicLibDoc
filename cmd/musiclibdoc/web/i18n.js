@@ -8,6 +8,10 @@ const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
 const I18N_TEXT = {
   "zh-CN": {},
   en: {
+    "@api/album_resolve_not_found": "No matching album found on the platform (clues: {artist} / {album}).",
+    "@api/album_resolve_save_failed": "Failed to save the matched album: {detail}",
+    "@api/auto_scrape_busy": "Auto scraping is running; try again later.",
+    "@api/auto_job_busy": "A scan or full-auto job is already running.",
     "@api/provider_unavailable": "Source {source} unavailable: {detail}",
     "@api/alias_lookup_failed": "Artist alias lookup failed for {name}: {detail}",
     "@api/alias_lookup_note": "Checked {finished}/{total} artists; matched {matched}, generated {suggested} alias suggestions.",
