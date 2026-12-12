@@ -535,6 +535,32 @@ const I18N_TEXT = {
       "Written into the template input below; verify before saving. To apply it, click Preview organize.",
     "推断失败": "Inference failed",
     "按现有库推断": "Infer from library",
+    "还没有识别结果。点「识别歌手地区」，会挑一批库里没有分类的艺人去查（每个约一秒），结果存在 {path}。":
+      "No recognition results yet. Click Recognize artist regions to look up a batch of unclassified artists (about one second each); results are stored in {path}.",
+    "库里没有需要人工确认的艺人。内置清单 {builtin} 条只在后台参与匹配，不在这里展示。":
+      "No artists need manual confirmation. The {builtin} built-in entries only participate in matching in the background and are not listed here.",
+    "点「识别歌手地区」会补查库里还没分类的艺人；查到的结果会出现在这里。":
+      "Recognize artist regions looks up unclassified artists in the library; matches appear here.",
+    "未映射": "Unmapped",
+    "自动判定": "Auto-detect",
+    "手工": "manual",
+    "归类": "Assign",
+    "忘记": "Forget",
+    "需要你确认的艺人 {total} 位": "{total} artists need your confirmation",
+    "，其中 {n} 位没映射到分类": ", {n} of them have no mapped category",
+    "；内置清单 {n} 条已在后台匹配，不在此列": "; {n} built-in entries already matched in the background and are not listed",
+    "（下列前 {n} 位）": " (showing the first {n})",
+    "艺人": "Artist",
+    "国家 / 地区": "Country / region",
+    "会落到 / 手工改": "Resolves to / override",
+    "这里只列库里识别到、需要人工确认的艺人。改完点「归类」固定到配置里的 regions.manual，下次识别不会覆盖；选「自动判定」再点归类 = 恢复自动。库里已分好目录的艺人不走这张表。":
+      "Only artists recognized in the library that need confirmation are listed. After choosing, click Assign to pin them in regions.manual so later recognition does not overwrite; selecting Auto-detect then Assign restores automatic behavior. Artists already organized into folders are not listed.",
+    "归类失败": "Assign failed",
+    "删除失败": "Delete failed",
+    "正在识别…": "Recognizing…",
+    "已开始识别。每个艺人约一秒，进度在右下角任务栏看。":
+      "Recognition started; about one second per artist. Watch progress in the task bar at the bottom right.",
+    "识别歌手地区": "Recognize artist regions",
   },
 };
 

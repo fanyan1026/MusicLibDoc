@@ -2542,7 +2542,7 @@ function renderRegions(d) {
   if (!body || !d) return;
   const total = d.total || 0;
   if (!total) {
-    body.innerHTML = '还没有识别结果。点「识别歌手地区」，会挑一批库里没有分类的艺人去查（每个约一秒），结果存在 <code>data/artist_region.json</code>。';
+    body.innerHTML = tr("还没有识别结果。点「识别歌手地区」，会挑一批库里没有分类的艺人去查（每个约一秒），结果存在 {path}。", { path: "<code>data/artist_region.json</code>" });
     return;
   }
   const items = d.items || [];
@@ -2550,37 +2550,37 @@ function renderRegions(d) {
   const builtin = d.builtin || 0;
   const cats = d.cats || [];
   if (!items.length) {
-    body.innerHTML = `库里没有需要人工确认的艺人。内置清单 ${builtin} 条只在后台参与匹配，不在这里展示。` +
-      '<div class="muted" style="font-size:11.5px;margin-top:4px">点「识别歌手地区」会补查库里还没分类的艺人；查到的结果会出现在这里。</div>';
+    body.innerHTML = tr("库里没有需要人工确认的艺人。内置清单 {builtin} 条只在后台参与匹配，不在这里展示。", { builtin }) +
+      `<div class="muted" style="font-size:11.5px;margin-top:4px">${tr("点「识别歌手地区」会补查库里还没分类的艺人；查到的结果会出现在这里。")}</div>`;
     return;
   }
   const rows = items.slice(0, 500).map((it) => {
     // 下拉本身已经显示「类别（目录）」，这里只在细分层或未映射时补一行说明。
     const cat = it.category
       ? (it.category.indexOf(" / ") >= 0 ? `<span style="color:#1a7f37">${esc(it.category)}</span>` : "")
-      : '<span style="color:#a8720a">未映射</span>';
+      : `<span style="color:#a8720a">${tr("未映射")}</span>`;
     const kind = [it.type, it.gender].filter(Boolean).join(" · ");
     // 下拉里只放用户类别表里的类别名；空值 = 恢复按识别结果自动判。
-    const opts = ['<option value="">自动判定</option>'].concat(
+    const opts = [`<option value="">${tr("自动判定")}</option>`].concat(
       cats.map((c) => {
         const label = c.name && c.name !== c.dir ? `${c.name}（${c.dir}）` : (c.dir || c.name);
         return `<option value="${esc(c.name || c.dir)}"${(c.name === it.base || c.dir === it.base) ? " selected" : ""}>${esc(label)}</option>`;
       })
     ).join("");
-    return `<tr><td>${esc(it.name || it.key)}${it.manual ? ' <span class="muted" style="font-size:11px">手工</span>' : ""}</td>` +
+    return `<tr><td>${esc(it.name || it.key)}${it.manual ? ` <span class="muted" style="font-size:11px">${tr("手工")}</span>` : ""}</td>` +
       `<td>${esc(it.code || "?")} ${esc(it.area || "")}` +
       (kind ? `<div class="muted" style="font-size:11px">${esc(kind)}</div>` : "") +
       `</td><td>${cat}<div style="margin-top:3px;display:flex;gap:4px;align-items:center">` +
       `<select class="mini-cat" data-regioncat="${esc(it.key)}">${opts}</select>` +
-      `<button class="mini" style="white-space:nowrap" data-regionset="${esc(it.key)}">归类</button></div></td>` +
-      `<td><button class="mini" style="white-space:nowrap" data-regionforget="${esc(it.key)}">忘记</button></td></tr>`;
+      `<button class="mini" style="white-space:nowrap" data-regionset="${esc(it.key)}">${tr("归类")}</button></div></td>` +
+      `<td><button class="mini" style="white-space:nowrap" data-regionforget="${esc(it.key)}">${tr("忘记")}</button></td></tr>`;
   }).join("");
-  body.innerHTML = `需要你确认的艺人 <b>${total}</b> 位` +
-    (unmapped ? `，其中 <b>${unmapped}</b> 位没映射到分类` : "") +
-    (builtin ? `；内置清单 <b>${builtin}</b> 条已在后台匹配，不在此列` : "") +
-    (items.length < total ? `（下列前 ${items.length} 位）` : "") +
-    `<table class="org-table" style="margin-top:6px"><thead><tr><th>艺人</th><th>国家 / 地区</th><th>会落到 / 手工改</th><th></th></tr></thead><tbody>${rows}</tbody></table>` +
-    '<div class="muted" style="font-size:11.5px;margin-top:4px">这里只列库里识别到、需要人工确认的艺人。改完点「归类」固定到配置里的 regions.manual，下次识别不会覆盖；选「自动判定」再点归类 = 恢复自动。库里已分好目录的艺人不走这张表。</div>';
+  body.innerHTML = tr("需要你确认的艺人 {total} 位", { total: `<b>${total}</b>` }) +
+    (unmapped ? tr("，其中 {n} 位没映射到分类", { n: `<b>${unmapped}</b>` }) : "") +
+    (builtin ? tr("；内置清单 {n} 条已在后台匹配，不在此列", { n: `<b>${builtin}</b>` }) : "") +
+    (items.length < total ? tr("（下列前 {n} 位）", { n: items.length }) : "") +
+    `<table class="org-table" style="margin-top:6px"><thead><tr><th>${tr("艺人")}</th><th>${tr("国家 / 地区")}</th><th>${tr("会落到 / 手工改")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>` +
+    `<div class="muted" style="font-size:11.5px;margin-top:4px">${tr("这里只列库里识别到、需要人工确认的艺人。改完点「归类」固定到配置里的 regions.manual，下次识别不会覆盖；选「自动判定」再点归类 = 恢复自动。库里已分好目录的艺人不走这张表。")}</div>`;
 }
 
 /* 手工归类：把某位艺人固定到某个类别（清空 = 恢复自动）。 */
@@ -2593,7 +2593,7 @@ async function setRegionCategory(key, cat) {
     });
     await loadRegions(true);
   } catch (e) {
-    if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || "归类失败")}</span>`;
+    if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || tr("归类失败"))}</span>`;
   }
 }
 
@@ -2604,24 +2604,24 @@ async function forgetRegion(key) {
     await loadRegions(true);
   } catch (e) {
     const body = $("#orgRegionBody");
-    if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || "删除失败")}</span>`;
+    if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || tr("删除失败"))}</span>`;
   }
 }
 
 async function runRegionCheck() {
   const btn = $("#btnRegionCheck");
   const body = $("#orgRegionBody");
-  if (btn) { btn.disabled = true; btn.textContent = "正在识别…"; }
+  if (btn) { btn.disabled = true; btn.textContent = tr("正在识别…"); }
   try {
     const r = await api("/api/artist-regions/check", { method: "POST", body: "{}" });
-    if (body) body.innerHTML = "已开始识别。每个艺人约一秒，进度在右下角任务栏看。";
+    if (body) body.innerHTML = tr("已开始识别。每个艺人约一秒，进度在右下角任务栏看。");
     if (r && r.job) {
       watchJob(r.job, false, () => { orgRegionsCache = null; loadRegions(true); });
     }
   } catch (e) {
-    if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || "启动失败")}</span>`;
+    if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || tr("启动失败"))}</span>`;
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "识别歌手地区"; }
+    if (btn) { btn.disabled = false; btn.textContent = tr("识别歌手地区"); }
   }
 }
 
