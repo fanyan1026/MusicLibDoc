@@ -71,6 +71,9 @@ func withTxResult(err error, restored, deleted bool) error {
 // path 不存在（新建文件）时不留底；此时写入失败会删除写了一半的新文件，
 // 校验失败则无法还原，错误信息会说明。
 func TxWrite(path string, write func() error, verify func(path string) error) error {
+	// 懒清理同目录的崩溃残留：只读目录、只删超过 1 小时的留底，
+	// 不递归、不碰其它目录，避免启动时为了清残留把整个音乐库走一遍。
+	sweepStaleTxInDir(filepath.Dir(path))
 	stage, err := stageCopy(path)
 	if err != nil {
 		return err
@@ -219,6 +222,25 @@ var txStageName = regexp.MustCompile(`^\..+\.mltx-[0-9a-f]{12}$`)
 // 扫描清理残留时复用同一判定，避免误删名字只是含 .mltx- 的普通隐藏文件。
 func IsTxStageName(name string) bool {
 	return txStageName.MatchString(name)
+}
+
+// sweepStaleTxInDir 只清理一个目录里的超龄留底文件，不递归。
+func sweepStaleTxInDir(dir string) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-TxSweepMaxAge)
+	for _, ent := range ents {
+		if ent.IsDir() || !txStageName.MatchString(ent.Name()) {
+			continue
+		}
+		info, err := ent.Info()
+		if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, ent.Name()))
+	}
 }
 
 // SweepStaleTxFiles 清理 dirs（含子目录）里超龄的 .name.mltx-xxxx 留底文件。

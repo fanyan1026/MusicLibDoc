@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
@@ -167,5 +168,34 @@ func TestTxWriteKeepsStageWhenRestoreFails(t *testing.T) {
 	b, _ := os.ReadFile(left[0])
 	if string(b) != "old" {
 		t.Fatalf("留底内容应为原始内容，得到 %q", b)
+	}
+}
+
+// 写入时只清同目录的超龄留底：启动时不再全库 WalkDir 找崩溃残骸。
+func TestTxWriteSweepsStaleStageInSameDir(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, ".song.lrc.mltx-0123456789ab")
+	fresh := filepath.Join(dir, ".song.lrc.mltx-abcdefabcdef")
+	for _, name := range []string{stale, fresh} {
+		if err := os.WriteFile(name, []byte("stage"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTime := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(stale, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := TxWrite(p, func() error { return os.WriteFile(p, []byte("new"), 0o644) }, nil); err != nil {
+		t.Fatalf("写入应成功: %v", err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("超龄同目录留底应被清掉: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatalf("新鲜留底不能删，避免误删正在写入的副本: %v", err)
 	}
 }

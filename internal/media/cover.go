@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	xdraw "golang.org/x/image/draw"
@@ -202,9 +203,14 @@ func coverGenUnlock(e *coverLockEntry) {
 }
 
 // ThumbGC 在版本标记变化时清理旧缩略图：只删 32/64 位 hex 命名的 .jpg（缩略图），
-// embedded-*.jpg 等内嵌封面落地文件不受影响。只在启动时（main 里 initPaths 之后）
-// 调用一次；版本标记一致时只是一次小文件读取，后续不会重复删。
+// embedded-*.jpg 等内嵌封面落地文件不受影响。版本标记一致时只是一次小文件读取。
 func ThumbGC() {
+	ThumbGCBefore(time.Now())
+}
+
+// ThumbGCBefore 只删 cutoff 之前生成的旧缩略图。启动时服务已经先开始监听，
+// 如果这期间按新版本生成了同目录缩略图，不能把它们当成上一版一起删掉。
+func ThumbGCBefore(cutoff time.Time) {
 	dir := filepath.Join(store.DataDir(), "covers")
 	marker := filepath.Join(dir, ".thumb-version")
 	if b, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(b)) == CoverThumbVersion { // #nosec G304 -- marker 是应用私有缩略图缓存目录内的版本标记
@@ -221,6 +227,10 @@ func ThumbGC() {
 		name := ent.Name()
 		if ent.IsDir() || !isCoverThumbFileName(name) {
 			continue // 非缩略图文件名（如 embedded-xxx.jpg）一律不动
+		}
+		info, err := ent.Info()
+		if err != nil || info.ModTime().After(cutoff) {
+			continue
 		}
 		_ = os.Remove(filepath.Join(dir, name))
 	}

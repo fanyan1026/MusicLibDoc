@@ -95,11 +95,15 @@ func main() {
 	if err := secureLogFile(); err != nil {
 		fmt.Println("WARN: 无法将启动日志权限设为 0600：", err)
 	}
-	// 缩略图算法/尺寸版本变化时清掉上一版留下的 hex 命名缩略图，
-	// embedded-*.jpg 等内嵌封面文件不受影响。
-	media.ThumbGC()
-	// 启动时对试听缓存做一次懒清理：上限 500MB，LRU 回收至 350MB 以下。
-	httpapi.PlayCacheGC()
+	// 缓存 GC 不挡监听：启动时先让服务可用，几秒后再清旧缩略图和试听缓存。
+	// 缩略图 GC 用启动时刻做截止，只删启动前留下的旧版缩略图，避免误删
+	// 服务启动后刚生成的 v3 缩略图。
+	startupAt := time.Now()
+	go func() {
+		time.Sleep(3 * time.Second)
+		media.ThumbGCBefore(startupAt)
+		httpapi.PlayCacheGC()
+	}()
 	// 封面缓存（内容寻址）延迟 3 分钟做一次容量回收，错开首屏与启动扫描；
 	// 只删「曲库无引用且长期未访问」的旧图，不碰专辑目录里的封面文件。
 	// 避开启动阶段正在跑的扫描/整理：让这些任务先把新封面落进曲库引用，
@@ -131,30 +135,13 @@ func main() {
 	// 入库账本维护（30 天归档、placed→scanned 自愈）放到后台每小时跑，
 	// /api/intake/recent 保持只读，不被高频轮询触发写账本。
 	go backgroundIntakeMaintenance()
-	// 写入事务的留底文件正常秒级就删掉；进程被杀才会留下 .mltx- 残骸。
-	// 启动后在后台扫一遍，只删超过 1 小时的，不会碰正在写的那份。
-	go sweepStaleTxFiles()
+	// 写入事务留底文件不在启动时全库扫：那会把每块音乐盘挨个叫醒。
+	// 扫描曲库时会顺手清超龄留底，写歌词时也会在同目录清一次；
+	// 只有真正读写到的目录才会产生清理 IO。
 	// 目录写权限不再在启动时预判全库：那会把每块磁盘挨个叫醒，大库还只能
 	// 抽样 500 个目录。权限问题在任务真正读/写时暴露，并给出目录级的中文提示；
 	// 想提前排查时由用户在设置页手动点「全库体检」。
 	startServers(resolvePort(*port), resolveBind(*bind), *socketPath)
-}
-
-// sweepStaleTxFiles 清理音乐目录里崩溃遗留的写入留底文件。
-// 放在后台跑：整库走目录树可能耗时，不能挡住服务监听；删不掉只记日志。
-func sweepStaleTxFiles() {
-	cfg := store.LoadConfig()
-	dirs := store.MusicDirs(cfg)
-	if len(dirs) == 0 {
-		return
-	}
-	n, err := store.SweepStaleTxFiles(dirs, store.TxSweepMaxAge, store.ExcludeDirs(cfg))
-	if n > 0 {
-		store.Logf("INFO", fmt.Sprintf("已清理 %d 个写入事务残留文件（.mltx-）", n))
-	}
-	if err != nil {
-		store.Logf("WARN", "清理写入事务残留时出错："+err.Error())
-	}
 }
 
 func backgroundUpdateChecker() {

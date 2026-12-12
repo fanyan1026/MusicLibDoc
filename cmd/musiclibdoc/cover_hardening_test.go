@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -51,6 +52,34 @@ func TestCoverThumbGCCleansOnlyOldThumbs(t *testing.T) {
 	b, err := os.ReadFile(marker)
 	if err != nil || strings.TrimSpace(string(b)) != media.CoverThumbVersion {
 		t.Fatalf("版本标记应写入 %q, got %q err=%v", media.CoverThumbVersion, b, err)
+	}
+}
+
+// 延迟 GC 不能把服务启动后刚生成的新版缩略图当旧图删掉。
+func TestThumbGCBeforeKeepsNewThumbs(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "covers")
+	t.Setenv("TRIM_PKGVAR", filepath.Dir(dir))
+	store.InitPathsForTest()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldThumb := filepath.Join(dir, strings.Repeat("a", 32)+".jpg")
+	newThumb := filepath.Join(dir, strings.Repeat("b", 32)+".jpg")
+	for _, p := range []string{oldThumb, newThumb} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTime := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(oldThumb, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	media.ThumbGCBefore(time.Now().Add(-time.Minute))
+	if _, err := os.Stat(oldThumb); !os.IsNotExist(err) {
+		t.Fatal("启动前生成的旧缩略图应被清理")
+	}
+	if _, err := os.Stat(newThumb); err != nil {
+		t.Fatal("启动后生成的缩略图不能误删")
 	}
 }
 
