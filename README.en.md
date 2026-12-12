@@ -21,6 +21,7 @@ A lyric health-check, matching, repair and embedding tool for local music librar
 - Retry only failed items after repair, download or album-matching jobs, without reprocessing successful tracks.
 - **Write transaction**: stage a copy beside the file, write, read back and verify, and restore automatically on failure; the staged copy is removed after a successful check, so no long-term backup batches are kept.
 - Append-only **operation audit** at `data/audit.jsonl`, viewable in Settings, without request bodies, cookies or passwords.
+- **Bilingual UI**: switch between Simplified Chinese and English in Settings; page copy, task details, error messages and repair notes all share one translation table.
 - Single Go binary; no Python runtime required on the NAS.
 - Built-in administrator must change the initial password after first login.
 
@@ -42,9 +43,15 @@ Open `http://127.0.0.1:8899` and complete the first-run setup.
 ```bash
 go test ./...
 go vet ./...
+python3 tools/build_web.py --check
+python3 tools/check_hardcode.py
+python3 tools/check_i18n.py
+python3 tools/check_docs.py
 go build -trimpath -o build/MusicLibDoc ./cmd/musiclibdoc
 python3 tools/build_fpk.py
 ```
+
+Frontend sources live in `cmd/musiclibdoc/web-src/NN-*.js` and are concatenated into `web/app.js` plus `web/i18n.js`. After editing `web-src`, run `python3 tools/build_web.py` to regenerate the embedded assets; `--check` only verifies they are in sync.
 
 The FPK is written to `dist/MusicLibDoc-<version>-amd64.fpk` (x86_64) or `dist/MusicLibDoc-<version>-arm64.fpk` (ARM64).
 
@@ -53,6 +60,8 @@ The FPK is written to `dist/MusicLibDoc-<version>-amd64.fpk` (x86_64) or `dist/M
 - [Install and upgrade (Chinese)](docs/INSTALL.md)
 - [Configuration (Chinese)](docs/CONFIGURATION.md)
 - [Development (Chinese)](docs/DEVELOPMENT.md)
+- [Architecture (Chinese)](docs/ARCHITECTURE.md)
+- [Internationalization (Chinese)](docs/I18N.md)
 
 ## Security
 

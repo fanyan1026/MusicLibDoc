@@ -21,7 +21,7 @@
 
 | 能力 | 说明 |
 | --- | --- |
-| **曲库体检** | 扫描 FLAC、MP3、M4A、OGG、WAV、APE、WMA、DSF、DFF 等常见音频，配对同名 `.lrc`，检查缺歌词、乱码、无时间轴、时间轴异常、标签不一致和歌词错配，并导出 CSV 报告。 |
+| **曲库体检** | 扫描 FLAC、MP3、M4A、OGG/OPUS、WAV、APE、WMA、DSF、DFF 等常见音频（OGG/OPUS/WMA/ASF 只读，DFF 只写标题与歌手），配对同名 `.lrc`，检查缺歌词、乱码、无时间轴、时间轴异常、标签不一致和歌词错配，并导出 CSV 报告。 |
 | **多源匹配** | 接入 LRCLIB、网易云音乐、QQ 音乐，按歌名、歌手、专辑、时长综合打分，列出可下载候选。 |
 | **歌词修复** | 补齐缺失歌词、替换错配歌词、修复乱码与抬头歌名，整理繁简和双语歌词。 |
 | **内嵌歌词** | 写入前预检，统一只保留一份 `LYRICS`，保留作词人字段。 |
@@ -31,11 +31,12 @@
 | **失败重试** | 修复、下载和专辑匹配任务结束后，可按失败明细只重跑失败项，不重复处理已经成功的曲目。 |
 | **写入事务** | 写文件前在同目录留底、写后读回校验，校验不过自动还原；校验通过即删留底，不长期占用空间。操作记录在设置「操作记录」里可查。 |
 | **操作记录** | 保存设置、扫描、修复、写歌词、标签编辑、备份还原等写操作会追加到 `data/audit.jsonl`，可在设置里查看最近记录，不保存 Cookie、密码或请求正文。 |
+| **中英双语界面** | 界面语言可切换「简体中文 / English」；设置、任务明细、错误提示和修复说明共用一份文案表，英文模式下后端错误码与动态明细也会按语言显示。 |
 | **轻量部署** | Go 单文件二进制，不依赖 NAS 上的 Python；可作为 fnOS FPK 安装，也可直接运行。 |
 
 ## 界面
 
-单页界面采用「液态玻璃」风格，支持浅色 / 深色 / 跟随系统 / 自动切换；桌面端为侧栏 + 专辑网格，窄屏自动收成单列。所有页面资源通过 `go:embed` 打进二进制，不依赖外部 CDN。
+单页界面采用「液态玻璃」风格，支持浅色 / 深色 / 跟随系统 / 自动切换；桌面端为侧栏 + 专辑网格，窄屏自动收成单列。所有页面资源通过 `go:embed` 打进二进制，不依赖外部 CDN。界面语言默认简体中文，可在设置里切换为 English。
 
 ## 安装
 
@@ -74,8 +75,14 @@ chmod +x MusicLibDoc-linux-amd64
 ```bash
 go test ./...
 go vet ./...
+python3 tools/build_web.py --check    # 改了 web-src 后必须重建前端产物
+python3 tools/check_hardcode.py
+python3 tools/check_i18n.py
+python3 tools/check_docs.py
 python3 tools/build_fpk.py --arch all --build
 ```
+
+前端源码在 `cmd/musiclibdoc/web-src/NN-*.js`，按文件名顺序拼接成运行时的 `web/app.js`，`00-i18n.js` 另存为 `web/i18n.js`。**改完 web-src 必须运行 `python3 tools/build_web.py` 重新生成产物**；`--check` 只校验是否一致，打包脚本在出包前也会强制校验。
 
 产物：`dist/MusicLibDoc-<版本>-amd64.fpk`（x86）和 `dist/MusicLibDoc-<版本>-arm64.fpk`（ARM64）。
 
@@ -99,30 +106,39 @@ GitHub Actions 会运行测试、构建 Linux amd64/arm64 与 Windows 二进制�
 
 ```text
 .
-├── cmd/musiclibdoc/                               # 程序入口与后端装配（Go）
-│   ├── main.go / server.go / jobs_*.go / scan_*.go
-│   ├── web/                                       # 前端静态资源（Go embed）
+├── cmd/musiclibdoc/                               # 程序入口与装配（Go）
+│   ├── main.go / serve.go / bootstrap.go / aliases.go
+│   ├── web-src/                                   # 前端源码（NN-*.js，按序拼接）
+│   ├── web/                                       # 拼接产物 app.js / i18n.js（Go embed）
 │   └── ui/                                        # 桌面图标
 ├── internal/
 │   ├── core/                                      # 纯算法：LRC、繁简、匹配打分
-│   ├── store/                                     # 配置、曲库、锁与备份
-│   ├── media/                                     # 标签读写、封面、M4A box
+│   ├── store/                                     # 配置、曲库、备份、写入事务、路径安全
+│   ├── media/                                     # 标签读写、封面/缩略图、M4A box
+│   ├── tagio/                                     # 标签库适配与格式能力表（唯一真源）
+│   ├── avio/                                      # ffmpeg / ffprobe 封装
 │   ├── provider/                                  # LRCLIB / 网易云 / QQ 音乐
 │   ├── match/                                     # 候选打分与专辑槽位
 │   ├── scan/                                      # 扫描、命名、曲库视图
 │   ├── albummeta/                                 # 平台专辑元数据与刮削
+│   ├── auditmeta/                                 # 操作记录动作码
 │   ├── fix/                                       # 本地歌词/标签修复动作
+│   ├── organize/                                  # 自动整理
+│   ├── intake/                                    # 入库账本
+│   ├── cue/                                       # CUE 分轨
 │   ├── notify/                                    # 邮件与企业微信通知
 │   ├── jobs/                                      # 任务队列、监听、自动刮削
-│   └── httpapi/                                   # HTTP 路由、鉴权、试听缓存
+│   ├── httpapi/                                   # HTTP 路由、鉴权、试听缓存
+│   ├── trimapi/                                   # 飞牛网关 / ACL 适配
+│   └── envkeys/                                   # 环境变量名收口
 ├── testdata/parity/                               # 等值对照测试数据
 ├── fpk/                                           # fnOS 安装包覆盖层
 │   ├── manifest
 │   ├── cmd/                                       # 启停脚本
 │   ├── config/                                    # 权限与资源声明
 │   └── wizard/                                    # 安装 / 升级 / 卸载向导
-├── tools/build_fpk.py                             # FPK 打包脚本
-├── docs/                                          # 安装、配置、开发文档
+├── tools/                                         # 打包、前端拼接、门禁与审计脚本
+├── docs/                                          # 安装、配置、开发、国际化文档
 └── .github/workflows/                             # CI 与 Release
 ```
 
@@ -147,6 +163,7 @@ GitHub Actions 会运行测试、构建 Linux amd64/arm64 与 Windows 二进制�
 - [配置说明](docs/CONFIGURATION.md)
 - [开发与发布](docs/DEVELOPMENT.md)
 - [架构说明](docs/ARCHITECTURE.md)
+- [国际化文案](docs/I18N.md)
 - [更新日志](CHANGELOG.md)
 
 ## 致谢
