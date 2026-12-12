@@ -454,7 +454,6 @@ const I18N_TEXT = {
     "@detail/tagio_read_failed": "Failed to read the tags.",
     "@detail/tagio_write_failed": "Failed to write the tags.",
     "@detail/tagio_io": "File I/O failed while accessing the tags.",
-    "@detail/tagio_partial": "Only part of the tags were written.",
     "@detail/tagio_error": "Tag operation failed.",
     "@detail/lrc_write_io": "File write failed: {detail}",
     "@detail/lrc_write_verify_failed": "The lyrics file did not match after writing (wrote {written} bytes, read back {read}).",
@@ -2332,6 +2331,53 @@ function tr(text, vars) {
 /* 后端直接返回的中文提示：先按整段查表，再处理少数带变量的固定句式。 */
 const I18N_SERVER_PATTERNS = [
   [/^登录尝试过于频繁，请 (\d+) 秒后再试$/, m => tr("登录尝试过于频繁，请 {seconds} 秒后再试", { seconds: m[1] })],
+  [/^预检（未写入）：(.+)$/, m => `Preview (not written): ${trServer(m[1])}`],
+  [/^编码 (.+) → UTF-8，(\d+) 行$/, m => `Encoding ${m[1]} → UTF-8, ${m[2]} lines`],
+  [/^时间轴清理：(\d+) → (\d+) 行$/, m => `Timeline cleanup: ${m[1]} → ${m[2]} lines`],
+  [/^歌词改名 → (.+)（由 (.+) 配对）$/, m => `Lyrics renamed → ${m[1]} (paired from ${m[2]})`],
+  [/^歌词改名 → (.+)（由 (.+) 改名）$/, m => `Lyrics renamed → ${m[1]} (from ${m[2]})`],
+  [/^改用同名歌词「(.+)」（原文件保留）$/, m => `Using the same-name lyrics “${m[1]}” (original kept)`],
+  [/^预检：将同步 LRC 抬头：ti=(.+) ar=(.+) al=(.+)（未写入）$/, m => `Preview: LRC header will be synced to ti=${m[1]} ar=${m[2]} al=${m[3]} (not written)`],
+  [/^已同步 LRC 抬头：ti=(.+) ar=(.+) al=(.+)$/, m => `LRC header synced: ti=${m[1]} ar=${m[2]} al=${m[3]}`],
+  [/^重新下载歌词 → (.+)（评分 (.+)，(.+)，(\d+) 行）$/, m => `Lyrics re-downloaded → ${m[1]} (score ${m[2]}, ${m[3]}, ${m[4]} lines)`],
+  [/^音频重命名 → (.+)（歌词同步改名）$/, m => `Audio renamed → ${m[1]} (lyrics renamed too)`],
+  [/^音频重命名 → (.+)（已改用同名歌词）$/, m => `Audio renamed → ${m[1]} (using same-name lyrics)`],
+  [/^(.*) 按平台真实标签 → (.+)$/, m => `${m[1]} updated to platform tag: ${m[2]}`],
+  [/^预检：将按平台真实标签把 (.+)「(.+)」→「(.+)」$/, m => `Preview: platform tag will change ${m[1]} “${m[2]}” → “${m[3]}”`],
+  [/^预检：将把 (.+) 的 (\d+) 行歌词写成唯一的 LYRICS（同时清掉其它含 LYRIC 的字段）$/, m => `Preview: ${m[2]} lyric lines from ${m[1]} will be written as the only LYRICS (other LYRIC fields cleared)`],
+  [/^内嵌歌词已统一为一份 LYRICS（(\d+) 行，其它歌词字段已清掉）$/, m => `Inline lyrics unified into one LYRICS (${m[1]} lines, other lyric fields cleared)`],
+  [/^预检：将从内嵌（(.+)）导出 (\d+) 行到 (.+)$/, m => `Preview: export ${m[2]} lines from inline ${m[1]} to ${m[3]}`],
+  [/^已导出内嵌歌词 → (.+)（(\d+) 行(.*)）$/, m => `Inline lyrics exported → ${m[1]} (${m[2]} lines${m[3]})`],
+  [/^目标文件已存在：(.+)$/, m => `Target file already exists: ${m[1]}`],
+  [/^规范歌词已不存在：(.+)$/, m => `The canonical lyrics no longer exist: ${m[1]}`],
+  [/^疑似歌词文件已不存在：(.+)$/, m => `The likely lyrics file no longer exists: ${m[1]}`],
+  [/^歌词文件不存在$/, () => "Lyrics file does not exist."],
+  [/^没有找到疑似同名的孤立歌词$/, () => "No likely orphan lyrics with the same name were found."],
+  [/^没有找到可改用的规范歌词$/, () => "No canonical lyrics are available to switch to."],
+  [/^没有可整理的歌词文件$/, () => "No lyrics file is available to organize."],
+  [/^没有可转换的歌词文件$/, () => "No lyrics file is available to convert."],
+  [/^没有时间轴，无法清理，建议重新下载$/, () => "No timeline; cannot clean. Re-downloading is recommended."],
+  [/^清理后没有剩下任何歌词行，已拒绝写回，请核对时长$/, () => "No lyric lines remain after cleanup; write refused. Check the track duration."],
+  [/^清理后行数从 (\d+) 降到 (\d+)（不足一半），疑似时长异常，已拒绝写回；如确认要清理请先核对曲目时长$/, m => `Lyric lines dropped from ${m[1]} to ${m[2]} (less than half); write refused as the duration looks wrong. Check the track duration before forcing cleanup.`],
+  [/^缺少音频标题标签，无法生成目标文件名$/, () => "The audio has no title tag, so the target filename cannot be generated."],
+  [/^音频路径不在音乐目录内，已拒绝重命名$/, () => "The audio path is outside the music directory; rename refused."],
+  [/^歌词路径不在音乐目录内，已拒绝重命名$/, () => "The lyrics path is outside the music directory; rename refused."],
+  [/^路径不在音乐目录内，已拒绝操作$/, () => "The path is outside the music directory; operation refused."],
+  [/^缺少可写入的标签字段$/, () => "No writable tag fields were provided."],
+  [/^这张专辑还没有平台刮削的真实标签，请先点「刮削标签与封面」或手动选择专辑版本$/, () => "This album has no scraped platform tags yet. Scrape tags and cover first, or choose an album version manually."],
+  [/^当前格式（(.+)）暂不支持写标签$/, m => `Writing tags is not supported for ${m[1]}.`],
+  [/^当前格式（(.+)）暂不支持写内嵌歌词，可用「导出内嵌歌词为 .lrc」反向同步$/, m => `Writing inline lyrics is not supported for ${m[1]}; use “Export inline lyrics as .lrc” instead.`],
+  [/^写入内嵌会替换音频里现有的歌词：需要先确认（overwrite）$/, () => "Writing inline lyrics replaces the lyrics already in the audio; confirmation (overwrite) is required."],
+  [/^同名 .lrc 已存在：需要勾选确认覆盖（覆盖前会留底并读回校验，失败自动还原）$/, () => "A same-name .lrc already exists; confirm overwrite. A backup is kept and verified, with automatic restore on failure."],
+  [/^音频里没有内嵌歌词$/, () => "The audio has no inline lyrics."],
+  [/^没有可写回的外挂 .lrc$/, () => "No external .lrc is available to write back."],
+  [/^候选歌词没有时间轴或有效歌词正文，已拒绝写入$/, () => "The candidate lyrics have no timeline or no valid lyrics text; write refused."],
+  [/^歌词目标路径不在音乐目录内，已拒绝写入$/, () => "The lyrics target path is outside the music directory; write refused."],
+  [/^平台没找到匹配度 ≥(\d+) 的歌词$/, m => `No platform lyrics reached the match threshold ≥${m[1]}.`],
+  [/^复制歌词后读回校验失败，已放弃改名$/, () => "Verification failed after copying the lyrics; rename abandoned."],
+  [/^歌词已复制到 (.+)，但删除原文件失败：(.+)$/, m => `Lyrics copied to ${m[1]}, but deleting the original failed: ${m[2]}`],
+  [/^歌词改名失败（(.+)），音频已改名且回滚失败（(.+)），请手动检查$/, m => `Lyrics rename failed (${m[1]}), and the audio was renamed but rollback failed (${m[2]}). Check manually.`],
+  [/^歌词改名失败，已回滚音频：(.+)$/, m => `Lyrics rename failed; the audio has been rolled back: ${m[1]}`],
 ];
 
 function trServer(text) {
@@ -2345,6 +2391,14 @@ function trServer(text) {
     if (m) return make(m);
   }
   return source;
+}
+
+/* 修复动作的 details 是多条消息用「；」拼起来的；逐段翻译后统一用英文分号。 */
+function trFixDetails(text) {
+  const source = String(text == null ? "" : text);
+  if (!source) return source;
+  if (currentLang() === "zh-CN") return source;
+  return source.split("；").map(s => trServer(s.trim())).join("; ");
 }
 
 /* 后端把底层错误拆成 detail_code 时，先按 @detail/<code> 本地化再填模板；

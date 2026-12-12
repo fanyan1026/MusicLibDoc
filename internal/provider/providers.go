@@ -98,6 +98,18 @@ func DiagList(cfg Obj) []interface{} {
 	return out
 }
 
+// DiagSnapshotAndClear 一次性取走本轮诊断的纯文本列表和结构化明细，并清掉
+// cfg["_diag"]。DiagItems 依赖 _diag，必须在 delete 之前取；把顺序固定在
+// 这里，调用方就不会再出现「先删 _diag、error_items 恒空」的回归。
+func DiagSnapshotAndClear(cfg Obj) ([]interface{}, []Obj) {
+	errors := DiagList(cfg)
+	items := DiagItems(cfg)
+	if cfg != nil {
+		delete(cfg, "_diag")
+	}
+	return errors, items
+}
+
 // providerDialer 使用的超时与请求总超时：普通接口 8 秒，走代理时放宽到 12 秒；
 // 封面图片由独立的 60 秒预算控制（见 provider/cover.go）。
 const (

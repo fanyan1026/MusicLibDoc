@@ -15,7 +15,6 @@ const (
 	KindReadFailed        ErrorKind = "read_failed"
 	KindWriteFailed       ErrorKind = "write_failed"
 	KindIO                ErrorKind = "io"
-	KindPartial           ErrorKind = "partial"
 )
 
 // Error 是一条带分类的标签操作错误。Message 保留原有中文文案，

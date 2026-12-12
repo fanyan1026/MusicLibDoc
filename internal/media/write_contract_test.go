@@ -26,16 +26,23 @@ func TestWrapWriteErrorKeepsPrecheckKindsAndReclassifiesReadback(t *testing.T) {
 	if !errors.Is(wrapped, readback) {
 		t.Fatal("重新分类后应保留原始错误链")
 	}
-	// I/O 与部分写入是更低层的事实，不能再被笼统改写成 write_failed。
-	for _, kind := range []tagio.ErrorKind{tagio.KindIO, tagio.KindPartial} {
-		typed := &tagio.Error{Kind: kind, Op: "write", Format: ".flac", Message: "底层失败"}
-		if got := wrapWriteError(typed, ".flac"); got != typed {
-			t.Fatalf("%s 应原样透传：%v", kind, got)
-		}
+	// I/O 是更低层的事实，不能再被笼统改写成 write_failed。
+	typedIO := &tagio.Error{Kind: tagio.KindIO, Op: "write", Format: ".flac", Message: "底层 IO 失败"}
+	if got := wrapWriteError(typedIO, ".flac"); got != typedIO {
+		t.Fatalf("显式 io 应原样透传：%v", got)
 	}
 	plain := errors.New("permission denied")
 	if e := tagio.AsError(wrapWriteError(plain, ".flac")); e == nil || e.Kind != tagio.KindWriteFailed {
 		t.Fatalf("普通写入错误应归为 write_failed：%+v", e)
+	}
+	pathErr := &os.PathError{Op: "rename", Path: "/music/a.flac", Err: os.ErrPermission}
+	ioWrapped := wrapWriteError(pathErr, ".flac")
+	e = tagio.AsError(ioWrapped)
+	if e == nil || e.Kind != tagio.KindIO || e.Format != ".flac" {
+		t.Fatalf("文件系统错误应归为 io：%+v", e)
+	}
+	if !errors.Is(ioWrapped, os.ErrPermission) {
+		t.Fatal("io 重新分类后应保留原始错误链")
 	}
 }
 

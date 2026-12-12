@@ -98,11 +98,8 @@ func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
 	const candidateLimit = 20
 	cands := provider.SearchAll(probe, cfg, candidateLimit)
 	enriched := core.EnrichCandidates(probe, cands, cfg, len(cands))
-	errors := provider.DiagList(cfg)
-	// DiagItems 依赖 cfg["_diag"]；必须在 delete 之前取快照，否则结构化诊断
-	// 永远返回空数组，前端也拿不到 provider_unavailable 的明细。
-	errorItems := provider.DiagItems(cfg)
-	delete(cfg, "_diag")
+	// DiagItems 依赖 cfg["_diag"]；快照和清理固定在一起，避免以后又先删后取。
+	errors, errorItems := provider.DiagSnapshotAndClear(cfg)
 	out := make([]interface{}, 0, len(enriched))
 	for _, e := range enriched {
 		if strings.TrimSpace(e.Text) == "" {

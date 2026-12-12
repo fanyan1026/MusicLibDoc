@@ -38,8 +38,20 @@ func wrapWriteError(err error, format string) error {
 	}
 	switch tagio.KindOf(err) {
 	case tagio.KindUnsupportedFormat, tagio.KindUnsupportedField, tagio.KindInvalidValue,
-		tagio.KindIO, tagio.KindPartial:
+		tagio.KindIO:
 		return err
+	}
+	// staging、rename、sync 等文件系统失败的根因是 *os.PathError；这类错误
+	// 单独标成 io，前端可以提示「磁盘/权限/网络存储」而不是笼统的写失败。
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return &tagio.Error{
+			Kind:    tagio.KindIO,
+			Op:      "write",
+			Format:  format,
+			Message: err.Error(),
+			Cause:   err,
+		}
 	}
 	return &tagio.Error{
 		Kind:    tagio.KindWriteFailed,
