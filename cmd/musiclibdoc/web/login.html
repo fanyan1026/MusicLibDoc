@@ -173,8 +173,10 @@
     <div class="msg" id="changeMsg"></div>
   </div>
 </form>
+<script src="i18n.js"></script>
 <script>
 (async function () {
+  applyI18nDOM(document);
   const f = document.getElementById("f"), pwd = document.getElementById("pwd"),
         user = document.getElementById("user"), go = document.getElementById("go"),
         msg = document.getElementById("msg"), hint = document.getElementById("hint"),
@@ -202,8 +204,8 @@
   function showChange(prefill) {
     loginWrap.hidden = true;
     changeWrap.hidden = false;
-    modeTitle.textContent = "修改初始密码";
-    document.title = "乐库医生 MusicLibDoc · 修改初始密码";
+    modeTitle.textContent = tr("修改初始密码");
+    document.title = tr("乐库医生 MusicLibDoc · 修改初始密码");
     changeMsg.textContent = "";
     if (prefill) oldPwd.value = prefill;
     try { (prefill ? newPwd : oldPwd).focus(); } catch (e) {}
@@ -214,8 +216,8 @@
     if (!v) return;
     try {
       await navigator.clipboard.writeText(v);
-      copyPwd.textContent = "已复制";
-      setTimeout(() => { copyPwd.textContent = "复制"; }, 1500);
+      copyPwd.textContent = tr("已复制");
+      setTimeout(() => { copyPwd.textContent = tr("复制"); }, 1500);
     } catch (e) {
       // 老浏览器/非安全上下文可能禁用 clipboard API，退化为选中文本。
       try {
@@ -224,7 +226,7 @@
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(r);
-        copyPwd.textContent = "请按 Ctrl+C";
+        copyPwd.textContent = tr("请按 Ctrl+C");
       } catch (e2) { /* 忽略 */ }
     }
   });
@@ -235,7 +237,7 @@
     if (!changeWrap.hidden) return;
     if (go.disabled) return;
     const u = user.value.trim(), p = pwd.value;
-    if (!p) { msg.textContent = "请输入密码"; pwd.focus(); return; }
+    if (!p) { msg.textContent = tr("请输入密码"); pwd.focus(); return; }
     go.disabled = true; msg.textContent = "";
     try {
       const payload = { username: u, password: p };
@@ -245,7 +247,7 @@
         const codeWrap = document.getElementById("setupCodeWrap");
         const code = document.getElementById("setupCode").value.trim();
         if (codeWrap && !codeWrap.hidden && !code) {
-          msg.textContent = "请输入设置码：见应用数据目录下的 setup-code.txt";
+          msg.textContent = tr("请输入设置码：见应用数据目录下的 setup-code.txt");
           document.getElementById("setupCode").focus();
           go.disabled = false;
           return;
@@ -271,7 +273,7 @@
       }
       location.replace(BASE);
     } catch (e) {
-      msg.textContent = e.message || "登录失败";
+      msg.textContent = e.message || tr("登录失败");
       go.disabled = false;
       pwd.select();
     }
@@ -280,11 +282,11 @@
   changeGo.addEventListener("click", async () => {
     const cur = oldPwd.value, np = newPwd.value, np2 = newPwd2.value;
     changeMsg.textContent = "";
-    if (!cur) { changeMsg.textContent = "请输入当前密码"; oldPwd.focus(); return; }
-    if (np.length < 8) { changeMsg.textContent = "新密码至少 8 位"; newPwd.focus(); return; }
-    if (np !== np2) { changeMsg.textContent = "两次输入的新密码不一致"; newPwd2.focus(); return; }
-    if (np === cur) { changeMsg.textContent = "新密码不能与初始密码相同"; newPwd.focus(); return; }
-    changeGo.disabled = true; changeGo.textContent = "保存中…";
+    if (!cur) { changeMsg.textContent = tr("请输入当前密码"); oldPwd.focus(); return; }
+    if (np.length < 8) { changeMsg.textContent = tr("新密码至少 8 位"); newPwd.focus(); return; }
+    if (np !== np2) { changeMsg.textContent = tr("两次输入的新密码不一致"); newPwd2.focus(); return; }
+    if (np === cur) { changeMsg.textContent = tr("新密码不能与初始密码相同"); newPwd.focus(); return; }
+    changeGo.disabled = true; changeGo.textContent = tr("保存中…");
     try {
       const r = await fetch(BASE + "api/password", {
         method: "POST",
@@ -293,11 +295,11 @@
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-      changeMsg.textContent = "初始密码已修改，正在进入主界面…";
+      changeMsg.textContent = tr("初始密码已修改，正在进入主界面…");
       location.replace(BASE);
     } catch (e) {
-      changeMsg.textContent = e.message || "修改失败";
-      changeGo.disabled = false; changeGo.textContent = "保存新密码并进入";
+      changeMsg.textContent = e.message || tr("修改失败");
+      changeGo.disabled = false; changeGo.textContent = tr("保存新密码并进入");
     }
   });
 
@@ -305,15 +307,15 @@
   const restoreMsg = document.getElementById("restoreMsg");
   restoreBtn.addEventListener("click", async () => {
     restoreBtn.disabled = true;
-    restoreMsg.textContent = "正在恢复…";
+    restoreMsg.textContent = tr("正在恢复…");
     try {
       const r = await fetch(BASE + "api/config/restore-corrupt", { method: "POST" });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-      restoreMsg.textContent = "配置已恢复，正在重新载入页面…";
+      restoreMsg.textContent = tr("配置已恢复，正在重新载入页面…");
       setTimeout(() => location.reload(), 600);
     } catch (e) {
-      restoreMsg.textContent = e.message || "恢复失败";
+      restoreMsg.textContent = e.message || tr("恢复失败");
       restoreBtn.disabled = false;
     }
   });
@@ -324,14 +326,14 @@
     const r = await fetch(BASE + "api/health", { cache: "no-store" });
     const j = await r.json();
     const ver = document.getElementById("ver");
-    if (ver && j.version) ver.textContent = `乐库医生 MusicLibDoc v${j.version} · Go 静态二进制`;
+    if (ver && j.version) ver.textContent = tr("乐库医生 MusicLibDoc v{version} · Go 静态二进制", { version: j.version });
     if (j.config_corrupt) {
       // 配置损坏后管理员凭据随默认配置一起“消失”，此时绝不能进入首设，
       // 否则会覆盖可恢复的配置。只展示损坏状态和受控恢复入口。
       setupBlocked = true;
-      hint.textContent = "配置文件损坏，首次设置已停止。请先从备份恢复配置，避免账号和设置被覆盖。";
-      modeTitle.textContent = "配置损坏";
-      document.getElementById("go").textContent = "登录入口已锁定";
+      hint.textContent = tr("配置文件损坏，首次设置已停止。请先从备份恢复配置，避免账号和设置被覆盖。");
+      modeTitle.textContent = tr("配置损坏");
+      document.getElementById("go").textContent = tr("登录入口已锁定");
       document.getElementById("setupCodeWrap").hidden = true;
       document.getElementById("setupFields").hidden = true;
       document.getElementById("setupHint").hidden = true;
@@ -339,17 +341,17 @@
       initialFallback.hidden = true;
       document.getElementById("configCorruptWrap").hidden = false;
       document.getElementById("configCorruptMsg").textContent =
-        "配置文件 config.json 解析失败，已停止首次设置。" +
-        (j.config_backup ? "可用恢复源：" + j.config_backup : "未找到可用备份，请手工修复数据目录中的 .corrupt 文件。") +
-        (j.config_restore_allowed ? "" : " 当前入口不允许恢复，请从飞牛桌面图标或 NAS 本机操作。");
+        tr("配置文件 config.json 解析失败，已停止首次设置。") +
+        (j.config_backup ? tr("可用恢复源：{path}", { path: j.config_backup }) : tr("未找到可用备份，请手工修复数据目录中的 .corrupt 文件。")) +
+        (j.config_restore_allowed ? "" : tr(" 当前入口不允许恢复，请从飞牛桌面图标或 NAS 本机操作。"));
       restoreBtn.disabled = !j.config_restore_allowed;
-      document.title = "乐库医生 MusicLibDoc · 配置损坏";
+      document.title = tr("乐库医生 MusicLibDoc · 配置损坏");
     } else if (j.must_change_password) {
       // 内置 admin + 一次性初始密码：登录后强制改密。
-      hint.textContent = "请输入内置账号 admin 和初始密码，登录成功后必须先修改密码才能使用。";
-      modeTitle.textContent = "首次登录";
-      go.textContent = "登录";
-      document.title = "乐库医生 MusicLibDoc · 首次登录";
+      hint.textContent = tr("请输入内置账号 admin 和初始密码，登录成功后必须先修改密码才能使用。");
+      modeTitle.textContent = tr("首次登录");
+      go.textContent = tr("登录");
+      document.title = tr("乐库医生 MusicLibDoc · 首次登录");
       document.getElementById("setupCodeWrap").hidden = true;
       document.getElementById("setupFields").hidden = true;
       document.getElementById("setupHint").hidden = true;
@@ -368,16 +370,16 @@
       // 旧版/命令行清空凭据后的首次设置模式：局域网直连需要设置码；本机/飞牛网关免码。
       const needCode = j.setup_code_required !== false;
       hint.textContent = needCode
-        ? "首次使用：请输入设置码并设置管理员账号和密码。"
-        : "首次使用：请设置管理员账号和密码（本机/网关入口免设置码）。";
+        ? tr("首次使用：请输入设置码并设置管理员账号和密码。")
+        : tr("首次使用：请设置管理员账号和密码（本机/网关入口免设置码）。");
       document.getElementById("setupHint").hidden = false;
       initialWrap.hidden = true;
       initialFallback.hidden = true;
       document.getElementById("setupCodeWrap").hidden = !needCode;
       document.getElementById("setupFields").hidden = false;
-      modeTitle.textContent = "首次设置";
-      document.getElementById("go").textContent = "完成设置并进入";
-      document.title = "乐库医生 MusicLibDoc · 首次设置";
+      modeTitle.textContent = tr("首次设置");
+      document.getElementById("go").textContent = tr("完成设置并进入");
+      document.title = tr("乐库医生 MusicLibDoc · 首次设置");
     }
   } catch (e) { /* 探不到就按普通登录处理 */ }
   if (!setupBlocked) go.disabled = false;

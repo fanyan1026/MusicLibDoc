@@ -22,10 +22,21 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "cmd" / "musiclibdoc" / "web-src"
 INDEX = ROOT / "cmd" / "musiclibdoc" / "web" / "index.html"
+LOGIN = ROOT / "cmd" / "musiclibdoc" / "web" / "login.html"
 BASELINE = ROOT / "tools" / "i18n_baseline.json"
 EXEMPT = {"00-i18n.js"}
 # 语言选择器用各语言的自称，不翻译，也不计入 HTML 裸文案。
-HTML_ALLOW = {"简体中文", "English"}
+HTML_ALLOW = {
+    "简体中文", "English",
+    # 输入框里的示例路径、模板、分类值属于数据，不翻译。
+    "/vol2/1000/影视库2/音乐/待整理",
+    "/vol2/1000/影视库2/音乐",
+    "{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}",
+    "华语 | mandopop,国语,华语 | han 日韩 | jpop,kpop,k-rock | kana 欧美 | pop,rock,欧美",
+    "其它", "男歌手", "女歌手", "组合",
+    "周深 = Zhou Shen 周深 = 查无此神 张学友 = Jacky Cheung",
+    "例如：1000 alice",
+}
 
 STR_RE = re.compile(
     r'''"(?:\\.|[^"\\])*?[\u4e00-\u9fff]+(?:\\.|[^"\\])*"'''
@@ -222,7 +233,10 @@ def literal_has_chinese(content, is_template=False):
 
 
 def count_file(path):
-    text = path.read_text(encoding="utf-8")
+    return count_text(path.read_text(encoding="utf-8"))
+
+
+def count_text(text):
     return sum(
         1 for _, content, is_tr, quote in iter_js_strings(text)
         if not is_tr and literal_has_chinese(content, quote == "`")
@@ -236,10 +250,17 @@ class _HTMLText(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.skip = 0
         self.text = []
+        self.attrs = []
 
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style"):
             self.skip += 1
+        if not self.skip:
+            for name, value in attrs:
+                if name in ("title", "placeholder", "aria-label") and value:
+                    value = " ".join(value.split())
+                    if re.search(r"[\u4e00-\u9fff]", value):
+                        self.attrs.append(value)
 
     def handle_endtag(self, tag):
         if tag in ("script", "style"):
@@ -264,7 +285,44 @@ def count_html(path):
     parser = _HTMLText()
     parser.feed(path.read_text(encoding="utf-8"))
     keys = en_dict_keys()
-    return sum(1 for text in parser.text if text not in HTML_ALLOW and text not in keys)
+    items = parser.text + parser.attrs
+    return sum(1 for text in items if text not in HTML_ALLOW and text not in keys)
+
+
+def count_html_scripts(path):
+    """登录页的内联脚本不在 web-src 里，单独按 JS 字面量统计。"""
+    text = path.read_text(encoding="utf-8")
+    bodies = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", text, re.S)
+    return sum(count_text(body) for body in bodies)
+
+
+def count_tr_missing_text(text, keys):
+    missing = []
+    for line, content, is_tr, quote in iter_js_strings(text):
+        if not is_tr or not literal_has_chinese(content, quote == "`"):
+            continue
+        key = template_static_text(content) if quote == "`" else content
+        key = " ".join(key.split())
+        if key and key not in keys:
+            missing.append((line, key))
+    return missing
+
+
+def tr_missing():
+    """所有 tr() 的中文 key 都必须有英文条目，避免运行时静默退回中文。"""
+    keys = en_dict_keys()
+    missing = []
+    for path in sorted(SRC.glob("*.js")):
+        if path.name in EXEMPT:
+            continue
+        for line, key in count_tr_missing_text(path.read_text(encoding="utf-8"), keys):
+            missing.append(f"{path.name}:{line} {key}")
+    if LOGIN.exists():
+        text = LOGIN.read_text(encoding="utf-8")
+        for body in re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", text, re.S):
+            for line, key in count_tr_missing_text(body, keys):
+                missing.append(f"login.html:{line} {key}")
+    return missing
 
 
 def scan():
@@ -275,6 +333,9 @@ def scan():
         counts[path.name] = count_file(path)
     if INDEX.exists():
         counts["index.html"] = count_html(INDEX)
+    if LOGIN.exists():
+        counts["login.html"] = count_html(LOGIN)
+        counts["login.html#script"] = count_html_scripts(LOGIN)
     return counts
 
 
@@ -308,6 +369,15 @@ def main():
             print("  " + e, file=sys.stderr)
         print("\n新文案请写成 tr(\"中文\") 或 tr(\"中文 {变量}\", {变量: ...})，"
               "并同步补 00-i18n.js 的英文表。", file=sys.stderr)
+        return 1
+
+    missing = tr_missing()
+    if missing:
+        print("以下 tr() 文案缺少英文条目：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
         return 1
 
     total = sum(counts.values())
