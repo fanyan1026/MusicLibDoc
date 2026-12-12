@@ -57,11 +57,11 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 		dir = inbox
 	}
 	if dir == "" {
-		WriteErr(w, 400, "没有待整理目录：请先在设置里指定，或带上 dir 参数")
+		WriteErrC(w, 400, "cue_inbox_unset", "没有待整理目录：请先在设置里指定，或带上 dir 参数", nil)
 		return
 	}
 	if !store.SafeInside(dir, cueAllowedDirs(cfg)) {
-		WriteErr(w, 403, "目录不在音乐目录或待整理目录内")
+		WriteErrC(w, 403, "cue_dir_outside_library", "目录不在音乐目录或待整理目录内", nil)
 		return
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInside 白名单校验
@@ -259,14 +259,14 @@ func handleCueSplit(w http.ResponseWriter, r *http.Request) {
 		resume = b
 	}
 	if cuePath == "" || audio == "" {
-		WriteErr(w, 400, "缺少 cue 或整轨音频路径")
+		WriteErrC(w, 400, "cue_path_missing", "缺少 cue 或整轨音频路径", nil)
 		return
 	}
 	cfg := store.LoadConfig()
 	dirs := cueAllowedDirs(cfg)
 	for _, p := range []string{cuePath, audio} {
 		if !store.SafeInside(p, dirs) {
-			WriteErr(w, 403, "路径不在音乐目录或待整理目录内")
+			WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
 			return
 		}
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
@@ -283,7 +283,7 @@ func handleCueSplit(w http.ResponseWriter, r *http.Request) {
 	// 多 FILE 的 cue 每个文件本身就是一轨，切了只是白转一道码必须转一遍，
 	// 正确的处理是补标签 + 改名。
 	if sh.OneTrackPerFile() {
-		WriteErr(w, 400, "这条 cue 是多 FILE 写法（一轨一个文件），不需要分割，请用「补标签 + 改名」")
+		WriteErrC(w, 400, "cue_multi_file_no_split", "这条 cue 是多 FILE 写法（一轨一个文件），不需要分割，请用「补标签 + 改名」", nil)
 		return
 	}
 	if out == "" {
@@ -302,7 +302,7 @@ func handleCueSplit(w http.ResponseWriter, r *http.Request) {
 		out = filepath.Join(inbox, name)
 	}
 	if !store.SafeInside(out, dirs) {
-		WriteErr(w, 403, "输出目录不在音乐目录或待整理目录内")
+		WriteErrC(w, 403, "cue_output_outside_library", "输出目录不在音乐目录或待整理目录内", nil)
 		return
 	}
 	// 先抢任务槽位再建目录：抢不到返回 409 时不能在待整理目录里留下空壳。
@@ -326,13 +326,13 @@ func handleCueTag(w http.ResponseWriter, r *http.Request) {
 	}
 	cuePath := strings.TrimSpace(core.Str(body["cue"]))
 	if cuePath == "" {
-		WriteErr(w, 400, "缺少 cue 路径")
+		WriteErrC(w, 400, "cue_path_missing", "缺少 cue 路径", nil)
 		return
 	}
 	cfg := store.LoadConfig()
 	dirs := cueAllowedDirs(cfg)
 	if !store.SafeInside(cuePath, dirs) {
-		WriteErr(w, 403, "路径不在音乐目录或待整理目录内")
+		WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
 		return
 	}
 	if st, err := os.Stat(cuePath); err != nil || st.IsDir() {
@@ -345,7 +345,7 @@ func handleCueTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !sh.OneTrackPerFile() {
-		WriteErr(w, 400, "这条 cue 不是「一轨一个文件」的写法，应当用分割而不是补标签")
+		WriteErrC(w, 400, "cue_not_multi_file", "这条 cue 不是「一轨一个文件」的写法，应当用分割而不是补标签", nil)
 		return
 	}
 	job := jobs.StartCueTag(cuePath)
