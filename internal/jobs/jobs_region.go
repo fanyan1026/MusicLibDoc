@@ -127,7 +127,7 @@ func StartRegionCheck() *Job {
 			if err != nil {
 				failed++
 				if i < 5 {
-					j.Logf("warn", name+"：查询失败 "+err.Error())
+					j.LogP("warn", name+"：查询失败 "+err.Error(), "region_lookup_failed", core.Obj{"artist": name, "detail": err.Error()})
 				}
 				// 网络类失败不写缓存，下次还能重试。
 				continue
@@ -149,14 +149,17 @@ func StartRegionCheck() *Job {
 				At: time.Now().Unix(), Source: "musicbrainz",
 			}
 			delta[key] = cache[key]
-			j.Logf("info", name+" → "+info.Country+" "+info.Area+" "+
-				info.Type+" "+info.Gender)
+			j.LogP("info", name+" → "+info.Country+" "+info.Area+" "+
+				info.Type+" "+info.Gender, "region_matched", core.Obj{
+				"artist": name, "country": info.Country, "area": info.Area,
+				"type": info.Type, "gender": info.Gender,
+			})
 		}
 		cachedTotal := len(cache)
 		if n, err := organize.MergeRegionCache(delta); err != nil {
 			// 结果没落盘却报「完成」会让用户以为已经识别好了；明确置为失败。
 			msg := "地区缓存保存失败：" + err.Error()
-			j.Logf("error", msg)
+			j.LogP("error", msg, "region_cache_save_failed", core.Obj{"detail": err.Error()})
 			j.SetStage("失败", msg)
 			j.SetSummary(core.Obj{
 				"error": msg, "checked": len(keys), "found": found,

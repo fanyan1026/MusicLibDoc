@@ -63,7 +63,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 		abort := func(msg string) {
 			j.SetStage("失败", msg)
 			j.SetSummary(core.Obj{"error": msg, "placed": 0, "failed": 0})
-			j.Logf("error", msg)
+			j.LogP("error", msg, "organize_precheck_failed", core.Obj{"detail": msg})
 			j.SetStatus("error")
 		}
 		if inbox != "" {
@@ -90,12 +90,12 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 		if err != nil {
 			j.SetStage("失败", err.Error())
 			j.SetSummary(core.Obj{"error": err.Error()})
-			j.Logf("error", err.Error())
+			j.LogP("error", err.Error(), "organize_collect_failed", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
 		for _, w := range res.Warnings {
-			j.Logf("warn", w)
+			j.LogP("warn", w, "organize_warning", core.Obj{"detail": w})
 		}
 		if len(res.Items) == 0 {
 			j.SetStage("完成", "待整理目录里没有音频文件")
@@ -113,7 +113,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 		}
 		if ledErr != nil {
 			msg := "入库账本不可用，为避免落位后无法撤销，本次未搬动任何文件：" + ledErr.Error()
-			j.Logf("error", msg)
+			j.LogP("error", msg, "organize_ledger_unavailable", core.Obj{"detail": ledErr.Error()})
 			j.SetStage("失败", msg)
 			j.SetSummary(core.Obj{"error": msg, "placed": 0, "failed": 0})
 			j.SetStatus("error")
@@ -143,7 +143,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 			out := organize.ExecuteItem(it, organize.ExecOptions{DeleteSource: deleteSource, Root: root})
 			sum.Count(out)
 			if out.Note != "" {
-				j.Logf("warn", fmt.Sprintf("%s：%s", organize.BaseName(it.Src), out.Note))
+				j.LogP("warn", fmt.Sprintf("%s：%s", organize.BaseName(it.Src), out.Note), "organize_item_note", core.Obj{"name": organize.BaseName(it.Src), "note": out.Note})
 			}
 			if out.Status == organize.ExecPlaced {
 				if _, err := led.Add(intake.Entry{
@@ -155,7 +155,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 					JobID:    j.ID,
 					Sidecars: out.Sidecars,
 				}); err != nil {
-					j.Logf("warn", "入库记账失败："+err.Error())
+					j.LogP("warn", "入库记账失败："+err.Error(), "organize_intake_log_failed", core.Obj{"name": organize.BaseName(it.Src), "detail": err.Error()})
 				}
 			}
 			if len(details) < 200 {

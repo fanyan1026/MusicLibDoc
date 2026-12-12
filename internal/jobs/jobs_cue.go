@@ -64,7 +64,7 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 
 		sh, err := cue.ParseFile(cuePath)
 		if err != nil {
-			j.Logf("error", "解析 cue 失败："+err.Error())
+			j.LogP("error", "解析 cue 失败："+err.Error(), "cue_parse_failed", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
@@ -103,7 +103,7 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 				j.SetStatus("cancelled")
 				return
 			}
-			j.Logf("error", err.Error())
+			j.LogP("error", err.Error(), "cue_split_error", core.Obj{"n": len(files), "detail": err.Error()})
 			j.SetStageC("失败", "已切出 "+itoa(len(files))+" 个文件后中断："+err.Error(), "cue_split_failed", core.Obj{"n": len(files), "detail": err.Error()})
 			j.SetStatus("error")
 			return
@@ -134,7 +134,7 @@ func StartCueTag(cuePath string) *Job {
 
 		sh, err := cue.ParseFile(cuePath)
 		if err != nil {
-			j.Logf("error", "解析 cue 失败："+err.Error())
+			j.LogP("error", "解析 cue 失败："+err.Error(), "cue_parse_failed", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
@@ -150,7 +150,7 @@ func StartCueTag(cuePath string) *Job {
 		for _, r := range results {
 			if r.Err != "" {
 				failed++
-				j.Logf("warn", "第 "+itoa(r.No)+" 轨："+r.Err)
+				j.LogP("warn", "第 "+itoa(r.No)+" 轨："+r.Err, "cue_tag_track_failed", core.Obj{"track": r.No, "detail": r.Err})
 			}
 			if r.New != r.Old && r.Err == "" {
 				renamed++
@@ -168,7 +168,7 @@ func StartCueTag(cuePath string) *Job {
 				j.SetStatus("cancelled")
 				return
 			}
-			j.Logf("error", err.Error())
+			j.LogP("error", err.Error(), "cue_tag_error", core.Obj{"n": len(results), "detail": err.Error()})
 			j.SetStageC("失败", "已处理 "+itoa(len(results))+" 轨后中断："+err.Error(), "cue_tag_failed", core.Obj{"n": len(results), "detail": err.Error()})
 			j.SetStatus("error")
 			return

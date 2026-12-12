@@ -53,7 +53,7 @@ func StartWatchScan(dirs []string) *Job {
 			return
 		}
 		j.SetStageC("检测", fmt.Sprintf("增量扫描 %d 个变化目录", len(roots)), "watch_scan_start", core.Obj{"n": len(roots)})
-		j.Logf("info", "实时监控触发："+strings.Join(shortPaths(roots, 3), "；"))
+		j.LogP("info", "实时监控触发："+strings.Join(shortPaths(roots, 3), "；"), "watch_trigger", core.Obj{"roots": strings.Join(shortPaths(roots, 3), "；")})
 
 		res := scan.ScanLibraryInDeferred(cfg, snap, false, roots, func(i, total int, msg string) {
 			if total > 0 {
@@ -70,7 +70,7 @@ func StartWatchScan(dirs []string) *Job {
 		// 单个目录暂时不可访问（挂载抖动）不是致命错误：只记录并跳过该目录，
 		// 不整库替换，也不删除它的曲目（用户可点「立即检查」人工兜底）。
 		if len(res.BadRoots) > 0 {
-			j.Logf("warn", "部分目录不可访问，已跳过："+strings.Join(res.BadRoots, "；"))
+			j.LogP("warn", "部分目录不可访问，已跳过："+strings.Join(res.BadRoots, "；"), "watch_bad_roots", core.Obj{"roots": strings.Join(res.BadRoots, "；")})
 		}
 		// 不可访问的目录不能参与删除判定：挂载抖动时该目录下所有曲目都会因为
 		// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
@@ -112,7 +112,8 @@ func StartWatchScan(dirs []string) *Job {
 		protectDirs = append(protectDirs, scan.AliasRoots(cfg, emptyRoots)...)
 		protectDirs = append(protectDirs, scan.AliasRoots(cfg, res.BadRoots)...)
 		if len(emptyRoots) > 0 {
-			j.Logf("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(emptyRoots, "；"))
+			j.LogP("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(emptyRoots, "；"),
+				"watch_empty_roots", core.Obj{"roots": strings.Join(emptyRoots, "；")})
 		}
 
 		// 生成变化记录：保留自动刮削基线与人工字段，和完整扫描口径一致。
@@ -159,7 +160,7 @@ func StartWatchScan(dirs []string) *Job {
 			ApplyWatchScanTracks(store.DbTracks(db), prevTracks, tmap, removeIDs)
 			db["orphans"] = orphans
 		}); err != nil {
-			j.Logf("error", "增量写入曲库失败："+err.Error())
+			j.LogP("error", "增量写入曲库失败："+err.Error(), "watch_save_failed", core.Obj{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
@@ -172,7 +173,7 @@ func StartWatchScan(dirs []string) *Job {
 		warning := ""
 		if len(res.Tracks) == 0 && len(emptyRoots) > 0 && len(emptyRoots) == len(coveredTopRoots) {
 			warning = "本次增量扫描没有发现音频文件：可疑空根下的旧记录已保留，曲库未清空"
-			j.Logf("warn", warning+"。若确实已清空这些音乐根，请手动删除对应曲目。")
+			j.LogP("warn", warning+"。若确实已清空这些音乐根，请手动删除对应曲目。", "watch_empty_library", core.Obj{})
 		}
 
 		// 入库记账：扫描是「文件已经出现在库里」的唯一事实来源。
@@ -185,10 +186,10 @@ func StartWatchScan(dirs []string) *Job {
 		// 增量扫描的跳过目录以前完全不可见：只参与删除保护，不进日志和 summary。
 		// 这里与手动扫描一致地给出数量与前 200 条，完整清单走 /api/scan/skipped。
 		if len(res.SkippedDirs) > 0 {
-			j.Logf("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(res.SkippedDirs)))
+			j.LogP("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(res.SkippedDirs)), "watch_skipped_dirs", core.Obj{"n": len(res.SkippedDirs)})
 		}
 		if len(res.AliasCarried) > 0 {
-			j.Logf("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(res.AliasCarried)))
+			j.LogP("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(res.AliasCarried)), "watch_alias_carried", core.Obj{"n": len(res.AliasCarried)})
 		}
 		SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
 		j.SetSummary(core.Obj{
