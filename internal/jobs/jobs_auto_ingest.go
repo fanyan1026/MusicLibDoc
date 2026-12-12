@@ -173,13 +173,14 @@ func runAutoIngestOnce() {
 		case organize.ExecPlaced:
 			placed++
 			if _, err := led.Add(intake.Entry{
-				Source:   intake.SourceAuto,
-				Src:      it.Src,
-				Dst:      it.Dst,
-				Size:     st.Size(),
-				Status:   intake.StatusPlaced,
-				Sidecars: out.Sidecars,
-				Note:     "自动入库",
+				Source:    intake.SourceAuto,
+				Src:       it.Src,
+				Dst:       it.Dst,
+				Size:      st.Size(),
+				Status:    intake.StatusPlaced,
+				Sidecars:  out.Sidecars,
+				Note:      "自动入库",
+				NoteParts: []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
 			}); err != nil {
 				store.Logf("WARN", "自动入库：记账失败（文件已落位）："+err.Error())
 			}

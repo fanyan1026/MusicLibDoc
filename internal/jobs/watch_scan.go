@@ -268,7 +268,8 @@ func advancePlacedIntake(led *intake.Ledger, tmap map[string]core.Obj) {
 	}
 	// 条件批量写：只把仍为 placed 的记录推到 scanned。快照之后被撤销/忽略的
 	// 记录不能捡回来；命中多条也只落盘一次，不再逐条重写整份账本。
-	if _, serr := led.UpdateCheckedMany(ids, intake.StatusPlaced, intake.StatusScanned, "已入库"); serr != nil {
+	if _, serr := led.UpdateCheckedManyParts(ids, intake.StatusPlaced, intake.StatusScanned, "已入库",
+		[]intake.NotePart{{Text: "已入库", Code: "intake_note_checked"}}); serr != nil {
 		Logf("WARN", "扫描推进入库账本失败："+serr.Error())
 	}
 }

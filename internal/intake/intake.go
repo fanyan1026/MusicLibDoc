@@ -70,6 +70,13 @@ const ConfirmedRetentionDays = 30
 // 后续自动改名会把整理算出的路径冲掉。这里留出余量给历史记录。
 const maxEntries = 1200
 
+// NotePart 是账本备注的结构化片段；Text 始终保留中文兜底。
+type NotePart struct {
+	Text   string   `json:"text"`
+	Code   string   `json:"code,omitempty"`
+	Params core.Obj `json:"params,omitempty"`
+}
+
 // Entry 是一条入库记录。
 type Entry struct {
 	ID     string `json:"id"`
@@ -80,6 +87,8 @@ type Entry struct {
 	Size   int64  `json:"size"`
 	Status string `json:"status"`
 	Note   string `json:"note"`
+	// NoteParts 给前端逐段本地化；旧账本没有这个字段时退回 Note 中文原文。
+	NoteParts []NotePart `json:"note_parts,omitempty"`
 	// JobID 关联的整理任务，撤销和执行排查时用。
 	JobID string `json:"job_id,omitempty"`
 	// Sidecars 是这次跟着一起落位的随行文件目标路径（歌词、封面）。
@@ -218,6 +227,11 @@ func (l *Ledger) Update(id, status, note string) bool {
 // 文件已经搬动之后再写账本，落盘失败意味着重启后状态会「复活」，
 // 这种错误不能吞掉。
 func (l *Ledger) UpdateChecked(id, status, note string) (bool, error) {
+	return l.UpdateCheckedParts(id, status, note, nil)
+}
+
+// UpdateCheckedParts 同 UpdateChecked，但备注同时写入结构化片段。
+func (l *Ledger) UpdateCheckedParts(id, status, note string, parts []NotePart) (bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for i := range l.entries {
@@ -227,8 +241,9 @@ func (l *Ledger) UpdateChecked(id, status, note string) (bool, error) {
 		if status != "" {
 			l.entries[i].Status = status
 		}
-		if note != "" {
+		if note != "" || len(parts) > 0 {
 			l.entries[i].Note = note
+			l.entries[i].NoteParts = parts
 		}
 		return true, l.saveLocked()
 	}
@@ -239,6 +254,11 @@ func (l *Ledger) UpdateChecked(id, status, note string) (bool, error) {
 // 只改「当前状态仍等于 from」的记录：调用方通常是先取快照、再读曲库、最后写回，
 // 这个窗口里用户可能已经撤销/忽略，不能凭旧快照把记录改回已入库。
 func (l *Ledger) UpdateCheckedMany(ids []string, from, to, note string) (int, error) {
+	return l.UpdateCheckedManyParts(ids, from, to, note, nil)
+}
+
+// UpdateCheckedManyParts 同 UpdateCheckedMany，但备注同时写入结构化片段。
+func (l *Ledger) UpdateCheckedManyParts(ids []string, from, to, note string, parts []NotePart) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -262,8 +282,9 @@ func (l *Ledger) UpdateCheckedMany(ids []string, from, to, note string) (int, er
 		if to != "" {
 			e.Status = to
 		}
-		if note != "" {
+		if note != "" || len(parts) > 0 {
 			e.Note = note
+			e.NoteParts = parts
 		}
 		changed++
 	}
@@ -303,6 +324,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 		}
 		e.Dst = newPath
 		e.Note = "路径已更新：" + filepath.Base(newPath)
+		e.NoteParts = []NotePart{{Text: e.Note, Code: "intake_note_relocated", Params: core.Obj{"name": filepath.Base(newPath)}}}
 		return true, l.saveLocked()
 	}
 	return false, nil
@@ -312,6 +334,11 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 // 只改 dst/随行文件/备注，源路径（撤销时要退回的位置）必须原样保留，
 // 否则撤销会把歌搬到一个用户没预期的目录。
 func (l *Ledger) Repathed(id, dst string, sidecars []string, note string) (bool, error) {
+	return l.RepathedParts(id, dst, sidecars, note, nil)
+}
+
+// RepathedParts 同 Repathed，但备注同时写入结构化片段。
+func (l *Ledger) RepathedParts(id, dst string, sidecars []string, note string, parts []NotePart) (bool, error) {
 	dst = strings.TrimSpace(dst)
 	if id == "" || dst == "" {
 		return false, nil
@@ -328,8 +355,9 @@ func (l *Ledger) Repathed(id, dst string, sidecars []string, note string) (bool,
 		}
 		e.Dst = dst
 		e.Sidecars = sidecars
-		if note != "" {
+		if note != "" || len(parts) > 0 {
 			e.Note = note
+			e.NoteParts = parts
 		}
 		return true, l.saveLocked()
 	}

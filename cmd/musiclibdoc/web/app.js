@@ -6633,7 +6633,8 @@ function renderIntakeDetail() {
   const side = (it.sidecars || []).length
     ? `<div class="hint" style="font-size:12px;margin-top:2px">${tr("随行文件：{files}（改路径时会一起走）", { files: (it.sidecars || []).map(esc).join(" · ") })}</div>`
     : "";
-  const note = it.note ? `<div class="hint" style="font-size:12px;margin-top:2px">${esc(it.note)}</div>` : "";
+  const noteText = trOrganizeNote(it);
+  const note = noteText ? `<div class="hint" style="font-size:12px;margin-top:2px">${esc(noteText)}</div>` : "";
   const siblings = intakeAlbumItems(it);
   const albumTotal = Number(it.album_count || siblings.length);
   const albumTools = albumTotal > 1

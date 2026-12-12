@@ -525,6 +525,7 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 			newEntry, aerr := led.Add(intake.Entry{
 				Source: intake.SourceInbox, Src: src, Dst: dst, Size: fi.Size(),
 				Status: intake.StatusPlaced, Note: "手动入库",
+				NoteParts: []intake.NotePart{{Text: "手动入库", Code: "intake_note_manual"}},
 				// 手动/整张入库也必须有任务号：否则不进「最近入库」待确认队列，
 				// 用户点完整张入库就找不到撤销入口。
 				JobID:    "manual",
@@ -539,8 +540,9 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 				// 否则点撤销会把现在占位的这一首搬到旧歌的待整理目录。
 				if old, ok := led.FindByDst(dst); ok && old.ID != newEntry.ID &&
 					(old.Status == intake.StatusPlaced || old.Status == intake.StatusScanned) {
-					if _, uerr := led.UpdateChecked(old.ID, intake.StatusReverted,
-						"目标路径被手动入库覆盖，原记录作废（避免撤销搬错文件）"); uerr != nil {
+					msg := "目标路径被手动入库覆盖，原记录作废（避免撤销搬错文件）"
+					if _, uerr := led.UpdateCheckedParts(old.ID, intake.StatusReverted, msg,
+						[]intake.NotePart{{Text: msg, Code: "intake_note_void_overwritten"}}); uerr != nil {
 						ledgerNote = "旧记录作废失败：" + uerr.Error()
 						ledgerCode = "intake_ledger_void_failed"
 						ledgerParams = core.Obj{"detail": uerr.Error()}
@@ -680,7 +682,8 @@ func IntakeMaintenance() {
 		}
 	}
 	if len(ids) > 0 {
-		if _, serr := led.UpdateCheckedMany(ids, intake.StatusPlaced, intake.StatusScanned, "已入库"); serr != nil {
+		if _, serr := led.UpdateCheckedManyParts(ids, intake.StatusPlaced, intake.StatusScanned, "已入库",
+			[]intake.NotePart{{Text: "已入库", Code: "intake_note_checked"}}); serr != nil {
 			store.Logf("WARN", "入库账本批量推进状态失败："+serr.Error())
 		}
 	}
@@ -764,6 +767,17 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 			"src": viewerPath(r, e.Src), "dst": viewerPath(r, e.Dst), "size": e.Size,
 			"status": e.Status, "note": e.Note, "review": e.Review,
 			"job_id": e.JobID,
+		}
+		if len(e.NoteParts) > 0 {
+			parts := make([]interface{}, 0, len(e.NoteParts))
+			for _, p := range e.NoteParts {
+				part := core.Obj{"note_code": p.Code, "text": p.Text}
+				if len(p.Params) > 0 {
+					part["note_params"] = p.Params
+				}
+				parts = append(parts, part)
+			}
+			o["note_parts"] = parts
 		}
 		albumKey := intakeAlbumKey(e.Dst)
 		o["album_key"] = albumKey
@@ -872,18 +886,27 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	// 如实报给用户看，不悄悄删掉别人的文件。
 	moved, kept, shared := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src))
 	note := "已撤销，文件退回 " + filepath.Base(e.Src)
+	parts := []intake.NotePart{{
+		Text: note, Code: "intake_undo_returned", Params: core.Obj{"name": filepath.Base(e.Src)},
+	}}
 	if len(moved) > 0 {
-		note += "；随行文件退回 " + strconv.Itoa(len(moved)) + " 个"
+		t := "随行文件退回 " + strconv.Itoa(len(moved)) + " 个"
+		note += "；" + t
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_moved", Params: core.Obj{"n": len(moved)}})
 	}
 	if len(kept) > 0 {
-		note += "；未能退回 " + strconv.Itoa(len(kept)) + " 个（目标已有同名文件）"
+		t := "未能退回 " + strconv.Itoa(len(kept)) + " 个（目标已有同名文件）"
+		note += "；" + t
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_kept", Params: core.Obj{"n": len(kept)}})
 	}
 	if len(shared) > 0 {
-		note += "；专辑共用封面保留在库里 " + strconv.Itoa(len(shared)) + " 个"
+		t := "专辑共用封面保留在库里 " + strconv.Itoa(len(shared)) + " 个"
+		note += "；" + t
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_cover_shared", Params: core.Obj{"n": len(shared)}})
 	}
 	// 随行文件退完之后再清空目录：先清会把仍装着侧车的目录留下来。
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
-	if _, serr := led.UpdateChecked(e.ID, intake.StatusReverted, note); serr != nil {
+	if _, serr := led.UpdateCheckedParts(e.ID, intake.StatusReverted, note, parts); serr != nil {
 		// 文件已经退回原处，但账本没写进去：重启后这条记录会「复活」成已入库。
 		// 不能报成功让用户以为一切都对上了。
 		WriteErrC(w, 500, "intake_undo_ledger_failed", "文件已退回原目录，但入库账本保存失败："+serr.Error()+"；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json", causeDetail(serr))
@@ -937,7 +960,9 @@ func handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "intake_record_handled", "这条记录已经处理过，无需忽略", nil)
 		return
 	}
-	if _, serr := led.UpdateChecked(id, intake.StatusIgnored, "用户手动忽略：不再跟踪这条记录"); serr != nil {
+	msg := "用户手动忽略：不再跟踪这条记录"
+	if _, serr := led.UpdateCheckedParts(id, intake.StatusIgnored, msg,
+		[]intake.NotePart{{Text: msg, Code: "intake_note_ignored"}}); serr != nil {
 		WriteErrC(w, 500, "intake_ledger_update_failed", "修改账本失败："+serr.Error(), causeDetail(serr))
 		return
 	}
@@ -1088,14 +1113,24 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	sidecars := repathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
 	// 保留原来的备注（可能是「落位时缺标签」之类的原因），再接上这次改路径。
-	note := "路径已改：" + filepath.Base(dst)
-	if e.Note != "" {
-		note = e.Note + "；" + note
+	moveNote := "路径已改：" + filepath.Base(dst)
+	note := moveNote
+	parts := append([]intake.NotePart{}, e.NoteParts...)
+	if len(parts) == 0 && e.Note != "" {
+		// 旧账本只有中文原文，保留为无 code 片段，前端按原文显示。
+		parts = append(parts, intake.NotePart{Text: e.Note})
 	}
+	if e.Note != "" {
+		note = e.Note + "；" + moveNote
+	}
+	parts = append(parts, intake.NotePart{Text: moveNote, Code: "intake_note_repathed", Params: core.Obj{"name": filepath.Base(dst)}})
 	if out.Note != "" {
 		note += "；" + out.Note
 	}
-	hit, serr := led.Repathed(id, dst, sidecars, note)
+	for _, p := range out.Notes {
+		parts = append(parts, intake.NotePart{Text: p.Text, Code: p.Code, Params: p.Params})
+	}
+	hit, serr := led.RepathedParts(id, dst, sidecars, note, parts)
 	if serr != nil {
 		// 文件已经在新位置了，账本没跟上：撤销会去找旧路径。必须报错，不能装作成功。
 		WriteErrC(w, 500, "intake_move_ledger_failed", "文件已移动，但入库账本保存失败："+serr.Error()+"；请刷新列表后核对", causeDetail(serr))
