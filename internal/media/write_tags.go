@@ -26,13 +26,24 @@ func WriteAudioTags(path string, updates map[string]string, lyrics *string, clea
 
 func WriteAudioTagsWithCover(path string, updates map[string]string, cover []byte, lyrics *string, clearLyricLike bool) error {
 	err := writeAudioTagsWithCover(path, updates, cover, lyrics, clearLyricLike)
-	if err == nil || tagio.KindOf(err) != "" {
+	return wrapWriteError(err, strings.ToLower(filepath.Ext(path)))
+}
+
+// wrapWriteError 把写入管线里的普通错误统一归为 write_failed；预检阶段
+// 已经带明确语义的错误（格式/字段不支持、值非法）原样透传。回读失败虽然
+// 来自 ReadAudio，但它发生在写入提交前，对外仍应算写失败，不能报成 read_failed。
+func wrapWriteError(err error, format string) error {
+	if err == nil {
+		return nil
+	}
+	switch tagio.KindOf(err) {
+	case tagio.KindUnsupportedFormat, tagio.KindUnsupportedField, tagio.KindInvalidValue:
 		return err
 	}
 	return &tagio.Error{
 		Kind:    tagio.KindWriteFailed,
 		Op:      "write",
-		Format:  strings.ToLower(filepath.Ext(path)),
+		Format:  format,
 		Message: err.Error(),
 		Cause:   err,
 	}

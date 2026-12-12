@@ -1862,5 +1862,10 @@ func ReadAudio(path string) (info *AudioInfo, err error) {
 	case ".wma", ".asf":
 		return ReadWMA(path)
 	}
-	return nil, errors.New("暂不支持该音频格式")
+	return nil, &tagio.Error{
+		Kind:    tagio.KindUnsupportedFormat,
+		Op:      "read",
+		Format:  ext,
+		Message: "暂不支持该音频格式",
+	}
 }

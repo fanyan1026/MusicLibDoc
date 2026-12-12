@@ -14,18 +14,29 @@ import (
 func TestReadFormatMatrixHasTypedDispatch(t *testing.T) {
 	for ext := range tagio.ScanExtensions() {
 		t.Run(ext, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "empty"+ext)
-			if err := os.WriteFile(path, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			_, err := ReadAudio(path)
-			if err == nil {
-				t.Skip("空文件意外解析成功")
-			}
-			if kind := tagio.KindOf(err); kind != tagio.KindReadFailed && kind != tagio.KindUnsupportedFormat {
-				t.Fatalf("读取失败未分类：%v（kind=%q）", err, kind)
-			}
+			assertReadEmptyFileTyped(t, ext)
 		})
+	}
+	// 不参与扫描、但允许读取的容器也要有读取分发。
+	for _, ext := range []string{".m4b", ".mp4"} {
+		t.Run(ext, func(t *testing.T) {
+			assertReadEmptyFileTyped(t, ext)
+		})
+	}
+}
+
+func assertReadEmptyFileTyped(t *testing.T, ext string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "empty"+ext)
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ReadAudio(path)
+	if err == nil {
+		t.Skip("空文件意外解析成功")
+	}
+	if kind := tagio.KindOf(err); kind != tagio.KindReadFailed && kind != tagio.KindUnsupportedFormat {
+		t.Fatalf("读取失败未分类：%v（kind=%q）", err, kind)
 	}
 }
 

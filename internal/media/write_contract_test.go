@@ -2,12 +2,35 @@ package media
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
+
+func TestWrapWriteErrorKeepsPrecheckKindsAndReclassifiesReadback(t *testing.T) {
+	// 预检阶段的明确语义必须原样保留，调用方才能据此决定 UI 提示。
+	fieldErr := &tagio.Error{Kind: tagio.KindUnsupportedField, Op: "write", Format: ".dff", Field: "album"}
+	if got := wrapWriteError(fieldErr, ".dff"); got != fieldErr {
+		t.Fatalf("预检字段错误应原样透传：%v", got)
+	}
+	// 提交前回读失败来自 ReadAudio，但对写入调用方仍是 write_failed。
+	readback := &tagio.Error{Kind: tagio.KindReadFailed, Op: "read", Format: ".mp3", Message: "回读失败"}
+	wrapped := wrapWriteError(readback, ".mp3")
+	e := tagio.AsError(wrapped)
+	if e == nil || e.Kind != tagio.KindWriteFailed || e.Format != ".mp3" {
+		t.Fatalf("回读失败应归为 write_failed：%+v", e)
+	}
+	if !errors.Is(wrapped, readback) {
+		t.Fatal("重新分类后应保留原始错误链")
+	}
+	plain := errors.New("permission denied")
+	if e := tagio.AsError(wrapWriteError(plain, ".flac")); e == nil || e.Kind != tagio.KindWriteFailed {
+		t.Fatalf("普通写入错误应归为 write_failed：%+v", e)
+	}
+}
 
 func TestWriteContractUnsupportedDFFFieldIsTypedAndAtomic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "song.dff")
