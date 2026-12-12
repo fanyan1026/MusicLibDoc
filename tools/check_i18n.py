@@ -227,9 +227,72 @@ def template_static_text(content):
     return "".join(out)
 
 
+_JS_SIMPLE_ESCAPES = {
+    "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
+    "v": "\v", "0": "\0", "\\": "\\", "'": "'", '"': '"', "`": "`",
+}
+
+
+def decode_js_escapes(text):
+    """把 JS 字符串里的转义还原成运行时文本。
+
+    门禁必须和浏览器看到的值一致：`"\\u65b0\\u589e"` 运行时会显示「新增」，
+    如果按原始反斜杠计数就会漏掉。顺带处理 \\xXX、\\u{...} 和常见单字符转义。
+    """
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c != "\\" or i + 1 >= n:
+            out.append(c)
+            i += 1
+            continue
+        nxt = text[i + 1]
+        if nxt == "u":
+            if i + 2 < n and text[i + 2] == "{":
+                end = text.find("}", i + 3)
+                if end != -1:
+                    try:
+                        cp = int(text[i + 3:end], 16)
+                        if 0 <= cp <= 0x10FFFF:
+                            out.append(chr(cp))
+                            i = end + 1
+                            continue
+                    except ValueError:
+                        pass
+            hex4 = text[i + 2:i + 6]
+            if len(hex4) == 4 and all(ch in "0123456789abcdefABCDEF" for ch in hex4):
+                out.append(chr(int(hex4, 16)))
+                i += 6
+                continue
+        elif nxt == "x":
+            hex2 = text[i + 2:i + 4]
+            if len(hex2) == 2 and all(ch in "0123456789abcdefABCDEF" for ch in hex2):
+                out.append(chr(int(hex2, 16)))
+                i += 4
+                continue
+        elif nxt in _JS_SIMPLE_ESCAPES:
+            out.append(_JS_SIMPLE_ESCAPES[nxt])
+            i += 2
+            continue
+        elif nxt == "\n":
+            i += 2
+            continue
+        elif nxt == "\r":
+            i += 2
+            if i < n and text[i] == "\n":
+                i += 1
+            continue
+        # 非转义字符：JS 会丢掉反斜杠，只保留字符本身。
+        out.append(nxt)
+        i += 2
+    return "".join(out)
+
+
 def literal_has_chinese(content, is_template=False):
     text = template_static_text(content) if is_template else content
-    return bool(re.search(r"[\u4e00-\u9fff]", text))
+    return bool(re.search(r"[\u4e00-\u9fff]", decode_js_escapes(text)))
 
 
 def count_file(path):
@@ -242,7 +305,8 @@ def bare_js_texts(text):
     for _, content, is_tr, quote in iter_js_strings(text):
         if is_tr or not literal_has_chinese(content, quote == "`"):
             continue
-        items.append(template_static_text(content) if quote == "`" else content)
+        raw = template_static_text(content) if quote == "`" else content
+        items.append(decode_js_escapes(raw))
     return sorted(set(items))
 
 
@@ -284,7 +348,7 @@ class _HTMLText(HTMLParser):
 def en_dict_keys():
     """00-i18n.js 的 en 表 key 集合，用来判断 HTML 文案是否有英文。"""
     src = (SRC / "00-i18n.js").read_text(encoding="utf-8")
-    return set(re.findall(r'\n    "((?:[^"\\]|\\.)*)"\s*:', src))
+    return {decode_js_escapes(k) for k in re.findall(r'\n    "((?:[^"\\]|\\.)*)"\s*:', src)}
 
 
 def html_missing_items(path):
@@ -320,6 +384,9 @@ def count_tr_missing_text(text, keys):
         if not is_tr or not literal_has_chinese(content, quote == "`"):
             continue
         key = template_static_text(content) if quote == "`" else content
+        # 运行时 tr() 拿到的是解码后的文本；必须同样解码，否则 \u65b0 这类
+        # 写法会被误判成已查表或漏查。
+        key = decode_js_escapes(key)
         # 不做空白压缩：运行时 tr() 按原始整串精确查表，门禁压缩后会把
         # 多行/带空格的 key 误判为已翻译，实际运行时仍回退中文。
         if key and key not in keys:

@@ -8,7 +8,10 @@
 - 可执行文件/系统绝对路径只允许出现在 avio 的发现候选，或 trimapi 的固定
   socket 路径；
 - 监听端口只允许出现在 httpapi 的 DefaultListenPort 定义；`port`/`ListenPort`
-  语境和 URL 里的裸端口都会检查，标准协议端口（80/443/465 等）豁免；
+  语境、URL 里的 `:port` 以及 `Addr: ":8899"` 这类裸冒号端口都会检查，
+  标准协议端口（80/443/465 等）豁免；
+- Windows 路径同时覆盖普通字符串 `"C:\\\\tools"` 和反引号 raw string
+  `` `C:\\tools` ``；
 - 生产代码不再直接 os.Getenv("...")，统一走 internal/envkeys。
 
 测试文件不扫：测试里的样例路径和临时端口本来就是可读性优先。
@@ -28,11 +31,14 @@ ROOT = Path(__file__).resolve().parent.parent
 SCAN_DIRS = [ROOT / "internal", ROOT / "cmd"]
 
 URL_RE = re.compile(r'(?i)(?:"|`)(https?://[^"`\s]*)(?:"|`)')
-PATH_RE = re.compile(r'(?:"|`)((?:/vol[0-9]+|/usr/|/var/|/home/|/opt/|/mnt/|[A-Za-z]:\\\\)[^"`]*)')
+PATH_RE = re.compile(r'(?:"|`)((?:/vol[0-9]+|/usr/|/var/|/home/|/opt/|/mnt/|[A-Za-z]:\\)[^"`]*)')
 # 端口识别不靠“所有 4/5 位数字”，而是看它是否紧跟在 port/listen/addr/host
-# 语境里，或写成 URL 的 :port；避免把年份、超时、字节数误报成端口。
+# 语境里，或写成 URL/裸冒号端口的 :port；避免把年份、超时、字节数误报成端口。
 PORT_CONTEXT_RE = re.compile(r'(?i)(?:^|[^A-Za-z0-9])(?:[A-Za-z]*Port|port|listen|addr|host)\s*(?::=|:|=|is)?\s*(\d{2,5})\b')
 PORT_URL_RE = re.compile(r'(?i)(?:https?://[^"`\s]+|[\w.-]+):(\d{3,5})(?:["`/\s]|$)')
+# Go 最常见的监听写法是 Addr: ":8899"；冒号前没有主机段、关键字后也没有
+# 直接跟数字，必须按「引号 + :port + 引号/结尾」单独识别。
+PORT_BARE_RE = re.compile(r'(?i)(?:"|`|\'):(\d{3,5})(?:["`\'/\s]|$)')
 GETENV_RE = re.compile(r'(?:os\.Getenv|os\.LookupEnv)\s*\(\s*"')
 # 协议标准端口（HTTP/HTTPS/SMTP/IMAP/POP3）不是业务监听端口，不要求收口。
 ALLOW_PORT_VALUES = {"0", "1", "25", "80", "110", "143", "443", "465", "587", "993", "995", "65535"}
@@ -96,6 +102,7 @@ def scan_file(path):
 
         ports = {m.group(1) for m in PORT_CONTEXT_RE.finditer(raw)}
         ports |= {m.group(1) for m in PORT_URL_RE.finditer(raw)}
+        ports |= {m.group(1) for m in PORT_BARE_RE.finditer(raw)}
         for port in sorted(ports):
             if not allowed_port(rel, port):
                 errors.append(f"{rel}:{line_no} 出现裸端口：{port}")
