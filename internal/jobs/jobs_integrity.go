@@ -222,6 +222,9 @@ type expectedDuration struct {
 	Known   bool
 	Bad     bool
 	Reason  string
+	// Code/Params 是 Reason 的结构化版本，供接口按 code 本地化。
+	Code   string
+	Params core.Obj
 
 	// FLAC 专用：STREAMINFO 里声明的原始 PCM MD5，以及解码输出 PCM 需要的参数。
 	StreamMD5 string
@@ -235,14 +238,14 @@ type expectedDuration struct {
 func declaredDuration(path string) expectedDuration {
 	info, err := media.ReadAudio(path)
 	if err != nil {
-		return expectedDuration{Bad: true, Reason: "读取文件头失败：" + err.Error()}
+		return expectedDuration{Bad: true, Reason: "读取文件头失败：" + err.Error(), Code: "integrity_read_header_failed", Params: core.Obj{"detail": err.Error()}}
 	}
 	ext := strings.ToLower(filepath.Ext(path))
 
 	switch ext {
 	case ".ogg", ".oga", ".opus":
 		if !oggHasEOS(path) {
-			return expectedDuration{Bad: true, Reason: "OGG 缺少结束页（EOS），文件没写完"}
+			return expectedDuration{Bad: true, Reason: "OGG 缺少结束页（EOS），文件没写完", Code: "integrity_ogg_no_eos"}
 		}
 	case ".mp3":
 		// Xing/Info 头声明的是精确帧数，优先级高于 TLEN：TLEN 只是标签里
@@ -254,12 +257,12 @@ func declaredDuration(path string) expectedDuration {
 			return expectedDuration{Seconds: d, Known: true}
 		}
 		if !info.DurationDeclared {
-			return expectedDuration{Reason: "MP3 没有 Xing/Info 帧数，也没有 TLEN 时长"}
+			return expectedDuration{Reason: "MP3 没有 Xing/Info 帧数，也没有 TLEN 时长", Code: "integrity_mp3_no_header"}
 		}
 	}
 
 	if info.Duration <= 0 {
-		return expectedDuration{Reason: "文件头没有声明可用的时长/总样本数"}
+		return expectedDuration{Reason: "文件头没有声明可用的时长/总样本数", Code: "integrity_no_declared_duration"}
 	}
 	return expectedDuration{
 		Seconds:   info.Duration,
@@ -309,15 +312,45 @@ func VerifyIntegrityForIngest(org core.Obj, file string) (bool, string) {
 // 按用户意愿落位，同时在界面上说明「这次没做完整性校验」。一旦 ffmpeg
 // 可用，仍然和自动入库使用同一套严格判定。
 func CheckIntegrityForIngest(org core.Obj, file string) (bool, string, string) {
+	ok, issue, warning := CheckIntegrityForIngestDetail(org, file)
+	if !ok {
+		return false, issue.Text, warning
+	}
+	return true, "", warning
+}
+
+// IngestIntegrityIssue 是入库完整性判定的结构化结果：API 是接口层错误码，
+// Code/Params 描述具体原因，Text 是给旧调用方和日志用的中文兜底。
+type IngestIntegrityIssue struct {
+	API    string
+	Code   string
+	Params core.Obj
+	Text   string
+}
+
+// Payload 生成 WriteErrC 的 params：detail 原文 + detail_code + 具体参数。
+func (i IngestIntegrityIssue) Payload() core.Obj {
+	p := core.Obj{"detail": i.Text}
+	for k, v := range i.Params {
+		p[k] = v
+	}
+	if i.Code != "" {
+		p["detail_code"] = i.Code
+	}
+	return p
+}
+
+// CheckIntegrityForIngestDetail 与 CheckIntegrityForIngest 判定一致，额外返回
+// 结构化原因；手动/整张入库用它给前端稳定 code。
+func CheckIntegrityForIngestDetail(org core.Obj, file string) (bool, IngestIntegrityIssue, string) {
 	if !integrityEnabled(org) {
-		return true, "", ""
+		return true, IngestIntegrityIssue{}, ""
 	}
 	ffmpegPath, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
 	if err != nil {
-		return true, "", "完整性校验开启，但找不到 ffmpeg，本次无法判定文件是否完整，已按你的确认继续入库：" + err.Error()
+		return true, IngestIntegrityIssue{}, "完整性校验开启，但找不到 ffmpeg，本次无法判定文件是否完整，已按你的确认继续入库：" + err.Error()
 	}
-	ok, reason := evaluateForIngest(ffmpegPath, file)
-	return ok, reason, ""
+	return evaluateForIngestDetail(ffmpegPath, file)
 }
 
 func integrityEnabled(org core.Obj) bool {
@@ -329,14 +362,26 @@ func integrityEnabled(org core.Obj) bool {
 }
 
 func evaluateForIngest(ffmpegPath, file string) (bool, string) {
-	status, reason := evaluateIntegrity(ffmpegPath, file)
+	ok, issue, _ := evaluateForIngestDetail(ffmpegPath, file)
+	if !ok {
+		return false, issue.Text
+	}
+	return true, ""
+}
+
+func evaluateForIngestDetail(ffmpegPath, file string) (bool, IngestIntegrityIssue, string) {
+	status, issue := evaluateIntegrityDetail(ffmpegPath, file)
 	switch status {
 	case integrityOK:
-		return true, ""
+		return true, IngestIntegrityIssue{}, ""
 	case integrityBad:
-		return false, "文件未通过完整性校验，已原地保留：" + reason
+		issue.API = "integrity_verify_failed"
+		issue.Text = "文件未通过完整性校验，已原地保留：" + issue.Text
+		return false, issue, ""
 	default:
-		return false, "无法判定文件是否完整，已原地保留：" + reason
+		issue.API = "integrity_unknown"
+		issue.Text = "无法判定文件是否完整，已原地保留：" + issue.Text
+		return false, issue, ""
 	}
 }
 
@@ -374,9 +419,25 @@ func integrityTolerance(expected float64) float64 {
 // evaluateIntegrity 返回最终判定。只有「头声明值存在且实际解码结果对得上」
 // 才返回 OK；残缺返回 Bad；头里没有可对照的声明值返回 Unknown。
 func evaluateIntegrity(ffmpegPath, file string) (integrityStatus, string) {
+	status, issue := evaluateIntegrityDetail(ffmpegPath, file)
+	return status, issue.Text
+}
+
+// issueFromExpected 把文件头阶段的说明原样转成结构化原因。
+func issueFromExpected(exp expectedDuration) IngestIntegrityIssue {
+	code := exp.Code
+	if code == "" {
+		code = "integrity_no_declared_duration"
+	}
+	return IngestIntegrityIssue{Code: code, Params: exp.Params, Text: exp.Reason}
+}
+
+// evaluateIntegrityDetail 返回最终判定和结构化原因。只有「头声明值存在且实际
+// 解码结果对得上」才返回 OK；残缺返回 Bad；头里没有可对照的声明值返回 Unknown。
+func evaluateIntegrityDetail(ffmpegPath, file string) (integrityStatus, IngestIntegrityIssue) {
 	exp := declaredDuration(file)
 	if exp.Bad {
-		return integrityBad, exp.Reason
+		return integrityBad, issueFromExpected(exp)
 	}
 
 	// FLAC 的 STREAMINFO 同时声明了总样本数和原始 PCM 的 MD5：
@@ -386,28 +447,55 @@ func evaluateIntegrity(ffmpegPath, file string) (integrityStatus, string) {
 		(exp.Bits == 16 || exp.Bits == 24 || exp.Bits == 32) {
 		actual, md5hex, err := decodeFLACPCM(ffmpegPath, file, exp.Bits, exp.Channels, exp.Rate)
 		if err != nil {
-			return integrityBad, "完整解码失败：" + err.Error()
+			return integrityBad, IngestIntegrityIssue{
+				Code: "integrity_decode_failed", Params: core.Obj{"detail": err.Error()},
+				Text: "完整解码失败：" + err.Error(),
+			}
 		}
 		if math.Abs(exp.Seconds-actual) > integrityTolerance(exp.Seconds) {
-			return integrityBad, fmt.Sprintf("文件头声明 %.3f 秒，实际只解码到 %.3f 秒", exp.Seconds, actual)
+			return integrityBad, IngestIntegrityIssue{
+				Code: "integrity_duration_mismatch",
+				Params: core.Obj{
+					"declared": fmt.Sprintf("%.3f", exp.Seconds),
+					"actual":   fmt.Sprintf("%.3f", actual),
+				},
+				Text: fmt.Sprintf("文件头声明 %.3f 秒，实际只解码到 %.3f 秒", exp.Seconds, actual),
+			}
 		}
 		if !strings.EqualFold(md5hex, exp.StreamMD5) {
-			return integrityBad, fmt.Sprintf("FLAC 头里的 PCM MD5 是 %s，实际解码得到 %s", exp.StreamMD5, md5hex)
+			return integrityBad, IngestIntegrityIssue{
+				Code: "integrity_md5_mismatch",
+				Params: core.Obj{
+					"expected": exp.StreamMD5,
+					"actual":   md5hex,
+				},
+				Text: fmt.Sprintf("FLAC 头里的 PCM MD5 是 %s，实际解码得到 %s", exp.StreamMD5, md5hex),
+			}
 		}
-		return integrityOK, ""
+		return integrityOK, IngestIntegrityIssue{}
 	}
 
 	actual, err := decodeAudioDuration(ffmpegPath, file)
 	if err != nil {
-		return integrityBad, "完整解码失败：" + err.Error()
+		return integrityBad, IngestIntegrityIssue{
+			Code: "integrity_decode_failed", Params: core.Obj{"detail": err.Error()},
+			Text: "完整解码失败：" + err.Error(),
+		}
 	}
 	if !exp.Known {
-		return integrityUnknown, exp.Reason
+		return integrityUnknown, issueFromExpected(exp)
 	}
 	if math.Abs(exp.Seconds-actual) > integrityTolerance(exp.Seconds) {
-		return integrityBad, fmt.Sprintf("文件头声明 %.3f 秒，实际只解码到 %.3f 秒", exp.Seconds, actual)
+		return integrityBad, IngestIntegrityIssue{
+			Code: "integrity_duration_mismatch",
+			Params: core.Obj{
+				"declared": fmt.Sprintf("%.3f", exp.Seconds),
+				"actual":   fmt.Sprintf("%.3f", actual),
+			},
+			Text: fmt.Sprintf("文件头声明 %.3f 秒，实际只解码到 %.3f 秒", exp.Seconds, actual),
+		}
 	}
-	return integrityOK, ""
+	return integrityOK, IngestIntegrityIssue{}
 }
 
 // integrityFailureSig 是「同一个文件、同样的大小和修改时间」的指纹。

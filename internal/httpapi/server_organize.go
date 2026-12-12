@@ -62,7 +62,11 @@ func handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 	cfg := organizeCfg(body)
 	res, err := organize.Collect(cfg, organize.DefaultLimit)
 	if err != nil {
-		WriteErr(w, organizeErrCode(err), organizeErrText(err))
+		if errors.Is(err, organize.ErrBadConfig) {
+			WriteErrC(w, 400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
+			return
+		}
+		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), core.Obj{"detail": err.Error()})
 		return
 	}
 
@@ -121,21 +125,6 @@ func handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		},
 		"warnings": warnings,
 	})
-}
-
-// organizeErrCode 把配置类错误映射成 400，其余按 500。
-func organizeErrCode(err error) int {
-	if errors.Is(err, organize.ErrBadConfig) {
-		return 400
-	}
-	return 500
-}
-
-func organizeErrText(err error) string {
-	if errors.Is(err, organize.ErrBadConfig) {
-		return "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径"
-	}
-	return err.Error()
 }
 
 // handleOrganizeStyle 返回内置命名风格，并从曲库现有路径反推当前库的形状。
@@ -507,8 +496,12 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 	// 手动/整张入库和自动入库共用同一套完整性校验；设置开启但机器上找不到
 	// ffmpeg 时，手动操作只降级为警告（人已经明确确认过入库），自动入库仍严格暂停。
 	integrityWarning := ""
-	if ok, reason, warning := jobs.CheckIntegrityForIngest(org, src); !ok {
-		WriteErr(w, 400, reason)
+	if ok, issue, warning := jobs.CheckIntegrityForIngestDetail(org, src); !ok {
+		msg := issue.Text
+		if msg == "" {
+			msg = "文件未通过完整性校验"
+		}
+		WriteErrC(w, 400, issue.API, msg, issue.Payload())
 		return
 	} else {
 		integrityWarning = warning
