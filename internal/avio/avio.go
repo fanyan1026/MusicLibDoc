@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 )
 
 // Cmd 是命令类型别名，避免业务包为了声明变量再 import os/exec。
@@ -37,25 +40,51 @@ var ffprobeCandidates = []string{
 }
 
 // FindFFmpeg 返回可执行的 ffmpeg 绝对路径；找不到时返回空串。
-func FindFFmpeg() string { return findExecutable(ffmpegCandidates, "ffmpeg") }
+func FindFFmpeg() string {
+	return findExecutable(ffmpegCandidates, "ffmpeg", envkeys.MusicLibFFmpeg)
+}
 
 // FindFFprobe 返回可执行的 ffprobe 绝对路径；找不到时返回空串。
-func FindFFprobe() string { return findExecutable(ffprobeCandidates, "ffprobe") }
+func FindFFprobe() string {
+	return findExecutable(ffprobeCandidates, "ffprobe", envkeys.MusicLibFFprobe)
+}
 
 // LookPath 检查一个命令或绝对路径是否可执行。
 func LookPath(name string) (string, error) { return exec.LookPath(name) }
 
-func findExecutable(candidates []string, name string) string {
+func findExecutable(candidates []string, name, envKey string) string {
+	// 部署方显式指定时优先使用；路径不可执行或找不到则回退到默认发现顺序。
+	if p := envExecutable(envKey); p != "" {
+		return p
+	}
 	if p, err := exec.LookPath(name); err == nil && p != "" {
 		return p
 	}
 	for _, p := range candidates {
-		st, err := os.Stat(p)
-		if err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+		if isExecutableFile(p) {
 			return p
 		}
 	}
 	return ""
+}
+
+func envExecutable(key string) string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return ""
+	}
+	if p, err := exec.LookPath(raw); err == nil && p != "" {
+		return p
+	}
+	if isExecutableFile(raw) {
+		return raw
+	}
+	return ""
+}
+
+func isExecutableFile(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
 }
 
 // Command 构造一个不带 context 的命令。

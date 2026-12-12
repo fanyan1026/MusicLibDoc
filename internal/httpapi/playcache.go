@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"io"
@@ -851,13 +852,44 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-// playCache 容量上限：默认 500MB，LRU 自动回收至 70%（350MB）以下。
+// 试听缓存容量上限：默认 500MB，LRU 自动回收至 70%（350MB）以下。
 // 这些文件本质是"为了让浏览器能播而生成的临时副本"，不是原始音频；
 // 丢了下次试听会按需重新生成，所以可以放心回收。
+// NAS 存储差异较大，允许通过环境变量调整，非法值回退默认。
 const (
-	playCacheMaxBytes       = 500 * 1024 * 1024 // 500 MB
-	playCacheWatermarkBytes = 350 * 1024 * 1024 // 70%，删到这个水位
+	defaultPlayCacheMaxMB   = 500
+	playCacheMaxMBLimit     = 10240 // 10 GB
+	playCacheMinMB          = 50
+	playCacheMinWatermarkMB = 10
 )
+
+func playCacheLimits() (maxBytes, watermarkBytes int64) {
+	maxMB := envInt(envkeys.PlayCacheMaxMB, defaultPlayCacheMaxMB, playCacheMinMB, playCacheMaxMBLimit)
+	defaultWatermark := maxMB * 7 / 10
+	watermarkMB := envInt(envkeys.PlayCacheWatermarkMB, defaultWatermark, playCacheMinWatermarkMB, maxMB)
+	if watermarkMB >= maxMB {
+		watermarkMB = maxMB * 7 / 10
+	}
+	return int64(maxMB) * 1024 * 1024, int64(watermarkMB) * 1024 * 1024
+}
+
+func envInt(key string, def, min, max int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return def
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return def
+	}
+	if n < min {
+		return min
+	}
+	if n > max {
+		return max
+	}
+	return n
+}
 
 // PlayCacheGC 清理 data/playcache 中最旧的缓存文件，直到低于水位。
 // 只清理 playcache 自己生成的三类文件，不碰其他文件。
@@ -897,13 +929,14 @@ func PlayCacheGCKeep(keep string) (freed int, saved int64) {
 		items = append(items, ent{filepath.Join(dir, name), info.Size(), info.ModTime()})
 		total += info.Size()
 	}
-	if total <= playCacheMaxBytes {
+	maxBytes, watermarkBytes := playCacheLimits()
+	if total <= maxBytes {
 		return 0, 0
 	}
 	// 按 mtime 从旧到新排序
 	sort.Slice(items, func(i, j int) bool { return items[i].mt.Before(items[j].mt) })
 	for _, it := range items {
-		if total <= playCacheWatermarkBytes {
+		if total <= watermarkBytes {
 			break
 		}
 		if keep != "" && filepath.Clean(it.path) == filepath.Clean(keep) {

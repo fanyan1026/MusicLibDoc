@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -54,7 +55,24 @@ const CoverThumbSuffix = coverThumbSuffix
 // 可随时重建的派生文件，按「生成时间与内存最近命中时间取较大值」轮换：
 // 生成超过这个时间、且期间没人再看过的缩略图会被回收。命中时间只记内存，
 // 刻意不 os.Chtimes——那会让 NAS 机械盘被每次看图唤醒。
-const coverThumbTTL = 30 * 24 * time.Hour
+// 默认 30 天，允许用环境变量按天调整，避免大库/小盘场景只能改代码。
+const defaultCoverThumbTTLDays = 30
+
+func coverThumbTTL() time.Duration {
+	raw := strings.TrimSpace(os.Getenv(envkeys.CoverThumbTTLDays))
+	if raw != "" {
+		if days, err := strconv.Atoi(raw); err == nil {
+			if days < 7 {
+				days = 7
+			}
+			if days > 3650 {
+				days = 3650
+			}
+			return time.Duration(days) * 24 * time.Hour
+		}
+	}
+	return defaultCoverThumbTTLDays * 24 * time.Hour
+}
 
 // 封面缓存的清理窗口：崩溃残留临时文件超过 1 小时才删；自动 GC 保留
 // 10 分钟内的派生缩略图，手动清理仍保留 2 分钟「刚写入」保护；文件读失败
@@ -703,6 +721,8 @@ func CoverStoreGC(refs map[string]bool, legacyRefs map[string]bool, limit int64,
 		return freed, removed, failed, statFailed
 	}
 
+	// 缩略图 TTL 只读一次环境变量，避免在逐文件循环里反复取环境。
+	thumbTTL := int64(coverThumbTTL() / time.Second)
 	// --- 写锁外：枚举 covers/ 根目录并构建旧图候选 ---
 	type rootCandidate struct {
 		path       string
@@ -743,7 +763,7 @@ func CoverStoreGC(refs map[string]bool, legacyRefs map[string]bool, limit int64,
 					if hit, ok := coverThumbHitAt(p); ok && hit > at {
 						at = hit
 					}
-					if now.Unix()-at < int64(coverThumbTTL/time.Second) {
+					if now.Unix()-at < thumbTTL {
 						seenThumbs[p] = true
 						continue
 					}
@@ -796,7 +816,7 @@ func CoverStoreGC(refs map[string]bool, legacyRefs map[string]bool, limit int64,
 				if hit, ok := coverThumbHitAt(c.path); ok && hit > at {
 					at = hit
 				}
-				keep = now.Unix()-at < int64(coverThumbTTL/time.Second)
+				keep = now.Unix()-at < thumbTTL
 			} else {
 				keep = info.ModTime().Unix() >= cutoff
 			}

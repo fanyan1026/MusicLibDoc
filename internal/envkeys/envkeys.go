@@ -19,6 +19,13 @@ const (
 	MusicLibStore        = "MUSICLIB_STORE"
 	MusicLibTagStageCopy = "MUSICLIB_TAG_STAGE_COPY"
 
+	// 部署相关的容量/缓存参数。默认值不变，只有显式设置环境变量时才覆盖。
+	PlayCacheMaxMB       = "MUSICLIB_PLAYCACHE_MAX_MB"
+	PlayCacheWatermarkMB = "MUSICLIB_PLAYCACHE_WATERMARK_MB"
+	CoverThumbTTLDays    = "MUSICLIB_COVER_THUMB_TTL_DAYS"
+	MusicLibFFmpeg       = "MUSICLIB_FFMPEG"
+	MusicLibFFprobe      = "MUSICLIB_FFPROBE"
+
 	// 测试/排障用的外部工具与样例路径。
 	FFprobePath       = "FFPROBE_PATH"
 	MLDRealSamples    = "MLD_REAL_SAMPLES"
