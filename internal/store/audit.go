@@ -28,8 +28,11 @@ func auditPath() string {
 }
 
 // AppendAudit 追加一条操作记录。写入失败不影响主操作，只返回错误供调用方记日志。
-func AppendAudit(action, target, user string, status int, detail string) error {
+// action 仍是中文展示文案，actionCode 是给前端判断/本地化用的稳定码；
+// 旧记录没有 action_code，读取端按 action 原文兜底。
+func AppendAudit(action, actionCode, target, user string, status int, detail string) error {
 	action = strings.TrimSpace(action)
+	actionCode = strings.TrimSpace(actionCode)
 	if action == "" || dataDir == "" {
 		return nil
 	}
@@ -42,6 +45,9 @@ func AppendAudit(action, target, user string, status int, detail string) error {
 		"user":   user,
 		"status": status,
 		"detail": detail,
+	}
+	if actionCode != "" {
+		entry["action_code"] = actionCode
 	}
 	b, err := json.Marshal(entry)
 	if err != nil {

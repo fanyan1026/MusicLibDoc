@@ -680,60 +680,62 @@ func auditUserName(r *http.Request) string {
 	return "-"
 }
 
-func auditActionLabel(path string) string {
+// auditAction 返回审计记录的中文展示文案和稳定动作码。前端只按动作码判断，
+// 中文文案保留给旧记录和旧客户端阅读。
+func auditAction(path string) (label, code string) {
 	switch path {
 	case "/api/config":
-		return "保存设置"
+		return "保存设置", "config_save"
 	case "/api/scan":
-		return "启动扫描"
+		return "启动扫描", "scan_start"
 	case "/api/fix":
-		return "启动歌词修复"
+		return "启动歌词修复", "fix_lyrics_start"
 	case "/api/fix/quick":
-		return "启动一键修复"
+		return "启动一键修复", "fix_quick_start"
 	case "/api/download":
-		return "启动歌词匹配"
+		return "启动歌词匹配", "download_lyrics_start"
 	case "/api/verify":
-		return "核对歌词内容"
+		return "核对歌词内容", "lyrics_verify"
 	case "/api/auto":
-		return "启动全自动整理"
+		return "启动全自动整理", "auto_start"
 	case "/api/auto-scrape":
-		return "检查新增/变更"
+		return "检查新增/变更", "auto_scrape_check"
 	case "/api/albums/resolve":
-		return "匹配专辑"
+		return "匹配专辑", "album_match"
 	case "/api/album/meta/edit":
-		return "编辑专辑标签"
+		return "编辑专辑标签", "album_meta_edit"
 	case "/api/album/name":
-		return "重命名专辑"
+		return "重命名专辑", "album_rename"
 	case "/api/lrc/save":
-		return "保存歌词"
+		return "保存歌词", "lyrics_save"
 	case "/api/lrc/offset":
-		return "调整歌词偏移"
+		return "调整歌词偏移", "lyrics_offset"
 	case "/api/track/flag", "/api/track/flag-batch":
-		return "标记曲目"
+		return "标记曲目", "track_flag"
 	case "/api/candidates/save":
-		return "保存匹配候选"
+		return "保存匹配候选", "candidate_save"
 	case "/api/cache/clear":
-		return "清理试听缓存"
+		return "清理试听缓存", "play_cache_clear"
 	case "/api/cover/gc":
-		return "清理封面缓存"
+		return "清理封面缓存", "cover_cache_clear"
 	case "/api/dirprobe/refresh":
-		return "全库目录体检"
+		return "全库目录体检", "dirprobe_refresh"
 	case "/api/dirprobe/cancel":
-		return "取消目录体检"
+		return "取消目录体检", "dirprobe_cancel"
 	case "/api/notify/test":
-		return "测试通知"
+		return "测试通知", "notify_test"
 	case "/api/password":
-		return "修改登录信息"
+		return "修改登录信息", "account_change"
 	case "/api/update":
-		return "检查/执行更新"
+		return "检查/执行更新", "update_check"
 	case "/api/job/retry":
-		return "重试失败项"
+		return "重试失败项", "job_retry"
 	}
-	return "写操作"
+	return "写操作", "write_op"
 }
 
-func auditDetail(r *http.Request, action, target, detail string) {
-	if err := store.AppendAudit(action, target, auditUserName(r), http.StatusOK, detail); err != nil {
+func auditDetail(r *http.Request, action, code, target, detail string) {
+	if err := store.AppendAudit(action, code, target, auditUserName(r), http.StatusOK, detail); err != nil {
 		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 	}
 }
@@ -777,7 +779,8 @@ func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 					sw.status = http.StatusOK
 				}
 				if !auditDetailPaths[r.URL.Path] {
-					if err := store.AppendAudit(auditActionLabel(r.URL.Path), "", auditUserName(r), sw.status, ""); err != nil {
+					label, code := auditAction(r.URL.Path)
+					if err := store.AppendAudit(label, code, "", auditUserName(r), sw.status, ""); err != nil {
 						Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 					}
 				}

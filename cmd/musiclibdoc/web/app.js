@@ -357,13 +357,19 @@ async function api(path, opts) {
   if (res.status === 401) {
     // 会话过期 / 改了密码：直接回登录页（前缀与 API_BASE 一致，反代下也能命中）
     location.replace((API_BASE || "") + "/login.html");
-    throw new Error(trApi(data) || tr("未登录"));
+    const err401 = new Error(trApi(data) || tr("未登录"));
+    err401.code = data.code || "";
+    err401.params = data.params || {};
+    throw err401;
   }
   if (!res.ok || data.error) {
     const err = new Error(trApi(data) || ("HTTP " + res.status));
     // 调用方需要区分“文件已经移动但账本状态变了”(409) 和其它失败：
     // 前者不能显示成“移动失败”，否则用户会以为没搬而重复操作。
     err.status = res.status;
+    // 稳定错误码：调用方按 code 判断业务分支，不再匹配中文文案。
+    err.code = data.code || "";
+    err.params = data.params || {};
     throw err;
   }
   return data;
@@ -4577,10 +4583,11 @@ async function openAuditHistory() {
     const items = d.items || [];
     const rows = items.map(it => {
       const status = Number(it.status || 0);
-      const cls = status >= 400 ? "bad" : (it.action === "恢复备份" ? "warn" : "");
+      const code = String(it.action_code || "");
+      const cls = status >= 400 ? "bad" : ((code === "config_restore" || code === "config_restore_corrupt") ? "warn" : "");
       return `<tr>
         <td>${esc(it.time || "")}</td>
-        <td class="${cls}">${esc(it.action || "")}</td>
+        <td class="${cls}">${esc(trAuditAction(code, it.action || ""))}</td>
         <td>${esc(it.user || "-")}</td>
         <td>${status ? esc(String(status)) : "-"}</td>
         <td>${esc(it.detail || it.target || "")}</td>
@@ -4836,8 +4843,11 @@ async function testNotifyChannel(channel) {  const isEmail = channel === "email"
     // 只测当前通道，并且直接用页面上当前输入，不需要先保存。
     const r = await api("/api/notify/test", { method: "POST", body: JSON.stringify({ notify: notifyFormBody(), channel }) });
     const res = isEmail ? r.email : r.wecom;
-    const ok = res === "已发送";
-    if (box) box.innerHTML = `<span${ok ? "" : ' style="color:var(--red)"'}>${esc(res ? tr(res) : tr("没有返回结果"))}</span>`;
+    const code = String((isEmail ? r.email_code : r.wecom_code) || "");
+    const params = (isEmail ? r.email_params : r.wecom_params) || {};
+    const ok = code === "notify_sent";
+    const text = code ? trApiItem({ error_code: code, error_params: params }) : (res ? tr(res) : tr("没有返回结果"));
+    if (box) box.innerHTML = `<span${ok ? "" : ' style="color:var(--red)"'}>${esc(text)}</span>`;
   } catch (e) {
     if (box) box.innerHTML = `<span style="color:var(--red)">${esc(e.message || tr("发送失败"))}</span>`;
   } finally {
@@ -5814,6 +5824,19 @@ async function splitCue(btn, resume) {
     });
     if (res) res.textContent = tr("已开始，切完会在待整理目录里出现分轨文件");
     watchJob(r.job, false, (j) => {
+      // 上次切到一半中断时，输出目录里会留下同名分轨；切分任务会带
+      // cue_target_exists 错误码结束，这里给一次「续切」机会。
+      if (!resume && j.status === "error" && String(j.message_code || "") === "cue_target_exists") {
+        if (res) res.textContent = tr("目录里已有上次切出的分轨");
+        btn.disabled = false;
+        btn.textContent = tr("分割");
+        if (window.confirm(tr("目录里已有上次切出的分轨，是否续切？已存在的同名文件会跳过，只补没切完的。"))) {
+          return splitCue(btn, true);
+        }
+        if (res) res.textContent = tr("已取消：目录里已有同名分轨（可用续切跳过它们）");
+        scanCue();
+        return;
+      }
       if (res) res.textContent = j.status === "done"
         ? tr("切分结束：去点「预览整理」按标签入库")
         : jobFailText(j, resume ? tr("续切") : tr("切分")) + tr("（残缺分轨可先清掉再重切）");
@@ -5821,9 +5844,8 @@ async function splitCue(btn, resume) {
     });
   } catch (e) {
     const msg = e && e.message ? e.message : "";
-    // 上次切到一半中断时，输出目录里会留下一批同名分轨。预检会整批拒绝，
-    // 这里给一次「续切」机会：已切好的跳过，只补剩下的。
-    if (!resume && msg.includes("目标文件已存在")) {
+    // 同步预检失败时同样按错误码判断，不依赖中文文案。
+    if (!resume && e && e.code === "cue_target_exists") {
       btn.disabled = false;
       btn.textContent = tr("分割");
       if (window.confirm(tr("目录里已有上次切出的分轨，是否续切？已存在的同名文件会跳过，只补没切完的。"))) {

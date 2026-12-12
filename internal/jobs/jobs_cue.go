@@ -104,7 +104,14 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 				return
 			}
 			j.LogP("error", err.Error(), "cue_split_error", core.Obj{"n": len(files), "detail": err.Error()})
-			j.SetStageC("失败", "已切出 "+itoa(len(files))+" 个文件后中断："+err.Error(), "cue_split_failed", core.Obj{"n": len(files), "detail": err.Error()})
+			code, params := "cue_split_failed", core.Obj{"n": len(files), "detail": err.Error()}
+			if ae, ok := core.AppErrorOf(err); ok && ae.Code != "" {
+				code = ae.Code
+				for k, v := range ae.Params {
+					params[k] = v
+				}
+			}
+			j.SetStageC("失败", "已切出 "+itoa(len(files))+" 个文件后中断："+err.Error(), code, params)
 			j.SetStatus("error")
 			return
 		}

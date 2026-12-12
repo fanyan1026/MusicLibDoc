@@ -8,6 +8,10 @@ const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
 const I18N_TEXT = {
   "zh-CN": {},
   en: {
+    "@api/notify_sent": "Sent",
+    "@api/notify_failed": "Failed: {detail}",
+    "@api/notify_disabled": "Not enabled",
+    "@api/cue_target_exists": "Target file already exists; overwrite was not enabled: {file}",
     "@joblog/lyrics_save_failed": "Save result: failed to save {n} tracks to the library: {detail}",
     "@joblog/lyrics_platform_failed": "{name}: platform lookup failed, can retry: {detail}",
     "@joblog/lyrics_no_candidate": "{name}: no sufficiently good candidate",
@@ -208,6 +212,32 @@ const I18N_TEXT = {
     "@joblog/watch_save_failed": "Failed to write the incremental scan to the library: {detail}",
     "@joblog/watch_skipped_dirs": "{n} directories could not be read; old records under them were kept. Download the full list after the task finishes.",
     "@joblog/watch_alias_carried": "{n} tracks were previously recorded under an old alias path and now use the current music directory path; manual flags and verification results were kept.",
+    "@audit/config_save": "Save settings",
+    "@audit/scan_start": "Start scan",
+    "@audit/fix_lyrics_start": "Start lyrics repair",
+    "@audit/fix_quick_start": "Start quick repair",
+    "@audit/download_lyrics_start": "Start lyrics matching",
+    "@audit/lyrics_verify": "Verify lyrics",
+    "@audit/auto_start": "Start full auto organize",
+    "@audit/auto_scrape_check": "Check new/changed tracks",
+    "@audit/album_match": "Match albums",
+    "@audit/album_meta_edit": "Edit album tags",
+    "@audit/album_rename": "Rename album",
+    "@audit/lyrics_save": "Save lyrics",
+    "@audit/lyrics_offset": "Adjust lyrics offset",
+    "@audit/track_flag": "Mark tracks",
+    "@audit/candidate_save": "Save match candidates",
+    "@audit/play_cache_clear": "Clear preview cache",
+    "@audit/cover_cache_clear": "Clear cover cache",
+    "@audit/dirprobe_refresh": "Refresh library directory check",
+    "@audit/dirprobe_cancel": "Cancel directory check",
+    "@audit/notify_test": "Test notification",
+    "@audit/account_change": "Change sign-in settings",
+    "@audit/update_check": "Check/apply update",
+    "@audit/job_retry": "Retry failed items",
+    "@audit/write_op": "Write operation",
+    "@audit/config_restore": "Restore backup",
+    "@audit/config_restore_corrupt": "Restore corrupt config",
     "@action/convert_encoding": "Convert encoding to UTF-8",
     "@action/repair_timeline": "Repair timeline",
     "@action/rename_lrc": "Rename lyrics file",
@@ -287,6 +317,7 @@ const I18N_TEXT = {
     "@job/cue_split_start": "Splitting each track to FLAC ({n} tracks in the full file)…",
     "@job/cue_split_cancelled": "Cancelled; {n} files were split.",
     "@job/cue_split_failed": "Interrupted after splitting {n} files: {detail}",
+    "@job/cue_target_exists": "Split stopped: the output file already exists ({file}). Use resume split to keep existing tracks and fill the rest.",
     "@job/cue_split_done": "Split {n} files to {dir}. The source full file and cue were not deleted; use Preview organize to import them by tag.",
     "@job/cue_tag_start": "Writing tags and renaming {n} files from the cue…",
     "@job/cue_tag_cancelled": "Cancelled; {n} tracks were processed.",
@@ -977,6 +1008,7 @@ const I18N_TEXT = {
     "续切": "Resume split",
     "切分": "Split",
     "（残缺分轨可先清掉再重切）": " (clear partial tracks and split again)",
+    "目录里已有上次切出的分轨": "The folder already contains tracks from a previous split",
     "目录里已有上次切出的分轨，是否续切？已存在的同名文件会跳过，只补没切完的。":
       "The folder already contains tracks from a previous split. Resume? Existing same-name files are skipped; only missing tracks are written.",
     "已取消：目录里已有同名分轨（可用续切跳过它们）":
@@ -2368,6 +2400,15 @@ function trAction(code) {
   if (!code) return "";
   const dict = I18N_TEXT[currentLang()] || {};
   return dict["@action/" + code] || code;
+}
+
+/* 操作审计动作名：优先按 action_code 本地化，旧记录没有码时回退中文原文。 */
+function trAuditAction(code, fallback) {
+  code = String(code || "");
+  fallback = String(fallback || "");
+  if (!code) return fallback;
+  const dict = I18N_TEXT[currentLang()] || {};
+  return dict["@audit/" + code] || fallback || code;
 }
 
 /* 任务运行日志：固定提示和动态日志都走 @joblog/<code> + 参数；没有 code 时回退中文原文。 */

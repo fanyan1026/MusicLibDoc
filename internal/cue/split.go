@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // FindFFmpeg 找一个可用的 ffmpeg（PATH 优先，其次常见安装位置）。
@@ -162,7 +163,9 @@ func checkSplitTargets(sh *Sheet, outDir string, opt SplitOptions) error {
 			}
 			dst := filepath.Join(outDir, name)
 			if _, err := os.Stat(dst); err == nil {
-				return fmt.Errorf("目标文件已存在，未覆盖（确认要重新切分请开启覆盖）：%s", filepath.Base(dst))
+				return core.NewAppError("cue_target_exists",
+					"目标文件已存在，未覆盖（确认要重新切分请开启覆盖）："+filepath.Base(dst),
+					core.Obj{"file": filepath.Base(dst)})
 			}
 		}
 	}

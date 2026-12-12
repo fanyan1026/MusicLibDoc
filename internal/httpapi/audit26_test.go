@@ -20,3 +20,18 @@ func TestAuditWriteMethod(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditActionCode(t *testing.T) {
+	cases := map[string]string{
+		"/api/config":           "config_save",
+		"/api/scan":             "scan_start",
+		"/api/track/flag-batch": "track_flag",
+		"/api/job/retry":        "job_retry",
+		"/api/unknown/write":    "write_op",
+	}
+	for path, want := range cases {
+		if _, got := auditAction(path); got != want {
+			t.Fatalf("auditAction(%q) code=%q，期望 %q", path, got, want)
+		}
+	}
+}

@@ -824,7 +824,7 @@ func Handler(assets fs.FS) http.Handler {
 		}
 		// 这条路由绕过 RequireAuth，不经过统一写操作审计中间件；恢复配置属于
 		// 敏感操作，成功时必须自己补一条，否则账本里看不到谁在什么时候恢复过。
-		if err := store.AppendAudit("恢复损坏配置", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
+		if err := store.AppendAudit("恢复损坏配置", "config_restore_corrupt", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
 			Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "restored_from": restored})
@@ -1335,7 +1335,7 @@ func Handler(assets fs.FS) http.Handler {
 			WriteErrE(w, 400, err, "job_retry_failed")
 			return
 		}
-		auditDetail(r, "重试失败项", j.ID, j.Title)
+		auditDetail(r, "重试失败项", "job_retry", j.ID, j.Title)
 		WriteJSON(w, 200, j.Snapshot())
 	}))
 

@@ -437,20 +437,28 @@ func SendNotifyTest(cfg core.Obj, channel string) core.Obj {
 	if testEmail {
 		if err := SendEmail(cfg, "【乐库医生】通知测试", body); err != nil {
 			out["email"] = "失败：" + err.Error()
+			out["email_code"] = "notify_failed"
+			out["email_params"] = core.Obj{"detail": err.Error()}
 		} else {
 			out["email"] = "已发送"
+			out["email_code"] = "notify_sent"
 		}
 	} else if channel == "" {
 		out["email"] = "未启用"
+		out["email_code"] = "notify_disabled"
 	}
 	if testWecom {
 		if err := SendWecom(cfg, body); err != nil {
 			out["wecom"] = "失败：" + err.Error()
+			out["wecom_code"] = "notify_failed"
+			out["wecom_params"] = core.Obj{"detail": err.Error()}
 		} else {
 			out["wecom"] = "已发送"
+			out["wecom_code"] = "notify_sent"
 		}
 	} else if channel == "" {
 		out["wecom"] = "未启用"
+		out["wecom_code"] = "notify_disabled"
 	}
 	return out
 }

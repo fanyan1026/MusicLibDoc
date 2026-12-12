@@ -65,7 +65,7 @@ func TestConfigCorruptHealthAndSetupBlock(t *testing.T) {
 	audit := store.ListAudit(10)
 	found := false
 	for _, item := range audit {
-		if item["action"] == "恢复损坏配置" && item["status"] == float64(http.StatusOK) {
+		if item["action"] == "恢复损坏配置" && item["action_code"] == "config_restore_corrupt" && item["status"] == float64(http.StatusOK) {
 			found = true
 			break
 		}

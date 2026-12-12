@@ -10,6 +10,13 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
+func TestSendNotifyTestReturnsCodes(t *testing.T) {
+	out := SendNotifyTest(core.Obj{}, "")
+	if out["email_code"] != "notify_disabled" || out["wecom_code"] != "notify_disabled" {
+		t.Fatalf("未启用时应返回稳定状态码：%#v", out)
+	}
+}
+
 func TestPlainAuthInsecure(t *testing.T) {
 	a := &plainAuthInsecure{user: "u", pass: "p", host: "smtp.example.com"}
 	mech, resp, err := a.Start(&smtp.ServerInfo{Name: "smtp.example.com"})
