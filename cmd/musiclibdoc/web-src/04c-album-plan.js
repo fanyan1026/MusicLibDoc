@@ -1,5 +1,13 @@
 /* 专辑卡片按钮与「逐张处理」计划弹窗：只负责按钮文案与弹窗渲染，状态口径统一取
- * MLD.main.albumUiState（04c 定义）。 */
+ * MLD.main.albumUiState（04c 定义）。
+ * @export main: albumCardActions, openAlbumPlan
+ * @import actions: albumById, albumIsMatched, autoMatchAlbum, fixAlbum, openVersions, previewAlbumDownload, verifyContent
+ * @import core: esc, toast
+ * @import dom: $$
+ * @import i18n: tr
+ * @import main: albumUiState
+ * @import ui: hideModal, showModal
+ */
 (function (MLD) {
 const { $$ } = MLD.dom;
 const { esc, toast } = MLD.core;

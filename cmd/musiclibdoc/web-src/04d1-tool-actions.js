@@ -1,3 +1,12 @@
+/*
+ * @export main: renderToolActions, selectCurrentList
+ * @import detail: viewAlbums
+ * @import dom: $
+ * @import i18n: tr
+ * @import library: statRows
+ * @import main: renderMain, toolActionsAlbumsHtml, toolActionsDirHtml, toolActionsTracksHtml
+ * @import tree: renderTree, tracksInDir
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

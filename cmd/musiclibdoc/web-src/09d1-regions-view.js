@@ -1,3 +1,10 @@
+/*
+ * @export regions: forgetRegion, loadRegions, renderRegions, runRegionCheck, setRegionCategory
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: tr
+ * @import jobs: watchJob
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;

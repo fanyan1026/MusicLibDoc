@@ -1,3 +1,11 @@
+/*
+ * @export actions: unmatchAlbum
+ * @import core: api, esc, toast
+ * @import i18n: tr
+ * @import library: loadLibrary
+ * @import main: renderMain
+ * @import ui: confirmDo
+ */
 (function (MLD) {
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;

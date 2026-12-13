@@ -1,3 +1,11 @@
+/*
+ * @export organize: jobFailText, orgClearPreviewStale, orgDropItem, orgFormSnapshot, orgMarkPreviewStale, previewOrganize
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: tr
+ * @import organize: orgPreviewMeta, renderOrganizePreview
+ * @import tools: orgCategoryTablePayload, orgRegionsPayload, renderToolFolders, toolFilteredItems
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

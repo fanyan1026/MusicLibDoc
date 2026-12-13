@@ -1,3 +1,13 @@
+/*
+ * @export library: renderDirTracks
+ * @import core: STAT_PAGE_SIZE, esc
+ * @import detail: pageMeta, pagerHtml, setPager
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import library: handleTrackTool, statRowHtml, tracksPending
+ * @import main: renderMain, renderToolActions, updateSelInfo
+ * @import tree: albumOfTrack, coreNormPath, tracksInDir
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

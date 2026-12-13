@@ -1,5 +1,10 @@
 /* 曲目卡片与按钮模板。动作计划（主/次/更多动作怎么算）在 05b1，加载晚于本段，
- * 因此按钮渲染只在调用时取 MLD.detail.trackActionPlan。 */
+ * 因此按钮渲染只在调用时取 MLD.detail.trackActionPlan。
+ * @export detail: albumTrackCardHtml, albumTrackToolsHtml, trackActionButtons
+ * @import core: esc
+ * @import detail: trackActionPlan
+ * @import i18n: tr, trIssueLabel, trLyricReview, trServer
+ */
 (function (MLD) {
 const S = MLD.state;
 const { esc } = MLD.core;

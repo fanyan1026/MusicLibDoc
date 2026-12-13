@@ -1,3 +1,12 @@
+/*
+ * @export organize: orgRunSummary, runOrganize
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: tr
+ * @import intake: loadIntakeQueue
+ * @import jobs: watchJob
+ * @import organize: jobFailText, orgClearPreviewStale, orgFormSnapshot, previewOrganize
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

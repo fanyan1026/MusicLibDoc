@@ -1,3 +1,11 @@
+/*
+ * @export jobs: pollJobs, renderJobList
+ * @import core: esc, toast
+ * @import dom: $
+ * @import i18n: tr, trApiItem, trJobMessage, trJobTitle, trServer
+ * @import jobs: jobPct
+ * @import net: api
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, toast } = MLD.core;

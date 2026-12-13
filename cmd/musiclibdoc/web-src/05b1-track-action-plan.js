@@ -1,5 +1,9 @@
 /* 单曲动作计划：给定一首曲目与渲染选项，算出「主按钮 / 次按钮 / 更多动作」三组动作及
- * 按钮文案。纯计算，不碰 DOM、不发请求；模板渲染在 05b（加载早于本段）。 */
+ * 按钮文案。纯计算，不碰 DOM、不发请求；模板渲染在 05b（加载早于本段）。
+ * @export detail: trackActionPlan, trackFixLabel
+ * @import actions: hasFixable
+ * @import i18n: tr
+ */
 (function (MLD) {
 const S = MLD.state;
 const { tr } = MLD.i18n;

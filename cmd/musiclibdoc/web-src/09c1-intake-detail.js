@@ -1,5 +1,11 @@
 /* 最近入库详情面板：右侧的目标路径、随行文件、专辑批量按钮与逐条操作按钮。
- * 列表渲染在 09c1-intake-render（加载晚于本段）；队列加载在 09c-intake。 */
+ * 列表渲染在 09c1-intake-render（加载晚于本段）；队列加载在 09c-intake。
+ * @export intake: renderIntakeDetail
+ * @import core: esc
+ * @import dom: $
+ * @import i18n: tr, trOrganizeNote
+ * @import intake: ignoreIntake, intakeAlbumItems, intakeItemById, intakeSideTag, intakeTitleOf, markIntake, markIntakeAlbum, openIntakeTagEditor, revertIntake, revertIntakeAlbum, saveIntakePath
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

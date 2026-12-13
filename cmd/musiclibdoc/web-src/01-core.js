@@ -1,3 +1,10 @@
+/*
+ * @export core: API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, mediaUrl, openNotice, toast
+ * @export dom: $, $$
+ * @export net: API_BASE, api, apiUrl
+ * @export ui: closeNotice, openNotice, toast
+ * @import i18n: tr, trApi
+ */
 (function (MLD) {
 /* 乐库医生 MusicLibDoc 前端 */
 const $ = (s, r) => (r || document).querySelector(s);

@@ -1,3 +1,13 @@
+/*
+ * @export settings: loadCatDirCandidates, openDrawer
+ * @import core: api, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import regions: loadRegions
+ * @import services: invalidateCookieState, loadSourceHealth, renderCookieSaved
+ * @import settings: loadAutoScrapeState, setDrawerTab, setWecomHookSaved
+ * @import tools: escapeAttr, fillOrgForm, setDrawerOpen
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

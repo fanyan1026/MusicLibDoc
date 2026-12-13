@@ -1,5 +1,12 @@
 /* 设置页表单 -> /api/config 请求体：只读取 DOM 与当前 S.config，不发请求。
- * 返回 {error} 表示不该继续保存（账号密码类改动需走专属按钮）。 */
+ * 返回 {error} 表示不该继续保存（账号密码类改动需走专属按钮）。
+ * @export pages: settings, settings.configSaveBody
+ * @import dom: $
+ * @import i18n: tr
+ * @import pages: settings
+ * @import settings: notifyFormBody
+ * @import tools: orgCategoryTablePayload, orgRegionsPayload
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

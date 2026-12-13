@@ -1,3 +1,12 @@
+/*
+ * @export tree: renderDirTree
+ * @import core: esc
+ * @import dom: $
+ * @import i18n: tr
+ * @import library: tracksPending
+ * @import main: renderMain, updateSelInfo
+ * @import tree: bindDirTree, buildDirTree, renderTree
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

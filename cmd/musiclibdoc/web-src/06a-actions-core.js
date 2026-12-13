@@ -1,3 +1,15 @@
+/*
+ * @export actions: dryRunNow, flagTrack, hasFixable, localActionsFor, runQueryJob, startJob, syncJobbarSpace, trackById, withDryRun
+ * @import actions: trackModalJob
+ * @import core: api, toast
+ * @import detail: renderDetail
+ * @import dom: $
+ * @import i18n: tr, trApiItem, trServer
+ * @import jobs: watchJob
+ * @import main: patchLocalTrack, renderMain
+ * @import settings: refreshData
+ * @import ui: isCurrentModalRequest
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

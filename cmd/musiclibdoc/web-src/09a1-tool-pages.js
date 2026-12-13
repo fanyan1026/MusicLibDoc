@@ -1,3 +1,11 @@
+/*
+ * @export tools: TOOL_PAGES, closeToolPage, openToolPage
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import intake: initIntakeTool
+ * @import main: renderMain
+ * @import tools: initCueTool, initOrganizeTool
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

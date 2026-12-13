@@ -1,3 +1,11 @@
+/*
+ * @export actions: openVersions
+ * @import actions: bindVersionSearch, fallbackAlbumTracks, pickAlbumVersion, runQueryJob, versionListHtml, versionSearchHtml
+ * @import core: api, esc
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import ui: hideModal, isCurrentModalRequest, showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

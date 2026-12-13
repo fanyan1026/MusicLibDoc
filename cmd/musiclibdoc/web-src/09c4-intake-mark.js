@@ -1,3 +1,10 @@
+/*
+ * @export intake: intakeAlbumAll, markIntake, markIntakeAlbum, revertIntakeAlbum
+ * @import core: api, toast
+ * @import i18n: tr
+ * @import intake: intakeAlbumItems, intakeAlbumKey, intakeAlbumName, loadIntakeQueue
+ * @import settings: refreshData
+ */
 (function (MLD) {
 const S = MLD.state;
 const { api, toast } = MLD.core;

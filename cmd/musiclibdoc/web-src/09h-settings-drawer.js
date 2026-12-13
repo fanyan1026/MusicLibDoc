@@ -1,3 +1,15 @@
+/*
+ * @export settings: fmtBytes, openAuditHistory, setDrawerTab
+ * @export shared: cacheBusyTimer
+ * @import core: api, esc, toast
+ * @import dom: $, $$
+ * @import i18n: tr, trAuditAction
+ * @import regions: loadOrgStyle
+ * @import services: checkCookies
+ * @import settings: loadCacheInfo, loadDirProbe, stopDirProbeTimer
+ * @import shared: cacheBusyTimer, drawerOpen
+ * @import ui: hideModal, showModal
+ */
 (function (MLD) {
 const { $$, $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;

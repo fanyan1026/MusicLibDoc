@@ -1,3 +1,11 @@
+/*
+ * @export main: renderMenu
+ * @import core: esc, toast
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import main: categoryCounts, renderMain, renderToolActions, updateSelInfo
+ * @import tree: renderTree
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

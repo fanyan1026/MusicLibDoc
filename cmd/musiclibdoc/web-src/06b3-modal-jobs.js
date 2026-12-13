@@ -1,3 +1,7 @@
+/*
+ * @export actions: cancelModalJobs, trackModalJob
+ * @import core: api
+ */
 (function (MLD) {
 const { api } = MLD.core;
 

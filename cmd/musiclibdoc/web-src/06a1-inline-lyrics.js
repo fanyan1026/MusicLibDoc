@@ -1,3 +1,11 @@
+/*
+ * @export actions: inlineExport, inlineWrite
+ * @import actions: dryRunNow, trackById, withDryRun
+ * @import core: api, esc, toast
+ * @import i18n: tr
+ * @import jobs: watchJob
+ * @import ui: confirmDo
+ */
 (function (MLD) {
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;

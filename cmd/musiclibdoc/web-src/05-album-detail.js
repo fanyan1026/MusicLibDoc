@@ -1,3 +1,14 @@
+/*
+ * @export detail: isNarrow, openAlbum, renderDetail, setMoreTools, setSidebar
+ * @export ui: confirmDo
+ * @import core: esc, mediaUrl
+ * @import detail: albumDetailPlan, albumTrackCardHtml, handleDetailAction, renderGrid, setPager
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import library: ensureAlbumTracks
+ * @import main: albumStateTags, renderMenu, updateSelInfo
+ * @import ui: hideModal, showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

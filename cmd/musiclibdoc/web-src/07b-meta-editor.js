@@ -1,3 +1,14 @@
+/*
+ * @export ui: openAlbumTagPreview, openMetaEditor, openTrackMetaEditor, previewTrack
+ * @import core: esc, toast
+ * @import dom: $
+ * @import i18n: apiErrTexts, tr
+ * @import library: loadLibrary
+ * @import main: renderMain
+ * @import net: api
+ * @import tree: renderTree
+ * @import ui: confirmDo, cssAttr, hideModal, metaCoverBlock, openEditor, showModal, wireMetaCover
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

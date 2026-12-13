@@ -1,3 +1,8 @@
+/*
+ * @export ui: candidateCardsHtml, candidateSearchBar
+ * @import core: esc
+ * @import i18n: tr
+ */
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;

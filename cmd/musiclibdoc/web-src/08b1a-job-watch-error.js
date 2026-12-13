@@ -1,3 +1,9 @@
+/*
+ * @export jobs: finishWatcherWithError
+ * @import core: toast
+ * @import i18n: tr
+ * @import jobs: liveWatchers, renderJob, syncJobClose, syncScanBusy
+ */
 (function (MLD) {
 const S = MLD.state;
 const { toast } = MLD.core;

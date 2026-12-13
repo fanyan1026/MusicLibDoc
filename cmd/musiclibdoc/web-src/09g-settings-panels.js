@@ -1,3 +1,12 @@
+/*
+ * @export settings: cacheSectionVisible, loadCacheInfo, pollCoverBusy
+ * @export shared: cacheBusyTimer
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: tr
+ * @import settings: fmtBytes
+ * @import shared: cacheBusyTimer, drawerOpen
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;

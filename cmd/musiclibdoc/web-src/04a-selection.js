@@ -1,3 +1,14 @@
+/*
+ * @export main: albumScopeIds, flagTracks, markAlbums, patchLocalTrack, showFlagSkipped, updateSelInfo
+ * @import actions: withDryRun
+ * @import core: api, esc, toast
+ * @import dom: $
+ * @import i18n: tr, trApiItem, trId, trServer
+ * @import library: ensureAlbumTracks
+ * @import main: renderMain
+ * @import settings: refreshData
+ * @import ui: showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

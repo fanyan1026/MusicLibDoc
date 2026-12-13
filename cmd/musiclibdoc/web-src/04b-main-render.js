@@ -1,3 +1,12 @@
+/*
+ * @export main: menuBtn, renderMain
+ * @import core: esc
+ * @import detail: renderDetail, renderGrid
+ * @import dom: $
+ * @import i18n: tr
+ * @import library: renderDirTracks, renderTrackResults
+ * @import main: renderMenu, updateSelInfo
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

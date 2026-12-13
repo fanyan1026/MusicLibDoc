@@ -1,5 +1,14 @@
 /* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
- * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ * @export events: settings
+ * @import core: API_BASE, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import net: api
+ * @import organize: openOrgAlbumTagEditor, openOrgTagEditor, organizeAlbum, organizeOne
+ * @import services: clearCookie, invalidateCookieState, loadSourceHealth, lookupArtistAliases, runNetprobe, scheduleCookieCheck
+ * @import settings: clearCoverCache, clearPlayCache, openAuditHistory, refreshData, refreshDirProbe, testNotifyChannel, triggerAutoScrape
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { API_BASE, toast } = MLD.core;

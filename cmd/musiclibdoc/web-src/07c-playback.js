@@ -1,3 +1,13 @@
+/*
+ * @export ui: playTrack
+ * @import core: esc, mediaUrl, toast
+ * @import dom: $, $$
+ * @import i18n: tr, trApiItem
+ * @import jobs: fmtTimeCS, offsetLabel
+ * @import net: api, apiUrl
+ * @import settings: refreshData
+ * @import ui: lyricRowsHtml, offsetToolsHtml, reportAudioError, showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

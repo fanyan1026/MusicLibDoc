@@ -1,3 +1,8 @@
+/*
+ * @export tree: buildDirTree
+ * @import i18n: tr
+ * @import tree: coreNormPath, dirKey
+ */
 (function (MLD) {
 const S = MLD.state;
 const { tr } = MLD.i18n;

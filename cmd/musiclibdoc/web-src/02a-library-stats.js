@@ -1,3 +1,10 @@
+/*
+ * @export library: hasInfoIssue, openStatTracks, renderStats, statRows
+ * @import dom: $
+ * @import i18n: tr
+ * @import main: renderMain
+ * @import shared: refreshPromise
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

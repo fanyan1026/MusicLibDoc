@@ -1,5 +1,23 @@
 /* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
- * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ * @export events: jobs
+ * @import about: checkUpdateNow
+ * @import actions: startJob, syncJobbarSpace
+ * @import core: API_BASE, NOTICE, closeNotice, toast
+ * @import detail: bindGridSearch
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import jobs: cancelJob, closeJobDetail, openJobDetail
+ * @import main: renderMain, selectCurrentList
+ * @import nav: bindMenuActions
+ * @import net: api
+ * @import pages: settings.openAutoModal
+ * @import settings: openDrawer
+ * @import stateApi: restoreMode, saveMode
+ * @import tools: closeDrawer, closeToolPage
+ * @import tree: renderTree
+ * @import ui: hideModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

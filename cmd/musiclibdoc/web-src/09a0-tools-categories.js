@@ -1,3 +1,9 @@
+/*
+ * @export tools: catDirRowsFromConfig, catDirSeedRows, escapeAttr, orgCategoryTablePayload, orgRegionsPayload
+ * @import dom: $
+ * @import regions: parseCategoryLines
+ * @import tools: BUILTIN_CATS, BUILTIN_CAT_CODES
+ */
 (function (MLD) {
 /* ---------------- 地区类别表 ----------------
  * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；

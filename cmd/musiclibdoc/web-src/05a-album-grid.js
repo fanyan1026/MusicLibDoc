@@ -1,3 +1,14 @@
+/*
+ * @export detail: bindGridSearch, refocusSearch, renderGrid, viewAlbums
+ * @import actions: albumById, autoMatchAlbum, confirmAlbumSuggestion, scrapeAlbumTags, verifyContent
+ * @import core: GRID_PAGE_SIZE, esc, mediaUrl
+ * @import detail: openAlbum, pageMeta, pagerHtml, setPager
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import library: renderDirTracks
+ * @import main: albumCardActions, albumIssueTags, albumNameLine, albumStateTags, openAlbumPlan, renderMain, renderMenu, renderToolActions, updateSelInfo
+ * @import tree: renderTree
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

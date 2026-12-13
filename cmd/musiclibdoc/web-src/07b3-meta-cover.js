@@ -1,3 +1,10 @@
+/*
+ * @export ui: metaCoverBlock, wireMetaCover
+ * @import core: mediaUrl, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import ui: pickImageAsJPEG
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { mediaUrl, toast } = MLD.core;

@@ -1,3 +1,15 @@
+/*
+ * @export tree: openDirTagsEditor
+ * @import actions: withDryRun
+ * @import core: esc, toast
+ * @import dom: $, $$
+ * @import i18n: apiErrTexts, tr
+ * @import library: loadLibrary
+ * @import main: renderMain
+ * @import net: api
+ * @import tree: coreNormPath, dirTagsFormHtml, renderTree, selectedTracksInDir
+ * @import ui: confirmDo, hideModal, showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

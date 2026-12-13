@@ -1,3 +1,11 @@
+/*
+ * @export jobs: closeJobDetail, jobStatusText, openJobDetail, renderJobDetail
+ * @import core: esc, toast
+ * @import dom: $
+ * @import i18n: tr, trJobMessage, trJobTitle
+ * @import jobs: jobPct, watchJob
+ * @import net: api
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

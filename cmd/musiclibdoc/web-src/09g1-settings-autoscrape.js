@@ -1,3 +1,9 @@
+/*
+ * @export settings: loadAutoScrapeState, pollAutoScrapeUntilIdle, triggerAutoScrape
+ * @import core: api, esc, toast
+ * @import dom: $
+ * @import i18n: tr, trAutoScrapeSummary
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;

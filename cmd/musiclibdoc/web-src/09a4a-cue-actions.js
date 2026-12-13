@@ -1,3 +1,11 @@
+/*
+ * @export services: splitCue, tagCue
+ * @import core: api
+ * @import i18n: tr
+ * @import jobs: watchJob
+ * @import organize: jobFailText
+ * @import services: scanCue
+ */
 (function (MLD) {
 const { api } = MLD.core;
 const { tr } = MLD.i18n;

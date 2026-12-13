@@ -1,3 +1,11 @@
+/*
+ * @export jobs: renderJob
+ * @import actions: syncJobbarSpace
+ * @import core: esc
+ * @import dom: $
+ * @import i18n: tr, trJobLog, trJobMessage, trJobTitle
+ * @import jobs: jobPct, jobResultHtml, renderJobDetail, syncJobClose
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

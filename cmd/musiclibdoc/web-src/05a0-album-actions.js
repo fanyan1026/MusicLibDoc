@@ -1,3 +1,12 @@
+/*
+ * @export detail: albumDetailPlan, handleDetailAction
+ * @import actions: autoMatchAlbum, confirmAlbumSuggestion, downloadAlbumFlow, fixAlbum, fixTrackCode, flagTrack, inlineExport, inlineWrite, openVersions, renameAudioTrack, scrapeAlbumTags, scrapeTrackTags, trackById, unmatchAlbum, verifyContent
+ * @import core: toast
+ * @import i18n: tr
+ * @import main: albumUiState, openAlbumPlan, renderMain
+ * @import tree: openDirTagsEditor
+ * @import ui: openCandidates, openEditor, openTrackMetaEditor, playTrack, previewTrack
+ */
 (function (MLD) {
 const S = MLD.state;
 const { tr } = MLD.i18n;

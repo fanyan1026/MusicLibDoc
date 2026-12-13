@@ -1,3 +1,13 @@
+/*
+ * @export library: ensureAlbumTracks, loadConfig, loadLibrary, loadStatus
+ * @import dom: $
+ * @import i18n: tr
+ * @import jobs: renderJobList, watchJob
+ * @import library: renderStats
+ * @import main: renderMain
+ * @import net: api
+ * @import tree: renderTree
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

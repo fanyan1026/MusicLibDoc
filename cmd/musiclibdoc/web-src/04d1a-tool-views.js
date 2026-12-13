@@ -1,5 +1,11 @@
 /* 工具动作栏的三类视图：目录模式、统计曲目模式、专辑模式。
- * 只算「该显示哪些按钮」，不读写勾选状态；分发在 04d1-tool-actions（加载早于本段）。 */
+ * 只算「该显示哪些按钮」，不读写勾选状态；分发在 04d1-tool-actions（加载早于本段）。
+ * @export main: toolActionsAlbumsHtml, toolActionsDirHtml, toolActionsTracksHtml
+ * @import i18n: tr
+ * @import library: statRows
+ * @import main: menuBtn
+ * @import tree: selectedTracksInDir, tracksInDir
+ */
 (function (MLD) {
 const S = MLD.state;
 const { tr } = MLD.i18n;

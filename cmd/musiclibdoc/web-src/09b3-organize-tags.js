@@ -1,3 +1,11 @@
+/*
+ * @export organize: openOrgAlbumTagEditor
+ * @import core: api, esc, toast
+ * @import dom: $
+ * @import i18n: apiErrTexts, tr
+ * @import organize: orgAlbumKey, previewOrganize
+ * @import ui: hideModal, showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

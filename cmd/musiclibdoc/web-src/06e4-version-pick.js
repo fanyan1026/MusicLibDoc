@@ -1,3 +1,14 @@
+/*
+ * @export actions: pickAlbumVersion
+ * @import actions: previewAlbumDownload
+ * @import core: api, toast
+ * @import dom: $$
+ * @import i18n: tr
+ * @import library: loadLibrary
+ * @import main: renderMain
+ * @import shared: modalRequestSeq
+ * @import ui: hideModal, isCurrentModalRequest
+ */
 (function (MLD) {
 const { $$ } = MLD.dom;
 const { api, toast } = MLD.core;

@@ -1,3 +1,12 @@
+/*
+ * @export actions: batchFixAlbums, batchFixTracks, fallbackAlbumTracks, matchAlbums, quickFix, resolveAlbums, verifyContent
+ * @import actions: albumById, albumIsMatched, albumPlatformLabel, dryRunNow, localActionsFor, startJob, withDryRun
+ * @import core: api, toast
+ * @import i18n: tr
+ * @import jobs: watchJob
+ * @import library: ensureAlbumTracks
+ * @import main: selectedTrackIds
+ */
 (function (MLD) {
 const S = MLD.state;
 const { api, toast } = MLD.core;

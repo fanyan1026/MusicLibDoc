@@ -52,6 +52,25 @@ MEMBER_ASSIGN = re.compile(
 )
 REF = re.compile(r"MLD(\??\.(?:" + IDENT + r")){1,3}")
 LOAD_DESTRUCTURE = re.compile(r"^\s*const\s*\{([^}]*)\}\s*=\s*MLD\.(" + CONTAINER_PATH + r")\s*;")
+# 分段头部的显式依赖声明（为 ES module 的 import/export 铺路）
+HEADER_IMPORT = re.compile(r"^\s*\*?\s*@import\s+(" + CONTAINER_PATH + r")\s*:\s*(.+?)\s*$", re.M)
+HEADER_EXPORT = re.compile(r"^\s*\*?\s*@export\s+(" + CONTAINER_PATH + r")\s*:\s*(.+?)\s*$", re.M)
+
+
+def header_decls(text: str) -> tuple[set[str], set[str]]:
+    """解析头部 @import / @export：返回 (引用 "容器.成员" 集合, 导出 "容器.成员" 集合)。"""
+    imports, exports = set(), set()
+    for m in HEADER_IMPORT.finditer(text):
+        for name in m.group(2).split(","):
+            name = name.strip()
+            if name:
+                imports.add(f"{m.group(1)}.{name}")
+    for m in HEADER_EXPORT.finditer(text):
+        for name in m.group(2).split(","):
+            name = name.strip()
+            if name:
+                exports.add(f"{m.group(1)}.{name}")
+    return imports, exports
 
 
 def brace_block(text: str, open_idx: int) -> str:
@@ -263,6 +282,62 @@ def strongly_connected(nodes: list[str], edges: dict[tuple[str, str], set[str]])
     return result
 
 
+def build_header(name: str, exports_by_file: dict[str, set[str]],
+                 refs_by_file: dict[str, set[str]]) -> tuple[list[str], set[str], set[str]]:
+    """生成某段的头部声明：返回 (行列表, 引用集合, 导出集合)。
+
+    行顺序固定：@export 在前（按命名空间字母序），@import 在后。
+    """
+    lines: list[str] = []
+    ex_ns: dict[str, list[str]] = {}
+    im_ns: dict[str, list[str]] = {}
+    for item in sorted(exports_by_file.get(name, set())):
+        c, mem = item.split(".", 1)
+        ex_ns.setdefault(c, []).append(mem)
+    for item in sorted(refs_by_file.get(name, set())):
+        c, mem = item.split(".", 1)
+        im_ns.setdefault(c, []).append(mem)
+    for c in sorted(ex_ns):
+        lines.append(f" * @export {c}: {', '.join(ex_ns[c])}")
+    for c in sorted(im_ns):
+        lines.append(f" * @import {c}: {', '.join(im_ns[c])}")
+    return lines, set(refs_by_file.get(name, set())), set(exports_by_file.get(name, set()))
+
+
+def write_header(path: Path, lines: list[str]) -> bool:
+    """把头部声明写进分段文件：已有声明就地替换，没有就追加到开头注释块末尾。"""
+    if not lines:
+        return False
+    text = path.read_text(encoding="utf-8")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    decl_re = re.compile(r"^[ \t]*\*[ \t]*@(?:import|export)[ \t].*(?:\r?\n|$)", re.M)
+    block = nl.join(lines) + nl
+
+    def splice(head: str, tail: str) -> bool:
+        """把声明块插在 `*/` 之前：head 收尾对齐到新行，`*/` 缩进回到「 */」。"""
+        head = head.rstrip(" \t")
+        if not head.endswith(nl):
+            head += nl
+        tail = tail.lstrip(" \t") if tail.startswith("*/") else tail
+        return _write(path, head + block + " */" + tail[2:])
+
+    if decl_re.search(text):
+        text = decl_re.sub("", text)
+        text = re.sub(r"\n[ \t]*\n[ \t]*\n+(?=\s*\*/)", nl + nl, text)
+        end = text.find("*/")
+        return splice(text[:end], text[end:])
+    end = text.find("*/")
+    if text.lstrip().startswith("/*") and end != -1 and end < 2000:
+        return splice(text[:end], text[end:])
+    # 没有头部注释的分段：在 IIFE 之前补一个声明块（不带说明，只放声明）
+    return _write(path, "/*" + nl + nl.join(lines) + nl + " */" + nl + text)
+
+
+def _write(path: Path, text: str) -> bool:
+    path.write_text(text, encoding="utf-8", newline="")
+    return True
+
+
 def main() -> int:
     verbose = "--verbose" in sys.argv
     files = sorted(WEB_SRC.glob("*.js"))
@@ -286,11 +361,17 @@ def main() -> int:
 
     problems: list[str] = []
     edges: dict[tuple[str, str], set[str]] = {}   # (使用方, 定义方) -> 成员
+    file_exports: dict[str, set[str]] = {}        # 文件 -> 自己导出的 "容器.成员"
+    file_refs: dict[str, set[str]] = {}           # 文件 -> 引用到的 "容器.成员"
+    for p in files:
+        exports, _, _ = scan_file(p)
+        file_exports[p.name] = {f"{c}.{mem}" for c, members in exports.items() for mem in members}
 
     # 1 + 2：引用合法性 + 加载时解构晚加载
     for p in files:
         text = p.read_text(encoding="utf-8", errors="replace")
         lines = text.splitlines()
+        refs_here: set[str] = set()
         for m in REF.finditer(text):
             raw = m.group(0)
             parts = [seg for seg in raw.split(".") if seg]
@@ -314,6 +395,7 @@ def main() -> int:
                 for definer in {f for mem, f in owners.get(container, []) if mem == member}:
                     if definer != p.name:
                         edges.setdefault((p.name, definer), set()).add(f"{container}.{member}")
+                        refs_here.add(f"{container}.{member}")
                 continue
             if tail[0] in containers:
                 continue    # 只是拿容器本身（如 MLD.ui）
@@ -341,6 +423,67 @@ def main() -> int:
                     for f in definers:
                         if f != p.name:
                             edges.setdefault((p.name, f), set()).add(f"{container}.{name}")
+                            refs_here.add(f"{container}.{name}")
+        file_refs[p.name] = refs_here
+
+    # 头部显式声明：有 @import/@export 的分段，声明必须与代码一致
+    headed = 0
+    for p in files:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        decl_in, decl_out = header_decls(text)
+        if not decl_in and not decl_out:
+            continue
+        headed += 1
+        if not decl_out:
+            # 只登记钩子、不导出任何东西的分段（如 10b4-bind-events、99-boot）合法：
+            # 它们等价于 ES module 里的纯副作用 import，加载期行为由启动顺序门禁兜着。
+            if not file_refs.get(p.name):
+                problems.append(f"{p.name}: 有 @import 却没有 @export，也没有任何引用")
+            continue
+        for item in sorted(decl_out - file_exports.get(p.name, set())):
+            problems.append(f"{p.name}: 头部 @export {item}，但代码没有导出它")
+        for item in sorted(file_exports.get(p.name, set()) - decl_out):
+            problems.append(f"{p.name}: 导出了 {item}，但头部 @export 没写")
+        for item in sorted(decl_in - file_refs.get(p.name, set())):
+            problems.append(f"{p.name}: 头部 @import {item}，但代码没用它")
+        for item in sorted(file_refs.get(p.name, set()) - decl_in):
+            problems.append(f"{p.name}: 引用了 {item}，但头部 @import 没写")
+
+    if "--print-header" in sys.argv:
+        picks = sys.argv[sys.argv.index("--print-header") + 1 :]
+        picks = [name for name in picks if not name.startswith("--")]
+        for name in picks:
+            if name not in file_exports:
+                print(f"  - 没有这个分段：{name}")
+                continue
+            print(f"# {name}")
+            for item in sorted(file_exports[name]):
+                c, mem = item.split(".", 1)
+                print(f" * @export {c}: {mem}")
+            by_ns: dict[str, list[str]] = {}
+            for item in sorted(file_refs.get(name, set())):
+                c, mem = item.split(".", 1)
+                by_ns.setdefault(c, []).append(mem)
+            for c in sorted(by_ns):
+                print(f" * @import {c}: {', '.join(by_ns[c])}")
+        return 0
+
+    if "--apply-headers" in sys.argv:
+        if problems:
+            print("分段依赖门禁失败：先修完问题再写头部声明")
+            for item in problems:
+                print("  -", item)
+            return 1
+        changed = 0
+        for p in files:
+            want = build_header(p.name, file_exports, file_refs)
+            have = header_decls(p.read_text(encoding="utf-8", errors="replace"))
+            if want[1:] == have:
+                continue
+            if write_header(p, want[0]):
+                changed += 1
+        print(f"已写入 {changed} 个分段的头部声明（其余无需改动）")
+        return 0
 
     if "--write-manifest" in sys.argv:
         if problems:
@@ -388,7 +531,8 @@ def main() -> int:
         return 1
 
     print(f"分段依赖门禁通过：{len(files)} 段，{len(owners)} 个命名空间，"
-          f"{len(edges)} 条已声明依赖，无未知引用、无晚加载解构")
+          f"{len(edges)} 条已声明依赖，{headed} 段带头部 import/export 声明，"
+          f"无未知引用、无晚加载解构")
     return 0
 
 

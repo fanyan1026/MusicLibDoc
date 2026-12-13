@@ -1,3 +1,13 @@
+/*
+ * @export ui: openCandidates
+ * @import actions: runQueryJob, startJob, withDryRun
+ * @import core: esc, toast
+ * @import dom: $, $$
+ * @import i18n: apiErrTexts, tr, trApiItem, trServer
+ * @import net: api
+ * @import settings: refreshData
+ * @import ui: candidateCardsHtml, candidateSearchBar, hideModal, isCurrentModalRequest, showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

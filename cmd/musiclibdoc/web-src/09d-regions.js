@@ -1,3 +1,9 @@
+/*
+ * @export regions: applyOrgPreset, detectOrgStyle, fillOrgStyles, loadOrgStyle
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: tr
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;

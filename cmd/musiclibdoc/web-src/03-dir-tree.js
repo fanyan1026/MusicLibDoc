@@ -1,3 +1,12 @@
+/*
+ * @export tree: albumOfTrack, renderAlbumTree, renderTree, selectedTracksInDir
+ * @import core: esc
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import library: tracksPending
+ * @import main: updateSelInfo
+ * @import tree: bindTree, renderDirTree, tracksInDir
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

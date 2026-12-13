@@ -1,3 +1,9 @@
+/*
+ * @export settings: notifyFormBody, setWecomHookSaved, testNotifyChannel, validateNotifyConfig
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: tr, trApiItem
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;

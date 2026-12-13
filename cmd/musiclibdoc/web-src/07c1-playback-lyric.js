@@ -1,3 +1,9 @@
+/*
+ * @export ui: lyricHtml, lyricRowsHtml, offsetToolsHtml
+ * @import core: esc
+ * @import i18n: tr
+ * @import jobs: fmtTimeCS, offsetLabel
+ */
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;

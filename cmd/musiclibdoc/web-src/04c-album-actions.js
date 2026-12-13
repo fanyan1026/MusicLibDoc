@@ -1,3 +1,7 @@
+/*
+ * @export main: albumUiState, selectedDownloadTrackIds, selectedIssueCodes, selectedTrackIds
+ * @import actions: localActionsFor
+ */
 (function (MLD) {
 const S = MLD.state;
 /* 专辑动作与问题选择：专辑状态、勾选集合、批量修复问题码。

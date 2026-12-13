@@ -11,6 +11,7 @@ glue 阶段零逻辑：不插入任何行、不重排、不改写内容。
 """
 import hashlib
 import os
+import re
 import sys
 
 # Windows 的 CI 控制台默认 cp1252，中文提示会直接 UnicodeEncodeError。
@@ -27,6 +28,16 @@ I18N = os.path.join(WEB, "i18n.js")
 SRC = os.path.join(ROOT, "cmd", "musiclibdoc", "web-src")
 I18N_SRC = "00-i18n.js"
 
+# 分段头部的 @import / @export 是给工具看的声明（依赖门禁、将来的 import 表），
+# 不进产物：app.js 只保留正文，声明行在这里统一剥掉，避免白白撑大体积。
+HEADER_DECL = re.compile(r"^[ \t]*\*[ \t]*@(import|export)[ \t].*(\r?\n)?", re.M)
+# 只有声明、没有说明的头部块，剥完会剩一个空注释，这里一并清掉
+EMPTY_BLOCK = re.compile(r"/\*[ \t]*\r?\n[ \t]*\*/[ \t]*\r?\n")
+
+
+def strip_header_decls(text):
+    return EMPTY_BLOCK.sub("", HEADER_DECL.sub("", text))
+
 
 def gather():
     if not os.path.isdir(SRC):
@@ -37,7 +48,7 @@ def gather():
     parts = []
     for n in names:
         with open(os.path.join(SRC, n), "r", encoding="utf-8", newline="") as f:
-            parts.append(f.read())
+            parts.append(strip_header_decls(f.read()))
     return parts, names
 
 

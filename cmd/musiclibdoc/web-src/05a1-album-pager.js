@@ -1,3 +1,10 @@
+/*
+ * @export detail: pageMeta, pageNumbers, pagerHtml, setPager
+ * @import detail: renderGrid
+ * @import dom: $
+ * @import i18n: tr
+ * @import library: renderDirTracks, renderTrackResults
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

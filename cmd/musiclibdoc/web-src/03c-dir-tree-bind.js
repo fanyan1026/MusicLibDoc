@@ -1,3 +1,12 @@
+/*
+ * @export tree: bindDirTree, bindTree, tracksInDir
+ * @import core: toast
+ * @import detail: openAlbum
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import main: renderMain, renderMenu
+ * @import tree: dirKey, renderDirTree, renderTree
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

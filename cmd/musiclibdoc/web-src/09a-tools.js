@@ -1,3 +1,11 @@
+/*
+ * @export shared: catDirRows
+ * @export tools: BUILTIN_CATS, BUILTIN_CAT_CODES, MULTI_LANG_CODES, fillOrgForm
+ * @import dom: $, $$
+ * @import regions: categoryLines
+ * @import settings: loadCatDirCandidates
+ * @import tools: catDirRowsFromConfig, renderCatDirRows
+ */
 (function (MLD) {
 const { $$, $ } = MLD.dom;
 

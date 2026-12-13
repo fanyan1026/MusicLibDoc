@@ -1,3 +1,10 @@
+/*
+ * @export services: renderCueList, scanCue
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: tr, trApiItem
+ * @import tools: renderToolFolders, toolFilteredItems
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

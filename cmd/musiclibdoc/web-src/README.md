@@ -159,6 +159,8 @@
    或段首 `const { a } = MLD.x;` 解构到加载更晚的段，都会直接失败（这是拆段最常见的坑）；
    跨段依赖还必须写进 `web-src/deps.json`——新增依赖改了代码但没声明会失败，
    确认后跑 `python tools/check_segment_deps.py --write-manifest` 重新生成并提交；
+   每段头部还有一份 `@export` / `@import` 声明，改完代码跑
+   `python tools/check_segment_deps.py --apply-headers` 自动对齐（见下节）；
 6. `python tools/check_segment_sideeffects.py` 检查启动顺序：分段加载时只允许定义函数/常量、
    挂命名空间、`MLD.init.register(fn)` 三件事；除 `99-boot.js` 外任何加载期执行都会失败
    （白名单在 `tools/boot_sideeffects_allow.txt`，只减不加）；
@@ -177,14 +179,37 @@
 新增功能时：优先加到语义匹配的那一段；只有确实开了新领域才新增 `NN-*.js`，
 并同步更新 `CUTS`（否则重新切分会丢掉新文件里的内容）。
 
+## 分段头部的 import/export 声明
+
+每个分段开头（各自 IIFE 之前）有一块只给工具看的注释：
+
+```js
+/*
+ * @export jobs: jobResultHtml
+ * @import core: API_BASE, esc
+ * @import i18n: tr, trAction, trApiItem
+ */
+```
+
+- 内容由代码实测得出，不是手写愿望：`--apply-headers` 扫描 `MLD.x.y` 引用和
+  `Object.assign(MLD.x, {...})` 导出后重写整块，116 段都有，随手跑一次就对齐；
+- 门禁双向校验：`@export` 写了代码没导出、代码导出没写、`@import` 写了没用、代码用了没写，
+  四种都直接失败；`--print-header 某段.js` 可以只打印某段应有的声明，用来核对；
+- 只有引用、没有导出的分段合法（如 `10b4-bind-events`、`99-boot`），等价于纯副作用 import；
+- 这些行**不进产物**：`build_web.py` 拼接时会把 `@import` / `@export` 行以及只剩声明的空注释块剥掉，
+  `app.js` 不会因此变大（当前 386,501 字节，比剥之前多 24 字节，源于既有段尾 ` */` 的排版）。
+- 它的用处就是第 3 条前提的草稿：切 ES module 时把 `@import core: esc, API_BASE` 换成
+  `import { esc, API_BASE } from "./01-core.js"`、`@export` 换成 `export` 即可，不必再重新分析一遍。
+
 ## 什么时候切 ES module
 
-现在 115 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，第 1、2 条前提都已变成
-可检查的机械规则（`check_segment_deps.py` 管依赖，`check_segment_sideeffects.py` 管启动顺序）。
+现在 116 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，第 1、2 条前提都已变成
+可检查的机械规则（`check_segment_deps.py` 管依赖与每段头部声明，`check_segment_sideeffects.py` 管启动顺序）。
 剩下两条满足后就可以开始切：
 
 1. **每个分段能列出明确依赖**：跨段依赖已落成 `web-src/deps.json`（使用方 -> 定义方 -> 成员，
-   当前 646 条，门禁强制“用了必须声明、声明必须用”）；切模块时把每条改写成
+   当前 647 条，门禁强制“用了必须声明、声明必须用”），并且 116 段每段头部都有 `@import` / `@export`
+   声明（由 `--apply-headers` 生成、门禁双向校验）；切模块时把每条改写成
    `import { loadLibrary } from "./02-library.js"` 并人工确认环路即可。
 2. **`99-boot.js` 是唯一启动入口**：已由 `check_segment_sideeffects.py` 锁住——除 `99-boot.js`
    的 `boot()` 外，任何分段在加载时只能定义、挂命名空间或 `MLD.init.register(fn)`，

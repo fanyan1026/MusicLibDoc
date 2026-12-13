@@ -1,5 +1,7 @@
 /* 分类规则的文本格式：每行「目录 | 关键词,关键词 | 字形」，后两段可省。
- * 字形只认 han / kana / hangul / latin；这里只做纯字符串解析与序列化，不读 DOM。 */
+ * 字形只认 han / kana / hangul / latin；这里只做纯字符串解析与序列化，不读 DOM。
+ * @export regions: categoryLines, orgScripts, parseCategoryLines
+ */
 (function (MLD) {
 const orgScripts = ["han", "kana", "hangul", "latin"];
 

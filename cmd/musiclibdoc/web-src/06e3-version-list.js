@@ -1,5 +1,9 @@
 /* 平台专辑候选列表渲染：版本卡片、本地多出/平台多出提示、歌手其它专辑。
- * 纯模板拼装，不发请求；查询与选版流程在 06e3-version-picker（加载晚于本段）。 */
+ * 纯模板拼装，不发请求；查询与选版流程在 06e3-version-picker（加载晚于本段）。
+ * @export actions: versionListHtml
+ * @import core: esc
+ * @import i18n: tr, trApi
+ */
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr, trApi } = MLD.i18n;

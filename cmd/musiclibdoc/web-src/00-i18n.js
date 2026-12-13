@@ -1,3 +1,6 @@
+/*
+ * @export i18n: apiErrTexts, applyI18nDOM, currentLang, formatText, normalizeLang, setLang, tr, trAction, trApi, trApiItem, trApiParams, trAuditAction, trAutoScrapeSummary, trFixDetails, trId, trIssueLabel, trJobLog, trJobMessage, trJobResult, trJobTitle, trLyricReview, trOrganizeNote, trResponseWarning, trScope, trServer
+ */
 (function (MLD) {
 /* 前端文案层：中文是源文案，英文按需在 I18N_TEXT.en 里补。
  * 迁移时优先把共享/动态文案写成 tr("中文 {变量}", {变量: ...})，

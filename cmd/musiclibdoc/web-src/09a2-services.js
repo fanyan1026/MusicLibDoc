@@ -1,3 +1,9 @@
+/*
+ * @export services: loadSourceHealth, renderSourceHealth
+ * @import core: api, esc, toast
+ * @import dom: $
+ * @import i18n: tr, trApiItem
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;

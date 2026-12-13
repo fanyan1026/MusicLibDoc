@@ -1,5 +1,10 @@
 /* 关于面板、版本检查与运行时长：从 10-init.js 拆出的独立模块。
- * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。 */
+ * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。
+ * @export about: checkUpdateNow, loadVersion
+ * @import dom: $
+ * @import i18n: tr
+ * @import net: apiUrl
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { tr } = MLD.i18n;

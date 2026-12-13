@@ -1,3 +1,8 @@
+/*
+ * @export core: THEME_CHOICES, THEME_KEY, applyTheme, currentThemePref, initTheme, markEmbedded, resolveTheme, scheduleThemeTimer, setThemePref, systemIsDark, timeIsDark
+ * @import dom: $, $$
+ * @import i18n: tr
+ */
 (function (MLD) {
 const { $, $$ } = MLD.dom;
 

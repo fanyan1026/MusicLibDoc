@@ -1,3 +1,10 @@
+/*
+ * @export actions: bindVersionSearch, versionSearchHtml
+ * @import actions: openVersions
+ * @import core: esc, toast
+ * @import dom: $
+ * @import i18n: tr
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, toast } = MLD.core;

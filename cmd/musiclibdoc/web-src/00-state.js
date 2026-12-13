@@ -1,3 +1,7 @@
+/*
+ * @export init: hooks, register, run
+ * @export shared: cacheBusyTimer, catDirRows, drawerOpen, libStatsSig, modalRequestSeq, refreshPromise
+ */
 (function (MLD) {
 /* 乐库医生 MusicLibDoc —— 状态层
  *

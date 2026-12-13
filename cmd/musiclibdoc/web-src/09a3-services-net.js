@@ -1,3 +1,10 @@
+/*
+ * @export services: lookupArtistAliases, renderNet, runNetprobe
+ * @import actions: runQueryJob
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: apiErrTexts, tr, trApiItem
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;

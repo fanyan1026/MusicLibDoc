@@ -1,7 +1,12 @@
 /* ---------------- 曲目全量（/api/tracks）按需加载 ----------------
    /api/tracks 在万级曲库下是 MB 级响应（每首带 issues/extra/路径）。首屏只拉专辑骨架，
    真正要用的时候再拉：统计/警告列表、目录树、按歌名搜索；专辑详情走 ensureAlbumTracks
-   的单张补拉，不需要它。并发调用共用同一次请求，拉完统一通知等着的视图重绘。 */
+   的单张补拉，不需要它。并发调用共用同一次请求，拉完统一通知等着的视图重绘。
+ * @export library: ensureTracks, loadTracks, notifyTracksReady, onTracksReady, tracksPending
+ * @import core: esc
+ * @import i18n: tr
+ * @import net: api
+ */
 (function (MLD) {
 const S = MLD.state;
 const { esc } = MLD.core;

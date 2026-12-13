@@ -1,3 +1,11 @@
+/*
+ * @export organize: organizeAlbum, organizeOne
+ * @import core: api, toast
+ * @import dom: $
+ * @import i18n: tr, trOrganizeNote, trResponseWarning
+ * @import intake: loadIntakeQueue
+ * @import organize: orgAlbumKey, orgCanPlace, orgDropItem, previewOrganize
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

@@ -1,3 +1,14 @@
+/*
+ * @export tools: currentToolFolder, initCueTool, initOrganizeTool, renderToolFolders, setToolFolder, toolFilteredItems, toolFolderLabel, toolPathOf
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: tr
+ * @import intake: renderIntakeList
+ * @import organize: previewOrganize, renderOrganizePreview
+ * @import regions: loadOrgStyle, loadRegions
+ * @import services: renderCueList, scanCue
+ * @import tools: fillOrgForm
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

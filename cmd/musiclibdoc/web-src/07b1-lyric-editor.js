@@ -1,3 +1,14 @@
+/*
+ * @export ui: openEditor, saveEditor
+ * @import core: esc, toast
+ * @import dom: $, $$
+ * @import i18n: tr, trApiItem
+ * @import jobs: watchJob
+ * @import net: api
+ * @import settings: refreshData
+ * @import shared: modalRequestSeq
+ * @import ui: hideModal, isCurrentModalRequest, showModal
+ */
 (function (MLD) {
 const { $$, $ } = MLD.dom;
 const { esc, toast } = MLD.core;

@@ -1,3 +1,8 @@
+/*
+ * @export main: MENU_TABS, categoryCounts
+ * @import i18n: tr
+ * @import library: hasInfoIssue
+ */
 (function (MLD) {
 const S = MLD.state;
 const { tr } = MLD.i18n;

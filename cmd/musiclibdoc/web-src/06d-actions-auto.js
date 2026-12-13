@@ -1,3 +1,12 @@
+/*
+ * @export actions: autoProcessAlbums, confirmAlbumSuggestion, previewAlbumTags, scrapeAlbumTags, scrapeTrackTags
+ * @import actions: startJob, withDryRun
+ * @import core: api, toast
+ * @import i18n: tr
+ * @import library: ensureAlbumTracks, loadLibrary
+ * @import main: renderMain
+ * @import ui: openAlbumTagPreview
+ */
 (function (MLD) {
 const S = MLD.state;
 const { api, toast } = MLD.core;

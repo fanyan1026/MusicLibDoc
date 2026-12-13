@@ -1,3 +1,11 @@
+/*
+ * @export settings: dirProbeFailLine, dirProbeFailText, dirProbeFailedBlock, loadDirProbe, refreshDirProbe, scheduleDirProbe, stopDirProbeTimer
+ * @import core: API_BASE, api, esc, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import settings: cacheSectionVisible
+ * @import shared: drawerOpen
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api, toast, API_BASE } = MLD.core;

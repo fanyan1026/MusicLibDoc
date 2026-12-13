@@ -1,3 +1,14 @@
+/*
+ * @export pages: settings, settings.openAutoModal
+ * @import actions: startJob
+ * @import core: esc, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import net: api
+ * @import pages: settings
+ * @import settings: openDrawer
+ * @import ui: hideModal, showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

@@ -1,6 +1,15 @@
 /* 工具页与待整理/地区表事件：CUE 分割、整理参数、工具页 tab、文件夹分组、
  * 最近入库的分页与选中、地区表的「忘记 / 归类」。
- * 从 10b1 按连续区间拆出，绑定顺序与拆分前一致。 */
+ * 从 10b1 按连续区间拆出，绑定顺序与拆分前一致。
+ * @export events: bindToolEvents
+ * @import dom: $, $$
+ * @import intake: loadIntakeQueue, renderIntakeDetail, renderIntakeList, setIntakeScope
+ * @import organize: renderOrganizePreview, runOrganize
+ * @import regions: applyOrgPreset, detectOrgStyle, forgetRegion, runRegionCheck, setRegionCategory
+ * @import services: renderCueList, scanCue, splitCue, tagCue
+ * @import settings: openDrawer
+ * @import tools: openToolPage, renderToolFolders, setToolFolder
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

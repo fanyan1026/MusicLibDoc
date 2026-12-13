@@ -1,3 +1,7 @@
+/*
+ * @export jobs: scheduleLibRefresh
+ * @import settings: refreshData
+ */
 (function (MLD) {
 
 /* 任务收尾后的曲库刷新闸门：多个任务接连结束时只真正刷新一次。 */

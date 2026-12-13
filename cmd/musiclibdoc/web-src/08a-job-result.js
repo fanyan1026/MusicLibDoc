@@ -1,5 +1,9 @@
 /* 任务结果汇总：把 job.summary 翻成「一行统计 + 明细表 + 折叠块」的 HTML。
- * 纯计算，不读 DOM；由 08a 的 renderJob 决定是否显示。 */
+ * 纯计算，不读 DOM；由 08a 的 renderJob 决定是否显示。
+ * @export jobs: jobResultHtml
+ * @import core: API_BASE, esc
+ * @import i18n: tr, trAction, trApiItem, trFixDetails, trJobResult, trServer
+ */
 (function (MLD) {
 const { esc, API_BASE } = MLD.core;
 const { tr, trServer, trFixDetails, trJobResult, trApiItem, trAction } = MLD.i18n;

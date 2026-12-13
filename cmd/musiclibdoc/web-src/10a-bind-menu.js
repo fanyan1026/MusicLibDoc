@@ -1,5 +1,15 @@
 /* 顶部“更多工具”菜单动作：从 10-init.js 拆出的导航模块。
- * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。 */
+ * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。
+ * @export nav: bindMenuActions
+ * @import actions: autoProcessAlbums, batchFixAlbums, batchFixTracks, downloadAlbums, downloadTracks, matchAlbums, resolveAlbums, scrapeAlbumTags, scrapeTrackTags, verifyContent
+ * @import core: toast
+ * @import detail: viewAlbums
+ * @import dom: $
+ * @import i18n: tr
+ * @import main: albumScopeIds, batchFixSelected, flagTracks, markAlbums, selectCurrentList, selectedTrackIds
+ * @import tree: openDirTagsEditor, selectedTracksInDir
+ * @import ui: confirmDo
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

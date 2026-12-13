@@ -1,3 +1,12 @@
+/*
+ * @export library: handleTrackTool, statRowHtml
+ * @import actions: fixTrackCode, flagTrack, inlineExport, inlineWrite, renameAudioTrack, scrapeTrackTags, trackById
+ * @import core: esc
+ * @import detail: openAlbum, trackActionButtons
+ * @import i18n: tr
+ * @import library: hasInfoIssue
+ * @import ui: openCandidates, openEditor, openTrackMetaEditor, playTrack, previewTrack
+ */
 (function (MLD) {
 const S = MLD.state;
 const { esc } = MLD.core;

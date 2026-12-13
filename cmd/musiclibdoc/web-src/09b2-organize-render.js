@@ -1,3 +1,11 @@
+/*
+ * @export organize: renderOrganizePreview
+ * @import core: esc
+ * @import dom: $
+ * @import i18n: tr
+ * @import organize: orgAlbumKey, orgAlbumLabel, orgBadge, orgCanPlace, orgPreviewMeta
+ * @import tools: currentToolFolder, toolFilteredItems, toolFolderLabel
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

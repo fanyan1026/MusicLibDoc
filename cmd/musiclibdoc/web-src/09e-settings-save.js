@@ -1,5 +1,15 @@
 /* 设置保存与全自动整理弹窗：从 10-init.js 拆出的第一个页面模块。
- * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。 */
+ * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。
+ * @export pages: settings, settings.saveConfig
+ * @import core: toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import net: api
+ * @import pages: settings, settings.configSaveBody
+ * @import services: renderCookieSaved
+ * @import settings: validateNotifyConfig
+ * @import tools: closeDrawer
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

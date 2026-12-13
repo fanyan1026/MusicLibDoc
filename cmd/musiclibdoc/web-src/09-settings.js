@@ -1,3 +1,15 @@
+/*
+ * @export settings: checkLibraryAutoRefresh, refreshData, startLibraryAutoRefresh
+ * @export shared: libStatsSig, refreshPromise
+ * @import core: api, toast
+ * @import detail: renderDetail
+ * @import i18n: tr
+ * @import intake: intakeDraftDirty, loadIntakeQueue
+ * @import library: loadLibrary, loadStatus
+ * @import main: renderMain
+ * @import organize: orgMarkPreviewStale
+ * @import shared: libStatsSig, refreshPromise
+ */
 (function (MLD) {
 const S = MLD.state;
 const { api, toast } = MLD.core;

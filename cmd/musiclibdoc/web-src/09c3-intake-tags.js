@@ -1,3 +1,11 @@
+/*
+ * @export intake: openIntakeTagEditor
+ * @import core: api, esc, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import intake: intakeTitleOf, loadIntakeQueue, triggerIntakeScan
+ * @import ui: hideModal, showModal
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;

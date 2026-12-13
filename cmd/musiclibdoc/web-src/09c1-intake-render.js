@@ -1,5 +1,11 @@
 /* 最近入库列表：作用域页签计数与左栏条目渲染（含专辑分组、分页「加载更早」）。
- * 详情面板在 09c1-intake-detail（加载早于本段）。 */
+ * 详情面板在 09c1-intake-detail（加载早于本段）。
+ * @export intake: renderIntakeList, renderIntakeScopeTabs
+ * @import core: esc
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import intake: intakeAlbumKey, intakeAlbumName, intakeSideTag, intakeTitleOf, loadIntakeQueue
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;

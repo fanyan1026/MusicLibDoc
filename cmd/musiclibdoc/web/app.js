@@ -891,7 +891,8 @@ Object.assign(MLD.library, { renderDirTracks });
 /* ---------------- 曲目全量（/api/tracks）按需加载 ----------------
    /api/tracks 在万级曲库下是 MB 级响应（每首带 issues/extra/路径）。首屏只拉专辑骨架，
    真正要用的时候再拉：统计/警告列表、目录树、按歌名搜索；专辑详情走 ensureAlbumTracks
-   的单张补拉，不需要它。并发调用共用同一次请求，拉完统一通知等着的视图重绘。 */
+   的单张补拉，不需要它。并发调用共用同一次请求，拉完统一通知等着的视图重绘。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { esc } = MLD.core;
@@ -1165,7 +1166,8 @@ function openDirTagsEditor(dir, trackIds) {
 Object.assign(MLD.tree, { openDirTagsEditor });
 })(window.MLD = window.MLD || {});
 /* 「快速修改标签」弹窗的表单模板：说明、曲目预览、三个文本字段、封面选择与底部按钮。
- * 纯模板，不绑事件；打开与提交流程在 03a-dir-tags（加载早于本段）。 */
+ * 纯模板，不绑事件；打开与提交流程在 03a-dir-tags（加载早于本段）。
+ */
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
@@ -1861,7 +1863,8 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { selectedTrackIds, albumUiState, selectedIssueCodes, selectedDownloadTrackIds });
 })(window.MLD = window.MLD || {});
 /* 专辑卡片按钮与「逐张处理」计划弹窗：只负责按钮文案与弹窗渲染，状态口径统一取
- * MLD.main.albumUiState（04c 定义）。 */
+ * MLD.main.albumUiState（04c 定义）。
+ */
 (function (MLD) {
 const { $$ } = MLD.dom;
 const { esc, toast } = MLD.core;
@@ -2057,7 +2060,8 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { renderToolActions, selectCurrentList });
 })(window.MLD = window.MLD || {});
 /* 工具动作栏的三类视图：目录模式、统计曲目模式、专辑模式。
- * 只算「该显示哪些按钮」，不读写勾选状态；分发在 04d1-tool-actions（加载早于本段）。 */
+ * 只算「该显示哪些按钮」，不读写勾选状态；分发在 04d1-tool-actions（加载早于本段）。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { tr } = MLD.i18n;
@@ -2580,7 +2584,8 @@ function setPager(html) {
 Object.assign(MLD.detail, { pageMeta, pageNumbers, pagerHtml, setPager });
 })(window.MLD = window.MLD || {});
 /* 曲目卡片与按钮模板。动作计划（主/次/更多动作怎么算）在 05b1，加载晚于本段，
- * 因此按钮渲染只在调用时取 MLD.detail.trackActionPlan。 */
+ * 因此按钮渲染只在调用时取 MLD.detail.trackActionPlan。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { esc } = MLD.core;
@@ -2643,7 +2648,8 @@ Object.assign(MLD.detail, {
 });
 })(window.MLD = window.MLD || {});
 /* 单曲动作计划：给定一首曲目与渲染选项，算出「主按钮 / 次按钮 / 更多动作」三组动作及
- * 按钮文案。纯计算，不碰 DOM、不发请求；模板渲染在 05b（加载早于本段）。 */
+ * 按钮文案。纯计算，不碰 DOM、不发请求；模板渲染在 05b（加载早于本段）。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { tr } = MLD.i18n;
@@ -3681,7 +3687,8 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { unmatchAlbum });
 })(window.MLD = window.MLD || {});
 /* 平台专辑候选列表渲染：版本卡片、本地多出/平台多出提示、歌手其它专辑。
- * 纯模板拼装，不发请求；查询与选版流程在 06e3-version-picker（加载晚于本段）。 */
+ * 纯模板拼装，不发请求；查询与选版流程在 06e3-version-picker（加载晚于本段）。
+ */
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr, trApi } = MLD.i18n;
@@ -4862,7 +4869,8 @@ function renderJob(j) {
 Object.assign(MLD.jobs, { renderJob });
 })(window.MLD = window.MLD || {});
 /* 任务结果汇总：把 job.summary 翻成「一行统计 + 明细表 + 折叠块」的 HTML。
- * 纯计算，不读 DOM；由 08a 的 renderJob 决定是否显示。 */
+ * 纯计算，不读 DOM；由 08a 的 renderJob 决定是否显示。
+ */
 (function (MLD) {
 const { esc, API_BASE } = MLD.core;
 const { tr, trServer, trFixDetails, trJobResult, trApiItem, trAction } = MLD.i18n;
@@ -5902,7 +5910,8 @@ Object.assign(MLD.services, {
 });
 })(window.MLD = window.MLD || {});
 /* Cookie 登录态检测：把 /api/cookie/check 的结果渲染成「有效/失效/受限/未填写」标签，
- * 带序号防抖，避免旧响应覆盖新结果。加载晚于 09a2c，清除 Cookie 时由后者调用 invalidate。 */
+ * 带序号防抖，避免旧响应覆盖新结果。加载晚于 09a2c，清除 Cookie 时由后者调用 invalidate。
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
@@ -7025,7 +7034,8 @@ Object.assign(MLD.intake, {
 });
 })(window.MLD = window.MLD || {});
 /* 最近入库队列的纯数据 helper：条目查找、草稿脏判定、标题、专辑分组与侧边标签。
- * 只读 S.intakeQueue 与右侧表单，不发请求；加载早于 09c，供加载/渲染各段共用。 */
+ * 只读 S.intakeQueue 与右侧表单，不发请求；加载早于 09c，供加载/渲染各段共用。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -7087,7 +7097,8 @@ Object.assign(MLD.intake, {
 });
 })(window.MLD = window.MLD || {});
 /* 最近入库详情面板：右侧的目标路径、随行文件、专辑批量按钮与逐条操作按钮。
- * 列表渲染在 09c1-intake-render（加载晚于本段）；队列加载在 09c-intake。 */
+ * 列表渲染在 09c1-intake-render（加载晚于本段）；队列加载在 09c-intake。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -7174,7 +7185,8 @@ function renderIntakeDetail() {
 Object.assign(MLD.intake, { renderIntakeDetail });
 })(window.MLD = window.MLD || {});
 /* 最近入库列表：作用域页签计数与左栏条目渲染（含专辑分组、分页「加载更早」）。
- * 详情面板在 09c1-intake-detail（加载早于本段）。 */
+ * 详情面板在 09c1-intake-detail（加载早于本段）。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
@@ -7591,7 +7603,8 @@ Object.assign(MLD.regions, {
 });
 })(window.MLD = window.MLD || {});
 /* 分类规则的文本格式：每行「目录 | 关键词,关键词 | 字形」，后两段可省。
- * 字形只认 han / kana / hangul / latin；这里只做纯字符串解析与序列化，不读 DOM。 */
+ * 字形只认 han / kana / hangul / latin；这里只做纯字符串解析与序列化，不读 DOM。
+ */
 (function (MLD) {
 const orgScripts = ["han", "kana", "hangul", "latin"];
 
@@ -7745,7 +7758,8 @@ Object.assign(MLD.regions, {
 });
 })(window.MLD = window.MLD || {});
 /* 设置保存与全自动整理弹窗：从 10-init.js 拆出的第一个页面模块。
- * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。 */
+ * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -7886,7 +7900,8 @@ MLD.pages.settings = MLD.pages.settings || {};
 MLD.pages.settings.openAutoModal = openAutoModal;
 })(window.MLD = window.MLD || {});
 /* 设置页表单 -> /api/config 请求体：只读取 DOM 与当前 S.config，不发请求。
- * 返回 {error} 表示不该继续保存（账号密码类改动需走专属按钮）。 */
+ * 返回 {error} 表示不该继续保存（账号密码类改动需走专属按钮）。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -7974,7 +7989,8 @@ MLD.pages.settings = MLD.pages.settings || {};
 MLD.pages.settings.configSaveBody = configSaveBody;
 })(window.MLD = window.MLD || {});
 /* 关于面板、版本检查与运行时长：从 10-init.js 拆出的独立模块。
- * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。 */
+ * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
@@ -8464,7 +8480,8 @@ Object.assign(MLD.settings, {
 });
 })(window.MLD = window.MLD || {});
 /* 缓存清理入口：封面缓存与试听缓存的确认弹窗、调用与结果提示。
- * 统计与任务占用轮询在 09g-settings-panels（加载早于本段）。 */
+ * 统计与任务占用轮询在 09g-settings-panels（加载早于本段）。
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
@@ -8701,7 +8718,8 @@ async function loadCatDirCandidates(force) {
 Object.assign(MLD.settings, { openDrawer, loadCatDirCandidates });
 })(window.MLD = window.MLD || {});
 /* 顶部“更多工具”菜单动作：从 10-init.js 拆出的导航模块。
- * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。 */
+ * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -8795,7 +8813,8 @@ function bindMenuActions() {
   MLD.nav = { bindMenuActions };
 })(window.MLD = window.MLD || {});
 /* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
- * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ */
 (function (MLD) {
 const { $$, $ } = MLD.dom;
 const { currentLang, setLang } = MLD.i18n;
@@ -8871,7 +8890,8 @@ function bindMainEvents() {
 })(window.MLD = window.MLD || {});
 /* 工具页与待整理/地区表事件：CUE 分割、整理参数、工具页 tab、文件夹分组、
  * 最近入库的分页与选中、地区表的「忘记 / 归类」。
- * 从 10b1 按连续区间拆出，绑定顺序与拆分前一致。 */
+ * 从 10b1 按连续区间拆出，绑定顺序与拆分前一致。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
@@ -8958,7 +8978,8 @@ MLD.events = MLD.events || {};
 MLD.events.bindToolEvents = bindToolEvents;
 })(window.MLD = window.MLD || {});
 /* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
- * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { API_BASE, toast } = MLD.core;
@@ -9073,7 +9094,8 @@ function bindSettingsEvents() {
   MLD.events.settings = bindSettingsEvents;
 })(window.MLD = window.MLD || {});
 /* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
- * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
@@ -9179,7 +9201,8 @@ function bindJobsEvents() {
   MLD.events.jobs = bindJobsEvents;
 })(window.MLD = window.MLD || {});
 /* 事件绑定编排：按原顺序调用三个域模块，不在这里写具体事件。
- * 通过 MLD.init.register 注册，99-boot.js 统一执行。 */
+ * 通过 MLD.init.register 注册，99-boot.js 统一执行。
+ */
 (function (MLD) {
   function bindEvents() {
     MLD.events.main();
@@ -9190,7 +9213,8 @@ function bindJobsEvents() {
   MLD.init.register(bindEvents);
 })(window.MLD = window.MLD || {});
 /* 启动编排：只做 health 检查、初始化钩子、首屏数据加载。
- * 具体页面逻辑在 09x/10x 模块里，本文件不绑定业务事件。 */
+ * 具体页面逻辑在 09x/10x 模块里，本文件不绑定业务事件。
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

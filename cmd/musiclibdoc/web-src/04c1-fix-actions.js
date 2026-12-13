@@ -1,3 +1,11 @@
+/*
+ * @export main: autoDownloadForFix, batchFixSelected
+ * @import actions: batchFixTracks, withDryRun
+ * @import core: api, toast
+ * @import i18n: tr
+ * @import jobs: watchJob
+ * @import main: selectedDownloadTrackIds, selectedIssueCodes, selectedTrackIds
+ */
 (function (MLD) {
 const S = MLD.state;
 const { api, toast } = MLD.core;

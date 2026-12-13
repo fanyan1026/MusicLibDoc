@@ -1,3 +1,7 @@
+/*
+ * @export stateApi: MODE_SET_KEYS, MODE_STATE_KEYS, STATE_SCHEMA, defaultsForMode, dumpState, restoreMode, saveMode, setState, stateCheck
+ * @import init: register
+ */
 (function (MLD) {
 /* 状态字段登记、浏览模式快照与调试自检。状态对象在 00-state 里先建好。 */
 const S = MLD.state;

@@ -1,3 +1,12 @@
+/*
+ * @export intake: ignoreIntake, loadIntakeQueue, revertIntake
+ * @import core: api, esc, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import intake: intakeItemById, renderIntakeDetail, renderIntakeList, renderIntakeScopeTabs
+ * @import main: renderMenu
+ * @import settings: refreshData
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

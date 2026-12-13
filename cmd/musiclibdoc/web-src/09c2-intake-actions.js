@@ -1,3 +1,12 @@
+/*
+ * @export intake: initIntakeTool, saveIntakePath, setIntakeScope, triggerIntakeScan
+ * @import actions: startJob
+ * @import core: api, toast
+ * @import dom: $
+ * @import i18n: tr, trOrganizeNote
+ * @import intake: loadIntakeQueue, renderIntakeDetail, renderIntakeList, renderIntakeScopeTabs
+ * @import tools: renderToolFolders
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

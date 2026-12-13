@@ -1,3 +1,11 @@
+/*
+ * @export actions: renderDownloadPreview
+ * @import actions: pvCompareRows, pvTrackPickable, pvTrackRows, startJob, withDryRun
+ * @import core: api, esc, toast
+ * @import dom: $, $$
+ * @import i18n: tr
+ * @import ui: hideModal, showModal
+ */
 (function (MLD) {
 const { $$, $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;

@@ -1,5 +1,10 @@
 /* Cookie 登录态检测：把 /api/cookie/check 的结果渲染成「有效/失效/受限/未填写」标签，
- * 带序号防抖，避免旧响应覆盖新结果。加载晚于 09a2c，清除 Cookie 时由后者调用 invalidate。 */
+ * 带序号防抖，避免旧响应覆盖新结果。加载晚于 09a2c，清除 Cookie 时由后者调用 invalidate。
+ * @export services: checkCookies, invalidateCookieState, renderCookieState, scheduleCookieCheck
+ * @import core: api, esc
+ * @import dom: $
+ * @import i18n: tr, trApiItem
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;

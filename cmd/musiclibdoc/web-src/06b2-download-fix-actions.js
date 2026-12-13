@@ -1,3 +1,12 @@
+/*
+ * @export actions: downloadAlbums, downloadTracks, fixAlbum, fixTrackCode, fixTracks, renameAudioTrack
+ * @import actions: albumById, albumIsMatched, localActionsFor, quickFix, startJob, withDryRun
+ * @import core: api, toast
+ * @import i18n: tr
+ * @import library: ensureAlbumTracks
+ * @import main: openAlbumPlan
+ * @import settings: refreshData
+ */
 (function (MLD) {
 const S = MLD.state;
 const { api, toast } = MLD.core;

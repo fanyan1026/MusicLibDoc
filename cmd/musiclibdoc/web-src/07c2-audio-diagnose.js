@@ -1,3 +1,9 @@
+/*
+ * @export ui: reportAudioError
+ * @import core: toast
+ * @import i18n: tr, trApi
+ * @import net: api
+ */
 (function (MLD) {
 const { tr, trApi } = MLD.i18n;
 const { toast } = MLD.core;

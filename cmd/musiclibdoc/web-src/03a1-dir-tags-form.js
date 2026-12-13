@@ -1,5 +1,9 @@
 /* 「快速修改标签」弹窗的表单模板：说明、曲目预览、三个文本字段、封面选择与底部按钮。
- * 纯模板，不绑事件；打开与提交流程在 03a-dir-tags（加载早于本段）。 */
+ * 纯模板，不绑事件；打开与提交流程在 03a-dir-tags（加载早于本段）。
+ * @export tree: dirTagsFormHtml
+ * @import core: esc
+ * @import i18n: tr
+ */
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;

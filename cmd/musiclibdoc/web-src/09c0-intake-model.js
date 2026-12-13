@@ -1,5 +1,9 @@
 /* 最近入库队列的纯数据 helper：条目查找、草稿脏判定、标题、专辑分组与侧边标签。
- * 只读 S.intakeQueue 与右侧表单，不发请求；加载早于 09c，供加载/渲染各段共用。 */
+ * 只读 S.intakeQueue 与右侧表单，不发请求；加载早于 09c，供加载/渲染各段共用。
+ * @export intake: intakeAlbumItems, intakeAlbumKey, intakeAlbumName, intakeDraftDirty, intakeItemById, intakeSideTag, intakeTitleOf
+ * @import dom: $
+ * @import i18n: tr
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

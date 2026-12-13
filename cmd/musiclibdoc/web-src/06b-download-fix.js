@@ -1,3 +1,12 @@
+/*
+ * @export actions: albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, autoMatchAlbum, downloadAlbumFlow, previewAlbumDownload, renderMainKeepScroll, showPreviewError
+ * @import actions: openVersions, renderDownloadPreview, resolveAlbums, runQueryJob
+ * @import core: api, esc, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import main: renderMain
+ * @import ui: isCurrentModalRequest, showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

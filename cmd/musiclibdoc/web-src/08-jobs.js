@@ -1,3 +1,11 @@
+/*
+ * @export jobs: JOB_FINAL, applyWatcherJob, ensureJobPoller, fmtTimeCS, jobPct, liveWatchers, offsetLabel, syncJobClose
+ * @import actions: applyLiveResolveItems, renderMainKeepScroll
+ * @import dom: $
+ * @import i18n: tr
+ * @import jobs: finishWatcher, finishWatcherWithError, renderJob, renderJobList, syncScanBusy
+ * @import net: api
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

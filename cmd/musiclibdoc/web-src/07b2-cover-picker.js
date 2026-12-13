@@ -1,3 +1,7 @@
+/*
+ * @export ui: cssAttr, pickImageAsJPEG
+ * @import i18n: tr
+ */
 (function (MLD) {
 const { tr } = MLD.i18n;
 

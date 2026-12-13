@@ -1,3 +1,11 @@
+/*
+ * @export organize: openOrgTagEditor
+ * @import core: api, esc, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import organize: previewOrganize
+ * @import ui: hideModal, showModal
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

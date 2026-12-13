@@ -1,5 +1,12 @@
 /* 缓存清理入口：封面缓存与试听缓存的确认弹窗、调用与结果提示。
- * 统计与任务占用轮询在 09g-settings-panels（加载早于本段）。 */
+ * 统计与任务占用轮询在 09g-settings-panels（加载早于本段）。
+ * @export settings: clearCoverCache, clearPlayCache
+ * @import core: api, toast
+ * @import dom: $
+ * @import i18n: tr, trApiItem, trServer
+ * @import settings: loadCacheInfo
+ * @import ui: confirmDo
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;

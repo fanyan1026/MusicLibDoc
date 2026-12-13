@@ -1,3 +1,6 @@
+/*
+ * @export tree: DIR_CASE_INSENSITIVE, coreNormPath, dirKey
+ */
 (function (MLD) {
 /* 路径归一与比较口径：目录树构建/渲染、目录内取曲目、改标签弹窗共用。 */
 function coreNormPath(p) {

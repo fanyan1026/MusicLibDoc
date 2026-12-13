@@ -1,3 +1,15 @@
+/*
+ * @export jobs: cancelJob, finishWatcher, watchJob
+ * @import core: toast
+ * @import detail: renderDetail
+ * @import dom: $
+ * @import i18n: tr, trApiItem, trJobLog, trServer
+ * @import jobs: ensureJobPoller, liveWatchers, pollJobs, renderJob, scheduleLibRefresh, syncJobClose, syncScanBusy
+ * @import library: renderTrackResults
+ * @import main: patchLocalTrack, renderMain
+ * @import net: api
+ * @import organize: orgMarkPreviewStale
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;

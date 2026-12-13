@@ -1,3 +1,10 @@
+/*
+ * @export jobs: SCAN_SLOT_KINDS, ensureScanBusyPoll, setScanBusy, syncScanBusy
+ * @import dom: $
+ * @import i18n: tr
+ * @import jobs: liveWatchers
+ * @import net: api
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
