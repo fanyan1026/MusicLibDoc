@@ -913,9 +913,9 @@ const I18N_TEXT = {
     "动作": "Action",
     "曲目": "Track",
     "结果": "Result",
-    "原因": "Reason",
-    "这些曲目没有写入标记，修正后可以重新勾选再操作。":
-      "These tracks were left unchanged. Fix the reason and select them again to retry.",
+    "ui.batch.skip.reason": "Reason",
+    "ui.batch.skip.hint": "These tracks were left unchanged. Fix the reason and select them again to retry.",
+    "ui.batch.skip.more": "{n} more not shown",
     "第 {n} 位": "Position {n}",
     "任务": "Task",
     "状态": "Status",

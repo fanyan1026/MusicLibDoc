@@ -131,13 +131,13 @@ func TestDropLyricIssuesKeepsEmptySlice(t *testing.T) {
 func TestSetFlagSuccessCodes(t *testing.T) {
 	dir := t.TempDir()
 	rec := Obj{"path": filepath.Join(dir, "a.flac")}
-	if ok, code, msg := SetFlag(rec, "instrumental", true, true); !ok || code != "flag_instrumental_dry_create" {
+	if ok, code, msg, _ := SetFlag(rec, "instrumental", true, true); !ok || code != "flag_instrumental_dry_create" {
 		t.Fatalf("纯音乐预检码不对: ok=%v code=%q msg=%s", ok, code, msg)
 	}
-	if _, code, _ := SetFlag(rec, "instrumental", false, true); code != "flag_instrumental_cleared" {
+	if _, code, _, _ := SetFlag(rec, "instrumental", false, true); code != "flag_instrumental_cleared" {
 		t.Fatalf("取消纯音乐码不对: %q", code)
 	}
-	if _, code, _ := SetFlag(rec, "perfect", false, true); code != "flag_perfect_cleared" {
+	if _, code, _, _ := SetFlag(rec, "perfect", false, true); code != "flag_perfect_cleared" {
 		t.Fatalf("取消已处理码不对: %q", code)
 	}
 }

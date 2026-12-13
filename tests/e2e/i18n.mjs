@@ -126,3 +126,19 @@ test("新后端错误按详情码翻译，旧任务仍兼容中文正则", async
   expect(text.collect).toBe("Could not read the unsorted directory; no files were moved this run: /vol2/inbox");
   expect(text.preview).toBe("Failed to build the organize preview for /vol2/inbox. Check that the unsorted directory exists and is readable.");
 });
+
+test("trId 按稳定 id 取英文，中文回退调用点默认值", async ({ page }) => {
+  await openHome(page);
+  const text = await page.evaluate(() => {
+    window.setLang("en");
+    const en = window.trId("ui.batch.skip.reason", "原因");
+    const enVars = window.trId("ui.batch.skip.hint", "默认值不应出现");
+    window.setLang("zh-CN");
+    const zh = window.trId("ui.batch.skip.reason", "原因");
+    return { en, enVars, zh };
+  });
+  expect(text.en).toBe("Reason");
+  expect(text.enVars).toBe("These tracks were left unchanged. Fix the reason and select them again to retry.");
+  // 中文界面用调用点默认值，所以改中文措辞不会影响英文表。
+  expect(text.zh).toBe("原因");
+});

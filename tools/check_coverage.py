@@ -42,7 +42,7 @@ BASELINE = ROOT / "tools" / "coverage_baseline.json"
 DEFAULT_TOLERANCE = 0.5
 # 新包（profile 里有、基线里没有）的最低覆盖率。ratchet 只拦「比基线更低」，
 # 不设这条的话，新拆出来的包删掉全部断言也能通过。
-NEW_PACKAGE_MIN = 30.0
+NEW_PACKAGE_MIN = 40.0
 # 纯常量包：没有可执行语句，写测试没有意义。
 NO_TEST_PACKAGES = {"internal/envkeys"}
 # node_modules 里的 Go 代码（flatted 自带的替换实现）不属于本仓库，不纳入门禁。

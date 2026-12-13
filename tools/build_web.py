@@ -41,6 +41,37 @@ def gather():
     return parts, names
 
 
+def expected_names():
+    """分段清单：以 tools/split_web.py 的 CUTS 为准，不依赖文件名字典序。
+
+    gather() 用 sorted() 收集文件，命名一旦让字典序与 CUTS 不一致，
+    app.js 的拼接顺序就会悄悄改变（运行时报错或行为错位），所以这里直接拦。
+    00-i18n.js 单独产出 i18n.js，不进 app.js，CUTS 里没有它，这里补在最前。
+    """
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        from split_web import CUTS
+    finally:
+        sys.path.pop(0)
+    return [I18N_SRC] + [name for name, _ in CUTS]
+
+
+def layout_problem(names):
+    expected = expected_names()
+    if names == expected:
+        return None
+    missing = [n for n in expected if n not in names]
+    extra = [n for n in names if n not in expected]
+    detail = []
+    if missing:
+        detail.append("缺少分段：" + "、".join(missing) + "（CUTS 有、web-src 里没有）")
+    if extra:
+        detail.append("多出文件：" + "、".join(extra) + "（web-src 里有、CUTS 里没有，需补进 CUTS）")
+    if not detail:
+        detail.append("文件名集合一致但拼接顺序与 CUTS 不同：" + " → ".join(names))
+    return "；".join(detail)
+
+
 def split_i18n(parts, names):
     """00-i18n.js 单独成文件，其余按原顺序拼 app.js。"""
     i = names.index(I18N_SRC)
@@ -68,6 +99,12 @@ def main():
             return
         sys.exit("web-src 不存在，先运行 tools/split_web.py")
     parts, names = got
+    problem = layout_problem(names)
+    if problem:
+        print("web-src 的分段与 tools/split_web.py 的 CUTS 不一致：", file=sys.stderr)
+        print("  " + problem, file=sys.stderr)
+        print("先同步 CUTS（新增/改名/调序都要改），再拼 app.js。", file=sys.stderr)
+        sys.exit(1)
     i18n_text, app_text, app_count = split_i18n(parts, names)
 
     old_app, old_i18n = read(APP), read(I18N)

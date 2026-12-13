@@ -45,9 +45,12 @@ function showFlagSkipped(label, rows) {
   const body = rows.slice(0, 100).map(s => `<tr><td>${esc(s.name || s.id || "")}</td><td>${esc(trApiItem({
     error_code: s.reason_code, error_params: s.reason_params, error: s.reason
   }))}</td></tr>`).join("");
-  showModal(tr("跳过"), tr("{label} · {n} 首", { label, n: rows.length }), `
-    <div class="hint">${tr("这些曲目没有写入标记，修正后可以重新勾选再操作。")}</div>
-    <table><thead><tr><th>${tr("曲目")}</th><th>${tr("原因")}</th></tr></thead><tbody>${body}</tbody></table>`);
+  // 表格只列前 100 条，超出时在副标题里说清楚还剩多少，不要静默截断。
+  const sub = tr("{label} · {n} 首", { label, n: rows.length }) +
+    (rows.length > 100 ? " · " + trId("ui.batch.skip.more", "其余 {n} 条未显示", { n: rows.length - 100 }) : "");
+  showModal(tr("跳过"), sub, `
+    <div class="hint">${trId("ui.batch.skip.hint", "这些曲目没有写入标记，修正后可以重新勾选再操作。")}</div>
+    <table><thead><tr><th>${tr("曲目")}</th><th>${trId("ui.batch.skip.reason", "原因")}</th></tr></thead><tbody>${body}</tbody></table>`);
 }
 
 async function markAlbums(ids, flag, value) {

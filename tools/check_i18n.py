@@ -575,6 +575,40 @@ def tr_missing():
     return missing
 
 
+GO_BASELINE = ROOT / "tools" / "i18n_go_baseline.json"
+GO_CN_ERR_RE = re.compile(
+    r'(?:fmt\.Errorf|errors\.New)\(\s*("(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)'
+)
+
+
+def go_chinese_error_items():
+    """生产代码里用中文直接构造的错误文本（文件::文本）。
+
+    这些文本可能被包成 AppError、DetailError 或任务详情透到界面；
+    新增必须走 code+params，否则英文界面会退回中文。
+    """
+    items = set()
+    for base in ("internal", "cmd"):
+        for path in sorted((ROOT / base).rglob("*.go")):
+            if path.name.endswith("_test.go") or "testdata" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8")
+            rel = path.relative_to(ROOT).as_posix()
+            for m in GO_CN_ERR_RE.finditer(text):
+                msg = decode_go_escapes(m.group(1)[1:-1])
+                if re.search(r"[\u4e00-\u9fff]", msg):
+                    items.add(f"{rel}::{msg}")
+    return items
+
+
+def go_chinese_error_new():
+    """冻结之外新增的中文错误文本：界面文案应改成错误码。"""
+    if not GO_BASELINE.exists():
+        return [f"缺少 {GO_BASELINE.relative_to(ROOT)}，先运行 python tools/check_i18n.py --write-go"]
+    frozen = set(json.loads(GO_BASELINE.read_text(encoding="utf-8")).get("items", []))
+    return sorted(go_chinese_error_items() - frozen)
+
+
 def go_err_missing():
     """httpapi 里 WriteErr 的单一中文字面量必须能在英文表里查到。"""
     keys = en_dict_keys()
@@ -1558,6 +1592,15 @@ def main():
         print(f"已写入 {KEY_BASELINE.relative_to(ROOT)}（冻结 {len(chinese_dict_keys())} 个中文 key）")
         return 0
 
+    if "--write-go" in sys.argv:
+        items = sorted(go_chinese_error_items())
+        GO_BASELINE.write_text(
+            json.dumps({"items": items}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8", newline="\n",
+        )
+        print(f"已写入 {GO_BASELINE.relative_to(ROOT)}（冻结 {len(items)} 条中文错误文本）")
+        return 0
+
     items = scan_items()
     counts = {name: len(values) for name, values in items.items()}
     if "--write" in sys.argv:
@@ -1631,6 +1674,18 @@ def main():
             print("  " + item, file=sys.stderr)
         if len(bad) > 20:
             print(f"  ……共 {len(bad)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_chinese_error_new()
+    if missing:
+        print("以下新增错误文本用中文直接构造（可能经 AppError / 任务详情透到界面）：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        print("\n界面文案改用错误码（@api/<code> + params）；确属内部诊断的，"
+              "在 tools/i18n_go_baseline.json 用 --write-go 收编前先确认不会展示给用户。",
+              file=sys.stderr)
         return 1
 
     missing = go_err_missing()
