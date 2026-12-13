@@ -69,6 +69,7 @@ CUTS = [
     ("07b-meta-editor.js", "previewTrack"),
     ("07b1-lyric-editor.js", "openEditor"),
     ("07b2-cover-picker.js", ""),
+    ("07b3-meta-cover.js", "metaCoverBlock"),
     ("07c-playback.js", "playTrack"),
     ("07c1-playback-lyric.js", "lyricHtml"),
     ("07c2-audio-diagnose.js", "reportAudioError"),

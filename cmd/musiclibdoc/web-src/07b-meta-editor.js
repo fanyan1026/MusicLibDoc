@@ -1,7 +1,7 @@
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, mediaUrl, toast } = MLD.core;
+const { esc, toast } = MLD.core;
 const { tr, apiErrTexts } = MLD.i18n;
 const { showModal, hideModal } = MLD.ui;
 
@@ -57,19 +57,8 @@ function openMetaEditor(tracks, opts) {
     ? tr("刮削结果：平台专辑「{album}」 / 艺人「{artist}」", { album: esc(pv.album && pv.album.name || ""), artist: esc(pv.album && pv.album.artist || "") })
     : tr("当前专辑还没有匹配平台专辑，下面是本地现有标签");
   const oneTrack = tracks.length === 1 ? tracks[0] : null;
-  const coverBlock = oneTrack ? `
-    <div class="me-cover">
-      <img id="meCoverImg" src="${mediaUrl("/api/track/cover?track_id=" + encodeURIComponent(oneTrack.id))}" alt="" onerror="this.classList.add('empty')">
-      <div class="me-cover-side">
-        <b>${tr("封面")}</b>
-        <span class="hint">${tr("当前这首歌的封面。选图后会压成 JPEG，只嵌入这一首，不动同专辑其他曲目。")}</span>
-        <div class="me-cover-actions">
-          <button class="ghost" id="meCoverPick">${tr("选择图片")}</button>
-          <button class="ghost" id="meCoverReset" disabled>${tr("恢复原封面")}</button>
-          <span class="muted" id="meCoverState">${tr("未更换")}</span>
-        </div>
-      </div>
-    </div>` : "";
+  // 封面块与其交互在 07b3 里，加载晚于本段，运行时取用。
+  const coverBlock = MLD.ui.metaCoverBlock(oneTrack);
   // sub 由 showModal 用 textContent 写入，这里不能再 esc，否则 & ' 会显示成实体。
   showModal(tracks.length === 1 ? tr("编辑歌曲标签") : tr("确认刮削结果"), opts.sub || "", `
     <div class="ed-meta">
@@ -87,33 +76,7 @@ function openMetaEditor(tracks, opts) {
       <button class="ghost" id="meCancel">${tr("取消")}</button>
       <button class="primary" id="meSave">${tr("写入标签")}</button>
     </div>`);
-  let pendingCover = null;
-  if (oneTrack) {
-    const coverImg = $("#meCoverImg");
-    const coverState = $("#meCoverState");
-    const coverReset = $("#meCoverReset");
-    const originalCover = coverImg.getAttribute("src");
-    $("#meCoverPick").addEventListener("click", async () => {
-      try {
-        const data = await MLD.ui.pickImageAsJPEG();
-        if (!data) return;
-        pendingCover = data;
-        coverImg.src = data;
-        coverImg.classList.remove("empty");
-        coverState.textContent = tr("已选择新封面，写入后生效");
-        coverReset.disabled = false;
-      } catch (e) {
-        toast(tr("读取图片失败：{error}", { error: e.message }), "err");
-      }
-    });
-    coverReset.addEventListener("click", () => {
-      pendingCover = null;
-      coverImg.src = originalCover;
-      coverImg.classList.remove("empty");
-      coverState.textContent = tr("未更换");
-      coverReset.disabled = true;
-    });
-  }
+  const getCover = MLD.ui.wireMetaCover(oneTrack);
   $("#meCancel").addEventListener("click", hideModal);
   $("#meSave").addEventListener("click", async () => {
     const payload = {
@@ -128,7 +91,7 @@ function openMetaEditor(tracks, opts) {
           album: $(`.me-album[data-tid="${MLD.ui.cssAttr(t.id)}"]`).value.trim(),
           album_artist: $(`.me-album-artist[data-tid="${MLD.ui.cssAttr(t.id)}"]`).value.trim(),
           track_no: $(`.me-track[data-tid="${MLD.ui.cssAttr(t.id)}"]`).value.trim(),
-          ...(oneTrack && t.id === oneTrack.id && pendingCover ? { cover_data: pendingCover } : {}),
+          ...(oneTrack && t.id === oneTrack.id && getCover() ? { cover_data: getCover() } : {}),
         };
       }).filter(Boolean),
     };
