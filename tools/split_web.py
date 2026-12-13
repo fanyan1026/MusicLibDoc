@@ -50,6 +50,7 @@ CUTS = [
     ("05a1-album-pager.js", ""),
     ("05b-track-card.js", "trackFixLabel"),
     ("06a-actions-core.js", "trackById"),
+    ("06a1-inline-lyrics.js", ""),
     ("06b-download-fix.js", "albumById"),
     ("06b0-download-row.js", ""),
     ("06b1-download-preview.js", "compareLyricLinesHTML"),
