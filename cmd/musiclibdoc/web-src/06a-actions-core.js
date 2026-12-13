@@ -2,13 +2,8 @@
  * @export actions: dryRunNow, flagTrack, hasFixable, localActionsFor, runQueryJob, startJob, syncJobbarSpace, trackById, withDryRun
  * @import actions: trackModalJob
  * @import core: api, toast
-
  * @import dom: $
  * @import i18n: tr, trApiItem, trServer
-
- * @import main: patchLocalTrack
-
-
  * @import ui: isCurrentModalRequest
  * @import cmd: run
  */
@@ -34,7 +29,7 @@ async function flagTrack(id, flag, value) {
     toast(r.message_code
       ? trApiItem({ code: r.message_code, params: r.message_params, message: r.message })
       : (trServer(r.message) || tr("已更新标记")), "ok");
-    if (r.track) MLD.main.patchLocalTrack(r.track);
+    if (r.track) MLD.cmd.run("main.patchLocalTrack", r.track);
     if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
     MLD.cmd.run("main.render");
     MLD.cmd.run("settings.refreshData");

@@ -1,11 +1,9 @@
 /*
  * @export detail: albumDetailPlan, handleDetailAction
  * @import actions: autoMatchAlbum, confirmAlbumSuggestion, downloadAlbumFlow, fixAlbum, fixTrackCode, flagTrack, inlineExport, inlineWrite, renameAudioTrack, scrapeAlbumTags, scrapeTrackTags, trackById, unmatchAlbum, verifyContent
-
  * @import core: toast
  * @import i18n: tr
- * @import main: albumUiState, openAlbumPlan
-
+ * @import main: albumUiState
  * @import tree: openDirTagsEditor
  * @import ui: openCandidates, openEditor, openTrackMetaEditor, previewTrack
  * @import cmd: run
@@ -56,7 +54,7 @@ function handleDetailAction(al, act, btn) {
     S.view = "albums"; S.currentAlbum = null; S.selTracks.clear(); S.filter = "all"; S.statKind = null;
     MLD.cmd.run("main.render");
   }
-  else if (act === "dlalbum") MLD.main.openAlbumPlan([al.id], false, "download");
+  else if (act === "dlalbum") MLD.cmd.run("main.openAlbumPlan", [al.id], false, "download");
   else if (act === "redownloadalbum") MLD.actions.downloadAlbumFlow(al.id, { forceAll: true });
   else if (act === "autoresolve") MLD.actions.autoMatchAlbum(al);
   else if (act === "confirmalbum") MLD.actions.confirmAlbumSuggestion(al);

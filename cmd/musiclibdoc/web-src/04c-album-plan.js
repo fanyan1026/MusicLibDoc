@@ -8,7 +8,7 @@
  * @import i18n: tr
  * @import main: albumUiState
  * @import ui: hideModal, showModal
- * @import cmd: run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const { $$ } = MLD.dom;
@@ -92,4 +92,6 @@ function openAlbumPlan(ids, overwrite, mode) {
 /* 专辑卡片动作与多选计划弹窗（视图层）。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { albumCardActions, openAlbumPlan });
+
+MLD.cmd.on("main.openAlbumPlan", openAlbumPlan);
 })(window.MLD = window.MLD || {});

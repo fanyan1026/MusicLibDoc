@@ -1,17 +1,18 @@
 /* 最近入库详情面板：右侧的目标路径、随行文件、专辑批量按钮与逐条操作按钮。
  * 列表渲染在 09c1-intake-render（加载晚于本段）；队列加载在 09c-intake。
+ * @import cmd: on, run
  * @export intake: renderIntakeDetail
  * @import core: esc
  * @import dom: $
  * @import i18n: tr, trOrganizeNote
- * @import intake: ignoreIntake, intakeAlbumItems, intakeItemById, intakeSideTag, intakeTitleOf, markIntake, markIntakeAlbum, openIntakeTagEditor, revertIntake, revertIntakeAlbum, saveIntakePath
+ * @import intake: intakeAlbumItems, intakeItemById, intakeSideTag, intakeTitleOf, markIntake, markIntakeAlbum, openIntakeTagEditor, revertIntakeAlbum, saveIntakePath
  */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
-const { intakeItemById, intakeTitleOf, intakeAlbumItems, intakeSideTag, revertIntake, ignoreIntake } = MLD.intake;
+const { intakeItemById, intakeTitleOf, intakeAlbumItems, intakeSideTag } = MLD.intake;
 
 function renderIntakeDetail() {
   const body = $("#intakeDetail");
@@ -79,9 +80,9 @@ function renderIntakeDetail() {
   const btnMark = $("#intakeMark");
   if (btnMark) btnMark.addEventListener("click", () => MLD.intake.markIntake(it, confirmed));
   const btnRev = $("#intakeRevertOne");
-  if (btnRev) btnRev.addEventListener("click", () => revertIntake(it.id));
+  if (btnRev) btnRev.addEventListener("click", () => MLD.cmd.run("intake.revertIntake", it.id));
   const btnIgn = $("#intakeIgnoreOne");
-  if (btnIgn) btnIgn.addEventListener("click", () => ignoreIntake(it.id));
+  if (btnIgn) btnIgn.addEventListener("click", () => MLD.cmd.run("intake.ignoreIntake", it.id));
   const btnMarkAl = $("#intakeMarkAlbum");
   if (btnMarkAl) btnMarkAl.addEventListener("click", () => MLD.intake.markIntakeAlbum(it, confirmed));
   const btnRevAl = $("#intakeRevertAlbum");
@@ -90,4 +91,6 @@ function renderIntakeDetail() {
 
 /* 最近入库详情面板渲染。 */
 Object.assign(MLD.intake, { renderIntakeDetail });
+
+MLD.cmd.on("intake.renderIntakeDetail", renderIntakeDetail);
 })(window.MLD = window.MLD || {});

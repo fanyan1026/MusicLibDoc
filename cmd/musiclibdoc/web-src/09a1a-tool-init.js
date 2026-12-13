@@ -31,13 +31,13 @@ async function initOrganizeTool() {
   // 整理完成或自动入库后缓存会标过期；不能再无条件复用旧预览，
   // 否则默认删源时旧行还在，点「入库」只会报「源文件不存在」。
   if (S.orgPreviewData && !S.orgPreviewStale) MLD.cmd.run("organize.renderOrganizePreview", S.orgPreviewData);
-  else MLD.cmd.run("organize.previewOrganize", );
+  else MLD.cmd.run("organize.previewOrganize");
 }
 
 function initCueTool() {
   renderToolFolders();
   if (S.cueData) MLD.cmd.run("services.renderCueList", S.cueData);
-  else MLD.cmd.run("services.scanCue", );
+  else MLD.cmd.run("services.scanCue");
 }
 
 // 结果按「源文件所在目录」分组：组织整理看 src，CUE 看 cue 文件本身。

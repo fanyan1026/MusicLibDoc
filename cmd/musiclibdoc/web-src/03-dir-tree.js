@@ -5,8 +5,8 @@
  * @import i18n: tr
  * @import library: tracksPending
  * @import main: updateSelInfo
- * @import tree: bindTree, renderDirTree, tracksInDir
- * @import cmd: on
+ * @import tree: bindTree, tracksInDir
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -30,7 +30,7 @@ function selectedTracksInDir(dir) {
 
 /* ---------------- 音乐库树（左栏两个视图：歌手/专辑、目录） ---------------- */
 function renderTree() {
-  if (S.sideTab === "dir") return MLD.tree.renderDirTree();
+  if (S.sideTab === "dir") return MLD.cmd.run("tree.renderDirTree");
   return renderAlbumTree();
 }
 

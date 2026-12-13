@@ -66,7 +66,7 @@ function bindMainEvents() {
       && !String(lastRow.dir || "").trim() && !String(lastRow.codes || "").trim();
     if (!blank) {
       MLD.shared.catDirRows.push({ cat: "", dir: "", codes: "" });
-      MLD.cmd.run("tools.renderCatDirRows", );
+      MLD.cmd.run("tools.renderCatDirRows");
     }
     const last = $$("#orgCatDirRows [data-k=cat]").pop();
     if (last) { last.focus(); last.scrollIntoView({ block: "nearest" }); }

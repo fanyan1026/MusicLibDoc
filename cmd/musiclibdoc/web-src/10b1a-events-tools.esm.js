@@ -4,7 +4,7 @@
  * @export events: bindToolEvents
  * @import dom: $, $$
  * @import cmd: run
- * @import intake: renderIntakeDetail, renderIntakeList, setIntakeScope
+ * @import intake: renderIntakeList, setIntakeScope
  * @import organize: runOrganize
  * @import regions: applyOrgPreset, detectOrgStyle, forgetRegion, runRegionCheck, setRegionCategory
  * @import services: scanCue, splitCue, tagCue
@@ -51,7 +51,7 @@ export function bindToolEvents() {
       if (row) {
         S.intakeSel = row.getAttribute("data-intake-id");
         MLD.intake.renderIntakeList();
-        MLD.intake.renderIntakeDetail();
+        MLD.cmd.run("intake.renderIntakeDetail");
         return;
       }
       const b = ev.target.closest("[data-folder]");

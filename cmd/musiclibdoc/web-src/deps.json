@@ -166,15 +166,13 @@
       ],
       "01-core.esm.js": [
         "cmd.on",
+        "cmd.run",
         "core.esc",
         "dom.$",
         "dom.$$"
       ],
       "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
-      ],
-      "03b-dir-tree-render.js": [
-        "tree.renderDirTree"
       ],
       "03c-dir-tree-bind.js": [
         "tree.bindTree",
@@ -240,6 +238,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "core.esc",
         "dom.$"
@@ -267,14 +266,8 @@
         "dom.$",
         "dom.$$"
       ],
-      "03-dir-tree.js": [
-        "tree.renderTree"
-      ],
       "03b-dir-tree-norm.esm.js": [
         "tree.dirKey"
-      ],
-      "03b-dir-tree-render.js": [
-        "tree.renderDirTree"
       ],
       "04b2-category-menu.js": [
         "main.renderMenu"
@@ -288,6 +281,7 @@
         "i18n.trServer"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "core.api",
         "core.esc",
@@ -366,6 +360,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "core.esc",
         "core.toast",
@@ -525,8 +520,7 @@
         "main.renderMenu"
       ],
       "04c-album-plan.js": [
-        "main.albumCardActions",
-        "main.openAlbumPlan"
+        "main.albumCardActions"
       ],
       "04d2-album-badges.esm.js": [
         "main.albumIssueTags",
@@ -563,9 +557,6 @@
       ],
       "04c-album-actions.js": [
         "main.albumUiState"
-      ],
-      "04c-album-plan.js": [
-        "main.openAlbumPlan"
       ],
       "06a-actions-core.js": [
         "actions.flagTrack",
@@ -649,9 +640,6 @@
         "core.toast",
         "dom.$"
       ],
-      "04a-selection.js": [
-        "main.patchLocalTrack"
-      ],
       "06b3-modal-jobs.esm.js": [
         "actions.trackModalJob"
       ],
@@ -691,9 +679,6 @@
       ],
       "06b1-download-preview.js": [
         "actions.renderDownloadPreview"
-      ],
-      "06c-actions-album.js": [
-        "actions.resolveAlbums"
       ],
       "07-modal.esm.js": [
         "ui.isCurrentModalRequest",
@@ -760,9 +745,6 @@
       "02-library.js": [
         "library.ensureAlbumTracks"
       ],
-      "04c-album-plan.js": [
-        "main.openAlbumPlan"
-      ],
       "06a-actions-core.js": [
         "actions.localActionsFor",
         "actions.startJob",
@@ -786,6 +768,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "core.api",
         "core.toast"
@@ -1196,9 +1179,6 @@
       "02b1-library-track-stats.js": [
         "library.renderTrackResults"
       ],
-      "04a-selection.js": [
-        "main.patchLocalTrack"
-      ],
       "08a2-job-list.js": [
         "jobs.pollJobs"
       ],
@@ -1562,9 +1542,6 @@
       "09c0-intake-model.esm.js": [
         "intake.intakeItemById"
       ],
-      "09c1-intake-detail.js": [
-        "intake.renderIntakeDetail"
-      ],
       "09c1-intake-render.js": [
         "intake.renderIntakeList",
         "intake.renderIntakeScopeTabs"
@@ -1584,12 +1561,10 @@
         "i18n.trOrganizeNote"
       ],
       "01-core.esm.js": [
+        "cmd.on",
+        "cmd.run",
         "core.esc",
         "dom.$"
-      ],
-      "09c-intake.js": [
-        "intake.ignoreIntake",
-        "intake.revertIntake"
       ],
       "09c0-intake-model.esm.js": [
         "intake.intakeAlbumItems",
@@ -1642,9 +1617,6 @@
       ],
       "09a1a-tool-init.js": [
         "tools.renderToolFolders"
-      ],
-      "09c1-intake-detail.js": [
-        "intake.renderIntakeDetail"
       ],
       "09c1-intake-render.js": [
         "intake.renderIntakeList",
@@ -1952,7 +1924,6 @@
         "actions.batchFixAlbums",
         "actions.batchFixTracks",
         "actions.matchAlbums",
-        "actions.resolveAlbums",
         "actions.verifyContent"
       ],
       "06d-actions-auto.js": [
@@ -2025,9 +1996,6 @@
       ],
       "09b1-organize-run.esm.js": [
         "organize.runOrganize"
-      ],
-      "09c1-intake-detail.js": [
-        "intake.renderIntakeDetail"
       ],
       "09c1-intake-render.js": [
         "intake.renderIntakeList"

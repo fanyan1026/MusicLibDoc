@@ -1,7 +1,7 @@
 /* 顶部“更多工具”菜单动作：从 10-init.js 拆出的导航模块。
  * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。
  * @export nav: bindMenuActions
- * @import actions: autoProcessAlbums, batchFixAlbums, batchFixTracks, downloadAlbums, downloadTracks, matchAlbums, resolveAlbums, scrapeAlbumTags, scrapeTrackTags, verifyContent
+ * @import actions: autoProcessAlbums, batchFixAlbums, batchFixTracks, downloadAlbums, downloadTracks, matchAlbums, scrapeAlbumTags, scrapeTrackTags, verifyContent
  * @import core: toast
  * @import detail: viewAlbums
  * @import dom: $
@@ -51,7 +51,7 @@ export function bindMenuActions() {
         case "album_autoresolve": {
           const list = aids.length ? aids : MLD.detail.viewAlbums().map(a => a.id);
           if (!list.length) return toast(tr("当前没有可自动匹配的专辑"), "err");
-          await MLD.actions.resolveAlbums(list, true);
+          await MLD.cmd.run("actions.resolveAlbums", list, true);
           break;
         }
         case "album_download":
@@ -59,7 +59,7 @@ export function bindMenuActions() {
           await MLD.actions.downloadAlbums(aids); break;
         case "album_resolve":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          MLD.actions.resolveAlbums(aids, true); break;
+          MLD.cmd.run("actions.resolveAlbums", aids, true); break;
         case "album_tag":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
           await MLD.actions.scrapeAlbumTags(aids); break;

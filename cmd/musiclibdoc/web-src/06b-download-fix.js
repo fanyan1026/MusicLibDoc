@@ -1,11 +1,9 @@
 /*
  * @export actions: albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, autoMatchAlbum, downloadAlbumFlow, previewAlbumDownload, renderMainKeepScroll, showPreviewError
- * @import actions: renderDownloadPreview, resolveAlbums, runQueryJob
-
+ * @import actions: renderDownloadPreview, runQueryJob
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr
-
  * @import ui: isCurrentModalRequest, showModal
  * @import cmd: run
  */
@@ -78,7 +76,7 @@ function autoMatchAlbum(al) {
       songs: al.songs_total ? tr(" · 平台 {n} 首", { n: al.songs_total }) : "",
     }));
   }
-  MLD.actions.resolveAlbums([al.id], true);
+  MLD.cmd.run("actions.resolveAlbums", [al.id], true);
 }
 
 function downloadAlbumFlow(albumId, opts) {

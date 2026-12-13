@@ -6,7 +6,7 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: renderDirTracks
- * @import main: albumCardActions, albumIssueTags, albumNameLine, albumStateTags, openAlbumPlan, renderMenu, updateSelInfo
+ * @import main: albumCardActions, albumIssueTags, albumNameLine, albumStateTags, renderMenu, updateSelInfo
  * @import cmd: on, run
  */
 (function (MLD) {
@@ -87,7 +87,7 @@ function renderGrid() {
     if (act === "match") return MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
     if (act === "confirmalbum") return MLD.actions.confirmAlbumSuggestion(MLD.actions.albumById(id));
     if (act === "verify") return MLD.actions.verifyContent([id]);
-    if (act === "dl") return MLD.main.openAlbumPlan([id], false, "download");
+    if (act === "dl") return MLD.cmd.run("main.openAlbumPlan", [id], false, "download");
     if (act === "tag") return MLD.actions.scrapeAlbumTags([id]);
   }));
 }

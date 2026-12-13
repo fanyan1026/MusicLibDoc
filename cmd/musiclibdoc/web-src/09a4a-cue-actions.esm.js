@@ -31,7 +31,7 @@ export async function tagCue(btn) {
       if (res) res.textContent = j.status === "done"
         ? tr("补标签 + 改名结束：去点「预览整理」按标签入库")
         : MLD.organize.jobFailText(j, tr("补标签 + 改名"));
-      MLD.cmd.run("services.scanCue", );
+      MLD.cmd.run("services.scanCue");
     });
   } catch (e) {
     btn.disabled = false;
@@ -67,13 +67,13 @@ export async function splitCue(btn, resume) {
           return splitCue(btn, true);
         }
         if (res) res.textContent = tr("已取消：目录里已有同名分轨（可用续切跳过它们）");
-        MLD.cmd.run("services.scanCue", );
+        MLD.cmd.run("services.scanCue");
         return;
       }
       if (res) res.textContent = j.status === "done"
         ? tr("切分结束：去点「预览整理」按标签入库")
         : MLD.organize.jobFailText(j, resume ? tr("续切") : tr("切分")) + tr("（残缺分轨可先清掉再重切）");
-      MLD.cmd.run("services.scanCue", );
+      MLD.cmd.run("services.scanCue");
     });
   } catch (e) {
     const msg = e && e.message ? e.message : "";

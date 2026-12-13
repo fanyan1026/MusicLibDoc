@@ -8,7 +8,7 @@
 
 
  * @import ui: showModal
- * @import cmd: run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -90,4 +90,6 @@ function albumScopeIds() {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { updateSelInfo, patchLocalTrack, flagTracks, showFlagSkipped, markAlbums, albumScopeIds });
+
+MLD.cmd.on("main.patchLocalTrack", patchLocalTrack);
 })(window.MLD = window.MLD || {});

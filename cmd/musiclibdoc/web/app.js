@@ -1049,7 +1049,7 @@ function selectedTracksInDir(dir) {
 
 /* ---------------- 音乐库树（左栏两个视图：歌手/专辑、目录） ---------------- */
 function renderTree() {
-  if (S.sideTab === "dir") return MLD.tree.renderDirTree();
+  if (S.sideTab === "dir") return MLD.cmd.run("tree.renderDirTree");
   return renderAlbumTree();
 }
 
@@ -1498,6 +1498,7 @@ function renderDirTree() {
 }
 
 MLD.tree.renderDirTree = renderDirTree;
+MLD.cmd.on("tree.renderDirTree", renderDirTree);
 })(window.MLD = window.MLD || {});
 /*
 
@@ -1508,7 +1509,7 @@ const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { toast } = MLD.core;
 const { tr } = MLD.i18n;
-const { renderDirTree, renderTree, dirKey } = MLD.tree;
+const { dirKey } = MLD.tree;
 
 function bindDirTree() {
   const tree = $("#tree");
@@ -1518,7 +1519,7 @@ function bindDirTree() {
       const p = c.getAttribute("data-dir-toggle");
       // 语义反转：dirCollapsed 存「折叠」的节点，点一下切换折叠状态。
       if (S.dirCollapsed.has(p)) S.dirCollapsed.delete(p); else S.dirCollapsed.add(p);
-      renderDirTree();
+      MLD.cmd.run("tree.renderDirTree");
     });
   });
   $$(".dir-node", tree).forEach(row => {
@@ -1533,7 +1534,7 @@ function bindDirTree() {
       if (S.selTracks.size) toast(tr("已清空 {n} 首之前的勾选", { n: S.selTracks.size }), "ok");
       S.selTracks.clear();
       MLD.cmd.run("main.render");
-      renderTree();
+      MLD.cmd.run("tree.renderTree");
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
   });
@@ -1563,7 +1564,7 @@ function bindTree() {
       const id = head.parentElement.getAttribute("data-artist");
       if (e.target.classList.contains("caret")) {
         if (S.openArtists.has(id)) S.openArtists.delete(id); else S.openArtists.add(id);
-        renderTree();
+        MLD.cmd.run("tree.renderTree");
         return;
       }
       // 左树负责定位：点艺术家名 = 主视图列出该艺术家全部专辑；再点一次取消范围。
@@ -1582,7 +1583,7 @@ function bindTree() {
       S.gridPage = 1;
       MLD.main.renderMenu();
       MLD.cmd.run("main.render");
-      renderTree();
+      MLD.cmd.run("tree.renderTree");
     });
   });
   $$(".a-check", tree).forEach(cb => {
@@ -1593,7 +1594,7 @@ function bindTree() {
       (artist.albums || []).forEach(al => {
         if (cb.checked) S.selAlbums.add(al.id); else S.selAlbums.delete(al.id);
       });
-      renderTree(); MLD.cmd.run("main.render");
+      MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render");
     });
   });
   $$(".al-check", tree).forEach(cb => {
@@ -1601,7 +1602,7 @@ function bindTree() {
       e.stopPropagation();
       const id = cb.getAttribute("data-album");
       if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-      renderTree(); MLD.cmd.run("main.render");
+      MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render");
     });
   });
   $$(".album-row", tree).forEach(row => {
@@ -1699,6 +1700,8 @@ function albumScopeIds() {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { updateSelInfo, patchLocalTrack, flagTracks, showFlagSkipped, markAlbums, albumScopeIds });
+
+MLD.cmd.on("main.patchLocalTrack", patchLocalTrack);
 })(window.MLD = window.MLD || {});
 /*
 
@@ -2053,6 +2056,8 @@ function openAlbumPlan(ids, overwrite, mode) {
 /* 专辑卡片动作与多选计划弹窗（视图层）。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { albumCardActions, openAlbumPlan });
+
+MLD.cmd.on("main.openAlbumPlan", openAlbumPlan);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { api, toast } = MLD.core;
@@ -2511,7 +2516,7 @@ function renderGrid() {
     if (act === "match") return MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
     if (act === "confirmalbum") return MLD.actions.confirmAlbumSuggestion(MLD.actions.albumById(id));
     if (act === "verify") return MLD.actions.verifyContent([id]);
-    if (act === "dl") return MLD.main.openAlbumPlan([id], false, "download");
+    if (act === "dl") return MLD.cmd.run("main.openAlbumPlan", [id], false, "download");
     if (act === "tag") return MLD.actions.scrapeAlbumTags([id]);
   }));
 }
@@ -2563,10 +2568,6 @@ Object.assign(MLD.detail, {
 // 分页器与详情页都要重绘网格；登记成命令把「网格 → 分页器」这条边也反转掉。
 MLD.cmd.on("detail.renderGrid", renderGrid);
 })(window.MLD = window.MLD || {});
-/*
-
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { tr } = MLD.i18n;
@@ -2613,7 +2614,7 @@ function handleDetailAction(al, act, btn) {
     S.view = "albums"; S.currentAlbum = null; S.selTracks.clear(); S.filter = "all"; S.statKind = null;
     MLD.cmd.run("main.render");
   }
-  else if (act === "dlalbum") MLD.main.openAlbumPlan([al.id], false, "download");
+  else if (act === "dlalbum") MLD.cmd.run("main.openAlbumPlan", [al.id], false, "download");
   else if (act === "redownloadalbum") MLD.actions.downloadAlbumFlow(al.id, { forceAll: true });
   else if (act === "autoresolve") MLD.actions.autoMatchAlbum(al);
   else if (act === "confirmalbum") MLD.actions.confirmAlbumSuggestion(al);
@@ -2872,12 +2873,6 @@ Object.assign(MLD.detail, {
   trackFixLabel, trackActionPlan,
 });
 })(window.MLD = window.MLD || {});
-/*
-
-
-
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -2900,7 +2895,7 @@ async function flagTrack(id, flag, value) {
     toast(r.message_code
       ? trApiItem({ code: r.message_code, params: r.message_params, message: r.message })
       : (trServer(r.message) || tr("已更新标记")), "ok");
-    if (r.track) MLD.main.patchLocalTrack(r.track);
+    if (r.track) MLD.cmd.run("main.patchLocalTrack", r.track);
     if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
     MLD.cmd.run("main.render");
     MLD.cmd.run("settings.refreshData");
@@ -3060,10 +3055,6 @@ async function inlineExport(tid) {
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { inlineWrite, inlineExport });
 })(window.MLD = window.MLD || {});
-/*
-
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -3133,7 +3124,7 @@ function autoMatchAlbum(al) {
       songs: al.songs_total ? tr(" · 平台 {n} 首", { n: al.songs_total }) : "",
     }));
   }
-  MLD.actions.resolveAlbums([al.id], true);
+  MLD.cmd.run("actions.resolveAlbums", [al.id], true);
 }
 
 function downloadAlbumFlow(albumId, opts) {
@@ -3437,9 +3428,6 @@ function pvTrackRows(items, opts) {
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { pvCompareRows, pvTrackRows });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { api, toast } = MLD.core;
@@ -3479,7 +3467,7 @@ async function downloadTracks(ids) {
     if (t && t.album_id && !albumIds.includes(t.album_id)) albumIds.push(t.album_id);
   });
   if (!albumIds.length) return toast(tr("这些曲目没有所属专辑信息"), "err");
-  MLD.main.openAlbumPlan(albumIds, false, "download");
+  MLD.cmd.run("main.openAlbumPlan", albumIds, false, "download");
 }
 
 async function fixAlbum(al) {
@@ -3677,6 +3665,8 @@ async function matchAlbums(ids) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { resolveAlbums, fallbackAlbumTracks, verifyContent, quickFix, batchFixTracks, batchFixAlbums, matchAlbums });
+
+MLD.cmd.on("actions.resolveAlbums", resolveAlbums);
 })(window.MLD = window.MLD || {});
 /*
 
@@ -5370,7 +5360,7 @@ async function finishWatcher(w, j) {
       const ids = Array.from(new Set(done.map(a => a.id)));
       const views = await Promise.all(ids.map(id =>
         MLD.net.api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
-      views.forEach(v => MLD.main.patchLocalTrack(v));
+      views.forEach(v => MLD.cmd.run("main.patchLocalTrack", v));
       MLD.cmd.run("main.render");
       if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
       if (S.statKind && S.view === "tracks") MLD.library.renderTrackResults();
@@ -5654,8 +5644,8 @@ function fillOrgForm(c) {
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
   // 地区类别表：类别 / 库里文件夹名 / 国家码，三处配置合成一张表。
   MLD.shared.catDirRows = MLD.cmd.run("tools.catDirRowsFromConfig", og);
-  MLD.cmd.run("tools.renderCatDirRows", );
-  MLD.cmd.run("settings.loadCatDirCandidates", );
+  MLD.cmd.run("tools.renderCatDirRows");
+  MLD.cmd.run("settings.loadCatDirCandidates");
   const spl = rg.split || {};
   // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
   const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
@@ -5899,13 +5889,13 @@ async function initOrganizeTool() {
   // 整理完成或自动入库后缓存会标过期；不能再无条件复用旧预览，
   // 否则默认删源时旧行还在，点「入库」只会报「源文件不存在」。
   if (S.orgPreviewData && !S.orgPreviewStale) MLD.cmd.run("organize.renderOrganizePreview", S.orgPreviewData);
-  else MLD.cmd.run("organize.previewOrganize", );
+  else MLD.cmd.run("organize.previewOrganize");
 }
 
 function initCueTool() {
   renderToolFolders();
   if (S.cueData) MLD.cmd.run("services.renderCueList", S.cueData);
-  else MLD.cmd.run("services.scanCue", );
+  else MLD.cmd.run("services.scanCue");
 }
 
 // 结果按「源文件所在目录」分组：组织整理看 src，CUE 看 cue 文件本身。
@@ -6438,7 +6428,7 @@ async function tagCue(btn) {
       if (res) res.textContent = j.status === "done"
         ? tr("补标签 + 改名结束：去点「预览整理」按标签入库")
         : MLD.organize.jobFailText(j, tr("补标签 + 改名"));
-      MLD.cmd.run("services.scanCue", );
+      MLD.cmd.run("services.scanCue");
     });
   } catch (e) {
     btn.disabled = false;
@@ -6474,13 +6464,13 @@ async function splitCue(btn, resume) {
           return splitCue(btn, true);
         }
         if (res) res.textContent = tr("已取消：目录里已有同名分轨（可用续切跳过它们）");
-        MLD.cmd.run("services.scanCue", );
+        MLD.cmd.run("services.scanCue");
         return;
       }
       if (res) res.textContent = j.status === "done"
         ? tr("切分结束：去点「预览整理」按标签入库")
         : MLD.organize.jobFailText(j, resume ? tr("续切") : tr("切分")) + tr("（残缺分轨可先清掉再重切）");
-      MLD.cmd.run("services.scanCue", );
+      MLD.cmd.run("services.scanCue");
     });
   } catch (e) {
     const msg = e && e.message ? e.message : "";
@@ -7228,9 +7218,6 @@ function orgCanPlace(it) {
 MLD.organize = MLD.organize || {};
 Object.assign(MLD.organize, { orgAlbumKey, orgAlbumLabel, orgBadge, orgCanPlace, orgPreviewMeta });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -7300,7 +7287,7 @@ async function loadIntakeQueue(more = false) {
       // 选中的那条被标记/撤销后从队列消失，自动落到第一条，别让右侧停在空气上。
       if (!intakeItemById(S.intakeSel)) S.intakeSel = (S.intakeQueue[0] || {}).id || null;
       MLD.intake.renderIntakeList();
-      MLD.intake.renderIntakeDetail();
+      MLD.cmd.run("intake.renderIntakeDetail");
       MLD.intake.renderIntakeScopeTabs();
     }
     MLD.main.renderMenu();
@@ -7332,6 +7319,9 @@ MLD.intake = MLD.intake || {};
 Object.assign(MLD.intake, {
   ignoreIntake, revertIntake, loadIntakeQueue,
 });
+
+MLD.cmd.on("intake.ignoreIntake", ignoreIntake);
+MLD.cmd.on("intake.revertIntake", revertIntake);
 // 被 8 个段调用（设置页刷新、整理完成、CUE、复核标记、事件按钮），
 // 直接引用会把它们全绑进 09c 的环；登记成命令，调用方只依赖 MLD.cmd。
 MLD.cmd.on("intake.loadQueue", loadIntakeQueue);
@@ -7406,7 +7396,7 @@ const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
-const { intakeItemById, intakeTitleOf, intakeAlbumItems, intakeSideTag, revertIntake, ignoreIntake } = MLD.intake;
+const { intakeItemById, intakeTitleOf, intakeAlbumItems, intakeSideTag } = MLD.intake;
 
 function renderIntakeDetail() {
   const body = $("#intakeDetail");
@@ -7474,9 +7464,9 @@ function renderIntakeDetail() {
   const btnMark = $("#intakeMark");
   if (btnMark) btnMark.addEventListener("click", () => MLD.intake.markIntake(it, confirmed));
   const btnRev = $("#intakeRevertOne");
-  if (btnRev) btnRev.addEventListener("click", () => revertIntake(it.id));
+  if (btnRev) btnRev.addEventListener("click", () => MLD.cmd.run("intake.revertIntake", it.id));
   const btnIgn = $("#intakeIgnoreOne");
-  if (btnIgn) btnIgn.addEventListener("click", () => ignoreIntake(it.id));
+  if (btnIgn) btnIgn.addEventListener("click", () => MLD.cmd.run("intake.ignoreIntake", it.id));
   const btnMarkAl = $("#intakeMarkAlbum");
   if (btnMarkAl) btnMarkAl.addEventListener("click", () => MLD.intake.markIntakeAlbum(it, confirmed));
   const btnRevAl = $("#intakeRevertAlbum");
@@ -7485,6 +7475,8 @@ function renderIntakeDetail() {
 
 /* 最近入库详情面板渲染。 */
 Object.assign(MLD.intake, { renderIntakeDetail });
+
+MLD.cmd.on("intake.renderIntakeDetail", renderIntakeDetail);
 })(window.MLD = window.MLD || {});
 /* 最近入库列表：作用域页签计数与左栏条目渲染（含专辑分组、分页「加载更早」）。
  * 详情面板在 09c1-intake-detail（加载早于本段）。
@@ -7557,7 +7549,7 @@ const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
-const { renderIntakeScopeTabs, renderIntakeList, renderIntakeDetail } = MLD.intake;
+const { renderIntakeScopeTabs, renderIntakeList } = MLD.intake;
 
 function initIntakeTool() {
   MLD.tools.renderToolFolders();
@@ -7569,7 +7561,7 @@ function initIntakeTool() {
   S.intakeHasMore = false;
   S.intakeTotal = 0;
   renderIntakeList();
-  renderIntakeDetail();
+  MLD.cmd.run("intake.renderIntakeDetail");
   MLD.cmd.run("intake.loadQueue");
 }
 
@@ -7584,7 +7576,7 @@ function setIntakeScope(scope) {
   S.intakeTotal = 0;
   renderIntakeScopeTabs();
   renderIntakeList();
-  renderIntakeDetail();
+  MLD.cmd.run("intake.renderIntakeDetail");
   MLD.cmd.run("intake.loadQueue");
 }
 
@@ -9098,7 +9090,7 @@ function bindMenuActions() {
         case "album_autoresolve": {
           const list = aids.length ? aids : MLD.detail.viewAlbums().map(a => a.id);
           if (!list.length) return toast(tr("当前没有可自动匹配的专辑"), "err");
-          await MLD.actions.resolveAlbums(list, true);
+          await MLD.cmd.run("actions.resolveAlbums", list, true);
           break;
         }
         case "album_download":
@@ -9106,7 +9098,7 @@ function bindMenuActions() {
           await MLD.actions.downloadAlbums(aids); break;
         case "album_resolve":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          MLD.actions.resolveAlbums(aids, true); break;
+          MLD.cmd.run("actions.resolveAlbums", aids, true); break;
         case "album_tag":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
           await MLD.actions.scrapeAlbumTags(aids); break;
@@ -9209,7 +9201,7 @@ function bindMainEvents() {
       && !String(lastRow.dir || "").trim() && !String(lastRow.codes || "").trim();
     if (!blank) {
       MLD.shared.catDirRows.push({ cat: "", dir: "", codes: "" });
-      MLD.cmd.run("tools.renderCatDirRows", );
+      MLD.cmd.run("tools.renderCatDirRows");
     }
     const last = $$("#orgCatDirRows [data-k=cat]").pop();
     if (last) { last.focus(); last.scrollIntoView({ block: "nearest" }); }
@@ -9274,7 +9266,7 @@ function bindToolEvents() {
       if (row) {
         S.intakeSel = row.getAttribute("data-intake-id");
         MLD.intake.renderIntakeList();
-        MLD.intake.renderIntakeDetail();
+        MLD.cmd.run("intake.renderIntakeDetail");
         return;
       }
       const b = ev.target.closest("[data-folder]");

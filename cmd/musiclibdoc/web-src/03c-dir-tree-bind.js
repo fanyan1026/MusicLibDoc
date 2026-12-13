@@ -6,7 +6,7 @@
  * @import i18n: tr
  * @import main: renderMenu
 
- * @import tree: dirKey, renderDirTree, renderTree
+ * @import tree: dirKey
  * @import cmd: run
  */
 (function (MLD) {
@@ -14,7 +14,7 @@ const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { toast } = MLD.core;
 const { tr } = MLD.i18n;
-const { renderDirTree, renderTree, dirKey } = MLD.tree;
+const { dirKey } = MLD.tree;
 
 function bindDirTree() {
   const tree = $("#tree");
@@ -24,7 +24,7 @@ function bindDirTree() {
       const p = c.getAttribute("data-dir-toggle");
       // 语义反转：dirCollapsed 存「折叠」的节点，点一下切换折叠状态。
       if (S.dirCollapsed.has(p)) S.dirCollapsed.delete(p); else S.dirCollapsed.add(p);
-      renderDirTree();
+      MLD.cmd.run("tree.renderDirTree");
     });
   });
   $$(".dir-node", tree).forEach(row => {
@@ -39,7 +39,7 @@ function bindDirTree() {
       if (S.selTracks.size) toast(tr("已清空 {n} 首之前的勾选", { n: S.selTracks.size }), "ok");
       S.selTracks.clear();
       MLD.cmd.run("main.render");
-      renderTree();
+      MLD.cmd.run("tree.renderTree");
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
   });
@@ -69,7 +69,7 @@ function bindTree() {
       const id = head.parentElement.getAttribute("data-artist");
       if (e.target.classList.contains("caret")) {
         if (S.openArtists.has(id)) S.openArtists.delete(id); else S.openArtists.add(id);
-        renderTree();
+        MLD.cmd.run("tree.renderTree");
         return;
       }
       // 左树负责定位：点艺术家名 = 主视图列出该艺术家全部专辑；再点一次取消范围。
@@ -88,7 +88,7 @@ function bindTree() {
       S.gridPage = 1;
       MLD.main.renderMenu();
       MLD.cmd.run("main.render");
-      renderTree();
+      MLD.cmd.run("tree.renderTree");
     });
   });
   $$(".a-check", tree).forEach(cb => {
@@ -99,7 +99,7 @@ function bindTree() {
       (artist.albums || []).forEach(al => {
         if (cb.checked) S.selAlbums.add(al.id); else S.selAlbums.delete(al.id);
       });
-      renderTree(); MLD.cmd.run("main.render");
+      MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render");
     });
   });
   $$(".al-check", tree).forEach(cb => {
@@ -107,7 +107,7 @@ function bindTree() {
       e.stopPropagation();
       const id = cb.getAttribute("data-album");
       if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-      renderTree(); MLD.cmd.run("main.render");
+      MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render");
     });
   });
   $$(".album-row", tree).forEach(row => {

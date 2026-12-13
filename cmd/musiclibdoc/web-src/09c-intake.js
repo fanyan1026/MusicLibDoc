@@ -4,9 +4,8 @@
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr
- * @import intake: intakeItemById, renderIntakeDetail, renderIntakeList, renderIntakeScopeTabs
+ * @import intake: intakeItemById, renderIntakeList, renderIntakeScopeTabs
  * @import main: renderMenu
-
  * @import cmd: on, run
  */
 (function (MLD) {
@@ -78,7 +77,7 @@ async function loadIntakeQueue(more = false) {
       // 选中的那条被标记/撤销后从队列消失，自动落到第一条，别让右侧停在空气上。
       if (!intakeItemById(S.intakeSel)) S.intakeSel = (S.intakeQueue[0] || {}).id || null;
       MLD.intake.renderIntakeList();
-      MLD.intake.renderIntakeDetail();
+      MLD.cmd.run("intake.renderIntakeDetail");
       MLD.intake.renderIntakeScopeTabs();
     }
     MLD.main.renderMenu();
@@ -110,6 +109,9 @@ MLD.intake = MLD.intake || {};
 Object.assign(MLD.intake, {
   ignoreIntake, revertIntake, loadIntakeQueue,
 });
+
+MLD.cmd.on("intake.ignoreIntake", ignoreIntake);
+MLD.cmd.on("intake.revertIntake", revertIntake);
 // 被 8 个段调用（设置页刷新、整理完成、CUE、复核标记、事件按钮），
 // 直接引用会把它们全绑进 09c 的环；登记成命令，调用方只依赖 MLD.cmd。
 MLD.cmd.on("intake.loadQueue", loadIntakeQueue);

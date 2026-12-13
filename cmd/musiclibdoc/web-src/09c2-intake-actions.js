@@ -5,7 +5,7 @@
  * @import dom: $
  * @import i18n: tr, trOrganizeNote
  * @import cmd: run
- * @import intake: renderIntakeDetail, renderIntakeList, renderIntakeScopeTabs
+ * @import intake: renderIntakeList, renderIntakeScopeTabs
  * @import tools: renderToolFolders
  */
 (function (MLD) {
@@ -13,7 +13,7 @@ const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
-const { renderIntakeScopeTabs, renderIntakeList, renderIntakeDetail } = MLD.intake;
+const { renderIntakeScopeTabs, renderIntakeList } = MLD.intake;
 
 function initIntakeTool() {
   MLD.tools.renderToolFolders();
@@ -25,7 +25,7 @@ function initIntakeTool() {
   S.intakeHasMore = false;
   S.intakeTotal = 0;
   renderIntakeList();
-  renderIntakeDetail();
+  MLD.cmd.run("intake.renderIntakeDetail");
   MLD.cmd.run("intake.loadQueue");
 }
 
@@ -40,7 +40,7 @@ function setIntakeScope(scope) {
   S.intakeTotal = 0;
   renderIntakeScopeTabs();
   renderIntakeList();
-  renderIntakeDetail();
+  MLD.cmd.run("intake.renderIntakeDetail");
   MLD.cmd.run("intake.loadQueue");
 }
 

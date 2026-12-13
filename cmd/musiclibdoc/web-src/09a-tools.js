@@ -54,8 +54,8 @@ function fillOrgForm(c) {
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
   // 地区类别表：类别 / 库里文件夹名 / 国家码，三处配置合成一张表。
   MLD.shared.catDirRows = MLD.cmd.run("tools.catDirRowsFromConfig", og);
-  MLD.cmd.run("tools.renderCatDirRows", );
-  MLD.cmd.run("settings.loadCatDirCandidates", );
+  MLD.cmd.run("tools.renderCatDirRows");
+  MLD.cmd.run("settings.loadCatDirCandidates");
   const spl = rg.split || {};
   // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
   const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");

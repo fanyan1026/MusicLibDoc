@@ -4,8 +4,6 @@
  * @import core: api, toast
  * @import i18n: tr
  * @import library: ensureAlbumTracks
- * @import main: openAlbumPlan
-
  * @import cmd: run
  */
 (function (MLD) {
@@ -47,7 +45,7 @@ async function downloadTracks(ids) {
     if (t && t.album_id && !albumIds.includes(t.album_id)) albumIds.push(t.album_id);
   });
   if (!albumIds.length) return toast(tr("这些曲目没有所属专辑信息"), "err");
-  MLD.main.openAlbumPlan(albumIds, false, "download");
+  MLD.cmd.run("main.openAlbumPlan", albumIds, false, "download");
 }
 
 async function fixAlbum(al) {

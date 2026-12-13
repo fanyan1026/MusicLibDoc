@@ -1,4 +1,5 @@
 /*
+ * @import cmd: on
  * @export tree: renderDirTree
  * @import core: esc
  * @import dom: $
@@ -91,4 +92,5 @@ function renderDirTree() {
 }
 
 MLD.tree.renderDirTree = renderDirTree;
+MLD.cmd.on("tree.renderDirTree", renderDirTree);
 })(window.MLD = window.MLD || {});
