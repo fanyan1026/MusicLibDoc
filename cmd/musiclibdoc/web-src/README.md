@@ -39,7 +39,8 @@
 | `07b1-lyric-editor.js` | 歌词编辑器：乱码行跳转/替换、预检与保存、保存结果本地化；通过 `MLD.ui.openEditor` 调用 |
 | `07c-playback.js` | 试听、歌词联动、整体偏移调整与音频错误诊断；暴露 `MLD.ui.playTrack` |
 | `08-jobs.js` | 任务列表与轮询、扫描槽位锁定、跨客户端 busy 探测；暴露 `MLD.jobs` 核心入口 |
-| `08a-job-detail.js` | 任务条渲染、任务详情弹窗、失败项重试；通过 `MLD.jobs` 取核心 helper |
+| `08a-job-detail.js` | 任务条：标题/阶段/进度/日志/结果汇总；通过 `MLD.jobs` 取核心 helper |
+| `08a1-job-modal.js` | 任务详情弹窗：元信息、结果/队列/日志与失败项重试 |
 | `08b-job-watch.js` | 任务跟随者：收尾、错误兜底、曲库刷新闸门、启动跟随与取消 |
 | `09-settings.js` | 刷新与自动刷新、操作记录、页签切换、`openDrawer` 总装、目录候选；暴露 `MLD.settings` 核心入口 |
 | `09g-settings-panels.js` | 缓存面板：试听/封面统计、任务占用轮询、清理入口；暴露 `MLD.settings` 缓存面板入口 |

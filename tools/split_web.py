@@ -57,6 +57,7 @@ CUTS = [
     ("07c-playback.js", "lyricHtml"),
     ("08-jobs.js", "fmtTimeCS"),
     ("08a-job-detail.js", "renderJob"),
+    ("08a1-job-modal.js", "jobStatusText"),
     ("08b-job-watch.js", "scheduleLibRefresh"),
     ("09-settings.js", "refreshData"),
     ("09a-tools.js", "@line:/* ---------------- 地区类别表 ----------------"),

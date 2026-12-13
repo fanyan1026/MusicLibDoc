@@ -205,6 +205,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     jobsDetail: typeof window.MLD?.jobs?.renderJob === "function"
       && typeof window.MLD?.jobs?.renderJobDetail === "function"
       && typeof window.MLD?.jobs?.closeJobDetail === "function",
+    jobsStrip: typeof window.MLD?.jobs?.renderJob === "function",
+    jobsModal: typeof window.MLD?.jobs?.openJobDetail === "function"
+      && typeof window.MLD?.jobs?.jobStatusText === "function",
     tools: typeof window.MLD?.tools?.setDrawerOpen === "function"
       && typeof window.MLD?.tools?.closeDrawer === "function",
     toolsCategory: typeof window.MLD?.tools?.catDirRowsFromConfig === "function"
@@ -329,6 +332,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.libraryRows).toBe(true);
   expect(loaded.tree).toBe(true);
   expect(loaded.jobs).toBe(true);
+  expect(loaded.jobsDetail).toBe(true);
+  expect(loaded.jobsStrip).toBe(true);
+  expect(loaded.jobsModal).toBe(true);
   expect(loaded.tools).toBe(true);
   expect(loaded.toolsCategory).toBe(true);
   expect(loaded.toolsPages).toBe(true);

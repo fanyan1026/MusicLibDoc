@@ -4563,7 +4563,7 @@ Object.assign(MLD.jobs, {
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, API_BASE, toast } = MLD.core;
+const { esc, API_BASE } = MLD.core;
 const { tr, trServer, trFixDetails, trJobResult, trApiItem, trJobTitle, trJobMessage, trAction, trJobLog } = MLD.i18n;
 
 const { jobPct, JOB_FINAL, syncJobClose } = MLD.jobs;
@@ -4663,10 +4663,20 @@ function renderJob(j) {
     $("#jobResult").classList.add("hidden");
     $("#jobResult").innerHTML = "";
   }
-  if (S.jobDetailOpen) renderJobDetail(j);
+  if (S.jobDetailOpen) MLD.jobs.renderJobDetail(j);
   syncJobClose();
   MLD.actions.syncJobbarSpace();
 }
+
+/* 任务条：标题/阶段/进度/日志/结果汇总。 */
+Object.assign(MLD.jobs, { renderJob });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, toast } = MLD.core;
+const { tr, trJobTitle, trJobMessage } = MLD.i18n;
+const { jobPct } = MLD.jobs;
 
 /* ---------------- 任务详情 ---------------- */
 
@@ -4757,9 +4767,9 @@ function closeJobDetail() {
   $("#jobModal").classList.add("hidden");
 }
 
-/* 任务条与任务详情弹窗。 */
+/* 任务详情弹窗：元信息、结果/队列/日志与失败项重试。 */
 Object.assign(MLD.jobs, {
-  renderJob, renderJobDetail, openJobDetail, closeJobDetail,
+  jobStatusText, renderJobDetail, openJobDetail, closeJobDetail,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
