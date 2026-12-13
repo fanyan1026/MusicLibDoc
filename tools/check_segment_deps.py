@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """分段依赖门禁：把 web-src 的隐式 MLD 依赖变成可检查的显式契约。
 
-检查三件事：
+检查两件事（都是拆段时真实踩过的坑）：
 1. 引用了不存在的成员：代码里出现 MLD.dom.x / MLD.jobs.y，但没有任何分段导出它。
 2. 加载时解构晚加载段：段首 `const { a } = MLD.x;` 而导出该成员的段排在后面，
-   运行时会拿到 undefined（拆段时最常见的坑）。
-3. 依赖环：A 段引用 B 段成员、B 段又引用 A 段成员（只在同域内按文件索引判断）。
+   运行时会拿到 undefined。
 
-退出码 1 表示有问题。用法：python tools/check_segment_deps.py [--verbose]
+另外 `--graph` 会打印段间依赖边（谁引用了谁的哪个成员），可直接作为未来
+ES module `import` 表的草稿；`--verbose` 打印每个命名空间的成员来源。
+注意边是「运行时调用」语义，环路（A 调 B、B 调 A）在 IIFE 阶段是合法的，
+只有「加载时解构」才必须无环。
+
+退出码 1 表示有问题。用法：python tools/check_segment_deps.py [--verbose] [--graph]
 """
 from __future__ import annotations
 
@@ -189,6 +193,7 @@ def main() -> int:
                 owners.setdefault(c, []).append((mem, p.name))
 
     problems: list[str] = []
+    edges: dict[tuple[str, str], set[str]] = {}   # (使用方, 定义方) -> 成员
 
     # 1 + 2：引用合法性 + 加载时解构晚加载
     for p in files:
@@ -213,6 +218,10 @@ def main() -> int:
                 have = {mem for mem, _ in owners.get(container, [])}
                 if member not in have:
                     problems.append(f"{p.name}: 引用了未导出的 {raw}")
+                    continue
+                for definer in {f for mem, f in owners.get(container, []) if mem == member}:
+                    if definer != p.name:
+                        edges.setdefault((p.name, definer), set()).add(f"{container}.{member}")
                 continue
             if tail[0] in containers:
                 continue    # 只是拿容器本身（如 MLD.ui）
@@ -241,6 +250,11 @@ def main() -> int:
         for c in sorted(owners):
             members = sorted({mem for mem, _ in owners[c]})
             print(f"{c}: {len(members)} 个成员，来自 {containers.get(c, '?')}")
+
+    if "--graph" in sys.argv:
+        print(f"## 段间依赖边（{len(edges)} 条，可直接作为 ES module import 草稿）")
+        for (src, dst), members in sorted(edges.items()):
+            print(f"{src} -> {dst}: " + ", ".join(sorted(members)))
 
     if problems:
         print(f"分段依赖门禁失败：{len(problems)} 个问题")
