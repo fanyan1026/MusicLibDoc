@@ -33,7 +33,8 @@
 | `05a-album-grid.js` | 专辑网格、视图内搜索、列表卡片事件 |
 | `05a0-album-actions.js` | 详情页整张动作计划与 `data-act` 分派；挂到 `MLD.detail` |
 | `05a1-album-pager.js` | 分页：页码计算、上下页按钮、翻页事件（网格与曲目清单共用） |
-| `05b-track-card.js` | 曲目卡片、单曲动作计划与按钮 |
+| `05b-track-card.js` | 曲目卡片模板与动作按钮渲染 |
+| `05b1-track-action-plan.js` | 单曲动作计划：主/次/更多动作与按钮文案（纯计算） |
 | `06a-actions-core.js` | 任务启动、标记、可修动作、dry-run 与查询任务；内嵌歌词两动作在 06a1 |
 | `06a1-inline-lyrics.js` | 内嵌歌词：写入音频、导出为 .lrc，均走确认弹窗 |
 | `06b-download-fix.js` | 专辑匹配判定、直播结果回填、下载入口与预览请求 |
@@ -125,7 +126,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 107 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 108 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

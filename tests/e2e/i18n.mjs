@@ -169,6 +169,7 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.detail?.renderGrid === "function"
       && typeof window.MLD?.detail?.bindGridSearch === "function",
     detailCard: typeof window.MLD?.detail?.trackActionPlan === "function"
+      && typeof window.MLD?.detail?.trackFixLabel === "function"
       && typeof window.MLD?.detail?.albumTrackCardHtml === "function",
     detailPage: typeof window.MLD?.detail?.albumDetailPlan === "function"
       && typeof window.MLD?.detail?.openAlbum === "function"

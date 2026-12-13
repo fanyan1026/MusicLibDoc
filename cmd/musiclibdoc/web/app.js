@@ -2533,10 +2533,74 @@ function setPager(html) {
 
 Object.assign(MLD.detail, { pageMeta, pageNumbers, pagerHtml, setPager });
 })(window.MLD = window.MLD || {});
+/* 曲目卡片与按钮模板。动作计划（主/次/更多动作怎么算）在 05b1，加载晚于本段，
+ * 因此按钮渲染只在调用时取 MLD.detail.trackActionPlan。 */
 (function (MLD) {
 const S = MLD.state;
 const { esc } = MLD.core;
 const { tr, trServer, trIssueLabel, trLyricReview } = MLD.i18n;
+
+function trackActionButtons(t, dataAttr, opts) {
+  const plan = MLD.detail.trackActionPlan(t, opts);
+  const btn = (x, primary) =>
+    `<button class="btn small ${primary ? "primary-ghost" : "ghost"}" ${dataAttr}="${x.act}" data-track="${esc(t.id)}"${x.code ? ` data-code="${esc(x.code)}"` : ""}${x.disabled ? " disabled" : ""}${x.title ? ` title="${esc(x.title)}"` : ""}>${x.label}</button>`;
+  const all = [plan.primary, plan.secondary, ...plan.more].filter(Boolean);
+  return all.map((x, i) => btn(x, i === 0)).join("");
+}
+
+function albumTrackToolsHtml(t) {
+  return trackActionButtons(t, "data-act", { showAlbum: false });
+}
+
+function albumTrackCardHtml(t, al) {
+  const st = ({ bad: tr("严重"), warn: tr("警告"), ok: tr("正常") })[t.status] || esc(t.status || "");
+  const meta = [];
+  if (t.duration) meta.push(Number(t.duration).toFixed(0) + "s");
+  if (t.title) meta.push(esc(t.title));
+  if (t.artist_raw && t.artist_raw !== al.artist) meta.push(tr("艺人 {name}", { name: esc(t.artist_raw) }));
+  if (t.compare && t.compare.verdict) {
+    const verdict = {
+      same: tr("与平台一致"), local_better: tr("本地更优"), remote_better: tr("平台更优"),
+      text_wrong: tr("正文不符"), doubt: tr("存疑"), axis_ok: tr("时间轴达标"), axis_short: tr("时间轴偏短")
+    }[t.compare.verdict] || t.compare.verdict;
+    const color = ["doubt", "text_wrong", "axis_short"].includes(t.compare.verdict) ? "var(--amber)" : "var(--muted)";
+    meta.push(`<span title="${esc(trServer(t.compare.detail || ""))}" style="color:${color}">${tr("已比对：{verdict}", { verdict: esc(verdict) })}</span>`);
+  }
+  if (t.instrumental) meta.push(tr("纯音乐"));
+  if (t.lyric_review) meta.push(`<span style="color:var(--amber)" title="${esc(trLyricReview(t))}">${tr("待确认")}</span>`);
+  if (t.perfect) meta.push(`<span style="color:var(--lime)">${tr("已处理")}</span>`);
+  if (t.notbilingual) meta.push(`<span style="color:var(--muted)" title="${tr("人工标记：这首不按双语处理")}">${tr("非双语")}</span>`);
+  if (t.verify && ["ok", "warn", "wrong"].includes(t.verify.status)) {
+    const vs = t.verify.status === "wrong" ? tr(" 错配") : (t.verify.status === "warn" ? tr(" 疑似") : "");
+    meta.push(`<span style="color:${t.verify.status === "ok" ? "var(--lime)" : "var(--amber)"}">${tr("已核对{state} {pct}%", { state: vs, pct: Math.round((t.verify.sim || 0) * 100) })}</span>`);
+  }
+  const safeIssues = t.issues || [];
+  const issues = safeIssues.length ? `<div class="album-issues">${safeIssues.map(i =>
+    `<span class="issue ${i.level === "high" ? "bad" : ""}${i.level === "info" ? " info" : ""}" title="${esc(trServer(i.detail))}">${i.level === "info" ? tr("提醒 · ") : ""}${esc(trIssueLabel(i))}<small> · ${esc(trServer(i.detail))}</small></span>`).join("")}</div>`
+    : `<div class="sr-sub muted">${tr("无问题")}</div>`;
+  const disc = (al.discs || 0) > 1 ? `<small class="muted">${tr("CD{disc} · {track}　", { disc: t.disc || 1, track: esc(t.track_no || "") })}</small>` : "";
+  return `<div class="stat-row album-track">
+    <div class="sr-check"><input type="checkbox" data-tk="${t.id}" ${S.selTracks.has(t.id) ? "checked" : ""} aria-label="${tr("选择 {name}", { name: esc(t.name) })}"></div>
+    <div class="sr-main">
+      <div class="sr-name">${disc}${esc(t.name)}</div>
+      <div class="sr-sub">${meta.join(" · ")}</div>
+      ${issues}
+    </div>
+    <div class="sr-mid"><span class="sr-status"><span class="status-dot ${esc(t.status)}"></span>${esc(st)}</span></div>
+    <div class="sr-tools">${albumTrackToolsHtml(t)}</div>
+  </div>`;
+}
+
+/* 曲目卡片模板。 */
+Object.assign(MLD.detail, {
+  trackActionButtons, albumTrackToolsHtml, albumTrackCardHtml,
+});
+})(window.MLD = window.MLD || {});
+/* 单曲动作计划：给定一首曲目与渲染选项，算出「主按钮 / 次按钮 / 更多动作」三组动作及
+ * 按钮文案。纯计算，不碰 DOM、不发请求；模板渲染在 05b（加载早于本段）。 */
+(function (MLD) {
+const S = MLD.state;
+const { tr } = MLD.i18n;
 
 function trackFixLabel(t) {
   const issue = (t.issues || []).find(i => i.fix && !i.manual && i.fix !== "download_lyric" && i.fix !== "replace_lyric") || {};
@@ -2614,61 +2678,9 @@ function trackActionPlan(t, opts) {
   return { primary, secondary, more, hasLrc, inst, fixable };
 }
 
-function trackActionButtons(t, dataAttr, opts) {
-  const plan = trackActionPlan(t, opts);
-  const btn = (x, primary) =>
-    `<button class="btn small ${primary ? "primary-ghost" : "ghost"}" ${dataAttr}="${x.act}" data-track="${esc(t.id)}"${x.code ? ` data-code="${esc(x.code)}"` : ""}${x.disabled ? " disabled" : ""}${x.title ? ` title="${esc(x.title)}"` : ""}>${x.label}</button>`;
-  const all = [plan.primary, plan.secondary, ...plan.more].filter(Boolean);
-  return all.map((x, i) => btn(x, i === 0)).join("");
-}
-
-function albumTrackToolsHtml(t) {
-  return trackActionButtons(t, "data-act", { showAlbum: false });
-}
-
-function albumTrackCardHtml(t, al) {
-  const st = ({ bad: tr("严重"), warn: tr("警告"), ok: tr("正常") })[t.status] || esc(t.status || "");
-  const meta = [];
-  if (t.duration) meta.push(Number(t.duration).toFixed(0) + "s");
-  if (t.title) meta.push(esc(t.title));
-  if (t.artist_raw && t.artist_raw !== al.artist) meta.push(tr("艺人 {name}", { name: esc(t.artist_raw) }));
-  if (t.compare && t.compare.verdict) {
-    const verdict = {
-      same: tr("与平台一致"), local_better: tr("本地更优"), remote_better: tr("平台更优"),
-      text_wrong: tr("正文不符"), doubt: tr("存疑"), axis_ok: tr("时间轴达标"), axis_short: tr("时间轴偏短")
-    }[t.compare.verdict] || t.compare.verdict;
-    const color = ["doubt", "text_wrong", "axis_short"].includes(t.compare.verdict) ? "var(--amber)" : "var(--muted)";
-    meta.push(`<span title="${esc(trServer(t.compare.detail || ""))}" style="color:${color}">${tr("已比对：{verdict}", { verdict: esc(verdict) })}</span>`);
-  }
-  if (t.instrumental) meta.push(tr("纯音乐"));
-  if (t.lyric_review) meta.push(`<span style="color:var(--amber)" title="${esc(trLyricReview(t))}">${tr("待确认")}</span>`);
-  if (t.perfect) meta.push(`<span style="color:var(--lime)">${tr("已处理")}</span>`);
-  if (t.notbilingual) meta.push(`<span style="color:var(--muted)" title="${tr("人工标记：这首不按双语处理")}">${tr("非双语")}</span>`);
-  if (t.verify && ["ok", "warn", "wrong"].includes(t.verify.status)) {
-    const vs = t.verify.status === "wrong" ? tr(" 错配") : (t.verify.status === "warn" ? tr(" 疑似") : "");
-    meta.push(`<span style="color:${t.verify.status === "ok" ? "var(--lime)" : "var(--amber)"}">${tr("已核对{state} {pct}%", { state: vs, pct: Math.round((t.verify.sim || 0) * 100) })}</span>`);
-  }
-  const safeIssues = t.issues || [];
-  const issues = safeIssues.length ? `<div class="album-issues">${safeIssues.map(i =>
-    `<span class="issue ${i.level === "high" ? "bad" : ""}${i.level === "info" ? " info" : ""}" title="${esc(trServer(i.detail))}">${i.level === "info" ? tr("提醒 · ") : ""}${esc(trIssueLabel(i))}<small> · ${esc(trServer(i.detail))}</small></span>`).join("")}</div>`
-    : `<div class="sr-sub muted">${tr("无问题")}</div>`;
-  const disc = (al.discs || 0) > 1 ? `<small class="muted">${tr("CD{disc} · {track}　", { disc: t.disc || 1, track: esc(t.track_no || "") })}</small>` : "";
-  return `<div class="stat-row album-track">
-    <div class="sr-check"><input type="checkbox" data-tk="${t.id}" ${S.selTracks.has(t.id) ? "checked" : ""} aria-label="${tr("选择 {name}", { name: esc(t.name) })}"></div>
-    <div class="sr-main">
-      <div class="sr-name">${disc}${esc(t.name)}</div>
-      <div class="sr-sub">${meta.join(" · ")}</div>
-      ${issues}
-    </div>
-    <div class="sr-mid"><span class="sr-status"><span class="status-dot ${esc(t.status)}"></span>${esc(st)}</span></div>
-    <div class="sr-tools">${albumTrackToolsHtml(t)}</div>
-  </div>`;
-}
-
-/* 曲目卡片与单曲动作计划。 */
+/* 曲目动作计划（纯计算）。 */
 Object.assign(MLD.detail, {
-  trackFixLabel, trackActionPlan, trackActionButtons, albumTrackToolsHtml,
-  albumTrackCardHtml,
+  trackFixLabel, trackActionPlan,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
