@@ -199,7 +199,11 @@ def esm_is_side_effect(stmt: str) -> bool:
     s = stmt.strip()
     if not s or s in ("*/", "}", ");"):
         return False
-    if ESM_IMPORT.match(s) or ESM_DEF.match(s):
+    if ESM_IMPORT.match(s):
+        return False
+    # 与 IIFE 段同一条规则：顶层只允许「定义」，定义就是 function/const/let/var/class，
+    # （`export const orgScripts = [...]` 这种常量表在加载时只是求值字面量，等价于定义）。
+    if DEF_PREFIX.match(re.sub(r"^export\s+", "", s)):
         return False
     return True
 

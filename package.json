@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "lint": "eslint .",
-    "check:web": "python tools/build_web.py --check && python tools/check_web_globals.py && python tools/check_segment_deps.py && python tools/check_segment_sideeffects.py && npm run lint",
+    "check:deps": "python tools/check_segment_deps.py && python tools/check_segment_deps.py --cycles-check",
+    "check:web": "python tools/build_web.py --check && python tools/check_web_globals.py && npm run check:deps && python tools/check_segment_sideeffects.py && npm run lint",
     "test:e2e": "playwright test"
   },
   "engines": {

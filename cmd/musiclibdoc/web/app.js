@@ -3695,13 +3695,14 @@ async function unmatchAlbum(al) {
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { unmatchAlbum });
 })(window.MLD = window.MLD || {});
-/* 平台专辑候选列表渲染：版本卡片、本地多出/平台多出提示、歌手其它专辑。
- * 纯模板拼装，不发请求；查询与选版流程在 06e3-version-picker（加载晚于本段）。
- */
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr, trApi } = MLD.i18n;
 
+/* 平台专辑候选列表渲染：版本卡片、本地多出/平台多出提示、歌手其它专辑。
+ * 纯模板拼装，不发请求；查询与选版流程在 06e3-version-picker（加载晚于本段）。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 function versionListHtml(d, q2, al) {
   const src = d || {};
   // 后端在专辑已不在曲库时会返回 versions=null；直接读 .length 会抛
@@ -3759,8 +3760,7 @@ function versionListHtml(d, q2, al) {
   html += `<div class="hint">${tr("同一张专辑的白金版/豪华版/再版曲目数不同，按上面「本地命中」挑最贴合的即可。")}${q2 && q2.matchOnly ? tr("选定后只记住平台专辑和曲目表，不下载歌词；需要歌词再点「预览补缺 / 整张预览」。") : tr("选定后进入下载预览，确认后才写盘。")}</div>`;
   return { html, versions, others, al };
 }
-
-/* 平台专辑候选列表（纯模板）。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { versionListHtml });
 })(window.MLD = window.MLD || {});
@@ -7612,10 +7612,11 @@ Object.assign(MLD.regions, {
   loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
 });
 })(window.MLD = window.MLD || {});
+(function (MLD) {
 /* 分类规则的文本格式：每行「目录 | 关键词,关键词 | 字形」，后两段可省。
  * 字形只认 han / kana / hangul / latin；这里只做纯字符串解析与序列化，不读 DOM。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 const orgScripts = ["han", "kana", "hangul", "latin"];
 
 function parseCategoryLines(text) {
@@ -7645,9 +7646,9 @@ function categoryLines(cats) {
     return dir + " | " + kw + " | " + sc;
   }).join("\n");
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.regions = MLD.regions || {};
-Object.assign(MLD.regions, { orgScripts, parseCategoryLines, categoryLines });
+Object.assign(MLD.regions, { categoryLines, orgScripts, parseCategoryLines });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;

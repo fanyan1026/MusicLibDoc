@@ -1,14 +1,14 @@
 /* 平台专辑候选列表渲染：版本卡片、本地多出/平台多出提示、歌手其它专辑。
  * 纯模板拼装，不发请求；查询与选版流程在 06e3-version-picker（加载晚于本段）。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @export actions: versionListHtml
  * @import core: esc
  * @import i18n: tr, trApi
  */
-(function (MLD) {
-const { esc } = MLD.core;
-const { tr, trApi } = MLD.i18n;
+import { esc } from "./01-core.js";
+import { tr, trApi } from "./00-i18n.js";
 
-function versionListHtml(d, q2, al) {
+export function versionListHtml(d, q2, al) {
   const src = d || {};
   // 后端在专辑已不在曲库时会返回 versions=null；直接读 .length 会抛
   // “Cannot read properties of null (reading 'length')”，这里统一兜成空数组。
@@ -65,8 +65,3 @@ function versionListHtml(d, q2, al) {
   html += `<div class="hint">${tr("同一张专辑的白金版/豪华版/再版曲目数不同，按上面「本地命中」挑最贴合的即可。")}${q2 && q2.matchOnly ? tr("选定后只记住平台专辑和曲目表，不下载歌词；需要歌词再点「预览补缺 / 整张预览」。") : tr("选定后进入下载预览，确认后才写盘。")}</div>`;
   return { html, versions, others, al };
 }
-
-/* 平台专辑候选列表（纯模板）。 */
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { versionListHtml });
-})(window.MLD = window.MLD || {});

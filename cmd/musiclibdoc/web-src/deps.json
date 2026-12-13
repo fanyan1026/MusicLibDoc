@@ -981,7 +981,7 @@
         "ui.confirmDo"
       ]
     },
-    "06e3-version-list.js": {
+    "06e3-version-list.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApi"
@@ -1010,7 +1010,7 @@
         "actions.bindVersionSearch",
         "actions.versionSearchHtml"
       ],
-      "06e3-version-list.js": [
+      "06e3-version-list.esm.js": [
         "actions.versionListHtml"
       ],
       "06e4-version-pick.js": [
@@ -1450,7 +1450,7 @@
       "09a5-tools-table.js": [
         "tools.renderCatDirRows"
       ],
-      "09d0-regions-rules.js": [
+      "09d0-regions-rules.esm.js": [
         "regions.categoryLines"
       ],
       "09h1-settings-open.js": [
@@ -1465,7 +1465,7 @@
         "tools.BUILTIN_CATS",
         "tools.BUILTIN_CAT_CODES"
       ],
-      "09d0-regions-rules.js": [
+      "09d0-regions-rules.esm.js": [
         "regions.parseCategoryLines"
       ]
     },

@@ -19,9 +19,13 @@ deps.json 由 `--write-manifest` 生成（内容就是当前真实依赖边）�
 退出码 1 表示有问题。用法：
     python tools/check_segment_deps.py [--verbose] [--graph] [--cycles]
     python tools/check_segment_deps.py --write-manifest   # 重新生成 deps.json
+    python tools/check_segment_deps.py --cycles-baseline  # 重写环基线（只能在上限收敛时跑）
+    python tools/check_segment_deps.py --cycles-check     # 环基线门禁：新进环 / 环变大即失败
 
 `--cycles` 输出「互相依赖的分段组」（Tarjan 强连通分量）以及不在任何环里的分段，
 用来判断哪一段适合先做 ES module 试点：只有无环段才能安全地改成 import。
+`--cycles-check` 把这件事变成机械规则：tools/cycles_baseline.txt 记录每段所在环的大小，
+新段进环或环变大直接失败，离开环只提示「可以收缩基线」，避免重构时悄悄把环做大。
 """
 from __future__ import annotations
 
@@ -32,6 +36,7 @@ from pathlib import Path
 
 WEB_SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
 DEPS_JSON = WEB_SRC / "deps.json"
+CYCLES_TXT = Path(__file__).resolve().parent / "cycles_baseline.txt"
 
 # 唯一全局入口对象，允许它自己是全局。
 ROOT = "MLD"
@@ -573,6 +578,42 @@ def main() -> int:
         print(f"## 段间依赖边（{len(edges)} 条，可直接作为 ES module import 草稿）")
         for (src, dst), members in sorted(edges.items()):
             print(f"{src} -> {dst}: " + ", ".join(sorted(members)))
+
+    if "--cycles-check" in sys.argv or "--cycles-baseline" in sys.argv:
+        comps = strongly_connected([p.name for p in files], edges)
+        membership: dict[str, int] = {}
+        for comp in comps:
+            for name in comp:
+                membership[name] = len(comp)
+        current = {p.name: membership.get(p.name, 0) for p in files}
+        if "--cycles-baseline" in sys.argv:
+            lines = ["# 依赖环基线：段名: 所在环的段数（0 = 不在任何环里）",
+                     "# 只能减不能加：新段进环、或已有环变大，--cycles-check 直接失败。"]
+            for name in sorted(current):
+                lines.append(f"{name}: {current[name]}")
+            CYCLES_TXT.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            print(f"已写入 {CYCLES_TXT.name}：{sum(1 for v in current.values() if v)} 段在环里")
+        if "--cycles-check" in sys.argv:
+            base = {}
+            if CYCLES_TXT.exists():
+                for line in CYCLES_TXT.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if not line or line.startswith("#") or ":" not in line:
+                        continue
+                    name, _, size = line.rpartition(":")
+                    base[name.strip()] = int(size.strip() or 0)
+            grew = [(n, base.get(n, 0), v) for n, v in current.items() if v > 0 and v > base.get(n, 0)]
+            fixed = [n for n, v in base.items() if v > 0 and current.get(n, 0) == 0 and n in current]
+            if grew:
+                print(f"依赖环基线失败：{len(grew)} 段新进环或所在环变大")
+                for n, was, now in grew:
+                    print(f"  - {n}: {was if was else '不在环里'} -> {now} 段")
+                print("拆掉新边，或确认后跑 --cycles-baseline 更新基线（基线上调需在提交说明里写理由）。")
+                problems.append(f"依赖环变大：{len(grew)} 段")
+            elif fixed:
+                print(f"依赖环改善：{len(fixed)} 段已离开环（跑 --cycles-baseline 收缩基线）")
+            else:
+                print(f"依赖环基线通过：{sum(1 for v in current.values() if v)} 段在环里，未新增")
 
     if "--cycles" in sys.argv:
         comps = strongly_connected([p.name for p in files], edges)

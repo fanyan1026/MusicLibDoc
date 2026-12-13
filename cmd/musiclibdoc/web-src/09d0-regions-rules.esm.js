@@ -1,11 +1,11 @@
 /* 分类规则的文本格式：每行「目录 | 关键词,关键词 | 字形」，后两段可省。
  * 字形只认 han / kana / hangul / latin；这里只做纯字符串解析与序列化，不读 DOM。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @export regions: categoryLines, orgScripts, parseCategoryLines
  */
-(function (MLD) {
-const orgScripts = ["han", "kana", "hangul", "latin"];
+export const orgScripts = ["han", "kana", "hangul", "latin"];
 
-function parseCategoryLines(text) {
+export function parseCategoryLines(text) {
   const out = [];
   String(text || "").split("\n").forEach((line) => {
     const t = line.trim();
@@ -23,7 +23,7 @@ function parseCategoryLines(text) {
   return out;
 }
 
-function categoryLines(cats) {
+export function categoryLines(cats) {
   return (cats || []).map((c) => {
     const dir = c.dir || "";
     const kw = (c.keywords || []).join(",");
@@ -32,7 +32,3 @@ function categoryLines(cats) {
     return dir + " | " + kw + " | " + sc;
   }).join("\n");
 }
-
-MLD.regions = MLD.regions || {};
-Object.assign(MLD.regions, { orgScripts, parseCategoryLines, categoryLines });
-})(window.MLD = window.MLD || {});
