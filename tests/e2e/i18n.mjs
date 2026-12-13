@@ -179,6 +179,12 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     library: typeof window.MLD?.library?.loadLibrary === "function",
     tree: typeof window.MLD?.tree?.renderTree === "function",
     jobs: typeof window.MLD?.jobs?.openJobDetail === "function",
+    jobsWatch: typeof window.MLD?.jobs?.watchJob === "function"
+      && typeof window.MLD?.jobs?.cancelJob === "function"
+      && typeof window.MLD?.jobs?.finishWatcher === "function",
+    jobsDetail: typeof window.MLD?.jobs?.renderJob === "function"
+      && typeof window.MLD?.jobs?.renderJobDetail === "function"
+      && typeof window.MLD?.jobs?.closeJobDetail === "function",
     tools: typeof window.MLD?.tools?.setDrawerOpen === "function",
     services: typeof window.MLD?.services?.checkCookies === "function",
     helpers: typeof window.MLD?.actions?.withDryRun === "function"

@@ -1,8 +1,8 @@
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, API_BASE, toast } = MLD.core;
-const { tr, trServer, trFixDetails, trJobResult, trApiItem, trJobTitle, trJobMessage, trAction, trJobLog } = MLD.i18n;
+const { esc, toast } = MLD.core;
+const { tr, trServer, trApiItem, trJobTitle, trJobMessage } = MLD.i18n;
 
 function fmtTimeCS(sec) {
   const cs = Math.max(0, Math.round((Number(sec) || 0) * 100));
@@ -188,12 +188,12 @@ async function pollWatchersOnce() {
       }
       if (j) {
         w.fails = 0;
-        await applyWatcherJob(w, j);
+        await MLD.jobs.applyWatcherJob(w, j);
         continue;
       }
       // 两条请求都拿不到：连续失败到 5 次就以错误终态收尾，别让调用方永远等。
       w.fails++;
-      if (w.fails >= 5) finishWatcherWithError(w);
+      if (w.fails >= 5) MLD.jobs.finishWatcherWithError(w);
     }
   } finally {
     _jobPollBusy = false;
@@ -204,383 +204,20 @@ async function pollWatchersOnce() {
 async function applyWatcherJob(w, j) {
   if (w.done || !j) return;
   w.last = j;
-  if (w.id === S.jobId) renderJob(j);
+  if (w.id === S.jobId) MLD.jobs.renderJob(j);
   // 匹配过程中静默更新当前列表：只改动已命中的专辑卡片，不弹提示、不整库拉取。
   if (w.kind === "resolve") {
     const liveChanged = MLD.actions.applyLiveResolveItems(j, w);
     if (liveChanged && (S.view === "albums" || S.view === "detail")) MLD.actions.renderMainKeepScroll();
   }
-  if (JOB_FINAL.includes(j.status)) await finishWatcher(w, j);
+  if (JOB_FINAL.includes(j.status)) await MLD.jobs.finishWatcher(w, j);
 }
 
-// 收尾时的曲库刷新闸门：多个任务接连结束（扫描完紧接全自动、批量修复分批落库）
-// 时，每个任务都拉一遍 /api/library + /api/tracks，会触发多次整库视图重建。
-// 这里保证 1.5 秒内只真正刷一次；窗口内的请求合并成一次尾部刷新，最后那笔改动
-// 不会被丢掉，只是晚一点可见。
-let _libRefreshAt = 0;
-let _libRefreshPending = null;
-const LIB_REFRESH_GAP_MS = 1500;
-
-function scheduleLibRefresh() {
-  const wait = LIB_REFRESH_GAP_MS - (Date.now() - _libRefreshAt);
-  if (wait <= 0) {
-    _libRefreshAt = Date.now();
-    return MLD.settings.refreshData();
-  }
-  if (_libRefreshPending) return _libRefreshPending.promise;
-  let resolveFn = null;
-  const promise = new Promise(res => { resolveFn = res; });
-  const timer = setTimeout(() => {
-    _libRefreshPending = null;
-    _libRefreshAt = Date.now();
-    MLD.settings.refreshData().then(resolveFn, resolveFn);
-  }, wait);
-  _libRefreshPending = { promise, timer };
-  return promise;
-}
-
-async function finishWatcher(w, j) {
-  if (w.done) return;
-  w.done = true;
-  S.jobWatchers = (S.jobWatchers || []).filter(x => x !== w);
-  if (w.id === S.jobId) {
-    const next = liveWatchers().find(x => x.last);
-    if (next) {
-      S.jobId = next.id;
-      S.jobKind = next.kind;
-      renderJob(next.last);
-    } else {
-      // 没有后继任务时必须清空，否则任何重绘都会把任务条重新顶出来。
-      S.jobId = null;
-      S.jobKind = "";
-    }
-  }
-  syncScanBusy();
-  syncJobClose();
-  const kind = j.kind || w.kind || "";
-  // 查询类任务不改曲库，没必要为了渲染弹窗再全量拉一遍曲库。
-  if (!["candidates", "album_versions", "album_preview", "artist_aliases", "region"].includes(kind)) {
-    await scheduleLibRefresh();
-    // 扫描 / 自动入库 / 整理 / CUE 分割或补标签都会改变待整理目录里的文件。
-    // 任务收尾后把整理预览标成过期，避免用户回到待整理页还看到切分前的旧行。
-    if (["scan", "auto", "watchscan", "resolve", "organize", "cue"].includes(kind)
-        && typeof MLD.organize?.orgMarkPreviewStale === "function") MLD.organize.orgMarkPreviewStale();
-    // 修复任务：补抬头这类改动只落在单曲记录上，整库刷新偶尔会慢一拍；
-    // 直接按 summary.applied 里的 id 拉最新记录就地刷新，点完立刻能看到问题消失。
-    const done = ((j.summary || {}).applied || []).filter(a => a && a.id);
-    if (done.length) {
-      const ids = Array.from(new Set(done.map(a => a.id)));
-      const views = await Promise.all(ids.map(id =>
-        MLD.net.api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
-      views.forEach(v => MLD.main.patchLocalTrack(v));
-      MLD.main.renderMain();
-      if (S.view === "detail") MLD.detail.renderDetail();
-      if (S.statKind && S.view === "tracks") MLD.library.renderTrackResults();
-    }
-  }
-  await pollJobs();
-  // 自动匹配专辑按静默模式收尾：列表已经随 live_items 逐条刷新，
-  // 不再弹「已匹配 X 张」打断操作；只有失败才保留错误提示。
-  const quietResolve = kind === "resolve" && (j.status === "done" || j.status === "cancelled");
-  if (!w.silent && !quietResolve) {
-    let msg = { done: tr("任务完成"), cancelled: tr("任务已取消") }[j.status] || tr("任务失败");
-    // 自动匹配：显示成功/未命中数量，未命中保持未匹配（见后端注释）。
-    if (kind === "resolve" && (j.status === "done" || j.status === "cancelled")) {
-      const sum = j.summary || {};
-      const ok = sum.matched || 0, bad = sum.failed || 0;
-      msg = tr("已匹配 {ok} 张，{bad} 张未命中；未命中的保持未匹配，可手动选版本或按单曲补缺", { ok, bad });
-      if (j.status === "cancelled") msg = tr("已取消匹配（已匹配 {ok} 张已保存）：{msg}", { ok, msg });
-    }
-    if (j.status === "error") {
-      const lastErr = (j.logs || []).filter(l => l.level === "error" || l.l === "error").pop();
-      if (lastErr) {
-        const detail = trJobLog(lastErr);
-        if (detail) msg += tr("：{detail}", { detail });
-      } else if (j.stage) msg += tr("：{detail}", { detail: tr(j.stage) });
-    }
-    toast(msg, j.status === "error" ? "err" : "ok");
-  }
-  // 查询类任务的完成回调：把 summary 交回调用方渲染弹窗（候选/版本/预览）。
-  if (w.onDone) {
-    try { w.onDone(j); } catch (e) { console.error(tr("任务完成回调失败"), e); }
-  }
-}
-
-// 连续 5 次拿不到进度：构造一个错误终态收尾，让查询 Promise 结束、扫描按钮恢复。
-function finishWatcherWithError(w) {
-  if (w.done) return;
-  const message = tr("任务进度获取失败，任务可能仍在后台运行");
-  const j = Object.assign({}, w.last || {}, {
-    kind: w.kind,
-    status: "error",
-    stage: message,
-    message,
-    logs: ((w.last && w.last.logs) || []).concat([{ level: "error", t: new Date().toLocaleTimeString(), m: message }]),
-  });
-  w.done = true;
-  w.last = j;
-  S.jobWatchers = (S.jobWatchers || []).filter(x => x !== w);
-  if (w.id === S.jobId) {
-    const next = liveWatchers().find(x => x.last);
-    if (next) {
-      S.jobId = next.id;
-      S.jobKind = next.kind;
-      renderJob(next.last);
-    } else {
-      S.jobId = null;
-      S.jobKind = "";
-    }
-    renderJob(j);
-  }
-  syncScanBusy();
-  syncJobClose();
-  toast(message, "warn");
-  if (w.onDone) {
-    try { w.onDone(j); } catch (err) { console.error(tr("任务失败回调失败"), err); }
-  }
-}
-
-// 每个任务有独立跟随者，避免后提交的任务清掉前一个任务的进度，
-// 也避免查询弹窗等不到自己的 summary 而一直转圈；轮询本身由全局定时器统一发起。
-function watchJob(job, silent, onDone) {
-  if (!job || !job.id) return;
-  const existing = (S.jobWatchers || []).find(w => !w.done && w.id === job.id);
-  if (existing) {
-    // 页面刷新恢复出来的跟随者没有回调；后续调用方补上，不必重复轮询。
-    if (typeof onDone === "function") existing.onDone = onDone;
-    // 收尾提示按「最近一次跟随」的意图走：先静默跟随、后又非静默调用同一个任务
-    // 时应该能弹提示（反之不该弹），否则行为取决于第一次调用，容易与调用方预期不符。
-    if (typeof silent === "boolean") existing.silent = !!silent;
-    return;
-  }
-  const w = { id: job.id, kind: job.kind || "", silent: !!silent,
-              onDone: typeof onDone === "function" ? onDone : null,
-              done: false, fails: 0, last: job, liveSeen: new Set() };
-  S.jobWatchers.push(w);
-  S.jobId = job.id;
-  S.jobKind = w.kind;
-  syncScanBusy();
-  $("#jobbar").classList.remove("hidden");
-  $("#jobbarSlot").classList.remove("hidden");
-  renderJob(job);
-  ensureJobPoller();
-}
-
-async function cancelJob() {
-  if (!S.jobId) return;
-  const btn = $("#jobCancel");
-  btn.disabled = true;
-  btn.textContent = tr("取消中…");
-  try {
-    const r = await MLD.net.api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: S.jobId }) });
-    const message = r.message_code
-      ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
-      : (r.message ? trServer(r.message) : tr("已请求取消"));
-    toast(message, "ok");
-  } catch (e) {
-    toast(e.message, "err");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = tr("取消任务");
-  }
-}
-
-function renderJob(j) {
-  S.job = j;
-  const busy = j.status === "running" || j.status === "cancelling";
-  const queued = j.status === "queued";
-  const pct = jobPct(j);
-  const indeterminate = busy && !j.total;
-  $("#jobTitle").innerHTML = `${busy || queued ? '<span class="spin"></span>' : ""}${esc(trJobTitle(j) || "")}`;
-  const stageMap = { done: tr("已完成"), error: tr("失败"), cancelled: tr("已取消"), cancelling: tr("正在取消…"), queued: tr("排队中") };
-  $("#jobStage").textContent = stageMap[j.status] || tr(j.stage || "");
-  const elapsed = Number(j.elapsed) || 0;
-  let count = j.total ? `${j.progress}/${j.total} · ${pct}% · ${elapsed}s` : `${elapsed}s`;
-  if (queued && j.queue_pos) count += tr(" · 前面还有 {n} 个任务", { n: j.queue_pos - 1 });
-  $("#jobCount").textContent = count;
-  $("#jobBar").classList.toggle("indeterminate", indeterminate);
-  $("#jobBar").style.width = indeterminate ? "" : (queued ? 0 : pct) + "%";
-  $("#jobMsg").textContent = trJobMessage(j);
-  const cancelBtn = $("#jobCancel");
-  cancelBtn.style.display = (busy || queued) ? "" : "none";
-  cancelBtn.disabled = j.status === "cancelling";
-  $("#jobLog").innerHTML = (j.logs || []).map(l =>
-    `<div class="l-${esc(l.l)}">${esc(l.t)} ${esc(trJobLog(l))}</div>`).join("");
-  const sum = j.summary || {};
-  const finished = JOB_FINAL.includes(j.status);
-  const bits = [];
-  if (j.kind === "scan" || sum.reused != null) {
-    if (sum.reused != null) bits.push(tr("复用 {n}", { n: sum.reused }));
-    if (sum.checked != null) bits.push(tr("重检 {n}", { n: sum.checked }));
-    if (sum.added != null) bits.push(tr("新增 {n}", { n: sum.added }));
-    if (sum.removed) bits.push(tr("移除 {n}", { n: sum.removed }));
-    if (sum.instrumental) bits.push(tr("纯音乐 {n}", { n: sum.instrumental }));
-    if (sum.cover_failed) bits.push(tr("封面落盘失败 {n}", { n: sum.cover_failed }));
-    if (sum.skipped_count) bits.push(tr("目录读取失败 {n}", { n: sum.skipped_count }));
-    if (sum.full) bits.push(tr("全量模式"));
-  }
-  if (j.kind === "verify") {
-    const thisRun = sum.this_run != null ? sum.this_run :
-      ((sum.ok || 0) + (sum.warn || 0) + (sum.wrong || 0) + (sum.unknown || 0));
-    if (thisRun) bits.push(tr("本次比对 {n}", { n: thisRun }));
-    if (sum.ok) bits.push(tr("相似 {n}", { n: sum.ok }));
-    if (sum.warn) bits.push(tr("偏低 {n}", { n: sum.warn }));
-    if (sum.wrong) bits.push(tr("疑似错配 {n}", { n: sum.wrong }));
-    if (sum.unknown) bits.push(tr("未核对 {n}", { n: sum.unknown }));
-    // skipped 在 verify 里是「沿用上次」的数量（number），在其它任务里是明细数组。
-    // 同一字段两种语义，渲染必须按类型分支；新任务请下发 skipped_count /
-    // skipped_items，这里优先读新键，旧任务按类型兜底。
-    const skippedCount = sum.skipped_count != null ? Number(sum.skipped_count) :
-      (typeof sum.skipped === "number" ? sum.skipped : 0);
-    if (skippedCount > 0) bits.push(tr("沿用上次 {n}", { n: skippedCount }));
-    if (sum.count != null) bits.push(tr("共 {n} 条", { n: sum.count }));
-    if (sum.workers) bits.push(tr("{n} 线程", { n: sum.workers }));
-  }
-  if (sum.doubt_count) bits.push(tr("时间轴存疑 {n}", { n: sum.doubt_count }));
-  if (sum.aligned) bits.push(tr("整张对齐 {n}", { n: sum.aligned }));
-  // 扫描类任务用 warning 下发「未发现音频文件 / 旧记录已保留」这类必须让
-  // 用户看到的信息；以前只写进日志，任务条显示「0 首」看不出异常。
-  if (sum.warning) bits.push(trServer(String(sum.warning)));
-  if (finished && sum.dry_run) bits.push(tr("仅预检：没有写入任何文件（取消勾选「仅预检不写入」才会真正修改）"));
-  const rows = [];
-  // 结果行详情带 reason_code 时按码本地化（新任务），旧数据继续回退中文原文。
-  const appliedDetail = a => a.reason_code
-    ? trApiItem({ error_code: a.reason_code, error_params: a.reason_params, error: a.detail || a.details })
-    : trFixDetails(a.detail || a.details || (a.source ? tr("{source} · {score} 分", { source: a.source, score: a.score }) : ""));
-  (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.action_code ? trAction(a.action_code, a.label || a.action || tr("修复")) : trServer(a.label || a.action || tr("修复")))}</td><td>${esc(a.name)}</td><td>${esc(appliedDetail(a))}</td></tr>`));
-  (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">${tr("失败")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trJobResult(a))}</td></tr>`));
-  const skippedRows = Array.isArray(sum.skipped_items) ? sum.skipped_items :
-    (Array.isArray(sum.skipped) ? sum.skipped : []);
-  skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? tr("存疑") : tr("跳过")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trJobResult(a))}</td></tr>`));
-  const hasRows = rows.length > 0;
-  const skippedDirs = (j.kind === "scan" || j.kind === "watchscan" || sum.reused != null) &&
-    Array.isArray(sum.skipped_dirs) ? sum.skipped_dirs : [];
-  const skippedDirsTotal = Number(sum.skipped_dirs_total || skippedDirs.length);
-  // 完整目录清单放在折叠块里，不塞进表格逐行渲染；summary 只带前 200 条，
-  // 被截断的部分只能从 /api/scan/skipped 下载（和目录体检的下载入口一致）。
-  const skippedDirsLink = skippedDirsTotal > skippedDirs.length ?
-    ` <a href="${API_BASE}/api/scan/skipped?job_id=${encodeURIComponent(j.id)}" download>${tr("下载完整清单")}</a>` : "";
-  const skippedDirsSuffix = skippedDirsTotal > skippedDirs.length
-    ? tr("，仅显示前 {n} 个", { n: skippedDirs.length })
-    : tr("，点击展开完整清单");
-  const skippedDirsBlock = skippedDirs.length ?
-    `<details style="margin-top:8px"><summary>${tr("读取失败目录（共 {n} 个{suffix}）", { n: skippedDirsTotal, suffix: skippedDirsSuffix })}</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(skippedDirs.join("\n"))}</pre>${skippedDirsLink}</details>` : "";
-  // 可疑空根：上次有曲目、本次整根 0 首。旧记录被保留，必须让用户知道
-  // 「页面显示 0 首」不等于「曲库已被清空」。
-  const emptyRoots = Array.isArray(sum.empty_roots) ? sum.empty_roots : [];
-  const emptyRootsBlock = emptyRoots.length ?
-    `<details style="margin-top:8px"><summary style="color:var(--amber)">${tr("可疑空根（共 {n} 个，旧记录已保留）", { n: emptyRoots.length })}</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(emptyRoots.join("\n"))}</pre></details>` : "";
-  if (finished && (hasRows || bits.length || skippedDirsBlock || emptyRootsBlock)) {
-    $("#jobResult").classList.remove("hidden");
-    $("#jobResult").innerHTML =
-      (bits.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">${bits.join(" · ")}</div>` : "") +
-      (hasRows ? `<table><thead><tr><th>${tr("动作")}</th><th>${tr("曲目")}</th><th>${tr("结果")}</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "") +
-      skippedDirsBlock + emptyRootsBlock;
-  } else {
-    $("#jobResult").classList.add("hidden");
-    $("#jobResult").innerHTML = "";
-  }
-  if (S.jobDetailOpen) renderJobDetail(j);
-  syncJobClose();
-  MLD.actions.syncJobbarSpace();
-}
-
-/* ---------------- 任务详情 ---------------- */
-
-function jobStatusText(j) {
-  return {
-    queued: tr("排队中"), running: tr("进行中"), cancelling: tr("取消中"),
-    done: tr("已完成"), error: tr("失败"), cancelled: tr("已取消")
-  }[j.status] || (j.status || "-");
-}
-
-function jobDetailCell(k, v) {
-  return `<div class="job-detail-cell"><div class="k">${esc(k)}</div><div class="v">${esc(v == null || v === "" ? "-" : String(v))}</div></div>`;
-}
-
-function renderJobDetail(j) {
-  if (!j) return;
-  const pct = jobPct(j);
-  const countText = j.total ? `${j.progress || 0}/${j.total}（${pct}%）` : `${j.progress || 0}`;
-  const queuePos = j.status === "queued" && j.queue_pos ? tr("第 {n} 位", { n: j.queue_pos }) : "-";
-  const meta = [
-    [tr("任务"), trJobTitle(j) || "-"],
-    [tr("状态"), jobStatusText(j)],
-    [tr("阶段"), tr(j.stage || "-")],
-    [tr("进度"), countText],
-    [tr("已用时间"), tr("{n} 秒", { n: j.elapsed || 0 })],
-    [tr("任务类型"), j.kind || "-"],
-    [tr("排队位置"), queuePos],
-    [tr("任务 ID"), j.id || "-"],
-  ].map(([k, v]) => jobDetailCell(k, v)).join("");
-  const result = $("#jobResult").innerHTML.trim();
-  const queue = $("#jobList").innerHTML.trim();
-  const logs = $("#jobLog").innerHTML.trim();
-  const logCount = (j.logs || []).length;
-  const summaryText = JSON.stringify(j.summary || {}, null, 2);
-  const failedRows = Array.isArray(j.summary?.failed) ? j.summary.failed : [];
-  const failedMap = j.summary?.failed_detail && typeof j.summary.failed_detail === "object" ? Object.keys(j.summary.failed_detail) : [];
-  const retryCount = failedRows.length || failedMap.length;
-  $("#jobModalTitle").textContent = tr("任务详情");
-  $("#jobModalSub").textContent = `${j.id || ""} · ${j.kind || ""}`;
-  $("#jobModalBody").innerHTML = `
-    <div class="job-detail-grid">${meta}</div>
-    ${j.message ? `<div class="job-detail-sec">${tr("当前消息")}</div><div class="hint">${esc(trJobMessage(j))}</div>` : ""}
-    <div class="job-detail-sec" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-      <span>${tr("结果汇总")}${retryCount ? tr(" · {n} 项失败", { n: retryCount }) : ""}</span>
-      ${retryCount ? `<button class="mini danger" id="jobRetryFailed">${tr("只重试失败项")}</button>` : ""}
-    </div>
-    <div class="job-result">${result || `<div class="job-detail-empty">${tr("暂无结果汇总")}</div>`}</div>
-    <div class="job-detail-sec">${tr("任务队列")}</div>
-    <div class="job-list">${queue || `<div class="job-detail-empty">${tr("当前没有其他排队任务")}</div>`}</div>
-    <div class="job-detail-sec">${tr("运行日志（{n} 条）", { n: logCount })}</div>
-    <div class="job-log">${logs || `<div class="job-detail-empty">${tr("暂无日志")}</div>`}</div>
-    <details class="job-json">
-      <summary>${tr("原始汇总数据")}</summary>
-      <pre>${esc(summaryText)}</pre>
-    </details>`;
-  const retry = $("#jobRetryFailed");
-  if (retry) retry.addEventListener("click", async () => {
-    retry.disabled = true;
-    retry.textContent = tr("提交中…");
-    try {
-      const d = await MLD.net.api("/api/job/retry", { method: "POST", body: JSON.stringify({ id: j.id }) });
-      // 后端可能只回 {ok, id, message}，不能直接当任务快照渲染（会立刻显示空标题/
-      // 未知状态）。与 startJob 一样走「拿到 id 再 watchJob」：先给一个排队占位，
-      // 真正的状态由轮询补齐。
-      if (!d || !d.id) throw new Error(tr("后端没有返回任务 ID"));
-      toast(tr("已提交失败项重试"), "ok");
-      watchJob(Object.assign({
-        status: "queued", kind: j.kind,
-        title: tr("{title}（重试失败项）", { title: trJobTitle(j) || tr("任务") }),
-      }, d), false);
-    } catch (e) {
-      toast(tr("重试失败：{msg}", { msg: e.message }), "err");
-      retry.disabled = false;
-      retry.textContent = tr("只重试失败项");
-    }
-  });
-}
-
-function openJobDetail() {
-  if (!S.job) return;
-  S.jobDetailOpen = true;
-  renderJobDetail(S.job);
-  $("#jobModal").classList.remove("hidden");
-}
-
-function closeJobDetail() {
-  S.jobDetailOpen = false;
-  $("#jobModal").classList.add("hidden");
-}
-
-// 曲库内容签名：任意一次成功刷新后同步，供自动刷新判断后端是否真的变了。
-
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.jobs。 */
+/* 任务轮询与扫描槽位：列表、定时器、跨客户端 busy 探测。 */
 MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, {
   renderJobList, pollJobs, setScanBusy, syncScanBusy, fmtTimeCS, offsetLabel,
-  watchJob, cancelJob, renderJob, renderJobDetail,
-  openJobDetail, closeJobDetail, ensureScanBusyPoll,
+  jobPct, JOB_FINAL, syncJobClose, liveWatchers, ensureJobPoller,
+  ensureScanBusyPoll, applyWatcherJob,
 });
 })(window.MLD = window.MLD || {});
