@@ -38,6 +38,10 @@ jobs:
       - name: Check compiler
         run: gcc --version
 
+      - name: Install ffmpeg
+        # cue 的切分/补标签用例要真的调 ffmpeg：缺了会 t.Skip，等于没测。
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Race test
         run: CGO_ENABLED=1 go test -race ./... -count=1
 
@@ -64,6 +68,11 @@ jobs:
         with:
           go-version: "stable"
           cache: true
+
+      - name: Install ffmpeg
+        # 与 race job 保持一致：没有 ffmpeg 时 internal/cue 少跑一批用例，
+        # 覆盖率会平白低 11 个百分点，和本机数字对不上。
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
       - name: Coverage
         run: |
