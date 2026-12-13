@@ -3,7 +3,8 @@ const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, STAT_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
-const { tracksPending } = MLD.library;
+// tracksPending 由 02b3 定义、加载晚于本段：运行时取。
+const tracksPending = (el, rerender) => MLD.library.tracksPending(el, rerender);
 const { statRowHtml, handleTrackTool } = MLD.library;
 
 /* 目录视图的主视图：列出该目录（含子目录）下的曲目，共享 statRowHtml 的逐首操作 */

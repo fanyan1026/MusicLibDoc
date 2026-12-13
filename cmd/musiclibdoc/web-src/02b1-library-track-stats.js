@@ -3,7 +3,9 @@ const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, STAT_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
-const { tracksPending, statRows } = MLD.library;
+const { statRows } = MLD.library;
+// tracksPending 由 02b3 定义、加载晚于本段：运行时取，避免加载时拿到 undefined。
+const tracksPending = (el, rerender) => MLD.library.tracksPending(el, rerender);
 const { statRowHtml, handleTrackTool } = MLD.library;
 
 const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: tr("严重问题"), warn: tr("警告提醒"), ok: tr("正常") };

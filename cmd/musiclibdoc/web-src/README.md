@@ -144,7 +144,9 @@
 3. `python tools/build_web.py --check` 可随时校验两者是否一致；
 4. `python tools/check_web_globals.py` 会拦住没有 IIFE 包裹的新业务分段，也会拒绝除
    `window.MLD` 外的任何 `window.xxx = ...` 全局写入；当前没有任何免包裹文件；
-5. `npm run lint` 检查源码与产物，未使用的局部变量会直接报错；
+5. `python tools/check_segment_deps.py` 检查跨段契约：引用了没导出的 `MLD.x.y`、
+   或段首 `const { a } = MLD.x;` 解构到加载更晚的段，都会直接失败（这是拆段最常见的坑）；
+6. `npm run lint` 检查源码与产物，未使用的局部变量会直接报错；
 6. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
 
 ## 切点规则
@@ -161,11 +163,13 @@
 
 ## 什么时候切 ES module
 
-现在 56 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
-满足下面四条再开始：
+现在 104 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，且第 1 条前提已由
+`tools/check_segment_deps.py` 变成可检查的机械规则（未知引用与晚加载解构都会被拦下）。
+但还不适合直接全量切，满足下面四条再开始：
 
-1. **每个分段能列出明确依赖**：现在业务代码仍从 `MLD.library` / `MLD.actions` 这类大对象取入口；
-   切模块前先审计成 `import { loadLibrary } from "./02-library.js"` 这种显式依赖，并检查循环依赖。
+1. **每个分段能列出明确依赖**：`check_segment_deps.py` 只能校验“成员是否存在、是否晚加载”，
+   还做不到“这段究竟依赖哪几段”。切模块前仍需把依赖审计成
+   `import { loadLibrary } from "./02-library.js"` 这种显式语句，并检查循环依赖。
 2. **`99-boot.js` 是唯一启动入口**：初始化顺序要从 `CUTS` 的隐式拼接顺序改成显式 `init()` 调用，
    保证导入顺序变化不影响行为。
 3. **构建与部署能直接服务多文件**：当前 `build_web.py` 拼成单个 `app.js`；切模块后要么用浏览器原生

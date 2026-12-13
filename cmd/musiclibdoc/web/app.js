@@ -714,7 +714,9 @@ const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, STAT_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
-const { tracksPending, statRows } = MLD.library;
+const { statRows } = MLD.library;
+// tracksPending 由 02b3 定义、加载晚于本段：运行时取，避免加载时拿到 undefined。
+const tracksPending = (el, rerender) => MLD.library.tracksPending(el, rerender);
 const { statRowHtml, handleTrackTool } = MLD.library;
 
 const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: tr("严重问题"), warn: tr("警告提醒"), ok: tr("正常") };
@@ -813,7 +815,8 @@ const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, STAT_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
-const { tracksPending } = MLD.library;
+// tracksPending 由 02b3 定义、加载晚于本段：运行时取。
+const tracksPending = (el, rerender) => MLD.library.tracksPending(el, rerender);
 const { statRowHtml, handleTrackTool } = MLD.library;
 
 /* 目录视图的主视图：列出该目录（含子目录）下的曲目，共享 statRowHtml 的逐首操作 */
@@ -7993,7 +7996,8 @@ async function checkUpdateNow() {
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr, trApiItem, trServer } = MLD.i18n;
-const { fmtBytes } = MLD.settings;
+// fmtBytes 由 09h 定义、加载晚于本段：运行时取。
+const fmtBytes = (n) => MLD.settings.fmtBytes(n);
 
 // 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
 // 请求在关闭抽屉之后才返回时仍会判定「可见」，必须再看这个状态。

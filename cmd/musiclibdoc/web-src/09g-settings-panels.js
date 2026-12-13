@@ -2,7 +2,8 @@
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr, trApiItem, trServer } = MLD.i18n;
-const { fmtBytes } = MLD.settings;
+// fmtBytes 由 09h 定义、加载晚于本段：运行时取。
+const fmtBytes = (n) => MLD.settings.fmtBytes(n);
 
 // 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
 // 请求在关闭抽屉之后才返回时仍会判定「可见」，必须再看这个状态。

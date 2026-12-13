@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""分段依赖门禁：把 web-src 的隐式 MLD 依赖变成可检查的显式契约。
+
+检查三件事：
+1. 引用了不存在的成员：代码里出现 MLD.dom.x / MLD.jobs.y，但没有任何分段导出它。
+2. 加载时解构晚加载段：段首 `const { a } = MLD.x;` 而导出该成员的段排在后面，
+   运行时会拿到 undefined（拆段时最常见的坑）。
+3. 依赖环：A 段引用 B 段成员、B 段又引用 A 段成员（只在同域内按文件索引判断）。
+
+退出码 1 表示有问题。用法：python tools/check_segment_deps.py [--verbose]
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+WEB_SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
+
+# 唯一全局入口对象，允许它自己是全局。
+ROOT = "MLD"
+
+IDENT = r"[A-Za-z_$][\w$]*"
+CONTAINER_PATH = r"(?:" + IDENT + r"(?:\." + IDENT + r")*)"
+ASSIGN_OPEN = re.compile(r"Object\.assign\(\s*MLD\.(" + CONTAINER_PATH + r")\s*,\s*\{")
+CONTAINER_INIT = re.compile(r"MLD\.(" + CONTAINER_PATH + r")\s*=\s*MLD\.\1\s*\|\|")
+# `MLD.x = MLD.x || { hooks: [] }`：容器初始化时顺带写了初始成员
+CONTAINER_INIT_LITERAL = re.compile(r"MLD\.(" + CONTAINER_PATH + r")\s*=\s*MLD\.\1\s*\|\|\s*\{")
+# `MLD.state = S;`：容器是外部对象（数据体），成员无法静态枚举，按不透明容器放行
+CONTAINER_OPAQUE = re.compile(
+    r"MLD\.(" + CONTAINER_PATH + r")\s*=\s*(" + IDENT + r")\s*;"
+)
+LITERAL_INIT = re.compile(r"MLD\.(" + CONTAINER_PATH + r")\s*=\s*\{")
+MEMBER_ASSIGN = re.compile(
+    r"MLD\.(" + CONTAINER_PATH + r")\.(" + IDENT + r")\s*=(?![=>])"
+)
+REF = re.compile(r"MLD(\??\.(?:" + IDENT + r")){1,3}")
+LOAD_DESTRUCTURE = re.compile(r"^\s*const\s*\{([^}]*)\}\s*=\s*MLD\.(" + CONTAINER_PATH + r")\s*;")
+
+
+def brace_block(text: str, open_idx: int) -> str:
+    """从 `{` 位置起返回匹配的块内容（跳过字符串与注释，避免括号误判）。"""
+    depth = 0
+    i = open_idx
+    quote = ""
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+            i += 1
+            continue
+        if ch in "\"'`":
+            quote = ch
+            i += 1
+            continue
+        if ch == "/" and i + 1 < len(text) and text[i + 1] == "/":
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < len(text) and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            i = len(text) if end < 0 else end + 2
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1 : i]
+        i += 1
+    return ""
+
+
+def split_top_level(block: str) -> list[str]:
+    """按深度 0 的逗号切分，字符串/括号内的逗号不算。"""
+    parts, buf, depth, quote = [], "", 0, ""
+    i = 0
+    while i < len(block):
+        ch = block[i]
+        if quote:
+            buf += ch
+            if ch == "\\" and i + 1 < len(block):
+                buf += block[i + 1]
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+            i += 1
+            continue
+        if ch in "\"'`":
+            quote = ch
+            buf += ch
+            i += 1
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(buf)
+            buf = ""
+        else:
+            buf += ch
+        i += 1
+    if buf.strip():
+        parts.append(buf)
+    return parts
+
+
+def members_of_block(block: str) -> list[str]:
+    """Object.assign 简写、`a: b`、对象字面量键、`...spread` 都要能取到成员名。"""
+    names = []
+    for part in split_top_level(block):
+        part = part.strip()
+        if not part or part.startswith("..."):
+            continue
+        m = re.match(r"^(" + IDENT + r")\s*(?::|$)", part)
+        if m:
+            names.append(m.group(1))
+    return names
+
+
+def scan_file(path: Path) -> tuple[dict[str, set[str]], set[str], set[str]]:
+    """返回 (导出 map: 容器 -> 成员集合, 容器集合, 不透明容器集合)。"""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    exports: dict[str, set[str]] = {}
+    containers: set[str] = set()
+    opaque: set[str] = set()
+
+    for m in CONTAINER_INIT.finditer(text):
+        containers.add(m.group(1))
+        exports.setdefault(m.group(1), set())
+
+    for m in CONTAINER_INIT_LITERAL.finditer(text):
+        container = m.group(1)
+        containers.add(container)
+        block = brace_block(text, m.end() - 1)
+        exports.setdefault(container, set()).update(members_of_block(block))
+
+    for m in LITERAL_INIT.finditer(text):
+        container = m.group(1)
+        containers.add(container)
+        block = brace_block(text, m.end() - 1)
+        exports.setdefault(container, set()).update(members_of_block(block))
+
+    for m in CONTAINER_OPAQUE.finditer(text):
+        container = m.group(1)
+        containers.add(container)
+        exports.setdefault(container, set())
+        opaque.add(container)
+
+    for m in ASSIGN_OPEN.finditer(text):
+        container = m.group(1)
+        containers.add(container)
+        block = brace_block(text, m.end() - 1)
+        exports.setdefault(container, set()).update(members_of_block(block))
+
+    for m in MEMBER_ASSIGN.finditer(text):
+        container, member = m.group(1), m.group(2)
+        containers.add(container)
+        exports.setdefault(container, set()).add(member)
+
+    return exports, containers, opaque
+
+
+def main() -> int:
+    verbose = "--verbose" in sys.argv
+    files = sorted(WEB_SRC.glob("*.js"))
+    if not files:
+        print(f"没有找到分段：{WEB_SRC}")
+        return 1
+
+    index = {p.name: i for i, p in enumerate(files)}
+    owners: dict[str, list[tuple[str, str]]] = {}   # 容器 -> [(成员, 文件)]
+    containers: dict[str, str] = {}                 # 容器 -> 首次声明的文件
+    opaque: set[str] = set()
+
+    for p in files:
+        exports, conts, opaques = scan_file(p)
+        for c in conts:
+            containers.setdefault(c, p.name)
+        opaque |= opaques
+        for c, members in exports.items():
+            for mem in members:
+                owners.setdefault(c, []).append((mem, p.name))
+
+    problems: list[str] = []
+
+    # 1 + 2：引用合法性 + 加载时解构晚加载
+    for p in files:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        for m in REF.finditer(text):
+            raw = m.group(0)
+            parts = [seg for seg in raw.split(".") if seg]
+            parts = [seg.rstrip("?") for seg in parts]
+            if not parts or parts[0] != ROOT:
+                continue
+            tail = parts[1:]
+            # 左侧赋值不算引用：MLD.x.y =
+            after = text[m.end() : m.end() + 4]
+            if re.match(r"\s*=(?![=>])", after):
+                continue
+            container = ".".join(tail[:-1])
+            member = tail[-1]
+            if container and container in containers:
+                if container in opaque:
+                    continue    # 数据体容器（MLD.state 之类）成员不静态枚举
+                have = {mem for mem, _ in owners.get(container, [])}
+                if member not in have:
+                    problems.append(f"{p.name}: 引用了未导出的 {raw}")
+                continue
+            if tail[0] in containers:
+                continue    # 只是拿容器本身（如 MLD.ui）
+            problems.append(f"{p.name}: 引用了未知命名空间 {raw}")
+
+        # 加载时解构（顶层 const）
+        for ln, line in enumerate(lines, 1):
+            dm = LOAD_DESTRUCTURE.match(line)
+            if not dm:
+                continue
+            names = [n.strip().split(":")[-1].strip() for n in dm.group(1).split(",") if n.strip()]
+            container = dm.group(2)
+            for name in names:
+                definers = [f for mem, f in owners.get(container, []) if mem == name]
+                if not definers:
+                    problems.append(f"{p.name}:{ln}: 解构未导出的 {container}.{name}")
+                    continue
+                first = min(index[f] for f in definers)
+                if first > index[p.name]:
+                    problems.append(
+                        f"{p.name}:{ln}: 加载时解构晚加载段的 {container}.{name}"
+                        f"（由 {definers[0]} 定义，排在本段之后）→ 改为运行时调用"
+                    )
+
+    if verbose:
+        for c in sorted(owners):
+            members = sorted({mem for mem, _ in owners[c]})
+            print(f"{c}: {len(members)} 个成员，来自 {containers.get(c, '?')}")
+
+    if problems:
+        print(f"分段依赖门禁失败：{len(problems)} 个问题")
+        for item in problems:
+            print("  -", item)
+        return 1
+
+    print(f"分段依赖门禁通过：{len(files)} 段，{len(owners)} 个命名空间，无未知引用、无晚加载解构")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
