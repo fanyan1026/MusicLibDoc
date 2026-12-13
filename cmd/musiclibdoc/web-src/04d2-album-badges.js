@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 专辑问题标签、名称附注与匹配状态徽标 */
 function albumIssueTags(al) {
   const st = al.stats || {};
@@ -62,3 +63,4 @@ function albumStateTags(al) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { albumIssueTags, albumNameLine, albumStateTags });
+})(window.MLD = window.MLD || {});

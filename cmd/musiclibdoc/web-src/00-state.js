@@ -226,7 +226,7 @@ window.MLD = window.MLD || {};
 MLD.state = S;
 MLD.pages = MLD.pages || {};
 MLD.init = MLD.init || { hooks: [] };
-MLD.shared = MLD.shared || { refreshPromise: null, libStatsSig: null };
+MLD.shared = MLD.shared || { refreshPromise: null, libStatsSig: null, modalRequestSeq: 0, catDirRows: [], cacheBusyTimer: null, drawerOpen: false };
 MLD.init.register = function (fn) {
   if (typeof fn === "function") MLD.init.hooks.push(fn);
 };

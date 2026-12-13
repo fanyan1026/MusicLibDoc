@@ -40,9 +40,9 @@ function bindSettingsEvents() {
     });
   }
   const btnAuditOpen = $("#btnAuditOpen");
-  if (btnAuditOpen) btnAuditOpen.addEventListener("click", openAuditHistory);
+  if (btnAuditOpen) btnAuditOpen.addEventListener("click", MLD.settings.openAuditHistory);
   const btnAutoRun = $("#btnAutoRun");
-  if (btnAutoRun) btnAutoRun.addEventListener("click", triggerAutoScrape);
+  if (btnAutoRun) btnAutoRun.addEventListener("click", MLD.settings.triggerAutoScrape);
   const btnNotifyTestEmail = $("#btnNotifyTestEmail");
   if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => MLD.settings.testNotifyChannel("email"));
   const btnNotifyTestWecom = $("#btnNotifyTestWecom");
@@ -89,7 +89,7 @@ function bindSettingsEvents() {
     const input = $("#cfgCookie" + k);
     if (input) {
       input.addEventListener("input", () => MLD.services.invalidateCookieState(k));
-      input.addEventListener("change", scheduleCookieCheck);
+      input.addEventListener("change", MLD.services.scheduleCookieCheck);
     }
   });
   [["Netease", "netease"], ["Qq", "qq"]].forEach(([k, p]) => {
@@ -97,13 +97,13 @@ function bindSettingsEvents() {
     if (btn) btn.addEventListener("click", () => MLD.services.clearCookie(p, k, btn));
   });
   $("#btnProbe").addEventListener("click", () => MLD.services.loadSourceHealth(true));
-  $("#btnNetprobe").addEventListener("click", runNetprobe);
+  $("#btnNetprobe").addEventListener("click", MLD.services.runNetprobe);
   const btnCache = $("#btnCacheClear");
-  if (btnCache) btnCache.addEventListener("click", clearPlayCache);
+  if (btnCache) btnCache.addEventListener("click", MLD.settings.clearPlayCache);
   const btnCoverGc = $("#btnCoverGc");
-  if (btnCoverGc) btnCoverGc.addEventListener("click", clearCoverCache);
+  if (btnCoverGc) btnCoverGc.addEventListener("click", MLD.settings.clearCoverCache);
   const btnAliases = $("#btnArtistLookup");
-  if (btnAliases) btnAliases.addEventListener("click", lookupArtistAliases);
+  if (btnAliases) btnAliases.addEventListener("click", MLD.services.lookupArtistAliases);
 
 
 }

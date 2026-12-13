@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 动作基础层：曲目查找、内嵌歌词、标记、可修动作、dry-run、任务提交 */
 function trackById(id) {
   for (const a of (S.lib.albums || [])) {
@@ -20,7 +21,7 @@ async function inlineWrite(tid) {
   }
   const dry = dryRunNow();
   const hasInline = !!t.inline_key || (t.issues || []).some(i => i.code === "inline_mismatch");
-  confirmDo(tr("写入音频内嵌歌词"),
+  MLD.ui.confirmDo(tr("写入音频内嵌歌词"),
     `${hasInline ? tr("音频<b>已有内嵌歌词</b>，本次会替换它。") : tr("音频<b>目前没有内嵌歌词</b>，本次会新写入一份。")}<br>
      ${tr("写入内容 = 当前同名 .lrc（{name}）：所有键名里带 LYRIC 的字段（LYRICS、LYRIC、UNSYNCEDLYRICS、SYNCEDLYRICS、自定义 LYRICS-* 等）全部清掉，最后只保留一份 LYRICS。作词人 LYRICIST 属于人员信息，会保留。", { name: `<code>${esc(t.lrc_name || "")}</code>` })}<br>
      ${tr("写入前会先在原目录留底，写完读回校验，校验不过自动还原；写入中途中断不会写坏原文件，通过后留底即删。")}<br>
@@ -43,7 +44,7 @@ async function inlineExport(tid) {
   const t = trackById(tid);
   const hasLrc = !!(t.lrc_name || t.lrc_path);
   const dry = dryRunNow();
-  confirmDo(tr("内嵌歌词导出为 .lrc"),
+  MLD.ui.confirmDo(tr("内嵌歌词导出为 .lrc"),
     `${tr("将把音频里内嵌的歌词导出成与音频同名的 .lrc。")}
      ${hasLrc ? `<br><strong style="color:var(--amber)">${tr("同名 .lrc「{name}」已存在，继续会覆盖它", { name: esc(t.lrc_name || "") })}</strong>${tr("（覆盖前自动备份原文件）。")}`
              : `<br>${tr("当前没有同名 .lrc，会新建一份。")}`}
@@ -69,10 +70,10 @@ async function flagTrack(id, flag, value) {
     toast(r.message_code
       ? trApiItem({ code: r.message_code, params: r.message_params, message: r.message })
       : (trServer(r.message) || tr("已更新标记")), "ok");
-    if (r.track) patchLocalTrack(r.track);
-    if (S.view === "detail") renderDetail();
-    renderMain();
-    refreshData();
+    if (r.track) MLD.main.patchLocalTrack(r.track);
+    if (S.view === "detail") MLD.detail.renderDetail();
+    MLD.main.renderMain();
+    MLD.settings.refreshData();
   } catch (e) {
     toast(tr("标记失败：{error}", { error: e.message }), "err");
   }
@@ -144,7 +145,7 @@ function runQueryJob(promise, desc, request) {
         api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: job.id }) }).catch(() => {});
         return resolve({ __error__: tr("任务已取消") });
       }
-      trackModalJob(request, job.id);
+      MLD.actions.trackModalJob(request, job.id);
       MLD.jobs.watchJob(job, true, (j) => {
         if (j.status === "error") {
           const logs = j.logs || [];
@@ -163,3 +164,4 @@ function runQueryJob(promise, desc, request) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { trackById, inlineWrite, inlineExport, flagTrack, localActionsFor, hasFixable, dryRunNow, withDryRun, syncJobbarSpace, startJob, runQueryJob });
+})(window.MLD = window.MLD || {});

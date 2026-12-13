@@ -1,3 +1,4 @@
+(function (MLD) {
 
 function albumById(id) {
   return (S.lib.albums || []).find(a => a.id === id) || null;
@@ -62,7 +63,7 @@ function autoMatchAlbum(al) {
       songs: al.songs_total ? tr(" · 平台 {n} 首", { n: al.songs_total }) : "",
     }));
   }
-  resolveAlbums([al.id], true);
+  MLD.actions.resolveAlbums([al.id], true);
 }
 
 function downloadAlbumFlow(albumId, opts) {
@@ -346,7 +347,7 @@ async function downloadTracks(ids) {
     if (t && t.album_id && !albumIds.includes(t.album_id)) albumIds.push(t.album_id);
   });
   if (!albumIds.length) return toast(tr("这些曲目没有所属专辑信息"), "err");
-  openAlbumPlan(albumIds, false, "download");
+  MLD.main.openAlbumPlan(albumIds, false, "download");
 }
 
 async function fixAlbum(al) {
@@ -378,7 +379,7 @@ async function fixTracks(ids) {
 async function fixTrackCode(id, code) {
   // 行内「修复标签 / 整理双语」只修当前这一种问题，不顺手把同曲其它问题一起改。
   if (!code) return fixTracks([id]);
-  await quickFix(code, [], { zh: S.zhMode }, [id]);
+  await MLD.actions.quickFix(code, [], { zh: S.zhMode }, [id]);
 }
 
 async function renameAudioTrack(id) {
@@ -388,14 +389,13 @@ async function renameAudioTrack(id) {
   await MLD.actions.startJob(api("/api/fix", {
     method: "POST",
     body: JSON.stringify(MLD.actions.withDryRun({ ids: [id], actions: ["rename_audio"] })),
-  }), tr("重命名音频"), () => refreshData());
+  }), tr("重命名音频"), () => MLD.settings.refreshData());
 }
 
 /* ---------------- 重命名预览 ---------------- */
 /* ---------------- 候选弹窗 ---------------- */
 /* 弹窗只认「关闭」按钮：背景/窗口里的任何点击都不关，避免候选看到一半、编辑的字还没保存就消失。
    Esc 保留为键盘快捷关闭（通知详情 → 弹窗 → 设置抽屉 依次关）。 */
-let modalRequestSeq = 0;
 // 弹窗 request -> 它启动的后台查询任务 id；关闭弹窗时一并取消，避免任务条一直转。
 const modalJobs = new Map();
 
@@ -420,3 +420,4 @@ async function cancelModalJobs(request) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, renderMainKeepScroll, autoMatchAlbum, downloadAlbumFlow, showPreviewError, previewAlbumDownload, compareLyricLinesHTML, pvTrackMeta, pvTrackPickable, renderDownloadPreview, downloadAlbums, downloadTracks, fixAlbum, fixTracks, fixTrackCode, renameAudioTrack, trackModalJob, cancelModalJobs });
+})(window.MLD = window.MLD || {});

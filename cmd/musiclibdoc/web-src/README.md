@@ -45,15 +45,13 @@
 - **分段仍按 `CUTS` 顺序拼接**，不靠文件名字典序；`99-boot.js` 固定放最后。
 - **页面入口/事件模块用 IIFE + `MLD` 暴露**：内部函数留在模块作用域，跨模块调用走
   `MLD.dom` / `MLD.net` / `MLD.pages` / `MLD.about` / `MLD.nav` / `MLD.events`。
-- **04/06 先做物理切分 + 命名空间挂载**：函数仍保留顶层声明，旧调用点无需改动；
-  04/06 内部高频跨文件调用已切到 `MLD.main` / `MLD.actions`，其余旧调用点继续渐进迁移。
-- **05/09 也已挂命名空间**：`05` 暴露 `MLD.detail` 与 `MLD.ui.confirmDo`，`09` 暴露
-  `MLD.settings`；`02/03/07/08/09a/09a2/09b/09c/09d` 分别暴露 `MLD.library` / `MLD.tree` /
-  `MLD.ui` / `MLD.jobs` / `MLD.tools` / `MLD.services` / `MLD.organize` / `MLD.intake` /
-  `MLD.regions`。
-- **02/03/07/08 已收进 IIFE**：内部函数和私有变量不再挂到 `window`，外部只能通过
-  `MLD.library` / `MLD.tree` / `MLD.ui` / `MLD.jobs` 调用；跨模块共享的刷新状态收口到
-  `MLD.shared`。`09a`~`09d` 之间的互调也已切到对应命名空间。
+- **业务模块已收进 IIFE**：`02/03/04/04d2/05/06/06e1/07/08/09/09a~09d` 的内部函数和私有变量不再挂到 `window`，外部只通过
+  `MLD.library` / `MLD.tree` / `MLD.main` / `MLD.detail` / `MLD.actions` / `MLD.ui` / `MLD.jobs` /
+  `MLD.settings` / `MLD.tools` / `MLD.services` / `MLD.organize` / `MLD.intake` / `MLD.regions` 调用。
+- **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
+  缓存轮询定时器、分类目录行。
+- **仅保留三个基础层在全局作用域**：`00-state` 的 `S`、`00-i18n` 的文案表、`01-core` 的
+  `$` / `api` 等核心 helper；它们是后续 ES module 化的最后边界。
 
 - **渐进迁移**：旧调用点仍可使用全局 `S` / `$` / `api`，新模块只依赖 `MLD`；
   等旧调用点清零后再考虑 ES module + bundler。

@@ -32,7 +32,7 @@ function bindJobsEvents() {
   $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
   $("#btnCheckUpdate").addEventListener("click", MLD.about.checkUpdateNow);
   $("#dryRun").addEventListener("change", e => { S.dryRun = e.target.checked; });
-  window.addEventListener("resize", syncJobbarSpace);
+  window.addEventListener("resize", MLD.actions.syncJobbarSpace);
   const zhEl = $("#zhMode"), biEl = $("#biMode");
   zhEl.value = localStorage.getItem("ld_zh") || "off";
   S.zhMode = zhEl.value;
@@ -67,7 +67,7 @@ function bindJobsEvents() {
   MLD.detail.bindGridSearch();
   $("#jobDetail").addEventListener("click", () => MLD.jobs.openJobDetail());
   $("#jobModalClose").addEventListener("click", () => MLD.jobs.closeJobDetail());
-  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); MLD.actions.syncJobbarSpace(); });
+  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); MLD.actions.MLD.actions.syncJobbarSpace(); });
   $("#jobCancel").addEventListener("click", () => MLD.jobs.cancelJob());
   $("#modalClose").addEventListener("click", () => MLD.ui.hideModal());
   $("#noticeClose").addEventListener("click", closeNotice);

@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 选中状态与批量标记：选择信息、局部回写、批量标记、专辑标记 */
 function updateSelInfo() {
   const n = S.selAlbums.size, m = S.selTracks.size;
@@ -36,7 +37,7 @@ async function flagTracks(ids, flag, value) {
     S.selTracks.clear();
     (r.tracks || []).forEach(patchLocalTrack);
     MLD.main.renderMain();
-    refreshData();
+    MLD.settings.refreshData();
   } catch (e) { toast(tr("{action}失败：{error}", { action: label, error: e.message }), "err"); }
 }
 
@@ -73,3 +74,4 @@ function albumScopeIds() {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { updateSelInfo, patchLocalTrack, flagTracks, showFlagSkipped, markAlbums, albumScopeIds });
+})(window.MLD = window.MLD || {});

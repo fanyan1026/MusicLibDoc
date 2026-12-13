@@ -1,3 +1,4 @@
+(function (MLD) {
 function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步
   if (MLD.shared.refreshPromise) return MLD.shared.refreshPromise;
@@ -81,10 +82,8 @@ async function openAuditHistory() {
 
 // 任务占用时按钮会被禁用；停在这里时每 5 秒重查一次，任务结束后自动恢复，
 // 不需要用户反复重开设置页。
-let cacheBusyTimer = null;
 // 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
 // 请求在关闭抽屉之后才返回时仍会判定「可见」，必须再看这个状态。
-let drawerOpen = false;
 
 function cacheSectionVisible() {
   // 注意：openDrawer 里是先 setDrawerTab（触发本函数）再 setDrawerOpen(true)，
@@ -99,7 +98,7 @@ async function loadCacheInfo() {
   const btn = $("#btnCacheClear");
   const cbtn = $("#btnCoverGc");
   if (!box) return;
-  if (cacheBusyTimer) { clearTimeout(cacheBusyTimer); cacheBusyTimer = null; }
+  if (MLD.shared.cacheBusyTimer) { clearTimeout(MLD.shared.cacheBusyTimer); MLD.shared.cacheBusyTimer = null; }
   try {
     const d = await api("/api/cache");
     const files = Number(d.files) || 0;
@@ -130,7 +129,7 @@ async function loadCacheInfo() {
       cbtn.textContent = busy ? tr("任务进行中，结束后可清理") : tr("清理封面缓存");
       cbtn.title = busy ? tr("扫描/修复/整理等任务正在写盘，此时清理可能误删尚未写入曲库的新封面") : (statsErr ? tr("统计失败，仍可尝试清理；目录不可写时会提示删除失败数") : "");
       // 只在设置页当前可见时轮询，关闭抽屉/切走标签后自然停止。
-      if (busy && drawerOpen && cacheSectionVisible()) cacheBusyTimer = setTimeout(pollCoverBusy, 5000);
+      if (busy && MLD.shared.drawerOpen && cacheSectionVisible()) MLD.shared.cacheBusyTimer = setTimeout(pollCoverBusy, 5000);
     }
   } catch (e) {
     box.innerHTML = `<span class="bad">${tr("读取失败：{error}", { error: esc(e.message) })}</span>`;
@@ -142,16 +141,16 @@ async function loadCacheInfo() {
 // 长轮询：只问互斥状态，不重新统计封面目录。任务一结束接口立即返回，
 // 再刷新一次缓存信息恢复按钮（恢复延迟 ≈ 200ms，而不是固定 5 秒）。
 async function pollCoverBusy() {
-  cacheBusyTimer = null;
+  MLD.shared.cacheBusyTimer = null;
   let st;
   try { st = await api("/api/cover/gc/status?wait=1"); }
   catch (e) {
     // 单次请求失败不能让按钮永远卡在「任务进行中」：保留错误提示，稍后重试。
-    if (drawerOpen && cacheSectionVisible()) cacheBusyTimer = setTimeout(pollCoverBusy, 5000);
+    if (MLD.shared.drawerOpen && cacheSectionVisible()) MLD.shared.cacheBusyTimer = setTimeout(pollCoverBusy, 5000);
     return;
   }
   if (!st || !st.job_busy) { await loadCacheInfo(); return; }
-  if (drawerOpen && cacheSectionVisible()) cacheBusyTimer = setTimeout(pollCoverBusy, 500);
+  if (MLD.shared.drawerOpen && cacheSectionVisible()) MLD.shared.cacheBusyTimer = setTimeout(pollCoverBusy, 500);
 }
 
 function clearCoverCache() {
@@ -211,13 +210,13 @@ function setDrawerTab(name) {
   if (panels) panels.scrollTop = 0;
   if (name === "library") {
     loadCacheInfo();
-    if (drawerOpen) loadDirProbe();
+    if (MLD.shared.drawerOpen) loadDirProbe();
     if (typeof MLD.regions?.loadOrgStyle === "function") MLD.regions.loadOrgStyle();
   } else {
     stopDirProbeTimer();
-    if (cacheBusyTimer) { clearTimeout(cacheBusyTimer); cacheBusyTimer = null; }
+    if (MLD.shared.cacheBusyTimer) { clearTimeout(MLD.shared.cacheBusyTimer); MLD.shared.cacheBusyTimer = null; }
   }
-  if (name === "cookie") checkCookies();
+  if (name === "cookie") MLD.services.checkCookies();
 }
 
 async function loadAutoScrapeState() {
@@ -344,7 +343,7 @@ let dirProbeTimer = null;
 // 否则网络盘卡住时页面会一直后台请求。
 function scheduleDirProbe(ms) {
   if (dirProbeTimer) { clearTimeout(dirProbeTimer); dirProbeTimer = null; }
-  if (!drawerOpen || !cacheSectionVisible()) return;
+  if (!MLD.shared.drawerOpen || !cacheSectionVisible()) return;
   dirProbeTimer = setTimeout(loadDirProbe, ms);
 }
 function stopDirProbeTimer() {
@@ -394,7 +393,7 @@ async function loadDirProbe() {
   catch (e) {
     body.innerHTML = `<span style="color:var(--red)">${tr("读取体检结果失败：{error}", { error: esc(e.message || e) })}</span>`;
     // 体检可能还在跑：保留错误提示，但稍后继续拉，避免进度永久冻结。
-    if (drawerOpen && cacheSectionVisible()) scheduleDirProbe(3000);
+    if (MLD.shared.drawerOpen && cacheSectionVisible()) scheduleDirProbe(3000);
     return;
   }
   if (dirProbeTimer) { clearTimeout(dirProbeTimer); dirProbeTimer = null; }
@@ -553,7 +552,7 @@ async function loadCatDirCandidates(force) {
     }
   }
   list.innerHTML = catDirCandidates
-    .map(n => `<option value="${escapeAttr(n)}"></option>`)
+    .map(n => `<option value="${MLD.tools.escapeAttr(n)}"></option>`)
     .join("");
 }
 
@@ -568,3 +567,4 @@ Object.assign(MLD.settings, {
   dirProbeFailText, dirProbeFailedBlock, loadDirProbe, refreshDirProbe,
   openDrawer, loadCatDirCandidates,
 });
+})(window.MLD = window.MLD || {});

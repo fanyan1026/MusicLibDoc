@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 专辑版本手动查询条：表单渲染与回车/按钮绑定 */
 function versionSearchHtml(v) {
   const q = v || {};
@@ -25,7 +26,7 @@ function bindVersionSearch(albumId, q2) {
     const who = ($("#mVArtist") && $("#mVArtist").value || "").trim();
     const plat = ($("#mVPlat") && $("#mVPlat").value) || "all";
     if (!name && !who) return toast(tr("先填一个专辑名或歌手名"), "err");
-    openVersions(albumId, { album_name: name, artist: who, platforms: plat, matchOnly: q2.matchOnly });
+    MLD.actions.openVersions(albumId, { album_name: name, artist: who, platforms: plat, matchOnly: q2.matchOnly });
   });
   ["mVName", "mVArtist"].forEach(id => {
     const el = $("#" + id);
@@ -36,3 +37,4 @@ function bindVersionSearch(albumId, q2) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { versionSearchHtml, bindVersionSearch });
+})(window.MLD = window.MLD || {});

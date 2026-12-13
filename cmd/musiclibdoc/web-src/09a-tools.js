@@ -1,9 +1,9 @@
+(function (MLD) {
 /* ---------------- 地区类别表 ----------------
  * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
  * 而 CN / TW 的歌手算华语。所以把 categories（类别）/ dirs（类别→文件夹名）/
  * map（国家码→类别）三份配置合成一张表，一行就是「类别 | 库里文件夹叫 | 国家码」。
  */
-let catDirRows = [];
 
 // 内置四类与它们默认认的国家码：欧美 / 其它 不填也能用，用户要改就覆盖。
 const BUILTIN_CAT_CODES = {
@@ -76,9 +76,9 @@ function catDirRowsFromConfig(og) {
 function renderCatDirRows() {
   const box = $("#orgCatDirRows");
   if (!box) return;
-  if (!catDirRows.length) catDirRows = catDirSeedRows();
+  if (!MLD.shared.catDirRows.length) MLD.shared.catDirRows = catDirSeedRows();
   const head = `<div class="catdir-row catdir-head"><span>${tr("地区类别")}</span><span>${tr("库里该类的文件夹叫什么")}</span><span>${tr("哪些国家码算这一类")}</span><span></span></div>`;
-  const body = catDirRows.map((r, i) => `<div class="catdir-row">
+  const body = MLD.shared.catDirRows.map((r, i) => `<div class="catdir-row">
       <input type="text" data-i="${i}" data-k="cat" value="${escapeAttr(r.cat)}" placeholder="${tr("新类别")}">
       <input type="text" data-i="${i}" data-k="dir" value="${escapeAttr(r.dir)}" list="orgCatDirList" placeholder="${tr("选库里文件夹")}">
       <input type="text" data-i="${i}" data-k="codes" value="${escapeAttr(r.codes)}" placeholder="${tr("如 CN,HK")}">
@@ -88,7 +88,7 @@ function renderCatDirRows() {
   box.innerHTML = head + body + hint;
 }
 
-// 行内编辑直接写回 catDirRows，保存时统一收集，不用逐行读 DOM。
+// 行内编辑直接写回 MLD.shared.catDirRows，保存时统一收集，不用逐行读 DOM。
 function bindCatDirRows() {
   const box = $("#orgCatDirRows");
   if (!box || box.dataset.bound) return;
@@ -97,13 +97,13 @@ function bindCatDirRows() {
     const t = e.target;
     const i = Number(t.getAttribute("data-i"));
     const k = t.getAttribute("data-k");
-    if (!k || !catDirRows[i]) return;
-    catDirRows[i][k] = t.value;
+    if (!k || !MLD.shared.catDirRows[i]) return;
+    MLD.shared.catDirRows[i][k] = t.value;
   });
   box.addEventListener("click", (e) => {
     if (!e.target.classList.contains("catdir-del")) return;
     const i = Number(e.target.getAttribute("data-i"));
-    catDirRows.splice(i, 1);
+    MLD.shared.catDirRows.splice(i, 1);
     renderCatDirRows();
   });
 }
@@ -113,7 +113,7 @@ function orgCategoryTablePayload() {
   const dirs = {};
   const map = {};
   const cats = [];
-  catDirRows.forEach((r) => {
+  MLD.shared.catDirRows.forEach((r) => {
     const cat = String(r.cat || "").trim();
     if (!cat) return;
     if (!cats.includes(cat)) cats.push(cat);
@@ -183,9 +183,9 @@ function fillOrgForm(c) {
   $$("#cfgOrgCategories, #cfgOrgRegionDefault").forEach(el => { el.disabled = rg.enabled === false; });
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
   // 地区类别表：类别 / 库里文件夹名 / 国家码，三处配置合成一张表。
-  catDirRows = catDirRowsFromConfig(og);
+  MLD.shared.catDirRows = catDirRowsFromConfig(og);
   renderCatDirRows();
-  loadCatDirCandidates();
+  MLD.settings.loadCatDirCandidates();
   const spl = rg.split || {};
   // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
   const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
@@ -265,7 +265,7 @@ function closeToolPage() {
   $("#toolTree").classList.add("hidden");
   $("#tree").classList.remove("hidden");
   $$(".side-tab[data-tool]").forEach(b => b.classList.remove("active"));
-  renderMain();
+  MLD.main.renderMain();
 }
 
 async function initOrganizeTool() {
@@ -364,11 +364,11 @@ function setDrawerOpen(open) {
   if (!d) return;
   const wasOpen = !d.classList.contains("hidden");
   d.classList.toggle("hidden", !open);
-  drawerOpen = open;
+  MLD.shared.drawerOpen = open;
   // 抽屉关闭后停止「任务进行中」的按钮状态轮询和目录体检轮询。
   if (!open) {
-    if (cacheBusyTimer) { clearTimeout(cacheBusyTimer); cacheBusyTimer = null; }
-    stopDirProbeTimer();
+    if (MLD.shared.cacheBusyTimer) { clearTimeout(MLD.shared.cacheBusyTimer); MLD.shared.cacheBusyTimer = null; }
+    MLD.settings.stopDirProbeTimer();
   }
   document.documentElement.classList.toggle("drawer-open", open);
   document.body.classList.toggle("drawer-open", open);
@@ -378,13 +378,13 @@ function setDrawerOpen(open) {
     drawerScrollY = window.scrollY || 0;
     document.body.style.top = `-${drawerScrollY}px`;
     // openDrawer 里的首次加载发生在抽屉真正打开之前，当时会被
-    // drawerOpen=false 过滤掉；这里补一次，让进行中的体检继续轮询。
+    // MLD.shared.drawerOpen=false 过滤掉；这里补一次，让进行中的体检继续轮询。
     // 只有当前停在「目录设置」页才需要请求，避免打开别的标签也多一次调用。
-    if (cacheSectionVisible()) loadDirProbe();
-    // 同理：封面缓存按钮的「任务进行中」轮询也要求 drawerOpen=true，
-    // 首次打开时那次 loadCacheInfo 不会起轮询，这里必须重新拉一次，
+    if (MLD.settings.cacheSectionVisible()) MLD.settings.loadDirProbe();
+    // 同理：封面缓存按钮的「任务进行中」轮询也要求 MLD.shared.drawerOpen=true，
+    // 首次打开时那次 MLD.settings.loadCacheInfo 不会起轮询，这里必须重新拉一次，
     // 否则有扫描/下载在跑时按钮会一直卡在禁用态，直到切标签或重开抽屉。
-    if (cacheSectionVisible()) loadCacheInfo();
+    if (MLD.settings.cacheSectionVisible()) MLD.settings.loadCacheInfo();
   } else if (!open && wasOpen) {
     document.body.style.top = "";
     window.scrollTo(0, drawerScrollY);
@@ -401,5 +401,7 @@ Object.assign(MLD.tools, {
   fillOrgForm, openToolPage, closeToolPage, initOrganizeTool,
   initCueTool, renderToolFolders, toolFilteredItems, currentToolFolder,
   orgCategoryTablePayload, orgRegionsPayload, toolFolderLabel,
-  setDrawerOpen, closeDrawer,
+  setDrawerOpen, closeDrawer, bindCatDirRows, catDirSeedRows,
+  renderCatDirRows, setToolFolder, escapeAttr,
 });
+})(window.MLD = window.MLD || {});

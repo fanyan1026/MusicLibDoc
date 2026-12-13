@@ -147,7 +147,7 @@ test("跳过弹窗超过 100 条时提示剩余数量", async ({ page }) => {
   await openHome(page);
   await page.evaluate(() => {
     window.setLang("en");
-    window.showFlagSkipped("Mark", Array.from({ length: 101 }, (_, i) => ({
+    window.MLD.main.showFlagSkipped("Mark", Array.from({ length: 101 }, (_, i) => ({
       name: `t${i}.flac`,
       reason_code: "flag_lyrics_missing",
       reason_params: {},

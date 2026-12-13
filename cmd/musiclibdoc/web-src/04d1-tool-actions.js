@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 工具动作栏与当前列表全选 */
 function renderToolActions() {
   const box = $("#toolActions");
@@ -52,7 +53,7 @@ function renderToolActions() {
     return;
   }
 
-  const rowCount = viewAlbums().length;
+  const rowCount = MLD.detail.viewAlbums().length;
   const noneA = nA === 0;
   const sub = S.filter || "all";
   const sufA = nA ? tr("（{n} 张）", { n: nA }) : "";
@@ -88,7 +89,7 @@ function selectCurrentList(on) {
     const ids = MLD.library.statRows(S.statKind).map(r => r.t.id);
     ids.forEach(id => on ? S.selTracks.add(id) : S.selTracks.delete(id));
   } else {
-    const ids = viewAlbums().map(al => al.id);
+    const ids = MLD.detail.viewAlbums().map(al => al.id);
     ids.forEach(id => on ? S.selAlbums.add(id) : S.selAlbums.delete(id));
   }
   MLD.tree.renderTree();
@@ -98,3 +99,4 @@ function selectCurrentList(on) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { renderToolActions, selectCurrentList });
+})(window.MLD = window.MLD || {});

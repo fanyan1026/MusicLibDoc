@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 自动处理与标签刮削：确认建议、自动处理、标签预览/刮削 */
 // 「待确认」徽标旁的一键确认：直接采用自动匹配留下的建议版本，
 // 只写专辑映射（manual=true），不下载歌词、不写标签。
@@ -93,3 +94,4 @@ async function scrapeTrackTags(idOrIds) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { confirmAlbumSuggestion, autoProcessAlbums, previewAlbumTags, scrapeAlbumTags, scrapeTrackTags });
+})(window.MLD = window.MLD || {});

@@ -1,3 +1,4 @@
+(function (MLD) {
 /* ---------------- 命名风格：预设 + 反推 ---------------- */
 
 let orgStyleCache = null;
@@ -246,3 +247,4 @@ Object.assign(MLD.regions, {
   loadRegions, renderRegions, setRegionCategory, forgetRegion,
   runRegionCheck,
 });
+})(window.MLD = window.MLD || {});

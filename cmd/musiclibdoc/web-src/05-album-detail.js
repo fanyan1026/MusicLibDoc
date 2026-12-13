@@ -1,3 +1,4 @@
+(function (MLD) {
 
 /* 当前筛选（含视图内搜索）命中的专辑 —— 「全选」和渲染网格共用同一份口径 */
 function viewAlbums() {
@@ -246,7 +247,7 @@ function trackActionPlan(t, opts) {
   const inst = !!(t.manual && t.manual.instrumental);
   const hasLrc = !!(t.lrc_name || t.lrc_path);
   const hasInline = !!(t.inline_key || (t.issues || []).some(i => i.code === "inline_mismatch" || i.code === "inline_only"));
-  const fixable = hasFixable(t);
+  const fixable = MLD.actions.hasFixable(t);
   const fixIssue = (t.issues || []).find(i => i.fix && !i.manual && i.fix !== "download_lyric" && i.fix !== "replace_lyric") || null;
   const fixCode = fixIssue ? fixIssue.code : "";
   const needsReplace = (t.issues || []).some(i => i.code === "lrc_wrong" || i.fix === "replace_lyric");
@@ -340,7 +341,7 @@ function albumTrackCardHtml(t, al) {
 }
 
 function albumDetailPlan(al) {
-  const ui = albumUiState(al);
+  const ui = MLD.main.albumUiState(al);
   let primary, secondary;
   if (!ui.matched) {
     primary = { act: "autoresolve", label: tr("匹配专辑"), title: tr("只建立平台专辑映射，不下载歌词") };
@@ -470,3 +471,4 @@ Object.assign(MLD.detail, {
 });
 MLD.ui = MLD.ui || {};
 MLD.ui.confirmDo = confirmDo;
+})(window.MLD = window.MLD || {});

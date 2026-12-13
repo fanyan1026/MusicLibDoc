@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 专辑动作与问题选择：专辑状态、卡片动作、问题码、打开处理计划 */
 function selectedTrackIds() {
   return Array.from(S.selTracks);
@@ -117,7 +118,7 @@ async function batchFixSelected(kind) {
 /* 多张专辑不复制详情页那排按钮：只生成一张逐张处理的计划 */
 function openAlbumPlan(ids, overwrite, mode) {
   const wantDownload = mode === "download";
-  const list = ids.map(albumById).filter(Boolean);
+  const list = ids.map(id => MLD.actions.albumById(id)).filter(Boolean);
   if (!list.length) return toast(tr("先勾选专辑"), "err");
   if (list.length === 1) {
     const al = list[0];
@@ -177,3 +178,4 @@ function openAlbumPlan(ids, overwrite, mode) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { selectedTrackIds, albumUiState, albumCardActions, selectedIssueCodes, selectedDownloadTrackIds, autoDownloadForFix, batchFixSelected, openAlbumPlan });
+})(window.MLD = window.MLD || {});

@@ -26,7 +26,7 @@ function bindMainEvents() {
   if (sbc) sbc.addEventListener("click", () => MLD.detail.setSidebar(false));
   const mt = $("#btnMoreTools");
   if (mt) mt.addEventListener("click", () => MLD.detail.setMoreTools(!$("#menuSettings").classList.contains("more-open")));
-  $("#drawerClose").addEventListener("click", closeDrawer);
+  $("#drawerClose").addEventListener("click", MLD.tools.closeDrawer);
   const drawerTabs = $("#drawerTabs");
   if (drawerTabs) drawerTabs.addEventListener("click", e => {
     const b = e.target.closest("[data-dtab]");
@@ -35,7 +35,7 @@ function bindMainEvents() {
   });
   $("#cfgSave").addEventListener("click", MLD.pages.settings.saveConfig);
   const btnOrgPreview = $("#btnOrgPreview");
-  if (btnOrgPreview) btnOrgPreview.addEventListener("click", previewOrganize);
+  if (btnOrgPreview) btnOrgPreview.addEventListener("click", MLD.organize.previewOrganize);
   // 两个开关勾掉时灰掉它管着的输入框：免得用户改了规则/映射，却发现没生效。
   const regionOn = $("#cfgOrgRegionOn");
   if (regionOn) regionOn.addEventListener("change", () => {
@@ -43,17 +43,17 @@ function bindMainEvents() {
     $$("#orgCatDirRows input").forEach(el => { el.disabled = !regionOn.checked; });
   });
   // 地区类别表：行内编辑与「新增类别」。
-  bindCatDirRows();
+  MLD.tools.bindCatDirRows();
   const btnCatDirAdd = $("#btnCatDirAdd");
   if (btnCatDirAdd) btnCatDirAdd.addEventListener("click", () => {
-    if (!catDirRows.length) catDirRows = catDirSeedRows();
+    if (!MLD.shared.catDirRows.length) MLD.shared.catDirRows = MLD.tools.catDirSeedRows();
     // 末尾已经是一行空的，就别再叠一行空的：否则满屏「新类别」看不出真假。
-    const lastRow = catDirRows[catDirRows.length - 1];
+    const lastRow = MLD.shared.catDirRows[MLD.shared.catDirRows.length - 1];
     const blank = lastRow && !String(lastRow.cat || "").trim()
       && !String(lastRow.dir || "").trim() && !String(lastRow.codes || "").trim();
     if (!blank) {
-      catDirRows.push({ cat: "", dir: "", codes: "" });
-      renderCatDirRows();
+      MLD.shared.catDirRows.push({ cat: "", dir: "", codes: "" });
+      MLD.tools.renderCatDirRows();
     }
     const last = $$("#orgCatDirRows [data-k=cat]").pop();
     if (last) { last.focus(); last.scrollIntoView({ block: "nearest" }); }
@@ -65,7 +65,7 @@ function bindMainEvents() {
   });
 
   const btnCueScan = $("#btnCueScan");
-  if (btnCueScan) btnCueScan.addEventListener("click", scanCue);
+  if (btnCueScan) btnCueScan.addEventListener("click", MLD.services.scanCue);
   const cueBody = $("#cueBody");
   if (cueBody) {
     cueBody.addEventListener("click", (ev) => {
@@ -76,13 +76,13 @@ function bindMainEvents() {
     });
   }
   const btnOrgRun = $("#btnOrgRun");
-  if (btnOrgRun) btnOrgRun.addEventListener("click", runOrganize);
+  if (btnOrgRun) btnOrgRun.addEventListener("click", MLD.organize.runOrganize);
   const selOrgStyle = $("#cfgOrgStyle");
-  if (selOrgStyle) selOrgStyle.addEventListener("change", applyOrgPreset);
+  if (selOrgStyle) selOrgStyle.addEventListener("change", MLD.regions.applyOrgPreset);
   const btnOrgDetect = $("#btnOrgDetect");
-  if (btnOrgDetect) btnOrgDetect.addEventListener("click", detectOrgStyle);
+  if (btnOrgDetect) btnOrgDetect.addEventListener("click", MLD.regions.detectOrgStyle);
   const btnRegionCheck = $("#btnRegionCheck");
-  if (btnRegionCheck) btnRegionCheck.addEventListener("click", runRegionCheck);
+  if (btnRegionCheck) btnRegionCheck.addEventListener("click", MLD.regions.runRegionCheck);
   // 左侧「待整理」下的两个页面：和歌手/专辑、目录一样是四个互斥的 tab。
   // 工具页入口：待整理 / CUE 分割 / 最近入库，和歌手-专辑、目录互斥。
   $$(".side-tab[data-tool]").forEach(b => b.addEventListener("click", () => {
@@ -103,7 +103,7 @@ function bindMainEvents() {
       }
       const b = ev.target.closest("[data-folder]");
       if (!b) return;
-      setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
+      MLD.tools.setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
       MLD.tools.renderToolFolders();
       if (S.toolPage === "organize" && S.orgPreviewData) MLD.organize.renderOrganizePreview(S.orgPreviewData);
       if (S.toolPage === "cue" && S.cueData) MLD.services.renderCueList(S.cueData);

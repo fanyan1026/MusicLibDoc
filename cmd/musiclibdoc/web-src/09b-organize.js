@@ -1,3 +1,4 @@
+(function (MLD) {
 /* ---------------- 自动整理：只读预览 ----------------
  * 这一步只把「待整理」目录里的文件算成目标路径，不落任何改动。
  * 结果直接铺在设置抽屉里，不弹窗——需要逐行核对规则时，表格比弹窗好用。
@@ -588,3 +589,4 @@ Object.assign(MLD.organize, {
   openOrgTagEditor, openOrgAlbumTagEditor, organizeOne, organizeAlbum,
   runOrganize, orgRunSummary,
 });
+})(window.MLD = window.MLD || {});

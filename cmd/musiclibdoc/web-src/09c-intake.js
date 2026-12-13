@@ -1,3 +1,4 @@
+(function (MLD) {
 /* ---------------- 最近入库 ---------------- */
 async function ignoreIntake(id) {
   if (!window.confirm(tr("把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。"))) return;
@@ -13,7 +14,7 @@ async function revertIntake(id) {
   if (!window.confirm(tr("把这首歌从音乐库搬回原来的位置？新建的空目录会一起清掉。"))) return;
   try {
     await api("/api/intake/revert", { method: "POST", body: JSON.stringify({ id }) });
-    await refreshData();
+    await MLD.settings.refreshData();
     loadIntakeQueue();
   } catch (e) {
     if (!intakeError(e, tr("撤销失败"))) alert(e.message || tr("撤销失败"));
@@ -75,7 +76,7 @@ async function loadIntakeQueue(more = false) {
       renderIntakeDetail();
       renderIntakeScopeTabs();
     }
-    renderMenu();
+    MLD.main.renderMenu();
   } catch (e) {
     if (seq !== intakeQueueSeq) return;
     // 分页失败不能把已经加载的几百条清空：保留原列表，只提示这次没取到更早的。
@@ -95,7 +96,7 @@ async function loadIntakeQueue(more = false) {
       box.innerHTML = `<div class="empty">${tr("读取失败：{why}", { why: esc(e.message || tr("未知错误")) })}</div>`;
     }
     if (onPage) renderIntakeScopeTabs();
-    renderMenu();
+    MLD.main.renderMenu();
   }
 }
 
@@ -325,8 +326,8 @@ async function saveIntakePath(it) {
 
 function triggerIntakeScan() {
   // 移动/改标签后曲库索引还指着旧路径或旧标签，必须重扫一次才对得上。
-  if (typeof startJob !== "function") return;
-  startJob(api("/api/scan", { method: "POST", body: JSON.stringify({ bi: S.bi || "std" }) }), tr("扫描曲库"));
+  if (typeof MLD.actions.startJob !== "function") return;
+  MLD.actions.startJob(api("/api/scan", { method: "POST", body: JSON.stringify({ bi: S.bi || "std" }) }), tr("扫描曲库"));
 }
 
 function openIntakeTagEditor(it) {
@@ -480,7 +481,7 @@ async function revertIntakeAlbum(it) {
   }
   const failPart = fail ? tr("，失败 {n} 首（{error}）", { n: fail, error: first }) : "";
   toast(tr("整张撤销完成：成功 {done} 首{failPart}", { done, failPart }), fail ? "warn" : "ok");
-  await refreshData();
+  await MLD.settings.refreshData();
   loadIntakeQueue();
 }
 
@@ -492,3 +493,4 @@ Object.assign(MLD.intake, {
   saveIntakePath, triggerIntakeScan, openIntakeTagEditor, markIntake,
   intakeAlbumAll, markIntakeAlbum, revertIntakeAlbum,
 });
+})(window.MLD = window.MLD || {});

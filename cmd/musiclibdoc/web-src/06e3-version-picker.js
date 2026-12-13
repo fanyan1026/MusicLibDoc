@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 专辑版本候选列表与选版流程：查询任务、渲染、选版提交 */
 async function openVersions(albumId, opts) {
   const al = (S.lib.albums || []).find(a => a.id === albumId) || {};
@@ -111,3 +112,4 @@ async function openVersions(albumId, opts) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { openVersions });
+})(window.MLD = window.MLD || {});

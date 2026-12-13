@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 主视图与类目菜单：renderMain、类目统计、菜单按钮 */
 function renderMain() {
   // 待整理工作台是独立页面：后台刷新（扫描/整理任务回调）不能把它顶回乐库视图。
@@ -29,9 +30,9 @@ function renderMain() {
   // 绝不再掉到专辑网格。专辑模式才走下面的 tracks / detail / grid。
   if (S.sideTab === "dir") return MLD.library.renderDirTracks();
   if (S.view === "tracks" && S.statKind) return MLD.library.renderTrackResults();
-  if (S.view === "detail" && S.currentAlbum) return renderDetail();
+  if (S.view === "detail" && S.currentAlbum) return MLD.detail.renderDetail();
   $("#mainView").onclick = null;
-  return renderGrid();
+  return MLD.detail.renderGrid();
 }
 
 /* 类目菜单：八个主类目，动作栏只显示当前类目的按钮 */
@@ -171,3 +172,4 @@ function menuBtn(act, label, opts) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { renderMain, categoryCounts, renderMenu, menuBtn });
+})(window.MLD = window.MLD || {});

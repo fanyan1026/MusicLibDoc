@@ -1,7 +1,7 @@
 (function (MLD) {
 
 function showModal(title, sub, html, footer) {
-  const request = ++modalRequestSeq;
+  const request = ++MLD.shared.modalRequestSeq;
   $("#modalTitle").textContent = title;
   $("#modalSub").textContent = sub || "";
   $("#modalBody").innerHTML = html;
@@ -15,12 +15,12 @@ function showModal(title, sub, html, footer) {
 }
 
 function isCurrentModalRequest(request) {
-  return request === modalRequestSeq && !$("#modal").classList.contains("hidden");
+  return request === MLD.shared.modalRequestSeq && !$("#modal").classList.contains("hidden");
 }
 
 function hideModal() {
-  const closing = modalRequestSeq;
-  modalRequestSeq++;
+  const closing = MLD.shared.modalRequestSeq;
+  MLD.shared.modalRequestSeq++;
   // 关闭弹窗即取消它启动的后台查询任务（查询类任务只为渲染弹窗，关了就没意义）。
   MLD.actions.cancelModalJobs(closing);
   if (S.player) { try { S.player.pause(); } catch (e) {} S.player = null; }
@@ -316,7 +316,7 @@ function openMetaEditor(tracks, opts) {
         failed: failed.length ? tr("，{n} 首失败", { n: failed.length }) : "",
       }), failed.length ? "err" : "ok");
       if (failed.length) {
-        confirmDo(tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
+        MLD.ui.confirmDo(tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
       }
     } catch (e) {
       btn.disabled = false;
@@ -450,7 +450,7 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
   const btns = [$("#edDry"), $("#edSave")].filter(Boolean);
   if (btns.some(b => b.disabled) || (btn && btn.disabled)) return;
   btns.forEach(b => { b.disabled = true; });
-  const reqId = req == null ? modalRequestSeq : req;
+  const reqId = req == null ? MLD.shared.modalRequestSeq : req;
   try {
     const r = await MLD.net.api("/api/lrc/save", { method: "POST", body: JSON.stringify({ id: trackId, text, dry_run: dryRun }) });
     // 保存结果文案优先按后端 message_code 本地化；旧后端没有码时回退中文查表。
