@@ -813,16 +813,26 @@ func QqLoginUin(cfg Obj) string {
 }
 
 // neteaseCookieHealth 检查网易云 Cookie 的登录态。
+// CookieHealth 是一份 Cookie 登录态体检结果。Message 是中文兜底，
+// Code/Params 供前端按 @api/<code> 本地化（昵称、ID 等动态值只放 Params）。
+type CookieHealth struct {
+	State   string
+	Code    string
+	Params  Obj
+	Message string
+}
+
 // 匿名访问 /api/nuser/account/get 也返回 code=200，但 account/profile 为 null；
 // 只有带上有效 MUSIC_U 才会返回账号资料，因此用它区分「有效」和「失效」。
-func NeteaseCookieHealth(cfg Obj, cookie string) (string, string) {
+func NeteaseCookieHealth(cfg Obj, cookie string) CookieHealth {
 	ck := strings.TrimSpace(cookie)
 	if ck == "" {
-		return "unset", "尚未填写，填写后可检测登录态"
+		return CookieHealth{State: "unset", Code: "cookie_unset", Message: "尚未填写，填写后可检测登录态"}
 	}
 	body, err := GetFirstOK(cfg, NeteaseURLs("/api/nuser/account/get"), NeteaseHeaders(), ck)
 	if err != nil {
-		return "warn", "检测请求失败：" + err.Error()
+		return CookieHealth{State: "warn", Code: "cookie_probe_failed", Params: Obj{"detail": err.Error()},
+			Message: "检测请求失败：" + err.Error()}
 	}
 	var res struct {
 		Code    int `json:"code"`
@@ -834,22 +844,26 @@ func NeteaseCookieHealth(cfg Obj, cookie string) (string, string) {
 		} `json:"profile"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
-		return "warn", "平台返回格式无法识别"
+		return CookieHealth{State: "warn", Code: "cookie_bad_response", Message: "平台返回格式无法识别"}
 	}
 	if res.Code != 200 {
-		return "warn", fmt.Sprintf("平台返回 code=%d", res.Code)
+		return CookieHealth{State: "warn", Code: "cookie_platform_code", Params: Obj{"code": res.Code},
+			Message: fmt.Sprintf("平台返回 code=%d", res.Code)}
 	}
 	if res.Account == nil {
-		return "bad", "Cookie 未登录或已失效"
+		return CookieHealth{State: "bad", Code: "cookie_invalid", Message: "Cookie 未登录或已失效"}
 	}
 	id := strings.TrimSpace(res.Account.ID.String())
 	if id == "" || id == "0" {
-		return "bad", "Cookie 未登录或已失效"
+		return CookieHealth{State: "bad", Code: "cookie_invalid", Message: "Cookie 未登录或已失效"}
 	}
 	if res.Profile != nil && strings.TrimSpace(res.Profile.Nickname) != "" {
-		return "ok", "登录有效：" + strings.TrimSpace(res.Profile.Nickname) + "（ID " + id + "）"
+		name := strings.TrimSpace(res.Profile.Nickname)
+		return CookieHealth{State: "ok", Code: "cookie_ok_nick", Params: Obj{"name": name, "id": id},
+			Message: "登录有效：" + name + "（ID " + id + "）"}
 	}
-	return "ok", "登录有效（ID " + id + "）"
+	return CookieHealth{State: "ok", Code: "cookie_ok_id", Params: Obj{"id": id},
+		Message: "登录有效（ID " + id + "）"}
 }
 
 // qqMusicKeyCreatedAt 从 Cookie 里读 QQ 音乐登录密钥的创建时间（秒）。
@@ -871,14 +885,14 @@ func QqMusicKeyCreatedAt(ck string) int64 {
 // GetUserInfo 对部分有效 Web Cookie 会返回 500003。
 // 网页 VIP 查询接口 SRFVipQuery_V2 只在带有效登录 Cookie 时返回 code=0，
 // 匿名请求返回 code=1000，因此用它判断登录态。
-func QqCookieHealth(cfg Obj, cookie string) (string, string) {
+func QqCookieHealth(cfg Obj, cookie string) CookieHealth {
 	ck := strings.TrimSpace(cookie)
 	if ck == "" {
-		return "unset", "尚未填写，填写后可检测登录态"
+		return CookieHealth{State: "unset", Code: "cookie_unset", Message: "尚未填写，填写后可检测登录态"}
 	}
 	uin := QqLoginUinFromCookie(ck)
 	if uin == "0" {
-		return "warn", "Cookie 缺少 uin / p_uin，无法验证登录态"
+		return CookieHealth{State: "warn", Code: "cookie_missing_uin", Message: "Cookie 缺少 uin / p_uin，无法验证登录态"}
 	}
 	payload, _ := json.Marshal(map[string]interface{}{
 		"comm": map[string]interface{}{
@@ -893,7 +907,8 @@ func QqCookieHealth(cfg Obj, cookie string) (string, string) {
 	})
 	body, err := PostJSON(cfg, qqMusicu, payload, QqHeaders(), ck)
 	if err != nil {
-		return "warn", "检测请求失败：" + err.Error()
+		return CookieHealth{State: "warn", Code: "cookie_probe_failed", Params: Obj{"detail": err.Error()},
+			Message: "检测请求失败：" + err.Error()}
 	}
 	var res struct {
 		Req struct {
@@ -904,18 +919,20 @@ func QqCookieHealth(cfg Obj, cookie string) (string, string) {
 		} `json:"req_1"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
-		return "warn", "平台返回格式无法识别"
+		return CookieHealth{State: "warn", Code: "cookie_bad_response", Message: "平台返回格式无法识别"}
 	}
 	if res.Req.Code == 0 && res.Req.Data != nil && len(res.Req.Data.InfoMap) > 0 {
-		return "ok", "登录有效（UIN " + uin + "）"
+		return CookieHealth{State: "ok", Code: "cookie_ok_uin", Params: Obj{"uin": uin},
+			Message: "登录有效（UIN " + uin + "）"}
 	}
 	if res.Req.Code == 1000 {
-		return "bad", "Cookie 未登录或已失效"
+		return CookieHealth{State: "bad", Code: "cookie_invalid", Message: "Cookie 未登录或已失效"}
 	}
 	if res.Req.Code != 0 {
-		return "warn", fmt.Sprintf("平台返回 code=%d", res.Req.Code)
+		return CookieHealth{State: "warn", Code: "cookie_platform_code", Params: Obj{"code": res.Req.Code},
+			Message: fmt.Sprintf("平台返回 code=%d", res.Req.Code)}
 	}
-	return "bad", "Cookie 未登录或已失效"
+	return CookieHealth{State: "bad", Code: "cookie_invalid", Message: "Cookie 未登录或已失效"}
 }
 
 func QqBaseQuery(cfg Obj, key string) url.Values {

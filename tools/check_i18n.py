@@ -730,6 +730,16 @@ def go_message_code_missing():
             if "@api/" + code not in keys:
                 line = text.count("\n", 0, m.start()) + 1
                 missing.append(f"{path.name}:{line} @api/{code}")
+    # Cookie 登录态体检的码由 provider 返回、httpapi 原样透传，同样要能翻译。
+    for path in sorted((ROOT / "internal" / "provider").glob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'"(cookie_[a-z0-9_]+)"', text):
+            code = m.group(1)
+            if "@api/" + code not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} @api/{code}")
     return missing
 
 

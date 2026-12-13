@@ -520,7 +520,7 @@ function renderCookieState(suffix, d) {
   const st = COOKIE_STATE[d.state] || COOKIE_STATE.unknown;
   const when = d.ts ? new Date(d.ts * 1000).toLocaleTimeString() : "";
   box.innerHTML = `<span class="src-tag ${st.cls}">${st.text}</span>` +
-    `<span class="src-msg">${esc(trServer(d.message || ""))}</span>` +
+    `<span class="src-msg">${esc(trApiItem({ code: d.message_code, params: d.message_params, message: d.message }))}</span>` +
     (when ? `<span class="src-time">${esc(when)}</span>` : "");
 }
 

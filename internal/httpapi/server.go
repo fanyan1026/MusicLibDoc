@@ -983,6 +983,7 @@ func Handler(assets fs.FS) http.Handler {
 		WriteJSON(w, 200, core.Obj{
 			"ok":                   true,
 			"message":              "已登录",
+			"message_code":         "logged_in",
 			"must_change_password": store.MustChangePassword(cfg),
 		})
 	})
@@ -1093,11 +1094,13 @@ func Handler(assets fs.FS) http.Handler {
 			}
 		}
 		msg := "已保存，请用新账号密码重新登录"
+		msgCode := "password_changed"
 		if mustChange {
 			msg = "初始密码已修改，正在进入主界面"
+			msgCode = "password_changed_first"
 		}
 		WriteJSON(w, 200, core.Obj{"ok": true, "username": user,
-			"must_change_password": false, "message": msg})
+			"must_change_password": false, "message": msg, "message_code": msgCode})
 	}))
 
 	mux.HandleFunc("/api/config", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1494,7 +1497,8 @@ func Handler(assets fs.FS) http.Handler {
 			defer func() { jobs.AutoScrapeBusy.Store(false) }()
 			jobs.RunAutoScrapeCycle()
 		}()
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": "已开始检查新增/变更曲目"})
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": "已开始检查新增/变更曲目",
+			"message_code": "autoscrape_started"})
 	}))
 
 	mux.HandleFunc("/api/notify/test", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -2627,12 +2631,14 @@ func Handler(assets fs.FS) http.Handler {
 				qqCookie = s
 			}
 		}
-		netState, netMsg := provider.NeteaseCookieHealth(cfg, netCookie)
-		qqState, qqMsg := provider.QqCookieHealth(cfg, qqCookie)
+		netHealth := provider.NeteaseCookieHealth(cfg, netCookie)
+		qqHealth := provider.QqCookieHealth(cfg, qqCookie)
 		now := time.Now().Unix()
 		WriteJSON(w, 200, core.Obj{
-			"netease": core.Obj{"state": netState, "message": netMsg, "ts": now},
-			"qq":      core.Obj{"state": qqState, "message": qqMsg, "ts": now},
+			"netease": core.Obj{"state": netHealth.State, "message": netHealth.Message, "ts": now,
+				"message_code": netHealth.Code, "message_params": netHealth.Params},
+			"qq": core.Obj{"state": qqHealth.State, "message": qqHealth.Message, "ts": now,
+				"message_code": qqHealth.Code, "message_params": qqHealth.Params},
 		})
 	}))
 
