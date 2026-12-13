@@ -17,8 +17,11 @@ deps.json 由 `--write-manifest` 生成（内容就是当前真实依赖边）�
 也是将来改 ES module 时的 import 表。声明了不用、或用了没声明，都算失败。
 
 退出码 1 表示有问题。用法：
-    python tools/check_segment_deps.py [--verbose] [--graph]
+    python tools/check_segment_deps.py [--verbose] [--graph] [--cycles]
     python tools/check_segment_deps.py --write-manifest   # 重新生成 deps.json
+
+`--cycles` 输出「互相依赖的分段组」（Tarjan 强连通分量）以及不在任何环里的分段，
+用来判断哪一段适合先做 ES module 试点：只有无环段才能安全地改成 import。
 """
 from __future__ import annotations
 
@@ -216,6 +219,50 @@ def check_manifest(edges: dict[tuple[str, str], set[str]]) -> list[str]:
     return out
 
 
+def strongly_connected(nodes: list[str], edges: dict[tuple[str, str], set[str]]):
+    """Tarjan：返回规模 >=2 或带自环的强连通分量（即「互相依赖」的分段组）。"""
+    adj: dict[str, list[str]] = {n: [] for n in nodes}
+    self_loops: set[str] = set()
+    for (src, dst) in edges:
+        if src == dst:
+            self_loops.add(src)
+        elif dst in adj:
+            adj[src].append(dst)
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    result = []
+    counter = [0]
+
+    def walk(v: str) -> None:
+        index[v] = low[v] = counter[0]
+        counter[0] += 1
+        stack.append(v)
+        on_stack.add(v)
+        for w in adj[v]:
+            if w not in index:
+                walk(w)
+                low[v] = min(low[v], low[w])
+            elif w in on_stack:
+                low[v] = min(low[v], index[w])
+        if low[v] == index[v]:
+            comp = []
+            while True:
+                w = stack.pop()
+                on_stack.discard(w)
+                comp.append(w)
+                if w == v:
+                    break
+            if len(comp) > 1 or comp[0] in self_loops:
+                result.append(sorted(comp))
+
+    for n in nodes:
+        if n not in index:
+            walk(n)
+    return result
+
+
 def main() -> int:
     verbose = "--verbose" in sys.argv
     files = sorted(WEB_SRC.glob("*.js"))
@@ -320,6 +367,17 @@ def main() -> int:
         print(f"## 段间依赖边（{len(edges)} 条，可直接作为 ES module import 草稿）")
         for (src, dst), members in sorted(edges.items()):
             print(f"{src} -> {dst}: " + ", ".join(sorted(members)))
+
+    if "--cycles" in sys.argv:
+        comps = strongly_connected([p.name for p in files], edges)
+        print(f"## 互相依赖的分段组（{len(comps)} 组；IIFE 阶段合法，切 import 前需要拆开）")
+        for comp in sorted(comps, key=lambda c: (-len(c), c[0])):
+            print(f"  [{len(comp)} 段] " + "、".join(comp))
+        inside = {n for comp in comps for n in comp}
+        free = [p.name for p in files if p.name not in inside]
+        print(f"## 不在任何依赖环里的分段（{len(free)} 段，可作为 ES module 试点候选）")
+        for name in free:
+            print("  " + name)
 
     problems.extend(check_manifest(edges))
 
