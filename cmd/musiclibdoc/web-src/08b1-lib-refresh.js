@@ -1,6 +1,7 @@
 /*
  * @export jobs: scheduleLibRefresh
- * @import settings: refreshData
+
+ * @import cmd: run
  */
 (function (MLD) {
 
@@ -17,7 +18,7 @@ function scheduleLibRefresh() {
   const wait = LIB_REFRESH_GAP_MS - (Date.now() - _libRefreshAt);
   if (wait <= 0) {
     _libRefreshAt = Date.now();
-    return MLD.settings.refreshData();
+    return MLD.cmd.run("settings.refreshData");
   }
   if (_libRefreshPending) return _libRefreshPending.promise;
   let resolveFn = null;
@@ -25,7 +26,7 @@ function scheduleLibRefresh() {
   const timer = setTimeout(() => {
     _libRefreshPending = null;
     _libRefreshAt = Date.now();
-    MLD.settings.refreshData().then(resolveFn, resolveFn);
+    MLD.cmd.run("settings.refreshData").then(resolveFn, resolveFn);
   }, wait);
   _libRefreshPending = { promise, timer };
   return promise;

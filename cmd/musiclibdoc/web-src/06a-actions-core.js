@@ -6,9 +6,11 @@
  * @import dom: $
  * @import i18n: tr, trApiItem, trServer
  * @import jobs: watchJob
- * @import main: patchLocalTrack, renderMain
- * @import settings: refreshData
+ * @import main: patchLocalTrack
+
+
  * @import ui: isCurrentModalRequest
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -34,8 +36,8 @@ async function flagTrack(id, flag, value) {
       : (trServer(r.message) || tr("已更新标记")), "ok");
     if (r.track) MLD.main.patchLocalTrack(r.track);
     if (S.view === "detail") MLD.detail.renderDetail();
-    MLD.main.renderMain();
-    MLD.settings.refreshData();
+    MLD.cmd.run("main.render");
+    MLD.cmd.run("settings.refreshData");
   } catch (e) {
     toast(tr("标记失败：{error}", { error: e.message }), "err");
   }

@@ -5,8 +5,10 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: handleTrackTool, statRowHtml, tracksPending
- * @import main: renderMain, renderToolActions, updateSelInfo
+ * @import main: renderToolActions, updateSelInfo
+
  * @import tree: albumOfTrack, coreNormPath, tracksInDir
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -30,7 +32,7 @@ function renderDirTracks() {
     return;
   }
   // 目录树的曲目来自 /api/tracks，同样按需加载：占位期间不显示“这个目录下没有曲目”。
-  if (tracksPending($("#mainView"), () => MLD.main.renderMain())) { MLD.detail.setPager(""); return; }
+  if (tracksPending($("#mainView"), () => MLD.cmd.run("main.render"))) { MLD.detail.setPager(""); return; }
   const kwDir = S.dirSearch.trim().toLowerCase();
   const allDirRows = MLD.tree.tracksInDir(dir);
   // 右侧搜索框：按歌名 / 演唱者过滤当前目录（含子目录）的曲目，不影响左侧树和勾选。
@@ -69,7 +71,7 @@ function renderDirTracks() {
     if (e.target.closest("[data-dir-back]")) {
       // 返回目录树引导页，仍留在目录模式（不跨到专辑模式）。
       S.dirFilter = "";
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       return;
     }
     const tool = e.target.closest("[data-ttool]");

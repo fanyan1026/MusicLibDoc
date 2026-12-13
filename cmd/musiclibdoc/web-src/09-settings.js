@@ -6,8 +6,9 @@
  * @import i18n: tr
  * @import intake: intakeDraftDirty
  * @import library: loadLibrary, loadStatus
- * @import main: renderMain
+
  * @import organize: orgMarkPreviewStale
+ * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -19,7 +20,10 @@ function refreshData() {
   MLD.shared.refreshPromise = Promise.all([MLD.library.loadLibrary(), MLD.library.loadStatus()])
     .then(() => {
       MLD.shared.libStatsSig = JSON.stringify(S.stats || {});
-      MLD.main.renderMain();
+// 被多个动作段当「刷新入口」调用，登记成命令，调用方只依赖 MLD.cmd。
+MLD.cmd.on("settings.refreshData", refreshData);
+
+      MLD.cmd.run("main.render");
       if (S.view === "detail") MLD.detail.renderDetail();
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。

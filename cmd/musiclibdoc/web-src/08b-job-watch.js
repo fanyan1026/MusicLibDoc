@@ -6,9 +6,11 @@
  * @import i18n: tr, trApiItem, trJobLog, trServer
  * @import jobs: ensureJobPoller, liveWatchers, pollJobs, renderJob, scheduleLibRefresh, syncJobClose, syncScanBusy
  * @import library: renderTrackResults
- * @import main: patchLocalTrack, renderMain
+ * @import main: patchLocalTrack
+
  * @import net: api
  * @import organize: orgMarkPreviewStale
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -52,7 +54,7 @@ async function finishWatcher(w, j) {
       const views = await Promise.all(ids.map(id =>
         MLD.net.api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
       views.forEach(v => MLD.main.patchLocalTrack(v));
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       if (S.view === "detail") MLD.detail.renderDetail();
       if (S.statKind && S.view === "tracks") MLD.library.renderTrackResults();
     }

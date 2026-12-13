@@ -5,9 +5,10 @@
  * @import dom: $
  * @import i18n: tr, trApiItem, trId, trServer
  * @import library: ensureAlbumTracks
- * @import main: renderMain
- * @import settings: refreshData
+
+
  * @import ui: showModal
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -51,8 +52,8 @@ async function flagTracks(ids, flag, value) {
     if (Array.isArray(r.skipped) && r.skipped.length) showFlagSkipped(label, r.skipped);
     S.selTracks.clear();
     (r.tracks || []).forEach(patchLocalTrack);
-    MLD.main.renderMain();
-    MLD.settings.refreshData();
+    MLD.cmd.run("main.render");
+    MLD.cmd.run("settings.refreshData");
   } catch (e) { toast(tr("{action}失败：{error}", { action: label, error: e.message }), "err"); }
 }
 

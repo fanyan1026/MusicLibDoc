@@ -4,9 +4,10 @@
  * @import i18n: tr
  * @import jobs: renderJobList, watchJob
  * @import library: renderStats
- * @import main: renderMain
+
  * @import net: api
  * @import tree: renderTree
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -67,7 +68,7 @@ async function loadLibrary() {
     S.lastScopeArtist = "";
   }
   MLD.tree.renderTree();
-  MLD.main.renderMain();
+  MLD.cmd.run("main.render");
 }
 
 /* 曲目明细按需补拉。

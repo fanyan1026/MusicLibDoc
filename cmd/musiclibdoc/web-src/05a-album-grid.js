@@ -6,8 +6,10 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: renderDirTracks
- * @import main: albumCardActions, albumIssueTags, albumNameLine, albumStateTags, openAlbumPlan, renderMain, renderMenu, renderToolActions, updateSelInfo
+ * @import main: albumCardActions, albumIssueTags, albumNameLine, albumStateTags, openAlbumPlan, renderMenu, renderToolActions, updateSelInfo
+
  * @import tree: renderTree
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -80,7 +82,7 @@ function renderGrid() {
       S.gridPage = 1;
       S.selAlbums.clear();
       MLD.main.renderMenu();
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       MLD.tree.renderTree();
       return;
     }

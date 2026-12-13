@@ -5,8 +5,9 @@
  * @import i18n: tr, trApiItem
  * @import jobs: watchJob
  * @import net: api
- * @import settings: refreshData
+
  * @import ui: hideModal, isCurrentModalRequest, showModal
+ * @import cmd: run
  */
 (function (MLD) {
 const { $$, $ } = MLD.dom;
@@ -106,7 +107,7 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
     if (!dryRun) {
       hideModal();
       if (r.job && r.job.id) MLD.jobs.watchJob(r.job);
-      await MLD.settings.refreshData();
+      await MLD.cmd.run("settings.refreshData");
     }
   } catch (e) { toast(tr("保存失败：{error}", { error: e.message }), "err"); }
   finally { btns.forEach(b => { b.disabled = false; }); }

@@ -5,8 +5,10 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: handleTrackTool, statRowHtml, statRows, tracksPending
- * @import main: renderMain, renderToolActions, updateSelInfo
+ * @import main: renderToolActions, updateSelInfo
+
  * @import tree: renderTree
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -23,7 +25,7 @@ const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: 
 function renderTrackResults() {
   // 曲目全量按需加载：还没拉过就先画占位并触发一次请求，拉完重绘；
   // 失败时给“重试”，不要把空表当成真的“0 首”。
-  if (tracksPending($("#mainView"), () => MLD.main.renderMain())) { MLD.detail.setPager(""); return; }
+  if (tracksPending($("#mainView"), () => MLD.cmd.run("main.render"))) { MLD.detail.setPager(""); return; }
   const kind = S.statKind || "warn";
   const label = STAT_LABEL[kind] || kind;
   const rows = statRows(kind);
@@ -80,12 +82,12 @@ function renderTrackResults() {
       S.view = "albums";
       S.currentAlbum = null;
       MLD.tree.renderTree();
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       return;
     }
     if (e.target.closest("[data-back]")) {
       S.statKind = null; S.filter = "all"; S.view = "albums"; S.currentAlbum = null;
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       return;
     }
     const tool = e.target.closest("[data-ttool]");
@@ -100,7 +102,7 @@ function renderTrackResults() {
       S.statKind = null;
       S.filter = only.getAttribute("data-only");
       S.view = "albums"; S.currentAlbum = null; S.gridPage = 1;
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }

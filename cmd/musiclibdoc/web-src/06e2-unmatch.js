@@ -3,8 +3,9 @@
  * @import core: api, esc, toast
  * @import i18n: tr
  * @import library: loadLibrary
- * @import main: renderMain
+
  * @import ui: confirmDo
+ * @import cmd: run
  */
 (function (MLD) {
 const { esc, api, toast } = MLD.core;
@@ -25,7 +26,7 @@ async function unmatchAlbum(al) {
     toast(tr("已取消匹配"));
     try {
       await MLD.library.loadLibrary();
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
     } catch (e) {
       toast(tr("已取消匹配，但刷新列表失败，请刷新页面查看"), "warn");
     }

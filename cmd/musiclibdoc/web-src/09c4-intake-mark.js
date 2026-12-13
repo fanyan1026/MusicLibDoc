@@ -4,7 +4,7 @@
  * @import i18n: tr
  * @import cmd: run
  * @import intake: intakeAlbumItems, intakeAlbumKey, intakeAlbumName
- * @import settings: refreshData
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -108,7 +108,7 @@ async function revertIntakeAlbum(it) {
   }
   const failPart = fail ? tr("，失败 {n} 首（{error}）", { n: fail, error: first }) : "";
   toast(tr("整张撤销完成：成功 {done} 首{failPart}", { done, failPart }), fail ? "warn" : "ok");
-  await MLD.settings.refreshData();
+  await MLD.cmd.run("settings.refreshData");
   MLD.cmd.run("intake.loadQueue");
 }
 

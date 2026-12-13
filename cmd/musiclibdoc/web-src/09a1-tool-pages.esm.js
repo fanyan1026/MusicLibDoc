@@ -3,9 +3,10 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import intake: initIntakeTool
- * @import main: renderMain
+
  * @import tools: initCueTool, initOrganizeTool
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import cmd: run
  */
 import { $$, $ } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
@@ -78,5 +79,5 @@ export function closeToolPage() {
   $("#toolTree").classList.add("hidden");
   $("#tree").classList.remove("hidden");
   $$(".side-tab[data-tool]").forEach(b => b.classList.remove("active"));
-  MLD.main.renderMain();
+  MLD.cmd.run("main.render");
 }

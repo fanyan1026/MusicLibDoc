@@ -6,6 +6,7 @@
  * @import i18n: tr
  * @import library: renderDirTracks, renderTrackResults
  * @import main: renderMenu, updateSelInfo
+ * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -58,4 +59,7 @@ function menuBtn(act, label, opts) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { renderMain, menuBtn });
+// 被多个动作段当「刷新入口」调用，登记成命令，调用方只依赖 MLD.cmd。
+MLD.cmd.on("main.render", renderMain);
+
 })(window.MLD = window.MLD || {});

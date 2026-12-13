@@ -3,9 +3,11 @@
  * @import actions: autoMatchAlbum, confirmAlbumSuggestion, downloadAlbumFlow, fixAlbum, fixTrackCode, flagTrack, inlineExport, inlineWrite, openVersions, renameAudioTrack, scrapeAlbumTags, scrapeTrackTags, trackById, unmatchAlbum, verifyContent
  * @import core: toast
  * @import i18n: tr
- * @import main: albumUiState, openAlbumPlan, renderMain
+ * @import main: albumUiState, openAlbumPlan
+
  * @import tree: openDirTagsEditor
  * @import ui: openCandidates, openEditor, openTrackMetaEditor, playTrack, previewTrack
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -51,7 +53,7 @@ function albumDetailPlan(al) {
 function handleDetailAction(al, act, btn) {
   if (act === "back") {
     S.view = "albums"; S.currentAlbum = null; S.selTracks.clear(); S.filter = "all"; S.statKind = null;
-    MLD.main.renderMain();
+    MLD.cmd.run("main.render");
   }
   else if (act === "dlalbum") MLD.main.openAlbumPlan([al.id], false, "download");
   else if (act === "redownloadalbum") MLD.actions.downloadAlbumFlow(al.id, { forceAll: true });

@@ -4,8 +4,10 @@
  * @import dom: $
  * @import i18n: tr
  * @import library: statRows
- * @import main: renderMain, toolActionsAlbumsHtml, toolActionsDirHtml, toolActionsTracksHtml
+ * @import main: toolActionsAlbumsHtml, toolActionsDirHtml, toolActionsTracksHtml
+
  * @import tree: renderTree, tracksInDir
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -55,7 +57,7 @@ function selectCurrentList(on) {
     ids.forEach(id => on ? S.selAlbums.add(id) : S.selAlbums.delete(id));
   }
   MLD.tree.renderTree();
-  MLD.main.renderMain();
+  MLD.cmd.run("main.render");
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */

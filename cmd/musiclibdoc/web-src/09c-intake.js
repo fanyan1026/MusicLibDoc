@@ -6,7 +6,8 @@
  * @import i18n: tr
  * @import intake: intakeItemById, renderIntakeDetail, renderIntakeList, renderIntakeScopeTabs
  * @import main: renderMenu
- * @import settings: refreshData
+
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -31,7 +32,7 @@ async function revertIntake(id) {
   if (!window.confirm(tr("把这首歌从音乐库搬回原来的位置？新建的空目录会一起清掉。"))) return;
   try {
     await api("/api/intake/revert", { method: "POST", body: JSON.stringify({ id }) });
-    await MLD.settings.refreshData();
+    await MLD.cmd.run("settings.refreshData");
     loadIntakeQueue();
   } catch (e) {
     if (!intakeError(e, tr("撤销失败"))) alert(e.message || tr("撤销失败"));

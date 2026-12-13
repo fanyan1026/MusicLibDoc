@@ -8,7 +8,8 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import jobs: cancelJob, closeJobDetail, openJobDetail
- * @import main: renderMain, selectCurrentList
+ * @import main: selectCurrentList
+
  * @import nav: bindMenuActions
  * @import net: api
  * @import pages.settings: openAutoModal
@@ -18,6 +19,7 @@
  * @import tree: renderTree
  * @import ui: hideModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import cmd: run
  */
 import { $$, $ } from "./01-core.esm.js";
 import { API_BASE, closeNotice, toast } from "./01-core.esm.js";
@@ -41,7 +43,7 @@ function bindJobsEvents() {
       // 专辑详情里「全选当前」= 勾上这张专辑的所有曲目，方便批量标记
       const al = (S.lib.albums || []).find(a => a.id === S.currentAlbum);
       (al && al.tracks || []).forEach(t => S.selTracks.add(t.id));
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       return;
     }
     // 列表/曲目页只选当前这一屏列表，不再悄悄选全库
@@ -49,7 +51,7 @@ function bindJobsEvents() {
   });
   $("#btnClearSel").addEventListener("click", () => {
     S.selAlbums.clear(); S.selArtists.clear(); S.selTracks.clear();
-    MLD.tree.renderTree(); MLD.main.renderMain();
+    MLD.tree.renderTree(); MLD.cmd.run("main.render");
   });
   MLD.nav.bindMenuActions();
   $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
@@ -84,7 +86,7 @@ function bindJobsEvents() {
       input.placeholder = tab === "dir" ? tr("搜索目录 / 歌曲") : tr("搜索歌手 / 专辑 / 歌曲");
     }
     MLD.tree.renderTree();
-    MLD.main.renderMain();
+    MLD.cmd.run("main.render");
   }));
   $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; MLD.tree.renderTree(); });
   MLD.detail.bindGridSearch();

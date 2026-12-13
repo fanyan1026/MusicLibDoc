@@ -3,8 +3,10 @@
  * @import core: esc, toast
  * @import dom: $, $$
  * @import i18n: tr
- * @import main: categoryCounts, renderMain, renderToolActions, updateSelInfo
+ * @import main: categoryCounts, renderToolActions, updateSelInfo
+
  * @import tree: renderTree
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -62,7 +64,7 @@ function renderMenu() {
       S.gridPage = 1;
       MLD.tree.renderTree();
       try {
-        MLD.main.renderMain();
+        MLD.cmd.run("main.render");
         window.scrollTo({ top: 0, behavior: "smooth" });
       } catch (e) {
         toast(tr("列表加载失败：{error}", { error: e.message }), "err");
@@ -88,7 +90,7 @@ function renderMenu() {
     }
     MLD.tree.renderTree();
     try {
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       toast(tr("列表加载失败：{error}", { error: e.message }), "err");

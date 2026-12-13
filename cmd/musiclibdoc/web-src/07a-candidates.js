@@ -5,8 +5,9 @@
  * @import dom: $, $$
  * @import i18n: apiErrTexts, tr, trApiItem, trServer
  * @import net: api
- * @import settings: refreshData
+
  * @import ui: candidateCardsHtml, candidateSearchBar, hideModal, isCurrentModalRequest, showModal
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -75,7 +76,7 @@ async function openCandidates(trackId, opts) {
           ? trApiItem({ code: r.message_code, params: r.message_params, message: r.message })
           : (trServer(r.message) || tr("已标记纯音乐")), "ok");
         if (isCurrentModalRequest(request)) hideModal();
-        await MLD.settings.refreshData();
+        await MLD.cmd.run("settings.refreshData");
       } catch (e) {
         toast(tr("标记失败：{error}", { error: e.message }), "err");
         if (!isCurrentModalRequest(request)) return;

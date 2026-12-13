@@ -2,7 +2,8 @@
  * @export library: hasInfoIssue, openStatTracks, renderStats, statRows
  * @import dom: $
  * @import i18n: tr
- * @import main: renderMain
+
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -75,7 +76,7 @@ async function openStatTracks(kind) {
   if (kind === "all") {
     S.filter = "all"; S.view = "albums"; S.currentAlbum = null; S.statKind = null;
     S.selTracks.clear();
-    MLD.main.renderMain();
+    MLD.cmd.run("main.render");
     return;
   }
   if (S.statKind !== kind) S.selTracks.clear();
@@ -84,7 +85,7 @@ async function openStatTracks(kind) {
   S.view = "tracks";       // 统一入口：所有状态类目都在主页里显示曲目列表
   S.currentAlbum = null;
   S.statPage = 1;          // 警告/提醒合并后可能很多，分页渲染，避免一次卡死
-  MLD.main.renderMain();
+  MLD.cmd.run("main.render");
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 

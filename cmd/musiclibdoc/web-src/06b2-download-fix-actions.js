@@ -5,7 +5,8 @@
  * @import i18n: tr
  * @import library: ensureAlbumTracks
  * @import main: openAlbumPlan
- * @import settings: refreshData
+
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -88,7 +89,7 @@ async function renameAudioTrack(id) {
   await MLD.actions.startJob(api("/api/fix", {
     method: "POST",
     body: JSON.stringify(MLD.actions.withDryRun({ ids: [id], actions: ["rename_audio"] })),
-  }), tr("重命名音频"), () => MLD.settings.refreshData());
+  }), tr("重命名音频"), () => MLD.cmd.run("settings.refreshData"));
 }
 
 /* 批量下载、专辑/曲目修复与重命名音频。 */

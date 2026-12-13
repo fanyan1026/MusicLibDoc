@@ -4,8 +4,9 @@
  * @import core: api, toast
  * @import i18n: tr
  * @import library: ensureAlbumTracks, loadLibrary
- * @import main: renderMain
+
  * @import ui: openAlbumTagPreview
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -39,7 +40,7 @@ async function confirmAlbumSuggestion(al) {
   toast(tr("已确认匹配「{name}」", { name: al.suggest }));
   try {
     await MLD.library.loadLibrary();
-    MLD.main.renderMain();
+    MLD.cmd.run("main.render");
   } catch (e) {
     // 已经写入成功，只是列表没刷新出来：不要报「确认失败」让人重复点。
     toast(tr("已确认匹配，但刷新列表失败，请刷新页面查看"), "warn");

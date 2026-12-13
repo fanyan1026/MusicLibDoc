@@ -5,8 +5,9 @@
  * @import dom: $$
  * @import i18n: tr
  * @import library: loadLibrary
- * @import main: renderMain
+
  * @import ui: hideModal, isCurrentModalRequest
+ * @import cmd: run
  */
 (function (MLD) {
 const { $$ } = MLD.dom;
@@ -30,7 +31,7 @@ async function pickAlbumVersion(albumId, v, q2, request) {
     if (!MLD.ui.isCurrentModalRequest(request)) return;
     MLD.ui.hideModal();
     const afterClose = MLD.shared.modalRequestSeq;
-    await MLD.library.loadLibrary(); MLD.main.renderMain();
+    await MLD.library.loadLibrary(); MLD.cmd.run("main.render");
     const base = tr("已设为「{name}」{year}{songs}", {
       name: v.name,
       year: v.year ? tr("（{year}）", { year: v.year }) : "",

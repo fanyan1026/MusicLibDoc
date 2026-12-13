@@ -4,8 +4,10 @@
  * @import detail: openAlbum
  * @import dom: $, $$
  * @import i18n: tr
- * @import main: renderMain, renderMenu
+ * @import main: renderMenu
+
  * @import tree: dirKey, renderDirTree, renderTree
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -36,7 +38,7 @@ function bindDirTree() {
       // 但必须明确告诉用户，否则从别的目录切回来发现勾选全没了，像是界面丢状态。
       if (S.selTracks.size) toast(tr("已清空 {n} 首之前的勾选", { n: S.selTracks.size }), "ok");
       S.selTracks.clear();
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       renderTree();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
@@ -85,7 +87,7 @@ function bindTree() {
       S.selAlbums.clear();
       S.gridPage = 1;
       MLD.main.renderMenu();
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       renderTree();
     });
   });
@@ -97,7 +99,7 @@ function bindTree() {
       (artist.albums || []).forEach(al => {
         if (cb.checked) S.selAlbums.add(al.id); else S.selAlbums.delete(al.id);
       });
-      renderTree(); MLD.main.renderMain();
+      renderTree(); MLD.cmd.run("main.render");
     });
   });
   $$(".al-check", tree).forEach(cb => {
@@ -105,7 +107,7 @@ function bindTree() {
       e.stopPropagation();
       const id = cb.getAttribute("data-album");
       if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-      renderTree(); MLD.main.renderMain();
+      renderTree(); MLD.cmd.run("main.render");
     });
   });
   $$(".album-row", tree).forEach(row => {

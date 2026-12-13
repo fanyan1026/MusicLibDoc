@@ -4,10 +4,11 @@
  * @import dom: $
  * @import i18n: apiErrTexts, tr
  * @import library: loadLibrary
- * @import main: renderMain
+
  * @import net: api
  * @import tree: renderTree
  * @import ui: confirmDo, cssAttr, hideModal, metaCoverBlock, openEditor, showModal, wireMetaCover
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -114,7 +115,7 @@ function openMetaEditor(tracks, opts) {
       hideModal();
       await MLD.library.loadLibrary();
       MLD.tree.renderTree();
-      MLD.main.renderMain();
+      MLD.cmd.run("main.render");
       const failed = (r.failed || []);
       toast(tr("已写入 {ok} 首{failed}", {
         ok: r.changed || 0,

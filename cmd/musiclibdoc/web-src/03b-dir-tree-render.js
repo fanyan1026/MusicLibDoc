@@ -4,8 +4,10 @@
  * @import dom: $
  * @import i18n: tr
  * @import library: tracksPending
- * @import main: renderMain, updateSelInfo
+ * @import main: updateSelInfo
+
  * @import tree: bindDirTree, buildDirTree, renderTree
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -19,7 +21,7 @@ function renderDirTree() {
   const tree = $("#tree");
   // 整棵目录树都由曲目的真实路径拼出来，曲目全量还没按需加载时先拉一次，
   // 不要显示成“还没有目录数据”（那会让用户以为库是空的）。
-  if (MLD.library.tracksPending(tree, () => { MLD.tree.renderTree(); MLD.main.renderMain(); })) {
+  if (MLD.library.tracksPending(tree, () => { MLD.tree.renderTree(); MLD.cmd.run("main.render"); })) {
     MLD.main.updateSelInfo();
     return;
   }

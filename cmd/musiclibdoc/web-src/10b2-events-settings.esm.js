@@ -7,8 +7,10 @@
  * @import net: api
  * @import organize: openOrgAlbumTagEditor, openOrgTagEditor, organizeAlbum, organizeOne
  * @import services: clearCookie, invalidateCookieState, loadSourceHealth, lookupArtistAliases, runNetprobe, scheduleCookieCheck
- * @import settings: clearCoverCache, clearPlayCache, openAuditHistory, refreshData, refreshDirProbe, testNotifyChannel, triggerAutoScrape
+ * @import settings: clearCoverCache, clearPlayCache, openAuditHistory, refreshDirProbe, testNotifyChannel, triggerAutoScrape
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import cmd: run
  */
 import { $ } from "./01-core.esm.js";
 import { API_BASE, toast } from "./01-core.esm.js";
@@ -81,7 +83,7 @@ function bindSettingsEvents() {
       } else {
         toast(tr("账号已更新：{name}", { name: r.username || username }), "ok");
       }
-      MLD.settings.refreshData();
+      MLD.cmd.run("settings.refreshData");
     } catch (e) {
       toast(tr("保存失败：{error}", { error: e.message }), "err");
     }

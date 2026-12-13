@@ -5,8 +5,9 @@
  * @import i18n: tr, trApiItem
  * @import jobs: fmtTimeCS, offsetLabel
  * @import net: api, apiUrl
- * @import settings: refreshData
+
  * @import ui: lyricRowsHtml, offsetToolsHtml, reportAudioError, showModal
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -124,7 +125,7 @@ async function playTrack(trackId) {
         applyOffset();
         // 后端 message 之前没人读：这里按 message_code 本地化，旧后端回退中文查表。
         toast(trApiItem({ code: r.message_code, params: r.message_params, message: r.message }), "ok");
-        MLD.settings.refreshData().catch(() => {});
+        MLD.cmd.run("settings.refreshData").catch(() => {});
       } catch (e) {
         savingOffset = false;
         applyOffset();

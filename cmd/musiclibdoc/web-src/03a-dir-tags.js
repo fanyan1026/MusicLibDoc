@@ -5,10 +5,11 @@
  * @import dom: $, $$
  * @import i18n: apiErrTexts, tr
  * @import library: loadLibrary
- * @import main: renderMain
+
  * @import net: api
  * @import tree: coreNormPath, dirTagsFormHtml, renderTree, selectedTracksInDir
  * @import ui: confirmDo, hideModal, showModal
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -80,7 +81,7 @@ function openDirTagsEditor(dir, trackIds) {
       const r = await MLD.net.api("/api/tracks/tags/edit", { method: "POST", body: JSON.stringify(payload) });
       MLD.ui.hideModal();
       await MLD.library.loadLibrary();
-      renderTree(); MLD.main.renderMain();
+      renderTree(); MLD.cmd.run("main.render");
       const failed = r.failed || [];
       // 预检模式后端没写盘，必须如实说「未写入」，不能沿用「已写入」文案。
       if (r.dry_run) {

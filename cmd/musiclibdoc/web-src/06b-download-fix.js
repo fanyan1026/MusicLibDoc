@@ -4,8 +4,9 @@
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr
- * @import main: renderMain
+
  * @import ui: isCurrentModalRequest, showModal
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -64,7 +65,7 @@ function applyLiveResolveItems(j, w) {
 function renderMainKeepScroll() {
   const view = $("#mainView");
   const top = view ? view.scrollTop : 0;
-  MLD.main.renderMain();
+  MLD.cmd.run("main.render");
   if (view) view.scrollTop = top;
 }
 
