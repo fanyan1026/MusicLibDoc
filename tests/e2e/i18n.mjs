@@ -363,7 +363,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.actions?.renameAudioTrack === "function",
     modalJobs: typeof window.MLD?.actions?.trackModalJob === "function"
       && typeof window.MLD?.actions?.cancelModalJobs === "function",
-    events: ["main", "settings", "jobs"].every(k => typeof window.MLD?.events?.[k] === "function"),
+    events: ["main", "settings", "jobs"].every(k => typeof window.MLD?.events?.[k] === "function")
+      && typeof window.MLD?.events?.bindToolEvents === "function",
     hooks: Array.isArray(window.MLD?.init?.hooks) ? window.MLD.init.hooks.length : -1,
     stateApi: typeof window.MLD?.stateApi?.saveMode === "function"
       && typeof window.MLD?.stateApi?.restoreMode === "function"

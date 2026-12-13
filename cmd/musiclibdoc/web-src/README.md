@@ -105,7 +105,8 @@
 | `09e2-config-payload.js` | 设置表单到 `/api/config` 请求体的收集（含自动整理、分类与通知），不含提交 |
 | `09f-about.js` | 版本检查、关于面板、运行时长；暴露 `MLD.about` |
 | `10a-bind-menu.js` | 顶部“更多工具”菜单动作；暴露 `MLD.nav.bindMenuActions` |
-| `10b1-events-main.js` | 主界面与工具页事件：统计卡、抽屉、侧栏、工具页、待整理/地区表 |
+| `10b1-events-main.js` | 主界面事件：统计卡、设置/外观入口、语言切换、侧栏与更多工具、抽屉与整理开关、类别表 |
+| `10b1a-events-tools.js` | 工具页事件：CUE 扫描/分割、整理与识别、工具页 tab、文件夹分组、入库分页、地区表归类 |
 | `10b2-events-settings.js` | 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名 |
 | `10b3-events-jobs.js` | 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换 |
 | `10b4-bind-events.js` | 事件绑定编排：按原顺序调用 main/settings/jobs 三个域 |
@@ -123,7 +124,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 105 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 106 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

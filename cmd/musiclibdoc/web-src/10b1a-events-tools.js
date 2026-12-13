@@ -1,0 +1,88 @@
+/* 工具页与待整理/地区表事件：CUE 分割、整理参数、工具页 tab、文件夹分组、
+ * 最近入库的分页与选中、地区表的「忘记 / 归类」。
+ * 从 10b1 按连续区间拆出，绑定顺序与拆分前一致。 */
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+
+function bindToolEvents() {
+  const btnCueScan = $("#btnCueScan");
+  if (btnCueScan) btnCueScan.addEventListener("click", MLD.services.scanCue);
+  const cueBody = $("#cueBody");
+  if (cueBody) {
+    cueBody.addEventListener("click", (ev) => {
+      const tagBtn = ev.target.closest("[data-cuetag]");
+      if (tagBtn) { MLD.services.tagCue(tagBtn); return; }
+      const btn = ev.target.closest("[data-cuesplit]");
+      if (btn) MLD.services.splitCue(btn);
+    });
+  }
+  const btnOrgRun = $("#btnOrgRun");
+  if (btnOrgRun) btnOrgRun.addEventListener("click", MLD.organize.runOrganize);
+  const selOrgStyle = $("#cfgOrgStyle");
+  if (selOrgStyle) selOrgStyle.addEventListener("change", MLD.regions.applyOrgPreset);
+  const btnOrgDetect = $("#btnOrgDetect");
+  if (btnOrgDetect) btnOrgDetect.addEventListener("click", MLD.regions.detectOrgStyle);
+  const btnRegionCheck = $("#btnRegionCheck");
+  if (btnRegionCheck) btnRegionCheck.addEventListener("click", MLD.regions.runRegionCheck);
+  // 左侧「待整理」下的两个页面：和歌手/专辑、目录一样是四个互斥的 tab。
+  // 工具页入口：待整理 / CUE 分割 / 最近入库，和歌手-专辑、目录互斥。
+  $$(".side-tab[data-tool]").forEach(b => b.addEventListener("click", () => {
+    const name = b.getAttribute("data-tool");
+    if (S.toolPage === name) return;
+    MLD.tools.openToolPage(name);
+  }));
+  // 工具页左侧的文件夹分组：只过滤右侧列表，不重新请求。
+  const toolTree = $("#toolTree");
+  if (toolTree) {
+    toolTree.addEventListener("click", (ev) => {
+      const row = ev.target.closest("[data-intake-id]");
+      if (row) {
+        S.intakeSel = row.getAttribute("data-intake-id");
+        MLD.intake.renderIntakeList();
+        MLD.intake.renderIntakeDetail();
+        return;
+      }
+      const b = ev.target.closest("[data-folder]");
+      if (!b) return;
+      MLD.tools.setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
+      MLD.tools.renderToolFolders();
+      if (S.toolPage === "organize" && S.orgPreviewData) MLD.organize.renderOrganizePreview(S.orgPreviewData);
+      if (S.toolPage === "cue" && S.cueData) MLD.services.renderCueList(S.cueData);
+    });
+  }
+  const intakeScopeTabs = $("#intakeScopeTabs");
+  if (intakeScopeTabs) {
+    intakeScopeTabs.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-intake-scope]");
+      if (btn) MLD.intake.setIntakeScope(btn.getAttribute("data-intake-scope"));
+    });
+  }
+  const btnIntakeReload = $("#btnIntakeReload");
+  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => MLD.intake.loadIntakeQueue());
+  // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
+  const btnToolCfg = $("#btnToolCfg");
+  if (btnToolCfg) btnToolCfg.addEventListener("click", () => MLD.settings.openDrawer("library"));
+  // 地区缓存列表里的「忘记」：删掉一条，下次识别会重新查。
+  const orgRegionBody = $("#orgRegionBody");
+  if (orgRegionBody) {
+    orgRegionBody.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-regionforget]");
+      if (btn) {
+        MLD.regions.forgetRegion(btn.getAttribute("data-regionforget"));
+        return;
+      }
+      // 「归类」：把同行输入框里的类别固定给这位艺人。
+      const setBtn = ev.target.closest("[data-regionset]");
+      if (setBtn) {
+        const key = setBtn.getAttribute("data-regionset");
+        const inp = ev.target.closest("td").querySelector("[data-regioncat]");
+        MLD.regions.setRegionCategory(key, inp ? inp.value : "");
+      }
+    });
+  }
+}
+
+MLD.events = MLD.events || {};
+MLD.events.bindToolEvents = bindToolEvents;
+})(window.MLD = window.MLD || {});

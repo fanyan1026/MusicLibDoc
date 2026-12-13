@@ -8673,7 +8673,6 @@ function bindMenuActions() {
 /* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { currentLang, setLang } = MLD.i18n;
 
@@ -8738,6 +8737,22 @@ function bindMainEvents() {
       .forEach(el => { el.disabled = !splitOn.checked; });
   });
 
+  // 工具页 / 待整理 / 地区表的事件在 10b1a（加载晚于本段），运行时调用。
+  MLD.events.bindToolEvents();
+
+}
+
+  MLD.events = MLD.events || {};
+  MLD.events.main = bindMainEvents;
+})(window.MLD = window.MLD || {});
+/* 工具页与待整理/地区表事件：CUE 分割、整理参数、工具页 tab、文件夹分组、
+ * 最近入库的分页与选中、地区表的「忘记 / 归类」。
+ * 从 10b1 按连续区间拆出，绑定顺序与拆分前一致。 */
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+
+function bindToolEvents() {
   const btnCueScan = $("#btnCueScan");
   if (btnCueScan) btnCueScan.addEventListener("click", MLD.services.scanCue);
   const cueBody = $("#cueBody");
@@ -8813,11 +8828,10 @@ function bindMainEvents() {
       }
     });
   }
-
 }
 
-  MLD.events = MLD.events || {};
-  MLD.events.main = bindMainEvents;
+MLD.events = MLD.events || {};
+MLD.events.bindToolEvents = bindToolEvents;
 })(window.MLD = window.MLD || {});
 /* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */

@@ -123,6 +123,7 @@ CUTS = [
     ("09h1-settings-open.js", "openDrawer"),
     ("10a-bind-menu.js", "bindMenuActions"),
     ("10b1-events-main.js", "bindMainEvents"),
+    ("10b1a-events-tools.js", "bindToolEvents"),
     ("10b2-events-settings.js", "bindSettingsEvents"),
     ("10b3-events-jobs.js", "bindJobsEvents"),
     ("10b4-bind-events.js", "bindEvents"),
