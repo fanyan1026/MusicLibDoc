@@ -62,7 +62,9 @@
 1. 只编辑 `web-src/NN-*.js`，不要再动 `web/app.js`；
 2. 跑 `python tools/build_web.py`（或 `make web`）拼回 `web/app.js`；
 3. `python tools/build_web.py --check` 可随时校验两者是否一致；
-4. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
+4. `python tools/check_web_globals.py` 会拦住没有 IIFE 包裹的新业务分段，免包裹文件只允许
+   `00-i18n.js` / `00-state.js` / `01-core.js`；
+5. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
 
 ## 切点规则
 
