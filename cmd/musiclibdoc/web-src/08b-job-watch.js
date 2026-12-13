@@ -73,39 +73,7 @@ async function finishWatcher(w, j) {
   }
 }
 
-// 连续 5 次拿不到进度：构造一个错误终态收尾，让查询 Promise 结束、扫描按钮恢复。
-function finishWatcherWithError(w) {
-  if (w.done) return;
-  const message = tr("任务进度获取失败，任务可能仍在后台运行");
-  const j = Object.assign({}, w.last || {}, {
-    kind: w.kind,
-    status: "error",
-    stage: message,
-    message,
-    logs: ((w.last && w.last.logs) || []).concat([{ level: "error", t: new Date().toLocaleTimeString(), m: message }]),
-  });
-  w.done = true;
-  w.last = j;
-  S.jobWatchers = (S.jobWatchers || []).filter(x => x !== w);
-  if (w.id === S.jobId) {
-    const next = liveWatchers().find(x => x.last);
-    if (next) {
-      S.jobId = next.id;
-      S.jobKind = next.kind;
-      renderJob(next.last);
-    } else {
-      S.jobId = null;
-      S.jobKind = "";
-    }
-    renderJob(j);
-  }
-  syncScanBusy();
-  syncJobClose();
-  toast(message, "warn");
-  if (w.onDone) {
-    try { w.onDone(j); } catch (err) { console.error(tr("任务失败回调失败"), err); }
-  }
-}
+// 连续 5 次拿不到进度的错误收尾在 08b1a（加载晚于本段），此处只做跟随与收尾。
 
 // 每个任务有独立跟随者，避免后提交的任务清掉前一个任务的进度，
 // 也避免查询弹窗等不到自己的 summary 而一直转圈；轮询本身由全局定时器统一发起。
@@ -152,8 +120,8 @@ async function cancelJob() {
   }
 }
 
-/* 任务跟随者：收尾、错误兜底、启动跟随与取消。 */
+/* 任务跟随者：收尾、启动跟随与取消（错误兜底见 08b1a）。 */
 Object.assign(MLD.jobs, {
-  watchJob, cancelJob, finishWatcher, finishWatcherWithError,
+  watchJob, cancelJob, finishWatcher,
 });
 })(window.MLD = window.MLD || {});

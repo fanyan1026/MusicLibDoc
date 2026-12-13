@@ -80,6 +80,7 @@ CUTS = [
     ("08a2-job-list.js", ""),
     ("08b-job-watch.js", "scheduleLibRefresh"),
     ("08b1-lib-refresh.js", ""),
+    ("08b1a-job-watch-error.js", ""),
     ("09-settings.js", "refreshData"),
     ("09a-tools.js", "@line:/* 整理表单回填"),
     ("09a0-tools-categories.js", "@line:/* ---------------- 地区类别表 ---------------- */"),
