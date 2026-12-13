@@ -36,6 +36,7 @@
 | `07-modal.js` | 弹窗基础：显示/关闭、请求序号与当前弹窗判定；暴露 `MLD.ui.showModal` / `hideModal` / `isCurrentModalRequest` |
 | `07a-candidates.js` | 歌词候选对比、手动重搜、标记纯音乐与写入候选；暴露 `MLD.ui.openCandidates` |
 | `07b-meta-editor.js` | 歌词预览、单曲/专辑标签编辑、封面选择与写回；暴露 `MLD.ui.previewTrack` / 标签编辑入口 |
+| `07b1-lyric-editor.js` | 歌词编辑器：乱码行跳转/替换、预检与保存、保存结果本地化；通过 `MLD.ui.openEditor` 调用 |
 | `07c-playback.js` | 试听、歌词联动、整体偏移调整与音频错误诊断；暴露 `MLD.ui.playTrack` |
 | `08-jobs.js` | 任务列表与轮询、扫描槽位锁定、跨客户端 busy 探测；暴露 `MLD.jobs` 核心入口 |
 | `08a-job-detail.js` | 任务条渲染、任务详情弹窗、失败项重试；通过 `MLD.jobs` 取核心 helper |

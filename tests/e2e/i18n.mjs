@@ -183,6 +183,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.ui?.openTrackMetaEditor === "function"
       && typeof window.MLD?.ui?.openMetaEditor === "function"
       && typeof window.MLD?.ui?.openEditor === "function",
+    metaEditor: typeof window.MLD?.ui?.openAlbumTagPreview === "function"
+      && typeof window.MLD?.ui?.pickImageAsJPEG === "function",
+    lyricEditor: typeof window.MLD?.ui?.saveEditor === "function",
     playback: typeof window.MLD?.ui?.playTrack === "function",
     library: typeof window.MLD?.library?.loadLibrary === "function",
     libraryLoad: typeof window.MLD?.library?.loadStatus === "function"
@@ -312,6 +315,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.modal).toBe(true);
   expect(loaded.candidates).toBe(true);
   expect(loaded.editor).toBe(true);
+  expect(loaded.metaEditor).toBe(true);
+  expect(loaded.lyricEditor).toBe(true);
   expect(loaded.playback).toBe(true);
   expect(loaded.library).toBe(true);
   expect(loaded.libraryLoad).toBe(true);

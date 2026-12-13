@@ -3827,10 +3827,10 @@ MLD.ui.openCandidates = openCandidates;
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
+const { $ } = MLD.dom;
 const { esc, mediaUrl, toast } = MLD.core;
-const { tr, trApiItem, apiErrTexts } = MLD.i18n;
-const { showModal, hideModal, isCurrentModalRequest } = MLD.ui;
+const { tr, apiErrTexts } = MLD.i18n;
+const { showModal, hideModal } = MLD.ui;
 
 async function previewTrack(trackId) {
   try {
@@ -3839,7 +3839,7 @@ async function previewTrack(trackId) {
       <div class="preview" style="max-height:52vh">${esc(d.lrc || tr("（无歌词文件）"))}</div>
       ${S.viewer ? "" : `<div class="cand-foot"><button class="primary" id="pvEdit">${tr("编辑歌词")}</button></div>`}`);
     const editBtn = $("#pvEdit");
-    if (editBtn) editBtn.addEventListener("click", () => openEditor(trackId));
+    if (editBtn) editBtn.addEventListener("click", () => MLD.ui.openEditor(trackId));
   } catch (e) { toast(e.message, "err"); }
 }
 
@@ -4032,6 +4032,17 @@ function pickImageAsJPEG() {
   });
 }
 
+Object.assign(MLD.ui, {
+  previewTrack, openTrackMetaEditor, openAlbumTagPreview,
+  openMetaEditor, pickImageAsJPEG,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $$, $ } = MLD.dom;
+const { esc, toast } = MLD.core;
+const { tr, trApiItem } = MLD.i18n;
+const { showModal, hideModal, isCurrentModalRequest } = MLD.ui;
+
 async function openEditor(trackId) {
   let d;
   try { d = await MLD.net.api("/api/lrc/edit?track_id=" + encodeURIComponent(trackId)); }
@@ -4130,10 +4141,7 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
   finally { btns.forEach(b => { b.disabled = false; }); }
 }
 
-Object.assign(MLD.ui, {
-  previewTrack, openTrackMetaEditor, openAlbumTagPreview,
-  openMetaEditor, openEditor,
-});
+Object.assign(MLD.ui, { openEditor, saveEditor });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
