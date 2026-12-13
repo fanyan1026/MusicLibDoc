@@ -56,6 +56,7 @@ CUTS = [
     ("09c1-intake-render.js", "renderIntakeScopeTabs"),
     ("09c2-intake-actions.js", "initIntakeTool"),
     ("09d-regions.js", "@line:/* ---------------- 命名风格：预设 + 反推 ---------------- */"),
+    ("09d1-regions-view.js", "@line:// ---- 分类层：分类规则 + 地区缓存 ----"),
     ("09e-settings-save.js", "saveConfig"),
     ("09f-about.js", "loadVersion"),
     ("09g-settings-panels.js", "cacheSectionVisible"),

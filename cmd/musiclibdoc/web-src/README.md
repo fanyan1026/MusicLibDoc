@@ -39,7 +39,8 @@
 | `09c-intake.js` | 最近入库队列加载、分页、条目查找与字段 helper；暴露 `MLD.intake` 核心入口 |
 | `09c1-intake-render.js` | 最近入库范围页签、左侧列表与右侧详情渲染；通过 `MLD.intake` 取队列 helper |
 | `09c2-intake-actions.js` | 最近入库动作：初始化、范围切换、改路径、改标签、确认与整张操作 |
-| `09d-regions.js` | 命名风格预设与反推、地区识别结果、自动判定/归类/忘记；暴露 `MLD.regions` |
+| `09d-regions.js` | 命名风格预设、模板回填与库内反推；暴露 `MLD.regions` 风格入口 |
+| `09d1-regions-view.js` | 分类规则文本解析、地区识别结果、手工归类/忘记与识别任务 |
 | `09e-settings-save.js` | 设置保存与回读提示、全自动整理弹窗；暴露 `MLD.pages.settings` |
 | `09f-about.js` | 版本检查、关于面板、运行时长；暴露 `MLD.about` |
 | `09g-settings-panels.js` | 设置面板：缓存、自动刮削、通知预校验、目录体检；通过 `MLD.settings` 运行时调用 |
@@ -62,7 +63,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 43 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 44 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （`saveMode` / `restoreMode` / `setState` 等）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
@@ -101,7 +102,7 @@
 
 ## 什么时候切 ES module
 
-现在 43 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
+现在 44 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
 满足下面四条再开始：
 
 1. **每个分段能列出明确依赖**：现在业务代码仍从 `MLD.library` / `MLD.actions` 这类大对象取入口；

@@ -7085,6 +7085,16 @@ async function detectOrgStyle() {
   }
 }
 
+/* 命名风格预设与反推。 */
+MLD.regions = MLD.regions || {};
+Object.assign(MLD.regions, {
+  loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
+const { tr } = MLD.i18n;
 
 // ---- 分类层：分类规则 + 地区缓存 ----
 // 规则用文本行编辑：每行「目录 | 关键词,关键词 | 字形」。
@@ -7223,10 +7233,8 @@ async function runRegionCheck() {
   }
 }
 
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.regions。 */
-MLD.regions = MLD.regions || {};
+/* 分类规则文本与地区识别结果。 */
 Object.assign(MLD.regions, {
-  loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
   parseCategoryLines, categoryLines,
   loadRegions, renderRegions, setRegionCategory, forgetRegion,
   runRegionCheck,
