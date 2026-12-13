@@ -247,10 +247,11 @@
 
 ### 试点段的写法与门禁
 
-`08a-job-result.esm.js` 是最早的试点，现在 **47 个段**都已按这个写法落地（占 116 段的 41%），
+`08a-job-result.esm.js` 是最早的试点，现在 **52 个段**都已按这个写法落地（占 116 段的 45%），
 多轮批量迁的都是不在依赖环里的段：主题、目录树构建、候选卡片、封面选择、下载对比、批量修复、
 服务/COOKIE/网络探测、整理标签、地区、设置面板族、关于面板、菜单与工具事件、设置页三件套、
-`events` 下的三个 bind 段，以及依赖根 `01-core`（core / dom / net / ui 四个命名空间同段导出）。
+`events` 下的三个 bind 段、状态层根 `00-state` 与 `00-state2-schema`、模态框 `07-modal`、
+启动入口 `99-boot`，以及依赖根 `01-core`（core / dom / net / ui 四个命名空间同段导出）。
 
 转换不用手写：`python tools/to_esm.py <分段名>` 会按头部 `@import` / `@export` 机械搬家
 （解构 → `import`、顶层定义加 `export`、删掉段尾 `Object.assign` / `MLD.x.y = y` / `MLD.x = { a, b }`、去掉 IIFE 外层），
@@ -277,11 +278,15 @@
 - **二级命名空间的段已能转**：`@export pages.settings: saveConfig` 这种点号命名空间，
   源文件里的挂载行 `MLD.pages.settings.saveConfig = saveConfig` 会被转成
   `export function saveConfig` + 构建期 `Object.assign(MLD.pages.settings, {...})`。
-  仍剩 `00-state`（`init: hooks, register, run` 里 `register`/`run` 是挂在属性上的函数表达式，
-  要先抽成顶层 `function`）。
-- **无 `@export` 的纯副作用段**（`10b4-bind-events`、`99-boot`）和**在顶层登记钩子的段**
-  （`00-state2-schema` 的 `MLD.init.register(...)`）暂不转，等构建支持「只有 import、没有 export」的模块。
+- **加载期真的要执行逻辑的段用 `@sideeffect` 放行**：`00-state`（建 `MLD.state` / `pages` / `shared` 容器）、
+  `00-state2-schema`（把自检登记成钩子）、`10b4-bind-events`（登记事件绑定）、`99-boot`（唯一启动入口）。
+  文件名写死在 `tools/segment_ns.py` 的 `SIDE_EFFECT_SEGMENTS`，光在头部写 `@sideeffect`
+  但不在名单里会被门禁拦下——避免这个标记变成随手可加的逃逸口。
+  名单内的段照样不许写非 `MLD` 全局（`check_web_globals.py` 的 `window.X =` 检查不放过），
+  也不许新增加载期执行语句（`tools/boot_sideeffects_allow.txt` 只减不加）。
 - `00-i18n.js` 单独产出 `i18n.js`，不进 `app.js`，永远不参与 ESM 迁移。
+- `00-state` 这类「容器根」段允许在顶层写 `MLD.state = S;` / `MLD.x = MLD.x || {}`，
+  这属于「把自己挂到命名空间」，不算副作用（`SAFE_PREFIX`，IIFE 段与 ESM 段同规则）。
 
 
 ```js
