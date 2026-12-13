@@ -247,26 +247,29 @@
 
 ### 试点段的写法与门禁
 
-`08a-job-result.esm.js` 是最早的试点，现在 **35 个段**都已按这个写法落地（占 116 段的 30%），
-本轮批量迁了 29 个不在依赖环里的段：主题、目录树构建、候选卡片、封面选择、服务/COOKIE/网络探测、
-整理标签、地区、设置面板族、工具事件等。它们可作为后续迁移的模板：
+`08a-job-result.esm.js` 是最早的试点，现在 **40 个段**都已按这个写法落地（占 116 段的 34%），
+两轮批量迁了 34 个不在依赖环里的段：主题、目录树构建、候选卡片、封面选择、下载对比、批量修复、
+服务/COOKIE/网络探测、整理标签、地区、设置面板族、关于面板、菜单与工具事件等。
 
 转换不用手写：`python tools/to_esm.py <分段名>` 会按头部 `@import` / `@export` 机械搬家
 （解构 → `import`、顶层定义加 `export`、删掉段尾 `Object.assign` / `MLD.x.y = y` / `MLD.x = { a, b }`、去掉 IIFE 外层），
 并同步改 `split_web.py` 的 `CUTS`；`--check` 只打印计划。多命名空间段（`01-core`）会被拒转。
+**一个 `const { a, b } = MLD.<ns>;` 拆出来的成员可能属于不同分段**（同一命名空间由多段共同导出），
+转换器按 `(文件, 成员)` 逐个反查 owning 文件再生成 import，不能按命名空间猜文件。
 
 **转换前的硬性可行性检查**（`to_esm.validate()`，`convert()` 会先跑一遍）：
 
 - **`let` / `var` 的共享状态不能当 ESM 绑定**。构建把 `import` 包成加载期 `const { x } = MLD.<ns>;`，
   是一次快照；被多处重写的状态变量搬过去就会读到过期值，或在模块内写只改变量不写属性。
   所以 `@export` 成员必须是 `function` / `class` / `const`，`import` 的目标段也必须真的 `@export` 它、
-  且同样是不可变绑定。`04c1-fix-actions`（依赖 `selectedTrackIds` 等 3 个选择状态）、
-  `09g3-settings-dirprobe`（依赖 `09-settings` 未导出的 `cacheSectionVisible`）就是被这条挡下来的。
+  且同样是不可变绑定。注意 `04c1-fix-actions` 的 `selectedTrackIds` 是**函数**不是状态，所以能转；
+  真正挡住的是把 `MLD.<ns>` 里的可变状态当绑定用的段。
 - **导出「对象 + 它的成员」的段暂时转不了**：`@export pages: settings, settings.saveConfig`
   这种点号成员，源文件里没有同名顶层定义（`09e`/`09e1`/`09e2`/`10b1`/`10b2`/`10b3`、`00-state`）。
   要做成 ESM，得先把「一个段导出二级命名空间容器」写成 `export const settings = {...}` 的形态。
 - **无 `@export` 的纯副作用段**（`10b4-bind-events`、`99-boot`）和**在顶层登记钩子的段**
   （`00-state2-schema` 的 `MLD.init.register(...)`）暂不转，等构建支持「只有 import、没有 export」的模块。
+- `00-i18n.js` 单独产出 `i18n.js`，不进 `app.js`，永远不参与 ESM 迁移。
 
 
 ```js

@@ -3,17 +3,17 @@
  * @import actions: compareLyricLinesHTML, pvTrackMeta, pvTrackPickable
  * @import core: esc
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
-const { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable } = MLD.actions;
+import { esc } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+import { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable } from "./06b0-download-row.esm.js";
 
 /* 下载预览的两块 HTML：右侧逐行对比、左侧整张曲目勾选。
    两者只生成字符串，勾选联动与提交在 06b1 里。 */
 const pct = v => `${Math.round((Number(v) || 0) * 100)}%`;
 
-function pvCompareRows(items, opts) {
+export function pvCompareRows(items, opts) {
   const q = opts || {};
   // 只把真正要写盘的曲目列出来：缺歌词、差异大待确认；差异不大/锁定/无候选不占列表。
   const actionable = items.filter(it => it.action === "download" || it.action === "cover");
@@ -74,7 +74,7 @@ function pvCompareRows(items, opts) {
   }).join("");
 }
 
-function pvTrackRows(items, opts) {
+export function pvTrackRows(items, opts) {
   const q = opts || {};
   return items.map((it, i) => {
     const meta = pvTrackMeta(it);
@@ -88,7 +88,3 @@ function pvTrackRows(items, opts) {
     </label>`;
   }).join("");
 }
-
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { pvCompareRows, pvTrackRows });
-})(window.MLD = window.MLD || {});

@@ -1971,10 +1971,14 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { albumCardActions, openAlbumPlan });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 const { selectedTrackIds, selectedIssueCodes, selectedDownloadTrackIds } = MLD.main;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 批量修复：本地修歌词 + 顺手补下载。 */
 // 修复按钮的"顺手下载"：只开 download，其余阶段全关；自动匹配平台专辑，
@@ -2023,7 +2027,8 @@ async function batchFixSelected(kind) {
   }
   if (dlIds.length) await autoDownloadForFix(dlIds);
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.main = MLD.main || {};
 Object.assign(MLD.main, { autoDownloadForFix, batchFixSelected });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
@@ -3231,6 +3236,9 @@ const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 const { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable } = MLD.actions;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 下载预览的两块 HTML：右侧逐行对比、左侧整张曲目勾选。
    两者只生成字符串，勾选联动与提交在 06b1 里。 */
 const pct = v => `${Math.round((Number(v) || 0) * 100)}%`;
@@ -3310,7 +3318,7 @@ function pvTrackRows(items, opts) {
     </label>`;
   }).join("");
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { pvCompareRows, pvTrackRows });
 })(window.MLD = window.MLD || {});
@@ -8085,13 +8093,14 @@ function configSaveBody() {
 MLD.pages.settings = MLD.pages.settings || {};
 MLD.pages.settings.configSaveBody = configSaveBody;
 })(window.MLD = window.MLD || {});
-/* 关于面板、版本检查与运行时长：从 10-init.js 拆出的独立模块。
- * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。
- */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
 
+/* 关于面板、版本检查与运行时长：从 10-init.js 拆出的独立模块。
+ * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 async function loadVersion() {
   try {
     const r = await fetch(MLD.net.apiUrl("/api/health"), { cache: "no-store" });
@@ -8221,8 +8230,9 @@ async function checkUpdateNow() {
     if (btn) { btn.disabled = false; btn.textContent = tr("立即检查更新"); }
   }
 }
-
-  MLD.about = { loadVersion, checkUpdateNow };
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.about = MLD.about || {};
+Object.assign(MLD.about, { checkUpdateNow, loadVersion });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -8459,6 +8469,9 @@ const { esc, api, toast, API_BASE } = MLD.core;
 const { tr } = MLD.i18n;
 const { cacheSectionVisible } = MLD.settings;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 目录访问体检：默认不探测。只有用户主动点「全库体检」才遍历整库（会唤醒磁盘），
    后台执行、显示进度、可取消。没体检过时明确显示「未体检」，不默认打绿勾。 */
 let dirProbeTimer = null;
@@ -8578,10 +8591,9 @@ async function refreshDirProbe(btn) {
 }
 
 /* 目录访问体检：轮询、失败清单与全库体检入口。 */
-Object.assign(MLD.settings, {
-  scheduleDirProbe, stopDirProbeTimer, dirProbeFailLine, dirProbeFailText,
-  dirProbeFailedBlock, loadDirProbe, refreshDirProbe,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.settings = MLD.settings || {};
+Object.assign(MLD.settings, { dirProbeFailLine, dirProbeFailText, dirProbeFailedBlock, loadDirProbe, refreshDirProbe, scheduleDirProbe, stopDirProbeTimer });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -8820,14 +8832,16 @@ async function loadCatDirCandidates(force) {
 /* 打开设置抽屉：回填配置、Cookie 状态与通知字段。 */
 Object.assign(MLD.settings, { openDrawer, loadCatDirCandidates });
 })(window.MLD = window.MLD || {});
-/* 顶部“更多工具”菜单动作：从 10-init.js 拆出的导航模块。
- * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。
- */
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/* 顶部“更多工具”菜单动作：从 10-init.js 拆出的导航模块。
+ * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* ---------------- 菜单动作 ---------------- */
 function bindMenuActions() {
@@ -8911,9 +8925,9 @@ function bindMenuActions() {
     }
   });
 }
-
-
-  MLD.nav = { bindMenuActions };
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.nav = MLD.nav || {};
+Object.assign(MLD.nav, { bindMenuActions });
 })(window.MLD = window.MLD || {});
 /* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。

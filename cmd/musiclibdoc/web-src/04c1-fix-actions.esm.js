@@ -5,18 +5,19 @@
  * @import i18n: tr
  * @import jobs: watchJob
  * @import main: selectedDownloadTrackIds, selectedIssueCodes, selectedTrackIds
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { api, toast } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+import { selectedTrackIds, selectedIssueCodes, selectedDownloadTrackIds } from "./04c-album-actions.js";
+
 const S = MLD.state;
-const { api, toast } = MLD.core;
-const { tr } = MLD.i18n;
-const { selectedTrackIds, selectedIssueCodes, selectedDownloadTrackIds } = MLD.main;
 
 /* 批量修复：本地修歌词 + 顺手补下载。 */
 // 修复按钮的"顺手下载"：只开 download，其余阶段全关；自动匹配平台专辑，
 // 不弹选版本/预览确认。后端下载分支自带纯音乐/锁定歌词跳过 + 下载前二次确认，
 // 不会覆盖已校对歌词。与本地修复任务互不互斥，两个任务条并行推进。
-async function autoDownloadForFix(ids) {
+export async function autoDownloadForFix(ids) {
   const body = MLD.actions.withDryRun({
     ids,
     download: true,
@@ -44,7 +45,7 @@ async function autoDownloadForFix(ids) {
   }
 }
 
-async function batchFixSelected(kind) {
+export async function batchFixSelected(kind) {
   const codes = selectedIssueCodes(kind);
   const dlIds = kind === "high" ? selectedDownloadTrackIds() : []; // 缺歌词/无时间轴都是 high
   if (!codes.length && !dlIds.length) {
@@ -59,6 +60,3 @@ async function batchFixSelected(kind) {
   }
   if (dlIds.length) await autoDownloadForFix(dlIds);
 }
-
-Object.assign(MLD.main, { autoDownloadForFix, batchFixSelected });
-})(window.MLD = window.MLD || {});

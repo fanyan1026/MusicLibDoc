@@ -4,12 +4,12 @@
  * @import dom: $
  * @import i18n: tr
  * @import net: apiUrl
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { tr } from "./00-i18n.js";
 
-async function loadVersion() {
+export async function loadVersion() {
   try {
     const r = await fetch(MLD.net.apiUrl("/api/health"), { cache: "no-store" });
     const j = await r.json();
@@ -121,7 +121,7 @@ function updateAboutPanel(j) {
 }
 
 // 手动检查更新（强制刷新缓存）
-async function checkUpdateNow() {
+export async function checkUpdateNow() {
   const btn = $("#btnCheckUpdate");
   const status = $("#aboutUpdateStatus");
   const card = $("#aboutUpdateCard");
@@ -138,6 +138,3 @@ async function checkUpdateNow() {
     if (btn) { btn.disabled = false; btn.textContent = tr("立即检查更新"); }
   }
 }
-
-  MLD.about = { loadVersion, checkUpdateNow };
-})(window.MLD = window.MLD || {});

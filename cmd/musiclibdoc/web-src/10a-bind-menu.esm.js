@@ -9,15 +9,16 @@
  * @import main: albumScopeIds, batchFixSelected, flagTracks, markAlbums, selectCurrentList, selectedTrackIds
  * @import tree: openDirTagsEditor, selectedTracksInDir
  * @import ui: confirmDo
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.js";
+import { toast } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { toast } = MLD.core;
-const { tr } = MLD.i18n;
 
 /* ---------------- 菜单动作 ---------------- */
-function bindMenuActions() {
+export function bindMenuActions() {
   const box = $("#toolActions");
   if (!box) return;
   box.addEventListener("click", async e => {
@@ -98,7 +99,3 @@ function bindMenuActions() {
     }
   });
 }
-
-
-  MLD.nav = { bindMenuActions };
-})(window.MLD = window.MLD || {});

@@ -29,9 +29,9 @@ IIFE_TAIL = re.compile(r"^\}\)\(window\.MLD = window\.MLD \|\| \{\}\);\n?", re.M
 NS_INIT = re.compile(r"^MLD\.([\w.]+) = MLD\.\1 \|\| \{\};\n", re.M)
 ASSIGN = re.compile(r"^Object\.assign\(MLD\.([\w.]+), \{([^}]*)\}\);\n", re.M)
 # 单成员挂载：`MLD.tree.buildDirTree = buildDirTree;`（和 Object.assign 等价，只是写法不同）
-MEMBER_MOUNT = re.compile(r"^MLD\.([\w.]+)\.([A-Za-z_$][\w$]*) = ([A-Za-z_$][\w$]*);\n", re.M)
+MEMBER_MOUNT = re.compile(r"^[ \t]*MLD\.([\w.]+)\.([A-Za-z_$][\w$]*) = ([A-Za-z_$][\w$]*);\n", re.M)
 # 字面量挂载：`MLD.about = { loadVersion, checkUpdateNow };`
-LITERAL_MOUNT = re.compile(r"^MLD\.([\w.]+) = \{([^}\n]*)\};\n", re.M)
+LITERAL_MOUNT = re.compile(r"^[ \t]*MLD\.([\w.]+) = \{([^}\n]*)\};\n", re.M)
 TOP_DEF = re.compile(r"^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)", re.M)
 # 定义种类探测（允许缩进：IIFE 体内的顶层定义常见 0/2 空格缩进两种写法）
 DEF_KIND = re.compile(r"^[ \t]*(?:async[ \t]+)?(function\*?|function|class|const|let|var)[ \t]+([A-Za-z_$][\w$]*)\b", re.M)
@@ -135,22 +135,30 @@ def convert(name: str, src: Path = SRC, check: bool = False) -> int:
     body, problems = text, []
 
     # 1) 解构 → import（只为头部声明的命名空间生成；其余保留原样）
+    #    每个成员单独反查「谁导出它」——同一个命名空间的成员常常分散在多个分段，
+    #    按命名空间猜文件会把 import 指向错误的段（构建期会被拦下）。
     declared_ns = set()
     for line in body.splitlines():
         m = re.search(r"@import\s+([\w.]+)\s*:", line)
         if m:
             declared_ns.add(m.group(1))
     imports_out = []
-    for line_no, line in enumerate(body.splitlines()):
+    for line in body.splitlines():
         m = re.match(r"^const \{\s*([^}]*?)\s*\} = MLD\.([\w.]+);$", line)
         if not m or m.group(2) not in declared_ns:
             continue
-        members = ", ".join(x.strip() for x in m.group(1).split(",") if x.strip())
-        owner = owners.get(m.group(2))
-        if not owner:
-            problems.append(f"{name}: 解构 MLD.{m.group(2)}，但没人导出这个命名空间")
+        members = [x.strip() for x in m.group(1).split(",") if x.strip()]
+        by_owner: dict[str, list[str]] = {}
+        for member in members:
+            owner = member_owner(src, m.group(2), member) or owners.get(m.group(2))
+            if not owner:
+                problems.append(f"{name}: 解构 MLD.{m.group(2)}，但没人导出这个命名空间")
+                continue
+            by_owner.setdefault(owner, []).append(member)
+        if not by_owner:
             continue
-        imports_out.append(f'import {{ {members} }} from "./{owner}";')
+        for owner, names in sorted(by_owner.items()):
+            imports_out.append(f'import {{ {", ".join(names)} }} from "./{owner}";')
         body = body.replace(line + "\n", "", 1)
 
     # 2) @export 名单里的顶层定义加 export

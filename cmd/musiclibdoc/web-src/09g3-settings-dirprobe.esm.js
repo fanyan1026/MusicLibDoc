@@ -4,43 +4,43 @@
  * @import dom: $
  * @import i18n: tr
  * @import settings: cacheSectionVisible
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api, toast, API_BASE } = MLD.core;
-const { tr } = MLD.i18n;
-const { cacheSectionVisible } = MLD.settings;
+import { $ } from "./01-core.js";
+import { esc, api, toast, API_BASE } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+import { cacheSectionVisible } from "./09g-settings-panels.esm.js";
 
 /* 目录访问体检：默认不探测。只有用户主动点「全库体检」才遍历整库（会唤醒磁盘），
    后台执行、显示进度、可取消。没体检过时明确显示「未体检」，不默认打绿勾。 */
 let dirProbeTimer = null;
 // 体检进行中每 3 秒轮询一次；只能有一个定时器，且抽屉关闭 / 切离乐库页时停止，
 // 否则网络盘卡住时页面会一直后台请求。
-function scheduleDirProbe(ms) {
+export function scheduleDirProbe(ms) {
   if (dirProbeTimer) { clearTimeout(dirProbeTimer); dirProbeTimer = null; }
   if (!MLD.shared.drawerOpen || !cacheSectionVisible()) return;
   dirProbeTimer = setTimeout(loadDirProbe, ms);
 }
-function stopDirProbeTimer() {
+export function stopDirProbeTimer() {
   if (dirProbeTimer) { clearTimeout(dirProbeTimer); dirProbeTimer = null; }
 }
 // 单个音乐根内联渲染的失败目录上限；其余折叠进 <details>，
 // 整库只读几千个目录时避免一次生成几千个 DOM 节点。
 const DIR_PROBE_FAIL_PREVIEW = 30;
 
-function dirProbeFailLine(f) {
+export function dirProbeFailLine(f) {
   const dir = typeof f === "string" ? f : ((f && f.dir) || "");
   const why = (f && f.reason) || "";
   return `<div style="margin-left:14px;font-size:11.5px;color:var(--red)">✕ ${esc(dir)}${why ? " — " + esc(why) : ""}</div>`;
 }
 
-function dirProbeFailText(f) {
+export function dirProbeFailText(f) {
   const dir = typeof f === "string" ? f : ((f && f.dir) || "");
   const why = (f && f.reason) || "";
   return dir + (why ? " — " + why : "");
 }
 
-function dirProbeFailedBlock(p) {
+export function dirProbeFailedBlock(p) {
   const list = p.failed || [];
   if (!list.length) return "";
   const total = Number(p.failed_total) || list.length;
@@ -60,7 +60,7 @@ function dirProbeFailedBlock(p) {
   return block;
 }
 
-async function loadDirProbe() {
+export async function loadDirProbe() {
   const body = $("#dirProbeBody");
   if (!body) return;
   let r;
@@ -106,7 +106,7 @@ async function loadDirProbe() {
     + `<div class="hint" style="margin-top:8px;font-size:11.5px">${tr("体检时间 {at}。「可写」= 目录能建/删新文件；已有音频文件本身的写权限另见曲目的「标签可写」状态。", { at: esc(r.at) })}</div>`;
 }
 
-async function refreshDirProbe(btn) {
+export async function refreshDirProbe(btn) {
   // 先取状态：正在跑时这个按钮是「取消体检」，不重复触发。
   let state = null;
   try { state = await api("/api/dirprobe"); } catch (e) { /* 状态读不到就直接尝试启动 */ }
@@ -130,8 +130,3 @@ async function refreshDirProbe(btn) {
 }
 
 /* 目录访问体检：轮询、失败清单与全库体检入口。 */
-Object.assign(MLD.settings, {
-  scheduleDirProbe, stopDirProbeTimer, dirProbeFailLine, dirProbeFailText,
-  dirProbeFailedBlock, loadDirProbe, refreshDirProbe,
-});
-})(window.MLD = window.MLD || {});

@@ -453,7 +453,7 @@
         "ui.showModal"
       ]
     },
-    "04c1-fix-actions.js": {
+    "04c1-fix-actions.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -840,7 +840,7 @@
       "06b0-download-row.esm.js": [
         "actions.pvTrackPickable"
       ],
-      "06b1a-download-compare.js": [
+      "06b1a-download-compare.esm.js": [
         "actions.pvCompareRows",
         "actions.pvTrackRows"
       ],
@@ -849,7 +849,7 @@
         "ui.showModal"
       ]
     },
-    "06b1a-download-compare.js": {
+    "06b1a-download-compare.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1528,7 +1528,7 @@
         "settings.cacheSectionVisible",
         "settings.loadCacheInfo"
       ],
-      "09g3-settings-dirprobe.js": [
+      "09g3-settings-dirprobe.esm.js": [
         "settings.loadDirProbe",
         "settings.stopDirProbeTimer"
       ]
@@ -2003,7 +2003,7 @@
         "settings.notifyFormBody"
       ]
     },
-    "09f-about.js": {
+    "09f-about.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -2046,7 +2046,7 @@
         "dom.$"
       ]
     },
-    "09g3-settings-dirprobe.js": {
+    "09g3-settings-dirprobe.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -2104,7 +2104,7 @@
       "09g-settings-panels.esm.js": [
         "settings.loadCacheInfo"
       ],
-      "09g3-settings-dirprobe.js": [
+      "09g3-settings-dirprobe.esm.js": [
         "settings.loadDirProbe",
         "settings.stopDirProbeTimer"
       ]
@@ -2149,7 +2149,7 @@
         "settings.setDrawerTab"
       ]
     },
-    "10a-bind-menu.js": {
+    "10a-bind-menu.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -2171,7 +2171,7 @@
       "04c-album-actions.js": [
         "main.selectedTrackIds"
       ],
-      "04c1-fix-actions.js": [
+      "04c1-fix-actions.esm.js": [
         "main.batchFixSelected"
       ],
       "04d1-tool-actions.js": [
@@ -2336,7 +2336,7 @@
       "09g2-settings-notify.esm.js": [
         "settings.testNotifyChannel"
       ],
-      "09g3-settings-dirprobe.js": [
+      "09g3-settings-dirprobe.esm.js": [
         "settings.refreshDirProbe"
       ],
       "09g4-settings-cache-clear.esm.js": [
@@ -2399,13 +2399,13 @@
       "09e1-auto-modal.js": [
         "pages.settings.openAutoModal"
       ],
-      "09f-about.js": [
+      "09f-about.esm.js": [
         "about.checkUpdateNow"
       ],
       "09h1-settings-open.js": [
         "settings.openDrawer"
       ],
-      "10a-bind-menu.js": [
+      "10a-bind-menu.esm.js": [
         "nav.bindMenuActions"
       ]
     },
@@ -2460,7 +2460,7 @@
         "settings.checkLibraryAutoRefresh",
         "settings.startLibraryAutoRefresh"
       ],
-      "09f-about.js": [
+      "09f-about.esm.js": [
         "about.loadVersion"
       ],
       "09h1-settings-open.js": [
