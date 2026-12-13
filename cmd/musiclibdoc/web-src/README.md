@@ -44,7 +44,9 @@
 | `08a-job-detail.js` | 任务条：标题/阶段/进度/日志/结果汇总；通过 `MLD.jobs` 取核心 helper |
 | `08a1-job-modal.js` | 任务详情弹窗：元信息、结果/队列/日志与失败项重试 |
 | `08b-job-watch.js` | 任务跟随者：收尾、错误兜底、曲库刷新闸门、启动跟随与取消 |
-| `09-settings.js` | 刷新与自动刷新、操作记录、页签切换、`openDrawer` 总装、目录候选；暴露 `MLD.settings` 核心入口 |
+| `09-settings.js` | 曲库刷新与 30 秒自动刷新基线；暴露 `MLD.settings.refreshData` 核心入口 |
+| `09h-settings-drawer.js` | 设置抽屉辅助：字节格式化、操作记录、页签切换与只读目录候选（晚于 09g 加载） |
+| `09h1-settings-open.js` | 打开设置抽屉：回填配置、Cookie/通知只写字段、地区表与首屏面板 |
 | `09g-settings-panels.js` | 缓存面板：试听/封面统计、任务占用轮询、清理入口；暴露 `MLD.settings` 缓存面板入口 |
 | `09g1-settings-autoscrape.js` | 自动刮削：状态读取、空闲轮询与手动触发 |
 | `09g2-settings-notify.js` | 通知配置：表单取值、Webhook/邮箱预校验、分通道测试 |

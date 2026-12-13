@@ -239,7 +239,13 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.jobs?.offsetLabel === "function",
     treePath: typeof window.MLD?.tree?.coreNormPath === "function"
       && typeof window.MLD?.tree?.tracksInDir === "function",
-    settingsRefresh: typeof window.MLD?.settings?.refreshData === "function",
+    settingsRefresh: typeof window.MLD?.settings?.refreshData === "function"
+      && typeof window.MLD?.settings?.startLibraryAutoRefresh === "function",
+    settingsDrawer: typeof window.MLD?.settings?.setDrawerTab === "function"
+      && typeof window.MLD?.settings?.openAuditHistory === "function"
+      && typeof window.MLD?.settings?.fmtBytes === "function",
+    settingsOpen: typeof window.MLD?.settings?.openDrawer === "function"
+      && typeof window.MLD?.settings?.loadCatDirCandidates === "function",
     settingsPanels: typeof window.MLD?.settings?.loadCacheInfo === "function"
       && typeof window.MLD?.settings?.loadAutoScrapeState === "function"
       && typeof window.MLD?.settings?.loadDirProbe === "function"
@@ -357,6 +363,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.time).toBe(true);
   expect(loaded.treePath).toBe(true);
   expect(loaded.settingsRefresh).toBe(true);
+  expect(loaded.settingsDrawer).toBe(true);
+  expect(loaded.settingsOpen).toBe(true);
   expect(loaded.settingsPanels).toBe(true);
   expect(loaded.settingsCache).toBe(true);
   expect(loaded.settingsAuto).toBe(true);

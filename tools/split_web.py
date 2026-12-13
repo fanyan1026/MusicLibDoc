@@ -86,6 +86,8 @@ CUTS = [
     ("09g1-settings-autoscrape.js", "loadAutoScrapeState"),
     ("09g2-settings-notify.js", "notifyFormBody"),
     ("09g3-settings-dirprobe.js", "scheduleDirProbe"),
+    ("09h-settings-drawer.js", "fmtBytes"),
+    ("09h1-settings-open.js", "openDrawer"),
     ("10a-bind-menu.js", "bindMenuActions"),
     ("10b1-events-main.js", "bindMainEvents"),
     ("10b2-events-settings.js", "bindSettingsEvents"),
