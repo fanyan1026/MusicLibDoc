@@ -158,3 +158,23 @@ test("跳过弹窗超过 100 条时提示剩余数量", async ({ page }) => {
   await expect(page.locator("#modalBody tbody tr")).toHaveCount(100);
   await expect(page.locator("#modalSub")).toContainText("1 more not shown");
 });
+
+test("前端模块命名空间与初始化注册表已加载", async ({ page }) => {
+  await openHome(page);
+  const loaded = await page.evaluate(() => ({
+    dom: typeof window.MLD?.dom?.$ === "function",
+    net: typeof window.MLD?.net?.api === "function",
+    settings: typeof window.MLD?.pages?.settings?.saveConfig === "function",
+    about: typeof window.MLD?.about?.checkUpdateNow === "function",
+    nav: typeof window.MLD?.nav?.bindMenuActions === "function",
+    events: ["main", "settings", "jobs"].every(k => typeof window.MLD?.events?.[k] === "function"),
+    hooks: Array.isArray(window.MLD?.init?.hooks) ? window.MLD.init.hooks.length : -1,
+  }));
+  expect(loaded.dom).toBe(true);
+  expect(loaded.net).toBe(true);
+  expect(loaded.settings).toBe(true);
+  expect(loaded.about).toBe(true);
+  expect(loaded.nav).toBe(true);
+  expect(loaded.events).toBe(true);
+  expect(loaded.hooks).toBeGreaterThan(0);
+});

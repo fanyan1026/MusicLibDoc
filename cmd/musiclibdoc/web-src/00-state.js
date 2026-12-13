@@ -216,3 +216,19 @@ try {
   window.mldState = dumpState;
   if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
 } catch (e) { /* 非浏览器环境忽略 */ }
+
+/* ---------------- 前端模块命名空间 ----------------
+ * 分段仍按 tools/split_web.py 的 CUTS 顺序拼成一个 app.js，但每块通过
+ * window.MLD 暴露明确入口，内部函数留在各自的 IIFE 里，不再往全局堆符号。
+ * 这是渐进式迁移：旧调用点还能用全局别名，新模块只依赖 MLD。
+ */
+window.MLD = window.MLD || {};
+MLD.state = S;
+MLD.pages = MLD.pages || {};
+MLD.init = MLD.init || { hooks: [] };
+MLD.init.register = function (fn) {
+  if (typeof fn === "function") MLD.init.hooks.push(fn);
+};
+MLD.init.run = async function () {
+  for (const fn of MLD.init.hooks) await fn();
+};

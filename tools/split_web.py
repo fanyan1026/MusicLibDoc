@@ -38,7 +38,14 @@ CUTS = [
     ("09b-organize.js", "@line:/* ---------------- 自动整理：只读预览 ----------------"),
     ("09c-intake.js", "@line:/* ---------------- 最近入库 ---------------- */"),
     ("09d-regions.js", "@line:/* ---------------- 命名风格：预设 + 反推 ---------------- */"),
-    ("10-init.js", "saveConfig"),
+    ("09e-settings-save.js", "saveConfig"),
+    ("09f-about.js", "loadVersion"),
+    ("10a-bind-menu.js", "bindMenuActions"),
+    ("10b1-events-main.js", "bindMainEvents"),
+    ("10b2-events-settings.js", "bindSettingsEvents"),
+    ("10b3-events-jobs.js", "bindJobsEvents"),
+    ("10b4-bind-events.js", "bindEvents"),
+    ("99-boot.js", ""),
 ]
 
 FN = re.compile(r"^\s*(?:async\s+)?function\s+([A-Za-z0-9_]+)\s*\(")

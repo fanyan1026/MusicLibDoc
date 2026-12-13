@@ -655,3 +655,10 @@ async function playTrack(trackId) {
   // 「试听核对」按钮本身是用户手势，打开后直接起播；浏览器若拦截自动播放则静默忽略。
   audio.play().catch(() => {});
 }
+
+/* 弹窗入口：新模块用 MLD.ui.showModal / hideModal；旧代码继续用全局函数。 */
+window.MLD = window.MLD || {};
+MLD.ui = MLD.ui || {};
+MLD.ui.showModal = showModal;
+MLD.ui.hideModal = hideModal;
+MLD.ui.isCurrentModalRequest = isCurrentModalRequest;

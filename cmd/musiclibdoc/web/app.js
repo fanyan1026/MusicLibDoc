@@ -216,6 +216,22 @@ try {
   window.mldState = dumpState;
   if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
 } catch (e) { /* 非浏览器环境忽略 */ }
+
+/* ---------------- 前端模块命名空间 ----------------
+ * 分段仍按 tools/split_web.py 的 CUTS 顺序拼成一个 app.js，但每块通过
+ * window.MLD 暴露明确入口，内部函数留在各自的 IIFE 里，不再往全局堆符号。
+ * 这是渐进式迁移：旧调用点还能用全局别名，新模块只依赖 MLD。
+ */
+window.MLD = window.MLD || {};
+MLD.state = S;
+MLD.pages = MLD.pages || {};
+MLD.init = MLD.init || { hooks: [] };
+MLD.init.register = function (fn) {
+  if (typeof fn === "function") MLD.init.hooks.push(fn);
+};
+MLD.init.run = async function () {
+  for (const fn of MLD.init.hooks) await fn();
+};
 /* 乐库医生 MusicLibDoc 前端 */
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -417,6 +433,17 @@ function toast(msg, kind) {
   item.addEventListener("mouseenter", () => clearTimeout(timer));
   item.addEventListener("mouseleave", () => { timer = setTimeout(dismiss, 2000); });
 }
+
+/* 模块入口：DOM 查询、网络请求、提示条。
+ * 旧代码仍可直接用 $ / $$ / api / toast；新模块优先走 MLD.dom / MLD.net / MLD.ui。
+ */
+window.MLD = window.MLD || {};
+MLD.dom = { $, $$ };
+MLD.net = { API_BASE, apiUrl, api };
+MLD.ui = MLD.ui || {};
+MLD.ui.toast = toast;
+MLD.ui.openNotice = openNotice;
+MLD.ui.closeNotice = closeNotice;
 
 /* ---------------- 数据加载 ---------------- */
 async function loadConfig() {
@@ -3984,6 +4011,13 @@ async function playTrack(trackId) {
   audio.play().catch(() => {});
 }
 
+/* 弹窗入口：新模块用 MLD.ui.showModal / hideModal；旧代码继续用全局函数。 */
+window.MLD = window.MLD || {};
+MLD.ui = MLD.ui || {};
+MLD.ui.showModal = showModal;
+MLD.ui.hideModal = hideModal;
+MLD.ui.isCurrentModalRequest = isCurrentModalRequest;
+
 function fmtTimeCS(sec) {
   const cs = Math.max(0, Math.round((Number(sec) || 0) * 100));
   return String(Math.floor(cs / 6000)).padStart(2, "0") + ":" +
@@ -7209,7 +7243,10 @@ async function runRegionCheck() {
     if (btn) { btn.disabled = false; btn.textContent = tr("识别歌手地区"); }
   }
 }
-
+/* 设置保存与全自动整理弹窗：从 10-init.js 拆出的第一个页面模块。
+ * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。 */
+(function (MLD) {
+  const { $ } = MLD.dom;
 
 async function saveConfig() {
   if (S.configLoadFailed) {
@@ -7400,417 +7437,13 @@ function openAutoModal() {
   });
 }
 
-/* ---------------- 菜单动作 ---------------- */
-function bindMenuActions() {
-  const box = $("#toolActions");
-  if (!box) return;
-  box.addEventListener("click", async e => {
-    const b = e.target.closest("[data-mact]");
-    if (!b || b.disabled) return;
-    const act = b.getAttribute("data-mact");
-    const aids = albumScopeIds();
-    const tids = selectedTrackIds();
-    try {
-      switch (act) {
-        case "sel_all": selectCurrentList(true); break;
-        case "sel_none": selectCurrentList(false); break;
-        case "dir_edittags":
-          if (!S.dirFilter) return toast(tr("请先在左侧选一个目录"), "err");
-          if (!selectedTracksInDir(S.dirFilter).length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
-          openDirTagsEditor(S.dirFilter); break;
-        case "album_verify":
-          if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await verifyContent(aids); break;
-        case "album_plan":
-          if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await autoProcessAlbums(aids, tr("整理所选（{n} 张）", { n: aids.length })); break;
-        case "album_auto":
-          if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await autoProcessAlbums(aids); break;
-        case "album_match":
-          if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          matchAlbums(aids); break;
-        case "album_autoresolve": {
-          const list = aids.length ? aids : viewAlbums().map(a => a.id);
-          if (!list.length) return toast(tr("当前没有可自动匹配的专辑"), "err");
-          await resolveAlbums(list, true);
-          break;
-        }
-        case "album_download":
-          if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await downloadAlbums(aids); break;
-        case "album_resolve":
-          if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          resolveAlbums(aids, true); break;
-        case "album_tag":
-          if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await scrapeAlbumTags(aids); break;
-        case "album_redownload":
-          if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await downloadAlbums(aids, true); break;
-        case "album_mark":
-          await markAlbums(aids, "perfect", true); break;
-        case "album_fix":
-          await batchFixAlbums(aids); break;
-        case "track_download":
-          await downloadTracks(tids); break;
-        case "track_tag":
-          if (!tids.length) return toast(tr("先勾选曲目"), "err");
-          await scrapeTrackTags(tids); break;
-        case "track_quick_severe":
-          await batchFixSelected("high"); break;
-        case "track_quick_warn":
-          await batchFixSelected("warn"); break;
-        case "track_mark":
-        case "track_perfect":
-          if (!tids.length) return toast(tr("先勾选曲目"), "err");
-          confirmDo(tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => flagTracks(tids, "perfect", true));
-          break;
-        case "track_inst":
-          await flagTracks(tids, "instrumental", true); break;
-        case "track_clear":
-          await flagTracks(tids, "clear", false); break;
-        case "track_bilingual":
-          await batchFixTracks(["merge_bilingual"]); break;
-        case "track_quickfix":
-          await batchFixTracks([]); break;
-        case "track_verify":
-          await verifyContent([], tids); break;
-      }
-    } catch (err) {
-      toast(tr("操作失败：{error}", { error: err.message }), "err");
-    }
-  });
-}
+  MLD.pages.settings = { saveConfig, openAutoModal };
+})(window.MLD = window.MLD || {});
+/* 关于面板、版本检查与运行时长：从 10-init.js 拆出的独立模块。
+ * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。 */
+(function (MLD) {
+  const { $ } = MLD.dom;
 
-/* ---------------- 事件绑定 ---------------- */
-function bindEvents() {
-  $("#stats").addEventListener("click", e => {
-    const stat = e.target.closest("[data-stat]");
-    if (stat) openStatTracks(stat.getAttribute("data-stat"));
-  });
-  $("#btnSettings").addEventListener("click", () => openDrawer("library"));
-  const themeBtn = $("#btnTheme");
-  if (themeBtn) themeBtn.addEventListener("click", () => openDrawer("appearance"));
-  const langSel = $("#cfgLang");
-  if (langSel) {
-    langSel.value = currentLang();
-    langSel.addEventListener("change", () => {
-      setLang(langSel.value);
-      location.reload();
-    });
-  }
-  const sb = $("#btnSidebar");
-  if (sb) sb.addEventListener("click", () => setSidebar(!document.body.classList.contains("side-open")));
-  const sbc = $("#btnSidebarClose");
-  if (sbc) sbc.addEventListener("click", () => setSidebar(false));
-  const mt = $("#btnMoreTools");
-  if (mt) mt.addEventListener("click", () => setMoreTools(!$("#menuSettings").classList.contains("more-open")));
-  $("#drawerClose").addEventListener("click", closeDrawer);
-  const drawerTabs = $("#drawerTabs");
-  if (drawerTabs) drawerTabs.addEventListener("click", e => {
-    const b = e.target.closest("[data-dtab]");
-    if (!b) return;
-    setDrawerTab(b.getAttribute("data-dtab"));
-  });
-  $("#cfgSave").addEventListener("click", saveConfig);
-  const btnOrgPreview = $("#btnOrgPreview");
-  if (btnOrgPreview) btnOrgPreview.addEventListener("click", previewOrganize);
-  // 两个开关勾掉时灰掉它管着的输入框：免得用户改了规则/映射，却发现没生效。
-  const regionOn = $("#cfgOrgRegionOn");
-  if (regionOn) regionOn.addEventListener("change", () => {
-    $$("#cfgOrgCategories, #cfgOrgRegionDefault").forEach(el => { el.disabled = !regionOn.checked; });
-    $$("#orgCatDirRows input").forEach(el => { el.disabled = !regionOn.checked; });
-  });
-  // 地区类别表：行内编辑与「新增类别」。
-  bindCatDirRows();
-  const btnCatDirAdd = $("#btnCatDirAdd");
-  if (btnCatDirAdd) btnCatDirAdd.addEventListener("click", () => {
-    if (!catDirRows.length) catDirRows = catDirSeedRows();
-    // 末尾已经是一行空的，就别再叠一行空的：否则满屏「新类别」看不出真假。
-    const lastRow = catDirRows[catDirRows.length - 1];
-    const blank = lastRow && !String(lastRow.cat || "").trim()
-      && !String(lastRow.dir || "").trim() && !String(lastRow.codes || "").trim();
-    if (!blank) {
-      catDirRows.push({ cat: "", dir: "", codes: "" });
-      renderCatDirRows();
-    }
-    const last = $$("#orgCatDirRows [data-k=cat]").pop();
-    if (last) { last.focus(); last.scrollIntoView({ block: "nearest" }); }
-  });
-  const splitOn = $("#cfgOrgSplitOn");
-  if (splitOn) splitOn.addEventListener("change", () => {
-    $$("#cfgOrgSplitMode, #cfgOrgSplitMale, #cfgOrgSplitFemale, #cfgOrgSplitGroup")
-      .forEach(el => { el.disabled = !splitOn.checked; });
-  });
-
-  const btnCueScan = $("#btnCueScan");
-  if (btnCueScan) btnCueScan.addEventListener("click", scanCue);
-  const cueBody = $("#cueBody");
-  if (cueBody) {
-    cueBody.addEventListener("click", (ev) => {
-      const tagBtn = ev.target.closest("[data-cuetag]");
-      if (tagBtn) { tagCue(tagBtn); return; }
-      const btn = ev.target.closest("[data-cuesplit]");
-      if (btn) splitCue(btn);
-    });
-  }
-  const btnOrgRun = $("#btnOrgRun");
-  if (btnOrgRun) btnOrgRun.addEventListener("click", runOrganize);
-  const selOrgStyle = $("#cfgOrgStyle");
-  if (selOrgStyle) selOrgStyle.addEventListener("change", applyOrgPreset);
-  const btnOrgDetect = $("#btnOrgDetect");
-  if (btnOrgDetect) btnOrgDetect.addEventListener("click", detectOrgStyle);
-  const btnRegionCheck = $("#btnRegionCheck");
-  if (btnRegionCheck) btnRegionCheck.addEventListener("click", runRegionCheck);
-  // 左侧「待整理」下的两个页面：和歌手/专辑、目录一样是四个互斥的 tab。
-  // 工具页入口：待整理 / CUE 分割 / 最近入库，和歌手-专辑、目录互斥。
-  $$(".side-tab[data-tool]").forEach(b => b.addEventListener("click", () => {
-    const name = b.getAttribute("data-tool");
-    if (S.toolPage === name) return;
-    openToolPage(name);
-  }));
-  // 工具页左侧的文件夹分组：只过滤右侧列表，不重新请求。
-  const toolTree = $("#toolTree");
-  if (toolTree) {
-    toolTree.addEventListener("click", (ev) => {
-      const row = ev.target.closest("[data-intake-id]");
-      if (row) {
-        S.intakeSel = row.getAttribute("data-intake-id");
-        renderIntakeList();
-        renderIntakeDetail();
-        return;
-      }
-      const b = ev.target.closest("[data-folder]");
-      if (!b) return;
-      setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
-      renderToolFolders();
-      if (S.toolPage === "organize" && S.orgPreviewData) renderOrganizePreview(S.orgPreviewData);
-      if (S.toolPage === "cue" && S.cueData) renderCueList(S.cueData);
-    });
-  }
-  const intakeScopeTabs = $("#intakeScopeTabs");
-  if (intakeScopeTabs) {
-    intakeScopeTabs.addEventListener("click", (ev) => {
-      const btn = ev.target.closest("[data-intake-scope]");
-      if (btn) setIntakeScope(btn.getAttribute("data-intake-scope"));
-    });
-  }
-  const btnIntakeReload = $("#btnIntakeReload");
-  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => loadIntakeQueue());
-  // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
-  const btnToolCfg = $("#btnToolCfg");
-  if (btnToolCfg) btnToolCfg.addEventListener("click", () => openDrawer("library"));
-  // 地区缓存列表里的「忘记」：删掉一条，下次识别会重新查。
-  const orgRegionBody = $("#orgRegionBody");
-  if (orgRegionBody) {
-    orgRegionBody.addEventListener("click", (ev) => {
-      const btn = ev.target.closest("[data-regionforget]");
-      if (btn) {
-        forgetRegion(btn.getAttribute("data-regionforget"));
-        return;
-      }
-      // 「归类」：把同行输入框里的类别固定给这位艺人。
-      const setBtn = ev.target.closest("[data-regionset]");
-      if (setBtn) {
-        const key = setBtn.getAttribute("data-regionset");
-        const inp = ev.target.closest("td").querySelector("[data-regioncat]");
-        setRegionCategory(key, inp ? inp.value : "");
-      }
-    });
-  }
-  // 预览表格代理：[data-orgsrc] 按钮 = 手动入库单条
-  const orgPreviewBody = $("#orgPreviewBody");
-  if (orgPreviewBody) {
-    orgPreviewBody.addEventListener("click", (ev) => {
-      const tagBtn = ev.target.closest("[data-orgtag]");
-      if (tagBtn) {
-        openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
-        return;
-      }
-      const albumTagBtn = ev.target.closest("[data-orgalbumtag]");
-      if (albumTagBtn) {
-        openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
-        return;
-      }
-      const albumBtn = ev.target.closest("[data-orgalbum]");
-      if (albumBtn) {
-        organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
-        return;
-      }
-      const btn = ev.target.closest("[data-orgsrc]");
-      if (!btn) return;
-      const row = btn.closest("tr");
-      const input = row ? row.querySelector(".org-dst") : null;
-      const dst = input ? input.value.trim() : "";
-      const res = row ? row.querySelector(".org-res") : null;
-      if (!dst) {
-        if (res) { res.style.color = "#c0392b"; res.textContent = tr("目标路径不能为空"); }
-        return;
-      }
-      const overwrite = btn.getAttribute("data-orgov") === "1";
-      if (overwrite && !window.confirm(tr("库里已有同名文件，入库会把它替换掉（旧文件删除，不能恢复）。确定覆盖？"))) return;
-      organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
-    });
-  }
-  const btnAuditOpen = $("#btnAuditOpen");
-  if (btnAuditOpen) btnAuditOpen.addEventListener("click", openAuditHistory);
-  const btnAutoRun = $("#btnAutoRun");
-  if (btnAutoRun) btnAutoRun.addEventListener("click", triggerAutoScrape);
-  const btnNotifyTestEmail = $("#btnNotifyTestEmail");
-  if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => testNotifyChannel("email"));
-  const btnNotifyTestWecom = $("#btnNotifyTestWecom");
-  if (btnNotifyTestWecom) btnNotifyTestWecom.addEventListener("click", () => testNotifyChannel("wecom"));
-  const btnDirProbe = $("#btnDirProbeRefresh");
-  if (btnDirProbe) btnDirProbe.addEventListener("click", () => refreshDirProbe(btnDirProbe));
-  const btnPwd = $("#btnPwdSave");
-  if (btnPwd) btnPwd.addEventListener("click", async () => {
-    const username = $("#cfgUser").value.trim();
-    const password = $("#cfgPwd").value;
-    const curInput = $("#cfgPwdCur");
-    const current_password = curInput ? curInput.value : "";
-    if (!current_password) return toast(tr("请先填写当前密码"), "err");
-    if (password && password.length < 8) return toast(tr("新密码至少 8 位"), "err");
-    if (!password && !username) return toast(tr("没有要修改的内容"), "err");
-    try {
-      const r = await api("/api/password", {
-        method: "POST", body: JSON.stringify({ username, password, current_password })
-      });
-      $("#cfgPwd").value = "";
-      if (curInput) curInput.value = "";
-      if (password) {
-        toast(tr("账号密码已更新，其它设备的登录已失效，请重新登录"), "ok");
-        setTimeout(() => location.replace((API_BASE || "") + "/"), 800);
-      } else {
-        toast(tr("账号已更新：{name}", { name: r.username || username }), "ok");
-      }
-      refreshData();
-    } catch (e) {
-      toast(tr("保存失败：{error}", { error: e.message }), "err");
-    }
-  });
-  const btnLogout = $("#btnLogout");
-  if (btnLogout) btnLogout.addEventListener("click", async () => {
-    btnLogout.disabled = true;
-    try {
-      await api("/api/logout", { method: "POST", body: "{}" });
-    } catch (e) {
-      // 会话已失效也照样回登录页
-    }
-    location.replace((API_BASE || "") + "/login.html");
-  });
-  ["Netease", "Qq"].forEach(k => {
-    const input = $("#cfgCookie" + k);
-    if (input) {
-      input.addEventListener("input", () => invalidateCookieState(k));
-      input.addEventListener("change", scheduleCookieCheck);
-    }
-  });
-  [["Netease", "netease"], ["Qq", "qq"]].forEach(([k, p]) => {
-    const btn = $("#ckClear" + k);
-    if (btn) btn.addEventListener("click", () => clearCookie(p, k, btn));
-  });
-  $("#btnProbe").addEventListener("click", () => loadSourceHealth(true));
-  $("#btnNetprobe").addEventListener("click", runNetprobe);
-  const btnCache = $("#btnCacheClear");
-  if (btnCache) btnCache.addEventListener("click", clearPlayCache);
-  const btnCoverGc = $("#btnCoverGc");
-  if (btnCoverGc) btnCoverGc.addEventListener("click", clearCoverCache);
-  const btnAliases = $("#btnArtistLookup");
-  if (btnAliases) btnAliases.addEventListener("click", lookupArtistAliases);
-
-  $("#btnScan").addEventListener("click", async () => {
-    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return openDrawer(); }
-    const full = !!($("#scanFull") && $("#scanFull").checked);
-    await startJob(api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
-                   full ? tr("扫描（全量）") : tr("扫描"));
-  });
-
-  $("#btnAuto").addEventListener("click", openAutoModal);
-  $("#btnSelectAll").addEventListener("click", () => {
-    if (S.view === "detail" && S.currentAlbum) {
-      // 专辑详情里「全选当前」= 勾上这张专辑的所有曲目，方便批量标记
-      const al = (S.lib.albums || []).find(a => a.id === S.currentAlbum);
-      (al && al.tracks || []).forEach(t => S.selTracks.add(t.id));
-      renderMain();
-      return;
-    }
-    // 列表/曲目页只选当前这一屏列表，不再悄悄选全库
-    selectCurrentList(true);
-  });
-  $("#btnClearSel").addEventListener("click", () => {
-    S.selAlbums.clear(); S.selArtists.clear(); S.selTracks.clear();
-    renderTree(); renderMain();
-  });
-  bindMenuActions();
-  $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
-  $("#btnCheckUpdate").addEventListener("click", checkUpdateNow);
-  $("#dryRun").addEventListener("change", e => { S.dryRun = e.target.checked; });
-  window.addEventListener("resize", syncJobbarSpace);
-  const zhEl = $("#zhMode"), biEl = $("#biMode");
-  zhEl.value = localStorage.getItem("ld_zh") || "off";
-  S.zhMode = zhEl.value;
-  zhEl.addEventListener("change", e => {
-    S.zhMode = e.target.value;
-    localStorage.setItem("ld_zh", S.zhMode);
-  });
-  biEl.value = localStorage.getItem("ld_bi") || "inter";
-  S.bi = biEl.value;
-  biEl.addEventListener("change", e => {
-    S.bi = e.target.value;
-    localStorage.setItem("ld_bi", S.bi);
-  });
-
-  $$("#sideTabs .side-tab[data-stab]").forEach(b => b.addEventListener("click", () => {
-    if (S.toolPage) closeToolPage();
-    const tab = b.getAttribute("data-stab");
-    if (tab === S.sideTab) return;
-    // 两种模式各自保存/还原状态，互不干扰；不再共用一套字段、不再硬重置。
-    saveMode(S.sideTab);
-    restoreMode(tab);
-    $$("#sideTabs .side-tab[data-stab]").forEach(x => x.classList.toggle("active", x === b));
-    const input = $("#treeSearch");
-    if (input) {
-      input.value = S.treeSearch;
-      input.placeholder = tab === "dir" ? tr("搜索目录 / 歌曲") : tr("搜索歌手 / 专辑 / 歌曲");
-    }
-    renderTree();
-    renderMain();
-  }));
-  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; renderTree(); });
-  bindGridSearch();
-  $("#jobDetail").addEventListener("click", () => openJobDetail());
-  $("#jobModalClose").addEventListener("click", closeJobDetail);
-  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); syncJobbarSpace(); });
-  $("#jobCancel").addEventListener("click", cancelJob);
-  $("#modalClose").addEventListener("click", hideModal);
-  $("#noticeClose").addEventListener("click", closeNotice);
-  $("#noticeClose2").addEventListener("click", closeNotice);
-  // Esc 也能关弹窗（鼠标误点不用管，键盘更稳）
-  document.addEventListener("keydown", e => {
-    if (e.key !== "Escape") return;
-    if (!$("#noticeModal").classList.contains("hidden")) return closeNotice();
-    if (!$("#jobModal").classList.contains("hidden")) return closeJobDetail();
-    if (!$("#modal").classList.contains("hidden")) return hideModal();
-    if (!$("#drawer").classList.contains("hidden")) return closeDrawer();
-  });
-  $("#noticeCopy").addEventListener("click", async () => {
-    const text = NOTICE.msg || "";
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(tr("已复制到剪贴板"));
-    } catch (e) {
-      const ta = document.createElement("textarea");
-      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); toast(tr("已复制到剪贴板")); }
-      catch (_) { toast(tr("复制失败，请手动选中文本"), "err"); }
-      ta.remove();
-    }
-  });
-}
-
-/* ---------------- 启动 ---------------- */
 async function loadVersion() {
   try {
     const r = await fetch(apiUrl("/api/health"), { cache: "no-store" });
@@ -7941,6 +7574,477 @@ async function checkUpdateNow() {
   }
 }
 
+  MLD.about = { loadVersion, checkUpdateNow };
+})(window.MLD = window.MLD || {});
+/* 顶部“更多工具”菜单动作：从 10-init.js 拆出的导航模块。
+ * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。 */
+(function (MLD) {
+  const { $ } = MLD.dom;
+
+/* ---------------- 菜单动作 ---------------- */
+function bindMenuActions() {
+  const box = $("#toolActions");
+  if (!box) return;
+  box.addEventListener("click", async e => {
+    const b = e.target.closest("[data-mact]");
+    if (!b || b.disabled) return;
+    const act = b.getAttribute("data-mact");
+    const aids = albumScopeIds();
+    const tids = selectedTrackIds();
+    try {
+      switch (act) {
+        case "sel_all": selectCurrentList(true); break;
+        case "sel_none": selectCurrentList(false); break;
+        case "dir_edittags":
+          if (!S.dirFilter) return toast(tr("请先在左侧选一个目录"), "err");
+          if (!selectedTracksInDir(S.dirFilter).length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
+          openDirTagsEditor(S.dirFilter); break;
+        case "album_verify":
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
+          await verifyContent(aids); break;
+        case "album_plan":
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
+          await autoProcessAlbums(aids, tr("整理所选（{n} 张）", { n: aids.length })); break;
+        case "album_auto":
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
+          await autoProcessAlbums(aids); break;
+        case "album_match":
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
+          matchAlbums(aids); break;
+        case "album_autoresolve": {
+          const list = aids.length ? aids : viewAlbums().map(a => a.id);
+          if (!list.length) return toast(tr("当前没有可自动匹配的专辑"), "err");
+          await resolveAlbums(list, true);
+          break;
+        }
+        case "album_download":
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
+          await downloadAlbums(aids); break;
+        case "album_resolve":
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
+          resolveAlbums(aids, true); break;
+        case "album_tag":
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
+          await scrapeAlbumTags(aids); break;
+        case "album_redownload":
+          if (!aids.length) return toast(tr("先勾选专辑"), "err");
+          await downloadAlbums(aids, true); break;
+        case "album_mark":
+          await markAlbums(aids, "perfect", true); break;
+        case "album_fix":
+          await batchFixAlbums(aids); break;
+        case "track_download":
+          await downloadTracks(tids); break;
+        case "track_tag":
+          if (!tids.length) return toast(tr("先勾选曲目"), "err");
+          await scrapeTrackTags(tids); break;
+        case "track_quick_severe":
+          await batchFixSelected("high"); break;
+        case "track_quick_warn":
+          await batchFixSelected("warn"); break;
+        case "track_mark":
+        case "track_perfect":
+          if (!tids.length) return toast(tr("先勾选曲目"), "err");
+          confirmDo(tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => flagTracks(tids, "perfect", true));
+          break;
+        case "track_inst":
+          await flagTracks(tids, "instrumental", true); break;
+        case "track_clear":
+          await flagTracks(tids, "clear", false); break;
+        case "track_bilingual":
+          await batchFixTracks(["merge_bilingual"]); break;
+        case "track_quickfix":
+          await batchFixTracks([]); break;
+        case "track_verify":
+          await verifyContent([], tids); break;
+      }
+    } catch (err) {
+      toast(tr("操作失败：{error}", { error: err.message }), "err");
+    }
+  });
+}
+
+
+  MLD.nav = { bindMenuActions };
+})(window.MLD = window.MLD || {});
+/* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
+(function (MLD) {
+  const { $, $$ } = MLD.dom;
+
+function bindMainEvents() {
+
+  $("#stats").addEventListener("click", e => {
+    const stat = e.target.closest("[data-stat]");
+    if (stat) openStatTracks(stat.getAttribute("data-stat"));
+  });
+  $("#btnSettings").addEventListener("click", () => openDrawer("library"));
+  const themeBtn = $("#btnTheme");
+  if (themeBtn) themeBtn.addEventListener("click", () => openDrawer("appearance"));
+  const langSel = $("#cfgLang");
+  if (langSel) {
+    langSel.value = currentLang();
+    langSel.addEventListener("change", () => {
+      setLang(langSel.value);
+      location.reload();
+    });
+  }
+  const sb = $("#btnSidebar");
+  if (sb) sb.addEventListener("click", () => setSidebar(!document.body.classList.contains("side-open")));
+  const sbc = $("#btnSidebarClose");
+  if (sbc) sbc.addEventListener("click", () => setSidebar(false));
+  const mt = $("#btnMoreTools");
+  if (mt) mt.addEventListener("click", () => setMoreTools(!$("#menuSettings").classList.contains("more-open")));
+  $("#drawerClose").addEventListener("click", closeDrawer);
+  const drawerTabs = $("#drawerTabs");
+  if (drawerTabs) drawerTabs.addEventListener("click", e => {
+    const b = e.target.closest("[data-dtab]");
+    if (!b) return;
+    setDrawerTab(b.getAttribute("data-dtab"));
+  });
+  $("#cfgSave").addEventListener("click", MLD.pages.settings.saveConfig);
+  const btnOrgPreview = $("#btnOrgPreview");
+  if (btnOrgPreview) btnOrgPreview.addEventListener("click", previewOrganize);
+  // 两个开关勾掉时灰掉它管着的输入框：免得用户改了规则/映射，却发现没生效。
+  const regionOn = $("#cfgOrgRegionOn");
+  if (regionOn) regionOn.addEventListener("change", () => {
+    $$("#cfgOrgCategories, #cfgOrgRegionDefault").forEach(el => { el.disabled = !regionOn.checked; });
+    $$("#orgCatDirRows input").forEach(el => { el.disabled = !regionOn.checked; });
+  });
+  // 地区类别表：行内编辑与「新增类别」。
+  bindCatDirRows();
+  const btnCatDirAdd = $("#btnCatDirAdd");
+  if (btnCatDirAdd) btnCatDirAdd.addEventListener("click", () => {
+    if (!catDirRows.length) catDirRows = catDirSeedRows();
+    // 末尾已经是一行空的，就别再叠一行空的：否则满屏「新类别」看不出真假。
+    const lastRow = catDirRows[catDirRows.length - 1];
+    const blank = lastRow && !String(lastRow.cat || "").trim()
+      && !String(lastRow.dir || "").trim() && !String(lastRow.codes || "").trim();
+    if (!blank) {
+      catDirRows.push({ cat: "", dir: "", codes: "" });
+      renderCatDirRows();
+    }
+    const last = $$("#orgCatDirRows [data-k=cat]").pop();
+    if (last) { last.focus(); last.scrollIntoView({ block: "nearest" }); }
+  });
+  const splitOn = $("#cfgOrgSplitOn");
+  if (splitOn) splitOn.addEventListener("change", () => {
+    $$("#cfgOrgSplitMode, #cfgOrgSplitMale, #cfgOrgSplitFemale, #cfgOrgSplitGroup")
+      .forEach(el => { el.disabled = !splitOn.checked; });
+  });
+
+  const btnCueScan = $("#btnCueScan");
+  if (btnCueScan) btnCueScan.addEventListener("click", scanCue);
+  const cueBody = $("#cueBody");
+  if (cueBody) {
+    cueBody.addEventListener("click", (ev) => {
+      const tagBtn = ev.target.closest("[data-cuetag]");
+      if (tagBtn) { tagCue(tagBtn); return; }
+      const btn = ev.target.closest("[data-cuesplit]");
+      if (btn) splitCue(btn);
+    });
+  }
+  const btnOrgRun = $("#btnOrgRun");
+  if (btnOrgRun) btnOrgRun.addEventListener("click", runOrganize);
+  const selOrgStyle = $("#cfgOrgStyle");
+  if (selOrgStyle) selOrgStyle.addEventListener("change", applyOrgPreset);
+  const btnOrgDetect = $("#btnOrgDetect");
+  if (btnOrgDetect) btnOrgDetect.addEventListener("click", detectOrgStyle);
+  const btnRegionCheck = $("#btnRegionCheck");
+  if (btnRegionCheck) btnRegionCheck.addEventListener("click", runRegionCheck);
+  // 左侧「待整理」下的两个页面：和歌手/专辑、目录一样是四个互斥的 tab。
+  // 工具页入口：待整理 / CUE 分割 / 最近入库，和歌手-专辑、目录互斥。
+  $$(".side-tab[data-tool]").forEach(b => b.addEventListener("click", () => {
+    const name = b.getAttribute("data-tool");
+    if (S.toolPage === name) return;
+    openToolPage(name);
+  }));
+  // 工具页左侧的文件夹分组：只过滤右侧列表，不重新请求。
+  const toolTree = $("#toolTree");
+  if (toolTree) {
+    toolTree.addEventListener("click", (ev) => {
+      const row = ev.target.closest("[data-intake-id]");
+      if (row) {
+        S.intakeSel = row.getAttribute("data-intake-id");
+        renderIntakeList();
+        renderIntakeDetail();
+        return;
+      }
+      const b = ev.target.closest("[data-folder]");
+      if (!b) return;
+      setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
+      renderToolFolders();
+      if (S.toolPage === "organize" && S.orgPreviewData) renderOrganizePreview(S.orgPreviewData);
+      if (S.toolPage === "cue" && S.cueData) renderCueList(S.cueData);
+    });
+  }
+  const intakeScopeTabs = $("#intakeScopeTabs");
+  if (intakeScopeTabs) {
+    intakeScopeTabs.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-intake-scope]");
+      if (btn) setIntakeScope(btn.getAttribute("data-intake-scope"));
+    });
+  }
+  const btnIntakeReload = $("#btnIntakeReload");
+  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => loadIntakeQueue());
+  // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
+  const btnToolCfg = $("#btnToolCfg");
+  if (btnToolCfg) btnToolCfg.addEventListener("click", () => openDrawer("library"));
+  // 地区缓存列表里的「忘记」：删掉一条，下次识别会重新查。
+  const orgRegionBody = $("#orgRegionBody");
+  if (orgRegionBody) {
+    orgRegionBody.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-regionforget]");
+      if (btn) {
+        forgetRegion(btn.getAttribute("data-regionforget"));
+        return;
+      }
+      // 「归类」：把同行输入框里的类别固定给这位艺人。
+      const setBtn = ev.target.closest("[data-regionset]");
+      if (setBtn) {
+        const key = setBtn.getAttribute("data-regionset");
+        const inp = ev.target.closest("td").querySelector("[data-regioncat]");
+        setRegionCategory(key, inp ? inp.value : "");
+      }
+    });
+  }
+
+}
+
+  MLD.events = MLD.events || {};
+  MLD.events.main = bindMainEvents;
+})(window.MLD = window.MLD || {});
+/* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
+(function (MLD) {
+  const { $, $$ } = MLD.dom;
+
+function bindSettingsEvents() {
+
+  // 预览表格代理：[data-orgsrc] 按钮 = 手动入库单条
+  const orgPreviewBody = $("#orgPreviewBody");
+  if (orgPreviewBody) {
+    orgPreviewBody.addEventListener("click", (ev) => {
+      const tagBtn = ev.target.closest("[data-orgtag]");
+      if (tagBtn) {
+        openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
+        return;
+      }
+      const albumTagBtn = ev.target.closest("[data-orgalbumtag]");
+      if (albumTagBtn) {
+        openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
+        return;
+      }
+      const albumBtn = ev.target.closest("[data-orgalbum]");
+      if (albumBtn) {
+        organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
+        return;
+      }
+      const btn = ev.target.closest("[data-orgsrc]");
+      if (!btn) return;
+      const row = btn.closest("tr");
+      const input = row ? row.querySelector(".org-dst") : null;
+      const dst = input ? input.value.trim() : "";
+      const res = row ? row.querySelector(".org-res") : null;
+      if (!dst) {
+        if (res) { res.style.color = "#c0392b"; res.textContent = tr("目标路径不能为空"); }
+        return;
+      }
+      const overwrite = btn.getAttribute("data-orgov") === "1";
+      if (overwrite && !window.confirm(tr("库里已有同名文件，入库会把它替换掉（旧文件删除，不能恢复）。确定覆盖？"))) return;
+      organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
+    });
+  }
+  const btnAuditOpen = $("#btnAuditOpen");
+  if (btnAuditOpen) btnAuditOpen.addEventListener("click", openAuditHistory);
+  const btnAutoRun = $("#btnAutoRun");
+  if (btnAutoRun) btnAutoRun.addEventListener("click", triggerAutoScrape);
+  const btnNotifyTestEmail = $("#btnNotifyTestEmail");
+  if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => testNotifyChannel("email"));
+  const btnNotifyTestWecom = $("#btnNotifyTestWecom");
+  if (btnNotifyTestWecom) btnNotifyTestWecom.addEventListener("click", () => testNotifyChannel("wecom"));
+  const btnDirProbe = $("#btnDirProbeRefresh");
+  if (btnDirProbe) btnDirProbe.addEventListener("click", () => refreshDirProbe(btnDirProbe));
+  const btnPwd = $("#btnPwdSave");
+  if (btnPwd) btnPwd.addEventListener("click", async () => {
+    const username = $("#cfgUser").value.trim();
+    const password = $("#cfgPwd").value;
+    const curInput = $("#cfgPwdCur");
+    const current_password = curInput ? curInput.value : "";
+    if (!current_password) return toast(tr("请先填写当前密码"), "err");
+    if (password && password.length < 8) return toast(tr("新密码至少 8 位"), "err");
+    if (!password && !username) return toast(tr("没有要修改的内容"), "err");
+    try {
+      const r = await api("/api/password", {
+        method: "POST", body: JSON.stringify({ username, password, current_password })
+      });
+      $("#cfgPwd").value = "";
+      if (curInput) curInput.value = "";
+      if (password) {
+        toast(tr("账号密码已更新，其它设备的登录已失效，请重新登录"), "ok");
+        setTimeout(() => location.replace((API_BASE || "") + "/"), 800);
+      } else {
+        toast(tr("账号已更新：{name}", { name: r.username || username }), "ok");
+      }
+      refreshData();
+    } catch (e) {
+      toast(tr("保存失败：{error}", { error: e.message }), "err");
+    }
+  });
+  const btnLogout = $("#btnLogout");
+  if (btnLogout) btnLogout.addEventListener("click", async () => {
+    btnLogout.disabled = true;
+    try {
+      await api("/api/logout", { method: "POST", body: "{}" });
+    } catch (e) {
+      // 会话已失效也照样回登录页
+    }
+    location.replace((API_BASE || "") + "/login.html");
+  });
+  ["Netease", "Qq"].forEach(k => {
+    const input = $("#cfgCookie" + k);
+    if (input) {
+      input.addEventListener("input", () => invalidateCookieState(k));
+      input.addEventListener("change", scheduleCookieCheck);
+    }
+  });
+  [["Netease", "netease"], ["Qq", "qq"]].forEach(([k, p]) => {
+    const btn = $("#ckClear" + k);
+    if (btn) btn.addEventListener("click", () => clearCookie(p, k, btn));
+  });
+  $("#btnProbe").addEventListener("click", () => loadSourceHealth(true));
+  $("#btnNetprobe").addEventListener("click", runNetprobe);
+  const btnCache = $("#btnCacheClear");
+  if (btnCache) btnCache.addEventListener("click", clearPlayCache);
+  const btnCoverGc = $("#btnCoverGc");
+  if (btnCoverGc) btnCoverGc.addEventListener("click", clearCoverCache);
+  const btnAliases = $("#btnArtistLookup");
+  if (btnAliases) btnAliases.addEventListener("click", lookupArtistAliases);
+
+
+}
+
+  MLD.events = MLD.events || {};
+  MLD.events.settings = bindSettingsEvents;
+})(window.MLD = window.MLD || {});
+/* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
+(function (MLD) {
+  const { $, $$ } = MLD.dom;
+
+function bindJobsEvents() {
+
+  $("#btnScan").addEventListener("click", async () => {
+    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return openDrawer(); }
+    const full = !!($("#scanFull") && $("#scanFull").checked);
+    await startJob(api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
+                   full ? tr("扫描（全量）") : tr("扫描"));
+  });
+
+  $("#btnAuto").addEventListener("click", MLD.pages.settings.openAutoModal);
+  $("#btnSelectAll").addEventListener("click", () => {
+    if (S.view === "detail" && S.currentAlbum) {
+      // 专辑详情里「全选当前」= 勾上这张专辑的所有曲目，方便批量标记
+      const al = (S.lib.albums || []).find(a => a.id === S.currentAlbum);
+      (al && al.tracks || []).forEach(t => S.selTracks.add(t.id));
+      renderMain();
+      return;
+    }
+    // 列表/曲目页只选当前这一屏列表，不再悄悄选全库
+    selectCurrentList(true);
+  });
+  $("#btnClearSel").addEventListener("click", () => {
+    S.selAlbums.clear(); S.selArtists.clear(); S.selTracks.clear();
+    renderTree(); renderMain();
+  });
+  MLD.nav.bindMenuActions();
+  $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
+  $("#btnCheckUpdate").addEventListener("click", MLD.about.checkUpdateNow);
+  $("#dryRun").addEventListener("change", e => { S.dryRun = e.target.checked; });
+  window.addEventListener("resize", syncJobbarSpace);
+  const zhEl = $("#zhMode"), biEl = $("#biMode");
+  zhEl.value = localStorage.getItem("ld_zh") || "off";
+  S.zhMode = zhEl.value;
+  zhEl.addEventListener("change", e => {
+    S.zhMode = e.target.value;
+    localStorage.setItem("ld_zh", S.zhMode);
+  });
+  biEl.value = localStorage.getItem("ld_bi") || "inter";
+  S.bi = biEl.value;
+  biEl.addEventListener("change", e => {
+    S.bi = e.target.value;
+    localStorage.setItem("ld_bi", S.bi);
+  });
+
+  $$("#sideTabs .side-tab[data-stab]").forEach(b => b.addEventListener("click", () => {
+    if (S.toolPage) closeToolPage();
+    const tab = b.getAttribute("data-stab");
+    if (tab === S.sideTab) return;
+    // 两种模式各自保存/还原状态，互不干扰；不再共用一套字段、不再硬重置。
+    saveMode(S.sideTab);
+    restoreMode(tab);
+    $$("#sideTabs .side-tab[data-stab]").forEach(x => x.classList.toggle("active", x === b));
+    const input = $("#treeSearch");
+    if (input) {
+      input.value = S.treeSearch;
+      input.placeholder = tab === "dir" ? tr("搜索目录 / 歌曲") : tr("搜索歌手 / 专辑 / 歌曲");
+    }
+    renderTree();
+    renderMain();
+  }));
+  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; renderTree(); });
+  bindGridSearch();
+  $("#jobDetail").addEventListener("click", () => openJobDetail());
+  $("#jobModalClose").addEventListener("click", closeJobDetail);
+  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); syncJobbarSpace(); });
+  $("#jobCancel").addEventListener("click", cancelJob);
+  $("#modalClose").addEventListener("click", hideModal);
+  $("#noticeClose").addEventListener("click", closeNotice);
+  $("#noticeClose2").addEventListener("click", closeNotice);
+  // Esc 也能关弹窗（鼠标误点不用管，键盘更稳）
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (!$("#noticeModal").classList.contains("hidden")) return closeNotice();
+    if (!$("#jobModal").classList.contains("hidden")) return closeJobDetail();
+    if (!$("#modal").classList.contains("hidden")) return hideModal();
+    if (!$("#drawer").classList.contains("hidden")) return closeDrawer();
+  });
+  $("#noticeCopy").addEventListener("click", async () => {
+    const text = NOTICE.msg || "";
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(tr("已复制到剪贴板"));
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast(tr("已复制到剪贴板")); }
+      catch (_) { toast(tr("复制失败，请手动选中文本"), "err"); }
+      ta.remove();
+    }
+  });
+
+}
+
+  MLD.events = MLD.events || {};
+  MLD.events.jobs = bindJobsEvents;
+})(window.MLD = window.MLD || {});
+/* 事件绑定编排：按原顺序调用三个域模块，不在这里写具体事件。
+ * 通过 MLD.init.register 注册，99-boot.js 统一执行。 */
+(function (MLD) {
+  function bindEvents() {
+    MLD.events.main();
+    MLD.events.settings();
+    MLD.events.jobs();
+  }
+
+  MLD.init.register(bindEvents);
+})(window.MLD = window.MLD || {});
+/* 启动编排：只做 health 检查、初始化钩子、首屏数据加载。
+ * 具体页面逻辑在 09x/10x 模块里，本文件不绑定业务事件。 */
+(function (MLD) {
+  const { $ } = MLD.dom;
+
 (async function boot() {
   markEmbedded();
   applyI18nDOM(document);
@@ -7966,7 +8070,7 @@ async function checkUpdateNow() {
     }
   } catch (e) { /* 探不到就继续正常启动 */ }
   initTheme();
-  bindEvents();
+  await MLD.init.run();
   const restoreCfgBtn = $("#btnRestoreConfig");
   if (restoreCfgBtn) {
     restoreCfgBtn.addEventListener("click", async () => {
@@ -8000,7 +8104,7 @@ async function checkUpdateNow() {
       checkLibraryAutoRefresh().catch(() => {}); // 补一次曲库变化检测
     }
   });
-  loadVersion();
+  MLD.about.loadVersion();
   // 放在 try 之外：即使曲库接口暂时失败，按钮锁也要跟着后端槽位走。
   ensureScanBusyPoll(); // 跨客户端占用：别的设备在扫描时锁住「扫描音乐库」
   try {
@@ -8019,3 +8123,5 @@ async function checkUpdateNow() {
     toast(tr("初始化失败：{error}", { error: e.message }), "err");
   }
 })();
+
+})(window.MLD = window.MLD || {});

@@ -27,6 +27,10 @@
     "count": 0,
     "items": []
   },
+  "06b-download-fix.js": {
+    "count": 0,
+    "items": []
+  },
   "07-modal.js": {
     "count": 0,
     "items": []
@@ -51,6 +55,10 @@
       "组合"
     ]
   },
+  "09a2-services.js": {
+    "count": 0,
+    "items": []
+  },
   "09b-organize.js": {
     "count": 0,
     "items": []
@@ -63,7 +71,35 @@
     "count": 0,
     "items": []
   },
-  "10-init.js": {
+  "09e-settings-save.js": {
+    "count": 0,
+    "items": []
+  },
+  "09f-about.js": {
+    "count": 0,
+    "items": []
+  },
+  "10a-bind-menu.js": {
+    "count": 0,
+    "items": []
+  },
+  "10b1-events-main.js": {
+    "count": 0,
+    "items": []
+  },
+  "10b2-events-settings.js": {
+    "count": 0,
+    "items": []
+  },
+  "10b3-events-jobs.js": {
+    "count": 0,
+    "items": []
+  },
+  "10b4-bind-events.js": {
+    "count": 0,
+    "items": []
+  },
+  "99-boot.js": {
     "count": 0,
     "items": []
   },

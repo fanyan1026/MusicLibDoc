@@ -199,3 +199,14 @@ function toast(msg, kind) {
   item.addEventListener("mouseenter", () => clearTimeout(timer));
   item.addEventListener("mouseleave", () => { timer = setTimeout(dismiss, 2000); });
 }
+
+/* 模块入口：DOM 查询、网络请求、提示条。
+ * 旧代码仍可直接用 $ / $$ / api / toast；新模块优先走 MLD.dom / MLD.net / MLD.ui。
+ */
+window.MLD = window.MLD || {};
+MLD.dom = { $, $$ };
+MLD.net = { API_BASE, apiUrl, api };
+MLD.ui = MLD.ui || {};
+MLD.ui.toast = toast;
+MLD.ui.openNotice = openNotice;
+MLD.ui.closeNotice = closeNotice;

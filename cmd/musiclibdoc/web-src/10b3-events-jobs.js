@@ -1,0 +1,102 @@
+/* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
+(function (MLD) {
+  const { $, $$ } = MLD.dom;
+
+function bindJobsEvents() {
+
+  $("#btnScan").addEventListener("click", async () => {
+    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return openDrawer(); }
+    const full = !!($("#scanFull") && $("#scanFull").checked);
+    await startJob(api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
+                   full ? tr("扫描（全量）") : tr("扫描"));
+  });
+
+  $("#btnAuto").addEventListener("click", MLD.pages.settings.openAutoModal);
+  $("#btnSelectAll").addEventListener("click", () => {
+    if (S.view === "detail" && S.currentAlbum) {
+      // 专辑详情里「全选当前」= 勾上这张专辑的所有曲目，方便批量标记
+      const al = (S.lib.albums || []).find(a => a.id === S.currentAlbum);
+      (al && al.tracks || []).forEach(t => S.selTracks.add(t.id));
+      renderMain();
+      return;
+    }
+    // 列表/曲目页只选当前这一屏列表，不再悄悄选全库
+    selectCurrentList(true);
+  });
+  $("#btnClearSel").addEventListener("click", () => {
+    S.selAlbums.clear(); S.selArtists.clear(); S.selTracks.clear();
+    renderTree(); renderMain();
+  });
+  MLD.nav.bindMenuActions();
+  $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
+  $("#btnCheckUpdate").addEventListener("click", MLD.about.checkUpdateNow);
+  $("#dryRun").addEventListener("change", e => { S.dryRun = e.target.checked; });
+  window.addEventListener("resize", syncJobbarSpace);
+  const zhEl = $("#zhMode"), biEl = $("#biMode");
+  zhEl.value = localStorage.getItem("ld_zh") || "off";
+  S.zhMode = zhEl.value;
+  zhEl.addEventListener("change", e => {
+    S.zhMode = e.target.value;
+    localStorage.setItem("ld_zh", S.zhMode);
+  });
+  biEl.value = localStorage.getItem("ld_bi") || "inter";
+  S.bi = biEl.value;
+  biEl.addEventListener("change", e => {
+    S.bi = e.target.value;
+    localStorage.setItem("ld_bi", S.bi);
+  });
+
+  $$("#sideTabs .side-tab[data-stab]").forEach(b => b.addEventListener("click", () => {
+    if (S.toolPage) closeToolPage();
+    const tab = b.getAttribute("data-stab");
+    if (tab === S.sideTab) return;
+    // 两种模式各自保存/还原状态，互不干扰；不再共用一套字段、不再硬重置。
+    saveMode(S.sideTab);
+    restoreMode(tab);
+    $$("#sideTabs .side-tab[data-stab]").forEach(x => x.classList.toggle("active", x === b));
+    const input = $("#treeSearch");
+    if (input) {
+      input.value = S.treeSearch;
+      input.placeholder = tab === "dir" ? tr("搜索目录 / 歌曲") : tr("搜索歌手 / 专辑 / 歌曲");
+    }
+    renderTree();
+    renderMain();
+  }));
+  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; renderTree(); });
+  bindGridSearch();
+  $("#jobDetail").addEventListener("click", () => openJobDetail());
+  $("#jobModalClose").addEventListener("click", closeJobDetail);
+  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); syncJobbarSpace(); });
+  $("#jobCancel").addEventListener("click", cancelJob);
+  $("#modalClose").addEventListener("click", hideModal);
+  $("#noticeClose").addEventListener("click", closeNotice);
+  $("#noticeClose2").addEventListener("click", closeNotice);
+  // Esc 也能关弹窗（鼠标误点不用管，键盘更稳）
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (!$("#noticeModal").classList.contains("hidden")) return closeNotice();
+    if (!$("#jobModal").classList.contains("hidden")) return closeJobDetail();
+    if (!$("#modal").classList.contains("hidden")) return hideModal();
+    if (!$("#drawer").classList.contains("hidden")) return closeDrawer();
+  });
+  $("#noticeCopy").addEventListener("click", async () => {
+    const text = NOTICE.msg || "";
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(tr("已复制到剪贴板"));
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast(tr("已复制到剪贴板")); }
+      catch (_) { toast(tr("复制失败，请手动选中文本"), "err"); }
+      ta.remove();
+    }
+  });
+
+}
+
+  MLD.events = MLD.events || {};
+  MLD.events.jobs = bindJobsEvents;
+})(window.MLD = window.MLD || {});

@@ -3,6 +3,7 @@ import globals from "globals";
 
 const generatedWeb = "cmd/musiclibdoc/web";
 const crossScriptGlobals = {
+  MLD: "readonly",
   apiErrTexts: "readonly",
   applyI18nDOM: "readonly",
   currentLang: "readonly",
