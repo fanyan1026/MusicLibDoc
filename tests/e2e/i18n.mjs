@@ -229,6 +229,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.tools?.closeDrawer === "function",
     toolsCategory: typeof window.MLD?.tools?.catDirRowsFromConfig === "function"
       && typeof window.MLD?.tools?.orgCategoryTablePayload === "function"
+      && typeof window.MLD?.tools?.orgRegionsPayload === "function"
+      && typeof window.MLD?.tools?.fillOrgForm === "function"
+      && typeof window.MLD?.tools?.escapeAttr === "function"
       && typeof window.MLD?.tools?.renderCatDirRows === "function",
     toolsPages: typeof window.MLD?.tools?.openToolPage === "function"
       && typeof window.MLD?.tools?.initOrganizeTool === "function"

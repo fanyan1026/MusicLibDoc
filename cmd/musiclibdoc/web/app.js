@@ -5150,13 +5150,10 @@ Object.assign(MLD.settings, {
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $$, $ } = MLD.dom;
-/* ---------------- 地区类别表 ----------------
- * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
- * 而 CN / TW 的歌手算华语。所以把 categories（类别）/ dirs（类别→文件夹名）/
- * map（国家码→类别）三份配置合成一张表，一行就是「类别 | 库里文件夹叫 | 国家码」。
- */
 
-// 内置四类与它们默认认的国家码：欧美 / 其它 不填也能用，用户要改就覆盖。
+/* 内置四类与它们默认认的国家码：欧美 / 其它 不填也能用，用户要改就覆盖。
+   这些类别名是数据默认值（会直接显示在表头/底稿里），不是待翻译文案，
+   所以留在本段，不搬进 09a0 的新文件。 */
 const BUILTIN_CAT_CODES = {
   "华语": ["CN", "HK", "TW", "MO"],
   // SG / MY / ID / TH / PH / VN 等不是按国家定类，而是看歌手是不是中文名，
@@ -5174,107 +5171,8 @@ const BUILTIN_CATS = ["华语", "日韩", "欧美", "其它"];
 // 所以从「华语」那一列里剔掉，免得把当地的英文歌手也塞成华语。
 const MULTI_LANG_CODES = ["SG", "MY", "ID", "TH", "PH", "VN", "MM", "KH", "LA", "BN"];
 
-// 没有任何配置时的四行底稿，让打开设置就能照着填。
-function catDirSeedRows() {
-  return BUILTIN_CATS.map(cat => ({
-    cat: cat,
-    dir: "",
-    codes: (BUILTIN_CAT_CODES[cat] || []).join(","),
-  }));
-}
-
-function catDirRowsFromConfig(og) {
-  const rg = (og && og.regions) || {};
-  const dirs = rg.dirs || {};
-  const map = rg.map || {};
-  // 只有用户还没明确保存过这张表时才展示内置码。保存过一次后，表格就是唯一依据：
-  // 清空某行的国家码不能被内置码重新填回来，否则用户永远删不掉。
-  const mapExplicit = rg.map_explicit === true;
-  const order = [];
-  const seen = {};
-  const push = (c) => {
-    c = String(c || "").trim();
-    if (!c || seen[c]) return;
-    seen[c] = true;
-    order.push(c);
-  };
-  (og.categories || []).forEach(x => push(x && x.dir));
-  Object.keys(dirs).sort().forEach(push);
-  Object.keys(map).forEach(k => push(map[k]));
-  // 内置四类始终在表里：用户不用自己加「欧美」「其它」。
-  BUILTIN_CATS.forEach(push);
-  const codesOf = {};
-  Object.keys(map).forEach(k => {
-    const c = String(map[k] || "").trim();
-    if (!c) return;
-    (codesOf[c] = codesOf[c] || []).push(k.toUpperCase());
-  });
-  return order.map(cat => {
-    const own = (codesOf[cat] || []).sort();
-    const builtin = mapExplicit ? [] : (BUILTIN_CAT_CODES[cat] || []);
-    // 没保存过这张表时，内置码和已存的码合并展示；保存过以后只认已存的码，
-    // 这样清空「欧美」的国家码、或删掉自建类别后，刷新不会又长回来。
-    let codes = own.length ? Array.from(new Set(own.concat(builtin))).sort() : builtin;
-    if (cat === "华语") codes = codes.filter(c => !MULTI_LANG_CODES.includes(c));
-    return {
-      cat: cat,
-      dir: String(dirs[cat] || ""),
-      codes: codes.join(","),
-    };
-  });
-}
-
-/* 表 → 配置：类别名同时补进分类规则（没有关键词也留着，好让扫描去认库里已有的目录）。 */
-function orgCategoryTablePayload() {
-  const dirs = {};
-  const map = {};
-  const cats = [];
-  MLD.shared.catDirRows.forEach((r) => {
-    const cat = String(r.cat || "").trim();
-    if (!cat) return;
-    if (!cats.includes(cat)) cats.push(cat);
-    const dir = String(r.dir || "").trim();
-    if (dir) dirs[cat] = dir;
-    String(r.codes || "").split(/[,，、\s]+/).forEach((c) => {
-      c = c.trim().toUpperCase();
-      if (c) map[c] = cat;
-    });
-  });
-  const rules = MLD.regions.parseCategoryLines($("#cfgOrgCategories") ? $("#cfgOrgCategories").value : "");
-  // 表格是类别清单的唯一依据：删掉一行后，分类规则里同名的旧行也要一起丢弃，
-  // 否则下次 catDirRowsFromConfig 会从 categories 把这一行重新画回来。
-  const tableRules = rules.filter(x => cats.includes(x.dir));
-  cats.forEach((cat) => {
-    if (!tableRules.some(x => x.dir === cat)) tableRules.push({ dir: cat });
-  });
-  return { categories: tableRules, dirs: dirs, map: map };
-}
-
-/* 整理表单里「分类层」这一段：预览、执行、保存共用，避免预览用一套、入库用另一套。 */
-function orgRegionsPayload() {
-  const t = orgCategoryTablePayload();
-  return {
-    enabled: $("#cfgOrgRegionOn") ? $("#cfgOrgRegionOn").checked : true,
-    map: t.map,
-    // 这次提交的 map/dirs 是整张表的真实状态：保存后前端不再补内置码。
-    map_explicit: true,
-    default: $("#cfgOrgRegionDefault") ? $("#cfgOrgRegionDefault").value.trim() : "",
-    dirs: t.dirs,
-    split: {
-      mode: ($("#cfgOrgSplitOn") && !$("#cfgOrgSplitOn").checked)
-        ? "off"
-        : ($("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto"),
-      male: $("#cfgOrgSplitMale") ? $("#cfgOrgSplitMale").value.trim() : "",
-      female: $("#cfgOrgSplitFemale") ? $("#cfgOrgSplitFemale").value.trim() : "",
-      group: $("#cfgOrgSplitGroup") ? $("#cfgOrgSplitGroup").value.trim() : "",
-    },
-  };
-}
-
-function escapeAttr(s) {
-  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-}
-
+/* 整理表单回填：把配置里的目录/模板/分类/地区写回设置页。
+   类别表的读写与 payload 在 09a0 里，加载晚于本段，统一走 MLD.tools 运行时取。 */
 function fillOrgForm(c) {
   const og = (c && c.organize) || {};
   if ($("#cfgOrgInbox")) $("#cfgOrgInbox").value = og.inbox || "";
@@ -5299,7 +5197,7 @@ function fillOrgForm(c) {
   $$("#cfgOrgCategories, #cfgOrgRegionDefault").forEach(el => { el.disabled = rg.enabled === false; });
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
   // 地区类别表：类别 / 库里文件夹名 / 国家码，三处配置合成一张表。
-  MLD.shared.catDirRows = catDirRowsFromConfig(og);
+  MLD.shared.catDirRows = MLD.tools.catDirRowsFromConfig(og);
   MLD.tools.renderCatDirRows();
   MLD.settings.loadCatDirCandidates();
   const spl = rg.split || {};
@@ -5316,11 +5214,126 @@ function fillOrgForm(c) {
   if ($("#cfgOrgSplitGroup")) $("#cfgOrgSplitGroup").value = spl.group || "组合";
 }
 
-/* 地区类别表与整理分类层：表格 <-> 配置、整理表单回填。 */
+/* 整理表单回填入口；类别表配置的读写见 09a0-tools-categories。 */
+MLD.tools = MLD.tools || {};
+Object.assign(MLD.tools, {
+  BUILTIN_CAT_CODES, BUILTIN_CATS, MULTI_LANG_CODES, fillOrgForm,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+/* ---------------- 地区类别表 ----------------
+ * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
+ * 而 CN / TW 的歌手算华语。所以把 categories（类别）/ dirs（类别→文件夹名）/
+ * map（国家码→类别）三份配置合成一张表，一行就是「类别 | 库里文件夹叫 | 国家码」。
+ */
+
+// 没有任何配置时的四行底稿，让打开设置就能照着填。
+function catDirSeedRows() {
+  return MLD.tools.BUILTIN_CATS.map(cat => ({
+    cat: cat,
+    dir: "",
+    codes: (MLD.tools.BUILTIN_CAT_CODES[cat] || []).join(","),
+  }));
+}
+
+function catDirRowsFromConfig(og) {
+  const rg = (og && og.regions) || {};
+  const dirs = rg.dirs || {};
+  const map = rg.map || {};
+  // 只有用户还没明确保存过这张表时才展示内置码。保存过一次后，表格就是唯一依据：
+  // 清空某行的国家码不能被内置码重新填回来，否则用户永远删不掉。
+  const mapExplicit = rg.map_explicit === true;
+  const order = [];
+  const seen = {};
+  const push = (c) => {
+    c = String(c || "").trim();
+    if (!c || seen[c]) return;
+    seen[c] = true;
+    order.push(c);
+  };
+  (og.categories || []).forEach(x => push(x && x.dir));
+  Object.keys(dirs).sort().forEach(push);
+  Object.keys(map).forEach(k => push(map[k]));
+  // 内置四类始终在表里：用户不用自己加「欧美」「其它」。
+  MLD.tools.BUILTIN_CATS.forEach(push);
+  const codesOf = {};
+  Object.keys(map).forEach(k => {
+    const c = String(map[k] || "").trim();
+    if (!c) return;
+    (codesOf[c] = codesOf[c] || []).push(k.toUpperCase());
+  });
+  return order.map(cat => {
+    const own = (codesOf[cat] || []).sort();
+    const builtin = mapExplicit ? [] : (MLD.tools.BUILTIN_CAT_CODES[cat] || []);
+    // 没保存过这张表时，内置码和已存的码合并展示；保存过以后只认已存的码，
+    // 这样清空「欧美」的国家码、或删掉自建类别后，刷新不会又长回来。
+    let codes = own.length ? Array.from(new Set(own.concat(builtin))).sort() : builtin;
+    // 「华语」是内置第一类，按索引取，避免在新文件里出现裸中文数据字面量。
+    if (cat === MLD.tools.BUILTIN_CATS[0]) codes = codes.filter(c => !MLD.tools.MULTI_LANG_CODES.includes(c));
+    return {
+      cat: cat,
+      dir: String(dirs[cat] || ""),
+      codes: codes.join(","),
+    };
+  });
+}
+
+/* 表 → 配置：类别名同时补进分类规则（没有关键词也留着，好让扫描去认库里已有的目录）。 */
+function orgCategoryTablePayload() {
+  const dirs = {};
+  const map = {};
+  const cats = [];
+  MLD.shared.catDirRows.forEach((r) => {
+    const cat = String(r.cat || "").trim();
+    if (!cat) return;
+    if (!cats.includes(cat)) cats.push(cat);
+    const dir = String(r.dir || "").trim();
+    if (dir) dirs[cat] = dir;
+    String(r.codes || "").split(/[,，、\s]+/).forEach((c) => {
+      c = c.trim().toUpperCase();
+      if (c) map[c] = cat;
+    });
+  });
+  const rules = MLD.regions.parseCategoryLines(MLD.dom.$("#cfgOrgCategories") ? MLD.dom.$("#cfgOrgCategories").value : "");
+  // 表格是类别清单的唯一依据：删掉一行后，分类规则里同名的旧行也要一起丢弃，
+  // 否则下次 catDirRowsFromConfig 会从 categories 把这一行重新画回来。
+  const tableRules = rules.filter(x => cats.includes(x.dir));
+  cats.forEach((cat) => {
+    if (!tableRules.some(x => x.dir === cat)) tableRules.push({ dir: cat });
+  });
+  return { categories: tableRules, dirs: dirs, map: map };
+}
+
+/* 整理表单里「分类层」这一段：预览、执行、保存共用，避免预览用一套、入库用另一套。 */
+function orgRegionsPayload() {
+  const $ = MLD.dom.$;
+  const t = orgCategoryTablePayload();
+  return {
+    enabled: $("#cfgOrgRegionOn") ? $("#cfgOrgRegionOn").checked : true,
+    map: t.map,
+    // 这次提交的 map/dirs 是整张表的真实状态：保存后前端不再补内置码。
+    map_explicit: true,
+    default: $("#cfgOrgRegionDefault") ? $("#cfgOrgRegionDefault").value.trim() : "",
+    dirs: t.dirs,
+    split: {
+      mode: ($("#cfgOrgSplitOn") && !$("#cfgOrgSplitOn").checked)
+        ? "off"
+        : ($("#cfgOrgSplitMode") ? $("#cfgOrgSplitMode").value : "auto"),
+      male: $("#cfgOrgSplitMale") ? $("#cfgOrgSplitMale").value.trim() : "",
+      female: $("#cfgOrgSplitFemale") ? $("#cfgOrgSplitFemale").value.trim() : "",
+      group: $("#cfgOrgSplitGroup") ? $("#cfgOrgSplitGroup").value.trim() : "",
+    },
+  };
+}
+
+function escapeAttr(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
 MLD.tools = MLD.tools || {};
 Object.assign(MLD.tools, {
   catDirSeedRows, catDirRowsFromConfig,
-  orgCategoryTablePayload, orgRegionsPayload, fillOrgForm, escapeAttr,
+  orgCategoryTablePayload, orgRegionsPayload, escapeAttr,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
