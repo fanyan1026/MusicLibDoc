@@ -2,20 +2,11 @@
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, mediaUrl, toast } = MLD.core;
-const { tr, trApi, trApiItem } = MLD.i18n;
+const { tr, trApiItem } = MLD.i18n;
 const { showModal } = MLD.ui;
 
-/* 一句歌词可能带译文（后端把同一时间轴的中文/英文合并成一条，用 \n 分隔）
-   inter：主句 + 译文小字两行；merge：拼成一行；std：不合并，原样一句一行 */
-function lyricHtml(text, mode) {
-  const parts = String(text || "♪").split("\n").map(s => s.trim()).filter(Boolean);
-  if (!parts.length) return "♪";
-  if (mode === "merge") return esc(parts.join(" / "));
-  if (mode === "std") return esc(parts.join(" "));
-  return esc(parts[0]) + parts.slice(1).map(s => `<span class="lxt">${esc(s)}</span>`).join("");
-}
-
-/* 试听 + 歌词联动：点歌词行可跳到对应时间，逐句核对对不对 */
+/* 试听 + 歌词联动：点歌词行可跳到对应时间，逐句核对对不对。
+   歌词行与偏移工具条在 07c1 里生成，加载失败诊断在 07c2 里，均为运行时取用。 */
 async function playTrack(trackId) {
   let d;
   try { d = await MLD.net.api("/api/lyrics?track=" + encodeURIComponent(trackId)); }
@@ -27,23 +18,8 @@ async function playTrack(trackId) {
   let savedOffset = parseInt((d.meta || {}).offset, 10) || 0;
   let previewOffset = savedOffset;
   let baseTimes = lines.map(l => Number(l.t) || 0);
-  const offsetTools = lines.length ? '<div class="offset-tools">' +
-        "<span>" + tr("整体偏移") + "</span>" +
-        '<button class="mini" data-offset="-500">' + tr("-0.5 秒") + "</button>" +
-        '<button class="mini" data-offset="-100">' + tr("-0.1 秒") + "</button>" +
-        '<output id="plOffsetValue">' + MLD.jobs.offsetLabel(savedOffset) + "</output>" +
-        '<button class="mini" data-offset="100">' + tr("+0.1 秒") + "</button>" +
-        '<button class="mini" data-offset="500">' + tr("+0.5 秒") + "</button>" +
-        '<button class="mini" id="plOffsetReset">' + tr("归零") + "</button>" +
-        '<span style="flex:1"></span>' +
-        '<button class="mini primary" id="plOffsetSave" disabled>' + tr("保存偏移") + "</button>" +
-        '<span class="offset-hint">' + tr("正数让歌词更晚，负数让歌词更早；调整立即用于本页试听，保存后才写入 LRC 的 [offset:]。") + "</span>" +
-      "</div>" : "";
-  const lyricRows = lines.map((l, i) =>
-    '<div class="lyric-line" data-i="' + i + '" data-t="' + l.t + '">' +
-      '<span class="lt">' + esc(MLD.jobs.fmtTimeCS(l.t)) + '</span><span class="lx">' + lyricHtml(l.text, mode) + "</span>" +
-    "</div>").join("");
-  const lyricList = lines.length ? lyricRows
+  const offsetTools = lines.length ? MLD.ui.offsetToolsHtml(savedOffset) : "";
+  const lyricList = lines.length ? MLD.ui.lyricRowsHtml(lines, mode)
     : '<div class="empty">' + tr("这首歌没有可联动的歌词") + (d.raw ? tr("，只有文本预览") : "") + "</div>";
   const body = `
     <div class="player">
@@ -146,45 +122,7 @@ async function playTrack(trackId) {
       }
     });
   }
-  const reportAudioError = async () => {
-    if (!audio.isConnected) return;
-    let detail = "";
-    try {
-      // 用带 Range 的 GET 而非 HEAD：后端错误 JSON 写在 body 里，HEAD 没有 body，
-      // 之前只显示「HTTP 404」看不到「音频文件不存在：xxx」这类确切原因。
-      // Range 只取首字节，命中音频时也不会下载整首歌。
-      const res = await fetch(audio.currentSrc || audio.src, { headers: { Range: "bytes=0-0" } });
-      if (!res.ok) {
-        let d = {};
-        try { d = await res.json(); } catch (e) { /* 非 JSON 响应 */ }
-        detail = trApi(d) || ("HTTP " + res.status);
-      }
-    } catch (e) { detail = tr("连不上音频服务"); }
-    // 同时拉诊断接口，把 stat/ACL/权限错误码一起显示，直接区分「文件不在」和「无权限」。
-    let diag = "";
-    try {
-      const dr = await MLD.net.api("/api/diag/audio?track=" + encodeURIComponent(trackId));
-      const bits = [];
-      if (dr.stat_error) bits.push(tr("stat失败:{error}", { error: dr.stat_error }));
-      if (dr.stat_ok) bits.push(tr("stat成功 size={size}", { size: dr.size }));
-      if (dr.safe_inside === false) bits.push(tr("不在音乐目录"));
-      if (dr.acl_allows === false) bits.push(tr("用户ACL拒绝"));
-      // stat 能过但 open 报 permission denied 时，几乎都是应用账号（musiclibdoc）
-      // 不是文件属主、且文件没有 others/group 读权限。把两边 uid 和权限位带出来，
-      // 一眼就能判断该去飞牛授权还是改文件权限。
-      if (dr.process_uid >= 0) bits.push(tr("进程uid={uid}:{gid}", { uid: dr.process_uid, gid: dr.process_gid }));
-      if (dr.file_uid >= 0) bits.push(tr("文件uid={uid}:{gid} mode={mode}", { uid: dr.file_uid, gid: dr.file_gid, mode: dr.file_mode || "-" }));
-      if (dr.open_error) bits.push(tr("open失败:{error}", { error: dr.open_error }));
-      if (dr.step) bits.push(tr("阶段:{step}", { step: dr.step }));
-      if (dr.name) bits.push(tr("文件:{name}", { name: dr.name }));
-      diag = bits.join("; ");
-    } catch (e) { /* 诊断失败不影响主提示 */ }
-    toast(tr("试听加载失败：{detail}{diag}", {
-      detail: detail || tr("浏览器无法解码该音频，或应用账号读不到文件"),
-      diag: diag ? tr("\n诊断：{diag}", { diag }) : "",
-    }), "err");
-  };
-  audio.addEventListener("error", reportAudioError);
+  audio.addEventListener("error", () => { MLD.ui.reportAudioError(audio, trackId); });
   S.player = audio;
   // 「试听核对」按钮本身是用户手势，打开后直接起播；浏览器若拦截自动播放则静默忽略。
   audio.play().catch(() => {});

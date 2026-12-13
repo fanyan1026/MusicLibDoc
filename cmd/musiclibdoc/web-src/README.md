@@ -45,7 +45,9 @@
 | `07b-meta-editor.js` | 歌词预览、单曲/专辑标签编辑、封面写回编排；暴露 `MLD.ui.previewTrack` / 标签编辑入口 |
 | `07b1-lyric-editor.js` | 歌词编辑器：乱码行跳转/替换、预检与保存、保存结果本地化；通过 `MLD.ui.openEditor` 调用 |
 | `07b2-cover-picker.js` | 封面选择：本地图片校验、1200px JPEG 压缩与属性转义；挂到 `MLD.ui` |
-| `07c-playback.js` | 试听、歌词联动、整体偏移调整与音频错误诊断；暴露 `MLD.ui.playTrack` |
+| `07c-playback.js` | 试听与歌词联动、整体偏移调整；歌词行/工具条通过 `MLD.ui` 取 07c1 的 helper |
+| `07c1-playback-lyric.js` | 歌词渲染：`lyricHtml`、偏移工具条、逐句行 HTML；挂到 `MLD.ui` |
+| `07c2-audio-diagnose.js` | 音频加载失败诊断：Range 取后端错误 + `/api/diag/audio` 摊开权限；挂到 `MLD.ui` |
 | `08-jobs.js` | 任务核心：进度换算、扫描槽位锁定、跟随者轮询、跨客户端 busy 探测；暴露 `MLD.jobs` |
 | `08a-job-detail.js` | 任务条：标题/阶段/进度/日志/结果汇总；通过 `MLD.jobs` 取核心 helper |
 | `08a1-job-modal.js` | 任务详情弹窗：元信息、结果/队列/日志与失败项重试 |
@@ -101,7 +103,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 83 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 85 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
