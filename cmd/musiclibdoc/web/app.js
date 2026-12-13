@@ -515,6 +515,7 @@ Object.assign(MLD.core, { THEME_CHOICES, THEME_KEY, applyTheme, currentThemePref
 })(window.MLD = window.MLD || {});
 /*
 
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -553,7 +554,7 @@ async function loadStatus() {
     // 以前用两个布尔表达式相减，结果对但读起来像笔误。
     const rank = j => (["running", "cancelling"].includes(j.status) ? 0 : 1);
     const ordered = [...live].sort((a, b) => rank(a) - rank(b));
-    ordered.forEach(j => MLD.jobs.watchJob(j, true));
+    ordered.forEach(j => MLD.cmd.run("jobs.watch", j, true));
   }
 }
 
@@ -2042,6 +2043,7 @@ const { tr } = MLD.i18n;
 const { selectedTrackIds, selectedIssueCodes, selectedDownloadTrackIds } = MLD.main;
 
 /*
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 const S = MLD.state;
@@ -2065,7 +2067,7 @@ async function autoDownloadForFix(ids) {
   });
   try {
     const job = await api("/api/auto", { method: "POST", body: JSON.stringify(body) });
-    if (job && job.id) MLD.jobs.watchJob(job);
+    if (job && job.id) MLD.cmd.run("jobs.watch", job);
     return true;
   } catch (e) {
     // 已有下载任务在跑时后端返回 409：不算失败，提示用户稍后手动补。
@@ -2845,6 +2847,7 @@ Object.assign(MLD.detail, {
 /*
 
 
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -2924,7 +2927,7 @@ function syncJobbarSpace() {
 async function startJob(promise, desc, onDone) {
   try {
     const job = await promise;
-    if (job && job.id) MLD.jobs.watchJob(job, false, onDone);
+    if (job && job.id) MLD.cmd.run("jobs.watch", job, false, onDone);
     return job;
   } catch (e) {
     toast(tr("{desc}：{error}", { desc, error: e.message }), "err");
@@ -2944,7 +2947,7 @@ function runQueryJob(promise, desc, request) {
         return resolve({ __error__: tr("任务已取消") });
       }
       MLD.actions.trackModalJob(request, job.id);
-      MLD.jobs.watchJob(job, true, (j) => {
+      MLD.cmd.run("jobs.watch", job, true, (j) => {
         if (j.status === "error") {
           const logs = j.logs || [];
           const last = [...logs].reverse().find(l => l.level === "error" || l.l === "error");
@@ -2963,6 +2966,9 @@ function runQueryJob(promise, desc, request) {
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { trackById, flagTrack, localActionsFor, hasFixable, dryRunNow, withDryRun, syncJobbarSpace, startJob, runQueryJob });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
@@ -2997,7 +3003,7 @@ async function inlineWrite(tid) {
             force_actions: ["write_inline_lyrics"], force: true,
             overwrite: true, title: tr("写入音频内嵌歌词") })),
         });
-        if (r && r.id) MLD.jobs.watchJob(r);
+        if (r && r.id) MLD.cmd.run("jobs.watch", r);
         toast(tr("已提交：写入音频内嵌歌词"), "ok");
       } catch (e) { toast(tr("提交失败：{error}", { error: e.message }), "err"); }
     });
@@ -3019,7 +3025,7 @@ async function inlineExport(tid) {
           body: JSON.stringify(withDryRun({ ids: [tid], actions: ["export_inline_lyrics"],
             overwrite: true, title: tr("内嵌歌词导出") })),
         });
-        if (r && r.id) MLD.jobs.watchJob(r);
+        if (r && r.id) MLD.cmd.run("jobs.watch", r);
         toast(tr("已提交：内嵌歌词导出"), "ok");
       } catch (e) { toast(tr("提交失败：{error}", { error: e.message }), "err"); }
     });
@@ -3533,6 +3539,9 @@ async function cancelModalJobs(request) {
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { cancelModalJobs, trackModalJob });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const S = MLD.state;
 const { api, toast } = MLD.core;
@@ -3569,7 +3578,7 @@ async function verifyContent(ids, trackIds) {
       method: "POST",
       body: JSON.stringify(body),
     });
-    if (job && job.id) MLD.jobs.watchJob(job);
+    if (job && job.id) MLD.cmd.run("jobs.watch", job);
   } catch (e) {
     toast(e.message, "err");
   }
@@ -3591,7 +3600,7 @@ async function quickFix(codes, ids, extra, trackIds) {
     const job = await api("/api/fix/quick", {
       method: "POST", body: JSON.stringify(body),
     });
-    if (job && job.id) MLD.jobs.watchJob(job);
+    if (job && job.id) MLD.cmd.run("jobs.watch", job);
   } catch (e) {
     toast(e.message, "err");
   }
@@ -4351,6 +4360,7 @@ Object.assign(MLD.ui, {
 })(window.MLD = window.MLD || {});
 /*
 
+
  */
 (function (MLD) {
 const { $$, $ } = MLD.dom;
@@ -4443,13 +4453,13 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
     // 这时只如实提示这次保存的结果，绝不能替用户关掉新弹窗，也不按旧数据刷新界面。
     if (!isCurrentModalRequest(reqId)) {
       toast(savedMsg + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
-      if (!dryRun && r.job && r.job.id) MLD.jobs.watchJob(r.job);
+      if (!dryRun && r.job && r.job.id) MLD.cmd.run("jobs.watch", r.job);
       return;
     }
     toast(savedMsg + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
     if (!dryRun) {
       hideModal();
-      if (r.job && r.job.id) MLD.jobs.watchJob(r.job);
+      if (r.job && r.job.id) MLD.cmd.run("jobs.watch", r.job);
       await MLD.cmd.run("settings.refreshData");
     }
   } catch (e) { toast(tr("保存失败：{error}", { error: e.message }), "err"); }
@@ -5115,6 +5125,9 @@ function jobResultHtml(j, finished) {
 MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, { jobResultHtml });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -5187,7 +5200,7 @@ function renderJobDetail(j) {
       // 真正的状态由轮询补齐。
       if (!d || !d.id) throw new Error(tr("后端没有返回任务 ID"));
       toast(tr("已提交失败项重试"), "ok");
-      MLD.jobs.watchJob(Object.assign({
+      MLD.cmd.run("jobs.watch", Object.assign({
         status: "queued", kind: j.kind,
         title: tr("{title}（重试失败项）", { title: trJobTitle(j) || tr("任务") }),
       }, d), false);
@@ -5405,6 +5418,8 @@ async function cancelJob() {
 Object.assign(MLD.jobs, {
   watchJob, cancelJob, finishWatcher,
 });
+// 任务进度/完成回调的入口，10 个段都在用；登记成命令解除双向依赖。
+MLD.cmd.on("jobs.watch", watchJob);
 })(window.MLD = window.MLD || {});
 /*
 
@@ -6347,6 +6362,7 @@ const { api } = MLD.core;
 const { tr } = MLD.i18n;
 
 /*
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 /* ---------------- CUE 执行：补标签改名、整轨分割与续切 ----------------
@@ -6366,7 +6382,7 @@ async function tagCue(btn) {
       body: JSON.stringify({ cue }),
     });
     if (res) res.textContent = tr("已开始，文件留在原目录，补完去点「预览整理」入库");
-    MLD.jobs.watchJob(r.job, false, (j) => {
+    MLD.cmd.run("jobs.watch", r.job, false, (j) => {
       // 失败/取消不再说「结束，去入库」：那会引导用户去整理一批没写好标签的文件。
       if (res) res.textContent = j.status === "done"
         ? tr("补标签 + 改名结束：去点「预览整理」按标签入库")
@@ -6396,7 +6412,7 @@ async function splitCue(btn, resume) {
       body: JSON.stringify({ cue, audio, out_dir: out, resume: !!resume }),
     });
     if (res) res.textContent = tr("已开始，切完会在待整理目录里出现分轨文件");
-    MLD.jobs.watchJob(r.job, false, (j) => {
+    MLD.cmd.run("jobs.watch", r.job, false, (j) => {
       // 上次切到一半中断时，输出目录里会留下同名分轨；切分任务会带
       // cue_target_exists 错误码结束，这里给一次「续切」机会。
       if (!resume && j.status === "error" && String(j.message_code || "") === "cue_target_exists") {
@@ -6733,6 +6749,7 @@ const { tr } = MLD.i18n;
 const { orgFormSnapshot, jobFailText, previewOrganize, orgClearPreviewStale } = MLD.organize;
 
 /*
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 const S = MLD.state;
@@ -6765,7 +6782,7 @@ async function runOrganize() {
     });
     if (d && d.job) {
       if (body) body.innerHTML = `<div class="hint">${tr("已开始整理，进度见底部任务条；完成后这里会给出统计。")}</div>`;
-      MLD.jobs.watchJob(d.job, false, (j) => {
+      MLD.cmd.run("jobs.watch", d.job, false, (j) => {
         if (body) {
           body.innerHTML = j.status === "done"
             ? orgRunSummary(j)
@@ -7873,6 +7890,9 @@ function categoryLines(cats) {
 MLD.regions = MLD.regions || {};
 Object.assign(MLD.regions, { categoryLines, orgScripts, parseCategoryLines });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
@@ -7976,7 +7996,7 @@ async function runRegionCheck() {
     const r = await api("/api/artist-regions/check", { method: "POST", body: "{}" });
     if (body) body.innerHTML = tr("已开始识别。每个艺人约一秒，进度在右下角任务栏看。");
     if (r && r.job) {
-      MLD.jobs.watchJob(r.job, false, () => { orgRegionsCache = null; loadRegions(true); });
+      MLD.cmd.run("jobs.watch", r.job, false, () => { orgRegionsCache = null; loadRegions(true); });
     }
   } catch (e) {
     if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || tr("启动失败"))}</span>`;

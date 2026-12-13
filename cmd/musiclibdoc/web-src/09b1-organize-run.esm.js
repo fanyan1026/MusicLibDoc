@@ -4,7 +4,7 @@
  * @import dom: $
  * @import i18n: tr
  * @import cmd: run
- * @import jobs: watchJob
+
  * @import organize: jobFailText, orgClearPreviewStale, orgFormSnapshot, previewOrganize
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
@@ -43,7 +43,7 @@ export async function runOrganize() {
     });
     if (d && d.job) {
       if (body) body.innerHTML = `<div class="hint">${tr("已开始整理，进度见底部任务条；完成后这里会给出统计。")}</div>`;
-      MLD.jobs.watchJob(d.job, false, (j) => {
+      MLD.cmd.run("jobs.watch", d.job, false, (j) => {
         if (body) {
           body.innerHTML = j.status === "done"
             ? orgRunSummary(j)

@@ -3,8 +3,9 @@
  * @import actions: dryRunNow, trackById, withDryRun
  * @import core: api, esc, toast
  * @import i18n: tr
- * @import jobs: watchJob
+
  * @import ui: confirmDo
+ * @import cmd: run
  */
 (function (MLD) {
 const { esc, api, toast } = MLD.core;
@@ -40,7 +41,7 @@ async function inlineWrite(tid) {
             force_actions: ["write_inline_lyrics"], force: true,
             overwrite: true, title: tr("写入音频内嵌歌词") })),
         });
-        if (r && r.id) MLD.jobs.watchJob(r);
+        if (r && r.id) MLD.cmd.run("jobs.watch", r);
         toast(tr("已提交：写入音频内嵌歌词"), "ok");
       } catch (e) { toast(tr("提交失败：{error}", { error: e.message }), "err"); }
     });
@@ -62,7 +63,7 @@ async function inlineExport(tid) {
           body: JSON.stringify(withDryRun({ ids: [tid], actions: ["export_inline_lyrics"],
             overwrite: true, title: tr("内嵌歌词导出") })),
         });
-        if (r && r.id) MLD.jobs.watchJob(r);
+        if (r && r.id) MLD.cmd.run("jobs.watch", r);
         toast(tr("已提交：内嵌歌词导出"), "ok");
       } catch (e) { toast(tr("提交失败：{error}", { error: e.message }), "err"); }
     });

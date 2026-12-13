@@ -11,6 +11,7 @@
  * @import net: api
  * @import organize: orgMarkPreviewStale
  * @import cmd: run
+ * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -138,4 +139,6 @@ async function cancelJob() {
 Object.assign(MLD.jobs, {
   watchJob, cancelJob, finishWatcher,
 });
+// 任务进度/完成回调的入口，10 个段都在用；登记成命令解除双向依赖。
+MLD.cmd.on("jobs.watch", watchJob);
 })(window.MLD = window.MLD || {});

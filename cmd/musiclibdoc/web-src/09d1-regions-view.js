@@ -3,7 +3,8 @@
  * @import core: api, esc
  * @import dom: $
  * @import i18n: tr
- * @import jobs: watchJob
+
+ * @import cmd: run
  */
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -108,7 +109,7 @@ async function runRegionCheck() {
     const r = await api("/api/artist-regions/check", { method: "POST", body: "{}" });
     if (body) body.innerHTML = tr("已开始识别。每个艺人约一秒，进度在右下角任务栏看。");
     if (r && r.job) {
-      MLD.jobs.watchJob(r.job, false, () => { orgRegionsCache = null; loadRegions(true); });
+      MLD.cmd.run("jobs.watch", r.job, false, () => { orgRegionsCache = null; loadRegions(true); });
     }
   } catch (e) {
     if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || tr("启动失败"))}</span>`;

@@ -3,7 +3,7 @@
  * @import core: esc, toast
  * @import dom: $, $$
  * @import i18n: tr, trApiItem
- * @import jobs: watchJob
+
  * @import net: api
 
  * @import ui: hideModal, isCurrentModalRequest, showModal
@@ -100,13 +100,13 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
     // 这时只如实提示这次保存的结果，绝不能替用户关掉新弹窗，也不按旧数据刷新界面。
     if (!isCurrentModalRequest(reqId)) {
       toast(savedMsg + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
-      if (!dryRun && r.job && r.job.id) MLD.jobs.watchJob(r.job);
+      if (!dryRun && r.job && r.job.id) MLD.cmd.run("jobs.watch", r.job);
       return;
     }
     toast(savedMsg + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
     if (!dryRun) {
       hideModal();
-      if (r.job && r.job.id) MLD.jobs.watchJob(r.job);
+      if (r.job && r.job.id) MLD.cmd.run("jobs.watch", r.job);
       await MLD.cmd.run("settings.refreshData");
     }
   } catch (e) { toast(tr("保存失败：{error}", { error: e.message }), "err"); }

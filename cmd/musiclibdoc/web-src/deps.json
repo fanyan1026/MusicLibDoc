@@ -38,9 +38,6 @@
       ],
       "08a2-job-list.js": [
         "jobs.renderJobList"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ]
     },
     "02a-library-stats.js": {
@@ -438,6 +435,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.api",
         "core.toast"
       ],
@@ -451,9 +449,6 @@
       ],
       "06c-actions-album.js": [
         "actions.batchFixTracks"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ]
     },
     "04d1-tool-actions.js": {
@@ -727,9 +722,6 @@
       ],
       "07-modal.esm.js": [
         "ui.isCurrentModalRequest"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ]
     },
     "06a1-inline-lyrics.js": {
@@ -737,6 +729,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.api",
         "core.esc",
         "core.toast"
@@ -748,9 +741,6 @@
         "actions.dryRunNow",
         "actions.trackById",
         "actions.withDryRun"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ]
     },
     "06b-download-fix.js": {
@@ -867,6 +857,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.api",
         "core.toast"
       ],
@@ -886,9 +877,6 @@
         "actions.albumById",
         "actions.albumIsMatched",
         "actions.albumPlatformLabel"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ]
     },
     "06d-actions-auto.js": {
@@ -1103,9 +1091,6 @@
         "ui.hideModal",
         "ui.isCurrentModalRequest",
         "ui.showModal"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ]
     },
     "07b2-cover-picker.esm.js": {
@@ -1264,6 +1249,7 @@
         "i18n.trJobTitle"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.esc",
         "core.toast",
         "dom.$",
@@ -1271,9 +1257,6 @@
       ],
       "08-jobs.js": [
         "jobs.jobPct"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ]
     },
     "08a2-job-list.js": {
@@ -1302,6 +1285,7 @@
         "i18n.trServer"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "core.toast",
         "dom.$",
@@ -1547,10 +1531,8 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.api"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ],
       "09a4-cue.js": [
         "services.scanCue"
@@ -1625,9 +1607,6 @@
         "core.api",
         "core.esc",
         "dom.$"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ],
       "09b-organize.js": [
         "organize.jobFailText",
@@ -1864,12 +1843,10 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.api",
         "core.esc",
         "dom.$"
-      ],
-      "08b-job-watch.js": [
-        "jobs.watchJob"
       ]
     },
     "09e0-config-payload.esm.js": {

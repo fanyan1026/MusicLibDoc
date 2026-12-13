@@ -5,7 +5,7 @@
  * @import detail: renderDetail
  * @import dom: $
  * @import i18n: tr, trApiItem, trServer
- * @import jobs: watchJob
+
  * @import main: patchLocalTrack
 
 
@@ -90,7 +90,7 @@ function syncJobbarSpace() {
 async function startJob(promise, desc, onDone) {
   try {
     const job = await promise;
-    if (job && job.id) MLD.jobs.watchJob(job, false, onDone);
+    if (job && job.id) MLD.cmd.run("jobs.watch", job, false, onDone);
     return job;
   } catch (e) {
     toast(tr("{desc}：{error}", { desc, error: e.message }), "err");
@@ -110,7 +110,7 @@ function runQueryJob(promise, desc, request) {
         return resolve({ __error__: tr("任务已取消") });
       }
       MLD.actions.trackModalJob(request, job.id);
-      MLD.jobs.watchJob(job, true, (j) => {
+      MLD.cmd.run("jobs.watch", job, true, (j) => {
         if (j.status === "error") {
           const logs = j.logs || [];
           const last = [...logs].reverse().find(l => l.level === "error" || l.l === "error");

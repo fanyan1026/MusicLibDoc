@@ -2,7 +2,8 @@
  * @export library: ensureAlbumTracks, loadConfig, loadLibrary, loadStatus
  * @import dom: $
  * @import i18n: tr
- * @import jobs: renderJobList, watchJob
+ * @import jobs: renderJobList
+
  * @import library: renderStats
 
  * @import net: api
@@ -46,7 +47,7 @@ async function loadStatus() {
     // 以前用两个布尔表达式相减，结果对但读起来像笔误。
     const rank = j => (["running", "cancelling"].includes(j.status) ? 0 : 1);
     const ordered = [...live].sort((a, b) => rank(a) - rank(b));
-    ordered.forEach(j => MLD.jobs.watchJob(j, true));
+    ordered.forEach(j => MLD.cmd.run("jobs.watch", j, true));
   }
 }
 

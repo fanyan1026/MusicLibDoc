@@ -3,9 +3,10 @@
  * @import actions: albumById, albumIsMatched, albumPlatformLabel, dryRunNow, localActionsFor, startJob, withDryRun
  * @import core: api, toast
  * @import i18n: tr
- * @import jobs: watchJob
+
  * @import library: ensureAlbumTracks
  * @import main: selectedTrackIds
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -43,7 +44,7 @@ async function verifyContent(ids, trackIds) {
       method: "POST",
       body: JSON.stringify(body),
     });
-    if (job && job.id) MLD.jobs.watchJob(job);
+    if (job && job.id) MLD.cmd.run("jobs.watch", job);
   } catch (e) {
     toast(e.message, "err");
   }
@@ -65,7 +66,7 @@ async function quickFix(codes, ids, extra, trackIds) {
     const job = await api("/api/fix/quick", {
       method: "POST", body: JSON.stringify(body),
     });
-    if (job && job.id) MLD.jobs.watchJob(job);
+    if (job && job.id) MLD.cmd.run("jobs.watch", job);
   } catch (e) {
     toast(e.message, "err");
   }

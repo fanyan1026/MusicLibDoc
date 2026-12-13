@@ -3,8 +3,10 @@
  * @import core: esc, toast
  * @import dom: $
  * @import i18n: tr, trJobMessage, trJobTitle
- * @import jobs: jobPct, watchJob
+ * @import jobs: jobPct
+
  * @import net: api
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -78,7 +80,7 @@ function renderJobDetail(j) {
       // 真正的状态由轮询补齐。
       if (!d || !d.id) throw new Error(tr("后端没有返回任务 ID"));
       toast(tr("已提交失败项重试"), "ok");
-      MLD.jobs.watchJob(Object.assign({
+      MLD.cmd.run("jobs.watch", Object.assign({
         status: "queued", kind: j.kind,
         title: tr("{title}（重试失败项）", { title: trJobTitle(j) || tr("任务") }),
       }, d), false);

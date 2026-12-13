@@ -2,10 +2,11 @@
  * @export services: splitCue, tagCue
  * @import core: api
  * @import i18n: tr
- * @import jobs: watchJob
+
  * @import organize: jobFailText
  * @import services: scanCue
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import cmd: run
  */
 import { api } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
@@ -27,7 +28,7 @@ export async function tagCue(btn) {
       body: JSON.stringify({ cue }),
     });
     if (res) res.textContent = tr("已开始，文件留在原目录，补完去点「预览整理」入库");
-    MLD.jobs.watchJob(r.job, false, (j) => {
+    MLD.cmd.run("jobs.watch", r.job, false, (j) => {
       // 失败/取消不再说「结束，去入库」：那会引导用户去整理一批没写好标签的文件。
       if (res) res.textContent = j.status === "done"
         ? tr("补标签 + 改名结束：去点「预览整理」按标签入库")
@@ -57,7 +58,7 @@ export async function splitCue(btn, resume) {
       body: JSON.stringify({ cue, audio, out_dir: out, resume: !!resume }),
     });
     if (res) res.textContent = tr("已开始，切完会在待整理目录里出现分轨文件");
-    MLD.jobs.watchJob(r.job, false, (j) => {
+    MLD.cmd.run("jobs.watch", r.job, false, (j) => {
       // 上次切到一半中断时，输出目录里会留下同名分轨；切分任务会带
       // cue_target_exists 错误码结束，这里给一次「续切」机会。
       if (!resume && j.status === "error" && String(j.message_code || "") === "cue_target_exists") {

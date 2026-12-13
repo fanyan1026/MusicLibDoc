@@ -3,9 +3,10 @@
  * @import actions: batchFixTracks, withDryRun
  * @import core: api, toast
  * @import i18n: tr
- * @import jobs: watchJob
+
  * @import main: selectedDownloadTrackIds, selectedIssueCodes, selectedTrackIds
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import cmd: run
  */
 import { api, toast } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
@@ -32,7 +33,7 @@ export async function autoDownloadForFix(ids) {
   });
   try {
     const job = await api("/api/auto", { method: "POST", body: JSON.stringify(body) });
-    if (job && job.id) MLD.jobs.watchJob(job);
+    if (job && job.id) MLD.cmd.run("jobs.watch", job);
     return true;
   } catch (e) {
     // 已有下载任务在跑时后端返回 409：不算失败，提示用户稍后手动补。
