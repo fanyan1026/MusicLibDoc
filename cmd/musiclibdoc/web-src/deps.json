@@ -6,7 +6,7 @@
         "init.register"
       ]
     },
-    "01-core.js": {
+    "01-core.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApi"
@@ -16,7 +16,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$",
         "dom.$$"
       ]
@@ -25,7 +25,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$",
         "net.api"
       ],
@@ -49,7 +49,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$"
       ],
       "04b-main-render.js": [
@@ -60,7 +60,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ],
       "02a-library-stats.js": [
@@ -105,7 +105,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.STAT_PAGE_SIZE",
         "core.esc",
         "dom.$",
@@ -146,7 +146,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.STAT_PAGE_SIZE",
         "core.esc",
         "dom.$",
@@ -187,7 +187,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "net.api"
       ]
@@ -196,7 +196,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "dom.$",
         "dom.$$"
@@ -220,7 +220,7 @@
         "i18n.apiErrTexts",
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$",
@@ -258,7 +258,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ]
     },
@@ -275,7 +275,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "dom.$"
       ],
@@ -302,7 +302,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.toast",
         "dom.$",
         "dom.$$"
@@ -333,7 +333,7 @@
         "i18n.trId",
         "i18n.trServer"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -359,7 +359,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "dom.$"
       ],
@@ -394,7 +394,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$",
@@ -425,7 +425,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$$"
@@ -457,7 +457,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast"
       ],
@@ -480,7 +480,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$"
       ],
       "02a-library-stats.js": [
@@ -525,7 +525,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ]
     },
@@ -533,7 +533,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.mediaUrl",
         "dom.$",
@@ -573,7 +573,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.GRID_PAGE_SIZE",
         "core.esc",
         "core.mediaUrl",
@@ -631,7 +631,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.toast"
       ],
       "03a-dir-tags.js": [
@@ -695,7 +695,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$"
       ],
       "02b1-library-track-stats.js": [
@@ -715,7 +715,7 @@
         "i18n.trLyricReview",
         "i18n.trServer"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ],
       "05b1-track-action-plan.js": [
@@ -736,7 +736,7 @@
         "i18n.trApiItem",
         "i18n.trServer"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast",
         "dom.$"
@@ -767,7 +767,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast"
@@ -788,7 +788,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -818,7 +818,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ]
     },
@@ -826,7 +826,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -853,7 +853,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ],
       "06b0-download-row.esm.js": [
@@ -866,7 +866,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast"
       ],
@@ -893,7 +893,7 @@
       ]
     },
     "06b3-modal-jobs.esm.js": {
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api"
       ]
     },
@@ -901,7 +901,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast"
       ],
@@ -930,7 +930,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast"
       ],
@@ -953,7 +953,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$"
@@ -966,7 +966,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast"
@@ -986,7 +986,7 @@
         "i18n.tr",
         "i18n.trApi"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ]
     },
@@ -994,7 +994,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$",
@@ -1026,7 +1026,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast",
         "dom.$$"
@@ -1046,7 +1046,7 @@
       ]
     },
     "07-modal.js": {
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$"
       ],
       "06b3-modal-jobs.esm.js": [
@@ -1060,7 +1060,7 @@
         "i18n.trApiItem",
         "i18n.trServer"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$",
@@ -1089,7 +1089,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ]
     },
@@ -1098,7 +1098,7 @@
         "i18n.apiErrTexts",
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$",
@@ -1136,7 +1136,7 @@
         "i18n.tr",
         "i18n.trApiItem"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$",
@@ -1164,7 +1164,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.mediaUrl",
         "core.toast",
         "dom.$"
@@ -1178,7 +1178,7 @@
         "i18n.tr",
         "i18n.trApiItem"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.mediaUrl",
         "core.toast",
@@ -1209,7 +1209,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ],
       "08-jobs.js": [
@@ -1222,7 +1222,7 @@
         "i18n.tr",
         "i18n.trApi"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.toast",
         "net.api"
       ]
@@ -1231,7 +1231,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$",
         "net.api"
       ],
@@ -1259,7 +1259,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$",
         "net.api"
       ],
@@ -1274,7 +1274,7 @@
         "i18n.trJobMessage",
         "i18n.trJobTitle"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "dom.$"
       ],
@@ -1301,7 +1301,7 @@
         "i18n.trJobResult",
         "i18n.trServer"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.API_BASE",
         "core.esc"
       ]
@@ -1312,7 +1312,7 @@
         "i18n.trJobMessage",
         "i18n.trJobTitle"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$",
@@ -1333,7 +1333,7 @@
         "i18n.trJobTitle",
         "i18n.trServer"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$",
@@ -1350,7 +1350,7 @@
         "i18n.trJobLog",
         "i18n.trServer"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.toast",
         "dom.$",
         "net.api"
@@ -1397,7 +1397,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.toast"
       ],
       "08-jobs.js": [
@@ -1415,7 +1415,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast"
       ],
@@ -1440,7 +1440,7 @@
       ]
     },
     "09a-tools.js": {
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$",
         "dom.$$"
       ],
@@ -1458,7 +1458,7 @@
       ]
     },
     "09a0-tools-categories.js": {
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$"
       ],
       "09a-tools.js": [
@@ -1473,7 +1473,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$",
         "dom.$$"
       ],
@@ -1492,7 +1492,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$"
@@ -1521,7 +1521,7 @@
       ]
     },
     "09a2-drawer.esm.js": {
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$"
       ],
       "09g-settings-panels.esm.js": [
@@ -1538,7 +1538,7 @@
         "i18n.tr",
         "i18n.trApiItem"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -1549,7 +1549,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast",
         "dom.$"
@@ -1563,7 +1563,7 @@
         "i18n.tr",
         "i18n.trApiItem"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$"
@@ -1575,7 +1575,7 @@
         "i18n.tr",
         "i18n.trApiItem"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$"
@@ -1589,7 +1589,7 @@
         "i18n.tr",
         "i18n.trApiItem"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$"
@@ -1603,7 +1603,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api"
       ],
       "08b-job-watch.js": [
@@ -1620,7 +1620,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$"
       ],
       "09a0-tools-categories.js": [
@@ -1632,7 +1632,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$"
@@ -1658,7 +1658,7 @@
         "i18n.trOrganizeNote",
         "i18n.trResponseWarning"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast",
         "dom.$"
@@ -1679,7 +1679,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$"
@@ -1701,7 +1701,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "dom.$"
       ],
@@ -1723,7 +1723,7 @@
         "i18n.apiErrTexts",
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -1744,7 +1744,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -1762,7 +1762,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc"
       ]
     },
@@ -1770,7 +1770,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -1797,7 +1797,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$"
       ]
     },
@@ -1806,7 +1806,7 @@
         "i18n.tr",
         "i18n.trOrganizeNote"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "dom.$"
       ],
@@ -1836,7 +1836,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "dom.$",
         "dom.$$"
@@ -1856,7 +1856,7 @@
         "i18n.tr",
         "i18n.trOrganizeNote"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast",
         "dom.$"
@@ -1882,7 +1882,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -1906,7 +1906,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast"
       ],
@@ -1926,7 +1926,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$"
@@ -1936,7 +1936,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$"
@@ -1949,7 +1949,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$"
       ],
       "09a0-tools-categories.js": [
@@ -1964,7 +1964,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.toast",
         "dom.$",
         "net.api"
@@ -1986,7 +1986,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.esc",
         "core.toast",
         "dom.$",
@@ -2007,7 +2007,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$",
         "net.apiUrl"
       ]
@@ -2016,7 +2016,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.fmtBytes",
@@ -2028,7 +2028,7 @@
         "i18n.tr",
         "i18n.trAutoScrapeSummary"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -2040,7 +2040,7 @@
         "i18n.tr",
         "i18n.trApiItem"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "dom.$"
@@ -2050,7 +2050,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.API_BASE",
         "core.api",
         "core.esc",
@@ -2067,7 +2067,7 @@
         "i18n.trApiItem",
         "i18n.trServer"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast",
         "dom.$"
@@ -2084,7 +2084,7 @@
         "i18n.tr",
         "i18n.trAuditAction"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.esc",
         "core.toast",
@@ -2113,7 +2113,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.api",
         "core.toast",
         "dom.$"
@@ -2153,7 +2153,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.toast",
         "dom.$"
       ],
@@ -2205,7 +2205,7 @@
         "i18n.currentLang",
         "i18n.setLang"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$",
         "dom.$$"
       ],
@@ -2243,7 +2243,7 @@
       ]
     },
     "10b1a-events-tools.esm.js": {
-      "01-core.js": [
+      "01-core.esm.js": [
         "dom.$",
         "dom.$$"
       ],
@@ -2297,7 +2297,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.API_BASE",
         "core.toast",
         "dom.$",
@@ -2355,7 +2355,7 @@
         "stateApi.restoreMode",
         "stateApi.saveMode"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.API_BASE",
         "core.closeNotice",
         "core.toast",
@@ -2431,7 +2431,7 @@
       "00-state.js": [
         "init.run"
       ],
-      "01-core.js": [
+      "01-core.esm.js": [
         "core.API_BASE",
         "core.toast",
         "dom.$",

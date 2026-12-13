@@ -10,8 +10,8 @@
  * @import settings: clearCoverCache, clearPlayCache, openAuditHistory, refreshData, refreshDirProbe, testNotifyChannel, triggerAutoScrape
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.js";
-import { API_BASE, toast } from "./01-core.js";
+import { $ } from "./01-core.esm.js";
+import { API_BASE, toast } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
 
 function bindSettingsEvents() {

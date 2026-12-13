@@ -19,8 +19,8 @@
  * @import ui: hideModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.js";
-import { API_BASE, closeNotice, toast } from "./01-core.js";
+import { $$, $ } from "./01-core.esm.js";
+import { API_BASE, closeNotice, toast } from "./01-core.esm.js";
 import { saveMode, restoreMode } from "./00-state2-schema.js";
 import { tr } from "./00-i18n.js";
 

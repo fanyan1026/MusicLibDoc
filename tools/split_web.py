@@ -24,7 +24,7 @@ SRC = os.path.join(ROOT, "cmd", "musiclibdoc", "web-src")
 CUTS = [
     ("00-state.js", ""),
     ("00-state2-schema.js", "/* ---------------- 字段登记 ---------------- */"),
-    ("01-core.js", "@line:/* 乐库医生 MusicLibDoc 前端 */"),
+    ("01-core.esm.js", "@line:/* 乐库医生 MusicLibDoc 前端 */"),
     ("01a-theme.esm.js", ""),
     ("02-library.js", "loadConfig"),
     ("02a-library-stats.js", "renderStats"),

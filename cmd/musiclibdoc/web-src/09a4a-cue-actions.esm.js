@@ -7,7 +7,7 @@
  * @import services: scanCue
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { api } from "./01-core.js";
+import { api } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
 
 /* ---------------- CUE 执行：补标签改名、整轨分割与续切 ----------------

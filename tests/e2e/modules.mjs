@@ -4,19 +4,20 @@ import { expect, openHome, test } from "./fixtures.mjs";
 
 const SRC = path.resolve("cmd/musiclibdoc/web-src");
 
-/** 读 `*.esm.js` 头部声明：@export 命名空间 + 成员。 */
+/** 读 `*.esm.js` 头部声明：@export 命名空间 + 成员（一个分段可以声明多个命名空间）。 */
 function esmSegments() {
   const out = [];
+  const re = new RegExp(`@export\\s+([\\w.]+)\\s*:\\s*([^\\n*]+)`, "g");
   for (const name of fs.readdirSync(SRC).filter((n) => n.endsWith(".esm.js")).sort()) {
     const text = fs.readFileSync(path.join(SRC, name), "utf8");
-    const m = text.match(new RegExp(`@export\\s+([\\w.]+)\\s*:\\s*([^\\n*]+)`));
-    if (!m) continue;
-    out.push({
-      file: name,
-      ns: m[1].trim(),
-      // 头部成员可能是 `main=bindMainEvents`（公共名=本地名），运行时挂的是公共名
-      members: m[2].split(",").map((s) => s.trim().split("=")[0]).filter(Boolean),
-    });
+    for (const m of text.matchAll(re)) {
+      out.push({
+        file: name,
+        ns: m[1].trim(),
+        // 头部成员可能是 `main=bindMainEvents`（公共名=本地名），运行时挂的是公共名
+        members: m[2].split(",").map((s) => s.trim().split("=")[0]).filter(Boolean),
+      });
+    }
   }
   return out;
 }

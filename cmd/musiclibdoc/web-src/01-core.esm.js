@@ -4,16 +4,16 @@
  * @export net: API_BASE, api, apiUrl
  * @export ui: closeNotice, openNotice, toast
  * @import i18n: tr, trApi
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 /* 乐库医生 MusicLibDoc 前端 */
-const $ = (s, r) => (r || document).querySelector(s);
-const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+export const $ = (s, r) => (r || document).querySelector(s);
+export const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 
-const GRID_PAGE_SIZE = 24;
-const STAT_PAGE_SIZE = 30;
+export const GRID_PAGE_SIZE = 24;
+export const STAT_PAGE_SIZE = 30;
 
-function esc(s) {
+export function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[c]));
@@ -22,7 +22,7 @@ function esc(s) {
 // 登录态走会话 Cookie（ld_sess），URL 里不需要也不支持 token 参数。
 // 反向代理/远程访问前缀：页面可能挂在 /app/MusicLibDoc/ 下面，
 // 所有接口都要带上这段前缀，否则请求会打到代理根目录、404。
-const API_BASE = (() => {
+export const API_BASE = (() => {
   try {
     // 显式覆盖优先：反代把应用挂在没有扩展名的路径下（如 /app/MusicLibDoc/index）时，
     // 自动推断分不清「目录前缀」和「文件名」。部署方可以写
@@ -40,11 +40,11 @@ const API_BASE = (() => {
   } catch (e) { return ""; }
 })();
 
-function apiUrl(path) {
+export function apiUrl(path) {
   return API_BASE + path;
 }
 
-async function api(path, opts) {
+export async function api(path, opts) {
   const headers = { "Content-Type": "application/json" };
   const url = apiUrl(path);
   let res;
@@ -78,7 +78,7 @@ async function api(path, opts) {
   return data;
 }
 
-function mediaUrl(url) {
+export function mediaUrl(url) {
   // 媒体地址统一处理：后端返回的是 /api/... 相对路径，走飞牛网关或反代子目录时
   // 必须补上 API_BASE，否则封面请求会打到站点根路径而 404（直连 8899 时才碰巧正常）。
   // audio 处已显式拼过 apiUrl()，这里判断前缀避免重复拼接。
@@ -88,8 +88,8 @@ function mediaUrl(url) {
   return esc(u);
 }
 
-let NOTICE = { msg: "", kind: "ok", time: "" };
-function openNotice(msg, kind, time) {
+export let NOTICE = { msg: "", kind: "ok", time: "" };
+export function openNotice(msg, kind, time) {
   NOTICE.msg = String(msg == null ? "" : msg);
   NOTICE.kind = kind || "ok";
   NOTICE.time = time || new Date().toLocaleString();
@@ -100,9 +100,9 @@ function openNotice(msg, kind, time) {
   $("#noticeModal").classList.remove("hidden");
 }
 
-function closeNotice() { $("#noticeModal").classList.add("hidden"); }
+export function closeNotice() { $("#noticeModal").classList.add("hidden"); }
 
-function toast(msg, kind) {
+export function toast(msg, kind) {
   kind = kind || "ok";
   const box = $("#toasts");
   if (!box) return;
@@ -124,7 +124,7 @@ function toast(msg, kind) {
 }
 
 /* 字节数转人类可读：设置页缓存统计、审计记录都用它，与具体业务无关，放核心层。 */
-function fmtBytes(n) {
+export function fmtBytes(n) {
   n = Number(n) || 0;
   if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
   if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
@@ -136,12 +136,3 @@ function fmtBytes(n) {
  * 各业务模块用 `const { $, $$ } = MLD.dom;` 与
  * `const { esc, api, toast } = MLD.core;` 取本地别名，不再依赖全局函数。
  */
-window.MLD = window.MLD || {};
-MLD.dom = { $, $$ };
-MLD.net = { API_BASE, apiUrl, api };
-MLD.ui = MLD.ui || {};
-MLD.ui.toast = toast;
-MLD.ui.openNotice = openNotice;
-MLD.ui.closeNotice = closeNotice;
-MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZE, NOTICE, openNotice, closeNotice, toast, fmtBytes };
-})(window.MLD = window.MLD || {});

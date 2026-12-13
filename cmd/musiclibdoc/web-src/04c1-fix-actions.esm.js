@@ -7,7 +7,7 @@
  * @import main: selectedDownloadTrackIds, selectedIssueCodes, selectedTrackIds
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { api, toast } from "./01-core.js";
+import { api, toast } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
 import { selectedTrackIds, selectedIssueCodes, selectedDownloadTrackIds } from "./04c-album-actions.js";
 

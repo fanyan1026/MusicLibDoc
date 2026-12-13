@@ -6,8 +6,8 @@
  * @import ui: pickImageAsJPEG
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.js";
-import { mediaUrl, toast } from "./01-core.js";
+import { $ } from "./01-core.esm.js";
+import { mediaUrl, toast } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
 
 /* 单曲标签编辑里的封面块：只对「单首」出现，选图后压 JPEG 只嵌入这一首。

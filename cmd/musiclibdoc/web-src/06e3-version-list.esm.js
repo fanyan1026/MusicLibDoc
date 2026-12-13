@@ -5,7 +5,7 @@
  * @import core: esc
  * @import i18n: tr, trApi
  */
-import { esc } from "./01-core.js";
+import { esc } from "./01-core.esm.js";
 import { tr, trApi } from "./00-i18n.js";
 
 export function versionListHtml(d, q2, al) {

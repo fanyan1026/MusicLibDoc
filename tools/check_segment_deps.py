@@ -432,7 +432,8 @@ def main() -> int:
     for p in files:
         if is_esm(p.name):
             exports = esm_exports(p)
-            conts, opaques = {nsmap[p.name]}, set()
+            # 一个 ES module 段可以导出多个命名空间（01-core 的 core/dom/net/ui）
+            conts, opaques = set(exports.keys()) or {nsmap[p.name]}, set()
         else:
             exports, conts, opaques = scan_file(p)
         for c in conts:

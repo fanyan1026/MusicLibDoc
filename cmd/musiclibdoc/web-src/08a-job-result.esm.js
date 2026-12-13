@@ -5,7 +5,7 @@
  * @import core: API_BASE, esc
  * @import i18n: tr, trAction, trApiItem, trFixDetails, trJobResult, trServer
  */
-import { API_BASE, esc } from "./01-core.js";
+import { API_BASE, esc } from "./01-core.esm.js";
 import { tr, trAction, trApiItem, trFixDetails, trJobResult, trServer } from "./00-i18n.js";
 
 export function jobResultHtml(j, finished) {

@@ -4,7 +4,7 @@
  * @import i18n: tr
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { esc } from "./01-core.js";
+import { esc } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
 
 /* 专辑问题标签、名称附注与匹配状态徽标 */

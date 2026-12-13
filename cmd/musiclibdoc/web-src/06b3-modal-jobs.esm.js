@@ -3,7 +3,7 @@
  * @import core: api
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { api } from "./01-core.js";
+import { api } from "./01-core.esm.js";
 
 /* ---------------- 重命名预览 ---------------- */
 /* ---------------- 候选弹窗 ---------------- */

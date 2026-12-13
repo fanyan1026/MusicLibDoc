@@ -5,7 +5,7 @@
  * @import i18n: tr
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { esc } from "./01-core.js";
+import { esc } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
 import { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable } from "./06b0-download-row.esm.js";
 

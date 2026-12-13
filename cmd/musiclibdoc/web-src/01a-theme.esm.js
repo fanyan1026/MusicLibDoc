@@ -4,7 +4,7 @@
  * @import i18n: tr
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $, $$ } from "./01-core.js";
+import { $, $$ } from "./01-core.esm.js";
 
 /* ---------------- 液态玻璃外观：自动 / 跟随系统 / 浅色 / 深色 ---------------- */
 export const THEME_KEY = "ld_theme";

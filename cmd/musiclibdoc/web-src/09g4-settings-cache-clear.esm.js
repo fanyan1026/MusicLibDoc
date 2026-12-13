@@ -8,8 +8,8 @@
  * @import ui: confirmDo
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.js";
-import { api, toast } from "./01-core.js";
+import { $ } from "./01-core.esm.js";
+import { api, toast } from "./01-core.esm.js";
 import { tr, trApiItem, trServer } from "./00-i18n.js";
 
 export function clearCoverCache() {

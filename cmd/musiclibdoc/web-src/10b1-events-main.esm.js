@@ -12,7 +12,7 @@
  * @import tools: bindCatDirRows, catDirSeedRows, closeDrawer, renderCatDirRows
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.js";
+import { $$, $ } from "./01-core.esm.js";
 import { currentLang, setLang } from "./00-i18n.js";
 
 function bindMainEvents() {

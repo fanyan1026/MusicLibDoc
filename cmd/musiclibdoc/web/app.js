@@ -243,6 +243,9 @@ MLD.init.register(() => {
 MLD.stateApi = { setState, dumpState, stateCheck, defaultsForMode, saveMode, restoreMode, STATE_SCHEMA, MODE_STATE_KEYS, MODE_SET_KEYS };
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 乐库医生 MusicLibDoc 前端 */
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -373,15 +376,17 @@ function fmtBytes(n) {
  * 各业务模块用 `const { $, $$ } = MLD.dom;` 与
  * `const { esc, api, toast } = MLD.core;` 取本地别名，不再依赖全局函数。
  */
-window.MLD = window.MLD || {};
-MLD.dom = { $, $$ };
-MLD.net = { API_BASE, apiUrl, api };
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.core = MLD.core || {};
+MLD.dom = MLD.dom || {};
+MLD.net = MLD.net || {};
 MLD.ui = MLD.ui || {};
-MLD.ui.toast = toast;
-MLD.ui.openNotice = openNotice;
-MLD.ui.closeNotice = closeNotice;
-MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZE, NOTICE, openNotice, closeNotice, toast, fmtBytes };
-})(window.MLD = window.MLD || {});(function (MLD) {
+Object.assign(MLD.core, { API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, mediaUrl, openNotice, toast });
+Object.assign(MLD.dom, { $, $$ });
+Object.assign(MLD.net, { API_BASE, api, apiUrl });
+Object.assign(MLD.ui, { closeNotice, openNotice, toast });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
 const { $, $$ } = MLD.dom;
 
 /*

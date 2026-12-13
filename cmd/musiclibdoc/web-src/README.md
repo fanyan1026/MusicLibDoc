@@ -247,14 +247,16 @@
 
 ### 试点段的写法与门禁
 
-`08a-job-result.esm.js` 是最早的试点，现在 **46 个段**都已按这个写法落地（占 116 段的 40%），
+`08a-job-result.esm.js` 是最早的试点，现在 **47 个段**都已按这个写法落地（占 116 段的 41%），
 多轮批量迁的都是不在依赖环里的段：主题、目录树构建、候选卡片、封面选择、下载对比、批量修复、
 服务/COOKIE/网络探测、整理标签、地区、设置面板族、关于面板、菜单与工具事件、设置页三件套、
-以及 `events` 下的三个 bind 段。
+`events` 下的三个 bind 段，以及依赖根 `01-core`（core / dom / net / ui 四个命名空间同段导出）。
 
 转换不用手写：`python tools/to_esm.py <分段名>` 会按头部 `@import` / `@export` 机械搬家
 （解构 → `import`、顶层定义加 `export`、删掉段尾 `Object.assign` / `MLD.x.y = y` / `MLD.x = { a, b }`、去掉 IIFE 外层），
-并同步改 `split_web.py` 的 `CUTS`；`--check` 只打印计划。多命名空间段（`01-core`）会被拒转。
+并同步改 `split_web.py` 的 `CUTS`；`--check` 只打印计划。**一个文件可以导出多个命名空间**
+（`01-core` 同时导出 `core` / `dom` / `net` / `ui`），头部写多行 `@export` 即可，构建时按命名空间
+各生成一条 `Object.assign`；转换器还会把其它 ESM 段里指向本段旧文件名的 `import` 说明符一起改掉。
 **公共名可以不同于本地名**：头部写 `@export events: main=bindMainEvents`，
 转换器会保留本地函数私有、在段尾补 `export { bindMainEvents as main };`，
 构建时生成 `Object.assign(MLD.events, { main: bindMainEvents })`。
@@ -270,9 +272,13 @@
   所以 `@export` 成员必须是 `function` / `class` / `const`，`import` 的目标段也必须真的 `@export` 它、
   且同样是不可变绑定。注意 `04c1-fix-actions` 的 `selectedTrackIds` 是**函数**不是状态，所以能转；
   真正挡住的是把 `MLD.<ns>` 里的可变状态当绑定用的段。
-- **导出「对象 + 它的成员」的段暂时转不了**：`@export pages: settings, settings.saveConfig`
-  这种点号成员，源文件里没有同名顶层定义（`09e`/`09e1`/`09e2`/`10b1`/`10b2`/`10b3`、`00-state`）。
-  要做成 ESM，得先把「一个段导出二级命名空间容器」写成 `export const settings = {...}` 的形态。
+  **例外**：`let` 但全库只有声明那一次赋值（典型 `let NOTICE = { msg: "" }`，之后只改字段）——
+  绑定身份不变，快照拿到的就是同一个对象，`to_esm.validate()` 的 `stable_binding()` 会放行。
+- **二级命名空间的段已能转**：`@export pages.settings: saveConfig` 这种点号命名空间，
+  源文件里的挂载行 `MLD.pages.settings.saveConfig = saveConfig` 会被转成
+  `export function saveConfig` + 构建期 `Object.assign(MLD.pages.settings, {...})`。
+  仍剩 `00-state`（`init: hooks, register, run` 里 `register`/`run` 是挂在属性上的函数表达式，
+  要先抽成顶层 `function`）。
 - **无 `@export` 的纯副作用段**（`10b4-bind-events`、`99-boot`）和**在顶层登记钩子的段**
   （`00-state2-schema` 的 `MLD.init.register(...)`）暂不转，等构建支持「只有 import、没有 export」的模块。
 - `00-i18n.js` 单独产出 `i18n.js`，不进 `app.js`，永远不参与 ESM 迁移。

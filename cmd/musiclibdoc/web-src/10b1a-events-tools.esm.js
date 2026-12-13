@@ -11,7 +11,7 @@
  * @import tools: openToolPage, renderToolFolders, setToolFolder
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.js";
+import { $$, $ } from "./01-core.esm.js";
 
 const S = MLD.state;
 

@@ -4,7 +4,7 @@
  * @import settings: cacheSectionVisible, loadCacheInfo, loadDirProbe, stopDirProbeTimer
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.js";
+import { $ } from "./01-core.esm.js";
 
 let drawerScrollY = 0;
 export function setDrawerOpen(open) {

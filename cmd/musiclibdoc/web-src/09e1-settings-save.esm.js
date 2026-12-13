@@ -11,8 +11,8 @@
  * @import tools: closeDrawer
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.js";
-import { toast } from "./01-core.js";
+import { $ } from "./01-core.esm.js";
+import { toast } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
 import { configSaveBody } from "./09e0-config-payload.esm.js";
 

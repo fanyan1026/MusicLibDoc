@@ -6,8 +6,8 @@
  * @import settings: cacheSectionVisible
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.js";
-import { esc, api, toast, API_BASE } from "./01-core.js";
+import { $ } from "./01-core.esm.js";
+import { esc, api, toast, API_BASE } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
 import { cacheSectionVisible } from "./09g-settings-panels.esm.js";
 

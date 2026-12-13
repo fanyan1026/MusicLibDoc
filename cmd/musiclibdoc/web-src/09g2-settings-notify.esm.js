@@ -5,8 +5,8 @@
  * @import i18n: tr, trApiItem
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.js";
-import { esc, api } from "./01-core.js";
+import { $ } from "./01-core.esm.js";
+import { esc, api } from "./01-core.esm.js";
 import { tr, trApiItem } from "./00-i18n.js";
 
 export function notifyFormBody() {
