@@ -36,7 +36,8 @@
 | `06a1-inline-lyrics.js` | 内嵌歌词：写入音频、导出为 .lrc，均走确认弹窗 |
 | `06b-download-fix.js` | 专辑匹配判定、直播结果回填、下载入口与预览请求 |
 | `06b0-download-row.js` | 下载预览行级组件：歌词逐行对比 HTML、候选动作标签与可勾选判断 |
-| `06b1-download-preview.js` | 下载预览编排、曲目勾选与执行下载 |
+| `06b1-download-preview.js` | 下载预览编排、曲目勾选联动与执行下载 |
+| `06b1a-download-compare.js` | 预览两块 HTML：右侧逐行对比、左侧整张曲目勾选 |
 | `06b2-download-fix-actions.js` | 批量下载、专辑/曲目修复、重命名音频 |
 | `06b3-modal-jobs.js` | 弹窗 request 与后台查询任务绑定、关闭时取消 |
 | `06c-actions-album.js` | 专辑匹配/核对、快速修复、批量修复 |
@@ -53,7 +54,8 @@
 | `07c-playback.js` | 试听与歌词联动、整体偏移调整；歌词行/工具条通过 `MLD.ui` 取 07c1 的 helper |
 | `07c1-playback-lyric.js` | 歌词渲染：`lyricHtml`、偏移工具条、逐句行 HTML；挂到 `MLD.ui` |
 | `07c2-audio-diagnose.js` | 音频加载失败诊断：Range 取后端错误 + `/api/diag/audio` 摊开权限；挂到 `MLD.ui` |
-| `08-jobs.js` | 任务核心：进度换算、扫描槽位锁定、跟随者轮询、跨客户端 busy 探测；暴露 `MLD.jobs` |
+| `08-jobs.js` | 任务核心：时间/进度换算、跟随者轮询与分发、任务条关闭状态；暴露 `MLD.jobs` |
+| `08-jobs2-scan-slot.js` | 扫描槽位：扫描/全自动按钮锁定、占槽任务类型与跨客户端 busy 探测 |
 | `08a-job-detail.js` | 任务条：标题/阶段/进度/日志/结果汇总；通过 `MLD.jobs` 取核心 helper |
 | `08a1-job-modal.js` | 任务详情弹窗：元信息、结果/队列/日志与失败项重试 |
 | `08a2-job-list.js` | 任务面板列表：排队/运行行渲染、取消按钮、一次性 `/api/jobs` 轮询 |
@@ -111,7 +113,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 93 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 95 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

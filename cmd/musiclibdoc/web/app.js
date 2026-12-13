@@ -2997,8 +2997,7 @@ Object.assign(MLD.actions, { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable
 const { $$, $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
-// 行级对比与候选标签在 06b0-download-row 里先加载。
-const { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable } = MLD.actions;
+// 行级对比与候选标签在 06b0-download-row，两块 HTML 在 06b1a，均先于本段加载。
 
 function renderDownloadPreview(d, opts) {
   const q = opts || {};
@@ -3008,76 +3007,9 @@ function renderDownloadPreview(d, opts) {
   const locked = items.filter(it => it.action === "locked").length;
   const similarSkip = items.filter(it => it.action === "skip" && it.diff).length;
   const noCand = items.filter(it => it.action === "no_candidate" || it.action === "no_slot").length;
-  // 只把真正要写盘的曲目列出来：缺歌词、差异大待确认；差异不大/锁定/无候选不占列表。
-  const actionable = items.filter(it => it.action === "download" || it.action === "cover");
-  const pct = v => `${Math.round((Number(v) || 0) * 100)}%`;
-  const rows = actionable.map((it, i) => {
-    const local = it.local || {};
-    const cand = it.candidate || null;
-    const diff = it.diff || null;
-    const checked = it.action === "download" || (q.forceAll && it.action === "cover");
-    const cb = `<input type="checkbox" data-pv-id="${esc(it.id)}"${checked ? " checked" : ""} aria-label="${tr("下载 {name}", { name: esc(it.name || "") })}">`;
-    const isCover = it.action === "cover";
-    const upgradeAxis = isCover && diff && diff.upgrade;
-    const badge = isCover ? (upgradeAxis ? tr("补时间轴") : tr("差异大")) : tr("缺歌词");
-    const badgeCls = isCover ? (upgradeAxis ? "warn" : "bad") : "ok";
-    const localMeta = it.status === "missing"
-      ? tr("本地暂无 .lrc")
-      : tr("本地 {n} 行{cover}{untimed}", {
-          n: local.lines || 0,
-          cover: local.coverage != null ? tr(" · 覆盖 {pct}", { pct: pct(local.coverage) }) : "",
-          untimed: Number(local.coverage || 0) <= 0.01 ? tr(" · 无时间轴") : "",
-        });
-    const candMeta = cand
-      ? tr("{source} · {score} 分 · {lines} 行 · 覆盖 {pct}", {
-          source: esc(cand.source || tr("平台")), score: Number(cand.score || 0).toFixed(1),
-          lines: cand.lines || 0, pct: pct(cand.coverage),
-        })
-      : tr("平台没有可用候选");
-    let diffText = esc(it.reason || "");
-    if (diff) {
-      const sign = diff.line_delta > 0 ? "+" : "";
-      diffText = tr("相似度 {sim} · 行数差 {delta} · 时间轴覆盖 {before} → {after}", {
-        sim: pct(diff.sim), delta: sign + diff.line_delta,
-        before: pct(diff.coverage_before), after: pct(diff.coverage_after),
-      });
-      if (diff.upgrade) diffText += tr(" · 正文基本一致，候选可补时间轴");
-    }
-    return `<div class="preview-row" data-pv-row="${i}">
-      <div class="preview-row-head">
-        <div class="sr-check">${cb}</div>
-        <div class="preview-head-main">
-          <div class="preview-name">${esc(it.name || "")}</div>
-          <div class="preview-path">${esc(it.path || "")}</div>
-        </div>
-        <span class="pv-badge ${badgeCls}">${badge}</span>
-      </div>
-      <div class="pv-diff ${badgeCls}">${diffText}</div>
-      <div class="preview-compare">
-        <section class="compare-side local">
-          <div class="compare-head"><span class="compare-label">${tr("本地歌词")}</span><span class="compare-meta">${localMeta}</span></div>
-          ${compareLyricLinesHTML(local.text, { empty: tr("本地没有 .lrc，将直接下载平台歌词") })}
-        </section>
-        <div class="compare-vs">VS</div>
-        <section class="compare-side remote${isCover ? " diff" : ""}">
-          <div class="compare-head"><span class="compare-label">${tr("平台候选")}</span><span class="compare-meta">${candMeta}</span></div>
-          ${compareLyricLinesHTML((cand && cand.text) || it.reason, { empty: tr("没有可用候选") })}
-        </section>
-      </div>
-    </div>`;
-  }).join("");
-
-  const trackRows = items.map((it, i) => {
-    const meta = pvTrackMeta(it);
-    const pickable = pvTrackPickable(it);
-    const checked = pickable && (it.action === "download" || (q.forceAll && it.action === "cover"));
-    return `<label class="track-pick${pickable ? "" : " disabled"}${checked ? " on" : ""}" data-track-row="${esc(it.id)}">
-      <input type="checkbox" data-pv-track="${esc(it.id)}"${checked ? " checked" : ""}${pickable ? "" : " disabled"} aria-label="${esc(it.name || "")}">
-      <span class="tp-index">${String(i + 1).padStart(2, "0")}</span>
-      <span class="tp-name" title="${esc(it.name || "")}">${esc(it.name || "")}</span>
-      <span class="tp-badge ${meta.cls}">${meta.label}</span>
-    </label>`;
-  }).join("");
+  const rows = MLD.actions.pvCompareRows(items, q);
+  const trackRows = MLD.actions.pvTrackRows(items, q);
+  const pickableCount = items.filter(MLD.actions.pvTrackPickable).length;
 
   const summary = tr("平台 {platform} · 缺歌词 {missing} · 差异大待确认 {coverable} · 差异不大跳过 {similar} · 锁定 {locked} · 无候选 {noCand}", {
     platform: esc((d.platform && (d.platform.source + " · " + d.platform.name)) || ""),
@@ -3108,7 +3040,6 @@ function renderDownloadPreview(d, opts) {
 
   const trackBoxes = () => $$("#modalBody [data-pv-track]").filter(cb => !cb.disabled);
   const selIds = () => trackBoxes().filter(cb => cb.checked).map(cb => cb.getAttribute("data-pv-track"));
-  const pickableCount = items.filter(pvTrackPickable).length;
   const refresh = () => {
     const sel = selIds();
     const selSet = new Set(sel);
@@ -3167,6 +3098,94 @@ function renderDownloadPreview(d, opts) {
 Object.assign(MLD.actions, {
   renderDownloadPreview,
 });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { esc } = MLD.core;
+const { tr } = MLD.i18n;
+const { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable } = MLD.actions;
+
+/* 下载预览的两块 HTML：右侧逐行对比、左侧整张曲目勾选。
+   两者只生成字符串，勾选联动与提交在 06b1 里。 */
+const pct = v => `${Math.round((Number(v) || 0) * 100)}%`;
+
+function pvCompareRows(items, opts) {
+  const q = opts || {};
+  // 只把真正要写盘的曲目列出来：缺歌词、差异大待确认；差异不大/锁定/无候选不占列表。
+  const actionable = items.filter(it => it.action === "download" || it.action === "cover");
+  return actionable.map((it, i) => {
+    const local = it.local || {};
+    const cand = it.candidate || null;
+    const diff = it.diff || null;
+    const checked = it.action === "download" || (q.forceAll && it.action === "cover");
+    const cb = `<input type="checkbox" data-pv-id="${esc(it.id)}"${checked ? " checked" : ""} aria-label="${tr("下载 {name}", { name: esc(it.name || "") })}">`;
+    const isCover = it.action === "cover";
+    const upgradeAxis = isCover && diff && diff.upgrade;
+    const badge = isCover ? (upgradeAxis ? tr("补时间轴") : tr("差异大")) : tr("缺歌词");
+    const badgeCls = isCover ? (upgradeAxis ? "warn" : "bad") : "ok";
+    const localMeta = it.status === "missing"
+      ? tr("本地暂无 .lrc")
+      : tr("本地 {n} 行{cover}{untimed}", {
+          n: local.lines || 0,
+          cover: local.coverage != null ? tr(" · 覆盖 {pct}", { pct: pct(local.coverage) }) : "",
+          untimed: Number(local.coverage || 0) <= 0.01 ? tr(" · 无时间轴") : "",
+        });
+    const candMeta = cand
+      ? tr("{source} · {score} 分 · {lines} 行 · 覆盖 {pct}", {
+          source: esc(cand.source || tr("平台")), score: Number(cand.score || 0).toFixed(1),
+          lines: cand.lines || 0, pct: pct(cand.coverage),
+        })
+      : tr("平台没有可用候选");
+    let diffText = esc(it.reason || "");
+    if (diff) {
+      const sign = diff.line_delta > 0 ? "+" : "";
+      diffText = tr("相似度 {sim} · 行数差 {delta} · 时间轴覆盖 {before} → {after}", {
+        sim: pct(diff.sim), delta: sign + diff.line_delta,
+        before: pct(diff.coverage_before), after: pct(diff.coverage_after),
+      });
+      if (diff.upgrade) diffText += tr(" · 正文基本一致，候选可补时间轴");
+    }
+    return `<div class="preview-row" data-pv-row="${i}">
+      <div class="preview-row-head">
+        <div class="sr-check">${cb}</div>
+        <div class="preview-head-main">
+          <div class="preview-name">${esc(it.name || "")}</div>
+          <div class="preview-path">${esc(it.path || "")}</div>
+        </div>
+        <span class="pv-badge ${badgeCls}">${badge}</span>
+      </div>
+      <div class="pv-diff ${badgeCls}">${diffText}</div>
+      <div class="preview-compare">
+        <section class="compare-side local">
+          <div class="compare-head"><span class="compare-label">${tr("本地歌词")}</span><span class="compare-meta">${localMeta}</span></div>
+          ${compareLyricLinesHTML(local.text, { empty: tr("本地没有 .lrc，将直接下载平台歌词") })}
+        </section>
+        <div class="compare-vs">VS</div>
+        <section class="compare-side remote${isCover ? " diff" : ""}">
+          <div class="compare-head"><span class="compare-label">${tr("平台候选")}</span><span class="compare-meta">${candMeta}</span></div>
+          ${compareLyricLinesHTML((cand && cand.text) || it.reason, { empty: tr("没有可用候选") })}
+        </section>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function pvTrackRows(items, opts) {
+  const q = opts || {};
+  return items.map((it, i) => {
+    const meta = pvTrackMeta(it);
+    const pickable = pvTrackPickable(it);
+    const checked = pickable && (it.action === "download" || (q.forceAll && it.action === "cover"));
+    return `<label class="track-pick${pickable ? "" : " disabled"}${checked ? " on" : ""}" data-track-row="${esc(it.id)}">
+      <input type="checkbox" data-pv-track="${esc(it.id)}"${checked ? " checked" : ""}${pickable ? "" : " disabled"} aria-label="${esc(it.name || "")}">
+      <span class="tp-index">${String(i + 1).padStart(2, "0")}</span>
+      <span class="tp-name" title="${esc(it.name || "")}">${esc(it.name || "")}</span>
+      <span class="tp-badge ${meta.cls}">${meta.label}</span>
+    </label>`;
+  }).join("");
+}
+
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { pvCompareRows, pvTrackRows });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -4499,52 +4518,6 @@ function jobPct(j) {
   return j.total ? Math.min(100, Math.round(j.progress / j.total * 100)) : 0;
 }
 
-/* 扫描进行中时锁住「扫描 / 全自动」按钮：连点只会堆出一串重复扫描，
-   后端现在也会对重复扫描返回 409，这里先在前端挡住。 */
-function setScanBusy(on, label) {
-  const scan = $("#btnScan"), auto = $("#btnAuto");
-  if (scan) {
-    scan.disabled = !!on;
-    scan.textContent = on ? (label || tr("扫描中…")) : tr("扫描音乐库");
-  }
-  if (auto) auto.disabled = !!on;
-}
-
-// 扫描/全自动按钮的锁定状态由所有正在被跟随的任务共同决定。
-// 以前只看全局 S.jobKind：扫描中点一次候选检索，扫描完成后按钮会永久卡在禁用态。
-// 这些任务类型都占用后端的扫描槽位（ScanJobBusy），只要有一个在跑，再点扫描
-// 只会拿到 409，所以按钮必须一起锁住。download / cue_tag 也在 NewJob 里置了
-// HoldsScanSlot（下载要独占扫描槽位），漏加就会出现「按钮能点、后端 409」。
-const SCAN_SLOT_KINDS = ["scan", "auto", "watchscan", "fix", "organize", "cue", "cue_tag", "download"];
-function syncScanBusy() {
-  // 本地跟随的任务 + 后端全局槽位占用：另一台设备/另一个浏览器启动扫描或下载时，
-  // 本页面没有对应的 watcher，只看本地会把按钮放出来，点下去就是 409。
-  const local = (S.jobWatchers || []).filter(w => !w.done &&
-    SCAN_SLOT_KINDS.includes(w.kind));
-  const scanning = local.some(w => w.kind === "scan" || w.kind === "auto" || w.kind === "watchscan");
-  // 占槽位的也可能是下载/整理，此时显示「任务进行中」，不要谎称正在扫描。
-  setScanBusy(local.length > 0 || !!S.scanBusyRemote, scanning ? tr("扫描中…") : tr("任务进行中…"));
-}
-
-/* 跨客户端扫描槽位探测：本页面没有跟随任何任务时，1 秒轮询是停的，看不到别的
-   浏览器/设备启动的扫描或下载。这里低频读后端全局 scan_busy，只更新按钮可用性，
-   不渲染别人的任务（它们的日志/进度不属于当前页面）。 */
-let _scanBusyTimer = null;
-function ensureScanBusyPoll() {
-  if (_scanBusyTimer) return;
-  _scanBusyTimer = setInterval(async () => {
-    if (document.hidden || liveWatchers().length) return; // 本地任务由 1 秒轮询顺带更新
-    try {
-      const d = await MLD.net.api("/api/jobs");
-      const next = !!(d && d.scan_busy);
-      if (next !== !!S.scanBusyRemote) {
-        S.scanBusyRemote = next;
-        syncScanBusy();
-      }
-    } catch (e) { /* 网络抖动忽略，下次再试 */ }
-  }, 4000);
-}
-
 // 关闭按钮的可见性只看当前显示的任务：正在跑时藏起来（避免把进度条关掉后再也
 // 找不到入口），排队/已结束时显示。以前每次 watchJob 都无条件隐藏、finish 又
 // 无条件显示，多个任务并发时按钮会来回闪，而且旧任务还在跑时用户关不掉任务条。
@@ -4594,7 +4567,7 @@ async function pollWatchersOnce() {
     if (d) MLD.jobs.renderJobList(d.running, d.queued);
     if (d) {
       S.scanBusyRemote = !!d.scan_busy;
-      syncScanBusy();
+      MLD.jobs.syncScanBusy();
     }
     const running = (d && d.running) || [];
     const queued = (d && d.queued) || [];
@@ -4636,13 +4609,66 @@ async function applyWatcherJob(w, j) {
   if (JOB_FINAL.includes(j.status)) await MLD.jobs.finishWatcher(w, j);
 }
 
-/* 任务轮询与扫描槽位：列表、定时器、跨客户端 busy 探测。 */
+/* 任务轮询：列表、定时器、跟随者分发。扫描槽位在 08-jobs2 里，本段加载在其后。 */
 MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, {
-  setScanBusy, syncScanBusy, fmtTimeCS, offsetLabel,
-  jobPct, JOB_FINAL, syncJobClose, liveWatchers, ensureJobPoller,
-  ensureScanBusyPoll, applyWatcherJob,
+  fmtTimeCS, offsetLabel, jobPct, JOB_FINAL, syncJobClose,
+  liveWatchers, ensureJobPoller, applyWatcherJob,
 });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { tr } = MLD.i18n;
+
+/* 扫描槽位：扫描/全自动按钮的锁定与跨客户端占用探测。
+   与任务轮询分开：轮询只关心跟随者的进度，槽位只在按钮可用性上体现。 */
+function setScanBusy(on, label) {
+  const scan = $("#btnScan"), auto = $("#btnAuto");
+  if (scan) {
+    scan.disabled = !!on;
+    scan.textContent = on ? (label || tr("扫描中…")) : tr("扫描音乐库");
+  }
+  if (auto) auto.disabled = !!on;
+}
+
+// 扫描/全自动按钮的锁定状态由所有正在被跟随的任务共同决定。
+// 以前只看全局 S.jobKind：扫描中点一次候选检索，扫描完成后按钮会永久卡在禁用态。
+// 这些任务类型都占用后端的扫描槽位（ScanJobBusy），只要有一个在跑，再点扫描
+// 只会拿到 409，所以按钮必须一起锁住。download / cue_tag 也在 NewJob 里置了
+// HoldsScanSlot（下载要独占扫描槽位），漏加就会出现「按钮能点、后端 409」。
+const SCAN_SLOT_KINDS = ["scan", "auto", "watchscan", "fix", "organize", "cue", "cue_tag", "download"];
+function syncScanBusy() {
+  // 本地跟随的任务 + 后端全局槽位占用：另一台设备/另一个浏览器启动扫描或下载时，
+  // 本页面没有对应的 watcher，只看本地会把按钮放出来，点下去就是 409。
+  const local = (S.jobWatchers || []).filter(w => !w.done &&
+    SCAN_SLOT_KINDS.includes(w.kind));
+  const scanning = local.some(w => w.kind === "scan" || w.kind === "auto" || w.kind === "watchscan");
+  // 占槽位的也可能是下载/整理，此时显示「任务进行中」，不要谎称正在扫描。
+  setScanBusy(local.length > 0 || !!S.scanBusyRemote, scanning ? tr("扫描中…") : tr("任务进行中…"));
+}
+
+/* 跨客户端扫描槽位探测：本页面没有跟随任何任务时，1 秒轮询是停的，看不到别的
+   浏览器/设备启动的扫描或下载。这里低频读后端全局 scan_busy，只更新按钮可用性，
+   不渲染别人的任务（它们的日志/进度不属于当前页面）。 */
+let _scanBusyTimer = null;
+function ensureScanBusyPoll() {
+  if (_scanBusyTimer) return;
+  _scanBusyTimer = setInterval(async () => {
+    if (document.hidden || MLD.jobs.liveWatchers().length) return; // 本地任务由 1 秒轮询顺带更新
+    try {
+      const d = await MLD.net.api("/api/jobs");
+      const next = !!(d && d.scan_busy);
+      if (next !== !!S.scanBusyRemote) {
+        S.scanBusyRemote = next;
+        syncScanBusy();
+      }
+    } catch (e) { /* 网络抖动忽略，下次再试 */ }
+  }, 4000);
+}
+
+MLD.jobs = MLD.jobs || {};
+Object.assign(MLD.jobs, { setScanBusy, SCAN_SLOT_KINDS, syncScanBusy, ensureScanBusyPoll });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
