@@ -61,7 +61,8 @@
 | `09a-tools.js` | 地区类别表：种子行与配置合并、整理分类层、`fillOrgForm` 回填；暴露 `MLD.tools` |
 | `09a1-tool-pages.js` | 待整理工作台：页面切换、整理/CUE 初始化、按源目录分组与筛选 |
 | `09a2-drawer.js` | 设置抽屉开关：滚动锁定、关闭时停缓存与体检轮询 |
-| `09a2-services.js` | 接口源健康、Cookie 保存状态/清除/登录态检测；暴露 `MLD.services` 基础入口 |
+| `09a2-services.js` | 接口源健康与体检请求；初始化 `MLD.services` 命名空间 |
+| `09a2c-services-cookie.js` | Cookie 保存状态、清除、输入即失效与延迟检测 |
 | `09a3-services-net.js` | 网络诊断（DNS/TCP/TLS/HTTP 分层）与歌手别名联网查询 |
 | `09a4-cue.js` | CUE 扫描、补标签改名、整轨分割与续切 |
 | `09a5-tools-table.js` | 地区类别表渲染：三列可编辑行、行内改值与删除 |
@@ -98,7 +99,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 80 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 81 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

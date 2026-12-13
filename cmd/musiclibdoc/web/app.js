@@ -5470,7 +5470,6 @@ function closeDrawer() {
 Object.assign(MLD.tools, { setDrawerOpen, closeDrawer });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr, trApiItem } = MLD.i18n;
@@ -5522,6 +5521,19 @@ async function loadSourceHealth(probe) {
   }
 }
 
+/* 接口源健康与 Cookie：共享同一个 MLD.services 命名空间。 */
+MLD.services = MLD.services || {};
+Object.assign(MLD.services, {
+  renderSourceHealth, loadSourceHealth,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
+const { tr, trApiItem } = MLD.i18n;
+
+/* Cookie 保存状态：只回传是否已保存与字符数，不回显明文。 */
 /* Cookie 保存状态：GET 不回显明文，只回传是否已保存 + 字符数 */
 function renderCookieSaved() {
   const c = (S.config || {}).cookies || {};
@@ -5650,9 +5662,10 @@ async function checkCookies() {
 
 /* 接口状态与 Cookie：源健康、Cookie 保存状态/清除/登录态检测。 */
 MLD.services = MLD.services || {};
+
 Object.assign(MLD.services, {
-  renderSourceHealth, loadSourceHealth, renderCookieSaved, clearCookie,
-  renderCookieState, invalidateCookieState, scheduleCookieCheck, checkCookies,
+  renderCookieSaved, clearCookie, renderCookieState,
+  invalidateCookieState, scheduleCookieCheck, checkCookies,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
