@@ -4764,10 +4764,12 @@ Object.assign(MLD.jobs, { setScanBusy, SCAN_SLOT_KINDS, syncScanBusy, ensureScan
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, API_BASE } = MLD.core;
-const { tr, trServer, trFixDetails, trJobResult, trApiItem, trJobTitle, trJobMessage, trAction, trJobLog } = MLD.i18n;
+const { esc } = MLD.core;
+const { tr, trJobTitle, trJobMessage, trJobLog } = MLD.i18n;
 
-const { jobPct, JOB_FINAL, syncJobClose } = MLD.jobs;
+const { jobPct, syncJobClose } = MLD.jobs;
+// 结果汇总（统计行 + 明细表 + 折叠块）在 08a-job-result，加载晚于本段。
+const jobResultHtml = (...a) => MLD.jobs.jobResultHtml(...a);
 
 function renderJob(j) {
   S.job = j;
@@ -4790,8 +4792,31 @@ function renderJob(j) {
   cancelBtn.disabled = j.status === "cancelling";
   $("#jobLog").innerHTML = (j.logs || []).map(l =>
     `<div class="l-${esc(l.l)}">${esc(l.t)} ${esc(trJobLog(l))}</div>`).join("");
+  const finished = MLD.jobs.JOB_FINAL.includes(j.status);
+  const resultHtml = jobResultHtml(j, finished);
+  if (resultHtml) {
+    $("#jobResult").classList.remove("hidden");
+    $("#jobResult").innerHTML = resultHtml;
+  } else {
+    $("#jobResult").classList.add("hidden");
+    $("#jobResult").innerHTML = "";
+  }
+  if (S.jobDetailOpen) MLD.jobs.renderJobDetail(j);
+  syncJobClose();
+  MLD.actions.syncJobbarSpace();
+}
+
+/* 任务条：标题/阶段/进度/日志；结果汇总见 08a-job-result。 */
+Object.assign(MLD.jobs, { renderJob });
+})(window.MLD = window.MLD || {});
+/* 任务结果汇总：把 job.summary 翻成「一行统计 + 明细表 + 折叠块」的 HTML。
+ * 纯计算，不读 DOM；由 08a 的 renderJob 决定是否显示。 */
+(function (MLD) {
+const { esc, API_BASE } = MLD.core;
+const { tr, trServer, trFixDetails, trJobResult, trApiItem, trAction } = MLD.i18n;
+
+function jobResultHtml(j, finished) {
   const sum = j.summary || {};
-  const finished = JOB_FINAL.includes(j.status);
   const bits = [];
   if (j.kind === "scan" || sum.reused != null) {
     if (sum.reused != null) bits.push(tr("复用 {n}", { n: sum.reused }));
@@ -4854,23 +4879,14 @@ function renderJob(j) {
   const emptyRoots = Array.isArray(sum.empty_roots) ? sum.empty_roots : [];
   const emptyRootsBlock = emptyRoots.length ?
     `<details style="margin-top:8px"><summary style="color:var(--amber)">${tr("可疑空根（共 {n} 个，旧记录已保留）", { n: emptyRoots.length })}</summary><pre style="white-space:pre-wrap;word-break:break-all">${esc(emptyRoots.join("\n"))}</pre></details>` : "";
-  if (finished && (hasRows || bits.length || skippedDirsBlock || emptyRootsBlock)) {
-    $("#jobResult").classList.remove("hidden");
-    $("#jobResult").innerHTML =
-      (bits.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">${bits.join(" · ")}</div>` : "") +
-      (hasRows ? `<table><thead><tr><th>${tr("动作")}</th><th>${tr("曲目")}</th><th>${tr("结果")}</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "") +
-      skippedDirsBlock + emptyRootsBlock;
-  } else {
-    $("#jobResult").classList.add("hidden");
-    $("#jobResult").innerHTML = "";
-  }
-  if (S.jobDetailOpen) MLD.jobs.renderJobDetail(j);
-  syncJobClose();
-  MLD.actions.syncJobbarSpace();
+  if (!finished || !(hasRows || bits.length || skippedDirsBlock || emptyRootsBlock)) return "";
+  return (bits.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">${bits.join(" · ")}</div>` : "") +
+    (hasRows ? `<table><thead><tr><th>${tr("动作")}</th><th>${tr("曲目")}</th><th>${tr("结果")}</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "") +
+    skippedDirsBlock + emptyRootsBlock;
 }
 
-/* 任务条：标题/阶段/进度/日志/结果汇总。 */
-Object.assign(MLD.jobs, { renderJob });
+/* 任务结果 HTML（纯计算）。 */
+Object.assign(MLD.jobs, { jobResultHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
