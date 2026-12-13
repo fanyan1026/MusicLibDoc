@@ -23,7 +23,10 @@
 | `05a-album-grid.js` | 专辑网格、分页、视图内搜索、列表卡片事件 |
 | `05b-track-card.js` | 曲目卡片、单曲动作计划与按钮 |
 | `06a-actions-core.js` | 任务启动、内联写入/标记、可修动作、dry-run 与查询任务 |
-| `06b-download-fix.js` | 专辑辅助查询、下载预览与执行、专辑修复、单曲重命名、候选弹窗任务 |
+| `06b-download-fix.js` | 专辑匹配判定、直播结果回填、下载入口与预览请求 |
+| `06b1-download-preview.js` | 下载预览、逐行对比、曲目勾选与执行下载 |
+| `06b2-download-fix-actions.js` | 批量下载、专辑/曲目修复、重命名音频 |
+| `06b3-modal-jobs.js` | 弹窗 request 与后台查询任务绑定、关闭时取消 |
 | `06c-actions-album.js` | 专辑匹配/核对、快速修复、批量修复 |
 | `06d-actions-auto.js` | 确认建议版本、自动处理、标签预览与批量刮削 |
 | `06e1-version-search.js` | 版本手动查询条：表单渲染与按钮/回车绑定 |
@@ -72,7 +75,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 53 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 56 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （`saveMode` / `restoreMode` / `setState` 等）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
@@ -111,7 +114,7 @@
 
 ## 什么时候切 ES module
 
-现在 53 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
+现在 56 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
 满足下面四条再开始：
 
 1. **每个分段能列出明确依赖**：现在业务代码仍从 `MLD.library` / `MLD.actions` 这类大对象取入口；

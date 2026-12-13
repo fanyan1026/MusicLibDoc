@@ -2732,7 +2732,7 @@ Object.assign(MLD.actions, { trackById, inlineWrite, inlineExport, flagTrack, lo
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
+const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 
@@ -2841,12 +2841,25 @@ async function previewAlbumDownload(albumId, opts) {
       return;
     }
     if (!d.matched) return MLD.actions.openVersions(albumId, {});
-    renderDownloadPreview(d, q);
+    MLD.actions.renderDownloadPreview(d, q);
   } catch (e) {
     if (!MLD.ui.isCurrentModalRequest(request)) return;
     showPreviewError(title, albumId, q, e.message);
   }
 }
+
+/* 专辑下载入口：匹配判定、直播结果回填、预览请求与失败重试。 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, {
+  albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch,
+  applyLiveResolveItems, renderMainKeepScroll, autoMatchAlbum,
+  downloadAlbumFlow, showPreviewError, previewAlbumDownload,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $$, $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
+const { tr } = MLD.i18n;
 
 function compareLyricLinesHTML(text, opts) {
   const q = opts || {};
@@ -3050,6 +3063,17 @@ function renderDownloadPreview(d, opts) {
   }));
 }
 
+/* 下载预览：逐行对比、曲目勾选、执行下载。 */
+Object.assign(MLD.actions, {
+  compareLyricLinesHTML, pvTrackMeta, pvTrackPickable, renderDownloadPreview,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { api, toast } = MLD.core;
+const { tr } = MLD.i18n;
+const { albumById, albumIsMatched } = MLD.actions;
+
 async function downloadAlbums(ids) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
   // 批量下载不再逐张弹计划窗：直接进后台任务。
@@ -3128,6 +3152,15 @@ async function renameAudioTrack(id) {
   }), tr("重命名音频"), () => MLD.settings.refreshData());
 }
 
+/* 批量下载、专辑/曲目修复与重命名音频。 */
+Object.assign(MLD.actions, {
+  downloadAlbums, downloadTracks, fixAlbum, fixTracks, fixTrackCode,
+  renameAudioTrack,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { api } = MLD.core;
+
 /* ---------------- 重命名预览 ---------------- */
 /* ---------------- 候选弹窗 ---------------- */
 /* 弹窗只认「关闭」按钮：背景/窗口里的任何点击都不关，避免候选看到一半、编辑的字还没保存就消失。
@@ -3153,9 +3186,8 @@ async function cancelModalJobs(request) {
   }
 }
 
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, renderMainKeepScroll, autoMatchAlbum, downloadAlbumFlow, showPreviewError, previewAlbumDownload, compareLyricLinesHTML, pvTrackMeta, pvTrackPickable, renderDownloadPreview, downloadAlbums, downloadTracks, fixAlbum, fixTracks, fixTrackCode, renameAudioTrack, trackModalJob, cancelModalJobs });
+/* 弹窗 request 与后台查询任务的绑定、关闭时取消。 */
+Object.assign(MLD.actions, { trackModalJob, cancelModalJobs });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;

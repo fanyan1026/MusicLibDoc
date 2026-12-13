@@ -263,6 +263,17 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.actions?.albumById === "function"
       && typeof window.MLD?.actions?.previewAlbumDownload === "function"
       && typeof window.MLD?.actions?.pickAlbumVersion === "function",
+    downloadFlow: typeof window.MLD?.actions?.albumIsMatched === "function"
+      && typeof window.MLD?.actions?.downloadAlbumFlow === "function"
+      && typeof window.MLD?.actions?.applyLiveResolveItems === "function",
+    downloadPreview: typeof window.MLD?.actions?.renderDownloadPreview === "function"
+      && typeof window.MLD?.actions?.compareLyricLinesHTML === "function",
+    downloadActions: typeof window.MLD?.actions?.downloadAlbums === "function"
+      && typeof window.MLD?.actions?.downloadTracks === "function"
+      && typeof window.MLD?.actions?.fixAlbum === "function"
+      && typeof window.MLD?.actions?.renameAudioTrack === "function",
+    modalJobs: typeof window.MLD?.actions?.trackModalJob === "function"
+      && typeof window.MLD?.actions?.cancelModalJobs === "function",
     events: ["main", "settings", "jobs"].every(k => typeof window.MLD?.events?.[k] === "function"),
     hooks: Array.isArray(window.MLD?.init?.hooks) ? window.MLD.init.hooks.length : -1,
   }));
@@ -302,6 +313,10 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.nav).toBe(true);
   expect(loaded.main).toBe(true);
   expect(loaded.actions).toBe(true);
+  expect(loaded.downloadFlow).toBe(true);
+  expect(loaded.downloadPreview).toBe(true);
+  expect(loaded.downloadActions).toBe(true);
+  expect(loaded.modalJobs).toBe(true);
   expect(loaded.events).toBe(true);
   expect(loaded.hooks).toBeGreaterThan(0);
 });

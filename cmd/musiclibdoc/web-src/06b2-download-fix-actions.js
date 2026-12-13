@@ -1,0 +1,90 @@
+(function (MLD) {
+const S = MLD.state;
+const { api, toast } = MLD.core;
+const { tr } = MLD.i18n;
+const { albumById, albumIsMatched } = MLD.actions;
+
+async function downloadAlbums(ids) {
+  if (!ids.length) return toast(tr("请先勾选专辑"), "err");
+  // 批量下载不再逐张弹计划窗：直接进后台任务。
+  // 未匹配的专辑先走平台专辑匹配（元数据），已匹配的直接按现有平台专辑补缺/补时间轴。
+  const needMatch = ids.some(id => {
+    const al = albumById(id);
+    return al && !albumIsMatched(al);
+  });
+  const body = MLD.actions.withDryRun({
+    local_fix: false,
+    download: true,
+    tag_fix: false,
+    album_match: needMatch,
+    instrumental: false,
+    fill_meta: true,
+    zh: S.zhMode || "off",
+    bi: S.bi || "std",
+    album_ids: ids,
+    title: tr("下载歌词（{n} 张专辑）", { n: ids.length }),
+  });
+  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }),
+    tr("下载歌词（{n} 张专辑）", { n: ids.length }));
+}
+
+async function downloadTracks(ids) {
+  if (!ids.length) return toast(tr("先勾选或全选缺歌词的曲目"), "err");
+  // 缺歌词页不直接写盘：先按专辑归组，走“匹配专辑 → 预览补缺”的计划。
+  const albumIds = [];
+  ids.forEach(id => {
+    const t = S.tracks[id];
+    if (t && t.album_id && !albumIds.includes(t.album_id)) albumIds.push(t.album_id);
+  });
+  if (!albumIds.length) return toast(tr("这些曲目没有所属专辑信息"), "err");
+  MLD.main.openAlbumPlan(albumIds, false, "download");
+}
+
+async function fixAlbum(al) {
+  if (!al) return;
+  if (al.id) await MLD.library.ensureAlbumTracks(al.id);
+  if (!Array.isArray(al.tracks)) {
+    return toast(tr("读取这张专辑的曲目失败：{error}，请刷新后重试", { error: al.tracksError || tr("未知原因") }), "err");
+  }
+  const ids = [];
+  (al.tracks || []).forEach(t => {
+    if (MLD.actions.localActionsFor(t).length) ids.push(t.id);
+  });
+  if (!ids.length) return toast(tr("这张专辑没有可本地修复的问题"));
+  await MLD.actions.startJob(api("/api/fix", {
+    method: "POST",
+    body: JSON.stringify(MLD.actions.withDryRun({ ids }))
+  }), tr("修复本专辑"));
+}
+
+async function fixTracks(ids) {
+  const tracks = ids.map(id => S.tracks[id]).filter(Boolean);
+  if (!tracks.some(t => MLD.actions.localActionsFor(t).length)) return toast(tr("该曲目没有可本地修复的问题"));
+  await MLD.actions.startJob(api("/api/fix", {
+    method: "POST",
+    body: JSON.stringify(MLD.actions.withDryRun({ ids })),
+  }), tr("修复"));
+}
+
+async function fixTrackCode(id, code) {
+  // 行内「修复标签 / 整理双语」只修当前这一种问题，不顺手把同曲其它问题一起改。
+  if (!code) return fixTracks([id]);
+  await MLD.actions.quickFix(code, [], { zh: S.zhMode }, [id]);
+}
+
+async function renameAudioTrack(id) {
+  if (!S.config.rename_audio_with_lrc) {
+    return toast(tr("请先在设置里开启「允许重命名音频文件」"), "err");
+  }
+  await MLD.actions.startJob(api("/api/fix", {
+    method: "POST",
+    body: JSON.stringify(MLD.actions.withDryRun({ ids: [id], actions: ["rename_audio"] })),
+  }), tr("重命名音频"), () => MLD.settings.refreshData());
+}
+
+/* 批量下载、专辑/曲目修复与重命名音频。 */
+Object.assign(MLD.actions, {
+  downloadAlbums, downloadTracks, fixAlbum, fixTracks, fixTrackCode,
+  renameAudioTrack,
+});
+})(window.MLD = window.MLD || {});
