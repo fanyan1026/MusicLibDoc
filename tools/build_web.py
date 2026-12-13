@@ -59,13 +59,14 @@ def wrap_esm(name, text, nsmap, member_ns):
     """
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
-        from segment_ns import export_groups, parse_member
+        from segment_ns import export_groups, parse_member, side_effect_declared
     finally:
         sys.path.pop(0)
 
     groups = export_groups(text)
-    if not groups:
-        raise ValueError(f"{name}: ES module 段必须在头部声明 @export（命名空间 + 成员）")
+    if not groups and not side_effect_declared(text, text and name):
+        raise ValueError(f"{name}: ES module 段必须在头部声明 @export（命名空间 + 成员），"
+                         f"或声明 @sideeffect 并进 SIDE_EFFECT_SEGMENTS 允许表")
 
     dests, problems = [], []
 

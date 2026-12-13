@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from segment_ns import side_effect_declared  # noqa: E402
 ALLOWED_GLOBAL = set()
 
 
@@ -67,6 +69,10 @@ for p in sorted(SRC.glob("*.js")):
     if p.name in ALLOWED_GLOBAL:
         continue
     if p.name.endswith(".esm.js"):
+        # 侧效段（状态层根 / 钩子登记 / 启动编排）加载期确实要执行逻辑，
+        # 名单写死在 segment_ns.SIDE_EFFECT_SEGMENTS 里，不靠文件自己说了算。
+        if side_effect_declared(text, p.name):
+            continue
         lines = esm_bad_lines(text)
         if lines:
             bad_esm.append((p.name, lines))

@@ -13,6 +13,24 @@ HEADER_EXPORT = re.compile(
     r"^[ \t]*\*[ \t]*@export[ \t]+([A-Za-z_$][\w$.]*)[ \t]*:[ \t]*(.+?)[ \t]*$", re.M)
 HEADER_IMPORT = re.compile(
     r"^[ \t]*\*[ \t]*@import[ \t]+([A-Za-z_$][\w$.]*)[ \t]*:[ \t]*(.+?)[ \t]*$", re.M)
+SIDE_EFFECT_MARK = re.compile(r"^[ \t]*\*[ \t]*@sideeffect\b", re.M)
+
+# 允许『加载期就要真的执行逻辑』的分段：状态层根、钩子登记、启动编排。
+# 这几段天生是三条前提里的例外（99-boot 就是唯一启动入口本身），
+# 名字写死在这里，新增必须显式改这张表，避免「@sideeffect」变成随手可加的逃逸口。
+SIDE_EFFECT_SEGMENTS = {
+    "00-state.esm.js",
+    "00-state2-schema.esm.js",
+    "10b4-bind-events.esm.js",
+    "99-boot.esm.js",
+}
+
+
+def side_effect_declared(text, name=""):
+    """该段是否声明了 @sideeffect（且文件名在允许表里）。"""
+    if not SIDE_EFFECT_MARK.search(text):
+        return False
+    return not name or name in SIDE_EFFECT_SEGMENTS
 
 
 def parse_member(spec):

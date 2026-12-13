@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from segment_ns import export_groups, parse_member  # noqa: E402
+from segment_ns import export_groups, parse_member, side_effect_declared  # noqa: E402
 
 SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
 
@@ -78,7 +78,7 @@ def validate(name: str, src: Path = SRC) -> list[str]:
         return ["00-i18n.js: 它是单独产出 i18n.js 的文案表，不进 app.js，不参与 ESM 迁移"]
     text = path.read_text(encoding="utf-8", newline="")
     groups = export_groups(text)
-    if not groups:
+    if not groups and not side_effect_declared(text, name):
         return [f"{name}: 头部没有 @export"]
     reasons: list[str] = []
     kinds = def_kinds(text)
@@ -144,8 +144,8 @@ def convert(name: str, src: Path = SRC, check: bool = False) -> int:
         return 1
     text = path.read_text(encoding="utf-8", newline="")
     groups = export_groups(text)
-    if not groups:
-        print(f"{name}: 头部没有 @export，拒绝转换", file=sys.stderr)
+    if not groups and not side_effect_declared(text, name):
+        print(f"{name}: 头部没有 @export，也不是声明过 @sideeffect 的侧效段，拒绝转换", file=sys.stderr)
         return 1
     if ".esm.js" in name:
         print(f"{name}: 已经是 ES module", file=sys.stderr)

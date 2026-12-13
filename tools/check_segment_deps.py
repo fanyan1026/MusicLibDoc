@@ -432,8 +432,13 @@ def main() -> int:
     for p in files:
         if is_esm(p.name):
             exports = esm_exports(p)
-            # 一个 ES module 段可以导出多个命名空间（01-core 的 core/dom/net/ui）
-            conts, opaques = set(exports.keys()) or {nsmap[p.name]}, set()
+            # 容器归属仍要看正文：`MLD.state = S;` 这类「把外部对象交给命名空间」
+            # 在 ESM 段里照样存在，不看正文就会把 MLD.state 判成未知命名空间。
+            _e, sc_conts, sc_opaques = scan_file(p)
+            conts = set(exports.keys()) | sc_conts
+            if not conts and p.name in nsmap:
+                conts = {nsmap[p.name]}
+            opaques = sc_opaques
         else:
             exports, conts, opaques = scan_file(p)
         for c in conts:

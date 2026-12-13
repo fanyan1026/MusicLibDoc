@@ -1,4 +1,8 @@
 (function (MLD) {
+/* 
+ * @sideeffect 本段是状态层根：加载时就建好 MLD.state / pages / shared 容器
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 乐库医生 MusicLibDoc —— 状态层
  *
  * 全局状态 S 的字段登记、专辑/目录两种浏览模式的快照与还原、统一写入口。
@@ -78,17 +82,21 @@ const S = {
  * 分段按 tools/split_web.py 的 CUTS 顺序拼成一个 app.js，但每块通过
  * window.MLD 暴露明确入口，内部函数留在各自的 IIFE 里，不再往全局堆符号。
  */
-window.MLD = window.MLD || {};
 MLD.state = S;
 MLD.pages = MLD.pages || {};
-MLD.init = MLD.init || { hooks: [] };
 MLD.shared = MLD.shared || { refreshPromise: null, libStatsSig: null, modalRequestSeq: 0, catDirRows: [], cacheBusyTimer: null, drawerOpen: false };
-MLD.init.register = function (fn) {
-  if (typeof fn === "function") MLD.init.hooks.push(fn);
-};
-MLD.init.run = async function () {
-  for (const fn of MLD.init.hooks) await fn();
-};
+
+/* 初始化钩子：只登记，真正执行交给 99-boot 的 run()。 */
+const hooks = [];
+function register(fn) {
+  if (typeof fn === "function") hooks.push(fn);
+}
+async function run() {
+  for (const fn of hooks) await fn();
+}
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.init = MLD.init || {};
+Object.assign(MLD.init, { hooks, register, run });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 /* 状态字段登记、浏览模式快照与调试自检。状态对象在 00-state 里先建好。 */
