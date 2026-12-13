@@ -1,8 +1,8 @@
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr, trApiItem } = MLD.i18n;
+const { api, toast } = MLD.core;
+const { tr } = MLD.i18n;
 
 /* Cookie 保存状态：只回传是否已保存与字符数，不回显明文。 */
 /* Cookie 保存状态：GET 不回显明文，只回传是否已保存 + 字符数 */
@@ -57,85 +57,18 @@ async function clearCookie(platform, suffix, btn) {
   const input = $("#cfgCookie" + suffix);
   if (input) input.value = "";
   renderCookieSaved();
-  invalidateCookieState(suffix);
+  MLD.services.invalidateCookieState(suffix);
   toast(readbackErr
     ? tr("{label} Cookie 已清除，但回读配置失败，请刷新页面确认", { label })
     : tr("{label} Cookie 已清除，该平台将退回匿名访问", { label }), readbackErr ? "warn" : "ok");
 }
 
-/* Cookie 登录态检测 */
-const COOKIE_STATE = {
-  ok: { text: tr("有效"), cls: "ok" },
-  bad: { text: tr("失效"), cls: "bad" },
-  warn: { text: tr("受限"), cls: "warn" },
-  unset: { text: tr("未填写"), cls: "warn" },
-  unknown: { text: tr("未检测"), cls: "" },
-};
+/* Cookie 登录态检测在 09a2d（加载晚于本段），清除后走 MLD.services.invalidateCookieState。 */
 
-function renderCookieState(suffix, d) {
-  const box = $("#cookieState" + suffix);
-  if (!box) return;
-  if (!d) {
-    box.innerHTML = `<span class="muted">${tr("未检测")}</span>`;
-    return;
-  }
-  const st = COOKIE_STATE[d.state] || COOKIE_STATE.unknown;
-  const when = d.ts ? new Date(d.ts * 1000).toLocaleTimeString() : "";
-  box.innerHTML = `<span class="src-tag ${st.cls}">${st.text}</span>` +
-    `<span class="src-msg">${esc(trApiItem({ code: d.message_code, params: d.message_params, message: d.message }))}</span>` +
-    (when ? `<span class="src-time">${esc(when)}</span>` : "");
-}
-
-let cookieCheckTimer = 0;
-let cookieCheckSeq = 0;
-
-function invalidateCookieState(suffix) {
-  cookieCheckSeq++;
-  clearTimeout(cookieCheckTimer);
-  renderCookieState(suffix, null);
-}
-
-function scheduleCookieCheck() {
-  clearTimeout(cookieCheckTimer);
-  cookieCheckTimer = setTimeout(checkCookies, 500);
-}
-
-async function checkCookies() {
-  clearTimeout(cookieCheckTimer);
-  const seq = ++cookieCheckSeq;
-  const net = $("#cfgCookieNetease").value.trim();
-  const qq = $("#cfgCookieQq").value.trim();
-  const payload = {};
-  // 输入框为空时不要传空串：后端会沿用 config.json 里已保存的 Cookie。
-  // 保存后输入框不回显明文，若把空串传过去，检测会误报「未填写」，
-  // 让人误以为 Cookie 没保存上。只有粘贴了新值才用它做临时检测。
-  if (net) payload.netease = net;
-  if (qq) payload.qq = qq;
-  ["Netease", "Qq"].forEach(k => {
-    const box = $("#cookieState" + k);
-    if (box) box.innerHTML = `<span class="muted"><span class="spin"></span>${tr("正在检测登录态…")}</span>`;
-  });
-  try {
-    const d = await api("/api/cookie/check", {
-      method: "POST", body: JSON.stringify(payload)
-    });
-    if (seq !== cookieCheckSeq) return;
-    renderCookieState("Netease", d.netease);
-    renderCookieState("Qq", d.qq);
-  } catch (e) {
-    if (seq !== cookieCheckSeq) return;
-    ["Netease", "Qq"].forEach(k => {
-      const box = $("#cookieState" + k);
-      if (box) box.innerHTML = `<span class="src-tag bad">${tr("失败")}</span><span class="src-msg">${esc(e.message)}</span>`;
-    });
-  }
-}
-
-/* 接口状态与 Cookie：源健康、Cookie 保存状态/清除/登录态检测。 */
+/* 接口状态与 Cookie：Cookie 保存状态、清除；登录态检测见 09a2d。 */
 MLD.services = MLD.services || {};
 
 Object.assign(MLD.services, {
-  renderCookieSaved, clearCookie, renderCookieState,
-  invalidateCookieState, scheduleCookieCheck, checkCookies,
+  renderCookieSaved, clearCookie,
 });
 })(window.MLD = window.MLD || {});

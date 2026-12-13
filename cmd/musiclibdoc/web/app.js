@@ -5741,8 +5741,8 @@ Object.assign(MLD.services, {
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr, trApiItem } = MLD.i18n;
+const { api, toast } = MLD.core;
+const { tr } = MLD.i18n;
 
 /* Cookie 保存状态：只回传是否已保存与字符数，不回显明文。 */
 /* Cookie 保存状态：GET 不回显明文，只回传是否已保存 + 字符数 */
@@ -5797,13 +5797,28 @@ async function clearCookie(platform, suffix, btn) {
   const input = $("#cfgCookie" + suffix);
   if (input) input.value = "";
   renderCookieSaved();
-  invalidateCookieState(suffix);
+  MLD.services.invalidateCookieState(suffix);
   toast(readbackErr
     ? tr("{label} Cookie 已清除，但回读配置失败，请刷新页面确认", { label })
     : tr("{label} Cookie 已清除，该平台将退回匿名访问", { label }), readbackErr ? "warn" : "ok");
 }
 
-/* Cookie 登录态检测 */
+/* Cookie 登录态检测在 09a2d（加载晚于本段），清除后走 MLD.services.invalidateCookieState。 */
+
+/* 接口状态与 Cookie：Cookie 保存状态、清除；登录态检测见 09a2d。 */
+MLD.services = MLD.services || {};
+
+Object.assign(MLD.services, {
+  renderCookieSaved, clearCookie,
+});
+})(window.MLD = window.MLD || {});
+/* Cookie 登录态检测：把 /api/cookie/check 的结果渲染成「有效/失效/受限/未填写」标签，
+ * 带序号防抖，避免旧响应覆盖新结果。加载晚于 09a2c，清除 Cookie 时由后者调用 invalidate。 */
+(function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
+const { tr, trApiItem } = MLD.i18n;
+
 const COOKIE_STATE = {
   ok: { text: tr("有效"), cls: "ok" },
   bad: { text: tr("失效"), cls: "bad" },
@@ -5871,12 +5886,8 @@ async function checkCookies() {
   }
 }
 
-/* 接口状态与 Cookie：源健康、Cookie 保存状态/清除/登录态检测。 */
-MLD.services = MLD.services || {};
-
 Object.assign(MLD.services, {
-  renderCookieSaved, clearCookie, renderCookieState,
-  invalidateCookieState, scheduleCookieCheck, checkCookies,
+  renderCookieState, invalidateCookieState, scheduleCookieCheck, checkCookies,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {

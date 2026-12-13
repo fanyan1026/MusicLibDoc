@@ -252,6 +252,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     services: typeof window.MLD?.services?.checkCookies === "function",
     servicesCookie: typeof window.MLD?.services?.clearCookie === "function"
       && typeof window.MLD?.services?.renderCookieSaved === "function"
+      && typeof window.MLD?.services?.checkCookies === "function"
+      && typeof window.MLD?.services?.renderCookieState === "function"
       && typeof window.MLD?.services?.loadSourceHealth === "function",
     servicesNet: typeof window.MLD?.services?.runNetprobe === "function"
       && typeof window.MLD?.services?.lookupArtistAliases === "function",
