@@ -201,6 +201,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.library?.handleTrackTool === "function",
     libraryTrackStats: typeof window.MLD?.library?.renderTrackResults === "function",
     libraryDirTracks: typeof window.MLD?.library?.renderDirTracks === "function",
+    detailPager: typeof window.MLD?.detail?.setPager === "function"
+      && typeof window.MLD?.detail?.pagerHtml === "function"
+      && typeof window.MLD?.detail?.renderGrid === "function",
     tree: typeof window.MLD?.tree?.renderTree === "function",
     jobs: typeof window.MLD?.jobs?.openJobDetail === "function",
     jobsWatch: typeof window.MLD?.jobs?.watchJob === "function"
@@ -349,6 +352,7 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.libraryRowShared).toBe(true);
   expect(loaded.libraryTrackStats).toBe(true);
   expect(loaded.libraryDirTracks).toBe(true);
+  expect(loaded.detailPager).toBe(true);
   expect(loaded.tree).toBe(true);
   expect(loaded.jobs).toBe(true);
   expect(loaded.jobsDetail).toBe(true);

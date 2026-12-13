@@ -42,6 +42,7 @@ CUTS = [
     ("04d2-album-badges.js", "albumIssueTags"),
     ("05-album-detail.js", "isNarrow"),
     ("05a-album-grid.js", "viewAlbums"),
+    ("05a1-album-pager.js", ""),
     ("05b-track-card.js", "trackFixLabel"),
     ("06a-actions-core.js", "trackById"),
     ("06b-download-fix.js", "albumById"),
