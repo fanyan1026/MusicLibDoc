@@ -4,14 +4,14 @@
  * @import core: api, esc
  * @import dom: $
  * @import i18n: apiErrTexts, tr, trApiItem
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr, trApiItem, apiErrTexts } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { esc, api } from "./01-core.js";
+import { tr, trApiItem, apiErrTexts } from "./00-i18n.js";
 
 /* 网络诊断：DNS / TCP / TLS / HTTP 分层结果 */
-function renderNet(d) {
+export function renderNet(d) {
   const box = $("#netResult");
   if (!box) return;
   const rows = d.rows || [];
@@ -32,7 +32,7 @@ function renderNet(d) {
     </tr>`).join("")}</tbody></table>`;
 }
 
-async function runNetprobe() {
+export async function runNetprobe() {
   const box = $("#netResult");
   if (box) box.innerHTML = `<span class="muted"><span class="spin"></span>${tr("正在分层探测各域名（最多约 20 秒）…")}</span>`;
   try {
@@ -43,7 +43,7 @@ async function runNetprobe() {
   }
 }
 
-async function lookupArtistAliases() {
+export async function lookupArtistAliases() {
   const btn = $("#btnArtistLookup");
   const info = $("#artistLookupInfo");
   if (!btn || !info) return;
@@ -79,7 +79,3 @@ async function lookupArtistAliases() {
 }
 
 /* 网络诊断与歌手别名联网查询。 */
-Object.assign(MLD.services, {
-  renderNet, runNetprobe, lookupArtistAliases,
-});
-})(window.MLD = window.MLD || {});

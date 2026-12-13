@@ -6,19 +6,20 @@
  * @import intake: loadIntakeQueue
  * @import jobs: watchJob
  * @import organize: jobFailText, orgClearPreviewStale, orgFormSnapshot, previewOrganize
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.js";
+import { esc, api } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+import { orgFormSnapshot, jobFailText, previewOrganize, orgClearPreviewStale } from "./09b-organize.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr } = MLD.i18n;
-const { orgFormSnapshot, jobFailText, previewOrganize, orgClearPreviewStale } = MLD.organize;
 /* ---------------- 自动整理：执行 ----------------
  * 「开始整理」是这次唯一会真正动文件的入口。提交前必须确认，因为一旦勾了
  * 删源，文件就不在原处了（虽然可从「最近入库」撤销）。
  */
 
-async function runOrganize() {
+export async function runOrganize() {
   const body = $("#orgRunBody");
   const btn = $("#btnOrgRun");
   const snap = orgFormSnapshot();
@@ -63,7 +64,7 @@ async function runOrganize() {
   }
 }
 
-function orgRunSummary(j) {
+export function orgRunSummary(j) {
   const s = (j && j.summary) || {};
   const fail = (s.failed || 0) + (s.unknown || 0);
   const color = fail > 0 ? "color:#a8720a" : "";
@@ -76,7 +77,3 @@ function orgRunSummary(j) {
 }
 
 /* 执行侧出口：只把真正动文件的入口挂到 MLD.organize。 */
-Object.assign(MLD.organize, {
-  runOrganize, orgRunSummary,
-});
-})(window.MLD = window.MLD || {});

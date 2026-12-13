@@ -3,11 +3,12 @@
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr, trApiItem
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr, trApiItem } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { esc, api, toast } from "./01-core.js";
+import { tr, trApiItem } from "./00-i18n.js";
+
 /* 接口状态 / 体检 */
 const SRC_STATE = {
   ok: { text: tr("正常"), cls: "ok" },
@@ -18,7 +19,7 @@ const SRC_STATE = {
   unknown: { text: tr("未检测"), cls: "" },
 };
 
-function renderSourceHealth(d) {
+export function renderSourceHealth(d) {
   const box = $("#srcHealth");
   if (!box) return;
   const list = (d && d.sources) || {};
@@ -37,7 +38,7 @@ function renderSourceHealth(d) {
   }).join("");
 }
 
-async function loadSourceHealth(probe) {
+export async function loadSourceHealth(probe) {
   const box = $("#srcHealth");
   if (probe && box) box.innerHTML = `<span class="muted"><span class="spin"></span>${tr("正在请求三个源…")}</span>`;
   try {
@@ -57,8 +58,3 @@ async function loadSourceHealth(probe) {
 }
 
 /* 接口源健康与 Cookie：共享同一个 MLD.services 命名空间。 */
-MLD.services = MLD.services || {};
-Object.assign(MLD.services, {
-  renderSourceHealth, loadSourceHealth,
-});
-})(window.MLD = window.MLD || {});

@@ -5,18 +5,19 @@
  * @import intake: initIntakeTool
  * @import main: renderMain
  * @import tools: initCueTool, initOrganizeTool
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { tr } = MLD.i18n;
 
 /* ---------------- 待整理工作台 ----------------
  * 自动整理 / CUE 分割从设置抽屉搬到左侧「待整理」下，各自一个页面：
  * 左侧列出结果按源目录分组的文件夹，右侧顶部是操作按钮，下面是所选文件夹的列表。
  * 各页面的初始化在 09a1a 里，加载晚于本段，统一走 MLD.tools 运行时取。
  */
-const TOOL_PAGES = {
+export const TOOL_PAGES = {
   organize: {
     title: tr("待整理"),
     sub: tr("待整理目录里的歌曲按标签算出目标路径，预览确认后再入库；参数在设置里。"),
@@ -31,7 +32,7 @@ const TOOL_PAGES = {
   },
 };
 
-function openToolPage(name) {
+export function openToolPage(name) {
   const meta = TOOL_PAGES[name];
   if (!meta) return;
   S.toolPage = name;
@@ -66,7 +67,7 @@ function openToolPage(name) {
   else MLD.tools.initCueTool();
 }
 
-function closeToolPage() {
+export function closeToolPage() {
   if (!S.toolPage) return;
   S.toolPage = null;
   document.body.classList.remove("tool-mode");
@@ -79,7 +80,3 @@ function closeToolPage() {
   $$(".side-tab[data-tool]").forEach(b => b.classList.remove("active"));
   MLD.main.renderMain();
 }
-
-MLD.tools = MLD.tools || {};
-Object.assign(MLD.tools, { TOOL_PAGES, openToolPage, closeToolPage });
-})(window.MLD = window.MLD || {});

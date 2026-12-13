@@ -9,12 +9,13 @@
  * @import services: renderCueList, scanCue, splitCue, tagCue
  * @import settings: openDrawer
  * @import tools: openToolPage, renderToolFolders, setToolFolder
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $$, $ } = MLD.dom;
+import { $$, $ } from "./01-core.js";
 
-function bindToolEvents() {
+const S = MLD.state;
+
+export function bindToolEvents() {
   const btnCueScan = $("#btnCueScan");
   if (btnCueScan) btnCueScan.addEventListener("click", MLD.services.scanCue);
   const cueBody = $("#cueBody");
@@ -91,7 +92,3 @@ function bindToolEvents() {
     });
   }
 }
-
-MLD.events = MLD.events || {};
-MLD.events.bindToolEvents = bindToolEvents;
-})(window.MLD = window.MLD || {});

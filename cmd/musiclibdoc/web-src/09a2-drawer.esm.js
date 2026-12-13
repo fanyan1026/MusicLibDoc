@@ -2,12 +2,12 @@
  * @export tools: closeDrawer, setDrawerOpen
  * @import dom: $
  * @import settings: cacheSectionVisible, loadCacheInfo, loadDirProbe, stopDirProbeTimer
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
+import { $ } from "./01-core.js";
 
 let drawerScrollY = 0;
-function setDrawerOpen(open) {
+export function setDrawerOpen(open) {
   const d = $("#drawer");
   if (!d) return;
   const wasOpen = !d.classList.contains("hidden");
@@ -39,10 +39,8 @@ function setDrawerOpen(open) {
   }
 }
 
-function closeDrawer() {
+export function closeDrawer() {
   setDrawerOpen(false);
 }
 
 /* 设置抽屉开关：滚动锁定与关闭时停轮询。 */
-Object.assign(MLD.tools, { setDrawerOpen, closeDrawer });
-})(window.MLD = window.MLD || {});

@@ -2,12 +2,13 @@
  * @export main: albumIssueTags, albumNameLine, albumStateTags
  * @import core: esc
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
+import { esc } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+
 /* 专辑问题标签、名称附注与匹配状态徽标 */
-function albumIssueTags(al) {
+export function albumIssueTags(al) {
   const st = al.stats || {};
   const tags = [];
   if (st.instrumental) tags.push(`<span class="tag">${tr("纯音乐 {n}", { n: st.instrumental })}</span>`);
@@ -21,7 +22,7 @@ function albumIssueTags(al) {
   return tags.join("");
 }
 
-function albumNameLine(al) {
+export function albumNameLine(al) {
   // 专辑名以平台查到的结果为准；与文件夹名不同时把文件夹名作为线索附注
   const norm = al.name_source && al.dir_name && al.dir_name !== al.name
     ? `<small class="muted" style="display:block;font-size:11px">${tr("文件夹名：{name}", { name: esc(al.dir_name) })}${al.year ? " · " + al.year : ""}</small>`
@@ -29,7 +30,7 @@ function albumNameLine(al) {
   return norm;
 }
 
-function albumStateTags(al) {
+export function albumStateTags(al) {
   // 专辑匹配状态徽标：自动/版本差异/待确认/未匹配 + 群星
   const out = [];
   const st = al.state || (al.name_source ? "auto" : "");
@@ -68,6 +69,3 @@ function albumStateTags(al) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
-MLD.main = MLD.main || {};
-Object.assign(MLD.main, { albumIssueTags, albumNameLine, albumStateTags });
-})(window.MLD = window.MLD || {});

@@ -2,13 +2,13 @@
  * @export ui: candidateCardsHtml, candidateSearchBar
  * @import core: esc
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
+import { esc } from "./01-core.js";
+import { tr } from "./00-i18n.js";
 
 // 候选弹窗的手动查询条：检索失败时也要保留，否则只能关掉弹窗从头再来。
-function candidateSearchBar(t, q2, hint) {
+export function candidateSearchBar(t, q2, hint) {
   const text = hint || tr("歌名/标签不对？手动写个名字再搜一次（留空 = 用本地标签，回车即查）。");
   return `<div class="vsearch">
     <div class="hint">${esc(text)}</div>
@@ -23,7 +23,7 @@ function candidateSearchBar(t, q2, hint) {
 
 /* 候选卡片列表：来源、推荐标记、综合分/元数据分、命中原因与前 12 行预览。
  * 按钮不带行为，展开/纯音乐/使用 的分派由 07a 绑定。 */
-function candidateCardsHtml(list) {
+export function candidateCardsHtml(list) {
   return list.map((c, i) => `
       <div class="cand ${c.recommended ? "rec" : ""}">
         <div class="cand-head">
@@ -42,7 +42,3 @@ function candidateCardsHtml(list) {
         </div>
       </div>`).join("");
 }
-
-MLD.ui.candidateSearchBar = candidateSearchBar;
-MLD.ui.candidateCardsHtml = candidateCardsHtml;
-})(window.MLD = window.MLD || {});

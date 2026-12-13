@@ -384,6 +384,9 @@ MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZ
 })(window.MLD = window.MLD || {});(function (MLD) {
 const { $, $$ } = MLD.dom;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* ---------------- 液态玻璃外观：自动 / 跟随系统 / 浅色 / 深色 ---------------- */
 const THEME_KEY = "ld_theme";
 const THEME_CHOICES = { auto: MLD.i18n.tr("自动"), system: MLD.i18n.tr("跟随系统"), light: MLD.i18n.tr("浅色"), dark: MLD.i18n.tr("深色") };
@@ -471,10 +474,9 @@ function initTheme() {
 }
 
 /* 外观：自动/跟随系统/浅色/深色，按分钟检查跨时段切换。 */
-Object.assign(MLD.core, {
-  THEME_KEY, THEME_CHOICES, currentThemePref, resolveTheme, applyTheme,
-  scheduleThemeTimer, setThemePref, initTheme, markEmbedded, timeIsDark, systemIsDark,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.core = MLD.core || {};
+Object.assign(MLD.core, { THEME_CHOICES, THEME_KEY, applyTheme, currentThemePref, initTheme, markEmbedded, resolveTheme, scheduleThemeTimer, setThemePref, systemIsDark, timeIsDark });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -897,15 +899,17 @@ function renderDirTracks() {
 
 Object.assign(MLD.library, { renderDirTracks });
 })(window.MLD = window.MLD || {});
+(function (MLD) {
+const { esc } = MLD.core;
+const { tr } = MLD.i18n;
+
 /* ---------------- 曲目全量（/api/tracks）按需加载 ----------------
    /api/tracks 在万级曲库下是 MB 级响应（每首带 issues/extra/路径）。首屏只拉专辑骨架，
    真正要用的时候再拉：统计/警告列表、目录树、按歌名搜索；专辑详情走 ensureAlbumTracks
    的单张补拉，不需要它。并发调用共用同一次请求，拉完统一通知等着的视图重绘。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 const S = MLD.state;
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
 
 let _tracksPromise = null;
 const _tracksWaiters = [];
@@ -959,10 +963,9 @@ async function loadTracks() {
   S.tracksError = "";
   return ensureTracks();
 }
-
-Object.assign(MLD.library, {
-  onTracksReady, notifyTracksReady, ensureTracks, tracksPending, loadTracks,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.library = MLD.library || {};
+Object.assign(MLD.library, { ensureTracks, loadTracks, notifyTracksReady, onTracksReady, tracksPending });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -1174,13 +1177,14 @@ function openDirTagsEditor(dir, trackIds) {
 /* 目录快速改标签：批量写专辑名/艺人/封面；表单模板见 03a1。 */
 Object.assign(MLD.tree, { openDirTagsEditor });
 })(window.MLD = window.MLD || {});
-/* 「快速修改标签」弹窗的表单模板：说明、曲目预览、三个文本字段、封面选择与底部按钮。
- * 纯模板，不绑事件；打开与提交流程在 03a-dir-tags（加载早于本段）。
- */
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 
+/* 「快速修改标签」弹窗的表单模板：说明、曲目预览、三个文本字段、封面选择与底部按钮。
+ * 纯模板，不绑事件；打开与提交流程在 03a-dir-tags（加载早于本段）。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 function dirTagsFormHtml(ctx) {
   const { folderName, guessArtist, tracks, writable, readonly, preview } = ctx;
   return `
@@ -1222,11 +1226,17 @@ function dirTagsFormHtml(ctx) {
 }
 
 /* 「快速修改标签」表单模板（纯模板）。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.tree = MLD.tree || {};
 Object.assign(MLD.tree, { dirTagsFormHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 let _dirTreeCache = null;
 
@@ -1305,9 +1315,9 @@ function buildDirTree() {
   _dirTreeCache = { key: cacheKey, root };
   return root;
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.tree = MLD.tree || {};
-MLD.tree.buildDirTree = buildDirTree;
+Object.assign(MLD.tree, { buildDirTree });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 /*
@@ -2142,6 +2152,10 @@ Object.assign(MLD.main, { toolActionsDirHtml, toolActionsTracksHtml, toolActions
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 专辑问题标签、名称附注与匹配状态徽标 */
 function albumIssueTags(al) {
   const st = al.stats || {};
@@ -2204,6 +2218,7 @@ function albumStateTags(al) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { albumIssueTags, albumNameLine, albumStateTags });
 })(window.MLD = window.MLD || {});
@@ -3059,6 +3074,9 @@ Object.assign(MLD.actions, {
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 下载预览的行级渲染：歌词逐行对比、候选动作标签。 */
 function compareLyricLinesHTML(text, opts) {
   const q = opts || {};
@@ -3098,7 +3116,8 @@ function pvTrackMeta(it) {
 function pvTrackPickable(it) {
   return ["download", "cover", "skip"].includes(it.action);
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
@@ -3388,6 +3407,9 @@ Object.assign(MLD.actions, {
 (function (MLD) {
 const { api } = MLD.core;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* ---------------- 重命名预览 ---------------- */
 /* ---------------- 候选弹窗 ---------------- */
 /* 弹窗只认「关闭」按钮：背景/窗口里的任何点击都不关，避免候选看到一半、编辑的字还没保存就消失。
@@ -3414,7 +3436,9 @@ async function cancelModalJobs(request) {
 }
 
 /* 弹窗 request 与后台查询任务的绑定、关闭时取消。 */
-Object.assign(MLD.actions, { trackModalJob, cancelModalJobs });
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { cancelModalJobs, trackModalJob });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -4046,6 +4070,9 @@ MLD.ui.openCandidates = openCandidates;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 // 候选弹窗的手动查询条：检索失败时也要保留，否则只能关掉弹窗从头再来。
 function candidateSearchBar(t, q2, hint) {
   const text = hint || tr("歌名/标签不对？手动写个名字再搜一次（留空 = 用本地标签，回车即查）。");
@@ -4081,9 +4108,9 @@ function candidateCardsHtml(list) {
         </div>
       </div>`).join("");
 }
-
-MLD.ui.candidateSearchBar = candidateSearchBar;
-MLD.ui.candidateCardsHtml = candidateCardsHtml;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.ui = MLD.ui || {};
+Object.assign(MLD.ui, { candidateCardsHtml, candidateSearchBar });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -4321,6 +4348,9 @@ Object.assign(MLD.ui, { openEditor, saveEditor });
 (function (MLD) {
 const { tr } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 封面选择：本地图片压缩到 1200px JPEG，附带属性转义。 */
 function cssAttr(v) {
   return String(v == null ? "" : v).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -4369,7 +4399,8 @@ function pickImageAsJPEG() {
     inp.click();
   });
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { cssAttr, pickImageAsJPEG });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
@@ -4377,6 +4408,9 @@ const { $ } = MLD.dom;
 const { mediaUrl, toast } = MLD.core;
 const { tr } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 单曲标签编辑里的封面块：只对「单首」出现，选图后压 JPEG 只嵌入这一首。
    HTML 生成与选择/恢复的绑定都在这里，保存时由 07b 取 pending 结果。 */
 function metaCoverBlock(oneTrack) {
@@ -4426,9 +4460,9 @@ function wireMetaCover(oneTrack) {
   });
   return () => pendingCover;
 }
-
-MLD.ui.metaCoverBlock = metaCoverBlock;
-MLD.ui.wireMetaCover = wireMetaCover;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.ui = MLD.ui || {};
+Object.assign(MLD.ui, { metaCoverBlock, wireMetaCover });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -4609,6 +4643,9 @@ MLD.ui.lyricRowsHtml = lyricRowsHtml;
 const { tr, trApi } = MLD.i18n;
 const { toast } = MLD.core;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 试听加载失败时，除了浏览器的 error 事件，还要区分「文件不在」与「无权限」：
    1) 带 Range 的 GET 拿后端错误 JSON（HEAD 没有 body，只能看到 HTTP 404）；
    2) 拉 /api/diag/audio 把 stat / ACL / uid / mode 一起摊开。
@@ -4651,8 +4688,9 @@ async function reportAudioError(audio, trackId) {
     diag: diag ? tr("\n诊断：{diag}", { diag }) : "",
   }), "err");
 }
-
-MLD.ui.reportAudioError = reportAudioError;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.ui = MLD.ui || {};
+Object.assign(MLD.ui, { reportAudioError });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -5565,9 +5603,13 @@ Object.assign(MLD.tools, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* ---------------- 待整理工作台 ----------------
  * 自动整理 / CUE 分割从设置抽屉搬到左侧「待整理」下，各自一个页面：
@@ -5637,9 +5679,9 @@ function closeToolPage() {
   $$(".side-tab[data-tool]").forEach(b => b.classList.remove("active"));
   MLD.main.renderMain();
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.tools = MLD.tools || {};
-Object.assign(MLD.tools, { TOOL_PAGES, openToolPage, closeToolPage });
+Object.assign(MLD.tools, { TOOL_PAGES, closeToolPage, openToolPage });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -5750,6 +5792,9 @@ Object.assign(MLD.tools, {
 (function (MLD) {
 const { $ } = MLD.dom;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 let drawerScrollY = 0;
 function setDrawerOpen(open) {
   const d = $("#drawer");
@@ -5788,12 +5833,18 @@ function closeDrawer() {
 }
 
 /* 设置抽屉开关：滚动锁定与关闭时停轮询。 */
-Object.assign(MLD.tools, { setDrawerOpen, closeDrawer });
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.tools = MLD.tools || {};
+Object.assign(MLD.tools, { closeDrawer, setDrawerOpen });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr, trApiItem } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 接口状态 / 体检 */
 const SRC_STATE = {
   ok: { text: tr("正常"), cls: "ok" },
@@ -5843,16 +5894,19 @@ async function loadSourceHealth(probe) {
 }
 
 /* 接口源健康与 Cookie：共享同一个 MLD.services 命名空间。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.services = MLD.services || {};
-Object.assign(MLD.services, {
-  renderSourceHealth, loadSourceHealth,
-});
+Object.assign(MLD.services, { loadSourceHealth, renderSourceHealth });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* Cookie 保存状态：只回传是否已保存与字符数，不回显明文。 */
 /* Cookie 保存状态：GET 不回显明文，只回传是否已保存 + 字符数 */
@@ -5916,20 +5970,19 @@ async function clearCookie(platform, suffix, btn) {
 /* Cookie 登录态检测在 09a2d（加载晚于本段），清除后走 MLD.services.invalidateCookieState。 */
 
 /* 接口状态与 Cookie：Cookie 保存状态、清除；登录态检测见 09a2d。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.services = MLD.services || {};
-
-Object.assign(MLD.services, {
-  renderCookieSaved, clearCookie,
-});
+Object.assign(MLD.services, { clearCookie, renderCookieSaved });
 })(window.MLD = window.MLD || {});
-/* Cookie 登录态检测：把 /api/cookie/check 的结果渲染成「有效/失效/受限/未填写」标签，
- * 带序号防抖，避免旧响应覆盖新结果。加载晚于 09a2c，清除 Cookie 时由后者调用 invalidate。
- */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr, trApiItem } = MLD.i18n;
 
+/* Cookie 登录态检测：把 /api/cookie/check 的结果渲染成「有效/失效/受限/未填写」标签，
+ * 带序号防抖，避免旧响应覆盖新结果。加载晚于 09a2c，清除 Cookie 时由后者调用 invalidate。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 const COOKIE_STATE = {
   ok: { text: tr("有效"), cls: "ok" },
   bad: { text: tr("失效"), cls: "bad" },
@@ -5996,16 +6049,18 @@ async function checkCookies() {
     });
   }
 }
-
-Object.assign(MLD.services, {
-  renderCookieState, invalidateCookieState, scheduleCookieCheck, checkCookies,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.services = MLD.services || {};
+Object.assign(MLD.services, { checkCookies, invalidateCookieState, renderCookieState, scheduleCookieCheck });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr, trApiItem, apiErrTexts } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 网络诊断：DNS / TCP / TLS / HTTP 分层结果 */
 function renderNet(d) {
   const box = $("#netResult");
@@ -6075,9 +6130,9 @@ async function lookupArtistAliases() {
 }
 
 /* 网络诊断与歌手别名联网查询。 */
-Object.assign(MLD.services, {
-  renderNet, runNetprobe, lookupArtistAliases,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.services = MLD.services || {};
+Object.assign(MLD.services, { lookupArtistAliases, renderNet, runNetprobe });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -6162,6 +6217,9 @@ Object.assign(MLD.services, {
 const { api } = MLD.core;
 const { tr } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* ---------------- CUE 执行：补标签改名、整轨分割与续切 ----------------
  * 两个动作都把任务交给顶部任务条跟随；失败/取消一律用 jobFailText，
  * 不再说「去入库」，避免引导用户整理一批没写好标签的文件。
@@ -6245,9 +6303,9 @@ async function splitCue(btn, resume) {
     if (res) res.textContent = msg || tr("分割失败");
   }
 }
-
-MLD.services.tagCue = tagCue;
-MLD.services.splitCue = splitCue;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.services = MLD.services || {};
+Object.assign(MLD.services, { splitCue, tagCue });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -6418,11 +6476,15 @@ Object.assign(MLD.organize, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr, trOrganizeNote, trResponseWarning } = MLD.i18n;
 const { orgDropItem, previewOrganize } = MLD.organize;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 // 分组 key / 可入库判定在 09b4 里，加载晚于本段，运行时再取。
 
 /* 自动整理的单条 / 整张执行：提交前确认，结果逐行回写。 */
@@ -6531,15 +6593,20 @@ async function organizeAlbum(key, label, btn) {
   // 重新算一遍预览，避免分组头统计和行数对不上。
   previewOrganize();
 }
-
-Object.assign(MLD.organize, { organizeOne, organizeAlbum });
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.organize = MLD.organize || {};
+Object.assign(MLD.organize, { organizeAlbum, organizeOne });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
 const { orgFormSnapshot, jobFailText, previewOrganize, orgClearPreviewStale } = MLD.organize;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 /* ---------------- 自动整理：执行 ----------------
  * 「开始整理」是这次唯一会真正动文件的入口。提交前必须确认，因为一旦勾了
  * 删源，文件就不在原处了（虽然可从「最近入库」撤销）。
@@ -6603,9 +6670,9 @@ function orgRunSummary(j) {
 }
 
 /* 执行侧出口：只把真正动文件的入口挂到 MLD.organize。 */
-Object.assign(MLD.organize, {
-  runOrganize, orgRunSummary,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.organize = MLD.organize || {};
+Object.assign(MLD.organize, { orgRunSummary, runOrganize });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -6711,11 +6778,15 @@ function renderOrganizePreview(d) {
 Object.assign(MLD.organize, { renderOrganizePreview });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr, apiErrTexts } = MLD.i18n;
 const { previewOrganize } = MLD.organize;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 // 分组 key 在 09b4 里，加载晚于本段，运行时再取。
 // 单行改标签在 09b3a 里，加载晚于本段，运行时再取。
 
@@ -6820,14 +6891,20 @@ function openOrgAlbumTagEditor(key, label) {
 }
 
 /* 待整理源文件改标签：整组批量写入（单行编辑见 09b3a）。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.organize = MLD.organize || {};
 Object.assign(MLD.organize, { openOrgAlbumTagEditor });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 const { previewOrganize } = MLD.organize;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 待整理目录里的文件还不在库里，走不了库内批量改标签；
  * 这里直接写源文件的标签，保存后自动重新预览，目标路径按新标签重算。 */
@@ -6876,8 +6953,9 @@ function openOrgTagEditor(src) {
     }
   });
 }
-
-MLD.organize.openOrgTagEditor = openOrgTagEditor;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.organize = MLD.organize || {};
+Object.assign(MLD.organize, { openOrgTagEditor });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc } = MLD.core;
@@ -7527,6 +7605,10 @@ Object.assign(MLD.intake, {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* ---------------- 命名风格：预设 + 反推 ---------------- */
 
 let orgStyleCache = null;
@@ -7612,10 +7694,9 @@ async function detectOrgStyle() {
 }
 
 /* 命名风格预设与反推。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.regions = MLD.regions || {};
-Object.assign(MLD.regions, {
-  loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
-});
+Object.assign(MLD.regions, { applyOrgPreset, detectOrgStyle, fillOrgStyles, loadOrgStyle });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 /* 分类规则的文本格式：每行「目录 | 关键词,关键词 | 字形」，后两段可省。
@@ -8148,6 +8229,9 @@ const { $ } = MLD.dom;
 const { esc, api, fmtBytes } = MLD.core;
 const { tr } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 // 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
 // 请求在关闭抽屉之后才返回时仍会判定「可见」，必须再看这个状态。
 function cacheSectionVisible() {
@@ -8221,15 +8305,18 @@ async function pollCoverBusy() {
 }
 
 /* 缓存面板：试听/封面统计与任务占用轮询；清理入口见 09g4。 */
-Object.assign(MLD.settings, {
-  cacheSectionVisible, loadCacheInfo, pollCoverBusy,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.settings = MLD.settings || {};
+Object.assign(MLD.settings, { cacheSectionVisible, loadCacheInfo, pollCoverBusy });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr, trAutoScrapeSummary } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 async function loadAutoScrapeState() {
   const box = $("#autoScrapeState");
   if (!box) return null;
@@ -8272,15 +8359,18 @@ async function triggerAutoScrape() {
 }
 
 /* 自动刮削：状态、轮询与手动触发。 */
-Object.assign(MLD.settings, {
-  loadAutoScrapeState, pollAutoScrapeUntilIdle, triggerAutoScrape,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.settings = MLD.settings || {};
+Object.assign(MLD.settings, { loadAutoScrapeState, pollAutoScrapeUntilIdle, triggerAutoScrape });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr, trApiItem } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 function notifyFormBody() {
   return {
     email_enabled: $("#cfgNotifyEmail").checked,
@@ -8359,9 +8449,9 @@ async function testNotifyChannel(channel) {  const isEmail = channel === "email"
 }
 
 /* 通知配置：表单取值、前端预校验、分通道测试。 */
-Object.assign(MLD.settings, {
-  notifyFormBody, validateNotifyConfig, testNotifyChannel, setWecomHookSaved,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.settings = MLD.settings || {};
+Object.assign(MLD.settings, { notifyFormBody, setWecomHookSaved, testNotifyChannel, validateNotifyConfig });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -8493,14 +8583,15 @@ Object.assign(MLD.settings, {
   dirProbeFailedBlock, loadDirProbe, refreshDirProbe,
 });
 })(window.MLD = window.MLD || {});
-/* 缓存清理入口：封面缓存与试听缓存的确认弹窗、调用与结果提示。
- * 统计与任务占用轮询在 09g-settings-panels（加载早于本段）。
- */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr, trApiItem, trServer } = MLD.i18n;
 
+/* 缓存清理入口：封面缓存与试听缓存的确认弹窗、调用与结果提示。
+ * 统计与任务占用轮询在 09g-settings-panels（加载早于本段）。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 function clearCoverCache() {
   MLD.ui.confirmDo(tr("清理封面缓存"),
     tr("清理 <code>data/covers</code> 下所有「曲库无引用」的封面：包括内容寻址缓存（<code>obj/</code>）、旧版 <code>embedded-*.jpg</code> 和专辑目录缩略图（32/64 位十六进制命名，删除后按需重建）。<br>刚写入 2 分钟内的文件会保留（防止误删正在落盘的新封面），正在扫描时会被拒绝；专辑目录里的 <code>cover.jpg</code> 和音乐文件不会被删除。"),
@@ -8545,6 +8636,8 @@ function clearPlayCache() {
 }
 
 /* 缓存清理入口。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.settings = MLD.settings || {};
 Object.assign(MLD.settings, { clearCoverCache, clearPlayCache });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
@@ -8552,6 +8645,9 @@ const { $$, $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr, trAuditAction } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* ---------------- 设置 ---------------- */
 
 /* ---------------- 操作记录 ---------------- */
@@ -8607,9 +8703,9 @@ function setDrawerTab(name) {
 }
 
 /* 设置抽屉辅助：操作记录、页签切换与目录候选。 */
-Object.assign(MLD.settings, {
-  openAuditHistory, setDrawerTab,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.settings = MLD.settings || {};
+Object.assign(MLD.settings, { openAuditHistory, setDrawerTab });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -8895,13 +8991,15 @@ function bindMainEvents() {
   MLD.events = MLD.events || {};
   MLD.events.main = bindMainEvents;
 })(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $$, $ } = MLD.dom;
+
 /* 工具页与待整理/地区表事件：CUE 分割、整理参数、工具页 tab、文件夹分组、
  * 最近入库的分页与选中、地区表的「忘记 / 归类」。
  * 从 10b1 按连续区间拆出，绑定顺序与拆分前一致。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
 
 function bindToolEvents() {
   const btnCueScan = $("#btnCueScan");
@@ -8980,9 +9078,9 @@ function bindToolEvents() {
     });
   }
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.events = MLD.events || {};
-MLD.events.bindToolEvents = bindToolEvents;
+Object.assign(MLD.events, { bindToolEvents });
 })(window.MLD = window.MLD || {});
 /* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。

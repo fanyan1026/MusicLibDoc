@@ -1,17 +1,17 @@
 /*
  * @export ui: cssAttr, pickImageAsJPEG
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { tr } = MLD.i18n;
+import { tr } from "./00-i18n.js";
 
 /* 封面选择：本地图片压缩到 1200px JPEG，附带属性转义。 */
-function cssAttr(v) {
+export function cssAttr(v) {
   return String(v == null ? "" : v).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
 /* 选一张本地图片，压到最长边 1200px 的 JPEG，避免 4 MiB 请求上限。 */
-function pickImageAsJPEG() {
+export function pickImageAsJPEG() {
   return new Promise((resolve, reject) => {
     const inp = document.createElement("input");
     inp.type = "file";
@@ -53,6 +53,3 @@ function pickImageAsJPEG() {
     inp.click();
   });
 }
-
-Object.assign(MLD.ui, { cssAttr, pickImageAsJPEG });
-})(window.MLD = window.MLD || {});

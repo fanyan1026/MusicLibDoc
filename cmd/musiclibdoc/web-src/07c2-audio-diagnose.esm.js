@@ -3,16 +3,16 @@
  * @import core: toast
  * @import i18n: tr, trApi
  * @import net: api
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { tr, trApi } = MLD.i18n;
-const { toast } = MLD.core;
+import { tr, trApi } from "./00-i18n.js";
+import { toast } from "./01-core.js";
 
 /* 试听加载失败时，除了浏览器的 error 事件，还要区分「文件不在」与「无权限」：
    1) 带 Range 的 GET 拿后端错误 JSON（HEAD 没有 body，只能看到 HTTP 404）；
    2) 拉 /api/diag/audio 把 stat / ACL / uid / mode 一起摊开。
    失败路径本身不再抛错：诊断接口失败时只显示主提示。 */
-async function reportAudioError(audio, trackId) {
+export async function reportAudioError(audio, trackId) {
   if (!audio.isConnected) return;
   let detail = "";
   try {
@@ -50,6 +50,3 @@ async function reportAudioError(audio, trackId) {
     diag: diag ? tr("\n诊断：{diag}", { diag }) : "",
   }), "err");
 }
-
-MLD.ui.reportAudioError = reportAudioError;
-})(window.MLD = window.MLD || {});

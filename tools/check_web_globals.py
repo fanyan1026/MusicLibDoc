@@ -48,8 +48,8 @@ def esm_bad_lines(text):
         # 与 IIFE 段共用同一条规则：加载期只允许「定义」。
         if re.match(r"^(async\s+)?(function\*?|function|class|const|let|var)\b", s_wo_export):
             continue
-        if s in ("}", ");", "},", ")();", "})();"):
-            continue
+        if re.fullmatch(r"[)\]}][()\]};,]*", s):
+            continue   # 多行字面量/函数体的收尾行（lodash 风格 `};` / `)();`）
         bad.append(f"{no}: {line.strip()[:60]}")
     return bad
 

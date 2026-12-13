@@ -2,13 +2,13 @@
  * @export actions: compareLyricLinesHTML, pvTrackMeta, pvTrackPickable
  * @import core: esc
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
+import { esc } from "./01-core.js";
+import { tr } from "./00-i18n.js";
 
 /* 下载预览的行级渲染：歌词逐行对比、候选动作标签。 */
-function compareLyricLinesHTML(text, opts) {
+export function compareLyricLinesHTML(text, opts) {
   const q = opts || {};
   const raw = String(text || "").split(/\r?\n/).filter(s => s.trim() !== "");
   const timed = raw.some(s => /^\[\d{1,3}:\d{2}/.test(s.trim()));
@@ -28,7 +28,7 @@ function compareLyricLinesHTML(text, opts) {
   return `<div class="compare-lines">${rows || `<div class="compare-line"><span class="cl-text">${esc(q.empty || tr("没有内容"))}</span></div>`}</div>`;
 }
 
-function pvTrackMeta(it) {
+export function pvTrackMeta(it) {
   const a = it.action || "";
   if (a === "download") return { label: tr("缺歌词"), cls: "ok" };
   if (a === "cover") {
@@ -43,9 +43,6 @@ function pvTrackMeta(it) {
   return { label: a || tr("未知"), cls: "none" };
 }
 
-function pvTrackPickable(it) {
+export function pvTrackPickable(it) {
   return ["download", "cover", "skip"].includes(it.action);
 }
-
-Object.assign(MLD.actions, { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable });
-})(window.MLD = window.MLD || {});

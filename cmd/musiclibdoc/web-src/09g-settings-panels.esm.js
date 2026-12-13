@@ -3,15 +3,15 @@
  * @import core: api, esc, fmtBytes
  * @import dom: $
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api, fmtBytes } = MLD.core;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { esc, api, fmtBytes } from "./01-core.js";
+import { tr } from "./00-i18n.js";
 
 // 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
 // 请求在关闭抽屉之后才返回时仍会判定「可见」，必须再看这个状态。
-function cacheSectionVisible() {
+export function cacheSectionVisible() {
   // 注意：openDrawer 里是先 setDrawerTab（触发本函数）再 setDrawerOpen(true)，
   // 所以这里不能判断 #drawer 是否 hidden，否则首次打开永远判定为不可见。
   // 抽屉关闭时由 setDrawerOpen(false) 主动清掉定时器。
@@ -21,7 +21,7 @@ function cacheSectionVisible() {
 
 // 任务占用时按钮会被禁用；停在这里时每 5 秒重查一次，任务结束后自动恢复，
 // 不需要用户反复重开设置页。
-async function loadCacheInfo() {
+export async function loadCacheInfo() {
   const box = $("#cacheInfo");
   const btn = $("#btnCacheClear");
   const cbtn = $("#btnCoverGc");
@@ -68,7 +68,7 @@ async function loadCacheInfo() {
 
 // 长轮询：只问互斥状态，不重新统计封面目录。任务一结束接口立即返回，
 // 再刷新一次缓存信息恢复按钮（恢复延迟 ≈ 200ms，而不是固定 5 秒）。
-async function pollCoverBusy() {
+export async function pollCoverBusy() {
   MLD.shared.cacheBusyTimer = null;
   let st;
   try { st = await api("/api/cover/gc/status?wait=1"); }
@@ -82,7 +82,3 @@ async function pollCoverBusy() {
 }
 
 /* 缓存面板：试听/封面统计与任务占用轮询；清理入口见 09g4。 */
-Object.assign(MLD.settings, {
-  cacheSectionVisible, loadCacheInfo, pollCoverBusy,
-});
-})(window.MLD = window.MLD || {});

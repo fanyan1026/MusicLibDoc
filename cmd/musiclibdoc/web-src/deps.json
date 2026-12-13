@@ -12,7 +12,7 @@
         "i18n.trApi"
       ]
     },
-    "01a-theme.js": {
+    "01a-theme.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -118,7 +118,7 @@
         "library.handleTrackTool",
         "library.statRowHtml"
       ],
-      "02b3-library-tracks-load.js": [
+      "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
       ],
       "03-dir-tree.js": [
@@ -156,7 +156,7 @@
         "library.handleTrackTool",
         "library.statRowHtml"
       ],
-      "02b3-library-tracks-load.js": [
+      "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
       ],
       "03-dir-tree.js": [
@@ -183,7 +183,7 @@
         "detail.setPager"
       ]
     },
-    "02b3-library-tracks-load.js": {
+    "02b3-library-tracks-load.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -201,7 +201,7 @@
         "dom.$",
         "dom.$$"
       ],
-      "02b3-library-tracks-load.js": [
+      "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
       ],
       "03b-dir-tree-render.js": [
@@ -234,7 +234,7 @@
         "tree.renderTree",
         "tree.selectedTracksInDir"
       ],
-      "03a1-dir-tags-form.js": [
+      "03a1-dir-tags-form.esm.js": [
         "tree.dirTagsFormHtml"
       ],
       "03b-dir-tree-norm.esm.js": [
@@ -254,7 +254,7 @@
         "ui.showModal"
       ]
     },
-    "03a1-dir-tags-form.js": {
+    "03a1-dir-tags-form.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -262,7 +262,7 @@
         "core.esc"
       ]
     },
-    "03b-dir-tree-build.js": {
+    "03b-dir-tree-build.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -279,13 +279,13 @@
         "core.esc",
         "dom.$"
       ],
-      "02b3-library-tracks-load.js": [
+      "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
       ],
       "03-dir-tree.js": [
         "tree.renderTree"
       ],
-      "03b-dir-tree-build.js": [
+      "03b-dir-tree-build.esm.js": [
         "tree.buildDirTree"
       ],
       "03c-dir-tree-bind.js": [
@@ -521,7 +521,7 @@
         "main.menuBtn"
       ]
     },
-    "04d2-album-badges.js": {
+    "04d2-album-badges.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -548,7 +548,7 @@
       "04b2-category-menu.js": [
         "main.renderMenu"
       ],
-      "04d2-album-badges.js": [
+      "04d2-album-badges.esm.js": [
         "main.albumStateTags"
       ],
       "05a-album-grid.js": [
@@ -602,7 +602,7 @@
       "04d1-tool-actions.js": [
         "main.renderToolActions"
       ],
-      "04d2-album-badges.js": [
+      "04d2-album-badges.esm.js": [
         "main.albumIssueTags",
         "main.albumNameLine",
         "main.albumStateTags"
@@ -750,7 +750,7 @@
       "05-album-detail.js": [
         "detail.renderDetail"
       ],
-      "06b3-modal-jobs.js": [
+      "06b3-modal-jobs.esm.js": [
         "actions.trackModalJob"
       ],
       "07-modal.js": [
@@ -814,7 +814,7 @@
         "ui.showModal"
       ]
     },
-    "06b0-download-row.js": {
+    "06b0-download-row.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -837,7 +837,7 @@
         "actions.startJob",
         "actions.withDryRun"
       ],
-      "06b0-download-row.js": [
+      "06b0-download-row.esm.js": [
         "actions.pvTrackPickable"
       ],
       "06b1a-download-compare.js": [
@@ -856,7 +856,7 @@
       "01-core.js": [
         "core.esc"
       ],
-      "06b0-download-row.js": [
+      "06b0-download-row.esm.js": [
         "actions.compareLyricLinesHTML",
         "actions.pvTrackMeta",
         "actions.pvTrackPickable"
@@ -892,7 +892,7 @@
         "settings.refreshData"
       ]
     },
-    "06b3-modal-jobs.js": {
+    "06b3-modal-jobs.esm.js": {
       "01-core.js": [
         "core.api"
       ]
@@ -1049,7 +1049,7 @@
       "01-core.js": [
         "dom.$"
       ],
-      "06b3-modal-jobs.js": [
+      "06b3-modal-jobs.esm.js": [
         "actions.cancelModalJobs"
       ]
     },
@@ -1077,7 +1077,7 @@
         "ui.isCurrentModalRequest",
         "ui.showModal"
       ],
-      "07a1-candidate-cards.js": [
+      "07a1-candidate-cards.esm.js": [
         "ui.candidateCardsHtml",
         "ui.candidateSearchBar"
       ],
@@ -1085,7 +1085,7 @@
         "settings.refreshData"
       ]
     },
-    "07a1-candidate-cards.js": {
+    "07a1-candidate-cards.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1123,10 +1123,10 @@
       "07b1-lyric-editor.js": [
         "ui.openEditor"
       ],
-      "07b2-cover-picker.js": [
+      "07b2-cover-picker.esm.js": [
         "ui.cssAttr"
       ],
-      "07b3-meta-cover.js": [
+      "07b3-meta-cover.esm.js": [
         "ui.metaCoverBlock",
         "ui.wireMetaCover"
       ]
@@ -1155,12 +1155,12 @@
         "settings.refreshData"
       ]
     },
-    "07b2-cover-picker.js": {
+    "07b2-cover-picker.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ]
     },
-    "07b3-meta-cover.js": {
+    "07b3-meta-cover.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1169,7 +1169,7 @@
         "core.toast",
         "dom.$"
       ],
-      "07b2-cover-picker.js": [
+      "07b2-cover-picker.esm.js": [
         "ui.pickImageAsJPEG"
       ]
     },
@@ -1194,7 +1194,7 @@
         "ui.lyricRowsHtml",
         "ui.offsetToolsHtml"
       ],
-      "07c2-audio-diagnose.js": [
+      "07c2-audio-diagnose.esm.js": [
         "ui.reportAudioError"
       ],
       "08-jobs.js": [
@@ -1217,7 +1217,7 @@
         "jobs.offsetLabel"
       ]
     },
-    "07c2-audio-diagnose.js": {
+    "07c2-audio-diagnose.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApi"
@@ -1469,7 +1469,7 @@
         "regions.parseCategoryLines"
       ]
     },
-    "09a1-tool-pages.js": {
+    "09a1-tool-pages.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1513,18 +1513,18 @@
       "09c1-intake-render.js": [
         "intake.renderIntakeList"
       ],
-      "09d-regions.js": [
+      "09d-regions.esm.js": [
         "regions.loadOrgStyle"
       ],
       "09d1-regions-view.js": [
         "regions.loadRegions"
       ]
     },
-    "09a2-drawer.js": {
+    "09a2-drawer.esm.js": {
       "01-core.js": [
         "dom.$"
       ],
-      "09g-settings-panels.js": [
+      "09g-settings-panels.esm.js": [
         "settings.cacheSectionVisible",
         "settings.loadCacheInfo"
       ],
@@ -1533,7 +1533,7 @@
         "settings.stopDirProbeTimer"
       ]
     },
-    "09a2-services.js": {
+    "09a2-services.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem"
@@ -1545,7 +1545,7 @@
         "dom.$"
       ]
     },
-    "09a2c-services-cookie.js": {
+    "09a2c-services-cookie.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1554,11 +1554,11 @@
         "core.toast",
         "dom.$"
       ],
-      "09a2d-services-cookie-check.js": [
+      "09a2d-services-cookie-check.esm.js": [
         "services.invalidateCookieState"
       ]
     },
-    "09a2d-services-cookie-check.js": {
+    "09a2d-services-cookie-check.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem"
@@ -1569,7 +1569,7 @@
         "dom.$"
       ]
     },
-    "09a3-services-net.js": {
+    "09a3-services-net.esm.js": {
       "00-i18n.js": [
         "i18n.apiErrTexts",
         "i18n.tr",
@@ -1599,7 +1599,7 @@
         "tools.toolFilteredItems"
       ]
     },
-    "09a4a-cue-actions.js": {
+    "09a4a-cue-actions.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1652,7 +1652,7 @@
         "organize.orgPreviewMeta"
       ]
     },
-    "09b0-organize-ops.js": {
+    "09b0-organize-ops.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trOrganizeNote",
@@ -1675,7 +1675,7 @@
         "intake.loadIntakeQueue"
       ]
     },
-    "09b1-organize-run.js": {
+    "09b1-organize-run.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1718,7 +1718,7 @@
         "organize.orgPreviewMeta"
       ]
     },
-    "09b3-organize-tags.js": {
+    "09b3-organize-tags.esm.js": {
       "00-i18n.js": [
         "i18n.apiErrTexts",
         "i18n.tr"
@@ -1740,7 +1740,7 @@
         "organize.orgAlbumKey"
       ]
     },
-    "09b3a-org-tag-single.js": {
+    "09b3a-org-tag-single.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1922,7 +1922,7 @@
         "intake.intakeAlbumName"
       ]
     },
-    "09d-regions.js": {
+    "09d-regions.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1954,16 +1954,16 @@
         "dom.$",
         "net.api"
       ],
-      "09a2-drawer.js": [
+      "09a2-drawer.esm.js": [
         "tools.closeDrawer"
       ],
-      "09a2c-services-cookie.js": [
+      "09a2c-services-cookie.esm.js": [
         "services.renderCookieSaved"
       ],
       "09e2-config-payload.js": [
         "pages.settings.configSaveBody"
       ],
-      "09g2-settings-notify.js": [
+      "09g2-settings-notify.esm.js": [
         "settings.validateNotifyConfig"
       ]
     },
@@ -1999,7 +1999,7 @@
         "tools.orgCategoryTablePayload",
         "tools.orgRegionsPayload"
       ],
-      "09g2-settings-notify.js": [
+      "09g2-settings-notify.esm.js": [
         "settings.notifyFormBody"
       ]
     },
@@ -2012,7 +2012,7 @@
         "net.apiUrl"
       ]
     },
-    "09g-settings-panels.js": {
+    "09g-settings-panels.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -2023,7 +2023,7 @@
         "dom.$"
       ]
     },
-    "09g1-settings-autoscrape.js": {
+    "09g1-settings-autoscrape.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trAutoScrapeSummary"
@@ -2035,7 +2035,7 @@
         "dom.$"
       ]
     },
-    "09g2-settings-notify.js": {
+    "09g2-settings-notify.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem"
@@ -2057,11 +2057,11 @@
         "core.toast",
         "dom.$"
       ],
-      "09g-settings-panels.js": [
+      "09g-settings-panels.esm.js": [
         "settings.cacheSectionVisible"
       ]
     },
-    "09g4-settings-cache-clear.js": {
+    "09g4-settings-cache-clear.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem",
@@ -2075,11 +2075,11 @@
       "05-album-detail.js": [
         "ui.confirmDo"
       ],
-      "09g-settings-panels.js": [
+      "09g-settings-panels.esm.js": [
         "settings.loadCacheInfo"
       ]
     },
-    "09h-settings-drawer.js": {
+    "09h-settings-drawer.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trAuditAction"
@@ -2095,13 +2095,13 @@
         "ui.hideModal",
         "ui.showModal"
       ],
-      "09a2d-services-cookie-check.js": [
+      "09a2d-services-cookie-check.esm.js": [
         "services.checkCookies"
       ],
-      "09d-regions.js": [
+      "09d-regions.esm.js": [
         "regions.loadOrgStyle"
       ],
-      "09g-settings-panels.js": [
+      "09g-settings-panels.esm.js": [
         "settings.loadCacheInfo"
       ],
       "09g3-settings-dirprobe.js": [
@@ -2124,28 +2124,28 @@
       "09a0-tools-categories.js": [
         "tools.escapeAttr"
       ],
-      "09a2-drawer.js": [
+      "09a2-drawer.esm.js": [
         "tools.setDrawerOpen"
       ],
-      "09a2-services.js": [
+      "09a2-services.esm.js": [
         "services.loadSourceHealth"
       ],
-      "09a2c-services-cookie.js": [
+      "09a2c-services-cookie.esm.js": [
         "services.renderCookieSaved"
       ],
-      "09a2d-services-cookie-check.js": [
+      "09a2d-services-cookie-check.esm.js": [
         "services.invalidateCookieState"
       ],
       "09d1-regions-view.js": [
         "regions.loadRegions"
       ],
-      "09g1-settings-autoscrape.js": [
+      "09g1-settings-autoscrape.esm.js": [
         "settings.loadAutoScrapeState"
       ],
-      "09g2-settings-notify.js": [
+      "09g2-settings-notify.esm.js": [
         "settings.setWecomHookSaved"
       ],
-      "09h-settings-drawer.js": [
+      "09h-settings-drawer.esm.js": [
         "settings.setDrawerTab"
       ]
     },
@@ -2219,7 +2219,7 @@
       "09a0-tools-categories.js": [
         "tools.catDirSeedRows"
       ],
-      "09a2-drawer.js": [
+      "09a2-drawer.esm.js": [
         "tools.closeDrawer"
       ],
       "09a5-tools-table.js": [
@@ -2232,22 +2232,22 @@
       "09e-settings-save.js": [
         "pages.settings.saveConfig"
       ],
-      "09h-settings-drawer.js": [
+      "09h-settings-drawer.esm.js": [
         "settings.setDrawerTab"
       ],
       "09h1-settings-open.js": [
         "settings.openDrawer"
       ],
-      "10b1a-events-tools.js": [
+      "10b1a-events-tools.esm.js": [
         "events.bindToolEvents"
       ]
     },
-    "10b1a-events-tools.js": {
+    "10b1a-events-tools.esm.js": {
       "01-core.js": [
         "dom.$",
         "dom.$$"
       ],
-      "09a1-tool-pages.js": [
+      "09a1-tool-pages.esm.js": [
         "tools.openToolPage"
       ],
       "09a1a-tool-init.js": [
@@ -2258,11 +2258,11 @@
         "services.renderCueList",
         "services.scanCue"
       ],
-      "09a4a-cue-actions.js": [
+      "09a4a-cue-actions.esm.js": [
         "services.splitCue",
         "services.tagCue"
       ],
-      "09b1-organize-run.js": [
+      "09b1-organize-run.esm.js": [
         "organize.runOrganize"
       ],
       "09b2-organize-render.js": [
@@ -2280,7 +2280,7 @@
       "09c2-intake-actions.js": [
         "intake.setIntakeScope"
       ],
-      "09d-regions.js": [
+      "09d-regions.esm.js": [
         "regions.applyOrgPreset",
         "regions.detectOrgStyle"
       ],
@@ -2306,44 +2306,44 @@
       "09-settings.js": [
         "settings.refreshData"
       ],
-      "09a2-services.js": [
+      "09a2-services.esm.js": [
         "services.loadSourceHealth"
       ],
-      "09a2c-services-cookie.js": [
+      "09a2c-services-cookie.esm.js": [
         "services.clearCookie"
       ],
-      "09a2d-services-cookie-check.js": [
+      "09a2d-services-cookie-check.esm.js": [
         "services.invalidateCookieState",
         "services.scheduleCookieCheck"
       ],
-      "09a3-services-net.js": [
+      "09a3-services-net.esm.js": [
         "services.lookupArtistAliases",
         "services.runNetprobe"
       ],
-      "09b0-organize-ops.js": [
+      "09b0-organize-ops.esm.js": [
         "organize.organizeAlbum",
         "organize.organizeOne"
       ],
-      "09b3-organize-tags.js": [
+      "09b3-organize-tags.esm.js": [
         "organize.openOrgAlbumTagEditor"
       ],
-      "09b3a-org-tag-single.js": [
+      "09b3a-org-tag-single.esm.js": [
         "organize.openOrgTagEditor"
       ],
-      "09g1-settings-autoscrape.js": [
+      "09g1-settings-autoscrape.esm.js": [
         "settings.triggerAutoScrape"
       ],
-      "09g2-settings-notify.js": [
+      "09g2-settings-notify.esm.js": [
         "settings.testNotifyChannel"
       ],
       "09g3-settings-dirprobe.js": [
         "settings.refreshDirProbe"
       ],
-      "09g4-settings-cache-clear.js": [
+      "09g4-settings-cache-clear.esm.js": [
         "settings.clearCoverCache",
         "settings.clearPlayCache"
       ],
-      "09h-settings-drawer.js": [
+      "09h-settings-drawer.esm.js": [
         "settings.openAuditHistory"
       ]
     },
@@ -2390,10 +2390,10 @@
       "08b-job-watch.js": [
         "jobs.cancelJob"
       ],
-      "09a1-tool-pages.js": [
+      "09a1-tool-pages.esm.js": [
         "tools.closeToolPage"
       ],
-      "09a2-drawer.js": [
+      "09a2-drawer.esm.js": [
         "tools.closeDrawer"
       ],
       "09e1-auto-modal.js": [
@@ -2439,7 +2439,7 @@
         "net.api",
         "net.apiUrl"
       ],
-      "01a-theme.js": [
+      "01a-theme.esm.js": [
         "core.initTheme",
         "core.markEmbedded"
       ],

@@ -3,13 +3,13 @@
  * @import core: api, esc
  * @import dom: $
  * @import i18n: tr, trApiItem
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr, trApiItem } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { esc, api } from "./01-core.js";
+import { tr, trApiItem } from "./00-i18n.js";
 
-function notifyFormBody() {
+export function notifyFormBody() {
   return {
     email_enabled: $("#cfgNotifyEmail").checked,
     email_host: $("#cfgMailHost").value.trim(),
@@ -32,11 +32,11 @@ function notifyFormBody() {
 // 企业微信 Webhook 是否已保存过。GET 不回显地址（只回 wecom_webhook_set），
 // 打开设置时输入框始终为空，校验时用它区分「留空沿用」和「真的没填」。
 let wecomHookSaved = false;
-function setWecomHookSaved(v) { wecomHookSaved = !!v; }
+export function setWecomHookSaved(v) { wecomHookSaved = !!v; }
 
 /* 通知配置的前端预校验：后端只在真正发送时 WARN，保存阶段会把
     “启用了但没填地址”的配置写进去，用户以为已经生效。这里在提交前挡住。 */
-function validateNotifyConfig(n) {
+export function validateNotifyConfig(n) {
   if (!n) return "";
   if (n.wecom_enabled) {
     if (!n.wecom_webhook) {
@@ -64,7 +64,7 @@ function validateNotifyConfig(n) {
   return "";
 }
 
-async function testNotifyChannel(channel) {  const isEmail = channel === "email";
+export async function testNotifyChannel(channel) {  const isEmail = channel === "email";
   const btn = $(isEmail ? "#btnNotifyTestEmail" : "#btnNotifyTestWecom");
   const box = $(isEmail ? "#notifyTestEmailResult" : "#notifyTestWecomResult");
   const label = btn ? btn.textContent : "";
@@ -87,7 +87,3 @@ async function testNotifyChannel(channel) {  const isEmail = channel === "email"
 }
 
 /* 通知配置：表单取值、前端预校验、分通道测试。 */
-Object.assign(MLD.settings, {
-  notifyFormBody, validateNotifyConfig, testNotifyChannel, setWecomHookSaved,
-});
-})(window.MLD = window.MLD || {});

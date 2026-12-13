@@ -197,8 +197,10 @@ def esm_top_level(text: str) -> list[tuple[int, str]]:
 
 def esm_is_side_effect(stmt: str) -> bool:
     s = stmt.strip()
-    if not s or s in ("*/", "}", ");"):
+    if not s:
         return False
+    if re.fullmatch(r"[)\]}][()\]};,]*", s):
+        return False   # 多行字面量/函数体的收尾行
     if ESM_IMPORT.match(s):
         return False
     # 与 IIFE 段同一条规则：顶层只允许「定义」，定义就是 function/const/let/var/class，

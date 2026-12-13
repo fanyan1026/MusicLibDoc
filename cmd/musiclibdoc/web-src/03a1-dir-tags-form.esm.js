@@ -3,12 +3,12 @@
  * @export tree: dirTagsFormHtml
  * @import core: esc
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
+import { esc } from "./01-core.js";
+import { tr } from "./00-i18n.js";
 
-function dirTagsFormHtml(ctx) {
+export function dirTagsFormHtml(ctx) {
   const { folderName, guessArtist, tracks, writable, readonly, preview } = ctx;
   return `
     <div class="hint" style="font-size:13px;line-height:1.7;margin-bottom:10px">
@@ -49,5 +49,3 @@ function dirTagsFormHtml(ctx) {
 }
 
 /* 「快速修改标签」表单模板（纯模板）。 */
-Object.assign(MLD.tree, { dirTagsFormHtml });
-})(window.MLD = window.MLD || {});

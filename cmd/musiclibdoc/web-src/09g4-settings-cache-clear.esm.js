@@ -6,13 +6,13 @@
  * @import i18n: tr, trApiItem, trServer
  * @import settings: loadCacheInfo
  * @import ui: confirmDo
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { api, toast } = MLD.core;
-const { tr, trApiItem, trServer } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { api, toast } from "./01-core.js";
+import { tr, trApiItem, trServer } from "./00-i18n.js";
 
-function clearCoverCache() {
+export function clearCoverCache() {
   MLD.ui.confirmDo(tr("清理封面缓存"),
     tr("清理 <code>data/covers</code> 下所有「曲库无引用」的封面：包括内容寻址缓存（<code>obj/</code>）、旧版 <code>embedded-*.jpg</code> 和专辑目录缩略图（32/64 位十六进制命名，删除后按需重建）。<br>刚写入 2 分钟内的文件会保留（防止误删正在落盘的新封面），正在扫描时会被拒绝；专辑目录里的 <code>cover.jpg</code> 和音乐文件不会被删除。"),
     tr("确认清理"), async () => {
@@ -35,7 +35,7 @@ function clearCoverCache() {
     });
 }
 
-function clearPlayCache() {
+export function clearPlayCache() {
   MLD.ui.confirmDo(tr("清理试听缓存"),
     tr("只会删除 <code>data/playcache</code> 里的试听副本，不会碰音乐库和歌词。<br>删除后下次试听会按需重新生成。"),
     tr("确认清理"), async () => {
@@ -56,5 +56,3 @@ function clearPlayCache() {
 }
 
 /* 缓存清理入口。 */
-Object.assign(MLD.settings, { clearCoverCache, clearPlayCache });
-})(window.MLD = window.MLD || {});

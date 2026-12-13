@@ -5,20 +5,21 @@
  * @import i18n: tr, trOrganizeNote, trResponseWarning
  * @import intake: loadIntakeQueue
  * @import organize: orgAlbumKey, orgCanPlace, orgDropItem, previewOrganize
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.js";
+import { api, toast } from "./01-core.js";
+import { tr, trOrganizeNote, trResponseWarning } from "./00-i18n.js";
+import { orgDropItem, previewOrganize } from "./09b-organize.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { api, toast } = MLD.core;
-const { tr, trOrganizeNote, trResponseWarning } = MLD.i18n;
-const { orgDropItem, previewOrganize } = MLD.organize;
 // 分组 key / 可入库判定在 09b4 里，加载晚于本段，运行时再取。
 
 /* 自动整理的单条 / 整张执行：提交前确认，结果逐行回写。 */
 /* 手动入库：单条确认。目标路径以输入框里的为准，服务端会再校验
  * 「在库内 / 扩展名一致 / 源存在」；覆盖需要显式确认，只影响这一条。
  */
-async function organizeOne(src, dst, overwrite, row) {
+export async function organizeOne(src, dst, overwrite, row) {
   const res = row ? row.querySelector(".org-res") : null;
   const btn = row ? row.querySelector("[data-orgsrc]") : null;
   const del = $("#cfgOrgDeleteSource") ? $("#cfgOrgDeleteSource").checked : true;
@@ -58,7 +59,7 @@ async function organizeOne(src, dst, overwrite, row) {
 }
 
 // 整张专辑入库：只处理目标路径可算、不会覆盖同名文件的行；缺标签/冲突跳过。
-async function organizeAlbum(key, label, btn) {
+export async function organizeAlbum(key, label, btn) {
   const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => MLD.organize.orgAlbumKey(it) === key);
   const ok = all.filter(it => MLD.organize.orgCanPlace(it));
   const skip = all.length - ok.length;
@@ -120,6 +121,3 @@ async function organizeAlbum(key, label, btn) {
   // 重新算一遍预览，避免分组头统计和行数对不上。
   previewOrganize();
 }
-
-Object.assign(MLD.organize, { organizeOne, organizeAlbum });
-})(window.MLD = window.MLD || {});

@@ -4,15 +4,15 @@
  * @import dom: $
  * @import i18n: tr
  * @import ui: pickImageAsJPEG
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { mediaUrl, toast } = MLD.core;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { mediaUrl, toast } from "./01-core.js";
+import { tr } from "./00-i18n.js";
 
 /* 单曲标签编辑里的封面块：只对「单首」出现，选图后压 JPEG 只嵌入这一首。
    HTML 生成与选择/恢复的绑定都在这里，保存时由 07b 取 pending 结果。 */
-function metaCoverBlock(oneTrack) {
+export function metaCoverBlock(oneTrack) {
   if (!oneTrack) return "";
   return `
     <div class="me-cover">
@@ -30,7 +30,7 @@ function metaCoverBlock(oneTrack) {
 }
 
 /* 绑定封面交互，返回一个读取器：保存时调用拿到 base64，未更换则为 null。 */
-function wireMetaCover(oneTrack) {
+export function wireMetaCover(oneTrack) {
   let pendingCover = null;
   if (!oneTrack) return () => null;
   const coverImg = $("#meCoverImg");
@@ -59,7 +59,3 @@ function wireMetaCover(oneTrack) {
   });
   return () => pendingCover;
 }
-
-MLD.ui.metaCoverBlock = metaCoverBlock;
-MLD.ui.wireMetaCover = wireMetaCover;
-})(window.MLD = window.MLD || {});

@@ -5,16 +5,16 @@
  * @import jobs: watchJob
  * @import organize: jobFailText
  * @import services: scanCue
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { api } = MLD.core;
-const { tr } = MLD.i18n;
+import { api } from "./01-core.js";
+import { tr } from "./00-i18n.js";
 
 /* ---------------- CUE 执行：补标签改名、整轨分割与续切 ----------------
  * 两个动作都把任务交给顶部任务条跟随；失败/取消一律用 jobFailText，
  * 不再说「去入库」，避免引导用户整理一批没写好标签的文件。
  */
-async function tagCue(btn) {
+export async function tagCue(btn) {
   const cue = btn.getAttribute("data-cuetag");
   const row = btn.parentElement;
   const res = row ? row.querySelector(".org-res") : null;
@@ -41,7 +41,7 @@ async function tagCue(btn) {
   }
 }
 
-async function splitCue(btn, resume) {
+export async function splitCue(btn, resume) {
   const cue = btn.getAttribute("data-cuesplit");
   const audio = btn.getAttribute("data-cueaudio");
   const row = btn.parentElement;
@@ -93,7 +93,3 @@ async function splitCue(btn, resume) {
     if (res) res.textContent = msg || tr("分割失败");
   }
 }
-
-MLD.services.tagCue = tagCue;
-MLD.services.splitCue = splitCue;
-})(window.MLD = window.MLD || {});

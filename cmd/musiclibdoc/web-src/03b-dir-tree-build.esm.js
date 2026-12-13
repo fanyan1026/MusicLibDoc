@@ -2,16 +2,17 @@
  * @export tree: buildDirTree
  * @import i18n: tr
  * @import tree: coreNormPath, dirKey
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { tr } = MLD.i18n;
 
 let _dirTreeCache = null;
 
 /* 目录树的纯构建：从曲目 album_dir 拼出节点树，不做渲染。
    路径归一与大小写口径在 03b-dir-tree-norm 里，加载晚于本段，统一走 MLD.tree 运行时取。 */
-function buildDirTree() {
+export function buildDirTree() {
   // 配置里 music_dirs 可能是数组、单个字符串或缺失，统一成数组，避免 .filter 报错导致整棵树不渲染。
   const rawRoots = (S.config && S.config.music_dirs) || [];
   const rootList = Array.isArray(rawRoots) ? rawRoots : [rawRoots];
@@ -84,7 +85,3 @@ function buildDirTree() {
   _dirTreeCache = { key: cacheKey, root };
   return root;
 }
-
-MLD.tree = MLD.tree || {};
-MLD.tree.buildDirTree = buildDirTree;
-})(window.MLD = window.MLD || {});

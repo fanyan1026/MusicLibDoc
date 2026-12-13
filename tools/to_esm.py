@@ -28,7 +28,79 @@ IIFE_HEAD = re.compile(r"^\(function \(MLD\) \{\n", re.M)
 IIFE_TAIL = re.compile(r"^\}\)\(window\.MLD = window\.MLD \|\| \{\}\);\n?", re.M)
 NS_INIT = re.compile(r"^MLD\.([\w.]+) = MLD\.\1 \|\| \{\};\n", re.M)
 ASSIGN = re.compile(r"^Object\.assign\(MLD\.([\w.]+), \{([^}]*)\}\);\n", re.M)
+# 单成员挂载：`MLD.tree.buildDirTree = buildDirTree;`（和 Object.assign 等价，只是写法不同）
+MEMBER_MOUNT = re.compile(r"^MLD\.([\w.]+)\.([A-Za-z_$][\w$]*) = ([A-Za-z_$][\w$]*);\n", re.M)
+# 字面量挂载：`MLD.about = { loadVersion, checkUpdateNow };`
+LITERAL_MOUNT = re.compile(r"^MLD\.([\w.]+) = \{([^}\n]*)\};\n", re.M)
 TOP_DEF = re.compile(r"^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)", re.M)
+# 定义种类探测（允许缩进：IIFE 体内的顶层定义常见 0/2 空格缩进两种写法）
+DEF_KIND = re.compile(r"^[ \t]*(?:async[ \t]+)?(function\*?|function|class|const|let|var)[ \t]+([A-Za-z_$][\w$]*)\b", re.M)
+# 构建时 import 会被包成 `const { x } = MLD.<ns>;`（加载期快照），
+# 所以只允许搬「不可变绑定」：函数、类、const。let/var 是被多处重写的共享状态，搬过去就会读到过期值。
+MUTABLE_KINDS = {"let", "var"}
+
+
+def def_kinds(text: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for m in DEF_KIND.finditer(text):
+        out.setdefault(m.group(2), m.group(1))
+    return out
+
+
+def member_owner(src: Path, ns: str, member: str) -> str | None:
+    """(命名空间, 成员) -> 导出它的分段文件名。"""
+    for p in sorted(src.glob("*.js")):
+        for g_ns, g_members in export_groups(p.read_text(encoding="utf-8", errors="replace")):
+            if g_ns == ns and member in g_members:
+                return p.name
+    return None
+
+
+def validate(name: str, src: Path = SRC) -> list[str]:
+    """静态可行性检查：不改文件，只报「为什么不能转」。"""
+    path = src / name
+    if not path.exists():
+        return [f"{name}: 文件不存在"]
+    if name == "00-i18n.js":
+        return ["00-i18n.js: 它是单独产出 i18n.js 的文案表，不进 app.js，不参与 ESM 迁移"]
+    text = path.read_text(encoding="utf-8", newline="")
+    groups = export_groups(text)
+    if not groups:
+        return [f"{name}: 头部没有 @export"]
+    if len(groups) > 1:
+        return [f"{name}: 头部导出了多个命名空间（{[g[0] for g in groups]}）"]
+    ns, exports = groups[0]
+    reasons: list[str] = []
+    kinds = def_kinds(text)
+
+    # ① 导出成员必须是不可变绑定
+    for member in exports:
+        kind = kinds.get(member)
+        if kind is None:
+            reasons.append(f"{name}: @export 的 {member} 找不到顶层定义")
+        elif kind in MUTABLE_KINDS:
+            reasons.append(f"{name}: @export 的 {member} 是 {kind} 共享状态，不能当 ESM 绑定")
+    if reasons:
+        return reasons
+
+    # ② import 的目标段必须真的 @export 该成员，且同样不可变
+    for line in text.splitlines():
+        m = re.match(r"^const \{\s*([^}]*?)\s*\} = MLD\.([\w.]+);$", line)
+        if not m:
+            continue
+        target_ns, names = m.group(2), [x.strip() for x in m.group(1).split(",") if x.strip()]
+        owner = member_owner(src, target_ns, names[0]) or next(
+            (o for o in (member_owner(src, target_ns, n) for n in names) if o), None)
+        if not owner:
+            reasons.append(f"{name}: 解构 MLD.{target_ns}，但没有任何分段 @export 这些成员")
+            continue
+        okinds = def_kinds((src / owner).read_text(encoding="utf-8", errors="replace"))
+        for n in names:
+            if member_owner(src, target_ns, n) is None:
+                reasons.append(f"{name}: 从 {owner} import 了未导出的 {n}")
+            elif okinds.get(n) in MUTABLE_KINDS:
+                reasons.append(f"{name}: 同 {owner} 的 {n} 是 {okinds.get(n)} 共享状态，不能当 ESM 绑定")
+    return reasons
 
 
 def ns_owner_map(src: Path) -> dict[str, str]:
@@ -41,6 +113,11 @@ def ns_owner_map(src: Path) -> dict[str, str]:
 
 def convert(name: str, src: Path = SRC, check: bool = False) -> int:
     path = src / name
+    problems_v = validate(name, src)
+    if problems_v:
+        for p in problems_v:
+            print(p, file=sys.stderr)
+        return 1
     text = path.read_text(encoding="utf-8", newline="")
     groups = export_groups(text)
     if not groups:
@@ -87,6 +164,24 @@ def convert(name: str, src: Path = SRC, check: bool = False) -> int:
     # 3) 去掉段尾挂载与 IIFE 包裹
     body = NS_INIT.sub("", body)
     body = ASSIGN.sub("", body)
+
+    def member_mount(m):
+        container, left, right = m.group(1), m.group(2), m.group(3)
+        if left == right and container == ns:
+            return ""
+        return m.group(0)
+
+    def literal_mount(m):
+        container, members = m.group(1), m.group(2)
+        if container != ns:
+            return m.group(0)
+        names = [x.strip() for x in members.split(",") if x.strip()]
+        if names and all(x in exports for x in names):
+            return ""
+        return m.group(0)
+
+    body = MEMBER_MOUNT.sub(member_mount, body)
+    body = LITERAL_MOUNT.sub(literal_mount, body)
     body = IIFE_HEAD.sub("", body)
     body = IIFE_TAIL.sub("", body)
 

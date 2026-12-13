@@ -7,17 +7,17 @@
  * @import services: checkCookies
  * @import settings: loadCacheInfo, loadDirProbe, stopDirProbeTimer
  * @import ui: hideModal, showModal
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $$, $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr, trAuditAction } = MLD.i18n;
+import { $$, $ } from "./01-core.js";
+import { esc, api, toast } from "./01-core.js";
+import { tr, trAuditAction } from "./00-i18n.js";
 
 /* ---------------- 设置 ---------------- */
 
 /* ---------------- 操作记录 ---------------- */
 
-async function openAuditHistory() {
+export async function openAuditHistory() {
   try {
     const d = await api("/api/audit?limit=200");
     const items = d.items || [];
@@ -44,7 +44,7 @@ async function openAuditHistory() {
   }
 }
 
-function setDrawerTab(name) {
+export function setDrawerTab(name) {
   $$("#drawerTabs .drawer-tab").forEach(b => {
     const on = b.getAttribute("data-dtab") === name;
     b.classList.toggle("active", on);
@@ -68,7 +68,3 @@ function setDrawerTab(name) {
 }
 
 /* 设置抽屉辅助：操作记录、页签切换与目录候选。 */
-Object.assign(MLD.settings, {
-  openAuditHistory, setDrawerTab,
-});
-})(window.MLD = window.MLD || {});

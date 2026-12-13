@@ -6,23 +6,24 @@
  * @import core: esc
  * @import i18n: tr
  * @import net: api
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { esc } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
 
 let _tracksPromise = null;
 const _tracksWaiters = [];
 
-function onTracksReady(fn) { _tracksWaiters.push(fn); }
+export function onTracksReady(fn) { _tracksWaiters.push(fn); }
 
-function notifyTracksReady() {
+export function notifyTracksReady() {
   const waiters = _tracksWaiters.splice(0);
   waiters.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
 }
 
-function ensureTracks() {
+export function ensureTracks() {
   if (S.tracksReady) return Promise.resolve(S.tracks);
   if (_tracksPromise) return _tracksPromise;
   _tracksPromise = MLD.net.api("/api/tracks").then(d => {
@@ -45,7 +46,7 @@ function ensureTracks() {
 }
 
 /* 视图先画好占位再调用；返回 true 表示占位已经接管这块区域，调用方直接 return。 */
-function tracksPending(el, rerender) {
+export function tracksPending(el, rerender) {
   if (S.tracksReady) return false;
   if (S.tracksError && !_tracksPromise) {
     el.innerHTML = `<div class="empty" style="padding:40px 20px">${tr("读取曲目失败：{why}", { why: esc(S.tracksError) })}<br><button class="btn small ghost" data-tracks-retry>${tr("重试")}</button></div>`;
@@ -58,14 +59,9 @@ function tracksPending(el, rerender) {
   return true;
 }
 
-async function loadTracks() {
+export async function loadTracks() {
   // 强制重拉（保留给需要“一定拿到最新”的调用点）
   S.tracksReady = false;
   S.tracksError = "";
   return ensureTracks();
 }
-
-Object.assign(MLD.library, {
-  onTracksReady, notifyTracksReady, ensureTracks, tracksPending, loadTracks,
-});
-})(window.MLD = window.MLD || {});

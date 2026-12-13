@@ -4,11 +4,11 @@
  * @import core: api, esc
  * @import dom: $
  * @import i18n: tr, trApiItem
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr, trApiItem } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { esc, api } from "./01-core.js";
+import { tr, trApiItem } from "./00-i18n.js";
 
 const COOKIE_STATE = {
   ok: { text: tr("有效"), cls: "ok" },
@@ -18,7 +18,7 @@ const COOKIE_STATE = {
   unknown: { text: tr("未检测"), cls: "" },
 };
 
-function renderCookieState(suffix, d) {
+export function renderCookieState(suffix, d) {
   const box = $("#cookieState" + suffix);
   if (!box) return;
   if (!d) {
@@ -35,18 +35,18 @@ function renderCookieState(suffix, d) {
 let cookieCheckTimer = 0;
 let cookieCheckSeq = 0;
 
-function invalidateCookieState(suffix) {
+export function invalidateCookieState(suffix) {
   cookieCheckSeq++;
   clearTimeout(cookieCheckTimer);
   renderCookieState(suffix, null);
 }
 
-function scheduleCookieCheck() {
+export function scheduleCookieCheck() {
   clearTimeout(cookieCheckTimer);
   cookieCheckTimer = setTimeout(checkCookies, 500);
 }
 
-async function checkCookies() {
+export async function checkCookies() {
   clearTimeout(cookieCheckTimer);
   const seq = ++cookieCheckSeq;
   const net = $("#cfgCookieNetease").value.trim();
@@ -76,8 +76,3 @@ async function checkCookies() {
     });
   }
 }
-
-Object.assign(MLD.services, {
-  renderCookieState, invalidateCookieState, scheduleCookieCheck, checkCookies,
-});
-})(window.MLD = window.MLD || {});

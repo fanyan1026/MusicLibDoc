@@ -5,20 +5,21 @@
  * @import i18n: apiErrTexts, tr
  * @import organize: orgAlbumKey, previewOrganize
  * @import ui: hideModal, showModal
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.js";
+import { esc, api, toast } from "./01-core.js";
+import { tr, apiErrTexts } from "./00-i18n.js";
+import { previewOrganize } from "./09b-organize.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr, apiErrTexts } = MLD.i18n;
-const { previewOrganize } = MLD.organize;
 // 分组 key 在 09b4 里，加载晚于本段，运行时再取。
 // 单行改标签在 09b3a 里，加载晚于本段，运行时再取。
 
 /* 同一张专辑批量改公共标签：专辑名、专辑艺人、年份、碟号等一次写进整组。
  * 标题和音轨号是每首独立的，不在这里批量覆盖；需要时仍用行内「改标签」。
  * 留空的字段表示不改，避免把合辑里不同的演唱者强行统一。 */
-function openOrgAlbumTagEditor(key, label) {
+export function openOrgAlbumTagEditor(key, label) {
   const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => MLD.organize.orgAlbumKey(it) === key);
   if (!all.length) {
     toast(tr("这组预览已经过期，请重新预览后再改"), "warn");
@@ -116,5 +117,3 @@ function openOrgAlbumTagEditor(key, label) {
 }
 
 /* 待整理源文件改标签：整组批量写入（单行编辑见 09b3a）。 */
-Object.assign(MLD.organize, { openOrgAlbumTagEditor });
-})(window.MLD = window.MLD || {});

@@ -3,13 +3,13 @@
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr, trAutoScrapeSummary
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr, trAutoScrapeSummary } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { esc, api, toast } from "./01-core.js";
+import { tr, trAutoScrapeSummary } from "./00-i18n.js";
 
-async function loadAutoScrapeState() {
+export async function loadAutoScrapeState() {
   const box = $("#autoScrapeState");
   if (!box) return null;
   try {
@@ -26,7 +26,7 @@ async function loadAutoScrapeState() {
 }
 
 /* 「正在检查」不能只靠一次 1.2 秒后的刷新：长任务结束后状态会一直卡在检查中。 */
-async function pollAutoScrapeUntilIdle(maxMs) {
+export async function pollAutoScrapeUntilIdle(maxMs) {
   const deadline = Date.now() + (maxMs || 180000);
   await new Promise(r => setTimeout(r, 1200));
   let s = await loadAutoScrapeState();
@@ -36,7 +36,7 @@ async function pollAutoScrapeUntilIdle(maxMs) {
   }
 }
 
-async function triggerAutoScrape() {
+export async function triggerAutoScrape() {
   const btn = $("#btnAutoRun");
   if (btn) { btn.disabled = true; btn.textContent = tr("检查中…"); }
   try {
@@ -51,7 +51,3 @@ async function triggerAutoScrape() {
 }
 
 /* 自动刮削：状态、轮询与手动触发。 */
-Object.assign(MLD.settings, {
-  loadAutoScrapeState, pollAutoScrapeUntilIdle, triggerAutoScrape,
-});
-})(window.MLD = window.MLD || {});

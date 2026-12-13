@@ -1,9 +1,9 @@
 /*
  * @export actions: cancelModalJobs, trackModalJob
  * @import core: api
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { api } = MLD.core;
+import { api } from "./01-core.js";
 
 /* ---------------- 重命名预览 ---------------- */
 /* ---------------- 候选弹窗 ---------------- */
@@ -12,14 +12,14 @@ const { api } = MLD.core;
 // 弹窗 request -> 它启动的后台查询任务 id；关闭弹窗时一并取消，避免任务条一直转。
 const modalJobs = new Map();
 
-function trackModalJob(request, jobId) {
+export function trackModalJob(request, jobId) {
   if (!request || !jobId) return;
   let set = modalJobs.get(request);
   if (!set) { set = new Set(); modalJobs.set(request, set); }
   set.add(jobId);
 }
 
-async function cancelModalJobs(request) {
+export async function cancelModalJobs(request) {
   const set = modalJobs.get(request);
   if (!set || !set.size) return;
   modalJobs.delete(request);
@@ -31,5 +31,3 @@ async function cancelModalJobs(request) {
 }
 
 /* 弹窗 request 与后台查询任务的绑定、关闭时取消。 */
-Object.assign(MLD.actions, { trackModalJob, cancelModalJobs });
-})(window.MLD = window.MLD || {});

@@ -3,16 +3,17 @@
  * @import core: api, esc
  * @import dom: $
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { esc, api } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+
 /* ---------------- 命名风格：预设 + 反推 ---------------- */
 
 let orgStyleCache = null;
 
-async function loadOrgStyle(force) {
+export async function loadOrgStyle(force) {
   const sel = $("#cfgOrgStyle");
   const body = $("#orgStyleBody");
   if (!sel) return;
@@ -26,7 +27,7 @@ async function loadOrgStyle(force) {
   }
 }
 
-function fillOrgStyles(sel, d) {
+export function fillOrgStyles(sel, d) {
   const cur = ($("#cfgOrgTemplate") || {}).value || "";
   const presets = d.presets || [];
   sel.innerHTML = `<option value="">${tr("自定义（见下方模板）")}</option>` +
@@ -43,7 +44,7 @@ function fillOrgStyles(sel, d) {
   }
 }
 
-function applyOrgPreset() {
+export function applyOrgPreset() {
   const sel = $("#cfgOrgStyle");
   const input = $("#cfgOrgTemplate");
   const body = $("#orgStyleBody");
@@ -59,7 +60,7 @@ function applyOrgPreset() {
   if (body) body.innerHTML = `<code>${esc(p.template)}</code><br>${esc(tr(p.note || ""))}`;
 }
 
-async function detectOrgStyle() {
+export async function detectOrgStyle() {
   const btn = $("#btnOrgDetect");
   const body = $("#orgStyleBody");
   if (btn) { btn.disabled = true; btn.textContent = tr("正在统计…"); }
@@ -93,8 +94,3 @@ async function detectOrgStyle() {
 }
 
 /* 命名风格预设与反推。 */
-MLD.regions = MLD.regions || {};
-Object.assign(MLD.regions, {
-  loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
-});
-})(window.MLD = window.MLD || {});

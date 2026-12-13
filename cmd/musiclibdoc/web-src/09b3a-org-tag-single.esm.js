@@ -5,17 +5,18 @@
  * @import i18n: tr
  * @import organize: previewOrganize
  * @import ui: hideModal, showModal
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.js";
+import { esc, api, toast } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+import { previewOrganize } from "./09b-organize.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr } = MLD.i18n;
-const { previewOrganize } = MLD.organize;
 
 /* 待整理目录里的文件还不在库里，走不了库内批量改标签；
  * 这里直接写源文件的标签，保存后自动重新预览，目标路径按新标签重算。 */
-function openOrgTagEditor(src) {
+export function openOrgTagEditor(src) {
   const it = ((S.orgPreviewData && S.orgPreviewData.items) || []).find(x => x.src === src);
   if (!it) {
     toast(tr("这条预览已经过期，请重新预览后再改"), "warn");
@@ -60,6 +61,3 @@ function openOrgTagEditor(src) {
     }
   });
 }
-
-MLD.organize.openOrgTagEditor = openOrgTagEditor;
-})(window.MLD = window.MLD || {});
