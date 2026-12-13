@@ -6474,9 +6474,9 @@ Object.assign(MLD.organize, {
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
+const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
-const { tr, trOrganizeNote } = MLD.i18n;
+const { tr } = MLD.i18n;
 /* ---------------- 最近入库 ---------------- */
 async function ignoreIntake(id) {
   if (!window.confirm(tr("把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。"))) return;
@@ -6516,19 +6516,6 @@ function intakeError(e, fallback) {
 let intakeQueueSeq = 0;
 const INTAKE_PAGE_SIZE = 200;
 
-function renderIntakeScopeTabs() {
-  const scope = S.intakeScope === "confirmed" ? "confirmed" : "pending";
-  const pendingN = $("#intakePendingN");
-  const confirmedN = $("#intakeConfirmedN");
-  if (pendingN) pendingN.textContent = String(Number(S.intakeCount || 0));
-  if (confirmedN) confirmedN.textContent = String(Number(S.intakeConfirmedCount || 0));
-  $$("#intakeScopeTabs [data-intake-scope]").forEach(btn => {
-    const active = btn.getAttribute("data-intake-scope") === scope;
-    btn.classList.toggle("primary", active);
-    btn.classList.toggle("ghost", !active);
-  });
-}
-
 async function loadIntakeQueue(more = false) {
   const seq = ++intakeQueueSeq;
   const onPage = S.toolPage === "intake";
@@ -6550,9 +6537,9 @@ async function loadIntakeQueue(more = false) {
       S.intakeTotal = Number(d.total || 0);
       // 选中的那条被标记/撤销后从队列消失，自动落到第一条，别让右侧停在空气上。
       if (!intakeItemById(S.intakeSel)) S.intakeSel = (S.intakeQueue[0] || {}).id || null;
-      renderIntakeList();
-      renderIntakeDetail();
-      renderIntakeScopeTabs();
+      MLD.intake.renderIntakeList();
+      MLD.intake.renderIntakeDetail();
+      MLD.intake.renderIntakeScopeTabs();
     }
     MLD.main.renderMenu();
   } catch (e) {
@@ -6560,7 +6547,7 @@ async function loadIntakeQueue(more = false) {
     // 分页失败不能把已经加载的几百条清空：保留原列表，只提示这次没取到更早的。
     if (more) {
       toast(tr("加载更早失败：{why}", { why: (e.message || tr("未知错误")) }), "err");
-      if (S.toolPage === "intake") renderIntakeList();
+      if (S.toolPage === "intake") MLD.intake.renderIntakeList();
       return;
     }
     S.intakeQueue = null;
@@ -6573,7 +6560,7 @@ async function loadIntakeQueue(more = false) {
     if (S.toolPage === "intake" && box) {
       box.innerHTML = `<div class="empty">${tr("读取失败：{why}", { why: esc(e.message || tr("未知错误")) })}</div>`;
     }
-    if (onPage) renderIntakeScopeTabs();
+    if (onPage) MLD.intake.renderIntakeScopeTabs();
     MLD.main.renderMenu();
   }
 }
@@ -6625,6 +6612,34 @@ function intakeSideTag(it) {
   else tag = it.lrc ? tr("有歌词") : tr("缺歌词");
   // 确认只表示“人看过了”，不能盖掉缺歌词/有问题这些还要处理的信息。
   return it.review === "ok" ? tr("已确认 · {tag}", { tag }) : tag;
+}
+
+/* 最近入库队列：加载、分页、条目查找与字段 helper。 */
+MLD.intake = MLD.intake || {};
+Object.assign(MLD.intake, {
+  ignoreIntake, revertIntake, loadIntakeQueue,
+  intakeItemById, intakeDraftDirty, intakeTitleOf, intakeAlbumKey,
+  intakeAlbumName, intakeAlbumItems, intakeSideTag,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc } = MLD.core;
+const { tr, trOrganizeNote } = MLD.i18n;
+const { loadIntakeQueue, intakeItemById, intakeTitleOf, intakeAlbumKey, intakeAlbumName, intakeAlbumItems, intakeSideTag, revertIntake, ignoreIntake } = MLD.intake;
+
+function renderIntakeScopeTabs() {
+  const scope = S.intakeScope === "confirmed" ? "confirmed" : "pending";
+  const pendingN = $("#intakePendingN");
+  const confirmedN = $("#intakeConfirmedN");
+  if (pendingN) pendingN.textContent = String(Number(S.intakeCount || 0));
+  if (confirmedN) confirmedN.textContent = String(Number(S.intakeConfirmedCount || 0));
+  $$("#intakeScopeTabs [data-intake-scope]").forEach(btn => {
+    const active = btn.getAttribute("data-intake-scope") === scope;
+    btn.classList.toggle("primary", active);
+    btn.classList.toggle("ghost", !active);
+  });
 }
 
 function renderIntakeList() {
@@ -6725,20 +6740,33 @@ function renderIntakeDetail() {
     ${albumTools}
     <div class="hint" id="intakeRes" style="margin-top:8px"></div>`;
   const btnDst = $("#intakeSaveDst");
-  if (btnDst) btnDst.addEventListener("click", () => saveIntakePath(it));
+  if (btnDst) btnDst.addEventListener("click", () => MLD.intake.saveIntakePath(it));
   const btnTag = $("#intakeEditTags");
-  if (btnTag) btnTag.addEventListener("click", () => openIntakeTagEditor(it));
+  if (btnTag) btnTag.addEventListener("click", () => MLD.intake.openIntakeTagEditor(it));
   const btnMark = $("#intakeMark");
-  if (btnMark) btnMark.addEventListener("click", () => markIntake(it, confirmed));
+  if (btnMark) btnMark.addEventListener("click", () => MLD.intake.markIntake(it, confirmed));
   const btnRev = $("#intakeRevertOne");
   if (btnRev) btnRev.addEventListener("click", () => revertIntake(it.id));
   const btnIgn = $("#intakeIgnoreOne");
   if (btnIgn) btnIgn.addEventListener("click", () => ignoreIntake(it.id));
   const btnMarkAl = $("#intakeMarkAlbum");
-  if (btnMarkAl) btnMarkAl.addEventListener("click", () => markIntakeAlbum(it, confirmed));
+  if (btnMarkAl) btnMarkAl.addEventListener("click", () => MLD.intake.markIntakeAlbum(it, confirmed));
   const btnRevAl = $("#intakeRevertAlbum");
-  if (btnRevAl) btnRevAl.addEventListener("click", () => revertIntakeAlbum(it));
+  if (btnRevAl) btnRevAl.addEventListener("click", () => MLD.intake.revertIntakeAlbum(it));
 }
+
+/* 最近入库列表与详情渲染。 */
+Object.assign(MLD.intake, {
+  renderIntakeScopeTabs, renderIntakeList, renderIntakeDetail,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
+const { tr, trOrganizeNote } = MLD.i18n;
+const { loadIntakeQueue, intakeTitleOf, intakeAlbumKey, intakeAlbumName, intakeAlbumItems } = MLD.intake;
+const { renderIntakeScopeTabs, renderIntakeList, renderIntakeDetail } = MLD.intake;
 
 function initIntakeTool() {
   MLD.tools.renderToolFolders();
@@ -6963,13 +6991,10 @@ async function revertIntakeAlbum(it) {
   loadIntakeQueue();
 }
 
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.intake。 */
-MLD.intake = MLD.intake || {};
+/* 最近入库动作：初始化、范围切换、改路径、标签、确认与整张操作。 */
 Object.assign(MLD.intake, {
-  ignoreIntake, revertIntake, loadIntakeQueue, intakeDraftDirty,
-  renderIntakeList, renderIntakeDetail, initIntakeTool, setIntakeScope,
-  saveIntakePath, triggerIntakeScan, openIntakeTagEditor, markIntake,
-  intakeAlbumAll, markIntakeAlbum, revertIntakeAlbum,
+  initIntakeTool, setIntakeScope, saveIntakePath, triggerIntakeScan,
+  openIntakeTagEditor, markIntake, intakeAlbumAll, markIntakeAlbum, revertIntakeAlbum,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {

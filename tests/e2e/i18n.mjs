@@ -208,6 +208,13 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.organize?.organizeAlbum === "function"
       && typeof window.MLD?.organize?.runOrganize === "function",
     intake: typeof window.MLD?.intake?.loadIntakeQueue === "function",
+    intakeRender: typeof window.MLD?.intake?.renderIntakeList === "function"
+      && typeof window.MLD?.intake?.renderIntakeDetail === "function"
+      && typeof window.MLD?.intake?.renderIntakeScopeTabs === "function",
+    intakeActions: typeof window.MLD?.intake?.initIntakeTool === "function"
+      && typeof window.MLD?.intake?.saveIntakePath === "function"
+      && typeof window.MLD?.intake?.markIntakeAlbum === "function"
+      && typeof window.MLD?.intake?.revertIntakeAlbum === "function",
     regions: typeof window.MLD?.regions?.loadRegions === "function",
     settingsPage: typeof window.MLD?.pages?.settings?.saveConfig === "function",
     about: typeof window.MLD?.about?.checkUpdateNow === "function",

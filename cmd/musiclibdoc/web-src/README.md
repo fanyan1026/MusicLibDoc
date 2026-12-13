@@ -36,7 +36,9 @@
 | `09a2-services.js` | 接口状态与体检、Cookie 状态、网络诊断、歌手别名、CUE 扫描/补标签/分割；暴露 `MLD.services` |
 | `09b-organize.js` | 自动整理预览：表单快照、判定徽标、预览渲染、单首/整张标签编辑；暴露 `MLD.organize` 的预览入口 |
 | `09b1-organize-run.js` | 自动整理执行：单首入库、整张入库、开始整理与结果统计；暴露 `MLD.organize` 的执行入口 |
-| `09c-intake.js` | 最近入库工作台：待确认/已确认、改路径、标记、整张操作、撤销；暴露 `MLD.intake` |
+| `09c-intake.js` | 最近入库队列加载、分页、条目查找与字段 helper；暴露 `MLD.intake` 核心入口 |
+| `09c1-intake-render.js` | 最近入库范围页签、左侧列表与右侧详情渲染；通过 `MLD.intake` 取队列 helper |
+| `09c2-intake-actions.js` | 最近入库动作：初始化、范围切换、改路径、改标签、确认与整张操作 |
 | `09d-regions.js` | 命名风格预设与反推、地区识别结果、自动判定/归类/忘记；暴露 `MLD.regions` |
 | `09e-settings-save.js` | 设置保存与回读提示、全自动整理弹窗；暴露 `MLD.pages.settings` |
 | `09f-about.js` | 版本检查、关于面板、运行时长；暴露 `MLD.about` |
@@ -53,14 +55,14 @@
 - **分段仍按 `CUTS` 顺序拼接**，不靠文件名字典序；`99-boot.js` 固定放最后。
 - **页面入口/事件模块用 IIFE + `MLD` 暴露**：内部函数留在模块作用域，跨模块调用走
   `MLD.dom` / `MLD.net` / `MLD.pages` / `MLD.about` / `MLD.nav` / `MLD.events`。
-- **业务模块已收进 IIFE**：`02/03/04/04d2/05/06/06e1/07/08/08a/08b/09/09a~09g` 的内部函数和私有变量不再挂到 `window`，外部只通过
+- **业务模块已收进 IIFE**：`02/03/04/04d2/05/06/06e1/07/08/08a/08b/09/09a~09g` 以及 `09c1/09c2` 的内部函数和私有变量不再挂到 `window`，外部只通过
   `MLD.library` / `MLD.tree` / `MLD.main` / `MLD.detail` / `MLD.actions` / `MLD.ui` / `MLD.jobs` /
   `MLD.settings` / `MLD.tools` / `MLD.services` / `MLD.organize` / `MLD.intake` / `MLD.regions` 调用。
 - **文案层也收进 IIFE**：`00-i18n` 只暴露 `MLD.i18n`；各业务模块在 IIFE 顶部按需
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 41 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 43 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （`saveMode` / `restoreMode` / `setState` 等）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
@@ -99,7 +101,7 @@
 
 ## 什么时候切 ES module
 
-现在 41 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
+现在 43 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
 满足下面四条再开始：
 
 1. **每个分段能列出明确依赖**：现在业务代码仍从 `MLD.library` / `MLD.actions` 这类大对象取入口；

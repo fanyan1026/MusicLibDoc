@@ -53,6 +53,8 @@ CUTS = [
     ("09b-organize.js", "@line:/* ---------------- 自动整理：只读预览 ----------------"),
     ("09b1-organize-run.js", "organizeOne"),
     ("09c-intake.js", "@line:/* ---------------- 最近入库 ---------------- */"),
+    ("09c1-intake-render.js", "renderIntakeScopeTabs"),
+    ("09c2-intake-actions.js", "initIntakeTool"),
     ("09d-regions.js", "@line:/* ---------------- 命名风格：预设 + 反推 ---------------- */"),
     ("09e-settings-save.js", "saveConfig"),
     ("09f-about.js", "loadVersion"),
