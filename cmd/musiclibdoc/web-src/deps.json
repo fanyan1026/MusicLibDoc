@@ -162,7 +162,7 @@
       "03-dir-tree.js": [
         "tree.albumOfTrack"
       ],
-      "03b-dir-tree-norm.js": [
+      "03b-dir-tree-norm.esm.js": [
         "tree.coreNormPath"
       ],
       "03c-dir-tree-bind.js": [
@@ -237,7 +237,7 @@
       "03a1-dir-tags-form.js": [
         "tree.dirTagsFormHtml"
       ],
-      "03b-dir-tree-norm.js": [
+      "03b-dir-tree-norm.esm.js": [
         "tree.coreNormPath"
       ],
       "04b-main-render.js": [
@@ -266,7 +266,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "03b-dir-tree-norm.js": [
+      "03b-dir-tree-norm.esm.js": [
         "tree.coreNormPath",
         "tree.dirKey"
       ]
@@ -310,7 +310,7 @@
       "03-dir-tree.js": [
         "tree.renderTree"
       ],
-      "03b-dir-tree-norm.js": [
+      "03b-dir-tree-norm.esm.js": [
         "tree.dirKey"
       ],
       "03b-dir-tree-render.js": [
@@ -1435,7 +1435,7 @@
       "09c-intake.js": [
         "intake.loadIntakeQueue"
       ],
-      "09c0-intake-model.js": [
+      "09c0-intake-model.esm.js": [
         "intake.intakeDraftDirty"
       ]
     },
@@ -1648,7 +1648,7 @@
       "09b2-organize-render.js": [
         "organize.renderOrganizePreview"
       ],
-      "09b4-organize-labels.js": [
+      "09b4-organize-labels.esm.js": [
         "organize.orgPreviewMeta"
       ]
     },
@@ -1667,7 +1667,7 @@
         "organize.orgDropItem",
         "organize.previewOrganize"
       ],
-      "09b4-organize-labels.js": [
+      "09b4-organize-labels.esm.js": [
         "organize.orgAlbumKey",
         "organize.orgCanPlace"
       ],
@@ -1710,7 +1710,7 @@
         "tools.toolFilteredItems",
         "tools.toolFolderLabel"
       ],
-      "09b4-organize-labels.js": [
+      "09b4-organize-labels.esm.js": [
         "organize.orgAlbumKey",
         "organize.orgAlbumLabel",
         "organize.orgBadge",
@@ -1736,7 +1736,7 @@
       "09b-organize.js": [
         "organize.previewOrganize"
       ],
-      "09b4-organize-labels.js": [
+      "09b4-organize-labels.esm.js": [
         "organize.orgAlbumKey"
       ]
     },
@@ -1758,7 +1758,7 @@
         "organize.previewOrganize"
       ]
     },
-    "09b4-organize-labels.js": {
+    "09b4-organize-labels.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1782,7 +1782,7 @@
       "09-settings.js": [
         "settings.refreshData"
       ],
-      "09c0-intake-model.js": [
+      "09c0-intake-model.esm.js": [
         "intake.intakeItemById"
       ],
       "09c1-intake-detail.js": [
@@ -1793,7 +1793,7 @@
         "intake.renderIntakeScopeTabs"
       ]
     },
-    "09c0-intake-model.js": {
+    "09c0-intake-model.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1814,7 +1814,7 @@
         "intake.ignoreIntake",
         "intake.revertIntake"
       ],
-      "09c0-intake-model.js": [
+      "09c0-intake-model.esm.js": [
         "intake.intakeAlbumItems",
         "intake.intakeItemById",
         "intake.intakeSideTag",
@@ -1844,7 +1844,7 @@
       "09c-intake.js": [
         "intake.loadIntakeQueue"
       ],
-      "09c0-intake-model.js": [
+      "09c0-intake-model.esm.js": [
         "intake.intakeAlbumKey",
         "intake.intakeAlbumName",
         "intake.intakeSideTag",
@@ -1895,7 +1895,7 @@
       "09c-intake.js": [
         "intake.loadIntakeQueue"
       ],
-      "09c0-intake-model.js": [
+      "09c0-intake-model.esm.js": [
         "intake.intakeTitleOf"
       ],
       "09c2-intake-actions.js": [
@@ -1916,7 +1916,7 @@
       "09c-intake.js": [
         "intake.loadIntakeQueue"
       ],
-      "09c0-intake-model.js": [
+      "09c0-intake-model.esm.js": [
         "intake.intakeAlbumItems",
         "intake.intakeAlbumKey",
         "intake.intakeAlbumName"

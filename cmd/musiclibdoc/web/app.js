@@ -1310,6 +1310,9 @@ MLD.tree = MLD.tree || {};
 MLD.tree.buildDirTree = buildDirTree;
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 路径归一与比较口径：目录树构建/渲染、目录内取曲目、改标签弹窗共用。 */
 function coreNormPath(p) {
   return String(p || "").replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/+$/, "");
@@ -1330,9 +1333,9 @@ function dirKey(p) {
   const s = coreNormPath(p);
   return DIR_CASE_INSENSITIVE ? s.toLowerCase() : s;
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.tree = MLD.tree || {};
-Object.assign(MLD.tree, { coreNormPath, dirKey, DIR_CASE_INSENSITIVE });
+Object.assign(MLD.tree, { DIR_CASE_INSENSITIVE, coreNormPath, dirKey });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -6880,6 +6883,9 @@ MLD.organize.openOrgTagEditor = openOrgTagEditor;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 整理预览的判定徽标：缺标签先于冲突判定，避免「同名已存在」盖掉真实原因。 */
 function orgBadge(it) {
   // 缺标签的路径会落到「未知艺人 / 未知专辑」目录，先于冲突判定：
@@ -6937,9 +6943,9 @@ function orgCanPlace(it) {
   if (it.blocked || it.conflict === "unknown" || it.conflict === "dup" || it.conflict === "exists") return false;
   return true;
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.organize = MLD.organize || {};
-Object.assign(MLD.organize, { orgBadge, orgPreviewMeta, orgAlbumKey, orgAlbumLabel, orgCanPlace });
+Object.assign(MLD.organize, { orgAlbumKey, orgAlbumLabel, orgBadge, orgCanPlace, orgPreviewMeta });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -7043,13 +7049,15 @@ Object.assign(MLD.intake, {
   ignoreIntake, revertIntake, loadIntakeQueue,
 });
 })(window.MLD = window.MLD || {});
-/* 最近入库队列的纯数据 helper：条目查找、草稿脏判定、标题、专辑分组与侧边标签。
- * 只读 S.intakeQueue 与右侧表单，不发请求；加载早于 09c，供加载/渲染各段共用。
- */
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
+
+/* 最近入库队列的纯数据 helper：条目查找、草稿脏判定、标题、专辑分组与侧边标签。
+ * 只读 S.intakeQueue 与右侧表单，不发请求；加载早于 09c，供加载/渲染各段共用。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function intakeItemById(id) {
   return (S.intakeQueue || []).find(x => x.id === id);
@@ -7099,12 +7107,9 @@ function intakeSideTag(it) {
   // 确认只表示“人看过了”，不能盖掉缺歌词/有问题这些还要处理的信息。
   return it.review === "ok" ? tr("已确认 · {tag}", { tag }) : tag;
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.intake = MLD.intake || {};
-Object.assign(MLD.intake, {
-  intakeItemById, intakeDraftDirty, intakeTitleOf, intakeAlbumKey,
-  intakeAlbumName, intakeAlbumItems, intakeSideTag,
-});
+Object.assign(MLD.intake, { intakeAlbumItems, intakeAlbumKey, intakeAlbumName, intakeDraftDirty, intakeItemById, intakeSideTag, intakeTitleOf });
 })(window.MLD = window.MLD || {});
 /* 最近入库详情面板：右侧的目标路径、随行文件、专辑批量按钮与逐条操作按钮。
  * 列表渲染在 09c1-intake-render（加载晚于本段）；队列加载在 09c-intake。

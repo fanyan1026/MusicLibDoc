@@ -197,8 +197,8 @@
   四种都直接失败；`--print-header 某段.js` 可以只打印某段应有的声明，用来核对；
 - 只有引用、没有导出的分段合法（如 `10b4-bind-events`、`99-boot`），等价于纯副作用 import；
 - 这些行**不进产物**：`build_web.py` 拼接时会把 `@import` / `@export` 行以及只剩声明的空注释块剥掉，
-  `app.js` 不会因此变大（当前 386,747 字节，主要增量来自 3 个 ESM 段自动生成
-  `MLD.x = MLD.x || {}` 的包装行，函数体本身逐字节不变）。
+  `app.js` 不会因此变大（当前 387,036 字节，主要增量来自 ESM 段自动生成的
+  `MLD.x = MLD.x || {}` 包装行，函数体本身逐字节不变）。
 - 它的用处就是第 3 条前提的草稿：切 ES module 时把 `@import core: esc, API_BASE` 换成
   `import { esc, API_BASE } from "./01-core.js"`、`@export` 换成 `export` 即可，不必再重新分析一遍。
 
@@ -234,6 +234,10 @@
 建议路径：先选低耦合、**且不在依赖环里**的分段试点。`python tools/check_segment_deps.py --cycles`
 会列出当前的结构：116 段里剩一个大环（63 段，渲染 ↔ 动作 ↔ 任务条），另外 53 段无环。
 `--cycles-check` 用 `tools/cycles_baseline.txt` 把「63 段」这个上限钉住，重构时不会再悄悄变大。
+拆这个环的实际代价：对 63 段环里的 244 条边逐条做过「拆掉它能让环小多少」的穷举（贪心连续拆 12 条），
+单边最大收益只有 5 段（`09d1 -> 08b-job-watch` 的 `jobs.watchJob`），12 条边才把环压到 34 段，
+且每一条都是「渲染要回调动作、动作又要重绘」的真实调用，不是可以随手下沉的纯函数。
+结论：**这个环是页面结构本身，靠移函数拆不动**，只能靠事件总线 / 回调反转的重构，属于另一个量级的工程。
 设置区那两个环（4 段的抽屉环、3 段的 `pages.settings` 环）已经拆掉：`shared.drawerOpen` /
 `shared.cacheBusyTimer` 归为数据体不算依赖，`fmtBytes` 从设置抽屉下沉到 `MLD.core`，
 二级命名空间 `MLD.pages.settings` 不再被当成成员。无环段里像 `09d0-regions-rules`、
@@ -243,9 +247,16 @@
 
 ### 试点段的写法与门禁
 
-`08a-job-result.esm.js` 是最早的试点，现在三个纯计算段都已按这个写法落地：
+`08a-job-result.esm.js` 是最早的试点，现在 6 个段都已按这个写法落地：
 `06e3-version-list.esm.js`（候选列表模板）、`09d0-regions-rules.esm.js`（分类规则解析/序列化）、
-`08a-job-result.esm.js`（任务结果模板）。它们可作为后续迁移的模板：
+`08a-job-result.esm.js`（任务结果模板）、`09c0-intake-model.esm.js`（入库队列纯数据 helper）、
+`09b4-organize-labels.esm.js`（整理预览徽标）、`03b-dir-tree-norm.esm.js`（路径归一）。
+它们可作为后续迁移的模板：
+
+转换不用手写：`python tools/to_esm.py <分段名>` 会按头部 `@import` / `@export` 机械搬家
+（解构 → `import`、顶层定义加 `export`、删掉段尾 `Object.assign`、去掉 IIFE 外层），
+并同步改 `split_web.py` 的 `CUTS`；`--check` 只打印计划。多命名空间段（`01-core`、`05-album-detail`）
+会被拒转，先要扩构建的多组挂载（`wrap_esm` 已支持多组，只差源文件写法约定）。
 
 ```js
 /* @export jobs: jobResultHtml

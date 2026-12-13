@@ -44,7 +44,11 @@ def esm_bad_lines(text):
         s = line.lstrip()
         if s.startswith(("import ", "export ", "/*", "*/", "*", "//")):
             continue
-        if s in ("}", ");", "},"):
+        s_wo_export = s[7:] if s.startswith("export ") else s
+        # 与 IIFE 段共用同一条规则：加载期只允许「定义」。
+        if re.match(r"^(async\s+)?(function\*?|function|class|const|let|var)\b", s_wo_export):
+            continue
+        if s in ("}", ");", "},", ")();", "})();"):
             continue
         bad.append(f"{no}: {line.strip()[:60]}")
     return bad

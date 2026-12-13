@@ -34,6 +34,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from segment_ns import export_groups, namespace_map  # noqa: E402
+
 WEB_SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
 DEPS_JSON = WEB_SRC / "deps.json"
 CYCLES_TXT = Path(__file__).resolve().parent / "cycles_baseline.txt"
@@ -179,10 +182,14 @@ def is_esm(name: str) -> bool:
     return name.endswith(".esm.js")
 
 
-def esm_exports(path: Path, ns: str) -> dict[str, set[str]]:
-    """ES module 段的导出：以代码里的 `export function/const X` 为准。"""
+def esm_exports(path: Path) -> dict[str, set[str]]:
+    """ES module 段的导出：头部可能声明多个命名空间，成员以代码里的 `export` 为准。"""
     text = path.read_text(encoding="utf-8", errors="replace")
-    return {ns: set(ESM_EXPORT_NAME.findall(text))}
+    in_code = set(ESM_EXPORT_NAME.findall(text))
+    out: dict[str, set[str]] = {}
+    for ns, members in export_groups(text):
+        out[ns] = {m for m in members if m in in_code}
+    return out
 
 
 def esm_imports(path: Path) -> list[tuple[list[str], str]]:
@@ -382,16 +389,19 @@ def main() -> int:
     containers: dict[str, str] = {}                 # 容器 -> 首次声明的文件
     opaque: set[str] = set()
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    try:
-        from segment_ns import namespace_map
-        nsmap = namespace_map(WEB_SRC)
-    finally:
-        sys.path.pop(0)
+    nsmap = namespace_map(WEB_SRC)
     esm_files = {n for n in nsmap if n.endswith(".esm.js")}
+    # (分段, 成员) -> 它所在的命名空间：一个分段可以导出多个命名空间（01-core 的 dom 与 core），
+    # ESM 里 `import { $ } from "./01-core.js"` 必须解析到 dom 而不是 core。
+    member_ns: dict[tuple[str, str], str] = {}
+    for p in files:
+        for ns, members in export_groups(p.read_text(encoding="utf-8", errors="replace")):
+            for m in members:
+                member_ns.setdefault((p.name, m), ns)
 
     for p in files:
         if is_esm(p.name):
-            exports = esm_exports(p, nsmap[p.name])
+            exports = esm_exports(p)
             conts, opaques = {nsmap[p.name]}, set()
         else:
             exports, conts, opaques = scan_file(p)
@@ -410,32 +420,30 @@ def main() -> int:
     file_exports: dict[str, set[str]] = {}        # 文件 -> 自己导出的 "容器.成员"
     file_refs: dict[str, set[str]] = {}           # 文件 -> 引用到的 "容器.成员"
     for p in files:
-        exports = esm_exports(p, nsmap[p.name]) if is_esm(p.name) else scan_file(p)[0]
+        exports = esm_exports(p) if is_esm(p.name) else scan_file(p)[0]
         file_exports[p.name] = {f"{c}.{mem}" for c, members in exports.items()
                                 if c not in DATA_CONTAINERS for mem in members}
 
     # 1 + 2：引用合法性 + 加载时解构晚加载
     for p in files:
+        refs_here: set[str] = set()
         if is_esm(p.name):
-            refs_here: set[str] = set()
             for names, spec in esm_imports(p):
                 target = spec.rsplit("/", 1)[-1]
                 target_ns = nsmap.get(target)
                 if not target_ns:
                     problems.append(f"{p.name}: import 来自 {spec}，但找不到对应分段或它没有 @export")
                     continue
-                have = {mem for mem, _ in owners.get(target_ns, [])}
                 for name in names:
+                    owner_ns = member_ns.get((target, name)) or target_ns
+                    have = {mem for mem, _ in owners.get(owner_ns, [])}
                     if name not in have:
                         problems.append(f"{p.name}: 从 {target} import 了未导出的 {name}")
                         continue
-                    refs_here.add(f"{target_ns}.{name}")
-                    edges.setdefault((p.name, target), set()).add(f"{target_ns}.{name}")
-            file_refs[p.name] = refs_here
-            continue
+                    refs_here.add(f"{owner_ns}.{name}")
+                    edges.setdefault((p.name, target), set()).add(f"{owner_ns}.{name}")
         text = p.read_text(encoding="utf-8", errors="replace")
         lines = text.splitlines()
-        refs_here: set[str] = set()
         for m in REF.finditer(text):
             raw = m.group(0)
             parts = [seg for seg in raw.split(".") if seg]
@@ -467,7 +475,10 @@ def main() -> int:
                 continue    # 只是拿容器本身（如 MLD.ui）
             problems.append(f"{p.name}: 引用了未知命名空间 {raw}")
 
-        # 加载时解构（顶层 const）
+        # 加载时解构（顶层 const）：ES module 段用 import 代替，不必再查
+        if is_esm(p.name):
+            file_refs[p.name] = refs_here
+            continue
         for ln, line in enumerate(lines, 1):
             dm = LOAD_DESTRUCTURE.match(line)
             if not dm:

@@ -47,22 +47,22 @@ def strip_header_decls(text):
     return EMPTY_BLOCK.sub("", HEADER_DECL.sub("", text))
 
 
-def wrap_esm(name, text, nsmap):
+def wrap_esm(name, text, nsmap, member_ns):
     """把 `.esm.js` 源文件包成产物里的 IIFE 段。
 
-    - `import { a, b } from "./01-core.js"` → `const { a, b } = MLD.core;`
-      （目标命名空间由 01-core.js 自己的头部 @export 决定，不靠命名约定猜）
+    - `import { a, b } from "./01-core.js"` → `const { a, b } = MLD.<该成员实际所在的命名空间>;`
+      （按 (文件, 成员) 反查，因为一个分段可能导出多个命名空间：01-core 有 core/dom/net/ui）
     - `export function x` / `export const x` → 去掉 export，函数仍在本段作用域
     - 段尾按头部 @export 把成员挂回命名空间，等价于手写的 Object.assign
     """
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
-        from segment_ns import parse_header
+        from segment_ns import export_groups
     finally:
         sys.path.pop(0)
 
-    ns, exports, _ = parse_header(text)
-    if not ns or not exports:
+    groups = export_groups(text)
+    if not groups:
         raise ValueError(f"{name}: ES module 段必须在头部声明 @export（命名空间 + 成员）")
 
     dests, problems = [], []
@@ -70,14 +70,21 @@ def wrap_esm(name, text, nsmap):
     def repl(m):
         spec = m.group(2).strip()
         target = spec.rsplit("/", 1)[-1]
-        target_ns = nsmap.get(target)
-        if not target_ns:
+        if target not in nsmap:
             problems.append(f"{name}: import 来自 {spec}，但没找到对应的分段或它没有 @export")
             return ""
-        names = ", ".join(x.strip() for x in m.group(1).split(",") if x.strip())
-        if not names:
-            return ""
-        dests.append(f"const {{ {names} }} = MLD.{target_ns};")
+        picked: dict[str, list[str]] = {}
+        for one in m.group(1).split(","):
+            one = one.strip()
+            if not one:
+                continue
+            ns = member_ns.get((target, one))
+            if not ns:
+                problems.append(f"{name}: 从 {target} import 了未导出的 {one}")
+                continue
+            picked.setdefault(ns, []).append(one)
+        for ns, names in picked.items():
+            dests.append(f"const {{ {', '.join(names)} }} = MLD.{ns};")
         return ""
 
     body = ESM_IMPORT.sub(repl, text)
@@ -85,18 +92,22 @@ def wrap_esm(name, text, nsmap):
         raise ValueError(problems[0])
     body = ESM_EXPORT.sub("", body).strip("\n")
 
-    chain = []
-    parts = ns.split(".")
-    for i in range(1, len(parts) + 1):
-        path = ".".join(parts[:i])
-        chain.append(f"MLD.{path} = MLD.{path} || {{}};")
+    chain, assigns = [], []
+    for ns, members in groups:
+        parts = ns.split(".")
+        for i in range(1, len(parts) + 1):
+            path = ".".join(parts[:i])
+            line = f"MLD.{path} = MLD.{path} || {{}};"
+            if line not in chain:
+                chain.append(line)
+        assigns.append(f"Object.assign(MLD.{ns}, {{ {', '.join(members)} }});")
 
     head = "(function (MLD) {\n"
     if dests:
         head += "\n".join(dests) + "\n\n"
     tail = ("\n/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */\n"
             + "\n".join(chain) + "\n"
-            + f"Object.assign(MLD.{ns}, {{ {', '.join(exports)} }});\n"
+            + "\n".join(assigns) + "\n"
             + "})(window.MLD = window.MLD || {});\n")
     return head + body + tail
 
@@ -109,8 +120,9 @@ def gather():
         return None
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
-        from segment_ns import namespace_map
+        from segment_ns import member_namespace, namespace_map
         nsmap = namespace_map(SRC)
+        member_ns = member_namespace(SRC)
     finally:
         sys.path.pop(0)
     parts = []
@@ -118,7 +130,7 @@ def gather():
         with open(os.path.join(SRC, n), "r", encoding="utf-8", newline="") as f:
             text = f.read()
         if n.endswith(".esm.js"):
-            text = wrap_esm(n, text, nsmap)
+            text = wrap_esm(n, text, nsmap, member_ns)
         parts.append(strip_header_decls(text))
     return parts, names
 

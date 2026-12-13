@@ -15,6 +15,23 @@ HEADER_IMPORT = re.compile(
     r"^[ \t]*\*[ \t]*@import[ \t]+([A-Za-z_$][\w$.]*)[ \t]*:[ \t]*(.+?)[ \t]*$", re.M)
 
 
+def export_groups(text):
+    """返回 [(命名空间, [成员...])]：一个分段可能导出多个命名空间（如 01-core 的 dom 与 core）。"""
+    groups = []
+    for m in HEADER_EXPORT.finditer(text):
+        ns = m.group(1).strip()
+        members = [x.strip() for x in m.group(2).split(",") if x.strip()]
+        if not ns or not members:
+            continue
+        for g_ns, g_members in groups:
+            if g_ns == ns:
+                g_members.extend(members)
+                break
+        else:
+            groups.append((ns, members))
+    return groups
+
+
 def parse_header(text):
     """返回 (命名空间, 导出成员列表, {命名空间: 导入成员列表})。"""
     ns, exports, imports = None, [], {}
@@ -40,6 +57,21 @@ def namespace_map(src_dir=None):
         ns, _, _ = parse_header(p.read_text(encoding="utf-8", errors="replace"))
         if ns:
             out[p.name] = ns
+    return out
+
+
+def member_namespace(src_dir=None):
+    """(分段文件名, 成员) -> 命名空间。
+
+    一个分段可以导出多个命名空间（01-core 同时导出 core / dom / net / ui），
+    所以 `import { $ } from "./01-core.js"` 必须落到 dom，不能按文件名猜成 core。
+    """
+    src = Path(src_dir) if src_dir else Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
+    out = {}
+    for p in sorted(Path(src).glob("*.js")):
+        for ns, members in export_groups(p.read_text(encoding="utf-8", errors="replace")):
+            for m in members:
+                out.setdefault((p.name, m), ns)
     return out
 
 
