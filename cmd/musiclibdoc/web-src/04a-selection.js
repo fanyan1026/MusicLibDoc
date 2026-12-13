@@ -10,7 +10,7 @@ function updateSelInfo() {
   if (n) parts.push(tr("{n} 张专辑", { n }));
   if (m) parts.push(tr("{n} 首曲目", { n: m }));
   $("#selInfo").textContent = parts.length ? tr("已选 {items}", { items: parts.join(" / ") }) : tr("未选择");
-  const dl = $("#btnAlbumDownload"), fx = $("#btnAlbumFix");
+  const dl = $("#btnAlbumDownload");
   if (dl) dl.textContent = n ? tr("匹配 {n} 张专辑", { n }) : tr("整专辑匹配歌词");
 }
 

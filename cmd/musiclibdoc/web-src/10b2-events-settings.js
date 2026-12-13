@@ -2,7 +2,7 @@
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
 (function (MLD) {
 const { $ } = MLD.dom;
-const { API_BASE, api, toast } = MLD.core;
+const { API_BASE, toast } = MLD.core;
 const { tr } = MLD.i18n;
 
 function bindSettingsEvents() {

@@ -456,7 +456,7 @@ MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZ
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { esc, api, STAT_PAGE_SIZE } = MLD.core;
+const { esc, STAT_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
 
 /* ---------------- 数据加载 ---------------- */
@@ -893,7 +893,7 @@ Object.assign(MLD.library, {
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
+const { esc, toast } = MLD.core;
 const { tr, apiErrTexts } = MLD.i18n;
 
 function albumOfTrack(t) {
@@ -1404,7 +1404,7 @@ function updateSelInfo() {
   if (n) parts.push(tr("{n} 张专辑", { n }));
   if (m) parts.push(tr("{n} 首曲目", { n: m }));
   $("#selInfo").textContent = parts.length ? tr("已选 {items}", { items: parts.join(" / ") }) : tr("未选择");
-  const dl = $("#btnAlbumDownload"), fx = $("#btnAlbumFix");
+  const dl = $("#btnAlbumDownload");
   if (dl) dl.textContent = n ? tr("匹配 {n} 张专辑", { n }) : tr("整专辑匹配歌词");
 }
 
@@ -3531,7 +3531,7 @@ Object.assign(MLD.actions, { pickAlbumVersion });
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { esc, mediaUrl, api, toast } = MLD.core;
+const { esc, mediaUrl, toast } = MLD.core;
 const { tr, trServer, trApi, trApiItem, apiErrTexts } = MLD.i18n;
 
 function showModal(title, sub, html, footer) {
@@ -4205,7 +4205,7 @@ Object.assign(MLD.ui, {
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, API_BASE, api, toast } = MLD.core;
+const { esc, API_BASE, toast } = MLD.core;
 const { tr, trServer, trFixDetails, trJobResult, trApiItem, trJobTitle, trJobMessage, trAction, trJobLog } = MLD.i18n;
 
 function fmtTimeCS(sec) {
@@ -6355,12 +6355,6 @@ function renderOrganizePreview(d) {
   const all = d.items || [];
   const items = MLD.tools.toolFilteredItems(d, "organize");
   const s = d.summary || {};
-  const root = (d.root || "").replace(/\\/g, "/");
-  const rel = (p) => {
-    let t = (p || "").replace(/\\/g, "/");
-    if (root && t.startsWith(root + "/")) t = t.slice(root.length + 1);
-    return t;
-  };
   const name = (p) => {
     const t = (p || "").replace(/\\/g, "/");
     return t.slice(t.lastIndexOf("/") + 1);
@@ -7394,24 +7388,6 @@ function categoryLines(cats) {
   }).join("\n");
 }
 
-function parseRegionLines(text) {
-  const m = {};
-  String(text || "").split("\n").forEach((line) => {
-    const t = line.trim();
-    if (!t || t.startsWith("#")) return;
-    const i = t.search(/\s/);
-    if (i < 0) return;
-    const code = t.slice(0, i).trim().toUpperCase();
-    const dir = t.slice(i + 1).trim();
-    if (code && dir) m[code] = dir;
-  });
-  return m;
-}
-
-function regionLines(map) {
-  return Object.keys(map || {}).sort().map((k) => k + " " + map[k]).join("\n");
-}
-
 // 地区缓存单独存一份，避免每次打开设置都请求。
 let orgRegionsCache = null;
 
@@ -7530,7 +7506,7 @@ Object.assign(MLD.regions, {
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
+const { esc, toast } = MLD.core;
 const { tr } = MLD.i18n;
 
 async function saveConfig() {
@@ -7728,7 +7704,6 @@ function openAutoModal() {
  * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。 */
 (function (MLD) {
 const { $ } = MLD.dom;
-const { api } = MLD.core;
 const { tr } = MLD.i18n;
 
 async function loadVersion() {
@@ -8110,7 +8085,7 @@ function bindMainEvents() {
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
 (function (MLD) {
 const { $ } = MLD.dom;
-const { API_BASE, api, toast } = MLD.core;
+const { API_BASE, toast } = MLD.core;
 const { tr } = MLD.i18n;
 
 function bindSettingsEvents() {
@@ -8226,7 +8201,7 @@ function bindSettingsEvents() {
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { API_BASE, api, NOTICE, closeNotice, toast } = MLD.core;
+const { API_BASE, NOTICE, closeNotice, toast } = MLD.core;
 const { saveMode, restoreMode } = MLD.stateApi;
 const { tr } = MLD.i18n;
 
@@ -8343,7 +8318,7 @@ function bindJobsEvents() {
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { API_BASE, api, initTheme, markEmbedded, toast } = MLD.core;
+const { API_BASE, initTheme, markEmbedded, toast } = MLD.core;
 const { tr, trApi, applyI18nDOM } = MLD.i18n;
 
 (async function boot() {

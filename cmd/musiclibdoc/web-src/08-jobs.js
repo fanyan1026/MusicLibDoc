@@ -1,7 +1,7 @@
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, API_BASE, api, toast } = MLD.core;
+const { esc, API_BASE, toast } = MLD.core;
 const { tr, trServer, trFixDetails, trJobResult, trApiItem, trJobTitle, trJobMessage, trAction, trJobLog } = MLD.i18n;
 
 function fmtTimeCS(sec) {

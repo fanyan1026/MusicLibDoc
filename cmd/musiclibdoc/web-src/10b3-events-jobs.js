@@ -3,7 +3,7 @@
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { API_BASE, api, NOTICE, closeNotice, toast } = MLD.core;
+const { API_BASE, NOTICE, closeNotice, toast } = MLD.core;
 const { saveMode, restoreMode } = MLD.stateApi;
 const { tr } = MLD.i18n;
 

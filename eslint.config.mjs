@@ -7,8 +7,13 @@ const crossScriptGlobals = {
 };
 const webRules = {
   ...js.configs.recommended.rules,
-  // 巨石脚本里的跨文件函数和暂存变量很多，先启用其余推荐规则。
-  "no-unused-vars": "off",
+  // 未使用的局部变量/函数直接报错；函数参数和 catch 绑定允许忽略，
+  // 下划线开头表示“明确保留但不使用”。
+  "no-unused-vars": ["error", {
+    args: "none",
+    caughtErrors: "none",
+    varsIgnorePattern: "^_",
+  }],
   // 存量代码用空 catch 表示明确忽略本地存储、播放器等非致命失败。
   "no-empty": ["error", { allowEmptyCatch: true }],
 };

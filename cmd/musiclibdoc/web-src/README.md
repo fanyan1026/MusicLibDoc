@@ -60,6 +60,8 @@
 - **模块内用本地别名**：每个 IIFE 顶部按需写 `const S = MLD.state;`、
   `const { $, $$ } = MLD.dom;`、`const { esc, api, toast } = MLD.core;`，不在模块内部反复写
   `MLD.core.esc`，也不新增全局。
+- **ESLint 直接检查源码**：`web-src` 和生成的 `app.js` 都只把 `MLD` 当只读全局；
+  `no-unused-vars` 已开启，未使用的别名和局部函数（下划线开头除外）会直接失败。
 
 - **渐进迁移**：旧的跨模块裸调用已经清零；后续优化直接在现有 `MLD` 边界内重构，不一次性改成
   ES module，也不引入 bundler。
@@ -72,7 +74,8 @@
 3. `python tools/build_web.py --check` 可随时校验两者是否一致；
 4. `python tools/check_web_globals.py` 会拦住没有 IIFE 包裹的新业务分段；当前没有任何免包裹
    文件；
-5. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
+5. `npm run lint` 检查源码与产物，未使用的局部变量会直接报错；
+6. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
 
 ## 切点规则
 

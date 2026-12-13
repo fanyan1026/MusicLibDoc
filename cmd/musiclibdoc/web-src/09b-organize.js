@@ -177,12 +177,6 @@ function renderOrganizePreview(d) {
   const all = d.items || [];
   const items = MLD.tools.toolFilteredItems(d, "organize");
   const s = d.summary || {};
-  const root = (d.root || "").replace(/\\/g, "/");
-  const rel = (p) => {
-    let t = (p || "").replace(/\\/g, "/");
-    if (root && t.startsWith(root + "/")) t = t.slice(root.length + 1);
-    return t;
-  };
   const name = (p) => {
     const t = (p || "").replace(/\\/g, "/");
     return t.slice(t.lastIndexOf("/") + 1);

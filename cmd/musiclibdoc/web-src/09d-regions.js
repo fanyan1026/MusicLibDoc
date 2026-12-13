@@ -120,24 +120,6 @@ function categoryLines(cats) {
   }).join("\n");
 }
 
-function parseRegionLines(text) {
-  const m = {};
-  String(text || "").split("\n").forEach((line) => {
-    const t = line.trim();
-    if (!t || t.startsWith("#")) return;
-    const i = t.search(/\s/);
-    if (i < 0) return;
-    const code = t.slice(0, i).trim().toUpperCase();
-    const dir = t.slice(i + 1).trim();
-    if (code && dir) m[code] = dir;
-  });
-  return m;
-}
-
-function regionLines(map) {
-  return Object.keys(map || {}).sort().map((k) => k + " " + map[k]).join("\n");
-}
-
 // 地区缓存单独存一份，避免每次打开设置都请求。
 let orgRegionsCache = null;
 

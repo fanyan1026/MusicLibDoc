@@ -2,7 +2,6 @@
  * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。 */
 (function (MLD) {
 const { $ } = MLD.dom;
-const { api } = MLD.core;
 const { tr } = MLD.i18n;
 
 async function loadVersion() {

@@ -3,7 +3,7 @@
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { API_BASE, api, initTheme, markEmbedded, toast } = MLD.core;
+const { API_BASE, initTheme, markEmbedded, toast } = MLD.core;
 const { tr, trApi, applyI18nDOM } = MLD.i18n;
 
 (async function boot() {
