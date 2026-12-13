@@ -1,9 +1,9 @@
 /* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
- * @export events: jobs
+ * @export events: jobs=bindJobsEvents
  * @import about: checkUpdateNow
  * @import actions: startJob, syncJobbarSpace
- * @import core: API_BASE, NOTICE, closeNotice, toast
+ * @import core: API_BASE, closeNotice, toast
  * @import detail: bindGridSearch
  * @import dom: $, $$
  * @import i18n: tr
@@ -17,13 +17,14 @@
  * @import tools: closeDrawer, closeToolPage
  * @import tree: renderTree
  * @import ui: hideModal
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.js";
+import { API_BASE, closeNotice, toast } from "./01-core.js";
+import { saveMode, restoreMode } from "./00-state2-schema.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { API_BASE, NOTICE, closeNotice, toast } = MLD.core;
-const { saveMode, restoreMode } = MLD.stateApi;
-const { tr } = MLD.i18n;
 
 function bindJobsEvents() {
 
@@ -103,7 +104,7 @@ function bindJobsEvents() {
     if (!$("#drawer").classList.contains("hidden")) return MLD.tools.closeDrawer();
   });
   $("#noticeCopy").addEventListener("click", async () => {
-    const text = NOTICE.msg || "";
+    const text = MLD.core.NOTICE.msg || "";
     try {
       await navigator.clipboard.writeText(text);
       toast(tr("已复制到剪贴板"));
@@ -119,6 +120,4 @@ function bindJobsEvents() {
 
 }
 
-  MLD.events = MLD.events || {};
-  MLD.events.jobs = bindJobsEvents;
-})(window.MLD = window.MLD || {});
+export { bindJobsEvents as jobs };

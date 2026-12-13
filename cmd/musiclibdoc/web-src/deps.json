@@ -2200,7 +2200,7 @@
         "actions.scrapeTrackTags"
       ]
     },
-    "10b1-events-main.js": {
+    "10b1-events-main.esm.js": {
       "00-i18n.js": [
         "i18n.currentLang",
         "i18n.setLang"
@@ -2293,7 +2293,7 @@
         "settings.openDrawer"
       ]
     },
-    "10b2-events-settings.js": {
+    "10b2-events-settings.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -2347,7 +2347,7 @@
         "settings.openAuditHistory"
       ]
     },
-    "10b3-events-jobs.js": {
+    "10b3-events-jobs.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -2357,7 +2357,6 @@
       ],
       "01-core.js": [
         "core.API_BASE",
-        "core.NOTICE",
         "core.closeNotice",
         "core.toast",
         "dom.$",
@@ -2413,13 +2412,13 @@
       "00-state.js": [
         "init.register"
       ],
-      "10b1-events-main.js": [
+      "10b1-events-main.esm.js": [
         "events.main"
       ],
-      "10b2-events-settings.js": [
+      "10b2-events-settings.esm.js": [
         "events.settings"
       ],
-      "10b3-events-jobs.js": [
+      "10b3-events-jobs.esm.js": [
         "events.jobs"
       ]
     },

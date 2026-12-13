@@ -203,6 +203,8 @@ def esm_is_side_effect(stmt: str) -> bool:
         return False   # 多行字面量/函数体的收尾行
     if ESM_IMPORT.match(s):
         return False
+    if re.fullmatch(r"export\s*\{[^}]*\}\s*;", s):
+        return False   # 纯导出声明（`export { a as b };`），加载期不执行任何代码
     # 与 IIFE 段同一条规则：顶层只允许「定义」，定义就是 function/const/let/var/class，
     # （`export const orgScripts = [...]` 这种常量表在加载时只是求值字面量，等价于定义）。
     if DEF_PREFIX.match(re.sub(r"^export\s+", "", s)):

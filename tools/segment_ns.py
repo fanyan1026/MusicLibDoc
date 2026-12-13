@@ -15,8 +15,22 @@ HEADER_IMPORT = re.compile(
     r"^[ \t]*\*[ \t]*@import[ \t]+([A-Za-z_$][\w$.]*)[ \t]*:[ \t]*(.+?)[ \t]*$", re.M)
 
 
+def parse_member(spec):
+    """`main=bindMainEvents` -> ("main", "bindMainEvents")。
+
+    不带等号时公共名与本地名相同。公共名是挂在命名空间上的键，本地名是段内标识符——
+    允许两者不同，是为了那些「对外叫 main、内部叫 bindMainEvents」的老段不用改函数名。
+    """
+    public, _, local = spec.partition("=")
+    public = public.strip()
+    return public, (local.strip() or public)
+
+
 def export_groups(text):
-    """返回 [(命名空间, [成员...])]：一个分段可能导出多个命名空间（如 01-core 的 dom 与 core）。"""
+    """返回 [(命名空间, [成员...])]：一个分段可能导出多个命名空间（如 01-core 的 dom 与 core）。
+
+    成员可能是 `public=local` 形式，消费方一律用 parse_member() 拆开。
+    """
     groups = []
     for m in HEADER_EXPORT.finditer(text):
         ns = m.group(1).strip()
@@ -41,7 +55,7 @@ def parse_header(text):
         for name in m.group(2).split(","):
             name = name.strip()
             if name:
-                exports.append(name)
+                exports.append(parse_member(name)[0])
     for m in HEADER_IMPORT.finditer(text):
         members = [x.strip() for x in m.group(2).split(",") if x.strip()]
         if members:
@@ -71,7 +85,8 @@ def member_namespace(src_dir=None):
     for p in sorted(Path(src).glob("*.js")):
         for ns, members in export_groups(p.read_text(encoding="utf-8", errors="replace")):
             for m in members:
-                out.setdefault((p.name, m), ns)
+                # import 写的是公共名，所以键用 public
+                out.setdefault((p.name, parse_member(m)[0]), ns)
     return out
 
 

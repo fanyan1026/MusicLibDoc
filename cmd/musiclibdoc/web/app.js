@@ -8941,13 +8941,14 @@ function bindMenuActions() {
 MLD.nav = MLD.nav || {};
 Object.assign(MLD.nav, { bindMenuActions });
 })(window.MLD = window.MLD || {});
-/* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
- * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
- */
 (function (MLD) {
 const { $$, $ } = MLD.dom;
 const { currentLang, setLang } = MLD.i18n;
 
+/* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 function bindMainEvents() {
 
   $("#stats").addEventListener("click", e => {
@@ -9013,9 +9014,9 @@ function bindMainEvents() {
   MLD.events.bindToolEvents();
 
 }
-
-  MLD.events = MLD.events || {};
-  MLD.events.main = bindMainEvents;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.events = MLD.events || {};
+Object.assign(MLD.events, { main: bindMainEvents });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $$, $ } = MLD.dom;
@@ -9108,14 +9109,15 @@ function bindToolEvents() {
 MLD.events = MLD.events || {};
 Object.assign(MLD.events, { bindToolEvents });
 })(window.MLD = window.MLD || {});
-/* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
- * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
- */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { API_BASE, toast } = MLD.core;
 const { tr } = MLD.i18n;
 
+/* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 function bindSettingsEvents() {
 
   // 预览表格代理：[data-orgsrc] 按钮 = 手动入库单条
@@ -9218,21 +9220,22 @@ function bindSettingsEvents() {
   const btnAliases = $("#btnArtistLookup");
   if (btnAliases) btnAliases.addEventListener("click", MLD.services.lookupArtistAliases);
 
-
 }
-
-  MLD.events = MLD.events || {};
-  MLD.events.settings = bindSettingsEvents;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.events = MLD.events || {};
+Object.assign(MLD.events, { settings: bindSettingsEvents });
 })(window.MLD = window.MLD || {});
-/* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
- * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
- */
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { API_BASE, NOTICE, closeNotice, toast } = MLD.core;
+const { API_BASE, closeNotice, toast } = MLD.core;
 const { saveMode, restoreMode } = MLD.stateApi;
 const { tr } = MLD.i18n;
+
+/* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function bindJobsEvents() {
 
@@ -9312,7 +9315,7 @@ function bindJobsEvents() {
     if (!$("#drawer").classList.contains("hidden")) return MLD.tools.closeDrawer();
   });
   $("#noticeCopy").addEventListener("click", async () => {
-    const text = NOTICE.msg || "";
+    const text = MLD.core.NOTICE.msg || "";
     try {
       await navigator.clipboard.writeText(text);
       toast(tr("已复制到剪贴板"));
@@ -9327,9 +9330,9 @@ function bindJobsEvents() {
   });
 
 }
-
-  MLD.events = MLD.events || {};
-  MLD.events.jobs = bindJobsEvents;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.events = MLD.events || {};
+Object.assign(MLD.events, { jobs: bindJobsEvents });
 })(window.MLD = window.MLD || {});
 /* 事件绑定编排：按原顺序调用三个域模块，不在这里写具体事件。
  * 通过 MLD.init.register 注册，99-boot.js 统一执行。

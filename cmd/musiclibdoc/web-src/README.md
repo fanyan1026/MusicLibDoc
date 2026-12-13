@@ -247,13 +247,19 @@
 
 ### 试点段的写法与门禁
 
-`08a-job-result.esm.js` 是最早的试点，现在 **43 个段**都已按这个写法落地（占 116 段的 37%），
-两轮批量迁了 34 个不在依赖环里的段：主题、目录树构建、候选卡片、封面选择、下载对比、批量修复、
-服务/COOKIE/网络探测、整理标签、地区、设置面板族、关于面板、菜单与工具事件等。
+`08a-job-result.esm.js` 是最早的试点，现在 **46 个段**都已按这个写法落地（占 116 段的 40%），
+多轮批量迁的都是不在依赖环里的段：主题、目录树构建、候选卡片、封面选择、下载对比、批量修复、
+服务/COOKIE/网络探测、整理标签、地区、设置面板族、关于面板、菜单与工具事件、设置页三件套、
+以及 `events` 下的三个 bind 段。
 
 转换不用手写：`python tools/to_esm.py <分段名>` 会按头部 `@import` / `@export` 机械搬家
 （解构 → `import`、顶层定义加 `export`、删掉段尾 `Object.assign` / `MLD.x.y = y` / `MLD.x = { a, b }`、去掉 IIFE 外层），
 并同步改 `split_web.py` 的 `CUTS`；`--check` 只打印计划。多命名空间段（`01-core`）会被拒转。
+**公共名可以不同于本地名**：头部写 `@export events: main=bindMainEvents`，
+转换器会保留本地函数私有、在段尾补 `export { bindMainEvents as main };`，
+构建时生成 `Object.assign(MLD.events, { main: bindMainEvents })`。
+这样「对外叫 main、内部叫 bindMainEvents」的老段不用改函数名就能迁；别名必须能在文件里
+找到对应的 `MLD.events.main = bindMainEvents;` 挂载行，转换器据此确认对应关系。
 **一个 `const { a, b } = MLD.<ns>;` 拆出来的成员可能属于不同分段**（同一命名空间由多段共同导出），
 转换器按 `(文件, 成员)` 逐个反查 owning 文件再生成 import，不能按命名空间猜文件。
 

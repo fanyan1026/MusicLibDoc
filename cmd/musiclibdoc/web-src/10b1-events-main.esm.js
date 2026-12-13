@@ -1,6 +1,6 @@
 /* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
- * @export events: main
+ * @export events: main=bindMainEvents
  * @import detail: setMoreTools, setSidebar
  * @import dom: $, $$
  * @import events: bindToolEvents
@@ -10,10 +10,10 @@
  * @import pages.settings: saveConfig
  * @import settings: openDrawer, setDrawerTab
  * @import tools: bindCatDirRows, catDirSeedRows, closeDrawer, renderCatDirRows
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $$, $ } = MLD.dom;
-const { currentLang, setLang } = MLD.i18n;
+import { $$, $ } from "./01-core.js";
+import { currentLang, setLang } from "./00-i18n.js";
 
 function bindMainEvents() {
 
@@ -81,6 +81,4 @@ function bindMainEvents() {
 
 }
 
-  MLD.events = MLD.events || {};
-  MLD.events.main = bindMainEvents;
-})(window.MLD = window.MLD || {});
+export { bindMainEvents as main };

@@ -131,10 +131,10 @@ CUTS = [
     ("09h-settings-drawer.esm.js", "fmtBytes"),
     ("09h1-settings-open.js", "openDrawer"),
     ("10a-bind-menu.esm.js", "bindMenuActions"),
-    ("10b1-events-main.js", "bindMainEvents"),
+    ("10b1-events-main.esm.js", "bindMainEvents"),
     ("10b1a-events-tools.esm.js", "bindToolEvents"),
-    ("10b2-events-settings.js", "bindSettingsEvents"),
-    ("10b3-events-jobs.js", "bindJobsEvents"),
+    ("10b2-events-settings.esm.js", "bindSettingsEvents"),
+    ("10b3-events-jobs.esm.js", "bindJobsEvents"),
     ("10b4-bind-events.js", "bindEvents"),
     ("99-boot.js", ""),
 ]

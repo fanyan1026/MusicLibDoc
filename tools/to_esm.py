@@ -20,14 +20,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from segment_ns import export_groups  # noqa: E402
+from segment_ns import export_groups, parse_member  # noqa: E402
 
 SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
 
 IIFE_HEAD = re.compile(r"^\(function \(MLD\) \{\n", re.M)
 IIFE_TAIL = re.compile(r"^\}\)\(window\.MLD = window\.MLD \|\| \{\}\);\n?", re.M)
-NS_INIT = re.compile(r"^MLD\.([\w.]+) = MLD\.\1 \|\| \{\};\n", re.M)
-ASSIGN = re.compile(r"^Object\.assign\(MLD\.([\w.]+), \{([^}]*)\}\);\n", re.M)
+NS_INIT = re.compile(r"^[ \t]*MLD\.([\w.]+) = MLD\.\1 \|\| \{\};\n", re.M)
+ASSIGN = re.compile(r"^[ \t]*Object\.assign\(MLD\.([\w.]+), \{([^}]*)\}\);\n", re.M)
 # 单成员挂载：`MLD.tree.buildDirTree = buildDirTree;`（和 Object.assign 等价，只是写法不同）
 MEMBER_MOUNT = re.compile(r"^[ \t]*MLD\.([\w.]+)\.([A-Za-z_$][\w$]*) = ([A-Za-z_$][\w$]*);\n", re.M)
 # 字面量挂载：`MLD.about = { loadVersion, checkUpdateNow };`
@@ -73,13 +73,25 @@ def validate(name: str, src: Path = SRC) -> list[str]:
     reasons: list[str] = []
     kinds = def_kinds(text)
 
-    # ① 导出成员必须是不可变绑定
-    for member in exports:
-        kind = kinds.get(member)
+    # ① 导出成员必须是不可变绑定（`main=bindMainEvents` 这种别名按本地名判断）
+    for spec in exports:
+        public, local = parse_member(spec)
+        kind = kinds.get(local)
         if kind is None:
-            reasons.append(f"{name}: @export 的 {member} 找不到顶层定义")
-        elif kind in MUTABLE_KINDS:
-            reasons.append(f"{name}: @export 的 {member} 是 {kind} 共享状态，不能当 ESM 绑定")
+            reasons.append(f"{name}: @export 的 {spec} 找不到顶层定义 {local}")
+            continue
+        if kind in MUTABLE_KINDS:
+            reasons.append(f"{name}: @export 的 {spec} 是 {kind} 共享状态，不能当 ESM 绑定")
+            continue
+        if public != local:
+            # 别名导出要求文件里确实写着「公共名挂到本地名」，否则转换器会张冠李戴
+            mount = re.compile(
+                r"^[ \t]*MLD\." + re.escape(ns) + r"\." + re.escape(public)
+                + r" = " + re.escape(local) + r";[ \t]*$", re.M)
+            if not mount.search(text):
+                reasons.append(
+                    f"{name}: 别名 {public}={local} 在文件里没有 "
+                    f"MLD.{ns}.{public} = {local}; 的挂载行，无法确认对应关系")
     if reasons:
         return reasons
 
@@ -161,21 +173,29 @@ def convert(name: str, src: Path = SRC, check: bool = False) -> int:
             imports_out.append(f'import {{ {", ".join(names)} }} from "./{owner}";')
         body = body.replace(line + "\n", "", 1)
 
-    # 2) @export 名单里的顶层定义加 export
-    for member in exports:
-        pat = re.compile(r"^(?:async\s+)?(?:function\*?|const|let|var|class)\s+" + re.escape(member) + r"\b", re.M)
+    # 2) @export 名单里的顶层定义加 export；公共名 != 本地名的留下别名导出
+    aliased: list[tuple[str, str]] = []
+    for spec in exports:
+        public, local = parse_member(spec)
+        if public != local:
+            # 本地名保持私有，段尾统一写 `export { local as public };`
+            aliased.append((public, local))
+            continue
+        pat = re.compile(r"^(?:async\s+)?(?:function\*?|const|let|var|class)\s+" + re.escape(local) + r"\b", re.M)
         new_body, n = pat.subn(lambda m: "export " + m.group(0) if not m.group(0).startswith("export") else m.group(0), body, count=1)
         if n == 0:
-            problems.append(f"{name}: @export 的 {member} 在文件里找不到顶层定义")
+            problems.append(f"{name}: @export 的 {public} 在文件里找不到顶层定义")
         body = new_body
 
     # 3) 去掉段尾挂载与 IIFE 包裹
     body = NS_INIT.sub("", body)
     body = ASSIGN.sub("", body)
+    alias_of = {public: local for public, local in aliased}
+    publics = {parse_member(s)[0] for s in exports}
 
     def member_mount(m):
         container, left, right = m.group(1), m.group(2), m.group(3)
-        if left == right and container == ns:
+        if container == ns and left in publics and alias_of.get(left, left) == right:
             return ""
         return m.group(0)
 
@@ -184,7 +204,7 @@ def convert(name: str, src: Path = SRC, check: bool = False) -> int:
         if container != ns:
             return m.group(0)
         names = [x.strip() for x in members.split(",") if x.strip()]
-        if names and all(x in exports for x in names):
+        if names and all(x in publics for x in names):
             return ""
         return m.group(0)
 
@@ -192,6 +212,10 @@ def convert(name: str, src: Path = SRC, check: bool = False) -> int:
     body = LITERAL_MOUNT.sub(literal_mount, body)
     body = IIFE_HEAD.sub("", body)
     body = IIFE_TAIL.sub("", body)
+
+    if aliased:
+        body = body.rstrip("\n") + "\n\nexport { " + ", ".join(
+            f"{local} as {public}" for public, local in aliased) + " };\n"
 
     # 4) 头部注释里补一句说明，并插入 import 行
     body = body.lstrip("\n")

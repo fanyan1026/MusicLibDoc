@@ -35,7 +35,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from segment_ns import export_groups, namespace_map  # noqa: E402
+from segment_ns import export_groups, namespace_map, parse_member  # noqa: E402
 
 WEB_SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
 DEPS_JSON = WEB_SRC / "deps.json"
@@ -82,7 +82,8 @@ def header_decls(text: str) -> tuple[set[str], set[str]]:
         for name in m.group(2).split(","):
             name = name.strip()
             if name:
-                exports.add(f"{m.group(1)}.{name}")
+                # 头部可能写 `main=bindMainEvents`，声明集合里记公共名
+                exports.add(f"{m.group(1)}.{parse_member(name)[0]}")
     return imports, exports
 
 
@@ -176,6 +177,20 @@ def members_of_block(block: str) -> list[str]:
 ESM_IMPORT_LINE = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*[\"']([^\"']+)[\"']\s*;", re.M)
 ESM_EXPORT_NAME = re.compile(
     r"^export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)", re.M)
+# `export { bindMainEvents as main };`：公共名 != 本地名的导出写法
+ESM_EXPORT_ALIAS = re.compile(r"^export\s*\{([^}]*)\}\s*;", re.M)
+
+
+def esm_export_names(text: str) -> set[str]:
+    """ES module 段里真正导出的名字（含 `export { a as b }` 的公共名）。"""
+    names = set(ESM_EXPORT_NAME.findall(text))
+    for m in ESM_EXPORT_ALIAS.finditer(text):
+        for item in m.group(1).split(","):
+            item = item.strip()
+            if not item:
+                continue
+            names.add(item.split("as")[-1].strip() if " as " in item else item)
+    return names
 
 
 def is_esm(name: str) -> bool:
@@ -185,10 +200,16 @@ def is_esm(name: str) -> bool:
 def esm_exports(path: Path) -> dict[str, set[str]]:
     """ES module 段的导出：头部可能声明多个命名空间，成员以代码里的 `export` 为准。"""
     text = path.read_text(encoding="utf-8", errors="replace")
-    in_code = set(ESM_EXPORT_NAME.findall(text))
+    in_code = esm_export_names(text)
     out: dict[str, set[str]] = {}
     for ns, members in export_groups(text):
-        out[ns] = {m for m in members if m in in_code}
+        kept = set()
+        for spec in members:
+            public, local = parse_member(spec)
+            # 有别名时，代码里导出的是本地名（`export { local as public }`）
+            if public in in_code or local in in_code:
+                kept.add(public)
+        out[ns] = kept
     return out
 
 

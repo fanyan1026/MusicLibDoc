@@ -41,6 +41,8 @@ EMPTY_BLOCK = re.compile(r"/\*[ \t]*\r?\n[ \t]*\*/[ \t]*\r?\n")
 # 源文件已经按模块写，产物仍然是单文件 app.js，浏览器不用改加载方式。
 ESM_IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*[\"']([^\"']+)[\"']\s*;\s*\r?\n?", re.M)
 ESM_EXPORT = re.compile(r"^export\s+(?=(?:async\s+)?(?:function|const|let|var|class))", re.M)
+# `export { bindMainEvents as main };`：公共名与本地名不同时的导出写法，别名叫什么由头部 @export 决定
+ESM_EXPORT_LIST = re.compile(r"^export\s*\{[^}]*\}\s*;\s*\r?\n?", re.M)
 
 
 def strip_header_decls(text):
@@ -57,7 +59,7 @@ def wrap_esm(name, text, nsmap, member_ns):
     """
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
-        from segment_ns import export_groups
+        from segment_ns import export_groups, parse_member
     finally:
         sys.path.pop(0)
 
@@ -90,6 +92,7 @@ def wrap_esm(name, text, nsmap, member_ns):
     body = ESM_IMPORT.sub(repl, text)
     if problems:
         raise ValueError(problems[0])
+    body = ESM_EXPORT_LIST.sub("", body)
     body = ESM_EXPORT.sub("", body).strip("\n")
 
     chain, assigns = [], []
@@ -100,7 +103,11 @@ def wrap_esm(name, text, nsmap, member_ns):
             line = f"MLD.{path} = MLD.{path} || {{}};"
             if line not in chain:
                 chain.append(line)
-        assigns.append(f"Object.assign(MLD.{ns}, {{ {', '.join(members)} }});")
+        pairs = []
+        for spec in members:
+            public, local = parse_member(spec)
+            pairs.append(public if public == local else f"{public}: {local}")
+        assigns.append(f"Object.assign(MLD.{ns}, {{ {', '.join(pairs)} }});")
 
     head = "(function (MLD) {\n"
     if dests:

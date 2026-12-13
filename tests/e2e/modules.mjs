@@ -14,7 +14,8 @@ function esmSegments() {
     out.push({
       file: name,
       ns: m[1].trim(),
-      members: m[2].split(",").map((s) => s.trim()).filter(Boolean),
+      // 头部成员可能是 `main=bindMainEvents`（公共名=本地名），运行时挂的是公共名
+      members: m[2].split(",").map((s) => s.trim().split("=")[0]).filter(Boolean),
     });
   }
   return out;

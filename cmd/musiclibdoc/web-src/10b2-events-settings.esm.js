@@ -1,6 +1,6 @@
 /* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
- * @export events: settings
+ * @export events: settings=bindSettingsEvents
  * @import core: API_BASE, toast
  * @import dom: $
  * @import i18n: tr
@@ -8,11 +8,11 @@
  * @import organize: openOrgAlbumTagEditor, openOrgTagEditor, organizeAlbum, organizeOne
  * @import services: clearCookie, invalidateCookieState, loadSourceHealth, lookupArtistAliases, runNetprobe, scheduleCookieCheck
  * @import settings: clearCoverCache, clearPlayCache, openAuditHistory, refreshData, refreshDirProbe, testNotifyChannel, triggerAutoScrape
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { API_BASE, toast } = MLD.core;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { API_BASE, toast } from "./01-core.js";
+import { tr } from "./00-i18n.js";
 
 function bindSettingsEvents() {
 
@@ -116,9 +116,6 @@ function bindSettingsEvents() {
   const btnAliases = $("#btnArtistLookup");
   if (btnAliases) btnAliases.addEventListener("click", MLD.services.lookupArtistAliases);
 
-
 }
 
-  MLD.events = MLD.events || {};
-  MLD.events.settings = bindSettingsEvents;
-})(window.MLD = window.MLD || {});
+export { bindSettingsEvents as settings };
