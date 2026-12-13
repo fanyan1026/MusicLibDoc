@@ -893,8 +893,8 @@ Object.assign(MLD.library, {
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr, apiErrTexts } = MLD.i18n;
+const { esc } = MLD.core;
+const { tr } = MLD.i18n;
 
 function albumOfTrack(t) {
   if (!t) return null;
@@ -904,12 +904,115 @@ function albumOfTrack(t) {
 /* 目录视图专属：只改右侧勾选的曲目（必须在当前目录内），写 album / album_artist 标签。
    预填文件夹名作专辑名、所选第一首的专辑艺人作艺人，用户确认后走后端按 id 精确写。
    2.3.14 起：支持可选统一修改专辑封面（选一张图片，写入所有勾选曲目的内嵌封面）。 */
-const DIR_TAGS_COVER_MAX = 12 << 20; // 与后端 media.CoverEmbedMax 保持一致
 
 function selectedTracksInDir(dir) {
-  const inDir = new Set(tracksInDir(dir).map(t => t.id));
+  const inDir = new Set(MLD.tree.tracksInDir(dir).map(t => t.id));
   return Array.from(S.selTracks).map(id => S.tracks[id]).filter(t => t && inDir.has(t.id));
 }
+
+/* ---------------- 音乐库树（左栏两个视图：歌手/专辑、目录） ---------------- */
+function renderTree() {
+  if (S.sideTab === "dir") return MLD.tree.renderDirTree();
+  return renderAlbumTree();
+}
+
+function renderAlbumTree() {
+  const kw = S.treeSearch.trim().toLowerCase();
+  const tree = $("#tree");
+  const artists = S.lib.artists || [];
+  if (!artists.length) {
+    tree.innerHTML = `<div class="empty">${tr("还没有曲目数据，点右上角「扫描音乐库」")}</div>`;
+    MLD.main.updateSelInfo();
+    return;
+  }
+  // 专辑列表不再带曲目明细，按歌名搜索改用 /api/tracks 的全量曲目：
+  // 先算出命中的专辑 id，树里再按 id 匹配，否则「搜歌名」会一条都搜不到。
+  const trackHit = new Set();
+  if (kw && !S.tracksReady) {
+    // 按歌名搜索依赖曲目全量：还没拉到就先显示“正在加载”，
+    // 不要先用空表算一遍“没有匹配的歌手/专辑”再跳变。
+    if (MLD.library.tracksPending(tree, () => { if (S.treeSearch.trim()) renderTree(); })) {
+      MLD.main.updateSelInfo();
+      return;
+    }
+  }
+  if (kw) {
+    Object.values(S.tracks || {}).forEach(t => {
+      const n = ((t.name || "") + " " + (t.title || "")).toLowerCase();
+      if (n.includes(kw)) trackHit.add(t.album_id);
+    });
+  }
+  let html = "";
+  let shown = 0;
+  artists.forEach(a => {
+    const all = (a.albums || []).filter(al =>
+      !kw || a.name.toLowerCase().includes(kw) ||
+      al.name.toLowerCase().includes(kw) ||
+      trackHit.has(al.id)
+    );
+    if (!all.length) return;
+    const albums = all.filter(al => !al.single);
+    const singles = all.filter(al => al.single);
+    shown++;
+    const open = S.openArtists.has(a.id) || kw;
+    const allIds = all.map(al => al.id);
+    const selCount = allIds.filter(id => S.selAlbums.has(id)).length;
+    const missCount = all.reduce((n, al) => n + (al.stats.missing || 0), 0);
+    const albumRows = albums.map(al => `
+          <div class="album-row" data-album="${al.id}">
+            <input type="checkbox" class="al-check" data-album="${al.id}" ${S.selAlbums.has(al.id) ? "checked" : ""}>
+            <span class="nm" title="${esc(al.name)}">${esc(al.name)}</span>
+            <span class="cnt">${al.stats.tracks}</span>
+          </div>`).join("");
+    const singleRows = singles.map(al => `
+          <div class="album-row single" data-album="${al.id}">
+            <input type="checkbox" class="al-check" data-album="${al.id}" ${S.selAlbums.has(al.id) ? "checked" : ""}>
+            <span class="nm" title="${esc(al.name)}">${esc(al.name)}</span>
+          </div>`).join("");
+    html += `<div class="artist" data-artist="${a.id}">
+      <div class="artist-head${S.artistFilter === a.id ? " active" : ""}">
+        <span class="caret ${open ? "open" : ""}">▶</span>
+        <input type="checkbox" class="a-check" data-artist="${a.id}"
+          ${selCount === allIds.length ? "checked" : ""} ${selCount && selCount < allIds.length ? "data-indet=1" : ""}>
+        <span class="artist-name" title="${esc(a.name)}">${esc(a.name)}</span>
+        ${missCount ? `<span class="badge miss">${tr("缺{n}", { n: missCount })}</span>` : ""}
+        <span class="badge">${all.length}</span>
+      </div>
+      <div class="albums ${open ? "open" : ""}">
+        ${albumRows}
+        ${singles.length ? `<div class="single-group">
+          <div class="single-head"><span>${tr("单曲")}</span><span class="badge">${singles.length}</span></div>
+          ${singleRows}
+        </div>` : ""}
+      </div>
+    </div>`;
+  });
+  tree.innerHTML = shown ? html : `<div class="empty">${tr("没有匹配的歌手 / 专辑")}</div>`;
+  $$(".a-check", tree).forEach(cb => { if (cb.getAttribute("data-indet")) cb.indeterminate = true; });
+  MLD.main.updateSelInfo();
+  MLD.tree.bindTree();
+}
+
+/* ---------------- 目录视图：按真实路径逐级展开 ---------------- */
+// 从曲目 album_dir 拼出目录树，绕开 album_id 归并（同一 album_id 的不同文件夹会分开）。
+// 每个节点携带 dir 路径、直接曲目数、子树曲目数。
+/* 目录树缓存：建树要遍历全部曲目，折叠/展开一次也整树重算的话，万级库会明显卡。
+   只有曲目版本（每次重拉 /api/tracks +1）或音乐根配置变化才重建。 */
+
+/* 目录树基础：专辑归属、目录勾选、两套树的总入口。 */
+MLD.tree = MLD.tree || {};
+Object.assign(MLD.tree, {
+  albumOfTrack, selectedTracksInDir, renderTree, renderAlbumTree,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, toast } = MLD.core;
+const { tr, apiErrTexts } = MLD.i18n;
+const { selectedTracksInDir, renderTree } = MLD.tree;
+
+const DIR_TAGS_COVER_MAX = 12 << 20; // 与后端 media.CoverEmbedMax 保持一致
 
 function openDirTagsEditor(dir, trackIds) {
   // trackIds 来自「专辑详情 → 整张改标签」：不改用户当前勾选状态，只改这一批。
@@ -917,7 +1020,7 @@ function openDirTagsEditor(dir, trackIds) {
     ? trackIds.map(x => (typeof x === "string" ? S.tracks[x] : x)).filter(Boolean)
     : selectedTracksInDir(dir);
   if (!tracks.length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
-  const folderName = coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
+  const folderName = MLD.tree.coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
   const writable = tracks.filter(t => t.tag_writable);
   const readonly = tracks.length - writable.length;
   const first = tracks[0] || {};
@@ -925,7 +1028,7 @@ function openDirTagsEditor(dir, trackIds) {
   const preview = tracks.slice(0, 12).map(t => `<div class="cand-row" style="padding:3px 0">${esc(t.name || t.title || t.id)}</div>`).join("")
     + (tracks.length > 12 ? `<div class="hint muted" style="padding:3px 0">${tr("…还有 {n} 首", { n: tracks.length - 12 })}</div>` : "");
   let coverData = ""; // 选中的封面 data URL；空 = 不动封面
-  MLD.ui.showModal(tr("快速修改标签"), tr("文件夹：{path}", { path: coreNormPath(dir) }), `
+  MLD.ui.showModal(tr("快速修改标签"), tr("文件夹：{path}", { path: MLD.tree.coreNormPath(dir) }), `
     <div class="hint" style="font-size:13px;line-height:1.7;margin-bottom:10px">
       ${tr("已勾选 {n} 首（只改这些，不改整个文件夹），其中 {writable} 首格式支持写标签{readonlyPart}。统一写入专辑名、专辑艺人、演唱者标签，并可选统一修改专辑封面；不改每首歌的标题与音轨号。", {
         n: `<b>${tracks.length}</b>`,
@@ -1026,94 +1129,15 @@ function openDirTagsEditor(dir, trackIds) {
   }));
 }
 
-/* ---------------- 音乐库树（左栏两个视图：歌手/专辑、目录） ---------------- */
-function renderTree() {
-  if (S.sideTab === "dir") return renderDirTree();
-  return renderAlbumTree();
-}
+/* 目录快速改标签：批量写专辑名/艺人/封面。 */
+Object.assign(MLD.tree, { openDirTagsEditor });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc } = MLD.core;
+const { tr } = MLD.i18n;
 
-function renderAlbumTree() {
-  const kw = S.treeSearch.trim().toLowerCase();
-  const tree = $("#tree");
-  const artists = S.lib.artists || [];
-  if (!artists.length) {
-    tree.innerHTML = `<div class="empty">${tr("还没有曲目数据，点右上角「扫描音乐库」")}</div>`;
-    MLD.main.updateSelInfo();
-    return;
-  }
-  // 专辑列表不再带曲目明细，按歌名搜索改用 /api/tracks 的全量曲目：
-  // 先算出命中的专辑 id，树里再按 id 匹配，否则「搜歌名」会一条都搜不到。
-  const trackHit = new Set();
-  if (kw && !S.tracksReady) {
-    // 按歌名搜索依赖曲目全量：还没拉到就先显示“正在加载”，
-    // 不要先用空表算一遍“没有匹配的歌手/专辑”再跳变。
-    if (MLD.library.tracksPending(tree, () => { if (S.treeSearch.trim()) renderTree(); })) {
-      MLD.main.updateSelInfo();
-      return;
-    }
-  }
-  if (kw) {
-    Object.values(S.tracks || {}).forEach(t => {
-      const n = ((t.name || "") + " " + (t.title || "")).toLowerCase();
-      if (n.includes(kw)) trackHit.add(t.album_id);
-    });
-  }
-  let html = "";
-  let shown = 0;
-  artists.forEach(a => {
-    const all = (a.albums || []).filter(al =>
-      !kw || a.name.toLowerCase().includes(kw) ||
-      al.name.toLowerCase().includes(kw) ||
-      trackHit.has(al.id)
-    );
-    if (!all.length) return;
-    const albums = all.filter(al => !al.single);
-    const singles = all.filter(al => al.single);
-    shown++;
-    const open = S.openArtists.has(a.id) || kw;
-    const allIds = all.map(al => al.id);
-    const selCount = allIds.filter(id => S.selAlbums.has(id)).length;
-    const missCount = all.reduce((n, al) => n + (al.stats.missing || 0), 0);
-    const albumRows = albums.map(al => `
-          <div class="album-row" data-album="${al.id}">
-            <input type="checkbox" class="al-check" data-album="${al.id}" ${S.selAlbums.has(al.id) ? "checked" : ""}>
-            <span class="nm" title="${esc(al.name)}">${esc(al.name)}</span>
-            <span class="cnt">${al.stats.tracks}</span>
-          </div>`).join("");
-    const singleRows = singles.map(al => `
-          <div class="album-row single" data-album="${al.id}">
-            <input type="checkbox" class="al-check" data-album="${al.id}" ${S.selAlbums.has(al.id) ? "checked" : ""}>
-            <span class="nm" title="${esc(al.name)}">${esc(al.name)}</span>
-          </div>`).join("");
-    html += `<div class="artist" data-artist="${a.id}">
-      <div class="artist-head${S.artistFilter === a.id ? " active" : ""}">
-        <span class="caret ${open ? "open" : ""}">▶</span>
-        <input type="checkbox" class="a-check" data-artist="${a.id}"
-          ${selCount === allIds.length ? "checked" : ""} ${selCount && selCount < allIds.length ? "data-indet=1" : ""}>
-        <span class="artist-name" title="${esc(a.name)}">${esc(a.name)}</span>
-        ${missCount ? `<span class="badge miss">${tr("缺{n}", { n: missCount })}</span>` : ""}
-        <span class="badge">${all.length}</span>
-      </div>
-      <div class="albums ${open ? "open" : ""}">
-        ${albumRows}
-        ${singles.length ? `<div class="single-group">
-          <div class="single-head"><span>${tr("单曲")}</span><span class="badge">${singles.length}</span></div>
-          ${singleRows}
-        </div>` : ""}
-      </div>
-    </div>`;
-  });
-  tree.innerHTML = shown ? html : `<div class="empty">${tr("没有匹配的歌手 / 专辑")}</div>`;
-  $$(".a-check", tree).forEach(cb => { if (cb.getAttribute("data-indet")) cb.indeterminate = true; });
-  MLD.main.updateSelInfo();
-  bindTree();
-}
-
-/* ---------------- 目录视图：按真实路径逐级展开 ---------------- */
-// 从曲目 album_dir 拼出目录树，绕开 album_id 归并（同一 album_id 的不同文件夹会分开）。
-// 每个节点携带 dir 路径、直接曲目数、子树曲目数。
-/* 目录树缓存：建树要遍历全部曲目，折叠/展开一次也整树重算的话，万级库会明显卡。
-   只有曲目版本（每次重拉 /api/tracks +1）或音乐根配置变化才重建。 */
 let _dirTreeCache = null;
 
 function buildDirTree() {
@@ -1214,7 +1238,7 @@ function renderDirTree() {
   const tree = $("#tree");
   // 整棵目录树都由曲目的真实路径拼出来，曲目全量还没按需加载时先拉一次，
   // 不要显示成“还没有目录数据”（那会让用户以为库是空的）。
-  if (MLD.library.tracksPending(tree, () => { renderTree(); MLD.main.renderMain(); })) {
+  if (MLD.library.tracksPending(tree, () => { MLD.tree.renderTree(); MLD.main.renderMain(); })) {
     MLD.main.updateSelInfo();
     return;
   }
@@ -1279,9 +1303,19 @@ function renderDirTree() {
   // 一搜索(kw 非空)才显示。这就是「扫描后目录不显示、搜一下才出来」的根本原因。
   if (!Object.keys(root.children).length && !kw) html = `<div class="empty">${tr("还没有目录数据")}<br><span style="font-size:11px">${tr("曲库 {n} 首", { n: Object.keys(S.tracks || {}).length })}</span></div>`;
   tree.innerHTML = html || `<div class="empty">${tr("没有匹配的目录")}</div>`;
-  bindDirTree();
+  MLD.tree.bindDirTree();
   MLD.main.updateSelInfo();
 }
+
+/* 目录树构建与渲染。 */
+Object.assign(MLD.tree, { renderDirTree, coreNormPath, dirKey });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { toast } = MLD.core;
+const { tr } = MLD.i18n;
+const { renderDirTree, renderTree, dirKey } = MLD.tree;
 
 function bindDirTree() {
   const tree = $("#tree");
@@ -1385,12 +1419,8 @@ function bindTree() {
   });
 }
 
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.tree。 */
-MLD.tree = MLD.tree || {};
-Object.assign(MLD.tree, {
-  albumOfTrack, selectedTracksInDir, openDirTagsEditor, renderTree,
-  renderAlbumTree, renderDirTree, bindTree, bindDirTree, coreNormPath, tracksInDir,
-});
+/* 目录树事件绑定与目录内曲目取数。 */
+Object.assign(MLD.tree, { bindDirTree, tracksInDir, bindTree });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;

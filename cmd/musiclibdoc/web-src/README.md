@@ -8,7 +8,10 @@
 | `00-state.js` | 状态对象 `S`、字段清单 `STATE_SCHEMA`、模式快照/还原、`setState`、调试自检；暴露 `MLD.state` / `MLD.stateApi` / `MLD.shared` |
 | `01-core.js` | `$`/`$$`、主题、`esc`、`api()`、`mediaUrl`、notice、toast；暴露 `MLD.dom` / `MLD.net` / `MLD.ui` / `MLD.core` |
 | `02-library.js` | 配置/状态/曲库加载、统计面板、曲目结果列表；暴露 `MLD.library` |
-| `03-dir-tree.js` | 目录视图：目录树、折叠、目录内曲目、目录标签编辑；暴露 `MLD.tree` |
+| `03-dir-tree.js` | 目录树基础：专辑归属、目录勾选、两套树入口；暴露 `MLD.tree` |
+| `03a-dir-tags.js` | 目录快速改标签（批量写专辑名/艺人/封面） |
+| `03b-dir-tree-build.js` | 目录树构建、路径归一、渲染与缓存 |
+| `03c-dir-tree-bind.js` | 目录树事件绑定、目录内曲目取数 |
 | `04a-selection.js` | 选中状态、局部回写、批量标记、专辑标记 |
 | `04b-main-render.js` | `renderMain`、类目统计、类目菜单、菜单按钮 |
 | `04c-album-actions.js` | 专辑状态/卡片动作、问题码选择、打开处理计划 |
@@ -63,7 +66,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 44 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 47 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （`saveMode` / `restoreMode` / `setState` 等）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
@@ -102,7 +105,7 @@
 
 ## 什么时候切 ES module
 
-现在 44 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
+现在 47 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
 满足下面四条再开始：
 
 1. **每个分段能列出明确依赖**：现在业务代码仍从 `MLD.library` / `MLD.actions` 这类大对象取入口；
