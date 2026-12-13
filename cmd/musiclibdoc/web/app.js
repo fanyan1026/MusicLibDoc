@@ -455,8 +455,8 @@ MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZ
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, STAT_PAGE_SIZE } = MLD.core;
+const { $ } = MLD.dom;
+const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 
 /* ---------------- 数据加载 ---------------- */
@@ -469,7 +469,7 @@ async function loadStatus() {
   const d = await MLD.net.api("/api/status");
   S.stats = d.stats || {};
   // 状态接口不再返回 config；需要配置时显式读 /api/config（loadConfig）。
-  renderStats();
+  MLD.library.renderStats();
   MLD.jobs.renderJobList(d.running, d.queued);
   // 刷新页面后要从 status 快照里恢复进行中的任务：d.job 只是当前选中项，
   // 真正跑着的任务在 d.running 列表里，漏掉它会导致进度条不再自动跟进。
@@ -596,6 +596,19 @@ async function loadTracks() {
 }
 
 /* ---------------- 顶栏 ---------------- */
+
+/* 库数据加载：配置、状态、专辑骨架、曲目全量按需加载与等待队列。 */
+MLD.library = MLD.library || {};
+Object.assign(MLD.library, {
+  loadConfig, loadStatus, loadLibrary, ensureAlbumTracks,
+  onTracksReady, notifyTracksReady, ensureTracks, tracksPending, loadTracks,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { tr } = MLD.i18n;
+
 function renderStats() {
   const st = S.stats || {};
   const items = [
@@ -614,7 +627,6 @@ function renderStats() {
    数据取 /api/tracks 的原始曲目（带 lrc_path / instrumental），口径与后端 computeStats 一致；
    之前用专辑视图里的精简字段，和顶部数字会对不上（缺歌词把纯音乐算进去、严重/警告为空）。
    2.0.13：类目统一在主页内显示列表，不再一部分弹窗、一部分直接切专辑列表。 */
-const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: tr("严重问题"), warn: tr("警告提醒"), ok: tr("正常") };
 
 function hasInfoIssue(t) {
   return (t.issues || []).some(i => i.level === "info");
@@ -675,6 +687,20 @@ async function openStatTracks(kind) {
   MLD.main.renderMain();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+/* 顶栏统计、类目口径与统计页入口。 */
+Object.assign(MLD.library, {
+  renderStats, openStatTracks, hasInfoIssue, statRows,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, STAT_PAGE_SIZE } = MLD.core;
+const { tr } = MLD.i18n;
+const { tracksPending, statRows, hasInfoIssue } = MLD.library;
+
+const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: tr("严重问题"), warn: tr("警告提醒"), ok: tr("正常") };
 
 function statRowHtml(t, al, opts) {
   // 没归入专辑的曲目名做成普通文本：以前是 data-open="" 的空链接，点了没反应像坏链接。
@@ -880,14 +906,9 @@ function renderDirTracks() {
   };
 }
 
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.library。 */
-MLD.library = MLD.library || {};
+/* 统计页与目录页的曲目列表、行内操作分发。 */
 Object.assign(MLD.library, {
-  loadConfig, loadStatus, loadLibrary, ensureAlbumTracks,
-  onTracksReady, notifyTracksReady, ensureTracks, loadTracks,
-  renderStats, openStatTracks, renderTrackResults, renderDirTracks,
-  hasInfoIssue, statRows,
-  handleTrackTool,
+  renderTrackResults, renderDirTracks, handleTrackTool,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {

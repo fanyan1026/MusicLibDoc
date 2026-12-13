@@ -25,6 +25,8 @@ CUTS = [
     ("00-state.js", ""),
     ("01-core.js", "@line:/* 乐库医生 MusicLibDoc 前端 */"),
     ("02-library.js", "loadConfig"),
+    ("02a-library-stats.js", "renderStats"),
+    ("02b-library-tracks.js", "statRowHtml"),
     ("03-dir-tree.js", "albumOfTrack"),
     ("03a-dir-tags.js", "@line:const DIR_TAGS_COVER_MAX"),
     ("03b-dir-tree-build.js", "buildDirTree"),

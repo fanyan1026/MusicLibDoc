@@ -185,6 +185,15 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.ui?.openEditor === "function",
     playback: typeof window.MLD?.ui?.playTrack === "function",
     library: typeof window.MLD?.library?.loadLibrary === "function",
+    libraryLoad: typeof window.MLD?.library?.loadStatus === "function"
+      && typeof window.MLD?.library?.ensureTracks === "function"
+      && typeof window.MLD?.library?.tracksPending === "function",
+    libraryStats: typeof window.MLD?.library?.renderStats === "function"
+      && typeof window.MLD?.library?.openStatTracks === "function"
+      && typeof window.MLD?.library?.statRows === "function",
+    libraryRows: typeof window.MLD?.library?.renderTrackResults === "function"
+      && typeof window.MLD?.library?.renderDirTracks === "function"
+      && typeof window.MLD?.library?.handleTrackTool === "function",
     tree: typeof window.MLD?.tree?.renderTree === "function",
     jobs: typeof window.MLD?.jobs?.openJobDetail === "function",
     jobsWatch: typeof window.MLD?.jobs?.watchJob === "function"
@@ -267,6 +276,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.editor).toBe(true);
   expect(loaded.playback).toBe(true);
   expect(loaded.library).toBe(true);
+  expect(loaded.libraryLoad).toBe(true);
+  expect(loaded.libraryStats).toBe(true);
+  expect(loaded.libraryRows).toBe(true);
   expect(loaded.tree).toBe(true);
   expect(loaded.jobs).toBe(true);
   expect(loaded.tools).toBe(true);
