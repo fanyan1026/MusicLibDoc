@@ -779,9 +779,6 @@ function handleTrackTool(act, id, el) {
 /* 曲目行 HTML 与行内动作分发：统计页、目录页共用。 */
 Object.assign(MLD.library, { statRowHtml, handleTrackTool });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
@@ -882,11 +879,9 @@ function renderTrackResults() {
 }
 
 Object.assign(MLD.library, { renderTrackResults });
+// 分页器翻页后要重绘这层列表；登记成命令，分页器就只依赖 MLD.cmd。
+MLD.cmd.on("library.renderTrackResults", renderTrackResults);
 })(window.MLD = window.MLD || {});
-/*
-
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
@@ -961,6 +956,8 @@ function renderDirTracks() {
 }
 
 Object.assign(MLD.library, { renderDirTracks });
+// 分页器翻页后要重绘目录曲目；登记成命令，分页器就只依赖 MLD.cmd。
+MLD.cmd.on("library.renderDirTracks", renderDirTracks);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc } = MLD.core;
@@ -2441,7 +2438,6 @@ const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, mediaUrl, GRID_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
-const { openAlbum } = MLD.detail;
 
 /* 当前筛选（含视图内搜索）命中的专辑 —— 「全选」和渲染网格共用同一份口径 */
 function viewAlbums() {
@@ -2511,7 +2507,7 @@ function renderGrid() {
       MLD.cmd.run("tree.renderTree");
       return;
     }
-    if (act === "view") return openAlbum(id);
+    if (act === "view") return MLD.cmd.run("detail.openAlbum", id);
     if (act === "match") return MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
     if (act === "confirmalbum") return MLD.actions.confirmAlbumSuggestion(MLD.actions.albumById(id));
     if (act === "verify") return MLD.actions.verifyContent([id]);
@@ -2564,6 +2560,8 @@ Object.assign(MLD.detail, {
   viewAlbums, renderGrid,
   bindGridSearch, refocusSearch,
 });
+// 分页器与详情页都要重绘网格；登记成命令把「网格 → 分页器」这条边也反转掉。
+MLD.cmd.on("detail.renderGrid", renderGrid);
 })(window.MLD = window.MLD || {});
 /*
 
@@ -2707,13 +2705,13 @@ function setPager(html) {
       if (!Number.isFinite(p)) return;
       if (btn.hasAttribute("data-gpage")) {
         S.gridPage = p;
-        MLD.detail.renderGrid();
+        MLD.cmd.run("detail.renderGrid");
       } else {
         S.statPage = p;
-        // 目录模式下分页必须重绘目录曲目列表；之前固定调 MLD.library.renderTrackResults()
+        // 目录模式下分页必须重绘目录曲目列表；以前固定走「统计结果」那一路，
         // 会在 statKind 为空时回退成「全库警告列表」，把主视图换掉。
-        if (S.sideTab === "dir") MLD.library.renderDirTracks();
-        else MLD.library.renderTrackResults();
+        if (S.sideTab === "dir") MLD.cmd.run("library.renderDirTracks");
+        else MLD.cmd.run("library.renderTrackResults");
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     });

@@ -1,9 +1,8 @@
 /*
  * @export detail: pageMeta, pageNumbers, pagerHtml, setPager
- * @import detail: renderGrid
+ * @import cmd: run
  * @import dom: $
  * @import i18n: tr
- * @import library: renderDirTracks, renderTrackResults
  */
 (function (MLD) {
 const S = MLD.state;
@@ -58,13 +57,13 @@ function setPager(html) {
       if (!Number.isFinite(p)) return;
       if (btn.hasAttribute("data-gpage")) {
         S.gridPage = p;
-        MLD.detail.renderGrid();
+        MLD.cmd.run("detail.renderGrid");
       } else {
         S.statPage = p;
-        // 目录模式下分页必须重绘目录曲目列表；之前固定调 MLD.library.renderTrackResults()
+        // 目录模式下分页必须重绘目录曲目列表；以前固定走「统计结果」那一路，
         // 会在 statKind 为空时回退成「全库警告列表」，把主视图换掉。
-        if (S.sideTab === "dir") MLD.library.renderDirTracks();
-        else MLD.library.renderTrackResults();
+        if (S.sideTab === "dir") MLD.cmd.run("library.renderDirTracks");
+        else MLD.cmd.run("library.renderTrackResults");
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     });

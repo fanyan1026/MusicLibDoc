@@ -88,6 +88,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "core.STAT_PAGE_SIZE",
         "core.esc",
@@ -118,6 +119,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "core.STAT_PAGE_SIZE",
         "core.esc",
@@ -505,6 +507,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "core.GRID_PAGE_SIZE",
         "core.esc",
@@ -529,9 +532,6 @@
         "main.albumIssueTags",
         "main.albumNameLine",
         "main.albumStateTags"
-      ],
-      "05-album-detail.js": [
-        "detail.openAlbum"
       ],
       "05a1-album-pager.js": [
         "detail.pageMeta",
@@ -611,16 +611,8 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "dom.$"
-      ],
-      "02b1-library-track-stats.js": [
-        "library.renderTrackResults"
-      ],
-      "02b2-library-dir-tracks.js": [
-        "library.renderDirTracks"
-      ],
-      "05a-album-grid.js": [
-        "detail.renderGrid"
       ]
     },
     "05b-track-card.js": {

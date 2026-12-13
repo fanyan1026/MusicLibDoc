@@ -2,12 +2,11 @@
  * @export library: renderTrackResults
  * @import core: STAT_PAGE_SIZE, esc
  * @import detail: pageMeta, pagerHtml, setPager
-
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: handleTrackTool, statRowHtml, statRows, tracksPending
  * @import main: updateSelInfo
- * @import cmd: run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -109,4 +108,6 @@ function renderTrackResults() {
 }
 
 Object.assign(MLD.library, { renderTrackResults });
+// 分页器翻页后要重绘这层列表；登记成命令，分页器就只依赖 MLD.cmd。
+MLD.cmd.on("library.renderTrackResults", renderTrackResults);
 })(window.MLD = window.MLD || {});

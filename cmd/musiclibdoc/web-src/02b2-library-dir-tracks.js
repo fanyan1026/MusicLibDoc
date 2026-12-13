@@ -6,10 +6,8 @@
  * @import i18n: tr
  * @import library: handleTrackTool, statRowHtml, tracksPending
  * @import main: updateSelInfo
-
-
  * @import tree: albumOfTrack, coreNormPath, tracksInDir
- * @import cmd: run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -85,4 +83,6 @@ function renderDirTracks() {
 }
 
 Object.assign(MLD.library, { renderDirTracks });
+// 分页器翻页后要重绘目录曲目；登记成命令，分页器就只依赖 MLD.cmd。
+MLD.cmd.on("library.renderDirTracks", renderDirTracks);
 })(window.MLD = window.MLD || {});

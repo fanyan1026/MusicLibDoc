@@ -2,19 +2,18 @@
  * @export detail: bindGridSearch, refocusSearch, renderGrid, viewAlbums
  * @import actions: albumById, autoMatchAlbum, confirmAlbumSuggestion, scrapeAlbumTags, verifyContent
  * @import core: GRID_PAGE_SIZE, esc, mediaUrl
- * @import detail: openAlbum, pageMeta, pagerHtml, setPager
+ * @import detail: pageMeta, pagerHtml, setPager
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: renderDirTracks
  * @import main: albumCardActions, albumIssueTags, albumNameLine, albumStateTags, openAlbumPlan, renderMenu, updateSelInfo
- * @import cmd: run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, mediaUrl, GRID_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
-const { openAlbum } = MLD.detail;
 
 /* 当前筛选（含视图内搜索）命中的专辑 —— 「全选」和渲染网格共用同一份口径 */
 function viewAlbums() {
@@ -84,7 +83,7 @@ function renderGrid() {
       MLD.cmd.run("tree.renderTree");
       return;
     }
-    if (act === "view") return openAlbum(id);
+    if (act === "view") return MLD.cmd.run("detail.openAlbum", id);
     if (act === "match") return MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
     if (act === "confirmalbum") return MLD.actions.confirmAlbumSuggestion(MLD.actions.albumById(id));
     if (act === "verify") return MLD.actions.verifyContent([id]);
@@ -137,4 +136,6 @@ Object.assign(MLD.detail, {
   viewAlbums, renderGrid,
   bindGridSearch, refocusSearch,
 });
+// 分页器与详情页都要重绘网格；登记成命令把「网格 → 分页器」这条边也反转掉。
+MLD.cmd.on("detail.renderGrid", renderGrid);
 })(window.MLD = window.MLD || {});
