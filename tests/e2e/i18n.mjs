@@ -216,7 +216,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.tools?.closeDrawer === "function",
     toolsCategory: typeof window.MLD?.tools?.catDirRowsFromConfig === "function"
       && typeof window.MLD?.tools?.orgCategoryTablePayload === "function"
-      && typeof window.MLD?.tools?.renderCatDirRows === "function",
+      && typeof window.MLD?.tools?.renderCatDirRows === "function"
+      && typeof window.MLD?.tools?.fillOrgForm === "function",
     toolsPages: typeof window.MLD?.tools?.openToolPage === "function"
       && typeof window.MLD?.tools?.initOrganizeTool === "function"
       && typeof window.MLD?.tools?.renderToolFolders === "function"
@@ -329,8 +330,7 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.stateApi?.defaultsForMode === "function"
       && typeof window.MLD?.stateApi?.stateCheck === "function",
     themeApi: ["applyTheme", "setThemePref", "initTheme", "resolveTheme"]
-      .every(k => typeof window.MLD?.core?.[k] === "function"),
-  }));
+      .every(k => typeof window.MLD?.core?.[k] === "function"),  }));
   expect(loaded.dom).toBe(true);
   expect(loaded.net).toBe(true);
   expect(loaded.detail).toBe(true);

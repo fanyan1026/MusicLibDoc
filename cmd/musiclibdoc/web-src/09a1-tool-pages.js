@@ -3,8 +3,7 @@ const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
-// fillOrgForm 在类别表分段里，晚于本段之前的 09a 已先加载。
-const { fillOrgForm } = MLD.tools;
+// fillOrgForm 在 09a5-org-form 里，比本段晚加载，运行时再取。
 
 /* ---------------- 待整理工作台 ----------------
  * 自动整理 / CUE 分割从设置抽屉搬到左侧「待整理」下，各自一个页面：
@@ -81,7 +80,7 @@ async function initOrganizeTool() {
       S.configLoadFailed = false;
     } catch (e) { /* 读不到配置时保持上一次回填的值，避免把表单清空 */ }
   }
-  fillOrgForm(S.config || {});
+  MLD.tools.fillOrgForm(S.config || {});
   MLD.regions.loadOrgStyle(false);
   MLD.regions.loadRegions(false);
   renderToolFolders();
