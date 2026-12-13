@@ -36,6 +36,10 @@
     "items": []
   },
   "09-settings.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a-tools.js": {
     "count": 7,
     "items": [
       "其它",
@@ -46,6 +50,18 @@
       "男歌手",
       "组合"
     ]
+  },
+  "09b-organize.js": {
+    "count": 0,
+    "items": []
+  },
+  "09c-intake.js": {
+    "count": 0,
+    "items": []
+  },
+  "09d-regions.js": {
+    "count": 0,
+    "items": []
   },
   "10-init.js": {
     "count": 0,
