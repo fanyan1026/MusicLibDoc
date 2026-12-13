@@ -21,7 +21,7 @@ function hideModal() {
   const closing = modalRequestSeq;
   modalRequestSeq++;
   // 关闭弹窗即取消它启动的后台查询任务（查询类任务只为渲染弹窗，关了就没意义）。
-  cancelModalJobs(closing);
+  MLD.actions.cancelModalJobs(closing);
   if (S.player) { try { S.player.pause(); } catch (e) {} S.player = null; }
   $("#modal").classList.add("hidden");
 }
@@ -48,7 +48,7 @@ async function openCandidates(trackId, opts) {
   ["title", "artist", "album"].forEach(k => { if (q2[k]) qs.push(k + "=" + encodeURIComponent(q2[k])); });
   try {
     // 多源检索改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = await runQueryJob(api("/api/candidates?" + qs.join("&")), tr("检索歌词候选"), request);
+    const d = await MLD.actions.runQueryJob(MLD.net.api("/api/candidates?" + qs.join("&")), tr("检索歌词候选"), request);
     if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
       const qFail = d.query || {};
@@ -105,14 +105,14 @@ async function openCandidates(trackId, opts) {
       $$("#modalBody [data-use], #modalBody [data-inst]").forEach(b => b.disabled = true);
       btn.textContent = tr("处理中…");
       try {
-        const r = await api("/api/track/flag", {
+        const r = await MLD.net.api("/api/track/flag", {
           method: "POST", body: JSON.stringify({ id: trackId, flag: "instrumental", value: true })
         });
         toast(r.message_code
           ? trApiItem({ code: r.message_code, params: r.message_params, message: r.message })
           : (trServer(r.message) || tr("已标记纯音乐")), "ok");
         if (isCurrentModalRequest(request)) hideModal();
-        await refreshData();
+        await MLD.settings.refreshData();
       } catch (e) {
         toast(tr("标记失败：{error}", { error: e.message }), "err");
         if (!isCurrentModalRequest(request)) return;
@@ -127,9 +127,9 @@ async function openCandidates(trackId, opts) {
       const oldText = btn.textContent;
       btn.textContent = tr("写入中…");
       try {
-        const job = await startJob(api("/api/candidates/save", {
+        const job = await MLD.actions.startJob(MLD.net.api("/api/candidates/save", {
           method: "POST",
-          body: JSON.stringify(withDryRun({
+          body: JSON.stringify(MLD.actions.withDryRun({
             track_id: trackId,
             choice: { source: c.source, id: c.id, title: c.title, artist: c.artist, score: c.final_score, text: c.text || "" },
           })),
@@ -175,7 +175,7 @@ function bindCandidateSearch(trackId, opts) {
 
 async function previewTrack(trackId) {
   try {
-    const d = await api("/api/preview?track_id=" + encodeURIComponent(trackId));
+    const d = await MLD.net.api("/api/preview?track_id=" + encodeURIComponent(trackId));
     showModal(tr("歌词预览"), d.track.name, `<div class="hint">${tr("编码：{enc}{convert}", { enc: esc(d.lrc_info.encoding || tr("无歌词")), convert: d.lrc_info.needs_convert ? tr("（建议转 UTF-8）") : "" })}</div>
       <div class="preview" style="max-height:52vh">${esc(d.lrc || tr("（无歌词文件）"))}</div>
       ${S.viewer ? "" : `<div class="cand-foot"><button class="primary" id="pvEdit">${tr("编辑歌词")}</button></div>`}`);
@@ -304,11 +304,11 @@ function openMetaEditor(tracks, opts) {
     btn.disabled = true;
     btn.textContent = tr("写入中…");
     try {
-      const r = await api("/api/album/meta/edit", { method: "POST", body: JSON.stringify(payload) });
+      const r = await MLD.net.api("/api/album/meta/edit", { method: "POST", body: JSON.stringify(payload) });
       hideModal();
-      await loadLibrary();
-      renderTree();
-      renderMain();
+      await MLD.library.loadLibrary();
+      MLD.tree.renderTree();
+      MLD.main.renderMain();
       const failed = (r.failed || []);
       toast(tr("已写入 {ok} 首{failed}", {
         ok: r.changed || 0,
@@ -375,7 +375,7 @@ function pickImageAsJPEG() {
 
 async function openEditor(trackId) {
   let d;
-  try { d = await api("/api/lrc/edit?track_id=" + encodeURIComponent(trackId)); }
+  try { d = await MLD.net.api("/api/lrc/edit?track_id=" + encodeURIComponent(trackId)); }
   catch (e) { return toast(tr("读取歌词失败：{error}", { error: e.message }), "err"); }
   const st = d.stats || {};
   const samples = (st.bad_samples || []).map((b, i) =>
@@ -451,21 +451,21 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
   btns.forEach(b => { b.disabled = true; });
   const reqId = req == null ? modalRequestSeq : req;
   try {
-    const r = await api("/api/lrc/save", { method: "POST", body: JSON.stringify({ id: trackId, text, dry_run: dryRun }) });
+    const r = await MLD.net.api("/api/lrc/save", { method: "POST", body: JSON.stringify({ id: trackId, text, dry_run: dryRun }) });
     // 保存结果文案优先按后端 message_code 本地化；旧后端没有码时回退中文查表。
     const savedMsg = trApiItem({ code: r.message_code, params: r.message_params, message: r.message });
     // 保存期间用户可能已经关掉这个编辑框、又打开了另一首歌：
     // 这时只如实提示这次保存的结果，绝不能替用户关掉新弹窗，也不按旧数据刷新界面。
     if (!isCurrentModalRequest(reqId)) {
       toast(savedMsg + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
-      if (!dryRun && r.job && r.job.id) watchJob(r.job);
+      if (!dryRun && r.job && r.job.id) MLD.jobs.watchJob(r.job);
       return;
     }
     toast(savedMsg + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
     if (!dryRun) {
       hideModal();
-      if (r.job && r.job.id) watchJob(r.job);
-      await refreshData();
+      if (r.job && r.job.id) MLD.jobs.watchJob(r.job);
+      await MLD.settings.refreshData();
     }
   } catch (e) { toast(tr("保存失败：{error}", { error: e.message }), "err"); }
   finally { btns.forEach(b => { b.disabled = false; }); }
@@ -484,7 +484,7 @@ function lyricHtml(text, mode) {
 /* 试听 + 歌词联动：点歌词行可跳到对应时间，逐句核对对不对 */
 async function playTrack(trackId) {
   let d;
-  try { d = await api("/api/lyrics?track=" + encodeURIComponent(trackId)); }
+  try { d = await MLD.net.api("/api/lyrics?track=" + encodeURIComponent(trackId)); }
   catch (e) { return toast(tr("读取歌词失败：{error}", { error: e.message }), "err"); }
   const mode = S.bi || "inter";
   // 标准：原样每句一行；交错/合并：同一时间轴的中英两句并成一条
@@ -497,7 +497,7 @@ async function playTrack(trackId) {
         "<span>" + tr("整体偏移") + "</span>" +
         '<button class="mini" data-offset="-500">' + tr("-0.5 秒") + "</button>" +
         '<button class="mini" data-offset="-100">' + tr("-0.1 秒") + "</button>" +
-        '<output id="plOffsetValue">' + offsetLabel(savedOffset) + "</output>" +
+        '<output id="plOffsetValue">' + MLD.jobs.offsetLabel(savedOffset) + "</output>" +
         '<button class="mini" data-offset="100">' + tr("+0.1 秒") + "</button>" +
         '<button class="mini" data-offset="500">' + tr("+0.5 秒") + "</button>" +
         '<button class="mini" id="plOffsetReset">' + tr("归零") + "</button>" +
@@ -507,13 +507,13 @@ async function playTrack(trackId) {
       "</div>" : "";
   const lyricRows = lines.map((l, i) =>
     '<div class="lyric-line" data-i="' + i + '" data-t="' + l.t + '">' +
-      '<span class="lt">' + esc(fmtTimeCS(l.t)) + '</span><span class="lx">' + lyricHtml(l.text, mode) + "</span>" +
+      '<span class="lt">' + esc(MLD.jobs.fmtTimeCS(l.t)) + '</span><span class="lx">' + lyricHtml(l.text, mode) + "</span>" +
     "</div>").join("");
   const lyricList = lines.length ? lyricRows
     : '<div class="empty">' + tr("这首歌没有可联动的歌词") + (d.raw ? tr("，只有文本预览") : "") + "</div>";
   const body = `
     <div class="player">
-      <audio id="plAudio" controls preload="metadata" src="${mediaUrl(apiUrl("/api/audio") + "?track=" + encodeURIComponent(trackId))}"></audio>
+      <audio id="plAudio" controls preload="metadata" src="${mediaUrl(MLD.net.apiUrl("/api/audio") + "?track=" + encodeURIComponent(trackId))}"></audio>
       <div class="player-meta">
         <span>${esc(d.encoding || tr("无歌词"))}</span>
         <span>${lines.length ? tr("{n} 句带时间轴", { n: lines.length }) : tr("没有时间轴")}</span>
@@ -578,9 +578,9 @@ async function playTrack(trackId) {
         const value = Math.max(0, Math.round((baseTimes[i] + delta) * 1000) / 1000);
         lines[i].t = value;
         row.setAttribute("data-t", value);
-        row.querySelector(".lt").textContent = fmtTimeCS(value);
+        row.querySelector(".lt").textContent = MLD.jobs.fmtTimeCS(value);
       });
-      $("#plOffsetValue").textContent = offsetLabel(previewOffset);
+      $("#plOffsetValue").textContent = MLD.jobs.offsetLabel(previewOffset);
       offsetButtons.forEach(b => { b.disabled = savingOffset; });
       resetButton.disabled = savingOffset;
       saveButton.disabled = savingOffset || previewOffset === savedOffset;
@@ -597,14 +597,14 @@ async function playTrack(trackId) {
       savingOffset = true;
       applyOffset();
       try {
-        const r = await api("/api/lrc/offset", { method: "POST", body: JSON.stringify({ id: trackId, offset_ms: previewOffset }) });
+        const r = await MLD.net.api("/api/lrc/offset", { method: "POST", body: JSON.stringify({ id: trackId, offset_ms: previewOffset }) });
         savedOffset = previewOffset;
         baseTimes = lines.map(l => l.t);
         savingOffset = false;
         applyOffset();
         // 后端 message 之前没人读：这里按 message_code 本地化，旧后端回退中文查表。
         toast(trApiItem({ code: r.message_code, params: r.message_params, message: r.message }), "ok");
-        refreshData().catch(() => {});
+        MLD.settings.refreshData().catch(() => {});
       } catch (e) {
         savingOffset = false;
         applyOffset();
@@ -629,7 +629,7 @@ async function playTrack(trackId) {
     // 同时拉诊断接口，把 stat/ACL/权限错误码一起显示，直接区分「文件不在」和「无权限」。
     let diag = "";
     try {
-      const dr = await api("/api/diag/audio?track=" + encodeURIComponent(trackId));
+      const dr = await MLD.net.api("/api/diag/audio?track=" + encodeURIComponent(trackId));
       const bits = [];
       if (dr.stat_error) bits.push(tr("stat失败:{error}", { error: dr.stat_error }));
       if (dr.stat_ok) bits.push(tr("stat成功 size={size}", { size: dr.size }));

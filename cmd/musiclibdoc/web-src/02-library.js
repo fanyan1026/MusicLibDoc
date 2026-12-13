@@ -1,16 +1,16 @@
 
 /* ---------------- 数据加载 ---------------- */
 async function loadConfig() {
-  S.config = await api("/api/config");
+  S.config = await MLD.net.api("/api/config");
 }
 
 
 async function loadStatus() {
-  const d = await api("/api/status");
+  const d = await MLD.net.api("/api/status");
   S.stats = d.stats || {};
   // 状态接口不再返回 config；需要配置时显式读 /api/config（loadConfig）。
   renderStats();
-  renderJobList(d.running, d.queued);
+  MLD.jobs.renderJobList(d.running, d.queued);
   // 刷新页面后要从 status 快照里恢复进行中的任务：d.job 只是当前选中项，
   // 真正跑着的任务在 d.running 列表里，漏掉它会导致进度条不再自动跟进。
   // 去重后逐个恢复：刷新时可能有多个任务并发（扫描 + 候选检索等），
@@ -31,7 +31,7 @@ async function loadStatus() {
     // 以前用两个布尔表达式相减，结果对但读起来像笔误。
     const rank = j => (["running", "cancelling"].includes(j.status) ? 0 : 1);
     const ordered = [...live].sort((a, b) => rank(a) - rank(b));
-    ordered.forEach(j => watchJob(j, true));
+    ordered.forEach(j => MLD.jobs.watchJob(j, true));
   }
 }
 
@@ -39,7 +39,7 @@ async function loadLibrary() {
   // 首屏只要专辑清单（skeleton=1）：曲目明细等统计页/目录树真正需要时再按需拉一次。
   // 以前这里先 await loadTracks() 再拉骨架，万级曲库首屏等于传两份全量 JSON，
   // skeleton 省下的那部分又在 /api/tracks 上传了一遍。
-  const d = await api("/api/library?skeleton=1");
+  const d = await MLD.net.api("/api/library?skeleton=1");
   S.lib = d;
   S.libVersion = (S.libVersion || 0) + 1;
   // 骨架换了 = 库里的数据变了：把曲目全量标记为过期，下一次需要时重新拉。
@@ -52,8 +52,8 @@ async function loadLibrary() {
   if (S.lastScopeArtist && !(S.lib.artists || []).some(a => a.id === S.lastScopeArtist)) {
     S.lastScopeArtist = "";
   }
-  renderTree();
-  renderMain();
+  MLD.tree.renderTree();
+  MLD.main.renderMain();
 }
 
 /* 曲目明细按需补拉。
@@ -64,7 +64,7 @@ async function ensureAlbumTracks(id) {
   if (!al) return null;
   if (Array.isArray(al.tracks)) return al;
   try {
-    const r = await api("/api/library/album?id=" + encodeURIComponent(id));
+    const r = await MLD.net.api("/api/library/album?id=" + encodeURIComponent(id));
     if (r && r.album) {
       al.tracks = r.album.tracks || [];
       if (r.album.stats) al.stats = r.album.stats;
@@ -95,7 +95,7 @@ function notifyTracksReady() {
 function ensureTracks() {
   if (S.tracksReady) return Promise.resolve(S.tracks);
   if (_tracksPromise) return _tracksPromise;
-  _tracksPromise = api("/api/tracks").then(d => {
+  _tracksPromise = MLD.net.api("/api/tracks").then(d => {
     const map = {};
     (d.tracks || []).forEach(t => { map[t.id] = t; });
     // 整表替换而不是先清空：扫描/修复刚结束时页面若正在读 S.tracks，清空窗口会得到“0 首”
@@ -203,7 +203,7 @@ async function openStatTracks(kind) {
   if (kind === "all") {
     S.filter = "all"; S.view = "albums"; S.currentAlbum = null; S.statKind = null;
     S.selTracks.clear();
-    renderMain();
+    MLD.main.renderMain();
     return;
   }
   if (S.statKind !== kind) S.selTracks.clear();
@@ -212,7 +212,7 @@ async function openStatTracks(kind) {
   S.view = "tracks";       // 统一入口：所有状态类目都在主页里显示曲目列表
   S.currentAlbum = null;
   S.statPage = 1;          // 警告/提醒合并后可能很多，分页渲染，避免一次卡死
-  renderMain();
+  MLD.main.renderMain();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -244,39 +244,39 @@ function statRowHtml(t, al, opts) {
 }
 
 function trackToolsHtml(t) {
-  return trackActionButtons(t, "data-ttool", { showAlbum: true });
+  return MLD.detail.trackActionButtons(t, "data-ttool", { showAlbum: true });
 }
 
 /* 曲目行的动作按钮分发：统计页和目录页共用一份。
    以前两处各写一遍 14 个分支，新增动作只改一处就会在另一个视图里静默失效。 */
 function handleTrackTool(act, id, el) {
   const t = S.tracks[id];
-  if (act === "cand") return openCandidates(id);
-  if (act === "fix") return fixTrackCode(id, el.getAttribute("data-code"));
-  if (act === "renaudio") return renameAudioTrack(id);
-  if (act === "inst") return flagTrack(id, "instrumental", !(t && t.manual && t.manual.instrumental));
-  if (act === "perf") return flagTrack(id, "perfect", !(t && t.perfect));
-  if (act === "tag") return scrapeTrackTags(id);
-  if (act === "meta") return openTrackMetaEditor(t || trackById(id), null);
-  if (act === "nb") return flagTrack(id, "notbilingual", true);
-  if (act === "unnb") return flagTrack(id, "notbilingual", false);
-  if (act === "inwrite") return inlineWrite(id);
-  if (act === "inexport") return inlineExport(id);
-  if (act === "preview") return previewTrack(id);
-  if (act === "edit") return openEditor(id);
-  if (act === "play") return playTrack(id);
-  if (act === "album" && t && t.album_id) return openAlbum(t.album_id);
+  if (act === "cand") return MLD.ui.openCandidates(id);
+  if (act === "fix") return MLD.actions.fixTrackCode(id, el.getAttribute("data-code"));
+  if (act === "renaudio") return MLD.actions.renameAudioTrack(id);
+  if (act === "inst") return MLD.actions.flagTrack(id, "instrumental", !(t && t.manual && t.manual.instrumental));
+  if (act === "perf") return MLD.actions.flagTrack(id, "perfect", !(t && t.perfect));
+  if (act === "tag") return MLD.actions.scrapeTrackTags(id);
+  if (act === "meta") return MLD.ui.openTrackMetaEditor(t || MLD.actions.trackById(id), null);
+  if (act === "nb") return MLD.actions.flagTrack(id, "notbilingual", true);
+  if (act === "unnb") return MLD.actions.flagTrack(id, "notbilingual", false);
+  if (act === "inwrite") return MLD.actions.inlineWrite(id);
+  if (act === "inexport") return MLD.actions.inlineExport(id);
+  if (act === "preview") return MLD.ui.previewTrack(id);
+  if (act === "edit") return MLD.ui.openEditor(id);
+  if (act === "play") return MLD.ui.playTrack(id);
+  if (act === "album" && t && t.album_id) return MLD.detail.openAlbum(t.album_id);
   return undefined;
 }
 
 function renderTrackResults() {
   // 曲目全量按需加载：还没拉过就先画占位并触发一次请求，拉完重绘；
   // 失败时给“重试”，不要把空表当成真的“0 首”。
-  if (tracksPending($("#mainView"), () => renderMain())) { setPager(""); return; }
+  if (tracksPending($("#mainView"), () => MLD.main.renderMain())) { MLD.detail.setPager(""); return; }
   const kind = S.statKind || "warn";
   const label = STAT_LABEL[kind] || kind;
   const rows = statRows(kind);
-  const pg = pageMeta(rows.length, S.statPage, STAT_PAGE_SIZE);
+  const pg = MLD.detail.pageMeta(rows.length, S.statPage, STAT_PAGE_SIZE);
   S.statPage = pg.page;
   const shown = rows.slice(pg.start, pg.end);
   const hint = kind === "missing"
@@ -306,19 +306,19 @@ function renderTrackResults() {
       </div>
       ${rows.length ? `<div class="stat-list" id="statList">${shown.map(r => statRowHtml(r.t, r.al)).join("")}</div>` : `<div class="empty">${tr("当前库里没有「{label}」的曲目", { label: esc(label) })}</div>`}
     </div>`;
-  setPager(rows.length ? pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
+  MLD.detail.setPager(rows.length ? MLD.detail.pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
-    updateSelInfo();
-    renderToolActions();
+    MLD.main.updateSelInfo();
+    MLD.main.renderToolActions();
   }));
   const view = $("#mainView");
   view.onclick = e => {
     const open = e.target.closest("[data-open]");
     if (open) {
       const id = open.getAttribute("data-open");
-      if (id) openAlbum(id);
+      if (id) MLD.detail.openAlbum(id);
       return;
     }
     if (e.target.closest("[data-clear-artist]")) {
@@ -328,13 +328,13 @@ function renderTrackResults() {
       S.filter = "all";
       S.view = "albums";
       S.currentAlbum = null;
-      renderTree();
-      renderMain();
+      MLD.tree.renderTree();
+      MLD.main.renderMain();
       return;
     }
     if (e.target.closest("[data-back]")) {
       S.statKind = null; S.filter = "all"; S.view = "albums"; S.currentAlbum = null;
-      renderMain();
+      MLD.main.renderMain();
       return;
     }
     const tool = e.target.closest("[data-ttool]");
@@ -349,7 +349,7 @@ function renderTrackResults() {
       S.statKind = null;
       S.filter = only.getAttribute("data-only");
       S.view = "albums"; S.currentAlbum = null; S.gridPage = 1;
-      renderMain();
+      MLD.main.renderMain();
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
@@ -365,23 +365,23 @@ function renderDirTracks() {
       <div style="font-size:16px;margin-bottom:8px">${tr("目录浏览模式")}</div>
       <div style="font-size:12.5px;line-height:1.8">${tr("从左侧目录树点一个文件夹，这里就会列出该文件夹（含子目录）的所有曲目。")}<br>${tr("此模式按文件真实路径取歌，不受专辑匹配分组影响。")}</div>
     </div>`;
-    setPager("");
+    MLD.detail.setPager("");
     return;
   }
   // 目录树的曲目来自 /api/tracks，同样按需加载：占位期间不显示“这个目录下没有曲目”。
-  if (tracksPending($("#mainView"), () => renderMain())) { setPager(""); return; }
+  if (tracksPending($("#mainView"), () => MLD.main.renderMain())) { MLD.detail.setPager(""); return; }
   const kwDir = S.dirSearch.trim().toLowerCase();
-  const allDirRows = tracksInDir(dir);
+  const allDirRows = MLD.tree.tracksInDir(dir);
   // 右侧搜索框：按歌名 / 演唱者过滤当前目录（含子目录）的曲目，不影响左侧树和勾选。
   const rows = !kwDir ? allDirRows : allDirRows.filter(t =>
     (t.name || "").toLowerCase().includes(kwDir)
     || (t.title || "").toLowerCase().includes(kwDir)
     || (t.artist || "").toLowerCase().includes(kwDir)
     || (t.artist_main || "").toLowerCase().includes(kwDir));
-  const pg = pageMeta(rows.length, S.statPage, STAT_PAGE_SIZE);
+  const pg = MLD.detail.pageMeta(rows.length, S.statPage, STAT_PAGE_SIZE);
   S.statPage = pg.page;
   const shown = rows.slice(pg.start, pg.end);
-  const folderName = coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
+  const folderName = MLD.tree.coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
   const countLabel = kwDir
     ? tr("{show} / {total} 首", { show: rows.length, total: allDirRows.length })
     : tr("{n} 首", { n: allDirRows.length });
@@ -394,21 +394,21 @@ function renderDirTracks() {
         </div>
         <div class="row-actions"><button class="btn small ghost" data-dir-back>${tr("返回目录树")}</button></div>
       </div>
-      ${rows.length ? `<div class="stat-list" id="statList">${shown.map(t => statRowHtml(t, albumOfTrack(t), { link: false })).join("")}</div>` : `<div class="empty">${kwDir ? tr("没有匹配的歌名 / 演唱者") : tr("这个目录下没有曲目")}</div>`}
+      ${rows.length ? `<div class="stat-list" id="statList">${shown.map(t => statRowHtml(t, MLD.tree.albumOfTrack(t), { link: false })).join("")}</div>` : `<div class="empty">${kwDir ? tr("没有匹配的歌名 / 演唱者") : tr("这个目录下没有曲目")}</div>`}
     </div>`;
-  setPager(rows.length ? pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
+  MLD.detail.setPager(rows.length ? MLD.detail.pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
-    updateSelInfo();
-    renderToolActions();
+    MLD.main.updateSelInfo();
+    MLD.main.renderToolActions();
   }));
   const view = $("#mainView");
   view.onclick = e => {
     if (e.target.closest("[data-dir-back]")) {
       // 返回目录树引导页，仍留在目录模式（不跨到专辑模式）。
       S.dirFilter = "";
-      renderMain();
+      MLD.main.renderMain();
       return;
     }
     const tool = e.target.closest("[data-ttool]");

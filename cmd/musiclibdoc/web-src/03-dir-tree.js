@@ -28,7 +28,7 @@ function openDirTagsEditor(dir, trackIds) {
   const preview = tracks.slice(0, 12).map(t => `<div class="cand-row" style="padding:3px 0">${esc(t.name || t.title || t.id)}</div>`).join("")
     + (tracks.length > 12 ? `<div class="hint muted" style="padding:3px 0">${tr("…还有 {n} 首", { n: tracks.length - 12 })}</div>` : "");
   let coverData = ""; // 选中的封面 data URL；空 = 不动封面
-  showModal(tr("快速修改标签"), tr("文件夹：{path}", { path: coreNormPath(dir) }), `
+  MLD.ui.showModal(tr("快速修改标签"), tr("文件夹：{path}", { path: coreNormPath(dir) }), `
     <div class="hint" style="font-size:13px;line-height:1.7;margin-bottom:10px">
       ${tr("已勾选 {n} 首（只改这些，不改整个文件夹），其中 {writable} 首格式支持写标签{readonlyPart}。统一写入专辑名、专辑艺人、演唱者标签，并可选统一修改专辑封面；不改每首歌的标题与音轨号。", {
         n: `<b>${tracks.length}</b>`,
@@ -89,7 +89,7 @@ function openDirTagsEditor(dir, trackIds) {
     rd.readAsDataURL(f);
   });
   $$("#modalBody [data-dte]").forEach(b => b.addEventListener("click", async () => {
-    if (b.getAttribute("data-dte") === "no") return hideModal();
+    if (b.getAttribute("data-dte") === "no") return MLD.ui.hideModal();
     if (b.disabled) return;
     const albumName = ($("#dteAlbum") || {}).value.trim() || "";
     const albumArtist = ($("#dteArtist") || {}).value.trim() || "";
@@ -97,17 +97,17 @@ function openDirTagsEditor(dir, trackIds) {
     if (!albumName && !albumArtist && !performer && !coverData) return toast(tr("专辑名、专辑艺人、演唱者、封面至少填/选一个"), "err");
     const btn = b; btn.disabled = true; const old = btn.textContent; btn.textContent = tr("写入中…");
     try {
-      const payload = withDryRun({ dir, ids: tracks.map(t => t.id), album_name: albumName, album_artist: albumArtist, artist: performer });
+      const payload = MLD.actions.withDryRun({ dir, ids: tracks.map(t => t.id), album_name: albumName, album_artist: albumArtist, artist: performer });
       if (coverData) {
         // 预检只需要「会有封面改动」这个事实：12MB 图 base64 后约 16MB，
         // 传一遍只为拿回“将会写入”，请求体和耗时都不划算。
         payload.has_cover = true;
         if (!payload.dry_run) payload.cover_data = coverData;
       }
-      const r = await api("/api/tracks/tags/edit", { method: "POST", body: JSON.stringify(payload) });
-      hideModal();
-      await loadLibrary();
-      renderTree(); renderMain();
+      const r = await MLD.net.api("/api/tracks/tags/edit", { method: "POST", body: JSON.stringify(payload) });
+      MLD.ui.hideModal();
+      await MLD.library.loadLibrary();
+      renderTree(); MLD.main.renderMain();
       const failed = r.failed || [];
       // 预检模式后端没写盘，必须如实说「未写入」，不能沿用「已写入」文案。
       if (r.dry_run) {
@@ -141,7 +141,7 @@ function renderAlbumTree() {
   const artists = S.lib.artists || [];
   if (!artists.length) {
     tree.innerHTML = `<div class="empty">${tr("还没有曲目数据，点右上角「扫描音乐库」")}</div>`;
-    updateSelInfo();
+    MLD.main.updateSelInfo();
     return;
   }
   // 专辑列表不再带曲目明细，按歌名搜索改用 /api/tracks 的全量曲目：
@@ -150,8 +150,8 @@ function renderAlbumTree() {
   if (kw && !S.tracksReady) {
     // 按歌名搜索依赖曲目全量：还没拉到就先显示“正在加载”，
     // 不要先用空表算一遍“没有匹配的歌手/专辑”再跳变。
-    if (tracksPending(tree, () => { if (S.treeSearch.trim()) renderTree(); })) {
-      updateSelInfo();
+    if (MLD.library.tracksPending(tree, () => { if (S.treeSearch.trim()) renderTree(); })) {
+      MLD.main.updateSelInfo();
       return;
     }
   }
@@ -208,7 +208,7 @@ function renderAlbumTree() {
   });
   tree.innerHTML = shown ? html : `<div class="empty">${tr("没有匹配的歌手 / 专辑")}</div>`;
   $$(".a-check", tree).forEach(cb => { if (cb.getAttribute("data-indet")) cb.indeterminate = true; });
-  updateSelInfo();
+  MLD.main.updateSelInfo();
   bindTree();
 }
 
@@ -317,8 +317,8 @@ function renderDirTree() {
   const tree = $("#tree");
   // 整棵目录树都由曲目的真实路径拼出来，曲目全量还没按需加载时先拉一次，
   // 不要显示成“还没有目录数据”（那会让用户以为库是空的）。
-  if (tracksPending(tree, () => { renderTree(); renderMain(); })) {
-    updateSelInfo();
+  if (MLD.library.tracksPending(tree, () => { renderTree(); MLD.main.renderMain(); })) {
+    MLD.main.updateSelInfo();
     return;
   }
   const kw = S.treeSearch.trim().toLowerCase();
@@ -336,7 +336,7 @@ function renderDirTree() {
     const total = Object.keys(S.tracks || {}).length;
     const withDir = Object.values(S.tracks || {}).filter(t => t.album_dir || t.path).length;
     tree.innerHTML = `<div class="empty">${tr("还没有目录数据")}<br><span style="font-size:11px">${tr("曲库 {total} 首，其中有路径信息 {withDir} 首", { total, withDir })}</span></div>`;
-    updateSelInfo();
+    MLD.main.updateSelInfo();
     return;
   }
   // 搜索命中一次后序遍历算好：节点自己命中（名字/路径/直属曲目歌名·演唱者）
@@ -383,7 +383,7 @@ function renderDirTree() {
   if (!Object.keys(root.children).length && !kw) html = `<div class="empty">${tr("还没有目录数据")}<br><span style="font-size:11px">${tr("曲库 {n} 首", { n: Object.keys(S.tracks || {}).length })}</span></div>`;
   tree.innerHTML = html || `<div class="empty">${tr("没有匹配的目录")}</div>`;
   bindDirTree();
-  updateSelInfo();
+  MLD.main.updateSelInfo();
 }
 
 function bindDirTree() {
@@ -408,7 +408,7 @@ function bindDirTree() {
       // 但必须明确告诉用户，否则从别的目录切回来发现勾选全没了，像是界面丢状态。
       if (S.selTracks.size) toast(tr("已清空 {n} 首之前的勾选", { n: S.selTracks.size }), "ok");
       S.selTracks.clear();
-      renderMain();
+      MLD.main.renderMain();
       renderTree();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
@@ -456,8 +456,8 @@ function bindTree() {
       if (gs) gs.value = "";
       S.selAlbums.clear();
       S.gridPage = 1;
-      renderMenu();
-      renderMain();
+      MLD.main.renderMenu();
+      MLD.main.renderMain();
       renderTree();
     });
   });
@@ -469,7 +469,7 @@ function bindTree() {
       (artist.albums || []).forEach(al => {
         if (cb.checked) S.selAlbums.add(al.id); else S.selAlbums.delete(al.id);
       });
-      renderTree(); renderMain();
+      renderTree(); MLD.main.renderMain();
     });
   });
   $$(".al-check", tree).forEach(cb => {
@@ -477,13 +477,13 @@ function bindTree() {
       e.stopPropagation();
       const id = cb.getAttribute("data-album");
       if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-      renderTree(); renderMain();
+      renderTree(); MLD.main.renderMain();
     });
   });
   $$(".album-row", tree).forEach(row => {
     row.addEventListener("click", e => {
       if (e.target.matches("input")) return;
-      openAlbum(row.getAttribute("data-album"));
+      MLD.detail.openAlbum(row.getAttribute("data-album"));
     });
   });
 }
@@ -492,5 +492,5 @@ function bindTree() {
 MLD.tree = MLD.tree || {};
 Object.assign(MLD.tree, {
   albumOfTrack, selectedTracksInDir, openDirTagsEditor, renderTree,
-  renderAlbumTree, renderDirTree, bindTree, bindDirTree,
+  renderAlbumTree, renderDirTree, bindTree, bindDirTree, coreNormPath, tracksInDir,
 });

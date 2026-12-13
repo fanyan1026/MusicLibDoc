@@ -50,8 +50,9 @@
 - **05/09 也已挂命名空间**：`05` 暴露 `MLD.detail` 与 `MLD.ui.confirmDo`，`09` 暴露
   `MLD.settings`；`02/03/07/08/09a/09a2/09b/09c/09d` 分别暴露 `MLD.library` / `MLD.tree` /
   `MLD.ui` / `MLD.jobs` / `MLD.tools` / `MLD.services` / `MLD.organize` / `MLD.intake` /
-  `MLD.regions`。`09a`~`09d` 之间的互调也已切到对应命名空间；跨模块调用优先走命名空间，
-  旧全局入口继续保留。
+  `MLD.regions`。`09a`~`09d` 之间的互调也已切到对应命名空间；`02/03/07/08` 的跨文件调用已切到
+  `MLD.library` / `MLD.tree` / `MLD.ui` / `MLD.jobs` / `MLD.detail` / `MLD.actions` /
+  `MLD.main` / `MLD.net` / `MLD.settings`。旧全局入口继续保留，便于逐点回退。
 - **渐进迁移**：旧调用点仍可使用全局 `S` / `$` / `api`，新模块只依赖 `MLD`；
   等旧调用点清零后再考虑 ES module + bundler。
 - **不引入构建依赖**：当前仍只用仓库已有的 python3；ES module 阶段再评估 esbuild。

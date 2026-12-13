@@ -173,6 +173,17 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     jobs: typeof window.MLD?.jobs?.openJobDetail === "function",
     tools: typeof window.MLD?.tools?.setDrawerOpen === "function",
     services: typeof window.MLD?.services?.checkCookies === "function",
+    helpers: typeof window.MLD?.actions?.withDryRun === "function"
+      && typeof window.MLD?.actions?.applyLiveResolveItems === "function"
+      && typeof window.MLD?.actions?.renderMainKeepScroll === "function",
+    paging: typeof window.MLD?.detail?.pageMeta === "function"
+      && typeof window.MLD?.detail?.setPager === "function",
+    time: typeof window.MLD?.jobs?.fmtTimeCS === "function"
+      && typeof window.MLD?.jobs?.offsetLabel === "function",
+    treePath: typeof window.MLD?.tree?.coreNormPath === "function"
+      && typeof window.MLD?.tree?.tracksInDir === "function",
+    settingsRefresh: typeof window.MLD?.settings?.refreshData === "function",
+    netUrl: typeof window.MLD?.net?.apiUrl === "function",
     organize: typeof window.MLD?.organize?.runOrganize === "function",
     intake: typeof window.MLD?.intake?.loadIntakeQueue === "function",
     regions: typeof window.MLD?.regions?.loadRegions === "function",
@@ -183,6 +194,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.main?.openAlbumPlan === "function"
       && typeof window.MLD?.main?.renderToolActions === "function"
       && typeof window.MLD?.main?.selectCurrentList === "function"
+      && typeof window.MLD?.main?.renderMenu === "function"
+      && typeof window.MLD?.main?.updateSelInfo === "function"
       && typeof window.MLD?.main?.albumStateTags === "function",
     actions: typeof window.MLD?.actions?.trackById === "function"
       && typeof window.MLD?.actions?.resolveAlbums === "function"
@@ -206,6 +219,12 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.jobs).toBe(true);
   expect(loaded.tools).toBe(true);
   expect(loaded.services).toBe(true);
+  expect(loaded.helpers).toBe(true);
+  expect(loaded.paging).toBe(true);
+  expect(loaded.time).toBe(true);
+  expect(loaded.treePath).toBe(true);
+  expect(loaded.settingsRefresh).toBe(true);
+  expect(loaded.netUrl).toBe(true);
   expect(loaded.organize).toBe(true);
   expect(loaded.intake).toBe(true);
   expect(loaded.regions).toBe(true);

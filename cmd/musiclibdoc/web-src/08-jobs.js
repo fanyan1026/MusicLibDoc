@@ -46,7 +46,7 @@ function renderJobList(running, queued) {
     btn.addEventListener("click", async () => {
       btn.disabled = true;
       try {
-        const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
+        const r = await MLD.net.api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
         const message = r.message_code
           ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
           : (r.message ? trServer(r.message) : tr("已请求取消"));
@@ -63,7 +63,7 @@ function renderJobList(running, queued) {
 async function pollJobs() {
   let d;
   try {
-    d = await api("/api/jobs");
+    d = await MLD.net.api("/api/jobs");
   } catch (e) {
     return;
   }
@@ -107,7 +107,7 @@ function ensureScanBusyPoll() {
   _scanBusyTimer = setInterval(async () => {
     if (document.hidden || liveWatchers().length) return; // 本地任务由 1 秒轮询顺带更新
     try {
-      const d = await api("/api/jobs");
+      const d = await MLD.net.api("/api/jobs");
       const next = !!(d && d.scan_busy);
       if (next !== !!S.scanBusyRemote) {
         S.scanBusyRemote = next;
@@ -162,7 +162,7 @@ async function pollWatchersOnce() {
     const live = liveWatchers();
     if (!live.length) return;
     let d = null;
-    try { d = await api("/api/jobs"); } catch (e) { d = null; }
+    try { d = await MLD.net.api("/api/jobs"); } catch (e) { d = null; }
     if (d) renderJobList(d.running, d.queued);
     if (d) {
       S.scanBusyRemote = !!d.scan_busy;
@@ -176,7 +176,7 @@ async function pollWatchersOnce() {
       if (!j) {
         // 不在运行/排队列表里：任务可能已经结束被摘掉，单独取一次终态与 summary。
         try {
-          j = await api("/api/job?id=" + encodeURIComponent(w.id));
+          j = await MLD.net.api("/api/job?id=" + encodeURIComponent(w.id));
         } catch (e) {
           j = null;
         }
@@ -202,8 +202,8 @@ async function applyWatcherJob(w, j) {
   if (w.id === S.jobId) renderJob(j);
   // 匹配过程中静默更新当前列表：只改动已命中的专辑卡片，不弹提示、不整库拉取。
   if (w.kind === "resolve") {
-    const liveChanged = applyLiveResolveItems(j, w);
-    if (liveChanged && (S.view === "albums" || S.view === "detail")) renderMainKeepScroll();
+    const liveChanged = MLD.actions.applyLiveResolveItems(j, w);
+    if (liveChanged && (S.view === "albums" || S.view === "detail")) MLD.actions.renderMainKeepScroll();
   }
   if (JOB_FINAL.includes(j.status)) await finishWatcher(w, j);
 }
@@ -220,7 +220,7 @@ function scheduleLibRefresh() {
   const wait = LIB_REFRESH_GAP_MS - (Date.now() - _libRefreshAt);
   if (wait <= 0) {
     _libRefreshAt = Date.now();
-    return refreshData();
+    return MLD.settings.refreshData();
   }
   if (_libRefreshPending) return _libRefreshPending.promise;
   let resolveFn = null;
@@ -228,7 +228,7 @@ function scheduleLibRefresh() {
   const timer = setTimeout(() => {
     _libRefreshPending = null;
     _libRefreshAt = Date.now();
-    refreshData().then(resolveFn, resolveFn);
+    MLD.settings.refreshData().then(resolveFn, resolveFn);
   }, wait);
   _libRefreshPending = { promise, timer };
   return promise;
@@ -259,18 +259,18 @@ async function finishWatcher(w, j) {
     // 扫描 / 自动入库 / 整理 / CUE 分割或补标签都会改变待整理目录里的文件。
     // 任务收尾后把整理预览标成过期，避免用户回到待整理页还看到切分前的旧行。
     if (["scan", "auto", "watchscan", "resolve", "organize", "cue"].includes(kind)
-        && typeof orgMarkPreviewStale === "function") orgMarkPreviewStale();
+        && typeof MLD.organize?.orgMarkPreviewStale === "function") MLD.organize.orgMarkPreviewStale();
     // 修复任务：补抬头这类改动只落在单曲记录上，整库刷新偶尔会慢一拍；
     // 直接按 summary.applied 里的 id 拉最新记录就地刷新，点完立刻能看到问题消失。
     const done = ((j.summary || {}).applied || []).filter(a => a && a.id);
     if (done.length) {
       const ids = Array.from(new Set(done.map(a => a.id)));
       const views = await Promise.all(ids.map(id =>
-        api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
+        MLD.net.api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
       views.forEach(patchLocalTrack);
-      renderMain();
-      if (S.view === "detail") renderDetail();
-      if (S.statKind && S.view === "tracks") renderTrackResults();
+      MLD.main.renderMain();
+      if (S.view === "detail") MLD.detail.renderDetail();
+      if (S.statKind && S.view === "tracks") MLD.library.renderTrackResults();
     }
   }
   await pollJobs();
@@ -367,7 +367,7 @@ async function cancelJob() {
   btn.disabled = true;
   btn.textContent = tr("取消中…");
   try {
-    const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: S.jobId }) });
+    const r = await MLD.net.api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: S.jobId }) });
     const message = r.message_code
       ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
       : (r.message ? trServer(r.message) : tr("已请求取消"));
@@ -477,7 +477,7 @@ function renderJob(j) {
   }
   if (S.jobDetailOpen) renderJobDetail(j);
   syncJobClose();
-  syncJobbarSpace();
+  MLD.actions.syncJobbarSpace();
 }
 
 /* ---------------- 任务详情 ---------------- */
@@ -539,7 +539,7 @@ function renderJobDetail(j) {
     retry.disabled = true;
     retry.textContent = tr("提交中…");
     try {
-      const d = await api("/api/job/retry", { method: "POST", body: JSON.stringify({ id: j.id }) });
+      const d = await MLD.net.api("/api/job/retry", { method: "POST", body: JSON.stringify({ id: j.id }) });
       // 后端可能只回 {ok, id, message}，不能直接当任务快照渲染（会立刻显示空标题/
       // 未知状态）。与 startJob 一样走「拿到 id 再 watchJob」：先给一个排队占位，
       // 真正的状态由轮询补齐。
@@ -576,7 +576,7 @@ let _libStatsSig = null;
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.jobs。 */
 MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, {
-  renderJobList, pollJobs, setScanBusy, syncScanBusy,
+  renderJobList, pollJobs, setScanBusy, syncScanBusy, fmtTimeCS, offsetLabel,
   watchJob, cancelJob, renderJob, renderJobDetail,
   openJobDetail, closeJobDetail,
 });
