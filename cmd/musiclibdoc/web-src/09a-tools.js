@@ -1,5 +1,5 @@
 (function (MLD) {
-const { $ } = MLD.dom;
+const { $$, $ } = MLD.dom;
 const { tr } = MLD.i18n;
 /* ---------------- 地区类别表 ----------------
  * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
@@ -161,10 +161,51 @@ function escapeAttr(s) {
   return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
+function fillOrgForm(c) {
+  const og = (c && c.organize) || {};
+  if ($("#cfgOrgInbox")) $("#cfgOrgInbox").value = og.inbox || "";
+  if ($("#cfgOrgRoot")) $("#cfgOrgRoot").value = og.root || "";
+  if ($("#cfgOrgTemplate")) $("#cfgOrgTemplate").value = og.template || "";
+  if ($("#cfgOrgOverwrite")) $("#cfgOrgOverwrite").value = og.overwrite || "quality";
+  if ($("#cfgOrgDeleteSource")) $("#cfgOrgDeleteSource").checked = og.delete_source !== false;
+  if ($("#cfgOrgReuseAlbum")) $("#cfgOrgReuseAlbum").checked = og.reuse_album_dir !== false;
+  if ($("#cfgOrgAutoIngest")) $("#cfgOrgAutoIngest").checked = !!og.auto_ingest;
+  if ($("#cfgOrgVerifyIntegrity")) $("#cfgOrgVerifyIntegrity").checked = og.verify_integrity !== false;
+  if ($("#cfgOrgFfmpegPath")) $("#cfgOrgFfmpegPath").value = og.ffmpeg_path || "";
+  if ($("#cfgOrgAutoDelay")) {
+    const n = Number(og.auto_ingest_delay);
+    $("#cfgOrgAutoDelay").value = String(Number.isFinite(n) && n >= 30 ? n : 120);
+  }
+  // 分类与地区：回填成可读的文本行。用户在库里已经分好的目录不在这里，
+  // 这里只展示规则与缓存——两者都只是「新艺人」的落位依据。
+  if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = MLD.regions.categoryLines(og.categories || []);
+  const rg = og.regions || {};
+  // 两个开关：地区分类层总开关；性别/组合细分开关（关掉等于老的 mode=off）。
+  if ($("#cfgOrgRegionOn")) $("#cfgOrgRegionOn").checked = rg.enabled !== false;
+  $$("#cfgOrgCategories, #cfgOrgRegionDefault").forEach(el => { el.disabled = rg.enabled === false; });
+  if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
+  // 地区类别表：类别 / 库里文件夹名 / 国家码，三处配置合成一张表。
+  MLD.shared.catDirRows = catDirRowsFromConfig(og);
+  renderCatDirRows();
+  MLD.settings.loadCatDirCandidates();
+  const spl = rg.split || {};
+  // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
+  const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
+  if ($("#cfgOrgSplitOn")) $("#cfgOrgSplitOn").checked = splitMode !== "off";
+  // 下拉只留 auto / on；off 由上面的开关表达，老配置的 off 也要能显示。
+  if ($("#cfgOrgSplitMode")) $("#cfgOrgSplitMode").value = splitMode === "on" ? "on" : "auto";
+  const splOff = splitMode === "off";
+  $$("#cfgOrgSplitMode, #cfgOrgSplitMale, #cfgOrgSplitFemale, #cfgOrgSplitGroup")
+    .forEach(el => { el.disabled = splOff; });
+  if ($("#cfgOrgSplitMale")) $("#cfgOrgSplitMale").value = spl.male || "男歌手";
+  if ($("#cfgOrgSplitFemale")) $("#cfgOrgSplitFemale").value = spl.female || "女歌手";
+  if ($("#cfgOrgSplitGroup")) $("#cfgOrgSplitGroup").value = spl.group || "组合";
+}
+
 /* 地区类别表与整理分类层：表格 <-> 配置、整理表单回填。 */
 MLD.tools = MLD.tools || {};
 Object.assign(MLD.tools, {
   catDirSeedRows, catDirRowsFromConfig, renderCatDirRows, bindCatDirRows,
-  orgCategoryTablePayload, orgRegionsPayload, escapeAttr,
+  orgCategoryTablePayload, orgRegionsPayload, fillOrgForm, escapeAttr,
 });
 })(window.MLD = window.MLD || {});
