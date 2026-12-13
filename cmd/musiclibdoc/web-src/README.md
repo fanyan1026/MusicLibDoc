@@ -63,7 +63,8 @@
 | `09c4-intake-mark.js` | 最近入库确认：单条确认、补拉整张、整张确认与整张撤销 |
 | `09d-regions.js` | 命名风格预设、模板回填与库内反推；暴露 `MLD.regions` 风格入口 |
 | `09d1-regions-view.js` | 分类规则文本解析、地区识别结果、手工归类/忘记与识别任务 |
-| `09e-settings-save.js` | 设置保存与回读提示、全自动整理弹窗；暴露 `MLD.pages.settings` |
+| `09e-settings-save.js` | 设置保存与回读提示、通知预校验与目录变化提示；暴露 `MLD.pages.settings.saveConfig` |
+| `09e1-auto-modal.js` | 全自动整理弹窗：选项、已选专辑范围与启动任务；暴露 `MLD.pages.settings.openAutoModal` |
 | `09f-about.js` | 版本检查、关于面板、运行时长；暴露 `MLD.about` |
 | `10a-bind-menu.js` | 顶部“更多工具”菜单动作；暴露 `MLD.nav.bindMenuActions` |
 | `10b1-events-main.js` | 主界面与工具页事件：统计卡、抽屉、侧栏、工具页、待整理/地区表 |

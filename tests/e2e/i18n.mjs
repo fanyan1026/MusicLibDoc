@@ -279,7 +279,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.regions?.renderRegions === "function"
       && typeof window.MLD?.regions?.runRegionCheck === "function"
       && typeof window.MLD?.regions?.setRegionCategory === "function",
-    settingsPage: typeof window.MLD?.pages?.settings?.saveConfig === "function",
+    settingsPage: typeof window.MLD?.pages?.settings?.saveConfig === "function"
+      && typeof window.MLD?.pages?.settings?.openAutoModal === "function",
     about: typeof window.MLD?.about?.checkUpdateNow === "function",
     nav: typeof window.MLD?.nav?.bindMenuActions === "function",
     main: typeof window.MLD?.main?.renderMain === "function"

@@ -7430,7 +7430,7 @@ Object.assign(MLD.regions, {
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { toast } = MLD.core;
 const { tr } = MLD.i18n;
 
 async function saveConfig() {
@@ -7578,6 +7578,15 @@ async function saveConfig() {
   }
 }
 
+MLD.pages.settings = MLD.pages.settings || {};
+MLD.pages.settings.saveConfig = saveConfig;
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, toast } = MLD.core;
+const { tr } = MLD.i18n;
+
 /* ---------------- 全自动弹窗 ---------------- */
 function openAutoModal() {
   if (!(S.config.music_dirs || []).length) {
@@ -7622,7 +7631,8 @@ function openAutoModal() {
   });
 }
 
-  MLD.pages.settings = { saveConfig, openAutoModal };
+MLD.pages.settings = MLD.pages.settings || {};
+MLD.pages.settings.openAutoModal = openAutoModal;
 })(window.MLD = window.MLD || {});
 /* 关于面板、版本检查与运行时长：从 10-init.js 拆出的独立模块。
  * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。 */
