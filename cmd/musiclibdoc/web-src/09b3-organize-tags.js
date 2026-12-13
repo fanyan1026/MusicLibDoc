@@ -3,7 +3,8 @@ const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr, apiErrTexts } = MLD.i18n;
-const { orgAlbumKey, previewOrganize } = MLD.organize;
+const { previewOrganize } = MLD.organize;
+// 分组 key 在 09b4 里，加载晚于本段，运行时再取。
 
 /* 待整理目录里的文件还不在库里，走不了库内批量改标签；
  * 这里直接写源文件的标签，保存后自动重新预览，目标路径按新标签重算。 */
@@ -57,7 +58,7 @@ function openOrgTagEditor(src) {
  * 标题和音轨号是每首独立的，不在这里批量覆盖；需要时仍用行内「改标签」。
  * 留空的字段表示不改，避免把合辑里不同的演唱者强行统一。 */
 function openOrgAlbumTagEditor(key, label) {
-  const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => orgAlbumKey(it) === key);
+  const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => MLD.organize.orgAlbumKey(it) === key);
   if (!all.length) {
     toast(tr("这组预览已经过期，请重新预览后再改"), "warn");
     return;

@@ -85,6 +85,7 @@ CUTS = [
     ("09b1-organize-run.js", "organizeOne"),
     ("09b2-organize-render.js", "renderOrganizePreview"),
     ("09b3-organize-tags.js", "openOrgTagEditor"),
+    ("09b4-organize-labels.js", "orgBadge"),
     ("09c-intake.js", "@line:/* ---------------- 最近入库 ---------------- */"),
     ("09c1-intake-render.js", "renderIntakeScopeTabs"),
     ("09c2-intake-actions.js", "initIntakeTool"),

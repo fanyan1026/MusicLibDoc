@@ -92,41 +92,6 @@ async function previewOrganize() {
   }
 }
 
-function orgBadge(it) {
-  // 缺标签的路径会落到「未知艺人 / 未知专辑」目录，先于冲突判定：
-  // 否则「同名已存在」会盖掉真正的原因，看起来像只是撞了重名文件。
-  if (it.blocked) {
-    return `<span class="org-badge bad" title="${tr("先点「改标签」补齐缺失项")}">${tr("需先修正 · 不入库")}</span>`;
-  }
-  if (it.conflict === "exists") {
-    if (it.verdict === "replace") return `<span class="org-badge ok">${tr("建议覆盖 · 未开放")}</span>`;
-    if (it.verdict === "skip_unknown") return `<span class="org-badge warn">${tr("跳过 · 目标音质未知")}</span>`;
-    if (it.verdict === "skip_lower") return `<span class="org-badge warn">${tr("跳过 · 已有更好版本")}</span>`;
-    if (it.verdict === "skip") return `<span class="org-badge warn">${tr("跳过 · 不覆盖")}</span>`;
-    return `<span class="org-badge warn">${tr("同名已存在")}</span>`;
-  }
-  if (it.conflict === "dup") return `<span class="org-badge bad">${tr("批内重复")}</span>`;
-  if (it.conflict === "unknown") return `<span class="org-badge bad">${tr("需先修正 · 不入库")}</span>`;
-  if (it.warn) {
-    const why = (it.notes || []).join("；");
-    return `<span class="org-badge warn" title="${esc(why)}">${tr("可入库 · 有小瑕疵")}</span>`;
-  }
-  return `<span class="org-badge ok">${tr("可入库")}</span>`;
-}
-
-// 顶部统计文案：单独成函数，手动入库后只换这一行，不用重绘整张表（别的行可能已改过路径）。
-function orgPreviewMeta(d, shown) {
-  const s = (d && d.summary) || {};
-  const n = s.inbox_total == null ? shown : s.inbox_total;
-  return `<div class="hint" id="orgPreviewMeta" style="font-size:12.5px">${tr("待整理目录共 {n} 首音频：可直接入库 {ready}，能入库但有小瑕疵 {warned}，需先修正不入库 {uncertain}，同名冲突 {conflicts}（本次一律跳过）。这是预览，没有改动任何文件。", {
-    n,
-    ready: s.ready || 0,
-    warned: s.warned || 0,
-    uncertain: s.uncertain || 0,
-    conflicts: s.conflicts || 0,
-  })}</div>`;
-}
-
 // 手动入库成功后同步本页状态：从预览数据里去掉这一条，并按后端同一套口径
 // 重算数字。否则切左侧文件夹时会用旧数据把已入库的行画回来（看着像没入库）。
 function orgDropItem(src, deletedSource) {
@@ -146,36 +111,15 @@ function orgDropItem(src, deletedSource) {
   // 只有真的删了源文件，待整理目录里的总数才少一首；保留源文件时它下次还会出现。
   if (deletedSource && s.inbox_total != null) s.inbox_total = Math.max(0, s.inbox_total - 1);
   const meta = $("#orgPreviewMeta");
-  if (meta) meta.outerHTML = orgPreviewMeta(d, MLD.tools.toolFilteredItems(d, "organize").length);
+  if (meta) meta.outerHTML = MLD.organize.orgPreviewMeta(d, MLD.tools.toolFilteredItems(d, "organize").length);
 }
 
 // 待整理按「目标专辑目录」分组：同一张专辑的文件一次入库，不用逐首点。
-function orgAlbumKey(it) {
-  const dir = (it.dir || "").replace(/\\/g, "/");
-  if (dir) return dir;
-  const dst = (it.dst || "").replace(/\\/g, "/");
-  const cut = dst.lastIndexOf("/");
-  return cut > 0 ? dst.slice(0, cut) : tr("（未识别目录）");
-}
-
-function orgAlbumLabel(it) {
-  if (it.album) return it.album;
-  const dir = orgAlbumKey(it).replace(/\\/g, "/");
-  const name = dir.split("/").filter(Boolean).pop();
-  return name || tr("（未识别目录）");
-}
-
-// 只自动/批量处理「目标路径可算、不会覆盖同名」的行；缺标签和冲突留给人工。
-function orgCanPlace(it) {
-  if (it.blocked || it.conflict === "unknown" || it.conflict === "dup" || it.conflict === "exists") return false;
-  return true;
-}
-
-/* 整理预览：表单快照、过期标记、预览请求、判定徽标与行内状态更新。 */
+/* 整理预览：表单快照、过期标记、预览请求、行内状态更新。
+   判定徽标与专辑分组 key 在 09b4 里，加载晚于本段，统一走 MLD.organize 运行时取。 */
 MLD.organize = MLD.organize || {};
 Object.assign(MLD.organize, {
   orgFormSnapshot, jobFailText, orgMarkPreviewStale, orgClearPreviewStale,
-  previewOrganize, orgBadge, orgPreviewMeta, orgDropItem, orgAlbumKey,
-  orgAlbumLabel, orgCanPlace,
+  previewOrganize, orgDropItem,
 });
 })(window.MLD = window.MLD || {});

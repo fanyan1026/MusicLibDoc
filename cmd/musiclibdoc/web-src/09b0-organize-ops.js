@@ -3,7 +3,8 @@ const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr, trOrganizeNote, trResponseWarning } = MLD.i18n;
-const { orgDropItem, orgAlbumKey, orgCanPlace, previewOrganize } = MLD.organize;
+const { orgDropItem, previewOrganize } = MLD.organize;
+// 分组 key / 可入库判定在 09b4 里，加载晚于本段，运行时再取。
 
 /* 自动整理的单条 / 整张执行：提交前确认，结果逐行回写。 */
 /* 手动入库：单条确认。目标路径以输入框里的为准，服务端会再校验
@@ -50,8 +51,8 @@ async function organizeOne(src, dst, overwrite, row) {
 
 // 整张专辑入库：只处理目标路径可算、不会覆盖同名文件的行；缺标签/冲突跳过。
 async function organizeAlbum(key, label, btn) {
-  const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => orgAlbumKey(it) === key);
-  const ok = all.filter(orgCanPlace);
+  const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => MLD.organize.orgAlbumKey(it) === key);
+  const ok = all.filter(it => MLD.organize.orgCanPlace(it));
   const skip = all.length - ok.length;
   if (!ok.length) {
     toast(tr("这张专辑没有可直接入库的曲目：先补标签或处理同名冲突"), "warn");

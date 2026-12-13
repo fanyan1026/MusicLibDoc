@@ -278,6 +278,10 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.organize?.runOrganize === "function",
     organizeRender: typeof window.MLD?.organize?.renderOrganizePreview === "function"
       && typeof window.MLD?.organize?.orgBadge === "function"
+      && typeof window.MLD?.organize?.orgPreviewMeta === "function"
+      && typeof window.MLD?.organize?.orgAlbumKey === "function"
+      && typeof window.MLD?.organize?.orgAlbumLabel === "function"
+      && typeof window.MLD?.organize?.orgCanPlace === "function"
       && typeof window.MLD?.organize?.orgDropItem === "function",
     organizeTags: typeof window.MLD?.organize?.openOrgTagEditor === "function"
       && typeof window.MLD?.organize?.openOrgAlbumTagEditor === "function",
