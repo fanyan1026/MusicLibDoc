@@ -337,6 +337,7 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     nav: typeof window.MLD?.nav?.bindMenuActions === "function",
     main: typeof window.MLD?.main?.renderMain === "function"
       && typeof window.MLD?.main?.openAlbumPlan === "function"
+      && typeof window.MLD?.main?.albumCardActions === "function"
       && typeof window.MLD?.main?.renderToolActions === "function"
       && typeof window.MLD?.main?.selectCurrentList === "function"
       && typeof window.MLD?.main?.renderMenu === "function"

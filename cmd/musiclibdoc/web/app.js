@@ -1780,10 +1780,8 @@ MLD.main.renderMenu = renderMenu;
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
-const { $$ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr } = MLD.i18n;
-/* 专辑动作与问题选择：专辑状态、卡片动作、问题码、打开处理计划 */
+/* 专辑动作与问题选择：专辑状态、勾选集合、批量修复问题码。
+ * 卡片按钮与多张专辑处理计划（视图层）在 04c-album-plan，加载晚于本段。 */
 function selectedTrackIds() {
   return Array.from(S.selTracks);
 }
@@ -1803,20 +1801,6 @@ function albumUiState(al) {
   const loaded = !!(al && Array.isArray(al.tracks));
   const fixable = loaded ? al.tracks.filter(t => MLD.actions.localActionsFor(t).length).length : -1;
   return { matched, missing, issues, tracks, diff, fixable };
-}
-
-function albumCardActions(al) {
-  const view = `<button data-act="view" data-album="${al.id}" title="${tr("打开专辑详情")}">${tr("查看专辑")}</button>`;
-  if (!MLD.actions.albumIsMatched(al)) {
-    return view
-      + `<button data-act="match" data-album="${al.id}" class="primary" title="${tr("只建立平台专辑映射，不下载歌词")}">${tr("匹配专辑")}</button>`
-      + `<button data-act="dl" data-album="${al.id}" title="${tr("先选平台专辑（元数据），再进入歌词预览；确认后才写盘")}">${tr("下载歌词")}</button>`
-      + `<button data-act="tag" data-album="${al.id}" title="${tr("写专辑/演唱者标签并嵌入封面；不改歌词")}">${tr("刮削标签")}</button>`;
-  }
-  return view
-    + `<button data-act="dl" data-album="${al.id}" class="primary" title="${tr("按整张专辑生成补缺与差异预览，确认后才写盘")}">${tr("下载歌词")}</button>`
-    + `<button data-act="verify" data-album="${al.id}" title="${tr("只读核对，不改歌词")}">${tr("核对")}</button>`
-    + `<button data-act="tag" data-album="${al.id}" title="${tr("写专辑/演唱者标签并嵌入封面；不改歌词")}">${tr("刮削标签")}</button>`;
 }
 
 function selectedIssueCodes(kind) {
@@ -1852,6 +1836,31 @@ function selectedDownloadTrackIds() {
   return Array.from(out);
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
+MLD.main = MLD.main || {};
+Object.assign(MLD.main, { selectedTrackIds, albumUiState, selectedIssueCodes, selectedDownloadTrackIds });
+})(window.MLD = window.MLD || {});
+/* 专辑卡片按钮与「逐张处理」计划弹窗：只负责按钮文案与弹窗渲染，状态口径统一取
+ * MLD.main.albumUiState（04c 定义）。 */
+(function (MLD) {
+const { $$ } = MLD.dom;
+const { esc, toast } = MLD.core;
+const { tr } = MLD.i18n;
+
+function albumCardActions(al) {
+  const view = `<button data-act="view" data-album="${al.id}" title="${tr("打开专辑详情")}">${tr("查看专辑")}</button>`;
+  if (!MLD.actions.albumIsMatched(al)) {
+    return view
+      + `<button data-act="match" data-album="${al.id}" class="primary" title="${tr("只建立平台专辑映射，不下载歌词")}">${tr("匹配专辑")}</button>`
+      + `<button data-act="dl" data-album="${al.id}" title="${tr("先选平台专辑（元数据），再进入歌词预览；确认后才写盘")}">${tr("下载歌词")}</button>`
+      + `<button data-act="tag" data-album="${al.id}" title="${tr("写专辑/演唱者标签并嵌入封面；不改歌词")}">${tr("刮削标签")}</button>`;
+  }
+  return view
+    + `<button data-act="dl" data-album="${al.id}" class="primary" title="${tr("按整张专辑生成补缺与差异预览，确认后才写盘")}">${tr("下载歌词")}</button>`
+    + `<button data-act="verify" data-album="${al.id}" title="${tr("只读核对，不改歌词")}">${tr("核对")}</button>`
+    + `<button data-act="tag" data-album="${al.id}" title="${tr("写专辑/演唱者标签并嵌入封面；不改歌词")}">${tr("刮削标签")}</button>`;
+}
+
 /* 多张专辑不复制详情页那排按钮：只生成一张逐张处理的计划 */
 function openAlbumPlan(ids, overwrite, mode) {
   const wantDownload = mode === "download";
@@ -1867,7 +1876,7 @@ function openAlbumPlan(ids, overwrite, mode) {
     return MLD.actions.previewAlbumDownload(al.id, { forceAll: !!overwrite });
   }
   const rows = list.map(al => {
-    const ui = albumUiState(al);
+    const ui = MLD.main.albumUiState(al);
     let act = "verify", label = tr("核对歌词"), hint = tr("歌词完整，只读核对");
     if (!ui.matched) {
       act = wantDownload ? "download" : "match";
@@ -1912,9 +1921,9 @@ function openAlbumPlan(ids, overwrite, mode) {
   }));
 }
 
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
+/* 专辑卡片动作与多选计划弹窗（视图层）。 */
 MLD.main = MLD.main || {};
-Object.assign(MLD.main, { selectedTrackIds, albumUiState, albumCardActions, selectedIssueCodes, selectedDownloadTrackIds, openAlbumPlan });
+Object.assign(MLD.main, { albumCardActions, openAlbumPlan });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
