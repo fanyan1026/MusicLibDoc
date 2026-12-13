@@ -165,6 +165,14 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     dom: typeof window.MLD?.dom?.$ === "function",
     net: typeof window.MLD?.net?.api === "function",
     detail: typeof window.MLD?.detail?.renderDetail === "function",
+    detailGrid: typeof window.MLD?.detail?.viewAlbums === "function"
+      && typeof window.MLD?.detail?.renderGrid === "function"
+      && typeof window.MLD?.detail?.bindGridSearch === "function",
+    detailCard: typeof window.MLD?.detail?.trackActionPlan === "function"
+      && typeof window.MLD?.detail?.albumTrackCardHtml === "function",
+    detailPage: typeof window.MLD?.detail?.albumDetailPlan === "function"
+      && typeof window.MLD?.detail?.openAlbum === "function"
+      && typeof window.MLD?.detail?.isNarrow === "function",
     settings: typeof window.MLD?.settings?.openDrawer === "function",
     confirm: typeof window.MLD?.ui?.confirmDo === "function",
     modal: typeof window.MLD?.ui?.showModal === "function"
@@ -260,6 +268,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.services).toBe(true);
   expect(loaded.helpers).toBe(true);
   expect(loaded.paging).toBe(true);
+  expect(loaded.detailGrid).toBe(true);
+  expect(loaded.detailCard).toBe(true);
+  expect(loaded.detailPage).toBe(true);
   expect(loaded.time).toBe(true);
   expect(loaded.treePath).toBe(true);
   expect(loaded.settingsRefresh).toBe(true);
