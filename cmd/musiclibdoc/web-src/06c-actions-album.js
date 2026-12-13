@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr } = MLD.i18n;
 /* 专辑批量动作：匹配、核对、快速修复、批量修复 */
 async function resolveAlbums(ids, force) {
   if (!ids.length) return toast(tr("请先选择专辑"), "err");

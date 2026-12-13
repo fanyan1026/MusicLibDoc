@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr, trApiItem, apiErrTexts } = MLD.i18n;
 /* 接口状态 / 体检 */
 const SRC_STATE = {
   ok: { text: tr("正常"), cls: "ok" },

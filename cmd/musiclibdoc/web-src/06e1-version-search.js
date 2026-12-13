@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr } = MLD.i18n;
 /* 专辑版本手动查询条：表单渲染与回车/按钮绑定 */
 function versionSearchHtml(v) {
   const q = v || {};

@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr } = MLD.i18n;
 /* 专辑问题标签、名称附注与匹配状态徽标 */
 function albumIssueTags(al) {
   const st = al.stats || {};

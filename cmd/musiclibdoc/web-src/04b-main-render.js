@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr } = MLD.i18n;
 /* 主视图与类目菜单：renderMain、类目统计、菜单按钮 */
 function renderMain() {
   // 待整理工作台是独立页面：后台刷新（扫描/整理任务回调）不能把它顶回乐库视图。

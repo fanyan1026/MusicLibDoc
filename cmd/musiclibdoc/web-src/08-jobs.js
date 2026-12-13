@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr, trServer, trFixDetails, trJobResult, trApiItem, trJobTitle, trJobMessage, trAction, trJobLog } = MLD.i18n;
 
 function fmtTimeCS(sec) {
   const cs = Math.max(0, Math.round((Number(sec) || 0) * 100));

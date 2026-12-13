@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr, apiErrTexts } = MLD.i18n;
 
 function albumOfTrack(t) {
   if (!t) return null;

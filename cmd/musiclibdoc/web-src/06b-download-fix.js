@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr } = MLD.i18n;
 
 function albumById(id) {
   return (S.lib.albums || []).find(a => a.id === id) || null;

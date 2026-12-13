@@ -48,10 +48,12 @@
 - **业务模块已收进 IIFE**：`02/03/04/04d2/05/06/06e1/07/08/09/09a~09d` 的内部函数和私有变量不再挂到 `window`，外部只通过
   `MLD.library` / `MLD.tree` / `MLD.main` / `MLD.detail` / `MLD.actions` / `MLD.ui` / `MLD.jobs` /
   `MLD.settings` / `MLD.tools` / `MLD.services` / `MLD.organize` / `MLD.intake` / `MLD.regions` 调用。
+- **文案层也收进 IIFE**：`00-i18n` 只暴露 `MLD.i18n`；各业务模块在 IIFE 顶部按需
+  `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **仅保留三个基础层在全局作用域**：`00-state` 的 `S`、`00-i18n` 的文案表、`01-core` 的
-  `$` / `api` 等核心 helper；它们是后续 ES module 化的最后边界。
+- **仅保留两个基础层在全局作用域**：`00-state` 的 `S`、`01-core` 的 `$` / `api` 等核心 helper；
+  它们是后续 ES module 化的最后边界。
 
 - **渐进迁移**：旧调用点仍可使用全局 `S` / `$` / `api`，新模块只依赖 `MLD`；
   等旧调用点清零后再考虑 ES module + bundler。
@@ -63,7 +65,7 @@
 2. 跑 `python tools/build_web.py`（或 `make web`）拼回 `web/app.js`；
 3. `python tools/build_web.py --check` 可随时校验两者是否一致；
 4. `python tools/check_web_globals.py` 会拦住没有 IIFE 包裹的新业务分段，免包裹文件只允许
-   `00-i18n.js` / `00-state.js` / `01-core.js`；
+   `00-state.js` / `01-core.js`；
 5. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
 
 ## 切点规则

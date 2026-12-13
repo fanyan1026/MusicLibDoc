@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr } = MLD.i18n;
 /* 工具动作栏与当前列表全选 */
 function renderToolActions() {
   const box = $("#toolActions");

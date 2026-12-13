@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr, trServer, trIssueLabel, trLyricReview } = MLD.i18n;
 
 /* 当前筛选（含视图内搜索）命中的专辑 —— 「全选」和渲染网格共用同一份口径 */
 function viewAlbums() {

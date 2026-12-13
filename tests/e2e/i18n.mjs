@@ -42,51 +42,51 @@ test("设置内切英文后保持生效，390px 下关键控件不溢出", async
 test("新后端错误按详情码翻译，旧任务仍兼容中文正则", async ({ page }) => {
   await openHome(page);
   const text = await page.evaluate(() => {
-    window.setLang("en");
+    window.MLD.i18n.setLang("en");
     return {
-      api: window.trApi({
+      api: window.MLD.i18n.trApi({
         code: "mark_save_failed",
         error: "标记保存失败：磁盘已满",
         params: { detail: "磁盘已满", detail_code: "internal_error" },
       }),
-      message: window.trJobMessage({
+      message: window.MLD.i18n.trJobMessage({
         message_code: "scan_roots_unreadable",
         message: "音乐目录不可读取",
         message_params: { roots: "/music, /music2", detail: "应用账号对该目录无读取权限：/music", detail_code: "internal_error" },
       }),
-      log: window.trJobLog({
+      log: window.MLD.i18n.trJobLog({
         l: "error",
         log_code: "lyrics_save_failed",
         m: "下载结果：1 首曲库保存失败：磁盘已满",
         log_params: { n: 1, detail: "磁盘已满", detail_code: "internal_error" },
       }),
-      result: window.trJobResult({
+      result: window.MLD.i18n.trJobResult({
         reason: "磁盘已满",
         reason_params: { detail: "磁盘已满", detail_code: "internal_error" },
       }),
-      explicit: window.trApi({
+      explicit: window.MLD.i18n.trApi({
         code: "lyrics_write_failed",
         error: "permission denied",
         params: { detail: "permission denied", detail_code: "lrc_write_io" },
       }),
-      info: window.trJobLog({
+      info: window.MLD.i18n.trJobLog({
         l: "info",
         log_code: "verify_item",
         m: "Song：纯音乐",
         log_params: { name: "Song", detail: "纯音乐" },
       }),
-      legacy: window.trJobResult({ reason: "音频重命名 → Song.flac（歌词同步改名）" }),
-      pathError: window.trApi({
+      legacy: window.MLD.i18n.trJobResult({ reason: "音频重命名 → Song.flac（歌词同步改名）" }),
+      pathError: window.MLD.i18n.trApi({
         code: "audio_read_denied",
         error: "应用账号无权读取该音频文件：应用账号对该目录无读取权限：/music/a",
         params: { path: "/music/a/b.flac" },
       }),
-      englishDetail: window.trApi({
+      englishDetail: window.MLD.i18n.trApi({
         code: "port_write_failed",
         error: "端口写入失败：permission denied",
         params: { detail: "permission denied", detail_code: "internal_error" },
       }),
-      warn: window.trJobLog({
+      warn: window.MLD.i18n.trJobLog({
         l: "warn",
         log_code: "organize_warning",
         m: "warn",
@@ -95,12 +95,12 @@ test("新后端错误按详情码翻译，旧任务仍兼容中文正则", async
           detail_code: "internal_error",
         },
       }),
-      collect: window.trJobMessage({
+      collect: window.MLD.i18n.trJobMessage({
         message_code: "organize_collect_failed",
         message: "读取待整理目录失败",
         message_params: { dir: "/vol2/inbox", detail: "permission denied", detail_code: "internal_error" },
       }),
-      preview: window.trApi({
+      preview: window.MLD.i18n.trApi({
         code: "organize_preview_failed",
         error: "整理预览失败：permission denied",
         params: { dir: "/vol2/inbox", detail: "permission denied", detail_code: "internal_error" },
@@ -130,11 +130,11 @@ test("新后端错误按详情码翻译，旧任务仍兼容中文正则", async
 test("trId 按稳定 id 取英文，中文回退调用点默认值", async ({ page }) => {
   await openHome(page);
   const text = await page.evaluate(() => {
-    window.setLang("en");
-    const en = window.trId("ui.batch.skip.reason", "原因");
-    const enVars = window.trId("ui.batch.skip.hint", "默认值不应出现");
-    window.setLang("zh-CN");
-    const zh = window.trId("ui.batch.skip.reason", "原因");
+    window.MLD.i18n.setLang("en");
+    const en = window.MLD.i18n.trId("ui.batch.skip.reason", "原因");
+    const enVars = window.MLD.i18n.trId("ui.batch.skip.hint", "默认值不应出现");
+    window.MLD.i18n.setLang("zh-CN");
+    const zh = window.MLD.i18n.trId("ui.batch.skip.reason", "原因");
     return { en, enVars, zh };
   });
   expect(text.en).toBe("Reason");
@@ -146,7 +146,7 @@ test("trId 按稳定 id 取英文，中文回退调用点默认值", async ({ pa
 test("跳过弹窗超过 100 条时提示剩余数量", async ({ page }) => {
   await openHome(page);
   await page.evaluate(() => {
-    window.setLang("en");
+    window.MLD.i18n.setLang("en");
     window.MLD.main.showFlagSkipped("Mark", Array.from({ length: 101 }, (_, i) => ({
       name: `t${i}.flac`,
       reason_code: "flag_lyrics_missing",

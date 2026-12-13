@@ -1,6 +1,7 @@
 /* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
 (function (MLD) {
+const { currentLang, setLang } = MLD.i18n;
   const { $, $$ } = MLD.dom;
 
 function bindMainEvents() {

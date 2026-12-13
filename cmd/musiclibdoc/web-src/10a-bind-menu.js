@@ -1,6 +1,7 @@
 /* 顶部“更多工具”菜单动作：从 10-init.js 拆出的导航模块。
  * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。 */
 (function (MLD) {
+const { tr } = MLD.i18n;
   const { $ } = MLD.dom;
 
 /* ---------------- 菜单动作 ---------------- */

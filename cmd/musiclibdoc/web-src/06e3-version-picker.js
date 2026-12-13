@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr, trApi } = MLD.i18n;
 /* 专辑版本候选列表与选版流程：查询任务、渲染、选版提交 */
 async function openVersions(albumId, opts) {
   const al = (S.lib.albums || []).find(a => a.id === albumId) || {};

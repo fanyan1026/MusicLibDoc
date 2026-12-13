@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr } = MLD.i18n;
 
 /* ---------------- 数据加载 ---------------- */
 async function loadConfig() {

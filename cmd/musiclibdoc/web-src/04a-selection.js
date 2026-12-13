@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr, trId, trServer, trApiItem } = MLD.i18n;
 /* 选中状态与批量标记：选择信息、局部回写、批量标记、专辑标记 */
 function updateSelInfo() {
   const n = S.selAlbums.size, m = S.selTracks.size;

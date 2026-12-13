@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 前端文案层：中文是源文案，英文按需在 I18N_TEXT.en 里补。
  * 迁移时优先把共享/动态文案写成 tr("中文 {变量}", {变量: ...})，
  * 页面专属长文案可以留在原处，按页面批次逐步迁。
@@ -2775,3 +2776,8 @@ function setLang(lang) {
   applyI18nDOM(document);
   document.dispatchEvent(new CustomEvent("ld:lang", { detail: { lang: next } }));
 }
+MLD.i18n = MLD.i18n || {};
+Object.assign(MLD.i18n, {
+  normalizeLang, currentLang, formatText, tr, trId, trServer, trFixDetails, trApiParams, trJobResult, trIssueLabel, trLyricReview, trOrganizeNote, trResponseWarning, trApi, trApiItem, apiErrTexts, trScope, trJobTitle, trAutoScrapeSummary, trJobMessage, trAction, trAuditAction, trJobLog, applyI18nDOM, setLang
+});
+})(window.MLD = window.MLD || {});

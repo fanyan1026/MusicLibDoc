@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr, trServer, trApiItem } = MLD.i18n;
 /* 动作基础层：曲目查找、内嵌歌词、标记、可修动作、dry-run、任务提交 */
 function trackById(id) {
   for (const a of (S.lib.albums || [])) {

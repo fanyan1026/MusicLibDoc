@@ -1,6 +1,7 @@
 /* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
 (function (MLD) {
+const { tr } = MLD.i18n;
   const { $, $$ } = MLD.dom;
 
 function bindSettingsEvents() {

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
-ALLOWED_GLOBAL = {"00-i18n.js", "00-state.js", "01-core.js"}
+ALLOWED_GLOBAL = {"00-state.js", "01-core.js"}
 
 
 def code_start(text):

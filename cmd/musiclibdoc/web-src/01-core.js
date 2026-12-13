@@ -7,7 +7,7 @@ const STAT_PAGE_SIZE = 30;
 
 /* ---------------- 液态玻璃外观：自动 / 跟随系统 / 浅色 / 深色 ---------------- */
 const THEME_KEY = "ld_theme";
-const THEME_CHOICES = { auto: tr("自动"), system: tr("跟随系统"), light: tr("浅色"), dark: tr("深色") };
+const THEME_CHOICES = { auto: MLD.i18n.tr("自动"), system: MLD.i18n.tr("跟随系统"), light: MLD.i18n.tr("浅色"), dark: MLD.i18n.tr("深色") };
 let themeTimer = null;
 
 function markEmbedded() {
@@ -48,20 +48,20 @@ function applyTheme() {
   root.dataset.theme = resolved;
   root.dataset.themePref = pref;
   root.style.colorScheme = resolved;
-  const themeName = tr(THEME_CHOICES[pref]);
+  const themeName = MLD.i18n.tr(THEME_CHOICES[pref]);
   const label = $("#themeLabel");
-  if (label) label.textContent = tr("外观 · {theme}", { theme: themeName }) + (pref === "auto" || pref === "system" ? (resolved === "dark" ? tr("·夜") : tr("·日")) : "");
+  if (label) label.textContent = MLD.i18n.tr("外观 · {theme}", { theme: themeName }) + (pref === "auto" || pref === "system" ? (resolved === "dark" ? MLD.i18n.tr("·夜") : MLD.i18n.tr("·日")) : "");
   const now = $("#themeNow");
-  if (now) now.textContent = resolved === "dark" ? tr("深色玻璃") : tr("浅色玻璃");
+  if (now) now.textContent = resolved === "dark" ? MLD.i18n.tr("深色玻璃") : MLD.i18n.tr("浅色玻璃");
   $$("#themeGrid .theme-card").forEach(b => {
     const on = b.getAttribute("data-theme-choice") === pref;
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
   const btn = $("#btnTheme");
-  if (btn) btn.title = tr("当前外观：{theme}（{mode}）", {
+  if (btn) btn.title = MLD.i18n.tr("当前外观：{theme}（{mode}）", {
     theme: themeName,
-    mode: resolved === "dark" ? tr("深色") : tr("浅色"),
+    mode: resolved === "dark" ? MLD.i18n.tr("深色") : MLD.i18n.tr("浅色"),
   });
   scheduleThemeTimer(pref);
 }
@@ -130,22 +130,22 @@ async function api(path, opts) {
   try {
     res = await fetch(url, Object.assign({ headers }, opts || {}));
   } catch (e) {
-    throw new Error(tr("连不上服务：{url}\n当前页面：{page}\n常见原因：①端口没放行/没映射；②协议不对（页面是 https 而服务是 http，或反过来）；③经过反向代理时没转发子路径；④域名没解析到这台 NAS / 主机。\n原始错误：{error}", {
+    throw new Error(MLD.i18n.tr("连不上服务：{url}\n当前页面：{page}\n常见原因：①端口没放行/没映射；②协议不对（页面是 https 而服务是 http，或反过来）；③经过反向代理时没转发子路径；④域名没解析到这台 NAS / 主机。\n原始错误：{error}", {
       url: url, page: location.href, error: e.message,
     }), { cause: e });
   }
   let data;
-  try { data = await res.json(); } catch (e) { data = { error: tr("响应解析失败（HTTP {status}）", { status: res.status }) }; }
+  try { data = await res.json(); } catch (e) { data = { error: MLD.i18n.tr("响应解析失败（HTTP {status}）", { status: res.status }) }; }
   if (res.status === 401) {
     // 会话过期 / 改了密码：直接回登录页（前缀与 API_BASE 一致，反代下也能命中）
     location.replace((API_BASE || "") + "/login.html");
-    const err401 = new Error(trApi(data) || tr("未登录"));
+    const err401 = new Error(MLD.i18n.trApi(data) || MLD.i18n.tr("未登录"));
     err401.code = data.code || "";
     err401.params = data.params || {};
     throw err401;
   }
   if (!res.ok || data.error) {
-    const err = new Error(trApi(data) || ("HTTP " + res.status));
+    const err = new Error(MLD.i18n.trApi(data) || ("HTTP " + res.status));
     // 调用方需要区分“文件已经移动但账本状态变了”(409) 和其它失败：
     // 前者不能显示成“移动失败”，否则用户会以为没搬而重复操作。
     err.status = res.status;
@@ -170,7 +170,7 @@ function mediaUrl(url) {
 let NOTICE = { msg: "", kind: "ok", time: "" };
 function openNotice(msg, kind, time) {
   NOTICE = { msg: String(msg == null ? "" : msg), kind: kind || "ok", time: time || new Date().toLocaleString() };
-  const title = tr(kind === "err" ? tr("错误详情") : kind === "warn" ? tr("警告详情") : tr("提示详情"));
+  const title = MLD.i18n.tr(kind === "err" ? MLD.i18n.tr("错误详情") : kind === "warn" ? MLD.i18n.tr("警告详情") : MLD.i18n.tr("提示详情"));
   $("#noticeTitle").textContent = title;
   $("#noticeTime").textContent = NOTICE.time;
   $("#noticeText").textContent = NOTICE.msg;
@@ -185,12 +185,12 @@ function toast(msg, kind) {
   if (!box) return;
   const item = document.createElement("div");
   item.className = "toast" + (kind === "err" ? " err" : kind === "warn" ? " warn" : "");
-  const label = tr(kind === "err" ? tr("错误") : kind === "warn" ? tr("警告") : tr("提示"));
+  const label = MLD.i18n.tr(kind === "err" ? MLD.i18n.tr("错误") : kind === "warn" ? MLD.i18n.tr("警告") : MLD.i18n.tr("提示"));
   const when = new Date().toLocaleTimeString();
   const long = String(msg || "").length > 52;
   item.innerHTML = `<div class="toast-head"><span>${label}</span><span class="t">${when}</span></div>` +
     `<div class="toast-body">${esc(msg)}</div>` +
-    (long ? `<div class="toast-more">${tr("内容较长，点击查看全文 ›")}</div>` : "");
+    (long ? `<div class="toast-more">${MLD.i18n.tr("内容较长，点击查看全文 ›")}</div>` : "");
   const dismiss = () => item.remove();
   item.addEventListener("click", () => { openNotice(msg, kind, when); dismiss(); });
   box.appendChild(item);

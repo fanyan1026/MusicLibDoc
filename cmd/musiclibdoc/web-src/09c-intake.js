@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr, trOrganizeNote } = MLD.i18n;
 /* ---------------- 最近入库 ---------------- */
 async function ignoreIntake(id) {
   if (!window.confirm(tr("把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。"))) return;

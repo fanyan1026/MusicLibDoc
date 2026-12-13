@@ -1,6 +1,7 @@
 /* 设置保存与全自动整理弹窗：从 10-init.js 拆出的第一个页面模块。
  * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。 */
 (function (MLD) {
+const { tr } = MLD.i18n;
   const { $ } = MLD.dom;
 
 async function saveConfig() {

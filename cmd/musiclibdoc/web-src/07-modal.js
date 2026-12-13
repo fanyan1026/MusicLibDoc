@@ -1,4 +1,5 @@
 (function (MLD) {
+const { tr, trServer, trApi, trApiItem, apiErrTexts } = MLD.i18n;
 
 function showModal(title, sub, html, footer) {
   const request = ++MLD.shared.modalRequestSeq;
