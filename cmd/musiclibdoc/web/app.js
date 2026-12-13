@@ -3911,12 +3911,13 @@ async function playTrack(trackId) {
       savingOffset = true;
       applyOffset();
       try {
-        await api("/api/lrc/offset", { method: "POST", body: JSON.stringify({ id: trackId, offset_ms: previewOffset }) });
+        const r = await api("/api/lrc/offset", { method: "POST", body: JSON.stringify({ id: trackId, offset_ms: previewOffset }) });
         savedOffset = previewOffset;
         baseTimes = lines.map(l => l.t);
         savingOffset = false;
         applyOffset();
-        toast(tr("整体偏移已保存（{offset}）", { offset: offsetLabel(savedOffset) }), "ok");
+        // 后端 message 之前没人读：这里按 message_code 本地化，旧后端回退中文查表。
+        toast(trApiItem({ code: r.message_code, params: r.message_params, message: r.message }), "ok");
         refreshData().catch(() => {});
       } catch (e) {
         savingOffset = false;

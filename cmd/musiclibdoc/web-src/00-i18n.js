@@ -550,6 +550,7 @@ const I18N_TEXT = {
     "@api/lyrics_saved_index_failed": "The lyrics file was written, but the library save failed: {detail_text}",
     "@api/lyrics_read_failed": "{detail_text}",
     "@api/lyrics_saved": "Lyrics saved.",
+    "@api/lyrics_offset_saved": "Lyrics offset saved ({offset} s).",
     "@api/flag_instrumental_placeholder_failed": "Marked as instrumental, but the placeholder lyrics file could not be written (the folder may not be writable).",
     "@api/flag_instrumental_dry_replace": "Dry run: the existing lyrics would be replaced with an instrumental placeholder.",
     "@api/flag_instrumental_dry_create": "Dry run: a placeholder lyrics file would be created for this instrumental track.",

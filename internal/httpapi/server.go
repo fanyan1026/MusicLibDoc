@@ -1798,8 +1798,16 @@ func Handler(assets fs.FS) http.Handler {
 			WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 			return
 		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": "整体偏移已保存", "offset_ms": offsetMS,
-			"lines": len(core.ParseText(text).Entries), "path": target})
+		sec := float64(offsetMS) / 1000
+		sign := ""
+		if sec > 0 {
+			sign = "+"
+		}
+		offLabel := fmt.Sprintf("%s%.1f", sign, sec)
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": "整体偏移已保存（" + offLabel + " 秒）",
+			"message_code": "lyrics_offset_saved", "message_params": core.Obj{"offset": offLabel},
+			"offset_ms": offsetMS,
+			"lines":     len(core.ParseText(text).Entries), "path": target})
 	}))
 
 	mux.HandleFunc("/api/lyrics", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
