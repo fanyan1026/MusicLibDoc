@@ -1,6 +1,6 @@
 /*
  * @export cmd: on=onCmd, run=runCmd
- * @export core: API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, mediaUrl, openNotice, toast
+ * @export core: API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, jobPct, mediaUrl, openNotice, toast
  * @export dom: $, $$
  * @export net: API_BASE, api, apiUrl
  * @export ui: closeNotice, openNotice, toast
@@ -131,6 +131,16 @@ export function fmtBytes(n) {
   if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
   if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
   return n + " B";
+}
+
+/* 任务进度百分比：纯计算，任务列表/详情/气泡三处共用。
+ * 完成的任务一律满格——单曲写入这类没有明确 total 的任务，
+ * 只按 progress/total 算会永远停在 0%，看起来像没结束。
+ * 从 08-jobs 下沉到这里：任务族三段的渲染都要它，留在业务段会连成环。
+ */
+export function jobPct(j) {
+  if (j.status === "done") return 100;
+  return j.total ? Math.min(100, Math.round(j.progress / j.total * 100)) : 0;
 }
 
 /* 命令表：跨段「谁需要谁」反转的落点。

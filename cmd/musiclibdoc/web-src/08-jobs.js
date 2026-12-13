@@ -1,12 +1,9 @@
 /*
- * @export jobs: JOB_FINAL, applyWatcherJob, ensureJobPoller, fmtTimeCS, jobPct, liveWatchers, offsetLabel, syncJobClose
+ * @export jobs: JOB_FINAL, applyWatcherJob, ensureJobPoller, fmtTimeCS, liveWatchers, offsetLabel, syncJobClose
  * @import actions: applyLiveResolveItems, renderMainKeepScroll
  * @import dom: $
  * @import i18n: tr
  * @import jobs: finishWatcher, finishWatcherWithError
-
-
-
  * @import net: api
  * @import cmd: run
  */
@@ -29,12 +26,7 @@ function offsetLabel(ms) {
 /* ---------------- 任务面板 ---------------- */
 const JOB_FINAL = ["done", "error", "cancelled"];
 
-function jobPct(j) {
-  // 完成的任务一律显示满格：单曲写入等没有明确 total 的任务，
-  // 若只按 progress/total 计算会永远停在 0%，看起来像没结束。
-  if (j.status === "done") return 100;
-  return j.total ? Math.min(100, Math.round(j.progress / j.total * 100)) : 0;
-}
+// jobPct 已下沉到 01-core（任务列表/详情/气泡三段都要它，留在本段会连成环）。
 
 // 关闭按钮的可见性只看当前显示的任务：正在跑时藏起来（避免把进度条关掉后再也
 // 找不到入口），排队/已结束时显示。以前每次 watchJob 都无条件隐藏、finish 又
@@ -130,7 +122,7 @@ async function applyWatcherJob(w, j) {
 /* 任务轮询：列表、定时器、跟随者分发。扫描槽位在 08-jobs2 里，本段加载在其后。 */
 MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, {
-  fmtTimeCS, offsetLabel, jobPct, JOB_FINAL, syncJobClose,
+  fmtTimeCS, offsetLabel, JOB_FINAL, syncJobClose,
   liveWatchers, ensureJobPoller, applyWatcherJob,
 });
 })(window.MLD = window.MLD || {});

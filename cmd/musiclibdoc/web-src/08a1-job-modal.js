@@ -1,19 +1,17 @@
 /*
  * @export jobs: closeJobDetail, jobStatusText, openJobDetail, renderJobDetail
- * @import core: esc, toast
+ * @import core: esc, jobPct, toast
  * @import dom: $
  * @import i18n: tr, trJobMessage, trJobTitle
- * @import jobs: jobPct
-
  * @import net: api
  * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { esc, toast, jobPct } = MLD.core;
 const { tr, trJobTitle, trJobMessage } = MLD.i18n;
-const { jobPct } = MLD.jobs;
+
 
 /* ---------------- 任务详情 ---------------- */
 

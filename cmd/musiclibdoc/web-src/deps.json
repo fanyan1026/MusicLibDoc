@@ -1134,13 +1134,13 @@
       "01-core.esm.js": [
         "cmd.on",
         "core.esc",
+        "core.jobPct",
         "dom.$"
       ],
       "06a-actions-core.js": [
         "actions.syncJobbarSpace"
       ],
       "08-jobs.js": [
-        "jobs.jobPct",
         "jobs.syncJobClose"
       ],
       "08a-job-result.esm.js": [
@@ -1173,12 +1173,10 @@
       "01-core.esm.js": [
         "cmd.run",
         "core.esc",
+        "core.jobPct",
         "core.toast",
         "dom.$",
         "net.api"
-      ],
-      "08-jobs.js": [
-        "jobs.jobPct"
       ]
     },
     "08a2-job-list.js": {
@@ -1192,12 +1190,10 @@
       "01-core.esm.js": [
         "cmd.on",
         "core.esc",
+        "core.jobPct",
         "core.toast",
         "dom.$",
         "net.api"
-      ],
-      "08-jobs.js": [
-        "jobs.jobPct"
       ]
     },
     "08b-job-watch.js": {

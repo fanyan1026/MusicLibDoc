@@ -1,19 +1,19 @@
 /*
  * @export jobs: renderJob
  * @import actions: syncJobbarSpace
- * @import core: esc
+ * @import core: esc, jobPct
  * @import dom: $
  * @import i18n: tr, trJobLog, trJobMessage, trJobTitle
- * @import jobs: jobPct, jobResultHtml, renderJobDetail, syncJobClose
+ * @import jobs: jobResultHtml, renderJobDetail, syncJobClose
  * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc } = MLD.core;
+const { esc, jobPct } = MLD.core;
 const { tr, trJobTitle, trJobMessage, trJobLog } = MLD.i18n;
 
-const { jobPct, syncJobClose } = MLD.jobs;
+const { syncJobClose } = MLD.jobs;
 // 结果汇总（统计行 + 明细表 + 折叠块）在 08a-job-result，加载晚于本段。
 const jobResultHtml = (...a) => MLD.jobs.jobResultHtml(...a);
 

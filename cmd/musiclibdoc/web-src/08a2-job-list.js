@@ -1,17 +1,16 @@
 /*
  * @export jobs: pollJobs, renderJobList
- * @import core: esc, toast
+ * @import core: esc, jobPct, toast
  * @import dom: $
  * @import i18n: tr, trApiItem, trJobMessage, trJobTitle, trServer
- * @import jobs: jobPct
  * @import net: api
  * @import cmd: on
  */
 (function (MLD) {
 const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { esc, toast, jobPct } = MLD.core;
 const { tr, trServer, trApiItem, trJobTitle, trJobMessage } = MLD.i18n;
-const { jobPct } = MLD.jobs;
+
 
 /* 任务面板列表与一次性轮询。 */
 function renderJobList(running, queued) {

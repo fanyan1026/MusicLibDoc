@@ -385,6 +385,16 @@ function fmtBytes(n) {
   return n + " B";
 }
 
+/* 任务进度百分比：纯计算，任务列表/详情/气泡三处共用。
+ * 完成的任务一律满格——单曲写入这类没有明确 total 的任务，
+ * 只按 progress/total 算会永远停在 0%，看起来像没结束。
+ * 从 08-jobs 下沉到这里：任务族三段的渲染都要它，留在业务段会连成环。
+ */
+function jobPct(j) {
+  if (j.status === "done") return 100;
+  return j.total ? Math.min(100, Math.round(j.progress / j.total * 100)) : 0;
+}
+
 /* 命令表：跨段「谁需要谁」反转的落点。
  * 渲染/刷新这类入口被动作段广泛调用，直接引用会把两个模块绑成环；
  * 改成 provider 在加载时 `onCmd("ns.name", fn)` 登记、consumer 用
@@ -411,7 +421,7 @@ MLD.dom = MLD.dom || {};
 MLD.net = MLD.net || {};
 MLD.ui = MLD.ui || {};
 Object.assign(MLD.cmd, { on: onCmd, run: runCmd });
-Object.assign(MLD.core, { API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, mediaUrl, openNotice, toast });
+Object.assign(MLD.core, { API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, jobPct, mediaUrl, openNotice, toast });
 Object.assign(MLD.dom, { $, $$ });
 Object.assign(MLD.net, { API_BASE, api, apiUrl });
 Object.assign(MLD.ui, { closeNotice, openNotice, toast });
@@ -4844,11 +4854,6 @@ async function reportAudioError(audio, trackId) {
 MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { reportAudioError });
 })(window.MLD = window.MLD || {});
-/*
-
-
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -4868,12 +4873,7 @@ function offsetLabel(ms) {
 /* ---------------- 任务面板 ---------------- */
 const JOB_FINAL = ["done", "error", "cancelled"];
 
-function jobPct(j) {
-  // 完成的任务一律显示满格：单曲写入等没有明确 total 的任务，
-  // 若只按 progress/total 计算会永远停在 0%，看起来像没结束。
-  if (j.status === "done") return 100;
-  return j.total ? Math.min(100, Math.round(j.progress / j.total * 100)) : 0;
-}
+// jobPct 已下沉到 01-core（任务列表/详情/气泡三段都要它，留在本段会连成环）。
 
 // 关闭按钮的可见性只看当前显示的任务：正在跑时藏起来（避免把进度条关掉后再也
 // 找不到入口），排队/已结束时显示。以前每次 watchJob 都无条件隐藏、finish 又
@@ -4969,7 +4969,7 @@ async function applyWatcherJob(w, j) {
 /* 任务轮询：列表、定时器、跟随者分发。扫描槽位在 08-jobs2 里，本段加载在其后。 */
 MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, {
-  fmtTimeCS, offsetLabel, jobPct, JOB_FINAL, syncJobClose,
+  fmtTimeCS, offsetLabel, JOB_FINAL, syncJobClose,
   liveWatchers, ensureJobPoller, applyWatcherJob,
 });
 })(window.MLD = window.MLD || {});
@@ -5033,10 +5033,10 @@ Object.assign(MLD.jobs, { setScanBusy, SCAN_SLOT_KINDS, syncScanBusy, ensureScan
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc } = MLD.core;
+const { esc, jobPct } = MLD.core;
 const { tr, trJobTitle, trJobMessage, trJobLog } = MLD.i18n;
 
-const { jobPct, syncJobClose } = MLD.jobs;
+const { syncJobClose } = MLD.jobs;
 // 结果汇总（统计行 + 明细表 + 折叠块）在 08a-job-result，加载晚于本段。
 const jobResultHtml = (...a) => MLD.jobs.jobResultHtml(...a);
 
@@ -5162,15 +5162,12 @@ function jobResultHtml(j, finished) {
 MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, { jobResultHtml });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { esc, toast, jobPct } = MLD.core;
 const { tr, trJobTitle, trJobMessage } = MLD.i18n;
-const { jobPct } = MLD.jobs;
+
 
 /* ---------------- 任务详情 ---------------- */
 
@@ -5268,9 +5265,9 @@ Object.assign(MLD.jobs, {
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { esc, toast, jobPct } = MLD.core;
 const { tr, trServer, trApiItem, trJobTitle, trJobMessage } = MLD.i18n;
-const { jobPct } = MLD.jobs;
+
 
 /* 任务面板列表与一次性轮询。 */
 function renderJobList(running, queued) {
