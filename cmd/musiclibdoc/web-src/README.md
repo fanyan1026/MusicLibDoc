@@ -72,8 +72,8 @@
 1. 只编辑 `web-src/NN-*.js`，不要再动 `web/app.js`；
 2. 跑 `python tools/build_web.py`（或 `make web`）拼回 `web/app.js`；
 3. `python tools/build_web.py --check` 可随时校验两者是否一致；
-4. `python tools/check_web_globals.py` 会拦住没有 IIFE 包裹的新业务分段；当前没有任何免包裹
-   文件；
+4. `python tools/check_web_globals.py` 会拦住没有 IIFE 包裹的新业务分段，也会拒绝除
+   `window.MLD` 外的任何 `window.xxx = ...` 全局写入；当前没有任何免包裹文件；
 5. `npm run lint` 检查源码与产物，未使用的局部变量会直接报错；
 6. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
 

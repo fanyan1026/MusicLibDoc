@@ -32,11 +32,25 @@ def code_start(text):
 
 
 bad = []
+bad_writes = []
 for p in sorted(SRC.glob("*.js")):
+    text = p.read_text(encoding="utf-8")
+    for m in re.finditer(r"window\.([A-Za-z_$][\w$]*)\s*=|window\[['\"]([^'\"]+)['\"]\]\s*=", text):
+        name = m.group(1) or m.group(2)
+        if name != "MLD":
+            line = text.count("\n", 0, m.start()) + 1
+            bad_writes.append(f"{p.name}:{line}: window.{name}")
     if p.name in ALLOWED_GLOBAL:
         continue
-    if not code_start(p.read_text(encoding="utf-8")).startswith("(function (MLD)"):
+    if not code_start(text).startswith("(function (MLD)"):
         bad.append(p.name)
+
+if bad_writes:
+    print("以下文件仍在向 window 写非 MLD 全局：")
+    for item in bad_writes:
+        print(" -", item)
+    print("除 window.MLD = window.MLD || {} 外，不允许任何全局写入。")
+    sys.exit(1)
 
 if bad:
     print("以下业务分段没有 IIFE 包裹：")
@@ -46,4 +60,4 @@ if bad:
     print("并把跨模块调用改到 MLD 命名空间；不允许任何分段留在全局作用域。")
     sys.exit(1)
 
-print("前端全局作用域门禁通过：所有分段均 IIFE 包裹")
+print("前端全局作用域门禁通过：所有分段均 IIFE 包裹，且没有非 MLD 全局写入")
