@@ -39,6 +39,8 @@ SAFE_PREFIX = re.compile(
     r")"
     # 初始化钩子登记
     r"|MLD\.init\.register\("
+    # 命令登记：把入口函数挂进命令表，由 consumer 触发；和 hooks 一样只是登记
+    r"|MLD\.cmd\.on\("
     r")"
 )
 SKIP = ("}", ")", ";", "*/", "})", "})(window")

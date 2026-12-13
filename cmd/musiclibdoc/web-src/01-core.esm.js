@@ -1,4 +1,5 @@
 /*
+ * @export cmd: on=onCmd, run=runCmd
  * @export core: API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, mediaUrl, openNotice, toast
  * @export dom: $, $$
  * @export net: API_BASE, api, apiUrl
@@ -132,7 +133,24 @@ export function fmtBytes(n) {
   return n + " B";
 }
 
+/* 命令表：跨段「谁需要谁」反转的落点。
+ * 渲染/刷新这类入口被动作段广泛调用，直接引用会把两个模块绑成环；
+ * 改成 provider 在加载时 `onCmd("ns.name", fn)` 登记、consumer 用
+ * `runCmd("ns.name", ...args)` 触发，依赖方向就只剩 provider 一侧的单向登记。
+ * 未登记的键返回 undefined（含 Promise 语义：已登记时原样返回 handler 的返回值）。
+ */
+const commands = Object.create(null);
+function onCmd(name, fn) {
+  if (typeof name === "string" && typeof fn === "function") commands[name] = fn;
+}
+function runCmd(name, ...args) {
+  const fn = commands[name];
+  return typeof fn === "function" ? fn(...args) : undefined;
+}
+
 /* 模块入口：DOM 查询、网络请求、提示条。
  * 各业务模块用 `const { $, $$ } = MLD.dom;` 与
  * `const { esc, api, toast } = MLD.core;` 取本地别名，不再依赖全局函数。
  */
+
+export { onCmd as on, runCmd as run };

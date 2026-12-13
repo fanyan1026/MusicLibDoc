@@ -3,7 +3,8 @@
  * 从 10b1 按连续区间拆出，绑定顺序与拆分前一致。
  * @export events: bindToolEvents
  * @import dom: $, $$
- * @import intake: loadIntakeQueue, renderIntakeDetail, renderIntakeList, setIntakeScope
+ * @import cmd: run
+ * @import intake: renderIntakeDetail, renderIntakeList, setIntakeScope
  * @import organize: renderOrganizePreview, runOrganize
  * @import regions: applyOrgPreset, detectOrgStyle, forgetRegion, runRegionCheck, setRegionCategory
  * @import services: renderCueList, scanCue, splitCue, tagCue
@@ -69,7 +70,7 @@ export function bindToolEvents() {
     });
   }
   const btnIntakeReload = $("#btnIntakeReload");
-  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => MLD.intake.loadIntakeQueue());
+  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => MLD.cmd.run("intake.loadQueue"));
   // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
   const btnToolCfg = $("#btnToolCfg");
   if (btnToolCfg) btnToolCfg.addEventListener("click", () => MLD.settings.openDrawer("library"));

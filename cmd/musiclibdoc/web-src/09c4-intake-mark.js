@@ -2,14 +2,15 @@
  * @export intake: intakeAlbumAll, markIntake, markIntakeAlbum, revertIntakeAlbum
  * @import core: api, toast
  * @import i18n: tr
- * @import intake: intakeAlbumItems, intakeAlbumKey, intakeAlbumName, loadIntakeQueue
+ * @import cmd: run
+ * @import intake: intakeAlbumItems, intakeAlbumKey, intakeAlbumName
  * @import settings: refreshData
  */
 (function (MLD) {
 const S = MLD.state;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
-const { loadIntakeQueue, intakeAlbumKey, intakeAlbumName, intakeAlbumItems } = MLD.intake;
+const { intakeAlbumKey, intakeAlbumName, intakeAlbumItems } = MLD.intake;
 
 async function markIntake(it, unconfirm) {
   const ask = unconfirm
@@ -22,7 +23,7 @@ async function markIntake(it, unconfirm) {
       body: JSON.stringify({ id: it.id, review: unconfirm ? "" : "ok" }),
     });
     toast(unconfirm ? tr("已取消确认，记录回到待确认列表") : tr("已标记，记录在「已确认」里，可随时撤销"));
-    loadIntakeQueue();
+    MLD.cmd.run("intake.loadQueue");
   } catch (e) {
     alert(e.message || (unconfirm ? tr("取消确认失败") : tr("标记失败")));
   }
@@ -80,7 +81,7 @@ async function markIntakeAlbum(it, unconfirm) {
   toast(tr("整张{action}完成：成功 {done} 首{failPart}", {
     action: unconfirm ? tr("取消确认") : tr("标记"), done, failPart,
   }), fail ? "warn" : "ok");
-  await loadIntakeQueue();
+  await MLD.cmd.run("intake.loadQueue");
 }
 
 // 整张撤销：逐条搬回原位置；已刮削/文件已不在的记录会失败并说明，不影响其他首。
@@ -108,7 +109,7 @@ async function revertIntakeAlbum(it) {
   const failPart = fail ? tr("，失败 {n} 首（{error}）", { n: fail, error: first }) : "";
   toast(tr("整张撤销完成：成功 {done} 首{failPart}", { done, failPart }), fail ? "warn" : "ok");
   await MLD.settings.refreshData();
-  loadIntakeQueue();
+  MLD.cmd.run("intake.loadQueue");
 }
 
 /* 最近入库确认：单条确认、整张确认与整张撤销。 */

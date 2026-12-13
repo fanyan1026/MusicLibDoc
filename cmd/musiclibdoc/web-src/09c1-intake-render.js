@@ -4,14 +4,15 @@
  * @import core: esc
  * @import dom: $, $$
  * @import i18n: tr
- * @import intake: intakeAlbumKey, intakeAlbumName, intakeSideTag, intakeTitleOf, loadIntakeQueue
+ * @import cmd: run
+ * @import intake: intakeAlbumKey, intakeAlbumName, intakeSideTag, intakeTitleOf
  */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
-const { loadIntakeQueue, intakeAlbumKey, intakeAlbumName, intakeTitleOf, intakeSideTag } = MLD.intake;
+const { intakeAlbumKey, intakeAlbumName, intakeTitleOf, intakeSideTag } = MLD.intake;
 
 function renderIntakeScopeTabs() {
   const scope = S.intakeScope === "confirmed" ? "confirmed" : "pending";
@@ -60,7 +61,7 @@ function renderIntakeList() {
   if (more) more.addEventListener("click", () => {
     more.disabled = true;
     more.textContent = tr("加载中…");
-    loadIntakeQueue(true);
+    MLD.cmd.run("intake.loadQueue", true);
   });
 }
 

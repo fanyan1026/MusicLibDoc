@@ -1,9 +1,10 @@
 /*
  * @export settings: checkLibraryAutoRefresh, refreshData, startLibraryAutoRefresh
+ * @import cmd: run
  * @import core: api, toast
  * @import detail: renderDetail
  * @import i18n: tr
- * @import intake: intakeDraftDirty, loadIntakeQueue
+ * @import intake: intakeDraftDirty
  * @import library: loadLibrary, loadStatus
  * @import main: renderMain
  * @import organize: orgMarkPreviewStale
@@ -22,7 +23,7 @@ function refreshData() {
       if (S.view === "detail") MLD.detail.renderDetail();
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。
-      if (typeof MLD.intake?.loadIntakeQueue === "function" && !MLD.intake.intakeDraftDirty()) MLD.intake.loadIntakeQueue();
+      if (!MLD.intake.intakeDraftDirty()) MLD.cmd.run("intake.loadQueue");
     })
     .finally(() => { MLD.shared.refreshPromise = null; });
   return MLD.shared.refreshPromise;

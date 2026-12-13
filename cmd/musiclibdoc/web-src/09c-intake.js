@@ -1,5 +1,6 @@
 /*
  * @export intake: ignoreIntake, loadIntakeQueue, revertIntake
+ * @import cmd: on
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr
@@ -108,4 +109,7 @@ MLD.intake = MLD.intake || {};
 Object.assign(MLD.intake, {
   ignoreIntake, revertIntake, loadIntakeQueue,
 });
+// 被 8 个段调用（设置页刷新、整理完成、CUE、复核标记、事件按钮），
+// 直接引用会把它们全绑进 09c 的环；登记成命令，调用方只依赖 MLD.cmd。
+MLD.cmd.on("intake.loadQueue", loadIntakeQueue);
 })(window.MLD = window.MLD || {});

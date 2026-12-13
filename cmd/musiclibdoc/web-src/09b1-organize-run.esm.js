@@ -3,7 +3,7 @@
  * @import core: api, esc
  * @import dom: $
  * @import i18n: tr
- * @import intake: loadIntakeQueue
+ * @import cmd: run
  * @import jobs: watchJob
  * @import organize: jobFailText, orgClearPreviewStale, orgFormSnapshot, previewOrganize
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -53,7 +53,7 @@ export async function runOrganize() {
         // 清掉缓存并重算一次，目录分组/数量才和磁盘一致。
         S.orgPreviewData = null;
         orgClearPreviewStale();
-        MLD.intake.loadIntakeQueue();
+        MLD.cmd.run("intake.loadQueue");
         if (S.toolPage === "organize") previewOrganize();
       });
     }

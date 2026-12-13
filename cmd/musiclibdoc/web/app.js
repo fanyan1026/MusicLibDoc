@@ -385,15 +385,32 @@ function fmtBytes(n) {
   return n + " B";
 }
 
+/* 命令表：跨段「谁需要谁」反转的落点。
+ * 渲染/刷新这类入口被动作段广泛调用，直接引用会把两个模块绑成环；
+ * 改成 provider 在加载时 `onCmd("ns.name", fn)` 登记、consumer 用
+ * `runCmd("ns.name", ...args)` 触发，依赖方向就只剩 provider 一侧的单向登记。
+ * 未登记的键返回 undefined（含 Promise 语义：已登记时原样返回 handler 的返回值）。
+ */
+const commands = Object.create(null);
+function onCmd(name, fn) {
+  if (typeof name === "string" && typeof fn === "function") commands[name] = fn;
+}
+function runCmd(name, ...args) {
+  const fn = commands[name];
+  return typeof fn === "function" ? fn(...args) : undefined;
+}
+
 /* 模块入口：DOM 查询、网络请求、提示条。
  * 各业务模块用 `const { $, $$ } = MLD.dom;` 与
  * `const { esc, api, toast } = MLD.core;` 取本地别名，不再依赖全局函数。
  */
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.cmd = MLD.cmd || {};
 MLD.core = MLD.core || {};
 MLD.dom = MLD.dom || {};
 MLD.net = MLD.net || {};
 MLD.ui = MLD.ui || {};
+Object.assign(MLD.cmd, { on: onCmd, run: runCmd });
 Object.assign(MLD.core, { API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, mediaUrl, openNotice, toast });
 Object.assign(MLD.dom, { $, $$ });
 Object.assign(MLD.net, { API_BASE, api, apiUrl });
@@ -5403,7 +5420,7 @@ function refreshData() {
       if (S.view === "detail") MLD.detail.renderDetail();
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。
-      if (typeof MLD.intake?.loadIntakeQueue === "function" && !MLD.intake.intakeDraftDirty()) MLD.intake.loadIntakeQueue();
+      if (!MLD.intake.intakeDraftDirty()) MLD.cmd.run("intake.loadQueue");
     })
     .finally(() => { MLD.shared.refreshPromise = null; });
   return MLD.shared.refreshPromise;
@@ -6546,7 +6563,7 @@ async function organizeOne(src, dst, overwrite, row) {
         toast(tr("已入库，但{warning}", { warning: trResponseWarning(d, "ledger") }), "warn");
       }
       // 手动入库会进待确认队列，侧栏数字要立刻更新。
-      if (typeof MLD.intake?.loadIntakeQueue === "function") MLD.intake.loadIntakeQueue();
+      MLD.cmd.run("intake.loadQueue");
       return;
     }
     const why = (d && (trOrganizeNote(d) || d.status)) || tr("未入库");
@@ -6611,7 +6628,7 @@ async function organizeAlbum(key, label, btn) {
     if (btn) btn.textContent = tr("入库中 {done}/{total}", { done: done + fail, total: ok.length });
   }
   if (btn) btn.textContent = tr("整张入库");
-  if (typeof MLD.intake?.loadIntakeQueue === "function") MLD.intake.loadIntakeQueue();
+  MLD.cmd.run("intake.loadQueue");
   const failPart = fail ? tr("，失败 {n} 首（{error}）", { n: fail, error: firstErr }) : "";
   const warnPart = warn ? tr("，{n} 首已入库但有警告：{warning}", { n: warn, warning: firstWarn }) : "";
   const skipPart = skip ? tr("，跳过 {n} 首", { n: skip }) : "";
@@ -6674,7 +6691,7 @@ async function runOrganize() {
         // 清掉缓存并重算一次，目录分组/数量才和磁盘一致。
         S.orgPreviewData = null;
         orgClearPreviewStale();
-        MLD.intake.loadIntakeQueue();
+        MLD.cmd.run("intake.loadQueue");
         if (S.toolPage === "organize") previewOrganize();
       });
     }
@@ -7154,6 +7171,9 @@ MLD.intake = MLD.intake || {};
 Object.assign(MLD.intake, {
   ignoreIntake, revertIntake, loadIntakeQueue,
 });
+// 被 8 个段调用（设置页刷新、整理完成、CUE、复核标记、事件按钮），
+// 直接引用会把它们全绑进 09c 的环；登记成命令，调用方只依赖 MLD.cmd。
+MLD.cmd.on("intake.loadQueue", loadIntakeQueue);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -7313,7 +7333,7 @@ const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
-const { loadIntakeQueue, intakeAlbumKey, intakeAlbumName, intakeTitleOf, intakeSideTag } = MLD.intake;
+const { intakeAlbumKey, intakeAlbumName, intakeTitleOf, intakeSideTag } = MLD.intake;
 
 function renderIntakeScopeTabs() {
   const scope = S.intakeScope === "confirmed" ? "confirmed" : "pending";
@@ -7362,7 +7382,7 @@ function renderIntakeList() {
   if (more) more.addEventListener("click", () => {
     more.disabled = true;
     more.textContent = tr("加载中…");
-    loadIntakeQueue(true);
+    MLD.cmd.run("intake.loadQueue", true);
   });
 }
 
@@ -7376,7 +7396,6 @@ const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
-const { loadIntakeQueue } = MLD.intake;
 const { renderIntakeScopeTabs, renderIntakeList, renderIntakeDetail } = MLD.intake;
 
 function initIntakeTool() {
@@ -7390,7 +7409,7 @@ function initIntakeTool() {
   S.intakeTotal = 0;
   renderIntakeList();
   renderIntakeDetail();
-  loadIntakeQueue();
+  MLD.cmd.run("intake.loadQueue");
 }
 
 function setIntakeScope(scope) {
@@ -7405,7 +7424,7 @@ function setIntakeScope(scope) {
   renderIntakeScopeTabs();
   renderIntakeList();
   renderIntakeDetail();
-  loadIntakeQueue();
+  MLD.cmd.run("intake.loadQueue");
 }
 
 function intakeResBox() { return $("#intakeRes"); }
@@ -7426,7 +7445,7 @@ async function saveIntakePath(it) {
       return;
     }
     toast(tr("已移动，正在重新扫描曲库更新索引"));
-    await loadIntakeQueue();
+    await MLD.cmd.run("intake.loadQueue");
     triggerIntakeScan();
   } catch (e) {
     // 错误提示必须用 toast：#intakeRes 会被随后的 renderIntakeDetail 整体重建，
@@ -7437,7 +7456,7 @@ async function saveIntakePath(it) {
     } else {
       toast(tr("移动失败：{error}", { error: msg }), "err");
     }
-    await loadIntakeQueue();
+    await MLD.cmd.run("intake.loadQueue");
   }
 }
 
@@ -7456,7 +7475,7 @@ Object.assign(MLD.intake, {
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
-const { loadIntakeQueue, intakeTitleOf } = MLD.intake;
+const { intakeTitleOf } = MLD.intake;
 // 保存成功后要重扫曲库；触发函数在动作分段里先加载。
 const { triggerIntakeScan } = MLD.intake;
 
@@ -7506,7 +7525,7 @@ function openIntakeTagEditor(it) {
       await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
       MLD.ui.hideModal();
       toast(tr("标签已保存，正在重新扫描曲库"));
-      loadIntakeQueue();
+      MLD.cmd.run("intake.loadQueue");
       triggerIntakeScan();
     } catch (e) {
       btn.disabled = false;
@@ -7522,7 +7541,7 @@ Object.assign(MLD.intake, { openIntakeTagEditor });
 const S = MLD.state;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
-const { loadIntakeQueue, intakeAlbumKey, intakeAlbumName, intakeAlbumItems } = MLD.intake;
+const { intakeAlbumKey, intakeAlbumName, intakeAlbumItems } = MLD.intake;
 
 async function markIntake(it, unconfirm) {
   const ask = unconfirm
@@ -7535,7 +7554,7 @@ async function markIntake(it, unconfirm) {
       body: JSON.stringify({ id: it.id, review: unconfirm ? "" : "ok" }),
     });
     toast(unconfirm ? tr("已取消确认，记录回到待确认列表") : tr("已标记，记录在「已确认」里，可随时撤销"));
-    loadIntakeQueue();
+    MLD.cmd.run("intake.loadQueue");
   } catch (e) {
     alert(e.message || (unconfirm ? tr("取消确认失败") : tr("标记失败")));
   }
@@ -7593,7 +7612,7 @@ async function markIntakeAlbum(it, unconfirm) {
   toast(tr("整张{action}完成：成功 {done} 首{failPart}", {
     action: unconfirm ? tr("取消确认") : tr("标记"), done, failPart,
   }), fail ? "warn" : "ok");
-  await loadIntakeQueue();
+  await MLD.cmd.run("intake.loadQueue");
 }
 
 // 整张撤销：逐条搬回原位置；已刮削/文件已不在的记录会失败并说明，不影响其他首。
@@ -7621,7 +7640,7 @@ async function revertIntakeAlbum(it) {
   const failPart = fail ? tr("，失败 {n} 首（{error}）", { n: fail, error: first }) : "";
   toast(tr("整张撤销完成：成功 {done} 首{failPart}", { done, failPart }), fail ? "warn" : "ok");
   await MLD.settings.refreshData();
-  loadIntakeQueue();
+  MLD.cmd.run("intake.loadQueue");
 }
 
 /* 最近入库确认：单条确认、整张确认与整张撤销。 */
@@ -9102,7 +9121,7 @@ function bindToolEvents() {
     });
   }
   const btnIntakeReload = $("#btnIntakeReload");
-  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => MLD.intake.loadIntakeQueue());
+  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => MLD.cmd.run("intake.loadQueue"));
   // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
   const btnToolCfg = $("#btnToolCfg");
   if (btnToolCfg) btnToolCfg.addEventListener("click", () => MLD.settings.openDrawer("library"));

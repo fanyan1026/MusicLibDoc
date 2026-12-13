@@ -3,14 +3,15 @@
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr
- * @import intake: intakeTitleOf, loadIntakeQueue, triggerIntakeScan
+ * @import cmd: run
+ * @import intake: intakeTitleOf, triggerIntakeScan
  * @import ui: hideModal, showModal
  */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
-const { loadIntakeQueue, intakeTitleOf } = MLD.intake;
+const { intakeTitleOf } = MLD.intake;
 // 保存成功后要重扫曲库；触发函数在动作分段里先加载。
 const { triggerIntakeScan } = MLD.intake;
 
@@ -60,7 +61,7 @@ function openIntakeTagEditor(it) {
       await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
       MLD.ui.hideModal();
       toast(tr("标签已保存，正在重新扫描曲库"));
-      loadIntakeQueue();
+      MLD.cmd.run("intake.loadQueue");
       triggerIntakeScan();
     } catch (e) {
       btn.disabled = false;

@@ -4,7 +4,8 @@
  * @import core: api, toast
  * @import dom: $
  * @import i18n: tr, trOrganizeNote
- * @import intake: loadIntakeQueue, renderIntakeDetail, renderIntakeList, renderIntakeScopeTabs
+ * @import cmd: run
+ * @import intake: renderIntakeDetail, renderIntakeList, renderIntakeScopeTabs
  * @import tools: renderToolFolders
  */
 (function (MLD) {
@@ -12,7 +13,6 @@ const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
-const { loadIntakeQueue } = MLD.intake;
 const { renderIntakeScopeTabs, renderIntakeList, renderIntakeDetail } = MLD.intake;
 
 function initIntakeTool() {
@@ -26,7 +26,7 @@ function initIntakeTool() {
   S.intakeTotal = 0;
   renderIntakeList();
   renderIntakeDetail();
-  loadIntakeQueue();
+  MLD.cmd.run("intake.loadQueue");
 }
 
 function setIntakeScope(scope) {
@@ -41,7 +41,7 @@ function setIntakeScope(scope) {
   renderIntakeScopeTabs();
   renderIntakeList();
   renderIntakeDetail();
-  loadIntakeQueue();
+  MLD.cmd.run("intake.loadQueue");
 }
 
 function intakeResBox() { return $("#intakeRes"); }
@@ -62,7 +62,7 @@ async function saveIntakePath(it) {
       return;
     }
     toast(tr("已移动，正在重新扫描曲库更新索引"));
-    await loadIntakeQueue();
+    await MLD.cmd.run("intake.loadQueue");
     triggerIntakeScan();
   } catch (e) {
     // 错误提示必须用 toast：#intakeRes 会被随后的 renderIntakeDetail 整体重建，
@@ -73,7 +73,7 @@ async function saveIntakePath(it) {
     } else {
       toast(tr("移动失败：{error}", { error: msg }), "err");
     }
-    await loadIntakeQueue();
+    await MLD.cmd.run("intake.loadQueue");
   }
 }
 

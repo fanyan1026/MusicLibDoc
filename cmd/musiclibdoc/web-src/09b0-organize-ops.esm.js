@@ -3,7 +3,7 @@
  * @import core: api, toast
  * @import dom: $
  * @import i18n: tr, trOrganizeNote, trResponseWarning
- * @import intake: loadIntakeQueue
+ * @import cmd: run
  * @import organize: orgAlbumKey, orgCanPlace, orgDropItem, previewOrganize
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
@@ -46,7 +46,7 @@ export async function organizeOne(src, dst, overwrite, row) {
         toast(tr("已入库，但{warning}", { warning: trResponseWarning(d, "ledger") }), "warn");
       }
       // 手动入库会进待确认队列，侧栏数字要立刻更新。
-      if (typeof MLD.intake?.loadIntakeQueue === "function") MLD.intake.loadIntakeQueue();
+      MLD.cmd.run("intake.loadQueue");
       return;
     }
     const why = (d && (trOrganizeNote(d) || d.status)) || tr("未入库");
@@ -111,7 +111,7 @@ export async function organizeAlbum(key, label, btn) {
     if (btn) btn.textContent = tr("入库中 {done}/{total}", { done: done + fail, total: ok.length });
   }
   if (btn) btn.textContent = tr("整张入库");
-  if (typeof MLD.intake?.loadIntakeQueue === "function") MLD.intake.loadIntakeQueue();
+  MLD.cmd.run("intake.loadQueue");
   const failPart = fail ? tr("，失败 {n} 首（{error}）", { n: fail, error: firstErr }) : "";
   const warnPart = warn ? tr("，{n} 首已入库但有警告：{warning}", { n: warn, warning: firstWarn }) : "";
   const skipPart = skip ? tr("，跳过 {n} 首", { n: skip }) : "";
