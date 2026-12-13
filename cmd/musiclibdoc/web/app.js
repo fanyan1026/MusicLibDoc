@@ -6204,7 +6204,8 @@ Object.assign(MLD.services, {
 const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
-const { tr, trOrganizeNote, trResponseWarning, apiErrTexts } = MLD.i18n;
+const { tr, apiErrTexts } = MLD.i18n;
+
 /* ---------------- 自动整理：只读预览 ----------------
  * 这一步只把「待整理」目录里的文件算成目标路径，不落任何改动。
  * 结果直接铺在设置抽屉里，不弹窗——需要逐行核对规则时，表格比弹窗好用。
@@ -6614,6 +6615,21 @@ function openOrgAlbumTagEditor(key, label) {
   });
 }
 
+/* 预览侧出口：执行分段与工具页复用这些纯计算和状态更新函数。 */
+MLD.organize = MLD.organize || {};
+Object.assign(MLD.organize, {
+  orgFormSnapshot, jobFailText, orgMarkPreviewStale, orgClearPreviewStale,
+  previewOrganize, renderOrganizePreview, orgDropItem, orgAlbumKey, orgCanPlace,
+  openOrgTagEditor, openOrgAlbumTagEditor,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
+const { tr, trOrganizeNote, trResponseWarning } = MLD.i18n;
+const { orgFormSnapshot, jobFailText, orgDropItem, orgAlbumKey, orgCanPlace, previewOrganize, orgClearPreviewStale } = MLD.organize;
+
 /* ---------------- 自动整理：执行 ----------------
  * 「开始整理」是这次唯一会真正动文件的入口。提交前必须确认，因为一旦勾了
  * 删源，文件就不在原处了（虽然可从「最近入库」撤销）。
@@ -6781,13 +6797,9 @@ function orgRunSummary(j) {
   })}</div>`;
 }
 
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.organize。 */
-MLD.organize = MLD.organize || {};
+/* 执行侧出口：只把真正动文件的入口挂到 MLD.organize。 */
 Object.assign(MLD.organize, {
-  orgMarkPreviewStale, orgClearPreviewStale, previewOrganize, renderOrganizePreview,
-  jobFailText,
-  openOrgTagEditor, openOrgAlbumTagEditor, organizeOne, organizeAlbum,
-  runOrganize, orgRunSummary,
+  organizeOne, organizeAlbum, runOrganize, orgRunSummary,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {

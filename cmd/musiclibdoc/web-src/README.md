@@ -31,7 +31,8 @@
 | `09-settings.js` | 刷新与自动刷新、操作记录、试听/封面缓存、通知预校验、目录访问体检、`openDrawer` 总装；暴露 `MLD.settings` |
 | `09a-tools.js` | 地区类别表与整理分类层、待整理工作台外壳、抽屉开关；暴露 `MLD.tools` |
 | `09a2-services.js` | 接口状态与体检、Cookie 状态、网络诊断、歌手别名、CUE 扫描/补标签/分割；暴露 `MLD.services` |
-| `09b-organize.js` | 自动整理：只读预览、判定徽标、单首/整张标签编辑、执行与结果统计；暴露 `MLD.organize` |
+| `09b-organize.js` | 自动整理预览：表单快照、判定徽标、预览渲染、单首/整张标签编辑；暴露 `MLD.organize` 的预览入口 |
+| `09b1-organize-run.js` | 自动整理执行：单首入库、整张入库、开始整理与结果统计；暴露 `MLD.organize` 的执行入口 |
 | `09c-intake.js` | 最近入库工作台：待确认/已确认、改路径、标记、整张操作、撤销；暴露 `MLD.intake` |
 | `09d-regions.js` | 命名风格预设与反推、地区识别结果、自动判定/归类/忘记；暴露 `MLD.regions` |
 | `09e-settings-save.js` | 设置保存与回读提示、全自动整理弹窗；暴露 `MLD.pages.settings` |
@@ -55,7 +56,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 37 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 38 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （`saveMode` / `restoreMode` / `setState` 等）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
@@ -85,9 +86,25 @@
 切点必须是**顶层函数定义**（`function xxx(` 或 `async function xxx(`，允许前导空格）。
 `tools/split_web.py` 里的 `CUTS` 就是这份切点表，重新切分需要 `--force`。
 
-`09-settings.js` 与 `09a`、`09a2`、`09b`~`09d` 是从同一个巨石文件按**连续区间**切开的，切点用
+`09-settings.js` 与 `09a`、`09a2`、`09b`/`09b1`、`09c`~`09d` 是从同一个巨石文件按**连续区间**切开的，切点用
 `@line:` 段落标题定位（`/* ---------------- 地区类别表 ----------------` 等）。
-这类纯搬家的切分必须保持原有顺序，拼回去的 `app.js` 要与切分前**逐字节一致**。
+这类纯搬家的切分必须保持原有顺序，拼回去的 `app.js` 由 `build_web.py --check` 校验。
 
 新增功能时：优先加到语义匹配的那一段；只有确实开了新领域才新增 `NN-*.js`，
 并同步更新 `CUTS`（否则重新切分会丢掉新文件里的内容）。
+
+## 什么时候切 ES module
+
+现在 38 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
+满足下面四条再开始：
+
+1. **每个分段能列出明确依赖**：现在业务代码仍从 `MLD.library` / `MLD.actions` 这类大对象取入口；
+   切模块前先审计成 `import { loadLibrary } from "./02-library.js"` 这种显式依赖，并检查循环依赖。
+2. **`99-boot.js` 是唯一启动入口**：初始化顺序要从 `CUTS` 的隐式拼接顺序改成显式 `init()` 调用，
+   保证导入顺序变化不影响行为。
+3. **构建与部署能直接服务多文件**：当前 `build_web.py` 拼成单个 `app.js`；切模块后要么用浏览器原生
+   `type="module"` 直接加载多文件，要么引入 esbuild 打包，FPK 打包流程也要同步。
+4. **测试覆盖模块边界**：保留现有 E2E，再补一层模块级 smoke 和循环依赖检查，不能只靠人眼回归。
+
+建议路径：先选一个低耦合域试点，例如 `09d-regions` 或 `07c-playback`，只把它改成
+`export` / `import`，其余模块继续走 `MLD`；试点稳定后再批量迁移，不做一次性重写。
