@@ -1554,10 +1554,12 @@ Object.assign(MLD.main, { updateSelInfo, patchLocalTrack, flagTracks, showFlagSk
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { $ } = MLD.dom;
+const { esc } = MLD.core;
 const { tr } = MLD.i18n;
-/* 主视图与类目菜单：renderMain、类目统计、菜单按钮 */
+
+/* 主视图：根据当前模式选择目录网格 / 类目结果 / 专辑详情。
+   类目菜单在 04b2 里，加载晚于本段，统一走 MLD.main.renderMenu 运行时取。 */
 function renderMain() {
   // 待整理工作台是独立页面：后台刷新（扫描/整理任务回调）不能把它顶回乐库视图。
   if (S.toolPage) return;
@@ -1592,6 +1594,19 @@ function renderMain() {
   $("#mainView").onclick = null;
   return MLD.detail.renderGrid();
 }
+
+function menuBtn(act, label, opts) {
+  const o = opts || {};
+  return `<button class="btn small ${o.primary ? "primary-ghost" : "ghost"}${o.extra ? " extra" : ""}" data-mact="${act}"${o.disabled ? " disabled" : ""}${o.title ? ` title="${esc(o.title)}"` : ""}>${label}</button>`;
+}
+
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
+MLD.main = MLD.main || {};
+Object.assign(MLD.main, { renderMain, menuBtn });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { tr } = MLD.i18n;
 
 /* 类目菜单：八个主类目，动作栏只显示当前类目的按钮 */
 const MENU_TABS = [
@@ -1637,6 +1652,17 @@ function categoryCounts(scopeId = S.artistFilter) {
   return c;
 }
 
+MLD.main = MLD.main || {};
+Object.assign(MLD.main, { MENU_TABS, categoryCounts });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, toast } = MLD.core;
+const { tr } = MLD.i18n;
+
+/* 类目菜单与类目点击：切换全库/范围、专辑/曲目两种口径。
+   类目计数与类目表在 04b1 里，加载早于本段。 */
 function renderMenu() {
   // 目录模式是独立模式：顶部不显示专辑类目 chips（那些会切到专辑模式），
   // 只留目录专属动作栏，避免两个模式的入口混在一起。
@@ -1647,13 +1673,13 @@ function renderMenu() {
     return;
   }
   // 第一行永远是全库口径的八个主类目；只有选中艺术家时，第二行才出现「范围 · 艺术家」。
-  const counts = categoryCounts("");
+  const counts = MLD.main.categoryCounts("");
   // 范围行只在“真的处于某个歌手范围”时出现；点顶部八类目回全库后不再残留，
   // 避免和左侧树、顶部计数同时显示同一个范围。
   const scopeArtist = S.artistFilter
     ? (S.lib.artists || []).find(a => a.id === S.artistFilter)
     : null;
-  const scopeCounts = scopeArtist ? categoryCounts(scopeArtist.id) : null;
+  const scopeCounts = scopeArtist ? MLD.main.categoryCounts(scopeArtist.id) : null;
   const cur = S.view === "detail" ? "all" : S.filter;
   const tabHtml = ([k, label]) => {
     const albumTab = k === "all" || k === "none" || k === "review" || k === "matched";
@@ -1665,7 +1691,7 @@ function renderMenu() {
   // 点进去是左侧列表 + 右侧内容的独立工作台。
   // 「最近入库」不是专辑口径，不挤进这一排类目；它的入口在左侧「乐库」组、
   // 「目录」旁边，点进去是左侧列表 + 右侧内容的工作台。
-  $("#filterChips").innerHTML = `<div class="menu-row">${MENU_TABS.map(tabHtml).join("")}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
+  $("#filterChips").innerHTML = `<div class="menu-row">${MLD.main.MENU_TABS.map(tabHtml).join("")}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
   const intakeN = $("#sideIntakeN");
   if (intakeN) intakeN.textContent = tr("{n} 首", { n: S.intakeCount || 0 });
   $$("#filterChips .menu-tab[data-filter]").forEach(b => b.addEventListener("click", () => {
@@ -1685,7 +1711,7 @@ function renderMenu() {
       S.gridPage = 1;
       MLD.tree.renderTree();
       try {
-        renderMain();
+        MLD.main.renderMain();
         window.scrollTo({ top: 0, behavior: "smooth" });
       } catch (e) {
         toast(tr("列表加载失败：{error}", { error: e.message }), "err");
@@ -1711,7 +1737,7 @@ function renderMenu() {
     }
     MLD.tree.renderTree();
     try {
-      renderMain();
+      MLD.main.renderMain();
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       toast(tr("列表加载失败：{error}", { error: e.message }), "err");
@@ -1722,14 +1748,8 @@ function renderMenu() {
   if (activeTab) activeTab.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-function menuBtn(act, label, opts) {
-  const o = opts || {};
-  return `<button class="btn small ${o.primary ? "primary-ghost" : "ghost"}${o.extra ? " extra" : ""}" data-mact="${act}"${o.disabled ? " disabled" : ""}${o.title ? ` title="${esc(o.title)}"` : ""}>${label}</button>`;
-}
-
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
-Object.assign(MLD.main, { renderMain, categoryCounts, renderMenu, menuBtn });
+MLD.main.renderMenu = renderMenu;
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;

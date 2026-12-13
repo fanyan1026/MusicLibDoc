@@ -19,7 +19,9 @@
 | `03b-dir-tree-build.js` | 目录树构建、路径归一、渲染与缓存 |
 | `03c-dir-tree-bind.js` | 目录树事件绑定、目录内曲目取数 |
 | `04a-selection.js` | 选中状态、局部回写、批量标记、专辑标记 |
-| `04b-main-render.js` | `renderMain`、类目统计、类目菜单、菜单按钮 |
+| `04b-main-render.js` | `renderMain` 与菜单按钮 `menuBtn`；类目菜单通过 `MLD.main.renderMenu` 运行时取 |
+| `04b1-category-counts.js` | 八个主类目与 `categoryCounts`（专辑/曲目两套口径）；挂到 `MLD.main` |
+| `04b2-category-menu.js` | 类目菜单渲染与点击切换（全库/范围、专辑/曲目）；挂到 `MLD.main` |
 | `04c-album-actions.js` | 专辑状态/卡片动作、问题码与下载曲目选择、打开处理计划 |
 | `04c1-fix-actions.js` | 批量修复：所选问题走本地修复，缺歌词/无时间轴顺手补下载 |
 | `04d1-tool-actions.js` | 当前列表全选、工具动作栏 |
@@ -104,7 +106,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 86 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 88 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

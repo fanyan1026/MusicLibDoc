@@ -37,6 +37,8 @@ CUTS = [
     ("03c-dir-tree-bind.js", "bindDirTree"),
     ("04a-selection.js", "updateSelInfo"),
     ("04b-main-render.js", "renderMain"),
+    ("04b1-category-counts.js", "MENU_TABS"),
+    ("04b2-category-menu.js", "renderMenu"),
     ("04c-album-actions.js", "selectedTrackIds"),
     ("04c1-fix-actions.js", ""),
     ("04d1-tool-actions.js", "renderToolActions"),
