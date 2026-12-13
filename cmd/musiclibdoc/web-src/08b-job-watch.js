@@ -1,13 +1,11 @@
 /*
  * @export jobs: cancelJob, finishWatcher, watchJob
  * @import core: toast
-
  * @import dom: $
  * @import i18n: tr, trApiItem, trJobLog, trServer
- * @import jobs: ensureJobPoller, liveWatchers, pollJobs, renderJob, scheduleLibRefresh, syncJobClose, syncScanBusy
+ * @import jobs: pollJobs, scheduleLibRefresh
  * @import library: renderTrackResults
  * @import main: patchLocalTrack
-
  * @import net: api
  * @import organize: orgMarkPreviewStale
  * @import cmd: run
@@ -19,26 +17,26 @@ const { $ } = MLD.dom;
 const { toast } = MLD.core;
 const { tr, trServer, trApiItem, trJobLog } = MLD.i18n;
 
-const { liveWatchers, syncScanBusy, syncJobClose, pollJobs, ensureJobPoller, renderJob } = MLD.jobs;
+const { pollJobs } = MLD.jobs;
 
 async function finishWatcher(w, j) {
   if (w.done) return;
   w.done = true;
   S.jobWatchers = (S.jobWatchers || []).filter(x => x !== w);
   if (w.id === S.jobId) {
-    const next = liveWatchers().find(x => x.last);
+    const next = MLD.cmd.run("jobs.liveWatchers").find(x => x.last);
     if (next) {
       S.jobId = next.id;
       S.jobKind = next.kind;
-      renderJob(next.last);
+      MLD.cmd.run("jobs.renderJob", next.last);
     } else {
       // 没有后继任务时必须清空，否则任何重绘都会把任务条重新顶出来。
       S.jobId = null;
       S.jobKind = "";
     }
   }
-  syncScanBusy();
-  syncJobClose();
+  MLD.cmd.run("jobs.syncScanBusy");
+  MLD.cmd.run("jobs.syncJobClose");
   const kind = j.kind || w.kind || "";
   // 查询类任务不改曲库，没必要为了渲染弹窗再全量拉一遍曲库。
   if (!["candidates", "album_versions", "album_preview", "artist_aliases", "region"].includes(kind)) {
@@ -109,11 +107,11 @@ function watchJob(job, silent, onDone) {
   S.jobWatchers.push(w);
   S.jobId = job.id;
   S.jobKind = w.kind;
-  syncScanBusy();
+  MLD.cmd.run("jobs.syncScanBusy");
   $("#jobbar").classList.remove("hidden");
   $("#jobbarSlot").classList.remove("hidden");
-  renderJob(job);
-  ensureJobPoller();
+  MLD.cmd.run("jobs.renderJob", job);
+  MLD.cmd.run("jobs.ensureJobPoller");
 }
 
 async function cancelJob() {
@@ -141,4 +139,7 @@ Object.assign(MLD.jobs, {
 });
 // 任务进度/完成回调的入口，10 个段都在用；登记成命令解除双向依赖。
 MLD.cmd.on("jobs.watch", watchJob);
+
+// 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
+MLD.cmd.on("jobs.finishWatcher", finishWatcher);
 })(window.MLD = window.MLD || {});

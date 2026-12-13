@@ -1088,6 +1088,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "dom.$",
         "net.api"
@@ -1095,12 +1096,6 @@
       "06b-download-fix.js": [
         "actions.applyLiveResolveItems",
         "actions.renderMainKeepScroll"
-      ],
-      "08b-job-watch.js": [
-        "jobs.finishWatcher"
-      ],
-      "08b1a-job-watch-error.js": [
-        "jobs.finishWatcherWithError"
       ]
     },
     "08-jobs2-scan-slot.js": {
@@ -1109,11 +1104,9 @@
       ],
       "01-core.esm.js": [
         "cmd.on",
+        "cmd.run",
         "dom.$",
         "net.api"
-      ],
-      "08-jobs.js": [
-        "jobs.liveWatchers"
       ]
     },
     "08a-job-detail.js": {
@@ -1125,15 +1118,13 @@
       ],
       "01-core.esm.js": [
         "cmd.on",
+        "cmd.run",
         "core.esc",
         "core.jobPct",
         "dom.$"
       ],
       "06a-actions-core.js": [
         "actions.syncJobbarSpace"
-      ],
-      "08-jobs.js": [
-        "jobs.syncJobClose"
       ],
       "08a-job-result.esm.js": [
         "jobs.jobResultHtml"
@@ -1208,17 +1199,6 @@
       "04a-selection.js": [
         "main.patchLocalTrack"
       ],
-      "08-jobs.js": [
-        "jobs.ensureJobPoller",
-        "jobs.liveWatchers",
-        "jobs.syncJobClose"
-      ],
-      "08-jobs2-scan-slot.js": [
-        "jobs.syncScanBusy"
-      ],
-      "08a-job-detail.js": [
-        "jobs.renderJob"
-      ],
       "08a2-job-list.js": [
         "jobs.pollJobs"
       ],
@@ -1239,17 +1219,9 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
+        "cmd.run",
         "core.toast"
-      ],
-      "08-jobs.js": [
-        "jobs.liveWatchers",
-        "jobs.syncJobClose"
-      ],
-      "08-jobs2-scan-slot.js": [
-        "jobs.syncScanBusy"
-      ],
-      "08a-job-detail.js": [
-        "jobs.renderJob"
       ]
     },
     "09-settings.js": {

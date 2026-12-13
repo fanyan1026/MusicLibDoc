@@ -4896,14 +4896,14 @@ function liveWatchers() {
 
 function ensureJobPoller() {
   if (_jobPollTimer) return;
-  if (!liveWatchers().length) return;
+  if (!MLD.cmd.run("jobs.liveWatchers").length) return;
   _jobPollTimer = setInterval(pollWatchersOnce, 1000);
   S.pollTimer = _jobPollTimer;
   pollWatchersOnce();
 }
 
 function stopJobPollerIfIdle() {
-  if (liveWatchers().length) return;
+  if (MLD.cmd.run("jobs.liveWatchers").length) return;
   if (_jobPollTimer) {
     clearInterval(_jobPollTimer);
     _jobPollTimer = null;
@@ -4915,7 +4915,7 @@ async function pollWatchersOnce() {
   if (_jobPollBusy) return;
   _jobPollBusy = true;
   try {
-    const live = liveWatchers();
+    const live = MLD.cmd.run("jobs.liveWatchers");
     if (!live.length) return;
     let d = null;
     try { d = await MLD.net.api("/api/jobs"); } catch (e) { d = null; }
@@ -4944,7 +4944,7 @@ async function pollWatchersOnce() {
       }
       // 两条请求都拿不到：连续失败到 5 次就以错误终态收尾，别让调用方永远等。
       w.fails++;
-      if (w.fails >= 5) MLD.jobs.finishWatcherWithError(w);
+      if (w.fails >= 5) MLD.cmd.run("jobs.finishWatcherWithError", w);
     }
   } finally {
     _jobPollBusy = false;
@@ -4961,7 +4961,7 @@ async function applyWatcherJob(w, j) {
     const liveChanged = MLD.actions.applyLiveResolveItems(j, w);
     if (liveChanged && (S.view === "albums" || S.view === "detail")) MLD.actions.renderMainKeepScroll();
   }
-  if (JOB_FINAL.includes(j.status)) await MLD.jobs.finishWatcher(w, j);
+  if (JOB_FINAL.includes(j.status)) await MLD.cmd.run("jobs.finishWatcher", w, j);
 }
 
 /* 任务轮询：列表、定时器、跟随者分发。扫描槽位在 08-jobs2 里，本段加载在其后。 */
@@ -4970,6 +4970,11 @@ Object.assign(MLD.jobs, {
   fmtTimeCS, offsetLabel, JOB_FINAL, syncJobClose,
   liveWatchers, ensureJobPoller, applyWatcherJob,
 });
+
+// 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
+MLD.cmd.on("jobs.liveWatchers", liveWatchers);
+MLD.cmd.on("jobs.ensureJobPoller", ensureJobPoller);
+MLD.cmd.on("jobs.syncJobClose", syncJobClose);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -5010,13 +5015,13 @@ let _scanBusyTimer = null;
 function ensureScanBusyPoll() {
   if (_scanBusyTimer) return;
   _scanBusyTimer = setInterval(async () => {
-    if (document.hidden || MLD.jobs.liveWatchers().length) return; // 本地任务由 1 秒轮询顺带更新
+    if (document.hidden || MLD.cmd.run("jobs.liveWatchers").length) return; // 本地任务由 1 秒轮询顺带更新
     try {
       const d = await MLD.net.api("/api/jobs");
       const next = !!(d && d.scan_busy);
       if (next !== !!S.scanBusyRemote) {
         S.scanBusyRemote = next;
-        syncScanBusy();
+        MLD.cmd.run("jobs.syncScanBusy");
       }
     } catch (e) { /* 网络抖动忽略，下次再试 */ }
   }, 4000);
@@ -5034,7 +5039,7 @@ const { $ } = MLD.dom;
 const { esc, jobPct } = MLD.core;
 const { tr, trJobTitle, trJobMessage, trJobLog } = MLD.i18n;
 
-const { syncJobClose } = MLD.jobs;
+
 // 结果汇总（统计行 + 明细表 + 折叠块）在 08a-job-result，加载晚于本段。
 const jobResultHtml = (...a) => MLD.jobs.jobResultHtml(...a);
 
@@ -5069,7 +5074,7 @@ function renderJob(j) {
     $("#jobResult").innerHTML = "";
   }
   if (S.jobDetailOpen) MLD.jobs.renderJobDetail(j);
-  syncJobClose();
+  MLD.cmd.run("jobs.syncJobClose");
   MLD.actions.syncJobbarSpace();
 }
 
@@ -5324,36 +5329,32 @@ Object.assign(MLD.jobs, { renderJobList, pollJobs });
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("jobs.renderJobList", renderJobList);
 })(window.MLD = window.MLD || {});
-/*
-
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
 const { toast } = MLD.core;
 const { tr, trServer, trApiItem, trJobLog } = MLD.i18n;
 
-const { liveWatchers, syncScanBusy, syncJobClose, pollJobs, ensureJobPoller, renderJob } = MLD.jobs;
+const { pollJobs } = MLD.jobs;
 
 async function finishWatcher(w, j) {
   if (w.done) return;
   w.done = true;
   S.jobWatchers = (S.jobWatchers || []).filter(x => x !== w);
   if (w.id === S.jobId) {
-    const next = liveWatchers().find(x => x.last);
+    const next = MLD.cmd.run("jobs.liveWatchers").find(x => x.last);
     if (next) {
       S.jobId = next.id;
       S.jobKind = next.kind;
-      renderJob(next.last);
+      MLD.cmd.run("jobs.renderJob", next.last);
     } else {
       // 没有后继任务时必须清空，否则任何重绘都会把任务条重新顶出来。
       S.jobId = null;
       S.jobKind = "";
     }
   }
-  syncScanBusy();
-  syncJobClose();
+  MLD.cmd.run("jobs.syncScanBusy");
+  MLD.cmd.run("jobs.syncJobClose");
   const kind = j.kind || w.kind || "";
   // 查询类任务不改曲库，没必要为了渲染弹窗再全量拉一遍曲库。
   if (!["candidates", "album_versions", "album_preview", "artist_aliases", "region"].includes(kind)) {
@@ -5424,11 +5425,11 @@ function watchJob(job, silent, onDone) {
   S.jobWatchers.push(w);
   S.jobId = job.id;
   S.jobKind = w.kind;
-  syncScanBusy();
+  MLD.cmd.run("jobs.syncScanBusy");
   $("#jobbar").classList.remove("hidden");
   $("#jobbarSlot").classList.remove("hidden");
-  renderJob(job);
-  ensureJobPoller();
+  MLD.cmd.run("jobs.renderJob", job);
+  MLD.cmd.run("jobs.ensureJobPoller");
 }
 
 async function cancelJob() {
@@ -5456,6 +5457,9 @@ Object.assign(MLD.jobs, {
 });
 // 任务进度/完成回调的入口，10 个段都在用；登记成命令解除双向依赖。
 MLD.cmd.on("jobs.watch", watchJob);
+
+// 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
+MLD.cmd.on("jobs.finishWatcher", finishWatcher);
 })(window.MLD = window.MLD || {});
 /*
 
@@ -5491,12 +5495,15 @@ function scheduleLibRefresh() {
 
 Object.assign(MLD.jobs, { scheduleLibRefresh });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const S = MLD.state;
 const { toast } = MLD.core;
 const { tr } = MLD.i18n;
 
-const { liveWatchers, syncScanBusy, syncJobClose, renderJob } = MLD.jobs;
+
 
 // 连续 5 次拿不到进度：构造一个错误终态收尾，让查询 Promise 结束、扫描按钮恢复。
 function finishWatcherWithError(w) {
@@ -5513,19 +5520,19 @@ function finishWatcherWithError(w) {
   w.last = j;
   S.jobWatchers = (S.jobWatchers || []).filter(x => x !== w);
   if (w.id === S.jobId) {
-    const next = liveWatchers().find(x => x.last);
+    const next = MLD.cmd.run("jobs.liveWatchers").find(x => x.last);
     if (next) {
       S.jobId = next.id;
       S.jobKind = next.kind;
-      renderJob(next.last);
+      MLD.cmd.run("jobs.renderJob", next.last);
     } else {
       S.jobId = null;
       S.jobKind = "";
     }
-    renderJob(j);
+    MLD.cmd.run("jobs.renderJob", j);
   }
-  syncScanBusy();
-  syncJobClose();
+  MLD.cmd.run("jobs.syncScanBusy");
+  MLD.cmd.run("jobs.syncJobClose");
   toast(message, "warn");
   if (w.onDone) {
     try { w.onDone(j); } catch (err) { console.error(tr("任务失败回调失败"), err); }
@@ -5533,6 +5540,9 @@ function finishWatcherWithError(w) {
 }
 
 MLD.jobs.finishWatcherWithError = finishWatcherWithError;
+
+// 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
+MLD.cmd.on("jobs.finishWatcherWithError", finishWatcherWithError);
 })(window.MLD = window.MLD || {});
 /*
 

@@ -2,14 +2,15 @@
  * @export jobs: finishWatcherWithError
  * @import core: toast
  * @import i18n: tr
- * @import jobs: liveWatchers, renderJob, syncJobClose, syncScanBusy
+
+ * @import cmd: run, on, on
  */
 (function (MLD) {
 const S = MLD.state;
 const { toast } = MLD.core;
 const { tr } = MLD.i18n;
 
-const { liveWatchers, syncScanBusy, syncJobClose, renderJob } = MLD.jobs;
+
 
 // 连续 5 次拿不到进度：构造一个错误终态收尾，让查询 Promise 结束、扫描按钮恢复。
 function finishWatcherWithError(w) {
@@ -26,19 +27,19 @@ function finishWatcherWithError(w) {
   w.last = j;
   S.jobWatchers = (S.jobWatchers || []).filter(x => x !== w);
   if (w.id === S.jobId) {
-    const next = liveWatchers().find(x => x.last);
+    const next = MLD.cmd.run("jobs.liveWatchers").find(x => x.last);
     if (next) {
       S.jobId = next.id;
       S.jobKind = next.kind;
-      renderJob(next.last);
+      MLD.cmd.run("jobs.renderJob", next.last);
     } else {
       S.jobId = null;
       S.jobKind = "";
     }
-    renderJob(j);
+    MLD.cmd.run("jobs.renderJob", j);
   }
-  syncScanBusy();
-  syncJobClose();
+  MLD.cmd.run("jobs.syncScanBusy");
+  MLD.cmd.run("jobs.syncJobClose");
   toast(message, "warn");
   if (w.onDone) {
     try { w.onDone(j); } catch (err) { console.error(tr("任务失败回调失败"), err); }
@@ -46,4 +47,7 @@ function finishWatcherWithError(w) {
 }
 
 MLD.jobs.finishWatcherWithError = finishWatcherWithError;
+
+// 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
+MLD.cmd.on("jobs.finishWatcherWithError", finishWatcherWithError);
 })(window.MLD = window.MLD || {});

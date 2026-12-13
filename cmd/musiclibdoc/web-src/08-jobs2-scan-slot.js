@@ -2,9 +2,8 @@
  * @export jobs: SCAN_SLOT_KINDS, ensureScanBusyPoll, setScanBusy, syncScanBusy
  * @import dom: $
  * @import i18n: tr
- * @import jobs: liveWatchers
  * @import net: api
- * @import cmd: on
+ * @import cmd: on, run, run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -45,13 +44,13 @@ let _scanBusyTimer = null;
 function ensureScanBusyPoll() {
   if (_scanBusyTimer) return;
   _scanBusyTimer = setInterval(async () => {
-    if (document.hidden || MLD.jobs.liveWatchers().length) return; // 本地任务由 1 秒轮询顺带更新
+    if (document.hidden || MLD.cmd.run("jobs.liveWatchers").length) return; // 本地任务由 1 秒轮询顺带更新
     try {
       const d = await MLD.net.api("/api/jobs");
       const next = !!(d && d.scan_busy);
       if (next !== !!S.scanBusyRemote) {
         S.scanBusyRemote = next;
-        syncScanBusy();
+        MLD.cmd.run("jobs.syncScanBusy");
       }
     } catch (e) { /* 网络抖动忽略，下次再试 */ }
   }, 4000);

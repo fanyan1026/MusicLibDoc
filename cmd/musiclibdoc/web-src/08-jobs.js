@@ -3,9 +3,8 @@
  * @import actions: applyLiveResolveItems, renderMainKeepScroll
  * @import dom: $
  * @import i18n: tr
- * @import jobs: finishWatcher, finishWatcherWithError
  * @import net: api
- * @import cmd: run
+ * @import cmd: run, on, on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -51,14 +50,14 @@ function liveWatchers() {
 
 function ensureJobPoller() {
   if (_jobPollTimer) return;
-  if (!liveWatchers().length) return;
+  if (!MLD.cmd.run("jobs.liveWatchers").length) return;
   _jobPollTimer = setInterval(pollWatchersOnce, 1000);
   S.pollTimer = _jobPollTimer;
   pollWatchersOnce();
 }
 
 function stopJobPollerIfIdle() {
-  if (liveWatchers().length) return;
+  if (MLD.cmd.run("jobs.liveWatchers").length) return;
   if (_jobPollTimer) {
     clearInterval(_jobPollTimer);
     _jobPollTimer = null;
@@ -70,7 +69,7 @@ async function pollWatchersOnce() {
   if (_jobPollBusy) return;
   _jobPollBusy = true;
   try {
-    const live = liveWatchers();
+    const live = MLD.cmd.run("jobs.liveWatchers");
     if (!live.length) return;
     let d = null;
     try { d = await MLD.net.api("/api/jobs"); } catch (e) { d = null; }
@@ -99,7 +98,7 @@ async function pollWatchersOnce() {
       }
       // 两条请求都拿不到：连续失败到 5 次就以错误终态收尾，别让调用方永远等。
       w.fails++;
-      if (w.fails >= 5) MLD.jobs.finishWatcherWithError(w);
+      if (w.fails >= 5) MLD.cmd.run("jobs.finishWatcherWithError", w);
     }
   } finally {
     _jobPollBusy = false;
@@ -116,7 +115,7 @@ async function applyWatcherJob(w, j) {
     const liveChanged = MLD.actions.applyLiveResolveItems(j, w);
     if (liveChanged && (S.view === "albums" || S.view === "detail")) MLD.actions.renderMainKeepScroll();
   }
-  if (JOB_FINAL.includes(j.status)) await MLD.jobs.finishWatcher(w, j);
+  if (JOB_FINAL.includes(j.status)) await MLD.cmd.run("jobs.finishWatcher", w, j);
 }
 
 /* 任务轮询：列表、定时器、跟随者分发。扫描槽位在 08-jobs2 里，本段加载在其后。 */
@@ -125,4 +124,9 @@ Object.assign(MLD.jobs, {
   fmtTimeCS, offsetLabel, JOB_FINAL, syncJobClose,
   liveWatchers, ensureJobPoller, applyWatcherJob,
 });
+
+// 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
+MLD.cmd.on("jobs.liveWatchers", liveWatchers);
+MLD.cmd.on("jobs.ensureJobPoller", ensureJobPoller);
+MLD.cmd.on("jobs.syncJobClose", syncJobClose);
 })(window.MLD = window.MLD || {});
