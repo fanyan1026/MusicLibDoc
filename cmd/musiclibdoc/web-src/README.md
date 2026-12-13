@@ -48,7 +48,9 @@
 | `09a-tools.js` | 地区类别表：表格 ↔ 配置、整理分类层与 `fillOrgForm` 回填；暴露 `MLD.tools` 类别入口 |
 | `09a1-tool-pages.js` | 待整理工作台：页面切换、整理/CUE 初始化、按源目录分组与筛选 |
 | `09a2-drawer.js` | 设置抽屉开关：滚动锁定、关闭时停缓存与体检轮询 |
-| `09a2-services.js` | 接口状态与体检、Cookie 状态、网络诊断、歌手别名、CUE 扫描/补标签/分割；暴露 `MLD.services` |
+| `09a2-services.js` | 接口源健康、Cookie 保存状态/清除/登录态检测；暴露 `MLD.services` 基础入口 |
+| `09a3-services-net.js` | 网络诊断（DNS/TCP/TLS/HTTP 分层）与歌手别名联网查询 |
+| `09a4-cue.js` | CUE 扫描、补标签改名、整轨分割与续切 |
 | `09b-organize.js` | 自动整理预览核心：表单快照、过期标记、预览请求、判定徽标与行内状态；暴露 `MLD.organize` 的预览入口 |
 | `09b1-organize-run.js` | 自动整理执行：单首入库、整张入库、开始整理与结果统计；暴露 `MLD.organize` 的执行入口 |
 | `09b2-organize-render.js` | 整理预览表格：专辑分组、逐行路径、判定与操作入口 |

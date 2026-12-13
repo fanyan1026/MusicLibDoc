@@ -212,6 +212,14 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.tools?.renderToolFolders === "function"
       && typeof window.MLD?.tools?.toolFilteredItems === "function",
     services: typeof window.MLD?.services?.checkCookies === "function",
+    servicesCookie: typeof window.MLD?.services?.clearCookie === "function"
+      && typeof window.MLD?.services?.renderCookieSaved === "function"
+      && typeof window.MLD?.services?.loadSourceHealth === "function",
+    servicesNet: typeof window.MLD?.services?.runNetprobe === "function"
+      && typeof window.MLD?.services?.lookupArtistAliases === "function",
+    servicesCue: typeof window.MLD?.services?.scanCue === "function"
+      && typeof window.MLD?.services?.tagCue === "function"
+      && typeof window.MLD?.services?.splitCue === "function",
     helpers: typeof window.MLD?.actions?.withDryRun === "function"
       && typeof window.MLD?.actions?.applyLiveResolveItems === "function"
       && typeof window.MLD?.actions?.renderMainKeepScroll === "function",
@@ -315,6 +323,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.toolsCategory).toBe(true);
   expect(loaded.toolsPages).toBe(true);
   expect(loaded.services).toBe(true);
+  expect(loaded.servicesCookie).toBe(true);
+  expect(loaded.servicesNet).toBe(true);
+  expect(loaded.servicesCue).toBe(true);
   expect(loaded.helpers).toBe(true);
   expect(loaded.paging).toBe(true);
   expect(loaded.detailGrid).toBe(true);

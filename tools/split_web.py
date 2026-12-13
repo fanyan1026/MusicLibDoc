@@ -62,6 +62,8 @@ CUTS = [
     ("09a1-tool-pages.js", "openToolPage"),
     ("09a2-drawer.js", "setDrawerOpen"),
     ("09a2-services.js", "@line:/* 接口状态 / 体检 */"),
+    ("09a3-services-net.js", "renderNet"),
+    ("09a4-cue.js", "scanCue"),
     ("09b-organize.js", "orgFormSnapshot"),
     ("09b1-organize-run.js", "organizeOne"),
     ("09b2-organize-render.js", "renderOrganizePreview"),

@@ -5590,7 +5590,7 @@ Object.assign(MLD.tools, { setDrawerOpen, closeDrawer });
 const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
-const { tr, trApiItem, apiErrTexts } = MLD.i18n;
+const { tr, trApiItem } = MLD.i18n;
 /* 接口状态 / 体检 */
 const SRC_STATE = {
   ok: { text: tr("正常"), cls: "ok" },
@@ -5765,6 +5765,17 @@ async function checkCookies() {
   }
 }
 
+/* 接口状态与 Cookie：源健康、Cookie 保存状态/清除/登录态检测。 */
+MLD.services = MLD.services || {};
+Object.assign(MLD.services, {
+  renderSourceHealth, loadSourceHealth, renderCookieSaved, clearCookie,
+  renderCookieState, invalidateCookieState, scheduleCookieCheck, checkCookies,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
+const { tr, trApiItem, apiErrTexts } = MLD.i18n;
 
 /* 网络诊断：DNS / TCP / TLS / HTTP 分层结果 */
 function renderNet(d) {
@@ -5833,6 +5844,17 @@ async function lookupArtistAliases() {
     btn.textContent = tr("开始查询");
   }
 }
+
+/* 网络诊断与歌手别名联网查询。 */
+Object.assign(MLD.services, {
+  renderNet, runNetprobe, lookupArtistAliases,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
+const { tr, trApiItem } = MLD.i18n;
 
 /* ---------------- CUE 处理：整轨 → 分轨；一轨一文件 → 补标签 + 改名 ----------------
  * 单 FILE 的 cue 是整轨，按时间点摊开；
@@ -5980,13 +6002,9 @@ async function splitCue(btn, resume) {
   }
 }
 
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.services。 */
-MLD.services = MLD.services || {};
+/* CUE 处理：扫描、补标签改名、整轨分割与续切。 */
 Object.assign(MLD.services, {
-  renderSourceHealth, loadSourceHealth, renderCookieSaved, clearCookie,
-  renderCookieState, invalidateCookieState, scheduleCookieCheck, checkCookies,
-  renderNet, runNetprobe, lookupArtistAliases, scanCue,
-  renderCueList, tagCue, splitCue,
+  scanCue, renderCueList, tagCue, splitCue,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
