@@ -10,12 +10,15 @@
  * @import library: loadConfig, loadLibrary, loadStatus
  * @import net: api, apiUrl
  * @import settings: checkLibraryAutoRefresh, openDrawer, startLibraryAutoRefresh
+ * @sideeffect 本段就是启动入口本身：加载时立刻跑 boot()，是全应用唯一允许的
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { API_BASE, toast } from "./01-core.esm.js";
+import { initTheme, markEmbedded } from "./01a-theme.esm.js";
+import { tr, trApi, applyI18nDOM } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { API_BASE, initTheme, markEmbedded, toast } = MLD.core;
-const { tr, trApi, applyI18nDOM } = MLD.i18n;
 
 (async function boot() {
   markEmbedded();
@@ -95,5 +98,3 @@ const { tr, trApi, applyI18nDOM } = MLD.i18n;
     toast(tr("初始化失败：{error}", { error: e.message }), "err");
   }
 })();
-
-})(window.MLD = window.MLD || {});

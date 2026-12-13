@@ -244,6 +244,11 @@ def convert(name: str, src: Path = SRC, check: bool = False) -> int:
     body = WINDOW_INIT.sub("", body)
     body = IIFE_HEAD.sub("", body)
     body = IIFE_TAIL.sub("", body)
+    # 剥掉包装后正文常常还留着两层缩进；含模板字符串时不敢动（会改到字符串内容）。
+    if "`" not in body:
+        lines = body.split("\n")
+        if all(not l.strip() or l.startswith("  ") for l in lines):
+            body = "\n".join(l[2:] if l.startswith("  ") else l for l in lines)
 
     if aliased:
         body = body.rstrip("\n") + "\n\nexport { " + ", ".join(

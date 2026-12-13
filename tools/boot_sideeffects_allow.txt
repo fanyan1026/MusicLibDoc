@@ -1,4 +1,4 @@
 # 加载期执行语句白名单（tools/check_segment_sideeffects.py 用）。
 # 只允许 99-boot 在加载时真的跑逻辑：它是唯一启动入口。
 # 每行格式：分段文件名: 语句去空白后的前 40 字符
-99-boot.js: (async function boot() {
+99-boot.esm.js: (async function boot() {

@@ -2408,7 +2408,7 @@
         "nav.bindMenuActions"
       ]
     },
-    "10b4-bind-events.js": {
+    "10b4-bind-events.esm.js": {
       "00-state.esm.js": [
         "init.register"
       ],
@@ -2422,7 +2422,7 @@
         "events.jobs"
       ]
     },
-    "99-boot.js": {
+    "99-boot.esm.js": {
       "00-i18n.js": [
         "i18n.applyI18nDOM",
         "i18n.tr",

@@ -9352,26 +9352,35 @@ function bindJobsEvents() {
 MLD.events = MLD.events || {};
 Object.assign(MLD.events, { jobs: bindJobsEvents });
 })(window.MLD = window.MLD || {});
+(function (MLD) {
 /* 事件绑定编排：按原顺序调用三个域模块，不在这里写具体事件。
  * 通过 MLD.init.register 注册，99-boot.js 统一执行。
+ * @sideeffect 本段唯一职责就是把 bindEvents 登记进初始化钩子
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-  function bindEvents() {
-    MLD.events.main();
-    MLD.events.settings();
-    MLD.events.jobs();
-  }
+function bindEvents() {
+  MLD.events.main();
+  MLD.events.settings();
+  MLD.events.jobs();
+}
 
-  MLD.init.register(bindEvents);
+MLD.init.register(bindEvents);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+
+
 })(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { API_BASE, toast } = MLD.core;
+const { initTheme, markEmbedded } = MLD.core;
+const { tr, trApi, applyI18nDOM } = MLD.i18n;
+
 /* 启动编排：只做 health 检查、初始化钩子、首屏数据加载。
  * 具体页面逻辑在 09x/10x 模块里，本文件不绑定业务事件。
+ * @sideeffect 本段就是启动入口本身：加载时立刻跑 boot()，是全应用唯一允许的
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { API_BASE, initTheme, markEmbedded, toast } = MLD.core;
-const { tr, trApi, applyI18nDOM } = MLD.i18n;
 
 (async function boot() {
   markEmbedded();
@@ -9451,5 +9460,7 @@ const { tr, trApi, applyI18nDOM } = MLD.i18n;
     toast(tr("初始化失败：{error}", { error: e.message }), "err");
   }
 })();
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+
 
 })(window.MLD = window.MLD || {});

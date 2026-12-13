@@ -27,10 +27,17 @@ SIDE_EFFECT_SEGMENTS = {
 
 
 def side_effect_declared(text, name=""):
-    """该段是否声明了 @sideeffect（且文件名在允许表里）。"""
+    """该段是否声明了 @sideeffect（且文件名在允许表里）。
+
+    转换前后文件名不同（`99-boot.js` / `99-boot.esm.js`），所以按基名比对。
+    """
     if not SIDE_EFFECT_MARK.search(text):
         return False
-    return not name or name in SIDE_EFFECT_SEGMENTS
+    if not name:
+        return True
+    base = name[:-len(".esm.js")] if name.endswith(".esm.js") else (
+        name[:-len(".js")] if name.endswith(".js") else name)
+    return any(s[:-len(".esm.js")] == base for s in SIDE_EFFECT_SEGMENTS)
 
 
 def parse_member(spec):
