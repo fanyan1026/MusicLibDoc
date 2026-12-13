@@ -579,12 +579,92 @@ GO_BASELINE = ROOT / "tools" / "i18n_go_baseline.json"
 GO_CN_ERR_RE = re.compile(
     r'(?:fmt\.Errorf|errors\.New)\(\s*("(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)'
 )
+GO_STR_LITERAL_RE = re.compile(r'"((?:[^"\\]|\\.)*)"|`([^`\\]*)`')
+
+# 直接进界面的调用：参数里的中文会在英文界面原样显示，只能靠 trServer 的
+# 历史句式兜底。历史上写死的中文冻结进基线，新增的必须走 code + params。
+# 元组是 (函数名, code 参数下标, 需要检查的参数下标, 是否只算任务对象的方法调用)：
+# None 表示「全部参数」或「没有 code 可放行」。Logf 要看接收者——store.Logf 是
+# 服务端控制台日志，不进界面，只有 j.Logf（任务日志）才算 UI 边界。
+UI_TEXT_CALLS = (
+    ("SetSummary", None, None, False),
+    ("SetStage", None, 1, False),
+    ("SetStageC", 2, 1, False),
+    ("LogP", 2, 1, False),
+    ("Logf", None, 1, True),
+)
+# SetSummary 的结果对象里带了稳定码，中文就只是旧客户端兜底，和 LogP 同理放行。
+UI_CODE_KEY_RE = re.compile(
+    r'"(?:reason|error|message|details|title|verdict|log|stage)_code"\s*:'
+)
+CONSOLE_LOGGER = "store"
+
+
+def _chinese_literals(expr):
+    """表达式里的中文字符串字面量（解码后）；变量拼接的部分无法静态判断。"""
+    out = []
+    for m in GO_STR_LITERAL_RE.finditer(expr or ""):
+        raw = m.group(1) if m.group(1) is not None else m.group(2)
+        text = decode_go_escapes(raw)
+        if re.search(r"[\u4e00-\u9fff]", text):
+            out.append(text)
+    return out
+
+
+def _code_present(expr):
+    """code 参数是否真的传了：空串 / nil 都算没传。"""
+    e = (expr or "").strip()
+    return bool(e) and e not in ('""', "``", "nil")
+
+
+def _receiver_of(text, pos):
+    """调用点前面的接收者标识符（`j.Logf` → j）；不是方法调用返回空串。"""
+    i = pos - 1
+    if i < 0 or text[i] != ".":
+        return ""
+    i -= 1
+    end = i + 1
+    while i >= 0 and (text[i].isalnum() or text[i] in "_$"):
+        i -= 1
+    return text[i + 1:end]
+
+
+def go_ui_boundary_items():
+    """UI 边界调用里写死的中文（文件::函数::文本）。
+
+    只扫会直接进界面的入口，不把全仓库的 fmt.Errorf 都算进来——内部诊断中文
+    不需要为了英文界面改英文。带 code 的 LogP / SetStageC 放行：中文只是旧
+    客户端兜底，前端按 code 本地化。SetSummary 的结果对象里出现 *_code 时
+    同样放行。store.Logf 是控制台日志，不算界面。
+    """
+    items = set()
+    for base in ("internal", "cmd"):
+        for path in sorted((ROOT / base).rglob("*.go")):
+            if path.name.endswith("_test.go") or "testdata" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8")
+            rel = path.relative_to(ROOT).as_posix()
+            for name, code_idx, text_idx, need_method in UI_TEXT_CALLS:
+                for pos, args in go_call_sites(text, name):
+                    if need_method and _receiver_of(text, pos) in ("", CONSOLE_LOGGER):
+                        continue
+                    if code_idx is not None and len(args) > code_idx and _code_present(args[code_idx]):
+                        continue
+                    targets = args if text_idx is None else args[text_idx:text_idx + 1]
+                    for arg in targets:
+                        if text_idx is None and UI_CODE_KEY_RE.search(arg):
+                            continue
+                        for msg in _chinese_literals(arg):
+                            items.add(f"{rel}::{name}::{msg}")
+    return items
 
 
 def go_chinese_error_items():
-    """生产代码里用中文直接构造的错误文本（文件::文本）。
+    """生产代码里会透到界面的中文文本（文件::文本）。
 
-    这些文本可能被包成 AppError、DetailError 或任务详情透到界面；
+    两来源：
+    - fmt.Errorf / errors.New 直接用中文构造的错误（可能包成 AppError / DetailError）；
+    - SetSummary / SetStage / Logf 等 UI 边界调用里写死的中文。
     新增必须走 code+params，否则英文界面会退回中文。
     """
     items = set()
@@ -598,7 +678,7 @@ def go_chinese_error_items():
                 msg = decode_go_escapes(m.group(1)[1:-1])
                 if re.search(r"[\u4e00-\u9fff]", msg):
                     items.add(f"{rel}::{msg}")
-    return items
+    return items | go_ui_boundary_items()
 
 
 def go_chinese_error_new():
@@ -1003,8 +1083,8 @@ def go_balanced_body(text, open_idx):
     return None
 
 
-def go_calls(text, name):
-    """提取 name(...) 调用的顶层参数列表；函数声明里的形参不是字面量码，会被跳过。"""
+def go_call_sites(text, name):
+    """逐个调用点产出 (起始偏移, 顶层参数列表)；函数声明里的形参不是字面量码，会被跳过。"""
     calls = []
     for m in re.finditer(r"\b" + re.escape(name) + r"\(", text):
         open_idx = m.end() - 1
@@ -1041,7 +1121,7 @@ def go_calls(text, name):
                 depth -= 1
                 if depth == 0:
                     args.append("".join(cur))
-                    calls.append([a.strip() for a in args])
+                    calls.append((m.start(), [a.strip() for a in args]))
                     break
                 cur.append(c)
                 i += 1
@@ -1054,6 +1134,11 @@ def go_calls(text, name):
             cur.append(c)
             i += 1
     return calls
+
+
+def go_calls(text, name):
+    """只要参数列表的便捷封装。"""
+    return [args for _, args in go_call_sites(text, name)]
 
 
 def go_obj_keys(expr):
@@ -1428,7 +1513,7 @@ def _sibling_value(text, pos, key):
 
 
 def go_kv_code_params(text):
-    """产出 (键名, code, params 表达式)：同一对象里的 xxx_code 与 xxx_params。
+    """产出 (偏移, 键名, code, params 表达式)：同一对象里的 xxx_code 与 xxx_params。
 
     code 写成局部变量（`msgCode` / `verdictCode` 这类）时按所在函数的字面量赋值
     展开；解析不到字面量就跳过，不误报。
@@ -1440,7 +1525,7 @@ def go_kv_code_params(text):
             continue
         expr = _sibling_value(text, m.end(), name + "_params")
         for code in codes:
-            yield name, code, expr
+            yield m.start(), name, code, expr
 
 
 def go_template_param_missing():
@@ -1448,27 +1533,31 @@ def go_template_param_missing():
 
     过去只校验「code 有模板」，模板里写 {path} 而后端改成别的参数名时，
     英文界面会原样显示 {path}。这里对参数是字面量（或能解析到同文件赋值）
-    的调用点做并集校验；动态构造的参数无法静态判断，跳过不误报。
+    的调用点逐条校验；动态构造的参数无法静态判断，跳过不误报。
+
+    关键：不能按 code 把多个调用点的参数并集起来——A 调用点传了 {path}、
+    B 调用点没传也会过。每个调用点单独一条，报错带 文件:行，直接定位漏传处。
 
     除 WriteErrC / NewAppError / NewDetailError / SetStageC / LogP 这些调用外，
     也校验 message_code / reason_code / title_code / verdict_code 与同对象
     xxx_params 的键对：动态消息走的都是这四种形状。
     """
     texts = en_dict_texts()
-    sites = {}
+    sites = []
 
-    def add(key, params_expr, file_text):
-        entry = sites.setdefault(key, {"keys": set(), "unknown": False})
+    def add(key, params_expr, file_text, rel, pos):
         expr = (params_expr or "").strip()
         if expr == "nil":
             return
         keys = go_obj_keys(expr) if expr else set()
         if keys is None and expr and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", expr):
             keys = go_ident_obj_keys(file_text, expr)
-        if keys is None:
-            entry["unknown"] = True
-            return
-        entry["keys"] |= keys
+        sites.append({
+            "key": key,
+            "keys": keys or set(),
+            "unknown": keys is None,
+            "where": f"{rel}:{file_text.count(chr(10), 0, pos) + 1}",
+        })
 
     specs = (
         ((ROOT / "internal" / "httpapi").glob("*.go"), (
@@ -1486,34 +1575,36 @@ def go_template_param_missing():
             if path.name.endswith("_test.go"):
                 continue
             text = path.read_text(encoding="utf-8")
+            rel = path.relative_to(ROOT).as_posix()
             for name, code_idx, param_idx, prefix in calls:
-                for args in go_calls(text, name):
+                for pos, args in go_call_sites(text, name):
                     if len(args) <= code_idx:
                         continue
                     cm = GO_CODE_ARG_RE.match(args[code_idx])
                     if not cm:
                         continue
                     params_expr = args[param_idx] if len(args) > param_idx else ""
-                    add(prefix + cm.group(1), params_expr, text)
+                    add(prefix + cm.group(1), params_expr, text, rel, pos)
 
     for path in sorted((ROOT / "internal").rglob("*.go")):
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for name, code, params_expr in go_kv_code_params(text):
-            add(KV_CODE_PREFIX[name] + code, params_expr, text)
+        rel = path.relative_to(ROOT).as_posix()
+        for pos, name, code, params_expr in go_kv_code_params(text):
+            add(KV_CODE_PREFIX[name] + code, params_expr, text, rel, pos)
 
     missing = []
-    for key, entry in sorted(sites.items()):
-        if entry["unknown"]:
+    for site in sites:
+        if site["unknown"]:
             continue
-        tpl = texts.get(key)
+        tpl = texts.get(site["key"])
         if tpl is None:
             continue
-        need = set(TEMPLATE_PLACEHOLDER_RE.findall(tpl)) - TEMPLATE_PARAM_DERIVED - entry["keys"]
+        need = set(TEMPLATE_PLACEHOLDER_RE.findall(tpl)) - TEMPLATE_PARAM_DERIVED - site["keys"]
         if need:
             shown = "、".join("{" + name + "}" for name in sorted(need))
-            missing.append(f"{key} 的占位符 {shown} 在调用方参数里不存在")
+            missing.append(f"{site['where']} 调用 {site['key']} 缺占位符 {shown}")
     return missing
 
 

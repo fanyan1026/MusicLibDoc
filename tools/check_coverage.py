@@ -22,6 +22,11 @@ NEW_PACKAGE_MIN 才算通过；有非测试 .go 却完全没进 profile（没有
 可选外部工具（`internal/cue` 需要 ffmpeg，缺了就 skip，CI 上少 11 个百分点）。
 所以基线按「各环境最小值」维护：CI 偏高照常通过，本机偏低也能提前发现。
 
+floor 与 target 分工：`packages` 是跨环境最小值，只负责拦倒退；
+`targets` 是「我想锁住的数字」，只告警不阻塞（加了 --targets 才校验）。
+本机明显高于 floor 的包先记 target，等 CI 也稳定到同一水平再手工改成正式 floor，
+不要拿 --raise-floors 把本机数字一次性推给所有包。
+
 环境本身变了（比如给 CI 装了 ffmpeg）要重建基线：删掉 tools/coverage_baseline.json，
 再分别用本机与 CI 的 profile 各跑一次 --write（顺序无关，每次都取更小值）。
 """
@@ -132,10 +137,12 @@ def load_baseline() -> dict:
     return {
         "tolerance": float(data.get("tolerance", DEFAULT_TOLERANCE)),
         "packages": {str(k): float(v) for k, v in (data.get("packages") or {}).items()},
+        "targets": {str(k): float(v) for k, v in (data.get("targets") or {}).items()},
     }
 
 
-def write_baseline(packages: dict, tolerance: float, previous: dict, raise_floors: bool) -> None:
+def write_baseline(packages: dict, tolerance: float, previous: dict, raise_floors: bool,
+                   targets: dict) -> None:
     """默认只降不升：基线取「观察到的各环境最小值」。
 
     Windows 本机有 ffmpeg 时 internal/cue 能跑到 57%，Linux CI 上相关用例会被
@@ -164,6 +171,9 @@ def write_baseline(packages: dict, tolerance: float, previous: dict, raise_floor
         changes.append(f"  - {pkg}: 已从基线移除（本次 profile 里没有这个包）")
 
     payload = {"tolerance": tolerance, "packages": dict(sorted(merged.items()))}
+    if targets:
+        # --write 不能把 target 抹掉：它是「想锁住的数字」，只由人工维护。
+        payload["targets"] = dict(sorted(targets.items()))
     BASELINE.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"已写入基线：{BASELINE}（{len(payload['packages'])} 个包，容差 {tolerance}）")
     if changes:
@@ -180,17 +190,20 @@ def main() -> int:
     parser.add_argument("--write", action="store_true", help="按当前 profile 更新基线（默认只降不升）")
     parser.add_argument("--raise-floors", action="store_true",
                         help="配合 --write：允许上调基线，不做跨环境取小")
+    parser.add_argument("--targets", action="store_true",
+                        help="额外校验 targets（只告警，不影响退出码）")
     args = parser.parse_args()
 
     module = module_path()
     packages = read_profile(Path(args.profile), module)
 
-    baseline = {"tolerance": DEFAULT_TOLERANCE, "packages": {}}
+    baseline = {"tolerance": DEFAULT_TOLERANCE, "packages": {}, "targets": {}}
     if BASELINE.is_file():
         baseline = load_baseline()
 
     if args.write:
-        write_baseline(packages, baseline["tolerance"], baseline["packages"], args.raise_floors)
+        write_baseline(packages, baseline["tolerance"], baseline["packages"],
+                       args.raise_floors, baseline["targets"])
         return 0
 
     tolerance = baseline["tolerance"]
@@ -227,6 +240,15 @@ def main() -> int:
     for actual, pkg, covered, total, floor in rows:
         note = "" if floor is not None else "  [新增包，已过下限，确认后用 --write 收编]"
         print(f"{pkg:<42} {actual:6.1f}%  ({covered}/{total}){note}")
+
+    if args.targets:
+        actual_of = {pkg: actual for actual, pkg, _, _, _ in rows}
+        for pkg, target in sorted(baseline["targets"].items()):
+            actual = actual_of.get(pkg)
+            if actual is not None and actual < target:
+                print(f"提示：{pkg} 覆盖率 {actual:.1f}% 低于 target {target:.1f}%"
+                      f"（只告警：floor 是跨环境最小值，target 等 CI 稳定后再转正）",
+                      file=sys.stderr)
 
     if failures:
         print("", file=sys.stderr)

@@ -4423,7 +4423,11 @@ function renderJob(j) {
   if (sum.warning) bits.push(trServer(String(sum.warning)));
   if (finished && sum.dry_run) bits.push(tr("仅预检：没有写入任何文件（取消勾选「仅预检不写入」才会真正修改）"));
   const rows = [];
-  (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.action_code ? trAction(a.action_code, a.label || a.action || tr("修复")) : trServer(a.label || a.action || tr("修复")))}</td><td>${esc(a.name)}</td><td>${esc(trFixDetails(a.detail || a.details || (a.source ? tr("{source} · {score} 分", { source: a.source, score: a.score }) : "")))}</td></tr>`));
+  // 结果行详情带 reason_code 时按码本地化（新任务），旧数据继续回退中文原文。
+  const appliedDetail = a => a.reason_code
+    ? trApiItem({ error_code: a.reason_code, error_params: a.reason_params, error: a.detail || a.details })
+    : trFixDetails(a.detail || a.details || (a.source ? tr("{source} · {score} 分", { source: a.source, score: a.score }) : ""));
+  (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.action_code ? trAction(a.action_code, a.label || a.action || tr("修复")) : trServer(a.label || a.action || tr("修复")))}</td><td>${esc(a.name)}</td><td>${esc(appliedDetail(a))}</td></tr>`));
   (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">${tr("失败")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trJobResult(a))}</td></tr>`));
   const skippedRows = Array.isArray(sum.skipped_items) ? sum.skipped_items :
     (Array.isArray(sum.skipped) ? sum.skipped : []);

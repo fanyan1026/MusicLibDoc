@@ -20,5 +20,8 @@
     "internal/store": 60.9,
     "internal/tagio": 57.14,
     "internal/trimapi": 70.0
+  },
+  "targets": {
+    "internal/fix": 41.6
   }
 }

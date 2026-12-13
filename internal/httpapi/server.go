@@ -1592,7 +1592,7 @@ func Handler(assets fs.FS) http.Handler {
 				// 与 1.8.38 Python 版一致：候选只有说明文字、没有时间轴时，不报任务失败，
 				// 按纯音乐处理（标记 + 写占位歌词），避免用户点“使用这份歌词”只看到失败。
 				if !core.ParseText(hitCopy.Text).HasTimeline && strings.Contains(err.Error(), "没有时间轴") {
-					_, _, msg, _ := fix.SetFlag(rec, "instrumental", true, dryRun)
+					ok, code, msg, params := fix.SetFlag(rec, "instrumental", true, dryRun)
 					if !dryRun {
 						fresh := jobs.RecheckTrack(rec, core.Str(rec["lrc_path"]), cfg)
 						if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
@@ -1602,11 +1602,21 @@ func Handler(assets fs.FS) http.Handler {
 							return
 						}
 					}
-					j.Logf("warn", fmt.Sprintf("%s：%s", core.Str(rec["name"]), msg))
-					j.SetSummary(core.Obj{"applied": []interface{}{core.Obj{"id": id, "name": core.Str(rec["name"]),
-						"details": "候选没有时间轴，已按纯音乐处理"}}})
+					// 阶段/日志/结果都带稳定 code：SetFlag 的 code 决定语义（占位歌词写入失败、
+					// 新建或替换），前端按 code 本地化；中文 msg 只作旧客户端兜底。
+					logCode := "lrc_no_timeline_instrumental"
+					if !ok || code == "flag_instrumental_placeholder_failed" {
+						logCode = "inst_write_failed"
+					}
+					j.LogP("warn", fmt.Sprintf("%s：%s", core.Str(rec["name"]), msg), logCode,
+						core.Obj{"name": core.Str(rec["name"])})
+					j.SetSummary(core.Obj{"applied": []interface{}{core.Obj{
+						"id": id, "name": core.Str(rec["name"]),
+						// details 是中文兜底（旧前端）；带 reason_code 时新前端按码本地化。
+						"details":     "候选没有时间轴，已按纯音乐处理",
+						"reason_code": code, "reason_params": params}}})
 					j.Tick(1, "")
-					j.SetStage("完成", "候选没有时间轴，已按纯音乐处理")
+					j.SetStageC("完成", "候选没有时间轴，已按纯音乐处理", "lrc_no_timeline_instrumental", core.Obj{})
 					j.SetStatus("done")
 					return
 				}

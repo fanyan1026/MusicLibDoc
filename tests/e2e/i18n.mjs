@@ -142,3 +142,19 @@ test("trId 按稳定 id 取英文，中文回退调用点默认值", async ({ pa
   // 中文界面用调用点默认值，所以改中文措辞不会影响英文表。
   expect(text.zh).toBe("原因");
 });
+
+test("跳过弹窗超过 100 条时提示剩余数量", async ({ page }) => {
+  await openHome(page);
+  await page.evaluate(() => {
+    window.setLang("en");
+    window.showFlagSkipped("Mark", Array.from({ length: 101 }, (_, i) => ({
+      name: `t${i}.flac`,
+      reason_code: "flag_lyrics_missing",
+      reason_params: {},
+    })));
+  });
+  await expect(page.locator("#modal")).toBeVisible();
+  // 表格只渲染前 100 条，第 101 条只在副标题里计数，不能静默丢弃。
+  await expect(page.locator("#modalBody tbody tr")).toHaveCount(100);
+  await expect(page.locator("#modalSub")).toContainText("1 more not shown");
+});
