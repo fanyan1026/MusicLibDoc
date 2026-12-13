@@ -178,7 +178,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     modal: typeof window.MLD?.ui?.showModal === "function"
       && typeof window.MLD?.ui?.hideModal === "function"
       && typeof window.MLD?.ui?.isCurrentModalRequest === "function",
-    candidates: typeof window.MLD?.ui?.openCandidates === "function",
+    candidates: typeof window.MLD?.ui?.openCandidates === "function"
+      && typeof window.MLD?.ui?.candidateSearchBar === "function"
+      && typeof window.MLD?.ui?.candidateCardsHtml === "function",
     editor: typeof window.MLD?.ui?.previewTrack === "function"
       && typeof window.MLD?.ui?.openTrackMetaEditor === "function"
       && typeof window.MLD?.ui?.openMetaEditor === "function"
