@@ -11,15 +11,24 @@ ES module `import` 表的草稿；`--verbose` 打印每个命名空间的成员�
 注意边是「运行时调用」语义，环路（A 调 B、B 调 A）在 IIFE 阶段是合法的，
 只有「加载时解构」才必须无环。
 
-退出码 1 表示有问题。用法：python tools/check_segment_deps.py [--verbose] [--graph]
+第三项检查是「显式依赖声明」：段间依赖必须写在 web-src/deps.json 里。
+deps.json 由 `--write-manifest` 生成（内容就是当前真实依赖边），此后任何
+新增跨段依赖都得先声明再落地——这样依赖变化在 diff 里可见、可审，
+也是将来改 ES module 时的 import 表。声明了不用、或用了没声明，都算失败。
+
+退出码 1 表示有问题。用法：
+    python tools/check_segment_deps.py [--verbose] [--graph]
+    python tools/check_segment_deps.py --write-manifest   # 重新生成 deps.json
 """
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
 
 WEB_SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
+DEPS_JSON = WEB_SRC / "deps.json"
 
 # 唯一全局入口对象，允许它自己是全局。
 ROOT = "MLD"
@@ -171,6 +180,42 @@ def scan_file(path: Path) -> tuple[dict[str, set[str]], set[str], set[str]]:
     return exports, containers, opaque
 
 
+def manifest_of(edges: dict[tuple[str, str], set[str]]) -> dict[str, dict[str, list[str]]]:
+    """把边表整理成 deps.json 的稳定结构：使用方 -> 定义方 -> [成员]。"""
+    out: dict[str, dict[str, list[str]]] = {}
+    for (src, dst), members in sorted(edges.items()):
+        out.setdefault(src, {})[dst] = sorted(members)
+    return dict(sorted(out.items()))
+
+
+def read_manifest() -> dict[str, dict[str, list[str]]]:
+    try:
+        raw = json.loads(DEPS_JSON.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except json.JSONDecodeError as e:
+        print(f"deps.json 解析失败：{e}", file=sys.stderr)
+        return {}
+    segs = raw.get("segments") or {}
+    return {k: {d: list(v) for d, v in sorted(val.items())} for k, val in sorted(segs.items())}
+
+
+def check_manifest(edges: dict[tuple[str, str], set[str]]) -> list[str]:
+    """声明的必须用、用的必须声明：两边做差集。"""
+    actual = manifest_of(edges)
+    declared = read_manifest()
+    out: list[str] = []
+    for src in sorted(set(actual) | set(declared)):
+        a, d = actual.get(src, {}), declared.get(src, {})
+        for dst in sorted(set(a) | set(d)):
+            used, said = set(a.get(dst, [])), set(d.get(dst, []))
+            for mem in sorted(used - said):
+                out.append(f"{src} -> {dst}: 新增依赖 {mem} 未声明（确认后跑 --write-manifest）")
+            for mem in sorted(said - used):
+                out.append(f"{src} -> {dst}: deps.json 声明了 {mem}，但代码已不再使用")
+    return out
+
+
 def main() -> int:
     verbose = "--verbose" in sys.argv
     files = sorted(WEB_SRC.glob("*.js"))
@@ -245,6 +290,26 @@ def main() -> int:
                         f"{p.name}:{ln}: 加载时解构晚加载段的 {container}.{name}"
                         f"（由 {definers[0]} 定义，排在本段之后）→ 改为运行时调用"
                     )
+                else:
+                    for f in definers:
+                        if f != p.name:
+                            edges.setdefault((p.name, f), set()).add(f"{container}.{name}")
+
+    if "--write-manifest" in sys.argv:
+        if problems:
+            print(f"分段依赖门禁失败：{len(problems)} 个问题（先修完再生成清单）")
+            for item in problems:
+                print("  -", item)
+            return 1
+        doc = {
+            "_comment": "分段间依赖声明。由 python tools/check_segment_deps.py --write-manifest 生成；"
+                        "手工改动后需与代码一致，否则门禁报错。结构：使用方 -> 定义方 -> 成员。",
+            "segments": manifest_of(edges),
+        }
+        DEPS_JSON.write_text(json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=False) + "\n",
+                             encoding="utf-8", newline="\n")
+        print(f"已写入 {DEPS_JSON.name}：{len(edges)} 条段间依赖")
+        return 0
 
     if verbose:
         for c in sorted(owners):
@@ -256,13 +321,16 @@ def main() -> int:
         for (src, dst), members in sorted(edges.items()):
             print(f"{src} -> {dst}: " + ", ".join(sorted(members)))
 
+    problems.extend(check_manifest(edges))
+
     if problems:
         print(f"分段依赖门禁失败：{len(problems)} 个问题")
         for item in problems:
             print("  -", item)
         return 1
 
-    print(f"分段依赖门禁通过：{len(files)} 段，{len(owners)} 个命名空间，无未知引用、无晚加载解构")
+    print(f"分段依赖门禁通过：{len(files)} 段，{len(owners)} 个命名空间，"
+          f"{len(edges)} 条已声明依赖，无未知引用、无晚加载解构")
     return 0
 
 

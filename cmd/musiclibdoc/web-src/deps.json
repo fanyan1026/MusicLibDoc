@@ -1,0 +1,2522 @@
+{
+  "_comment": "分段间依赖声明。由 python tools/check_segment_deps.py --write-manifest 生成；手工改动后需与代码一致，否则门禁报错。结构：使用方 -> 定义方 -> 成员。",
+  "segments": {
+    "01-core.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApi"
+      ]
+    },
+    "01a-theme.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$",
+        "dom.$$"
+      ]
+    },
+    "02-library.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$",
+        "net.api"
+      ],
+      "02a-library-stats.js": [
+        "library.renderStats"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "08a2-job-list.js": [
+        "jobs.renderJobList"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ]
+    },
+    "02a-library-stats.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "00-state.js": [
+        "shared.refreshPromise"
+      ],
+      "01-core.js": [
+        "dom.$"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "09-settings.js": [
+        "shared.refreshPromise"
+      ]
+    },
+    "02b-library-tracks.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc"
+      ],
+      "02a-library-stats.js": [
+        "library.hasInfoIssue"
+      ],
+      "05-album-detail.js": [
+        "detail.openAlbum"
+      ],
+      "05b-track-card.js": [
+        "detail.trackActionButtons"
+      ],
+      "06a-actions-core.js": [
+        "actions.flagTrack",
+        "actions.trackById"
+      ],
+      "06a1-inline-lyrics.js": [
+        "actions.inlineExport",
+        "actions.inlineWrite"
+      ],
+      "06b2-download-fix-actions.js": [
+        "actions.fixTrackCode",
+        "actions.renameAudioTrack"
+      ],
+      "06d-actions-auto.js": [
+        "actions.scrapeTrackTags"
+      ],
+      "07a-candidates.js": [
+        "ui.openCandidates"
+      ],
+      "07b-meta-editor.js": [
+        "ui.openTrackMetaEditor",
+        "ui.previewTrack"
+      ],
+      "07b1-lyric-editor.js": [
+        "ui.openEditor"
+      ],
+      "07c-playback.js": [
+        "ui.playTrack"
+      ]
+    },
+    "02b1-library-track-stats.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.STAT_PAGE_SIZE",
+        "core.esc",
+        "dom.$",
+        "dom.$$"
+      ],
+      "02a-library-stats.js": [
+        "library.statRows"
+      ],
+      "02b-library-tracks.js": [
+        "library.handleTrackTool",
+        "library.statRowHtml"
+      ],
+      "02b3-library-tracks-load.js": [
+        "library.tracksPending"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree"
+      ],
+      "04a-selection.js": [
+        "main.updateSelInfo"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "04d1-tool-actions.js": [
+        "main.renderToolActions"
+      ],
+      "05-album-detail.js": [
+        "detail.openAlbum"
+      ],
+      "05a1-album-pager.js": [
+        "detail.pageMeta",
+        "detail.pagerHtml",
+        "detail.setPager"
+      ]
+    },
+    "02b2-library-dir-tracks.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.STAT_PAGE_SIZE",
+        "core.esc",
+        "dom.$",
+        "dom.$$"
+      ],
+      "02b-library-tracks.js": [
+        "library.handleTrackTool",
+        "library.statRowHtml"
+      ],
+      "02b3-library-tracks-load.js": [
+        "library.tracksPending"
+      ],
+      "03-dir-tree.js": [
+        "tree.albumOfTrack"
+      ],
+      "03b-dir-tree-norm.js": [
+        "tree.coreNormPath"
+      ],
+      "03c-dir-tree-bind.js": [
+        "tree.tracksInDir"
+      ],
+      "04a-selection.js": [
+        "main.updateSelInfo"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "04d1-tool-actions.js": [
+        "main.renderToolActions"
+      ],
+      "05a1-album-pager.js": [
+        "detail.pageMeta",
+        "detail.pagerHtml",
+        "detail.setPager"
+      ]
+    },
+    "02b3-library-tracks-load.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "net.api"
+      ]
+    },
+    "03-dir-tree.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "dom.$",
+        "dom.$$"
+      ],
+      "02b3-library-tracks-load.js": [
+        "library.tracksPending"
+      ],
+      "03b-dir-tree-render.js": [
+        "tree.renderDirTree"
+      ],
+      "03c-dir-tree-bind.js": [
+        "tree.bindTree",
+        "tree.tracksInDir"
+      ],
+      "04a-selection.js": [
+        "main.updateSelInfo"
+      ]
+    },
+    "03a-dir-tags.js": {
+      "00-i18n.js": [
+        "i18n.apiErrTexts",
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "dom.$$",
+        "net.api"
+      ],
+      "02-library.js": [
+        "library.loadLibrary"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree",
+        "tree.selectedTracksInDir"
+      ],
+      "03b-dir-tree-norm.js": [
+        "tree.coreNormPath"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "05-album-detail.js": [
+        "ui.confirmDo"
+      ],
+      "06a-actions-core.js": [
+        "actions.withDryRun"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ]
+    },
+    "03b-dir-tree-build.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "03b-dir-tree-norm.js": [
+        "tree.coreNormPath",
+        "tree.dirKey"
+      ]
+    },
+    "03b-dir-tree-render.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "dom.$"
+      ],
+      "02b3-library-tracks-load.js": [
+        "library.tracksPending"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree"
+      ],
+      "03b-dir-tree-build.js": [
+        "tree.buildDirTree"
+      ],
+      "03c-dir-tree-bind.js": [
+        "tree.bindDirTree"
+      ],
+      "04a-selection.js": [
+        "main.updateSelInfo"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ]
+    },
+    "03c-dir-tree-bind.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.toast",
+        "dom.$",
+        "dom.$$"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree"
+      ],
+      "03b-dir-tree-norm.js": [
+        "tree.dirKey"
+      ],
+      "03b-dir-tree-render.js": [
+        "tree.renderDirTree"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "04b2-category-menu.js": [
+        "main.renderMenu"
+      ],
+      "05-album-detail.js": [
+        "detail.openAlbum"
+      ]
+    },
+    "04a-selection.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem",
+        "i18n.trId",
+        "i18n.trServer"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ],
+      "02-library.js": [
+        "library.ensureAlbumTracks"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "06a-actions-core.js": [
+        "actions.withDryRun"
+      ],
+      "07-modal.js": [
+        "ui.showModal"
+      ],
+      "09-settings.js": [
+        "settings.refreshData"
+      ]
+    },
+    "04b-main-render.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "dom.$"
+      ],
+      "02b1-library-track-stats.js": [
+        "library.renderTrackResults"
+      ],
+      "02b2-library-dir-tracks.js": [
+        "library.renderDirTracks"
+      ],
+      "04a-selection.js": [
+        "main.updateSelInfo"
+      ],
+      "04b2-category-menu.js": [
+        "main.renderMenu"
+      ],
+      "05-album-detail.js": [
+        "detail.renderDetail"
+      ],
+      "05a-album-grid.js": [
+        "detail.renderGrid"
+      ]
+    },
+    "04b1-category-counts.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "02a-library-stats.js": [
+        "library.hasInfoIssue"
+      ]
+    },
+    "04b2-category-menu.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "dom.$$"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree"
+      ],
+      "04a-selection.js": [
+        "main.updateSelInfo"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "04b1-category-counts.js": [
+        "main.categoryCounts"
+      ],
+      "04d1-tool-actions.js": [
+        "main.renderToolActions"
+      ]
+    },
+    "04c-album-actions.js": {
+      "06a-actions-core.js": [
+        "actions.localActionsFor"
+      ]
+    },
+    "04c-album-plan.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$$"
+      ],
+      "04c-album-actions.js": [
+        "main.albumUiState"
+      ],
+      "06b-download-fix.js": [
+        "actions.albumById",
+        "actions.albumIsMatched",
+        "actions.autoMatchAlbum",
+        "actions.previewAlbumDownload"
+      ],
+      "06b2-download-fix-actions.js": [
+        "actions.fixAlbum"
+      ],
+      "06c-actions-album.js": [
+        "actions.verifyContent"
+      ],
+      "06e3-version-picker.js": [
+        "actions.openVersions"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ]
+    },
+    "04c1-fix-actions.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast"
+      ],
+      "04c-album-actions.js": [
+        "main.selectedDownloadTrackIds",
+        "main.selectedIssueCodes",
+        "main.selectedTrackIds"
+      ],
+      "06a-actions-core.js": [
+        "actions.withDryRun"
+      ],
+      "06c-actions-album.js": [
+        "actions.batchFixTracks"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ]
+    },
+    "04d1-tool-actions.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$"
+      ],
+      "02a-library-stats.js": [
+        "library.statRows"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree",
+        "tree.selectedTracksInDir"
+      ],
+      "03c-dir-tree-bind.js": [
+        "tree.tracksInDir"
+      ],
+      "04b-main-render.js": [
+        "main.menuBtn",
+        "main.renderMain"
+      ],
+      "05a-album-grid.js": [
+        "detail.viewAlbums"
+      ]
+    },
+    "04d2-album-badges.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc"
+      ]
+    },
+    "05-album-detail.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.mediaUrl",
+        "dom.$",
+        "dom.$$"
+      ],
+      "02-library.js": [
+        "library.ensureAlbumTracks"
+      ],
+      "04a-selection.js": [
+        "main.updateSelInfo"
+      ],
+      "04b2-category-menu.js": [
+        "main.renderMenu"
+      ],
+      "04d2-album-badges.js": [
+        "main.albumStateTags"
+      ],
+      "05a-album-grid.js": [
+        "detail.renderGrid"
+      ],
+      "05a0-album-actions.js": [
+        "detail.albumDetailPlan",
+        "detail.handleDetailAction"
+      ],
+      "05a1-album-pager.js": [
+        "detail.setPager"
+      ],
+      "05b-track-card.js": [
+        "detail.albumTrackCardHtml"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ]
+    },
+    "05a-album-grid.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.GRID_PAGE_SIZE",
+        "core.esc",
+        "core.mediaUrl",
+        "dom.$",
+        "dom.$$"
+      ],
+      "02b2-library-dir-tracks.js": [
+        "library.renderDirTracks"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree"
+      ],
+      "04a-selection.js": [
+        "main.updateSelInfo"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "04b2-category-menu.js": [
+        "main.renderMenu"
+      ],
+      "04c-album-plan.js": [
+        "main.albumCardActions",
+        "main.openAlbumPlan"
+      ],
+      "04d1-tool-actions.js": [
+        "main.renderToolActions"
+      ],
+      "04d2-album-badges.js": [
+        "main.albumIssueTags",
+        "main.albumNameLine",
+        "main.albumStateTags"
+      ],
+      "05-album-detail.js": [
+        "detail.openAlbum"
+      ],
+      "05a1-album-pager.js": [
+        "detail.pageMeta",
+        "detail.pagerHtml",
+        "detail.setPager"
+      ],
+      "06b-download-fix.js": [
+        "actions.albumById",
+        "actions.autoMatchAlbum"
+      ],
+      "06c-actions-album.js": [
+        "actions.verifyContent"
+      ],
+      "06d-actions-auto.js": [
+        "actions.confirmAlbumSuggestion",
+        "actions.scrapeAlbumTags"
+      ]
+    },
+    "05a0-album-actions.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.toast"
+      ],
+      "03a-dir-tags.js": [
+        "tree.openDirTagsEditor"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "04c-album-actions.js": [
+        "main.albumUiState"
+      ],
+      "04c-album-plan.js": [
+        "main.openAlbumPlan"
+      ],
+      "06a-actions-core.js": [
+        "actions.flagTrack",
+        "actions.trackById"
+      ],
+      "06a1-inline-lyrics.js": [
+        "actions.inlineExport",
+        "actions.inlineWrite"
+      ],
+      "06b-download-fix.js": [
+        "actions.autoMatchAlbum",
+        "actions.downloadAlbumFlow"
+      ],
+      "06b2-download-fix-actions.js": [
+        "actions.fixAlbum",
+        "actions.fixTrackCode",
+        "actions.renameAudioTrack"
+      ],
+      "06c-actions-album.js": [
+        "actions.verifyContent"
+      ],
+      "06d-actions-auto.js": [
+        "actions.confirmAlbumSuggestion",
+        "actions.scrapeAlbumTags",
+        "actions.scrapeTrackTags"
+      ],
+      "06e2-unmatch.js": [
+        "actions.unmatchAlbum"
+      ],
+      "06e3-version-picker.js": [
+        "actions.openVersions"
+      ],
+      "07a-candidates.js": [
+        "ui.openCandidates"
+      ],
+      "07b-meta-editor.js": [
+        "ui.openTrackMetaEditor",
+        "ui.previewTrack"
+      ],
+      "07b1-lyric-editor.js": [
+        "ui.openEditor"
+      ],
+      "07c-playback.js": [
+        "ui.playTrack"
+      ]
+    },
+    "05a1-album-pager.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$"
+      ],
+      "02b1-library-track-stats.js": [
+        "library.renderTrackResults"
+      ],
+      "02b2-library-dir-tracks.js": [
+        "library.renderDirTracks"
+      ],
+      "05a-album-grid.js": [
+        "detail.renderGrid"
+      ]
+    },
+    "05b-track-card.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trIssueLabel",
+        "i18n.trLyricReview",
+        "i18n.trServer"
+      ],
+      "01-core.js": [
+        "core.esc"
+      ],
+      "05b1-track-action-plan.js": [
+        "detail.trackActionPlan"
+      ]
+    },
+    "05b1-track-action-plan.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "06a-actions-core.js": [
+        "actions.hasFixable"
+      ]
+    },
+    "06a-actions-core.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem",
+        "i18n.trServer"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast",
+        "dom.$"
+      ],
+      "04a-selection.js": [
+        "main.patchLocalTrack"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "05-album-detail.js": [
+        "detail.renderDetail"
+      ],
+      "06b3-modal-jobs.js": [
+        "actions.trackModalJob"
+      ],
+      "07-modal.js": [
+        "ui.isCurrentModalRequest"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ],
+      "09-settings.js": [
+        "settings.refreshData"
+      ]
+    },
+    "06a1-inline-lyrics.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast"
+      ],
+      "05-album-detail.js": [
+        "ui.confirmDo"
+      ],
+      "06a-actions-core.js": [
+        "actions.dryRunNow",
+        "actions.trackById",
+        "actions.withDryRun"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ]
+    },
+    "06b-download-fix.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "06a-actions-core.js": [
+        "actions.runQueryJob"
+      ],
+      "06b1-download-preview.js": [
+        "actions.renderDownloadPreview"
+      ],
+      "06c-actions-album.js": [
+        "actions.resolveAlbums"
+      ],
+      "06e3-version-picker.js": [
+        "actions.openVersions"
+      ],
+      "07-modal.js": [
+        "ui.isCurrentModalRequest",
+        "ui.showModal"
+      ]
+    },
+    "06b0-download-row.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc"
+      ]
+    },
+    "06b1-download-preview.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "dom.$$"
+      ],
+      "06a-actions-core.js": [
+        "actions.startJob",
+        "actions.withDryRun"
+      ],
+      "06b0-download-row.js": [
+        "actions.pvTrackPickable"
+      ],
+      "06b1a-download-compare.js": [
+        "actions.pvCompareRows",
+        "actions.pvTrackRows"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ]
+    },
+    "06b1a-download-compare.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc"
+      ],
+      "06b0-download-row.js": [
+        "actions.compareLyricLinesHTML",
+        "actions.pvTrackMeta",
+        "actions.pvTrackPickable"
+      ]
+    },
+    "06b2-download-fix-actions.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast"
+      ],
+      "02-library.js": [
+        "library.ensureAlbumTracks"
+      ],
+      "04c-album-plan.js": [
+        "main.openAlbumPlan"
+      ],
+      "06a-actions-core.js": [
+        "actions.localActionsFor",
+        "actions.startJob",
+        "actions.withDryRun"
+      ],
+      "06b-download-fix.js": [
+        "actions.albumById",
+        "actions.albumIsMatched"
+      ],
+      "06c-actions-album.js": [
+        "actions.quickFix"
+      ],
+      "09-settings.js": [
+        "settings.refreshData"
+      ]
+    },
+    "06b3-modal-jobs.js": {
+      "01-core.js": [
+        "core.api"
+      ]
+    },
+    "06c-actions-album.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast"
+      ],
+      "02-library.js": [
+        "library.ensureAlbumTracks"
+      ],
+      "04c-album-actions.js": [
+        "main.selectedTrackIds"
+      ],
+      "06a-actions-core.js": [
+        "actions.dryRunNow",
+        "actions.localActionsFor",
+        "actions.startJob",
+        "actions.withDryRun"
+      ],
+      "06b-download-fix.js": [
+        "actions.albumById",
+        "actions.albumIsMatched",
+        "actions.albumPlatformLabel"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ]
+    },
+    "06d-actions-auto.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast"
+      ],
+      "02-library.js": [
+        "library.ensureAlbumTracks",
+        "library.loadLibrary"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "06a-actions-core.js": [
+        "actions.startJob",
+        "actions.withDryRun"
+      ],
+      "07b-meta-editor.js": [
+        "ui.openAlbumTagPreview"
+      ]
+    },
+    "06e1-version-search.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ],
+      "06e3-version-picker.js": [
+        "actions.openVersions"
+      ]
+    },
+    "06e2-unmatch.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast"
+      ],
+      "02-library.js": [
+        "library.loadLibrary"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "05-album-detail.js": [
+        "ui.confirmDo"
+      ]
+    },
+    "06e3-version-list.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApi"
+      ],
+      "01-core.js": [
+        "core.esc"
+      ]
+    },
+    "06e3-version-picker.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$",
+        "dom.$$"
+      ],
+      "06a-actions-core.js": [
+        "actions.runQueryJob"
+      ],
+      "06c-actions-album.js": [
+        "actions.fallbackAlbumTracks"
+      ],
+      "06e1-version-search.js": [
+        "actions.bindVersionSearch",
+        "actions.versionSearchHtml"
+      ],
+      "06e3-version-list.js": [
+        "actions.versionListHtml"
+      ],
+      "06e4-version-pick.js": [
+        "actions.pickAlbumVersion"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.isCurrentModalRequest",
+        "ui.showModal"
+      ]
+    },
+    "06e4-version-pick.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "00-state.js": [
+        "shared.modalRequestSeq"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast",
+        "dom.$$"
+      ],
+      "02-library.js": [
+        "library.loadLibrary"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "06b-download-fix.js": [
+        "actions.previewAlbumDownload"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.isCurrentModalRequest"
+      ]
+    },
+    "07-modal.js": {
+      "00-state.js": [
+        "shared.modalRequestSeq"
+      ],
+      "01-core.js": [
+        "dom.$"
+      ],
+      "06b3-modal-jobs.js": [
+        "actions.cancelModalJobs"
+      ]
+    },
+    "07a-candidates.js": {
+      "00-i18n.js": [
+        "i18n.apiErrTexts",
+        "i18n.tr",
+        "i18n.trApiItem",
+        "i18n.trServer"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "dom.$$",
+        "net.api"
+      ],
+      "06a-actions-core.js": [
+        "actions.runQueryJob",
+        "actions.startJob",
+        "actions.withDryRun"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.isCurrentModalRequest",
+        "ui.showModal"
+      ],
+      "07a1-candidate-cards.js": [
+        "ui.candidateCardsHtml",
+        "ui.candidateSearchBar"
+      ],
+      "09-settings.js": [
+        "settings.refreshData"
+      ]
+    },
+    "07a1-candidate-cards.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc"
+      ]
+    },
+    "07b-meta-editor.js": {
+      "00-i18n.js": [
+        "i18n.apiErrTexts",
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "net.api"
+      ],
+      "02-library.js": [
+        "library.loadLibrary"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "05-album-detail.js": [
+        "ui.confirmDo"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ],
+      "07b1-lyric-editor.js": [
+        "ui.openEditor"
+      ],
+      "07b2-cover-picker.js": [
+        "ui.cssAttr"
+      ],
+      "07b3-meta-cover.js": [
+        "ui.metaCoverBlock",
+        "ui.wireMetaCover"
+      ]
+    },
+    "07b1-lyric-editor.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem"
+      ],
+      "00-state.js": [
+        "shared.modalRequestSeq"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "dom.$$",
+        "net.api"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.isCurrentModalRequest",
+        "ui.showModal"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ],
+      "09-settings.js": [
+        "settings.refreshData"
+      ]
+    },
+    "07b2-cover-picker.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ]
+    },
+    "07b3-meta-cover.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.mediaUrl",
+        "core.toast",
+        "dom.$"
+      ],
+      "07b2-cover-picker.js": [
+        "ui.pickImageAsJPEG"
+      ]
+    },
+    "07c-playback.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.mediaUrl",
+        "core.toast",
+        "dom.$",
+        "dom.$$",
+        "net.api",
+        "net.apiUrl"
+      ],
+      "07-modal.js": [
+        "ui.showModal"
+      ],
+      "07c1-playback-lyric.js": [
+        "ui.lyricRowsHtml",
+        "ui.offsetToolsHtml"
+      ],
+      "07c2-audio-diagnose.js": [
+        "ui.reportAudioError"
+      ],
+      "08-jobs.js": [
+        "jobs.fmtTimeCS",
+        "jobs.offsetLabel"
+      ],
+      "09-settings.js": [
+        "settings.refreshData"
+      ]
+    },
+    "07c1-playback-lyric.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc"
+      ],
+      "08-jobs.js": [
+        "jobs.fmtTimeCS",
+        "jobs.offsetLabel"
+      ]
+    },
+    "07c2-audio-diagnose.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApi"
+      ],
+      "01-core.js": [
+        "core.toast",
+        "net.api"
+      ]
+    },
+    "08-jobs.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$",
+        "net.api"
+      ],
+      "06b-download-fix.js": [
+        "actions.applyLiveResolveItems",
+        "actions.renderMainKeepScroll"
+      ],
+      "08-jobs2-scan-slot.js": [
+        "jobs.syncScanBusy"
+      ],
+      "08a-job-detail.js": [
+        "jobs.renderJob"
+      ],
+      "08a2-job-list.js": [
+        "jobs.renderJobList"
+      ],
+      "08b-job-watch.js": [
+        "jobs.finishWatcher"
+      ],
+      "08b1a-job-watch-error.js": [
+        "jobs.finishWatcherWithError"
+      ]
+    },
+    "08-jobs2-scan-slot.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$",
+        "net.api"
+      ],
+      "08-jobs.js": [
+        "jobs.liveWatchers"
+      ]
+    },
+    "08a-job-detail.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trJobLog",
+        "i18n.trJobMessage",
+        "i18n.trJobTitle"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "dom.$"
+      ],
+      "06a-actions-core.js": [
+        "actions.syncJobbarSpace"
+      ],
+      "08-jobs.js": [
+        "jobs.jobPct",
+        "jobs.syncJobClose"
+      ],
+      "08a-job-result.js": [
+        "jobs.jobResultHtml"
+      ],
+      "08a1-job-modal.js": [
+        "jobs.renderJobDetail"
+      ]
+    },
+    "08a-job-result.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trAction",
+        "i18n.trApiItem",
+        "i18n.trFixDetails",
+        "i18n.trJobResult",
+        "i18n.trServer"
+      ],
+      "01-core.js": [
+        "core.API_BASE",
+        "core.esc"
+      ]
+    },
+    "08a1-job-modal.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trJobMessage",
+        "i18n.trJobTitle"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "net.api"
+      ],
+      "08-jobs.js": [
+        "jobs.jobPct"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ]
+    },
+    "08a2-job-list.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem",
+        "i18n.trJobMessage",
+        "i18n.trJobTitle",
+        "i18n.trServer"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "net.api"
+      ],
+      "08-jobs.js": [
+        "jobs.jobPct"
+      ]
+    },
+    "08b-job-watch.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem",
+        "i18n.trJobLog",
+        "i18n.trServer"
+      ],
+      "01-core.js": [
+        "core.toast",
+        "dom.$",
+        "net.api"
+      ],
+      "02b1-library-track-stats.js": [
+        "library.renderTrackResults"
+      ],
+      "04a-selection.js": [
+        "main.patchLocalTrack"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "05-album-detail.js": [
+        "detail.renderDetail"
+      ],
+      "08-jobs.js": [
+        "jobs.ensureJobPoller",
+        "jobs.liveWatchers",
+        "jobs.syncJobClose"
+      ],
+      "08-jobs2-scan-slot.js": [
+        "jobs.syncScanBusy"
+      ],
+      "08a-job-detail.js": [
+        "jobs.renderJob"
+      ],
+      "08a2-job-list.js": [
+        "jobs.pollJobs"
+      ],
+      "08b1-lib-refresh.js": [
+        "jobs.scheduleLibRefresh"
+      ],
+      "09b-organize.js": [
+        "organize.orgMarkPreviewStale"
+      ]
+    },
+    "08b1-lib-refresh.js": {
+      "09-settings.js": [
+        "settings.refreshData"
+      ]
+    },
+    "08b1a-job-watch-error.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.toast"
+      ],
+      "08-jobs.js": [
+        "jobs.liveWatchers",
+        "jobs.syncJobClose"
+      ],
+      "08-jobs2-scan-slot.js": [
+        "jobs.syncScanBusy"
+      ],
+      "08a-job-detail.js": [
+        "jobs.renderJob"
+      ]
+    },
+    "09-settings.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "00-state.js": [
+        "shared.libStatsSig",
+        "shared.refreshPromise"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast"
+      ],
+      "02-library.js": [
+        "library.loadLibrary",
+        "library.loadStatus"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "05-album-detail.js": [
+        "detail.renderDetail"
+      ],
+      "09b-organize.js": [
+        "organize.orgMarkPreviewStale"
+      ],
+      "09c-intake.js": [
+        "intake.loadIntakeQueue"
+      ],
+      "09c0-intake-model.js": [
+        "intake.intakeDraftDirty"
+      ],
+      "99-boot.js": [
+        "shared.libStatsSig"
+      ]
+    },
+    "09a-tools.js": {
+      "01-core.js": [
+        "dom.$",
+        "dom.$$"
+      ],
+      "09a0-tools-categories.js": [
+        "tools.catDirRowsFromConfig"
+      ],
+      "09a5-tools-table.js": [
+        "tools.renderCatDirRows"
+      ],
+      "09d0-regions-rules.js": [
+        "regions.categoryLines"
+      ],
+      "09h1-settings-open.js": [
+        "settings.loadCatDirCandidates"
+      ]
+    },
+    "09a0-tools-categories.js": {
+      "01-core.js": [
+        "dom.$"
+      ],
+      "09a-tools.js": [
+        "tools.BUILTIN_CATS",
+        "tools.BUILTIN_CAT_CODES"
+      ],
+      "09d0-regions-rules.js": [
+        "regions.parseCategoryLines"
+      ]
+    },
+    "09a1-tool-pages.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$",
+        "dom.$$"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "09a1a-tool-init.js": [
+        "tools.initCueTool",
+        "tools.initOrganizeTool"
+      ],
+      "09c2-intake-actions.js": [
+        "intake.initIntakeTool"
+      ]
+    },
+    "09a1a-tool-init.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ],
+      "09a-tools.js": [
+        "tools.fillOrgForm"
+      ],
+      "09a4-cue.js": [
+        "services.renderCueList",
+        "services.scanCue"
+      ],
+      "09b-organize.js": [
+        "organize.previewOrganize"
+      ],
+      "09b2-organize-render.js": [
+        "organize.renderOrganizePreview"
+      ],
+      "09c1-intake-render.js": [
+        "intake.renderIntakeList"
+      ],
+      "09d-regions.js": [
+        "regions.loadOrgStyle"
+      ],
+      "09d1-regions-view.js": [
+        "regions.loadRegions"
+      ]
+    },
+    "09a2-drawer.js": {
+      "00-state.js": [
+        "shared.cacheBusyTimer"
+      ],
+      "01-core.js": [
+        "dom.$"
+      ],
+      "09g-settings-panels.js": [
+        "settings.cacheSectionVisible",
+        "settings.loadCacheInfo",
+        "shared.cacheBusyTimer"
+      ],
+      "09g3-settings-dirprobe.js": [
+        "settings.loadDirProbe",
+        "settings.stopDirProbeTimer"
+      ],
+      "09h-settings-drawer.js": [
+        "shared.cacheBusyTimer"
+      ]
+    },
+    "09a2-services.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ]
+    },
+    "09a2c-services-cookie.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast",
+        "dom.$"
+      ],
+      "09a2d-services-cookie-check.js": [
+        "services.invalidateCookieState"
+      ]
+    },
+    "09a2d-services-cookie-check.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ]
+    },
+    "09a3-services-net.js": {
+      "00-i18n.js": [
+        "i18n.apiErrTexts",
+        "i18n.tr",
+        "i18n.trApiItem"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ],
+      "06a-actions-core.js": [
+        "actions.runQueryJob"
+      ]
+    },
+    "09a4-cue.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ],
+      "09a1a-tool-init.js": [
+        "tools.renderToolFolders",
+        "tools.toolFilteredItems"
+      ]
+    },
+    "09a4a-cue-actions.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ],
+      "09a4-cue.js": [
+        "services.scanCue"
+      ],
+      "09b-organize.js": [
+        "organize.jobFailText"
+      ]
+    },
+    "09a5-tools-table.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "00-state.js": [
+        "shared.catDirRows"
+      ],
+      "01-core.js": [
+        "dom.$"
+      ],
+      "09a-tools.js": [
+        "shared.catDirRows"
+      ],
+      "09a0-tools-categories.js": [
+        "tools.catDirSeedRows",
+        "tools.escapeAttr"
+      ],
+      "10b1-events-main.js": [
+        "shared.catDirRows"
+      ]
+    },
+    "09b-organize.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ],
+      "09a0-tools-categories.js": [
+        "tools.orgCategoryTablePayload",
+        "tools.orgRegionsPayload"
+      ],
+      "09a1a-tool-init.js": [
+        "tools.renderToolFolders",
+        "tools.toolFilteredItems"
+      ],
+      "09b2-organize-render.js": [
+        "organize.renderOrganizePreview"
+      ],
+      "09b4-organize-labels.js": [
+        "organize.orgPreviewMeta"
+      ]
+    },
+    "09b0-organize-ops.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trOrganizeNote",
+        "i18n.trResponseWarning"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast",
+        "dom.$"
+      ],
+      "09b-organize.js": [
+        "organize.orgDropItem",
+        "organize.previewOrganize"
+      ],
+      "09b4-organize-labels.js": [
+        "organize.orgAlbumKey",
+        "organize.orgCanPlace"
+      ],
+      "09c-intake.js": [
+        "intake.loadIntakeQueue"
+      ]
+    },
+    "09b1-organize-run.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ],
+      "09b-organize.js": [
+        "organize.jobFailText",
+        "organize.orgClearPreviewStale",
+        "organize.orgFormSnapshot",
+        "organize.previewOrganize"
+      ],
+      "09c-intake.js": [
+        "intake.loadIntakeQueue"
+      ]
+    },
+    "09b2-organize-render.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "dom.$"
+      ],
+      "09a1a-tool-init.js": [
+        "tools.currentToolFolder",
+        "tools.toolFilteredItems",
+        "tools.toolFolderLabel"
+      ],
+      "09b4-organize-labels.js": [
+        "organize.orgAlbumKey",
+        "organize.orgAlbumLabel",
+        "organize.orgBadge",
+        "organize.orgCanPlace",
+        "organize.orgPreviewMeta"
+      ]
+    },
+    "09b3-organize-tags.js": {
+      "00-i18n.js": [
+        "i18n.apiErrTexts",
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ],
+      "09b-organize.js": [
+        "organize.previewOrganize"
+      ],
+      "09b4-organize-labels.js": [
+        "organize.orgAlbumKey"
+      ]
+    },
+    "09b3a-org-tag-single.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ],
+      "09b-organize.js": [
+        "organize.previewOrganize"
+      ]
+    },
+    "09b4-organize-labels.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc"
+      ]
+    },
+    "09c-intake.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ],
+      "04b2-category-menu.js": [
+        "main.renderMenu"
+      ],
+      "09-settings.js": [
+        "settings.refreshData"
+      ],
+      "09c0-intake-model.js": [
+        "intake.intakeItemById"
+      ],
+      "09c1-intake-detail.js": [
+        "intake.renderIntakeDetail"
+      ],
+      "09c1-intake-render.js": [
+        "intake.renderIntakeList",
+        "intake.renderIntakeScopeTabs"
+      ]
+    },
+    "09c0-intake-model.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$"
+      ]
+    },
+    "09c1-intake-detail.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trOrganizeNote"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "dom.$"
+      ],
+      "09c-intake.js": [
+        "intake.ignoreIntake",
+        "intake.revertIntake"
+      ],
+      "09c0-intake-model.js": [
+        "intake.intakeAlbumItems",
+        "intake.intakeItemById",
+        "intake.intakeSideTag",
+        "intake.intakeTitleOf"
+      ],
+      "09c2-intake-actions.js": [
+        "intake.saveIntakePath"
+      ],
+      "09c3-intake-tags.js": [
+        "intake.openIntakeTagEditor"
+      ],
+      "09c4-intake-mark.js": [
+        "intake.markIntake",
+        "intake.markIntakeAlbum",
+        "intake.revertIntakeAlbum"
+      ]
+    },
+    "09c1-intake-render.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "dom.$",
+        "dom.$$"
+      ],
+      "09c-intake.js": [
+        "intake.loadIntakeQueue"
+      ],
+      "09c0-intake-model.js": [
+        "intake.intakeAlbumKey",
+        "intake.intakeAlbumName",
+        "intake.intakeSideTag",
+        "intake.intakeTitleOf"
+      ]
+    },
+    "09c2-intake-actions.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trOrganizeNote"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast",
+        "dom.$"
+      ],
+      "06a-actions-core.js": [
+        "actions.startJob"
+      ],
+      "09a1a-tool-init.js": [
+        "tools.renderToolFolders"
+      ],
+      "09c-intake.js": [
+        "intake.loadIntakeQueue"
+      ],
+      "09c1-intake-detail.js": [
+        "intake.renderIntakeDetail"
+      ],
+      "09c1-intake-render.js": [
+        "intake.renderIntakeList",
+        "intake.renderIntakeScopeTabs"
+      ]
+    },
+    "09c3-intake-tags.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ],
+      "09c-intake.js": [
+        "intake.loadIntakeQueue"
+      ],
+      "09c0-intake-model.js": [
+        "intake.intakeTitleOf"
+      ],
+      "09c2-intake-actions.js": [
+        "intake.triggerIntakeScan"
+      ]
+    },
+    "09c4-intake-mark.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast"
+      ],
+      "09-settings.js": [
+        "settings.refreshData"
+      ],
+      "09c-intake.js": [
+        "intake.loadIntakeQueue"
+      ],
+      "09c0-intake-model.js": [
+        "intake.intakeAlbumItems",
+        "intake.intakeAlbumKey",
+        "intake.intakeAlbumName"
+      ]
+    },
+    "09d-regions.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ]
+    },
+    "09d1-regions-view.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ],
+      "08b-job-watch.js": [
+        "jobs.watchJob"
+      ]
+    },
+    "09e-settings-save.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.toast",
+        "dom.$",
+        "net.api"
+      ],
+      "09a2-drawer.js": [
+        "tools.closeDrawer"
+      ],
+      "09a2c-services-cookie.js": [
+        "services.renderCookieSaved"
+      ],
+      "09e1-auto-modal.js": [
+        "pages.settings"
+      ],
+      "09e2-config-payload.js": [
+        "pages.settings",
+        "pages.settings.configSaveBody"
+      ],
+      "09g2-settings-notify.js": [
+        "settings.validateNotifyConfig"
+      ]
+    },
+    "09e1-auto-modal.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "net.api"
+      ],
+      "06a-actions-core.js": [
+        "actions.startJob"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ],
+      "09e-settings-save.js": [
+        "pages.settings"
+      ],
+      "09e2-config-payload.js": [
+        "pages.settings"
+      ],
+      "09h1-settings-open.js": [
+        "settings.openDrawer"
+      ]
+    },
+    "09e2-config-payload.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$"
+      ],
+      "09a0-tools-categories.js": [
+        "tools.orgCategoryTablePayload",
+        "tools.orgRegionsPayload"
+      ],
+      "09e-settings-save.js": [
+        "pages.settings"
+      ],
+      "09e1-auto-modal.js": [
+        "pages.settings"
+      ],
+      "09g2-settings-notify.js": [
+        "settings.notifyFormBody"
+      ]
+    },
+    "09f-about.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "dom.$",
+        "net.apiUrl"
+      ]
+    },
+    "09g-settings-panels.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "00-state.js": [
+        "shared.cacheBusyTimer",
+        "shared.drawerOpen"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ],
+      "09a2-drawer.js": [
+        "shared.cacheBusyTimer",
+        "shared.drawerOpen"
+      ],
+      "09h-settings-drawer.js": [
+        "settings.fmtBytes",
+        "shared.cacheBusyTimer"
+      ]
+    },
+    "09g1-settings-autoscrape.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trAutoScrapeSummary"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ]
+    },
+    "09g2-settings-notify.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "dom.$"
+      ]
+    },
+    "09g3-settings-dirprobe.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "00-state.js": [
+        "shared.drawerOpen"
+      ],
+      "01-core.js": [
+        "core.API_BASE",
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$"
+      ],
+      "09a2-drawer.js": [
+        "shared.drawerOpen"
+      ],
+      "09g-settings-panels.js": [
+        "settings.cacheSectionVisible"
+      ]
+    },
+    "09g4-settings-cache-clear.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trApiItem",
+        "i18n.trServer"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast",
+        "dom.$"
+      ],
+      "05-album-detail.js": [
+        "ui.confirmDo"
+      ],
+      "09g-settings-panels.js": [
+        "settings.loadCacheInfo"
+      ]
+    },
+    "09h-settings-drawer.js": {
+      "00-i18n.js": [
+        "i18n.tr",
+        "i18n.trAuditAction"
+      ],
+      "00-state.js": [
+        "shared.cacheBusyTimer",
+        "shared.drawerOpen"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.esc",
+        "core.toast",
+        "dom.$",
+        "dom.$$"
+      ],
+      "07-modal.js": [
+        "ui.hideModal",
+        "ui.showModal"
+      ],
+      "09a2-drawer.js": [
+        "shared.cacheBusyTimer",
+        "shared.drawerOpen"
+      ],
+      "09a2d-services-cookie-check.js": [
+        "services.checkCookies"
+      ],
+      "09d-regions.js": [
+        "regions.loadOrgStyle"
+      ],
+      "09g-settings-panels.js": [
+        "settings.loadCacheInfo",
+        "shared.cacheBusyTimer"
+      ],
+      "09g3-settings-dirprobe.js": [
+        "settings.loadDirProbe",
+        "settings.stopDirProbeTimer"
+      ]
+    },
+    "09h1-settings-open.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.api",
+        "core.toast",
+        "dom.$"
+      ],
+      "09a-tools.js": [
+        "tools.fillOrgForm"
+      ],
+      "09a0-tools-categories.js": [
+        "tools.escapeAttr"
+      ],
+      "09a2-drawer.js": [
+        "tools.setDrawerOpen"
+      ],
+      "09a2-services.js": [
+        "services.loadSourceHealth"
+      ],
+      "09a2c-services-cookie.js": [
+        "services.renderCookieSaved"
+      ],
+      "09a2d-services-cookie-check.js": [
+        "services.invalidateCookieState"
+      ],
+      "09d1-regions-view.js": [
+        "regions.loadRegions"
+      ],
+      "09g1-settings-autoscrape.js": [
+        "settings.loadAutoScrapeState"
+      ],
+      "09g2-settings-notify.js": [
+        "settings.setWecomHookSaved"
+      ],
+      "09h-settings-drawer.js": [
+        "settings.setDrawerTab"
+      ]
+    },
+    "10a-bind-menu.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.toast",
+        "dom.$"
+      ],
+      "03-dir-tree.js": [
+        "tree.selectedTracksInDir"
+      ],
+      "03a-dir-tags.js": [
+        "tree.openDirTagsEditor"
+      ],
+      "04a-selection.js": [
+        "main.albumScopeIds",
+        "main.flagTracks",
+        "main.markAlbums"
+      ],
+      "04c-album-actions.js": [
+        "main.selectedTrackIds"
+      ],
+      "04c1-fix-actions.js": [
+        "main.batchFixSelected"
+      ],
+      "04d1-tool-actions.js": [
+        "main.selectCurrentList"
+      ],
+      "05-album-detail.js": [
+        "ui.confirmDo"
+      ],
+      "05a-album-grid.js": [
+        "detail.viewAlbums"
+      ],
+      "06b2-download-fix-actions.js": [
+        "actions.downloadAlbums",
+        "actions.downloadTracks"
+      ],
+      "06c-actions-album.js": [
+        "actions.batchFixAlbums",
+        "actions.batchFixTracks",
+        "actions.matchAlbums",
+        "actions.resolveAlbums",
+        "actions.verifyContent"
+      ],
+      "06d-actions-auto.js": [
+        "actions.autoProcessAlbums",
+        "actions.scrapeAlbumTags",
+        "actions.scrapeTrackTags"
+      ]
+    },
+    "10b1-events-main.js": {
+      "00-i18n.js": [
+        "i18n.currentLang",
+        "i18n.setLang"
+      ],
+      "00-state.js": [
+        "shared.catDirRows"
+      ],
+      "01-core.js": [
+        "dom.$",
+        "dom.$$"
+      ],
+      "02a-library-stats.js": [
+        "library.openStatTracks"
+      ],
+      "05-album-detail.js": [
+        "detail.setMoreTools",
+        "detail.setSidebar"
+      ],
+      "09a-tools.js": [
+        "shared.catDirRows"
+      ],
+      "09a0-tools-categories.js": [
+        "tools.catDirSeedRows"
+      ],
+      "09a2-drawer.js": [
+        "tools.closeDrawer"
+      ],
+      "09a5-tools-table.js": [
+        "shared.catDirRows",
+        "tools.bindCatDirRows",
+        "tools.renderCatDirRows"
+      ],
+      "09b-organize.js": [
+        "organize.previewOrganize"
+      ],
+      "09e-settings-save.js": [
+        "pages.settings.saveConfig"
+      ],
+      "09h-settings-drawer.js": [
+        "settings.setDrawerTab"
+      ],
+      "09h1-settings-open.js": [
+        "settings.openDrawer"
+      ],
+      "10b1a-events-tools.js": [
+        "events.bindToolEvents"
+      ]
+    },
+    "10b1a-events-tools.js": {
+      "01-core.js": [
+        "dom.$",
+        "dom.$$"
+      ],
+      "09a1-tool-pages.js": [
+        "tools.openToolPage"
+      ],
+      "09a1a-tool-init.js": [
+        "tools.renderToolFolders",
+        "tools.setToolFolder"
+      ],
+      "09a4-cue.js": [
+        "services.renderCueList",
+        "services.scanCue"
+      ],
+      "09a4a-cue-actions.js": [
+        "services.splitCue",
+        "services.tagCue"
+      ],
+      "09b1-organize-run.js": [
+        "organize.runOrganize"
+      ],
+      "09b2-organize-render.js": [
+        "organize.renderOrganizePreview"
+      ],
+      "09c-intake.js": [
+        "intake.loadIntakeQueue"
+      ],
+      "09c1-intake-detail.js": [
+        "intake.renderIntakeDetail"
+      ],
+      "09c1-intake-render.js": [
+        "intake.renderIntakeList"
+      ],
+      "09c2-intake-actions.js": [
+        "intake.setIntakeScope"
+      ],
+      "09d-regions.js": [
+        "regions.applyOrgPreset",
+        "regions.detectOrgStyle"
+      ],
+      "09d1-regions-view.js": [
+        "regions.forgetRegion",
+        "regions.runRegionCheck",
+        "regions.setRegionCategory"
+      ],
+      "09h1-settings-open.js": [
+        "settings.openDrawer"
+      ]
+    },
+    "10b2-events-settings.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.API_BASE",
+        "core.toast",
+        "dom.$",
+        "net.api"
+      ],
+      "09-settings.js": [
+        "settings.refreshData"
+      ],
+      "09a2-services.js": [
+        "services.loadSourceHealth"
+      ],
+      "09a2c-services-cookie.js": [
+        "services.clearCookie"
+      ],
+      "09a2d-services-cookie-check.js": [
+        "services.invalidateCookieState",
+        "services.scheduleCookieCheck"
+      ],
+      "09a3-services-net.js": [
+        "services.lookupArtistAliases",
+        "services.runNetprobe"
+      ],
+      "09b0-organize-ops.js": [
+        "organize.organizeAlbum",
+        "organize.organizeOne"
+      ],
+      "09b3-organize-tags.js": [
+        "organize.openOrgAlbumTagEditor"
+      ],
+      "09b3a-org-tag-single.js": [
+        "organize.openOrgTagEditor"
+      ],
+      "09g1-settings-autoscrape.js": [
+        "settings.triggerAutoScrape"
+      ],
+      "09g2-settings-notify.js": [
+        "settings.testNotifyChannel"
+      ],
+      "09g3-settings-dirprobe.js": [
+        "settings.refreshDirProbe"
+      ],
+      "09g4-settings-cache-clear.js": [
+        "settings.clearCoverCache",
+        "settings.clearPlayCache"
+      ],
+      "09h-settings-drawer.js": [
+        "settings.openAuditHistory"
+      ]
+    },
+    "10b3-events-jobs.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "00-state2-schema.js": [
+        "stateApi.restoreMode",
+        "stateApi.saveMode"
+      ],
+      "01-core.js": [
+        "core.API_BASE",
+        "core.NOTICE",
+        "core.closeNotice",
+        "core.toast",
+        "dom.$",
+        "dom.$$",
+        "net.api"
+      ],
+      "03-dir-tree.js": [
+        "tree.renderTree"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "04d1-tool-actions.js": [
+        "main.selectCurrentList"
+      ],
+      "05a-album-grid.js": [
+        "detail.bindGridSearch"
+      ],
+      "06a-actions-core.js": [
+        "actions.startJob",
+        "actions.syncJobbarSpace"
+      ],
+      "07-modal.js": [
+        "ui.hideModal"
+      ],
+      "08a1-job-modal.js": [
+        "jobs.closeJobDetail",
+        "jobs.openJobDetail"
+      ],
+      "08b-job-watch.js": [
+        "jobs.cancelJob"
+      ],
+      "09a1-tool-pages.js": [
+        "tools.closeToolPage"
+      ],
+      "09a2-drawer.js": [
+        "tools.closeDrawer"
+      ],
+      "09e1-auto-modal.js": [
+        "pages.settings.openAutoModal"
+      ],
+      "09f-about.js": [
+        "about.checkUpdateNow"
+      ],
+      "09h1-settings-open.js": [
+        "settings.openDrawer"
+      ],
+      "10a-bind-menu.js": [
+        "nav.bindMenuActions"
+      ]
+    },
+    "10b4-bind-events.js": {
+      "00-state.js": [
+        "init.register"
+      ],
+      "10b1-events-main.js": [
+        "events.main"
+      ],
+      "10b2-events-settings.js": [
+        "events.settings"
+      ],
+      "10b3-events-jobs.js": [
+        "events.jobs"
+      ]
+    },
+    "99-boot.js": {
+      "00-i18n.js": [
+        "i18n.applyI18nDOM",
+        "i18n.tr",
+        "i18n.trApi"
+      ],
+      "00-state.js": [
+        "init.run"
+      ],
+      "01-core.js": [
+        "core.API_BASE",
+        "core.toast",
+        "dom.$",
+        "net.api",
+        "net.apiUrl"
+      ],
+      "01a-theme.js": [
+        "core.initTheme",
+        "core.markEmbedded"
+      ],
+      "02-library.js": [
+        "library.loadConfig",
+        "library.loadLibrary",
+        "library.loadStatus"
+      ],
+      "05-album-detail.js": [
+        "detail.isNarrow",
+        "detail.setMoreTools",
+        "detail.setSidebar"
+      ],
+      "08-jobs2-scan-slot.js": [
+        "jobs.ensureScanBusyPoll"
+      ],
+      "09-settings.js": [
+        "settings.checkLibraryAutoRefresh",
+        "settings.startLibraryAutoRefresh"
+      ],
+      "09f-about.js": [
+        "about.loadVersion"
+      ],
+      "09h1-settings-open.js": [
+        "settings.openDrawer"
+      ]
+    }
+  }
+}
