@@ -319,27 +319,39 @@ func (r *ScanResult) ReleaseEmbeddedCovers() {
 	r.coverSession = nil
 }
 
+// Progress 是一次扫描进度事件。Text 是中文兜底，Code/Params 给前端按
+// @job/<code> 本地化：只有「固定句式 + 计数」这类进度带 Code，逐文件进度
+// 只带文件名，交回去会让英文界面拼出半截中文句。
+type Progress struct {
+	Text   string
+	Code   string
+	Params Obj
+}
+
+// ProgressFunc 报告扫描进度；done/total 用于进度条，Progress 用于文案。
+type ProgressFunc func(done, total int, p Progress)
+
 // ScanLibrary 是全库入口，保持「返回前已 flush」的调用约定。
-func ScanLibrary(cfg Obj, prev Obj, full bool, progress func(int, int, string), shouldStop func() bool) ScanResult {
+func ScanLibrary(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
 	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, false)
 }
 
 // ScanLibraryDeferred 供任务层使用：封面暂存与 pin 随结果返回，确认提交后再 flush。
-func ScanLibraryDeferred(cfg Obj, prev Obj, full bool, progress func(int, int, string), shouldStop func() bool) ScanResult {
+func ScanLibraryDeferred(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
 	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true)
 }
 
 // ScanLibraryIn 只遍历 roots 指定的目录，并在返回前按旧约定处理封面。
-func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(int, int, string), shouldStop func() bool) ScanResult {
+func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
 	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, false)
 }
 
 // ScanLibraryInDeferred 是局部扫描的延迟封面提交版本。
-func ScanLibraryInDeferred(cfg Obj, prev Obj, full bool, roots []string, progress func(int, int, string), shouldStop func() bool) ScanResult {
+func ScanLibraryInDeferred(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
 	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, true)
 }
 
-func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(int, int, string), shouldStop func() bool, deferCoverFlush bool) ScanResult {
+func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool) ScanResult {
 	// 先把根统一到配置里的规范主根，并去掉嵌套/别名重复：
 	// 全库扫描和 watch 增量都经过这里，TrackID 不能因调用方传的目录顺序而漂移。
 	roots = CanonicalRoots(cfg, roots)
@@ -491,7 +503,11 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 	}
 	total := len(allAudio)
 	if progress != nil {
-		progress(0, total, fmt.Sprintf("已发现 %d 个音频 / %d 个歌词", total, len(allLrc)))
+		progress(0, total, Progress{
+			Text:   fmt.Sprintf("已发现 %d 个音频 / %d 个歌词", total, len(allLrc)),
+			Code:   "scan_discovered",
+			Params: Obj{"n": total, "lrc": len(allLrc)},
+		})
 	}
 	prevTracks := store.DbTracks(prev)
 	legacy := legacyAliasTracks(cfg, roots, prevTracks)
@@ -672,7 +688,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress func(i
 			}
 		}
 		if progress != nil {
-			progress(count, total, filepath.Base(j.path))
+			progress(count, total, Progress{Text: filepath.Base(j.path)})
 		}
 		if count >= total {
 			break

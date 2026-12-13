@@ -623,6 +623,45 @@ def go_job_missing():
     return missing
 
 
+def _call_body(text, open_idx):
+    """返回 open_idx 处 '(' 对应的完整参数串（按括号平衡，跳过字符串）。"""
+    depth = 1
+    i = open_idx + 1
+    quote = ""
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\" and quote == '"':
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in ('"', "`"):
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1:i]
+        i += 1
+    return text[open_idx + 1:]
+
+
+def _call_codes(text, func_name):
+    """取出 func_name(...) 调用里形如 "code", params 的最后一段字面量码。
+
+    必须按括号平衡截取调用体：宽松的「向后 800 字符」匹配会把相邻
+    LogP/SetStageC 的码算到别的调用头上。
+    """
+    out = []
+    for m in re.finditer(r"\b" + func_name + r"\(", text):
+        body = _call_body(text, m.end() - 1)
+        for cm in re.finditer(r'"([a-z][a-z0-9_]+)"\s*,\s*(?:core\.Obj|nil|params)\b', body):
+            out.append((m.start(), cm.group(1)))
+    return out
+
+
 def go_job_code_missing():
     """SetStageC / TickC 的任务消息 code 必须有 @job/<code> 英文模板。"""
     keys = en_dict_keys()
@@ -631,13 +670,27 @@ def go_job_code_missing():
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for pat in (r'SetStageC\([\s\S]{0,800}?"([a-z][a-z0-9_]+)"\s*,\s*(?:core\.Obj|nil|params)\b',
-                    r'TickC\([\s\S]{0,300}?"([a-z][a-z0-9_]+)"\s*,\s*(?:core\.Obj|nil|params)\b'):
-            for m in re.finditer(pat, text):
-                code = m.group(1)
+        for func_name in ("SetStageC", "TickC"):
+            for pos, code in _call_codes(text, func_name):
                 if "@job/" + code not in keys:
-                    line = text.count("\n", 0, m.start()) + 1
+                    line = text.count("\n", 0, pos) + 1
                     missing.append(f"{path.name}:{line} @job/{code}")
+    return missing
+
+
+def go_scan_code_missing():
+    """scan 进度事件里带 Code 的固定句式必须有 @job/<code> 英文模板。"""
+    keys = en_dict_keys()
+    missing = []
+    for path in sorted((ROOT / "internal" / "scan").glob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'Code:\s*"([a-z][a-z0-9_]+)"', text):
+            code = m.group(1)
+            if "@job/" + code not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} @job/{code}")
     return missing
 
 
@@ -1094,6 +1147,15 @@ def main():
     missing = go_autoscrape_code_missing()
     if missing:
         print("以下自动刮削状态摘要 code 缺少 @autoscrape/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_scan_code_missing()
+    if missing:
+        print("以下扫描进度 code 缺少 @job/<code> 英文模板：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

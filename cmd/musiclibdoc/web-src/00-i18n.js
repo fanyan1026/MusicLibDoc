@@ -411,6 +411,7 @@ const I18N_TEXT = {
     "@job/auto_all_done_precheck": "Scope: {scope}. {tracks} tracks; precheck can add lyrics for {precheck_lyrics}, repair {fixed}, normalize format for {formatted} (nothing written).",
     "@job/lyrics_album_match_start": "Preparing to match platform albums…",
     "@job/lyrics_album_match_progress": "Matching platform albums… ({done}/{total})",
+    "@job/scan_discovered": "Found {n} audio files / {lrc} lyrics files.",
     "@autoscrape/auto_scan_busy": "A scan is already running; this round was skipped.",
     "@autoscrape/auto_scan_timeout": "The scan did not finish within {minutes} minutes and was stopped.",
     "@autoscrape/auto_baseline_save_failed": "Could not save the auto-scrape baseline; this round was skipped.",

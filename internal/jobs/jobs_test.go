@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 func newTestJob() *Job {
@@ -59,6 +60,32 @@ func TestJobTickCarriesMessageCode(t *testing.T) {
 	snap = j.Snapshot()
 	if _, ok := snap["message_code"]; ok {
 		t.Fatalf("Tick 应清掉上一轮的 message_code：%#v", snap)
+	}
+}
+
+// 扫描进度带 code 的走 TickC；逐文件进度只有文件名，必须回退到 Tick，
+// 否则前端会拿「已发现 N 个音频」的模板去翻译文件名。
+func TestTickScanProgressRouting(t *testing.T) {
+	j := newTestJob()
+	tickScanProgress(j, 0, scan.Progress{
+		Text: "已发现 2 个音频 / 1 个歌词", Code: "scan_discovered",
+		Params: core.Obj{"n": 2, "lrc": 1},
+	})
+	snap := j.Snapshot()
+	if snap["message_code"] != "scan_discovered" {
+		t.Fatalf("带 code 的进度未走 TickC：%#v", snap)
+	}
+	if params, _ := snap["message_params"].(core.Obj); int(core.NumOr(params["lrc"], 0)) != 1 {
+		t.Fatalf("进度参数丢失：%#v", snap)
+	}
+
+	tickScanProgress(j, 1, scan.Progress{Text: "周杰伦 - 晴天.flac"})
+	snap = j.Snapshot()
+	if snap["message"] != "周杰伦 - 晴天.flac" {
+		t.Fatalf("逐文件进度文案不对：%#v", snap)
+	}
+	if _, ok := snap["message_code"]; ok {
+		t.Fatalf("逐文件进度应清掉 message_code：%#v", snap)
 	}
 }
 

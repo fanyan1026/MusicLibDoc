@@ -510,6 +510,16 @@ func StartScan(prevDB core.Obj, full bool, title string, bi string) *Job {
 	return StartScanWithHook(prevDB, full, title, bi, nil)
 }
 
+// tickScanProgress 把扫描进度转成任务进度：带 code 的固定句式走 TickC，
+// 逐文件进度只有文件名，走 Tick 并清掉上一轮的 message_code。
+func tickScanProgress(j *Job, progress int, p scan.Progress) {
+	if p.Code != "" {
+		j.TickC(progress, p.Text, p.Code, p.Params)
+		return
+	}
+	j.Tick(progress, p.Text)
+}
+
 // StartScanWithHook 与 StartScan 相同，只是在抢到扫描槽位之后、任务真正起跑
 // 之前同步执行 hook。
 //
@@ -571,13 +581,19 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		} else {
 			j.LogC("info", "增量模式：音频与歌词都没改动的曲目沿用上次结论", "scan_incremental_mode")
 		}
-		res := scan.ScanLibraryDeferred(cfg, snap, full, func(i, total int, msg string) {
+		res := scan.ScanLibraryDeferred(cfg, snap, full, func(i, total int, p scan.Progress) {
 			if total > 0 {
 				j.SetTotal(total)
 			}
-			j.Tick(i, msg)
+			tickScanProgress(j, i, p)
 			if i%10 == 0 {
-				j.SetStage("检测", msg)
+				// 阶段消息与进度共用同一段文案：带 code 的（发现数量这类
+				// 固定句式）必须走 SetStageC，否则英文界面会回退中文。
+				if p.Code != "" {
+					j.SetStageC("检测", p.Text, p.Code, p.Params)
+				} else {
+					j.SetStage("检测", p.Text)
+				}
 			}
 		}, j.Cancelled)
 		defer res.ReleaseEmbeddedCovers()
@@ -1844,9 +1860,9 @@ func StartAuto(req core.Obj, title string) *Job {
 			if dryRun {
 				scanCfg["write_instrumental_lrc"] = false
 			}
-			res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot(), full, func(i, total int, msg string) {
+			res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot(), full, func(i, total int, p scan.Progress) {
 				if total > 0 {
-					j.Tick(i*30/total, msg)
+					tickScanProgress(j, i*30/total, p)
 				}
 			}, j.Cancelled)
 			defer res.ReleaseEmbeddedCovers()

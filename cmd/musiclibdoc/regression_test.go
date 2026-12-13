@@ -100,7 +100,7 @@ func TestScanCancelDoesNotDeadlock(t *testing.T) {
 	done := make(chan scan.ScanResult, 1)
 	go func() {
 		done <- scan.ScanLibrary(Obj{"music_dirs": []interface{}{dir}}, Obj{}, true,
-			func(int, int, string) { atomic.StoreInt32(&stop, 1) },
+			func(int, int, scan.Progress) { atomic.StoreInt32(&stop, 1) },
 			func() bool { return atomic.LoadInt32(&stop) == 1 })
 	}()
 	select {

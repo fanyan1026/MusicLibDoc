@@ -55,11 +55,11 @@ func StartWatchScan(dirs []string) *Job {
 		j.SetStageC("检测", fmt.Sprintf("增量扫描 %d 个变化目录", len(roots)), "watch_scan_start", core.Obj{"n": len(roots)})
 		j.LogP("info", "实时监控触发："+strings.Join(shortPaths(roots, 3), "；"), "watch_trigger", core.Obj{"roots": strings.Join(shortPaths(roots, 3), "；")})
 
-		res := scan.ScanLibraryInDeferred(cfg, snap, false, roots, func(i, total int, msg string) {
+		res := scan.ScanLibraryInDeferred(cfg, snap, false, roots, func(i, total int, p scan.Progress) {
 			if total > 0 {
 				j.SetTotal(total)
 			}
-			j.Tick(i, msg)
+			tickScanProgress(j, i, p)
 		}, j.Cancelled)
 		defer res.ReleaseEmbeddedCovers()
 		if j.Cancelled() || res.Stopped {
