@@ -29,7 +29,8 @@
 | `04c-album-actions.js` | 专辑状态口径、勾选集合、批量修复问题码与下载曲目选择 |
 | `04c-album-plan.js` | 专辑卡片按钮与多选「逐张处理」计划弹窗 |
 | `04c1-fix-actions.js` | 批量修复：所选问题走本地修复，缺歌词/无时间轴顺手补下载 |
-| `04d1-tool-actions.js` | 当前列表全选、工具动作栏 |
+| `04d1-tool-actions.js` | 工具动作栏分发（按目录/曲目/专辑）与当前列表全选 |
+| `04d1a-tool-views.js` | 工具动作栏三类视图的按钮文案（纯计算） |
 | `04d2-album-badges.js` | 专辑问题标签、名称附注、匹配状态徽标 |
 | `05-album-detail.js` | 专辑详情页渲染、手机端布局、打开专辑与确认框；动作计划走 `MLD.detail` |
 | `05a-album-grid.js` | 专辑网格、视图内搜索、列表卡片事件 |
@@ -132,7 +133,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 114 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 115 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

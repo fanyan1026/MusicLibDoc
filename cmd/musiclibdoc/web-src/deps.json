@@ -488,18 +488,38 @@
         "library.statRows"
       ],
       "03-dir-tree.js": [
-        "tree.renderTree",
+        "tree.renderTree"
+      ],
+      "03c-dir-tree-bind.js": [
+        "tree.tracksInDir"
+      ],
+      "04b-main-render.js": [
+        "main.renderMain"
+      ],
+      "04d1a-tool-views.js": [
+        "main.toolActionsAlbumsHtml",
+        "main.toolActionsDirHtml",
+        "main.toolActionsTracksHtml"
+      ],
+      "05a-album-grid.js": [
+        "detail.viewAlbums"
+      ]
+    },
+    "04d1a-tool-views.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "02a-library-stats.js": [
+        "library.statRows"
+      ],
+      "03-dir-tree.js": [
         "tree.selectedTracksInDir"
       ],
       "03c-dir-tree-bind.js": [
         "tree.tracksInDir"
       ],
       "04b-main-render.js": [
-        "main.menuBtn",
-        "main.renderMain"
-      ],
-      "05a-album-grid.js": [
-        "detail.viewAlbums"
+        "main.menuBtn"
       ]
     },
     "04d2-album-badges.js": {
