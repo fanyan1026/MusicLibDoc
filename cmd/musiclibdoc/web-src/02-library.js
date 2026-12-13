@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api, STAT_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
 
 /* ---------------- 数据加载 ---------------- */

@@ -1,8 +1,9 @@
+(function (MLD) {
 /* 乐库医生 MusicLibDoc —— 状态层
  *
  * 全局状态 S 的字段登记、专辑/目录两种浏览模式的快照与还原、统一写入口。
- * 所有分段在构建时按文件名顺序拼成单个 app.js，仍在同一作用域里，
- * 因此 S 的访问方式与拆分前完全一致（不改调用点、不引入 Proxy）。
+ * 状态对象本身只在本 IIFE 内声明，通过 `MLD.state` 暴露；各业务模块在顶部用
+ * `const S = MLD.state;` 取到同一个对象引用，因此读写语义与拆分前一致。
  *
  * 为什么要有字段登记（STATE_SCHEMA）：
  *   1. 「切模式快照哪些字段、默认值是什么」只保留一份真相，避免
@@ -182,7 +183,7 @@ function setState(patch) {
 }
 
 /* ---------------- 调试与自检 ---------------- */
-// 控制台里 mldState() 看可读快照（Set 展开为数组），排查串台用。
+// 控制台里 MLD.stateApi.dumpState() 看可读快照（Set 展开为数组），排查串台用。
 function dumpState() {
   const replacer = (k, v) => (v instanceof Set ? Array.from(v) : v);
   try { console.log(JSON.stringify(S, replacer, 2)); } catch (e) { console.log(S); }
@@ -213,14 +214,13 @@ function stateCheck() {
 }
 
 try {
-  window.mldState = dumpState;
   if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
 } catch (e) { /* 非浏览器环境忽略 */ }
 
 /* ---------------- 前端模块命名空间 ----------------
- * 分段仍按 tools/split_web.py 的 CUTS 顺序拼成一个 app.js，但每块通过
+ * 分段按 tools/split_web.py 的 CUTS 顺序拼成一个 app.js，但每块通过
  * window.MLD 暴露明确入口，内部函数留在各自的 IIFE 里，不再往全局堆符号。
- * 这是渐进式迁移：旧调用点还能用全局别名，新模块只依赖 MLD。
+ * 旧调用点已在各模块顶部改成 MLD 别名，没有新增全局。
  */
 window.MLD = window.MLD || {};
 MLD.state = S;
@@ -233,6 +233,9 @@ MLD.init.register = function (fn) {
 MLD.init.run = async function () {
   for (const fn of MLD.init.hooks) await fn();
 };
+MLD.stateApi = { setState, dumpState, stateCheck, defaultsForMode, saveMode, restoreMode, STATE_SCHEMA, MODE_STATE_KEYS, MODE_SET_KEYS };
+})(window.MLD = window.MLD || {});
+(function (MLD) {
 /* 乐库医生 MusicLibDoc 前端 */
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -404,7 +407,9 @@ function mediaUrl(url) {
 
 let NOTICE = { msg: "", kind: "ok", time: "" };
 function openNotice(msg, kind, time) {
-  NOTICE = { msg: String(msg == null ? "" : msg), kind: kind || "ok", time: time || new Date().toLocaleString() };
+  NOTICE.msg = String(msg == null ? "" : msg);
+  NOTICE.kind = kind || "ok";
+  NOTICE.time = time || new Date().toLocaleString();
   const title = MLD.i18n.tr(kind === "err" ? MLD.i18n.tr("错误详情") : kind === "warn" ? MLD.i18n.tr("警告详情") : MLD.i18n.tr("提示详情"));
   $("#noticeTitle").textContent = title;
   $("#noticeTime").textContent = NOTICE.time;
@@ -436,7 +441,8 @@ function toast(msg, kind) {
 }
 
 /* 模块入口：DOM 查询、网络请求、提示条。
- * 旧代码仍可直接用 $ / $$ / api / toast；新模块优先走 MLD.dom / MLD.net / MLD.ui。
+ * 各业务模块用 `const { $, $$ } = MLD.dom;` 与
+ * `const { esc, api, toast } = MLD.core;` 取本地别名，不再依赖全局函数。
  */
 window.MLD = window.MLD || {};
 MLD.dom = { $, $$ };
@@ -445,7 +451,12 @@ MLD.ui = MLD.ui || {};
 MLD.ui.toast = toast;
 MLD.ui.openNotice = openNotice;
 MLD.ui.closeNotice = closeNotice;
+MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZE, THEME_KEY, THEME_CHOICES, currentThemePref, resolveTheme, applyTheme, scheduleThemeTimer, setThemePref, initTheme, markEmbedded, timeIsDark, systemIsDark, NOTICE, openNotice, closeNotice, toast };
+})(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api, STAT_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
 
 /* ---------------- 数据加载 ---------------- */
@@ -880,6 +891,9 @@ Object.assign(MLD.library, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, apiErrTexts } = MLD.i18n;
 
 function albumOfTrack(t) {
@@ -1379,6 +1393,9 @@ Object.assign(MLD.tree, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, trId, trServer, trApiItem } = MLD.i18n;
 /* 选中状态与批量标记：选择信息、局部回写、批量标记、专辑标记 */
 function updateSelInfo() {
@@ -1457,6 +1474,9 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { updateSelInfo, patchLocalTrack, flagTracks, showFlagSkipped, markAlbums, albumScopeIds });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 主视图与类目菜单：renderMain、类目统计、菜单按钮 */
 function renderMain() {
@@ -1633,6 +1653,9 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { renderMain, categoryCounts, renderMenu, menuBtn });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 专辑动作与问题选择：专辑状态、卡片动作、问题码、打开处理计划 */
 function selectedTrackIds() {
@@ -1815,6 +1838,8 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { selectedTrackIds, albumUiState, albumCardActions, selectedIssueCodes, selectedDownloadTrackIds, autoDownloadForFix, batchFixSelected, openAlbumPlan });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
 /* 工具动作栏与当前列表全选 */
 function renderToolActions() {
@@ -1918,6 +1943,7 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { renderToolActions, selectCurrentList });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 /* 专辑问题标签、名称附注与匹配状态徽标 */
 function albumIssueTags(al) {
@@ -1985,6 +2011,9 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { albumIssueTags, albumNameLine, albumStateTags });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, mediaUrl, GRID_PAGE_SIZE, toast } = MLD.core;
 const { tr, trServer, trIssueLabel, trLyricReview } = MLD.i18n;
 
 /* 当前筛选（含视图内搜索）命中的专辑 —— 「全选」和渲染网格共用同一份口径 */
@@ -2460,6 +2489,9 @@ MLD.ui = MLD.ui || {};
 MLD.ui.confirmDo = confirmDo;
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, trServer, trApiItem } = MLD.i18n;
 /* 动作基础层：曲目查找、内嵌歌词、标记、可修动作、dry-run、任务提交 */
 function trackById(id) {
@@ -2628,6 +2660,9 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { trackById, inlineWrite, inlineExport, flagTrack, localActionsFor, hasFixable, dryRunNow, withDryRun, syncJobbarSpace, startJob, runQueryJob });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 
 function albumById(id) {
@@ -3052,6 +3087,8 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, renderMainKeepScroll, autoMatchAlbum, downloadAlbumFlow, showPreviewError, previewAlbumDownload, compareLyricLinesHTML, pvTrackMeta, pvTrackPickable, renderDownloadPreview, downloadAlbums, downloadTracks, fixAlbum, fixTracks, fixTrackCode, renameAudioTrack, trackModalJob, cancelModalJobs });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 专辑批量动作：匹配、核对、快速修复、批量修复 */
 async function resolveAlbums(ids, force) {
@@ -3159,6 +3196,8 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { resolveAlbums, fallbackAlbumTracks, verifyContent, quickFix, batchFixTracks, batchFixAlbums, matchAlbums });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 自动处理与标签刮削：确认建议、自动处理、标签预览/刮削 */
 // 「待确认」徽标旁的一键确认：直接采用自动匹配留下的建议版本，
@@ -3257,6 +3296,8 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { confirmAlbumSuggestion, autoProcessAlbums, previewAlbumTags, scrapeAlbumTags, scrapeTrackTags });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const { $ } = MLD.dom;
+const { esc, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 专辑版本手动查询条：表单渲染与回车/按钮绑定 */
 function versionSearchHtml(v) {
@@ -3298,6 +3339,7 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { versionSearchHtml, bindVersionSearch });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 取消专辑平台匹配：确认、提交与局部刷新 */
 // 取消专辑的平台匹配：只清匹配元数据，不动音频标签/歌词/扫描分组。
@@ -3327,6 +3369,9 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { unmatchAlbum });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api } = MLD.core;
 const { tr, trApi } = MLD.i18n;
 /* 专辑版本候选列表与选版流程：查询任务、渲染、选版提交 */
 async function openVersions(albumId, opts) {
@@ -3443,6 +3488,8 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { openVersions });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const { $$ } = MLD.dom;
+const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 选版提交：禁用候选按钮、记录平台映射、刷新曲库并衔接下载预览 */
 async function pickAlbumVersion(albumId, v, q2, request) {
@@ -3482,6 +3529,9 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { pickAlbumVersion });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, mediaUrl, api, toast } = MLD.core;
 const { tr, trServer, trApi, trApiItem, apiErrTexts } = MLD.i18n;
 
 function showModal(title, sub, html, footer) {
@@ -4153,6 +4203,9 @@ Object.assign(MLD.ui, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, API_BASE, api, toast } = MLD.core;
 const { tr, trServer, trFixDetails, trJobResult, trApiItem, trJobTitle, trJobMessage, trAction, trJobLog } = MLD.i18n;
 
 function fmtTimeCS(sec) {
@@ -4736,6 +4789,9 @@ Object.assign(MLD.jobs, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, API_BASE, api, toast } = MLD.core;
 const { tr, trServer, trApiItem, trAutoScrapeSummary, trAuditAction } = MLD.i18n;
 function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步
@@ -5307,6 +5363,9 @@ Object.assign(MLD.settings, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
 /* ---------------- 地区类别表 ----------------
  * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
@@ -5715,6 +5774,9 @@ Object.assign(MLD.tools, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, trApiItem, apiErrTexts } = MLD.i18n;
 /* 接口状态 / 体检 */
 const SRC_STATE = {
@@ -6115,6 +6177,9 @@ Object.assign(MLD.services, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, trOrganizeNote, trResponseWarning, apiErrTexts } = MLD.i18n;
 /* ---------------- 自动整理：只读预览 ----------------
  * 这一步只把「待整理」目录里的文件算成目标路径，不落任何改动。
@@ -6708,6 +6773,9 @@ Object.assign(MLD.organize, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
 /* ---------------- 最近入库 ---------------- */
 async function ignoreIntake(id) {
@@ -7205,6 +7273,8 @@ Object.assign(MLD.intake, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
 /* ---------------- 命名风格：预设 + 反推 ---------------- */
 
@@ -7458,8 +7528,10 @@ Object.assign(MLD.regions, {
 /* 设置保存与全自动整理弹窗：从 10-init.js 拆出的第一个页面模块。
  * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。 */
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
-  const { $ } = MLD.dom;
 
 async function saveConfig() {
   if (S.configLoadFailed) {
@@ -7655,8 +7727,9 @@ function openAutoModal() {
 /* 关于面板、版本检查与运行时长：从 10-init.js 拆出的独立模块。
  * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。 */
 (function (MLD) {
+const { $ } = MLD.dom;
+const { api } = MLD.core;
 const { tr } = MLD.i18n;
-  const { $ } = MLD.dom;
 
 async function loadVersion() {
   try {
@@ -7793,8 +7866,10 @@ async function checkUpdateNow() {
 /* 顶部“更多工具”菜单动作：从 10-init.js 拆出的导航模块。
  * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。 */
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { toast } = MLD.core;
 const { tr } = MLD.i18n;
-  const { $ } = MLD.dom;
 
 /* ---------------- 菜单动作 ---------------- */
 function bindMenuActions() {
@@ -7885,8 +7960,9 @@ function bindMenuActions() {
 /* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
 const { currentLang, setLang } = MLD.i18n;
-  const { $, $$ } = MLD.dom;
 
 function bindMainEvents() {
 
@@ -8033,8 +8109,9 @@ function bindMainEvents() {
 /* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
 (function (MLD) {
+const { $ } = MLD.dom;
+const { API_BASE, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
-  const { $, $$ } = MLD.dom;
 
 function bindSettingsEvents() {
 
@@ -8147,8 +8224,11 @@ function bindSettingsEvents() {
 /* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { API_BASE, api, NOTICE, closeNotice, toast } = MLD.core;
+const { saveMode, restoreMode } = MLD.stateApi;
 const { tr } = MLD.i18n;
-  const { $, $$ } = MLD.dom;
 
 function bindJobsEvents() {
 
@@ -8261,8 +8341,10 @@ function bindJobsEvents() {
 /* 启动编排：只做 health 检查、初始化钩子、首屏数据加载。
  * 具体页面逻辑在 09x/10x 模块里，本文件不绑定业务事件。 */
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { API_BASE, api, initTheme, markEmbedded, toast } = MLD.core;
 const { tr, trApi, applyI18nDOM } = MLD.i18n;
-  const { $ } = MLD.dom;
 
 (async function boot() {
   markEmbedded();

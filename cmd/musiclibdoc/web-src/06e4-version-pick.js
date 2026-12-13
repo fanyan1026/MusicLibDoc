@@ -1,4 +1,6 @@
 (function (MLD) {
+const { $$ } = MLD.dom;
+const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 选版提交：禁用候选按钮、记录平台映射、刷新曲库并衔接下载预览 */
 async function pickAlbumVersion(albumId, v, q2, request) {

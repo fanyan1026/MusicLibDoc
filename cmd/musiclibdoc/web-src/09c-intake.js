@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
 /* ---------------- 最近入库 ---------------- */
 async function ignoreIntake(id) {

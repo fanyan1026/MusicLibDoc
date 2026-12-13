@@ -14,8 +14,8 @@ export { expect };
 export async function openHome(page) {
   await page.goto("/");
   await expect(page.locator("#btnSettings")).toBeVisible();
-  await page.waitForFunction(() => typeof S !== "undefined" &&
-    Array.isArray(S.config?.music_dirs) && S.config.music_dirs.length > 0 && !!S.lib);
+  await page.waitForFunction(() => typeof window.MLD?.state !== "undefined" &&
+    Array.isArray(window.MLD.state.config?.music_dirs) && window.MLD.state.config.music_dirs.length > 0 && !!window.MLD.state.lib);
 }
 
 export async function expectNoHorizontalOverflow(page) {

@@ -1,8 +1,11 @@
 /* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。 */
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { API_BASE, api, NOTICE, closeNotice, toast } = MLD.core;
+const { saveMode, restoreMode } = MLD.stateApi;
 const { tr } = MLD.i18n;
-  const { $, $$ } = MLD.dom;
 
 function bindJobsEvents() {
 

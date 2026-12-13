@@ -1,4 +1,6 @@
 (function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
 /* ---------------- 命名风格：预设 + 反推 ---------------- */
 

@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, trOrganizeNote, trResponseWarning, apiErrTexts } = MLD.i18n;
 /* ---------------- 自动整理：只读预览 ----------------
  * 这一步只把「待整理」目录里的文件算成目标路径，不落任何改动。

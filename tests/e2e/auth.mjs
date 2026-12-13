@@ -17,6 +17,6 @@ test("错误密码留在登录页，正确密码进入主界面", async ({ page 
   await loginButton.click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator("#btnSettings")).toBeVisible();
-  await page.waitForFunction(() => typeof S !== "undefined" &&
-    Array.isArray(S.config?.music_dirs) && S.config.music_dirs.length > 0);
+  await page.waitForFunction(() => typeof window.MLD?.state !== "undefined" &&
+    Array.isArray(window.MLD.state.config?.music_dirs) && window.MLD.state.config.music_dirs.length > 0);
 });

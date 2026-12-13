@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, trApiItem, apiErrTexts } = MLD.i18n;
 /* 接口状态 / 体检 */
 const SRC_STATE = {

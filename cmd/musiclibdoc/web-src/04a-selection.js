@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr, trId, trServer, trApiItem } = MLD.i18n;
 /* 选中状态与批量标记：选择信息、局部回写、批量标记、专辑标记 */
 function updateSelInfo() {

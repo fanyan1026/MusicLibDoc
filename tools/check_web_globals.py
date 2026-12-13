@@ -2,16 +2,15 @@
 # -*- coding: utf-8 -*-
 """Guard: every business segment must be wrapped in an IIFE.
 
-Only the state layer, the i18n tables and core DOM/net helpers may stay in the
-shared global scope. A new file that forgets the wrapper fails here instead of
-quietly adding more globals.
+Only the bare `window.MLD = window.MLD || {}` bootstrap remains global; each
+segment exposes what it needs on `MLD` and keeps everything else local.
 """
 import re
 import sys
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
-ALLOWED_GLOBAL = {"00-state.js", "01-core.js"}
+ALLOWED_GLOBAL = set()
 
 
 def code_start(text):
@@ -44,7 +43,7 @@ if bad:
     for name in bad:
         print(" -", name)
     print("请用 (function (MLD) { ... })(window.MLD = window.MLD || {}); 包裹，")
-    print("并把跨模块调用改到 MLD 命名空间；基础层仅限 00-i18n/00-state/01-core。")
+    print("并把跨模块调用改到 MLD 命名空间；不允许任何分段留在全局作用域。")
     sys.exit(1)
 
-print(f"前端全局作用域门禁通过：仅 {', '.join(sorted(ALLOWED_GLOBAL))} 免包裹")
+print("前端全局作用域门禁通过：所有分段均 IIFE 包裹")

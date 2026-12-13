@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, API_BASE, api, toast } = MLD.core;
 const { tr, trServer, trApiItem, trAutoScrapeSummary, trAuditAction } = MLD.i18n;
 function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步

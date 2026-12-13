@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 
 function albumById(id) {

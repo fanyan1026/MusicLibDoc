@@ -1,4 +1,5 @@
 (function (MLD) {
+const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 取消专辑平台匹配：确认、提交与局部刷新 */
 // 取消专辑的平台匹配：只清匹配元数据，不动音频标签/歌词/扫描分组。

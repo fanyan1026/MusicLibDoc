@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, mediaUrl, api, toast } = MLD.core;
 const { tr, trServer, trApi, trApiItem, apiErrTexts } = MLD.i18n;
 
 function showModal(title, sub, html, footer) {

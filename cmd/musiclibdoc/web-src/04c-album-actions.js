@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $$ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 专辑动作与问题选择：专辑状态、卡片动作、问题码、打开处理计划 */
 function selectedTrackIds() {

@@ -1,4 +1,7 @@
 (function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 主视图与类目菜单：renderMain、类目统计、菜单按钮 */
 function renderMain() {

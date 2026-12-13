@@ -1,4 +1,6 @@
 (function (MLD) {
+const S = MLD.state;
+const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* 自动处理与标签刮削：确认建议、自动处理、标签预览/刮削 */
 // 「待确认」徽标旁的一键确认：直接采用自动匹配留下的建议版本，

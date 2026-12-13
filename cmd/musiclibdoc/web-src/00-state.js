@@ -1,8 +1,9 @@
+(function (MLD) {
 /* 乐库医生 MusicLibDoc —— 状态层
  *
  * 全局状态 S 的字段登记、专辑/目录两种浏览模式的快照与还原、统一写入口。
- * 所有分段在构建时按文件名顺序拼成单个 app.js，仍在同一作用域里，
- * 因此 S 的访问方式与拆分前完全一致（不改调用点、不引入 Proxy）。
+ * 状态对象本身只在本 IIFE 内声明，通过 `MLD.state` 暴露；各业务模块在顶部用
+ * `const S = MLD.state;` 取到同一个对象引用，因此读写语义与拆分前一致。
  *
  * 为什么要有字段登记（STATE_SCHEMA）：
  *   1. 「切模式快照哪些字段、默认值是什么」只保留一份真相，避免
@@ -182,7 +183,7 @@ function setState(patch) {
 }
 
 /* ---------------- 调试与自检 ---------------- */
-// 控制台里 mldState() 看可读快照（Set 展开为数组），排查串台用。
+// 控制台里 MLD.stateApi.dumpState() 看可读快照（Set 展开为数组），排查串台用。
 function dumpState() {
   const replacer = (k, v) => (v instanceof Set ? Array.from(v) : v);
   try { console.log(JSON.stringify(S, replacer, 2)); } catch (e) { console.log(S); }
@@ -213,14 +214,13 @@ function stateCheck() {
 }
 
 try {
-  window.mldState = dumpState;
   if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
 } catch (e) { /* 非浏览器环境忽略 */ }
 
 /* ---------------- 前端模块命名空间 ----------------
- * 分段仍按 tools/split_web.py 的 CUTS 顺序拼成一个 app.js，但每块通过
+ * 分段按 tools/split_web.py 的 CUTS 顺序拼成一个 app.js，但每块通过
  * window.MLD 暴露明确入口，内部函数留在各自的 IIFE 里，不再往全局堆符号。
- * 这是渐进式迁移：旧调用点还能用全局别名，新模块只依赖 MLD。
+ * 旧调用点已在各模块顶部改成 MLD 别名，没有新增全局。
  */
 window.MLD = window.MLD || {};
 MLD.state = S;
@@ -233,3 +233,5 @@ MLD.init.register = function (fn) {
 MLD.init.run = async function () {
   for (const fn of MLD.init.hooks) await fn();
 };
+MLD.stateApi = { setState, dumpState, stateCheck, defaultsForMode, saveMode, restoreMode, STATE_SCHEMA, MODE_STATE_KEYS, MODE_SET_KEYS };
+})(window.MLD = window.MLD || {});

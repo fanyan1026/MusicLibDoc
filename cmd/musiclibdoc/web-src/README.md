@@ -5,8 +5,8 @@
 | 文件 | 内容 |
 |---|---|
 | `00-i18n.js` | 文案字典（单独产出 `web/i18n.js`，不拼进 `app.js`） |
-| `00-state.js` | 全局状态 `S`、字段清单 `STATE_SCHEMA`、模式快照/还原、`setState`、调试自检、`MLD` 命名空间与初始化注册表 |
-| `01-core.js` | `$`/`$$`、主题、`esc`、`api()`、`mediaUrl`、notice、toast；暴露 `MLD.dom` / `MLD.net` / `MLD.ui` |
+| `00-state.js` | 状态对象 `S`、字段清单 `STATE_SCHEMA`、模式快照/还原、`setState`、调试自检；暴露 `MLD.state` / `MLD.stateApi` / `MLD.shared` |
+| `01-core.js` | `$`/`$$`、主题、`esc`、`api()`、`mediaUrl`、notice、toast；暴露 `MLD.dom` / `MLD.net` / `MLD.ui` / `MLD.core` |
 | `02-library.js` | 配置/状态/曲库加载、统计面板、曲目结果列表；暴露 `MLD.library` |
 | `03-dir-tree.js` | 目录视图：目录树、折叠、目录内曲目、目录标签编辑；暴露 `MLD.tree` |
 | `04a-selection.js` | 选中状态、局部回写、批量标记、专辑标记 |
@@ -52,11 +52,17 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **仅保留两个基础层在全局作用域**：`00-state` 的 `S`、`01-core` 的 `$` / `api` 等核心 helper；
-  它们是后续 ES module 化的最后边界。
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 34 个分段都不再向
+  `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
+- **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
+  （`saveMode` / `restoreMode` / `setState` 等）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
+  与 `MLD.core`（`esc` / `api` / `toast` / `NOTICE` 等）。
+- **模块内用本地别名**：每个 IIFE 顶部按需写 `const S = MLD.state;`、
+  `const { $, $$ } = MLD.dom;`、`const { esc, api, toast } = MLD.core;`，不在模块内部反复写
+  `MLD.core.esc`，也不新增全局。
 
-- **渐进迁移**：旧调用点仍可使用全局 `S` / `$` / `api`，新模块只依赖 `MLD`；
-  等旧调用点清零后再考虑 ES module + bundler。
+- **渐进迁移**：旧的跨模块裸调用已经清零；后续优化直接在现有 `MLD` 边界内重构，不一次性改成
+  ES module，也不引入 bundler。
 - **不引入构建依赖**：当前仍只用仓库已有的 python3；ES module 阶段再评估 esbuild。
 
 ## 改代码的流程
@@ -64,8 +70,8 @@
 1. 只编辑 `web-src/NN-*.js`，不要再动 `web/app.js`；
 2. 跑 `python tools/build_web.py`（或 `make web`）拼回 `web/app.js`；
 3. `python tools/build_web.py --check` 可随时校验两者是否一致；
-4. `python tools/check_web_globals.py` 会拦住没有 IIFE 包裹的新业务分段，免包裹文件只允许
-   `00-state.js` / `01-core.js`；
+4. `python tools/check_web_globals.py` 会拦住没有 IIFE 包裹的新业务分段；当前没有任何免包裹
+   文件；
 5. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
 
 ## 切点规则

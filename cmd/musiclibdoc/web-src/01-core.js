@@ -1,3 +1,4 @@
+(function (MLD) {
 /* 乐库医生 MusicLibDoc 前端 */
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -169,7 +170,9 @@ function mediaUrl(url) {
 
 let NOTICE = { msg: "", kind: "ok", time: "" };
 function openNotice(msg, kind, time) {
-  NOTICE = { msg: String(msg == null ? "" : msg), kind: kind || "ok", time: time || new Date().toLocaleString() };
+  NOTICE.msg = String(msg == null ? "" : msg);
+  NOTICE.kind = kind || "ok";
+  NOTICE.time = time || new Date().toLocaleString();
   const title = MLD.i18n.tr(kind === "err" ? MLD.i18n.tr("错误详情") : kind === "warn" ? MLD.i18n.tr("警告详情") : MLD.i18n.tr("提示详情"));
   $("#noticeTitle").textContent = title;
   $("#noticeTime").textContent = NOTICE.time;
@@ -201,7 +204,8 @@ function toast(msg, kind) {
 }
 
 /* 模块入口：DOM 查询、网络请求、提示条。
- * 旧代码仍可直接用 $ / $$ / api / toast；新模块优先走 MLD.dom / MLD.net / MLD.ui。
+ * 各业务模块用 `const { $, $$ } = MLD.dom;` 与
+ * `const { esc, api, toast } = MLD.core;` 取本地别名，不再依赖全局函数。
  */
 window.MLD = window.MLD || {};
 MLD.dom = { $, $$ };
@@ -210,3 +214,5 @@ MLD.ui = MLD.ui || {};
 MLD.ui.toast = toast;
 MLD.ui.openNotice = openNotice;
 MLD.ui.closeNotice = closeNotice;
+MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZE, THEME_KEY, THEME_CHOICES, currentThemePref, resolveTheme, applyTheme, scheduleThemeTimer, setThemePref, initTheme, markEmbedded, timeIsDark, systemIsDark, NOTICE, openNotice, closeNotice, toast };
+})(window.MLD = window.MLD || {});
