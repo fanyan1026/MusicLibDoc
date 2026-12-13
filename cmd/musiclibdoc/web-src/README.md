@@ -68,7 +68,8 @@
 | `09a4-cue.js` | CUE 扫描、补标签改名、整轨分割与续切 |
 | `09a5-tools-table.js` | 地区类别表渲染：三列可编辑行、行内改值与删除 |
 | `09b-organize.js` | 自动整理预览核心：表单快照、过期标记、预览请求、判定徽标与行内状态；暴露 `MLD.organize` 的预览入口 |
-| `09b1-organize-run.js` | 自动整理执行：单首入库、整张入库、开始整理与结果统计；暴露 `MLD.organize` 的执行入口 |
+| `09b0-organize-ops.js` | 单首/整张入库执行：确认、逐行翻译状态、随行文件清理与结果回写 |
+| `09b1-organize-run.js` | 开始整理与批次结果统计；通过 `MLD.organize` 调用单首/整张执行 |
 | `09b2-organize-render.js` | 整理预览表格：专辑分组、逐行路径、判定与操作入口 |
 | `09b3-organize-tags.js` | 待整理源文件改标签：单行编辑与整组批量写入 |
 | `09c-intake.js` | 最近入库队列加载、分页、条目查找与字段 helper；暴露 `MLD.intake` 核心入口 |
@@ -100,7 +101,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 82 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 83 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
@@ -130,7 +131,7 @@
 切点必须是**顶层函数定义**（`function xxx(` 或 `async function xxx(`，允许前导空格）。
 `tools/split_web.py` 里的 `CUTS` 就是这份切点表，重新切分需要 `--force`。
 
-`09-settings.js` 与 `09a`、`09a2`、`09b`/`09b1`/`09b2`/`09b3`、`09c`~`09g3` 是从同一个巨石文件按**连续区间**切开的，切点用
+`09-settings.js` 与 `09a`、`09a2`、`09b`/`09b0`/`09b1`/`09b2`/`09b3`、`09c`~`09g3` 是从同一个巨石文件按**连续区间**切开的，切点用
 `@line:` 段落标题定位（`/* ---------------- 地区类别表 ----------------` 等）。
 这类纯搬家的切分必须保持原有顺序，拼回去的 `app.js` 由 `build_web.py --check` 校验。
 

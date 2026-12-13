@@ -6135,14 +6135,11 @@ Object.assign(MLD.organize, {
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
+const { api, toast } = MLD.core;
 const { tr, trOrganizeNote, trResponseWarning } = MLD.i18n;
-const { orgFormSnapshot, jobFailText, orgDropItem, orgAlbumKey, orgCanPlace, previewOrganize, orgClearPreviewStale } = MLD.organize;
+const { orgDropItem, orgAlbumKey, orgCanPlace, previewOrganize } = MLD.organize;
 
-/* ---------------- 自动整理：执行 ----------------
- * 「开始整理」是这次唯一会真正动文件的入口。提交前必须确认，因为一旦勾了
- * 删源，文件就不在原处了（虽然可从「最近入库」撤销）。
- */
+/* 自动整理的单条 / 整张执行：提交前确认，结果逐行回写。 */
 /* 手动入库：单条确认。目标路径以输入框里的为准，服务端会再校验
  * 「在库内 / 扩展名一致 / 源存在」；覆盖需要显式确认，只影响这一条。
  */
@@ -6249,6 +6246,19 @@ async function organizeAlbum(key, label, btn) {
   previewOrganize();
 }
 
+Object.assign(MLD.organize, { organizeOne, organizeAlbum });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
+const { tr } = MLD.i18n;
+const { orgFormSnapshot, jobFailText, previewOrganize, orgClearPreviewStale } = MLD.organize;
+/* ---------------- 自动整理：执行 ----------------
+ * 「开始整理」是这次唯一会真正动文件的入口。提交前必须确认，因为一旦勾了
+ * 删源，文件就不在原处了（虽然可从「最近入库」撤销）。
+ */
+
 async function runOrganize() {
   const body = $("#orgRunBody");
   const btn = $("#btnOrgRun");
@@ -6308,7 +6318,7 @@ function orgRunSummary(j) {
 
 /* 执行侧出口：只把真正动文件的入口挂到 MLD.organize。 */
 Object.assign(MLD.organize, {
-  organizeOne, organizeAlbum, runOrganize, orgRunSummary,
+  runOrganize, orgRunSummary,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {

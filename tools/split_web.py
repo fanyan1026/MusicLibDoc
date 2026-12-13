@@ -79,6 +79,7 @@ CUTS = [
     ("09a4-cue.js", "scanCue"),
     ("09a5-tools-table.js", ""),
     ("09b-organize.js", "orgFormSnapshot"),
+    ("09b0-organize-ops.js", ""),
     ("09b1-organize-run.js", "organizeOne"),
     ("09b2-organize-render.js", "renderOrganizePreview"),
     ("09b3-organize-tags.js", "openOrgTagEditor"),
