@@ -2,11 +2,11 @@
  * @export library: handleTrackTool, statRowHtml
  * @import actions: fixTrackCode, flagTrack, inlineExport, inlineWrite, renameAudioTrack, scrapeTrackTags, trackById
  * @import core: esc
- * @import detail: openAlbum, trackActionButtons
+ * @import detail: trackActionButtons
+
  * @import i18n: tr
  * @import library: hasInfoIssue
  * @import ui: openCandidates, openEditor, openTrackMetaEditor, previewTrack
-
  * @import cmd: run
  */
 (function (MLD) {
@@ -64,7 +64,7 @@ function handleTrackTool(act, id, el) {
   if (act === "preview") return MLD.ui.previewTrack(id);
   if (act === "edit") return MLD.ui.openEditor(id);
   if (act === "play") return MLD.cmd.run("ui.playTrack", id);
-  if (act === "album" && t && t.album_id) return MLD.detail.openAlbum(t.album_id);
+  if (act === "album" && t && t.album_id) return MLD.cmd.run("detail.openAlbum", t.album_id);
   return undefined;
 }
 

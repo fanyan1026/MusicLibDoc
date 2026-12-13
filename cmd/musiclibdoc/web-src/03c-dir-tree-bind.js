@@ -1,7 +1,7 @@
 /*
  * @export tree: bindDirTree, bindTree, tracksInDir
  * @import core: toast
- * @import detail: openAlbum
+
  * @import dom: $, $$
  * @import i18n: tr
  * @import main: renderMenu
@@ -113,7 +113,7 @@ function bindTree() {
   $$(".album-row", tree).forEach(row => {
     row.addEventListener("click", e => {
       if (e.target.matches("input")) return;
-      MLD.detail.openAlbum(row.getAttribute("data-album"));
+      MLD.cmd.run("detail.openAlbum", row.getAttribute("data-album"));
     });
   });
 }

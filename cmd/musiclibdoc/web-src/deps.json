@@ -54,9 +54,6 @@
       "02a-library-stats.js": [
         "library.hasInfoIssue"
       ],
-      "05-album-detail.js": [
-        "detail.openAlbum"
-      ],
       "05b-track-card.js": [
         "detail.trackActionButtons"
       ],
@@ -109,9 +106,6 @@
       ],
       "04a-selection.js": [
         "main.updateSelInfo"
-      ],
-      "05-album-detail.js": [
-        "detail.openAlbum"
       ],
       "05a1-album-pager.js": [
         "detail.pageMeta",
@@ -282,9 +276,6 @@
       ],
       "04b2-category-menu.js": [
         "main.renderMenu"
-      ],
-      "05-album-detail.js": [
-        "detail.openAlbum"
       ]
     },
     "04a-selection.js": {
@@ -1113,12 +1104,6 @@
         "actions.applyLiveResolveItems",
         "actions.renderMainKeepScroll"
       ],
-      "08-jobs2-scan-slot.js": [
-        "jobs.syncScanBusy"
-      ],
-      "08a-job-detail.js": [
-        "jobs.renderJob"
-      ],
       "08b-job-watch.js": [
         "jobs.finishWatcher"
       ],
@@ -1131,6 +1116,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "dom.$",
         "net.api"
       ],
@@ -1146,6 +1132,7 @@
         "i18n.trJobTitle"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "core.esc",
         "dom.$"
       ],

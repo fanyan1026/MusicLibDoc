@@ -115,6 +115,9 @@ Object.assign(MLD.detail, {
 });
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("detail.openAlbum", openAlbum);
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("detail.renderDetail", renderDetail);
 MLD.ui = MLD.ui || {};
 

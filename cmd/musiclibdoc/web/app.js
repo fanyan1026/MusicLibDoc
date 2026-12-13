@@ -762,13 +762,16 @@ function handleTrackTool(act, id, el) {
   if (act === "preview") return MLD.ui.previewTrack(id);
   if (act === "edit") return MLD.ui.openEditor(id);
   if (act === "play") return MLD.cmd.run("ui.playTrack", id);
-  if (act === "album" && t && t.album_id) return MLD.detail.openAlbum(t.album_id);
+  if (act === "album" && t && t.album_id) return MLD.cmd.run("detail.openAlbum", t.album_id);
   return undefined;
 }
 
 /* 曲目行 HTML 与行内动作分发：统计页、目录页共用。 */
 Object.assign(MLD.library, { statRowHtml, handleTrackTool });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
@@ -830,7 +833,7 @@ function renderTrackResults() {
     const open = e.target.closest("[data-open]");
     if (open) {
       const id = open.getAttribute("data-open");
-      if (id) MLD.detail.openAlbum(id);
+      if (id) MLD.cmd.run("detail.openAlbum", id);
       return;
     }
     if (e.target.closest("[data-clear-artist]")) {
@@ -1491,6 +1494,7 @@ MLD.tree.renderDirTree = renderDirTree;
 })(window.MLD = window.MLD || {});
 /*
 
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -1596,7 +1600,7 @@ function bindTree() {
   $$(".album-row", tree).forEach(row => {
     row.addEventListener("click", e => {
       if (e.target.matches("input")) return;
-      MLD.detail.openAlbum(row.getAttribute("data-album"));
+      MLD.cmd.run("detail.openAlbum", row.getAttribute("data-album"));
     });
   });
 }
@@ -2410,6 +2414,9 @@ MLD.detail = MLD.detail || {};
 Object.assign(MLD.detail, {
   isNarrow, setSidebar, setMoreTools, openAlbum, renderDetail,
 });
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("detail.openAlbum", openAlbum);
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("detail.renderDetail", renderDetail);
@@ -4839,6 +4846,8 @@ Object.assign(MLD.ui, { reportAudioError });
 })(window.MLD = window.MLD || {});
 /*
 
+
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -4915,7 +4924,7 @@ async function pollWatchersOnce() {
     if (d) MLD.cmd.run("jobs.renderJobList", d.running, d.queued);
     if (d) {
       S.scanBusyRemote = !!d.scan_busy;
-      MLD.jobs.syncScanBusy();
+      MLD.cmd.run("jobs.syncScanBusy");
     }
     const running = (d && d.running) || [];
     const queued = (d && d.queued) || [];
@@ -4948,7 +4957,7 @@ async function pollWatchersOnce() {
 async function applyWatcherJob(w, j) {
   if (w.done || !j) return;
   w.last = j;
-  if (w.id === S.jobId) MLD.jobs.renderJob(j);
+  if (w.id === S.jobId) MLD.cmd.run("jobs.renderJob", j);
   // 匹配过程中静默更新当前列表：只改动已命中的专辑卡片，不弹提示、不整库拉取。
   if (w.kind === "resolve") {
     const liveChanged = MLD.actions.applyLiveResolveItems(j, w);
@@ -5016,6 +5025,9 @@ function ensureScanBusyPoll() {
 }
 
 MLD.jobs = MLD.jobs || {};
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("jobs.syncScanBusy", syncScanBusy);
 Object.assign(MLD.jobs, { setScanBusy, SCAN_SLOT_KINDS, syncScanBusy, ensureScanBusyPoll });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
@@ -5065,6 +5077,9 @@ function renderJob(j) {
 
 /* 任务条：标题/阶段/进度/日志；结果汇总见 08a-job-result。 */
 Object.assign(MLD.jobs, { renderJob });
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("jobs.renderJob", renderJob);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { API_BASE, esc } = MLD.core;

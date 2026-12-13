@@ -5,6 +5,7 @@
  * @import dom: $
  * @import i18n: tr, trJobLog, trJobMessage, trJobTitle
  * @import jobs: jobPct, jobResultHtml, renderJobDetail, syncJobClose
+ * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -53,4 +54,7 @@ function renderJob(j) {
 
 /* 任务条：标题/阶段/进度/日志；结果汇总见 08a-job-result。 */
 Object.assign(MLD.jobs, { renderJob });
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("jobs.renderJob", renderJob);
 })(window.MLD = window.MLD || {});

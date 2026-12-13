@@ -3,7 +3,9 @@
  * @import actions: applyLiveResolveItems, renderMainKeepScroll
  * @import dom: $
  * @import i18n: tr
- * @import jobs: finishWatcher, finishWatcherWithError, renderJob, syncScanBusy
+ * @import jobs: finishWatcher, finishWatcherWithError
+
+
 
  * @import net: api
  * @import cmd: run
@@ -83,7 +85,7 @@ async function pollWatchersOnce() {
     if (d) MLD.cmd.run("jobs.renderJobList", d.running, d.queued);
     if (d) {
       S.scanBusyRemote = !!d.scan_busy;
-      MLD.jobs.syncScanBusy();
+      MLD.cmd.run("jobs.syncScanBusy");
     }
     const running = (d && d.running) || [];
     const queued = (d && d.queued) || [];
@@ -116,7 +118,7 @@ async function pollWatchersOnce() {
 async function applyWatcherJob(w, j) {
   if (w.done || !j) return;
   w.last = j;
-  if (w.id === S.jobId) MLD.jobs.renderJob(j);
+  if (w.id === S.jobId) MLD.cmd.run("jobs.renderJob", j);
   // 匹配过程中静默更新当前列表：只改动已命中的专辑卡片，不弹提示、不整库拉取。
   if (w.kind === "resolve") {
     const liveChanged = MLD.actions.applyLiveResolveItems(j, w);

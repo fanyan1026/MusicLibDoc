@@ -1,7 +1,8 @@
 /*
  * @export library: renderTrackResults
  * @import core: STAT_PAGE_SIZE, esc
- * @import detail: openAlbum, pageMeta, pagerHtml, setPager
+ * @import detail: pageMeta, pagerHtml, setPager
+
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: handleTrackTool, statRowHtml, statRows, tracksPending
@@ -69,7 +70,7 @@ function renderTrackResults() {
     const open = e.target.closest("[data-open]");
     if (open) {
       const id = open.getAttribute("data-open");
-      if (id) MLD.detail.openAlbum(id);
+      if (id) MLD.cmd.run("detail.openAlbum", id);
       return;
     }
     if (e.target.closest("[data-clear-artist]")) {
