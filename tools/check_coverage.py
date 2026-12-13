@@ -9,10 +9,15 @@
 用法：
     go test ./... -coverprofile=coverage.out
     python3 tools/check_coverage.py coverage.out          # 校验
-    python3 tools/check_coverage.py coverage.out --write  # 测试增加后刷新基线
+    python3 tools/check_coverage.py coverage.out --write  # 基线只降不升（跨环境取更保守值）
+    python3 tools/check_coverage.py coverage.out --write --raise-floors  # 确认要上调时
 
 新增包只提示、不拦截；基线里的包在本次 profile 里消失则视为失败
 （要么包被删了，要么测试被删了，两种情况都该人工确认后 --write）。
+
+跨环境：同一份代码在 Windows 本机和 Linux CI 上跑出的数字会不同，因为部分用例依赖
+可选外部工具（`internal/cue` 需要 ffmpeg，缺了就 skip，CI 上少 11 个百分点）。
+所以基线按「各环境最小值」维护：CI 偏高照常通过，本机偏低也能提前发现。
 """
 
 import argparse
@@ -102,23 +107,51 @@ def load_baseline() -> dict:
     }
 
 
-def write_baseline(packages: dict, tolerance: float) -> None:
-    payload = {
-        "tolerance": tolerance,
-        "packages": {
-            pkg: round(percent(c, t), 2)
-            for pkg, (c, t) in sorted(packages.items())
-        },
-    }
+def write_baseline(packages: dict, tolerance: float, previous: dict, raise_floors: bool) -> None:
+    """默认只降不升：基线取「观察到的各环境最小值」。
+
+    Windows 本机有 ffmpeg 时 internal/cue 能跑到 57%，Linux CI 上相关用例会被
+    skip（46%）；如果拿本机数字覆盖基线，CI 就会一直红。反过来只取低值也安全：
+    CI 高于基线时照常通过。确实需要上调（例如给 CI 装了 ffmpeg）时加 --raise-floors。
+    """
+    merged = {}
+    changes = []
+    for pkg, (covered, total) in packages.items():
+        measured = round(percent(covered, total), 2)
+        old = previous.get(pkg)
+        if old is None:
+            changes.append(f"  + {pkg}: {measured:.2f}%")
+            merged[pkg] = measured
+        elif raise_floors:
+            if abs(old - measured) >= 0.01:
+                changes.append(f"  ~ {pkg}: {old:.2f}% -> {measured:.2f}%")
+            merged[pkg] = measured
+        else:
+            if measured < old - 0.01:
+                changes.append(f"  ~ {pkg}: {old:.2f}% -> {measured:.2f}%")
+            merged[pkg] = min(old, measured)
+
+    dropped = sorted(set(previous) - set(packages))
+    for pkg in dropped:
+        changes.append(f"  - {pkg}: 已从基线移除（本次 profile 里没有这个包）")
+
+    payload = {"tolerance": tolerance, "packages": dict(sorted(merged.items()))}
     BASELINE.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"已写入基线：{BASELINE}（{len(payload['packages'])} 个包，容差 {tolerance}）")
+    if changes:
+        print("基线变化：")
+        print("\n".join(changes))
+    else:
+        print("基线无变化（默认只降不升，跨环境取更保守值）")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Go 覆盖率不倒退门禁")
     parser.add_argument("profile", nargs="?", default="coverage.out",
                         help="go test -coverprofile 生成的文件，默认 coverage.out")
-    parser.add_argument("--write", action="store_true", help="按当前 profile 重新生成基线")
+    parser.add_argument("--write", action="store_true", help="按当前 profile 更新基线（默认只降不升）")
+    parser.add_argument("--raise-floors", action="store_true",
+                        help="配合 --write：允许上调基线，不做跨环境取小")
     args = parser.parse_args()
 
     module = module_path()
@@ -129,7 +162,7 @@ def main() -> int:
         baseline = load_baseline()
 
     if args.write:
-        write_baseline(packages, baseline["tolerance"])
+        write_baseline(packages, baseline["tolerance"], baseline["packages"], args.raise_floors)
         return 0
 
     tolerance = baseline["tolerance"]

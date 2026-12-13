@@ -29,7 +29,7 @@ go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 
 打开 `http://127.0.0.1:8899`。首次启动需要一个设置码，本地会在数据目录生成 `setup-code.txt`。
 
-覆盖率门禁是**按包 ratchet**：`tools/coverage_baseline.json` 记每个包的基线，只拦「比基线更低」（有人删断言或漏跑测试）。`-coverprofile` 只统计包内自测，跨包调用不算，所以数字偏低是正常的，别拿它当绝对目标。补完测试后运行 `python tools/check_coverage.py coverage.out --write` 刷新基线。
+覆盖率门禁是**按包 ratchet**：`tools/coverage_baseline.json` 记每个包的基线，只拦「比基线更低」（有人删断言或漏跑测试）。`-coverprofile` 只统计包内自测，跨包调用不算，所以数字偏低是正常的，别拿它当绝对目标。基线按**各环境最小值**维护：本机 Windows 有 ffmpeg 时 `internal/cue` 能跑到 57%，Linux CI 上相关用例会 skip（46%），所以 `--write` 默认只降不升；确需上调（比如给 CI 装了 ffmpeg）再加 `--raise-floors`。
 
 ## 构建
 
