@@ -3530,9 +3530,7 @@ Object.assign(MLD.actions, { pickAlbumVersion });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, mediaUrl, toast } = MLD.core;
-const { tr, trServer, trApi, trApiItem, apiErrTexts } = MLD.i18n;
+const { $ } = MLD.dom;
 
 function showModal(title, sub, html, footer) {
   const request = ++MLD.shared.modalRequestSeq;
@@ -3560,6 +3558,20 @@ function hideModal() {
   if (S.player) { try { S.player.pause(); } catch (e) {} S.player = null; }
   $("#modal").classList.add("hidden");
 }
+
+/* 弹窗基础入口：所有弹窗共用，业务模块按需取本地别名。 */
+window.MLD = window.MLD || {};
+MLD.ui = MLD.ui || {};
+MLD.ui.showModal = showModal;
+MLD.ui.hideModal = hideModal;
+MLD.ui.isCurrentModalRequest = isCurrentModalRequest;
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, toast } = MLD.core;
+const { tr, trApiItem, trServer, apiErrTexts } = MLD.i18n;
+const { showModal, hideModal, isCurrentModalRequest } = MLD.ui;
 
 // 候选弹窗的手动查询条：检索失败时也要保留，否则只能关掉弹窗从头再来。
 function candidateSearchBar(t, q2, hint) {
@@ -3707,6 +3719,15 @@ function bindCandidateSearch(trackId, opts) {
     if (el) el.addEventListener("keydown", ev => { if (ev.key === "Enter") fire(); });
   });
 }
+
+MLD.ui.openCandidates = openCandidates;
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, mediaUrl, toast } = MLD.core;
+const { tr, trApiItem, apiErrTexts } = MLD.i18n;
+const { showModal, hideModal, isCurrentModalRequest } = MLD.ui;
 
 async function previewTrack(trackId) {
   try {
@@ -4006,6 +4027,18 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
   finally { btns.forEach(b => { b.disabled = false; }); }
 }
 
+Object.assign(MLD.ui, {
+  previewTrack, openTrackMetaEditor, openAlbumTagPreview,
+  openMetaEditor, openEditor,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, mediaUrl, toast } = MLD.core;
+const { tr, trApi, trApiItem } = MLD.i18n;
+const { showModal } = MLD.ui;
+
 /* 一句歌词可能带译文（后端把同一时间轴的中文/英文合并成一条，用 \n 分隔）
    inter：主句 + 译文小字两行；merge：拼成一行；std：不合并，原样一句一行 */
 function lyricHtml(text, mode) {
@@ -4191,16 +4224,7 @@ async function playTrack(trackId) {
   audio.play().catch(() => {});
 }
 
-/* 弹窗入口：新模块用 MLD.ui.showModal / hideModal；旧代码继续用全局函数。 */
-window.MLD = window.MLD || {};
-MLD.ui = MLD.ui || {};
-MLD.ui.showModal = showModal;
-MLD.ui.hideModal = hideModal;
-MLD.ui.isCurrentModalRequest = isCurrentModalRequest;
-Object.assign(MLD.ui, {
-  openCandidates, previewTrack, openTrackMetaEditor, openAlbumTagPreview,
-  openMetaEditor, openEditor, playTrack,
-});
+MLD.ui.playTrack = playTrack;
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;

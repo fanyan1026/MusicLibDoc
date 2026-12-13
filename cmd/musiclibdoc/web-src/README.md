@@ -23,7 +23,10 @@
 | `06e2-unmatch.js` | 取消专辑平台匹配：确认、提交与局部刷新 |
 | `06e3-version-picker.js` | 版本候选查询、列表渲染与按钮绑定 |
 | `06e4-version-pick.js` | 选版提交：禁用按钮、记录映射、刷新与下载预览衔接 |
-| `07-modal.js` | 弹窗、候选对比、元数据编辑器、试听；暴露 `MLD.ui` 的弹窗与候选/编辑/试听入口 |
+| `07-modal.js` | 弹窗基础：显示/关闭、请求序号与当前弹窗判定；暴露 `MLD.ui.showModal` / `hideModal` / `isCurrentModalRequest` |
+| `07a-candidates.js` | 歌词候选对比、手动重搜、标记纯音乐与写入候选；暴露 `MLD.ui.openCandidates` |
+| `07b-meta-editor.js` | 歌词预览、单曲/专辑标签编辑、封面选择与写回；暴露 `MLD.ui.previewTrack` / 标签编辑入口 |
+| `07c-playback.js` | 试听、歌词联动、整体偏移调整与音频错误诊断；暴露 `MLD.ui.playTrack` |
 | `08-jobs.js` | 任务列表、轮询、任务详情；暴露 `MLD.jobs` |
 | `09-settings.js` | 刷新与自动刷新、操作记录、试听/封面缓存、通知预校验、目录访问体检、`openDrawer` 总装；暴露 `MLD.settings` |
 | `09a-tools.js` | 地区类别表与整理分类层、待整理工作台外壳、抽屉开关；暴露 `MLD.tools` |
@@ -52,7 +55,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 34 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 37 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （`saveMode` / `restoreMode` / `setState` 等）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
