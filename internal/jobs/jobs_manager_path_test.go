@@ -118,45 +118,39 @@ func TestManagerFinishIsIdempotent(t *testing.T) {
 // 认领失败（已取消/已收尾）的一律跳过，不能顺手把它改成 running。
 func TestManagerFinishDoesNotResurrectCancelledQueuedJob(t *testing.T) {
 	newTestManager(t)
+	// 队列里只有已取消的项：finish 认领失败后不能把它复活，
+	// 也不能派生异步 Exec（否则 goroutine 会在测试结束后读全局 Default）。
 	cancelled := NewJob("已取消", "scan")
 	cancelled.Status = "cancelled"
-	next := NewJob("下一个", "scan")
-	Default.Queue = []*Job{cancelled, next}
+	stale := NewJob("已收尾", "scan")
+	stale.Status = "done"
+	Default.Queue = []*Job{cancelled, stale}
 
 	head := NewJob("前一个", "scan")
 	head.Status = "running"
 	Default.Running[head.ID] = head
 	Default.finish(head)
 
-	if cancelled.GetStatus() != "cancelled" {
-		t.Fatalf("已取消任务不能被复活成 %q", cancelled.GetStatus())
+	if cancelled.GetStatus() != "cancelled" || stale.GetStatus() != "done" {
+		t.Fatalf("已结束的任务不能被复活：%q %q", cancelled.GetStatus(), stale.GetStatus())
 	}
-	if Default.Running[cancelled.ID] != nil {
-		t.Fatal("已取消的排队项不能被放进运行表")
+	if Default.Running[cancelled.ID] != nil || Default.Running[stale.ID] != nil {
+		t.Fatal("已结束的排队项不能被放进运行表")
 	}
-	if Default.Running[next.ID] == nil {
-		t.Fatal("下一个排队任务应被认领为 running")
+	if len(Default.Running) != 0 {
+		t.Fatalf("收尾后运行表应为空（不能派生未结束的任务）：%#v", Default.Running)
 	}
-	// List 里已取消的任务本来就不该出现在排队列表中，queue_pos 不会被它顶高。
-	running, queued := Default.List()
-	if len(queued) != 0 {
-		t.Fatalf("已取消任务不应出现在排队列表：%#v", queued)
-	}
-	found := false
-	for _, it := range running {
-		if core.Str(it["id"]) == next.ID {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("被认领的任务应出现在运行列表：%#v", running)
+	// List 里已取消/已完成的项都不该出现在排队列表，queue_pos 不会被它们顶高。
+	if _, queued := Default.List(); len(queued) != 0 {
+		t.Fatalf("已结束任务不应出现在排队列表：%#v", queued)
 	}
 }
 
 // 运行中的任务被取消：立刻中断它的 ctx，但状态保持到真正收尾时才变成 cancelled。
 func TestRequestCancelRunningJob(t *testing.T) {
 	newTestManager(t)
-	j := NewJob("下载", "download")
+	// 用 scan 类型：download/auto 收尾会派生通知 goroutine，会读到别的用例改写的全局配置。
+	j := NewJob("扫描", "scan")
 	if !j.claimRunning() {
 		t.Fatal("测试前置：应能认领")
 	}

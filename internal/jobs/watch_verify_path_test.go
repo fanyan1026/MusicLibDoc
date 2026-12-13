@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -193,8 +194,14 @@ func TestExcludeSig(t *testing.T) {
 // SafeInside/日志必须用配置里的逻辑路径，映射错会让增量扫描全部落到库外。
 func TestWatchRootMapMapping(t *testing.T) {
 	initJobsTestData(t)
-	lib := t.TempDir()
-	if got := watchRealRoot(lib); got != filepath.Clean(lib) {
+	// 先规范化：Windows TEMP 常是 8.3 短路径（RUNNER~1），
+	// ResolveWalkRoot 会解析成长路径，拿原值比较必然不等。
+	lib, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("规范化临时目录失败：%v", err)
+	}
+	lib = filepath.Clean(lib)
+	if got := watchRealRoot(lib); got != lib {
 		t.Fatalf("普通目录的真实路径应等于自身，实际 %q", got)
 	}
 	// 不存在的目录：解析失败时退回 Clean 后的原路径，让订阅失败进入重试流程。
@@ -205,7 +212,7 @@ func TestWatchRootMapMapping(t *testing.T) {
 
 	m := &watchRootMap{}
 	// 非软链：不进映射表，toLogical 原样返回。
-	if real := m.add(lib); real != filepath.Clean(lib) || len(m.pairs) != 0 {
+	if real := m.add(lib); real != lib || len(m.pairs) != 0 {
 		t.Fatalf("普通目录不应登记映射：%q %v", real, m.pairs)
 	}
 
@@ -242,8 +249,16 @@ func TestWatchRootMapMapping(t *testing.T) {
 	if all := nested.toLogicalAll(filepath.Join("vol", "lib", "sub", "x.flac")); len(all) != 2 {
 		t.Fatalf("嵌套根应两个都返回：%v", all)
 	}
-	if !watchPathEqual("/vol/Lib", "/vol/lib") || !watchPathHasPrefix("/vol/LIB/sub", "/vol/lib") {
-		t.Fatal("Windows 下路径比较应大小写不敏感")
+	// 路径比较的大小写语义跟随平台：Windows 不区分大小写，其它平台区分。
+	caseInsensitive := runtime.GOOS == "windows"
+	if got := watchPathEqual("/vol/Lib", "/vol/lib"); got != caseInsensitive {
+		t.Fatalf("watchPathEqual 大小写语义=%v，本平台应为 %v", got, caseInsensitive)
+	}
+	if got := watchPathHasPrefix("/vol/LIB/sub", "/vol/lib"); got != caseInsensitive {
+		t.Fatalf("watchPathHasPrefix 大小写语义=%v，本平台应为 %v", got, caseInsensitive)
+	}
+	if !watchPathHasPrefix("/vol/lib/sub", "/vol/lib") {
+		t.Fatal("同大小写的子路径必须命中前缀")
 	}
 }
 
