@@ -205,7 +205,7 @@ const I18N_TEXT = {
     "@api/intake_source_file_missing": "The file is no longer in the library (moved or deleted manually). Scan once, then change the path again.",
     "@api/intake_ledger_changed": "The file was moved to the new path, but the ledger changed (possibly undone or ignored concurrently). Refresh the list.",
     "@api/organize_bad_config": "The inbox or target music library directory is not set up: fill in two existing absolute paths first.",
-    "@api/organize_preview_failed": "Failed to build the organize preview: {detail_text}",
+    "@api/organize_preview_failed": "Failed to build the organize preview for {dir}. Check that the unsorted directory exists and is readable.",
     "@api/integrity_verify_failed": "File failed the integrity check and was left in place: {detail_text}",
     "@api/integrity_unknown": "Cannot determine whether the file is complete; it was left in place: {detail_text}",
     "@detail/integrity_read_header_failed": "Failed to read the file header: {detail}",
@@ -248,7 +248,7 @@ const I18N_TEXT = {
     "@joblog/cue_tag_error": "CUE tagging failed: {detail}",
     "@joblog/cue_tag_track_failed": "Track {track}: {detail}",
     "@joblog/organize_precheck_failed": "Organize precheck failed: {detail}",
-    "@joblog/organize_collect_failed": "Could not read the unsorted directory: {detail}",
+    "@joblog/organize_collect_failed": "Could not read the unsorted directory: {dir}",
     "@joblog/organize_ledger_unavailable": "Intake ledger unavailable; no files were moved this run: {detail}",
     "@joblog/organize_warning": "Warning: {detail}",
     "@joblog/organize_inbox_inaccessible": "The unsorted directory is not readable or writable; no files were moved this run: {detail}",
@@ -394,10 +394,10 @@ const I18N_TEXT = {
     "@job/organize_inbox_inaccessible": "The unsorted directory is not readable or writable; no files were moved this run: {detail}",
     "@job/organize_root_missing": "The target music library directory does not exist; no files were moved this run. Create it in the fnOS file manager (or check that the storage pool is mounted) and try again: {dir}",
     "@job/organize_root_unwritable": "The target music library directory is not writable; no files were moved this run: {detail}",
-    "@job/organize_collect_failed": "Could not read the unsorted directory; no files were moved this run: {detail}",
+    "@job/organize_collect_failed": "Could not read the unsorted directory; no files were moved this run: {dir}",
     "@job/organize_ledger_unavailable": "Intake ledger unavailable; no files were moved this run to avoid an unrecoverable placement: {detail}",
     "@job/region_cache_save_failed": "Failed to save the region cache: {detail}",
-    "@job/scan_roots_unreadable": "Music directories are not readable; scan aborted: {detail}",
+    "@job/scan_roots_unreadable": "Music directories are not readable; scan aborted: {roots}. Check that the app account can read these directories.",
     "@job/fix_ids_required": "A track ID is required when specifying a fix action.",
     "@job/fix_selection_missing": "The selected tracks are no longer in the library. Stopped.",
     "@job/selection_album_empty": "The selected albums have no tracks. Stopped without falling back to the whole library.",
@@ -519,7 +519,7 @@ const I18N_TEXT = {
     "@api/tags_saved_index_failed": "Tags were written, but saving the library index failed: {detail}",
     "@api/tags_saved_album_meta_failed": "Tags were written, but saving album metadata failed: {detail}",
     "@api/tag_write_failed": "Failed to write tags: {detail_text}",
-    "@api/source_file_missing": "Source file does not exist: {detail}",
+    "@api/source_file_missing": "Source file does not exist: {path}",
     "@api/regions_save_failed": "Save failed: {detail}",
     "@api/region_artist_not_cached": "This artist is not in the cache: {artist}",
     "@api/port_write_failed": "Failed to write the port: {detail}",
@@ -572,9 +572,9 @@ const I18N_TEXT = {
     "@api/batch_too_large": "At most {max} tracks can be edited in one batch",
     "@api/batch_outside_unsorted": "Batch tag editing only allows files in the unsorted directory: {name}",
     "@api/audio_stat_denied": "The app account cannot read this audio file's status (permission denied): {name}",
-    "@api/audio_read_denied": "The app account cannot read this audio file: {detail}. Add the music directory in “Settings → Apps → MusicLibDoc → Access permissions”, then restart",
+    "@api/audio_read_denied": "The app account cannot read this audio file: {path}. Add the music directory in “Settings → Apps → MusicLibDoc → Access permissions”, then restart",
     "@api/audio_permission_denied": "The app account cannot read this audio file (permission denied): {name}. Add the music directory in “Settings → Apps → MusicLibDoc → Access permissions”, or fix file/directory read permissions and restart",
-    "@api/audio_path_stale": "Audio file not found (library path is stale): {detail}. If the file is still in the music directories, scan again to refresh the path",
+    "@api/audio_path_stale": "Audio file not found (library path is stale): {path}. If the file is still in the music directories, scan again to refresh the path",
     "@api/audio_not_found": "Audio file not found: {name}",
     "@api/play_dsd_ffmpeg_missing": "DSD playback requires ffmpeg with a DSD decoder on the server. Install or repair ffmpeg in the fnOS App Center, or convert the track to FLAC and try again.",
     "@api/play_wma_ffmpeg_missing": "WMA playback requires ffmpeg for transcoding on the server. Install or repair ffmpeg in the fnOS App Center, or convert the track to FLAC/MP3 and try again.",
@@ -2433,6 +2433,11 @@ function trApiParams(params) {
   const key = "@detail/" + code;
   const fill = Object.assign({}, p, { detail: raw, detail_reason_text: reason });
   p.detail_text = dict[key] ? formatText(dict[key], fill) : raw;
+  // internal_error 只是「原文含未翻译中文」时的兜底：经 trServer 后已无中文，
+  // 说明原文本身就是英文错误或命中了旧句式翻译，此时保留具体诊断更有用。
+  if (code === "internal_error" && raw && !/[\u4e00-\u9fff]/.test(raw)) {
+    p.detail_text = raw;
+  }
   // 新数据无论模板写 {detail_text} 还是旧的 {detail}，都不能漏出原始中文。
   if (hasDetail) p.detail = p.detail_text;
   return p;

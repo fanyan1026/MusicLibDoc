@@ -687,6 +687,194 @@ def go_item_code_missing():
     return missing
 
 
+# 前端由 trApiParams() 生成的派生占位符，不需要后端单独给参数。
+TEMPLATE_PARAM_DERIVED = {"detail", "detail_text", "detail_reason", "detail_reason_text"}
+TEMPLATE_PLACEHOLDER_RE = re.compile(r"\{([a-z][a-z0-9_]*)\}")
+GO_OBJ_LITERAL_RE = re.compile(r"(?:core\.)?Obj\s*\{")
+GO_CODE_ARG_RE = re.compile(r'^"([a-z][a-z0-9_]+)"$')
+
+
+def en_dict_texts():
+    """00-i18n.js 的 en 表 key → 模板文本（单行字符串）。"""
+    src = (SRC / "00-i18n.js").read_text(encoding="utf-8")
+    out = {}
+    for m in re.finditer(r'\n    "((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"', src):
+        out[decode_js_escapes(m.group(1))] = decode_js_escapes(m.group(2))
+    return out
+
+
+def go_balanced_body(text, open_idx):
+    """从 { 或 ( 的位置取到配对的右括号之间的内容，跳过字符串里的括号。"""
+    depth = 0
+    i = open_idx
+    quote = None
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in ('"', "'", "`"):
+            quote = c
+            i += 1
+            continue
+        if c in "{(":
+            depth += 1
+        elif c in "})":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1:i]
+        i += 1
+    return None
+
+
+def go_calls(text, name):
+    """提取 name(...) 调用的顶层参数列表；函数声明里的形参不是字面量码，会被跳过。"""
+    calls = []
+    for m in re.finditer(r"\b" + re.escape(name) + r"\(", text):
+        open_idx = m.end() - 1
+        depth = 0
+        args = []
+        cur = []
+        quote = None
+        i = open_idx
+        while i < len(text):
+            c = text[i]
+            if quote:
+                cur.append(c)
+                if c == "\\":
+                    if i + 1 < len(text):
+                        cur.append(text[i + 1])
+                    i += 2
+                    continue
+                if c == quote:
+                    quote = None
+                i += 1
+                continue
+            if c in ('"', "'", "`"):
+                quote = c
+                cur.append(c)
+                i += 1
+                continue
+            if c in "{(":
+                depth += 1
+                if depth > 1:
+                    cur.append(c)
+                i += 1
+                continue
+            if c in "})":
+                depth -= 1
+                if depth == 0:
+                    args.append("".join(cur))
+                    calls.append([a.strip() for a in args])
+                    break
+                cur.append(c)
+                i += 1
+                continue
+            if c == "," and depth == 1:
+                args.append("".join(cur))
+                cur = []
+                i += 1
+                continue
+            cur.append(c)
+            i += 1
+    return calls
+
+
+def go_obj_keys(expr):
+    """core.Obj{...} 字面量的顶层 key；不是字面量返回 None（交给调用方跳过）。"""
+    expr = expr.strip()
+    m = GO_OBJ_LITERAL_RE.match(expr)
+    if not m:
+        return None
+    body = go_balanced_body(expr, m.end() - 1)
+    if body is None:
+        return None
+    keys = set(re.findall(r'"([a-z_][a-z0-9_]*)"\s*:', body))
+    if not keys and body.strip():
+        return None
+    return keys
+
+
+def go_ident_obj_keys(text, ident):
+    """params 变量的同名赋值字面量 key 并集；找不到字面量赋值返回 None。"""
+    keys = None
+    for m in re.finditer(r"\b" + re.escape(ident) + r"\s*:?=\s*(?:core\.)?Obj\s*\{", text):
+        body = go_balanced_body(text, m.end() - 1)
+        if body is None:
+            continue
+        got = set(re.findall(r'"([a-z_][a-z0-9_]*)"\s*:', body))
+        keys = got if keys is None else keys | got
+    return keys
+
+
+def go_template_param_missing():
+    """模板占位符必须由调用方参数或前端派生值提供。
+
+    过去只校验「code 有模板」，模板里写 {path} 而后端改成别的参数名时，
+    英文界面会原样显示 {path}。这里对参数是字面量（或能解析到同文件赋值）
+    的调用点做并集校验；动态构造的参数无法静态判断，跳过不误报。
+    """
+    texts = en_dict_texts()
+    sites = {}
+
+    def add(key, params_expr, file_text):
+        entry = sites.setdefault(key, {"keys": set(), "unknown": False})
+        expr = (params_expr or "").strip()
+        if expr == "nil":
+            return
+        keys = go_obj_keys(expr) if expr else set()
+        if keys is None and expr and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", expr):
+            keys = go_ident_obj_keys(file_text, expr)
+        if keys is None:
+            entry["unknown"] = True
+            return
+        entry["keys"] |= keys
+
+    specs = (
+        ((ROOT / "internal" / "httpapi").glob("*.go"), (
+            ("WriteErrC", 2, 4, "@api/"),
+            ("NewAppError", 0, 2, "@api/"),
+            ("NewDetailError", 0, 2, "@detail/"),
+        )),
+        ((ROOT / "internal" / "jobs").glob("*.go"), (
+            ("SetStageC", 2, 3, "@job/"),
+            ("LogP", 2, 3, "@joblog/"),
+        )),
+    )
+    for files, calls in specs:
+        for path in sorted(files):
+            if path.name.endswith("_test.go"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            for name, code_idx, param_idx, prefix in calls:
+                for args in go_calls(text, name):
+                    if len(args) <= code_idx:
+                        continue
+                    cm = GO_CODE_ARG_RE.match(args[code_idx])
+                    if not cm:
+                        continue
+                    params_expr = args[param_idx] if len(args) > param_idx else ""
+                    add(prefix + cm.group(1), params_expr, text)
+
+    missing = []
+    for key, entry in sorted(sites.items()):
+        if entry["unknown"]:
+            continue
+        tpl = texts.get(key)
+        if tpl is None:
+            continue
+        need = set(TEMPLATE_PLACEHOLDER_RE.findall(tpl)) - TEMPLATE_PARAM_DERIVED - entry["keys"]
+        if need:
+            shown = "、".join("{" + name + "}" for name in sorted(need))
+            missing.append(f"{key} 的占位符 {shown} 在调用方参数里不存在")
+    return missing
+
+
 def go_common_response_code_missing():
     """审计动作码与通知测试 result code 也必须有英文模板。
 
@@ -875,6 +1063,15 @@ def main():
     missing = go_job_log_missing()
     if missing:
         print("以下任务日志 code 缺少 @joblog/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_template_param_missing()
+    if missing:
+        print("以下英文模板的占位符在调用方参数里找不到：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

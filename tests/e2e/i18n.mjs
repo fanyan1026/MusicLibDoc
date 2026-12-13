@@ -52,7 +52,7 @@ test("新后端错误按详情码翻译，旧任务仍兼容中文正则", async
       message: window.trJobMessage({
         message_code: "scan_roots_unreadable",
         message: "音乐目录不可读取",
-        message_params: { detail: "磁盘已满", detail_code: "internal_error" },
+        message_params: { roots: "/music, /music2", detail: "应用账号对该目录无读取权限：/music", detail_code: "internal_error" },
       }),
       log: window.trJobLog({
         l: "error",
@@ -76,15 +76,53 @@ test("新后端错误按详情码翻译，旧任务仍兼容中文正则", async
         log_params: { name: "Song", detail: "纯音乐" },
       }),
       legacy: window.trJobResult({ reason: "音频重命名 → Song.flac（歌词同步改名）" }),
+      pathError: window.trApi({
+        code: "audio_read_denied",
+        error: "应用账号无权读取该音频文件：应用账号对该目录无读取权限：/music/a",
+        params: { path: "/music/a/b.flac" },
+      }),
+      englishDetail: window.trApi({
+        code: "port_write_failed",
+        error: "端口写入失败：permission denied",
+        params: { detail: "permission denied", detail_code: "internal_error" },
+      }),
+      warn: window.trJobLog({
+        l: "warn",
+        log_code: "organize_warning",
+        m: "warn",
+        log_params: {
+          detail: "「待整理」目录在目标音乐库内部：扫描会先把这里的文件当成正式曲目收录，建议放到音乐库之外",
+          detail_code: "internal_error",
+        },
+      }),
+      collect: window.trJobMessage({
+        message_code: "organize_collect_failed",
+        message: "读取待整理目录失败",
+        message_params: { dir: "/vol2/inbox", detail: "permission denied", detail_code: "internal_error" },
+      }),
+      preview: window.trApi({
+        code: "organize_preview_failed",
+        error: "整理预览失败：permission denied",
+        params: { dir: "/vol2/inbox", detail: "permission denied", detail_code: "internal_error" },
+      }),
     };
   });
 
   const internal = "The operation failed because of an internal error. Check the server or task log for details.";
   expect(text.api).toBe(`Failed to save the mark: ${internal}`);
-  expect(text.message).toBe(`Music directories are not readable; scan aborted: ${internal}`);
+  expect(text.message).toBe("Music directories are not readable; scan aborted: /music, /music2. Check that the app account can read these directories.");
   expect(text.log).toBe(`Save result: failed to save 1 tracks to the library: ${internal}`);
   expect(text.result).toBe(internal);
   expect(text.explicit).toBe("File write failed: permission denied");
   expect(text.info).toBe("Song: Instrumental");
   expect(text.legacy).toBe("Audio renamed → Song.flac (lyrics renamed too)");
+  // 路径类诊断走结构化参数，不能被兜底文案吞掉。
+  expect(text.pathError).toBe("The app account cannot read this audio file: /music/a/b.flac. Add the music directory in “Settings → Apps → MusicLibDoc → Access permissions”, then restart");
+  // 原文已是英文时保留具体错误，不替换成通用内部错误。
+  expect(text.englishDetail).toBe("Failed to write the port: permission denied");
+  // 中文告警若已有旧句式翻译，也优先保留翻译结果。
+  expect(text.warn).toBe("Warning: The unsorted directory is inside the target music library: scanning will treat its files as regular tracks first. Put it outside the music library instead.");
+  // 整理类失败也展示具体目录，而不是通用内部错误。
+  expect(text.collect).toBe("Could not read the unsorted directory; no files were moved this run: /vol2/inbox");
+  expect(text.preview).toBe("Failed to build the organize preview for /vol2/inbox. Check that the unsorted directory exists and is readable.");
 });

@@ -1977,9 +1977,9 @@ func Handler(assets fs.FS) http.Handler {
 		if err != nil {
 			diag := diagnoseStatFailure(path)
 			if os.IsPermission(err) || strings.Contains(diag, "权限") {
-				WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", core.Obj{"detail": diag})
+				WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", core.Obj{"path": path})
 			} else {
-				WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", core.Obj{"detail": diag})
+				WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", core.Obj{"path": path})
 			}
 			return
 		}

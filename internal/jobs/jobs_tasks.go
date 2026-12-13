@@ -555,9 +555,12 @@ func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook
 		// 也避免把「临时离线」当成「曲目全被删除」。
 		if err := store.CheckMusicRoots(dirs, false); err != nil {
 			msg := "音乐目录不可读取，扫描已中止：" + err.Error()
-			j.LogP("error", msg, "scan_roots_unreadable", core.Obj{"detail": err.Error()})
+			// 具体目录单独给结构化参数：detail 是中文诊断，英文界面会走兜底文案，
+			// 只留 detail 的话用户看不到到底是哪个目录读不了。
+			params := core.Obj{"roots": strings.Join(dirs, ", "), "detail": err.Error()}
+			j.LogP("error", msg, "scan_roots_unreadable", params)
 			j.SetSummary(core.Obj{"error": msg})
-			j.SetStageC("失败", "音乐目录不可读取", "scan_roots_unreadable", core.Obj{"detail": err.Error()})
+			j.SetStageC("失败", "音乐目录不可读取", "scan_roots_unreadable", params)
 			j.SetStatus("error")
 			return
 		}

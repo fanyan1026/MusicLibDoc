@@ -93,9 +93,12 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 
 		res, err := organize.Collect(cfg, organizeExecuteLimit)
 		if err != nil {
-			j.SetStageC("失败", err.Error(), "organize_collect_failed", core.Obj{"detail": err.Error()})
+			// 与上面的目录预检一致：把待整理目录结构化带出去，英文界面
+			// 不会只剩「读取失败」而不知道是哪个目录。
+			params := core.Obj{"dir": inbox, "detail": err.Error()}
+			j.SetStageC("失败", err.Error(), "organize_collect_failed", params)
 			j.SetSummary(core.Obj{"error": err.Error()})
-			j.LogP("error", err.Error(), "organize_collect_failed", core.Obj{"detail": err.Error()})
+			j.LogP("error", err.Error(), "organize_collect_failed", params)
 			j.SetStatus("error")
 			return
 		}

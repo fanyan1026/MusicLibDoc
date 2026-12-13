@@ -66,7 +66,10 @@ func handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 			WriteErrC(w, 400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
 			return
 		}
-		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), core.Obj{"detail": err.Error()})
+		// 具体目录单独给参数：detail 是中文诊断，英文界面只剩兜底文案时
+		// 用户看不到到底是哪个目录读不了。
+		org, _ := cfg["organize"].(core.Obj)
+		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), core.Obj{"dir": core.Str(org["inbox"]), "detail": err.Error()})
 		return
 	}
 
@@ -447,7 +450,7 @@ func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 
 	fi, err := os.Stat(src)
 	if err != nil {
-		WriteErrC(w, 400, "source_file_missing", "源文件不存在："+err.Error(), causeDetail(err))
+		WriteErrC(w, 400, "source_file_missing", "源文件不存在："+err.Error(), core.Obj{"path": src})
 		return
 	}
 	if fi.IsDir() {
