@@ -13,10 +13,10 @@ async function pickAlbumVersion(albumId, v, q2, request) {
       score: v.score || 0, title_rate: v.title_rate || 0,
       download: false,
     }) });
-    if (!isCurrentModalRequest(request)) return;
-    hideModal();
+    if (!MLD.ui.isCurrentModalRequest(request)) return;
+    MLD.ui.hideModal();
     const afterClose = modalRequestSeq;
-    await loadLibrary(); MLD.main.renderMain();
+    await MLD.library.loadLibrary(); MLD.main.renderMain();
     const base = tr("已设为「{name}」{year}{songs}", {
       name: v.name,
       year: v.year ? tr("（{year}）", { year: v.year }) : "",
@@ -27,7 +27,7 @@ async function pickAlbumVersion(albumId, v, q2, request) {
     if (!q2.matchOnly && afterClose === modalRequestSeq) MLD.actions.previewAlbumDownload(albumId, {});
   } catch (e) {
     toast(tr("设置失败：{error}", { error: e.message }), "err");
-    if (isCurrentModalRequest(request)) btns.forEach(b => { b.disabled = false; });
+    if (MLD.ui.isCurrentModalRequest(request)) btns.forEach(b => { b.disabled = false; });
   }
 }
 

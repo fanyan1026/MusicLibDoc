@@ -64,12 +64,12 @@
   });
   MLD.about.loadVersion();
   // 放在 try 之外：即使曲库接口暂时失败，按钮锁也要跟着后端槽位走。
-  ensureScanBusyPoll(); // 跨客户端占用：别的设备在扫描时锁住「扫描音乐库」
+  MLD.jobs.ensureScanBusyPoll(); // 跨客户端占用：别的设备在扫描时锁住「扫描音乐库」
   try {
     await MLD.library.loadConfig();
     await MLD.library.loadStatus();
     await MLD.library.loadLibrary();
-    _libStatsSig = JSON.stringify(S.stats || {}); // 建立基线，避免首次轮询误报
+    MLD.shared.libStatsSig = JSON.stringify(S.stats || {}); // 建立基线，避免首次轮询误报
     MLD.settings.startLibraryAutoRefresh();
     // 首次使用引导：没有音乐目录时自动打开设置抽屉的「乐库目录」tab。
     // 首次安装直接在登录页设置管理员账号和密码，登录后在这里引导填音乐目录。

@@ -48,7 +48,7 @@ function showFlagSkipped(label, rows) {
   // 表格只列前 100 条，超出时在副标题里说清楚还剩多少，不要静默截断。
   const sub = tr("{label} · {n} 首", { label, n: rows.length }) +
     (rows.length > 100 ? " · " + trId("ui.batch.skip.more", "其余 {n} 条未显示", { n: rows.length - 100 }) : "");
-  showModal(tr("跳过"), sub, `
+  MLD.ui.showModal(tr("跳过"), sub, `
     <div class="hint">${trId("ui.batch.skip.hint", "这些曲目没有写入标记，修正后可以重新勾选再操作。")}</div>
     <table><thead><tr><th>${tr("曲目")}</th><th>${trId("ui.batch.skip.reason", "原因")}</th></tr></thead><tbody>${body}</tbody></table>`);
 }
@@ -57,7 +57,7 @@ async function markAlbums(ids, flag, value) {
   if (!ids.length) return toast(tr("先勾选专辑"), "err");
   const tids = [];
   for (const al of (S.lib.albums || []).filter(a => ids.includes(a.id))) {
-    await ensureAlbumTracks(al.id);
+    await MLD.library.ensureAlbumTracks(al.id);
     (al.tracks || []).forEach(t => tids.push(t.id));
   }
   if (!tids.length) return toast(tr("选中的专辑没有曲目"), "err");

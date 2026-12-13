@@ -342,7 +342,7 @@ function openIntakeTagEditor(it) {
       <label class="vfield"><span class="vlabel">${tr("碟号")}</span><input id="intakeTagDisc" type="text" value="${val(it.disc)}"></label>
     </div>`,
   `<button class="btn ghost" id="intakeTagCancel">${tr("取消")}</button><button class="btn primary" id="intakeTagSave">${tr("保存标签")}</button>`);
-  $("#intakeTagCancel").addEventListener("click", hideModal);
+  $("#intakeTagCancel").addEventListener("click", () => MLD.ui.hideModal());
   $("#intakeTagSave").addEventListener("click", async () => {
     const btn = $("#intakeTagSave");
     // 只发改过的非空字段：留空/没动的一律不传，避免把文件里原有标签（如年份、音轨号）清掉。

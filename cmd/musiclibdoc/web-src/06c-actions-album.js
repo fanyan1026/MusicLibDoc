@@ -30,7 +30,7 @@ async function verifyContent(ids, trackIds) {
       method: "POST",
       body: JSON.stringify(body),
     });
-    if (job && job.id) watchJob(job);
+    if (job && job.id) MLD.jobs.watchJob(job);
   } catch (e) {
     toast(e.message, "err");
   }
@@ -52,7 +52,7 @@ async function quickFix(codes, ids, extra, trackIds) {
     const job = await api("/api/fix/quick", {
       method: "POST", body: JSON.stringify(body),
     });
-    if (job && job.id) watchJob(job);
+    if (job && job.id) MLD.jobs.watchJob(job);
   } catch (e) {
     toast(e.message, "err");
   }
@@ -70,7 +70,7 @@ async function batchFixAlbums(ids) {
   const tids = [];
   const failed = [];
   for (const al of albums) {
-    await ensureAlbumTracks(al.id);
+    await MLD.library.ensureAlbumTracks(al.id);
     // 读不出曲目不能当「没有问题」跳过：那样会在用户不知情时只修一半专辑。
     if (!Array.isArray(al.tracks)) { failed.push(al.name || al.id); continue; }
     al.tracks.forEach(t => {

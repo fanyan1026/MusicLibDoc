@@ -66,10 +66,10 @@ function bindJobsEvents() {
   $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; MLD.tree.renderTree(); });
   MLD.detail.bindGridSearch();
   $("#jobDetail").addEventListener("click", () => MLD.jobs.openJobDetail());
-  $("#jobModalClose").addEventListener("click", closeJobDetail);
+  $("#jobModalClose").addEventListener("click", () => MLD.jobs.closeJobDetail());
   $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); MLD.actions.syncJobbarSpace(); });
-  $("#jobCancel").addEventListener("click", cancelJob);
-  $("#modalClose").addEventListener("click", hideModal);
+  $("#jobCancel").addEventListener("click", () => MLD.jobs.cancelJob());
+  $("#modalClose").addEventListener("click", () => MLD.ui.hideModal());
   $("#noticeClose").addEventListener("click", closeNotice);
   $("#noticeClose2").addEventListener("click", closeNotice);
   // Esc 也能关弹窗（鼠标误点不用管，键盘更稳）
@@ -77,7 +77,7 @@ function bindJobsEvents() {
     if (e.key !== "Escape") return;
     if (!$("#noticeModal").classList.contains("hidden")) return closeNotice();
     if (!$("#jobModal").classList.contains("hidden")) return MLD.jobs.closeJobDetail();
-    if (!$("#modal").classList.contains("hidden")) return hideModal();
+    if (!$("#modal").classList.contains("hidden")) return MLD.ui.hideModal();
     if (!$("#drawer").classList.contains("hidden")) return MLD.tools.closeDrawer();
   });
   $("#noticeCopy").addEventListener("click", async () => {

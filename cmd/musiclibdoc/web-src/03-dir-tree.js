@@ -1,3 +1,4 @@
+(function (MLD) {
 
 function albumOfTrack(t) {
   if (!t) return null;
@@ -494,3 +495,4 @@ Object.assign(MLD.tree, {
   albumOfTrack, selectedTracksInDir, openDirTagsEditor, renderTree,
   renderAlbumTree, renderDirTree, bindTree, bindDirTree, coreNormPath, tracksInDir,
 });
+})(window.MLD = window.MLD || {});

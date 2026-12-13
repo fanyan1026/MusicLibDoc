@@ -33,7 +33,7 @@ async function inlineWrite(tid) {
             force_actions: ["write_inline_lyrics"], force: true,
             overwrite: true, title: tr("写入音频内嵌歌词") })),
         });
-        if (r && r.id) watchJob(r);
+        if (r && r.id) MLD.jobs.watchJob(r);
         toast(tr("已提交：写入音频内嵌歌词"), "ok");
       } catch (e) { toast(tr("提交失败：{error}", { error: e.message }), "err"); }
     });
@@ -55,7 +55,7 @@ async function inlineExport(tid) {
           body: JSON.stringify(withDryRun({ ids: [tid], actions: ["export_inline_lyrics"],
             overwrite: true, title: tr("内嵌歌词导出") })),
         });
-        if (r && r.id) watchJob(r);
+        if (r && r.id) MLD.jobs.watchJob(r);
         toast(tr("已提交：内嵌歌词导出"), "ok");
       } catch (e) { toast(tr("提交失败：{error}", { error: e.message }), "err"); }
     });
@@ -125,7 +125,7 @@ function syncJobbarSpace() {
 async function startJob(promise, desc, onDone) {
   try {
     const job = await promise;
-    if (job && job.id) watchJob(job, false, onDone);
+    if (job && job.id) MLD.jobs.watchJob(job, false, onDone);
     return job;
   } catch (e) {
     toast(tr("{desc}：{error}", { desc, error: e.message }), "err");
@@ -140,12 +140,12 @@ function runQueryJob(promise, desc, request) {
     promise.then(job => {
       if (!job || !job.id) return resolve({ __error__: tr("{desc}：任务未创建", { desc }) });
       // 弹窗在任务创建前就已关闭：立刻取消，别让任务条空转。
-      if (request && !isCurrentModalRequest(request)) {
+      if (request && !MLD.ui.isCurrentModalRequest(request)) {
         api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: job.id }) }).catch(() => {});
         return resolve({ __error__: tr("任务已取消") });
       }
       trackModalJob(request, job.id);
-      watchJob(job, true, (j) => {
+      MLD.jobs.watchJob(job, true, (j) => {
         if (j.status === "error") {
           const logs = j.logs || [];
           const last = [...logs].reverse().find(l => l.level === "error" || l.l === "error");

@@ -76,7 +76,7 @@ function downloadAlbumFlow(albumId, opts) {
 
 // 预览失败不能只剩一句错误：保留重试和改选版本，用户不用关掉弹窗重走一遍。
 function showPreviewError(title, albumId, q, msg) {
-  showModal(title, tr("预览失败"), `<div class="empty">${esc(msg)}</div>
+  MLD.ui.showModal(title, tr("预览失败"), `<div class="empty">${esc(msg)}</div>
     <div class="cand-foot">
       <button class="btn small primary" id="pvRetry">${tr("重试预览")}</button>
       <button class="btn small ghost" id="pvVersions">${tr("改选专辑版本")}</button>
@@ -90,7 +90,7 @@ function showPreviewError(title, albumId, q, msg) {
 async function previewAlbumDownload(albumId, opts) {
   const q = opts || {};
   const title = q.forceAll ? tr("重新下载整张专辑歌词") : tr("下载整张专辑歌词");
-  const request = showModal(title, tr("正在比对本地歌词和平台候选…"),
+  const request = MLD.ui.showModal(title, tr("正在比对本地歌词和平台候选…"),
             `<div class="empty"><span class="spin"></span>${tr("检索平台歌词，逐首生成差异，不会写盘…")}</div>`);
   try {
     // 整张预览改为后台任务，避免网关 504；结果从 job.summary 取回。
@@ -98,7 +98,7 @@ async function previewAlbumDownload(albumId, opts) {
       method: "POST",
       body: JSON.stringify({ album_id: albumId, force_all: !!q.forceAll }),
     }), tr("生成整张专辑预览"), request);
-    if (!isCurrentModalRequest(request)) return;
+    if (!MLD.ui.isCurrentModalRequest(request)) return;
     if (d.__error__) {
       showPreviewError(title, albumId, q, d.__error__);
       return;
@@ -106,7 +106,7 @@ async function previewAlbumDownload(albumId, opts) {
     if (!d.matched) return MLD.actions.openVersions(albumId, {});
     renderDownloadPreview(d, q);
   } catch (e) {
-    if (!isCurrentModalRequest(request)) return;
+    if (!MLD.ui.isCurrentModalRequest(request)) return;
     showPreviewError(title, albumId, q, e.message);
   }
 }
@@ -237,7 +237,7 @@ function renderDownloadPreview(d, opts) {
   const hint = q.forceAll
     ? tr("重新下载整张：左侧列出整张专辑曲目并默认勾选可下载项；perfect / manual 仍锁定，不会被覆盖。")
     : tr("左侧是整张专辑曲目，勾选决定这次写入哪几首；右侧只展开缺歌词和差异大的对比。perfect / manual 已锁定。");
-  showModal(title, `${d.album_name || ""}${d.artist ? " · " + d.artist : ""}`, `
+  MLD.ui.showModal(title, `${d.album_name || ""}${d.artist ? " · " + d.artist : ""}`, `
     <div class="hint" style="margin-bottom:8px">${summary}</div>
     <div class="hint" style="margin-bottom:10px">${hint}</div>
     <div class="album-download-layout">
@@ -297,7 +297,7 @@ function renderDownloadPreview(d, opts) {
 
   $$("#modalFoot [data-pv]").forEach(b => b.addEventListener("click", async () => {
     const act = b.getAttribute("data-pv");
-    if (act === "cancel") return hideModal();
+    if (act === "cancel") return MLD.ui.hideModal();
     const sel = selIds();
     if (!sel.length) return toast(tr("先勾选要下载的曲目"));
     const selSet = new Set(sel);
@@ -307,7 +307,7 @@ function renderDownloadPreview(d, opts) {
       mode: "selected",
       overwrite_ids: overwrites,
     });
-    hideModal();
+    MLD.ui.hideModal();
     await MLD.actions.startJob(api("/api/download", { method: "POST", body: JSON.stringify(body) }),
       tr("下载歌词（{n} 首）", { n: sel.length }));
   }));
@@ -351,7 +351,7 @@ async function downloadTracks(ids) {
 
 async function fixAlbum(al) {
   if (!al) return;
-  if (al.id) await ensureAlbumTracks(al.id);
+  if (al.id) await MLD.library.ensureAlbumTracks(al.id);
   if (!Array.isArray(al.tracks)) {
     return toast(tr("读取这张专辑的曲目失败：{error}，请刷新后重试", { error: al.tracksError || tr("未知原因") }), "err");
   }

@@ -1,3 +1,4 @@
+(function (MLD) {
 
 /* ---------------- 数据加载 ---------------- */
 async function loadConfig() {
@@ -199,7 +200,7 @@ async function openStatTracks(kind) {
   // 否则 S.filter 会落到 renderMain 里没有对应分支的取值。
   if (kind === "info") kind = "warn";
   // 扫描/修复刚结束时可能正有一轮数据在拉取，等它完成再取快照，避免点开是 0 首
-  if (_refreshPromise) { try { await _refreshPromise; } catch (e) {} }
+  if (MLD.shared.refreshPromise) { try { await MLD.shared.refreshPromise; } catch (e) {} }
   if (kind === "all") {
     S.filter = "all"; S.view = "albums"; S.currentAlbum = null; S.statKind = null;
     S.selTracks.clear();
@@ -426,5 +427,7 @@ Object.assign(MLD.library, {
   loadConfig, loadStatus, loadLibrary, ensureAlbumTracks,
   onTracksReady, notifyTracksReady, ensureTracks, loadTracks,
   renderStats, openStatTracks, renderTrackResults, renderDirTracks,
+  hasInfoIssue, statRows,
   handleTrackTool,
 });
+})(window.MLD = window.MLD || {});

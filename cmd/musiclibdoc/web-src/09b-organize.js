@@ -287,7 +287,7 @@ function openOrgTagEditor(src) {
       <label class="vfield"><span class="vlabel">${tr("碟号")}</span><input id="orgTagDisc" type="text" placeholder="${tr("如 1，留空清除")}" value="${val(it.disc)}"></label>
     </div>`,
   `<button class="btn ghost" id="orgTagCancel">${tr("取消")}</button><button class="btn primary" id="orgTagSave">${tr("保存标签")}</button>`);
-  $("#orgTagCancel").addEventListener("click", hideModal);
+  $("#orgTagCancel").addEventListener("click", () => MLD.ui.hideModal());
   $("#orgTagSave").addEventListener("click", async () => {
     const btn = $("#orgTagSave");
     btn.disabled = true;
@@ -339,7 +339,7 @@ function openOrgAlbumTagEditor(key, label) {
     <img id="orgBatchCoverPreview" alt="${tr("新封面预览")}" style="display:none;max-width:140px;max-height:140px;margin-top:8px;border-radius:6px">
     <div class="hint" style="margin-top:8px">${tr("保存后会直接改写这些源文件的标签和封面，然后自动重新预览；目标路径按新标签重算。不选封面就保持每首原封面。")}</div>`,
   `<button class="btn ghost" id="orgBatchTagCancel">${tr("取消")}</button><button class="btn primary" id="orgBatchTagSave">${tr("保存到整组")}</button>`);
-  $("#orgBatchTagCancel").addEventListener("click", hideModal);
+  $("#orgBatchTagCancel").addEventListener("click", () => MLD.ui.hideModal());
   $("#orgBatchCover").addEventListener("change", () => {
     const f = $("#orgBatchCover").files[0];
     const p = $("#orgBatchCoverPreview");

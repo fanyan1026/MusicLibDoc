@@ -1,3 +1,4 @@
+(function (MLD) {
 
 function fmtTimeCS(sec) {
   const cs = Math.max(0, Math.round((Number(sec) || 0) * 100));
@@ -569,14 +570,13 @@ function closeJobDetail() {
   $("#jobModal").classList.add("hidden");
 }
 
-let _refreshPromise = null;
 // 曲库内容签名：任意一次成功刷新后同步，供自动刷新判断后端是否真的变了。
-let _libStatsSig = null;
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.jobs。 */
 MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, {
   renderJobList, pollJobs, setScanBusy, syncScanBusy, fmtTimeCS, offsetLabel,
   watchJob, cancelJob, renderJob, renderJobDetail,
-  openJobDetail, closeJobDetail,
+  openJobDetail, closeJobDetail, ensureScanBusyPoll,
 });
+})(window.MLD = window.MLD || {});

@@ -1,3 +1,4 @@
+(function (MLD) {
 
 function showModal(title, sub, html, footer) {
   const request = ++modalRequestSeq;
@@ -666,3 +667,4 @@ Object.assign(MLD.ui, {
   openCandidates, previewTrack, openTrackMetaEditor, openAlbumTagPreview,
   openMetaEditor, openEditor, playTrack,
 });
+})(window.MLD = window.MLD || {});

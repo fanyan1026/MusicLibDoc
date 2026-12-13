@@ -155,7 +155,7 @@ function openAutoModal() {
     return MLD.settings.openDrawer();
   }
   const scope = S.selAlbums.size;
-  showModal(tr("全自动整理"), tr("全库走完整流程：扫描 → 专辑匹配 → 纯音乐 → 下载/补轴 → 本地修复 → 简繁/中英/抬头"), `
+  MLD.ui.showModal(tr("全自动整理"), tr("全库走完整流程：扫描 → 专辑匹配 → 纯音乐 → 下载/补轴 → 本地修复 → 简繁/中英/抬头"), `
     <div class="checks">
       <label><input type="checkbox" id="autoDry"> ${tr("仅预检，不写入任何文件")}</label>
       <label><input type="checkbox" id="autoLocal" checked> ${tr("本地修复：乱码、时间轴、文件名、重复行，并统一简繁/中英/抬头")}</label>
@@ -172,7 +172,7 @@ function openAutoModal() {
     })}</div>
     <div class="cand-foot"><button class="btn small ghost" id="autoCancel">${tr("取消")}</button>
       <button class="btn primary" id="autoStart">${tr("开始整理")}</button></div>`);
-  $("#autoCancel").addEventListener("click", hideModal);
+  $("#autoCancel").addEventListener("click", () => MLD.ui.hideModal());
   $("#autoStart").addEventListener("click", async () => {
     const body = {
       dry_run: $("#autoDry").checked,
@@ -187,7 +187,7 @@ function openAutoModal() {
       bi: S.bi || "std",
     };
     if ($("#autoScope").checked && S.selAlbums.size) body.album_ids = Array.from(S.selAlbums);
-    hideModal();
+    MLD.ui.hideModal();
     await MLD.actions.startJob(MLD.net.api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
   });
 }

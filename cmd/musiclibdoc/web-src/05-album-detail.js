@@ -69,10 +69,10 @@ function setPager(html) {
         renderGrid();
       } else {
         S.statPage = p;
-        // 目录模式下分页必须重绘目录曲目列表；之前固定调 renderTrackResults()
+        // 目录模式下分页必须重绘目录曲目列表；之前固定调 MLD.library.renderTrackResults()
         // 会在 statKind 为空时回退成「全库警告列表」，把主视图换掉。
-        if (S.sideTab === "dir") renderDirTracks();
-        else renderTrackResults();
+        if (S.sideTab === "dir") MLD.library.renderDirTracks();
+        else MLD.library.renderTrackResults();
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
@@ -151,7 +151,7 @@ function bindGridSearch() {
       S.statPage = 1;
       timer = setTimeout(() => {
         if (S.sideTab !== "dir") return;
-        renderDirTracks();
+        MLD.library.renderDirTracks();
         refocusSearch(input);
       }, 180);
       return;
@@ -203,7 +203,7 @@ async function openAlbum(id) {
   // 曲目明细不在首屏下发：先画专辑头，补拉曲目后再画曲目列表。
   S.detailLoading = true;
   renderDetail();
-  await ensureAlbumTracks(id);
+  await MLD.library.ensureAlbumTracks(id);
   // 补拉期间用户可能已切回网格或打开了另一张专辑：此时不能再画这张旧视图，
   // 也不能把新专辑的 detailLoading 提前清掉。
   if (S.view !== "detail" || S.currentAlbum !== id) return;
@@ -447,7 +447,7 @@ function renderDetail() {
 /* ---------------- 动作 ---------------- */
 function confirmDo(title, bodyHtml, okText, onOk) {
   // 统一确认框：只能点「关闭」或点确认按钮关掉（1.8.31 起遮罩点击一律不关）
-  showModal(title, "", `
+  MLD.ui.showModal(title, "", `
     <div class="hint" style="font-size:14px;line-height:1.8">${bodyHtml}</div>
     <div class="cand-foot" style="margin-top:14px">
       <button class="btn small ghost" data-cfm="no">${tr("取消")}</button>
@@ -455,7 +455,7 @@ function confirmDo(title, bodyHtml, okText, onOk) {
     </div>`);
   $$("#modalBody [data-cfm]").forEach(b => b.addEventListener("click", () => {
     const yes = b.getAttribute("data-cfm") === "yes";
-    hideModal();
+    MLD.ui.hideModal();
     if (yes) onOk();
   }));
 }

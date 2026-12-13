@@ -6,7 +6,7 @@ async function openVersions(albumId, opts) {
     n: al.stats ? al.stats.tracks : "", dir: al.dir_name || "",
     mode: q2.matchOnly ? tr("选定后只建立平台映射") : tr("先选平台专辑（元数据），再进入歌词预览"),
   });
-  const request = showModal(q2.matchOnly ? tr("手动匹配专辑") : tr("选择平台专辑并下载歌词"), sub,
+  const request = MLD.ui.showModal(q2.matchOnly ? tr("手动匹配专辑") : tr("选择平台专辑并下载歌词"), sub,
             `<div class="empty"><span class="spin"></span>${tr("正在查平台上的各个版本并比对曲目…")}</div>`);
   const qs = ["album_id=" + encodeURIComponent(albumId)];
   if (q2.album_name) qs.push("album_name=" + encodeURIComponent(q2.album_name));
@@ -15,7 +15,7 @@ async function openVersions(albumId, opts) {
   try {
     // 专辑版本查询改为后台任务，避免网关 504；结果从 job.summary 取回。
     const d = (await MLD.actions.runQueryJob(api("/api/album/versions?" + qs.join("&")), tr("查询专辑版本"), request)) || {};
-    if (!isCurrentModalRequest(request)) return;
+    if (!MLD.ui.isCurrentModalRequest(request)) return;
     if (d.__error__) {
       $("#modalBody").innerHTML = MLD.actions.versionSearchHtml({
         name: q2.album_name || al.name || "",
@@ -87,7 +87,7 @@ async function openVersions(albumId, opts) {
     MLD.actions.bindVersionSearch(albumId, q2);
     const fbBtn = $("#vTrackFallback");
     if (fbBtn) fbBtn.addEventListener("click", () => {
-      hideModal();
+      MLD.ui.hideModal();
       MLD.actions.fallbackAlbumTracks([albumId]);
     });
     $$("#modalBody [data-pick]").forEach(b => b.addEventListener("click", () =>
@@ -98,7 +98,7 @@ async function openVersions(albumId, opts) {
                     id: a.id, tracks_total: a.size || 0, score: 0, title_rate: 0 }, q2, request);
     }));
   } catch (e) {
-    if (!isCurrentModalRequest(request)) return;
+    if (!MLD.ui.isCurrentModalRequest(request)) return;
     $("#modalBody").innerHTML = MLD.actions.versionSearchHtml({
       name: q2.album_name || al.name || "",
       artist: q2.artist || al.artist || "",

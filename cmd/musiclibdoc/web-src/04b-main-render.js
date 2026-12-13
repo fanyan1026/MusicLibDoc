@@ -27,8 +27,8 @@ function renderMain() {
 
   // 目录模式是独立模式：右侧永远是曲目列表（未选目录时 renderDirTracks 内部显示引导），
   // 绝不再掉到专辑网格。专辑模式才走下面的 tracks / detail / grid。
-  if (S.sideTab === "dir") return renderDirTracks();
-  if (S.view === "tracks" && S.statKind) return renderTrackResults();
+  if (S.sideTab === "dir") return MLD.library.renderDirTracks();
+  if (S.view === "tracks" && S.statKind) return MLD.library.renderTrackResults();
   if (S.view === "detail" && S.currentAlbum) return renderDetail();
   $("#mainView").onclick = null;
   return renderGrid();
@@ -71,7 +71,7 @@ function categoryCounts(scopeId = S.artistFilter) {
     if (st === "bad") c.bad++;
     else if (st === "warn") c.warn++;
     else if (st === "ok") {
-      if (hasInfoIssue(t)) c.warn++;
+      if (MLD.library.hasInfoIssue(t)) c.warn++;
       else c.ok++;
     }
   });
@@ -124,7 +124,7 @@ function renderMenu() {
       S.view = "albums";
       S.statKind = null;
       S.gridPage = 1;
-      renderTree();
+      MLD.tree.renderTree();
       try {
         renderMain();
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -150,7 +150,7 @@ function renderMenu() {
       S.filter = k;
       S.statPage = 1;
     }
-    renderTree();
+    MLD.tree.renderTree();
     try {
       renderMain();
       window.scrollTo({ top: 0, behavior: "smooth" });

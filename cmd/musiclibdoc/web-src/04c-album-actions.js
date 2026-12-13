@@ -85,7 +85,7 @@ async function autoDownloadForFix(ids) {
   });
   try {
     const job = await api("/api/auto", { method: "POST", body: JSON.stringify(body) });
-    if (job && job.id) watchJob(job);
+    if (job && job.id) MLD.jobs.watchJob(job);
     return true;
   } catch (e) {
     // 已有下载任务在跑时后端返回 409：不算失败，提示用户稍后手动补。
@@ -154,14 +154,14 @@ function openAlbumPlan(ids, overwrite, mode) {
       <button class="btn small ghost" data-plan-act="${act}" data-plan-id="${al.id}">${label}</button>
     </div>`;
   }).join("");
-  showModal(wantDownload ? tr("下载所选专辑歌词") : (overwrite ? tr("重新整理所选专辑") : tr("整理所选专辑")),
+  MLD.ui.showModal(wantDownload ? tr("下载所选专辑歌词") : (overwrite ? tr("重新整理所选专辑") : tr("整理所选专辑")),
     wantDownload ? tr("逐张进入歌词预览；未匹配先选平台专辑，确认后才写盘") : tr("先看计划，再逐张处理；这里不会一次写盘"), `
     <div class="hint" style="margin-bottom:10px">${tr("共 {n} 张。点每张专辑的按钮进入对应的预览或修复；写盘仍然要再确认。", { n: list.length })}</div>
     <div class="job-list" style="max-height:52vh;display:flex">${rows}</div>`);
   $$("#modalBody [data-plan-act]").forEach(b => b.addEventListener("click", () => {
     const id = b.getAttribute("data-plan-id");
     const act = b.getAttribute("data-plan-act");
-    hideModal();
+    MLD.ui.hideModal();
     if (act === "download") {
       const al = MLD.actions.albumById(id);
       if (al && !MLD.actions.albumIsMatched(al)) MLD.actions.openVersions(id, {});

@@ -1,17 +1,17 @@
 function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步
-  if (_refreshPromise) return _refreshPromise;
-  _refreshPromise = Promise.all([loadLibrary(), loadStatus()])
+  if (MLD.shared.refreshPromise) return MLD.shared.refreshPromise;
+  MLD.shared.refreshPromise = Promise.all([MLD.library.loadLibrary(), MLD.library.loadStatus()])
     .then(() => {
-      _libStatsSig = JSON.stringify(S.stats || {});
+      MLD.shared.libStatsSig = JSON.stringify(S.stats || {});
       MLD.main.renderMain();
       if (S.view === "detail") MLD.detail.renderDetail();
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。
       if (typeof MLD.intake?.loadIntakeQueue === "function" && !MLD.intake.intakeDraftDirty()) MLD.intake.loadIntakeQueue();
     })
-    .finally(() => { _refreshPromise = null; });
-  return _refreshPromise;
+    .finally(() => { MLD.shared.refreshPromise = null; });
+  return MLD.shared.refreshPromise;
 }
 
 // 曲库自动刷新：实时监控与自动刮削是后端自发任务，前端不会跟随它们的进度条，
@@ -21,8 +21,8 @@ async function checkLibraryAutoRefresh() {
   try {
     const d = await api("/api/status");
     const sig = JSON.stringify(d.stats || {});
-    if (_libStatsSig === null) { _libStatsSig = sig; return; } // 首次只建基线
-    if (sig === _libStatsSig) return;
+    if (MLD.shared.libStatsSig === null) { MLD.shared.libStatsSig = sig; return; } // 首次只建基线
+    if (sig === MLD.shared.libStatsSig) return;
     // 有写库任务正在跑时跳过：任务结束时 finish() 自己会 refreshData，
     // 避免读到中途态触发多余刷新和误报。自动匹配专辑走 live_items 静默刷新，
     // 也不能在这里弹「曲库已更新」的提示。
@@ -68,12 +68,12 @@ async function openAuditHistory() {
         <td>${esc(it.detail || it.target || "")}</td>
       </tr>`;
     }).join("");
-    showModal(tr("操作记录"), tr("最近 200 条写操作与备份回滚"), `
+    MLD.ui.showModal(tr("操作记录"), tr("最近 200 条写操作与备份回滚"), `
       <div class="hint" style="margin-bottom:12px">${tr("只记录动作、目标、操作者和结果，不保存 Cookie、密码或请求正文。新记录在前。")}</div>
       ${rows ? `<table><thead><tr><th>${tr("时间")}</th><th>${tr("动作")}</th><th>${tr("操作者")}</th><th>${tr("状态")}</th><th>${tr("说明")}</th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="empty">${tr("还没有操作记录。保存设置、扫描、修复、写歌词或还原备份后会出现在这里。")}</div>`}
     `, `<button class="btn small ghost" id="auditModalClose">${tr("关闭")}</button>`);
     const close = $("#auditModalClose");
-    if (close) close.addEventListener("click", hideModal);
+    if (close) close.addEventListener("click", () => MLD.ui.hideModal());
   } catch (e) {
     toast(tr("读取操作记录失败：{error}", { error: e.message }), "err");
   }

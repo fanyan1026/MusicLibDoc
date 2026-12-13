@@ -25,7 +25,7 @@ async function confirmAlbumSuggestion(al) {
   }
   toast(tr("已确认匹配「{name}」", { name: al.suggest }));
   try {
-    await loadLibrary();
+    await MLD.library.loadLibrary();
     MLD.main.renderMain();
   } catch (e) {
     // 已经写入成功，只是列表没刷新出来：不要报「确认失败」让人重复点。
@@ -56,14 +56,14 @@ async function previewAlbumTags(albumId) {
   if (!found) return toast(tr("专辑不存在"), "err");
   // 首屏是骨架数据（不带 tracks），直接在卡片上点「刮削标签」会拿到空曲目表，
   // 提交后写入 0 首还不报错。预览前先按 album_id 补拉一次曲目。
-  const al = (await ensureAlbumTracks(albumId)) || found;
+  const al = (await MLD.library.ensureAlbumTracks(albumId)) || found;
   let d;
   try {
     d = await api("/api/album/tag/preview?album_id=" + encodeURIComponent(albumId));
   } catch (e) {
     return toast(tr("读取刮削结果失败：{error}", { error: e.message }), "err");
   }
-  openAlbumTagPreview(al, d);
+  MLD.ui.openAlbumTagPreview(al, d);
 }
 
 async function scrapeAlbumTags(ids) {
