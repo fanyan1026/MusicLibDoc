@@ -167,6 +167,12 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     settings: typeof window.MLD?.pages?.settings?.saveConfig === "function",
     about: typeof window.MLD?.about?.checkUpdateNow === "function",
     nav: typeof window.MLD?.nav?.bindMenuActions === "function",
+    main: typeof window.MLD?.main?.renderMain === "function"
+      && typeof window.MLD?.main?.openAlbumPlan === "function"
+      && typeof window.MLD?.main?.renderToolActions === "function",
+    actions: typeof window.MLD?.actions?.trackById === "function"
+      && typeof window.MLD?.actions?.resolveAlbums === "function"
+      && typeof window.MLD?.actions?.openVersions === "function",
     events: ["main", "settings", "jobs"].every(k => typeof window.MLD?.events?.[k] === "function"),
     hooks: Array.isArray(window.MLD?.init?.hooks) ? window.MLD.init.hooks.length : -1,
   }));
@@ -175,6 +181,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.settings).toBe(true);
   expect(loaded.about).toBe(true);
   expect(loaded.nav).toBe(true);
+  expect(loaded.main).toBe(true);
+  expect(loaded.actions).toBe(true);
   expect(loaded.events).toBe(true);
   expect(loaded.hooks).toBeGreaterThan(0);
 });

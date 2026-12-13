@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把 web/app.js 按「顶层函数边界」切成 web/src/NN-*.js。
+"""维护前端源码分段表 `CUTS`，并可按顶层函数边界从 `web/app.js` 重新切段。
 
-切分只是物理分文件，不做任何重排、不加任何内容：
-所有段按文件名顺序拼回去必须与原文件**逐字节一致**（tools/build_web.py --check 负责校验）。
-因此运行时行为、作用域、全局变量全部不变，embed 与前端缓存键都不受影响。
+`web/app.js` 仍是 `tools/build_web.py` 按 `CUTS` 顺序拼接的产物；分段文件
+可以带模块包装（IIFE / `MLD` 命名空间），不再要求拼回去与旧 app.js 逐字节一致。
+`build_web.py --check` 负责校验当前的拼接结果与源文件一致。
 
 用法：
-    python tools/split_web.py            # 按既定切点生成 web/src/*.js（不动 app.js）
+    python tools/split_web.py            # 按既定切点生成 web-src/NN-*.js（不动 app.js）
     python tools/split_web.py --force    # 已存在 src 也覆盖
 """
 import os
@@ -26,10 +26,16 @@ CUTS = [
     ("01-core.js", "@line:/* 乐库医生 MusicLibDoc 前端 */"),
     ("02-library.js", "loadConfig"),
     ("03-dir-tree.js", "albumOfTrack"),
-    ("04-main-view.js", "updateSelInfo"),
+    ("04a-selection.js", "updateSelInfo"),
+    ("04b-main-render.js", "renderMain"),
+    ("04c-album-actions.js", "selectedTrackIds"),
+    ("04d-tool-actions.js", "renderToolActions"),
     ("05-album-detail.js", "viewAlbums"),
-    ("06-actions.js", "trackById"),
+    ("06a-actions-core.js", "trackById"),
     ("06b-download-fix.js", "albumById"),
+    ("06c-actions-album.js", "resolveAlbums"),
+    ("06d-actions-auto.js", "confirmAlbumSuggestion"),
+    ("06e-actions-versions.js", "versionSearchHtml"),
     ("07-modal.js", "showModal"),
     ("08-jobs.js", "fmtTimeCS"),
     ("09-settings.js", "refreshData"),

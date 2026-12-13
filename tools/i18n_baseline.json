@@ -15,7 +15,19 @@
     "count": 0,
     "items": []
   },
-  "04-main-view.js": {
+  "04a-selection.js": {
+    "count": 0,
+    "items": []
+  },
+  "04b-main-render.js": {
+    "count": 0,
+    "items": []
+  },
+  "04c-album-actions.js": {
+    "count": 0,
+    "items": []
+  },
+  "04d-tool-actions.js": {
     "count": 0,
     "items": []
   },
@@ -23,11 +35,23 @@
     "count": 0,
     "items": []
   },
-  "06-actions.js": {
+  "06a-actions-core.js": {
     "count": 0,
     "items": []
   },
   "06b-download-fix.js": {
+    "count": 0,
+    "items": []
+  },
+  "06c-actions-album.js": {
+    "count": 0,
+    "items": []
+  },
+  "06d-actions-auto.js": {
+    "count": 0,
+    "items": []
+  },
+  "06e-actions-versions.js": {
     "count": 0,
     "items": []
   },

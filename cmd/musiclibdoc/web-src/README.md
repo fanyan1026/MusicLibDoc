@@ -9,10 +9,16 @@
 | `01-core.js` | `$`/`$$`、主题、`esc`、`api()`、`mediaUrl`、notice、toast；暴露 `MLD.dom` / `MLD.net` / `MLD.ui` |
 | `02-library.js` | 配置/状态/曲库加载、统计面板、曲目结果列表 |
 | `03-dir-tree.js` | 目录视图：目录树、折叠、目录内曲目、目录标签编辑 |
-| `04-main-view.js` | 选择态、主视图渲染、菜单、专辑卡片、分页、网格 |
+| `04a-selection.js` | 选中状态、局部回写、批量标记、专辑标记 |
+| `04b-main-render.js` | `renderMain`、类目统计、类目菜单、菜单按钮 |
+| `04c-album-actions.js` | 专辑状态/卡片动作、问题码选择、打开处理计划 |
+| `04d-tool-actions.js` | 当前列表全选、工具动作栏、专辑问题标签与状态徽标 |
 | `05-album-detail.js` | 专辑列表与详情、曲目卡片、内联写入/导出 |
-| `06-actions.js` | 任务启动、内联写入/标记、批量匹配与修复、专辑版本查询 |
+| `06a-actions-core.js` | 任务启动、内联写入/标记、可修动作、dry-run 与查询任务 |
 | `06b-download-fix.js` | 专辑辅助查询、下载预览与执行、专辑修复、单曲重命名、候选弹窗任务 |
+| `06c-actions-album.js` | 专辑匹配/核对、快速修复、批量修复 |
+| `06d-actions-auto.js` | 确认建议版本、自动处理、标签预览与批量刮削 |
+| `06e-actions-versions.js` | 专辑版本手动查询、候选列表、取消匹配、选版流程 |
 | `07-modal.js` | 弹窗、候选对比、元数据编辑器、试听；暴露 `MLD.ui.showModal` / `hideModal` |
 | `08-jobs.js` | 任务列表、轮询、任务详情 |
 | `09-settings.js` | 刷新与自动刷新、操作记录、试听/封面缓存、通知预校验、目录访问体检、`openDrawer` 总装 |
@@ -33,8 +39,10 @@
 ## 为什么这么拆
 
 - **分段仍按 `CUTS` 顺序拼接**，不靠文件名字典序；`99-boot.js` 固定放最后。
-- **页面模块用 IIFE + `MLD` 暴露入口**：内部函数留在模块作用域，跨模块调用走
-  `MLD.dom` / `MLD.net` / `MLD.pages` / `MLD.about` / `MLD.nav`。
+- **页面入口/事件模块用 IIFE + `MLD` 暴露**：内部函数留在模块作用域，跨模块调用走
+  `MLD.dom` / `MLD.net` / `MLD.pages` / `MLD.about` / `MLD.nav` / `MLD.events`。
+- **04/06 先做物理切分 + 命名空间挂载**：函数仍保留顶层声明，旧调用点无需改动；
+  新代码优先走 `MLD.main` / `MLD.actions`，等旧调用点清零后再收进 IIFE。
 - **渐进迁移**：旧调用点仍可使用全局 `S` / `$` / `api`，新模块只依赖 `MLD`；
   等旧调用点清零后再考虑 ES module + bundler。
 - **不引入构建依赖**：当前仍只用仓库已有的 python3；ES module 阶段再评估 esbuild。
