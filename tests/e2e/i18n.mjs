@@ -164,7 +164,10 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   const loaded = await page.evaluate(() => ({
     dom: typeof window.MLD?.dom?.$ === "function",
     net: typeof window.MLD?.net?.api === "function",
-    settings: typeof window.MLD?.pages?.settings?.saveConfig === "function",
+    detail: typeof window.MLD?.detail?.renderDetail === "function",
+    settings: typeof window.MLD?.settings?.openDrawer === "function",
+    confirm: typeof window.MLD?.ui?.confirmDo === "function",
+    settingsPage: typeof window.MLD?.pages?.settings?.saveConfig === "function",
     about: typeof window.MLD?.about?.checkUpdateNow === "function",
     nav: typeof window.MLD?.nav?.bindMenuActions === "function",
     main: typeof window.MLD?.main?.renderMain === "function"
@@ -185,7 +188,10 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   }));
   expect(loaded.dom).toBe(true);
   expect(loaded.net).toBe(true);
+  expect(loaded.detail).toBe(true);
   expect(loaded.settings).toBe(true);
+  expect(loaded.confirm).toBe(true);
+  expect(loaded.settingsPage).toBe(true);
   expect(loaded.about).toBe(true);
   expect(loaded.nav).toBe(true);
   expect(loaded.main).toBe(true);

@@ -4,8 +4,8 @@ function refreshData() {
   _refreshPromise = Promise.all([loadLibrary(), loadStatus()])
     .then(() => {
       _libStatsSig = JSON.stringify(S.stats || {});
-      renderMain();
-      if (S.view === "detail") renderDetail();
+      MLD.main.renderMain();
+      if (S.view === "detail") MLD.detail.renderDetail();
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。
       if (typeof loadIntakeQueue === "function" && !intakeDraftDirty()) loadIntakeQueue();
@@ -155,7 +155,7 @@ async function pollCoverBusy() {
 }
 
 function clearCoverCache() {
-  confirmDo(tr("清理封面缓存"),
+  MLD.ui.confirmDo(tr("清理封面缓存"),
     tr("清理 <code>data/covers</code> 下所有「曲库无引用」的封面：包括内容寻址缓存（<code>obj/</code>）、旧版 <code>embedded-*.jpg</code> 和专辑目录缩略图（32/64 位十六进制命名，删除后按需重建）。<br>刚写入 2 分钟内的文件会保留（防止误删正在落盘的新封面），正在扫描时会被拒绝；专辑目录里的 <code>cover.jpg</code> 和音乐文件不会被删除。"),
     tr("确认清理"), async () => {
       const btn = $("#btnCoverGc");
@@ -178,7 +178,7 @@ function clearCoverCache() {
 }
 
 function clearPlayCache() {
-  confirmDo(tr("清理试听缓存"),
+  MLD.ui.confirmDo(tr("清理试听缓存"),
     tr("只会删除 <code>data/playcache</code> 里的试听副本，不会碰音乐库和歌词。<br>删除后下次试听会按需重新生成。"),
     tr("确认清理"), async () => {
       const btn = $("#btnCacheClear");
@@ -557,3 +557,14 @@ async function loadCatDirCandidates(force) {
     .join("");
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.settings。 */
+MLD.settings = MLD.settings || {};
+Object.assign(MLD.settings, {
+  refreshData, checkLibraryAutoRefresh, startLibraryAutoRefresh, fmtBytes,
+  openAuditHistory, cacheSectionVisible, loadCacheInfo, pollCoverBusy,
+  clearCoverCache, clearPlayCache, setDrawerTab, loadAutoScrapeState,
+  pollAutoScrapeUntilIdle, triggerAutoScrape, notifyFormBody, validateNotifyConfig,
+  testNotifyChannel, scheduleDirProbe, stopDirProbeTimer, dirProbeFailLine,
+  dirProbeFailText, dirProbeFailedBlock, loadDirProbe, refreshDirProbe,
+  openDrawer, loadCatDirCandidates,
+});

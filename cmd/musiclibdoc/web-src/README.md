@@ -14,7 +14,7 @@
 | `04c-album-actions.js` | 专辑状态/卡片动作、问题码选择、打开处理计划 |
 | `04d1-tool-actions.js` | 当前列表全选、工具动作栏 |
 | `04d2-album-badges.js` | 专辑问题标签、名称附注、匹配状态徽标 |
-| `05-album-detail.js` | 专辑列表与详情、曲目卡片、内联写入/导出 |
+| `05-album-detail.js` | 专辑列表与详情、曲目卡片、内联写入/导出；暴露 `MLD.detail`，`confirmDo` 走 `MLD.ui` |
 | `06a-actions-core.js` | 任务启动、内联写入/标记、可修动作、dry-run 与查询任务 |
 | `06b-download-fix.js` | 专辑辅助查询、下载预览与执行、专辑修复、单曲重命名、候选弹窗任务 |
 | `06c-actions-album.js` | 专辑匹配/核对、快速修复、批量修复 |
@@ -25,7 +25,7 @@
 | `06e4-version-pick.js` | 选版提交：禁用按钮、记录映射、刷新与下载预览衔接 |
 | `07-modal.js` | 弹窗、候选对比、元数据编辑器、试听；暴露 `MLD.ui.showModal` / `hideModal` |
 | `08-jobs.js` | 任务列表、轮询、任务详情 |
-| `09-settings.js` | 刷新与自动刷新、操作记录、试听/封面缓存、通知预校验、目录访问体检、`openDrawer` 总装 |
+| `09-settings.js` | 刷新与自动刷新、操作记录、试听/封面缓存、通知预校验、目录访问体检、`openDrawer` 总装；暴露 `MLD.settings` |
 | `09a-tools.js` | 地区类别表与整理分类层、待整理工作台外壳、抽屉开关 |
 | `09a2-services.js` | 接口状态与体检、Cookie 状态、网络诊断、歌手别名、CUE 扫描/补标签/分割 |
 | `09b-organize.js` | 自动整理：只读预览、判定徽标、单首/整张标签编辑、执行与结果统计 |
@@ -47,6 +47,8 @@
   `MLD.dom` / `MLD.net` / `MLD.pages` / `MLD.about` / `MLD.nav` / `MLD.events`。
 - **04/06 先做物理切分 + 命名空间挂载**：函数仍保留顶层声明，旧调用点无需改动；
   04/06 内部高频跨文件调用已切到 `MLD.main` / `MLD.actions`，其余旧调用点继续渐进迁移。
+- **05/09 也已挂命名空间**：`05` 暴露 `MLD.detail` 与 `MLD.ui.confirmDo`，`09` 暴露
+  `MLD.settings`；跨模块调用优先走命名空间，旧全局入口继续保留。
 - **渐进迁移**：旧调用点仍可使用全局 `S` / `$` / `api`，新模块只依赖 `MLD`；
   等旧调用点清零后再考虑 ES module + bundler。
 - **不引入构建依赖**：当前仍只用仓库已有的 python3；ES module 阶段再评估 esbuild。

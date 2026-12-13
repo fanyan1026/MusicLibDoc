@@ -100,12 +100,12 @@ function renderGrid() {
           <label class="sel"><input type="checkbox" class="card-check" data-album="${al.id}" ${S.selAlbums.has(al.id) ? "checked" : ""}></label>
         </div>
         <div class="card-body">
-          <h3 title="${esc(al.name)}">${esc(al.name)} ${albumStateTags(al)}</h3>
-          ${albumNameLine(al)}
+          <h3 title="${esc(al.name)}">${esc(al.name)} ${MLD.main.albumStateTags(al)}</h3>
+          ${MLD.main.albumNameLine(al)}
           <p>${esc(al.artist)} · ${tr("{n} 首", { n: (al.stats || {}).tracks || 0 })}${(al.discs || 0) > 1 ? tr(" · {n} 碟", { n: al.discs }) : ""}</p>
-          <div class="tags">${albumIssueTags(al)}</div>
+          <div class="tags">${MLD.main.albumIssueTags(al)}</div>
           <div class="card-actions">
-            ${albumCardActions(al)}
+            ${MLD.main.albumCardActions(al)}
           </div>
         </div>
       </div>`).join("")}</div>`;
@@ -113,7 +113,7 @@ function renderGrid() {
   $$("#mainView .card-check").forEach(cb => cb.addEventListener("change", () => {
     const id = cb.getAttribute("data-album");
     if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-    renderTree(); updateSelInfo(); renderToolActions();
+    renderTree(); MLD.main.updateSelInfo(); MLD.main.renderToolActions();
   }));
   $$("#mainView [data-act]").forEach(btn => btn.addEventListener("click", async () => {
     const act = btn.getAttribute("data-act");
@@ -122,17 +122,17 @@ function renderGrid() {
       S.artistFilter = "";
       S.gridPage = 1;
       S.selAlbums.clear();
-      renderMenu();
-      renderMain();
+      MLD.main.renderMenu();
+      MLD.main.renderMain();
       renderTree();
       return;
     }
     if (act === "view") return openAlbum(id);
-    if (act === "match") return autoMatchAlbum(albumById(id));
-    if (act === "confirmalbum") return confirmAlbumSuggestion(albumById(id));
-    if (act === "verify") return verifyContent([id]);
-    if (act === "dl") return openAlbumPlan([id], false, "download");
-    if (act === "tag") return scrapeAlbumTags([id]);
+    if (act === "match") return MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
+    if (act === "confirmalbum") return MLD.actions.confirmAlbumSuggestion(MLD.actions.albumById(id));
+    if (act === "verify") return MLD.actions.verifyContent([id]);
+    if (act === "dl") return MLD.main.openAlbumPlan([id], false, "download");
+    if (act === "tag") return MLD.actions.scrapeAlbumTags([id]);
   }));
 }
 
@@ -199,7 +199,7 @@ async function openAlbum(id) {
   S.filter = "all";
   S.statKind = null;
   if (isNarrow()) setSidebar(false);
-  renderMenu();
+  MLD.main.renderMenu();
   // 曲目明细不在首屏下发：先画专辑头，补拉曲目后再画曲目列表。
   S.detailLoading = true;
   renderDetail();
@@ -379,7 +379,7 @@ function renderDetail() {
     <div class="detail-head">
       ${al.cover ? `<img src="${mediaUrl(al.cover)}" onerror="this.style.display='none'">` : ""}
       <div>
-        <h2>${esc(al.name)} ${albumStateTags(al)}</h2>
+        <h2>${esc(al.name)} ${MLD.main.albumStateTags(al)}</h2>
         <p>${esc(al.artist)} · ${tr("{n} 首", { n: al.stats.tracks })}${(al.discs || 0) > 1 ? tr(" · {n} 碟（已合并不拆分）", { n: al.discs }) : ""} · ${tr("{n} 首缺歌词 · {issues} 处问题", { n: al.stats.missing, issues: al.stats.issues })}</p>
         ${(al.songs_total || 0) > 0 && al.stats.tracks > al.songs_total ? `<p style="font-size:12px;color:var(--amber);margin:2px 0 0">${tr("提醒：本地 {local} 首，平台专辑 {platform} 首；多出的 {extra} 首没有平台槽位，不会按歌名换源。", { local: al.stats.tracks, platform: al.songs_total, extra: al.stats.tracks - al.songs_total })}</p>` : ""}
         ${al.name_source ? `<p class="muted" style="font-size:12px">${tr("专辑名来源：{source}", { source: esc(al.name_source) })}${al.platform_id ? " · id " + esc(al.platform_id) : ""}${al.year ? " · " + al.year : ""}${al.dir_name && al.dir_name !== al.name ? tr("｜文件夹名：{name}", { name: esc(al.dir_name) }) : ""}</p>` : ""}
@@ -401,46 +401,46 @@ function renderDetail() {
     </div>`;
   $$("#mainView [data-act]").forEach(b => b.addEventListener("click", () => {
     const act = b.getAttribute("data-act");
-    if (act === "back") { S.view = "albums"; S.currentAlbum = null; S.selTracks.clear(); S.filter = "all"; S.statKind = null; renderMain(); }
-    else if (act === "dlalbum") openAlbumPlan([al.id], false, "download");
-    else if (act === "redownloadalbum") downloadAlbumFlow(al.id, { forceAll: true });
-    else if (act === "autoresolve") autoMatchAlbum(al);
-    else if (act === "confirmalbum") confirmAlbumSuggestion(al);
-    else if (act === "versions") openVersions(al.id, { matchOnly: true });
-    else if (act === "unmatchalbum") unmatchAlbum(al);
-    else if (act === "fixalbum") fixAlbum(al);
-    else if (act === "tagalbum") scrapeAlbumTags([al.id]);
+    if (act === "back") { S.view = "albums"; S.currentAlbum = null; S.selTracks.clear(); S.filter = "all"; S.statKind = null; MLD.main.renderMain(); }
+    else if (act === "dlalbum") MLD.main.openAlbumPlan([al.id], false, "download");
+    else if (act === "redownloadalbum") MLD.actions.downloadAlbumFlow(al.id, { forceAll: true });
+    else if (act === "autoresolve") MLD.actions.autoMatchAlbum(al);
+    else if (act === "confirmalbum") MLD.actions.confirmAlbumSuggestion(al);
+    else if (act === "versions") MLD.actions.openVersions(al.id, { matchOnly: true });
+    else if (act === "unmatchalbum") MLD.actions.unmatchAlbum(al);
+    else if (act === "fixalbum") MLD.actions.fixAlbum(al);
+    else if (act === "tagalbum") MLD.actions.scrapeAlbumTags([al.id]);
     else if (act === "editalbumtags") {
       // 整张改标签：把这张专辑的曲目直接交给批量编辑器，不改用户当前的勾选。
       const dir = al.dir || al.path || "";
       if (!dir) toast(tr("这张专辑没有目录路径，无法整张改标签"), "err");
       else openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
     }
-    else if (act === "verifyalbum") verifyContent([al.id]);
+    else if (act === "verifyalbum") MLD.actions.verifyContent([al.id]);
     else if (act === "cand") openCandidates(b.getAttribute("data-track"));
     else if (act === "preview") previewTrack(b.getAttribute("data-track"));
     else if (act === "edit") openEditor(b.getAttribute("data-track"));
     else if (act === "play") playTrack(b.getAttribute("data-track"));
     else if (act === "fix") fixTrackCode(b.getAttribute("data-track"), b.getAttribute("data-code"));
-    else if (act === "inwrite") inlineWrite(b.getAttribute("data-track"));
-    else if (act === "inexport") inlineExport(b.getAttribute("data-track"));
+    else if (act === "inwrite") MLD.actions.inlineWrite(b.getAttribute("data-track"));
+    else if (act === "inexport") MLD.actions.inlineExport(b.getAttribute("data-track"));
     else if (act === "inst" || act === "uninst") {
-      const id = b.getAttribute("data-track"), current = trackById(id);
-      flagTrack(id, "instrumental", act === "uninst" ? false : !(current && current.manual && current.manual.instrumental));
+      const id = b.getAttribute("data-track"), current = MLD.actions.trackById(id);
+      MLD.actions.flagTrack(id, "instrumental", act === "uninst" ? false : !(current && current.manual && current.manual.instrumental));
     } else if (act === "perf" || act === "unperf") {
-      const id = b.getAttribute("data-track"), current = trackById(id);
-      flagTrack(id, "perfect", act === "unperf" ? false : !(current && current.perfect));
+      const id = b.getAttribute("data-track"), current = MLD.actions.trackById(id);
+      MLD.actions.flagTrack(id, "perfect", act === "unperf" ? false : !(current && current.perfect));
     }
-    else if (act === "nb") flagTrack(b.getAttribute("data-track"), "notbilingual", true);
-    else if (act === "unnb") flagTrack(b.getAttribute("data-track"), "notbilingual", false);
-    else if (act === "tag") scrapeTrackTags(b.getAttribute("data-track"));
-    else if (act === "renaudio") renameAudioTrack(b.getAttribute("data-track"));
-    else if (act === "meta") openTrackMetaEditor(trackById(b.getAttribute("data-track")), null);
+    else if (act === "nb") MLD.actions.flagTrack(b.getAttribute("data-track"), "notbilingual", true);
+    else if (act === "unnb") MLD.actions.flagTrack(b.getAttribute("data-track"), "notbilingual", false);
+    else if (act === "tag") MLD.actions.scrapeTrackTags(b.getAttribute("data-track"));
+    else if (act === "renaudio") MLD.actions.renameAudioTrack(b.getAttribute("data-track"));
+    else if (act === "meta") openTrackMetaEditor(MLD.actions.trackById(b.getAttribute("data-track")), null);
   }));
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
-    updateSelInfo();
+    MLD.main.updateSelInfo();
   }));
 }
 
@@ -459,3 +459,14 @@ function confirmDo(title, bodyHtml, okText, onOk) {
     if (yes) onOk();
   }));
 }
+
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.detail / MLD.ui。 */
+MLD.detail = MLD.detail || {};
+Object.assign(MLD.detail, {
+  viewAlbums, pageMeta, pageNumbers, pagerHtml, setPager, renderGrid, bindGridSearch,
+  refocusSearch, isNarrow, setSidebar, setMoreTools, openAlbum, trackFixLabel,
+  trackActionPlan, trackActionButtons, albumTrackToolsHtml, albumTrackCardHtml,
+  albumDetailPlan, renderDetail,
+});
+MLD.ui = MLD.ui || {};
+MLD.ui.confirmDo = confirmDo;
