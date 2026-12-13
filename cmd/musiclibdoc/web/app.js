@@ -7476,14 +7476,9 @@ Object.assign(MLD.regions, {
   loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
 });
 })(window.MLD = window.MLD || {});
+/* 分类规则的文本格式：每行「目录 | 关键词,关键词 | 字形」，后两段可省。
+ * 字形只认 han / kana / hangul / latin；这里只做纯字符串解析与序列化，不读 DOM。 */
 (function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr } = MLD.i18n;
-
-// ---- 分类层：分类规则 + 地区缓存 ----
-// 规则用文本行编辑：每行「目录 | 关键词,关键词 | 字形」。
-// 后两段可以省；字形只认 han / kana / hangul / latin。
 const orgScripts = ["han", "kana", "hangul", "latin"];
 
 function parseCategoryLines(text) {
@@ -7513,6 +7508,17 @@ function categoryLines(cats) {
     return dir + " | " + kw + " | " + sc;
   }).join("\n");
 }
+
+MLD.regions = MLD.regions || {};
+Object.assign(MLD.regions, { orgScripts, parseCategoryLines, categoryLines });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
+const { tr } = MLD.i18n;
+
+// ---- 分类层：地区缓存 ----
+// 分类规则的文本解析在 09d0（加载早于本段）：parseCategoryLines / categoryLines 直接用 MLD.regions.*。
 
 // 地区缓存单独存一份，避免每次打开设置都请求。
 let orgRegionsCache = null;
@@ -7618,9 +7624,8 @@ async function runRegionCheck() {
   }
 }
 
-/* 分类规则文本与地区识别结果。 */
+/* 地区识别结果的加载与渲染、手工归类、忘记与批量识别（规则文本解析见 09d0）。 */
 Object.assign(MLD.regions, {
-  parseCategoryLines, categoryLines,
   loadRegions, renderRegions, setRegionCategory, forgetRegion,
   runRegionCheck,
 });

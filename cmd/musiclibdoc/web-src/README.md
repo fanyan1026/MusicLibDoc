@@ -98,7 +98,8 @@
 | `09c3-intake-tags.js` | 最近入库改标签：弹窗表单、只写有变化的非空字段、保存后重扫 |
 | `09c4-intake-mark.js` | 最近入库确认：单条确认、补拉整张、整张确认与整张撤销 |
 | `09d-regions.js` | 命名风格预设、模板回填与库内反推；暴露 `MLD.regions` 风格入口 |
-| `09d1-regions-view.js` | 分类规则文本解析、地区识别结果、手工归类/忘记与识别任务 |
+| `09d0-regions-rules.js` | 分类规则文本解析与序列化（`目录 | 关键词 | 字形`），纯字符串、不读 DOM |
+| `09d1-regions-view.js` | 地区识别结果：加载/渲染、手工归类、忘记与识别任务 |
 | `09e-settings-save.js` | 设置保存：账号改动拦截、提交、回读提示、通知预校验与目录变化提示；暴露 `MLD.pages.settings.saveConfig` |
 | `09e1-auto-modal.js` | 全自动整理弹窗：选项、已选专辑范围与启动任务；暴露 `MLD.pages.settings.openAutoModal` |
 | `09e2-config-payload.js` | 设置表单到 `/api/config` 请求体的收集（含自动整理、分类与通知），不含提交 |
@@ -122,7 +123,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 104 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 105 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

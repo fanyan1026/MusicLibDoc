@@ -323,6 +323,7 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.regions?.applyOrgPreset === "function"
       && typeof window.MLD?.regions?.fillOrgStyles === "function",
     regionView: typeof window.MLD?.regions?.parseCategoryLines === "function"
+      && typeof window.MLD?.regions?.categoryLines === "function"
       && typeof window.MLD?.regions?.renderRegions === "function"
       && typeof window.MLD?.regions?.runRegionCheck === "function"
       && typeof window.MLD?.regions?.setRegionCategory === "function",
