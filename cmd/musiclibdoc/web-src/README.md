@@ -58,7 +58,9 @@
 | `09b3-organize-tags.js` | 待整理源文件改标签：单行编辑与整组批量写入 |
 | `09c-intake.js` | 最近入库队列加载、分页、条目查找与字段 helper；暴露 `MLD.intake` 核心入口 |
 | `09c1-intake-render.js` | 最近入库范围页签、左侧列表与右侧详情渲染；通过 `MLD.intake` 取队列 helper |
-| `09c2-intake-actions.js` | 最近入库动作：初始化、范围切换、改路径、改标签、确认与整张操作 |
+| `09c2-intake-actions.js` | 最近入库动作：初始化、范围切换、保存新路径与移动后重扫 |
+| `09c3-intake-tags.js` | 最近入库改标签：弹窗表单、只写有变化的非空字段、保存后重扫 |
+| `09c4-intake-mark.js` | 最近入库确认：单条确认、补拉整张、整张确认与整张撤销 |
 | `09d-regions.js` | 命名风格预设、模板回填与库内反推；暴露 `MLD.regions` 风格入口 |
 | `09d1-regions-view.js` | 分类规则文本解析、地区识别结果、手工归类/忘记与识别任务 |
 | `09e-settings-save.js` | 设置保存与回读提示、全自动整理弹窗；暴露 `MLD.pages.settings` |

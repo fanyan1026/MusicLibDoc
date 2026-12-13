@@ -6927,9 +6927,9 @@ Object.assign(MLD.intake, {
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
+const { api, toast } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
-const { loadIntakeQueue, intakeTitleOf, intakeAlbumKey, intakeAlbumName, intakeAlbumItems } = MLD.intake;
+const { loadIntakeQueue } = MLD.intake;
 const { renderIntakeScopeTabs, renderIntakeList, renderIntakeDetail } = MLD.intake;
 
 function initIntakeTool() {
@@ -7000,6 +7000,19 @@ function triggerIntakeScan() {
   MLD.actions.startJob(api("/api/scan", { method: "POST", body: JSON.stringify({ bi: S.bi || "std" }) }), tr("扫描曲库"));
 }
 
+/* 最近入库动作：初始化、范围切换、保存新路径与重扫。 */
+Object.assign(MLD.intake, {
+  initIntakeTool, setIntakeScope, saveIntakePath, triggerIntakeScan,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
+const { tr } = MLD.i18n;
+const { loadIntakeQueue, intakeTitleOf } = MLD.intake;
+// 保存成功后要重扫曲库；触发函数在动作分段里先加载。
+const { triggerIntakeScan } = MLD.intake;
+
 function openIntakeTagEditor(it) {
   const val = (x) => esc(x == null ? "" : String(x));
   MLD.ui.showModal(tr("修改标签"), intakeTitleOf(it), `
@@ -7054,6 +7067,15 @@ function openIntakeTagEditor(it) {
     }
   });
 }
+
+/* 最近入库改标签：只写有变化的非空字段。 */
+Object.assign(MLD.intake, { openIntakeTagEditor });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { api, toast } = MLD.core;
+const { tr } = MLD.i18n;
+const { loadIntakeQueue, intakeAlbumKey, intakeAlbumName, intakeAlbumItems } = MLD.intake;
 
 async function markIntake(it, unconfirm) {
   const ask = unconfirm
@@ -7155,10 +7177,9 @@ async function revertIntakeAlbum(it) {
   loadIntakeQueue();
 }
 
-/* 最近入库动作：初始化、范围切换、改路径、标签、确认与整张操作。 */
+/* 最近入库确认：单条确认、整张确认与整张撤销。 */
 Object.assign(MLD.intake, {
-  initIntakeTool, setIntakeScope, saveIntakePath, triggerIntakeScan,
-  openIntakeTagEditor, markIntake, intakeAlbumAll, markIntakeAlbum, revertIntakeAlbum,
+  markIntake, intakeAlbumAll, markIntakeAlbum, revertIntakeAlbum,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {

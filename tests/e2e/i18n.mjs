@@ -265,6 +265,10 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.intake?.renderIntakeScopeTabs === "function",
     intakeActions: typeof window.MLD?.intake?.initIntakeTool === "function"
       && typeof window.MLD?.intake?.saveIntakePath === "function"
+      && typeof window.MLD?.intake?.triggerIntakeScan === "function",
+    intakeTags: typeof window.MLD?.intake?.openIntakeTagEditor === "function",
+    intakeMark: typeof window.MLD?.intake?.markIntake === "function"
+      && typeof window.MLD?.intake?.intakeAlbumAll === "function"
       && typeof window.MLD?.intake?.markIntakeAlbum === "function"
       && typeof window.MLD?.intake?.revertIntakeAlbum === "function",
     regions: typeof window.MLD?.regions?.loadRegions === "function",
@@ -349,6 +353,10 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.organizeRender).toBe(true);
   expect(loaded.organizeTags).toBe(true);
   expect(loaded.intake).toBe(true);
+  expect(loaded.intakeRender).toBe(true);
+  expect(loaded.intakeActions).toBe(true);
+  expect(loaded.intakeTags).toBe(true);
+  expect(loaded.intakeMark).toBe(true);
   expect(loaded.regions).toBe(true);
   expect(loaded.settingsPage).toBe(true);
   expect(loaded.about).toBe(true);
