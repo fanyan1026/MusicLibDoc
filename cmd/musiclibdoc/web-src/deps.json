@@ -235,6 +235,9 @@
         "tree.renderTree",
         "tree.selectedTracksInDir"
       ],
+      "03a1-dir-tags-form.js": [
+        "tree.dirTagsFormHtml"
+      ],
       "03b-dir-tree-norm.js": [
         "tree.coreNormPath"
       ],
@@ -250,6 +253,14 @@
       "07-modal.js": [
         "ui.hideModal",
         "ui.showModal"
+      ]
+    },
+    "03a1-dir-tags-form.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.js": [
+        "core.esc"
       ]
     },
     "03b-dir-tree-build.js": {
