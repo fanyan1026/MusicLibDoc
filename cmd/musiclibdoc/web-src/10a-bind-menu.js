@@ -11,74 +11,74 @@ function bindMenuActions() {
     const b = e.target.closest("[data-mact]");
     if (!b || b.disabled) return;
     const act = b.getAttribute("data-mact");
-    const aids = albumScopeIds();
-    const tids = selectedTrackIds();
+    const aids = MLD.main.albumScopeIds();
+    const tids = MLD.main.selectedTrackIds();
     try {
       switch (act) {
-        case "sel_all": selectCurrentList(true); break;
-        case "sel_none": selectCurrentList(false); break;
+        case "sel_all": MLD.main.selectCurrentList(true); break;
+        case "sel_none": MLD.main.selectCurrentList(false); break;
         case "dir_edittags":
           if (!S.dirFilter) return toast(tr("请先在左侧选一个目录"), "err");
-          if (!selectedTracksInDir(S.dirFilter).length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
-          openDirTagsEditor(S.dirFilter); break;
+          if (!MLD.tree.selectedTracksInDir(S.dirFilter).length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
+          MLD.tree.openDirTagsEditor(S.dirFilter); break;
         case "album_verify":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await verifyContent(aids); break;
+          await MLD.actions.verifyContent(aids); break;
         case "album_plan":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await autoProcessAlbums(aids, tr("整理所选（{n} 张）", { n: aids.length })); break;
+          await MLD.actions.autoProcessAlbums(aids, tr("整理所选（{n} 张）", { n: aids.length })); break;
         case "album_auto":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await autoProcessAlbums(aids); break;
+          await MLD.actions.autoProcessAlbums(aids); break;
         case "album_match":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          matchAlbums(aids); break;
+          MLD.actions.matchAlbums(aids); break;
         case "album_autoresolve": {
-          const list = aids.length ? aids : viewAlbums().map(a => a.id);
+          const list = aids.length ? aids : MLD.detail.viewAlbums().map(a => a.id);
           if (!list.length) return toast(tr("当前没有可自动匹配的专辑"), "err");
-          await resolveAlbums(list, true);
+          await MLD.actions.resolveAlbums(list, true);
           break;
         }
         case "album_download":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await downloadAlbums(aids); break;
+          await MLD.actions.downloadAlbums(aids); break;
         case "album_resolve":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          resolveAlbums(aids, true); break;
+          MLD.actions.resolveAlbums(aids, true); break;
         case "album_tag":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await scrapeAlbumTags(aids); break;
+          await MLD.actions.scrapeAlbumTags(aids); break;
         case "album_redownload":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await downloadAlbums(aids, true); break;
+          await MLD.actions.downloadAlbums(aids, true); break;
         case "album_mark":
-          await markAlbums(aids, "perfect", true); break;
+          await MLD.main.markAlbums(aids, "perfect", true); break;
         case "album_fix":
-          await batchFixAlbums(aids); break;
+          await MLD.actions.batchFixAlbums(aids); break;
         case "track_download":
-          await downloadTracks(tids); break;
+          await MLD.actions.downloadTracks(tids); break;
         case "track_tag":
           if (!tids.length) return toast(tr("先勾选曲目"), "err");
-          await scrapeTrackTags(tids); break;
+          await MLD.actions.scrapeTrackTags(tids); break;
         case "track_quick_severe":
-          await batchFixSelected("high"); break;
+          await MLD.main.batchFixSelected("high"); break;
         case "track_quick_warn":
-          await batchFixSelected("warn"); break;
+          await MLD.main.batchFixSelected("warn"); break;
         case "track_mark":
         case "track_perfect":
           if (!tids.length) return toast(tr("先勾选曲目"), "err");
-          confirmDo(tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => flagTracks(tids, "perfect", true));
+          MLD.ui.confirmDo(tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => MLD.main.flagTracks(tids, "perfect", true));
           break;
         case "track_inst":
-          await flagTracks(tids, "instrumental", true); break;
+          await MLD.main.flagTracks(tids, "instrumental", true); break;
         case "track_clear":
-          await flagTracks(tids, "clear", false); break;
+          await MLD.main.flagTracks(tids, "clear", false); break;
         case "track_bilingual":
-          await batchFixTracks(["merge_bilingual"]); break;
+          await MLD.actions.batchFixTracks(["merge_bilingual"]); break;
         case "track_quickfix":
-          await batchFixTracks([]); break;
+          await MLD.actions.batchFixTracks([]); break;
         case "track_verify":
-          await verifyContent([], tids); break;
+          await MLD.actions.verifyContent([], tids); break;
       }
     } catch (err) {
       toast(tr("操作失败：{error}", { error: err.message }), "err");

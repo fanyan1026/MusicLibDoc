@@ -9,7 +9,7 @@
   // 双保险：旧缓存页面/网关直接打开时，先看后端是否还没完成首次设置。
   // 未设置管理员凭据就回登录页，避免主界面先渲染再弹设置抽屉。
   try {
-    const health = await api("/api/health");
+    const health = await MLD.net.api("/api/health");
     S.viewer = !!(health && health.viewer);
     if (S.viewer) document.body.classList.add("viewer");
     if (health && health.config_corrupt) {
@@ -36,7 +36,7 @@
       restoreCfgBtn.disabled = true;
       restoreCfgBtn.textContent = tr("恢复中…");
       try {
-        const r = await fetch(apiUrl("/api/config/restore-corrupt"), { method: "POST" });
+        const r = await fetch(MLD.net.apiUrl("/api/config/restore-corrupt"), { method: "POST" });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) { const err = new Error(j.error || ("HTTP " + r.status)); err.api = j.error ? j : { error: err.message }; throw err; }
         toast(tr("配置已恢复，正在重新载入"), "ok");
@@ -49,33 +49,33 @@
     });
   }
   // 手机：默认收起歌手栏，操作按钮先显示常用几项；桌面全部展开
-  if (isNarrow()) { setSidebar(false); setMoreTools(false); } else { setMoreTools(true); }
+  if (MLD.detail.isNarrow()) { MLD.detail.setSidebar(false); MLD.detail.setMoreTools(false); } else { MLD.detail.setMoreTools(true); }
   try { window.matchMedia("(max-width: 720px)").addEventListener("change", e => {
-    if (e.matches) { setSidebar(false); setMoreTools(false); }
+    if (e.matches) { MLD.detail.setSidebar(false); MLD.detail.setMoreTools(false); }
   }); } catch (e) { /* 老浏览器忽略 */ }
   // 浏览器 tab 切走再回来时，兜底刷新任务进度：防止切走期间后端已完成、
   // 轮询仍在跑但 DOM 被浏览器隐藏期间的中间态被丢掉，或用户在切走
   // 期间手点了「收起」又忘了进度条还在后台跑。
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
-      if (S.jobId) loadStatus().catch(() => {});
-      checkLibraryAutoRefresh().catch(() => {}); // 补一次曲库变化检测
+      if (S.jobId) MLD.library.loadStatus().catch(() => {});
+      MLD.settings.checkLibraryAutoRefresh().catch(() => {}); // 补一次曲库变化检测
     }
   });
   MLD.about.loadVersion();
   // 放在 try 之外：即使曲库接口暂时失败，按钮锁也要跟着后端槽位走。
   ensureScanBusyPoll(); // 跨客户端占用：别的设备在扫描时锁住「扫描音乐库」
   try {
-    await loadConfig();
-    await loadStatus();
-    await loadLibrary();
+    await MLD.library.loadConfig();
+    await MLD.library.loadStatus();
+    await MLD.library.loadLibrary();
     _libStatsSig = JSON.stringify(S.stats || {}); // 建立基线，避免首次轮询误报
-    startLibraryAutoRefresh();
+    MLD.settings.startLibraryAutoRefresh();
     // 首次使用引导：没有音乐目录时自动打开设置抽屉的「乐库目录」tab。
     // 首次安装直接在登录页设置管理员账号和密码，登录后在这里引导填音乐目录。
     if (!(S.config.music_dirs || []).length) {
       toast(tr("首次使用：请先填写音乐库目录"), "ok");
-      setTimeout(() => openDrawer("library"), 600);
+      setTimeout(() => MLD.settings.openDrawer("library"), 600);
     }
   } catch (e) {
     toast(tr("初始化失败：{error}", { error: e.message }), "err");

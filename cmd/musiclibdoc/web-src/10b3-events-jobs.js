@@ -6,9 +6,9 @@
 function bindJobsEvents() {
 
   $("#btnScan").addEventListener("click", async () => {
-    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return openDrawer(); }
+    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return MLD.settings.openDrawer(); }
     const full = !!($("#scanFull") && $("#scanFull").checked);
-    await startJob(api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
+    await MLD.actions.startJob(MLD.net.api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
                    full ? tr("扫描（全量）") : tr("扫描"));
   });
 
@@ -18,15 +18,15 @@ function bindJobsEvents() {
       // 专辑详情里「全选当前」= 勾上这张专辑的所有曲目，方便批量标记
       const al = (S.lib.albums || []).find(a => a.id === S.currentAlbum);
       (al && al.tracks || []).forEach(t => S.selTracks.add(t.id));
-      renderMain();
+      MLD.main.renderMain();
       return;
     }
     // 列表/曲目页只选当前这一屏列表，不再悄悄选全库
-    selectCurrentList(true);
+    MLD.main.selectCurrentList(true);
   });
   $("#btnClearSel").addEventListener("click", () => {
     S.selAlbums.clear(); S.selArtists.clear(); S.selTracks.clear();
-    renderTree(); renderMain();
+    MLD.tree.renderTree(); MLD.main.renderMain();
   });
   MLD.nav.bindMenuActions();
   $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
@@ -48,7 +48,7 @@ function bindJobsEvents() {
   });
 
   $$("#sideTabs .side-tab[data-stab]").forEach(b => b.addEventListener("click", () => {
-    if (S.toolPage) closeToolPage();
+    if (S.toolPage) MLD.tools.closeToolPage();
     const tab = b.getAttribute("data-stab");
     if (tab === S.sideTab) return;
     // 两种模式各自保存/还原状态，互不干扰；不再共用一套字段、不再硬重置。
@@ -60,14 +60,14 @@ function bindJobsEvents() {
       input.value = S.treeSearch;
       input.placeholder = tab === "dir" ? tr("搜索目录 / 歌曲") : tr("搜索歌手 / 专辑 / 歌曲");
     }
-    renderTree();
-    renderMain();
+    MLD.tree.renderTree();
+    MLD.main.renderMain();
   }));
-  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; renderTree(); });
-  bindGridSearch();
-  $("#jobDetail").addEventListener("click", () => openJobDetail());
+  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; MLD.tree.renderTree(); });
+  MLD.detail.bindGridSearch();
+  $("#jobDetail").addEventListener("click", () => MLD.jobs.openJobDetail());
   $("#jobModalClose").addEventListener("click", closeJobDetail);
-  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); syncJobbarSpace(); });
+  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); MLD.actions.syncJobbarSpace(); });
   $("#jobCancel").addEventListener("click", cancelJob);
   $("#modalClose").addEventListener("click", hideModal);
   $("#noticeClose").addEventListener("click", closeNotice);
@@ -76,9 +76,9 @@ function bindJobsEvents() {
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     if (!$("#noticeModal").classList.contains("hidden")) return closeNotice();
-    if (!$("#jobModal").classList.contains("hidden")) return closeJobDetail();
+    if (!$("#jobModal").classList.contains("hidden")) return MLD.jobs.closeJobDetail();
     if (!$("#modal").classList.contains("hidden")) return hideModal();
-    if (!$("#drawer").classList.contains("hidden")) return closeDrawer();
+    if (!$("#drawer").classList.contains("hidden")) return MLD.tools.closeDrawer();
   });
   $("#noticeCopy").addEventListener("click", async () => {
     const text = NOTICE.msg || "";

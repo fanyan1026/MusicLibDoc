@@ -81,10 +81,10 @@ async function saveConfig() {
       })(),
       // 分类规则与地区类别表一起保存：表格里的类别名会补进分类规则，
       // 「库里文件夹叫什么」「哪些国家码算这一类」都从表里取。
-      categories: orgCategoryTablePayload().categories,
-      regions: orgRegionsPayload(),
+      categories: MLD.tools.orgCategoryTablePayload().categories,
+      regions: MLD.tools.orgRegionsPayload(),
     },
-    notify: notifyFormBody(),
+    notify: MLD.settings.notifyFormBody(),
   };
   // 目录体检结果只受「目录集合」影响，顺序变化不算变化：和后端
   // SameDirProbeInputs 一样先 trim、去空、排序再比较，避免拖动排序就误报作废。
@@ -96,14 +96,14 @@ async function saveConfig() {
   const prevExcludeDirs = JSON.stringify(sortedDirs((S.config || {}).exclude_dirs));
   // 启用通知但必填项为空/格式不对时不要提交：后端只在发送时告警，
   // 保存“成功”会让用户误以为通知已经可用。
-  const notifyErr = validateNotifyConfig(body.notify);
+  const notifyErr = MLD.settings.validateNotifyConfig(body.notify);
   if (notifyErr) {
     toast(notifyErr, "err");
     return;
   }
   let saveResp = null;
   try {
-    saveResp = await api("/api/config", { method: "POST", body: JSON.stringify(body) });
+    saveResp = await MLD.net.api("/api/config", { method: "POST", body: JSON.stringify(body) });
   } catch (e) {
     // 提交阶段失败：配置一定没写进去，可以让用户改完重试。
     toast(tr("保存失败：{error}", { error: e.message || tr("请检查填写内容") }), "err");
@@ -113,16 +113,16 @@ async function saveConfig() {
   const saveWarns = (saveResp && Array.isArray(saveResp.warnings)) ? saveResp.warnings : [];
   // 回读失败是另一回事：配置已经写入，再提示「保存失败」会让用户重复提交。
   let readbackErr = null;
-  try { S.config = await api("/api/config"); } catch (e) { readbackErr = e; }
+  try { S.config = await MLD.net.api("/api/config"); } catch (e) { readbackErr = e; }
   // Cookie 明文不回显：主动清空输入框并刷新「已保存」标签，避免下次
   // 打开设置看到空框误以为没保存。
   const netBox = $("#cfgCookieNetease"); if (netBox) netBox.value = "";
   const qqBox = $("#cfgCookieQq"); if (qqBox) qqBox.value = "";
-  renderCookieSaved();
+  MLD.services.renderCookieSaved();
   const savedCookies = [];
   if (newNetCookie) savedCookies.push(tr("网易云"));
   if (newQqCookie) savedCookies.push(tr("QQ 音乐"));
-  closeDrawer();
+  MLD.tools.closeDrawer();
   // 音乐目录/排除目录变了，后端正在后台重探：抽屉已关，给一句提示，
   // 用户重新打开设置就能看到新目录的自检结果。
   const dirsChanged = JSON.stringify(sortedDirs(body.music_dirs)) !== prevMusicDirs
@@ -152,7 +152,7 @@ async function saveConfig() {
 function openAutoModal() {
   if (!(S.config.music_dirs || []).length) {
     toast(tr("请先在「目录设置」里添加音乐库路径"), "err");
-    return openDrawer();
+    return MLD.settings.openDrawer();
   }
   const scope = S.selAlbums.size;
   showModal(tr("全自动整理"), tr("全库走完整流程：扫描 → 专辑匹配 → 纯音乐 → 下载/补轴 → 本地修复 → 简繁/中英/抬头"), `
@@ -188,7 +188,7 @@ function openAutoModal() {
     };
     if ($("#autoScope").checked && S.selAlbums.size) body.album_ids = Array.from(S.selAlbums);
     hideModal();
-    await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
+    await MLD.actions.startJob(MLD.net.api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
   });
 }
 

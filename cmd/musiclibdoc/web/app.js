@@ -7469,10 +7469,10 @@ async function saveConfig() {
       })(),
       // 分类规则与地区类别表一起保存：表格里的类别名会补进分类规则，
       // 「库里文件夹叫什么」「哪些国家码算这一类」都从表里取。
-      categories: orgCategoryTablePayload().categories,
-      regions: orgRegionsPayload(),
+      categories: MLD.tools.orgCategoryTablePayload().categories,
+      regions: MLD.tools.orgRegionsPayload(),
     },
-    notify: notifyFormBody(),
+    notify: MLD.settings.notifyFormBody(),
   };
   // 目录体检结果只受「目录集合」影响，顺序变化不算变化：和后端
   // SameDirProbeInputs 一样先 trim、去空、排序再比较，避免拖动排序就误报作废。
@@ -7484,14 +7484,14 @@ async function saveConfig() {
   const prevExcludeDirs = JSON.stringify(sortedDirs((S.config || {}).exclude_dirs));
   // 启用通知但必填项为空/格式不对时不要提交：后端只在发送时告警，
   // 保存“成功”会让用户误以为通知已经可用。
-  const notifyErr = validateNotifyConfig(body.notify);
+  const notifyErr = MLD.settings.validateNotifyConfig(body.notify);
   if (notifyErr) {
     toast(notifyErr, "err");
     return;
   }
   let saveResp = null;
   try {
-    saveResp = await api("/api/config", { method: "POST", body: JSON.stringify(body) });
+    saveResp = await MLD.net.api("/api/config", { method: "POST", body: JSON.stringify(body) });
   } catch (e) {
     // 提交阶段失败：配置一定没写进去，可以让用户改完重试。
     toast(tr("保存失败：{error}", { error: e.message || tr("请检查填写内容") }), "err");
@@ -7501,16 +7501,16 @@ async function saveConfig() {
   const saveWarns = (saveResp && Array.isArray(saveResp.warnings)) ? saveResp.warnings : [];
   // 回读失败是另一回事：配置已经写入，再提示「保存失败」会让用户重复提交。
   let readbackErr = null;
-  try { S.config = await api("/api/config"); } catch (e) { readbackErr = e; }
+  try { S.config = await MLD.net.api("/api/config"); } catch (e) { readbackErr = e; }
   // Cookie 明文不回显：主动清空输入框并刷新「已保存」标签，避免下次
   // 打开设置看到空框误以为没保存。
   const netBox = $("#cfgCookieNetease"); if (netBox) netBox.value = "";
   const qqBox = $("#cfgCookieQq"); if (qqBox) qqBox.value = "";
-  renderCookieSaved();
+  MLD.services.renderCookieSaved();
   const savedCookies = [];
   if (newNetCookie) savedCookies.push(tr("网易云"));
   if (newQqCookie) savedCookies.push(tr("QQ 音乐"));
-  closeDrawer();
+  MLD.tools.closeDrawer();
   // 音乐目录/排除目录变了，后端正在后台重探：抽屉已关，给一句提示，
   // 用户重新打开设置就能看到新目录的自检结果。
   const dirsChanged = JSON.stringify(sortedDirs(body.music_dirs)) !== prevMusicDirs
@@ -7540,7 +7540,7 @@ async function saveConfig() {
 function openAutoModal() {
   if (!(S.config.music_dirs || []).length) {
     toast(tr("请先在「目录设置」里添加音乐库路径"), "err");
-    return openDrawer();
+    return MLD.settings.openDrawer();
   }
   const scope = S.selAlbums.size;
   showModal(tr("全自动整理"), tr("全库走完整流程：扫描 → 专辑匹配 → 纯音乐 → 下载/补轴 → 本地修复 → 简繁/中英/抬头"), `
@@ -7576,7 +7576,7 @@ function openAutoModal() {
     };
     if ($("#autoScope").checked && S.selAlbums.size) body.album_ids = Array.from(S.selAlbums);
     hideModal();
-    await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
+    await MLD.actions.startJob(MLD.net.api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
   });
 }
 
@@ -7589,7 +7589,7 @@ function openAutoModal() {
 
 async function loadVersion() {
   try {
-    const r = await fetch(apiUrl("/api/health"), { cache: "no-store" });
+    const r = await fetch(MLD.net.apiUrl("/api/health"), { cache: "no-store" });
     const j = await r.json();
     if (j && j.version) {
       $("#verBadge").textContent = "v" + j.version + (j.platform === "go" ? " · Go" : "");
@@ -7606,7 +7606,7 @@ async function loadVersion() {
       const panel = document.querySelector('.drawer-panel[data-dpanel="about"]');
       if (!panel || !panel.offsetParent) return;
       try {
-        const r = await fetch(apiUrl("/api/health"), { cache: "no-store" });
+        const r = await fetch(MLD.net.apiUrl("/api/health"), { cache: "no-store" });
         const j = await r.json();
         if (j && typeof j.uptime === "number") {
           $("#aboutUptime").textContent = formatUptime(j.uptime);
@@ -7616,7 +7616,7 @@ async function loadVersion() {
   } catch (e) { /* 版本号取不到不影响使用 */ }
   // 更新提示：顶部 verBadge 旁胶囊 + 关于面板完整展示。
   try {
-    const r = await fetch(apiUrl("/api/update"), { method: "POST" });
+    const r = await fetch(MLD.net.apiUrl("/api/update"), { method: "POST" });
     const j = await r.json();
     if (j) updateAboutPanel(j);
   } catch (e) { /* GitHub 访问不到时静默，不打扰用户 */ }
@@ -7706,7 +7706,7 @@ async function checkUpdateNow() {
   if (btn) { btn.disabled = true; btn.textContent = tr("检查中…"); }
   if (status) { status.textContent = tr("正在从 GitHub 拉取…"); status.style.color = ""; status.classList.remove("muted"); }
   try {
-    const r = await fetch(apiUrl("/api/update?force=1"), { method: "POST" });
+    const r = await fetch(MLD.net.apiUrl("/api/update?force=1"), { method: "POST" });
     const j = await r.json();
     updateAboutPanel(j);
   } catch (e) {
@@ -7732,74 +7732,74 @@ function bindMenuActions() {
     const b = e.target.closest("[data-mact]");
     if (!b || b.disabled) return;
     const act = b.getAttribute("data-mact");
-    const aids = albumScopeIds();
-    const tids = selectedTrackIds();
+    const aids = MLD.main.albumScopeIds();
+    const tids = MLD.main.selectedTrackIds();
     try {
       switch (act) {
-        case "sel_all": selectCurrentList(true); break;
-        case "sel_none": selectCurrentList(false); break;
+        case "sel_all": MLD.main.selectCurrentList(true); break;
+        case "sel_none": MLD.main.selectCurrentList(false); break;
         case "dir_edittags":
           if (!S.dirFilter) return toast(tr("请先在左侧选一个目录"), "err");
-          if (!selectedTracksInDir(S.dirFilter).length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
-          openDirTagsEditor(S.dirFilter); break;
+          if (!MLD.tree.selectedTracksInDir(S.dirFilter).length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
+          MLD.tree.openDirTagsEditor(S.dirFilter); break;
         case "album_verify":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await verifyContent(aids); break;
+          await MLD.actions.verifyContent(aids); break;
         case "album_plan":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await autoProcessAlbums(aids, tr("整理所选（{n} 张）", { n: aids.length })); break;
+          await MLD.actions.autoProcessAlbums(aids, tr("整理所选（{n} 张）", { n: aids.length })); break;
         case "album_auto":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await autoProcessAlbums(aids); break;
+          await MLD.actions.autoProcessAlbums(aids); break;
         case "album_match":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          matchAlbums(aids); break;
+          MLD.actions.matchAlbums(aids); break;
         case "album_autoresolve": {
-          const list = aids.length ? aids : viewAlbums().map(a => a.id);
+          const list = aids.length ? aids : MLD.detail.viewAlbums().map(a => a.id);
           if (!list.length) return toast(tr("当前没有可自动匹配的专辑"), "err");
-          await resolveAlbums(list, true);
+          await MLD.actions.resolveAlbums(list, true);
           break;
         }
         case "album_download":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await downloadAlbums(aids); break;
+          await MLD.actions.downloadAlbums(aids); break;
         case "album_resolve":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          resolveAlbums(aids, true); break;
+          MLD.actions.resolveAlbums(aids, true); break;
         case "album_tag":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await scrapeAlbumTags(aids); break;
+          await MLD.actions.scrapeAlbumTags(aids); break;
         case "album_redownload":
           if (!aids.length) return toast(tr("先勾选专辑"), "err");
-          await downloadAlbums(aids, true); break;
+          await MLD.actions.downloadAlbums(aids, true); break;
         case "album_mark":
-          await markAlbums(aids, "perfect", true); break;
+          await MLD.main.markAlbums(aids, "perfect", true); break;
         case "album_fix":
-          await batchFixAlbums(aids); break;
+          await MLD.actions.batchFixAlbums(aids); break;
         case "track_download":
-          await downloadTracks(tids); break;
+          await MLD.actions.downloadTracks(tids); break;
         case "track_tag":
           if (!tids.length) return toast(tr("先勾选曲目"), "err");
-          await scrapeTrackTags(tids); break;
+          await MLD.actions.scrapeTrackTags(tids); break;
         case "track_quick_severe":
-          await batchFixSelected("high"); break;
+          await MLD.main.batchFixSelected("high"); break;
         case "track_quick_warn":
-          await batchFixSelected("warn"); break;
+          await MLD.main.batchFixSelected("warn"); break;
         case "track_mark":
         case "track_perfect":
           if (!tids.length) return toast(tr("先勾选曲目"), "err");
-          confirmDo(tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => flagTracks(tids, "perfect", true));
+          MLD.ui.confirmDo(tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => MLD.main.flagTracks(tids, "perfect", true));
           break;
         case "track_inst":
-          await flagTracks(tids, "instrumental", true); break;
+          await MLD.main.flagTracks(tids, "instrumental", true); break;
         case "track_clear":
-          await flagTracks(tids, "clear", false); break;
+          await MLD.main.flagTracks(tids, "clear", false); break;
         case "track_bilingual":
-          await batchFixTracks(["merge_bilingual"]); break;
+          await MLD.actions.batchFixTracks(["merge_bilingual"]); break;
         case "track_quickfix":
-          await batchFixTracks([]); break;
+          await MLD.actions.batchFixTracks([]); break;
         case "track_verify":
-          await verifyContent([], tids); break;
+          await MLD.actions.verifyContent([], tids); break;
       }
     } catch (err) {
       toast(tr("操作失败：{error}", { error: err.message }), "err");
@@ -7819,11 +7819,11 @@ function bindMainEvents() {
 
   $("#stats").addEventListener("click", e => {
     const stat = e.target.closest("[data-stat]");
-    if (stat) openStatTracks(stat.getAttribute("data-stat"));
+    if (stat) MLD.library.openStatTracks(stat.getAttribute("data-stat"));
   });
-  $("#btnSettings").addEventListener("click", () => openDrawer("library"));
+  $("#btnSettings").addEventListener("click", () => MLD.settings.openDrawer("library"));
   const themeBtn = $("#btnTheme");
-  if (themeBtn) themeBtn.addEventListener("click", () => openDrawer("appearance"));
+  if (themeBtn) themeBtn.addEventListener("click", () => MLD.settings.openDrawer("appearance"));
   const langSel = $("#cfgLang");
   if (langSel) {
     langSel.value = currentLang();
@@ -7833,17 +7833,17 @@ function bindMainEvents() {
     });
   }
   const sb = $("#btnSidebar");
-  if (sb) sb.addEventListener("click", () => setSidebar(!document.body.classList.contains("side-open")));
+  if (sb) sb.addEventListener("click", () => MLD.detail.setSidebar(!document.body.classList.contains("side-open")));
   const sbc = $("#btnSidebarClose");
-  if (sbc) sbc.addEventListener("click", () => setSidebar(false));
+  if (sbc) sbc.addEventListener("click", () => MLD.detail.setSidebar(false));
   const mt = $("#btnMoreTools");
-  if (mt) mt.addEventListener("click", () => setMoreTools(!$("#menuSettings").classList.contains("more-open")));
+  if (mt) mt.addEventListener("click", () => MLD.detail.setMoreTools(!$("#menuSettings").classList.contains("more-open")));
   $("#drawerClose").addEventListener("click", closeDrawer);
   const drawerTabs = $("#drawerTabs");
   if (drawerTabs) drawerTabs.addEventListener("click", e => {
     const b = e.target.closest("[data-dtab]");
     if (!b) return;
-    setDrawerTab(b.getAttribute("data-dtab"));
+    MLD.settings.setDrawerTab(b.getAttribute("data-dtab"));
   });
   $("#cfgSave").addEventListener("click", MLD.pages.settings.saveConfig);
   const btnOrgPreview = $("#btnOrgPreview");
@@ -7882,9 +7882,9 @@ function bindMainEvents() {
   if (cueBody) {
     cueBody.addEventListener("click", (ev) => {
       const tagBtn = ev.target.closest("[data-cuetag]");
-      if (tagBtn) { tagCue(tagBtn); return; }
+      if (tagBtn) { MLD.services.tagCue(tagBtn); return; }
       const btn = ev.target.closest("[data-cuesplit]");
-      if (btn) splitCue(btn);
+      if (btn) MLD.services.splitCue(btn);
     });
   }
   const btnOrgRun = $("#btnOrgRun");
@@ -7900,7 +7900,7 @@ function bindMainEvents() {
   $$(".side-tab[data-tool]").forEach(b => b.addEventListener("click", () => {
     const name = b.getAttribute("data-tool");
     if (S.toolPage === name) return;
-    openToolPage(name);
+    MLD.tools.openToolPage(name);
   }));
   // 工具页左侧的文件夹分组：只过滤右侧列表，不重新请求。
   const toolTree = $("#toolTree");
@@ -7909,37 +7909,37 @@ function bindMainEvents() {
       const row = ev.target.closest("[data-intake-id]");
       if (row) {
         S.intakeSel = row.getAttribute("data-intake-id");
-        renderIntakeList();
-        renderIntakeDetail();
+        MLD.intake.renderIntakeList();
+        MLD.intake.renderIntakeDetail();
         return;
       }
       const b = ev.target.closest("[data-folder]");
       if (!b) return;
       setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
-      renderToolFolders();
-      if (S.toolPage === "organize" && S.orgPreviewData) renderOrganizePreview(S.orgPreviewData);
-      if (S.toolPage === "cue" && S.cueData) renderCueList(S.cueData);
+      MLD.tools.renderToolFolders();
+      if (S.toolPage === "organize" && S.orgPreviewData) MLD.organize.renderOrganizePreview(S.orgPreviewData);
+      if (S.toolPage === "cue" && S.cueData) MLD.services.renderCueList(S.cueData);
     });
   }
   const intakeScopeTabs = $("#intakeScopeTabs");
   if (intakeScopeTabs) {
     intakeScopeTabs.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-intake-scope]");
-      if (btn) setIntakeScope(btn.getAttribute("data-intake-scope"));
+      if (btn) MLD.intake.setIntakeScope(btn.getAttribute("data-intake-scope"));
     });
   }
   const btnIntakeReload = $("#btnIntakeReload");
-  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => loadIntakeQueue());
+  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => MLD.intake.loadIntakeQueue());
   // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
   const btnToolCfg = $("#btnToolCfg");
-  if (btnToolCfg) btnToolCfg.addEventListener("click", () => openDrawer("library"));
+  if (btnToolCfg) btnToolCfg.addEventListener("click", () => MLD.settings.openDrawer("library"));
   // 地区缓存列表里的「忘记」：删掉一条，下次识别会重新查。
   const orgRegionBody = $("#orgRegionBody");
   if (orgRegionBody) {
     orgRegionBody.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-regionforget]");
       if (btn) {
-        forgetRegion(btn.getAttribute("data-regionforget"));
+        MLD.regions.forgetRegion(btn.getAttribute("data-regionforget"));
         return;
       }
       // 「归类」：把同行输入框里的类别固定给这位艺人。
@@ -7947,7 +7947,7 @@ function bindMainEvents() {
       if (setBtn) {
         const key = setBtn.getAttribute("data-regionset");
         const inp = ev.target.closest("td").querySelector("[data-regioncat]");
-        setRegionCategory(key, inp ? inp.value : "");
+        MLD.regions.setRegionCategory(key, inp ? inp.value : "");
       }
     });
   }
@@ -7970,17 +7970,17 @@ function bindSettingsEvents() {
     orgPreviewBody.addEventListener("click", (ev) => {
       const tagBtn = ev.target.closest("[data-orgtag]");
       if (tagBtn) {
-        openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
+        MLD.organize.openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
         return;
       }
       const albumTagBtn = ev.target.closest("[data-orgalbumtag]");
       if (albumTagBtn) {
-        openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
+        MLD.organize.openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
         return;
       }
       const albumBtn = ev.target.closest("[data-orgalbum]");
       if (albumBtn) {
-        organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
+        MLD.organize.organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
         return;
       }
       const btn = ev.target.closest("[data-orgsrc]");
@@ -7995,7 +7995,7 @@ function bindSettingsEvents() {
       }
       const overwrite = btn.getAttribute("data-orgov") === "1";
       if (overwrite && !window.confirm(tr("库里已有同名文件，入库会把它替换掉（旧文件删除，不能恢复）。确定覆盖？"))) return;
-      organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
+      MLD.organize.organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
     });
   }
   const btnAuditOpen = $("#btnAuditOpen");
@@ -8003,11 +8003,11 @@ function bindSettingsEvents() {
   const btnAutoRun = $("#btnAutoRun");
   if (btnAutoRun) btnAutoRun.addEventListener("click", triggerAutoScrape);
   const btnNotifyTestEmail = $("#btnNotifyTestEmail");
-  if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => testNotifyChannel("email"));
+  if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => MLD.settings.testNotifyChannel("email"));
   const btnNotifyTestWecom = $("#btnNotifyTestWecom");
-  if (btnNotifyTestWecom) btnNotifyTestWecom.addEventListener("click", () => testNotifyChannel("wecom"));
+  if (btnNotifyTestWecom) btnNotifyTestWecom.addEventListener("click", () => MLD.settings.testNotifyChannel("wecom"));
   const btnDirProbe = $("#btnDirProbeRefresh");
-  if (btnDirProbe) btnDirProbe.addEventListener("click", () => refreshDirProbe(btnDirProbe));
+  if (btnDirProbe) btnDirProbe.addEventListener("click", () => MLD.settings.refreshDirProbe(btnDirProbe));
   const btnPwd = $("#btnPwdSave");
   if (btnPwd) btnPwd.addEventListener("click", async () => {
     const username = $("#cfgUser").value.trim();
@@ -8018,7 +8018,7 @@ function bindSettingsEvents() {
     if (password && password.length < 8) return toast(tr("新密码至少 8 位"), "err");
     if (!password && !username) return toast(tr("没有要修改的内容"), "err");
     try {
-      const r = await api("/api/password", {
+      const r = await MLD.net.api("/api/password", {
         method: "POST", body: JSON.stringify({ username, password, current_password })
       });
       $("#cfgPwd").value = "";
@@ -8029,7 +8029,7 @@ function bindSettingsEvents() {
       } else {
         toast(tr("账号已更新：{name}", { name: r.username || username }), "ok");
       }
-      refreshData();
+      MLD.settings.refreshData();
     } catch (e) {
       toast(tr("保存失败：{error}", { error: e.message }), "err");
     }
@@ -8038,7 +8038,7 @@ function bindSettingsEvents() {
   if (btnLogout) btnLogout.addEventListener("click", async () => {
     btnLogout.disabled = true;
     try {
-      await api("/api/logout", { method: "POST", body: "{}" });
+      await MLD.net.api("/api/logout", { method: "POST", body: "{}" });
     } catch (e) {
       // 会话已失效也照样回登录页
     }
@@ -8047,15 +8047,15 @@ function bindSettingsEvents() {
   ["Netease", "Qq"].forEach(k => {
     const input = $("#cfgCookie" + k);
     if (input) {
-      input.addEventListener("input", () => invalidateCookieState(k));
+      input.addEventListener("input", () => MLD.services.invalidateCookieState(k));
       input.addEventListener("change", scheduleCookieCheck);
     }
   });
   [["Netease", "netease"], ["Qq", "qq"]].forEach(([k, p]) => {
     const btn = $("#ckClear" + k);
-    if (btn) btn.addEventListener("click", () => clearCookie(p, k, btn));
+    if (btn) btn.addEventListener("click", () => MLD.services.clearCookie(p, k, btn));
   });
-  $("#btnProbe").addEventListener("click", () => loadSourceHealth(true));
+  $("#btnProbe").addEventListener("click", () => MLD.services.loadSourceHealth(true));
   $("#btnNetprobe").addEventListener("click", runNetprobe);
   const btnCache = $("#btnCacheClear");
   if (btnCache) btnCache.addEventListener("click", clearPlayCache);
@@ -8078,9 +8078,9 @@ function bindSettingsEvents() {
 function bindJobsEvents() {
 
   $("#btnScan").addEventListener("click", async () => {
-    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return openDrawer(); }
+    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return MLD.settings.openDrawer(); }
     const full = !!($("#scanFull") && $("#scanFull").checked);
-    await startJob(api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
+    await MLD.actions.startJob(MLD.net.api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
                    full ? tr("扫描（全量）") : tr("扫描"));
   });
 
@@ -8090,15 +8090,15 @@ function bindJobsEvents() {
       // 专辑详情里「全选当前」= 勾上这张专辑的所有曲目，方便批量标记
       const al = (S.lib.albums || []).find(a => a.id === S.currentAlbum);
       (al && al.tracks || []).forEach(t => S.selTracks.add(t.id));
-      renderMain();
+      MLD.main.renderMain();
       return;
     }
     // 列表/曲目页只选当前这一屏列表，不再悄悄选全库
-    selectCurrentList(true);
+    MLD.main.selectCurrentList(true);
   });
   $("#btnClearSel").addEventListener("click", () => {
     S.selAlbums.clear(); S.selArtists.clear(); S.selTracks.clear();
-    renderTree(); renderMain();
+    MLD.tree.renderTree(); MLD.main.renderMain();
   });
   MLD.nav.bindMenuActions();
   $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
@@ -8120,7 +8120,7 @@ function bindJobsEvents() {
   });
 
   $$("#sideTabs .side-tab[data-stab]").forEach(b => b.addEventListener("click", () => {
-    if (S.toolPage) closeToolPage();
+    if (S.toolPage) MLD.tools.closeToolPage();
     const tab = b.getAttribute("data-stab");
     if (tab === S.sideTab) return;
     // 两种模式各自保存/还原状态，互不干扰；不再共用一套字段、不再硬重置。
@@ -8132,14 +8132,14 @@ function bindJobsEvents() {
       input.value = S.treeSearch;
       input.placeholder = tab === "dir" ? tr("搜索目录 / 歌曲") : tr("搜索歌手 / 专辑 / 歌曲");
     }
-    renderTree();
-    renderMain();
+    MLD.tree.renderTree();
+    MLD.main.renderMain();
   }));
-  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; renderTree(); });
-  bindGridSearch();
-  $("#jobDetail").addEventListener("click", () => openJobDetail());
+  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; MLD.tree.renderTree(); });
+  MLD.detail.bindGridSearch();
+  $("#jobDetail").addEventListener("click", () => MLD.jobs.openJobDetail());
   $("#jobModalClose").addEventListener("click", closeJobDetail);
-  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); syncJobbarSpace(); });
+  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); MLD.actions.syncJobbarSpace(); });
   $("#jobCancel").addEventListener("click", cancelJob);
   $("#modalClose").addEventListener("click", hideModal);
   $("#noticeClose").addEventListener("click", closeNotice);
@@ -8148,9 +8148,9 @@ function bindJobsEvents() {
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     if (!$("#noticeModal").classList.contains("hidden")) return closeNotice();
-    if (!$("#jobModal").classList.contains("hidden")) return closeJobDetail();
+    if (!$("#jobModal").classList.contains("hidden")) return MLD.jobs.closeJobDetail();
     if (!$("#modal").classList.contains("hidden")) return hideModal();
-    if (!$("#drawer").classList.contains("hidden")) return closeDrawer();
+    if (!$("#drawer").classList.contains("hidden")) return MLD.tools.closeDrawer();
   });
   $("#noticeCopy").addEventListener("click", async () => {
     const text = NOTICE.msg || "";
@@ -8194,7 +8194,7 @@ function bindJobsEvents() {
   // 双保险：旧缓存页面/网关直接打开时，先看后端是否还没完成首次设置。
   // 未设置管理员凭据就回登录页，避免主界面先渲染再弹设置抽屉。
   try {
-    const health = await api("/api/health");
+    const health = await MLD.net.api("/api/health");
     S.viewer = !!(health && health.viewer);
     if (S.viewer) document.body.classList.add("viewer");
     if (health && health.config_corrupt) {
@@ -8221,7 +8221,7 @@ function bindJobsEvents() {
       restoreCfgBtn.disabled = true;
       restoreCfgBtn.textContent = tr("恢复中…");
       try {
-        const r = await fetch(apiUrl("/api/config/restore-corrupt"), { method: "POST" });
+        const r = await fetch(MLD.net.apiUrl("/api/config/restore-corrupt"), { method: "POST" });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) { const err = new Error(j.error || ("HTTP " + r.status)); err.api = j.error ? j : { error: err.message }; throw err; }
         toast(tr("配置已恢复，正在重新载入"), "ok");
@@ -8234,33 +8234,33 @@ function bindJobsEvents() {
     });
   }
   // 手机：默认收起歌手栏，操作按钮先显示常用几项；桌面全部展开
-  if (isNarrow()) { setSidebar(false); setMoreTools(false); } else { setMoreTools(true); }
+  if (MLD.detail.isNarrow()) { MLD.detail.setSidebar(false); MLD.detail.setMoreTools(false); } else { MLD.detail.setMoreTools(true); }
   try { window.matchMedia("(max-width: 720px)").addEventListener("change", e => {
-    if (e.matches) { setSidebar(false); setMoreTools(false); }
+    if (e.matches) { MLD.detail.setSidebar(false); MLD.detail.setMoreTools(false); }
   }); } catch (e) { /* 老浏览器忽略 */ }
   // 浏览器 tab 切走再回来时，兜底刷新任务进度：防止切走期间后端已完成、
   // 轮询仍在跑但 DOM 被浏览器隐藏期间的中间态被丢掉，或用户在切走
   // 期间手点了「收起」又忘了进度条还在后台跑。
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
-      if (S.jobId) loadStatus().catch(() => {});
-      checkLibraryAutoRefresh().catch(() => {}); // 补一次曲库变化检测
+      if (S.jobId) MLD.library.loadStatus().catch(() => {});
+      MLD.settings.checkLibraryAutoRefresh().catch(() => {}); // 补一次曲库变化检测
     }
   });
   MLD.about.loadVersion();
   // 放在 try 之外：即使曲库接口暂时失败，按钮锁也要跟着后端槽位走。
   ensureScanBusyPoll(); // 跨客户端占用：别的设备在扫描时锁住「扫描音乐库」
   try {
-    await loadConfig();
-    await loadStatus();
-    await loadLibrary();
+    await MLD.library.loadConfig();
+    await MLD.library.loadStatus();
+    await MLD.library.loadLibrary();
     _libStatsSig = JSON.stringify(S.stats || {}); // 建立基线，避免首次轮询误报
-    startLibraryAutoRefresh();
+    MLD.settings.startLibraryAutoRefresh();
     // 首次使用引导：没有音乐目录时自动打开设置抽屉的「乐库目录」tab。
     // 首次安装直接在登录页设置管理员账号和密码，登录后在这里引导填音乐目录。
     if (!(S.config.music_dirs || []).length) {
       toast(tr("首次使用：请先填写音乐库目录"), "ok");
-      setTimeout(() => openDrawer("library"), 600);
+      setTimeout(() => MLD.settings.openDrawer("library"), 600);
     }
   } catch (e) {
     toast(tr("初始化失败：{error}", { error: e.message }), "err");

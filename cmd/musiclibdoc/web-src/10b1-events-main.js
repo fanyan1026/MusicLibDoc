@@ -7,11 +7,11 @@ function bindMainEvents() {
 
   $("#stats").addEventListener("click", e => {
     const stat = e.target.closest("[data-stat]");
-    if (stat) openStatTracks(stat.getAttribute("data-stat"));
+    if (stat) MLD.library.openStatTracks(stat.getAttribute("data-stat"));
   });
-  $("#btnSettings").addEventListener("click", () => openDrawer("library"));
+  $("#btnSettings").addEventListener("click", () => MLD.settings.openDrawer("library"));
   const themeBtn = $("#btnTheme");
-  if (themeBtn) themeBtn.addEventListener("click", () => openDrawer("appearance"));
+  if (themeBtn) themeBtn.addEventListener("click", () => MLD.settings.openDrawer("appearance"));
   const langSel = $("#cfgLang");
   if (langSel) {
     langSel.value = currentLang();
@@ -21,17 +21,17 @@ function bindMainEvents() {
     });
   }
   const sb = $("#btnSidebar");
-  if (sb) sb.addEventListener("click", () => setSidebar(!document.body.classList.contains("side-open")));
+  if (sb) sb.addEventListener("click", () => MLD.detail.setSidebar(!document.body.classList.contains("side-open")));
   const sbc = $("#btnSidebarClose");
-  if (sbc) sbc.addEventListener("click", () => setSidebar(false));
+  if (sbc) sbc.addEventListener("click", () => MLD.detail.setSidebar(false));
   const mt = $("#btnMoreTools");
-  if (mt) mt.addEventListener("click", () => setMoreTools(!$("#menuSettings").classList.contains("more-open")));
+  if (mt) mt.addEventListener("click", () => MLD.detail.setMoreTools(!$("#menuSettings").classList.contains("more-open")));
   $("#drawerClose").addEventListener("click", closeDrawer);
   const drawerTabs = $("#drawerTabs");
   if (drawerTabs) drawerTabs.addEventListener("click", e => {
     const b = e.target.closest("[data-dtab]");
     if (!b) return;
-    setDrawerTab(b.getAttribute("data-dtab"));
+    MLD.settings.setDrawerTab(b.getAttribute("data-dtab"));
   });
   $("#cfgSave").addEventListener("click", MLD.pages.settings.saveConfig);
   const btnOrgPreview = $("#btnOrgPreview");
@@ -70,9 +70,9 @@ function bindMainEvents() {
   if (cueBody) {
     cueBody.addEventListener("click", (ev) => {
       const tagBtn = ev.target.closest("[data-cuetag]");
-      if (tagBtn) { tagCue(tagBtn); return; }
+      if (tagBtn) { MLD.services.tagCue(tagBtn); return; }
       const btn = ev.target.closest("[data-cuesplit]");
-      if (btn) splitCue(btn);
+      if (btn) MLD.services.splitCue(btn);
     });
   }
   const btnOrgRun = $("#btnOrgRun");
@@ -88,7 +88,7 @@ function bindMainEvents() {
   $$(".side-tab[data-tool]").forEach(b => b.addEventListener("click", () => {
     const name = b.getAttribute("data-tool");
     if (S.toolPage === name) return;
-    openToolPage(name);
+    MLD.tools.openToolPage(name);
   }));
   // 工具页左侧的文件夹分组：只过滤右侧列表，不重新请求。
   const toolTree = $("#toolTree");
@@ -97,37 +97,37 @@ function bindMainEvents() {
       const row = ev.target.closest("[data-intake-id]");
       if (row) {
         S.intakeSel = row.getAttribute("data-intake-id");
-        renderIntakeList();
-        renderIntakeDetail();
+        MLD.intake.renderIntakeList();
+        MLD.intake.renderIntakeDetail();
         return;
       }
       const b = ev.target.closest("[data-folder]");
       if (!b) return;
       setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
-      renderToolFolders();
-      if (S.toolPage === "organize" && S.orgPreviewData) renderOrganizePreview(S.orgPreviewData);
-      if (S.toolPage === "cue" && S.cueData) renderCueList(S.cueData);
+      MLD.tools.renderToolFolders();
+      if (S.toolPage === "organize" && S.orgPreviewData) MLD.organize.renderOrganizePreview(S.orgPreviewData);
+      if (S.toolPage === "cue" && S.cueData) MLD.services.renderCueList(S.cueData);
     });
   }
   const intakeScopeTabs = $("#intakeScopeTabs");
   if (intakeScopeTabs) {
     intakeScopeTabs.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-intake-scope]");
-      if (btn) setIntakeScope(btn.getAttribute("data-intake-scope"));
+      if (btn) MLD.intake.setIntakeScope(btn.getAttribute("data-intake-scope"));
     });
   }
   const btnIntakeReload = $("#btnIntakeReload");
-  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => loadIntakeQueue());
+  if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => MLD.intake.loadIntakeQueue());
   // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
   const btnToolCfg = $("#btnToolCfg");
-  if (btnToolCfg) btnToolCfg.addEventListener("click", () => openDrawer("library"));
+  if (btnToolCfg) btnToolCfg.addEventListener("click", () => MLD.settings.openDrawer("library"));
   // 地区缓存列表里的「忘记」：删掉一条，下次识别会重新查。
   const orgRegionBody = $("#orgRegionBody");
   if (orgRegionBody) {
     orgRegionBody.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-regionforget]");
       if (btn) {
-        forgetRegion(btn.getAttribute("data-regionforget"));
+        MLD.regions.forgetRegion(btn.getAttribute("data-regionforget"));
         return;
       }
       // 「归类」：把同行输入框里的类别固定给这位艺人。
@@ -135,7 +135,7 @@ function bindMainEvents() {
       if (setBtn) {
         const key = setBtn.getAttribute("data-regionset");
         const inp = ev.target.closest("td").querySelector("[data-regioncat]");
-        setRegionCategory(key, inp ? inp.value : "");
+        MLD.regions.setRegionCategory(key, inp ? inp.value : "");
       }
     });
   }

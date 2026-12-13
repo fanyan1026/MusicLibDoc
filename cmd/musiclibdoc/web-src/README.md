@@ -52,7 +52,8 @@
   `MLD.ui` / `MLD.jobs` / `MLD.tools` / `MLD.services` / `MLD.organize` / `MLD.intake` /
   `MLD.regions`。`09a`~`09d` 之间的互调也已切到对应命名空间；`02/03/07/08` 的跨文件调用已切到
   `MLD.library` / `MLD.tree` / `MLD.ui` / `MLD.jobs` / `MLD.detail` / `MLD.actions` /
-  `MLD.main` / `MLD.net` / `MLD.settings`。旧全局入口继续保留，便于逐点回退。
+  `MLD.main` / `MLD.net` / `MLD.settings`。`09e`、`09f`、`10a`、`10b1`~`10b3`、`99-boot`
+  的跨模块调用也统一走 `MLD`，事件模块内部只保留各自的绑定逻辑。旧全局入口继续保留，便于逐点回退。
 - **渐进迁移**：旧调用点仍可使用全局 `S` / `$` / `api`，新模块只依赖 `MLD`；
   等旧调用点清零后再考虑 ES module + bundler。
 - **不引入构建依赖**：当前仍只用仓库已有的 python3；ES module 阶段再评估 esbuild。

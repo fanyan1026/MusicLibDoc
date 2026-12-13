@@ -11,17 +11,17 @@ function bindSettingsEvents() {
     orgPreviewBody.addEventListener("click", (ev) => {
       const tagBtn = ev.target.closest("[data-orgtag]");
       if (tagBtn) {
-        openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
+        MLD.organize.openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
         return;
       }
       const albumTagBtn = ev.target.closest("[data-orgalbumtag]");
       if (albumTagBtn) {
-        openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
+        MLD.organize.openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
         return;
       }
       const albumBtn = ev.target.closest("[data-orgalbum]");
       if (albumBtn) {
-        organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
+        MLD.organize.organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
         return;
       }
       const btn = ev.target.closest("[data-orgsrc]");
@@ -36,7 +36,7 @@ function bindSettingsEvents() {
       }
       const overwrite = btn.getAttribute("data-orgov") === "1";
       if (overwrite && !window.confirm(tr("库里已有同名文件，入库会把它替换掉（旧文件删除，不能恢复）。确定覆盖？"))) return;
-      organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
+      MLD.organize.organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
     });
   }
   const btnAuditOpen = $("#btnAuditOpen");
@@ -44,11 +44,11 @@ function bindSettingsEvents() {
   const btnAutoRun = $("#btnAutoRun");
   if (btnAutoRun) btnAutoRun.addEventListener("click", triggerAutoScrape);
   const btnNotifyTestEmail = $("#btnNotifyTestEmail");
-  if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => testNotifyChannel("email"));
+  if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => MLD.settings.testNotifyChannel("email"));
   const btnNotifyTestWecom = $("#btnNotifyTestWecom");
-  if (btnNotifyTestWecom) btnNotifyTestWecom.addEventListener("click", () => testNotifyChannel("wecom"));
+  if (btnNotifyTestWecom) btnNotifyTestWecom.addEventListener("click", () => MLD.settings.testNotifyChannel("wecom"));
   const btnDirProbe = $("#btnDirProbeRefresh");
-  if (btnDirProbe) btnDirProbe.addEventListener("click", () => refreshDirProbe(btnDirProbe));
+  if (btnDirProbe) btnDirProbe.addEventListener("click", () => MLD.settings.refreshDirProbe(btnDirProbe));
   const btnPwd = $("#btnPwdSave");
   if (btnPwd) btnPwd.addEventListener("click", async () => {
     const username = $("#cfgUser").value.trim();
@@ -59,7 +59,7 @@ function bindSettingsEvents() {
     if (password && password.length < 8) return toast(tr("新密码至少 8 位"), "err");
     if (!password && !username) return toast(tr("没有要修改的内容"), "err");
     try {
-      const r = await api("/api/password", {
+      const r = await MLD.net.api("/api/password", {
         method: "POST", body: JSON.stringify({ username, password, current_password })
       });
       $("#cfgPwd").value = "";
@@ -70,7 +70,7 @@ function bindSettingsEvents() {
       } else {
         toast(tr("账号已更新：{name}", { name: r.username || username }), "ok");
       }
-      refreshData();
+      MLD.settings.refreshData();
     } catch (e) {
       toast(tr("保存失败：{error}", { error: e.message }), "err");
     }
@@ -79,7 +79,7 @@ function bindSettingsEvents() {
   if (btnLogout) btnLogout.addEventListener("click", async () => {
     btnLogout.disabled = true;
     try {
-      await api("/api/logout", { method: "POST", body: "{}" });
+      await MLD.net.api("/api/logout", { method: "POST", body: "{}" });
     } catch (e) {
       // 会话已失效也照样回登录页
     }
@@ -88,15 +88,15 @@ function bindSettingsEvents() {
   ["Netease", "Qq"].forEach(k => {
     const input = $("#cfgCookie" + k);
     if (input) {
-      input.addEventListener("input", () => invalidateCookieState(k));
+      input.addEventListener("input", () => MLD.services.invalidateCookieState(k));
       input.addEventListener("change", scheduleCookieCheck);
     }
   });
   [["Netease", "netease"], ["Qq", "qq"]].forEach(([k, p]) => {
     const btn = $("#ckClear" + k);
-    if (btn) btn.addEventListener("click", () => clearCookie(p, k, btn));
+    if (btn) btn.addEventListener("click", () => MLD.services.clearCookie(p, k, btn));
   });
-  $("#btnProbe").addEventListener("click", () => loadSourceHealth(true));
+  $("#btnProbe").addEventListener("click", () => MLD.services.loadSourceHealth(true));
   $("#btnNetprobe").addEventListener("click", runNetprobe);
   const btnCache = $("#btnCacheClear");
   if (btnCache) btnCache.addEventListener("click", clearPlayCache);

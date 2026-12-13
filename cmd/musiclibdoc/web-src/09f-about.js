@@ -5,7 +5,7 @@
 
 async function loadVersion() {
   try {
-    const r = await fetch(apiUrl("/api/health"), { cache: "no-store" });
+    const r = await fetch(MLD.net.apiUrl("/api/health"), { cache: "no-store" });
     const j = await r.json();
     if (j && j.version) {
       $("#verBadge").textContent = "v" + j.version + (j.platform === "go" ? " · Go" : "");
@@ -22,7 +22,7 @@ async function loadVersion() {
       const panel = document.querySelector('.drawer-panel[data-dpanel="about"]');
       if (!panel || !panel.offsetParent) return;
       try {
-        const r = await fetch(apiUrl("/api/health"), { cache: "no-store" });
+        const r = await fetch(MLD.net.apiUrl("/api/health"), { cache: "no-store" });
         const j = await r.json();
         if (j && typeof j.uptime === "number") {
           $("#aboutUptime").textContent = formatUptime(j.uptime);
@@ -32,7 +32,7 @@ async function loadVersion() {
   } catch (e) { /* 版本号取不到不影响使用 */ }
   // 更新提示：顶部 verBadge 旁胶囊 + 关于面板完整展示。
   try {
-    const r = await fetch(apiUrl("/api/update"), { method: "POST" });
+    const r = await fetch(MLD.net.apiUrl("/api/update"), { method: "POST" });
     const j = await r.json();
     if (j) updateAboutPanel(j);
   } catch (e) { /* GitHub 访问不到时静默，不打扰用户 */ }
@@ -122,7 +122,7 @@ async function checkUpdateNow() {
   if (btn) { btn.disabled = true; btn.textContent = tr("检查中…"); }
   if (status) { status.textContent = tr("正在从 GitHub 拉取…"); status.style.color = ""; status.classList.remove("muted"); }
   try {
-    const r = await fetch(apiUrl("/api/update?force=1"), { method: "POST" });
+    const r = await fetch(MLD.net.apiUrl("/api/update?force=1"), { method: "POST" });
     const j = await r.json();
     updateAboutPanel(j);
   } catch (e) {
