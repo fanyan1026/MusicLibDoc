@@ -21,7 +21,7 @@
  */
 import { $$, $ } from "./01-core.esm.js";
 import { API_BASE, closeNotice, toast } from "./01-core.esm.js";
-import { saveMode, restoreMode } from "./00-state2-schema.js";
+import { saveMode, restoreMode } from "./00-state2-schema.esm.js";
 import { tr } from "./00-i18n.js";
 
 const S = MLD.state;

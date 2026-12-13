@@ -99,6 +99,10 @@ MLD.init = MLD.init || {};
 Object.assign(MLD.init, { hooks, register, run });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+/*
+ * @sideeffect 只在 ?statecheck=1 时把自检登记成钩子，登记动作本身发生在加载期
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 状态字段登记、浏览模式快照与调试自检。状态对象在 00-state 里先建好。 */
 const S = MLD.state;
 
@@ -247,8 +251,9 @@ MLD.init.register(() => {
     if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
   } catch (e) { /* 非浏览器环境忽略 */ }
 });
-
-MLD.stateApi = { setState, dumpState, stateCheck, defaultsForMode, saveMode, restoreMode, STATE_SCHEMA, MODE_STATE_KEYS, MODE_SET_KEYS };
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.stateApi = MLD.stateApi || {};
+Object.assign(MLD.stateApi, { MODE_SET_KEYS, MODE_STATE_KEYS, STATE_SCHEMA, defaultsForMode, dumpState, restoreMode, saveMode, setState, stateCheck });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 /*

@@ -1,7 +1,7 @@
 {
   "_comment": "分段间依赖声明。由 python tools/check_segment_deps.py --write-manifest 生成；手工改动后需与代码一致，否则门禁报错。结构：使用方 -> 定义方 -> 成员。",
   "segments": {
-    "00-state2-schema.js": {
+    "00-state2-schema.esm.js": {
       "00-state.esm.js": [
         "init.register"
       ]
@@ -2351,7 +2351,7 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "00-state2-schema.js": [
+      "00-state2-schema.esm.js": [
         "stateApi.restoreMode",
         "stateApi.saveMode"
       ],

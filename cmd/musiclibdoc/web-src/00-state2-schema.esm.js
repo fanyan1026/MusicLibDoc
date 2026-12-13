@@ -1,8 +1,9 @@
 /*
  * @export stateApi: MODE_SET_KEYS, MODE_STATE_KEYS, STATE_SCHEMA, defaultsForMode, dumpState, restoreMode, saveMode, setState, stateCheck
  * @import init: register
+ * @sideeffect 只在 ?statecheck=1 时把自检登记成钩子，登记动作本身发生在加载期
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 /* 状态字段登记、浏览模式快照与调试自检。状态对象在 00-state 里先建好。 */
 const S = MLD.state;
 
@@ -11,7 +12,7 @@ const S = MLD.state;
 //        mode 每模式一份（参与快照） / internal 内部字段
 // def 一律写成工厂函数：对象与 Set 必须每次新建，共享引用会导致两个模式互相污染。
 // set: true 表示该字段是 Set 类型，快照时需要拷贝一份。
-const STATE_SCHEMA = {
+export const STATE_SCHEMA = {
   // server
   config:          { scope: "server", def: () => ({ music_dirs: [], providers: {}, min_match_score: 65 }) },
   lib:             { scope: "server", def: () => ({ artists: [], albums: [], orphan_count: 0 }) },
@@ -72,23 +73,23 @@ const STATE_SCHEMA = {
  * 这样在目录模式选了目录/勾了歌，切到专辑模式做别的事，再切回来原样恢复。
  */
 const MODE_ALL_KEYS = Object.keys(STATE_SCHEMA).filter(k => STATE_SCHEMA[k].scope === "mode");
-const MODE_STATE_KEYS = MODE_ALL_KEYS.filter(k => !STATE_SCHEMA[k].set);
-const MODE_SET_KEYS = MODE_ALL_KEYS.filter(k => STATE_SCHEMA[k].set);
+export const MODE_STATE_KEYS = MODE_ALL_KEYS.filter(k => !STATE_SCHEMA[k].set);
+export const MODE_SET_KEYS = MODE_ALL_KEYS.filter(k => STATE_SCHEMA[k].set);
 
-function defaultsForMode(tab) {
+export function defaultsForMode(tab) {
   const out = {};
   MODE_ALL_KEYS.forEach(k => { out[k] = STATE_SCHEMA[k].def(tab); });
   return out;
 }
 
-function saveMode(tab) {
+export function saveMode(tab) {
   const snap = {};
   MODE_STATE_KEYS.forEach(k => { snap[k] = S[k]; });
   MODE_SET_KEYS.forEach(k => { snap[k] = new Set(S[k]); });
   S.modes[tab] = snap;
 }
 
-function restoreMode(tab) {
+export function restoreMode(tab) {
   const snap = S.modes[tab] || defaultsForMode(tab);
   MODE_STATE_KEYS.forEach(k => { S[k] = snap[k]; });
   MODE_SET_KEYS.forEach(k => { S[k] = new Set(snap[k]); });
@@ -103,7 +104,7 @@ function restoreMode(tab) {
 // Set 字段直接传新 Set（例如 { selAlbums: new Set() }），这里不再克隆 ——
 // 保留「拿到 S.selAlbums 后原地 add()」的既有写法，不制造两套语义。
 // 返回是否真的发生了值变化（引用比较），调用方据此决定要不要重绘。
-function setState(patch) {
+export function setState(patch) {
   let changed = false;
   for (const k in patch) {
     if (!Object.prototype.hasOwnProperty.call(patch, k)) continue;
@@ -116,7 +117,7 @@ function setState(patch) {
 
 /* ---------------- 调试与自检 ---------------- */
 // 控制台里 MLD.stateApi.dumpState() 看可读快照（Set 展开为数组），排查串台用。
-function dumpState() {
+export function dumpState() {
   const replacer = (k, v) => (v instanceof Set ? Array.from(v) : v);
   try { console.log(JSON.stringify(S, replacer, 2)); } catch (e) { console.log(S); }
   return S;
@@ -124,7 +125,7 @@ function dumpState() {
 
 // ?statecheck=1 打开：核对 S 上的字段与登记表是否一致。
 // 只做检查，不改变任何运行时行为。
-function stateCheck() {
+export function stateCheck() {
   const registered = Object.keys(STATE_SCHEMA);
   const actual = Object.keys(S);
   const missing = registered.filter(k => !(k in S));
@@ -151,6 +152,3 @@ MLD.init.register(() => {
     if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
   } catch (e) { /* 非浏览器环境忽略 */ }
 });
-
-MLD.stateApi = { setState, dumpState, stateCheck, defaultsForMode, saveMode, restoreMode, STATE_SCHEMA, MODE_STATE_KEYS, MODE_SET_KEYS };
-})(window.MLD = window.MLD || {});

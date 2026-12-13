@@ -259,6 +259,9 @@ def convert(name: str, src: Path = SRC, check: bool = False) -> int:
             body = "\n".join(imports_out) + "\n\n" + body
 
     body = body.replace(" */\n", " * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。\n */\n", 1)
+    if side_effect_declared(text, name) and "@sideeffect" not in body:
+        # 侧效段允许加载期执行，门禁要靠这行标记放行；漏了会在 check_web_globals 里报错。
+        body = body.replace(" * 本段源码是 ES module", " * @sideeffect 加载期执行（已进 SIDE_EFFECT_SEGMENTS 名单）\n * 本段源码是 ES module", 1)
     body = re.sub(r"\n{3,}", "\n\n", body).rstrip() + "\n"
 
     if problems:
