@@ -1,7 +1,7 @@
 (function (MLD) {
 const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr, trApiItem, trServer } = MLD.i18n;
+const { esc, api } = MLD.core;
+const { tr } = MLD.i18n;
 // fmtBytes 由 09h 定义、加载晚于本段：运行时取。
 const fmtBytes = (n) => MLD.settings.fmtBytes(n);
 
@@ -77,51 +77,8 @@ async function pollCoverBusy() {
   if (MLD.shared.drawerOpen && cacheSectionVisible()) MLD.shared.cacheBusyTimer = setTimeout(pollCoverBusy, 500);
 }
 
-function clearCoverCache() {
-  MLD.ui.confirmDo(tr("清理封面缓存"),
-    tr("清理 <code>data/covers</code> 下所有「曲库无引用」的封面：包括内容寻址缓存（<code>obj/</code>）、旧版 <code>embedded-*.jpg</code> 和专辑目录缩略图（32/64 位十六进制命名，删除后按需重建）。<br>刚写入 2 分钟内的文件会保留（防止误删正在落盘的新封面），正在扫描时会被拒绝；专辑目录里的 <code>cover.jpg</code> 和音乐文件不会被删除。"),
-    tr("确认清理"), async () => {
-      const btn = $("#btnCoverGc");
-      if (btn) { btn.disabled = true; btn.textContent = tr("清理中…"); }
-      try {
-        const d = await api("/api/cover/gc", { method: "POST" });
-        // 删除失败或文件无法检查（权限/IO）时都用警告色，别让用户以为全部成功。
-        const trouble = Number(d.failed || 0) + Number(d.stat_failed || 0);
-        const msg = d.message_code
-          ? trApiItem({ error_code: d.message_code, error_params: d.message_params, error: d.message })
-          : (trServer(d.message) || tr("封面缓存已清理"));
-        toast(msg, trouble > 0 ? "warn" : "ok");
-      } catch (e) {
-        toast(tr("清理失败：{error}", { error: e.message }), "err");
-      } finally {
-        if (btn) btn.textContent = tr("清理封面缓存");
-        await loadCacheInfo();
-      }
-    });
-}
-
-function clearPlayCache() {
-  MLD.ui.confirmDo(tr("清理试听缓存"),
-    tr("只会删除 <code>data/playcache</code> 里的试听副本，不会碰音乐库和歌词。<br>删除后下次试听会按需重新生成。"),
-    tr("确认清理"), async () => {
-      const btn = $("#btnCacheClear");
-      if (btn) { btn.disabled = true; btn.textContent = tr("清理中…"); }
-      try {
-        const d = await api("/api/cache/clear", { method: "POST" });
-        toast(d.message_code
-          ? trApiItem({ error_code: d.message_code, error_params: d.message_params, error: d.message })
-          : (trServer(d.message) || tr("试听缓存已清理")), "ok");
-      } catch (e) {
-        toast(tr("清理失败：{error}", { error: e.message }), "err");
-      } finally {
-        if (btn) btn.textContent = tr("清理试听缓存");
-        await loadCacheInfo();
-      }
-    });
-}
-
-/* 缓存面板：试听/封面统计、任务占用轮询、清理入口。 */
+/* 缓存面板：试听/封面统计与任务占用轮询；清理入口见 09g4。 */
 Object.assign(MLD.settings, {
-  cacheSectionVisible, loadCacheInfo, pollCoverBusy, clearCoverCache, clearPlayCache,
+  cacheSectionVisible, loadCacheInfo, pollCoverBusy,
 });
 })(window.MLD = window.MLD || {});

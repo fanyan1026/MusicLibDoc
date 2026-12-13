@@ -125,6 +125,7 @@ CUTS = [
     ("09g1-settings-autoscrape.js", "loadAutoScrapeState"),
     ("09g2-settings-notify.js", "notifyFormBody"),
     ("09g3-settings-dirprobe.js", "scheduleDirProbe"),
+    ("09g4-settings-cache-clear.js", ""),
     ("09h-settings-drawer.js", "fmtBytes"),
     ("09h1-settings-open.js", "openDrawer"),
     ("10a-bind-menu.js", "bindMenuActions"),
