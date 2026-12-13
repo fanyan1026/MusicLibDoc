@@ -59,6 +59,7 @@ CUTS = [
     ("07a-candidates.js", "candidateSearchBar"),
     ("07b-meta-editor.js", "previewTrack"),
     ("07b1-lyric-editor.js", "openEditor"),
+    ("07b2-cover-picker.js", ""),
     ("07c-playback.js", "lyricHtml"),
     ("08-jobs.js", "fmtTimeCS"),
     ("08a-job-detail.js", "renderJob"),

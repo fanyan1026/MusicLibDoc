@@ -184,7 +184,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.ui?.openMetaEditor === "function"
       && typeof window.MLD?.ui?.openEditor === "function",
     metaEditor: typeof window.MLD?.ui?.openAlbumTagPreview === "function"
-      && typeof window.MLD?.ui?.pickImageAsJPEG === "function",
+      && typeof window.MLD?.ui?.pickImageAsJPEG === "function"
+      && typeof window.MLD?.ui?.cssAttr === "function",
     lyricEditor: typeof window.MLD?.ui?.saveEditor === "function",
     playback: typeof window.MLD?.ui?.playTrack === "function",
     library: typeof window.MLD?.library?.loadLibrary === "function",
