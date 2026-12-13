@@ -141,9 +141,12 @@ function stateCheck() {
   return { missing, unregistered, byScope };
 }
 
-try {
-  if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
-} catch (e) { /* 非浏览器环境忽略 */ }
+// 诊断只在 ?statecheck=1 时跑，登记成初始化钩子，避免段加载时就去读 document/location。
+MLD.init.register(() => {
+  try {
+    if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
+  } catch (e) { /* 非浏览器环境忽略 */ }
+});
 
 MLD.stateApi = { setState, dumpState, stateCheck, defaultsForMode, saveMode, restoreMode, STATE_SCHEMA, MODE_STATE_KEYS, MODE_SET_KEYS };
 })(window.MLD = window.MLD || {});

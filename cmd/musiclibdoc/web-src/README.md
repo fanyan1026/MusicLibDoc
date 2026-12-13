@@ -159,8 +159,11 @@
    或段首 `const { a } = MLD.x;` 解构到加载更晚的段，都会直接失败（这是拆段最常见的坑）；
    跨段依赖还必须写进 `web-src/deps.json`——新增依赖改了代码但没声明会失败，
    确认后跑 `python tools/check_segment_deps.py --write-manifest` 重新生成并提交；
-6. `npm run lint` 检查源码与产物，未使用的局部变量会直接报错；
-7. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
+6. `python tools/check_segment_sideeffects.py` 检查启动顺序：分段加载时只允许定义函数/常量、
+   挂命名空间、`MLD.init.register(fn)` 三件事；除 `99-boot.js` 外任何加载期执行都会失败
+   （白名单在 `tools/boot_sideeffects_allow.txt`，只减不加）；
+7. `npm run lint` 检查源码与产物，未使用的局部变量会直接报错；
+8. `tools/build_fpk.py --build` 打包前会自动 `--check`，不一致直接报错，不会打出旧前端。
 
 ## 切点规则
 
@@ -176,15 +179,16 @@
 
 ## 什么时候切 ES module
 
-现在 114 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，且第 1 条前提已由
-`tools/check_segment_deps.py` 变成可检查的机械规则（未知引用与晚加载解构都会被拦下）。
-但还不适合直接全量切，满足下面四条再开始：
+现在 115 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，第 1、2 条前提都已变成
+可检查的机械规则（`check_segment_deps.py` 管依赖，`check_segment_sideeffects.py` 管启动顺序）。
+剩下两条满足后就可以开始切：
 
 1. **每个分段能列出明确依赖**：跨段依赖已落成 `web-src/deps.json`（使用方 -> 定义方 -> 成员，
-   当前 637 条，门禁强制“用了必须声明、声明必须用”）；切模块时把每条改写成
+   当前 646 条，门禁强制“用了必须声明、声明必须用”）；切模块时把每条改写成
    `import { loadLibrary } from "./02-library.js"` 并人工确认环路即可。
-2. **`99-boot.js` 是唯一启动入口**：初始化顺序要从 `CUTS` 的隐式拼接顺序改成显式 `init()` 调用，
-   保证导入顺序变化不影响行为。
+2. **`99-boot.js` 是唯一启动入口**：已由 `check_segment_sideeffects.py` 锁住——除 `99-boot.js`
+   的 `boot()` 外，任何分段在加载时只能定义、挂命名空间或 `MLD.init.register(fn)`，
+   业务初始化（含事件绑定、`?statecheck=1` 诊断）全部走钩子，与拼接顺序无关。
 3. **构建与部署能直接服务多文件**：当前 `build_web.py` 拼成单个 `app.js`；切模块后要么用浏览器原生
    `type="module"` 直接加载多文件，要么引入 esbuild 打包，FPK 打包流程也要同步。
 4. **测试覆盖模块边界**：保留现有 E2E，再补一层模块级 smoke 和循环依赖检查，不能只靠人眼回归。
