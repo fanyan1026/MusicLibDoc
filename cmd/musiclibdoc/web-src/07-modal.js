@@ -662,3 +662,7 @@ MLD.ui = MLD.ui || {};
 MLD.ui.showModal = showModal;
 MLD.ui.hideModal = hideModal;
 MLD.ui.isCurrentModalRequest = isCurrentModalRequest;
+Object.assign(MLD.ui, {
+  openCandidates, previewTrack, openTrackMetaEditor, openAlbumTagPreview,
+  openMetaEditor, openEditor, playTrack,
+});

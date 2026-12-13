@@ -237,3 +237,11 @@ async function runRegionCheck() {
     if (btn) { btn.disabled = false; btn.textContent = tr("识别歌手地区"); }
   }
 }
+
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.regions。 */
+MLD.regions = MLD.regions || {};
+Object.assign(MLD.regions, {
+  loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
+  loadRegions, renderRegions, setRegionCategory, forgetRegion,
+  runRegionCheck,
+});

@@ -484,3 +484,11 @@ async function revertIntakeAlbum(it) {
   loadIntakeQueue();
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.intake。 */
+MLD.intake = MLD.intake || {};
+Object.assign(MLD.intake, {
+  ignoreIntake, revertIntake, loadIntakeQueue, intakeDraftDirty,
+  renderIntakeList, renderIntakeDetail, initIntakeTool, setIntakeScope,
+  saveIntakePath, triggerIntakeScan, openIntakeTagEditor, markIntake,
+  intakeAlbumAll, markIntakeAlbum, revertIntakeAlbum,
+});

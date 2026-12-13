@@ -866,6 +866,15 @@ function renderDirTracks() {
   };
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.library。 */
+MLD.library = MLD.library || {};
+Object.assign(MLD.library, {
+  loadConfig, loadStatus, loadLibrary, ensureAlbumTracks,
+  onTracksReady, notifyTracksReady, ensureTracks, loadTracks,
+  renderStats, openStatTracks, renderTrackResults, renderDirTracks,
+  handleTrackTool,
+});
+
 function albumOfTrack(t) {
   if (!t) return null;
   return (S.lib.albums || []).find(a => a.id === t.album_id) || null;
@@ -1354,6 +1363,13 @@ function bindTree() {
     });
   });
 }
+
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.tree。 */
+MLD.tree = MLD.tree || {};
+Object.assign(MLD.tree, {
+  albumOfTrack, selectedTracksInDir, openDirTagsEditor, renderTree,
+  renderAlbumTree, renderDirTree, bindTree, bindDirTree,
+});
 /* 选中状态与批量标记：选择信息、局部回写、批量标记、专辑标记 */
 function updateSelInfo() {
   const n = S.selAlbums.size, m = S.selTracks.size;
@@ -2060,7 +2076,7 @@ function renderGrid() {
   $$("#mainView .card-check").forEach(cb => cb.addEventListener("change", () => {
     const id = cb.getAttribute("data-album");
     if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-    renderTree(); MLD.main.updateSelInfo(); MLD.main.renderToolActions();
+    MLD.tree.renderTree(); MLD.main.updateSelInfo(); MLD.main.renderToolActions();
   }));
   $$("#mainView [data-act]").forEach(btn => btn.addEventListener("click", async () => {
     const act = btn.getAttribute("data-act");
@@ -2071,7 +2087,7 @@ function renderGrid() {
       S.selAlbums.clear();
       MLD.main.renderMenu();
       MLD.main.renderMain();
-      renderTree();
+      MLD.tree.renderTree();
       return;
     }
     if (act === "view") return openAlbum(id);
@@ -2361,14 +2377,14 @@ function renderDetail() {
       // 整张改标签：把这张专辑的曲目直接交给批量编辑器，不改用户当前的勾选。
       const dir = al.dir || al.path || "";
       if (!dir) toast(tr("这张专辑没有目录路径，无法整张改标签"), "err");
-      else openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
+      else MLD.tree.openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
     }
     else if (act === "verifyalbum") MLD.actions.verifyContent([al.id]);
-    else if (act === "cand") openCandidates(b.getAttribute("data-track"));
-    else if (act === "preview") previewTrack(b.getAttribute("data-track"));
-    else if (act === "edit") openEditor(b.getAttribute("data-track"));
-    else if (act === "play") playTrack(b.getAttribute("data-track"));
-    else if (act === "fix") fixTrackCode(b.getAttribute("data-track"), b.getAttribute("data-code"));
+    else if (act === "cand") MLD.ui.openCandidates(b.getAttribute("data-track"));
+    else if (act === "preview") MLD.ui.previewTrack(b.getAttribute("data-track"));
+    else if (act === "edit") MLD.ui.openEditor(b.getAttribute("data-track"));
+    else if (act === "play") MLD.ui.playTrack(b.getAttribute("data-track"));
+    else if (act === "fix") MLD.actions.fixTrackCode(b.getAttribute("data-track"), b.getAttribute("data-code"));
     else if (act === "inwrite") MLD.actions.inlineWrite(b.getAttribute("data-track"));
     else if (act === "inexport") MLD.actions.inlineExport(b.getAttribute("data-track"));
     else if (act === "inst" || act === "uninst") {
@@ -2382,7 +2398,7 @@ function renderDetail() {
     else if (act === "unnb") MLD.actions.flagTrack(b.getAttribute("data-track"), "notbilingual", false);
     else if (act === "tag") MLD.actions.scrapeTrackTags(b.getAttribute("data-track"));
     else if (act === "renaudio") MLD.actions.renameAudioTrack(b.getAttribute("data-track"));
-    else if (act === "meta") openTrackMetaEditor(MLD.actions.trackById(b.getAttribute("data-track")), null);
+    else if (act === "meta") MLD.ui.openTrackMetaEditor(MLD.actions.trackById(b.getAttribute("data-track")), null);
   }));
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
@@ -4080,6 +4096,10 @@ MLD.ui = MLD.ui || {};
 MLD.ui.showModal = showModal;
 MLD.ui.hideModal = hideModal;
 MLD.ui.isCurrentModalRequest = isCurrentModalRequest;
+Object.assign(MLD.ui, {
+  openCandidates, previewTrack, openTrackMetaEditor, openAlbumTagPreview,
+  openMetaEditor, openEditor, playTrack,
+});
 
 function fmtTimeCS(sec) {
   const cs = Math.max(0, Math.round((Number(sec) || 0) * 100));
@@ -4654,6 +4674,14 @@ function closeJobDetail() {
 let _refreshPromise = null;
 // 曲库内容签名：任意一次成功刷新后同步，供自动刷新判断后端是否真的变了。
 let _libStatsSig = null;
+
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.jobs。 */
+MLD.jobs = MLD.jobs || {};
+Object.assign(MLD.jobs, {
+  renderJobList, pollJobs, setScanBusy, syncScanBusy,
+  watchJob, cancelJob, renderJob, renderJobDetail,
+  openJobDetail, closeJobDetail,
+});
 function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步
   if (_refreshPromise) return _refreshPromise;
@@ -4664,7 +4692,7 @@ function refreshData() {
       if (S.view === "detail") MLD.detail.renderDetail();
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。
-      if (typeof loadIntakeQueue === "function" && !intakeDraftDirty()) loadIntakeQueue();
+      if (typeof MLD.intake?.loadIntakeQueue === "function" && !MLD.intake.intakeDraftDirty()) MLD.intake.loadIntakeQueue();
     })
     .finally(() => { _refreshPromise = null; });
   return _refreshPromise;
@@ -4685,7 +4713,7 @@ async function checkLibraryAutoRefresh() {
     if ((d.running || []).some(j => ["scan", "auto", "watchscan", "resolve"].includes(j.kind))) return;
     // 曲库统计变了，说明后台扫描/自动入库搬过文件：待整理预览可能已经和磁盘
     // 不一致。先标过期，用户下次进入时重算；不要直接覆盖用户正在改的路径。
-    orgMarkPreviewStale();
+    MLD.organize.orgMarkPreviewStale();
     await refreshData();
     toast(tr("曲库已更新，列表已自动刷新"), "ok");
   } catch (_) { /* 轮询失败静默，下一轮重试 */ }
@@ -4868,7 +4896,7 @@ function setDrawerTab(name) {
   if (name === "library") {
     loadCacheInfo();
     if (drawerOpen) loadDirProbe();
-    if (typeof loadOrgStyle === "function") loadOrgStyle();
+    if (typeof MLD.regions?.loadOrgStyle === "function") MLD.regions.loadOrgStyle();
   } else {
     stopDirProbeTimer();
     if (cacheBusyTimer) { clearTimeout(cacheBusyTimer); cacheBusyTimer = null; }
@@ -5131,9 +5159,9 @@ async function openDrawer(tab) {
   $("#cfgExclude").value = (c.exclude_dirs || []).join(",");
   $("#cfgArtistAliases").value = (c.artist_aliases || []).join("\n");
   $("#cfgArtistSeed").checked = c.artist_alias_seed !== false;
-  fillOrgForm(c);
+  MLD.tools.fillOrgForm(c);
   // 打开设置时顺手拉一次地区缓存，别让面板一直空着。
-  loadRegions(false);
+  MLD.regions.loadRegions(false);
   const p = c.providers || {};
   $("#cfgLrclib").checked = !!p.lrclib;
   $("#cfgNetease").checked = !!p.netease;
@@ -5143,9 +5171,9 @@ async function openDrawer(tab) {
   // 避免用户看到空框误以为「保存了又没了」。
   const cn = $("#cfgCookieNetease"), cq = $("#cfgCookieQq");
   cn.value = ""; cq.value = "";
-  renderCookieSaved();
-  invalidateCookieState("Netease");
-  invalidateCookieState("Qq");
+  MLD.services.renderCookieSaved();
+  MLD.services.invalidateCookieState("Netease");
+  MLD.services.invalidateCookieState("Qq");
   $("#cfgProxy").value = (c.net || {}).proxy || "";
   $("#cfgIpv4").checked = (c.net || {}).prefer_ipv4 !== false;
   $("#cfgTrustedProxies").value = (c.trusted_proxies || []).join("\n");
@@ -5186,8 +5214,8 @@ async function openDrawer(tab) {
   $("#cfgPwdCur").value = "";
   $("#cfgListenPort").value = c.listen_port || 8899;
   setDrawerTab(tab || "library");
-  setDrawerOpen(true);
-  loadSourceHealth(false);
+  MLD.tools.setDrawerOpen(true);
+  MLD.services.loadSourceHealth(false);
   loadAutoScrapeState();
 }
 
@@ -5621,6 +5649,12 @@ function closeDrawer() {
   setDrawerOpen(false);
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.tools。 */
+MLD.tools = MLD.tools || {};
+Object.assign(MLD.tools, {
+  fillOrgForm, openToolPage, closeToolPage, initOrganizeTool,
+  initCueTool, renderToolFolders, setDrawerOpen, closeDrawer,
+});
 /* 接口状态 / 体检 */
 const SRC_STATE = {
   ok: { text: tr("正常"), cls: "ok" },
@@ -6010,6 +6044,14 @@ async function splitCue(btn, resume) {
   }
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.services。 */
+MLD.services = MLD.services || {};
+Object.assign(MLD.services, {
+  renderSourceHealth, loadSourceHealth, renderCookieSaved, clearCookie,
+  renderCookieState, invalidateCookieState, scheduleCookieCheck, checkCookies,
+  renderNet, runNetprobe, lookupArtistAliases, scanCue,
+  renderCueList, tagCue, splitCue,
+});
 /* ---------------- 自动整理：只读预览 ----------------
  * 这一步只把「待整理」目录里的文件算成目标路径，不落任何改动。
  * 结果直接铺在设置抽屉里，不弹窗——需要逐行核对规则时，表格比弹窗好用。
@@ -6592,6 +6634,13 @@ function orgRunSummary(j) {
   })}</div>`;
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.organize。 */
+MLD.organize = MLD.organize || {};
+Object.assign(MLD.organize, {
+  orgMarkPreviewStale, orgClearPreviewStale, previewOrganize, renderOrganizePreview,
+  openOrgTagEditor, openOrgAlbumTagEditor, organizeOne, organizeAlbum,
+  runOrganize, orgRunSummary,
+});
 /* ---------------- 最近入库 ---------------- */
 async function ignoreIntake(id) {
   if (!window.confirm(tr("把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。"))) return;
@@ -7078,6 +7127,14 @@ async function revertIntakeAlbum(it) {
   loadIntakeQueue();
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.intake。 */
+MLD.intake = MLD.intake || {};
+Object.assign(MLD.intake, {
+  ignoreIntake, revertIntake, loadIntakeQueue, intakeDraftDirty,
+  renderIntakeList, renderIntakeDetail, initIntakeTool, setIntakeScope,
+  saveIntakePath, triggerIntakeScan, openIntakeTagEditor, markIntake,
+  intakeAlbumAll, markIntakeAlbum, revertIntakeAlbum,
+});
 /* ---------------- 命名风格：预设 + 反推 ---------------- */
 
 let orgStyleCache = null;
@@ -7317,6 +7374,14 @@ async function runRegionCheck() {
     if (btn) { btn.disabled = false; btn.textContent = tr("识别歌手地区"); }
   }
 }
+
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.regions。 */
+MLD.regions = MLD.regions || {};
+Object.assign(MLD.regions, {
+  loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
+  loadRegions, renderRegions, setRegionCategory, forgetRegion,
+  runRegionCheck,
+});
 /* 设置保存与全自动整理弹窗：从 10-init.js 拆出的第一个页面模块。
  * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。 */
 (function (MLD) {

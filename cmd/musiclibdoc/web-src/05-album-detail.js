@@ -113,7 +113,7 @@ function renderGrid() {
   $$("#mainView .card-check").forEach(cb => cb.addEventListener("change", () => {
     const id = cb.getAttribute("data-album");
     if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-    renderTree(); MLD.main.updateSelInfo(); MLD.main.renderToolActions();
+    MLD.tree.renderTree(); MLD.main.updateSelInfo(); MLD.main.renderToolActions();
   }));
   $$("#mainView [data-act]").forEach(btn => btn.addEventListener("click", async () => {
     const act = btn.getAttribute("data-act");
@@ -124,7 +124,7 @@ function renderGrid() {
       S.selAlbums.clear();
       MLD.main.renderMenu();
       MLD.main.renderMain();
-      renderTree();
+      MLD.tree.renderTree();
       return;
     }
     if (act === "view") return openAlbum(id);
@@ -414,14 +414,14 @@ function renderDetail() {
       // 整张改标签：把这张专辑的曲目直接交给批量编辑器，不改用户当前的勾选。
       const dir = al.dir || al.path || "";
       if (!dir) toast(tr("这张专辑没有目录路径，无法整张改标签"), "err");
-      else openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
+      else MLD.tree.openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
     }
     else if (act === "verifyalbum") MLD.actions.verifyContent([al.id]);
-    else if (act === "cand") openCandidates(b.getAttribute("data-track"));
-    else if (act === "preview") previewTrack(b.getAttribute("data-track"));
-    else if (act === "edit") openEditor(b.getAttribute("data-track"));
-    else if (act === "play") playTrack(b.getAttribute("data-track"));
-    else if (act === "fix") fixTrackCode(b.getAttribute("data-track"), b.getAttribute("data-code"));
+    else if (act === "cand") MLD.ui.openCandidates(b.getAttribute("data-track"));
+    else if (act === "preview") MLD.ui.previewTrack(b.getAttribute("data-track"));
+    else if (act === "edit") MLD.ui.openEditor(b.getAttribute("data-track"));
+    else if (act === "play") MLD.ui.playTrack(b.getAttribute("data-track"));
+    else if (act === "fix") MLD.actions.fixTrackCode(b.getAttribute("data-track"), b.getAttribute("data-code"));
     else if (act === "inwrite") MLD.actions.inlineWrite(b.getAttribute("data-track"));
     else if (act === "inexport") MLD.actions.inlineExport(b.getAttribute("data-track"));
     else if (act === "inst" || act === "uninst") {
@@ -435,7 +435,7 @@ function renderDetail() {
     else if (act === "unnb") MLD.actions.flagTrack(b.getAttribute("data-track"), "notbilingual", false);
     else if (act === "tag") MLD.actions.scrapeTrackTags(b.getAttribute("data-track"));
     else if (act === "renaudio") MLD.actions.renameAudioTrack(b.getAttribute("data-track"));
-    else if (act === "meta") openTrackMetaEditor(MLD.actions.trackById(b.getAttribute("data-track")), null);
+    else if (act === "meta") MLD.ui.openTrackMetaEditor(MLD.actions.trackById(b.getAttribute("data-track")), null);
   }));
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");

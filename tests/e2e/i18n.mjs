@@ -167,6 +167,15 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     detail: typeof window.MLD?.detail?.renderDetail === "function",
     settings: typeof window.MLD?.settings?.openDrawer === "function",
     confirm: typeof window.MLD?.ui?.confirmDo === "function",
+    candidates: typeof window.MLD?.ui?.openCandidates === "function",
+    library: typeof window.MLD?.library?.loadLibrary === "function",
+    tree: typeof window.MLD?.tree?.renderTree === "function",
+    jobs: typeof window.MLD?.jobs?.openJobDetail === "function",
+    tools: typeof window.MLD?.tools?.setDrawerOpen === "function",
+    services: typeof window.MLD?.services?.checkCookies === "function",
+    organize: typeof window.MLD?.organize?.runOrganize === "function",
+    intake: typeof window.MLD?.intake?.loadIntakeQueue === "function",
+    regions: typeof window.MLD?.regions?.loadRegions === "function",
     settingsPage: typeof window.MLD?.pages?.settings?.saveConfig === "function",
     about: typeof window.MLD?.about?.checkUpdateNow === "function",
     nav: typeof window.MLD?.nav?.bindMenuActions === "function",
@@ -191,6 +200,15 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.detail).toBe(true);
   expect(loaded.settings).toBe(true);
   expect(loaded.confirm).toBe(true);
+  expect(loaded.candidates).toBe(true);
+  expect(loaded.library).toBe(true);
+  expect(loaded.tree).toBe(true);
+  expect(loaded.jobs).toBe(true);
+  expect(loaded.tools).toBe(true);
+  expect(loaded.services).toBe(true);
+  expect(loaded.organize).toBe(true);
+  expect(loaded.intake).toBe(true);
+  expect(loaded.regions).toBe(true);
   expect(loaded.settingsPage).toBe(true);
   expect(loaded.about).toBe(true);
   expect(loaded.nav).toBe(true);

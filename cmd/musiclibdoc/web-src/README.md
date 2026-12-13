@@ -7,8 +7,8 @@
 | `00-i18n.js` | 文案字典（单独产出 `web/i18n.js`，不拼进 `app.js`） |
 | `00-state.js` | 全局状态 `S`、字段清单 `STATE_SCHEMA`、模式快照/还原、`setState`、调试自检、`MLD` 命名空间与初始化注册表 |
 | `01-core.js` | `$`/`$$`、主题、`esc`、`api()`、`mediaUrl`、notice、toast；暴露 `MLD.dom` / `MLD.net` / `MLD.ui` |
-| `02-library.js` | 配置/状态/曲库加载、统计面板、曲目结果列表 |
-| `03-dir-tree.js` | 目录视图：目录树、折叠、目录内曲目、目录标签编辑 |
+| `02-library.js` | 配置/状态/曲库加载、统计面板、曲目结果列表；暴露 `MLD.library` |
+| `03-dir-tree.js` | 目录视图：目录树、折叠、目录内曲目、目录标签编辑；暴露 `MLD.tree` |
 | `04a-selection.js` | 选中状态、局部回写、批量标记、专辑标记 |
 | `04b-main-render.js` | `renderMain`、类目统计、类目菜单、菜单按钮 |
 | `04c-album-actions.js` | 专辑状态/卡片动作、问题码选择、打开处理计划 |
@@ -23,14 +23,14 @@
 | `06e2-unmatch.js` | 取消专辑平台匹配：确认、提交与局部刷新 |
 | `06e3-version-picker.js` | 版本候选查询、列表渲染与按钮绑定 |
 | `06e4-version-pick.js` | 选版提交：禁用按钮、记录映射、刷新与下载预览衔接 |
-| `07-modal.js` | 弹窗、候选对比、元数据编辑器、试听；暴露 `MLD.ui.showModal` / `hideModal` |
-| `08-jobs.js` | 任务列表、轮询、任务详情 |
+| `07-modal.js` | 弹窗、候选对比、元数据编辑器、试听；暴露 `MLD.ui` 的弹窗与候选/编辑/试听入口 |
+| `08-jobs.js` | 任务列表、轮询、任务详情；暴露 `MLD.jobs` |
 | `09-settings.js` | 刷新与自动刷新、操作记录、试听/封面缓存、通知预校验、目录访问体检、`openDrawer` 总装；暴露 `MLD.settings` |
-| `09a-tools.js` | 地区类别表与整理分类层、待整理工作台外壳、抽屉开关 |
-| `09a2-services.js` | 接口状态与体检、Cookie 状态、网络诊断、歌手别名、CUE 扫描/补标签/分割 |
-| `09b-organize.js` | 自动整理：只读预览、判定徽标、单首/整张标签编辑、执行与结果统计 |
-| `09c-intake.js` | 最近入库工作台：待确认/已确认、改路径、标记、整张操作、撤销 |
-| `09d-regions.js` | 命名风格预设与反推、地区识别结果、自动判定/归类/忘记 |
+| `09a-tools.js` | 地区类别表与整理分类层、待整理工作台外壳、抽屉开关；暴露 `MLD.tools` |
+| `09a2-services.js` | 接口状态与体检、Cookie 状态、网络诊断、歌手别名、CUE 扫描/补标签/分割；暴露 `MLD.services` |
+| `09b-organize.js` | 自动整理：只读预览、判定徽标、单首/整张标签编辑、执行与结果统计；暴露 `MLD.organize` |
+| `09c-intake.js` | 最近入库工作台：待确认/已确认、改路径、标记、整张操作、撤销；暴露 `MLD.intake` |
+| `09d-regions.js` | 命名风格预设与反推、地区识别结果、自动判定/归类/忘记；暴露 `MLD.regions` |
 | `09e-settings-save.js` | 设置保存与回读提示、全自动整理弹窗；暴露 `MLD.pages.settings` |
 | `09f-about.js` | 版本检查、关于面板、运行时长；暴露 `MLD.about` |
 | `10a-bind-menu.js` | 顶部“更多工具”菜单动作；暴露 `MLD.nav.bindMenuActions` |
@@ -48,7 +48,9 @@
 - **04/06 先做物理切分 + 命名空间挂载**：函数仍保留顶层声明，旧调用点无需改动；
   04/06 内部高频跨文件调用已切到 `MLD.main` / `MLD.actions`，其余旧调用点继续渐进迁移。
 - **05/09 也已挂命名空间**：`05` 暴露 `MLD.detail` 与 `MLD.ui.confirmDo`，`09` 暴露
-  `MLD.settings`；跨模块调用优先走命名空间，旧全局入口继续保留。
+  `MLD.settings`；`02/03/07/08/09a/09a2/09b/09c/09d` 分别暴露 `MLD.library` / `MLD.tree` /
+  `MLD.ui` / `MLD.jobs` / `MLD.tools` / `MLD.services` / `MLD.organize` / `MLD.intake` /
+  `MLD.regions`。跨模块调用优先走命名空间，旧全局入口继续保留。
 - **渐进迁移**：旧调用点仍可使用全局 `S` / `$` / `api`，新模块只依赖 `MLD`；
   等旧调用点清零后再考虑 ES module + bundler。
 - **不引入构建依赖**：当前仍只用仓库已有的 python3；ES module 阶段再评估 esbuild。

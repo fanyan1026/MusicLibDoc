@@ -8,7 +8,7 @@ function refreshData() {
       if (S.view === "detail") MLD.detail.renderDetail();
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。
-      if (typeof loadIntakeQueue === "function" && !intakeDraftDirty()) loadIntakeQueue();
+      if (typeof MLD.intake?.loadIntakeQueue === "function" && !MLD.intake.intakeDraftDirty()) MLD.intake.loadIntakeQueue();
     })
     .finally(() => { _refreshPromise = null; });
   return _refreshPromise;
@@ -29,7 +29,7 @@ async function checkLibraryAutoRefresh() {
     if ((d.running || []).some(j => ["scan", "auto", "watchscan", "resolve"].includes(j.kind))) return;
     // 曲库统计变了，说明后台扫描/自动入库搬过文件：待整理预览可能已经和磁盘
     // 不一致。先标过期，用户下次进入时重算；不要直接覆盖用户正在改的路径。
-    orgMarkPreviewStale();
+    MLD.organize.orgMarkPreviewStale();
     await refreshData();
     toast(tr("曲库已更新，列表已自动刷新"), "ok");
   } catch (_) { /* 轮询失败静默，下一轮重试 */ }
@@ -212,7 +212,7 @@ function setDrawerTab(name) {
   if (name === "library") {
     loadCacheInfo();
     if (drawerOpen) loadDirProbe();
-    if (typeof loadOrgStyle === "function") loadOrgStyle();
+    if (typeof MLD.regions?.loadOrgStyle === "function") MLD.regions.loadOrgStyle();
   } else {
     stopDirProbeTimer();
     if (cacheBusyTimer) { clearTimeout(cacheBusyTimer); cacheBusyTimer = null; }
@@ -475,9 +475,9 @@ async function openDrawer(tab) {
   $("#cfgExclude").value = (c.exclude_dirs || []).join(",");
   $("#cfgArtistAliases").value = (c.artist_aliases || []).join("\n");
   $("#cfgArtistSeed").checked = c.artist_alias_seed !== false;
-  fillOrgForm(c);
+  MLD.tools.fillOrgForm(c);
   // 打开设置时顺手拉一次地区缓存，别让面板一直空着。
-  loadRegions(false);
+  MLD.regions.loadRegions(false);
   const p = c.providers || {};
   $("#cfgLrclib").checked = !!p.lrclib;
   $("#cfgNetease").checked = !!p.netease;
@@ -487,9 +487,9 @@ async function openDrawer(tab) {
   // 避免用户看到空框误以为「保存了又没了」。
   const cn = $("#cfgCookieNetease"), cq = $("#cfgCookieQq");
   cn.value = ""; cq.value = "";
-  renderCookieSaved();
-  invalidateCookieState("Netease");
-  invalidateCookieState("Qq");
+  MLD.services.renderCookieSaved();
+  MLD.services.invalidateCookieState("Netease");
+  MLD.services.invalidateCookieState("Qq");
   $("#cfgProxy").value = (c.net || {}).proxy || "";
   $("#cfgIpv4").checked = (c.net || {}).prefer_ipv4 !== false;
   $("#cfgTrustedProxies").value = (c.trusted_proxies || []).join("\n");
@@ -530,8 +530,8 @@ async function openDrawer(tab) {
   $("#cfgPwdCur").value = "";
   $("#cfgListenPort").value = c.listen_port || 8899;
   setDrawerTab(tab || "library");
-  setDrawerOpen(true);
-  loadSourceHealth(false);
+  MLD.tools.setDrawerOpen(true);
+  MLD.services.loadSourceHealth(false);
   loadAutoScrapeState();
 }
 

@@ -387,3 +387,11 @@ async function splitCue(btn, resume) {
   }
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.services。 */
+MLD.services = MLD.services || {};
+Object.assign(MLD.services, {
+  renderSourceHealth, loadSourceHealth, renderCookieSaved, clearCookie,
+  renderCookieState, invalidateCookieState, scheduleCookieCheck, checkCookies,
+  renderNet, runNetprobe, lookupArtistAliases, scanCue,
+  renderCueList, tagCue, splitCue,
+});

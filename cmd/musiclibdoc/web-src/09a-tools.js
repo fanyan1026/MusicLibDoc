@@ -395,3 +395,9 @@ function closeDrawer() {
   setDrawerOpen(false);
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.tools。 */
+MLD.tools = MLD.tools || {};
+Object.assign(MLD.tools, {
+  fillOrgForm, openToolPage, closeToolPage, initOrganizeTool,
+  initCueTool, renderToolFolders, setDrawerOpen, closeDrawer,
+});
