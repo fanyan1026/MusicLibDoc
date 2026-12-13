@@ -27,6 +27,8 @@ CUTS = [
     ("02-library.js", "loadConfig"),
     ("02a-library-stats.js", "renderStats"),
     ("02b-library-tracks.js", "statRowHtml"),
+    ("02b1-library-track-stats.js", "renderTrackResults"),
+    ("02b2-library-dir-tracks.js", "renderDirTracks"),
     ("03-dir-tree.js", "albumOfTrack"),
     ("03a-dir-tags.js", "@line:const DIR_TAGS_COVER_MAX"),
     ("03b-dir-tree-build.js", "buildDirTree"),

@@ -695,12 +695,9 @@ Object.assign(MLD.library, {
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, STAT_PAGE_SIZE } = MLD.core;
+const { esc } = MLD.core;
 const { tr } = MLD.i18n;
-const { tracksPending, statRows, hasInfoIssue } = MLD.library;
-
-const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: tr("严重问题"), warn: tr("警告提醒"), ok: tr("正常") };
+const { hasInfoIssue } = MLD.library;
 
 function statRowHtml(t, al, opts) {
   // 没归入专辑的曲目名做成普通文本：以前是 data-open="" 的空链接，点了没反应像坏链接。
@@ -754,6 +751,19 @@ function handleTrackTool(act, id, el) {
   if (act === "album" && t && t.album_id) return MLD.detail.openAlbum(t.album_id);
   return undefined;
 }
+
+/* 曲目行 HTML 与行内动作分发：统计页、目录页共用。 */
+Object.assign(MLD.library, { statRowHtml, handleTrackTool });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, STAT_PAGE_SIZE } = MLD.core;
+const { tr } = MLD.i18n;
+const { tracksPending, statRows } = MLD.library;
+const { statRowHtml, handleTrackTool } = MLD.library;
+
+const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: tr("严重问题"), warn: tr("警告提醒"), ok: tr("正常") };
 
 function renderTrackResults() {
   // 曲目全量按需加载：还没拉过就先画占位并触发一次请求，拉完重绘；
@@ -842,6 +852,16 @@ function renderTrackResults() {
   };
 }
 
+Object.assign(MLD.library, { renderTrackResults });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, STAT_PAGE_SIZE } = MLD.core;
+const { tr } = MLD.i18n;
+const { tracksPending } = MLD.library;
+const { statRowHtml, handleTrackTool } = MLD.library;
+
 /* 目录视图的主视图：列出该目录（含子目录）下的曲目，共享 statRowHtml 的逐首操作 */
 function renderDirTracks() {
   const dir = S.dirFilter;
@@ -906,10 +926,7 @@ function renderDirTracks() {
   };
 }
 
-/* 统计页与目录页的曲目列表、行内操作分发。 */
-Object.assign(MLD.library, {
-  renderTrackResults, renderDirTracks, handleTrackTool,
-});
+Object.assign(MLD.library, { renderDirTracks });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;

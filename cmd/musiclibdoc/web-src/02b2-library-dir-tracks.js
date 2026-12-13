@@ -1,0 +1,74 @@
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, STAT_PAGE_SIZE } = MLD.core;
+const { tr } = MLD.i18n;
+const { tracksPending } = MLD.library;
+const { statRowHtml, handleTrackTool } = MLD.library;
+
+/* 目录视图的主视图：列出该目录（含子目录）下的曲目，共享 statRowHtml 的逐首操作 */
+function renderDirTracks() {
+  const dir = S.dirFilter;
+  // 目录模式未选目录：显示引导，保持曲目列表视图，绝不回落到专辑网格。
+  if (!dir) {
+    $("#mainView").innerHTML = `<div class="empty" style="padding:48px 20px">
+      <div style="font-size:16px;margin-bottom:8px">${tr("目录浏览模式")}</div>
+      <div style="font-size:12.5px;line-height:1.8">${tr("从左侧目录树点一个文件夹，这里就会列出该文件夹（含子目录）的所有曲目。")}<br>${tr("此模式按文件真实路径取歌，不受专辑匹配分组影响。")}</div>
+    </div>`;
+    MLD.detail.setPager("");
+    return;
+  }
+  // 目录树的曲目来自 /api/tracks，同样按需加载：占位期间不显示“这个目录下没有曲目”。
+  if (tracksPending($("#mainView"), () => MLD.main.renderMain())) { MLD.detail.setPager(""); return; }
+  const kwDir = S.dirSearch.trim().toLowerCase();
+  const allDirRows = MLD.tree.tracksInDir(dir);
+  // 右侧搜索框：按歌名 / 演唱者过滤当前目录（含子目录）的曲目，不影响左侧树和勾选。
+  const rows = !kwDir ? allDirRows : allDirRows.filter(t =>
+    (t.name || "").toLowerCase().includes(kwDir)
+    || (t.title || "").toLowerCase().includes(kwDir)
+    || (t.artist || "").toLowerCase().includes(kwDir)
+    || (t.artist_main || "").toLowerCase().includes(kwDir));
+  const pg = MLD.detail.pageMeta(rows.length, S.statPage, STAT_PAGE_SIZE);
+  S.statPage = pg.page;
+  const shown = rows.slice(pg.start, pg.end);
+  const folderName = MLD.tree.coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
+  const countLabel = kwDir
+    ? tr("{show} / {total} 首", { show: rows.length, total: allDirRows.length })
+    : tr("{n} 首", { n: allDirRows.length });
+  $("#mainView").innerHTML = `
+    <div class="track-results">
+      <div class="tr-head">
+        <div class="tr-title">
+          <h2>${esc(folderName)} <span class="tr-count">${countLabel}</span></h2>
+          <p class="hint muted">${tr("按文件夹真实路径取曲目（含子目录），不受专辑匹配分组影响。勾选曲目后可用右上角「快速修改标签」只改所选曲目。")}</p>
+        </div>
+        <div class="row-actions"><button class="btn small ghost" data-dir-back>${tr("返回目录树")}</button></div>
+      </div>
+      ${rows.length ? `<div class="stat-list" id="statList">${shown.map(t => statRowHtml(t, MLD.tree.albumOfTrack(t), { link: false })).join("")}</div>` : `<div class="empty">${kwDir ? tr("没有匹配的歌名 / 演唱者") : tr("这个目录下没有曲目")}</div>`}
+    </div>`;
+  MLD.detail.setPager(rows.length ? MLD.detail.pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
+  $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
+    const tid = box.getAttribute("data-tk");
+    if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
+    MLD.main.updateSelInfo();
+    MLD.main.renderToolActions();
+  }));
+  const view = $("#mainView");
+  view.onclick = e => {
+    if (e.target.closest("[data-dir-back]")) {
+      // 返回目录树引导页，仍留在目录模式（不跨到专辑模式）。
+      S.dirFilter = "";
+      MLD.main.renderMain();
+      return;
+    }
+    const tool = e.target.closest("[data-ttool]");
+    if (tool) {
+      const id = tool.closest("[data-tools-for]").getAttribute("data-tools-for");
+      handleTrackTool(tool.getAttribute("data-ttool"), id, tool);
+      return;
+    }
+  };
+}
+
+Object.assign(MLD.library, { renderDirTracks });
+})(window.MLD = window.MLD || {});

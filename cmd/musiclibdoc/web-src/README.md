@@ -9,7 +9,9 @@
 | `01-core.js` | `$`/`$$`、主题、`esc`、`api()`、`mediaUrl`、notice、toast；暴露 `MLD.dom` / `MLD.net` / `MLD.ui` / `MLD.core` |
 | `02-library.js` | 配置/状态/曲库骨架加载、曲目全量按需加载与等待队列；暴露 `MLD.library` |
 | `02a-library-stats.js` | 顶栏统计、类目口径、统计页入口 |
-| `02b-library-tracks.js` | 统计页与目录页曲目列表、行内操作分发 |
+| `02b-library-tracks.js` | 曲目行 HTML 与行内动作分发；统计页、目录页共用；暴露 `MLD.library.statRowHtml` / `handleTrackTool` |
+| `02b1-library-track-stats.js` | 统计页曲目列表：类目口径、范围提示、勾选与返回/切专辑 |
+| `02b2-library-dir-tracks.js` | 目录页曲目列表：按真实路径取歌、目录内搜索与返回目录树 |
 | `03-dir-tree.js` | 目录树基础：专辑归属、目录勾选、两套树入口；暴露 `MLD.tree` |
 | `03a-dir-tags.js` | 目录快速改标签（批量写专辑名/艺人/封面） |
 | `03b-dir-tree-build.js` | 目录树构建、路径归一、渲染与缓存 |
