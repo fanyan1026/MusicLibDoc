@@ -50,7 +50,8 @@
 | `08a-job-detail.js` | 任务条：标题/阶段/进度/日志/结果汇总；通过 `MLD.jobs` 取核心 helper |
 | `08a1-job-modal.js` | 任务详情弹窗：元信息、结果/队列/日志与失败项重试 |
 | `08a2-job-list.js` | 任务面板列表：排队/运行行渲染、取消按钮、一次性 `/api/jobs` 轮询 |
-| `08b-job-watch.js` | 任务跟随者：收尾、错误兜底、曲库刷新闸门、启动跟随与取消 |
+| `08b-job-watch.js` | 任务跟随者：收尾、错误兜底、启动跟随与取消 |
+| `08b1-lib-refresh.js` | 任务收尾后的曲库刷新闸门：1.5 秒窗口内合并成一次尾部刷新 |
 | `09-settings.js` | 曲库刷新与 30 秒自动刷新基线；暴露 `MLD.settings.refreshData` 核心入口 |
 | `09h-settings-drawer.js` | 设置抽屉辅助：字节格式化、操作记录、页签切换与只读目录候选（晚于 09g 加载） |
 | `09h1-settings-open.js` | 打开设置抽屉：回填配置、Cookie/通知只写字段、地区表与首屏面板 |
@@ -99,7 +100,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 81 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 82 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

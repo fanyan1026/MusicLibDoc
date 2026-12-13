@@ -68,6 +68,7 @@ CUTS = [
     ("08a1-job-modal.js", "jobStatusText"),
     ("08a2-job-list.js", ""),
     ("08b-job-watch.js", "scheduleLibRefresh"),
+    ("08b1-lib-refresh.js", ""),
     ("09-settings.js", "refreshData"),
     ("09a-tools.js", "@line:/* ---------------- 地区类别表 ----------------"),
     ("09a1-tool-pages.js", "openToolPage"),
