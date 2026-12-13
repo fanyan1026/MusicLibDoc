@@ -206,6 +206,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     libraryTrackStats: typeof window.MLD?.library?.renderTrackResults === "function",
     libraryDirTracks: typeof window.MLD?.library?.renderDirTracks === "function",
     detailPager: typeof window.MLD?.detail?.setPager === "function"
+      && typeof window.MLD?.detail?.albumDetailPlan === "function"
+      && typeof window.MLD?.detail?.handleDetailAction === "function"
       && typeof window.MLD?.detail?.pagerHtml === "function"
       && typeof window.MLD?.detail?.renderGrid === "function",
     tree: typeof window.MLD?.tree?.renderTree === "function"

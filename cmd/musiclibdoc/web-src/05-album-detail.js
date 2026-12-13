@@ -1,7 +1,7 @@
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { esc, mediaUrl, toast } = MLD.core;
+const { esc, mediaUrl } = MLD.core;
 const { tr } = MLD.i18n;
 
 /* ---------------- 手机端布局开关 ---------------- */
@@ -40,38 +40,8 @@ async function openAlbum(id) {
   renderDetail();
 }
 
-function albumDetailPlan(al) {
-  const ui = MLD.main.albumUiState(al);
-  let primary, secondary;
-  if (!ui.matched) {
-    primary = { act: "autoresolve", label: tr("匹配专辑"), title: tr("只建立平台专辑映射，不下载歌词") };
-    // 未匹配也保留下载入口：先选平台专辑（元数据），再进入歌词预览。
-    secondary = { act: "dlalbum", label: tr("下载歌词"), title: tr("先选平台专辑（元数据），再进入歌词预览；确认后才写盘") };
-  } else {
-    primary = {
-      act: "dlalbum",
-      label: ui.missing ? tr("下载歌词（补缺 {n} 首）", { n: ui.missing }) : tr("下载歌词"),
-      title: tr("按整张专辑生成补缺与差异预览；已有且差异不大的歌词默认保留，确认后才写盘"),
-    };
-    secondary = { act: "verifyalbum", label: tr("核对歌词"), title: tr("只读核对，不改文件") };
-  }
-  const more = [];
-  const seen = new Set([primary.act, secondary && secondary.act].filter(Boolean));
-  const add = (act, label, title, disabled) => {
-    if (seen.has(act)) return;
-    seen.add(act);
-    more.push({ act, label, title, disabled: !!disabled });
-  };
-  add("versions", tr("手动选版本"), tr("从平台候选挑一个版本，只建立映射；要下载再点「下载歌词」"));
-  add("tagalbum", tr("刮削标签与封面"), tr("先读取平台结果，逐首确认/修改后再写入；不改歌词"));
-  add("editalbumtags", tr("整张改标签"), tr("把这张专辑的所有曲目一起改专辑名、专辑艺人、演唱者与封面；标题和轨号不动"));
-  if (ui.fixable) add("fixalbum", tr("修复本专辑（{n} 首）", { n: ui.fixable }), tr("只做本地确定性修复"));
-  add("verifyalbum", tr("核对歌词"), tr("只读核对，不改文件"));
-  if (ui.matched) add("redownloadalbum", tr("强制重新下载"), tr("覆盖整张专辑的非锁定歌词；先在预览里确认"), false);
-  if (ui.matched) add("unmatchalbum", tr("取消匹配"), tr("清除平台匹配，恢复为未匹配；不动音频标签和歌词"));
-  return { primary, secondary, more };
-}
-
+/* 详情页渲染：头信息、整张动作按钮、曲目列表与按钮绑定。
+   动作计划与分派在 05a0 里，加载晚于本段，统一走 MLD.detail 运行时取。 */
 function renderDetail() {
   MLD.detail.setPager("");
   const al = (S.lib.albums || []).find(a => a.id === S.currentAlbum);
@@ -90,7 +60,7 @@ function renderDetail() {
       <div class="detail-actions-wrap">
         <button class="btn small ghost" data-act="back">${tr("← 返回专辑")}</button>
         ${(() => {
-          const plan = albumDetailPlan(al);
+          const plan = MLD.detail.albumDetailPlan(al);
           const all = [plan.primary, plan.secondary, ...plan.more].filter(Boolean);
           return `<div class="row-actions">${all.map((x, i) =>
             `<button class="btn small ${i === 0 ? "primary" : "ghost"}" data-act="${x.act}"${x.disabled ? " disabled" : ""}${x.title ? ` title="${esc(x.title)}"` : ""}>${x.label}</button>`).join("")}</div>`;
@@ -101,42 +71,7 @@ function renderDetail() {
       ${S.detailLoading ? `<div class="empty">${tr("正在读取曲目…")}</div>` : (al.tracks || []).map(t => MLD.detail.albumTrackCardHtml(t, al)).join("")}
     </div>`;
   $$("#mainView [data-act]").forEach(b => b.addEventListener("click", () => {
-    const act = b.getAttribute("data-act");
-    if (act === "back") { S.view = "albums"; S.currentAlbum = null; S.selTracks.clear(); S.filter = "all"; S.statKind = null; MLD.main.renderMain(); }
-    else if (act === "dlalbum") MLD.main.openAlbumPlan([al.id], false, "download");
-    else if (act === "redownloadalbum") MLD.actions.downloadAlbumFlow(al.id, { forceAll: true });
-    else if (act === "autoresolve") MLD.actions.autoMatchAlbum(al);
-    else if (act === "confirmalbum") MLD.actions.confirmAlbumSuggestion(al);
-    else if (act === "versions") MLD.actions.openVersions(al.id, { matchOnly: true });
-    else if (act === "unmatchalbum") MLD.actions.unmatchAlbum(al);
-    else if (act === "fixalbum") MLD.actions.fixAlbum(al);
-    else if (act === "tagalbum") MLD.actions.scrapeAlbumTags([al.id]);
-    else if (act === "editalbumtags") {
-      // 整张改标签：把这张专辑的曲目直接交给批量编辑器，不改用户当前的勾选。
-      const dir = al.dir || al.path || "";
-      if (!dir) toast(tr("这张专辑没有目录路径，无法整张改标签"), "err");
-      else MLD.tree.openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
-    }
-    else if (act === "verifyalbum") MLD.actions.verifyContent([al.id]);
-    else if (act === "cand") MLD.ui.openCandidates(b.getAttribute("data-track"));
-    else if (act === "preview") MLD.ui.previewTrack(b.getAttribute("data-track"));
-    else if (act === "edit") MLD.ui.openEditor(b.getAttribute("data-track"));
-    else if (act === "play") MLD.ui.playTrack(b.getAttribute("data-track"));
-    else if (act === "fix") MLD.actions.fixTrackCode(b.getAttribute("data-track"), b.getAttribute("data-code"));
-    else if (act === "inwrite") MLD.actions.inlineWrite(b.getAttribute("data-track"));
-    else if (act === "inexport") MLD.actions.inlineExport(b.getAttribute("data-track"));
-    else if (act === "inst" || act === "uninst") {
-      const id = b.getAttribute("data-track"), current = MLD.actions.trackById(id);
-      MLD.actions.flagTrack(id, "instrumental", act === "uninst" ? false : !(current && current.manual && current.manual.instrumental));
-    } else if (act === "perf" || act === "unperf") {
-      const id = b.getAttribute("data-track"), current = MLD.actions.trackById(id);
-      MLD.actions.flagTrack(id, "perfect", act === "unperf" ? false : !(current && current.perfect));
-    }
-    else if (act === "nb") MLD.actions.flagTrack(b.getAttribute("data-track"), "notbilingual", true);
-    else if (act === "unnb") MLD.actions.flagTrack(b.getAttribute("data-track"), "notbilingual", false);
-    else if (act === "tag") MLD.actions.scrapeTrackTags(b.getAttribute("data-track"));
-    else if (act === "renaudio") MLD.actions.renameAudioTrack(b.getAttribute("data-track"));
-    else if (act === "meta") MLD.ui.openTrackMetaEditor(MLD.actions.trackById(b.getAttribute("data-track")), null);
+    MLD.detail.handleDetailAction(al, b.getAttribute("data-act"), b);
   }));
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
@@ -161,10 +96,10 @@ function confirmDo(title, bodyHtml, okText, onOk) {
   }));
 }
 
-/* 专辑详情页、手机端布局、整张动作计划与确认框。 */
+/* 专辑详情页、手机端布局与确认框。 */
 MLD.detail = MLD.detail || {};
 Object.assign(MLD.detail, {
-  isNarrow, setSidebar, setMoreTools, openAlbum, albumDetailPlan, renderDetail,
+  isNarrow, setSidebar, setMoreTools, openAlbum, renderDetail,
 });
 MLD.ui = MLD.ui || {};
 MLD.ui.confirmDo = confirmDo;
