@@ -1382,7 +1382,7 @@ async function flagTracks(ids, flag, value) {
     // 批量标记必须跟单曲标记一样尊重「仅预检不写入」：后端 dry_run 缺省是实写，
     // 漏传时勾了预检也会真的写标记和占位歌词。
     const r = await api("/api/track/flag-batch", {
-      method: "POST", body: JSON.stringify(withDryRun({ ids, flag, value }))
+      method: "POST", body: JSON.stringify(MLD.actions.withDryRun({ ids, flag, value }))
     });
     const msg = r.message_code
       ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
@@ -1391,7 +1391,7 @@ async function flagTracks(ids, flag, value) {
     if (Array.isArray(r.skipped) && r.skipped.length) showFlagSkipped(label, r.skipped);
     S.selTracks.clear();
     (r.tracks || []).forEach(patchLocalTrack);
-    renderMain();
+    MLD.main.renderMain();
     refreshData();
   } catch (e) { toast(tr("{action}失败：{error}", { action: label, error: e.message }), "err"); }
 }
@@ -1433,8 +1433,8 @@ Object.assign(MLD.main, { updateSelInfo, patchLocalTrack, flagTracks, showFlagSk
 function renderMain() {
   // 待整理工作台是独立页面：后台刷新（扫描/整理任务回调）不能把它顶回乐库视图。
   if (S.toolPage) return;
-  renderMenu();
-  updateSelInfo();
+  MLD.main.renderMenu();
+  MLD.main.updateSelInfo();
   // 目录模式也显示右侧搜索框：搜的是右侧曲目列表（歌曲/演唱者），与专辑模式共用同一个输入框。
   const showSearch = S.sideTab === "dir" || (!(S.view === "tracks" && S.statKind) && !(S.view === "detail" && S.currentAlbum));
   $("#mainSearch").classList.toggle("hidden", !showSearch);
@@ -1514,8 +1514,8 @@ function renderMenu() {
   // 只留目录专属动作栏，避免两个模式的入口混在一起。
   if (S.sideTab === "dir") {
     $("#filterChips").innerHTML = `<div class="menu-row"><span class="menu-empty">${tr("目录模式 · 从左侧选文件夹，可整夹修改标签")}</span></div>`;
-    renderToolActions();
-    updateSelInfo();
+    MLD.main.renderToolActions();
+    MLD.main.updateSelInfo();
     return;
   }
   // 第一行永远是全库口径的八个主类目；只有选中艺术家时，第二行才出现「范围 · 艺术家」。
@@ -1589,7 +1589,7 @@ function renderMenu() {
       toast(tr("列表加载失败：{error}", { error: e.message }), "err");
     }
   }));
-  renderToolActions();
+  MLD.main.renderToolActions();
   const activeTab = $("#filterChips .menu-tab.active");
   if (activeTab) activeTab.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
@@ -1620,13 +1620,13 @@ function albumUiState(al) {
   // 曲目明细是打开专辑时才拉的：没拉过时用 -1 表示「还没算」，卡片上改显示问题数，
   // 真正点「修复」时再补拉（见 fixAlbum）。
   const loaded = !!(al && Array.isArray(al.tracks));
-  const fixable = loaded ? al.tracks.filter(t => localActionsFor(t).length).length : -1;
+  const fixable = loaded ? al.tracks.filter(t => MLD.actions.localActionsFor(t).length).length : -1;
   return { matched, missing, issues, tracks, diff, fixable };
 }
 
 function albumCardActions(al) {
   const view = `<button data-act="view" data-album="${al.id}" title="${tr("打开专辑详情")}">${tr("查看专辑")}</button>`;
-  if (!albumIsMatched(al)) {
+  if (!MLD.actions.albumIsMatched(al)) {
     return view
       + `<button data-act="match" data-album="${al.id}" class="primary" title="${tr("只建立平台专辑映射，不下载歌词")}">${tr("匹配专辑")}</button>`
       + `<button data-act="dl" data-album="${al.id}" title="${tr("先选平台专辑（元数据），再进入歌词预览；确认后才写盘")}">${tr("下载歌词")}</button>`
@@ -1675,7 +1675,7 @@ function selectedDownloadTrackIds() {
 // 不弹选版本/预览确认。后端下载分支自带纯音乐/锁定歌词跳过 + 下载前二次确认，
 // 不会覆盖已校对歌词。与本地修复任务互不互斥，两个任务条并行推进。
 async function autoDownloadForFix(ids) {
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     ids,
     download: true,
     local_fix: false,
@@ -1713,7 +1713,7 @@ async function batchFixSelected(kind) {
     // 下载任务会写整份带时间轴的 UTF-8 歌词，顺带解决编码问题；两个任务并行
     // 写同一 .lrc 时，本地的 ActConvertEncoding 读旧内容写回会覆盖掉新歌词。
     const localIds = dlIds.length ? selectedTrackIds().filter(id => !dlIds.includes(id)) : undefined;
-    if (!localIds || localIds.length) await batchFixTracks(codes, localIds);
+    if (!localIds || localIds.length) await MLD.actions.batchFixTracks(codes, localIds);
   }
   if (dlIds.length) await autoDownloadForFix(dlIds);
 }
@@ -1725,12 +1725,12 @@ function openAlbumPlan(ids, overwrite, mode) {
   if (!list.length) return toast(tr("先勾选专辑"), "err");
   if (list.length === 1) {
     const al = list[0];
-    if (!albumIsMatched(al)) {
+    if (!MLD.actions.albumIsMatched(al)) {
       // 从「下载歌词」进来：先选平台专辑（元数据），选完直接进歌词预览。
       // 从「整理所选」进来：只匹配，不下载。
-      return openVersions(al.id, wantDownload ? {} : { matchOnly: true });
+      return MLD.actions.openVersions(al.id, wantDownload ? {} : { matchOnly: true });
     }
-    return previewAlbumDownload(al.id, { forceAll: !!overwrite });
+    return MLD.actions.previewAlbumDownload(al.id, { forceAll: !!overwrite });
   }
   const rows = list.map(al => {
     const ui = albumUiState(al);
@@ -1767,14 +1767,14 @@ function openAlbumPlan(ids, overwrite, mode) {
     const act = b.getAttribute("data-plan-act");
     hideModal();
     if (act === "download") {
-      const al = albumById(id);
-      if (al && !albumIsMatched(al)) openVersions(id, {});
-      else previewAlbumDownload(id, { forceAll: !!overwrite });
+      const al = MLD.actions.albumById(id);
+      if (al && !MLD.actions.albumIsMatched(al)) MLD.actions.openVersions(id, {});
+      else MLD.actions.previewAlbumDownload(id, { forceAll: !!overwrite });
     }
-    else if (act === "match") autoMatchAlbum(albumById(id));
-    else if (act === "fix") fixAlbum(albumById(id));
-    else if (act === "verify") verifyContent([id]);
-    else previewAlbumDownload(id, { forceAll: !!overwrite });
+    else if (act === "match") MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
+    else if (act === "fix") MLD.actions.fixAlbum(MLD.actions.albumById(id));
+    else if (act === "verify") MLD.actions.verifyContent([id]);
+    else MLD.actions.previewAlbumDownload(id, { forceAll: !!overwrite });
   }));
 }
 
@@ -1799,9 +1799,9 @@ function renderToolActions() {
     const rows = S.dirFilter ? tracksInDir(S.dirFilter).length : 0;
     // 快速修改标签只认右侧勾选的曲目，不再默认整夹全选。
     const chosen = S.dirFilter ? selectedTracksInDir(S.dirFilter).length : 0;
-    html = menuBtn("dir_edittags", tr("快速修改标签{state}", { state: chosen ? tr("（选中 {n} 首）", { n: chosen }) : tr("（先勾选曲目）") }), { primary: true, disabled: !chosen, title: tr("只对右侧勾选的曲目写专辑名 / 专辑艺人 / 演唱者标签，可选统一替换专辑封面；不走专辑匹配分组") })
-      + menuBtn("sel_all", tr("全选（{n} 首）", { n: rows }), { disabled: !rows })
-      + menuBtn("sel_none", tr("取消全选"), { disabled: !rows || !nT });
+    html = MLD.main.menuBtn("dir_edittags", tr("快速修改标签{state}", { state: chosen ? tr("（选中 {n} 首）", { n: chosen }) : tr("（先勾选曲目）") }), { primary: true, disabled: !chosen, title: tr("只对右侧勾选的曲目写专辑名 / 专辑艺人 / 演唱者标签，可选统一替换专辑封面；不走专辑匹配分组") })
+      + MLD.main.menuBtn("sel_all", tr("全选（{n} 首）", { n: rows }), { disabled: !rows })
+      + MLD.main.menuBtn("sel_none", tr("取消全选"), { disabled: !rows || !nT });
     box.innerHTML = html;
     return;
   }
@@ -1812,18 +1812,18 @@ function renderToolActions() {
     const tabName = { missing: tr("缺歌词"), bad: tr("严重"), warn: tr("警告"), ok: tr("正常"), info: tr("提醒") }[kind] || tr("曲目");
     const sufT = nT ? tr("（{n} 首）", { n: nT }) : "";
     if (kind === "missing") {
-      html = menuBtn("track_download", tr("下载歌词") + sufT, { primary: true, disabled: noneT, title: tr("按曲目所属专辑分组；未匹配先选平台专辑（元数据），已匹配按整张专辑生成补缺预览") });
+      html = MLD.main.menuBtn("track_download", tr("下载歌词") + sufT, { primary: true, disabled: noneT, title: tr("按曲目所属专辑分组；未匹配先选平台专辑（元数据），已匹配按整张专辑生成补缺预览") });
     } else if (kind === "bad") {
-      html = menuBtn("track_quick_severe", tr("修复所选（仅严重）") + sufT, { primary: true, disabled: noneT, title: tr("本地可修的严重问题（编码乱码等）就地修；缺歌词/无时间轴自动联网补歌词（自动匹配专辑，不弹确认）") });
+      html = MLD.main.menuBtn("track_quick_severe", tr("修复所选（仅严重）") + sufT, { primary: true, disabled: noneT, title: tr("本地可修的严重问题（编码乱码等）就地修；缺歌词/无时间轴自动联网补歌词（自动匹配专辑，不弹确认）") });
     } else if (kind === "warn") {
-      html = menuBtn("track_quick_warn", tr("修复所选（仅警告）") + sufT, { primary: true, disabled: noneT, title: tr("只修复警告类问题（双语未整理、抬头缺失、标签不符等），不碰严重类") })
-        + menuBtn("track_mark", tr("跳过并锁定") + sufT, { disabled: noneT, title: tr("歌词保持不变，之后不再反复处理这些曲目") });
+      html = MLD.main.menuBtn("track_quick_warn", tr("修复所选（仅警告）") + sufT, { primary: true, disabled: noneT, title: tr("只修复警告类问题（双语未整理、抬头缺失、标签不符等），不碰严重类") })
+        + MLD.main.menuBtn("track_mark", tr("跳过并锁定") + sufT, { disabled: noneT, title: tr("歌词保持不变，之后不再反复处理这些曲目") });
     } else if (kind === "ok" || kind === "info") {
-      html = menuBtn("track_verify", tr("核对所选") + sufT, { primary: true, disabled: noneT, title: tr("只读核对：把本地歌词和平台歌词比一遍，不改文件") });
+      html = MLD.main.menuBtn("track_verify", tr("核对所选") + sufT, { primary: true, disabled: noneT, title: tr("只读核对：把本地歌词和平台歌词比一遍，不改文件") });
     }
-    html += menuBtn("track_tag", tr("刮削标签") + sufT, { disabled: noneT, title: tr("用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词") })
-      + menuBtn("sel_all", tr("全选{tab}{n}", { tab: tabName, n: rows ? tr("（{n} 首）", { n: rows }) : "" }), { disabled: !rows })
-      + menuBtn("sel_none", tr("取消全选"), { disabled: !rows || noneT });
+    html += MLD.main.menuBtn("track_tag", tr("刮削标签") + sufT, { disabled: noneT, title: tr("用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词") })
+      + MLD.main.menuBtn("sel_all", tr("全选{tab}{n}", { tab: tabName, n: rows ? tr("（{n} 首）", { n: rows }) : "" }), { disabled: !rows })
+      + MLD.main.menuBtn("sel_none", tr("取消全选"), { disabled: !rows || noneT });
     box.innerHTML = html || `<span class="menu-empty">${tr("当前类目没有可用动作")}</span>`;
     return;
   }
@@ -1841,23 +1841,23 @@ function renderToolActions() {
   const sufA = nA ? tr("（{n} 张）", { n: nA }) : "";
   const sufRow = rowCount ? tr("（{n} 张）", { n: rowCount }) : "";
   if (sub === "none") {
-    html = menuBtn("album_match", tr("匹配所选") + sufA, { primary: true, disabled: noneA, title: tr("只建立平台专辑映射，不下载歌词；失败保持未匹配") })
-      + menuBtn("album_download", tr("下载歌词") + sufA, { disabled: noneA, title: tr("直接启动后台任务：先匹配平台专辑（元数据），再按整张专辑补歌词/补时间轴") })
-      + menuBtn("sel_all", tr("全选未匹配") + sufRow, { disabled: !rowCount })
-      + menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
+    html = MLD.main.menuBtn("album_match", tr("匹配所选") + sufA, { primary: true, disabled: noneA, title: tr("只建立平台专辑映射，不下载歌词；失败保持未匹配") })
+      + MLD.main.menuBtn("album_download", tr("下载歌词") + sufA, { disabled: noneA, title: tr("直接启动后台任务：先匹配平台专辑（元数据），再按整张专辑补歌词/补时间轴") })
+      + MLD.main.menuBtn("sel_all", tr("全选未匹配") + sufRow, { disabled: !rowCount })
+      + MLD.main.menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
   } else if (sub === "matched") {
-    html = menuBtn("album_download", tr("下载歌词") + sufA, { primary: true, disabled: noneA, title: tr("直接启动后台任务：按整张专辑补缺/补时间轴；已有且差异不大的歌词保留") })
-      + menuBtn("album_verify", tr("核对歌词") + sufA, { disabled: noneA, title: tr("只读核对，不改歌词") })
-      + menuBtn("sel_all", tr("全选已匹配") + sufRow, { disabled: !rowCount })
-      + menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
+    html = MLD.main.menuBtn("album_download", tr("下载歌词") + sufA, { primary: true, disabled: noneA, title: tr("直接启动后台任务：按整张专辑补缺/补时间轴；已有且差异不大的歌词保留") })
+      + MLD.main.menuBtn("album_verify", tr("核对歌词") + sufA, { disabled: noneA, title: tr("只读核对，不改歌词") })
+      + MLD.main.menuBtn("sel_all", tr("全选已匹配") + sufRow, { disabled: !rowCount })
+      + MLD.main.menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
   } else {
-    html = menuBtn("album_download", tr("下载歌词") + sufA, { primary: true, disabled: noneA, title: tr("直接启动后台任务：未匹配先匹配平台专辑（元数据），已匹配按整张专辑补缺/补时间轴") })
-      + menuBtn("album_plan", tr("整理所选") + sufA, { disabled: noneA, title: tr("直接启动完整自动整理，不再逐张弹计划窗") })
-      + menuBtn("album_verify", tr("核对歌词") + sufA, { disabled: noneA, title: tr("只读核对，不改歌词") })
-      + menuBtn("sel_all", tr("全选专辑") + sufRow, { disabled: !rowCount })
-      + menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
+    html = MLD.main.menuBtn("album_download", tr("下载歌词") + sufA, { primary: true, disabled: noneA, title: tr("直接启动后台任务：未匹配先匹配平台专辑（元数据），已匹配按整张专辑补缺/补时间轴") })
+      + MLD.main.menuBtn("album_plan", tr("整理所选") + sufA, { disabled: noneA, title: tr("直接启动完整自动整理，不再逐张弹计划窗") })
+      + MLD.main.menuBtn("album_verify", tr("核对歌词") + sufA, { disabled: noneA, title: tr("只读核对，不改歌词") })
+      + MLD.main.menuBtn("sel_all", tr("全选专辑") + sufRow, { disabled: !rowCount })
+      + MLD.main.menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
   }
-  html += menuBtn("album_tag", tr("刮削标签") + sufA, { disabled: noneA, title: tr("用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词") });
+  html += MLD.main.menuBtn("album_tag", tr("刮削标签") + sufA, { disabled: noneA, title: tr("用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词") });
   box.innerHTML = html;
 }
 
@@ -1875,7 +1875,7 @@ function selectCurrentList(on) {
     ids.forEach(id => on ? S.selAlbums.add(id) : S.selAlbums.delete(id));
   }
   renderTree();
-  renderMain();
+  MLD.main.renderMain();
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
@@ -2623,7 +2623,7 @@ function applyLiveResolveItems(j, w) {
 function renderMainKeepScroll() {
   const view = $("#mainView");
   const top = view ? view.scrollTop : 0;
-  renderMain();
+  MLD.main.renderMain();
   if (view) view.scrollTop = top;
 }
 
@@ -2643,7 +2643,7 @@ function downloadAlbumFlow(albumId, opts) {
   const al = albumById(albumId);
   if (!al) return toast(tr("专辑不在当前曲库"), "err");
   // 未匹配：直接进版本列表，选完后直接进下载对比，不再多弹一层确认。
-  if (!albumIsMatched(al)) return openVersions(albumId, {});
+  if (!albumIsMatched(al)) return MLD.actions.openVersions(albumId, {});
   return previewAlbumDownload(albumId, q);
 }
 
@@ -2657,7 +2657,7 @@ function showPreviewError(title, albumId, q, msg) {
   const retry = $("#pvRetry");
   if (retry) retry.addEventListener("click", () => previewAlbumDownload(albumId, q));
   const vers = $("#pvVersions");
-  if (vers) vers.addEventListener("click", () => openVersions(albumId, {}));
+  if (vers) vers.addEventListener("click", () => MLD.actions.openVersions(albumId, {}));
 }
 
 async function previewAlbumDownload(albumId, opts) {
@@ -2667,7 +2667,7 @@ async function previewAlbumDownload(albumId, opts) {
             `<div class="empty"><span class="spin"></span>${tr("检索平台歌词，逐首生成差异，不会写盘…")}</div>`);
   try {
     // 整张预览改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = await runQueryJob(api("/api/album/download/preview", {
+    const d = await MLD.actions.runQueryJob(api("/api/album/download/preview", {
       method: "POST",
       body: JSON.stringify({ album_id: albumId, force_all: !!q.forceAll }),
     }), tr("生成整张专辑预览"), request);
@@ -2676,7 +2676,7 @@ async function previewAlbumDownload(albumId, opts) {
       showPreviewError(title, albumId, q, d.__error__);
       return;
     }
-    if (!d.matched) return openVersions(albumId, {});
+    if (!d.matched) return MLD.actions.openVersions(albumId, {});
     renderDownloadPreview(d, q);
   } catch (e) {
     if (!isCurrentModalRequest(request)) return;
@@ -2875,13 +2875,13 @@ function renderDownloadPreview(d, opts) {
     if (!sel.length) return toast(tr("先勾选要下载的曲目"));
     const selSet = new Set(sel);
     const overwrites = items.filter(it => selSet.has(it.id) && it.status !== "missing").map(it => it.id);
-    const body = withDryRun({
+    const body = MLD.actions.withDryRun({
       ids: sel,
       mode: "selected",
       overwrite_ids: overwrites,
     });
     hideModal();
-    await startJob(api("/api/download", { method: "POST", body: JSON.stringify(body) }),
+    await MLD.actions.startJob(api("/api/download", { method: "POST", body: JSON.stringify(body) }),
       tr("下载歌词（{n} 首）", { n: sel.length }));
   }));
 }
@@ -2894,7 +2894,7 @@ async function downloadAlbums(ids) {
     const al = albumById(id);
     return al && !albumIsMatched(al);
   });
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     local_fix: false,
     download: true,
     tag_fix: false,
@@ -2906,7 +2906,7 @@ async function downloadAlbums(ids) {
     album_ids: ids,
     title: tr("下载歌词（{n} 张专辑）", { n: ids.length }),
   });
-  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }),
+  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }),
     tr("下载歌词（{n} 张专辑）", { n: ids.length }));
 }
 
@@ -2930,21 +2930,21 @@ async function fixAlbum(al) {
   }
   const ids = [];
   (al.tracks || []).forEach(t => {
-    if (localActionsFor(t).length) ids.push(t.id);
+    if (MLD.actions.localActionsFor(t).length) ids.push(t.id);
   });
   if (!ids.length) return toast(tr("这张专辑没有可本地修复的问题"));
-  await startJob(api("/api/fix", {
+  await MLD.actions.startJob(api("/api/fix", {
     method: "POST",
-    body: JSON.stringify(withDryRun({ ids }))
+    body: JSON.stringify(MLD.actions.withDryRun({ ids }))
   }), tr("修复本专辑"));
 }
 
 async function fixTracks(ids) {
   const tracks = ids.map(id => S.tracks[id]).filter(Boolean);
-  if (!tracks.some(t => localActionsFor(t).length)) return toast(tr("该曲目没有可本地修复的问题"));
-  await startJob(api("/api/fix", {
+  if (!tracks.some(t => MLD.actions.localActionsFor(t).length)) return toast(tr("该曲目没有可本地修复的问题"));
+  await MLD.actions.startJob(api("/api/fix", {
     method: "POST",
-    body: JSON.stringify(withDryRun({ ids })),
+    body: JSON.stringify(MLD.actions.withDryRun({ ids })),
   }), tr("修复"));
 }
 
@@ -2958,9 +2958,9 @@ async function renameAudioTrack(id) {
   if (!S.config.rename_audio_with_lrc) {
     return toast(tr("请先在设置里开启「允许重命名音频文件」"), "err");
   }
-  await startJob(api("/api/fix", {
+  await MLD.actions.startJob(api("/api/fix", {
     method: "POST",
-    body: JSON.stringify(withDryRun({ ids: [id], actions: ["rename_audio"] })),
+    body: JSON.stringify(MLD.actions.withDryRun({ ids: [id], actions: ["rename_audio"] })),
   }), tr("重命名音频"), () => refreshData());
 }
 
@@ -2989,13 +2989,17 @@ async function cancelModalJobs(request) {
     } catch (e) { /* 任务可能已自然结束，忽略 */ }
   }
 }
+
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, renderMainKeepScroll, autoMatchAlbum, downloadAlbumFlow, showPreviewError, previewAlbumDownload, compareLyricLinesHTML, pvTrackMeta, pvTrackPickable, renderDownloadPreview, downloadAlbums, downloadTracks, fixAlbum, fixTracks, fixTrackCode, renameAudioTrack, trackModalJob, cancelModalJobs });
 /* 专辑批量动作：匹配、核对、快速修复、批量修复 */
 async function resolveAlbums(ids, force) {
   if (!ids.length) return toast(tr("请先选择专辑"), "err");
   // 改为后台任务：后端在单次请求里串行访问外部平台，专辑多时会被飞牛网关
   // 超时掐断（504），前端拿到的不是 JSON 而是网关错误页。任务化后接口秒回，
   // 进度在任务条显示，完成提示由 watchJob 按 summary 定制。
-  await startJob(api("/api/albums/resolve", {
+  await MLD.actions.startJob(api("/api/albums/resolve", {
     method: "POST",
     body: JSON.stringify({ album_ids: ids, force: !!force }),
   }), tr("自动匹配专辑"));
@@ -3005,9 +3009,9 @@ async function resolveAlbums(ids, force) {
 async function fallbackAlbumTracks(albumIds) {
   if (!albumIds || !albumIds.length) return;
   try {
-    await startJob(api("/api/download", {
+    await MLD.actions.startJob(api("/api/download", {
       method: "POST",
-      body: JSON.stringify(withDryRun({ album_ids: albumIds, mode: "missing" })),
+      body: JSON.stringify(MLD.actions.withDryRun({ album_ids: albumIds, mode: "missing" })),
     }), tr("单曲匹配歌词"));
   } catch (e) {
     toast(tr("单曲匹配提交失败：{error}", { error: e.message }), "err");
@@ -3033,7 +3037,7 @@ async function quickFix(codes, ids, extra, trackIds) {
   else if (ids && ids.length) scope.album_ids = ids;
   else if (S.selArtists.size) scope.artist_ids = Array.from(S.selArtists);
   // 显式传当前勾选状态：漏传时后端一键修复默认预检，看起来就是「没勾也写不进去」
-  scope.dry_run = dryRunNow();
+  scope.dry_run = MLD.actions.dryRunNow();
   scope.zh = S.zhMode || "off";
   scope.bi = S.bi || "std";
   scope.fill_meta = true;
@@ -3050,7 +3054,7 @@ async function quickFix(codes, ids, extra, trackIds) {
 }
 
 async function batchFixTracks(codes, onlyIds) {
-  const ids = onlyIds || selectedTrackIds();
+  const ids = onlyIds || MLD.main.selectedTrackIds();
   if (!ids.length) return toast(tr("先勾选或全选曲目"), "err");
   await quickFix(codes, [], { zh: S.zhMode }, ids);
 }
@@ -3065,7 +3069,7 @@ async function batchFixAlbums(ids) {
     // 读不出曲目不能当「没有问题」跳过：那样会在用户不知情时只修一半专辑。
     if (!Array.isArray(al.tracks)) { failed.push(al.name || al.id); continue; }
     al.tracks.forEach(t => {
-      if (localActionsFor(t).length) tids.push(t.id);
+      if (MLD.actions.localActionsFor(t).length) tids.push(t.id);
     });
   }
   if (failed.length) {
@@ -3075,16 +3079,16 @@ async function batchFixAlbums(ids) {
   if (!tids.length) return toast(tr("选中的专辑没有可本地修复的问题"));
   // 不再把整张专辑的动作并集发给后端：每首歌按自己的 issue 决定修复动作，
   // 避免一首歌的 replace_lyric 被套到整张专辑。
-  await startJob(api("/api/fix", {
-    method: "POST", body: JSON.stringify(withDryRun({ ids: tids }))
+  await MLD.actions.startJob(api("/api/fix", {
+    method: "POST", body: JSON.stringify(MLD.actions.withDryRun({ ids: tids }))
   }), tr("批量修复"));
 }
 
 async function matchAlbums(ids) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
-  const unmatched = ids.map(albumById).filter(al => al && !albumIsMatched(al)).map(al => al.id);
+  const unmatched = ids.map(id => MLD.actions.albumById(id)).filter(al => al && !MLD.actions.albumIsMatched(al)).map(al => al.id);
   if (!unmatched.length) {
-    return toast(tr("已匹配{platform} · {name}；要换版本请用「手动匹配专辑」", { platform: albumPlatformLabel(albumById(ids[0])), name: (albumById(ids[0]) && albumById(ids[0]).name) || "" }));
+    return toast(tr("已匹配{platform} · {name}；要换版本请用「手动匹配专辑」", { platform: MLD.actions.albumPlatformLabel(MLD.actions.albumById(ids[0])), name: (MLD.actions.albumById(ids[0]) && MLD.actions.albumById(ids[0]).name) || "" }));
   }
   // 卡片「匹配专辑」= 自动匹配逻辑：不再先弹版本列表，直接搜最佳结果并记录。
   await resolveAlbums(unmatched, true);
@@ -3121,7 +3125,7 @@ async function confirmAlbumSuggestion(al) {
   toast(tr("已确认匹配「{name}」", { name: al.suggest }));
   try {
     await loadLibrary();
-    renderMain();
+    MLD.main.renderMain();
   } catch (e) {
     // 已经写入成功，只是列表没刷新出来：不要报「确认失败」让人重复点。
     toast(tr("已确认匹配，但刷新列表失败，请刷新页面查看"), "warn");
@@ -3130,7 +3134,7 @@ async function confirmAlbumSuggestion(al) {
 
 async function autoProcessAlbums(ids, label) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     local_fix: true,
     download: true,
     tag_fix: false,
@@ -3143,7 +3147,7 @@ async function autoProcessAlbums(ids, label) {
     album_ids: ids,
     title: label || tr("自动处理（{n} 张专辑）", { n: ids.length }),
   });
-  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label || tr("自动处理 {n} 张专辑", { n: ids.length }));
+  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label || tr("自动处理 {n} 张专辑", { n: ids.length }));
 }
 
 async function previewAlbumTags(albumId) {
@@ -3167,22 +3171,22 @@ async function scrapeAlbumTags(ids) {
   if (ids.length === 1) return previewAlbumTags(ids[0]);
   const label = tr("刮削标签与封面（{n} 张专辑）", { n: ids.length });
   // 必须走 withDryRun：勾了「仅预检不写入」时后端 tag_fix 默认仍会真写标签和封面。
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     local_fix: false, download: false, tag_fix: true, album_match: true,
     instrumental: false, fill_meta: true, album_ids: ids, title: label,
   });
-  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
+  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
 }
 
 async function scrapeTrackTags(idOrIds) {
   const ids = Array.isArray(idOrIds) ? idOrIds : (idOrIds ? [idOrIds] : []);
   if (!ids.length) return;
   const label = tr("刮削标签与封面（{n} 首）", { n: ids.length });
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     local_fix: false, download: false, tag_fix: true, album_match: true,
     instrumental: false, fill_meta: true, ids, title: label,
   });
-  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
+  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
@@ -3242,7 +3246,7 @@ async function unmatchAlbum(al) {
     toast(tr("已取消匹配"));
     try {
       await loadLibrary();
-      renderMain();
+      MLD.main.renderMain();
     } catch (e) {
       toast(tr("已取消匹配，但刷新列表失败，请刷新页面查看"), "warn");
     }
@@ -3268,15 +3272,15 @@ async function openVersions(albumId, opts) {
   if (q2.platforms) qs.push("platforms=" + encodeURIComponent(q2.platforms));
   try {
     // 专辑版本查询改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = (await runQueryJob(api("/api/album/versions?" + qs.join("&")), tr("查询专辑版本"), request)) || {};
+    const d = (await MLD.actions.runQueryJob(api("/api/album/versions?" + qs.join("&")), tr("查询专辑版本"), request)) || {};
     if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
-      $("#modalBody").innerHTML = versionSearchHtml({
+      $("#modalBody").innerHTML = MLD.actions.versionSearchHtml({
         name: q2.album_name || al.name || "",
         artist: q2.artist || al.artist || "",
         platforms: q2.platforms || "all",
       }) + `<div class="empty">${tr("版本查询失败：{error}", { error: esc(d.__error__) })}</div>`;
-      bindVersionSearch(albumId, q2);
+      MLD.actions.bindVersionSearch(albumId, q2);
       return;
     }
     // 后端在专辑已不在曲库时会返回 versions=null；直接读 .length 会抛
@@ -3285,40 +3289,10 @@ async function openVersions(albumId, opts) {
     const artistAlbums = Array.isArray(d && d.artist_albums) ? d.artist_albums : [];
     const localCount = Number((d && d.local_count) || 0);
     const cur = d.current && d.current.name || "";
-    const pickVersion = async (v) => {
-      // 连点不同版本会并发发多个 /api/album/name，最终存下哪个取决于服务端完成顺序，
-      // 不一定是用户最后点的那个。提交期间把所有候选按钮一起禁用。
-      const btns = $$("#modalBody [data-pick], #modalBody [data-manual], #vTrackFallback");
-      if (btns.some(b => b.disabled)) return;
-      btns.forEach(b => { b.disabled = true; });
-      try {
-        toast(tr("正在记录平台专辑匹配…"));
-        const r = await api("/api/album/name", { method: "POST", body: JSON.stringify({
-          album_id: albumId, name: v.name, artist: v.artist, year: v.year,
-          source: v.source, album_meta_id: v.id, tracks_total: v.tracks_total,
-          score: v.score || 0, title_rate: v.title_rate || 0,
-          download: false,
-        }) });
-        if (!isCurrentModalRequest(request)) return;
-        hideModal();
-        const afterClose = modalRequestSeq;
-        await loadLibrary(); renderMain();
-        const base = tr("已设为「{name}」{year}{songs}", {
-          name: v.name,
-          year: v.year ? tr("（{year}）", { year: v.year }) : "",
-          songs: r.songs ? tr(" · 平台曲目 {n}", { n: r.songs }) : "",
-        });
-        toast(base);
-        // 曲库刷新期间若已打开其它弹窗，旧选版流程不得再抢回弹窗。
-        if (!q2.matchOnly && afterClose === modalRequestSeq) previewAlbumDownload(albumId, {});
-      } catch (e) {
-        toast(tr("设置失败：{error}", { error: e.message }), "err");
-        if (isCurrentModalRequest(request)) btns.forEach(b => { b.disabled = false; });
-      }
-    };
+
     let html = "";
     if (d.error) html += `<div class="empty">${esc(trApi(d))}</div>`;
-    html += versionSearchHtml({
+    html += MLD.actions.versionSearchHtml({
       name: q2.album_name || d.query || d.hint || al.name || "",
       artist: q2.artist || d.artist || al.artist || "",
       platforms: q2.platforms || "all",
@@ -3368,33 +3342,69 @@ async function openVersions(albumId, opts) {
     }
     html += `<div class="hint">${tr("同一张专辑的白金版/豪华版/再版曲目数不同，按上面「本地命中」挑最贴合的即可。")}${q2.matchOnly ? tr("选定后只记住平台专辑和曲目表，不下载歌词；需要歌词再点「预览补缺 / 整张预览」。") : tr("选定后进入下载预览，确认后才写盘。")}</div>`;
     $("#modalBody").innerHTML = html;
-    bindVersionSearch(albumId, q2);
+    MLD.actions.bindVersionSearch(albumId, q2);
     const fbBtn = $("#vTrackFallback");
     if (fbBtn) fbBtn.addEventListener("click", () => {
       hideModal();
-      fallbackAlbumTracks([albumId]);
+      MLD.actions.fallbackAlbumTracks([albumId]);
     });
     $$("#modalBody [data-pick]").forEach(b => b.addEventListener("click", () =>
-      pickVersion(versions[Number(b.getAttribute("data-pick"))] || {})));
+      MLD.actions.pickAlbumVersion(albumId, versions[Number(b.getAttribute("data-pick"))] || {}, q2, request)));
     $$("#modalBody [data-manual]").forEach(b => b.addEventListener("click", () => {
       const a = others[Number(b.getAttribute("data-manual"))];
-      pickVersion({ name: a.name, artist: a.artist, year: a.year, source: a.source,
-                    id: a.id, tracks_total: a.size || 0, score: 0, title_rate: 0 });
+      MLD.actions.pickAlbumVersion(albumId, { name: a.name, artist: a.artist, year: a.year, source: a.source,
+                    id: a.id, tracks_total: a.size || 0, score: 0, title_rate: 0 }, q2, request);
     }));
   } catch (e) {
     if (!isCurrentModalRequest(request)) return;
-    $("#modalBody").innerHTML = versionSearchHtml({
+    $("#modalBody").innerHTML = MLD.actions.versionSearchHtml({
       name: q2.album_name || al.name || "",
       artist: q2.artist || al.artist || "",
       platforms: q2.platforms || "all",
     }) + `<div class="empty">${tr("版本查询失败：{error}", { error: esc(e.message) })}</div>`;
-    bindVersionSearch(albumId, q2);
+    MLD.actions.bindVersionSearch(albumId, q2);
   }
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { openVersions });
+/* 选版提交：禁用候选按钮、记录平台映射、刷新曲库并衔接下载预览 */
+async function pickAlbumVersion(albumId, v, q2, request) {
+  // 连点不同版本会并发发多个 /api/album/name，最终存下哪个取决于服务端完成顺序，
+  // 不一定是用户最后点的那个。提交期间把所有候选按钮一起禁用。
+  const btns = $$("#modalBody [data-pick], #modalBody [data-manual], #vTrackFallback");
+  if (btns.some(b => b.disabled)) return;
+  btns.forEach(b => { b.disabled = true; });
+  try {
+    toast(tr("正在记录平台专辑匹配…"));
+    const r = await api("/api/album/name", { method: "POST", body: JSON.stringify({
+      album_id: albumId, name: v.name, artist: v.artist, year: v.year,
+      source: v.source, album_meta_id: v.id, tracks_total: v.tracks_total,
+      score: v.score || 0, title_rate: v.title_rate || 0,
+      download: false,
+    }) });
+    if (!isCurrentModalRequest(request)) return;
+    hideModal();
+    const afterClose = modalRequestSeq;
+    await loadLibrary(); MLD.main.renderMain();
+    const base = tr("已设为「{name}」{year}{songs}", {
+      name: v.name,
+      year: v.year ? tr("（{year}）", { year: v.year }) : "",
+      songs: r.songs ? tr(" · 平台曲目 {n}", { n: r.songs }) : "",
+    });
+    toast(base);
+    // 曲库刷新期间若已打开其它弹窗，旧选版流程不得再抢回弹窗。
+    if (!q2.matchOnly && afterClose === modalRequestSeq) MLD.actions.previewAlbumDownload(albumId, {});
+  } catch (e) {
+    toast(tr("设置失败：{error}", { error: e.message }), "err");
+    if (isCurrentModalRequest(request)) btns.forEach(b => { b.disabled = false; });
+  }
+}
+
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { pickAlbumVersion });
 
 function showModal(title, sub, html, footer) {
   const request = ++modalRequestSeq;

@@ -50,7 +50,7 @@ function applyLiveResolveItems(j, w) {
 function renderMainKeepScroll() {
   const view = $("#mainView");
   const top = view ? view.scrollTop : 0;
-  renderMain();
+  MLD.main.renderMain();
   if (view) view.scrollTop = top;
 }
 
@@ -70,7 +70,7 @@ function downloadAlbumFlow(albumId, opts) {
   const al = albumById(albumId);
   if (!al) return toast(tr("专辑不在当前曲库"), "err");
   // 未匹配：直接进版本列表，选完后直接进下载对比，不再多弹一层确认。
-  if (!albumIsMatched(al)) return openVersions(albumId, {});
+  if (!albumIsMatched(al)) return MLD.actions.openVersions(albumId, {});
   return previewAlbumDownload(albumId, q);
 }
 
@@ -84,7 +84,7 @@ function showPreviewError(title, albumId, q, msg) {
   const retry = $("#pvRetry");
   if (retry) retry.addEventListener("click", () => previewAlbumDownload(albumId, q));
   const vers = $("#pvVersions");
-  if (vers) vers.addEventListener("click", () => openVersions(albumId, {}));
+  if (vers) vers.addEventListener("click", () => MLD.actions.openVersions(albumId, {}));
 }
 
 async function previewAlbumDownload(albumId, opts) {
@@ -94,7 +94,7 @@ async function previewAlbumDownload(albumId, opts) {
             `<div class="empty"><span class="spin"></span>${tr("检索平台歌词，逐首生成差异，不会写盘…")}</div>`);
   try {
     // 整张预览改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = await runQueryJob(api("/api/album/download/preview", {
+    const d = await MLD.actions.runQueryJob(api("/api/album/download/preview", {
       method: "POST",
       body: JSON.stringify({ album_id: albumId, force_all: !!q.forceAll }),
     }), tr("生成整张专辑预览"), request);
@@ -103,7 +103,7 @@ async function previewAlbumDownload(albumId, opts) {
       showPreviewError(title, albumId, q, d.__error__);
       return;
     }
-    if (!d.matched) return openVersions(albumId, {});
+    if (!d.matched) return MLD.actions.openVersions(albumId, {});
     renderDownloadPreview(d, q);
   } catch (e) {
     if (!isCurrentModalRequest(request)) return;
@@ -302,13 +302,13 @@ function renderDownloadPreview(d, opts) {
     if (!sel.length) return toast(tr("先勾选要下载的曲目"));
     const selSet = new Set(sel);
     const overwrites = items.filter(it => selSet.has(it.id) && it.status !== "missing").map(it => it.id);
-    const body = withDryRun({
+    const body = MLD.actions.withDryRun({
       ids: sel,
       mode: "selected",
       overwrite_ids: overwrites,
     });
     hideModal();
-    await startJob(api("/api/download", { method: "POST", body: JSON.stringify(body) }),
+    await MLD.actions.startJob(api("/api/download", { method: "POST", body: JSON.stringify(body) }),
       tr("下载歌词（{n} 首）", { n: sel.length }));
   }));
 }
@@ -321,7 +321,7 @@ async function downloadAlbums(ids) {
     const al = albumById(id);
     return al && !albumIsMatched(al);
   });
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     local_fix: false,
     download: true,
     tag_fix: false,
@@ -333,7 +333,7 @@ async function downloadAlbums(ids) {
     album_ids: ids,
     title: tr("下载歌词（{n} 张专辑）", { n: ids.length }),
   });
-  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }),
+  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }),
     tr("下载歌词（{n} 张专辑）", { n: ids.length }));
 }
 
@@ -357,21 +357,21 @@ async function fixAlbum(al) {
   }
   const ids = [];
   (al.tracks || []).forEach(t => {
-    if (localActionsFor(t).length) ids.push(t.id);
+    if (MLD.actions.localActionsFor(t).length) ids.push(t.id);
   });
   if (!ids.length) return toast(tr("这张专辑没有可本地修复的问题"));
-  await startJob(api("/api/fix", {
+  await MLD.actions.startJob(api("/api/fix", {
     method: "POST",
-    body: JSON.stringify(withDryRun({ ids }))
+    body: JSON.stringify(MLD.actions.withDryRun({ ids }))
   }), tr("修复本专辑"));
 }
 
 async function fixTracks(ids) {
   const tracks = ids.map(id => S.tracks[id]).filter(Boolean);
-  if (!tracks.some(t => localActionsFor(t).length)) return toast(tr("该曲目没有可本地修复的问题"));
-  await startJob(api("/api/fix", {
+  if (!tracks.some(t => MLD.actions.localActionsFor(t).length)) return toast(tr("该曲目没有可本地修复的问题"));
+  await MLD.actions.startJob(api("/api/fix", {
     method: "POST",
-    body: JSON.stringify(withDryRun({ ids })),
+    body: JSON.stringify(MLD.actions.withDryRun({ ids })),
   }), tr("修复"));
 }
 
@@ -385,9 +385,9 @@ async function renameAudioTrack(id) {
   if (!S.config.rename_audio_with_lrc) {
     return toast(tr("请先在设置里开启「允许重命名音频文件」"), "err");
   }
-  await startJob(api("/api/fix", {
+  await MLD.actions.startJob(api("/api/fix", {
     method: "POST",
-    body: JSON.stringify(withDryRun({ ids: [id], actions: ["rename_audio"] })),
+    body: JSON.stringify(MLD.actions.withDryRun({ ids: [id], actions: ["rename_audio"] })),
   }), tr("重命名音频"), () => refreshData());
 }
 
@@ -416,3 +416,7 @@ async function cancelModalJobs(request) {
     } catch (e) { /* 任务可能已自然结束，忽略 */ }
   }
 }
+
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, renderMainKeepScroll, autoMatchAlbum, downloadAlbumFlow, showPreviewError, previewAlbumDownload, compareLyricLinesHTML, pvTrackMeta, pvTrackPickable, renderDownloadPreview, downloadAlbums, downloadTracks, fixAlbum, fixTracks, fixTrackCode, renameAudioTrack, trackModalJob, cancelModalJobs });

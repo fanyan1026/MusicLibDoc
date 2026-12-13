@@ -26,7 +26,7 @@ async function confirmAlbumSuggestion(al) {
   toast(tr("已确认匹配「{name}」", { name: al.suggest }));
   try {
     await loadLibrary();
-    renderMain();
+    MLD.main.renderMain();
   } catch (e) {
     // 已经写入成功，只是列表没刷新出来：不要报「确认失败」让人重复点。
     toast(tr("已确认匹配，但刷新列表失败，请刷新页面查看"), "warn");
@@ -35,7 +35,7 @@ async function confirmAlbumSuggestion(al) {
 
 async function autoProcessAlbums(ids, label) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     local_fix: true,
     download: true,
     tag_fix: false,
@@ -48,7 +48,7 @@ async function autoProcessAlbums(ids, label) {
     album_ids: ids,
     title: label || tr("自动处理（{n} 张专辑）", { n: ids.length }),
   });
-  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label || tr("自动处理 {n} 张专辑", { n: ids.length }));
+  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label || tr("自动处理 {n} 张专辑", { n: ids.length }));
 }
 
 async function previewAlbumTags(albumId) {
@@ -72,22 +72,22 @@ async function scrapeAlbumTags(ids) {
   if (ids.length === 1) return previewAlbumTags(ids[0]);
   const label = tr("刮削标签与封面（{n} 张专辑）", { n: ids.length });
   // 必须走 withDryRun：勾了「仅预检不写入」时后端 tag_fix 默认仍会真写标签和封面。
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     local_fix: false, download: false, tag_fix: true, album_match: true,
     instrumental: false, fill_meta: true, album_ids: ids, title: label,
   });
-  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
+  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
 }
 
 async function scrapeTrackTags(idOrIds) {
   const ids = Array.isArray(idOrIds) ? idOrIds : (idOrIds ? [idOrIds] : []);
   if (!ids.length) return;
   const label = tr("刮削标签与封面（{n} 首）", { n: ids.length });
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     local_fix: false, download: false, tag_fix: true, album_match: true,
     instrumental: false, fill_meta: true, ids, title: label,
   });
-  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
+  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */

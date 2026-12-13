@@ -176,7 +176,10 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.actions?.resolveAlbums === "function"
       && typeof window.MLD?.actions?.openVersions === "function"
       && typeof window.MLD?.actions?.versionSearchHtml === "function"
-      && typeof window.MLD?.actions?.unmatchAlbum === "function",
+      && typeof window.MLD?.actions?.unmatchAlbum === "function"
+      && typeof window.MLD?.actions?.albumById === "function"
+      && typeof window.MLD?.actions?.previewAlbumDownload === "function"
+      && typeof window.MLD?.actions?.pickAlbumVersion === "function",
     events: ["main", "settings", "jobs"].every(k => typeof window.MLD?.events?.[k] === "function"),
     hooks: Array.isArray(window.MLD?.init?.hooks) ? window.MLD.init.hooks.length : -1,
   }));

@@ -14,7 +14,7 @@ async function unmatchAlbum(al) {
     toast(tr("已取消匹配"));
     try {
       await loadLibrary();
-      renderMain();
+      MLD.main.renderMain();
     } catch (e) {
       toast(tr("已取消匹配，但刷新列表失败，请刷新页面查看"), "warn");
     }

@@ -26,7 +26,7 @@ async function flagTracks(ids, flag, value) {
     // 批量标记必须跟单曲标记一样尊重「仅预检不写入」：后端 dry_run 缺省是实写，
     // 漏传时勾了预检也会真的写标记和占位歌词。
     const r = await api("/api/track/flag-batch", {
-      method: "POST", body: JSON.stringify(withDryRun({ ids, flag, value }))
+      method: "POST", body: JSON.stringify(MLD.actions.withDryRun({ ids, flag, value }))
     });
     const msg = r.message_code
       ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
@@ -35,7 +35,7 @@ async function flagTracks(ids, flag, value) {
     if (Array.isArray(r.skipped) && r.skipped.length) showFlagSkipped(label, r.skipped);
     S.selTracks.clear();
     (r.tracks || []).forEach(patchLocalTrack);
-    renderMain();
+    MLD.main.renderMain();
     refreshData();
   } catch (e) { toast(tr("{action}失败：{error}", { action: label, error: e.message }), "err"); }
 }

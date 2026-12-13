@@ -16,13 +16,13 @@ function albumUiState(al) {
   // 曲目明细是打开专辑时才拉的：没拉过时用 -1 表示「还没算」，卡片上改显示问题数，
   // 真正点「修复」时再补拉（见 fixAlbum）。
   const loaded = !!(al && Array.isArray(al.tracks));
-  const fixable = loaded ? al.tracks.filter(t => localActionsFor(t).length).length : -1;
+  const fixable = loaded ? al.tracks.filter(t => MLD.actions.localActionsFor(t).length).length : -1;
   return { matched, missing, issues, tracks, diff, fixable };
 }
 
 function albumCardActions(al) {
   const view = `<button data-act="view" data-album="${al.id}" title="${tr("打开专辑详情")}">${tr("查看专辑")}</button>`;
-  if (!albumIsMatched(al)) {
+  if (!MLD.actions.albumIsMatched(al)) {
     return view
       + `<button data-act="match" data-album="${al.id}" class="primary" title="${tr("只建立平台专辑映射，不下载歌词")}">${tr("匹配专辑")}</button>`
       + `<button data-act="dl" data-album="${al.id}" title="${tr("先选平台专辑（元数据），再进入歌词预览；确认后才写盘")}">${tr("下载歌词")}</button>`
@@ -71,7 +71,7 @@ function selectedDownloadTrackIds() {
 // 不弹选版本/预览确认。后端下载分支自带纯音乐/锁定歌词跳过 + 下载前二次确认，
 // 不会覆盖已校对歌词。与本地修复任务互不互斥，两个任务条并行推进。
 async function autoDownloadForFix(ids) {
-  const body = withDryRun({
+  const body = MLD.actions.withDryRun({
     ids,
     download: true,
     local_fix: false,
@@ -109,7 +109,7 @@ async function batchFixSelected(kind) {
     // 下载任务会写整份带时间轴的 UTF-8 歌词，顺带解决编码问题；两个任务并行
     // 写同一 .lrc 时，本地的 ActConvertEncoding 读旧内容写回会覆盖掉新歌词。
     const localIds = dlIds.length ? selectedTrackIds().filter(id => !dlIds.includes(id)) : undefined;
-    if (!localIds || localIds.length) await batchFixTracks(codes, localIds);
+    if (!localIds || localIds.length) await MLD.actions.batchFixTracks(codes, localIds);
   }
   if (dlIds.length) await autoDownloadForFix(dlIds);
 }
@@ -121,12 +121,12 @@ function openAlbumPlan(ids, overwrite, mode) {
   if (!list.length) return toast(tr("先勾选专辑"), "err");
   if (list.length === 1) {
     const al = list[0];
-    if (!albumIsMatched(al)) {
+    if (!MLD.actions.albumIsMatched(al)) {
       // 从「下载歌词」进来：先选平台专辑（元数据），选完直接进歌词预览。
       // 从「整理所选」进来：只匹配，不下载。
-      return openVersions(al.id, wantDownload ? {} : { matchOnly: true });
+      return MLD.actions.openVersions(al.id, wantDownload ? {} : { matchOnly: true });
     }
-    return previewAlbumDownload(al.id, { forceAll: !!overwrite });
+    return MLD.actions.previewAlbumDownload(al.id, { forceAll: !!overwrite });
   }
   const rows = list.map(al => {
     const ui = albumUiState(al);
@@ -163,14 +163,14 @@ function openAlbumPlan(ids, overwrite, mode) {
     const act = b.getAttribute("data-plan-act");
     hideModal();
     if (act === "download") {
-      const al = albumById(id);
-      if (al && !albumIsMatched(al)) openVersions(id, {});
-      else previewAlbumDownload(id, { forceAll: !!overwrite });
+      const al = MLD.actions.albumById(id);
+      if (al && !MLD.actions.albumIsMatched(al)) MLD.actions.openVersions(id, {});
+      else MLD.actions.previewAlbumDownload(id, { forceAll: !!overwrite });
     }
-    else if (act === "match") autoMatchAlbum(albumById(id));
-    else if (act === "fix") fixAlbum(albumById(id));
-    else if (act === "verify") verifyContent([id]);
-    else previewAlbumDownload(id, { forceAll: !!overwrite });
+    else if (act === "match") MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
+    else if (act === "fix") MLD.actions.fixAlbum(MLD.actions.albumById(id));
+    else if (act === "verify") MLD.actions.verifyContent([id]);
+    else MLD.actions.previewAlbumDownload(id, { forceAll: !!overwrite });
   }));
 }
 

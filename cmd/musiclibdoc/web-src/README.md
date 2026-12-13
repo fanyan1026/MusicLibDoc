@@ -21,7 +21,8 @@
 | `06d-actions-auto.js` | 确认建议版本、自动处理、标签预览与批量刮削 |
 | `06e1-version-search.js` | 版本手动查询条：表单渲染与按钮/回车绑定 |
 | `06e2-unmatch.js` | 取消专辑平台匹配：确认、提交与局部刷新 |
-| `06e3-version-picker.js` | 版本候选列表与选版流程：查询任务、渲染、选版提交 |
+| `06e3-version-picker.js` | 版本候选查询、列表渲染与按钮绑定 |
+| `06e4-version-pick.js` | 选版提交：禁用按钮、记录映射、刷新与下载预览衔接 |
 | `07-modal.js` | 弹窗、候选对比、元数据编辑器、试听；暴露 `MLD.ui.showModal` / `hideModal` |
 | `08-jobs.js` | 任务列表、轮询、任务详情 |
 | `09-settings.js` | 刷新与自动刷新、操作记录、试听/封面缓存、通知预校验、目录访问体检、`openDrawer` 总装 |
@@ -45,7 +46,7 @@
 - **页面入口/事件模块用 IIFE + `MLD` 暴露**：内部函数留在模块作用域，跨模块调用走
   `MLD.dom` / `MLD.net` / `MLD.pages` / `MLD.about` / `MLD.nav` / `MLD.events`。
 - **04/06 先做物理切分 + 命名空间挂载**：函数仍保留顶层声明，旧调用点无需改动；
-  新代码优先走 `MLD.main` / `MLD.actions`，等旧调用点清零后再收进 IIFE。
+  04/06 内部高频跨文件调用已切到 `MLD.main` / `MLD.actions`，其余旧调用点继续渐进迁移。
 - **渐进迁移**：旧调用点仍可使用全局 `S` / `$` / `api`，新模块只依赖 `MLD`；
   等旧调用点清零后再考虑 ES module + bundler。
 - **不引入构建依赖**：当前仍只用仓库已有的 python3；ES module 阶段再评估 esbuild。

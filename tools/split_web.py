@@ -39,6 +39,7 @@ CUTS = [
     ("06e1-version-search.js", "versionSearchHtml"),
     ("06e2-unmatch.js", "unmatchAlbum"),
     ("06e3-version-picker.js", "openVersions"),
+    ("06e4-version-pick.js", "pickAlbumVersion"),
     ("07-modal.js", "showModal"),
     ("08-jobs.js", "fmtTimeCS"),
     ("09-settings.js", "refreshData"),

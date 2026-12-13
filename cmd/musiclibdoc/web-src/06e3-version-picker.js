@@ -14,15 +14,15 @@ async function openVersions(albumId, opts) {
   if (q2.platforms) qs.push("platforms=" + encodeURIComponent(q2.platforms));
   try {
     // 专辑版本查询改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = (await runQueryJob(api("/api/album/versions?" + qs.join("&")), tr("查询专辑版本"), request)) || {};
+    const d = (await MLD.actions.runQueryJob(api("/api/album/versions?" + qs.join("&")), tr("查询专辑版本"), request)) || {};
     if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
-      $("#modalBody").innerHTML = versionSearchHtml({
+      $("#modalBody").innerHTML = MLD.actions.versionSearchHtml({
         name: q2.album_name || al.name || "",
         artist: q2.artist || al.artist || "",
         platforms: q2.platforms || "all",
       }) + `<div class="empty">${tr("版本查询失败：{error}", { error: esc(d.__error__) })}</div>`;
-      bindVersionSearch(albumId, q2);
+      MLD.actions.bindVersionSearch(albumId, q2);
       return;
     }
     // 后端在专辑已不在曲库时会返回 versions=null；直接读 .length 会抛
@@ -31,40 +31,10 @@ async function openVersions(albumId, opts) {
     const artistAlbums = Array.isArray(d && d.artist_albums) ? d.artist_albums : [];
     const localCount = Number((d && d.local_count) || 0);
     const cur = d.current && d.current.name || "";
-    const pickVersion = async (v) => {
-      // 连点不同版本会并发发多个 /api/album/name，最终存下哪个取决于服务端完成顺序，
-      // 不一定是用户最后点的那个。提交期间把所有候选按钮一起禁用。
-      const btns = $$("#modalBody [data-pick], #modalBody [data-manual], #vTrackFallback");
-      if (btns.some(b => b.disabled)) return;
-      btns.forEach(b => { b.disabled = true; });
-      try {
-        toast(tr("正在记录平台专辑匹配…"));
-        const r = await api("/api/album/name", { method: "POST", body: JSON.stringify({
-          album_id: albumId, name: v.name, artist: v.artist, year: v.year,
-          source: v.source, album_meta_id: v.id, tracks_total: v.tracks_total,
-          score: v.score || 0, title_rate: v.title_rate || 0,
-          download: false,
-        }) });
-        if (!isCurrentModalRequest(request)) return;
-        hideModal();
-        const afterClose = modalRequestSeq;
-        await loadLibrary(); renderMain();
-        const base = tr("已设为「{name}」{year}{songs}", {
-          name: v.name,
-          year: v.year ? tr("（{year}）", { year: v.year }) : "",
-          songs: r.songs ? tr(" · 平台曲目 {n}", { n: r.songs }) : "",
-        });
-        toast(base);
-        // 曲库刷新期间若已打开其它弹窗，旧选版流程不得再抢回弹窗。
-        if (!q2.matchOnly && afterClose === modalRequestSeq) previewAlbumDownload(albumId, {});
-      } catch (e) {
-        toast(tr("设置失败：{error}", { error: e.message }), "err");
-        if (isCurrentModalRequest(request)) btns.forEach(b => { b.disabled = false; });
-      }
-    };
+
     let html = "";
     if (d.error) html += `<div class="empty">${esc(trApi(d))}</div>`;
-    html += versionSearchHtml({
+    html += MLD.actions.versionSearchHtml({
       name: q2.album_name || d.query || d.hint || al.name || "",
       artist: q2.artist || d.artist || al.artist || "",
       platforms: q2.platforms || "all",
@@ -114,27 +84,27 @@ async function openVersions(albumId, opts) {
     }
     html += `<div class="hint">${tr("同一张专辑的白金版/豪华版/再版曲目数不同，按上面「本地命中」挑最贴合的即可。")}${q2.matchOnly ? tr("选定后只记住平台专辑和曲目表，不下载歌词；需要歌词再点「预览补缺 / 整张预览」。") : tr("选定后进入下载预览，确认后才写盘。")}</div>`;
     $("#modalBody").innerHTML = html;
-    bindVersionSearch(albumId, q2);
+    MLD.actions.bindVersionSearch(albumId, q2);
     const fbBtn = $("#vTrackFallback");
     if (fbBtn) fbBtn.addEventListener("click", () => {
       hideModal();
-      fallbackAlbumTracks([albumId]);
+      MLD.actions.fallbackAlbumTracks([albumId]);
     });
     $$("#modalBody [data-pick]").forEach(b => b.addEventListener("click", () =>
-      pickVersion(versions[Number(b.getAttribute("data-pick"))] || {})));
+      MLD.actions.pickAlbumVersion(albumId, versions[Number(b.getAttribute("data-pick"))] || {}, q2, request)));
     $$("#modalBody [data-manual]").forEach(b => b.addEventListener("click", () => {
       const a = others[Number(b.getAttribute("data-manual"))];
-      pickVersion({ name: a.name, artist: a.artist, year: a.year, source: a.source,
-                    id: a.id, tracks_total: a.size || 0, score: 0, title_rate: 0 });
+      MLD.actions.pickAlbumVersion(albumId, { name: a.name, artist: a.artist, year: a.year, source: a.source,
+                    id: a.id, tracks_total: a.size || 0, score: 0, title_rate: 0 }, q2, request);
     }));
   } catch (e) {
     if (!isCurrentModalRequest(request)) return;
-    $("#modalBody").innerHTML = versionSearchHtml({
+    $("#modalBody").innerHTML = MLD.actions.versionSearchHtml({
       name: q2.album_name || al.name || "",
       artist: q2.artist || al.artist || "",
       platforms: q2.platforms || "all",
     }) + `<div class="empty">${tr("版本查询失败：{error}", { error: esc(e.message) })}</div>`;
-    bindVersionSearch(albumId, q2);
+    MLD.actions.bindVersionSearch(albumId, q2);
   }
 }
 

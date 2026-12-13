@@ -2,8 +2,8 @@
 function renderMain() {
   // 待整理工作台是独立页面：后台刷新（扫描/整理任务回调）不能把它顶回乐库视图。
   if (S.toolPage) return;
-  renderMenu();
-  updateSelInfo();
+  MLD.main.renderMenu();
+  MLD.main.updateSelInfo();
   // 目录模式也显示右侧搜索框：搜的是右侧曲目列表（歌曲/演唱者），与专辑模式共用同一个输入框。
   const showSearch = S.sideTab === "dir" || (!(S.view === "tracks" && S.statKind) && !(S.view === "detail" && S.currentAlbum));
   $("#mainSearch").classList.toggle("hidden", !showSearch);
@@ -83,8 +83,8 @@ function renderMenu() {
   // 只留目录专属动作栏，避免两个模式的入口混在一起。
   if (S.sideTab === "dir") {
     $("#filterChips").innerHTML = `<div class="menu-row"><span class="menu-empty">${tr("目录模式 · 从左侧选文件夹，可整夹修改标签")}</span></div>`;
-    renderToolActions();
-    updateSelInfo();
+    MLD.main.renderToolActions();
+    MLD.main.updateSelInfo();
     return;
   }
   // 第一行永远是全库口径的八个主类目；只有选中艺术家时，第二行才出现「范围 · 艺术家」。
@@ -158,7 +158,7 @@ function renderMenu() {
       toast(tr("列表加载失败：{error}", { error: e.message }), "err");
     }
   }));
-  renderToolActions();
+  MLD.main.renderToolActions();
   const activeTab = $("#filterChips .menu-tab.active");
   if (activeTab) activeTab.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
