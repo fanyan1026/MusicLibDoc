@@ -73,12 +73,13 @@ chmod +x MusicLibDoc-linux-amd64
 要求 Go 1.26.0+（以 `go.mod` 为准）。
 
 ```bash
-go test ./...
+go test ./... -coverprofile=coverage.out
 go vet ./...
 python3 tools/build_web.py --check    # 改了 web-src 后必须重建前端产物
 python3 tools/check_hardcode.py
 python3 tools/check_i18n.py
 python3 tools/check_docs.py
+python3 tools/check_coverage.py coverage.out   # 覆盖率不倒退，基线见 tools/coverage_baseline.json
 python3 tools/build_fpk.py --arch all --build
 ```
 

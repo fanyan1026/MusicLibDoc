@@ -41,12 +41,13 @@ Open `http://127.0.0.1:8899` and complete the first-run setup.
 ## Build
 
 ```bash
-go test ./...
+go test ./... -coverprofile=coverage.out
 go vet ./...
 python3 tools/build_web.py --check
 python3 tools/check_hardcode.py
 python3 tools/check_i18n.py
 python3 tools/check_docs.py
+python3 tools/check_coverage.py coverage.out   # per-package coverage ratchet
 go build -trimpath -o build/MusicLibDoc ./cmd/musiclibdoc
 python3 tools/build_fpk.py
 ```

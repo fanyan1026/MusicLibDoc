@@ -70,6 +70,11 @@ jobs:
           go test -coverprofile=coverage.out ./...
           go tool cover -func=coverage.out
 
+      - name: Coverage gate
+        # 按包 ratchet：只拦「比基线更低」，基线在 tools/coverage_baseline.json。
+        # 测试增加后运行 python3 tools/check_coverage.py coverage.out --write 刷新。
+        run: python3 tools/check_coverage.py coverage.out
+
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v4

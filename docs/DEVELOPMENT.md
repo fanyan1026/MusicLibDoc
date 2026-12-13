@@ -18,8 +18,9 @@ C:\Users\<你>\DoubaoWork\tools\go\bin\go.exe
 ## 本地开发
 
 ```bash
-go test ./...
+go test ./... -coverprofile=coverage.out
 go vet ./...
+python tools/check_coverage.py coverage.out
 python tools/check_docs.py
 python tools/check_hardcode.py
 python tools/check_i18n.py
@@ -27,6 +28,8 @@ go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 ```
 
 打开 `http://127.0.0.1:8899`。首次启动需要一个设置码，本地会在数据目录生成 `setup-code.txt`。
+
+覆盖率门禁是**按包 ratchet**：`tools/coverage_baseline.json` 记每个包的基线，只拦「比基线更低」（有人删断言或漏跑测试）。`-coverprofile` 只统计包内自测，跨包调用不算，所以数字偏低是正常的，别拿它当绝对目标。补完测试后运行 `python tools/check_coverage.py coverage.out --write` 刷新基线。
 
 ## 构建
 

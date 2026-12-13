@@ -1,0 +1,24 @@
+{
+  "tolerance": 0.5,
+  "packages": {
+    "cmd/musiclibdoc": 15.17,
+    "internal/albummeta": 22.12,
+    "internal/auditmeta": 100.0,
+    "internal/avio": 32.0,
+    "internal/core": 47.13,
+    "internal/cue": 57.34,
+    "internal/fix": 36.27,
+    "internal/httpapi": 22.85,
+    "internal/intake": 80.88,
+    "internal/jobs": 22.77,
+    "internal/match": 16.49,
+    "internal/media": 74.13,
+    "internal/notify": 38.35,
+    "internal/organize": 72.31,
+    "internal/provider": 25.62,
+    "internal/scan": 71.56,
+    "internal/store": 62.03,
+    "internal/tagio": 57.14,
+    "internal/trimapi": 70.0
+  }
+}
