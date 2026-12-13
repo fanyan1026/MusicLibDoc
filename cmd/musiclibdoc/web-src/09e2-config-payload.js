@@ -3,7 +3,6 @@
  * @export pages: settings, settings.configSaveBody
  * @import dom: $
  * @import i18n: tr
- * @import pages: settings
  * @import settings: notifyFormBody
  * @import tools: orgCategoryTablePayload, orgRegionsPayload
  */

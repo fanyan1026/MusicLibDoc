@@ -275,7 +275,7 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.settings?.startLibraryAutoRefresh === "function",
     settingsDrawer: typeof window.MLD?.settings?.setDrawerTab === "function"
       && typeof window.MLD?.settings?.openAuditHistory === "function"
-      && typeof window.MLD?.settings?.fmtBytes === "function",
+      && typeof window.MLD?.core?.fmtBytes === "function",
     settingsOpen: typeof window.MLD?.settings?.openDrawer === "function"
       && typeof window.MLD?.settings?.loadCatDirCandidates === "function",
     settingsPanels: typeof window.MLD?.settings?.loadCacheInfo === "function"

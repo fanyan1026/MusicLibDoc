@@ -6,7 +6,6 @@
  * @import i18n: tr
  * @import library: loadLibrary
  * @import main: renderMain
- * @import shared: modalRequestSeq
  * @import ui: hideModal, isCurrentModalRequest
  */
 (function (MLD) {

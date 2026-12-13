@@ -36,16 +36,21 @@ DEPS_JSON = WEB_SRC / "deps.json"
 # 唯一全局入口对象，允许它自己是全局。
 ROOT = "MLD"
 
+# 纯数据体命名空间：成员是可变状态（不是函数接口）。
+# 它们由 00-state 初始化，别处只是读写字段；把「写字段」当成「导出接口」会让
+# 同一份状态在多个分段之间凭空生成互相依赖的边（设置面板与抽屉就是这样成环的）。
+DATA_CONTAINERS = {"shared"}
+
 IDENT = r"[A-Za-z_$][\w$]*"
 CONTAINER_PATH = r"(?:" + IDENT + r"(?:\." + IDENT + r")*)"
 ASSIGN_OPEN = re.compile(r"Object\.assign\(\s*MLD\.(" + CONTAINER_PATH + r")\s*,\s*\{")
 CONTAINER_INIT = re.compile(r"MLD\.(" + CONTAINER_PATH + r")\s*=\s*MLD\.\1\s*\|\|")
 # `MLD.x = MLD.x || { hooks: [] }`：容器初始化时顺带写了初始成员
 CONTAINER_INIT_LITERAL = re.compile(r"MLD\.(" + CONTAINER_PATH + r")\s*=\s*MLD\.\1\s*\|\|\s*\{")
-# `MLD.state = S;`：容器是外部对象（数据体），成员无法静态枚举，按不透明容器放行
-CONTAINER_OPAQUE = re.compile(
-    r"MLD\.(" + CONTAINER_PATH + r")\s*=\s*(" + IDENT + r")\s*;"
-)
+# `MLD.state = S;`：容器是外部对象（数据体），成员无法静态枚举，按不透明容器放行。
+# 只认单段路径 —— 否则 `MLD.ui.showModal = showModal;` 会被误判成
+# 「把 showModal 这个容器交给外部对象」，凭空造出一个 ui.showModal 命名空间。
+CONTAINER_OPAQUE = re.compile(r"MLD\.(" + IDENT + r")\s*=\s*(" + IDENT + r")\s*;")
 LITERAL_INIT = re.compile(r"MLD\.(" + CONTAINER_PATH + r")\s*=\s*\{")
 MEMBER_ASSIGN = re.compile(
     r"MLD\.(" + CONTAINER_PATH + r")\.(" + IDENT + r")\s*=(?![=>])"
@@ -355,6 +360,9 @@ def main() -> int:
         for c in conts:
             containers.setdefault(c, p.name)
         opaque |= opaques
+        for c in DATA_CONTAINERS:
+            if c in exports:
+                opaque.add(c)      # 数据体：成员不参与「导出/引用」判定
         for c, members in exports.items():
             for mem in members:
                 owners.setdefault(c, []).append((mem, p.name))
@@ -365,7 +373,8 @@ def main() -> int:
     file_refs: dict[str, set[str]] = {}           # 文件 -> 引用到的 "容器.成员"
     for p in files:
         exports, _, _ = scan_file(p)
-        file_exports[p.name] = {f"{c}.{mem}" for c, members in exports.items() for mem in members}
+        file_exports[p.name] = {f"{c}.{mem}" for c, members in exports.items()
+                                if c not in DATA_CONTAINERS for mem in members}
 
     # 1 + 2：引用合法性 + 加载时解构晚加载
     for p in files:
@@ -385,6 +394,8 @@ def main() -> int:
                 continue
             container = ".".join(tail[:-1])
             member = tail[-1]
+            if container and f"{container}.{member}" in containers:
+                continue    # 拿的是二级命名空间本身（如 MLD.pages.settings），不是成员
             if container and container in containers:
                 if container in opaque:
                     continue    # 数据体容器（MLD.state 之类）成员不静态枚举
@@ -426,8 +437,10 @@ def main() -> int:
                             refs_here.add(f"{container}.{name}")
         file_refs[p.name] = refs_here
 
-    # 头部显式声明：有 @import/@export 的分段，声明必须与代码一致
+    # 头部显式声明：有 @import/@export 的分段，声明必须与代码一致。
+    # 这类问题单列，因为 --apply-headers / --write-manifest 正是来修它们的。
     headed = 0
+    hdr_problems: list[str] = []
     for p in files:
         text = p.read_text(encoding="utf-8", errors="replace")
         decl_in, decl_out = header_decls(text)
@@ -438,16 +451,16 @@ def main() -> int:
             # 只登记钩子、不导出任何东西的分段（如 10b4-bind-events、99-boot）合法：
             # 它们等价于 ES module 里的纯副作用 import，加载期行为由启动顺序门禁兜着。
             if not file_refs.get(p.name):
-                problems.append(f"{p.name}: 有 @import 却没有 @export，也没有任何引用")
+                hdr_problems.append(f"{p.name}: 有 @import 却没有 @export，也没有任何引用")
             continue
         for item in sorted(decl_out - file_exports.get(p.name, set())):
-            problems.append(f"{p.name}: 头部 @export {item}，但代码没有导出它")
+            hdr_problems.append(f"{p.name}: 头部 @export {item}，但代码没有导出它")
         for item in sorted(file_exports.get(p.name, set()) - decl_out):
-            problems.append(f"{p.name}: 导出了 {item}，但头部 @export 没写")
+            hdr_problems.append(f"{p.name}: 导出了 {item}，但头部 @export 没写")
         for item in sorted(decl_in - file_refs.get(p.name, set())):
-            problems.append(f"{p.name}: 头部 @import {item}，但代码没用它")
+            hdr_problems.append(f"{p.name}: 头部 @import {item}，但代码没用它")
         for item in sorted(file_refs.get(p.name, set()) - decl_in):
-            problems.append(f"{p.name}: 引用了 {item}，但头部 @import 没写")
+            hdr_problems.append(f"{p.name}: 引用了 {item}，但头部 @import 没写")
 
     if "--print-header" in sys.argv:
         picks = sys.argv[sys.argv.index("--print-header") + 1 :]
@@ -523,6 +536,7 @@ def main() -> int:
             print("  " + name)
 
     problems.extend(check_manifest(edges))
+    problems.extend(hdr_problems)
 
     if problems:
         print(f"分段依赖门禁失败：{len(problems)} 个问题")

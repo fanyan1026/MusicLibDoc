@@ -6,7 +6,6 @@
  * @import jobs: watchJob
  * @import net: api
  * @import settings: refreshData
- * @import shared: modalRequestSeq
  * @import ui: hideModal, isCurrentModalRequest, showModal
  */
 (function (MLD) {

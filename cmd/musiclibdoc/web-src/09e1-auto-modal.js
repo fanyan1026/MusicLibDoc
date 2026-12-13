@@ -5,7 +5,6 @@
  * @import dom: $
  * @import i18n: tr
  * @import net: api
- * @import pages: settings
  * @import settings: openDrawer
  * @import ui: hideModal, showModal
  */

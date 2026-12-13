@@ -1,13 +1,11 @@
 /*
- * @export settings: fmtBytes, openAuditHistory, setDrawerTab
- * @export shared: cacheBusyTimer
+ * @export settings: openAuditHistory, setDrawerTab
  * @import core: api, esc, toast
  * @import dom: $, $$
  * @import i18n: tr, trAuditAction
  * @import regions: loadOrgStyle
  * @import services: checkCookies
  * @import settings: loadCacheInfo, loadDirProbe, stopDirProbeTimer
- * @import shared: cacheBusyTimer, drawerOpen
  * @import ui: hideModal, showModal
  */
 (function (MLD) {
@@ -16,13 +14,6 @@ const { esc, api, toast } = MLD.core;
 const { tr, trAuditAction } = MLD.i18n;
 
 /* ---------------- 设置 ---------------- */
-function fmtBytes(n) {
-  n = Number(n) || 0;
-  if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
-  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
-  if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
-  return n + " B";
-}
 
 /* ---------------- 操作记录 ---------------- */
 
@@ -76,8 +67,8 @@ function setDrawerTab(name) {
   if (name === "cookie") MLD.services.checkCookies();
 }
 
-/* 设置抽屉辅助：字节格式化、操作记录、页签切换与目录候选。 */
+/* 设置抽屉辅助：操作记录、页签切换与目录候选。 */
 Object.assign(MLD.settings, {
-  fmtBytes, openAuditHistory, setDrawerTab,
+  openAuditHistory, setDrawerTab,
 });
 })(window.MLD = window.MLD || {});

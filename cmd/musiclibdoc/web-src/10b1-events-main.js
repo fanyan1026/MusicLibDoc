@@ -1,7 +1,6 @@
 /* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
  * @export events: main
- * @export shared: catDirRows
  * @import detail: setMoreTools, setSidebar
  * @import dom: $, $$
  * @import events: bindToolEvents
@@ -10,7 +9,6 @@
  * @import organize: previewOrganize
  * @import pages: settings.saveConfig
  * @import settings: openDrawer, setDrawerTab
- * @import shared: catDirRows
  * @import tools: bindCatDirRows, catDirSeedRows, closeDrawer, renderCatDirRows
  */
 (function (MLD) {

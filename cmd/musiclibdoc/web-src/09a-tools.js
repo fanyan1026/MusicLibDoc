@@ -1,5 +1,4 @@
 /*
- * @export shared: catDirRows
  * @export tools: BUILTIN_CATS, BUILTIN_CAT_CODES, MULTI_LANG_CODES, fillOrgForm
  * @import dom: $, $$
  * @import regions: categoryLines

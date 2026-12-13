@@ -208,9 +208,11 @@
 剩下两条满足后就可以开始切：
 
 1. **每个分段能列出明确依赖**：跨段依赖已落成 `web-src/deps.json`（使用方 -> 定义方 -> 成员，
-   当前 647 条，门禁强制“用了必须声明、声明必须用”），并且 116 段每段头部都有 `@import` / `@export`
+   当前 621 条，门禁强制“用了必须声明、声明必须用”），并且 116 段每段头部都有 `@import` / `@export`
    声明（由 `--apply-headers` 生成、门禁双向校验）；切模块时把每条改写成
    `import { loadLibrary } from "./02-library.js"` 并人工确认环路即可。
+   `MLD.shared` 是纯数据体（可变状态字段），不参与 import/export 判定：写字段不算导出，
+   否则同一份状态会在多个分段之间凭空长出互相依赖的边。
 2. **`99-boot.js` 是唯一启动入口**：已由 `check_segment_sideeffects.py` 锁住——除 `99-boot.js`
    的 `boot()` 外，任何分段在加载时只能定义、挂命名空间或 `MLD.init.register(fn)`，
    业务初始化（含事件绑定、`?statecheck=1` 诊断）全部走钩子，与拼接顺序无关。
@@ -219,8 +221,10 @@
 4. **测试覆盖模块边界**：保留现有 E2E，再补一层模块级 smoke 和循环依赖检查，不能只靠人眼回归。
 
 建议路径：先选低耦合、**且不在依赖环里**的分段试点。`python tools/check_segment_deps.py --cycles`
-会列出当前的结构：116 段里有 72 段互相依赖成一个大环（渲染 ↔ 动作 ↔ 任务条），另有一组 4 段的
-设置模块环；剩下 40 段是无环的，像 `09d0-regions-rules`、`06e3-version-list`、
-`03a1-dir-tags-form`、`08a-job-result` 这类“纯模板/纯计算”段最适合先切 `export`/`import`，
-其余模块继续走 `MLD`。试点稳定后再批量迁移，不做一次性重写——大环那 72 段要真正切 import，
-得先把“渲染调动作、动作再调渲染”的结构拆开，是另一个量级的工程。
+会列出当前的结构：116 段里剩一个大环（63 段，渲染 ↔ 动作 ↔ 任务条），另外 53 段无环。
+设置区那两个环（4 段的抽屉环、3 段的 `pages.settings` 环）已经拆掉：`shared.drawerOpen` /
+`shared.cacheBusyTimer` 归为数据体不算依赖，`fmtBytes` 从设置抽屉下沉到 `MLD.core`，
+二级命名空间 `MLD.pages.settings` 不再被当成成员。无环段里像 `09d0-regions-rules`、
+`06e3-version-list`、`03a1-dir-tags-form`、`08a-job-result` 这类“纯模板/纯计算”段最适合先切
+`export`/`import`，其余模块继续走 `MLD`。试点稳定后再批量迁移，不做一次性重写——大环那 63 段
+要真正切 import，得先把“渲染调动作、动作再调渲染”的结构拆开，是另一个量级的工程。

@@ -2,7 +2,6 @@
  * @export ui: hideModal, isCurrentModalRequest, showModal
  * @import actions: cancelModalJobs
  * @import dom: $
- * @import shared: modalRequestSeq
  */
 (function (MLD) {
 const S = MLD.state;

@@ -49,17 +49,11 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "00-state.js": [
-        "shared.refreshPromise"
-      ],
       "01-core.js": [
         "dom.$"
       ],
       "04b-main-render.js": [
         "main.renderMain"
-      ],
-      "09-settings.js": [
-        "shared.refreshPromise"
       ]
     },
     "02b-library-tracks.js": {
@@ -1032,9 +1026,6 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "00-state.js": [
-        "shared.modalRequestSeq"
-      ],
       "01-core.js": [
         "core.api",
         "core.toast",
@@ -1055,9 +1046,6 @@
       ]
     },
     "07-modal.js": {
-      "00-state.js": [
-        "shared.modalRequestSeq"
-      ],
       "01-core.js": [
         "dom.$"
       ],
@@ -1147,9 +1135,6 @@
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem"
-      ],
-      "00-state.js": [
-        "shared.modalRequestSeq"
       ],
       "01-core.js": [
         "core.esc",
@@ -1430,10 +1415,6 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "00-state.js": [
-        "shared.libStatsSig",
-        "shared.refreshPromise"
-      ],
       "01-core.js": [
         "core.api",
         "core.toast"
@@ -1456,9 +1437,6 @@
       ],
       "09c0-intake-model.js": [
         "intake.intakeDraftDirty"
-      ],
-      "99-boot.js": [
-        "shared.libStatsSig"
       ]
     },
     "09a-tools.js": {
@@ -1543,23 +1521,16 @@
       ]
     },
     "09a2-drawer.js": {
-      "00-state.js": [
-        "shared.cacheBusyTimer"
-      ],
       "01-core.js": [
         "dom.$"
       ],
       "09g-settings-panels.js": [
         "settings.cacheSectionVisible",
-        "settings.loadCacheInfo",
-        "shared.cacheBusyTimer"
+        "settings.loadCacheInfo"
       ],
       "09g3-settings-dirprobe.js": [
         "settings.loadDirProbe",
         "settings.stopDirProbeTimer"
-      ],
-      "09h-settings-drawer.js": [
-        "shared.cacheBusyTimer"
       ]
     },
     "09a2-services.js": {
@@ -1649,21 +1620,12 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "00-state.js": [
-        "shared.catDirRows"
-      ],
       "01-core.js": [
         "dom.$"
-      ],
-      "09a-tools.js": [
-        "shared.catDirRows"
       ],
       "09a0-tools-categories.js": [
         "tools.catDirSeedRows",
         "tools.escapeAttr"
-      ],
-      "10b1-events-main.js": [
-        "shared.catDirRows"
       ]
     },
     "09b-organize.js": {
@@ -1998,11 +1960,7 @@
       "09a2c-services-cookie.js": [
         "services.renderCookieSaved"
       ],
-      "09e1-auto-modal.js": [
-        "pages.settings"
-      ],
       "09e2-config-payload.js": [
-        "pages.settings",
         "pages.settings.configSaveBody"
       ],
       "09g2-settings-notify.js": [
@@ -2026,12 +1984,6 @@
         "ui.hideModal",
         "ui.showModal"
       ],
-      "09e-settings-save.js": [
-        "pages.settings"
-      ],
-      "09e2-config-payload.js": [
-        "pages.settings"
-      ],
       "09h1-settings-open.js": [
         "settings.openDrawer"
       ]
@@ -2046,12 +1998,6 @@
       "09a0-tools-categories.js": [
         "tools.orgCategoryTablePayload",
         "tools.orgRegionsPayload"
-      ],
-      "09e-settings-save.js": [
-        "pages.settings"
-      ],
-      "09e1-auto-modal.js": [
-        "pages.settings"
       ],
       "09g2-settings-notify.js": [
         "settings.notifyFormBody"
@@ -2070,22 +2016,11 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "00-state.js": [
-        "shared.cacheBusyTimer",
-        "shared.drawerOpen"
-      ],
       "01-core.js": [
         "core.api",
         "core.esc",
+        "core.fmtBytes",
         "dom.$"
-      ],
-      "09a2-drawer.js": [
-        "shared.cacheBusyTimer",
-        "shared.drawerOpen"
-      ],
-      "09h-settings-drawer.js": [
-        "settings.fmtBytes",
-        "shared.cacheBusyTimer"
       ]
     },
     "09g1-settings-autoscrape.js": {
@@ -2115,18 +2050,12 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "00-state.js": [
-        "shared.drawerOpen"
-      ],
       "01-core.js": [
         "core.API_BASE",
         "core.api",
         "core.esc",
         "core.toast",
         "dom.$"
-      ],
-      "09a2-drawer.js": [
-        "shared.drawerOpen"
       ],
       "09g-settings-panels.js": [
         "settings.cacheSectionVisible"
@@ -2155,10 +2084,6 @@
         "i18n.tr",
         "i18n.trAuditAction"
       ],
-      "00-state.js": [
-        "shared.cacheBusyTimer",
-        "shared.drawerOpen"
-      ],
       "01-core.js": [
         "core.api",
         "core.esc",
@@ -2170,10 +2095,6 @@
         "ui.hideModal",
         "ui.showModal"
       ],
-      "09a2-drawer.js": [
-        "shared.cacheBusyTimer",
-        "shared.drawerOpen"
-      ],
       "09a2d-services-cookie-check.js": [
         "services.checkCookies"
       ],
@@ -2181,8 +2102,7 @@
         "regions.loadOrgStyle"
       ],
       "09g-settings-panels.js": [
-        "settings.loadCacheInfo",
-        "shared.cacheBusyTimer"
+        "settings.loadCacheInfo"
       ],
       "09g3-settings-dirprobe.js": [
         "settings.loadDirProbe",
@@ -2285,9 +2205,6 @@
         "i18n.currentLang",
         "i18n.setLang"
       ],
-      "00-state.js": [
-        "shared.catDirRows"
-      ],
       "01-core.js": [
         "dom.$",
         "dom.$$"
@@ -2299,9 +2216,6 @@
         "detail.setMoreTools",
         "detail.setSidebar"
       ],
-      "09a-tools.js": [
-        "shared.catDirRows"
-      ],
       "09a0-tools-categories.js": [
         "tools.catDirSeedRows"
       ],
@@ -2309,7 +2223,6 @@
         "tools.closeDrawer"
       ],
       "09a5-tools-table.js": [
-        "shared.catDirRows",
         "tools.bindCatDirRows",
         "tools.renderCatDirRows"
       ],

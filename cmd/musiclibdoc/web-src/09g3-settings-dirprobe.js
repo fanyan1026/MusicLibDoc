@@ -4,7 +4,6 @@
  * @import dom: $
  * @import i18n: tr
  * @import settings: cacheSectionVisible
- * @import shared: drawerOpen
  */
 (function (MLD) {
 const { $ } = MLD.dom;

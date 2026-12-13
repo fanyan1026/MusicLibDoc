@@ -1,9 +1,7 @@
 /*
- * @export shared: catDirRows
  * @export tools: bindCatDirRows, renderCatDirRows
  * @import dom: $
  * @import i18n: tr
- * @import shared: catDirRows
  * @import tools: catDirSeedRows, escapeAttr
  */
 (function (MLD) {

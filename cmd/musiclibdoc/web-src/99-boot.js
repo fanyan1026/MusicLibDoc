@@ -1,6 +1,5 @@
 /* 启动编排：只做 health 检查、初始化钩子、首屏数据加载。
  * 具体页面逻辑在 09x/10x 模块里，本文件不绑定业务事件。
- * @export shared: libStatsSig
  * @import about: loadVersion
  * @import core: API_BASE, initTheme, markEmbedded, toast
  * @import detail: isNarrow, setMoreTools, setSidebar

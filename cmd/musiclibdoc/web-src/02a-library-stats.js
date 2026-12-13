@@ -3,7 +3,6 @@
  * @import dom: $
  * @import i18n: tr
  * @import main: renderMain
- * @import shared: refreshPromise
  */
 (function (MLD) {
 const S = MLD.state;

@@ -1,5 +1,5 @@
 /*
- * @export core: API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, mediaUrl, openNotice, toast
+ * @export core: API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, mediaUrl, openNotice, toast
  * @export dom: $, $$
  * @export net: API_BASE, api, apiUrl
  * @export ui: closeNotice, openNotice, toast
@@ -123,6 +123,15 @@ function toast(msg, kind) {
   item.addEventListener("mouseleave", () => { timer = setTimeout(dismiss, 2000); });
 }
 
+/* 字节数转人类可读：设置页缓存统计、审计记录都用它，与具体业务无关，放核心层。 */
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+  return n + " B";
+}
+
 /* 模块入口：DOM 查询、网络请求、提示条。
  * 各业务模块用 `const { $, $$ } = MLD.dom;` 与
  * `const { esc, api, toast } = MLD.core;` 取本地别名，不再依赖全局函数。
@@ -134,5 +143,5 @@ MLD.ui = MLD.ui || {};
 MLD.ui.toast = toast;
 MLD.ui.openNotice = openNotice;
 MLD.ui.closeNotice = closeNotice;
-MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZE, NOTICE, openNotice, closeNotice, toast };
+MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZE, NOTICE, openNotice, closeNotice, toast, fmtBytes };
 })(window.MLD = window.MLD || {});

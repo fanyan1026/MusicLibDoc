@@ -1,18 +1,13 @@
 /*
  * @export settings: cacheSectionVisible, loadCacheInfo, pollCoverBusy
- * @export shared: cacheBusyTimer
- * @import core: api, esc
+ * @import core: api, esc, fmtBytes
  * @import dom: $
  * @import i18n: tr
- * @import settings: fmtBytes
- * @import shared: cacheBusyTimer, drawerOpen
  */
 (function (MLD) {
 const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
+const { esc, api, fmtBytes } = MLD.core;
 const { tr } = MLD.i18n;
-// fmtBytes 由 09h 定义、加载晚于本段：运行时取。
-const fmtBytes = (n) => MLD.settings.fmtBytes(n);
 
 // 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
 // 请求在关闭抽屉之后才返回时仍会判定「可见」，必须再看这个状态。

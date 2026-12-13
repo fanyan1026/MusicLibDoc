@@ -1,9 +1,7 @@
 /*
- * @export shared: cacheBusyTimer, drawerOpen
  * @export tools: closeDrawer, setDrawerOpen
  * @import dom: $
  * @import settings: cacheSectionVisible, loadCacheInfo, loadDirProbe, stopDirProbeTimer
- * @import shared: cacheBusyTimer
  */
 (function (MLD) {
 const { $ } = MLD.dom;

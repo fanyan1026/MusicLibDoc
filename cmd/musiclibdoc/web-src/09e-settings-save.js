@@ -5,7 +5,7 @@
  * @import dom: $
  * @import i18n: tr
  * @import net: api
- * @import pages: settings, settings.configSaveBody
+ * @import pages: settings.configSaveBody
  * @import services: renderCookieSaved
  * @import settings: validateNotifyConfig
  * @import tools: closeDrawer

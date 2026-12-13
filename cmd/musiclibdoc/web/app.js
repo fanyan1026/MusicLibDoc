@@ -360,6 +360,15 @@ function toast(msg, kind) {
   item.addEventListener("mouseleave", () => { timer = setTimeout(dismiss, 2000); });
 }
 
+/* 字节数转人类可读：设置页缓存统计、审计记录都用它，与具体业务无关，放核心层。 */
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+  return n + " B";
+}
+
 /* 模块入口：DOM 查询、网络请求、提示条。
  * 各业务模块用 `const { $, $$ } = MLD.dom;` 与
  * `const { esc, api, toast } = MLD.core;` 取本地别名，不再依赖全局函数。
@@ -371,7 +380,7 @@ MLD.ui = MLD.ui || {};
 MLD.ui.toast = toast;
 MLD.ui.openNotice = openNotice;
 MLD.ui.closeNotice = closeNotice;
-MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZE, NOTICE, openNotice, closeNotice, toast };
+MLD.core = { esc, mediaUrl, API_BASE, apiUrl, api, GRID_PAGE_SIZE, STAT_PAGE_SIZE, NOTICE, openNotice, closeNotice, toast, fmtBytes };
 })(window.MLD = window.MLD || {});(function (MLD) {
 const { $, $$ } = MLD.dom;
 
@@ -8129,10 +8138,8 @@ async function checkUpdateNow() {
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
+const { esc, api, fmtBytes } = MLD.core;
 const { tr } = MLD.i18n;
-// fmtBytes 由 09h 定义、加载晚于本段：运行时取。
-const fmtBytes = (n) => MLD.settings.fmtBytes(n);
 
 // 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
 // 请求在关闭抽屉之后才返回时仍会判定「可见」，必须再看这个状态。
@@ -8539,13 +8546,6 @@ const { esc, api, toast } = MLD.core;
 const { tr, trAuditAction } = MLD.i18n;
 
 /* ---------------- 设置 ---------------- */
-function fmtBytes(n) {
-  n = Number(n) || 0;
-  if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
-  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
-  if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
-  return n + " B";
-}
 
 /* ---------------- 操作记录 ---------------- */
 
@@ -8599,9 +8599,9 @@ function setDrawerTab(name) {
   if (name === "cookie") MLD.services.checkCookies();
 }
 
-/* 设置抽屉辅助：字节格式化、操作记录、页签切换与目录候选。 */
+/* 设置抽屉辅助：操作记录、页签切换与目录候选。 */
 Object.assign(MLD.settings, {
-  fmtBytes, openAuditHistory, setDrawerTab,
+  openAuditHistory, setDrawerTab,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
