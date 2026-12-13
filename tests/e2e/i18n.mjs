@@ -324,6 +324,10 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.actions?.cancelModalJobs === "function",
     events: ["main", "settings", "jobs"].every(k => typeof window.MLD?.events?.[k] === "function"),
     hooks: Array.isArray(window.MLD?.init?.hooks) ? window.MLD.init.hooks.length : -1,
+    stateApi: typeof window.MLD?.stateApi?.saveMode === "function"
+      && typeof window.MLD?.stateApi?.restoreMode === "function"
+      && typeof window.MLD?.stateApi?.defaultsForMode === "function"
+      && typeof window.MLD?.stateApi?.stateCheck === "function",
   }));
   expect(loaded.dom).toBe(true);
   expect(loaded.net).toBe(true);
@@ -391,4 +395,5 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.modalJobs).toBe(true);
   expect(loaded.events).toBe(true);
   expect(loaded.hooks).toBeGreaterThan(0);
+  expect(loaded.stateApi).toBe(true);
 });

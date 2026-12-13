@@ -23,6 +23,7 @@ SRC = os.path.join(ROOT, "cmd", "musiclibdoc", "web-src")
 # 以 "@line:" 开头表示按「整行内容前缀」定位段起点（用于非函数开头的段）。
 CUTS = [
     ("00-state.js", ""),
+    ("00-state2-schema.js", "/* ---------------- 字段登记 ---------------- */"),
     ("01-core.js", "@line:/* 乐库医生 MusicLibDoc 前端 */"),
     ("02-library.js", "loadConfig"),
     ("02a-library-stats.js", "renderStats"),

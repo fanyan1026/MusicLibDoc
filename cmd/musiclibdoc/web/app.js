@@ -74,6 +74,26 @@ const S = {
   rev: 0,                    // setState 的写入计数，仅用于调试追踪
 };
 
+/* ---------------- 前端模块命名空间 ----------------
+ * 分段按 tools/split_web.py 的 CUTS 顺序拼成一个 app.js，但每块通过
+ * window.MLD 暴露明确入口，内部函数留在各自的 IIFE 里，不再往全局堆符号。
+ */
+window.MLD = window.MLD || {};
+MLD.state = S;
+MLD.pages = MLD.pages || {};
+MLD.init = MLD.init || { hooks: [] };
+MLD.shared = MLD.shared || { refreshPromise: null, libStatsSig: null, modalRequestSeq: 0, catDirRows: [], cacheBusyTimer: null, drawerOpen: false };
+MLD.init.register = function (fn) {
+  if (typeof fn === "function") MLD.init.hooks.push(fn);
+};
+MLD.init.run = async function () {
+  for (const fn of MLD.init.hooks) await fn();
+};
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+/* 状态字段登记、浏览模式快照与调试自检。状态对象在 00-state 里先建好。 */
+const S = MLD.state;
+
 /* ---------------- 字段登记 ---------------- */
 // scope: server 服务端数据 / task 任务跟随 / player 播放 / ui 界面偏好 /
 //        mode 每模式一份（参与快照） / internal 内部字段
@@ -217,22 +237,6 @@ try {
   if (location.search.indexOf("statecheck=1") >= 0) stateCheck();
 } catch (e) { /* 非浏览器环境忽略 */ }
 
-/* ---------------- 前端模块命名空间 ----------------
- * 分段按 tools/split_web.py 的 CUTS 顺序拼成一个 app.js，但每块通过
- * window.MLD 暴露明确入口，内部函数留在各自的 IIFE 里，不再往全局堆符号。
- * 旧调用点已在各模块顶部改成 MLD 别名，没有新增全局。
- */
-window.MLD = window.MLD || {};
-MLD.state = S;
-MLD.pages = MLD.pages || {};
-MLD.init = MLD.init || { hooks: [] };
-MLD.shared = MLD.shared || { refreshPromise: null, libStatsSig: null, modalRequestSeq: 0, catDirRows: [], cacheBusyTimer: null, drawerOpen: false };
-MLD.init.register = function (fn) {
-  if (typeof fn === "function") MLD.init.hooks.push(fn);
-};
-MLD.init.run = async function () {
-  for (const fn of MLD.init.hooks) await fn();
-};
 MLD.stateApi = { setState, dumpState, stateCheck, defaultsForMode, saveMode, restoreMode, STATE_SCHEMA, MODE_STATE_KEYS, MODE_SET_KEYS };
 })(window.MLD = window.MLD || {});
 (function (MLD) {
