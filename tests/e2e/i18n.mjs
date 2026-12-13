@@ -213,7 +213,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     jobsDetail: typeof window.MLD?.jobs?.renderJob === "function"
       && typeof window.MLD?.jobs?.renderJobDetail === "function"
       && typeof window.MLD?.jobs?.closeJobDetail === "function",
-    jobsStrip: typeof window.MLD?.jobs?.renderJob === "function",
+    jobsStrip: typeof window.MLD?.jobs?.renderJobList === "function"
+      && typeof window.MLD?.jobs?.pollJobs === "function",
     jobsModal: typeof window.MLD?.jobs?.openJobDetail === "function"
       && typeof window.MLD?.jobs?.jobStatusText === "function",
     tools: typeof window.MLD?.tools?.setDrawerOpen === "function"

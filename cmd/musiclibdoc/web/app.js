@@ -4382,8 +4382,7 @@ MLD.ui.playTrack = playTrack;
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr, trServer, trApiItem, trJobTitle, trJobMessage } = MLD.i18n;
+const { tr } = MLD.i18n;
 
 function fmtTimeCS(sec) {
   const cs = Math.max(0, Math.round((Number(sec) || 0) * 100));
@@ -4404,57 +4403,6 @@ function jobPct(j) {
   // 若只按 progress/total 计算会永远停在 0%，看起来像没结束。
   if (j.status === "done") return 100;
   return j.total ? Math.min(100, Math.round(j.progress / j.total * 100)) : 0;
-}
-
-function renderJobList(running, queued) {
-  const box = $("#jobList");
-  const items = [...(running || []), ...(queued || [])];
-  if (!items.length) {
-    box.classList.add("hidden");
-    box.innerHTML = "";
-    return;
-  }
-  box.classList.remove("hidden");
-  box.innerHTML = items.map(j => {
-    const pct = jobPct(j);
-    const queuedThis = j.status === "queued";
-    const noTotalRunning = j.status === "running" && !j.total;
-    const tag = queuedThis ? tr("排队 {n}", { n: j.queue_pos || "" }) :
-      (j.status === "cancelling" ? tr("取消中") : (noTotalRunning ? tr("处理中") : `${pct}%`));
-    return `<div class="job-row" data-id="${esc(j.id)}">
-      <span class="jr-title">${queuedThis ? "" : '<span class="spin"></span>'}${esc(trJobTitle(j) || "")}</span>
-      <span class="jr-stage muted">${esc(queuedThis ? trJobMessage(j) || tr("排队中") : tr(j.stage || ""))}</span>
-      <span class="jr-count">${esc(tag)}</span>
-      <button class="mini danger jr-cancel" data-id="${esc(j.id)}">${tr("取消")}</button>
-    </div>`;
-  }).join("");
-  box.querySelectorAll(".jr-cancel").forEach(btn => {
-    btn.addEventListener("click", async () => {
-      btn.disabled = true;
-      try {
-        const r = await MLD.net.api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
-        const message = r.message_code
-          ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
-          : (r.message ? trServer(r.message) : tr("已请求取消"));
-        toast(message, "ok");
-      } catch (e) {
-        toast(e.message, "err");
-      } finally {
-        btn.disabled = false;
-      }
-    });
-  });
-}
-
-async function pollJobs() {
-  let d;
-  try {
-    d = await MLD.net.api("/api/jobs");
-  } catch (e) {
-    return;
-  }
-  renderJobList(d.running, d.queued);
-  return d;
 }
 
 /* 扫描进行中时锁住「扫描 / 全自动」按钮：连点只会堆出一串重复扫描，
@@ -4549,7 +4497,7 @@ async function pollWatchersOnce() {
     if (!live.length) return;
     let d = null;
     try { d = await MLD.net.api("/api/jobs"); } catch (e) { d = null; }
-    if (d) renderJobList(d.running, d.queued);
+    if (d) MLD.jobs.renderJobList(d.running, d.queued);
     if (d) {
       S.scanBusyRemote = !!d.scan_busy;
       syncScanBusy();
@@ -4597,7 +4545,7 @@ async function applyWatcherJob(w, j) {
 /* 任务轮询与扫描槽位：列表、定时器、跨客户端 busy 探测。 */
 MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, {
-  renderJobList, pollJobs, setScanBusy, syncScanBusy, fmtTimeCS, offsetLabel,
+  setScanBusy, syncScanBusy, fmtTimeCS, offsetLabel,
   jobPct, JOB_FINAL, syncJobClose, liveWatchers, ensureJobPoller,
   ensureScanBusyPoll, applyWatcherJob,
 });
@@ -4813,6 +4761,66 @@ function closeJobDetail() {
 Object.assign(MLD.jobs, {
   jobStatusText, renderJobDetail, openJobDetail, closeJobDetail,
 });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { esc, toast } = MLD.core;
+const { tr, trServer, trApiItem, trJobTitle, trJobMessage } = MLD.i18n;
+const { jobPct } = MLD.jobs;
+
+/* 任务面板列表与一次性轮询。 */
+function renderJobList(running, queued) {
+  const box = $("#jobList");
+  const items = [...(running || []), ...(queued || [])];
+  if (!items.length) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = items.map(j => {
+    const pct = jobPct(j);
+    const queuedThis = j.status === "queued";
+    const noTotalRunning = j.status === "running" && !j.total;
+    const tag = queuedThis ? tr("排队 {n}", { n: j.queue_pos || "" }) :
+      (j.status === "cancelling" ? tr("取消中") : (noTotalRunning ? tr("处理中") : `${pct}%`));
+    return `<div class="job-row" data-id="${esc(j.id)}">
+      <span class="jr-title">${queuedThis ? "" : '<span class="spin"></span>'}${esc(trJobTitle(j) || "")}</span>
+      <span class="jr-stage muted">${esc(queuedThis ? trJobMessage(j) || tr("排队中") : tr(j.stage || ""))}</span>
+      <span class="jr-count">${esc(tag)}</span>
+      <button class="mini danger jr-cancel" data-id="${esc(j.id)}">${tr("取消")}</button>
+    </div>`;
+  }).join("");
+  box.querySelectorAll(".jr-cancel").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const r = await MLD.net.api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
+        const message = r.message_code
+          ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
+          : (r.message ? trServer(r.message) : tr("已请求取消"));
+        toast(message, "ok");
+      } catch (e) {
+        toast(e.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+async function pollJobs() {
+  let d;
+  try {
+    d = await MLD.net.api("/api/jobs");
+  } catch (e) {
+    return;
+  }
+  renderJobList(d.running, d.queued);
+  return d;
+}
+
+Object.assign(MLD.jobs, { renderJobList, pollJobs });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
