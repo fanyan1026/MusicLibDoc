@@ -1,4 +1,5 @@
 /*
+ * @import cmd: on
  * @export services: renderCueList, scanCue
  * @import core: api, esc
  * @import dom: $
@@ -83,4 +84,7 @@ function renderCueList(d) {
 Object.assign(MLD.services, {
   scanCue, renderCueList,
 });
+
+MLD.cmd.on("services.renderCueList", renderCueList);
+MLD.cmd.on("services.scanCue", scanCue);
 })(window.MLD = window.MLD || {});

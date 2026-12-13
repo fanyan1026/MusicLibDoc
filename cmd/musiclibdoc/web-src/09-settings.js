@@ -1,6 +1,6 @@
 /*
  * @export settings: checkLibraryAutoRefresh, refreshData, startLibraryAutoRefresh
- * @import cmd: run
+ * @import cmd: on, run
  * @import core: api, toast
 
  * @import i18n: tr
@@ -8,7 +8,7 @@
  * @import library: loadLibrary, loadStatus
 
  * @import organize: orgMarkPreviewStale
- * @import cmd: on
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;

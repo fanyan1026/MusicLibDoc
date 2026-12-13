@@ -1,5 +1,6 @@
 /* 主界面与工具页事件：统计卡、设置入口、抽屉、侧栏、工具页、待整理/地区表。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ * @import cmd: run
  * @export events: main=bindMainEvents
  * @import detail: setMoreTools, setSidebar
  * @import dom: $, $$
@@ -9,7 +10,7 @@
  * @import organize: previewOrganize
  * @import pages.settings: saveConfig
  * @import settings: openDrawer, setDrawerTab
- * @import tools: bindCatDirRows, catDirSeedRows, closeDrawer, renderCatDirRows
+ * @import tools: bindCatDirRows, catDirSeedRows, closeDrawer
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 import { $$, $ } from "./01-core.esm.js";
@@ -65,7 +66,7 @@ function bindMainEvents() {
       && !String(lastRow.dir || "").trim() && !String(lastRow.codes || "").trim();
     if (!blank) {
       MLD.shared.catDirRows.push({ cat: "", dir: "", codes: "" });
-      MLD.tools.renderCatDirRows();
+      MLD.cmd.run("tools.renderCatDirRows", );
     }
     const last = $$("#orgCatDirRows [data-k=cat]").pop();
     if (last) { last.focus(); last.scrollIntoView({ block: "nearest" }); }

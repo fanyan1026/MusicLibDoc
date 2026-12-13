@@ -5653,9 +5653,9 @@ function fillOrgForm(c) {
   $$("#cfgOrgCategories, #cfgOrgRegionDefault").forEach(el => { el.disabled = rg.enabled === false; });
   if ($("#cfgOrgRegionDefault")) $("#cfgOrgRegionDefault").value = rg.default || "";
   // 地区类别表：类别 / 库里文件夹名 / 国家码，三处配置合成一张表。
-  MLD.shared.catDirRows = MLD.tools.catDirRowsFromConfig(og);
-  MLD.tools.renderCatDirRows();
-  MLD.settings.loadCatDirCandidates();
+  MLD.shared.catDirRows = MLD.cmd.run("tools.catDirRowsFromConfig", og);
+  MLD.cmd.run("tools.renderCatDirRows", );
+  MLD.cmd.run("settings.loadCatDirCandidates", );
   const spl = rg.split || {};
   // 老配置只有 enabled：false 视作 off，其余一律按 auto（不强制细分）。
   const splitMode = spl.mode || (spl.enabled === false ? "off" : "auto");
@@ -5791,6 +5791,8 @@ Object.assign(MLD.tools, {
   catDirSeedRows, catDirRowsFromConfig,
   orgCategoryTablePayload, orgRegionsPayload, escapeAttr,
 });
+
+MLD.cmd.on("tools.catDirRowsFromConfig", catDirRowsFromConfig);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $$, $ } = MLD.dom;
@@ -5896,14 +5898,14 @@ async function initOrganizeTool() {
   renderToolFolders();
   // 整理完成或自动入库后缓存会标过期；不能再无条件复用旧预览，
   // 否则默认删源时旧行还在，点「入库」只会报「源文件不存在」。
-  if (S.orgPreviewData && !S.orgPreviewStale) MLD.organize.renderOrganizePreview(S.orgPreviewData);
-  else MLD.organize.previewOrganize();
+  if (S.orgPreviewData && !S.orgPreviewStale) MLD.cmd.run("organize.renderOrganizePreview", S.orgPreviewData);
+  else MLD.cmd.run("organize.previewOrganize", );
 }
 
 function initCueTool() {
   renderToolFolders();
-  if (S.cueData) MLD.services.renderCueList(S.cueData);
-  else MLD.services.scanCue();
+  if (S.cueData) MLD.cmd.run("services.renderCueList", S.cueData);
+  else MLD.cmd.run("services.scanCue", );
 }
 
 // 结果按「源文件所在目录」分组：组织整理看 src，CUE 看 cue 文件本身。
@@ -6403,13 +6405,15 @@ function renderCueList(d) {
 Object.assign(MLD.services, {
   scanCue, renderCueList,
 });
+
+MLD.cmd.on("services.renderCueList", renderCueList);
+MLD.cmd.on("services.scanCue", scanCue);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { api } = MLD.core;
 const { tr } = MLD.i18n;
 
 /*
-
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 /* ---------------- CUE 执行：补标签改名、整轨分割与续切 ----------------
@@ -6434,7 +6438,7 @@ async function tagCue(btn) {
       if (res) res.textContent = j.status === "done"
         ? tr("补标签 + 改名结束：去点「预览整理」按标签入库")
         : MLD.organize.jobFailText(j, tr("补标签 + 改名"));
-      MLD.services.scanCue();
+      MLD.cmd.run("services.scanCue", );
     });
   } catch (e) {
     btn.disabled = false;
@@ -6470,13 +6474,13 @@ async function splitCue(btn, resume) {
           return splitCue(btn, true);
         }
         if (res) res.textContent = tr("已取消：目录里已有同名分轨（可用续切跳过它们）");
-        MLD.services.scanCue();
+        MLD.cmd.run("services.scanCue", );
         return;
       }
       if (res) res.textContent = j.status === "done"
         ? tr("切分结束：去点「预览整理」按标签入库")
         : MLD.organize.jobFailText(j, resume ? tr("续切") : tr("切分")) + tr("（残缺分轨可先清掉再重切）");
-      MLD.services.scanCue();
+      MLD.cmd.run("services.scanCue", );
     });
   } catch (e) {
     const msg = e && e.message ? e.message : "";
@@ -6541,6 +6545,8 @@ function bindCatDirRows() {
 }
 
 Object.assign(MLD.tools, { renderCatDirRows, bindCatDirRows });
+
+MLD.cmd.on("tools.renderCatDirRows", renderCatDirRows);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
@@ -6625,7 +6631,7 @@ async function previewOrganize() {
     if (staleSeq === orgStaleMarkSeq) orgClearPreviewStale();
     else orgMarkPreviewStale();
     MLD.tools.renderToolFolders();
-    MLD.organize.renderOrganizePreview(d);
+    MLD.cmd.run("organize.renderOrganizePreview", d);
   } catch (e) {
     if (seq !== orgPreviewSeq) return;
     if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("预览失败"))}</div>`;
@@ -6666,6 +6672,8 @@ Object.assign(MLD.organize, {
   orgFormSnapshot, jobFailText, orgMarkPreviewStale, orgClearPreviewStale,
   previewOrganize, orgDropItem,
 });
+
+MLD.cmd.on("organize.previewOrganize", previewOrganize);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -6969,6 +6977,8 @@ function renderOrganizePreview(d) {
 
 /* 整理预览表格：分组、判定徽标、逐行路径与操作入口。 */
 Object.assign(MLD.organize, { renderOrganizePreview });
+
+MLD.cmd.on("organize.renderOrganizePreview", renderOrganizePreview);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -9040,6 +9050,8 @@ async function loadCatDirCandidates(force) {
 
 /* 打开设置抽屉：回填配置、Cookie 状态与通知字段。 */
 Object.assign(MLD.settings, { openDrawer, loadCatDirCandidates });
+
+MLD.cmd.on("settings.loadCatDirCandidates", loadCatDirCandidates);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -9197,7 +9209,7 @@ function bindMainEvents() {
       && !String(lastRow.dir || "").trim() && !String(lastRow.codes || "").trim();
     if (!blank) {
       MLD.shared.catDirRows.push({ cat: "", dir: "", codes: "" });
-      MLD.tools.renderCatDirRows();
+      MLD.cmd.run("tools.renderCatDirRows", );
     }
     const last = $$("#orgCatDirRows [data-k=cat]").pop();
     if (last) { last.focus(); last.scrollIntoView({ block: "nearest" }); }
@@ -9212,6 +9224,7 @@ function bindMainEvents() {
   MLD.events.bindToolEvents();
 
 }
+
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.events = MLD.events || {};
 Object.assign(MLD.events, { main: bindMainEvents });
@@ -9268,8 +9281,8 @@ function bindToolEvents() {
       if (!b) return;
       MLD.tools.setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
       MLD.tools.renderToolFolders();
-      if (S.toolPage === "organize" && S.orgPreviewData) MLD.organize.renderOrganizePreview(S.orgPreviewData);
-      if (S.toolPage === "cue" && S.cueData) MLD.services.renderCueList(S.cueData);
+      if (S.toolPage === "organize" && S.orgPreviewData) MLD.cmd.run("organize.renderOrganizePreview", S.orgPreviewData);
+      if (S.toolPage === "cue" && S.cueData) MLD.cmd.run("services.renderCueList", S.cueData);
     });
   }
   const intakeScopeTabs = $("#intakeScopeTabs");
@@ -9420,6 +9433,7 @@ function bindSettingsEvents() {
   if (btnAliases) btnAliases.addEventListener("click", MLD.services.lookupArtistAliases);
 
 }
+
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.events = MLD.events || {};
 Object.assign(MLD.events, { settings: bindSettingsEvents });
@@ -9531,6 +9545,7 @@ function bindJobsEvents() {
   });
 
 }
+
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.events = MLD.events || {};
 Object.assign(MLD.events, { jobs: bindJobsEvents });

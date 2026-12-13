@@ -7,8 +7,8 @@
  * @import i18n: tr
  * @import library: renderDirTracks, renderTrackResults
  * @import main: renderMenu, updateSelInfo
- * @import cmd: on
- * @import cmd: run
+ * @import cmd: on, run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;

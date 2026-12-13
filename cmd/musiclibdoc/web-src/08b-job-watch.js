@@ -8,8 +8,8 @@
  * @import main: patchLocalTrack
  * @import net: api
  * @import organize: orgMarkPreviewStale
- * @import cmd: run
- * @import cmd: on
+ * @import cmd: on, run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;

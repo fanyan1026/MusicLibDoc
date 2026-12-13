@@ -1,13 +1,13 @@
 /*
  * @export intake: ignoreIntake, loadIntakeQueue, revertIntake
- * @import cmd: on
+ * @import cmd: on, run
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr
  * @import intake: intakeItemById, renderIntakeDetail, renderIntakeList, renderIntakeScopeTabs
  * @import main: renderMenu
 
- * @import cmd: run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;

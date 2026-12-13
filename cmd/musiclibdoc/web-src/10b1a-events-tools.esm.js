@@ -5,9 +5,9 @@
  * @import dom: $, $$
  * @import cmd: run
  * @import intake: renderIntakeDetail, renderIntakeList, setIntakeScope
- * @import organize: renderOrganizePreview, runOrganize
+ * @import organize: runOrganize
  * @import regions: applyOrgPreset, detectOrgStyle, forgetRegion, runRegionCheck, setRegionCategory
- * @import services: renderCueList, scanCue, splitCue, tagCue
+ * @import services: scanCue, splitCue, tagCue
  * @import settings: openDrawer
  * @import tools: openToolPage, renderToolFolders, setToolFolder
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -58,8 +58,8 @@ export function bindToolEvents() {
       if (!b) return;
       MLD.tools.setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
       MLD.tools.renderToolFolders();
-      if (S.toolPage === "organize" && S.orgPreviewData) MLD.organize.renderOrganizePreview(S.orgPreviewData);
-      if (S.toolPage === "cue" && S.cueData) MLD.services.renderCueList(S.cueData);
+      if (S.toolPage === "organize" && S.orgPreviewData) MLD.cmd.run("organize.renderOrganizePreview", S.orgPreviewData);
+      if (S.toolPage === "cue" && S.cueData) MLD.cmd.run("services.renderCueList", S.cueData);
     });
   }
   const intakeScopeTabs = $("#intakeScopeTabs");

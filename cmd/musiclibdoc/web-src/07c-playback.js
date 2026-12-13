@@ -7,8 +7,8 @@
  * @import net: api, apiUrl
 
  * @import ui: lyricRowsHtml, offsetToolsHtml, reportAudioError, showModal
- * @import cmd: run
- * @import cmd: on
+ * @import cmd: on, run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;

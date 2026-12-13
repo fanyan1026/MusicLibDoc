@@ -3,7 +3,7 @@
  * @import dom: $
  * @import i18n: tr
  * @import net: api
- * @import cmd: on, run, run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;

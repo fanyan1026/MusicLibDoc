@@ -3,7 +3,7 @@
  * @import core: toast
  * @import i18n: tr
 
- * @import cmd: run, on, on
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;

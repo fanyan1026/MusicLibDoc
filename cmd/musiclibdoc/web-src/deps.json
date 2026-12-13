@@ -1247,24 +1247,17 @@
     },
     "09a-tools.js": {
       "01-core.esm.js": [
+        "cmd.run",
         "dom.$",
         "dom.$$"
       ],
-      "09a0-tools-categories.js": [
-        "tools.catDirRowsFromConfig"
-      ],
-      "09a5-tools-table.js": [
-        "tools.renderCatDirRows"
-      ],
       "09d0-regions-rules.esm.js": [
         "regions.categoryLines"
-      ],
-      "09h1-settings-open.js": [
-        "settings.loadCatDirCandidates"
       ]
     },
     "09a0-tools-categories.js": {
       "01-core.esm.js": [
+        "cmd.on",
         "dom.$"
       ],
       "09a-tools.js": [
@@ -1297,22 +1290,13 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.api",
         "core.esc",
         "dom.$"
       ],
       "09a-tools.js": [
         "tools.fillOrgForm"
-      ],
-      "09a4-cue.js": [
-        "services.renderCueList",
-        "services.scanCue"
-      ],
-      "09b-organize.js": [
-        "organize.previewOrganize"
-      ],
-      "09b2-organize-render.js": [
-        "organize.renderOrganizePreview"
       ],
       "09c1-intake-render.js": [
         "intake.renderIntakeList"
@@ -1394,6 +1378,7 @@
         "i18n.trApiItem"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "core.api",
         "core.esc",
         "dom.$"
@@ -1411,9 +1396,6 @@
         "cmd.run",
         "core.api"
       ],
-      "09a4-cue.js": [
-        "services.scanCue"
-      ],
       "09b-organize.js": [
         "organize.jobFailText"
       ]
@@ -1423,6 +1405,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "dom.$"
       ],
       "09a0-tools-categories.js": [
@@ -1435,6 +1418,8 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
+        "cmd.run",
         "core.api",
         "core.esc",
         "dom.$"
@@ -1446,9 +1431,6 @@
       "09a1a-tool-init.js": [
         "tools.renderToolFolders",
         "tools.toolFilteredItems"
-      ],
-      "09b2-organize-render.js": [
-        "organize.renderOrganizePreview"
       ],
       "09b4-organize-labels.esm.js": [
         "organize.orgPreviewMeta"
@@ -1497,6 +1479,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "core.esc",
         "dom.$"
       ],
@@ -1893,6 +1876,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "core.api",
         "core.toast",
         "dom.$"
@@ -1983,6 +1967,7 @@
         "i18n.setLang"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "dom.$",
         "dom.$$"
       ],
@@ -2000,8 +1985,7 @@
         "tools.closeDrawer"
       ],
       "09a5-tools-table.js": [
-        "tools.bindCatDirRows",
-        "tools.renderCatDirRows"
+        "tools.bindCatDirRows"
       ],
       "09b-organize.js": [
         "organize.previewOrganize"
@@ -2033,7 +2017,6 @@
         "tools.setToolFolder"
       ],
       "09a4-cue.js": [
-        "services.renderCueList",
         "services.scanCue"
       ],
       "09a4a-cue-actions.esm.js": [
@@ -2042,9 +2025,6 @@
       ],
       "09b1-organize-run.esm.js": [
         "organize.runOrganize"
-      ],
-      "09b2-organize-render.js": [
-        "organize.renderOrganizePreview"
       ],
       "09c1-intake-detail.js": [
         "intake.renderIntakeDetail"

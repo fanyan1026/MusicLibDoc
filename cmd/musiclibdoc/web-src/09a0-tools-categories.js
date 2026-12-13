@@ -1,4 +1,5 @@
 /*
+ * @import cmd: on
  * @export tools: catDirRowsFromConfig, catDirSeedRows, escapeAttr, orgCategoryTablePayload, orgRegionsPayload
  * @import dom: $
  * @import regions: parseCategoryLines
@@ -119,4 +120,6 @@ Object.assign(MLD.tools, {
   catDirSeedRows, catDirRowsFromConfig,
   orgCategoryTablePayload, orgRegionsPayload, escapeAttr,
 });
+
+MLD.cmd.on("tools.catDirRowsFromConfig", catDirRowsFromConfig);
 })(window.MLD = window.MLD || {});

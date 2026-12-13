@@ -7,8 +7,8 @@
  * @import main: toolActionsAlbumsHtml, toolActionsDirHtml, toolActionsTracksHtml
 
  * @import tree: tracksInDir
- * @import cmd: run
- * @import cmd: on
+ * @import cmd: on, run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;

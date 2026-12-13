@@ -5,7 +5,7 @@
  * @import dom: $
  * @import i18n: tr, trJobLog, trJobMessage, trJobTitle
  * @import jobs: jobResultHtml, renderJobDetail
- * @import cmd: on, run, run
+ * @import cmd: on, run
  */
 (function (MLD) {
 const S = MLD.state;

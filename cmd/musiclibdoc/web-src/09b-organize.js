@@ -1,9 +1,10 @@
 /*
+ * @import cmd: on, run
  * @export organize: jobFailText, orgClearPreviewStale, orgDropItem, orgFormSnapshot, orgMarkPreviewStale, previewOrganize
  * @import core: api, esc
  * @import dom: $
  * @import i18n: tr
- * @import organize: orgPreviewMeta, renderOrganizePreview
+ * @import organize: orgPreviewMeta
  * @import tools: orgCategoryTablePayload, orgRegionsPayload, renderToolFolders, toolFilteredItems
  */
 (function (MLD) {
@@ -89,7 +90,7 @@ async function previewOrganize() {
     if (staleSeq === orgStaleMarkSeq) orgClearPreviewStale();
     else orgMarkPreviewStale();
     MLD.tools.renderToolFolders();
-    MLD.organize.renderOrganizePreview(d);
+    MLD.cmd.run("organize.renderOrganizePreview", d);
   } catch (e) {
     if (seq !== orgPreviewSeq) return;
     if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("预览失败"))}</div>`;
@@ -130,4 +131,6 @@ Object.assign(MLD.organize, {
   orgFormSnapshot, jobFailText, orgMarkPreviewStale, orgClearPreviewStale,
   previewOrganize, orgDropItem,
 });
+
+MLD.cmd.on("organize.previewOrganize", previewOrganize);
 })(window.MLD = window.MLD || {});

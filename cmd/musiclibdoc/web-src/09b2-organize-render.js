@@ -1,4 +1,5 @@
 /*
+ * @import cmd: on
  * @export organize: renderOrganizePreview
  * @import core: esc
  * @import dom: $
@@ -108,4 +109,6 @@ function renderOrganizePreview(d) {
 
 /* 整理预览表格：分组、判定徽标、逐行路径与操作入口。 */
 Object.assign(MLD.organize, { renderOrganizePreview });
+
+MLD.cmd.on("organize.renderOrganizePreview", renderOrganizePreview);
 })(window.MLD = window.MLD || {});

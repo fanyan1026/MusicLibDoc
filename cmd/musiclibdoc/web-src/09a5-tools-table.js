@@ -1,4 +1,5 @@
 /*
+ * @import cmd: on
  * @export tools: bindCatDirRows, renderCatDirRows
  * @import dom: $
  * @import i18n: tr
@@ -46,4 +47,6 @@ function bindCatDirRows() {
 }
 
 Object.assign(MLD.tools, { renderCatDirRows, bindCatDirRows });
+
+MLD.cmd.on("tools.renderCatDirRows", renderCatDirRows);
 })(window.MLD = window.MLD || {});

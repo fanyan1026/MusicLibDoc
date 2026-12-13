@@ -1,4 +1,5 @@
 /*
+ * @import cmd: on
  * @export settings: loadCatDirCandidates, openDrawer
  * @import core: api, toast
  * @import dom: $
@@ -120,4 +121,6 @@ async function loadCatDirCandidates(force) {
 
 /* 打开设置抽屉：回填配置、Cookie 状态与通知字段。 */
 Object.assign(MLD.settings, { openDrawer, loadCatDirCandidates });
+
+MLD.cmd.on("settings.loadCatDirCandidates", loadCatDirCandidates);
 })(window.MLD = window.MLD || {});
