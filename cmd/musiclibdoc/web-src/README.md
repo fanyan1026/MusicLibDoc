@@ -41,7 +41,10 @@
 | `08a-job-detail.js` | 任务条渲染、任务详情弹窗、失败项重试；通过 `MLD.jobs` 取核心 helper |
 | `08b-job-watch.js` | 任务跟随者：收尾、错误兜底、曲库刷新闸门、启动跟随与取消 |
 | `09-settings.js` | 刷新与自动刷新、操作记录、页签切换、`openDrawer` 总装、目录候选；暴露 `MLD.settings` 核心入口 |
-| `09g-settings-panels.js` | 缓存面板、自动刮削配置、通知预校验、目录访问体检；作为 `MLD.settings` 的延迟加载面板组 |
+| `09g-settings-panels.js` | 缓存面板：试听/封面统计、任务占用轮询、清理入口；暴露 `MLD.settings` 缓存面板入口 |
+| `09g1-settings-autoscrape.js` | 自动刮削：状态读取、空闲轮询与手动触发 |
+| `09g2-settings-notify.js` | 通知配置：表单取值、Webhook/邮箱预校验、分通道测试 |
+| `09g3-settings-dirprobe.js` | 目录访问体检：轮询、失败清单与全库体检/取消入口 |
 | `09a-tools.js` | 地区类别表与整理分类层、待整理工作台外壳、抽屉开关；暴露 `MLD.tools` |
 | `09a2-services.js` | 接口状态与体检、Cookie 状态、网络诊断、歌手别名、CUE 扫描/补标签/分割；暴露 `MLD.services` |
 | `09b-organize.js` | 自动整理预览核心：表单快照、过期标记、预览请求、判定徽标与行内状态；暴露 `MLD.organize` 的预览入口 |
@@ -55,7 +58,6 @@
 | `09d1-regions-view.js` | 分类规则文本解析、地区识别结果、手工归类/忘记与识别任务 |
 | `09e-settings-save.js` | 设置保存与回读提示、全自动整理弹窗；暴露 `MLD.pages.settings` |
 | `09f-about.js` | 版本检查、关于面板、运行时长；暴露 `MLD.about` |
-| `09g-settings-panels.js` | 设置面板：缓存、自动刮削、通知预校验、目录体检；通过 `MLD.settings` 运行时调用 |
 | `10a-bind-menu.js` | 顶部“更多工具”菜单动作；暴露 `MLD.nav.bindMenuActions` |
 | `10b1-events-main.js` | 主界面与工具页事件：统计卡、抽屉、侧栏、工具页、待整理/地区表 |
 | `10b2-events-settings.js` | 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名 |
@@ -68,7 +70,7 @@
 - **分段仍按 `CUTS` 顺序拼接**，不靠文件名字典序；`99-boot.js` 固定放最后。
 - **页面入口/事件模块用 IIFE + `MLD` 暴露**：内部函数留在模块作用域，跨模块调用走
   `MLD.dom` / `MLD.net` / `MLD.pages` / `MLD.about` / `MLD.nav` / `MLD.events`。
-- **业务模块已收进 IIFE**：`02/03/04/04d2/05/06/06e1/07/08/08a/08b/09/09a~09g` 以及 `09c1/09c2` 的内部函数和私有变量不再挂到 `window`，外部只通过
+- **业务模块已收进 IIFE**：`02/03/04/04d2/05/06/06e1/07/08/08a/08b/09/09a~09g3` 以及 `09c1/09c2` 的内部函数和私有变量不再挂到 `window`，外部只通过
   `MLD.library` / `MLD.tree` / `MLD.main` / `MLD.detail` / `MLD.actions` / `MLD.ui` / `MLD.jobs` /
   `MLD.settings` / `MLD.tools` / `MLD.services` / `MLD.organize` / `MLD.intake` / `MLD.regions` 调用。
 - **文案层也收进 IIFE**：`00-i18n` 只暴露 `MLD.i18n`；各业务模块在 IIFE 顶部按需
@@ -105,7 +107,7 @@
 切点必须是**顶层函数定义**（`function xxx(` 或 `async function xxx(`，允许前导空格）。
 `tools/split_web.py` 里的 `CUTS` 就是这份切点表，重新切分需要 `--force`。
 
-`09-settings.js` 与 `09a`、`09a2`、`09b`/`09b1`/`09b2`/`09b3`、`09c`~`09g` 是从同一个巨石文件按**连续区间**切开的，切点用
+`09-settings.js` 与 `09a`、`09a2`、`09b`/`09b1`/`09b2`/`09b3`、`09c`~`09g3` 是从同一个巨石文件按**连续区间**切开的，切点用
 `@line:` 段落标题定位（`/* ---------------- 地区类别表 ----------------` 等）。
 这类纯搬家的切分必须保持原有顺序，拼回去的 `app.js` 由 `build_web.py --check` 校验。
 

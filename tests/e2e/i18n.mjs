@@ -218,6 +218,17 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.settings?.loadAutoScrapeState === "function"
       && typeof window.MLD?.settings?.loadDirProbe === "function"
       && typeof window.MLD?.settings?.testNotifyChannel === "function",
+    settingsCache: typeof window.MLD?.settings?.clearCoverCache === "function"
+      && typeof window.MLD?.settings?.clearPlayCache === "function"
+      && typeof window.MLD?.settings?.pollCoverBusy === "function",
+    settingsAuto: typeof window.MLD?.settings?.triggerAutoScrape === "function"
+      && typeof window.MLD?.settings?.pollAutoScrapeUntilIdle === "function",
+    settingsNotify: typeof window.MLD?.settings?.notifyFormBody === "function"
+      && typeof window.MLD?.settings?.validateNotifyConfig === "function"
+      && typeof window.MLD?.settings?.setWecomHookSaved === "function",
+    settingsProbe: typeof window.MLD?.settings?.scheduleDirProbe === "function"
+      && typeof window.MLD?.settings?.refreshDirProbe === "function"
+      && typeof window.MLD?.settings?.dirProbeFailedBlock === "function",
     netUrl: typeof window.MLD?.net?.apiUrl === "function",
     organize: typeof window.MLD?.organize?.previewOrganize === "function"
       && typeof window.MLD?.organize?.orgFormSnapshot === "function"
@@ -302,6 +313,11 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.time).toBe(true);
   expect(loaded.treePath).toBe(true);
   expect(loaded.settingsRefresh).toBe(true);
+  expect(loaded.settingsPanels).toBe(true);
+  expect(loaded.settingsCache).toBe(true);
+  expect(loaded.settingsAuto).toBe(true);
+  expect(loaded.settingsNotify).toBe(true);
+  expect(loaded.settingsProbe).toBe(true);
   expect(loaded.netUrl).toBe(true);
   expect(loaded.organize).toBe(true);
   expect(loaded.organizeRender).toBe(true);

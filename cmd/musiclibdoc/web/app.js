@@ -7701,8 +7701,8 @@ async function checkUpdateNow() {
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
-const { esc, api, toast, API_BASE } = MLD.core;
-const { tr, trApiItem, trServer, trAutoScrapeSummary } = MLD.i18n;
+const { esc, api, toast } = MLD.core;
+const { tr, trApiItem, trServer } = MLD.i18n;
 const { fmtBytes } = MLD.settings;
 
 // 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
@@ -7820,6 +7820,16 @@ function clearPlayCache() {
     });
 }
 
+/* 缓存面板：试听/封面统计、任务占用轮询、清理入口。 */
+Object.assign(MLD.settings, {
+  cacheSectionVisible, loadCacheInfo, pollCoverBusy, clearCoverCache, clearPlayCache,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
+const { tr, trAutoScrapeSummary } = MLD.i18n;
+
 async function loadAutoScrapeState() {
   const box = $("#autoScrapeState");
   if (!box) return null;
@@ -7860,6 +7870,16 @@ async function triggerAutoScrape() {
     if (btn) { btn.disabled = false; btn.textContent = tr("立即检查新增/变更"); }
   }
 }
+
+/* 自动刮削：状态、轮询与手动触发。 */
+Object.assign(MLD.settings, {
+  loadAutoScrapeState, pollAutoScrapeUntilIdle, triggerAutoScrape,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
+const { tr, trApiItem } = MLD.i18n;
 
 function notifyFormBody() {
   return {
@@ -7937,6 +7957,17 @@ async function testNotifyChannel(channel) {  const isEmail = channel === "email"
     if (btn) { btn.disabled = false; btn.textContent = label; }
   }
 }
+
+/* 通知配置：表单取值、前端预校验、分通道测试。 */
+Object.assign(MLD.settings, {
+  notifyFormBody, validateNotifyConfig, testNotifyChannel, setWecomHookSaved,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { esc, api, toast, API_BASE } = MLD.core;
+const { tr } = MLD.i18n;
+const { cacheSectionVisible } = MLD.settings;
 
 /* 目录访问体检：默认不探测。只有用户主动点「全库体检」才遍历整库（会唤醒磁盘），
    后台执行、显示进度、可取消。没体检过时明确显示「未体检」，不默认打绿勾。 */
@@ -8056,11 +8087,8 @@ async function refreshDirProbe(btn) {
   scheduleDirProbe(800);
 }
 
-/* 设置面板出口：缓存、自动刮削、通知预校验、目录体检。 */
+/* 目录访问体检：轮询、失败清单与全库体检入口。 */
 Object.assign(MLD.settings, {
-  cacheSectionVisible, loadCacheInfo, pollCoverBusy, clearCoverCache, clearPlayCache,
-  loadAutoScrapeState, pollAutoScrapeUntilIdle, triggerAutoScrape,
-  notifyFormBody, validateNotifyConfig, testNotifyChannel, setWecomHookSaved,
   scheduleDirProbe, stopDirProbeTimer, dirProbeFailLine, dirProbeFailText,
   dirProbeFailedBlock, loadDirProbe, refreshDirProbe,
 });
