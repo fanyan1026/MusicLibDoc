@@ -191,6 +191,10 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     treePath: typeof window.MLD?.tree?.coreNormPath === "function"
       && typeof window.MLD?.tree?.tracksInDir === "function",
     settingsRefresh: typeof window.MLD?.settings?.refreshData === "function",
+    settingsPanels: typeof window.MLD?.settings?.loadCacheInfo === "function"
+      && typeof window.MLD?.settings?.loadAutoScrapeState === "function"
+      && typeof window.MLD?.settings?.loadDirProbe === "function"
+      && typeof window.MLD?.settings?.testNotifyChannel === "function",
     netUrl: typeof window.MLD?.net?.apiUrl === "function",
     organize: typeof window.MLD?.organize?.previewOrganize === "function"
       && typeof window.MLD?.organize?.orgFormSnapshot === "function"

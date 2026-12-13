@@ -23,6 +23,24 @@ test("设置标签可切换，无修改保存正常完成", async ({ page }) => 
   await expect(page.locator("#toasts")).toContainText("设置已保存");
 });
 
+test("设置面板拆分后缓存、自动刮削与通知入口仍可用", async ({ page }) => {
+  await openHome(page);
+  await page.locator("#btnSettings").click();
+  await expect(page.locator("#drawer")).toBeVisible();
+
+  await page.locator('[data-dtab="library"]').click();
+  await expect(page.locator("#cacheInfo")).not.toBeEmpty();
+
+  await page.locator('[data-dtab="automation"]').click();
+  await expect(page.locator('[data-dpanel="automation"]')).toBeVisible();
+  await expect(page.locator("#autoScrapeState")).not.toBeEmpty();
+
+  await page.locator('[data-dtab="notify"]').click();
+  await expect(page.locator('[data-dpanel="notify"]')).toBeVisible();
+  await expect(page.locator("#btnNotifyTestEmail")).toBeVisible();
+  await expect(page.locator("#btnNotifyTestWecom")).toBeVisible();
+});
+
 test("390px 窄屏设置抽屉和主要按钮不溢出", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openHome(page);

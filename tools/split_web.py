@@ -54,6 +54,7 @@ CUTS = [
     ("09d-regions.js", "@line:/* ---------------- 命名风格：预设 + 反推 ---------------- */"),
     ("09e-settings-save.js", "saveConfig"),
     ("09f-about.js", "loadVersion"),
+    ("09g-settings-panels.js", "cacheSectionVisible"),
     ("10a-bind-menu.js", "bindMenuActions"),
     ("10b1-events-main.js", "bindMainEvents"),
     ("10b2-events-settings.js", "bindSettingsEvents"),
