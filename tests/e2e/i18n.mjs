@@ -202,7 +202,15 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     jobsDetail: typeof window.MLD?.jobs?.renderJob === "function"
       && typeof window.MLD?.jobs?.renderJobDetail === "function"
       && typeof window.MLD?.jobs?.closeJobDetail === "function",
-    tools: typeof window.MLD?.tools?.setDrawerOpen === "function",
+    tools: typeof window.MLD?.tools?.setDrawerOpen === "function"
+      && typeof window.MLD?.tools?.closeDrawer === "function",
+    toolsCategory: typeof window.MLD?.tools?.catDirRowsFromConfig === "function"
+      && typeof window.MLD?.tools?.orgCategoryTablePayload === "function"
+      && typeof window.MLD?.tools?.renderCatDirRows === "function",
+    toolsPages: typeof window.MLD?.tools?.openToolPage === "function"
+      && typeof window.MLD?.tools?.initOrganizeTool === "function"
+      && typeof window.MLD?.tools?.renderToolFolders === "function"
+      && typeof window.MLD?.tools?.toolFilteredItems === "function",
     services: typeof window.MLD?.services?.checkCookies === "function",
     helpers: typeof window.MLD?.actions?.withDryRun === "function"
       && typeof window.MLD?.actions?.applyLiveResolveItems === "function"
@@ -304,6 +312,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.tree).toBe(true);
   expect(loaded.jobs).toBe(true);
   expect(loaded.tools).toBe(true);
+  expect(loaded.toolsCategory).toBe(true);
+  expect(loaded.toolsPages).toBe(true);
   expect(loaded.services).toBe(true);
   expect(loaded.helpers).toBe(true);
   expect(loaded.paging).toBe(true);

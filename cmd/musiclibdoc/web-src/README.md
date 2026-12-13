@@ -45,7 +45,9 @@
 | `09g1-settings-autoscrape.js` | 自动刮削：状态读取、空闲轮询与手动触发 |
 | `09g2-settings-notify.js` | 通知配置：表单取值、Webhook/邮箱预校验、分通道测试 |
 | `09g3-settings-dirprobe.js` | 目录访问体检：轮询、失败清单与全库体检/取消入口 |
-| `09a-tools.js` | 地区类别表与整理分类层、待整理工作台外壳、抽屉开关；暴露 `MLD.tools` |
+| `09a-tools.js` | 地区类别表：表格 ↔ 配置、整理分类层与 `fillOrgForm` 回填；暴露 `MLD.tools` 类别入口 |
+| `09a1-tool-pages.js` | 待整理工作台：页面切换、整理/CUE 初始化、按源目录分组与筛选 |
+| `09a2-drawer.js` | 设置抽屉开关：滚动锁定、关闭时停缓存与体检轮询 |
 | `09a2-services.js` | 接口状态与体检、Cookie 状态、网络诊断、歌手别名、CUE 扫描/补标签/分割；暴露 `MLD.services` |
 | `09b-organize.js` | 自动整理预览核心：表单快照、过期标记、预览请求、判定徽标与行内状态；暴露 `MLD.organize` 的预览入口 |
 | `09b1-organize-run.js` | 自动整理执行：单首入库、整张入库、开始整理与结果统计；暴露 `MLD.organize` 的执行入口 |

@@ -59,6 +59,8 @@ CUTS = [
     ("08b-job-watch.js", "scheduleLibRefresh"),
     ("09-settings.js", "refreshData"),
     ("09a-tools.js", "@line:/* ---------------- 地区类别表 ----------------"),
+    ("09a1-tool-pages.js", "openToolPage"),
+    ("09a2-drawer.js", "setDrawerOpen"),
     ("09a2-services.js", "@line:/* 接口状态 / 体检 */"),
     ("09b-organize.js", "orgFormSnapshot"),
     ("09b1-organize-run.js", "organizeOne"),

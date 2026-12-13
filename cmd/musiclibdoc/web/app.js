@@ -5160,9 +5160,7 @@ Object.assign(MLD.settings, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
 /* ---------------- 地区类别表 ----------------
  * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
@@ -5365,6 +5363,21 @@ function fillOrgForm(c) {
   if ($("#cfgOrgSplitGroup")) $("#cfgOrgSplitGroup").value = spl.group || "组合";
 }
 
+/* 地区类别表与整理分类层：表格 <-> 配置、整理表单回填。 */
+MLD.tools = MLD.tools || {};
+Object.assign(MLD.tools, {
+  catDirSeedRows, catDirRowsFromConfig, renderCatDirRows, bindCatDirRows,
+  orgCategoryTablePayload, orgRegionsPayload, fillOrgForm, escapeAttr,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $$, $ } = MLD.dom;
+const { esc, api } = MLD.core;
+const { tr } = MLD.i18n;
+// fillOrgForm 在类别表分段里，晚于本段之前的 09a 已先加载。
+const { fillOrgForm } = MLD.tools;
+
 /* ---------------- 待整理工作台 ----------------
  * 自动整理 / CUE 分割从设置抽屉搬到左侧「待整理」下，各自一个页面：
  * 左侧列出结果按源目录分组的文件夹，右侧顶部是操作按钮，下面是所选文件夹的列表。
@@ -5523,6 +5536,16 @@ function renderToolFolders() {
   box.innerHTML = html;
 }
 
+/* 待整理工作台：页面切换、初始化与按源目录分组。 */
+Object.assign(MLD.tools, {
+  openToolPage, closeToolPage, initOrganizeTool, initCueTool,
+  toolPathOf, toolFolderLabel, toolFilteredItems, currentToolFolder,
+  setToolFolder, renderToolFolders,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+
 let drawerScrollY = 0;
 function setDrawerOpen(open) {
   const d = $("#drawer");
@@ -5560,15 +5583,8 @@ function closeDrawer() {
   setDrawerOpen(false);
 }
 
-/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.tools。 */
-MLD.tools = MLD.tools || {};
-Object.assign(MLD.tools, {
-  fillOrgForm, openToolPage, closeToolPage, initOrganizeTool,
-  initCueTool, renderToolFolders, toolFilteredItems, currentToolFolder,
-  orgCategoryTablePayload, orgRegionsPayload, toolFolderLabel,
-  setDrawerOpen, closeDrawer, bindCatDirRows, catDirSeedRows,
-  renderCatDirRows, setToolFolder, escapeAttr,
-});
+/* 设置抽屉开关：滚动锁定与关闭时停轮询。 */
+Object.assign(MLD.tools, { setDrawerOpen, closeDrawer });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
