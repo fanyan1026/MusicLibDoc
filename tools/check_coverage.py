@@ -18,6 +18,9 @@
 跨环境：同一份代码在 Windows 本机和 Linux CI 上跑出的数字会不同，因为部分用例依赖
 可选外部工具（`internal/cue` 需要 ffmpeg，缺了就 skip，CI 上少 11 个百分点）。
 所以基线按「各环境最小值」维护：CI 偏高照常通过，本机偏低也能提前发现。
+
+环境本身变了（比如给 CI 装了 ffmpeg）要重建基线：删掉 tools/coverage_baseline.json，
+再分别用本机与 CI 的 profile 各跑一次 --write（顺序无关，每次都取更小值）。
 """
 
 import argparse
