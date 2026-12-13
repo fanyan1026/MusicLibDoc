@@ -64,8 +64,20 @@ export default [
     rules: webRules,
   },
   {
-    files: [
-      "eslint.config.mjs",
+    files: ["cmd/musiclibdoc/web-src/**/*.esm.js"],
+    ...js.configs.recommended,
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "module",
+      globals: {
+        ...globals.browser,
+        ...crossScriptGlobals,
+      },
+    },
+    rules: webRules,
+  },
+  {
+    files: ["eslint.config.mjs",
       "playwright.config.mjs",
       "tests/e2e/**/*.mjs",
     ],

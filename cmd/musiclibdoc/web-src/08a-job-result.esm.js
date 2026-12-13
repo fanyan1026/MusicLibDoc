@@ -1,14 +1,14 @@
 /* 任务结果汇总：把 job.summary 翻成「一行统计 + 明细表 + 折叠块」的 HTML。
- * 纯计算，不读 DOM；由 08a 的 renderJob 决定是否显示。
+ * 纯计算，不读 DOM；由 08a-job-detail 的 renderJob 决定是否显示。
+ * 本段源码是 ES module（首个试点）：构建时由 build_web.py 自动包回 IIFE。
  * @export jobs: jobResultHtml
  * @import core: API_BASE, esc
  * @import i18n: tr, trAction, trApiItem, trFixDetails, trJobResult, trServer
  */
-(function (MLD) {
-const { esc, API_BASE } = MLD.core;
-const { tr, trServer, trFixDetails, trJobResult, trApiItem, trAction } = MLD.i18n;
+import { API_BASE, esc } from "./01-core.js";
+import { tr, trAction, trApiItem, trFixDetails, trJobResult, trServer } from "./00-i18n.js";
 
-function jobResultHtml(j, finished) {
+export function jobResultHtml(j, finished) {
   const sum = j.summary || {};
   const bits = [];
   if (j.kind === "scan" || sum.reused != null) {
@@ -77,7 +77,3 @@ function jobResultHtml(j, finished) {
     (hasRows ? `<table><thead><tr><th>${tr("动作")}</th><th>${tr("曲目")}</th><th>${tr("结果")}</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "") +
     skippedDirsBlock + emptyRootsBlock;
 }
-
-/* 任务结果 HTML（纯计算）。 */
-Object.assign(MLD.jobs, { jobResultHtml });
-})(window.MLD = window.MLD || {});

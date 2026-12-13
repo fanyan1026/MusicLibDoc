@@ -159,6 +159,51 @@ def key_of(name: str, stmt: str) -> str:
     return f"{name}: {frag}"
 
 
+ESM_IMPORT = re.compile(r"^import\s*(\{|[A-Za-z_$])")
+ESM_DEF = re.compile(r"^export\s+(?:async\s+)?function\b")
+
+
+def esm_top_level(text: str) -> list[tuple[int, str]]:
+    """ES module 段：顶层只有 import 声明和 export function 是「只定义」。
+
+    export const/let/var 的初始化表达式在加载时就会执行，等同于副作用，一并列出。
+    """
+    clean = strip_noise(text)
+    stmts: list[tuple[int, str]] = []
+    depth, quote = 0, ""
+    for no, raw in enumerate(clean.splitlines(), 1):
+        if depth == 0 and raw.strip():
+            stmts.append((no, raw.strip()))
+        idx = 0
+        while idx < len(raw):
+            ch = raw[idx]
+            if quote:
+                if ch == "\\":
+                    idx += 2
+                    continue
+                if ch == quote:
+                    quote = ""
+                idx += 1
+                continue
+            if ch in "\"'`":
+                quote = ch
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            idx += 1
+    return stmts
+
+
+def esm_is_side_effect(stmt: str) -> bool:
+    s = stmt.strip()
+    if not s or s in ("*/", "}", ");"):
+        return False
+    if ESM_IMPORT.match(s) or ESM_DEF.match(s):
+        return False
+    return True
+
+
 def main() -> int:
     files = sorted(WEB_SRC.glob("*.js"))
     if not files:
@@ -176,6 +221,11 @@ def main() -> int:
         if p.name == "00-i18n.js":
             continue    # 文案表：只有纯数据定义
         text = p.read_text(encoding="utf-8", errors="replace")
+        if p.name.endswith(".esm.js"):
+            for ln, stmt in esm_top_level(text):
+                if esm_is_side_effect(stmt):
+                    found.append((p.name, ln, re.sub(r"\s+", " ", stmt)[:90]))
+            continue
         for ln, stmt in top_level_statements(text):
             if is_side_effect(stmt):
                 found.append((p.name, ln, re.sub(r"\s+", " ", stmt.strip())[:90]))

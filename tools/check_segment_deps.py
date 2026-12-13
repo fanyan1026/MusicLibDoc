@@ -164,6 +164,28 @@ def members_of_block(block: str) -> list[str]:
     return names
 
 
+# ES module 段（*.esm.js）：真 import / export，构建时由 build_web.py 包回 IIFE
+ESM_IMPORT_LINE = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*[\"']([^\"']+)[\"']\s*;", re.M)
+ESM_EXPORT_NAME = re.compile(
+    r"^export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)", re.M)
+
+
+def is_esm(name: str) -> bool:
+    return name.endswith(".esm.js")
+
+
+def esm_exports(path: Path, ns: str) -> dict[str, set[str]]:
+    """ES module 段的导出：以代码里的 `export function/const X` 为准。"""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return {ns: set(ESM_EXPORT_NAME.findall(text))}
+
+
+def esm_imports(path: Path) -> list[tuple[list[str], str]]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return [([x.strip() for x in m.group(1).split(",") if x.strip()], m.group(2).strip())
+            for m in ESM_IMPORT_LINE.finditer(text)]
+
+
 def scan_file(path: Path) -> tuple[dict[str, set[str]], set[str], set[str]]:
     """返回 (导出 map: 容器 -> 成员集合, 容器集合, 不透明容器集合)。"""
     text = path.read_text(encoding="utf-8", errors="replace")
@@ -354,9 +376,20 @@ def main() -> int:
     owners: dict[str, list[tuple[str, str]]] = {}   # 容器 -> [(成员, 文件)]
     containers: dict[str, str] = {}                 # 容器 -> 首次声明的文件
     opaque: set[str] = set()
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from segment_ns import namespace_map
+        nsmap = namespace_map(WEB_SRC)
+    finally:
+        sys.path.pop(0)
+    esm_files = {n for n in nsmap if n.endswith(".esm.js")}
 
     for p in files:
-        exports, conts, opaques = scan_file(p)
+        if is_esm(p.name):
+            exports = esm_exports(p, nsmap[p.name])
+            conts, opaques = {nsmap[p.name]}, set()
+        else:
+            exports, conts, opaques = scan_file(p)
         for c in conts:
             containers.setdefault(c, p.name)
         opaque |= opaques
@@ -372,12 +405,29 @@ def main() -> int:
     file_exports: dict[str, set[str]] = {}        # 文件 -> 自己导出的 "容器.成员"
     file_refs: dict[str, set[str]] = {}           # 文件 -> 引用到的 "容器.成员"
     for p in files:
-        exports, _, _ = scan_file(p)
+        exports = esm_exports(p, nsmap[p.name]) if is_esm(p.name) else scan_file(p)[0]
         file_exports[p.name] = {f"{c}.{mem}" for c, members in exports.items()
                                 if c not in DATA_CONTAINERS for mem in members}
 
     # 1 + 2：引用合法性 + 加载时解构晚加载
     for p in files:
+        if is_esm(p.name):
+            refs_here: set[str] = set()
+            for names, spec in esm_imports(p):
+                target = spec.rsplit("/", 1)[-1]
+                target_ns = nsmap.get(target)
+                if not target_ns:
+                    problems.append(f"{p.name}: import 来自 {spec}，但找不到对应分段或它没有 @export")
+                    continue
+                have = {mem for mem, _ in owners.get(target_ns, [])}
+                for name in names:
+                    if name not in have:
+                        problems.append(f"{p.name}: 从 {target} import 了未导出的 {name}")
+                        continue
+                    refs_here.add(f"{target_ns}.{name}")
+                    edges.setdefault((p.name, target), set()).add(f"{target_ns}.{name}")
+            file_refs[p.name] = refs_here
+            continue
         text = p.read_text(encoding="utf-8", errors="replace")
         lines = text.splitlines()
         refs_here: set[str] = set()

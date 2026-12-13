@@ -83,7 +83,7 @@ CUTS = [
     ("08-jobs.js", "fmtTimeCS"),
     ("08-jobs2-scan-slot.js", "setScanBusy"),
     ("08a-job-detail.js", ""),
-    ("08a-job-result.js", ""),
+    ("08a-job-result.esm.js", ""),
     ("08a1-job-modal.js", "jobStatusText"),
     ("08a2-job-list.js", ""),
     ("08b-job-watch.js", "scheduleLibRefresh"),

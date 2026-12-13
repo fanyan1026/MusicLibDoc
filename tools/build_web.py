@@ -30,13 +30,75 @@ I18N_SRC = "00-i18n.js"
 
 # 分段头部的 @import / @export 是给工具看的声明（依赖门禁、将来的 import 表），
 # 不进产物：app.js 只保留正文，声明行在这里统一剥掉，避免白白撑大体积。
+# 分段头部的 @import / @export 是给工具看的声明（依赖门禁、将来的 import 表），
+# 不进产物：app.js 只保留正文，声明行在这里统一剥掉，避免白白撑大体积。
 HEADER_DECL = re.compile(r"^[ \t]*\*[ \t]*@(import|export)[ \t].*(\r?\n)?", re.M)
 # 只有声明、没有说明的头部块，剥完会剩一个空注释，这里一并清掉
 EMPTY_BLOCK = re.compile(r"/\*[ \t]*\r?\n[ \t]*\*/[ \t]*\r?\n")
 
+# ES module 段（*.esm.js）：源码是真 `import` / `export`，产物里自动包回 IIFE。
+# 这是切 ES module 的第 3 条前提「构建能服务多文件」的最小可用形态：
+# 源文件已经按模块写，产物仍然是单文件 app.js，浏览器不用改加载方式。
+ESM_IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*[\"']([^\"']+)[\"']\s*;\s*\r?\n?", re.M)
+ESM_EXPORT = re.compile(r"^export\s+(?=(?:async\s+)?(?:function|const|let|var|class))", re.M)
+
 
 def strip_header_decls(text):
     return EMPTY_BLOCK.sub("", HEADER_DECL.sub("", text))
+
+
+def wrap_esm(name, text, nsmap):
+    """把 `.esm.js` 源文件包成产物里的 IIFE 段。
+
+    - `import { a, b } from "./01-core.js"` → `const { a, b } = MLD.core;`
+      （目标命名空间由 01-core.js 自己的头部 @export 决定，不靠命名约定猜）
+    - `export function x` / `export const x` → 去掉 export，函数仍在本段作用域
+    - 段尾按头部 @export 把成员挂回命名空间，等价于手写的 Object.assign
+    """
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        from segment_ns import parse_header
+    finally:
+        sys.path.pop(0)
+
+    ns, exports, _ = parse_header(text)
+    if not ns or not exports:
+        raise ValueError(f"{name}: ES module 段必须在头部声明 @export（命名空间 + 成员）")
+
+    dests, problems = [], []
+
+    def repl(m):
+        spec = m.group(2).strip()
+        target = spec.rsplit("/", 1)[-1]
+        target_ns = nsmap.get(target)
+        if not target_ns:
+            problems.append(f"{name}: import 来自 {spec}，但没找到对应的分段或它没有 @export")
+            return ""
+        names = ", ".join(x.strip() for x in m.group(1).split(",") if x.strip())
+        if not names:
+            return ""
+        dests.append(f"const {{ {names} }} = MLD.{target_ns};")
+        return ""
+
+    body = ESM_IMPORT.sub(repl, text)
+    if problems:
+        raise ValueError(problems[0])
+    body = ESM_EXPORT.sub("", body).strip("\n")
+
+    chain = []
+    parts = ns.split(".")
+    for i in range(1, len(parts) + 1):
+        path = ".".join(parts[:i])
+        chain.append(f"MLD.{path} = MLD.{path} || {{}};")
+
+    head = "(function (MLD) {\n"
+    if dests:
+        head += "\n".join(dests) + "\n\n"
+    tail = ("\n/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */\n"
+            + "\n".join(chain) + "\n"
+            + f"Object.assign(MLD.{ns}, {{ {', '.join(exports)} }});\n"
+            + "})(window.MLD = window.MLD || {});\n")
+    return head + body + tail
 
 
 def gather():
@@ -45,10 +107,19 @@ def gather():
     names = sorted(n for n in os.listdir(SRC) if n.endswith(".js"))
     if not names:
         return None
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        from segment_ns import namespace_map
+        nsmap = namespace_map(SRC)
+    finally:
+        sys.path.pop(0)
     parts = []
     for n in names:
         with open(os.path.join(SRC, n), "r", encoding="utf-8", newline="") as f:
-            parts.append(strip_header_decls(f.read()))
+            text = f.read()
+        if n.endswith(".esm.js"):
+            text = wrap_esm(n, text, nsmap)
+        parts.append(strip_header_decls(text))
     return parts, names
 
 

@@ -216,8 +216,13 @@
 2. **`99-boot.js` 是唯一启动入口**：已由 `check_segment_sideeffects.py` 锁住——除 `99-boot.js`
    的 `boot()` 外，任何分段在加载时只能定义、挂命名空间或 `MLD.init.register(fn)`，
    业务初始化（含事件绑定、`?statecheck=1` 诊断）全部走钩子，与拼接顺序无关。
-3. **构建与部署能直接服务多文件**：当前 `build_web.py` 拼成单个 `app.js`；切模块后要么用浏览器原生
-   `type="module"` 直接加载多文件，要么引入 esbuild 打包，FPK 打包流程也要同步。
+3. **构建与部署能直接服务多文件**：已落地最小形态——源码可以按 ES module 写（文件名带
+   `.esm.js`，内部真 `import` / `export`），`build_web.py` 的 `wrap_esm()` 在拼接时把它们包回
+   IIFE 并挂到命名空间，产物仍是单文件 `app.js`，浏览器加载方式不变、FPK 流程不变。
+   命名空间不再靠文件名猜：`tools/segment_ns.py` 读每段头部的首个 `@export` 反查
+   `./01-core.js` 对应 `core`，所以 `import { esc } from "./01-core.js"` 一定落到实际拥有者。
+   首个试点是 `08a-job-result.esm.js`（纯计算模板，无 DOM）。
+   将来要不要真的用 `type="module"` 加载多文件，等四个前提都齐了再决定。
 4. **测试覆盖模块边界**：保留现有 E2E，再补一层模块级 smoke 和循环依赖检查，不能只靠人眼回归。
 
 建议路径：先选低耦合、**且不在依赖环里**的分段试点。`python tools/check_segment_deps.py --cycles`
@@ -225,6 +230,30 @@
 设置区那两个环（4 段的抽屉环、3 段的 `pages.settings` 环）已经拆掉：`shared.drawerOpen` /
 `shared.cacheBusyTimer` 归为数据体不算依赖，`fmtBytes` 从设置抽屉下沉到 `MLD.core`，
 二级命名空间 `MLD.pages.settings` 不再被当成成员。无环段里像 `09d0-regions-rules`、
-`06e3-version-list`、`03a1-dir-tags-form`、`08a-job-result` 这类“纯模板/纯计算”段最适合先切
-`export`/`import`，其余模块继续走 `MLD`。试点稳定后再批量迁移，不做一次性重写——大环那 63 段
+`06e3-version-list`、`03a1-dir-tags-form` 这类“纯模板/纯计算”段最适合先切 `export`/`import`，
+其余模块继续走 `MLD`。试点稳定后再批量迁移，不做一次性重写——大环那 63 段
 要真正切 import，得先把“渲染调动作、动作再调渲染”的结构拆开，是另一个量级的工程。
+
+### 试点段的写法与门禁
+
+`08a-job-result.esm.js` 是第一个（也是当前唯一）以 ES module 写的分段，可作为后续迁移的模板：
+
+```js
+/* @export jobs: jobResultHtml
+ * @import core: API_BASE, esc
+ * @import i18n: tr, trAction, trApiItem, trFixDetails, trJobResult, trServer
+ */
+import { API_BASE, esc } from "./01-core.js";
+import { tr, trAction, trApiItem, trFixDetails, trJobResult, trServer } from "./00-i18n.js";
+
+export function jobResultHtml(j, finished) { ... }
+```
+
+- 头部 `@export` / `@import` 仍然必须写：它是依赖门禁、`segment_ns` 反查命名空间、构建挂载的共同输入；
+  `import` 行必须和头部的 `@import` 一致，否则 `check_segment_deps.py` 双向校验失败。
+- 顶层只允许 `import` 声明和 `export function`：`check_web_globals.py` 对 `.esm.js` 改判这一条
+  （不再要求 IIFE），`check_segment_sideeffects.py` 对 `export const/let/var` 的初始化表达式
+  仍按加载期执行列为副作用。
+- `eslint.config.mjs` 给 `*.esm.js` 单独一组 `sourceType: "module"`，其余分段仍是 `script`。
+- 产物侧不用手写 `Object.assign`：构建时自动生成命名空间链和 `Object.assign(MLD.<ns>, {...})`，
+  生成结果与手写 IIFE 完全等价（`app.js` 的 diff 只有导入解构顺序与注释位置）。

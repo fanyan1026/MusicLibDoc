@@ -4877,13 +4877,14 @@ function renderJob(j) {
 /* 任务条：标题/阶段/进度/日志；结果汇总见 08a-job-result。 */
 Object.assign(MLD.jobs, { renderJob });
 })(window.MLD = window.MLD || {});
-/* 任务结果汇总：把 job.summary 翻成「一行统计 + 明细表 + 折叠块」的 HTML。
- * 纯计算，不读 DOM；由 08a 的 renderJob 决定是否显示。
- */
 (function (MLD) {
-const { esc, API_BASE } = MLD.core;
-const { tr, trServer, trFixDetails, trJobResult, trApiItem, trAction } = MLD.i18n;
+const { API_BASE, esc } = MLD.core;
+const { tr, trAction, trApiItem, trFixDetails, trJobResult, trServer } = MLD.i18n;
 
+/* 任务结果汇总：把 job.summary 翻成「一行统计 + 明细表 + 折叠块」的 HTML。
+ * 纯计算，不读 DOM；由 08a-job-detail 的 renderJob 决定是否显示。
+ * 本段源码是 ES module（首个试点）：构建时由 build_web.py 自动包回 IIFE。
+ */
 function jobResultHtml(j, finished) {
   const sum = j.summary || {};
   const bits = [];
@@ -4953,8 +4954,8 @@ function jobResultHtml(j, finished) {
     (hasRows ? `<table><thead><tr><th>${tr("动作")}</th><th>${tr("曲目")}</th><th>${tr("结果")}</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : "") +
     skippedDirsBlock + emptyRootsBlock;
 }
-
-/* 任务结果 HTML（纯计算）。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, { jobResultHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {

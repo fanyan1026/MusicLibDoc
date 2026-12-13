@@ -31,8 +31,28 @@ def code_start(text):
     return text[i:]
 
 
+def esm_bad_lines(text):
+    """ES module 段：顶层只允许 import / export 声明与注释，其余必须缩进在函数内。
+
+    构建时 build_web.py 会把它们包回 IIFE，所以源码本身不需要 IIFE；
+    但顶层的裸语句会变成全局代码，必须挡掉。
+    """
+    bad = []
+    for no, line in enumerate(text.splitlines(), 1):
+        if not line or line[0].isspace():
+            continue
+        s = line.lstrip()
+        if s.startswith(("import ", "export ", "/*", "*/", "*", "//")):
+            continue
+        if s in ("}", ");", "},"):
+            continue
+        bad.append(f"{no}: {line.strip()[:60]}")
+    return bad
+
+
 bad = []
 bad_writes = []
+bad_esm = []
 for p in sorted(SRC.glob("*.js")):
     text = p.read_text(encoding="utf-8")
     for m in re.finditer(r"window\.([A-Za-z_$][\w$]*)\s*=|window\[['\"]([^'\"]+)['\"]\]\s*=", text):
@@ -42,8 +62,21 @@ for p in sorted(SRC.glob("*.js")):
             bad_writes.append(f"{p.name}:{line}: window.{name}")
     if p.name in ALLOWED_GLOBAL:
         continue
+    if p.name.endswith(".esm.js"):
+        lines = esm_bad_lines(text)
+        if lines:
+            bad_esm.append((p.name, lines))
+        continue
     if not code_start(text).startswith("(function (MLD)"):
         bad.append(p.name)
+
+if bad_esm:
+    print("以下 ES module 分段在顶层写了 import/export 之外的语句：")
+    for name, lines in bad_esm:
+        for item in lines[:5]:
+            print(f" - {name}:{item}")
+    print("ES module 段只允许 import / export 声明；执行代码请放进函数内。")
+    sys.exit(1)
 
 if bad_writes:
     print("以下文件仍在向 window 写非 MLD 全局：")

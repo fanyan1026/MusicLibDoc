@@ -1285,14 +1285,14 @@
         "jobs.jobPct",
         "jobs.syncJobClose"
       ],
-      "08a-job-result.js": [
+      "08a-job-result.esm.js": [
         "jobs.jobResultHtml"
       ],
       "08a1-job-modal.js": [
         "jobs.renderJobDetail"
       ]
     },
-    "08a-job-result.js": {
+    "08a-job-result.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trAction",
