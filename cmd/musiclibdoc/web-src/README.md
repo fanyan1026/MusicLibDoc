@@ -9,7 +9,8 @@
 | `00-state2-schema.js` | 字段登记 `STATE_SCHEMA`、模式快照/还原、`setState`、调试自检；暴露 `MLD.stateApi` |
 | `01-core.js` | `$`/`$$`、`esc`、`api()`、`mediaUrl`、notice、toast；暴露 `MLD.dom` / `MLD.net` / `MLD.ui` / `MLD.core` |
 | `01a-theme.js` | 液态玻璃外观「自动/跟随系统/浅色/深色」：偏好读取、解析、应用、定时切换；挂到 `MLD.core` |
-| `02-library.js` | 配置/状态/曲库骨架加载、曲目全量按需加载与等待队列；暴露 `MLD.library` |
+| `02-library.js` | 配置/状态/曲库骨架加载与单张曲目补拉；暴露 `MLD.library` |
+| `02b3-library-tracks-load.js` | 曲目全量 `/api/tracks` 按需加载：共用请求、等待队列与占位重绘 |
 | `02a-library-stats.js` | 顶栏统计、类目口径、统计页入口 |
 | `02b-library-tracks.js` | 曲目行 HTML 与行内动作分发；统计页、目录页共用；暴露 `MLD.library.statRowHtml` / `handleTrackTool` |
 | `02b1-library-track-stats.js` | 统计页曲目列表：类目口径、范围提示、勾选与返回/切专辑 |
@@ -121,7 +122,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 103 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 104 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

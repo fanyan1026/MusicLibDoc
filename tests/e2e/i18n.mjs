@@ -195,7 +195,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.ui?.lyricHtml === "function"
       && typeof window.MLD?.ui?.lyricRowsHtml === "function"
       && typeof window.MLD?.ui?.reportAudioError === "function",
-    library: typeof window.MLD?.library?.loadLibrary === "function",
+    library: typeof window.MLD?.library?.loadLibrary === "function"
+      && typeof window.MLD?.library?.ensureTracks === "function"
+      && typeof window.MLD?.library?.tracksPending === "function",
     libraryLoad: typeof window.MLD?.library?.loadStatus === "function"
       && typeof window.MLD?.library?.ensureTracks === "function"
       && typeof window.MLD?.library?.tracksPending === "function",
