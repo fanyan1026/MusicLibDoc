@@ -2,12 +2,11 @@
  * @export library: ensureAlbumTracks, loadConfig, loadLibrary, loadStatus
  * @import dom: $
  * @import i18n: tr
- * @import jobs: renderJobList
+
 
  * @import library: renderStats
 
  * @import net: api
- * @import tree: renderTree
  * @import cmd: run
  */
 (function (MLD) {
@@ -26,7 +25,7 @@ async function loadStatus() {
   S.stats = d.stats || {};
   // 状态接口不再返回 config；需要配置时显式读 /api/config（loadConfig）。
   MLD.library.renderStats();
-  MLD.jobs.renderJobList(d.running, d.queued);
+  MLD.cmd.run("jobs.renderJobList", d.running, d.queued);
   // 刷新页面后要从 status 快照里恢复进行中的任务：d.job 只是当前选中项，
   // 真正跑着的任务在 d.running 列表里，漏掉它会导致进度条不再自动跟进。
   // 去重后逐个恢复：刷新时可能有多个任务并发（扫描 + 候选检索等），
@@ -68,7 +67,7 @@ async function loadLibrary() {
   if (S.lastScopeArtist && !(S.lib.artists || []).some(a => a.id === S.lastScopeArtist)) {
     S.lastScopeArtist = "";
   }
-  MLD.tree.renderTree();
+  MLD.cmd.run("tree.renderTree");
   MLD.cmd.run("main.render");
 }
 

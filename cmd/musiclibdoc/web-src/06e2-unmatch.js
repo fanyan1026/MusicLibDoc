@@ -3,8 +3,6 @@
  * @import core: api, esc, toast
  * @import i18n: tr
  * @import library: loadLibrary
-
- * @import ui: confirmDo
  * @import cmd: run
  */
 (function (MLD) {
@@ -17,7 +15,7 @@ const { tr } = MLD.i18n;
 async function unmatchAlbum(al) {
   if (!al) return;
   const ids = [al.id].concat((al.merged_ids || []).map(String).filter(Boolean));
-  MLD.ui.confirmDo(tr("取消匹配"), tr("确定取消「{name}」的平台匹配吗？<br>只清除平台映射，恢复为未匹配状态；<b>不会</b>改动音频标签、歌词或已写入的封面，之后可重新选版本。", { name: esc(al.name || "") }), tr("取消匹配"), async () => {
+  MLD.cmd.run("ui.confirmDo", tr("取消匹配"), tr("确定取消「{name}」的平台匹配吗？<br>只清除平台映射，恢复为未匹配状态；<b>不会</b>改动音频标签、歌词或已写入的封面，之后可重新选版本。", { name: esc(al.name || "") }), tr("取消匹配"), async () => {
     try {
       await api("/api/album/unmatch", { method: "POST", body: JSON.stringify({ ids }) });
     } catch (e) {

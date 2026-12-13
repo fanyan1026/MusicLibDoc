@@ -5,9 +5,7 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: handleTrackTool, statRowHtml, statRows, tracksPending
- * @import main: renderToolActions, updateSelInfo
-
- * @import tree: renderTree
+ * @import main: updateSelInfo
  * @import cmd: run
  */
 (function (MLD) {
@@ -64,7 +62,7 @@ function renderTrackResults() {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
     MLD.main.updateSelInfo();
-    MLD.main.renderToolActions();
+    MLD.cmd.run("main.renderToolActions");
   }));
   const view = $("#mainView");
   view.onclick = e => {
@@ -81,7 +79,7 @@ function renderTrackResults() {
       S.filter = "all";
       S.view = "albums";
       S.currentAlbum = null;
-      MLD.tree.renderTree();
+      MLD.cmd.run("tree.renderTree");
       MLD.cmd.run("main.render");
       return;
     }

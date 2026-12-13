@@ -5,7 +5,8 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: handleTrackTool, statRowHtml, tracksPending
- * @import main: renderToolActions, updateSelInfo
+ * @import main: updateSelInfo
+
 
  * @import tree: albumOfTrack, coreNormPath, tracksInDir
  * @import cmd: run
@@ -64,7 +65,7 @@ function renderDirTracks() {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
     MLD.main.updateSelInfo();
-    MLD.main.renderToolActions();
+    MLD.cmd.run("main.renderToolActions");
   }));
   const view = $("#mainView");
   view.onclick = e => {

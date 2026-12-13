@@ -5,7 +5,9 @@
  * @import detail: openAlbum, trackActionButtons
  * @import i18n: tr
  * @import library: hasInfoIssue
- * @import ui: openCandidates, openEditor, openTrackMetaEditor, playTrack, previewTrack
+ * @import ui: openCandidates, openEditor, openTrackMetaEditor, previewTrack
+
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -61,7 +63,7 @@ function handleTrackTool(act, id, el) {
   if (act === "inexport") return MLD.actions.inlineExport(id);
   if (act === "preview") return MLD.ui.previewTrack(id);
   if (act === "edit") return MLD.ui.openEditor(id);
-  if (act === "play") return MLD.ui.playTrack(id);
+  if (act === "play") return MLD.cmd.run("ui.playTrack", id);
   if (act === "album" && t && t.album_id) return MLD.detail.openAlbum(t.album_id);
   return undefined;
 }

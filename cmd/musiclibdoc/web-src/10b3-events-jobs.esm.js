@@ -16,7 +16,7 @@
  * @import settings: openDrawer
  * @import stateApi: restoreMode, saveMode
  * @import tools: closeDrawer, closeToolPage
- * @import tree: renderTree
+
  * @import ui: hideModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @import cmd: run
@@ -51,7 +51,7 @@ function bindJobsEvents() {
   });
   $("#btnClearSel").addEventListener("click", () => {
     S.selAlbums.clear(); S.selArtists.clear(); S.selTracks.clear();
-    MLD.tree.renderTree(); MLD.cmd.run("main.render");
+    MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render");
   });
   MLD.nav.bindMenuActions();
   $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
@@ -85,10 +85,10 @@ function bindJobsEvents() {
       input.value = S.treeSearch;
       input.placeholder = tab === "dir" ? tr("搜索目录 / 歌曲") : tr("搜索歌手 / 专辑 / 歌曲");
     }
-    MLD.tree.renderTree();
+    MLD.cmd.run("tree.renderTree");
     MLD.cmd.run("main.render");
   }));
-  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; MLD.tree.renderTree(); });
+  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; MLD.cmd.run("tree.renderTree"); });
   MLD.detail.bindGridSearch();
   $("#jobDetail").addEventListener("click", () => MLD.jobs.openJobDetail());
   $("#jobModalClose").addEventListener("click", () => MLD.jobs.closeJobDetail());

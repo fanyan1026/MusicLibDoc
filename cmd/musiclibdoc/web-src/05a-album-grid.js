@@ -6,9 +6,7 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import library: renderDirTracks
- * @import main: albumCardActions, albumIssueTags, albumNameLine, albumStateTags, openAlbumPlan, renderMenu, renderToolActions, updateSelInfo
-
- * @import tree: renderTree
+ * @import main: albumCardActions, albumIssueTags, albumNameLine, albumStateTags, openAlbumPlan, renderMenu, updateSelInfo
  * @import cmd: run
  */
 (function (MLD) {
@@ -72,7 +70,7 @@ function renderGrid() {
   $$("#mainView .card-check").forEach(cb => cb.addEventListener("change", () => {
     const id = cb.getAttribute("data-album");
     if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-    MLD.tree.renderTree(); MLD.main.updateSelInfo(); MLD.main.renderToolActions();
+    MLD.cmd.run("tree.renderTree"); MLD.main.updateSelInfo(); MLD.cmd.run("main.renderToolActions");
   }));
   $$("#mainView [data-act]").forEach(btn => btn.addEventListener("click", async () => {
     const act = btn.getAttribute("data-act");
@@ -83,7 +81,7 @@ function renderGrid() {
       S.selAlbums.clear();
       MLD.main.renderMenu();
       MLD.cmd.run("main.render");
-      MLD.tree.renderTree();
+      MLD.cmd.run("tree.renderTree");
       return;
     }
     if (act === "view") return openAlbum(id);

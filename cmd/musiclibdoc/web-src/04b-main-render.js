@@ -1,12 +1,14 @@
 /*
  * @export main: menuBtn, renderMain
  * @import core: esc
- * @import detail: renderDetail, renderGrid
+ * @import detail: renderGrid
+
  * @import dom: $
  * @import i18n: tr
  * @import library: renderDirTracks, renderTrackResults
  * @import main: renderMenu, updateSelInfo
  * @import cmd: on
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -46,7 +48,7 @@ function renderMain() {
   // 绝不再掉到专辑网格。专辑模式才走下面的 tracks / detail / grid。
   if (S.sideTab === "dir") return MLD.library.renderDirTracks();
   if (S.view === "tracks" && S.statKind) return MLD.library.renderTrackResults();
-  if (S.view === "detail" && S.currentAlbum) return MLD.detail.renderDetail();
+  if (S.view === "detail" && S.currentAlbum) return MLD.cmd.run("detail.renderDetail");
   $("#mainView").onclick = null;
   return MLD.detail.renderGrid();
 }

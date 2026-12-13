@@ -8,8 +8,9 @@
  * @import i18n: tr
  * @import main: albumScopeIds, batchFixSelected, flagTracks, markAlbums, selectCurrentList, selectedTrackIds
  * @import tree: openDirTagsEditor, selectedTracksInDir
- * @import ui: confirmDo
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import cmd: run
  */
 import { $ } from "./01-core.esm.js";
 import { toast } from "./01-core.esm.js";
@@ -81,7 +82,7 @@ export function bindMenuActions() {
         case "track_mark":
         case "track_perfect":
           if (!tids.length) return toast(tr("先勾选曲目"), "err");
-          MLD.ui.confirmDo(tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => MLD.main.flagTracks(tids, "perfect", true));
+          MLD.cmd.run("ui.confirmDo", tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => MLD.main.flagTracks(tids, "perfect", true));
           break;
         case "track_inst":
           await MLD.main.flagTracks(tids, "instrumental", true); break;

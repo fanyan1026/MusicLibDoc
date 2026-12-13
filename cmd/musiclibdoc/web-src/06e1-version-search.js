@@ -1,9 +1,10 @@
 /*
  * @export actions: bindVersionSearch, versionSearchHtml
- * @import actions: openVersions
+
  * @import core: esc, toast
  * @import dom: $
  * @import i18n: tr
+ * @import cmd: run
  */
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -36,7 +37,7 @@ function bindVersionSearch(albumId, q2) {
     const who = ($("#mVArtist") && $("#mVArtist").value || "").trim();
     const plat = ($("#mVPlat") && $("#mVPlat").value) || "all";
     if (!name && !who) return toast(tr("先填一个专辑名或歌手名"), "err");
-    MLD.actions.openVersions(albumId, { album_name: name, artist: who, platforms: plat, matchOnly: q2.matchOnly });
+    MLD.cmd.run("actions.openVersions", albumId, { album_name: name, artist: who, platforms: plat, matchOnly: q2.matchOnly });
   });
   ["mVName", "mVArtist"].forEach(id => {
     const el = $("#" + id);

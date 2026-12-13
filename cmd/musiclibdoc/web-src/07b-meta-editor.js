@@ -6,8 +6,8 @@
  * @import library: loadLibrary
 
  * @import net: api
- * @import tree: renderTree
- * @import ui: confirmDo, cssAttr, hideModal, metaCoverBlock, openEditor, showModal, wireMetaCover
+
+ * @import ui: cssAttr, hideModal, metaCoverBlock, openEditor, showModal, wireMetaCover
  * @import cmd: run
  */
 (function (MLD) {
@@ -114,7 +114,7 @@ function openMetaEditor(tracks, opts) {
       const r = await MLD.net.api("/api/album/meta/edit", { method: "POST", body: JSON.stringify(payload) });
       hideModal();
       await MLD.library.loadLibrary();
-      MLD.tree.renderTree();
+      MLD.cmd.run("tree.renderTree");
       MLD.cmd.run("main.render");
       const failed = (r.failed || []);
       toast(tr("已写入 {ok} 首{failed}", {
@@ -122,7 +122,7 @@ function openMetaEditor(tracks, opts) {
         failed: failed.length ? tr("，{n} 首失败", { n: failed.length }) : "",
       }), failed.length ? "err" : "ok");
       if (failed.length) {
-        MLD.ui.confirmDo(tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
+        MLD.cmd.run("ui.confirmDo", tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
       }
     } catch (e) {
       btn.disabled = false;

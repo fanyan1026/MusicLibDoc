@@ -3,8 +3,6 @@
  * @import actions: dryRunNow, trackById, withDryRun
  * @import core: api, esc, toast
  * @import i18n: tr
-
- * @import ui: confirmDo
  * @import cmd: run
  */
 (function (MLD) {
@@ -28,7 +26,7 @@ async function inlineWrite(tid) {
   }
   const dry = dryRunNow();
   const hasInline = !!t.inline_key || (t.issues || []).some(i => i.code === "inline_mismatch");
-  MLD.ui.confirmDo(tr("写入音频内嵌歌词"),
+  MLD.cmd.run("ui.confirmDo", tr("写入音频内嵌歌词"),
     `${hasInline ? tr("音频<b>已有内嵌歌词</b>，本次会替换它。") : tr("音频<b>目前没有内嵌歌词</b>，本次会新写入一份。")}<br>
      ${tr("写入内容 = 当前同名 .lrc（{name}）：所有键名里带 LYRIC 的字段（LYRICS、LYRIC、UNSYNCEDLYRICS、SYNCEDLYRICS、自定义 LYRICS-* 等）全部清掉，最后只保留一份 LYRICS。作词人 LYRICIST 属于人员信息，会保留。", { name: `<code>${esc(t.lrc_name || "")}</code>` })}<br>
      ${tr("写入前会先在原目录留底，写完读回校验，校验不过自动还原；写入中途中断不会写坏原文件，通过后留底即删。")}<br>
@@ -51,7 +49,7 @@ async function inlineExport(tid) {
   const t = trackById(tid);
   const hasLrc = !!(t.lrc_name || t.lrc_path);
   const dry = dryRunNow();
-  MLD.ui.confirmDo(tr("内嵌歌词导出为 .lrc"),
+  MLD.cmd.run("ui.confirmDo", tr("内嵌歌词导出为 .lrc"),
     `${tr("将把音频里内嵌的歌词导出成与音频同名的 .lrc。")}
      ${hasLrc ? `<br><strong style="color:var(--amber)">${tr("同名 .lrc「{name}」已存在，继续会覆盖它", { name: esc(t.lrc_name || "") })}</strong>${tr("（覆盖前自动备份原文件）。")}`
              : `<br>${tr("当前没有同名 .lrc，会新建一份。")}`}

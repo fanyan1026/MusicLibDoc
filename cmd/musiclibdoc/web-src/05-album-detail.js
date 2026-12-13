@@ -8,6 +8,7 @@
  * @import library: ensureAlbumTracks
  * @import main: albumStateTags, renderMenu, updateSelInfo
  * @import ui: hideModal, showModal
+ * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -112,6 +113,12 @@ MLD.detail = MLD.detail || {};
 Object.assign(MLD.detail, {
   isNarrow, setSidebar, setMoreTools, openAlbum, renderDetail,
 });
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("detail.renderDetail", renderDetail);
 MLD.ui = MLD.ui || {};
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("ui.confirmDo", confirmDo);
 MLD.ui.confirmDo = confirmDo;
 })(window.MLD = window.MLD || {});

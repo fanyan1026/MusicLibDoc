@@ -8,7 +8,7 @@
 
  * @import net: api
  * @import tree: coreNormPath, dirTagsFormHtml, renderTree, selectedTracksInDir
- * @import ui: confirmDo, hideModal, showModal
+ * @import ui: hideModal, showModal
  * @import cmd: run
  */
 (function (MLD) {
@@ -95,7 +95,7 @@ function openDirTagsEditor(dir, trackIds) {
           failedPart: failed.length ? tr("，{n} 首失败", { n: failed.length }) : "",
         }), failed.length ? "err" : "ok");
       }
-      if (failed.length) MLD.ui.confirmDo(tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
+      if (failed.length) MLD.cmd.run("ui.confirmDo", tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
     } catch (e) {
       toast(tr("写入失败：{error}", { error: e.message }), "err");
       btn.disabled = false; btn.textContent = old;

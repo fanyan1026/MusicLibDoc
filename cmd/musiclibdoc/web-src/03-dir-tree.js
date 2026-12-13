@@ -6,6 +6,7 @@
  * @import library: tracksPending
  * @import main: updateSelInfo
  * @import tree: bindTree, renderDirTree, tracksInDir
+ * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -121,4 +122,7 @@ MLD.tree = MLD.tree || {};
 Object.assign(MLD.tree, {
   albumOfTrack, selectedTracksInDir, renderTree, renderAlbumTree,
 });
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("tree.renderTree", renderTree);
 })(window.MLD = window.MLD || {});

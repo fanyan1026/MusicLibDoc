@@ -1,12 +1,14 @@
 /* 专辑卡片按钮与「逐张处理」计划弹窗：只负责按钮文案与弹窗渲染，状态口径统一取
  * MLD.main.albumUiState（04c 定义）。
  * @export main: albumCardActions, openAlbumPlan
- * @import actions: albumById, albumIsMatched, autoMatchAlbum, fixAlbum, openVersions, previewAlbumDownload, verifyContent
+ * @import actions: albumById, albumIsMatched, autoMatchAlbum, fixAlbum, previewAlbumDownload, verifyContent
+
  * @import core: esc, toast
  * @import dom: $$
  * @import i18n: tr
  * @import main: albumUiState
  * @import ui: hideModal, showModal
+ * @import cmd: run
  */
 (function (MLD) {
 const { $$ } = MLD.dom;
@@ -37,7 +39,7 @@ function openAlbumPlan(ids, overwrite, mode) {
     if (!MLD.actions.albumIsMatched(al)) {
       // 从「下载歌词」进来：先选平台专辑（元数据），选完直接进歌词预览。
       // 从「整理所选」进来：只匹配，不下载。
-      return MLD.actions.openVersions(al.id, wantDownload ? {} : { matchOnly: true });
+      return MLD.cmd.run("actions.openVersions", al.id, wantDownload ? {} : { matchOnly: true });
     }
     return MLD.actions.previewAlbumDownload(al.id, { forceAll: !!overwrite });
   }
@@ -77,7 +79,7 @@ function openAlbumPlan(ids, overwrite, mode) {
     MLD.ui.hideModal();
     if (act === "download") {
       const al = MLD.actions.albumById(id);
-      if (al && !MLD.actions.albumIsMatched(al)) MLD.actions.openVersions(id, {});
+      if (al && !MLD.actions.albumIsMatched(al)) MLD.cmd.run("actions.openVersions", id, {});
       else MLD.actions.previewAlbumDownload(id, { forceAll: !!overwrite });
     }
     else if (act === "match") MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));

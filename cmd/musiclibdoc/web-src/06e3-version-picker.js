@@ -5,6 +5,7 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import ui: hideModal, isCurrentModalRequest, showModal
+ * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -70,5 +71,8 @@ async function openVersions(albumId, opts) {
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("actions.openVersions", openVersions);
 Object.assign(MLD.actions, { openVersions });
 })(window.MLD = window.MLD || {});

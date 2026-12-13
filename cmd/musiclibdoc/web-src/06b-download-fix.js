@@ -1,6 +1,7 @@
 /*
  * @export actions: albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, autoMatchAlbum, downloadAlbumFlow, previewAlbumDownload, renderMainKeepScroll, showPreviewError
- * @import actions: openVersions, renderDownloadPreview, resolveAlbums, runQueryJob
+ * @import actions: renderDownloadPreview, resolveAlbums, runQueryJob
+
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr
@@ -85,7 +86,7 @@ function downloadAlbumFlow(albumId, opts) {
   const al = albumById(albumId);
   if (!al) return toast(tr("专辑不在当前曲库"), "err");
   // 未匹配：直接进版本列表，选完后直接进下载对比，不再多弹一层确认。
-  if (!albumIsMatched(al)) return MLD.actions.openVersions(albumId, {});
+  if (!albumIsMatched(al)) return MLD.cmd.run("actions.openVersions", albumId, {});
   return previewAlbumDownload(albumId, q);
 }
 
@@ -99,7 +100,7 @@ function showPreviewError(title, albumId, q, msg) {
   const retry = $("#pvRetry");
   if (retry) retry.addEventListener("click", () => previewAlbumDownload(albumId, q));
   const vers = $("#pvVersions");
-  if (vers) vers.addEventListener("click", () => MLD.actions.openVersions(albumId, {}));
+  if (vers) vers.addEventListener("click", () => MLD.cmd.run("actions.openVersions", albumId, {}));
 }
 
 async function previewAlbumDownload(albumId, opts) {
@@ -118,7 +119,7 @@ async function previewAlbumDownload(albumId, opts) {
       showPreviewError(title, albumId, q, d.__error__);
       return;
     }
-    if (!d.matched) return MLD.actions.openVersions(albumId, {});
+    if (!d.matched) return MLD.cmd.run("actions.openVersions", albumId, {});
     MLD.actions.renderDownloadPreview(d, q);
   } catch (e) {
     if (!MLD.ui.isCurrentModalRequest(request)) return;

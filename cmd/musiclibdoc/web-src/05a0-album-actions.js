@@ -1,12 +1,13 @@
 /*
  * @export detail: albumDetailPlan, handleDetailAction
- * @import actions: autoMatchAlbum, confirmAlbumSuggestion, downloadAlbumFlow, fixAlbum, fixTrackCode, flagTrack, inlineExport, inlineWrite, openVersions, renameAudioTrack, scrapeAlbumTags, scrapeTrackTags, trackById, unmatchAlbum, verifyContent
+ * @import actions: autoMatchAlbum, confirmAlbumSuggestion, downloadAlbumFlow, fixAlbum, fixTrackCode, flagTrack, inlineExport, inlineWrite, renameAudioTrack, scrapeAlbumTags, scrapeTrackTags, trackById, unmatchAlbum, verifyContent
+
  * @import core: toast
  * @import i18n: tr
  * @import main: albumUiState, openAlbumPlan
 
  * @import tree: openDirTagsEditor
- * @import ui: openCandidates, openEditor, openTrackMetaEditor, playTrack, previewTrack
+ * @import ui: openCandidates, openEditor, openTrackMetaEditor, previewTrack
  * @import cmd: run
  */
 (function (MLD) {
@@ -59,7 +60,7 @@ function handleDetailAction(al, act, btn) {
   else if (act === "redownloadalbum") MLD.actions.downloadAlbumFlow(al.id, { forceAll: true });
   else if (act === "autoresolve") MLD.actions.autoMatchAlbum(al);
   else if (act === "confirmalbum") MLD.actions.confirmAlbumSuggestion(al);
-  else if (act === "versions") MLD.actions.openVersions(al.id, { matchOnly: true });
+  else if (act === "versions") MLD.cmd.run("actions.openVersions", al.id, { matchOnly: true });
   else if (act === "unmatchalbum") MLD.actions.unmatchAlbum(al);
   else if (act === "fixalbum") MLD.actions.fixAlbum(al);
   else if (act === "tagalbum") MLD.actions.scrapeAlbumTags([al.id]);
@@ -73,7 +74,7 @@ function handleDetailAction(al, act, btn) {
   else if (act === "cand") MLD.ui.openCandidates(btn.getAttribute("data-track"));
   else if (act === "preview") MLD.ui.previewTrack(btn.getAttribute("data-track"));
   else if (act === "edit") MLD.ui.openEditor(btn.getAttribute("data-track"));
-  else if (act === "play") MLD.ui.playTrack(btn.getAttribute("data-track"));
+  else if (act === "play") MLD.cmd.run("ui.playTrack", btn.getAttribute("data-track"));
   else if (act === "fix") MLD.actions.fixTrackCode(btn.getAttribute("data-track"), btn.getAttribute("data-code"));
   else if (act === "inwrite") MLD.actions.inlineWrite(btn.getAttribute("data-track"));
   else if (act === "inexport") MLD.actions.inlineExport(btn.getAttribute("data-track"));

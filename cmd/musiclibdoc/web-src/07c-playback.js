@@ -8,6 +8,7 @@
 
  * @import ui: lyricRowsHtml, offsetToolsHtml, reportAudioError, showModal
  * @import cmd: run
+ * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -140,4 +141,7 @@ async function playTrack(trackId) {
 }
 
 MLD.ui.playTrack = playTrack;
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("ui.playTrack", playTrack);
 })(window.MLD = window.MLD || {});

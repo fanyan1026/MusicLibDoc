@@ -6,8 +6,9 @@
  * @import library: statRows
  * @import main: toolActionsAlbumsHtml, toolActionsDirHtml, toolActionsTracksHtml
 
- * @import tree: renderTree, tracksInDir
+ * @import tree: tracksInDir
  * @import cmd: run
+ * @import cmd: on
  */
 (function (MLD) {
 const S = MLD.state;
@@ -56,11 +57,14 @@ function selectCurrentList(on) {
     const ids = MLD.detail.viewAlbums().map(al => al.id);
     ids.forEach(id => on ? S.selAlbums.add(id) : S.selAlbums.delete(id));
   }
-  MLD.tree.renderTree();
+  MLD.cmd.run("tree.renderTree");
   MLD.cmd.run("main.render");
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("main.renderToolActions", renderToolActions);
 Object.assign(MLD.main, { renderToolActions, selectCurrentList });
 })(window.MLD = window.MLD || {});

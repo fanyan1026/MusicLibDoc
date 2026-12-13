@@ -32,12 +32,6 @@
       ],
       "02a-library-stats.js": [
         "library.renderStats"
-      ],
-      "03-dir-tree.js": [
-        "tree.renderTree"
-      ],
-      "08a2-job-list.js": [
-        "jobs.renderJobList"
       ]
     },
     "02a-library-stats.js": {
@@ -54,6 +48,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.esc"
       ],
       "02a-library-stats.js": [
@@ -89,9 +84,6 @@
       ],
       "07b1-lyric-editor.js": [
         "ui.openEditor"
-      ],
-      "07c-playback.js": [
-        "ui.playTrack"
       ]
     },
     "02b1-library-track-stats.js": {
@@ -115,14 +107,8 @@
       "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
       ],
-      "03-dir-tree.js": [
-        "tree.renderTree"
-      ],
       "04a-selection.js": [
         "main.updateSelInfo"
-      ],
-      "04d1-tool-actions.js": [
-        "main.renderToolActions"
       ],
       "05-album-detail.js": [
         "detail.openAlbum"
@@ -163,9 +149,6 @@
       "04a-selection.js": [
         "main.updateSelInfo"
       ],
-      "04d1-tool-actions.js": [
-        "main.renderToolActions"
-      ],
       "05a1-album-pager.js": [
         "detail.pageMeta",
         "detail.pagerHtml",
@@ -186,6 +169,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "core.esc",
         "dom.$",
         "dom.$$"
@@ -230,9 +214,6 @@
       "03b-dir-tree-norm.esm.js": [
         "tree.coreNormPath"
       ],
-      "05-album-detail.js": [
-        "ui.confirmDo"
-      ],
       "06a-actions-core.js": [
         "actions.withDryRun"
       ],
@@ -269,9 +250,6 @@
       ],
       "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
-      ],
-      "03-dir-tree.js": [
-        "tree.renderTree"
       ],
       "03b-dir-tree-build.esm.js": [
         "tree.buildDirTree"
@@ -339,6 +317,7 @@
       ],
       "01-core.esm.js": [
         "cmd.on",
+        "cmd.run",
         "core.esc",
         "dom.$"
       ],
@@ -353,9 +332,6 @@
       ],
       "04b2-category-menu.js": [
         "main.renderMenu"
-      ],
-      "05-album-detail.js": [
-        "detail.renderDetail"
       ],
       "05a-album-grid.js": [
         "detail.renderGrid"
@@ -380,17 +356,11 @@
         "dom.$",
         "dom.$$"
       ],
-      "03-dir-tree.js": [
-        "tree.renderTree"
-      ],
       "04a-selection.js": [
         "main.updateSelInfo"
       ],
       "04b1-category-counts.js": [
         "main.categoryCounts"
-      ],
-      "04d1-tool-actions.js": [
-        "main.renderToolActions"
       ]
     },
     "04c-album-actions.js": {
@@ -403,6 +373,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.esc",
         "core.toast",
         "dom.$$"
@@ -421,9 +392,6 @@
       ],
       "06c-actions-album.js": [
         "actions.verifyContent"
-      ],
-      "06e3-version-picker.js": [
-        "actions.openVersions"
       ],
       "07-modal.esm.js": [
         "ui.hideModal",
@@ -456,14 +424,12 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "dom.$"
       ],
       "02a-library-stats.js": [
         "library.statRows"
-      ],
-      "03-dir-tree.js": [
-        "tree.renderTree"
       ],
       "03c-dir-tree-bind.js": [
         "tree.tracksInDir"
@@ -507,6 +473,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "core.esc",
         "core.mediaUrl",
         "dom.$",
@@ -557,9 +524,6 @@
       "02b2-library-dir-tracks.js": [
         "library.renderDirTracks"
       ],
-      "03-dir-tree.js": [
-        "tree.renderTree"
-      ],
       "04a-selection.js": [
         "main.updateSelInfo"
       ],
@@ -569,9 +533,6 @@
       "04c-album-plan.js": [
         "main.albumCardActions",
         "main.openAlbumPlan"
-      ],
-      "04d1-tool-actions.js": [
-        "main.renderToolActions"
       ],
       "04d2-album-badges.esm.js": [
         "main.albumIssueTags",
@@ -643,9 +604,6 @@
       "06e2-unmatch.js": [
         "actions.unmatchAlbum"
       ],
-      "06e3-version-picker.js": [
-        "actions.openVersions"
-      ],
       "07a-candidates.js": [
         "ui.openCandidates"
       ],
@@ -655,9 +613,6 @@
       ],
       "07b1-lyric-editor.js": [
         "ui.openEditor"
-      ],
-      "07c-playback.js": [
-        "ui.playTrack"
       ]
     },
     "05a1-album-pager.js": {
@@ -714,9 +669,6 @@
       "04a-selection.js": [
         "main.patchLocalTrack"
       ],
-      "05-album-detail.js": [
-        "detail.renderDetail"
-      ],
       "06b3-modal-jobs.esm.js": [
         "actions.trackModalJob"
       ],
@@ -733,9 +685,6 @@
         "core.api",
         "core.esc",
         "core.toast"
-      ],
-      "05-album-detail.js": [
-        "ui.confirmDo"
       ],
       "06a-actions-core.js": [
         "actions.dryRunNow",
@@ -762,9 +711,6 @@
       ],
       "06c-actions-album.js": [
         "actions.resolveAlbums"
-      ],
-      "06e3-version-picker.js": [
-        "actions.openVersions"
       ],
       "07-modal.esm.js": [
         "ui.isCurrentModalRequest",
@@ -905,12 +851,10 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.esc",
         "core.toast",
         "dom.$"
-      ],
-      "06e3-version-picker.js": [
-        "actions.openVersions"
       ]
     },
     "06e2-unmatch.js": {
@@ -925,9 +869,6 @@
       ],
       "02-library.js": [
         "library.loadLibrary"
-      ],
-      "05-album-detail.js": [
-        "ui.confirmDo"
       ]
     },
     "06e3-version-list.esm.js": {
@@ -944,6 +885,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "core.api",
         "core.esc",
         "dom.$",
@@ -1053,12 +995,6 @@
       "02-library.js": [
         "library.loadLibrary"
       ],
-      "03-dir-tree.js": [
-        "tree.renderTree"
-      ],
-      "05-album-detail.js": [
-        "ui.confirmDo"
-      ],
       "07-modal.esm.js": [
         "ui.hideModal",
         "ui.showModal"
@@ -1117,6 +1053,7 @@
         "i18n.trApiItem"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "cmd.run",
         "core.esc",
         "core.mediaUrl",
@@ -1168,6 +1105,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "dom.$",
         "net.api"
       ],
@@ -1180,9 +1118,6 @@
       ],
       "08a-job-detail.js": [
         "jobs.renderJob"
-      ],
-      "08a2-job-list.js": [
-        "jobs.renderJobList"
       ],
       "08b-job-watch.js": [
         "jobs.finishWatcher"
@@ -1268,6 +1203,7 @@
         "i18n.trServer"
       ],
       "01-core.esm.js": [
+        "cmd.on",
         "core.esc",
         "core.toast",
         "dom.$",
@@ -1296,9 +1232,6 @@
       ],
       "04a-selection.js": [
         "main.patchLocalTrack"
-      ],
-      "05-album-detail.js": [
-        "detail.renderDetail"
       ],
       "08-jobs.js": [
         "jobs.ensureJobPoller",
@@ -1357,9 +1290,6 @@
       "02-library.js": [
         "library.loadLibrary",
         "library.loadStatus"
-      ],
-      "05-album-detail.js": [
-        "detail.renderDetail"
       ],
       "09b-organize.js": [
         "organize.orgMarkPreviewStale"
@@ -1972,12 +1902,10 @@
         "i18n.trServer"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.api",
         "core.toast",
         "dom.$"
-      ],
-      "05-album-detail.js": [
-        "ui.confirmDo"
       ],
       "09g-settings-panels.esm.js": [
         "settings.loadCacheInfo"
@@ -2058,6 +1986,7 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "cmd.run",
         "core.toast",
         "dom.$"
       ],
@@ -2080,9 +2009,6 @@
       ],
       "04d1-tool-actions.js": [
         "main.selectCurrentList"
-      ],
-      "05-album-detail.js": [
-        "ui.confirmDo"
       ],
       "05a-album-grid.js": [
         "detail.viewAlbums"
@@ -2263,9 +2189,6 @@
         "dom.$",
         "dom.$$",
         "net.api"
-      ],
-      "03-dir-tree.js": [
-        "tree.renderTree"
       ],
       "04d1-tool-actions.js": [
         "main.selectCurrentList"

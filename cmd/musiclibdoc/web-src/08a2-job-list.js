@@ -5,6 +5,7 @@
  * @import i18n: tr, trApiItem, trJobMessage, trJobTitle, trServer
  * @import jobs: jobPct
  * @import net: api
+ * @import cmd: on
  */
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -65,4 +66,7 @@ async function pollJobs() {
 }
 
 Object.assign(MLD.jobs, { renderJobList, pollJobs });
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("jobs.renderJobList", renderJobList);
 })(window.MLD = window.MLD || {});

@@ -2,7 +2,7 @@
  * @export settings: checkLibraryAutoRefresh, refreshData, startLibraryAutoRefresh
  * @import cmd: run
  * @import core: api, toast
- * @import detail: renderDetail
+
  * @import i18n: tr
  * @import intake: intakeDraftDirty
  * @import library: loadLibrary, loadStatus
@@ -24,7 +24,7 @@ function refreshData() {
 MLD.cmd.on("settings.refreshData", refreshData);
 
       MLD.cmd.run("main.render");
-      if (S.view === "detail") MLD.detail.renderDetail();
+      if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。
       if (!MLD.intake.intakeDraftDirty()) MLD.cmd.run("intake.loadQueue");

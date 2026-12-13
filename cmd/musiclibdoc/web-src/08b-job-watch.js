@@ -1,7 +1,7 @@
 /*
  * @export jobs: cancelJob, finishWatcher, watchJob
  * @import core: toast
- * @import detail: renderDetail
+
  * @import dom: $
  * @import i18n: tr, trApiItem, trJobLog, trServer
  * @import jobs: ensureJobPoller, liveWatchers, pollJobs, renderJob, scheduleLibRefresh, syncJobClose, syncScanBusy
@@ -56,7 +56,7 @@ async function finishWatcher(w, j) {
         MLD.net.api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
       views.forEach(v => MLD.main.patchLocalTrack(v));
       MLD.cmd.run("main.render");
-      if (S.view === "detail") MLD.detail.renderDetail();
+      if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
       if (S.statKind && S.view === "tracks") MLD.library.renderTrackResults();
     }
   }

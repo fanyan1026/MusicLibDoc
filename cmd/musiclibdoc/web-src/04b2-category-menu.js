@@ -3,9 +3,7 @@
  * @import core: esc, toast
  * @import dom: $, $$
  * @import i18n: tr
- * @import main: categoryCounts, renderToolActions, updateSelInfo
-
- * @import tree: renderTree
+ * @import main: categoryCounts, updateSelInfo
  * @import cmd: run
  */
 (function (MLD) {
@@ -21,7 +19,7 @@ function renderMenu() {
   // 只留目录专属动作栏，避免两个模式的入口混在一起。
   if (S.sideTab === "dir") {
     $("#filterChips").innerHTML = `<div class="menu-row"><span class="menu-empty">${tr("目录模式 · 从左侧选文件夹，可整夹修改标签")}</span></div>`;
-    MLD.main.renderToolActions();
+    MLD.cmd.run("main.renderToolActions");
     MLD.main.updateSelInfo();
     return;
   }
@@ -62,7 +60,7 @@ function renderMenu() {
       S.view = "albums";
       S.statKind = null;
       S.gridPage = 1;
-      MLD.tree.renderTree();
+      MLD.cmd.run("tree.renderTree");
       try {
         MLD.cmd.run("main.render");
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -88,7 +86,7 @@ function renderMenu() {
       S.filter = k;
       S.statPage = 1;
     }
-    MLD.tree.renderTree();
+    MLD.cmd.run("tree.renderTree");
     try {
       MLD.cmd.run("main.render");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -96,7 +94,7 @@ function renderMenu() {
       toast(tr("列表加载失败：{error}", { error: e.message }), "err");
     }
   }));
-  MLD.main.renderToolActions();
+  MLD.cmd.run("main.renderToolActions");
   const activeTab = $("#filterChips .menu-tab.active");
   if (activeTab) activeTab.scrollIntoView({ block: "nearest", inline: "nearest" });
 }

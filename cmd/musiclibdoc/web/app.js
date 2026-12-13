@@ -516,6 +516,7 @@ Object.assign(MLD.core, { THEME_CHOICES, THEME_KEY, applyTheme, currentThemePref
 /*
 
 
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -533,7 +534,7 @@ async function loadStatus() {
   S.stats = d.stats || {};
   // 状态接口不再返回 config；需要配置时显式读 /api/config（loadConfig）。
   MLD.library.renderStats();
-  MLD.jobs.renderJobList(d.running, d.queued);
+  MLD.cmd.run("jobs.renderJobList", d.running, d.queued);
   // 刷新页面后要从 status 快照里恢复进行中的任务：d.job 只是当前选中项，
   // 真正跑着的任务在 d.running 列表里，漏掉它会导致进度条不再自动跟进。
   // 去重后逐个恢复：刷新时可能有多个任务并发（扫描 + 候选检索等），
@@ -575,7 +576,7 @@ async function loadLibrary() {
   if (S.lastScopeArtist && !(S.lib.artists || []).some(a => a.id === S.lastScopeArtist)) {
     S.lastScopeArtist = "";
   }
-  MLD.tree.renderTree();
+  MLD.cmd.run("tree.renderTree");
   MLD.cmd.run("main.render");
 }
 
@@ -703,6 +704,9 @@ Object.assign(MLD.library, {
   renderStats, openStatTracks, hasInfoIssue, statRows,
 });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const S = MLD.state;
 const { esc } = MLD.core;
@@ -757,7 +761,7 @@ function handleTrackTool(act, id, el) {
   if (act === "inexport") return MLD.actions.inlineExport(id);
   if (act === "preview") return MLD.ui.previewTrack(id);
   if (act === "edit") return MLD.ui.openEditor(id);
-  if (act === "play") return MLD.ui.playTrack(id);
+  if (act === "play") return MLD.cmd.run("ui.playTrack", id);
   if (act === "album" && t && t.album_id) return MLD.detail.openAlbum(t.album_id);
   return undefined;
 }
@@ -765,9 +769,6 @@ function handleTrackTool(act, id, el) {
 /* 曲目行 HTML 与行内动作分发：统计页、目录页共用。 */
 Object.assign(MLD.library, { statRowHtml, handleTrackTool });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
@@ -822,7 +823,7 @@ function renderTrackResults() {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
     MLD.main.updateSelInfo();
-    MLD.main.renderToolActions();
+    MLD.cmd.run("main.renderToolActions");
   }));
   const view = $("#mainView");
   view.onclick = e => {
@@ -839,7 +840,7 @@ function renderTrackResults() {
       S.filter = "all";
       S.view = "albums";
       S.currentAlbum = null;
-      MLD.tree.renderTree();
+      MLD.cmd.run("tree.renderTree");
       MLD.cmd.run("main.render");
       return;
     }
@@ -870,6 +871,7 @@ function renderTrackResults() {
 Object.assign(MLD.library, { renderTrackResults });
 })(window.MLD = window.MLD || {});
 /*
+
 
  */
 (function (MLD) {
@@ -926,7 +928,7 @@ function renderDirTracks() {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
     MLD.main.updateSelInfo();
-    MLD.main.renderToolActions();
+    MLD.cmd.run("main.renderToolActions");
   }));
   const view = $("#mainView");
   view.onclick = e => {
@@ -1129,6 +1131,9 @@ MLD.tree = MLD.tree || {};
 Object.assign(MLD.tree, {
   albumOfTrack, selectedTracksInDir, renderTree, renderAlbumTree,
 });
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("tree.renderTree", renderTree);
 })(window.MLD = window.MLD || {});
 /*
 
@@ -1217,7 +1222,7 @@ function openDirTagsEditor(dir, trackIds) {
           failedPart: failed.length ? tr("，{n} 首失败", { n: failed.length }) : "",
         }), failed.length ? "err" : "ok");
       }
-      if (failed.length) MLD.ui.confirmDo(tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
+      if (failed.length) MLD.cmd.run("ui.confirmDo", tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
     } catch (e) {
       toast(tr("写入失败：{error}", { error: e.message }), "err");
       btn.disabled = false; btn.textContent = old;
@@ -1413,7 +1418,7 @@ function renderDirTree() {
   const tree = $("#tree");
   // 整棵目录树都由曲目的真实路径拼出来，曲目全量还没按需加载时先拉一次，
   // 不要显示成“还没有目录数据”（那会让用户以为库是空的）。
-  if (MLD.library.tracksPending(tree, () => { MLD.tree.renderTree(); MLD.cmd.run("main.render"); })) {
+  if (MLD.library.tracksPending(tree, () => { MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render"); })) {
     MLD.main.updateSelInfo();
     return;
   }
@@ -1684,6 +1689,9 @@ function albumScopeIds() {
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { updateSelInfo, patchLocalTrack, flagTracks, showFlagSkipped, markAlbums, albumScopeIds });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -1722,7 +1730,7 @@ function renderMain() {
   // 绝不再掉到专辑网格。专辑模式才走下面的 tracks / detail / grid。
   if (S.sideTab === "dir") return MLD.library.renderDirTracks();
   if (S.view === "tracks" && S.statKind) return MLD.library.renderTrackResults();
-  if (S.view === "detail" && S.currentAlbum) return MLD.detail.renderDetail();
+  if (S.view === "detail" && S.currentAlbum) return MLD.cmd.run("detail.renderDetail");
   $("#mainView").onclick = null;
   return MLD.detail.renderGrid();
 }
@@ -1790,9 +1798,6 @@ function categoryCounts(scopeId = S.artistFilter) {
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { MENU_TABS, categoryCounts });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
@@ -1806,7 +1811,7 @@ function renderMenu() {
   // 只留目录专属动作栏，避免两个模式的入口混在一起。
   if (S.sideTab === "dir") {
     $("#filterChips").innerHTML = `<div class="menu-row"><span class="menu-empty">${tr("目录模式 · 从左侧选文件夹，可整夹修改标签")}</span></div>`;
-    MLD.main.renderToolActions();
+    MLD.cmd.run("main.renderToolActions");
     MLD.main.updateSelInfo();
     return;
   }
@@ -1847,7 +1852,7 @@ function renderMenu() {
       S.view = "albums";
       S.statKind = null;
       S.gridPage = 1;
-      MLD.tree.renderTree();
+      MLD.cmd.run("tree.renderTree");
       try {
         MLD.cmd.run("main.render");
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1873,7 +1878,7 @@ function renderMenu() {
       S.filter = k;
       S.statPage = 1;
     }
-    MLD.tree.renderTree();
+    MLD.cmd.run("tree.renderTree");
     try {
       MLD.cmd.run("main.render");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1881,7 +1886,7 @@ function renderMenu() {
       toast(tr("列表加载失败：{error}", { error: e.message }), "err");
     }
   }));
-  MLD.main.renderToolActions();
+  MLD.cmd.run("main.renderToolActions");
   const activeTab = $("#filterChips .menu-tab.active");
   if (activeTab) activeTab.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
@@ -1953,6 +1958,7 @@ Object.assign(MLD.main, { selectedTrackIds, albumUiState, selectedIssueCodes, se
 })(window.MLD = window.MLD || {});
 /* 专辑卡片按钮与「逐张处理」计划弹窗：只负责按钮文案与弹窗渲染，状态口径统一取
  * MLD.main.albumUiState（04c 定义）。
+
  */
 (function (MLD) {
 const { $$ } = MLD.dom;
@@ -1983,7 +1989,7 @@ function openAlbumPlan(ids, overwrite, mode) {
     if (!MLD.actions.albumIsMatched(al)) {
       // 从「下载歌词」进来：先选平台专辑（元数据），选完直接进歌词预览。
       // 从「整理所选」进来：只匹配，不下载。
-      return MLD.actions.openVersions(al.id, wantDownload ? {} : { matchOnly: true });
+      return MLD.cmd.run("actions.openVersions", al.id, wantDownload ? {} : { matchOnly: true });
     }
     return MLD.actions.previewAlbumDownload(al.id, { forceAll: !!overwrite });
   }
@@ -2023,7 +2029,7 @@ function openAlbumPlan(ids, overwrite, mode) {
     MLD.ui.hideModal();
     if (act === "download") {
       const al = MLD.actions.albumById(id);
-      if (al && !MLD.actions.albumIsMatched(al)) MLD.actions.openVersions(id, {});
+      if (al && !MLD.actions.albumIsMatched(al)) MLD.cmd.run("actions.openVersions", id, {});
       else MLD.actions.previewAlbumDownload(id, { forceAll: !!overwrite });
     }
     else if (act === "match") MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
@@ -2149,12 +2155,15 @@ function selectCurrentList(on) {
     const ids = MLD.detail.viewAlbums().map(al => al.id);
     ids.forEach(id => on ? S.selAlbums.add(id) : S.selAlbums.delete(id));
   }
-  MLD.tree.renderTree();
+  MLD.cmd.run("tree.renderTree");
   MLD.cmd.run("main.render");
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("main.renderToolActions", renderToolActions);
 Object.assign(MLD.main, { renderToolActions, selectCurrentList });
 })(window.MLD = window.MLD || {});
 /* 工具动作栏的三类视图：目录模式、统计曲目模式、专辑模式。
@@ -2401,12 +2410,15 @@ MLD.detail = MLD.detail || {};
 Object.assign(MLD.detail, {
   isNarrow, setSidebar, setMoreTools, openAlbum, renderDetail,
 });
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("detail.renderDetail", renderDetail);
 MLD.ui = MLD.ui || {};
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("ui.confirmDo", confirmDo);
 MLD.ui.confirmDo = confirmDo;
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
@@ -2468,7 +2480,7 @@ function renderGrid() {
   $$("#mainView .card-check").forEach(cb => cb.addEventListener("change", () => {
     const id = cb.getAttribute("data-album");
     if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-    MLD.tree.renderTree(); MLD.main.updateSelInfo(); MLD.main.renderToolActions();
+    MLD.cmd.run("tree.renderTree"); MLD.main.updateSelInfo(); MLD.cmd.run("main.renderToolActions");
   }));
   $$("#mainView [data-act]").forEach(btn => btn.addEventListener("click", async () => {
     const act = btn.getAttribute("data-act");
@@ -2479,7 +2491,7 @@ function renderGrid() {
       S.selAlbums.clear();
       MLD.main.renderMenu();
       MLD.cmd.run("main.render");
-      MLD.tree.renderTree();
+      MLD.cmd.run("tree.renderTree");
       return;
     }
     if (act === "view") return openAlbum(id);
@@ -2538,6 +2550,7 @@ Object.assign(MLD.detail, {
 })(window.MLD = window.MLD || {});
 /*
 
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -2589,7 +2602,7 @@ function handleDetailAction(al, act, btn) {
   else if (act === "redownloadalbum") MLD.actions.downloadAlbumFlow(al.id, { forceAll: true });
   else if (act === "autoresolve") MLD.actions.autoMatchAlbum(al);
   else if (act === "confirmalbum") MLD.actions.confirmAlbumSuggestion(al);
-  else if (act === "versions") MLD.actions.openVersions(al.id, { matchOnly: true });
+  else if (act === "versions") MLD.cmd.run("actions.openVersions", al.id, { matchOnly: true });
   else if (act === "unmatchalbum") MLD.actions.unmatchAlbum(al);
   else if (act === "fixalbum") MLD.actions.fixAlbum(al);
   else if (act === "tagalbum") MLD.actions.scrapeAlbumTags([al.id]);
@@ -2603,7 +2616,7 @@ function handleDetailAction(al, act, btn) {
   else if (act === "cand") MLD.ui.openCandidates(btn.getAttribute("data-track"));
   else if (act === "preview") MLD.ui.previewTrack(btn.getAttribute("data-track"));
   else if (act === "edit") MLD.ui.openEditor(btn.getAttribute("data-track"));
-  else if (act === "play") MLD.ui.playTrack(btn.getAttribute("data-track"));
+  else if (act === "play") MLD.cmd.run("ui.playTrack", btn.getAttribute("data-track"));
   else if (act === "fix") MLD.actions.fixTrackCode(btn.getAttribute("data-track"), btn.getAttribute("data-code"));
   else if (act === "inwrite") MLD.actions.inlineWrite(btn.getAttribute("data-track"));
   else if (act === "inexport") MLD.actions.inlineExport(btn.getAttribute("data-track"));
@@ -2848,6 +2861,7 @@ Object.assign(MLD.detail, {
 
 
 
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -2872,7 +2886,7 @@ async function flagTrack(id, flag, value) {
       ? trApiItem({ code: r.message_code, params: r.message_params, message: r.message })
       : (trServer(r.message) || tr("已更新标记")), "ok");
     if (r.track) MLD.main.patchLocalTrack(r.track);
-    if (S.view === "detail") MLD.detail.renderDetail();
+    if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
     MLD.cmd.run("main.render");
     MLD.cmd.run("settings.refreshData");
   } catch (e) {
@@ -2966,9 +2980,6 @@ function runQueryJob(promise, desc, request) {
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { trackById, flagTrack, localActionsFor, hasFixable, dryRunNow, withDryRun, syncJobbarSpace, startJob, runQueryJob });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
@@ -2990,7 +3001,7 @@ async function inlineWrite(tid) {
   }
   const dry = dryRunNow();
   const hasInline = !!t.inline_key || (t.issues || []).some(i => i.code === "inline_mismatch");
-  MLD.ui.confirmDo(tr("写入音频内嵌歌词"),
+  MLD.cmd.run("ui.confirmDo", tr("写入音频内嵌歌词"),
     `${hasInline ? tr("音频<b>已有内嵌歌词</b>，本次会替换它。") : tr("音频<b>目前没有内嵌歌词</b>，本次会新写入一份。")}<br>
      ${tr("写入内容 = 当前同名 .lrc（{name}）：所有键名里带 LYRIC 的字段（LYRICS、LYRIC、UNSYNCEDLYRICS、SYNCEDLYRICS、自定义 LYRICS-* 等）全部清掉，最后只保留一份 LYRICS。作词人 LYRICIST 属于人员信息，会保留。", { name: `<code>${esc(t.lrc_name || "")}</code>` })}<br>
      ${tr("写入前会先在原目录留底，写完读回校验，校验不过自动还原；写入中途中断不会写坏原文件，通过后留底即删。")}<br>
@@ -3013,7 +3024,7 @@ async function inlineExport(tid) {
   const t = trackById(tid);
   const hasLrc = !!(t.lrc_name || t.lrc_path);
   const dry = dryRunNow();
-  MLD.ui.confirmDo(tr("内嵌歌词导出为 .lrc"),
+  MLD.cmd.run("ui.confirmDo", tr("内嵌歌词导出为 .lrc"),
     `${tr("将把音频里内嵌的歌词导出成与音频同名的 .lrc。")}
      ${hasLrc ? `<br><strong style="color:var(--amber)">${tr("同名 .lrc「{name}」已存在，继续会覆盖它", { name: esc(t.lrc_name || "") })}</strong>${tr("（覆盖前自动备份原文件）。")}`
              : `<br>${tr("当前没有同名 .lrc，会新建一份。")}`}
@@ -3035,6 +3046,7 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { inlineWrite, inlineExport });
 })(window.MLD = window.MLD || {});
 /*
+
 
  */
 (function (MLD) {
@@ -3114,7 +3126,7 @@ function downloadAlbumFlow(albumId, opts) {
   const al = albumById(albumId);
   if (!al) return toast(tr("专辑不在当前曲库"), "err");
   // 未匹配：直接进版本列表，选完后直接进下载对比，不再多弹一层确认。
-  if (!albumIsMatched(al)) return MLD.actions.openVersions(albumId, {});
+  if (!albumIsMatched(al)) return MLD.cmd.run("actions.openVersions", albumId, {});
   return previewAlbumDownload(albumId, q);
 }
 
@@ -3128,7 +3140,7 @@ function showPreviewError(title, albumId, q, msg) {
   const retry = $("#pvRetry");
   if (retry) retry.addEventListener("click", () => previewAlbumDownload(albumId, q));
   const vers = $("#pvVersions");
-  if (vers) vers.addEventListener("click", () => MLD.actions.openVersions(albumId, {}));
+  if (vers) vers.addEventListener("click", () => MLD.cmd.run("actions.openVersions", albumId, {}));
 }
 
 async function previewAlbumDownload(albumId, opts) {
@@ -3147,7 +3159,7 @@ async function previewAlbumDownload(albumId, opts) {
       showPreviewError(title, albumId, q, d.__error__);
       return;
     }
-    if (!d.matched) return MLD.actions.openVersions(albumId, {});
+    if (!d.matched) return MLD.cmd.run("actions.openVersions", albumId, {});
     MLD.actions.renderDownloadPreview(d, q);
   } catch (e) {
     if (!MLD.ui.isCurrentModalRequest(request)) return;
@@ -3754,6 +3766,9 @@ async function scrapeTrackTags(idOrIds) {
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { confirmAlbumSuggestion, autoProcessAlbums, previewAlbumTags, scrapeAlbumTags, scrapeTrackTags });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, toast } = MLD.core;
@@ -3785,7 +3800,7 @@ function bindVersionSearch(albumId, q2) {
     const who = ($("#mVArtist") && $("#mVArtist").value || "").trim();
     const plat = ($("#mVPlat") && $("#mVPlat").value) || "all";
     if (!name && !who) return toast(tr("先填一个专辑名或歌手名"), "err");
-    MLD.actions.openVersions(albumId, { album_name: name, artist: who, platforms: plat, matchOnly: q2.matchOnly });
+    MLD.cmd.run("actions.openVersions", albumId, { album_name: name, artist: who, platforms: plat, matchOnly: q2.matchOnly });
   });
   ["mVName", "mVArtist"].forEach(id => {
     const el = $("#" + id);
@@ -3797,9 +3812,6 @@ function bindVersionSearch(albumId, q2) {
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { versionSearchHtml, bindVersionSearch });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
@@ -3810,7 +3822,7 @@ const { tr } = MLD.i18n;
 async function unmatchAlbum(al) {
   if (!al) return;
   const ids = [al.id].concat((al.merged_ids || []).map(String).filter(Boolean));
-  MLD.ui.confirmDo(tr("取消匹配"), tr("确定取消「{name}」的平台匹配吗？<br>只清除平台映射，恢复为未匹配状态；<b>不会</b>改动音频标签、歌词或已写入的封面，之后可重新选版本。", { name: esc(al.name || "") }), tr("取消匹配"), async () => {
+  MLD.cmd.run("ui.confirmDo", tr("取消匹配"), tr("确定取消「{name}」的平台匹配吗？<br>只清除平台映射，恢复为未匹配状态；<b>不会</b>改动音频标签、歌词或已写入的封面，之后可重新选版本。", { name: esc(al.name || "") }), tr("取消匹配"), async () => {
     try {
       await api("/api/album/unmatch", { method: "POST", body: JSON.stringify({ ids }) });
     } catch (e) {
@@ -3963,6 +3975,9 @@ async function openVersions(albumId, opts) {
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("actions.openVersions", openVersions);
 Object.assign(MLD.actions, { openVersions });
 })(window.MLD = window.MLD || {});
 /*
@@ -4230,6 +4245,7 @@ Object.assign(MLD.ui, { candidateCardsHtml, candidateSearchBar });
 })(window.MLD = window.MLD || {});
 /*
 
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -4335,7 +4351,7 @@ function openMetaEditor(tracks, opts) {
       const r = await MLD.net.api("/api/album/meta/edit", { method: "POST", body: JSON.stringify(payload) });
       hideModal();
       await MLD.library.loadLibrary();
-      MLD.tree.renderTree();
+      MLD.cmd.run("tree.renderTree");
       MLD.cmd.run("main.render");
       const failed = (r.failed || []);
       toast(tr("已写入 {ok} 首{failed}", {
@@ -4343,7 +4359,7 @@ function openMetaEditor(tracks, opts) {
         failed: failed.length ? tr("，{n} 首失败", { n: failed.length }) : "",
       }), failed.length ? "err" : "ok");
       if (failed.length) {
-        MLD.ui.confirmDo(tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
+        MLD.cmd.run("ui.confirmDo", tr("部分曲目写入失败"), apiErrTexts(r, failed.length).map(x => `<div>${esc(x)}</div>`).join(""), tr("知道了"), () => {});
       }
     } catch (e) {
       btn.disabled = false;
@@ -4721,6 +4737,9 @@ async function playTrack(trackId) {
 }
 
 MLD.ui.playTrack = playTrack;
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("ui.playTrack", playTrack);
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc } = MLD.core;
@@ -4818,6 +4837,9 @@ async function reportAudioError(audio, trackId) {
 MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { reportAudioError });
 })(window.MLD = window.MLD || {});
+/*
+
+ */
 (function (MLD) {
 const S = MLD.state;
 const { $ } = MLD.dom;
@@ -4890,7 +4912,7 @@ async function pollWatchersOnce() {
     if (!live.length) return;
     let d = null;
     try { d = await MLD.net.api("/api/jobs"); } catch (e) { d = null; }
-    if (d) MLD.jobs.renderJobList(d.running, d.queued);
+    if (d) MLD.cmd.run("jobs.renderJobList", d.running, d.queued);
     if (d) {
       S.scanBusyRemote = !!d.scan_busy;
       MLD.jobs.syncScanBusy();
@@ -5288,8 +5310,12 @@ async function pollJobs() {
 }
 
 Object.assign(MLD.jobs, { renderJobList, pollJobs });
+
+// 被多个动作段当入口调用，登记成命令解除双向依赖。
+MLD.cmd.on("jobs.renderJobList", renderJobList);
 })(window.MLD = window.MLD || {});
 /*
+
 
  */
 (function (MLD) {
@@ -5335,7 +5361,7 @@ async function finishWatcher(w, j) {
         MLD.net.api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
       views.forEach(v => MLD.main.patchLocalTrack(v));
       MLD.cmd.run("main.render");
-      if (S.view === "detail") MLD.detail.renderDetail();
+      if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
       if (S.statKind && S.view === "tracks") MLD.library.renderTrackResults();
     }
   }
@@ -5500,6 +5526,7 @@ MLD.jobs.finishWatcherWithError = finishWatcherWithError;
 })(window.MLD = window.MLD || {});
 /*
 
+
  */
 (function (MLD) {
 const S = MLD.state;
@@ -5515,7 +5542,7 @@ function refreshData() {
 MLD.cmd.on("settings.refreshData", refreshData);
 
       MLD.cmd.run("main.render");
-      if (S.view === "detail") MLD.detail.renderDetail();
+      if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。
       if (!MLD.intake.intakeDraftDirty()) MLD.cmd.run("intake.loadQueue");
@@ -8763,10 +8790,11 @@ const { tr, trApiItem, trServer } = MLD.i18n;
 
 /* 缓存清理入口：封面缓存与试听缓存的确认弹窗、调用与结果提示。
  * 统计与任务占用轮询在 09g-settings-panels（加载早于本段）。
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 function clearCoverCache() {
-  MLD.ui.confirmDo(tr("清理封面缓存"),
+  MLD.cmd.run("ui.confirmDo", tr("清理封面缓存"),
     tr("清理 <code>data/covers</code> 下所有「曲库无引用」的封面：包括内容寻址缓存（<code>obj/</code>）、旧版 <code>embedded-*.jpg</code> 和专辑目录缩略图（32/64 位十六进制命名，删除后按需重建）。<br>刚写入 2 分钟内的文件会保留（防止误删正在落盘的新封面），正在扫描时会被拒绝；专辑目录里的 <code>cover.jpg</code> 和音乐文件不会被删除。"),
     tr("确认清理"), async () => {
       const btn = $("#btnCoverGc");
@@ -8789,7 +8817,7 @@ function clearCoverCache() {
 }
 
 function clearPlayCache() {
-  MLD.ui.confirmDo(tr("清理试听缓存"),
+  MLD.cmd.run("ui.confirmDo", tr("清理试听缓存"),
     tr("只会删除 <code>data/playcache</code> 里的试听副本，不会碰音乐库和歌词。<br>删除后下次试听会按需重新生成。"),
     tr("确认清理"), async () => {
       const btn = $("#btnCacheClear");
@@ -9000,6 +9028,7 @@ const { tr } = MLD.i18n;
 
 /* 顶部“更多工具”菜单动作：从 10-init.js 拆出的导航模块。
  * 只暴露 MLD.nav.bindMenuActions，事件绑定细节留在模块内部。
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 const S = MLD.state;
@@ -9068,7 +9097,7 @@ function bindMenuActions() {
         case "track_mark":
         case "track_perfect":
           if (!tids.length) return toast(tr("先勾选曲目"), "err");
-          MLD.ui.confirmDo(tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => MLD.main.flagTracks(tids, "perfect", true));
+          MLD.cmd.run("ui.confirmDo", tr("跳过并锁定"), tr("将把选中的 {n} 首标为「已处理」。歌词文件不会被修改，之后不会反复提示这些问题。", { n: tids.length }), tr("确认锁定"), () => MLD.main.flagTracks(tids, "perfect", true));
           break;
         case "track_inst":
           await MLD.main.flagTracks(tids, "instrumental", true); break;
@@ -9384,6 +9413,7 @@ const { tr } = MLD.i18n;
 /* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
 
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 const S = MLD.state;
@@ -9411,7 +9441,7 @@ function bindJobsEvents() {
   });
   $("#btnClearSel").addEventListener("click", () => {
     S.selAlbums.clear(); S.selArtists.clear(); S.selTracks.clear();
-    MLD.tree.renderTree(); MLD.cmd.run("main.render");
+    MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render");
   });
   MLD.nav.bindMenuActions();
   $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
@@ -9445,10 +9475,10 @@ function bindJobsEvents() {
       input.value = S.treeSearch;
       input.placeholder = tab === "dir" ? tr("搜索目录 / 歌曲") : tr("搜索歌手 / 专辑 / 歌曲");
     }
-    MLD.tree.renderTree();
+    MLD.cmd.run("tree.renderTree");
     MLD.cmd.run("main.render");
   }));
-  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; MLD.tree.renderTree(); });
+  $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; MLD.cmd.run("tree.renderTree"); });
   MLD.detail.bindGridSearch();
   $("#jobDetail").addEventListener("click", () => MLD.jobs.openJobDetail());
   $("#jobModalClose").addEventListener("click", () => MLD.jobs.closeJobDetail());

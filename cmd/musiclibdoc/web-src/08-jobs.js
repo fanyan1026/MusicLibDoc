@@ -3,8 +3,10 @@
  * @import actions: applyLiveResolveItems, renderMainKeepScroll
  * @import dom: $
  * @import i18n: tr
- * @import jobs: finishWatcher, finishWatcherWithError, renderJob, renderJobList, syncScanBusy
+ * @import jobs: finishWatcher, finishWatcherWithError, renderJob, syncScanBusy
+
  * @import net: api
+ * @import cmd: run
  */
 (function (MLD) {
 const S = MLD.state;
@@ -78,7 +80,7 @@ async function pollWatchersOnce() {
     if (!live.length) return;
     let d = null;
     try { d = await MLD.net.api("/api/jobs"); } catch (e) { d = null; }
-    if (d) MLD.jobs.renderJobList(d.running, d.queued);
+    if (d) MLD.cmd.run("jobs.renderJobList", d.running, d.queued);
     if (d) {
       S.scanBusyRemote = !!d.scan_busy;
       MLD.jobs.syncScanBusy();
