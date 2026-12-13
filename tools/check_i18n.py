@@ -684,6 +684,28 @@ def go_job_code_missing():
     return missing
 
 
+def go_reason_code_missing():
+    """任务/预览里失败、跳过行的中文 reason 必须带 reason_code，且有 @api 模板。"""
+    keys = en_dict_keys()
+    missing = []
+    paths = sorted((ROOT / "internal" / "jobs").glob("*.go")) + [ROOT / "internal" / "httpapi" / "server.go"]
+    for path in paths:
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'"reason":\s*"([^"]*[\u4e00-\u9fa5][^"]*)"', text):
+            window = text[max(0, m.start() - 240):m.end() + 240]
+            if '"reason_code"' not in window:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} 缺少 reason_code：{m.group(1)[:24]}")
+        for m in re.finditer(r'"reason_code":\s*"([a-z][a-z0-9_]+)"', text):
+            code = m.group(1)
+            if "@api/" + code not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} @api/{code}")
+    return missing
+
+
 def go_message_code_missing():
     """接口成功/诊断消息的 message_code、fix 的成功码必须有 @api/<code> 模板。"""
     keys = en_dict_keys()
@@ -1198,6 +1220,15 @@ def main():
     missing = go_message_code_missing()
     if missing:
         print("以下接口消息 code 缺少 @api/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_reason_code_missing()
+    if missing:
+        print("以下失败/跳过行文案缺少 reason_code 或对应 @api 模板：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

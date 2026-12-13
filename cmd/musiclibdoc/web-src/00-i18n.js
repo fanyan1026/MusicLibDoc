@@ -566,6 +566,18 @@ const I18N_TEXT = {
     "@api/netprobe_all_down": "None of the three sources are reachable. Check the NAS internet access, DNS, or proxy settings.",
     "@api/netprobe_all_ok": "All three sources are reachable; lyric search should work.",
     "@api/netprobe_partial": "{ok}/{total} sources are reachable; unreachable ones are skipped during search.",
+    "@api/library_save_failed": "Failed to save the library record.",
+    "@api/library_save_failed_rollback": "Failed to save the library record; the rename was rolled back where possible (some rollbacks failed, see logs).",
+    "@api/track_not_in_library": "The track is not in the library.",
+    "@api/issue_absent": "The track does not have this issue; nothing to do.",
+    "@api/no_change": "No changes needed.",
+    "@api/instrumental_skip": "Instrumental track.",
+    "@api/lyrics_exists": "Lyrics already exist.",
+    "@api/lyrics_exists_no_overwrite": "Lyrics already exist and overwrite is off.",
+    "@api/lyrics_manual_keep": "Manually confirmed or flagged; kept as is.",
+    "@api/platform_lyrics_failed": "Platform lyrics fetch failed (network/rate limit); retryable: {detail_text}",
+    "@api/no_good_candidate": "No candidate was a good enough match.",
+    "@api/album_slot_missing": "No matching slot in the platform track list.",
     "@api/login_rate_limited": "Too many sign-in attempts. Try again in {seconds}s",
     "@api/login_invalid_credentials": "Incorrect account or password.",
     "@api/config_restore_admin_only": "Only a Feiniu gateway administrator or the NAS itself can restore the config.",
@@ -2484,11 +2496,12 @@ function trApiParams(params) {
 function trJobResult(item) {
   if (!item) return "";
   const params = item.reason_params || item.error_params;
+  const code = String(item.reason_code || item.error_code || "");
+  if (code) return trApiItem({ code, params, message: item.error || item.reason || item.detail });
   if (params) {
     const translated = trApiParams(params);
     if (translated.detail_text) return translated.detail_text;
   }
-  if (item.error_code) return trApiItem(item);
   return trServer(item.error || item.reason || item.detail || "");
 }
 

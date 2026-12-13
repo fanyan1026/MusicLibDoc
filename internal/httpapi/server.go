@@ -2734,7 +2734,7 @@ func Handler(assets fs.FS) http.Handler {
 		for _, id := range ids {
 			rec := jobs.TrackByID(id)
 			if rec == nil {
-				skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不存在（可能还没扫描）"})
+				skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不存在（可能还没扫描）", "reason_code": "track_not_found"})
 				continue
 			}
 			base := core.CopyObj(rec)

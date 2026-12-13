@@ -904,10 +904,12 @@ func StartFix(req core.Obj, title string) *Job {
 				for _, item := range pendingApplied {
 					row, _ := item.(core.Obj)
 					reason := "曲库保存失败"
+					reasonCode := "library_save_failed"
 					if notRolled > 0 {
 						reason += "，改名已尽量回滚（部分失败，见日志）"
+						reasonCode = "library_save_failed_rollback"
 					}
-					failed = append(failed, core.Obj{"id": row["id"], "action": "save", "reason": reason})
+					failed = append(failed, core.Obj{"id": row["id"], "action": "save", "reason": reason, "reason_code": reasonCode})
 				}
 			} else {
 				applied = append(applied, pendingApplied...)
@@ -939,7 +941,7 @@ func StartFix(req core.Obj, title string) *Job {
 			}
 			rec := TrackByID(id)
 			if rec == nil {
-				skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不在曲库里"})
+				skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
 				j.Tick(i+1, id)
 				continue
 			}
@@ -964,7 +966,7 @@ func StartFix(req core.Obj, title string) *Job {
 						continue
 					}
 					if !own[a] {
-						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "曲目没有该问题，未执行"})
+						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "曲目没有该问题，未执行", "reason_code": "issue_absent"})
 						continue
 					}
 					acts = append(acts, a)
@@ -1021,7 +1023,7 @@ func StartFix(req core.Obj, title string) *Job {
 					// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
 					j.LogP("info", fmt.Sprintf("%s · %s：无需修改，已跳过", core.Str(rec["name"]), fix.ActionLabels[a]),
 						"fix_item_skip", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a})
-					skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "无需修改"})
+					skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "无需修改", "reason_code": "no_change"})
 					done[a] = "skip"
 					continue
 				}
@@ -1171,7 +1173,7 @@ func StartDownload(req core.Obj, title string) *Job {
 					"lyrics_save_failed", core.Obj{"n": len(pendingFresh), "detail": err.Error()})
 				for _, item := range pendingDownloaded {
 					row, _ := item.(core.Obj)
-					failed = append(failed, core.Obj{"id": row["id"], "reason": "歌词已写入，但曲库保存失败"})
+					failed = append(failed, core.Obj{"id": row["id"], "reason": "歌词已写入，但曲库保存失败", "reason_code": "lyrics_saved_index_failed"})
 				}
 			} else {
 				downloaded = append(downloaded, pendingDownloaded...)
@@ -1193,14 +1195,14 @@ func StartDownload(req core.Obj, title string) *Job {
 			}
 			rec := TrackByID(id)
 			if rec == nil {
-				skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不在曲库里"})
+				skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
 				j.Tick(i+1, id)
 				continue
 			}
 			base := CopyObj(rec)
 			j.Tick(i+1, core.Str(rec["name"]))
 			if b, _ := rec["instrumental"].(bool); b {
-				skipped = append(skipped, core.Obj{"id": id, "reason": "纯音乐"})
+				skipped = append(skipped, core.Obj{"id": id, "reason": "纯音乐", "reason_code": "instrumental_skip"})
 				continue
 			}
 			// 已有歌词默认一律保留：删除 app 数据重扫后，旧曲目记录会丢，
@@ -1208,27 +1210,28 @@ func StartDownload(req core.Obj, title string) *Job {
 			// 把用户已经修过的歌词再整批覆盖。
 			if core.Str(rec["lrc_path"]) != "" {
 				if mode == "missing" {
-					skipped = append(skipped, core.Obj{"id": id, "reason": "已有歌词"})
+					skipped = append(skipped, core.Obj{"id": id, "reason": "已有歌词", "reason_code": "lyrics_exists"})
 					continue
 				}
 				if mode == "selected" && !contains(overwriteIDs, id) {
-					skipped = append(skipped, core.Obj{"id": id, "reason": "已有歌词，未勾选覆盖"})
+					skipped = append(skipped, core.Obj{"id": id, "reason": "已有歌词，未勾选覆盖", "reason_code": "lyrics_exists_no_overwrite"})
 					continue
 				}
 				if fix.LyricLocked(rec) && !forceManual {
-					skipped = append(skipped, core.Obj{"id": id, "reason": "已人工确认或标记，默认保留"})
+					skipped = append(skipped, core.Obj{"id": id, "reason": "已人工确认或标记，默认保留", "reason_code": "lyrics_manual_keep"})
 					continue
 				}
 			}
 			pr := match.ChooseForTrack(rec, cfg, j.Logf)
 			if pr != nil && pr.Err != nil {
-				failed = append(failed, core.Obj{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error(), "reason_params": core.DetailParams(pr.Err)})
+				failed = append(failed, core.Obj{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
+					"reason_code": "platform_lyrics_failed", "reason_params": core.DetailParams(pr.Err)})
 				j.LogP("warn", core.Str(rec["name"])+"：平台取词失败，可重试："+pr.Err.Error(),
 					"lyrics_platform_failed", core.Obj{"name": core.Str(rec["name"]), "detail": pr.Err.Error()})
 				continue
 			}
 			if pr == nil || pr.Text == "" {
-				skipped = append(skipped, core.Obj{"id": id, "reason": "没有匹配够好的候选"})
+				skipped = append(skipped, core.Obj{"id": id, "reason": "没有匹配够好的候选", "reason_code": "no_good_candidate"})
 				j.LogP("info", core.Str(rec["name"])+"：没有匹配够好的候选",
 					"lyrics_no_candidate", core.Obj{"name": core.Str(rec["name"])})
 				continue

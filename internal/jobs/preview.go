@@ -179,11 +179,12 @@ func previewOneTrack(track core.Obj, cfg core.Obj, allMeta, albumMeta core.Obj, 
 	}
 	item := core.Obj{"id": id, "name": name, "path": core.Str(track["path"]),
 		"lrc_path": core.Str(track["lrc_path"]), "status": "missing", "action": "no_slot",
-		"reason": "平台曲目表没有对应槽位"}
+		"reason": "平台曲目表没有对应槽位", "reason_code": "album_slot_missing"}
 	if b, _ := track["instrumental"].(bool); b {
 		item["status"] = "instrumental"
 		item["action"] = "instrumental"
 		item["reason"] = "纯音乐，跳过"
+		item["reason_code"] = "instrumental_skip"
 		return item
 	}
 	hasLrc := core.Str(track["lrc_path"]) != ""
