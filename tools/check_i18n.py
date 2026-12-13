@@ -675,6 +675,12 @@ def go_job_code_missing():
                 if "@job/" + code not in keys:
                     line = text.count("\n", 0, pos) + 1
                     missing.append(f"{path.name}:{line} @job/{code}")
+        # 动态标题走 StartAuto/NewJobC 的 title_code，同样要有 @job 模板。
+        for m in re.finditer(r'"title_code":\s*"([a-z][a-z0-9_]+)"', text):
+            code = m.group(1)
+            if "@job/" + code not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} @job/{code}")
     return missing
 
 

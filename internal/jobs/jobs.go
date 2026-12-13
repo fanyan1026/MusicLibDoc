@@ -16,12 +16,16 @@ import (
 var Logf = func(level, msg string) {}
 
 type Job struct {
-	ID      string
-	Title   string
-	Kind    string
-	Status  string // queued / running / cancelling / done / error / cancelled
-	Stage   string
-	Message string
+	ID    string
+	Title string
+	// TitleCode / TitleParams 是 Title 的结构化版本：标题里带计数（「自动刮削
+	// （N 首）」）时前端按 @job/<code> 翻译，不再依赖中文原文查表。
+	TitleCode   string
+	TitleParams core.Obj
+	Kind        string
+	Status      string // queued / running / cancelling / done / error / cancelled
+	Stage       string
+	Message     string
 	// MessageCode / MessageParams 是 Message 的结构化版本，供前端本地化。
 	MessageCode   string
 	MessageParams core.Obj

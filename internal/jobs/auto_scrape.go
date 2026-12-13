@@ -79,6 +79,7 @@ func RunAutoScrapeCycle() {
 		// tag_fix 尊重全局设置 tag_write（默认 false）。用户在设置页开了就自动写 tag。
 		"tag_fix":   store.CfgBool(cfg, "tag_write"),
 		"fill_meta": true, "title": title,
+		"title_code": "auto_scrape_job", "title_params": core.Obj{"n": len(candidates)},
 	}, title)
 	if autoJob == nil {
 		msg := "已有全自动或扫描任务在进行，本轮跳过"

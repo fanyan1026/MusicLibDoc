@@ -1736,7 +1736,10 @@ func StartAuto(req core.Obj, title string) *Job {
 		AutoJobBusy.Store(false)
 		return nil
 	}
-	j := NewJob(core.OrDefault(title, "全自动整理"), "auto")
+	// 前端启动任务时标题已按当前语言翻译过；后端自动触发的任务只能给中文
+	// 兜底，动态标题用 title_code/title_params 让英文界面也能翻。
+	titleParams, _ := req["title_params"].(core.Obj)
+	j := NewJobC(core.OrDefault(title, "全自动整理"), "auto", core.Str(req["title_code"]), titleParams)
 	// 全自动按 0-100 的百分比上报；不设置 total 会让前端一直按 0% 渲染。
 	j.SetTotal(100)
 	j.HoldsAutoSlot.Store(true)

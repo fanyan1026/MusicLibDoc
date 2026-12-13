@@ -412,6 +412,8 @@ const I18N_TEXT = {
     "@job/lyrics_album_match_start": "Preparing to match platform albums…",
     "@job/lyrics_album_match_progress": "Matching platform albums… ({done}/{total})",
     "@job/scan_discovered": "Found {n} audio files / {lrc} lyrics files.",
+    "@job/auto_scrape_job": "Auto scrape ({n} tracks)",
+    "@job/watch_auto_scrape_job": "Auto scrape (real-time monitoring, {n} tracks)",
     "@autoscrape/auto_scan_busy": "A scan is already running; this round was skipped.",
     "@autoscrape/auto_scan_timeout": "The scan did not finish within {minutes} minutes and was stopped.",
     "@autoscrape/auto_baseline_save_failed": "Could not save the auto-scrape baseline; this round was skipped.",
@@ -2563,6 +2565,18 @@ function trScope(params) {
   if (!code) return "";
   const dict = I18N_TEXT[currentLang()] || {};
   return formatText(dict["@scope/" + code] || code, params || {});
+}
+
+/* 任务标题：动态标题（带计数）优先后端 title_code，静态标题仍按中文原文查表。 */
+function trJobTitle(j) {
+  if (!j) return "";
+  const code = String(j.title_code || "");
+  if (code) {
+    const dict = I18N_TEXT[currentLang()] || {};
+    const tpl = dict["@job/" + code];
+    if (tpl) return formatText(tpl, trApiParams(j.title_params || {}));
+  }
+  return tr(j.title || "");
 }
 
 /* 自动刮削状态摘要：后端逐段给 code/params，旧配置只有中文 last_summary。

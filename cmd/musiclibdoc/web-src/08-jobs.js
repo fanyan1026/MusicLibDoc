@@ -36,7 +36,7 @@ function renderJobList(running, queued) {
     const tag = queuedThis ? tr("排队 {n}", { n: j.queue_pos || "" }) :
       (j.status === "cancelling" ? tr("取消中") : (noTotalRunning ? tr("处理中") : `${pct}%`));
     return `<div class="job-row" data-id="${esc(j.id)}">
-      <span class="jr-title">${queuedThis ? "" : '<span class="spin"></span>'}${esc(tr(j.title || ""))}</span>
+      <span class="jr-title">${queuedThis ? "" : '<span class="spin"></span>'}${esc(trJobTitle(j) || "")}</span>
       <span class="jr-stage muted">${esc(queuedThis ? trJobMessage(j) || tr("排队中") : tr(j.stage || ""))}</span>
       <span class="jr-count">${esc(tag)}</span>
       <button class="mini danger jr-cancel" data-id="${esc(j.id)}">${tr("取消")}</button>
@@ -386,7 +386,7 @@ function renderJob(j) {
   const queued = j.status === "queued";
   const pct = jobPct(j);
   const indeterminate = busy && !j.total;
-  $("#jobTitle").innerHTML = `${busy || queued ? '<span class="spin"></span>' : ""}${esc(tr(j.title || ""))}`;
+  $("#jobTitle").innerHTML = `${busy || queued ? '<span class="spin"></span>' : ""}${esc(trJobTitle(j) || "")}`;
   const stageMap = { done: tr("已完成"), error: tr("失败"), cancelled: tr("已取消"), cancelling: tr("正在取消…"), queued: tr("排队中") };
   $("#jobStage").textContent = stageMap[j.status] || tr(j.stage || "");
   const elapsed = Number(j.elapsed) || 0;
@@ -495,7 +495,7 @@ function renderJobDetail(j) {
   const countText = j.total ? `${j.progress || 0}/${j.total}（${pct}%）` : `${j.progress || 0}`;
   const queuePos = j.status === "queued" && j.queue_pos ? tr("第 {n} 位", { n: j.queue_pos }) : "-";
   const meta = [
-    [tr("任务"), tr(j.title || "-")],
+    [tr("任务"), trJobTitle(j) || "-"],
     [tr("状态"), jobStatusText(j)],
     [tr("阶段"), tr(j.stage || "-")],
     [tr("进度"), countText],
@@ -543,7 +543,7 @@ function renderJobDetail(j) {
       toast(tr("已提交失败项重试"), "ok");
       watchJob(Object.assign({
         status: "queued", kind: j.kind,
-        title: tr("{title}（重试失败项）", { title: tr(j.title || tr("任务")) }),
+        title: tr("{title}（重试失败项）", { title: trJobTitle(j) || tr("任务") }),
       }, d), false);
     } catch (e) {
       toast(tr("重试失败：{msg}", { msg: e.message }), "err");

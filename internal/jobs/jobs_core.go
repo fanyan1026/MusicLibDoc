@@ -293,6 +293,12 @@ func (j *Job) Snapshot() core.Obj {
 			out["message_params"] = core.CloneObj(j.MessageParams)
 		}
 	}
+	if j.TitleCode != "" {
+		out["title_code"] = j.TitleCode
+		if len(j.TitleParams) > 0 {
+			out["title_params"] = core.CloneObj(j.TitleParams)
+		}
+	}
 	if j.Status == "queued" {
 		out["queue_pos"] = j.QPos
 	}
@@ -325,6 +331,15 @@ func jobMaxParallel() int {
 		n = 8
 	}
 	return n
+}
+
+// NewJobC 创建带稳定标题码的任务：title 仍是中文兜底，code/params 供前端
+// 按 @job/<code> 本地化动态标题（如「自动刮削（N 首）」）。
+func NewJobC(title, kind, code string, params core.Obj) *Job {
+	j := NewJob(title, kind)
+	j.TitleCode = code
+	j.TitleParams = core.CloneObj(params)
+	return j
 }
 
 func NewJob(title, kind string) *Job {

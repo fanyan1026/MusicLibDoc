@@ -469,6 +469,7 @@ func triggerWatchAutoScrape(tmap map[string]core.Obj) {
 			"ids": ids, "download": true, "local_fix": true,
 			"album_match": true, "instrumental": true,
 			"tag_fix": store.CfgBool(cfg, "tag_write"), "fill_meta": true, "title": title,
+			"title_code": "watch_auto_scrape_job", "title_params": core.Obj{"n": len(ids)},
 		}, title)
 		if autoJob == nil {
 			return

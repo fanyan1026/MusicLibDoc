@@ -63,6 +63,28 @@ func TestJobTickCarriesMessageCode(t *testing.T) {
 	}
 }
 
+// 动态任务标题要带稳定标题码，前端才能把「自动刮削（N 首）」翻成英文。
+func TestJobTitleCodeSnapshot(t *testing.T) {
+	j := NewJobC("自动刮削（3 首）", "auto", "auto_scrape_job", core.Obj{"n": 3})
+	snap := j.Snapshot()
+	if snap["title"] != "自动刮削（3 首）" {
+		t.Fatalf("中文兜底标题丢了：%#v", snap)
+	}
+	if snap["title_code"] != "auto_scrape_job" {
+		t.Fatalf("title_code 未进快照：%#v", snap)
+	}
+	params, _ := snap["title_params"].(core.Obj)
+	if int(core.NumOr(params["n"], 0)) != 3 {
+		t.Fatalf("title_params 未进快照：%#v", snap)
+	}
+
+	// 没有标题码的静态标题不应凭空多出字段，前端继续按中文原文查表。
+	plain := newTestJob().Snapshot()
+	if _, ok := plain["title_code"]; ok {
+		t.Fatalf("静态标题不应带 title_code：%#v", plain)
+	}
+}
+
 // 扫描进度带 code 的走 TickC；逐文件进度只有文件名，必须回退到 Tick，
 // 否则前端会拿「已发现 N 个音频」的模板去翻译文件名。
 func TestTickScanProgressRouting(t *testing.T) {
