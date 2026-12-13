@@ -307,7 +307,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.main?.selectCurrentList === "function"
       && typeof window.MLD?.main?.renderMenu === "function"
       && typeof window.MLD?.main?.updateSelInfo === "function"
-      && typeof window.MLD?.main?.albumStateTags === "function",
+      && typeof window.MLD?.main?.albumStateTags === "function"
+      && typeof window.MLD?.main?.batchFixSelected === "function",
     actions: typeof window.MLD?.actions?.trackById === "function"
       && typeof window.MLD?.actions?.resolveAlbums === "function"
       && typeof window.MLD?.actions?.openVersions === "function"

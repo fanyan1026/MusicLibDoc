@@ -1,0 +1,56 @@
+(function (MLD) {
+const S = MLD.state;
+const { api, toast } = MLD.core;
+const { tr } = MLD.i18n;
+const { selectedTrackIds, selectedIssueCodes, selectedDownloadTrackIds } = MLD.main;
+
+/* 批量修复：本地修歌词 + 顺手补下载。 */
+// 修复按钮的"顺手下载"：只开 download，其余阶段全关；自动匹配平台专辑，
+// 不弹选版本/预览确认。后端下载分支自带纯音乐/锁定歌词跳过 + 下载前二次确认，
+// 不会覆盖已校对歌词。与本地修复任务互不互斥，两个任务条并行推进。
+async function autoDownloadForFix(ids) {
+  const body = MLD.actions.withDryRun({
+    ids,
+    download: true,
+    local_fix: false,
+    tag_fix: false,
+    instrumental: false,
+    album_match: true,
+    fill_meta: true,
+    zh: S.zhMode || "off",
+    bi: S.bi || "std",
+    title: tr("补歌词（{n} 首：缺歌词/无时间轴）", { n: ids.length }),
+  });
+  try {
+    const job = await api("/api/auto", { method: "POST", body: JSON.stringify(body) });
+    if (job && job.id) MLD.jobs.watchJob(job);
+    return true;
+  } catch (e) {
+    // 已有下载任务在跑时后端返回 409：不算失败，提示用户稍后手动补。
+    if (/已有.*任务|正在/.test(e.message || "")) {
+      toast(tr("已有下载任务在进行；这批缺歌词/无时间轴曲目请用「下载歌词」按钮补"), "err");
+    } else {
+      toast(tr("自动补歌词失败：{error}", { error: (e.message || "") }), "err");
+    }
+    return false;
+  }
+}
+
+async function batchFixSelected(kind) {
+  const codes = selectedIssueCodes(kind);
+  const dlIds = kind === "high" ? selectedDownloadTrackIds() : []; // 缺歌词/无时间轴都是 high
+  if (!codes.length && !dlIds.length) {
+    return toast(kind === "high" ? tr("所选曲目没有可修复的问题") : tr("所选曲目没有可修复的警告问题"), "err");
+  }
+  if (codes.length) {
+    // 同一首既本地可修又需下载（如编码乱码+无时间轴）时排除出本地修复：
+    // 下载任务会写整份带时间轴的 UTF-8 歌词，顺带解决编码问题；两个任务并行
+    // 写同一 .lrc 时，本地的 ActConvertEncoding 读旧内容写回会覆盖掉新歌词。
+    const localIds = dlIds.length ? selectedTrackIds().filter(id => !dlIds.includes(id)) : undefined;
+    if (!localIds || localIds.length) await MLD.actions.batchFixTracks(codes, localIds);
+  }
+  if (dlIds.length) await autoDownloadForFix(dlIds);
+}
+
+Object.assign(MLD.main, { autoDownloadForFix, batchFixSelected });
+})(window.MLD = window.MLD || {});

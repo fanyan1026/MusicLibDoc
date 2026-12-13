@@ -38,6 +38,7 @@ CUTS = [
     ("04a-selection.js", "updateSelInfo"),
     ("04b-main-render.js", "renderMain"),
     ("04c-album-actions.js", "selectedTrackIds"),
+    ("04c1-fix-actions.js", ""),
     ("04d1-tool-actions.js", "renderToolActions"),
     ("04d2-album-badges.js", "albumIssueTags"),
     ("05-album-detail.js", "isNarrow"),
