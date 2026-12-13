@@ -1781,7 +1781,7 @@ function openAlbumPlan(ids, overwrite, mode) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { selectedTrackIds, albumUiState, albumCardActions, selectedIssueCodes, selectedDownloadTrackIds, autoDownloadForFix, batchFixSelected, openAlbumPlan });
-/* 工具动作与专辑徽标：当前列表全选、工具动作栏、问题标签、状态徽标 */
+/* 工具动作栏与当前列表全选 */
 function renderToolActions() {
   const box = $("#toolActions");
   if (!box) return;
@@ -1878,7 +1878,10 @@ function selectCurrentList(on) {
   renderMain();
 }
 
-
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
+MLD.main = MLD.main || {};
+Object.assign(MLD.main, { renderToolActions, selectCurrentList });
+/* 专辑问题标签、名称附注与匹配状态徽标 */
 function albumIssueTags(al) {
   const st = al.stats || {};
   const tags = [];
@@ -1941,7 +1944,7 @@ function albumStateTags(al) {
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
 MLD.main = MLD.main || {};
-Object.assign(MLD.main, { renderToolActions, selectCurrentList, albumIssueTags, albumNameLine, albumStateTags });
+Object.assign(MLD.main, { albumIssueTags, albumNameLine, albumStateTags });
 
 /* 当前筛选（含视图内搜索）命中的专辑 —— 「全选」和渲染网格共用同一份口径 */
 function viewAlbums() {
@@ -3185,8 +3188,7 @@ async function scrapeTrackTags(idOrIds) {
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { confirmAlbumSuggestion, autoProcessAlbums, previewAlbumTags, scrapeAlbumTags, scrapeTrackTags });
-/* 专辑版本选择：手动查询、版本列表、取消匹配、选版流程 */
-// 专辑版本弹窗的手动查询条：失败时也要保留，用户能直接改名字重试。
+/* 专辑版本手动查询条：表单渲染与回车/按钮绑定 */
 function versionSearchHtml(v) {
   const q = v || {};
   const plat = ["all", "qq", "netease"].includes(q.platforms) ? q.platforms : "all";
@@ -3221,6 +3223,10 @@ function bindVersionSearch(albumId, q2) {
   });
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { versionSearchHtml, bindVersionSearch });
+/* 取消专辑平台匹配：确认、提交与局部刷新 */
 // 取消专辑的平台匹配：只清匹配元数据，不动音频标签/歌词/扫描分组。
 // 若这张卡是同平台合并出来的，把被合并的 album_id 一起清掉，否则其中一张
 // 仍留着旧匹配，重新打开又会合回来。
@@ -3243,6 +3249,10 @@ async function unmatchAlbum(al) {
   });
 }
 
+/* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { unmatchAlbum });
+/* 专辑版本候选列表与选版流程：查询任务、渲染、选版提交 */
 async function openVersions(albumId, opts) {
   const al = (S.lib.albums || []).find(a => a.id === albumId) || {};
   const q2 = opts || {};
@@ -3384,7 +3394,7 @@ async function openVersions(albumId, opts) {
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { versionSearchHtml, bindVersionSearch, unmatchAlbum, openVersions });
+Object.assign(MLD.actions, { openVersions });
 
 function showModal(title, sub, html, footer) {
   const request = ++modalRequestSeq;

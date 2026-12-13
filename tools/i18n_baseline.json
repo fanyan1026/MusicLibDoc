@@ -27,7 +27,11 @@
     "count": 0,
     "items": []
   },
-  "04d-tool-actions.js": {
+  "04d1-tool-actions.js": {
+    "count": 0,
+    "items": []
+  },
+  "04d2-album-badges.js": {
     "count": 0,
     "items": []
   },
@@ -51,7 +55,15 @@
     "count": 0,
     "items": []
   },
-  "06e-actions-versions.js": {
+  "06e1-version-search.js": {
+    "count": 0,
+    "items": []
+  },
+  "06e2-unmatch.js": {
+    "count": 0,
+    "items": []
+  },
+  "06e3-version-picker.js": {
     "count": 0,
     "items": []
   },

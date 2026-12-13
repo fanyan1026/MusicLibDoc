@@ -12,13 +12,16 @@
 | `04a-selection.js` | 选中状态、局部回写、批量标记、专辑标记 |
 | `04b-main-render.js` | `renderMain`、类目统计、类目菜单、菜单按钮 |
 | `04c-album-actions.js` | 专辑状态/卡片动作、问题码选择、打开处理计划 |
-| `04d-tool-actions.js` | 当前列表全选、工具动作栏、专辑问题标签与状态徽标 |
+| `04d1-tool-actions.js` | 当前列表全选、工具动作栏 |
+| `04d2-album-badges.js` | 专辑问题标签、名称附注、匹配状态徽标 |
 | `05-album-detail.js` | 专辑列表与详情、曲目卡片、内联写入/导出 |
 | `06a-actions-core.js` | 任务启动、内联写入/标记、可修动作、dry-run 与查询任务 |
 | `06b-download-fix.js` | 专辑辅助查询、下载预览与执行、专辑修复、单曲重命名、候选弹窗任务 |
 | `06c-actions-album.js` | 专辑匹配/核对、快速修复、批量修复 |
 | `06d-actions-auto.js` | 确认建议版本、自动处理、标签预览与批量刮削 |
-| `06e-actions-versions.js` | 专辑版本手动查询、候选列表、取消匹配、选版流程 |
+| `06e1-version-search.js` | 版本手动查询条：表单渲染与按钮/回车绑定 |
+| `06e2-unmatch.js` | 取消专辑平台匹配：确认、提交与局部刷新 |
+| `06e3-version-picker.js` | 版本候选列表与选版流程：查询任务、渲染、选版提交 |
 | `07-modal.js` | 弹窗、候选对比、元数据编辑器、试听；暴露 `MLD.ui.showModal` / `hideModal` |
 | `08-jobs.js` | 任务列表、轮询、任务详情 |
 | `09-settings.js` | 刷新与自动刷新、操作记录、试听/封面缓存、通知预校验、目录访问体检、`openDrawer` 总装 |
