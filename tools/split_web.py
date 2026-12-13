@@ -46,6 +46,7 @@ CUTS = [
     ("05b-track-card.js", "trackFixLabel"),
     ("06a-actions-core.js", "trackById"),
     ("06b-download-fix.js", "albumById"),
+    ("06b0-download-row.js", ""),
     ("06b1-download-preview.js", "compareLyricLinesHTML"),
     ("06b2-download-fix-actions.js", "downloadAlbums"),
     ("06b3-modal-jobs.js", "trackModalJob"),

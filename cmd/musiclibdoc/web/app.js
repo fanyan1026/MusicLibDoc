@@ -2893,10 +2893,10 @@ Object.assign(MLD.actions, {
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const { $$, $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
+const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 
+/* 下载预览的行级渲染：歌词逐行对比、候选动作标签。 */
 function compareLyricLinesHTML(text, opts) {
   const q = opts || {};
   const raw = String(text || "").split(/\r?\n/).filter(s => s.trim() !== "");
@@ -2935,6 +2935,15 @@ function pvTrackMeta(it) {
 function pvTrackPickable(it) {
   return ["download", "cover", "skip"].includes(it.action);
 }
+
+Object.assign(MLD.actions, { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $$, $ } = MLD.dom;
+const { esc, api, toast } = MLD.core;
+const { tr } = MLD.i18n;
+// 行级对比与候选标签在 06b0-download-row 里先加载。
+const { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable } = MLD.actions;
 
 function renderDownloadPreview(d, opts) {
   const q = opts || {};
@@ -3101,7 +3110,7 @@ function renderDownloadPreview(d, opts) {
 
 /* 下载预览：逐行对比、曲目勾选、执行下载。 */
 Object.assign(MLD.actions, {
-  compareLyricLinesHTML, pvTrackMeta, pvTrackPickable, renderDownloadPreview,
+  renderDownloadPreview,
 });
 })(window.MLD = window.MLD || {});
 (function (MLD) {

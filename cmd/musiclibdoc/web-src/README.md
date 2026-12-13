@@ -29,7 +29,8 @@
 | `05b-track-card.js` | 曲目卡片、单曲动作计划与按钮 |
 | `06a-actions-core.js` | 任务启动、内联写入/标记、可修动作、dry-run 与查询任务 |
 | `06b-download-fix.js` | 专辑匹配判定、直播结果回填、下载入口与预览请求 |
-| `06b1-download-preview.js` | 下载预览、逐行对比、曲目勾选与执行下载 |
+| `06b0-download-row.js` | 下载预览行级组件：歌词逐行对比 HTML、候选动作标签与可勾选判断 |
+| `06b1-download-preview.js` | 下载预览编排、曲目勾选与执行下载 |
 | `06b2-download-fix-actions.js` | 批量下载、专辑/曲目修复、重命名音频 |
 | `06b3-modal-jobs.js` | 弹窗 request 与后台查询任务绑定、关闭时取消 |
 | `06c-actions-album.js` | 专辑匹配/核对、快速修复、批量修复 |
@@ -95,7 +96,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 77 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 78 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

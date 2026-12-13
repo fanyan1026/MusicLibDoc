@@ -320,7 +320,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.actions?.downloadAlbumFlow === "function"
       && typeof window.MLD?.actions?.applyLiveResolveItems === "function",
     downloadPreview: typeof window.MLD?.actions?.renderDownloadPreview === "function"
-      && typeof window.MLD?.actions?.compareLyricLinesHTML === "function",
+      && typeof window.MLD?.actions?.compareLyricLinesHTML === "function"
+      && typeof window.MLD?.actions?.pvTrackMeta === "function",
     downloadActions: typeof window.MLD?.actions?.downloadAlbums === "function"
       && typeof window.MLD?.actions?.downloadTracks === "function"
       && typeof window.MLD?.actions?.fixAlbum === "function"
