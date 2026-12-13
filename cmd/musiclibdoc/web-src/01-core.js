@@ -132,9 +132,9 @@ async function api(path, opts) {
   } catch (e) {
     throw new Error(tr("连不上服务：{url}\n当前页面：{page}\n常见原因：①端口没放行/没映射；②协议不对（页面是 https 而服务是 http，或反过来）；③经过反向代理时没转发子路径；④域名没解析到这台 NAS / 主机。\n原始错误：{error}", {
       url: url, page: location.href, error: e.message,
-    }));
+    }), { cause: e });
   }
-  let data = {};
+  let data;
   try { data = await res.json(); } catch (e) { data = { error: tr("响应解析失败（HTTP {status}）", { status: res.status }) }; }
   if (res.status === 401) {
     // 会话过期 / 改了密码：直接回登录页（前缀与 API_BASE 一致，反代下也能命中）

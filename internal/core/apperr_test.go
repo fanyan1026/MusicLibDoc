@@ -39,3 +39,42 @@ func TestDetailErrorKeepsMessageAndSurvivesWrapping(t *testing.T) {
 		t.Fatalf("errors.As 应穿透 %%w 包装，得到 %#v ok=%v", got, ok)
 	}
 }
+
+func TestEnsureDetailCodeAddsFallbackWithoutMutatingInput(t *testing.T) {
+	params := Obj{"detail": "磁盘已满", "n": 1}
+	got := EnsureDetailCode(params)
+	if got["detail_code"] != InternalDetailCode || got["n"] != 1 {
+		t.Fatalf("自动补码结果不对：%#v", got)
+	}
+	if _, ok := params["detail_code"]; ok {
+		t.Fatalf("不应原地修改调用方参数：%#v", params)
+	}
+
+	explicit := Obj{"detail": "permission denied", "detail_code": "lrc_write_io"}
+	if got := EnsureDetailCode(explicit); got["detail_code"] != "lrc_write_io" {
+		t.Fatalf("已有明细码不应被覆盖：%#v", got)
+	}
+}
+
+func TestDetailParamsPreserveWrapperAndDetailError(t *testing.T) {
+	base := fmt.Errorf("permission denied")
+	err := fmt.Errorf("已自动还原：%w", NewDetailError("lrc_write_io", base, Obj{
+		"path": "x.lrc", "detail": "permission denied",
+	}))
+	got := DetailParams(err)
+	if got["detail"] != "已自动还原：permission denied" || got["detail_reason"] != "permission denied" {
+		t.Fatalf("外层/内层文本丢失：%#v", got)
+	}
+	if got["detail_code"] != "lrc_write_io" || got["path"] != "x.lrc" {
+		t.Fatalf("DetailError 结构丢失：%#v", got)
+	}
+
+	params := Obj{"name": "Song"}
+	with := WithDetail(params, fmt.Errorf("磁盘已满"))
+	if with["name"] != "Song" || with["detail_code"] != InternalDetailCode {
+		t.Fatalf("WithDetail 结果不对：%#v", with)
+	}
+	if len(params) != 1 {
+		t.Fatalf("WithDetail 不应修改原参数：%#v", params)
+	}
+}

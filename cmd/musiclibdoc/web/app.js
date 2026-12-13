@@ -350,9 +350,9 @@ async function api(path, opts) {
   } catch (e) {
     throw new Error(tr("连不上服务：{url}\n当前页面：{page}\n常见原因：①端口没放行/没映射；②协议不对（页面是 https 而服务是 http，或反过来）；③经过反向代理时没转发子路径；④域名没解析到这台 NAS / 主机。\n原始错误：{error}", {
       url: url, page: location.href, error: e.message,
-    }));
+    }), { cause: e });
   }
-  let data = {};
+  let data;
   try { data = await res.json(); } catch (e) { data = { error: tr("响应解析失败（HTTP {status}）", { status: res.status }) }; }
   if (res.status === 401) {
     // 会话过期 / 改了密码：直接回登录页（前缀与 API_BASE 一致，反代下也能命中）
@@ -2228,7 +2228,7 @@ function albumTrackCardHtml(t, al) {
 
 function albumDetailPlan(al) {
   const ui = albumUiState(al);
-  let primary, secondary = null;
+  let primary, secondary;
   if (!ui.matched) {
     primary = { act: "autoresolve", label: tr("匹配专辑"), title: tr("只建立平台专辑映射，不下载歌词") };
     // 未匹配也保留下载入口：先选平台专辑（元数据），再进入歌词预览。
@@ -4011,7 +4011,10 @@ function renderJobList(running, queued) {
       btn.disabled = true;
       try {
         const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
-        toast(r.message || tr("已请求取消"), "ok");
+        const message = r.message_code
+          ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
+          : (r.message ? trServer(r.message) : tr("已请求取消"));
+        toast(message, "ok");
       } catch (e) {
         toast(e.message, "err");
       } finally {
@@ -4329,7 +4332,10 @@ async function cancelJob() {
   btn.textContent = tr("取消中…");
   try {
     const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: S.jobId }) });
-    toast(r.message || tr("已请求取消"), "ok");
+    const message = r.message_code
+      ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
+      : (r.message ? trServer(r.message) : tr("已请求取消"));
+    toast(message, "ok");
   } catch (e) {
     toast(e.message, "err");
   } finally {
@@ -4397,10 +4403,10 @@ function renderJob(j) {
   if (finished && sum.dry_run) bits.push(tr("仅预检：没有写入任何文件（取消勾选「仅预检不写入」才会真正修改）"));
   const rows = [];
   (sum.applied || []).slice(0, 80).forEach(a => rows.push(`<tr><td>${esc(a.action_code ? trAction(a.action_code, a.label || a.action || tr("修复")) : trServer(a.label || a.action || tr("修复")))}</td><td>${esc(a.name)}</td><td>${esc(trFixDetails(a.detail || a.details || (a.source ? tr("{source} · {score} 分", { source: a.source, score: a.score }) : "")))}</td></tr>`));
-  (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">${tr("失败")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trServer(a.error || a.reason || ""))}</td></tr>`));
+  (sum.failed || []).forEach(a => rows.push(`<tr><td style="color:var(--red)">${tr("失败")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trJobResult(a))}</td></tr>`));
   const skippedRows = Array.isArray(sum.skipped_items) ? sum.skipped_items :
     (Array.isArray(sum.skipped) ? sum.skipped : []);
-  skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? tr("存疑") : tr("跳过")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trServer(a.reason || a.detail || ""))}</td></tr>`));
+  skippedRows.slice(0, 30).forEach(a => rows.push(`<tr><td style="color:var(--amber)">${a.verdict === "doubt" ? tr("存疑") : tr("跳过")}</td><td>${esc(a.name || a.id)}</td><td>${esc(trJobResult(a))}</td></tr>`));
   const hasRows = rows.length > 0;
   const skippedDirs = (j.kind === "scan" || j.kind === "watchscan" || sum.reused != null) &&
     Array.isArray(sum.skipped_dirs) ? sum.skipped_dirs : [];
@@ -4671,7 +4677,7 @@ async function loadCacheInfo() {
 // 再刷新一次缓存信息恢复按钮（恢复延迟 ≈ 200ms，而不是固定 5 秒）。
 async function pollCoverBusy() {
   cacheBusyTimer = null;
-  let st = null;
+  let st;
   try { st = await api("/api/cover/gc/status?wait=1"); }
   catch (e) {
     // 单次请求失败不能让按钮永远卡在「任务进行中」：保留错误提示，稍后重试。
@@ -4821,7 +4827,7 @@ function validateNotifyConfig(n) {
       // Webhook 只写不读：打开设置时输入框为空，留空提交表示沿用已保存的值。
       if (!wecomHookSaved) return tr("企业微信通知已启用，请填写 Webhook 地址");
     } else {
-      let u = null;
+      let u;
       try { u = new URL(n.wecom_webhook); } catch (e) { return tr("企业微信 Webhook 不是合法 URL"); }
       if (u.protocol !== "https:" || u.hostname !== "qyapi.weixin.qq.com" ||
           u.pathname !== "/cgi-bin/webhook/send" || !u.searchParams.get("key")) {
@@ -6871,7 +6877,7 @@ async function intakeAlbumAll(it) {
     }
     return full;
   } catch (e) {
-    throw new Error(tr("无法读取完整专辑：{why}", { why: (e.message || tr("未知错误")) }));
+    throw new Error(tr("无法读取完整专辑：{why}", { why: (e.message || tr("未知错误")) }), { cause: e });
   }
 }
 

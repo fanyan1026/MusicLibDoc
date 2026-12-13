@@ -828,13 +828,13 @@ func StartFix(req core.Obj, title string) *Job {
 		if len(targets) == 0 && !hadIDs && (len(actions) > 0 || len(forceActions) > 0) {
 			// 指定动作但没给曲目 ID 时，旧逻辑会把它当成“全库执行”。
 			// 重命名音频这类动作一旦全库跑，代价太大且难以撤销，直接拒绝。
-			j.SetStage("失败", "指定修复动作时必须同时提供曲目 ID")
+			j.SetStageC("失败", "指定修复动作时必须同时提供曲目 ID", "fix_ids_required", nil)
 			j.SetSummary(core.Obj{"error": "actions 缺少 ids"})
 			j.SetStatus("error")
 			return
 		}
 		if len(targets) == 0 && hadIDs {
-			j.SetStage("失败", "勾选的曲目已经不在曲库，已停止")
+			j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止", "fix_selection_missing", nil)
 			j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
 			j.SetStatus("error")
 			return
@@ -1013,11 +1013,11 @@ func StartFix(req core.Obj, title string) *Job {
 					if dryRun {
 						j.LogP("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
 							"fix_item_precheck_warn", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a, "detail": err.Error()})
-						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": err.Error()})
+						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
 					} else {
 						j.LogP("error", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
 							"fix_item_error", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a, "detail": err.Error()})
-						failed = append(failed, core.Obj{"id": id, "action": a, "reason": err.Error()})
+						failed = append(failed, core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
 					}
 					done[a] = "fail"
 					continue
@@ -1113,14 +1113,14 @@ func StartDownload(req core.Obj, title string) *Job {
 			targets = append([]string{}, idsInAlbums(albumIDs)...)
 			if len(targets) == 0 {
 				// 显式给了专辑却找不到曲目，必须报错；绝不能回退成全库缺歌词。
-				j.SetStage("失败", "选中的专辑没有曲目，已停止，不会回退全库")
+				j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
 				j.SetSummary(core.Obj{"error": "album_ids 没有对应曲目", "album_ids": albumIDs})
 				j.SetStatus("error")
 				return
 			}
 		}
 		if len(targets) == 0 && hadIDs {
-			j.SetStage("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库")
+			j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库", "selection_tracks_missing", nil)
 			j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
 			j.SetStatus("error")
 			return
@@ -1203,7 +1203,7 @@ func StartDownload(req core.Obj, title string) *Job {
 			}
 			pr := match.ChooseForTrack(rec, cfg, j.Logf)
 			if pr != nil && pr.Err != nil {
-				failed = append(failed, core.Obj{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error()})
+				failed = append(failed, core.Obj{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error(), "reason_params": core.DetailParams(pr.Err)})
 				j.LogP("warn", core.Str(rec["name"])+"：平台取词失败，可重试："+pr.Err.Error(),
 					"lyrics_platform_failed", core.Obj{"name": core.Str(rec["name"]), "detail": pr.Err.Error()})
 				continue
@@ -1216,7 +1216,7 @@ func StartDownload(req core.Obj, title string) *Job {
 			}
 			path, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, dryRun, lyricOpt)
 			if err != nil {
-				failed = append(failed, core.Obj{"id": id, "reason": err.Error()})
+				failed = append(failed, core.Obj{"id": id, "reason": err.Error(), "reason_params": core.DetailParams(err)})
 				j.LogP("error", core.Str(rec["name"])+"："+err.Error(),
 					"lyrics_write_failed", core.Obj{"name": core.Str(rec["name"]), "detail": err.Error()})
 				continue
@@ -1329,9 +1329,10 @@ func StartCandidates(req core.Obj, title string) *Job {
 		defer doneCfg()
 		res, err := albummeta.CandidatesPayload(cfg, req)
 		if err != nil {
-			j.SetStage("失败", err.Error())
-			j.SetSummary(core.Obj{"error": err.Error()})
-			j.LogP("error", err.Error(), "candidates_error", core.Obj{"detail": err.Error()})
+			params := core.DetailParams(err)
+			j.SetStageC("失败", err.Error(), "candidates_error", params)
+			j.SetSummary(core.Obj{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
+			j.LogP("error", err.Error(), "candidates_error", params)
 			j.SetStatus("error")
 			return
 		}
@@ -1392,9 +1393,10 @@ func StartAlbumPreview(req core.Obj, title string) *Job {
 		defer doneCfg()
 		res, err := PreviewAlbumDownloadWithCfg(cfg, albumID, forceAll)
 		if err != nil {
-			j.SetStage("失败", err.Error())
-			j.SetSummary(core.Obj{"error": err.Error()})
-			j.LogP("error", err.Error(), "album_preview_error", core.Obj{"detail": err.Error()})
+			params := core.DetailParams(err)
+			j.SetStageC("失败", err.Error(), "album_preview_error", params)
+			j.SetSummary(core.Obj{"error": err.Error(), "error_code": "album_preview_error", "error_params": params})
+			j.LogP("error", err.Error(), "album_preview_error", params)
 			j.SetStatus("error")
 			return
 		}
@@ -1419,14 +1421,14 @@ func StartVerify(req core.Obj, title string) *Job {
 			targets = append([]string{}, idsInAlbums(albumIDs)...)
 			if len(targets) == 0 {
 				// 与下载一致：显式给了专辑却找不到曲目，直接报错，不回退全库。
-				j.SetStage("失败", "选中的专辑没有曲目，已停止，不会回退全库")
+				j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
 				j.SetSummary(core.Obj{"error": "album_ids 没有对应曲目", "album_ids": albumIDs})
 				j.SetStatus("error")
 				return
 			}
 		}
 		if len(targets) == 0 && hadIDs {
-			j.SetStage("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库")
+			j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库", "selection_tracks_missing", nil)
 			j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
 			j.SetStatus("error")
 			return
@@ -1824,7 +1826,7 @@ func StartAuto(req core.Obj, title string) *Job {
 				return
 			}
 			if len(source) == 0 {
-				j.SetStage("失败", "选中的曲目没有入库记录，已停止，不会回退全库")
+				j.SetStageC("失败", "选中的曲目没有入库记录，已停止，不会回退全库", "auto_selection_missing", nil)
 				j.SetSummary(core.Obj{"error": "album_ids/ids 没有对应曲目", "album_ids": albumIDs, "ids": trackIDs})
 				j.SetStatus("error")
 				return

@@ -211,3 +211,55 @@ func TestLogCCarriesCode(t *testing.T) {
 		t.Fatalf("LogP entry=%#v", last)
 	}
 }
+
+func TestSetStageCAddsInternalDetailCode(t *testing.T) {
+	j := newTestJob()
+	params := core.Obj{"detail": "磁盘已满"}
+	j.SetStageC("失败", "保存失败：磁盘已满", "scan_save_failed", params)
+	snap := j.Snapshot()
+	got, ok := snap["message_params"].(core.Obj)
+	if !ok || got["detail_code"] != core.InternalDetailCode {
+		t.Fatalf("message_params = %#v", snap["message_params"])
+	}
+	if _, ok := params["detail_code"]; ok {
+		t.Fatalf("SetStageC 不应修改调用方 map：%#v", params)
+	}
+
+	j.SetStageC("失败", "写入失败", "lyrics_write_failed", core.Obj{"detail": "x", "detail_code": "lrc_write_io"})
+	got, ok = j.Snapshot()["message_params"].(core.Obj)
+	if !ok || got["detail_code"] != "lrc_write_io" {
+		t.Fatalf("已有明细码不应被覆盖：%#v", got)
+	}
+}
+
+func TestJobErrorAndWarnDetailsGetInternalCode(t *testing.T) {
+	for _, level := range []string{"error", "warn"} {
+		j := newTestJob()
+		j.LogP(level, "磁盘已满", "operation_failed", core.Obj{"detail": "磁盘已满"})
+		last := j.Logs[len(j.Logs)-1]
+		params, ok := last["log_params"].(core.Obj)
+		if !ok || params["detail_code"] != core.InternalDetailCode {
+			t.Fatalf("%s 日志未补明细码：%#v", level, last)
+		}
+	}
+	j := newTestJob()
+	j.LogP("error", "写入失败", "lyrics_write_failed", core.Obj{"detail": "x", "detail_code": "lrc_write_io"})
+	last := j.Logs[len(j.Logs)-1]
+	params, ok := last["log_params"].(core.Obj)
+	if !ok || params["detail_code"] != "lrc_write_io" {
+		t.Fatalf("日志已有明细码不应被覆盖：%#v", last)
+	}
+}
+
+func TestJobInfoDetailDoesNotBecomeInternalError(t *testing.T) {
+	j := newTestJob()
+	j.LogP("info", "Song：纯音乐", "verify_item", core.Obj{"name": "Song", "detail": "纯音乐"})
+	last := j.Logs[len(j.Logs)-1]
+	params, ok := last["log_params"].(core.Obj)
+	if !ok || params["detail"] != "纯音乐" {
+		t.Fatalf("info 日志参数丢失：%#v", last)
+	}
+	if _, exists := params["detail_code"]; exists {
+		t.Fatalf("正常 info detail 不应变成内部错误：%#v", last)
+	}
+}

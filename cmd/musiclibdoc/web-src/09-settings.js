@@ -143,7 +143,7 @@ async function loadCacheInfo() {
 // 再刷新一次缓存信息恢复按钮（恢复延迟 ≈ 200ms，而不是固定 5 秒）。
 async function pollCoverBusy() {
   cacheBusyTimer = null;
-  let st = null;
+  let st;
   try { st = await api("/api/cover/gc/status?wait=1"); }
   catch (e) {
     // 单次请求失败不能让按钮永远卡在「任务进行中」：保留错误提示，稍后重试。
@@ -293,7 +293,7 @@ function validateNotifyConfig(n) {
       // Webhook 只写不读：打开设置时输入框为空，留空提交表示沿用已保存的值。
       if (!wecomHookSaved) return tr("企业微信通知已启用，请填写 Webhook 地址");
     } else {
-      let u = null;
+      let u;
       try { u = new URL(n.wecom_webhook); } catch (e) { return tr("企业微信 Webhook 不是合法 URL"); }
       if (u.protocol !== "https:" || u.hostname !== "qyapi.weixin.qq.com" ||
           u.pathname !== "/cgi-bin/webhook/send" || !u.searchParams.get("key")) {
@@ -2343,7 +2343,7 @@ async function intakeAlbumAll(it) {
     }
     return full;
   } catch (e) {
-    throw new Error(tr("无法读取完整专辑：{why}", { why: (e.message || tr("未知错误")) }));
+    throw new Error(tr("无法读取完整专辑：{why}", { why: (e.message || tr("未知错误")) }), { cause: e });
   }
 }
 

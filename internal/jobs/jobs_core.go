@@ -30,11 +30,17 @@ func (j *Job) LogP(level, msg, code string, params core.Obj) {
 }
 
 func (j *Job) logf(level, msg, code string, params core.Obj) {
+	level = strings.ToLower(level)
+	// info 日志里的 detail 也可能是正常核对结果，只有错误/告警才把无码
+	// detail 解释为内部错误；历史 info 日志继续走旧文案兼容。
+	if level == "error" || level == "warn" {
+		params = core.EnsureDetailCode(params)
+	}
 	j.mu.Lock()
 	j.lastBeat = time.Now()
 	entry := core.Obj{
 		"t": time.Now().Format("15:04:05"),
-		"l": strings.ToLower(level),
+		"l": level,
 		"m": msg,
 	}
 	if code != "" {
@@ -78,6 +84,7 @@ func (j *Job) SetStage(stage, msg string) {
 // SetStageC 在保留中文 message 兜底的同时记录稳定的消息 code 和参数，
 // 前端优先按 code 做本地化。老客户端继续显示中文。
 func (j *Job) SetStageC(stage, msg, code string, params core.Obj) {
+	params = core.EnsureDetailCode(params)
 	j.mu.Lock()
 	j.lastBeat = time.Now()
 	j.Stage = stage
@@ -162,7 +169,7 @@ func (j *Job) abort(msg string) {
 	j.Status = "error"
 	stop := j.stop
 	j.mu.Unlock()
-	j.Logf("error", msg)
+	j.LogP("error", msg, "job_aborted", nil)
 	if stop != nil {
 		stop()
 	}
@@ -427,7 +434,7 @@ func (m *Manager) markZombie(j *Job, msg string) {
 		j.Status = "cancelled"
 		stop := j.stop
 		j.mu.Unlock()
-		j.Logf("error", msg)
+		j.LogP("error", msg, "job_stalled", nil)
 		if stop != nil {
 			stop()
 		}
@@ -440,7 +447,7 @@ func (m *Manager) markZombie(j *Job, msg string) {
 	j.Status = "cancelling"
 	stop := j.stop
 	j.mu.Unlock()
-	j.Logf("error", msg)
+	j.LogP("error", msg, "job_stalled", nil)
 	if stop != nil {
 		stop()
 	}

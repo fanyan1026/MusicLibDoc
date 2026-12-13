@@ -1362,9 +1362,9 @@ func Handler(assets fs.FS) http.Handler {
 			return
 		}
 		if j.RequestCancel() {
-			WriteJSON(w, 200, core.Obj{"ok": true, "message": "已请求取消，当前这一步做完就停"})
+			WriteJSON(w, 200, core.Obj{"ok": true, "message": "已请求取消，当前这一步做完就停", "message_code": "job_cancel_requested"})
 		} else {
-			WriteJSON(w, 200, core.Obj{"ok": false, "message": "任务已经结束"})
+			WriteJSON(w, 200, core.Obj{"ok": false, "message": "任务已经结束", "message_code": "job_already_finished"})
 		}
 	}))
 

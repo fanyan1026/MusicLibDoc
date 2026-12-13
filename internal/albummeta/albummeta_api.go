@@ -511,7 +511,7 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 			failed[aid] = "保存失败：" + err.Error()
 			failedItems[aid] = Obj{
 				"error_code":   "album_resolve_save_failed",
-				"error_params": core.Obj{"detail": err.Error()},
+				"error_params": core.DetailParams(err),
 				"error":        failed[aid],
 			}
 		}

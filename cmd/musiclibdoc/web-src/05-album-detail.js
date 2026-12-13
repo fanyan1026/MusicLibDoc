@@ -341,7 +341,7 @@ function albumTrackCardHtml(t, al) {
 
 function albumDetailPlan(al) {
   const ui = albumUiState(al);
-  let primary, secondary = null;
+  let primary, secondary;
   if (!ui.matched) {
     primary = { act: "autoresolve", label: tr("匹配专辑"), title: tr("只建立平台专辑映射，不下载歌词") };
     // 未匹配也保留下载入口：先选平台专辑（元数据），再进入歌词预览。

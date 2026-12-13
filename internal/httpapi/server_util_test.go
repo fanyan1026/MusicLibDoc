@@ -77,3 +77,39 @@ func TestCauseDetailCarriesDetailErrorCode(t *testing.T) {
 		t.Fatalf("detail_reason 应保留内层原因 = %#v", p["detail_reason"])
 	}
 }
+
+func TestWriteErrCAddsInternalDetailCodeWithoutMutatingInput(t *testing.T) {
+	params := core.Obj{"detail": "磁盘已满"}
+	rr := httptest.NewRecorder()
+	WriteErrC(rr, 500, "mark_save_failed", "标记保存失败：磁盘已满", params)
+	var body core.Obj
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	got, ok := body["params"].(map[string]any)
+	if !ok || got["detail_code"] != core.InternalDetailCode || got["detail"] != "磁盘已满" {
+		t.Fatalf("结构化明细 = %#v", body["params"])
+	}
+	if _, ok := params["detail_code"]; ok {
+		t.Fatalf("WriteErrC 不应修改调用方 map：%#v", params)
+	}
+}
+
+func TestWriteJSONEncodeFailureHasStableCode(t *testing.T) {
+	rr := httptest.NewRecorder()
+	WriteJSON(rr, 200, core.Obj{"bad": func() {}})
+	if rr.Code != 500 {
+		t.Fatalf("status = %d, want 500", rr.Code)
+	}
+	var body core.Obj
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["code"] != "response_encode_failed" {
+		t.Fatalf("code = %#v", body["code"])
+	}
+	params, ok := body["params"].(map[string]any)
+	if !ok || params["detail_code"] != core.InternalDetailCode {
+		t.Fatalf("params = %#v", body["params"])
+	}
+}

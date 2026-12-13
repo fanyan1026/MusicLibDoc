@@ -49,3 +49,72 @@ func DetailErrorOf(err error) (*DetailError, bool) {
 	}
 	return nil, false
 }
+
+// InternalDetailCode 是没有更具体领域码时的安全兜底。原始错误仍保留在 detail，
+// 英文界面显示通用说明，不把未经维护的中文底层错误直接漏给用户。
+const InternalDetailCode = "internal_error"
+
+// EnsureDetailCode 给带 detail 的错误参数补稳定码；已有领域码保持不变。
+// 只在需要补码时复制 map，避免边界函数意外改写调用方仍在复用的参数。
+func EnsureDetailCode(params Obj) Obj {
+	if len(params) == 0 {
+		return params
+	}
+	if _, ok := params["detail"]; !ok || Str(params["detail_code"]) != "" {
+		return params
+	}
+	out := CopyObj(params)
+	out["detail_code"] = InternalDetailCode
+	return out
+}
+
+func DetailTextParams(detail string) Obj {
+	return EnsureDetailCode(Obj{"detail": detail})
+}
+
+// DetailParams 保留外层事务文本，同时提取 DetailError 的明细码与参数。
+// detail_reason 用于既有 @detail 模板区分外层结果和内层原因。
+func DetailParams(err error) Obj {
+	p := DetailTextParams(err.Error())
+	if de, ok := DetailErrorOf(err); ok {
+		p["detail_code"] = de.Code
+		for k, v := range de.Params {
+			if k == "detail" {
+				if s := Str(v); s != "" && s != err.Error() {
+					p["detail_reason"] = s
+				}
+				continue
+			}
+			p[k] = v
+		}
+		if de.Err != nil && de.Err.Error() != err.Error() {
+			if _, exists := p["detail_reason"]; !exists {
+				p["detail_reason"] = de.Err.Error()
+			}
+		}
+	}
+	return p
+}
+
+// WithDetail 在调用方已有参数上补充错误明细，不原地修改 params。
+func WithDetail(params Obj, err error) Obj {
+	out := WithDetailText(params, err.Error())
+	if _, ok := DetailErrorOf(err); !ok {
+		return out
+	}
+	for k, v := range DetailParams(err) {
+		if k != "detail" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func WithDetailText(params Obj, detail string) Obj {
+	out := CopyObj(params)
+	if out == nil {
+		out = Obj{}
+	}
+	out["detail"] = detail
+	return EnsureDetailCode(out)
+}

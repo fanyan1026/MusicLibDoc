@@ -8,6 +8,11 @@ const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
 const I18N_TEXT = {
   "zh-CN": {},
   en: {
+    "@api/response_encode_failed": "The server could not encode the response. {detail}",
+    "@api/job_cancel_requested": "Cancellation requested; the current step will finish before stopping.",
+    "@api/job_already_finished": "The job has already finished.",
+    "@api/candidates_error": "Candidate search failed: {detail}",
+    "@api/album_preview_error": "Album download preview failed: {detail}",
     "@api/notify_sent": "Sent",
     "@api/notify_failed": "Failed: {detail}",
     "@api/notify_disabled": "Not enabled",
@@ -98,6 +103,8 @@ const I18N_TEXT = {
     "@joblog/resolve_result": "Album matching: {ok} matched, {bad} not matched",
     "@joblog/candidates_error": "Candidate search failed: {detail}",
     "@joblog/album_preview_error": "Album download preview failed: {detail}",
+    "@joblog/job_aborted": "The job stopped unexpectedly. Check the server log for details.",
+    "@joblog/job_stalled": "The job was marked as stalled. Waiting for the original operation to exit; its slot remains reserved.",
     "@joblog/auto_org_no_audio_prev": "No audio files found (library had {prev} tracks); auto organize stopped and library unchanged. Check the music directory path and whether files really exist.",
     "@joblog/auto_org_dirs_skipped": "{count} directories could not be read; {kept} old records under them were kept",
     "@joblog/auto_org_empty_roots": "{count} music roots had tracks last time but now scan to 0; kept {kept} old records under these roots: {roots}",
@@ -391,6 +398,13 @@ const I18N_TEXT = {
     "@job/organize_ledger_unavailable": "Intake ledger unavailable; no files were moved this run to avoid an unrecoverable placement: {detail}",
     "@job/region_cache_save_failed": "Failed to save the region cache: {detail}",
     "@job/scan_roots_unreadable": "Music directories are not readable; scan aborted: {detail}",
+    "@job/fix_ids_required": "A track ID is required when specifying a fix action.",
+    "@job/fix_selection_missing": "The selected tracks are no longer in the library. Stopped.",
+    "@job/selection_album_empty": "The selected albums have no tracks. Stopped without falling back to the whole library.",
+    "@job/selection_tracks_missing": "The selected tracks are no longer in the library. Stopped without falling back to the whole library.",
+    "@job/auto_selection_missing": "The selected tracks have no library records. Stopped without falling back to the whole library.",
+    "@job/candidates_error": "Candidate search failed: {detail}",
+    "@job/album_preview_error": "Album download preview failed: {detail}",
     "@job/fix_done": "Processed {applied}; failed {failed}; skipped {skipped}.",
     "@job/fix_precheck_done": "Precheck: {applied} tracks can be repaired; skipped {skipped}; failed {failed} (nothing written).",
     "@job/auto_all_done": "Scope: {scope}. {tracks} tracks; lyrics added {lyrics} ({axis} with timeline), locally repaired {fixed}, format-normalized {formatted}, tagged {tags} / covers {covers}; lyrics write failures {lyrics_failed}, library save failures {save_failed}.",
@@ -454,6 +468,7 @@ const I18N_TEXT = {
     "@detail/tagio_write_failed": "Failed to write the tags.",
     "@detail/tagio_io": "File I/O failed while accessing the tags.",
     "@detail/tagio_error": "Tag operation failed.",
+    "@detail/internal_error": "The operation failed because of an internal error. Check the server or task log for details.",
     "@detail/lrc_write_io": "File write failed: {detail}",
     "@detail/lrc_write_verify_failed": "The lyrics file did not match after writing (wrote {written} bytes, read back {read}).",
     "@detail/lrc_write_verify_failed_restored": "The lyrics file did not match after writing (wrote {written} bytes, read back {read}). The original file was restored automatically.",
@@ -2405,17 +2420,34 @@ function trFixDetails(text) {
    没有 code 的旧响应仍用 detail 原文，兼容不变。 */
 function trApiParams(params) {
   const p = Object.assign({}, params || {});
-  const raw = p.detail != null ? trServer(String(p.detail)) : "";
+  const hasDetail = p.detail != null;
+  const raw = hasDetail ? trServer(String(p.detail)) : "";
   const reason = p.detail_reason != null ? trServer(String(p.detail_reason)) : raw;
   p.detail_text = raw;
   p.detail_reason_text = reason;
+  // 旧模板直接写 {detail}，没有 detail_code 的历史数据也要继续走旧文案兼容。
+  if (hasDetail) p.detail = raw;
   const code = String(p.detail_code || "");
   if (!code) return p;
   const dict = I18N_TEXT[currentLang()] || {};
   const key = "@detail/" + code;
   const fill = Object.assign({}, p, { detail: raw, detail_reason_text: reason });
   p.detail_text = dict[key] ? formatText(dict[key], fill) : raw;
+  // 新数据无论模板写 {detail_text} 还是旧的 {detail}，都不能漏出原始中文。
+  if (hasDetail) p.detail = p.detail_text;
   return p;
+}
+
+/* 任务结果行优先按 reason_params/error_params 的明细码翻译；旧数据保留原文兼容。 */
+function trJobResult(item) {
+  if (!item) return "";
+  const params = item.reason_params || item.error_params;
+  if (params) {
+    const translated = trApiParams(params);
+    if (translated.detail_text) return translated.detail_text;
+  }
+  if (item.error_code) return trApiItem(item);
+  return trServer(item.error || item.reason || item.detail || "");
 }
 
 /* 扫描问题标签：label 由后端中文兜底，英文按 issue.code 查 @issue/<code>。 */
@@ -2518,12 +2550,12 @@ function trJobMessage(job) {
     const key = "@job/" + code;
     const dict = I18N_TEXT[currentLang()] || {};
     if (dict[key]) {
-      let params = Object.assign({}, job.message_params || {});
+      let params = trApiParams(job.message_params);
       if (params.scope_code) params.scope = trScope(params);
       return formatText(dict[key], params);
     }
   }
-  return tr(job.message || "");
+  return trServer(job.message || "");
 }
 
 /* 修复动作名：后端只传动作 code，前端按 @action/<code> 本地化。 */
@@ -2551,7 +2583,7 @@ function trJobLog(log) {
     const key = "@joblog/" + code;
     const dict = I18N_TEXT[currentLang()] || {};
     if (dict[key]) {
-      let params = log.log_params || {};
+      let params = trApiParams(log.log_params);
       if (params.action_code) {
         params = Object.assign({}, params, { action: trAction(params.action_code) });
       }
@@ -2571,11 +2603,10 @@ function trJobLog(log) {
       } else if (params.note) {
         params = Object.assign({}, params, { note: tr(params.note) });
       }
-      if (params.detail) params = Object.assign({}, params, { detail: tr(params.detail) });
       return formatText(dict[key], params);
     }
   }
-  return tr(log.m || log.message || log.msg || "");
+  return trServer(log.m || log.message || log.msg || "");
 }
 
 /* 静态 HTML 的中文文本节点/标题占位文案。只翻译字典里存在的整段文本，

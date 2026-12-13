@@ -135,7 +135,7 @@ func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 					errs = append(errs, a.Name+"："+err.Error())
 					errItems = append(errItems, Obj{
 						"error_code":   "alias_lookup_failed",
-						"error_params": core.Obj{"name": a.Name, "detail": err.Error()},
+						"error_params": core.WithDetail(core.Obj{"name": a.Name}, err),
 						"error":        a.Name + "：" + err.Error(),
 					})
 				}

@@ -34,7 +34,10 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}, cacheControl stri
 		code = http.StatusInternalServerError
 		enc = json.NewEncoder(&buf)
 		enc.SetEscapeHTML(false)
-		_ = enc.Encode(core.Obj{"ok": false, "error": "响应序列化失败", "message": "响应序列化失败：" + err.Error()})
+		_ = enc.Encode(core.Obj{
+			"ok": false, "error": "响应序列化失败", "message": "响应序列化失败：" + err.Error(),
+			"code": "response_encode_failed", "params": core.DetailTextParams(err.Error()),
+		})
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", cacheControl)
@@ -122,6 +125,7 @@ const cachePrivateNoCache = "private, no-cache"
 // 前端据此做本地化；老客户端仍可直接显示中文兜底。
 // 所有错误响应都必须带 code；不再提供只写中文的 WriteErr，避免新代码绕过本地化。
 func WriteErrC(w http.ResponseWriter, status int, code, msg string, params core.Obj) {
+	params = core.EnsureDetailCode(params)
 	v := core.Obj{"ok": false, "error": msg, "message": msg, "code": code}
 	if len(params) > 0 {
 		v["params"] = params
@@ -159,28 +163,7 @@ func tagDetail(err error) core.Obj {
 // causeDetail 把底层 DetailError 的稳定码带进 params.detail_code；调用方保留
 // 自己的外层 code（例如 lyrics_write_failed），只把「为什么失败」交给前端本地化。
 func causeDetail(err error) core.Obj {
-	// 外层 err 可能来自 store.TxWrite，带“已自动还原/已删除新建文件”等事务
-	// 结果；DetailError 的内层 Err 只是“为什么校验失败”。两层都保留：
-	// detail 给中文兜底，detail_reason 给前端按 @detail/<code> 本地化原因。
-	p := core.Obj{"detail": err.Error()}
-	if de, ok := core.DetailErrorOf(err); ok {
-		p["detail_code"] = de.Code
-		for k, v := range de.Params {
-			if k == "detail" {
-				if s := core.Str(v); s != "" && s != err.Error() {
-					p["detail_reason"] = s
-				}
-				continue
-			}
-			p[k] = v
-		}
-		if de.Err != nil && de.Err.Error() != err.Error() {
-			if _, exists := p["detail_reason"]; !exists {
-				p["detail_reason"] = de.Err.Error()
-			}
-		}
-	}
-	return p
+	return core.DetailParams(err)
 }
 
 // CSVCell 防止 CSV 公式注入：Excel/表格软件会把以 = + - @ 或制表符开头的单元格当公式执行。

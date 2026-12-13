@@ -627,7 +627,7 @@ def go_job_code_missing():
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r'SetStageC\([\s\S]{0,800}?"([a-z][a-z0-9_]+)"\s*,\s*core\.Obj', text):
+        for m in re.finditer(r'SetStageC\([\s\S]{0,800}?"([a-z][a-z0-9_]+)"\s*,\s*(?:core\.Obj|nil|params)\b', text):
             code = m.group(1)
             if "@job/" + code not in keys:
                 line = text.count("\n", 0, m.start()) + 1
@@ -643,13 +643,31 @@ def go_job_log_missing():
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for pat in (r'LogP\([\s\S]{0,500}?"([a-z][a-z0-9_]+)"\s*,\s*core\.Obj',
+        for pat in (r'LogP\([\s\S]{0,500}?"([a-z][a-z0-9_]+)"\s*,\s*(?:core\.Obj|nil|params)\b',
                     r'LogC\([\s\S]{0,500}?"([a-z][a-z0-9_]+)"\s*\)'):
             for m in re.finditer(pat, text):
                 code = m.group(1)
                 if "@joblog/" + code not in keys:
                     line = text.count("\n", 0, m.start()) + 1
                     missing.append(f"{path.name}:{line} @joblog/{code}")
+    return missing
+
+
+def go_job_raw_failure():
+    """失败任务和错误/告警日志不能绕过稳定 code 直接写中文。"""
+    missing = []
+    patterns = (
+        (r'SetStage\(\s*"失败"', "失败任务必须使用 SetStageC"),
+        (r'Logf\(\s*"(?:error|warn)"', "error/warn 日志必须使用 LogC/LogP"),
+    )
+    for path in sorted((ROOT / "internal" / "jobs").glob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for pat, message in patterns:
+            for m in re.finditer(pat, text):
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} {message}")
     return missing
 
 
@@ -661,7 +679,7 @@ def go_item_code_missing():
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r'"(?:error|note)_code"\s*:\s*"([a-z][a-z0-9_]+)"', text):
+        for m in re.finditer(r'"(?:error|note|message)_code"\s*:\s*"([a-z][a-z0-9_]+)"', text):
             code = m.group(1)
             if "@api/" + code not in keys:
                 line = text.count("\n", 0, m.start()) + 1
@@ -857,6 +875,15 @@ def main():
     missing = go_job_log_missing()
     if missing:
         print("以下任务日志 code 缺少 @joblog/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_job_raw_failure()
+    if missing:
+        print("以下任务失败/错误日志绕过了稳定 code：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:
