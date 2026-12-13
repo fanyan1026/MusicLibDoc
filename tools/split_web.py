@@ -108,6 +108,7 @@ CUTS = [
     ("09d1-regions-view.js", "@line:// ---- 分类层：分类规则 + 地区缓存 ----"),
     ("09e-settings-save.js", "saveConfig"),
     ("09e1-auto-modal.js", "openAutoModal"),
+    ("09e2-config-payload.js", "configSaveBody"),
     ("09f-about.js", "loadVersion"),
     ("09g-settings-panels.js", "cacheSectionVisible"),
     ("09g1-settings-autoscrape.js", "loadAutoScrapeState"),
