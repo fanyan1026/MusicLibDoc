@@ -229,7 +229,7 @@ async function runRegionCheck() {
     const r = await api("/api/artist-regions/check", { method: "POST", body: "{}" });
     if (body) body.innerHTML = tr("已开始识别。每个艺人约一秒，进度在右下角任务栏看。");
     if (r && r.job) {
-      watchJob(r.job, false, () => { orgRegionsCache = null; loadRegions(true); });
+      MLD.jobs.watchJob(r.job, false, () => { orgRegionsCache = null; loadRegions(true); });
     }
   } catch (e) {
     if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || tr("启动失败"))}</span>`;
@@ -242,6 +242,7 @@ async function runRegionCheck() {
 MLD.regions = MLD.regions || {};
 Object.assign(MLD.regions, {
   loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
+  parseCategoryLines, categoryLines,
   loadRegions, renderRegions, setRegionCategory, forgetRegion,
   runRegionCheck,
 });

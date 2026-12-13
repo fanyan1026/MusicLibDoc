@@ -8,7 +8,7 @@
 function orgFormSnapshot() {
   const v = (id, def = "") => { const el = $("#" + id); return el && typeof el.value === "string" ? el.value : def; };
   const c = (id, def) => { const el = $("#" + id); return el ? !!el.checked : def; };
-  const cat = orgCategoryTablePayload();
+  const cat = MLD.tools.orgCategoryTablePayload();
   return {
     inbox: v("cfgOrgInbox").trim(),
     root: v("cfgOrgRoot").trim(),
@@ -22,7 +22,7 @@ function orgFormSnapshot() {
     ffmpeg_path: v("cfgOrgFfmpegPath").trim(),
     categories: cat.categories,
     // 与保存时同一套取值：预览/执行看到的就是表格当前的样子。
-    regions: orgRegionsPayload(),
+    regions: MLD.tools.orgRegionsPayload(),
   };
 }
 
@@ -74,13 +74,13 @@ async function previewOrganize() {
     // 否则这份刚算出来的列表会被当成最新结果。
     if (staleSeq === orgStaleMarkSeq) orgClearPreviewStale();
     else orgMarkPreviewStale();
-    renderToolFolders();
+    MLD.tools.renderToolFolders();
     renderOrganizePreview(d);
   } catch (e) {
     if (seq !== orgPreviewSeq) return;
     if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("预览失败"))}</div>`;
     S.orgPreviewData = { items: [], failed: true };
-    renderToolFolders();
+    MLD.tools.renderToolFolders();
   } finally {
     if (seq === orgPreviewSeq && btn) { btn.disabled = false; btn.textContent = tr("预览整理"); }
   }
@@ -140,7 +140,7 @@ function orgDropItem(src, deletedSource) {
   // 只有真的删了源文件，待整理目录里的总数才少一首；保留源文件时它下次还会出现。
   if (deletedSource && s.inbox_total != null) s.inbox_total = Math.max(0, s.inbox_total - 1);
   const meta = $("#orgPreviewMeta");
-  if (meta) meta.outerHTML = orgPreviewMeta(d, toolFilteredItems(d, "organize").length);
+  if (meta) meta.outerHTML = orgPreviewMeta(d, MLD.tools.toolFilteredItems(d, "organize").length);
 }
 
 // 待整理按「目标专辑目录」分组：同一张专辑的文件一次入库，不用逐首点。
@@ -170,7 +170,7 @@ function renderOrganizePreview(d) {
   if (!body) return;
   S.orgPreviewData = d;
   const all = d.items || [];
-  const items = toolFilteredItems(d, "organize");
+  const items = MLD.tools.toolFilteredItems(d, "organize");
   const s = d.summary || {};
   const root = (d.root || "").replace(/\\/g, "/");
   const rel = (p) => {
@@ -186,9 +186,9 @@ function renderOrganizePreview(d) {
   for (const w of (d.warnings || [])) {
     html += `<div class="hint" style="color:#a8720a">⚠ ${esc(w)}</div>`;
   }
-  const folder = currentToolFolder("organize");
+  const folder = MLD.tools.currentToolFolder("organize");
   if (folder) {
-    html += `<div class="hint" style="font-size:12.5px">${tr("当前文件夹：{folder} · {n} 首", { folder: esc(toolFolderLabel(folder)), n: items.length })}</div>`;
+    html += `<div class="hint" style="font-size:12.5px">${tr("当前文件夹：{folder} · {n} 首", { folder: esc(MLD.tools.toolFolderLabel(folder)), n: items.length })}</div>`;
   }
   if (!all.length) {
     body.innerHTML = html + `<div class="hint">${tr("待整理目录里没有可整理的音频文件。")}</div>`;
@@ -275,7 +275,7 @@ function openOrgTagEditor(src) {
   }
   const val = (x) => esc(x == null ? "" : String(x));
   const base = it.src.replace(/\\/g, "/").split("/").pop() || it.src;
-  showModal(tr("修改标签"), base, `
+  MLD.ui.showModal(tr("修改标签"), base, `
     <div class="hint">${tr("只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。框里的值可能是自动推断出来的（文件名、目录名、专辑艺人），确认无误可直接采用。")}</div>
     <div class="tag-form">
       <label class="vfield wide"><span class="vlabel">${tr("标题")}</span><input id="orgTagTitle" type="text" value="${val(it.title)}"></label>
@@ -303,7 +303,7 @@ function openOrgTagEditor(src) {
     };
     try {
       await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
-      hideModal();
+      MLD.ui.hideModal();
       toast(tr("标签已保存，正在按新标签重新预览"));
       previewOrganize();
     } catch (e) {
@@ -325,7 +325,7 @@ function openOrgAlbumTagEditor(key, label) {
   const first = all[0] || {};
   const val = (x) => esc(x == null ? "" : String(x));
   let coverData = "";
-  showModal(tr("批量修改标签"), tr("{label} · {n} 首", { label, n: all.length }), `
+  MLD.ui.showModal(tr("批量修改标签"), tr("{label} · {n} 首", { label, n: all.length }), `
     <div class="hint">${tr("下面填了值的字段会写入这组全部 {n} 首；留空表示保持每首原样。同一张专辑的艺术家、专辑艺术家、专辑名和图片通常一致，可以在这里一次改好；标题和音轨号仍按每首保留。", { n: all.length })}</div>
     <div class="tag-form">
       <label class="vfield"><span class="vlabel">${tr("艺术家")}</span><input id="orgBatchArtist" type="text" placeholder="${val(first.artist)}"></label>
@@ -400,7 +400,7 @@ function openOrgAlbumTagEditor(key, label) {
         btn.disabled = false;
         return;
       }
-      hideModal();
+      MLD.ui.hideModal();
       if (failed) toast(tr("已更新 {updated} 首，{failed} 首失败：{why}", {
         updated, failed, why: apiErrTexts(d, 2).join("；"),
       }), "warn");
@@ -447,7 +447,7 @@ async function organizeOne(src, dst, overwrite, row) {
         toast(tr("已入库，但{warning}", { warning: trResponseWarning(d, "ledger") }), "warn");
       }
       // 手动入库会进待确认队列，侧栏数字要立刻更新。
-      if (typeof loadIntakeQueue === "function") loadIntakeQueue();
+      if (typeof MLD.intake?.loadIntakeQueue === "function") MLD.intake.loadIntakeQueue();
       return;
     }
     const why = (d && (trOrganizeNote(d) || d.status)) || tr("未入库");
@@ -512,7 +512,7 @@ async function organizeAlbum(key, label, btn) {
     if (btn) btn.textContent = tr("入库中 {done}/{total}", { done: done + fail, total: ok.length });
   }
   if (btn) btn.textContent = tr("整张入库");
-  if (typeof loadIntakeQueue === "function") loadIntakeQueue();
+  if (typeof MLD.intake?.loadIntakeQueue === "function") MLD.intake.loadIntakeQueue();
   const failPart = fail ? tr("，失败 {n} 首（{error}）", { n: fail, error: firstErr }) : "";
   const warnPart = warn ? tr("，{n} 首已入库但有警告：{warning}", { n: warn, warning: firstWarn }) : "";
   const skipPart = skip ? tr("，跳过 {n} 首", { n: skip }) : "";
@@ -547,7 +547,7 @@ async function runOrganize() {
     });
     if (d && d.job) {
       if (body) body.innerHTML = `<div class="hint">${tr("已开始整理，进度见底部任务条；完成后这里会给出统计。")}</div>`;
-      watchJob(d.job, false, (j) => {
+      MLD.jobs.watchJob(d.job, false, (j) => {
         if (body) {
           body.innerHTML = j.status === "done"
             ? orgRunSummary(j)
@@ -557,7 +557,7 @@ async function runOrganize() {
         // 清掉缓存并重算一次，目录分组/数量才和磁盘一致。
         S.orgPreviewData = null;
         orgClearPreviewStale();
-        loadIntakeQueue();
+        MLD.intake.loadIntakeQueue();
         if (S.toolPage === "organize") previewOrganize();
       });
     }
@@ -584,6 +584,7 @@ function orgRunSummary(j) {
 MLD.organize = MLD.organize || {};
 Object.assign(MLD.organize, {
   orgMarkPreviewStale, orgClearPreviewStale, previewOrganize, renderOrganizePreview,
+  jobFailText,
   openOrgTagEditor, openOrgAlbumTagEditor, organizeOne, organizeAlbum,
   runOrganize, orgRunSummary,
 });

@@ -262,7 +262,7 @@ function renderIntakeDetail() {
 }
 
 function initIntakeTool() {
-  renderToolFolders();
+  MLD.tools.renderToolFolders();
   renderIntakeScopeTabs();
   // 进入页面先丢掉上一次的局部缓存：不在页面时只拉 1 条用于计数，
   // 直接拿它渲染会把完整队列画成一首。
@@ -331,7 +331,7 @@ function triggerIntakeScan() {
 
 function openIntakeTagEditor(it) {
   const val = (x) => esc(x == null ? "" : String(x));
-  showModal(tr("修改标签"), intakeTitleOf(it), `
+  MLD.ui.showModal(tr("修改标签"), intakeTitleOf(it), `
     <div class="hint">${tr("直接写进这个音频文件的标签；保存后会自动重新扫描曲库。想换位置请用「保存新路径」，改标签不会移动文件。")}<b>${tr("留空或没改的字段不会写入")}</b>${tr("，所以不会误清掉文件里原有的年份、音轨号。框里的值来自曲库索引，可能与文件里的旧标签有出入，确认后再保存。")}</div>
     <div class="tag-form">
       <label class="vfield wide"><span class="vlabel">${tr("标题")}</span><input id="intakeTagTitle" type="text" value="${val(it.tag_title || it.title)}"></label>
@@ -373,7 +373,7 @@ function openIntakeTagEditor(it) {
     btn.disabled = true;
     try {
       await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
-      hideModal();
+      MLD.ui.hideModal();
       toast(tr("标签已保存，正在重新扫描曲库"));
       loadIntakeQueue();
       triggerIntakeScan();

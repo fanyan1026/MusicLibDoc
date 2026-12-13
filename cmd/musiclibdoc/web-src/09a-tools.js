@@ -124,7 +124,7 @@ function orgCategoryTablePayload() {
       if (c) map[c] = cat;
     });
   });
-  const rules = parseCategoryLines($("#cfgOrgCategories") ? $("#cfgOrgCategories").value : "");
+  const rules = MLD.regions.parseCategoryLines($("#cfgOrgCategories") ? $("#cfgOrgCategories").value : "");
   // 表格是类别清单的唯一依据：删掉一行后，分类规则里同名的旧行也要一起丢弃，
   // 否则下次 catDirRowsFromConfig 会从 categories 把这一行重新画回来。
   const tableRules = rules.filter(x => cats.includes(x.dir));
@@ -176,7 +176,7 @@ function fillOrgForm(c) {
   }
   // 分类与地区：回填成可读的文本行。用户在库里已经分好的目录不在这里，
   // 这里只展示规则与缓存——两者都只是「新艺人」的落位依据。
-  if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = categoryLines(og.categories || []);
+  if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = MLD.regions.categoryLines(og.categories || []);
   const rg = og.regions || {};
   // 两个开关：地区分类层总开关；性别/组合细分开关（关掉等于老的 mode=off）。
   if ($("#cfgOrgRegionOn")) $("#cfgOrgRegionOn").checked = rg.enabled !== false;
@@ -249,7 +249,7 @@ function openToolPage(name) {
   $("#btnCueScan").classList.toggle("hidden", !cue);
   const btnIntakeReload = $("#btnIntakeReload");
   if (btnIntakeReload) btnIntakeReload.classList.toggle("hidden", !intake);
-  if (intake) initIntakeTool();
+  if (intake) MLD.intake.initIntakeTool();
   else if (org) initOrganizeTool();
   else initCueTool();
 }
@@ -276,19 +276,19 @@ async function initOrganizeTool() {
     } catch (e) { /* 读不到配置时保持上一次回填的值，避免把表单清空 */ }
   }
   fillOrgForm(S.config || {});
-  loadOrgStyle(false);
-  loadRegions(false);
+  MLD.regions.loadOrgStyle(false);
+  MLD.regions.loadRegions(false);
   renderToolFolders();
   // 整理完成或自动入库后缓存会标过期；不能再无条件复用旧预览，
   // 否则默认删源时旧行还在，点「入库」只会报「源文件不存在」。
-  if (S.orgPreviewData && !S.orgPreviewStale) renderOrganizePreview(S.orgPreviewData);
-  else previewOrganize();
+  if (S.orgPreviewData && !S.orgPreviewStale) MLD.organize.renderOrganizePreview(S.orgPreviewData);
+  else MLD.organize.previewOrganize();
 }
 
 function initCueTool() {
   renderToolFolders();
-  if (S.cueData) renderCueList(S.cueData);
-  else scanCue();
+  if (S.cueData) MLD.services.renderCueList(S.cueData);
+  else MLD.services.scanCue();
 }
 
 // 结果按「源文件所在目录」分组：组织整理看 src，CUE 看 cue 文件本身。
@@ -327,7 +327,7 @@ function renderToolFolders() {
   if (!box) return;
   const name = S.toolPage;
   if (!name) { box.innerHTML = ""; return; }
-  if (name === "intake") { renderIntakeList(); return; }
+  if (name === "intake") { MLD.intake.renderIntakeList(); return; }
   const data = name === "organize" ? S.orgPreviewData : S.cueData;
   if (!data) {
     box.innerHTML = `<div class="empty">${name === "organize" ? tr("正在读取待整理目录…") : tr("正在扫描 .cue…")}</div>`;
@@ -399,5 +399,7 @@ function closeDrawer() {
 MLD.tools = MLD.tools || {};
 Object.assign(MLD.tools, {
   fillOrgForm, openToolPage, closeToolPage, initOrganizeTool,
-  initCueTool, renderToolFolders, setDrawerOpen, closeDrawer,
+  initCueTool, renderToolFolders, toolFilteredItems, currentToolFolder,
+  orgCategoryTablePayload, orgRegionsPayload, toolFolderLabel,
+  setDrawerOpen, closeDrawer,
 });

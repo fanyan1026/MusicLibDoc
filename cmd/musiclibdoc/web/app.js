@@ -5378,7 +5378,7 @@ function orgCategoryTablePayload() {
       if (c) map[c] = cat;
     });
   });
-  const rules = parseCategoryLines($("#cfgOrgCategories") ? $("#cfgOrgCategories").value : "");
+  const rules = MLD.regions.parseCategoryLines($("#cfgOrgCategories") ? $("#cfgOrgCategories").value : "");
   // 表格是类别清单的唯一依据：删掉一行后，分类规则里同名的旧行也要一起丢弃，
   // 否则下次 catDirRowsFromConfig 会从 categories 把这一行重新画回来。
   const tableRules = rules.filter(x => cats.includes(x.dir));
@@ -5430,7 +5430,7 @@ function fillOrgForm(c) {
   }
   // 分类与地区：回填成可读的文本行。用户在库里已经分好的目录不在这里，
   // 这里只展示规则与缓存——两者都只是「新艺人」的落位依据。
-  if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = categoryLines(og.categories || []);
+  if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = MLD.regions.categoryLines(og.categories || []);
   const rg = og.regions || {};
   // 两个开关：地区分类层总开关；性别/组合细分开关（关掉等于老的 mode=off）。
   if ($("#cfgOrgRegionOn")) $("#cfgOrgRegionOn").checked = rg.enabled !== false;
@@ -5503,7 +5503,7 @@ function openToolPage(name) {
   $("#btnCueScan").classList.toggle("hidden", !cue);
   const btnIntakeReload = $("#btnIntakeReload");
   if (btnIntakeReload) btnIntakeReload.classList.toggle("hidden", !intake);
-  if (intake) initIntakeTool();
+  if (intake) MLD.intake.initIntakeTool();
   else if (org) initOrganizeTool();
   else initCueTool();
 }
@@ -5530,19 +5530,19 @@ async function initOrganizeTool() {
     } catch (e) { /* 读不到配置时保持上一次回填的值，避免把表单清空 */ }
   }
   fillOrgForm(S.config || {});
-  loadOrgStyle(false);
-  loadRegions(false);
+  MLD.regions.loadOrgStyle(false);
+  MLD.regions.loadRegions(false);
   renderToolFolders();
   // 整理完成或自动入库后缓存会标过期；不能再无条件复用旧预览，
   // 否则默认删源时旧行还在，点「入库」只会报「源文件不存在」。
-  if (S.orgPreviewData && !S.orgPreviewStale) renderOrganizePreview(S.orgPreviewData);
-  else previewOrganize();
+  if (S.orgPreviewData && !S.orgPreviewStale) MLD.organize.renderOrganizePreview(S.orgPreviewData);
+  else MLD.organize.previewOrganize();
 }
 
 function initCueTool() {
   renderToolFolders();
-  if (S.cueData) renderCueList(S.cueData);
-  else scanCue();
+  if (S.cueData) MLD.services.renderCueList(S.cueData);
+  else MLD.services.scanCue();
 }
 
 // 结果按「源文件所在目录」分组：组织整理看 src，CUE 看 cue 文件本身。
@@ -5581,7 +5581,7 @@ function renderToolFolders() {
   if (!box) return;
   const name = S.toolPage;
   if (!name) { box.innerHTML = ""; return; }
-  if (name === "intake") { renderIntakeList(); return; }
+  if (name === "intake") { MLD.intake.renderIntakeList(); return; }
   const data = name === "organize" ? S.orgPreviewData : S.cueData;
   if (!data) {
     box.innerHTML = `<div class="empty">${name === "organize" ? tr("正在读取待整理目录…") : tr("正在扫描 .cue…")}</div>`;
@@ -5653,7 +5653,9 @@ function closeDrawer() {
 MLD.tools = MLD.tools || {};
 Object.assign(MLD.tools, {
   fillOrgForm, openToolPage, closeToolPage, initOrganizeTool,
-  initCueTool, renderToolFolders, setDrawerOpen, closeDrawer,
+  initCueTool, renderToolFolders, toolFilteredItems, currentToolFolder,
+  orgCategoryTablePayload, orgRegionsPayload, toolFolderLabel,
+  setDrawerOpen, closeDrawer,
 });
 /* 接口状态 / 体检 */
 const SRC_STATE = {
@@ -5907,7 +5909,7 @@ async function scanCue() {
   const body = $("#cueBody");
   const btn = $("#btnCueScan");
   S.cueData = null;
-  renderToolFolders();
+  MLD.tools.renderToolFolders();
   if (body) body.innerHTML = `<div class="hint">${tr("正在扫描待整理目录里的 cue…")}</div>`;
   if (btn) { btn.disabled = true; btn.textContent = tr("扫描中…"); }
   try {
@@ -5916,7 +5918,7 @@ async function scanCue() {
   } catch (e) {
     if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("扫描失败"))}</div>`;
     S.cueData = { items: [], failed: true };
-    renderToolFolders();
+    MLD.tools.renderToolFolders();
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = tr("扫描待整理目录"); }
   }
@@ -5927,8 +5929,8 @@ function renderCueList(d) {
   if (!body) return;
   S.cueData = d;
   const all = d.items || [];
-  renderToolFolders();
-  const items = toolFilteredItems(d, "cue");
+  MLD.tools.renderToolFolders();
+  const items = MLD.tools.toolFilteredItems(d, "cue");
   if (!all.length) {
     body.innerHTML = tr("待整理目录里没有 .cue。把「整轨音频 + 同名 cue」放进待整理目录后再扫描。");
     return;
@@ -5977,11 +5979,11 @@ async function tagCue(btn) {
       body: JSON.stringify({ cue }),
     });
     if (res) res.textContent = tr("已开始，文件留在原目录，补完去点「预览整理」入库");
-    watchJob(r.job, false, (j) => {
+    MLD.jobs.watchJob(r.job, false, (j) => {
       // 失败/取消不再说「结束，去入库」：那会引导用户去整理一批没写好标签的文件。
       if (res) res.textContent = j.status === "done"
         ? tr("补标签 + 改名结束：去点「预览整理」按标签入库")
-        : jobFailText(j, tr("补标签 + 改名"));
+        : MLD.organize.jobFailText(j, tr("补标签 + 改名"));
       scanCue();
     });
   } catch (e) {
@@ -6007,7 +6009,7 @@ async function splitCue(btn, resume) {
       body: JSON.stringify({ cue, audio, out_dir: out, resume: !!resume }),
     });
     if (res) res.textContent = tr("已开始，切完会在待整理目录里出现分轨文件");
-    watchJob(r.job, false, (j) => {
+    MLD.jobs.watchJob(r.job, false, (j) => {
       // 上次切到一半中断时，输出目录里会留下同名分轨；切分任务会带
       // cue_target_exists 错误码结束，这里给一次「续切」机会。
       if (!resume && j.status === "error" && String(j.message_code || "") === "cue_target_exists") {
@@ -6023,7 +6025,7 @@ async function splitCue(btn, resume) {
       }
       if (res) res.textContent = j.status === "done"
         ? tr("切分结束：去点「预览整理」按标签入库")
-        : jobFailText(j, resume ? tr("续切") : tr("切分")) + tr("（残缺分轨可先清掉再重切）");
+        : MLD.organize.jobFailText(j, resume ? tr("续切") : tr("切分")) + tr("（残缺分轨可先清掉再重切）");
       scanCue();
     });
   } catch (e) {
@@ -6062,7 +6064,7 @@ Object.assign(MLD.services, {
 function orgFormSnapshot() {
   const v = (id, def = "") => { const el = $("#" + id); return el && typeof el.value === "string" ? el.value : def; };
   const c = (id, def) => { const el = $("#" + id); return el ? !!el.checked : def; };
-  const cat = orgCategoryTablePayload();
+  const cat = MLD.tools.orgCategoryTablePayload();
   return {
     inbox: v("cfgOrgInbox").trim(),
     root: v("cfgOrgRoot").trim(),
@@ -6076,7 +6078,7 @@ function orgFormSnapshot() {
     ffmpeg_path: v("cfgOrgFfmpegPath").trim(),
     categories: cat.categories,
     // 与保存时同一套取值：预览/执行看到的就是表格当前的样子。
-    regions: orgRegionsPayload(),
+    regions: MLD.tools.orgRegionsPayload(),
   };
 }
 
@@ -6128,13 +6130,13 @@ async function previewOrganize() {
     // 否则这份刚算出来的列表会被当成最新结果。
     if (staleSeq === orgStaleMarkSeq) orgClearPreviewStale();
     else orgMarkPreviewStale();
-    renderToolFolders();
+    MLD.tools.renderToolFolders();
     renderOrganizePreview(d);
   } catch (e) {
     if (seq !== orgPreviewSeq) return;
     if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("预览失败"))}</div>`;
     S.orgPreviewData = { items: [], failed: true };
-    renderToolFolders();
+    MLD.tools.renderToolFolders();
   } finally {
     if (seq === orgPreviewSeq && btn) { btn.disabled = false; btn.textContent = tr("预览整理"); }
   }
@@ -6194,7 +6196,7 @@ function orgDropItem(src, deletedSource) {
   // 只有真的删了源文件，待整理目录里的总数才少一首；保留源文件时它下次还会出现。
   if (deletedSource && s.inbox_total != null) s.inbox_total = Math.max(0, s.inbox_total - 1);
   const meta = $("#orgPreviewMeta");
-  if (meta) meta.outerHTML = orgPreviewMeta(d, toolFilteredItems(d, "organize").length);
+  if (meta) meta.outerHTML = orgPreviewMeta(d, MLD.tools.toolFilteredItems(d, "organize").length);
 }
 
 // 待整理按「目标专辑目录」分组：同一张专辑的文件一次入库，不用逐首点。
@@ -6224,7 +6226,7 @@ function renderOrganizePreview(d) {
   if (!body) return;
   S.orgPreviewData = d;
   const all = d.items || [];
-  const items = toolFilteredItems(d, "organize");
+  const items = MLD.tools.toolFilteredItems(d, "organize");
   const s = d.summary || {};
   const root = (d.root || "").replace(/\\/g, "/");
   const rel = (p) => {
@@ -6240,9 +6242,9 @@ function renderOrganizePreview(d) {
   for (const w of (d.warnings || [])) {
     html += `<div class="hint" style="color:#a8720a">⚠ ${esc(w)}</div>`;
   }
-  const folder = currentToolFolder("organize");
+  const folder = MLD.tools.currentToolFolder("organize");
   if (folder) {
-    html += `<div class="hint" style="font-size:12.5px">${tr("当前文件夹：{folder} · {n} 首", { folder: esc(toolFolderLabel(folder)), n: items.length })}</div>`;
+    html += `<div class="hint" style="font-size:12.5px">${tr("当前文件夹：{folder} · {n} 首", { folder: esc(MLD.tools.toolFolderLabel(folder)), n: items.length })}</div>`;
   }
   if (!all.length) {
     body.innerHTML = html + `<div class="hint">${tr("待整理目录里没有可整理的音频文件。")}</div>`;
@@ -6329,7 +6331,7 @@ function openOrgTagEditor(src) {
   }
   const val = (x) => esc(x == null ? "" : String(x));
   const base = it.src.replace(/\\/g, "/").split("/").pop() || it.src;
-  showModal(tr("修改标签"), base, `
+  MLD.ui.showModal(tr("修改标签"), base, `
     <div class="hint">${tr("只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。框里的值可能是自动推断出来的（文件名、目录名、专辑艺人），确认无误可直接采用。")}</div>
     <div class="tag-form">
       <label class="vfield wide"><span class="vlabel">${tr("标题")}</span><input id="orgTagTitle" type="text" value="${val(it.title)}"></label>
@@ -6357,7 +6359,7 @@ function openOrgTagEditor(src) {
     };
     try {
       await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
-      hideModal();
+      MLD.ui.hideModal();
       toast(tr("标签已保存，正在按新标签重新预览"));
       previewOrganize();
     } catch (e) {
@@ -6379,7 +6381,7 @@ function openOrgAlbumTagEditor(key, label) {
   const first = all[0] || {};
   const val = (x) => esc(x == null ? "" : String(x));
   let coverData = "";
-  showModal(tr("批量修改标签"), tr("{label} · {n} 首", { label, n: all.length }), `
+  MLD.ui.showModal(tr("批量修改标签"), tr("{label} · {n} 首", { label, n: all.length }), `
     <div class="hint">${tr("下面填了值的字段会写入这组全部 {n} 首；留空表示保持每首原样。同一张专辑的艺术家、专辑艺术家、专辑名和图片通常一致，可以在这里一次改好；标题和音轨号仍按每首保留。", { n: all.length })}</div>
     <div class="tag-form">
       <label class="vfield"><span class="vlabel">${tr("艺术家")}</span><input id="orgBatchArtist" type="text" placeholder="${val(first.artist)}"></label>
@@ -6454,7 +6456,7 @@ function openOrgAlbumTagEditor(key, label) {
         btn.disabled = false;
         return;
       }
-      hideModal();
+      MLD.ui.hideModal();
       if (failed) toast(tr("已更新 {updated} 首，{failed} 首失败：{why}", {
         updated, failed, why: apiErrTexts(d, 2).join("；"),
       }), "warn");
@@ -6501,7 +6503,7 @@ async function organizeOne(src, dst, overwrite, row) {
         toast(tr("已入库，但{warning}", { warning: trResponseWarning(d, "ledger") }), "warn");
       }
       // 手动入库会进待确认队列，侧栏数字要立刻更新。
-      if (typeof loadIntakeQueue === "function") loadIntakeQueue();
+      if (typeof MLD.intake?.loadIntakeQueue === "function") MLD.intake.loadIntakeQueue();
       return;
     }
     const why = (d && (trOrganizeNote(d) || d.status)) || tr("未入库");
@@ -6566,7 +6568,7 @@ async function organizeAlbum(key, label, btn) {
     if (btn) btn.textContent = tr("入库中 {done}/{total}", { done: done + fail, total: ok.length });
   }
   if (btn) btn.textContent = tr("整张入库");
-  if (typeof loadIntakeQueue === "function") loadIntakeQueue();
+  if (typeof MLD.intake?.loadIntakeQueue === "function") MLD.intake.loadIntakeQueue();
   const failPart = fail ? tr("，失败 {n} 首（{error}）", { n: fail, error: firstErr }) : "";
   const warnPart = warn ? tr("，{n} 首已入库但有警告：{warning}", { n: warn, warning: firstWarn }) : "";
   const skipPart = skip ? tr("，跳过 {n} 首", { n: skip }) : "";
@@ -6601,7 +6603,7 @@ async function runOrganize() {
     });
     if (d && d.job) {
       if (body) body.innerHTML = `<div class="hint">${tr("已开始整理，进度见底部任务条；完成后这里会给出统计。")}</div>`;
-      watchJob(d.job, false, (j) => {
+      MLD.jobs.watchJob(d.job, false, (j) => {
         if (body) {
           body.innerHTML = j.status === "done"
             ? orgRunSummary(j)
@@ -6611,7 +6613,7 @@ async function runOrganize() {
         // 清掉缓存并重算一次，目录分组/数量才和磁盘一致。
         S.orgPreviewData = null;
         orgClearPreviewStale();
-        loadIntakeQueue();
+        MLD.intake.loadIntakeQueue();
         if (S.toolPage === "organize") previewOrganize();
       });
     }
@@ -6638,6 +6640,7 @@ function orgRunSummary(j) {
 MLD.organize = MLD.organize || {};
 Object.assign(MLD.organize, {
   orgMarkPreviewStale, orgClearPreviewStale, previewOrganize, renderOrganizePreview,
+  jobFailText,
   openOrgTagEditor, openOrgAlbumTagEditor, organizeOne, organizeAlbum,
   runOrganize, orgRunSummary,
 });
@@ -6905,7 +6908,7 @@ function renderIntakeDetail() {
 }
 
 function initIntakeTool() {
-  renderToolFolders();
+  MLD.tools.renderToolFolders();
   renderIntakeScopeTabs();
   // 进入页面先丢掉上一次的局部缓存：不在页面时只拉 1 条用于计数，
   // 直接拿它渲染会把完整队列画成一首。
@@ -6974,7 +6977,7 @@ function triggerIntakeScan() {
 
 function openIntakeTagEditor(it) {
   const val = (x) => esc(x == null ? "" : String(x));
-  showModal(tr("修改标签"), intakeTitleOf(it), `
+  MLD.ui.showModal(tr("修改标签"), intakeTitleOf(it), `
     <div class="hint">${tr("直接写进这个音频文件的标签；保存后会自动重新扫描曲库。想换位置请用「保存新路径」，改标签不会移动文件。")}<b>${tr("留空或没改的字段不会写入")}</b>${tr("，所以不会误清掉文件里原有的年份、音轨号。框里的值来自曲库索引，可能与文件里的旧标签有出入，确认后再保存。")}</div>
     <div class="tag-form">
       <label class="vfield wide"><span class="vlabel">${tr("标题")}</span><input id="intakeTagTitle" type="text" value="${val(it.tag_title || it.title)}"></label>
@@ -7016,7 +7019,7 @@ function openIntakeTagEditor(it) {
     btn.disabled = true;
     try {
       await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
-      hideModal();
+      MLD.ui.hideModal();
       toast(tr("标签已保存，正在重新扫描曲库"));
       loadIntakeQueue();
       triggerIntakeScan();
@@ -7366,7 +7369,7 @@ async function runRegionCheck() {
     const r = await api("/api/artist-regions/check", { method: "POST", body: "{}" });
     if (body) body.innerHTML = tr("已开始识别。每个艺人约一秒，进度在右下角任务栏看。");
     if (r && r.job) {
-      watchJob(r.job, false, () => { orgRegionsCache = null; loadRegions(true); });
+      MLD.jobs.watchJob(r.job, false, () => { orgRegionsCache = null; loadRegions(true); });
     }
   } catch (e) {
     if (body) body.innerHTML = `<span style="color:#b03030">${esc(e.message || tr("启动失败"))}</span>`;
@@ -7379,6 +7382,7 @@ async function runRegionCheck() {
 MLD.regions = MLD.regions || {};
 Object.assign(MLD.regions, {
   loadOrgStyle, fillOrgStyles, applyOrgPreset, detectOrgStyle,
+  parseCategoryLines, categoryLines,
   loadRegions, renderRegions, setRegionCategory, forgetRegion,
   runRegionCheck,
 });
