@@ -1,17 +1,18 @@
 /* 设置页表单 -> /api/config 请求体：只读取 DOM 与当前 S.config，不发请求。
  * 返回 {error} 表示不该继续保存（账号密码类改动需走专属按钮）。
- * @export pages: settings, settings.configSaveBody
+ * @export pages.settings: configSaveBody
  * @import dom: $
  * @import i18n: tr
  * @import settings: notifyFormBody
  * @import tools: orgCategoryTablePayload, orgRegionsPayload
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { tr } from "./00-i18n.js";
 
-function configSaveBody() {
+const S = MLD.state;
+
+export function configSaveBody() {
   // 统一兜底取值：浏览器缓存了旧 HTML、或某个控件被条件隐藏时，
   // $("#x").value 会抛 TypeError 让整次保存失败。
   const val = (id, def = "") => { const el = $("#" + id); return el && typeof el.value === "string" ? el.value : def; };
@@ -88,7 +89,3 @@ function configSaveBody() {
   };
   return { body, newNetCookie, newQqCookie };
 }
-
-MLD.pages.settings = MLD.pages.settings || {};
-MLD.pages.settings.configSaveBody = configSaveBody;
-})(window.MLD = window.MLD || {});

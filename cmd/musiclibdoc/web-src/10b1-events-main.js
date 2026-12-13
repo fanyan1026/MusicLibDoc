@@ -7,7 +7,7 @@
  * @import i18n: currentLang, setLang
  * @import library: openStatTracks
  * @import organize: previewOrganize
- * @import pages: settings.saveConfig
+ * @import pages.settings: saveConfig
  * @import settings: openDrawer, setDrawerTab
  * @import tools: bindCatDirRows, catDirSeedRows, closeDrawer, renderCatDirRows
  */

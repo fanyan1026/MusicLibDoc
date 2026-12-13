@@ -1,5 +1,5 @@
 /*
- * @export pages: settings, settings.openAutoModal
+ * @export pages.settings: openAutoModal
  * @import actions: startJob
  * @import core: esc, toast
  * @import dom: $
@@ -7,15 +7,16 @@
  * @import net: api
  * @import settings: openDrawer
  * @import ui: hideModal, showModal
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.js";
+import { esc, toast } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr } = MLD.i18n;
 
 /* ---------------- 全自动弹窗 ---------------- */
-function openAutoModal() {
+export function openAutoModal() {
   if (!(S.config.music_dirs || []).length) {
     toast(tr("请先在「目录设置」里添加音乐库路径"), "err");
     return MLD.settings.openDrawer();
@@ -57,7 +58,3 @@ function openAutoModal() {
     await MLD.actions.startJob(MLD.net.api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
   });
 }
-
-MLD.pages.settings = MLD.pages.settings || {};
-MLD.pages.settings.openAutoModal = openAutoModal;
-})(window.MLD = window.MLD || {});

@@ -1,22 +1,24 @@
 /* 设置保存与全自动整理弹窗：从 10-init.js 拆出的第一个页面模块。
  * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。
- * @export pages: settings, settings.saveConfig
+ * @export pages.settings: saveConfig
  * @import core: toast
  * @import dom: $
  * @import i18n: tr
  * @import net: api
- * @import pages: settings.configSaveBody
+ * @import pages.settings: configSaveBody
  * @import services: renderCookieSaved
  * @import settings: validateNotifyConfig
  * @import tools: closeDrawer
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { toast } = MLD.core;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.js";
+import { toast } from "./01-core.js";
+import { tr } from "./00-i18n.js";
+import { configSaveBody } from "./09e0-config-payload.esm.js";
 
-async function saveConfig() {
+const S = MLD.state;
+
+export async function saveConfig() {
   if (S.configLoadFailed) {
     toast(tr("设置没有加载成功，已阻止保存以免覆盖现有配置，请关闭后重试"), "err");
     return;
@@ -24,8 +26,8 @@ async function saveConfig() {
   const btn = $("#cfgSave");
   if (btn) { btn.disabled = true; btn.textContent = tr("保存中…"); }
   try {
-  // 表单 -> 请求体的收集在 09e2 里（加载晚于本段，运行时取）。
-  const built = MLD.pages.settings.configSaveBody();
+  // 表单 -> 请求体的收集在 09e0 里（已排在本段之前，可以直接取）。
+  const built = configSaveBody();
   if (built.error) {
     toast(built.error, "err");
     return;
@@ -92,7 +94,3 @@ async function saveConfig() {
     if (btn) { btn.disabled = false; btn.textContent = tr("保存设置"); }
   }
 }
-
-MLD.pages.settings = MLD.pages.settings || {};
-MLD.pages.settings.saveConfig = saveConfig;
-})(window.MLD = window.MLD || {});

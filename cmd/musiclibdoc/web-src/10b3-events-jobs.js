@@ -11,7 +11,7 @@
  * @import main: renderMain, selectCurrentList
  * @import nav: bindMenuActions
  * @import net: api
- * @import pages: settings.openAutoModal
+ * @import pages.settings: openAutoModal
  * @import settings: openDrawer
  * @import stateApi: restoreMode, saveMode
  * @import tools: closeDrawer, closeToolPage

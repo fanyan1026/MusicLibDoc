@@ -204,10 +204,14 @@ def scan_file(path: Path) -> tuple[dict[str, set[str]], set[str], set[str]]:
     exports: dict[str, set[str]] = {}
     containers: set[str] = set()
     opaque: set[str] = set()
+    # 容器初始化（`MLD.a = MLD.a || {}`）与成员赋值（`MLD.a.b = ...`）的匹配区间有重叠，
+    # 先记下来，成员赋值里跳过这些位置。
+    init_spans: list[tuple[int, int]] = []
 
     for m in CONTAINER_INIT.finditer(text):
         containers.add(m.group(1))
         exports.setdefault(m.group(1), set())
+        init_spans.append((m.start(), m.end()))
 
     for m in CONTAINER_INIT_LITERAL.finditer(text):
         container = m.group(1)
@@ -235,6 +239,11 @@ def scan_file(path: Path) -> tuple[dict[str, set[str]], set[str], set[str]]:
 
     for m in MEMBER_ASSIGN.finditer(text):
         container, member = m.group(1), m.group(2)
+        # `MLD.x.y = MLD.x.y || {}` 是二级命名空间的创建，不是「导出成员」：
+        # 把它当成员会让同一个二级命名空间既是成员又是容器，头部声明只能写成
+        # `@export x: y, y.z` 这种别扭形式。
+        if any(s <= m.start() < e for s, e in init_spans):
+            continue
         containers.add(container)
         exports.setdefault(container, set()).add(member)
 
