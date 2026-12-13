@@ -1,4 +1,5 @@
 
+
 async function saveConfig() {
   if (S.configLoadFailed) {
     toast(tr("设置没有加载成功，已阻止保存以免覆盖现有配置，请关闭后重试"), "err");

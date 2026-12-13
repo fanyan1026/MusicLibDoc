@@ -237,4 +237,3 @@ async function runRegionCheck() {
     if (btn) { btn.disabled = false; btn.textContent = tr("识别歌手地区"); }
   }
 }
-
