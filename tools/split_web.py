@@ -102,6 +102,7 @@ CUTS = [
     ("09b3a-org-tag-single.js", ""),
     ("09b4-organize-labels.js", "orgBadge"),
     ("09c-intake.js", "@line:/* ---------------- 最近入库 ---------------- */"),
+    ("09c0-intake-model.js", "intakeItemById"),
     ("09c1-intake-render.js", "renderIntakeScopeTabs"),
     ("09c2-intake-actions.js", "initIntakeTool"),
     ("09c3-intake-tags.js", "openIntakeTagEditor"),

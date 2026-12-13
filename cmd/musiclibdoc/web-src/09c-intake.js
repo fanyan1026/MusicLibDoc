@@ -4,6 +4,9 @@ const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* ---------------- 最近入库 ---------------- */
+// 条目查找、标题、专辑分组等纯数据 helper 在 09c0（加载早于本段），直接用 MLD.intake.*。
+const intakeItemById = (...a) => MLD.intake.intakeItemById(...a);
+
 async function ignoreIntake(id) {
   if (!window.confirm(tr("把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。"))) return;
   try {
@@ -91,60 +94,9 @@ async function loadIntakeQueue(more = false) {
   }
 }
 
-function intakeItemById(id) {
-  return (S.intakeQueue || []).find(x => x.id === id);
-}
-
-// 最近入库右侧的路径输入框是否已被用户改过；后台刷新时用它决定是否跳过重绘。
-function intakeDraftDirty() {
-  if (S.toolPage !== "intake") return false;
-  const input = $("#intakeDst");
-  const it = intakeItemById(S.intakeSel);
-  if (!input || !it) return false;
-  return input.value.trim() !== ((it.dst || "").trim());
-}
-
-function intakeTitleOf(it) {
-  // 优先标签标题：刚落库还没扫到索引时 title 只是磁盘文件名，
-  // 同专辑里两首同名文件就分不出谁是谁；有 tag_title 就用它。
-  const raw = (it && (it.tag_title || it.title || it.dst)) || "";
-  const tail = raw.replace(/\\/g, "/").split("/").pop() || raw;
-  return tail.replace(/\.(flac|mp3|m4a|wav|ape|dsf|ogg|wma|aac)$/i, "");
-}
-
-// 同一次入库的专辑：目标路径的目录相同就视为同一张，批量确认/撤销按这个分组。
-function intakeAlbumKey(it) {
-  if (it && it.album_key) return it.album_key;
-  const p = ((it && it.dst) || "").replace(/\\/g, "/");
-  const cut = p.lastIndexOf("/");
-  return cut > 0 ? p.slice(0, cut) : p;
-}
-
-function intakeAlbumName(it) {
-  if (it && it.album) return it.album;
-  const parts = intakeAlbumKey(it).split("/").filter(Boolean);
-  return parts.pop() || tr("（单曲）");
-}
-
-function intakeAlbumItems(it) {
-  const key = intakeAlbumKey(it);
-  return (S.intakeQueue || []).filter(x => intakeAlbumKey(x) === key);
-}
-
-function intakeSideTag(it) {
-  let tag;
-  if (!it.in_library) tag = tr("待扫描");
-  else if (it.track_status === "bad") tag = tr("有问题");
-  else tag = it.lrc ? tr("有歌词") : tr("缺歌词");
-  // 确认只表示“人看过了”，不能盖掉缺歌词/有问题这些还要处理的信息。
-  return it.review === "ok" ? tr("已确认 · {tag}", { tag }) : tag;
-}
-
-/* 最近入库队列：加载、分页、条目查找与字段 helper。 */
+/* 最近入库队列：加载、分页与条目查找；字段 helper 见 09c0。 */
 MLD.intake = MLD.intake || {};
 Object.assign(MLD.intake, {
   ignoreIntake, revertIntake, loadIntakeQueue,
-  intakeItemById, intakeDraftDirty, intakeTitleOf, intakeAlbumKey,
-  intakeAlbumName, intakeAlbumItems, intakeSideTag,
 });
 })(window.MLD = window.MLD || {});

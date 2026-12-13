@@ -302,7 +302,9 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.organize?.orgDropItem === "function",
     organizeTags: typeof window.MLD?.organize?.openOrgTagEditor === "function"
       && typeof window.MLD?.organize?.openOrgAlbumTagEditor === "function",
-    intake: typeof window.MLD?.intake?.loadIntakeQueue === "function",
+    intake: typeof window.MLD?.intake?.loadIntakeQueue === "function"
+      && typeof window.MLD?.intake?.intakeItemById === "function"
+      && typeof window.MLD?.intake?.intakeAlbumKey === "function",
     intakeRender: typeof window.MLD?.intake?.renderIntakeList === "function"
       && typeof window.MLD?.intake?.renderIntakeDetail === "function"
       && typeof window.MLD?.intake?.renderIntakeScopeTabs === "function",

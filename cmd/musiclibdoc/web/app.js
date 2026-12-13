@@ -6816,6 +6816,9 @@ const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 /* ---------------- 最近入库 ---------------- */
+// 条目查找、标题、专辑分组等纯数据 helper 在 09c0（加载早于本段），直接用 MLD.intake.*。
+const intakeItemById = (...a) => MLD.intake.intakeItemById(...a);
+
 async function ignoreIntake(id) {
   if (!window.confirm(tr("把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。"))) return;
   try {
@@ -6903,6 +6906,19 @@ async function loadIntakeQueue(more = false) {
   }
 }
 
+/* 最近入库队列：加载、分页与条目查找；字段 helper 见 09c0。 */
+MLD.intake = MLD.intake || {};
+Object.assign(MLD.intake, {
+  ignoreIntake, revertIntake, loadIntakeQueue,
+});
+})(window.MLD = window.MLD || {});
+/* 最近入库队列的纯数据 helper：条目查找、草稿脏判定、标题、专辑分组与侧边标签。
+ * 只读 S.intakeQueue 与右侧表单，不发请求；加载早于 09c，供加载/渲染各段共用。 */
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { tr } = MLD.i18n;
+
 function intakeItemById(id) {
   return (S.intakeQueue || []).find(x => x.id === id);
 }
@@ -6952,10 +6968,8 @@ function intakeSideTag(it) {
   return it.review === "ok" ? tr("已确认 · {tag}", { tag }) : tag;
 }
 
-/* 最近入库队列：加载、分页、条目查找与字段 helper。 */
 MLD.intake = MLD.intake || {};
 Object.assign(MLD.intake, {
-  ignoreIntake, revertIntake, loadIntakeQueue,
   intakeItemById, intakeDraftDirty, intakeTitleOf, intakeAlbumKey,
   intakeAlbumName, intakeAlbumItems, intakeSideTag,
 });

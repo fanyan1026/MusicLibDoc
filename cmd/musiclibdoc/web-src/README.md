@@ -90,7 +90,8 @@
 | `09b3-organize-tags.js` | 待整理源文件整组批量改标签：公共字段 + 封面，一次写进整组 |
 | `09b3a-org-tag-single.js` | 待整理源文件单行改标签：写源文件、保存后重新预览 |
 | `09b4-organize-labels.js` | 判定徽标、顶部统计文案、专辑分组 key/label 与可入库判定；挂到 `MLD.organize` |
-| `09c-intake.js` | 最近入库队列加载、分页、条目查找与字段 helper；暴露 `MLD.intake` 核心入口 |
+| `09c-intake.js` | 最近入库队列加载、分页、忽略与撤销；暴露 `MLD.intake` 核心入口 |
+| `09c0-intake-model.js` | 最近入库纯数据 helper：条目查找、草稿脏判定、标题、专辑分组与侧边标签 |
 | `09c1-intake-render.js` | 最近入库范围页签、左侧列表与右侧详情渲染；通过 `MLD.intake` 取队列 helper |
 | `09c2-intake-actions.js` | 最近入库动作：初始化、范围切换、保存新路径与移动后重扫 |
 | `09c3-intake-tags.js` | 最近入库改标签：弹窗表单、只写有变化的非空字段、保存后重扫 |
@@ -120,7 +121,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 102 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 103 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
