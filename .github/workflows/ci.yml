@@ -86,3 +86,64 @@ jobs:
 
       - name: Build
         run: go build -trimpath ./...
+
+  frontend:
+    name: Frontend lint / E2E
+    runs-on: ubuntu-latest
+
+    env:
+      GOPROXY: https://goproxy.cn,direct
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        # E2E 的 globalSetup 会 go build 出真实二进制再起服务，不 mock 后端。
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Python
+        # check:web 里的 build_web.py --check 需要 Python。
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Lint and bundle check
+        # 改 web-src 却没重建 web/app.js、web/i18n.js，或新代码不过 ESLint 时拦住。
+        run: npm run check:web
+
+      - name: E2E smoke
+        # 真实 Go 服务 + 临时数据/音乐目录 + 动态端口；失败保留 trace 与截图。
+        run: npm run test:e2e
+
+      - name: Upload E2E artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+            .playwright/server.log
+          retention-days: 7
