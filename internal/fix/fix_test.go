@@ -125,3 +125,19 @@ func TestDropLyricIssuesKeepsEmptySlice(t *testing.T) {
 		t.Fatalf("应保留空切片而不是 nil：%#v", issues)
 	}
 }
+
+// SetFlag 的成功消息码会直接当 message_code 透传给前端，空码会让英文界面
+// 退回中文文案，所以每种成功分支都必须给码。
+func TestSetFlagSuccessCodes(t *testing.T) {
+	dir := t.TempDir()
+	rec := Obj{"path": filepath.Join(dir, "a.flac")}
+	if ok, code, msg := SetFlag(rec, "instrumental", true, true); !ok || code != "flag_instrumental_dry_create" {
+		t.Fatalf("纯音乐预检码不对: ok=%v code=%q msg=%s", ok, code, msg)
+	}
+	if _, code, _ := SetFlag(rec, "instrumental", false, true); code != "flag_instrumental_cleared" {
+		t.Fatalf("取消纯音乐码不对: %q", code)
+	}
+	if _, code, _ := SetFlag(rec, "perfect", false, true); code != "flag_perfect_cleared" {
+		t.Fatalf("取消已处理码不对: %q", code)
+	}
+}

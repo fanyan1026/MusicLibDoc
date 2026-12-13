@@ -1748,7 +1748,7 @@ func Handler(assets fs.FS) http.Handler {
 				return
 			}
 		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": "歌词已保存", "lines": lines,
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": "歌词已保存", "message_code": "lyrics_saved", "lines": lines,
 			"bytes": len([]byte(text)), "path": target})
 	}))
 
@@ -2544,11 +2544,12 @@ func Handler(assets fs.FS) http.Handler {
 		src := core.Obj{}
 		for _, name := range []string{"lrclib", "netease", "qq"} {
 			state := "unknown"
-			msg := ""
+			msg, msgCode := "", ""
 			if provider.ProviderOn(cfg, name) {
 				if name == "lrclib" {
 					if lr, ok := cfg["lrclib"].(core.Obj); ok && core.Str(lr["contact"]) == "" {
 						state, msg = "warn", "LRCLIB 对匿名客户端限流较严，建议在「歌词选项」填联系邮箱；遇到 429 或提示受限时尤其需要"
+						msgCode = "source_lrclib_contact_missing"
 					} else {
 						state = "ok"
 					}
@@ -2556,10 +2557,11 @@ func Handler(assets fs.FS) http.Handler {
 					state = "ok"
 				}
 			} else {
-				state, msg = "warn", "已在设置里关闭"
+				state, msg, msgCode = "warn", "已在设置里关闭", "source_disabled"
 			}
 			label := map[string]string{"lrclib": "LRCLIB", "netease": "网易云", "qq": "QQ音乐"}[name]
-			src[name] = core.Obj{"state": state, "message": msg, "ts": time.Now().Unix(), "label": label}
+			src[name] = core.Obj{"state": state, "message": msg, "message_code": msgCode,
+				"ts": time.Now().Unix(), "label": label}
 		}
 		out := core.Obj{"sources": src}
 		if r.URL.Query().Get("probe") == "1" {
@@ -2645,12 +2647,16 @@ func Handler(assets fs.FS) http.Handler {
 				"tls4": cell, "tcp6": nil, "http": cell})
 		}
 		verdict := "三个源都连不上，检查 NAS 的出网 / DNS / 代理设置"
+		verdictCode := "netprobe_all_down"
 		if okCount == len(hosts) {
 			verdict = "三个源都能直连，歌词检索应该没问题"
+			verdictCode = "netprobe_all_ok"
 		} else if okCount > 0 {
 			verdict = fmt.Sprintf("%d/%d 个源可连通，失败的源会在检索时被跳过", okCount, len(hosts))
+			verdictCode = "netprobe_partial"
 		}
-		WriteJSON(w, 200, core.Obj{"rows": rows, "verdict": verdict})
+		WriteJSON(w, 200, core.Obj{"rows": rows, "verdict": verdict, "verdict_code": verdictCode,
+			"verdict_params": core.Obj{"ok": okCount, "total": len(hosts)}})
 	}))
 
 	mux.HandleFunc("/api/track/flag", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -2688,7 +2694,7 @@ func Handler(assets fs.FS) http.Handler {
 				return
 			}
 		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "track": rec})
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "message_code": code, "track": rec})
 	}))
 
 	mux.HandleFunc("/api/track/flag-batch", RequireAuth(func(w http.ResponseWriter, r *http.Request) {

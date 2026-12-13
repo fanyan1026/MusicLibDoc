@@ -197,25 +197,25 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string) 
 			}
 			dropLyricIssues(rec, true)
 			if !ok || (!dryRun && core.Str(rec["lrc_path"]) == "") {
-				return true, "", "已标记纯音乐，但占位歌词写入失败（目录可能没有写权限）"
+				return true, "flag_instrumental_placeholder_failed", "已标记纯音乐，但占位歌词写入失败（目录可能没有写权限）"
 			}
 			if dryRun {
 				if replaced {
-					return true, "", "预检：将把现有歌词替换为纯音乐占位歌词"
+					return true, "flag_instrumental_dry_replace", "预检：将把现有歌词替换为纯音乐占位歌词"
 				}
-				return true, "", "预检：将为纯音乐生成占位歌词"
+				return true, "flag_instrumental_dry_create", "预检：将为纯音乐生成占位歌词"
 			}
 			if replaced {
-				return true, "", "已标记纯音乐，错配歌词已替换为占位歌词"
+				return true, "flag_instrumental_set_replaced", "已标记纯音乐，错配歌词已替换为占位歌词"
 			}
-			return true, "", "已标记纯音乐，并已确保有占位歌词"
+			return true, "flag_instrumental_set", "已标记纯音乐，并已确保有占位歌词"
 		}
 		delete(manual, "instrumental")
 		delete(manual, "instrumental_at")
 		rec["manual"] = manual
 		rec["instrumental"] = false
 		rec["instrumental_by"] = ""
-		return true, "", "已取消纯音乐标记"
+		return true, "flag_instrumental_cleared", "已取消纯音乐标记"
 	case "notbilingual":
 		if on {
 			p := core.Str(rec["lrc_path"])
@@ -229,7 +229,7 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string) 
 			rec["notbilingual"] = true
 			scan.DropIssue(rec, "bilingual_unmerged")
 			scan.RecomputeStatus(rec)
-			return true, "", "已标记「非双语」，这首歌不再报双语未整理"
+			return true, "flag_notbilingual_set", "已标记「非双语」，这首歌不再报双语未整理"
 		}
 		delete(manual, "notbilingual")
 		delete(manual, "notbilingual_sig")
@@ -237,7 +237,7 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string) 
 		rec["manual"] = manual
 		rec["notbilingual"] = false
 		delete(rec, "notbilingual_note")
-		return true, "", "已取消「非双语」标记，下次扫描会重新判定"
+		return true, "flag_notbilingual_cleared", "已取消「非双语」标记，下次扫描会重新判定"
 	case "perfect":
 		if on {
 			p := core.Str(rec["lrc_path"])
@@ -251,14 +251,14 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string) 
 			rec["perfect"] = true
 			scan.SetIssues(rec, []Obj{})
 			scan.RecomputeStatus(rec)
-			return true, "", "已标记为已处理，后续库没变化时跳过处理"
+			return true, "flag_perfect_set", "已标记为已处理，后续库没变化时跳过处理"
 		}
 		delete(manual, "perfect")
 		delete(manual, "perfect_sig")
 		delete(manual, "perfect_at")
 		rec["manual"] = manual
 		rec["perfect"] = false
-		return true, "", "已取消「已处理」标记"
+		return true, "flag_perfect_cleared", "已取消「已处理」标记"
 	}
 	return false, "flag_unknown", "未知标记：" + name
 }

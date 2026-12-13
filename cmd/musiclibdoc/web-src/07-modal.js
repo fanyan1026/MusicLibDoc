@@ -108,7 +108,9 @@ async function openCandidates(trackId, opts) {
         const r = await api("/api/track/flag", {
           method: "POST", body: JSON.stringify({ id: trackId, flag: "instrumental", value: true })
         });
-        toast(trServer(r.message) || tr("已标记纯音乐"), "ok");
+        toast(r.message_code
+          ? trApiItem({ code: r.message_code, params: r.message_params, message: r.message })
+          : (trServer(r.message) || tr("已标记纯音乐")), "ok");
         if (isCurrentModalRequest(request)) hideModal();
         await refreshData();
       } catch (e) {
@@ -450,14 +452,16 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
   const reqId = req == null ? modalRequestSeq : req;
   try {
     const r = await api("/api/lrc/save", { method: "POST", body: JSON.stringify({ id: trackId, text, dry_run: dryRun }) });
+    // 保存结果文案优先按后端 message_code 本地化；旧后端没有码时回退中文查表。
+    const savedMsg = trApiItem({ code: r.message_code, params: r.message_params, message: r.message });
     // 保存期间用户可能已经关掉这个编辑框、又打开了另一首歌：
     // 这时只如实提示这次保存的结果，绝不能替用户关掉新弹窗，也不按旧数据刷新界面。
     if (!isCurrentModalRequest(reqId)) {
-      toast(trServer(r.message) + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
+      toast(savedMsg + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
       if (!dryRun && r.job && r.job.id) watchJob(r.job);
       return;
     }
-    toast(trServer(r.message) + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
+    toast(savedMsg + (dryRun ? "" : tr("（{lines} 行 / {bytes} 字节，已转 UTF-8）", { lines: r.lines, bytes: r.bytes })), "ok");
     if (!dryRun) {
       hideModal();
       if (r.job && r.job.id) watchJob(r.job);

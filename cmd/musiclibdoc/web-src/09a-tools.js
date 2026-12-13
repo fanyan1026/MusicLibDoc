@@ -418,7 +418,7 @@ function renderSourceHealth(d) {
     return `<div class="src-row">
       <span class="src-name">${esc(n)}</span>
       <span class="src-tag ${st.cls}">${st.text}</span>
-      <span class="src-msg">${esc(trServer(s.message || ""))}</span>
+      <span class="src-msg">${esc(trApiItem({ code: s.message_code, params: s.message_params, message: s.message }))}</span>
       <span class="src-time">${esc(when)}</span>
     </div>`;
   }).join("");
@@ -579,7 +579,7 @@ function renderNet(d) {
     if (!o) return '<span class="muted">—</span>';
     return o.ok ? `<span class="ok">${okText} ${o.ms}ms</span>` : `<span class="bad">${esc((o.err || tr("失败")).slice(0, 46))}</span>`;
   };
-  box.innerHTML = `<div class="hint" style="margin-bottom:10px">${esc(d.verdict || "")}</div>
+  box.innerHTML = `<div class="hint" style="margin-bottom:10px">${esc(trApiItem({ code: d.verdict_code, params: d.verdict_params, message: d.verdict }))}</div>
     <table class="net-table"><thead><tr>
       <th>${tr("域名")}</th><th>IPv4</th><th>TCP4</th><th>TLS4</th><th>TCP6</th><th>HTTPS</th>
     </tr></thead><tbody>${rows.map(r => `<tr>

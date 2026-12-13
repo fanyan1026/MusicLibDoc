@@ -684,6 +684,33 @@ def go_job_code_missing():
     return missing
 
 
+def go_message_code_missing():
+    """接口成功/诊断消息的 message_code、fix 的成功码必须有 @api/<code> 模板。"""
+    keys = en_dict_keys()
+    missing = []
+    http_files = sorted((ROOT / "internal" / "httpapi").glob("*.go"))
+    for path in http_files:
+        text = path.read_text(encoding="utf-8")
+        for pat in (r'"message_code":\s*"([a-z][a-z0-9_]+)"',
+                    r'"verdict_code":\s*"([a-z][a-z0-9_]+)"'):
+            for m in re.finditer(pat, text):
+                code = m.group(1)
+                if "@api/" + code not in keys:
+                    line = text.count("\n", 0, m.start()) + 1
+                    missing.append(f"{path.name}:{line} @api/{code}")
+    # fix.SetFlag 的成功消息码直接透传给前端（message_code），同样要能翻译。
+    for path in sorted((ROOT / "internal" / "fix").glob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'return true, "([a-z][a-z0-9_]+)"', text):
+            code = m.group(1)
+            if "@api/" + code not in keys:
+                line = text.count("\n", 0, m.start()) + 1
+                missing.append(f"{path.name}:{line} @api/{code}")
+    return missing
+
+
 def go_scan_code_missing():
     """scan 进度事件里带 Code 的固定句式必须有 @job/<code> 英文模板。"""
     keys = en_dict_keys()
@@ -1162,6 +1189,15 @@ def main():
     missing = go_scan_code_missing()
     if missing:
         print("以下扫描进度 code 缺少 @job/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_message_code_missing()
+    if missing:
+        print("以下接口消息 code 缺少 @api/<code> 英文模板：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:
