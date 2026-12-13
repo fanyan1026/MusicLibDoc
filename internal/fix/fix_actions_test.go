@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -19,6 +20,15 @@ func allowMusicDirForTest(t *testing.T, dir string) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
+	// SaveConfig 会把「新增目录写权限探测」交给后台 worker：它会在音乐目录里
+	// 建一个 .mld-write-test-* 探针文件再删掉，测试体返回时这一步未必做完。
+	// 不等它收敛就结束测试，探针可能刚好落在 t.TempDir 的 RemoveAll 窗口里，
+	// 清理报 "directory not empty"（CI ubuntu job 上偶发过一次）。
+	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛")
+		}
+	})
 }
 
 func TestActAdoptLrcMovesOrphan(t *testing.T) {
@@ -84,8 +94,7 @@ func TestActRenameLrcFollowsAudio(t *testing.T) {
 
 func TestActRenameAudioUsesTagTrack(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("TRIM_PKGVAR", dir)
-	store.InitPathsForTest()
+	allowMusicDirForTest(t, dir)
 	cfg := store.LoadConfig()
 	cfg["rename_audio_with_lrc"] = true
 	cfg["music_dirs"] = []string{dir}

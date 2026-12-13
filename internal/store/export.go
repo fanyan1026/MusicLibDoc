@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 // 手工维护：本文件只保留必须导出的别名与真实现，勿由迁移脚本覆盖。
@@ -26,6 +27,27 @@ func DataDir() string    { return dataDir }
 func LogFile() string    { return logFile }
 func ConfigFile() string { return configFile }
 func InitPathsForTest()  { InitPaths() }
+
+// WaitDirCheckIdle 等待后台的「新增目录写权限探测」批次全部执行完，最多等 timeout。
+// 探测会在被检查的目录里建一个 .mld-write-test-* 探针文件再删掉。测试把同一个
+// 临时目录既当数据目录又当音乐目录时，如果不等后台收敛就结束测试，探针可能刚好
+// 落在 t.TempDir 的 RemoveAll 窗口里，清理会报 "directory not empty"（CI 上偶发）。
+// 返回 false 表示超时：worker 被坏存储卡住，调用方自行决定是否视为失败。
+func WaitDirCheckIdle(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		dirCheckMu.Lock()
+		idle := !dirCheckRunning && len(dirCheckQueue) == 0
+		dirCheckMu.Unlock()
+		if idle {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
 
 // pathLocks 用带引用计数的普通 map 管理写路径锁：最后一个使用者释放后立刻删除条目，
 // 避免长跑服务每写一个新文件就永久留一把锁。
