@@ -34,6 +34,8 @@ CUTS = [
     ("03-dir-tree.js", "albumOfTrack"),
     ("03a-dir-tags.js", "@line:const DIR_TAGS_COVER_MAX"),
     ("03b-dir-tree-build.js", "buildDirTree"),
+    ("03b-dir-tree-norm.js", "coreNormPath"),
+    ("03b-dir-tree-render.js", "renderDirTree"),
     ("03c-dir-tree-bind.js", "bindDirTree"),
     ("04a-selection.js", "updateSelInfo"),
     ("04b-main-render.js", "renderMain"),

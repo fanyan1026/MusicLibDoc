@@ -16,7 +16,9 @@
 | `02b2-library-dir-tracks.js` | 目录页曲目列表：按真实路径取歌、目录内搜索与返回目录树 |
 | `03-dir-tree.js` | 目录树基础：专辑归属、目录勾选、两套树入口；暴露 `MLD.tree` |
 | `03a-dir-tags.js` | 目录快速改标签（批量写专辑名/艺人/封面） |
-| `03b-dir-tree-build.js` | 目录树构建、路径归一、渲染与缓存 |
+| `03b-dir-tree-build.js` | 目录树纯构建：从 `album_dir` 挂到音乐根、父子关系与子树计数；路径口径走 `MLD.tree` |
+| `03b-dir-tree-norm.js` | 路径归一 `coreNormPath` 与大小写口径 `dirKey`；挂到 `MLD.tree` |
+| `03b-dir-tree-render.js` | 目录树渲染：搜索命中标记、展开/折叠、选中态与空库提示 |
 | `03c-dir-tree-bind.js` | 目录树事件绑定、目录内曲目取数 |
 | `04a-selection.js` | 选中状态、局部回写、批量标记、专辑标记 |
 | `04b-main-render.js` | `renderMain` 与菜单按钮 `menuBtn`；类目菜单通过 `MLD.main.renderMenu` 运行时取 |
@@ -106,7 +108,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 88 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 90 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

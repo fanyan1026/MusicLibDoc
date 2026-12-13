@@ -1183,25 +1183,25 @@ Object.assign(MLD.tree, { openDirTagsEditor });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 
 let _dirTreeCache = null;
 
+/* 目录树的纯构建：从曲目 album_dir 拼出节点树，不做渲染。
+   路径归一与大小写口径在 03b-dir-tree-norm 里，加载晚于本段，统一走 MLD.tree 运行时取。 */
 function buildDirTree() {
   // 配置里 music_dirs 可能是数组、单个字符串或缺失，统一成数组，避免 .filter 报错导致整棵树不渲染。
   const rawRoots = (S.config && S.config.music_dirs) || [];
   const rootList = Array.isArray(rawRoots) ? rawRoots : [rawRoots];
   const roots = rootList.filter(Boolean).map(d => String(d).replace(/[\\/]+$/, ""));
-  const cacheKey = (S.tracksVersion || 0) + "|" + roots.map(r => coreNormPath(r)).join(" ; ");
+  const cacheKey = (S.tracksVersion || 0) + "|" + roots.map(r => MLD.tree.coreNormPath(r)).join(" ; ");
   if (_dirTreeCache && _dirTreeCache.key === cacheKey) return _dirTreeCache.root;
   const root = { name: tr("音乐库"), path: "", children: {}, direct: [], count: 0, isRoot: true };
-  const norm = p => coreNormPath(p);
+  const norm = p => MLD.tree.coreNormPath(p);
   // 节点按 dirKey 归并；path 保留原样（显示文件夹名要用真实大小写）。
   const nodes = new Map();
   const ensure = (path) => {
-    const k = dirKey(path);
+    const k = MLD.tree.dirKey(path);
     if (nodes.has(k)) return nodes.get(k);
     const node = { name: path.split(/[\\/]/).filter(Boolean).pop() || path, path, children: {}, direct: [], count: 0, isRoot: false };
     nodes.set(k, node);
@@ -1216,17 +1216,17 @@ function buildDirTree() {
     // 把 album_dir 挂到对应的音乐根下：优先匹配最长的根，避免 /music 抢掉 /music2
     let base = "";
     let best = "";
-    const adKey = dirKey(ad);
+    const adKey = MLD.tree.dirKey(ad);
     roots.forEach(r => {
       const nr = norm(r);
-      const nrKey = dirKey(r);
+      const nrKey = MLD.tree.dirKey(r);
       if ((adKey === nrKey || adKey.startsWith(nrKey + "/")) && nr.length > best.length) best = nr;
     });
     let parts, makePath;
     if (best) {
       base = best;
       // 用 key 的长度切原始字符串（两者长度一致），保留真实的目录大小写用于显示。
-      const rel = ad.slice(dirKey(best).length).replace(/^[/\\]+/, "");
+      const rel = ad.slice(MLD.tree.dirKey(best).length).replace(/^[/\\]+/, "");
       parts = rel.split("/").filter(Boolean);
       makePath = (i) => base + "/" + parts.slice(0, i + 1).join("/");
     } else {
@@ -1249,7 +1249,7 @@ function buildDirTree() {
   all.forEach(n => {
     if (n === root) return;
     const parentPath = n.path.includes("/") ? n.path.slice(0, n.path.lastIndexOf("/")) : "";
-    const parent = parentPath && nodes.has(dirKey(parentPath)) ? nodes.get(dirKey(parentPath)) : root;
+    const parent = parentPath && nodes.has(MLD.tree.dirKey(parentPath)) ? nodes.get(MLD.tree.dirKey(parentPath)) : root;
     parent.children[n.path] = n;
   });
   // 自底向上统计子树曲目数
@@ -1263,6 +1263,11 @@ function buildDirTree() {
   return root;
 }
 
+MLD.tree = MLD.tree || {};
+MLD.tree.buildDirTree = buildDirTree;
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+/* 路径归一与比较口径：目录树构建/渲染、目录内取曲目、改标签弹窗共用。 */
 function coreNormPath(p) {
   return String(p || "").replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/+$/, "");
 }
@@ -1283,6 +1288,17 @@ function dirKey(p) {
   return DIR_CASE_INSENSITIVE ? s.toLowerCase() : s;
 }
 
+MLD.tree = MLD.tree || {};
+Object.assign(MLD.tree, { coreNormPath, dirKey, DIR_CASE_INSENSITIVE });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc } = MLD.core;
+const { tr } = MLD.i18n;
+
+/* 目录树渲染：搜索命中标记、展开/折叠、选中态与空库提示。
+   节点树由 03b-dir-tree-build 构建，本段加载在其后。 */
 function renderDirTree() {
   const tree = $("#tree");
   // 整棵目录树都由曲目的真实路径拼出来，曲目全量还没按需加载时先拉一次，
@@ -1292,7 +1308,7 @@ function renderDirTree() {
     return;
   }
   const kw = S.treeSearch.trim().toLowerCase();
-  const root = buildDirTree();
+  const root = MLD.tree.buildDirTree();
   const allNodes = [root];
   const walk = (n) => { Object.values(n.children).forEach(c => { allNodes.push(c); walk(c); }); };
   walk(root);
@@ -1356,8 +1372,7 @@ function renderDirTree() {
   MLD.main.updateSelInfo();
 }
 
-/* 目录树构建与渲染。 */
-Object.assign(MLD.tree, { renderDirTree, coreNormPath, dirKey });
+MLD.tree.renderDirTree = renderDirTree;
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;

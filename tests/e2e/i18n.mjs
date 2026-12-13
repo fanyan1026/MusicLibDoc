@@ -208,7 +208,11 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     detailPager: typeof window.MLD?.detail?.setPager === "function"
       && typeof window.MLD?.detail?.pagerHtml === "function"
       && typeof window.MLD?.detail?.renderGrid === "function",
-    tree: typeof window.MLD?.tree?.renderTree === "function",
+    tree: typeof window.MLD?.tree?.renderTree === "function"
+      && typeof window.MLD?.tree?.renderDirTree === "function"
+      && typeof window.MLD?.tree?.buildDirTree === "function"
+      && typeof window.MLD?.tree?.dirKey === "function"
+      && typeof window.MLD?.tree?.coreNormPath === "function",
     jobs: typeof window.MLD?.jobs?.openJobDetail === "function",
     jobsWatch: typeof window.MLD?.jobs?.watchJob === "function"
       && typeof window.MLD?.jobs?.cancelJob === "function"
