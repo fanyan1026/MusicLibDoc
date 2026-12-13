@@ -3925,8 +3925,12 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { pickAlbumVersion });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function showModal(title, sub, html, footer) {
   const request = ++MLD.shared.modalRequestSeq;
@@ -3956,11 +3960,9 @@ function hideModal() {
 }
 
 /* 弹窗基础入口：所有弹窗共用，业务模块按需取本地别名。 */
-window.MLD = window.MLD || {};
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.ui = MLD.ui || {};
-MLD.ui.showModal = showModal;
-MLD.ui.hideModal = hideModal;
-MLD.ui.isCurrentModalRequest = isCurrentModalRequest;
+Object.assign(MLD.ui, { hideModal, isCurrentModalRequest, showModal });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const S = MLD.state;

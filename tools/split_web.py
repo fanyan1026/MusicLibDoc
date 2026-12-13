@@ -70,7 +70,7 @@ CUTS = [
     ("06e3-version-list.esm.js", ""),
     ("06e3-version-picker.js", ""),
     ("06e4-version-pick.js", "pickAlbumVersion"),
-    ("07-modal.js", "showModal"),
+    ("07-modal.esm.js", "showModal"),
     ("07a-candidates.js", "openCandidates"),
     ("07a1-candidate-cards.esm.js", ""),
     ("07b-meta-editor.js", "previewTrack"),
