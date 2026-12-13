@@ -48,7 +48,8 @@
 | `06d-actions-auto.js` | 确认建议版本、自动处理、标签预览与批量刮削 |
 | `06e1-version-search.js` | 版本手动查询条：表单渲染与按钮/回车绑定 |
 | `06e2-unmatch.js` | 取消专辑平台匹配：确认、提交与局部刷新 |
-| `06e3-version-picker.js` | 版本候选查询、列表渲染与按钮绑定 |
+| `06e3-version-list.js` | 平台专辑候选列表模板：版本卡、差异提示、歌手其它专辑（纯计算） |
+| `06e3-version-picker.js` | 版本候选查询任务、弹出模态与选版按钮绑定 |
 | `06e4-version-pick.js` | 选版提交：禁用按钮、记录映射、刷新与下载预览衔接 |
 | `07-modal.js` | 弹窗基础：显示/关闭、请求序号与当前弹窗判定；暴露 `MLD.ui.showModal` / `hideModal` / `isCurrentModalRequest` |
 | `07a-candidates.js` | 歌词候选弹窗流程：检索任务、失败保留查询条、展开/纯音乐/写入的分派与绑定；暴露 `MLD.ui.openCandidates` |
@@ -129,7 +130,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 111 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 112 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （模式快照/还原/自检由 `00-state2-schema` 注册）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`

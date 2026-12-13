@@ -351,6 +351,7 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
     actions: typeof window.MLD?.actions?.trackById === "function"
       && typeof window.MLD?.actions?.resolveAlbums === "function"
       && typeof window.MLD?.actions?.openVersions === "function"
+      && typeof window.MLD?.actions?.versionListHtml === "function"
       && typeof window.MLD?.actions?.versionSearchHtml === "function"
       && typeof window.MLD?.actions?.unmatchAlbum === "function"
       && typeof window.MLD?.actions?.albumById === "function"
