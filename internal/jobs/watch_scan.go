@@ -474,16 +474,19 @@ func triggerWatchAutoScrape(tmap map[string]core.Obj) {
 			return
 		}
 		if !waitJob(autoJob, autoScrapeCycleWait) {
-			SetAutoScrapeState("error", fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour)))
+			msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
+			setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, core.Obj{"hours": int(autoScrapeCycleWait / time.Hour)}))
 			return
 		}
 		st := autoJob.GetStatus()
 		if st == "done" {
 			if err := MarkAutoResult(CompletedAutoIDs(autoJob, ids)); err != nil {
-				SetAutoScrapeState("error", "实时监控刮削结果保存失败："+err.Error())
+				msg := "实时监控刮削结果保存失败：" + err.Error()
+				setAutoScrapeState("error", msg, autoStatePart("auto_watch_result_save_failed", msg, nil))
 				return
 			}
-			SetAutoScrapeState("done", "实时监控触发："+title)
+			msg := "实时监控触发：" + title
+			setAutoScrapeState("done", msg, autoStatePart("auto_watch_trigger", msg, core.Obj{"n": len(ids)}))
 		}
 	}()
 }

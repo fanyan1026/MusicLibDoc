@@ -504,16 +504,20 @@ def go_err_missing():
 
 
 def go_code_missing():
-    """WriteErrC 的错误码必须有 @api/<code> 英文模板。"""
+    """WriteErrC / WriteErrE 的错误码必须有 @api/<code> 英文模板。"""
     keys = en_dict_keys()
     missing = []
     for path in sorted((ROOT / "internal" / "httpapi").glob("*.go")):
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r'WriteErrC\(\s*[^,]+,\s*[^,]+,\s*"([a-z_]+)"', text):
-            code = m.group(1)
-            if "@api/" + code not in keys:
-                line = text.count("\n", 0, m.start()) + 1
-                missing.append(f"{path.name}:{line} @api/{code}")
+        # WriteErrE 的 fallback code 也决定英文界面看到哪条模板：漏了就会
+        # 把中文 error 原文直接顶上去，和 WriteErrC 一样必须纳入门禁。
+        for pat in (r'WriteErrC\(\s*[^,]+,\s*[^,]+,\s*"([a-z_]+)"',
+                    r'WriteErrE\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*"([a-z_]+)"'):
+            for m in re.finditer(pat, text):
+                code = m.group(1)
+                if "@api/" + code not in keys:
+                    line = text.count("\n", 0, m.start()) + 1
+                    missing.append(f"{path.name}:{line} @api/{code}")
     return missing
 
 
@@ -620,18 +624,36 @@ def go_job_missing():
 
 
 def go_job_code_missing():
-    """SetStageC 的任务消息 code 必须有 @job/<code> 英文模板。"""
+    """SetStageC / TickC 的任务消息 code 必须有 @job/<code> 英文模板。"""
     keys = en_dict_keys()
     missing = []
     for path in sorted((ROOT / "internal" / "jobs").glob("*.go")):
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r'SetStageC\([\s\S]{0,800}?"([a-z][a-z0-9_]+)"\s*,\s*(?:core\.Obj|nil|params)\b', text):
+        for pat in (r'SetStageC\([\s\S]{0,800}?"([a-z][a-z0-9_]+)"\s*,\s*(?:core\.Obj|nil|params)\b',
+                    r'TickC\([\s\S]{0,300}?"([a-z][a-z0-9_]+)"\s*,\s*(?:core\.Obj|nil|params)\b'):
+            for m in re.finditer(pat, text):
+                code = m.group(1)
+                if "@job/" + code not in keys:
+                    line = text.count("\n", 0, m.start()) + 1
+                    missing.append(f"{path.name}:{line} @job/{code}")
+    return missing
+
+
+def go_autoscrape_code_missing():
+    """自动刮削状态摘要的段 code 必须有 @autoscrape/<code> 英文模板。"""
+    keys = en_dict_keys()
+    missing = []
+    for path in sorted((ROOT / "internal" / "jobs").glob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r'autoStatePart\(\s*"([a-z][a-z0-9_]+)"', text):
             code = m.group(1)
-            if "@job/" + code not in keys:
+            if "@autoscrape/" + code not in keys:
                 line = text.count("\n", 0, m.start()) + 1
-                missing.append(f"{path.name}:{line} @job/{code}")
+                missing.append(f"{path.name}:{line} @autoscrape/{code}")
     return missing
 
 
@@ -1063,6 +1085,15 @@ def main():
     missing = go_job_log_missing()
     if missing:
         print("以下任务日志 code 缺少 @joblog/<code> 英文模板：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = go_autoscrape_code_missing()
+    if missing:
+        print("以下自动刮削状态摘要 code 缺少 @autoscrape/<code> 英文模板：", file=sys.stderr)
         for item in missing[:20]:
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:

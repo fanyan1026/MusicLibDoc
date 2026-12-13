@@ -409,6 +409,22 @@ const I18N_TEXT = {
     "@job/fix_precheck_done": "Precheck: {applied} tracks can be repaired; skipped {skipped}; failed {failed} (nothing written).",
     "@job/auto_all_done": "Scope: {scope}. {tracks} tracks; lyrics added {lyrics} ({axis} with timeline), locally repaired {fixed}, format-normalized {formatted}, tagged {tags} / covers {covers}; lyrics write failures {lyrics_failed}, library save failures {save_failed}.",
     "@job/auto_all_done_precheck": "Scope: {scope}. {tracks} tracks; precheck can add lyrics for {precheck_lyrics}, repair {fixed}, normalize format for {formatted} (nothing written).",
+    "@job/lyrics_album_match_start": "Preparing to match platform albums…",
+    "@job/lyrics_album_match_progress": "Matching platform albums… ({done}/{total})",
+    "@autoscrape/auto_scan_busy": "A scan is already running; this round was skipped.",
+    "@autoscrape/auto_scan_timeout": "The scan did not finish within {minutes} minutes and was stopped.",
+    "@autoscrape/auto_baseline_save_failed": "Could not save the auto-scrape baseline; this round was skipped.",
+    "@autoscrape/auto_none": "No new, changed, or pending tracks.",
+    "@autoscrape/auto_job_busy": "An auto organize or scan job is already running; this round was skipped.",
+    "@autoscrape/auto_cycle_timeout": "Auto organize did not finish within {hours} hours and was stopped.",
+    "@autoscrape/auto_save_failed": "Failed to save {n} tracks to the library; this round was not recorded and will be retried.",
+    "@autoscrape/auto_result_save_failed": "Could not save the auto-scrape result; this round will be retried.",
+    "@autoscrape/auto_done_partial": "Finished {n} tracks; the rest are still pending.",
+    "@autoscrape/auto_cancelled": "Cancelled; this round was not recorded and these tracks will be retried.",
+    "@autoscrape/auto_cycle_failed": "The auto organize job failed; see the task detail for the reason.",
+    "@autoscrape/auto_watch_timeout": "The auto-scrape triggered by real-time monitoring did not finish within {hours} hours and was stopped.",
+    "@autoscrape/auto_watch_result_save_failed": "Could not save the real-time monitoring auto-scrape result; it will be retried.",
+    "@autoscrape/auto_watch_trigger": "Real-time monitoring triggered an auto-scrape of {n} tracks.",
     "@scope/library": "Library-wide",
     "@scope/tracks": "Selected tracks ({scope_n})",
     "@scope/albums": "Selected albums ({scope_n})",
@@ -502,6 +518,7 @@ const I18N_TEXT = {
     "@api/config_restore_empty": "The restore source is an empty config; refusing to overwrite.",
     "@api/config_restore_write_failed": "Failed to write the config back: {detail}",
     "@api/config_restore_failed": "Failed to restore the config.",
+    "@api/bad_request": "The request body could not be read. Check that it is valid JSON and within the size limit.",
     "@api/body_read_failed": "Failed to read the request body: {detail}",
     "@api/body_too_large": "Request body must not exceed {limit_mb} MiB.",
     "@api/body_invalid_json": "Request body must be a valid JSON object without trailing data.",
@@ -2545,6 +2562,31 @@ function trScope(params) {
   if (!code) return "";
   const dict = I18N_TEXT[currentLang()] || {};
   return formatText(dict["@scope/" + code] || code, params || {});
+}
+
+/* 自动刮削状态摘要：后端逐段给 code/params，旧配置只有中文 last_summary。
+   完成摘要直接复用任务消息码（@job/<code>），避免同一句话写两套模板。 */
+function trAutoScrapeSummary(parts, fallback) {
+  const dict = I18N_TEXT[currentLang()] || {};
+  const list = Array.isArray(parts) ? parts : [];
+  const out = [];
+  for (const p of list) {
+    const code = String((p && p.code) || "");
+    const msg = (p && p.message) || "";
+    if (!code) {
+      const t = trServer(msg);
+      if (t) out.push(t);
+      continue;
+    }
+    const tpl = dict["@autoscrape/" + code] || dict["@job/" + code];
+    let params = trApiParams((p && p.params) || {});
+    // 完成摘要复用 @job 模板，同样要先把 scope_code 翻成范围文字。
+    if (params.scope_code) params.scope = trScope(params);
+    const text = tpl ? formatText(tpl, params) : trServer(msg);
+    if (text) out.push(text);
+  }
+  if (out.length) return out.join(currentLang() === "en" ? "; " : "；");
+  return trServer(fallback || "");
 }
 
 /* 任务消息优先用 message_code + message_params 本地化；没有 code 时回退中文原文。 */

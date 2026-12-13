@@ -227,7 +227,8 @@ async function loadAutoScrapeState() {
     const s = await api("/api/auto-scrape");
     const when = s.last_run ? new Date(s.last_run * 1000).toLocaleString() : tr("尚未运行");
     const st = { done: tr("完成"), none: tr("没有要处理的曲目"), error: tr("失败"), scan_error: tr("扫描失败"), scan_busy: tr("扫描占用中"), auto_busy: tr("已有任务占用") }[s.last_status] || s.last_status || tr("等待首次运行");
-    box.innerHTML = `<b>${esc(st)}</b>${s.busy ? tr(" · 正在检查") : ""}<br><span class="muted">${tr("上次：{when}", { when: esc(when) })}${s.last_summary ? " · " + esc(s.last_summary) : ""}</span>`;
+    const summary = trAutoScrapeSummary(s.last_summary_parts, s.last_summary);
+    box.innerHTML = `<b>${esc(st)}</b>${s.busy ? tr(" · 正在检查") : ""}<br><span class="muted">${tr("上次：{when}", { when: esc(when) })}${summary ? " · " + esc(summary) : ""}</span>`;
     return s;
   } catch (e) {
     box.innerHTML = `<span class="muted">${tr("状态读取失败")}</span>`;

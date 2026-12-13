@@ -106,3 +106,31 @@ func TestSetAutoScrapeStateThrottled(t *testing.T) {
 		t.Fatalf("状态变化应刷新 last_run：%d", got)
 	}
 }
+
+// 状态摘要的逐段 code/params 要落盘；下一轮没有结构化段时必须清掉旧段，
+// 否则设置页会把上一轮的失败摘要一直显示到本轮完成之后。
+func TestSetAutoScrapeStateParts(t *testing.T) {
+	setupAutoScrapeEnv(t)
+	msg := "完成 3 首，其余仍待处理"
+	setAutoScrapeState("done", msg, autoStatePart("auto_done_partial", msg, core.Obj{"n": 3}))
+
+	a, _ := store.LoadConfig()["auto_scrape"].(core.Obj)
+	list := core.AsList(a["last_summary_parts"])
+	if len(list) != 1 {
+		t.Fatalf("应落盘一段摘要：%v", a["last_summary_parts"])
+	}
+	part, _ := list[0].(core.Obj)
+	if core.Str(part["code"]) != "auto_done_partial" || core.Str(part["message"]) != msg {
+		t.Fatalf("段内容不对：%v", part)
+	}
+	params, _ := part["params"].(core.Obj)
+	if int(core.NumOr(params["n"], 0)) != 3 {
+		t.Fatalf("段参数不对：%v", part["params"])
+	}
+
+	SetAutoScrapeState("none", "没有新增、变更或待处理曲目")
+	a, _ = store.LoadConfig()["auto_scrape"].(core.Obj)
+	if v, ok := a["last_summary_parts"]; ok {
+		t.Fatalf("无段时不应保留上一轮的 last_summary_parts：%v", v)
+	}
+}

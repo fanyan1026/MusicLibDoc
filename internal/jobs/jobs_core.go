@@ -149,6 +149,21 @@ func (j *Job) Tick(progress int, msg string) {
 	j.mu.Unlock()
 }
 
+// TickC 在保留中文进度文案的同时记录稳定的 message code 和参数。进度文案
+// 是「固定句式 + 计数」时用这里，别让英文界面只能靠中文原文兜底。
+func (j *Job) TickC(progress int, msg, code string, params core.Obj) {
+	params = core.EnsureDetailCode(params)
+	j.mu.Lock()
+	j.lastBeat = time.Now()
+	j.Progress = progress
+	if msg != "" {
+		j.Message = msg
+		j.MessageCode = code
+		j.MessageParams = core.CloneObj(params)
+	}
+	j.mu.Unlock()
+}
+
 func (j *Job) IdleFor() time.Duration {
 	j.mu.Lock()
 	defer j.mu.Unlock()

@@ -1297,10 +1297,11 @@ func StartResolve(req core.Obj, title string) *Job {
 		// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
 		// jobPct(j) = progress/0 永远是 0%，进度条不显示百分比。
 		j.SetTotal(len(ids))
-		j.Tick(0, "准备匹配平台专辑…")
+		j.TickC(0, "准备匹配平台专辑…", "lyrics_album_match_start", nil)
 		matched, failed, failedItems := albummeta.ResolveAlbumsEx(cfg, ids, force,
 			func(done, total int) {
-				j.Tick(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total))
+				j.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
+					"lyrics_album_match_progress", core.Obj{"done": done, "total": total})
 			},
 			func() bool { return j.Cancelled() },
 			func(albumID string, meta core.Obj) {

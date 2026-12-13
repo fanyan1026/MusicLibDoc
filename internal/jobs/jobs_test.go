@@ -41,6 +41,27 @@ func TestJobProgressSnapshot(t *testing.T) {
 	}
 }
 
+// TickC 要同时写中文进度和稳定 message code；Tick / SetStage 必须把上一轮
+// 的 code 清掉，否则前端会拿旧模板翻译新的纯数据进度。
+func TestJobTickCarriesMessageCode(t *testing.T) {
+	j := newTestJob()
+	j.TickC(3, "正在匹配平台专辑（3/10）", "lyrics_album_match_progress",
+		core.Obj{"done": 3, "total": 10})
+	snap := j.Snapshot()
+	if snap["message_code"] != "lyrics_album_match_progress" {
+		t.Fatalf("TickC 未带 message_code：%#v", snap)
+	}
+	params, _ := snap["message_params"].(core.Obj)
+	if int(core.NumOr(params["done"], 0)) != 3 {
+		t.Fatalf("TickC 未带参数：%#v", snap)
+	}
+	j.Tick(4, "下一首.flac")
+	snap = j.Snapshot()
+	if _, ok := snap["message_code"]; ok {
+		t.Fatalf("Tick 应清掉上一轮的 message_code：%#v", snap)
+	}
+}
+
 func TestJobCancelAndAbort(t *testing.T) {
 	j := newTestJob()
 	if !j.RequestCancel() {

@@ -33,11 +33,13 @@ func RunAutoScrapeCycle() {
 	prev := dbSnapshot()
 	scanJob := StartScan(prev, false, "自动刮削 · 扫描", "std")
 	if scanJob == nil {
-		SetAutoScrapeState("scan_busy", "已有扫描任务在进行，本轮跳过")
+		msg := "已有扫描任务在进行，本轮跳过"
+		setAutoScrapeState("scan_busy", msg, autoStatePart("auto_scan_busy", msg, nil))
 		return
 	}
 	if !waitJob(scanJob, autoScrapeScanWait) {
-		SetAutoScrapeState("scan_error", fmt.Sprintf("扫描超过 %d 分钟没有完成，已终止", int(autoScrapeScanWait/time.Minute)))
+		msg := fmt.Sprintf("扫描超过 %d 分钟没有完成，已终止", int(autoScrapeScanWait/time.Minute))
+		setAutoScrapeState("scan_error", msg, autoStatePart("auto_scan_timeout", msg, core.Obj{"minutes": int(autoScrapeScanWait / time.Minute)}))
 		return
 	}
 	// 同一轮只取一份配置快照：以前 batch 用扫描前的配置、tag_fix 用扫描后的最新
@@ -59,12 +61,14 @@ func RunAutoScrapeCycle() {
 	// 重复判定。
 	if len(markSeen) > 0 {
 		if err := MarkAutoSeen(markSeen); err != nil {
-			SetAutoScrapeState("error", "自动刮削基线保存失败："+err.Error())
+			msg := "自动刮削基线保存失败：" + err.Error()
+			setAutoScrapeState("error", msg, autoStatePart("auto_baseline_save_failed", msg, nil))
 			return
 		}
 	}
 	if len(candidates) == 0 {
-		SetAutoScrapeState("none", "没有新增、变更或待处理曲目")
+		msg := "没有新增、变更或待处理曲目"
+		setAutoScrapeState("none", msg, autoStatePart("auto_none", msg, nil))
 		return
 	}
 
@@ -77,11 +81,13 @@ func RunAutoScrapeCycle() {
 		"fill_meta": true, "title": title,
 	}, title)
 	if autoJob == nil {
-		SetAutoScrapeState("auto_busy", "已有全自动或扫描任务在进行，本轮跳过")
+		msg := "已有全自动或扫描任务在进行，本轮跳过"
+		setAutoScrapeState("auto_busy", msg, autoStatePart("auto_job_busy", msg, nil))
 		return
 	}
 	if !waitJob(autoJob, autoScrapeCycleWait) {
-		SetAutoScrapeState("auto_error", fmt.Sprintf("全自动整理超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour)))
+		msg := fmt.Sprintf("全自动整理超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
+		setAutoScrapeState("auto_error", msg, autoStatePart("auto_cycle_timeout", msg, core.Obj{"hours": int(autoScrapeCycleWait / time.Hour)}))
 		return
 	}
 	st := autoJob.GetStatus()
@@ -94,6 +100,8 @@ func RunAutoScrapeCycle() {
 	}
 	// 只有正常完成才记账：失败、取消或超时的半途结果绝不能写成 auto_sig，
 	// 否则下一轮会以为这些曲目已处理完而永远不再重试。
+	jobPart := jobMessagePart(view)
+	var parts []core.Obj
 	if st == "done" {
 		// 曲库写盘失败时本轮不能记账：文件一个字节没改，写 auto_sig/try 等于
 		// 把「没写入」永久标成已处理，3 轮后还会放弃重试（磁盘满/只读挂载
@@ -104,22 +112,51 @@ func RunAutoScrapeCycle() {
 		}
 		if saveFailed > 0 {
 			st = "error"
-			s = fmt.Sprintf("曲库保存失败 %d 首，本轮不记账，下一轮重试", saveFailed) + "；" + s
+			msg := fmt.Sprintf("曲库保存失败 %d 首，本轮不记账，下一轮重试", saveFailed)
+			s = msg + "；" + s
+			parts = append(parts, autoStatePart("auto_save_failed", msg, core.Obj{"n": saveFailed}))
+			if jobPart != nil {
+				parts = append(parts, jobPart)
+			}
 		} else if err := MarkAutoResult(CompletedAutoIDs(autoJob, candidates)); err != nil {
 			st = "error"
 			s = "自动刮削结果保存失败：" + err.Error()
+			parts = append(parts, autoStatePart("auto_result_save_failed", "自动刮削结果保存失败", nil))
 		} else if done := AutoDoneIDs(autoJob); len(done) > 0 && len(done) < len(CompletedAutoIDs(autoJob, candidates)) {
 			// done_ids 只含任务结束时真的不再需要处理的曲目；其余本轮试过但没修好的
 			// 仍会按 try 计数重试，这里给用户一个「完成几首」的口径。
-			s = fmt.Sprintf("完成 %d 首，其余仍待处理", len(done)) + "；" + s
+			msg := fmt.Sprintf("完成 %d 首，其余仍待处理", len(done))
+			s = msg + "；" + s
+			parts = append(parts, autoStatePart("auto_done_partial", msg, core.Obj{"n": len(done)}))
+			if jobPart != nil {
+				parts = append(parts, jobPart)
+			}
+		} else if jobPart != nil {
+			// 正常完成：摘要里的范围/阶段/计数都在任务消息码里，直接复用，
+			// 不再为自动刮削单写一套模板。
+			parts = append(parts, jobPart)
 		}
 	} else if st == "cancelled" {
 		// 取消不记账；也不要沿用半途的 stage 文案（会拼出「首轮扫描中；已取消」）。
 		s = "已取消，本轮未记账，下一轮仍会重试这些曲目"
-	} else if st != "error" {
-		st = "error" // waitJob 超时（仍在 running）也按失败记账
+		parts = append(parts, autoStatePart("auto_cancelled", s, nil))
+	} else {
+		// 失败的半途结果按 error 记账；waitJob 超时（任务仍在 running）同样处理。
+		st = "error"
+		parts = append(parts, autoStatePart("auto_cycle_failed", s, nil))
 	}
-	SetAutoScrapeState(st, s)
+	setAutoScrapeState(st, s, parts...)
+}
+
+// jobMessagePart 把任务快照里的 message_code / message_params 转成摘要的一段，
+// 供设置页按 @job/<code> 本地化。没有码（老任务或纯数据消息）时返回 nil。
+func jobMessagePart(view core.Obj) core.Obj {
+	code := core.Str(view["message_code"])
+	if code == "" {
+		return nil
+	}
+	params, _ := view["message_params"].(core.Obj)
+	return core.Obj{"code": code, "params": core.CloneObj(params), "message": core.Str(view["message"])}
 }
 
 // MarkAutoResult 只把已经不再缺歌词/不再有问题的曲目记为完成；仍然有问题的曲目
@@ -269,7 +306,21 @@ var autoStateThrottle = struct {
 // autoStateRepeatWindow 同一状态（status + summary 都没变）在这个窗口内只写一次。
 const autoStateRepeatWindow = 30 * time.Second
 
-func SetAutoScrapeState(status, summary string) {
+// SetAutoScrapeState 记录状态与中文摘要（日志、老客户端和不支持结构化段的数据用）。
+func SetAutoScrapeState(status, summary string) { setAutoScrapeState(status, summary) }
+
+// autoStatePart 组装状态摘要里的一段：code 供前端按 @autoscrape/<code> 本地化，
+// message 是中文兜底（中文界面没有模板时直接显示它）。
+func autoStatePart(code, message string, params core.Obj) core.Obj {
+	if code == "" {
+		return nil
+	}
+	return core.Obj{"code": code, "params": core.CloneObj(params), "message": message}
+}
+
+// setAutoScrapeState 落盘状态与逐段摘要。parts 为空时清掉上一轮的段，
+// 避免首轮失败的两段摘要一直挂到本轮完成之后。
+func setAutoScrapeState(status, summary string, parts ...core.Obj) {
 	// 后台 goroutine 与设置页 POST 可能并发写 config，必须走锁内读-改-写；
 	// 串行化同时保证节流判断与落盘顺序一致。
 	autoStateThrottle.mu.Lock()
@@ -285,10 +336,14 @@ func SetAutoScrapeState(status, summary string) {
 		if a == nil {
 			a = core.Obj{}
 		}
-		a["last_run"] = time.Now().Unix()
+		a["last_run"] = now.Unix()
 		a["last_status"] = status
 		if summary != "" {
 			a["last_summary"] = summary
+		}
+		delete(a, "last_summary_parts")
+		if list := autoStatePartList(parts); len(list) > 0 {
+			a["last_summary_parts"] = list
 		}
 		cfg["auto_scrape"] = a
 		return nil
@@ -299,6 +354,18 @@ func SetAutoScrapeState(status, summary string) {
 	}
 	autoStateThrottle.status, autoStateThrottle.summary, autoStateThrottle.at = status, summary, now
 	Logf("INFO", "Auto scrape: "+status+" "+summary)
+}
+
+// autoStatePartList 过滤掉空段后转成可 JSON 落盘的数组。
+func autoStatePartList(parts []core.Obj) []interface{} {
+	list := make([]interface{}, 0, len(parts))
+	for _, p := range parts {
+		if len(p) == 0 {
+			continue
+		}
+		list = append(list, p)
+	}
+	return list
 }
 
 // autoScrapePick 从曲库挑出本轮要跑自动刮削的曲目，同时给出只需记基线的曲目。
@@ -427,6 +494,14 @@ func AutoScrapeSnapshot() core.Obj {
 		"last_status":  core.Str(a["last_status"]),
 		"last_summary": core.Str(a["last_summary"]),
 		"busy":         AutoScrapeBusy.Load(),
+	}
+	// 逐段摘要：前端优先按 code 本地化，旧配置没有这个字段时回退 last_summary。
+	// 走一次 CloneObj 深拷贝：config 缓存里的切片被多个读方共享，快照会每秒
+	// 被序列化，不能把可变容器直接交出去。
+	if list := core.AsList(a["last_summary_parts"]); len(list) > 0 {
+		if cp := core.CloneObj(core.Obj{"parts": list}); cp != nil {
+			out["last_summary_parts"] = cp["parts"]
+		}
 	}
 	return out
 }
