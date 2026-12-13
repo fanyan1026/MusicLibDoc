@@ -91,6 +91,7 @@ CUTS = [
     ("09a2c-services-cookie.js", ""),
     ("09a3-services-net.js", "renderNet"),
     ("09a4-cue.js", "scanCue"),
+    ("09a4a-cue-actions.js", ""),
     ("09a5-tools-table.js", ""),
     ("09b-organize.js", "orgFormSnapshot"),
     ("09b0-organize-ops.js", ""),

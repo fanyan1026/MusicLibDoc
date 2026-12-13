@@ -6000,6 +6000,21 @@ function renderCueList(d) {
   body.innerHTML = html;
 }
 
+/* CUE 执行（补标签改名、分割与续切）在 09a4a 里，加载晚于本段，运行时取。 */
+
+/* CUE 处理：扫描与列表渲染。 */
+Object.assign(MLD.services, {
+  scanCue, renderCueList,
+});
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const { api } = MLD.core;
+const { tr } = MLD.i18n;
+
+/* ---------------- CUE 执行：补标签改名、整轨分割与续切 ----------------
+ * 两个动作都把任务交给顶部任务条跟随；失败/取消一律用 jobFailText，
+ * 不再说「去入库」，避免引导用户整理一批没写好标签的文件。
+ */
 async function tagCue(btn) {
   const cue = btn.getAttribute("data-cuetag");
   const row = btn.parentElement;
@@ -6018,7 +6033,7 @@ async function tagCue(btn) {
       if (res) res.textContent = j.status === "done"
         ? tr("补标签 + 改名结束：去点「预览整理」按标签入库")
         : MLD.organize.jobFailText(j, tr("补标签 + 改名"));
-      scanCue();
+      MLD.services.scanCue();
     });
   } catch (e) {
     btn.disabled = false;
@@ -6054,13 +6069,13 @@ async function splitCue(btn, resume) {
           return splitCue(btn, true);
         }
         if (res) res.textContent = tr("已取消：目录里已有同名分轨（可用续切跳过它们）");
-        scanCue();
+        MLD.services.scanCue();
         return;
       }
       if (res) res.textContent = j.status === "done"
         ? tr("切分结束：去点「预览整理」按标签入库")
         : MLD.organize.jobFailText(j, resume ? tr("续切") : tr("切分")) + tr("（残缺分轨可先清掉再重切）");
-      scanCue();
+      MLD.services.scanCue();
     });
   } catch (e) {
     const msg = e && e.message ? e.message : "";
@@ -6080,10 +6095,8 @@ async function splitCue(btn, resume) {
   }
 }
 
-/* CUE 处理：扫描、补标签改名、整轨分割与续切。 */
-Object.assign(MLD.services, {
-  scanCue, renderCueList, tagCue, splitCue,
-});
+MLD.services.tagCue = tagCue;
+MLD.services.splitCue = splitCue;
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
