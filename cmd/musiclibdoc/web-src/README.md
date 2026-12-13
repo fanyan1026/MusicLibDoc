@@ -39,8 +39,10 @@
 | `09g-settings-panels.js` | 缓存面板、自动刮削配置、通知预校验、目录访问体检；作为 `MLD.settings` 的延迟加载面板组 |
 | `09a-tools.js` | 地区类别表与整理分类层、待整理工作台外壳、抽屉开关；暴露 `MLD.tools` |
 | `09a2-services.js` | 接口状态与体检、Cookie 状态、网络诊断、歌手别名、CUE 扫描/补标签/分割；暴露 `MLD.services` |
-| `09b-organize.js` | 自动整理预览：表单快照、判定徽标、预览渲染、单首/整张标签编辑；暴露 `MLD.organize` 的预览入口 |
+| `09b-organize.js` | 自动整理预览核心：表单快照、过期标记、预览请求、判定徽标与行内状态；暴露 `MLD.organize` 的预览入口 |
 | `09b1-organize-run.js` | 自动整理执行：单首入库、整张入库、开始整理与结果统计；暴露 `MLD.organize` 的执行入口 |
+| `09b2-organize-render.js` | 整理预览表格：专辑分组、逐行路径、判定与操作入口 |
+| `09b3-organize-tags.js` | 待整理源文件改标签：单行编辑与整组批量写入 |
 | `09c-intake.js` | 最近入库队列加载、分页、条目查找与字段 helper；暴露 `MLD.intake` 核心入口 |
 | `09c1-intake-render.js` | 最近入库范围页签、左侧列表与右侧详情渲染；通过 `MLD.intake` 取队列 helper |
 | `09c2-intake-actions.js` | 最近入库动作：初始化、范围切换、改路径、改标签、确认与整张操作 |
@@ -68,7 +70,7 @@
   `const { tr, trApi } = MLD.i18n;`，登录页使用 `MLD.i18n.tr` / `MLD.i18n.setLang`。
 - **跨模块共享状态收口到 `MLD.shared`**：刷新 Promise、歌曲库签名、弹窗请求序号、抽屉开关、
   缓存轮询定时器、分类目录行。
-- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 49 个分段都不再向
+- **所有分段都已收进 IIFE**：包括 `00-i18n`、`00-state`、`01-core` 在内的 51 个分段都不再向
   `window` 添加函数或变量；唯一保留的全局是 `window.MLD` 命名空间本身。
 - **基础层通过 `MLD` 暴露**：`00-state` 暴露 `MLD.state`（状态对象 `S`）与 `MLD.stateApi`
   （`saveMode` / `restoreMode` / `setState` 等）；`01-core` 暴露 `MLD.dom`、`MLD.net`、`MLD.ui`
@@ -98,7 +100,7 @@
 切点必须是**顶层函数定义**（`function xxx(` 或 `async function xxx(`，允许前导空格）。
 `tools/split_web.py` 里的 `CUTS` 就是这份切点表，重新切分需要 `--force`。
 
-`09-settings.js` 与 `09a`、`09a2`、`09b`/`09b1`、`09c`~`09g` 是从同一个巨石文件按**连续区间**切开的，切点用
+`09-settings.js` 与 `09a`、`09a2`、`09b`/`09b1`/`09b2`/`09b3`、`09c`~`09g` 是从同一个巨石文件按**连续区间**切开的，切点用
 `@line:` 段落标题定位（`/* ---------------- 地区类别表 ----------------` 等）。
 这类纯搬家的切分必须保持原有顺序，拼回去的 `app.js` 由 `build_web.py --check` 校验。
 
@@ -107,7 +109,7 @@
 
 ## 什么时候切 ES module
 
-现在 49 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
+现在 51 段全部 IIFE，已经把“全局函数堆”收成单一 `MLD` 边界，但还不适合直接全量切。
 满足下面四条再开始：
 
 1. **每个分段能列出明确依赖**：现在业务代码仍从 `MLD.library` / `MLD.actions` 这类大对象取入口；

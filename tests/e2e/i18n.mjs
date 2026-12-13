@@ -215,6 +215,11 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.organize?.organizeOne === "function"
       && typeof window.MLD?.organize?.organizeAlbum === "function"
       && typeof window.MLD?.organize?.runOrganize === "function",
+    organizeRender: typeof window.MLD?.organize?.renderOrganizePreview === "function"
+      && typeof window.MLD?.organize?.orgBadge === "function"
+      && typeof window.MLD?.organize?.orgDropItem === "function",
+    organizeTags: typeof window.MLD?.organize?.openOrgTagEditor === "function"
+      && typeof window.MLD?.organize?.openOrgAlbumTagEditor === "function",
     intake: typeof window.MLD?.intake?.loadIntakeQueue === "function",
     intakeRender: typeof window.MLD?.intake?.renderIntakeList === "function"
       && typeof window.MLD?.intake?.renderIntakeDetail === "function"
@@ -276,6 +281,8 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
   expect(loaded.settingsRefresh).toBe(true);
   expect(loaded.netUrl).toBe(true);
   expect(loaded.organize).toBe(true);
+  expect(loaded.organizeRender).toBe(true);
+  expect(loaded.organizeTags).toBe(true);
   expect(loaded.intake).toBe(true);
   expect(loaded.regions).toBe(true);
   expect(loaded.settingsPage).toBe(true);
