@@ -5339,14 +5339,12 @@ Object.assign(MLD.tools, {
 (function (MLD) {
 const S = MLD.state;
 const { $$, $ } = MLD.dom;
-const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
-// fillOrgForm 在类别表分段里，晚于本段之前的 09a 已先加载。
-const { fillOrgForm } = MLD.tools;
 
 /* ---------------- 待整理工作台 ----------------
  * 自动整理 / CUE 分割从设置抽屉搬到左侧「待整理」下，各自一个页面：
  * 左侧列出结果按源目录分组的文件夹，右侧顶部是操作按钮，下面是所选文件夹的列表。
+ * 各页面的初始化在 09a1a 里，加载晚于本段，统一走 MLD.tools 运行时取。
  */
 const TOOL_PAGES = {
   organize: {
@@ -5394,8 +5392,8 @@ function openToolPage(name) {
   const btnIntakeReload = $("#btnIntakeReload");
   if (btnIntakeReload) btnIntakeReload.classList.toggle("hidden", !intake);
   if (intake) MLD.intake.initIntakeTool();
-  else if (org) initOrganizeTool();
-  else initCueTool();
+  else if (org) MLD.tools.initOrganizeTool();
+  else MLD.tools.initCueTool();
 }
 
 function closeToolPage() {
@@ -5412,6 +5410,18 @@ function closeToolPage() {
   MLD.main.renderMain();
 }
 
+MLD.tools = MLD.tools || {};
+Object.assign(MLD.tools, { TOOL_PAGES, openToolPage, closeToolPage });
+})(window.MLD = window.MLD || {});
+(function (MLD) {
+const S = MLD.state;
+const { $ } = MLD.dom;
+const { esc, api } = MLD.core;
+const { tr } = MLD.i18n;
+const { fillOrgForm } = MLD.tools;
+
+/* 各工具页初始化与「按源目录分组」的文件夹列表。
+   页面开合在 09a1 里，本段加载在其后。 */
 async function initOrganizeTool() {
   if (!S.config || S.configLoadFailed) {
     try {
@@ -5502,9 +5512,9 @@ function renderToolFolders() {
   box.innerHTML = html;
 }
 
-/* 待整理工作台：页面切换、初始化与按源目录分组。 */
+/* 待整理工作台：各页面初始化与按源目录分组。 */
 Object.assign(MLD.tools, {
-  openToolPage, closeToolPage, initOrganizeTool, initCueTool,
+  initOrganizeTool, initCueTool,
   toolPathOf, toolFolderLabel, toolFilteredItems, currentToolFolder,
   setToolFolder, renderToolFolders,
 });

@@ -79,6 +79,7 @@ CUTS = [
     ("09a-tools.js", "@line:/* 整理表单回填"),
     ("09a0-tools-categories.js", "@line:/* ---------------- 地区类别表 ---------------- */"),
     ("09a1-tool-pages.js", "openToolPage"),
+    ("09a1a-tool-init.js", "initOrganizeTool"),
     ("09a2-drawer.js", "setDrawerOpen"),
     ("09a2-services.js", "@line:/* 接口状态 / 体检 */"),
     ("09a2c-services-cookie.js", ""),

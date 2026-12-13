@@ -235,6 +235,7 @@ test("前端模块命名空间与初始化注册表已加载", async ({ page }) 
       && typeof window.MLD?.tools?.renderCatDirRows === "function",
     toolsPages: typeof window.MLD?.tools?.openToolPage === "function"
       && typeof window.MLD?.tools?.initOrganizeTool === "function"
+      && typeof window.MLD?.tools?.initCueTool === "function"
       && typeof window.MLD?.tools?.renderToolFolders === "function"
       && typeof window.MLD?.tools?.toolFilteredItems === "function",
     services: typeof window.MLD?.services?.checkCookies === "function",
