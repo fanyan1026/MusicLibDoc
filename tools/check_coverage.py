@@ -12,8 +12,11 @@
     python3 tools/check_coverage.py coverage.out --write  # 基线只降不升（跨环境取更保守值）
     python3 tools/check_coverage.py coverage.out --write --raise-floors  # 确认要上调时
 
-新增包只提示、不拦截；基线里的包在本次 profile 里消失则视为失败
-（要么包被删了，要么测试被删了，两种情况都该人工确认后 --write）。
+新增包不能「零测试进主干」：profile 里出现但基线里没有的包必须达到
+NEW_PACKAGE_MIN 才算通过；有非测试 .go 却完全没进 profile（没有任何测试文件）
+同样失败，纯常量包在 NO_TEST_PACKAGES 里白名单说明。
+基线里的包在本次 profile 里消失则视为失败（要么包被删了，要么测试被删了，
+两种情况都该人工确认后 --write）。
 
 跨环境：同一份代码在 Windows 本机和 Linux CI 上跑出的数字会不同，因为部分用例依赖
 可选外部工具（`internal/cue` 需要 ffmpeg，缺了就 skip，CI 上少 11 个百分点）。
@@ -37,6 +40,11 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tools" / "coverage_baseline.json"
 DEFAULT_TOLERANCE = 0.5
+# 新包（profile 里有、基线里没有）的最低覆盖率。ratchet 只拦「比基线更低」，
+# 不设这条的话，新拆出来的包删掉全部断言也能通过。
+NEW_PACKAGE_MIN = 30.0
+# 纯常量包：没有可执行语句，写测试没有意义。
+NO_TEST_PACKAGES = {"internal/envkeys"}
 # node_modules 里的 Go 代码（flatted 自带的替换实现）不属于本仓库，不纳入门禁。
 EXCLUDED_PARTS = ("node_modules",)
 
@@ -58,6 +66,23 @@ def package_of(file_path: str, module: str) -> str:
     if "/" not in file_path:
         return "."
     return file_path.rsplit("/", 1)[0]
+
+
+def source_packages() -> set:
+    """仓库里所有含非测试 .go 文件的包目录，用来发现「一个测试文件都没有」的包。
+
+    profile 只记录跑过测试的包：没有 _test.go 的包不会出现在里面，
+    单看 profile 会把它当成「不存在这个包」，等于默认放行。
+    """
+    out = set()
+    for path in ROOT.rglob("*.go"):
+        if path.name.endswith("_test.go"):
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        if any(part in rel.split("/") for part in EXCLUDED_PARTS):
+            continue
+        out.add(rel.rsplit("/", 1)[0] if "/" in rel else ".")
+    return out
 
 
 def read_profile(path: Path, module: str) -> dict:
@@ -178,6 +203,10 @@ def main() -> int:
         floor = floors.get(pkg)
         if floor is None:
             rows.append((actual, pkg, covered, total, None))
+            if actual < NEW_PACKAGE_MIN:
+                failures.append(
+                    f"{pkg} 是新包但覆盖率只有 {actual:.1f}%（新包下限 {NEW_PACKAGE_MIN:.0f}%）："
+                    f"补测试后再 --write 收编，别让零测试的包绕过 ratchet")
             continue
         if actual + tolerance < floor:
             failures.append(
@@ -189,9 +218,14 @@ def main() -> int:
             failures.append(
                 f"{pkg} 在基线里（{floor:.1f}%）但本次 profile 没有它的测试覆盖：包或测试被删了？")
 
+    for pkg in sorted(source_packages() - set(packages) - NO_TEST_PACKAGES):
+        failures.append(
+            f"{pkg} 有 Go 源码但本次 profile 里没有任何覆盖记录（没有任何测试文件）："
+            f"补测试，或确认是纯常量包后加入 tools/check_coverage.py 的 NO_TEST_PACKAGES")
+
     rows.sort(key=lambda r: (r[0], r[1]))
     for actual, pkg, covered, total, floor in rows:
-        note = "" if floor is not None else "  [新增包，未入基线，确认后用 --write 收编]"
+        note = "" if floor is not None else "  [新增包，已过下限，确认后用 --write 收编]"
         print(f"{pkg:<42} {actual:6.1f}%  ({covered}/{total}){note}")
 
     if failures:

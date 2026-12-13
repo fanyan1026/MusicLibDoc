@@ -2761,7 +2761,8 @@ func Handler(assets fs.FS) http.Handler {
 				updatedBases = append(updatedBases, base)
 				tracks = append(tracks, rec)
 			} else {
-				skipped = append(skipped, core.Obj{"id": id, "name": core.Str(rec["name"]), "reason": msg, "reason_code": code})
+				skipped = append(skipped, core.Obj{"id": id, "name": core.Str(rec["name"]), "reason": msg, "reason_code": code,
+					"reason_params": core.Obj{"name": flag}})
 			}
 		}
 		if len(updated) > 0 && !dryRun {

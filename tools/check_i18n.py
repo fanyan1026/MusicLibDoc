@@ -25,6 +25,7 @@ SRC = ROOT / "cmd" / "musiclibdoc" / "web-src"
 INDEX = ROOT / "cmd" / "musiclibdoc" / "web" / "index.html"
 LOGIN = ROOT / "cmd" / "musiclibdoc" / "web" / "login.html"
 BASELINE = ROOT / "tools" / "i18n_baseline.json"
+KEY_BASELINE = ROOT / "tools" / "i18n_key_baseline.json"
 EXEMPT = {"00-i18n.js"}
 # 语言选择器用各语言的自称，不翻译，也不计入 HTML 裸文案。
 HTML_ALLOW = {
@@ -91,8 +92,22 @@ def strip_js_comments(src):
     return "".join(out)
 
 
+# trId(id, "中文默认值") 的第二个参数按设计就是中文：它既不是裸文案，
+# 也不该被收进「中文原文 key」冻结集合。这里只定位该参数的字符串起始引号。
+TRID_DEFAULT_ARG_RE = re.compile(
+    r"""\btrId\s*\(\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`"""
+    r"""|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*,\s*"""
+    r"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)"""
+)
+
+
+def trid_default_starts(src):
+    """trId 第二个参数（中文默认值）里字符串字面量的起始偏移集合。"""
+    return {m.start(1) for m in TRID_DEFAULT_ARG_RE.finditer(src)}
+
+
 def iter_js_strings(src):
-    """逐个产出 JS 字符串字面量：(起始行, 内容, 是否 tr() 的源文案, 引号)。
+    """逐个产出 JS 字符串字面量：(起始行, 内容, 是否 tr() 源文案, 是否 trId 默认值, 引号)。
 
     用帧栈扫描：代码 / 模板字符串 / 模板占位 ${...} 表达式。
     模板里嵌套模板（如 `${cond ? `<b>${x}</b>` : ""}`）时，
@@ -100,7 +115,9 @@ def iter_js_strings(src):
     """
     i = 0
     line = 1
-    frames = [{"kind": "code", "quote": None, "buf": [], "start": 1, "is_tr": False}]
+    frames = [{"kind": "code", "quote": None, "buf": [], "start": 1,
+               "is_tr": False, "is_trid_default": False}]
+    trid_defaults = trid_default_starts(src)
 
     def at_tr_prefix(pos):
         return bool(re.search(r"\btr\s*\($", src[:pos]))
@@ -119,7 +136,8 @@ def iter_js_strings(src):
                 frames.append({
                     "kind": "template" if c == "`" else "string",
                     "quote": c, "buf": [], "start": line,
-                    "is_tr": at_tr_prefix(i), "depth": 1,
+                    "is_tr": at_tr_prefix(i), "is_trid_default": i in trid_defaults,
+                    "depth": 1,
                 })
                 i += 1
                 continue
@@ -184,11 +202,12 @@ def iter_js_strings(src):
             continue
         if f["kind"] == "template" and c == "$" and nxt == "{":
             frames.append({"kind": "expr", "quote": None, "buf": [], "start": line,
-                           "is_tr": False, "depth": 1})
+                           "is_tr": False, "is_trid_default": False, "depth": 1})
             i += 2
             continue
         if c == f["quote"]:
-            yield f["start"], "".join(f["buf"]), f["is_tr"], f["quote"]
+            yield (f["start"], "".join(f["buf"]), f["is_tr"],
+                   f["is_trid_default"], f["quote"])
             frames.pop()
             i += 1
             continue
@@ -367,10 +386,13 @@ def count_file(path):
 
 
 def bare_js_texts(text):
-    """返回未经 tr() 的中文字面量集合；模板只取静态文本。"""
+    """返回未经 tr() / trId() 的中文字面量集合；模板只取静态文本。
+
+    trId 的第二个参数是中文默认值，按规范本来就该是中文，不算裸文案。
+    """
     items = []
-    for _, content, is_tr, quote in iter_js_strings(text):
-        if is_tr or not literal_has_chinese(content, quote == "`"):
+    for _, content, is_tr, is_trid_default, quote in iter_js_strings(text):
+        if is_tr or is_trid_default or not literal_has_chinese(content, quote == "`"):
             continue
         raw = template_static_text(content) if quote == "`" else content
         items.append(decode_js_escapes(raw))
@@ -453,9 +475,10 @@ def count_html_scripts(path):
     return len(html_script_missing_items(path))
 
 
-def count_tr_missing_text(text, keys):
-    missing = []
-    for line, content, is_tr, quote in iter_js_strings(text):
+def tr_keys_in_text(text):
+    """text 里 tr("中文…") 的源文案 key（含行号）。"""
+    out = []
+    for line, content, is_tr, _, quote in iter_js_strings(text):
         if not is_tr or not literal_has_chinese(content, quote == "`"):
             continue
         key = template_static_text(content) if quote == "`" else content
@@ -464,25 +487,91 @@ def count_tr_missing_text(text, keys):
         key = decode_js_escapes(key)
         # 不做空白压缩：运行时 tr() 按原始整串精确查表，门禁压缩后会把
         # 多行/带空格的 key 误判为已翻译，实际运行时仍回退中文。
-        if key and key not in keys:
-            missing.append((line, key))
-    return missing
+        if key:
+            out.append((line, key))
+    return out
+
+
+def count_tr_missing_text(text, keys):
+    return [(line, key) for line, key in tr_keys_in_text(text) if key not in keys]
+
+
+def source_texts():
+    """可能写界面文案的源码：(显示名, 文本)。
+
+    login.html 是独立页面，不加载 app.js，但同样加载 i18n.js，内联脚本里
+    也可以直接调用 tr/trId；不扫这里就会漏掉登录页的文案问题。
+    """
+    out = []
+    for path in sorted(SRC.glob("*.js")):
+        if path.name not in EXEMPT:
+            out.append((path.name, path.read_text(encoding="utf-8")))
+    if LOGIN.exists():
+        text = LOGIN.read_text(encoding="utf-8")
+        for body in re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", text, re.S):
+            out.append(("login.html", body))
+    return out
+
+
+def chinese_dict_keys():
+    """英文表里以中文原文做 key 的条目，作为「冻结集合」的来源。"""
+    return [k for k in en_dict_keys() if re.search(r"[\u4e00-\u9fff]", k)]
+
+
+def frozen_key_baseline():
+    if not KEY_BASELINE.exists():
+        return None
+    data = json.loads(KEY_BASELINE.read_text(encoding="utf-8"))
+    return set(data.get("keys", []))
+
+
+def new_chinese_keys():
+    """冻结之后新增的「中文原文当 key」文案：新文案必须改用 trId。"""
+    frozen = frozen_key_baseline()
+    if frozen is None:
+        return [f"缺少 {KEY_BASELINE.relative_to(ROOT)}，先运行 python tools/check_i18n.py --freeze-keys"]
+    hits = []
+    for name, text in source_texts():
+        for line, key in tr_keys_in_text(text):
+            if key not in frozen:
+                hits.append(f"{name}:{line} {key}")
+    return hits
+
+
+TRID_RE = re.compile(
+    r"""\btrId\(\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)"""
+)
+TRID_ID_RE = re.compile(r"[a-z][a-z0-9]*(?:[._][a-z0-9]+)+")
+
+
+def trid_problems():
+    """trId 的 id 必须是稳定命名空间且已有英文条目，且带上中文默认值。"""
+    keys = en_dict_keys()
+    bad = []
+    for name, text in source_texts():
+        for m in TRID_RE.finditer(text):
+            ident = decode_js_escapes(m.group(1)[1:-1])
+            line = text.count("\n", 0, m.start()) + 1
+            if re.search(r"[\u4e00-\u9fff]", ident):
+                bad.append(f"{name}:{line} id 不能是中文：{ident}")
+                continue
+            if not TRID_ID_RE.fullmatch(ident):
+                bad.append(f"{name}:{line} id 需形如 ui.main.xxx：{ident}")
+                continue
+            if ident not in keys:
+                bad.append(f"{name}:{line} 缺英文条目：{ident}")
+            if not text[m.end():m.end() + 4].lstrip().startswith(","):
+                bad.append(f"{name}:{line} 缺少中文默认值：{ident}")
+    return bad
 
 
 def tr_missing():
     """所有 tr() 的中文 key 都必须有英文条目，避免运行时静默退回中文。"""
     keys = en_dict_keys()
     missing = []
-    for path in sorted(SRC.glob("*.js")):
-        if path.name in EXEMPT:
-            continue
-        for line, key in count_tr_missing_text(path.read_text(encoding="utf-8"), keys):
-            missing.append(f"{path.name}:{line} {key}")
-    if LOGIN.exists():
-        text = LOGIN.read_text(encoding="utf-8")
-        for body in re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", text, re.S):
-            for line, key in count_tr_missing_text(body, keys):
-                missing.append(f"login.html:{line} {key}")
+    for name, text in source_texts():
+        for line, key in count_tr_missing_text(text, keys):
+            missing.append(f"{name}:{line} {key}")
     return missing
 
 
@@ -707,25 +796,33 @@ def go_reason_code_missing():
 
 
 def go_message_code_missing():
-    """接口成功/诊断消息的 message_code、fix 的成功码必须有 @api/<code> 模板。"""
+    """接口成功/诊断消息的 message_code、fix 的成功码必须有 @api/<code> 模板。
+
+    码写成局部变量（`code := "cover_gc_done"`、`code := map[string]string{...}[k]`）
+    时按所在函数的字面量赋值展开；多返回值（`ok, code, msg := fix.SetFlag(...)`）
+    解析不到就跳过，这类码由下面 fix 包 return true/false 的扫描兜住。
+    """
     keys = en_dict_keys()
     missing = []
     http_files = sorted((ROOT / "internal" / "httpapi").glob("*.go"))
     for path in http_files:
         text = path.read_text(encoding="utf-8")
-        for pat in (r'"message_code":\s*"([a-z][a-z0-9_]+)"',
-                    r'"verdict_code":\s*"([a-z][a-z0-9_]+)"'):
-            for m in re.finditer(pat, text):
-                code = m.group(1)
+        for m in re.finditer(
+                r'"(?:message|verdict)_code"\s*:\s*'
+                r'(?:"([a-z][a-z0-9_]+)"|([A-Za-z_][A-Za-z0-9_]*)(?![.\w]))', text):
+            lit, ident = m.group(1), m.group(2)
+            codes = [lit] if lit else sorted(go_ident_code_values(text, ident, m.start()) or ())
+            for code in codes:
                 if "@api/" + code not in keys:
                     line = text.count("\n", 0, m.start()) + 1
                     missing.append(f"{path.name}:{line} @api/{code}")
-    # fix.SetFlag 的成功消息码直接透传给前端（message_code），同样要能翻译。
+    # fix.SetFlag 的消息码经多返回值透传给前端（message_code / reason_code），
+    # 成功与失败分支都要能翻译。
     for path in sorted((ROOT / "internal" / "fix").glob("*.go")):
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r'return true, "([a-z][a-z0-9_]+)"', text):
+        for m in re.finditer(r'return (?:true|false), "([a-z][a-z0-9_]+)"', text):
             code = m.group(1)
             if "@api/" + code not in keys:
                 line = text.count("\n", 0, m.start()) + 1
@@ -952,12 +1049,376 @@ def go_ident_obj_keys(text, ident):
     return keys
 
 
+# xxx_code / xxx_params 键对：模板占位符同样必须由 params 提供，
+# 否则 formatText 会把缺失的 {x} 原样显示在英文界面上。
+KV_CODE_PREFIX = {
+    "message": "@api/",
+    "reason": "@api/",
+    "title": "@job/",
+    "verdict": "@api/",
+}
+KV_CODE_RE = re.compile(
+    r'"(message|reason|title|verdict)_code"\s*:\s*'
+    r'(?:"([a-z][a-z0-9_]+)"|([A-Za-z_][A-Za-z0-9_]*)(?![.\w]))')
+
+
+_FUNC_RE = re.compile(r"\bfunc\b")
+
+
+def _func_scope_start(text, pos):
+    """pos 最近的外层函数（含闭包）体起点；找不到返回 0。
+
+    只取「用到这个标识符的地方」所在的函数，避免把同名变量在别的 handler 里的
+    赋值也算进来。注释里出现 func 时只会把范围切小（解析不到就跳过），不误报。
+    """
+    idx = -1
+    for m in _FUNC_RE.finditer(text, 0, pos):
+        idx = m.start()
+    if idx < 0:
+        return 0
+    brace = text.find("{", idx)
+    if brace < 0 or brace > pos:
+        return 0
+    return brace + 1
+
+
+def _split_top_commas(s):
+    """按同层逗号切分表达式列表，忽略字符串和括号里的逗号。"""
+    parts, cur, depth, quote = [], [], 0, None
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if quote:
+            cur.append(c)
+            if c == "\\" and i + 1 < len(s):
+                cur.append(s[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c == "/" and s[i:i + 2] == "//":
+            break
+        if c in ('"', "`"):
+            quote = c
+            cur.append(c)
+            i += 1
+            continue
+        if c in "{[(":
+            depth += 1
+        elif c in "}])":
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    parts.append("".join(cur))
+    return parts
+
+
+def _statement_rhs(scope, i):
+    """从 i 起取一条赋值语句的右侧源码：同层换行或分号收尾，支持跨行的复合字面量。"""
+    start = i
+    depth = 0
+    quote = None
+    while i < len(scope):
+        c = scope[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in ('"', "`"):
+            quote = c
+            i += 1
+            continue
+        if c in "{([":
+            depth += 1
+        elif c in "})]":
+            if depth == 0:
+                break
+            depth -= 1
+        elif c in "\n;" and depth == 0:
+            break
+        i += 1
+    return scope[start:i]
+
+
+def _value_after_colon(s):
+    """取 map 字面量一项里冒号后面的值源码；没有同层冒号返回 None。"""
+    depth = 0
+    quote = None
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in ('"', "`"):
+            quote = c
+            i += 1
+            continue
+        if c in "{[(":
+            depth += 1
+        elif c in "}])":
+            depth -= 1
+        elif c == ":" and depth == 0:
+            return s[i + 1:]
+        i += 1
+    return None
+
+
+def _literal_code_values(raw):
+    """赋值右侧能静态确定的码集合；不是可判断的字面量形状就返回 None。
+
+    支持字符串字面量、`map[string]string{...}`（取冒号后的值）、`[]string{...}`
+    （取全部元素），以及它们后面紧跟的索引（`map[...]{...}[flag]`）。
+    """
+    lm = re.fullmatch(r'"((?:[^"\\]|\\.)*)"', raw)
+    if lm:
+        value = decode_go_escapes(lm.group(1))
+        return {value} if value else set()
+
+    mm = re.match(r"(map\[string\]string\s*|\[\]string\s*)\{", raw)
+    if not mm:
+        return None
+    brace = mm.end() - 1
+    body = go_balanced_body(raw, brace)
+    if body is None:
+        return None
+    rest = raw[brace + 2 + len(body):].strip()
+    if rest and not rest.startswith("["):
+        return None
+    is_map = mm.group(1).startswith("map")
+    values = set()
+    for entry in _split_top_commas(body):
+        if not entry.strip():
+            continue
+        expr = _value_after_colon(entry) if is_map else entry
+        if expr is None:
+            return None
+        em = re.fullmatch(r'"((?:[^"\\]|\\.)*)"', expr.strip())
+        if not em:
+            return None
+        value = decode_go_escapes(em.group(1))
+        if value:
+            values.add(value)
+    return values
+
+
+def _assign_value(scope, m):
+    """取 ident 在本次赋值里对应的 RHS 表达式与它在 LHS 里的下标。
+
+    三种形状：`code := "x"`、`a, b = "x", "y"`、`ok, code, msg := fix.SetFlag(...)`。
+    最后一种是单表达式多返回值，RHS 只有一段，靠下标对齐返回位置。
+    """
+    i = m.start()
+    while i > 0 and scope[i - 1] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_, \t":
+        i -= 1
+    # LHS 起点紧跟在括号后面时是调用实参（如 `f(a, code, b)`），不是赋值。
+    if i > 0 and scope[i - 1] in "([{":
+        return None
+    index = scope[i:m.start()].count(",")
+    line_end = len(scope)
+    for stop in ("\n", ";"):
+        k = scope.find(stop, m.end())
+        if k >= 0:
+            line_end = min(line_end, k)
+    op = re.search(r"(?::=|=)(?!=)", scope[m.end():line_end])
+    if not op:
+        return None
+    parts = _split_top_commas(_statement_rhs(scope, m.end() + op.end()))
+    if len(parts) == 1:
+        return parts[0].strip(), index
+    if index >= len(parts):
+        return None
+    return parts[index].strip(), index
+
+
+_RETURN_CODES = None
+
+
+def go_return_codes():
+    """函数名 -> {返回值下标: 码集合}，只认 `return true/false, "code", ...` 形状。
+
+    典型是 `fix.SetFlag` 这类 `(bool, code, msg)` 的函数：调用点
+    `ok, code, msg := fix.SetFlag(...)` 的 code 无法从字面量赋值解析，
+    靠这里的返回值展开，才能把 reason_code / message_code 的模板占位符
+    和调用方 params 对上。
+    """
+    global _RETURN_CODES
+    if _RETURN_CODES is not None:
+        return _RETURN_CODES
+    out = {}
+    for path in sorted((ROOT / "internal").rglob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        funcs = [(m.start(), m.group(1)) for m in
+                 re.finditer(r"\bfunc\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(", text)]
+        for m in re.finditer(r"\breturn\s+", text):
+            name = next((n for pos, n in reversed(funcs) if pos < m.start()), None)
+            if name is None:
+                continue
+            parts = _split_top_commas(_statement_rhs(text, m.end()))
+            if len(parts) < 2 or parts[0].strip() not in ("true", "false"):
+                continue
+            slots = out.setdefault(name, {})
+            for pos, part in enumerate(parts[1:], start=1):
+                lm = re.fullmatch(r'"((?:[^"\\]|\\.)*)"', part.strip())
+                if not lm:
+                    continue
+                code = decode_go_escapes(lm.group(1))
+                if code and re.fullmatch(r"[a-z][a-z0-9_]+", code):
+                    slots.setdefault(pos, set()).add(code)
+    _RETURN_CODES = out
+    return out
+
+
+def _call_return_codes(raw, index):
+    """多返回值赋值：RHS 是函数调用时取该函数第 index 个返回值的码集合。"""
+    m = re.match(r"(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)\s*\(", raw or "")
+    if not m:
+        return None
+    slots = go_return_codes().get(m.group(1))
+    if not slots:
+        return None
+    return set(slots.get(index, ()))
+
+
+def go_ident_code_values(text, ident, pos):
+    """列出 pos 所在函数里 ident 能取到的码。
+
+    认字符串字面量、`map[string]string{...}[k]`、`[]string{...}` 这类可静态确定
+    的赋值，以及 `ok, code, msg := fix.SetFlag(...)` 这种按返回位置展开的调用；
+    其它无法确定的形状返回 None，调用方跳过，避免误报。空串表示「没有码」，忽略。
+    """
+    start = _func_scope_start(text, pos)
+    scope = text[start:pos]
+    pattern = re.compile(
+        r"(?<![\w.])" + re.escape(ident) + r"\s*(?::=|=|,)")
+    values = set()
+    found = False
+    for m in pattern.finditer(scope):
+        found = True
+        got = _assign_value(scope, m)
+        if got is None:
+            return None
+        raw, index = got
+        resolved = _literal_code_values(raw)
+        if resolved is None:
+            resolved = _call_return_codes(raw, index)
+        if resolved is None:
+            return None
+        values |= resolved
+    return values if found else None
+
+
+def _balanced_expr(text, i):
+    """取一个表达式源码：到同层的逗号或收尾括号为止。"""
+    start = i
+    depth = 0
+    quote = None
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in ('"', "`"):
+            quote = c
+            i += 1
+            continue
+        if c in "{([":
+            depth += 1
+        elif c in "})]":
+            if depth == 0:
+                break
+            depth -= 1
+        elif c == "," and depth == 0:
+            break
+        i += 1
+    return text[start:i].strip()
+
+
+def _sibling_value(text, pos, key):
+    """从 pos 起在同一个对象字面量内找 "key": value；出了这个字面量返回 None。"""
+    i = pos
+    depth = 0
+    quote = None
+    target = '"' + key + '"'
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in ('"', "`"):
+            if c == '"' and text.startswith(target, i):
+                j = i + len(target)
+                while j < len(text) and text[j] in " \t":
+                    j += 1
+                if j < len(text) and text[j] == ":":
+                    return _balanced_expr(text, j + 1)
+            quote = c
+            i += 1
+            continue
+        if c in "{([":
+            depth += 1
+        elif c in "})]":
+            if depth == 0:
+                return None
+            depth -= 1
+        i += 1
+    return None
+
+
+def go_kv_code_params(text):
+    """产出 (键名, code, params 表达式)：同一对象里的 xxx_code 与 xxx_params。
+
+    code 写成局部变量（`msgCode` / `verdictCode` 这类）时按所在函数的字面量赋值
+    展开；解析不到字面量就跳过，不误报。
+    """
+    for m in KV_CODE_RE.finditer(text):
+        name, lit, ident = m.group(1), m.group(2), m.group(3)
+        codes = [lit] if lit else sorted(go_ident_code_values(text, ident, m.start()) or ())
+        if not codes:
+            continue
+        expr = _sibling_value(text, m.end(), name + "_params")
+        for code in codes:
+            yield name, code, expr
+
+
 def go_template_param_missing():
     """模板占位符必须由调用方参数或前端派生值提供。
 
     过去只校验「code 有模板」，模板里写 {path} 而后端改成别的参数名时，
     英文界面会原样显示 {path}。这里对参数是字面量（或能解析到同文件赋值）
     的调用点做并集校验；动态构造的参数无法静态判断，跳过不误报。
+
+    除 WriteErrC / NewAppError / NewDetailError / SetStageC / LogP 这些调用外，
+    也校验 message_code / reason_code / title_code / verdict_code 与同对象
+    xxx_params 的键对：动态消息走的都是这四种形状。
     """
     texts = en_dict_texts()
     sites = {}
@@ -1000,6 +1461,13 @@ def go_template_param_missing():
                         continue
                     params_expr = args[param_idx] if len(args) > param_idx else ""
                     add(prefix + cm.group(1), params_expr, text)
+
+    for path in sorted((ROOT / "internal").rglob("*.go")):
+        if path.name.endswith("_test.go"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for name, code, params_expr in go_kv_code_params(text):
+            add(KV_CODE_PREFIX[name] + code, params_expr, text)
 
     missing = []
     for key, entry in sorted(sites.items()):
@@ -1082,6 +1550,14 @@ def main():
             print(f"  {key} ×{n}", file=sys.stderr)
         return 1
 
+    if "--freeze-keys" in sys.argv:
+        KEY_BASELINE.write_text(
+            json.dumps({"keys": sorted(chinese_dict_keys())}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8", newline="\n",
+        )
+        print(f"已写入 {KEY_BASELINE.relative_to(ROOT)}（冻结 {len(chinese_dict_keys())} 个中文 key）")
+        return 0
+
     items = scan_items()
     counts = {name: len(values) for name, values in items.items()}
     if "--write" in sys.argv:
@@ -1089,7 +1565,7 @@ def main():
                 for name, values in sorted(items.items())}
         BASELINE.write_text(
             json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
         print(f"已写入 {BASELINE.relative_to(ROOT)}")
         return 0
@@ -1135,6 +1611,26 @@ def main():
             print("  " + item, file=sys.stderr)
         if len(missing) > 20:
             print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        return 1
+
+    missing = new_chinese_keys()
+    if missing:
+        print("以下文案用中文原文做了新 key（已冻结，新文案请改用 trId）：", file=sys.stderr)
+        for item in missing[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(missing) > 20:
+            print(f"  ……共 {len(missing)} 条", file=sys.stderr)
+        print("\n写法：trId(\"ui.main.xxx\", \"中文默认值\", {变量: ...})，"
+              "并在 00-i18n.js 的英文表补同名 id 条目。", file=sys.stderr)
+        return 1
+
+    bad = trid_problems()
+    if bad:
+        print("以下 trId 用法不合规：", file=sys.stderr)
+        for item in bad[:20]:
+            print("  " + item, file=sys.stderr)
+        if len(bad) > 20:
+            print(f"  ……共 {len(bad)} 条", file=sys.stderr)
         return 1
 
     missing = go_err_missing()

@@ -32,11 +32,22 @@ async function flagTracks(ids, flag, value) {
       ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
       : (trServer(r.message) || tr("{action}完成", { action: label }));
     toast(msg, r.skipped && r.skipped.length ? "err" : "ok");
+    if (Array.isArray(r.skipped) && r.skipped.length) showFlagSkipped(label, r.skipped);
     S.selTracks.clear();
     (r.tracks || []).forEach(patchLocalTrack);
     renderMain();
     refreshData();
   } catch (e) { toast(tr("{action}失败：{error}", { action: label, error: e.message }), "err"); }
+}
+
+/* 批量标记里没写进去的曲目：逐条给出结构化原因，避免只看到一句「跳过 N 首」。 */
+function showFlagSkipped(label, rows) {
+  const body = rows.slice(0, 100).map(s => `<tr><td>${esc(s.name || s.id || "")}</td><td>${esc(trApiItem({
+    error_code: s.reason_code, error_params: s.reason_params, error: s.reason
+  }))}</td></tr>`).join("");
+  showModal(tr("跳过"), tr("{label} · {n} 首", { label, n: rows.length }), `
+    <div class="hint">${tr("这些曲目没有写入标记，修正后可以重新勾选再操作。")}</div>
+    <table><thead><tr><th>${tr("曲目")}</th><th>${tr("原因")}</th></tr></thead><tbody>${body}</tbody></table>`);
 }
 
 async function markAlbums(ids, flag, value) {

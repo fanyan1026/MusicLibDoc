@@ -14,6 +14,7 @@ const crossScriptGlobals = {
   trAuditAction: "readonly",
   trAutoScrapeSummary: "readonly",
   trFixDetails: "readonly",
+  trId: "readonly",
   trIssueLabel: "readonly",
   trJobLog: "readonly",
   trJobMessage: "readonly",

@@ -913,6 +913,9 @@ const I18N_TEXT = {
     "动作": "Action",
     "曲目": "Track",
     "结果": "Result",
+    "原因": "Reason",
+    "这些曲目没有写入标记，修正后可以重新勾选再操作。":
+      "These tracks were left unchanged. Fix the reason and select them again to retry.",
     "第 {n} 位": "Position {n}",
     "任务": "Task",
     "状态": "Status",
@@ -2403,6 +2406,15 @@ function tr(text, vars) {
   const lang = currentLang();
   const dict = I18N_TEXT[lang] || {};
   return formatText(dict[source] || source, vars);
+}
+
+/* 稳定 id 文案：中文用调用点的默认值，英文按 id 查表。
+   新增文案走这个，id 改动才会影响翻译；中文改字不会断英文。 */
+function trId(id, zhDefault, vars) {
+  const key = String(id == null ? "" : id);
+  const fallback = String(zhDefault == null ? key : zhDefault);
+  const dict = I18N_TEXT[currentLang()] || {};
+  return formatText(dict[key] || fallback, vars);
 }
 
 /* 后端直接返回的中文提示：先按整段查表，再处理少数带变量的固定句式。 */
