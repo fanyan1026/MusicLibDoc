@@ -1,0 +1,219 @@
+package httpapi
+
+// 一批被 httpapi 里各 handler 共用、但自己从没被测过的「配置/身份/视图」辅助：
+// ConfigForClient 脱敏漏一个键就是把口令发给前端；TrustedProxy 判错就是
+// 任意来源都能伪造 X-Forwarded-For 绕过限流；viewerAlbums 漏删 dir 就是把
+// 完整路径透给访客。这些都是纯函数，直接断言比走 HTTP 更准。
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// ConfigForClient 必须摘掉口令/哈希，并把「是否已设置」以一 set 后缀回传；
+// 同时不能改动传入的 cfg（它可能是内存里的权威副本）。
+func TestConfigForClientStripsSecrets(t *testing.T) {
+	store.InitPathsForTest()
+	cfg := store.LoadConfig()
+	cfg["access_token"] = "明文口令"
+	cfg["access_token_hash"] = "哈希"
+	cfg["setup_code_hash"] = "设置码哈希"
+	cfg["notify"] = core.Obj{"email_pass": "邮箱口令", "wecom_webhook": "https://hook"}
+	cfg["cookies"] = core.Obj{"netease": "MUSIC_U=abc", "qq": ""}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	got := ConfigForClient(cfg)
+	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash"} {
+		if _, ok := got[k]; ok {
+			t.Fatalf("%s 不该下发给前端：%#v", k, got[k])
+		}
+	}
+	n, _ := got["notify"].(core.Obj)
+	if _, ok := n["email_pass"]; ok {
+		t.Fatal("邮箱口令不该下发")
+	}
+	if n["email_pass_set"] != true {
+		t.Fatalf("应回传「已设置」标记：%#v", n)
+	}
+	if n["wecom_webhook_set"] != true {
+		t.Fatalf("企业微信 webhook 应回传已设置：%#v", n)
+	}
+	c, _ := got["cookies"].(core.Obj)
+	setFlags, _ := c["set"].(core.Obj)
+	if setFlags["netease_set"] != true || setFlags["qq_set"] != false {
+		t.Fatalf("Cookie 已设置标记不对：%#v", c)
+	}
+	lenFlags, _ := c["len"].(core.Obj)
+	if core.NumOr(lenFlags["netease"], 0) != 11 {
+		t.Fatalf("Cookie 长度不对：%#v", c)
+	}
+	if _, ok := c["netease"]; ok {
+		t.Fatal("Cookie 原值不该下发")
+	}
+	if _, ok := got["listen_port"]; !ok {
+		t.Fatal("应带上当前监听端口")
+	}
+	// 入参不能被就地改掉（内存里的 cfg 还要继续用）。
+	if core.Str(cfg["access_token"]) == "" {
+		t.Fatal("ConfigForClient 改动了传入的 cfg")
+	}
+}
+
+// TrustedProxy：本机回环恒可信；其余按配置的 IP / CIDR 精确匹配，空串与
+// 非字符串条目跳过而不是「全部放行」。
+func TestTrustedProxy(t *testing.T) {
+	store.InitPathsForTest()
+	cfg := store.LoadConfig()
+	cfg["trusted_proxies"] = []interface{}{
+		"10.0.0.5",
+		"192.168.1.0/24",
+		"",
+		"  ",
+		123,
+		"不是IP",
+	}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		ip   string
+		want bool
+	}{
+		{"10.0.0.5", true},
+		{"192.168.1.77", true},
+		{"192.168.2.77", false},
+		{"8.8.8.8", false},
+		{"127.0.0.1", true},
+		{"::1", true},
+	}
+	for _, c := range cases {
+		if got := TrustedProxy(net.ParseIP(c.ip)); got != c.want {
+			t.Fatalf("TrustedProxy(%s)=%v，期望 %v", c.ip, got, c.want)
+		}
+	}
+	if TrustedProxy(nil) {
+		t.Fatal("nil 来源不能当可信代理")
+	}
+}
+
+// TrackHasInfo：只有 info 级问题才算「有提示」，warn/error 不算。
+func TestTrackHasInfo(t *testing.T) {
+	rec := core.Obj{"id": "t1"}
+	if TrackHasInfo(rec) {
+		t.Fatal("没有问题不该算有提示")
+	}
+	rec["issues"] = []core.Obj{{"level": "warn", "code": "x"}}
+	if TrackHasInfo(rec) {
+		t.Fatal("warn 不该算 info")
+	}
+	rec["issues"] = []core.Obj{{"level": "warn", "code": "x"}, {"level": "info", "code": "y"}}
+	if !TrackHasInfo(rec) {
+		t.Fatal("有 info 应返回 true")
+	}
+}
+
+// viewerAlbums 三种形状都要去掉 dir/path；非 Obj 元素原样保留。
+func TestViewerAlbumsShapes(t *testing.T) {
+	src := core.Obj{"name": "专辑", "dir": "/vol1/音乐/专辑", "path": "/vol1/音乐/专辑/a.flac"}
+	got, _ := viewerAlbums([]core.Obj{src}).([]core.Obj)
+	if len(got) != 1 {
+		t.Fatalf("数量不对：%#v", got)
+	}
+	if _, ok := got[0]["dir"]; ok {
+		t.Fatal("访客视图不该带 dir")
+	}
+	if _, ok := got[0]["path"]; ok {
+		t.Fatal("访客视图不该带 path")
+	}
+	if core.Str(got[0]["name"]) != "专辑" {
+		t.Fatal("其余字段应保留")
+	}
+	// 入参不能被就地删字段。
+	if _, ok := src["dir"]; !ok {
+		t.Fatal("viewerAlbum 改动了入参")
+	}
+
+	mixed, _ := viewerAlbums([]interface{}{src, "不是对象"}).([]interface{})
+	if len(mixed) != 2 || mixed[1] != "不是对象" {
+		t.Fatalf("混合形状处理不对：%#v", mixed)
+	}
+	if got := viewerAlbums("原样"); got != "原样" {
+		t.Fatalf("其他类型应原样返回：%#v", got)
+	}
+}
+
+// currentListenPort：port 文件缺失/非法都回落默认端口，只有合法值才采用。
+func TestCurrentListenPort(t *testing.T) {
+	store.InitPathsForTest()
+	p := filepath.Join(store.DataDir(), "port")
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if got := currentListenPort(); got != DefaultListenPort {
+		t.Fatalf("缺 port 文件应回落默认：%d", got)
+	}
+	for _, bad := range []string{"abc", "0", "70000", ""} {
+		if err := os.WriteFile(p, []byte(bad), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := currentListenPort(); got != DefaultListenPort {
+			t.Fatalf("非法端口 %q 应回落默认：%d", bad, got)
+		}
+	}
+	if err := os.WriteFile(p, []byte(" 9123 \n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := currentListenPort(); got != 9123 {
+		t.Fatalf("应读到 9123：%d", got)
+	}
+}
+
+// organizeCfg：请求体里的 organize 只作为补丁合并，且要过 SanitizeConfigPatch；
+// 非法模板（含 ..）就地丢弃，不能写进后续规划使用的 cfg。
+func TestOrganizeCfgMergeAndSanitize(t *testing.T) {
+	store.InitPathsForTest()
+	cfg := store.LoadConfig()
+	cfg["organize"] = core.Obj{"template": "{专辑}/{曲号} - {歌名}", "out_dir": "/lib"}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// 空 body：原样返回磁盘配置。
+	base, _ := store.LoadConfig()["organize"].(core.Obj)
+	got := organizeCfg(core.Obj{})
+	org, _ := got["organize"].(core.Obj)
+	if core.Str(org["template"]) != core.Str(base["template"]) {
+		t.Fatalf("空 body 应原样返回：%#v", org)
+	}
+
+	// 带 organize 补丁：合法开关合并进来。
+	got2 := organizeCfg(core.Obj{"organize": core.Obj{"delete_source": true}})
+	org2, _ := got2["organize"].(core.Obj)
+	if org2["delete_source"] != true {
+		t.Fatalf("合法字段应合并：%#v", org2)
+	}
+	// 非法模板（含 ..）不生效——否则规划层会把文件写出库根。
+	got3 := organizeCfg(core.Obj{"organize": core.Obj{"template": "../逃出去/{歌名}"}})
+	org3, _ := got3["organize"].(core.Obj)
+	if core.Str(org3["template"]) == "../逃出去/{歌名}" {
+		t.Fatalf("含 .. 的模板必须被丢弃：%#v", org3["template"])
+	}
+	if org3 == nil {
+		t.Fatal("非法补丁后仍要返回可用的 organize 配置")
+	}
+
+	// organize 不是对象 / 是空对象：都不改动。
+	if got := organizeCfg(core.Obj{"organize": "字符串"}); got == nil {
+		t.Fatal("非对象 organize 应原样返回配置")
+	}
+	if got := organizeCfg(core.Obj{"organize": core.Obj{}}); got == nil {
+		t.Fatal("空 organize 应原样返回配置")
+	}
+}
