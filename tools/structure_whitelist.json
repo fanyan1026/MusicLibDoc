@@ -314,10 +314,6 @@
       "lines": 98,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/organize/collect.go:Collect": {
-      "lines": 179,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/organize/organize_region_map.go:AlignRegionMap": {
       "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
