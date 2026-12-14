@@ -95,26 +95,50 @@ func collectLocalArtists() []localArtistName {
 // 后台任务传入的 cfg 带任务取消 ctx，点「取消任务」能立刻中断在途的网易云请求；
 // 总预算仍为 120 秒，parent 取消时立即结束。
 func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
-	locals := collectLocalArtists()
+	r := newAliasSuggest(cfg, parent)
+	r.lookup()
+	return r.output()
+}
+
+// aliasSuggest 是一次联网别名建议的执行状态：待查歌手、并发预算与结果。
+type aliasSuggest struct {
+	cfg    Obj
+	ctx    context.Context
+	cancel context.CancelFunc
+	locals []localArtistName
+	max    int
+	cut    int
+
+	mu       sync.Mutex
+	finished int
+	failed   int
+	results  []onlineArtistLookup
+	errs     []string
+	errItems []Obj
+}
+
+// newAliasSuggest 取本地歌手并按上限截断，再给整批查询一个总预算。
+func newAliasSuggest(cfg Obj, parent context.Context) *aliasSuggest {
 	const maxLookup = 300
-	truncated := 0
-	if len(locals) > maxLookup {
-		truncated = len(locals) - maxLookup
-		locals = locals[:maxLookup]
+	r := &aliasSuggest{cfg: cfg, max: maxLookup}
+	r.locals = collectLocalArtists()
+	if len(r.locals) > maxLookup {
+		r.cut = len(r.locals) - maxLookup
+		r.locals = r.locals[:maxLookup]
 	}
+	r.results = make([]onlineArtistLookup, 0, len(r.locals))
 	// 给整批查询一个总预算：单个请求 8 秒、4 并发、最多 300 位歌手，
 	// 没有总超时最坏能拖十几分钟，页面只能一直转圈。
-	ctx, cancel := context.WithTimeout(parent, onlineAliasTimeout)
-	defer cancel()
-	results := make([]onlineArtistLookup, 0, len(locals))
-	var mu sync.Mutex
+	r.ctx, r.cancel = context.WithTimeout(parent, onlineAliasTimeout)
+	return r
+}
+
+// lookup 4 并发逐位查平台歌手；失败只记前 20 条，总数照实累计。
+func (r *aliasSuggest) lookup() {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
-	finished, failed := 0, 0
-	errs := []string{}
-	errItems := []Obj{}
-	for _, a := range locals {
-		if ctx.Err() != nil {
+	for _, a := range r.locals {
+		if r.ctx.Err() != nil {
 			break
 		}
 		wg.Add(1)
@@ -122,120 +146,148 @@ func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 			defer wg.Done()
 			select {
 			case sem <- struct{}{}:
-			case <-ctx.Done():
+			case <-r.ctx.Done():
 				return
 			}
 			defer func() { <-sem }()
-			hit, err := provider.NeteaseArtistLookupCtx(ctx, cfg, a.Name)
-			mu.Lock()
-			finished++
+			hit, err := provider.NeteaseArtistLookupCtx(r.ctx, r.cfg, a.Name)
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.finished++
 			if err != nil {
-				failed++
-				if len(errs) < 20 && ctx.Err() == nil {
-					errs = append(errs, a.Name+"："+err.Error())
-					errItems = append(errItems, Obj{
-						"error_code":   "alias_lookup_failed",
-						"error_params": core.WithDetail(core.Obj{"name": a.Name}, err),
-						"error":        a.Name + "：" + err.Error(),
-					})
-				}
-				mu.Unlock()
+				r.recordFailure(a.Name, err)
 				return
 			}
 			if hit != nil {
-				results = append(results, onlineArtistLookup{Local: a.Name, Albums: a.Albums, Hit: hit})
+				r.results = append(r.results, onlineArtistLookup{Local: a.Name, Albums: a.Albums, Hit: hit})
 			}
-			mu.Unlock()
 		}(a)
 	}
 	wg.Wait()
+}
 
-	groups := map[int]*onlineArtistGroup{}
-	for _, r := range results {
-		g := groups[r.Hit.ID]
-		if g == nil {
-			g = &onlineArtistGroup{ID: r.Hit.ID, PlatformName: r.Hit.Name}
-			groups[r.Hit.ID] = g
-		}
-		g.Locals = append(g.Locals, localArtistName{Name: r.Local, Albums: r.Albums})
+// recordFailure 记一次失败；调用方必须已持锁。
+func (r *aliasSuggest) recordFailure(name string, err error) {
+	r.failed++
+	if len(r.errs) >= 20 || r.ctx.Err() != nil {
+		return
 	}
+	r.errs = append(r.errs, name+"："+err.Error())
+	r.errItems = append(r.errItems, Obj{
+		"error_code":   "alias_lookup_failed",
+		"error_params": core.WithDetail(core.Obj{"name": name}, err),
+		"error":        name + "：" + err.Error(),
+	})
+}
 
-	var suggestions []Obj
+// output 把命中结果按平台 ID 归组，生成 alias 草稿与汇总字段。
+func (r *aliasSuggest) output() Obj {
+	defer r.cancel()
+	groups := r.group()
+	suggestions := make([]Obj, 0, len(groups))
 	for _, g := range groups {
-		canonical := ""
-		bestAlbums := -1
-		for _, l := range g.Locals {
-			if canonical == "" || l.Albums > bestAlbums || (l.Albums == bestAlbums && l.Name < canonical) {
-				canonical, bestAlbums = l.Name, l.Albums
-			}
+		if s, ok := suggestAliases(g); ok {
+			suggestions = append(suggestions, s)
 		}
-		if canonical == "" {
-			continue
-		}
-		aliasSet := map[string]string{}
-		addAlias := func(name string) {
-			name = strings.TrimSpace(name)
-			if name == "" || scan.ArtistNormKey(name) == scan.ArtistNormKey(canonical) {
-				return
-			}
-			aliasSet[scan.ArtistNormKey(name)] = name
-		}
-		for _, l := range g.Locals {
-			addAlias(l.Name)
-		}
-		// 平台主名和本地写法不同时也要给一条：组里只有一种本地写法时，
-		// 之前 aliasSet 为空直接跳过，用户就看不到「本地名 = 平台名」这条最有用的建议。
-		addAlias(g.PlatformName)
-		if len(aliasSet) == 0 {
-			continue
-		}
-		lines := make([]string, 0, len(aliasSet))
-		for _, a := range aliasSet {
-			lines = append(lines, a+" = "+canonical)
-		}
-		sort.Strings(lines)
-		suggestions = append(suggestions, Obj{
-			"canonical":     canonical,
-			"platform":      "netease",
-			"platform_id":   g.ID,
-			"platform_name": g.PlatformName,
-			"lines":         lines,
-		})
 	}
 	sort.Slice(suggestions, func(i, j int) bool {
 		return core.Str(suggestions[i]["canonical"]) < core.Str(suggestions[j]["canonical"])
 	})
-	note := fmt.Sprintf("已完成 %d/%d 位歌手查询，命中 %d 位，生成 %d 组别名建议", finished, len(locals), len(results), len(suggestions))
-	if failed > 0 {
-		note += fmt.Sprintf("；%d 次请求失败", failed)
-	}
-	timedOut := ctx.Err() != nil
-	if timedOut {
-		note += "（达到 120 秒总时限，已提前结束；可分批再查）"
-	}
-	noteCode := "alias_lookup_note"
-	if failed > 0 {
-		noteCode = "alias_lookup_note_failed"
-	}
-	if timedOut {
-		noteCode = "alias_lookup_note_timeout"
-	}
+	note, noteCode := r.note(len(suggestions))
 	return Obj{
-		"checked":     finished,
-		"requested":   len(locals),
-		"matched":     len(results),
-		"failed":      failed,
+		"checked":     r.finished,
+		"requested":   len(r.locals),
+		"matched":     len(r.results),
+		"failed":      r.failed,
 		"suggested":   len(suggestions),
-		"truncated":   truncated,
-		"timed_out":   timedOut,
-		"errors":      errs,
-		"error_items": errItems,
+		"truncated":   r.cut,
+		"timed_out":   r.ctx.Err() != nil,
+		"errors":      r.errs,
+		"error_items": r.errItems,
 		"note":        note,
 		"note_code":   noteCode,
 		"note_params": core.Obj{
-			"finished": finished, "total": len(locals), "matched": len(results),
-			"suggested": len(suggestions), "failed": failed, "timed_out": timedOut,
+			"finished": r.finished, "total": len(r.locals), "matched": len(r.results),
+			"suggested": len(suggestions), "failed": r.failed, "timed_out": r.ctx.Err() != nil,
 		},
 		"groups": suggestions,
 	}
+}
+
+// group 把同一平台歌手的多条本地写法归到一个组。
+func (r *aliasSuggest) group() map[int]*onlineArtistGroup {
+	groups := map[int]*onlineArtistGroup{}
+	for _, res := range r.results {
+		g := groups[res.Hit.ID]
+		if g == nil {
+			g = &onlineArtistGroup{ID: res.Hit.ID, PlatformName: res.Hit.Name}
+			groups[res.Hit.ID] = g
+		}
+		g.Locals = append(g.Locals, localArtistName{Name: res.Local, Albums: res.Albums})
+	}
+	return groups
+}
+
+// suggestAliases 为一个平台歌手生成「别名 = 主名」草稿；无别名时返回 false。
+func suggestAliases(g *onlineArtistGroup) (Obj, bool) {
+	canonical := ""
+	bestAlbums := -1
+	for _, l := range g.Locals {
+		if canonical == "" || l.Albums > bestAlbums || (l.Albums == bestAlbums && l.Name < canonical) {
+			canonical, bestAlbums = l.Name, l.Albums
+		}
+	}
+	if canonical == "" {
+		return nil, false
+	}
+	aliasSet := map[string]string{}
+	addAlias := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || scan.ArtistNormKey(name) == scan.ArtistNormKey(canonical) {
+			return
+		}
+		aliasSet[scan.ArtistNormKey(name)] = name
+	}
+	for _, l := range g.Locals {
+		addAlias(l.Name)
+	}
+	// 平台主名和本地写法不同时也要给一条：组里只有一种本地写法时，
+	// 之前 aliasSet 为空直接跳过，用户就看不到「本地名 = 平台名」这条最有用的建议。
+	addAlias(g.PlatformName)
+	if len(aliasSet) == 0 {
+		return nil, false
+	}
+	lines := make([]string, 0, len(aliasSet))
+	for _, a := range aliasSet {
+		lines = append(lines, a+" = "+canonical)
+	}
+	sort.Strings(lines)
+	return Obj{
+		"canonical":     canonical,
+		"platform":      "netease",
+		"platform_id":   g.ID,
+		"platform_name": g.PlatformName,
+		"lines":         lines,
+	}, true
+}
+
+// note 生成进度说明与文案码（失败优先于超时归因，两者都报）。
+func (r *aliasSuggest) note(suggested int) (string, string) {
+	note := fmt.Sprintf("已完成 %d/%d 位歌手查询，命中 %d 位，生成 %d 组别名建议",
+		r.finished, len(r.locals), len(r.results), suggested)
+	if r.failed > 0 {
+		note += fmt.Sprintf("；%d 次请求失败", r.failed)
+	}
+	timedOut := r.ctx.Err() != nil
+	if timedOut {
+		note += "（达到 120 秒总时限，已提前结束；可分批再查）"
+	}
+	code := "alias_lookup_note"
+	if r.failed > 0 {
+		code = "alias_lookup_note_failed"
+	}
+	if timedOut {
+		code = "alias_lookup_note_timeout"
+	}
+	return note, code
 }
