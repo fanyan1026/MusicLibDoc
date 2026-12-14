@@ -9,13 +9,13 @@
  * @import main: albumUiState
  * @import ui: hideModal, showModal
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $$ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr } = MLD.i18n;
+import { $$ } from "./01-core.esm.js";
+import { esc, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
 
-function albumCardActions(al) {
+export function albumCardActions(al) {
   const view = `<button data-act="view" data-album="${al.id}" title="${tr("打开专辑详情")}">${tr("查看专辑")}</button>`;
   if (!MLD.actions.albumIsMatched(al)) {
     return view
@@ -30,7 +30,7 @@ function albumCardActions(al) {
 }
 
 /* 多张专辑不复制详情页那排按钮：只生成一张逐张处理的计划 */
-function openAlbumPlan(ids, overwrite, mode) {
+export function openAlbumPlan(ids, overwrite, mode) {
   const wantDownload = mode === "download";
   const list = ids.map(id => MLD.actions.albumById(id)).filter(Boolean);
   if (!list.length) return toast(tr("先勾选专辑"), "err");
@@ -90,8 +90,5 @@ function openAlbumPlan(ids, overwrite, mode) {
 }
 
 /* 专辑卡片动作与多选计划弹窗（视图层）。 */
-MLD.main = MLD.main || {};
-Object.assign(MLD.main, { albumCardActions, openAlbumPlan });
 
 MLD.cmd.on("main.openAlbumPlan", openAlbumPlan);
-})(window.MLD = window.MLD || {});

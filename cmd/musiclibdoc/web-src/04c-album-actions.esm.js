@@ -1,17 +1,17 @@
 /*
  * @export main: albumUiState, selectedDownloadTrackIds, selectedIssueCodes, selectedTrackIds
  * @import actions: localActionsFor
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 const S = MLD.state;
 /* 专辑动作与问题选择：专辑状态、勾选集合、批量修复问题码。
  * 卡片按钮与多张专辑处理计划（视图层）在 04c-album-plan，加载晚于本段。 */
-function selectedTrackIds() {
+export function selectedTrackIds() {
   return Array.from(S.selTracks);
 }
 
 /* 专辑状态统一口径：页面按钮只读这一处，避免卡片、列表、详情各算一套 */
-function albumUiState(al) {
+export function albumUiState(al) {
   const st = (al && al.state) || "";
   const stats = (al && al.stats) || {};
   const matched = !(st === "none" || st === "review");
@@ -27,7 +27,7 @@ function albumUiState(al) {
   return { matched, missing, issues, tracks, diff, fixable };
 }
 
-function selectedIssueCodes(kind) {
+export function selectedIssueCodes(kind) {
   const ids = selectedTrackIds();
   const out = new Set();
   ids.forEach(id => {
@@ -48,7 +48,7 @@ function selectedIssueCodes(kind) {
 
 // 选中曲目里"本地修不了、必须下载歌词"的：缺歌词(lyric_missing) / 有歌词但无时间轴(no_timeline)。
 // 与 selectedIssueCodes 分开：那边的 codes 只给本地修复，这些交给下载任务。
-function selectedDownloadTrackIds() {
+export function selectedDownloadTrackIds() {
   const out = new Set();
   selectedTrackIds().forEach(id => {
     const t = S.tracks[id];
@@ -61,6 +61,3 @@ function selectedDownloadTrackIds() {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
-MLD.main = MLD.main || {};
-Object.assign(MLD.main, { selectedTrackIds, albumUiState, selectedIssueCodes, selectedDownloadTrackIds });
-})(window.MLD = window.MLD || {});

@@ -7,16 +7,17 @@
  * @import tree: openDirTagsEditor
  * @import ui: openCandidates, openEditor, openTrackMetaEditor, previewTrack
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { tr } from "./00-i18n.js";
+import { toast } from "./01-core.esm.js";
+
 const S = MLD.state;
-const { tr } = MLD.i18n;
-const { toast } = MLD.core;
 
 /* 专辑详情页的两块逻辑：整张动作计划、按钮点击分派。
    详情页渲染与页脚绑定在 05 里，本段加载在其后。 */
 
-function albumDetailPlan(al) {
+export function albumDetailPlan(al) {
   const ui = MLD.main.albumUiState(al);
   let primary, secondary;
   if (!ui.matched) {
@@ -49,7 +50,7 @@ function albumDetailPlan(al) {
 }
 
 /* 详情页所有 data-act 的分派；专辑级动作用 al，曲目级动作读按钮上的 data-track。 */
-function handleDetailAction(al, act, btn) {
+export function handleDetailAction(al, act, btn) {
   if (act === "back") {
     S.view = "albums"; S.currentAlbum = null; S.selTracks.clear(); S.filter = "all"; S.statKind = null;
     MLD.cmd.run("main.render");
@@ -89,7 +90,3 @@ function handleDetailAction(al, act, btn) {
   else if (act === "renaudio") MLD.actions.renameAudioTrack(btn.getAttribute("data-track"));
   else if (act === "meta") MLD.ui.openTrackMetaEditor(MLD.actions.trackById(btn.getAttribute("data-track")), null);
 }
-
-MLD.detail = MLD.detail || {};
-Object.assign(MLD.detail, { albumDetailPlan, handleDetailAction });
-})(window.MLD = window.MLD || {});

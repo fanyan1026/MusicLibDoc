@@ -54,10 +54,10 @@
       "02a-library-stats.esm.js": [
         "library.hasInfoIssue"
       ],
-      "05b-track-card.js": [
+      "05b-track-card.esm.js": [
         "detail.trackActionButtons"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.flagTrack",
         "actions.trackById"
       ],
@@ -108,7 +108,7 @@
       "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
-      "05a1-album-pager.js": [
+      "05a1-album-pager.esm.js": [
         "detail.pageMeta",
         "detail.pagerHtml",
         "detail.setPager"
@@ -145,7 +145,7 @@
       "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
-      "05a1-album-pager.js": [
+      "05a1-album-pager.esm.js": [
         "detail.pageMeta",
         "detail.pagerHtml",
         "detail.setPager"
@@ -208,7 +208,7 @@
       "03b-dir-tree-norm.esm.js": [
         "tree.coreNormPath"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.withDryRun"
       ],
       "07-modal.esm.js": [
@@ -269,7 +269,7 @@
       "03b-dir-tree-norm.esm.js": [
         "tree.dirKey"
       ],
-      "04b2-category-menu.js": [
+      "04b2-category-menu.esm.js": [
         "main.renderMenu"
       ]
     },
@@ -291,7 +291,7 @@
       "02-library.esm.js": [
         "library.ensureAlbumTracks"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.withDryRun"
       ],
       "07-modal.esm.js": [
@@ -317,10 +317,10 @@
       "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
-      "04b2-category-menu.js": [
+      "04b2-category-menu.esm.js": [
         "main.renderMenu"
       ],
-      "05a-album-grid.js": [
+      "05a-album-grid.esm.js": [
         "detail.renderGrid"
       ]
     },
@@ -332,7 +332,7 @@
         "library.hasInfoIssue"
       ]
     },
-    "04b2-category-menu.js": {
+    "04b2-category-menu.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -350,12 +350,12 @@
         "main.categoryCounts"
       ]
     },
-    "04c-album-actions.js": {
-      "06a-actions-core.js": [
+    "04c-album-actions.esm.js": {
+      "06a-actions-core.esm.js": [
         "actions.localActionsFor"
       ]
     },
-    "04c-album-plan.js": {
+    "04c-album-plan.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -366,7 +366,7 @@
         "core.toast",
         "dom.$$"
       ],
-      "04c-album-actions.js": [
+      "04c-album-actions.esm.js": [
         "main.albumUiState"
       ],
       "06b-download-fix.js": [
@@ -395,19 +395,19 @@
         "core.api",
         "core.toast"
       ],
-      "04c-album-actions.js": [
+      "04c-album-actions.esm.js": [
         "main.selectedDownloadTrackIds",
         "main.selectedIssueCodes",
         "main.selectedTrackIds"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.withDryRun"
       ],
       "06c-actions-album.js": [
         "actions.batchFixTracks"
       ]
     },
-    "04d1-tool-actions.js": {
+    "04d1-tool-actions.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -422,16 +422,16 @@
       "03c-dir-tree-bind.esm.js": [
         "tree.tracksInDir"
       ],
-      "04d1a-tool-views.js": [
+      "04d1a-tool-views.esm.js": [
         "main.toolActionsAlbumsHtml",
         "main.toolActionsDirHtml",
         "main.toolActionsTracksHtml"
       ],
-      "05a-album-grid.js": [
+      "05a-album-grid.esm.js": [
         "detail.viewAlbums"
       ]
     },
-    "04d1a-tool-views.js": {
+    "04d1a-tool-views.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -456,7 +456,7 @@
         "core.esc"
       ]
     },
-    "05-album-detail.js": {
+    "05-album-detail.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -473,23 +473,23 @@
       "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
-      "04b2-category-menu.js": [
+      "04b2-category-menu.esm.js": [
         "main.renderMenu"
       ],
       "04d2-album-badges.esm.js": [
         "main.albumStateTags"
       ],
-      "05a-album-grid.js": [
+      "05a-album-grid.esm.js": [
         "detail.renderGrid"
       ],
-      "05a0-album-actions.js": [
+      "05a0-album-actions.esm.js": [
         "detail.albumDetailPlan",
         "detail.handleDetailAction"
       ],
-      "05a1-album-pager.js": [
+      "05a1-album-pager.esm.js": [
         "detail.setPager"
       ],
-      "05b-track-card.js": [
+      "05b-track-card.esm.js": [
         "detail.albumTrackCardHtml"
       ],
       "07-modal.esm.js": [
@@ -497,7 +497,7 @@
         "ui.showModal"
       ]
     },
-    "05a-album-grid.js": {
+    "05a-album-grid.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -516,10 +516,10 @@
       "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
-      "04b2-category-menu.js": [
+      "04b2-category-menu.esm.js": [
         "main.renderMenu"
       ],
-      "04c-album-plan.js": [
+      "04c-album-plan.esm.js": [
         "main.albumCardActions"
       ],
       "04d2-album-badges.esm.js": [
@@ -527,7 +527,7 @@
         "main.albumNameLine",
         "main.albumStateTags"
       ],
-      "05a1-album-pager.js": [
+      "05a1-album-pager.esm.js": [
         "detail.pageMeta",
         "detail.pagerHtml",
         "detail.setPager"
@@ -544,7 +544,7 @@
         "actions.scrapeAlbumTags"
       ]
     },
-    "05a0-album-actions.js": {
+    "05a0-album-actions.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -555,10 +555,10 @@
       "03a-dir-tags.esm.js": [
         "tree.openDirTagsEditor"
       ],
-      "04c-album-actions.js": [
+      "04c-album-actions.esm.js": [
         "main.albumUiState"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.flagTrack",
         "actions.trackById"
       ],
@@ -597,7 +597,7 @@
         "ui.openEditor"
       ]
     },
-    "05a1-album-pager.js": {
+    "05a1-album-pager.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -606,7 +606,7 @@
         "dom.$"
       ]
     },
-    "05b-track-card.js": {
+    "05b-track-card.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trIssueLabel",
@@ -616,19 +616,19 @@
       "01-core.esm.js": [
         "core.esc"
       ],
-      "05b1-track-action-plan.js": [
+      "05b1-track-action-plan.esm.js": [
         "detail.trackActionPlan"
       ]
     },
-    "05b1-track-action-plan.js": {
+    "05b1-track-action-plan.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.hasFixable"
       ]
     },
-    "06a-actions-core.js": {
+    "06a-actions-core.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem",
@@ -657,7 +657,7 @@
         "core.esc",
         "core.toast"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.dryRunNow",
         "actions.trackById",
         "actions.withDryRun"
@@ -674,7 +674,7 @@
         "core.toast",
         "dom.$"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.runQueryJob"
       ],
       "06b1-download-preview.js": [
@@ -704,7 +704,7 @@
         "dom.$",
         "dom.$$"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.startJob",
         "actions.withDryRun"
       ],
@@ -745,7 +745,7 @@
       "02-library.esm.js": [
         "library.ensureAlbumTracks"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.localActionsFor",
         "actions.startJob",
         "actions.withDryRun"
@@ -776,10 +776,10 @@
       "02-library.esm.js": [
         "library.ensureAlbumTracks"
       ],
-      "04c-album-actions.js": [
+      "04c-album-actions.esm.js": [
         "main.selectedTrackIds"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.dryRunNow",
         "actions.localActionsFor",
         "actions.startJob",
@@ -804,7 +804,7 @@
         "library.ensureAlbumTracks",
         "library.loadLibrary"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.startJob",
         "actions.withDryRun"
       ],
@@ -857,7 +857,7 @@
         "dom.$",
         "dom.$$"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.runQueryJob"
       ],
       "06c-actions-album.js": [
@@ -923,7 +923,7 @@
         "dom.$$",
         "net.api"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.runQueryJob",
         "actions.startJob",
         "actions.withDryRun"
@@ -1106,7 +1106,7 @@
         "core.jobPct",
         "dom.$"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.syncJobbarSpace"
       ],
       "08a-job-result.esm.js": [
@@ -1348,7 +1348,7 @@
         "core.esc",
         "dom.$"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.runQueryJob"
       ]
     },
@@ -1536,7 +1536,7 @@
         "core.toast",
         "dom.$"
       ],
-      "04b2-category-menu.js": [
+      "04b2-category-menu.esm.js": [
         "main.renderMenu"
       ],
       "09c0-intake-model.esm.js": [
@@ -1612,7 +1612,7 @@
         "core.toast",
         "dom.$"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.startJob"
       ],
       "09a1a-tool-init.js": [
@@ -1728,7 +1728,7 @@
         "dom.$",
         "net.api"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.startJob"
       ],
       "07-modal.esm.js": [
@@ -1904,16 +1904,16 @@
         "main.flagTracks",
         "main.markAlbums"
       ],
-      "04c-album-actions.js": [
+      "04c-album-actions.esm.js": [
         "main.selectedTrackIds"
       ],
       "04c1-fix-actions.esm.js": [
         "main.batchFixSelected"
       ],
-      "04d1-tool-actions.js": [
+      "04d1-tool-actions.esm.js": [
         "main.selectCurrentList"
       ],
-      "05a-album-grid.js": [
+      "05a-album-grid.esm.js": [
         "detail.viewAlbums"
       ],
       "06b2-download-fix-actions.js": [
@@ -1945,7 +1945,7 @@
       "02a-library-stats.esm.js": [
         "library.openStatTracks"
       ],
-      "05-album-detail.js": [
+      "05-album-detail.esm.js": [
         "detail.setMoreTools",
         "detail.setSidebar"
       ],
@@ -2085,13 +2085,13 @@
         "dom.$$",
         "net.api"
       ],
-      "04d1-tool-actions.js": [
+      "04d1-tool-actions.esm.js": [
         "main.selectCurrentList"
       ],
-      "05a-album-grid.js": [
+      "05a-album-grid.esm.js": [
         "detail.bindGridSearch"
       ],
-      "06a-actions-core.js": [
+      "06a-actions-core.esm.js": [
         "actions.startJob",
         "actions.syncJobbarSpace"
       ],
@@ -2163,7 +2163,7 @@
         "library.loadLibrary",
         "library.loadStatus"
       ],
-      "05-album-detail.js": [
+      "05-album-detail.esm.js": [
         "detail.isNarrow",
         "detail.setMoreTools",
         "detail.setSidebar"

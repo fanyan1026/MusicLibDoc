@@ -4,13 +4,14 @@
  * @import core: esc
  * @import detail: trackActionPlan
  * @import i18n: tr, trIssueLabel, trLyricReview, trServer
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { esc } = MLD.core;
-const { tr, trServer, trIssueLabel, trLyricReview } = MLD.i18n;
+import { esc } from "./01-core.esm.js";
+import { tr, trServer, trIssueLabel, trLyricReview } from "./00-i18n.js";
 
-function trackActionButtons(t, dataAttr, opts) {
+const S = MLD.state;
+
+export function trackActionButtons(t, dataAttr, opts) {
   const plan = MLD.detail.trackActionPlan(t, opts);
   const btn = (x, primary) =>
     `<button class="btn small ${primary ? "primary-ghost" : "ghost"}" ${dataAttr}="${x.act}" data-track="${esc(t.id)}"${x.code ? ` data-code="${esc(x.code)}"` : ""}${x.disabled ? " disabled" : ""}${x.title ? ` title="${esc(x.title)}"` : ""}>${x.label}</button>`;
@@ -18,11 +19,11 @@ function trackActionButtons(t, dataAttr, opts) {
   return all.map((x, i) => btn(x, i === 0)).join("");
 }
 
-function albumTrackToolsHtml(t) {
+export function albumTrackToolsHtml(t) {
   return trackActionButtons(t, "data-act", { showAlbum: false });
 }
 
-function albumTrackCardHtml(t, al) {
+export function albumTrackCardHtml(t, al) {
   const st = ({ bad: tr("严重"), warn: tr("警告"), ok: tr("正常") })[t.status] || esc(t.status || "");
   const meta = [];
   if (t.duration) meta.push(Number(t.duration).toFixed(0) + "s");
@@ -62,7 +63,3 @@ function albumTrackCardHtml(t, al) {
 }
 
 /* 曲目卡片模板。 */
-Object.assign(MLD.detail, {
-  trackActionButtons, albumTrackToolsHtml, albumTrackCardHtml,
-});
-})(window.MLD = window.MLD || {});

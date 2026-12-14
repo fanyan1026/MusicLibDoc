@@ -1853,10 +1853,14 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { MENU_TABS, categoryCounts });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 类目菜单与类目点击：切换全库/范围、专辑/曲目两种口径。
    类目计数与类目表在 04b1 里，加载早于本段。 */
@@ -1944,11 +1948,14 @@ function renderMenu() {
   const activeTab = $("#filterChips .menu-tab.active");
   if (activeTab) activeTab.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.main = MLD.main || {};
-MLD.main.renderMenu = renderMenu;
+Object.assign(MLD.main, { renderMenu });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 const S = MLD.state;
 /* 专辑动作与问题选择：专辑状态、勾选集合、批量修复问题码。
  * 卡片按钮与多张专辑处理计划（视图层）在 04c-album-plan，加载晚于本段。 */
@@ -2007,18 +2014,20 @@ function selectedDownloadTrackIds() {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.main = MLD.main || {};
-Object.assign(MLD.main, { selectedTrackIds, albumUiState, selectedIssueCodes, selectedDownloadTrackIds });
+Object.assign(MLD.main, { albumUiState, selectedDownloadTrackIds, selectedIssueCodes, selectedTrackIds });
 })(window.MLD = window.MLD || {});
-/* 专辑卡片按钮与「逐张处理」计划弹窗：只负责按钮文案与弹窗渲染，状态口径统一取
- * MLD.main.albumUiState（04c 定义）。
-
- */
 (function (MLD) {
 const { $$ } = MLD.dom;
 const { esc, toast } = MLD.core;
 const { tr } = MLD.i18n;
 
+/* 专辑卡片按钮与「逐张处理」计划弹窗：只负责按钮文案与弹窗渲染，状态口径统一取
+ * MLD.main.albumUiState（04c 定义）。
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 function albumCardActions(al) {
   const view = `<button data-act="view" data-album="${al.id}" title="${tr("打开专辑详情")}">${tr("查看专辑")}</button>`;
   if (!MLD.actions.albumIsMatched(al)) {
@@ -2094,10 +2103,11 @@ function openAlbumPlan(ids, overwrite, mode) {
 }
 
 /* 专辑卡片动作与多选计划弹窗（视图层）。 */
-MLD.main = MLD.main || {};
-Object.assign(MLD.main, { albumCardActions, openAlbumPlan });
 
 MLD.cmd.on("main.openAlbumPlan", openAlbumPlan);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.main = MLD.main || {};
+Object.assign(MLD.main, { albumCardActions, openAlbumPlan });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { api, toast } = MLD.core;
@@ -2161,13 +2171,15 @@ async function batchFixSelected(kind) {
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { autoDownloadForFix, batchFixSelected });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 /* 工具动作栏分发与当前列表全选；三类视图的按钮文案在 04d1a-tool-views（加载晚于本段）。 */
 function renderToolActions() {
   const box = $("#toolActions");
@@ -2216,18 +2228,21 @@ function selectCurrentList(on) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
-MLD.main = MLD.main || {};
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("main.renderToolActions", renderToolActions);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.main = MLD.main || {};
 Object.assign(MLD.main, { renderToolActions, selectCurrentList });
 })(window.MLD = window.MLD || {});
+(function (MLD) {
+const { tr } = MLD.i18n;
+
 /* 工具动作栏的三类视图：目录模式、统计曲目模式、专辑模式。
  * 只算「该显示哪些按钮」，不读写勾选状态；分发在 04d1-tool-actions（加载早于本段）。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 const S = MLD.state;
-const { tr } = MLD.i18n;
 
 function toolActionsDirHtml(nT) {
   // 目录模式固定显示目录专属工具，不随专辑模式的 view 变化。
@@ -2287,8 +2302,9 @@ function toolActionsAlbumsHtml(sub, nA, rowCount) {
 }
 
 /* 工具动作栏三类视图（纯计算）。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.main = MLD.main || {};
-Object.assign(MLD.main, { toolActionsDirHtml, toolActionsTracksHtml, toolActionsAlbumsHtml });
+Object.assign(MLD.main, { toolActionsAlbumsHtml, toolActionsDirHtml, toolActionsTracksHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc } = MLD.core;
@@ -2364,10 +2380,14 @@ MLD.main = MLD.main || {};
 Object.assign(MLD.main, { albumIssueTags, albumNameLine, albumStateTags });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, mediaUrl } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* ---------------- 手机端布局开关 ---------------- */
 function isNarrow() {
@@ -2462,27 +2482,30 @@ function confirmDo(title, bodyHtml, okText, onOk) {
 }
 
 /* 专辑详情页、手机端布局与确认框。 */
-MLD.detail = MLD.detail || {};
-Object.assign(MLD.detail, {
-  isNarrow, setSidebar, setMoreTools, openAlbum, renderDetail,
-});
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("detail.openAlbum", openAlbum);
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("detail.renderDetail", renderDetail);
-MLD.ui = MLD.ui || {};
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("ui.confirmDo", confirmDo);
-MLD.ui.confirmDo = confirmDo;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.detail = MLD.detail || {};
+MLD.ui = MLD.ui || {};
+Object.assign(MLD.detail, { isNarrow, openAlbum, renderDetail, setMoreTools, setSidebar });
+Object.assign(MLD.ui, { confirmDo });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, mediaUrl, GRID_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 当前筛选（含视图内搜索）命中的专辑 —— 「全选」和渲染网格共用同一份口径 */
 function viewAlbums() {
@@ -2601,17 +2624,20 @@ function refocusSearch(input) {
 }
 
 /* 专辑网格、分页与视图内搜索。 */
-Object.assign(MLD.detail, {
-  viewAlbums, renderGrid,
-  bindGridSearch, refocusSearch,
-});
 // 分页器与详情页都要重绘网格；登记成命令把「网格 → 分页器」这条边也反转掉。
 MLD.cmd.on("detail.renderGrid", renderGrid);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.detail = MLD.detail || {};
+Object.assign(MLD.detail, { bindGridSearch, refocusSearch, renderGrid, viewAlbums });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { tr } = MLD.i18n;
 const { toast } = MLD.core;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 专辑详情页的两块逻辑：整张动作计划、按钮点击分派。
    详情页渲染与页脚绑定在 05 里，本段加载在其后。 */
@@ -2689,14 +2715,18 @@ function handleDetailAction(al, act, btn) {
   else if (act === "renaudio") MLD.actions.renameAudioTrack(btn.getAttribute("data-track"));
   else if (act === "meta") MLD.ui.openTrackMetaEditor(MLD.actions.trackById(btn.getAttribute("data-track")), null);
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.detail = MLD.detail || {};
 Object.assign(MLD.detail, { albumDetailPlan, handleDetailAction });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 分页：专辑网格与曲目清单共用一套页码与翻页按钮。 */
 function pageMeta(total, page, size) {
@@ -2758,16 +2788,19 @@ function setPager(html) {
     });
   }
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.detail = MLD.detail || {};
 Object.assign(MLD.detail, { pageMeta, pageNumbers, pagerHtml, setPager });
 })(window.MLD = window.MLD || {});
-/* 曲目卡片与按钮模板。动作计划（主/次/更多动作怎么算）在 05b1，加载晚于本段，
- * 因此按钮渲染只在调用时取 MLD.detail.trackActionPlan。
- */
 (function (MLD) {
-const S = MLD.state;
 const { esc } = MLD.core;
 const { tr, trServer, trIssueLabel, trLyricReview } = MLD.i18n;
+
+/* 曲目卡片与按钮模板。动作计划（主/次/更多动作怎么算）在 05b1，加载晚于本段，
+ * 因此按钮渲染只在调用时取 MLD.detail.trackActionPlan。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function trackActionButtons(t, dataAttr, opts) {
   const plan = MLD.detail.trackActionPlan(t, opts);
@@ -2821,16 +2854,18 @@ function albumTrackCardHtml(t, al) {
 }
 
 /* 曲目卡片模板。 */
-Object.assign(MLD.detail, {
-  trackActionButtons, albumTrackToolsHtml, albumTrackCardHtml,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.detail = MLD.detail || {};
+Object.assign(MLD.detail, { albumTrackCardHtml, albumTrackToolsHtml, trackActionButtons });
 })(window.MLD = window.MLD || {});
+(function (MLD) {
+const { tr } = MLD.i18n;
+
 /* 单曲动作计划：给定一首曲目与渲染选项，算出「主按钮 / 次按钮 / 更多动作」三组动作及
  * 按钮文案。纯计算，不碰 DOM、不发请求；模板渲染在 05b（加载早于本段）。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 const S = MLD.state;
-const { tr } = MLD.i18n;
 
 function trackFixLabel(t) {
   const issue = (t.issues || []).find(i => i.fix && !i.manual && i.fix !== "download_lyric" && i.fix !== "replace_lyric") || {};
@@ -2909,15 +2944,19 @@ function trackActionPlan(t, opts) {
 }
 
 /* 曲目动作计划（纯计算）。 */
-Object.assign(MLD.detail, {
-  trackFixLabel, trackActionPlan,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.detail = MLD.detail || {};
+Object.assign(MLD.detail, { trackActionPlan, trackFixLabel });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr, trServer, trApiItem } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 /* 动作基础层：曲目查找、标记、可修动作、dry-run、任务提交。内嵌歌词两动作在 06a1。 */
 function trackById(id) {
   for (const a of (S.lib.albums || [])) {
@@ -3027,8 +3066,9 @@ function runQueryJob(promise, desc, request) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { trackById, flagTrack, localActionsFor, hasFixable, dryRunNow, withDryRun, syncJobbarSpace, startJob, runQueryJob });
+Object.assign(MLD.actions, { dryRunNow, flagTrack, hasFixable, localActionsFor, runQueryJob, startJob, syncJobbarSpace, trackById, withDryRun });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc, api, toast } = MLD.core;

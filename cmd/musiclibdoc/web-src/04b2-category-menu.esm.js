@@ -5,16 +5,17 @@
  * @import i18n: tr
  * @import main: categoryCounts, updateSelInfo
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.esm.js";
+import { esc, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr } = MLD.i18n;
 
 /* 类目菜单与类目点击：切换全库/范围、专辑/曲目两种口径。
    类目计数与类目表在 04b1 里，加载早于本段。 */
-function renderMenu() {
+export function renderMenu() {
   // 目录模式是独立模式：顶部不显示专辑类目 chips（那些会切到专辑模式），
   // 只留目录专属动作栏，避免两个模式的入口混在一起。
   if (S.sideTab === "dir") {
@@ -98,7 +99,3 @@ function renderMenu() {
   const activeTab = $("#filterChips .menu-tab.active");
   if (activeTab) activeTab.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
-
-MLD.main = MLD.main || {};
-MLD.main.renderMenu = renderMenu;
-})(window.MLD = window.MLD || {});

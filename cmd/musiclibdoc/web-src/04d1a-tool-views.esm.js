@@ -5,12 +5,13 @@
  * @import library: statRows
  * @import main: menuBtn
  * @import tree: selectedTracksInDir, tracksInDir
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { tr } = MLD.i18n;
+import { tr } from "./00-i18n.js";
 
-function toolActionsDirHtml(nT) {
+const S = MLD.state;
+
+export function toolActionsDirHtml(nT) {
   // 目录模式固定显示目录专属工具，不随专辑模式的 view 变化。
   const rows = S.dirFilter ? MLD.tree.tracksInDir(S.dirFilter).length : 0;
   // 快速修改标签只认右侧勾选的曲目，不再默认整夹全选。
@@ -20,7 +21,7 @@ function toolActionsDirHtml(nT) {
     + MLD.main.menuBtn("sel_none", tr("取消全选"), { disabled: !rows || !nT });
 }
 
-function toolActionsTracksHtml(kind, nT) {
+export function toolActionsTracksHtml(kind, nT) {
   const rows = MLD.library.statRows(kind).length;
   const noneT = nT === 0;
   const tabName = { missing: tr("缺歌词"), bad: tr("严重"), warn: tr("警告"), ok: tr("正常"), info: tr("提醒") }[kind] || tr("曲目");
@@ -42,7 +43,7 @@ function toolActionsTracksHtml(kind, nT) {
   return html || `<span class="menu-empty">${tr("当前类目没有可用动作")}</span>`;
 }
 
-function toolActionsAlbumsHtml(sub, nA, rowCount) {
+export function toolActionsAlbumsHtml(sub, nA, rowCount) {
   const noneA = nA === 0;
   const sufA = nA ? tr("（{n} 张）", { n: nA }) : "";
   const sufRow = rowCount ? tr("（{n} 张）", { n: rowCount }) : "";
@@ -68,6 +69,3 @@ function toolActionsAlbumsHtml(sub, nA, rowCount) {
 }
 
 /* 工具动作栏三类视图（纯计算）。 */
-MLD.main = MLD.main || {};
-Object.assign(MLD.main, { toolActionsDirHtml, toolActionsTracksHtml, toolActionsAlbumsHtml });
-})(window.MLD = window.MLD || {});

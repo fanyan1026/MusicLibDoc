@@ -9,13 +9,14 @@
  * @import tree: tracksInDir
  * @import cmd: on, run
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { tr } = MLD.i18n;
 /* 工具动作栏分发与当前列表全选；三类视图的按钮文案在 04d1a-tool-views（加载晚于本段）。 */
-function renderToolActions() {
+export function renderToolActions() {
   const box = $("#toolActions");
   if (!box) return;
   if (S.viewer) {
@@ -45,7 +46,7 @@ function renderToolActions() {
 }
 
 /* 全选/取消全选只作用于当前列表，不再动全库 */
-function selectCurrentList(on) {
+export function selectCurrentList(on) {
   if (S.sideTab === "dir") {
     if (!S.dirFilter) return;
     const ids = MLD.tree.tracksInDir(S.dirFilter).map(t => t.id);
@@ -62,9 +63,6 @@ function selectCurrentList(on) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
-MLD.main = MLD.main || {};
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("main.renderToolActions", renderToolActions);
-Object.assign(MLD.main, { renderToolActions, selectCurrentList });
-})(window.MLD = window.MLD || {});

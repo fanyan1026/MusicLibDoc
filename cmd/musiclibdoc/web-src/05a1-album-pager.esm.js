@@ -3,20 +3,21 @@
  * @import cmd: run
  * @import dom: $
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { tr } = MLD.i18n;
 
 /* 分页：专辑网格与曲目清单共用一套页码与翻页按钮。 */
-function pageMeta(total, page, size) {
+export function pageMeta(total, page, size) {
   const pages = Math.max(1, Math.ceil(total / size));
   const cur = Math.min(Math.max(1, Number(page) || 1), pages);
   return { page: cur, pages, start: (cur - 1) * size, end: Math.min(total, cur * size) };
 }
 
-function pageNumbers(cur, pages) {
+export function pageNumbers(cur, pages) {
   const out = [];
   const add = n => { if (!out.includes(n)) out.push(n); };
   add(1);
@@ -29,7 +30,7 @@ function pageNumbers(cur, pages) {
 }
 
 // attr：grid 用 gpage，曲目清单用 spage，避免两套分页按钮互相抢事件
-function pagerHtml(page, pages, total, unit, attr) {
+export function pagerHtml(page, pages, total, unit, attr) {
   if (!total) return "";
   if (pages <= 1) return `<div class="pager"><span class="pager-info">${tr("共 {total} {unit}", { total, unit })}</span></div>`;
   const nums = pageNumbers(page, pages).map(n => n === "..."
@@ -43,7 +44,7 @@ function pagerHtml(page, pages, total, unit, attr) {
   </div>`;
 }
 
-function setPager(html) {
+export function setPager(html) {
   const el = $("#pageFoot");
   if (!el) return;
   el.innerHTML = html || "";
@@ -69,6 +70,3 @@ function setPager(html) {
     });
   }
 }
-
-Object.assign(MLD.detail, { pageMeta, pageNumbers, pagerHtml, setPager });
-})(window.MLD = window.MLD || {});

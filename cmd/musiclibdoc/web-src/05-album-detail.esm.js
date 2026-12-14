@@ -9,23 +9,24 @@
  * @import main: albumStateTags, renderMenu, updateSelInfo
  * @import ui: hideModal, showModal
  * @import cmd: on
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.esm.js";
+import { esc, mediaUrl } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, mediaUrl } = MLD.core;
-const { tr } = MLD.i18n;
 
 /* ---------------- 手机端布局开关 ---------------- */
-function isNarrow() {
+export function isNarrow() {
   try { return window.matchMedia("(max-width: 720px)").matches; } catch (e) { return false; }
 }
-function setSidebar(open) {
+export function setSidebar(open) {
   document.body.classList.toggle("side-open", !!open);
   const b = $("#btnSidebar");
   if (b) b.setAttribute("aria-expanded", open ? "true" : "false");
 }
-function setMoreTools(open) {
+export function setMoreTools(open) {
   const box = $("#menuSettings");
   if (!box) return;
   box.classList.toggle("more-open", open);
@@ -34,7 +35,7 @@ function setMoreTools(open) {
   if (b) b.textContent = open ? tr("收起设置") : tr("更多设置");
 }
 
-async function openAlbum(id) {
+export async function openAlbum(id) {
   S.currentAlbum = id;
   S.view = "detail";
   S.filter = "all";
@@ -54,7 +55,7 @@ async function openAlbum(id) {
 
 /* 详情页渲染：头信息、整张动作按钮、曲目列表与按钮绑定。
    动作计划与分派在 05a0 里，加载晚于本段，统一走 MLD.detail 运行时取。 */
-function renderDetail() {
+export function renderDetail() {
   MLD.detail.setPager("");
   const al = (S.lib.albums || []).find(a => a.id === S.currentAlbum);
   if (!al) { S.view = "albums"; return MLD.detail.renderGrid(); }
@@ -93,7 +94,7 @@ function renderDetail() {
 }
 
 /* ---------------- 动作 ---------------- */
-function confirmDo(title, bodyHtml, okText, onOk) {
+export function confirmDo(title, bodyHtml, okText, onOk) {
   // 统一确认框：只能点「关闭」或点确认按钮关掉（1.8.31 起遮罩点击一律不关）
   MLD.ui.showModal(title, "", `
     <div class="hint" style="font-size:14px;line-height:1.8">${bodyHtml}</div>
@@ -109,19 +110,12 @@ function confirmDo(title, bodyHtml, okText, onOk) {
 }
 
 /* 专辑详情页、手机端布局与确认框。 */
-MLD.detail = MLD.detail || {};
-Object.assign(MLD.detail, {
-  isNarrow, setSidebar, setMoreTools, openAlbum, renderDetail,
-});
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("detail.openAlbum", openAlbum);
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("detail.renderDetail", renderDetail);
-MLD.ui = MLD.ui || {};
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("ui.confirmDo", confirmDo);
-MLD.ui.confirmDo = confirmDo;
-})(window.MLD = window.MLD || {});

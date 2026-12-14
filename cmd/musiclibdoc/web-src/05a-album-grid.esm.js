@@ -8,15 +8,16 @@
  * @import library: renderDirTracks
  * @import main: albumCardActions, albumIssueTags, albumNameLine, albumStateTags, renderMenu, updateSelInfo
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.esm.js";
+import { esc, mediaUrl, GRID_PAGE_SIZE } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, mediaUrl, GRID_PAGE_SIZE } = MLD.core;
-const { tr } = MLD.i18n;
 
 /* 当前筛选（含视图内搜索）命中的专辑 —— 「全选」和渲染网格共用同一份口径 */
-function viewAlbums() {
+export function viewAlbums() {
   const albums = (S.lib.albums || []).filter(al => {
     if (S.artistFilter && al.artist_id !== S.artistFilter) return false;
     const st = al.stats || {};
@@ -35,7 +36,7 @@ function viewAlbums() {
     ((al.name || "") + " " + (al.artist || "") + " " + (al.dir_name || "")).toLowerCase().includes(kw)) : albums;
 }
 
-function renderGrid() {
+export function renderGrid() {
   const matched = viewAlbums();
   const kw = (S.search || "").trim();
   const artist = S.artistFilter ? (S.lib.artists || []).find(a => a.id === S.artistFilter) : null;
@@ -92,7 +93,7 @@ function renderGrid() {
   }));
 }
 
-function bindGridSearch() {
+export function bindGridSearch() {
   const input = $("#gridSearch");
   if (!input) return;
   let timer = null;
@@ -123,7 +124,7 @@ function bindGridSearch() {
 }
 
 // 搜索输入后重新聚焦并把光标放到末尾（渲染会重建 DOM，输入框本身不变但焦点可能丢）。
-function refocusSearch(input) {
+export function refocusSearch(input) {
   const again = input || $("#gridSearch");
   if (!again) return;
   again.focus();
@@ -132,10 +133,5 @@ function refocusSearch(input) {
 }
 
 /* 专辑网格、分页与视图内搜索。 */
-Object.assign(MLD.detail, {
-  viewAlbums, renderGrid,
-  bindGridSearch, refocusSearch,
-});
 // 分页器与详情页都要重绘网格；登记成命令把「网格 → 分页器」这条边也反转掉。
 MLD.cmd.on("detail.renderGrid", renderGrid);
-})(window.MLD = window.MLD || {});

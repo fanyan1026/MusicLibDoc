@@ -3,12 +3,13 @@
  * @export detail: trackActionPlan, trackFixLabel
  * @import actions: hasFixable
  * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { tr } = MLD.i18n;
+import { tr } from "./00-i18n.js";
 
-function trackFixLabel(t) {
+const S = MLD.state;
+
+export function trackFixLabel(t) {
   const issue = (t.issues || []).find(i => i.fix && !i.manual && i.fix !== "download_lyric" && i.fix !== "replace_lyric") || {};
   const byAction = {
     rename_lrc: tr("重命名歌词"),
@@ -37,7 +38,7 @@ function trackFixLabel(t) {
   return byAction[issue.fix] || byCode[issue.code] || tr("修复此问题");
 }
 
-function trackActionPlan(t, opts) {
+export function trackActionPlan(t, opts) {
   const q = opts || {};
   const inst = !!(t.manual && t.manual.instrumental);
   const hasLrc = !!(t.lrc_name || t.lrc_path);
@@ -85,7 +86,3 @@ function trackActionPlan(t, opts) {
 }
 
 /* 曲目动作计划（纯计算）。 */
-Object.assign(MLD.detail, {
-  trackFixLabel, trackActionPlan,
-});
-})(window.MLD = window.MLD || {});
