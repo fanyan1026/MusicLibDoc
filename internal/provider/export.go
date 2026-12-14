@@ -9,7 +9,9 @@ import (
 // 手工维护：本文件只保留必须导出的别名与真实现，勿由迁移脚本覆盖。
 // 常量经导出别名暴露包内小写常量；下列函数均为真实现而非薄包装。
 
-const (
+// 这些入口是变量（不是常量）：单测会把它们指到本地测试服务器。
+// 导出别名按值拷贝，保持既有调用方读到的默认地址不变。
+var (
 	QQMusicu     = qqMusicu
 	QQSingleSong = qqSingleSong
 	QQSmartbox   = qqSmartbox

@@ -481,13 +481,18 @@ func ProviderCookie(cfg Obj, name string) string {
 const (
 	NeteaseWebBase    = "https://music.163.com"
 	QQWebBase         = "https://y.qq.com"
-	QQAlbumInfoURL    = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg"
-	LRCLIBAPIBase     = "https://lrclib.net/api/"
 	MusicBrainzWSBase = "https://musicbrainz.org/ws/2"
 
 	// 项目自身地址，以及 GitHub Release 更新检查入口。
 	ProjectURL             = "https://github.com/fanyan1026/MusicLibDoc"
 	GitHubReleaseLatestURL = "https://api.github.com/repos/fanyan1026/MusicLibDoc/releases/latest"
+)
+
+// 下列入口是变量而非常量：单测需要把它们指到本地测试服务器，
+// 才能在不联网的前提下覆盖平台解析分支（与 neteaseHosts 的做法一致）。
+var (
+	QQAlbumInfoURL = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg"
+	LRCLIBAPIBase  = "https://lrclib.net/api/"
 )
 
 func NeteaseHeaders() map[string]string {
@@ -1084,7 +1089,9 @@ func SearchQQ(cfg Obj, track Obj, limit int) []Candidate {
 
 // ---------------- QQ 音乐 ----------------
 
-const (
+// 这些入口是可替换变量而不是常量：单测需要把它们指到本地测试服务器，
+// 以便在不联网的前提下覆盖平台解析分支（与 neteaseHosts 的做法一致）。
+var (
 	qqSmartbox   = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"
 	qqLegacySoso = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
 	qqLegacyLyr  = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg"
