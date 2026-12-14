@@ -230,10 +230,6 @@
       "lines": 92,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/jobs/watch.go:runWatchSession": {
-      "lines": 203,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/jobs/watch_scan.go:StartWatchScan": {
       "lines": 186,
       "why": "历史巨型函数，待按步骤拆分"

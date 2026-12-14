@@ -491,3 +491,18 @@ func triggerWatchAutoScrape(tmap map[string]core.Obj) {
 		}
 	}()
 }
+
+// watchDebounceOf 读配置里的防抖秒数并夹到 [min,max]。
+func watchDebounceOf(w core.Obj) time.Duration {
+	now := watchDebounceDefault
+	if w != nil {
+		now = time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
+		if now < watchDebounceMin {
+			now = watchDebounceMin
+		}
+		if now > watchDebounceMax {
+			now = watchDebounceMax
+		}
+	}
+	return now
+}

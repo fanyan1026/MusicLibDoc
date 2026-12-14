@@ -18,18 +18,16 @@ import (
 
 // 库变化实时监听：用 fsnotify（Linux 上是 inotify）订阅已配置的音乐目录，
 // 只在真正发生 Create/Write/Rename/Remove/Chmod 时才做增量扫描，取代原先
-// 「定时器每隔 N 分钟全库 walk 一遍找变化」的模式。
-//
-// 与官方飞牛音乐/影视的「实时监控文件更新」是同一类推送式方案。
-// 注意：远程挂载 / 网盘目录通常收不到 inotify 事件，这类目录的变化由用户
-// 在设置页点「立即检查新增/变更」人工补漏（定时轮询已在 2.2.45 移除）。
-// 另外 inotify 队列溢出时会触发一次全库扫描兜底。
+// 「定时器每隔 N 分钟全库 walk 一遍找变化」的模式，与官方飞牛音乐/影视的
+// 「实时监控文件更新」同一类推送式方案。
+// 远程挂载 / 网盘目录通常收不到 inotify 事件，变化由用户在设置页点「立即
+// 检查新增/变更」人工补漏（定时轮询已在 2.2.45 移除）；inotify 队列溢出时
+// 会自动做一次全库扫描兜底。
 
 // 实时监控的固定节奏：启动失败/无目录时 30 秒后重试，配置兜底订阅每
 // 30 秒一次；目录防抖默认 30 秒，允许在 5–300 秒内调整。
-//
-// 用 var 而不是 const：runWatchSession 是常驻循环，只有把节奏调小才能在测试里
-// 跑到「配置关闭→退出会话」与「无目录→空转一轮」这两条收尾路径。生产值不变。
+// 用 var 而不是 const：常驻循环只有把节奏调小，测试才能跑到「配置关闭→
+// 退出会话」与「无目录→空转一轮」这两条收尾路径。生产值不变。
 var (
 	watchLoopIdle        = 30 * time.Second
 	watchConfigTick      = 30 * time.Second
@@ -323,208 +321,268 @@ func (m *watchRootMap) toLogicalAll(p string) []string {
 	return out
 }
 
+// watchSession 是一次实时订阅会话的状态：订阅表、软链根映射、待扫目录与
+// 防抖计时器。会话在配置（目录/防抖/排除）变化时整体结束，由上层重建。
+type watchSession struct {
+	cfg      core.Obj
+	dirs     []string
+	debounce time.Duration
+	watcher  *fsnotify.Watcher
+	watched  map[string]bool
+	excludes map[string]bool
+	roots    *watchRootMap
+	pending  map[string]bool
+	timer    *time.Timer
+	timerC   <-chan time.Time
+	tick     *time.Ticker
+}
+
+// watchSig 是会触发会话重建的三个配置量：音乐目录集合、防抖时长、排除目录签名。
+type watchSig struct {
+	dirs     string
+	debounce time.Duration
+	excludes string
+}
+
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
 // StartWatchScan。会话在 configs 的目录集合变化时返回，让上层重建。
 func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
+	s := &watchSession{
+		cfg: cfg, dirs: dirs, debounce: debounce,
+		watched:  map[string]bool{},
+		excludes: store.ExcludeDirs(cfg),
+		// 软链根：订阅用 EvalSymlinks 后的真实路径，事件再映射回逻辑路径。
+		roots:   &watchRootMap{},
+		pending: map[string]bool{},
+	}
+	if !s.open() {
+		return
+	}
+	defer s.watcher.Close()
+	if !s.subscribe() {
+		return
+	}
+	sig := watchSig{dirs: strings.Join(dirs, "\x00"), debounce: debounce, excludes: excludeSig(cfg)}
+	s.tick = time.NewTicker(watchConfigTick)
+	defer s.tick.Stop()
+	for {
+		if s.step(&sig) {
+			s.flush()
+			return
+		}
+	}
+}
+
+func (s *watchSession) open() bool {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		Logf("WARN", "Failed to start realtime watch: "+err.Error())
 		time.Sleep(watchLoopIdle)
-		return
+		return false
 	}
-	defer watcher.Close()
+	s.watcher = watcher
+	return true
+}
 
-	watched := map[string]bool{}
-	excludes := store.ExcludeDirs(cfg)
-	// 软链根：订阅用 EvalSymlinks 后的真实路径，事件再映射回逻辑路径。
-	roots := &watchRootMap{}
-	for _, d := range dirs {
+// subscribe 首次订阅配置的音乐目录；一个都没订阅上时不退出等 30 秒，
+// 而是保留会话让 configTick 重试（inotify 上限释放后即可自动恢复）。
+func (s *watchSession) subscribe() bool {
+	for _, d := range s.dirs {
 		if st, err := os.Stat(d); err == nil && st.IsDir() {
-			AddWatchTree(watcher, roots.add(d), watched, excludes)
+			AddWatchTree(s.watcher, s.roots.add(d), s.watched, s.excludes)
 		}
 	}
-	if len(watched) == 0 {
-		// 目录存在但全部订阅失败时不能直接退出等 30 秒：保留会话，
-		// configTick 会重试失败目录；inotify 上限释放后即可自动恢复。
-		if len(dirs) == 0 {
+	if len(s.watched) == 0 {
+		if len(s.dirs) == 0 {
 			Logf("WARN", "Realtime watch has no music directory to watch")
 			time.Sleep(watchLoopIdle)
-			return
+			return false
 		}
 		Logf("WARN", "Realtime watch has not subscribed to any directory yet; retrying every 30 seconds")
 	}
-	Logf("INFO", fmt.Sprintf("Realtime watch started: %d directories, debounce %ds", len(watched), int(debounce.Seconds())))
+	Logf("INFO", fmt.Sprintf("Realtime watch started: %d directories, debounce %ds", len(s.watched), int(s.debounce.Seconds())))
+	return true
+}
 
-	// pending 按目录聚合待扫描路径；timer 是「最后一个事件后 debounce 秒」触发。
-	pending := map[string]bool{}
-	var timer *time.Timer
-	var timerC <-chan time.Time
-	arm := func() {
-		if timer == nil {
-			timer = time.NewTimer(debounce)
-			timerC = timer.C
-			return
+// step 处理一次 select；返回 true 表示会话该结束了（调用方负责 flush）。
+func (s *watchSession) step(sig *watchSig) bool {
+	select {
+	case <-s.tick.C:
+		return s.onConfigTick(sig)
+	case ev, ok := <-s.watcher.Events:
+		if !ok {
+			return true // watcher 意外关闭前先处理已聚合的变化，避免漏扫
 		}
-		// Go 1.23 之前，timer 已触发但 tick 还没被 select 取走时 Reset 不会
-		// 清掉旧 tick，flush 会提前一轮执行。先非阻塞 drain 再 Reset。
-		select {
-		case <-timerC:
-		default:
+		s.onEvent(ev)
+	case err, ok := <-s.watcher.Errors:
+		if !ok {
+			return true
 		}
-		timer.Reset(debounce)
+		Logf("WARN", "Realtime watch event error: "+err.Error())
+		s.retryAndRequeue()
+	case <-s.timerC:
+		s.flush()
 	}
-	stopTimer := func() {
-		if timer != nil {
-			timer.Stop()
-			timer = nil
-			timerC = nil
-		}
-	}
-	flush := func() {
-		stopTimer()
-		if len(pending) == 0 {
-			return
-		}
-		dirs := make([]string, 0, len(pending))
-		for d := range pending {
-			dirs = append(dirs, d)
-		}
-		pending = map[string]bool{}
-		sort.Strings(dirs)
-		if StartWatchScan(dirs) == nil {
-			// 扫描槽位被手动扫描/自动任务占用：目录放回队列稍后重试，
-			// 否则这批变化无法入库（定时任务已移除，不能等兜底）。
-			for _, d := range dirs {
-				pending[d] = true
-			}
-			arm()
-		}
-	}
-	schedule := func(dir string) {
-		pending[dir] = true
-		arm()
-	}
+	return false
+}
 
-	configTick := time.NewTicker(watchConfigTick)
-	defer configTick.Stop()
-	lastDirs := strings.Join(dirs, "\x00")
-	lastDebounce := debounce
-	lastExcludes := excludeSig(cfg)
-	for {
-		select {
-		case <-configTick.C:
-			retryFailedWatches(watcher, watched, excludes)
-			cur := store.LoadConfig()
-			// 根目录在启动时不存在（NAS 挂载未就绪）或运行中被删除后，会话里
-			// 就没有它的订阅；:337 的处理还会把根自己从 watched 摘掉。这里每
-			// 30 秒对配置的音乐目录做一次兜底订阅，避免「新文件永不入库」。
-			for _, d := range store.MusicDirs(cur) {
-				dc := filepath.Clean(d)
-				real := roots.add(d)
-				if watched[real] {
-					continue
-				}
-				if st, err := os.Stat(d); err == nil && st.IsDir() {
-					before := len(watched)
-					AddWatchTree(watcher, real, watched, excludes)
-					if len(watched) > before {
-						Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
-						schedule(dc)
-					}
-				}
+// onConfigTick 每 30 秒兜底：补订阅失败的目录、兜底订阅「启动时不存在或
+// 运行中被删除」的音乐根，并判断配置是否变化到需要重建会话。
+func (s *watchSession) onConfigTick(sig *watchSig) bool {
+	retryFailedWatches(s.watcher, s.watched, s.excludes)
+	cur := store.LoadConfig()
+	// 根目录在启动时不存在（NAS 挂载未就绪）或运行中被删除后，会话里
+	// 就没有它的订阅；:337 的处理还会把根自己从 watched 摘掉。这里每
+	// 30 秒对配置的音乐目录做一次兜底订阅，避免「新文件永不入库」。
+	for _, d := range store.MusicDirs(cur) {
+		dc := filepath.Clean(d)
+		real := s.roots.add(d)
+		if s.watched[real] {
+			continue
+		}
+		if st, err := os.Stat(d); err == nil && st.IsDir() {
+			before := len(s.watched)
+			AddWatchTree(s.watcher, real, s.watched, s.excludes)
+			if len(s.watched) > before {
+				Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
+				s.schedule(dc)
 			}
-			w, _ := cur["watch"].(core.Obj)
-			nowDirs := strings.Join(store.MusicDirs(cur), "\x00")
-			nowDebounce := watchDebounceDefault
-			if w != nil {
-				nowDebounce = time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
-				if nowDebounce < watchDebounceMin {
-					nowDebounce = watchDebounceMin
-				}
-				if nowDebounce > watchDebounceMax {
-					nowDebounce = watchDebounceMax
-				}
-			}
-			// exclude_dirs 变化也要重建会话：已经订阅的目录不会因为被排除
-			// 而自动取消订阅，会持续上报事件、触发防抖扫描和日志噪音。
-			if w == nil || !core.Truthy(w["enabled"]) || nowDirs != lastDirs ||
-				nowDebounce != lastDebounce || excludeSig(cur) != lastExcludes {
-				flush()
-				return
-			}
-		case ev, ok := <-watcher.Events:
-			if !ok {
-				flush() // watcher 意外关闭前先处理已聚合的变化，避免漏扫
-				return
-			}
-			// 纯 Chmod 事件直接过滤：Syncthing / ACL 工具会做纯权限刷新（不改
-			// 文件内容），放行会触发一轮只读到空变化的防抖扫描。注意用「等于」
-			// 而不是位与：Write|Chmod 组合（部分下载器写完只 chmod 落盘完成）
-			// 仍要处理，只有单独的 Chmod 才是噪音。
-			if ev.Op == fsnotify.Chmod {
-				continue
-			}
-			// 新目录出现/目录被重命名进库时补订阅，否则该目录内的后续文件
-			// 事件会丢失。Rename 也要处理：从库外/其它目录整体拖入一张专辑
-			// 时，inotify 只会给 Rename，不会补 Create。
-			if ev.Op&(fsnotify.Create|fsnotify.Rename) != 0 {
-				// 事件路径是订阅时的真实路径；逻辑路径才是配置里的音乐目录。
-				// 同一真实目录可能配置了多个软链根，每个逻辑根都要补扫。
-				evReal := filepath.Clean(ev.Name)
-				created := false
-				for _, evLogical := range roots.toLogicalAll(evReal) {
-					if st, err := os.Stat(evLogical); err != nil || !st.IsDir() || !store.SafeInside(evLogical, dirs) {
-						continue
-					}
-					base := filepath.Base(evLogical)
-					if strings.HasPrefix(base, ".") || excludes[base] {
-						continue
-					}
-					created = true
-					// 关键：补订阅前后，目录内可能已经在创建文件（例如一次性
-					// 复制整张专辑），这些文件的 Create 事件发生在订阅生效前会
-					// 永久丢失。所以每次发现新目录都无条件把该目录纳入防抖重扫，
-					// 用一次目录枚举兜住事件空窗期，而不是只依赖后续文件事件。
-					schedule(evLogical)
-				}
-				if created {
-					AddWatchTree(watcher, evReal, watched, excludes)
-				}
-			}
-			if ev.Op&watchEventMask == 0 {
-				continue
-			}
-			// 目录被删除/移出库时，事件路径已不存在，按扩展名白名单会被过滤掉。
-			// 必须重扫父目录，否则整专辑删除后曲库里会留下幽灵曲目。
-			if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 && watched[filepath.Clean(ev.Name)] {
-				clean := filepath.Clean(ev.Name)
-				RemoveWatchTree(watcher, clean, watched)
-				for _, parent := range roots.toLogicalAll(filepath.Dir(clean)) {
-					if store.SafeInside(parent, dirs) {
-						schedule(parent)
-					}
-				}
-			}
-			for _, eventPath := range roots.toLogicalAll(ev.Name) {
-				if dir, ok := IsWatchablePath(eventPath, cfg); ok {
-					schedule(dir)
-				}
-			}
-		case err, ok := <-watcher.Errors:
-			if !ok {
-				flush()
-				return
-			}
-			Logf("WARN", "Realtime watch event error: "+err.Error())
-			retryFailedWatches(watcher, watched, excludes)
-			// 任何 watcher 错误都可能已经丢事件；不区分 overflow，统一把配置的
-			// 音乐目录纳入一次防抖重扫兜底（错误很少发生，不会变成周期全扫）。
-			for _, d := range dirs {
-				pending[d] = true
-			}
-			arm()
-		case <-timerC:
-			flush()
 		}
 	}
+	w, _ := cur["watch"].(core.Obj)
+	nowDirs := strings.Join(store.MusicDirs(cur), "\x00")
+	nowDebounce := watchDebounceOf(w)
+	// exclude_dirs 变化也要重建会话：已经订阅的目录不会因为被排除
+	// 而自动取消订阅，会持续上报事件、触发防抖扫描和日志噪音。
+	if w == nil || !core.Truthy(w["enabled"]) || nowDirs != sig.dirs ||
+		nowDebounce != sig.debounce || excludeSig(cur) != sig.excludes {
+		return true
+	}
+	return false
+}
+
+func (s *watchSession) onEvent(ev fsnotify.Event) {
+	// 纯 Chmod 事件直接过滤：Syncthing / ACL 工具会做纯权限刷新，放行会
+	// 触发一轮只读到空变化的防抖扫描。用「等于」而不是位与：Write|Chmod
+	// 组合（下载器写完只 chmod 落盘）仍要处理，只有单独的 Chmod 是噪音。
+	if ev.Op == fsnotify.Chmod {
+		return
+	}
+	// 新目录出现/目录被重命名进库时补订阅，否则该目录内的后续文件事件会
+	// 丢失。Rename 也要处理：从库外整体拖入一张专辑时，inotify 只给 Rename。
+	if ev.Op&(fsnotify.Create|fsnotify.Rename) != 0 {
+		s.onNewPath(ev.Name)
+	}
+	if ev.Op&watchEventMask == 0 {
+		return
+	}
+	// 目录被删除/移出库时，事件路径已不存在，按扩展名白名单会被过滤掉。
+	// 必须重扫父目录，否则整专辑删除后曲库里会留下幽灵曲目。
+	if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 && s.watched[filepath.Clean(ev.Name)] {
+		s.onRemovedDir(ev.Name)
+	}
+	for _, eventPath := range s.roots.toLogicalAll(ev.Name) {
+		if dir, ok := IsWatchablePath(eventPath, s.cfg); ok {
+			s.schedule(dir)
+		}
+	}
+}
+
+// onNewPath 新目录出现时补订阅，并把该目录直接纳入防抖重扫。
+func (s *watchSession) onNewPath(name string) {
+	// 事件路径是订阅时的真实路径；逻辑路径才是配置里的音乐目录。
+	// 同一真实目录可能配置了多个软链根，每个逻辑根都要补扫。
+	evReal := filepath.Clean(name)
+	created := false
+	for _, evLogical := range s.roots.toLogicalAll(evReal) {
+		if st, err := os.Stat(evLogical); err != nil || !st.IsDir() || !store.SafeInside(evLogical, s.dirs) {
+			continue
+		}
+		base := filepath.Base(evLogical)
+		if strings.HasPrefix(base, ".") || s.excludes[base] {
+			continue
+		}
+		created = true
+		// 关键：补订阅前后，目录内可能已经在创建文件（例如一次性
+		// 复制整张专辑），这些文件的 Create 事件发生在订阅生效前会
+		// 永久丢失。所以每次发现新目录都无条件把该目录纳入防抖重扫，
+		// 用一次目录枚举兜住事件空窗期，而不是只依赖后续文件事件。
+		s.schedule(evLogical)
+	}
+	if created {
+		AddWatchTree(s.watcher, evReal, s.watched, s.excludes)
+	}
+}
+
+// onRemovedDir 目录被删/移出库：取消订阅并重扫父目录，清掉幽灵曲目。
+func (s *watchSession) onRemovedDir(name string) {
+	clean := filepath.Clean(name)
+	RemoveWatchTree(s.watcher, clean, s.watched)
+	for _, parent := range s.roots.toLogicalAll(filepath.Dir(clean)) {
+		if store.SafeInside(parent, s.dirs) {
+			s.schedule(parent)
+		}
+	}
+}
+
+// retryAndRequeue 处理 watcher 错误：任何错误都可能已经丢事件，不区分
+// overflow，统一把配置的音乐目录纳入一次防抖重扫兜底（错误很少发生，
+// 不会变成周期全扫）。
+func (s *watchSession) retryAndRequeue() {
+	retryFailedWatches(s.watcher, s.watched, s.excludes)
+	for _, d := range s.dirs {
+		s.pending[d] = true
+	}
+	s.arm()
+}
+
+// arm 重置防抖计时器：最后一个事件后 debounce 秒触发 flush。
+func (s *watchSession) arm() {
+	if s.timer == nil {
+		s.timer = time.NewTimer(s.debounce)
+		s.timerC = s.timer.C
+		return
+	}
+	// Go 1.23 之前，timer 已触发但 tick 还没被 select 取走时 Reset 不会
+	// 清掉旧 tick，flush 会提前一轮执行。先非阻塞 drain 再 Reset。
+	select {
+	case <-s.timerC:
+	default:
+	}
+	s.timer.Reset(s.debounce)
+}
+
+func (s *watchSession) stopTimer() {
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+		s.timerC = nil
+	}
+}
+
+// flush 触发一轮扫描；槽位被占用时把目录放回队列稍后重试。
+func (s *watchSession) flush() {
+	s.stopTimer()
+	if len(s.pending) == 0 {
+		return
+	}
+	dirs := make([]string, 0, len(s.pending))
+	for d := range s.pending {
+		dirs = append(dirs, d)
+	}
+	s.pending = map[string]bool{}
+	sort.Strings(dirs)
+	if StartWatchScan(dirs) == nil {
+		// 扫描槽位被手动扫描/自动任务占用：目录放回队列稍后重试，
+		// 否则这批变化无法入库（定时任务已移除，不能等兜底）。
+		for _, d := range dirs {
+			s.pending[d] = true
+		}
+		s.arm()
+	}
+}
+
+func (s *watchSession) schedule(dir string) {
+	s.pending[dir] = true
+	s.arm()
 }
