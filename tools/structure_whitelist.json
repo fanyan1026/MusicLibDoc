@@ -5,24 +5,8 @@
     "max_pkg_files": 26
   },
   "files": {
-    "internal/albummeta/albummeta_net.go": {
-      "lines": 691,
-      "why": "历史巨型文件，待按职责拆分"
-    },
-    "internal/httpapi/server.go": {
-      "lines": 3163,
-      "why": "历史巨型文件，待按职责拆分"
-    },
-    "internal/jobs/jobs_core.go": {
-      "lines": 631,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/jobs/jobs_tasks.go": {
       "lines": 2725,
-      "why": "历史巨型文件，待按职责拆分"
-    },
-    "internal/media/write_tags.go": {
-      "lines": 656,
       "why": "历史巨型文件，待按职责拆分"
     }
   },
@@ -43,15 +27,15 @@
       "lines": 88,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/albummeta/albummeta_net.go:qqAlbumDetail": {
+    "internal/albummeta/albummeta_net_qq.go:qqAlbumDetail": {
       "lines": 88,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/albummeta/albummeta_net.go:qqAlbumListBySinger": {
+    "internal/albummeta/albummeta_net_qq.go:qqAlbumListBySinger": {
       "lines": 80,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/albummeta/albummeta_net.go:qqAlbumSearch": {
+    "internal/albummeta/albummeta_net_qq.go:qqAlbumSearch": {
       "lines": 67,
       "why": "历史巨型函数，待按步骤拆分"
     },
@@ -139,10 +123,6 @@
       "lines": 76,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server.go:viewerSkeleton": {
-      "lines": 91,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server_acl.go:aclAllows": {
       "lines": 133,
       "why": "历史巨型函数，待按步骤拆分"
@@ -203,16 +183,16 @@
       "lines": 73,
       "why": "历史巨型函数，待按步骤拆分"
     },
+    "internal/httpapi/server_viewer.go:viewerSkeleton": {
+      "lines": 91,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
     "internal/jobs/auto_scrape.go:RunAutoScrapeCycle": {
       "lines": 122,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/jobs_auto_ingest.go:runAutoIngestOnce": {
       "lines": 162,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/jobs_core.go:NewJob": {
-      "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/jobs_cue.go:StartCueSplit": {
@@ -232,6 +212,10 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/jobs_integrity.go:evaluateIntegrityDetail": {
+      "lines": 63,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/jobs_manager.go:NewJob": {
       "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
     },
@@ -355,10 +339,6 @@
       "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/write_tags.go:UpdateFlacTags": {
-      "lines": 100,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/media/write_tags.go:buildTagPlan": {
       "lines": 97,
       "why": "历史巨型函数，待按步骤拆分"
@@ -369,6 +349,10 @@
     },
     "internal/media/write_tags.go:writeTagsWithLibrary": {
       "lines": 92,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/write_tags_container.go:UpdateFlacTags": {
+      "lines": 100,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/notify/notify.go:SendEmail": {
