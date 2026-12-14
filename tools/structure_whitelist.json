@@ -398,10 +398,6 @@
       "lines": 102,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/scan/scan_library_build.go:buildLibrary": {
-      "lines": 322,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/scan/scan_library_build.go:coalesceAlbumIDs": {
       "lines": 74,
       "why": "历史巨型函数，待按步骤拆分"

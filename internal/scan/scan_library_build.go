@@ -175,273 +175,292 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]Obj, albumMeta O
 	}
 	return nextOrder, nextBy, merged
 }
+
+// libraryBuild 是曲库视图构建的状态：先按 album_id 分组，再依次生成
+// 专辑卡、曲目行、歌手节点。状态集中的好处是各步骤之间只靠字段传递，
+// 不必把十几个局部变量沿函数体往下带。
+type libraryBuild struct {
+	tracks    []Obj
+	orphans   []string
+	albumMeta Obj
+	aliases   map[string]string
+	coverRefs *legacyCoverRefBatch
+
+	artistsMap Obj
+	albumsMap  Obj
+	byAlbum    map[string][]Obj
+	albumOrder []string
+	mergedIDs  map[string][]string
+}
+
 func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
-	coverRefs := newLegacyCoverRefBatch()
-	defer coverRefs.release()
-	if albumMeta == nil {
-		albumMeta = Obj{}
+	lb := &libraryBuild{
+		tracks:     tracks,
+		orphans:    orphans,
+		albumMeta:  albumMeta,
+		aliases:    loadArtistAliasMap(),
+		coverRefs:  newLegacyCoverRefBatch(),
+		artistsMap: Obj{},
+		albumsMap:  Obj{},
+		byAlbum:    map[string][]Obj{},
 	}
-	aliases := loadArtistAliasMap()
-	artistsMap := Obj{}
-	albumsMap := Obj{}
-	byAlbum := map[string][]Obj{}
-	albumOrder := []string{}
-	for _, t := range tracks {
+	defer lb.coverRefs.release()
+	if lb.albumMeta == nil {
+		lb.albumMeta = Obj{}
+	}
+	lb.groupAlbums()
+	lb.albumOrder, lb.byAlbum, lb.mergedIDs = coalesceAlbumIDs(lb.albumOrder, lb.byAlbum, lb.albumMeta)
+	for _, albumID := range lb.albumOrder {
+		lb.createAlbumCard(albumID)
+	}
+	albums := make([]Obj, 0, len(lb.albumOrder))
+	for _, albumID := range lb.albumOrder {
+		albums = append(albums, lb.fillAlbumView(albumID))
+	}
+	artists := lb.buildArtists(albums)
+	sort.Slice(albums, func(i, j int) bool {
+		if core.Str(albums[i]["artist"]) != core.Str(albums[j]["artist"]) {
+			return core.Str(albums[i]["artist"]) < core.Str(albums[j]["artist"])
+		}
+		return core.Str(albums[i]["name"]) < core.Str(albums[j]["name"])
+	})
+	orphView := orphanViews(orphans)
+	// 整份视图共享一次曲库版本递增，AlbumCoverLocator/Hash 也不会再按专辑
+	// 数量反复失效重建；pin 由上面的 defer 在写库结束后统一释放。
+	lb.coverRefs.flush()
+	return Obj{"artists": artists, "albums": albums, "orphans": orphView, "orphan_count": len(orphans)}
+}
+
+// groupAlbums 按 album_id 聚合曲目，并记住首次出现的顺序。
+func (lb *libraryBuild) groupAlbums() {
+	for _, t := range lb.tracks {
 		aid := core.Str(t["album_id"])
 		if aid == "" {
 			continue
 		}
-		if _, ok := byAlbum[aid]; !ok {
-			albumOrder = append(albumOrder, aid)
+		if _, ok := lb.byAlbum[aid]; !ok {
+			lb.albumOrder = append(lb.albumOrder, aid)
 		}
-		byAlbum[aid] = append(byAlbum[aid], t)
+		lb.byAlbum[aid] = append(lb.byAlbum[aid], t)
 	}
-	albumOrder, byAlbum, mergedIDs := coalesceAlbumIDs(albumOrder, byAlbum, albumMeta)
-	for _, albumID := range albumOrder {
-		ts := byAlbum[albumID]
-		first := ts[0]
-		aa := AlbumArtistOf(ts, aliases)
-		// 正常标签直接用；只有标签被写成专辑目录名（如「2006 - Forever 新歌+精选
-		// 2CD」「2019 - The Fame Monster」）才需要纠正，否则专辑目录会越级成顶级
-		// 歌手节点，真实艺人（元数据里的 S.H.E）反而只出现在详情里。
-		existing := strings.TrimSpace(core.Str(first["album_artist"]))
-		name := ""
-		badTag := existing != "" && looksLikeAlbumAsArtist(existing, core.Str(first["album_dir"]))
-		if existing != "" && !badTag {
-			name = canonicalArtistName(parseArtist(existing).Main, aliases)
-		}
-		if name == "" && badTag {
-			// 已刮削的专辑优先用平台真实艺人；未匹配的从目录层级往上找歌手目录。
-			if m, ok := albumMeta[albumID].(Obj); ok {
-				if real := strings.TrimSpace(core.Str(m["artist"])); real != "" {
-					name = canonicalArtistName(parseArtist(real).Main, aliases)
-				}
-			}
-			if name == "" {
-				if fromDir := inferArtistFromAlbumDir(core.Str(first["album_dir"])); fromDir != "" {
-					name = canonicalArtistName(parseArtist(fromDir).Main, aliases)
-				}
-			}
+}
+
+// metaOf 取专辑的平台元数据，没有就是空对象。
+func (lb *libraryBuild) metaOf(albumID string) Obj {
+	if m, ok := lb.albumMeta[albumID].(Obj); ok {
+		return m
+	}
+	return Obj{}
+}
+
+// createAlbumCard 建专辑卡骨架并挂到对应歌手节点上。
+func (lb *libraryBuild) createAlbumCard(albumID string) {
+	ts := lb.byAlbum[albumID]
+	first := ts[0]
+	name, kind := lb.artistNameFor(albumID)
+	artistID := shortHash(ArtistNormKey(name))
+	if _, ok := lb.artistsMap[artistID]; !ok {
+		lb.artistsMap[artistID] = Obj{"id": artistID, "name": name, "albums": []interface{}{}, "cover": ""}
+	}
+	meta := lb.metaOf(albumID)
+	dir := core.Str(first["album_dir"])
+	artistName := name
+	if core.Str(meta["artist"]) != "" {
+		artistName = core.Str(meta["artist"])
+	}
+	single := isSingleAlbum(first, len(ts))
+	alb := Obj{
+		"id": albumID, "artist": artistName, "artist_id": artistID,
+		"artist_kind": kind, "dir": dir, "tracks": []interface{}{},
+		"single": single,
+	}
+	lb.albumsMap[albumID] = alb
+	a := lb.artistsMap[artistID].(Obj)
+	a["albums"] = append(a["albums"].([]interface{}), albumID)
+}
+
+// artistNameFor 定这张专辑的歌手名与歌手类型。
+func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
+	ts := lb.byAlbum[albumID]
+	first := ts[0]
+	aa := AlbumArtistOf(ts, lb.aliases)
+	// 正常标签直接用；只有标签被写成专辑目录名（如「2006 - Forever 新歌+精选
+	// 2CD」「2019 - The Fame Monster」）才需要纠正，否则专辑目录会越级成顶级
+	// 歌手节点，真实艺人（元数据里的 S.H.E）反而只出现在详情里。
+	existing := strings.TrimSpace(core.Str(first["album_artist"]))
+	name := ""
+	badTag := existing != "" && looksLikeAlbumAsArtist(existing, core.Str(first["album_dir"]))
+	if existing != "" && !badTag {
+		name = canonicalArtistName(parseArtist(existing).Main, lb.aliases)
+	}
+	if name == "" && badTag {
+		// 已刮削的专辑优先用平台真实艺人；未匹配的从目录层级往上找歌手目录。
+		if real := strings.TrimSpace(core.Str(lb.metaOf(albumID)["artist"])); real != "" {
+			name = canonicalArtistName(parseArtist(real).Main, lb.aliases)
 		}
 		if name == "" {
-			name = aa.Main
+			if fromDir := inferArtistFromAlbumDir(core.Str(first["album_dir"])); fromDir != "" {
+				name = canonicalArtistName(parseArtist(fromDir).Main, lb.aliases)
+			}
 		}
-		kind := core.Str(first["album_artist_kind"])
-		if kind == "" {
-			kind = aa.Kind
-		}
-		artistID := shortHash(ArtistNormKey(name))
-		if _, ok := artistsMap[artistID]; !ok {
-			artistsMap[artistID] = Obj{"id": artistID, "name": name, "albums": []interface{}{}, "cover": ""}
-		}
-		var meta Obj
-		if m, ok := albumMeta[albumID].(Obj); ok {
-			meta = m
-		} else {
-			meta = Obj{}
-		}
-		dir := core.Str(first["album_dir"])
-		artistName := name
-		if core.Str(meta["artist"]) != "" {
-			artistName = core.Str(meta["artist"])
-		}
-		single := isSingleAlbum(first, len(ts))
-		alb := Obj{
-			"id": albumID, "artist": artistName, "artist_id": artistID,
-			"artist_kind": kind, "dir": dir, "tracks": []interface{}{},
-			"single": single,
-		}
-		albumsMap[albumID] = alb
-		a := artistsMap[artistID].(Obj)
-		a["albums"] = append(a["albums"].([]interface{}), albumID)
 	}
-	for _, albumID := range albumOrder {
-		ts := byAlbum[albumID]
-		var meta Obj
-		if m, ok := albumMeta[albumID].(Obj); ok {
-			meta = m
-		} else {
-			meta = Obj{}
-		}
-		a := albumsMap[albumID].(Obj)
-		dirName := core.Str(ts[0]["album_name"])
-		if dirName == "" {
-			dirName = core.Str(ts[0]["album"])
-		}
-		if dirName == "" {
-			dirName = "未知专辑"
-		}
-		applied := false
-		if b, _ := meta["manual"].(bool); b {
-			applied = true
-		}
-		if st := core.Str(meta["state"]); st == "auto" || st == "auto_version" {
-			applied = true
-		}
-		if core.Str(meta["name"]) != "" && meta["state"] == nil {
-			// 只有名字没有平台映射不是「已匹配」：标签编辑拆分专辑时会把
-			// 少数派卡的平台字段清掉、只留 name/artist，若仅凭 name 判定
-			// applied，那张卡会显示「已自动匹配」却没有封面和 platform_id。
-			// 必须同时有 id 或 source 才算真正匹配到平台。
-			if b, _ := meta["ambiguous"].(bool); !b &&
-				(core.Str(meta["id"]) != "" || core.Str(meta["source"]) != "") {
-				applied = true
-			}
-		}
-		name := dirName
-		suggest := ""
-		if applied && core.Str(meta["name"]) != "" {
-			name = core.Str(meta["name"])
-		} else if core.Str(meta["name"]) != "" {
-			suggest = core.Str(meta["name"])
-		}
-		state := core.Str(meta["state"])
-		if state == "" {
-			if core.Str(meta["name"]) != "" && applied {
-				state = "auto"
-			} else if len(meta) == 0 {
-				state = "none"
-			} else {
-				state = "review"
-			}
-		}
-		a["name"] = name
-		a["suggest"] = suggest
-		a["state"] = state
-		a["version_diff"] = core.NumOr(meta["version_diff"], 0)
-		// 文件夹名只用于说明专辑来自哪个目录，不能带「未分类专辑（…）」这类
-		// 扫描兜底标记——否则匹配成功后详情页仍显示「未分类专辑」，像没匹配上。
-		a["dir_name"] = stripAlbumFallbackMarker(dirName)
-		a["name_source"] = core.Str(meta["source"])
-		a["platform_id"] = core.Str(meta["id"])
-		a["merged_ids"] = core.ToAnySlice(mergedIDs[albumID])
-		a["manual"] = meta["manual"] == true
-		a["tag_locked"] = meta["tag_locked"] == true
-		a["ambiguous"] = meta["ambiguous"] == true
-		a["title_rate"] = core.NumOr(meta["title_rate"], 0)
-		a["title_hits"] = core.NumOr(meta["title_hits"], 0)
-		a["version_count"] = core.NumOr(meta["version_count"], 0)
-		a["year"] = core.NumOr(meta["year"], 0)
-		a["tracks_total"] = core.NumOr(meta["tracks_total"], 0)
-		songs := 0
-		if s, ok := meta["songs"].([]interface{}); ok {
-			songs = len(s)
-		}
-		a["songs_total"] = songs
-		a["meta_score"] = core.NumOr(meta["score"], 0)
-		a["cover"] = ""
+	if name == "" {
+		name = aa.Main
 	}
-	albums := make([]Obj, 0, len(albumsMap))
-	for _, albumID := range albumOrder {
-		a := albumsMap[albumID].(Obj)
-		tr := append([]Obj{}, byAlbum[albumID]...)
-		sort.SliceStable(tr, func(i, j int) bool {
-			di, dj := core.NumOr(tr[i]["disc"], 0), core.NumOr(tr[j]["disc"], 0)
-			if di != dj {
-				return di < dj
-			}
-			ti, tj := core.Str(tr[i]["track_no"]), core.Str(tr[j]["track_no"])
-			if ti != tj {
-				return ti < tj
-			}
-			return core.Str(tr[i]["name"]) < core.Str(tr[j]["name"])
-		})
-		discs := map[float64]bool{}
-		for _, x := range tr {
-			if d := core.NumOr(x["disc"], 0); d != 0 {
-				discs[d] = true
-			}
-		}
-		a["discs"] = len(discs)
-		views := make([]interface{}, 0, len(tr))
-		for _, x := range tr {
-			verify := Obj{"status": "", "sim": 0, "source": "", "at": 0}
-			if v, ok := x["verify"].(Obj); ok {
-				verify = Obj{"status": core.Str(v["status"]), "sim": core.NumOr(v["sim"], 0),
-					"source": core.Str(v["source"]), "at": core.NumOr(v["at"], 0)}
-			}
-			compare := Obj{"verdict": "", "cov": 0, "detail": "", "at": 0}
-			if v, ok := x["compare"].(Obj); ok {
-				compare = Obj{"verdict": core.Str(v["verdict"]), "cov": core.NumOr(v["cov"], 0),
-					"detail": core.Str(v["detail"]), "at": core.NumOr(v["at"], 0)}
-			}
-			instrumental, _ := x["instrumental"].(bool)
-			title := core.Str(x["title"])
-			// 老库 title 可能是旧版本写坏的（空、或误写成歌手名）。以音频文件的
-			// 真实 TITLE 标签为准纠正，不依赖文件名格式；只在疑似出错时才读文件，
-			// 避免整库几千首都做磁盘 IO。读不到标签才退回库值/文件名。
-			if title == "" || SameAudioName(title, core.Str(x["artist"])) ||
-				SameAudioName(title, core.Str(x["tag_artist"])) {
-				if real := readAudioTitleForView(core.Str(x["path"])); real != "" {
-					title = real
-				}
-			}
-			if title == "" {
-				title = core.Str(x["name"])
-			}
-			artistRaw := core.Str(x["artist_raw"])
-			if artistRaw == "" {
-				artistRaw = core.Str(x["artist"])
-			}
-			// 曲目行的「艺人」若也是被目录名兜底写坏的旧值（如
-			// 「2006 - Forever 新歌+精选 2CD」），用这张专辑已纠正的真实歌手
-			// 替换；正常标签（含客串艺人）一律不动。
-			realArtist := core.Str(a["artist"])
-			if artistRaw != "" && looksLikeAlbumAsArtist(artistRaw, core.Str(x["album_dir"])) && realArtist != "" {
-				artistRaw = realArtist
-			}
-			var feat interface{} = x["artist_feat"]
-			if feat == nil {
-				feat = ""
-			}
-			issues := visibleIssues(x)
-			issList := make([]interface{}, 0, len(issues))
-			for _, i := range issues {
-				issList = append(issList, i)
-			}
-			trackArtist := core.Str(x["artist"])
-			if trackArtist != "" && looksLikeAlbumAsArtist(trackArtist, core.Str(x["album_dir"])) && realArtist != "" {
-				trackArtist = realArtist
-			}
-			views = append(views, Obj{
-				"id":               core.Str(x["id"]),
-				"name":             core.Str(x["name"]),
-				"title":            title,
-				"artist":           trackArtist,
-				"artist_raw":       artistRaw,
-				"artist_feat":      feat,
-				"album":            core.Str(x["album"]),
-				"album_name":       core.Str(x["album_name"]),
-				"album_artist_tag": core.Str(x["album_artist_tag"]),
-				"tag_writable":     x["tag_writable"] == true,
-				"instrumental":     instrumental,
-				"verify":           verify,
-				"compare":          compare,
-				"duration":         core.NumOr(x["duration"], 0),
-				"status":           core.Str(x["status"]),
-				"disc":             core.NumOr(x["disc"], 0),
-				"track_no":         core.Str(x["track_no"]),
-				"lrc_name":         core.OrDefault(core.Str(x["lrc_name"]), core.LrcNameOf(core.Str(x["lrc_path"]))),
-				"lrc_lines":        core.NumOr(x["lrc_lines"], 0),
-				"inline_key":       core.Str(x["inline_key"]),
-				"lyric_review":     core.Str(x["lyric_review"]),
-				"issues":           issList,
-			})
-		}
-		a["tracks"] = views
-		a["stats"] = albumStats(tr)
-		single, _ := a["single"].(bool)
-		a["cover"] = coverURL(albumID, core.Str(a["dir"]), !single, tr, coverRefs)
-		ids := make([]interface{}, 0, len(tr))
-		for _, x := range tr {
-			ids = append(ids, core.Str(x["id"]))
-		}
-		a["track_ids"] = ids
-		a["path"] = a["dir"]
-		albums = append(albums, a)
+	kind := core.Str(first["album_artist_kind"])
+	if kind == "" {
+		kind = aa.Kind
 	}
+	return name, kind
+}
+
+// fillAlbumView 补齐专辑卡的名称、匹配状态、统计与曲目行。
+func (lb *libraryBuild) fillAlbumView(albumID string) Obj {
+	ts := lb.byAlbum[albumID]
+	meta := lb.metaOf(albumID)
+	a := lb.albumsMap[albumID].(Obj)
+	dirName := albumDirName(ts)
+	applied := albumApplied(meta)
+	name, suggest := dirName, ""
+	if applied && core.Str(meta["name"]) != "" {
+		name = core.Str(meta["name"])
+	} else if core.Str(meta["name"]) != "" {
+		suggest = core.Str(meta["name"])
+	}
+	a["name"] = name
+	a["suggest"] = suggest
+	a["state"] = albumState(meta, applied)
+	fillAlbumMetaFields(a, meta, dirName, lb.mergedIDs[albumID])
+	tr := sortAlbumTracks(ts)
+	a["discs"] = discCount(tr)
+	views := make([]interface{}, 0, len(tr))
+	for _, x := range tr {
+		views = append(views, lb.trackView(a, x))
+	}
+	a["tracks"] = views
+	a["stats"] = albumStats(tr)
+	single, _ := a["single"].(bool)
+	a["cover"] = coverURL(albumID, core.Str(a["dir"]), !single, tr, lb.coverRefs)
+	a["track_ids"] = trackIDs(tr)
+	a["path"] = a["dir"]
+	return a
+}
+
+// albumDirName 是专辑目录兜底名。
+func albumDirName(ts []Obj) string {
+	first := ts[0]
+	dirName := core.Str(first["album_name"])
+	if dirName == "" {
+		dirName = core.Str(first["album"])
+	}
+	if dirName == "" {
+		dirName = "未知专辑"
+	}
+	return dirName
+}
+
+// albumApplied 判断这张卡是否真的匹配到了平台。
+func albumApplied(meta Obj) bool {
+	if b, _ := meta["manual"].(bool); b {
+		return true
+	}
+	if st := core.Str(meta["state"]); st == "auto" || st == "auto_version" {
+		return true
+	}
+	if core.Str(meta["name"]) != "" && meta["state"] == nil {
+		// 只有名字没有平台映射不是「已匹配」：标签编辑拆分专辑时会把
+		// 少数派卡的平台字段清掉、只留 name/artist，若仅凭 name 判定
+		// applied，那张卡会显示「已自动匹配」却没有封面和 platform_id。
+		// 必须同时有 id 或 source 才算真正匹配到平台。
+		if b, _ := meta["ambiguous"].(bool); !b &&
+			(core.Str(meta["id"]) != "" || core.Str(meta["source"]) != "") {
+			return true
+		}
+	}
+	return false
+}
+
+// albumState 决定卡片的匹配状态文案。
+func albumState(meta Obj, applied bool) string {
+	state := core.Str(meta["state"])
+	if state != "" {
+		return state
+	}
+	if core.Str(meta["name"]) != "" && applied {
+		return "auto"
+	}
+	if len(meta) == 0 {
+		return "none"
+	}
+	return "review"
+}
+
+// fillAlbumMetaFields 把平台元数据摊到卡片上（数值一律 0 兜底）。
+func fillAlbumMetaFields(a, meta Obj, dirName string, merged []string) {
+	a["version_diff"] = core.NumOr(meta["version_diff"], 0)
+	// 文件夹名只用于说明专辑来自哪个目录，不能带「未分类专辑（…）」这类
+	// 扫描兜底标记——否则匹配成功后详情页仍显示「未分类专辑」，像没匹配上。
+	a["dir_name"] = stripAlbumFallbackMarker(dirName)
+	a["name_source"] = core.Str(meta["source"])
+	a["platform_id"] = core.Str(meta["id"])
+	a["merged_ids"] = core.ToAnySlice(merged)
+	a["manual"] = meta["manual"] == true
+	a["tag_locked"] = meta["tag_locked"] == true
+	a["ambiguous"] = meta["ambiguous"] == true
+	a["title_rate"] = core.NumOr(meta["title_rate"], 0)
+	a["title_hits"] = core.NumOr(meta["title_hits"], 0)
+	a["version_count"] = core.NumOr(meta["version_count"], 0)
+	a["year"] = core.NumOr(meta["year"], 0)
+	a["tracks_total"] = core.NumOr(meta["tracks_total"], 0)
+	songs := 0
+	if s, ok := meta["songs"].([]interface{}); ok {
+		songs = len(s)
+	}
+	a["songs_total"] = songs
+	a["meta_score"] = core.NumOr(meta["score"], 0)
+	a["cover"] = ""
+}
+
+// sortAlbumTracks 按碟号、曲号、文件名稳定排序，且不改动原切片。
+func sortAlbumTracks(ts []Obj) []Obj {
+	tr := append([]Obj{}, ts...)
+	sort.SliceStable(tr, func(i, j int) bool {
+		di, dj := core.NumOr(tr[i]["disc"], 0), core.NumOr(tr[j]["disc"], 0)
+		if di != dj {
+			return di < dj
+		}
+		ti, tj := core.Str(tr[i]["track_no"]), core.Str(tr[j]["track_no"])
+		if ti != tj {
+			return ti < tj
+		}
+		return core.Str(tr[i]["name"]) < core.Str(tr[j]["name"])
+	})
+	return tr
+}
+
+// discCount 统计专辑里有几种碟号（碟号为空的曲目不计）。
+func discCount(tr []Obj) int {
+	discs := map[float64]bool{}
+	for _, x := range tr {
+		if d := core.NumOr(x["disc"], 0); d != 0 {
+			discs[d] = true
+		}
+	}
+	return len(discs)
+}
+
+func trackIDs(tr []Obj) []interface{} {
+	ids := make([]interface{}, 0, len(tr))
+	for _, x := range tr {
+		ids = append(ids, core.Str(x["id"]))
+	}
+	return ids
+}
+
+// buildArtists 汇总每张专辑到它的歌手节点，并按名字排序、算歌手统计。
+func (lb *libraryBuild) buildArtists(albums []Obj) []Obj {
 	var artists []Obj
-	for _, v := range artistsMap {
+	for _, v := range lb.artistsMap {
 		a := v.(Obj)
 		var albs []Obj
 		for _, al := range albums {
@@ -468,32 +487,33 @@ func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
 	}
 	sort.Slice(artists, func(i, j int) bool { return core.Str(artists[i]["name"]) < core.Str(artists[j]["name"]) })
 	for _, a := range artists {
-		total, missing, issues := 0, 0, 0
-		albs, _ := a["albums"].([]Obj)
-		for _, al := range albs {
-			st, _ := al["stats"].(Obj)
-			total += int(core.NumOr(st["tracks"], 0))
-			missing += int(core.NumOr(st["missing"], 0))
-			issues += int(core.NumOr(st["issues"], 0))
-		}
-		a["stats"] = Obj{"albums": len(albs), "tracks": total, "missing": missing, "issues": issues}
+		a["stats"] = artistStats(a)
 	}
-	sort.Slice(albums, func(i, j int) bool {
-		if core.Str(albums[i]["artist"]) != core.Str(albums[j]["artist"]) {
-			return core.Str(albums[i]["artist"]) < core.Str(albums[j]["artist"])
-		}
-		return core.Str(albums[i]["name"]) < core.Str(albums[j]["name"])
-	})
+	return artists
+}
+
+// artistStats 汇总歌手下的专辑数、曲目数、缺歌词数与被抑制前的问题数。
+func artistStats(a Obj) Obj {
+	total, missing, issues := 0, 0, 0
+	albs, _ := a["albums"].([]Obj)
+	for _, al := range albs {
+		st, _ := al["stats"].(Obj)
+		total += int(core.NumOr(st["tracks"], 0))
+		missing += int(core.NumOr(st["missing"], 0))
+		issues += int(core.NumOr(st["issues"], 0))
+	}
+	return Obj{"albums": len(albs), "tracks": total, "missing": missing, "issues": issues}
+}
+
+// orphanViews 把孤儿歌词路径转成展示行，最多列 200 条。
+func orphanViews(orphans []string) []interface{} {
 	orph := orphans
 	if len(orph) > 200 {
 		orph = orph[:200]
 	}
-	orphView := make([]interface{}, 0, len(orph))
+	view := make([]interface{}, 0, len(orph))
 	for _, p := range orph {
-		orphView = append(orphView, Obj{"path": p, "name": filepath.Base(p)})
+		view = append(view, Obj{"path": p, "name": filepath.Base(p)})
 	}
-	// 整份视图共享一次曲库版本递增，AlbumCoverLocator/Hash 也不会再按专辑
-	// 数量反复失效重建；pin 由上面的 defer 在写库结束后统一释放。
-	coverRefs.flush()
-	return Obj{"artists": artists, "albums": albums, "orphans": orphView, "orphan_count": len(orphans)}
+	return view
 }
