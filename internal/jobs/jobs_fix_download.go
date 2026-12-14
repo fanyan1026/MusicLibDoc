@@ -15,6 +15,33 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// fixRun 是一次批量修复的全部状态。逐首处理时只关心，当前曲目、已累积的
+// applied/skipped/failed 以及待落盘的 pending 批次，挂在结构上避免闭包里
+// 十几个共享变量互相影响。
+type fixRun struct {
+	j      *Job
+	ids    []string
+	hadIDs bool
+
+	actions      []string
+	forceActions []string
+	lyricOpt     core.LyricWriteOptions
+	dryRun       bool
+	overwrite    bool
+	force        bool
+
+	cfg     core.Obj
+	targets []string
+
+	applied, skipped, failed []interface{}
+	// 批量保存：逐首 saveTrackChecked 每次都会序列化并原子重写整个
+	// tracks.json，几千首时写盘量是 O(N²)。这里先收集 fresh 记录，
+	// 在循环末尾用一次 saveTracks 落盘；失败则整批计入 failed。
+	pendingFresh   []core.Obj
+	pendingBase    []core.Obj
+	pendingApplied []interface{}
+}
+
 func StartFix(req core.Obj, title string) *Job {
 	// 修复槽位：CAS 抢占，抢不到直接返回 nil（调用方按 409 提示）。
 	// 槽位归属在 NewJob 暴露指针之前写好，排队期间被取消也能正确释放。
@@ -30,22 +57,20 @@ func StartFix(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "修复歌词"), "fix")
 	j.HoldsFixSlot.Store(true)
 	j.Request = core.CloneObj(req)
-	ids := parseStringList(req["ids"])
-	hadIDs := req["ids"] != nil
-	actions := parseStringList(req["actions"])
-	forceActions := parseStringList(req["force_actions"])
-	lyricOpt := core.LyricOptionsFromReq(req)
 	dryRun := true
 	if b, ok := req["dry_run"].(bool); ok {
 		dryRun = b
 	}
-	overwrite := false
-	if b, _ := req["overwrite"].(bool); b {
-		overwrite = true
-	}
-	force := false
-	if b, _ := req["force"].(bool); b {
-		force = true
+	r := &fixRun{
+		j:            j,
+		ids:          parseStringList(req["ids"]),
+		hadIDs:       req["ids"] != nil,
+		actions:      parseStringList(req["actions"]),
+		forceActions: parseStringList(req["force_actions"]),
+		lyricOpt:     core.LyricOptionsFromReq(req),
+		dryRun:       dryRun,
+		overwrite:    boolOf(req["overwrite"]),
+		force:        boolOf(req["force"]),
 	}
 	return Default.Submit(j, func(j *Job) {
 		// 槽位释放幂等：正常结束由 defer 释放；排队时被取消走 ReleaseQueuedSlots。
@@ -57,245 +82,310 @@ func StartFix(req core.Obj, title string) *Job {
 			}
 		}
 		defer releaseSlot()
-		targets := ids
-		if len(targets) == 0 && !hadIDs && (len(actions) > 0 || len(forceActions) > 0) {
-			// 指定动作但没给曲目 ID 时，旧逻辑会把它当成“全库执行”。
-			// 重命名音频这类动作一旦全库跑，代价太大且难以撤销，直接拒绝。
-			j.SetStageC("失败", "指定修复动作时必须同时提供曲目 ID", "fix_ids_required", nil)
-			j.SetSummary(core.Obj{"error": "actions 缺少 ids"})
-			j.SetStatus("error")
+		if !r.prepare() {
 			return
-		}
-		if len(targets) == 0 && hadIDs {
-			j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止", "fix_selection_missing", nil)
-			j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
-			j.SetStatus("error")
-			return
-		}
-		if len(targets) == 0 {
-			for _, t := range TrackList() {
-				targets = append(targets, core.Str(t["id"]))
-			}
-		}
-		j.SetTotal(len(targets))
-		applied := []interface{}{}
-		skipped := []interface{}{}
-		failed := []interface{}{}
-		// 批量保存：逐首 saveTrackChecked 每次都会序列化并原子重写整个
-		// tracks.json，几千首时写盘量是 O(N²)。这里先收集 fresh 记录，
-		// 在循环末尾用一次 saveTracks 落盘；失败则整批计入 failed。
-		pendingFresh := []core.Obj{}
-		pendingBase := []core.Obj{}
-		pendingApplied := []interface{}{}
-		flushPending := func() {
-			if len(pendingFresh) == 0 {
-				return
-			}
-			if err := SaveTrackBatch(pendingFresh, pendingBase); err != nil {
-				j.LogP("error", fmt.Sprintf("修复结果：%d 首曲库保存失败：%s", len(pendingFresh), err.Error()),
-					"fix_save_failed", core.Obj{"n": len(pendingFresh), "detail": err.Error()})
-				// 改名动作在写库之前就动了磁盘：不把文件搬回去，曲库会指向一个
-				// 已不存在的旧路径，下次扫描按新路径重建记录，人工标记全丢。
-				rolled, notRolled := 0, 0
-				for i := range pendingBase {
-					if i >= len(pendingFresh) {
-						break
-					}
-					if ok := rollbackRenamed(pendingBase[i], pendingFresh[i]); ok {
-						rolled++
-					} else if core.Str(pendingBase[i]["path"]) != core.Str(pendingFresh[i]["path"]) {
-						notRolled++
-					}
-				}
-				if rolled > 0 {
-					j.LogP("warn", fmt.Sprintf("曲库保存失败，已把 %d 首改名的文件搬回原位", rolled),
-						"fix_rollback_ok", core.Obj{"n": rolled})
-				}
-				if notRolled > 0 {
-					j.LogP("error", fmt.Sprintf("%d 首改名回滚失败，文件可能已不在曲库记录的旧路径上，请手动核对", notRolled),
-						"fix_rollback_fail", core.Obj{"n": notRolled})
-				}
-				for _, item := range pendingApplied {
-					row, _ := item.(core.Obj)
-					reason := "曲库保存失败"
-					reasonCode := "library_save_failed"
-					if notRolled > 0 {
-						reason += "，改名已尽量回滚（部分失败，见日志）"
-						reasonCode = "library_save_failed_rollback"
-					}
-					failed = append(failed, core.Obj{"id": row["id"], "action": "save", "reason": reason, "reason_code": reasonCode})
-				}
-			} else {
-				applied = append(applied, pendingApplied...)
-			}
-			pendingFresh = nil
-			pendingBase = nil
-			pendingApplied = nil
-		}
-		cancel := func() {
-			flushPending()
-			j.SetSummary(core.Obj{"applied": applied, "skipped": skipped, "failed": failed,
-				"dry_run": dryRun, "cancelled": true})
-			j.SetStatus("cancelled")
 		}
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
-		cfg["bi"] = lyricOpt.Bi
-		// 修复任务原地写已有文件（覆盖标签、更新 .lrc）：POSIX/Windows ACL
-		// 都可能出现「目录不可建新文件但已有文件可写」的场景。
-		// 去掉整根预检（blockedRootsForPaths 用 os.CreateTemp 测目录创建权限），
-		// 让实际写入失败时由 media.WriteAudioTagsWithCover / store.AtomicWrite
-		// 返回真实错误；下面是最后一道保险：即使标签库只返回裸的 permission denied
-		// （不是 *os.PathError），也用曲目路径补上「哪个目录、怎么授权」。
-		// 整批任务的根不可写保护在任务层已不存在——写盘失败自然停在那一首，其余继续。
-		for i, id := range targets {
-			if j.Cancelled() {
-				cancel()
-				return
-			}
-			rec := TrackByID(id)
-			if rec == nil {
-				skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
-				j.Tick(i+1, id)
+		cfg["bi"] = r.lyricOpt.Bi
+		r.cfg = cfg
+		r.run()
+		r.finish()
+	})
+}
+
+// boolOf 读一个可选的布尔请求字段。
+func boolOf(v interface{}) bool {
+	b, _ := v.(bool)
+	return b
+}
+
+// prepare 解析本次要处理的曲目集合；返回 false 表示已写失败状态、应直接结束。
+func (r *fixRun) prepare() bool {
+	r.targets = r.ids
+	if len(r.targets) == 0 && !r.hadIDs && (len(r.actions) > 0 || len(r.forceActions) > 0) {
+		// 指定动作但没给曲目 ID 时，旧逻辑会把它当成“全库执行”。
+		// 重命名音频这类动作一旦全库跑，代价太大且难以撤销，直接拒绝。
+		r.j.SetStageC("失败", "指定修复动作时必须同时提供曲目 ID", "fix_ids_required", nil)
+		r.j.SetSummary(core.Obj{"error": "actions 缺少 ids"})
+		r.j.SetStatus("error")
+		return false
+	}
+	if len(r.targets) == 0 && r.hadIDs {
+		r.j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止", "fix_selection_missing", nil)
+		r.j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
+		r.j.SetStatus("error")
+		return false
+	}
+	if len(r.targets) == 0 {
+		for _, t := range TrackList() {
+			r.targets = append(r.targets, core.Str(t["id"]))
+		}
+	}
+	r.j.SetTotal(len(r.targets))
+	return true
+}
+
+// flushPending 把这一批修复结果一次落盘。
+func (r *fixRun) flushPending() {
+	if len(r.pendingFresh) == 0 {
+		return
+	}
+	if err := SaveTrackBatch(r.pendingFresh, r.pendingBase); err != nil {
+		r.reportSaveFailure(err)
+	} else {
+		r.applied = append(r.applied, r.pendingApplied...)
+	}
+	r.pendingFresh = nil
+	r.pendingBase = nil
+	r.pendingApplied = nil
+}
+
+// reportSaveFailure 处理整批保存失败：尽量回滚改名，并把这批全计入 failed。
+func (r *fixRun) reportSaveFailure(err error) {
+	r.j.LogP("error", fmt.Sprintf("修复结果：%d 首曲库保存失败：%s", len(r.pendingFresh), err.Error()),
+		"fix_save_failed", core.Obj{"n": len(r.pendingFresh), "detail": err.Error()})
+	// 改名动作在写库之前就动了磁盘：不把文件搬回去，曲库会指向一个
+	// 已不存在的旧路径，下次扫描按新路径重建记录，人工标记全丢。
+	rolled, notRolled := r.rollbackRenamed()
+	if rolled > 0 {
+		r.j.LogP("warn", fmt.Sprintf("曲库保存失败，已把 %d 首改名的文件搬回原位", rolled),
+			"fix_rollback_ok", core.Obj{"n": rolled})
+	}
+	if notRolled > 0 {
+		r.j.LogP("error", fmt.Sprintf("%d 首改名回滚失败，文件可能已不在曲库记录的旧路径上，请手动核对", notRolled),
+			"fix_rollback_fail", core.Obj{"n": notRolled})
+	}
+	for _, item := range r.pendingApplied {
+		row, _ := item.(core.Obj)
+		reason := "曲库保存失败"
+		reasonCode := "library_save_failed"
+		if notRolled > 0 {
+			reason += "，改名已尽量回滚（部分失败，见日志）"
+			reasonCode = "library_save_failed_rollback"
+		}
+		r.failed = append(r.failed, core.Obj{"id": row["id"], "action": "save", "reason": reason, "reason_code": reasonCode})
+	}
+}
+
+// rollbackRenamed 把本批改名的文件搬回旧路径，返回成功/失败条数。
+func (r *fixRun) rollbackRenamed() (rolled, notRolled int) {
+	for i := range r.pendingBase {
+		if i >= len(r.pendingFresh) {
+			break
+		}
+		if ok := rollbackRenamed(r.pendingBase[i], r.pendingFresh[i]); ok {
+			rolled++
+		} else if core.Str(r.pendingBase[i]["path"]) != core.Str(r.pendingFresh[i]["path"]) {
+			notRolled++
+		}
+	}
+	return rolled, notRolled
+}
+
+// cancel 取消时也要先落盘，避免已写入的标签/改名没有登记进曲库。
+func (r *fixRun) cancel() {
+	r.flushPending()
+	r.j.SetSummary(core.Obj{"applied": r.applied, "skipped": r.skipped, "failed": r.failed,
+		"dry_run": r.dryRun, "cancelled": true})
+	r.j.SetStatus("cancelled")
+}
+
+// run 逐首处理。修复任务原地写已有文件（覆盖标签、更新 .lrc）：POSIX/Windows
+// ACL 都可能出现「目录不可建新文件但已有文件可写」的场景，所以删除了整根
+// 预检，写盘失败自然停在那一首，其余继续。
+func (r *fixRun) run() {
+	for i, id := range r.targets {
+		if r.j.Cancelled() {
+			r.cancel()
+			return
+		}
+		r.runItem(i, id)
+	}
+}
+
+// runItem 处理一首曲目：选动作、逐个执行、合格的写进待落盘批次。
+func (r *fixRun) runItem(i int, id string) {
+	rec := TrackByID(id)
+	if rec == nil {
+		r.skipped = append(r.skipped, core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
+		r.j.Tick(i+1, id)
+		return
+	}
+	base := CopyObj(rec)
+	r.j.Tick(i+1, core.Str(rec["name"]))
+	details := r.applyActions(rec, id)
+	if len(details) == 0 {
+		return
+	}
+	r.j.LogP("info", core.Str(rec["name"])+"："+strings.Join(details, "；"),
+		"fix_item_done", core.Obj{"name": core.Str(rec["name"]), "details": strings.Join(details, "；")})
+	row := core.Obj{"id": id, "name": core.Str(rec["name"]), "details": strings.Join(details, "；")}
+	r.commitItem(rec, base, row)
+}
+
+// applyActions 执行这首曲目要跑的全部动作，返回成功动作的说明文字。
+func (r *fixRun) applyActions(rec core.Obj, id string) []string {
+	acts := r.chooseActions(rec, id)
+	for _, a := range r.forceActions {
+		if !contains(acts, a) {
+			acts = append(acts, a)
+		}
+	}
+	done := map[string]string{}
+	var details []string
+	for _, a := range acts {
+		if done[a] != "" {
+			continue
+		}
+		msg, state := r.runOneAction(rec, id, a)
+		done[a] = state
+		if msg != "" {
+			details = append(details, msg)
+		}
+	}
+	return details
+}
+
+// chooseActions 决定这首曲目跑哪些动作。
+func (r *fixRun) chooseActions(rec core.Obj, id string) []string {
+	// 这首曲目自身真实存在的问题动作。
+	own := map[string]bool{}
+	for _, is := range scan.IssueList(rec) {
+		if f := core.Str(is["fix"]); f != "" {
+			own[f] = true
+		}
+	}
+	if len(r.actions) > 0 {
+		// 自建请求：只做请求里的、且这首曲目确实存在的问题动作。
+		// 多选修复时前端传的是所选曲目的问题码并集，逐首照单全跑会把简繁转换、
+		// 补抬头、修标签等动作套到没有该问题的曲目上，产生大量无意义失败。
+		var acts []string
+		for _, a := range r.actions {
+			if _, ok := fix.ActionLabels[a]; !ok {
 				continue
 			}
-			base := CopyObj(rec)
-			j.Tick(i+1, core.Str(rec["name"]))
-			done := map[string]string{}
-			details := []string{}
-			acts := []string{}
-			// 这首曲目自身真实存在的问题动作。
-			own := map[string]bool{}
-			for _, is := range scan.IssueList(rec) {
-				if f := core.Str(is["fix"]); f != "" {
-					own[f] = true
-				}
+			if !own[a] {
+				r.skipped = append(r.skipped, core.Obj{"id": id, "action": a, "reason": "曲目没有该问题，未执行", "reason_code": "issue_absent"})
+				continue
 			}
-			// 自建请求：只做请求里的、且这首曲目确实存在的问题动作。
-			// 多选修复时前端传的是所选曲目的问题码并集，逐首照单全跑会把简繁转换、
-			// 补抬头、修标签等动作套到没有该问题的曲目上，产生大量无意义失败。
-			if len(actions) > 0 {
-				for _, a := range actions {
-					if _, ok := fix.ActionLabels[a]; !ok {
-						continue
-					}
-					if !own[a] {
-						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "曲目没有该问题，未执行", "reason_code": "issue_absent"})
-						continue
-					}
-					acts = append(acts, a)
-				}
-			} else {
-				for _, is := range scan.IssueList(rec) {
-					fix := core.Str(is["fix"])
-					if fix == "download_lyric" || fix == "replace_lyric" || fix == "" {
-						continue
-					}
-					if b, _ := is["manual"].(bool); b && !force {
-						continue
-					}
-					if fix == "to_simplified" && lyricOpt.Zh != "t2s" {
-						continue
-					}
-					if fix == "to_traditional" && lyricOpt.Zh != "s2t" {
-						continue
-					}
-					if fix == "merge_bilingual" && lyricOpt.Bi == "std" {
-						continue
-					}
-					if !contains(acts, fix) {
-						acts = append(acts, fix)
-					}
-				}
-			}
-			for _, a := range forceActions {
-				if !contains(acts, a) {
-					acts = append(acts, a)
-				}
-			}
-			// scan.IssueList 返回的是曲库内的共享 map；必须深拷贝后再写入 overwrite，
-			// 否则预检也会污染内存曲库，且与其它 goroutine 构成无锁 map 读写。
-			var issueForAction = func(a string) core.Obj {
-				for _, is := range scan.IssueList(rec) {
-					if core.Str(is["fix"]) == a {
-						return is
-					}
-				}
-				return core.Obj{}
-			}
-			for _, a := range acts {
-				if done[a] != "" {
-					continue
-				}
-				isReq := core.CloneObj(issueForAction(a))
-				if overwrite {
-					isReq["overwrite"] = true
-				}
-				msg, err := fix.RunActionWithOptions(rec, a, isReq, dryRun, lyricOpt)
-				if errors.Is(err, fix.ErrNoChange) {
-					// 动作检查后确认本来就是目标状态，没有写入任何东西。
-					// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
-					j.LogP("info", fmt.Sprintf("%s · %s：无需修改，已跳过", core.Str(rec["name"]), fix.ActionLabels[a]),
-						"fix_item_skip", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a})
-					skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": "无需修改", "reason_code": "no_change"})
-					done[a] = "skip"
-					continue
-				}
-				if err != nil {
-					// 标签/歌词库可能只回裸的 "permission denied"，不带路径；
-					// 用曲目路径补上下文（非权限错误会原样返回，不改变文案）。
-					err = store.WrapDirWriteError(err, core.Str(rec["path"]))
-					if dryRun {
-						j.LogP("warn", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
-							"fix_item_precheck_warn", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a, "detail": err.Error()})
-						skipped = append(skipped, core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
-					} else {
-						j.LogP("error", fmt.Sprintf("%s · %s：%s", core.Str(rec["name"]), fix.ActionLabels[a], err.Error()),
-							"fix_item_error", core.Obj{"name": core.Str(rec["name"]), "action": fix.ActionLabels[a], "action_code": a, "detail": err.Error()})
-						failed = append(failed, core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
-					}
-					done[a] = "fail"
-					continue
-				}
-				done[a] = "ok"
-				details = append(details, msg)
-			}
-			if len(details) > 0 {
-				j.LogP("info", core.Str(rec["name"])+"："+strings.Join(details, "；"),
-					"fix_item_done", core.Obj{"name": core.Str(rec["name"]), "details": strings.Join(details, "；")})
-				row := core.Obj{"id": id, "name": core.Str(rec["name"]), "details": strings.Join(details, "；")}
-				if dryRun {
-					applied = append(applied, row)
-				} else {
-					fresh := RecheckTrack(rec, core.Str(rec["lrc_path"]), cfg)
-					fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-					pendingFresh = append(pendingFresh, fresh)
-					pendingBase = append(pendingBase, base)
-					pendingApplied = append(pendingApplied, row)
-				}
-			}
+			acts = append(acts, a)
 		}
-		flushPending()
-		j.SetSummary(core.Obj{"applied": applied, "skipped": skipped, "failed": failed, "dry_run": dryRun})
-		msg := fmt.Sprintf("已处理 %d 首", len(applied))
-		if len(failed) > 0 {
-			msg += fmt.Sprintf("，失败 %d", len(failed))
+		return acts
+	}
+	return r.autoActions(rec)
+}
+
+// autoActions 从这首曲目的问题清单里推导动作（受 force / 简繁 / 双语选项约束）。
+func (r *fixRun) autoActions(rec core.Obj) []string {
+	var acts []string
+	for _, is := range scan.IssueList(rec) {
+		fixCode := core.Str(is["fix"])
+		if fixCode == "download_lyric" || fixCode == "replace_lyric" || fixCode == "" {
+			continue
 		}
-		if len(skipped) > 0 {
-			msg += fmt.Sprintf("，跳过 %d", len(skipped))
+		if b, _ := is["manual"].(bool); b && !r.force {
+			continue
 		}
-		if dryRun {
-			msg += "（仅预检，未写入）"
+		if fixCode == "to_simplified" && r.lyricOpt.Zh != "t2s" {
+			continue
 		}
-		code := "fix_done"
-		if dryRun {
-			code = "fix_precheck_done"
+		if fixCode == "to_traditional" && r.lyricOpt.Zh != "s2t" {
+			continue
 		}
-		j.SetStageC("完成", msg, code, core.Obj{
-			"applied": len(applied), "failed": len(failed), "skipped": len(skipped), "dry_run": dryRun,
-		})
-		j.SetStatus("done")
+		if fixCode == "merge_bilingual" && r.lyricOpt.Bi == "std" {
+			continue
+		}
+		if !contains(acts, fixCode) {
+			acts = append(acts, fixCode)
+		}
+	}
+	return acts
+}
+
+// runOneAction 跑单个动作，返回（说明文字，ok/skip/fail）。失败时按预检/正式
+// 分别进 skipped 或 failed。
+func (r *fixRun) runOneAction(rec core.Obj, id string, a string) (string, string) {
+	isReq := core.CloneObj(issueForAction(rec, a))
+	if r.overwrite {
+		isReq["overwrite"] = true
+	}
+	name := core.Str(rec["name"])
+	label := fix.ActionLabels[a]
+	msg, err := fix.RunActionWithOptions(rec, a, isReq, r.dryRun, r.lyricOpt)
+	if errors.Is(err, fix.ErrNoChange) {
+		// 动作检查后确认本来就是目标状态，没有写入任何东西。
+		// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
+		r.j.LogP("info", fmt.Sprintf("%s · %s：无需修改，已跳过", name, label),
+			"fix_item_skip", core.Obj{"name": name, "action": label, "action_code": a})
+		r.skipped = append(r.skipped, core.Obj{"id": id, "action": a, "reason": "无需修改", "reason_code": "no_change"})
+		return "", "skip"
+	}
+	if err != nil {
+		// 标签/歌词库可能只回裸的 "permission denied"，不带路径；
+		// 用曲目路径补上下文（非权限错误会原样返回，不改变文案）。
+		err = store.WrapDirWriteError(err, core.Str(rec["path"]))
+		if r.dryRun {
+			r.j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
+				"fix_item_precheck_warn", core.Obj{"name": name, "action": label, "action_code": a, "detail": err.Error()})
+			r.skipped = append(r.skipped, core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
+		} else {
+			r.j.LogP("error", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
+				"fix_item_error", core.Obj{"name": name, "action": label, "action_code": a, "detail": err.Error()})
+			r.failed = append(r.failed, core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
+		}
+		return "", "fail"
+	}
+	return msg, "ok"
+}
+
+// issueForAction 取触发该动作的问题对象。scan.IssueList 返回的是曲库内的共享
+// map，必须深拷贝后再写入 overwrite，否则预检也会污染内存曲库，且与其它
+// goroutine 构成无锁 map 读写。
+func issueForAction(rec core.Obj, a string) core.Obj {
+	for _, is := range scan.IssueList(rec) {
+		if core.Str(is["fix"]) == a {
+			return is
+		}
+	}
+	return core.Obj{}
+}
+
+// commitItem 把本次动作结果并入批次；正式模式还要按新状态复检曲目。
+func (r *fixRun) commitItem(rec, base core.Obj, row core.Obj) {
+	if r.dryRun {
+		r.applied = append(r.applied, row)
+		return
+	}
+	fresh := RecheckTrack(rec, core.Str(rec["lrc_path"]), r.cfg)
+	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
+	r.pendingFresh = append(r.pendingFresh, fresh)
+	r.pendingBase = append(r.pendingBase, base)
+	r.pendingApplied = append(r.pendingApplied, row)
+}
+
+// finish 落盘并写任务结论。
+func (r *fixRun) finish() {
+	r.flushPending()
+	r.j.SetSummary(core.Obj{"applied": r.applied, "skipped": r.skipped, "failed": r.failed, "dry_run": r.dryRun})
+	msg := fmt.Sprintf("已处理 %d 首", len(r.applied))
+	if len(r.failed) > 0 {
+		msg += fmt.Sprintf("，失败 %d", len(r.failed))
+	}
+	if len(r.skipped) > 0 {
+		msg += fmt.Sprintf("，跳过 %d", len(r.skipped))
+	}
+	if r.dryRun {
+		msg += "（仅预检，未写入）"
+	}
+	code := "fix_done"
+	if r.dryRun {
+		code = "fix_precheck_done"
+	}
+	r.j.SetStageC("完成", msg, code, core.Obj{
+		"applied": len(r.applied), "failed": len(r.failed), "skipped": len(r.skipped), "dry_run": r.dryRun,
 	})
+	r.j.SetStatus("done")
 }
 
 // ---------------- 下载任务 ----------------
