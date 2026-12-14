@@ -21,30 +21,10 @@ import (
 // Obj 沿用 core 的通用字典别名，避免各包重复定义。
 type Obj = core.Obj
 
-type SongMeta struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Duration float64 `json:"duration"`
-}
-
-type AlbumDetail struct {
-	Name      string
-	Artist    string
-	Year      int
-	Size      int
-	Songs     []string
-	SongsMeta []SongMeta
-	Discs     int
-}
-
-type AlbumItem struct {
-	Source string
-	ID     string
-	Name   string
-	Artist string
-	Size   int
-	Year   int
-}
+// 结构体定义已下沉到 core（provider 需要同一套类型），这里只留别名以免改引用。
+type SongMeta = core.SongMeta
+type AlbumDetail = core.AlbumDetail
+type AlbumItem = core.AlbumItem
 
 // 曲库存取、单曲复检与人工标记仍由 main 实现；专辑包通过回调使用，
 // 保证依赖方向是 cmd → fix → albummeta。
