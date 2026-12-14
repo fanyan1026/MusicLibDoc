@@ -355,54 +355,16 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 		return
 	}
-	e, ok := led.FindByID(id)
+	e, ok := intakeMoveEntry(w, led, id)
 	if !ok {
-		WriteErrC(w, 404, "intake_record_not_found", "找不到这条入库记录", nil)
 		return
 	}
-	if e.Status == intake.StatusArchived {
-		WriteErrC(w, 409, "intake_record_archived", "这条记录已过 30 天保留期，已归档，不能再改路径", nil)
+	root, ok := intakeMoveRoot(w)
+	if !ok {
 		return
 	}
-	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
-		WriteErrC(w, 409, "intake_record_revoked", "这条记录已撤销或已忽略，不能再改路径", nil)
-		return
-	}
-	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(core.Obj)
-	root := strings.TrimSpace(core.Str(org["root"]))
-	if root == "" || !store.ValidMusicDir(root) {
-		WriteErrC(w, 400, "intake_target_root_unset", "目标音乐库目录未设置，无法改路径", nil)
-		return
-	}
-
-	dst = filepath.Clean(dst)
-	if !pathWithin(root, dst) {
-		WriteErrC(w, 400, "intake_path_outside_root", "新路径必须落在「目标音乐库」目录里", nil)
-		return
-	}
-	if strings.EqualFold(dst, filepath.Clean(e.Dst)) {
-		WriteErrC(w, 400, "intake_path_unchanged", "新路径和当前位置相同", nil)
-		return
-	}
-	ext := strings.ToLower(filepath.Ext(dst))
-	if !store.IsAudioExt(ext) {
-		WriteErrC(w, 400, "intake_path_not_audio", "新路径必须是支持的音频格式", nil)
-		return
-	}
-	if !strings.EqualFold(ext, filepath.Ext(e.Dst)) {
-		WriteErrC(w, 400, "intake_ext_mismatch", "扩展名必须和原文件一致", nil)
-		return
-	}
-	if _, serr := os.Stat(dst); serr == nil {
-		WriteErrC(w, 409, "intake_target_exists", "新位置已经有同名文件，这里绝不覆盖；换个目录名再试", nil)
-		return
-	} else if !errors.Is(serr, os.ErrNotExist) {
-		WriteErrC(w, 500, "target_check_failed", "无法确认新位置是否为空："+serr.Error(), causeDetail(serr))
-		return
-	}
-	if fi, serr := os.Stat(e.Dst); serr != nil || fi.IsDir() {
-		WriteErrC(w, 409, "intake_source_file_missing", "库里已经找不到这个文件（可能被手动挪走或删掉），先扫描一次再回来改路径", nil)
+	dst, ok = intakeMoveDst(w, e, root, dst)
+	if !ok {
 		return
 	}
 
@@ -422,24 +384,7 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 
 	sidecars := repathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
-	// 保留原来的备注（可能是「落位时缺标签」之类的原因），再接上这次改路径。
-	moveNote := "路径已改：" + filepath.Base(dst)
-	note := moveNote
-	parts := append([]intake.NotePart{}, e.NoteParts...)
-	if len(parts) == 0 && e.Note != "" {
-		// 旧账本只有中文原文，保留为无 code 片段，前端按原文显示。
-		parts = append(parts, intake.NotePart{Text: e.Note})
-	}
-	if e.Note != "" {
-		note = e.Note + "；" + moveNote
-	}
-	parts = append(parts, intake.NotePart{Text: moveNote, Code: "intake_note_repathed", Params: core.Obj{"name": filepath.Base(dst)}})
-	if out.Note != "" {
-		note += "；" + out.Note
-	}
-	for _, p := range out.Notes {
-		parts = append(parts, intake.NotePart{Text: p.Text, Code: p.Code, Params: p.Params})
-	}
+	note, parts := intakeMoveNotes(e, out, dst)
 	hit, serr := led.RepathedParts(id, dst, sidecars, note, parts)
 	if serr != nil {
 		// 文件已经在新位置了，账本没跟上：撤销会去找旧路径。必须报错，不能装作成功。
@@ -458,6 +403,92 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	resp["sidecars"] = len(sidecars)
 	resp["need_scan"] = true
 	WriteJSON(w, 200, resp)
+}
+
+// intakeMoveEntry 取记录并确认它仍在可以改路径的状态。
+func intakeMoveEntry(w http.ResponseWriter, led *intake.Ledger, id string) (intake.Entry, bool) {
+	e, ok := led.FindByID(id)
+	if !ok {
+		WriteErrC(w, 404, "intake_record_not_found", "找不到这条入库记录", nil)
+		return intake.Entry{}, false
+	}
+	if e.Status == intake.StatusArchived {
+		WriteErrC(w, 409, "intake_record_archived", "这条记录已过 30 天保留期，已归档，不能再改路径", nil)
+		return intake.Entry{}, false
+	}
+	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+		WriteErrC(w, 409, "intake_record_revoked", "这条记录已撤销或已忽略，不能再改路径", nil)
+		return intake.Entry{}, false
+	}
+	return e, true
+}
+
+// intakeMoveRoot 取并校验目标音乐库根。
+func intakeMoveRoot(w http.ResponseWriter) (string, bool) {
+	cfg := store.LoadConfig()
+	org, _ := cfg["organize"].(core.Obj)
+	root := strings.TrimSpace(core.Str(org["root"]))
+	if root == "" || !store.ValidMusicDir(root) {
+		WriteErrC(w, 400, "intake_target_root_unset", "目标音乐库目录未设置，无法改路径", nil)
+		return "", false
+	}
+	return root, true
+}
+
+// intakeMoveDst 校验新路径：库内、变过、同类音频、目标不占、源文件还在。
+func intakeMoveDst(w http.ResponseWriter, e intake.Entry, root, dst string) (string, bool) {
+	dst = filepath.Clean(dst)
+	if !pathWithin(root, dst) {
+		WriteErrC(w, 400, "intake_path_outside_root", "新路径必须落在「目标音乐库」目录里", nil)
+		return "", false
+	}
+	if strings.EqualFold(dst, filepath.Clean(e.Dst)) {
+		WriteErrC(w, 400, "intake_path_unchanged", "新路径和当前位置相同", nil)
+		return "", false
+	}
+	ext := strings.ToLower(filepath.Ext(dst))
+	if !store.IsAudioExt(ext) {
+		WriteErrC(w, 400, "intake_path_not_audio", "新路径必须是支持的音频格式", nil)
+		return "", false
+	}
+	if !strings.EqualFold(ext, filepath.Ext(e.Dst)) {
+		WriteErrC(w, 400, "intake_ext_mismatch", "扩展名必须和原文件一致", nil)
+		return "", false
+	}
+	if _, serr := os.Stat(dst); serr == nil {
+		WriteErrC(w, 409, "intake_target_exists", "新位置已经有同名文件，这里绝不覆盖；换个目录名再试", nil)
+		return "", false
+	} else if !errors.Is(serr, os.ErrNotExist) {
+		WriteErrC(w, 500, "target_check_failed", "无法确认新位置是否为空："+serr.Error(), causeDetail(serr))
+		return "", false
+	}
+	if fi, serr := os.Stat(e.Dst); serr != nil || fi.IsDir() {
+		WriteErrC(w, 409, "intake_source_file_missing", "库里已经找不到这个文件（可能被手动挪走或删掉），先扫描一次再回来改路径", nil)
+		return "", false
+	}
+	return dst, true
+}
+
+// intakeMoveNotes 把旧备注保留下来，再接上这次改路径与落位过程的备注。
+func intakeMoveNotes(e intake.Entry, out organize.Outcome, dst string) (string, []intake.NotePart) {
+	moveNote := "路径已改：" + filepath.Base(dst)
+	note := moveNote
+	parts := append([]intake.NotePart{}, e.NoteParts...)
+	if len(parts) == 0 && e.Note != "" {
+		// 旧账本只有中文原文，保留为无 code 片段，前端按原文显示。
+		parts = append(parts, intake.NotePart{Text: e.Note})
+	}
+	if e.Note != "" {
+		note = e.Note + "；" + moveNote
+	}
+	parts = append(parts, intake.NotePart{Text: moveNote, Code: "intake_note_repathed", Params: core.Obj{"name": filepath.Base(dst)}})
+	if out.Note != "" {
+		note += "；" + out.Note
+	}
+	for _, p := range out.Notes {
+		parts = append(parts, intake.NotePart{Text: p.Text, Code: p.Code, Params: p.Params})
+	}
+	return note, parts
 }
 
 // repathedSidecars 给出改路径后的随行文件清单：同名歌词跟着改名换成新路径，
