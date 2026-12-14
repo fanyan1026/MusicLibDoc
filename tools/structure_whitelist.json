@@ -25,10 +25,6 @@
       "lines": 3163,
       "why": "历史巨型文件，待按职责拆分"
     },
-    "internal/httpapi/server_auth.go": {
-      "lines": 905,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/jobs/jobs_core.go": {
       "lines": 631,
       "why": "历史巨型文件，待按职责拆分"
@@ -203,16 +199,16 @@
       "lines": 133,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_auth.go:sameOriginWrite": {
-      "lines": 61,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server_cue.go:handleCueList": {
       "lines": 128,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_cue.go:handleCueSplit": {
       "lines": 71,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_identity.go:sameOriginWrite": {
+      "lines": 61,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_intake.go:handleIntakeMove": {
