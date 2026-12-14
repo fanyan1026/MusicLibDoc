@@ -171,119 +171,135 @@ func PreviewLocalLyric(track core.Obj) string {
 	return core.DetectEncoding(raw).Text
 }
 
+// trackPreview 是单曲预览的状态：本地歌词、锁定状态与已算好的候选。
+type trackPreview struct {
+	item     core.Obj
+	track    core.Obj
+	forceAll bool
+	hasLrc   bool
+	locked   bool
+	local    string
+	localQ   core.Quality
+	lines    int
+}
+
 func previewOneTrack(track core.Obj, cfg core.Obj, allMeta, albumMeta core.Obj, forceAll bool) core.Obj {
-	id := core.Str(track["id"])
+	pv := newTrackPreview(track, forceAll)
+	if b, _ := track["instrumental"].(bool); b {
+		pv.mark("instrumental", "instrumental", "纯音乐，跳过", "instrumental_skip")
+		return pv.item
+	}
+	pv.scanLocal()
+	if pv.locked {
+		pv.markLocked()
+	}
+	slot := match.SlotForTrack(track, allMeta)
+	if slot == nil {
+		if pv.locked {
+			return pv.item
+		}
+		pv.mark("missing", "no_slot", "平台曲目表没有对应槽位，不按歌名换源", "")
+		return pv.item
+	}
+	pr := match.PickLyric(track, cfg, slot, allMeta, nil, 3, 4, match.AlbumPerfect(track, allMeta))
+	if pr == nil || strings.TrimSpace(pr.Text) == "" {
+		if pv.locked {
+			return pv.item
+		}
+		pv.mark("missing", "no_candidate", "平台这首歌没有可用时间轴歌词", "")
+		return pv.item
+	}
+	pv.decide(pr)
+	return pv.item
+}
+
+// newTrackPreview 建基础条目：槽位缺失是默认结论，后面按实际情况覆盖。
+func newTrackPreview(track core.Obj, forceAll bool) *trackPreview {
 	name := core.Str(track["name"])
 	if name == "" {
 		name = core.Str(track["title"])
 	}
-	item := core.Obj{"id": id, "name": name, "path": core.Str(track["path"]),
-		"lrc_path": core.Str(track["lrc_path"]), "status": "missing", "action": "no_slot",
-		"reason": "平台曲目表没有对应槽位", "reason_code": "album_slot_missing"}
-	if b, _ := track["instrumental"].(bool); b {
-		item["status"] = "instrumental"
-		item["action"] = "instrumental"
-		item["reason"] = "纯音乐，跳过"
-		item["reason_code"] = "instrumental_skip"
-		return item
+	return &trackPreview{
+		track: track, forceAll: forceAll,
+		item: core.Obj{"id": core.Str(track["id"]), "name": name, "path": core.Str(track["path"]),
+			"lrc_path": core.Str(track["lrc_path"]), "status": "missing", "action": "no_slot",
+			"reason": "平台曲目表没有对应槽位", "reason_code": "album_slot_missing"},
 	}
-	hasLrc := core.Str(track["lrc_path"]) != ""
-	local := ""
-	if hasLrc {
-		item["status"] = "existing"
-		local = PreviewLocalLyric(track)
-	}
-	locked := fix.LyricLocked(track)
-	if hasLrc && locked {
-		item["status"] = "locked"
-		item["action"] = "locked"
-		item["reason"] = "人工已确认或手动标记，默认锁定"
-	}
-	if hasLrc && !locked {
-		item["status"] = "existing"
-	}
+}
 
-	localQ := core.Quality{}
-	localLines := 0
-	if hasLrc {
+// mark 覆盖结论；code 为空时保留默认 reason_code。
+func (pv *trackPreview) mark(status, action, reason, code string) {
+	pv.item["status"] = status
+	pv.item["action"] = action
+	pv.item["reason"] = reason
+	if code != "" {
+		pv.item["reason_code"] = code
+	}
+}
+
+func (pv *trackPreview) markLocked() {
+	pv.mark("locked", "locked", "人工已确认或手动标记，默认锁定", "")
+}
+
+// scanLocal 读本地歌词并算覆盖率；锁定时状态直接定成 locked。
+func (pv *trackPreview) scanLocal() {
+	pv.hasLrc = core.Str(pv.track["lrc_path"]) != ""
+	if pv.hasLrc {
+		pv.item["status"] = "existing"
+		pv.local = PreviewLocalLyric(pv.track)
+	}
+	pv.locked = fix.LyricLocked(pv.track)
+	if pv.hasLrc {
 		// 传真实时长：覆盖率/时间轴判定直接决定 closeEnough 与 upgradeAxis。
-		localQ = core.AnalyzeLyric(local, track, core.NumOr(track["duration"], 0))
-		localLines = LyricLineCount(local)
+		pv.localQ = core.AnalyzeLyric(pv.local, pv.track, core.NumOr(pv.track["duration"], 0))
+		pv.lines = LyricLineCount(pv.local)
 	}
-	item["local"] = core.Obj{"text": local, "lines": localLines,
-		"coverage": core.RoundN(localQ.Coverage, 2), "sync": localQ.Sync}
+	pv.item["local"] = core.Obj{"text": pv.local, "lines": pv.lines,
+		"coverage": core.RoundN(pv.localQ.Coverage, 2), "sync": pv.localQ.Sync}
+}
 
-	slot := match.SlotForTrack(track, allMeta)
-	if slot == nil {
-		if locked {
-			item["status"] = "locked"
-			item["action"] = "locked"
-			item["reason"] = "人工已确认或手动标记，默认锁定"
-			return item
-		}
-		item["action"] = "no_slot"
-		item["reason"] = "平台曲目表没有对应槽位，不按歌名换源"
-		return item
-	}
-	pr := match.PickLyric(track, cfg, slot, allMeta, nil, 3, 4, match.AlbumPerfect(track, allMeta))
-	if pr == nil || strings.TrimSpace(pr.Text) == "" {
-		if locked {
-			item["status"] = "locked"
-			item["action"] = "locked"
-			item["reason"] = "人工已确认或手动标记，默认锁定"
-			return item
-		}
-		item["action"] = "no_candidate"
-		item["reason"] = "平台这首歌没有可用时间轴歌词"
-		return item
-	}
-
-	cand := core.Obj{"source": pr.Cand.Source, "id": pr.Cand.ID, "title": pr.Cand.Title,
+// decide 用平台候选定稿：无本地歌词直接下载；有则算差异再决定跳过/覆盖。
+func (pv *trackPreview) decide(pr *match.PickResult) {
+	pv.item["candidate"] = core.Obj{"source": pr.Cand.Source, "id": pr.Cand.ID, "title": pr.Cand.Title,
 		"score": core.Round1(pr.Score), "quality": core.Round1(pr.Quality.Score),
 		"how": pr.How, "lines": pr.Quality.Lines,
 		"coverage": core.RoundN(pr.Quality.Coverage, 2), "text": pr.Text}
-	item["candidate"] = cand
-
-	if !hasLrc {
-		item["status"] = "missing"
-		item["action"] = "download"
-		item["reason"] = "本地无歌词，将下载"
-		return item
+	if !pv.hasLrc {
+		pv.mark("missing", "download", "本地无歌词，将下载", "")
+		return
 	}
-
-	sim := LyricSimilarity(local, pr.Text)
-	candLines := len(MatchScript(LyricCompareLines(local), LyricCompareLines(pr.Text)))
-	lineDelta := candLines - localLines
+	sim := LyricSimilarity(pv.local, pr.Text)
+	candLines := len(MatchScript(LyricCompareLines(pv.local), LyricCompareLines(pr.Text)))
+	lineDelta := candLines - pv.lines
 	identical := sim >= 0.995 && lineDelta == 0
 	// 本地是纯文本时没有时间轴，平台有轴；即使正文一致，也值得换成平台版补轴。
-	noTimeline := localQ.Coverage <= 0.01
+	noTimeline := pv.localQ.Coverage <= 0.01
 	upgradeAxis := noTimeline && pr.Quality.Coverage >= 0.30
 	// 「差异不大」：正文相似、行数接近，且平台候选的时间轴覆盖不比本地差。
 	// 满足就默认跳过；差异大才列出来让人确认覆盖。
 	closeEnough := sim >= 0.90 && lineDelta >= -2 && lineDelta <= 2 &&
-		pr.Quality.Coverage+0.03 >= localQ.Coverage && !upgradeAxis
-	item["diff"] = core.Obj{"sim": core.RoundN(sim, 3), "line_delta": lineDelta,
-		"coverage_before": core.RoundN(localQ.Coverage, 2),
+		pr.Quality.Coverage+0.03 >= pv.localQ.Coverage && !upgradeAxis
+	pv.item["diff"] = core.Obj{"sim": core.RoundN(sim, 3), "line_delta": lineDelta,
+		"coverage_before": core.RoundN(pv.localQ.Coverage, 2),
 		"coverage_after":  core.RoundN(pr.Quality.Coverage, 2), "identical": identical,
 		"close": closeEnough, "upgrade": upgradeAxis, "no_timeline": noTimeline,
 		"cand_lines": candLines}
-	item["status"] = "existing"
-	if locked {
-		item["action"] = "locked"
-		item["reason"] = "人工已确认或手动标记，默认锁定"
-	} else if forceAll {
-		item["action"] = "cover"
-		item["reason"] = "重新下载整张，将覆盖本地歌词"
-	} else if closeEnough {
-		item["action"] = "skip"
-		item["reason"] = "差异不大，保留本地歌词"
-	} else {
-		item["action"] = "cover"
-		if upgradeAxis && sim >= 0.90 {
-			item["reason"] = "正文基本一致，本地歌词没有时间轴；可用平台版本补时间轴"
-		} else {
-			item["reason"] = "差异较大，勾选后才覆盖"
-		}
+	pv.item["status"] = "existing"
+	if pv.locked {
+		pv.markLocked()
+		return
 	}
-	return item
+	if pv.forceAll {
+		pv.mark("existing", "cover", "重新下载整张，将覆盖本地歌词", "")
+		return
+	}
+	if closeEnough {
+		pv.mark("existing", "skip", "差异不大，保留本地歌词", "")
+		return
+	}
+	if upgradeAxis && sim >= 0.90 {
+		pv.mark("existing", "cover", "正文基本一致，本地歌词没有时间轴；可用平台版本补时间轴", "")
+		return
+	}
+	pv.mark("existing", "cover", "差异较大，勾选后才覆盖", "")
 }

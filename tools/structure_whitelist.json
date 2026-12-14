@@ -150,10 +150,6 @@
       "lines": 89,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/jobs/preview.go:previewOneTrack": {
-      "lines": 116,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/jobs/verify.go:CheckTrack": {
       "lines": 92,
       "why": "历史巨型函数，待按步骤拆分"
