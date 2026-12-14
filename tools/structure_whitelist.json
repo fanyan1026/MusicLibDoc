@@ -282,10 +282,6 @@
       "lines": 94,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/tags_id3_write.go:RewriteMP3": {
-      "lines": 179,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/media/tags_m4a.go:ReadM4A": {
       "lines": 64,
       "why": "历史巨型函数，待按步骤拆分"

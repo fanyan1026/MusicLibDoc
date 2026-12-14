@@ -165,114 +165,147 @@ func ID3TagForRewrite(data []byte) (audioStart, bodyEnd int, ver byte, err error
 // RewriteMP3 用给定的文本帧/USLT 重建同版本 ID3 标签，音频数据原样保留。
 // 无源标签时默认 ID3v2.3；v2.3 文本使用 UTF-16LE，v2.4 使用 UTF-8。
 func RewriteMP3(path string, texts map[string]string, uslt *string, dropLyric bool, cover []byte) error {
-	if len(cover) > 0 {
-		normalized, _, err := NormalizeCoverForEmbedding(cover)
-		if err != nil {
-			return err
-		}
-		cover = normalized
+	cover, err := normalizeEmbedCover(cover)
+	if err != nil {
+		return err
 	}
-	src, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，写回前由调用方做音乐根目录校验
+	src, tagData, audioStart, err := openMP3Tag(path)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	head := make([]byte, 10)
-	n, _ := io.ReadFull(src, head)
-	if n >= 3 && string(head[:3]) == "ID3" && n < 10 {
-		return errors.New("ID3 标签头截断，已拒绝写入")
-	}
-	tagData := head
-	audioStart := 0
-	if string(head[:3]) == "ID3" {
-		size := Syncsafe(head[6:10])
-		extra := size
-		if head[5]&0x10 != 0 {
-			extra += 10
-		}
-		rest := make([]byte, extra)
-		if _, err := io.ReadFull(src, rest); err != nil {
-			return errors.New("ID3 标签读取失败，已拒绝写入")
-		}
-		tagData = append(head, rest...)
-		audioStart = len(tagData)
-	}
-	var frames []id3Frame
-	end, bodyEnd, ver, err := ID3TagForRewrite(tagData)
+	frames, ver, err := splitMP3Frames(tagData)
 	if err != nil {
 		return err
 	}
-	if end > 0 {
-		if ver == 2 {
-			var splitErr error
-			frames, splitErr = SplitFramesV22(tagData[10:bodyEnd])
-			if splitErr != nil {
-				return splitErr
-			}
-			ver = 3 // v2.2 写回统一升级为 v2.3
-		} else {
-			frames = SplitFrames(tagData[10:bodyEnd], ver)
-		}
-	} else {
-		ver = 3
+	kept := filterMP3Frames(frames, texts, dropLyric, cover)
+	body := buildMP3Body(kept, ver, texts, uslt, cover)
+	tag, err := buildMP3Tag(body, ver)
+	if err != nil {
+		return err
 	}
-	var kept []id3Frame
+	return writeMP3Tagged(path, src, tag, audioStart, texts)
+}
+
+// normalizeEmbedCover 按嵌入规范统一封面（尺寸/格式/体积），失败则拒绝写入。
+func normalizeEmbedCover(cover []byte) ([]byte, error) {
+	if len(cover) == 0 {
+		return nil, nil
+	}
+	normalized, _, err := NormalizeCoverForEmbedding(cover)
+	if err != nil {
+		return nil, err
+	}
+	return normalized, nil
+}
+
+// openMP3Tag 打开文件并读出原有 ID3v2 标签（含 header 后的扩展区），
+// 返回标签结束后音频数据的起始偏移。无标签时 audioStart 为 0。
+func openMP3Tag(path string) (*os.File, []byte, int, error) {
+	src, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，写回前由调用方做音乐根目录校验
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	head := make([]byte, 10)
+	n, _ := io.ReadFull(src, head)
+	if n >= 3 && string(head[:3]) == "ID3" && n < 10 {
+		_ = src.Close()
+		return nil, nil, 0, errors.New("ID3 标签头截断，已拒绝写入")
+	}
+	if string(head[:3]) != "ID3" {
+		return src, head, 0, nil
+	}
+	size := Syncsafe(head[6:10])
+	extra := size
+	if head[5]&0x10 != 0 {
+		extra += 10
+	}
+	rest := make([]byte, extra)
+	if _, err := io.ReadFull(src, rest); err != nil {
+		_ = src.Close()
+		return nil, nil, 0, errors.New("ID3 标签读取失败，已拒绝写入")
+	}
+	tagData := append(head, rest...)
+	return src, tagData, len(tagData), nil
+}
+
+// splitMP3Frames 拆出原有帧并决定写回版本。v2.2 写回统一升级为 v2.3；
+// 无源标签（ID3TagForRewrite 返回 end==0）时也用 v2.3。
+func splitMP3Frames(tagData []byte) ([]id3Frame, byte, error) {
+	end, bodyEnd, ver, err := ID3TagForRewrite(tagData)
+	if err != nil {
+		return nil, 0, err
+	}
+	if end == 0 {
+		return nil, 3, nil
+	}
+	if ver == 2 {
+		frames, splitErr := SplitFramesV22(tagData[10:bodyEnd])
+		return frames, 3, splitErr
+	}
+	return SplitFrames(tagData[10:bodyEnd], ver), ver, nil
+}
+
+// filterMP3Frames 丢掉本次要替换/删除的帧，其余原样保留。
+func filterMP3Frames(frames []id3Frame, texts map[string]string, dropLyric bool, cover []byte) []id3Frame {
+	kept := make([]id3Frame, 0, len(frames))
 	for _, fr := range frames {
-		if dropLyric && (fr.ID == "USLT" || fr.ID == "SYLT") {
-			continue
-		}
-		if dropLyric && fr.ID == "TXXX" {
-			if k, _, ok := DecodeTXXX(fr.Body); ok && IsLyricField(k) {
-				continue
-			}
-		}
-		// albumartist 统一走 TPE2：旧版本写过的 TXXX:albumartist 在这里丢掉，
-		// 否则同一字段两种表示并存，读取可能拿到旧 TXXX 值。
-		if fr.ID == "TXXX" && texts["albumartist"] != "" {
-			if k, _, ok := DecodeTXXX(fr.Body); ok && strings.EqualFold(strings.TrimSpace(k), "albumartist") {
-				continue
-			}
-		}
-		// 只替换本次真正要改的帧。只嵌封面/只写歌词时 texts 为空，
-		// 原有标题、歌手、专辑必须原样保留，不能静默清空元数据。
-		switch fr.ID {
-		case "TIT2":
-			if _, ok := texts["title"]; ok {
-				continue
-			}
-		case "TPE1":
-			if _, ok := texts["artist"]; ok {
-				continue
-			}
-		case "TALB":
-			if _, ok := texts["album"]; ok {
-				continue
-			}
-		case "TPE2":
-			if _, ok := texts["albumartist"]; ok {
-				continue
-			}
-		}
-		if len(cover) > 0 && fr.ID == "APIC" && apicReplaceable(fr.Body) {
+		if frameReplaced(fr, texts, dropLyric, cover) {
 			continue
 		}
 		kept = append(kept, fr)
 	}
+	return kept
+}
+
+// frameReplaced 判断某帧是否应被新值替换或删除。
+func frameReplaced(fr id3Frame, texts map[string]string, dropLyric bool, cover []byte) bool {
+	if dropLyric && (fr.ID == "USLT" || fr.ID == "SYLT") {
+		return true
+	}
+	if dropLyric && fr.ID == "TXXX" {
+		if k, _, ok := DecodeTXXX(fr.Body); ok && IsLyricField(k) {
+			return true
+		}
+	}
+	// albumartist 统一走 TPE2：旧版本写过的 TXXX:albumartist 在这里丢掉，
+	// 否则同一字段两种表示并存，读取可能拿到旧 TXXX 值。
+	if fr.ID == "TXXX" && texts["albumartist"] != "" {
+		if k, _, ok := DecodeTXXX(fr.Body); ok && strings.EqualFold(strings.TrimSpace(k), "albumartist") {
+			return true
+		}
+	}
+	// 只替换本次真正要改的帧。只嵌封面/只写歌词时 texts 为空，
+	// 原有标题、歌手、专辑必须原样保留，不能静默清空元数据。
+	switch fr.ID {
+	case "TIT2":
+		_, ok := texts["title"]
+		return ok
+	case "TPE1":
+		_, ok := texts["artist"]
+		return ok
+	case "TALB":
+		_, ok := texts["album"]
+		return ok
+	case "TPE2":
+		_, ok := texts["albumartist"]
+		return ok
+	}
+	return len(cover) > 0 && fr.ID == "APIC" && apicReplaceable(fr.Body)
+}
+
+// buildMP3Body 按「保留帧 → 显式字段 → 封面 → 歌词 → 其它 TXXX」的顺序拼标签体。
+func buildMP3Body(kept []id3Frame, ver byte, texts map[string]string, uslt *string, cover []byte) []byte {
 	var body []byte
 	for _, fr := range kept {
 		body = append(body, MakeID3Frame(ver, fr.ID[:4], fr.Body)...)
 	}
-	if v, ok := texts["title"]; ok && v != "" {
-		body = append(body, TextFrameVersion(ver, "TIT2", v)...)
-	}
-	if v, ok := texts["artist"]; ok && v != "" {
-		body = append(body, TextFrameVersion(ver, "TPE1", v)...)
-	}
-	if v, ok := texts["album"]; ok && v != "" {
-		body = append(body, TextFrameVersion(ver, "TALB", v)...)
-	}
-	if v, ok := texts["albumartist"]; ok && v != "" {
-		body = append(body, TextFrameVersion(ver, "TPE2", v)...)
+	for _, f := range []struct{ key, id string }{
+		{"title", "TIT2"}, {"artist", "TPE1"}, {"album", "TALB"}, {"albumartist", "TPE2"},
+	} {
+		if v, ok := texts[f.key]; ok && v != "" {
+			body = append(body, TextFrameVersion(ver, f.id, v)...)
+		}
 	}
 	if len(cover) > 0 {
 		body = append(body, APICFrameVersion(ver, cover)...)
@@ -280,24 +313,37 @@ func RewriteMP3(path string, texts map[string]string, uslt *string, dropLyric bo
 	if uslt != nil && strings.TrimSpace(*uslt) != "" {
 		body = append(body, usltFrameVersion(ver, *uslt)...)
 	}
+	return appendExtraTXXX(body, ver, texts)
+}
+
+// appendExtraTXXX 补上面没有显式写过的字段：albumartist 已写成 TPE2，
+// cover/lyrics 走专用帧，不能再用 TXXX 复制一份。
+func appendExtraTXXX(body []byte, ver byte, texts map[string]string) []byte {
 	for k, v := range texts {
-		// 只补上面没有显式写过的字段：albumartist 已写成 TPE2，cover/lyrics
-		// 走专用帧，不能再用 TXXX 复制一份。
 		if k == "title" || k == "artist" || k == "album" || k == "albumartist" ||
 			k == "cover" || k == "lyrics" || v == "" || IsLyricField(k) {
 			continue
 		}
 		body = append(body, txxxFrameVersion(ver, k, v)...)
 	}
+	return body
+}
+
+// buildMP3Tag 拼 ID3v2 头：保留源主版本，无扩展标志/footer，28 位同步安全长度。
+func buildMP3Tag(body []byte, ver byte) ([]byte, error) {
 	var tag []byte
 	tag = append(tag, "ID3"...)
 	tag = append(tag, ver, 0, 0) // 保留源主版本，无扩展标志/footer。
 	ss := len(body)
 	if ss > 0x0FFFFFFF {
-		return fmt.Errorf("ID3 标签体超过 28 位上限：%d 字节", ss)
+		return nil, fmt.Errorf("ID3 标签体超过 28 位上限：%d 字节", ss)
 	}
 	tag = append(tag, byteFromInt(ss>>21)&0x7F, byteFromInt(ss>>14)&0x7F, byteFromInt(ss>>7)&0x7F, byteFromInt(ss)&0x7F)
-	tag = append(tag, body...)
+	return append(tag, body...), nil
+}
+
+// writeMP3Tagged 原子写回：新标签 + 原音频正文 + （可选）重写的 ID3v1。
+func writeMP3Tagged(path string, src *os.File, tag []byte, audioStart int, texts map[string]string) error {
 	st, err := src.Stat()
 	if err != nil {
 		return err
