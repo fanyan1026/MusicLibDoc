@@ -3,6 +3,7 @@ import "./00-state.esm.js";
 import "./00-state2-schema.esm.js";
 import "./01-core.esm.js";
 import "./01a-theme.esm.js";
+import "./01b-platforms.esm.js";
 import "./02a-library-stats.esm.js";
 import "./02-library.esm.js";
 import "./02b3-library-tracks-load.esm.js";

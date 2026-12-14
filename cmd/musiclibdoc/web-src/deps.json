@@ -21,6 +21,14 @@
         "dom.$$"
       ]
     },
+    "01b-platforms.esm.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.esm.js": [
+        "core.api"
+      ]
+    },
     "02-library.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
@@ -675,6 +683,9 @@
         "core.toast",
         "dom.$"
       ],
+      "01b-platforms.esm.js": [
+        "platforms.platLabel"
+      ],
       "06a-actions-core.esm.js": [
         "actions.runQueryJob"
       ],
@@ -822,6 +833,10 @@
         "core.esc",
         "core.toast",
         "dom.$"
+      ],
+      "01b-platforms.esm.js": [
+        "platforms.albumPlatformChoices",
+        "platforms.platLabel"
       ]
     },
     "06e2-unmatch.esm.js": {
@@ -2163,6 +2178,9 @@
       "01a-theme.esm.js": [
         "core.initTheme",
         "core.markEmbedded"
+      ],
+      "01b-platforms.esm.js": [
+        "platforms.loadPlatforms"
       ],
       "02-library.esm.js": [
         "library.loadConfig",

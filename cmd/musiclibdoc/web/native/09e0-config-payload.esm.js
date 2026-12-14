@@ -51,7 +51,7 @@ export function configSaveBody() {
     exclude_dirs: val("cfgExclude").split(",").map(s => s.trim()).filter(Boolean),
     artist_aliases: val("cfgArtistAliases").split("\n").map(s => s.trim()).filter(Boolean),
     artist_alias_seed: chk("cfgArtistSeed", true),
-    providers: { lrclib: chk("cfgLrclib"), netease: chk("cfgNetease"), qq: chk("cfgQq") },
+    providers: { lrclib: chk("cfgLrclib"), netease: chk("cfgNetease"), qq: chk("cfgQq"), kuwo: chk("cfgKuwo") },
     lrclib: { contact: val("cfgLrclibContact").trim(), app_id: ((S.config || {}).lrclib || {}).app_id || "" },
     cookies: { netease: newNetCookie, qq: newQqCookie },
     net: { proxy: val("cfgProxy").trim(), prefer_ipv4: chk("cfgIpv4") },
@@ -98,6 +98,7 @@ export function configSaveBody() {
   };
   return { body, newNetCookie, newQqCookie };
 }
+
 
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.pages = MLD.pages || {};

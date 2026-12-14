@@ -4,26 +4,34 @@
  * @import core: esc, toast
  * @import dom: $
  * @import i18n: tr
+ * @import platforms: albumPlatformChoices, platLabel
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 import { $ } from "./01-core.esm.js";
 import { esc, toast } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
+import { albumPlatformChoices, platLabel } from "./01b-platforms.esm.js";
 
 /* 专辑版本手动查询条：表单渲染与回车/按钮绑定 */
 export function versionSearchHtml(v) {
   const q = v || {};
-  const plat = ["all", "qq", "netease"].includes(q.platforms) ? q.platforms : "all";
+  const plat = String(q.platforms || "all");
+  // 可选平台来自注册表里「有专辑能力」的源：以后加平台不用回来改这段；
+  // 取值用注册表 name，后端 SourceByAny 同时认 name / 展示名 / 别名。
+  const choices = albumPlatformChoices();
+  const opts = [`<option value="all"${plat === "all" ? " selected" : ""}>${tr("全部平台都查")}</option>`]
+    .concat(choices.map(p => {
+      const sel = plat === p.name || plat === p.label ? " selected" : "";
+      return `<option value="${esc(p.name)}"${sel}>${esc(platLabel(p.name))}</option>`;
+    }));
   return `<div class="vsearch">
     <div class="hint">${tr("名字不对、或者平台上换了名字？直接改下面两个框，手动再查一次（留空 = 用本地标签里的名字）。")}</div>
     <div class="vsearch-row">
       <label class="vfield"><span class="vlabel">${tr("专辑名")}</span><input id="mVName" type="text" placeholder="${tr("专辑名，如 光辉岁月-二十周年精选")}" value="${esc(q.name || "")}"></label>
       <label class="vfield"><span class="vlabel">${tr("歌手")}</span><input id="mVArtist" type="text" placeholder="${tr("歌手，如 BEYOND")}" value="${esc(q.artist || "")}"></label>
       <label class="vfield"><span class="vlabel">${tr("查询平台")}</span><select id="mVPlat">
-        <option value="all"${plat === "all" ? " selected" : ""}>${tr("两个平台都查")}</option>
-        <option value="qq"${plat === "qq" ? " selected" : ""}>${tr("只查 QQ音乐")}</option>
-        <option value="netease"${plat === "netease" ? " selected" : ""}>${tr("只查 网易云")}</option>
+        ${opts.join("\n        ")}
       </select></label>
       <button class="btn small primary" id="mVGo">${tr("手动查询")}</button>
     </div>
@@ -47,3 +55,4 @@ export function bindVersionSearch(albumId, q2) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+

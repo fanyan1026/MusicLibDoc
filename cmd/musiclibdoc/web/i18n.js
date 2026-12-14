@@ -1694,6 +1694,7 @@ const I18N_TEXT = {
     "歌手，如 BEYOND": "Artist, e.g. BEYOND",
     "查询平台": "Platforms",
     "两个平台都查": "Search both platforms",
+    "全部平台都查": "Search all platforms",
     "只查 QQ音乐": "QQ Music only",
     "只查 网易云": "NetEase Cloud Music only",
     "手动查询": "Search manually",
@@ -1741,6 +1742,8 @@ const I18N_TEXT = {
       "Only the platform album and track list are saved; lyrics are not downloaded. Use “Preview missing / Album preview” when you need them.",
     "选定后进入下载预览，确认后才写盘。": "After selecting, the download preview opens; nothing is written until confirmed.",
     "QQ音乐": "QQ Music",
+    "酷我音乐": "Kuwo Music",
+    "酷我音乐（只提供检索与歌词）": "Kuwo Music (search and lyrics only)",
     "平台": "Platform",
     "专辑不在当前曲库": "Album is not in the current library",
     "已匹配{platform} · {name}{songs}": "Matched {platform} · {name}{songs}",
@@ -2781,3 +2784,5 @@ Object.assign(MLD.i18n, {
   normalizeLang, currentLang, formatText, tr, trId, trServer, trFixDetails, trApiParams, trJobResult, trIssueLabel, trLyricReview, trOrganizeNote, trResponseWarning, trApi, trApiItem, apiErrTexts, trScope, trJobTitle, trAutoScrapeSummary, trJobMessage, trAction, trAuditAction, trJobLog, applyI18nDOM, setLang
 });
 })(window.MLD = window.MLD || {});
+
+

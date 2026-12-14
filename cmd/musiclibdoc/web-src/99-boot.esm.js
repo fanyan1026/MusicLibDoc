@@ -23,12 +23,16 @@ import { ensureScanBusyPoll } from "./08-jobs2-scan-slot.esm.js";
 import { checkLibraryAutoRefresh, startLibraryAutoRefresh } from "./09-settings.esm.js";
 import { loadVersion } from "./09f-about.esm.js";
 import { openDrawer } from "./09h1-settings-open.esm.js";
+import { loadPlatforms } from "./01b-platforms.esm.js";
 
 const S = MLD.state;
 
 (async function boot() {
   markEmbedded();
   applyI18nDOM(document);
+  // 平台清单先拉一次：专辑卡片上的来源标签、「手动查版本」的平台选项都靠它，
+  // 失败也不影响首屏（各处都有兜底）。
+  loadPlatforms();
   // 双保险：旧缓存页面/网关直接打开时，先看后端是否还没完成首次设置。
   // 未设置管理员凭据就回登录页，避免主界面先渲染再弹设置抽屉。
   try {
@@ -104,3 +108,5 @@ const S = MLD.state;
     toast(tr("初始化失败：{error}", { error: e.message }), "err");
   }
 })();
+
+

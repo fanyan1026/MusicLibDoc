@@ -29,6 +29,7 @@ CUTS = [
     ("00-state2-schema.esm.js", "/* ---------------- 字段登记 ---------------- */"),
     ("01-core.esm.js", "@line:/* 乐库医生 MusicLibDoc 前端 */"),
     ("01a-theme.esm.js", ""),
+    ("01b-platforms.esm.js", ""),
     ("02-library.esm.js", "loadConfig"),
     ("02a-library-stats.esm.js", "renderStats"),
     ("02b-library-tracks.esm.js", "statRowHtml"),
@@ -218,3 +219,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+

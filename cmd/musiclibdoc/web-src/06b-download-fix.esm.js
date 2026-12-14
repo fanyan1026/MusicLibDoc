@@ -4,12 +4,14 @@
  * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr
+ * @import platforms: platLabel
  * @import ui: isCurrentModalRequest, showModal
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
 import { tr } from "./00-i18n.js";
+import { platLabel } from "./01b-platforms.esm.js";
 import { $, api, esc, toast } from "./01-core.esm.js";
 import { runQueryJob } from "./06a-actions-core.esm.js";
 import { renderDownloadPreview } from "./06b1-download-preview.esm.js";
@@ -29,7 +31,8 @@ export function albumIsMatched(al) {
 
 export function albumPlatformLabel(al) {
   const s = (al && (al.name_source || al.source)) || "";
-  return { qq: tr("QQ音乐"), netease: tr("网易云") }[s] || s || tr("平台");
+  // 标签来自后端注册表（netease / qq / kuwo…），这里不再抄一份平台名。
+  return (s && platLabel(s)) || tr("平台");
 }
 
 // 自动匹配专辑是长任务：后端每到一张专辑就往任务快照里追加 live_items，
@@ -130,3 +133,6 @@ export async function previewAlbumDownload(albumId, opts) {
 }
 
 /* 专辑下载入口：匹配判定、直播结果回填、预览请求与失败重试。 */
+
+
+
