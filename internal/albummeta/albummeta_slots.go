@@ -1,0 +1,449 @@
+package albummeta
+
+// 槽位映射与版本贴合：本地曲目 ↔ 平台曲目对齐、按时长精修、版本匹配。
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+// similarTitle 等价 albummeta._similar_title。
+func similarTitle(a, b string) bool {
+	ka, kb := core.VerifySongKey(a), core.VerifySongKey(b)
+	if ka == "" || kb == "" {
+		return false
+	}
+	if ka == kb {
+		return true
+	}
+	baseA, baseB := core.VerifySongKey(splitBracketHead(a)), core.VerifySongKey(splitBracketHead(b))
+	if baseA != "" && baseA == baseB && runeLen(ka) >= 4 && runeLen(kb) >= 4 {
+		return true
+	}
+	if runeLen(ka) >= 4 && runeLen(kb) >= 4 {
+		return core.PSim(ka, kb) >= 0.86 || (baseA != "" && baseA == baseB)
+	}
+	return false
+}
+func splitBracketHead(s string) string {
+	for i, r := range s {
+		switch r {
+		case '[', '(', '（', '【':
+			return s[:i]
+		}
+	}
+	return s
+}
+
+// TrackSlotMap 等价 albummeta.track_slot_map：本地曲目对到平台曲目表槽位。
+func TrackSlotMap(tracks []Obj, meta Obj) (map[string]Obj, string) {
+	var songs []string
+	if list, ok := meta["songs"].([]interface{}); ok {
+		for _, x := range list {
+			songs = append(songs, core.Str(x))
+		}
+	} else if list, ok := meta["songs"].([]string); ok {
+		songs = list
+	}
+	if len(songs) == 0 {
+		return map[string]Obj{}, "no_songs"
+	}
+	var smeta []SongMeta
+	if list, ok := meta["songs_meta"].([]interface{}); ok {
+		for _, x := range list {
+			m, ok := x.(Obj)
+			if !ok {
+				if mm, ok2 := x.(map[string]interface{}); ok2 {
+					m = Obj(mm)
+				}
+			}
+			if m == nil {
+				continue
+			}
+			smeta = append(smeta, SongMeta{ID: core.Str(m["id"]), Name: core.Str(m["name"]),
+				Duration: core.NumOr(m["duration"], 0)})
+		}
+	}
+	slots := map[string][]int{}
+	for i, s := range songs {
+		if k := core.VerifySongKey(s); k != "" {
+			slots[k] = append(slots[k], i+1)
+		}
+	}
+	out := map[string]Obj{}
+	used := map[int]bool{}
+	strong, weak := 0, 0
+	info := func(i int, how string) Obj {
+		d := Obj{"no": i, "title": songs[i-1], "song_id": "", "duration": 0.0, "how": how}
+		if i-1 < len(smeta) {
+			d["song_id"] = smeta[i-1].ID
+			d["duration"] = smeta[i-1].Duration
+		}
+		return d
+	}
+	// 本地按音轨号排序
+	seq := make([]Obj, len(tracks))
+	copy(seq, tracks)
+	noOf := func(t Obj) int {
+		s := strings.TrimLeft(core.Str(t["track_no"]), "0")
+		if s == "" {
+			return 0
+		}
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return 0
+		}
+		return n
+	}
+	sort.SliceStable(seq, func(i, j int) bool {
+		ni, nj := noOf(seq[i]), noOf(seq[j])
+		if ni != nj {
+			return ni < nj
+		}
+		return core.Str(seq[i]["title"]) < core.Str(seq[j]["title"])
+	})
+	var aElems, bElems []string
+	for i, t := range seq {
+		k := core.VerifySongKey(core.Str(t["title"]))
+		if k == "" {
+			k = strconv.Itoa(i)
+		}
+		aElems = append(aElems, k)
+	}
+	for i, s := range songs {
+		k := core.VerifySongKey(s)
+		if k == "" {
+			k = strconv.Itoa(i)
+		}
+		bElems = append(bElems, k)
+	}
+	for _, blk := range core.PyBlocks(aElems, bElems) {
+		for k := 0; k < blk[2]; k++ {
+			t := seq[blk[0]+k]
+			i := blk[1] + k + 1
+			out[core.Str(t["id"])] = info(i, "strong")
+			used[i] = true
+			strong++
+		}
+	}
+	for _, t := range seq {
+		if _, ok := out[core.Str(t["id"])]; ok {
+			continue
+		}
+		for i, s := range songs {
+			n := i + 1
+			if used[n] {
+				continue
+			}
+			if similarTitle(core.Str(t["title"]), s) {
+				out[core.Str(t["id"])] = info(n, "weak")
+				used[n] = true
+				weak++
+				break
+			}
+		}
+	}
+	for _, t := range seq {
+		if _, ok := out[core.Str(t["id"])]; ok {
+			continue
+		}
+		var cand []int
+		for _, i := range slots[core.VerifySongKey(core.Str(t["title"]))] {
+			if !used[i] {
+				cand = append(cand, i)
+			}
+		}
+		if len(cand) == 1 {
+			n := cand[0]
+			out[core.Str(t["id"])] = info(n, "weak")
+			used[n] = true
+			weak++
+		}
+	}
+	if len(smeta) > 0 {
+		refineSlotsByDuration(seq, smeta, songs, out)
+	}
+	kind := "goods"
+	if len(out) == len(tracks) && weak == 0 {
+		kind = "strong"
+	} else if len(out) > 0 {
+		kind = "weak"
+	}
+	return out, kind
+}
+func refineSlotsByDuration(loc []Obj, smeta []SongMeta, songs []string, out map[string]Obj) int {
+	changed := 0
+	owner := map[int]string{}
+	for _, t := range loc {
+		if s, ok := out[core.Str(t["id"])]; ok {
+			owner[int(core.NumOr(s["no"], 0))] = core.Str(t["id"])
+		}
+	}
+	durGap := func(t Obj, i int) float64 {
+		locD := core.NumOr(t["duration"], 0)
+		plD := 0.0
+		if i-1 >= 0 && i-1 < len(smeta) {
+			plD = smeta[i-1].Duration
+		}
+		if locD <= 0 || plD <= 0 {
+			return 999.0
+		}
+		d := locD - plD
+		if d < 0 {
+			d = -d
+		}
+		return d
+	}
+	cost := func(t Obj, i int) (float64, int) {
+		exact := 1
+		if core.VerifySongKey(core.Str(t["title"])) == core.VerifySongKey(songs[i-1]) {
+			exact = 0
+		}
+		g := durGap(t, i)
+		if g > 999 {
+			g = 999
+		}
+		return g, exact
+	}
+	slotOf := func(i int) Obj {
+		d := Obj{"no": i, "title": songs[i-1], "song_id": "", "duration": 0.0, "how": "duration"}
+		if i-1 >= 0 && i-1 < len(smeta) {
+			d["song_id"] = smeta[i-1].ID
+			d["duration"] = smeta[i-1].Duration
+		}
+		return d
+	}
+	byID := map[string]Obj{}
+	for _, t := range loc {
+		byID[core.Str(t["id"])] = t
+	}
+	for _, t := range loc {
+		id := core.Str(t["id"])
+		cur, ok := out[id]
+		curNo := 0
+		if ok {
+			curNo = int(core.NumOr(cur["no"], 0))
+		}
+		bestNo := curNo
+		bestSwap := ""
+		var bestCost *[2]float64
+		if curNo > 0 {
+			g, exact := cost(t, curNo)
+			bestCost = &[2]float64{g, float64(exact)}
+		}
+		// 扫描阶段只记录最佳方案；若边扫描边交换，后续候选会基于已被污染的
+		// owner/out 继续计算，最终可能把两个本地曲目写到同一个平台槽位。
+		for i := 1; i <= len(songs); i++ {
+			if i == curNo || durGap(t, i) > 8 {
+				continue
+			}
+			if !similarTitle(core.Str(t["title"]), songs[i-1]) {
+				continue
+			}
+			g, exact := cost(t, i)
+			c := [2]float64{g, float64(exact)}
+			if bestCost != nil && !(c[0] < bestCost[0] || (c[0] == bestCost[0] && c[1] < bestCost[1])) {
+				continue
+			}
+			swap := ""
+			if other, ok := owner[i]; ok && other != id {
+				o, ok2 := byID[other]
+				if !ok2 || curNo == 0 {
+					continue
+				}
+				og, oexact := cost(o, curNo)
+				cg, cexact := cost(o, i)
+				if !(og < cg || (og == cg && float64(oexact) < float64(cexact))) {
+					continue
+				}
+				swap = other
+			}
+			bestNo, bestCost, bestSwap = i, &c, swap
+		}
+		if bestNo > 0 && bestNo != curNo {
+			if bestSwap != "" {
+				out[bestSwap] = slotOf(curNo)
+				owner[curNo] = bestSwap
+			} else if curNo > 0 && owner[curNo] == id {
+				delete(owner, curNo)
+			}
+			out[id] = slotOf(bestNo)
+			owner[bestNo] = id
+			changed++
+		}
+	}
+	return changed
+}
+
+// VersionFit 等价 albummeta.version_fit。
+func VersionFit(tracks []Obj, meta Obj, durTol, durRatio float64) Obj {
+	if durTol <= 0 {
+		durTol = 3.0
+	}
+	if durRatio <= 0 {
+		durRatio = 0.04
+	}
+	var songs []string
+	if list, ok := meta["songs"].([]interface{}); ok {
+		for _, x := range list {
+			songs = append(songs, core.Str(x))
+		}
+	}
+	titles := make([]string, 0, len(tracks))
+	for _, t := range tracks {
+		ti := core.Str(t["title"])
+		if ti == "" {
+			ti = core.Str(t["name"])
+		}
+		titles = append(titles, ti)
+	}
+	base := Obj{"kind": "none", "mapped": 0, "local": len(titles), "remote": len(songs),
+		"order_ok": false, "prefix": 0, "dur_ok": false, "dur_bad": []interface{}{}, "ratio": 0.0}
+	if len(songs) == 0 || len(titles) == 0 {
+		return base
+	}
+	smap, _ := TrackSlotMap(tracks, meta)
+	var smeta []SongMeta
+	if list, ok := meta["songs_meta"].([]interface{}); ok {
+		for _, x := range list {
+			m, _ := x.(Obj)
+			if m == nil {
+				if mm, ok2 := x.(map[string]interface{}); ok2 {
+					m = Obj(mm)
+				}
+			}
+			if m == nil {
+				continue
+			}
+			smeta = append(smeta, SongMeta{ID: core.Str(m["id"]), Name: core.Str(m["name"]),
+				Duration: core.NumOr(m["duration"], 0)})
+		}
+	}
+	noOf := func(t Obj) int {
+		s := strings.TrimLeft(core.Str(t["track_no"]), "0")
+		if s == "" {
+			return 0
+		}
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return 0
+		}
+		return n
+	}
+	seq := make([]Obj, len(tracks))
+	copy(seq, tracks)
+	sort.SliceStable(seq, func(i, j int) bool {
+		ni, nj := noOf(seq[i]), noOf(seq[j])
+		if ni != nj {
+			return ni < nj
+		}
+		return core.Str(seq[i]["title"]) < core.Str(seq[j]["title"])
+	})
+	var nos []int
+	for _, t := range seq {
+		slot, ok := smap[core.Str(t["id"])]
+		if ok {
+			nos = append(nos, int(core.NumOr(slot["no"], 0)))
+		} else {
+			nos = append(nos, 0)
+		}
+	}
+	mapped := 0
+	for _, n := range nos {
+		if n > 0 {
+			mapped++
+		}
+	}
+	orderOK := true
+	for i := 0; i+1 < len(nos); i++ {
+		if nos[i] > 0 && nos[i+1] > 0 && !(nos[i] < nos[i+1]) {
+			orderOK = false
+			break
+		}
+	}
+	prefix := 0
+	for _, n := range nos {
+		if n == prefix+1 {
+			prefix++
+		} else {
+			break
+		}
+	}
+	var durBad []interface{}
+	durChecked := 0
+	for i, t := range seq {
+		n := nos[i]
+		if n == 0 {
+			continue
+		}
+		dur := core.NumOr(t["duration"], 0)
+		ref := 0.0
+		if n >= 1 && n <= len(smeta) {
+			ref = smeta[n-1].Duration
+		}
+		if dur > 0 && ref > 0 {
+			durChecked++
+			tol := durTol
+			if ref*durRatio > tol {
+				tol = ref * durRatio
+			}
+			diff := dur - ref
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff > tol {
+				name := core.Str(t["title"])
+				if name == "" {
+					name = core.Str(t["name"])
+				}
+				durBad = append(durBad, fmt.Sprintf("%s（本地 %.0fs / 平台 %.0fs）", name, dur, ref))
+			}
+		}
+	}
+	if len(durBad) > 8 {
+		durBad = durBad[:8]
+	}
+	durOK := durChecked > 0 && len(durBad) == 0
+	den := len(titles)
+	if den < 1 {
+		den = 1
+	}
+	ratio := float64(mapped) / float64(den)
+	kind := ""
+	switch {
+	case mapped < len(titles):
+		if len(titles) > len(songs) {
+			kind = "extra"
+		} else {
+			kind = "diff"
+		}
+	case len(songs) == len(titles):
+		if orderOK && durOK {
+			kind = "exact"
+		} else if len(durBad) > 0 {
+			kind = "dur"
+		} else {
+			kind = "diff"
+		}
+	case len(songs) > len(titles):
+		if orderOK && prefix >= len(titles)-1 && durOK {
+			kind = "subset"
+		} else {
+			kind = "diff"
+		}
+	default:
+		kind = "extra"
+	}
+	res := Obj{"kind": kind, "mapped": mapped, "local": len(titles), "remote": len(songs),
+		"order_ok": orderOK, "prefix": prefix, "dur_ok": durOK,
+		"dur_bad": durBad, "ratio": core.RoundN(ratio, 3)}
+	if len(titles) > len(songs) {
+		res["extra"] = len(titles) - len(songs)
+	} else {
+		res["extra"] = 0
+	}
+	return res
+}

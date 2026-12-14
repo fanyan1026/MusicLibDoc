@@ -9,10 +9,6 @@
       "lines": 691,
       "why": "历史巨型文件，待按职责拆分"
     },
-    "internal/albummeta/albummeta_resolve.go": {
-      "lines": 1031,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/core/lrc.go": {
       "lines": 997,
       "why": "历史巨型文件，待按职责拆分"
@@ -91,24 +87,24 @@
       "lines": 94,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/albummeta/albummeta_resolve.go:TrackSlotMap": {
-      "lines": 135,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/albummeta/albummeta_resolve.go:VersionFit": {
-      "lines": 168,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/albummeta/albummeta_resolve.go:albumVersionsPy": {
       "lines": 246,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/albummeta/albummeta_resolve.go:refineSlotsByDuration": {
-      "lines": 103,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/albummeta/albummeta_resolve.go:resolvePy": {
       "lines": 68,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/albummeta/albummeta_slots.go:TrackSlotMap": {
+      "lines": 135,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/albummeta/albummeta_slots.go:VersionFit": {
+      "lines": 168,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/albummeta/albummeta_slots.go:refineSlotsByDuration": {
+      "lines": 103,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/albummeta/metadata_scrape.go:ScrapeAudioTagsRange": {
