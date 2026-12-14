@@ -21,23 +21,14 @@ import (
 )
 
 func handleLibrary(w http.ResponseWriter, r *http.Request) {
-	lib := scan.LibraryCache.Get()
 	viewer := GatewayViewer(r)
 	// skeleton=1：剥掉每张专辑的曲目明细，只下发「有哪些专辑」。
 	// 页面首屏只用到专辑本身（名字/歌手/封面/统计），曲目等打开专辑时
 	// 再用 /api/library/album?id= 单独拉。不带这个参数时保持原样，
 	// 导出、第三方这类需要整份数据的调用方不受影响。
 	skel := r.URL.Query().Get("skeleton") == "1"
-	switch {
-	case skel && viewer:
-		// 骨架 + 只读访客合并处理：一次复制同时脱敏与剥离曲目。
-		lib = viewerSkeleton(lib)
-	case skel:
-		lib = scan.Skeleton(lib)
-	case viewer:
-		lib = libraryForViewer(lib)
-	}
-	WriteJSONCacheable(w, r, 200, lib, weakETag("library", scan.LibraryCache.Revision(), boolMark(viewer), boolMark(skel), etagUser(r)))
+	lib := svc.LibrarySnapshot(viewer, skel)
+	WriteJSONCacheable(w, r, 200, lib, weakETag("library", svc.LibraryRevision(), boolMark(viewer), boolMark(skel), etagUser(r)))
 }
 
 func handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
@@ -46,12 +37,8 @@ func handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "missing_id", "缺少 id", nil)
 		return
 	}
-	lib := scan.LibraryCache.Get()
-	if GatewayViewer(r) {
-		lib = libraryForViewer(lib)
-	}
-	al := scan.AlbumByID(lib, id)
-	if al == nil {
+	al, ok := svc.Album(id, GatewayViewer(r))
+	if !ok {
 		WriteErrC(w, 404, "album_not_found", "专辑不存在", nil)
 		return
 	}
@@ -59,27 +46,17 @@ func handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleTracks(w http.ResponseWriter, r *http.Request) {
-	tracks := jobs.TrackList()
 	viewer := GatewayViewer(r)
-	out := make([]interface{}, 0, len(tracks))
-	for _, t := range tracks {
-		if viewer {
-			t = trackForViewer(t)
-		}
-		out = append(out, t)
-	}
+	out := svc.Tracks(viewer)
 	WriteJSONCacheable(w, r, 200, core.Obj{"tracks": out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
 }
 
 func handleTrackOne(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
-	rec := jobs.TrackByID(id)
-	if rec == nil {
+	rec, ok := svc.Track(id, GatewayViewer(r))
+	if !ok {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
-	}
-	if GatewayViewer(r) {
-		rec = trackForViewer(rec)
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "track": rec})
 }
