@@ -55,7 +55,7 @@ export function configSaveBody() {
     exclude_dirs: val("cfgExclude").split(",").map(s => s.trim()).filter(Boolean),
     artist_aliases: val("cfgArtistAliases").split("\n").map(s => s.trim()).filter(Boolean),
     artist_alias_seed: chk("cfgArtistSeed", true),
-    providers: { lrclib: chk("cfgLrclib"), netease: chk("cfgNetease"), qq: chk("cfgQq"), kuwo: chk("cfgKuwo") },
+    providers: { lrclib: chk("cfgLrclib"), netease: chk("cfgNetease"), qq: chk("cfgQq"), kuwo: chk("cfgKuwo"), kugou: chk("cfgKugou") },
     lrclib: { contact: val("cfgLrclibContact").trim(), app_id: ((S.config || {}).lrclib || {}).app_id || "" },
     cookies: Object.fromEntries(cookieDraft.map(c => [c.key, c.value])),
     net: { proxy: val("cfgProxy").trim(), prefer_ipv4: chk("cfgIpv4") },
@@ -102,6 +102,7 @@ export function configSaveBody() {
   };
   return { body, newCookies: cookieDraft.filter(c => c.value) };
 }
+
 
 
 

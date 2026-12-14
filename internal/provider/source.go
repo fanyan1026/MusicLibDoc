@@ -29,6 +29,7 @@ const (
 	LabelQQ      = "QQ音乐"
 	LabelLRCLIB  = "LRCLIB"
 	LabelKuwo    = "酷我音乐"
+	LabelKugou   = "酷狗音乐"
 )
 
 // Source 是一个平台的完整能力描述。任一回调都可以留空，表示该平台没有这项能力：
@@ -127,7 +128,7 @@ func ListSources(cfg Obj) []Obj {
 }
 
 // sources 是全部在线源，顺序即检索顺序。
-var sources = []*Source{neteaseSource, qqSource, kuwoSource, lrclibSource}
+var sources = []*Source{neteaseSource, qqSource, kuwoSource, kugouSource, lrclibSource}
 
 // PrimaryAlbumLabel 返回主专辑平台的展示名；注册表里没标就返回空串，调用方
 // 自行处理（避免硬编码某个平台名）。
@@ -233,3 +234,4 @@ func CookieHealthFor(cfg Obj, name, cookie string) (CookieHealth, bool) {
 	}
 	return src.Health(cfg, cookie), true
 }
+

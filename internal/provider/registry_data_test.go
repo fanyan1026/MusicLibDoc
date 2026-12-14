@@ -31,8 +31,8 @@ func TestPrimaryAlbumLabel(t *testing.T) {
 	if got := PrimaryAlbumLabel(); got != LabelNetease {
 		t.Fatalf("主专辑平台是 %q，想要 %q", got, LabelNetease)
 	}
-	if n := len(Names()); n != 4 {
-		t.Fatalf("Names() 返回 %d 个平台，想要 4 个", n)
+	if n := len(Names()); n != 5 {
+		t.Fatalf("Names() 返回 %d 个平台，想要 5 个", n)
 	}
 	if keys := CookieKeys(); len(keys) != 2 || keys[0] != "netease" || keys[1] != "qq" {
 		t.Fatalf("CookieKeys() = %v，想要 [netease qq]（LRCLIB 无 Cookie）", keys)
@@ -52,3 +52,4 @@ func TestCoverKindUsesRegistry(t *testing.T) {
 		}
 	}
 }
+

@@ -15,6 +15,7 @@ func TestSourcesRegistryShape(t *testing.T) {
 		{"netease", LabelNetease},
 		{"qq", LabelQQ},
 		{"kuwo", LabelKuwo},
+		{"kugou", LabelKugou},
 		{"lrclib", LabelLRCLIB},
 	}
 	if len(sources) != len(want) {
@@ -105,8 +106,8 @@ func TestSourceByAnyMatchesNameLabelAlias(t *testing.T) {
 // 判断，这个用例会先炸。
 func TestListSourcesShape(t *testing.T) {
 	got := ListSources(Obj{})
-	if len(got) != 4 {
-		t.Fatalf("ListSources 返回 %d 条，想要 4 条", len(got))
+	if len(got) != 5 {
+		t.Fatalf("ListSources 返回 %d 条，想要 5 条", len(got))
 	}
 	byName := map[string]Obj{}
 	for _, s := range got {
@@ -142,3 +143,5 @@ func TestListSourcesShape(t *testing.T) {
 		t.Fatal("两个平台都必须有专辑检索/详情能力")
 	}
 }
+
+

@@ -57,6 +57,7 @@ export async function openDrawer(tab) {
   $("#cfgQq").checked = !!p.qq;
   // 酷我是「缺键即关」的新平台：老配置里没有这个键，勾选框就是未勾。
   if ($("#cfgKuwo")) $("#cfgKuwo").checked = !!p.kuwo;
+  if ($("#cfgKugou")) $("#cfgKugou").checked = !!p.kugou;
   $("#cfgLrclibContact").value = (c.lrclib || {}).contact || "";
   // Cookie 是只写字段：GET 不回显明文，输入框始终留空；用显眼的标签展示保存状态，
   // 避免用户看到空框误以为「保存了又没了」。
@@ -137,6 +138,7 @@ export async function loadCatDirCandidates(force) {
 /* 打开设置抽屉：回填配置、Cookie 状态与通知字段。 */
 
 MLD.cmd.on("settings.loadCatDirCandidates", loadCatDirCandidates);
+
 
 
 

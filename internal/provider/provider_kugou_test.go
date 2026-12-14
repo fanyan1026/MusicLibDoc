@@ -1,0 +1,102 @@
+package provider
+
+// 酷狗：检索解析、歌词两段式（krcs 找候选 -> lyrics 拿 base64）与私有标签清理。
+// 用例把三个入口指到本地测试服务器，不联网。
+
+import (
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func withKugouEndpoints(t *testing.T, base string) {
+	t.Helper()
+	oldS, oldC, oldL := KugouSearchURL, KugouLyricSearchURL, KugouLyricURL
+	KugouSearchURL, KugouLyricSearchURL, KugouLyricURL = base+"/search", base+"/krcs", base+"/download"
+	t.Cleanup(func() { KugouSearchURL, KugouLyricSearchURL, KugouLyricURL = oldS, oldC, oldL })
+}
+
+func TestSearchKugouParsesInfo(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("keyword") == "" {
+			t.Errorf("检索词未带上：%s", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"status":1,"data":{"info":[
+			{"songname":"童话","singername":"光良","album_name":"童话","duration":245,"hash":"aa11"},
+			{"songname":"缺 hash","singername":"某人","duration":10},
+			{"songname":"第三人","singername":"甲、乙","duration":88,"hash":"bb22"}
+		]}}`))
+	}))
+	defer srv.Close()
+	withKugouEndpoints(t, srv.URL)
+
+	got := searchKugou(Obj{}, Obj{"title": "童话", "artist": "光良"}, 3)
+	if len(got) != 2 {
+		t.Fatalf("空 hash 应被跳过：%+v", got)
+	}
+	if got[0].ID != "aa11" || got[0].Title != "童话" || got[0].Duration != 245 {
+		t.Fatalf("首条字段错误：%+v", got[0])
+	}
+	if got[1].Artist != "甲 / 乙" {
+		t.Fatalf("顿号分隔的歌手应换成「 / 」：%+v", got[1])
+	}
+	if got[0].Source != LabelKugou {
+		t.Fatalf("来源应为酷狗音乐：%+v", got[0])
+	}
+}
+
+// kugouLRCFixture 造一份带 BOM、CRLF 和酷狗私有标签的 LRC。
+func kugouLRCFixture() string {
+	raw := "\ufeff[id:$00000000]\r\n[ar:光良]\r\n[ti:童话]\r\n[hash:aa11]\r\n[total:245117]\r\n" +
+		"[offset:0]\r\n[00:00.00]童话 - 光良\r\n[00:04.60]忘了有多久\r\n"
+	return base64.StdEncoding.EncodeToString([]byte(raw))
+}
+
+func TestKugouLyricStripsPrivateTags(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/krcs":
+			switch r.URL.Query().Get("hash") {
+			case "aa11":
+				_, _ = w.Write([]byte(`{"status":200,"candidates":[
+					{"id":"191","accesskey":"KEY1","song":"童话","singer":"光良"},
+					{"id":"","accesskey":"X"}
+				]}`))
+			default:
+				_, _ = w.Write([]byte(`{"status":200,"candidates":[]}`))
+			}
+		case "/download":
+			if r.URL.Query().Get("id") != "191" || r.URL.Query().Get("accesskey") != "KEY1" {
+				t.Errorf("下载参数不对：%s", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"status":200,"fmt":"lrc","content":"` + kugouLRCFixture() + `"}`))
+		default:
+			t.Errorf("意外请求：%s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	withKugouEndpoints(t, srv.URL)
+
+	text, err := kugouLyricEx(Obj{}, "aa11")
+	if err != nil {
+		t.Fatalf("取歌词不该报错：%v", err)
+	}
+	want := "[ar:光良]\n[ti:童话]\n[00:00.00]童话 - 光良\n[00:04.60]忘了有多久"
+	if text != want {
+		t.Fatalf("LRC 清理错误：\n%q\nwant\n%q", text, want)
+	}
+	// 没有候选 = 平台确实没有这份歌词：空文本 + nil，不当失败重试
+	if got, err := kugouLyricEx(Obj{}, "cc33"); got != "" || err != nil {
+		t.Fatalf("无候选应返回空文本 + nil：%q %v", got, err)
+	}
+	// 关闭平台后连请求都不该发生
+	cfg := Obj{"providers": Obj{"kugou": false}}
+	if got, err := kugouLyricEx(cfg, "aa11"); got != "" || err != nil {
+		t.Fatalf("关闭平台后应直接返回空：%q %v", got, err)
+	}
+	if got := searchKugou(cfg, Obj{"title": "童话"}, 3); got != nil {
+		t.Fatalf("关闭平台后检索应为空：%+v", got)
+	}
+}
+

@@ -1744,6 +1744,8 @@ const I18N_TEXT = {
     "QQ音乐": "QQ Music",
     "酷我音乐": "Kuwo Music",
     "酷我音乐（只提供检索与歌词）": "Kuwo Music (search and lyrics only)",
+    "酷狗音乐": "Kugou Music",
+    "酷狗音乐（只提供检索与歌词）": "Kugou Music (search and lyrics only)",
     "平台": "Platform",
     "专辑不在当前曲库": "Album is not in the current library",
     "已匹配{platform} · {name}{songs}": "Matched {platform} · {name}{songs}",
@@ -2784,5 +2786,6 @@ Object.assign(MLD.i18n, {
   normalizeLang, currentLang, formatText, tr, trId, trServer, trFixDetails, trApiParams, trJobResult, trIssueLabel, trLyricReview, trOrganizeNote, trResponseWarning, trApi, trApiItem, apiErrTexts, trScope, trJobTitle, trAutoScrapeSummary, trJobMessage, trAction, trAuditAction, trJobLog, applyI18nDOM, setLang
 });
 })(window.MLD = window.MLD || {});
+
 
 
