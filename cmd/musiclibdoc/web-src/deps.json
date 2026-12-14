@@ -1185,7 +1185,7 @@
       "08b1-lib-refresh.esm.js": [
         "jobs.scheduleLibRefresh"
       ],
-      "09b-organize.js": [
+      "09b-organize.esm.js": [
         "organize.orgMarkPreviewStale"
       ]
     },
@@ -1218,14 +1218,14 @@
         "library.loadLibrary",
         "library.loadStatus"
       ],
-      "09b-organize.js": [
+      "09b-organize.esm.js": [
         "organize.orgMarkPreviewStale"
       ],
       "09c0-intake-model.esm.js": [
         "intake.intakeDraftDirty"
       ]
     },
-    "09a-tools.js": {
+    "09a-tools.esm.js": {
       "01-core.esm.js": [
         "cmd.run",
         "dom.$",
@@ -1235,12 +1235,12 @@
         "regions.categoryLines"
       ]
     },
-    "09a0-tools-categories.js": {
+    "09a0-tools-categories.esm.js": {
       "01-core.esm.js": [
         "cmd.on",
         "dom.$"
       ],
-      "09a-tools.js": [
+      "09a-tools.esm.js": [
         "tools.BUILTIN_CATS",
         "tools.BUILTIN_CAT_CODES"
       ],
@@ -1257,15 +1257,15 @@
         "dom.$",
         "dom.$$"
       ],
-      "09a1a-tool-init.js": [
+      "09a1a-tool-init.esm.js": [
         "tools.initCueTool",
         "tools.initOrganizeTool"
       ],
-      "09c2-intake-actions.js": [
+      "09c2-intake-actions.esm.js": [
         "intake.initIntakeTool"
       ]
     },
-    "09a1a-tool-init.js": {
+    "09a1a-tool-init.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1275,10 +1275,10 @@
         "core.esc",
         "dom.$"
       ],
-      "09a-tools.js": [
+      "09a-tools.esm.js": [
         "tools.fillOrgForm"
       ],
-      "09c1-intake-render.js": [
+      "09c1-intake-render.esm.js": [
         "intake.renderIntakeList"
       ],
       "09d-regions.esm.js": [
@@ -1352,7 +1352,7 @@
         "actions.runQueryJob"
       ]
     },
-    "09a4-cue.js": {
+    "09a4-cue.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem"
@@ -1363,7 +1363,7 @@
         "core.esc",
         "dom.$"
       ],
-      "09a1a-tool-init.js": [
+      "09a1a-tool-init.esm.js": [
         "tools.renderToolFolders",
         "tools.toolFilteredItems"
       ]
@@ -1376,11 +1376,11 @@
         "cmd.run",
         "core.api"
       ],
-      "09b-organize.js": [
+      "09b-organize.esm.js": [
         "organize.jobFailText"
       ]
     },
-    "09a5-tools-table.js": {
+    "09a5-tools-table.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1388,12 +1388,12 @@
         "cmd.on",
         "dom.$"
       ],
-      "09a0-tools-categories.js": [
+      "09a0-tools-categories.esm.js": [
         "tools.catDirSeedRows",
         "tools.escapeAttr"
       ]
     },
-    "09b-organize.js": {
+    "09b-organize.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1404,11 +1404,11 @@
         "core.esc",
         "dom.$"
       ],
-      "09a0-tools-categories.js": [
+      "09a0-tools-categories.esm.js": [
         "tools.orgCategoryTablePayload",
         "tools.orgRegionsPayload"
       ],
-      "09a1a-tool-init.js": [
+      "09a1a-tool-init.esm.js": [
         "tools.renderToolFolders",
         "tools.toolFilteredItems"
       ],
@@ -1428,7 +1428,7 @@
         "core.toast",
         "dom.$"
       ],
-      "09b-organize.js": [
+      "09b-organize.esm.js": [
         "organize.orgDropItem",
         "organize.previewOrganize"
       ],
@@ -1447,14 +1447,14 @@
         "core.esc",
         "dom.$"
       ],
-      "09b-organize.js": [
+      "09b-organize.esm.js": [
         "organize.jobFailText",
         "organize.orgClearPreviewStale",
         "organize.orgFormSnapshot",
         "organize.previewOrganize"
       ]
     },
-    "09b2-organize-render.js": {
+    "09b2-organize-render.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1463,7 +1463,7 @@
         "core.esc",
         "dom.$"
       ],
-      "09a1a-tool-init.js": [
+      "09a1a-tool-init.esm.js": [
         "tools.currentToolFolder",
         "tools.toolFilteredItems",
         "tools.toolFolderLabel"
@@ -1491,7 +1491,7 @@
         "ui.hideModal",
         "ui.showModal"
       ],
-      "09b-organize.js": [
+      "09b-organize.esm.js": [
         "organize.previewOrganize"
       ],
       "09b4-organize-labels.esm.js": [
@@ -1512,7 +1512,7 @@
         "ui.hideModal",
         "ui.showModal"
       ],
-      "09b-organize.js": [
+      "09b-organize.esm.js": [
         "organize.previewOrganize"
       ]
     },
@@ -1524,7 +1524,7 @@
         "core.esc"
       ]
     },
-    "09c-intake.js": {
+    "09c-intake.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1542,7 +1542,7 @@
       "09c0-intake-model.esm.js": [
         "intake.intakeItemById"
       ],
-      "09c1-intake-render.js": [
+      "09c1-intake-render.esm.js": [
         "intake.renderIntakeList",
         "intake.renderIntakeScopeTabs"
       ]
@@ -1555,7 +1555,7 @@
         "dom.$"
       ]
     },
-    "09c1-intake-detail.js": {
+    "09c1-intake-detail.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trOrganizeNote"
@@ -1572,10 +1572,10 @@
         "intake.intakeSideTag",
         "intake.intakeTitleOf"
       ],
-      "09c2-intake-actions.js": [
+      "09c2-intake-actions.esm.js": [
         "intake.saveIntakePath"
       ],
-      "09c3-intake-tags.js": [
+      "09c3-intake-tags.esm.js": [
         "intake.openIntakeTagEditor"
       ],
       "09c4-intake-mark.js": [
@@ -1584,7 +1584,7 @@
         "intake.revertIntakeAlbum"
       ]
     },
-    "09c1-intake-render.js": {
+    "09c1-intake-render.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1601,7 +1601,7 @@
         "intake.intakeTitleOf"
       ]
     },
-    "09c2-intake-actions.js": {
+    "09c2-intake-actions.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trOrganizeNote"
@@ -1615,15 +1615,15 @@
       "06a-actions-core.esm.js": [
         "actions.startJob"
       ],
-      "09a1a-tool-init.js": [
+      "09a1a-tool-init.esm.js": [
         "tools.renderToolFolders"
       ],
-      "09c1-intake-render.js": [
+      "09c1-intake-render.esm.js": [
         "intake.renderIntakeList",
         "intake.renderIntakeScopeTabs"
       ]
     },
-    "09c3-intake-tags.js": {
+    "09c3-intake-tags.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1641,7 +1641,7 @@
       "09c0-intake-model.esm.js": [
         "intake.intakeTitleOf"
       ],
-      "09c2-intake-actions.js": [
+      "09c2-intake-actions.esm.js": [
         "intake.triggerIntakeScan"
       ]
     },
@@ -1688,7 +1688,7 @@
       "01-core.esm.js": [
         "dom.$"
       ],
-      "09a0-tools-categories.js": [
+      "09a0-tools-categories.esm.js": [
         "tools.orgCategoryTablePayload",
         "tools.orgRegionsPayload"
       ],
@@ -1853,10 +1853,10 @@
         "core.toast",
         "dom.$"
       ],
-      "09a-tools.js": [
+      "09a-tools.esm.js": [
         "tools.fillOrgForm"
       ],
-      "09a0-tools-categories.js": [
+      "09a0-tools-categories.esm.js": [
         "tools.escapeAttr"
       ],
       "09a2-drawer.esm.js": [
@@ -1949,16 +1949,16 @@
         "detail.setMoreTools",
         "detail.setSidebar"
       ],
-      "09a0-tools-categories.js": [
+      "09a0-tools-categories.esm.js": [
         "tools.catDirSeedRows"
       ],
       "09a2-drawer.esm.js": [
         "tools.closeDrawer"
       ],
-      "09a5-tools-table.js": [
+      "09a5-tools-table.esm.js": [
         "tools.bindCatDirRows"
       ],
-      "09b-organize.js": [
+      "09b-organize.esm.js": [
         "organize.previewOrganize"
       ],
       "09e1-settings-save.esm.js": [
@@ -1983,11 +1983,11 @@
       "09a1-tool-pages.esm.js": [
         "tools.openToolPage"
       ],
-      "09a1a-tool-init.js": [
+      "09a1a-tool-init.esm.js": [
         "tools.renderToolFolders",
         "tools.setToolFolder"
       ],
-      "09a4-cue.js": [
+      "09a4-cue.esm.js": [
         "services.scanCue"
       ],
       "09a4a-cue-actions.esm.js": [
@@ -1997,10 +1997,10 @@
       "09b1-organize-run.esm.js": [
         "organize.runOrganize"
       ],
-      "09c1-intake-render.js": [
+      "09c1-intake-render.esm.js": [
         "intake.renderIntakeList"
       ],
-      "09c2-intake-actions.js": [
+      "09c2-intake-actions.esm.js": [
         "intake.setIntakeScope"
       ],
       "09d-regions.esm.js": [

@@ -1,89 +1,89 @@
 {
-  "00-state.js": {
+  "00-state.esm.js": {
     "count": 0,
     "items": []
   },
-  "01-core.js": {
+  "01-core.esm.js": {
     "count": 0,
     "items": []
   },
-  "02-library.js": {
+  "02-library.esm.js": {
     "count": 0,
     "items": []
   },
-  "03-dir-tree.js": {
+  "03-dir-tree.esm.js": {
     "count": 0,
     "items": []
   },
-  "04a-selection.js": {
+  "04a-selection.esm.js": {
     "count": 0,
     "items": []
   },
-  "04b-main-render.js": {
+  "04b-main-render.esm.js": {
     "count": 0,
     "items": []
   },
-  "04c-album-actions.js": {
+  "04c-album-actions.esm.js": {
     "count": 0,
     "items": []
   },
-  "04d1-tool-actions.js": {
+  "04d1-tool-actions.esm.js": {
     "count": 0,
     "items": []
   },
-  "04d2-album-badges.js": {
+  "04d2-album-badges.esm.js": {
     "count": 0,
     "items": []
   },
-  "05-album-detail.js": {
+  "05-album-detail.esm.js": {
     "count": 0,
     "items": []
   },
-  "06a-actions-core.js": {
+  "06a-actions-core.esm.js": {
     "count": 0,
     "items": []
   },
-  "06b-download-fix.js": {
+  "06b-download-fix.esm.js": {
     "count": 0,
     "items": []
   },
-  "06c-actions-album.js": {
+  "06c-actions-album.esm.js": {
     "count": 0,
     "items": []
   },
-  "06d-actions-auto.js": {
+  "06d-actions-auto.esm.js": {
     "count": 0,
     "items": []
   },
-  "06e1-version-search.js": {
+  "06e1-version-search.esm.js": {
     "count": 0,
     "items": []
   },
-  "06e2-unmatch.js": {
+  "06e2-unmatch.esm.js": {
     "count": 0,
     "items": []
   },
-  "06e3-version-picker.js": {
+  "06e3-version-picker.esm.js": {
     "count": 0,
     "items": []
   },
-  "06e4-version-pick.js": {
+  "06e4-version-pick.esm.js": {
     "count": 0,
     "items": []
   },
-  "07-modal.js": {
+  "07-modal.esm.js": {
     "count": 0,
     "items": []
   },
-  "08-jobs.js": {
+  "08-jobs.esm.js": {
     "count": 0,
     "items": []
   },
-  "09-settings.js": {
+  "09-settings.esm.js": {
     "count": 0,
     "items": []
   },
-  "09a-tools.js": {
+  "09a-tools.esm.js": {
     "count": 7,
     "items": [
       "其它",
@@ -95,19 +95,19 @@
       "组合"
     ]
   },
-  "09a2-services.js": {
+  "09a2-services.esm.js": {
     "count": 0,
     "items": []
   },
-  "09b-organize.js": {
+  "09b-organize.esm.js": {
     "count": 0,
     "items": []
   },
-  "09c-intake.js": {
+  "09c-intake.esm.js": {
     "count": 0,
     "items": []
   },
-  "09d-regions.js": {
+  "09d-regions.esm.js": {
     "count": 0,
     "items": []
   },
@@ -115,31 +115,31 @@
     "count": 0,
     "items": []
   },
-  "09f-about.js": {
+  "09f-about.esm.js": {
     "count": 0,
     "items": []
   },
-  "10a-bind-menu.js": {
+  "10a-bind-menu.esm.js": {
     "count": 0,
     "items": []
   },
-  "10b1-events-main.js": {
+  "10b1-events-main.esm.js": {
     "count": 0,
     "items": []
   },
-  "10b2-events-settings.js": {
+  "10b2-events-settings.esm.js": {
     "count": 0,
     "items": []
   },
-  "10b3-events-jobs.js": {
+  "10b3-events-jobs.esm.js": {
     "count": 0,
     "items": []
   },
-  "10b4-bind-events.js": {
+  "10b4-bind-events.esm.js": {
     "count": 0,
     "items": []
   },
-  "99-boot.js": {
+  "99-boot.esm.js": {
     "count": 0,
     "items": []
   },

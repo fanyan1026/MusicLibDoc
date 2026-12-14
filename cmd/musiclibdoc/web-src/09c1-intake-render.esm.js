@@ -6,15 +6,16 @@
  * @import i18n: tr
  * @import cmd: run
  * @import intake: intakeAlbumKey, intakeAlbumName, intakeSideTag, intakeTitleOf
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
-const { intakeAlbumKey, intakeAlbumName, intakeTitleOf, intakeSideTag } = MLD.intake;
+import { $$, $ } from "./01-core.esm.js";
+import { esc } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { intakeAlbumKey, intakeAlbumName, intakeTitleOf, intakeSideTag } from "./09c0-intake-model.esm.js";
 
-function renderIntakeScopeTabs() {
+const S = MLD.state;
+
+export function renderIntakeScopeTabs() {
   const scope = S.intakeScope === "confirmed" ? "confirmed" : "pending";
   const pendingN = $("#intakePendingN");
   const confirmedN = $("#intakeConfirmedN");
@@ -27,7 +28,7 @@ function renderIntakeScopeTabs() {
   });
 }
 
-function renderIntakeList() {
+export function renderIntakeList() {
   const box = $("#toolTree");
   if (!box) return;
   if (S.intakeQueue === null) { box.innerHTML = `<div class="empty">${tr("读取失败，重新进入本页重试。")}</div>`; return; }
@@ -66,7 +67,3 @@ function renderIntakeList() {
 }
 
 /* 最近入库列表与页签渲染。 */
-Object.assign(MLD.intake, {
-  renderIntakeScopeTabs, renderIntakeList,
-});
-})(window.MLD = window.MLD || {});

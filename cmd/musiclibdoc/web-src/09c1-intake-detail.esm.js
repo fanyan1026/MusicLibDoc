@@ -6,15 +6,16 @@
  * @import dom: $
  * @import i18n: tr, trOrganizeNote
  * @import intake: intakeAlbumItems, intakeItemById, intakeSideTag, intakeTitleOf, markIntake, markIntakeAlbum, openIntakeTagEditor, revertIntakeAlbum, saveIntakePath
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc } = MLD.core;
-const { tr, trOrganizeNote } = MLD.i18n;
-const { intakeItemById, intakeTitleOf, intakeAlbumItems, intakeSideTag } = MLD.intake;
+import { $ } from "./01-core.esm.js";
+import { esc } from "./01-core.esm.js";
+import { tr, trOrganizeNote } from "./00-i18n.js";
+import { intakeItemById, intakeTitleOf, intakeAlbumItems, intakeSideTag } from "./09c0-intake-model.esm.js";
 
-function renderIntakeDetail() {
+const S = MLD.state;
+
+export function renderIntakeDetail() {
   const body = $("#intakeDetail");
   if (!body) return;
   const it = intakeItemById(S.intakeSel);
@@ -90,7 +91,5 @@ function renderIntakeDetail() {
 }
 
 /* 最近入库详情面板渲染。 */
-Object.assign(MLD.intake, { renderIntakeDetail });
 
 MLD.cmd.on("intake.renderIntakeDetail", renderIntakeDetail);
-})(window.MLD = window.MLD || {});

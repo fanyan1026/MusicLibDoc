@@ -6,16 +6,17 @@
  * @import cmd: run
  * @import intake: intakeTitleOf, triggerIntakeScan
  * @import ui: hideModal, showModal
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr } = MLD.i18n;
-const { intakeTitleOf } = MLD.intake;
-// 保存成功后要重扫曲库；触发函数在动作分段里先加载。
-const { triggerIntakeScan } = MLD.intake;
+import { $ } from "./01-core.esm.js";
+import { esc, api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { intakeTitleOf } from "./09c0-intake-model.esm.js";
+import { triggerIntakeScan } from "./09c2-intake-actions.esm.js";
 
-function openIntakeTagEditor(it) {
+// 保存成功后要重扫曲库；触发函数在动作分段里先加载。
+
+export function openIntakeTagEditor(it) {
   const val = (x) => esc(x == null ? "" : String(x));
   MLD.ui.showModal(tr("修改标签"), intakeTitleOf(it), `
     <div class="hint">${tr("直接写进这个音频文件的标签；保存后会自动重新扫描曲库。想换位置请用「保存新路径」，改标签不会移动文件。")}<b>${tr("留空或没改的字段不会写入")}</b>${tr("，所以不会误清掉文件里原有的年份、音轨号。框里的值来自曲库索引，可能与文件里的旧标签有出入，确认后再保存。")}</div>
@@ -71,5 +72,3 @@ function openIntakeTagEditor(it) {
 }
 
 /* 最近入库改标签：只写有变化的非空字段。 */
-Object.assign(MLD.intake, { openIntakeTagEditor });
-})(window.MLD = window.MLD || {});

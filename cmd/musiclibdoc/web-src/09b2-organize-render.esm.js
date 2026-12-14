@@ -6,15 +6,16 @@
  * @import i18n: tr
  * @import organize: orgAlbumKey, orgAlbumLabel, orgBadge, orgCanPlace, orgPreviewMeta
  * @import tools: currentToolFolder, toolFilteredItems, toolFolderLabel
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { esc } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
 // 判定徽标/分组 key 在 09b4 里，加载晚于本段，统一走 MLD.organize 运行时取。
 
-function renderOrganizePreview(d) {
+export function renderOrganizePreview(d) {
   const body = $("#orgPreviewBody");
   if (!body) return;
   S.orgPreviewData = d;
@@ -108,7 +109,5 @@ function renderOrganizePreview(d) {
 }
 
 /* 整理预览表格：分组、判定徽标、逐行路径与操作入口。 */
-Object.assign(MLD.organize, { renderOrganizePreview });
 
 MLD.cmd.on("organize.renderOrganizePreview", renderOrganizePreview);
-})(window.MLD = window.MLD || {});

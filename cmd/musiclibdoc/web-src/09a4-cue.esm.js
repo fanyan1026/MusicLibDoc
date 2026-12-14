@@ -5,19 +5,20 @@
  * @import dom: $
  * @import i18n: tr, trApiItem
  * @import tools: renderToolFolders, toolFilteredItems
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { esc, api } from "./01-core.esm.js";
+import { tr, trApiItem } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr, trApiItem } = MLD.i18n;
 
 /* ---------------- CUE 处理：整轨 → 分轨；一轨一文件 → 补标签 + 改名 ----------------
  * 单 FILE 的 cue 是整轨，按时间点摊开；
  * 多 FILE 的 cue（一轨一个文件）本来就分好了，只按 cue 补标签、改名，文件留在原地，
  * 之后统一走「预览整理」按标签入库。
  */
-async function scanCue() {
+export async function scanCue() {
   const body = $("#cueBody");
   const btn = $("#btnCueScan");
   S.cueData = null;
@@ -36,7 +37,7 @@ async function scanCue() {
   }
 }
 
-function renderCueList(d) {
+export function renderCueList(d) {
   const body = $("#cueBody");
   if (!body) return;
   S.cueData = d;
@@ -81,10 +82,6 @@ function renderCueList(d) {
 /* CUE 执行（补标签改名、分割与续切）在 09a4a 里，加载晚于本段，运行时取。 */
 
 /* CUE 处理：扫描与列表渲染。 */
-Object.assign(MLD.services, {
-  scanCue, renderCueList,
-});
 
 MLD.cmd.on("services.renderCueList", renderCueList);
 MLD.cmd.on("services.scanCue", scanCue);
-})(window.MLD = window.MLD || {});

@@ -445,8 +445,10 @@ def main() -> int:
             containers.setdefault(c, p.name)
         opaque |= opaques
         for c in DATA_CONTAINERS:
-            if c in exports:
-                opaque.add(c)      # 数据体：成员不参与「导出/引用」判定
+            # 纯数据体成员永远不可能是「导出接口」，无条件按不透明容器处理。
+            # 以前要求该容器出现在某个段的 exports 里才放行，容器初始化所在段转成
+            # ES module 后 exports 只剩 export 语句，判定就整体失效（会一次报出几百条）。
+            opaque.add(c)
         for c, members in exports.items():
             for mem in members:
                 owners.setdefault(c, []).append((mem, p.name))

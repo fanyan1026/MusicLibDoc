@@ -6,12 +6,13 @@
  * @import i18n: tr
  * @import organize: orgPreviewMeta
  * @import tools: orgCategoryTablePayload, orgRegionsPayload, renderToolFolders, toolFilteredItems
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { esc, api } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr } = MLD.i18n;
 
 /* ---------------- 自动整理：只读预览 ----------------
  * 这一步只把「待整理」目录里的文件算成目标路径，不落任何改动。
@@ -20,7 +21,7 @@ const { tr } = MLD.i18n;
 /* 整理表单快照：预览、执行、保存共用同一份取值。
    以前预览/执行都只读已保存配置，用户改完目录/模板没点保存就直接预览，看到的是旧配置算的路径，
    只有「删除源文件」来自当前表单，很容易按旧目录搬文件。 */
-function orgFormSnapshot() {
+export function orgFormSnapshot() {
   const v = (id, def = "") => { const el = $("#" + id); return el && typeof el.value === "string" ? el.value : def; };
   const c = (id, def) => { const el = $("#" + id); return el ? !!el.checked : def; };
   const cat = MLD.tools.orgCategoryTablePayload();
@@ -42,7 +43,7 @@ function orgFormSnapshot() {
 }
 
 /* 任务失败/取消时的统一文案：别把失败收尾成「结束了，去下一步」。 */
-function jobFailText(j, what) {
+export function jobFailText(j, what) {
   const st = (j && j.status) || "error";
   if (st === "cancelled") return tr("{what}已取消，未完成的文件保持原样", { what });
   const err = ((j && j.logs) || []).filter(l => (l.level || l.l) === "error").pop();
@@ -54,7 +55,7 @@ function jobFailText(j, what) {
 // 预览过期只提示，不立刻重算：用户可能正在改路径/标签，直接重绘会吞掉输入。
 let orgPreviewSeq = 0;      // 只让最后一次预览请求生效
 let orgStaleMarkSeq = 0;    // 预览在途时被标过期的次数
-function orgMarkPreviewStale() {
+export function orgMarkPreviewStale() {
   // 即使当前还没有预览结果，也要记一次：预览请求可能正好在途，
   // 返回后要靠这个序号判断“计算期间目录变过”，不能再把结果当最新。
   orgStaleMarkSeq++;
@@ -63,13 +64,13 @@ function orgMarkPreviewStale() {
   const bar = $("#orgPreviewStale");
   if (bar) bar.classList.remove("hidden");
 }
-function orgClearPreviewStale() {
+export function orgClearPreviewStale() {
   S.orgPreviewStale = false;
   const bar = $("#orgPreviewStale");
   if (bar) bar.classList.add("hidden");
 }
 
-async function previewOrganize() {
+export async function previewOrganize() {
   const body = $("#orgPreviewBody");
   const btn = $("#btnOrgPreview");
   const seq = ++orgPreviewSeq;
@@ -103,7 +104,7 @@ async function previewOrganize() {
 
 // 手动入库成功后同步本页状态：从预览数据里去掉这一条，并按后端同一套口径
 // 重算数字。否则切左侧文件夹时会用旧数据把已入库的行画回来（看着像没入库）。
-function orgDropItem(src, deletedSource) {
+export function orgDropItem(src, deletedSource) {
   const d = S.orgPreviewData;
   if (!d || !Array.isArray(d.items)) return;
   d.items = d.items.filter(x => x.src !== src);
@@ -126,11 +127,5 @@ function orgDropItem(src, deletedSource) {
 // 待整理按「目标专辑目录」分组：同一张专辑的文件一次入库，不用逐首点。
 /* 整理预览：表单快照、过期标记、预览请求、行内状态更新。
    判定徽标与专辑分组 key 在 09b4 里，加载晚于本段，统一走 MLD.organize 运行时取。 */
-MLD.organize = MLD.organize || {};
-Object.assign(MLD.organize, {
-  orgFormSnapshot, jobFailText, orgMarkPreviewStale, orgClearPreviewStale,
-  previewOrganize, orgDropItem,
-});
 
 MLD.cmd.on("organize.previewOrganize", previewOrganize);
-})(window.MLD = window.MLD || {});

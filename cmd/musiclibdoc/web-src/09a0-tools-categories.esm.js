@@ -4,8 +4,8 @@
  * @import dom: $
  * @import regions: parseCategoryLines
  * @import tools: BUILTIN_CATS, BUILTIN_CAT_CODES
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 /* ---------------- 地区类别表 ----------------
  * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
  * 而 CN / TW 的歌手算华语。所以把 categories（类别）/ dirs（类别→文件夹名）/
@@ -13,7 +13,7 @@
  */
 
 // 没有任何配置时的四行底稿，让打开设置就能照着填。
-function catDirSeedRows() {
+export function catDirSeedRows() {
   return MLD.tools.BUILTIN_CATS.map(cat => ({
     cat: cat,
     dir: "",
@@ -21,7 +21,7 @@ function catDirSeedRows() {
   }));
 }
 
-function catDirRowsFromConfig(og) {
+export function catDirRowsFromConfig(og) {
   const rg = (og && og.regions) || {};
   const dirs = rg.dirs || {};
   const map = rg.map || {};
@@ -64,7 +64,7 @@ function catDirRowsFromConfig(og) {
 }
 
 /* 表 → 配置：类别名同时补进分类规则（没有关键词也留着，好让扫描去认库里已有的目录）。 */
-function orgCategoryTablePayload() {
+export function orgCategoryTablePayload() {
   const dirs = {};
   const map = {};
   const cats = [];
@@ -90,7 +90,7 @@ function orgCategoryTablePayload() {
 }
 
 /* 整理表单里「分类层」这一段：预览、执行、保存共用，避免预览用一套、入库用另一套。 */
-function orgRegionsPayload() {
+export function orgRegionsPayload() {
   const $ = MLD.dom.$;
   const t = orgCategoryTablePayload();
   return {
@@ -111,15 +111,8 @@ function orgRegionsPayload() {
   };
 }
 
-function escapeAttr(s) {
+export function escapeAttr(s) {
   return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-MLD.tools = MLD.tools || {};
-Object.assign(MLD.tools, {
-  catDirSeedRows, catDirRowsFromConfig,
-  orgCategoryTablePayload, orgRegionsPayload, escapeAttr,
-});
-
 MLD.cmd.on("tools.catDirRowsFromConfig", catDirRowsFromConfig);
-})(window.MLD = window.MLD || {});

@@ -7,17 +7,18 @@
  * @import intake: intakeItemById, renderIntakeList, renderIntakeScopeTabs
  * @import main: renderMenu
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { esc, api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr } = MLD.i18n;
 /* ---------------- 最近入库 ---------------- */
 // 条目查找、标题、专辑分组等纯数据 helper 在 09c0（加载早于本段），直接用 MLD.intake.*。
 const intakeItemById = (...a) => MLD.intake.intakeItemById(...a);
 
-async function ignoreIntake(id) {
+export async function ignoreIntake(id) {
   if (!window.confirm(tr("把这条记录标记为「已忽略」？文件不会移动，只是不再出现在待处理/整理独占里。"))) return;
   try {
     await api("/api/intake/forget", { method: "POST", body: JSON.stringify({ id }) });
@@ -27,7 +28,7 @@ async function ignoreIntake(id) {
   }
 }
 
-async function revertIntake(id) {
+export async function revertIntake(id) {
   if (!window.confirm(tr("把这首歌从音乐库搬回原来的位置？新建的空目录会一起清掉。"))) return;
   try {
     await api("/api/intake/revert", { method: "POST", body: JSON.stringify({ id }) });
@@ -55,7 +56,7 @@ function intakeError(e, fallback) {
 let intakeQueueSeq = 0;
 const INTAKE_PAGE_SIZE = 200;
 
-async function loadIntakeQueue(more = false) {
+export async function loadIntakeQueue(more = false) {
   const seq = ++intakeQueueSeq;
   const onPage = S.toolPage === "intake";
   const scope = S.intakeScope === "confirmed" ? "confirmed" : "queue";
@@ -105,14 +106,9 @@ async function loadIntakeQueue(more = false) {
 }
 
 /* 最近入库队列：加载、分页与条目查找；字段 helper 见 09c0。 */
-MLD.intake = MLD.intake || {};
-Object.assign(MLD.intake, {
-  ignoreIntake, revertIntake, loadIntakeQueue,
-});
 
 MLD.cmd.on("intake.ignoreIntake", ignoreIntake);
 MLD.cmd.on("intake.revertIntake", revertIntake);
 // 被 8 个段调用（设置页刷新、整理完成、CUE、复核标记、事件按钮），
 // 直接引用会把它们全绑进 09c 的环；登记成命令，调用方只依赖 MLD.cmd。
 MLD.cmd.on("intake.loadQueue", loadIntakeQueue);
-})(window.MLD = window.MLD || {});

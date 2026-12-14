@@ -7,17 +7,18 @@
  * @import intake: renderIntakeList
  * @import regions: loadOrgStyle, loadRegions
  * @import tools: fillOrgForm
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { esc, api } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { fillOrgForm } from "./09a-tools.esm.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr } = MLD.i18n;
-const { fillOrgForm } = MLD.tools;
 
 /* 各工具页初始化与「按源目录分组」的文件夹列表。
    页面开合在 09a1 里，本段加载在其后。 */
-async function initOrganizeTool() {
+export async function initOrganizeTool() {
   if (!S.config || S.configLoadFailed) {
     try {
       S.config = await api("/api/config");
@@ -34,26 +35,26 @@ async function initOrganizeTool() {
   else MLD.cmd.run("organize.previewOrganize");
 }
 
-function initCueTool() {
+export function initCueTool() {
   renderToolFolders();
   if (S.cueData) MLD.cmd.run("services.renderCueList", S.cueData);
   else MLD.cmd.run("services.scanCue");
 }
 
 // 结果按「源文件所在目录」分组：组织整理看 src，CUE 看 cue 文件本身。
-function toolPathOf(it, name) {
+export function toolPathOf(it, name) {
   const p = name === "organize" ? (it.src || "") : (it.cue || "");
   const t = p.replace(/\\/g, "/");
   const i = t.lastIndexOf("/");
   return i > 0 ? t.slice(0, i) : t;
 }
 
-function toolFolderLabel(p) {
+export function toolFolderLabel(p) {
   const t = (p || "").replace(/\\/g, "/");
   return t.slice(t.lastIndexOf("/") + 1) || t || tr("待整理根目录");
 }
 
-function toolFilteredItems(data, name) {
+export function toolFilteredItems(data, name) {
   const items = (data && data.items) ? data.items : [];
   const folder = currentToolFolder(name);
   if (!folder) return items;
@@ -61,17 +62,17 @@ function toolFilteredItems(data, name) {
 }
 
 // 每个工具各自记住选中的文件夹：切到另一个工具再切回来，筛选不会串。
-function currentToolFolder(name) {
+export function currentToolFolder(name) {
   const key = name || S.toolPage;
   return (S.toolFolders && S.toolFolders[key]) || "";
 }
 
-function setToolFolder(name, folder) {
+export function setToolFolder(name, folder) {
   if (!S.toolFolders) S.toolFolders = { organize: "", cue: "" };
   S.toolFolders[name] = folder || "";
 }
 
-function renderToolFolders() {
+export function renderToolFolders() {
   const box = $("#toolTree");
   if (!box) return;
   const name = S.toolPage;
@@ -108,9 +109,3 @@ function renderToolFolders() {
 }
 
 /* 待整理工作台：各页面初始化与按源目录分组。 */
-Object.assign(MLD.tools, {
-  initOrganizeTool, initCueTool,
-  toolPathOf, toolFolderLabel, toolFilteredItems, currentToolFolder,
-  setToolFolder, renderToolFolders,
-});
-})(window.MLD = window.MLD || {});

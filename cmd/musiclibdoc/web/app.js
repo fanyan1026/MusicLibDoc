@@ -5744,6 +5744,9 @@ Object.assign(MLD.settings, { checkLibraryAutoRefresh, refreshData, startLibrary
 (function (MLD) {
 const { $$, $ } = MLD.dom;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 内置四类与它们默认认的国家码：欧美 / 其它 不填也能用，用户要改就覆盖。
    这些类别名是数据默认值（会直接显示在表头/底稿里），不是待翻译文案，
    所以留在本段，不搬进 09a0 的新文件。 */
@@ -5808,12 +5811,14 @@ function fillOrgForm(c) {
 }
 
 /* 整理表单回填入口；类别表配置的读写见 09a0-tools-categories。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.tools = MLD.tools || {};
-Object.assign(MLD.tools, {
-  BUILTIN_CAT_CODES, BUILTIN_CATS, MULTI_LANG_CODES, fillOrgForm,
-});
+Object.assign(MLD.tools, { BUILTIN_CATS, BUILTIN_CAT_CODES, MULTI_LANG_CODES, fillOrgForm });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* ---------------- 地区类别表 ----------------
  * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
  * 而 CN / TW 的歌手算华语。所以把 categories（类别）/ dirs（类别→文件夹名）/
@@ -5923,13 +5928,10 @@ function escapeAttr(s) {
   return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-MLD.tools = MLD.tools || {};
-Object.assign(MLD.tools, {
-  catDirSeedRows, catDirRowsFromConfig,
-  orgCategoryTablePayload, orgRegionsPayload, escapeAttr,
-});
-
 MLD.cmd.on("tools.catDirRowsFromConfig", catDirRowsFromConfig);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.tools = MLD.tools || {};
+Object.assign(MLD.tools, { catDirRowsFromConfig, catDirSeedRows, escapeAttr, orgCategoryTablePayload, orgRegionsPayload });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $$, $ } = MLD.dom;
@@ -6014,11 +6016,15 @@ MLD.tools = MLD.tools || {};
 Object.assign(MLD.tools, { TOOL_PAGES, closeToolPage, openToolPage });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
 const { fillOrgForm } = MLD.tools;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 各工具页初始化与「按源目录分组」的文件夹列表。
    页面开合在 09a1 里，本段加载在其后。 */
@@ -6113,11 +6119,9 @@ function renderToolFolders() {
 }
 
 /* 待整理工作台：各页面初始化与按源目录分组。 */
-Object.assign(MLD.tools, {
-  initOrganizeTool, initCueTool,
-  toolPathOf, toolFolderLabel, toolFilteredItems, currentToolFolder,
-  setToolFolder, renderToolFolders,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.tools = MLD.tools || {};
+Object.assign(MLD.tools, { currentToolFolder, initCueTool, initOrganizeTool, renderToolFolders, setToolFolder, toolFilteredItems, toolFolderLabel, toolPathOf });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -6465,10 +6469,14 @@ MLD.services = MLD.services || {};
 Object.assign(MLD.services, { lookupArtistAliases, renderNet, runNetprobe });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr, trApiItem } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* ---------------- CUE 处理：整轨 → 分轨；一轨一文件 → 补标签 + 改名 ----------------
  * 单 FILE 的 cue 是整轨，按时间点摊开；
@@ -6539,12 +6547,12 @@ function renderCueList(d) {
 /* CUE 执行（补标签改名、分割与续切）在 09a4a 里，加载晚于本段，运行时取。 */
 
 /* CUE 处理：扫描与列表渲染。 */
-Object.assign(MLD.services, {
-  scanCue, renderCueList,
-});
 
 MLD.cmd.on("services.renderCueList", renderCueList);
 MLD.cmd.on("services.scanCue", scanCue);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.services = MLD.services || {};
+Object.assign(MLD.services, { renderCueList, scanCue });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { api } = MLD.core;
@@ -6645,6 +6653,9 @@ const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
 const { escapeAttr, catDirSeedRows } = MLD.tools;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 地区类别表渲染：可编辑的三列表格与行内改值。 */
 function renderCatDirRows() {
   const box = $("#orgCatDirRows");
@@ -6681,15 +6692,20 @@ function bindCatDirRows() {
   });
 }
 
-Object.assign(MLD.tools, { renderCatDirRows, bindCatDirRows });
-
 MLD.cmd.on("tools.renderCatDirRows", renderCatDirRows);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.tools = MLD.tools || {};
+Object.assign(MLD.tools, { bindCatDirRows, renderCatDirRows });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* ---------------- 自动整理：只读预览 ----------------
  * 这一步只把「待整理」目录里的文件算成目标路径，不落任何改动。
@@ -6804,13 +6820,11 @@ function orgDropItem(src, deletedSource) {
 // 待整理按「目标专辑目录」分组：同一张专辑的文件一次入库，不用逐首点。
 /* 整理预览：表单快照、过期标记、预览请求、行内状态更新。
    判定徽标与专辑分组 key 在 09b4 里，加载晚于本段，统一走 MLD.organize 运行时取。 */
-MLD.organize = MLD.organize || {};
-Object.assign(MLD.organize, {
-  orgFormSnapshot, jobFailText, orgMarkPreviewStale, orgClearPreviewStale,
-  previewOrganize, orgDropItem,
-});
 
 MLD.cmd.on("organize.previewOrganize", previewOrganize);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.organize = MLD.organize || {};
+Object.assign(MLD.organize, { jobFailText, orgClearPreviewStale, orgDropItem, orgFormSnapshot, orgMarkPreviewStale, previewOrganize });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -7013,10 +7027,14 @@ MLD.organize = MLD.organize || {};
 Object.assign(MLD.organize, { orgRunSummary, runOrganize });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 // 判定徽标/分组 key 在 09b4 里，加载晚于本段，统一走 MLD.organize 运行时取。
 
 function renderOrganizePreview(d) {
@@ -7113,9 +7131,11 @@ function renderOrganizePreview(d) {
 }
 
 /* 整理预览表格：分组、判定徽标、逐行路径与操作入口。 */
-Object.assign(MLD.organize, { renderOrganizePreview });
 
 MLD.cmd.on("organize.renderOrganizePreview", renderOrganizePreview);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.organize = MLD.organize || {};
+Object.assign(MLD.organize, { renderOrganizePreview });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -7366,10 +7386,14 @@ MLD.organize = MLD.organize || {};
 Object.assign(MLD.organize, { orgAlbumKey, orgAlbumLabel, orgBadge, orgCanPlace, orgPreviewMeta });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 /* ---------------- 最近入库 ---------------- */
 // 条目查找、标题、专辑分组等纯数据 helper 在 09c0（加载早于本段），直接用 MLD.intake.*。
 const intakeItemById = (...a) => MLD.intake.intakeItemById(...a);
@@ -7462,16 +7486,15 @@ async function loadIntakeQueue(more = false) {
 }
 
 /* 最近入库队列：加载、分页与条目查找；字段 helper 见 09c0。 */
-MLD.intake = MLD.intake || {};
-Object.assign(MLD.intake, {
-  ignoreIntake, revertIntake, loadIntakeQueue,
-});
 
 MLD.cmd.on("intake.ignoreIntake", ignoreIntake);
 MLD.cmd.on("intake.revertIntake", revertIntake);
 // 被 8 个段调用（设置页刷新、整理完成、CUE、复核标记、事件按钮），
 // 直接引用会把它们全绑进 09c 的环；登记成命令，调用方只依赖 MLD.cmd。
 MLD.cmd.on("intake.loadQueue", loadIntakeQueue);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.intake = MLD.intake || {};
+Object.assign(MLD.intake, { ignoreIntake, loadIntakeQueue, revertIntake });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -7535,15 +7558,17 @@ function intakeSideTag(it) {
 MLD.intake = MLD.intake || {};
 Object.assign(MLD.intake, { intakeAlbumItems, intakeAlbumKey, intakeAlbumName, intakeDraftDirty, intakeItemById, intakeSideTag, intakeTitleOf });
 })(window.MLD = window.MLD || {});
-/* 最近入库详情面板：右侧的目标路径、随行文件、专辑批量按钮与逐条操作按钮。
- * 列表渲染在 09c1-intake-render（加载晚于本段）；队列加载在 09c-intake。
- */
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
 const { intakeItemById, intakeTitleOf, intakeAlbumItems, intakeSideTag } = MLD.intake;
+
+/* 最近入库详情面板：右侧的目标路径、随行文件、专辑批量按钮与逐条操作按钮。
+ * 列表渲染在 09c1-intake-render（加载晚于本段）；队列加载在 09c-intake。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function renderIntakeDetail() {
   const body = $("#intakeDetail");
@@ -7621,19 +7646,23 @@ function renderIntakeDetail() {
 }
 
 /* 最近入库详情面板渲染。 */
-Object.assign(MLD.intake, { renderIntakeDetail });
 
 MLD.cmd.on("intake.renderIntakeDetail", renderIntakeDetail);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.intake = MLD.intake || {};
+Object.assign(MLD.intake, { renderIntakeDetail });
 })(window.MLD = window.MLD || {});
-/* 最近入库列表：作用域页签计数与左栏条目渲染（含专辑分组、分页「加载更早」）。
- * 详情面板在 09c1-intake-detail（加载早于本段）。
- */
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 const { intakeAlbumKey, intakeAlbumName, intakeTitleOf, intakeSideTag } = MLD.intake;
+
+/* 最近入库列表：作用域页签计数与左栏条目渲染（含专辑分组、分页「加载更早」）。
+ * 详情面板在 09c1-intake-detail（加载早于本段）。
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function renderIntakeScopeTabs() {
   const scope = S.intakeScope === "confirmed" ? "confirmed" : "pending";
@@ -7687,16 +7716,20 @@ function renderIntakeList() {
 }
 
 /* 最近入库列表与页签渲染。 */
-Object.assign(MLD.intake, {
-  renderIntakeScopeTabs, renderIntakeList,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.intake = MLD.intake || {};
+Object.assign(MLD.intake, { renderIntakeList, renderIntakeScopeTabs });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr, trOrganizeNote } = MLD.i18n;
 const { renderIntakeScopeTabs, renderIntakeList } = MLD.intake;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function initIntakeTool() {
   MLD.tools.renderToolFolders();
@@ -7767,17 +7800,21 @@ function triggerIntakeScan() {
 }
 
 /* 最近入库动作：初始化、范围切换、保存新路径与重扫。 */
-Object.assign(MLD.intake, {
-  initIntakeTool, setIntakeScope, saveIntakePath, triggerIntakeScan,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.intake = MLD.intake || {};
+Object.assign(MLD.intake, { initIntakeTool, saveIntakePath, setIntakeScope, triggerIntakeScan });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 const { intakeTitleOf } = MLD.intake;
-// 保存成功后要重扫曲库；触发函数在动作分段里先加载。
 const { triggerIntakeScan } = MLD.intake;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+// 保存成功后要重扫曲库；触发函数在动作分段里先加载。
 
 function openIntakeTagEditor(it) {
   const val = (x) => esc(x == null ? "" : String(x));
@@ -7835,6 +7872,8 @@ function openIntakeTagEditor(it) {
 }
 
 /* 最近入库改标签：只写有变化的非空字段。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.intake = MLD.intake || {};
 Object.assign(MLD.intake, { openIntakeTagEditor });
 })(window.MLD = window.MLD || {});
 /*

@@ -3,14 +3,14 @@
  * @export tools: BUILTIN_CATS, BUILTIN_CAT_CODES, MULTI_LANG_CODES, fillOrgForm
  * @import dom: $, $$
  * @import regions: categoryLines
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $$, $ } = MLD.dom;
+import { $$, $ } from "./01-core.esm.js";
 
 /* 内置四类与它们默认认的国家码：欧美 / 其它 不填也能用，用户要改就覆盖。
    这些类别名是数据默认值（会直接显示在表头/底稿里），不是待翻译文案，
    所以留在本段，不搬进 09a0 的新文件。 */
-const BUILTIN_CAT_CODES = {
+export const BUILTIN_CAT_CODES = {
   "华语": ["CN", "HK", "TW", "MO"],
   // SG / MY / ID / TH / PH / VN 等不是按国家定类，而是看歌手是不是中文名，
   // 所以不写进内置码表：写在表里会把当地英文歌手也硬塞成华语。
@@ -22,14 +22,14 @@ const BUILTIN_CAT_CODES = {
     "BR", "MX", "AR", "CL", "CO", "PE", "VE", "UY", "EC", "BO", "PY", "CR", "CU", "DO", "PA", "GT", "SV", "HN", "NI", "TT"],
   "其它": [],
 };
-const BUILTIN_CATS = ["华语", "日韩", "欧美", "其它"];
+export const BUILTIN_CATS = ["华语", "日韩", "欧美", "其它"];
 // 这些地区本地也出中文歌手：不按国家定类，按歌手名是不是中文来判，
 // 所以从「华语」那一列里剔掉，免得把当地的英文歌手也塞成华语。
-const MULTI_LANG_CODES = ["SG", "MY", "ID", "TH", "PH", "VN", "MM", "KH", "LA", "BN"];
+export const MULTI_LANG_CODES = ["SG", "MY", "ID", "TH", "PH", "VN", "MM", "KH", "LA", "BN"];
 
 /* 整理表单回填：把配置里的目录/模板/分类/地区写回设置页。
    类别表的读写与 payload 在 09a0 里，加载晚于本段，统一走 MLD.tools 运行时取。 */
-function fillOrgForm(c) {
+export function fillOrgForm(c) {
   const og = (c && c.organize) || {};
   if ($("#cfgOrgInbox")) $("#cfgOrgInbox").value = og.inbox || "";
   if ($("#cfgOrgRoot")) $("#cfgOrgRoot").value = og.root || "";
@@ -71,8 +71,3 @@ function fillOrgForm(c) {
 }
 
 /* 整理表单回填入口；类别表配置的读写见 09a0-tools-categories。 */
-MLD.tools = MLD.tools || {};
-Object.assign(MLD.tools, {
-  BUILTIN_CAT_CODES, BUILTIN_CATS, MULTI_LANG_CODES, fillOrgForm,
-});
-})(window.MLD = window.MLD || {});

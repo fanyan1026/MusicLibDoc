@@ -10,7 +10,7 @@
 import { $ } from "./01-core.esm.js";
 import { api, toast } from "./01-core.esm.js";
 import { tr, trOrganizeNote, trResponseWarning } from "./00-i18n.js";
-import { orgDropItem, previewOrganize } from "./09b-organize.js";
+import { orgDropItem, previewOrganize } from "./09b-organize.esm.js";
 
 const S = MLD.state;
 // 分组 key / 可入库判定在 09b4 里，加载晚于本段，运行时再取。

@@ -4,14 +4,14 @@
  * @import dom: $
  * @import i18n: tr
  * @import tools: catDirSeedRows, escapeAttr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { tr } = MLD.i18n;
-const { escapeAttr, catDirSeedRows } = MLD.tools;
+import { $ } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { escapeAttr, catDirSeedRows } from "./09a0-tools-categories.esm.js";
 
 /* 地区类别表渲染：可编辑的三列表格与行内改值。 */
-function renderCatDirRows() {
+export function renderCatDirRows() {
   const box = $("#orgCatDirRows");
   if (!box) return;
   if (!MLD.shared.catDirRows.length) MLD.shared.catDirRows = catDirSeedRows();
@@ -27,7 +27,7 @@ function renderCatDirRows() {
 }
 
 // 行内编辑直接写回 MLD.shared.catDirRows，保存时统一收集，不用逐行读 DOM。
-function bindCatDirRows() {
+export function bindCatDirRows() {
   const box = $("#orgCatDirRows");
   if (!box || box.dataset.bound) return;
   box.dataset.bound = "1";
@@ -46,7 +46,4 @@ function bindCatDirRows() {
   });
 }
 
-Object.assign(MLD.tools, { renderCatDirRows, bindCatDirRows });
-
 MLD.cmd.on("tools.renderCatDirRows", renderCatDirRows);
-})(window.MLD = window.MLD || {});

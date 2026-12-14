@@ -10,7 +10,7 @@
 import { $ } from "./01-core.esm.js";
 import { esc, api, toast } from "./01-core.esm.js";
 import { tr } from "./00-i18n.js";
-import { previewOrganize } from "./09b-organize.js";
+import { previewOrganize } from "./09b-organize.esm.js";
 
 const S = MLD.state;
 
