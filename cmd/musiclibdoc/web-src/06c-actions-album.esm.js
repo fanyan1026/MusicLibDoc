@@ -7,13 +7,14 @@
  * @import library: ensureAlbumTracks
  * @import main: selectedTrackIds
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { api, toast } = MLD.core;
-const { tr } = MLD.i18n;
 /* 专辑批量动作：匹配、核对、快速修复、批量修复 */
-async function resolveAlbums(ids, force) {
+export async function resolveAlbums(ids, force) {
   if (!ids.length) return toast(tr("请先选择专辑"), "err");
   // 改为后台任务：后端在单次请求里串行访问外部平台，专辑多时会被飞牛网关
   // 超时掐断（504），前端拿到的不是 JSON 而是网关错误页。任务化后接口秒回，
@@ -25,7 +26,7 @@ async function resolveAlbums(ids, force) {
 }
 
 /* 专辑级匹配不到时的兜底：按专辑范围逐首检索候选，只补缺歌词，已有 .lrc 一律保留。 */
-async function fallbackAlbumTracks(albumIds) {
+export async function fallbackAlbumTracks(albumIds) {
   if (!albumIds || !albumIds.length) return;
   try {
     await MLD.actions.startJob(api("/api/download", {
@@ -37,7 +38,7 @@ async function fallbackAlbumTracks(albumIds) {
   }
 }
 
-async function verifyContent(ids, trackIds) {
+export async function verifyContent(ids, trackIds) {
   try {
     const body = trackIds && trackIds.length ? { ids: trackIds } : (ids && ids.length ? { album_ids: ids } : {});
     const job = await api("/api/verify", {
@@ -50,7 +51,7 @@ async function verifyContent(ids, trackIds) {
   }
 }
 
-async function quickFix(codes, ids, extra, trackIds) {
+export async function quickFix(codes, ids, extra, trackIds) {
   const scope = {};
   if (trackIds && trackIds.length) scope.ids = trackIds;
   else if (ids && ids.length) scope.album_ids = ids;
@@ -72,13 +73,13 @@ async function quickFix(codes, ids, extra, trackIds) {
   }
 }
 
-async function batchFixTracks(codes, onlyIds) {
+export async function batchFixTracks(codes, onlyIds) {
   const ids = onlyIds || MLD.main.selectedTrackIds();
   if (!ids.length) return toast(tr("先勾选或全选曲目"), "err");
   await quickFix(codes, [], { zh: S.zhMode }, ids);
 }
 
-async function batchFixAlbums(ids) {
+export async function batchFixAlbums(ids) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
   const albums = (S.lib.albums || []).filter(a => ids.includes(a.id));
   const tids = [];
@@ -103,7 +104,7 @@ async function batchFixAlbums(ids) {
   }), tr("批量修复"));
 }
 
-async function matchAlbums(ids) {
+export async function matchAlbums(ids) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
   const unmatched = ids.map(id => MLD.actions.albumById(id)).filter(al => al && !MLD.actions.albumIsMatched(al)).map(al => al.id);
   if (!unmatched.length) {
@@ -114,8 +115,5 @@ async function matchAlbums(ids) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { resolveAlbums, fallbackAlbumTracks, verifyContent, quickFix, batchFixTracks, batchFixAlbums, matchAlbums });
 
 MLD.cmd.on("actions.resolveAlbums", resolveAlbums);
-})(window.MLD = window.MLD || {});

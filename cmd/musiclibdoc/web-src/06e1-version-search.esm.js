@@ -5,13 +5,14 @@
  * @import dom: $
  * @import i18n: tr
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.esm.js";
+import { esc, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 /* 专辑版本手动查询条：表单渲染与回车/按钮绑定 */
-function versionSearchHtml(v) {
+export function versionSearchHtml(v) {
   const q = v || {};
   const plat = ["all", "qq", "netease"].includes(q.platforms) ? q.platforms : "all";
   return `<div class="vsearch">
@@ -29,7 +30,7 @@ function versionSearchHtml(v) {
   </div>`;
 }
 
-function bindVersionSearch(albumId, q2) {
+export function bindVersionSearch(albumId, q2) {
   const goBtn = $("#mVGo");
   if (!goBtn) return;
   goBtn.addEventListener("click", () => {
@@ -46,6 +47,3 @@ function bindVersionSearch(albumId, q2) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { versionSearchHtml, bindVersionSearch });
-})(window.MLD = window.MLD || {});

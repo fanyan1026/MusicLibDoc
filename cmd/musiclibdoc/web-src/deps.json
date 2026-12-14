@@ -61,21 +61,21 @@
         "actions.flagTrack",
         "actions.trackById"
       ],
-      "06a1-inline-lyrics.js": [
+      "06a1-inline-lyrics.esm.js": [
         "actions.inlineExport",
         "actions.inlineWrite"
       ],
-      "06b2-download-fix-actions.js": [
+      "06b2-download-fix-actions.esm.js": [
         "actions.fixTrackCode",
         "actions.renameAudioTrack"
       ],
-      "06d-actions-auto.js": [
+      "06d-actions-auto.esm.js": [
         "actions.scrapeTrackTags"
       ],
-      "07a-candidates.js": [
+      "07a-candidates.esm.js": [
         "ui.openCandidates"
       ],
-      "07b-meta-editor.js": [
+      "07b-meta-editor.esm.js": [
         "ui.openTrackMetaEditor",
         "ui.previewTrack"
       ],
@@ -369,16 +369,16 @@
       "04c-album-actions.esm.js": [
         "main.albumUiState"
       ],
-      "06b-download-fix.js": [
+      "06b-download-fix.esm.js": [
         "actions.albumById",
         "actions.albumIsMatched",
         "actions.autoMatchAlbum",
         "actions.previewAlbumDownload"
       ],
-      "06b2-download-fix-actions.js": [
+      "06b2-download-fix-actions.esm.js": [
         "actions.fixAlbum"
       ],
-      "06c-actions-album.js": [
+      "06c-actions-album.esm.js": [
         "actions.verifyContent"
       ],
       "07-modal.esm.js": [
@@ -403,7 +403,7 @@
       "06a-actions-core.esm.js": [
         "actions.withDryRun"
       ],
-      "06c-actions-album.js": [
+      "06c-actions-album.esm.js": [
         "actions.batchFixTracks"
       ]
     },
@@ -532,14 +532,14 @@
         "detail.pagerHtml",
         "detail.setPager"
       ],
-      "06b-download-fix.js": [
+      "06b-download-fix.esm.js": [
         "actions.albumById",
         "actions.autoMatchAlbum"
       ],
-      "06c-actions-album.js": [
+      "06c-actions-album.esm.js": [
         "actions.verifyContent"
       ],
-      "06d-actions-auto.js": [
+      "06d-actions-auto.esm.js": [
         "actions.confirmAlbumSuggestion",
         "actions.scrapeAlbumTags"
       ]
@@ -562,34 +562,34 @@
         "actions.flagTrack",
         "actions.trackById"
       ],
-      "06a1-inline-lyrics.js": [
+      "06a1-inline-lyrics.esm.js": [
         "actions.inlineExport",
         "actions.inlineWrite"
       ],
-      "06b-download-fix.js": [
+      "06b-download-fix.esm.js": [
         "actions.autoMatchAlbum",
         "actions.downloadAlbumFlow"
       ],
-      "06b2-download-fix-actions.js": [
+      "06b2-download-fix-actions.esm.js": [
         "actions.fixAlbum",
         "actions.fixTrackCode",
         "actions.renameAudioTrack"
       ],
-      "06c-actions-album.js": [
+      "06c-actions-album.esm.js": [
         "actions.verifyContent"
       ],
-      "06d-actions-auto.js": [
+      "06d-actions-auto.esm.js": [
         "actions.confirmAlbumSuggestion",
         "actions.scrapeAlbumTags",
         "actions.scrapeTrackTags"
       ],
-      "06e2-unmatch.js": [
+      "06e2-unmatch.esm.js": [
         "actions.unmatchAlbum"
       ],
-      "07a-candidates.js": [
+      "07a-candidates.esm.js": [
         "ui.openCandidates"
       ],
-      "07b-meta-editor.js": [
+      "07b-meta-editor.esm.js": [
         "ui.openTrackMetaEditor",
         "ui.previewTrack"
       ],
@@ -647,7 +647,7 @@
         "ui.isCurrentModalRequest"
       ]
     },
-    "06a1-inline-lyrics.js": {
+    "06a1-inline-lyrics.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -663,7 +663,7 @@
         "actions.withDryRun"
       ]
     },
-    "06b-download-fix.js": {
+    "06b-download-fix.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -677,7 +677,7 @@
       "06a-actions-core.esm.js": [
         "actions.runQueryJob"
       ],
-      "06b1-download-preview.js": [
+      "06b1-download-preview.esm.js": [
         "actions.renderDownloadPreview"
       ],
       "07-modal.esm.js": [
@@ -693,7 +693,7 @@
         "core.esc"
       ]
     },
-    "06b1-download-preview.js": {
+    "06b1-download-preview.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -733,7 +733,7 @@
         "actions.pvTrackPickable"
       ]
     },
-    "06b2-download-fix-actions.js": {
+    "06b2-download-fix-actions.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -750,11 +750,11 @@
         "actions.startJob",
         "actions.withDryRun"
       ],
-      "06b-download-fix.js": [
+      "06b-download-fix.esm.js": [
         "actions.albumById",
         "actions.albumIsMatched"
       ],
-      "06c-actions-album.js": [
+      "06c-actions-album.esm.js": [
         "actions.quickFix"
       ]
     },
@@ -763,7 +763,7 @@
         "core.api"
       ]
     },
-    "06c-actions-album.js": {
+    "06c-actions-album.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -785,13 +785,13 @@
         "actions.startJob",
         "actions.withDryRun"
       ],
-      "06b-download-fix.js": [
+      "06b-download-fix.esm.js": [
         "actions.albumById",
         "actions.albumIsMatched",
         "actions.albumPlatformLabel"
       ]
     },
-    "06d-actions-auto.js": {
+    "06d-actions-auto.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -808,11 +808,11 @@
         "actions.startJob",
         "actions.withDryRun"
       ],
-      "07b-meta-editor.js": [
+      "07b-meta-editor.esm.js": [
         "ui.openAlbumTagPreview"
       ]
     },
-    "06e1-version-search.js": {
+    "06e1-version-search.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -823,7 +823,7 @@
         "dom.$"
       ]
     },
-    "06e2-unmatch.js": {
+    "06e2-unmatch.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -846,7 +846,7 @@
         "core.esc"
       ]
     },
-    "06e3-version-picker.js": {
+    "06e3-version-picker.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -860,17 +860,17 @@
       "06a-actions-core.esm.js": [
         "actions.runQueryJob"
       ],
-      "06c-actions-album.js": [
+      "06c-actions-album.esm.js": [
         "actions.fallbackAlbumTracks"
       ],
-      "06e1-version-search.js": [
+      "06e1-version-search.esm.js": [
         "actions.bindVersionSearch",
         "actions.versionSearchHtml"
       ],
       "06e3-version-list.esm.js": [
         "actions.versionListHtml"
       ],
-      "06e4-version-pick.js": [
+      "06e4-version-pick.esm.js": [
         "actions.pickAlbumVersion"
       ],
       "07-modal.esm.js": [
@@ -879,7 +879,7 @@
         "ui.showModal"
       ]
     },
-    "06e4-version-pick.js": {
+    "06e4-version-pick.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -892,7 +892,7 @@
       "02-library.esm.js": [
         "library.loadLibrary"
       ],
-      "06b-download-fix.js": [
+      "06b-download-fix.esm.js": [
         "actions.previewAlbumDownload"
       ],
       "07-modal.esm.js": [
@@ -908,7 +908,7 @@
         "actions.cancelModalJobs"
       ]
     },
-    "07a-candidates.js": {
+    "07a-candidates.esm.js": {
       "00-i18n.js": [
         "i18n.apiErrTexts",
         "i18n.tr",
@@ -946,7 +946,7 @@
         "core.esc"
       ]
     },
-    "07b-meta-editor.js": {
+    "07b-meta-editor.esm.js": {
       "00-i18n.js": [
         "i18n.apiErrTexts",
         "i18n.tr"
@@ -1076,7 +1076,7 @@
         "dom.$",
         "net.api"
       ],
-      "06b-download-fix.js": [
+      "06b-download-fix.esm.js": [
         "actions.applyLiveResolveItems",
         "actions.renderMainKeepScroll"
       ]
@@ -1916,17 +1916,17 @@
       "05a-album-grid.esm.js": [
         "detail.viewAlbums"
       ],
-      "06b2-download-fix-actions.js": [
+      "06b2-download-fix-actions.esm.js": [
         "actions.downloadAlbums",
         "actions.downloadTracks"
       ],
-      "06c-actions-album.js": [
+      "06c-actions-album.esm.js": [
         "actions.batchFixAlbums",
         "actions.batchFixTracks",
         "actions.matchAlbums",
         "actions.verifyContent"
       ],
-      "06d-actions-auto.js": [
+      "06d-actions-auto.esm.js": [
         "actions.autoProcessAlbums",
         "actions.scrapeAlbumTags",
         "actions.scrapeTrackTags"

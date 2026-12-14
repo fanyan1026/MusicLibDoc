@@ -9,15 +9,16 @@
 
  * @import ui: cssAttr, hideModal, metaCoverBlock, openEditor, showModal, wireMetaCover
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr, apiErrTexts } = MLD.i18n;
-const { showModal, hideModal } = MLD.ui;
+import { $ } from "./01-core.esm.js";
+import { esc, toast } from "./01-core.esm.js";
+import { tr, apiErrTexts } from "./00-i18n.js";
+import { showModal, hideModal } from "./07-modal.esm.js";
 
-async function previewTrack(trackId) {
+const S = MLD.state;
+
+export async function previewTrack(trackId) {
   try {
     const d = await MLD.net.api("/api/preview?track_id=" + encodeURIComponent(trackId));
     showModal(tr("歌词预览"), d.track.name, `<div class="hint">${tr("编码：{enc}{convert}", { enc: esc(d.lrc_info.encoding || tr("无歌词")), convert: d.lrc_info.needs_convert ? tr("（建议转 UTF-8）") : "" })}</div>
@@ -29,7 +30,7 @@ async function previewTrack(trackId) {
 }
 
 /* 标签编辑：只按每一首歌改，不提供“整张专辑一起改” */
-function openTrackMetaEditor(t, preview) {
+export function openTrackMetaEditor(t, preview) {
   if (!t || !t.id) return toast(tr("曲目不存在"), "err");
   const al = (S.lib.albums || []).find(a => a.id === t.album_id ||
     (a.tracks || []).some(x => x.id === t.id)) || {};
@@ -40,7 +41,7 @@ function openTrackMetaEditor(t, preview) {
   });
 }
 
-function openAlbumTagPreview(al, preview) {
+export function openAlbumTagPreview(al, preview) {
   openMetaEditor(al.tracks || [], {
     albumId: al.id,
     sub: al.dir || al.name || "",
@@ -48,7 +49,7 @@ function openAlbumTagPreview(al, preview) {
   });
 }
 
-function openMetaEditor(tracks, opts) {
+export function openMetaEditor(tracks, opts) {
   const pv = opts.preview || {};
   const pvTracks = {};
   (pv.tracks || []).forEach(x => { pvTracks[x.id] = x; });
@@ -131,9 +132,3 @@ function openMetaEditor(tracks, opts) {
     }
   });
 }
-
-Object.assign(MLD.ui, {
-  previewTrack, openTrackMetaEditor, openAlbumTagPreview,
-  openMetaEditor,
-});
-})(window.MLD = window.MLD || {});

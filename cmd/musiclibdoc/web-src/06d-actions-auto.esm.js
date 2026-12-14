@@ -7,15 +7,16 @@
 
  * @import ui: openAlbumTagPreview
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { api, toast } = MLD.core;
-const { tr } = MLD.i18n;
 /* 自动处理与标签刮削：确认建议、自动处理、标签预览/刮削 */
 // 「待确认」徽标旁的一键确认：直接采用自动匹配留下的建议版本，
 // 只写专辑映射（manual=true），不下载歌词、不写标签。
-async function confirmAlbumSuggestion(al) {
+export async function confirmAlbumSuggestion(al) {
   if (!al || al.state !== "review" || !al.suggest) return toast(tr("没有可确认的建议版本"), "err");
   if (!al.platform_id || !al.name_source) {
     return toast(tr("建议版本缺少平台信息，请点「手动选版本」重新选一次"), "err");
@@ -47,7 +48,7 @@ async function confirmAlbumSuggestion(al) {
   }
 }
 
-async function autoProcessAlbums(ids, label) {
+export async function autoProcessAlbums(ids, label) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
   const body = MLD.actions.withDryRun({
     local_fix: true,
@@ -65,7 +66,7 @@ async function autoProcessAlbums(ids, label) {
   await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label || tr("自动处理 {n} 张专辑", { n: ids.length }));
 }
 
-async function previewAlbumTags(albumId) {
+export async function previewAlbumTags(albumId) {
   const found = (S.lib.albums || []).find(a => a.id === albumId);
   if (!found) return toast(tr("专辑不存在"), "err");
   // 首屏是骨架数据（不带 tracks），直接在卡片上点「刮削标签」会拿到空曲目表，
@@ -80,7 +81,7 @@ async function previewAlbumTags(albumId) {
   MLD.ui.openAlbumTagPreview(al, d);
 }
 
-async function scrapeAlbumTags(ids) {
+export async function scrapeAlbumTags(ids) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
   // 单张专辑先展示刮削结果，用户确认/修改后再写；批量仍走原来的直接刮削。
   if (ids.length === 1) return previewAlbumTags(ids[0]);
@@ -93,7 +94,7 @@ async function scrapeAlbumTags(ids) {
   await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
 }
 
-async function scrapeTrackTags(idOrIds) {
+export async function scrapeTrackTags(idOrIds) {
   const ids = Array.isArray(idOrIds) ? idOrIds : (idOrIds ? [idOrIds] : []);
   if (!ids.length) return;
   const label = tr("刮削标签与封面（{n} 首）", { n: ids.length });
@@ -105,6 +106,3 @@ async function scrapeTrackTags(idOrIds) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { confirmAlbumSuggestion, autoProcessAlbums, previewAlbumTags, scrapeAlbumTags, scrapeTrackTags });
-})(window.MLD = window.MLD || {});

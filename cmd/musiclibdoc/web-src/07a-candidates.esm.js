@@ -8,19 +8,20 @@
 
  * @import ui: candidateCardsHtml, candidateSearchBar, hideModal, isCurrentModalRequest, showModal
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.esm.js";
+import { esc, toast } from "./01-core.esm.js";
+import { tr, trApiItem, trServer, apiErrTexts } from "./00-i18n.js";
+import { showModal, hideModal, isCurrentModalRequest } from "./07-modal.esm.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr, trApiItem, trServer, apiErrTexts } = MLD.i18n;
-const { showModal, hideModal, isCurrentModalRequest } = MLD.ui;
 
 // 手动查询条与候选卡片模板在 07a1 里（加载晚于本段，运行时取）。
 const candidateSearchBar = (...a) => MLD.ui.candidateSearchBar(...a);
 const candidateCardsHtml = (...a) => MLD.ui.candidateCardsHtml(...a);
 
-async function openCandidates(trackId, opts) {
+export async function openCandidates(trackId, opts) {
   const t = S.tracks[trackId];
   const q2 = opts || {};
   const request = showModal(tr("智能匹配歌词"), (t ? `${t.artist} - ${t.title}` : ""), `<div class="empty"><span class="spin"></span>${tr("正在多源检索并评估歌词质量…")}</div>`);
@@ -136,6 +137,3 @@ function bindCandidateSearch(trackId, opts) {
     if (el) el.addEventListener("keydown", ev => { if (ev.key === "Enter") fire(); });
   });
 }
-
-MLD.ui.openCandidates = openCandidates;
-})(window.MLD = window.MLD || {});

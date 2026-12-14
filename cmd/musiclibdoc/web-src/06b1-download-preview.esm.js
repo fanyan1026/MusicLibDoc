@@ -5,14 +5,15 @@
  * @import dom: $, $$
  * @import i18n: tr
  * @import ui: hideModal, showModal
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $$, $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr } = MLD.i18n;
+import { $$, $ } from "./01-core.esm.js";
+import { esc, api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 // 行级对比与候选标签在 06b0-download-row，两块 HTML 在 06b1a，均先于本段加载。
 
-function renderDownloadPreview(d, opts) {
+export function renderDownloadPreview(d, opts) {
   const q = opts || {};
   const items = Array.isArray(d.items) ? d.items : [];
   const counts = d.counts || {};
@@ -108,7 +109,3 @@ function renderDownloadPreview(d, opts) {
 }
 
 /* 下载预览：逐行对比、曲目勾选、执行下载。 */
-Object.assign(MLD.actions, {
-  renderDownloadPreview,
-});
-})(window.MLD = window.MLD || {});

@@ -3075,6 +3075,9 @@ const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 const { trackById, dryRunNow, withDryRun } = MLD.actions;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 内嵌歌词的单曲动作：写入音频、导出为 .lrc。
    两者都必须走确认弹窗（属 manual 动作，不并入「修复」批量）。
    trackById / dryRunNow / withDryRun 来自 06a，加载早于本段。 */
@@ -3131,15 +3134,19 @@ async function inlineExport(tid) {
       } catch (e) { toast(tr("提交失败：{error}", { error: e.message }), "err"); }
     });
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { inlineWrite, inlineExport });
+Object.assign(MLD.actions, { inlineExport, inlineWrite });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function albumById(id) {
   return (S.lib.albums || []).find(a => a.id === id) || null;
@@ -3254,12 +3261,9 @@ async function previewAlbumDownload(albumId, opts) {
 }
 
 /* 专辑下载入口：匹配判定、直播结果回填、预览请求与失败重试。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, {
-  albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch,
-  applyLiveResolveItems, renderMainKeepScroll, autoMatchAlbum,
-  downloadAlbumFlow, showPreviewError, previewAlbumDownload,
-});
+Object.assign(MLD.actions, { albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, autoMatchAlbum, downloadAlbumFlow, previewAlbumDownload, renderMainKeepScroll, showPreviewError });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc } = MLD.core;
@@ -3315,6 +3319,10 @@ Object.assign(MLD.actions, { compareLyricLinesHTML, pvTrackMeta, pvTrackPickable
 const { $$, $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 // 行级对比与候选标签在 06b0-download-row，两块 HTML 在 06b1a，均先于本段加载。
 
 function renderDownloadPreview(d, opts) {
@@ -3413,9 +3421,9 @@ function renderDownloadPreview(d, opts) {
 }
 
 /* 下载预览：逐行对比、曲目勾选、执行下载。 */
-Object.assign(MLD.actions, {
-  renderDownloadPreview,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { renderDownloadPreview });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc } = MLD.core;
@@ -3509,10 +3517,14 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { pvCompareRows, pvTrackRows });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 const { albumById, albumIsMatched } = MLD.actions;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 async function downloadAlbums(ids) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
@@ -3593,10 +3605,9 @@ async function renameAudioTrack(id) {
 }
 
 /* 批量下载、专辑/曲目修复与重命名音频。 */
-Object.assign(MLD.actions, {
-  downloadAlbums, downloadTracks, fixAlbum, fixTracks, fixTrackCode,
-  renameAudioTrack,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { downloadAlbums, downloadTracks, fixAlbum, fixTrackCode, fixTracks, renameAudioTrack });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { api } = MLD.core;
@@ -3634,13 +3645,15 @@ async function cancelModalJobs(request) {
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { cancelModalJobs, trackModalJob });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 /* 专辑批量动作：匹配、核对、快速修复、批量修复 */
 async function resolveAlbums(ids, force) {
   if (!ids.length) return toast(tr("请先选择专辑"), "err");
@@ -3743,18 +3756,21 @@ async function matchAlbums(ids) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { resolveAlbums, fallbackAlbumTracks, verifyContent, quickFix, batchFixTracks, batchFixAlbums, matchAlbums });
 
 MLD.cmd.on("actions.resolveAlbums", resolveAlbums);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.actions = MLD.actions || {};
+Object.assign(MLD.actions, { batchFixAlbums, batchFixTracks, fallbackAlbumTracks, matchAlbums, quickFix, resolveAlbums, verifyContent });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 /* 自动处理与标签刮削：确认建议、自动处理、标签预览/刮削 */
 // 「待确认」徽标旁的一键确认：直接采用自动匹配留下的建议版本，
 // 只写专辑映射（manual=true），不下载歌词、不写标签。
@@ -3848,16 +3864,19 @@ async function scrapeTrackTags(idOrIds) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { confirmAlbumSuggestion, autoProcessAlbums, previewAlbumTags, scrapeAlbumTags, scrapeTrackTags });
+Object.assign(MLD.actions, { autoProcessAlbums, confirmAlbumSuggestion, previewAlbumTags, scrapeAlbumTags, scrapeTrackTags });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 专辑版本手动查询条：表单渲染与回车/按钮绑定 */
 function versionSearchHtml(v) {
   const q = v || {};
@@ -3894,12 +3913,17 @@ function bindVersionSearch(albumId, q2) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { versionSearchHtml, bindVersionSearch });
+Object.assign(MLD.actions, { bindVersionSearch, versionSearchHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc, api, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 取消专辑平台匹配：确认、提交与局部刷新 */
 // 取消专辑的平台匹配：只清匹配元数据，不动音频标签/歌词/扫描分组。
 // 若这张卡是同平台合并出来的，把被合并的 album_id 一起清掉，否则其中一张
@@ -3924,6 +3948,7 @@ async function unmatchAlbum(al) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { unmatchAlbum });
 })(window.MLD = window.MLD || {});
@@ -3997,13 +4022,17 @@ MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { versionListHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
+const { versionListHtml } = MLD.actions;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 /* 专辑版本候选查询与选版流程；候选列表模板在 06e3-version-list（加载早于本段）。
  * 06e3 排在该段之前，用段首解构安全。 */
-const { versionListHtml } = MLD.actions;
 
 async function openVersions(albumId, opts) {
   const al = (S.lib.albums || []).find(a => a.id === albumId) || {};
@@ -4059,19 +4088,22 @@ async function openVersions(albumId, opts) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
-MLD.actions = MLD.actions || {};
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("actions.openVersions", openVersions);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { openVersions });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const { $$ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 选版提交：禁用候选按钮、记录平台映射、刷新曲库并衔接下载预览 */
 async function pickAlbumVersion(albumId, v, q2, request) {
   // 连点不同版本会并发发多个 /api/album/name，最终存下哪个取决于服务端完成顺序，
@@ -4106,6 +4138,7 @@ async function pickAlbumVersion(albumId, v, q2, request) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { pickAlbumVersion });
 })(window.MLD = window.MLD || {});
@@ -4149,15 +4182,17 @@ function hideModal() {
 MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { hideModal, isCurrentModalRequest, showModal });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, toast } = MLD.core;
 const { tr, trApiItem, trServer, apiErrTexts } = MLD.i18n;
 const { showModal, hideModal, isCurrentModalRequest } = MLD.ui;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 // 手动查询条与候选卡片模板在 07a1 里（加载晚于本段，运行时取）。
 const candidateSearchBar = (...a) => MLD.ui.candidateSearchBar(...a);
@@ -4279,8 +4314,9 @@ function bindCandidateSearch(trackId, opts) {
     if (el) el.addEventListener("keydown", ev => { if (ev.key === "Enter") fire(); });
   });
 }
-
-MLD.ui.openCandidates = openCandidates;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.ui = MLD.ui || {};
+Object.assign(MLD.ui, { openCandidates });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc } = MLD.core;
@@ -4328,16 +4364,18 @@ function candidateCardsHtml(list) {
 MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { candidateCardsHtml, candidateSearchBar });
 })(window.MLD = window.MLD || {});
-/*
-
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, toast } = MLD.core;
 const { tr, apiErrTexts } = MLD.i18n;
 const { showModal, hideModal } = MLD.ui;
+
+/*
+
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 async function previewTrack(trackId) {
   try {
@@ -4453,11 +4491,9 @@ function openMetaEditor(tracks, opts) {
     }
   });
 }
-
-Object.assign(MLD.ui, {
-  previewTrack, openTrackMetaEditor, openAlbumTagPreview,
-  openMetaEditor,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.ui = MLD.ui || {};
+Object.assign(MLD.ui, { openAlbumTagPreview, openMetaEditor, openTrackMetaEditor, previewTrack });
 })(window.MLD = window.MLD || {});
 /*
 

@@ -6,17 +6,18 @@
  * @import i18n: tr
  * @import ui: hideModal, isCurrentModalRequest, showModal
  * @import cmd: on
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.esm.js";
+import { esc, api } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { versionListHtml } from "./06e3-version-list.esm.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr } = MLD.i18n;
 /* 专辑版本候选查询与选版流程；候选列表模板在 06e3-version-list（加载早于本段）。
  * 06e3 排在该段之前，用段首解构安全。 */
-const { versionListHtml } = MLD.actions;
 
-async function openVersions(albumId, opts) {
+export async function openVersions(albumId, opts) {
   const al = (S.lib.albums || []).find(a => a.id === albumId) || {};
   const q2 = opts || {};
   const sub = tr("本地 {n} 首 · 文件夹「{dir}」 · {mode}", {
@@ -70,9 +71,6 @@ async function openVersions(albumId, opts) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
-MLD.actions = MLD.actions || {};
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("actions.openVersions", openVersions);
-Object.assign(MLD.actions, { openVersions });
-})(window.MLD = window.MLD || {});

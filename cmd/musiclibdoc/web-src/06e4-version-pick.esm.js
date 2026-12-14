@@ -8,13 +8,14 @@
 
  * @import ui: hideModal, isCurrentModalRequest
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $$ } = MLD.dom;
-const { api, toast } = MLD.core;
-const { tr } = MLD.i18n;
+import { $$ } from "./01-core.esm.js";
+import { api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 /* 选版提交：禁用候选按钮、记录平台映射、刷新曲库并衔接下载预览 */
-async function pickAlbumVersion(albumId, v, q2, request) {
+export async function pickAlbumVersion(albumId, v, q2, request) {
   // 连点不同版本会并发发多个 /api/album/name，最终存下哪个取决于服务端完成顺序，
   // 不一定是用户最后点的那个。提交期间把所有候选按钮一起禁用。
   const btns = $$("#modalBody [data-pick], #modalBody [data-manual], #vTrackFallback");
@@ -47,6 +48,3 @@ async function pickAlbumVersion(albumId, v, q2, request) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { pickAlbumVersion });
-})(window.MLD = window.MLD || {});

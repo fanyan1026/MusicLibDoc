@@ -4,16 +4,16 @@
  * @import core: api, esc, toast
  * @import i18n: tr
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { esc, api, toast } = MLD.core;
-const { tr } = MLD.i18n;
-const { trackById, dryRunNow, withDryRun } = MLD.actions;
+import { esc, api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { trackById, dryRunNow, withDryRun } from "./06a-actions-core.esm.js";
 
 /* 内嵌歌词的单曲动作：写入音频、导出为 .lrc。
    两者都必须走确认弹窗（属 manual 动作，不并入「修复」批量）。
    trackById / dryRunNow / withDryRun 来自 06a，加载早于本段。 */
-async function inlineWrite(tid) {
+export async function inlineWrite(tid) {
   const t = trackById(tid);
   if (!t) return;
   if (!(t.lrc_name || t.lrc_path)) {
@@ -45,7 +45,7 @@ async function inlineWrite(tid) {
     });
 }
 
-async function inlineExport(tid) {
+export async function inlineExport(tid) {
   const t = trackById(tid);
   const hasLrc = !!(t.lrc_name || t.lrc_path);
   const dry = dryRunNow();
@@ -66,7 +66,3 @@ async function inlineExport(tid) {
       } catch (e) { toast(tr("提交失败：{error}", { error: e.message }), "err"); }
     });
 }
-
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, { inlineWrite, inlineExport });
-})(window.MLD = window.MLD || {});

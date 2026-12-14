@@ -6,24 +6,25 @@
  * @import i18n: tr
  * @import ui: isCurrentModalRequest, showModal
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.esm.js";
+import { esc, api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
 
-function albumById(id) {
+const S = MLD.state;
+
+export function albumById(id) {
   return (S.lib.albums || []).find(a => a.id === id) || null;
 }
 
-function albumIsMatched(al) {
+export function albumIsMatched(al) {
   if (!al) return false;
   const st = al.state || "";
   return st === "auto" || st === "auto_version";
 }
 
-function albumPlatformLabel(al) {
+export function albumPlatformLabel(al) {
   const s = (al && (al.name_source || al.source)) || "";
   return { qq: tr("QQ音乐"), netease: tr("网易云") }[s] || s || tr("平台");
 }
@@ -31,7 +32,7 @@ function albumPlatformLabel(al) {
 // 自动匹配专辑是长任务：后端每到一张专辑就往任务快照里追加 live_items，
 // 这里把命中的专辑就地补到本地曲库并重绘当前列表。全程不弹 toast，
 // 也不整库重新拉取，避免打断滚动、勾选和正在编辑的输入。
-function applyLiveAlbumMatch(it) {
+export function applyLiveAlbumMatch(it) {
   const al = albumById(it && it.album_id);
   if (!al) return false;
   if (it.name) al.name = it.name;
@@ -49,7 +50,7 @@ function applyLiveAlbumMatch(it) {
   return true;
 }
 
-function applyLiveResolveItems(j, w) {
+export function applyLiveResolveItems(j, w) {
   if (!j || !Array.isArray(j.live_items) || !j.live_items.length) return false;
   let changed = false;
   j.live_items.forEach(it => {
@@ -61,14 +62,14 @@ function applyLiveResolveItems(j, w) {
   return changed;
 }
 
-function renderMainKeepScroll() {
+export function renderMainKeepScroll() {
   const view = $("#mainView");
   const top = view ? view.scrollTop : 0;
   MLD.cmd.run("main.render");
   if (view) view.scrollTop = top;
 }
 
-function autoMatchAlbum(al) {
+export function autoMatchAlbum(al) {
   if (!al) return toast(tr("专辑不在当前曲库"), "err");
   if (albumIsMatched(al)) {
     return toast(tr("已匹配{platform} · {name}{songs}", {
@@ -79,7 +80,7 @@ function autoMatchAlbum(al) {
   MLD.cmd.run("actions.resolveAlbums", [al.id], true);
 }
 
-function downloadAlbumFlow(albumId, opts) {
+export function downloadAlbumFlow(albumId, opts) {
   const q = opts || {};
   const al = albumById(albumId);
   if (!al) return toast(tr("专辑不在当前曲库"), "err");
@@ -89,7 +90,7 @@ function downloadAlbumFlow(albumId, opts) {
 }
 
 // 预览失败不能只剩一句错误：保留重试和改选版本，用户不用关掉弹窗重走一遍。
-function showPreviewError(title, albumId, q, msg) {
+export function showPreviewError(title, albumId, q, msg) {
   MLD.ui.showModal(title, tr("预览失败"), `<div class="empty">${esc(msg)}</div>
     <div class="cand-foot">
       <button class="btn small primary" id="pvRetry">${tr("重试预览")}</button>
@@ -101,7 +102,7 @@ function showPreviewError(title, albumId, q, msg) {
   if (vers) vers.addEventListener("click", () => MLD.cmd.run("actions.openVersions", albumId, {}));
 }
 
-async function previewAlbumDownload(albumId, opts) {
+export async function previewAlbumDownload(albumId, opts) {
   const q = opts || {};
   const title = q.forceAll ? tr("重新下载整张专辑歌词") : tr("下载整张专辑歌词");
   const request = MLD.ui.showModal(title, tr("正在比对本地歌词和平台候选…"),
@@ -126,10 +127,3 @@ async function previewAlbumDownload(albumId, opts) {
 }
 
 /* 专辑下载入口：匹配判定、直播结果回填、预览请求与失败重试。 */
-MLD.actions = MLD.actions || {};
-Object.assign(MLD.actions, {
-  albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch,
-  applyLiveResolveItems, renderMainKeepScroll, autoMatchAlbum,
-  downloadAlbumFlow, showPreviewError, previewAlbumDownload,
-});
-})(window.MLD = window.MLD || {});
