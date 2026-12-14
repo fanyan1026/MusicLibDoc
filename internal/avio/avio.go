@@ -83,7 +83,7 @@ func envExecutable(key string) string {
 }
 
 func isExecutableFile(p string) bool {
-	st, err := os.Stat(p)
+	st, err := os.Stat(p) // #nosec G703 -- p 是配置/固定候选的可执行文件路径，只做存在性与可执行位判断
 	return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
 }
 

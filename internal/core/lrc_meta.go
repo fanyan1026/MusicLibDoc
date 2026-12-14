@@ -2,7 +2,7 @@ package core
 
 // 文件名与元数据工具：安全文件名、归一键、同名判定、元数据完整性校验。
 import (
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- 仅用于已落库的文件指纹兼容，不是安全校验
 	"encoding/hex"
 	"fmt"
 	"golang.org/x/text/width"
