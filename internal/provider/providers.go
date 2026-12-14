@@ -479,7 +479,6 @@ func ProviderCookie(cfg Obj, name string) string {
 // 外部平台的固定入口。放在这里是为了让 Referer、Origin、接口路径和
 // 多入口候选共用同一份主机名，避免同一个域名在多个文件里各写一遍。
 const (
-	NeteaseWebBase    = "https://music.163.com"
 	QQWebBase         = "https://y.qq.com"
 	MusicBrainzWSBase = "https://musicbrainz.org/ws/2"
 
@@ -491,6 +490,7 @@ const (
 // 下列入口是变量而非常量：单测需要把它们指到本地测试服务器，
 // 才能在不联网的前提下覆盖平台解析分支（与 neteaseHosts 的做法一致）。
 var (
+	NeteaseWebBase = "https://music.163.com"
 	QQAlbumInfoURL = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg"
 	LRCLIBAPIBase  = "https://lrclib.net/api/"
 )
