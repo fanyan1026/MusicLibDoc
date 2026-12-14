@@ -203,6 +203,25 @@ func groupAudioPath(baseDir, file string, multi bool, fallback string) (string, 
 // 任何一轨失败就停下并返回已切出的文件与错误——已切出来的东西保留，
 // 不做回滚：用户能看到切到第几轨、哪一轨出的问题。
 func SplitAll(sh *Sheet, baseDir string, opt SplitOptions) ([]string, error) {
+	r, err := newSplitRun(sh, opt)
+	if err != nil {
+		return nil, err
+	}
+	return r.run(baseDir)
+}
+
+// splitRun 是一次整轨分割的执行状态：分组、输出目录与已生成的文件。
+type splitRun struct {
+	sh     *Sheet
+	opt    SplitOptions
+	exe    string
+	outDir string
+	groups []Group
+	out    []string
+}
+
+// newSplitRun 做切分前的全部前置校验，通过后才真正动 ffmpeg。
+func newSplitRun(sh *Sheet, opt SplitOptions) (*splitRun, error) {
 	if sh == nil || len(sh.Tracks) == 0 {
 		return nil, errors.New("cue 里没有可切的曲目")
 	}
@@ -220,133 +239,191 @@ func SplitAll(sh *Sheet, baseDir string, opt SplitOptions) ([]string, error) {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(sh.Tracks))
+	r := &splitRun{sh: sh, opt: opt, exe: exe, outDir: outDir, out: make([]string, 0, len(sh.Tracks))}
 	// 没有分组信息（坏 cue 缺 FILE 行）时兜一个组，避免整张切不出来。
-	groups := sh.Groups
-	if len(groups) == 0 {
-		groups = []Group{{File: sh.File, Start: 0, Count: len(sh.Tracks)}}
+	r.groups = sh.Groups
+	if len(r.groups) == 0 {
+		r.groups = []Group{{File: sh.File, Start: 0, Count: len(sh.Tracks)}}
 	}
 	// 先做一次预检：所有目标名都算出来，有同名就整批拒绝。
 	// 等切到第 N 轨才发现重名，前面已经切好的文件就成了半成品。
 	if err := checkSplitTargets(sh, outDir, opt); err != nil {
 		return nil, err
 	}
-	for _, g := range groups {
+	return r, nil
+}
+
+func (r *splitRun) run(baseDir string) ([]string, error) {
+	for _, g := range r.groups {
 		if g.Count <= 0 {
 			continue
 		}
-		audio, aerr := groupAudioPath(baseDir, g.File, len(groups) > 1, opt.Source)
-		if aerr != nil {
-			return out, aerr
+		if err := r.splitGroup(baseDir, g); err != nil {
+			return r.out, err
 		}
-		if audio == "" {
-			return out, fmt.Errorf("找不到 cue 里写的音频文件：%s", g.File)
+	}
+	return r.out, nil
+}
+
+// splitGroup 切一个 FILE 组：各探自己的时长与封面，再逐轨切。
+func (r *splitRun) splitGroup(baseDir string, g Group) error {
+	audio, aerr := groupAudioPath(baseDir, g.File, len(r.groups) > 1, r.opt.Source)
+	if aerr != nil {
+		return aerr
+	}
+	if audio == "" {
+		return fmt.Errorf("找不到 cue 里写的音频文件：%s", g.File)
+	}
+	// opt.Total 只对单 FILE 有意义；多 FILE 的每段时长必须各探各的。
+	total := 0.0
+	if len(r.groups) == 1 {
+		total = r.opt.Total
+	}
+	if total <= 0 {
+		total = ProbeDuration(audio)
+	}
+	cover := strings.TrimSpace(r.opt.Cover)
+	if cover == "" {
+		cover = findCover(filepath.Dir(audio))
+	}
+	for i := g.Start; i < g.Start+g.Count && i < len(r.sh.Tracks); i++ {
+		if err := r.splitTrack(g, i, audio, total, cover); err != nil {
+			return err
 		}
-		// opt.Total 只对单 FILE 有意义；多 FILE 的每段时长必须各探各的。
-		total := 0.0
-		if len(groups) == 1 {
-			total = opt.Total
+	}
+	return nil
+}
+
+func (r *splitRun) splitTrack(g Group, i int, audio string, total float64, cover string) error {
+	if r.opt.Ctx != nil && r.opt.Ctx.Err() != nil {
+		return ErrCancelled
+	}
+	t := r.sh.Tracks[i]
+	// 起点为负的轨会被跳过，不产生文件。
+	if t.Start < 0 {
+		return nil
+	}
+	lastInGroup := i+1 >= g.Start+g.Count || i+1 >= len(r.sh.Tracks)
+	dur, err := trackDuration(t, lastInGroup, total)
+	if err != nil {
+		return err
+	}
+	name := OutputName(t)
+	dst := filepath.Join(r.outDir, name)
+	if r.resumeHit(dst, name, i) {
+		return nil
+	}
+	// 先写隐藏中间态，成功后再改名成最终文件：ffmpeg 中途被杀/磁盘写满
+	// 只会留下可清理的半成品，不会顶着一个看起来正常的正式文件名。
+	tmp, terr := uniquePartPath(dst)
+	if terr != nil {
+		return fmt.Errorf("第 %d 轨创建中间文件失败：%v", t.No, terr)
+	}
+	if rerr := r.render(tmp, t, dur, audio, cover); rerr != nil {
+		_ = os.Remove(tmp)
+		return rerr
+	}
+	if cerr := r.commit(tmp, dst, t); cerr != nil {
+		return cerr
+	}
+	r.out = append(r.out, dst)
+	r.noteProgress(i, name)
+	return nil
+}
+
+// trackDuration 算单轨时长；缺终点只允许最后一轨用整轨总时长补齐。
+func trackDuration(t Track, lastInGroup bool, total float64) (float64, error) {
+	dur := t.Duration
+	// 只有每组最后一轨没有「下一轨起点」，才允许用整轨总时长补终点。
+	// 中间轨缺终点说明时间轴坏了，补成「切到文件尾」会吞掉后面所有轨。
+	if dur <= 0 && lastInGroup && total > 0 {
+		dur = total - t.Start
+	}
+	if dur <= 0 && total > 0 {
+		if t.Start >= total {
+			return 0, fmt.Errorf("第 %d 轨起点 %.2f 秒已经超过整轨总时长 %.2f 秒", t.No, t.Start, total)
 		}
-		if total <= 0 {
-			total = ProbeDuration(audio)
-		}
-		cover := strings.TrimSpace(opt.Cover)
-		if cover == "" {
-			cover = findCover(filepath.Dir(audio))
-		}
-		for i := g.Start; i < g.Start+g.Count && i < len(sh.Tracks); i++ {
-			if opt.Ctx != nil && opt.Ctx.Err() != nil {
-				return out, ErrCancelled
-			}
-			t := sh.Tracks[i]
-			if t.Start < 0 {
-				continue
-			}
-			dur := t.Duration
-			// 只有每组最后一轨没有「下一轨起点」，才允许用整轨总时长补终点。
-			// 中间轨缺终点说明时间轴坏了，补成「切到文件尾」会吞掉后面所有轨。
-			lastInGroup := i+1 >= g.Start+g.Count || i+1 >= len(sh.Tracks)
-			if dur <= 0 && lastInGroup && total > 0 {
-				dur = total - t.Start
-			}
-			if dur <= 0 && total > 0 {
-				if t.Start >= total {
-					return out, fmt.Errorf("第 %d 轨起点 %.2f 秒已经超过整轨总时长 %.2f 秒", t.No, t.Start, total)
-				}
-				return out, fmt.Errorf("第 %d 轨缺少有效的结束时间（INDEX 时间轴异常），已拒绝切出会与后续轨重叠的音频", t.No)
-			}
-			if dur <= 0 {
-				return out, fmt.Errorf("第 %d 轨缺少有效的结束时间（INDEX 时间轴异常），已拒绝切分", t.No)
-			}
-			name := OutputName(t)
-			dst := filepath.Join(outDir, name)
-			if opt.Resume {
-				if st, serr := os.Stat(dst); serr == nil && !st.IsDir() && st.Size() > 1024 {
-					out = append(out, dst)
-					if opt.Progress != nil {
-						opt.Progress(i+1, len(sh.Tracks), name+"（已存在，跳过）")
-					}
-					continue
-				}
-			}
-			// 先写隐藏中间态，成功后再改名成最终文件：ffmpeg 中途被杀/磁盘写满
-			// 只会留下可清理的半成品，不会顶着一个看起来正常的正式文件名。
-			tmp, terr := uniquePartPath(dst)
-			if terr != nil {
-				return out, fmt.Errorf("第 %d 轨创建中间文件失败：%v", t.No, terr)
-			}
-			args := buildArgs(audio, tmp, t, dur, cover, sh, len(sh.Tracks))
-			var cmd *avio.Cmd
-			if opt.Ctx != nil {
-				cmd = avio.CommandContext(opt.Ctx, exe, args...) // #nosec G204 -- exe 来自固定候选/LookPath，参数由受控路径与 cue 文本拼成
-			} else {
-				cmd = avio.Command(exe, args...) // #nosec G204 -- 同上
-			}
-			if b, err := cmd.CombinedOutput(); err != nil {
-				_ = os.Remove(tmp)
-				if opt.Ctx != nil && opt.Ctx.Err() != nil {
-					return out, ErrCancelled
-				}
-				msg := strings.TrimSpace(string(b))
-				if len(msg) > 400 {
-					msg = msg[:400]
-				}
-				return out, fmt.Errorf("第 %d 轨转码失败：%v %s", t.No, err, msg)
-			}
-			// 覆盖不能「先删后改名」：rename 失败（权限/跨设备/占用）时旧文件
-			// 已经没了。先把旧文件改名成备份，提交成功再删。
-			bak := ""
+		return 0, fmt.Errorf("第 %d 轨缺少有效的结束时间（INDEX 时间轴异常），已拒绝切出会与后续轨重叠的音频", t.No)
+	}
+	if dur <= 0 {
+		return 0, fmt.Errorf("第 %d 轨缺少有效的结束时间（INDEX 时间轴异常），已拒绝切分", t.No)
+	}
+	return dur, nil
+}
+
+// resumeHit 续切模式下同名且大小正常的文件视为上次已切好，直接计数跳过。
+func (r *splitRun) resumeHit(dst, name string, i int) bool {
+	if !r.opt.Resume {
+		return false
+	}
+	st, serr := os.Stat(dst)
+	if serr != nil || st.IsDir() || st.Size() <= 1024 {
+		return false
+	}
+	r.out = append(r.out, dst)
+	r.noteProgress(i, name+"（已存在，跳过）")
+	return true
+}
+
+func (r *splitRun) noteProgress(i int, msg string) {
+	if r.opt.Progress != nil {
+		r.opt.Progress(i+1, len(r.sh.Tracks), msg)
+	}
+}
+
+// render 把一轨转成中间的 FLAC 半成品；取消与转码失败分开处理。
+func (r *splitRun) render(tmp string, t Track, dur float64, audio, cover string) error {
+	args := buildArgs(audio, tmp, t, dur, cover, r.sh, len(r.sh.Tracks))
+	var cmd *avio.Cmd
+	if r.opt.Ctx != nil {
+		cmd = avio.CommandContext(r.opt.Ctx, r.exe, args...) // #nosec G204 -- exe 来自固定候选/LookPath，参数由受控路径与 cue 文本拼成
+	} else {
+		cmd = avio.Command(r.exe, args...) // #nosec G204 -- 同上
+	}
+	b, err := cmd.CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if r.opt.Ctx != nil && r.opt.Ctx.Err() != nil {
+		return ErrCancelled
+	}
+	msg := strings.TrimSpace(string(b))
+	if len(msg) > 400 {
+		msg = msg[:400]
+	}
+	return fmt.Errorf("第 %d 轨转码失败：%v %s", t.No, err, msg)
+}
+
+// commit 把半成品改名成正式文件；覆盖时先把旧文件改名备份，失败可回退。
+func (r *splitRun) commit(tmp, dst string, t Track) error {
+	// 覆盖不能「先删后改名」：rename 失败（权限/跨设备/占用）时旧文件
+	// 已经没了。先把旧文件改名成备份，提交成功再删。
+	bak := ""
+	if r.opt.Overwrite {
+		if _, serr := os.Stat(dst); serr == nil {
 			var berr error
-			if opt.Overwrite {
-				if _, serr := os.Stat(dst); serr == nil {
-					bak, berr = uniqueBackupPath(dst)
-					if berr != nil {
-						_ = os.Remove(tmp)
-						return out, fmt.Errorf("第 %d 轨创建备份名失败：%v", t.No, berr)
-					}
-					if rerr := os.Rename(dst, bak); rerr != nil {
-						_ = os.Remove(tmp)
-						return out, fmt.Errorf("第 %d 轨备份旧文件失败：%v", t.No, rerr)
-					}
-				}
-			}
-			if err := os.Rename(tmp, dst); err != nil {
+			bak, berr = uniqueBackupPath(dst)
+			if berr != nil {
 				_ = os.Remove(tmp)
-				if bak != "" {
-					_ = os.Rename(bak, dst)
-				}
-				return out, fmt.Errorf("第 %d 轨提交失败：%v", t.No, err)
+				return fmt.Errorf("第 %d 轨创建备份名失败：%v", t.No, berr)
 			}
-			if bak != "" {
-				_ = os.Remove(bak)
-			}
-			out = append(out, dst)
-			if opt.Progress != nil {
-				opt.Progress(i+1, len(sh.Tracks), name)
+			if rerr := os.Rename(dst, bak); rerr != nil {
+				_ = os.Remove(tmp)
+				return fmt.Errorf("第 %d 轨备份旧文件失败：%v", t.No, rerr)
 			}
 		}
 	}
-	return out, nil
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		if bak != "" {
+			_ = os.Rename(bak, dst)
+		}
+		return fmt.Errorf("第 %d 轨提交失败：%v", t.No, err)
+	}
+	if bak != "" {
+		_ = os.Remove(bak)
+	}
+	return nil
 }
 
 // resolveAudio 在 baseDir 里按 cue 的 FILE 名找音频（大小写不敏感）。

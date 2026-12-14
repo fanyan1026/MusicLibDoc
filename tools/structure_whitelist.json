@@ -70,10 +70,6 @@
       "lines": 125,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/cue/split.go:SplitAll": {
-      "lines": 146,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/cue/tags.go:TagAndRename": {
       "lines": 79,
       "why": "历史巨型函数，待按步骤拆分"
