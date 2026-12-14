@@ -9,10 +9,6 @@
       "lines": 691,
       "why": "历史巨型文件，待按职责拆分"
     },
-    "internal/core/lrc.go": {
-      "lines": 997,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/fix/fix.go": {
       "lines": 940,
       "why": "历史巨型文件，待按职责拆分"
@@ -111,7 +107,7 @@
       "lines": 161,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/core/lrc.go:bilingualPairs": {
+    "internal/core/lrc_bilingual.go:bilingualPairs": {
       "lines": 85,
       "why": "历史巨型函数，待按步骤拆分"
     },

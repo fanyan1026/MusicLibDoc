@@ -1,0 +1,157 @@
+package core
+
+// 文件名与元数据工具：安全文件名、归一键、同名判定、元数据完整性校验。
+import (
+	"crypto/md5"
+	"encoding/hex"
+	"fmt"
+	"golang.org/x/text/width"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+func SafeFilename(name string) string {
+	for _, ch := range []string{"/", "\\", ":", "*", "?", "\"", "<", ">", "|"} {
+		name = strings.ReplaceAll(name, ch, "_")
+	}
+	name = strings.Join(strings.Fields(name), " ")
+	name = strings.Trim(name, " .")
+	if name == "" {
+		return "untitled"
+	}
+	return name
+}
+func NormKey(text string) string {
+	text = strings.ToLower(ToSimplified(strings.TrimSpace(width.Narrow.String(text))))
+	text = bracketContentsRe.ReplaceAllString(text, "")
+	text = nonWordRe.ReplaceAllString(text, "")
+	return text
+}
+
+var trackNoPrefixRe = regexp.MustCompile(`(?i)^\s*(?:track|title|第|t)?\s*\d{1,3}\s*[.\-_、:）)]?\s*`)
+
+func nameKey(text string) string {
+	s := strings.ToLower(ToSimplified(strings.TrimSpace(width.Narrow.String(text))))
+	s = bracketContentsRe.ReplaceAllString(s, "")
+	s = trackNoPrefixRe.ReplaceAllString(s, "")
+	return nonWordRe.ReplaceAllString(s, "")
+}
+func SameName(a, b string) bool {
+	ka, kb := nameKey(a), nameKey(b)
+	na, nb := NormKey(a), NormKey(b)
+	if ka != "" && kb != "" {
+		if ka == kb {
+			return true
+		}
+		if utf8.RuneCountInString(ka) >= 2 && utf8.RuneCountInString(kb) >= 2 &&
+			(strings.Contains(ka, kb) || strings.Contains(kb, ka)) {
+			return true
+		}
+	}
+	// nameKey 会剥掉开头的音轨号（例如 "01 Hello" → "hello"），纯数字名
+	// （《25》）会被整个剥空。以下几条兜底都必须只判「等价」，不能把
+	// 真正不同的两张专辑判成同名，否则 tag_mismatch 会被错误清掉。
+	// 1) 两边不剥音轨号的 normKey 完全相等：《25》/《25》、《1984》/《1984》。
+	if na != "" && nb != "" && na == nb {
+		return true
+	}
+	// 2) 两边 normKey 都为空：纯符号名（《!!!》/《***》），按去空白原文比较。
+	if na == "" && nb == "" {
+		return strings.TrimSpace(a) == strings.TrimSpace(b)
+	}
+	// 3) 一边被剥成空、另一边只保留剥离后的核心名：
+	//    LRC [al:01 25] 与标签 25 —— 剥空侧的 normKey 等于对侧 nameKey。
+	if ka == "" && kb != "" && na != "" && na == kb {
+		return true
+	}
+	if kb == "" && ka != "" && nb != "" && nb == ka {
+		return true
+	}
+	return false
+}
+
+var placeholderTiRe = regexp.MustCompile(`(?i)^(?:track|title|ti|song|第|t)?\d{1,3}(?:of\d{1,3})?$`)
+
+func CleanMeta(s string) string {
+	s = strings.ReplaceAll(s, "[", "")
+	s = strings.ReplaceAll(s, "]", "")
+	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.ReplaceAll(s, "\n", "")
+	return strings.TrimSpace(s)
+}
+func ensureMeta(text, title, artist string) string {
+	title, artist = CleanMeta(title), CleanMeta(artist)
+	if title == "" && artist == "" {
+		return text
+	}
+	lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
+	var head []string
+	if title != "" {
+		head = append(head, "[ti:"+title+"]")
+		var keep []string
+		for _, ln := range lines {
+			if strings.HasPrefix(strings.ToLower(strings.TrimLeft(ln, " \t")), "[ti:") {
+				continue
+			}
+			keep = append(keep, ln)
+		}
+		lines = keep
+	}
+	if artist != "" {
+		head = append(head, "[ar:"+artist+"]")
+		var keep []string
+		for _, ln := range lines {
+			if strings.HasPrefix(strings.ToLower(strings.TrimLeft(ln, " \t")), "[ar:") {
+				continue
+			}
+			keep = append(keep, ln)
+		}
+		lines = keep
+	}
+	return strings.TrimSpace(strings.Join(append(head, lines...), "\n")) + "\n"
+}
+func MetaMismatch(p Parsed, title, artist string, albums ...string) []string {
+	var out []string
+	mti, mar := p.Meta["ti"], p.Meta["ar"]
+	if mti != "" && title != "" {
+		k := NormKey(mti)
+		if !(k != "" && placeholderTiRe.MatchString(k)) {
+			if !SameName(mti, title) {
+				out = append(out, fmt.Sprintf("LRC 抬头标题「%s」与标签「%s」不一致", mti, title))
+			}
+		}
+	}
+	if mar != "" && artist != "" {
+		// 先整体比一次：艺人名含 & / 、 时下面会拆开逐个比，
+		// 像「A&B」「周/李」这种每段只有一个字的名字会因为
+		// sameName 要求至少两个字而误判不符。整体相等时直接通过。
+		ok := SameName(artist, mar)
+		if !ok {
+			for _, part := range regexp.MustCompile(`[&/,、]`).Split(artist, -1) {
+				if strings.TrimSpace(part) != "" && SameName(strings.TrimSpace(part), mar) {
+					ok = true
+					break
+				}
+				if strings.TrimSpace(part) != "" && SameName(part, mar) {
+					ok = true
+					break
+				}
+			}
+		}
+		if !ok {
+			out = append(out, fmt.Sprintf("LRC 抬头演唱者「%s」与标签「%s」不一致", mar, artist))
+		}
+	}
+	if len(albums) > 0 {
+		mal, album := strings.TrimSpace(p.Meta["al"]), strings.TrimSpace(albums[0])
+		if mal != "" && album != "" && !SameName(mal, album) {
+			out = append(out, fmt.Sprintf("LRC 抬头专辑「%s」与标签「%s」不一致", mal, album))
+		}
+	}
+	return out
+}
+func Md5Hex(data []byte) string {
+	sum := md5.Sum(data) // #nosec G401 -- 兼容已落库的文件签名/导出指纹，不是安全校验
+	return hex.EncodeToString(sum[:])
+}
