@@ -45,8 +45,18 @@ jobs:
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
 
-      - name: Test
-        run: go test -count=1 ./...
+      - name: Test with coverage
+        # 带 -coverprofile 跑同一批测试，顺带过覆盖率 ratchet：
+        # 少跑一个用例、删掉几条断言都会被基线拦住。node_modules 里的 Go 代码
+        # （flatted 自带的替换实现）不属于本仓库，且会卡住 go test，显式排除。
+        shell: bash
+        run: |
+          pkgs=$(go list ./... | grep -v node_modules)
+          go test -count=1 -coverprofile=coverage.out $pkgs
+
+      - name: Coverage ratchet
+        # targets 只告警不阻塞（跨环境浮动大）；packages 是各环境最小值，拦倒退。
+        run: python tools/check_coverage.py coverage.out --targets
 
       - name: Version consistency
         # 不能直接写 python3：windows runner 上 python3 往往是应用商店的占位符

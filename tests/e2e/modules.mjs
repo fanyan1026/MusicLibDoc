@@ -66,6 +66,37 @@ test("分类规则纯函数：解析与序列化可往返", async ({ page }) => 
   expect(out.scripts).toEqual(["han", "kana", "hangul", "latin"]);
 });
 
+test("批量标记跳过清单：超过 100 条时表格只列 100 行，副标题写明其余条数", async ({ page }) => {
+  await openHome(page);
+  // 这条覆盖的是 showFlagSkipped 的截断分支：以前只测过「跳过几首」的小清单，
+  // 100 条之后被静默截断、用户以为只有这些是没人测试的空白区。
+  const rows = Array.from({ length: 105 }, (_, i) => ({
+    name: `曲目${i + 1}`,
+    reason_code: "api/flag_write_failed",
+    reason: "写入失败",
+  }));
+  await page.evaluate((list) => window.MLD.main.showFlagSkipped("标记已处理", list), rows);
+
+  await expect(page.locator("#modalTitle")).toHaveText("跳过");
+  await expect(page.locator("#modalSub")).toContainText("105 首");
+  await expect(page.locator("#modalSub")).toContainText("其余 5 条未显示");
+  // 表格 = 表头 1 行 + 前 100 条，多出来的一条也不能混进来
+  await expect(page.locator("#modalBody table tbody tr")).toHaveCount(100);
+  await expect(page.locator("#modalBody table tbody tr td:first-child").first()).toHaveText("曲目1");
+  await expect(page.locator("#modalBody table tbody tr td:first-child").last()).toHaveText("曲目100");
+
+  // 恰好 100 条时不能出现「其余 0 条」这种无意义提示
+  await page.evaluate(() => {
+    window.MLD.ui.hideModal();
+    window.MLD.main.showFlagSkipped(
+      "标记已处理",
+      Array.from({ length: 100 }, (_, i) => ({ name: `曲${i + 1}` })),
+    );
+  });
+  await expect(page.locator("#modalBody table tbody tr")).toHaveCount(100);
+  await expect(page.locator("#modalSub")).not.toContainText("其余");
+});
+
 test("专辑候选模板：本地多出/平台多出与推荐位仍按契约渲染", async ({ page }) => {
   await openHome(page);
   const out = await page.evaluate(() => {

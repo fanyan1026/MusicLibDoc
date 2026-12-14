@@ -18,9 +18,9 @@ C:\Users\<你>\DoubaoWork\tools\go\bin\go.exe
 ## 本地开发
 
 ```bash
-go test ./... -coverprofile=coverage.out
+python tools/run_go_coverage.py     # 全量测试 + 覆盖率 ratchet（Windows/POSIX 通用）
 go vet ./...
-python tools/check_coverage.py coverage.out
+python tools/check_coverage.py coverage.out --targets
 python tools/check_docs.py
 python tools/check_hardcode.py
 python tools/check_i18n.py
@@ -30,6 +30,8 @@ go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 打开 `http://127.0.0.1:8899`。首次启动需要一个设置码，本地会在数据目录生成 `setup-code.txt`。
 
 覆盖率门禁是**按包 ratchet**：`tools/coverage_baseline.json` 记每个包的基线，只拦「比基线更低」（有人删断言或漏跑测试）。`-coverprofile` 只统计包内自测，跨包调用不算，所以数字偏低是正常的，别拿它当绝对目标。基线按**各环境最小值**维护：本机 Windows 有 ffmpeg 时 `internal/cue` 能跑到 57%，Linux CI 上相关用例会 skip（46%），所以 `--write` 默认只降不升；确需上调（比如给 CI 装了 ffmpeg）再加 `--raise-floors`。
+
+`tools/run_go_coverage.py` 会先 `go list ./...` 再排除 `node_modules`（`flatted` 自带的 Go 代码不属于本仓库，且会让 `go test ./...` 卡住），然后带 `-coverprofile` 跑同一批测试，最后过 ratchet；CI 用同一口径，见 `.github/workflows/ci.yml` 的 `Test with coverage` 与 `Coverage ratchet`。`internal/scan` 的软链用例在 Windows 上需要额外权限、会 skip（本机 70.2% vs CI 71.6%），所以基线按各环境最小值维护；`targets` 是「想锁住但暂不阻塞」的数字（当前 `internal/fix` 41.6 属于这一类）。
 
 ## 构建
 

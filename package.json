@@ -5,6 +5,7 @@
     "lint": "eslint .",
     "check:deps": "python tools/check_segment_deps.py && python tools/check_segment_deps.py --cycles-check",
     "check:web": "python tools/build_web.py --check --native && python tools/check_web_globals.py && npm run check:deps && python tools/check_segment_sideeffects.py && npm run lint",
+    "check:go": "python tools/run_go_coverage.py",
     "build:web": "python tools/build_web.py --native",
     "test:e2e": "playwright test"
   },
