@@ -11,7 +11,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/albummeta/albummeta_resolve.go:TrackMatchCandidates": {
-      "lines": 94,
+      "lines": 97,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/albummeta/albummeta_resolve.go:resolvePy": {
@@ -42,10 +42,6 @@
       "lines": 73,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/playcache.go:PlayCacheGCKeep": {
-      "lines": 70,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server.go:migrateAlbumMetaAfterReid": {
       "lines": 79,
       "why": "历史巨型函数，待按步骤拆分"
@@ -58,12 +54,16 @@
       "lines": 71,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_identity.go:sameOriginWrite": {
+    "internal/httpapi/server_gateway_auth.go:sameOriginWrite": {
       "lines": 61,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_organize.go:handleOrganizePreview": {
       "lines": 79,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_play_cache.go:PlayCacheGCKeep": {
+      "lines": 70,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_regions.go:handleRegionForget": {

@@ -11,8 +11,9 @@
         ▼
 MusicLibDoc（Go 单文件）
 ├── HTTP API / 静态页面
+├── 应用服务层（读模型缓存 + 视图投影 + 曲库写标记）
 ├── 扫描与检测
-├── 歌词源适配（LRCLIB / 网易云 / QQ 音乐）
+├── 歌词源适配（LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗）
 ├── 候选打分与选择
 ├── 本地修复与内嵌歌词
 ├── 后台任务队列
@@ -43,21 +44,39 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 纯算法 | `internal/core` | 歌词解析、繁简转换、拼音相似度、匹配打分、通用取值 | 仅标准库 |
 | 状态 | `internal/store` | 路径、配置/曲库读写、会话码、备份、操作审计、缓存与锁 | `core` |
 | 音频文件 | `internal/media` | 标签读写（FLAC / MP3 / M4A）、内嵌封面缩略图、M4A box 重排 | `core`、`store` |
-| 外部源 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 HTTP 请求、封面与歌手查询 | `core`、`store` |
+| 外部源 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词与封面；平台清单、Cookie 键、能力标志都出自这里的注册表 | `core`、`store` |
 | 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider` |
 | 扫描 | `internal/scan` | 目录遍历、命名/艺人解析、检测、曲库视图 | `core`、`store`、`media`、`provider`、`match` |
 | 专辑元数据 | `internal/albummeta` | 平台专辑搜索/详情缓存、槽位解析、标签刮削 | 以上各层 |
 | 修复动作 | `internal/fix` | 歌词/标签/改名等本地修复动作 | 以上各层 |
 | 通知 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
 | 任务 | `internal/jobs` | 扫描/下载/修复任务队列、监听、自动刮削、预览核对 | 以上各层 |
-| HTTP | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听缓存 | 以上各层 |
+| 应用服务 | `internal/app` | HTTP 层的应用服务：曲库读模型（带 revision 的投影缓存）、单曲与批量标记写入、库根候选 | 以上各层 |
+| HTTP | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听缓存；handler 是 `Server` 的方法，依赖从字段注入 | 以上各层 |
 | 入口 | `cmd/musiclibdoc`（`package main`） | 参数解析、一次性管理动作、依赖装配 | 以上各层 |
 
-依赖方向严格单向：`cmd → httpapi → jobs → fix/albummeta → scan/match → media/provider → store → core`。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
+依赖方向严格单向：`cmd → httpapi → app → jobs → fix/albummeta → scan/match → media/provider → store → core`。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
+
+`internal/httpapi` 不再持有包级服务实例：`type Server struct { App *app.Service }`，`NewServer()` 给生产实现，测试可以自己造实例换实现；`Handler(assets)` 只是 `NewServer().Routes(assets)` 的薄壳。
 
 `cmd/musiclibdoc` 中的 `compat_*.go` 是兼容层：保留旧的函数名和类型名，把调用委托给新包。新代码应直接引用各 `internal` 包的导出 API，不再扩充兼容层。
 
-大文件按职责进一步拆分：`jobs_*.go`（队列/查询/任务）、`scan_*.go`（命名/艺人/检测/扫描）、`albummeta_*.go`（网络/规则/接口）、`server_*.go`（鉴权/工具/网关），`main.go` 只负责参数解析、一次性管理动作和服务装配。
+大文件按职责进一步拆分：`jobs_*.go`（队列/查询/任务）、`scan_*.go`（命名/艺人/检测/扫描）、`albummeta_*.go`（网络/规则/接口）、`app/*.go`（service 只管缓存与失效，library / tracks / topdirs / viewer 各管一域）、`server_*.go`（鉴权/工具/网关/各业务域），`main.go` 只负责参数解析、一次性管理动作和服务装配。
+
+## 加一个平台
+
+1. 新建 `internal/provider/provider_<name>.go`，实现 `Source` 的 `Search` / `Lyric` / `AlbumSearch`（按平台实际情况，缺能力就留空）。
+2. 在 `internal/provider/source.go` 的 `sources` 切片里登记一行：`Label`、`Aliases`、`CookieKey`、`CookieHint`、`Priority`、`NeedsContact`。
+3. 需要默认配置项就在 `internal/store/provider_keys.go` 加键。
+4. 前端不用改：平台开关、Cookie 行、专辑平台下拉都从 `/api/sources` 的注册表快照渲染。
+5. 跑 `python tools\check_platforms.py`；若基线里没有新文件名，用 `--update` 确认是有意新增。
+
+## 加一个接口域
+
+1. 逻辑进 `internal/app` 的新文件（例如 `app/album.go`），读模型带缓存、写操作写完后调 `InvalidateLibrary()`。
+2. HTTP 侧新开 `server_<域>.go`，handler 写成 `func (s *Server) handleX(...)`，只做参数解析、错误码映射、响应写出。
+3. 路由在同一个文件里的 `func (s *Server) registerXRoutes(mux *net/http.ServeMux)` 注册，再到 `server.go` 的 `Routes` 里加一行。
+4. 跑 `go build ./...`、对应包测试、`python tools\check_structure.py`、`python tools\check_i18n.py`（新增错误文本要用 `code + params`）。
 
 ## 启动路径
 
