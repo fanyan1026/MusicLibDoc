@@ -9,11 +9,13 @@
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, STAT_PAGE_SIZE } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, $$, esc, STAT_PAGE_SIZE } from "./01-core.esm.js";
 import { statRows } from "./02a-library-stats.esm.js";
-import { statRowHtml, handleTrackTool } from "./02b-library-tracks.esm.js";
+import { handleTrackTool, statRowHtml } from "./02b-library-tracks.esm.js";
+import { updateSelInfo } from "./04a-selection.esm.js";
+import { pageMeta, pagerHtml, setPager } from "./05a1-album-pager.esm.js";
 
 const S = MLD.state;
 // tracksPending 由 02b3 定义、加载晚于本段：运行时取，避免加载时拿到 undefined。
@@ -24,11 +26,11 @@ const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: 
 export function renderTrackResults() {
   // 曲目全量按需加载：还没拉过就先画占位并触发一次请求，拉完重绘；
   // 失败时给“重试”，不要把空表当成真的“0 首”。
-  if (tracksPending($("#mainView"), () => MLD.cmd.run("main.render"))) { MLD.detail.setPager(""); return; }
+  if (tracksPending($("#mainView"), () => MLD.cmd.run("main.render"))) { setPager(""); return; }
   const kind = S.statKind || "warn";
   const label = STAT_LABEL[kind] || kind;
   const rows = statRows(kind);
-  const pg = MLD.detail.pageMeta(rows.length, S.statPage, STAT_PAGE_SIZE);
+  const pg = pageMeta(rows.length, S.statPage, STAT_PAGE_SIZE);
   S.statPage = pg.page;
   const shown = rows.slice(pg.start, pg.end);
   const hint = kind === "missing"
@@ -58,11 +60,11 @@ export function renderTrackResults() {
       </div>
       ${rows.length ? `<div class="stat-list" id="statList">${shown.map(r => statRowHtml(r.t, r.al)).join("")}</div>` : `<div class="empty">${tr("当前库里没有「{label}」的曲目", { label: esc(label) })}</div>`}
     </div>`;
-  MLD.detail.setPager(rows.length ? MLD.detail.pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
+  setPager(rows.length ? pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
-    MLD.main.updateSelInfo();
+    updateSelInfo();
     MLD.cmd.run("main.renderToolActions");
   }));
   const view = $("#mainView");

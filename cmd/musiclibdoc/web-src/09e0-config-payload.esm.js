@@ -11,6 +11,7 @@
 import { tr } from "./00-i18n.js";
 import { $ } from "./01-core.esm.js";
 import { orgCategoryTablePayload, orgRegionsPayload } from "./09a0-tools-categories.esm.js";
+import { notifyFormBody } from "./09g2-settings-notify.esm.js";
 
 const S = MLD.state;
 
@@ -87,7 +88,7 @@ export function configSaveBody() {
       categories: orgCategoryTablePayload().categories,
       regions: orgRegionsPayload(),
     },
-    notify: MLD.settings.notifyFormBody(),
+    notify: notifyFormBody(),
   };
   return { body, newNetCookie, newQqCookie };
 }

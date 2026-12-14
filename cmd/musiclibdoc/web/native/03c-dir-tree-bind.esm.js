@@ -17,9 +17,10 @@ import "./04b2-category-menu.esm.js";
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;import { dirKey } from "./03b-dir-tree-norm.esm.js";
+
+const { tr } = MLD.i18n;import { $, $$, toast } from "./01-core.esm.js";
+import { dirKey } from "./03b-dir-tree-norm.esm.js";
+import { renderMenu } from "./04b2-category-menu.esm.js";
 
 const S = MLD.state;
 
@@ -93,7 +94,7 @@ export function bindTree() {
       if (gs) gs.value = "";
       S.selAlbums.clear();
       S.gridPage = 1;
-      MLD.main.renderMenu();
+      renderMenu();
       MLD.cmd.run("main.render");
       MLD.cmd.run("tree.renderTree");
     });

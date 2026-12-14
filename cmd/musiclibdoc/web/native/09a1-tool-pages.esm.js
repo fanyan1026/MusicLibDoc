@@ -15,8 +15,12 @@ import "./09c2-intake-actions.esm.js";
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @import cmd: run
  */
-import { $$, $ } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, $$ } from "./01-core.esm.js";
+import { initCueTool, initOrganizeTool } from "./09a1a-tool-init.esm.js";
+import { initIntakeTool } from "./09c2-intake-actions.esm.js";
+
+const S = MLD.state;
 
 /* ---------------- 待整理工作台 ----------------
  * 自动整理 / CUE 分割从设置抽屉搬到左侧「待整理」下，各自一个页面：
@@ -68,9 +72,9 @@ export function openToolPage(name) {
   $("#btnCueScan").classList.toggle("hidden", !cue);
   const btnIntakeReload = $("#btnIntakeReload");
   if (btnIntakeReload) btnIntakeReload.classList.toggle("hidden", !intake);
-  if (intake) MLD.intake.initIntakeTool();
-  else if (org) MLD.tools.initOrganizeTool();
-  else MLD.tools.initCueTool();
+  if (intake) initIntakeTool();
+  else if (org) initOrganizeTool();
+  else initCueTool();
 }
 
 export function closeToolPage() {

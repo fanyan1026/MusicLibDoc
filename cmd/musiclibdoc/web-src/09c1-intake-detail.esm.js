@@ -8,10 +8,13 @@
  * @import intake: intakeAlbumItems, intakeItemById, intakeSideTag, intakeTitleOf, markIntake, markIntakeAlbum, openIntakeTagEditor, revertIntakeAlbum, saveIntakePath
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc } from "./01-core.esm.js";
+
 import { tr, trOrganizeNote } from "./00-i18n.js";
-import { intakeItemById, intakeTitleOf, intakeAlbumItems, intakeSideTag } from "./09c0-intake-model.esm.js";
+import { $, esc } from "./01-core.esm.js";
+import { intakeAlbumItems, intakeItemById, intakeSideTag, intakeTitleOf } from "./09c0-intake-model.esm.js";
+import { saveIntakePath } from "./09c2-intake-actions.esm.js";
+import { openIntakeTagEditor } from "./09c3-intake-tags.esm.js";
+import { markIntake, markIntakeAlbum, revertIntakeAlbum } from "./09c4-intake-mark.esm.js";
 
 const S = MLD.state;
 
@@ -75,19 +78,19 @@ export function renderIntakeDetail() {
     ${albumTools}
     <div class="hint" id="intakeRes" style="margin-top:8px"></div>`;
   const btnDst = $("#intakeSaveDst");
-  if (btnDst) btnDst.addEventListener("click", () => MLD.intake.saveIntakePath(it));
+  if (btnDst) btnDst.addEventListener("click", () => saveIntakePath(it));
   const btnTag = $("#intakeEditTags");
-  if (btnTag) btnTag.addEventListener("click", () => MLD.intake.openIntakeTagEditor(it));
+  if (btnTag) btnTag.addEventListener("click", () => openIntakeTagEditor(it));
   const btnMark = $("#intakeMark");
-  if (btnMark) btnMark.addEventListener("click", () => MLD.intake.markIntake(it, confirmed));
+  if (btnMark) btnMark.addEventListener("click", () => markIntake(it, confirmed));
   const btnRev = $("#intakeRevertOne");
   if (btnRev) btnRev.addEventListener("click", () => MLD.cmd.run("intake.revertIntake", it.id));
   const btnIgn = $("#intakeIgnoreOne");
   if (btnIgn) btnIgn.addEventListener("click", () => MLD.cmd.run("intake.ignoreIntake", it.id));
   const btnMarkAl = $("#intakeMarkAlbum");
-  if (btnMarkAl) btnMarkAl.addEventListener("click", () => MLD.intake.markIntakeAlbum(it, confirmed));
+  if (btnMarkAl) btnMarkAl.addEventListener("click", () => markIntakeAlbum(it, confirmed));
   const btnRevAl = $("#intakeRevertAlbum");
-  if (btnRevAl) btnRevAl.addEventListener("click", () => MLD.intake.revertIntakeAlbum(it));
+  if (btnRevAl) btnRevAl.addEventListener("click", () => revertIntakeAlbum(it));
 }
 
 /* 最近入库详情面板渲染。 */

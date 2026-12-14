@@ -13,6 +13,8 @@
 import { tr } from "./00-i18n.js";
 import { $, $$, esc } from "./01-core.esm.js";
 import { tracksPending } from "./02b3-library-tracks-load.esm.js";
+import { bindTree, tracksInDir } from "./03c-dir-tree-bind.esm.js";
+import { updateSelInfo } from "./04a-selection.esm.js";
 
 const S = MLD.state;
 
@@ -26,7 +28,7 @@ export function albumOfTrack(t) {
    2.3.14 起：支持可选统一修改专辑封面（选一张图片，写入所有勾选曲目的内嵌封面）。 */
 
 export function selectedTracksInDir(dir) {
-  const inDir = new Set(MLD.tree.tracksInDir(dir).map(t => t.id));
+  const inDir = new Set(tracksInDir(dir).map(t => t.id));
   return Array.from(S.selTracks).map(id => S.tracks[id]).filter(t => t && inDir.has(t.id));
 }
 
@@ -42,7 +44,7 @@ export function renderAlbumTree() {
   const artists = S.lib.artists || [];
   if (!artists.length) {
     tree.innerHTML = `<div class="empty">${tr("还没有曲目数据，点右上角「扫描音乐库」")}</div>`;
-    MLD.main.updateSelInfo();
+    updateSelInfo();
     return;
   }
   // 专辑列表不再带曲目明细，按歌名搜索改用 /api/tracks 的全量曲目：
@@ -52,7 +54,7 @@ export function renderAlbumTree() {
     // 按歌名搜索依赖曲目全量：还没拉到就先显示“正在加载”，
     // 不要先用空表算一遍“没有匹配的歌手/专辑”再跳变。
     if (tracksPending(tree, () => { if (S.treeSearch.trim()) renderTree(); })) {
-      MLD.main.updateSelInfo();
+      updateSelInfo();
       return;
     }
   }
@@ -109,8 +111,8 @@ export function renderAlbumTree() {
   });
   tree.innerHTML = shown ? html : `<div class="empty">${tr("没有匹配的歌手 / 专辑")}</div>`;
   $$(".a-check", tree).forEach(cb => { if (cb.getAttribute("data-indet")) cb.indeterminate = true; });
-  MLD.main.updateSelInfo();
-  MLD.tree.bindTree();
+  updateSelInfo();
+  bindTree();
 }
 
 /* ---------------- 目录视图：按真实路径逐级展开 ---------------- */

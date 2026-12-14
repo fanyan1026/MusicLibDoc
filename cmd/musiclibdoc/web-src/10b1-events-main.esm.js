@@ -24,6 +24,7 @@ import { bindCatDirRows } from "./09a5-tools-table.esm.js";
 import { previewOrganize } from "./09b-organize.esm.js";
 import { setDrawerTab } from "./09h-settings-drawer.esm.js";
 import { openDrawer } from "./09h1-settings-open.esm.js";
+import { bindToolEvents } from "./10b1a-events-tools.esm.js";
 
 function bindMainEvents() {
 
@@ -87,7 +88,7 @@ function bindMainEvents() {
   });
 
   // 工具页 / 待整理 / 地区表的事件在 10b1a（加载晚于本段），运行时调用。
-  MLD.events.bindToolEvents();
+  bindToolEvents();
 
 }
 

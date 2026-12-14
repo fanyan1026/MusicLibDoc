@@ -24,10 +24,14 @@ import "./07-modal.esm.js";
 
 const { tr } = MLD.i18n;import { $$, esc, toast } from "./01-core.esm.js";
 import { albumUiState } from "./04c-album-actions.esm.js";
+import { albumById, albumIsMatched, autoMatchAlbum, previewAlbumDownload } from "./06b-download-fix.esm.js";
+import { fixAlbum } from "./06b2-download-fix-actions.esm.js";
+import { verifyContent } from "./06c-actions-album.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
 
 export function albumCardActions(al) {
   const view = `<button data-act="view" data-album="${al.id}" title="${tr("打开专辑详情")}">${tr("查看专辑")}</button>`;
-  if (!MLD.actions.albumIsMatched(al)) {
+  if (!albumIsMatched(al)) {
     return view
       + `<button data-act="match" data-album="${al.id}" class="primary" title="${tr("只建立平台专辑映射，不下载歌词")}">${tr("匹配专辑")}</button>`
       + `<button data-act="dl" data-album="${al.id}" title="${tr("先选平台专辑（元数据），再进入歌词预览；确认后才写盘")}">${tr("下载歌词")}</button>`
@@ -42,16 +46,16 @@ export function albumCardActions(al) {
 /* 多张专辑不复制详情页那排按钮：只生成一张逐张处理的计划 */
 export function openAlbumPlan(ids, overwrite, mode) {
   const wantDownload = mode === "download";
-  const list = ids.map(id => MLD.actions.albumById(id)).filter(Boolean);
+  const list = ids.map(id => albumById(id)).filter(Boolean);
   if (!list.length) return toast(tr("先勾选专辑"), "err");
   if (list.length === 1) {
     const al = list[0];
-    if (!MLD.actions.albumIsMatched(al)) {
+    if (!albumIsMatched(al)) {
       // 从「下载歌词」进来：先选平台专辑（元数据），选完直接进歌词预览。
       // 从「整理所选」进来：只匹配，不下载。
       return MLD.cmd.run("actions.openVersions", al.id, wantDownload ? {} : { matchOnly: true });
     }
-    return MLD.actions.previewAlbumDownload(al.id, { forceAll: !!overwrite });
+    return previewAlbumDownload(al.id, { forceAll: !!overwrite });
   }
   const rows = list.map(al => {
     const ui = albumUiState(al);
@@ -79,23 +83,23 @@ export function openAlbumPlan(ids, overwrite, mode) {
       <button class="btn small ghost" data-plan-act="${act}" data-plan-id="${al.id}">${label}</button>
     </div>`;
   }).join("");
-  MLD.ui.showModal(wantDownload ? tr("下载所选专辑歌词") : (overwrite ? tr("重新整理所选专辑") : tr("整理所选专辑")),
+  showModal(wantDownload ? tr("下载所选专辑歌词") : (overwrite ? tr("重新整理所选专辑") : tr("整理所选专辑")),
     wantDownload ? tr("逐张进入歌词预览；未匹配先选平台专辑，确认后才写盘") : tr("先看计划，再逐张处理；这里不会一次写盘"), `
     <div class="hint" style="margin-bottom:10px">${tr("共 {n} 张。点每张专辑的按钮进入对应的预览或修复；写盘仍然要再确认。", { n: list.length })}</div>
     <div class="job-list" style="max-height:52vh;display:flex">${rows}</div>`);
   $$("#modalBody [data-plan-act]").forEach(b => b.addEventListener("click", () => {
     const id = b.getAttribute("data-plan-id");
     const act = b.getAttribute("data-plan-act");
-    MLD.ui.hideModal();
+    hideModal();
     if (act === "download") {
-      const al = MLD.actions.albumById(id);
-      if (al && !MLD.actions.albumIsMatched(al)) MLD.cmd.run("actions.openVersions", id, {});
-      else MLD.actions.previewAlbumDownload(id, { forceAll: !!overwrite });
+      const al = albumById(id);
+      if (al && !albumIsMatched(al)) MLD.cmd.run("actions.openVersions", id, {});
+      else previewAlbumDownload(id, { forceAll: !!overwrite });
     }
-    else if (act === "match") MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
-    else if (act === "fix") MLD.actions.fixAlbum(MLD.actions.albumById(id));
-    else if (act === "verify") MLD.actions.verifyContent([id]);
-    else MLD.actions.previewAlbumDownload(id, { forceAll: !!overwrite });
+    else if (act === "match") autoMatchAlbum(albumById(id));
+    else if (act === "fix") fixAlbum(albumById(id));
+    else if (act === "verify") verifyContent([id]);
+    else previewAlbumDownload(id, { forceAll: !!overwrite });
   }));
 }
 

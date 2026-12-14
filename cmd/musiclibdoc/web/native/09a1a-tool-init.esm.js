@@ -18,9 +18,12 @@ import "./09d1-regions-view.esm.js";
  * @import tools: fillOrgForm
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api } from "./01-core.esm.js";
-const { tr } = MLD.i18n;import { fillOrgForm } from "./09a-tools.esm.js";
+
+const { tr } = MLD.i18n;import { $, api, esc } from "./01-core.esm.js";
+import { fillOrgForm } from "./09a-tools.esm.js";
+import { renderIntakeList } from "./09c1-intake-render.esm.js";
+import { loadOrgStyle } from "./09d-regions.esm.js";
+import { loadRegions } from "./09d1-regions-view.esm.js";
 
 const S = MLD.state;
 
@@ -34,8 +37,8 @@ export async function initOrganizeTool() {
     } catch (e) { /* 读不到配置时保持上一次回填的值，避免把表单清空 */ }
   }
   fillOrgForm(S.config || {});
-  MLD.regions.loadOrgStyle(false);
-  MLD.regions.loadRegions(false);
+  loadOrgStyle(false);
+  loadRegions(false);
   renderToolFolders();
   // 整理完成或自动入库后缓存会标过期；不能再无条件复用旧预览，
   // 否则默认删源时旧行还在，点「入库」只会报「源文件不存在」。
@@ -85,7 +88,7 @@ export function renderToolFolders() {
   if (!box) return;
   const name = S.toolPage;
   if (!name) { box.innerHTML = ""; return; }
-  if (name === "intake") { MLD.intake.renderIntakeList(); return; }
+  if (name === "intake") { renderIntakeList(); return; }
   const data = name === "organize" ? S.orgPreviewData : S.cueData;
   if (!data) {
     box.innerHTML = `<div class="empty">${name === "organize" ? tr("正在读取待整理目录…") : tr("正在扫描 .cue…")}</div>`;

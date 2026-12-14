@@ -12,6 +12,7 @@ import { apiErrTexts, tr } from "./00-i18n.js";
 import { $, api, esc, toast } from "./01-core.esm.js";
 import { hideModal, showModal } from "./07-modal.esm.js";
 import { previewOrganize } from "./09b-organize.esm.js";
+import { orgAlbumKey } from "./09b4-organize-labels.esm.js";
 
 const S = MLD.state;
 // 分组 key 在 09b4 里，加载晚于本段，运行时再取。
@@ -21,7 +22,7 @@ const S = MLD.state;
  * 标题和音轨号是每首独立的，不在这里批量覆盖；需要时仍用行内「改标签」。
  * 留空的字段表示不改，避免把合辑里不同的演唱者强行统一。 */
 export function openOrgAlbumTagEditor(key, label) {
-  const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => MLD.organize.orgAlbumKey(it) === key);
+  const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => orgAlbumKey(it) === key);
   if (!all.length) {
     toast(tr("这组预览已经过期，请重新预览后再改"), "warn");
     return;

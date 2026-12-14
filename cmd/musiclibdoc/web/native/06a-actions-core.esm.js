@@ -15,9 +15,12 @@ import "./07-modal.esm.js";
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { api, toast } from "./01-core.esm.js";
-const { tr, trServer, trApiItem } = MLD.i18n;const S = MLD.state;
+
+const { tr, trApiItem, trServer } = MLD.i18n;import { $, api, toast } from "./01-core.esm.js";
+import { trackModalJob } from "./06b3-modal-jobs.esm.js";
+import { isCurrentModalRequest } from "./07-modal.esm.js";
+
+const S = MLD.state;
 /* 动作基础层：曲目查找、标记、可修动作、dry-run、任务提交。内嵌歌词两动作在 06a1。 */
 export function trackById(id) {
   for (const a of (S.lib.albums || [])) {
@@ -106,11 +109,11 @@ export function runQueryJob(promise, desc, request) {
     promise.then(job => {
       if (!job || !job.id) return resolve({ __error__: tr("{desc}：任务未创建", { desc }) });
       // 弹窗在任务创建前就已关闭：立刻取消，别让任务条空转。
-      if (request && !MLD.ui.isCurrentModalRequest(request)) {
+      if (request && !isCurrentModalRequest(request)) {
         api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: job.id }) }).catch(() => {});
         return resolve({ __error__: tr("任务已取消") });
       }
-      MLD.actions.trackModalJob(request, job.id);
+      trackModalJob(request, job.id);
       MLD.cmd.run("jobs.watch", job, true, (j) => {
         if (j.status === "error") {
           const logs = j.logs || [];

@@ -12,6 +12,7 @@
 import { tr, trJobLog, trJobMessage, trJobTitle } from "./00-i18n.js";
 import { $, esc, jobPct } from "./01-core.esm.js";
 import { syncJobbarSpace } from "./06a-actions-core.esm.js";
+import { renderJobDetail } from "./08a1-job-modal.esm.js";
 
 const S = MLD.state;
 
@@ -48,7 +49,7 @@ export function renderJob(j) {
     $("#jobResult").classList.add("hidden");
     $("#jobResult").innerHTML = "";
   }
-  if (S.jobDetailOpen) MLD.jobs.renderJobDetail(j);
+  if (S.jobDetailOpen) renderJobDetail(j);
   MLD.cmd.run("jobs.syncJobClose");
   syncJobbarSpace();
 }

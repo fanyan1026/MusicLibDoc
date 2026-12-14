@@ -15,6 +15,7 @@ import "./09d0-regions-rules.esm.js";
  */
 
 import { BUILTIN_CAT_CODES, BUILTIN_CATS } from "./09a-tools.esm.js";
+import { parseCategoryLines } from "./09d0-regions-rules.esm.js";
 
 /* ---------------- 地区类别表 ----------------
  * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
@@ -89,7 +90,7 @@ export function orgCategoryTablePayload() {
       if (c) map[c] = cat;
     });
   });
-  const rules = MLD.regions.parseCategoryLines(MLD.dom.$("#cfgOrgCategories") ? MLD.dom.$("#cfgOrgCategories").value : "");
+  const rules = parseCategoryLines(MLD.dom.$("#cfgOrgCategories") ? MLD.dom.$("#cfgOrgCategories").value : "");
   // 表格是类别清单的唯一依据：删掉一行后，分类规则里同名的旧行也要一起丢弃，
   // 否则下次 catDirRowsFromConfig 会从 categories 把这一行重新画回来。
   const tableRules = rules.filter(x => cats.includes(x.dir));

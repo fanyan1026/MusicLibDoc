@@ -12,6 +12,7 @@
 import { tr } from "./00-i18n.js";
 import { $, esc } from "./01-core.esm.js";
 import { currentToolFolder, toolFilteredItems, toolFolderLabel } from "./09a1a-tool-init.esm.js";
+import { orgAlbumKey, orgAlbumLabel, orgBadge, orgCanPlace, orgPreviewMeta } from "./09b4-organize-labels.esm.js";
 
 const S = MLD.state;
 // 判定徽标/分组 key 在 09b4 里，加载晚于本段，统一走 MLD.organize 运行时取。
@@ -27,7 +28,7 @@ export function renderOrganizePreview(d) {
     const t = (p || "").replace(/\\/g, "/");
     return t.slice(t.lastIndexOf("/") + 1);
   };
-  let html = MLD.organize.orgPreviewMeta(d, items.length);
+  let html = orgPreviewMeta(d, items.length);
   for (const w of (d.warnings || [])) {
     html += `<div class="hint" style="color:#a8720a">⚠ ${esc(w)}</div>`;
   }
@@ -49,15 +50,15 @@ export function renderOrganizePreview(d) {
   const groups = [];
   const groupIndex = new Map();
   for (const it of shown) {
-    const key = MLD.organize.orgAlbumKey(it);
+    const key = orgAlbumKey(it);
     let g = groupIndex.get(key);
     if (!g) {
-      g = { key, label: MLD.organize.orgAlbumLabel(it), items: [], ok: 0, skip: 0 };
+      g = { key, label: orgAlbumLabel(it), items: [], ok: 0, skip: 0 };
       groupIndex.set(key, g);
       groups.push(g);
     }
     g.items.push(it);
-    if (MLD.organize.orgCanPlace(it)) g.ok++; else g.skip++;
+    if (orgCanPlace(it)) g.ok++; else g.skip++;
   }
   for (const g of groups) {
     html += `<tr class="org-album-row"><td colspan="4" style="background:rgba(127,127,127,.07);padding:8px 10px">`
@@ -99,7 +100,7 @@ export function renderOrganizePreview(d) {
         : `<button class="mini" data-orgsrc="${esc(it.src)}" data-orgov="${exists ? 1 : 0}">${exists ? tr("覆盖入库") : tr("入库")}</button>`;
       html += `<tr><td>${esc(name(it.src))}</td>`
         + `<td><input class="org-dst" spellcheck="false" value="${esc(it.dst)}"${blocked ? " readonly" : ""}>${side}${note}${hint}${reuse}<div class="hint org-res"></div></td>`
-        + `<td>${MLD.organize.orgBadge(it)}</td><td class="org-ops">`
+        + `<td>${orgBadge(it)}</td><td class="org-ops">`
         + `<button class="mini" data-orgtag="${esc(it.src)}">${tr("改标签")}</button>${btn}</td></tr>`;
     }
   }

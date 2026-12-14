@@ -31,6 +31,11 @@ import { ensureAlbumTracks } from "./02-library.esm.js";
 import { updateSelInfo } from "./04a-selection.esm.js";
 import { renderMenu } from "./04b2-category-menu.esm.js";
 import { albumStateTags } from "./04d2-album-badges.esm.js";
+import { renderGrid } from "./05a-album-grid.esm.js";
+import { albumDetailPlan, handleDetailAction } from "./05a0-album-actions.esm.js";
+import { setPager } from "./05a1-album-pager.esm.js";
+import { albumTrackCardHtml } from "./05b-track-card.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
 
 const S = MLD.state;
 
@@ -73,9 +78,9 @@ export async function openAlbum(id) {
 /* 详情页渲染：头信息、整张动作按钮、曲目列表与按钮绑定。
    动作计划与分派在 05a0 里，加载晚于本段，统一走 MLD.detail 运行时取。 */
 export function renderDetail() {
-  MLD.detail.setPager("");
+  setPager("");
   const al = (S.lib.albums || []).find(a => a.id === S.currentAlbum);
-  if (!al) { S.view = "albums"; return MLD.detail.renderGrid(); }
+  if (!al) { S.view = "albums"; return renderGrid(); }
   $("#mainView").innerHTML = `
     <div class="detail-head">
       ${al.cover ? `<img src="${mediaUrl(al.cover)}" onerror="this.style.display='none'">` : ""}
@@ -90,7 +95,7 @@ export function renderDetail() {
       <div class="detail-actions-wrap">
         <button class="btn small ghost" data-act="back">${tr("← 返回专辑")}</button>
         ${(() => {
-          const plan = MLD.detail.albumDetailPlan(al);
+          const plan = albumDetailPlan(al);
           const all = [plan.primary, plan.secondary, ...plan.more].filter(Boolean);
           return `<div class="row-actions">${all.map((x, i) =>
             `<button class="btn small ${i === 0 ? "primary" : "ghost"}" data-act="${x.act}"${x.disabled ? " disabled" : ""}${x.title ? ` title="${esc(x.title)}"` : ""}>${x.label}</button>`).join("")}</div>`;
@@ -98,10 +103,10 @@ export function renderDetail() {
       </div>
     </div>
     <div class="stat-list album-track-list">
-      ${S.detailLoading ? `<div class="empty">${tr("正在读取曲目…")}</div>` : (al.tracks || []).map(t => MLD.detail.albumTrackCardHtml(t, al)).join("")}
+      ${S.detailLoading ? `<div class="empty">${tr("正在读取曲目…")}</div>` : (al.tracks || []).map(t => albumTrackCardHtml(t, al)).join("")}
     </div>`;
   $$("#mainView [data-act]").forEach(b => b.addEventListener("click", () => {
-    MLD.detail.handleDetailAction(al, b.getAttribute("data-act"), b);
+    handleDetailAction(al, b.getAttribute("data-act"), b);
   }));
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
@@ -113,7 +118,7 @@ export function renderDetail() {
 /* ---------------- 动作 ---------------- */
 export function confirmDo(title, bodyHtml, okText, onOk) {
   // 统一确认框：只能点「关闭」或点确认按钮关掉（1.8.31 起遮罩点击一律不关）
-  MLD.ui.showModal(title, "", `
+  showModal(title, "", `
     <div class="hint" style="font-size:14px;line-height:1.8">${bodyHtml}</div>
     <div class="cand-foot" style="margin-top:14px">
       <button class="btn small ghost" data-cfm="no">${tr("取消")}</button>
@@ -121,7 +126,7 @@ export function confirmDo(title, bodyHtml, okText, onOk) {
     </div>`);
   $$("#modalBody [data-cfm]").forEach(b => b.addEventListener("click", () => {
     const yes = b.getAttribute("data-cfm") === "yes";
-    MLD.ui.hideModal();
+    hideModal();
     if (yes) onOk();
   }));
 }

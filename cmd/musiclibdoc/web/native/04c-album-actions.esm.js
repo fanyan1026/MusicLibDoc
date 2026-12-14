@@ -8,6 +8,9 @@ import "./06a-actions-core.esm.js";
  * @import actions: localActionsFor
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
+import { localActionsFor } from "./06a-actions-core.esm.js";
+
 const S = MLD.state;
 /* 专辑动作与问题选择：专辑状态、勾选集合、批量修复问题码。
  * 卡片按钮与多张专辑处理计划（视图层）在 04c-album-plan，加载晚于本段。 */
@@ -28,7 +31,7 @@ export function albumUiState(al) {
   // 曲目明细是打开专辑时才拉的：没拉过时用 -1 表示「还没算」，卡片上改显示问题数，
   // 真正点「修复」时再补拉（见 fixAlbum）。
   const loaded = !!(al && Array.isArray(al.tracks));
-  const fixable = loaded ? al.tracks.filter(t => MLD.actions.localActionsFor(t).length).length : -1;
+  const fixable = loaded ? al.tracks.filter(t => localActionsFor(t).length).length : -1;
   return { matched, missing, issues, tracks, diff, fixable };
 }
 

@@ -13,6 +13,7 @@
 import { tr } from "./00-i18n.js";
 import { $, api, esc, toast } from "./01-core.esm.js";
 import { renderMenu } from "./04b2-category-menu.esm.js";
+import { renderIntakeList, renderIntakeScopeTabs } from "./09c1-intake-render.esm.js";
 
 const S = MLD.state;
 /* ---------------- 最近入库 ---------------- */
@@ -78,9 +79,9 @@ export async function loadIntakeQueue(more = false) {
       S.intakeTotal = Number(d.total || 0);
       // 选中的那条被标记/撤销后从队列消失，自动落到第一条，别让右侧停在空气上。
       if (!intakeItemById(S.intakeSel)) S.intakeSel = (S.intakeQueue[0] || {}).id || null;
-      MLD.intake.renderIntakeList();
+      renderIntakeList();
       MLD.cmd.run("intake.renderIntakeDetail");
-      MLD.intake.renderIntakeScopeTabs();
+      renderIntakeScopeTabs();
     }
     renderMenu();
   } catch (e) {
@@ -88,7 +89,7 @@ export async function loadIntakeQueue(more = false) {
     // 分页失败不能把已经加载的几百条清空：保留原列表，只提示这次没取到更早的。
     if (more) {
       toast(tr("加载更早失败：{why}", { why: (e.message || tr("未知错误")) }), "err");
-      if (S.toolPage === "intake") MLD.intake.renderIntakeList();
+      if (S.toolPage === "intake") renderIntakeList();
       return;
     }
     S.intakeQueue = null;
@@ -101,7 +102,7 @@ export async function loadIntakeQueue(more = false) {
     if (S.toolPage === "intake" && box) {
       box.innerHTML = `<div class="empty">${tr("读取失败：{why}", { why: esc(e.message || tr("未知错误")) })}</div>`;
     }
-    if (onPage) MLD.intake.renderIntakeScopeTabs();
+    if (onPage) renderIntakeScopeTabs();
     renderMenu();
   }
 }

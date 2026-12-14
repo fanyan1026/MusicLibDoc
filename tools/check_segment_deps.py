@@ -36,6 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from segment_ns import export_groups, namespace_map, parse_member  # noqa: E402
+from segment_order import load_order  # noqa: E402
 
 WEB_SRC = Path(__file__).resolve().parent.parent / "cmd" / "musiclibdoc" / "web-src"
 DEPS_JSON = WEB_SRC / "deps.json"
@@ -414,7 +415,17 @@ def main() -> int:
         print(f"没有找到分段：{WEB_SRC}")
         return 1
 
-    index = {p.name: i for i, p in enumerate(files)}
+    # 加载顺序以依赖图拓扑序为准（与 build_web.py 产物一致），不是文件名字典序：
+    # 拼接产物里的 import 是加载期解构，只有 provider 真的先跑才算安全。
+    try:
+        manifest = json.loads(DEPS_JSON.read_text(encoding="utf-8")).get("segments", {})
+    except (OSError, ValueError):
+        manifest = {}
+    try:
+        order = load_order([p.name for p in files], manifest)
+    except ValueError:
+        order = [p.name for p in files]
+    index = {n: i for i, n in enumerate(order)}
     owners: dict[str, list[tuple[str, str]]] = {}   # 容器 -> [(成员, 文件)]
     containers: dict[str, str] = {}                 # 容器 -> 首次声明的文件
     opaque: set[str] = set()

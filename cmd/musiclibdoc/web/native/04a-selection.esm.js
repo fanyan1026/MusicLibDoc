@@ -21,6 +21,8 @@ import "./07-modal.esm.js";
 
 const { tr, trApiItem, trId, trServer } = MLD.i18n;import { $, api, esc, toast } from "./01-core.esm.js";
 import { ensureAlbumTracks } from "./02-library.esm.js";
+import { withDryRun } from "./06a-actions-core.esm.js";
+import { showModal } from "./07-modal.esm.js";
 
 const S = MLD.state;
 /* 选中状态与批量标记：选择信息、局部回写、批量标记、专辑标记 */
@@ -51,7 +53,7 @@ export async function flagTracks(ids, flag, value) {
     // 批量标记必须跟单曲标记一样尊重「仅预检不写入」：后端 dry_run 缺省是实写，
     // 漏传时勾了预检也会真的写标记和占位歌词。
     const r = await api("/api/track/flag-batch", {
-      method: "POST", body: JSON.stringify(MLD.actions.withDryRun({ ids, flag, value }))
+      method: "POST", body: JSON.stringify(withDryRun({ ids, flag, value }))
     });
     const msg = r.message_code
       ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
@@ -73,7 +75,7 @@ export function showFlagSkipped(label, rows) {
   // 表格只列前 100 条，超出时在副标题里说清楚还剩多少，不要静默截断。
   const sub = tr("{label} · {n} 首", { label, n: rows.length }) +
     (rows.length > 100 ? " · " + trId("ui.batch.skip.more", "其余 {n} 条未显示", { n: rows.length - 100 }) : "");
-  MLD.ui.showModal(tr("跳过"), sub, `
+  showModal(tr("跳过"), sub, `
     <div class="hint">${trId("ui.batch.skip.hint", "这些曲目没有写入标记，修正后可以重新勾选再操作。")}</div>
     <table><thead><tr><th>${tr("曲目")}</th><th>${trId("ui.batch.skip.reason", "原因")}</th></tr></thead><tbody>${body}</tbody></table>`);
 }

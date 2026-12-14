@@ -17,6 +17,7 @@ import { $, api, toast } from "./01-core.esm.js";
 import { closeDrawer } from "./09a2-drawer.esm.js";
 import { renderCookieSaved } from "./09a2c-services-cookie.esm.js";
 import { configSaveBody } from "./09e0-config-payload.esm.js";
+import { validateNotifyConfig } from "./09g2-settings-notify.esm.js";
 
 const S = MLD.state;
 
@@ -45,7 +46,7 @@ export async function saveConfig() {
   const prevExcludeDirs = JSON.stringify(sortedDirs((S.config || {}).exclude_dirs));
   // 启用通知但必填项为空/格式不对时不要提交：后端只在发送时告警，
   // 保存“成功”会让用户误以为通知已经可用。
-  const notifyErr = MLD.settings.validateNotifyConfig(body.notify);
+  const notifyErr = validateNotifyConfig(body.notify);
   if (notifyErr) {
     toast(notifyErr, "err");
     return;

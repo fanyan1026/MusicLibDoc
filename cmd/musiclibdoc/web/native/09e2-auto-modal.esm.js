@@ -21,6 +21,7 @@ import "./09h1-settings-open.esm.js";
 const { tr } = MLD.i18n;import { $, api, esc, toast } from "./01-core.esm.js";
 import { startJob } from "./06a-actions-core.esm.js";
 import { hideModal, showModal } from "./07-modal.esm.js";
+import { openDrawer } from "./09h1-settings-open.esm.js";
 
 const S = MLD.state;
 
@@ -28,7 +29,7 @@ const S = MLD.state;
 export function openAutoModal() {
   if (!(S.config.music_dirs || []).length) {
     toast(tr("请先在「目录设置」里添加音乐库路径"), "err");
-    return MLD.settings.openDrawer();
+    return openDrawer();
   }
   const scope = S.selAlbums.size;
   showModal(tr("全自动整理"), tr("全库走完整流程：扫描 → 专辑匹配 → 纯音乐 → 下载/补轴 → 本地修复 → 简繁/中英/抬头"), `

@@ -227,19 +227,23 @@ I18N_IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*[\"']\./00-i18n\.js[\"
 
 
 def native_sources():
-    """按 CUTS 顺序读出每段的原始源码（不做 IIFE 包装）。"""
+    """按「依赖图算出来的加载顺序」读出每段的原始源码（不做 IIFE 包装）。"""
+    return [(name, read(os.path.join(SRC, name))) for name in load_order_of(None)]
+
+
+def load_order_of(names):
+    """把 CUTS 的 baseline 顺序和 deps.json 的依赖边合成实际加载顺序。"""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
+        from segment_order import load_order
         from split_web import CUTS
     finally:
         sys.path.pop(0)
-    out = []
-    for name, _ in CUTS:
-        path = os.path.join(SRC, name)
-        if not os.path.exists(path):
-            continue
-        out.append((name, read(path)))
-    return out
+    base = names if names else [n for n, _ in CUTS]
+    deps = native_module_map()
+    if deps is None:
+        raise ValueError("缺少 web-src/deps.json，先运行 python tools/check_segment_deps.py --write-manifest")
+    return load_order(base, deps)
 
 
 def native_module_map():
@@ -334,6 +338,20 @@ def native_write(files, check=False):
 
 
 
+def reordered(parts, names):
+    """按依赖图算出的加载顺序重排分段，再交给 split_i18n。
+
+    CUTS 的顺序是拆分原始巨文件时的物理顺序，与依赖方向并不一致；
+    拼接产物里 import 会变成加载期解构，所以顺序必须按依赖边来。
+    """
+    order = load_order_of(names)
+    by_name = dict(zip(names, parts))
+    missing = [n for n in order if n not in by_name]
+    if missing:
+        raise ValueError("加载顺序里出现了不存在的分段：" + "、".join(missing))
+    return [by_name[n] for n in order], order
+
+
 def main():
     check = "--check" in sys.argv
     got = gather()
@@ -349,7 +367,7 @@ def main():
         print("  " + problem, file=sys.stderr)
         print("先同步 CUTS（新增/改名/调序都要改），再拼 app.js。", file=sys.stderr)
         sys.exit(1)
-    i18n_text, app_text, app_count = split_i18n(parts, names)
+    i18n_text, app_text, app_count = split_i18n(*reordered(parts, names))
 
     old_app, old_i18n = read(APP), read(I18N)
     same = (app_text == old_app and i18n_text == old_i18n)

@@ -21,6 +21,7 @@ import "./07b-meta-editor.esm.js";
 const { tr } = MLD.i18n;import { api, toast } from "./01-core.esm.js";
 import { ensureAlbumTracks, loadLibrary } from "./02-library.esm.js";
 import { startJob, withDryRun } from "./06a-actions-core.esm.js";
+import { openAlbumTagPreview } from "./07b-meta-editor.esm.js";
 
 const S = MLD.state;
 /* 自动处理与标签刮削：确认建议、自动处理、标签预览/刮削 */
@@ -88,7 +89,7 @@ export async function previewAlbumTags(albumId) {
   } catch (e) {
     return toast(tr("读取刮削结果失败：{error}", { error: e.message }), "err");
   }
-  MLD.ui.openAlbumTagPreview(al, d);
+  openAlbumTagPreview(al, d);
 }
 
 export async function scrapeAlbumTags(ids) {

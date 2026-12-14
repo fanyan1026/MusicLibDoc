@@ -23,6 +23,9 @@ import "./07b3-meta-cover.esm.js";
 const { apiErrTexts, tr } = MLD.i18n;import { $, api, esc, toast } from "./01-core.esm.js";
 import { loadLibrary } from "./02-library.esm.js";
 import { hideModal, showModal } from "./07-modal.esm.js";
+import { openEditor } from "./07b1-lyric-editor.esm.js";
+import { cssAttr } from "./07b2-cover-picker.esm.js";
+import { metaCoverBlock, wireMetaCover } from "./07b3-meta-cover.esm.js";
 
 const S = MLD.state;
 
@@ -33,7 +36,7 @@ export async function previewTrack(trackId) {
       <div class="preview" style="max-height:52vh">${esc(d.lrc || tr("（无歌词文件）"))}</div>
       ${S.viewer ? "" : `<div class="cand-foot"><button class="primary" id="pvEdit">${tr("编辑歌词")}</button></div>`}`);
     const editBtn = $("#pvEdit");
-    if (editBtn) editBtn.addEventListener("click", () => MLD.ui.openEditor(trackId));
+    if (editBtn) editBtn.addEventListener("click", () => openEditor(trackId));
   } catch (e) { toast(e.message, "err"); }
 }
 
@@ -79,7 +82,7 @@ export function openMetaEditor(tracks, opts) {
     : tr("当前专辑还没有匹配平台专辑，下面是本地现有标签");
   const oneTrack = tracks.length === 1 ? tracks[0] : null;
   // 封面块与其交互在 07b3 里，加载晚于本段，运行时取用。
-  const coverBlock = MLD.ui.metaCoverBlock(oneTrack);
+  const coverBlock = metaCoverBlock(oneTrack);
   // sub 由 showModal 用 textContent 写入，这里不能再 esc，否则 & ' 会显示成实体。
   showModal(tracks.length === 1 ? tr("编辑歌曲标签") : tr("确认刮削结果"), opts.sub || "", `
     <div class="ed-meta">
@@ -97,21 +100,21 @@ export function openMetaEditor(tracks, opts) {
       <button class="ghost" id="meCancel">${tr("取消")}</button>
       <button class="primary" id="meSave">${tr("写入标签")}</button>
     </div>`);
-  const getCover = MLD.ui.wireMetaCover(oneTrack);
+  const getCover = wireMetaCover(oneTrack);
   $("#meCancel").addEventListener("click", hideModal);
   $("#meSave").addEventListener("click", async () => {
     const payload = {
       album_id: opts.albumId,
       tracks: tracks.map(t => {
-        const titleEl = $(`.me-title[data-tid="${MLD.ui.cssAttr(t.id)}"]`);
+        const titleEl = $(`.me-title[data-tid="${cssAttr(t.id)}"]`);
         if (!titleEl) return null;
         return {
           id: t.id,
           title: titleEl.value.trim(),
-          artist: $(`.me-artist[data-tid="${MLD.ui.cssAttr(t.id)}"]`).value.trim(),
-          album: $(`.me-album[data-tid="${MLD.ui.cssAttr(t.id)}"]`).value.trim(),
-          album_artist: $(`.me-album-artist[data-tid="${MLD.ui.cssAttr(t.id)}"]`).value.trim(),
-          track_no: $(`.me-track[data-tid="${MLD.ui.cssAttr(t.id)}"]`).value.trim(),
+          artist: $(`.me-artist[data-tid="${cssAttr(t.id)}"]`).value.trim(),
+          album: $(`.me-album[data-tid="${cssAttr(t.id)}"]`).value.trim(),
+          album_artist: $(`.me-album-artist[data-tid="${cssAttr(t.id)}"]`).value.trim(),
+          track_no: $(`.me-track[data-tid="${cssAttr(t.id)}"]`).value.trim(),
           ...(oneTrack && t.id === oneTrack.id && getCover() ? { cover_data: getCover() } : {}),
         };
       }).filter(Boolean),

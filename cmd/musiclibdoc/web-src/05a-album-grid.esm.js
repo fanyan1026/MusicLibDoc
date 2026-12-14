@@ -18,6 +18,10 @@ import { updateSelInfo } from "./04a-selection.esm.js";
 import { renderMenu } from "./04b2-category-menu.esm.js";
 import { albumCardActions } from "./04c-album-plan.esm.js";
 import { albumIssueTags, albumNameLine, albumStateTags } from "./04d2-album-badges.esm.js";
+import { pageMeta, pagerHtml, setPager } from "./05a1-album-pager.esm.js";
+import { albumById, autoMatchAlbum } from "./06b-download-fix.esm.js";
+import { verifyContent } from "./06c-actions-album.esm.js";
+import { confirmAlbumSuggestion, scrapeAlbumTags } from "./06d-actions-auto.esm.js";
 
 const S = MLD.state;
 
@@ -47,11 +51,11 @@ export function renderGrid() {
   const artist = S.artistFilter ? (S.lib.artists || []).find(a => a.id === S.artistFilter) : null;
   if (!matched.length) {
     $("#mainView").innerHTML = `<div class="empty">${kw ? tr("没有匹配的专辑") : (artist ? tr("该艺术家没有符合条件的专辑") : tr("没有符合条件的专辑，先扫描或换个筛选"))}</div>`;
-    MLD.detail.setPager("");
+    setPager("");
     return;
   }
   // 分页渲染：一页固定 24 张，几千张专辑也不会一次塞满 DOM
-  const pg = MLD.detail.pageMeta(matched.length, S.gridPage, GRID_PAGE_SIZE);
+  const pg = pageMeta(matched.length, S.gridPage, GRID_PAGE_SIZE);
   S.gridPage = pg.page;
   const shown = matched.slice(pg.start, pg.end);
   $("#mainView").innerHTML = `
@@ -71,7 +75,7 @@ export function renderGrid() {
           </div>
         </div>
       </div>`).join("")}</div>`;
-  MLD.detail.setPager(MLD.detail.pagerHtml(pg.page, pg.pages, matched.length, tr("张"), "gpage"));
+  setPager(pagerHtml(pg.page, pg.pages, matched.length, tr("张"), "gpage"));
   $$("#mainView .card-check").forEach(cb => cb.addEventListener("change", () => {
     const id = cb.getAttribute("data-album");
     if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
@@ -90,11 +94,11 @@ export function renderGrid() {
       return;
     }
     if (act === "view") return MLD.cmd.run("detail.openAlbum", id);
-    if (act === "match") return MLD.actions.autoMatchAlbum(MLD.actions.albumById(id));
-    if (act === "confirmalbum") return MLD.actions.confirmAlbumSuggestion(MLD.actions.albumById(id));
-    if (act === "verify") return MLD.actions.verifyContent([id]);
+    if (act === "match") return autoMatchAlbum(albumById(id));
+    if (act === "confirmalbum") return confirmAlbumSuggestion(albumById(id));
+    if (act === "verify") return verifyContent([id]);
     if (act === "dl") return MLD.cmd.run("main.openAlbumPlan", [id], false, "download");
-    if (act === "tag") return MLD.actions.scrapeAlbumTags([id]);
+    if (act === "tag") return scrapeAlbumTags([id]);
   }));
 }
 

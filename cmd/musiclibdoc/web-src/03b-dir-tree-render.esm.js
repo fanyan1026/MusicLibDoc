@@ -16,6 +16,8 @@ import { tr } from "./00-i18n.js";
 import { $, esc } from "./01-core.esm.js";
 import { tracksPending } from "./02b3-library-tracks-load.esm.js";
 import { buildDirTree } from "./03b-dir-tree-build.esm.js";
+import { bindDirTree } from "./03c-dir-tree-bind.esm.js";
+import { updateSelInfo } from "./04a-selection.esm.js";
 
 const S = MLD.state;
 
@@ -26,7 +28,7 @@ export function renderDirTree() {
   // 整棵目录树都由曲目的真实路径拼出来，曲目全量还没按需加载时先拉一次，
   // 不要显示成“还没有目录数据”（那会让用户以为库是空的）。
   if (tracksPending(tree, () => { MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render"); })) {
-    MLD.main.updateSelInfo();
+    updateSelInfo();
     return;
   }
   const kw = S.treeSearch.trim().toLowerCase();
@@ -44,7 +46,7 @@ export function renderDirTree() {
     const total = Object.keys(S.tracks || {}).length;
     const withDir = Object.values(S.tracks || {}).filter(t => t.album_dir || t.path).length;
     tree.innerHTML = `<div class="empty">${tr("还没有目录数据")}<br><span style="font-size:11px">${tr("曲库 {total} 首，其中有路径信息 {withDir} 首", { total, withDir })}</span></div>`;
-    MLD.main.updateSelInfo();
+    updateSelInfo();
     return;
   }
   // 搜索命中一次后序遍历算好：节点自己命中（名字/路径/直属曲目歌名·演唱者）
@@ -90,8 +92,8 @@ export function renderDirTree() {
   // 一搜索(kw 非空)才显示。这就是「扫描后目录不显示、搜一下才出来」的根本原因。
   if (!Object.keys(root.children).length && !kw) html = `<div class="empty">${tr("还没有目录数据")}<br><span style="font-size:11px">${tr("曲库 {n} 首", { n: Object.keys(S.tracks || {}).length })}</span></div>`;
   tree.innerHTML = html || `<div class="empty">${tr("没有匹配的目录")}</div>`;
-  MLD.tree.bindDirTree();
-  MLD.main.updateSelInfo();
+  bindDirTree();
+  updateSelInfo();
 }
 
 MLD.cmd.on("tree.renderDirTree", renderDirTree);

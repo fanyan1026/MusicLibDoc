@@ -8,8 +8,11 @@
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @import cmd: run
  */
-import { $$, $ } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, $$ } from "./01-core.esm.js";
+import { initCueTool, initOrganizeTool } from "./09a1a-tool-init.esm.js";
+import { initIntakeTool } from "./09c2-intake-actions.esm.js";
 
 const S = MLD.state;
 
@@ -63,9 +66,9 @@ export function openToolPage(name) {
   $("#btnCueScan").classList.toggle("hidden", !cue);
   const btnIntakeReload = $("#btnIntakeReload");
   if (btnIntakeReload) btnIntakeReload.classList.toggle("hidden", !intake);
-  if (intake) MLD.intake.initIntakeTool();
-  else if (org) MLD.tools.initOrganizeTool();
-  else MLD.tools.initCueTool();
+  if (intake) initIntakeTool();
+  else if (org) initOrganizeTool();
+  else initCueTool();
 }
 
 export function closeToolPage() {

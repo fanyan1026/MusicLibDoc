@@ -8,9 +8,12 @@
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @import cmd: run
  */
-import { api, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
-import { selectedTrackIds, selectedIssueCodes, selectedDownloadTrackIds } from "./04c-album-actions.esm.js";
+import { api, toast } from "./01-core.esm.js";
+import { selectedDownloadTrackIds, selectedIssueCodes, selectedTrackIds } from "./04c-album-actions.esm.js";
+import { withDryRun } from "./06a-actions-core.esm.js";
+import { batchFixTracks } from "./06c-actions-album.esm.js";
 
 const S = MLD.state;
 
@@ -19,7 +22,7 @@ const S = MLD.state;
 // 不弹选版本/预览确认。后端下载分支自带纯音乐/锁定歌词跳过 + 下载前二次确认，
 // 不会覆盖已校对歌词。与本地修复任务互不互斥，两个任务条并行推进。
 export async function autoDownloadForFix(ids) {
-  const body = MLD.actions.withDryRun({
+  const body = withDryRun({
     ids,
     download: true,
     local_fix: false,
@@ -57,7 +60,7 @@ export async function batchFixSelected(kind) {
     // 下载任务会写整份带时间轴的 UTF-8 歌词，顺带解决编码问题；两个任务并行
     // 写同一 .lrc 时，本地的 ActConvertEncoding 读旧内容写回会覆盖掉新歌词。
     const localIds = dlIds.length ? selectedTrackIds().filter(id => !dlIds.includes(id)) : undefined;
-    if (!localIds || localIds.length) await MLD.actions.batchFixTracks(codes, localIds);
+    if (!localIds || localIds.length) await batchFixTracks(codes, localIds);
   }
   if (dlIds.length) await autoDownloadForFix(dlIds);
 }

@@ -1,18 +1,20 @@
 /* 曲目卡片与按钮模板。动作计划（主/次/更多动作怎么算）在 05b1，加载晚于本段，
- * 因此按钮渲染只在调用时取 MLD.detail.trackActionPlan。
+ * 因此按钮渲染只在调用时取 trackActionPlan。
  * @export detail: albumTrackCardHtml, albumTrackToolsHtml, trackActionButtons
  * @import core: esc
  * @import detail: trackActionPlan
  * @import i18n: tr, trIssueLabel, trLyricReview, trServer
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
+import { tr, trIssueLabel, trLyricReview, trServer } from "./00-i18n.js";
 import { esc } from "./01-core.esm.js";
-import { tr, trServer, trIssueLabel, trLyricReview } from "./00-i18n.js";
+import { trackActionPlan } from "./05b1-track-action-plan.esm.js";
 
 const S = MLD.state;
 
 export function trackActionButtons(t, dataAttr, opts) {
-  const plan = MLD.detail.trackActionPlan(t, opts);
+  const plan = trackActionPlan(t, opts);
   const btn = (x, primary) =>
     `<button class="btn small ${primary ? "primary-ghost" : "ghost"}" ${dataAttr}="${x.act}" data-track="${esc(t.id)}"${x.code ? ` data-code="${esc(x.code)}"` : ""}${x.disabled ? " disabled" : ""}${x.title ? ` title="${esc(x.title)}"` : ""}>${x.label}</button>`;
   const all = [plan.primary, plan.secondary, ...plan.more].filter(Boolean);

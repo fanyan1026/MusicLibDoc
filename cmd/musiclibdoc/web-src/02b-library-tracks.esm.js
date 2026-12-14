@@ -10,9 +10,18 @@
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { esc } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { esc } from "./01-core.esm.js";
 import { hasInfoIssue } from "./02a-library-stats.esm.js";
+import { trackActionButtons } from "./05b-track-card.esm.js";
+import { flagTrack, trackById } from "./06a-actions-core.esm.js";
+import { inlineExport, inlineWrite } from "./06a1-inline-lyrics.esm.js";
+import { fixTrackCode, renameAudioTrack } from "./06b2-download-fix-actions.esm.js";
+import { scrapeTrackTags } from "./06d-actions-auto.esm.js";
+import { openCandidates } from "./07a-candidates.esm.js";
+import { openTrackMetaEditor, previewTrack } from "./07b-meta-editor.esm.js";
+import { openEditor } from "./07b1-lyric-editor.esm.js";
 
 const S = MLD.state;
 
@@ -44,26 +53,26 @@ export function statRowHtml(t, al, opts) {
 }
 
 function trackToolsHtml(t) {
-  return MLD.detail.trackActionButtons(t, "data-ttool", { showAlbum: true });
+  return trackActionButtons(t, "data-ttool", { showAlbum: true });
 }
 
 /* 曲目行的动作按钮分发：统计页和目录页共用一份。
    以前两处各写一遍 14 个分支，新增动作只改一处就会在另一个视图里静默失效。 */
 export function handleTrackTool(act, id, el) {
   const t = S.tracks[id];
-  if (act === "cand") return MLD.ui.openCandidates(id);
-  if (act === "fix") return MLD.actions.fixTrackCode(id, el.getAttribute("data-code"));
-  if (act === "renaudio") return MLD.actions.renameAudioTrack(id);
-  if (act === "inst") return MLD.actions.flagTrack(id, "instrumental", !(t && t.manual && t.manual.instrumental));
-  if (act === "perf") return MLD.actions.flagTrack(id, "perfect", !(t && t.perfect));
-  if (act === "tag") return MLD.actions.scrapeTrackTags(id);
-  if (act === "meta") return MLD.ui.openTrackMetaEditor(t || MLD.actions.trackById(id), null);
-  if (act === "nb") return MLD.actions.flagTrack(id, "notbilingual", true);
-  if (act === "unnb") return MLD.actions.flagTrack(id, "notbilingual", false);
-  if (act === "inwrite") return MLD.actions.inlineWrite(id);
-  if (act === "inexport") return MLD.actions.inlineExport(id);
-  if (act === "preview") return MLD.ui.previewTrack(id);
-  if (act === "edit") return MLD.ui.openEditor(id);
+  if (act === "cand") return openCandidates(id);
+  if (act === "fix") return fixTrackCode(id, el.getAttribute("data-code"));
+  if (act === "renaudio") return renameAudioTrack(id);
+  if (act === "inst") return flagTrack(id, "instrumental", !(t && t.manual && t.manual.instrumental));
+  if (act === "perf") return flagTrack(id, "perfect", !(t && t.perfect));
+  if (act === "tag") return scrapeTrackTags(id);
+  if (act === "meta") return openTrackMetaEditor(t || trackById(id), null);
+  if (act === "nb") return flagTrack(id, "notbilingual", true);
+  if (act === "unnb") return flagTrack(id, "notbilingual", false);
+  if (act === "inwrite") return inlineWrite(id);
+  if (act === "inexport") return inlineExport(id);
+  if (act === "preview") return previewTrack(id);
+  if (act === "edit") return openEditor(id);
   if (act === "play") return MLD.cmd.run("ui.playTrack", id);
   if (act === "album" && t && t.album_id) return MLD.cmd.run("detail.openAlbum", t.album_id);
   return undefined;

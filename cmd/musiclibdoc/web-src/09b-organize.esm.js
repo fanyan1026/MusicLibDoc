@@ -13,6 +13,7 @@ import { tr } from "./00-i18n.js";
 import { $, api, esc } from "./01-core.esm.js";
 import { orgCategoryTablePayload, orgRegionsPayload } from "./09a0-tools-categories.esm.js";
 import { renderToolFolders, toolFilteredItems } from "./09a1a-tool-init.esm.js";
+import { orgPreviewMeta } from "./09b4-organize-labels.esm.js";
 
 const S = MLD.state;
 
@@ -123,7 +124,7 @@ export function orgDropItem(src, deletedSource) {
   // 只有真的删了源文件，待整理目录里的总数才少一首；保留源文件时它下次还会出现。
   if (deletedSource && s.inbox_total != null) s.inbox_total = Math.max(0, s.inbox_total - 1);
   const meta = $("#orgPreviewMeta");
-  if (meta) meta.outerHTML = MLD.organize.orgPreviewMeta(d, toolFilteredItems(d, "organize").length);
+  if (meta) meta.outerHTML = orgPreviewMeta(d, toolFilteredItems(d, "organize").length);
 }
 
 // 待整理按「目标专辑目录」分组：同一张专辑的文件一次入库，不用逐首点。

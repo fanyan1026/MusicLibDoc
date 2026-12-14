@@ -354,23 +354,39 @@ python tools/build_web.py --native   # 产出 cmd/musiclibdoc/web/native/ + web/
   `tests/e2e/ns-check.mjs` 的 `assertNamespaces()` —— 同一份命名空间清单在拼接产物和原生形态上各跑一遍，
   这样「115 个模块的命名空间挂载与拼接形态一致」有实测证据，而不是靠肉眼看。
 
+## 拼接顺序由依赖图决定
+
+`app.js` 里 115 段的拼接顺序**不再是文件名的历史物理顺序**，而是
+`tools/segment_order.py` 对 `deps.json` 做拓扑排序（Kahn + SCC 缩点）算出来的加载序：
+
+- 固定最先：`00-i18n.js`（独立文件）、`00-state.esm.js`、`00-state2-schema.esm.js`——数据体与字段登记，别段加载期就要读；
+- 固定最后：`99-boot.esm.js`——唯一启动入口；
+- 中间 112 段：provider 一定排在消费者之前；同层按 baseline（`split_web.py` 的 `CUTS`）索引小的先出，尽量少动；
+- 出现环直接报错并打印组分，不猜；`check_segment_deps.py` 的「加载更晚」判定也改用同一个顺序函数，两边不会各算一套。
+
+为什么必须这么改：历史顺序是拆分原始巨文件时的物理顺序，跟依赖方向不一致（UI 段在前、
+动作段在后）。产物里 `import { esc } from "./01-core.esm.js"` 会变成 IIFE 顶部的
+`const { esc } = MLD.core;`，那是**加载期**解构，provider 没先跑就是 `undefined`。
+按依赖排序后，「provider 更晚」这一类引用从根上消失，跨段契约可以统一成 `import`。
+
 ## 跨段契约：`import` 还是 `MLD.<ns>.<member>`
 
-两种写法在源码里都合法，但**不是随便挑**，取决于 provider 的加载次序：
+两种写法在源码里都合法，但**不是随便挑**：
 
 | 写法 | 产物里变成 | 适用 |
 |---|---|---|
-| `import { esc } from "./01-core.esm.js"` | IIFE 顶部的 `const { esc } = MLD.core;`（**加载期**解构） | provider 在 `CUTS` 里排在本段之前 |
-| `MLD.core.esc(...)` | 调用时才读属性 | provider 排在本段之后，或需要延迟绑定（命令表 `MLD.cmd.run` 同理） |
+| `import { esc } from "./01-core.esm.js"` | IIFE 顶部的 `const { esc } = MLD.core;`（**加载期**解构） | 默认写法（顺序已由依赖图保证 provider 在前） |
+| `MLD.core.esc(...)` | 调用时才读属性 | 需要延迟绑定：命令表 `MLD.cmd.run`、启动注册表 `MLD.init.register`、数据体 `MLD.shared` / `MLD.state` |
 
-`check_segment_deps.py` 现在两头都管：`import` 了更晚的段会直接报
+`check_segment_deps.py` 两头都管：`import` 了更晚的段会直接报
 「该段加载更晚 → 改成 MLD 点号访问」；这条以前只查 IIFE 段的加载期解构，ESM 段是漏洞，
 迁过一次就踩到了 —— `const $ = MLD.dom.$;` 被改成 `const $ = $;`（自引用 TDZ），
 `saveConfig` 里 `configSaveBody()` 一调就抛 `Cannot access '$' before initialization`。
 
-迁移用的三条硬约束（脚本化执行时逐条校验）：
-1. 成员在 provider 上的命名空间归属必须就是被引用的 ns —— `api` 同时挂在 `core` 和 `net`，
-   这类别名不动，否则 import 行会落到另一个命名空间，头部 `@import` 与实际引用对不上；
-2. provider 必须排在本段之前（见上表）；
-3. 本文件里裸名一次都不能出现过（形参、局部别名 `const $ = MLD.dom.$`、对象键都算）——
+迁移用的硬约束（脚本化执行时逐条校验）：
+1. 成员在 provider 上的命名空间归属必须就是被引用的 ns —— `api` 这类别名不动，
+   否则 import 行会落到另一个命名空间，头部 `@import` 与实际引用对不上；
+2. provider 必须排在本段之前（由 `segment_order.load_order` 判定，不再看文件名先后）；
+3. 消费方头部已经 `@import` 了这个成员（改完不新增依赖边、不会造环）；
+4. 本文件里裸名一次都不能出现过（形参、局部别名 `const $ = MLD.dom.$`、对象键都算）——
    判断要用 lookaround 而不是 `\b`：`$` 不是单词字符，`\b$` 永远匹配不上。

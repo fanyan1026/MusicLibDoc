@@ -24,6 +24,7 @@ import "./09b-organize.esm.js";
 const { tr, trApiItem, trJobLog, trServer } = MLD.i18n;import { $, api, toast } from "./01-core.esm.js";
 import { renderTrackResults } from "./02b1-library-track-stats.esm.js";
 import { pollJobs } from "./08a2-job-list.esm.js";
+import { scheduleLibRefresh } from "./08b1-lib-refresh.esm.js";
 
 const S = MLD.state;
 
@@ -48,7 +49,7 @@ export async function finishWatcher(w, j) {
   const kind = j.kind || w.kind || "";
   // 查询类任务不改曲库，没必要为了渲染弹窗再全量拉一遍曲库。
   if (!["candidates", "album_versions", "album_preview", "artist_aliases", "region"].includes(kind)) {
-    await MLD.jobs.scheduleLibRefresh();
+    await scheduleLibRefresh();
     // 扫描 / 自动入库 / 整理 / CUE 分割或补标签都会改变待整理目录里的文件。
     // 任务收尾后把整理预览标成过期，避免用户回到待整理页还看到切分前的旧行。
     if (["scan", "auto", "watchscan", "resolve", "organize", "cue"].includes(kind)

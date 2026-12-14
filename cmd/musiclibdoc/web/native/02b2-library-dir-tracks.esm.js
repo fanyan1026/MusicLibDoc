@@ -22,9 +22,14 @@ import "./05a1-album-pager.esm.js";
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, STAT_PAGE_SIZE } from "./01-core.esm.js";
-const { tr } = MLD.i18n;import { statRowHtml, handleTrackTool } from "./02b-library-tracks.esm.js";
+
+const { tr } = MLD.i18n;import { $, $$, esc, STAT_PAGE_SIZE } from "./01-core.esm.js";
+import { handleTrackTool, statRowHtml } from "./02b-library-tracks.esm.js";
+import { albumOfTrack } from "./03-dir-tree.esm.js";
+import { coreNormPath } from "./03b-dir-tree-norm.esm.js";
+import { tracksInDir } from "./03c-dir-tree-bind.esm.js";
+import { updateSelInfo } from "./04a-selection.esm.js";
+import { pageMeta, pagerHtml, setPager } from "./05a1-album-pager.esm.js";
 
 const S = MLD.state;
 // tracksPending 由 02b3 定义、加载晚于本段：运行时取。
@@ -39,23 +44,23 @@ export function renderDirTracks() {
       <div style="font-size:16px;margin-bottom:8px">${tr("目录浏览模式")}</div>
       <div style="font-size:12.5px;line-height:1.8">${tr("从左侧目录树点一个文件夹，这里就会列出该文件夹（含子目录）的所有曲目。")}<br>${tr("此模式按文件真实路径取歌，不受专辑匹配分组影响。")}</div>
     </div>`;
-    MLD.detail.setPager("");
+    setPager("");
     return;
   }
   // 目录树的曲目来自 /api/tracks，同样按需加载：占位期间不显示“这个目录下没有曲目”。
-  if (tracksPending($("#mainView"), () => MLD.cmd.run("main.render"))) { MLD.detail.setPager(""); return; }
+  if (tracksPending($("#mainView"), () => MLD.cmd.run("main.render"))) { setPager(""); return; }
   const kwDir = S.dirSearch.trim().toLowerCase();
-  const allDirRows = MLD.tree.tracksInDir(dir);
+  const allDirRows = tracksInDir(dir);
   // 右侧搜索框：按歌名 / 演唱者过滤当前目录（含子目录）的曲目，不影响左侧树和勾选。
   const rows = !kwDir ? allDirRows : allDirRows.filter(t =>
     (t.name || "").toLowerCase().includes(kwDir)
     || (t.title || "").toLowerCase().includes(kwDir)
     || (t.artist || "").toLowerCase().includes(kwDir)
     || (t.artist_main || "").toLowerCase().includes(kwDir));
-  const pg = MLD.detail.pageMeta(rows.length, S.statPage, STAT_PAGE_SIZE);
+  const pg = pageMeta(rows.length, S.statPage, STAT_PAGE_SIZE);
   S.statPage = pg.page;
   const shown = rows.slice(pg.start, pg.end);
-  const folderName = MLD.tree.coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
+  const folderName = coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
   const countLabel = kwDir
     ? tr("{show} / {total} 首", { show: rows.length, total: allDirRows.length })
     : tr("{n} 首", { n: allDirRows.length });
@@ -68,13 +73,13 @@ export function renderDirTracks() {
         </div>
         <div class="row-actions"><button class="btn small ghost" data-dir-back>${tr("返回目录树")}</button></div>
       </div>
-      ${rows.length ? `<div class="stat-list" id="statList">${shown.map(t => statRowHtml(t, MLD.tree.albumOfTrack(t), { link: false })).join("")}</div>` : `<div class="empty">${kwDir ? tr("没有匹配的歌名 / 演唱者") : tr("这个目录下没有曲目")}</div>`}
+      ${rows.length ? `<div class="stat-list" id="statList">${shown.map(t => statRowHtml(t, albumOfTrack(t), { link: false })).join("")}</div>` : `<div class="empty">${kwDir ? tr("没有匹配的歌名 / 演唱者") : tr("这个目录下没有曲目")}</div>`}
     </div>`;
-  MLD.detail.setPager(rows.length ? MLD.detail.pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
+  setPager(rows.length ? pagerHtml(pg.page, pg.pages, rows.length, tr("首"), "spage") : "");
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
-    MLD.main.updateSelInfo();
+    updateSelInfo();
     MLD.cmd.run("main.renderToolActions");
   }));
   const view = $("#mainView");

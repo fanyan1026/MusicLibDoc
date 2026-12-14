@@ -12,6 +12,8 @@
 import { tr } from "./00-i18n.js";
 import { $, api, esc, toast } from "./01-core.esm.js";
 import { runQueryJob } from "./06a-actions-core.esm.js";
+import { renderDownloadPreview } from "./06b1-download-preview.esm.js";
+import { isCurrentModalRequest, showModal } from "./07-modal.esm.js";
 
 const S = MLD.state;
 
@@ -92,7 +94,7 @@ export function downloadAlbumFlow(albumId, opts) {
 
 // 预览失败不能只剩一句错误：保留重试和改选版本，用户不用关掉弹窗重走一遍。
 export function showPreviewError(title, albumId, q, msg) {
-  MLD.ui.showModal(title, tr("预览失败"), `<div class="empty">${esc(msg)}</div>
+  showModal(title, tr("预览失败"), `<div class="empty">${esc(msg)}</div>
     <div class="cand-foot">
       <button class="btn small primary" id="pvRetry">${tr("重试预览")}</button>
       <button class="btn small ghost" id="pvVersions">${tr("改选专辑版本")}</button>
@@ -106,7 +108,7 @@ export function showPreviewError(title, albumId, q, msg) {
 export async function previewAlbumDownload(albumId, opts) {
   const q = opts || {};
   const title = q.forceAll ? tr("重新下载整张专辑歌词") : tr("下载整张专辑歌词");
-  const request = MLD.ui.showModal(title, tr("正在比对本地歌词和平台候选…"),
+  const request = showModal(title, tr("正在比对本地歌词和平台候选…"),
             `<div class="empty"><span class="spin"></span>${tr("检索平台歌词，逐首生成差异，不会写盘…")}</div>`);
   try {
     // 整张预览改为后台任务，避免网关 504；结果从 job.summary 取回。
@@ -114,15 +116,15 @@ export async function previewAlbumDownload(albumId, opts) {
       method: "POST",
       body: JSON.stringify({ album_id: albumId, force_all: !!q.forceAll }),
     }), tr("生成整张专辑预览"), request);
-    if (!MLD.ui.isCurrentModalRequest(request)) return;
+    if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
       showPreviewError(title, albumId, q, d.__error__);
       return;
     }
     if (!d.matched) return MLD.cmd.run("actions.openVersions", albumId, {});
-    MLD.actions.renderDownloadPreview(d, q);
+    renderDownloadPreview(d, q);
   } catch (e) {
-    if (!MLD.ui.isCurrentModalRequest(request)) return;
+    if (!isCurrentModalRequest(request)) return;
     showPreviewError(title, albumId, q, e.message);
   }
 }

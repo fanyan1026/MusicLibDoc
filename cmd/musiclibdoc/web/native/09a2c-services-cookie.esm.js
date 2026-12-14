@@ -12,9 +12,11 @@ import "./09a2d-services-cookie-check.esm.js";
  * @import services: invalidateCookieState
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { api, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, api, toast } from "./01-core.esm.js";
+import { invalidateCookieState } from "./09a2d-services-cookie-check.esm.js";
+
+const S = MLD.state;
 
 /* Cookie 保存状态：只回传是否已保存与字符数，不回显明文。 */
 /* Cookie 保存状态：GET 不回显明文，只回传是否已保存 + 字符数 */
@@ -69,13 +71,13 @@ export async function clearCookie(platform, suffix, btn) {
   const input = $("#cfgCookie" + suffix);
   if (input) input.value = "";
   renderCookieSaved();
-  MLD.services.invalidateCookieState(suffix);
+  invalidateCookieState(suffix);
   toast(readbackErr
     ? tr("{label} Cookie 已清除，但回读配置失败，请刷新页面确认", { label })
     : tr("{label} Cookie 已清除，该平台将退回匿名访问", { label }), readbackErr ? "warn" : "ok");
 }
 
-/* Cookie 登录态检测在 09a2d（加载晚于本段），清除后走 MLD.services.invalidateCookieState。 */
+/* Cookie 登录态检测在 09a2d（加载晚于本段），清除后走 invalidateCookieState。 */
 
 /* 接口状态与 Cookie：Cookie 保存状态、清除；登录态检测见 09a2d。 */
 

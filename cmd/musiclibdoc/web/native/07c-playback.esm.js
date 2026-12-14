@@ -22,6 +22,9 @@ import "./08-jobs.esm.js";
 
 const { tr, trApiItem } = MLD.i18n;import { $, $$, api, apiUrl, esc, mediaUrl, toast } from "./01-core.esm.js";
 import { showModal } from "./07-modal.esm.js";
+import { lyricRowsHtml, offsetToolsHtml } from "./07c1-playback-lyric.esm.js";
+import { reportAudioError } from "./07c2-audio-diagnose.esm.js";
+import { fmtTimeCS, offsetLabel } from "./08-jobs.esm.js";
 
 const S = MLD.state;
 
@@ -38,8 +41,8 @@ export async function playTrack(trackId) {
   let savedOffset = parseInt((d.meta || {}).offset, 10) || 0;
   let previewOffset = savedOffset;
   let baseTimes = lines.map(l => Number(l.t) || 0);
-  const offsetTools = lines.length ? MLD.ui.offsetToolsHtml(savedOffset) : "";
-  const lyricList = lines.length ? MLD.ui.lyricRowsHtml(lines, mode)
+  const offsetTools = lines.length ? offsetToolsHtml(savedOffset) : "";
+  const lyricList = lines.length ? lyricRowsHtml(lines, mode)
     : '<div class="empty">' + tr("这首歌没有可联动的歌词") + (d.raw ? tr("，只有文本预览") : "") + "</div>";
   const body = `
     <div class="player">
@@ -108,9 +111,9 @@ export async function playTrack(trackId) {
         const value = Math.max(0, Math.round((baseTimes[i] + delta) * 1000) / 1000);
         lines[i].t = value;
         row.setAttribute("data-t", value);
-        row.querySelector(".lt").textContent = MLD.jobs.fmtTimeCS(value);
+        row.querySelector(".lt").textContent = fmtTimeCS(value);
       });
-      $("#plOffsetValue").textContent = MLD.jobs.offsetLabel(previewOffset);
+      $("#plOffsetValue").textContent = offsetLabel(previewOffset);
       offsetButtons.forEach(b => { b.disabled = savingOffset; });
       resetButton.disabled = savingOffset;
       saveButton.disabled = savingOffset || previewOffset === savedOffset;
@@ -142,7 +145,7 @@ export async function playTrack(trackId) {
       }
     });
   }
-  audio.addEventListener("error", () => { MLD.ui.reportAudioError(audio, trackId); });
+  audio.addEventListener("error", () => { reportAudioError(audio, trackId); });
   S.player = audio;
   // 「试听核对」按钮本身是用户手势，打开后直接起播；浏览器若拦截自动播放则静默忽略。
   audio.play().catch(() => {});

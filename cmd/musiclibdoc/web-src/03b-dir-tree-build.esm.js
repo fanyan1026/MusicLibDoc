@@ -4,7 +4,9 @@
  * @import tree: coreNormPath, dirKey
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 import { tr } from "./00-i18n.js";
+import { coreNormPath, dirKey } from "./03b-dir-tree-norm.esm.js";
 
 const S = MLD.state;
 
@@ -17,14 +19,14 @@ export function buildDirTree() {
   const rawRoots = (S.config && S.config.music_dirs) || [];
   const rootList = Array.isArray(rawRoots) ? rawRoots : [rawRoots];
   const roots = rootList.filter(Boolean).map(d => String(d).replace(/[\\/]+$/, ""));
-  const cacheKey = (S.tracksVersion || 0) + "|" + roots.map(r => MLD.tree.coreNormPath(r)).join(" ; ");
+  const cacheKey = (S.tracksVersion || 0) + "|" + roots.map(r => coreNormPath(r)).join(" ; ");
   if (_dirTreeCache && _dirTreeCache.key === cacheKey) return _dirTreeCache.root;
   const root = { name: tr("音乐库"), path: "", children: {}, direct: [], count: 0, isRoot: true };
-  const norm = p => MLD.tree.coreNormPath(p);
+  const norm = p => coreNormPath(p);
   // 节点按 dirKey 归并；path 保留原样（显示文件夹名要用真实大小写）。
   const nodes = new Map();
   const ensure = (path) => {
-    const k = MLD.tree.dirKey(path);
+    const k = dirKey(path);
     if (nodes.has(k)) return nodes.get(k);
     const node = { name: path.split(/[\\/]/).filter(Boolean).pop() || path, path, children: {}, direct: [], count: 0, isRoot: false };
     nodes.set(k, node);
@@ -39,17 +41,17 @@ export function buildDirTree() {
     // 把 album_dir 挂到对应的音乐根下：优先匹配最长的根，避免 /music 抢掉 /music2
     let base = "";
     let best = "";
-    const adKey = MLD.tree.dirKey(ad);
+    const adKey = dirKey(ad);
     roots.forEach(r => {
       const nr = norm(r);
-      const nrKey = MLD.tree.dirKey(r);
+      const nrKey = dirKey(r);
       if ((adKey === nrKey || adKey.startsWith(nrKey + "/")) && nr.length > best.length) best = nr;
     });
     let parts, makePath;
     if (best) {
       base = best;
       // 用 key 的长度切原始字符串（两者长度一致），保留真实的目录大小写用于显示。
-      const rel = ad.slice(MLD.tree.dirKey(best).length).replace(/^[/\\]+/, "");
+      const rel = ad.slice(dirKey(best).length).replace(/^[/\\]+/, "");
       parts = rel.split("/").filter(Boolean);
       makePath = (i) => base + "/" + parts.slice(0, i + 1).join("/");
     } else {
@@ -72,7 +74,7 @@ export function buildDirTree() {
   all.forEach(n => {
     if (n === root) return;
     const parentPath = n.path.includes("/") ? n.path.slice(0, n.path.lastIndexOf("/")) : "";
-    const parent = parentPath && nodes.has(MLD.tree.dirKey(parentPath)) ? nodes.get(MLD.tree.dirKey(parentPath)) : root;
+    const parent = parentPath && nodes.has(dirKey(parentPath)) ? nodes.get(dirKey(parentPath)) : root;
     parent.children[n.path] = n;
   });
   // 自底向上统计子树曲目数

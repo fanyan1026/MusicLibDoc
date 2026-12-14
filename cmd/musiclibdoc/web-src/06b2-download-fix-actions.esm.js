@@ -13,6 +13,7 @@ import { api, toast } from "./01-core.esm.js";
 import { ensureAlbumTracks } from "./02-library.esm.js";
 import { localActionsFor, startJob, withDryRun } from "./06a-actions-core.esm.js";
 import { albumById, albumIsMatched } from "./06b-download-fix.esm.js";
+import { quickFix } from "./06c-actions-album.esm.js";
 
 const S = MLD.state;
 
@@ -81,7 +82,7 @@ export async function fixTracks(ids) {
 export async function fixTrackCode(id, code) {
   // 行内「修复标签 / 整理双语」只修当前这一种问题，不顺手把同曲其它问题一起改。
   if (!code) return fixTracks([id]);
-  await MLD.actions.quickFix(code, [], { zh: S.zhMode }, [id]);
+  await quickFix(code, [], { zh: S.zhMode }, [id]);
 }
 
 export async function renameAudioTrack(id) {

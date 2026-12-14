@@ -11,7 +11,9 @@ import "./09d0-regions-rules.esm.js";
  * @import regions: categoryLines
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
+
+import { $, $$ } from "./01-core.esm.js";
+import { categoryLines } from "./09d0-regions-rules.esm.js";
 
 /* 内置四类与它们默认认的国家码：欧美 / 其它 不填也能用，用户要改就覆盖。
    这些类别名是数据默认值（会直接显示在表头/底稿里），不是待翻译文案，
@@ -52,7 +54,7 @@ export function fillOrgForm(c) {
   }
   // 分类与地区：回填成可读的文本行。用户在库里已经分好的目录不在这里，
   // 这里只展示规则与缓存——两者都只是「新艺人」的落位依据。
-  if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = MLD.regions.categoryLines(og.categories || []);
+  if ($("#cfgOrgCategories")) $("#cfgOrgCategories").value = categoryLines(og.categories || []);
   const rg = og.regions || {};
   // 两个开关：地区分类层总开关；性别/组合细分开关（关掉等于老的 mode=off）。
   if ($("#cfgOrgRegionOn")) $("#cfgOrgRegionOn").checked = rg.enabled !== false;

@@ -30,6 +30,16 @@ import "./07b1-lyric-editor.esm.js";
 const { tr } = MLD.i18n;import { toast } from "./01-core.esm.js";
 import { openDirTagsEditor } from "./03a-dir-tags.esm.js";
 import { albumUiState } from "./04c-album-actions.esm.js";
+import { flagTrack, trackById } from "./06a-actions-core.esm.js";
+import { inlineExport, inlineWrite } from "./06a1-inline-lyrics.esm.js";
+import { autoMatchAlbum, downloadAlbumFlow } from "./06b-download-fix.esm.js";
+import { fixAlbum, fixTrackCode, renameAudioTrack } from "./06b2-download-fix-actions.esm.js";
+import { verifyContent } from "./06c-actions-album.esm.js";
+import { confirmAlbumSuggestion, scrapeAlbumTags, scrapeTrackTags } from "./06d-actions-auto.esm.js";
+import { unmatchAlbum } from "./06e2-unmatch.esm.js";
+import { openCandidates } from "./07a-candidates.esm.js";
+import { openTrackMetaEditor, previewTrack } from "./07b-meta-editor.esm.js";
+import { openEditor } from "./07b1-lyric-editor.esm.js";
 
 const S = MLD.state;
 
@@ -75,39 +85,39 @@ export function handleDetailAction(al, act, btn) {
     MLD.cmd.run("main.render");
   }
   else if (act === "dlalbum") MLD.cmd.run("main.openAlbumPlan", [al.id], false, "download");
-  else if (act === "redownloadalbum") MLD.actions.downloadAlbumFlow(al.id, { forceAll: true });
-  else if (act === "autoresolve") MLD.actions.autoMatchAlbum(al);
-  else if (act === "confirmalbum") MLD.actions.confirmAlbumSuggestion(al);
+  else if (act === "redownloadalbum") downloadAlbumFlow(al.id, { forceAll: true });
+  else if (act === "autoresolve") autoMatchAlbum(al);
+  else if (act === "confirmalbum") confirmAlbumSuggestion(al);
   else if (act === "versions") MLD.cmd.run("actions.openVersions", al.id, { matchOnly: true });
-  else if (act === "unmatchalbum") MLD.actions.unmatchAlbum(al);
-  else if (act === "fixalbum") MLD.actions.fixAlbum(al);
-  else if (act === "tagalbum") MLD.actions.scrapeAlbumTags([al.id]);
+  else if (act === "unmatchalbum") unmatchAlbum(al);
+  else if (act === "fixalbum") fixAlbum(al);
+  else if (act === "tagalbum") scrapeAlbumTags([al.id]);
   else if (act === "editalbumtags") {
     // 整张改标签：把这张专辑的曲目直接交给批量编辑器，不改用户当前的勾选。
     const dir = al.dir || al.path || "";
     if (!dir) toast(tr("这张专辑没有目录路径，无法整张改标签"), "err");
     else openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
   }
-  else if (act === "verifyalbum") MLD.actions.verifyContent([al.id]);
-  else if (act === "cand") MLD.ui.openCandidates(btn.getAttribute("data-track"));
-  else if (act === "preview") MLD.ui.previewTrack(btn.getAttribute("data-track"));
-  else if (act === "edit") MLD.ui.openEditor(btn.getAttribute("data-track"));
+  else if (act === "verifyalbum") verifyContent([al.id]);
+  else if (act === "cand") openCandidates(btn.getAttribute("data-track"));
+  else if (act === "preview") previewTrack(btn.getAttribute("data-track"));
+  else if (act === "edit") openEditor(btn.getAttribute("data-track"));
   else if (act === "play") MLD.cmd.run("ui.playTrack", btn.getAttribute("data-track"));
-  else if (act === "fix") MLD.actions.fixTrackCode(btn.getAttribute("data-track"), btn.getAttribute("data-code"));
-  else if (act === "inwrite") MLD.actions.inlineWrite(btn.getAttribute("data-track"));
-  else if (act === "inexport") MLD.actions.inlineExport(btn.getAttribute("data-track"));
+  else if (act === "fix") fixTrackCode(btn.getAttribute("data-track"), btn.getAttribute("data-code"));
+  else if (act === "inwrite") inlineWrite(btn.getAttribute("data-track"));
+  else if (act === "inexport") inlineExport(btn.getAttribute("data-track"));
   else if (act === "inst" || act === "uninst") {
-    const id = btn.getAttribute("data-track"), current = MLD.actions.trackById(id);
-    MLD.actions.flagTrack(id, "instrumental", act === "uninst" ? false : !(current && current.manual && current.manual.instrumental));
+    const id = btn.getAttribute("data-track"), current = trackById(id);
+    flagTrack(id, "instrumental", act === "uninst" ? false : !(current && current.manual && current.manual.instrumental));
   } else if (act === "perf" || act === "unperf") {
-    const id = btn.getAttribute("data-track"), current = MLD.actions.trackById(id);
-    MLD.actions.flagTrack(id, "perfect", act === "unperf" ? false : !(current && current.perfect));
+    const id = btn.getAttribute("data-track"), current = trackById(id);
+    flagTrack(id, "perfect", act === "unperf" ? false : !(current && current.perfect));
   }
-  else if (act === "nb") MLD.actions.flagTrack(btn.getAttribute("data-track"), "notbilingual", true);
-  else if (act === "unnb") MLD.actions.flagTrack(btn.getAttribute("data-track"), "notbilingual", false);
-  else if (act === "tag") MLD.actions.scrapeTrackTags(btn.getAttribute("data-track"));
-  else if (act === "renaudio") MLD.actions.renameAudioTrack(btn.getAttribute("data-track"));
-  else if (act === "meta") MLD.ui.openTrackMetaEditor(MLD.actions.trackById(btn.getAttribute("data-track")), null);
+  else if (act === "nb") flagTrack(btn.getAttribute("data-track"), "notbilingual", true);
+  else if (act === "unnb") flagTrack(btn.getAttribute("data-track"), "notbilingual", false);
+  else if (act === "tag") scrapeTrackTags(btn.getAttribute("data-track"));
+  else if (act === "renaudio") renameAudioTrack(btn.getAttribute("data-track"));
+  else if (act === "meta") openTrackMetaEditor(trackById(btn.getAttribute("data-track")), null);
 }
 
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */

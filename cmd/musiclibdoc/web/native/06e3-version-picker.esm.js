@@ -25,6 +25,8 @@ import { runQueryJob } from "./06a-actions-core.esm.js";
 import { fallbackAlbumTracks } from "./06c-actions-album.esm.js";
 import { bindVersionSearch, versionSearchHtml } from "./06e1-version-search.esm.js";
 import { versionListHtml } from "./06e3-version-list.esm.js";
+import { pickAlbumVersion } from "./06e4-version-pick.esm.js";
+import { hideModal, isCurrentModalRequest, showModal } from "./07-modal.esm.js";
 
 const S = MLD.state;
 /* 专辑版本候选查询与选版流程；候选列表模板在 06e3-version-list（加载早于本段）。
@@ -37,7 +39,7 @@ export async function openVersions(albumId, opts) {
     n: al.stats ? al.stats.tracks : "", dir: al.dir_name || "",
     mode: q2.matchOnly ? tr("选定后只建立平台映射") : tr("先选平台专辑（元数据），再进入歌词预览"),
   });
-  const request = MLD.ui.showModal(q2.matchOnly ? tr("手动匹配专辑") : tr("选择平台专辑并下载歌词"), sub,
+  const request = showModal(q2.matchOnly ? tr("手动匹配专辑") : tr("选择平台专辑并下载歌词"), sub,
             `<div class="empty"><span class="spin"></span>${tr("正在查平台上的各个版本并比对曲目…")}</div>`);
   const qs = ["album_id=" + encodeURIComponent(albumId)];
   if (q2.album_name) qs.push("album_name=" + encodeURIComponent(q2.album_name));
@@ -46,7 +48,7 @@ export async function openVersions(albumId, opts) {
   try {
     // 专辑版本查询改为后台任务，避免网关 504；结果从 job.summary 取回。
     const d = (await runQueryJob(api("/api/album/versions?" + qs.join("&")), tr("查询专辑版本"), request)) || {};
-    if (!MLD.ui.isCurrentModalRequest(request)) return;
+    if (!isCurrentModalRequest(request)) return;
     const searchBar = versionSearchHtml({
       name: q2.album_name || (d && (d.query || d.hint)) || al.name || "",
       artist: q2.artist || (d && d.artist) || al.artist || "",
@@ -62,18 +64,18 @@ export async function openVersions(albumId, opts) {
     bindVersionSearch(albumId, q2);
     const fbBtn = $("#vTrackFallback");
     if (fbBtn) fbBtn.addEventListener("click", () => {
-      MLD.ui.hideModal();
+      hideModal();
       fallbackAlbumTracks([albumId]);
     });
     $$("#modalBody [data-pick]").forEach(b => b.addEventListener("click", () =>
-      MLD.actions.pickAlbumVersion(albumId, versions[Number(b.getAttribute("data-pick"))] || {}, q2, request)));
+      pickAlbumVersion(albumId, versions[Number(b.getAttribute("data-pick"))] || {}, q2, request)));
     $$("#modalBody [data-manual]").forEach(b => b.addEventListener("click", () => {
       const a = others[Number(b.getAttribute("data-manual"))];
-      MLD.actions.pickAlbumVersion(albumId, { name: a.name, artist: a.artist, year: a.year, source: a.source,
+      pickAlbumVersion(albumId, { name: a.name, artist: a.artist, year: a.year, source: a.source,
                     id: a.id, tracks_total: a.size || 0, score: 0, title_rate: 0 }, q2, request);
     }));
   } catch (e) {
-    if (!MLD.ui.isCurrentModalRequest(request)) return;
+    if (!isCurrentModalRequest(request)) return;
     $("#modalBody").innerHTML = versionSearchHtml({
       name: q2.album_name || al.name || "",
       artist: q2.artist || al.artist || "",

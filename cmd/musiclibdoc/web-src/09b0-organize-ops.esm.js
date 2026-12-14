@@ -7,10 +7,11 @@
  * @import organize: orgAlbumKey, orgCanPlace, orgDropItem, previewOrganize
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { api, toast } from "./01-core.esm.js";
+
 import { tr, trOrganizeNote, trResponseWarning } from "./00-i18n.js";
+import { $, api, toast } from "./01-core.esm.js";
 import { orgDropItem, previewOrganize } from "./09b-organize.esm.js";
+import { orgAlbumKey, orgCanPlace } from "./09b4-organize-labels.esm.js";
 
 const S = MLD.state;
 // 分组 key / 可入库判定在 09b4 里，加载晚于本段，运行时再取。
@@ -60,8 +61,8 @@ export async function organizeOne(src, dst, overwrite, row) {
 
 // 整张专辑入库：只处理目标路径可算、不会覆盖同名文件的行；缺标签/冲突跳过。
 export async function organizeAlbum(key, label, btn) {
-  const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => MLD.organize.orgAlbumKey(it) === key);
-  const ok = all.filter(it => MLD.organize.orgCanPlace(it));
+  const all = ((S.orgPreviewData && S.orgPreviewData.items) || []).filter(it => orgAlbumKey(it) === key);
+  const ok = all.filter(it => orgCanPlace(it));
   const skip = all.length - ok.length;
   if (!ok.length) {
     toast(tr("这张专辑没有可直接入库的曲目：先补标签或处理同名冲突"), "warn");

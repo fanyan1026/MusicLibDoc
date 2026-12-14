@@ -5,7 +5,9 @@
  * @import i18n: tr
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 import { tr } from "./00-i18n.js";
+import { hasFixable } from "./06a-actions-core.esm.js";
 
 const S = MLD.state;
 
@@ -43,7 +45,7 @@ export function trackActionPlan(t, opts) {
   const inst = !!(t.manual && t.manual.instrumental);
   const hasLrc = !!(t.lrc_name || t.lrc_path);
   const hasInline = !!(t.inline_key || (t.issues || []).some(i => i.code === "inline_mismatch" || i.code === "inline_only"));
-  const fixable = MLD.actions.hasFixable(t);
+  const fixable = hasFixable(t);
   const fixIssue = (t.issues || []).find(i => i.fix && !i.manual && i.fix !== "download_lyric" && i.fix !== "replace_lyric") || null;
   const fixCode = fixIssue ? fixIssue.code : "";
   const needsReplace = (t.issues || []).some(i => i.code === "lrc_wrong" || i.fix === "replace_lyric");

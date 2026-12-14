@@ -22,6 +22,7 @@ import "./07-modal.esm.js";
 const { tr } = MLD.i18n;import { $$, api, toast } from "./01-core.esm.js";
 import { loadLibrary } from "./02-library.esm.js";
 import { previewAlbumDownload } from "./06b-download-fix.esm.js";
+import { hideModal, isCurrentModalRequest } from "./07-modal.esm.js";
 
 /* 选版提交：禁用候选按钮、记录平台映射、刷新曲库并衔接下载预览 */
 export async function pickAlbumVersion(albumId, v, q2, request) {
@@ -38,8 +39,8 @@ export async function pickAlbumVersion(albumId, v, q2, request) {
       score: v.score || 0, title_rate: v.title_rate || 0,
       download: false,
     }) });
-    if (!MLD.ui.isCurrentModalRequest(request)) return;
-    MLD.ui.hideModal();
+    if (!isCurrentModalRequest(request)) return;
+    hideModal();
     const afterClose = MLD.shared.modalRequestSeq;
     await loadLibrary(); MLD.cmd.run("main.render");
     const base = tr("已设为「{name}」{year}{songs}", {
@@ -52,7 +53,7 @@ export async function pickAlbumVersion(albumId, v, q2, request) {
     if (!q2.matchOnly && afterClose === MLD.shared.modalRequestSeq) previewAlbumDownload(albumId, {});
   } catch (e) {
     toast(tr("设置失败：{error}", { error: e.message }), "err");
-    if (MLD.ui.isCurrentModalRequest(request)) btns.forEach(b => { b.disabled = false; });
+    if (isCurrentModalRequest(request)) btns.forEach(b => { b.disabled = false; });
   }
 }
 

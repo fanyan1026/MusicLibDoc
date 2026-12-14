@@ -22,6 +22,8 @@ import "./09c0-intake-model.esm.js";
 
 const { tr } = MLD.i18n;import { api, toast } from "./01-core.esm.js";
 import { loadLibrary, loadStatus } from "./02-library.esm.js";
+import { orgMarkPreviewStale } from "./09b-organize.esm.js";
+import { intakeDraftDirty } from "./09c0-intake-model.esm.js";
 
 const S = MLD.state;
 export function refreshData() {
@@ -37,7 +39,7 @@ MLD.cmd.on("settings.refreshData", refreshData);
       if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
       // 顶部「最近入库」的待确认计数要跟着曲库一起更新；但用户正在改路径时
       // 不要整体重绘右侧详情，否则输入框会被重置回原值。
-      if (!MLD.intake.intakeDraftDirty()) MLD.cmd.run("intake.loadQueue");
+      if (!intakeDraftDirty()) MLD.cmd.run("intake.loadQueue");
     })
     .finally(() => { MLD.shared.refreshPromise = null; });
   return MLD.shared.refreshPromise;
@@ -58,7 +60,7 @@ export async function checkLibraryAutoRefresh() {
     if ((d.running || []).some(j => ["scan", "auto", "watchscan", "resolve"].includes(j.kind))) return;
     // 曲库统计变了，说明后台扫描/自动入库搬过文件：待整理预览可能已经和磁盘
     // 不一致。先标过期，用户下次进入时重算；不要直接覆盖用户正在改的路径。
-    MLD.organize.orgMarkPreviewStale();
+    orgMarkPreviewStale();
     await refreshData();
     toast(tr("曲库已更新，列表已自动刷新"), "ok");
   } catch (_) { /* 轮询失败静默，下一轮重试 */ }

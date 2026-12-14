@@ -26,6 +26,9 @@ import "./07-modal.esm.js";
 const { apiErrTexts, tr } = MLD.i18n;import { $, $$, api, esc, toast } from "./01-core.esm.js";
 import { loadLibrary } from "./02-library.esm.js";
 import { renderTree, selectedTracksInDir } from "./03-dir-tree.esm.js";
+import { coreNormPath } from "./03b-dir-tree-norm.esm.js";
+import { withDryRun } from "./06a-actions-core.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
 
 const S = MLD.state;
 // 表单模板在 03a1-dir-tags-form，加载晚于本段：运行时取。
@@ -39,7 +42,7 @@ export function openDirTagsEditor(dir, trackIds) {
     ? trackIds.map(x => (typeof x === "string" ? S.tracks[x] : x)).filter(Boolean)
     : selectedTracksInDir(dir);
   if (!tracks.length) return toast(tr("请先在右侧勾选要修改的曲目"), "err");
-  const folderName = MLD.tree.coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
+  const folderName = coreNormPath(dir).split("/").filter(Boolean).pop() || dir;
   const writable = tracks.filter(t => t.tag_writable);
   const readonly = tracks.length - writable.length;
   const first = tracks[0] || {};
@@ -47,8 +50,8 @@ export function openDirTagsEditor(dir, trackIds) {
   const preview = tracks.slice(0, 12).map(t => `<div class="cand-row" style="padding:3px 0">${esc(t.name || t.title || t.id)}</div>`).join("")
     + (tracks.length > 12 ? `<div class="hint muted" style="padding:3px 0">${tr("…还有 {n} 首", { n: tracks.length - 12 })}</div>` : "");
   let coverData = ""; // 选中的封面 data URL；空 = 不动封面
-  MLD.ui.showModal(tr("快速修改标签"), tr("文件夹：{path}", { path: MLD.tree.coreNormPath(dir) }),
-    dirTagsFormHtml({ path: MLD.tree.coreNormPath(dir), folderName, guessArtist, tracks, writable, readonly, preview }));
+  showModal(tr("快速修改标签"), tr("文件夹：{path}", { path: coreNormPath(dir) }),
+    dirTagsFormHtml({ path: coreNormPath(dir), folderName, guessArtist, tracks, writable, readonly, preview }));
   // 封面选择：本地读文件 → data URL 预览，不提前上传。
   const coverFile = $("#dteCoverFile");
   const showCover = (dataUrl) => {
@@ -74,7 +77,7 @@ export function openDirTagsEditor(dir, trackIds) {
     rd.readAsDataURL(f);
   });
   $$("#modalBody [data-dte]").forEach(b => b.addEventListener("click", async () => {
-    if (b.getAttribute("data-dte") === "no") return MLD.ui.hideModal();
+    if (b.getAttribute("data-dte") === "no") return hideModal();
     if (b.disabled) return;
     const albumName = ($("#dteAlbum") || {}).value.trim() || "";
     const albumArtist = ($("#dteArtist") || {}).value.trim() || "";
@@ -82,7 +85,7 @@ export function openDirTagsEditor(dir, trackIds) {
     if (!albumName && !albumArtist && !performer && !coverData) return toast(tr("专辑名、专辑艺人、演唱者、封面至少填/选一个"), "err");
     const btn = b; btn.disabled = true; const old = btn.textContent; btn.textContent = tr("写入中…");
     try {
-      const payload = MLD.actions.withDryRun({ dir, ids: tracks.map(t => t.id), album_name: albumName, album_artist: albumArtist, artist: performer });
+      const payload = withDryRun({ dir, ids: tracks.map(t => t.id), album_name: albumName, album_artist: albumArtist, artist: performer });
       if (coverData) {
         // 预检只需要「会有封面改动」这个事实：12MB 图 base64 后约 16MB，
         // 传一遍只为拿回“将会写入”，请求体和耗时都不划算。
@@ -90,7 +93,7 @@ export function openDirTagsEditor(dir, trackIds) {
         if (!payload.dry_run) payload.cover_data = coverData;
       }
       const r = await api("/api/tracks/tags/edit", { method: "POST", body: JSON.stringify(payload) });
-      MLD.ui.hideModal();
+      hideModal();
       await loadLibrary();
       renderTree(); MLD.cmd.run("main.render");
       const failed = r.failed || [];

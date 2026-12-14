@@ -12,6 +12,8 @@ import { tr } from "./00-i18n.js";
 import { $, $$, api, esc, toast } from "./01-core.esm.js";
 import { startJob, withDryRun } from "./06a-actions-core.esm.js";
 import { pvTrackPickable } from "./06b0-download-row.esm.js";
+import { pvCompareRows, pvTrackRows } from "./06b1a-download-compare.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
 
 // 行级对比与候选标签在 06b0-download-row，两块 HTML 在 06b1a，均先于本段加载。
 
@@ -23,8 +25,8 @@ export function renderDownloadPreview(d, opts) {
   const locked = items.filter(it => it.action === "locked").length;
   const similarSkip = items.filter(it => it.action === "skip" && it.diff).length;
   const noCand = items.filter(it => it.action === "no_candidate" || it.action === "no_slot").length;
-  const rows = MLD.actions.pvCompareRows(items, q);
-  const trackRows = MLD.actions.pvTrackRows(items, q);
+  const rows = pvCompareRows(items, q);
+  const trackRows = pvTrackRows(items, q);
   const pickableCount = items.filter(pvTrackPickable).length;
 
   const summary = tr("平台 {platform} · 缺歌词 {missing} · 差异大待确认 {coverable} · 差异不大跳过 {similar} · 锁定 {locked} · 无候选 {noCand}", {
@@ -35,7 +37,7 @@ export function renderDownloadPreview(d, opts) {
   const hint = q.forceAll
     ? tr("重新下载整张：左侧列出整张专辑曲目并默认勾选可下载项；perfect / manual 仍锁定，不会被覆盖。")
     : tr("左侧是整张专辑曲目，勾选决定这次写入哪几首；右侧只展开缺歌词和差异大的对比。perfect / manual 已锁定。");
-  MLD.ui.showModal(title, `${d.album_name || ""}${d.artist ? " · " + d.artist : ""}`, `
+  showModal(title, `${d.album_name || ""}${d.artist ? " · " + d.artist : ""}`, `
     <div class="hint" style="margin-bottom:8px">${summary}</div>
     <div class="hint" style="margin-bottom:10px">${hint}</div>
     <div class="album-download-layout">
@@ -94,7 +96,7 @@ export function renderDownloadPreview(d, opts) {
 
   $$("#modalFoot [data-pv]").forEach(b => b.addEventListener("click", async () => {
     const act = b.getAttribute("data-pv");
-    if (act === "cancel") return MLD.ui.hideModal();
+    if (act === "cancel") return hideModal();
     const sel = selIds();
     if (!sel.length) return toast(tr("先勾选要下载的曲目"));
     const selSet = new Set(sel);
@@ -104,7 +106,7 @@ export function renderDownloadPreview(d, opts) {
       mode: "selected",
       overwrite_ids: overwrites,
     });
-    MLD.ui.hideModal();
+    hideModal();
     await startJob(api("/api/download", { method: "POST", body: JSON.stringify(body) }),
       tr("下载歌词（{n} 首）", { n: sel.length }));
   }));
