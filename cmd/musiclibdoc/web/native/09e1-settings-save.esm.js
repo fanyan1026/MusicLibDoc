@@ -20,9 +20,11 @@ import "./09g2-settings-notify.esm.js";
  * @import tools: closeDrawer
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;import { configSaveBody } from "./09e0-config-payload.esm.js";
+
+const { tr } = MLD.i18n;import { $, toast } from "./01-core.esm.js";
+import { closeDrawer } from "./09a2-drawer.esm.js";
+import { renderCookieSaved } from "./09a2c-services-cookie.esm.js";
+import { configSaveBody } from "./09e0-config-payload.esm.js";
 
 const S = MLD.state;
 
@@ -73,11 +75,11 @@ export async function saveConfig() {
   // 打开设置看到空框误以为没保存。
   const netBox = $("#cfgCookieNetease"); if (netBox) netBox.value = "";
   const qqBox = $("#cfgCookieQq"); if (qqBox) qqBox.value = "";
-  MLD.services.renderCookieSaved();
+  renderCookieSaved();
   const savedCookies = [];
   if (newNetCookie) savedCookies.push(tr("网易云"));
   if (newQqCookie) savedCookies.push(tr("QQ 音乐"));
-  MLD.tools.closeDrawer();
+  closeDrawer();
   // 音乐目录/排除目录变了，后端正在后台重探：抽屉已关，给一句提示，
   // 用户重新打开设置就能看到新目录的自检结果。
   const dirsChanged = JSON.stringify(sortedDirs(body.music_dirs)) !== prevMusicDirs

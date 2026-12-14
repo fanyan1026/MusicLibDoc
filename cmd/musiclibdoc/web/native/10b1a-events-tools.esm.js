@@ -27,36 +27,47 @@ import "./09h1-settings-open.esm.js";
  * @import tools: openToolPage, renderToolFolders, setToolFolder
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
+
+import { $, $$ } from "./01-core.esm.js";
+import { openToolPage } from "./09a1-tool-pages.esm.js";
+import { renderToolFolders, setToolFolder } from "./09a1a-tool-init.esm.js";
+import { scanCue } from "./09a4-cue.esm.js";
+import { splitCue, tagCue } from "./09a4a-cue-actions.esm.js";
+import { runOrganize } from "./09b1-organize-run.esm.js";
+import { renderIntakeList } from "./09c1-intake-render.esm.js";
+import { setIntakeScope } from "./09c2-intake-actions.esm.js";
+import { applyOrgPreset, detectOrgStyle } from "./09d-regions.esm.js";
+import { forgetRegion, runRegionCheck, setRegionCategory } from "./09d1-regions-view.esm.js";
+import { openDrawer } from "./09h1-settings-open.esm.js";
 
 const S = MLD.state;
 
 export function bindToolEvents() {
   const btnCueScan = $("#btnCueScan");
-  if (btnCueScan) btnCueScan.addEventListener("click", MLD.services.scanCue);
+  if (btnCueScan) btnCueScan.addEventListener("click", scanCue);
   const cueBody = $("#cueBody");
   if (cueBody) {
     cueBody.addEventListener("click", (ev) => {
       const tagBtn = ev.target.closest("[data-cuetag]");
-      if (tagBtn) { MLD.services.tagCue(tagBtn); return; }
+      if (tagBtn) { tagCue(tagBtn); return; }
       const btn = ev.target.closest("[data-cuesplit]");
-      if (btn) MLD.services.splitCue(btn);
+      if (btn) splitCue(btn);
     });
   }
   const btnOrgRun = $("#btnOrgRun");
-  if (btnOrgRun) btnOrgRun.addEventListener("click", MLD.organize.runOrganize);
+  if (btnOrgRun) btnOrgRun.addEventListener("click", runOrganize);
   const selOrgStyle = $("#cfgOrgStyle");
-  if (selOrgStyle) selOrgStyle.addEventListener("change", MLD.regions.applyOrgPreset);
+  if (selOrgStyle) selOrgStyle.addEventListener("change", applyOrgPreset);
   const btnOrgDetect = $("#btnOrgDetect");
-  if (btnOrgDetect) btnOrgDetect.addEventListener("click", MLD.regions.detectOrgStyle);
+  if (btnOrgDetect) btnOrgDetect.addEventListener("click", detectOrgStyle);
   const btnRegionCheck = $("#btnRegionCheck");
-  if (btnRegionCheck) btnRegionCheck.addEventListener("click", MLD.regions.runRegionCheck);
+  if (btnRegionCheck) btnRegionCheck.addEventListener("click", runRegionCheck);
   // 左侧「待整理」下的两个页面：和歌手/专辑、目录一样是四个互斥的 tab。
   // 工具页入口：待整理 / CUE 分割 / 最近入库，和歌手-专辑、目录互斥。
   $$(".side-tab[data-tool]").forEach(b => b.addEventListener("click", () => {
     const name = b.getAttribute("data-tool");
     if (S.toolPage === name) return;
-    MLD.tools.openToolPage(name);
+    openToolPage(name);
   }));
   // 工具页左侧的文件夹分组：只过滤右侧列表，不重新请求。
   const toolTree = $("#toolTree");
@@ -65,14 +76,14 @@ export function bindToolEvents() {
       const row = ev.target.closest("[data-intake-id]");
       if (row) {
         S.intakeSel = row.getAttribute("data-intake-id");
-        MLD.intake.renderIntakeList();
+        renderIntakeList();
         MLD.cmd.run("intake.renderIntakeDetail");
         return;
       }
       const b = ev.target.closest("[data-folder]");
       if (!b) return;
-      MLD.tools.setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
-      MLD.tools.renderToolFolders();
+      setToolFolder(S.toolPage, b.getAttribute("data-folder") || "");
+      renderToolFolders();
       if (S.toolPage === "organize" && S.orgPreviewData) MLD.cmd.run("organize.renderOrganizePreview", S.orgPreviewData);
       if (S.toolPage === "cue" && S.cueData) MLD.cmd.run("services.renderCueList", S.cueData);
     });
@@ -81,21 +92,21 @@ export function bindToolEvents() {
   if (intakeScopeTabs) {
     intakeScopeTabs.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-intake-scope]");
-      if (btn) MLD.intake.setIntakeScope(btn.getAttribute("data-intake-scope"));
+      if (btn) setIntakeScope(btn.getAttribute("data-intake-scope"));
     });
   }
   const btnIntakeReload = $("#btnIntakeReload");
   if (btnIntakeReload) btnIntakeReload.addEventListener("click", () => MLD.cmd.run("intake.loadQueue"));
   // 整理参数统一放回设置里：工作台的「整理设置」只是打开设置抽屉的快捷入口。
   const btnToolCfg = $("#btnToolCfg");
-  if (btnToolCfg) btnToolCfg.addEventListener("click", () => MLD.settings.openDrawer("library"));
+  if (btnToolCfg) btnToolCfg.addEventListener("click", () => openDrawer("library"));
   // 地区缓存列表里的「忘记」：删掉一条，下次识别会重新查。
   const orgRegionBody = $("#orgRegionBody");
   if (orgRegionBody) {
     orgRegionBody.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-regionforget]");
       if (btn) {
-        MLD.regions.forgetRegion(btn.getAttribute("data-regionforget"));
+        forgetRegion(btn.getAttribute("data-regionforget"));
         return;
       }
       // 「归类」：把同行输入框里的类别固定给这位艺人。
@@ -103,7 +114,7 @@ export function bindToolEvents() {
       if (setBtn) {
         const key = setBtn.getAttribute("data-regionset");
         const inp = ev.target.closest("td").querySelector("[data-regioncat]");
-        MLD.regions.setRegionCategory(key, inp ? inp.value : "");
+        setRegionCategory(key, inp ? inp.value : "");
       }
     });
   }

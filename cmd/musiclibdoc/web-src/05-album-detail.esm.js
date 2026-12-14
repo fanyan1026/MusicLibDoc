@@ -11,9 +11,13 @@
  * @import cmd: on
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, mediaUrl } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, $$, esc, mediaUrl } from "./01-core.esm.js";
+import { ensureAlbumTracks } from "./02-library.esm.js";
+import { updateSelInfo } from "./04a-selection.esm.js";
+import { renderMenu } from "./04b2-category-menu.esm.js";
+import { albumStateTags } from "./04d2-album-badges.esm.js";
 
 const S = MLD.state;
 
@@ -41,11 +45,11 @@ export async function openAlbum(id) {
   S.filter = "all";
   S.statKind = null;
   if (isNarrow()) setSidebar(false);
-  MLD.main.renderMenu();
+  renderMenu();
   // 曲目明细不在首屏下发：先画专辑头，补拉曲目后再画曲目列表。
   S.detailLoading = true;
   renderDetail();
-  await MLD.library.ensureAlbumTracks(id);
+  await ensureAlbumTracks(id);
   // 补拉期间用户可能已切回网格或打开了另一张专辑：此时不能再画这张旧视图，
   // 也不能把新专辑的 detailLoading 提前清掉。
   if (S.view !== "detail" || S.currentAlbum !== id) return;
@@ -63,7 +67,7 @@ export function renderDetail() {
     <div class="detail-head">
       ${al.cover ? `<img src="${mediaUrl(al.cover)}" onerror="this.style.display='none'">` : ""}
       <div>
-        <h2>${esc(al.name)} ${MLD.main.albumStateTags(al)}</h2>
+        <h2>${esc(al.name)} ${albumStateTags(al)}</h2>
         <p>${esc(al.artist)} · ${tr("{n} 首", { n: al.stats.tracks })}${(al.discs || 0) > 1 ? tr(" · {n} 碟（已合并不拆分）", { n: al.discs }) : ""} · ${tr("{n} 首缺歌词 · {issues} 处问题", { n: al.stats.missing, issues: al.stats.issues })}</p>
         ${(al.songs_total || 0) > 0 && al.stats.tracks > al.songs_total ? `<p style="font-size:12px;color:var(--amber);margin:2px 0 0">${tr("提醒：本地 {local} 首，平台专辑 {platform} 首；多出的 {extra} 首没有平台槽位，不会按歌名换源。", { local: al.stats.tracks, platform: al.songs_total, extra: al.stats.tracks - al.songs_total })}</p>` : ""}
         ${al.name_source ? `<p class="muted" style="font-size:12px">${tr("专辑名来源：{source}", { source: esc(al.name_source) })}${al.platform_id ? " · id " + esc(al.platform_id) : ""}${al.year ? " · " + al.year : ""}${al.dir_name && al.dir_name !== al.name ? tr("｜文件夹名：{name}", { name: esc(al.dir_name) }) : ""}</p>` : ""}
@@ -89,7 +93,7 @@ export function renderDetail() {
   $$("#mainView [data-tk]").forEach(box => box.addEventListener("change", () => {
     const tid = box.getAttribute("data-tk");
     if (box.checked) S.selTracks.add(tid); else S.selTracks.delete(tid);
-    MLD.main.updateSelInfo();
+    updateSelInfo();
   }));
 }
 

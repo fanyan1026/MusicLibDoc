@@ -6,8 +6,10 @@
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { esc, api, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { api, esc, toast } from "./01-core.esm.js";
+import { loadLibrary } from "./02-library.esm.js";
 
 /* 取消专辑平台匹配：确认、提交与局部刷新 */
 // 取消专辑的平台匹配：只清匹配元数据，不动音频标签/歌词/扫描分组。
@@ -24,7 +26,7 @@ export async function unmatchAlbum(al) {
     }
     toast(tr("已取消匹配"));
     try {
-      await MLD.library.loadLibrary();
+      await loadLibrary();
       MLD.cmd.run("main.render");
     } catch (e) {
       toast(tr("已取消匹配，但刷新列表失败，请刷新页面查看"), "warn");

@@ -16,9 +16,11 @@ import "./08a1-job-modal.esm.js";
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, jobPct } from "./01-core.esm.js";
-const { tr, trJobTitle, trJobMessage, trJobLog } = MLD.i18n;const S = MLD.state;
+
+const { tr, trJobLog, trJobMessage, trJobTitle } = MLD.i18n;import { $, esc, jobPct } from "./01-core.esm.js";
+import { syncJobbarSpace } from "./06a-actions-core.esm.js";
+
+const S = MLD.state;
 
 // 结果汇总（统计行 + 明细表 + 折叠块）在 08a-job-result，加载晚于本段。
 const jobResultHtml = (...a) => MLD.jobs.jobResultHtml(...a);
@@ -55,7 +57,7 @@ export function renderJob(j) {
   }
   if (S.jobDetailOpen) MLD.jobs.renderJobDetail(j);
   MLD.cmd.run("jobs.syncJobClose");
-  MLD.actions.syncJobbarSpace();
+  syncJobbarSpace();
 }
 
 /* 任务条：标题/阶段/进度/日志；结果汇总见 08a-job-result。 */

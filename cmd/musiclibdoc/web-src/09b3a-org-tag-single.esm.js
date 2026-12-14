@@ -7,9 +7,10 @@
  * @import ui: hideModal, showModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, api, esc, toast } from "./01-core.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
 import { previewOrganize } from "./09b-organize.esm.js";
 
 const S = MLD.state;
@@ -24,7 +25,7 @@ export function openOrgTagEditor(src) {
   }
   const val = (x) => esc(x == null ? "" : String(x));
   const base = it.src.replace(/\\/g, "/").split("/").pop() || it.src;
-  MLD.ui.showModal(tr("修改标签"), base, `
+  showModal(tr("修改标签"), base, `
     <div class="hint">${tr("只改这个文件的标签，不动它当前的位置；保存后会自动重新预览，目标路径按新标签重算。框里的值可能是自动推断出来的（文件名、目录名、专辑艺人），确认无误可直接采用。")}</div>
     <div class="tag-form">
       <label class="vfield wide"><span class="vlabel">${tr("标题")}</span><input id="orgTagTitle" type="text" value="${val(it.title)}"></label>
@@ -36,7 +37,7 @@ export function openOrgTagEditor(src) {
       <label class="vfield"><span class="vlabel">${tr("碟号")}</span><input id="orgTagDisc" type="text" placeholder="${tr("如 1，留空清除")}" value="${val(it.disc)}"></label>
     </div>`,
   `<button class="btn ghost" id="orgTagCancel">${tr("取消")}</button><button class="btn primary" id="orgTagSave">${tr("保存标签")}</button>`);
-  $("#orgTagCancel").addEventListener("click", () => MLD.ui.hideModal());
+  $("#orgTagCancel").addEventListener("click", () => hideModal());
   $("#orgTagSave").addEventListener("click", async () => {
     const btn = $("#orgTagSave");
     btn.disabled = true;
@@ -52,7 +53,7 @@ export function openOrgTagEditor(src) {
     };
     try {
       await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
-      MLD.ui.hideModal();
+      hideModal();
       toast(tr("标签已保存，正在按新标签重新预览"));
       previewOrganize();
     } catch (e) {

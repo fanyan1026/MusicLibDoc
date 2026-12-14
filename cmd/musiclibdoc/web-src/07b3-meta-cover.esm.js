@@ -6,9 +6,10 @@
  * @import ui: pickImageAsJPEG
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { mediaUrl, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, mediaUrl, toast } from "./01-core.esm.js";
+import { pickImageAsJPEG } from "./07b2-cover-picker.esm.js";
 
 /* 单曲标签编辑里的封面块：只对「单首」出现，选图后压 JPEG 只嵌入这一首。
    HTML 生成与选择/恢复的绑定都在这里，保存时由 07b 取 pending 结果。 */
@@ -39,7 +40,7 @@ export function wireMetaCover(oneTrack) {
   const originalCover = coverImg.getAttribute("src");
   $("#meCoverPick").addEventListener("click", async () => {
     try {
-      const data = await MLD.ui.pickImageAsJPEG();
+      const data = await pickImageAsJPEG();
       if (!data) return;
       pendingCover = data;
       coverImg.src = data;

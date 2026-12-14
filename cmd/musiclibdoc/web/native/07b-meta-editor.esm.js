@@ -21,9 +21,10 @@ import "./07b3-meta-cover.esm.js";
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, toast } from "./01-core.esm.js";
-const { tr, apiErrTexts } = MLD.i18n;import { showModal, hideModal } from "./07-modal.esm.js";
+
+const { apiErrTexts, tr } = MLD.i18n;import { $, esc, toast } from "./01-core.esm.js";
+import { loadLibrary } from "./02-library.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
 
 const S = MLD.state;
 
@@ -123,7 +124,7 @@ export function openMetaEditor(tracks, opts) {
     try {
       const r = await MLD.net.api("/api/album/meta/edit", { method: "POST", body: JSON.stringify(payload) });
       hideModal();
-      await MLD.library.loadLibrary();
+      await loadLibrary();
       MLD.cmd.run("tree.renderTree");
       MLD.cmd.run("main.render");
       const failed = (r.failed || []);

@@ -21,9 +21,13 @@ import "./05a-album-grid.esm.js";
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, esc } from "./01-core.esm.js";
+import { renderTrackResults } from "./02b1-library-track-stats.esm.js";
+import { renderDirTracks } from "./02b2-library-dir-tracks.esm.js";
+import { updateSelInfo } from "./04a-selection.esm.js";
+
+const S = MLD.state;
 
 /* 主视图：根据当前模式选择目录网格 / 类目结果 / 专辑详情。
    类目菜单在 04b2 里，加载晚于本段，统一走 MLD.main.renderMenu 运行时取。 */
@@ -31,7 +35,7 @@ export function renderMain() {
   // 待整理工作台是独立页面：后台刷新（扫描/整理任务回调）不能把它顶回乐库视图。
   if (S.toolPage) return;
   MLD.main.renderMenu();
-  MLD.main.updateSelInfo();
+  updateSelInfo();
   // 目录模式也显示右侧搜索框：搜的是右侧曲目列表（歌曲/演唱者），与专辑模式共用同一个输入框。
   const showSearch = S.sideTab === "dir" || (!(S.view === "tracks" && S.statKind) && !(S.view === "detail" && S.currentAlbum));
   $("#mainSearch").classList.toggle("hidden", !showSearch);
@@ -55,8 +59,8 @@ export function renderMain() {
 
   // 目录模式是独立模式：右侧永远是曲目列表（未选目录时 renderDirTracks 内部显示引导），
   // 绝不再掉到专辑网格。专辑模式才走下面的 tracks / detail / grid。
-  if (S.sideTab === "dir") return MLD.library.renderDirTracks();
-  if (S.view === "tracks" && S.statKind) return MLD.library.renderTrackResults();
+  if (S.sideTab === "dir") return renderDirTracks();
+  if (S.view === "tracks" && S.statKind) return renderTrackResults();
   if (S.view === "detail" && S.currentAlbum) return MLD.cmd.run("detail.renderDetail");
   $("#mainView").onclick = null;
   return MLD.detail.renderGrid();

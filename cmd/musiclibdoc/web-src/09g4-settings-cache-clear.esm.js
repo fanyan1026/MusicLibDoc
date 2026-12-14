@@ -9,9 +9,10 @@
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @import cmd: run
  */
-import { $ } from "./01-core.esm.js";
-import { api, toast } from "./01-core.esm.js";
+
 import { tr, trApiItem, trServer } from "./00-i18n.js";
+import { $, api, toast } from "./01-core.esm.js";
+import { loadCacheInfo } from "./09g-settings-panels.esm.js";
 
 export function clearCoverCache() {
   MLD.cmd.run("ui.confirmDo", tr("清理封面缓存"),
@@ -31,7 +32,7 @@ export function clearCoverCache() {
         toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {
         if (btn) btn.textContent = tr("清理封面缓存");
-        await MLD.settings.loadCacheInfo();
+        await loadCacheInfo();
       }
     });
 }
@@ -51,7 +52,7 @@ export function clearPlayCache() {
         toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {
         if (btn) btn.textContent = tr("清理试听缓存");
-        await MLD.settings.loadCacheInfo();
+        await loadCacheInfo();
       }
     });
 }

@@ -8,9 +8,11 @@
  * @import tools: orgCategoryTablePayload, orgRegionsPayload, renderToolFolders, toolFilteredItems
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, api, esc } from "./01-core.esm.js";
+import { orgCategoryTablePayload, orgRegionsPayload } from "./09a0-tools-categories.esm.js";
+import { renderToolFolders, toolFilteredItems } from "./09a1a-tool-init.esm.js";
 
 const S = MLD.state;
 
@@ -24,7 +26,7 @@ const S = MLD.state;
 export function orgFormSnapshot() {
   const v = (id, def = "") => { const el = $("#" + id); return el && typeof el.value === "string" ? el.value : def; };
   const c = (id, def) => { const el = $("#" + id); return el ? !!el.checked : def; };
-  const cat = MLD.tools.orgCategoryTablePayload();
+  const cat = orgCategoryTablePayload();
   return {
     inbox: v("cfgOrgInbox").trim(),
     root: v("cfgOrgRoot").trim(),
@@ -38,7 +40,7 @@ export function orgFormSnapshot() {
     ffmpeg_path: v("cfgOrgFfmpegPath").trim(),
     categories: cat.categories,
     // 与保存时同一套取值：预览/执行看到的就是表格当前的样子。
-    regions: MLD.tools.orgRegionsPayload(),
+    regions: orgRegionsPayload(),
   };
 }
 
@@ -90,13 +92,13 @@ export async function previewOrganize() {
     // 否则这份刚算出来的列表会被当成最新结果。
     if (staleSeq === orgStaleMarkSeq) orgClearPreviewStale();
     else orgMarkPreviewStale();
-    MLD.tools.renderToolFolders();
+    renderToolFolders();
     MLD.cmd.run("organize.renderOrganizePreview", d);
   } catch (e) {
     if (seq !== orgPreviewSeq) return;
     if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("预览失败"))}</div>`;
     S.orgPreviewData = { items: [], failed: true };
-    MLD.tools.renderToolFolders();
+    renderToolFolders();
   } finally {
     if (seq === orgPreviewSeq && btn) { btn.disabled = false; btn.textContent = tr("预览整理"); }
   }
@@ -121,7 +123,7 @@ export function orgDropItem(src, deletedSource) {
   // 只有真的删了源文件，待整理目录里的总数才少一首；保留源文件时它下次还会出现。
   if (deletedSource && s.inbox_total != null) s.inbox_total = Math.max(0, s.inbox_total - 1);
   const meta = $("#orgPreviewMeta");
-  if (meta) meta.outerHTML = MLD.organize.orgPreviewMeta(d, MLD.tools.toolFilteredItems(d, "organize").length);
+  if (meta) meta.outerHTML = MLD.organize.orgPreviewMeta(d, toolFilteredItems(d, "organize").length);
 }
 
 // 待整理按「目标专辑目录」分组：同一张专辑的文件一次入库，不用逐首点。

@@ -10,9 +10,10 @@
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api, toast } from "./01-core.esm.js";
-import { tr, trId, trServer, trApiItem } from "./00-i18n.js";
+
+import { tr, trApiItem, trId, trServer } from "./00-i18n.js";
+import { $, api, esc, toast } from "./01-core.esm.js";
+import { ensureAlbumTracks } from "./02-library.esm.js";
 
 const S = MLD.state;
 /* 选中状态与批量标记：选择信息、局部回写、批量标记、专辑标记 */
@@ -74,7 +75,7 @@ export async function markAlbums(ids, flag, value) {
   if (!ids.length) return toast(tr("先勾选专辑"), "err");
   const tids = [];
   for (const al of (S.lib.albums || []).filter(a => ids.includes(a.id))) {
-    await MLD.library.ensureAlbumTracks(al.id);
+    await ensureAlbumTracks(al.id);
     (al.tracks || []).forEach(t => tids.push(t.id));
   }
   if (!tids.length) return toast(tr("选中的专辑没有曲目"), "err");

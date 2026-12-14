@@ -16,9 +16,12 @@ import "./07-modal.esm.js";
  * @import ui: hideModal, showModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, api, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;// 行级对比与候选标签在 06b0-download-row，两块 HTML 在 06b1a，均先于本段加载。
+
+const { tr } = MLD.i18n;import { $, $$, api, esc, toast } from "./01-core.esm.js";
+import { startJob, withDryRun } from "./06a-actions-core.esm.js";
+import { pvTrackPickable } from "./06b0-download-row.esm.js";
+
+// 行级对比与候选标签在 06b0-download-row，两块 HTML 在 06b1a，均先于本段加载。
 
 export function renderDownloadPreview(d, opts) {
   const q = opts || {};
@@ -30,7 +33,7 @@ export function renderDownloadPreview(d, opts) {
   const noCand = items.filter(it => it.action === "no_candidate" || it.action === "no_slot").length;
   const rows = MLD.actions.pvCompareRows(items, q);
   const trackRows = MLD.actions.pvTrackRows(items, q);
-  const pickableCount = items.filter(MLD.actions.pvTrackPickable).length;
+  const pickableCount = items.filter(pvTrackPickable).length;
 
   const summary = tr("平台 {platform} · 缺歌词 {missing} · 差异大待确认 {coverable} · 差异不大跳过 {similar} · 锁定 {locked} · 无候选 {noCand}", {
     platform: esc((d.platform && (d.platform.source + " · " + d.platform.name)) || ""),
@@ -104,13 +107,13 @@ export function renderDownloadPreview(d, opts) {
     if (!sel.length) return toast(tr("先勾选要下载的曲目"));
     const selSet = new Set(sel);
     const overwrites = items.filter(it => selSet.has(it.id) && it.status !== "missing").map(it => it.id);
-    const body = MLD.actions.withDryRun({
+    const body = withDryRun({
       ids: sel,
       mode: "selected",
       overwrite_ids: overwrites,
     });
     MLD.ui.hideModal();
-    await MLD.actions.startJob(api("/api/download", { method: "POST", body: JSON.stringify(body) }),
+    await startJob(api("/api/download", { method: "POST", body: JSON.stringify(body) }),
       tr("下载歌词（{n} 首）", { n: sel.length }));
   }));
 }

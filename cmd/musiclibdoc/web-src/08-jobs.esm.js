@@ -7,8 +7,10 @@
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $ } from "./01-core.esm.js";
+import { applyLiveResolveItems, renderMainKeepScroll } from "./06b-download-fix.esm.js";
 
 const S = MLD.state;
 
@@ -113,8 +115,8 @@ export async function applyWatcherJob(w, j) {
   if (w.id === S.jobId) MLD.cmd.run("jobs.renderJob", j);
   // 匹配过程中静默更新当前列表：只改动已命中的专辑卡片，不弹提示、不整库拉取。
   if (w.kind === "resolve") {
-    const liveChanged = MLD.actions.applyLiveResolveItems(j, w);
-    if (liveChanged && (S.view === "albums" || S.view === "detail")) MLD.actions.renderMainKeepScroll();
+    const liveChanged = applyLiveResolveItems(j, w);
+    if (liveChanged && (S.view === "albums" || S.view === "detail")) renderMainKeepScroll();
   }
   if (JOB_FINAL.includes(j.status)) await MLD.cmd.run("jobs.finishWatcher", w, j);
 }

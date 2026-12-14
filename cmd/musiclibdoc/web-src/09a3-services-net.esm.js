@@ -6,9 +6,10 @@
  * @import i18n: apiErrTexts, tr, trApiItem
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api } from "./01-core.esm.js";
-import { tr, trApiItem, apiErrTexts } from "./00-i18n.js";
+
+import { apiErrTexts, tr, trApiItem } from "./00-i18n.js";
+import { $, api, esc } from "./01-core.esm.js";
+import { runQueryJob } from "./06a-actions-core.esm.js";
 
 /* 网络诊断：DNS / TCP / TLS / HTTP 分层结果 */
 export function renderNet(d) {
@@ -52,7 +53,7 @@ export async function lookupArtistAliases() {
   info.innerHTML = `<span class="muted">${tr("正在逐个查询网易云歌手搜索，歌手多时需要一会儿…")}</span>`;
   try {
     // 联网查询最多 120 秒，改为后台任务避免网关 504；结果从 job.summary 取回。
-    const d = await MLD.actions.runQueryJob(api("/api/artist-aliases/suggest", { method: "POST", body: "{}" }), tr("联网查询歌手别名"));
+    const d = await runQueryJob(api("/api/artist-aliases/suggest", { method: "POST", body: "{}" }), tr("联网查询歌手别名"));
     if (d.__error__) throw new Error(d.__error__);
     const box = $("#cfgArtistAliases");
     const existing = new Set(box.value.split("\n").map(s => s.trim()).filter(Boolean));

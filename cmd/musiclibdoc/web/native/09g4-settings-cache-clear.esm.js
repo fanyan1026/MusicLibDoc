@@ -15,9 +15,11 @@ import "./09g-settings-panels.esm.js";
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @import cmd: run
  */
-import { $ } from "./01-core.esm.js";
-import { api, toast } from "./01-core.esm.js";
-const { tr, trApiItem, trServer } = MLD.i18n;export function clearCoverCache() {
+
+const { tr, trApiItem, trServer } = MLD.i18n;import { $, api, toast } from "./01-core.esm.js";
+import { loadCacheInfo } from "./09g-settings-panels.esm.js";
+
+export function clearCoverCache() {
   MLD.cmd.run("ui.confirmDo", tr("清理封面缓存"),
     tr("清理 <code>data/covers</code> 下所有「曲库无引用」的封面：包括内容寻址缓存（<code>obj/</code>）、旧版 <code>embedded-*.jpg</code> 和专辑目录缩略图（32/64 位十六进制命名，删除后按需重建）。<br>刚写入 2 分钟内的文件会保留（防止误删正在落盘的新封面），正在扫描时会被拒绝；专辑目录里的 <code>cover.jpg</code> 和音乐文件不会被删除。"),
     tr("确认清理"), async () => {
@@ -35,7 +37,7 @@ const { tr, trApiItem, trServer } = MLD.i18n;export function clearCoverCache() {
         toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {
         if (btn) btn.textContent = tr("清理封面缓存");
-        await MLD.settings.loadCacheInfo();
+        await loadCacheInfo();
       }
     });
 }
@@ -55,7 +57,7 @@ export function clearPlayCache() {
         toast(tr("清理失败：{error}", { error: e.message }), "err");
       } finally {
         if (btn) btn.textContent = tr("清理试听缓存");
-        await MLD.settings.loadCacheInfo();
+        await loadCacheInfo();
       }
     });
 }

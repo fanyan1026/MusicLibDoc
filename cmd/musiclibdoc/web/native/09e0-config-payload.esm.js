@@ -14,8 +14,11 @@ import "./09g2-settings-notify.esm.js";
  * @import tools: orgCategoryTablePayload, orgRegionsPayload
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $ } from "./01-core.esm.js";
+import { orgCategoryTablePayload, orgRegionsPayload } from "./09a0-tools-categories.esm.js";
+
+const S = MLD.state;
 
 export function configSaveBody() {
   // 统一兜底取值：浏览器缓存了旧 HTML、或某个控件被条件隐藏时，
@@ -87,8 +90,8 @@ export function configSaveBody() {
       })(),
       // 分类规则与地区类别表一起保存：表格里的类别名会补进分类规则，
       // 「库里文件夹叫什么」「哪些国家码算这一类」都从表里取。
-      categories: MLD.tools.orgCategoryTablePayload().categories,
-      regions: MLD.tools.orgRegionsPayload(),
+      categories: orgCategoryTablePayload().categories,
+      regions: orgRegionsPayload(),
     },
     notify: MLD.settings.notifyFormBody(),
   };

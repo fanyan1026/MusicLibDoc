@@ -4,7 +4,9 @@
  * @import dom: $
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 import { $ } from "./01-core.esm.js";
+import { cancelModalJobs } from "./06b3-modal-jobs.esm.js";
 
 const S = MLD.state;
 
@@ -30,7 +32,7 @@ export function hideModal() {
   const closing = MLD.shared.modalRequestSeq;
   MLD.shared.modalRequestSeq++;
   // 关闭弹窗即取消它启动的后台查询任务（查询类任务只为渲染弹窗，关了就没意义）。
-  MLD.actions.cancelModalJobs(closing);
+  cancelModalJobs(closing);
   if (S.player) { try { S.player.pause(); } catch (e) {} S.player = null; }
   $("#modal").classList.add("hidden");
 }

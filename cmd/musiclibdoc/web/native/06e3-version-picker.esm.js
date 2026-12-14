@@ -19,9 +19,12 @@ import "./07-modal.esm.js";
  * @import cmd: on
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, api } from "./01-core.esm.js";
-const { tr } = MLD.i18n;import { versionListHtml } from "./06e3-version-list.esm.js";
+
+const { tr } = MLD.i18n;import { $, $$, api, esc } from "./01-core.esm.js";
+import { runQueryJob } from "./06a-actions-core.esm.js";
+import { fallbackAlbumTracks } from "./06c-actions-album.esm.js";
+import { bindVersionSearch, versionSearchHtml } from "./06e1-version-search.esm.js";
+import { versionListHtml } from "./06e3-version-list.esm.js";
 
 const S = MLD.state;
 /* 专辑版本候选查询与选版流程；候选列表模板在 06e3-version-list（加载早于本段）。
@@ -42,25 +45,25 @@ export async function openVersions(albumId, opts) {
   if (q2.platforms) qs.push("platforms=" + encodeURIComponent(q2.platforms));
   try {
     // 专辑版本查询改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = (await MLD.actions.runQueryJob(api("/api/album/versions?" + qs.join("&")), tr("查询专辑版本"), request)) || {};
+    const d = (await runQueryJob(api("/api/album/versions?" + qs.join("&")), tr("查询专辑版本"), request)) || {};
     if (!MLD.ui.isCurrentModalRequest(request)) return;
-    const searchBar = MLD.actions.versionSearchHtml({
+    const searchBar = versionSearchHtml({
       name: q2.album_name || (d && (d.query || d.hint)) || al.name || "",
       artist: q2.artist || (d && d.artist) || al.artist || "",
       platforms: q2.platforms || "all",
     });
     if (d.__error__) {
       $("#modalBody").innerHTML = searchBar + `<div class="empty">${tr("版本查询失败：{error}", { error: esc(d.__error__) })}</div>`;
-      MLD.actions.bindVersionSearch(albumId, q2);
+      bindVersionSearch(albumId, q2);
       return;
     }
     const { html: listHtml, versions, others } = versionListHtml(d, q2, al);
     $("#modalBody").innerHTML = searchBar + listHtml;
-    MLD.actions.bindVersionSearch(albumId, q2);
+    bindVersionSearch(albumId, q2);
     const fbBtn = $("#vTrackFallback");
     if (fbBtn) fbBtn.addEventListener("click", () => {
       MLD.ui.hideModal();
-      MLD.actions.fallbackAlbumTracks([albumId]);
+      fallbackAlbumTracks([albumId]);
     });
     $$("#modalBody [data-pick]").forEach(b => b.addEventListener("click", () =>
       MLD.actions.pickAlbumVersion(albumId, versions[Number(b.getAttribute("data-pick"))] || {}, q2, request)));
@@ -71,12 +74,12 @@ export async function openVersions(albumId, opts) {
     }));
   } catch (e) {
     if (!MLD.ui.isCurrentModalRequest(request)) return;
-    $("#modalBody").innerHTML = MLD.actions.versionSearchHtml({
+    $("#modalBody").innerHTML = versionSearchHtml({
       name: q2.album_name || al.name || "",
       artist: q2.artist || al.artist || "",
       platforms: q2.platforms || "all",
     }) + `<div class="empty">${tr("版本查询失败：{error}", { error: esc(e.message) })}</div>`;
-    MLD.actions.bindVersionSearch(albumId, q2);
+    bindVersionSearch(albumId, q2);
   }
 }
 

@@ -26,7 +26,10 @@ import "./07b1-lyric-editor.esm.js";
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 const { tr } = MLD.i18n;import { toast } from "./01-core.esm.js";
+import { openDirTagsEditor } from "./03a-dir-tags.esm.js";
+import { albumUiState } from "./04c-album-actions.esm.js";
 
 const S = MLD.state;
 
@@ -34,7 +37,7 @@ const S = MLD.state;
    详情页渲染与页脚绑定在 05 里，本段加载在其后。 */
 
 export function albumDetailPlan(al) {
-  const ui = MLD.main.albumUiState(al);
+  const ui = albumUiState(al);
   let primary, secondary;
   if (!ui.matched) {
     primary = { act: "autoresolve", label: tr("匹配专辑"), title: tr("只建立平台专辑映射，不下载歌词") };
@@ -83,7 +86,7 @@ export function handleDetailAction(al, act, btn) {
     // 整张改标签：把这张专辑的曲目直接交给批量编辑器，不改用户当前的勾选。
     const dir = al.dir || al.path || "";
     if (!dir) toast(tr("这张专辑没有目录路径，无法整张改标签"), "err");
-    else MLD.tree.openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
+    else openDirTagsEditor(dir, (al.tracks || []).map(t => S.tracks[t.id] || t));
   }
   else if (act === "verifyalbum") MLD.actions.verifyContent([al.id]);
   else if (act === "cand") MLD.ui.openCandidates(btn.getAttribute("data-track"));

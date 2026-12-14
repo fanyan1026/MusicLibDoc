@@ -12,8 +12,11 @@ import "./02-library.esm.js";
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { esc, api, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;/* 取消专辑平台匹配：确认、提交与局部刷新 */
+
+const { tr } = MLD.i18n;import { api, esc, toast } from "./01-core.esm.js";
+import { loadLibrary } from "./02-library.esm.js";
+
+/* 取消专辑平台匹配：确认、提交与局部刷新 */
 // 取消专辑的平台匹配：只清匹配元数据，不动音频标签/歌词/扫描分组。
 // 若这张卡是同平台合并出来的，把被合并的 album_id 一起清掉，否则其中一张
 // 仍留着旧匹配，重新打开又会合回来。
@@ -28,7 +31,7 @@ export async function unmatchAlbum(al) {
     }
     toast(tr("已取消匹配"));
     try {
-      await MLD.library.loadLibrary();
+      await loadLibrary();
       MLD.cmd.run("main.render");
     } catch (e) {
       toast(tr("已取消匹配，但刷新列表失败，请刷新页面查看"), "warn");

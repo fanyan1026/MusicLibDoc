@@ -9,15 +9,17 @@
  * @import tools: renderToolFolders
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { api, toast } from "./01-core.esm.js";
+
 import { tr, trOrganizeNote } from "./00-i18n.js";
-import { renderIntakeScopeTabs, renderIntakeList } from "./09c1-intake-render.esm.js";
+import { $, api, toast } from "./01-core.esm.js";
+import { startJob } from "./06a-actions-core.esm.js";
+import { renderToolFolders } from "./09a1a-tool-init.esm.js";
+import { renderIntakeList, renderIntakeScopeTabs } from "./09c1-intake-render.esm.js";
 
 const S = MLD.state;
 
 export function initIntakeTool() {
-  MLD.tools.renderToolFolders();
+  renderToolFolders();
   renderIntakeScopeTabs();
   // 进入页面先丢掉上一次的局部缓存：不在页面时只拉 1 条用于计数，
   // 直接拿它渲染会把完整队列画成一首。
@@ -80,8 +82,8 @@ export async function saveIntakePath(it) {
 
 export function triggerIntakeScan() {
   // 移动/改标签后曲库索引还指着旧路径或旧标签，必须重扫一次才对得上。
-  if (typeof MLD.actions.startJob !== "function") return;
-  MLD.actions.startJob(api("/api/scan", { method: "POST", body: JSON.stringify({ bi: S.bi || "std" }) }), tr("扫描曲库"));
+  if (typeof startJob !== "function") return;
+  startJob(api("/api/scan", { method: "POST", body: JSON.stringify({ bi: S.bi || "std" }) }), tr("扫描曲库"));
 }
 
 /* 最近入库动作：初始化、范围切换、保存新路径与重扫。 */

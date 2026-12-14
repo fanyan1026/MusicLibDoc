@@ -9,9 +9,10 @@
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, api, esc, toast } from "./01-core.esm.js";
+import { renderMenu } from "./04b2-category-menu.esm.js";
 
 const S = MLD.state;
 /* ---------------- 最近入库 ---------------- */
@@ -81,7 +82,7 @@ export async function loadIntakeQueue(more = false) {
       MLD.cmd.run("intake.renderIntakeDetail");
       MLD.intake.renderIntakeScopeTabs();
     }
-    MLD.main.renderMenu();
+    renderMenu();
   } catch (e) {
     if (seq !== intakeQueueSeq) return;
     // 分页失败不能把已经加载的几百条清空：保留原列表，只提示这次没取到更早的。
@@ -101,7 +102,7 @@ export async function loadIntakeQueue(more = false) {
       box.innerHTML = `<div class="empty">${tr("读取失败：{why}", { why: esc(e.message || tr("未知错误")) })}</div>`;
     }
     if (onPage) MLD.intake.renderIntakeScopeTabs();
-    MLD.main.renderMenu();
+    renderMenu();
   }
 }
 

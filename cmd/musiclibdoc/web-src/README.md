@@ -353,3 +353,24 @@ python tools/build_web.py --native   # 产出 cmd/musiclibdoc/web/native/ + web/
 - `tests/e2e/native.mjs` 打开 `/native.html`，先验主界面与设置抽屉可用，再复用
   `tests/e2e/ns-check.mjs` 的 `assertNamespaces()` —— 同一份命名空间清单在拼接产物和原生形态上各跑一遍，
   这样「115 个模块的命名空间挂载与拼接形态一致」有实测证据，而不是靠肉眼看。
+
+## 跨段契约：`import` 还是 `MLD.<ns>.<member>`
+
+两种写法在源码里都合法，但**不是随便挑**，取决于 provider 的加载次序：
+
+| 写法 | 产物里变成 | 适用 |
+|---|---|---|
+| `import { esc } from "./01-core.esm.js"` | IIFE 顶部的 `const { esc } = MLD.core;`（**加载期**解构） | provider 在 `CUTS` 里排在本段之前 |
+| `MLD.core.esc(...)` | 调用时才读属性 | provider 排在本段之后，或需要延迟绑定（命令表 `MLD.cmd.run` 同理） |
+
+`check_segment_deps.py` 现在两头都管：`import` 了更晚的段会直接报
+「该段加载更晚 → 改成 MLD 点号访问」；这条以前只查 IIFE 段的加载期解构，ESM 段是漏洞，
+迁过一次就踩到了 —— `const $ = MLD.dom.$;` 被改成 `const $ = $;`（自引用 TDZ），
+`saveConfig` 里 `configSaveBody()` 一调就抛 `Cannot access '$' before initialization`。
+
+迁移用的三条硬约束（脚本化执行时逐条校验）：
+1. 成员在 provider 上的命名空间归属必须就是被引用的 ns —— `api` 同时挂在 `core` 和 `net`，
+   这类别名不动，否则 import 行会落到另一个命名空间，头部 `@import` 与实际引用对不上；
+2. provider 必须排在本段之前（见上表）；
+3. 本文件里裸名一次都不能出现过（形参、局部别名 `const $ = MLD.dom.$`、对象键都算）——
+   判断要用 lookaround 而不是 `\b`：`$` 不是单词字符，`\b$` 永远匹配不上。

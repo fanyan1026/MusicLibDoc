@@ -16,9 +16,11 @@ import "./07-modal.esm.js";
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, api, esc, toast } from "./01-core.esm.js";
+import { runQueryJob } from "./06a-actions-core.esm.js";
+
+const S = MLD.state;
 
 export function albumById(id) {
   return (S.lib.albums || []).find(a => a.id === id) || null;
@@ -115,7 +117,7 @@ export async function previewAlbumDownload(albumId, opts) {
             `<div class="empty"><span class="spin"></span>${tr("检索平台歌词，逐首生成差异，不会写盘…")}</div>`);
   try {
     // 整张预览改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = await MLD.actions.runQueryJob(api("/api/album/download/preview", {
+    const d = await runQueryJob(api("/api/album/download/preview", {
       method: "POST",
       body: JSON.stringify({ album_id: albumId, force_all: !!q.forceAll }),
     }), tr("生成整张专辑预览"), request);

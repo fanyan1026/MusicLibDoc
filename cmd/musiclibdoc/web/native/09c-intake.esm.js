@@ -17,9 +17,11 @@ import "./09c1-intake-render.esm.js";
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, api, esc, toast } from "./01-core.esm.js";
+import { renderMenu } from "./04b2-category-menu.esm.js";
+
+const S = MLD.state;
 /* ---------------- 最近入库 ---------------- */
 // 条目查找、标题、专辑分组等纯数据 helper 在 09c0（加载早于本段），直接用 MLD.intake.*。
 const intakeItemById = (...a) => MLD.intake.intakeItemById(...a);
@@ -87,7 +89,7 @@ export async function loadIntakeQueue(more = false) {
       MLD.cmd.run("intake.renderIntakeDetail");
       MLD.intake.renderIntakeScopeTabs();
     }
-    MLD.main.renderMenu();
+    renderMenu();
   } catch (e) {
     if (seq !== intakeQueueSeq) return;
     // 分页失败不能把已经加载的几百条清空：保留原列表，只提示这次没取到更早的。
@@ -107,7 +109,7 @@ export async function loadIntakeQueue(more = false) {
       box.innerHTML = `<div class="empty">${tr("读取失败：{why}", { why: esc(e.message || tr("未知错误")) })}</div>`;
     }
     if (onPage) MLD.intake.renderIntakeScopeTabs();
-    MLD.main.renderMenu();
+    renderMenu();
   }
 }
 

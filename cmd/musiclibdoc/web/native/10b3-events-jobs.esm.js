@@ -39,17 +39,29 @@ import "./10a-bind-menu.esm.js";
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @import cmd: run
  */
-import { $$, $ } from "./01-core.esm.js";
-import { API_BASE, closeNotice, toast } from "./01-core.esm.js";
-import { saveMode, restoreMode } from "./00-state2-schema.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { restoreMode, saveMode } from "./00-state2-schema.esm.js";
+import { $, $$, API_BASE, closeNotice, toast } from "./01-core.esm.js";
+import { selectCurrentList } from "./04d1-tool-actions.esm.js";
+import { bindGridSearch } from "./05a-album-grid.esm.js";
+import { startJob, syncJobbarSpace } from "./06a-actions-core.esm.js";
+import { hideModal } from "./07-modal.esm.js";
+import { closeJobDetail, openJobDetail } from "./08a1-job-modal.esm.js";
+import { cancelJob } from "./08b-job-watch.esm.js";
+import { closeToolPage } from "./09a1-tool-pages.esm.js";
+import { closeDrawer } from "./09a2-drawer.esm.js";
+import { checkUpdateNow } from "./09f-about.esm.js";
+import { openDrawer } from "./09h1-settings-open.esm.js";
+import { bindMenuActions } from "./10a-bind-menu.esm.js";
+
+const S = MLD.state;
 
 function bindJobsEvents() {
 
   $("#btnScan").addEventListener("click", async () => {
-    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return MLD.settings.openDrawer(); }
+    if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return openDrawer(); }
     const full = !!($("#scanFull") && $("#scanFull").checked);
-    await MLD.actions.startJob(MLD.net.api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
+    await startJob(MLD.net.api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
                    full ? tr("扫描（全量）") : tr("扫描"));
   });
 
@@ -63,17 +75,17 @@ function bindJobsEvents() {
       return;
     }
     // 列表/曲目页只选当前这一屏列表，不再悄悄选全库
-    MLD.main.selectCurrentList(true);
+    selectCurrentList(true);
   });
   $("#btnClearSel").addEventListener("click", () => {
     S.selAlbums.clear(); S.selArtists.clear(); S.selTracks.clear();
     MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render");
   });
-  MLD.nav.bindMenuActions();
+  bindMenuActions();
   $("#btnReport").addEventListener("click", () => { window.location.href = API_BASE + "/api/report?format=csv"; });
-  $("#btnCheckUpdate").addEventListener("click", MLD.about.checkUpdateNow);
+  $("#btnCheckUpdate").addEventListener("click", checkUpdateNow);
   $("#dryRun").addEventListener("change", e => { S.dryRun = e.target.checked; });
-  window.addEventListener("resize", MLD.actions.syncJobbarSpace);
+  window.addEventListener("resize", syncJobbarSpace);
   const zhEl = $("#zhMode"), biEl = $("#biMode");
   zhEl.value = localStorage.getItem("ld_zh") || "off";
   S.zhMode = zhEl.value;
@@ -89,7 +101,7 @@ function bindJobsEvents() {
   });
 
   $$("#sideTabs .side-tab[data-stab]").forEach(b => b.addEventListener("click", () => {
-    if (S.toolPage) MLD.tools.closeToolPage();
+    if (S.toolPage) closeToolPage();
     const tab = b.getAttribute("data-stab");
     if (tab === S.sideTab) return;
     // 两种模式各自保存/还原状态，互不干扰；不再共用一套字段、不再硬重置。
@@ -105,21 +117,21 @@ function bindJobsEvents() {
     MLD.cmd.run("main.render");
   }));
   $("#treeSearch").addEventListener("input", e => { S.treeSearch = e.target.value; MLD.cmd.run("tree.renderTree"); });
-  MLD.detail.bindGridSearch();
-  $("#jobDetail").addEventListener("click", () => MLD.jobs.openJobDetail());
-  $("#jobModalClose").addEventListener("click", () => MLD.jobs.closeJobDetail());
+  bindGridSearch();
+  $("#jobDetail").addEventListener("click", () => openJobDetail());
+  $("#jobModalClose").addEventListener("click", () => closeJobDetail());
   $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); MLD.actions.MLD.actions.syncJobbarSpace(); });
-  $("#jobCancel").addEventListener("click", () => MLD.jobs.cancelJob());
-  $("#modalClose").addEventListener("click", () => MLD.ui.hideModal());
+  $("#jobCancel").addEventListener("click", () => cancelJob());
+  $("#modalClose").addEventListener("click", () => hideModal());
   $("#noticeClose").addEventListener("click", closeNotice);
   $("#noticeClose2").addEventListener("click", closeNotice);
   // Esc 也能关弹窗（鼠标误点不用管，键盘更稳）
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     if (!$("#noticeModal").classList.contains("hidden")) return closeNotice();
-    if (!$("#jobModal").classList.contains("hidden")) return MLD.jobs.closeJobDetail();
-    if (!$("#modal").classList.contains("hidden")) return MLD.ui.hideModal();
-    if (!$("#drawer").classList.contains("hidden")) return MLD.tools.closeDrawer();
+    if (!$("#jobModal").classList.contains("hidden")) return closeJobDetail();
+    if (!$("#modal").classList.contains("hidden")) return hideModal();
+    if (!$("#drawer").classList.contains("hidden")) return closeDrawer();
   });
   $("#noticeCopy").addEventListener("click", async () => {
     const text = MLD.core.NOTICE.msg || "";

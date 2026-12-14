@@ -9,7 +9,7 @@ import "./06c-actions-album.esm.js";
 import "./07-modal.esm.js";
 
 /* 专辑卡片按钮与「逐张处理」计划弹窗：只负责按钮文案与弹窗渲染，状态口径统一取
- * MLD.main.albumUiState（04c 定义）。
+ * albumUiState（04c 定义）。
  * @export main: albumCardActions, openAlbumPlan
  * @import actions: albumById, albumIsMatched, autoMatchAlbum, fixAlbum, previewAlbumDownload, verifyContent
 
@@ -21,9 +21,11 @@ import "./07-modal.esm.js";
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$ } from "./01-core.esm.js";
-import { esc, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;export function albumCardActions(al) {
+
+const { tr } = MLD.i18n;import { $$, esc, toast } from "./01-core.esm.js";
+import { albumUiState } from "./04c-album-actions.esm.js";
+
+export function albumCardActions(al) {
   const view = `<button data-act="view" data-album="${al.id}" title="${tr("打开专辑详情")}">${tr("查看专辑")}</button>`;
   if (!MLD.actions.albumIsMatched(al)) {
     return view
@@ -52,7 +54,7 @@ export function openAlbumPlan(ids, overwrite, mode) {
     return MLD.actions.previewAlbumDownload(al.id, { forceAll: !!overwrite });
   }
   const rows = list.map(al => {
-    const ui = MLD.main.albumUiState(al);
+    const ui = albumUiState(al);
     let act = "verify", label = tr("核对歌词"), hint = tr("歌词完整，只读核对");
     if (!ui.matched) {
       act = wantDownload ? "download" : "match";

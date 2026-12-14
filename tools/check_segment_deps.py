@@ -478,6 +478,14 @@ def main() -> int:
                     if name not in have:
                         problems.append(f"{p.name}: 从 {target} import 了未导出的 {name}")
                         continue
+                    if index.get(target, 10**6) > index[p.name]:
+                        # 拼接产物里 import 行会变成 IIFE 顶部的 `const { x } = MLD.<ns>`，
+                        # 那是加载期解构：provider 排在本段之后就只能拿到 undefined。
+                        # 这类跨段调用必须留在 `MLD.<ns>.<member>` 的运行时点号形态。
+                        problems.append(
+                            f"{p.name}: 从 {target} import 了 {name}，但该段加载更晚"
+                            f" → 改成 MLD 点号访问（或把它换成命令）")
+                        continue
                     refs_here.add(f"{owner_ns}.{name}")
                     edges.setdefault((p.name, target), set()).add(f"{owner_ns}.{name}")
         text = p.read_text(encoding="utf-8", errors="replace")

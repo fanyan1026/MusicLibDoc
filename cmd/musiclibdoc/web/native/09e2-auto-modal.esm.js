@@ -17,9 +17,12 @@ import "./09h1-settings-open.esm.js";
  * @import ui: hideModal, showModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, esc, toast } from "./01-core.esm.js";
+import { startJob } from "./06a-actions-core.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
+
+const S = MLD.state;
 
 /* ---------------- 全自动弹窗 ---------------- */
 export function openAutoModal() {
@@ -28,7 +31,7 @@ export function openAutoModal() {
     return MLD.settings.openDrawer();
   }
   const scope = S.selAlbums.size;
-  MLD.ui.showModal(tr("全自动整理"), tr("全库走完整流程：扫描 → 专辑匹配 → 纯音乐 → 下载/补轴 → 本地修复 → 简繁/中英/抬头"), `
+  showModal(tr("全自动整理"), tr("全库走完整流程：扫描 → 专辑匹配 → 纯音乐 → 下载/补轴 → 本地修复 → 简繁/中英/抬头"), `
     <div class="checks">
       <label><input type="checkbox" id="autoDry"> ${tr("仅预检，不写入任何文件")}</label>
       <label><input type="checkbox" id="autoLocal" checked> ${tr("本地修复：乱码、时间轴、文件名、重复行，并统一简繁/中英/抬头")}</label>
@@ -45,7 +48,7 @@ export function openAutoModal() {
     })}</div>
     <div class="cand-foot"><button class="btn small ghost" id="autoCancel">${tr("取消")}</button>
       <button class="btn primary" id="autoStart">${tr("开始整理")}</button></div>`);
-  $("#autoCancel").addEventListener("click", () => MLD.ui.hideModal());
+  $("#autoCancel").addEventListener("click", () => hideModal());
   $("#autoStart").addEventListener("click", async () => {
     const body = {
       dry_run: $("#autoDry").checked,
@@ -60,8 +63,8 @@ export function openAutoModal() {
       bi: S.bi || "std",
     };
     if ($("#autoScope").checked && S.selAlbums.size) body.album_ids = Array.from(S.selAlbums);
-    MLD.ui.hideModal();
-    await MLD.actions.startJob(MLD.net.api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
+    hideModal();
+    await startJob(MLD.net.api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
   });
 }
 

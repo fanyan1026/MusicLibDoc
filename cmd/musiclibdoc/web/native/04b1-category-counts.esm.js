@@ -9,7 +9,10 @@ import "./02a-library-stats.esm.js";
  * @import library: hasInfoIssue
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { hasInfoIssue } from "./02a-library-stats.esm.js";
+
+const S = MLD.state;
 
 /* 类目菜单：八个主类目，动作栏只显示当前类目的按钮 */
 export const MENU_TABS = [
@@ -48,7 +51,7 @@ export function categoryCounts(scopeId = S.artistFilter) {
     if (st === "bad") c.bad++;
     else if (st === "warn") c.warn++;
     else if (st === "ok") {
-      if (MLD.library.hasInfoIssue(t)) c.warn++;
+      if (hasInfoIssue(t)) c.warn++;
       else c.ok++;
     }
   });

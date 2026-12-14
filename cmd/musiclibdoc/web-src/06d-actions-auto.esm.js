@@ -9,8 +9,11 @@
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { api, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { api, toast } from "./01-core.esm.js";
+import { ensureAlbumTracks, loadLibrary } from "./02-library.esm.js";
+import { startJob, withDryRun } from "./06a-actions-core.esm.js";
 
 const S = MLD.state;
 /* 自动处理与标签刮削：确认建议、自动处理、标签预览/刮削 */
@@ -40,7 +43,7 @@ export async function confirmAlbumSuggestion(al) {
   }
   toast(tr("已确认匹配「{name}」", { name: al.suggest }));
   try {
-    await MLD.library.loadLibrary();
+    await loadLibrary();
     MLD.cmd.run("main.render");
   } catch (e) {
     // 已经写入成功，只是列表没刷新出来：不要报「确认失败」让人重复点。
@@ -50,7 +53,7 @@ export async function confirmAlbumSuggestion(al) {
 
 export async function autoProcessAlbums(ids, label) {
   if (!ids.length) return toast(tr("请先勾选专辑"), "err");
-  const body = MLD.actions.withDryRun({
+  const body = withDryRun({
     local_fix: true,
     download: true,
     tag_fix: false,
@@ -63,7 +66,7 @@ export async function autoProcessAlbums(ids, label) {
     album_ids: ids,
     title: label || tr("自动处理（{n} 张专辑）", { n: ids.length }),
   });
-  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label || tr("自动处理 {n} 张专辑", { n: ids.length }));
+  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label || tr("自动处理 {n} 张专辑", { n: ids.length }));
 }
 
 export async function previewAlbumTags(albumId) {
@@ -71,7 +74,7 @@ export async function previewAlbumTags(albumId) {
   if (!found) return toast(tr("专辑不存在"), "err");
   // 首屏是骨架数据（不带 tracks），直接在卡片上点「刮削标签」会拿到空曲目表，
   // 提交后写入 0 首还不报错。预览前先按 album_id 补拉一次曲目。
-  const al = (await MLD.library.ensureAlbumTracks(albumId)) || found;
+  const al = (await ensureAlbumTracks(albumId)) || found;
   let d;
   try {
     d = await api("/api/album/tag/preview?album_id=" + encodeURIComponent(albumId));
@@ -87,22 +90,22 @@ export async function scrapeAlbumTags(ids) {
   if (ids.length === 1) return previewAlbumTags(ids[0]);
   const label = tr("刮削标签与封面（{n} 张专辑）", { n: ids.length });
   // 必须走 withDryRun：勾了「仅预检不写入」时后端 tag_fix 默认仍会真写标签和封面。
-  const body = MLD.actions.withDryRun({
+  const body = withDryRun({
     local_fix: false, download: false, tag_fix: true, album_match: true,
     instrumental: false, fill_meta: true, album_ids: ids, title: label,
   });
-  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
+  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
 }
 
 export async function scrapeTrackTags(idOrIds) {
   const ids = Array.isArray(idOrIds) ? idOrIds : (idOrIds ? [idOrIds] : []);
   if (!ids.length) return;
   const label = tr("刮削标签与封面（{n} 首）", { n: ids.length });
-  const body = MLD.actions.withDryRun({
+  const body = withDryRun({
     local_fix: false, download: false, tag_fix: true, album_match: true,
     instrumental: false, fill_meta: true, ids, title: label,
   });
-  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
+  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), label);
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */

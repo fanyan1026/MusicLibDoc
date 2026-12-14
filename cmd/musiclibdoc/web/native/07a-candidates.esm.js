@@ -18,9 +18,10 @@ import "./07a1-candidate-cards.esm.js";
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, toast } from "./01-core.esm.js";
-const { tr, trApiItem, trServer, apiErrTexts } = MLD.i18n;import { showModal, hideModal, isCurrentModalRequest } from "./07-modal.esm.js";
+
+const { apiErrTexts, tr, trApiItem, trServer } = MLD.i18n;import { $, $$, esc, toast } from "./01-core.esm.js";
+import { runQueryJob, startJob, withDryRun } from "./06a-actions-core.esm.js";
+import { hideModal, isCurrentModalRequest, showModal } from "./07-modal.esm.js";
 
 const S = MLD.state;
 
@@ -36,7 +37,7 @@ export async function openCandidates(trackId, opts) {
   ["title", "artist", "album"].forEach(k => { if (q2[k]) qs.push(k + "=" + encodeURIComponent(q2[k])); });
   try {
     // 多源检索改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = await MLD.actions.runQueryJob(MLD.net.api("/api/candidates?" + qs.join("&")), tr("检索歌词候选"), request);
+    const d = await runQueryJob(MLD.net.api("/api/candidates?" + qs.join("&")), tr("检索歌词候选"), request);
     if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
       const qFail = d.query || {};
@@ -99,9 +100,9 @@ export async function openCandidates(trackId, opts) {
       const oldText = btn.textContent;
       btn.textContent = tr("写入中…");
       try {
-        const job = await MLD.actions.startJob(MLD.net.api("/api/candidates/save", {
+        const job = await startJob(MLD.net.api("/api/candidates/save", {
           method: "POST",
-          body: JSON.stringify(MLD.actions.withDryRun({
+          body: JSON.stringify(withDryRun({
             track_id: trackId,
             choice: { source: c.source, id: c.id, title: c.title, artist: c.artist, score: c.final_score, text: c.text || "" },
           })),

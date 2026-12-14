@@ -13,6 +13,9 @@ import "./09d0-regions-rules.esm.js";
  * @import tools: BUILTIN_CATS, BUILTIN_CAT_CODES
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
+import { BUILTIN_CAT_CODES, BUILTIN_CATS } from "./09a-tools.esm.js";
+
 /* ---------------- 地区类别表 ----------------
  * 用户的理解方式：库里那层文件夹叫「中文」，那「中文」这一类就是华语；
  * 而 CN / TW 的歌手算华语。所以把 categories（类别）/ dirs（类别→文件夹名）/
@@ -21,10 +24,10 @@ import "./09d0-regions-rules.esm.js";
 
 // 没有任何配置时的四行底稿，让打开设置就能照着填。
 export function catDirSeedRows() {
-  return MLD.tools.BUILTIN_CATS.map(cat => ({
+  return BUILTIN_CATS.map(cat => ({
     cat: cat,
     dir: "",
-    codes: (MLD.tools.BUILTIN_CAT_CODES[cat] || []).join(","),
+    codes: (BUILTIN_CAT_CODES[cat] || []).join(","),
   }));
 }
 
@@ -47,7 +50,7 @@ export function catDirRowsFromConfig(og) {
   Object.keys(dirs).sort().forEach(push);
   Object.keys(map).forEach(k => push(map[k]));
   // 内置四类始终在表里：用户不用自己加「欧美」「其它」。
-  MLD.tools.BUILTIN_CATS.forEach(push);
+  BUILTIN_CATS.forEach(push);
   const codesOf = {};
   Object.keys(map).forEach(k => {
     const c = String(map[k] || "").trim();
@@ -56,12 +59,12 @@ export function catDirRowsFromConfig(og) {
   });
   return order.map(cat => {
     const own = (codesOf[cat] || []).sort();
-    const builtin = mapExplicit ? [] : (MLD.tools.BUILTIN_CAT_CODES[cat] || []);
+    const builtin = mapExplicit ? [] : (BUILTIN_CAT_CODES[cat] || []);
     // 没保存过这张表时，内置码和已存的码合并展示；保存过以后只认已存的码，
     // 这样清空「欧美」的国家码、或删掉自建类别后，刷新不会又长回来。
     let codes = own.length ? Array.from(new Set(own.concat(builtin))).sort() : builtin;
     // 「华语」是内置第一类，按索引取，避免在新文件里出现裸中文数据字面量。
-    if (cat === MLD.tools.BUILTIN_CATS[0]) codes = codes.filter(c => !MLD.tools.MULTI_LANG_CODES.includes(c));
+    if (cat === BUILTIN_CATS[0]) codes = codes.filter(c => !MLD.tools.MULTI_LANG_CODES.includes(c));
     return {
       cat: cat,
       dir: String(dirs[cat] || ""),

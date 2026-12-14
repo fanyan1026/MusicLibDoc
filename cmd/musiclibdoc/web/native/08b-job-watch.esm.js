@@ -20,9 +20,10 @@ import "./09b-organize.esm.js";
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { toast } from "./01-core.esm.js";
-const { tr, trServer, trApiItem, trJobLog } = MLD.i18n;import { pollJobs } from "./08a2-job-list.esm.js";
+
+const { tr, trApiItem, trJobLog, trServer } = MLD.i18n;import { $, toast } from "./01-core.esm.js";
+import { renderTrackResults } from "./02b1-library-track-stats.esm.js";
+import { pollJobs } from "./08a2-job-list.esm.js";
 
 const S = MLD.state;
 
@@ -62,7 +63,7 @@ export async function finishWatcher(w, j) {
       views.forEach(v => MLD.cmd.run("main.patchLocalTrack", v));
       MLD.cmd.run("main.render");
       if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
-      if (S.statKind && S.view === "tracks") MLD.library.renderTrackResults();
+      if (S.statKind && S.view === "tracks") renderTrackResults();
     }
   }
   await pollJobs();

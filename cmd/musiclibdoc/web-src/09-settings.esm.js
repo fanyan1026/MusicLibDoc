@@ -11,14 +11,16 @@
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { api, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { api, toast } from "./01-core.esm.js";
+import { loadLibrary, loadStatus } from "./02-library.esm.js";
 
 const S = MLD.state;
 export function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步
   if (MLD.shared.refreshPromise) return MLD.shared.refreshPromise;
-  MLD.shared.refreshPromise = Promise.all([MLD.library.loadLibrary(), MLD.library.loadStatus()])
+  MLD.shared.refreshPromise = Promise.all([loadLibrary(), loadStatus()])
     .then(() => {
       MLD.shared.libStatsSig = JSON.stringify(S.stats || {});
 // 被多个动作段当「刷新入口」调用，登记成命令，调用方只依赖 MLD.cmd。

@@ -12,10 +12,11 @@
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, toast } from "./01-core.esm.js";
-import { tr, apiErrTexts } from "./00-i18n.js";
-import { selectedTracksInDir, renderTree } from "./03-dir-tree.esm.js";
+
+import { apiErrTexts, tr } from "./00-i18n.js";
+import { $, $$, esc, toast } from "./01-core.esm.js";
+import { loadLibrary } from "./02-library.esm.js";
+import { renderTree, selectedTracksInDir } from "./03-dir-tree.esm.js";
 
 const S = MLD.state;
 // 表单模板在 03a1-dir-tags-form，加载晚于本段：运行时取。
@@ -81,7 +82,7 @@ export function openDirTagsEditor(dir, trackIds) {
       }
       const r = await MLD.net.api("/api/tracks/tags/edit", { method: "POST", body: JSON.stringify(payload) });
       MLD.ui.hideModal();
-      await MLD.library.loadLibrary();
+      await loadLibrary();
       renderTree(); MLD.cmd.run("main.render");
       const failed = r.failed || [];
       // 预检模式后端没写盘，必须如实说「未写入」，不能沿用「已写入」文案。

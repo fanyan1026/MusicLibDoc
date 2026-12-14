@@ -24,9 +24,15 @@ import "./06d-actions-auto.esm.js";
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, mediaUrl, GRID_PAGE_SIZE } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, $$, esc, GRID_PAGE_SIZE, mediaUrl } from "./01-core.esm.js";
+import { renderDirTracks } from "./02b2-library-dir-tracks.esm.js";
+import { updateSelInfo } from "./04a-selection.esm.js";
+import { renderMenu } from "./04b2-category-menu.esm.js";
+import { albumCardActions } from "./04c-album-plan.esm.js";
+import { albumIssueTags, albumNameLine, albumStateTags } from "./04d2-album-badges.esm.js";
+
+const S = MLD.state;
 
 /* 当前筛选（含视图内搜索）命中的专辑 —— 「全选」和渲染网格共用同一份口径 */
 export function viewAlbums() {
@@ -69,12 +75,12 @@ export function renderGrid() {
           <label class="sel"><input type="checkbox" class="card-check" data-album="${al.id}" ${S.selAlbums.has(al.id) ? "checked" : ""}></label>
         </div>
         <div class="card-body">
-          <h3 title="${esc(al.name)}">${esc(al.name)} ${MLD.main.albumStateTags(al)}</h3>
-          ${MLD.main.albumNameLine(al)}
+          <h3 title="${esc(al.name)}">${esc(al.name)} ${albumStateTags(al)}</h3>
+          ${albumNameLine(al)}
           <p>${esc(al.artist)} · ${tr("{n} 首", { n: (al.stats || {}).tracks || 0 })}${(al.discs || 0) > 1 ? tr(" · {n} 碟", { n: al.discs }) : ""}</p>
-          <div class="tags">${MLD.main.albumIssueTags(al)}</div>
+          <div class="tags">${albumIssueTags(al)}</div>
           <div class="card-actions">
-            ${MLD.main.albumCardActions(al)}
+            ${albumCardActions(al)}
           </div>
         </div>
       </div>`).join("")}</div>`;
@@ -82,7 +88,7 @@ export function renderGrid() {
   $$("#mainView .card-check").forEach(cb => cb.addEventListener("change", () => {
     const id = cb.getAttribute("data-album");
     if (cb.checked) S.selAlbums.add(id); else S.selAlbums.delete(id);
-    MLD.cmd.run("tree.renderTree"); MLD.main.updateSelInfo(); MLD.cmd.run("main.renderToolActions");
+    MLD.cmd.run("tree.renderTree"); updateSelInfo(); MLD.cmd.run("main.renderToolActions");
   }));
   $$("#mainView [data-act]").forEach(btn => btn.addEventListener("click", async () => {
     const act = btn.getAttribute("data-act");
@@ -91,7 +97,7 @@ export function renderGrid() {
       S.artistFilter = "";
       S.gridPage = 1;
       S.selAlbums.clear();
-      MLD.main.renderMenu();
+      renderMenu();
       MLD.cmd.run("main.render");
       MLD.cmd.run("tree.renderTree");
       return;
@@ -120,7 +126,7 @@ export function bindGridSearch() {
       S.statPage = 1;
       timer = setTimeout(() => {
         if (S.sideTab !== "dir") return;
-        MLD.library.renderDirTracks();
+        renderDirTracks();
         refocusSearch(input);
       }, 180);
       return;

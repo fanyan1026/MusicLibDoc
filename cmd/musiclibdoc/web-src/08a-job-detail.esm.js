@@ -8,9 +8,10 @@
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, jobPct } from "./01-core.esm.js";
-import { tr, trJobTitle, trJobMessage, trJobLog } from "./00-i18n.js";
+
+import { tr, trJobLog, trJobMessage, trJobTitle } from "./00-i18n.js";
+import { $, esc, jobPct } from "./01-core.esm.js";
+import { syncJobbarSpace } from "./06a-actions-core.esm.js";
 
 const S = MLD.state;
 
@@ -49,7 +50,7 @@ export function renderJob(j) {
   }
   if (S.jobDetailOpen) MLD.jobs.renderJobDetail(j);
   MLD.cmd.run("jobs.syncJobClose");
-  MLD.actions.syncJobbarSpace();
+  syncJobbarSpace();
 }
 
 /* 任务条：标题/阶段/进度/日志；结果汇总见 08a-job-result。 */

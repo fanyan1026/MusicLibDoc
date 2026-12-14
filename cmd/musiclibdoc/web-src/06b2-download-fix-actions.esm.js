@@ -7,8 +7,11 @@
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { api, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { api, toast } from "./01-core.esm.js";
+import { ensureAlbumTracks } from "./02-library.esm.js";
+import { localActionsFor, startJob, withDryRun } from "./06a-actions-core.esm.js";
 import { albumById, albumIsMatched } from "./06b-download-fix.esm.js";
 
 const S = MLD.state;
@@ -21,7 +24,7 @@ export async function downloadAlbums(ids) {
     const al = albumById(id);
     return al && !albumIsMatched(al);
   });
-  const body = MLD.actions.withDryRun({
+  const body = withDryRun({
     local_fix: false,
     download: true,
     tag_fix: false,
@@ -33,7 +36,7 @@ export async function downloadAlbums(ids) {
     album_ids: ids,
     title: tr("下载歌词（{n} 张专辑）", { n: ids.length }),
   });
-  await MLD.actions.startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }),
+  await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }),
     tr("下载歌词（{n} 张专辑）", { n: ids.length }));
 }
 
@@ -51,27 +54,27 @@ export async function downloadTracks(ids) {
 
 export async function fixAlbum(al) {
   if (!al) return;
-  if (al.id) await MLD.library.ensureAlbumTracks(al.id);
+  if (al.id) await ensureAlbumTracks(al.id);
   if (!Array.isArray(al.tracks)) {
     return toast(tr("读取这张专辑的曲目失败：{error}，请刷新后重试", { error: al.tracksError || tr("未知原因") }), "err");
   }
   const ids = [];
   (al.tracks || []).forEach(t => {
-    if (MLD.actions.localActionsFor(t).length) ids.push(t.id);
+    if (localActionsFor(t).length) ids.push(t.id);
   });
   if (!ids.length) return toast(tr("这张专辑没有可本地修复的问题"));
-  await MLD.actions.startJob(api("/api/fix", {
+  await startJob(api("/api/fix", {
     method: "POST",
-    body: JSON.stringify(MLD.actions.withDryRun({ ids }))
+    body: JSON.stringify(withDryRun({ ids }))
   }), tr("修复本专辑"));
 }
 
 export async function fixTracks(ids) {
   const tracks = ids.map(id => S.tracks[id]).filter(Boolean);
-  if (!tracks.some(t => MLD.actions.localActionsFor(t).length)) return toast(tr("该曲目没有可本地修复的问题"));
-  await MLD.actions.startJob(api("/api/fix", {
+  if (!tracks.some(t => localActionsFor(t).length)) return toast(tr("该曲目没有可本地修复的问题"));
+  await startJob(api("/api/fix", {
     method: "POST",
-    body: JSON.stringify(MLD.actions.withDryRun({ ids })),
+    body: JSON.stringify(withDryRun({ ids })),
   }), tr("修复"));
 }
 
@@ -85,9 +88,9 @@ export async function renameAudioTrack(id) {
   if (!S.config.rename_audio_with_lrc) {
     return toast(tr("请先在设置里开启「允许重命名音频文件」"), "err");
   }
-  await MLD.actions.startJob(api("/api/fix", {
+  await startJob(api("/api/fix", {
     method: "POST",
-    body: JSON.stringify(MLD.actions.withDryRun({ ids: [id], actions: ["rename_audio"] })),
+    body: JSON.stringify(withDryRun({ ids: [id], actions: ["rename_audio"] })),
   }), tr("重命名音频"), () => MLD.cmd.run("settings.refreshData"));
 }
 

@@ -14,9 +14,12 @@ import "./04b1-category-counts.esm.js";
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, $$, esc, toast } from "./01-core.esm.js";
+import { updateSelInfo } from "./04a-selection.esm.js";
+import { categoryCounts } from "./04b1-category-counts.esm.js";
+
+const S = MLD.state;
 
 /* 类目菜单与类目点击：切换全库/范围、专辑/曲目两种口径。
    类目计数与类目表在 04b1 里，加载早于本段。 */
@@ -26,17 +29,17 @@ export function renderMenu() {
   if (S.sideTab === "dir") {
     $("#filterChips").innerHTML = `<div class="menu-row"><span class="menu-empty">${tr("目录模式 · 从左侧选文件夹，可整夹修改标签")}</span></div>`;
     MLD.cmd.run("main.renderToolActions");
-    MLD.main.updateSelInfo();
+    updateSelInfo();
     return;
   }
   // 第一行永远是全库口径的八个主类目；只有选中艺术家时，第二行才出现「范围 · 艺术家」。
-  const counts = MLD.main.categoryCounts("");
+  const counts = categoryCounts("");
   // 范围行只在“真的处于某个歌手范围”时出现；点顶部八类目回全库后不再残留，
   // 避免和左侧树、顶部计数同时显示同一个范围。
   const scopeArtist = S.artistFilter
     ? (S.lib.artists || []).find(a => a.id === S.artistFilter)
     : null;
-  const scopeCounts = scopeArtist ? MLD.main.categoryCounts(scopeArtist.id) : null;
+  const scopeCounts = scopeArtist ? categoryCounts(scopeArtist.id) : null;
   const cur = S.view === "detail" ? "all" : S.filter;
   const tabHtml = ([k, label]) => {
     const albumTab = k === "all" || k === "none" || k === "review" || k === "matched";

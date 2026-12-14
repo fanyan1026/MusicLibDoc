@@ -15,9 +15,11 @@ import "./09b4-organize-labels.esm.js";
  * @import tools: currentToolFolder, toolFilteredItems, toolFolderLabel
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, esc } from "./01-core.esm.js";
+import { currentToolFolder, toolFilteredItems, toolFolderLabel } from "./09a1a-tool-init.esm.js";
+
+const S = MLD.state;
 // 判定徽标/分组 key 在 09b4 里，加载晚于本段，统一走 MLD.organize 运行时取。
 
 export function renderOrganizePreview(d) {
@@ -25,7 +27,7 @@ export function renderOrganizePreview(d) {
   if (!body) return;
   S.orgPreviewData = d;
   const all = d.items || [];
-  const items = MLD.tools.toolFilteredItems(d, "organize");
+  const items = toolFilteredItems(d, "organize");
   const s = d.summary || {};
   const name = (p) => {
     const t = (p || "").replace(/\\/g, "/");
@@ -35,9 +37,9 @@ export function renderOrganizePreview(d) {
   for (const w of (d.warnings || [])) {
     html += `<div class="hint" style="color:#a8720a">⚠ ${esc(w)}</div>`;
   }
-  const folder = MLD.tools.currentToolFolder("organize");
+  const folder = currentToolFolder("organize");
   if (folder) {
-    html += `<div class="hint" style="font-size:12.5px">${tr("当前文件夹：{folder} · {n} 首", { folder: esc(MLD.tools.toolFolderLabel(folder)), n: items.length })}</div>`;
+    html += `<div class="hint" style="font-size:12.5px">${tr("当前文件夹：{folder} · {n} 首", { folder: esc(toolFolderLabel(folder)), n: items.length })}</div>`;
   }
   if (!all.length) {
     body.innerHTML = html + `<div class="hint">${tr("待整理目录里没有可整理的音频文件。")}</div>`;

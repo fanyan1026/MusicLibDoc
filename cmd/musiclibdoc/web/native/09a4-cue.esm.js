@@ -13,9 +13,11 @@ import "./09a1a-tool-init.esm.js";
  * @import tools: renderToolFolders, toolFilteredItems
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api } from "./01-core.esm.js";
-const { tr, trApiItem } = MLD.i18n;const S = MLD.state;
+
+const { tr, trApiItem } = MLD.i18n;import { $, api, esc } from "./01-core.esm.js";
+import { renderToolFolders, toolFilteredItems } from "./09a1a-tool-init.esm.js";
+
+const S = MLD.state;
 
 /* ---------------- CUE 处理：整轨 → 分轨；一轨一文件 → 补标签 + 改名 ----------------
  * 单 FILE 的 cue 是整轨，按时间点摊开；
@@ -26,7 +28,7 @@ export async function scanCue() {
   const body = $("#cueBody");
   const btn = $("#btnCueScan");
   S.cueData = null;
-  MLD.tools.renderToolFolders();
+  renderToolFolders();
   if (body) body.innerHTML = `<div class="hint">${tr("正在扫描待整理目录里的 cue…")}</div>`;
   if (btn) { btn.disabled = true; btn.textContent = tr("扫描中…"); }
   try {
@@ -35,7 +37,7 @@ export async function scanCue() {
   } catch (e) {
     if (body) body.innerHTML = `<div class="hint" style="color:#b03030">${esc(e.message || tr("扫描失败"))}</div>`;
     S.cueData = { items: [], failed: true };
-    MLD.tools.renderToolFolders();
+    renderToolFolders();
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = tr("扫描待整理目录"); }
   }
@@ -46,8 +48,8 @@ export function renderCueList(d) {
   if (!body) return;
   S.cueData = d;
   const all = d.items || [];
-  MLD.tools.renderToolFolders();
-  const items = MLD.tools.toolFilteredItems(d, "cue");
+  renderToolFolders();
+  const items = toolFilteredItems(d, "cue");
   if (!all.length) {
     body.innerHTML = tr("待整理目录里没有 .cue。把「整轨音频 + 同名 cue」放进待整理目录后再扫描。");
     return;

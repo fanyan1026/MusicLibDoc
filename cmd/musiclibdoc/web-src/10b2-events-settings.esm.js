@@ -12,9 +12,21 @@
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @import cmd: run
  */
-import { $ } from "./01-core.esm.js";
-import { API_BASE, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, API_BASE, toast } from "./01-core.esm.js";
+import { loadSourceHealth } from "./09a2-services.esm.js";
+import { clearCookie } from "./09a2c-services-cookie.esm.js";
+import { invalidateCookieState, scheduleCookieCheck } from "./09a2d-services-cookie-check.esm.js";
+import { lookupArtistAliases, runNetprobe } from "./09a3-services-net.esm.js";
+import { organizeAlbum, organizeOne } from "./09b0-organize-ops.esm.js";
+import { openOrgAlbumTagEditor } from "./09b3-organize-tags.esm.js";
+import { openOrgTagEditor } from "./09b3a-org-tag-single.esm.js";
+import { triggerAutoScrape } from "./09g1-settings-autoscrape.esm.js";
+import { testNotifyChannel } from "./09g2-settings-notify.esm.js";
+import { refreshDirProbe } from "./09g3-settings-dirprobe.esm.js";
+import { clearCoverCache, clearPlayCache } from "./09g4-settings-cache-clear.esm.js";
+import { openAuditHistory } from "./09h-settings-drawer.esm.js";
 
 function bindSettingsEvents() {
 
@@ -24,17 +36,17 @@ function bindSettingsEvents() {
     orgPreviewBody.addEventListener("click", (ev) => {
       const tagBtn = ev.target.closest("[data-orgtag]");
       if (tagBtn) {
-        MLD.organize.openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
+        openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
         return;
       }
       const albumTagBtn = ev.target.closest("[data-orgalbumtag]");
       if (albumTagBtn) {
-        MLD.organize.openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
+        openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
         return;
       }
       const albumBtn = ev.target.closest("[data-orgalbum]");
       if (albumBtn) {
-        MLD.organize.organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
+        organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
         return;
       }
       const btn = ev.target.closest("[data-orgsrc]");
@@ -49,19 +61,19 @@ function bindSettingsEvents() {
       }
       const overwrite = btn.getAttribute("data-orgov") === "1";
       if (overwrite && !window.confirm(tr("库里已有同名文件，入库会把它替换掉（旧文件删除，不能恢复）。确定覆盖？"))) return;
-      MLD.organize.organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
+      organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
     });
   }
   const btnAuditOpen = $("#btnAuditOpen");
-  if (btnAuditOpen) btnAuditOpen.addEventListener("click", MLD.settings.openAuditHistory);
+  if (btnAuditOpen) btnAuditOpen.addEventListener("click", openAuditHistory);
   const btnAutoRun = $("#btnAutoRun");
-  if (btnAutoRun) btnAutoRun.addEventListener("click", MLD.settings.triggerAutoScrape);
+  if (btnAutoRun) btnAutoRun.addEventListener("click", triggerAutoScrape);
   const btnNotifyTestEmail = $("#btnNotifyTestEmail");
-  if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => MLD.settings.testNotifyChannel("email"));
+  if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => testNotifyChannel("email"));
   const btnNotifyTestWecom = $("#btnNotifyTestWecom");
-  if (btnNotifyTestWecom) btnNotifyTestWecom.addEventListener("click", () => MLD.settings.testNotifyChannel("wecom"));
+  if (btnNotifyTestWecom) btnNotifyTestWecom.addEventListener("click", () => testNotifyChannel("wecom"));
   const btnDirProbe = $("#btnDirProbeRefresh");
-  if (btnDirProbe) btnDirProbe.addEventListener("click", () => MLD.settings.refreshDirProbe(btnDirProbe));
+  if (btnDirProbe) btnDirProbe.addEventListener("click", () => refreshDirProbe(btnDirProbe));
   const btnPwd = $("#btnPwdSave");
   if (btnPwd) btnPwd.addEventListener("click", async () => {
     const username = $("#cfgUser").value.trim();
@@ -101,22 +113,22 @@ function bindSettingsEvents() {
   ["Netease", "Qq"].forEach(k => {
     const input = $("#cfgCookie" + k);
     if (input) {
-      input.addEventListener("input", () => MLD.services.invalidateCookieState(k));
-      input.addEventListener("change", MLD.services.scheduleCookieCheck);
+      input.addEventListener("input", () => invalidateCookieState(k));
+      input.addEventListener("change", scheduleCookieCheck);
     }
   });
   [["Netease", "netease"], ["Qq", "qq"]].forEach(([k, p]) => {
     const btn = $("#ckClear" + k);
-    if (btn) btn.addEventListener("click", () => MLD.services.clearCookie(p, k, btn));
+    if (btn) btn.addEventListener("click", () => clearCookie(p, k, btn));
   });
-  $("#btnProbe").addEventListener("click", () => MLD.services.loadSourceHealth(true));
-  $("#btnNetprobe").addEventListener("click", MLD.services.runNetprobe);
+  $("#btnProbe").addEventListener("click", () => loadSourceHealth(true));
+  $("#btnNetprobe").addEventListener("click", runNetprobe);
   const btnCache = $("#btnCacheClear");
-  if (btnCache) btnCache.addEventListener("click", MLD.settings.clearPlayCache);
+  if (btnCache) btnCache.addEventListener("click", clearPlayCache);
   const btnCoverGc = $("#btnCoverGc");
-  if (btnCoverGc) btnCoverGc.addEventListener("click", MLD.settings.clearCoverCache);
+  if (btnCoverGc) btnCoverGc.addEventListener("click", clearCoverCache);
   const btnAliases = $("#btnArtistLookup");
-  if (btnAliases) btnAliases.addEventListener("click", MLD.services.lookupArtistAliases);
+  if (btnAliases) btnAliases.addEventListener("click", lookupArtistAliases);
 
 }
 

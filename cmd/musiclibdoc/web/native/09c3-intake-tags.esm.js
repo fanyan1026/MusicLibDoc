@@ -16,16 +16,17 @@ import "./09c2-intake-actions.esm.js";
  * @import ui: hideModal, showModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;import { intakeTitleOf } from "./09c0-intake-model.esm.js";
+
+const { tr } = MLD.i18n;import { $, api, esc, toast } from "./01-core.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
+import { intakeTitleOf } from "./09c0-intake-model.esm.js";
 import { triggerIntakeScan } from "./09c2-intake-actions.esm.js";
 
 // 保存成功后要重扫曲库；触发函数在动作分段里先加载。
 
 export function openIntakeTagEditor(it) {
   const val = (x) => esc(x == null ? "" : String(x));
-  MLD.ui.showModal(tr("修改标签"), intakeTitleOf(it), `
+  showModal(tr("修改标签"), intakeTitleOf(it), `
     <div class="hint">${tr("直接写进这个音频文件的标签；保存后会自动重新扫描曲库。想换位置请用「保存新路径」，改标签不会移动文件。")}<b>${tr("留空或没改的字段不会写入")}</b>${tr("，所以不会误清掉文件里原有的年份、音轨号。框里的值来自曲库索引，可能与文件里的旧标签有出入，确认后再保存。")}</div>
     <div class="tag-form">
       <label class="vfield wide"><span class="vlabel">${tr("标题")}</span><input id="intakeTagTitle" type="text" value="${val(it.tag_title || it.title)}"></label>
@@ -36,7 +37,7 @@ export function openIntakeTagEditor(it) {
       <label class="vfield"><span class="vlabel">${tr("碟号")}</span><input id="intakeTagDisc" type="text" value="${val(it.disc)}"></label>
     </div>`,
   `<button class="btn ghost" id="intakeTagCancel">${tr("取消")}</button><button class="btn primary" id="intakeTagSave">${tr("保存标签")}</button>`);
-  $("#intakeTagCancel").addEventListener("click", () => MLD.ui.hideModal());
+  $("#intakeTagCancel").addEventListener("click", () => hideModal());
   $("#intakeTagSave").addEventListener("click", async () => {
     const btn = $("#intakeTagSave");
     // 只发改过的非空字段：留空/没动的一律不传，避免把文件里原有标签（如年份、音轨号）清掉。
@@ -67,7 +68,7 @@ export function openIntakeTagEditor(it) {
     btn.disabled = true;
     try {
       await api("/api/organize/tags", { method: "POST", body: JSON.stringify(body) });
-      MLD.ui.hideModal();
+      hideModal();
       toast(tr("标签已保存，正在重新扫描曲库"));
       MLD.cmd.run("intake.loadQueue");
       triggerIntakeScan();

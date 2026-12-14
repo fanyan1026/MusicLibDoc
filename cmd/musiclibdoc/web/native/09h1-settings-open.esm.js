@@ -25,9 +25,18 @@ import "./09h-settings-drawer.esm.js";
  * @import tools: escapeAttr, fillOrgForm, setDrawerOpen
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { api, toast } from "./01-core.esm.js";
-const { tr } = MLD.i18n;import { setDrawerTab } from "./09h-settings-drawer.esm.js";
+
+const { tr } = MLD.i18n;import { $, api, toast } from "./01-core.esm.js";
+import { fillOrgForm } from "./09a-tools.esm.js";
+import { escapeAttr } from "./09a0-tools-categories.esm.js";
+import { setDrawerOpen } from "./09a2-drawer.esm.js";
+import { loadSourceHealth } from "./09a2-services.esm.js";
+import { renderCookieSaved } from "./09a2c-services-cookie.esm.js";
+import { invalidateCookieState } from "./09a2d-services-cookie-check.esm.js";
+import { loadRegions } from "./09d1-regions-view.esm.js";
+import { loadAutoScrapeState } from "./09g1-settings-autoscrape.esm.js";
+import { setWecomHookSaved } from "./09g2-settings-notify.esm.js";
+import { setDrawerTab } from "./09h-settings-drawer.esm.js";
 
 const S = MLD.state;
 // 页签切换在辅助分段里先加载。
@@ -52,9 +61,9 @@ export async function openDrawer(tab) {
   $("#cfgExclude").value = (c.exclude_dirs || []).join(",");
   $("#cfgArtistAliases").value = (c.artist_aliases || []).join("\n");
   $("#cfgArtistSeed").checked = c.artist_alias_seed !== false;
-  MLD.tools.fillOrgForm(c);
+  fillOrgForm(c);
   // 打开设置时顺手拉一次地区缓存，别让面板一直空着。
-  MLD.regions.loadRegions(false);
+  loadRegions(false);
   const p = c.providers || {};
   $("#cfgLrclib").checked = !!p.lrclib;
   $("#cfgNetease").checked = !!p.netease;
@@ -64,9 +73,9 @@ export async function openDrawer(tab) {
   // 避免用户看到空框误以为「保存了又没了」。
   const cn = $("#cfgCookieNetease"), cq = $("#cfgCookieQq");
   cn.value = ""; cq.value = "";
-  MLD.services.renderCookieSaved();
-  MLD.services.invalidateCookieState("Netease");
-  MLD.services.invalidateCookieState("Qq");
+  renderCookieSaved();
+  invalidateCookieState("Netease");
+  invalidateCookieState("Qq");
   $("#cfgProxy").value = (c.net || {}).proxy || "";
   $("#cfgIpv4").checked = (c.net || {}).prefer_ipv4 !== false;
   $("#cfgTrustedProxies").value = (c.trusted_proxies || []).join("\n");
@@ -96,7 +105,7 @@ export async function openDrawer(tab) {
   $("#cfgMailTo").value = n.email_to || "";
   $("#cfgNotifyWecom").checked = !!n.wecom_enabled;
   $("#cfgWecomHook").value = "";
-  MLD.settings.setWecomHookSaved(!!n.wecom_webhook_set);
+  setWecomHookSaved(!!n.wecom_webhook_set);
   $("#cfgWecomHook").placeholder = n.wecom_webhook_set ? tr("已保存 Webhook，留空保持不变；填新值可覆盖") : "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...";
   $("#cfgNotifyDownload").checked = n.on_download !== false;
   $("#cfgNotifyAuto").checked = n.on_auto !== false;
@@ -107,9 +116,9 @@ export async function openDrawer(tab) {
   $("#cfgPwdCur").value = "";
   $("#cfgListenPort").value = c.listen_port || 8899;
   setDrawerTab(tab || "library");
-  MLD.tools.setDrawerOpen(true);
-  MLD.services.loadSourceHealth(false);
-  MLD.settings.loadAutoScrapeState();
+  setDrawerOpen(true);
+  loadSourceHealth(false);
+  loadAutoScrapeState();
 }
 
 // 自动整理配置回填：设置抽屉与待整理工作台共用同一份表单。
@@ -130,7 +139,7 @@ export async function loadCatDirCandidates(force) {
     }
   }
   list.innerHTML = catDirCandidates
-    .map(n => `<option value="${MLD.tools.escapeAttr(n)}"></option>`)
+    .map(n => `<option value="${escapeAttr(n)}"></option>`)
     .join("");
 }
 

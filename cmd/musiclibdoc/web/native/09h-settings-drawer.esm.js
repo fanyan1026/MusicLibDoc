@@ -19,9 +19,14 @@ import "./09g3-settings-dirprobe.esm.js";
  * @import ui: hideModal, showModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, api, toast } from "./01-core.esm.js";
-const { tr, trAuditAction } = MLD.i18n;/* ---------------- 设置 ---------------- */
+
+const { tr, trAuditAction } = MLD.i18n;import { $, $$, api, esc, toast } from "./01-core.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
+import { checkCookies } from "./09a2d-services-cookie-check.esm.js";
+import { loadCacheInfo } from "./09g-settings-panels.esm.js";
+import { loadDirProbe, stopDirProbeTimer } from "./09g3-settings-dirprobe.esm.js";
+
+/* ---------------- 设置 ---------------- */
 
 /* ---------------- 操作记录 ---------------- */
 
@@ -41,12 +46,12 @@ export async function openAuditHistory() {
         <td>${esc(it.detail || it.target || "")}</td>
       </tr>`;
     }).join("");
-    MLD.ui.showModal(tr("操作记录"), tr("最近 200 条写操作与备份回滚"), `
+    showModal(tr("操作记录"), tr("最近 200 条写操作与备份回滚"), `
       <div class="hint" style="margin-bottom:12px">${tr("只记录动作、目标、操作者和结果，不保存 Cookie、密码或请求正文。新记录在前。")}</div>
       ${rows ? `<table><thead><tr><th>${tr("时间")}</th><th>${tr("动作")}</th><th>${tr("操作者")}</th><th>${tr("状态")}</th><th>${tr("说明")}</th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="empty">${tr("还没有操作记录。保存设置、扫描、修复、写歌词或还原备份后会出现在这里。")}</div>`}
     `, `<button class="btn small ghost" id="auditModalClose">${tr("关闭")}</button>`);
     const close = $("#auditModalClose");
-    if (close) close.addEventListener("click", () => MLD.ui.hideModal());
+    if (close) close.addEventListener("click", () => hideModal());
   } catch (e) {
     toast(tr("读取操作记录失败：{error}", { error: e.message }), "err");
   }
@@ -65,14 +70,14 @@ export function setDrawerTab(name) {
   const panels = $("#drawerPanels");
   if (panels) panels.scrollTop = 0;
   if (name === "library") {
-    MLD.settings.loadCacheInfo();
-    if (MLD.shared.drawerOpen) MLD.settings.loadDirProbe();
+    loadCacheInfo();
+    if (MLD.shared.drawerOpen) loadDirProbe();
     if (typeof MLD.regions?.loadOrgStyle === "function") MLD.regions.loadOrgStyle();
   } else {
-    MLD.settings.stopDirProbeTimer();
+    stopDirProbeTimer();
     if (MLD.shared.cacheBusyTimer) { clearTimeout(MLD.shared.cacheBusyTimer); MLD.shared.cacheBusyTimer = null; }
   }
-  if (name === "cookie") MLD.services.checkCookies();
+  if (name === "cookie") checkCookies();
 }
 
 /* 设置抽屉辅助：操作记录、页签切换与目录候选。 */

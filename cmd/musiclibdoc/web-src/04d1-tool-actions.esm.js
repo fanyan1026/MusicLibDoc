@@ -11,8 +11,11 @@
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $ } from "./01-core.esm.js";
+import { statRows } from "./02a-library-stats.esm.js";
+import { tracksInDir } from "./03c-dir-tree-bind.esm.js";
 
 const S = MLD.state;
 /* 工具动作栏分发与当前列表全选；三类视图的按钮文案在 04d1a-tool-views（加载晚于本段）。 */
@@ -49,10 +52,10 @@ export function renderToolActions() {
 export function selectCurrentList(on) {
   if (S.sideTab === "dir") {
     if (!S.dirFilter) return;
-    const ids = MLD.tree.tracksInDir(S.dirFilter).map(t => t.id);
+    const ids = tracksInDir(S.dirFilter).map(t => t.id);
     ids.forEach(id => on ? S.selTracks.add(id) : S.selTracks.delete(id));
   } else if (S.view === "tracks" && S.statKind) {
-    const ids = MLD.library.statRows(S.statKind).map(r => r.t.id);
+    const ids = statRows(S.statKind).map(r => r.t.id);
     ids.forEach(id => on ? S.selTracks.add(id) : S.selTracks.delete(id));
   } else {
     const ids = MLD.detail.viewAlbums().map(al => al.id);

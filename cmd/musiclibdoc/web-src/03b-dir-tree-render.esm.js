@@ -11,9 +11,11 @@
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, esc } from "./01-core.esm.js";
+import { tracksPending } from "./02b3-library-tracks-load.esm.js";
+import { buildDirTree } from "./03b-dir-tree-build.esm.js";
 
 const S = MLD.state;
 
@@ -23,12 +25,12 @@ export function renderDirTree() {
   const tree = $("#tree");
   // 整棵目录树都由曲目的真实路径拼出来，曲目全量还没按需加载时先拉一次，
   // 不要显示成“还没有目录数据”（那会让用户以为库是空的）。
-  if (MLD.library.tracksPending(tree, () => { MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render"); })) {
+  if (tracksPending(tree, () => { MLD.cmd.run("tree.renderTree"); MLD.cmd.run("main.render"); })) {
     MLD.main.updateSelInfo();
     return;
   }
   const kw = S.treeSearch.trim().toLowerCase();
-  const root = MLD.tree.buildDirTree();
+  const root = buildDirTree();
   const allNodes = [root];
   const walk = (n) => { Object.values(n.children).forEach(c => { allNodes.push(c); walk(c); }); };
   walk(root);

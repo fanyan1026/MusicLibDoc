@@ -9,9 +9,10 @@
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, $$, esc } from "./01-core.esm.js";
+import { tracksPending } from "./02b3-library-tracks-load.esm.js";
 
 const S = MLD.state;
 
@@ -50,7 +51,7 @@ export function renderAlbumTree() {
   if (kw && !S.tracksReady) {
     // 按歌名搜索依赖曲目全量：还没拉到就先显示“正在加载”，
     // 不要先用空表算一遍“没有匹配的歌手/专辑”再跳变。
-    if (MLD.library.tracksPending(tree, () => { if (S.treeSearch.trim()) renderTree(); })) {
+    if (tracksPending(tree, () => { if (S.treeSearch.trim()) renderTree(); })) {
       MLD.main.updateSelInfo();
       return;
     }

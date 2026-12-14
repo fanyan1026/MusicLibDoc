@@ -10,9 +10,11 @@
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$ } from "./01-core.esm.js";
-import { api, toast } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $$, api, toast } from "./01-core.esm.js";
+import { loadLibrary } from "./02-library.esm.js";
+import { previewAlbumDownload } from "./06b-download-fix.esm.js";
 
 /* 选版提交：禁用候选按钮、记录平台映射、刷新曲库并衔接下载预览 */
 export async function pickAlbumVersion(albumId, v, q2, request) {
@@ -32,7 +34,7 @@ export async function pickAlbumVersion(albumId, v, q2, request) {
     if (!MLD.ui.isCurrentModalRequest(request)) return;
     MLD.ui.hideModal();
     const afterClose = MLD.shared.modalRequestSeq;
-    await MLD.library.loadLibrary(); MLD.cmd.run("main.render");
+    await loadLibrary(); MLD.cmd.run("main.render");
     const base = tr("已设为「{name}」{year}{songs}", {
       name: v.name,
       year: v.year ? tr("（{year}）", { year: v.year }) : "",
@@ -40,7 +42,7 @@ export async function pickAlbumVersion(albumId, v, q2, request) {
     });
     toast(base);
     // 曲库刷新期间若已打开其它弹窗，旧选版流程不得再抢回弹窗。
-    if (!q2.matchOnly && afterClose === MLD.shared.modalRequestSeq) MLD.actions.previewAlbumDownload(albumId, {});
+    if (!q2.matchOnly && afterClose === MLD.shared.modalRequestSeq) previewAlbumDownload(albumId, {});
   } catch (e) {
     toast(tr("设置失败：{error}", { error: e.message }), "err");
     if (MLD.ui.isCurrentModalRequest(request)) btns.forEach(b => { b.disabled = false; });

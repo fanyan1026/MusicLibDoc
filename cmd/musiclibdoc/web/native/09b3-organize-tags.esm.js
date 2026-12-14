@@ -15,9 +15,10 @@ import "./09b4-organize-labels.esm.js";
  * @import ui: hideModal, showModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, api, toast } from "./01-core.esm.js";
-const { tr, apiErrTexts } = MLD.i18n;import { previewOrganize } from "./09b-organize.esm.js";
+
+const { apiErrTexts, tr } = MLD.i18n;import { $, api, esc, toast } from "./01-core.esm.js";
+import { hideModal, showModal } from "./07-modal.esm.js";
+import { previewOrganize } from "./09b-organize.esm.js";
 
 const S = MLD.state;
 // 分组 key 在 09b4 里，加载晚于本段，运行时再取。
@@ -35,7 +36,7 @@ export function openOrgAlbumTagEditor(key, label) {
   const first = all[0] || {};
   const val = (x) => esc(x == null ? "" : String(x));
   let coverData = "";
-  MLD.ui.showModal(tr("批量修改标签"), tr("{label} · {n} 首", { label, n: all.length }), `
+  showModal(tr("批量修改标签"), tr("{label} · {n} 首", { label, n: all.length }), `
     <div class="hint">${tr("下面填了值的字段会写入这组全部 {n} 首；留空表示保持每首原样。同一张专辑的艺术家、专辑艺术家、专辑名和图片通常一致，可以在这里一次改好；标题和音轨号仍按每首保留。", { n: all.length })}</div>
     <div class="tag-form">
       <label class="vfield"><span class="vlabel">${tr("艺术家")}</span><input id="orgBatchArtist" type="text" placeholder="${val(first.artist)}"></label>
@@ -49,7 +50,7 @@ export function openOrgAlbumTagEditor(key, label) {
     <img id="orgBatchCoverPreview" alt="${tr("新封面预览")}" style="display:none;max-width:140px;max-height:140px;margin-top:8px;border-radius:6px">
     <div class="hint" style="margin-top:8px">${tr("保存后会直接改写这些源文件的标签和封面，然后自动重新预览；目标路径按新标签重算。不选封面就保持每首原封面。")}</div>`,
   `<button class="btn ghost" id="orgBatchTagCancel">${tr("取消")}</button><button class="btn primary" id="orgBatchTagSave">${tr("保存到整组")}</button>`);
-  $("#orgBatchTagCancel").addEventListener("click", () => MLD.ui.hideModal());
+  $("#orgBatchTagCancel").addEventListener("click", () => hideModal());
   $("#orgBatchCover").addEventListener("change", () => {
     const f = $("#orgBatchCover").files[0];
     const p = $("#orgBatchCoverPreview");
@@ -110,7 +111,7 @@ export function openOrgAlbumTagEditor(key, label) {
         btn.disabled = false;
         return;
       }
-      MLD.ui.hideModal();
+      hideModal();
       if (failed) toast(tr("已更新 {updated} 首，{failed} 首失败：{why}", {
         updated, failed, why: apiErrTexts(d, 2).join("；"),
       }), "warn");
