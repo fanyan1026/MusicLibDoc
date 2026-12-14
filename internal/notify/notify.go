@@ -16,6 +16,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -260,10 +261,30 @@ func (a *plainAuthInsecure) Next(fromServer []byte, more bool) ([]byte, error) {
 	return nil, nil
 }
 
+// portOr 读端口号：config.json 允许手改，端口写成字符串（"587"）时
+// core.NumOr 会直接忽略并回退默认值，导致「明明填了 587 却连 465」。这里补上
+// 字符串解析，非法值仍然回退默认。
+func portOr(v interface{}, def int) int {
+	if s := strings.TrimSpace(core.Str(v)); s != "" {
+		if f, err := strconv.ParseFloat(s, 64); err == nil {
+			n := int(f)
+			if n > 0 && n <= 65535 {
+				return n
+			}
+			return def
+		}
+	}
+	n := int(core.NumOr(v, float64(def)))
+	if n <= 0 || n > 65535 {
+		return def
+	}
+	return n
+}
+
 func SendEmail(cfg core.Obj, subject, body string) error {
 	n, _ := cfg["notify"].(core.Obj)
 	host := core.Str(n["email_host"])
-	port := int(core.NumOr(n["email_port"], 465))
+	port := portOr(n["email_port"], 465)
 	user := core.Str(n["email_user"])
 	pass := core.Str(n["email_pass"])
 	from := core.Str(n["email_from"])
