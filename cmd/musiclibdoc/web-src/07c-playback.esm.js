@@ -9,17 +9,18 @@
  * @import ui: lyricRowsHtml, offsetToolsHtml, reportAudioError, showModal
  * @import cmd: on, run
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.esm.js";
+import { esc, mediaUrl, toast } from "./01-core.esm.js";
+import { tr, trApiItem } from "./00-i18n.js";
+import { showModal } from "./07-modal.esm.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, mediaUrl, toast } = MLD.core;
-const { tr, trApiItem } = MLD.i18n;
-const { showModal } = MLD.ui;
 
 /* 试听 + 歌词联动：点歌词行可跳到对应时间，逐句核对对不对。
    歌词行与偏移工具条在 07c1 里生成，加载失败诊断在 07c2 里，均为运行时取用。 */
-async function playTrack(trackId) {
+export async function playTrack(trackId) {
   let d;
   try { d = await MLD.net.api("/api/lyrics?track=" + encodeURIComponent(trackId)); }
   catch (e) { return toast(tr("读取歌词失败：{error}", { error: e.message }), "err"); }
@@ -140,8 +141,5 @@ async function playTrack(trackId) {
   audio.play().catch(() => {});
 }
 
-MLD.ui.playTrack = playTrack;
-
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("ui.playTrack", playTrack);
-})(window.MLD = window.MLD || {});

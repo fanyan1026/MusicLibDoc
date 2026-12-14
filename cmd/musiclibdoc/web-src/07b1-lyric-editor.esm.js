@@ -8,14 +8,14 @@
 
  * @import ui: hideModal, isCurrentModalRequest, showModal
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $$, $ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr, trApiItem } = MLD.i18n;
-const { showModal, hideModal, isCurrentModalRequest } = MLD.ui;
+import { $$, $ } from "./01-core.esm.js";
+import { esc, toast } from "./01-core.esm.js";
+import { tr, trApiItem } from "./00-i18n.js";
+import { showModal, hideModal, isCurrentModalRequest } from "./07-modal.esm.js";
 
-async function openEditor(trackId) {
+export async function openEditor(trackId) {
   let d;
   try { d = await MLD.net.api("/api/lrc/edit?track_id=" + encodeURIComponent(trackId)); }
   catch (e) { return toast(tr("读取歌词失败：{error}", { error: e.message }), "err"); }
@@ -85,7 +85,7 @@ async function openEditor(trackId) {
   $("#edSave").addEventListener("click", e => saveEditor(trackId, ta.value, false, req, e.currentTarget));
 }
 
-async function saveEditor(trackId, text, dryRun, req, btn) {
+export async function saveEditor(trackId, text, dryRun, req, btn) {
   // 重入保护：写盘+校验要几秒，双击「保存」会重复提交两次 /api/lrc/save；
   // 两个按钮一起禁用，任意一个在途时直接忽略后续点击。
   const btns = [$("#edDry"), $("#edSave")].filter(Boolean);
@@ -112,6 +112,3 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
   } catch (e) { toast(tr("保存失败：{error}", { error: e.message }), "err"); }
   finally { btns.forEach(b => { b.disabled = false; }); }
 }
-
-Object.assign(MLD.ui, { openEditor, saveEditor });
-})(window.MLD = window.MLD || {});

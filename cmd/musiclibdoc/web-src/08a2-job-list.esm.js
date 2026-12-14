@@ -5,15 +5,14 @@
  * @import i18n: tr, trApiItem, trJobMessage, trJobTitle, trServer
  * @import net: api
  * @import cmd: on
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, toast, jobPct } = MLD.core;
-const { tr, trServer, trApiItem, trJobTitle, trJobMessage } = MLD.i18n;
-
+import { $ } from "./01-core.esm.js";
+import { esc, toast, jobPct } from "./01-core.esm.js";
+import { tr, trServer, trApiItem, trJobTitle, trJobMessage } from "./00-i18n.js";
 
 /* 任务面板列表与一次性轮询。 */
-function renderJobList(running, queued) {
+export function renderJobList(running, queued) {
   const box = $("#jobList");
   const items = [...(running || []), ...(queued || [])];
   if (!items.length) {
@@ -53,7 +52,7 @@ function renderJobList(running, queued) {
   });
 }
 
-async function pollJobs() {
+export async function pollJobs() {
   let d;
   try {
     d = await MLD.net.api("/api/jobs");
@@ -64,8 +63,5 @@ async function pollJobs() {
   return d;
 }
 
-Object.assign(MLD.jobs, { renderJobList, pollJobs });
-
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("jobs.renderJobList", renderJobList);
-})(window.MLD = window.MLD || {});

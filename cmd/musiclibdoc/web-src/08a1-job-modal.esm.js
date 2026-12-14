@@ -5,17 +5,17 @@
  * @import i18n: tr, trJobMessage, trJobTitle
  * @import net: api
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, toast, jobPct } = MLD.core;
-const { tr, trJobTitle, trJobMessage } = MLD.i18n;
+import { $ } from "./01-core.esm.js";
+import { esc, toast, jobPct } from "./01-core.esm.js";
+import { tr, trJobTitle, trJobMessage } from "./00-i18n.js";
 
+const S = MLD.state;
 
 /* ---------------- 任务详情 ---------------- */
 
-function jobStatusText(j) {
+export function jobStatusText(j) {
   return {
     queued: tr("排队中"), running: tr("进行中"), cancelling: tr("取消中"),
     done: tr("已完成"), error: tr("失败"), cancelled: tr("已取消")
@@ -26,7 +26,7 @@ function jobDetailCell(k, v) {
   return `<div class="job-detail-cell"><div class="k">${esc(k)}</div><div class="v">${esc(v == null || v === "" ? "-" : String(v))}</div></div>`;
 }
 
-function renderJobDetail(j) {
+export function renderJobDetail(j) {
   if (!j) return;
   const pct = jobPct(j);
   const countText = j.total ? `${j.progress || 0}/${j.total}（${pct}%）` : `${j.progress || 0}`;
@@ -90,20 +90,16 @@ function renderJobDetail(j) {
   });
 }
 
-function openJobDetail() {
+export function openJobDetail() {
   if (!S.job) return;
   S.jobDetailOpen = true;
   renderJobDetail(S.job);
   $("#jobModal").classList.remove("hidden");
 }
 
-function closeJobDetail() {
+export function closeJobDetail() {
   S.jobDetailOpen = false;
   $("#jobModal").classList.add("hidden");
 }
 
 /* 任务详情弹窗：元信息、结果/队列/日志与失败项重试。 */
-Object.assign(MLD.jobs, {
-  jobStatusText, renderJobDetail, openJobDetail, closeJobDetail,
-});
-})(window.MLD = window.MLD || {});

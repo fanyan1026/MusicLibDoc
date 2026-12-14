@@ -2,8 +2,8 @@
  * @export jobs: scheduleLibRefresh
 
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 
 /* 任务收尾后的曲库刷新闸门：多个任务接连结束时只真正刷新一次。 */
 // 收尾时的曲库刷新闸门：多个任务接连结束（扫描完紧接全自动、批量修复分批落库）
@@ -14,7 +14,7 @@ let _libRefreshAt = 0;
 let _libRefreshPending = null;
 const LIB_REFRESH_GAP_MS = 1500;
 
-function scheduleLibRefresh() {
+export function scheduleLibRefresh() {
   const wait = LIB_REFRESH_GAP_MS - (Date.now() - _libRefreshAt);
   if (wait <= 0) {
     _libRefreshAt = Date.now();
@@ -31,6 +31,3 @@ function scheduleLibRefresh() {
   _libRefreshPending = { promise, timer };
   return promise;
 }
-
-Object.assign(MLD.jobs, { scheduleLibRefresh });
-})(window.MLD = window.MLD || {});

@@ -79,7 +79,7 @@
         "ui.openTrackMetaEditor",
         "ui.previewTrack"
       ],
-      "07b1-lyric-editor.js": [
+      "07b1-lyric-editor.esm.js": [
         "ui.openEditor"
       ]
     },
@@ -593,7 +593,7 @@
         "ui.openTrackMetaEditor",
         "ui.previewTrack"
       ],
-      "07b1-lyric-editor.js": [
+      "07b1-lyric-editor.esm.js": [
         "ui.openEditor"
       ]
     },
@@ -965,7 +965,7 @@
         "ui.hideModal",
         "ui.showModal"
       ],
-      "07b1-lyric-editor.js": [
+      "07b1-lyric-editor.esm.js": [
         "ui.openEditor"
       ],
       "07b2-cover-picker.esm.js": [
@@ -976,7 +976,7 @@
         "ui.wireMetaCover"
       ]
     },
-    "07b1-lyric-editor.js": {
+    "07b1-lyric-editor.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem"
@@ -1013,7 +1013,7 @@
         "ui.pickImageAsJPEG"
       ]
     },
-    "07c-playback.js": {
+    "07c-playback.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem"
@@ -1032,26 +1032,26 @@
       "07-modal.esm.js": [
         "ui.showModal"
       ],
-      "07c1-playback-lyric.js": [
+      "07c1-playback-lyric.esm.js": [
         "ui.lyricRowsHtml",
         "ui.offsetToolsHtml"
       ],
       "07c2-audio-diagnose.esm.js": [
         "ui.reportAudioError"
       ],
-      "08-jobs.js": [
+      "08-jobs.esm.js": [
         "jobs.fmtTimeCS",
         "jobs.offsetLabel"
       ]
     },
-    "07c1-playback-lyric.js": {
+    "07c1-playback-lyric.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
       "01-core.esm.js": [
         "core.esc"
       ],
-      "08-jobs.js": [
+      "08-jobs.esm.js": [
         "jobs.fmtTimeCS",
         "jobs.offsetLabel"
       ]
@@ -1066,7 +1066,7 @@
         "net.api"
       ]
     },
-    "08-jobs.js": {
+    "08-jobs.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1081,7 +1081,7 @@
         "actions.renderMainKeepScroll"
       ]
     },
-    "08-jobs2-scan-slot.js": {
+    "08-jobs2-scan-slot.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1092,7 +1092,7 @@
         "net.api"
       ]
     },
-    "08a-job-detail.js": {
+    "08a-job-detail.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trJobLog",
@@ -1112,7 +1112,7 @@
       "08a-job-result.esm.js": [
         "jobs.jobResultHtml"
       ],
-      "08a1-job-modal.js": [
+      "08a1-job-modal.esm.js": [
         "jobs.renderJobDetail"
       ]
     },
@@ -1130,7 +1130,7 @@
         "core.esc"
       ]
     },
-    "08a1-job-modal.js": {
+    "08a1-job-modal.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trJobMessage",
@@ -1145,7 +1145,7 @@
         "net.api"
       ]
     },
-    "08a2-job-list.js": {
+    "08a2-job-list.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem",
@@ -1162,7 +1162,7 @@
         "net.api"
       ]
     },
-    "08b-job-watch.js": {
+    "08b-job-watch.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem",
@@ -1179,22 +1179,22 @@
       "02b1-library-track-stats.esm.js": [
         "library.renderTrackResults"
       ],
-      "08a2-job-list.js": [
+      "08a2-job-list.esm.js": [
         "jobs.pollJobs"
       ],
-      "08b1-lib-refresh.js": [
+      "08b1-lib-refresh.esm.js": [
         "jobs.scheduleLibRefresh"
       ],
       "09b-organize.js": [
         "organize.orgMarkPreviewStale"
       ]
     },
-    "08b1-lib-refresh.js": {
+    "08b1-lib-refresh.esm.js": {
       "01-core.esm.js": [
         "cmd.run"
       ]
     },
-    "08b1a-job-watch-error.js": {
+    "08b1a-job-watch-error.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1204,7 +1204,7 @@
         "core.toast"
       ]
     },
-    "09-settings.js": {
+    "09-settings.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -2098,11 +2098,11 @@
       "07-modal.esm.js": [
         "ui.hideModal"
       ],
-      "08a1-job-modal.js": [
+      "08a1-job-modal.esm.js": [
         "jobs.closeJobDetail",
         "jobs.openJobDetail"
       ],
-      "08b-job-watch.js": [
+      "08b-job-watch.esm.js": [
         "jobs.cancelJob"
       ],
       "09a1-tool-pages.esm.js": [
@@ -2168,10 +2168,10 @@
         "detail.setMoreTools",
         "detail.setSidebar"
       ],
-      "08-jobs2-scan-slot.js": [
+      "08-jobs2-scan-slot.esm.js": [
         "jobs.ensureScanBusyPoll"
       ],
-      "09-settings.js": [
+      "09-settings.esm.js": [
         "settings.checkLibraryAutoRefresh",
         "settings.startLibraryAutoRefresh"
       ],

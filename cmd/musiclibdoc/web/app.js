@@ -4495,16 +4495,17 @@ function openMetaEditor(tracks, opts) {
 MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { openAlbumTagPreview, openMetaEditor, openTrackMetaEditor, previewTrack });
 })(window.MLD = window.MLD || {});
-/*
-
-
- */
 (function (MLD) {
 const { $$, $ } = MLD.dom;
 const { esc, toast } = MLD.core;
 const { tr, trApiItem } = MLD.i18n;
 const { showModal, hideModal, isCurrentModalRequest } = MLD.ui;
 
+/*
+
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 async function openEditor(trackId) {
   let d;
   try { d = await MLD.net.api("/api/lrc/edit?track_id=" + encodeURIComponent(trackId)); }
@@ -4602,7 +4603,8 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
   } catch (e) { toast(tr("保存失败：{error}", { error: e.message }), "err"); }
   finally { btns.forEach(b => { b.disabled = false; }); }
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { openEditor, saveEditor });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
@@ -4724,15 +4726,17 @@ function wireMetaCover(oneTrack) {
 MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { metaCoverBlock, wireMetaCover });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, mediaUrl, toast } = MLD.core;
 const { tr, trApiItem } = MLD.i18n;
 const { showModal } = MLD.ui;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 试听 + 歌词联动：点歌词行可跳到对应时间，逐句核对对不对。
    歌词行与偏移工具条在 07c1 里生成，加载失败诊断在 07c2 里，均为运行时取用。 */
@@ -4857,15 +4861,19 @@ async function playTrack(trackId) {
   audio.play().catch(() => {});
 }
 
-MLD.ui.playTrack = playTrack;
-
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("ui.playTrack", playTrack);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.ui = MLD.ui || {};
+Object.assign(MLD.ui, { playTrack });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 一句歌词可能带译文（后端把同一时间轴的中文/英文合并成一条，用 \n 分隔）
    inter：主句 + 译文小字两行；merge：拼成一行；std：不合并，原样一句一行 */
 function lyricHtml(text, mode) {
@@ -4900,10 +4908,9 @@ function lyricRowsHtml(lines, mode) {
       '<span class="lt">' + esc(MLD.jobs.fmtTimeCS(l.t)) + '</span><span class="lx">' + lyricHtml(l.text, mode) + "</span>" +
     "</div>").join("");
 }
-
-MLD.ui.lyricHtml = lyricHtml;
-MLD.ui.offsetToolsHtml = offsetToolsHtml;
-MLD.ui.lyricRowsHtml = lyricRowsHtml;
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.ui = MLD.ui || {};
+Object.assign(MLD.ui, { lyricHtml, lyricRowsHtml, offsetToolsHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { tr, trApi } = MLD.i18n;
@@ -4959,9 +4966,13 @@ MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { reportAudioError });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function fmtTimeCS(sec) {
   const cs = Math.max(0, Math.round((Number(sec) || 0) * 100));
@@ -5071,21 +5082,23 @@ async function applyWatcherJob(w, j) {
 }
 
 /* 任务轮询：列表、定时器、跟随者分发。扫描槽位在 08-jobs2 里，本段加载在其后。 */
-MLD.jobs = MLD.jobs || {};
-Object.assign(MLD.jobs, {
-  fmtTimeCS, offsetLabel, JOB_FINAL, syncJobClose,
-  liveWatchers, ensureJobPoller, applyWatcherJob,
-});
 
 // 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
 MLD.cmd.on("jobs.liveWatchers", liveWatchers);
 MLD.cmd.on("jobs.ensureJobPoller", ensureJobPoller);
 MLD.cmd.on("jobs.syncJobClose", syncJobClose);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.jobs = MLD.jobs || {};
+Object.assign(MLD.jobs, { JOB_FINAL, applyWatcherJob, ensureJobPoller, fmtTimeCS, liveWatchers, offsetLabel, syncJobClose });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 扫描槽位：扫描/全自动按钮的锁定与跨客户端占用探测。
    与任务轮询分开：轮询只关心跟随者的进度，槽位只在按钮可用性上体现。 */
@@ -5133,18 +5146,21 @@ function ensureScanBusyPoll() {
   }, 4000);
 }
 
-MLD.jobs = MLD.jobs || {};
-
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("jobs.syncScanBusy", syncScanBusy);
-Object.assign(MLD.jobs, { setScanBusy, SCAN_SLOT_KINDS, syncScanBusy, ensureScanBusyPoll });
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.jobs = MLD.jobs || {};
+Object.assign(MLD.jobs, { SCAN_SLOT_KINDS, ensureScanBusyPoll, setScanBusy, syncScanBusy });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, jobPct } = MLD.core;
 const { tr, trJobTitle, trJobMessage, trJobLog } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 // 结果汇总（统计行 + 明细表 + 折叠块）在 08a-job-result，加载晚于本段。
 const jobResultHtml = (...a) => MLD.jobs.jobResultHtml(...a);
@@ -5185,10 +5201,12 @@ function renderJob(j) {
 }
 
 /* 任务条：标题/阶段/进度/日志；结果汇总见 08a-job-result。 */
-Object.assign(MLD.jobs, { renderJob });
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("jobs.renderJob", renderJob);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.jobs = MLD.jobs || {};
+Object.assign(MLD.jobs, { renderJob });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { API_BASE, esc } = MLD.core;
@@ -5272,11 +5290,14 @@ MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, { jobResultHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, toast, jobPct } = MLD.core;
 const { tr, trJobTitle, trJobMessage } = MLD.i18n;
 
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* ---------------- 任务详情 ---------------- */
 
@@ -5368,16 +5389,18 @@ function closeJobDetail() {
 }
 
 /* 任务详情弹窗：元信息、结果/队列/日志与失败项重试。 */
-Object.assign(MLD.jobs, {
-  jobStatusText, renderJobDetail, openJobDetail, closeJobDetail,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.jobs = MLD.jobs || {};
+Object.assign(MLD.jobs, { closeJobDetail, jobStatusText, openJobDetail, renderJobDetail });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, toast, jobPct } = MLD.core;
 const { tr, trServer, trApiItem, trJobTitle, trJobMessage } = MLD.i18n;
 
-
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 /* 任务面板列表与一次性轮询。 */
 function renderJobList(running, queued) {
   const box = $("#jobList");
@@ -5430,18 +5453,22 @@ async function pollJobs() {
   return d;
 }
 
-Object.assign(MLD.jobs, { renderJobList, pollJobs });
-
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("jobs.renderJobList", renderJobList);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.jobs = MLD.jobs || {};
+Object.assign(MLD.jobs, { pollJobs, renderJobList });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { toast } = MLD.core;
 const { tr, trServer, trApiItem, trJobLog } = MLD.i18n;
-
 const { pollJobs } = MLD.jobs;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 async function finishWatcher(w, j) {
   if (w.done) return;
@@ -5558,19 +5585,20 @@ async function cancelJob() {
 }
 
 /* 任务跟随者：收尾、启动跟随与取消（错误兜底见 08b1a）。 */
-Object.assign(MLD.jobs, {
-  watchJob, cancelJob, finishWatcher,
-});
 // 任务进度/完成回调的入口，10 个段都在用；登记成命令解除双向依赖。
 MLD.cmd.on("jobs.watch", watchJob);
 
 // 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
 MLD.cmd.on("jobs.finishWatcher", finishWatcher);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.jobs = MLD.jobs || {};
+Object.assign(MLD.jobs, { cancelJob, finishWatcher, watchJob });
 })(window.MLD = window.MLD || {});
+(function (MLD) {
 /*
 
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 
 /* 任务收尾后的曲库刷新闸门：多个任务接连结束时只真正刷新一次。 */
 // 收尾时的曲库刷新闸门：多个任务接连结束（扫描完紧接全自动、批量修复分批落库）
@@ -5598,18 +5626,19 @@ function scheduleLibRefresh() {
   _libRefreshPending = { promise, timer };
   return promise;
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, { scheduleLibRefresh });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { toast } = MLD.core;
 const { tr } = MLD.i18n;
 
+/*
 
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 // 连续 5 次拿不到进度：构造一个错误终态收尾，让查询 Promise 结束、扫描按钮恢复。
 function finishWatcherWithError(w) {
@@ -5645,19 +5674,22 @@ function finishWatcherWithError(w) {
   }
 }
 
-MLD.jobs.finishWatcherWithError = finishWatcherWithError;
-
 // 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
 MLD.cmd.on("jobs.finishWatcherWithError", finishWatcherWithError);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.jobs = MLD.jobs || {};
+Object.assign(MLD.jobs, { finishWatcherWithError });
 })(window.MLD = window.MLD || {});
+(function (MLD) {
+const { api, toast } = MLD.core;
+const { tr } = MLD.i18n;
+
 /*
 
 
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 const S = MLD.state;
-const { api, toast } = MLD.core;
-const { tr } = MLD.i18n;
 function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步
   if (MLD.shared.refreshPromise) return MLD.shared.refreshPromise;
@@ -5705,10 +5737,9 @@ function startLibraryAutoRefresh() {
 }
 
 /* 设置抽屉核心入口：曲库刷新与自动刷新。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.settings = MLD.settings || {};
-Object.assign(MLD.settings, {
-  refreshData, checkLibraryAutoRefresh, startLibraryAutoRefresh,
-});
+Object.assign(MLD.settings, { checkLibraryAutoRefresh, refreshData, startLibraryAutoRefresh });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $$, $ } = MLD.dom;

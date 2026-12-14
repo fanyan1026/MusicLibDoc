@@ -5,32 +5,33 @@
  * @import i18n: tr
  * @import net: api
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
 
-function fmtTimeCS(sec) {
+const S = MLD.state;
+
+export function fmtTimeCS(sec) {
   const cs = Math.max(0, Math.round((Number(sec) || 0) * 100));
   return String(Math.floor(cs / 6000)).padStart(2, "0") + ":" +
     String(Math.floor(cs / 100) % 60).padStart(2, "0") + "." + String(cs % 100).padStart(2, "0");
 }
 
-function offsetLabel(ms) {
+export function offsetLabel(ms) {
   const value = (Number(ms) || 0) / 1000;
   return (value > 0 ? "+" : "") + tr("{n} 秒", { n: value.toFixed(1) });
 }
 
 /* ---------------- 任务面板 ---------------- */
-const JOB_FINAL = ["done", "error", "cancelled"];
+export const JOB_FINAL = ["done", "error", "cancelled"];
 
 // jobPct 已下沉到 01-core（任务列表/详情/气泡三段都要它，留在本段会连成环）。
 
 // 关闭按钮的可见性只看当前显示的任务：正在跑时藏起来（避免把进度条关掉后再也
 // 找不到入口），排队/已结束时显示。以前每次 watchJob 都无条件隐藏、finish 又
 // 无条件显示，多个任务并发时按钮会来回闪，而且旧任务还在跑时用户关不掉任务条。
-function syncJobClose() {
+export function syncJobClose() {
   const el = $("#jobClose");
   if (!el || !el.style) return;
   const busy = !!(S.job && (S.job.status === "running" || S.job.status === "cancelling"));
@@ -44,11 +45,11 @@ function syncJobClose() {
 let _jobPollTimer = null;
 let _jobPollBusy = false;
 
-function liveWatchers() {
+export function liveWatchers() {
   return (S.jobWatchers || []).filter(w => !w.done);
 }
 
-function ensureJobPoller() {
+export function ensureJobPoller() {
   if (_jobPollTimer) return;
   if (!MLD.cmd.run("jobs.liveWatchers").length) return;
   _jobPollTimer = setInterval(pollWatchersOnce, 1000);
@@ -106,7 +107,7 @@ async function pollWatchersOnce() {
   }
 }
 
-async function applyWatcherJob(w, j) {
+export async function applyWatcherJob(w, j) {
   if (w.done || !j) return;
   w.last = j;
   if (w.id === S.jobId) MLD.cmd.run("jobs.renderJob", j);
@@ -119,14 +120,8 @@ async function applyWatcherJob(w, j) {
 }
 
 /* 任务轮询：列表、定时器、跟随者分发。扫描槽位在 08-jobs2 里，本段加载在其后。 */
-MLD.jobs = MLD.jobs || {};
-Object.assign(MLD.jobs, {
-  fmtTimeCS, offsetLabel, JOB_FINAL, syncJobClose,
-  liveWatchers, ensureJobPoller, applyWatcherJob,
-});
 
 // 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
 MLD.cmd.on("jobs.liveWatchers", liveWatchers);
 MLD.cmd.on("jobs.ensureJobPoller", ensureJobPoller);
 MLD.cmd.on("jobs.syncJobClose", syncJobClose);
-})(window.MLD = window.MLD || {});

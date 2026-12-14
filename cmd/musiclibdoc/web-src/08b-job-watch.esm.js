@@ -9,16 +9,16 @@
  * @import organize: orgMarkPreviewStale
  * @import cmd: on, run
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { toast } from "./01-core.esm.js";
+import { tr, trServer, trApiItem, trJobLog } from "./00-i18n.js";
+import { pollJobs } from "./08a2-job-list.esm.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { toast } = MLD.core;
-const { tr, trServer, trApiItem, trJobLog } = MLD.i18n;
 
-const { pollJobs } = MLD.jobs;
-
-async function finishWatcher(w, j) {
+export async function finishWatcher(w, j) {
   if (w.done) return;
   w.done = true;
   S.jobWatchers = (S.jobWatchers || []).filter(x => x !== w);
@@ -89,7 +89,7 @@ async function finishWatcher(w, j) {
 
 // 每个任务有独立跟随者，避免后提交的任务清掉前一个任务的进度，
 // 也避免查询弹窗等不到自己的 summary 而一直转圈；轮询本身由全局定时器统一发起。
-function watchJob(job, silent, onDone) {
+export function watchJob(job, silent, onDone) {
   if (!job || !job.id) return;
   const existing = (S.jobWatchers || []).find(w => !w.done && w.id === job.id);
   if (existing) {
@@ -113,7 +113,7 @@ function watchJob(job, silent, onDone) {
   MLD.cmd.run("jobs.ensureJobPoller");
 }
 
-async function cancelJob() {
+export async function cancelJob() {
   if (!S.jobId) return;
   const btn = $("#jobCancel");
   btn.disabled = true;
@@ -133,12 +133,8 @@ async function cancelJob() {
 }
 
 /* 任务跟随者：收尾、启动跟随与取消（错误兜底见 08b1a）。 */
-Object.assign(MLD.jobs, {
-  watchJob, cancelJob, finishWatcher,
-});
 // 任务进度/完成回调的入口，10 个段都在用；登记成命令解除双向依赖。
 MLD.cmd.on("jobs.watch", watchJob);
 
 // 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
 MLD.cmd.on("jobs.finishWatcher", finishWatcher);
-})(window.MLD = window.MLD || {});

@@ -9,12 +9,13 @@
 
  * @import organize: orgMarkPreviewStale
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { api, toast } = MLD.core;
-const { tr } = MLD.i18n;
-function refreshData() {
+export function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步
   if (MLD.shared.refreshPromise) return MLD.shared.refreshPromise;
   MLD.shared.refreshPromise = Promise.all([MLD.library.loadLibrary(), MLD.library.loadStatus()])
@@ -36,7 +37,7 @@ MLD.cmd.on("settings.refreshData", refreshData);
 // 曲库自动刷新：实时监控与自动刮削是后端自发任务，前端不会跟随它们的进度条，
 // 页面开着不动就看不到新入库/补好歌词的歌。定时比对 /api/status 的统计快照，
 // 曲目数、缺歌词数等真发生变化时才拉全量曲库重绘，纯查询任务不触发。
-async function checkLibraryAutoRefresh() {
+export async function checkLibraryAutoRefresh() {
   try {
     const d = await api("/api/status");
     const sig = JSON.stringify(d.stats || {});
@@ -53,7 +54,7 @@ async function checkLibraryAutoRefresh() {
     toast(tr("曲库已更新，列表已自动刷新"), "ok");
   } catch (_) { /* 轮询失败静默，下一轮重试 */ }
 }
-function startLibraryAutoRefresh() {
+export function startLibraryAutoRefresh() {
   // 30 秒一次；页面不可见时浏览器会节流定时器，回来时靠 visibilitychange 补一次。
   setInterval(() => {
     if (document.visibilityState === "visible") checkLibraryAutoRefresh().catch(() => {});
@@ -61,8 +62,3 @@ function startLibraryAutoRefresh() {
 }
 
 /* 设置抽屉核心入口：曲库刷新与自动刷新。 */
-MLD.settings = MLD.settings || {};
-Object.assign(MLD.settings, {
-  refreshData, checkLibraryAutoRefresh, startLibraryAutoRefresh,
-});
-})(window.MLD = window.MLD || {});

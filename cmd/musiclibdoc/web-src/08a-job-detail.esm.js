@@ -6,18 +6,18 @@
  * @import i18n: tr, trJobLog, trJobMessage, trJobTitle
  * @import jobs: jobResultHtml, renderJobDetail
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, jobPct } = MLD.core;
-const { tr, trJobTitle, trJobMessage, trJobLog } = MLD.i18n;
+import { $ } from "./01-core.esm.js";
+import { esc, jobPct } from "./01-core.esm.js";
+import { tr, trJobTitle, trJobMessage, trJobLog } from "./00-i18n.js";
 
+const S = MLD.state;
 
 // 结果汇总（统计行 + 明细表 + 折叠块）在 08a-job-result，加载晚于本段。
 const jobResultHtml = (...a) => MLD.jobs.jobResultHtml(...a);
 
-function renderJob(j) {
+export function renderJob(j) {
   S.job = j;
   const busy = j.status === "running" || j.status === "cancelling";
   const queued = j.status === "queued";
@@ -53,8 +53,6 @@ function renderJob(j) {
 }
 
 /* 任务条：标题/阶段/进度/日志；结果汇总见 08a-job-result。 */
-Object.assign(MLD.jobs, { renderJob });
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("jobs.renderJob", renderJob);
-})(window.MLD = window.MLD || {});

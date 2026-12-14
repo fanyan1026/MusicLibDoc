@@ -4,16 +4,15 @@
  * @import i18n: tr
 
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { toast } = MLD.core;
-const { tr } = MLD.i18n;
-
-
 
 // 连续 5 次拿不到进度：构造一个错误终态收尾，让查询 Promise 结束、扫描按钮恢复。
-function finishWatcherWithError(w) {
+export function finishWatcherWithError(w) {
   if (w.done) return;
   const message = tr("任务进度获取失败，任务可能仍在后台运行");
   const j = Object.assign({}, w.last || {}, {
@@ -46,8 +45,5 @@ function finishWatcherWithError(w) {
   }
 }
 
-MLD.jobs.finishWatcherWithError = finishWatcherWithError;
-
 // 任务族内部互相调用，登记成命令后各自只依赖 MLD.cmd。
 MLD.cmd.on("jobs.finishWatcherWithError", finishWatcherWithError);
-})(window.MLD = window.MLD || {});
