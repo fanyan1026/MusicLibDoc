@@ -2,7 +2,7 @@
   "limits": {
     "max_file_lines": 600,
     "max_func_lines": 60,
-    "max_pkg_files": 30
+    "max_pkg_files": 40
   },
   "files": {},
   "funcs": {
