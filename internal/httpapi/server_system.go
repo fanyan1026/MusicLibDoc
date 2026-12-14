@@ -208,6 +208,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	stats := StatsSnapshot()
 	running, queued := jobs.Default.List()
 	last := jobs.Default.LastDoneSnapshot()
+	if GatewayViewer(r) {
+		// 只读访客看不到任务快照：里面可能带日志、错误详情和音乐目录的绝对路径
+		// （organize 失败时会写完整目标路径），和 handleScanSkipped 的口径一致。
+		running, queued, last = nil, nil, nil
+	}
 	// 不再把整份 config 塞进状态接口：里面有 access_token_hash、第三方 Cookie。
 	WriteJSON(w, 200, core.Obj{"stats": stats, "running": running, "queued": queued, "job": last})
 }
