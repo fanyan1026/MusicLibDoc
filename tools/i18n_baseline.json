@@ -3,7 +3,15 @@
     "count": 0,
     "items": []
   },
+  "00-state2-schema.esm.js": {
+    "count": 0,
+    "items": []
+  },
   "01-core.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "01a-theme.esm.js": {
     "count": 0,
     "items": []
   },
@@ -11,7 +19,51 @@
     "count": 0,
     "items": []
   },
+  "02a-library-stats.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "02b-library-tracks.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "02b1-library-track-stats.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "02b2-library-dir-tracks.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "02b3-library-tracks-load.esm.js": {
+    "count": 0,
+    "items": []
+  },
   "03-dir-tree.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "03a-dir-tags.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "03a1-dir-tags-form.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "03b-dir-tree-build.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "03b-dir-tree-norm.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "03b-dir-tree-render.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "03c-dir-tree-bind.esm.js": {
     "count": 0,
     "items": []
   },
@@ -23,11 +75,31 @@
     "count": 0,
     "items": []
   },
+  "04b1-category-counts.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "04b2-category-menu.esm.js": {
+    "count": 0,
+    "items": []
+  },
   "04c-album-actions.esm.js": {
     "count": 0,
     "items": []
   },
+  "04c-album-plan.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "04c1-fix-actions.esm.js": {
+    "count": 0,
+    "items": []
+  },
   "04d1-tool-actions.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "04d1a-tool-views.esm.js": {
     "count": 0,
     "items": []
   },
@@ -39,11 +111,55 @@
     "count": 0,
     "items": []
   },
+  "05a-album-grid.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "05a0-album-actions.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "05a1-album-pager.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "05b-track-card.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "05b1-track-action-plan.esm.js": {
+    "count": 0,
+    "items": []
+  },
   "06a-actions-core.esm.js": {
     "count": 0,
     "items": []
   },
+  "06a1-inline-lyrics.esm.js": {
+    "count": 0,
+    "items": []
+  },
   "06b-download-fix.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "06b0-download-row.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "06b1-download-preview.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "06b1a-download-compare.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "06b2-download-fix-actions.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "06b3-modal-jobs.esm.js": {
     "count": 0,
     "items": []
   },
@@ -63,6 +179,10 @@
     "count": 0,
     "items": []
   },
+  "06e3-version-list.esm.js": {
+    "count": 0,
+    "items": []
+  },
   "06e3-version-picker.esm.js": {
     "count": 0,
     "items": []
@@ -75,7 +195,75 @@
     "count": 0,
     "items": []
   },
+  "07a-candidates.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "07a1-candidate-cards.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "07b-meta-editor.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "07b1-lyric-editor.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "07b2-cover-picker.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "07b3-meta-cover.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "07c-playback.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "07c1-playback-lyric.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "07c2-audio-diagnose.esm.js": {
+    "count": 0,
+    "items": []
+  },
   "08-jobs.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "08-jobs2-scan-slot.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "08a-job-detail.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "08a-job-result.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "08a1-job-modal.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "08a2-job-list.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "08b-job-watch.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "08b1-lib-refresh.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "08b1a-job-watch-error.esm.js": {
     "count": 0,
     "items": []
   },
@@ -84,18 +272,50 @@
     "items": []
   },
   "09a-tools.esm.js": {
-    "count": 7,
-    "items": [
-      "其它",
-      "华语",
-      "女歌手",
-      "日韩",
-      "欧美",
-      "男歌手",
-      "组合"
-    ]
+    "count": 0,
+    "items": []
+  },
+  "09a0-tools-categories.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a1-tool-pages.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a1a-tool-init.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a2-drawer.esm.js": {
+    "count": 0,
+    "items": []
   },
   "09a2-services.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a2c-services-cookie.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a2d-services-cookie-check.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a3-services-net.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a4-cue.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a4a-cue-actions.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09a5-tools-table.esm.js": {
     "count": 0,
     "items": []
   },
@@ -103,7 +323,55 @@
     "count": 0,
     "items": []
   },
+  "09b0-organize-ops.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09b1-organize-run.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09b2-organize-render.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09b3-organize-tags.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09b3a-org-tag-single.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09b4-organize-labels.esm.js": {
+    "count": 0,
+    "items": []
+  },
   "09c-intake.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09c0-intake-model.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09c1-intake-detail.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09c1-intake-render.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09c2-intake-actions.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09c3-intake-tags.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09c4-intake-mark.esm.js": {
     "count": 0,
     "items": []
   },
@@ -111,11 +379,55 @@
     "count": 0,
     "items": []
   },
-  "09e-settings-save.js": {
+  "09d0-regions-rules.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09d1-regions-view.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09e0-config-payload.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09e1-settings-save.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09e2-auto-modal.esm.js": {
     "count": 0,
     "items": []
   },
   "09f-about.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09g-settings-panels.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09g1-settings-autoscrape.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09g2-settings-notify.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09g3-settings-dirprobe.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09g4-settings-cache-clear.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09h-settings-drawer.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "09h1-settings-open.esm.js": {
     "count": 0,
     "items": []
   },
@@ -124,6 +436,10 @@
     "items": []
   },
   "10b1-events-main.esm.js": {
+    "count": 0,
+    "items": []
+  },
+  "10b1a-events-tools.esm.js": {
     "count": 0,
     "items": []
   },

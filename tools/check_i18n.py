@@ -385,13 +385,56 @@ def count_file(path):
     return count_text(path.read_text(encoding="utf-8"))
 
 
+def data_marked_lines(text):
+    """`// i18n-data` 标记覆盖的行号集合（1 基）。
+
+    有些中文字面量本来就**不该翻译**：内置类别名（华语/日韩/欧美/其它）与
+    性别分类名（男歌手/女歌手/组合）既是 config.json 里的键，也是整理时直接
+    创建的磁盘目录名。把它们搬进 tr() 会让英文界面下新建的目录变成英文，
+    和已有库对不上，所以它们是数据而不是界面文案。
+
+    标记形式（都只影响被覆盖的行）：
+      - 单行：`"华语": [...],  // i18n-data`
+      - 区块：`// i18n-data:start` 到 `// i18n-data:end` 之间
+    区块必须成对：缺 `:end` 会被 unterminated_data_blocks() 拦下，
+    避免一个忘了收尾的标记把文件后半段全放行。
+    """
+    marked = set()
+    in_block = False
+    for no, line in enumerate(text.splitlines(), 1):
+        if "i18n-data:start" in line:
+            in_block = True
+            continue
+        if "i18n-data:end" in line:
+            in_block = False
+            continue
+        if in_block or "i18n-data" in line:
+            marked.add(no)
+    return marked
+
+
+def unterminated_data_blocks(paths):
+    """检查 i18n-data 区块是否都成对收尾。"""
+    problems = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        opened = text.count("i18n-data:start")
+        closed = text.count("i18n-data:end")
+        if opened != closed:
+            problems.append(f"{path.name}: i18n-data 区块 {opened} 开 / {closed} 收，必须成对")
+    return problems
+
+
 def bare_js_texts(text):
     """返回未经 tr() / trId() 的中文字面量集合；模板只取静态文本。
 
     trId 的第二个参数是中文默认值，按规范本来就该是中文，不算裸文案。
     """
     items = []
-    for _, content, is_tr, is_trid_default, quote in iter_js_strings(text):
+    marked = data_marked_lines(text)
+    for line, content, is_tr, is_trid_default, quote in iter_js_strings(text):
+        if line in marked:
+            continue
         if is_tr or is_trid_default or not literal_has_chinese(content, quote == "`"):
             continue
         raw = template_static_text(content) if quote == "`" else content
@@ -1691,6 +1734,13 @@ def main():
         )
         print(f"已写入 {GO_BASELINE.relative_to(ROOT)}（冻结 {len(items)} 条中文错误文本）")
         return 0
+
+    bad_blocks = unterminated_data_blocks(sorted(SRC.glob("*.js")))
+    if bad_blocks:
+        print("i18n-data 区块未成对收尾（会把文件后半段全部放行）：", file=sys.stderr)
+        for item in bad_blocks:
+            print("  " + item, file=sys.stderr)
+        return 1
 
     items = scan_items()
     counts = {name: len(values) for name, values in items.items()}

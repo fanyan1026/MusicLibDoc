@@ -50,8 +50,18 @@ func waitJobsIdle(limit time.Duration) {
 	store.Logf("WARN", "仍有后台任务在运行，已到关闭等待上限，强制退出")
 }
 
+// listenerError 说明是哪一步没占上坑。step 是只进启动日志的中文前缀，
+// 不是 API 响应文案，所以故意不走错误码体系（文禁只拦会进界面的文本）。
+type listenerError struct {
+	step string
+	err  error
+}
+
+func (e *listenerError) Error() string { return e.step + e.err.Error() }
+func (e *listenerError) Unwrap() error { return e.err }
+
 // openListeners 按「先 TCP、后网关 Socket」的顺序占坑，任一失败都释放已开的监听器
-// 并把中文原因交给调用方打印。
+// 并把失败步骤交给调用方打印。
 //
 // 顺序很重要：若先替换 socket、最后才发现端口被旧进程占用，新进程退出后网关指向
 // 的是新 socket 文件，而旧进程的监听 fd 还挂在已 unlink 的旧 inode 上，
@@ -59,28 +69,28 @@ func waitJobsIdle(limit time.Duration) {
 func openListeners(bind string, port int, socketPath string) (net.Listener, net.Listener, error) {
 	tcpLn, err := net.Listen("tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
 	if err != nil {
-		return nil, nil, fmt.Errorf("监听 TCP 端口失败：%w", err)
+		return nil, nil, &listenerError{"监听 TCP 端口失败：", err}
 	}
 	if socketPath == "" {
 		return tcpLn, nil, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o750); err != nil {
 		_ = tcpLn.Close()
-		return nil, nil, fmt.Errorf("创建网关 Socket 目录失败：%w", err)
+		return nil, nil, &listenerError{"创建网关 Socket 目录失败：", err}
 	}
 	if err := removeStaleSocket(socketPath); err != nil {
 		_ = tcpLn.Close()
-		return nil, nil, fmt.Errorf("清理网关 Socket 失败：%w", err)
+		return nil, nil, &listenerError{"清理网关 Socket 失败：", err}
 	}
 	gwLn, err := net.Listen("unix", socketPath)
 	if err != nil {
 		_ = tcpLn.Close()
-		return nil, nil, fmt.Errorf("监听网关 Socket 失败：%w", err)
+		return nil, nil, &listenerError{"监听网关 Socket 失败：", err}
 	}
 	if err := os.Chmod(socketPath, 0o600); err != nil {
 		_ = gwLn.Close()
 		_ = tcpLn.Close()
-		return nil, nil, fmt.Errorf("设置网关 Socket 权限失败，拒绝以默认权限继续监听：%w", err)
+		return nil, nil, &listenerError{"设置网关 Socket 权限失败，拒绝以默认权限继续监听：", err}
 	}
 	return tcpLn, gwLn, nil
 }

@@ -16,8 +16,12 @@ import { $, $$ } from "./01-core.esm.js";
 import { categoryLines } from "./09d0-regions-rules.esm.js";
 
 /* 内置四类与它们默认认的国家码：欧美 / 其它 不填也能用，用户要改就覆盖。
-   这些类别名是数据默认值（会直接显示在表头/底稿里），不是待翻译文案，
-   所以留在本段，不搬进 09a0 的新文件。 */
+
+   这里的类别名是**数据**，不是界面文案：它们是 config.json 里 categories 的键，
+   整理时还会被直接当成磁盘目录名（曲库里就会出现「华语」「日韩」这些文件夹）。
+   所以它们不能走 tr()——英文界面下新建的库会变成英文目录，和已有库对不上。
+   `// i18n-data` 区块就是给文禁用的白名单，区块必须成对收尾（门禁会校验）。 */
+// i18n-data:start 内置类别名：config 键 + 磁盘目录名，不翻译
 export const BUILTIN_CAT_CODES = {
   "华语": ["CN", "HK", "TW", "MO"],
   // SG / MY / ID / TH / PH / VN 等不是按国家定类，而是看歌手是不是中文名，
@@ -31,6 +35,7 @@ export const BUILTIN_CAT_CODES = {
   "其它": [],
 };
 export const BUILTIN_CATS = ["华语", "日韩", "欧美", "其它"];
+// i18n-data:end
 // 这些地区本地也出中文歌手：不按国家定类，按歌手名是不是中文来判，
 // 所以从「华语」那一列里剔掉，免得把当地的英文歌手也塞成华语。
 export const MULTI_LANG_CODES = ["SG", "MY", "ID", "TH", "PH", "VN", "MM", "KH", "LA", "BN"];
@@ -73,9 +78,13 @@ export function fillOrgForm(c) {
   const splOff = splitMode === "off";
   $$("#cfgOrgSplitMode, #cfgOrgSplitMale, #cfgOrgSplitFemale, #cfgOrgSplitGroup")
     .forEach(el => { el.disabled = splOff; });
+  // 性别/组合分类的默认落位名同样是**数据**：留空时按这三个名字建目录，
+  // 一旦走 tr() 就会在英文界面下建出英文文件夹，和库里已有的对不上。
+  // i18n-data:start 默认目录名（写进 config 与磁盘），不翻译
   if ($("#cfgOrgSplitMale")) $("#cfgOrgSplitMale").value = spl.male || "男歌手";
   if ($("#cfgOrgSplitFemale")) $("#cfgOrgSplitFemale").value = spl.female || "女歌手";
   if ($("#cfgOrgSplitGroup")) $("#cfgOrgSplitGroup").value = spl.group || "组合";
+  // i18n-data:end
 }
 
 /* 整理表单回填入口；类别表配置的读写见 09a0-tools-categories。 */
