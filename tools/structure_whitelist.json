@@ -33,10 +33,6 @@
       "lines": 2725,
       "why": "历史巨型文件，待按职责拆分"
     },
-    "internal/media/coverstore.go": {
-      "lines": 1184,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/media/write_tags.go": {
       "lines": 656,
       "why": "历史巨型文件，待按职责拆分"
@@ -339,7 +335,7 @@
       "lines": 67,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/coverstore.go:CoverStoreGC": {
+    "internal/media/coverstore_gc.go:CoverStoreGC": {
       "lines": 422,
       "why": "历史巨型函数，待按步骤拆分"
     },
