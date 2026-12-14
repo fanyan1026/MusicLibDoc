@@ -16,6 +16,8 @@ package provider
 // 检索顺序（先国内、后兜底）。接口只收发普通数据（Obj / Candidate / 字符串），
 // 不暴露包内状态，将来要换成外部进程或 WASM 实现时只需要替换实现本身。
 
+import "github.com/fanyan1026/MusicLibDoc/internal/core"
+
 // 候选里记录的来源展示名。这是写进元数据与配置的「数据」，不是注释：
 // 前端展示、候选去重、按源取正文都靠它，改动等于改了对外契约。
 const (
@@ -28,6 +30,10 @@ const (
 //   - Lyric 为空：正文已随候选带回（如 LRCLIB 的 syncedLyrics），不必再发一次请求
 //   - Cover 为空：平台不提供专辑封面
 //   - Health 为空：平台没有 Cookie 登录态可查
+//   - AlbumSearch / AlbumDetail / ArtistAlbums 为空：该平台没有专辑级接口
+//     （网易云没有「按歌手取专辑列表」的专用接口，ArtistAlbums 留空，歌手专辑走
+//     通用 AlbumSearch 检索）。这三项只发请求、返回原始结构，查询词归一与缓存
+//     统一留在 albummeta，避免每个平台各写一套缓存策略。
 type Source struct {
 	Name   string                                          // 配置键与 Cookie 键：netease / qq / lrclib
 	Label  string                                          // 候选 Source 字段：网易云 / QQ音乐 / LRCLIB
@@ -36,6 +42,10 @@ type Source struct {
 	Lyric  func(cfg Obj, id string) (string, error)        // 按 id 取正文
 	Cover  func(cfg Obj, albumID string) string            // 专辑封面地址，取不到返回空串
 	Health func(cfg Obj, cookie string) CookieHealth       // Cookie 登录态体检
+
+	AlbumSearch  func(cfg Obj, key string, limit int) []core.AlbumItem    // 专辑检索（无缓存）
+	AlbumDetail  func(cfg Obj, albumID string) *core.AlbumDetail          // 专辑详情（无缓存）
+	ArtistAlbums func(cfg Obj, artist string, limit int) []core.AlbumItem // 歌手专辑列表（limit<=0 用平台默认）
 }
 
 // sources 是全部在线源，顺序即检索顺序。
@@ -50,6 +60,11 @@ func sourceByLabel(label string) *Source {
 	}
 	return nil
 }
+
+// SourceByLabel 按展示名（网易云 / QQ音乐 / LRCLIB）反查平台，找不到返回 nil。
+// 专辑级调用方手里只有 AlbumItem.Source 这种展示名字符串，靠它转成平台对象，
+// 这样新增平台时调用方不必再写 if/else 分支。
+func SourceByLabel(label string) *Source { return sourceByLabel(label) }
 
 // sourceByName 按内部代号（也是配置键、Cookie 键）反查平台，找不到返回 nil。
 func sourceByName(name string) *Source {

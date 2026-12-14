@@ -17,7 +17,7 @@ func TestAlbumDetailStopsOnCanceledContext(t *testing.T) {
 	defer cleanup()
 
 	start := time.Now()
-	if d := albumDetailNeteaseFetch(cfg, "audit25"); d != nil {
+	if d := provider.NeteaseAlbumDetail(cfg, "audit25"); d != nil {
 		t.Fatalf("已取消的上下文不应返回详情：%+v", d)
 	}
 	if d := qqAlbumDetail(cfg, "audit25mid"); d != nil {

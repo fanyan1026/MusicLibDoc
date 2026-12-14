@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func NeteaseHeaders() map[string]string {
@@ -267,6 +268,11 @@ var neteaseSource = &Source{
 	Lyric:  neteaseLyricEx,
 	Cover:  neteaseCoverURL,
 	Health: NeteaseCookieHealth,
+
+	AlbumSearch: NeteaseAlbumQuery,
+	AlbumDetail: NeteaseAlbumDetail,
+	// ArtistAlbums 留空：网易云没有「按歌手 mid 取专辑列表」的专用接口，
+	// 歌手专辑靠 AlbumSearch 的通用检索（albumSearchArtist）。
 }
 
 func neteaseCoverURL(cfg Obj, albumID string) string {
@@ -349,4 +355,157 @@ func neteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*netease
 		return nil, nil
 	}
 	return &res.Result.Artists[best], nil
+}
+
+// ---------- 专辑级：检索与详情 ----------
+
+// NeteaseAlbumQuery 按关键词搜专辑（type=10），两档接口依次试。调用方负责查询词
+// 归一与结果缓存（albummeta 的 AlbumSearch 做这两件事），这里只发请求、解析。
+func NeteaseAlbumQuery(cfg Obj, q string, limit int) []core.AlbumItem {
+	for _, path := range []string{"/api/search/get/web", "/api/cloudsearch/pc"} {
+		v := url.Values{}
+		v.Set("s", q)
+		v.Set("type", "10")
+		v.Set("offset", "0")
+		v.Set("limit", strconv.Itoa(limit))
+		v.Set("total", "true")
+		body, err := GetFirstOK(cfg, NeteaseURLs(path+"?"+v.Encode()), NeteaseHeaders(),
+			ProviderCookie(cfg, "netease"))
+		if err != nil {
+			continue
+		}
+		var res struct {
+			Result struct {
+				Albums []struct {
+					ID          json.Number           `json:"id"`
+					Name        string                `json:"name"`
+					Size        int                   `json:"size"`
+					PublishTime int64                 `json:"publishTime"`
+					Artist      struct{ Name string } `json:"artist"`
+				} `json:"albums"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(body, &res) != nil {
+			continue
+		}
+		var items []core.AlbumItem
+		for i, a := range res.Result.Albums {
+			if i >= limit {
+				break
+			}
+			year := 0
+			if a.PublishTime > 0 {
+				year = time.Unix(a.PublishTime/1000, 0).Year()
+			}
+			items = append(items, core.AlbumItem{Source: LabelNetease, ID: a.ID.String(),
+				Name: strings.TrimSpace(a.Name), Artist: strings.TrimSpace(a.Artist.Name),
+				Size: a.Size, Year: year})
+		}
+		if len(items) > 0 {
+			return items
+		}
+	}
+	return nil
+}
+
+// NeteaseAlbumDetail 按专辑 id 取详情，不带缓存（同一张专辑的 12 小时成功缓存 /
+// 10 分钟失败缓存由 albummeta 统管，跨平台共用一套策略）。
+// 只做两件事：拿到一份「至少有一首曲目」的响应体，然后解析。
+func NeteaseAlbumDetail(cfg Obj, albumID string) *core.AlbumDetail {
+	if strings.TrimSpace(albumID) == "" {
+		return nil
+	}
+	body, ok := neteaseAlbumDetailBody(cfg, albumID)
+	if !ok {
+		return nil
+	}
+	return parseNeteaseAlbumDetail(body)
+}
+
+// neteaseAlbumDetailBody 依次试 9 个入口（三档路径 × 三个 CDN），返回第一个
+// 「有曲目」的响应体；任务取消或全部失败返回 ok=false。
+func neteaseAlbumDetailBody(cfg Obj, albumID string) ([]byte, bool) {
+	// 平台现在对 /api/album/{id} 做风控（返回 code=-462「请绑定手机」），
+	// /api/v1/album/{id} 仍是同一份数据且匿名可用，所以按「三档路径 × 三个 CDN」依次试。
+	urls := append(NeteaseURLs("/api/album/"+albumID), NeteaseURLs("/api/v1/album/"+albumID)...)
+	urls = append(urls, NeteaseURLs("/api/v2/album/"+albumID)...)
+	// 9 个入口 × 每次最多 2 次重试 × 8 秒，最坏能拖十几分钟；给单张专辑一个总预算，
+	// 到点立刻收手，剩下的入口交给下一次请求（失败缓存 10 分钟后再试）。
+	ctx, cancel := context.WithTimeout(Ctx(cfg), AlbumNetTimeout)
+	defer cancel()
+	for _, u := range urls {
+		if ctx.Err() != nil {
+			break
+		}
+		body, err := HttpGetCtx(ctx, cfg, u, NeteaseHeaders(), ProviderCookie(cfg, "netease"))
+		if err != nil {
+			continue
+		}
+		var probe map[string]interface{}
+		if json.Unmarshal(body, &probe) != nil {
+			continue
+		}
+		if code := core.NumOr(probe["code"], 0); code != 0 && code != 200 {
+			// 风控/需要登录等业务错误，换下一个入口
+			continue
+		}
+		if songs, _ := probe["songs"].([]interface{}); len(songs) > 0 {
+			return body, true
+		}
+		if al, _ := probe["album"].(map[string]interface{}); al != nil {
+			if ss, _ := al["songs"].([]interface{}); len(ss) > 0 {
+				return body, true
+			}
+		}
+	}
+	// 任务被取消不是「9 个入口都失败」，不打 WARN，也不走失败缓存。
+	if ctx.Err() == nil {
+		store.Logf("WARN", "Failed to fetch album details (NetEase id="+albumID+"); all endpoints tried")
+	}
+	return nil, false
+}
+
+// parseNeteaseAlbumDetail 把详情响应解析成统一结构：曲目名列表 + 元信息，
+// 时长超过 1000 视为毫秒，专辑曲目数以平台 size 为准（取不到才退回已解析条数）。
+func parseNeteaseAlbumDetail(body []byte) *core.AlbumDetail {
+	var raw map[string]interface{}
+	if json.Unmarshal(body, &raw) != nil {
+		return nil
+	}
+	al, _ := raw["album"].(map[string]interface{})
+	songsRaw, _ := raw["songs"].([]interface{})
+	if len(songsRaw) == 0 && al != nil {
+		songsRaw, _ = al["songs"].([]interface{})
+	}
+	var songs []string
+	var meta []core.SongMeta
+	for _, s := range songsRaw {
+		m, ok := s.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		dur := core.NumOr(m["duration"], 0)
+		if dur > 1000 {
+			dur = dur / 1000.0
+		}
+		name := strings.TrimSpace(core.Str(m["name"]))
+		songs = append(songs, name)
+		meta = append(meta, core.SongMeta{ID: core.Str(m["id"]), Name: name, Duration: core.RoundN(dur, 2)})
+	}
+	name, artist, year := "", "", 0
+	albSize := len(songs)
+	if al != nil {
+		name = strings.TrimSpace(core.Str(al["name"]))
+		if a, ok := al["artist"].(map[string]interface{}); ok {
+			artist = strings.TrimSpace(core.Str(a["name"]))
+		}
+		if pt := core.NumOr(al["publishTime"], 0); pt > 0 {
+			year = time.Unix(int64(pt)/1000, 0).Year()
+		}
+		if n := int(core.NumOr(al["size"], 0)); n > 0 || albSize == 0 {
+			albSize = n
+		}
+	}
+	return &core.AlbumDetail{Name: name, Artist: artist, Year: year, Size: albSize,
+		Songs: songs, SongsMeta: meta}
 }

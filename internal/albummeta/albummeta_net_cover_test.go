@@ -83,7 +83,7 @@ func TestNeteaseAlbumQueryParsesAlbums(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	got := neteaseAlbumQuery(Obj{}, "第一张 某人", 8)
+	got := provider.NeteaseAlbumQuery(Obj{}, "第一张 某人", 8)
 	if len(got) != 2 {
 		t.Fatalf("应解析出两张专辑：%+v", got)
 	}
@@ -99,7 +99,7 @@ func TestNeteaseAlbumQueryParsesAlbums(t *testing.T) {
 		t.Fatalf("没有发布时间时年份应为 0：%d", got[1].Year)
 	}
 	// limit 截断
-	if got := neteaseAlbumQuery(Obj{}, "第一张", 1); len(got) != 1 {
+	if got := provider.NeteaseAlbumQuery(Obj{}, "第一张", 1); len(got) != 1 {
 		t.Fatalf("limit 应截断：%+v", got)
 	}
 }
@@ -120,7 +120,7 @@ func TestNeteaseAlbumQueryFallsBack(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	got := neteaseAlbumQuery(Obj{}, "随便", 8)
+	got := provider.NeteaseAlbumQuery(Obj{}, "随便", 8)
 	if len(got) != 1 || got[0].Name != "回退专辑" {
 		t.Fatalf("主入口空结果应回落到 cloudsearch：%+v", got)
 	}

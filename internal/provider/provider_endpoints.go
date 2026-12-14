@@ -5,6 +5,8 @@ package provider
 //
 // 下列域名一律导出：上层包（albummeta 等）的单测要把它指到本地测试服务器，
 // 才能在不联网的前提下覆盖真实解析分支。
+import "time"
+
 const (
 	QQWebBase         = "https://y.qq.com"
 	MusicBrainzWSBase = "https://musicbrainz.org/ws/2"
@@ -34,6 +36,11 @@ const (
 	NetProbeNetease = "music.163.com:443"
 	NetProbeQQ      = "u.y.qq.com:443"
 )
+
+// AlbumNetTimeout 是单张专辑详情抓取的**总预算**（不是单次请求超时）：网易云有
+// 三档路径 × 三个 CDN，逐档重试叠加后可能拖十几分钟，所以按专辑封顶。
+// 缓存策略（成功 12 小时 / 失败 10 分钟）在 albummeta，不在这里。
+const AlbumNetTimeout = 20 * time.Second
 
 // CookieHealth 是一份 Cookie 登录态体检结果。Message 是中文兜底，
 // Code/Params 供前端按 @api/<code> 本地化（昵称、ID 等动态值只放 Params）。

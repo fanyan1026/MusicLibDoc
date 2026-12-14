@@ -18,7 +18,7 @@ func qqAlbumDetail(cfg Obj, albumMid string) *AlbumDetail {
 	}
 	// 老接口与 musicu 各 2 次重试，单张最坏能拖到半分钟；给两条路径一个总预算，
 	// 到点即收手，避免串行 8 张候选把一次核对拖成几分钟。
-	ctx, cancel := context.WithTimeout(provider.Ctx(cfg), albumNetTimeout)
+	ctx, cancel := context.WithTimeout(provider.Ctx(cfg), provider.AlbumNetTimeout)
 	defer cancel()
 	q := url.Values{}
 	q.Set("albummid", albumMid)
