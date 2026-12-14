@@ -127,134 +127,173 @@ func normalizeRule(r Rule) Rule {
 // 而不是留到执行期才撞名。
 type Probe func(dst string) (exists bool, targetQuality int)
 
+// planBuilder 是单首文件规划过程中的取值与结果。
+type planBuilder struct {
+	info *media.AudioInfo
+	r    Rule
+	it   Item
+
+	title  string
+	artist string
+	album  string
+	year   string
+	track  string
+	disc   string
+}
+
 // PlanFile 计算一首文件的目标路径。
 func PlanFile(info *media.AudioInfo, r Rule, probe Probe) Item {
-	r = normalizeRule(r)
-	it := Item{
-		Src:      info.Path,
-		Ext:      strings.ToLower(filepath.Ext(info.Path)),
-		Size:     info.Size,
-		Duration: info.Duration,
-		Quality:  QualityScore(info),
-	}
+	b := &planBuilder{info: info, r: normalizeRule(r)}
+	b.readTags()
+	b.buildPath()
+	b.judge(probe)
+	return b.it
+}
+
+// readTags 按「标签 → 文件名 → 父目录 → 兜底值」取齐路径所需字段。
+func (b *planBuilder) readTags() {
+	info, it := b.info, &b.it
+	it.Src = info.Path
+	it.Ext = strings.ToLower(filepath.Ext(info.Path))
+	it.Size = info.Size
+	it.Duration = info.Duration
+	it.Quality = QualityScore(info)
 
 	// ---- 字段取值：标签优先，其次文件名/父目录，最后才用兜底值 ----
-	title := strings.TrimSpace(info.Title)
+	b.title = strings.TrimSpace(info.Title)
 	it.AlbumArtist = strings.TrimSpace(info.AlbumArtist)
-	artist := it.AlbumArtist
-	if artist == "" {
-		artist = strings.TrimSpace(info.Artist)
+	b.artist = it.AlbumArtist
+	if b.artist == "" {
+		b.artist = strings.TrimSpace(info.Artist)
 	}
-	album := strings.TrimSpace(info.Album)
-	year := normalizeYear(tagValue(info, "date", "year", "originaldate"))
-	if year == "" {
-		year = yearFromAlbum(album)
+	b.album = strings.TrimSpace(info.Album)
+	b.year = normalizeYear(tagValue(info, "date", "year", "originaldate"))
+	if b.year == "" {
+		b.year = yearFromAlbum(b.album)
 	}
-	track := normalizeTrack(info.Track)
+	b.track = normalizeTrack(info.Track)
 	// 当前碟号只认 discnumber/disc；disctotal 是「共几张碟」，拿来当曲目所在
 	// 碟号会让只有 DISCTOTAL=2、没有 DISCNUMBER 的整张专辑全被塞进 Disc 2。
-	disc := tagValue(info, "discnumber", "disc")
-	// Opus/Vorbis 有时把音轨号写成 "3/12"，只取前面的部分。
-	if i := strings.Index(disc, "/"); i > 0 {
-		disc = disc[:i]
-	}
-	disc = strings.TrimSpace(disc)
+	b.disc = normalizeDisc(tagValue(info, "discnumber", "disc"))
 
 	base := strings.TrimSuffix(filepath.Base(info.Path), filepath.Ext(info.Path))
-	if title == "" {
+	if b.title == "" {
 		// 文件名常见形状 "01 - 歌名" / "01.歌名" / "01 歌名"，剥掉前缀。
-		title = stripTrackPrefix(base)
+		b.title = stripTrackPrefix(base)
 		it.Notes = append(it.Notes, "标签无标题，取自文件名")
 	}
-	if album == "" {
-		// 父目录是专辑目录时，父目录名是最可信的兜底。
-		// 但如果文件就躺在「待整理」目录里（还没被分过目录），父目录名是
-		// 「inbox / 待整理」这种容器名，拿它当专辑会造出一堆 "艺人/inbox/" 目录。
-		parent := filepath.Dir(info.Path)
-		isInboxRoot := r.Inbox != "" && filepath.Clean(parent) == filepath.Clean(r.Inbox)
-		if d := filepath.Base(parent); d != "" && d != "." && !isInboxRoot {
-			album = stripAlbumYear(d)
-			it.Notes = append(it.Notes, "标签无专辑，取自目录名")
-		} else {
-			// 连目录名都借不到：这一首会落到「未知专辑」。备注里必须写出
-			// 缺的是哪一项，否则预览只给一个「需先修正」，用户不知道去改什么。
-			it.Notes = append(it.Notes, "标签无专辑")
-		}
+	if b.album == "" {
+		b.albumFromDir()
 	}
-	if artist == "" {
+	if b.artist == "" {
 		it.Notes = append(it.Notes, "标签无艺人")
 	}
-	if track == "" {
+	if b.track == "" {
 		it.Notes = append(it.Notes, "标签无音轨号")
 	}
+	b.applyFallback()
+}
 
-	if title == "" {
-		title = fallbackTitle
+// albumFromDir 标签无专辑时借父目录名，但父目录是待整理容器时不能借。
+func (b *planBuilder) albumFromDir() {
+	// 父目录是专辑目录时，父目录名是最可信的兜底。
+	// 但如果文件就躺在「待整理」目录里（还没被分过目录），父目录名是
+	// 「inbox / 待整理」这种容器名，拿它当专辑会造出一堆 "艺人/inbox/" 目录。
+	parent := filepath.Dir(b.info.Path)
+	isInboxRoot := b.r.Inbox != "" && filepath.Clean(parent) == filepath.Clean(b.r.Inbox)
+	d := filepath.Base(parent)
+	if d == "" || d == "." || isInboxRoot {
+		// 连目录名都借不到：这一首会落到「未知专辑」。备注里必须写出
+		// 缺的是哪一项，否则预览只给一个「需先修正」，用户不知道去改什么。
+		b.it.Notes = append(b.it.Notes, "标签无专辑")
+		return
 	}
-	if album == "" {
-		album = fallbackAlbum
+	b.album = stripAlbumYear(d)
+	b.it.Notes = append(b.it.Notes, "标签无专辑，取自目录名")
+}
+
+// applyFallback 补兜底值并标记路径不确定。
+func (b *planBuilder) applyFallback() {
+	if b.title == "" {
+		b.title = fallbackTitle
 	}
-	if artist == "" {
-		artist = fallbackArtist
+	if b.album == "" {
+		b.album = fallbackAlbum
+	}
+	if b.artist == "" {
+		b.artist = fallbackArtist
 	}
 	// 用了兜底名字就是路径不确定：这三样会直接变成目录/文件名。
-	if title == fallbackTitle || album == fallbackAlbum || artist == fallbackArtist {
-		it.Blocked = true
+	if b.title == fallbackTitle || b.album == fallbackAlbum || b.artist == fallbackArtist {
+		b.it.Blocked = true
 	}
+}
 
-	category, catOK := pickCategoryFor(r, info, artist)
-	if !catOK {
-		it.Notes = append(it.Notes, "无法判定分类，已略过该层")
-	}
-
-	// 碟盘层：单碟专辑这一层整体消失，多碟才出现 "Disc 2"。
-	// 不能直接把数字塞进去，否则单碟也会多一层 "Disc 1" 目录。
-	discLayer := ""
-	if n, ok := toInt(disc); ok && n >= 2 {
-		discLayer = fmt.Sprintf("Disc %d", n)
-	}
-
-	vars := map[string]string{
-		"碟盘":   discLayer,
-		"分类":   category,
-		"艺人":   artist,
-		"专辑艺人": artist,
-		"专辑":   album,
-		"年":    year,
-		"曲号":   track,
-		"碟号":   disc,
-		"歌名":   title,
-		"扩展名":  strings.TrimPrefix(it.Ext, "."),
-	}
-
-	layers := RenderPath(r.Template, vars)
+// buildPath 判分类、铺模板、拼出目标目录与文件名。
+func (b *planBuilder) buildPath() {
+	b.it.Category, b.it.Notes = b.category()
+	vars := pathVars(b)
+	layers := RenderPath(b.r.Template, vars)
 	if len(layers) == 0 {
-		layers = []string{artist, album, title}
+		layers = []string{b.artist, b.album, b.title}
 	}
 	// 最后一层是文件名；前面都是目录。
 	dirs := layers[:len(layers)-1]
 	name := layers[len(layers)-1]
 	if name == "" {
-		name = title
+		name = b.title
 	}
 	name = SafeName(name)
-	if it.Ext != "" {
-		name += it.Ext
+	if b.it.Ext != "" {
+		name += b.it.Ext
 	}
+	b.it.DstDir = filepath.Join(append([]string{b.r.Root}, dirs...)...)
+	b.it.DstName = name
+	b.it.Dst = filepath.Join(b.it.DstDir, name)
+	b.it.Title, b.it.Artist, b.it.Album = b.title, b.artist, b.album
+	b.it.Track, b.it.Disc, b.it.Year = b.track, b.disc, b.year
+}
 
-	it.DstDir = filepath.Join(append([]string{r.Root}, dirs...)...)
-	it.DstName = name
-	it.Dst = filepath.Join(it.DstDir, name)
-	it.Title, it.Artist, it.Album = title, artist, album
-	it.Track, it.Disc, it.Year = track, disc, year
-	it.Category = category
+// category 判分类层，判不出时补一条备注并返回原备注列表。
+func (b *planBuilder) category() (string, []string) {
+	category, ok := pickCategoryFor(b.r, b.info, b.artist)
+	if !ok {
+		b.it.Notes = append(b.it.Notes, "无法判定分类，已略过该层")
+	}
+	return category, b.it.Notes
+}
 
+// pathVars 组装模板变量；碟盘层只有多碟才出现。
+func pathVars(b *planBuilder) map[string]string {
+	// 碟盘层：单碟专辑这一层整体消失，多碟才出现 "Disc 2"。
+	// 不能直接把数字塞进去，否则单碟也会多一层 "Disc 1" 目录。
+	discLayer := ""
+	if n, ok := toInt(b.disc); ok && n >= 2 {
+		discLayer = fmt.Sprintf("Disc %d", n)
+	}
+	return map[string]string{
+		"碟盘":   discLayer,
+		"分类":   b.it.Category,
+		"艺人":   b.artist,
+		"专辑艺人": b.artist,
+		"专辑":   b.album,
+		"年":    b.year,
+		"曲号":   b.track,
+		"碟号":   b.disc,
+		"歌名":   b.title,
+		"扩展名":  strings.TrimPrefix(b.it.Ext, "."),
+	}
+}
+
+// judge 判定冲突：目标已存在按音质决定覆盖；用了兜底值又不撞名标 unknown。
+func (b *planBuilder) judge(probe Probe) {
+	it := &b.it
 	if probe != nil {
 		if existed, tq := probe(it.Dst); existed {
 			it.Conflict = "exists"
 			it.TargetQuality = tq
 			it.Reason = "目标已存在同名文件"
-			it.Verdict = decideOverwrite(r.Overwrite, it.Quality, tq)
+			it.Verdict = decideOverwrite(b.r.Overwrite, it.Quality, tq)
 		}
 	}
 	// 只有真不确定的才挡；「标签无音轨号」「取自目录名」这类是信息，不是障碍。
@@ -265,7 +304,14 @@ func PlanFile(info *media.AudioInfo, r Rule, probe Probe) Item {
 			it.Reason += "（" + strings.Join(it.Notes, "；") + "）"
 		}
 	}
-	return it
+}
+
+// normalizeDisc 取当前碟号：Opus/Vorbis 的 "3/12" 只留前半段。
+func normalizeDisc(s string) string {
+	if i := strings.Index(s, "/"); i > 0 {
+		s = s[:i]
+	}
+	return strings.TrimSpace(s)
 }
 
 // normalizeTrack 把 "03" / "3/12" / "03.05" 归一到十进制数字的字符串。
