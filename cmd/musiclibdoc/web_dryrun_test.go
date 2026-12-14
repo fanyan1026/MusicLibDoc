@@ -49,3 +49,22 @@ func TestScrapeTagBodiesUseWithDryRun(t *testing.T) {
 		t.Fatal("native 产物里没有找到 tag_fix: true，测试锚点已失效，请同步更新")
 	}
 }
+
+// 拼接形态（app.js / classic.html）已从发布口径退场，只能在本地用
+// `python tools/build_web.py --classic` 临时生成。这里守住二进制里不再出现它们：
+// 一旦有人把 go:embed 的匹配式改回 web/*，这条会立刻红。
+func TestEmbedHasOnlyNativeForm(t *testing.T) {
+	for _, bad := range []string{"web/app.js", "web/classic.html"} {
+		if _, err := webFS.ReadFile(bad); err == nil {
+			t.Fatalf("%s 又被嵌进二进制了：拼接形态已退场，只保留 web/native/", bad)
+		}
+	}
+	for _, want := range []string{
+		"web/index.html", "web/login.html", "web/i18n.js",
+		"web/style.css", "web/ui-icon.png", "web/native/app.mjs",
+	} {
+		if _, err := webFS.ReadFile(want); err != nil {
+			t.Fatalf("%s 没有嵌进二进制：%v", want, err)
+		}
+	}
+}
