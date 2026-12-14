@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""维护前端源码分段表 `CUTS`，并可按顶层函数边界从 `web/app.js` 重新切段。
+"""维护前端源码分段表 `CUTS`，并可按顶层函数边界重新切段。
 
-`web/app.js` 仍是 `tools/build_web.py` 按 `CUTS` 顺序拼接的产物；分段文件
-可以带模块包装（IIFE / `MLD` 命名空间），不再要求拼回去与旧 app.js 逐字节一致。
-`build_web.py --check` 负责校验当前的拼接结果与源文件一致。
+分段表 `CUTS` 是这条链上的唯一真相：`tools/build_web.py` 用它的顺序生成
+`web/native/`（每段一个 `.esm.js`），`tools/check_segment_deps.py` 也按它校验依赖。
+拼接形态 `web/app.js` 已退场，不再是可重建的产物，所以本脚本的「重新切段」
+只在手工改过 `CUTS`、需要按新切点重排 `web-src/` 时用一次：
+先用 `python tools/build_web.py --classic` 生成一份临时的 `web/app.js`，
+再执行下面的命令。
 
 用法：
-    python tools/split_web.py            # 按既定切点生成 web-src/NN-*.js（不动 app.js）
+    python tools/split_web.py            # 按既定切点生成 web-src/NN-*.esm.js
     python tools/split_web.py --force    # 已存在 src 也覆盖
 """
 import os

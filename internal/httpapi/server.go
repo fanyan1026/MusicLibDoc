@@ -1,6 +1,6 @@
 package httpapi
 
-// HTTP 服务：静态页面 + JSON API。与前端 app.js 的接口契约保持一致。
+// HTTP 服务：静态页面 + JSON API。与前端（web/native 原生 ES module）的接口契约保持一致。
 
 import (
 	"context"
@@ -3570,22 +3570,20 @@ func Handler(assets fs.FS) http.Handler {
 				return
 			}
 		}
-		// 主页面注入静态资源版本号：浏览器/网关（飞牛反代）常把 app.js/style.css
-		// 缓存住，升级后仍是旧 UI（表现为「装了新版、行为没变」）。带上版本号后
-		// URL 随版本变化，必然重新拉取；embed.FS 无修改时间，只能靠 URL 破缓存。
-		// 版本号不变、但内容变了的补丁版本（如 2.3.14 内迭代），再用 app.js 内容
-		// 的短哈希作后缀兜底，保证 URL 仍然变化。
+		// 主页面注入静态资源版本号：浏览器/网关（飞牛反代）常把入口脚本与
+		// style.css 缓存住，升级后仍是旧 UI（表现为「装了新版、行为没变」）。
+		// 带上版本号后 URL 随版本变化，必然重新拉取；embed.FS 无修改时间，
+		// 只能靠 URL 破缓存。版本号不变、但内容变了的补丁版本（如 2.3.14 内
+		// 迭代），再用入口 native/app.mjs 的短哈希作后缀兜底。
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			if b, err := fs.ReadFile(assets, "web/index.html"); err == nil {
 				cacheKey := VERSION
-				if js, err := fs.ReadFile(assets, "web/app.js"); err == nil {
+				if js, err := fs.ReadFile(assets, "web/native/app.mjs"); err == nil {
 					sum := sha256.Sum256(js)
 					cacheKey = VERSION + "-" + hex.EncodeToString(sum[:4])
 				}
-				// 主页面默认加载原生 ES module 入口（native/app.mjs），classic.html
-				// 仍加载拼接产物 app.js；两个入口都做版本号破缓存，升级后不会拿旧脚本。
+				// 唯一形态是原生 ES module（入口 native/app.mjs）；拼接形态已退场。
 				page := strings.ReplaceAll(string(b), `src="native/app.mjs"`, `src="native/app.mjs?v=`+cacheKey+`"`)
-				page = strings.ReplaceAll(page, `src="app.js"`, `src="app.js?v=`+cacheKey+`"`)
 				page = strings.ReplaceAll(page, `href="style.css"`, `href="style.css?v=`+cacheKey+`"`)
 				// 页面正文里已经带了版本号与脚本哈希，标签按改写后的正文算。
 				pageTag := weakETag(VERSION, "index.html", page)
@@ -3598,6 +3596,14 @@ func Handler(assets fs.FS) http.Handler {
 				_, _ = io.WriteString(w, page)
 				return
 			}
+		}
+		// 拼接形态（web/app.js + /classic.html）已退场，老书签/老链接直接回 410，
+		// 免得用户看到裸 404 还以为前端坏了。只回一句指向唯一入口，不再说明历史。
+		if r.URL.Path == "/classic.html" || r.URL.Path == "/app.js" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusGone)
+			_, _ = io.WriteString(w, "该入口已下线，请打开站点首页（原生 ES module 入口）。\n")
+			return
 		}
 		// 原生 ES module 入口把前端拆成上百个分段，静态资源又是 no-cache：
 		// embed.FS 没有修改时间、FileServer 也不产生 ETag，每次打开页面都会把

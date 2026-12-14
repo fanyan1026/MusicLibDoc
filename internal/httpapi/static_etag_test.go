@@ -93,6 +93,20 @@ func TestStaticESMSegmentsUseETag(t *testing.T) {
 	}
 }
 
+func TestRetiredClassicEntryReturnsGone(t *testing.T) {
+	h := staticTestHandler(t)
+
+	for _, path := range []string{"/classic.html", "/app.js"} {
+		rec := getStatic(t, h, path, "")
+		if rec.Code != http.StatusGone {
+			t.Fatalf("%s 应回 410（拼接形态已退场），得到 %d", path, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "首页") {
+			t.Fatalf("%s 的 410 正文应指出唯一入口：%q", path, rec.Body.String())
+		}
+	}
+}
+
 func TestIndexPageUsesETag(t *testing.T) {
 	h := staticTestHandler(t)
 
