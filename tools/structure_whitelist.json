@@ -226,10 +226,6 @@
       "lines": 218,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/jobs/jobs_scan_run.go:StartScanWithHook": {
-      "lines": 264,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/jobs/preview.go:PreviewAlbumDownloadWithCfg": {
       "lines": 89,
       "why": "历史巨型函数，待按步骤拆分"
