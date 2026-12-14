@@ -25,37 +25,18 @@ var embeddedCoverMemo sync.Map
 // 老版本扫描遇到大封面会丢掉 cover_embedded_path，修好代码后不必全库重扫也能显示。
 // 只有「读音频成功且确实没有封面」才写负缓存：临时权限/IO 错误如果也被记成
 // 「没有封面」，权限恢复后只要 mtime 没变就永远不会重试，封面一直不出现。
-func ensureEmbeddedCoverFromAudio(t Obj) (cover string) {
+func ensureEmbeddedCoverFromAudio(t Obj) string {
 	audioPath := core.Str(t["path"])
 	if audioPath == "" {
 		return ""
 	}
-	// statKey 默认用一个不依赖 mtime 的稳定键：父目录权限/ACL 导致 stat 失败时，
-	// 仍然要能记「读音频失败」的 60 秒 TTL，否则整库不可读时每次视图构建都会重试。
-	statKey := audioPath + "\x00stat"
-	if st, err := os.Stat(audioPath); err == nil {
-		statKey = audioPath + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	statKey := embeddedCoverKey(audioPath)
+	if memo := embeddedCoverHit(statKey); memo != "" {
+		return memo
 	}
-	if v, ok := embeddedCoverMemo.Load(statKey); ok {
-		memoPath := v.(string)
-		if memoPath == "" {
-			return ""
-		}
-		// memo 只证明上次落盘成功；GC 可能已把文件删掉。
-		// 命中后仍确认一次，不存在就丢弃 memo 并重新读音频、重建缓存。
-		if st, err := os.Stat(memoPath); err == nil && st.Size() > 0 {
-			return memoPath
-		}
-		embeddedCoverMemo.Delete(statKey)
-	}
-	if _, done := coverNoEmbedded.Load(statKey); done {
+	// 已知没有内嵌封面，或最近一次读取失败还在 TTL 内：直接返回，不再读音频。
+	if coverKnownMissing(statKey) {
 		return ""
-	}
-	if v, ok := coverReadFailed.Load(statKey); ok {
-		if time.Since(time.Unix(0, v.(int64))) < coverReadFailedTTL {
-			return ""
-		}
-		coverReadFailed.Delete(statKey)
 	}
 	info, err := readAudioForCover(audioPath)
 	if err != nil || info == nil {
@@ -81,26 +62,82 @@ func ensureEmbeddedCoverFromAudio(t Obj) (cover string) {
 	if st, err := os.Stat(coverPath); err != nil || st.Size() == 0 {
 		return ""
 	}
-	id := core.Str(t["id"])
-	if id == "" {
-		// 没有 id 无法把路径写进曲库，返回它会被 GC 当成无引用缓存删掉。
+	if !saveEmbeddedCoverRef(t, statKey, coverPath) {
+		return ""
+	}
+	// memo 只能在曲库引用提交成功后发布，否则并发请求会拿到 GC 看不见
+	// 引用的路径，文件被回收后形成 404。
+	embeddedCoverMemo.Store(statKey, coverPath)
+	return coverPath
+}
+
+// embeddedCoverKey 用 path + mtime 做缓存键；stat 失败时退回不依赖 mtime 的稳定键，
+// 父目录权限/ACL 导致 stat 失败时仍要能记「读音频失败」的 60 秒 TTL。
+func embeddedCoverKey(audioPath string) string {
+	if st, err := os.Stat(audioPath); err == nil {
+		return audioPath + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	}
+	return audioPath + "\x00stat"
+}
+
+// embeddedCoverHit 查已落盘的封面路径；memo 只证明上次落盘成功，GC 可能已删掉，
+// 命中后仍确认一次，不存在就丢弃 memo 让调用方重新读音频。
+func embeddedCoverHit(statKey string) string {
+	v, ok := embeddedCoverMemo.Load(statKey)
+	if !ok {
+		return ""
+	}
+	memoPath := v.(string)
+	if memoPath == "" {
+		return ""
+	}
+	if st, err := os.Stat(memoPath); err == nil && st.Size() > 0 {
+		return memoPath
+	}
+	embeddedCoverMemo.Delete(statKey)
+	return ""
+}
+
+// coverKnownMissing 判断是否已确认没有内嵌封面（永久负缓存），或读取失败还在
+// 60 秒 TTL 内。TTL 到期后清掉标记，让这次重新读一遍。
+func coverKnownMissing(statKey string) bool {
+	if _, done := coverNoEmbedded.Load(statKey); done {
+		return true
+	}
+	v, ok := coverReadFailed.Load(statKey)
+	if !ok {
+		return false
+	}
+	if time.Since(time.Unix(0, v.(int64))) < coverReadFailedTTL {
+		return true
+	}
+	coverReadFailed.Delete(statKey)
+	return false
+}
+
+// saveEmbeddedCoverRef 回写曲库里的 cover_embedded_path/cover_hash，返回 false
+// 表示路径不能交出去（无 id、记录不存在、用户正在换封面、写库失败）。
+func saveEmbeddedCoverRef(t Obj, statKey, coverPath string) bool {
+	dropMemo := func() bool {
 		if statKey != "" {
 			embeddedCoverMemo.Delete(statKey)
 		}
-		return ""
+		return false
+	}
+	id := core.Str(t["id"])
+	if id == "" {
+		// 没有 id 无法把路径写进曲库，返回它会被 GC 当成无引用缓存删掉。
+		return dropMemo()
 	}
 	// 回写路径与内容哈希，后续请求/重建曲库不再重复读音频，GC 也能据此保留引用。
 	// 回写完成前钉住文件：写库是异步的，force GC 可能在这个窗口把旧缓存删掉。
 	unpin := media.PinCoverPath(coverPath)
 	if unpin == nil {
 		// 文件在写缓存与回写之间被删掉了（例如并发 GC）：本次不要返回失效路径。
-		if statKey != "" {
-			embeddedCoverMemo.Delete(statKey)
-		}
-		return ""
+		return dropMemo()
 	}
 	found := false
-	err = store.UpdateTracks(func(tracks Obj) {
+	err := store.UpdateTracks(func(tracks Obj) {
 		if rec, ok := tracks[id].(Obj); ok {
 			// 用户可能正在 /api/cover 换封面：当前引用与本次缓存路径不同就放弃
 			// 回写，否则会把刚选的封面覆盖回旧内嵌图（和批量回写同一道防线）。
@@ -117,15 +154,9 @@ func ensureEmbeddedCoverFromAudio(t Obj) (cover string) {
 	unpin()
 	if err != nil || !found {
 		// 曲库里找不到这条记录时不能把路径交出去：GC 看不到引用会删掉它。
-		if statKey != "" {
-			embeddedCoverMemo.Delete(statKey)
-		}
-		return ""
+		return dropMemo()
 	}
-	// memo 只能在曲库引用提交成功后发布，否则并发请求会拿到 GC 看不见
-	// 引用的路径，文件被回收后形成 404。
-	embeddedCoverMemo.Store(statKey, coverPath)
-	return coverPath
+	return true
 }
 
 // isSingleAlbum 与 buildLibrary 共用同一套单曲判定：除了原始 is_single 标记，

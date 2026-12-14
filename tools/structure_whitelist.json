@@ -246,10 +246,6 @@
       "lines": 68,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/scan/scan_cover_embedded.go:ensureEmbeddedCoverFromAudio": {
-      "lines": 102,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/scan/scan_library_build.go:coalesceAlbumIDs": {
       "lines": 74,
       "why": "历史巨型函数，待按步骤拆分"
