@@ -1,0 +1,269 @@
+package fix
+
+// 音频类动作：覆盖歌词、改名音频、写标签、内嵌歌词写入与导出。
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWriteOptions) (string, int, error) {
+	text = core.FinalizeLyricText(track, text, opt)
+	if !core.HasEffectiveLyricText(text) {
+		return "", 0, errors.New("候选歌词没有时间轴或有效歌词正文，已拒绝写入")
+	}
+	target := core.Str(track["lrc_path"])
+	if target == "" {
+		stem := strings.TrimSuffix(filepath.Base(core.Str(track["path"])), filepath.Ext(core.Str(track["path"])))
+		target = filepath.Join(filepath.Dir(core.Str(track["path"])), stem+".lrc")
+	}
+	if dirs := core.ParseStringList(store.LoadConfig()["music_dirs"]); !store.SafeInside(target, dirs) || !store.SafeInside(core.Str(track["path"]), dirs) {
+		return "", 0, errors.New("歌词目标路径不在音乐目录内，已拒绝写入")
+	}
+	if !dryRun {
+		// 候选保存、自动下载与手动修复可能同时写同一个 .lrc；统一按目标路径
+		// 加锁，避免两个写入方 last-wins 把已校对的歌词覆盖掉。
+		unlock := store.LockPath(target)
+		defer unlock()
+		// 覆盖已有 .lrc 前先留一份 .bak：用户手写的翻译/校对/offset 一旦被
+		// 自动补轴或整批重下覆盖就找不回来了，而自动补轴是无人值守路径。
+		if old, err := os.ReadFile(target); err == nil && len(old) > 0 && // #nosec G304 -- target 已通过 SafeInside 音乐目录校验
+			strings.TrimSpace(string(old)) != strings.TrimSpace(text) {
+			// #nosec G306 -- 备份跟随原歌词文件，只需 0644 可读
+			if berr := os.WriteFile(target+".bak", old, 0o644); berr != nil { // #nosec G703 -- 同上，备份路径由已校验目标派生
+				Logf("WARN", "Failed to write lyrics backup: "+target+".bak："+berr.Error())
+			}
+		}
+		if err := WriteTextVerified(target, text); err != nil {
+			return "", 0, err
+		}
+		// 记录歌词写入时间，扫描合并据此判断当前库里的路径/签名比扫描快照新。
+		track["edited_at"] = time.Now().Unix()
+	}
+	return target, len(core.ParseText(text).Entries), nil
+}
+func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptions) (string, error) {
+	cfg := store.LoadConfig()
+	pr := match.ChooseForTrack(track, cfg, nil)
+	if pr == nil || pr.Text == "" {
+		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", store.CfgInt(cfg, "min_match_score"))
+	}
+	path, lines, err := SaveLyricWithOptions(track, pr.Text, dryRun, opt)
+	if err != nil {
+		return "", err
+	}
+	if !dryRun {
+		track["lrc_path"] = path
+		track["lrc_name"] = filepath.Base(path)
+	}
+	return fmt.Sprintf("重新下载歌词 → %s（评分 %.0f，%s，%d 行）", pr.Cand.Source, pr.Score, pr.How, lines), nil
+}
+func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
+	// 目标路径、歌词联动与撞名判断全部来自 PlanRenameAction，规划与执行同源。
+	pl, err := PlanRenameAction(track, "rename_audio", issue)
+	if err != nil {
+		return "", err
+	}
+	if core.Str(pl["status"]) == RenameSkip {
+		return "", ErrNoChange
+	}
+	if core.Str(pl["status"]) == RenameConflict {
+		return "", errors.New(core.Str(pl["reason"]))
+	}
+	p := core.Str(pl["old_path"])
+	dest := core.Str(pl["new_path"])
+	expected := filepath.Base(dest)
+	curLrc := core.Str(pl["old_lrc"])
+	newLrc := core.Str(pl["new_lrc"])
+	moveLrc, _ := pl["move_lrc"].(bool)
+	adoptLrc, _ := pl["adopt_lrc"].(bool)
+	if dryRun {
+		return "音频重命名 → " + expected + renameSuffix(moveLrc, adoptLrc), nil
+	}
+	// 与 WriteAudioTagsWithCover 按旧路径加的锁同键：改名和写标签并发时，
+	// 对方不会在改名把旧文件名重新写回来，形成一份幽灵副本。
+	unlock := store.LockPath(p)
+	if err := os.Rename(p, dest); err != nil {
+		unlock()
+		return "", err
+	}
+	if moveLrc {
+		if err := os.Rename(curLrc, newLrc); err != nil {
+			// 音频已经改名成功，歌词改名失败时必须回滚音频，否则 lrc_path 仍指向
+			// 已被移走的旧文件，曲目会一直显示缺歌词/原地打转。
+			if rbErr := os.Rename(dest, p); rbErr != nil {
+				unlock()
+				return "", fmt.Errorf("歌词改名失败（%v），音频已改名且回滚失败（%v），请手动检查", err, rbErr)
+			}
+			unlock()
+			return "", fmt.Errorf("歌词改名失败，已回滚音频：%v", err)
+		}
+	}
+	if moveLrc || adoptLrc {
+		track["lrc_path"] = newLrc
+		track["lrc_name"] = filepath.Base(newLrc)
+		track["edited_at"] = time.Now().Unix()
+	}
+	oldID := core.Str(track["id"])
+	track["prev_id"] = oldID
+	track["path"] = dest
+	track["name"] = filepath.Base(dest)
+	// 曲目主键 = 路径哈希，必须一起换：只改 path 不改 id，下一次增量扫描会
+	// 按新路径生成新记录、把旧 id 当删除，人工标记/核对结论/歌词路径全部丢失；
+	// 与扫描并发时还会同一路径两条记录（重复展示、重复批量处理）。
+	track["id"] = scan.TrackID(dest)
+	track["edited_at"] = time.Now().Unix()
+	// 路径变了，任何按旧路径索引的记录（入库账本）都要跟着改，
+	// 否则撤销会指向一个已经不存在的文件。
+	if PathMoved != nil {
+		PathMoved(p, dest)
+	}
+	unlock()
+	return "音频重命名 → " + expected + renameSuffix(moveLrc, adoptLrc), nil
+}
+func renameSuffix(moveLrc, adoptLrc bool) string {
+	if moveLrc {
+		return "（歌词同步改名）"
+	}
+	if adoptLrc {
+		return "（已改用同名歌词）"
+	}
+	return ""
+}
+func ActFixTags(track Obj, issue Obj, dryRun bool) (string, error) {
+	extra := scan.GetExtra(issue)
+	field := core.Str(extra["field"])
+	if field != "artist" && field != "album" {
+		return "", errors.New("缺少可写入的标签字段")
+	}
+	if b, _ := track["tag_writable"].(bool); !b {
+		return "", fmt.Errorf("当前格式（%s）暂不支持写标签", filepath.Ext(core.Str(track["name"])))
+	}
+	// 真实标签只认平台刮削/手动选版本得到的专辑元数据，绝不用文件夹名覆盖。
+	// 文件夹名只是用户整理目录时起的名字，未必等于官方歌手/专辑名。
+	albumID := core.Str(extra["album_id"])
+	if albumID == "" {
+		albumID = core.Str(track["album_id"])
+	}
+	meta := match.AlbumMetaFor(albummeta.LoadAlbumMeta(), albumID)
+	expected := ""
+	if field == "artist" {
+		expected = strings.TrimSpace(core.Str(meta["artist"]))
+	} else {
+		expected = strings.TrimSpace(core.Str(meta["name"]))
+	}
+	if expected == "" {
+		return "", errors.New("这张专辑还没有平台刮削的真实标签，请先点「刮削标签与封面」或手动选择专辑版本")
+	}
+	cur := core.Str(extra["current"])
+	if cur == "" {
+		if field == "artist" {
+			cur = core.Str(track["artist"])
+		} else {
+			cur = core.Str(track["album"])
+		}
+	}
+	if dryRun {
+		return fmt.Sprintf("预检：将按平台真实标签把 %s「%s」→「%s」", field, cur, expected), nil
+	}
+	if cur == expected {
+		return "", ErrNoChange
+	}
+	updates := map[string]string{field: expected}
+	if err := media.WriteAudioTags(core.Str(track["path"]), updates, nil, false); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s 按平台真实标签 → %s", field, expected), nil
+}
+func inlineCapable(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".flac" || ext == ".mp3" || ext == ".wav" || ext == ".ape" || ext == ".dsf"
+}
+func ActWriteInline(track Obj, issue Obj, dryRun bool) (string, error) {
+	p := core.Str(track["path"])
+	lp := core.Str(track["lrc_path"])
+	if st, err := os.Stat(lp); err != nil || st.IsDir() {
+		return "", errors.New("没有可写回的外挂 .lrc")
+	}
+	if !inlineCapable(p) {
+		return "", fmt.Errorf("当前格式（%s）暂不支持写内嵌歌词，可用「导出内嵌歌词为 .lrc」反向同步", strings.ToLower(filepath.Ext(p)))
+	}
+	text, _, err := ReadLrcText(lp)
+	if err != nil {
+		return "", err
+	}
+	text = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")) + "\n"
+	overwrite := false
+	if b, _ := issue["overwrite"].(bool); b {
+		overwrite = true
+	}
+	if b, _ := scan.GetExtra(issue)["overwrite"].(bool); b {
+		overwrite = true
+	}
+	if !dryRun && !overwrite {
+		return "", errors.New("写入内嵌会替换音频里现有的歌词：需要先确认（overwrite）")
+	}
+	if dryRun {
+		return fmt.Sprintf("预检：将把 %s 的 %d 行歌词写成唯一的 LYRICS（同时清掉其它含 LYRIC 的字段）",
+			filepath.Base(lp), strings.Count(text, "\n")), nil
+	}
+	lyricText := text
+	if err := media.WriteAudioTags(p, nil, &lyricText, true); err != nil {
+		return "", err
+	}
+	track["edited_at"] = time.Now().Unix()
+	return fmt.Sprintf("内嵌歌词已统一为一份 LYRICS（%d 行，其它歌词字段已清掉）", strings.Count(text, "\n")), nil
+}
+func ActExportInline(track Obj, issue Obj, dryRun bool) (string, error) {
+	p := core.Str(track["path"])
+	audio, err := media.ReadAudio(p)
+	if err != nil || len(audio.Lyrics) == 0 {
+		return "", errors.New("音频里没有内嵌歌词")
+	}
+	inline := audio.Lyrics[0]
+	text := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(inline.Text, "\r\n", "\n"), "\r", "\n")) + "\n"
+	dest := filepath.Join(filepath.Dir(p), strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))+".lrc")
+	exists := false
+	if _, err := os.Stat(dest); err == nil {
+		exists = true
+	}
+	overwrite := false
+	if b, _ := issue["overwrite"].(bool); b {
+		overwrite = true
+	}
+	if b, _ := scan.GetExtra(issue)["overwrite"].(bool); b {
+		overwrite = true
+	}
+	if exists && !overwrite {
+		return "", errors.New("同名 .lrc 已存在：需要勾选确认覆盖（覆盖前会留底并读回校验，失败自动还原）")
+	}
+	if dryRun {
+		suffix := ""
+		if exists {
+			suffix = "（覆盖已有文件）"
+		}
+		return fmt.Sprintf("预检：将从内嵌（%s）导出 %d 行到 %s%s", inline.Key,
+			strings.Count(text, "\n"), filepath.Base(dest), suffix), nil
+	}
+	if err := WriteTextLocked(dest, text); err != nil {
+		return "", err
+	}
+	track["lrc_path"] = dest
+	track["lrc_name"] = filepath.Base(dest)
+	track["edited_at"] = time.Now().Unix()
+	suffix := ""
+	if exists {
+		suffix = "，已覆盖原文件"
+	}
+	return fmt.Sprintf("已导出内嵌歌词 → %s（%d 行%s）", filepath.Base(dest), strings.Count(text, "\n"), suffix), nil
+}

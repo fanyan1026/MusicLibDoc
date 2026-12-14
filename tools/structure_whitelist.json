@@ -9,10 +9,6 @@
       "lines": 691,
       "why": "历史巨型文件，待按职责拆分"
     },
-    "internal/fix/fix.go": {
-      "lines": 940,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/httpapi/server.go": {
       "lines": 3163,
       "why": "历史巨型文件，待按职责拆分"
@@ -135,12 +131,12 @@
       "lines": 79,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/fix/fix.go:ActFixLrcMeta": {
-      "lines": 73,
+    "internal/fix/fix_audio.go:ActRenameAudio": {
+      "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/fix/fix.go:ActRenameAudio": {
-      "lines": 63,
+    "internal/fix/fix_lrc_file.go:ActFixLrcMeta": {
+      "lines": 73,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/fix/flags.go:SetFlag": {
