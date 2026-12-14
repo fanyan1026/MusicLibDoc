@@ -202,10 +202,6 @@
       "lines": 62,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/match/choose.go:PickLyric": {
-      "lines": 145,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/media/cover.go:ServeCover": {
       "lines": 62,
       "why": "历史巨型函数，待按步骤拆分"

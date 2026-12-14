@@ -182,82 +182,118 @@ func pickLog(logf func(string, string)) func(string, string) {
 	return logf
 }
 
+// picker 是一次选词执行的入参与阈值：track/cfg/emit 之外只有四个判定参数。
+type picker struct {
+	track     Obj
+	cfg       Obj
+	albumMeta Obj
+	emit      func(string, string)
+	minScore  int
+	topN      int
+	limitPer  int
+	trusted   bool
+}
+
 // PickLyric 等价 choose.pick。
 func PickLyric(track Obj, cfg Obj, slot Obj, albumMeta Obj,
 	logf func(string, string), limitPer, topN int, trusted bool) *PickResult {
-	emit := pickLog(logf)
+	p := newPicker(track, cfg, albumMeta, logf, limitPer, topN, trusted)
+	// 1) 平台曲目表精确到单曲 id：有 id 就以这份歌词为准，不再按歌名换源
+	if slot != nil && core.Str(slot["song_id"]) != "" {
+		return p.direct(slot)
+	}
+	// 2) 多源检索（3) 兜底说明见 search）
+	return p.search()
+}
+
+func newPicker(track, cfg, albumMeta Obj, logf func(string, string), limitPer, topN int, trusted bool) *picker {
 	if limitPer <= 0 {
 		limitPer = 3
 	}
 	if topN <= 0 {
 		topN = 4
 	}
-	minScore := 0
+	p := &picker{track: track, cfg: cfg, albumMeta: albumMeta,
+		emit: pickLog(logf), topN: topN, limitPer: limitPer, trusted: trusted}
 	if !trusted {
-		minScore = core.CfgInt(cfg, "min_match_score")
-		if minScore <= 0 {
-			minScore = 65
+		p.minScore = core.CfgInt(cfg, "min_match_score")
+		if p.minScore <= 0 {
+			p.minScore = 65
 		}
 	}
-	// 1) 平台曲目表精确到单曲 id：有 id 就以这份歌词为准，不再按歌名换源
-	if slot != nil && core.Str(slot["song_id"]) != "" {
-		m := AlbumMetaFor(albumMeta, core.Str(track["album_id"]))
-		src := core.Str(m["source"])
-		if src == "" {
-			src = "网易云"
+	return p
+}
+
+// direct 按槽位 song_id 直取歌词，再判断能否覆盖本地音频。
+func (p *picker) direct(slot Obj) *PickResult {
+	direct := p.directCand(slot)
+	dtext, derr := provider.EnsureLyricEx(p.cfg, &direct)
+	if dtext == "" {
+		if derr != nil {
+			p.emit("warn", fmt.Sprintf("平台取歌词失败（网络/风控，可重试）：%s → 第 %s 首《%s》：%v",
+				core.Str(p.track["name"]), core.Str(slot["no"]), core.Str(slot["title"]), derr))
+			return &PickResult{Cand: direct, How: "direct_error", Err: derr}
 		}
-		direct := Candidate{Source: src, ID: core.Str(slot["song_id"]), Title: core.Str(slot["title"]),
-			Duration: core.NumOr(slot["duration"], 0)}
-		dtext, derr := provider.EnsureLyricEx(cfg, &direct)
-		if dtext == "" {
-			if derr != nil {
-				emit("warn", fmt.Sprintf("平台取歌词失败（网络/风控，可重试）：%s → 第 %s 首《%s》：%v",
-					core.Str(track["name"]), core.Str(slot["no"]), core.Str(slot["title"]), derr))
-				return &PickResult{Cand: direct, How: "direct_error", Err: derr}
-			}
-			emit("warn", fmt.Sprintf("平台曲目表指向的单曲没有取到歌词，按规则不按歌名换源：%s → 第 %s 首《%s》",
-				core.Str(track["name"]), core.Str(slot["no"]), core.Str(slot["title"])))
-			return nil
-		}
-		// 直取到的是平台曲目，但要判断它能不能覆盖本地这首音频：
-		// 本地是剪辑版/加长版时，平台时长会把覆盖率算错，导致合格歌词被
-		// 误判成“覆盖不足”并降级到按歌名搜索。优先用本地音频时长。
-		q := AnalyzeDirectLyric(dtext, track, direct.Duration)
-		// trusted 只是专辑版本可信，不代表候选歌词有时间轴；没时间轴的文本
-		// 不能按 95 分直接选中，否则保存时必然失败/只能退化成纯音乐。
-		if trusted && q.Sync && core.TimelineOK(q) {
-			direct.Text = dtext
-			emit("info", fmt.Sprintf("专辑已完美对上版本，按平台第 %s 首直取（%d 行，覆盖 %.0f%%，不再看匹配度）",
-				core.Str(slot["no"]), q.Lines, q.Coverage*100))
-			return &PickResult{Cand: direct, Text: dtext, Quality: q, Score: 95, How: "album_perfect"}
-		}
-		if q.Sync && core.TimelineOK(q) {
-			direct.Text = dtext
-			emit("info", fmt.Sprintf("按平台曲目表直取：%s → 第 %s 首《%s》（%d 行，覆盖 %.0f%%）",
-				core.Str(track["name"]), core.Str(slot["no"]), core.Str(slot["title"]), q.Lines, q.Coverage*100))
-			return &PickResult{Cand: direct, Text: dtext, Quality: q, Score: 95, How: "direct"}
-		}
-		if q.Sync && q.Duration > 0 && q.Last > q.Duration+60 {
-			// 末行远超本地音频：这是串烧/错版本的典型特征，不能当「覆盖偏低」
-			// 保留下来——那种情况覆盖率反而最高，最容易被误判成合格。
-			emit("warn", fmt.Sprintf("平台槽位歌词末行 %.0fs 远超本地音频 %.0fs，按规则不采用：%s → 第 %s 首《%s》",
-				q.Last, q.Duration, core.Str(track["name"]), core.Str(slot["no"]), core.Str(slot["title"])))
-			return nil
-		}
-		if q.Sync {
-			// 有平台 id 就信这份歌词。覆盖偏低也不搜歌名换源，只标记待确认。
-			direct.Text = dtext
-			emit("warn", fmt.Sprintf("平台槽位歌词覆盖偏低，保留直取并标记待确认：%s（%d 行，覆盖 %.0f%%，空白 %.0fs）",
-				core.Str(track["name"]), q.Lines, q.Coverage*100, q.TailGap))
-			return &PickResult{Cand: direct, Text: dtext, Quality: q, Score: 90, How: "direct_lowcov"}
-		}
-		emit("warn", fmt.Sprintf("平台槽位歌词没有可用时间轴，按规则不按歌名换源：%s → 第 %s 首《%s》",
-			core.Str(track["name"]), core.Str(slot["no"]), core.Str(slot["title"])))
+		p.emit("warn", fmt.Sprintf("平台曲目表指向的单曲没有取到歌词，按规则不按歌名换源：%s → 第 %s 首《%s》",
+			core.Str(p.track["name"]), core.Str(slot["no"]), core.Str(slot["title"])))
 		return nil
 	}
+	// 直取到的是平台曲目，但要判断它能不能覆盖本地这首音频：
+	// 本地是剪辑版/加长版时，平台时长会把覆盖率算错，导致合格歌词被
+	// 误判成“覆盖不足”并降级到按歌名搜索。优先用本地音频时长。
+	q := AnalyzeDirectLyric(dtext, p.track, direct.Duration)
+	return p.judgeDirect(direct, dtext, slot, q)
+}
 
-	// 2) 多源检索
-	cands := provider.SearchAll(track, cfg, limitPer)
+// directCand 组装直取候选：来源取专辑版本的 source，缺省网易云。
+func (p *picker) directCand(slot Obj) Candidate {
+	m := AlbumMetaFor(p.albumMeta, core.Str(p.track["album_id"]))
+	src := core.Str(m["source"])
+	if src == "" {
+		src = "网易云"
+	}
+	return Candidate{Source: src, ID: core.Str(slot["song_id"]), Title: core.Str(slot["title"]),
+		Duration: core.NumOr(slot["duration"], 0)}
+}
+
+// judgeDirect 按「可信+可用 / 可用 / 末行远超 / 覆盖偏低 / 无时间轴」分档。
+func (p *picker) judgeDirect(direct Candidate, dtext string, slot Obj, q Quality) *PickResult {
+	// trusted 只是专辑版本可信，不代表候选歌词有时间轴；没时间轴的文本
+	// 不能按 95 分直接选中，否则保存时必然失败/只能退化成纯音乐。
+	if p.trusted && q.Sync && core.TimelineOK(q) {
+		direct.Text = dtext
+		p.emit("info", fmt.Sprintf("专辑已完美对上版本，按平台第 %s 首直取（%d 行，覆盖 %.0f%%，不再看匹配度）",
+			core.Str(slot["no"]), q.Lines, q.Coverage*100))
+		return &PickResult{Cand: direct, Text: dtext, Quality: q, Score: 95, How: "album_perfect"}
+	}
+	if q.Sync && core.TimelineOK(q) {
+		direct.Text = dtext
+		p.emit("info", fmt.Sprintf("按平台曲目表直取：%s → 第 %s 首《%s》（%d 行，覆盖 %.0f%%）",
+			core.Str(p.track["name"]), core.Str(slot["no"]), core.Str(slot["title"]), q.Lines, q.Coverage*100))
+		return &PickResult{Cand: direct, Text: dtext, Quality: q, Score: 95, How: "direct"}
+	}
+	if q.Sync && q.Duration > 0 && q.Last > q.Duration+60 {
+		// 末行远超本地音频：这是串烧/错版本的典型特征，不能当「覆盖偏低」
+		// 保留下来——那种情况覆盖率反而最高，最容易被误判成合格。
+		p.emit("warn", fmt.Sprintf("平台槽位歌词末行 %.0fs 远超本地音频 %.0fs，按规则不采用：%s → 第 %s 首《%s》",
+			q.Last, q.Duration, core.Str(p.track["name"]), core.Str(slot["no"]), core.Str(slot["title"])))
+		return nil
+	}
+	if q.Sync {
+		// 有平台 id 就信这份歌词。覆盖偏低也不搜歌名换源，只标记待确认。
+		direct.Text = dtext
+		p.emit("warn", fmt.Sprintf("平台槽位歌词覆盖偏低，保留直取并标记待确认：%s（%d 行，覆盖 %.0f%%，空白 %.0fs）",
+			core.Str(p.track["name"]), q.Lines, q.Coverage*100, q.TailGap))
+		return &PickResult{Cand: direct, Text: dtext, Quality: q, Score: 90, How: "direct_lowcov"}
+	}
+	p.emit("warn", fmt.Sprintf("平台槽位歌词没有可用时间轴，按规则不按歌名换源：%s → 第 %s 首《%s》",
+		core.Str(p.track["name"]), core.Str(slot["no"]), core.Str(slot["title"])))
+	return nil
+}
+
+// search 多源检索：先按时间轴排序，取第一个「能铺满且够分」的候选。
+func (p *picker) search() *PickResult {
+	cands := provider.SearchAll(p.track, p.cfg, p.limitPer)
 	syncCands := make([]Candidate, 0, len(cands))
 	for _, c := range cands {
 		if c.HasSync {
@@ -265,68 +301,85 @@ func PickLyric(track Obj, cfg Obj, slot Obj, albumMeta Obj,
 		}
 	}
 	var enriched []Enriched
-	var lowcov []Enriched
 	if len(syncCands) > 0 {
-		enriched = core.EnrichCandidates(track, syncCands, cfg, topN)
-		ranked := make([]Enriched, len(enriched))
-		copy(ranked, enriched)
-		sort.SliceStable(ranked, func(i, j int) bool {
-			oi, oj := 0, 0
-			if core.TimelineOK(ranked[i].Quality) {
-				oi = 1
-			}
-			if core.TimelineOK(ranked[j].Quality) {
-				oj = 1
-			}
-			if oi != oj {
-				return oi > oj
-			}
-			return ranked[i].FinalScore > ranked[j].FinalScore
-		})
+		enriched = core.EnrichCandidates(p.track, syncCands, p.cfg, p.topN)
+		var lowcov []Enriched
+		ranked := rankEnriched(enriched)
 		for i := range ranked {
-			c := ranked[i].Cand
-			q := ranked[i].Quality
-			if !q.Sync || ranked[i].FinalScore < float64(minScore) {
+			r := ranked[i]
+			if !r.Quality.Sync || r.FinalScore < float64(p.minScore) {
 				continue
 			}
-			if !core.TimelineOK(q) {
-				lowcov = append(lowcov, ranked[i])
+			if !core.TimelineOK(r.Quality) {
+				lowcov = append(lowcov, r)
 				continue
 			}
-			c.Text = ranked[i].Text
-			return &PickResult{Cand: c, Text: ranked[i].Text, Quality: q,
-				Score: ranked[i].FinalScore, How: "search"}
+			r.Cand.Text = r.Text
+			return &PickResult{Cand: r.Cand, Text: r.Text, Quality: r.Quality,
+				Score: r.FinalScore, How: "search"}
 		}
 		if len(lowcov) > 0 {
-			if trusted {
-				best := lowcov[0]
-				best.Cand.Text = best.Text
-				emit("info", "专辑已完美对上版本，采用覆盖偏低但最贴合的候选："+core.Str(track["name"]))
-				return &PickResult{Cand: best.Cand, Text: best.Text, Quality: best.Quality,
-					Score: best.FinalScore, How: "album_perfect_lowcov"}
+			if res := p.bestLowcov(lowcov); res != nil {
+				return res
 			}
-			parts := ""
-			for i, b := range lowcov {
-				if i >= 3 {
-					break
-				}
-				if parts != "" {
-					parts += "；"
-				}
-				parts += fmt.Sprintf("%s 覆盖 %.0f%%/空白 %.0fs", b.Cand.Source,
-					b.Quality.Coverage*100, b.Quality.TailGap)
-			}
-			emit("warn", fmt.Sprintf("候选时间轴覆盖都偏低：%s（%s）", core.Str(track["name"]), parts))
+			p.reportLowcov(lowcov)
 		}
 	}
-
 	// 3) 无平台 id 时才按歌名检索择优；有 id 的情况已在上面直接返回
 	top := 0.0
 	if len(enriched) > 0 {
 		top = enriched[0].FinalScore
 	}
-	emit("warn", fmt.Sprintf("未找到可信匹配：%s（最高 %.0f 分且时间轴覆盖不足）", core.Str(track["name"]), top))
+	p.emit("warn", fmt.Sprintf("未找到可信匹配：%s（最高 %.0f 分且时间轴覆盖不足）", core.Str(p.track["name"]), top))
 	return nil
+}
+
+// rankEnriched 时间轴能铺满的排前面，同档按最终分降序。
+func rankEnriched(enriched []Enriched) []Enriched {
+	ranked := make([]Enriched, len(enriched))
+	copy(ranked, enriched)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		oi, oj := 0, 0
+		if core.TimelineOK(ranked[i].Quality) {
+			oi = 1
+		}
+		if core.TimelineOK(ranked[j].Quality) {
+			oj = 1
+		}
+		if oi != oj {
+			return oi > oj
+		}
+		return ranked[i].FinalScore > ranked[j].FinalScore
+	})
+	return ranked
+}
+
+// bestLowcov 专辑版本可信时采用覆盖偏低但最贴合的候选；不可信返回 nil。
+func (p *picker) bestLowcov(lowcov []Enriched) *PickResult {
+	if !p.trusted {
+		return nil
+	}
+	best := lowcov[0]
+	best.Cand.Text = best.Text
+	p.emit("info", "专辑已完美对上版本，采用覆盖偏低但最贴合的候选："+core.Str(p.track["name"]))
+	return &PickResult{Cand: best.Cand, Text: best.Text, Quality: best.Quality,
+		Score: best.FinalScore, How: "album_perfect_lowcov"}
+}
+
+// reportLowcov 把前三条覆盖偏低的候选写进一条告警日志。
+func (p *picker) reportLowcov(lowcov []Enriched) {
+	parts := ""
+	for i, b := range lowcov {
+		if i >= 3 {
+			break
+		}
+		if parts != "" {
+			parts += "；"
+		}
+		parts += fmt.Sprintf("%s 覆盖 %.0f%%/空白 %.0fs", b.Cand.Source,
+			b.Quality.Coverage*100, b.Quality.TailGap)
+	}
+	p.emit("warn", fmt.Sprintf("候选时间轴覆盖都偏低：%s（%s）", core.Str(p.track["name"]), parts))
 }
 
 // AnalyzeDirectLyric 用本地音频时长评估槽位直取的歌词覆盖度。
