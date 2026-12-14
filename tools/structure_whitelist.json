@@ -258,10 +258,6 @@
       "lines": 66,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/scan/scan_artist.go:AlbumArtistOf": {
-      "lines": 115,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/scan/scan_artist.go:parseArtist": {
       "lines": 68,
       "why": "历史巨型函数，待按步骤拆分"

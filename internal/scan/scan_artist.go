@@ -215,6 +215,15 @@ func canonicalArtistName(name string, aliases map[string]string) string {
 func AlbumArtistOf(tracks []Obj, aliases map[string]string) ArtistInfo {
 	// 真实 AlbumArtist 标签优先。以前这里直接拿每首曲目的演唱者投票，
 	// 同一张合集里只要主唱占比高，就会把整张专辑挂到错误的歌手名下。
+	if info, ok := albumArtistByTag(tracks, aliases); ok {
+		return info
+	}
+	return albumArtistByTracks(tracks, aliases)
+}
+
+// albumArtistByTag 按 AlbumArtist 标签投票，带占比门槛。ok=false 表示票数不够，
+// 退回按曲目 artist 投票，别让单点标签劫持整张专辑。
+func albumArtistByTag(tracks []Obj, aliases map[string]string) (ArtistInfo, bool) {
 	tagCounts := map[string]int{}
 	tagDisplay := map[string]string{}
 	tagTotal := 0
@@ -234,46 +243,46 @@ func AlbumArtistOf(tracks []Obj, aliases map[string]string) ArtistInfo {
 			tagDisplay[k] = main
 		}
 	}
-	if tagTotal > 0 {
-		topKey, topN := "", 0
-		for k, n := range tagCounts {
-			if n > topN || (n == topN && k < topKey) {
-				topKey, topN = k, n
-			}
-		}
-		// 占比按「整张专辑曲目数」算，而不是只按「带标签的曲目数」：
-		// 12 首里只有 1 首带 AlbumArtist 时 tagTotal 也是 1，按 tagTotal 算
-		// 占比恒为 100%，门槛形同虚设。
-		share := float64(topN) / float64(len(tracks))
-		if share > 1 {
-			share = 1
-		}
-		// 标签投票必须有占比门槛：一张 12 首的专辑里只要 1 首带了
-		// AlbumArtist="Various Artists" 之类的残留标签，以前那一票就能
-		// 决定整张专辑的 album_artist → album_id 变化 → 旧卡的匹配结果、
-		// 封面、年份全部失联，专辑还会从左树真实歌手挪到「群星」下。
-		// 「群星 / 其他」本身是弱证据，只有压倒性多数时才采信。
-		weak := topKey == ArtistNormKey("群星") || topKey == ArtistNormKey("其他")
-		if !weak && share >= 0.6 {
-			main := tagDisplay[topKey]
-			if main == "" {
-				main = "其他"
-			}
-			Kind := "normal"
-			if main == "其他" {
-				Kind = "other"
-			}
-			return ArtistInfo{main, topKey, "", []string{}, Kind, share}
-		}
-		if weak && share >= 0.9 {
-			if topKey == ArtistNormKey("群星") {
-				return ArtistInfo{"群星", topKey, "", []string{}, "various", share}
-			}
-			return ArtistInfo{"其他", topKey, "", []string{}, "other", share}
-		}
-		// 票数不够：退回按曲目 artist 投票，别让单点标签劫持整张专辑。
+	if tagTotal == 0 {
+		return ArtistInfo{}, false
 	}
+	topKey, topN := voteTop(tagCounts)
+	// 占比按「整张专辑曲目数」算，而不是只按「带标签的曲目数」：12 首里只有
+	// 1 首带 AlbumArtist 时 tagTotal 也是 1，按 tagTotal 算占比恒为 100%，
+	// 门槛形同虚设。
+	share := float64(topN) / float64(len(tracks))
+	if share > 1 {
+		share = 1
+	}
+	// 标签投票必须有占比门槛：一张 12 首的专辑里只要 1 首带了
+	// AlbumArtist="Various Artists" 之类的残留标签，以前那一票就能决定整张
+	// 专辑的 album_artist → album_id 变化 → 旧卡的匹配结果、封面、年份全部
+	// 失联，专辑还会从左树真实歌手挪到「群星」下。
+	// 「群星 / 其他」本身是弱证据，只有压倒性多数时才采信。
+	weak := topKey == ArtistNormKey("群星") || topKey == ArtistNormKey("其他")
+	if !weak && share >= 0.6 {
+		main := tagDisplay[topKey]
+		if main == "" {
+			main = "其他"
+		}
+		Kind := "normal"
+		if main == "其他" {
+			Kind = "other"
+		}
+		return ArtistInfo{main, topKey, "", []string{}, Kind, share}, true
+	}
+	if weak && share >= 0.9 {
+		if topKey == ArtistNormKey("群星") {
+			return ArtistInfo{"群星", topKey, "", []string{}, "various", share}, true
+		}
+		return ArtistInfo{"其他", topKey, "", []string{}, "other", share}, true
+	}
+	return ArtistInfo{}, false
+}
 
+// albumArtistByTracks 退回按曲目 artist 投票：先看 artist_main，其次 artist，
+// 再其次 album_artist。
+func albumArtistByTracks(tracks []Obj, aliases map[string]string) ArtistInfo {
 	counts := map[string]int{}
 	display := map[string]string{}
 	total := 0
@@ -300,12 +309,7 @@ func AlbumArtistOf(tracks []Obj, aliases map[string]string) ArtistInfo {
 	if total == 0 {
 		return ArtistInfo{"其他", ArtistNormKey("其他"), "", []string{}, "other", 0}
 	}
-	topKey, topN := "", 0
-	for k, n := range counts {
-		if n > topN || (n == topN && k < topKey) {
-			topKey, topN = k, n
-		}
-	}
+	topKey, topN := voteTop(counts)
 	share := float64(topN) / float64(total)
 	distinct := len(counts)
 	Kind := "normal"
@@ -326,6 +330,17 @@ func AlbumArtistOf(tracks []Obj, aliases map[string]string) ArtistInfo {
 		main = "其他"
 	}
 	return ArtistInfo{main, topKey, "", []string{}, Kind, share}
+}
+
+// voteTop 取票数最高的键；同票时取字典序小者，保证结果稳定（map 遍历是随机的）。
+func voteTop(counts map[string]int) (string, int) {
+	topKey, topN := "", 0
+	for k, n := range counts {
+		if n > topN || (n == topN && k < topKey) {
+			topKey, topN = k, n
+		}
+	}
+	return topKey, topN
 }
 
 // normalizeFallbackAlbumNames 在生成 album_id 之前，把同一目录内走「未分类专辑」
