@@ -422,10 +422,6 @@
       "lines": 95,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/store/config_sanitize.go:SanitizeConfigPatch": {
-      "lines": 465,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/store/dirprobe.go:probeOneRootFull": {
       "lines": 88,
       "why": "历史巨型函数，待按步骤拆分"
