@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Go 源码结构门禁：单文件行数、单函数行数、包文件数。
+
+只做「可量化的结构约束」，不评判代码好坏：
+  - max_file_lines    非测试 .go 文件行数上限
+  - max_func_lines    单个函数体行数上限
+  - max_pkg_files     单个包内非测试 .go 文件数上限
+
+当前超限项登记在 tools/structure_whitelist.json，逐条带原因。
+白名单只能缩，不能加：新增超限（不在白名单里）直接失败；
+白名单里已经不超限的条目会提示可以删除。
+"""
+
+import json
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WHITELIST = os.path.join(ROOT, "tools", "structure_whitelist.json")
+
+LIMITS = {
+    "max_file_lines": 600,
+    "max_func_lines": 60,
+    "max_pkg_files": 20,
+}
+
+FUNC_HEAD = re.compile(r"^func ")
+
+
+def go_files():
+    for base in ("internal", "cmd"):
+        root = os.path.join(ROOT, base)
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _, files in os.walk(root):
+            for name in files:
+                if not name.endswith(".go") or name.endswith("_test.go"):
+                    continue
+                yield os.path.join(dirpath, name).replace(ROOT + os.sep, "").replace(os.sep, "/")
+
+
+def func_blocks(lines):
+    """粗略扫描函数体：从 `func ` 行开始，按大括号深度收尾。
+
+    只统计顶层函数（不在结构体/接口内部），用于定位巨型函数。
+    """
+    out = []
+    i = 0
+    while i < len(lines):
+        if FUNC_HEAD.match(lines[i]):
+            name = lines[i]
+            start = i
+            depth = 0
+            opened = False
+            while i < len(lines):
+                for ch in lines[i]:
+                    if ch == "{":
+                        depth += 1
+                        opened = True
+                    elif ch == "}":
+                        depth -= 1
+                if opened and depth == 0:
+                    break
+                i += 1
+            out.append((start + 1, i - start + 1, name.strip()[:90]))
+        i += 1
+    return out
+
+
+def collect(limit):
+    """返回当前所有超限项：(files, funcs, pkgs) 各自的 key 集合。"""
+    seen = {"files": set(), "funcs": set(), "pkgs": set()}
+    pkg_count = {}
+    for rel in go_files():
+        lines = open(os.path.join(ROOT, rel), encoding="utf-8", errors="ignore").read().splitlines()
+        pkg = os.path.dirname(rel)
+        pkg_count[pkg] = pkg_count.get(pkg, 0) + 1
+        if len(lines) > limit["max_file_lines"]:
+            seen["files"].add((rel, len(lines)))
+        for line_no, size, head in func_blocks(lines):
+            if size > limit["max_func_lines"]:
+                seen["funcs"].add((f"{rel}:{line_no}", size))
+    for pkg, n in pkg_count.items():
+        if n > limit["max_pkg_files"]:
+            seen["pkgs"].add((pkg, n))
+    return seen
+
+
+def write_whitelist(limit):
+    """把当前超限项写成白名单（只用于基线，之后只能删条目）。"""
+    cur = collect(limit)
+    data = {
+        "limits": dict(LIMITS),
+        "files": {k: {"lines": n, "why": "历史巨型文件，待按职责拆分"} for k, n in sorted(cur["files"])},
+        "funcs": {k: {"lines": n, "why": "历史巨型函数，待按步骤拆分"} for k, n in sorted(cur["funcs"])},
+        "pkgs": {k: {"files": n, "why": "历史大包，待评估子包拆分"} for k, n in sorted(cur["pkgs"])},
+    }
+    json.dump(data, open(WHITELIST, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    print(
+        "已写入白名单：文件 %d 个、函数 %d 个、包 %d 个"
+        % (len(data["files"]), len(data["funcs"]), len(data["pkgs"]))
+    )
+
+
+def main():
+    limit = dict(LIMITS)
+    if "--write-whitelist" in sys.argv:
+        write_whitelist(limit)
+        return 0
+    allow = {"files": {}, "funcs": {}, "pkgs": {}}
+    if os.path.exists(WHITELIST):
+        data = json.load(open(WHITELIST, encoding="utf-8"))
+        limit.update(data.get("limits", {}))
+        for key in ("files", "funcs", "pkgs"):
+            allow[key] = data.get(key, {})
+
+    violations = []
+    seen = {"files": set(), "funcs": set(), "pkgs": set()}
+    pkg_count = {}
+
+    for rel in go_files():
+        lines = open(os.path.join(ROOT, rel), encoding="utf-8", errors="ignore").read().splitlines()
+        pkg = os.path.dirname(rel)
+        pkg_count[pkg] = pkg_count.get(pkg, 0) + 1
+        if len(lines) > limit["max_file_lines"]:
+            seen["files"].add(rel)
+            if rel not in allow["files"]:
+                violations.append(f"文件过大 {len(lines)} 行 > {limit['max_file_lines']}：{rel}")
+        for line_no, size, head in func_blocks(lines):
+            if size > limit["max_func_lines"]:
+                key = f"{rel}:{line_no}"
+                seen["funcs"].add(key)
+                if key not in allow["funcs"]:
+                    violations.append(
+                        f"函数过长 {size} 行 > {limit['max_func_lines']}：{rel}:{line_no} {head}"
+                    )
+
+    for pkg, n in sorted(pkg_count.items()):
+        if n > limit["max_pkg_files"]:
+            seen["pkgs"].add(pkg)
+            if pkg not in allow["pkgs"]:
+                violations.append(f"包文件过多 {n} 个 > {limit['max_pkg_files']}：{pkg}")
+
+    stale = []
+    for key in ("files", "funcs", "pkgs"):
+        for entry in allow[key]:
+            if entry not in seen[key]:
+                stale.append(f"{key}: {entry}")
+
+    if violations:
+        print("Go 结构门禁失败：")
+        for v in violations[:40]:
+            print("  " + v)
+        if len(violations) > 40:
+            print(f"  ……另有 {len(violations) - 40} 条")
+    else:
+        print("Go 结构门禁通过：无新增超限文件/函数/包")
+
+    if stale:
+        print("白名单里这些条目已经不再超限，可以删掉：")
+        for s in stale:
+            print("  " + s)
+
+    return 1 if violations else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
