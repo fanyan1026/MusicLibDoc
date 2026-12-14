@@ -1,0 +1,257 @@
+package jobs
+
+// 下载任务（逐首取候选歌词、写入 .lrc 并回填曲库）。
+import (
+	"fmt"
+	"path/filepath"
+	"sync/atomic"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/match"
+)
+
+// downloadRun 是一次批量下载歌词的全部状态。
+type downloadRun struct {
+	j        *Job
+	ids      []string
+	albumIDs []string
+	hadIDs   bool
+
+	mode         string
+	overwriteIDs []string
+	forceManual  bool
+	dryRun       bool
+	lyricOpt     core.LyricWriteOptions
+
+	cfg     core.Obj
+	targets []string
+
+	downloaded, skipped, failed []interface{}
+	// 下载循环同样把逐首写库改成末尾一次批量写；取消时先落盘再退出，
+	// 避免已经写入的歌词文件在曲库里没有登记。
+	pendingFresh      []core.Obj
+	pendingBase       []core.Obj
+	pendingDownloaded []interface{}
+}
+
+func StartDownload(req core.Obj, title string) *Job {
+	// 下载槽位：同一时刻只允许一个 download 任务，已有任务在跑时返回 nil，
+	// 调用方据此提示「已有下载任务在进行」。其他类型任务不受影响。
+	if !DownloadJobBusy.CompareAndSwap(false, true) {
+		return nil
+	}
+	// 下载同样写盘（写 .lrc、写标签），与扫描互斥；抢不到回滚下载槽。
+	if !ScanJobBusy.CompareAndSwap(false, true) {
+		DownloadJobBusy.Store(false)
+		return nil
+	}
+	j := NewJob(core.OrDefault(title, "匹配歌词"), "download")
+	j.Request = core.CloneObj(req)
+	dryRun := false
+	if b, ok := req["dry_run"].(bool); ok {
+		dryRun = b
+	}
+	// mode: missing（只补缺，默认）/ selected（缺的补，已有只覆盖 overwrite_ids）/
+	// all（整张重下，仍默认保护 perfect/manual）。legacy overwrite=true 等价 all。
+	mode := core.OrDefault(core.Str(req["mode"]), "missing")
+	if b, _ := req["overwrite"].(bool); b {
+		mode = "all"
+	}
+	if mode != "missing" && mode != "selected" && mode != "all" {
+		mode = "missing"
+	}
+	forceManual, _ := req["force_manual"].(bool)
+	d := &downloadRun{
+		j:            j,
+		ids:          parseStringList(req["ids"]),
+		albumIDs:     parseStringList(req["album_ids"]),
+		hadIDs:       req["ids"] != nil,
+		mode:         mode,
+		overwriteIDs: parseStringList(req["overwrite_ids"]),
+		forceManual:  forceManual,
+		dryRun:       dryRun,
+		lyricOpt:     core.LyricOptionsFromReq(req),
+	}
+	return Default.Submit(j, func(j *Job) {
+		// 与扫描槽位同理：排队任务被取消时 RequestCancel 会释放一次，
+		// 这里用幂等释放，避免重复清理把后来任务刚抢到的槽位清掉。
+		var slotReleased atomic.Bool
+		releaseSlot := func() {
+			if slotReleased.CompareAndSwap(false, true) {
+				j.ReleaseQueuedSlots()
+			}
+		}
+		defer releaseSlot()
+		if !d.prepare() {
+			return
+		}
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		cfg["bi"] = d.lyricOpt.Bi
+		d.cfg = cfg
+		d.run()
+		d.finish()
+	})
+}
+
+// prepare 解析下载范围；返回 false 表示已写失败状态、应直接结束。
+func (d *downloadRun) prepare() bool {
+	d.targets = d.ids
+	if len(d.albumIDs) > 0 {
+		d.targets = append([]string{}, idsInAlbums(d.albumIDs)...)
+		if len(d.targets) == 0 {
+			// 显式给了专辑却找不到曲目，必须报错；绝不能回退成全库缺歌词。
+			d.j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
+			d.j.SetSummary(core.Obj{"error": "album_ids 没有对应曲目", "album_ids": d.albumIDs})
+			d.j.SetStatus("error")
+			return false
+		}
+	}
+	if len(d.targets) == 0 && d.hadIDs {
+		d.j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库", "selection_tracks_missing", nil)
+		d.j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
+		d.j.SetStatus("error")
+		return false
+	}
+	if len(d.targets) == 0 {
+		// 只有完全没给范围（既没有 album_ids 也没有 ids）时才允许全库缺歌词。
+		for _, t := range TrackList() {
+			if core.Str(t["lrc_path"]) == "" {
+				d.targets = append(d.targets, core.Str(t["id"]))
+			}
+		}
+	}
+	d.j.SetTotal(len(d.targets))
+	return true
+}
+
+func (d *downloadRun) flushPending() {
+	if len(d.pendingFresh) == 0 {
+		return
+	}
+	if err := SaveTrackBatch(d.pendingFresh, d.pendingBase); err != nil {
+		d.j.LogP("error", fmt.Sprintf("下载结果：%d 首曲库保存失败：%s", len(d.pendingFresh), err.Error()),
+			"lyrics_save_failed", core.Obj{"n": len(d.pendingFresh), "detail": err.Error()})
+		for _, item := range d.pendingDownloaded {
+			row, _ := item.(core.Obj)
+			d.failed = append(d.failed, core.Obj{"id": row["id"], "reason": "歌词已写入，但曲库保存失败", "reason_code": "lyrics_saved_index_failed"})
+		}
+	} else {
+		d.downloaded = append(d.downloaded, d.pendingDownloaded...)
+	}
+	d.pendingFresh = nil
+	d.pendingBase = nil
+	d.pendingDownloaded = nil
+}
+
+func (d *downloadRun) cancel() {
+	d.flushPending()
+	d.j.SetSummary(core.Obj{"downloaded": d.downloaded, "skipped": d.skipped, "failed": d.failed,
+		"dry_run": d.dryRun, "mode": d.mode, "cancelled": true})
+	d.j.SetStatus("cancelled")
+}
+
+func (d *downloadRun) run() {
+	for i, id := range d.targets {
+		if d.j.Cancelled() {
+			d.cancel()
+			return
+		}
+		d.runItem(i, id)
+	}
+}
+
+// runItem 处理一首曲目：跳过纯音乐与受保护的已有歌词，其余交给取词。
+func (d *downloadRun) runItem(i int, id string) {
+	rec := TrackByID(id)
+	if rec == nil {
+		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
+		d.j.Tick(i+1, id)
+		return
+	}
+	base := CopyObj(rec)
+	d.j.Tick(i+1, core.Str(rec["name"]))
+	if b, _ := rec["instrumental"].(bool); b {
+		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "纯音乐", "reason_code": "instrumental_skip"})
+		return
+	}
+	if d.keepExistingLyric(rec, id) {
+		return
+	}
+	d.fetchAndWrite(rec, id, base)
+}
+
+// keepExistingLyric 判断这首已有歌词是否要保留（保留时顺手记 skipped）。
+func (d *downloadRun) keepExistingLyric(rec core.Obj, id string) bool {
+	// 已有歌词默认一律保留：删除 app 数据重扫后，旧曲目记录会丢，
+	// 但 .lrc 还在；即使平台专辑已映射到具体 song_id，也不能因此
+	// 把用户已经修过的歌词再整批覆盖。
+	if core.Str(rec["lrc_path"]) == "" {
+		return false
+	}
+	if d.mode == "missing" {
+		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "已有歌词", "reason_code": "lyrics_exists"})
+		return true
+	}
+	if d.mode == "selected" && !contains(d.overwriteIDs, id) {
+		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "已有歌词，未勾选覆盖", "reason_code": "lyrics_exists_no_overwrite"})
+		return true
+	}
+	if fix.LyricLocked(rec) && !d.forceManual {
+		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "已人工确认或标记，默认保留", "reason_code": "lyrics_manual_keep"})
+		return true
+	}
+	return false
+}
+
+// fetchAndWrite 取候选歌词并写入，正式模式回填曲目并进待落盘批次。
+func (d *downloadRun) fetchAndWrite(rec core.Obj, id string, base core.Obj) {
+	name := core.Str(rec["name"])
+	pr := match.ChooseForTrack(rec, d.cfg, d.j.Logf)
+	if pr != nil && pr.Err != nil {
+		d.failed = append(d.failed, core.Obj{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
+			"reason_code": "platform_lyrics_failed", "reason_params": core.DetailParams(pr.Err)})
+		d.j.LogP("warn", name+"：平台取词失败，可重试："+pr.Err.Error(),
+			"lyrics_platform_failed", core.Obj{"name": name, "detail": pr.Err.Error()})
+		return
+	}
+	if pr == nil || pr.Text == "" {
+		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "没有匹配够好的候选", "reason_code": "no_good_candidate"})
+		d.j.LogP("info", name+"：没有匹配够好的候选",
+			"lyrics_no_candidate", core.Obj{"name": name})
+		return
+	}
+	path, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, d.dryRun, d.lyricOpt)
+	if err != nil {
+		d.failed = append(d.failed, core.Obj{"id": id, "reason": err.Error(), "reason_params": core.DetailParams(err)})
+		d.j.LogP("error", name+"："+err.Error(),
+			"lyrics_write_failed", core.Obj{"name": name, "detail": err.Error()})
+		return
+	}
+	// 摘要里只放 id/名字/来源/行数/评分：歌词正文动辄几十 KB，
+	// 塞进 summary 会被 /api/jobs 每秒轮询放大到几十~几百 MB，
+	// 并且随曲目数线性占内存（快照还保留最近 60 个完成的任务）。
+	row := core.Obj{"id": id, "name": name, "source": pr.Cand.Source,
+		"score": pr.Score, "lines": lines, "path": path}
+	if !d.dryRun {
+		rec["lrc_path"] = path
+		rec["lrc_name"] = filepath.Base(path)
+		fresh := RecheckTrack(rec, path, d.cfg)
+		ApplyLyricReview(fresh, pr)
+		d.pendingFresh = append(d.pendingFresh, fresh)
+		d.pendingBase = append(d.pendingBase, base)
+		d.pendingDownloaded = append(d.pendingDownloaded, row)
+	} else {
+		d.downloaded = append(d.downloaded, row)
+	}
+	d.j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行（评分 %.0f，%s）", name, pr.Cand.Source, lines, pr.Score, pr.How),
+		"lyrics_written", core.Obj{"name": name, "source": pr.Cand.Source, "lines": lines, "score": pr.Score, "how": pr.How})
+}
+
+func (d *downloadRun) finish() {
+	d.flushPending()
+	d.j.SetSummary(core.Obj{"downloaded": d.downloaded, "skipped": d.skipped, "failed": d.failed, "dry_run": d.dryRun, "mode": d.mode})
+	d.j.SetStageC("完成", fmt.Sprintf("写入 %d 首，跳过 %d，失败 %d", len(d.downloaded), len(d.skipped), len(d.failed)), "lyrics_download_done", core.Obj{"n": len(d.downloaded), "skipped": len(d.skipped), "failed": len(d.failed)})
+	d.j.SetStatus("done")
+}
