@@ -1,0 +1,153 @@
+package jobs
+
+// 本地歌词预览/终处理与核对预览的单条分支。这三处决定「本地歌词要不要被覆盖」，
+// 之前 0%：FinalizeLocalLyric 是整库批量终处理的唯一写入口，路径校验写错就可能
+// 改到库外的任意文本文件。
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// libraryWithMusicDir 建一个带 music_dirs 的临时曲库目录，返回该目录。
+func libraryWithMusicDir(t *testing.T) string {
+	t.Helper()
+	tempLibrary(t)
+	dir := t.TempDir()
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []interface{}{dir}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("写入配置失败：%v", err)
+	}
+	return dir
+}
+
+func TestPreviewLocalLyric(t *testing.T) {
+	dir := libraryWithMusicDir(t)
+	audio := filepath.Join(dir, "a.flac")
+	lrc := filepath.Join(dir, "a.lrc")
+	if err := os.WriteFile(audio, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lrc, []byte("[00:01.00]你好\n[00:03.00]世界\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	track := core.Obj{"id": "t1", "path": audio, "lrc_path": lrc}
+	got := PreviewLocalLyric(track)
+	if !strings.Contains(got, "你好") || !strings.Contains(got, "世界") {
+		t.Fatalf("预览应返回完整 .lrc 正文：%q", got)
+	}
+
+	// 没有歌词路径 / 路径在音乐目录外 → 空串，不读文件
+	if got := PreviewLocalLyric(core.Obj{"path": audio}); got != "" {
+		t.Fatalf("没有 lrc_path 应返回空：%q", got)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.lrc")
+	if err := os.WriteFile(outside, []byte("[00:01.00]越界"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := PreviewLocalLyric(core.Obj{"path": audio, "lrc_path": outside}); got != "" {
+		t.Fatalf("库外歌词不应读出：%q", got)
+	}
+}
+
+func TestFinalizeLocalLyric(t *testing.T) {
+	dir := libraryWithMusicDir(t)
+	audio := filepath.Join(dir, "a.flac")
+	lrc := filepath.Join(dir, "a.lrc")
+	if err := os.WriteFile(audio, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := "[00:01.00]你好\n[00:03.00]世界\n"
+	if err := os.WriteFile(lrc, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	track := core.Obj{"id": "t1", "path": audio, "lrc_path": lrc, "title": "测试曲"}
+	opt := core.LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: true}
+
+	// dryRun：内容会变（补元数据）但文件必须原样
+	changed, err := FinalizeLocalLyric(track, opt, true)
+	if err != nil {
+		t.Fatalf("预检失败：%v", err)
+	}
+	if !changed {
+		t.Fatal("补元数据应当判为有变化")
+	}
+	raw, _ := os.ReadFile(lrc)
+	if string(raw) != before {
+		t.Fatalf("dryRun 不应写盘：%q", string(raw))
+	}
+
+	// 真写：落盘后内容变化
+	if changed, err = FinalizeLocalLyric(track, opt, false); err != nil || !changed {
+		t.Fatalf("写盘失败：changed=%v err=%v", changed, err)
+	}
+	raw, _ = os.ReadFile(lrc)
+	if string(raw) == before {
+		t.Fatal("写盘后内容应已变化")
+	}
+	// 再跑一次：已经标准化过，不应再报变化（避免无谓写盘刷新 mtime）
+	if changed, err := FinalizeLocalLyric(track, opt, false); err != nil || changed {
+		t.Fatalf("幂等失败：changed=%v err=%v", changed, err)
+	}
+
+	// 没有 lrc_path → 什么都不做
+	if changed, err := FinalizeLocalLyric(core.Obj{"path": audio}, opt, false); err != nil || changed {
+		t.Fatalf("没有歌词路径应直接返回：changed=%v err=%v", changed, err)
+	}
+
+	// 目标在音乐目录外 → 拒绝写入（这是防「改写库外任意文本文件」的边界）
+	outsideDir := t.TempDir()
+	outsideLrc := filepath.Join(outsideDir, "x.lrc")
+	if err := os.WriteFile(outsideLrc, []byte("[00:01.00]越界"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FinalizeLocalLyric(core.Obj{"path": audio, "lrc_path": outsideLrc}, opt, false); err == nil {
+		t.Fatal("库外歌词必须拒绝写入")
+	}
+}
+
+func TestPreviewOneTrackEarlyBranches(t *testing.T) {
+	dir := libraryWithMusicDir(t)
+
+	// 纯音乐：直接跳过
+	item := previewOneTrack(core.Obj{"id": "t1", "name": "a.flac", "instrumental": true}, core.Obj{}, core.Obj{}, core.Obj{}, false)
+	if item["status"] != "instrumental" || item["reason_code"] != "instrumental_skip" {
+		t.Fatalf("纯音乐分支错误：%v", item)
+	}
+
+	// 没有平台曲目表 → no_slot，不按歌名换源
+	item = previewOneTrack(core.Obj{"id": "t2", "title": "晴天"}, core.Obj{}, core.Obj{}, core.Obj{}, false)
+	if item["action"] != "no_slot" || item["reason_code"] != "album_slot_missing" {
+		t.Fatalf("无槽位分支错误：%v", item)
+	}
+	if item["name"] != "晴天" {
+		t.Fatalf("name 为空时应回落到 title：%v", item["name"])
+	}
+
+	// 本地有歌词 + 人工锁定：即使没有槽位也报 locked
+	lrc := filepath.Join(dir, "b.lrc")
+	audio := filepath.Join(dir, "b.flac")
+	if err := os.WriteFile(lrc, []byte("[00:01.00]你好"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(audio, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	locked := core.Obj{"id": "t3", "name": "b.flac", "path": audio, "lrc_path": lrc, "perfect": true}
+	item = previewOneTrack(locked, core.Obj{}, core.Obj{}, core.Obj{}, false)
+	if item["status"] != "locked" || item["action"] != "locked" {
+		t.Fatalf("锁定分支错误：%v", item)
+	}
+	local, _ := item["local"].(core.Obj)
+	if !strings.Contains(core.Str(local["text"]), "你好") {
+		t.Fatalf("锁定分支也应带上本地正文：%v", item["local"])
+	}
+}
