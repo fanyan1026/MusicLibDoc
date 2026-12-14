@@ -102,10 +102,6 @@
       "lines": 73,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_viewer.go:viewerSkeleton": {
-      "lines": 91,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/jobs/jobs_cue.go:StartCueSplit": {
       "lines": 72,
       "why": "历史巨型函数，待按步骤拆分"
