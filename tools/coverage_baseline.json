@@ -4,9 +4,9 @@
     "cmd/musiclibdoc": 64.5,
     "internal/albummeta": 22.12,
     "internal/auditmeta": 100.0,
-    "internal/avio": 32.0,
+    "internal/avio": 87.0,
     "internal/core": 86.5,
-    "internal/cue": 57.34,
+    "internal/cue": 73.0,
     "internal/fix": 70.0,
     "internal/httpapi": 43.9,
     "internal/intake": 80.88,
@@ -18,7 +18,7 @@
     "internal/provider": 51.75,
     "internal/scan": 70.25,
     "internal/store": 60.9,
-    "internal/tagio": 57.14,
+    "internal/tagio": 88.0,
     "internal/trimapi": 70.0
   },
   "targets": {}
