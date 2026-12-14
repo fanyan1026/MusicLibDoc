@@ -368,3 +368,21 @@ func relocateAudioPath(name, albumDir string, dirs []string) string {
 	}
 	return pickRelocated(hits, albumDir)
 }
+
+// registerMediaRoutes routes: 音频流、封面、播放缓存与封面 GC。
+func registerMediaRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/audio", RequireAuth(handleAudio))
+	mux.HandleFunc("/api/track/cover", RequireAuth(handleTrackCover))
+	mux.HandleFunc("/api/cover", RequireAuth(handleCover))
+	mux.HandleFunc("/api/cache", RequireAuth(handleCache))
+	// 手动清理封面缓存：删曲库无引用的缓存。专辑目录里的 cover.jpg 原图不碰；
+	// 根目录 64 位 hex 是专辑封面的派生缩略图，属于可重建缓存，会被清掉。
+	// force 也只保留 2 分钟「刚写入」保护，因此必须持有扫描槽位：否则扫描已落盘、
+	// 尚未 replace 的新封面会被当成无引用文件删掉，曲库提交后便指向 404。
+	mux.HandleFunc("/api/cover/gc", RequireAuth(handleCoverGC))
+	// 轻量互斥状态：设置页在「任务进行中」时用它轮询何时恢复清理按钮，
+	// 避免每 5 秒重新统计一次封面目录（大库上是实打实的磁盘 IO）。
+	// 单独路径而不是复用 /api/cover/gc：后者在 postOnlyAPIs 清单里，只允许 POST。
+	mux.HandleFunc("/api/cover/gc/status", RequireAuth(handleCoverGCStatus))
+	mux.HandleFunc("/api/cache/clear", RequireAuth(handleCacheClear))
+}

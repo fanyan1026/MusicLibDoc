@@ -315,3 +315,12 @@ func handleLibraryTopDirs(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(names)
 	WriteJSON(w, 200, core.Obj{"names": names, "roots": used})
 }
+
+// registerRegionRoutes routes: 歌手地区标记与别名建议。
+func registerRegionRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(handleArtistAliasSuggest))
+	mux.HandleFunc("/api/artist-regions", RequireAuth(handleRegions))
+	mux.HandleFunc("/api/artist-regions/check", RequireAuth(handleRegionCheck))
+	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(handleRegionForget))
+	mux.HandleFunc("/api/artist-regions/manual", RequireAuth(handleRegionManual))
+}

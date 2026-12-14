@@ -340,3 +340,25 @@ func handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, j.Snapshot())
 }
+
+// registerLibraryRoutes routes: 曲库视图与单曲读取、曲目标记。
+func registerLibraryRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/library", RequireAuth(handleLibrary))
+	// 单张专辑：骨架版曲库里没有曲目，前端打开专辑时按 id 补这一张。
+	// 从完整视图里取，不重算，保证和列表里的统计口径一致。
+	mux.HandleFunc("/api/library/album", RequireAuth(handleLibraryAlbum))
+	mux.HandleFunc("/api/library/top-dirs", RequireAuth(handleLibraryTopDirs))
+	mux.HandleFunc("/api/tracks", RequireAuth(handleTracks))
+	mux.HandleFunc("/api/track", RequireAuth(handleTrackOne))
+	mux.HandleFunc("/api/track/flag", RequireAuth(handleTrackFlag))
+	mux.HandleFunc("/api/track/flag-batch", RequireAuth(handleTrackFlagBatch))
+}
+
+// registerIntakeRoutes routes: 入库账本的读取、撤销与更正。
+func registerIntakeRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/intake/recent", RequireAuth(handleIntakeRecent))
+	mux.HandleFunc("/api/intake/revert", RequireAuth(handleIntakeRevert))
+	mux.HandleFunc("/api/intake/forget", RequireAuth(handleIntakeForget))
+	mux.HandleFunc("/api/intake/mark", RequireAuth(handleIntakeMark))
+	mux.HandleFunc("/api/intake/move", RequireAuth(handleIntakeMove))
+}

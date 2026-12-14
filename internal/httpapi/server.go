@@ -749,188 +749,21 @@ func viewerSkeleton(lib core.Obj) core.Obj {
 
 func Handler(assets fs.FS) http.Handler {
 	mux := http.NewServeMux()
-
-	mux.HandleFunc("/api/health", handleHealth)
-
-	// 配置损坏恢复：不要求登录（配置损坏后管理员凭据也随默认配置丢失），
-	// 但只允许飞牛网关管理员或本机回环调用，避免局域网任意用户覆盖配置。
-	mux.HandleFunc("/api/config/restore-corrupt", handleConfigRestoreCorrupt)
-
-	mux.HandleFunc("/api/update", RequireAuth(handleUpdate))
-
-	mux.HandleFunc("/api/login", handleLogin)
-
-	mux.HandleFunc("/api/logout", handleLogout)
-
-	mux.HandleFunc("/api/password", RequireAuth(handlePassword))
-
-	mux.HandleFunc("/api/config", RequireAuth(handleConfig))
-
-	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(handleArtistAliasSuggest))
-
-	mux.HandleFunc("/api/status", RequireAuth(handleStatus))
-
-	mux.HandleFunc("/api/library", RequireAuth(handleLibrary))
-
-	// 单张专辑：骨架版曲库里没有曲目，前端打开专辑时按 id 补这一张。
-	// 从完整视图里取，不重算，保证和列表里的统计口径一致。
-	mux.HandleFunc("/api/library/album", RequireAuth(handleLibraryAlbum))
-
-	// 自动整理预览：只算路径，不碰文件（P1）。
-	// 放在 /api/tracks 之前注册，和曲库读接口归在一起。
-	mux.HandleFunc("/api/organize/preview", RequireAuth(handleOrganizePreview))
-	// 执行整理与入库账本。执行是任务化的，前端拿 job_id 看进度；
-	// 账本只读，撤销是唯一的写操作。
-	mux.HandleFunc("/api/organize/run", RequireAuth(handleOrganizeRun))
-	mux.HandleFunc("/api/organize/one", RequireAuth(handleOrganizeOne))
-	mux.HandleFunc("/api/organize/tags", RequireAuth(handleOrganizeTags))
-	mux.HandleFunc("/api/organize/tags/batch", RequireAuth(handleOrganizeTagsBatch))
-	mux.HandleFunc("/api/organize/style", RequireAuth(handleOrganizeStyle))
-	// CUE 分割：整轨 + .cue → 分轨，落在待整理目录里等入库。
-	mux.HandleFunc("/api/cue/list", RequireAuth(handleCueList))
-	mux.HandleFunc("/api/cue/split", RequireAuth(handleCueSplit))
-	mux.HandleFunc("/api/cue/tag", RequireAuth(handleCueTag))
-	mux.HandleFunc("/api/artist-regions", RequireAuth(handleRegions))
-	mux.HandleFunc("/api/artist-regions/check", RequireAuth(handleRegionCheck))
-	mux.HandleFunc("/api/library/top-dirs", RequireAuth(handleLibraryTopDirs))
-	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(handleRegionForget))
-	mux.HandleFunc("/api/artist-regions/manual", RequireAuth(handleRegionManual))
-	mux.HandleFunc("/api/intake/recent", RequireAuth(handleIntakeRecent))
-	mux.HandleFunc("/api/intake/revert", RequireAuth(handleIntakeRevert))
-	mux.HandleFunc("/api/intake/forget", RequireAuth(handleIntakeForget))
-	mux.HandleFunc("/api/intake/mark", RequireAuth(handleIntakeMark))
-	mux.HandleFunc("/api/intake/move", RequireAuth(handleIntakeMove))
-
-	mux.HandleFunc("/api/tracks", RequireAuth(handleTracks))
-
-	mux.HandleFunc("/api/track", RequireAuth(handleTrackOne))
-
-	mux.HandleFunc("/api/job", RequireAuth(handleJobOne))
-
-	mux.HandleFunc("/api/jobs", RequireAuth(handleJobs))
-
-	mux.HandleFunc("/api/job/retry", RequireAuth(handleJobRetry))
-
-	mux.HandleFunc("/api/audit", RequireAuth(handleAudit))
-
-	mux.HandleFunc("/api/job/cancel", RequireAuth(handleJobCancel))
-
-	mux.HandleFunc("/api/scan", RequireAuth(handleScanStart))
-
-	mux.HandleFunc("/api/fix", RequireAuth(handleFix))
-
-	mux.HandleFunc("/api/download", RequireAuth(handleDownload))
-
-	mux.HandleFunc("/api/verify", RequireAuth(handleVerify))
-
-	mux.HandleFunc("/api/fix/quick", RequireAuth(handleFixQuick))
-
-	mux.HandleFunc("/api/auto", RequireAuth(handleAuto))
-
-	mux.HandleFunc("/api/auto-scrape", RequireAuth(handleAutoScrape))
-
-	mux.HandleFunc("/api/notify/test", RequireAuth(handleNotifyTest))
-
-	mux.HandleFunc("/api/candidates", RequireAuth(handleCandidates))
-
-	mux.HandleFunc("/api/candidates/save", RequireAuth(handleCandidatesSave))
-
-	mux.HandleFunc("/api/preview", RequireAuth(handlePreview))
-
-	mux.HandleFunc("/api/lrc/edit", RequireAuth(handleLrcEdit))
-
-	mux.HandleFunc("/api/lrc/save", RequireAuth(handleLrcSave))
-
-	mux.HandleFunc("/api/lrc/offset", RequireAuth(handleLrcOffset))
-
-	mux.HandleFunc("/api/lyrics", RequireAuth(handleLyrics))
-
-	mux.HandleFunc("/api/audio", RequireAuth(handleAudio))
-
-	// 目录访问体检：只返回用户手动触发过的全库体检结果，绝不自动探测。
-	// 没体检过时 probed=false，前端显示「未体检」，不默认给全库打绿勾。
-	// 只读访客不能看：结果含音乐目录的绝对路径，且排错是管理员职责。
-	mux.HandleFunc("/api/dirprobe", RequireAuth(handleDirProbe))
-
-	// 完整失败目录清单（纯文本下载）。体检结果里被截断的部分只能从这里拿到；
-	// 内容包含完整文件系统路径，和 /api/dirprobe 一样拒绝只读访客。
-	mux.HandleFunc("/api/dirprobe/failed", RequireAuth(handleDirProbeFailed))
-
-	// 最近一次扫描的完整诊断清单（纯文本下载）。任务 summary 里的 skipped_dirs
-	// 只保留前 200 条，被截断的跳过目录、可疑空根和不可访问的音乐根只能从这里
-	// 拿到。内容包含完整文件系统路径，和目录体检一样拒绝只读访客。
-	mux.HandleFunc("/api/scan/skipped", RequireAuth(handleScanSkipped))
-
-	// 手动全库体检：后台遍历所有音乐目录（会唤醒磁盘），不设目录上限。
-	// 已有一轮在跑时 TryLock 会被拒绝，返回 already_running，不让用户误以为已触发。
-	mux.HandleFunc("/api/dirprobe/refresh", RequireAuth(handleDirProbeRefresh))
-
-	// 取消正在进行的全库体检：保留上一次的完整结果，不写入半份结论。
-	mux.HandleFunc("/api/dirprobe/cancel", RequireAuth(handleDirProbeCancel))
-
-	// Diagnostics: 打开 http://NAS:8899/api/diag/audio?track=<id> 看试听管线断在哪一步。
-	// 逐段返回：曲目是否存在、库里的 path、stat 结果、是否在音乐目录、ACL、
-	// 封面/转码判定与缓存路径、最终能否 os.Open。定位「试听 404」用。
-	mux.HandleFunc("/api/diag/audio", RequireAuth(handleDiagAudio))
-
-	// Diagnostics: 打开 http://NAS:8899/api/diag/cover 看封面管线断在哪一步。
-	mux.HandleFunc("/api/diag/cover", RequireAuth(handleDiagCover))
-
-	mux.HandleFunc("/api/track/cover", RequireAuth(handleTrackCover))
-
-	mux.HandleFunc("/api/cover", RequireAuth(handleCover))
-
-	mux.HandleFunc("/api/report", RequireAuth(handleReport))
-
-	mux.HandleFunc("/api/logs", RequireAuth(handleLogs))
-
-	mux.HandleFunc("/api/cache", RequireAuth(handleCache))
-
-	// 手动清理封面缓存：删曲库无引用的缓存。专辑目录里的 cover.jpg 原图不碰；
-	// 根目录 64 位 hex 是专辑封面的派生缩略图，属于可重建缓存，会被清掉。
-	// force 也只保留 2 分钟「刚写入」保护，因此必须持有扫描槽位：否则扫描已落盘、
-	// 尚未 replace 的新封面会被当成无引用文件删掉，曲库提交后便指向 404。
-	mux.HandleFunc("/api/cover/gc", RequireAuth(handleCoverGC))
-
-	// 轻量互斥状态：设置页在「任务进行中」时用它轮询何时恢复清理按钮，
-	// 避免每 5 秒重新统计一次封面目录（大库上是实打实的磁盘 IO）。
-	// 单独路径而不是复用 /api/cover/gc：后者在 postOnlyAPIs 清单里，只允许 POST。
-	mux.HandleFunc("/api/cover/gc/status", RequireAuth(handleCoverGCStatus))
-
-	mux.HandleFunc("/api/cache/clear", RequireAuth(handleCacheClear))
-
-	mux.HandleFunc("/api/sources", RequireAuth(handleSources))
-
-	mux.HandleFunc("/api/cookie/check", RequireAuth(handleCookieCheck))
-
-	mux.HandleFunc("/api/netprobe", RequireAuth(handleNetprobe))
-
-	mux.HandleFunc("/api/track/flag", RequireAuth(handleTrackFlag))
-
-	mux.HandleFunc("/api/track/flag-batch", RequireAuth(handleTrackFlagBatch))
-
-	mux.HandleFunc("/api/album/versions", RequireAuth(handleAlbumVersions))
-
-	mux.HandleFunc("/api/album/download/preview", RequireAuth(handleAlbumDownloadPreview))
-
-	mux.HandleFunc("/api/album/name", RequireAuth(handleAlbumName))
-
-	mux.HandleFunc("/api/album/unmatch", RequireAuth(handleAlbumUnmatch))
-
-	mux.HandleFunc("/api/album/meta/edit", RequireAuth(handleAlbumMetaEdit))
-
-	// 目录视图专属：按勾选曲目批量写 album / album_artist 标签，可选统一替换内嵌封面。
-	// 与 album/meta/edit 的区别是按 album_dir 取曲目，不走 album_id 归并，
-	// 因此同名多版本/被并到一张卡的专辑也能按各自文件夹分别写。
-	// ids 是右侧勾选集合：给了就只写这些曲目，且每首仍必须落在 dir（含子目录）内，
-	// 防止伪造 id 越过目录边界写别的文件夹；不给 ids 才兼容旧调用按整目录写。
-	// 批量改标签时是否「要动封面」：实写必须拿到真实字节；预检允许只传意图位。
-	// 抽成包级函数便于单测（预检传 12MB base64 只为拿回“将会写入”不值当）。
-	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(handleTracksTagsEdit))
-
-	mux.HandleFunc("/api/album/tag/preview", RequireAuth(handleAlbumTagPreview))
-
-	mux.HandleFunc("/api/albums/resolve", RequireAuth(handleAlbumsResolve))
+	// 路由按域分组注册，具体 handler 见各 server_*.go。
+	registerAuthRoutes(mux)
+	registerSystemRoutes(mux)
+	registerLibraryRoutes(mux)
+	registerIntakeRoutes(mux)
+	registerRegionRoutes(mux)
+	registerOrganizeRoutes(mux)
+	registerCueRoutes(mux)
+	registerJobRoutes(mux)
+	registerFixRoutes(mux)
+	registerLyricRoutes(mux)
+	registerMediaRoutes(mux)
+	registerDiagRoutes(mux)
+	registerAlbumRoutes(mux)
+	registerAlbumEditRoutes(mux)
 
 	// 静态资源与首页：具体逻辑在 server_static.go，这里只传依赖。
 	sub, _ := fs.Sub(assets, "web")

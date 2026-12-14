@@ -1166,3 +1166,17 @@ func repathedSidecars(old []string, oldDst string, placed []string) []string {
 	}
 	return append(out, placed...)
 }
+
+// registerOrganizeRoutes routes: 自动整理预览/执行与整理相关标签。
+func registerOrganizeRoutes(mux *http.ServeMux) {
+	// 自动整理预览：只算路径，不碰文件（P1）。
+	// 放在 /api/tracks 之前注册，和曲库读接口归在一起。
+	mux.HandleFunc("/api/organize/preview", RequireAuth(handleOrganizePreview))
+	// 执行整理与入库账本。执行是任务化的，前端拿 job_id 看进度；
+	// 账本只读，撤销是唯一的写操作。
+	mux.HandleFunc("/api/organize/run", RequireAuth(handleOrganizeRun))
+	mux.HandleFunc("/api/organize/one", RequireAuth(handleOrganizeOne))
+	mux.HandleFunc("/api/organize/tags", RequireAuth(handleOrganizeTags))
+	mux.HandleFunc("/api/organize/tags/batch", RequireAuth(handleOrganizeTagsBatch))
+	mux.HandleFunc("/api/organize/style", RequireAuth(handleOrganizeStyle))
+}

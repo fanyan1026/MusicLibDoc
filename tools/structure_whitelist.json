@@ -207,10 +207,6 @@
       "lines": 73,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server.go:Handler": {
-      "lines": 2351,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server.go:migrateAlbumMetaAfterReid": {
       "lines": 79,
       "why": "历史巨型函数，待按步骤拆分"

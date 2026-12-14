@@ -202,3 +202,27 @@ func handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 	// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
 	WriteJSON(w, 200, notify.SendNotifyTest(cfg, core.Str(body["channel"])))
 }
+
+// registerJobRoutes routes: 任务查询/重试/取消与扫描入口。
+func registerJobRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/job", RequireAuth(handleJobOne))
+	mux.HandleFunc("/api/jobs", RequireAuth(handleJobs))
+	mux.HandleFunc("/api/job/retry", RequireAuth(handleJobRetry))
+	mux.HandleFunc("/api/audit", RequireAuth(handleAudit))
+	mux.HandleFunc("/api/job/cancel", RequireAuth(handleJobCancel))
+	mux.HandleFunc("/api/scan", RequireAuth(handleScanStart))
+	// 最近一次扫描的完整诊断清单（纯文本下载）。任务 summary 里的 skipped_dirs
+	// 只保留前 200 条，被截断的跳过目录、可疑空根和不可访问的音乐根只能从这里
+	// 拿到。内容包含完整文件系统路径，和目录体检一样拒绝只读访客。
+	mux.HandleFunc("/api/scan/skipped", RequireAuth(handleScanSkipped))
+}
+
+// registerFixRoutes routes: 修复、下载、校验与自动匹配入口。
+func registerFixRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/fix", RequireAuth(handleFix))
+	mux.HandleFunc("/api/download", RequireAuth(handleDownload))
+	mux.HandleFunc("/api/verify", RequireAuth(handleVerify))
+	mux.HandleFunc("/api/fix/quick", RequireAuth(handleFixQuick))
+	mux.HandleFunc("/api/auto", RequireAuth(handleAuto))
+	mux.HandleFunc("/api/auto-scrape", RequireAuth(handleAutoScrape))
+}

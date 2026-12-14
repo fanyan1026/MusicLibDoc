@@ -395,3 +395,27 @@ func diagCoverIsSingle(first core.Obj, ts []core.Obj) bool {
 	}
 	return len(ts) == 1 && strings.TrimSpace(core.Str(first["album_artist_tag"])) == ""
 }
+
+// registerDiagRoutes routes: 目录体检、网络探测与逐段诊断。
+func registerDiagRoutes(mux *http.ServeMux) {
+	// 目录访问体检：只返回用户手动触发过的全库体检结果，绝不自动探测。
+	// 没体检过时 probed=false，前端显示「未体检」，不默认给全库打绿勾。
+	// 只读访客不能看：结果含音乐目录的绝对路径，且排错是管理员职责。
+	mux.HandleFunc("/api/dirprobe", RequireAuth(handleDirProbe))
+	// 完整失败目录清单（纯文本下载）。体检结果里被截断的部分只能从这里拿到；
+	// 内容包含完整文件系统路径，和 /api/dirprobe 一样拒绝只读访客。
+	mux.HandleFunc("/api/dirprobe/failed", RequireAuth(handleDirProbeFailed))
+	// 手动全库体检：后台遍历所有音乐目录（会唤醒磁盘），不设目录上限。
+	// 已有一轮在跑时 TryLock 会被拒绝，返回 already_running，不让用户误以为已触发。
+	mux.HandleFunc("/api/dirprobe/refresh", RequireAuth(handleDirProbeRefresh))
+	// 取消正在进行的全库体检：保留上一次的完整结果，不写入半份结论。
+	mux.HandleFunc("/api/dirprobe/cancel", RequireAuth(handleDirProbeCancel))
+	// Diagnostics: 打开 http://NAS:8899/api/diag/audio?track=<id> 看试听管线断在哪一步。
+	// 逐段返回：曲目是否存在、库里的 path、stat 结果、是否在音乐目录、ACL、
+	// 封面/转码判定与缓存路径、最终能否 os.Open。定位「试听 404」用。
+	mux.HandleFunc("/api/diag/audio", RequireAuth(handleDiagAudio))
+	// Diagnostics: 打开 http://NAS:8899/api/diag/cover 看封面管线断在哪一步。
+	mux.HandleFunc("/api/diag/cover", RequireAuth(handleDiagCover))
+	mux.HandleFunc("/api/cookie/check", RequireAuth(handleCookieCheck))
+	mux.HandleFunc("/api/netprobe", RequireAuth(handleNetprobe))
+}

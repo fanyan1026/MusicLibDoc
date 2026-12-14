@@ -355,3 +355,11 @@ func handleCueTag(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "tracks": len(sh.Tracks)})
 }
+
+// registerCueRoutes routes: CUE 整轨预览、分割与写标签。
+func registerCueRoutes(mux *http.ServeMux) {
+	// CUE 分割：整轨 + .cue → 分轨，落在待整理目录里等入库。
+	mux.HandleFunc("/api/cue/list", RequireAuth(handleCueList))
+	mux.HandleFunc("/api/cue/split", RequireAuth(handleCueSplit))
+	mux.HandleFunc("/api/cue/tag", RequireAuth(handleCueTag))
+}

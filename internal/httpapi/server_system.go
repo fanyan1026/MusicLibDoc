@@ -211,3 +211,18 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	// 不再把整份 config 塞进状态接口：里面有 access_token_hash、第三方 Cookie。
 	WriteJSON(w, 200, core.Obj{"stats": stats, "running": running, "queued": queued, "job": last})
 }
+
+// registerSystemRoutes routes: 健康检查、配置、状态与运维类只读接口。
+func registerSystemRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/health", handleHealth)
+	// 配置损坏恢复：不要求登录（配置损坏后管理员凭据也随默认配置丢失），
+	// 但只允许飞牛网关管理员或本机回环调用，避免局域网任意用户覆盖配置。
+	mux.HandleFunc("/api/config/restore-corrupt", handleConfigRestoreCorrupt)
+	mux.HandleFunc("/api/update", RequireAuth(handleUpdate))
+	mux.HandleFunc("/api/config", RequireAuth(handleConfig))
+	mux.HandleFunc("/api/status", RequireAuth(handleStatus))
+	mux.HandleFunc("/api/notify/test", RequireAuth(handleNotifyTest))
+	mux.HandleFunc("/api/report", RequireAuth(handleReport))
+	mux.HandleFunc("/api/logs", RequireAuth(handleLogs))
+	mux.HandleFunc("/api/sources", RequireAuth(handleSources))
+}

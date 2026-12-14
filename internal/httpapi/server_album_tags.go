@@ -368,3 +368,17 @@ func handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		"tracks": views,
 	})
 }
+
+// registerAlbumEditRoutes routes: 专辑与曲目的标签/封面写入（含预检）。
+func registerAlbumEditRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/album/meta/edit", RequireAuth(handleAlbumMetaEdit))
+	// 目录视图专属：按勾选曲目批量写 album / album_artist 标签，可选统一替换内嵌封面。
+	// 与 album/meta/edit 的区别是按 album_dir 取曲目，不走 album_id 归并，
+	// 因此同名多版本/被并到一张卡的专辑也能按各自文件夹分别写。
+	// ids 是右侧勾选集合：给了就只写这些曲目，且每首仍必须落在 dir（含子目录）内，
+	// 防止伪造 id 越过目录边界写别的文件夹；不给 ids 才兼容旧调用按整目录写。
+	// 批量改标签时是否「要动封面」：实写必须拿到真实字节；预检允许只传意图位。
+	// 抽成包级函数便于单测（预检传 12MB base64 只为拿回“将会写入”不值当）。
+	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(handleTracksTagsEdit))
+	mux.HandleFunc("/api/album/tag/preview", RequireAuth(handleAlbumTagPreview))
+}

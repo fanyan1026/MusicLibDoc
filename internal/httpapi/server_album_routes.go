@@ -304,3 +304,12 @@ func handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
 	j := jobs.StartResolve(body, "自动匹配专辑")
 	WriteJSON(w, 200, j.Snapshot())
 }
+
+// registerAlbumRoutes routes: 专辑版本/改名/取消匹配。
+func registerAlbumRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/album/versions", RequireAuth(handleAlbumVersions))
+	mux.HandleFunc("/api/album/download/preview", RequireAuth(handleAlbumDownloadPreview))
+	mux.HandleFunc("/api/album/name", RequireAuth(handleAlbumName))
+	mux.HandleFunc("/api/album/unmatch", RequireAuth(handleAlbumUnmatch))
+	mux.HandleFunc("/api/albums/resolve", RequireAuth(handleAlbumsResolve))
+}

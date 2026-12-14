@@ -289,3 +289,14 @@ func handlePreview(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"track": core.Obj{"name": core.Str(rec["name"]), "title": core.Str(rec["title"])},
 		"lrc": text, "lrc_info": core.Obj{"encoding": enc, "needs_convert": needs}})
 }
+
+// registerLyricRoutes routes: 候选检索/写入、试听预览与歌词编辑。
+func registerLyricRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/candidates", RequireAuth(handleCandidates))
+	mux.HandleFunc("/api/candidates/save", RequireAuth(handleCandidatesSave))
+	mux.HandleFunc("/api/preview", RequireAuth(handlePreview))
+	mux.HandleFunc("/api/lrc/edit", RequireAuth(handleLrcEdit))
+	mux.HandleFunc("/api/lrc/save", RequireAuth(handleLrcSave))
+	mux.HandleFunc("/api/lrc/offset", RequireAuth(handleLrcOffset))
+	mux.HandleFunc("/api/lyrics", RequireAuth(handleLyrics))
+}

@@ -349,3 +349,10 @@ func passwordChangedMessage(mustChange bool) (string, string) {
 	}
 	return "已保存，请用新账号密码重新登录", "password_changed"
 }
+
+// registerAuthRoutes routes: 登录/登出与密码；/api/login 不鉴权，其余都要登录。
+func registerAuthRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/login", handleLogin)
+	mux.HandleFunc("/api/logout", handleLogout)
+	mux.HandleFunc("/api/password", RequireAuth(handlePassword))
+}
