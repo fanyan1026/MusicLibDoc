@@ -7876,14 +7876,16 @@ function openIntakeTagEditor(it) {
 MLD.intake = MLD.intake || {};
 Object.assign(MLD.intake, { openIntakeTagEditor });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
 const { intakeAlbumKey, intakeAlbumName, intakeAlbumItems } = MLD.intake;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 async function markIntake(it, unconfirm) {
   const ask = unconfirm
@@ -7986,9 +7988,9 @@ async function revertIntakeAlbum(it) {
 }
 
 /* 最近入库确认：单条确认、整张确认与整张撤销。 */
-Object.assign(MLD.intake, {
-  markIntake, intakeAlbumAll, markIntakeAlbum, revertIntakeAlbum,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.intake = MLD.intake || {};
+Object.assign(MLD.intake, { intakeAlbumAll, markIntake, markIntakeAlbum, revertIntakeAlbum });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -8125,14 +8127,15 @@ function categoryLines(cats) {
 MLD.regions = MLD.regions || {};
 Object.assign(MLD.regions, { categoryLines, orgScripts, parseCategoryLines });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
 const { $ } = MLD.dom;
 const { esc, api } = MLD.core;
 const { tr } = MLD.i18n;
 
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
 // ---- 分类层：地区缓存 ----
 // 分类规则的文本解析在 09d0（加载早于本段）：parseCategoryLines / categoryLines 直接用 MLD.regions.*。
 
@@ -8241,10 +8244,9 @@ async function runRegionCheck() {
 }
 
 /* 地区识别结果的加载与渲染、手工归类、忘记与批量识别（规则文本解析见 09d0）。 */
-Object.assign(MLD.regions, {
-  loadRegions, renderRegions, setRegionCategory, forgetRegion,
-  runRegionCheck,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.regions = MLD.regions || {};
+Object.assign(MLD.regions, { forgetRegion, loadRegions, renderRegions, runRegionCheck, setRegionCategory });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -9117,12 +9119,16 @@ MLD.settings = MLD.settings || {};
 Object.assign(MLD.settings, { openAuditHistory, setDrawerTab });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { tr } = MLD.i18n;
-// 页签切换在辅助分段里先加载。
 const { setDrawerTab } = MLD.settings;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
+// 页签切换在辅助分段里先加载。
 
 async function openDrawer(tab) {
   // 安装脚本写入的音乐库路径在后端 config.json 里，打开设置时重新拉一次，保证直接带出而不是空框。
@@ -9227,9 +9233,11 @@ async function loadCatDirCandidates(force) {
 }
 
 /* 打开设置抽屉：回填配置、Cookie 状态与通知字段。 */
-Object.assign(MLD.settings, { openDrawer, loadCatDirCandidates });
 
 MLD.cmd.on("settings.loadCatDirCandidates", loadCatDirCandidates);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.settings = MLD.settings || {};
+Object.assign(MLD.settings, { loadCatDirCandidates, openDrawer });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;

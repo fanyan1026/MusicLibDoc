@@ -5,11 +5,11 @@
  * @import i18n: tr
 
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const { $ } = MLD.dom;
-const { esc, api } = MLD.core;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.esm.js";
+import { esc, api } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
 
 // ---- 分类层：地区缓存 ----
 // 分类规则的文本解析在 09d0（加载早于本段）：parseCategoryLines / categoryLines 直接用 MLD.regions.*。
@@ -17,7 +17,7 @@ const { tr } = MLD.i18n;
 // 地区缓存单独存一份，避免每次打开设置都请求。
 let orgRegionsCache = null;
 
-async function loadRegions(force) {
+export async function loadRegions(force) {
   const body = $("#orgRegionBody");
   if (!body) return;
   if (orgRegionsCache && !force) { renderRegions(orgRegionsCache); return; }
@@ -30,7 +30,7 @@ async function loadRegions(force) {
   }
 }
 
-function renderRegions(d) {
+export function renderRegions(d) {
   const body = $("#orgRegionBody");
   if (!body || !d) return;
   const total = d.total || 0;
@@ -77,7 +77,7 @@ function renderRegions(d) {
 }
 
 /* 手工归类：把某位艺人固定到某个类别（清空 = 恢复自动）。 */
-async function setRegionCategory(key, cat) {
+export async function setRegionCategory(key, cat) {
   const body = $("#orgRegionBody");
   try {
     await api("/api/artist-regions/manual", {
@@ -90,7 +90,7 @@ async function setRegionCategory(key, cat) {
   }
 }
 
-async function forgetRegion(key) {
+export async function forgetRegion(key) {
   if (!key) return;
   try {
     await api("/api/artist-regions/forget", { method: "POST", body: JSON.stringify({ artist: key }) });
@@ -101,7 +101,7 @@ async function forgetRegion(key) {
   }
 }
 
-async function runRegionCheck() {
+export async function runRegionCheck() {
   const btn = $("#btnRegionCheck");
   const body = $("#orgRegionBody");
   if (btn) { btn.disabled = true; btn.textContent = tr("正在识别…"); }
@@ -119,8 +119,3 @@ async function runRegionCheck() {
 }
 
 /* 地区识别结果的加载与渲染、手工归类、忘记与批量识别（规则文本解析见 09d0）。 */
-Object.assign(MLD.regions, {
-  loadRegions, renderRegions, setRegionCategory, forgetRegion,
-  runRegionCheck,
-});
-})(window.MLD = window.MLD || {});

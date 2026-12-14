@@ -1284,7 +1284,7 @@
       "09d-regions.esm.js": [
         "regions.loadOrgStyle"
       ],
-      "09d1-regions-view.js": [
+      "09d1-regions-view.esm.js": [
         "regions.loadRegions"
       ]
     },
@@ -1578,7 +1578,7 @@
       "09c3-intake-tags.esm.js": [
         "intake.openIntakeTagEditor"
       ],
-      "09c4-intake-mark.js": [
+      "09c4-intake-mark.esm.js": [
         "intake.markIntake",
         "intake.markIntakeAlbum",
         "intake.revertIntakeAlbum"
@@ -1645,7 +1645,7 @@
         "intake.triggerIntakeScan"
       ]
     },
-    "09c4-intake-mark.js": {
+    "09c4-intake-mark.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1670,7 +1670,7 @@
         "dom.$"
       ]
     },
-    "09d1-regions-view.js": {
+    "09d1-regions-view.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1735,7 +1735,7 @@
         "ui.hideModal",
         "ui.showModal"
       ],
-      "09h1-settings-open.js": [
+      "09h1-settings-open.esm.js": [
         "settings.openDrawer"
       ]
     },
@@ -1843,7 +1843,7 @@
         "settings.stopDirProbeTimer"
       ]
     },
-    "09h1-settings-open.js": {
+    "09h1-settings-open.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -1871,7 +1871,7 @@
       "09a2d-services-cookie-check.esm.js": [
         "services.invalidateCookieState"
       ],
-      "09d1-regions-view.js": [
+      "09d1-regions-view.esm.js": [
         "regions.loadRegions"
       ],
       "09g1-settings-autoscrape.esm.js": [
@@ -1967,7 +1967,7 @@
       "09h-settings-drawer.esm.js": [
         "settings.setDrawerTab"
       ],
-      "09h1-settings-open.js": [
+      "09h1-settings-open.esm.js": [
         "settings.openDrawer"
       ],
       "10b1a-events-tools.esm.js": [
@@ -2007,12 +2007,12 @@
         "regions.applyOrgPreset",
         "regions.detectOrgStyle"
       ],
-      "09d1-regions-view.js": [
+      "09d1-regions-view.esm.js": [
         "regions.forgetRegion",
         "regions.runRegionCheck",
         "regions.setRegionCategory"
       ],
-      "09h1-settings-open.js": [
+      "09h1-settings-open.esm.js": [
         "settings.openDrawer"
       ]
     },
@@ -2117,7 +2117,7 @@
       "09f-about.esm.js": [
         "about.checkUpdateNow"
       ],
-      "09h1-settings-open.js": [
+      "09h1-settings-open.esm.js": [
         "settings.openDrawer"
       ],
       "10a-bind-menu.esm.js": [
@@ -2178,7 +2178,7 @@
       "09f-about.esm.js": [
         "about.loadVersion"
       ],
-      "09h1-settings-open.js": [
+      "09h1-settings-open.esm.js": [
         "settings.openDrawer"
       ]
     }

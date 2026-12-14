@@ -5,14 +5,15 @@
  * @import cmd: run
  * @import intake: intakeAlbumItems, intakeAlbumKey, intakeAlbumName
 
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { api, toast } = MLD.core;
-const { tr } = MLD.i18n;
-const { intakeAlbumKey, intakeAlbumName, intakeAlbumItems } = MLD.intake;
+import { api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { intakeAlbumKey, intakeAlbumName, intakeAlbumItems } from "./09c0-intake-model.esm.js";
 
-async function markIntake(it, unconfirm) {
+const S = MLD.state;
+
+export async function markIntake(it, unconfirm) {
   const ask = unconfirm
     ? tr("取消这条确认？它会回到「待确认」列表，记录和文件都不动。")
     : tr("确认这条落位没问题？确认后会从待确认列表移到「已确认」，记录仍保留，随时可撤销或取消确认。");
@@ -31,7 +32,7 @@ async function markIntake(it, unconfirm) {
 
 // 整张操作不能只处理当前分页里的半张专辑：页边界所在的专辑要再拉一次完整集合。
 // 补拉失败或拿到的条数少于 album_count 时直接报错，不能拿已加载的子集假装整张。
-async function intakeAlbumAll(it) {
+export async function intakeAlbumAll(it) {
   const loaded = intakeAlbumItems(it);
   const want = Number(it.album_count || 0);
   if (want <= loaded.length) return loaded;
@@ -50,7 +51,7 @@ async function intakeAlbumAll(it) {
 }
 
 // 整张确认/取消确认：同一目录的曲目一次处理完，省得一张专辑点十几遍。
-async function markIntakeAlbum(it, unconfirm) {
+export async function markIntakeAlbum(it, unconfirm) {
   let items;
   try {
     items = await intakeAlbumAll(it);
@@ -85,7 +86,7 @@ async function markIntakeAlbum(it, unconfirm) {
 }
 
 // 整张撤销：逐条搬回原位置；已刮削/文件已不在的记录会失败并说明，不影响其他首。
-async function revertIntakeAlbum(it) {
+export async function revertIntakeAlbum(it) {
   let items;
   try {
     items = await intakeAlbumAll(it);
@@ -113,7 +114,3 @@ async function revertIntakeAlbum(it) {
 }
 
 /* 最近入库确认：单条确认、整张确认与整张撤销。 */
-Object.assign(MLD.intake, {
-  markIntake, intakeAlbumAll, markIntakeAlbum, revertIntakeAlbum,
-});
-})(window.MLD = window.MLD || {});

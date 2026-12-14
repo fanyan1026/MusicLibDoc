@@ -8,16 +8,17 @@
  * @import services: invalidateCookieState, loadSourceHealth, renderCookieSaved
  * @import settings: loadAutoScrapeState, setDrawerTab, setWecomHookSaved
  * @import tools: escapeAttr, fillOrgForm, setDrawerOpen
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { api, toast } = MLD.core;
-const { tr } = MLD.i18n;
-// 页签切换在辅助分段里先加载。
-const { setDrawerTab } = MLD.settings;
+import { $ } from "./01-core.esm.js";
+import { api, toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { setDrawerTab } from "./09h-settings-drawer.esm.js";
 
-async function openDrawer(tab) {
+const S = MLD.state;
+// 页签切换在辅助分段里先加载。
+
+export async function openDrawer(tab) {
   // 安装脚本写入的音乐库路径在后端 config.json 里，打开设置时重新拉一次，保证直接带出而不是空框。
   // 拉取失败时绝不能按"空配置"回填：一旦保存就把 music_dirs 等写成空数组，等于清空用户配置。
   S.configLoadFailed = false;
@@ -102,7 +103,7 @@ async function openDrawer(tab) {
 // 用户库里可能叫「1」「中文」这种看不出地区的名字，只能由他来指定。
 let catDirCandidates = null;
 
-async function loadCatDirCandidates(force) {
+export async function loadCatDirCandidates(force) {
   const list = $("#orgCatDirList");
   if (!list) return;
   if (!catDirCandidates || force) {
@@ -120,7 +121,5 @@ async function loadCatDirCandidates(force) {
 }
 
 /* 打开设置抽屉：回填配置、Cookie 状态与通知字段。 */
-Object.assign(MLD.settings, { openDrawer, loadCatDirCandidates });
 
 MLD.cmd.on("settings.loadCatDirCandidates", loadCatDirCandidates);
-})(window.MLD = window.MLD || {});
