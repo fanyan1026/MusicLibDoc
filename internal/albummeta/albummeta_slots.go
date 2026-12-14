@@ -188,108 +188,141 @@ func fillByUniqueSlot(seq []Obj, songs []string, smeta []SongMeta, slots map[str
 	return n
 }
 
+// slotRefiner 是按时长精修槽位的过程状态。
+type slotRefiner struct {
+	loc     []Obj
+	smeta   []SongMeta
+	songs   []string
+	out     map[string]Obj
+	byID    map[string]Obj
+	owner   map[int]string
+	changed int
+}
+
+// refineSlotsByDuration 给已映射的曲目找「标题相似且时长更贴」的槽位，必要时两首互换。
 func refineSlotsByDuration(loc []Obj, smeta []SongMeta, songs []string, out map[string]Obj) int {
-	changed := 0
-	owner := map[int]string{}
-	for _, t := range loc {
-		if s, ok := out[core.Str(t["id"])]; ok {
-			owner[int(core.NumOr(s["no"], 0))] = core.Str(t["id"])
-		}
-	}
-	durGap := func(t Obj, i int) float64 {
-		locD := core.NumOr(t["duration"], 0)
-		plD := 0.0
-		if i-1 >= 0 && i-1 < len(smeta) {
-			plD = smeta[i-1].Duration
-		}
-		if locD <= 0 || plD <= 0 {
-			return 999.0
-		}
-		d := locD - plD
-		if d < 0 {
-			d = -d
-		}
-		return d
-	}
-	cost := func(t Obj, i int) (float64, int) {
-		exact := 1
-		if core.VerifySongKey(core.Str(t["title"])) == core.VerifySongKey(songs[i-1]) {
-			exact = 0
-		}
-		g := durGap(t, i)
-		if g > 999 {
-			g = 999
-		}
-		return g, exact
-	}
-	slotOf := func(i int) Obj {
-		d := Obj{"no": i, "title": songs[i-1], "song_id": "", "duration": 0.0, "how": "duration"}
-		if i-1 >= 0 && i-1 < len(smeta) {
-			d["song_id"] = smeta[i-1].ID
-			d["duration"] = smeta[i-1].Duration
-		}
-		return d
-	}
-	byID := map[string]Obj{}
-	for _, t := range loc {
-		byID[core.Str(t["id"])] = t
-	}
+	r := &slotRefiner{loc: loc, smeta: smeta, songs: songs, out: out,
+		byID: map[string]Obj{}, owner: map[int]string{}}
 	for _, t := range loc {
 		id := core.Str(t["id"])
-		cur, ok := out[id]
-		curNo := 0
-		if ok {
-			curNo = int(core.NumOr(cur["no"], 0))
-		}
-		bestNo := curNo
-		bestSwap := ""
-		var bestCost *[2]float64
-		if curNo > 0 {
-			g, exact := cost(t, curNo)
-			bestCost = &[2]float64{g, float64(exact)}
-		}
-		// 扫描阶段只记录最佳方案；若边扫描边交换，后续候选会基于已被污染的
-		// owner/out 继续计算，最终可能把两个本地曲目写到同一个平台槽位。
-		for i := 1; i <= len(songs); i++ {
-			if i == curNo || durGap(t, i) > 8 {
-				continue
-			}
-			if !similarTitle(core.Str(t["title"]), songs[i-1]) {
-				continue
-			}
-			g, exact := cost(t, i)
-			c := [2]float64{g, float64(exact)}
-			if bestCost != nil && !(c[0] < bestCost[0] || (c[0] == bestCost[0] && c[1] < bestCost[1])) {
-				continue
-			}
-			swap := ""
-			if other, ok := owner[i]; ok && other != id {
-				o, ok2 := byID[other]
-				if !ok2 || curNo == 0 {
-					continue
-				}
-				og, oexact := cost(o, curNo)
-				cg, cexact := cost(o, i)
-				if !(og < cg || (og == cg && float64(oexact) < float64(cexact))) {
-					continue
-				}
-				swap = other
-			}
-			bestNo, bestCost, bestSwap = i, &c, swap
-		}
-		if bestNo > 0 && bestNo != curNo {
-			if bestSwap != "" {
-				out[bestSwap] = slotOf(curNo)
-				owner[curNo] = bestSwap
-			} else if curNo > 0 && owner[curNo] == id {
-				delete(owner, curNo)
-			}
-			out[id] = slotOf(bestNo)
-			owner[bestNo] = id
-			changed++
+		r.byID[id] = t
+		if s, ok := out[id]; ok {
+			r.owner[int(core.NumOr(s["no"], 0))] = id
 		}
 	}
-	return changed
+	for _, t := range loc {
+		r.refineOne(t)
+	}
+	return r.changed
+}
+
+// refineOne 为单首曲目挑最优槽位；只在扫描结束后统一改 owner/out。
+func (r *slotRefiner) refineOne(t Obj) {
+	id := core.Str(t["id"])
+	curNo := 0
+	if cur, ok := r.out[id]; ok {
+		curNo = int(core.NumOr(cur["no"], 0))
+	}
+	bestNo, bestSwap := curNo, ""
+	var bestCost *[2]float64
+	if curNo > 0 {
+		g, exact := r.cost(t, curNo)
+		bestCost = &[2]float64{g, float64(exact)}
+	}
+	// 扫描阶段只记录最佳方案；若边扫描边交换，后续候选会基于已被污染的
+	// owner/out 继续计算，最终可能把两个本地曲目写到同一个平台槽位。
+	for i := 1; i <= len(r.songs); i++ {
+		if i == curNo || r.durGap(t, i) > 8 {
+			continue
+		}
+		if !similarTitle(core.Str(t["title"]), r.songs[i-1]) {
+			continue
+		}
+		g, exact := r.cost(t, i)
+		c := [2]float64{g, float64(exact)}
+		if bestCost != nil && !(c[0] < bestCost[0] || (c[0] == bestCost[0] && c[1] < bestCost[1])) {
+			continue
+		}
+		swap, ok := r.swapWith(id, t, i, curNo)
+		if !ok {
+			continue
+		}
+		bestNo, bestCost, bestSwap = i, &c, swap
+	}
+	if bestNo == 0 || bestNo == curNo {
+		return
+	}
+	if bestSwap != "" {
+		r.out[bestSwap] = r.slotAt(curNo)
+		r.owner[curNo] = bestSwap
+	} else if curNo > 0 && r.owner[curNo] == id {
+		delete(r.owner, curNo)
+	}
+	r.out[id] = r.slotAt(bestNo)
+	r.owner[bestNo] = id
+	r.changed++
+}
+
+// swapWith 判断槽位 i 是否要靠互换腾出：被别的曲目占着且换过去对方也更好才算。
+func (r *slotRefiner) swapWith(id string, t Obj, i, curNo int) (string, bool) {
+	other, taken := r.owner[i]
+	if !taken || other == id {
+		return "", true
+	}
+	o, ok := r.byID[other]
+	if !ok || curNo == 0 {
+		return "", false
+	}
+	og, oexact := r.cost(o, curNo)
+	cg, cexact := r.cost(o, i)
+	if !(og < cg || (og == cg && float64(oexact) < float64(cexact))) {
+		return "", false
+	}
+	return other, true
+}
+
+// durGap 本地与平台时长差；任一缺失按 999（视为完全不可比）。
+func (r *slotRefiner) durGap(t Obj, i int) float64 {
+	locD := core.NumOr(t["duration"], 0)
+	plD := 0.0
+	if i-1 >= 0 && i-1 < len(r.smeta) {
+		plD = r.smeta[i-1].Duration
+	}
+	if locD <= 0 || plD <= 0 {
+		return 999.0
+	}
+	d := locD - plD
+	if d < 0 {
+		d = -d
+	}
+	return d
+}
+
+// cost 是「时长差 + 标题是否不完全相同」的二元代价，按字典序比。
+func (r *slotRefiner) cost(t Obj, i int) (float64, int) {
+	g := r.durGap(t, i)
+	if g > 999 {
+		g = 999
+	}
+	return g, r.exactOf(t, i)
+}
+
+// exactOf 标题归一不一致时记 1（用于同代价下优先完全同名）。
+func (r *slotRefiner) exactOf(t Obj, i int) int {
+	if core.VerifySongKey(core.Str(t["title"])) == core.VerifySongKey(r.songs[i-1]) {
+		return 0
+	}
+	return 1
+}
+
+// slotAt 构造 how=duration 的槽位记录。
+func (r *slotRefiner) slotAt(i int) Obj {
+	d := Obj{"no": i, "title": r.songs[i-1], "song_id": "", "duration": 0.0, "how": "duration"}
+	if i-1 >= 0 && i-1 < len(r.smeta) {
+		d["song_id"] = r.smeta[i-1].ID
+		d["duration"] = r.smeta[i-1].Duration
+	}
+	return d
 }
 
 // VersionFit 等价 albummeta.version_fit。
