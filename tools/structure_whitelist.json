@@ -414,10 +414,6 @@
       "lines": 74,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/scan/scan_library_run.go:scanLibraryIn": {
-      "lines": 454,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/store/config.go:defaultConfig": {
       "lines": 95,
       "why": "历史巨型函数，待按步骤拆分"
