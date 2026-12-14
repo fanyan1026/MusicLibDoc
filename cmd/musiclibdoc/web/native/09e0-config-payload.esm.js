@@ -3,6 +3,7 @@ import { MLD } from "./00-mld.js";
 import "./00-state.esm.js";
 import "./01-core.esm.js";
 import "./09a0-tools-categories.esm.js";
+import "./09a2b-cookie-rows.esm.js";
 import "./09g2-settings-notify.esm.js";
 
 /* 设置页表单 -> /api/config 请求体：只读取 DOM 与当前 S.config，不发请求。
@@ -10,6 +11,7 @@ import "./09g2-settings-notify.esm.js";
  * @export pages.settings: configSaveBody
  * @import dom: $
  * @import i18n: tr
+ * @import services: cookieRows, ensureCookieRows
  * @import settings: notifyFormBody
  * @import tools: orgCategoryTablePayload, orgRegionsPayload
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -18,6 +20,7 @@ import "./09g2-settings-notify.esm.js";
 const { tr } = MLD.i18n;import { $ } from "./01-core.esm.js";
 import { orgCategoryTablePayload, orgRegionsPayload } from "./09a0-tools-categories.esm.js";
 import { notifyFormBody } from "./09g2-settings-notify.esm.js";
+import { cookieRows, ensureCookieRows } from "./09a2b-cookie-rows.esm.js";
 
 const S = MLD.state;
 
@@ -40,8 +43,9 @@ export function configSaveBody() {
   if (accDirty) {
     return { error: tr("账号或密码有改动：请点上方「保存登录信息」单独保存；底部「保存设置」不会修改登录信息") };
   }
-  const newNetCookie = val("cfgCookieNetease").trim();
-  const newQqCookie = val("cfgCookieQq").trim();
+  // Cookie 输入框按注册表生成（09a2b），这里按行收集；空串表示「沿用已保存」。
+  ensureCookieRows();
+  const cookieDraft = cookieRows().map(({ key, suffix, label }) => ({ key, suffix, label, value: val("cfgCookie" + suffix).trim() }));
   const scoreText = val("cfgScore").trim();
   const score = scoreText === "" ? 65 : Number(scoreText);
   const body = {
@@ -53,7 +57,7 @@ export function configSaveBody() {
     artist_alias_seed: chk("cfgArtistSeed", true),
     providers: { lrclib: chk("cfgLrclib"), netease: chk("cfgNetease"), qq: chk("cfgQq"), kuwo: chk("cfgKuwo") },
     lrclib: { contact: val("cfgLrclibContact").trim(), app_id: ((S.config || {}).lrclib || {}).app_id || "" },
-    cookies: { netease: newNetCookie, qq: newQqCookie },
+    cookies: Object.fromEntries(cookieDraft.map(c => [c.key, c.value])),
     net: { proxy: val("cfgProxy").trim(), prefer_ipv4: chk("cfgIpv4") },
     trusted_proxies: val("cfgTrustedProxies").split("\n").map(s => s.trim()).filter(Boolean),
     gateway_admins: val("cfgGatewayAdmins").split("\n").map(s => s.trim()).filter(Boolean),
@@ -96,8 +100,10 @@ export function configSaveBody() {
     },
     notify: notifyFormBody(),
   };
-  return { body, newNetCookie, newQqCookie };
+  return { body, newCookies: cookieDraft.filter(c => c.value) };
 }
+
+
 
 
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */

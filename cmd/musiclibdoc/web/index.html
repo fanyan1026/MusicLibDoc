@@ -415,22 +415,8 @@
                 </div>
                 <div class="hint">出于安全，Cookie 保存后不会回显明文，输入框会保持空白；名称右侧的标签会显示「已保存」。留空点保存表示沿用已保存的值，粘贴新值再保存才会覆盖。进入本页会用已保存的 Cookie 自动检测登录态。</div>
               </div>
-              <label class="field">
-                <span>网易云 Cookie（可选，降低匿名风控概率）<span class="ck-saved" id="ckSavedNetease"></span></span>
-                <input type="text" id="cfgCookieNetease" placeholder="MUSIC_U=...; __csrf=...; os=pc">
-              </label>
-              <div class="cookie-row">
-                <div class="cookie-state" id="cookieStateNetease"><span class="muted">未检测</span></div>
-                <button type="button" class="ck-clear" id="ckClearNetease">清除已保存</button>
-              </div>
-              <label class="field">
-                <span>QQ 音乐 Cookie（可选，提升搜索命中率）<span class="ck-saved" id="ckSavedQq"></span></span>
-                <input type="text" id="cfgCookieQq" placeholder="uin=...; qm_keyst=...; qqmusic_key=...">
-              </label>
-              <div class="cookie-row">
-                <div class="cookie-state" id="cookieStateQq"><span class="muted">未检测</span></div>
-                <button type="button" class="ck-clear" id="ckClearQq">清除已保存</button>
-              </div>
+              <!-- Cookie 行按平台注册表的 cookie_key 生成（09a2b），新增平台自动多一行 -->
+              <div id="cookieRows"></div>
               <div class="hint">Cookie 只保存在本机 config.json，不会上传；失效后接口体检会显示为「受限」或「被风控降级」，可点上方「清除已保存」后重新粘贴。</div>
             </section>
 
@@ -659,4 +645,5 @@
 <script type="module" src="native/app.mjs"></script>
 </body>
 </html>
+
 

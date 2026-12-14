@@ -5,7 +5,7 @@
  * @import dom: $
  * @import i18n: tr
  * @import regions: loadRegions
- * @import services: invalidateCookieState, loadSourceHealth, renderCookieSaved
+ * @import services: cookieRows, ensureCookieRows, invalidateCookieState, loadSourceHealth, renderCookieSaved
  * @import settings: loadAutoScrapeState, setDrawerTab, setWecomHookSaved
  * @import tools: escapeAttr, fillOrgForm, setDrawerOpen
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -19,6 +19,7 @@ import { setDrawerOpen } from "./09a2-drawer.esm.js";
 import { loadSourceHealth } from "./09a2-services.esm.js";
 import { renderCookieSaved } from "./09a2c-services-cookie.esm.js";
 import { invalidateCookieState } from "./09a2d-services-cookie-check.esm.js";
+import { cookieRows, ensureCookieRows } from "./09a2b-cookie-rows.esm.js";
 import { loadRegions } from "./09d1-regions-view.esm.js";
 import { loadAutoScrapeState } from "./09g1-settings-autoscrape.esm.js";
 import { setWecomHookSaved } from "./09g2-settings-notify.esm.js";
@@ -59,11 +60,13 @@ export async function openDrawer(tab) {
   $("#cfgLrclibContact").value = (c.lrclib || {}).contact || "";
   // Cookie 是只写字段：GET 不回显明文，输入框始终留空；用显眼的标签展示保存状态，
   // 避免用户看到空框误以为「保存了又没了」。
-  const cn = $("#cfgCookieNetease"), cq = $("#cfgCookieQq");
-  cn.value = ""; cq.value = "";
+  ensureCookieRows();
+  cookieRows().forEach(({ suffix }) => {
+    const box = $("#cfgCookie" + suffix);
+    if (box) box.value = "";
+    invalidateCookieState(suffix);
+  });
   renderCookieSaved();
-  invalidateCookieState("Netease");
-  invalidateCookieState("Qq");
   $("#cfgProxy").value = (c.net || {}).proxy || "";
   $("#cfgIpv4").checked = (c.net || {}).prefer_ipv4 !== false;
   $("#cfgTrustedProxies").value = (c.trusted_proxies || []).join("\n");
@@ -134,4 +137,7 @@ export async function loadCatDirCandidates(force) {
 /* 打开设置抽屉：回填配置、Cookie 状态与通知字段。 */
 
 MLD.cmd.on("settings.loadCatDirCandidates", loadCatDirCandidates);
+
+
+
 

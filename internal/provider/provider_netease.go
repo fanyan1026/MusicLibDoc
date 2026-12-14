@@ -267,6 +267,7 @@ var neteaseSource = &Source{
 	Label:        LabelNetease,
 	Aliases:      []string{"网易云音乐", "music.163.com"},
 	CookieKey:    "netease",
+	CookieHint:   "MUSIC_U=...; __csrf=...; os=pc",
 	Priority:     2,    // 歌词候选权重：LRCLIB 6 > 网易云 2 > QQ 1（与老版打分表一致）
 	PrimaryAlbum: true, // 曲库专辑元数据以网易云为主源
 	On:           func(cfg Obj) bool { return ProviderOn(cfg, "netease") },

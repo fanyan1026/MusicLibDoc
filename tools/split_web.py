@@ -100,6 +100,7 @@ CUTS = [
     ("09a1a-tool-init.esm.js", "initOrganizeTool"),
     ("09a2-drawer.esm.js", "setDrawerOpen"),
     ("09a2-services.esm.js", "@line:/* 接口状态 / 体检 */"),
+    ("09a2b-cookie-rows.esm.js", ""),
     ("09a2c-services-cookie.esm.js", ""),
     ("09a2d-services-cookie-check.esm.js", ""),
     ("09a3-services-net.esm.js", "renderNet"),
@@ -219,5 +220,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 

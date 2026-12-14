@@ -6,7 +6,7 @@
  * @import i18n: tr
 
  * @import organize: openOrgAlbumTagEditor, openOrgTagEditor, organizeAlbum, organizeOne
- * @import services: clearCookie, invalidateCookieState, loadSourceHealth, lookupArtistAliases, runNetprobe, scheduleCookieCheck
+ * @import services: clearCookie, cookieRows, ensureCookieRows, invalidateCookieState, loadSourceHealth, lookupArtistAliases, runNetprobe, scheduleCookieCheck
  * @import settings: clearCoverCache, clearPlayCache, openAuditHistory, refreshDirProbe, testNotifyChannel, triggerAutoScrape
 
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -18,6 +18,7 @@ import { $, api, API_BASE, toast } from "./01-core.esm.js";
 import { loadSourceHealth } from "./09a2-services.esm.js";
 import { clearCookie } from "./09a2c-services-cookie.esm.js";
 import { invalidateCookieState, scheduleCookieCheck } from "./09a2d-services-cookie-check.esm.js";
+import { cookieRows, ensureCookieRows } from "./09a2b-cookie-rows.esm.js";
 import { lookupArtistAliases, runNetprobe } from "./09a3-services-net.esm.js";
 import { organizeAlbum, organizeOne } from "./09b0-organize-ops.esm.js";
 import { openOrgAlbumTagEditor } from "./09b3-organize-tags.esm.js";
@@ -110,17 +111,26 @@ function bindSettingsEvents() {
     }
     location.replace((API_BASE || "") + "/login.html");
   });
-  ["Netease", "Qq"].forEach(k => {
-    const input = $("#cfgCookie" + k);
-    if (input) {
-      input.addEventListener("input", () => invalidateCookieState(k));
-      input.addEventListener("change", scheduleCookieCheck);
-    }
-  });
-  [["Netease", "netease"], ["Qq", "qq"]].forEach(([k, p]) => {
-    const btn = $("#ckClear" + k);
-    if (btn) btn.addEventListener("click", () => clearCookie(p, k, btn));
-  });
+  // 行是按注册表动态生成的，绑定走事件委托：平台清单晚到时也不会漏绑。
+  ensureCookieRows();
+  const ckRows = $("#cookieRows");
+  const ckSuffix = el => (el && el.id ? el.id.replace(/^cfgCookie/, "") : "");
+  if (ckRows) {
+    ckRows.addEventListener("input", e => {
+      const sfx = ckSuffix(e.target);
+      if (sfx) invalidateCookieState(sfx);
+    });
+    ckRows.addEventListener("change", e => {
+      if (ckSuffix(e.target)) scheduleCookieCheck();
+    });
+    ckRows.addEventListener("click", e => {
+      const btn = e.target.closest ? e.target.closest(".ck-clear") : null;
+      if (!btn) return;
+      const sfx = (btn.id || "").replace(/^ckClear/, "");
+      const key = btn.getAttribute("data-ck-key") || "";
+      if (sfx && key) clearCookie(key, sfx, btn);
+    });
+  }
   $("#btnProbe").addEventListener("click", () => loadSourceHealth(true));
   $("#btnNetprobe").addEventListener("click", runNetprobe);
   const btnCache = $("#btnCacheClear");
@@ -133,3 +143,6 @@ function bindSettingsEvents() {
 }
 
 export { bindSettingsEvents as settings };
+
+
+

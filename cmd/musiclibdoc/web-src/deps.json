@@ -1333,6 +1333,19 @@
         "dom.$"
       ]
     },
+    "09a2b-cookie-rows.esm.js": {
+      "00-i18n.js": [
+        "i18n.tr"
+      ],
+      "01-core.esm.js": [
+        "core.esc",
+        "dom.$"
+      ],
+      "01b-platforms.esm.js": [
+        "platforms.cookiePlatforms",
+        "platforms.platLabel"
+      ]
+    },
     "09a2c-services-cookie.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
@@ -1341,6 +1354,13 @@
         "core.api",
         "core.toast",
         "dom.$"
+      ],
+      "01b-platforms.esm.js": [
+        "platforms.platLabel"
+      ],
+      "09a2b-cookie-rows.esm.js": [
+        "services.cookieRows",
+        "services.ensureCookieRows"
       ],
       "09a2d-services-cookie-check.esm.js": [
         "services.invalidateCookieState"
@@ -1355,6 +1375,10 @@
         "core.api",
         "core.esc",
         "dom.$"
+      ],
+      "09a2b-cookie-rows.esm.js": [
+        "services.cookieRows",
+        "services.ensureCookieRows"
       ]
     },
     "09a3-services-net.esm.js": {
@@ -1712,6 +1736,10 @@
         "tools.orgCategoryTablePayload",
         "tools.orgRegionsPayload"
       ],
+      "09a2b-cookie-rows.esm.js": [
+        "services.cookieRows",
+        "services.ensureCookieRows"
+      ],
       "09g2-settings-notify.esm.js": [
         "settings.notifyFormBody"
       ]
@@ -1725,8 +1753,14 @@
         "core.toast",
         "dom.$"
       ],
+      "01b-platforms.esm.js": [
+        "platforms.platLabel"
+      ],
       "09a2-drawer.esm.js": [
         "tools.closeDrawer"
+      ],
+      "09a2b-cookie-rows.esm.js": [
+        "services.cookieRows"
       ],
       "09a2c-services-cookie.esm.js": [
         "services.renderCookieSaved"
@@ -1884,6 +1918,10 @@
       ],
       "09a2-services.esm.js": [
         "services.loadSourceHealth"
+      ],
+      "09a2b-cookie-rows.esm.js": [
+        "services.cookieRows",
+        "services.ensureCookieRows"
       ],
       "09a2c-services-cookie.esm.js": [
         "services.renderCookieSaved"
@@ -2049,6 +2087,10 @@
       ],
       "09a2-services.esm.js": [
         "services.loadSourceHealth"
+      ],
+      "09a2b-cookie-rows.esm.js": [
+        "services.cookieRows",
+        "services.ensureCookieRows"
       ],
       "09a2c-services-cookie.esm.js": [
         "services.clearCookie"

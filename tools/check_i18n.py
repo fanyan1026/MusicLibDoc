@@ -989,7 +989,7 @@ def go_message_code_missing():
         if path.name.endswith("_test.go"):
             continue
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r'"(cookie_[a-z0-9_]+)"', text):
+        for m in re.finditer(r'"(cookie_[a-z0-9_]+)"(?![ \t]*:)' , text):
             code = m.group(1)
             if "@api/" + code not in keys:
                 line = text.count("\n", 0, m.start()) + 1
@@ -1989,3 +1989,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+

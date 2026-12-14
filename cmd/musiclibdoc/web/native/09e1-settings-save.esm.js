@@ -2,7 +2,9 @@
 import { MLD } from "./00-mld.js";
 import "./00-state.esm.js";
 import "./01-core.esm.js";
+import "./01b-platforms.esm.js";
 import "./09a2-drawer.esm.js";
+import "./09a2b-cookie-rows.esm.js";
 import "./09a2c-services-cookie.esm.js";
 import "./09e0-config-payload.esm.js";
 import "./09g2-settings-notify.esm.js";
@@ -15,7 +17,8 @@ import "./09g2-settings-notify.esm.js";
  * @import i18n: tr
 
  * @import pages.settings: configSaveBody
- * @import services: renderCookieSaved
+ * @import platforms: platLabel
+ * @import services: cookieRows, renderCookieSaved
  * @import settings: validateNotifyConfig
  * @import tools: closeDrawer
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -24,6 +27,8 @@ import "./09g2-settings-notify.esm.js";
 const { tr } = MLD.i18n;import { $, api, toast } from "./01-core.esm.js";
 import { closeDrawer } from "./09a2-drawer.esm.js";
 import { renderCookieSaved } from "./09a2c-services-cookie.esm.js";
+import { cookieRows } from "./09a2b-cookie-rows.esm.js";
+import { platLabel } from "./01b-platforms.esm.js";
 import { configSaveBody } from "./09e0-config-payload.esm.js";
 import { validateNotifyConfig } from "./09g2-settings-notify.esm.js";
 
@@ -43,7 +48,7 @@ export async function saveConfig() {
     toast(built.error, "err");
     return;
   }
-  const { body, newNetCookie, newQqCookie } = built;
+  const { body, newCookies } = built;
   // 目录体检结果只受「目录集合」影响，顺序变化不算变化：和后端
   // SameDirProbeInputs 一样先 trim、去空、排序再比较，避免拖动排序就误报作废。
   const sortedDirs = (list) => (Array.isArray(list) ? list : [])
@@ -74,12 +79,9 @@ export async function saveConfig() {
   try { S.config = await api("/api/config"); } catch (e) { readbackErr = e; }
   // Cookie 明文不回显：主动清空输入框并刷新「已保存」标签，避免下次
   // 打开设置看到空框误以为没保存。
-  const netBox = $("#cfgCookieNetease"); if (netBox) netBox.value = "";
-  const qqBox = $("#cfgCookieQq"); if (qqBox) qqBox.value = "";
+  cookieRows().forEach(({ suffix }) => { const box = $("#cfgCookie" + suffix); if (box) box.value = ""; });
   renderCookieSaved();
-  const savedCookies = [];
-  if (newNetCookie) savedCookies.push(tr("网易云"));
-  if (newQqCookie) savedCookies.push(tr("QQ 音乐"));
+  const savedCookies = newCookies.map(c => platLabel(c.label));
   closeDrawer();
   // 音乐目录/排除目录变了，后端正在后台重探：抽屉已关，给一句提示，
   // 用户重新打开设置就能看到新目录的自检结果。
@@ -105,6 +107,8 @@ export async function saveConfig() {
     if (btn) { btn.disabled = false; btn.textContent = tr("保存设置"); }
   }
 }
+
+
 
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.pages = MLD.pages || {};

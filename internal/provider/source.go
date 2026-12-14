@@ -44,6 +44,7 @@ type Source struct {
 	Label        string                                          // 候选 Source 字段：网易云 / QQ音乐 / LRCLIB
 	Aliases      []string                                        // 除 Label 外的其它写法（大小写不敏感反查）
 	CookieKey    string                                          // 配置 cookies 下的键；空 = 不需要 Cookie
+	CookieHint   string                                          // 设置页输入框的占位示例（只展示，不当真解析）
 	NeedsContact bool                                            // 需要用户填联系邮箱（LRCLIB 匿名限流严）
 	Priority     float64                                         // 歌词候选择优权重（越大越优先），由 provider 注册给 core
 	PrimaryAlbum bool                                            // 主专辑平台：专辑记录缺 source 时按它回落
@@ -111,7 +112,7 @@ func ListSources(cfg Obj) []Obj {
 		}
 		out = append(out, Obj{
 			"name": s.Name, "label": s.Label, "aliases": s.Aliases,
-			"cookie_key": s.CookieKey, "enabled": on,
+			"cookie_key": s.CookieKey, "cookie_hint": s.CookieHint, "enabled": on,
 			"caps": Obj{
 				capKeyLyric:        caps.Lyric,
 				capKeyCover:        caps.Cover,

@@ -1,8 +1,5 @@
 {
   "cmd/musiclibdoc/web-src/00-i18n.js": 3,
-  "cmd/musiclibdoc/web-src/09a2c-services-cookie.esm.js": 4,
-  "cmd/musiclibdoc/web-src/09e1-settings-save.esm.js": 1,
-  "cmd/musiclibdoc/web-src/10b2-events-settings.esm.js": 2,
   "internal/core/matchrules.go": 4,
   "internal/match/online_alias.go": 1,
   "internal/store/config_defaults.go": 1,

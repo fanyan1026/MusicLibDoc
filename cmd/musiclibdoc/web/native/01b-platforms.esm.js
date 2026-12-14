@@ -4,7 +4,7 @@ import "./00-state.esm.js";
 import "./01-core.esm.js";
 
 /*
- * @export platforms: albumPlatformChoices, loadPlatforms, platLabel, providerKeys
+ * @export platforms: albumPlatformChoices, cookiePlatforms, loadPlatforms, platLabel, providerKeys
  * @import core: api
  * @import i18n: tr
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -60,10 +60,22 @@ export function platLabel(v) {
 
 /* 「手动查版本」的可选平台：只列真正有专辑能力的源，取值用注册表 name。 */
 export function albumPlatformChoices() {
-  return PLATS.filter(p => Array.isArray(p.caps) && p.caps.includes("album"));
+  return PLATS.filter(p => p.caps && p.caps.album);
 }
+
+/* 需要 Cookie 的平台（cookie_key 非空）：设置页按它生成 Cookie 行。
+ * suffix 取 cookie_key 首字母大写，沿用既有的 cfgCookieNetease / cfgCookieQq。 */
+export function cookiePlatforms() {
+  return PLATS.filter(p => p.cookie_key).map(p => ({
+    key: p.cookie_key,
+    suffix: String(p.cookie_key).charAt(0).toUpperCase() + String(p.cookie_key).slice(1),
+    label: p.label,
+    hint: p.cookie_hint || "",
+  }));
+}
+
 
 
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.platforms = MLD.platforms || {};
-Object.assign(MLD.platforms, { albumPlatformChoices, loadPlatforms, platLabel, providerKeys });
+Object.assign(MLD.platforms, { albumPlatformChoices, cookiePlatforms, loadPlatforms, platLabel, providerKeys });

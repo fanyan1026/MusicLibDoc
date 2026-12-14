@@ -345,13 +345,14 @@ var htmlTagRe = regexp.MustCompile(`<[^>]+>`)
 // qqSource 挂上 QQ 音乐的检索与取正文。QQ 的歌词常带 HTML 实体残留，
 // 统一在取正文的回调里剥掉标签，保证上层拿到的仍是纯 LRC。
 var qqSource = &Source{
-	Name:      "qq",
-	Label:     LabelQQ,
-	Aliases:   []string{"qq音乐", "qqmusic", "qq music", "QQ"},
-	CookieKey: "qq",
-	Priority:  1,
-	On:        func(cfg Obj) bool { return ProviderOn(cfg, "qq") },
-	Search:    SearchQQ,
+	Name:       "qq",
+	Label:      LabelQQ,
+	Aliases:    []string{"qq音乐", "qqmusic", "qq music", "QQ"},
+	CookieKey:  "qq",
+	CookieHint: "uin=...; qm_keyst=...; qqmusic_key=...",
+	Priority:   1,
+	On:         func(cfg Obj) bool { return ProviderOn(cfg, "qq") },
+	Search:     SearchQQ,
 	Lyric: func(cfg Obj, id string) (string, error) {
 		text, err := QqLyricEx(cfg, id)
 		return htmlTagRe.ReplaceAllString(text, ""), err

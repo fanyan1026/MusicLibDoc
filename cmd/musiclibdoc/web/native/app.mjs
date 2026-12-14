@@ -67,6 +67,7 @@ import "./08a2-job-list.esm.js";
 import "./08b1-lib-refresh.esm.js";
 import "./08b1a-job-watch-error.esm.js";
 import "./09a2-services.esm.js";
+import "./09a2b-cookie-rows.esm.js";
 import "./09a2d-services-cookie-check.esm.js";
 import "./09a2c-services-cookie.esm.js";
 import "./09a3-services-net.esm.js";
