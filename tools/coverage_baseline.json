@@ -7,7 +7,7 @@
     "internal/avio": 32.0,
     "internal/core": 47.13,
     "internal/cue": 57.34,
-    "internal/fix": 36.27,
+    "internal/fix": 51.0,
     "internal/httpapi": 41.5,
     "internal/intake": 80.88,
     "internal/jobs": 40.93,
@@ -21,7 +21,5 @@
     "internal/tagio": 57.14,
     "internal/trimapi": 70.0
   },
-  "targets": {
-    "internal/fix": 41.6
-  }
+  "targets": {}
 }

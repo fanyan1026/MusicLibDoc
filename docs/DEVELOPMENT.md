@@ -31,7 +31,7 @@ go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 
 覆盖率门禁是**按包 ratchet**：`tools/coverage_baseline.json` 记每个包的基线，只拦「比基线更低」（有人删断言或漏跑测试）。`-coverprofile` 只统计包内自测，跨包调用不算，所以数字偏低是正常的，别拿它当绝对目标。基线按**各环境最小值**维护：本机 Windows 有 ffmpeg 时 `internal/cue` 能跑到 57%，Linux CI 上相关用例会 skip（46%），所以 `--write` 默认只降不升；确需上调（比如给 CI 装了 ffmpeg）再加 `--raise-floors`。
 
-`tools/run_go_coverage.py` 会先 `go list ./...` 再排除 `node_modules`（`flatted` 自带的 Go 代码不属于本仓库，且会让 `go test ./...` 卡住），然后带 `-coverprofile` 跑同一批测试，最后过 ratchet；CI 用同一口径，见 `.github/workflows/ci.yml` 的 `Test with coverage` 与 `Coverage ratchet`。`internal/scan` 的软链用例在 Windows 上需要额外权限、会 skip（本机 70.2% vs CI 71.6%），所以基线按各环境最小值维护；`targets` 是「想锁住但暂不阻塞」的数字（当前 `internal/fix` 41.6 属于这一类）。
+`tools/run_go_coverage.py` 会先 `go list ./...` 再排除 `node_modules`（`flatted` 自带的 Go 代码不属于本仓库，且会让 `go test ./...` 卡住），然后带 `-coverprofile` 跑同一批测试，最后过 ratchet；CI 用同一口径，见 `.github/workflows/ci.yml` 的 `Test with coverage` 与 `Coverage ratchet`。`internal/scan` 的软链用例在 Windows 上需要额外权限、会 skip（本机 70.2% vs CI 71.6%），所以基线按各环境最小值维护；`targets` 是「想锁住但暂不阻塞」的数字，目前为空——原来挂在这里的 `internal/fix` 41.6 已经补上歌词批处理动作的用例（编码转换/时间轴清理/双语整理/简繁转换/动作分发），实测 52.1%，已改为真正的阻塞基线 51.0。
 
 `cmd/musiclibdoc` 以前只有 15% 左右：入口的一次性动作全靠装到飞牛后手测，改一行参数解析也可能要让用户重装一次才发现。现在 `--version`、向导写配置（`--add-music-dir` / `--set-music-dirs` / `--set-username` / `--set-password` / `--reset-auth`）、网关与 TCP 占坑（`openListeners`）、优雅关闭（`runServers`）都有用例，见 `cmd/musiclibdoc/main_lifecycle_test.go`。为此把 `startServers` 里两段逻辑抽成了可注入函数：`openListeners` 只负责按「先 TCP、后网关 Socket」占坑并回收监听器，`runServers` 只接收 `context.Context` 后阻塞，所以进程内就能断言「端口冲突不会动网关 Socket」「ctx 取消后端口真的关掉了」。会 `os.Exit` 的分支（写配置失败、端口占用、Socket 权限失败）仍然只能靠 E2E 与安装脚本覆盖。
 

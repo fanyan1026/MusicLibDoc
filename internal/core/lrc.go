@@ -770,7 +770,11 @@ func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 	i := 0
 	for i < len(entries) {
 		if pp, ok := pairByIdx[i]; ok {
-			if pp.Kind != "ok" {
+			// Kind=="ok" 表示「英文行紧跟中文行、时间差已在容差内」的规范交错写法：
+			// 交错模式下原样排一遍等于没改，所以不算改动；但合并模式会把它并成一行，
+			// 输出确实变了，必须计数——否则用户选「合并（英文 / 中文同一行）」会得到
+			// 一句「无需修改」，最常见的那种双语歌词反而合并不了。
+			if pp.Kind != "ok" || merge {
 				changed++
 			}
 			if merge {
