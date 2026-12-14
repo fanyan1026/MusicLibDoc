@@ -280,18 +280,61 @@ func refineSlotsByDuration(loc []Obj, smeta []SongMeta, songs []string, out map[
 
 // VersionFit 等价 albummeta.version_fit。
 func VersionFit(tracks []Obj, meta Obj, durTol, durRatio float64) Obj {
+	durTol, durRatio = fitTolerances(durTol, durRatio)
+	songs := metaSongNames(meta)
+	titles := localTitleList(tracks)
+	base := Obj{"kind": "none", "mapped": 0, "local": len(titles), "remote": len(songs),
+		"order_ok": false, "prefix": 0, "dur_ok": false, "dur_bad": []interface{}{}, "ratio": 0.0}
+	if len(songs) == 0 || len(titles) == 0 {
+		return base
+	}
+	smap, _ := TrackSlotMap(tracks, meta)
+	smeta := metaSongMeta(meta)
+	seq := orderTracksByNumber(tracks)
+	nos := slotNumbers(seq, smap)
+	mapped, orderOK, prefix := slotShape(nos)
+	durBad, durChecked := durationIssues(seq, nos, smeta, durRatio, durTol)
+	durOK := durChecked > 0 && len(durBad) == 0
+	den := len(titles)
+	if den < 1 {
+		den = 1
+	}
+	res := Obj{
+		"kind":   fitKind(mapped, len(titles), len(songs), orderOK, prefix, durOK, durBad),
+		"mapped": mapped, "local": len(titles), "remote": len(songs),
+		"order_ok": orderOK, "prefix": prefix, "dur_ok": durOK,
+		"dur_bad": durBad, "ratio": core.RoundN(float64(mapped)/float64(den), 3),
+	}
+	res["extra"] = fitExtra(len(titles), len(songs))
+	return res
+}
+
+// fitTolerances 补默认容差：绝对 3 秒、相对 4%。
+func fitTolerances(durTol, durRatio float64) (float64, float64) {
 	if durTol <= 0 {
 		durTol = 3.0
 	}
 	if durRatio <= 0 {
 		durRatio = 0.04
 	}
-	var songs []string
-	if list, ok := meta["songs"].([]interface{}); ok {
-		for _, x := range list {
-			songs = append(songs, core.Str(x))
-		}
+	return durTol, durRatio
+}
+
+// metaSongNames 取平台曲目名列表。
+func metaSongNames(meta Obj) []string {
+	list, ok := meta["songs"].([]interface{})
+	if !ok {
+		return nil
 	}
+	songs := make([]string, 0, len(list))
+	for _, x := range list {
+		songs = append(songs, core.Str(x))
+	}
+	return songs
+}
+
+// localTitleList 取本地曲目标题（没有 title 时退到 name）。
+func localTitleList(tracks []Obj) []string {
 	titles := make([]string, 0, len(tracks))
 	for _, t := range tracks {
 		ti := core.Str(t["title"])
@@ -300,80 +343,99 @@ func VersionFit(tracks []Obj, meta Obj, durTol, durRatio float64) Obj {
 		}
 		titles = append(titles, ti)
 	}
-	base := Obj{"kind": "none", "mapped": 0, "local": len(titles), "remote": len(songs),
-		"order_ok": false, "prefix": 0, "dur_ok": false, "dur_bad": []interface{}{}, "ratio": 0.0}
-	if len(songs) == 0 || len(titles) == 0 {
-		return base
+	return titles
+}
+
+// metaSongMeta 解析平台曲目元信息（时长用于逐首比对）。
+func metaSongMeta(meta Obj) []SongMeta {
+	list, ok := meta["songs_meta"].([]interface{})
+	if !ok {
+		return nil
 	}
-	smap, _ := TrackSlotMap(tracks, meta)
 	var smeta []SongMeta
-	if list, ok := meta["songs_meta"].([]interface{}); ok {
-		for _, x := range list {
-			m, _ := x.(Obj)
-			if m == nil {
-				if mm, ok2 := x.(map[string]interface{}); ok2 {
-					m = Obj(mm)
-				}
+	for _, x := range list {
+		m, _ := x.(Obj)
+		if m == nil {
+			if mm, ok2 := x.(map[string]interface{}); ok2 {
+				m = Obj(mm)
 			}
-			if m == nil {
-				continue
-			}
-			smeta = append(smeta, SongMeta{ID: core.Str(m["id"]), Name: core.Str(m["name"]),
-				Duration: core.NumOr(m["duration"], 0)})
 		}
+		if m == nil {
+			continue
+		}
+		smeta = append(smeta, SongMeta{ID: core.Str(m["id"]), Name: core.Str(m["name"]),
+			Duration: core.NumOr(m["duration"], 0)})
 	}
-	noOf := func(t Obj) int {
-		s := strings.TrimLeft(core.Str(t["track_no"]), "0")
-		if s == "" {
-			return 0
-		}
-		n, err := strconv.Atoi(s)
-		if err != nil {
-			return 0
-		}
-		return n
-	}
+	return smeta
+}
+
+// orderTracksByNumber 按曲目号排序（号相同再看标题），返回副本，不改入参。
+func orderTracksByNumber(tracks []Obj) []Obj {
 	seq := make([]Obj, len(tracks))
 	copy(seq, tracks)
 	sort.SliceStable(seq, func(i, j int) bool {
-		ni, nj := noOf(seq[i]), noOf(seq[j])
+		ni, nj := trackNoOf(seq[i]), trackNoOf(seq[j])
 		if ni != nj {
 			return ni < nj
 		}
 		return core.Str(seq[i]["title"]) < core.Str(seq[j]["title"])
 	})
-	var nos []int
+	return seq
+}
+
+// trackNoOf 解析 track_no（去掉前导 0）；解析不出按 0。
+func trackNoOf(t Obj) int {
+	s := strings.TrimLeft(core.Str(t["track_no"]), "0")
+	if s == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// slotNumbers 按排序后的顺序取每首对应的平台槽位号（未映射记 0）。
+func slotNumbers(seq []Obj, smap map[string]Obj) []int {
+	nos := make([]int, 0, len(seq))
 	for _, t := range seq {
-		slot, ok := smap[core.Str(t["id"])]
-		if ok {
+		if slot, ok := smap[core.Str(t["id"])]; ok {
 			nos = append(nos, int(core.NumOr(slot["no"], 0)))
 		} else {
 			nos = append(nos, 0)
 		}
 	}
-	mapped := 0
+	return nos
+}
+
+// slotShape 算映射数、是否严格递增、以及从 1 开始连续的前缀长度。
+func slotShape(nos []int) (mapped int, orderOK bool, prefix int) {
 	for _, n := range nos {
 		if n > 0 {
 			mapped++
 		}
 	}
-	orderOK := true
+	orderOK = true
 	for i := 0; i+1 < len(nos); i++ {
 		if nos[i] > 0 && nos[i+1] > 0 && !(nos[i] < nos[i+1]) {
 			orderOK = false
 			break
 		}
 	}
-	prefix := 0
 	for _, n := range nos {
-		if n == prefix+1 {
-			prefix++
-		} else {
+		if n != prefix+1 {
 			break
 		}
+		prefix++
 	}
+	return mapped, orderOK, prefix
+}
+
+// durationIssues 逐首比时长，返回不符项（最多 8 条）与被检查过的条数。
+func durationIssues(seq []Obj, nos []int, smeta []SongMeta, durRatio, durTol float64) ([]interface{}, int) {
 	var durBad []interface{}
-	durChecked := 0
+	checked := 0
 	for i, t := range seq {
 		n := nos[i]
 		if n == 0 {
@@ -384,66 +446,61 @@ func VersionFit(tracks []Obj, meta Obj, durTol, durRatio float64) Obj {
 		if n >= 1 && n <= len(smeta) {
 			ref = smeta[n-1].Duration
 		}
-		if dur > 0 && ref > 0 {
-			durChecked++
-			tol := durTol
-			if ref*durRatio > tol {
-				tol = ref * durRatio
+		if dur <= 0 || ref <= 0 {
+			continue
+		}
+		checked++
+		tol := durTol
+		if ref*durRatio > tol {
+			tol = ref * durRatio
+		}
+		diff := dur - ref
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff > tol {
+			name := core.Str(t["title"])
+			if name == "" {
+				name = core.Str(t["name"])
 			}
-			diff := dur - ref
-			if diff < 0 {
-				diff = -diff
-			}
-			if diff > tol {
-				name := core.Str(t["title"])
-				if name == "" {
-					name = core.Str(t["name"])
-				}
-				durBad = append(durBad, fmt.Sprintf("%s（本地 %.0fs / 平台 %.0fs）", name, dur, ref))
-			}
+			durBad = append(durBad, fmt.Sprintf("%s（本地 %.0fs / 平台 %.0fs）", name, dur, ref))
 		}
 	}
 	if len(durBad) > 8 {
 		durBad = durBad[:8]
 	}
-	durOK := durChecked > 0 && len(durBad) == 0
-	den := len(titles)
-	if den < 1 {
-		den = 1
-	}
-	ratio := float64(mapped) / float64(den)
-	kind := ""
+	return durBad, checked
+}
+
+// fitKind 判版本吻合类型：exact / subset / dur / diff / extra。
+func fitKind(mapped, localN, remoteN int, orderOK bool, prefix int, durOK bool, durBad []interface{}) string {
 	switch {
-	case mapped < len(titles):
-		if len(titles) > len(songs) {
-			kind = "extra"
-		} else {
-			kind = "diff"
+	case mapped < localN:
+		if localN > remoteN {
+			return "extra"
 		}
-	case len(songs) == len(titles):
+		return "diff"
+	case remoteN == localN:
 		if orderOK && durOK {
-			kind = "exact"
-		} else if len(durBad) > 0 {
-			kind = "dur"
-		} else {
-			kind = "diff"
+			return "exact"
 		}
-	case len(songs) > len(titles):
-		if orderOK && prefix >= len(titles)-1 && durOK {
-			kind = "subset"
-		} else {
-			kind = "diff"
+		if len(durBad) > 0 {
+			return "dur"
 		}
-	default:
-		kind = "extra"
+		return "diff"
+	case remoteN > localN:
+		if orderOK && prefix >= localN-1 && durOK {
+			return "subset"
+		}
+		return "diff"
 	}
-	res := Obj{"kind": kind, "mapped": mapped, "local": len(titles), "remote": len(songs),
-		"order_ok": orderOK, "prefix": prefix, "dur_ok": durOK,
-		"dur_bad": durBad, "ratio": core.RoundN(ratio, 3)}
-	if len(titles) > len(songs) {
-		res["extra"] = len(titles) - len(songs)
-	} else {
-		res["extra"] = 0
+	return "extra"
+}
+
+// fitExtra 是本地比平台多的曲目数（不少时报 0）。
+func fitExtra(localN, remoteN int) int {
+	if localN > remoteN {
+		return localN - remoteN
 	}
-	return res
+	return 0
 }
