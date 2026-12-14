@@ -281,39 +281,23 @@ func portOr(v interface{}, def int) int {
 	return n
 }
 
+// smtpTarget 是一次邮件发送的配置：地址、账号与收发件人。
+type smtpTarget struct {
+	host, addr string
+	user, pass string
+	from       string
+	to         []string
+	tlsOn      bool
+	port       int
+}
+
 func SendEmail(cfg core.Obj, subject, body string) error {
 	n, _ := cfg["notify"].(core.Obj)
-	host := core.Str(n["email_host"])
-	port := portOr(n["email_port"], 465)
-	user := core.Str(n["email_user"])
-	pass := core.Str(n["email_pass"])
-	from := core.Str(n["email_from"])
-	if from == "" {
-		from = user
-	}
-	from = HeaderSafe(from)
-	to := SplitNotifyList(core.Str(n["email_to"]))
-	for i := range to {
-		to[i] = HeaderSafe(to[i])
-	}
-	subject = HeaderSafe(subject)
-	if host == "" || MailAddress(from) == "" || len(to) == 0 {
+	t := smtpTargetFrom(n)
+	if t.host == "" || MailAddress(t.from) == "" || len(t.to) == 0 {
 		return fmt.Errorf("邮件通知未配置完整（host/from/to）")
 	}
-	tlsOn := true
-	if b, ok := n["email_tls"].(bool); ok {
-		tlsOn = b
-	}
-	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
-	var conn net.Conn
-	var err error
-	conf := &tls.Config{ServerName: host}
-	if tlsOn && port == 465 {
-		// tls.Dial 不带连接超时，服务器不响应时可能永久挂住；改用带 Dialer 的变体。
-		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: smtpDialTimeout}, "tcp", addr, conf)
-	} else {
-		conn, err = net.DialTimeout("tcp", addr, smtpDialTimeout)
-	}
+	conn, err := t.dial()
 	if err != nil {
 		return err
 	}
@@ -321,65 +305,110 @@ func SendEmail(cfg core.Obj, subject, body string) error {
 	// 整个 SMTP 会话设总超时：连接建好后服务器若在 AUTH / DATA 阶段不回应，
 	// 也不能让通知 goroutine 或 /api/notify/test 一直挂住。
 	_ = conn.SetDeadline(time.Now().Add(smtpSessionTimeout))
-	c, err := smtp.NewClient(conn, host)
+	c, err := smtp.NewClient(conn, t.host)
 	if err != nil {
 		return err
 	}
 	defer c.Quit()
-	if tlsOn && port != 465 {
-		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fmt.Errorf("SMTP 服务器不支持 STARTTLS，已停止发送")
-		}
-		if err := c.StartTLS(conf); err != nil {
-			return err
-		}
-	}
-	if user != "" {
-		if ok, _ := c.Extension("AUTH"); !ok {
-			return fmt.Errorf("SMTP 服务器不支持 AUTH，已停止发送")
-		}
-		var auth smtp.Auth = smtp.PlainAuth("", user, pass, host)
-		if !tlsOn {
-			auth = &plainAuthInsecure{user: user, pass: pass, host: host}
-		}
-		if err := c.Auth(auth); err != nil {
-			return err
-		}
-	}
-	if err := c.Mail(MailAddress(from)); err != nil {
+	if err := t.startTLS(c); err != nil {
 		return err
 	}
-	for _, rcpt := range to {
+	if err := t.auth(c); err != nil {
+		return err
+	}
+	if err := c.Mail(MailAddress(t.from)); err != nil {
+		return err
+	}
+	for _, rcpt := range t.to {
 		if err := c.Rcpt(MailAddress(rcpt)); err != nil {
 			return err
 		}
 	}
+	return t.send(c, HeaderSafe(subject), body)
+}
+
+// smtpTargetFrom 取邮件配置：收件人按逗号/分号列表拆，头部都做 HeaderSafe。
+func smtpTargetFrom(n core.Obj) *smtpTarget {
+	t := &smtpTarget{
+		host:  core.Str(n["email_host"]),
+		user:  core.Str(n["email_user"]),
+		pass:  core.Str(n["email_pass"]),
+		from:  core.Str(n["email_from"]),
+		to:    SplitNotifyList(core.Str(n["email_to"])),
+		tlsOn: true,
+	}
+	if t.from == "" {
+		t.from = t.user
+	}
+	t.from = HeaderSafe(t.from)
+	for i := range t.to {
+		t.to[i] = HeaderSafe(t.to[i])
+	}
+	if b, ok := n["email_tls"].(bool); ok {
+		t.tlsOn = b
+	}
+	t.port = portOr(n["email_port"], 465)
+	t.addr = net.JoinHostPort(t.host, fmt.Sprintf("%d", t.port))
+	return t
+}
+
+// dial 建连接：465 走隐式 TLS（用带 Dialer 的变体，避免永久挂住），其余明文握手。
+func (t *smtpTarget) dial() (net.Conn, error) {
+	if t.tlsOn && t.port == 465 {
+		return tls.DialWithDialer(&net.Dialer{Timeout: smtpDialTimeout}, "tcp", t.addr, &tls.Config{ServerName: t.host})
+	}
+	return net.DialTimeout("tcp", t.addr, smtpDialTimeout)
+}
+
+// startTLS 非 465 的 TLS 端口走 STARTTLS；服务器不支持就直接停发，不降级到明文。
+func (t *smtpTarget) startTLS(c *smtp.Client) error {
+	if !t.tlsOn || t.port == 465 {
+		return nil
+	}
+	if ok, _ := c.Extension("STARTTLS"); !ok {
+		return fmt.Errorf("SMTP 服务器不支持 STARTTLS，已停止发送")
+	}
+	return c.StartTLS(&tls.Config{ServerName: t.host})
+}
+
+// auth 有账号才登录；关掉 TLS 时用不要求 TLS 的 PLAIN 实现，否则 PlainAuth 会拒绝。
+func (t *smtpTarget) auth(c *smtp.Client) error {
+	if t.user == "" {
+		return nil
+	}
+	if ok, _ := c.Extension("AUTH"); !ok {
+		return fmt.Errorf("SMTP 服务器不支持 AUTH，已停止发送")
+	}
+	var auth smtp.Auth = smtp.PlainAuth("", t.user, t.pass, t.host)
+	if !t.tlsOn {
+		auth = &plainAuthInsecure{user: t.user, pass: t.pass, host: t.host}
+	}
+	return c.Auth(auth)
+}
+
+// send 写 DATA 段：头部 + 空行 + 正文，写完关闭数据通道。
+func (t *smtpTarget) send(c *smtp.Client, subject, body string) error {
 	w, err := c.Data()
 	if err != nil {
 		return err
 	}
-	msgID := RandomHex(8)
 	hdr := []string{
-		"From: " + from,
-		"To: " + strings.Join(to, ", "),
+		"From: " + t.from,
+		"To: " + strings.Join(t.to, ", "),
 		"Subject: " + mime.QEncoding.Encode("UTF-8", subject),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
 		"Content-Transfer-Encoding: 8bit",
 		"Date: " + time.Now().Format(time.RFC1123Z),
-		"Message-ID: <" + msgID + "@MusicLibDoc>",
+		"Message-ID: <" + RandomHex(8) + "@MusicLibDoc>",
 		"",
 		body,
 	}
 	if _, err := w.Write([]byte(strings.Join(hdr, "\r\n"))); err != nil {
 		return err
 	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	return nil
+	return w.Close()
 }
-
 func ValidatedWecomURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !strings.EqualFold(u.Scheme, "https") ||
