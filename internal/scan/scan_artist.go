@@ -52,7 +52,9 @@ func parseArtist(raw string) ArtistInfo {
 	}
 	for _, chunk := range featCutRe.Split(rest, -1) {
 		for _, p := range artistSepRe.Split(chunk, -1) {
-			p = strings.Trim(p, " \t-—_·")
+			// 前导「.」「，」要一起剪掉：featCutRe 里的 `feat\.?` 会因为 `\b`
+			// 只能匹配到 "feat"、"周杰伦 feat. 费玉清" 就切出 ". 费玉清"。
+			p = strings.Trim(p, " \t-—_·.,，。")
 			if p == "" {
 				continue
 			}
