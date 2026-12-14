@@ -4,11 +4,9 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -42,57 +40,6 @@ func coverKind(source string) string {
 		return "netease"
 	case s == "qq" || s == "qq音乐" || s == "qqmusic" || s == "qq music":
 		return "qq"
-	}
-	return ""
-}
-
-func neteaseCoverURL(cfg Obj, albumID string) string {
-	for _, u := range NeteaseURLs("/api/v1/album/" + albumID) {
-		body, err := HttpGet(cfg, u, NeteaseHeaders(), ProviderCookie(cfg, "netease"))
-		if err != nil {
-			continue
-		}
-		var raw map[string]interface{}
-		if json.Unmarshal(body, &raw) != nil {
-			continue
-		}
-		if al, _ := raw["album"].(map[string]interface{}); al != nil {
-			if s := strings.TrimSpace(core.Str(al["picUrl"])); s != "" {
-				return normalizeImgURL(s)
-			}
-		}
-	}
-	return ""
-}
-
-func qqCoverURL(cfg Obj, albumMid string) string {
-	q := url.Values{}
-	q.Set("albummid", albumMid)
-	q.Set("format", "json")
-	q.Set("platform", "yqq")
-	q.Set("g_tk", "5381")
-	q.Set("uin", QqLoginUin(cfg))
-	q.Set("loginUin", QqLoginUin(cfg))
-	q.Set("hostUin", "0")
-	q.Set("inCharset", "utf8")
-	q.Set("outCharset", "utf-8")
-	body, err := HttpGet(cfg, QQAlbumInfoURL+"?"+q.Encode(),
-		QqHeaders(), ProviderCookie(cfg, "qq"))
-	if err != nil {
-		return ""
-	}
-	var raw map[string]interface{}
-	if json.Unmarshal(body, &raw) != nil {
-		return ""
-	}
-	d, _ := raw["data"].(map[string]interface{})
-	if d == nil {
-		return ""
-	}
-	for _, k := range []string{"photo", "front_pic", "frontPic", "cover", "pic"} {
-		if s := strings.TrimSpace(core.Str(d[k])); s != "" {
-			return normalizeImgURL(s)
-		}
 	}
 	return ""
 }

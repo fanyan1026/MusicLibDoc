@@ -353,3 +353,35 @@ var qqSource = &Source{
 		return htmlTagRe.ReplaceAllString(text, ""), err
 	},
 }
+
+func qqCoverURL(cfg Obj, albumMid string) string {
+	q := url.Values{}
+	q.Set("albummid", albumMid)
+	q.Set("format", "json")
+	q.Set("platform", "yqq")
+	q.Set("g_tk", "5381")
+	q.Set("uin", QqLoginUin(cfg))
+	q.Set("loginUin", QqLoginUin(cfg))
+	q.Set("hostUin", "0")
+	q.Set("inCharset", "utf8")
+	q.Set("outCharset", "utf-8")
+	body, err := HttpGet(cfg, QQAlbumInfoURL+"?"+q.Encode(),
+		QqHeaders(), ProviderCookie(cfg, "qq"))
+	if err != nil {
+		return ""
+	}
+	var raw map[string]interface{}
+	if json.Unmarshal(body, &raw) != nil {
+		return ""
+	}
+	d, _ := raw["data"].(map[string]interface{})
+	if d == nil {
+		return ""
+	}
+	for _, k := range []string{"photo", "front_pic", "frontPic", "cover", "pic"} {
+		if s := strings.TrimSpace(core.Str(d[k])); s != "" {
+			return normalizeImgURL(s)
+		}
+	}
+	return ""
+}

@@ -2,6 +2,7 @@ package provider
 
 // 网易云：检索、多入口、歌词与译文合并、Cookie 体检。
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -264,4 +265,86 @@ var neteaseSource = &Source{
 	On:     func(cfg Obj) bool { return ProviderOn(cfg, "netease") },
 	Search: SearchNetease,
 	Lyric:  neteaseLyricEx,
+}
+
+func neteaseCoverURL(cfg Obj, albumID string) string {
+	for _, u := range NeteaseURLs("/api/v1/album/" + albumID) {
+		body, err := HttpGet(cfg, u, NeteaseHeaders(), ProviderCookie(cfg, "netease"))
+		if err != nil {
+			continue
+		}
+		var raw map[string]interface{}
+		if json.Unmarshal(body, &raw) != nil {
+			continue
+		}
+		if al, _ := raw["album"].(map[string]interface{}); al != nil {
+			if s := strings.TrimSpace(core.Str(al["picUrl"])); s != "" {
+				return normalizeImgURL(s)
+			}
+		}
+	}
+	return ""
+}
+
+type neteaseArtist struct {
+	ID        int      `json:"id"`
+	Name      string   `json:"name"`
+	Alias     []string `json:"alias"`
+	Alia      []string `json:"alia"`
+	AlbumSize int      `json:"albumSize"`
+}
+
+type neteaseArtistSearch struct {
+	Result struct {
+		Artists []neteaseArtist `json:"artists"`
+	} `json:"result"`
+}
+
+// neteaseArtistLookup 必须由调用方透传 ctx（任务取消/请求超时），
+// 这样「取消任务」能立刻中断在途的网易云请求。
+func NeteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*neteaseArtist, error) {
+	return neteaseArtistLookupCtx(ctx, cfg, name)
+}
+
+func neteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*neteaseArtist, error) {
+	q := url.QueryEscape(name)
+	href := NeteaseWebBase + "/api/search/get/web?csrf_token=&s=" + q + "&type=100&offset=0&total=true&limit=5"
+	cookie := ""
+	if c, ok := cfg["cookies"].(Obj); ok {
+		cookie = core.Str(c["netease"])
+	}
+	body, err := HttpGetCtx(ctx, cfg, href, map[string]string{
+		"Referer": NeteaseWebBase + "/",
+		"Origin":  NeteaseWebBase,
+	}, cookie)
+	if err != nil {
+		return nil, err
+	}
+	var res neteaseArtistSearch
+	if err := json.Unmarshal(body, &res); err != nil {
+		return nil, err
+	}
+	target := ArtistNormKeySafe(name)
+	best := -1
+	bestScore := 99
+	for i, a := range res.Result.Artists {
+		score := 99
+		if ArtistNormKeySafe(a.Name) == target {
+			score = 0
+		} else {
+			for _, alias := range append(append([]string{}, a.Alias...), a.Alia...) {
+				if ArtistNormKeySafe(alias) == target {
+					score = 1
+					break
+				}
+			}
+		}
+		if score < bestScore || (score == bestScore && best >= 0 && a.AlbumSize > res.Result.Artists[best].AlbumSize) {
+			best, bestScore = i, score
+		}
+	}
+	if best < 0 {
+		return nil, nil
+	}
+	return &res.Result.Artists[best], nil
 }
