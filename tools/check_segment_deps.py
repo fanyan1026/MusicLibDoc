@@ -490,6 +490,16 @@ def main() -> int:
     edges: dict[tuple[str, str], set[str]] = {}   # (使用方, 定义方) -> 成员
     file_exports: dict[str, set[str]] = {}        # 文件 -> 自己导出的 "容器.成员"
     file_refs: dict[str, set[str]] = {}           # 文件 -> 引用到的 "容器.成员"
+
+    # 0：`MLD.actions.MLD.actions.fn()` 这类双前缀是迁移/批量替换留下的坏产物，
+    # 语法上能过 eslint、运行到才炸（点开任务栏关闭按钮就 TypeError），必须挡在门禁前。
+    double_prefix = re.compile(r"MLD\.([A-Za-z_$][\w$]*)\.MLD\.", re.M)
+    for p in files:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        for m in double_prefix.finditer(text):
+            line = text.count("\n", 0, m.start()) + 1
+            problems.append(f"{p.name}:{line}: 出现双前缀 `MLD.{m.group(1)}.MLD.`，改成单个前缀或裸名")
+
     for p in files:
         exports = esm_exports(p) if is_esm(p.name) else scan_file(p)[0]
         file_exports[p.name] = {f"{c}.{mem}" for c, members in exports.items()
