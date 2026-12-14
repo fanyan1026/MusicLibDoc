@@ -155,7 +155,7 @@ func QqSmartboxItems(cfg Obj, key string, limit int) []Candidate {
 		if id == "" {
 			id = it.ID.String()
 		}
-		out = append(out, Candidate{Source: "QQ音乐", ID: id, Title: it.Name,
+		out = append(out, Candidate{Source: LabelQQ, ID: id, Title: it.Name,
 			Artist: it.Singer, HasSync: true})
 	}
 	return out
@@ -221,7 +221,7 @@ func qqLegacySearch(cfg Obj, track Obj, limit int) []Candidate {
 		for _, x := range s.Singer {
 			names = append(names, x.Name)
 		}
-		out = append(out, Candidate{Source: "QQ音乐", ID: id, Title: s.SongName,
+		out = append(out, Candidate{Source: LabelQQ, ID: id, Title: s.SongName,
 			Artist: strings.Join(names, "/"), Album: s.AlbumName, Duration: s.Interval, HasSync: true})
 	}
 	return out
@@ -340,3 +340,16 @@ func DecodeMaybeBase64(s string) string {
 }
 
 var htmlTagRe = regexp.MustCompile(`<[^>]+>`)
+
+// qqSource 挂上 QQ 音乐的检索与取正文。QQ 的歌词常带 HTML 实体残留，
+// 统一在取正文的回调里剥掉标签，保证上层拿到的仍是纯 LRC。
+var qqSource = &Source{
+	Name:   "qq",
+	Label:  LabelQQ,
+	On:     func(cfg Obj) bool { return ProviderOn(cfg, "qq") },
+	Search: SearchQQ,
+	Lyric: func(cfg Obj, id string) (string, error) {
+		text, err := QqLyricEx(cfg, id)
+		return htmlTagRe.ReplaceAllString(text, ""), err
+	},
+}

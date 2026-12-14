@@ -116,7 +116,7 @@ func SearchNetease(cfg Obj, track Obj, limit int) []Candidate {
 		} else if m, ok := s["al"].(map[string]interface{}); ok {
 			album = core.Str(m["name"])
 		}
-		out = append(out, Candidate{Source: "网易云", ID: core.Str(s["id"]), Title: core.Str(s["name"]),
+		out = append(out, Candidate{Source: LabelNetease, ID: core.Str(s["id"]), Title: core.Str(s["name"]),
 			Artist: strings.Join(artists, "/"), Album: album, Duration: dur / 1000.0, HasSync: true})
 	}
 	return out
@@ -254,4 +254,14 @@ func NeteaseCookieHealth(cfg Obj, cookie string) CookieHealth {
 	}
 	return CookieHealth{State: "ok", Code: "cookie_ok_id", Params: Obj{"id": id},
 		Message: "登录有效（ID " + id + "）"}
+}
+
+// neteaseSource 保持网易云的检索与取正文能力：检索入口本身已按配置开关早退，
+// 这里再声明一次开关，让 SearchAll 在平台关闭时连调用都不发生。
+var neteaseSource = &Source{
+	Name:   "netease",
+	Label:  LabelNetease,
+	On:     func(cfg Obj) bool { return ProviderOn(cfg, "netease") },
+	Search: SearchNetease,
+	Lyric:  neteaseLyricEx,
 }

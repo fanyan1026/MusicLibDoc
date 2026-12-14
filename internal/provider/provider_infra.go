@@ -1,15 +1,7 @@
 package provider
 
-// 在线歌词源：LRCLIB / 网易云 / QQ 音乐（等值移植 1.8.38 的 core/providers.py）
-//
-// 与老版一致的关键点：
-//   - 国内优先：网易云 → QQ → LRCLIB（LRCLIB 是境外服务，慢且易限流，放最后兜底）
-//   - 候选取回时不带正文，正文按需 fetch_lyric（省请求、少触发风控）
-//   - 打分公式 score_candidate：标题 .55 / 艺人 .27 / 时长 .18，含语言版惩罚
-//   - 检索用「短名 + 文件名完整名」两档，混音/语言版本靠完整名才捞得回来
-//   - 本地繁体元数据保留原文检索，并补充简体关键词；候选评分统一繁简
-//   - 按 (source,id) 去重、按分数降序
-
+// 平台共享设施：拨号与传输、按主机限流、客户端池、任务取消上下文、开关与 Cookie 读取。
+// 各平台文件只描述自己的接口，不要在这里以外的地方另起一套限流或客户端池。
 import (
 	"context"
 	"fmt"
@@ -21,7 +13,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
@@ -294,49 +285,3 @@ func ProviderCookie(cfg Obj, name string) string {
 	}
 	return core.Str(c[name])
 }
-
-// 外部平台的固定入口。放在这里是为了让 Referer、Origin、接口路径和
-// 多入口候选共用同一份主机名，避免同一个域名在多个文件里各写一遍。
-const (
-	QQWebBase         = "https://y.qq.com"
-	MusicBrainzWSBase = "https://musicbrainz.org/ws/2"
-
-	// 项目自身地址，以及 GitHub Release 更新检查入口。
-	ProjectURL             = "https://github.com/fanyan1026/MusicLibDoc"
-	GitHubReleaseLatestURL = "https://api.github.com/repos/fanyan1026/MusicLibDoc/releases/latest"
-)
-
-// 下列入口是变量而非常量：单测需要把它们指到本地测试服务器，
-// 才能在不联网的前提下覆盖平台解析分支（与 neteaseHosts 的做法一致）。
-var (
-	NeteaseWebBase = "https://music.163.com"
-	QQAlbumInfoURL = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg"
-	LRCLIBAPIBase  = "https://lrclib.net/api/"
-)
-
-// NeteaseHosts 是网易云的候选入口。导出为变量而不是私有常量，是为了让
-// 上层包（如 albummeta）的单测也能把它指到本地测试服务器，验证解析分支。
-var NeteaseHosts = []string{NeteaseWebBase, "https://interface.music.163.com",
-	"https://interface3.music.163.com"}
-
-// ---------------- LRCLIB ----------------
-
-// ---------------- 网易云 ----------------
-
-// neteaseCookieHealth 检查网易云 Cookie 的登录态。
-// CookieHealth 是一份 Cookie 登录态体检结果。Message 是中文兜底，
-// Code/Params 供前端按 @api/<code> 本地化（昵称、ID 等动态值只放 Params）。
-type CookieHealth struct {
-	State   string
-	Code    string
-	Params  Obj
-	Message string
-}
-
-// ---------------- QQ 音乐 ----------------
-
-// ---------------- 统一入口 ----------------
-
-// chooseLyric 近似 1.8.38 的 choose.pick（无平台槽位时的检索择优路径）：
-// 抓前 4 个候选正文 → 按「时间轴是否能铺满音频」分档，再按综合分挑。
-var _ = utf8.RuneCountInString

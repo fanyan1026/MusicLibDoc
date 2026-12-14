@@ -21,7 +21,7 @@ func LrclibUA(cfg Obj) string {
 }
 func lrclibItem(it map[string]interface{}) Candidate {
 	return Candidate{
-		Source: "LRCLIB", ID: core.Str(it["id"]), Title: core.Str(it["trackName"]),
+		Source: LabelLRCLIB, ID: core.Str(it["id"]), Title: core.Str(it["trackName"]),
 		Artist: core.Str(it["artistName"]), Album: core.Str(it["albumName"]),
 		Duration: core.NumOr(it["duration"], 0), Text: core.Str(it["syncedLyrics"]),
 		HasSync: core.Str(it["syncedLyrics"]) != "",
@@ -91,4 +91,13 @@ func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
 		out = append(out, lrclibItem(it))
 	}
 	return out
+}
+
+// lrclibSource 只需检索：LRCLIB 的候选把 syncedLyrics 一起带回来了，
+// 所以 Lyric 留空，EnsureLyricEx 会直接返回候选自带的正文，不再多发一次请求。
+var lrclibSource = &Source{
+	Name:   "lrclib",
+	Label:  LabelLRCLIB,
+	On:     func(cfg Obj) bool { return ProviderOn(cfg, "lrclib") },
+	Search: searchLRCLIB,
 }
