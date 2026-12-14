@@ -26,6 +26,14 @@ LIMITS = {
 }
 
 FUNC_HEAD = re.compile(r"^func ")
+FUNC_NAME = re.compile(r"^func\s+(?:\([^)]*\)\s+)?([A-Za-z0-9_]+)")
+
+
+def func_label(rel, line_no, head):
+    """白名单键用「文件:函数名」，不用行号——行号会随无关改动漂移。"""
+    m = FUNC_NAME.match(head)
+    name = m.group(1) if m else f"line{line_no}"
+    return f"{rel}:{name}"
 
 
 def go_files():
@@ -80,7 +88,7 @@ def collect(limit):
             seen["files"].add((rel, len(lines)))
         for line_no, size, head in func_blocks(lines):
             if size > limit["max_func_lines"]:
-                seen["funcs"].add((f"{rel}:{line_no}", size))
+                seen["funcs"].add((func_label(rel, line_no, head), size))
     for pkg, n in pkg_count.items():
         if n > limit["max_pkg_files"]:
             seen["pkgs"].add((pkg, n))
@@ -129,7 +137,7 @@ def main():
                 violations.append(f"文件过大 {len(lines)} 行 > {limit['max_file_lines']}：{rel}")
         for line_no, size, head in func_blocks(lines):
             if size > limit["max_func_lines"]:
-                key = f"{rel}:{line_no}"
+                key = func_label(rel, line_no, head)
                 seen["funcs"].add(key)
                 if key not in allow["funcs"]:
                     violations.append(
