@@ -6,15 +6,16 @@ import "./09a-tools.esm.js";
 import "./09d0-regions-rules.esm.js";
 
 /*
- * @import cmd: on
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @export tools: catDirRowsFromConfig, catDirSeedRows, escapeAttr, orgCategoryTablePayload, orgRegionsPayload
+ * @import cmd: on
  * @import dom: $
  * @import regions: parseCategoryLines
- * @import tools: BUILTIN_CATS, BUILTIN_CAT_CODES
- * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import tools: BUILTIN_CATS, BUILTIN_CAT_CODES, MULTI_LANG_CODES
  */
 
-import { BUILTIN_CAT_CODES, BUILTIN_CATS } from "./09a-tools.esm.js";
+import { $ } from "./01-core.esm.js";
+import { BUILTIN_CAT_CODES, BUILTIN_CATS, MULTI_LANG_CODES } from "./09a-tools.esm.js";
 import { parseCategoryLines } from "./09d0-regions-rules.esm.js";
 
 /* ---------------- 地区类别表 ----------------
@@ -65,7 +66,7 @@ export function catDirRowsFromConfig(og) {
     // 这样清空「欧美」的国家码、或删掉自建类别后，刷新不会又长回来。
     let codes = own.length ? Array.from(new Set(own.concat(builtin))).sort() : builtin;
     // 「华语」是内置第一类，按索引取，避免在新文件里出现裸中文数据字面量。
-    if (cat === BUILTIN_CATS[0]) codes = codes.filter(c => !MLD.tools.MULTI_LANG_CODES.includes(c));
+    if (cat === BUILTIN_CATS[0]) codes = codes.filter(c => !MULTI_LANG_CODES.includes(c));
     return {
       cat: cat,
       dir: String(dirs[cat] || ""),
@@ -90,7 +91,7 @@ export function orgCategoryTablePayload() {
       if (c) map[c] = cat;
     });
   });
-  const rules = parseCategoryLines(MLD.dom.$("#cfgOrgCategories") ? MLD.dom.$("#cfgOrgCategories").value : "");
+  const rules = parseCategoryLines($("#cfgOrgCategories") ? $("#cfgOrgCategories").value : "");
   // 表格是类别清单的唯一依据：删掉一行后，分类规则里同名的旧行也要一起丢弃，
   // 否则下次 catDirRowsFromConfig 会从 categories 把这一行重新画回来。
   const tableRules = rules.filter(x => cats.includes(x.dir));
@@ -102,7 +103,6 @@ export function orgCategoryTablePayload() {
 
 /* 整理表单里「分类层」这一段：预览、执行、保存共用，避免预览用一套、入库用另一套。 */
 export function orgRegionsPayload() {
-  const $ = MLD.dom.$;
   const t = orgCategoryTablePayload();
   return {
     enabled: $("#cfgOrgRegionOn") ? $("#cfgOrgRegionOn").checked : true,

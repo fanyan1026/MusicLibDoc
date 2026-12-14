@@ -15,7 +15,7 @@
  */
 
 import { applyI18nDOM, tr, trApi } from "./00-i18n.js";
-import { $, API_BASE, apiUrl, toast } from "./01-core.esm.js";
+import { $, api, API_BASE, apiUrl, toast } from "./01-core.esm.js";
 import { initTheme, markEmbedded } from "./01a-theme.esm.js";
 import { loadConfig, loadLibrary, loadStatus } from "./02-library.esm.js";
 import { isNarrow, setMoreTools, setSidebar } from "./05-album-detail.esm.js";
@@ -32,7 +32,7 @@ const S = MLD.state;
   // 双保险：旧缓存页面/网关直接打开时，先看后端是否还没完成首次设置。
   // 未设置管理员凭据就回登录页，避免主界面先渲染再弹设置抽屉。
   try {
-    const health = await MLD.core.api("/api/health");
+    const health = await api("/api/health");
     S.viewer = !!(health && health.viewer);
     if (S.viewer) document.body.classList.add("viewer");
     if (health && health.config_corrupt) {

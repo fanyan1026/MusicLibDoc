@@ -347,6 +347,7 @@
         "main.updateSelInfo"
       ],
       "04b1-category-counts.esm.js": [
+        "main.MENU_TABS",
         "main.categoryCounts"
       ]
     },
@@ -1109,6 +1110,9 @@
       "06a-actions-core.esm.js": [
         "actions.syncJobbarSpace"
       ],
+      "08-jobs.esm.js": [
+        "jobs.JOB_FINAL"
+      ],
       "08a-job-result.esm.js": [
         "jobs.jobResultHtml"
       ],
@@ -1242,7 +1246,8 @@
       ],
       "09a-tools.esm.js": [
         "tools.BUILTIN_CATS",
-        "tools.BUILTIN_CAT_CODES"
+        "tools.BUILTIN_CAT_CODES",
+        "tools.MULTI_LANG_CODES"
       ],
       "09d0-regions-rules.esm.js": [
         "regions.parseCategoryLines"
@@ -2079,6 +2084,7 @@
       "01-core.esm.js": [
         "cmd.run",
         "core.API_BASE",
+        "core.NOTICE",
         "core.api",
         "core.closeNotice",
         "core.toast",

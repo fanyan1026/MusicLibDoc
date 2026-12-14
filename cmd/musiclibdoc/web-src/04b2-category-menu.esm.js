@@ -1,17 +1,17 @@
 /*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @export main: renderMenu
+ * @import cmd: run
  * @import core: esc, toast
  * @import dom: $, $$
  * @import i18n: tr
- * @import main: categoryCounts, updateSelInfo
- * @import cmd: run
- * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import main: MENU_TABS, categoryCounts, updateSelInfo
  */
 
 import { tr } from "./00-i18n.js";
 import { $, $$, esc, toast } from "./01-core.esm.js";
 import { updateSelInfo } from "./04a-selection.esm.js";
-import { categoryCounts } from "./04b1-category-counts.esm.js";
+import { MENU_TABS, categoryCounts } from "./04b1-category-counts.esm.js";
 
 const S = MLD.state;
 
@@ -45,7 +45,7 @@ export function renderMenu() {
   // 点进去是左侧列表 + 右侧内容的独立工作台。
   // 「最近入库」不是专辑口径，不挤进这一排类目；它的入口在左侧「乐库」组、
   // 「目录」旁边，点进去是左侧列表 + 右侧内容的工作台。
-  $("#filterChips").innerHTML = `<div class="menu-row">${MLD.main.MENU_TABS.map(tabHtml).join("")}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
+  $("#filterChips").innerHTML = `<div class="menu-row">${MENU_TABS.map(tabHtml).join("")}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
   const intakeN = $("#sideIntakeN");
   if (intakeN) intakeN.textContent = tr("{n} 首", { n: S.intakeCount || 0 });
   $$("#filterChips .menu-tab[data-filter]").forEach(b => b.addEventListener("click", () => {

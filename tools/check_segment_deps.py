@@ -194,6 +194,24 @@ def esm_export_names(text: str) -> set[str]:
     return names
 
 
+def esm_export_alias_map(path: Path) -> dict[str, str]:
+    """`export { local as public }` 的公共名 -> 本地名；没有别名的导出不进表。
+
+    头部声明必须保住 `public=local` 这种写法：`ns_attach_lines` 就是照它生成
+    `Object.assign(MLD.events, { jobs: bindJobsEvents })` 的，丢成裸名会变成 `{ jobs }`，
+    产物里直接 ReferenceError（`bindJobsEvents` 定义了却没人用、`jobs` 未定义）。
+    """
+    out: dict[str, str] = {}
+    for m in ESM_EXPORT_ALIAS.finditer(path.read_text(encoding="utf-8", errors="replace")):
+        for item in m.group(1).split(","):
+            item = item.strip()
+            if " as " in item:
+                local, public = (x.strip() for x in item.split(" as ", 1))
+                if public and local:
+                    out[public] = local
+    return out
+
+
 def is_esm(name: str) -> bool:
     return name.endswith(".esm.js")
 
@@ -353,17 +371,21 @@ def strongly_connected(nodes: list[str], edges: dict[tuple[str, str], set[str]])
 
 
 def build_header(name: str, exports_by_file: dict[str, set[str]],
-                 refs_by_file: dict[str, set[str]]) -> tuple[list[str], set[str], set[str]]:
+                 refs_by_file: dict[str, set[str]],
+                 aliases: dict[str, str] | None = None) -> tuple[list[str], set[str], set[str]]:
     """生成某段的头部声明：返回 (行列表, 引用集合, 导出集合)。
 
     行顺序固定：@export 在前（按命名空间字母序），@import 在后。
+    别名的导出写成 `公共名=本地名`，构建时靠它生成 `{ 公共名: 本地名 }` 的挂载语句。
     """
+    aliases = aliases or {}
     lines: list[str] = []
     ex_ns: dict[str, list[str]] = {}
     im_ns: dict[str, list[str]] = {}
     for item in sorted(exports_by_file.get(name, set())):
         c, mem = item.split(".", 1)
-        ex_ns.setdefault(c, []).append(mem)
+        local = aliases.get(mem)
+        ex_ns.setdefault(c, []).append(f"{mem}={local}" if local and local != mem else mem)
     for item in sorted(refs_by_file.get(name, set())):
         c, mem = item.split(".", 1)
         im_ns.setdefault(c, []).append(mem)
@@ -612,7 +634,8 @@ def main() -> int:
             return 1
         changed = 0
         for p in files:
-            want = build_header(p.name, file_exports, file_refs)
+            aliases = esm_export_alias_map(p) if is_esm(p.name) else {}
+            want = build_header(p.name, file_exports, file_refs, aliases)
             have = header_decls(p.read_text(encoding="utf-8", errors="replace"))
             if want[1:] == have:
                 continue

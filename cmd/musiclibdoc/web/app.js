@@ -1758,7 +1758,7 @@ const { tr } = MLD.i18n;
 const { $, $$ } = MLD.dom;
 const { esc, toast } = MLD.core;
 const { updateSelInfo } = MLD.main;
-const { categoryCounts } = MLD.main;
+const { MENU_TABS, categoryCounts } = MLD.main;
 
 /*
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -1796,7 +1796,7 @@ function renderMenu() {
   // 点进去是左侧列表 + 右侧内容的独立工作台。
   // 「最近入库」不是专辑口径，不挤进这一排类目；它的入口在左侧「乐库」组、
   // 「目录」旁边，点进去是左侧列表 + 右侧内容的工作台。
-  $("#filterChips").innerHTML = `<div class="menu-row">${MLD.main.MENU_TABS.map(tabHtml).join("")}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
+  $("#filterChips").innerHTML = `<div class="menu-row">${MENU_TABS.map(tabHtml).join("")}</div>${scopeTab ? `<div class="menu-row scope-row">${scopeTab}</div>` : ""}`;
   const intakeN = $("#sideIntakeN");
   if (intakeN) intakeN.textContent = tr("{n} 首", { n: S.intakeCount || 0 });
   $$("#filterChips .menu-tab[data-filter]").forEach(b => b.addEventListener("click", () => {
@@ -5517,6 +5517,7 @@ const { tr, trJobLog, trJobMessage, trJobTitle } = MLD.i18n;
 const { $ } = MLD.dom;
 const { esc, jobPct } = MLD.core;
 const { syncJobbarSpace } = MLD.actions;
+const { JOB_FINAL } = MLD.jobs;
 const { renderJobDetail } = MLD.jobs;
 
 /*
@@ -5549,7 +5550,7 @@ function renderJob(j) {
   cancelBtn.disabled = j.status === "cancelling";
   $("#jobLog").innerHTML = (j.logs || []).map(l =>
     `<div class="l-${esc(l.l)}">${esc(l.t)} ${esc(trJobLog(l))}</div>`).join("");
-  const finished = MLD.jobs.JOB_FINAL.includes(j.status);
+  const finished = JOB_FINAL.includes(j.status);
   const resultHtml = jobResultHtml(j, finished);
   if (resultHtml) {
     $("#jobResult").classList.remove("hidden");
@@ -6666,7 +6667,8 @@ MLD.tools = MLD.tools || {};
 Object.assign(MLD.tools, { BUILTIN_CATS, BUILTIN_CAT_CODES, MULTI_LANG_CODES, fillOrgForm });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const { BUILTIN_CAT_CODES, BUILTIN_CATS } = MLD.tools;
+const { $ } = MLD.dom;
+const { BUILTIN_CAT_CODES, BUILTIN_CATS, MULTI_LANG_CODES } = MLD.tools;
 const { parseCategoryLines } = MLD.regions;
 
 /*
@@ -6721,7 +6723,7 @@ function catDirRowsFromConfig(og) {
     // 这样清空「欧美」的国家码、或删掉自建类别后，刷新不会又长回来。
     let codes = own.length ? Array.from(new Set(own.concat(builtin))).sort() : builtin;
     // 「华语」是内置第一类，按索引取，避免在新文件里出现裸中文数据字面量。
-    if (cat === BUILTIN_CATS[0]) codes = codes.filter(c => !MLD.tools.MULTI_LANG_CODES.includes(c));
+    if (cat === BUILTIN_CATS[0]) codes = codes.filter(c => !MULTI_LANG_CODES.includes(c));
     return {
       cat: cat,
       dir: String(dirs[cat] || ""),
@@ -6746,7 +6748,7 @@ function orgCategoryTablePayload() {
       if (c) map[c] = cat;
     });
   });
-  const rules = parseCategoryLines(MLD.dom.$("#cfgOrgCategories") ? MLD.dom.$("#cfgOrgCategories").value : "");
+  const rules = parseCategoryLines($("#cfgOrgCategories") ? $("#cfgOrgCategories").value : "");
   // 表格是类别清单的唯一依据：删掉一行后，分类规则里同名的旧行也要一起丢弃，
   // 否则下次 catDirRowsFromConfig 会从 categories 把这一行重新画回来。
   const tableRules = rules.filter(x => cats.includes(x.dir));
@@ -6758,7 +6760,6 @@ function orgCategoryTablePayload() {
 
 /* 整理表单里「分类层」这一段：预览、执行、保存共用，避免预览用一套、入库用另一套。 */
 function orgRegionsPayload() {
-  const $ = MLD.dom.$;
   const t = orgCategoryTablePayload();
   return {
     enabled: $("#cfgOrgRegionOn") ? $("#cfgOrgRegionOn").checked : true,
@@ -7296,6 +7297,7 @@ const { $ } = MLD.dom;
 const { api, toast } = MLD.core;
 const { renderTrackResults } = MLD.library;
 const { pollJobs } = MLD.jobs;
+const { orgMarkPreviewStale } = MLD.organize;
 const { scheduleLibRefresh } = MLD.jobs;
 
 /*
@@ -7329,8 +7331,7 @@ async function finishWatcher(w, j) {
     await scheduleLibRefresh();
     // 扫描 / 自动入库 / 整理 / CUE 分割或补标签都会改变待整理目录里的文件。
     // 任务收尾后把整理预览标成过期，避免用户回到待整理页还看到切分前的旧行。
-    if (["scan", "auto", "watchscan", "resolve", "organize", "cue"].includes(kind)
-        && typeof MLD.organize?.orgMarkPreviewStale === "function") MLD.organize.orgMarkPreviewStale();
+    if (["scan", "auto", "watchscan", "resolve", "organize", "cue"].includes(kind)) orgMarkPreviewStale();
     // 修复任务：补抬头这类改动只落在单曲记录上，整库刷新偶尔会慢一拍；
     // 直接按 summary.applied 里的 id 拉最新记录就地刷新，点完立刻能看到问题消失。
     const done = ((j.summary || {}).applied || []).filter(a => a && a.id);
@@ -9249,6 +9250,7 @@ const { $, $$ } = MLD.dom;
 const { api, esc, toast } = MLD.core;
 const { hideModal, showModal } = MLD.ui;
 const { checkCookies } = MLD.services;
+const { loadOrgStyle } = MLD.regions;
 const { loadCacheInfo } = MLD.settings;
 const { loadDirProbe, stopDirProbeTimer } = MLD.settings;
 
@@ -9302,7 +9304,7 @@ function setDrawerTab(name) {
   if (name === "library") {
     loadCacheInfo();
     if (MLD.shared.drawerOpen) loadDirProbe();
-    if (typeof MLD.regions?.loadOrgStyle === "function") MLD.regions.loadOrgStyle();
+    loadOrgStyle();
   } else {
     stopDirProbeTimer();
     if (MLD.shared.cacheBusyTimer) { clearTimeout(MLD.shared.cacheBusyTimer); MLD.shared.cacheBusyTimer = null; }
@@ -9942,7 +9944,7 @@ Object.assign(MLD.events, { settings: bindSettingsEvents });
 const { tr } = MLD.i18n;
 const { restoreMode, saveMode } = MLD.stateApi;
 const { $, $$ } = MLD.dom;
-const { api, API_BASE, closeNotice, toast } = MLD.core;
+const { NOTICE, api, API_BASE, closeNotice, toast } = MLD.core;
 const { selectCurrentList } = MLD.main;
 const { bindGridSearch } = MLD.detail;
 const { startJob, syncJobbarSpace } = MLD.actions;
@@ -10029,7 +10031,7 @@ function bindJobsEvents() {
   bindGridSearch();
   $("#jobDetail").addEventListener("click", () => openJobDetail());
   $("#jobModalClose").addEventListener("click", () => closeJobDetail());
-  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); MLD.actions.MLD.actions.syncJobbarSpace(); });
+  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); syncJobbarSpace(); });
   $("#jobCancel").addEventListener("click", () => cancelJob());
   $("#modalClose").addEventListener("click", () => hideModal());
   $("#noticeClose").addEventListener("click", closeNotice);
@@ -10043,7 +10045,7 @@ function bindJobsEvents() {
     if (!$("#drawer").classList.contains("hidden")) return closeDrawer();
   });
   $("#noticeCopy").addEventListener("click", async () => {
-    const text = MLD.core.NOTICE.msg || "";
+    const text = NOTICE.msg || "";
     try {
       await navigator.clipboard.writeText(text);
       toast(tr("已复制到剪贴板"));
@@ -10086,7 +10088,7 @@ MLD.init.register(bindEvents);
 (function (MLD) {
 const { applyI18nDOM, tr, trApi } = MLD.i18n;
 const { $ } = MLD.dom;
-const { API_BASE, apiUrl, toast } = MLD.core;
+const { api, API_BASE, apiUrl, toast } = MLD.core;
 const { initTheme, markEmbedded } = MLD.core;
 const { loadConfig, loadLibrary, loadStatus } = MLD.library;
 const { isNarrow, setMoreTools, setSidebar } = MLD.detail;
@@ -10110,7 +10112,7 @@ const S = MLD.state;
   // 双保险：旧缓存页面/网关直接打开时，先看后端是否还没完成首次设置。
   // 未设置管理员凭据就回登录页，避免主界面先渲染再弹设置抽屉。
   try {
-    const health = await MLD.core.api("/api/health");
+    const health = await api("/api/health");
     S.viewer = !!(health && health.viewer);
     if (S.viewer) document.body.classList.add("viewer");
     if (health && health.config_corrupt) {

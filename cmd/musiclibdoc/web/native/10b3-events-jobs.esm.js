@@ -18,30 +18,30 @@ import "./10a-bind-menu.esm.js";
 
 /* 任务、弹窗与全局事件：扫描、选择、任务详情、Esc、复制、模式切换。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+
+
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @export events: jobs=bindJobsEvents
  * @import about: checkUpdateNow
  * @import actions: startJob, syncJobbarSpace
- * @import core: api, API_BASE, closeNotice, toast
+ * @import cmd: run
+ * @import core: API_BASE, NOTICE, api, closeNotice, toast
  * @import detail: bindGridSearch
  * @import dom: $, $$
  * @import i18n: tr
  * @import jobs: cancelJob, closeJobDetail, openJobDetail
  * @import main: selectCurrentList
-
  * @import nav: bindMenuActions
-
- * @import pages.settings: openAutoModal
+ * @import pages: settings.openAutoModal
  * @import settings: openDrawer
  * @import stateApi: restoreMode, saveMode
  * @import tools: closeDrawer, closeToolPage
-
  * @import ui: hideModal
- * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
- * @import cmd: run
  */
 
 const { tr } = MLD.i18n;import { restoreMode, saveMode } from "./00-state2-schema.esm.js";
-import { $, $$, api, API_BASE, closeNotice, toast } from "./01-core.esm.js";
+import { $, $$, NOTICE, api, API_BASE, closeNotice, toast } from "./01-core.esm.js";
 import { selectCurrentList } from "./04d1-tool-actions.esm.js";
 import { bindGridSearch } from "./05a-album-grid.esm.js";
 import { startJob, syncJobbarSpace } from "./06a-actions-core.esm.js";
@@ -120,7 +120,7 @@ function bindJobsEvents() {
   bindGridSearch();
   $("#jobDetail").addEventListener("click", () => openJobDetail());
   $("#jobModalClose").addEventListener("click", () => closeJobDetail());
-  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); MLD.actions.MLD.actions.syncJobbarSpace(); });
+  $("#jobClose").addEventListener("click", () => { $("#jobbar").classList.add("hidden"); $("#jobbarSlot").classList.add("hidden"); syncJobbarSpace(); });
   $("#jobCancel").addEventListener("click", () => cancelJob());
   $("#modalClose").addEventListener("click", () => hideModal());
   $("#noticeClose").addEventListener("click", closeNotice);
@@ -134,7 +134,7 @@ function bindJobsEvents() {
     if (!$("#drawer").classList.contains("hidden")) return closeDrawer();
   });
   $("#noticeCopy").addEventListener("click", async () => {
-    const text = MLD.core.NOTICE.msg || "";
+    const text = NOTICE.msg || "";
     try {
       await navigator.clipboard.writeText(text);
       toast(tr("已复制到剪贴板"));

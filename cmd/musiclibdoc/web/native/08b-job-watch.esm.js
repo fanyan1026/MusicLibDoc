@@ -24,6 +24,7 @@ import "./09b-organize.esm.js";
 const { tr, trApiItem, trJobLog, trServer } = MLD.i18n;import { $, api, toast } from "./01-core.esm.js";
 import { renderTrackResults } from "./02b1-library-track-stats.esm.js";
 import { pollJobs } from "./08a2-job-list.esm.js";
+import { orgMarkPreviewStale } from "./09b-organize.esm.js";
 import { scheduleLibRefresh } from "./08b1-lib-refresh.esm.js";
 
 const S = MLD.state;
@@ -52,8 +53,7 @@ export async function finishWatcher(w, j) {
     await scheduleLibRefresh();
     // 扫描 / 自动入库 / 整理 / CUE 分割或补标签都会改变待整理目录里的文件。
     // 任务收尾后把整理预览标成过期，避免用户回到待整理页还看到切分前的旧行。
-    if (["scan", "auto", "watchscan", "resolve", "organize", "cue"].includes(kind)
-        && typeof MLD.organize?.orgMarkPreviewStale === "function") MLD.organize.orgMarkPreviewStale();
+    if (["scan", "auto", "watchscan", "resolve", "organize", "cue"].includes(kind)) orgMarkPreviewStale();
     // 修复任务：补抬头这类改动只落在单曲记录上，整库刷新偶尔会慢一拍；
     // 直接按 summary.applied 里的 id 拉最新记录就地刷新，点完立刻能看到问题消失。
     const done = ((j.summary || {}).applied || []).filter(a => a && a.id);

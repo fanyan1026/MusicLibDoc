@@ -14,6 +14,7 @@ import { tr, trAuditAction } from "./00-i18n.js";
 import { $, $$, api, esc, toast } from "./01-core.esm.js";
 import { hideModal, showModal } from "./07-modal.esm.js";
 import { checkCookies } from "./09a2d-services-cookie-check.esm.js";
+import { loadOrgStyle } from "./09d-regions.esm.js";
 import { loadCacheInfo } from "./09g-settings-panels.esm.js";
 import { loadDirProbe, stopDirProbeTimer } from "./09g3-settings-dirprobe.esm.js";
 
@@ -63,7 +64,7 @@ export function setDrawerTab(name) {
   if (name === "library") {
     loadCacheInfo();
     if (MLD.shared.drawerOpen) loadDirProbe();
-    if (typeof MLD.regions?.loadOrgStyle === "function") MLD.regions.loadOrgStyle();
+    loadOrgStyle();
   } else {
     stopDirProbeTimer();
     if (MLD.shared.cacheBusyTimer) { clearTimeout(MLD.shared.cacheBusyTimer); MLD.shared.cacheBusyTimer = null; }

@@ -3,22 +3,24 @@ import { MLD } from "./00-mld.js";
 import "./00-state.esm.js";
 import "./01-core.esm.js";
 import "./06a-actions-core.esm.js";
+import "./08-jobs.esm.js";
 import "./08a-job-result.esm.js";
 import "./08a1-job-modal.esm.js";
 
 /*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  * @export jobs: renderJob
  * @import actions: syncJobbarSpace
+ * @import cmd: on, run
  * @import core: esc, jobPct
  * @import dom: $
  * @import i18n: tr, trJobLog, trJobMessage, trJobTitle
- * @import jobs: jobResultHtml, renderJobDetail
- * @import cmd: on, run
- * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import jobs: JOB_FINAL, jobResultHtml, renderJobDetail
  */
 
 const { tr, trJobLog, trJobMessage, trJobTitle } = MLD.i18n;import { $, esc, jobPct } from "./01-core.esm.js";
 import { syncJobbarSpace } from "./06a-actions-core.esm.js";
+import { JOB_FINAL } from "./08-jobs.esm.js";
 import { renderJobDetail } from "./08a1-job-modal.esm.js";
 
 const S = MLD.state;
@@ -47,7 +49,7 @@ export function renderJob(j) {
   cancelBtn.disabled = j.status === "cancelling";
   $("#jobLog").innerHTML = (j.logs || []).map(l =>
     `<div class="l-${esc(l.l)}">${esc(l.t)} ${esc(trJobLog(l))}</div>`).join("");
-  const finished = MLD.jobs.JOB_FINAL.includes(j.status);
+  const finished = JOB_FINAL.includes(j.status);
   const resultHtml = jobResultHtml(j, finished);
   if (resultHtml) {
     $("#jobResult").classList.remove("hidden");
