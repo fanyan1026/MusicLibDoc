@@ -20,8 +20,9 @@ import (
 func fixTempDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("TRIM_PKGVAR", dir)
-	store.InitPathsForTest()
+	// 歌词文本动作现在会校验「歌词落在当前音乐目录内」，测试也必须把临时目录
+	// 配成音乐目录，否则这些动作会被权限检查直接拒绝。
+	allowMusicDirForTest(t, dir)
 	return dir
 }
 

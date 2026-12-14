@@ -292,8 +292,13 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleLibraryTopDirs 列出库根下的第一层文件夹名，候选由服务层算，这里只回写。
+// 只读访客只拿文件夹名：roots 是音乐目录的 NAS 绝对路径，和 /api/config 里
+// 刻意抹掉的 music_dirs 属于同一类信息，不能从这个口子漏出去。
 func (s *Server) handleLibraryTopDirs(w http.ResponseWriter, r *http.Request) {
 	names, roots := s.App.TopDirs()
+	if GatewayViewer(r) {
+		roots = []string{}
+	}
 	WriteJSON(w, 200, core.Obj{"names": names, "roots": roots})
 }
 

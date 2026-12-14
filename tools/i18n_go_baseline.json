@@ -1,5 +1,6 @@
 {
   "items": [
+    "cmd/musiclibdoc/serve.go::Socket 已有进程在监听，疑似重复启动，拒绝删除：%s",
     "cmd/musiclibdoc/serve.go::路径已存在且不是 Unix Socket，拒绝删除：%s",
     "internal/albummeta/albummeta_api.go::曲目不存在",
     "internal/cue/cue.go::cue 为空",
@@ -39,6 +40,7 @@
     "internal/fix/fix_audio.go::歌词改名失败，已回滚音频：%v",
     "internal/fix/fix_audio.go::歌词目标路径不在音乐目录内，已拒绝写入",
     "internal/fix/fix_audio.go::没有可写回的外挂 .lrc",
+    "internal/fix/fix_audio.go::目标歌词已被其他曲目使用，已拒绝改用（会两首共用一份歌词）",
     "internal/fix/fix_audio.go::缺少可写入的标签字段",
     "internal/fix/fix_audio.go::这张专辑还没有平台刮削的真实标签，请先点「刮削标签与封面」或手动选择专辑版本",
     "internal/fix/fix_audio.go::音频里没有内嵌歌词",
@@ -48,6 +50,7 @@
     "internal/fix/fix_lrc_file.go::目标文件已存在：",
     "internal/fix/fix_lrc_file.go::规范歌词已不存在：",
     "internal/fix/fix_lrc_text.go::歌词文件不存在",
+    "internal/fix/fix_lrc_text.go::歌词路径不在当前音乐目录内，已拒绝改写",
     "internal/fix/fix_lrc_text.go::没有可整理的歌词文件",
     "internal/fix/fix_lrc_text.go::没有可转换的歌词文件",
     "internal/fix/fix_lrc_text.go::没有时间轴，无法清理，建议重新下载",
@@ -57,6 +60,7 @@
     "internal/fix/rename_plan.go::未开启「允许重命名音频文件」",
     "internal/fix/rename_plan.go::歌词路径不在音乐目录内，已拒绝重命名",
     "internal/fix/rename_plan.go::没有找到可改用的规范歌词",
+    "internal/fix/rename_plan.go::目标歌词已被其他曲目使用，已拒绝改用（会两首共用一份歌词）",
     "internal/fix/rename_plan.go::目标歌词路径是目录，无法改用同名歌词：",
     "internal/fix/rename_plan.go::缺少音频或歌词路径，无法计算目标文件名",
     "internal/fix/rename_plan.go::缺少音频标题标签，无法生成目标文件名",

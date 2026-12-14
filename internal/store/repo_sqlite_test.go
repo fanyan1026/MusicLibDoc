@@ -220,3 +220,15 @@ func TestDiffDBIgnoresMetaNoise(t *testing.T) {
 		t.Fatalf("变化的 updated 应进入差集")
 	}
 }
+
+// 迁移计数必须和 saveAll 用同一套过滤：saveAll 跳过非对象条目，countDBRows
+// 以前按 len() 全算。两者不一致时迁移会被判「校验失败」并把新库删掉。
+func TestCountDBRowsIgnoresNonObjectEntries(t *testing.T) {
+	db := core.Obj{
+		"tracks": core.Obj{"x": core.Obj{"id": "x"}, "broken": nil, "weird": "text"},
+		"albums": core.Obj{"a": nil},
+	}
+	if got := countDBRows(db); got != 1 {
+		t.Fatalf("只应统计对象条目，实际 %d", got)
+	}
+}

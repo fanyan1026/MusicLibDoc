@@ -214,6 +214,26 @@ func (m *Manager) watchdog(j *Job) {
 	}
 }
 
+// ActiveCount 返回某类任务「正在运行 + 排队」的数量，供接口做入队闸门。
+// 只读 Kind 字段（创建后不再改），不碰每个任务的 Job.mu，避免 Default.mu
+// 与 Job.mu 的锁序问题。
+func ActiveCount(kind string) int {
+	Default.mu.Lock()
+	defer Default.mu.Unlock()
+	n := 0
+	for _, j := range Default.Running {
+		if j.Kind == kind {
+			n++
+		}
+	}
+	for _, j := range Default.Queue {
+		if j.Kind == kind {
+			n++
+		}
+	}
+	return n
+}
+
 // finish 是唯一的任务收尾入口。看门狗和正常结束都可能调用，finishOnce
 // 保证只会释放一次槽位、只调度一次下一任务。
 func (m *Manager) finish(j *Job) {

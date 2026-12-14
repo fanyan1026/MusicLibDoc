@@ -87,6 +87,11 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 	newLrc := core.Str(pl["new_lrc"])
 	moveLrc, _ := pl["move_lrc"].(bool)
 	adoptLrc, _ := pl["adopt_lrc"].(bool)
+	if adoptLrc && lrcOwnedByOther(newLrc, core.Str(track["id"])) {
+		// 计划可能已经过期（期间别的曲目改用了这份歌词）：执行前再查一次，
+		// 避免两首歌共用一份 .lrc。
+		return "", errors.New("目标歌词已被其他曲目使用，已拒绝改用（会两首共用一份歌词）")
+	}
 	if dryRun {
 		return "音频重命名 → " + expected + renameSuffix(moveLrc, adoptLrc), nil
 	}

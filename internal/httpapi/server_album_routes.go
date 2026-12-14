@@ -154,10 +154,22 @@ func applyNoTimelineLyric(j *jobs.Job, id string, rec, base core.Obj, dryRun boo
 }
 
 func (s *Server) handleAlbumVersions(w http.ResponseWriter, r *http.Request) {
+	if GatewayViewer(r) {
+		// 每次调用都会起后台任务，且任务要串行打多平台接口。只读访客不该有这个
+		// 能力：既会占用队列把管理员发起的扫描排到后面，也是一条不必登录就能
+		// 反复触发的出口。
+		WriteErrC(w, 403, "viewer_readonly", "只读访客不能查询专辑版本", nil)
+		return
+	}
 	q := r.URL.Query()
 	// 串行搜索多平台并拉专辑详情，改为后台任务避免网关超时（504）。
 	req := core.Obj{"album_id": q.Get("album_id"), "album_name": q.Get("album_name"),
 		"artist": q.Get("artist"), "platforms": q.Get("platforms")}
+	if jobs.ActiveCount("album_versions") >= 8 {
+		// 同一类任务最多同时在跑/排队 8 个：重复刷新页面就能把队列堆满。
+		WriteErrC(w, 429, "too_many_jobs", "专辑版本查询排队过多，请稍后再试", nil)
+		return
+	}
 	j := jobs.StartAlbumVersions(req, "查询专辑版本")
 	WriteJSON(w, 200, j.Snapshot())
 }

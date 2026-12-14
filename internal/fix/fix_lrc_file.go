@@ -89,7 +89,11 @@ func findOrphanLrcForTrack(track Obj) string {
 				if 3 > score {
 					score = 3
 				}
-			case strings.Contains(cs, s) || strings.Contains(s, cs):
+			case len([]rune(cs)) >= 2 && len([]rune(s)) >= 2 &&
+				(strings.Contains(cs, s) || strings.Contains(s, cs)):
+				// 包含匹配要求两边都至少 2 个字：单字键（A、Love 的首字母）会命中
+				// 目录里所有含该字的歌词，A.lrc 被配给 AB.flac、Love.lrc 被配给
+				// Lover.flac，而且改名没有留底，配错了无法回溯。
 				if 2 > score {
 					score = 2
 				}

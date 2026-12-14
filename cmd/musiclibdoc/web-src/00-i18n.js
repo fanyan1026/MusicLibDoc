@@ -154,6 +154,8 @@ const I18N_TEXT = {
     "@api/method_get_only": "This endpoint only accepts GET.",
     "@api/method_get_post_only": "This endpoint only accepts GET or POST.",
     "@api/track_not_found": "Track not found.",
+    "@api/viewer_readonly": "Read-only guests cannot perform this action.",
+    "@api/too_many_jobs": "Too many tasks of this kind are queued. Try again later.",
     "@api/album_not_found": "Album not found.",
     "@api/album_not_found_or_empty": "Album not found or has no tracks.",
     "@api/job_not_found": "Job not found.",

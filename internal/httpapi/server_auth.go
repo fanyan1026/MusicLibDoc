@@ -124,6 +124,16 @@ func ConfigForViewer(cfg core.Obj) core.Obj {
 		cp["music_dirs_redacted"] = len(dirs)
 	}
 	cp["music_dirs"] = []interface{}{}
+	// 整理的目标目录/收件箱同样是 NAS 绝对路径（organize.root / organize.inbox），
+	// 访客能看到就等于把目录结构漏出去：抹掉路径、只留「是否已配置」。
+	if o, ok := cp["organize"].(core.Obj); ok {
+		o2 := core.CopyObj(o)
+		o2["root_set"] = core.Str(o2["root"]) != ""
+		o2["inbox_set"] = core.Str(o2["inbox"]) != ""
+		o2["root"] = ""
+		o2["inbox"] = ""
+		cp["organize"] = o2
+	}
 	return cp
 }
 

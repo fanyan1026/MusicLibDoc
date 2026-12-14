@@ -311,14 +311,39 @@ var audioRelocate struct {
 	byName map[string][]string
 }
 
+// audioIndexBuild 让并发构建排队，只做一次整库遍历。它不能和 audioRelocate
+// 合成一把锁：遍历要走 SMB/NFS 上的整个音乐目录，卡住时若持有 audioRelocate，
+// 所有路径失效的试听请求都会一起挂死。
+var audioIndexBuild sync.Mutex
+
 // 建/刷新音频文件名索引（5 分钟缓存，只在首次路径失效时才真正遍历）。
+// 遍历在锁外进行，只在发布结果时短暂持 audioRelocate。
 func ensureAudioIndex(dirs []string) {
 	key := strings.Join(dirs, "\x00")
-	audioRelocate.Lock()
-	defer audioRelocate.Unlock()
-	if audioRelocate.byName != nil && audioRelocate.dirKey == key && time.Since(audioRelocate.at) <= audioRelocateIndexTTL {
+	if audioIndexFresh(key) {
 		return
 	}
+	audioIndexBuild.Lock()
+	defer audioIndexBuild.Unlock()
+	if audioIndexFresh(key) {
+		return // 排在后面的那一路：前一个已经建好了
+	}
+	idx := buildAudioIndex(dirs)
+	audioRelocate.Lock()
+	audioRelocate.byName, audioRelocate.dirKey, audioRelocate.at = idx, key, time.Now()
+	audioRelocate.Unlock()
+}
+
+// audioIndexFresh 判断缓存是否可直接用（按目录键 + 5 分钟有效期）。
+func audioIndexFresh(key string) bool {
+	audioRelocate.Lock()
+	defer audioRelocate.Unlock()
+	return audioRelocate.byName != nil && audioRelocate.dirKey == key &&
+		time.Since(audioRelocate.at) <= audioRelocateIndexTTL
+}
+
+// buildAudioIndex 遍历音乐目录，按「小写繁简归一的文件名」收集音频路径。
+func buildAudioIndex(dirs []string) map[string][]string {
 	idx := map[string][]string{}
 	for _, d := range dirs {
 		if strings.TrimSpace(d) == "" {
@@ -346,7 +371,7 @@ func ensureAudioIndex(dirs []string) {
 			return nil
 		})
 	}
-	audioRelocate.byName, audioRelocate.dirKey, audioRelocate.at = idx, key, time.Now()
+	return idx
 }
 
 // 库内 path 失效时按文件名重新定位同名文件。多份同名（同一首歌在多张专辑）

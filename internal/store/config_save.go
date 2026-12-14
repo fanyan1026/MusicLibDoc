@@ -28,8 +28,6 @@ func syncDirBestEffort(path string) {
 // atomicWriteMode 允许调用方为含敏感字段的文件指定更严格权限；
 // config.json 里有 Cookie、SMTP 密码和企业微信 Webhook，必须是 0600。
 func AtomicWriteMode(path, data string, mode os.FileMode) error {
-	muFS.Lock()
-	defer muFS.Unlock()
 	tmp := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano())
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode) // #nosec G304 -- tmp 由 path 同目录固定后缀生成
 	if err != nil {
@@ -56,6 +54,12 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	}
 	// 应用账号（或 root）在用户曲库新建的 .lrc 不能改变原文件属主；保留原文件
 	// 所有者，新建文件则继承父目录所有者（无法获取时静默跳过）。
+	// 写临时文件与 fsync 放在锁外：这是唯一可能长时间阻塞的一步（SMB/NFS
+	// 上一条歌词的 fsync 挂住时，保存设置/改密码不该跟着卡到超时）。临时名带
+	// 纳秒后缀，各写各的；锁只保护「取旧文件属主 + 改名」这一段，保证最终落盘
+	// 的是一份完整文件。
+	muFS.Lock()
+	defer muFS.Unlock()
 	PreserveOwner(tmp, path)
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)

@@ -8,9 +8,28 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// lrcPathOK 校验音频与歌词都落在当前 music_dirs 内。
+// 其它歌词接口都先过 TrackLrcPathOK，只有这几个「改整份歌词文本」的动作原先没有：
+// 用户改了音乐目录但还没重扫时，会把已经不属于本应用管理的目录整份改写。
+func lrcPathOK(track Obj) bool {
+	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
+	// 音频路径为空时只校验歌词（单测与「只补歌词」的调用方可能只带 lrc_path）。
+	if ap := core.Str(track["path"]); ap != "" && !store.SafeInside(ap, dirs) {
+		return false
+	}
+	if lp := core.Str(track["lrc_path"]); lp != "" && !store.SafeInside(lp, dirs) {
+		return false
+	}
+	return true
+}
+
 func ActConvertEncoding(track Obj, issue Obj, dryRun bool) (string, error) {
+	if !lrcPathOK(track) {
+		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
+	}
 	p := core.Str(track["lrc_path"])
 	if _, err := os.Stat(p); err != nil {
 		return "", errors.New("歌词文件不存在")
@@ -36,6 +55,9 @@ func ActConvertEncoding(track Obj, issue Obj, dryRun bool) (string, error) {
 	return fmt.Sprintf("编码 %s → UTF-8，%d 行", enc, len(strings.Split(strings.TrimSpace(text), "\n"))), nil
 }
 func ActRepairTimeline(track Obj, issue Obj, dryRun bool) (string, error) {
+	if !lrcPathOK(track) {
+		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
+	}
 	p := core.Str(track["lrc_path"])
 	text, _, err := ReadLrcText(p)
 	if err != nil {
@@ -67,6 +89,9 @@ func ActRepairTimeline(track Obj, issue Obj, dryRun bool) (string, error) {
 	return fmt.Sprintf("时间轴清理：%d → %d 行", before, after), nil
 }
 func ActMergeBilingual(track Obj, issue Obj, dryRun bool, mode string) (string, error) {
+	if !lrcPathOK(track) {
+		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
+	}
 	p := core.Str(track["lrc_path"])
 	if st, err := os.Stat(p); err != nil || st.IsDir() {
 		return "", errors.New("没有可整理的歌词文件")
@@ -100,6 +125,9 @@ func ActMergeBilingual(track Obj, issue Obj, dryRun bool, mode string) (string, 
 	return msg, nil
 }
 func ActZhConvert(track Obj, dryRun bool, toTrad bool) (string, error) {
+	if !lrcPathOK(track) {
+		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
+	}
 	p := core.Str(track["lrc_path"])
 	if st, err := os.Stat(p); err != nil || st.IsDir() {
 		return "", errors.New("没有可转换的歌词文件")

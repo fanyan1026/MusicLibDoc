@@ -240,3 +240,29 @@ func TestSelectTagEditTargetsFallsBackToPathParent(t *testing.T) {
 		t.Fatalf("path 兜底选择结果不符，期望 t1/t2 命中，实际 %v", ids)
 	}
 }
+
+// 整理的目标目录与收件箱也是 NAS 绝对路径，访客配置里必须抹掉，只留是否已配置。
+func TestConfigForViewerStripsOrganizePaths(t *testing.T) {
+	cfg := core.Obj{
+		"music_dirs": []interface{}{"/vol1/music"},
+		"organize": core.Obj{
+			"root":  "/vol1/organized",
+			"inbox": "/vol1/inbox",
+		},
+	}
+	out := ConfigForViewer(cfg)
+	o, ok := out["organize"].(core.Obj)
+	if !ok {
+		t.Fatalf("organize 段应保留：%v", out)
+	}
+	if core.Str(o["root"]) != "" || core.Str(o["inbox"]) != "" {
+		t.Fatalf("访客不该看到整理目录绝对路径：%v", o)
+	}
+	if o["root_set"] != true || o["inbox_set"] != true {
+		t.Fatalf("应同时告诉前端「已配置」：%v", o)
+	}
+	// 原配置不能被就地改掉（ConfigForViewer 返回的是副本）
+	if core.Str(cfg["organize"].(core.Obj)["root"]) != "/vol1/organized" {
+		t.Fatal("不得修改传入配置")
+	}
+}

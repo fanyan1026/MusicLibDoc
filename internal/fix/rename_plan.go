@@ -160,6 +160,11 @@ func planAudioLyric(out Obj, track Obj, audio string, dirs []string, expected st
 			if fi.IsDir() {
 				return errors.New("目标歌词路径是目录，无法改用同名歌词：" + filepath.Base(newLrc))
 			}
+			// 目标歌词已被曲库里另一首曲目使用时不能「改用」：两首歌会共用一份
+			// .lrc，之后给其中任一首修歌词都会整份改写另一首，静默串歌词。
+			if lrcOwnedByOther(newLrc, core.Str(track["id"])) {
+				return errors.New("目标歌词已被其他曲目使用，已拒绝改用（会两首共用一份歌词）")
+			}
 			adoptLrc = true
 		} else {
 			moveLrc = true
@@ -172,4 +177,26 @@ func planAudioLyric(out Obj, track Obj, audio string, dirs []string, expected st
 func fileExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// lrcOwnedByOther 判断歌词文件是否已被曲库里另一首曲目（id != selfID）用作
+// lrc_path。曲库未初始化/读不到时按「没被占用」处理，保持原行为。
+func lrcOwnedByOther(lrcPath, selfID string) bool {
+	if lrcPath == "" {
+		return false
+	}
+	owned := false
+	store.DbRead(func(db Obj) {
+		for id, t := range store.DbTracks(db) {
+			rec, ok := t.(core.Obj)
+			if !ok || id == selfID {
+				continue
+			}
+			if core.AbsEqual(core.Str(rec["lrc_path"]), lrcPath) {
+				owned = true
+				return
+			}
+		}
+	})
+	return owned
 }

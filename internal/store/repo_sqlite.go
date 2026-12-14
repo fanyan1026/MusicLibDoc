@@ -230,7 +230,14 @@ func countDBRows(db core.Obj) int {
 	n := 0
 	for _, kind := range tableKeys() {
 		if tbl, ok := db[kind].(core.Obj); ok {
-			n += len(tbl)
+			// 必须和 saveAll 用同一套过滤：saveAll 跳过非对象条目（旧 JSON 里
+			// 可能混进 null/字符串），这里却按 len() 算，条数必然对不上，迁移
+			// 会被判「校验失败」并删掉新库——用户看到的是一个空库（"损坏保护"）。
+			for _, v := range tbl {
+				if _, ok := v.(core.Obj); ok {
+					n++
+				}
+			}
 		}
 	}
 	return n

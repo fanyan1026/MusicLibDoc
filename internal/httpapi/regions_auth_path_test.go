@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -445,5 +446,40 @@ func TestSetCookieAttributes(t *testing.T) {
 	setCookie(rec, httptest.NewRequest(http.MethodPost, "/", nil), "ml_session", "", -1)
 	if !strings.Contains(rec.Header().Get("Set-Cookie"), "HttpOnly") {
 		t.Fatalf("删除 Cookie 也应带 HttpOnly：%q", rec.Header().Get("Set-Cookie"))
+	}
+}
+
+// 只读访客能看文件夹名，但不能看到音乐目录的 NAS 绝对路径（roots）。
+func TestLibraryTopDirsRedactsRootsForViewer(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	stubLibrary(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "A"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateConfig(func(cfg core.Obj) error {
+		cfg["organize"] = core.Obj{"root": root}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/library/top-dirs", nil)
+	req.Header.Set("X-Trim-Userid", "1001")
+	rec := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, req.WithContext(
+		context.WithValue(req.Context(), gatewayCtxKey{}, true)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应 200，实际 %d", rec.Code)
+	}
+	var body core.Obj
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if roots, _ := body["roots"].([]interface{}); len(roots) != 0 {
+		t.Fatalf("访客不该看到绝对路径，实际 %v", roots)
+	}
+	if names, _ := body["names"].([]interface{}); len(names) == 0 {
+		t.Fatalf("文件夹名仍应给访客：%v", body)
 	}
 }
