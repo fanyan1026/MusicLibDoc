@@ -143,51 +143,73 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "intake_record_id_missing", "缺少记录 id", nil)
 		return
 	}
+	led, e, ok := intakeRevertEntry(w, id)
+	if !ok {
+		return
+	}
+	root, allowed, ok := intakeRevertRoots(w, e)
+	if !ok {
+		return
+	}
+	organizeRevert(w, led, e, root, allowed)
+}
+
+// intakeRevertEntry 取账本与记录，并确认这条还能撤销（没归档、没处理完、有源）。
+func intakeRevertEntry(w http.ResponseWriter, id string) (*intake.Ledger, intake.Entry, bool) {
 	led, err := intake.Default()
 	if err != nil {
 		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
-		return
+		return nil, intake.Entry{}, false
 	}
 	e, ok := led.FindByID(id)
 	if !ok {
 		WriteErrC(w, 404, "intake_record_not_found", "找不到这条入库记录", nil)
-		return
+		return nil, intake.Entry{}, false
 	}
 	if e.Status == intake.StatusArchived {
 		WriteErrC(w, 409, "intake_record_archived", "这条记录已过 30 天保留期，已归档，不能再撤销入库", nil)
-		return
+		return nil, intake.Entry{}, false
 	}
 	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
 		WriteErrC(w, 409, "intake_record_handled", "这条记录已经处理过，不能撤销", nil)
-		return
+		return nil, intake.Entry{}, false
 	}
 	// 扫描补记的记录 Src==Dst：文件本来就在库里，没有「退回」这回事。
 	// 直接说清楚并提示忽略，别让用户反复点撤销每次都 500。
 	if sameCleanPath(e.Src, e.Dst) {
 		WriteErrC(w, 409, "intake_record_no_source", "这条记录是扫描补记的（源与目标相同），没有可退回的位置；如不再需要跟踪，请点「忽略」结案", nil)
-		return
+		return nil, intake.Entry{}, false
 	}
+	return led, e, true
+}
 
+// intakeRevertRoots 取库根与允许的源路径白名单。
+//
+// 撤销是「把库里的文件搬回 e.Src」，随行文件也退回 e.Src 的同级目录。
+// 账本正常由服务端生成、可信；但一旦被污染（旧版本迁移、手工改 intake.json），
+// 这里就是任意路径写入。源路径必须落在「待整理目录或任一音乐目录」内。
+func intakeRevertRoots(w http.ResponseWriter, e intake.Entry) (string, []string, bool) {
 	cfg := store.LoadConfig()
 	org, _ := cfg["organize"].(core.Obj)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	if root == "" || !store.ValidMusicDir(root) {
 		WriteErrC(w, 400, "intake_target_root_unset", "目标音乐库目录未设置，无法撤销", nil)
-		return
+		return "", nil, false
 	}
-
-	// 撤销是「把库里的文件搬回 e.Src」，随行文件也退回 e.Src 的同级目录。
-	// 账本正常由服务端生成、可信；但一旦被污染（旧版本迁移、手工改 intake.json），
-	// 这里就是任意路径写入。源路径必须落在「待整理目录或任一音乐目录」内。
 	allowed := append([]string{root}, store.MusicDirs(cfg)...)
-	if inbox := strings.TrimSpace(core.Str(org["inbox"])); inbox != "" {
+	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	if inbox != "" {
 		allowed = append(allowed, inbox)
 	}
 	if !store.SafeInside(e.Src, allowed) {
 		WriteErrC(w, 400, "intake_source_outside_roots", "这条记录的源路径不在待整理目录或音乐目录内，已拒绝撤销", nil)
-		return
+		return "", nil, false
 	}
+	return root, allowed, true
+}
 
+// organizeRevert 搬回音频与随行文件，再清空目录并改账本。
+func organizeRevert(w http.ResponseWriter, led *intake.Ledger, e intake.Entry, root string, allowed []string) {
 	if err := organize.RevertItem(e.Src, e.Dst, root, allowed, e.Size); err != nil {
 		WriteErrC(w, 500, "intake_undo_failed", "撤销失败："+err.Error(), causeDetail(err))
 		return
@@ -195,9 +217,25 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	// 随行文件一起退回原目录；退不回去的（目标已有同名）就留在库里，
 	// 如实报给用户看，不悄悄删掉别人的文件。
 	moved, kept, shared := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src))
-	note := "已撤销，文件退回 " + filepath.Base(e.Src)
+	note, parts := intakeRevertNotes(e.Src, moved, kept, shared)
+	// 随行文件退完之后再清空目录：先清会把仍装着侧车的目录留下来。
+	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
+	if _, serr := led.UpdateCheckedParts(e.ID, intake.StatusReverted, note, parts); serr != nil {
+		// 文件已经退回原处，但账本没写进去：重启后这条记录会「复活」成已入库。
+		// 不能报成功让用户以为一切都对上了。
+		WriteErrC(w, 500, "intake_undo_ledger_failed", "文件已退回原目录，但入库账本保存失败："+serr.Error()+"；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json", causeDetail(serr))
+		return
+	}
+	WriteJSON(w, 200, core.Obj{
+		"ok": true, "sidecars_moved": len(moved), "sidecars_kept": len(kept),
+	})
+}
+
+// intakeRevertNotes 拼撤销备注与逐段摘要：主文件、随行文件、没退回的、共用封面。
+func intakeRevertNotes(src string, moved, kept, shared []string) (string, []intake.NotePart) {
+	note := "已撤销，文件退回 " + filepath.Base(src)
 	parts := []intake.NotePart{{
-		Text: note, Code: "intake_undo_returned", Params: core.Obj{"name": filepath.Base(e.Src)},
+		Text: note, Code: "intake_undo_returned", Params: core.Obj{"name": filepath.Base(src)},
 	}}
 	if len(moved) > 0 {
 		t := "随行文件退回 " + strconv.Itoa(len(moved)) + " 个"
@@ -214,17 +252,7 @@ func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 		note += "；" + t
 		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_cover_shared", Params: core.Obj{"n": len(shared)}})
 	}
-	// 随行文件退完之后再清空目录：先清会把仍装着侧车的目录留下来。
-	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
-	if _, serr := led.UpdateCheckedParts(e.ID, intake.StatusReverted, note, parts); serr != nil {
-		// 文件已经退回原处，但账本没写进去：重启后这条记录会「复活」成已入库。
-		// 不能报成功让用户以为一切都对上了。
-		WriteErrC(w, 500, "intake_undo_ledger_failed", "文件已退回原目录，但入库账本保存失败："+serr.Error()+"；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json", causeDetail(serr))
-		return
-	}
-	WriteJSON(w, 200, core.Obj{
-		"ok": true, "sidecars_moved": len(moved), "sidecars_kept": len(kept),
-	})
+	return note, parts
 }
 
 // sameCleanPath 判断两个路径是否指向同一位置（账本里 src==dst 的扫描补记）。
