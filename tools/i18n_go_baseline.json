@@ -1,6 +1,6 @@
 {
   "items": [
-    "cmd/musiclibdoc/serve.go::Socket 已有进程在监听，疑似重复启动，拒绝删除：%s",
+    "cmd/musiclibdoc/serve.go::已有进程在监听该 Socket（疑似重复启动），拒绝删除：%s",
     "cmd/musiclibdoc/serve.go::路径已存在且不是 Unix Socket，拒绝删除：%s",
     "internal/albummeta/albummeta_api.go::曲目不存在",
     "internal/cue/cue.go::cue 为空",
