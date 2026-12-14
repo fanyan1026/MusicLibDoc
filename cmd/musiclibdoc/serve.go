@@ -35,7 +35,7 @@ func removeStaleSocket(path string) error {
 	// 先探活：能连上说明另一个实例正在监听（典型是双实例启动），此时删掉
 	// 旧 socket 会让两个进程同时写 config/tracks/intake，必须拒绝。
 	if alive, derr := socketAlive(path); derr == nil && alive {
-		return fmt.Errorf("Socket 已有进程在监听，疑似重复启动，拒绝删除：%s", path)
+		return fmt.Errorf("已有进程在监听该 Socket（疑似重复启动），拒绝删除：%s", path)
 	}
 	return os.Remove(path)
 }
