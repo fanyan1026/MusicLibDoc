@@ -5,10 +5,15 @@
  * @sideeffect 本段唯一职责就是把 bindEvents 登记进初始化钩子
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
+import { main } from "./10b1-events-main.esm.js";
+import { settings } from "./10b2-events-settings.esm.js";
+import { jobs } from "./10b3-events-jobs.esm.js";
+
 function bindEvents() {
-  MLD.events.main();
-  MLD.events.settings();
-  MLD.events.jobs();
+  main();
+  settings();
+  jobs();
 }
 
 MLD.init.register(bindEvents);

@@ -2,7 +2,7 @@
  * @export cmd: on=onCmd, run=runCmd
  * @export core: API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, jobPct, mediaUrl, openNotice, toast
  * @export dom: $, $$
- * @export net: API_BASE, api, apiUrl
+
  * @export ui: closeNotice, openNotice, toast
  * @import i18n: tr, trApi
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。

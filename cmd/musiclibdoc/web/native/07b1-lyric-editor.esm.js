@@ -6,23 +6,21 @@ import "./07-modal.esm.js";
 
 /*
  * @export ui: openEditor, saveEditor
- * @import core: esc, toast
+ * @import core: api, esc, toast
  * @import dom: $, $$
  * @import i18n: tr, trApiItem
-
- * @import net: api
 
  * @import ui: hideModal, isCurrentModalRequest, showModal
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, toast } from "./01-core.esm.js";
-const { tr, trApiItem } = MLD.i18n;import { showModal, hideModal, isCurrentModalRequest } from "./07-modal.esm.js";
+
+const { tr, trApiItem } = MLD.i18n;import { $, $$, api, esc, toast } from "./01-core.esm.js";
+import { hideModal, isCurrentModalRequest, showModal } from "./07-modal.esm.js";
 
 export async function openEditor(trackId) {
   let d;
-  try { d = await MLD.net.api("/api/lrc/edit?track_id=" + encodeURIComponent(trackId)); }
+  try { d = await api("/api/lrc/edit?track_id=" + encodeURIComponent(trackId)); }
   catch (e) { return toast(tr("读取歌词失败：{error}", { error: e.message }), "err"); }
   const st = d.stats || {};
   const samples = (st.bad_samples || []).map((b, i) =>
@@ -98,7 +96,7 @@ export async function saveEditor(trackId, text, dryRun, req, btn) {
   btns.forEach(b => { b.disabled = true; });
   const reqId = req == null ? MLD.shared.modalRequestSeq : req;
   try {
-    const r = await MLD.net.api("/api/lrc/save", { method: "POST", body: JSON.stringify({ id: trackId, text, dry_run: dryRun }) });
+    const r = await api("/api/lrc/save", { method: "POST", body: JSON.stringify({ id: trackId, text, dry_run: dryRun }) });
     // 保存结果文案优先按后端 message_code 本地化；旧后端没有码时回退中文查表。
     const savedMsg = trApiItem({ code: r.message_code, params: r.message_params, message: r.message });
     // 保存期间用户可能已经关掉这个编辑框、又打开了另一首歌：

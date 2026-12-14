@@ -1,10 +1,9 @@
 /*
  * @export ui: openCandidates
  * @import actions: runQueryJob, startJob, withDryRun
- * @import core: esc, toast
+ * @import core: api, esc, toast
  * @import dom: $, $$
  * @import i18n: apiErrTexts, tr, trApiItem, trServer
- * @import net: api
 
  * @import ui: candidateCardsHtml, candidateSearchBar, hideModal, isCurrentModalRequest, showModal
  * @import cmd: run
@@ -12,7 +11,7 @@
  */
 
 import { apiErrTexts, tr, trApiItem, trServer } from "./00-i18n.js";
-import { $, $$, esc, toast } from "./01-core.esm.js";
+import { $, $$, api, esc, toast } from "./01-core.esm.js";
 import { runQueryJob, startJob, withDryRun } from "./06a-actions-core.esm.js";
 import { hideModal, isCurrentModalRequest, showModal } from "./07-modal.esm.js";
 
@@ -30,7 +29,7 @@ export async function openCandidates(trackId, opts) {
   ["title", "artist", "album"].forEach(k => { if (q2[k]) qs.push(k + "=" + encodeURIComponent(q2[k])); });
   try {
     // 多源检索改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = await runQueryJob(MLD.net.api("/api/candidates?" + qs.join("&")), tr("检索歌词候选"), request);
+    const d = await runQueryJob(api("/api/candidates?" + qs.join("&")), tr("检索歌词候选"), request);
     if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
       const qFail = d.query || {};
@@ -71,7 +70,7 @@ export async function openCandidates(trackId, opts) {
       $$("#modalBody [data-use], #modalBody [data-inst]").forEach(b => b.disabled = true);
       btn.textContent = tr("处理中…");
       try {
-        const r = await MLD.net.api("/api/track/flag", {
+        const r = await api("/api/track/flag", {
           method: "POST", body: JSON.stringify({ id: trackId, flag: "instrumental", value: true })
         });
         toast(r.message_code
@@ -93,7 +92,7 @@ export async function openCandidates(trackId, opts) {
       const oldText = btn.textContent;
       btn.textContent = tr("写入中…");
       try {
-        const job = await startJob(MLD.net.api("/api/candidates/save", {
+        const job = await startJob(api("/api/candidates/save", {
           method: "POST",
           body: JSON.stringify(withDryRun({
             track_id: trackId,

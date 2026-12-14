@@ -7,12 +7,14 @@ import "./01-core.esm.js";
  * @export jobs: SCAN_SLOT_KINDS, ensureScanBusyPoll, setScanBusy, syncScanBusy
  * @import dom: $
  * @import i18n: tr
- * @import net: api
+ * @import core: api
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+
+const { tr } = MLD.i18n;import { $, api } from "./01-core.esm.js";
+
+const S = MLD.state;
 
 /* 扫描槽位：扫描/全自动按钮的锁定与跨客户端占用探测。
    与任务轮询分开：轮询只关心跟随者的进度，槽位只在按钮可用性上体现。 */
@@ -50,7 +52,7 @@ export function ensureScanBusyPoll() {
   _scanBusyTimer = setInterval(async () => {
     if (document.hidden || MLD.cmd.run("jobs.liveWatchers").length) return; // 本地任务由 1 秒轮询顺带更新
     try {
-      const d = await MLD.net.api("/api/jobs");
+      const d = await api("/api/jobs");
       const next = !!(d && d.scan_busy);
       if (next !== !!S.scanBusyRemote) {
         S.scanBusyRemote = next;

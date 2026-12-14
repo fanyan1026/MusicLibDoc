@@ -27,8 +27,8 @@
       ],
       "01-core.esm.js": [
         "cmd.run",
-        "dom.$",
-        "net.api"
+        "core.api",
+        "dom.$"
       ],
       "02a-library-stats.esm.js": [
         "library.renderStats"
@@ -156,8 +156,8 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
-        "core.esc",
-        "net.api"
+        "core.api",
+        "core.esc"
       ]
     },
     "03-dir-tree.esm.js": {
@@ -189,11 +189,11 @@
       ],
       "01-core.esm.js": [
         "cmd.run",
+        "core.api",
         "core.esc",
         "core.toast",
         "dom.$",
-        "dom.$$",
-        "net.api"
+        "dom.$$"
       ],
       "02-library.esm.js": [
         "library.loadLibrary"
@@ -917,11 +917,11 @@
       ],
       "01-core.esm.js": [
         "cmd.run",
+        "core.api",
         "core.esc",
         "core.toast",
         "dom.$",
-        "dom.$$",
-        "net.api"
+        "dom.$$"
       ],
       "06a-actions-core.esm.js": [
         "actions.runQueryJob",
@@ -953,10 +953,10 @@
       ],
       "01-core.esm.js": [
         "cmd.run",
+        "core.api",
         "core.esc",
         "core.toast",
-        "dom.$",
-        "net.api"
+        "dom.$"
       ],
       "02-library.esm.js": [
         "library.loadLibrary"
@@ -983,11 +983,11 @@
       ],
       "01-core.esm.js": [
         "cmd.run",
+        "core.api",
         "core.esc",
         "core.toast",
         "dom.$",
-        "dom.$$",
-        "net.api"
+        "dom.$$"
       ],
       "07-modal.esm.js": [
         "ui.hideModal",
@@ -1021,13 +1021,13 @@
       "01-core.esm.js": [
         "cmd.on",
         "cmd.run",
+        "core.api",
+        "core.apiUrl",
         "core.esc",
         "core.mediaUrl",
         "core.toast",
         "dom.$",
-        "dom.$$",
-        "net.api",
-        "net.apiUrl"
+        "dom.$$"
       ],
       "07-modal.esm.js": [
         "ui.showModal"
@@ -1062,8 +1062,8 @@
         "i18n.trApi"
       ],
       "01-core.esm.js": [
-        "core.toast",
-        "net.api"
+        "core.api",
+        "core.toast"
       ]
     },
     "08-jobs.esm.js": {
@@ -1073,8 +1073,8 @@
       "01-core.esm.js": [
         "cmd.on",
         "cmd.run",
-        "dom.$",
-        "net.api"
+        "core.api",
+        "dom.$"
       ],
       "06b-download-fix.esm.js": [
         "actions.applyLiveResolveItems",
@@ -1088,8 +1088,8 @@
       "01-core.esm.js": [
         "cmd.on",
         "cmd.run",
-        "dom.$",
-        "net.api"
+        "core.api",
+        "dom.$"
       ]
     },
     "08a-job-detail.esm.js": {
@@ -1138,11 +1138,11 @@
       ],
       "01-core.esm.js": [
         "cmd.run",
+        "core.api",
         "core.esc",
         "core.jobPct",
         "core.toast",
-        "dom.$",
-        "net.api"
+        "dom.$"
       ]
     },
     "08a2-job-list.esm.js": {
@@ -1155,11 +1155,11 @@
       ],
       "01-core.esm.js": [
         "cmd.on",
+        "core.api",
         "core.esc",
         "core.jobPct",
         "core.toast",
-        "dom.$",
-        "net.api"
+        "dom.$"
       ]
     },
     "08b-job-watch.esm.js": {
@@ -1172,9 +1172,9 @@
       "01-core.esm.js": [
         "cmd.on",
         "cmd.run",
+        "core.api",
         "core.toast",
-        "dom.$",
-        "net.api"
+        "dom.$"
       ],
       "02b1-library-track-stats.esm.js": [
         "library.renderTrackResults"
@@ -1701,9 +1701,9 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "core.api",
         "core.toast",
-        "dom.$",
-        "net.api"
+        "dom.$"
       ],
       "09a2-drawer.esm.js": [
         "tools.closeDrawer"
@@ -1723,10 +1723,10 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
+        "core.api",
         "core.esc",
         "core.toast",
-        "dom.$",
-        "net.api"
+        "dom.$"
       ],
       "06a-actions-core.esm.js": [
         "actions.startJob"
@@ -1744,8 +1744,8 @@
         "i18n.tr"
       ],
       "01-core.esm.js": [
-        "dom.$",
-        "net.apiUrl"
+        "core.apiUrl",
+        "dom.$"
       ]
     },
     "09g-settings-panels.esm.js": {
@@ -2023,9 +2023,9 @@
       "01-core.esm.js": [
         "cmd.run",
         "core.API_BASE",
+        "core.api",
         "core.toast",
-        "dom.$",
-        "net.api"
+        "dom.$"
       ],
       "09a2-services.esm.js": [
         "services.loadSourceHealth"
@@ -2079,11 +2079,11 @@
       "01-core.esm.js": [
         "cmd.run",
         "core.API_BASE",
+        "core.api",
         "core.closeNotice",
         "core.toast",
         "dom.$",
-        "dom.$$",
-        "net.api"
+        "dom.$$"
       ],
       "04d1-tool-actions.esm.js": [
         "main.selectCurrentList"
@@ -2149,10 +2149,10 @@
       ],
       "01-core.esm.js": [
         "core.API_BASE",
+        "core.api",
+        "core.apiUrl",
         "core.toast",
-        "dom.$",
-        "net.api",
-        "net.apiUrl"
+        "dom.$"
       ],
       "01a-theme.esm.js": [
         "core.initTheme",

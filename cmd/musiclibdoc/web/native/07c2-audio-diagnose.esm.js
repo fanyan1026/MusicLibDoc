@@ -5,12 +5,13 @@ import "./01-core.esm.js";
 
 /*
  * @export ui: reportAudioError
- * @import core: toast
+ * @import core: api, toast
  * @import i18n: tr, trApi
- * @import net: api
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-const { tr, trApi } = MLD.i18n;import { toast } from "./01-core.esm.js";
+
+const { tr, trApi } = MLD.i18n;import { api, toast } from "./01-core.esm.js";
 
 /* 试听加载失败时，除了浏览器的 error 事件，还要区分「文件不在」与「无权限」：
    1) 带 Range 的 GET 拿后端错误 JSON（HEAD 没有 body，只能看到 HTTP 404）；
@@ -33,7 +34,7 @@ export async function reportAudioError(audio, trackId) {
   // 同时拉诊断接口，把 stat/ACL/权限错误码一起显示，直接区分「文件不在」和「无权限」。
   let diag = "";
   try {
-    const dr = await MLD.net.api("/api/diag/audio?track=" + encodeURIComponent(trackId));
+    const dr = await api("/api/diag/audio?track=" + encodeURIComponent(trackId));
     const bits = [];
     if (dr.stat_error) bits.push(tr("stat失败:{error}", { error: dr.stat_error }));
     if (dr.stat_ok) bits.push(tr("stat成功 size={size}", { size: dr.size }));

@@ -3,13 +3,13 @@
  * @import actions: applyLiveResolveItems, renderMainKeepScroll
  * @import dom: $
  * @import i18n: tr
- * @import net: api
+ * @import core: api
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
 import { tr } from "./00-i18n.js";
-import { $ } from "./01-core.esm.js";
+import { $, api } from "./01-core.esm.js";
 import { applyLiveResolveItems, renderMainKeepScroll } from "./06b-download-fix.esm.js";
 
 const S = MLD.state;
@@ -75,7 +75,7 @@ async function pollWatchersOnce() {
     const live = MLD.cmd.run("jobs.liveWatchers");
     if (!live.length) return;
     let d = null;
-    try { d = await MLD.net.api("/api/jobs"); } catch (e) { d = null; }
+    try { d = await api("/api/jobs"); } catch (e) { d = null; }
     if (d) MLD.cmd.run("jobs.renderJobList", d.running, d.queued);
     if (d) {
       S.scanBusyRemote = !!d.scan_busy;
@@ -89,7 +89,7 @@ async function pollWatchersOnce() {
       if (!j) {
         // 不在运行/排队列表里：任务可能已经结束被摘掉，单独取一次终态与 summary。
         try {
-          j = await MLD.net.api("/api/job?id=" + encodeURIComponent(w.id));
+          j = await api("/api/job?id=" + encodeURIComponent(w.id));
         } catch (e) {
           j = null;
         }

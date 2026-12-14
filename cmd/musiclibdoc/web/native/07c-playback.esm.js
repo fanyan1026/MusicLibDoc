@@ -9,20 +9,19 @@ import "./08-jobs.esm.js";
 
 /*
  * @export ui: playTrack
- * @import core: esc, mediaUrl, toast
+ * @import core: api, apiUrl, esc, mediaUrl, toast
  * @import dom: $, $$
  * @import i18n: tr, trApiItem
  * @import jobs: fmtTimeCS, offsetLabel
- * @import net: api, apiUrl
 
  * @import ui: lyricRowsHtml, offsetToolsHtml, reportAudioError, showModal
  * @import cmd: on, run
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $$, $ } from "./01-core.esm.js";
-import { esc, mediaUrl, toast } from "./01-core.esm.js";
-const { tr, trApiItem } = MLD.i18n;import { showModal } from "./07-modal.esm.js";
+
+const { tr, trApiItem } = MLD.i18n;import { $, $$, api, apiUrl, esc, mediaUrl, toast } from "./01-core.esm.js";
+import { showModal } from "./07-modal.esm.js";
 
 const S = MLD.state;
 
@@ -30,7 +29,7 @@ const S = MLD.state;
    歌词行与偏移工具条在 07c1 里生成，加载失败诊断在 07c2 里，均为运行时取用。 */
 export async function playTrack(trackId) {
   let d;
-  try { d = await MLD.net.api("/api/lyrics?track=" + encodeURIComponent(trackId)); }
+  try { d = await api("/api/lyrics?track=" + encodeURIComponent(trackId)); }
   catch (e) { return toast(tr("读取歌词失败：{error}", { error: e.message }), "err"); }
   const mode = S.bi || "inter";
   // 标准：原样每句一行；交错/合并：同一时间轴的中英两句并成一条
@@ -44,7 +43,7 @@ export async function playTrack(trackId) {
     : '<div class="empty">' + tr("这首歌没有可联动的歌词") + (d.raw ? tr("，只有文本预览") : "") + "</div>";
   const body = `
     <div class="player">
-      <audio id="plAudio" controls preload="metadata" src="${mediaUrl(MLD.net.apiUrl("/api/audio") + "?track=" + encodeURIComponent(trackId))}"></audio>
+      <audio id="plAudio" controls preload="metadata" src="${mediaUrl(apiUrl("/api/audio") + "?track=" + encodeURIComponent(trackId))}"></audio>
       <div class="player-meta">
         <span>${esc(d.encoding || tr("无歌词"))}</span>
         <span>${lines.length ? tr("{n} 句带时间轴", { n: lines.length }) : tr("没有时间轴")}</span>
@@ -128,7 +127,7 @@ export async function playTrack(trackId) {
       savingOffset = true;
       applyOffset();
       try {
-        const r = await MLD.net.api("/api/lrc/offset", { method: "POST", body: JSON.stringify({ id: trackId, offset_ms: previewOffset }) });
+        const r = await api("/api/lrc/offset", { method: "POST", body: JSON.stringify({ id: trackId, offset_ms: previewOffset }) });
         savedOffset = previewOffset;
         baseTimes = lines.map(l => l.t);
         savingOffset = false;

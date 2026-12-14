@@ -4,7 +4,7 @@ import { expect } from "./fixtures.mjs";
 export async function assertNamespaces(page) {
   const loaded = await page.evaluate(() => ({
     dom: typeof window.MLD?.dom?.$ === "function",
-    net: typeof window.MLD?.net?.api === "function",
+    coreApi: typeof window.MLD?.core?.api === "function",
     detail: typeof window.MLD?.detail?.renderDetail === "function",
     detailGrid: typeof window.MLD?.detail?.viewAlbums === "function"
       && typeof window.MLD?.detail?.renderGrid === "function"
@@ -134,7 +134,7 @@ export async function assertNamespaces(page) {
     settingsProbe: typeof window.MLD?.settings?.scheduleDirProbe === "function"
       && typeof window.MLD?.settings?.refreshDirProbe === "function"
       && typeof window.MLD?.settings?.dirProbeFailedBlock === "function",
-    netUrl: typeof window.MLD?.net?.apiUrl === "function",
+    netAliasGone: window.MLD?.net === undefined,
     organize: typeof window.MLD?.organize?.previewOrganize === "function"
       && typeof window.MLD?.organize?.orgFormSnapshot === "function"
       && typeof window.MLD?.organize?.organizeOne === "function"
@@ -221,7 +221,7 @@ export async function assertNamespaces(page) {
       .every(k => typeof window.MLD?.core?.[k] === "function"),
   }));
   expect(loaded.dom).toBe(true);
-  expect(loaded.net).toBe(true);
+  expect(loaded.coreApi).toBe(true);
   expect(loaded.detail).toBe(true);
   expect(loaded.settings).toBe(true);
   expect(loaded.confirm).toBe(true);
@@ -266,7 +266,7 @@ export async function assertNamespaces(page) {
   expect(loaded.settingsAuto).toBe(true);
   expect(loaded.settingsNotify).toBe(true);
   expect(loaded.settingsProbe).toBe(true);
-  expect(loaded.netUrl).toBe(true);
+  expect(loaded.netAliasGone).toBe(true);
   expect(loaded.organize).toBe(true);
   expect(loaded.organizeRender).toBe(true);
   expect(loaded.organizeTags).toBe(true);

@@ -18,10 +18,10 @@ import "./09h-settings-drawer.esm.js";
 /* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
  * @export events: settings=bindSettingsEvents
- * @import core: API_BASE, toast
+ * @import core: api, API_BASE, toast
  * @import dom: $
  * @import i18n: tr
- * @import net: api
+
  * @import organize: openOrgAlbumTagEditor, openOrgTagEditor, organizeAlbum, organizeOne
  * @import services: clearCookie, invalidateCookieState, loadSourceHealth, lookupArtistAliases, runNetprobe, scheduleCookieCheck
  * @import settings: clearCoverCache, clearPlayCache, openAuditHistory, refreshDirProbe, testNotifyChannel, triggerAutoScrape
@@ -30,7 +30,7 @@ import "./09h-settings-drawer.esm.js";
  * @import cmd: run
  */
 
-const { tr } = MLD.i18n;import { $, API_BASE, toast } from "./01-core.esm.js";
+const { tr } = MLD.i18n;import { $, api, API_BASE, toast } from "./01-core.esm.js";
 import { loadSourceHealth } from "./09a2-services.esm.js";
 import { clearCookie } from "./09a2c-services-cookie.esm.js";
 import { invalidateCookieState, scheduleCookieCheck } from "./09a2d-services-cookie-check.esm.js";
@@ -100,7 +100,7 @@ function bindSettingsEvents() {
     if (password && password.length < 8) return toast(tr("新密码至少 8 位"), "err");
     if (!password && !username) return toast(tr("没有要修改的内容"), "err");
     try {
-      const r = await MLD.net.api("/api/password", {
+      const r = await api("/api/password", {
         method: "POST", body: JSON.stringify({ username, password, current_password })
       });
       $("#cfgPwd").value = "";
@@ -120,7 +120,7 @@ function bindSettingsEvents() {
   if (btnLogout) btnLogout.addEventListener("click", async () => {
     btnLogout.disabled = true;
     try {
-      await MLD.net.api("/api/logout", { method: "POST", body: "{}" });
+      await api("/api/logout", { method: "POST", body: "{}" });
     } catch (e) {
       // 会话已失效也照样回登录页
     }

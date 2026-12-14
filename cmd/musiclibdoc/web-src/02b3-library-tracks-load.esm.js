@@ -3,13 +3,14 @@
    真正要用的时候再拉：统计/警告列表、目录树、按歌名搜索；专辑详情走 ensureAlbumTracks
    的单张补拉，不需要它。并发调用共用同一次请求，拉完统一通知等着的视图重绘。
  * @export library: ensureTracks, loadTracks, notifyTracksReady, onTracksReady, tracksPending
- * @import core: esc
+ * @import core: api, esc
  * @import i18n: tr
- * @import net: api
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { esc } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { api, esc } from "./01-core.esm.js";
 
 const S = MLD.state;
 
@@ -26,7 +27,7 @@ export function notifyTracksReady() {
 export function ensureTracks() {
   if (S.tracksReady) return Promise.resolve(S.tracks);
   if (_tracksPromise) return _tracksPromise;
-  _tracksPromise = MLD.net.api("/api/tracks").then(d => {
+  _tracksPromise = api("/api/tracks").then(d => {
     const map = {};
     (d.tracks || []).forEach(t => { map[t.id] = t; });
     // 整表替换而不是先清空：扫描/修复刚结束时页面若正在读 S.tracks，清空窗口会得到“0 首”

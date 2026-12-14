@@ -1,17 +1,17 @@
 /*
  * @export pages.settings: openAutoModal
  * @import actions: startJob
- * @import core: esc, toast
+ * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: tr
- * @import net: api
+
  * @import settings: openDrawer
  * @import ui: hideModal, showModal
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
 import { tr } from "./00-i18n.js";
-import { $, esc, toast } from "./01-core.esm.js";
+import { $, api, esc, toast } from "./01-core.esm.js";
 import { startJob } from "./06a-actions-core.esm.js";
 import { hideModal, showModal } from "./07-modal.esm.js";
 
@@ -57,6 +57,6 @@ export function openAutoModal() {
     };
     if ($("#autoScope").checked && S.selAlbums.size) body.album_ids = Array.from(S.selAlbums);
     hideModal();
-    await startJob(MLD.net.api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
+    await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
   });
 }

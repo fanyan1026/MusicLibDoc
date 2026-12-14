@@ -257,6 +257,7 @@ Object.assign(MLD.stateApi, { MODE_SET_KEYS, MODE_STATE_KEYS, STATE_SCHEMA, defa
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 /*
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 /* 乐库医生 MusicLibDoc 前端 */
@@ -418,12 +419,10 @@ function runCmd(name, ...args) {
 MLD.cmd = MLD.cmd || {};
 MLD.core = MLD.core || {};
 MLD.dom = MLD.dom || {};
-MLD.net = MLD.net || {};
 MLD.ui = MLD.ui || {};
 Object.assign(MLD.cmd, { on: onCmd, run: runCmd });
 Object.assign(MLD.core, { API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, jobPct, mediaUrl, openNotice, toast });
 Object.assign(MLD.dom, { $, $$ });
-Object.assign(MLD.net, { API_BASE, api, apiUrl });
 Object.assign(MLD.ui, { closeNotice, openNotice, toast });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
@@ -524,23 +523,24 @@ MLD.core = MLD.core || {};
 Object.assign(MLD.core, { THEME_CHOICES, THEME_KEY, applyTheme, currentThemePref, initTheme, markEmbedded, resolveTheme, scheduleThemeTimer, setThemePref, systemIsDark, timeIsDark });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
+const { $ } = MLD.dom;
+const { api } = MLD.core;
 
 /*
 
-
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 const S = MLD.state;
 
 /* ---------------- 数据加载 ---------------- */
 async function loadConfig() {
-  S.config = await MLD.net.api("/api/config");
+  S.config = await api("/api/config");
 }
 
 async function loadStatus() {
-  const d = await MLD.net.api("/api/status");
+  const d = await api("/api/status");
   S.stats = d.stats || {};
   // 状态接口不再返回 config；需要配置时显式读 /api/config（loadConfig）。
   MLD.library.renderStats();
@@ -573,7 +573,7 @@ async function loadLibrary() {
   // 首屏只要专辑清单（skeleton=1）：曲目明细等统计页/目录树真正需要时再按需拉一次。
   // 以前这里先 await loadTracks() 再拉骨架，万级曲库首屏等于传两份全量 JSON，
   // skeleton 省下的那部分又在 /api/tracks 上传了一遍。
-  const d = await MLD.net.api("/api/library?skeleton=1");
+  const d = await api("/api/library?skeleton=1");
   S.lib = d;
   S.libVersion = (S.libVersion || 0) + 1;
   // 骨架换了 = 库里的数据变了：把曲目全量标记为过期，下一次需要时重新拉。
@@ -598,7 +598,7 @@ async function ensureAlbumTracks(id) {
   if (!al) return null;
   if (Array.isArray(al.tracks)) return al;
   try {
-    const r = await MLD.net.api("/api/library/album?id=" + encodeURIComponent(id));
+    const r = await api("/api/library/album?id=" + encodeURIComponent(id));
     if (r && r.album) {
       al.tracks = r.album.tracks || [];
       if (r.album.stats) al.stats = r.album.stats;
@@ -977,15 +977,17 @@ MLD.library = MLD.library || {};
 Object.assign(MLD.library, { renderDirTracks });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const { esc } = MLD.core;
 const { tr } = MLD.i18n;
+const { api, esc } = MLD.core;
 
 /* ---------------- 曲目全量（/api/tracks）按需加载 ----------------
    /api/tracks 在万级曲库下是 MB 级响应（每首带 issues/extra/路径）。首屏只拉专辑骨架，
    真正要用的时候再拉：统计/警告列表、目录树、按歌名搜索；专辑详情走 ensureAlbumTracks
    的单张补拉，不需要它。并发调用共用同一次请求，拉完统一通知等着的视图重绘。
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 const S = MLD.state;
 
 let _tracksPromise = null;
@@ -1001,7 +1003,7 @@ function notifyTracksReady() {
 function ensureTracks() {
   if (S.tracksReady) return Promise.resolve(S.tracks);
   if (_tracksPromise) return _tracksPromise;
-  _tracksPromise = MLD.net.api("/api/tracks").then(d => {
+  _tracksPromise = api("/api/tracks").then(d => {
     const map = {};
     (d.tracks || []).forEach(t => { map[t.id] = t; });
     // 整表替换而不是先清空：扫描/修复刚结束时页面若正在读 S.tracks，清空窗口会得到“0 首”
@@ -1170,7 +1172,7 @@ Object.assign(MLD.tree, { albumOfTrack, renderAlbumTree, renderTree, selectedTra
 (function (MLD) {
 const { apiErrTexts, tr } = MLD.i18n;
 const { $, $$ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { api, esc, toast } = MLD.core;
 const { loadLibrary } = MLD.library;
 const { renderTree, selectedTracksInDir } = MLD.tree;
 
@@ -1241,7 +1243,7 @@ function openDirTagsEditor(dir, trackIds) {
         payload.has_cover = true;
         if (!payload.dry_run) payload.cover_data = coverData;
       }
-      const r = await MLD.net.api("/api/tracks/tags/edit", { method: "POST", body: JSON.stringify(payload) });
+      const r = await api("/api/tracks/tags/edit", { method: "POST", body: JSON.stringify(payload) });
       MLD.ui.hideModal();
       await loadLibrary();
       renderTree(); MLD.cmd.run("main.render");
@@ -4254,7 +4256,7 @@ Object.assign(MLD.ui, { hideModal, isCurrentModalRequest, showModal });
 (function (MLD) {
 const { apiErrTexts, tr, trApiItem, trServer } = MLD.i18n;
 const { $, $$ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { api, esc, toast } = MLD.core;
 const { runQueryJob, startJob, withDryRun } = MLD.actions;
 const { hideModal, isCurrentModalRequest, showModal } = MLD.ui;
 
@@ -4277,7 +4279,7 @@ async function openCandidates(trackId, opts) {
   ["title", "artist", "album"].forEach(k => { if (q2[k]) qs.push(k + "=" + encodeURIComponent(q2[k])); });
   try {
     // 多源检索改为后台任务，避免网关 504；结果从 job.summary 取回。
-    const d = await runQueryJob(MLD.net.api("/api/candidates?" + qs.join("&")), tr("检索歌词候选"), request);
+    const d = await runQueryJob(api("/api/candidates?" + qs.join("&")), tr("检索歌词候选"), request);
     if (!isCurrentModalRequest(request)) return;
     if (d.__error__) {
       const qFail = d.query || {};
@@ -4318,7 +4320,7 @@ async function openCandidates(trackId, opts) {
       $$("#modalBody [data-use], #modalBody [data-inst]").forEach(b => b.disabled = true);
       btn.textContent = tr("处理中…");
       try {
-        const r = await MLD.net.api("/api/track/flag", {
+        const r = await api("/api/track/flag", {
           method: "POST", body: JSON.stringify({ id: trackId, flag: "instrumental", value: true })
         });
         toast(r.message_code
@@ -4340,7 +4342,7 @@ async function openCandidates(trackId, opts) {
       const oldText = btn.textContent;
       btn.textContent = tr("写入中…");
       try {
-        const job = await startJob(MLD.net.api("/api/candidates/save", {
+        const job = await startJob(api("/api/candidates/save", {
           method: "POST",
           body: JSON.stringify(withDryRun({
             track_id: trackId,
@@ -4438,12 +4440,11 @@ Object.assign(MLD.ui, { candidateCardsHtml, candidateSearchBar });
 (function (MLD) {
 const { apiErrTexts, tr } = MLD.i18n;
 const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { api, esc, toast } = MLD.core;
 const { loadLibrary } = MLD.library;
 const { hideModal, showModal } = MLD.ui;
 
 /*
-
 
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
@@ -4452,7 +4453,7 @@ const S = MLD.state;
 
 async function previewTrack(trackId) {
   try {
-    const d = await MLD.net.api("/api/preview?track_id=" + encodeURIComponent(trackId));
+    const d = await api("/api/preview?track_id=" + encodeURIComponent(trackId));
     showModal(tr("歌词预览"), d.track.name, `<div class="hint">${tr("编码：{enc}{convert}", { enc: esc(d.lrc_info.encoding || tr("无歌词")), convert: d.lrc_info.needs_convert ? tr("（建议转 UTF-8）") : "" })}</div>
       <div class="preview" style="max-height:52vh">${esc(d.lrc || tr("（无歌词文件）"))}</div>
       ${S.viewer ? "" : `<div class="cand-foot"><button class="primary" id="pvEdit">${tr("编辑歌词")}</button></div>`}`);
@@ -4544,7 +4545,7 @@ function openMetaEditor(tracks, opts) {
     btn.disabled = true;
     btn.textContent = tr("写入中…");
     try {
-      const r = await MLD.net.api("/api/album/meta/edit", { method: "POST", body: JSON.stringify(payload) });
+      const r = await api("/api/album/meta/edit", { method: "POST", body: JSON.stringify(payload) });
       hideModal();
       await loadLibrary();
       MLD.cmd.run("tree.renderTree");
@@ -4569,19 +4570,19 @@ MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { openAlbumTagPreview, openMetaEditor, openTrackMetaEditor, previewTrack });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const { $$, $ } = MLD.dom;
-const { esc, toast } = MLD.core;
 const { tr, trApiItem } = MLD.i18n;
-const { showModal, hideModal, isCurrentModalRequest } = MLD.ui;
+const { $, $$ } = MLD.dom;
+const { api, esc, toast } = MLD.core;
+const { hideModal, isCurrentModalRequest, showModal } = MLD.ui;
 
 /*
 
-
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 async function openEditor(trackId) {
   let d;
-  try { d = await MLD.net.api("/api/lrc/edit?track_id=" + encodeURIComponent(trackId)); }
+  try { d = await api("/api/lrc/edit?track_id=" + encodeURIComponent(trackId)); }
   catch (e) { return toast(tr("读取歌词失败：{error}", { error: e.message }), "err"); }
   const st = d.stats || {};
   const samples = (st.bad_samples || []).map((b, i) =>
@@ -4657,7 +4658,7 @@ async function saveEditor(trackId, text, dryRun, req, btn) {
   btns.forEach(b => { b.disabled = true; });
   const reqId = req == null ? MLD.shared.modalRequestSeq : req;
   try {
-    const r = await MLD.net.api("/api/lrc/save", { method: "POST", body: JSON.stringify({ id: trackId, text, dry_run: dryRun }) });
+    const r = await api("/api/lrc/save", { method: "POST", body: JSON.stringify({ id: trackId, text, dry_run: dryRun }) });
     // 保存结果文案优先按后端 message_code 本地化；旧后端没有码时回退中文查表。
     const savedMsg = trApiItem({ code: r.message_code, params: r.message_params, message: r.message });
     // 保存期间用户可能已经关掉这个编辑框、又打开了另一首歌：
@@ -4802,22 +4803,23 @@ MLD.ui = MLD.ui || {};
 Object.assign(MLD.ui, { metaCoverBlock, wireMetaCover });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const { $$, $ } = MLD.dom;
-const { esc, mediaUrl, toast } = MLD.core;
 const { tr, trApiItem } = MLD.i18n;
+const { $, $$ } = MLD.dom;
+const { api, apiUrl, esc, mediaUrl, toast } = MLD.core;
 const { showModal } = MLD.ui;
 
 /*
 
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 const S = MLD.state;
 
 /* 试听 + 歌词联动：点歌词行可跳到对应时间，逐句核对对不对。
    歌词行与偏移工具条在 07c1 里生成，加载失败诊断在 07c2 里，均为运行时取用。 */
 async function playTrack(trackId) {
   let d;
-  try { d = await MLD.net.api("/api/lyrics?track=" + encodeURIComponent(trackId)); }
+  try { d = await api("/api/lyrics?track=" + encodeURIComponent(trackId)); }
   catch (e) { return toast(tr("读取歌词失败：{error}", { error: e.message }), "err"); }
   const mode = S.bi || "inter";
   // 标准：原样每句一行；交错/合并：同一时间轴的中英两句并成一条
@@ -4831,7 +4833,7 @@ async function playTrack(trackId) {
     : '<div class="empty">' + tr("这首歌没有可联动的歌词") + (d.raw ? tr("，只有文本预览") : "") + "</div>";
   const body = `
     <div class="player">
-      <audio id="plAudio" controls preload="metadata" src="${mediaUrl(MLD.net.apiUrl("/api/audio") + "?track=" + encodeURIComponent(trackId))}"></audio>
+      <audio id="plAudio" controls preload="metadata" src="${mediaUrl(apiUrl("/api/audio") + "?track=" + encodeURIComponent(trackId))}"></audio>
       <div class="player-meta">
         <span>${esc(d.encoding || tr("无歌词"))}</span>
         <span>${lines.length ? tr("{n} 句带时间轴", { n: lines.length }) : tr("没有时间轴")}</span>
@@ -4915,7 +4917,7 @@ async function playTrack(trackId) {
       savingOffset = true;
       applyOffset();
       try {
-        const r = await MLD.net.api("/api/lrc/offset", { method: "POST", body: JSON.stringify({ id: trackId, offset_ms: previewOffset }) });
+        const r = await api("/api/lrc/offset", { method: "POST", body: JSON.stringify({ id: trackId, offset_ms: previewOffset }) });
         savedOffset = previewOffset;
         baseTimes = lines.map(l => l.t);
         savingOffset = false;
@@ -4989,11 +4991,13 @@ Object.assign(MLD.ui, { lyricHtml, lyricRowsHtml, offsetToolsHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { tr, trApi } = MLD.i18n;
-const { toast } = MLD.core;
+const { api, toast } = MLD.core;
 
 /*
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 /* 试听加载失败时，除了浏览器的 error 事件，还要区分「文件不在」与「无权限」：
    1) 带 Range 的 GET 拿后端错误 JSON（HEAD 没有 body，只能看到 HTTP 404）；
    2) 拉 /api/diag/audio 把 stat / ACL / uid / mode 一起摊开。
@@ -5015,7 +5019,7 @@ async function reportAudioError(audio, trackId) {
   // 同时拉诊断接口，把 stat/ACL/权限错误码一起显示，直接区分「文件不在」和「无权限」。
   let diag = "";
   try {
-    const dr = await MLD.net.api("/api/diag/audio?track=" + encodeURIComponent(trackId));
+    const dr = await api("/api/diag/audio?track=" + encodeURIComponent(trackId));
     const bits = [];
     if (dr.stat_error) bits.push(tr("stat失败:{error}", { error: dr.stat_error }));
     if (dr.stat_ok) bits.push(tr("stat成功 size={size}", { size: dr.size }));
@@ -5043,6 +5047,7 @@ Object.assign(MLD.ui, { reportAudioError });
 (function (MLD) {
 const { tr } = MLD.i18n;
 const { $ } = MLD.dom;
+const { api } = MLD.core;
 const { applyLiveResolveItems, renderMainKeepScroll } = MLD.actions;
 
 /*
@@ -5112,7 +5117,7 @@ async function pollWatchersOnce() {
     const live = MLD.cmd.run("jobs.liveWatchers");
     if (!live.length) return;
     let d = null;
-    try { d = await MLD.net.api("/api/jobs"); } catch (e) { d = null; }
+    try { d = await api("/api/jobs"); } catch (e) { d = null; }
     if (d) MLD.cmd.run("jobs.renderJobList", d.running, d.queued);
     if (d) {
       S.scanBusyRemote = !!d.scan_busy;
@@ -5126,7 +5131,7 @@ async function pollWatchersOnce() {
       if (!j) {
         // 不在运行/排队列表里：任务可能已经结束被摘掉，单独取一次终态与 summary。
         try {
-          j = await MLD.net.api("/api/job?id=" + encodeURIComponent(w.id));
+          j = await api("/api/job?id=" + encodeURIComponent(w.id));
         } catch (e) {
           j = null;
         }
@@ -5169,12 +5174,14 @@ MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, { JOB_FINAL, applyWatcherJob, ensureJobPoller, fmtTimeCS, liveWatchers, offsetLabel, syncJobClose });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
+const { $ } = MLD.dom;
+const { api } = MLD.core;
 
 /*
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 const S = MLD.state;
 
 /* 扫描槽位：扫描/全自动按钮的锁定与跨客户端占用探测。
@@ -5213,7 +5220,7 @@ function ensureScanBusyPoll() {
   _scanBusyTimer = setInterval(async () => {
     if (document.hidden || MLD.cmd.run("jobs.liveWatchers").length) return; // 本地任务由 1 秒轮询顺带更新
     try {
-      const d = await MLD.net.api("/api/jobs");
+      const d = await api("/api/jobs");
       const next = !!(d && d.scan_busy);
       if (next !== !!S.scanBusyRemote) {
         S.scanBusyRemote = next;
@@ -5369,13 +5376,15 @@ MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, { jobResultHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const { tr, trJobMessage, trJobTitle } = MLD.i18n;
 const { $ } = MLD.dom;
-const { esc, toast, jobPct } = MLD.core;
-const { tr, trJobTitle, trJobMessage } = MLD.i18n;
+const { api, esc, jobPct, toast } = MLD.core;
 
 /*
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 const S = MLD.state;
 
 /* ---------------- 任务详情 ---------------- */
@@ -5437,7 +5446,7 @@ function renderJobDetail(j) {
     retry.disabled = true;
     retry.textContent = tr("提交中…");
     try {
-      const d = await MLD.net.api("/api/job/retry", { method: "POST", body: JSON.stringify({ id: j.id }) });
+      const d = await api("/api/job/retry", { method: "POST", body: JSON.stringify({ id: j.id }) });
       // 后端可能只回 {ok, id, message}，不能直接当任务快照渲染（会立刻显示空标题/
       // 未知状态）。与 startJob 一样走「拿到 id 再 watchJob」：先给一个排队占位，
       // 真正的状态由轮询补齐。
@@ -5473,13 +5482,15 @@ MLD.jobs = MLD.jobs || {};
 Object.assign(MLD.jobs, { closeJobDetail, jobStatusText, openJobDetail, renderJobDetail });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const { tr, trApiItem, trJobMessage, trJobTitle, trServer } = MLD.i18n;
 const { $ } = MLD.dom;
-const { esc, toast, jobPct } = MLD.core;
-const { tr, trServer, trApiItem, trJobTitle, trJobMessage } = MLD.i18n;
+const { api, esc, jobPct, toast } = MLD.core;
 
 /*
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 /* 任务面板列表与一次性轮询。 */
 function renderJobList(running, queued) {
   const box = $("#jobList");
@@ -5507,7 +5518,7 @@ function renderJobList(running, queued) {
     btn.addEventListener("click", async () => {
       btn.disabled = true;
       try {
-        const r = await MLD.net.api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
+        const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
         const message = r.message_code
           ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
           : (r.message ? trServer(r.message) : tr("已请求取消"));
@@ -5524,7 +5535,7 @@ function renderJobList(running, queued) {
 async function pollJobs() {
   let d;
   try {
-    d = await MLD.net.api("/api/jobs");
+    d = await api("/api/jobs");
   } catch (e) {
     return;
   }
@@ -5541,11 +5552,12 @@ Object.assign(MLD.jobs, { pollJobs, renderJobList });
 (function (MLD) {
 const { tr, trApiItem, trJobLog, trServer } = MLD.i18n;
 const { $ } = MLD.dom;
-const { toast } = MLD.core;
+const { api, toast } = MLD.core;
 const { renderTrackResults } = MLD.library;
 const { pollJobs } = MLD.jobs;
 
 /*
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
@@ -5583,7 +5595,7 @@ async function finishWatcher(w, j) {
     if (done.length) {
       const ids = Array.from(new Set(done.map(a => a.id)));
       const views = await Promise.all(ids.map(id =>
-        MLD.net.api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
+        api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
       views.forEach(v => MLD.cmd.run("main.patchLocalTrack", v));
       MLD.cmd.run("main.render");
       if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
@@ -5652,7 +5664,7 @@ async function cancelJob() {
   btn.disabled = true;
   btn.textContent = tr("取消中…");
   try {
-    const r = await MLD.net.api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: S.jobId }) });
+    const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: S.jobId }) });
     const message = r.message_code
       ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
       : (r.message ? trServer(r.message) : tr("已请求取消"));
@@ -8451,13 +8463,14 @@ Object.assign(MLD.pages.settings, { configSaveBody });
 (function (MLD) {
 const { tr } = MLD.i18n;
 const { $ } = MLD.dom;
-const { toast } = MLD.core;
+const { api, toast } = MLD.core;
 const { closeDrawer } = MLD.tools;
 const { renderCookieSaved } = MLD.services;
 const { configSaveBody } = MLD.pages.settings;
 
 /* 设置保存与全自动整理弹窗：从 10-init.js 拆出的第一个页面模块。
  * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
@@ -8495,7 +8508,7 @@ async function saveConfig() {
   }
   let saveResp = null;
   try {
-    saveResp = await MLD.net.api("/api/config", { method: "POST", body: JSON.stringify(body) });
+    saveResp = await api("/api/config", { method: "POST", body: JSON.stringify(body) });
   } catch (e) {
     // 提交阶段失败：配置一定没写进去，可以让用户改完重试。
     toast(tr("保存失败：{error}", { error: e.message || tr("请检查填写内容") }), "err");
@@ -8505,7 +8518,7 @@ async function saveConfig() {
   const saveWarns = (saveResp && Array.isArray(saveResp.warnings)) ? saveResp.warnings : [];
   // 回读失败是另一回事：配置已经写入，再提示「保存失败」会让用户重复提交。
   let readbackErr = null;
-  try { S.config = await MLD.net.api("/api/config"); } catch (e) { readbackErr = e; }
+  try { S.config = await api("/api/config"); } catch (e) { readbackErr = e; }
   // Cookie 明文不回显：主动清空输入框并刷新「已保存」标签，避免下次
   // 打开设置看到空框误以为没保存。
   const netBox = $("#cfgCookieNetease"); if (netBox) netBox.value = "";
@@ -8547,11 +8560,12 @@ Object.assign(MLD.pages.settings, { saveConfig });
 (function (MLD) {
 const { tr } = MLD.i18n;
 const { $ } = MLD.dom;
-const { esc, toast } = MLD.core;
+const { api, esc, toast } = MLD.core;
 const { startJob } = MLD.actions;
 const { hideModal, showModal } = MLD.ui;
 
 /*
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
@@ -8597,7 +8611,7 @@ function openAutoModal() {
     };
     if ($("#autoScope").checked && S.selAlbums.size) body.album_ids = Array.from(S.selAlbums);
     hideModal();
-    await startJob(MLD.net.api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
+    await startJob(api("/api/auto", { method: "POST", body: JSON.stringify(body) }), tr("启动全自动"));
   });
 }
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
@@ -8606,16 +8620,18 @@ MLD.pages.settings = MLD.pages.settings || {};
 Object.assign(MLD.pages.settings, { openAutoModal });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
+const { $ } = MLD.dom;
+const { apiUrl } = MLD.core;
 
 /* 关于面板、版本检查与运行时长：从 10-init.js 拆出的独立模块。
  * 只暴露 MLD.about，内部格式化函数不再泄漏到全局。
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 async function loadVersion() {
   try {
-    const r = await fetch(MLD.net.apiUrl("/api/health"), { cache: "no-store" });
+    const r = await fetch(apiUrl("/api/health"), { cache: "no-store" });
     const j = await r.json();
     if (j && j.version) {
       $("#verBadge").textContent = "v" + j.version + (j.platform === "go" ? " · Go" : "");
@@ -8632,7 +8648,7 @@ async function loadVersion() {
       const panel = document.querySelector('.drawer-panel[data-dpanel="about"]');
       if (!panel || !panel.offsetParent) return;
       try {
-        const r = await fetch(MLD.net.apiUrl("/api/health"), { cache: "no-store" });
+        const r = await fetch(apiUrl("/api/health"), { cache: "no-store" });
         const j = await r.json();
         if (j && typeof j.uptime === "number") {
           $("#aboutUptime").textContent = formatUptime(j.uptime);
@@ -8642,7 +8658,7 @@ async function loadVersion() {
   } catch (e) { /* 版本号取不到不影响使用 */ }
   // 更新提示：顶部 verBadge 旁胶囊 + 关于面板完整展示。
   try {
-    const r = await fetch(MLD.net.apiUrl("/api/update"), { method: "POST" });
+    const r = await fetch(apiUrl("/api/update"), { method: "POST" });
     const j = await r.json();
     if (j) updateAboutPanel(j);
   } catch (e) { /* GitHub 访问不到时静默，不打扰用户 */ }
@@ -8732,7 +8748,7 @@ async function checkUpdateNow() {
   if (btn) { btn.disabled = true; btn.textContent = tr("检查中…"); }
   if (status) { status.textContent = tr("正在从 GitHub 拉取…"); status.style.color = ""; status.classList.remove("muted"); }
   try {
-    const r = await fetch(MLD.net.apiUrl("/api/update?force=1"), { method: "POST" });
+    const r = await fetch(apiUrl("/api/update?force=1"), { method: "POST" });
     const j = await r.json();
     updateAboutPanel(j);
   } catch (e) {
@@ -9670,7 +9686,7 @@ Object.assign(MLD.events, { bindToolEvents });
 (function (MLD) {
 const { tr } = MLD.i18n;
 const { $ } = MLD.dom;
-const { API_BASE, toast } = MLD.core;
+const { api, API_BASE, toast } = MLD.core;
 const { loadSourceHealth } = MLD.services;
 const { clearCookie } = MLD.services;
 const { invalidateCookieState, scheduleCookieCheck } = MLD.services;
@@ -9686,6 +9702,7 @@ const { openAuditHistory } = MLD.settings;
 
 /* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+
 
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
@@ -9746,7 +9763,7 @@ function bindSettingsEvents() {
     if (password && password.length < 8) return toast(tr("新密码至少 8 位"), "err");
     if (!password && !username) return toast(tr("没有要修改的内容"), "err");
     try {
-      const r = await MLD.net.api("/api/password", {
+      const r = await api("/api/password", {
         method: "POST", body: JSON.stringify({ username, password, current_password })
       });
       $("#cfgPwd").value = "";
@@ -9766,7 +9783,7 @@ function bindSettingsEvents() {
   if (btnLogout) btnLogout.addEventListener("click", async () => {
     btnLogout.disabled = true;
     try {
-      await MLD.net.api("/api/logout", { method: "POST", body: "{}" });
+      await api("/api/logout", { method: "POST", body: "{}" });
     } catch (e) {
       // 会话已失效也照样回登录页
     }
@@ -9801,7 +9818,7 @@ Object.assign(MLD.events, { settings: bindSettingsEvents });
 const { tr } = MLD.i18n;
 const { restoreMode, saveMode } = MLD.stateApi;
 const { $, $$ } = MLD.dom;
-const { API_BASE, closeNotice, toast } = MLD.core;
+const { api, API_BASE, closeNotice, toast } = MLD.core;
 const { selectCurrentList } = MLD.main;
 const { bindGridSearch } = MLD.detail;
 const { startJob, syncJobbarSpace } = MLD.actions;
@@ -9818,6 +9835,7 @@ const { bindMenuActions } = MLD.nav;
  * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
 
 
+
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
@@ -9828,7 +9846,7 @@ function bindJobsEvents() {
   $("#btnScan").addEventListener("click", async () => {
     if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return openDrawer(); }
     const full = !!($("#scanFull") && $("#scanFull").checked);
-    await startJob(MLD.net.api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
+    await startJob(api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
                    full ? tr("扫描（全量）") : tr("扫描"));
   });
 
@@ -9921,15 +9939,20 @@ MLD.events = MLD.events || {};
 Object.assign(MLD.events, { jobs: bindJobsEvents });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const { main } = MLD.events;
+const { settings } = MLD.events;
+const { jobs } = MLD.events;
+
 /* 事件绑定编排：按原顺序调用三个域模块，不在这里写具体事件。
  * 通过 MLD.init.register 注册，99-boot.js 统一执行。
  * @sideeffect 本段唯一职责就是把 bindEvents 登记进初始化钩子
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 function bindEvents() {
-  MLD.events.main();
-  MLD.events.settings();
-  MLD.events.jobs();
+  main();
+  settings();
+  jobs();
 }
 
 MLD.init.register(bindEvents);
@@ -9937,16 +9960,24 @@ MLD.init.register(bindEvents);
 
 })(window.MLD = window.MLD || {});
 (function (MLD) {
+const { applyI18nDOM, tr, trApi } = MLD.i18n;
 const { $ } = MLD.dom;
-const { API_BASE, toast } = MLD.core;
+const { API_BASE, apiUrl, toast } = MLD.core;
 const { initTheme, markEmbedded } = MLD.core;
-const { tr, trApi, applyI18nDOM } = MLD.i18n;
+const { loadConfig, loadLibrary, loadStatus } = MLD.library;
+const { isNarrow, setMoreTools, setSidebar } = MLD.detail;
+const { ensureScanBusyPoll } = MLD.jobs;
+const { checkLibraryAutoRefresh, startLibraryAutoRefresh } = MLD.settings;
+const { loadVersion } = MLD.about;
+const { openDrawer } = MLD.settings;
 
 /* 启动编排：只做 health 检查、初始化钩子、首屏数据加载。
  * 具体页面逻辑在 09x/10x 模块里，本文件不绑定业务事件。
+
  * @sideeffect 本段就是启动入口本身：加载时立刻跑 boot()，是全应用唯一允许的
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
+
 const S = MLD.state;
 
 (async function boot() {
@@ -9955,7 +9986,7 @@ const S = MLD.state;
   // 双保险：旧缓存页面/网关直接打开时，先看后端是否还没完成首次设置。
   // 未设置管理员凭据就回登录页，避免主界面先渲染再弹设置抽屉。
   try {
-    const health = await MLD.net.api("/api/health");
+    const health = await MLD.core.api("/api/health");
     S.viewer = !!(health && health.viewer);
     if (S.viewer) document.body.classList.add("viewer");
     if (health && health.config_corrupt) {
@@ -9982,7 +10013,7 @@ const S = MLD.state;
       restoreCfgBtn.disabled = true;
       restoreCfgBtn.textContent = tr("恢复中…");
       try {
-        const r = await fetch(MLD.net.apiUrl("/api/config/restore-corrupt"), { method: "POST" });
+        const r = await fetch(apiUrl("/api/config/restore-corrupt"), { method: "POST" });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) { const err = new Error(j.error || ("HTTP " + r.status)); err.api = j.error ? j : { error: err.message }; throw err; }
         toast(tr("配置已恢复，正在重新载入"), "ok");
@@ -9995,33 +10026,33 @@ const S = MLD.state;
     });
   }
   // 手机：默认收起歌手栏，操作按钮先显示常用几项；桌面全部展开
-  if (MLD.detail.isNarrow()) { MLD.detail.setSidebar(false); MLD.detail.setMoreTools(false); } else { MLD.detail.setMoreTools(true); }
+  if (isNarrow()) { setSidebar(false); setMoreTools(false); } else { setMoreTools(true); }
   try { window.matchMedia("(max-width: 720px)").addEventListener("change", e => {
-    if (e.matches) { MLD.detail.setSidebar(false); MLD.detail.setMoreTools(false); }
+    if (e.matches) { setSidebar(false); setMoreTools(false); }
   }); } catch (e) { /* 老浏览器忽略 */ }
   // 浏览器 tab 切走再回来时，兜底刷新任务进度：防止切走期间后端已完成、
   // 轮询仍在跑但 DOM 被浏览器隐藏期间的中间态被丢掉，或用户在切走
   // 期间手点了「收起」又忘了进度条还在后台跑。
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
-      if (S.jobId) MLD.library.loadStatus().catch(() => {});
-      MLD.settings.checkLibraryAutoRefresh().catch(() => {}); // 补一次曲库变化检测
+      if (S.jobId) loadStatus().catch(() => {});
+      checkLibraryAutoRefresh().catch(() => {}); // 补一次曲库变化检测
     }
   });
-  MLD.about.loadVersion();
+  loadVersion();
   // 放在 try 之外：即使曲库接口暂时失败，按钮锁也要跟着后端槽位走。
-  MLD.jobs.ensureScanBusyPoll(); // 跨客户端占用：别的设备在扫描时锁住「扫描音乐库」
+  ensureScanBusyPoll(); // 跨客户端占用：别的设备在扫描时锁住「扫描音乐库」
   try {
-    await MLD.library.loadConfig();
-    await MLD.library.loadStatus();
-    await MLD.library.loadLibrary();
+    await loadConfig();
+    await loadStatus();
+    await loadLibrary();
     MLD.shared.libStatsSig = JSON.stringify(S.stats || {}); // 建立基线，避免首次轮询误报
-    MLD.settings.startLibraryAutoRefresh();
+    startLibraryAutoRefresh();
     // 首次使用引导：没有音乐目录时自动打开设置抽屉的「乐库目录」tab。
     // 首次安装直接在登录页设置管理员账号和密码，登录后在这里引导填音乐目录。
     if (!(S.config.music_dirs || []).length) {
       toast(tr("首次使用：请先填写音乐库目录"), "ok");
-      setTimeout(() => MLD.settings.openDrawer("library"), 600);
+      setTimeout(() => openDrawer("library"), 600);
     }
   } catch (e) {
     toast(tr("初始化失败：{error}", { error: e.message }), "err");

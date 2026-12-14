@@ -4,23 +4,23 @@
  * @import i18n: tr
 
  * @import library: renderStats
-
- * @import net: api
+ * @import core: api
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, api } from "./01-core.esm.js";
 
 const S = MLD.state;
 
 /* ---------------- 数据加载 ---------------- */
 export async function loadConfig() {
-  S.config = await MLD.net.api("/api/config");
+  S.config = await api("/api/config");
 }
 
 export async function loadStatus() {
-  const d = await MLD.net.api("/api/status");
+  const d = await api("/api/status");
   S.stats = d.stats || {};
   // 状态接口不再返回 config；需要配置时显式读 /api/config（loadConfig）。
   MLD.library.renderStats();
@@ -53,7 +53,7 @@ export async function loadLibrary() {
   // 首屏只要专辑清单（skeleton=1）：曲目明细等统计页/目录树真正需要时再按需拉一次。
   // 以前这里先 await loadTracks() 再拉骨架，万级曲库首屏等于传两份全量 JSON，
   // skeleton 省下的那部分又在 /api/tracks 上传了一遍。
-  const d = await MLD.net.api("/api/library?skeleton=1");
+  const d = await api("/api/library?skeleton=1");
   S.lib = d;
   S.libVersion = (S.libVersion || 0) + 1;
   // 骨架换了 = 库里的数据变了：把曲目全量标记为过期，下一次需要时重新拉。
@@ -78,7 +78,7 @@ export async function ensureAlbumTracks(id) {
   if (!al) return null;
   if (Array.isArray(al.tracks)) return al;
   try {
-    const r = await MLD.net.api("/api/library/album?id=" + encodeURIComponent(id));
+    const r = await api("/api/library/album?id=" + encodeURIComponent(id));
     if (r && r.album) {
       al.tracks = r.album.tracks || [];
       if (r.album.stats) al.stats = r.album.stats;

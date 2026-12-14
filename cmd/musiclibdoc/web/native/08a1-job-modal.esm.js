@@ -5,16 +5,17 @@ import "./01-core.esm.js";
 
 /*
  * @export jobs: closeJobDetail, jobStatusText, openJobDetail, renderJobDetail
- * @import core: esc, jobPct, toast
+ * @import core: api, esc, jobPct, toast
  * @import dom: $
  * @import i18n: tr, trJobMessage, trJobTitle
- * @import net: api
+
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, toast, jobPct } from "./01-core.esm.js";
-const { tr, trJobTitle, trJobMessage } = MLD.i18n;const S = MLD.state;
+
+const { tr, trJobMessage, trJobTitle } = MLD.i18n;import { $, api, esc, jobPct, toast } from "./01-core.esm.js";
+
+const S = MLD.state;
 
 /* ---------------- 任务详情 ---------------- */
 
@@ -75,7 +76,7 @@ export function renderJobDetail(j) {
     retry.disabled = true;
     retry.textContent = tr("提交中…");
     try {
-      const d = await MLD.net.api("/api/job/retry", { method: "POST", body: JSON.stringify({ id: j.id }) });
+      const d = await api("/api/job/retry", { method: "POST", body: JSON.stringify({ id: j.id }) });
       // 后端可能只回 {ok, id, message}，不能直接当任务快照渲染（会立刻显示空标题/
       // 未知状态）。与 startJob 一样走「拿到 id 再 watchJob」：先给一个排队占位，
       // 真正的状态由轮询补齐。

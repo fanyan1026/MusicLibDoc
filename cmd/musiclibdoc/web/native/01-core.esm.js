@@ -6,7 +6,7 @@ import "./00-state.esm.js";
  * @export cmd: on=onCmd, run=runCmd
  * @export core: API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, jobPct, mediaUrl, openNotice, toast
  * @export dom: $, $$
- * @export net: API_BASE, api, apiUrl
+
  * @export ui: closeNotice, openNotice, toast
  * @import i18n: tr, trApi
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -173,10 +173,8 @@ export { onCmd as on, runCmd as run };
 MLD.cmd = MLD.cmd || {};
 MLD.core = MLD.core || {};
 MLD.dom = MLD.dom || {};
-MLD.net = MLD.net || {};
 MLD.ui = MLD.ui || {};
 Object.assign(MLD.cmd, { on: onCmd, run: runCmd });
 Object.assign(MLD.core, { API_BASE, GRID_PAGE_SIZE, NOTICE, STAT_PAGE_SIZE, api, apiUrl, closeNotice, esc, fmtBytes, jobPct, mediaUrl, openNotice, toast });
 Object.assign(MLD.dom, { $, $$ });
-Object.assign(MLD.net, { API_BASE, api, apiUrl });
 Object.assign(MLD.ui, { closeNotice, openNotice, toast });

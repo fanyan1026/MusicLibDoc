@@ -2,12 +2,13 @@
  * @export jobs: SCAN_SLOT_KINDS, ensureScanBusyPoll, setScanBusy, syncScanBusy
  * @import dom: $
  * @import i18n: tr
- * @import net: api
+ * @import core: api
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
+
 import { tr } from "./00-i18n.js";
+import { $, api } from "./01-core.esm.js";
 
 const S = MLD.state;
 
@@ -47,7 +48,7 @@ export function ensureScanBusyPoll() {
   _scanBusyTimer = setInterval(async () => {
     if (document.hidden || MLD.cmd.run("jobs.liveWatchers").length) return; // 本地任务由 1 秒轮询顺带更新
     try {
-      const d = await MLD.net.api("/api/jobs");
+      const d = await api("/api/jobs");
       const next = !!(d && d.scan_busy);
       if (next !== !!S.scanBusyRemote) {
         S.scanBusyRemote = next;

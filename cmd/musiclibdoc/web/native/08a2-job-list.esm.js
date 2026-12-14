@@ -5,16 +5,17 @@ import "./01-core.esm.js";
 
 /*
  * @export jobs: pollJobs, renderJobList
- * @import core: esc, jobPct, toast
+ * @import core: api, esc, jobPct, toast
  * @import dom: $
  * @import i18n: tr, trApiItem, trJobMessage, trJobTitle, trServer
- * @import net: api
+
  * @import cmd: on
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-import { $ } from "./01-core.esm.js";
-import { esc, toast, jobPct } from "./01-core.esm.js";
-const { tr, trServer, trApiItem, trJobTitle, trJobMessage } = MLD.i18n;/* 任务面板列表与一次性轮询。 */
+
+const { tr, trApiItem, trJobMessage, trJobTitle, trServer } = MLD.i18n;import { $, api, esc, jobPct, toast } from "./01-core.esm.js";
+
+/* 任务面板列表与一次性轮询。 */
 export function renderJobList(running, queued) {
   const box = $("#jobList");
   const items = [...(running || []), ...(queued || [])];
@@ -41,7 +42,7 @@ export function renderJobList(running, queued) {
     btn.addEventListener("click", async () => {
       btn.disabled = true;
       try {
-        const r = await MLD.net.api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
+        const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: btn.dataset.id }) });
         const message = r.message_code
           ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
           : (r.message ? trServer(r.message) : tr("已请求取消"));
@@ -58,7 +59,7 @@ export function renderJobList(running, queued) {
 export async function pollJobs() {
   let d;
   try {
-    d = await MLD.net.api("/api/jobs");
+    d = await api("/api/jobs");
   } catch (e) {
     return;
   }

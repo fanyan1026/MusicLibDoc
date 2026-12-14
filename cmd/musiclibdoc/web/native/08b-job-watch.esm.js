@@ -9,19 +9,19 @@ import "./09b-organize.esm.js";
 
 /*
  * @export jobs: cancelJob, finishWatcher, watchJob
- * @import core: toast
+ * @import core: api, toast
  * @import dom: $
  * @import i18n: tr, trApiItem, trJobLog, trServer
  * @import jobs: pollJobs, scheduleLibRefresh
  * @import library: renderTrackResults
- * @import net: api
+
  * @import organize: orgMarkPreviewStale
  * @import cmd: on, run
  * @import cmd: on, run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
-const { tr, trApiItem, trJobLog, trServer } = MLD.i18n;import { $, toast } from "./01-core.esm.js";
+const { tr, trApiItem, trJobLog, trServer } = MLD.i18n;import { $, api, toast } from "./01-core.esm.js";
 import { renderTrackResults } from "./02b1-library-track-stats.esm.js";
 import { pollJobs } from "./08a2-job-list.esm.js";
 
@@ -59,7 +59,7 @@ export async function finishWatcher(w, j) {
     if (done.length) {
       const ids = Array.from(new Set(done.map(a => a.id)));
       const views = await Promise.all(ids.map(id =>
-        MLD.net.api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
+        api("/api/track?id=" + encodeURIComponent(id)).then(r => r.track).catch(() => null)));
       views.forEach(v => MLD.cmd.run("main.patchLocalTrack", v));
       MLD.cmd.run("main.render");
       if (S.view === "detail") MLD.cmd.run("detail.renderDetail");
@@ -128,7 +128,7 @@ export async function cancelJob() {
   btn.disabled = true;
   btn.textContent = tr("取消中…");
   try {
-    const r = await MLD.net.api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: S.jobId }) });
+    const r = await api("/api/job/cancel", { method: "POST", body: JSON.stringify({ id: S.jobId }) });
     const message = r.message_code
       ? trApiItem({ error_code: r.message_code, error_params: r.message_params, error: r.message })
       : (r.message ? trServer(r.message) : tr("已请求取消"));

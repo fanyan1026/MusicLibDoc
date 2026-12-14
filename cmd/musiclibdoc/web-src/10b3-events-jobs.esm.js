@@ -3,7 +3,7 @@
  * @export events: jobs=bindJobsEvents
  * @import about: checkUpdateNow
  * @import actions: startJob, syncJobbarSpace
- * @import core: API_BASE, closeNotice, toast
+ * @import core: api, API_BASE, closeNotice, toast
  * @import detail: bindGridSearch
  * @import dom: $, $$
  * @import i18n: tr
@@ -11,7 +11,7 @@
  * @import main: selectCurrentList
 
  * @import nav: bindMenuActions
- * @import net: api
+
  * @import pages.settings: openAutoModal
  * @import settings: openDrawer
  * @import stateApi: restoreMode, saveMode
@@ -24,7 +24,7 @@
 
 import { tr } from "./00-i18n.js";
 import { restoreMode, saveMode } from "./00-state2-schema.esm.js";
-import { $, $$, API_BASE, closeNotice, toast } from "./01-core.esm.js";
+import { $, $$, api, API_BASE, closeNotice, toast } from "./01-core.esm.js";
 import { selectCurrentList } from "./04d1-tool-actions.esm.js";
 import { bindGridSearch } from "./05a-album-grid.esm.js";
 import { startJob, syncJobbarSpace } from "./06a-actions-core.esm.js";
@@ -44,7 +44,7 @@ function bindJobsEvents() {
   $("#btnScan").addEventListener("click", async () => {
     if (!(S.config.music_dirs || []).length) { toast(tr("请先添加音乐目录"), "err"); return openDrawer(); }
     const full = !!($("#scanFull") && $("#scanFull").checked);
-    await startJob(MLD.net.api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
+    await startJob(api("/api/scan", { method: "POST", body: JSON.stringify(Object.assign({ bi: S.bi || "std" }, full ? { full: true } : {})) }),
                    full ? tr("扫描（全量）") : tr("扫描"));
   });
 

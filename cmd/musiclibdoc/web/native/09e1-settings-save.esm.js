@@ -10,10 +10,10 @@ import "./09g2-settings-notify.esm.js";
 /* 设置保存与全自动整理弹窗：从 10-init.js 拆出的第一个页面模块。
  * 只暴露 MLD.pages.settings，内部仍复用现有全局 API；旧调用点通过别名逐步迁移。
  * @export pages.settings: saveConfig
- * @import core: toast
+ * @import core: api, toast
  * @import dom: $
  * @import i18n: tr
- * @import net: api
+
  * @import pages.settings: configSaveBody
  * @import services: renderCookieSaved
  * @import settings: validateNotifyConfig
@@ -21,7 +21,7 @@ import "./09g2-settings-notify.esm.js";
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
-const { tr } = MLD.i18n;import { $, toast } from "./01-core.esm.js";
+const { tr } = MLD.i18n;import { $, api, toast } from "./01-core.esm.js";
 import { closeDrawer } from "./09a2-drawer.esm.js";
 import { renderCookieSaved } from "./09a2c-services-cookie.esm.js";
 import { configSaveBody } from "./09e0-config-payload.esm.js";
@@ -60,7 +60,7 @@ export async function saveConfig() {
   }
   let saveResp = null;
   try {
-    saveResp = await MLD.net.api("/api/config", { method: "POST", body: JSON.stringify(body) });
+    saveResp = await api("/api/config", { method: "POST", body: JSON.stringify(body) });
   } catch (e) {
     // 提交阶段失败：配置一定没写进去，可以让用户改完重试。
     toast(tr("保存失败：{error}", { error: e.message || tr("请检查填写内容") }), "err");
@@ -70,7 +70,7 @@ export async function saveConfig() {
   const saveWarns = (saveResp && Array.isArray(saveResp.warnings)) ? saveResp.warnings : [];
   // 回读失败是另一回事：配置已经写入，再提示「保存失败」会让用户重复提交。
   let readbackErr = null;
-  try { S.config = await MLD.net.api("/api/config"); } catch (e) { readbackErr = e; }
+  try { S.config = await api("/api/config"); } catch (e) { readbackErr = e; }
   // Cookie 明文不回显：主动清空输入框并刷新「已保存」标签，避免下次
   // 打开设置看到空框误以为没保存。
   const netBox = $("#cfgCookieNetease"); if (netBox) netBox.value = "";

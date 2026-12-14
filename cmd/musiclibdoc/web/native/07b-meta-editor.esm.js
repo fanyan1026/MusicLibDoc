@@ -10,19 +10,17 @@ import "./07b3-meta-cover.esm.js";
 
 /*
  * @export ui: openAlbumTagPreview, openMetaEditor, openTrackMetaEditor, previewTrack
- * @import core: esc, toast
+ * @import core: api, esc, toast
  * @import dom: $
  * @import i18n: apiErrTexts, tr
  * @import library: loadLibrary
-
- * @import net: api
 
  * @import ui: cssAttr, hideModal, metaCoverBlock, openEditor, showModal, wireMetaCover
  * @import cmd: run
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
-const { apiErrTexts, tr } = MLD.i18n;import { $, esc, toast } from "./01-core.esm.js";
+const { apiErrTexts, tr } = MLD.i18n;import { $, api, esc, toast } from "./01-core.esm.js";
 import { loadLibrary } from "./02-library.esm.js";
 import { hideModal, showModal } from "./07-modal.esm.js";
 
@@ -30,7 +28,7 @@ const S = MLD.state;
 
 export async function previewTrack(trackId) {
   try {
-    const d = await MLD.net.api("/api/preview?track_id=" + encodeURIComponent(trackId));
+    const d = await api("/api/preview?track_id=" + encodeURIComponent(trackId));
     showModal(tr("歌词预览"), d.track.name, `<div class="hint">${tr("编码：{enc}{convert}", { enc: esc(d.lrc_info.encoding || tr("无歌词")), convert: d.lrc_info.needs_convert ? tr("（建议转 UTF-8）") : "" })}</div>
       <div class="preview" style="max-height:52vh">${esc(d.lrc || tr("（无歌词文件）"))}</div>
       ${S.viewer ? "" : `<div class="cand-foot"><button class="primary" id="pvEdit">${tr("编辑歌词")}</button></div>`}`);
@@ -122,7 +120,7 @@ export function openMetaEditor(tracks, opts) {
     btn.disabled = true;
     btn.textContent = tr("写入中…");
     try {
-      const r = await MLD.net.api("/api/album/meta/edit", { method: "POST", body: JSON.stringify(payload) });
+      const r = await api("/api/album/meta/edit", { method: "POST", body: JSON.stringify(payload) });
       hideModal();
       await loadLibrary();
       MLD.cmd.run("tree.renderTree");
