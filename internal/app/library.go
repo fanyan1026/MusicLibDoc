@@ -1,0 +1,72 @@
+package app
+
+// 曲库读取：library / 单专辑 / 曲目列表 / 单曲。
+// 只读不写；写路径在 tracks.go。
+
+import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+)
+
+// LibrarySnapshot 返回按 viewer/skeleton 投影后的曲库。
+// 返回的对象是只读的：调用方只能序列化或读取，不能改字段（改了会污染缓存）。
+func (s *Service) LibrarySnapshot(viewer, skel bool) core.Obj {
+	rev := s.LibraryRevision()
+	if obj, ok := s.lib.get(rev, viewer, skel); ok {
+		return obj
+	}
+	raw := scan.LibraryCache.Get()
+	var out core.Obj
+	switch {
+	case skel && viewer:
+		// 骨架 + 只读访客合并处理：一次复制同时脱敏与剥离曲目。
+		out = ViewerSkeleton(raw)
+	case skel:
+		out = scan.Skeleton(raw)
+	case viewer:
+		out = LibraryForViewer(raw)
+	default:
+		out = raw
+	}
+	s.lib.put(rev, viewer, skel, out)
+	return out
+}
+
+// Album 取单张专辑（可按访客脱敏）。第二个返回值 false 表示专辑不存在。
+func (s *Service) Album(id string, viewer bool) (core.Obj, bool) {
+	lib := scan.LibraryCache.Get()
+	if viewer {
+		lib = LibraryForViewer(lib)
+	}
+	al := scan.AlbumByID(lib, id)
+	if al == nil {
+		return nil, false
+	}
+	return al, true
+}
+
+// Tracks 返回全部曲目（可按访客脱敏）。
+func (s *Service) Tracks(viewer bool) []interface{} {
+	tracks := jobs.TrackList()
+	out := make([]interface{}, 0, len(tracks))
+	for _, t := range tracks {
+		if viewer {
+			t = TrackForViewer(t)
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// Track 取单首曲目。第二个返回值 false 表示曲目不存在。
+func (s *Service) Track(id string, viewer bool) (core.Obj, bool) {
+	rec := jobs.TrackByID(id)
+	if rec == nil {
+		return nil, false
+	}
+	if viewer {
+		rec = TrackForViewer(rec)
+	}
+	return rec, true
+}

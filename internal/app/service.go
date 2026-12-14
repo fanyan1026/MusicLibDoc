@@ -7,14 +7,13 @@ package app
 // 服务层把「一次请求要算出什么」和「怎么取出来」分开：handler 调方法，方法内部
 // 决定走缓存还是回源；以后要换实现，改的是这里的实现，不是 27 个 handler 文件。
 //
-// 本片只搬「曲库读取」这一域（library / album / tracks / track），写路径和任务
-// 编排仍留在原处；缓存只缓存投影结果，不缓存源数据。
+// 本片只搬「曲库」这一域：读（library / album / tracks / track / top-dirs，见
+// library.go）与写（单曲/批量改标记，见 tracks.go）。任务编排、下载、整理留在原处。
 
 import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -58,74 +57,11 @@ func (c *libCache) put(rev string, viewer, skel bool, obj core.Obj) {
 // LibraryRevision 返回曲库版本号，用于 ETag 与缓存判定。
 func (s *Service) LibraryRevision() string { return scan.LibraryCache.Revision() }
 
-// LibrarySnapshot 返回按 viewer/skeleton 投影后的曲库。
-// 返回的对象是只读的：调用方只能序列化或读取，不能改字段（改了会污染缓存）。
-func (s *Service) LibrarySnapshot(viewer, skel bool) core.Obj {
-	rev := s.LibraryRevision()
-	if obj, ok := s.lib.get(rev, viewer, skel); ok {
-		return obj
-	}
-	raw := scan.LibraryCache.Get()
-	var out core.Obj
-	switch {
-	case skel && viewer:
-		// 骨架 + 只读访客合并处理：一次复制同时脱敏与剥离曲目。
-		out = ViewerSkeleton(raw)
-	case skel:
-		out = scan.Skeleton(raw)
-	case viewer:
-		out = LibraryForViewer(raw)
-	default:
-		out = raw
-	}
-	s.lib.put(rev, viewer, skel, out)
-	return out
-}
-
-// Album 取单张专辑（可按访客脱敏）。第二个返回值 false 表示专辑不存在。
-func (s *Service) Album(id string, viewer bool) (core.Obj, bool) {
-	lib := scan.LibraryCache.Get()
-	if viewer {
-		lib = LibraryForViewer(lib)
-	}
-	al := scan.AlbumByID(lib, id)
-	if al == nil {
-		return nil, false
-	}
-	return al, true
-}
-
-// Tracks 返回全部曲目（可按访客脱敏）。
-func (s *Service) Tracks(viewer bool) []interface{} {
-	tracks := jobs.TrackList()
-	out := make([]interface{}, 0, len(tracks))
-	for _, t := range tracks {
-		if viewer {
-			t = TrackForViewer(t)
-		}
-		out = append(out, t)
-	}
-	return out
-}
-
-// Track 取单首曲目。第二个返回值 false 表示曲目不存在。
-func (s *Service) Track(id string, viewer bool) (core.Obj, bool) {
-	rec := jobs.TrackByID(id)
-	if rec == nil {
-		return nil, false
-	}
-	if viewer {
-		rec = TrackForViewer(rec)
-	}
-	return rec, true
-}
-
-// InvalidateLibrary 在曲库被改写后清掉投影缓存。
-// 目前 Revision 已经能覆盖「曲库结构变化」，这条留给「Revision 不变但投影要重算」
-// 的场景（例如鉴权口径变化），handler 里改完数据顺手调一次即可。
+// InvalidateLibrary 清掉投影缓存：写库后调用，下一次读会重新投影。
+// Revision 变化本身也能让缓存失效，这条用于「Revision 没变但投影必须重算」的
+// 兜底，也避免依赖每个写入口是否恰好 Reset 了 LibraryCache。
 func (s *Service) InvalidateLibrary() {
 	s.lib.mu.Lock()
 	s.lib.valid = false
 	s.lib.mu.Unlock()
 }
-

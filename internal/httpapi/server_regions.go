@@ -7,7 +7,6 @@ package httpapi
 
 import (
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 
@@ -292,57 +291,10 @@ func handleRegionForget(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"ok": true, "left": left})
 }
 
-// handleLibraryTopDirs 列出库根下的第一层文件夹名。
-//
-// 用户库里那层可能叫「中文」「1」「A」这种完全看不出地区的名字，
-// 光靠猜猜不出来。设置里的「地区类别表」拿这张表当候选，由用户指定
-// 「哪个文件夹代表华语」，而不是让程序去猜。
+// handleLibraryTopDirs 列出库根下的第一层文件夹名，候选由服务层算，这里只回写。
 func handleLibraryTopDirs(w http.ResponseWriter, r *http.Request) {
-	cfg := store.LoadConfig()
-	roots := make([]string, 0, 4)
-	if org, ok := cfg["organize"].(core.Obj); ok {
-		if root := strings.TrimSpace(core.Str(org["root"])); root != "" {
-			roots = append(roots, root)
-		}
-	}
-	for _, d := range core.ParseStringList(cfg["music_dirs"]) {
-		if d = strings.TrimSpace(d); d != "" {
-			roots = append(roots, d)
-		}
-	}
-	excl := map[string]bool{}
-	for _, x := range core.ParseStringList(cfg["exclude_dirs"]) {
-		excl[strings.TrimSpace(x)] = true
-	}
-	names := []string{}
-	seen := map[string]bool{}
-	used := []string{}
-	for _, root := range roots {
-		ents, err := os.ReadDir(root)
-		if err != nil {
-			continue
-		}
-		used = append(used, root)
-		for _, e := range ents {
-			if !e.IsDir() {
-				continue
-			}
-			name := e.Name()
-			if name == "" || strings.HasPrefix(name, ".") || excl[name] {
-				continue
-			}
-			if seen[name] {
-				continue
-			}
-			seen[name] = true
-			names = append(names, name)
-			if len(names) >= 500 {
-				break
-			}
-		}
-	}
-	sort.Strings(names)
-	WriteJSON(w, 200, core.Obj{"names": names, "roots": used})
+	names, roots := svc.TopDirs()
+	WriteJSON(w, 200, core.Obj{"names": names, "roots": roots})
 }
 
 // registerRegionRoutes routes: 歌手地区标记与别名建议。
@@ -353,3 +305,5 @@ func registerRegionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(handleRegionForget))
 	mux.HandleFunc("/api/artist-regions/manual", RequireAuth(handleRegionManual))
 }
+
+

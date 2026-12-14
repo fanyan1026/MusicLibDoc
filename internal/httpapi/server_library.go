@@ -5,6 +5,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -12,8 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -66,37 +67,23 @@ func handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id := core.Str(body["id"])
-	rec := jobs.TrackByID(id)
-	if rec == nil {
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-		return
-	}
 	dryRun := false
 	if b, ok := body["dry_run"].(bool); ok {
 		dryRun = b
 	}
 	flag := core.Str(body["flag"])
 	val, _ := body["value"].(bool)
-	// 带读取基线落盘：标记只改 flags/manual 相关字段，后台任务在这期间
-	// 写入的 lrc_path、标签、核对结论不能被整条记录覆盖。
-	base := core.CopyObj(rec)
-	ok, code, msg, params := fix.SetFlag(rec, flag, val, dryRun)
-	if !ok {
+	rec, code, msg, params, accepted, err := svc.FlagTrack(core.Str(body["id"]), flag, val, dryRun)
+	switch {
+	case errors.Is(err, app.ErrTrackNotFound):
+		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
+	case err != nil:
+		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+	case !accepted:
 		WriteErrC(w, 400, code, msg, params)
-		return
+	default:
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "message_code": code, "track": rec})
 	}
-	// 历史脏数据：旧版本可能把清空的 issues 存成 JSON null，这里无论取消还是
-	// 标记都归一成 []，既修复库里的脏数据，也保证返回前端的记录不会让
-	// t.issues.length 抛「Cannot read properties of null」。
-	scan.SetIssues(rec, scan.IssueList(rec))
-	if !dryRun {
-		if err := jobs.SaveTrackBatch([]core.Obj{rec}, []core.Obj{base}); err != nil {
-			WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
-			return
-		}
-	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "message_code": code, "track": rec})
 }
 
 func handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
@@ -115,77 +102,17 @@ func handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "no_tracks_selected", "未选择曲目", nil)
 		return
 	}
-	switch flag {
-	case "instrumental", "perfect", "notbilingual", "clear":
-	default:
+	res, err := svc.FlagTracks(ids, flag, val, dryRun)
+	switch {
+	case errors.Is(err, app.ErrUnsupportedFlag):
 		WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, core.Obj{"flag": flag})
-		return
+	case err != nil:
+		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+	default:
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": res.Msg, "tracks": res.Tracks, "skipped": res.Skipped,
+			"message_code": res.Code, "message_params": res.Params})
 	}
-	tracks, skipped, updated, updatedBases := applyFlagBatch(ids, flag, val, dryRun)
-	if len(updated) > 0 && !dryRun {
-		// 一次落盘；带读取基线，避免覆盖并发任务刚写入的其它字段。
-		if err := jobs.SaveTrackBatch(updated, updatedBases); err != nil {
-			WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
-			return
-		}
-		scan.LibraryCache.Reset()
-	}
-	msg, code := flagBatchMessage(flag, len(tracks), len(skipped))
-	WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "tracks": tracks, "skipped": skipped,
-		"message_code":   code,
-		"message_params": core.Obj{"n": len(tracks), "skipped": len(skipped)}})
 }
-
-// applyFlagBatch 逐条改标记，返回成功与跳过的明细以及待落盘记录和读取基线。
-func applyFlagBatch(ids []string, flag string, val, dryRun bool) (tracks, skipped []interface{}, updated, updatedBases []core.Obj) {
-	tracks = []interface{}{}
-	skipped = []interface{}{}
-	for _, id := range ids {
-		rec := jobs.TrackByID(id)
-		if rec == nil {
-			skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不存在（可能还没扫描）", "reason_code": "track_not_found"})
-			continue
-		}
-		base := core.CopyObj(rec)
-		if flag == "clear" {
-			// 与 1.8.38 批量「取消标记」一致：三种人工标记一起撤销
-			for _, n := range []string{"instrumental", "perfect", "notbilingual"} {
-				fix.SetFlag(rec, n, false, true)
-			}
-			scan.SetIssues(rec, scan.IssueList(rec)) // 归一历史 null issues
-			updated = append(updated, rec)
-			updatedBases = append(updatedBases, base)
-			tracks = append(tracks, rec)
-			continue
-		}
-		if ok, code, msg, params := fix.SetFlag(rec, flag, val, dryRun); ok {
-			scan.SetIssues(rec, scan.IssueList(rec)) // 同单曲入口：归一历史 null issues
-			updated = append(updated, rec)
-			updatedBases = append(updatedBases, base)
-			tracks = append(tracks, rec)
-		} else {
-			skipped = append(skipped, core.Obj{"id": id, "name": core.Str(rec["name"]), "reason": msg, "reason_code": code,
-				"reason_params": params})
-		}
-	}
-	return tracks, skipped, updated, updatedBases
-}
-
-// flagBatchMessage 组装回显文案与 message_code，保持与前端既有约定一致。
-func flagBatchMessage(flag string, done, skipped int) (string, string) {
-	label := map[string]string{"perfect": "标记已处理", "instrumental": "标记纯音乐",
-		"notbilingual": "标记非双语", "clear": "取消标记"}[flag]
-	msg := label + fmt.Sprintf(" %d 首", done)
-	if skipped > 0 {
-		msg += fmt.Sprintf("，跳过 %d 首", skipped)
-	}
-	code := map[string]string{
-		"perfect": "flag_batch_perfect", "instrumental": "flag_batch_instrumental",
-		"notbilingual": "flag_batch_notbilingual", "clear": "flag_batch_clear",
-	}[flag]
-	return msg, code
-}
-
 func handleArtistAliasSuggest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
@@ -332,3 +259,4 @@ func registerLibraryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/track/flag", RequireAuth(handleTrackFlag))
 	mux.HandleFunc("/api/track/flag-batch", RequireAuth(handleTrackFlagBatch))
 }
+
