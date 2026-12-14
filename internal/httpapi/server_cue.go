@@ -50,6 +50,26 @@ func cueAllowedDirs(cfg core.Obj) []string {
 // 扫进去只会拖慢接口。
 func handleCueList(w http.ResponseWriter, r *http.Request) {
 	cfg := store.LoadConfig()
+	dir, inbox, ok := cueListDirs(w, r, cfg)
+	if !ok {
+		return
+	}
+	logicalRoot := filepath.Clean(dir)
+	walkRoot, werr := store.ResolveWalkRoot(dir)
+	if werr != nil {
+		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), core.Obj{"dir": dir, "detail": werr.Error()})
+		return
+	}
+	base := cueOutBase(inbox, dir)
+	items := maskCueItems(r, cueWalkItems(walkRoot, logicalRoot, base))
+	sort.Slice(items, func(i, j int) bool {
+		return core.Str(items[i]["cue"]) < core.Str(items[j]["cue"])
+	})
+	WriteJSON(w, 200, core.Obj{"ok": true, "dir": viewerPath(r, dir), "inbox": viewerPath(r, inbox), "items": items})
+}
+
+// cueListDirs 定要扫的目录：dir 参数优先，缺省用待整理目录，并校验在库内。
+func cueListDirs(w http.ResponseWriter, r *http.Request, cfg core.Obj) (string, string, bool) {
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
 	org, _ := cfg["organize"].(core.Obj)
 	inbox := strings.TrimSpace(core.Str(org["inbox"]))
@@ -58,34 +78,36 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 	}
 	if dir == "" {
 		WriteErrC(w, 400, "cue_inbox_unset", "没有待整理目录：请先在设置里指定，或带上 dir 参数", nil)
-		return
+		return "", "", false
 	}
 	if !store.SafeInside(dir, cueAllowedDirs(cfg)) {
 		WriteErrC(w, 403, "cue_dir_outside_library", "目录不在音乐目录或待整理目录内", nil)
-		return
+		return "", "", false
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInside 白名单校验
 		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, core.Obj{"dir": dir})
-		return
+		return "", "", false
 	}
+	return dir, inbox, true
+}
 
-	items := make([]core.Obj, 0, 16)
-	logicalRoot := filepath.Clean(dir)
-	walkRoot, werr := store.ResolveWalkRoot(dir)
-	if werr != nil {
-		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), core.Obj{"dir": dir, "detail": werr.Error()})
-		return
+// cueOutBase 是建议落点的基目录：优先待整理目录，没有就用当前目录。
+func cueOutBase(inbox, dir string) string {
+	if inbox != "" {
+		return inbox
 	}
+	return dir
+}
+
+// cueWalkItems 遍历目录收集 cue 条目，深度超过三层就不再下钻。
+func cueWalkItems(walkRoot, logicalRoot, base string) []core.Obj {
+	items := make([]core.Obj, 0, 16)
 	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
 	filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
 		if err != nil {
 			return nil
 		}
-		// 软链根按真实路径遍历，但 CUE 列表仍用用户配置的逻辑路径。
-		lp := p
-		if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
-			lp = logicalRoot + p[len(walkRoot):]
-		}
+		lp := cueLogicalPath(p, walkRoot, logicalRoot)
 		if d.IsDir() {
 			if strings.Count(filepath.Clean(lp), string(os.PathSeparator))-rootDepth >= 3 {
 				return fs.SkipDir
@@ -95,71 +117,98 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 		if !strings.EqualFold(filepath.Ext(lp), ".cue") {
 			return nil
 		}
-		it := core.Obj{"cue": lp, "name": filepath.Base(lp), "dir": filepath.Dir(lp)}
-		sh, perr := cue.ParseFile(lp)
-		if perr != nil {
-			it["error"] = perr.Error()
-			it["error_code"] = "cue_parse_failed"
-			it["error_params"] = core.Obj{"detail": perr.Error()}
-			items = append(items, it)
-			return nil
-		}
-		it["album"] = sh.Album
-		it["artist"] = sh.Artist
-		it["genre"] = sh.Genre
-		it["date"] = sh.Date
-		it["tracks"] = len(sh.Tracks)
-		cueDir := filepath.Dir(lp)
-		if sh.OneTrackPerFile() {
-			// 一轨一个文件：不分割，改成按 cue 补标签 + 改名，文件原地不动。
-			it["multi"] = true
-			it["mode"] = "tag"
-			files := make([]string, 0, len(sh.Groups))
-			missing := make([]string, 0, len(sh.Groups))
-			for gi := range sh.Groups {
-				ap := findCueAudio(cueDir, sh.GroupAudio(gi))
-				if ap == "" {
-					missing = append(missing, oneLine(sh.GroupAudio(gi)))
-					continue
-				}
-				files = append(files, ap)
-			}
-			it["files"] = files
-			if len(missing) > 0 {
-				it["error"] = "有 " + strconv.Itoa(len(missing)) + " 个 FILE 找不到对应文件：" +
-					strings.Join(missing, "、")
-				it["error_code"] = "cue_files_missing"
-				it["error_params"] = core.Obj{"count": len(missing), "files": strings.Join(missing, ", ")}
-			}
-		} else {
-			it["mode"] = "split"
-			want := sh.File
-			if sh.MultiFile() {
-				// 有的是「一个 FILE 挂多轨」的写法：按第一组取源，切分时按组各切各的。
-				want = sh.GroupAudio(0)
-			}
-			audio := findCueAudio(cueDir, want)
-			if audio == "" {
-				it["error"] = "同目录里找不到整轨音频（cue 写的 FILE 是 " + oneLine(sh.File) + "）"
-				it["error_code"] = "cue_audio_missing"
-				it["error_params"] = core.Obj{"file": oneLine(sh.File)}
-			}
-			it["audio"] = audio
-			// 建议落点：待整理目录/专辑名；专辑名缺就用 cue 文件名。
-			// 前端会把这个值放进输入框，用户可以改。
-			name := organize.SafeName(strings.TrimSpace(sh.Album))
-			if name == "" {
-				name = organize.SafeName(strings.TrimSuffix(filepath.Base(lp), filepath.Ext(lp)))
-			}
-			base := inbox
-			if base == "" {
-				base = dir
-			}
-			it["out_dir"] = filepath.Join(base, name)
-		}
-		items = append(items, it)
+		items = append(items, cueItem(lp, base))
 		return nil
 	})
+	return items
+}
+
+// cueLogicalPath 软链根按真实路径遍历，但 CUE 列表仍用用户配置的逻辑路径。
+func cueLogicalPath(p, walkRoot, logicalRoot string) string {
+	if walkRoot == logicalRoot {
+		return p
+	}
+	sep := string(os.PathSeparator)
+	if strings.HasPrefix(p, walkRoot+sep) {
+		return logicalRoot + p[len(walkRoot):]
+	}
+	return p
+}
+
+// cueItem 解析一条 cue，并按「一轨一文件 / 整轨」两种模式填好条目。
+func cueItem(lp, base string) core.Obj {
+	it := core.Obj{"cue": lp, "name": filepath.Base(lp), "dir": filepath.Dir(lp)}
+	sh, perr := cue.ParseFile(lp)
+	if perr != nil {
+		it["error"] = perr.Error()
+		it["error_code"] = "cue_parse_failed"
+		it["error_params"] = core.Obj{"detail": perr.Error()}
+		return it
+	}
+	it["album"] = sh.Album
+	it["artist"] = sh.Artist
+	it["genre"] = sh.Genre
+	it["date"] = sh.Date
+	it["tracks"] = len(sh.Tracks)
+	cueDir := filepath.Dir(lp)
+	if sh.OneTrackPerFile() {
+		cueTagMode(it, sh, cueDir)
+	} else {
+		cueSplitMode(it, sh, cueDir, lp, base)
+	}
+	return it
+}
+
+// cueTagMode 一轨一个文件：不分割，改成按 cue 补标签 + 改名，文件原地不动。
+func cueTagMode(it core.Obj, sh *cue.Sheet, cueDir string) {
+	it["multi"] = true
+	it["mode"] = "tag"
+	files := make([]string, 0, len(sh.Groups))
+	missing := make([]string, 0, len(sh.Groups))
+	for gi := range sh.Groups {
+		ap := findCueAudio(cueDir, sh.GroupAudio(gi))
+		if ap == "" {
+			missing = append(missing, oneLine(sh.GroupAudio(gi)))
+			continue
+		}
+		files = append(files, ap)
+	}
+	it["files"] = files
+	if len(missing) > 0 {
+		it["error"] = "有 " + strconv.Itoa(len(missing)) + " 个 FILE 找不到对应文件：" +
+			strings.Join(missing, "、")
+		it["error_code"] = "cue_files_missing"
+		it["error_params"] = core.Obj{"count": len(missing), "files": strings.Join(missing, ", ")}
+	}
+}
+
+// cueSplitMode 整轨切分：找出候选整轨并给出建议落点。
+func cueSplitMode(it core.Obj, sh *cue.Sheet, cueDir, lp, base string) {
+	it["mode"] = "split"
+	want := sh.File
+	if sh.MultiFile() {
+		// 有的是「一个 FILE 挂多轨」的写法：按第一组取源，切分时按组各切各的。
+		want = sh.GroupAudio(0)
+	}
+	audio := findCueAudio(cueDir, want)
+	if audio == "" {
+		it["error"] = "同目录里找不到整轨音频（cue 写的 FILE 是 " + oneLine(sh.File) + "）"
+		it["error_code"] = "cue_audio_missing"
+		it["error_params"] = core.Obj{"file": oneLine(sh.File)}
+	}
+	it["audio"] = audio
+	// 建议落点：待整理目录/专辑名；专辑名缺就用 cue 文件名。
+	// 前端会把这个值放进输入框，用户可以改。
+	name := organize.SafeName(strings.TrimSpace(sh.Album))
+	if name == "" {
+		name = organize.SafeName(strings.TrimSuffix(filepath.Base(lp), filepath.Ext(lp)))
+	}
+	it["out_dir"] = filepath.Join(base, name)
+}
+
+// maskCueItems 按查看者身份把绝对路径换成可展示形式。
+func maskCueItems(r *http.Request, items []core.Obj) []core.Obj {
+	out := make([]core.Obj, len(items))
 	for i, it := range items {
 		it = maskViewerPaths(r, it, "cue", "dir", "audio", "out_dir")
 		if files, ok := it["files"].([]string); ok {
@@ -169,12 +218,9 @@ func handleCueList(w http.ResponseWriter, r *http.Request) {
 			}
 			it["files"] = names
 		}
-		items[i] = it
+		out[i] = it
 	}
-	sort.Slice(items, func(i, j int) bool {
-		return core.Str(items[i]["cue"]) < core.Str(items[j]["cue"])
-	})
-	WriteJSON(w, 200, core.Obj{"ok": true, "dir": viewerPath(r, dir), "inbox": viewerPath(r, inbox), "items": items})
+	return out
 }
 
 // findCueAudio 在同目录里找整轨：优先 cue 的 FILE 行写明的名字（大小写和

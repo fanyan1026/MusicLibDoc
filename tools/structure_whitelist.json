@@ -90,10 +90,6 @@
       "lines": 76,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_cue.go:handleCueList": {
-      "lines": 128,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server_cue.go:handleCueSplit": {
       "lines": 71,
       "why": "历史巨型函数，待按步骤拆分"
