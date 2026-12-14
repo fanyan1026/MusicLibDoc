@@ -53,10 +53,6 @@
       "lines": 695,
       "why": "历史巨型文件，待按职责拆分"
     },
-    "internal/provider/providers.go": {
-      "lines": 1326,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/scan/library.go": {
       "lines": 1220,
       "why": "历史巨型文件，待按职责拆分"
@@ -451,11 +447,11 @@
       "lines": 61,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/provider/providers.go:HttpGetCtx": {
+    "internal/provider/provider_http.go:HttpGetCtx": {
       "lines": 71,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/provider/providers.go:qqLegacySearch": {
+    "internal/provider/provider_qq.go:qqLegacySearch": {
       "lines": 66,
       "why": "历史巨型函数，待按步骤拆分"
     },
