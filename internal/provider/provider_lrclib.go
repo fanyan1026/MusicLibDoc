@@ -101,6 +101,7 @@ var lrclibSource = &Source{
 	Label:        LabelLRCLIB,
 	Aliases:      []string{"lrclib.net"},
 	NeedsContact: true,
+	Priority:     6, // 唯一能保证「正文随候选带回」的源，排最前兜底
 	On:           func(cfg Obj) bool { return ProviderOn(cfg, "lrclib") },
 	Advice: func(cfg Obj) (string, string, string) {
 		if lr, ok := cfg["lrclib"].(Obj); ok && core.Str(lr["contact"]) != "" {

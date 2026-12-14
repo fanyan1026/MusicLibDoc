@@ -30,17 +30,15 @@ func PlatformAlbumCoverURL(cfg Obj, meta Obj) string {
 	return src.Cover(cfg, id)
 }
 
-// coverKind 把各处的平台写法归一到内部代号：netease / qq，
-// 认不出就返回空串（不去猜，避免拿错平台的 id 拼请求）。
+// coverKind 把各处的平台写法归一到内部代号（netease / qq …）：走注册表按
+// name / 展示名 / 别名反查，认不出或该平台没有封面能力就返回空串
+// （不去猜，避免拿错平台的 id 拼请求）。新增平台只需在平台文件里写 Aliases。
 func coverKind(source string) string {
-	s := strings.ToLower(strings.TrimSpace(source))
-	switch {
-	case s == "netease" || s == "网易云" || s == "网易云音乐":
-		return "netease"
-	case s == "qq" || s == "qq音乐" || s == "qqmusic" || s == "qq music":
-		return "qq"
+	src := SourceByAny(source)
+	if src == nil || src.Cover == nil {
+		return ""
 	}
-	return ""
+	return src.Name
 }
 
 // normalizeImgURL 统一平台图片地址：补协议、尽量走 https。

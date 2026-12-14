@@ -349,6 +349,7 @@ var qqSource = &Source{
 	Label:     LabelQQ,
 	Aliases:   []string{"qq音乐", "qqmusic", "qq music", "QQ"},
 	CookieKey: "qq",
+	Priority:  1,
 	On:        func(cfg Obj) bool { return ProviderOn(cfg, "qq") },
 	Search:    SearchQQ,
 	Lyric: func(cfg Obj, id string) (string, error) {

@@ -7,6 +7,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 var (
@@ -20,7 +21,23 @@ var (
 	lrcTimeTagRe = regexp.MustCompile(`^\d{1,3}:\d{2}(?:[.:]\d{1,3})?$`)
 )
 
-var sourcePriorMap = map[string]float64{"LRCLIB": 6, "网易云": 2, "QQ音乐": 1}
+var (
+	sourcePriorMu sync.RWMutex
+	// 平台权重由 provider 装配时按 Source.Priority 注册；core 本身不认识任何平台名。
+	// 兜底表与当前三个平台的取值一致，保证库单测/未装配时打分不漂移。
+	sourcePriorMap = map[string]float64{"LRCLIB": 6, "网易云": 2, "QQ音乐": 1}
+)
+
+// RegisterSourcePriority 登记一个平台在歌词候选择优里的权重（越大越优先）。
+// 由 provider 的 init 调用：新增平台只改平台文件，不必回来改这张表。
+func RegisterSourcePriority(label string, w float64) {
+	if label == "" {
+		return
+	}
+	sourcePriorMu.Lock()
+	sourcePriorMap[label] = w
+	sourcePriorMu.Unlock()
+}
 
 type Quality struct {
 	Score      float64
@@ -271,7 +288,15 @@ func TimelineOK(q Quality) bool {
 	return q.Coverage >= 0.60 || q.TailGap <= 60.0
 }
 
-func sourcePrior(source string) float64 { return sourcePriorMap[source] }
+// SourcePriority 返回平台当前的歌词候选权重（未注册的平台按 0）。给装配层与
+// 单测用，免得为了查一个数把内部表暴露出去。
+func SourcePriority(label string) float64 { return sourcePrior(label) }
+
+func sourcePrior(source string) float64 {
+	sourcePriorMu.RLock()
+	defer sourcePriorMu.RUnlock()
+	return sourcePriorMap[source]
+}
 
 // metaPriorFloor：元数据分低于这个值说明候选可能同名不同曲，
 // 此时不再叠加源先验（否则 LRCLIB +6 可能压过元数据正确的其它源）。

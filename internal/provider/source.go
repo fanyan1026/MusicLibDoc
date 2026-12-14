@@ -44,6 +44,8 @@ type Source struct {
 	Aliases      []string                                        // 除 Label 外的其它写法（大小写不敏感反查）
 	CookieKey    string                                          // 配置 cookies 下的键；空 = 不需要 Cookie
 	NeedsContact bool                                            // 需要用户填联系邮箱（LRCLIB 匿名限流严）
+	Priority     float64                                         // 歌词候选择优权重（越大越优先），由 provider 注册给 core
+	PrimaryAlbum bool                                            // 主专辑平台：专辑记录缺 source 时按它回落
 	On           func(cfg Obj) bool                              // 是否启用（配置里的平台开关）
 	Search       func(cfg Obj, track Obj, limit int) []Candidate // 检索候选，不带正文
 	Lyric        func(cfg Obj, id string) (string, error)        // 按 id 取正文
@@ -121,6 +123,27 @@ func ListSources(cfg Obj) []Obj {
 
 // sources 是全部在线源，顺序即检索顺序。
 var sources = []*Source{neteaseSource, qqSource, lrclibSource}
+
+// PrimaryAlbumLabel 返回主专辑平台的展示名；注册表里没标就返回空串，调用方
+// 自行处理（避免硬编码某个平台名）。
+func PrimaryAlbumLabel() string {
+	for _, s := range sources {
+		if s.PrimaryAlbum {
+			return s.Label
+		}
+	}
+	return ""
+}
+
+// init 把平台自述的权重推给 core 的打分表：core 不能 import provider（会成环），
+// 所以由 provider 单向注册。新增平台只改平台文件，打分权重跟着 Source 走。
+func init() {
+	for _, s := range sources {
+		if s.Priority != 0 {
+			core.RegisterSourcePriority(s.Label, s.Priority)
+		}
+	}
+}
 
 // sourceByLabel 按候选里的展示名反查平台，找不到返回 nil。
 func sourceByLabel(label string) *Source {

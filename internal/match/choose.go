@@ -245,12 +245,12 @@ func (p *picker) direct(slot Obj) *PickResult {
 	return p.judgeDirect(direct, dtext, slot, q)
 }
 
-// directCand 组装直取候选：来源取专辑版本的 source，缺省网易云。
+// directCand 组装直取候选：来源取专辑版本的 source，缺失时回落到注册表里的主专辑平台。
 func (p *picker) directCand(slot Obj) Candidate {
 	m := AlbumMetaFor(p.albumMeta, core.Str(p.track["album_id"]))
 	src := core.Str(m["source"])
 	if src == "" {
-		src = "网易云"
+		src = provider.PrimaryAlbumLabel()
 	}
 	return Candidate{Source: src, ID: core.Str(slot["song_id"]), Title: core.Str(slot["title"]),
 		Duration: core.NumOr(slot["duration"], 0)}
