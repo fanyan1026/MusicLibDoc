@@ -95,6 +95,7 @@ func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
 
 // lrclibSource 只需检索：LRCLIB 的候选把 syncedLyrics 一起带回来了，
 // 所以 Lyric 留空，EnsureLyricEx 会直接返回候选自带的正文，不再多发一次请求。
+// 它也没有专辑封面接口与 Cookie，Cover / Health 一并留空。
 var lrclibSource = &Source{
 	Name:   "lrclib",
 	Label:  LabelLRCLIB,

@@ -133,8 +133,9 @@ func handleCookieCheck(w http.ResponseWriter, r *http.Request) {
 			qqCookie = s
 		}
 	}
-	netHealth := provider.NeteaseCookieHealth(cfg, netCookie)
-	qqHealth := provider.QqCookieHealth(cfg, qqCookie)
+	// 体检实现由 provider 的注册表按平台名分发，这里只负责取 Cookie 和回填结构。
+	netHealth, _ := provider.CookieHealthFor(cfg, "netease", netCookie)
+	qqHealth, _ := provider.CookieHealthFor(cfg, "qq", qqCookie)
 	now := time.Now().Unix()
 	WriteJSON(w, 200, core.Obj{
 		"netease": core.Obj{"state": netHealth.State, "message": netHealth.Message, "ts": now,

@@ -265,6 +265,8 @@ var neteaseSource = &Source{
 	On:     func(cfg Obj) bool { return ProviderOn(cfg, "netease") },
 	Search: SearchNetease,
 	Lyric:  neteaseLyricEx,
+	Cover:  neteaseCoverURL,
+	Health: NeteaseCookieHealth,
 }
 
 func neteaseCoverURL(cfg Obj, albumID string) string {

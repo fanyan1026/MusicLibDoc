@@ -352,6 +352,8 @@ var qqSource = &Source{
 		text, err := QqLyricEx(cfg, id)
 		return htmlTagRe.ReplaceAllString(text, ""), err
 	},
+	Cover:  qqCoverURL,
+	Health: QqCookieHealth,
 }
 
 func qqCoverURL(cfg Obj, albumMid string) string {

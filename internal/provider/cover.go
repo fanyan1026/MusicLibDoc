@@ -22,13 +22,12 @@ func PlatformAlbumCoverURL(cfg Obj, meta Obj) string {
 	}
 	// 专辑元数据里存的是界面上的中文平台名（「网易云」「QQ音乐」），
 	// 早期只认内部代号 netease/qq，导致平台封面回退几乎从不执行。
-	switch coverKind(core.Str(meta["source"])) {
-	case "netease":
-		return neteaseCoverURL(cfg, id)
-	case "qq":
-		return qqCoverURL(cfg, id)
+	// 归一化后到注册表里找平台，具体请求由平台文件自己实现。
+	src := sourceByName(coverKind(core.Str(meta["source"])))
+	if src == nil || src.Cover == nil {
+		return ""
 	}
-	return ""
+	return src.Cover(cfg, id)
 }
 
 // coverKind 把各处的平台写法归一到内部代号：netease / qq，
