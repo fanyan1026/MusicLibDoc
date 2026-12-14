@@ -109,14 +109,8 @@ var (
 
 const updateRepo = provider.GitHubReleaseLatestURL
 
-// 设置页「网络连通性」检测的三个固定目标。
-const (
-	netProbeLRCLIB  = "lrclib.net:443"
-	netProbeNetease = "music.163.com:443"
-	netProbeQQ      = "u.y.qq.com:443"
-)
-
-var netProbeHosts = []string{netProbeLRCLIB, netProbeNetease, netProbeQQ}
+// 设置页「网络连通性」检测的三个固定目标，主机名统一由 provider 维护。
+var netProbeHosts = []string{provider.NetProbeLRCLIB, provider.NetProbeNetease, provider.NetProbeQQ}
 
 // 更新检查的缓存与网络等待：成功结果缓存 1 小时，失败/异常缓存 15 分钟，
 // 强制刷新 60 秒内只真正出网一次。

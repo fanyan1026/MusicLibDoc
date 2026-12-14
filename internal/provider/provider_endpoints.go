@@ -26,6 +26,15 @@ var (
 var NeteaseHosts = []string{NeteaseWebBase, "https://interface.music.163.com",
 	"https://interface3.music.163.com"}
 
+// 设置页「网络连通性」的探测目标（host:port）。与接口域名放在一起，
+// 换域名时只改一处，不会出现「探测目标通了但接口域名已经换掉」的错判。
+// QQ 的探测特意用 u.y.qq.com：设置页想验的是接口主机，不是网页主机 y.qq.com。
+const (
+	NetProbeLRCLIB  = "lrclib.net:443"
+	NetProbeNetease = "music.163.com:443"
+	NetProbeQQ      = "u.y.qq.com:443"
+)
+
 // CookieHealth 是一份 Cookie 登录态体检结果。Message 是中文兜底，
 // Code/Params 供前端按 @api/<code> 本地化（昵称、ID 等动态值只放 Params）。
 type CookieHealth struct {
