@@ -1,0 +1,213 @@
+package httpapi
+
+// 本文件承接 server.go 里原本内联注册的登录/凭据类 handler。
+// 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func handleHealth(w http.ResponseWriter, r *http.Request) {
+	// first_setup 只表示「还没有管理员凭据」，绝不返回设置码本身。
+	cfg := store.LoadConfig()
+	_, hasAuth := store.AuthOf(cfg)
+	firstSetup := !hasAuth
+	mustChange := store.MustChangePassword(cfg)
+	setupCodeRequired := firstSetup && !GatewayAdmin(r) && !LoopbackClient(r)
+
+	initialPassword := ""
+	initialPasswordFile := ""
+	if mustChange {
+		// 初始密码文件路径也只给网关管理员/本机回环；匿名调用方只需知道
+		// “是否需要改密”，不能拿到部署数据目录的绝对路径。
+		if GatewayAdmin(r) || LoopbackClient(r) {
+			initialPasswordFile = store.InitialPasswordPath()
+		}
+		// 初始密码明文仍只返回给飞牛网关管理员；本机回环 TCP 不再返回明文，
+		// 避免同机非 root 进程在首次改密前直接读到管理员密码。
+		if GatewayAdmin(r) {
+			initialPassword = store.InitialPassword()
+		}
+	}
+	configCorrupt := store.ConfigCorrupt()
+	restoreAllowed := GatewayAdmin(r) || LoopbackClient(r)
+	configBackup := ""
+	if configCorrupt && restoreAllowed {
+		configBackup = store.ConfigRestoreCandidate()
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "version": VERSION,
+		"token_enabled": hasAuth, "setup_required": firstSetup, "first_setup": firstSetup,
+		"must_change_password":   mustChange,
+		"initial_password":       initialPassword,
+		"initial_password_file":  initialPasswordFile,
+		"setup_code_required":    setupCodeRequired,
+		"config_corrupt":         configCorrupt,
+		"config_backup":          configBackup,
+		"config_restore_allowed": restoreAllowed,
+		"viewer":                 GatewayViewer(r),
+		"gateway_admin":          GatewayAdmin(r),
+		"platform":               "go", "uptime": int(time.Since(startedAt).Seconds())})
+}
+
+func handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
+		return
+	}
+	if !GatewayAdmin(r) && !LoopbackClient(r) {
+		WriteErrC(w, http.StatusForbidden, "config_restore_admin_only", "只允许飞牛网关管理员或 NAS 本机恢复配置", nil)
+		return
+	}
+	if !store.ConfigCorrupt() {
+		WriteErrC(w, 409, "config_restore_not_corrupt", "配置当前不处于损坏状态，无需恢复", nil)
+		return
+	}
+	source := r.URL.Query().Get("source")
+	restored, err := store.RestoreConfigBackup(source)
+	if err != nil {
+		WriteErrE(w, 400, err, "config_restore_failed")
+		return
+	}
+	// 这条路由绕过 RequireAuth，不经过统一写操作审计中间件；恢复配置属于
+	// 敏感操作，成功时必须自己补一条，否则账本里看不到谁在什么时候恢复过。
+	if err := store.AppendAudit("恢复损坏配置", "config_restore_corrupt", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
+		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "restored_from": restored})
+}
+
+func handleConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "GET" {
+		cfg := store.LoadConfig()
+		if GatewayViewer(r) {
+			WriteJSON(w, 200, ConfigForViewer(cfg))
+		} else {
+			WriteJSON(w, 200, ConfigForClient(cfg))
+		}
+		return
+	}
+	// 只开放 GET / POST：此前 PUT / DELETE / PATCH 也会落进保存分支写配置。
+	if r.Method != "POST" {
+		WriteErrC(w, 405, "method_get_post_only", "只支持 GET / POST", nil)
+		return
+	}
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	if !configValidateMusicDirs(w, body) {
+		return
+	}
+	patch := store.SanitizeConfigPatch(body)
+	portChanged, ok := configWritePort(w, body)
+	if !ok {
+		return
+	}
+	if len(patch) == 0 && !portChanged {
+		WriteErrC(w, 400, "config_nothing_to_save", "没有可保存的设置", nil)
+		return
+	}
+	configCommit(w, patch)
+}
+
+// configValidateMusicDirs 校验提交的音乐目录，返回 false 表示已回写错误响应。
+// 只校验新增/改动的目录：NAS 挂载或存储池临时离线时，已保存的目录允许保留，
+// 否则用户连 SMTP / 企业微信通知设置都改不了。离线目录会在扫描阶段由
+// BadRoots 拦截，不会导致半份扫描覆盖整库。
+func configValidateMusicDirs(w http.ResponseWriter, body core.Obj) bool {
+	v, ok := body["music_dirs"]
+	if !ok {
+		return true
+	}
+	oldDirs := map[string]bool{}
+	curDirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
+	// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
+	// 这里兜一层：已有目录的情况下不允许提交空列表。
+	if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {
+		WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前配置里有 "+fmt.Sprint(len(curDirs))+" directories）", core.Obj{"count": len(curDirs)})
+		return false
+	}
+	for _, p := range curDirs {
+		oldDirs[filepath.Clean(strings.TrimSpace(p))] = true
+	}
+	for _, p := range core.ParseStringList(v) {
+		p = strings.TrimSpace(p)
+		if oldDirs[filepath.Clean(p)] {
+			continue
+		}
+		if !store.ValidMusicDir(p) {
+			WriteErrC(w, 400, "music_dir_invalid", "音乐目录不存在或不是绝对路径："+p, core.Obj{"path": p})
+			return false
+		}
+	}
+	return true
+}
+
+// configWritePort 处理监听端口：写到 DataDir()/port 文件（fnOS 启动脚本
+// 从这里读），不存 config.json——端口属于部署层配置，不该混进应用配置。
+func configWritePort(w http.ResponseWriter, body core.Obj) (bool, bool) {
+	v, ok := body["listen_port"]
+	if !ok {
+		return false, true
+	}
+	port := int(core.NumOr(v, 0))
+	if port < 1 || port > 65535 {
+		WriteErrC(w, 400, "port_range_invalid", "端口范围 1-65535", core.Obj{"min": 1, "max": 65535})
+		return false, false
+	}
+	portFile := filepath.Join(store.DataDir(), "port")
+	if err := os.WriteFile(portFile, []byte(core.Str(port)), 0o600); err != nil {
+		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), core.Obj{"detail": err.Error()})
+		return false, false
+	}
+	return true, true
+}
+
+// configCommit 在锁内完成「读旧配置 → 合并补丁 → 保存」，并按需失效缓存。
+func configCommit(w http.ResponseWriter, patch core.Obj) {
+	// 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
+	// 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
+	aliasesChanged := false
+	warns, err := store.UpdateConfigWithWarnings(func(cfg core.Obj) error {
+		if v, ok := patch["artist_aliases"]; ok {
+			aliasesChanged = !SameStringList(v, cfg["artist_aliases"])
+		}
+		store.MergeObj(cfg, patch)
+		return nil
+	})
+	if err != nil {
+		WriteErrC(w, 500, "config_save_failed", "保存失败", causeDetail(err))
+		return
+	}
+	scan.InvalidateRenameAudioCache()
+	// artist_aliases 存在 config.json 里、不经过曲库版本号；真的改了才让
+	// 聚合视图缓存失效，否则歌手合并结果最长 5 分钟都不会刷新。
+	if aliasesChanged {
+		scan.LibraryCache.Reset()
+	}
+	// warnings 非致命：配置已保存，但新增音乐目录当前不可写。
+	// 前端直接展示目录和授权位置，避免用户以为保存后就能立刻整理入库。
+	WriteJSON(w, 200, core.Obj{
+		"ok": true, "warnings": warns,
+		"config": ConfigForClient(store.LoadConfig()),
+	})
+}
+
+func handleStatus(w http.ResponseWriter, r *http.Request) {
+	// 统计随曲库版本缓存：轮询时不再每次都在 dbRead 读锁里跑完整遍历。
+	stats := StatsSnapshot()
+	running, queued := jobs.Default.List()
+	last := jobs.Default.LastDoneSnapshot()
+	// 不再把整份 config 塞进状态接口：里面有 access_token_hash、第三方 Cookie。
+	WriteJSON(w, 200, core.Obj{"stats": stats, "running": running, "queued": queued, "job": last})
+}
