@@ -526,7 +526,32 @@
     "internal/store/repo_sqlite.go:Load": {
       "lines": 85,
       "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_album_meta.go:handleAlbumMetaEdit": {
+      "lines": 325,
+      "why": "本批从 Handler 抽出后的中间态，下一步继续分解"
+    },
+    "internal/httpapi/server_album_tags.go:handleTracksTagsEdit": {
+      "lines": 202,
+      "why": "本批从 Handler 抽出后的中间态，下一步继续分解"
+    },
+    "internal/httpapi/server_diag.go:handleDiagAudio": {
+      "lines": 73,
+      "why": "本批从 Handler 抽出后的中间态，下一步继续分解"
+    },
+    "internal/httpapi/server_diag.go:handleDiagCover": {
+      "lines": 98,
+      "why": "本批从 Handler 抽出后的中间态，下一步继续分解"
+    },
+    "internal/httpapi/server_media_routes.go:handleTrackCover": {
+      "lines": 69,
+      "why": "本批从 Handler 抽出后的中间态，下一步继续分解"
     }
   },
-  "pkgs": {}
+  "pkgs": {
+    "internal/httpapi": {
+      "files": 23,
+      "why": "httpapi 是传输层，按路由域拆文件后文件数上升，暂不拆子包"
+    }
+  }
 }

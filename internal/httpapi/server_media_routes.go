@@ -1,0 +1,358 @@
+package httpapi
+
+// 本文件承接 server.go 里原本内联注册的登录/凭据类 handler。
+// 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
+	"sync"
+)
+
+func handleAudio(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("track")
+	rec := jobs.TrackByID(id)
+	if rec == nil {
+		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
+		return
+	}
+	path := core.Str(rec["path"])
+	conf := store.LoadConfig()
+	dirs := core.ParseStringList(conf["music_dirs"])
+	if !safeInside(path, dirs) {
+		WriteErrC(w, 403, "track_path_outside_library", "曲目路径不在音乐目录内", nil)
+		return
+	}
+	// 按当前使用用户的 uid 校验路径权限（官方要求，失败时降级放行）。
+	if !aclAllows(r, path) {
+		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
+		return
+	}
+	fi, err := os.Stat(path) // #nosec G703 -- 上面 safeInside(path, music_dirs) 已校验授权音乐目录
+	if err != nil && !os.IsPermission(err) {
+		// 库里旧路径失效：按文件名在音乐目录内重新定位同名文件，用专辑目录消歧。
+		if moved := relocateAudioPath(core.Str(rec["name"]), core.Str(rec["album_dir"]), dirs); moved != "" && moved != path {
+			// 自愈后的新路径必须按当前用户复查 ACL：旧路径通过校验不代表
+			// 同名文件的新位置也有权限，直接播放会越权访问别的目录。
+			if !relocateAllowed(r, moved) {
+				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问重新定位后的曲目", nil)
+				return
+			}
+			Logf("INFO", "Playback path self-heal: "+path+" -> "+moved)
+			path = moved
+			fi, err = os.Stat(path) // #nosec G703 -- moved 来自音乐目录内遍历结果
+		}
+	}
+	if err != nil {
+		diag := diagnoseStatFailure(path)
+		if os.IsPermission(err) || strings.Contains(diag, "权限") {
+			WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", core.Obj{"path": path})
+		} else {
+			WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", core.Obj{"path": path})
+		}
+		return
+	}
+	if fi.IsDir() {
+		WriteErrC(w, 404, "audio_is_directory", "音频文件不存在（库内路径指向目录）："+filepath.Base(path), core.Obj{"name": filepath.Base(path)})
+		return
+	}
+	ServeAudio(w, r, rec, path)
+}
+
+func handleTrackCover(w http.ResponseWriter, r *http.Request) {
+	trackID := r.URL.Query().Get("track_id")
+	if trackID == "" {
+		http.NotFound(w, r)
+		return
+	}
+	var albumID, trackPath string
+	for _, t := range jobs.TrackList() {
+		if core.Str(t["id"]) != trackID {
+			continue
+		}
+		albumID = core.Str(t["album_id"])
+		trackPath = core.Str(t["path"])
+		// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
+		if h := scan.CoverHashOfTrack(t); h != "" {
+			if !aclAllows(r, trackPath) {
+				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
+				return
+			}
+			if media.ServeCoverHash(w, r, h) {
+				return
+			}
+			// 缓存文件丢了（GC 竞态/误删/恢复备份缺 data/covers）：不能直接 404，
+			// 继续尝试这首曲目自己的 cover_embedded_path，再走专辑封面兜底。
+			// 旧库字段不一致时只有 hash 失效、路径仍可用的情形只能在这里兜住。
+		}
+		if p := core.Str(t["cover_embedded_path"]); p != "" {
+			// 官方要求：返回预览内容前按当前使用用户校验路径权限。
+			// 列表缩略图走的就是这个接口，漏掉这里等于整条 ACL 被绕过。
+			if !aclAllows(r, trackPath) {
+				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
+				return
+			}
+			if media.ServeCover(w, r, p) {
+				return
+			}
+			// 文件在查库之后被删/读不出：继续往下走专辑封面兜底。
+		}
+		break
+	}
+	if albumID == "" {
+		http.NotFound(w, r)
+		return
+	}
+	// 没有这首自己的内嵌封面时，回落到所属专辑封面。
+	// 用 DB 索引而不是 LibraryCache：扫描刚结束、缓存被 Reset 时也能兜底。
+	dir, single, ok := scan.AlbumCoverLocator(albumID)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	// album_dir 为空说明这条记录本身不完整（正常扫描一定写入专辑目录），
+	// 此时既没法扫目录、也没法做 ACL 校验：直接 404，不能拿空路径绕过目录权限。
+	if dir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if !aclAllows(r, dir) {
+		WriteErrC(w, 403, "album_access_denied", "当前用户无权访问该专辑", nil)
+		return
+	}
+	if cover := scan.FindCover(dir, !single); cover != "" && media.ServeCover(w, r, cover) {
+		return
+	}
+	if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" && media.ServeCover(w, r, cover) {
+		return
+	}
+	http.NotFound(w, r)
+}
+
+func handleCover(w http.ResponseWriter, r *http.Request) {
+	albumID := r.URL.Query().Get("album")
+	// 只按 album id 查 tracks 索引取目录，不再为一张封面构建整份曲库视图：
+	// 缓存 Reset 后浏览器并发拉几十张封面，以前每个请求都会全量重建一次视图。
+	dir, single, ok := scan.AlbumCoverLocator(albumID)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	// album_dir 为空属于脏数据：不能拿空串跳过 ACL 去发缓存封面。
+	if dir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if !aclAllows(r, dir) {
+		WriteErrC(w, 403, "album_access_denied", "当前用户无权访问该专辑", nil)
+		return
+	}
+	if cover := scan.FindCover(dir, !single); cover != "" && media.ServeCover(w, r, cover) {
+		return
+	}
+	// 目录里没有封面文件，或 FindCover 之后文件刚好被删/读不出：继续走
+	// album → cover_hash → 内嵌封面，不能把一次 404 当成最终结果。
+	if hash := scan.AlbumCoverHash(albumID); hash != "" {
+		if media.ServeCoverHash(w, r, hash) {
+			return
+		}
+	}
+	// 老库没有 cover_hash：兜底从音频文件内嵌封面读取并补写缓存。
+	if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" && media.ServeCover(w, r, cover) {
+		return
+	}
+	http.NotFound(w, r)
+}
+
+func handleCoverGC(w http.ResponseWriter, r *http.Request) {
+	if GatewayViewer(r) {
+		WriteErrC(w, http.StatusForbidden, "cover_gc_viewer_denied", "只读访客不能清理封面缓存", nil)
+		return
+	}
+	if r.Method != http.MethodPost {
+		WriteErrC(w, 405, "method_post_only", "请用 POST", nil)
+		return
+	}
+	if !jobs.ScanJobBusy.CompareAndSwap(false, true) {
+		WriteErrC(w, http.StatusConflict, "cover_gc_busy", "扫描、修复或整理任务进行中，请等任务结束后再清理封面缓存", nil)
+		return
+	}
+	defer jobs.ScanJobBusy.Store(false)
+	// 曲库损坏时底层 GC 会直接返回 0（宁可不清也不能删空缓存）。必须在接口层
+	// 说清楚是「跳过」而不是「没有可清理的文件」，否则用户只会看到清 0 个。
+	if store.DBCorrupt() {
+		WriteErrC(w, http.StatusConflict, "cover_gc_db_corrupt", "曲库文件损坏，已跳过清理：请先修复曲库或恢复备份，否则无法判断哪些封面仍被引用", nil)
+		return
+	}
+	freed, removed, failed, statFailed := scan.CoverStoreGC(true)
+	msg := fmt.Sprintf("已清理 %d 个未引用的封面缓存，释放 %s", removed, humanBytes(freed))
+	if failed > 0 {
+		msg += fmt.Sprintf("；另有 %d 个删除失败（文件被占用或缓存目录不可写），详见日志", failed)
+	}
+	if statFailed > 0 {
+		msg += fmt.Sprintf("；另有 %d 个文件或目录无法检查（权限或 IO 异常），详见日志", statFailed)
+	}
+	code := "cover_gc_done"
+	if failed > 0 || statFailed > 0 {
+		code = "cover_gc_done_warn"
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "removed": removed, "failed": failed,
+		"stat_failed": statFailed, "bytes": freed, "message": msg,
+		"message_code": code,
+		"message_params": core.Obj{"removed": removed, "size": humanBytes(freed),
+			"failed": failed, "stat_failed": statFailed}})
+}
+
+func handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
+	if GatewayViewer(r) {
+		WriteErrC(w, http.StatusForbidden, "viewer_cover_status_denied", "只读访客不能查看缓存维护状态", nil)
+		return
+	}
+	if r.Method != http.MethodGet {
+		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
+		return
+	}
+	// ?wait=1 长轮询：任务结束立即返回（最多挂 20 秒），
+	// 前端不用按固定间隔反复问，按钮恢复也从「最多 5 秒」变成「最多 200ms」。
+	if r.URL.Query().Get("wait") == "1" {
+		deadline := time.Now().Add(coverGCStatusWait)
+		for jobs.ScanJobBusy.Load() && time.Now().Before(deadline) {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(coverGCStatusPoll):
+			}
+		}
+	}
+	WriteJSON(w, 200, core.Obj{"job_busy": jobs.ScanJobBusy.Load()})
+}
+
+func handleCache(w http.ResponseWriter, r *http.Request) {
+	files, size := PlayCacheStats()
+	nf, nb, lf, lb, coverFileErrs, coverDirErr := media.CoverStoreStats()
+	coverErrText := ""
+	switch {
+	case coverDirErr != nil:
+		// 不把原始错误串下发（会带 data/covers 等本地路径），详情只进日志。
+		coverErrText = "封面缓存目录不可读，详见服务端日志"
+	case coverFileErrs > 0:
+		// 目录本身可读，只是个别缓存文件 Info() 失败：不能误报成“目录不可读”。
+		coverErrText = "部分缓存文件读取失败，详见服务端日志"
+	}
+	WriteJSON(w, 200, core.Obj{
+		"files": files, "bytes": size, "dir": "playcache",
+		"cover_files": nf, "cover_bytes": nb,
+		// 旧版嵌入封面 + 专辑目录派生缩略图（均可重建，不是音乐文件）。
+		"cover_legacy_files": lf, "cover_legacy_bytes": lb,
+		// 目录读不了时计数为 0 不代表空缓存：前端要显示错误并保留清理按钮。
+		"cover_readable":      coverDirErr == nil,
+		"cover_file_errors":   coverFileErrs,
+		"cover_stats_error":   coverErrText,
+		"cover_limit_bytes":   scan.CoverCacheLimitBytes(),
+		"cover_limit_is_soft": true, // 软上限：只回收无引用旧图，被引用的封面不会删
+		// job_busy 与 /api/cover/gc 的互斥标志完全一致：前端据此禁用
+		// 「清理封面缓存」按钮，不需要自己维护一份任务类型清单。
+		"job_busy": jobs.ScanJobBusy.Load(),
+	})
+}
+
+func handleCacheClear(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
+		return
+	}
+	files, size, failed := ClearPlayCache()
+	msg := fmt.Sprintf("已清理 %d 个试听缓存文件，释放 %s", files, humanBytes(size))
+	if len(failed) > 0 {
+		msg += fmt.Sprintf("；%d 个文件删除失败", len(failed))
+	}
+	code := "play_cache_clear_done"
+	if len(failed) > 0 {
+		code = "play_cache_clear_done_warn"
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "files": files, "bytes": size, "failed": failed, "message": msg,
+		"message_code":   code,
+		"message_params": core.Obj{"files": files, "size": humanBytes(size), "failed": len(failed)}})
+}
+
+// 库内 path 失效时按文件名重新定位同名文件。多份同名（同一首歌在多张专辑）
+// 时用库里的 album_dir 消歧，优先选父目录匹配的那个；都不匹配返回空避免播错歌。
+
+// 库内 path 失效时的按文件名重新定位：文件被移动/重命名后，库里的旧 path
+// stat 会失败（试听 404）。按文件名（繁简归一）在音乐目录内找唯一同名音频，
+// 找到就用它播放，省去用户整库重扫。索引 5 分钟缓存，只在首次 404 时构建。
+var audioRelocate struct {
+	sync.Mutex
+	at     time.Time
+	dirKey string
+	byName map[string][]string
+}
+
+// 建/刷新音频文件名索引（5 分钟缓存，只在首次路径失效时才真正遍历）。
+func ensureAudioIndex(dirs []string) {
+	key := strings.Join(dirs, "\x00")
+	audioRelocate.Lock()
+	defer audioRelocate.Unlock()
+	if audioRelocate.byName != nil && audioRelocate.dirKey == key && time.Since(audioRelocate.at) <= audioRelocateIndexTTL {
+		return
+	}
+	idx := map[string][]string{}
+	for _, d := range dirs {
+		if strings.TrimSpace(d) == "" {
+			continue
+		}
+		walkRoot, werr := store.ResolveWalkRoot(d)
+		if werr != nil {
+			continue
+		}
+		logicalRoot := filepath.Clean(d)
+		_ = filepath.Walk(walkRoot, func(p string, info os.FileInfo, walkErr error) error {
+			if walkErr != nil || info == nil || info.IsDir() {
+				return nil
+			}
+			lp := p
+			if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
+				lp = logicalRoot + p[len(walkRoot):]
+			}
+			ext := strings.ToLower(filepath.Ext(lp))
+			// 主名单统一从能力表派生；.aac 只在重命名索引里作为历史格式保留。
+			if store.IsAudioExt(ext) || tagio.CapsFor(ext).Read || ext == ".aac" {
+				k := strings.ToLower(core.ToSimplified(info.Name()))
+				idx[k] = append(idx[k], lp)
+			}
+			return nil
+		})
+	}
+	audioRelocate.byName, audioRelocate.dirKey, audioRelocate.at = idx, key, time.Now()
+}
+
+// 库内 path 失效时按文件名重新定位同名文件。多份同名（同一首歌在多张专辑）
+// 时用库里的 album_dir 消歧，优先选父目录匹配的那个；都不匹配返回空避免播错歌。
+func relocateAudioPath(name, albumDir string, dirs []string) string {
+	name = strings.ToLower(core.ToSimplified(strings.TrimSpace(name)))
+	if name == "" || len(dirs) == 0 {
+		return ""
+	}
+	ensureAudioIndex(dirs)
+	audioRelocate.Lock()
+	hits := append([]string(nil), audioRelocate.byName[name]...)
+	audioRelocate.Unlock()
+	if len(hits) == 0 {
+		return ""
+	}
+	if len(hits) == 1 {
+		return hits[0]
+	}
+	return pickRelocated(hits, albumDir)
+}

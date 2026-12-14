@@ -1,7 +1,6 @@
 package httpapi
 
-// 本文件承接 server.go 里原本内联注册的登录/凭据类 handler。
-// 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
+// 歌词相关路由：读取/编辑/保存/偏移与歌词预览。
 
 import (
 	"fmt"
