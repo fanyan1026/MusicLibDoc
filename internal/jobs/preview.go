@@ -14,6 +14,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -33,12 +34,14 @@ type previewCacheEntry struct {
 }
 
 func previewCacheKey(albumID string, forceAll bool, cfg core.Obj) string {
-	p := core.Obj{}
-	if v, ok := cfg["providers"].(core.Obj); ok {
-		p = v
+	// 平台开关快照按注册表拼：新增平台时缓存键自动把它算进去，避免「关了平台
+	// 却还命中旧预览」这种只有加平台后才暴露的问题。
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%t|%d", albumID, forceAll, store.DataVersion())
+	for _, s := range provider.Sources() {
+		fmt.Fprintf(&b, "|%s=%t", s.Name, s.On != nil && cfg != nil && s.On(cfg))
 	}
-	return fmt.Sprintf("%s|%t|%d|%t|%t|%t", albumID, forceAll, store.DataVersion(),
-		core.Truthy(p["lrclib"]), core.Truthy(p["netease"]), core.Truthy(p["qq"]))
+	return b.String()
 }
 
 func previewCacheGet(key string) (core.Obj, bool) {

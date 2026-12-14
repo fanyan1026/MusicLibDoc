@@ -15,6 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -22,6 +23,10 @@ import (
 // init 把 main 提供的曲库存取、日志与人工标记实现注入 internal/scan、
 // internal/match 与 internal/albummeta，避免这些包反向依赖 main。
 func init() {
+	// 平台清单也在这里单向注入 store：store 不能 import provider（provider 依赖
+	// store 的日志），所以由装配层把注册表推给它。配置默认键、Cookie 白名单、
+	// 预览缓存键从此都跟着注册表走，新增平台不必再改 store。
+	store.SetProviderKeys(provider.Names(), provider.CookieKeys())
 	httpapi.Logf = store.Logf
 	notify.Logf = store.Logf
 	jobs.Logf = store.Logf

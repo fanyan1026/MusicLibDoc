@@ -347,7 +347,8 @@ func patchRegionSplit(src, reg Obj) {
 func patchProvidersCookies(body, out Obj) {
 	if raw, ok := body["providers"].(Obj); ok {
 		p := Obj{}
-		for _, k := range []string{"lrclib", "netease", "qq"} {
+		// 键清单来自注册表：新增平台后这里自动接受它的开关，不必补一行。
+		for _, k := range ProviderKeys() {
 			if b, ok := raw[k].(bool); ok {
 				p[k] = b
 			}
@@ -358,7 +359,7 @@ func patchProvidersCookies(body, out Obj) {
 		c := Obj{}
 		// Cookie 是只写字段：留空表示保留旧值，只有显式输入新值才覆盖，
 		// 避免页面（GET 已脱敏）回传空串把已保存的凭据清掉。
-		for _, k := range []string{"netease", "qq"} {
+		for _, k := range CookieKeys() {
 			if s, ok := raw[k].(string); ok && strings.TrimSpace(s) != "" {
 				c[k] = strings.TrimSpace(s)
 			}
@@ -380,7 +381,7 @@ func patchProvidersCookies(body, out Obj) {
 				keys = append(keys, v)
 			}
 			for _, k := range keys {
-				if k == "netease" || k == "qq" {
+				if hasCookieKey(k) {
 					c[k] = ""
 				}
 			}

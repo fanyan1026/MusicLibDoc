@@ -9,6 +9,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
 func TestAnalyzeDirectLyricPrefersLocalDuration(t *testing.T) {
@@ -257,7 +258,7 @@ func TestTrackMatchCandidatesHonoursPlatformFilter(t *testing.T) {
 
 func TestParseQQMusicuAlbumDetailReadsDuration(t *testing.T) {
 	body := []byte(`{"req_0":{"data":{"basicInfo":{"albumName":"Album","publishDate":"2024-01-02"},"songList":[{"name":"Song","mid":"m1","interval":123.456}]}}}`)
-	det := albummeta.ParseQQMusicuAlbumDetail(body)
+	det := provider.ParseQQMusicuAlbumDetail(body)
 	if det == nil || len(det.SongsMeta) != 1 {
 		t.Fatalf("QQ 专辑详情解析失败：%+v", det)
 	}

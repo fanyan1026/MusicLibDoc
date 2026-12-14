@@ -5,8 +5,8 @@ package store
 func defaultConfig() Obj {
 	return Obj{
 		"music_dirs":     []interface{}{},
-		"providers":      Obj{"lrclib": true, "netease": true, "qq": true},
-		"cookies":        Obj{"netease": "", "qq": ""},
+		"providers":      defaultProviders(),
+		"cookies":        defaultCookies(),
 		"artist_aliases": []interface{}{},
 		// 歌手分组是否自动套用内置别名清单（中文名/英文名/拼音归到同一位）。
 		// 缺省开启；用户显式关掉时必须能存下来，否则每次保存又被默认值盖回去。

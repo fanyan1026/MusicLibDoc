@@ -141,6 +141,27 @@ func SourceByLabel(label string) *Source { return sourceByLabel(label) }
 // 渲染状态、体检 Cookie、拼缓存键时用它，不要各自再写一份平台清单。
 func Sources() []*Source { return sources }
 
+// Names 返回全部平台的配置键（顺序即检索顺序）。配置层只需要「有哪些键」，
+// 拿不到 Source 指针的地方（如 store 的默认值、缓存键）用这个。
+func Names() []string {
+	out := make([]string, 0, len(sources))
+	for _, s := range sources {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// CookieKeys 返回需要 Cookie 的平台配置键（CookieKey 为空的平台不算）。
+func CookieKeys() []string {
+	var out []string
+	for _, s := range sources {
+		if s.CookieKey != "" {
+			out = append(out, s.CookieKey)
+		}
+	}
+	return out
+}
+
 // SourceByAny 按 name / label / 别名任意一种写法反查平台，大小写与首尾空格不敏感。
 // 前端把平台标识、旧配置里的展示名、用户输入的平台名传过来时统一走这里。
 func SourceByAny(v string) *Source {
