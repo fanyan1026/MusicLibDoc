@@ -53,10 +53,6 @@
       "lines": 695,
       "why": "历史巨型文件，待按职责拆分"
     },
-    "internal/scan/library.go": {
-      "lines": 1220,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/scan/scan_inspect.go": {
       "lines": 830,
       "why": "历史巨型文件，待按职责拆分"
@@ -455,18 +451,6 @@
       "lines": 66,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/scan/library.go:buildLibrary": {
-      "lines": 322,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/scan/library.go:coalesceAlbumIDs": {
-      "lines": 74,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/scan/library.go:ensureEmbeddedCoverFromAudio": {
-      "lines": 102,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/scan/scan_artist.go:AlbumArtistOf": {
       "lines": 115,
       "why": "历史巨型函数，待按步骤拆分"
@@ -475,12 +459,24 @@
       "lines": 68,
       "why": "历史巨型函数，待按步骤拆分"
     },
+    "internal/scan/scan_cover_embedded.go:ensureEmbeddedCoverFromAudio": {
+      "lines": 102,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
     "internal/scan/scan_inspect.go:inspectTrackWithCovers": {
       "lines": 339,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/scan/scan_library.go:scanLibraryIn": {
       "lines": 454,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/scan/scan_library_build.go:buildLibrary": {
+      "lines": 322,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/scan/scan_library_build.go:coalesceAlbumIDs": {
+      "lines": 74,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/store/config.go:defaultConfig": {
