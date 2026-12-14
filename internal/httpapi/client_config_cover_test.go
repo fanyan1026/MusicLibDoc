@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -122,7 +123,7 @@ func TestTrackHasInfo(t *testing.T) {
 // viewerAlbums 三种形状都要去掉 dir/path；非 Obj 元素原样保留。
 func TestViewerAlbumsShapes(t *testing.T) {
 	src := core.Obj{"name": "专辑", "dir": "/vol1/音乐/专辑", "path": "/vol1/音乐/专辑/a.flac"}
-	got, _ := viewerAlbums([]core.Obj{src}).([]core.Obj)
+	got, _ := app.ViewerAlbums([]core.Obj{src}).([]core.Obj)
 	if len(got) != 1 {
 		t.Fatalf("数量不对：%#v", got)
 	}
@@ -140,11 +141,11 @@ func TestViewerAlbumsShapes(t *testing.T) {
 		t.Fatal("viewerAlbum 改动了入参")
 	}
 
-	mixed, _ := viewerAlbums([]interface{}{src, "不是对象"}).([]interface{})
+	mixed, _ := app.ViewerAlbums([]interface{}{src, "不是对象"}).([]interface{})
 	if len(mixed) != 2 || mixed[1] != "不是对象" {
 		t.Fatalf("混合形状处理不对：%#v", mixed)
 	}
-	if got := viewerAlbums("原样"); got != "原样" {
+	if got := app.ViewerAlbums("原样"); got != "原样" {
 		t.Fatalf("其他类型应原样返回：%#v", got)
 	}
 }

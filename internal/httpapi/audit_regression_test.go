@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
@@ -19,7 +20,7 @@ func TestTrackForViewerStripsAbsolutePaths(t *testing.T) {
 		"album_dir":           "/music/album",
 		"cover_embedded_path": "/cache/cover.jpg",
 	}
-	out := trackForViewer(in)
+	out := app.TrackForViewer(in)
 	for _, k := range []string{"path", "lrc_path", "album_dir", "cover_embedded_path"} {
 		if _, ok := out[k]; ok {
 			t.Fatalf("访客投影仍包含 %s", k)
@@ -43,7 +44,7 @@ func TestLibraryForViewerStripsAlbumPaths(t *testing.T) {
 		}},
 		"orphans": []interface{}{core.Obj{"name": "x.flac", "path": "/music/x.flac"}},
 	}
-	out := libraryForViewer(lib)
+	out := app.LibraryForViewer(lib)
 	checkNoPath := func(label string, a core.Obj) {
 		if _, ok := a["dir"]; ok {
 			t.Fatalf("%s 仍包含 dir", label)

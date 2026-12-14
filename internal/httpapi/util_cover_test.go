@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/sysids"
@@ -70,7 +71,7 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 }
 
 func TestViewerSkeletonStripsAndReuses(t *testing.T) {
-	if got := viewerSkeleton(nil); got != nil {
+	if got := app.ViewerSkeleton(nil); got != nil {
 		t.Fatalf("nil 曲库应返回 nil：%v", got)
 	}
 
@@ -80,7 +81,7 @@ func TestViewerSkeletonStripsAndReuses(t *testing.T) {
 		"artists": []core.Obj{{"id": "ar1", "name": "某人", "albums": []core.Obj{album}}},
 		"orphans": []core.Obj{{"id": "o1", "path": "/music/x.flac", "name": "孤儿"}},
 	}
-	out := viewerSkeleton(lib)
+	out := app.ViewerSkeleton(lib)
 
 	albums, _ := out["albums"].([]core.Obj)
 	if len(albums) != 1 {
@@ -135,7 +136,7 @@ func TestViewerSkeletonInterfaceSlices(t *testing.T) {
 			42,
 		},
 	}
-	out := viewerSkeleton(lib)
+	out := app.ViewerSkeleton(lib)
 	albums, _ := out["albums"].([]interface{})
 	if len(albums) != 2 {
 		t.Fatalf("专辑数 = %d", len(albums))
