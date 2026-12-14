@@ -1,44 +1,37 @@
 package httpapi
 
-// 本文件承接 server.go 里原本内联注册的登录/凭据类 handler。
-// 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
+// 曲库域入口：整库视图、单张专辑、全部曲目、单曲，以及曲目标记读写。
+// 视图投影与缓存在 internal/app，这里只做参数解析、错误码映射与响应写出。
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func handleLibrary(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	viewer := GatewayViewer(r)
 	// skeleton=1：剥掉每张专辑的曲目明细，只下发「有哪些专辑」。
 	// 页面首屏只用到专辑本身（名字/歌手/封面/统计），曲目等打开专辑时
 	// 再用 /api/library/album?id= 单独拉。不带这个参数时保持原样，
 	// 导出、第三方这类需要整份数据的调用方不受影响。
 	skel := r.URL.Query().Get("skeleton") == "1"
-	lib := svc.LibrarySnapshot(viewer, skel)
-	WriteJSONCacheable(w, r, 200, lib, weakETag("library", svc.LibraryRevision(), boolMark(viewer), boolMark(skel), etagUser(r)))
+	lib := s.App.LibrarySnapshot(viewer, skel)
+	WriteJSONCacheable(w, r, 200, lib, weakETag("library", s.App.LibraryRevision(), boolMark(viewer), boolMark(skel), etagUser(r)))
 }
 
-func handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	if id == "" {
 		WriteErrC(w, 400, "missing_id", "缺少 id", nil)
 		return
 	}
-	al, ok := svc.Album(id, GatewayViewer(r))
+	al, ok := s.App.Album(id, GatewayViewer(r))
 	if !ok {
 		WriteErrC(w, 404, "album_not_found", "专辑不存在", nil)
 		return
@@ -46,15 +39,15 @@ func handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"ok": true, "album": al})
 }
 
-func handleTracks(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTracks(w http.ResponseWriter, r *http.Request) {
 	viewer := GatewayViewer(r)
-	out := svc.Tracks(viewer)
+	out := s.App.Tracks(viewer)
 	WriteJSONCacheable(w, r, 200, core.Obj{"tracks": out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
 }
 
-func handleTrackOne(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTrackOne(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
-	rec, ok := svc.Track(id, GatewayViewer(r))
+	rec, ok := s.App.Track(id, GatewayViewer(r))
 	if !ok {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
@@ -62,7 +55,7 @@ func handleTrackOne(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"ok": true, "track": rec})
 }
 
-func handleTrackFlag(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -73,7 +66,7 @@ func handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 	}
 	flag := core.Str(body["flag"])
 	val, _ := body["value"].(bool)
-	rec, code, msg, params, accepted, err := svc.FlagTrack(core.Str(body["id"]), flag, val, dryRun)
+	rec, code, msg, params, accepted, err := s.App.FlagTrack(core.Str(body["id"]), flag, val, dryRun)
 	switch {
 	case errors.Is(err, app.ErrTrackNotFound):
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
@@ -86,7 +79,7 @@ func handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -102,7 +95,7 @@ func handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "no_tracks_selected", "未选择曲目", nil)
 		return
 	}
-	res, err := svc.FlagTracks(ids, flag, val, dryRun)
+	res, err := s.App.FlagTracks(ids, flag, val, dryRun)
 	switch {
 	case errors.Is(err, app.ErrUnsupportedFlag):
 		WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, core.Obj{"flag": flag})
@@ -113,150 +106,21 @@ func handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 			"message_code": res.Code, "message_params": res.Params})
 	}
 }
-func handleArtistAliasSuggest(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "POST" {
-		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
-		return
-	}
-	// 联网别名查询最多跑 120 秒，同步接口会被飞牛网关判 504。
-	// 改为后台任务：秒回 job 快照，结果通过 /api/job 的 summary 取回。
-	j := jobs.StartArtistAliases()
-	WriteJSON(w, 200, j.Snapshot())
-}
 
-func handleSources(w http.ResponseWriter, r *http.Request) {
-	cfg := store.LoadConfig()
-	src := core.Obj{}
-	// 平台清单、展示名、配置建议全部来自注册表，这里不再逐个平台写分支：
-	// 新增平台时状态页会自动多一行，「需填联系邮箱」这类提醒由平台自己声明。
-	for _, s := range provider.Sources() {
-		state, msg, msgCode := "ok", "", ""
-		if !provider.ProviderOn(cfg, s.Name) {
-			state, msg, msgCode = "warn", "已在设置里关闭", "source_disabled"
-		} else if s.Advice != nil {
-			state, msg, msgCode = s.Advice(cfg)
-		}
-		src[s.Name] = core.Obj{"state": state, "message": msg, "message_code": msgCode,
-			"ts": time.Now().Unix(), "label": s.Label}
-	}
-	// list 是给前端渲染平台开关 / Cookie 输入框用的注册表快照（含能力标志）。
-	out := core.Obj{"sources": src, "list": provider.ListSources(cfg)}
-	if r.URL.Query().Get("probe") == "1" {
-		// 同步接口里串行打多个平台，最坏要几分钟：飞牛网关/反代早超时了，
-		// 用户拿到的是 504 错误页而不是 JSON。这里给整次探测一个总超时，
-		// 用 WithCtx 把 ctx 挂到 provider 层，超时即中断在途请求。
-		probeCtx, cancelProbe := context.WithTimeout(r.Context(), providerProbeTimeout)
-		defer cancelProbe()
-		pcfg, done := provider.WithCtx(cfg, probeCtx)
-		defer done()
-		probeTrack := core.Obj{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
-		sample := core.Obj{"timeout": false}
-		// 探测只覆盖「有 Cookie 键」的平台：LRCLIB 没有账号态，不算接口可用性。
-		// 键沿用平台内部代号，前端按同一套键读，不会因为平台数量变化而改结构。
-		for _, s := range provider.Sources() {
-			if s.CookieKey == "" || s.Search == nil {
-				continue
-			}
-			sample[s.Name] = 0
-			if s.Lyric != nil {
-				sample[s.Name+"_lyric"] = false
-			}
-			if probeCtx.Err() != nil {
-				break
-			}
-			c := s.Search(pcfg, probeTrack, 8)
-			sample[s.Name] = len(c)
-			if len(c) > 0 && s.Lyric != nil && probeCtx.Err() == nil {
-				if text, err := s.Lyric(pcfg, c[0].ID); err == nil && strings.TrimSpace(text) != "" {
-					sample[s.Name+"_lyric"] = true
-				}
-			}
-		}
-		if probeCtx.Err() != nil {
-			sample["timeout"] = true
-			out["probe_note"] = fmt.Sprintf("探测超时（%d 秒），部分平台状态可能没取到，可稍后重试", int(providerProbeTimeout/time.Second))
-		}
-		out["sample"] = sample
-	}
-	WriteJSON(w, 200, out)
-}
 
-func handleLogs(w http.ResponseWriter, r *http.Request) {
-	b, err := os.ReadFile(store.LogFile())
-	if err != nil {
-		WriteJSON(w, 200, core.Obj{"text": ""})
-		return
-	}
-	lines := strings.Split(string(b), "\n")
-	if len(lines) > 400 {
-		lines = lines[len(lines)-400:]
-	}
-	WriteJSON(w, 200, core.Obj{"text": strings.Join(lines, "\n")})
-}
 
-func handleReport(w http.ResponseWriter, r *http.Request) {
-	rows := [][]string{{"曲目", "专辑", "状态", "问题", "详情", "歌词路径"}}
-	lib := scan.LibraryCache.Get()
-	// 缓存为空 / builder 未注入时 albums 可能是 nil，直接断言会 panic。
-	albums, _ := lib["albums"].([]core.Obj)
-	for _, al := range albums {
-		tracks, _ := al["tracks"].([]interface{})
-		for _, tv := range tracks {
-			t, ok := tv.(core.Obj)
-			if !ok {
-				continue
-			}
-			var codes, details []string
-			if iss, ok := t["issues"].([]interface{}); ok {
-				for _, iv := range iss {
-					if i, ok := iv.(core.Obj); ok {
-						codes = append(codes, core.Str(i["label"]))
-						details = append(details, core.Str(i["detail"]))
-					}
-				}
-			}
-			rows = append(rows, []string{core.Str(t["name"]), core.Str(al["name"]), core.Str(t["status"]),
-				strings.Join(codes, " / "), strings.Join(details, "；"), core.Str(t["lrc_name"])})
-		}
-	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", "attachment; filename=MusicLibDoc-report.csv")
-	_, _ = w.Write([]byte("\xEF\xBB\xBF"))
-	for _, r := range rows {
-		for i := range r {
-			r[i] = CSVCell(r[i])
-		}
-		_, _ = w.Write([]byte(strings.Join(r, ",") + "\n"))
-	}
-}
 
-func handleDownload(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
-	}
-	title := core.Str(body["title"])
-	if title == "" {
-		title = "匹配歌词"
-	}
-	j := jobs.StartDownload(body, title)
-	if j == nil {
-		WriteErrC(w, 409, "download_busy", "已有下载任务在进行，请等待完成后再试", nil)
-		return
-	}
-	WriteJSON(w, 200, j.Snapshot())
-}
 
 // registerLibraryRoutes routes: 曲库视图与单曲读取、曲目标记。
-func registerLibraryRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/library", RequireAuth(handleLibrary))
+func (s *Server) registerLibraryRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/library", RequireAuth(s.handleLibrary))
 	// 单张专辑：骨架版曲库里没有曲目，前端打开专辑时按 id 补这一张。
 	// 从完整视图里取，不重算，保证和列表里的统计口径一致。
-	mux.HandleFunc("/api/library/album", RequireAuth(handleLibraryAlbum))
-	mux.HandleFunc("/api/library/top-dirs", RequireAuth(handleLibraryTopDirs))
-	mux.HandleFunc("/api/tracks", RequireAuth(handleTracks))
-	mux.HandleFunc("/api/track", RequireAuth(handleTrackOne))
-	mux.HandleFunc("/api/track/flag", RequireAuth(handleTrackFlag))
-	mux.HandleFunc("/api/track/flag-batch", RequireAuth(handleTrackFlagBatch))
+	mux.HandleFunc("/api/library/album", RequireAuth(s.handleLibraryAlbum))
+	mux.HandleFunc("/api/library/top-dirs", RequireAuth(s.handleLibraryTopDirs))
+	mux.HandleFunc("/api/tracks", RequireAuth(s.handleTracks))
+	mux.HandleFunc("/api/track", RequireAuth(s.handleTrackOne))
+	mux.HandleFunc("/api/track/flag", RequireAuth(s.handleTrackFlag))
+	mux.HandleFunc("/api/track/flag-batch", RequireAuth(s.handleTrackFlagBatch))
 }
 

@@ -17,13 +17,13 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func handleUpdate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	force := r.URL.Query().Get("force") == "1"
 	info := CheckUpdate(force)
 	WriteJSON(w, 200, info)
 }
 
-func handleLogin(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
 		http.Redirect(w, r, "/login.html", http.StatusFound)
 		return
@@ -223,7 +223,7 @@ func issueLoginSession(w http.ResponseWriter, r *http.Request, user string) {
 	setCookie(w, r, "ld_sess", tok, int(SessionMaxAge.Seconds()))
 }
 
-func handleLogout(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("ld_sess"); err == nil {
 		sessMu.Lock()
 		delete(sessions, c.Value)
@@ -237,7 +237,7 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"ok": true})
 }
 
-func handlePassword(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -351,8 +351,8 @@ func passwordChangedMessage(mustChange bool) (string, string) {
 }
 
 // registerAuthRoutes routes: 登录/登出与密码；/api/login 不鉴权，其余都要登录。
-func registerAuthRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/login", handleLogin)
-	mux.HandleFunc("/api/logout", handleLogout)
-	mux.HandleFunc("/api/password", RequireAuth(handlePassword))
+func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/login", s.handleLogin)
+	mux.HandleFunc("/api/logout", s.handleLogout)
+	mux.HandleFunc("/api/password", RequireAuth(s.handlePassword))
 }

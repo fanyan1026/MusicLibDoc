@@ -17,7 +17,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func handleHealth(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	// first_setup 只表示「还没有管理员凭据」，绝不返回设置码本身。
 	cfg := store.LoadConfig()
 	_, hasAuth := store.AuthOf(cfg)
@@ -59,7 +59,7 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 		"platform":               "go", "uptime": int(time.Since(startedAt).Seconds())})
 }
 
-func handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
 		return
@@ -86,7 +86,7 @@ func handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"ok": true, "restored_from": restored})
 }
 
-func handleConfig(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
 		cfg := store.LoadConfig()
 		if GatewayViewer(r) {
@@ -203,7 +203,7 @@ func configCommit(w http.ResponseWriter, patch core.Obj) {
 	})
 }
 
-func handleStatus(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	// 统计随曲库版本缓存：轮询时不再每次都在 dbRead 读锁里跑完整遍历。
 	stats := StatsSnapshot()
 	running, queued := jobs.Default.List()
@@ -213,16 +213,16 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // registerSystemRoutes routes: 健康检查、配置、状态与运维类只读接口。
-func registerSystemRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/health", handleHealth)
+func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/health", s.handleHealth)
 	// 配置损坏恢复：不要求登录（配置损坏后管理员凭据也随默认配置丢失），
 	// 但只允许飞牛网关管理员或本机回环调用，避免局域网任意用户覆盖配置。
-	mux.HandleFunc("/api/config/restore-corrupt", handleConfigRestoreCorrupt)
-	mux.HandleFunc("/api/update", RequireAuth(handleUpdate))
-	mux.HandleFunc("/api/config", RequireAuth(handleConfig))
-	mux.HandleFunc("/api/status", RequireAuth(handleStatus))
-	mux.HandleFunc("/api/notify/test", RequireAuth(handleNotifyTest))
-	mux.HandleFunc("/api/report", RequireAuth(handleReport))
-	mux.HandleFunc("/api/logs", RequireAuth(handleLogs))
-	mux.HandleFunc("/api/sources", RequireAuth(handleSources))
+	mux.HandleFunc("/api/config/restore-corrupt", s.handleConfigRestoreCorrupt)
+	mux.HandleFunc("/api/update", RequireAuth(s.handleUpdate))
+	mux.HandleFunc("/api/config", RequireAuth(s.handleConfig))
+	mux.HandleFunc("/api/status", RequireAuth(s.handleStatus))
+	mux.HandleFunc("/api/notify/test", RequireAuth(s.handleNotifyTest))
+	mux.HandleFunc("/api/report", RequireAuth(s.handleReport))
+	mux.HandleFunc("/api/logs", RequireAuth(s.handleLogs))
+	mux.HandleFunc("/api/sources", RequireAuth(s.handleSources))
 }

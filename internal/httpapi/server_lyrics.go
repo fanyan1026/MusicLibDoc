@@ -16,7 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func handleLyrics(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 	rec, ok := lyricsTrack(w, r)
 	if !ok {
 		return
@@ -111,7 +111,7 @@ func lyricsRawPreview(text string) string {
 	return text
 }
 
-func handleLrcEdit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLrcEdit(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track_id")
 	rec := jobs.TrackByID(id)
 	if rec == nil {
@@ -155,7 +155,7 @@ func handleLrcEdit(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, resp)
 }
 
-func handleLrcSave(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -206,7 +206,7 @@ func handleLrcSave(w http.ResponseWriter, r *http.Request) {
 		"bytes": len([]byte(text)), "path": target})
 }
 
-func handleLrcOffset(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -264,7 +264,7 @@ func handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 		"lines":     len(core.ParseText(text).Entries), "path": target})
 }
 
-func handlePreview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track_id")
 	rec := jobs.TrackByID(id)
 	if rec == nil {
@@ -291,12 +291,12 @@ func handlePreview(w http.ResponseWriter, r *http.Request) {
 }
 
 // registerLyricRoutes routes: 候选检索/写入、试听预览与歌词编辑。
-func registerLyricRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/candidates", RequireAuth(handleCandidates))
-	mux.HandleFunc("/api/candidates/save", RequireAuth(handleCandidatesSave))
-	mux.HandleFunc("/api/preview", RequireAuth(handlePreview))
-	mux.HandleFunc("/api/lrc/edit", RequireAuth(handleLrcEdit))
-	mux.HandleFunc("/api/lrc/save", RequireAuth(handleLrcSave))
-	mux.HandleFunc("/api/lrc/offset", RequireAuth(handleLrcOffset))
-	mux.HandleFunc("/api/lyrics", RequireAuth(handleLyrics))
+func (s *Server) registerLyricRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/candidates", RequireAuth(s.handleCandidates))
+	mux.HandleFunc("/api/candidates/save", RequireAuth(s.handleCandidatesSave))
+	mux.HandleFunc("/api/preview", RequireAuth(s.handlePreview))
+	mux.HandleFunc("/api/lrc/edit", RequireAuth(s.handleLrcEdit))
+	mux.HandleFunc("/api/lrc/save", RequireAuth(s.handleLrcSave))
+	mux.HandleFunc("/api/lrc/offset", RequireAuth(s.handleLrcOffset))
+	mux.HandleFunc("/api/lyrics", RequireAuth(s.handleLyrics))
 }

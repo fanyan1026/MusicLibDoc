@@ -109,7 +109,7 @@ func IntakeMaintenance() {
 // handleIntakeRecent 返回最近的入库记录，并附上曲库里的当前状态。
 // 账本只记事实（谁、从哪来、到哪去）；「现在处理到哪一步」一律从曲库现读，
 // 不维护第二套状态机，避免状态漂移。
-func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 	led, err := intake.Default()
 	if err != nil {
 		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
@@ -130,7 +130,7 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleIntakeRevert 撤销一条入库：文件从库里搬回原处，并清理空的专辑目录。
-func handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -267,7 +267,7 @@ func sameCleanPath(a, b string) bool {
 // handleIntakeForget 把一条永远撤销不了的入库记录结案（忽略）。
 // 不删文件、不动曲库，只改账本状态：记录保留可追溯，但不再参与撤销与
 // 「路径归整理所有」的判定。
-func handleIntakeForget(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -309,7 +309,7 @@ func handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 
 // handleIntakeMark 人工确认一条自动入库记录（或撤销确认）。
 // 不动文件、不动曲库，只改账本里的 review 标记：确认后就不再进「最近入库」的待确认列表。
-func handleIntakeMark(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleIntakeMark(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -364,7 +364,7 @@ func handleIntakeMark(w http.ResponseWriter, r *http.Request) {
 // 用户唯一的补救手段是「撤销—改标签—重新整理」，整条重来代价太大。这里允许
 // 就地改一次目标路径：音频与同名歌词一起移动，账本跟着改，源位置不动（撤销仍然有效）。
 // 只接受账本里记录过的、还没结案的曲目，目标是音乐库内且不覆盖任何已有文件。
-func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -546,10 +546,10 @@ func repathedSidecars(old []string, oldDst string, placed []string) []string {
 }
 
 // registerIntakeRoutes routes: 入库账本的读取、撤销与更正。
-func registerIntakeRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/intake/recent", RequireAuth(handleIntakeRecent))
-	mux.HandleFunc("/api/intake/revert", RequireAuth(handleIntakeRevert))
-	mux.HandleFunc("/api/intake/forget", RequireAuth(handleIntakeForget))
-	mux.HandleFunc("/api/intake/mark", RequireAuth(handleIntakeMark))
-	mux.HandleFunc("/api/intake/move", RequireAuth(handleIntakeMove))
+func (s *Server) registerIntakeRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/intake/recent", RequireAuth(s.handleIntakeRecent))
+	mux.HandleFunc("/api/intake/revert", RequireAuth(s.handleIntakeRevert))
+	mux.HandleFunc("/api/intake/forget", RequireAuth(s.handleIntakeForget))
+	mux.HandleFunc("/api/intake/mark", RequireAuth(s.handleIntakeMark))
+	mux.HandleFunc("/api/intake/move", RequireAuth(s.handleIntakeMove))
 }

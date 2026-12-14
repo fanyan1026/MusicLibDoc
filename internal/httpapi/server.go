@@ -342,23 +342,29 @@ const (
 	audioRelocateIndexTTL = 5 * time.Minute
 )
 
+// Handler 组装整个 HTTP 面：一个 Server 实例 + 按域注册的路由 + 鉴权外壳。
+// 测试可以自己 NewServer() 再换 App 里的实现，不必依赖包级全局。
 func Handler(assets fs.FS) http.Handler {
+	return NewServer().Routes(assets)
+}
+
+// Routes 按域分组注册路由，具体 handler 见各 server_*.go。
+func (s *Server) Routes(assets fs.FS) http.Handler {
 	mux := http.NewServeMux()
-	// 路由按域分组注册，具体 handler 见各 server_*.go。
-	registerAuthRoutes(mux)
-	registerSystemRoutes(mux)
-	registerLibraryRoutes(mux)
-	registerIntakeRoutes(mux)
-	registerRegionRoutes(mux)
-	registerOrganizeRoutes(mux)
-	registerCueRoutes(mux)
-	registerJobRoutes(mux)
-	registerFixRoutes(mux)
-	registerLyricRoutes(mux)
-	registerMediaRoutes(mux)
-	registerDiagRoutes(mux)
-	registerAlbumRoutes(mux)
-	registerAlbumEditRoutes(mux)
+	s.registerAuthRoutes(mux)
+	s.registerSystemRoutes(mux)
+	s.registerLibraryRoutes(mux)
+	s.registerIntakeRoutes(mux)
+	s.registerRegionRoutes(mux)
+	s.registerOrganizeRoutes(mux)
+	s.registerCueRoutes(mux)
+	s.registerJobRoutes(mux)
+	s.registerFixRoutes(mux)
+	s.registerLyricRoutes(mux)
+	s.registerMediaRoutes(mux)
+	s.registerDiagRoutes(mux)
+	s.registerAlbumRoutes(mux)
+	s.registerAlbumEditRoutes(mux)
 
 	// 静态资源与首页：具体逻辑在 server_static.go，这里只传依赖。
 	sub, _ := fs.Sub(assets, "web")
@@ -369,7 +375,7 @@ func Handler(assets fs.FS) http.Handler {
 // handleScanSkipped 下载最近一次扫描的完整诊断清单。任务 summary 里的
 // skipped_dirs 被截断到 200 条（避免 /api/jobs 轮询 JSON 过大），这里给全量。
 // 内容包含完整的文件系统路径，因此和目录体检失败清单一样拒绝只读访客。
-func handleScanSkipped(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleScanSkipped(w http.ResponseWriter, r *http.Request) {
 	if GatewayViewer(r) {
 		WriteErrC(w, http.StatusForbidden, "viewer_scan_diag_denied", "只读访客不能查看扫描诊断清单", nil)
 		return

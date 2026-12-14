@@ -47,7 +47,7 @@ func organizeCfg(body core.Obj) core.Obj {
 }
 
 // handleOrganizePreview 只算路径，不碰磁盘。
-func handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 	var body core.Obj
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		b, ok := ReadBodyOrReject(w, r)
@@ -129,7 +129,7 @@ func handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 
 // handleOrganizeStyle 返回内置命名风格，并从曲库现有路径反推当前库的形状。
 // 反推用的是已经收进库的曲目，不含待整理目录，避免把「还没整理的」当成库的形状。
-func handleOrganizeStyle(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleOrganizeStyle(w http.ResponseWriter, r *http.Request) {
 	// 纯只读：只读配置和曲库路径反推库形状，不写任何东西，前端也用 GET 拉取。
 	// 不要给它加 RequireWrite——那会让设置页的「命名风格」下拉直接 405。
 	cfg := store.LoadConfig()
@@ -159,7 +159,7 @@ func handleOrganizeStyle(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleOrganizeRun 真正执行一次整理（任务化，可看进度）。
-func handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -192,7 +192,7 @@ func handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 // 允许两种来源：①「待整理」目录里的文件——改完前端重新预览，目标路径会按新标签重算；
 // ②本应用刚刚放进库里、账本里还有记录的曲目——「最近入库」工作台里改标签用。
 // 第二种按账本目标路径白名单比对，不接受任意路径，避免变成「认证用户可写库内任意文件」。
-func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -252,7 +252,7 @@ type organizeTagBatch struct {
 	cover   []byte
 }
 
-func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -480,15 +480,15 @@ func outcomeResponse(out organize.Outcome) core.Obj {
 }
 
 // registerOrganizeRoutes routes: 自动整理预览/执行与整理相关标签。
-func registerOrganizeRoutes(mux *http.ServeMux) {
+func (s *Server) registerOrganizeRoutes(mux *http.ServeMux) {
 	// 自动整理预览：只算路径，不碰文件（P1）。
 	// 放在 /api/tracks 之前注册，和曲库读接口归在一起。
-	mux.HandleFunc("/api/organize/preview", RequireAuth(handleOrganizePreview))
+	mux.HandleFunc("/api/organize/preview", RequireAuth(s.handleOrganizePreview))
 	// 执行整理与入库账本。执行是任务化的，前端拿 job_id 看进度；
 	// 账本只读，撤销是唯一的写操作。
-	mux.HandleFunc("/api/organize/run", RequireAuth(handleOrganizeRun))
-	mux.HandleFunc("/api/organize/one", RequireAuth(handleOrganizeOne))
-	mux.HandleFunc("/api/organize/tags", RequireAuth(handleOrganizeTags))
-	mux.HandleFunc("/api/organize/tags/batch", RequireAuth(handleOrganizeTagsBatch))
-	mux.HandleFunc("/api/organize/style", RequireAuth(handleOrganizeStyle))
+	mux.HandleFunc("/api/organize/run", RequireAuth(s.handleOrganizeRun))
+	mux.HandleFunc("/api/organize/one", RequireAuth(s.handleOrganizeOne))
+	mux.HandleFunc("/api/organize/tags", RequireAuth(s.handleOrganizeTags))
+	mux.HandleFunc("/api/organize/tags/batch", RequireAuth(s.handleOrganizeTagsBatch))
+	mux.HandleFunc("/api/organize/style", RequireAuth(s.handleOrganizeStyle))
 }

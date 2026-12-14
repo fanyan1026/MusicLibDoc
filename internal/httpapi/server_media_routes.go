@@ -20,7 +20,7 @@ import (
 	"sync"
 )
 
-func handleAudio(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track")
 	rec := jobs.TrackByID(id)
 	if rec == nil {
@@ -70,7 +70,7 @@ func handleAudio(w http.ResponseWriter, r *http.Request) {
 	ServeAudio(w, r, rec, path)
 }
 
-func handleTrackCover(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTrackCover(w http.ResponseWriter, r *http.Request) {
 	trackID := r.URL.Query().Get("track_id")
 	if trackID == "" {
 		http.NotFound(w, r)
@@ -152,7 +152,7 @@ func serveAlbumCover(w http.ResponseWriter, r *http.Request, albumID string) {
 	http.NotFound(w, r)
 }
 
-func handleCover(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	albumID := r.URL.Query().Get("album")
 	// 只按 album id 查 tracks 索引取目录，不再为一张封面构建整份曲库视图：
 	// 缓存 Reset 后浏览器并发拉几十张封面，以前每个请求都会全量重建一次视图。
@@ -187,7 +187,7 @@ func handleCover(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-func handleCoverGC(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 	if GatewayViewer(r) {
 		WriteErrC(w, http.StatusForbidden, "cover_gc_viewer_denied", "只读访客不能清理封面缓存", nil)
 		return
@@ -226,7 +226,7 @@ func handleCoverGC(w http.ResponseWriter, r *http.Request) {
 			"failed": failed, "stat_failed": statFailed}})
 }
 
-func handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
 	if GatewayViewer(r) {
 		WriteErrC(w, http.StatusForbidden, "viewer_cover_status_denied", "只读访客不能查看缓存维护状态", nil)
 		return
@@ -250,7 +250,7 @@ func handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"job_busy": jobs.ScanJobBusy.Load()})
 }
 
-func handleCache(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
 	files, size := PlayCacheStats()
 	nf, nb, lf, lb, coverFileErrs, coverDirErr := media.CoverStoreStats()
 	coverErrText := ""
@@ -279,7 +279,7 @@ func handleCache(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func handleCacheClear(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
 		return
@@ -370,19 +370,19 @@ func relocateAudioPath(name, albumDir string, dirs []string) string {
 }
 
 // registerMediaRoutes routes: 音频流、封面、播放缓存与封面 GC。
-func registerMediaRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/audio", RequireAuth(handleAudio))
-	mux.HandleFunc("/api/track/cover", RequireAuth(handleTrackCover))
-	mux.HandleFunc("/api/cover", RequireAuth(handleCover))
-	mux.HandleFunc("/api/cache", RequireAuth(handleCache))
+func (s *Server) registerMediaRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/audio", RequireAuth(s.handleAudio))
+	mux.HandleFunc("/api/track/cover", RequireAuth(s.handleTrackCover))
+	mux.HandleFunc("/api/cover", RequireAuth(s.handleCover))
+	mux.HandleFunc("/api/cache", RequireAuth(s.handleCache))
 	// 手动清理封面缓存：删曲库无引用的缓存。专辑目录里的 cover.jpg 原图不碰；
 	// 根目录 64 位 hex 是专辑封面的派生缩略图，属于可重建缓存，会被清掉。
 	// force 也只保留 2 分钟「刚写入」保护，因此必须持有扫描槽位：否则扫描已落盘、
 	// 尚未 replace 的新封面会被当成无引用文件删掉，曲库提交后便指向 404。
-	mux.HandleFunc("/api/cover/gc", RequireAuth(handleCoverGC))
+	mux.HandleFunc("/api/cover/gc", RequireAuth(s.handleCoverGC))
 	// 轻量互斥状态：设置页在「任务进行中」时用它轮询何时恢复清理按钮，
 	// 避免每 5 秒重新统计一次封面目录（大库上是实打实的磁盘 IO）。
 	// 单独路径而不是复用 /api/cover/gc：后者在 postOnlyAPIs 清单里，只允许 POST。
-	mux.HandleFunc("/api/cover/gc/status", RequireAuth(handleCoverGCStatus))
-	mux.HandleFunc("/api/cache/clear", RequireAuth(handleCacheClear))
+	mux.HandleFunc("/api/cover/gc/status", RequireAuth(s.handleCoverGCStatus))
+	mux.HandleFunc("/api/cache/clear", RequireAuth(s.handleCacheClear))
 }

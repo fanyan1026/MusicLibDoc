@@ -1,14 +1,14 @@
 package httpapi
 
-// svc 是应用服务层的进程级实例。
-//
-// httpapi 的 handler 目前是包级函数，没有 Server 结构体可挂依赖，所以先放一个
-// 包级实例过渡；下一步（服务层铺开时）会把它收进 Server 的依赖字段里。
-// 现阶段好处已经很实在：读模型（缓存 + 视图投影）只有一份实现，
-// handler 里不再直接摆 scan/jobs 的取数细节。
+import "github.com/fanyan1026/MusicLibDoc/internal/app"
 
-import (
-	"github.com/fanyan1026/MusicLibDoc/internal/app"
-)
+// Server 是 HTTP 层的依赖载体：handler 都是它的方法，依赖从字段进来。
+// 测试可自己 NewServer() 后替换 App，不必改包级全局。
+type Server struct {
+	App *app.Service
+}
 
-var svc = app.New()
+// NewServer 返回生产实现：应用服务层用默认真实实现。
+func NewServer() *Server {
+	return &Server{App: app.New()}
+}

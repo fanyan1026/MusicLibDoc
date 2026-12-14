@@ -12,7 +12,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func handleJobOne(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	j := jobs.Default.Get(id)
 	if j == nil {
@@ -22,7 +22,7 @@ func handleJobOne(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleJobs(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	running, queued := jobs.Default.List()
 	// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
 	// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
@@ -31,7 +31,7 @@ func handleJobs(w http.ResponseWriter, r *http.Request) {
 		"scan_busy": jobs.ScanJobBusy.Load()})
 }
 
-func handleJobRetry(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -45,7 +45,7 @@ func handleJobRetry(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleJobCancel(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -62,7 +62,7 @@ func handleJobCancel(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func handleScanStart(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -80,7 +80,7 @@ func handleScanStart(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleFix(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -97,7 +97,7 @@ func handleFix(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleFixQuick(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleFixQuick(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -110,7 +110,7 @@ func handleFixQuick(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleAuto(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAuto(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -131,7 +131,7 @@ func handleAuto(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleAutoScrape(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		WriteJSON(w, 200, jobs.AutoScrapeSnapshot())
@@ -166,7 +166,7 @@ func handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 		"message_code": "autoscrape_started"})
 }
 
-func handleVerify(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -175,7 +175,7 @@ func handleVerify(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleAudit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		WriteErrC(w, 405, "method_get_only", "只支持 GET", nil)
 		return
@@ -187,7 +187,7 @@ func handleAudit(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"items": store.ListAudit(limit)})
 }
 
-func handleNotifyTest(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 	cfg := store.LoadConfig()
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
@@ -204,25 +204,25 @@ func handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 }
 
 // registerJobRoutes routes: 任务查询/重试/取消与扫描入口。
-func registerJobRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/job", RequireAuth(handleJobOne))
-	mux.HandleFunc("/api/jobs", RequireAuth(handleJobs))
-	mux.HandleFunc("/api/job/retry", RequireAuth(handleJobRetry))
-	mux.HandleFunc("/api/audit", RequireAuth(handleAudit))
-	mux.HandleFunc("/api/job/cancel", RequireAuth(handleJobCancel))
-	mux.HandleFunc("/api/scan", RequireAuth(handleScanStart))
+func (s *Server) registerJobRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/job", RequireAuth(s.handleJobOne))
+	mux.HandleFunc("/api/jobs", RequireAuth(s.handleJobs))
+	mux.HandleFunc("/api/job/retry", RequireAuth(s.handleJobRetry))
+	mux.HandleFunc("/api/audit", RequireAuth(s.handleAudit))
+	mux.HandleFunc("/api/job/cancel", RequireAuth(s.handleJobCancel))
+	mux.HandleFunc("/api/scan", RequireAuth(s.handleScanStart))
 	// 最近一次扫描的完整诊断清单（纯文本下载）。任务 summary 里的 skipped_dirs
 	// 只保留前 200 条，被截断的跳过目录、可疑空根和不可访问的音乐根只能从这里
 	// 拿到。内容包含完整文件系统路径，和目录体检一样拒绝只读访客。
-	mux.HandleFunc("/api/scan/skipped", RequireAuth(handleScanSkipped))
+	mux.HandleFunc("/api/scan/skipped", RequireAuth(s.handleScanSkipped))
 }
 
 // registerFixRoutes routes: 修复、下载、校验与自动匹配入口。
-func registerFixRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/fix", RequireAuth(handleFix))
-	mux.HandleFunc("/api/download", RequireAuth(handleDownload))
-	mux.HandleFunc("/api/verify", RequireAuth(handleVerify))
-	mux.HandleFunc("/api/fix/quick", RequireAuth(handleFixQuick))
-	mux.HandleFunc("/api/auto", RequireAuth(handleAuto))
-	mux.HandleFunc("/api/auto-scrape", RequireAuth(handleAutoScrape))
+func (s *Server) registerFixRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/fix", RequireAuth(s.handleFix))
+	mux.HandleFunc("/api/download", RequireAuth(s.handleDownload))
+	mux.HandleFunc("/api/verify", RequireAuth(s.handleVerify))
+	mux.HandleFunc("/api/fix/quick", RequireAuth(s.handleFixQuick))
+	mux.HandleFunc("/api/auto", RequireAuth(s.handleAuto))
+	mux.HandleFunc("/api/auto-scrape", RequireAuth(s.handleAutoScrape))
 }

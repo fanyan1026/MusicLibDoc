@@ -48,7 +48,7 @@ func cueAllowedDirs(cfg core.Obj) []string {
 //
 // 只往下走三层：cue 一般就放在专辑目录里，再深的多半是备份/缓存，
 // 扫进去只会拖慢接口。
-func handleCueList(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 	cfg := store.LoadConfig()
 	dir, inbox, ok := cueListDirs(w, r, cfg)
 	if !ok {
@@ -289,7 +289,7 @@ func oneLine(s string) string {
 }
 
 // handleCueSplit 起一个分割任务。
-func handleCueSplit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -362,7 +362,7 @@ func handleCueSplit(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCueTag 给「一轨一个文件」的 cue 补标签 + 改名，不分割。
-func handleCueTag(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -403,9 +403,9 @@ func handleCueTag(w http.ResponseWriter, r *http.Request) {
 }
 
 // registerCueRoutes routes: CUE 整轨预览、分割与写标签。
-func registerCueRoutes(mux *http.ServeMux) {
+func (s *Server) registerCueRoutes(mux *http.ServeMux) {
 	// CUE 分割：整轨 + .cue → 分轨，落在待整理目录里等入库。
-	mux.HandleFunc("/api/cue/list", RequireAuth(handleCueList))
-	mux.HandleFunc("/api/cue/split", RequireAuth(handleCueSplit))
-	mux.HandleFunc("/api/cue/tag", RequireAuth(handleCueTag))
+	mux.HandleFunc("/api/cue/list", RequireAuth(s.handleCueList))
+	mux.HandleFunc("/api/cue/split", RequireAuth(s.handleCueSplit))
+	mux.HandleFunc("/api/cue/tag", RequireAuth(s.handleCueTag))
 }

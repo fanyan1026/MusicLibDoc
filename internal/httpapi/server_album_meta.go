@@ -34,7 +34,7 @@ type albumMetaEditResult struct {
 	ovArtistChanged bool
 }
 
-func handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	// 可能携带封面 data URL（12MB 原图 base64 后约 16MB），放宽请求体限额。
 	body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
 	if !ok {

@@ -18,7 +18,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func handleCandidates(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	// 多源检索 + 逐条拉正文耗时长，改为后台任务：接口秒回 job 快照，
 	// 结果通过 /api/job 的 summary 返回，避免飞牛网关超时（504）。
@@ -32,7 +32,7 @@ func handleCandidates(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -153,7 +153,7 @@ func applyNoTimelineLyric(j *jobs.Job, id string, rec, base core.Obj, dryRun boo
 	j.SetStatus("done")
 }
 
-func handleAlbumVersions(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAlbumVersions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	// 串行搜索多平台并拉专辑详情，改为后台任务避免网关超时（504）。
 	req := core.Obj{"album_id": q.Get("album_id"), "album_name": q.Get("album_name"),
@@ -162,7 +162,7 @@ func handleAlbumVersions(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleAlbumDownloadPreview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAlbumDownloadPreview(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -172,7 +172,7 @@ func handleAlbumDownloadPreview(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func handleAlbumName(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAlbumName(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -249,7 +249,7 @@ func albumNameDownloadJob(body core.Obj, ids []string) interface{} {
 	return j.Snapshot()
 }
 
-func handleAlbumUnmatch(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAlbumUnmatch(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -284,7 +284,7 @@ func handleAlbumUnmatch(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"ok": true, "count": len(ids)})
 }
 
-func handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -306,10 +306,10 @@ func handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
 }
 
 // registerAlbumRoutes routes: 专辑版本/改名/取消匹配。
-func registerAlbumRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/album/versions", RequireAuth(handleAlbumVersions))
-	mux.HandleFunc("/api/album/download/preview", RequireAuth(handleAlbumDownloadPreview))
-	mux.HandleFunc("/api/album/name", RequireAuth(handleAlbumName))
-	mux.HandleFunc("/api/album/unmatch", RequireAuth(handleAlbumUnmatch))
-	mux.HandleFunc("/api/albums/resolve", RequireAuth(handleAlbumsResolve))
+func (s *Server) registerAlbumRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/album/versions", RequireAuth(s.handleAlbumVersions))
+	mux.HandleFunc("/api/album/download/preview", RequireAuth(s.handleAlbumDownloadPreview))
+	mux.HandleFunc("/api/album/name", RequireAuth(s.handleAlbumName))
+	mux.HandleFunc("/api/album/unmatch", RequireAuth(s.handleAlbumUnmatch))
+	mux.HandleFunc("/api/albums/resolve", RequireAuth(s.handleAlbumsResolve))
 }

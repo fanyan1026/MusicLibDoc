@@ -46,7 +46,7 @@ type ledgerWarn struct {
 //
 // 目标在库内、扩展名不变、源存在且可读这些硬约束仍然由服务端再审一遍，
 // 前端改路径不能绕过。
-func handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}

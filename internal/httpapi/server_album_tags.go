@@ -44,7 +44,7 @@ type tagEditResult struct {
 	artistChanged bool
 }
 
-func handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	// 可能携带封面 data URL（12MB 原图 base64 后约 16MB），放宽请求体限额。
 	body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
 	if !ok {
@@ -314,7 +314,7 @@ func tagEditWriteCover(rec core.Obj, path string, cover []byte) (core.Obj, func(
 	return rec, unpin, nil
 }
 
-func handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 	albumID := r.URL.Query().Get("album_id")
 	if albumID == "" {
 		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
@@ -370,8 +370,8 @@ func handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 // registerAlbumEditRoutes routes: 专辑与曲目的标签/封面写入（含预检）。
-func registerAlbumEditRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/album/meta/edit", RequireAuth(handleAlbumMetaEdit))
+func (s *Server) registerAlbumEditRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/album/meta/edit", RequireAuth(s.handleAlbumMetaEdit))
 	// 目录视图专属：按勾选曲目批量写 album / album_artist 标签，可选统一替换内嵌封面。
 	// 与 album/meta/edit 的区别是按 album_dir 取曲目，不走 album_id 归并，
 	// 因此同名多版本/被并到一张卡的专辑也能按各自文件夹分别写。
@@ -379,6 +379,6 @@ func registerAlbumEditRoutes(mux *http.ServeMux) {
 	// 防止伪造 id 越过目录边界写别的文件夹；不给 ids 才兼容旧调用按整目录写。
 	// 批量改标签时是否「要动封面」：实写必须拿到真实字节；预检允许只传意图位。
 	// 抽成包级函数便于单测（预检传 12MB base64 只为拿回“将会写入”不值当）。
-	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(handleTracksTagsEdit))
-	mux.HandleFunc("/api/album/tag/preview", RequireAuth(handleAlbumTagPreview))
+	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(s.handleTracksTagsEdit))
+	mux.HandleFunc("/api/album/tag/preview", RequireAuth(s.handleAlbumTagPreview))
 }

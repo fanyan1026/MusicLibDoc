@@ -20,7 +20,7 @@ func decodeIntakeRecent(t *testing.T, url string) map[string]any {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, url, nil)
-	handleIntakeRecent(rec, req)
+	NewServer().handleIntakeRecent(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("%s 返回 %d：%s", url, rec.Code, rec.Body.String())
 	}
@@ -72,7 +72,7 @@ func TestIntakeRecentArchivesConfirmedAfterRetention(t *testing.T) {
 	req.Header.Set("X-Trim-Isadmin", "1")
 	req = req.WithContext(context.WithValue(req.Context(), gatewayCtxKey{}, true))
 	rec := httptest.NewRecorder()
-	handleIntakeMark(rec, req)
+	NewServer().handleIntakeMark(rec, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "已归档") {
 		t.Fatalf("归档记录应返回明确的 409：%d %s", rec.Code, rec.Body.String())
 	}

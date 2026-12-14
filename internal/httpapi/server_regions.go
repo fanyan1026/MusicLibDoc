@@ -17,7 +17,7 @@ import (
 )
 
 // handleRegionCheck 启动歌手地区识别任务。
-func handleRegionCheck(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRegionCheck(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -48,7 +48,7 @@ type regionCat struct{ dir, name string }
 //
 // 返回的是「识别到了什么」和「会落到哪个目录」，方便用户核对：
 // 识别错的一条，直接改 data/artist_region.json 里的 code 即可。
-func handleRegions(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRegions(w http.ResponseWriter, r *http.Request) {
 	cache := organize.LoadRegionCache()
 	v := newRegionView(store.LoadConfig())
 	keys := make([]string, 0, len(cache))
@@ -172,7 +172,7 @@ func (v *regionView) category(name string, e organize.RegionEntry, manCat string
 //
 // 识别结果只写缓存，这里写的是配置里的 regions.manual：用户在「地区分配表」
 // 里对某一行改了归类，就固定按他写的来，不再被下次识别覆盖。
-func handleRegionManual(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -226,7 +226,7 @@ func handleRegionManual(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRegionForget 删掉缓存里的一条，下次识别会重新查。
-func handleRegionForget(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
@@ -292,18 +292,18 @@ func handleRegionForget(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleLibraryTopDirs 列出库根下的第一层文件夹名，候选由服务层算，这里只回写。
-func handleLibraryTopDirs(w http.ResponseWriter, r *http.Request) {
-	names, roots := svc.TopDirs()
+func (s *Server) handleLibraryTopDirs(w http.ResponseWriter, r *http.Request) {
+	names, roots := s.App.TopDirs()
 	WriteJSON(w, 200, core.Obj{"names": names, "roots": roots})
 }
 
 // registerRegionRoutes routes: 歌手地区标记与别名建议。
-func registerRegionRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(handleArtistAliasSuggest))
-	mux.HandleFunc("/api/artist-regions", RequireAuth(handleRegions))
-	mux.HandleFunc("/api/artist-regions/check", RequireAuth(handleRegionCheck))
-	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(handleRegionForget))
-	mux.HandleFunc("/api/artist-regions/manual", RequireAuth(handleRegionManual))
+func (s *Server) registerRegionRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(s.handleArtistAliasSuggest))
+	mux.HandleFunc("/api/artist-regions", RequireAuth(s.handleRegions))
+	mux.HandleFunc("/api/artist-regions/check", RequireAuth(s.handleRegionCheck))
+	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(s.handleRegionForget))
+	mux.HandleFunc("/api/artist-regions/manual", RequireAuth(s.handleRegionManual))
 }
 
 
