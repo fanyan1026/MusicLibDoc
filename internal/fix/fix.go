@@ -425,6 +425,11 @@ func addOrphanLrc(p string) {
 				}
 			}
 			db["orphans"] = append(list, p)
+		case nil:
+			// 新库/还没扫过的库没有 orphans 字段。以前这里什么都不做，于是
+			// 「改用同名歌词」把曲目指到新文件后，旧歌词既没进待配对列表、
+			// 也不出现在孤立歌词统计里，直到下一次全量扫描才凭空冒出来。
+			db["orphans"] = []string{p}
 		}
 	})
 }
