@@ -280,7 +280,10 @@ func (j *lyricJudge) quality() Quality {
 // 就这样一路合格。超出 60 秒的余量足够容下版本差异和片尾字幕，再长就不合理。
 func TimelineOK(q Quality) bool {
 	if q.Duration <= 0 {
-		return true
+		// 时长未知时「末行是否超出音频」无从判断，不能因此判定合格：串烧版歌词
+		// 在时长未知的曲目上会被直接按 95 分采用（标签写着单曲、歌词却是整张
+		// 专辑的串烧）。这里退回普通打分，不再走直取/满分档。
+		return false
 	}
 	if q.Last > q.Duration+60 {
 		return false

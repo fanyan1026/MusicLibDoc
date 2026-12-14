@@ -165,6 +165,7 @@
     "internal/media/write_tags.go::规范化 M4A 容器失败: %w",
     "internal/media/write_tags_container.go::FLAC 元数据块损坏",
     "internal/media/write_tags_container.go::FLAC 元数据块超过 24 位长度上限：%d 字节",
+    "internal/media/write_tags_container.go::FLAC 元数据块过多/过大，疑似文件损坏",
     "internal/media/write_tags_container.go::不是标准 FLAC 文件",
     "internal/notify/notify.go::SMTP 服务器不支持 AUTH，已停止发送",
     "internal/notify/notify.go::SMTP 服务器不支持 STARTTLS，已停止发送",

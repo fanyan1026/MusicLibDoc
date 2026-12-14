@@ -180,6 +180,12 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string, 
 	default:
 		return false, "flag_unknown", "未知标记：" + name, Obj{"name": name}
 	}
+	if dryRun {
+		// 预检只改副本：三个分支都会写 flags_at / manual / issues / status，
+		// 只在副本上改，前端拿到的预览值才不会污染内存里的曲目记录（否则要等
+		// 下次扫描/刷新才回退，接口回显「已处理」而磁盘上没有）。
+		rec = core.CloneObj(rec)
+	}
 	rec["flags_at"] = time.Now().Unix()
 	// 手工标记先拷一份，各分支改完写回 rec["manual"]，避免漏写或多写。
 	manual := Obj{}

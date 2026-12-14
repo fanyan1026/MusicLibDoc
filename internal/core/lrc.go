@@ -66,6 +66,20 @@ func ReadRaw(path string) ([]byte, error) {
 	return os.ReadFile(path) // #nosec G304 -- 调用方为歌词解析/修复链路，路径源头已由音乐根目录校验
 }
 
+// EncodeWith 是 DecodeWith 的反向：用于写回必须用指定编码的容器（ID3v1 的
+// 字符段没有编码字段，读侧按 gb18030 解，写侧就必须按 gb18030 编码）。
+func EncodeWith(text []byte, enc string) ([]byte, bool) {
+	switch enc {
+	case "gb18030":
+		out, _, err := transform.Bytes(simplifiedchinese.GB18030.NewEncoder(), text)
+		if err != nil {
+			return nil, false
+		}
+		return out, true
+	}
+	return nil, false
+}
+
 func DecodeWith(raw []byte, enc string) (string, bool) {
 	switch enc {
 	case "gb18030":

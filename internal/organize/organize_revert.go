@@ -82,10 +82,15 @@ func RevertSidecars(sidecars []string, srcDir string) (moved, kept, shared []str
 }
 
 // IsAlbumCoverName 判断随行文件是不是专辑级封面（整张专辑共用，撤销时不能搬走）。
+// 名单漏一个，撤销入库就会把这唯一一份封面搬回待整理目录，专辑里其余曲目
+// 集体没封面（封面被搬走后再无副本可恢复）。
 var albumCoverNames = map[string]bool{
-	"cover.jpg": true, "cover.jpeg": true, "cover.png": true, "cover.webp": true,
-	"folder.jpg": true, "folder.jpeg": true, "folder.png": true,
-	"album.jpg": true, "album.jpeg": true, "album.png": true, "front.jpg": true,
+	"cover.jpg": true, "cover.jpeg": true, "cover.png": true, "cover.webp": true, "cover.bmp": true,
+	"folder.jpg": true, "folder.jpeg": true, "folder.png": true, "folder.bmp": true,
+	"album.jpg": true, "album.jpeg": true, "album.png": true, "albumart.jpg": true,
+	"albumart.jpeg": true, "albumart.png": true,
+	"front.jpg": true, "front.jpeg": true, "front.png": true, "front.bmp": true,
+	"封面.jpg": true, "封面.jpeg": true, "封面.png": true,
 }
 
 func IsAlbumCoverName(base string) bool {
@@ -93,10 +98,18 @@ func IsAlbumCoverName(base string) bool {
 	if albumCoverNames[base] {
 		return true
 	}
-	// 兼容「专辑名 - cover.jpg」这类命名。
+	// 兼容「专辑名 - cover.jpg」「专辑名 封面.png」「Album Art.jpg」这类命名：
+	// 去掉扩展名和空格后，只要整名以 cover/albumart/封面 开头或结尾就算封面。
 	switch filepath.Ext(base) {
-	case ".jpg", ".jpeg", ".png", ".webp":
-		return strings.HasPrefix(base, "cover")
+	case ".jpg", ".jpeg", ".png", ".webp", ".bmp":
+	default:
+		return false
+	}
+	stem := strings.ReplaceAll(strings.TrimSuffix(base, filepath.Ext(base)), " ", "")
+	for _, k := range []string{"cover", "albumart", "封面"} {
+		if strings.HasPrefix(stem, k) || strings.HasSuffix(stem, k) {
+			return true
+		}
 	}
 	return false
 }

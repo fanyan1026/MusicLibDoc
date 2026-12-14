@@ -105,6 +105,15 @@ func UpdateFlacTags(path string, updates map[string]string, lyrics *string, clea
 	})
 }
 
+// FLAC 元数据块的总量与块数上限。块长度字段有 24 位，单个块就能声明 16MB；
+// 损坏文件可以接成千上万个「零长度块」，每块都会分配一个结构：此前不做上限，
+// 一个 500MB 的异常文件能把内存顶到 GB 级（NAS 直接 OOM）。正常 FLAC 的元数据
+// 也就几十 KB（STREAMINFO + VORBIS_COMMENT + 几张封面），64MB/4096 块足够宽松。
+const (
+	maxFlacMetaBytes = 64 << 20
+	maxFlacBlocks    = 4096
+)
+
 // readFlacBlocks 校验 "fLaC" 标记并逐块读出元数据，返回块序列与音频起始偏移。
 func readFlacBlocks(f *os.File) (flacBlocks, int, error) {
 	head := make([]byte, 4)
@@ -112,7 +121,7 @@ func readFlacBlocks(f *os.File) (flacBlocks, int, error) {
 		return nil, 0, errors.New("不是标准 FLAC 文件")
 	}
 	var blocks flacBlocks
-	pos, audioStart := 4, 4
+	pos, audioStart, total := 4, 4, 4
 	for {
 		h := make([]byte, 4)
 		if _, err := io.ReadFull(f, h); err != nil {
@@ -120,6 +129,10 @@ func readFlacBlocks(f *os.File) (flacBlocks, int, error) {
 		}
 		typ := h[0] & 0x7F
 		length := int(h[1])<<16 | int(h[2])<<8 | int(h[3])
+		total += 4 + length
+		if total > maxFlacMetaBytes || len(blocks)+1 > maxFlacBlocks {
+			return nil, 0, errors.New("FLAC 元数据块过多/过大，疑似文件损坏")
+		}
 		body := make([]byte, length)
 		if _, err := io.ReadFull(f, body); err != nil {
 			return nil, 0, errors.New("FLAC 元数据块损坏")

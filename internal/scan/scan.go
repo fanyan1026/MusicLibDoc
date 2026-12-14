@@ -76,8 +76,8 @@ var (
 	// 分组键只留「字母 + ASCII 数字」，不能写死 a-z/汉字：俄、韩、假名、泰文的
 	// 专辑/歌手名会被整段清空，key 恒为空就全部塌进同一个分组（「其他」歌手、
 	// 一张「同名专辑」），这类用户看到的是全部曲目糊在一起。
-	groupKeyRe = regexp.MustCompile(`[^\p{L}0-9]+`)
-	yearInBracket     = regexp.MustCompile(`(?:19|20)\d{2}`)
+	groupKeyRe    = regexp.MustCompile(`[^\p{L}0-9]+`)
+	yearInBracket = regexp.MustCompile(`(?:19|20)\d{2}`)
 )
 
 func init() {

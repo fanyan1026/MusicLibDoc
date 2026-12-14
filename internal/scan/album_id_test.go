@@ -114,9 +114,9 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 func TestGroupKeyNonLatin(t *testing.T) {
 	cases := map[string]string{
 		"Группа крови": "группакрови",
-		"사랑을 했다":     "사랑을했다",
-		"夜に駆ける":      "夜に駆ける",
-		"AC/DC":      "acdc",
+		"사랑을 했다":       "사랑을했다",
+		"夜に駆ける":        "夜に駆ける",
+		"AC/DC":        "acdc",
 	}
 	for in, want := range cases {
 		if got := groupKey(in); got != want {

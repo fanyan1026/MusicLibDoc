@@ -46,7 +46,7 @@ func TestBuildArgsTrimAppliesToOutputWithCover(t *testing.T) {
 		t.Fatalf("输出时长应约 3 秒（-t 被封面吃掉时会变成 8 秒），实际 %.3f", got)
 	}
 	// 封面必须真的被贴进去，否则这条用例只证明了时长（用文件大小判会误报：
-// 10 秒单声道正弦 flac 本身就只有几十 KB）
+	// 10 秒单声道正弦 flac 本身就只有几十 KB）
 	probe := exec.Command(FindFFmpeg(), "-hide_banner", "-loglevel", "error", "-i", dst,
 		"-map", "0:v:0", "-c", "copy", "-f", "null", "-")
 	if out, err := probe.CombinedOutput(); err != nil {

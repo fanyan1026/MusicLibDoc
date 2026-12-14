@@ -5,6 +5,8 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -180,11 +182,21 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 405, "method_get_only", "只支持 GET", nil)
 		return
 	}
-	limit := int(core.NumOr(r.URL.Query().Get("limit"), 100))
+	limit := auditLimitParam(r.URL.Query().Get("limit"))
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
 	WriteJSON(w, 200, core.Obj{"items": store.ListAudit(limit)})
+}
+
+// auditLimitParam 解析 ?limit=：数字解析失败才回默认。旧的
+// int(core.NumOr(查询串, 100)) 是「把字符串当数字」，永远返回 100，参数形同虚设。
+func auditLimitParam(raw string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		return 100
+	}
+	return n
 }
 
 func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {

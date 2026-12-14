@@ -1,10 +1,10 @@
 package scan
 
 import (
-	"runtime"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"

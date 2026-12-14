@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 type id3v1Tag struct {
@@ -60,14 +62,27 @@ func readID3v1(path string) (id3v1Tag, bool) {
 	return t, true
 }
 
+// id3v1Field 把文本编码成 ID3v1 的 30 字节字段。
+// ID3v1 的字符段没有编码字段，读侧（ParseID3v1 兜底）按 gb18030 解，写侧以前
+// 直接塞 UTF-8 原始字节：中文车机按 gb18030 解出来是乱码，而且按字节截断会把
+// 一个汉字切成两半。这里按 rune 逐个编码，超长时在最靠后的完整字符处截断。
 func id3v1Field(v string) [30]byte {
 	var out [30]byte
 	v = strings.TrimSpace(v)
-	b := []byte(v)
-	if len(b) > 30 {
-		b = b[:30]
+	n := 0
+	for _, r := range v {
+		b := []byte(string(r))
+		if r > 0x7F {
+			if enc, ok := core.EncodeWith(b, "gb18030"); ok {
+				b = enc
+			}
+		}
+		if n+len(b) > len(out) {
+			break
+		}
+		copy(out[n:], b)
+		n += len(b)
 	}
-	copy(out[:], b)
 	return out
 }
 

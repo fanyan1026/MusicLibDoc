@@ -117,10 +117,10 @@ func TestLimitStrings(t *testing.T) {
 // 且「同名最多 3 条」的去重按空键计数，第 4 张起整张跳过。
 func TestAlbumMetaKeyNonLatin(t *testing.T) {
 	cases := map[string]string{
-		"夜に駆ける":           "夜に駆ける",   // 日文假名
-		"사랑을 했다":          "사랑을했다",  // 谚文
-		"Группа крови":       "группакрови", // 西里尔
-		"中最靚聲 DSD": "中最靓声dsd",
+		"夜に駆ける":        "夜に駆ける",       // 日文假名
+		"사랑을 했다":       "사랑을했다",       // 谚文
+		"Группа крови": "группакрови", // 西里尔
+		"中最靚聲 DSD":     "中最靓声dsd",
 	}
 	for in, want := range cases {
 		if got := AlbumMetaKey(in); got != want {
@@ -132,4 +132,3 @@ func TestAlbumMetaKeyNonLatin(t *testing.T) {
 		t.Errorf("纯符号应清空，实际 %q", got)
 	}
 }
-
