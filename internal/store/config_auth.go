@@ -1,0 +1,302 @@
+package store
+
+// 凭据：密码哈希/校验/升级、首装密码与 setup code。
+import (
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func AuthOf(cfg Obj) (string, bool) {
+	user := CfgStr(cfg, "username")
+	if user == "" {
+		user = "admin"
+	}
+	has := CfgStr(cfg, "access_token_hash") != "" || CfgStr(cfg, "access_token") != ""
+	return user, has
+}
+
+// ---------------- 口令哈希 -------------
+// 新格式：pbkdf2-hmac-sha256$600000$盐$摘要，标准 PBKDF2-HMAC-SHA256。
+// 旧配置兼容 iter-sha256 / pbkdf2-sha256（早期误用前缀，算法其实是
+// 「salt + 上一轮摘要」的 SHA256 迭代），登录成功后自动升级。
+
+const (
+	passIters    = 120000
+	pbkdf2Iters  = 600000
+	pbkdf2KeyLen = 32
+)
+
+func hashPassword(pw string) string {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		// 取不到随机数就退回时间戳，仍然不落明文
+		copy(salt, []byte(fmt.Sprintf("%016d", time.Now().UnixNano())))
+	}
+	key, err := pbkdf2.Key(sha256.New, pw, salt, pbkdf2Iters, pbkdf2KeyLen)
+	if err != nil {
+		// 理论上不会失败；失败时退回旧算法，至少不把密码写成空。
+		return hashPasswordLegacy(pw)
+	}
+	return fmt.Sprintf("pbkdf2-hmac-sha256$%d$%s$%s", pbkdf2Iters,
+		hex.EncodeToString(salt), hex.EncodeToString(key))
+}
+
+func hashPasswordLegacy(pw string) string {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		copy(salt, []byte(fmt.Sprintf("%016d", time.Now().UnixNano())))
+	}
+	h := []byte(pw)
+	saltB := salt
+	for i := 0; i < passIters; i++ {
+		sum := sha256.Sum256(append(saltB, h...))
+		h = sum[:]
+	}
+	return fmt.Sprintf("iter-sha256$%d$%s$%s", passIters, hex.EncodeToString(salt),
+		hex.EncodeToString(h))
+}
+
+func verifyPassword(stored, pw string) bool {
+	if stored == "" {
+		return false
+	}
+	parts := strings.Split(stored, "$")
+	if len(parts) == 4 && parts[0] == "pbkdf2-hmac-sha256" {
+		iters, err := strconv.Atoi(parts[1])
+		if err != nil || iters <= 0 || iters > 2000000 {
+			return false
+		}
+		salt, err := hex.DecodeString(parts[2])
+		if err != nil {
+			return false
+		}
+		want, err := hex.DecodeString(parts[3])
+		if err != nil || len(want) == 0 {
+			return false
+		}
+		got, err := pbkdf2.Key(sha256.New, pw, salt, iters, len(want))
+		if err != nil {
+			return false
+		}
+		return subtle.ConstantTimeCompare(got, want) == 1
+	}
+	// 兼容旧前缀 iter-sha256 / pbkdf2-sha256（算法相同，只是名字误导）。
+	if len(parts) != 4 || (parts[0] != "iter-sha256" && parts[0] != "pbkdf2-sha256") {
+		// 老格式：明文
+		return subtle.ConstantTimeCompare([]byte(stored), []byte(pw)) == 1
+	}
+	iters, err := strconv.Atoi(parts[1])
+	if err != nil || iters <= 0 || iters > 1000000 {
+		return false
+	}
+	salt, err := hex.DecodeString(parts[2])
+	if err != nil {
+		return false
+	}
+	want, err := hex.DecodeString(parts[3])
+	if err != nil {
+		return false
+	}
+	h := []byte(pw)
+	for i := 0; i < iters; i++ {
+		sum := sha256.Sum256(append(salt, h...))
+		h = sum[:]
+	}
+	return subtle.ConstantTimeCompare(h, want) == 1
+}
+
+// PasswordHashNeedsUpgrade 判断当前保存的口令是否需要换成标准 PBKDF2。
+func PasswordHashNeedsUpgrade(cfg Obj) bool {
+	h := CfgStr(cfg, "access_token_hash")
+	if h == "" {
+		return CfgStr(cfg, "access_token") != ""
+	}
+	return !strings.HasPrefix(h, "pbkdf2-hmac-sha256$")
+}
+
+// passwordOK 校验口令；老明文配置也能通过。
+func PasswordOK(cfg Obj, pw string) bool {
+	if h := CfgStr(cfg, "access_token_hash"); h != "" {
+		return verifyPassword(h, pw)
+	}
+	return verifyPassword(CfgStr(cfg, "access_token"), pw)
+}
+
+// ---------------- 首次设置码 ----------------
+// 首次设置：install wizard 已删，改为 Web 首次设置页。但服务监听在 0.0.0.0，
+// 没有设置码时同一局域网内任何人都能在主人打开页面前抢注管理员（AUTH-01）。
+// 因此没有管理员凭据时在数据目录生成一次性设置码 setup-code.txt（0600，仅本机
+// 可读），首设请求必须带上它；设置成功后立即删除该文件。
+
+const setupCodeLen = 10
+
+// setupCodeAlphabet 长度取 32（2 的幂），按字节取模不会引入偏差；
+// 同时去掉了 0/O、1/I 这类容易抄错的字符。
+const setupCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+func SetupCodePath() string { return filepath.Join(dataDir, "setup-code.txt") }
+
+func RemoveSetupCodeFile() { _ = os.Remove(SetupCodePath()) }
+
+func randomSetupCode() string {
+	b := make([]byte, setupCodeLen)
+	if _, err := rand.Read(b); err != nil {
+		// 取不到系统随机数时退回时间戳摘要，仍是一次性且不可预测的值
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid())))
+		copy(b, sum[:])
+	}
+	out := make([]byte, setupCodeLen)
+	for i, v := range b {
+		out[i] = setupCodeAlphabet[int(v)%len(setupCodeAlphabet)]
+	}
+	return string(out)
+}
+
+// ensureSetupCode 由启动流程显式调用：没有管理员凭据就保证设置码文件存在，
+// 已有凭据则清理残留。不要在 loadConfig 里做这件事——读配置不能有副作用。
+func EnsureSetupCode() {
+	cfg := LoadConfig()
+	if _, has := AuthOf(cfg); has {
+		RemoveSetupCodeFile()
+		return
+	}
+	if b, err := os.ReadFile(SetupCodePath()); err == nil && strings.TrimSpace(string(b)) != "" {
+		return
+	}
+	_ = AtomicWriteMode(SetupCodePath(), randomSetupCode()+"\n", 0o600)
+}
+
+// ---------------- 默认管理员与一次性初始密码 ----------------
+// 首次启动不再让用户在网页上自设密码，而是直接生成内置账号 admin 的随机
+// 初始密码，显示在首次登录页；登录后必须改密才能使用。初始密码同时落盘
+// 到 0600 的 initial-password.txt，供局域网直连或网关入口读取。
+
+const initialPasswordLen = 12
+
+func InitialPasswordPath() string { return filepath.Join(dataDir, "initial-password.txt") }
+
+func randomInitialPassword() string {
+	b := make([]byte, initialPasswordLen)
+	if _, err := rand.Read(b); err != nil {
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid())))
+		copy(b, sum[:])
+	}
+	out := make([]byte, initialPasswordLen)
+	for i, v := range b {
+		out[i] = setupCodeAlphabet[int(v)%len(setupCodeAlphabet)]
+	}
+	return string(out)
+}
+
+func MustChangePassword(cfg Obj) bool {
+	switch v := cfg["must_change_password"].(type) {
+	case bool:
+		return v
+	case string:
+		s := strings.ToLower(strings.TrimSpace(v))
+		return s == "1" || s == "true" || s == "yes" || s == "on"
+	case float64:
+		return v != 0
+	}
+	return false
+}
+
+// ensureInitialAuth 在没有任何管理员凭据时创建内置 admin 账号和一次性随机
+// 初始密码，并把密码写入 0600 文件。已有凭据时只清理过期的初始密码文件。
+// 返回当前可用初始密码和本次是否新建了凭据。
+func EnsureInitialAuth() (string, bool) {
+	// config.json 已损坏时绝不能凭空重建管理员：readConfigFromDisk 刚把坏文件
+	// 备份并置了 config_corrupt，这里再 SetPassword+SaveConfig 等于把“损坏保护”
+	// 变成静默重置，用户会以为所有设置被清空却又能用新初始密码登录。
+	if ConfigCorrupt() {
+		return "", false
+	}
+	cfg := LoadConfig()
+	if _, has := AuthOf(cfg); has {
+		if MustChangePassword(cfg) {
+			if pw := InitialPassword(); pw != "" {
+				return pw, false
+			}
+			// 标记还在但文件丢了（升级或误删）：重新生成一个，避免用户被锁死。
+			pw := randomInitialPassword()
+			cfg["username"] = "admin"
+			cfg["must_change_password"] = true
+			SetPassword(cfg, pw)
+			if err := SaveConfig(cfg); err != nil {
+				Logf("WARN", "Failed to generate the initial password: "+err.Error())
+				return "", false
+			}
+			_ = AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600)
+			return pw, true
+		}
+		RemoveInitialPasswordFile()
+		return "", false
+	}
+	pw := randomInitialPassword()
+	cfg["username"] = "admin"
+	cfg["must_change_password"] = true
+	SetPassword(cfg, pw)
+	ClearSetupCode(cfg)
+	if err := SaveConfig(cfg); err != nil {
+		Logf("WARN", "Failed to create the default administrator: "+err.Error())
+		return "", false
+	}
+	if err := AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600); err != nil {
+		Logf("WARN", "Failed to write the initial password file: "+err.Error())
+	}
+	RemoveSetupCodeFile()
+	return pw, true
+}
+
+func InitialPassword() string {
+	b, err := os.ReadFile(InitialPasswordPath())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func RemoveInitialPasswordFile() { _ = os.Remove(InitialPasswordPath()) }
+
+func readSetupCode() string {
+	b, err := os.ReadFile(SetupCodePath())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// setupCodeOK 常量时间比较首设设置码。文件不存在或内容为空时一律返回 false，
+// 保证「没有设置码」不会被空串绕过。
+func SetupCodeOK(code string) bool {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return false
+	}
+	want := readSetupCode()
+	if want == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(want), []byte(code)) == 1
+}
+
+func ClearSetupCode(cfg Obj) {
+	delete(cfg, "setup_code_hash")
+	RemoveSetupCodeFile()
+}
+
+// upgradePassword 把明文/新口令统一写成哈希。
+func SetPassword(cfg Obj, pw string) {
+	cfg["access_token_hash"] = hashPassword(pw)
+	delete(cfg, "access_token")
+}

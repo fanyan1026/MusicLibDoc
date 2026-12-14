@@ -72,10 +72,6 @@
     "internal/scan/scan_library.go": {
       "lines": 899,
       "why": "历史巨型文件，待按职责拆分"
-    },
-    "internal/store/config.go": {
-      "lines": 1889,
-      "why": "历史巨型文件，待按职责拆分"
     }
   },
   "funcs": {
@@ -495,12 +491,12 @@
       "lines": 454,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/store/config.go:SanitizeConfigPatch": {
-      "lines": 465,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/store/config.go:defaultConfig": {
       "lines": 95,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/store/config_sanitize.go:SanitizeConfigPatch": {
+      "lines": 465,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/store/dirprobe.go:probeOneRootFull": {
