@@ -232,26 +232,40 @@
    `npm run test:e2e`。
 
 建议路径：先选低耦合、**且不在依赖环里**的分段试点。`python tools/check_segment_deps.py --cycles`
-会列出当前的结构：116 段里剩一个大环（63 段，渲染 ↔ 动作 ↔ 任务条），另外 53 段无环。
-`--cycles-check` 用 `tools/cycles_baseline.txt` 把「63 段」这个上限钉住，重构时不会再悄悄变大。
-拆这个环的实际代价：对 63 段环里的 244 条边逐条做过「拆掉它能让环小多少」的穷举（贪心连续拆 12 条），
-单边最大收益只有 5 段（`09d1 -> 08b-job-watch` 的 `jobs.watchJob`），12 条边才把环压到 34 段，
-且每一条都是「渲染要回调动作、动作又要重绘」的真实调用，不是可以随手下沉的纯函数。
-结论：**这个环是页面结构本身，靠移函数拆不动**，只能靠事件总线 / 回调反转的重构，属于另一个量级的工程。
-设置区那两个环（4 段的抽屉环、3 段的 `pages.settings` 环）已经拆掉：`shared.drawerOpen` /
+会列出当前的结构：**116 段全部无环**（0 组）。
+
+这里的情况已经变了：原先那个 63 段的大环（渲染 ↔ 动作 ↔ 任务条）已经拆干净，靠的不是搬运纯函数，
+而是**命令反转**——`01-core` 里放一张命令表 `MLD.cmd`（`on(name, fn)` / `run(name, ...args)`，
+表本身私有、不进 `deps.json`）。生产者在自己段里登记 `MLD.cmd.on("jobs.watch", watchJob)`，
+消费者改写成 `MLD.cmd.run("jobs.watch", ...)`，于是「A 调 B 的回调」这条边在静态依赖里消失，
+运行时行为不变：未登记返回 `undefined`（保住原来 `typeof x === "function"` 的防御语义），
+已登记原样返回 handler 的返回值，`await` / `.then` / `return` 语义都不动。
+现在共 **36 条命令**，覆盖渲染入口、任务轮询、播放、确认弹窗、入库详情、工具页初始化这些
+「必须反向调用」的位置。环的下降轨迹：63 -> 57 -> 53 -> 43 -> 11 -> 7 -> 5 -> 4 -> 3 -> 0 组。
+
+拆环时踩到的三个必须记住的点：
+
+1. **解构别名绕过所有点号替换**。`const { liveWatchers, pollJobs } = MLD.jobs;` 之后代码里写的是
+   裸名 `liveWatchers()`，只替换 `MLD.jobs.liveWatchers(` 会漏掉它。批量脚本要按「点号全名 +
+   解构本地别名」双通道替换，并从 `const {...}` 里把成员摘掉。
+2. **依赖门禁连注释里的完整点号调用都算引用**。注释里别写 `MLD.library.renderTrackResults()`。
+3. **`to_esm.py` 的换行锚点按 `\n` 写**，文件是 CRLF 时 `(function (MLD) {\n` 匹配不上，
+   IIFE 外壳不会被剥掉，产物里就会出现嵌套 `import`（lint 直接解析失败）。`web-src` 现在统一 LF。
+
+设置区那两个环（4 段的抽屉环、3 段的 `pages.settings` 环）更早就拆掉了：`shared.drawerOpen` /
 `shared.cacheBusyTimer` 归为数据体不算依赖，`fmtBytes` 从设置抽屉下沉到 `MLD.core`，
-二级命名空间 `MLD.pages.settings` 不再被当成成员。无环段里像 `09d0-regions-rules`、
-`06e3-version-list`、`03a1-dir-tags-form` 这类“纯模板/纯计算”段最适合先切 `export`/`import`，
-其余模块继续走 `MLD`。试点稳定后再批量迁移，不做一次性重写——大环那 63 段
-要真正切 import，得先把“渲染调动作、动作再调渲染”的结构拆开，是另一个量级的工程。
+二级命名空间 `MLD.pages.settings` 不再被当成成员。
 
 ### 试点段的写法与门禁
 
-`08a-job-result.esm.js` 是最早的试点，现在 **52 个段**都已按这个写法落地（占 116 段的 45%），
-多轮批量迁的都是不在依赖环里的段：主题、目录树构建、候选卡片、封面选择、下载对比、批量修复、
+`08a-job-result.esm.js` 是最早的试点，现在 **115 个段**都已按这个写法落地（占 116 段的 99%），
+唯一没迁的是 `00-i18n.js`（它单独产出 `i18n.js`，是文案 key 表，转 ESM 没有收益）。
+中途转过：主题、目录树构建、候选卡片、封面选择、下载对比、批量修复、
 服务/COOKIE/网络探测、整理标签、地区、设置面板族、关于面板、菜单与工具事件、设置页三件套、
 `events` 下的三个 bind 段、状态层根 `00-state` 与 `00-state2-schema`、模态框 `07-modal`、
-启动入口 `99-boot`，以及依赖根 `01-core`（core / dom / net / ui 四个命名空间同段导出）。
+启动入口 `99-boot`、依赖根 `01-core`（core / dom / net / ui 四个命名空间同段导出），
+以及拆环后的 02/03/04/05/06/07/08/09 八个业务族（库加载、专辑详情、下载修复、版本选择、
+播放、任务、工具页、入库、设置）。
 
 转换不用手写：`python tools/to_esm.py <分段名>` 会按头部 `@import` / `@export` 机械搬家
 （解构 → `import`、顶层定义加 `export`、删掉段尾 `Object.assign` / `MLD.x.y = y` / `MLD.x = { a, b }`、去掉 IIFE 外层），
@@ -284,6 +298,12 @@
   但不在名单里会被门禁拦下——避免这个标记变成随手可加的逃逸口。
   名单内的段照样不许写非 `MLD` 全局（`check_web_globals.py` 的 `window.X =` 检查不放过），
   也不许新增加载期执行语句（`tools/boot_sideeffects_allow.txt` 只减不加）。
+- **`MLD.cmd.on(...)` 允许留在 ESM 段顶层**：它只往命令私有表写一条，不碰 DOM / 状态，和启动门禁
+  「加载期只允许定义与登记」同口径，所以 `check_web_globals.py` 的 ESM 顶层语句检查单独放行它。
+  转档后每个段的 `@import cmd:` 必须按实际用到的 `on` / `run` 生成，写多了或写少了都会被拦。
+- **转档改名会牵动两个基线**：`deps.json` 要用 `--write-manifest` 重生成（键是文件名）；
+  `tools/i18n_baseline.json` 的键要从 `X.js` 迁到 `X.esm.js`，否则该段已有的中文会被当成
+  「新文件裸中文」直接失败。迁移只搬计数、不放宽基线。
 - `00-i18n.js` 单独产出 `i18n.js`，不进 `app.js`，永远不参与 ESM 迁移。
 - `00-state` 这类「容器根」段允许在顶层写 `MLD.state = S;` / `MLD.x = MLD.x || {}`，
   这属于「把自己挂到命名空间」，不算副作用（`SAFE_PREFIX`，IIFE 段与 ESM 段同规则）。
