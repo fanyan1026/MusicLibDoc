@@ -2,14 +2,9 @@
   "limits": {
     "max_file_lines": 600,
     "max_func_lines": 60,
-    "max_pkg_files": 26
+    "max_pkg_files": 30
   },
-  "files": {
-    "internal/jobs/jobs_tasks.go": {
-      "lines": 2725,
-      "why": "历史巨型文件，待按职责拆分"
-    }
-  },
+  "files": {},
   "funcs": {
     "cmd/musiclibdoc/main.go:main": {
       "lines": 103,
@@ -241,10 +236,6 @@
     },
     "internal/jobs/jobs_scan_run.go:StartScanWithHook": {
       "lines": 264,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/jobs_tasks.go:StartAuto": {
-      "lines": 809,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/preview.go:PreviewAlbumDownloadWithCfg": {

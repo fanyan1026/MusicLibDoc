@@ -1,0 +1,231 @@
+package jobs
+
+// 全自动：选片与其他阶段的读库、扫描重扫、专辑匹配。
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func (a *autoRun) loadSelected() bool {
+	j := a.j
+	// 选中范围不重扫全库：读取现有入库记录，后续阶段全部只作用于这个范围。
+	j.SetStage("读取", "正在读取选中曲目…")
+	for _, t := range TrackList() {
+		if a.inScope(t) {
+			a.source = append(a.source, t)
+		}
+	}
+	if a.stopped() {
+		a.cancel()
+		return false
+	}
+	if len(a.source) == 0 {
+		j.SetStageC("失败", "选中的曲目没有入库记录，已停止，不会回退全库", "auto_selection_missing", nil)
+		j.SetSummary(core.Obj{"error": "album_ids/ids 没有对应曲目", "album_ids": a.albumIDs, "ids": a.trackIDs})
+		j.SetStatus("error")
+		return false
+	}
+	a.snap = core.Obj{}
+	return true
+}
+func (a *autoRun) scanStage() bool {
+	j := a.j
+	j.SetStage("扫描", "正在扫描曲库…")
+	a.scanStarted = time.Now().Unix()
+	scanCfg := core.CloneObj(a.cfg)
+	scanCfg["bi"] = a.lyricOpt.Bi
+	if a.dryRun {
+		scanCfg["write_instrumental_lrc"] = false
+	}
+	res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot(), a.full, func(i, total int, p scan.Progress) {
+		if total > 0 {
+			tickScanProgress(j, i*30/total, p)
+		}
+	}, j.Cancelled)
+	defer res.ReleaseEmbeddedCovers()
+	// 取消或目录不可访问时结果残缺，绝不能写库，否则会用半份/空结果
+	// 覆盖整库，丢掉未扫描曲目与人工标记。
+	if a.scanAborted(res) {
+		return false
+	}
+	return a.commitScan(scanCfg, res)
+}
+func (a *autoRun) scanAborted(res scan.ScanResult) bool {
+	j := a.j
+	if a.stopped() || res.Stopped {
+		j.LogC("warn", "扫描已取消，曲库未改动，自动整理停止", "auto_organize_scan_cancelled")
+		a.cancel()
+		return true
+	}
+	if len(res.BadRoots) > 0 {
+		j.LogP("error", "以下音乐目录不可访问，自动整理已停止，曲库未改动："+strings.Join(res.BadRoots, "；"),
+			"auto_org_bad_roots", core.Obj{"roots": strings.Join(res.BadRoots, "; ")})
+		j.SetSummary(core.Obj{"error": "音乐目录不可访问，曲库未改动", "bad_roots": res.BadRoots})
+		j.SetStatus("error")
+		return true
+	}
+	return false
+}
+func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
+	j := a.j
+	a.source = res.Tracks
+	db := core.Obj{"tracks": core.Obj{}, "stats": res.Stats, "orphans": res.Orphans, "updated": time.Now().Unix()}
+	tmap := core.Obj{}
+	for _, t := range res.Tracks {
+		tmap[core.Str(t["id"])] = t
+	}
+	prevTracks := store.DbTracks(dbSnapshot())
+	// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
+	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
+	// 拿空 source 继续往下走。
+	emptyRoots := SuspiciousEmptyRootsWithAliases(scanCfg, CanonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, res.Tracks, res.BadRoots)
+	if EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
+		SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
+		j.LogP("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)),
+			"auto_org_no_audio_prev", core.Obj{"prev": len(prevTracks)})
+		j.SetSummary(core.Obj{
+			"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
+			"empty_roots": emptyRoots,
+			// 与手动扫描一致：跳过目录清单要有数量与可下载入口。
+			"skipped_count": len(res.SkippedDirs), "skipped_dirs": capSkippedDirs(res.SkippedDirs),
+			"skipped_dirs_total": len(res.SkippedDirs),
+		})
+		j.SetStage("完成", "未发现音频文件 · 曲库未改动")
+		// 先释放槽位再置 done（与 StartScan 一致）：前端看到 done 立刻
+		// 点扫描时不能再被 409 卡一下。releaseSlots 幂等，defer 里再调无副作用。
+		a.releaseSlots()
+		j.SetStatus("done")
+		return false
+	}
+	// 全自动与手动扫描使用同一条数据保护线：跳过目录和可疑空根下
+	// 的旧记录都不能因为本次结果缺失而被整库替换删掉。
+	a.preserveRecords(scanCfg, prevTracks, tmap, res, emptyRoots)
+	// 与 StartScan 一致：自动刮削基线跨扫描保留，否则每次全自动整理
+	// 都会把整库当成「新增」重新处理，重试计数也被清零。
+	for id, tv := range tmap {
+		t, _ := tv.(core.Obj)
+		old, _ := prevTracks[id].(core.Obj)
+		if t == nil || old == nil {
+			continue
+		}
+		for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
+			if v, ok := old[k]; ok {
+				t[k] = v
+			}
+		}
+	}
+	// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
+	db["tracks"] = tmap
+	a.fillAlbums(db)
+	if !a.dryRun && !a.persistScan(db, res) {
+		return false
+	}
+	// 全自动的跳过目录同样只在前端显示前 200 条，完整清单要留存；
+	// dry-run 也会跳过目录，扫描诊断与是否写库无关，放在这里一并记录。
+	SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
+	a.snap = db
+	return true
+}
+func (a *autoRun) preserveRecords(scanCfg, prevTracks, tmap core.Obj, res scan.ScanResult, emptyRoots []string) {
+	j := a.j
+	if len(res.SkippedDirs) > 0 {
+		skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)
+		kept := PreserveSkippedRecords(prevTracks, tmap, skippedProtect)
+		j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的 %d 首旧记录已保留",
+			len(res.SkippedDirs), kept),
+			"auto_org_dirs_skipped", core.Obj{"count": len(res.SkippedDirs), "kept": kept})
+	}
+	if len(emptyRoots) > 0 {
+		kept := PreserveSkippedRecords(prevTracks, tmap, scan.AliasRoots(scanCfg, emptyRoots))
+		j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录：%s",
+			len(emptyRoots), kept, strings.Join(emptyRoots, "；")),
+			"auto_org_empty_roots", core.Obj{"count": len(emptyRoots), "kept": kept, "roots": strings.Join(emptyRoots, "; ")})
+	}
+}
+func (a *autoRun) fillAlbums(db core.Obj) {
+	snapAlbums := dbSnapshot()
+	m, _ := snapAlbums["albums"].(core.Obj)
+	if len(m) == 0 {
+		if legacy, ok := snapAlbums["album_meta"].(core.Obj); ok && len(legacy) > 0 {
+			m = legacy
+		}
+	}
+	if m == nil {
+		m = core.Obj{}
+	}
+	db["albums"] = m
+}
+func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
+	j := a.j
+	if a.stopped() {
+		a.cancel()
+		return false
+	}
+	mergeFiles, prefetched := LrcPathExists(dbSnapshot(), db, j.Cancelled)
+	if !prefetched {
+		a.cancel()
+		return false
+	}
+	if a.stopped() {
+		a.cancel()
+		return false
+	}
+	// dry-run 不进入这里，因此不会写封面；正式提交前才统一落盘。
+	res.FlushEmbeddedCovers()
+	if err := store.ReplaceDBWithMerge(db, func(cur, next core.Obj) {
+		MergeScanWithCurrentFiles(cur, next, a.scanStarted, mergeFiles)
+	}); err != nil {
+		j.LogP("error", "写入曲库失败，自动整理停止："+err.Error(),
+			"auto_org_save_failed", core.Obj{"detail": err.Error()})
+		j.SetStatus("error")
+		return false
+	}
+	scan.LibraryCache.Reset()
+	// 与 StartScan / StartWatchScan 一致：本次可能写入了新的内嵌封面，
+	// 必须清掉「无内嵌封面 / 读取失败」等负缓存，否则旧结论会继续
+	// 让 /api/cover 走兜底或直接跳过新封面。
+	scan.CoverClear()
+	return true
+}
+
+// ---------------- 专辑匹配 ----------------
+func (a *autoRun) albumStage() bool {
+	j := a.j
+	if !a.doAlbumMatch {
+		return true
+	}
+	if a.dryRun {
+		j.LogC("info", "预检模式：跳过专辑匹配请求（不改专辑元数据）", "auto_organize_precheck")
+		return true
+	}
+	if a.stopped() {
+		a.cancel()
+		return false
+	}
+	j.SetStage("匹配专辑", "正在匹配平台专辑…")
+	ids := a.albumIDs
+	if len(ids) == 0 {
+		ids = uniqueAlbumIDs(a.source)
+	}
+	if len(ids) == 0 {
+		return true
+	}
+	items, failed := albummeta.ResolveAlbums(a.cfg, ids, false)
+	if a.stopped() {
+		a.cancel()
+		return false
+	}
+	a.albumResolved, a.albumFailed = len(items), len(failed)
+	j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张；未匹配后续按单曲逐首匹配。",
+		a.albumResolved, a.albumFailed),
+		"auto_org_resolve_result", core.Obj{"ok": a.albumResolved, "bad": a.albumFailed})
+	return true
+}
+
+// ---------------- 纯音乐占位 ----------------

@@ -1,0 +1,229 @@
+package jobs
+
+// 全自动：纯音乐占位歌词与按曲补歌词。
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/match"
+)
+
+func (a *autoRun) instrumentalStage() bool {
+	if !a.doInstrumental {
+		return true
+	}
+	j := a.j
+	j.SetStage("纯音乐", "正在处理纯音乐占位歌词…")
+	pendingInst := []core.Obj{}
+	pendingInstBase := []core.Obj{}
+	for _, t := range a.source {
+		if a.stopped() {
+			break
+		}
+		if !a.inScope(t) {
+			continue
+		}
+		if b, _ := t["instrumental"].(bool); b && core.Str(t["lrc_path"]) == "" {
+			a.writePlaceholder(t, &pendingInst, &pendingInstBase)
+		}
+	}
+	if len(pendingInst) > 0 {
+		if err := SaveTrackBatch(pendingInst, pendingInstBase); err != nil {
+			a.saveFailed += len(pendingInst)
+			j.LogP("error", fmt.Sprintf("纯音乐占位：%d 首曲库保存失败：%s", len(pendingInst), err.Error()),
+				"inst_save_failed", core.Obj{"n": len(pendingInst), "detail": err.Error()})
+		} else {
+			a.instrumentalDone += len(pendingInst)
+		}
+	}
+	if a.stopped() {
+		a.cancel()
+		return false
+	}
+	return true
+}
+func (a *autoRun) writePlaceholder(t core.Obj, pending, pendingBase *[]core.Obj) {
+	j := a.j
+	if a.dryRun {
+		a.instrumentalDone++
+		j.LogP("info", core.Str(t["name"])+"：预检可写纯音乐占位歌词",
+			"inst_precheck", core.Obj{"name": core.Str(t["name"])})
+		return
+	}
+	rec := a.getRec(core.Str(t["id"]))
+	if rec == nil {
+		return
+	}
+	// 任务运行期间人工改了标记或已经补了歌词，按当前记录为准。
+	if b, _ := rec["instrumental"].(bool); !b || core.Str(rec["lrc_path"]) != "" {
+		return
+	}
+	base := CopyObj(rec)
+	p := fix.WritePlaceholder(rec)
+	if p == "" {
+		j.LogP("warn", core.Str(rec["name"])+"：纯音乐占位歌词写入失败（目录可能无写权限）",
+			"inst_write_failed", core.Obj{"name": core.Str(rec["name"])})
+		return
+	}
+	rec["lrc_path"] = p
+	rec["lrc_name"] = core.LrcNameOf(p)
+	*pending = append(*pending, rec)
+	*pendingBase = append(*pendingBase, base)
+	j.LogP("info", core.Str(rec["name"])+"：已写纯音乐占位歌词",
+		"inst_written", core.Obj{"name": core.Str(rec["name"])})
+}
+
+// ---------------- 补歌词 ----------------
+type lyricBatch struct {
+	pending     []core.Obj
+	pendingBase []core.Obj
+	got, axis   int
+}
+
+func (a *autoRun) downloadStage() bool {
+	if !a.doDownload {
+		return true
+	}
+	a.refreshSource()
+	downloads := a.collectDownloads()
+	j := a.j
+	// 全自动管线天生是批量（整库/整范围跑），不做逐文件留底。
+	j.SetStageC("下载", fmt.Sprintf("正在匹配 %d 首歌词…", len(downloads)), "lyrics_match_start", core.Obj{"n": len(downloads)})
+	b := &lyricBatch{}
+	for i, id := range downloads {
+		if a.stopped() {
+			a.flushLyrics(b)
+			a.cancel()
+			return false
+		}
+		a.downloadOne(i, len(downloads), id, b)
+	}
+	a.flushLyrics(b)
+	if a.stopped() {
+		a.cancel()
+		return false
+	}
+	return true
+}
+func (a *autoRun) collectDownloads() []string {
+	downloads := []string{}
+	for _, t := range a.source {
+		if !a.inScope(t) {
+			continue
+		}
+		if b, _ := t["instrumental"].(bool); b {
+			continue
+		}
+		if core.Str(t["lrc_path"]) == "" {
+			downloads = append(downloads, core.Str(t["id"]))
+			continue
+		}
+		if !fix.LyricLocked(t) && localTimelineMissing(t) {
+			downloads = append(downloads, core.Str(t["id"]))
+		}
+	}
+	return downloads
+}
+func (a *autoRun) flushLyrics(b *lyricBatch) {
+	if len(b.pending) == 0 {
+		return
+	}
+	if err := SaveTrackBatch(b.pending, b.pendingBase); err != nil {
+		a.saveFailed += len(b.pending)
+		a.j.LogP("error", fmt.Sprintf("自动补歌词：%d 首曲库保存失败：%s", len(b.pending), err.Error()),
+			"auto_lyrics_save_failed", core.Obj{"n": len(b.pending), "detail": err.Error()})
+	} else {
+		a.got += b.got
+		a.axisGot += b.axis
+	}
+	b.pending = nil
+	b.pendingBase = nil
+	b.got, b.axis = 0, 0
+}
+func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
+	j := a.j
+	rec := a.getRec(id)
+	if rec == nil {
+		return
+	}
+	// 队列是按旧快照筛出来的；真正下载前必须再按当前记录确认一次，
+	// 防止把用户刚标记的纯音乐/已处理歌词或刚补好的歌词覆盖掉。
+	if b0, _ := rec["instrumental"].(bool); b0 {
+		return
+	}
+	if fix.LyricLocked(rec) {
+		return
+	}
+	if core.Str(rec["lrc_path"]) != "" && !localTimelineMissing(rec) {
+		return
+	}
+	name := core.Str(rec["name"])
+	base := CopyObj(rec)
+	j.Tick(30+i*30/core.MaxInt(1, total), name)
+	pr := match.ChooseForTrack(rec, a.cfg, j.Logf)
+	if pr != nil && pr.Err != nil {
+		j.LogP("warn", name+"：平台取词失败（网络/风控），本次跳过，可重试："+pr.Err.Error(),
+			"auto_lyrics_platform_failed", core.Obj{"name": name, "detail": pr.Err.Error()})
+		return
+	}
+	if pr == nil || pr.Text == "" {
+		return
+	}
+	parsed := core.ParseText(core.NormalizeText(pr.Text))
+	if !parsed.HasTimeline || len(parsed.Entries) == 0 {
+		j.LogP("warn", name+"：平台候选没有时间轴，跳过",
+			"auto_lyrics_no_timeline", core.Obj{"name": name})
+		return
+	}
+	hadLrc := core.Str(rec["lrc_path"]) != ""
+	if a.dryRun {
+		a.plannedDownload++
+		if hadLrc {
+			j.LogP("info", fmt.Sprintf("%s：预检可补时间轴（%s，%s），未写入", name, pr.Cand.Source, pr.How),
+				"auto_lyrics_precheck_timeline", core.Obj{"name": name, "source": pr.Cand.Source, "how": pr.How})
+		} else {
+			j.LogP("info", fmt.Sprintf("%s：预检可补歌词（%s，%s），未写入", name, pr.Cand.Source, pr.How),
+				"auto_lyrics_precheck", core.Obj{"name": name, "source": pr.Cand.Source, "how": pr.How})
+		}
+		return
+	}
+	a.saveDownloaded(rec, pr, base, b, hadLrc)
+}
+func (a *autoRun) saveDownloaded(rec core.Obj, pr *match.PickResult, base core.Obj, b *lyricBatch, hadLrc bool) {
+	j := a.j
+	name := core.Str(rec["name"])
+	_, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, false, a.lyricOpt)
+	if err != nil {
+		a.downloadFailed++
+		j.LogP("warn", fmt.Sprintf("%s：%s", name, err.Error()),
+			"auto_lyrics_item_warn", core.Obj{"name": name, "detail": err.Error()})
+		return
+	}
+	lrcPath := core.Str(rec["lrc_path"])
+	if lrcPath == "" {
+		lrcPath = strings.TrimSuffix(core.Str(rec["path"]), filepath.Ext(core.Str(rec["path"]))) + ".lrc"
+	}
+	rec["lrc_path"] = lrcPath
+	rec["lrc_name"] = filepath.Base(lrcPath)
+	fresh := RecheckTrack(rec, lrcPath, a.cfg)
+	ApplyLyricReview(fresh, pr)
+	b.pending = append(b.pending, fresh)
+	b.pendingBase = append(b.pendingBase, base)
+	b.got++
+	if hadLrc {
+		b.axis++
+	}
+	action := "补歌词"
+	actionCode := "auto_lyrics_written"
+	if hadLrc {
+		action = "补时间轴"
+		actionCode = "auto_lyrics_written_axis"
+	}
+	j.LogP("info", fmt.Sprintf("%s：%s写入 %d 行（%s，%s）", name, action, lines, pr.Cand.Source, pr.How),
+		actionCode, core.Obj{"name": name, "lines": lines, "source": pr.Cand.Source, "how": pr.How})
+}
+
+// ---------------- 本地修复 + 统一格式 ----------------
