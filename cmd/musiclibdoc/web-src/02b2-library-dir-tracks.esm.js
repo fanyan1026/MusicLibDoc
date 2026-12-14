@@ -8,18 +8,19 @@
  * @import main: updateSelInfo
  * @import tree: albumOfTrack, coreNormPath, tracksInDir
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.esm.js";
+import { esc, STAT_PAGE_SIZE } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { statRowHtml, handleTrackTool } from "./02b-library-tracks.esm.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, STAT_PAGE_SIZE } = MLD.core;
-const { tr } = MLD.i18n;
 // tracksPending 由 02b3 定义、加载晚于本段：运行时取。
 const tracksPending = (el, rerender) => MLD.library.tracksPending(el, rerender);
-const { statRowHtml, handleTrackTool } = MLD.library;
 
 /* 目录视图的主视图：列出该目录（含子目录）下的曲目，共享 statRowHtml 的逐首操作 */
-function renderDirTracks() {
+export function renderDirTracks() {
   const dir = S.dirFilter;
   // 目录模式未选目录：显示引导，保持曲目列表视图，绝不回落到专辑网格。
   if (!dir) {
@@ -82,7 +83,5 @@ function renderDirTracks() {
   };
 }
 
-Object.assign(MLD.library, { renderDirTracks });
 // 分页器翻页后要重绘目录曲目；登记成命令，分页器就只依赖 MLD.cmd。
 MLD.cmd.on("library.renderDirTracks", renderDirTracks);
-})(window.MLD = window.MLD || {});

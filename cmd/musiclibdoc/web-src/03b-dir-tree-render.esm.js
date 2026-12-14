@@ -9,16 +9,17 @@
 
  * @import tree: bindDirTree, buildDirTree
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { esc } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
 
 /* 目录树渲染：搜索命中标记、展开/折叠、选中态与空库提示。
    节点树由 03b-dir-tree-build 构建，本段加载在其后。 */
-function renderDirTree() {
+export function renderDirTree() {
   const tree = $("#tree");
   // 整棵目录树都由曲目的真实路径拼出来，曲目全量还没按需加载时先拉一次，
   // 不要显示成“还没有目录数据”（那会让用户以为库是空的）。
@@ -91,6 +92,4 @@ function renderDirTree() {
   MLD.main.updateSelInfo();
 }
 
-MLD.tree.renderDirTree = renderDirTree;
 MLD.cmd.on("tree.renderDirTree", renderDirTree);
-})(window.MLD = window.MLD || {});

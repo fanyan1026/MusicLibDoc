@@ -8,15 +8,16 @@
 
  * @import tree: dirKey
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { toast } = MLD.core;
-const { tr } = MLD.i18n;
-const { dirKey } = MLD.tree;
+import { $$, $ } from "./01-core.esm.js";
+import { toast } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { dirKey } from "./03b-dir-tree-norm.esm.js";
 
-function bindDirTree() {
+const S = MLD.state;
+
+export function bindDirTree() {
   const tree = $("#tree");
   $$(".dir-caret", tree).forEach(c => {
     c.addEventListener("click", e => {
@@ -46,7 +47,7 @@ function bindDirTree() {
 }
 
 // 目录视图：选中目录（含子目录）下的所有曲目，按真实路径取，不走 album_id 分组
-function tracksInDir(dir) {
+export function tracksInDir(dir) {
   // 与 buildDirTree 用同一个 dirKey：以前这里另外 toLowerCase()，
   // NAS 上同时存在 Music/ABBA 与 Music/abba 时，点哪个都会把两个目录的曲目
   // 一起列出来，接着「全选 → 快速修改标签/统一封面」就会写进另一个文件夹。
@@ -61,7 +62,7 @@ function tracksInDir(dir) {
   });
 }
 
-function bindTree() {
+export function bindTree() {
   const tree = $("#tree");
   $$(".artist-head", tree).forEach(head => {
     head.addEventListener("click", e => {
@@ -119,5 +120,3 @@ function bindTree() {
 }
 
 /* 目录树事件绑定与目录内曲目取数。 */
-Object.assign(MLD.tree, { bindDirTree, tracksInDir, bindTree });
-})(window.MLD = window.MLD || {});

@@ -6,17 +6,17 @@
  * @import i18n: tr, trApiItem, trId, trServer
  * @import library: ensureAlbumTracks
 
-
  * @import ui: showModal
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { esc, api, toast } from "./01-core.esm.js";
+import { tr, trId, trServer, trApiItem } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc, api, toast } = MLD.core;
-const { tr, trId, trServer, trApiItem } = MLD.i18n;
 /* 选中状态与批量标记：选择信息、局部回写、批量标记、专辑标记 */
-function updateSelInfo() {
+export function updateSelInfo() {
   const n = S.selAlbums.size, m = S.selTracks.size;
   const parts = [];
   if (n) parts.push(tr("{n} 张专辑", { n }));
@@ -27,7 +27,7 @@ function updateSelInfo() {
 }
 
 /* 标记接口会立刻返回最新记录；先就地更新，避免 /api/library 缓存慢一拍导致“点了没反应” */
-function patchLocalTrack(view) {
+export function patchLocalTrack(view) {
   if (!view || !view.id) return;
   const t = S.tracks[view.id];
   if (t) Object.assign(t, view);
@@ -36,7 +36,7 @@ function patchLocalTrack(view) {
   });
 }
 
-async function flagTracks(ids, flag, value) {
+export async function flagTracks(ids, flag, value) {
   const label = { perfect: tr("标记已处理"), instrumental: tr("标记纯音乐"), notbilingual: tr("标记不是双语"), clear: tr("取消标记") }[flag] || tr("标记");
   if (!ids.length) return toast(tr("先勾选曲目"), "err");
   try {
@@ -58,7 +58,7 @@ async function flagTracks(ids, flag, value) {
 }
 
 /* 批量标记里没写进去的曲目：逐条给出结构化原因，避免只看到一句「跳过 N 首」。 */
-function showFlagSkipped(label, rows) {
+export function showFlagSkipped(label, rows) {
   const body = rows.slice(0, 100).map(s => `<tr><td>${esc(s.name || s.id || "")}</td><td>${esc(trApiItem({
     error_code: s.reason_code, error_params: s.reason_params, error: s.reason
   }))}</td></tr>`).join("");
@@ -70,7 +70,7 @@ function showFlagSkipped(label, rows) {
     <table><thead><tr><th>${tr("曲目")}</th><th>${trId("ui.batch.skip.reason", "原因")}</th></tr></thead><tbody>${body}</tbody></table>`);
 }
 
-async function markAlbums(ids, flag, value) {
+export async function markAlbums(ids, flag, value) {
   if (!ids.length) return toast(tr("先勾选专辑"), "err");
   const tids = [];
   for (const al of (S.lib.albums || []).filter(a => ids.includes(a.id))) {
@@ -81,15 +81,12 @@ async function markAlbums(ids, flag, value) {
   await flagTracks(tids, flag, value);
 }
 
-function albumScopeIds() {
+export function albumScopeIds() {
   if (S.selAlbums.size) return Array.from(S.selAlbums);
   if (S.currentAlbum) return [S.currentAlbum];
   return [];
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
-MLD.main = MLD.main || {};
-Object.assign(MLD.main, { updateSelInfo, patchLocalTrack, flagTracks, showFlagSkipped, markAlbums, albumScopeIds });
 
 MLD.cmd.on("main.patchLocalTrack", patchLocalTrack);
-})(window.MLD = window.MLD || {});

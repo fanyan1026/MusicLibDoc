@@ -7,14 +7,15 @@
  * @import main: updateSelInfo
  * @import tree: bindTree, tracksInDir
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
+import { $$, $ } from "./01-core.esm.js";
+import { esc } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
 
-function albumOfTrack(t) {
+const S = MLD.state;
+
+export function albumOfTrack(t) {
   if (!t) return null;
   return (S.lib.albums || []).find(a => a.id === t.album_id) || null;
 }
@@ -23,18 +24,18 @@ function albumOfTrack(t) {
    预填文件夹名作专辑名、所选第一首的专辑艺人作艺人，用户确认后走后端按 id 精确写。
    2.3.14 起：支持可选统一修改专辑封面（选一张图片，写入所有勾选曲目的内嵌封面）。 */
 
-function selectedTracksInDir(dir) {
+export function selectedTracksInDir(dir) {
   const inDir = new Set(MLD.tree.tracksInDir(dir).map(t => t.id));
   return Array.from(S.selTracks).map(id => S.tracks[id]).filter(t => t && inDir.has(t.id));
 }
 
 /* ---------------- 音乐库树（左栏两个视图：歌手/专辑、目录） ---------------- */
-function renderTree() {
+export function renderTree() {
   if (S.sideTab === "dir") return MLD.cmd.run("tree.renderDirTree");
   return renderAlbumTree();
 }
 
-function renderAlbumTree() {
+export function renderAlbumTree() {
   const kw = S.treeSearch.trim().toLowerCase();
   const tree = $("#tree");
   const artists = S.lib.artists || [];
@@ -118,11 +119,6 @@ function renderAlbumTree() {
    只有曲目版本（每次重拉 /api/tracks +1）或音乐根配置变化才重建。 */
 
 /* 目录树基础：专辑归属、目录勾选、两套树的总入口。 */
-MLD.tree = MLD.tree || {};
-Object.assign(MLD.tree, {
-  albumOfTrack, selectedTracksInDir, renderTree, renderAlbumTree,
-});
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("tree.renderTree", renderTree);
-})(window.MLD = window.MLD || {});

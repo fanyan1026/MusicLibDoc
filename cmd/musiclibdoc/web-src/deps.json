@@ -21,7 +21,7 @@
         "dom.$$"
       ]
     },
-    "02-library.js": {
+    "02-library.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -30,11 +30,11 @@
         "dom.$",
         "net.api"
       ],
-      "02a-library-stats.js": [
+      "02a-library-stats.esm.js": [
         "library.renderStats"
       ]
     },
-    "02a-library-stats.js": {
+    "02a-library-stats.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -43,7 +43,7 @@
         "dom.$"
       ]
     },
-    "02b-library-tracks.js": {
+    "02b-library-tracks.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -51,7 +51,7 @@
         "cmd.run",
         "core.esc"
       ],
-      "02a-library-stats.js": [
+      "02a-library-stats.esm.js": [
         "library.hasInfoIssue"
       ],
       "05b-track-card.js": [
@@ -83,7 +83,7 @@
         "ui.openEditor"
       ]
     },
-    "02b1-library-track-stats.js": {
+    "02b1-library-track-stats.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -95,17 +95,17 @@
         "dom.$",
         "dom.$$"
       ],
-      "02a-library-stats.js": [
+      "02a-library-stats.esm.js": [
         "library.statRows"
       ],
-      "02b-library-tracks.js": [
+      "02b-library-tracks.esm.js": [
         "library.handleTrackTool",
         "library.statRowHtml"
       ],
       "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
       ],
-      "04a-selection.js": [
+      "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
       "05a1-album-pager.js": [
@@ -114,7 +114,7 @@
         "detail.setPager"
       ]
     },
-    "02b2-library-dir-tracks.js": {
+    "02b2-library-dir-tracks.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -126,23 +126,23 @@
         "dom.$",
         "dom.$$"
       ],
-      "02b-library-tracks.js": [
+      "02b-library-tracks.esm.js": [
         "library.handleTrackTool",
         "library.statRowHtml"
       ],
       "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
       ],
-      "03-dir-tree.js": [
+      "03-dir-tree.esm.js": [
         "tree.albumOfTrack"
       ],
       "03b-dir-tree-norm.esm.js": [
         "tree.coreNormPath"
       ],
-      "03c-dir-tree-bind.js": [
+      "03c-dir-tree-bind.esm.js": [
         "tree.tracksInDir"
       ],
-      "04a-selection.js": [
+      "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
       "05a1-album-pager.js": [
@@ -160,7 +160,7 @@
         "net.api"
       ]
     },
-    "03-dir-tree.js": {
+    "03-dir-tree.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -174,15 +174,15 @@
       "02b3-library-tracks-load.esm.js": [
         "library.tracksPending"
       ],
-      "03c-dir-tree-bind.js": [
+      "03c-dir-tree-bind.esm.js": [
         "tree.bindTree",
         "tree.tracksInDir"
       ],
-      "04a-selection.js": [
+      "04a-selection.esm.js": [
         "main.updateSelInfo"
       ]
     },
-    "03a-dir-tags.js": {
+    "03a-dir-tags.esm.js": {
       "00-i18n.js": [
         "i18n.apiErrTexts",
         "i18n.tr"
@@ -195,10 +195,10 @@
         "dom.$$",
         "net.api"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.loadLibrary"
       ],
-      "03-dir-tree.js": [
+      "03-dir-tree.esm.js": [
         "tree.renderTree",
         "tree.selectedTracksInDir"
       ],
@@ -233,7 +233,7 @@
         "tree.dirKey"
       ]
     },
-    "03b-dir-tree-render.js": {
+    "03b-dir-tree-render.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -249,14 +249,14 @@
       "03b-dir-tree-build.esm.js": [
         "tree.buildDirTree"
       ],
-      "03c-dir-tree-bind.js": [
+      "03c-dir-tree-bind.esm.js": [
         "tree.bindDirTree"
       ],
-      "04a-selection.js": [
+      "04a-selection.esm.js": [
         "main.updateSelInfo"
       ]
     },
-    "03c-dir-tree-bind.js": {
+    "03c-dir-tree-bind.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -273,7 +273,7 @@
         "main.renderMenu"
       ]
     },
-    "04a-selection.js": {
+    "04a-selection.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
         "i18n.trApiItem",
@@ -288,7 +288,7 @@
         "core.toast",
         "dom.$"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.ensureAlbumTracks"
       ],
       "06a-actions-core.js": [
@@ -298,7 +298,7 @@
         "ui.showModal"
       ]
     },
-    "04b-main-render.js": {
+    "04b-main-render.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
@@ -308,13 +308,13 @@
         "core.esc",
         "dom.$"
       ],
-      "02b1-library-track-stats.js": [
+      "02b1-library-track-stats.esm.js": [
         "library.renderTrackResults"
       ],
-      "02b2-library-dir-tracks.js": [
+      "02b2-library-dir-tracks.esm.js": [
         "library.renderDirTracks"
       ],
-      "04a-selection.js": [
+      "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
       "04b2-category-menu.js": [
@@ -324,11 +324,11 @@
         "detail.renderGrid"
       ]
     },
-    "04b1-category-counts.js": {
+    "04b1-category-counts.esm.js": {
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "02a-library-stats.js": [
+      "02a-library-stats.esm.js": [
         "library.hasInfoIssue"
       ]
     },
@@ -343,10 +343,10 @@
         "dom.$",
         "dom.$$"
       ],
-      "04a-selection.js": [
+      "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
-      "04b1-category-counts.js": [
+      "04b1-category-counts.esm.js": [
         "main.categoryCounts"
       ]
     },
@@ -416,10 +416,10 @@
         "cmd.run",
         "dom.$"
       ],
-      "02a-library-stats.js": [
+      "02a-library-stats.esm.js": [
         "library.statRows"
       ],
-      "03c-dir-tree-bind.js": [
+      "03c-dir-tree-bind.esm.js": [
         "tree.tracksInDir"
       ],
       "04d1a-tool-views.js": [
@@ -435,16 +435,16 @@
       "00-i18n.js": [
         "i18n.tr"
       ],
-      "02a-library-stats.js": [
+      "02a-library-stats.esm.js": [
         "library.statRows"
       ],
-      "03-dir-tree.js": [
+      "03-dir-tree.esm.js": [
         "tree.selectedTracksInDir"
       ],
-      "03c-dir-tree-bind.js": [
+      "03c-dir-tree-bind.esm.js": [
         "tree.tracksInDir"
       ],
-      "04b-main-render.js": [
+      "04b-main-render.esm.js": [
         "main.menuBtn"
       ]
     },
@@ -467,10 +467,10 @@
         "dom.$",
         "dom.$$"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.ensureAlbumTracks"
       ],
-      "04a-selection.js": [
+      "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
       "04b2-category-menu.js": [
@@ -510,10 +510,10 @@
         "dom.$",
         "dom.$$"
       ],
-      "02b2-library-dir-tracks.js": [
+      "02b2-library-dir-tracks.esm.js": [
         "library.renderDirTracks"
       ],
-      "04a-selection.js": [
+      "04a-selection.esm.js": [
         "main.updateSelInfo"
       ],
       "04b2-category-menu.js": [
@@ -552,7 +552,7 @@
         "cmd.run",
         "core.toast"
       ],
-      "03a-dir-tags.js": [
+      "03a-dir-tags.esm.js": [
         "tree.openDirTagsEditor"
       ],
       "04c-album-actions.js": [
@@ -742,7 +742,7 @@
         "core.api",
         "core.toast"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.ensureAlbumTracks"
       ],
       "06a-actions-core.js": [
@@ -773,7 +773,7 @@
         "core.api",
         "core.toast"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.ensureAlbumTracks"
       ],
       "04c-album-actions.js": [
@@ -800,7 +800,7 @@
         "core.api",
         "core.toast"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.ensureAlbumTracks",
         "library.loadLibrary"
       ],
@@ -833,7 +833,7 @@
         "core.esc",
         "core.toast"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.loadLibrary"
       ]
     },
@@ -889,7 +889,7 @@
         "core.toast",
         "dom.$$"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.loadLibrary"
       ],
       "06b-download-fix.js": [
@@ -958,7 +958,7 @@
         "dom.$",
         "net.api"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.loadLibrary"
       ],
       "07-modal.esm.js": [
@@ -1176,7 +1176,7 @@
         "dom.$",
         "net.api"
       ],
-      "02b1-library-track-stats.js": [
+      "02b1-library-track-stats.esm.js": [
         "library.renderTrackResults"
       ],
       "08a2-job-list.js": [
@@ -1214,7 +1214,7 @@
         "core.api",
         "core.toast"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.loadLibrary",
         "library.loadStatus"
       ],
@@ -1893,13 +1893,13 @@
         "core.toast",
         "dom.$"
       ],
-      "03-dir-tree.js": [
+      "03-dir-tree.esm.js": [
         "tree.selectedTracksInDir"
       ],
-      "03a-dir-tags.js": [
+      "03a-dir-tags.esm.js": [
         "tree.openDirTagsEditor"
       ],
-      "04a-selection.js": [
+      "04a-selection.esm.js": [
         "main.albumScopeIds",
         "main.flagTracks",
         "main.markAlbums"
@@ -1942,7 +1942,7 @@
         "dom.$",
         "dom.$$"
       ],
-      "02a-library-stats.js": [
+      "02a-library-stats.esm.js": [
         "library.openStatTracks"
       ],
       "05-album-detail.js": [
@@ -2158,7 +2158,7 @@
         "core.initTheme",
         "core.markEmbedded"
       ],
-      "02-library.js": [
+      "02-library.esm.js": [
         "library.loadConfig",
         "library.loadLibrary",
         "library.loadStatus"

@@ -7,20 +7,21 @@
  * @import library: handleTrackTool, statRowHtml, statRows, tracksPending
  * @import main: updateSelInfo
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.esm.js";
+import { esc, STAT_PAGE_SIZE } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { statRows } from "./02a-library-stats.esm.js";
+import { statRowHtml, handleTrackTool } from "./02b-library-tracks.esm.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, STAT_PAGE_SIZE } = MLD.core;
-const { tr } = MLD.i18n;
-const { statRows } = MLD.library;
 // tracksPending 由 02b3 定义、加载晚于本段：运行时取，避免加载时拿到 undefined。
 const tracksPending = (el, rerender) => MLD.library.tracksPending(el, rerender);
-const { statRowHtml, handleTrackTool } = MLD.library;
 
 const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: tr("严重问题"), warn: tr("警告提醒"), ok: tr("正常") };
 
-function renderTrackResults() {
+export function renderTrackResults() {
   // 曲目全量按需加载：还没拉过就先画占位并触发一次请求，拉完重绘；
   // 失败时给“重试”，不要把空表当成真的“0 首”。
   if (tracksPending($("#mainView"), () => MLD.cmd.run("main.render"))) { MLD.detail.setPager(""); return; }
@@ -107,7 +108,5 @@ function renderTrackResults() {
   };
 }
 
-Object.assign(MLD.library, { renderTrackResults });
 // 分页器翻页后要重绘这层列表；登记成命令，分页器就只依赖 MLD.cmd。
 MLD.cmd.on("library.renderTrackResults", renderTrackResults);
-})(window.MLD = window.MLD || {});

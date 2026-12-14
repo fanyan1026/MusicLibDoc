@@ -3,24 +3,23 @@
  * @import dom: $
  * @import i18n: tr
 
-
  * @import library: renderStats
 
  * @import net: api
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { tr } = MLD.i18n;
 
 /* ---------------- 数据加载 ---------------- */
-async function loadConfig() {
+export async function loadConfig() {
   S.config = await MLD.net.api("/api/config");
 }
 
-
-async function loadStatus() {
+export async function loadStatus() {
   const d = await MLD.net.api("/api/status");
   S.stats = d.stats || {};
   // 状态接口不再返回 config；需要配置时显式读 /api/config（loadConfig）。
@@ -50,7 +49,7 @@ async function loadStatus() {
   }
 }
 
-async function loadLibrary() {
+export async function loadLibrary() {
   // 首屏只要专辑清单（skeleton=1）：曲目明细等统计页/目录树真正需要时再按需拉一次。
   // 以前这里先 await loadTracks() 再拉骨架，万级曲库首屏等于传两份全量 JSON，
   // skeleton 省下的那部分又在 /api/tracks 上传了一遍。
@@ -74,7 +73,7 @@ async function loadLibrary() {
 /* 曲目明细按需补拉。
    首屏的专辑骨架不带 tracks，打开专辑/批量操作时按 id 补这一张；
    已经拉过的直接返回，避免来回请求。 */
-async function ensureAlbumTracks(id) {
+export async function ensureAlbumTracks(id) {
   const al = (S.lib.albums || []).find(a => a.id === id);
   if (!al) return null;
   if (Array.isArray(al.tracks)) return al;
@@ -98,8 +97,3 @@ async function ensureAlbumTracks(id) {
 /* ---------------- 顶栏 ---------------- */
 
 /* 库数据加载：配置、状态、专辑骨架与单张曲目补拉。 */
-MLD.library = MLD.library || {};
-Object.assign(MLD.library, {
-  loadConfig, loadStatus, loadLibrary, ensureAlbumTracks,
-});
-})(window.MLD = window.MLD || {});

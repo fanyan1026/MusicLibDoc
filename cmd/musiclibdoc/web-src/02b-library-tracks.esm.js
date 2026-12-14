@@ -8,14 +8,15 @@
  * @import library: hasInfoIssue
  * @import ui: openCandidates, openEditor, openTrackMetaEditor, previewTrack
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
-const { hasInfoIssue } = MLD.library;
+import { esc } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+import { hasInfoIssue } from "./02a-library-stats.esm.js";
 
-function statRowHtml(t, al, opts) {
+const S = MLD.state;
+
+export function statRowHtml(t, al, opts) {
   // 没归入专辑的曲目名做成普通文本：以前是 data-open="" 的空链接，点了没反应像坏链接。
   // 目录模式下也一律不可点（跳到专辑要切浏览模式，容易把用户甩出当前视图）。
   const linkable = !(opts && opts.link === false) && !!(al && al.id);
@@ -48,7 +49,7 @@ function trackToolsHtml(t) {
 
 /* 曲目行的动作按钮分发：统计页和目录页共用一份。
    以前两处各写一遍 14 个分支，新增动作只改一处就会在另一个视图里静默失效。 */
-function handleTrackTool(act, id, el) {
+export function handleTrackTool(act, id, el) {
   const t = S.tracks[id];
   if (act === "cand") return MLD.ui.openCandidates(id);
   if (act === "fix") return MLD.actions.fixTrackCode(id, el.getAttribute("data-code"));
@@ -69,5 +70,3 @@ function handleTrackTool(act, id, el) {
 }
 
 /* 曲目行 HTML 与行内动作分发：统计页、目录页共用。 */
-Object.assign(MLD.library, { statRowHtml, handleTrackTool });
-})(window.MLD = window.MLD || {});

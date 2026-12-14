@@ -9,16 +9,17 @@
  * @import main: renderMenu, updateSelInfo
  * @import cmd: on, run
  * @import cmd: on, run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $ } from "./01-core.esm.js";
+import { esc } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
+
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { esc } = MLD.core;
-const { tr } = MLD.i18n;
 
 /* 主视图：根据当前模式选择目录网格 / 类目结果 / 专辑详情。
    类目菜单在 04b2 里，加载晚于本段，统一走 MLD.main.renderMenu 运行时取。 */
-function renderMain() {
+export function renderMain() {
   // 待整理工作台是独立页面：后台刷新（扫描/整理任务回调）不能把它顶回乐库视图。
   if (S.toolPage) return;
   MLD.main.renderMenu();
@@ -53,15 +54,11 @@ function renderMain() {
   return MLD.detail.renderGrid();
 }
 
-function menuBtn(act, label, opts) {
+export function menuBtn(act, label, opts) {
   const o = opts || {};
   return `<button class="btn small ${o.primary ? "primary-ghost" : "ghost"}${o.extra ? " extra" : ""}" data-mact="${act}"${o.disabled ? " disabled" : ""}${o.title ? ` title="${esc(o.title)}"` : ""}>${label}</button>`;
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
-MLD.main = MLD.main || {};
-Object.assign(MLD.main, { renderMain, menuBtn });
 // 被多个动作段当「刷新入口」调用，登记成命令，调用方只依赖 MLD.cmd。
 MLD.cmd.on("main.render", renderMain);
-
-})(window.MLD = window.MLD || {});

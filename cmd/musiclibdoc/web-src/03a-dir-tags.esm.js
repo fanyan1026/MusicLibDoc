@@ -10,19 +10,20 @@
  * @import tree: coreNormPath, dirTagsFormHtml, renderTree, selectedTracksInDir
  * @import ui: hideModal, showModal
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
+import { $$, $ } from "./01-core.esm.js";
+import { esc, toast } from "./01-core.esm.js";
+import { tr, apiErrTexts } from "./00-i18n.js";
+import { selectedTracksInDir, renderTree } from "./03-dir-tree.esm.js";
+
 const S = MLD.state;
-const { $$, $ } = MLD.dom;
-const { esc, toast } = MLD.core;
-const { tr, apiErrTexts } = MLD.i18n;
-const { selectedTracksInDir, renderTree } = MLD.tree;
 // 表单模板在 03a1-dir-tags-form，加载晚于本段：运行时取。
 const dirTagsFormHtml = (...a) => MLD.tree.dirTagsFormHtml(...a);
 
 const DIR_TAGS_COVER_MAX = 12 << 20; // 与后端 media.CoverEmbedMax 保持一致
 
-function openDirTagsEditor(dir, trackIds) {
+export function openDirTagsEditor(dir, trackIds) {
   // trackIds 来自「专辑详情 → 整张改标签」：不改用户当前勾选状态，只改这一批。
   const tracks = Array.isArray(trackIds) && trackIds.length
     ? trackIds.map(x => (typeof x === "string" ? S.tracks[x] : x)).filter(Boolean)
@@ -104,5 +105,3 @@ function openDirTagsEditor(dir, trackIds) {
 }
 
 /* 目录快速改标签：批量写专辑名/艺人/封面；表单模板见 03a1。 */
-Object.assign(MLD.tree, { openDirTagsEditor });
-})(window.MLD = window.MLD || {});

@@ -4,13 +4,14 @@
  * @import i18n: tr
 
  * @import cmd: run
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
-const S = MLD.state;
-const { $ } = MLD.dom;
-const { tr } = MLD.i18n;
+import { $ } from "./01-core.esm.js";
+import { tr } from "./00-i18n.js";
 
-function renderStats() {
+const S = MLD.state;
+
+export function renderStats() {
   const st = S.stats || {};
   const items = [
     ["all", tr("曲目"), st.tracks || 0],
@@ -29,7 +30,7 @@ function renderStats() {
    之前用专辑视图里的精简字段，和顶部数字会对不上（缺歌词把纯音乐算进去、严重/警告为空）。
    2.0.13：类目统一在主页内显示列表，不再一部分弹窗、一部分直接切专辑列表。 */
 
-function hasInfoIssue(t) {
+export function hasInfoIssue(t) {
   return (t.issues || []).some(i => i.level === "info");
 }
 
@@ -51,7 +52,7 @@ function statAlbumIndex() {
   return _statAlbumCache;
 }
 
-function statRows(kind) {
+export function statRows(kind) {
   const idx = statAlbumIndex();
   const all = Object.values(S.tracks || {});
   return all.filter(t => {
@@ -67,7 +68,7 @@ function statRows(kind) {
   }).map(t => ({ t, al: idx.albumOf[t.id] || null }));
 }
 
-async function openStatTracks(kind) {
+export async function openStatTracks(kind) {
   // info 是后端的低级别提醒，顶栏早已并入“警告提醒”；旧入口若还传 info 统一归到 warn，
   // 否则 S.filter 会落到 renderMain 里没有对应分支的取值。
   if (kind === "info") kind = "warn";
@@ -90,7 +91,3 @@ async function openStatTracks(kind) {
 }
 
 /* 顶栏统计、类目口径与统计页入口。 */
-Object.assign(MLD.library, {
-  renderStats, openStatTracks, hasInfoIssue, statRows,
-});
-})(window.MLD = window.MLD || {});

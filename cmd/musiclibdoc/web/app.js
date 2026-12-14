@@ -523,21 +523,21 @@ function initTheme() {
 MLD.core = MLD.core || {};
 Object.assign(MLD.core, { THEME_CHOICES, THEME_KEY, applyTheme, currentThemePref, initTheme, markEmbedded, resolveTheme, scheduleThemeTimer, setThemePref, systemIsDark, timeIsDark });
 })(window.MLD = window.MLD || {});
+(function (MLD) {
+const { $ } = MLD.dom;
+const { tr } = MLD.i18n;
+
 /*
 
 
-
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
-(function (MLD) {
 const S = MLD.state;
-const { $ } = MLD.dom;
-const { tr } = MLD.i18n;
 
 /* ---------------- 数据加载 ---------------- */
 async function loadConfig() {
   S.config = await MLD.net.api("/api/config");
 }
-
 
 async function loadStatus() {
   const d = await MLD.net.api("/api/status");
@@ -617,18 +617,19 @@ async function ensureAlbumTracks(id) {
 /* ---------------- 顶栏 ---------------- */
 
 /* 库数据加载：配置、状态、专辑骨架与单张曲目补拉。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.library = MLD.library || {};
-Object.assign(MLD.library, {
-  loadConfig, loadStatus, loadLibrary, ensureAlbumTracks,
-});
+Object.assign(MLD.library, { ensureAlbumTracks, loadConfig, loadLibrary, loadStatus });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { tr } = MLD.i18n;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function renderStats() {
   const st = S.stats || {};
@@ -710,18 +711,20 @@ async function openStatTracks(kind) {
 }
 
 /* 顶栏统计、类目口径与统计页入口。 */
-Object.assign(MLD.library, {
-  renderStats, openStatTracks, hasInfoIssue, statRows,
-});
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.library = MLD.library || {};
+Object.assign(MLD.library, { hasInfoIssue, openStatTracks, renderStats, statRows });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
 const { hasInfoIssue } = MLD.library;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function statRowHtml(t, al, opts) {
   // 没归入专辑的曲目名做成普通文本：以前是 data-open="" 的空链接，点了没反应像坏链接。
@@ -777,17 +780,23 @@ function handleTrackTool(act, id, el) {
 }
 
 /* 曲目行 HTML 与行内动作分发：统计页、目录页共用。 */
-Object.assign(MLD.library, { statRowHtml, handleTrackTool });
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.library = MLD.library || {};
+Object.assign(MLD.library, { handleTrackTool, statRowHtml });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, STAT_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
 const { statRows } = MLD.library;
+const { statRowHtml, handleTrackTool } = MLD.library;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 // tracksPending 由 02b3 定义、加载晚于本段：运行时取，避免加载时拿到 undefined。
 const tracksPending = (el, rerender) => MLD.library.tracksPending(el, rerender);
-const { statRowHtml, handleTrackTool } = MLD.library;
 
 const STAT_LABEL = { all: tr("全部曲目"), missing: tr("缺少歌词"), bad: tr("严重问题"), warn: tr("警告提醒"), ok: tr("正常") };
 
@@ -878,18 +887,24 @@ function renderTrackResults() {
   };
 }
 
-Object.assign(MLD.library, { renderTrackResults });
 // 分页器翻页后要重绘这层列表；登记成命令，分页器就只依赖 MLD.cmd。
 MLD.cmd.on("library.renderTrackResults", renderTrackResults);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.library = MLD.library || {};
+Object.assign(MLD.library, { renderTrackResults });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, STAT_PAGE_SIZE } = MLD.core;
 const { tr } = MLD.i18n;
+const { statRowHtml, handleTrackTool } = MLD.library;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 // tracksPending 由 02b3 定义、加载晚于本段：运行时取。
 const tracksPending = (el, rerender) => MLD.library.tracksPending(el, rerender);
-const { statRowHtml, handleTrackTool } = MLD.library;
 
 /* 目录视图的主视图：列出该目录（含子目录）下的曲目，共享 statRowHtml 的逐首操作 */
 function renderDirTracks() {
@@ -955,9 +970,11 @@ function renderDirTracks() {
   };
 }
 
-Object.assign(MLD.library, { renderDirTracks });
 // 分页器翻页后要重绘目录曲目；登记成命令，分页器就只依赖 MLD.cmd。
 MLD.cmd.on("library.renderDirTracks", renderDirTracks);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.library = MLD.library || {};
+Object.assign(MLD.library, { renderDirTracks });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { esc } = MLD.core;
@@ -1028,10 +1045,14 @@ MLD.library = MLD.library || {};
 Object.assign(MLD.library, { ensureTracks, loadTracks, notifyTracksReady, onTracksReady, tracksPending });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function albumOfTrack(t) {
   if (!t) return null;
@@ -1137,23 +1158,24 @@ function renderAlbumTree() {
    只有曲目版本（每次重拉 /api/tracks +1）或音乐根配置变化才重建。 */
 
 /* 目录树基础：专辑归属、目录勾选、两套树的总入口。 */
-MLD.tree = MLD.tree || {};
-Object.assign(MLD.tree, {
-  albumOfTrack, selectedTracksInDir, renderTree, renderAlbumTree,
-});
 
 // 被多个动作段当入口调用，登记成命令解除双向依赖。
 MLD.cmd.on("tree.renderTree", renderTree);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.tree = MLD.tree || {};
+Object.assign(MLD.tree, { albumOfTrack, renderAlbumTree, renderTree, selectedTracksInDir });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { esc, toast } = MLD.core;
 const { tr, apiErrTexts } = MLD.i18n;
 const { selectedTracksInDir, renderTree } = MLD.tree;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 // 表单模板在 03a1-dir-tags-form，加载晚于本段：运行时取。
 const dirTagsFormHtml = (...a) => MLD.tree.dirTagsFormHtml(...a);
 
@@ -1241,6 +1263,8 @@ function openDirTagsEditor(dir, trackIds) {
 }
 
 /* 目录快速改标签：批量写专辑名/艺人/封面；表单模板见 03a1。 */
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.tree = MLD.tree || {};
 Object.assign(MLD.tree, { openDirTagsEditor });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
@@ -1413,14 +1437,16 @@ function dirKey(p) {
 MLD.tree = MLD.tree || {};
 Object.assign(MLD.tree, { DIR_CASE_INSENSITIVE, coreNormPath, dirKey });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 目录树渲染：搜索命中标记、展开/折叠、选中态与空库提示。
    节点树由 03b-dir-tree-build 构建，本段加载在其后。 */
@@ -1497,19 +1523,23 @@ function renderDirTree() {
   MLD.main.updateSelInfo();
 }
 
-MLD.tree.renderDirTree = renderDirTree;
 MLD.cmd.on("tree.renderDirTree", renderDirTree);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.tree = MLD.tree || {};
+Object.assign(MLD.tree, { renderDirTree });
 })(window.MLD = window.MLD || {});
-/*
-
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $$, $ } = MLD.dom;
 const { toast } = MLD.core;
 const { tr } = MLD.i18n;
 const { dirKey } = MLD.tree;
+
+/*
+
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 function bindDirTree() {
   const tree = $("#tree");
@@ -1614,17 +1644,20 @@ function bindTree() {
 }
 
 /* 目录树事件绑定与目录内曲目取数。 */
-Object.assign(MLD.tree, { bindDirTree, tracksInDir, bindTree });
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.tree = MLD.tree || {};
+Object.assign(MLD.tree, { bindDirTree, bindTree, tracksInDir });
 })(window.MLD = window.MLD || {});
-/*
-
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc, api, toast } = MLD.core;
 const { tr, trId, trServer, trApiItem } = MLD.i18n;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 /* 选中状态与批量标记：选择信息、局部回写、批量标记、专辑标记 */
 function updateSelInfo() {
   const n = S.selAlbums.size, m = S.selTracks.size;
@@ -1698,19 +1731,22 @@ function albumScopeIds() {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
-MLD.main = MLD.main || {};
-Object.assign(MLD.main, { updateSelInfo, patchLocalTrack, flagTracks, showFlagSkipped, markAlbums, albumScopeIds });
 
 MLD.cmd.on("main.patchLocalTrack", patchLocalTrack);
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.main = MLD.main || {};
+Object.assign(MLD.main, { albumScopeIds, flagTracks, markAlbums, patchLocalTrack, showFlagSkipped, updateSelInfo });
 })(window.MLD = window.MLD || {});
-/*
-
- */
 (function (MLD) {
-const S = MLD.state;
 const { $ } = MLD.dom;
 const { esc } = MLD.core;
 const { tr } = MLD.i18n;
+
+/*
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 主视图：根据当前模式选择目录网格 / 类目结果 / 专辑详情。
    类目菜单在 04b2 里，加载晚于本段，统一走 MLD.main.renderMenu 运行时取。 */
@@ -1755,15 +1791,19 @@ function menuBtn(act, label, opts) {
 }
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.main。 */
-MLD.main = MLD.main || {};
-Object.assign(MLD.main, { renderMain, menuBtn });
 // 被多个动作段当「刷新入口」调用，登记成命令，调用方只依赖 MLD.cmd。
 MLD.cmd.on("main.render", renderMain);
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
+MLD.main = MLD.main || {};
+Object.assign(MLD.main, { menuBtn, renderMain });
 })(window.MLD = window.MLD || {});
 (function (MLD) {
-const S = MLD.state;
 const { tr } = MLD.i18n;
+
+/*
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+const S = MLD.state;
 
 /* 类目菜单：八个主类目，动作栏只显示当前类目的按钮 */
 const MENU_TABS = [
@@ -1808,7 +1848,7 @@ function categoryCounts(scopeId = S.artistFilter) {
   });
   return c;
 }
-
+/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.main = MLD.main || {};
 Object.assign(MLD.main, { MENU_TABS, categoryCounts });
 })(window.MLD = window.MLD || {});
@@ -9216,7 +9256,6 @@ function bindMainEvents() {
   MLD.events.bindToolEvents();
 
 }
-
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.events = MLD.events || {};
 Object.assign(MLD.events, { main: bindMainEvents });
@@ -9425,7 +9464,6 @@ function bindSettingsEvents() {
   if (btnAliases) btnAliases.addEventListener("click", MLD.services.lookupArtistAliases);
 
 }
-
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.events = MLD.events || {};
 Object.assign(MLD.events, { settings: bindSettingsEvents });
@@ -9537,7 +9575,6 @@ function bindJobsEvents() {
   });
 
 }
-
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 MLD.events = MLD.events || {};
 Object.assign(MLD.events, { jobs: bindJobsEvents });
