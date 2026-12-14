@@ -180,15 +180,34 @@ func MergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists m
 	// 改。以前连 cur 一起清，等于把 prev 也改成「没有 cover_embedded」，diffDB 就
 	// 认为该行没变化，SQLite 里的旧封面字段永远清不掉；写盘失败时内存也已经被
 	// 提前改过，违反「失败不改内存」。
-	for id, v := range nextTracks {
-		if o, ok := v.(core.Obj); ok {
-			if _, has := o["cover_embedded"]; has {
-				c := core.CopyObj(o)
-				delete(c, "cover_embedded")
-				nextTracks[id] = c
-			}
+	stripEmbeddedCovers(nextTracks)
+	mergeTrackState(curTracks, nextTracks, startedAt, fileExists)
+	carryRenamedTracks(curTracks, nextTracks, startedAt, fileExists)
+	// 合并过程中会把当前记录整份复制进来（改名/扫描后改写/keepWhole），
+	// 这些副本同样可能带回 cover_embedded，收尾时统一清掉。
+	stripEmbeddedCovers(nextTracks)
+	dropMissingNewTracks(curTracks, nextTracks, fileExists)
+	mergeAlbumMeta(cur, next)
+}
+
+// stripEmbeddedCovers 原地去掉 tracks 里的 base64 封面字段（写时复制，不改原对象）。
+// 注意：绝不能对 cur 调用，理由见调用点注释。
+func stripEmbeddedCovers(tracks map[string]interface{}) {
+	for id, v := range tracks {
+		o, ok := v.(core.Obj)
+		if !ok {
+			continue
+		}
+		if _, has := o["cover_embedded"]; has {
+			c := core.CopyObj(o)
+			delete(c, "cover_embedded")
+			tracks[id] = c
 		}
 	}
+}
+
+// mergeTrackState 逐首把「扫描期间人工/后台补充的状态」从当前记录搬到扫描结果。
+func mergeTrackState(curTracks, nextTracks map[string]interface{}, startedAt int64, fileExists map[string]bool) {
 	for id, nv := range nextTracks {
 		nt, ok := nv.(core.Obj)
 		if !ok {
@@ -199,157 +218,130 @@ func MergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists m
 			continue
 		}
 		// 这些字段代表人工/后台对曲目状态的补充，扫描不应覆盖。
-		for _, k := range []string{
+		copyFields(ct, nt, []string{
 			"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
 			"notbilingual", "verify", "compare", "lyric_review", "fixed_actions",
 			"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at", "prev_id",
-		} {
-			if v, exists := ct[k]; exists {
-				nt[k] = v
-			} else {
-				delete(nt, k)
-			}
-		}
-		// 扫描期间新写入的 .lrc 不能因为扫描枚举发生在它创建之前就被判成缺失。
-		// 但扫描也可能发现了当前记录还没登记的歌词文件，所以谁优先要看当前记录
-		// 是否在扫描开始后真的被歌词写入动作更新过：更新过则当前路径优先，
-		// 否则让扫描结果里的现存路径优先，最后才回退到当前路径。
-		lp := core.Str(ct["lrc_path"])
-		np := core.Str(nt["lrc_path"])
-		if lp != "" && lp != np {
-			// fileExists 由扫描任务在写锁外预查；nil 时保留旧行为（直接 stat），
-			// 仅用于测试。预查表里没有的当前路径，只有扫描开始后被编辑过才认为
-			// 存在：这类路径是快照之后新写入的，不能再回锁内补 stat。
-			curExists := false
-			if fileExists != nil {
-				if v, ok := fileExists[lp]; ok {
-					curExists = v
-				} else {
-					curExists = int64(core.NumOr(ct["edited_at"], 0)) >= startedAt
-				}
-			} else {
-				curExists = regularFileExists(lp)
-			}
-			keepCurrent := curExists && int64(core.NumOr(ct["edited_at"], 0)) >= startedAt
-			if !keepCurrent {
-				if np != "" {
-					nextExists := true
-					if fileExists != nil {
-						if v, ok := fileExists[np]; ok {
-							nextExists = v
-						}
-					} else {
-						nextExists = regularFileExists(np)
-					}
-					if !nextExists && curExists {
-						keepCurrent = true
-					}
-				} else if curExists {
-					keepCurrent = true
-				}
-			}
-			if keepCurrent {
-				nt["lrc_path"] = lp
-				nt["lrc_name"] = core.LrcNameOf(lp)
-			}
-		}
+		})
+		carryLrcPath(ct, nt, startedAt, fileExists)
 		// 用户在扫描开始后做过标记/核对，当前状态比扫描快照新，连同问题列表一起保留。
 		if trackTouchedSince(ct, startedAt) {
-			for _, k := range []string{"status", "issue_count", "issues"} {
-				if v, exists := ct[k]; exists {
-					nt[k] = v
-				} else {
-					delete(nt, k)
-				}
-			}
+			copyFields(ct, nt, []string{"status", "issue_count", "issues"})
 		}
 		// 文件在扫描开始后被当前任务改写并复检时，当前记录的标签、封面、
 		// 签名和歌词状态整体比旧扫描结果新，不能只保留少数字段。
-		if int64(core.NumOr(ct["edited_at"], 0)) >= startedAt {
-			keepWhole := true
-			if lp, np := core.Str(ct["lrc_path"]), core.Str(nt["lrc_path"]); lp != "" && lp != np {
-				if fileExists != nil {
-					if exists, checked := fileExists[lp]; checked && !exists {
-						keepWhole = false
-					}
-				} else if !regularFileExists(lp) {
-					keepWhole = false
-				}
-			}
-			if keepWhole {
-				nextTracks[id] = CopyObj(ct)
-			}
+		if trackKeepsWhole(ct, nt, startedAt, fileExists) {
+			nextTracks[id] = CopyObj(ct)
 		}
 	}
-	// 扫描期间改名后的新 ID 不在扫描结果里，必须保留当前新记录；旧路径
-	// 已不存在时删除对应旧 ID，避免同一次改名变成两份曲目。
-	//
-	// 但「任务碰过 + 文件不存在」也可能是扫描期间被别的任务删掉的幽灵。
-	// 判据是「扫描结果里是否有一条即将因路径不存在被删掉的同名新记录」：
-	// 改名必然一进一出；纯粹消失的旧记录没有配对者，不该补录。
-	missingNew := false
-	for id, nv := range nextTracks {
-		if _, exists := curTracks[id]; exists {
-			continue
-		}
-		nt, ok := nv.(core.Obj)
-		if !ok {
-			continue
-		}
-		p := core.Str(nt["path"])
-		exists := true
-		if fileExists != nil {
-			if v, checked := fileExists[p]; checked {
-				exists = v
-			}
+}
+
+// copyFields 按白名单把 src 的字段覆盖到 dst；src 没有的字段要从 dst 删掉，
+// 否则扫描结果里的旧值会留在记录上。
+func copyFields(src, dst core.Obj, keys []string) {
+	for _, k := range keys {
+		if v, exists := src[k]; exists {
+			dst[k] = v
 		} else {
-			exists = regularFileExists(p)
-		}
-		if !exists {
-			missingNew = true
-			break
+			delete(dst, k)
 		}
 	}
+}
+
+// carryLrcPath 决定歌词路径取当前记录还是扫描结果。
+// 扫描期间新写入的 .lrc 不能因为扫描枚举发生在它创建之前就被判成缺失。
+// 但扫描也可能发现了当前记录还没登记的歌词文件，所以谁优先要看当前记录
+// 是否在扫描开始后真的被歌词写入动作更新过：更新过则当前路径优先，
+// 否则让扫描结果里的现存路径优先，最后才回退到当前路径。
+func carryLrcPath(ct, nt core.Obj, startedAt int64, fileExists map[string]bool) {
+	lp := core.Str(ct["lrc_path"])
+	np := core.Str(nt["lrc_path"])
+	if lp == "" || lp == np {
+		return
+	}
+	// fileExists 由扫描任务在写锁外预查；nil 时保留旧行为（直接 stat），
+	// 仅用于测试。预查表里没有的当前路径，只有扫描开始后被编辑过才认为
+	// 存在：这类路径是快照之后新写入的，不能再回锁内补 stat。
+	curExists, checked := knownFilePresent(lp, fileExists)
+	if !checked {
+		curExists = int64(core.NumOr(ct["edited_at"], 0)) >= startedAt
+	}
+	keepCurrent := curExists && int64(core.NumOr(ct["edited_at"], 0)) >= startedAt
+	if !keepCurrent {
+		if np != "" {
+			if ex, ok := knownFilePresent(np, fileExists); ok && !ex && curExists {
+				keepCurrent = true
+			}
+		} else if curExists {
+			keepCurrent = true
+		}
+	}
+	if keepCurrent {
+		nt["lrc_path"] = lp
+		nt["lrc_name"] = core.LrcNameOf(lp)
+	}
+}
+
+// trackKeepsWhole 判断当前记录是否整份覆盖扫描结果：文件在扫描开始后被
+// 当前任务改写（edited_at 达标），且它的歌词路径没有变成「预查为不存在」。
+func trackKeepsWhole(ct, nt core.Obj, startedAt int64, fileExists map[string]bool) bool {
+	if int64(core.NumOr(ct["edited_at"], 0)) < startedAt {
+		return false
+	}
+	lp, np := core.Str(ct["lrc_path"]), core.Str(nt["lrc_path"])
+	if lp == "" || lp == np {
+		return true
+	}
+	ex, checked := knownFilePresent(lp, fileExists)
+	return !checked || ex
+}
+
+// knownFilePresent 查预查表：第二个返回值为 false 表示这条路径没被预取
+// （调用方按自己的语义兜底）。fileExists 为 nil 时直接 stat，仅测试用。
+func knownFilePresent(p string, fileExists map[string]bool) (bool, bool) {
+	if fileExists == nil {
+		return regularFileExists(p), true
+	}
+	v, ok := fileExists[p]
+	return v, ok
+}
+
+// carryRenamedTracks 处理扫描期间改名：新 ID 不在扫描结果里，必须保留；
+// 旧路径已不存在时删除对应旧 ID，避免同一次改名变成两份曲目。
+//
+// 但「任务碰过 + 文件不存在」也可能是扫描期间被别的任务删掉的幽灵。
+// 判据是「扫描结果里是否有一条即将因路径不存在被删掉的同名新记录」：
+// 改名必然一进一出；纯粹消失的旧记录没有配对者，不该补录。
+func carryRenamedTracks(curTracks, nextTracks map[string]interface{}, startedAt int64, fileExists map[string]bool) {
+	missingNew := scanHasMissingNew(nextTracks, curTracks, fileExists)
 	for id, cv := range curTracks {
 		ct, ok := cv.(core.Obj)
 		if !ok || !trackTouchedSince(ct, startedAt) {
 			continue
 		}
-		if _, exists := nextTracks[id]; !exists {
-			// 任务碰过的记录不一定是「改名后的新记录」：也可能是扫描期间被
-			// 改写、但文件已被别的进程删掉的幽灵。文件不在了就不补录，
-			// 免得它留到下次扫描、把 removed 统计压成 0。
-			// 带 prev_id 的才是改名产生的新记录，路径一定有对应文件；
-			// 其余没有 prev_id 的必须确认文件真的在，才补录。
-			if p := core.Str(ct["path"]); p != "" && core.Str(ct["prev_id"]) == "" {
-				ok := false
-				if fileExists != nil {
-					if v, checked := fileExists[p]; checked {
-						ok = v
-					} else {
-						ok = regularFileExists(p)
-					}
-				} else {
-					ok = regularFileExists(p)
-				}
-				if !ok && !missingNew {
-					continue
-				}
-			}
-			nextTracks[id] = CopyObj(ct)
+		if _, exists := nextTracks[id]; exists {
+			continue
 		}
-	}
-	// 合并过程中会把当前记录整份复制进来（改名/扫描后改写/keepWhole），
-	// 这些副本同样可能带回 cover_embedded，收尾时统一清掉。
-	for id, v := range nextTracks {
-		if o, ok := v.(core.Obj); ok {
-			if _, has := o["cover_embedded"]; has {
-				c := core.CopyObj(o)
-				delete(c, "cover_embedded")
-				nextTracks[id] = c
+		// 任务碰过的记录不一定是「改名后的新记录」：也可能是扫描期间被
+		// 改写、但文件已被别的进程删掉的幽灵。文件不在了就不补录，
+		// 免得它留到下次扫描、把 removed 统计压成 0。
+		// 带 prev_id 的才是改名产生的新记录，路径一定有对应文件；
+		// 其余没有 prev_id 的必须确认文件真的在，才补录。
+		if p := core.Str(ct["path"]); p != "" && core.Str(ct["prev_id"]) == "" {
+			ex, checked := knownFilePresent(p, fileExists)
+			if !checked {
+				ex = regularFileExists(p)
+			}
+			if !ex && !missingNew {
+				continue
 			}
 		}
+		nextTracks[id] = CopyObj(ct)
 	}
+}
+
+// scanHasMissingNew 扫描结果里是否已有「不在当前库、且文件不存在」的记录。
+func scanHasMissingNew(nextTracks, curTracks map[string]interface{}, fileExists map[string]bool) bool {
 	for id, nv := range nextTracks {
 		if _, exists := curTracks[id]; exists {
 			continue
@@ -358,20 +350,35 @@ func MergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists m
 		if !ok {
 			continue
 		}
-		path := core.Str(nt["path"])
-		exists := true
-		if fileExists != nil {
-			if v, checked := fileExists[path]; checked {
-				exists = v
-			}
-		} else {
-			exists = regularFileExists(path)
+		ex, checked := knownFilePresent(core.Str(nt["path"]), fileExists)
+		if checked && !ex {
+			return true
 		}
-		if !exists {
+	}
+	return false
+}
+
+// dropMissingNewTracks 删掉扫描新发现、但文件已经不在的曲目（避免幽灵入库）。
+func dropMissingNewTracks(curTracks, nextTracks map[string]interface{}, fileExists map[string]bool) {
+	for id, nv := range nextTracks {
+		if _, exists := curTracks[id]; exists {
+			continue
+		}
+		nt, ok := nv.(core.Obj)
+		if !ok {
+			continue
+		}
+		// 预查表里没有的路径按「存在」处理：这里删记录是破坏性的，
+		// 宁可少删也不能把没查过的路径当缺失。
+		if ex, checked := knownFilePresent(core.Str(nt["path"]), fileExists); checked && !ex {
 			delete(nextTracks, id)
 		}
 	}
-	// 专辑元数据按键合并：扫描快照里的老值不能被写回，当前库里的手工匹配优先。
+}
+
+// mergeAlbumMeta 专辑元数据按键合并：扫描快照里的老值不能被写回，当前库里的
+// 手工匹配优先。
+func mergeAlbumMeta(cur, next core.Obj) {
 	curAlbums, _ := cur["albums"].(core.Obj)
 	if len(curAlbums) == 0 {
 		if legacy, ok := cur["album_meta"].(core.Obj); ok && len(legacy) > 0 {
