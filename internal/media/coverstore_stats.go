@@ -13,6 +13,14 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// CoverStoreStats 统计缓存文件数与字节数。
+// newFiles/newBytes = 内容寻址子目录 obj/（新实现）
+// legacyFiles/legacyBytes = 根目录下旧版 embedded-*.jpg 与 32/64 位 hex 专辑缩略图
+// （都是可重建的派生缓存，手动清理会删除，自动清理按 TTL 回收）。
+// dirErr 非空表示「目录本身读不了」（权限/ACL），此时计数为 0 不代表缓存为空，
+// 调用方应展示错误而不是「空缓存」。fileErrCount 是「单个文件 Info() 读不了」
+// 的数量：目录本身可读、只是个别缓存文件异常，两者文案要分开，不能把单个
+// 文件 ACL 异常误报成“整个目录不可读”。
 func CoverStoreStats() (newFiles int, newBytes int64, legacyFiles int, legacyBytes int64, fileErrCount int, dirErr error) {
 	if ents, e := os.ReadDir(CoverStoreDir()); e == nil {
 		for _, ent := range ents {
