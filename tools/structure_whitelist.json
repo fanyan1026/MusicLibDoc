@@ -194,10 +194,6 @@
       "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/write_tags.go:buildTagPlan": {
-      "lines": 97,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/media/write_tags.go:writeAudioTagsWithCover": {
       "lines": 87,
       "why": "历史巨型函数，待按步骤拆分"

@@ -201,7 +201,6 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 			Message: "暂不支持写入该格式",
 		}
 	}
-
 	plan := tagPlan{
 		format:         format,
 		updates:        map[string]string{},
@@ -209,6 +208,21 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 		lyrics:         lyrics,
 		clearLyricLike: clearLyricLike,
 	}
+	plan.normalize(updates)
+	// 能力表是唯一判定来源：歌词/封面先看独立能力，文本字段和自定义字段
+	// 再逐个检查。DFF 的字段限制也在表里，不再写一段专门的格式分支。
+	if (plan.lyrics != nil || plan.clearLyricLike) && !caps.CanWrite(tagio.FieldLyrics) {
+		return tagPlan{}, unsupportedTagFeature(caps, "歌词")
+	}
+	if len(plan.cover) > 0 && !caps.Cover {
+		return tagPlan{}, unsupportedTagFeature(caps, "封面")
+	}
+	return plan, checkTagCaps(caps, plan.updates, plan.clear)
+}
+
+// normalize 把 updates 归一化进 plan：键统一成规范名、文本统一清洗，空值转成
+// 「清空该字段」。歌词走独立通道，单独传入的歌词也过同一套清洗。
+func (plan *tagPlan) normalize(updates map[string]string) {
 	seenClear := map[string]bool{}
 	clear := func(field string) {
 		if field == "" || seenClear[field] {
@@ -217,7 +231,6 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 		seenClear[field] = true
 		plan.clear = append(plan.clear, field)
 	}
-
 	for rawKey, value := range updates {
 		key := canonicalTagKey(rawKey)
 		if key == "" {
@@ -253,41 +266,37 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 			plan.lyrics = &v
 		}
 	}
-	// 能力表是唯一判定来源：歌词/封面先看独立能力，文本字段和自定义字段
-	// 再逐个检查。DFF 的字段限制也在表里，不再写一段专门的格式分支。
-	if (plan.lyrics != nil || plan.clearLyricLike) && !caps.CanWrite(tagio.FieldLyrics) {
-		return tagPlan{}, unsupportedTagFeature(caps, "歌词")
-	}
-	if len(plan.cover) > 0 && !caps.Cover {
-		return tagPlan{}, unsupportedTagFeature(caps, "封面")
-	}
-	for key := range plan.updates {
-		field := tagio.Field(key)
-		if tagio.IsKnownField(field) {
-			if !caps.CanWrite(field) {
-				return tagPlan{}, unsupportedTagField(caps, key, false)
-			}
-			continue
-		}
-		if !caps.CustomTags {
-			return tagPlan{}, unsupportedTagField(caps, key, false)
-		}
-	}
-	for _, key := range plan.clear {
-		field := tagio.Field(key)
-		if tagio.IsKnownField(field) {
-			if !caps.CanWrite(field) {
-				return tagPlan{}, unsupportedTagField(caps, key, true)
-			}
-			continue
-		}
-		if !caps.CustomTags {
-			return tagPlan{}, unsupportedTagField(caps, key, true)
-		}
-	}
-	return plan, nil
 }
 
+// checkTagCaps 逐个字段核对能力表：已知字段看该字段是否可写，自定义字段看
+// 格式是否支持自定义标签；清空与写入各查一遍，错了要报出是哪个字段。
+func checkTagCaps(caps tagio.Caps, updates map[string]string, clearFields []string) error {
+	for key := range updates {
+		field := tagio.Field(key)
+		if tagio.IsKnownField(field) {
+			if !caps.CanWrite(field) {
+				return unsupportedTagField(caps, key, false)
+			}
+			continue
+		}
+		if !caps.CustomTags {
+			return unsupportedTagField(caps, key, false)
+		}
+	}
+	for _, key := range clearFields {
+		field := tagio.Field(key)
+		if tagio.IsKnownField(field) {
+			if !caps.CanWrite(field) {
+				return unsupportedTagField(caps, key, true)
+			}
+			continue
+		}
+		if !caps.CustomTags {
+			return unsupportedTagField(caps, key, true)
+		}
+	}
+	return nil
+}
 func unsupportedTagFeature(caps tagio.Caps, feature string) error {
 	field := tagio.FieldLyrics
 	msg := fmt.Sprintf("%s 不支持写入%s", caps.Name, feature)
