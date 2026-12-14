@@ -8,7 +8,7 @@
     "internal/core": 86.5,
     "internal/cue": 73.0,
     "internal/fix": 70.0,
-    "internal/httpapi": 49.0,
+    "internal/httpapi": 49.5,
     "internal/intake": 80.88,
     "internal/jobs": 46.5,
     "internal/match": 53.41,
@@ -17,7 +17,7 @@
     "internal/organize": 72.04,
     "internal/provider": 71.0,
     "internal/scan": 70.25,
-    "internal/store": 60.9,
+    "internal/store": 69.9,
     "internal/tagio": 88.0,
     "internal/trimapi": 70.0
   },

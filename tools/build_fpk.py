@@ -169,11 +169,11 @@ def find_fnpack(explicit=None):
 
 
 def glue_web():
-    """打包前确认 web/src 已拼进 web/app.js。
+    """打包前确认前端产物（web/i18n.js + web/native/）与源码一致。
 
-    前端的源码拆成了 cmd/musiclibdoc/web-src/NN-*.js（便于编辑），运行时仍使用
-    单文件 app.js（embed 与缓存键不变）。这里只做一致性校验：改了 src 却忘记
-    拼接就直接报错，避免打出一个跑着旧前端、却看不出问题的包。
+    前端源码在 cmd/musiclibdoc/web-src/NN-*.js（便于编辑），运行时是原生 ES module
+    形态（web/native/ 每段一个文件，靠 import 图加载）。这里只做一致性校验：改了
+    src 却忘记重生成就直接报错，避免打出一个跑着旧前端、却看不出问题的包。
     """
     script = os.path.join(ROOT, "tools", "build_web.py")
     if not os.path.exists(script):

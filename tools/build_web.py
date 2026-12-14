@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把 web-src/*.js 按依赖图拓扑序拼回 web/app.js，并把 00-i18n.js 单独输出为 web/i18n.js。
+"""把 web-src/*.js 生成运行时的前端产物。
 
-i18n.js 也会被登录页引用（登录页不加载 app.js），保证未登录时也能用同一份文案表。
+默认产物只有两样：web/i18n.js（00-i18n.js 单独成文件，登录页也用它）和
+web/native/（每段一个真 ES module，靠 import 图决定加载顺序）。发布包里只装
+这一套，web/index.html 指向 native/app.mjs。
 
---native 产出「原生 ES module」形态（web/native/ + web/classic.html）：
-每个分段一个真模块文件，靠 import 图决定加载顺序。**默认加载路径已经是它**
-（web/index.html 指向 native/app.mjs）；app.js 与 classic.html 保留作回滚与对照。
+拼接形态（web/app.js + web/classic.html）已经退场，只在本地对照/排查时用
+--classic 按需生成，不进 go:embed、也不进 git。
 
 用法：
-    python tools/build_web.py                # 拼接并覆盖 web/app.js、web/i18n.js
-    python tools/build_web.py --check         # 只校验产物是否与 src 一致
-    python tools/build_web.py --native        # 额外产出原生 ESM 形态
-    python tools/build_web.py --native --check
+    python tools/build_web.py                 # 生成 web/i18n.js + web/native/
+    python tools/build_web.py --check          # 只校验产物是否与 src 一致
+    python tools/build_web.py --classic        # 额外生成拼接形态（本地对照用）
 """
 import hashlib
 import os
@@ -256,8 +256,8 @@ def native_module_map():
         return json.loads(f.read()).get("segments", {})
 
 
-def native_outputs():
-    """生成 web/native/ 下的全部模块文件与 web/classic.html（拼接形态的对照入口）。"""
+def native_outputs(include_classic=False):
+    """生成 web/native/ 下的全部模块文件；include_classic 时额外拼出拼接形态。"""
     deps = native_module_map()
     if deps is None:
         raise ValueError("缺少 web-src/deps.json，先运行 python tools/check_segment_deps.py --write-manifest")
@@ -304,15 +304,16 @@ def native_outputs():
             entry.append(f'import "./{name}";')
     files["native/" + NATIVE_ENTRY_FILE] = "\n".join(entry) + "\n"
 
-    page = read(os.path.join(WEB, "index.html"))
-    if not page:
-        raise ValueError("缺少 web/index.html，无法生成 web/classic.html")
-    if NATIVE_TAG not in page:
-        raise ValueError("web/index.html 没有加载原生入口（缺 " + NATIVE_TAG + "），无法反推 classic.html")
-    # 默认页面已经指向原生模块；classic.html 是拼接产物 app.js 的回滚/对照入口。
-    page = page.replace(NATIVE_TAG, '<script src="app.js"></script>')
-    page = page.replace("</head>", '  <meta name="mld-classic" content="拼接产物 app.js 形态，回滚与对照用">\n</head>', 1)
-    files[CLASSIC_PAGE.replace(WEB + os.sep, "")] = page
+    if include_classic:
+        page = read(os.path.join(WEB, "index.html"))
+        if not page:
+            raise ValueError("缺少 web/index.html，无法生成 web/classic.html")
+        if NATIVE_TAG not in page:
+            raise ValueError("web/index.html 没有加载原生入口（缺 " + NATIVE_TAG + "），无法反推 classic.html")
+        # 拼接形态只用于本地对照：默认页面指向原生模块，classic 换回单文件 app.js。
+        page = page.replace(NATIVE_TAG, '<script src="app.js"></script>')
+        page = page.replace("</head>", '  <meta name="mld-classic" content="拼接产物 app.js 形态，仅本地对照用，不进发布包">\n</head>', 1)
+        files[CLASSIC_PAGE.replace(WEB + os.sep, "")] = page
     return files
 
 
@@ -331,11 +332,11 @@ def native_write(files, check=False):
         if stale:
             print(f"原生 ESM 产物不一致：{len(stale)} 个文件需要重生成"
                   f"（{', '.join(sorted(stale)[:3])}{'…' if len(stale) > 3 else ''}），"
-                  f"运行 python tools/build_web.py --native", file=sys.stderr)
+                  f"运行 python tools/build_web.py", file=sys.stderr)
             return False
         print(f"原生 ESM 产物一致：{len(files)} 个文件")
         return True
-    print(f"原生 ESM 产物已写入：{len(files)} 个文件 -> web/native/ + web/classic.html")
+    print(f"原生 ESM 产物已写入：{len(files)} 个文件 -> web/native/")
     return True
 
 
@@ -356,10 +357,13 @@ def reordered(parts, names):
 
 def main():
     check = "--check" in sys.argv
+    # 拼接形态（app.js / classic.html）已退场：只有显式 --classic 才生成，
+    # 用于本地对照排查；发布包与 git 都只保留 native + i18n。
+    classic = "--classic" in sys.argv
     got = gather()
     if got is None:
         if check:
-            print("web-src 不存在，跳过校验（使用现有 app.js / i18n.js）")
+            print("web-src 不存在，跳过校验（使用现有 i18n.js / web/native/）")
             return
         sys.exit("web-src 不存在，先运行 tools/split_web.py")
     parts, names = got
@@ -367,33 +371,42 @@ def main():
     if problem:
         print("web-src 的分段与 tools/split_web.py 的 CUTS 不一致：", file=sys.stderr)
         print("  " + problem, file=sys.stderr)
-        print("先同步 CUTS（新增/改名/调序都要改），再拼 app.js。", file=sys.stderr)
+        print("先同步 CUTS（新增/改名/调序都要改），再生成产物。", file=sys.stderr)
         sys.exit(1)
     i18n_text, app_text, app_count = split_i18n(*reordered(parts, names))
 
     old_app, old_i18n = read(APP), read(I18N)
-    same = (app_text == old_app and i18n_text == old_i18n)
+    i18n_same = i18n_text == old_i18n
     if check:
-        if not same:
-            print(f"产物不一致：app={len(old_app)}/{len(app_text)} 字节，i18n={len(old_i18n)}/{len(i18n_text)} 字节，请先运行 build_web.py")
+        if not i18n_same:
+            print(f"i18n 产物不一致：现有 {len(old_i18n)} 字节 / 应为 {len(i18n_text)} 字节，"
+                  f"请先运行 python tools/build_web.py", file=sys.stderr)
             sys.exit(1)
-        report("一致", APP, app_text, app_count)
         report("一致", I18N, i18n_text)
-        if "--native" in sys.argv and not native_write(native_outputs(), check=True):
+        if classic:
+            if app_text != old_app:
+                print(f"拼接产物 app.js 不一致：现有 {len(old_app)} 字节 / 应为 {len(app_text)} 字节，"
+                      f"请运行 python tools/build_web.py --classic", file=sys.stderr)
+                sys.exit(1)
+            report("一致", APP, app_text, app_count)
+        if not native_write(native_outputs(classic), check=True):
             sys.exit(1)
         return
 
-    if same:
-        print(f"无需写入：产物与现有 app.js / i18n.js 相同（{len(app_text)} + {len(i18n_text)} 字节）")
+    if i18n_same:
+        print(f"无需写入：web/i18n.js 与现有产物相同（{len(i18n_text)} 字节）")
     else:
-        with open(APP, "w", encoding="utf-8", newline="") as f:
-            f.write(app_text)
         with open(I18N, "w", encoding="utf-8", newline="") as f:
             f.write(i18n_text)
-        report("已写入", APP, app_text, app_count)
         report("已写入", I18N, i18n_text)
-    if "--native" in sys.argv:
-        native_write(native_outputs())
+    if classic:
+        if app_text == read(APP):
+            print(f"无需写入：web/app.js 与现有产物相同（{len(app_text)} 字节）")
+        else:
+            with open(APP, "w", encoding="utf-8", newline="") as f:
+                f.write(app_text)
+            report("已写入", APP, app_text, app_count)
+    native_write(native_outputs(classic))
 
 
 if __name__ == "__main__":

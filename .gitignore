@@ -22,6 +22,11 @@
 # 试听转码缓存：运行时生成，不能进版本库（曾误提交 58MB flac）
 internal/httpapi/playcache/
 
+# 前端拼接形态：已退场，只由 `python tools/build_web.py --classic` 本地按需生成，
+# 不进发布包（go:embed 不含它们），也不进版本库。
+cmd/musiclibdoc/web/app.js
+cmd/musiclibdoc/web/classic.html
+
 # Editor / OS
 .vscode/
 .idea/

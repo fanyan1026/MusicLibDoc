@@ -126,7 +126,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 
 ## 前端
 
-`cmd/musiclibdoc/web/` 下的 `index.html`、`app.js`、`style.css` 组成单页界面，通过 `go:embed` 打进二进制。界面支持：
+`cmd/musiclibdoc/web/` 下的 `index.html`、`native/`（每段一个 ES module，由 import 图加载）、`i18n.js`、`style.css` 组成单页界面，通过 `go:embed` 打进二进制。拼接形态的 `app.js` 已退场，只在本地用 `python tools/build_web.py --classic` 按需生成。界面支持：
 
 - 飞牛 iframe 内嵌窗口
 - 浅色 / 深色 / 自动 / 跟随系统

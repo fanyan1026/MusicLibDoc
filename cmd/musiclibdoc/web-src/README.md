@@ -1,10 +1,16 @@
 # 前端源码分段说明
 
-运行时的 `web/app.js` 是**拼接产物**，不要直接编辑。真正的源码在这里，按功能域分段：
+运行时的形态是**原生 ES module**：`python tools/build_web.py` 把这里的每段源码生成
+`web/native/NN-*.esm.js` 与入口 `web/native/app.mjs`，靠 import 图决定加载顺序；
+`00-i18n.js` 单独产出 `web/i18n.js`。真正的源码在这里，按功能域分段，不要直接编辑产物。
+
+拼接形态（旧 `web/app.js` + `web/classic.html`）已退场：不进 `go:embed`、不进版本库，
+只有本地对照时才用 `python tools/build_web.py --classic` 生成。下文凡提到「拼接产物」的
+段落都属于该历史形态，规则仍适用于 `--classic`。
 
 | 文件 | 内容 |
 |---|---|
-| `00-i18n.js` | 文案字典（单独产出 `web/i18n.js`，不拼进 `app.js`） |
+| `00-i18n.js` | 文案字典（单独产出 `web/i18n.js`，不进任何业务产物） |
 | `00-state.js` | 状态对象 `S`、`MLD` 初始化注册表与共享状态槽；暴露 `MLD.state` / `MLD.init` / `MLD.shared` |
 | `00-state2-schema.js` | 字段登记 `STATE_SCHEMA`、模式快照/还原、`setState`、调试自检；暴露 `MLD.stateApi` |
 | `01-core.js` | `$`/`$$`、`esc`、`api()`、`mediaUrl`、notice、toast；暴露 `MLD.dom` / `MLD.net` / `MLD.ui` / `MLD.core` |
@@ -150,9 +156,9 @@
 
 ## 改代码的流程
 
-1. 只编辑 `web-src/NN-*.js`，不要再动 `web/app.js`；
-2. 跑 `python tools/build_web.py`（或 `make web`）拼回 `web/app.js`；
-3. `python tools/build_web.py --check` 可随时校验两者是否一致；
+1. 只编辑 `web-src/NN-*.js`，不要再动 `web/native/` 或 `web/app.js`；
+2. 跑 `python tools/build_web.py`（或 `make web`）重新生成 `web/native/` 与 `web/i18n.js`；
+3. `python tools/build_web.py --check` 可随时校验产物与源码是否一致；
 4. `python tools/check_web_globals.py` 会拦住没有 IIFE 包裹的新业务分段，也会拒绝除
    `window.MLD` 外的任何 `window.xxx = ...` 全局写入；当前没有任何免包裹文件；
 5. `python tools/check_segment_deps.py` 检查跨段契约：引用了没导出的 `MLD.x.y`、
@@ -329,18 +335,19 @@ export function jobResultHtml(j, finished) { ... }
 - 产物侧不用手写 `Object.assign`：构建时自动生成命名空间链和 `Object.assign(MLD.<ns>, {...})`，
   生成结果与手写 IIFE 完全等价（`app.js` 的 diff 只有导入解构顺序与注释位置）。
 
-## 原生 ES module 形态（默认入口）
+## 原生 ES module 形态（唯一形态）
 
-构建脚本会同时产出两种形态，**默认页面已经加载原生 ES module**：
+**默认页面加载的就是原生 ES module，发布包里也只有这一套**：
 
 ```
-python tools/build_web.py --native   # 产出 cmd/musiclibdoc/web/native/ + web/classic.html
+python tools/build_web.py            # 产出 cmd/musiclibdoc/web/native/ + web/i18n.js
+python tools/build_web.py --classic   # 额外生成拼接形态，仅本地对照
 ```
 
 | 形态 | 入口 | 用途 |
 |---|---|---|
-| 原生 ES module | `web/index.html` → `native/app.mjs` | 默认，线上真正加载的路径 |
-| 拼接产物 | `web/classic.html` → `app.js` | 回滚与对照；`app.js` 继续照常生成，不删 |
+| 原生 ES module | `web/index.html` → `native/app.mjs` | 唯一形态，线上真正加载、进 `go:embed` |
+| 拼接产物 | 本地 `web/classic.html` → `app.js` | 仅 `--classic` 生成，用于本地对照，不进二进制与版本库 |
 
 - `web/native/00-mld.js` 定义 `globalThis.MLD` 并 `export { MLD }`，其余每段一个同名模块；
   模块头注入 `import { MLD } from "./00-mld.js"`、`import "./00-state.esm.js"`（`state`/`pages`/`shared`

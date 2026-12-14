@@ -83,7 +83,7 @@ python3 tools/check_coverage.py coverage.out   # 覆盖率不倒退，基线见 
 python3 tools/build_fpk.py --arch all --build
 ```
 
-前端源码在 `cmd/musiclibdoc/web-src/NN-*.js`，按文件名顺序拼接成运行时的 `web/app.js`，`00-i18n.js` 另存为 `web/i18n.js`。**改完 web-src 必须运行 `python3 tools/build_web.py` 重新生成产物**；`--check` 只校验是否一致，打包脚本在出包前也会强制校验。
+前端源码在 `cmd/musiclibdoc/web-src/NN-*.js`，运行时是原生 ES module 形态：`web/native/` 下每段一个模块，靠 import 图决定加载顺序，`00-i18n.js` 单独产出 `web/i18n.js`（登录页也用它）。**改完 web-src 必须运行 `python3 tools/build_web.py` 重新生成产物**；`--check` 只校验是否一致，打包脚本在出包前也会强制校验。拼接形态（旧 `app.js` / `classic.html`）已退场，不再进发布包与版本库，需要本地对照时才用 `--classic` 生成。
 
 产物：`dist/MusicLibDoc-<版本>-amd64.fpk`（x86）和 `dist/MusicLibDoc-<版本>-arm64.fpk`（ARM64）。
 
@@ -109,8 +109,8 @@ GitHub Actions 会运行测试、构建 Linux amd64/arm64 与 Windows 二进制�
 .
 ├── cmd/musiclibdoc/                               # 程序入口与装配（Go）
 │   ├── main.go / serve.go / bootstrap.go / aliases.go
-│   ├── web-src/                                   # 前端源码（NN-*.js，按序拼接）
-│   ├── web/                                       # 拼接产物 app.js / i18n.js（Go embed）
+│   ├── web-src/                                   # 前端源码（NN-*.js，每段一个模块）
+│   ├── web/                                       # 运行产物：native/（ES module）+ i18n.js（Go embed）
 │   └── ui/                                        # 桌面图标
 ├── internal/
 │   ├── core/                                      # 纯算法：LRC、繁简、匹配打分

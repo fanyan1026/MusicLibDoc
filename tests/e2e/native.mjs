@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures.mjs";
 import { assertNamespaces } from "./ns-check.mjs";
 
 // 原生 ES module 形态（默认页面 /）：每段一个真模块、靠 import 图加载。
-// 之前它挂在 /native.html 并行验证，现在已经是唯一默认入口；拼接产物走 /classic.html。
+// 这是唯一形态：拼接产物 app.js / classic.html 已退场，只留 --classic 本地对照。
 test("原生 ES module 形态：登录态下主界面、设置抽屉与关闭都可用", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#btnSettings")).toBeVisible();

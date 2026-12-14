@@ -3535,12 +3535,13 @@ func Handler(assets fs.FS) http.Handler {
 	// 静态资源
 	sub, _ := fs.Sub(assets, "web")
 	fileServer := http.FileServer(http.FS(sub))
+	// 静态文件内容在进程内不变，ETag 只算一次；键是 embed.FS 内的相对路径。
+	var staticTags sync.Map
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// 网关普通用户也可以打开页面，但只读访客的写操作在 RequireAuth 里拦截。
 		// 页面/脚本/样式每次启动都重新校验：手机浏览器常把旧版 UI 缓存住，
 		// 表现就是「手机端跟不上 Web 端」。embed.FS 没有修改时间，只能显式声明。
-		switch filepath.Ext(r.URL.Path) {
-		case ".html", ".js", ".mjs", ".css", "":
+		if cacheableStatic(r.URL.Path) {
 			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		}
 		// 除登录页外，所有 HTML 页面都要求已登录；将来新增页面默认受保护。
@@ -3586,9 +3587,30 @@ func Handler(assets fs.FS) http.Handler {
 				page := strings.ReplaceAll(string(b), `src="native/app.mjs"`, `src="native/app.mjs?v=`+cacheKey+`"`)
 				page = strings.ReplaceAll(page, `src="app.js"`, `src="app.js?v=`+cacheKey+`"`)
 				page = strings.ReplaceAll(page, `href="style.css"`, `href="style.css?v=`+cacheKey+`"`)
+				// 页面正文里已经带了版本号与脚本哈希，标签按改写后的正文算。
+				pageTag := weakETag(VERSION, "index.html", page)
+				w.Header().Set("ETag", pageTag)
+				if ifNoneMatch(r.Header.Get("If-None-Match"), pageTag) {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				_, _ = io.WriteString(w, page)
 				return
+			}
+		}
+		// 原生 ES module 入口把前端拆成上百个分段，静态资源又是 no-cache：
+		// embed.FS 没有修改时间、FileServer 也不产生 ETag，每次打开页面都会把
+		// 这些文件整包重传一遍。内容没变就回 304，只留响应头。
+		if cacheableStatic(r.URL.Path) {
+			if rel, ok := staticRelPath(r.URL.Path); ok {
+				if tag, ok := staticETag(sub, rel, &staticTags); ok {
+					w.Header().Set("ETag", tag)
+					if ifNoneMatch(r.Header.Get("If-None-Match"), tag) {
+						w.WriteHeader(http.StatusNotModified)
+						return
+					}
+				}
 			}
 		}
 		fileServer.ServeHTTP(w, r)
