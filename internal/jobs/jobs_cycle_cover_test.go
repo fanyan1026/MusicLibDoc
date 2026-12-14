@@ -236,6 +236,107 @@ func TestAutoIngestRevertedCollectsLatestPerSource(t *testing.T) {
 	}
 }
 
+func TestStartAutoSlotGuards(t *testing.T) {
+	newTestManager(t)
+	tempLibrary(t)
+	wireAlbumMeta(t)
+	clearMusicDirs(t)
+
+	// 全自动自身互斥：已有一个在跑，直接返回 nil。
+	AutoJobBusy.Store(true)
+	if j := StartAuto(core.Obj{"ids": []string{"x"}}, "全自动"); j != nil {
+		t.Fatalf("自动任务已占用时不应再起：%v", j.ID)
+	}
+	AutoJobBusy.Store(false)
+
+	// 扫描槽被占：必须把自己刚抢到的 AutoJobBusy 还回去，否则之后再也起不来。
+	ScanJobBusy.Store(true)
+	if j := StartAuto(core.Obj{"ids": []string{"x"}}, "全自动"); j != nil {
+		t.Fatalf("扫描槽被占时不应起全自动：%v", j.ID)
+	}
+	if AutoJobBusy.Load() {
+		t.Fatal("抢不到扫描槽时必须回滚 AutoJobBusy，否则全自动永久卡死")
+	}
+	ScanJobBusy.Store(false)
+
+	// 选中范围在空曲库里对不上：报 auto_selection_missing 并释放两个槽位，
+	// 绝不能「回退全库」把整库跑一遍。
+	j := StartAuto(core.Obj{"ids": []string{"不在曲库"}, "dry_run": true}, "全自动")
+	if j == nil {
+		t.Fatal("空槽位时应当启动全自动")
+	}
+	if status := waitJobEnd(t, j); status != "error" {
+		t.Fatalf("选中曲目不存在应报错，实际 %q", status)
+	}
+	if core.Str(j.Summary["error"]) == "" {
+		t.Fatalf("summary 应带原因：%v", j.Summary)
+	}
+	if ScanJobBusy.Load() || AutoJobBusy.Load() {
+		t.Fatalf("失败退出也必须释放两个槽位：scan=%v auto=%v", ScanJobBusy.Load(), AutoJobBusy.Load())
+	}
+}
+
+// shrinkWatchRhythm 把实时监控的节奏调成毫秒级，用例结束后恢复生产值。
+func shrinkWatchRhythm(t *testing.T) {
+	t.Helper()
+	oldIdle, oldTick, oldMin, oldDef := watchLoopIdle, watchConfigTick, watchDebounceMin, watchDebounceDefault
+	watchLoopIdle = 5 * time.Millisecond
+	watchConfigTick = 20 * time.Millisecond
+	watchDebounceMin = 50 * time.Millisecond
+	watchDebounceDefault = 50 * time.Millisecond
+	t.Cleanup(func() {
+		watchLoopIdle, watchConfigTick, watchDebounceMin, watchDebounceDefault = oldIdle, oldTick, oldMin, oldDef
+	})
+}
+
+func TestRunWatchSessionWithoutDirs(t *testing.T) {
+	newTestManager(t)
+	tempLibrary(t)
+	wireAlbumMeta(t)
+	shrinkWatchRhythm(t)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// 没有音乐目录：只记一条告警、空转一轮就返回，不能起 watcher 空跑。
+		runWatchSession(store.LoadConfig(), nil, watchDebounceMin)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("无目录时 runWatchSession 应立即收尾")
+	}
+}
+
+func TestRunWatchSessionExitsWhenWatchDisabled(t *testing.T) {
+	newTestManager(t)
+	tempLibrary(t)
+	wireAlbumMeta(t)
+	shrinkWatchRhythm(t)
+
+	dir := t.TempDir()
+	if err := store.UpdateConfig(func(cfg core.Obj) error {
+		cfg["music_dirs"] = []string{dir}
+		cfg["watch"] = core.Obj{"enabled": false}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// 会话已经订阅了目录，但配置里 watch 在这期间被关掉：configTick 必须
+		// flush 后返回，让上层 StartMusicWatcher 的循环重新评估。
+		runWatchSession(store.LoadConfig(), []string{dir}, watchDebounceMin)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("watch 关闭后会话应在一次 configTick 内退出")
+	}
+}
+
 func TestStartMusicWatcherIdempotent(t *testing.T) {
 	// 只验证重复调用不会起第二个常驻协程：靠 watchRunning 里的互斥标记。
 	watchMu.Lock()

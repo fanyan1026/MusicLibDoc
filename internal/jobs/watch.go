@@ -27,7 +27,10 @@ import (
 
 // 实时监控的固定节奏：启动失败/无目录时 30 秒后重试，配置兜底订阅每
 // 30 秒一次；目录防抖默认 30 秒，允许在 5–300 秒内调整。
-const (
+//
+// 用 var 而不是 const：runWatchSession 是常驻循环，只有把节奏调小才能在测试里
+// 跑到「配置关闭→退出会话」与「无目录→空转一轮」这两条收尾路径。生产值不变。
+var (
 	watchLoopIdle        = 30 * time.Second
 	watchConfigTick      = 30 * time.Second
 	watchDebounceDefault = 30 * time.Second
