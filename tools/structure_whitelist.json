@@ -398,10 +398,6 @@
       "lines": 102,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/scan/scan_inspect_track.go:inspectTrackWithCovers": {
-      "lines": 339,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/scan/scan_library_build.go:buildLibrary": {
       "lines": 322,
       "why": "历史巨型函数，待按步骤拆分"
