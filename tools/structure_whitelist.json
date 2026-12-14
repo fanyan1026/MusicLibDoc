@@ -275,44 +275,44 @@
       "lines": 66,
       "why": "历史巨型函数，待按步骤拆分"
     },
+    "internal/jobs/jobs_fix_download.go:StartDownload": {
+      "lines": 182,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/jobs_fix_download.go:StartFix": {
+      "lines": 282,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
     "internal/jobs/jobs_integrity.go:evaluateIntegrityDetail": {
       "lines": 63,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/jobs_meta_jobs.go:StartVerify": {
+      "lines": 158,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/jobs_organize.go:StartOrganize": {
       "lines": 190,
       "why": "历史巨型函数，待按步骤拆分"
     },
+    "internal/jobs/jobs_quickfix.go:StartQuickFix": {
+      "lines": 66,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
     "internal/jobs/jobs_region.go:StartRegionCheck": {
       "lines": 171,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/jobs/jobs_tasks.go:MergeScanWithCurrentFiles": {
+    "internal/jobs/jobs_scan_merge.go:MergeScanWithCurrentFiles": {
       "lines": 218,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/jobs_scan_run.go:StartScanWithHook": {
+      "lines": 264,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/jobs_tasks.go:StartAuto": {
       "lines": 809,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/jobs_tasks.go:StartDownload": {
-      "lines": 182,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/jobs_tasks.go:StartFix": {
-      "lines": 282,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/jobs_tasks.go:StartQuickFix": {
-      "lines": 66,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/jobs_tasks.go:StartScanWithHook": {
-      "lines": 264,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/jobs_tasks.go:StartVerify": {
-      "lines": 158,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/preview.go:PreviewAlbumDownloadWithCfg": {

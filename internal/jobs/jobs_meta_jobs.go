@@ -1,0 +1,335 @@
+package jobs
+
+// 匹配类任务：专辑详情解析、候选检索、歌手别名、版本与专辑预览、校验。
+import (
+	"fmt"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+)
+
+// ---------------- 联网核对 ----------------
+
+// StartResolve 把「自动匹配专辑」从同步接口改为后台任务。
+// 原先 /api/albums/resolve 在单次 HTTP 请求里串行访问外部平台，专辑多时
+// 必然超过飞牛网关/反代的超时（504），前端拿到的不是 JSON 而是网关错误页。
+// 这里改为秒回任务 ID，长耗时操作放后台队列，前端轮询进度。
+// resolveLiveItem 把匹配结果压成前端卡片需要的字段。完整 meta 里还有
+// songs/songs_meta/alternatives 等大字段，不能塞进每秒轮询的任务快照。
+func resolveLiveItem(albumID string, meta core.Obj) core.Obj {
+	songs := 0
+	switch v := meta["songs"].(type) {
+	case []interface{}:
+		songs = len(v)
+	case []core.Obj:
+		songs = len(v)
+	}
+	state := core.Str(meta["state"])
+	if state == "" {
+		state = "auto"
+	}
+	return core.Obj{
+		"album_id":      albumID,
+		"name":          core.Str(meta["name"]),
+		"state":         state,
+		"source":        core.Str(meta["source"]),
+		"platform_id":   core.Str(meta["id"]),
+		"year":          core.NumOr(meta["year"], 0),
+		"tracks_total":  core.NumOr(meta["tracks_total"], 0),
+		"songs_total":   songs,
+		"manual":        meta["manual"] == true,
+		"ambiguous":     meta["ambiguous"] == true,
+		"version_count": core.NumOr(meta["version_count"], 0),
+		"version_diff":  core.NumOr(meta["version_diff"], 0),
+	}
+}
+
+func StartResolve(req core.Obj, title string) *Job {
+	j := NewJob(core.OrDefault(title, "自动匹配专辑"), "resolve")
+	j.Request = core.CloneObj(req)
+	ids := parseStringList(req["album_ids"])
+	force, _ := req["force"].(bool)
+	return Default.Submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
+		// jobPct(j) = progress/0 永远是 0%，进度条不显示百分比。
+		j.SetTotal(len(ids))
+		j.TickC(0, "准备匹配平台专辑…", "lyrics_album_match_start", nil)
+		matched, failed, failedItems := albummeta.ResolveAlbumsEx(cfg, ids, force,
+			func(done, total int) {
+				j.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
+					"lyrics_album_match_progress", core.Obj{"done": done, "total": total})
+			},
+			func() bool { return j.Cancelled() },
+			func(albumID string, meta core.Obj) {
+				j.AddLiveItem(resolveLiveItem(albumID, meta))
+			})
+		j.Tick(len(ids), "")
+		if j.Cancelled() {
+			j.SetSummary(core.Obj{"matched": len(matched), "failed": len(failed), "cancelled": true})
+			j.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
+			j.SetStatus("cancelled")
+			return
+		}
+		j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)),
+			"resolve_result", core.Obj{"ok": len(matched), "bad": len(failed)})
+		j.SetSummary(core.Obj{"matched": len(matched), "failed": len(failed),
+			"items": matched, "failed_detail": failed, "failed_detail_items": failedItems})
+		j.SetStatus("done")
+	})
+}
+
+// StartCandidates 把「单曲多源检索候选」从同步接口改为后台任务。
+// 原先 /api/candidates 在一次请求里串行检索三个平台、再逐条拉歌词正文，
+// 候选多时会被飞牛网关超时掐断（504）。任务化后接口秒回，网络请求绑定
+// 任务 ctx，可取消、不占网关连接。
+func StartCandidates(req core.Obj, title string) *Job {
+	j := NewJob(core.OrDefault(title, "检索歌词候选"), "candidates")
+	return Default.Submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		res, err := albummeta.CandidatesPayload(cfg, req)
+		if err != nil {
+			params := core.DetailParams(err)
+			j.SetStageC("失败", err.Error(), "candidates_error", params)
+			j.SetSummary(core.Obj{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
+			j.LogP("error", err.Error(), "candidates_error", params)
+			j.SetStatus("error")
+			return
+		}
+		n := 0
+		if arr, ok := res["candidates"].([]interface{}); ok {
+			n = len(arr)
+		}
+		j.SetTotal(n)
+		j.Tick(n, "")
+		j.SetSummary(res)
+		j.SetStatus("done")
+	})
+}
+
+// StartArtistAliases 把「联网查询歌手别名」任务化：该查询对最多 300 位歌手
+// 逐个访问网易云搜索、总预算 120 秒，在 HTTP 请求里同步跑必然被飞牛网关
+// 判 504。改为后台任务后接口秒回，结果放 summary，取消可中断在途请求。
+func StartArtistAliases() *Job {
+	j := NewJob("联网查询歌手别名", "artist_aliases")
+	return Default.Submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		j.SetStage("查询", "正在逐个查询网易云歌手别名…")
+		res := match.SuggestOnlineArtistAliasesWithCfg(cfg, j.Context())
+		if j.Cancelled() {
+			j.SetStatus("cancelled")
+			return
+		}
+		j.SetTotal(int(core.NumOr(res["requested"], 0)))
+		j.Tick(int(core.NumOr(res["checked"], 0)), "")
+		j.SetSummary(res)
+		j.SetStatus("done")
+	})
+}
+
+// StartAlbumVersions 把「专辑版本查询」任务化：albumVersionsPy 串行搜索多个
+// 平台并拉专辑详情，平台慢时同样会触发网关 504。
+func StartAlbumVersions(req core.Obj, title string) *Job {
+	j := NewJob(core.OrDefault(title, "查询专辑版本"), "album_versions")
+	return Default.Submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		res := albummeta.AlbumVersionsForAPI(cfg, core.Str(req["album_id"]), core.Str(req["album_name"]),
+			core.Str(req["artist"]), core.Str(req["platforms"]))
+		j.SetSummary(res)
+		j.SetStatus("done")
+	})
+}
+
+// StartAlbumPreview 把「整张专辑下载预览」任务化：逐首检索平台歌词并生成
+// 差异，曲目多时同步请求会超时。
+func StartAlbumPreview(req core.Obj, title string) *Job {
+	j := NewJob(core.OrDefault(title, "生成整张专辑预览"), "album_preview")
+	albumID := core.Str(req["album_id"])
+	forceAll, _ := req["force_all"].(bool)
+	return Default.Submit(j, func(j *Job) {
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		res, err := PreviewAlbumDownloadWithCfg(cfg, albumID, forceAll)
+		if err != nil {
+			params := core.DetailParams(err)
+			j.SetStageC("失败", err.Error(), "album_preview_error", params)
+			j.SetSummary(core.Obj{"error": err.Error(), "error_code": "album_preview_error", "error_params": params})
+			j.LogP("error", err.Error(), "album_preview_error", params)
+			j.SetStatus("error")
+			return
+		}
+		if n, ok := core.NumOr(res["tracks"], 0), true; ok {
+			j.SetTotal(int(n))
+			j.Tick(int(n), "")
+		}
+		j.SetSummary(res)
+		j.SetStatus("done")
+	})
+}
+
+func StartVerify(req core.Obj, title string) *Job {
+	j := NewJob(core.OrDefault(title, "核对歌词内容"), "verify")
+	albumIDs := parseStringList(req["album_ids"])
+	ids := parseStringList(req["ids"])
+	hadIDs := req["ids"] != nil
+	return Default.Submit(j, func(j *Job) {
+		targets := ids
+		scopeByAlbum := len(albumIDs) > 0
+		if scopeByAlbum {
+			targets = append([]string{}, idsInAlbums(albumIDs)...)
+			if len(targets) == 0 {
+				// 与下载一致：显式给了专辑却找不到曲目，直接报错，不回退全库。
+				j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
+				j.SetSummary(core.Obj{"error": "album_ids 没有对应曲目", "album_ids": albumIDs})
+				j.SetStatus("error")
+				return
+			}
+		}
+		if len(targets) == 0 && hadIDs {
+			j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库", "selection_tracks_missing", nil)
+			j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
+			j.SetStatus("error")
+			return
+		}
+		if len(targets) == 0 && !scopeByAlbum {
+			for _, t := range TrackList() {
+				if core.Str(t["lrc_path"]) != "" {
+					targets = append(targets, core.Str(t["id"]))
+				}
+			}
+		}
+		j.SetTotal(len(targets))
+		cfg, doneCfg := jobConfig(j)
+		defer doneCfg()
+		full := false
+		if b, ok := req["full"].(bool); ok {
+			full = b
+		}
+		good, warn, wrong, unknown := 0, 0, 0, 0
+		reused := 0
+		skippedOld := 0
+		skippedNoLRC := 0
+		saveFailed := 0
+		// 核对结论也只批量落盘一次；取消时先保存已经核对完的曲目。
+		pending := []core.Obj{}
+		pendingBase := []core.Obj{}
+		flushPending := func() {
+			if len(pending) == 0 {
+				return
+			}
+			if err := SaveTrackBatch(pending, pendingBase); err != nil {
+				saveFailed += len(pending)
+				j.LogP("error", fmt.Sprintf("核对结果：%d 首曲库保存失败：%s", len(pending), err.Error()),
+					"verify_save_failed", core.Obj{"n": len(pending), "detail": err.Error()})
+			}
+			pending = nil
+			pendingBase = nil
+		}
+		cancel := func() {
+			flushPending()
+			j.SetSummary(core.Obj{"ok": good, "warn": warn, "wrong": wrong, "unknown": unknown,
+				"this_run": good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld,
+				"reused":        reused,
+				"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed,
+				"cancelled": true})
+			j.SetStatus("cancelled")
+		}
+		for i, id := range targets {
+			if j.Cancelled() {
+				cancel()
+				return
+			}
+			rec := TrackByID(id)
+			if rec == nil {
+				j.Tick(i+1, id)
+				continue
+			}
+			// 核对只处理有 .lrc 的曲目；没有歌词直接跳过，不产生 unknown 洪水。
+			if core.Str(rec["lrc_path"]) == "" {
+				skippedNoLRC++
+				j.Tick(i+1, core.Str(rec["name"]))
+				continue
+			}
+			// 纯音乐不参与联网核对（与 1.8.38 一致）
+			if b, ok := rec["instrumental"].(bool); ok && b {
+				j.Tick(i+1, core.Str(rec["name"]))
+				skippedOld++
+				continue
+			}
+			// 增量：歌词没改、规则版本相同、上次已有结论 → 直接跳过
+			if v, ok := rec["verify"].(core.Obj); ok && !full {
+				st := core.Str(v["status"])
+				if scan.SameSig(v["sig"], fix.FileSig(core.Str(rec["lrc_path"]))) && core.Str(v["rules"]) == scan.RulesVer &&
+					(st == "ok" || st == "warn" || st == "wrong" || st == "unknown") {
+					// 复用上轮结论：算「跳过」，不能累加 ok/warn/wrong，
+					// 否则 this_run 会把没发起网络核对的曲目也算进去。
+					reused++
+					j.Tick(i+1, core.Str(rec["name"]))
+					skippedOld++
+					continue
+				}
+			}
+			j.Tick(i+1, core.Str(rec["name"]))
+			// base 必须在 CheckTrack 之前取：识别出的 instrumental 是在 rec 上
+			// 原地改的，先 CopyObj 会把这条结论丢掉，三方合并时又按「任务没改
+			// 这个字段」回退库里的旧值。
+			base := CopyObj(rec)
+			res := CheckTrack(rec, cfg, 5, 2, 0.3, 0.55)
+			if b, ok := res["instrumental"].(bool); ok && b {
+				rec["instrumental"] = true
+				if core.Str(rec["instrumental_by"]) == "" {
+					rec["instrumental_by"] = "平台占位歌词"
+				}
+			}
+			status := core.Str(res["status"])
+			switch status {
+			case "wrong":
+				wrong++
+			case "warn":
+				warn++
+			case "ok":
+				good++
+			default:
+				unknown++
+			}
+			detail := core.Str(res["detail"])
+			scan.DropIssue(rec, "lrc_wrong")
+			if status == "wrong" {
+				scan.AddIssue(rec, "lrc_wrong", "high", detail, "replace_lyric",
+					core.Obj{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
+						"source": core.Str(res["source"])})
+			} else if status == "warn" {
+				scan.AddIssue(rec, "lrc_wrong", "medium", detail, "replace_lyric",
+					core.Obj{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
+						"source": core.Str(res["source"])})
+			} else {
+				scan.RecomputeStatus(rec)
+			}
+			rec["verify"] = core.Obj{"status": status, "sim": mathRound(core.NumOr(res["sim"], 0), 3),
+				"source": core.Str(res["source"]), "detail": detail, "at": time.Now().Unix(),
+				"rules": scan.RulesVer, "sig": fix.FileSig(core.Str(rec["lrc_path"]))}
+			pending = append(pending, rec)
+			pendingBase = append(pendingBase, base)
+			if i%5 == 0 && detail != "" {
+				j.LogP("info", core.Str(rec["name"])+"："+detail,
+					"verify_item", core.Obj{"name": core.Str(rec["name"]), "detail": detail})
+			}
+		}
+		flushPending()
+		j.SetSummary(core.Obj{"ok": good, "warn": warn, "wrong": wrong, "unknown": unknown,
+			"this_run": good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld,
+			"reused":        reused,
+			"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed})
+		j.SetStageC("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
+			good, warn, wrong, unknown, skippedNoLRC), "lyrics_verify_done", core.Obj{"good": good, "warn": warn, "wrong": wrong, "unknown": unknown, "skipped": skippedNoLRC})
+		j.SetStatus("done")
+	})
+}
