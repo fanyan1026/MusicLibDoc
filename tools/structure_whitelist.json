@@ -102,10 +102,6 @@
       "lines": 79,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_organize.go:handleOrganizeTagsBatch": {
-      "lines": 123,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server_regions.go:handleRegionForget": {
       "lines": 64,
       "why": "历史巨型函数，待按步骤拆分"

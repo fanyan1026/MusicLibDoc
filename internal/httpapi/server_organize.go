@@ -246,6 +246,12 @@ func handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 // maxOrganizeTagBatch 是一次批量改标签的上限，避免一次请求打爆磁盘。
 const maxOrganizeTagBatch = 500
 
+// organizeTagBatch 是一次批量改标签的请求状态。
+type organizeTagBatch struct {
+	updates map[string]string
+	cover   []byte
+}
+
 func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
@@ -254,64 +260,86 @@ func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// 校验顺序与前端口径一致：先看有没有文件，再看标签/封面，最后逐首验路径。
+	inbox, srcs, ok := organizeTagBatchList(w, body["srcs"])
+	if !ok {
+		return
+	}
+	tb, ok := organizeTagBatchFrom(w, body)
+	if !ok {
+		return
+	}
+	tb.apply(w, inbox, srcs)
+}
+
+// organizeTagBatchFrom 校验标签与封面：批量里空字符串表示「这项不修改」，
+// 逐首清空仍走单文件接口。
+func organizeTagBatchFrom(w http.ResponseWriter, body core.Obj) (*organizeTagBatch, bool) {
+	tb := &organizeTagBatch{updates: map[string]string{}}
+	for _, k := range []string{"artist", "album_artist", "album", "year", "disc", "genre"} {
+		if v, ok := body[k]; ok {
+			if s := strings.TrimSpace(core.Str(v)); s != "" {
+				tb.updates[k] = s
+			}
+		}
+	}
+	raw := strings.TrimSpace(core.Str(body["cover_data"]))
+	if len(tb.updates) == 0 && raw == "" {
+		WriteErrC(w, 400, "organize_tags_empty", "没有要写入的标签", nil)
+		return nil, false
+	}
+	if raw == "" {
+		return tb, true
+	}
+	cover, ok := organizeTagBatchCover(w, raw)
+	if !ok {
+		return nil, false
+	}
+	tb.cover = cover
+	return tb, true
+}
+
+// organizeTagBatchCover 解 data URI、按最大尺寸校验并归一化。
+func organizeTagBatchCover(w http.ResponseWriter, raw string) ([]byte, bool) {
+	if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
+		raw = raw[i+1:]
+	}
+	b, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		WriteErrC(w, 400, "cover_invalid_base64", "封面数据不是有效的 base64", nil)
+		return nil, false
+	}
+	if len(b) == 0 || len(b) > media.CoverEmbedMax {
+		WriteErrC(w, 400, "cover_empty", "封面为空或超过大小上限", nil)
+		return nil, false
+	}
+	norm, _, err := media.NormalizeCoverForEmbedding(b)
+	if err != nil {
+		err = core.NewDetailError("cover_decode_failed", err, core.Obj{"detail": err.Error()})
+		WriteErrC(w, 400, "cover_unrecognized", "封面无法识别："+err.Error(), causeDetail(err))
+		return nil, false
+	}
+	return norm, true
+}
+
+// organizeTagBatchList 先取待整理目录、校验数量上限并去重，还不看每个文件的路径。
+func organizeTagBatchList(w http.ResponseWriter, raw any) (string, []string, bool) {
 	cfg := store.LoadConfig()
 	org, _ := cfg["organize"].(core.Obj)
 	inbox := strings.TrimSpace(core.Str(org["inbox"]))
 	if inbox == "" {
 		WriteErrC(w, 400, "organize_inbox_unset", "待整理目录未设置", nil)
-		return
+		return "", nil, false
 	}
-
-	srcs := core.ParseStringList(body["srcs"])
+	srcs := core.ParseStringList(raw)
 	if len(srcs) == 0 {
 		WriteErrC(w, 400, "organize_srcs_missing", "缺少要修改的文件", nil)
-		return
+		return "", nil, false
 	}
 	if len(srcs) > maxOrganizeTagBatch {
 		WriteErrC(w, 400, "batch_too_large", "一次最多批量修改 "+strconv.Itoa(maxOrganizeTagBatch)+" 首", core.Obj{"max": maxOrganizeTagBatch})
-		return
+		return "", nil, false
 	}
-
-	updates := map[string]string{}
-	for _, k := range []string{"artist", "album_artist", "album", "year", "disc", "genre"} {
-		if v, ok := body[k]; ok {
-			// 批量里空字符串表示「这项不修改」；逐首清空仍走单文件接口。
-			if s := strings.TrimSpace(core.Str(v)); s != "" {
-				updates[k] = s
-			}
-		}
-	}
-	if len(updates) == 0 {
-		// 允许只换封面；下面会再判断 cover 是否真的有字节。
-		if strings.TrimSpace(core.Str(body["cover_data"])) == "" {
-			WriteErrC(w, 400, "organize_tags_empty", "没有要写入的标签", nil)
-			return
-		}
-	}
-
-	var cover []byte
-	if raw := strings.TrimSpace(core.Str(body["cover_data"])); raw != "" {
-		if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
-			raw = raw[i+1:]
-		}
-		b, err := base64.StdEncoding.DecodeString(raw)
-		if err != nil {
-			WriteErrC(w, 400, "cover_invalid_base64", "封面数据不是有效的 base64", nil)
-			return
-		}
-		if len(b) == 0 || len(b) > media.CoverEmbedMax {
-			WriteErrC(w, 400, "cover_empty", "封面为空或超过大小上限", nil)
-			return
-		}
-		norm, _, err := media.NormalizeCoverForEmbedding(b)
-		if err != nil {
-			err = core.NewDetailError("cover_decode_failed", err, core.Obj{"detail": err.Error()})
-			WriteErrC(w, 400, "cover_unrecognized", "封面无法识别："+err.Error(), causeDetail(err))
-			return
-		}
-		cover = norm
-	}
-
 	seen := map[string]bool{}
 	clean := make([]string, 0, len(srcs))
 	for _, raw := range srcs {
@@ -320,17 +348,35 @@ func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[src] = true
-		if !pathWithin(inbox, src) {
-			WriteErrC(w, 400, "batch_outside_unsorted", "批量改标签只允许待整理目录里的文件："+filepath.Base(src), core.Obj{"name": filepath.Base(src)})
-			return
-		}
-		st, err := os.Stat(src)
-		if err != nil || !st.Mode().IsRegular() {
-			WriteErrC(w, 400, "file_not_regular", "文件不存在或不是普通文件："+filepath.Base(src), core.Obj{"name": filepath.Base(src)})
-			return
-		}
-		if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
-			WriteErrC(w, 400, "unsupported_audio_format", "不是支持的音频格式："+filepath.Base(src), core.Obj{"name": filepath.Base(src)})
+		clean = append(clean, src)
+	}
+	return inbox, clean, true
+}
+
+// organizeTagBatchOne 逐个校验：待整理目录内、普通文件、支持的音频格式。
+func organizeTagBatchOne(w http.ResponseWriter, inbox, src string) bool {
+	base := filepath.Base(src)
+	if !pathWithin(inbox, src) {
+		WriteErrC(w, 400, "batch_outside_unsorted", "批量改标签只允许待整理目录里的文件："+base, core.Obj{"name": base})
+		return false
+	}
+	st, err := os.Stat(src)
+	if err != nil || !st.Mode().IsRegular() {
+		WriteErrC(w, 400, "file_not_regular", "文件不存在或不是普通文件："+base, core.Obj{"name": base})
+		return false
+	}
+	if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
+		WriteErrC(w, 400, "unsupported_audio_format", "不是支持的音频格式："+base, core.Obj{"name": base})
+		return false
+	}
+	return true
+}
+
+// apply 逐首校验路径再写标签：失败的进 errors / error_items，成功的计入 updated。
+func (tb *organizeTagBatch) apply(w http.ResponseWriter, inbox string, srcs []string) {
+	clean := make([]string, 0, len(srcs))
+	for _, src := range srcs {
+		if !organizeTagBatchOne(w, inbox, src) {
 			return
 		}
 		clean = append(clean, src)
@@ -345,10 +391,10 @@ func handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 	errItems := make([]core.Obj, 0)
 	for _, src := range clean {
 		var err error
-		if len(cover) > 0 {
-			err = media.WriteAudioTagsWithCover(src, updates, cover, nil, false)
+		if len(tb.cover) > 0 {
+			err = media.WriteAudioTagsWithCover(src, tb.updates, tb.cover, nil, false)
 		} else {
-			err = media.WriteAudioTags(src, updates, nil, false)
+			err = media.WriteAudioTags(src, tb.updates, nil, false)
 		}
 		if err != nil {
 			name := filepath.Base(src)
