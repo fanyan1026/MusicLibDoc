@@ -37,10 +37,6 @@
       "lines": 1184,
       "why": "历史巨型文件，待按职责拆分"
     },
-    "internal/media/tags.go": {
-      "lines": 1883,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/media/write_tags.go": {
       "lines": 656,
       "why": "历史巨型文件，待按职责拆分"
@@ -367,35 +363,35 @@
       "lines": 85,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/tags.go:ID3TagForRewrite": {
-      "lines": 94,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/media/tags.go:ReadAudio": {
       "lines": 61,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/tags.go:ReadFLAC": {
+    "internal/media/tags_flac.go:ReadFLAC": {
       "lines": 67,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/tags.go:ReadM4A": {
+    "internal/media/tags_id3_read.go:ReadMP3": {
       "lines": 64,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/tags.go:ReadMP3": {
-      "lines": 64,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/media/tags.go:RewriteMP3": {
-      "lines": 179,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/media/tags.go:parseID3Frames": {
+    "internal/media/tags_id3_read.go:parseID3Frames": {
       "lines": 83,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/tags.go:parseID3v22": {
+    "internal/media/tags_id3_read.go:parseID3v22": {
+      "lines": 64,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/tags_id3_write.go:ID3TagForRewrite": {
+      "lines": 94,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/tags_id3_write.go:RewriteMP3": {
+      "lines": 179,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/tags_m4a.go:ReadM4A": {
       "lines": 64,
       "why": "历史巨型函数，待按步骤拆分"
     },
