@@ -14,6 +14,7 @@ func TestSourcesRegistryShape(t *testing.T) {
 	want := []struct{ name, label string }{
 		{"netease", LabelNetease},
 		{"qq", LabelQQ},
+		{"kuwo", LabelKuwo},
 		{"lrclib", LabelLRCLIB},
 	}
 	if len(sources) != len(want) {
@@ -104,8 +105,8 @@ func TestSourceByAnyMatchesNameLabelAlias(t *testing.T) {
 // 判断，这个用例会先炸。
 func TestListSourcesShape(t *testing.T) {
 	got := ListSources(Obj{})
-	if len(got) != 3 {
-		t.Fatalf("ListSources 返回 %d 条，想要 3 条", len(got))
+	if len(got) != 4 {
+		t.Fatalf("ListSources 返回 %d 条，想要 4 条", len(got))
 	}
 	byName := map[string]Obj{}
 	for _, s := range got {

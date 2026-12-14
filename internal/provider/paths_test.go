@@ -389,7 +389,7 @@ func TestLyricEntryPointsWithoutNetwork(t *testing.T) {
 	if got := SearchQQ(Obj{"providers": Obj{"qq": false}}, Obj{"title": "x"}, 5); got != nil {
 		t.Fatalf("关闭 QQ 后不应检索：%v", got)
 	}
-	cfg := Obj{"providers": Obj{"netease": false, "qq": false}, "lrclib": Obj{"enabled": false}}
+	cfg := Obj{"providers": Obj{"netease": false, "qq": false, "kuwo": false}, "lrclib": Obj{"enabled": false}}
 	if got := SearchAll(Obj{"title": "x"}, cfg, 0); len(got) != 0 {
 		t.Fatalf("所有源关闭时不应有候选：%v", got)
 	}

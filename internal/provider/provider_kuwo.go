@@ -1,0 +1,190 @@
+package provider
+
+// 酷我音乐：只做检索与取歌词，没有 Cookie、没有专辑详情接口。
+//
+// 两条接口都是实测可用的公开入口（2026-12 验证）：
+//   - 检索：search.kuwo.cn/r.s 的 mobi 协议，返回 abslist（SONGNAME/ARTIST/ALBUM/
+//     DURATION/MUSICRID），无需 Cookie，也无签名；
+//   - 歌词：m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=<rid>，返回 lrclist
+//     （time 秒 + lineLyric），拼成标准 LRC。版权/VIP 曲目会返回 status 301，
+//     按「平台确实没有这份歌词」处理（空文本 + nil），不当作可重试失败。
+//
+// 加这个平台只动了这一个文件 + 注册表一行：albummeta、前端、配置默认值都会
+// 按注册表自动跟着走。
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+// 导出为变量，单测可以把它们指到本地测试服务器。
+var (
+	KuwoSearchURL = "https://search.kuwo.cn/r.s"
+	KuwoLyricURL  = "https://m.kuwo.cn/newh5/singles/songinfoandlrc"
+)
+
+// kuwoHeaders 是酷我移动端网页的固定请求头：Referer 必须带，否则歌词接口会 403。
+func kuwoHeaders() map[string]string {
+	return map[string]string{
+		"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 " +
+			"(KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1",
+		"Referer": "https://m.kuwo.cn/",
+	}
+}
+
+// parseKuwoRows 取 abslist；搜索接口的字段名全大写，值大多是字符串。
+func parseKuwoRows(body []byte) []map[string]interface{} {
+	var res struct {
+		AbsList []map[string]interface{} `json:"abslist"`
+	}
+	if json.Unmarshal(body, &res) != nil {
+		return nil
+	}
+	return res.AbsList
+}
+
+// kuwoSeconds 读 DURATION：接口给的是字符串，core.NumOr 只认数字类型，
+// 所以先走 NumOr，取不到再按字符串解析。
+func kuwoSeconds(v interface{}) float64 {
+	if f := core.NumOr(v, 0); f > 0 {
+		return f
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(core.Str(v)), 64)
+	if err != nil || f < 0 {
+		return 0
+	}
+	return f
+}
+
+// kuwoRid 把 "MUSIC_228908" 归一成歌词接口能吃的纯数字 ID。
+func kuwoRid(v interface{}) string {
+	return strings.TrimSpace(strings.TrimPrefix(core.Str(v), "MUSIC_"))
+}
+
+func searchKuwo(cfg Obj, track Obj, limit int) []Candidate {
+	if !ProviderOn(cfg, "kuwo") {
+		return nil
+	}
+	kw := strings.TrimSpace(core.Str(track["title"]) + " " + core.Str(track["artist"]))
+	if kw == "" {
+		return nil
+	}
+	n := limit
+	if n < 8 {
+		n = 8
+	}
+	v := url.Values{}
+	v.Set("client", "kt")
+	v.Set("all", kw)
+	v.Set("pn", "0")
+	v.Set("rn", strconv.Itoa(n))
+	v.Set("uid", "1")
+	v.Set("ver", "kwplayer_ar_9.2.2.1")
+	v.Set("vipver", "1")
+	v.Set("show_copyright_off", "1")
+	v.Set("newver", "1")
+	v.Set("ft", "music")
+	v.Set("cluster", "0")
+	v.Set("strategy", "2012")
+	v.Set("encoding", "utf8")
+	v.Set("rformat", "json")
+	v.Set("mobi", "1")
+	body, err := HttpGet(cfg, KuwoSearchURL+"?"+v.Encode(), kuwoHeaders(), "")
+	if err != nil {
+		diagErr(cfg, LabelKuwo, err)
+		return nil
+	}
+	var out []Candidate
+	for i, row := range parseKuwoRows(body) {
+		if i >= limit {
+			break
+		}
+		id := kuwoRid(row["MUSICRID"])
+		if id == "" {
+			continue
+		}
+		out = append(out, Candidate{
+			Source: LabelKuwo, ID: id,
+			Title:  core.Str(row["SONGNAME"]),
+			Artist: strings.ReplaceAll(core.Str(row["ARTIST"]), "&", " / "),
+			Album:  core.Str(row["ALBUM"]),
+			// 搜索接口的 DURATION 是秒（字符串），候选侧统一用秒。
+			Duration: kuwoSeconds(row["DURATION"]),
+		})
+	}
+	return out
+}
+
+// kuwoLRC 把 lrclist（秒 + 行文本）拼成标准 LRC：每行 [mm:ss.xx]。
+func kuwoLRC(list []struct {
+	Line string `json:"lineLyric"`
+	Time string `json:"time"`
+}) string {
+	var b strings.Builder
+	for _, l := range list {
+		sec, err := strconv.ParseFloat(strings.TrimSpace(l.Time), 64)
+		if err != nil || sec < 0 {
+			sec = 0
+		}
+		m := int(sec) / 60
+		b.WriteString(fmt.Sprintf("[%02d:%05.2f]%s\n", m, sec-float64(m*60), l.Line))
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func kuwoLyricEx(cfg Obj, songID string) (string, error) {
+	if !ProviderOn(cfg, "kuwo") {
+		return "", nil
+	}
+	id := kuwoRid(songID)
+	if id == "" {
+		return "", nil
+	}
+	body, err := HttpGet(cfg, KuwoLyricURL+"?musicId="+url.QueryEscape(id), kuwoHeaders(), "")
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		Status int `json:"status"`
+		Data   *struct {
+			LrcList []struct {
+				Line string `json:"lineLyric"`
+				Time string `json:"time"`
+			} `json:"lrclist"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &res) != nil {
+		return "", nil
+	}
+	if res.Data == nil || len(res.Data.LrcList) == 0 {
+		// status 301「音乐查询失败」= 版权/VIP 限制，平台没有这份歌词。
+		return "", nil
+	}
+	return kuwoLRC(res.Data.LrcList), nil
+}
+
+// kuwoSource 只有检索与歌词：无 Cookie（CookieKey 留空，设置页不会为它显示登录态）、
+// 无专辑详情、无封面接口。Health 留空即可，不需要假的「未填写」提示。
+var kuwoSource = &Source{
+	Name:     "kuwo",
+	Label:    LabelKuwo,
+	Aliases:  []string{"酷我", "kuwo.cn", "kuwo music"},
+	Priority: 3, // 网易云 2 之上、LRCLIB 6 之下：曲库覆盖与 LRC 质量都还行
+	// 新平台默认不打扰老用户：配置里没有 kuwo 键时视为关闭（其它平台是「缺键即开」），
+	// 在设置页打开即可启用；全新配置由注册表生成，kuwo 一开始就是 true。
+	On: func(cfg Obj) bool {
+		p, ok := cfg["providers"].(Obj)
+		if !ok {
+			return false
+		}
+		v, ok := p["kuwo"].(bool)
+		return ok && v
+	},
+	Search: searchKuwo,
+	Lyric:  kuwoLyricEx,
+}
