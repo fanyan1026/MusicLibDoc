@@ -20,14 +20,24 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WHITELIST = os.path.join(ROOT, "tools", "structure_whitelist.json")
 
 LIMITS = {
-    # 一个平台一个文件：QQ 音乐的检索/歌词/封面/Cookie 体检/专辑级全在一个文件里，
-    # 单文件上限放到 900，让「一平台一文件」不必靠文件级白名单例外。
+    "max_file_lines": 600,
+    "max_func_lines": 60,
     # httpapi 是传输层，按路由域拆文件后文件数必然上升（82 条路由 / 14 个域）；
     # jobs 是任务编排层，任务族固定（扫描/整理/修复/下载/元数据/歌词/全自动），
-    # 每个族的阶段实现各自成文件，30 个文件即上限。单文件 900 行与单函数
+    # 每个族的阶段实现各自成文件，30 个文件即上限。单文件 600 行与单函数
     # 60 行的约束仍然生效，所以这里放宽到 30。
     "max_pkg_files": 30,
 }
+
+# 按目录放宽单文件上限。internal/provider 是「一个平台一个文件」的落点：QQ 音乐把
+# 检索/歌词/封面/Cookie 体检/专辑级合在一个文件里，必然超过 600 行；放宽只针对这个
+# 目录，其它包仍守 600，避免整库一起松掉。
+DIR_FILE_LIMIT = {"internal/provider": 900}
+
+
+def file_limit(rel):
+    """该文件的单文件行数上限：命中目录放宽就用目录值，否则用全局值。"""
+    return DIR_FILE_LIMIT.get(os.path.dirname(rel), LIMITS["max_file_lines"])
 
 FUNC_HEAD = re.compile(r"^func ")
 FUNC_NAME = re.compile(r"^func\s+(?:\([^)]*\)\s+)?([A-Za-z0-9_]+)")
@@ -88,7 +98,8 @@ def collect(limit):
         lines = open(os.path.join(ROOT, rel), encoding="utf-8", errors="ignore").read().splitlines()
         pkg = os.path.dirname(rel)
         pkg_count[pkg] = pkg_count.get(pkg, 0) + 1
-        if len(lines) > limit["max_file_lines"]:
+        flim = file_limit(rel)
+        if len(lines) > flim:
             seen["files"].add((rel, len(lines)))
         for line_no, size, head in func_blocks(lines):
             if size > limit["max_func_lines"]:
@@ -135,10 +146,11 @@ def main():
         lines = open(os.path.join(ROOT, rel), encoding="utf-8", errors="ignore").read().splitlines()
         pkg = os.path.dirname(rel)
         pkg_count[pkg] = pkg_count.get(pkg, 0) + 1
-        if len(lines) > limit["max_file_lines"]:
+        flim = file_limit(rel)
+        if len(lines) > flim:
             seen["files"].add(rel)
             if rel not in allow["files"]:
-                violations.append(f"文件过大 {len(lines)} 行 > {limit['max_file_lines']}：{rel}")
+                violations.append(f"文件过大 {len(lines)} 行 > {flim}：{rel}")
         for line_no, size, head in func_blocks(lines):
             if size > limit["max_func_lines"]:
                 key = func_label(rel, line_no, head)
@@ -179,4 +191,5 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
