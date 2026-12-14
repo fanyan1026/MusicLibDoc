@@ -63,16 +63,7 @@ func CookieKeys() []string {
 	return out
 }
 
-// hasProviderKey / hasCookieKey 用于配置补丁校验（只接受注册表里存在的键）。
-func hasProviderKey(k string) bool {
-	for _, x := range ProviderKeys() {
-		if x == k {
-			return true
-		}
-	}
-	return false
-}
-
+// hasCookieKey 用于配置补丁校验（只接受注册表里存在的键）。
 func hasCookieKey(k string) bool {
 	for _, x := range CookieKeys() {
 		if x == k {

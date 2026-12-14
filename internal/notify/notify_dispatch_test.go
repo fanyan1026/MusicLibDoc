@@ -171,7 +171,10 @@ func TestWecomHTTPClientConfig(t *testing.T) {
 	if c2 == nil {
 		t.Fatal("带代理配置也应返回客户端")
 	}
-	if u, err := url.Parse("127.0.0.1:8080"); err == nil && u.Host == "" {
+	// 裸 host:port 必须被当成非法 URL（没有 scheme），代理才会走补 scheme 的分支。
+	bare := "127.0.0.1:8080"
+	//lint:ignore SA1007 就是要验证「裸 host:port 不能被当成合法 URL」这条前置条件
+	if u, err := url.Parse(bare); err == nil && u.Host == "" {
 		t.Fatal("前置断言：裸 host:port 需要补 scheme")
 	}
 }

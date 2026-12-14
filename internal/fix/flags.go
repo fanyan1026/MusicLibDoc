@@ -173,6 +173,13 @@ func WritePlaceholder(rec Obj) string {
 // 参数由本函数按 code 提供，调用点不要自己猜占位符：以后新增 {path}
 // 这类占位符时改这里就能同步，不会在别的 handler 里漏传。
 func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string, Obj) {
+	// 先判标记名再用 rec：flags_at 一旦写进去，调用方拿到 false 时内存里的
+	// 记录已经被改脏（落盘被跳过），后续读到的 flags_at 会和磁盘不一致。
+	switch name {
+	case "instrumental", "notbilingual", "perfect":
+	default:
+		return false, "flag_unknown", "未知标记：" + name, Obj{"name": name}
+	}
 	rec["flags_at"] = time.Now().Unix()
 	// 手工标记先拷一份，各分支改完写回 rec["manual"]，避免漏写或多写。
 	manual := Obj{}
@@ -187,6 +194,7 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string, 
 	case "perfect":
 		return setPerfectFlag(rec, manual, on)
 	}
+	// 上面的 switch 已经确认过 name，这里只是让编译器看到所有路径都有返回。
 	return false, "flag_unknown", "未知标记：" + name, Obj{"name": name}
 }
 

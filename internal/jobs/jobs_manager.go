@@ -3,10 +3,10 @@ package jobs
 // 任务调度：并行槽位、提交/执行、僵尸看门狗、收尾与查询。
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"math/rand"
 	"sync"
 	"time"
 

@@ -3,12 +3,12 @@ package store
 // 凭据：密码哈希/校验/升级、首装密码与 setup code。
 import (
 	"crypto/pbkdf2"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 
 	"fmt"
-	"math/rand"
 	"os"
 	"path/filepath"
 	"strconv"

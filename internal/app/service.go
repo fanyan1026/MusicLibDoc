@@ -22,7 +22,7 @@ type Service struct {
 	lib libCache
 }
 
-// New 造一个服务实例；httpapi 用一个包级实例，测试可以各造各的。
+// New 造一个服务实例；httpapi 的 Server 持有一个，测试可以各造各的。
 func New() *Service { return &Service{} }
 
 // libCache 缓存「最近一次投影结果」。

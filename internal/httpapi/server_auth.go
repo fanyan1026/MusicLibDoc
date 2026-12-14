@@ -1,8 +1,8 @@
 package httpapi
 
 import (
+	"crypto/rand"
 	"encoding/hex"
-	"math/rand"
 	"net/http"
 	"path/filepath"
 	"strconv"
