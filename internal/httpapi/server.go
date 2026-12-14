@@ -3,7 +3,6 @@ package httpapi
 // HTTP 服务：静态页面 + JSON API。与前端（web/native 原生 ES module）的接口契约保持一致。
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,7 +12,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
-	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -773,58 +771,15 @@ func Handler(assets fs.FS) http.Handler {
 
 	mux.HandleFunc("/api/config", RequireAuth(handleConfig))
 
-	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
-			WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
-			return
-		}
-		// 联网别名查询最多跑 120 秒，同步接口会被飞牛网关判 504。
-		// 改为后台任务：秒回 job 快照，结果通过 /api/job 的 summary 取回。
-		j := jobs.StartArtistAliases()
-		WriteJSON(w, 200, j.Snapshot())
-	}))
+	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(handleArtistAliasSuggest))
 
 	mux.HandleFunc("/api/status", RequireAuth(handleStatus))
 
-	mux.HandleFunc("/api/library", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		lib := scan.LibraryCache.Get()
-		viewer := GatewayViewer(r)
-		// skeleton=1：剥掉每张专辑的曲目明细，只下发「有哪些专辑」。
-		// 页面首屏只用到专辑本身（名字/歌手/封面/统计），曲目等打开专辑时
-		// 再用 /api/library/album?id= 单独拉。不带这个参数时保持原样，
-		// 导出、第三方这类需要整份数据的调用方不受影响。
-		skel := r.URL.Query().Get("skeleton") == "1"
-		switch {
-		case skel && viewer:
-			// 骨架 + 只读访客合并处理：一次复制同时脱敏与剥离曲目。
-			lib = viewerSkeleton(lib)
-		case skel:
-			lib = scan.Skeleton(lib)
-		case viewer:
-			lib = libraryForViewer(lib)
-		}
-		WriteJSONCacheable(w, r, 200, lib, weakETag("library", scan.LibraryCache.Revision(), boolMark(viewer), boolMark(skel), etagUser(r)))
-	}))
+	mux.HandleFunc("/api/library", RequireAuth(handleLibrary))
 
 	// 单张专辑：骨架版曲库里没有曲目，前端打开专辑时按 id 补这一张。
 	// 从完整视图里取，不重算，保证和列表里的统计口径一致。
-	mux.HandleFunc("/api/library/album", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		id := strings.TrimSpace(r.URL.Query().Get("id"))
-		if id == "" {
-			WriteErrC(w, 400, "missing_id", "缺少 id", nil)
-			return
-		}
-		lib := scan.LibraryCache.Get()
-		if GatewayViewer(r) {
-			lib = libraryForViewer(lib)
-		}
-		al := scan.AlbumByID(lib, id)
-		if al == nil {
-			WriteErrC(w, 404, "album_not_found", "专辑不存在", nil)
-			return
-		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "album": al})
-	}))
+	mux.HandleFunc("/api/library/album", RequireAuth(handleLibraryAlbum))
 
 	// 自动整理预览：只算路径，不碰文件（P1）。
 	// 放在 /api/tracks 之前注册，和曲库读接口归在一起。
@@ -851,239 +806,35 @@ func Handler(assets fs.FS) http.Handler {
 	mux.HandleFunc("/api/intake/mark", RequireAuth(handleIntakeMark))
 	mux.HandleFunc("/api/intake/move", RequireAuth(handleIntakeMove))
 
-	mux.HandleFunc("/api/tracks", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		tracks := jobs.TrackList()
-		viewer := GatewayViewer(r)
-		out := make([]interface{}, 0, len(tracks))
-		for _, t := range tracks {
-			if viewer {
-				t = trackForViewer(t)
-			}
-			out = append(out, t)
-		}
-		WriteJSONCacheable(w, r, 200, core.Obj{"tracks": out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
-	}))
+	mux.HandleFunc("/api/tracks", RequireAuth(handleTracks))
 
-	mux.HandleFunc("/api/track", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Query().Get("id")
-		rec := jobs.TrackByID(id)
-		if rec == nil {
-			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-			return
-		}
-		if GatewayViewer(r) {
-			rec = trackForViewer(rec)
-		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "track": rec})
-	}))
+	mux.HandleFunc("/api/track", RequireAuth(handleTrackOne))
 
-	mux.HandleFunc("/api/job", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Query().Get("id")
-		j := jobs.Default.Get(id)
-		if j == nil {
-			WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
-			return
-		}
-		WriteJSON(w, 200, j.Snapshot())
-	}))
+	mux.HandleFunc("/api/job", RequireAuth(handleJobOne))
 
-	mux.HandleFunc("/api/jobs", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		running, queued := jobs.Default.List()
-		// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
-		// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
-		// 否则点下去就是 409。前端低频轮询它，本地任务仍走 1 秒轮询。
-		WriteJSON(w, 200, core.Obj{"running": running, "queued": queued,
-			"scan_busy": jobs.ScanJobBusy.Load()})
-	}))
+	mux.HandleFunc("/api/jobs", RequireAuth(handleJobs))
 
-	mux.HandleFunc("/api/job/retry", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		j, err := jobs.RetryFailedJob(core.Str(body["id"]))
-		if err != nil {
-			WriteErrE(w, 400, err, "job_retry_failed")
-			return
-		}
-		auditDetail(r, "重试失败项", "job_retry", j.ID, j.Title)
-		WriteJSON(w, 200, j.Snapshot())
-	}))
+	mux.HandleFunc("/api/job/retry", RequireAuth(handleJobRetry))
 
-	mux.HandleFunc("/api/audit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			WriteErrC(w, 405, "method_get_only", "只支持 GET", nil)
-			return
-		}
-		limit := int(core.NumOr(r.URL.Query().Get("limit"), 100))
-		if limit < 1 || limit > 500 {
-			limit = 100
-		}
-		WriteJSON(w, 200, core.Obj{"items": store.ListAudit(limit)})
-	}))
+	mux.HandleFunc("/api/audit", RequireAuth(handleAudit))
 
-	mux.HandleFunc("/api/job/cancel", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		j := jobs.Default.Get(core.Str(body["id"]))
-		if j == nil {
-			WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
-			return
-		}
-		if j.RequestCancel() {
-			WriteJSON(w, 200, core.Obj{"ok": true, "message": "已请求取消，当前这一步做完就停", "message_code": "job_cancel_requested"})
-		} else {
-			WriteJSON(w, 200, core.Obj{"ok": false, "message": "任务已经结束", "message_code": "job_already_finished"})
-		}
-	}))
+	mux.HandleFunc("/api/job/cancel", RequireAuth(handleJobCancel))
 
-	mux.HandleFunc("/api/scan", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		full, _ := body["full"].(bool)
-		if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil {
-			WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
-			return
-		}
-		j := jobs.StartScan(store.LoadDBShared(), full, "扫描曲库", core.Str(body["bi"]))
-		if j == nil {
-			WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
-			return
-		}
-		WriteJSON(w, 200, j.Snapshot())
-	}))
+	mux.HandleFunc("/api/scan", RequireAuth(handleScanStart))
 
-	mux.HandleFunc("/api/fix", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		title := core.Str(body["title"])
-		if title == "" {
-			title = "修复歌词"
-		}
-		j := jobs.StartFix(body, title)
-		if j == nil {
-			WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
-			return
-		}
-		WriteJSON(w, 200, j.Snapshot())
-	}))
+	mux.HandleFunc("/api/fix", RequireAuth(handleFix))
 
-	mux.HandleFunc("/api/download", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		title := core.Str(body["title"])
-		if title == "" {
-			title = "匹配歌词"
-		}
-		j := jobs.StartDownload(body, title)
-		if j == nil {
-			WriteErrC(w, 409, "download_busy", "已有下载任务在进行，请等待完成后再试", nil)
-			return
-		}
-		WriteJSON(w, 200, j.Snapshot())
-	}))
+	mux.HandleFunc("/api/download", RequireAuth(handleDownload))
 
-	mux.HandleFunc("/api/verify", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		j := jobs.StartVerify(body, "核对歌词内容")
-		WriteJSON(w, 200, j.Snapshot())
-	}))
+	mux.HandleFunc("/api/verify", RequireAuth(handleVerify))
 
-	mux.HandleFunc("/api/fix/quick", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		j := jobs.StartQuickFix(body)
-		if j == nil {
-			WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
-			return
-		}
-		WriteJSON(w, 200, j.Snapshot())
-	}))
+	mux.HandleFunc("/api/fix/quick", RequireAuth(handleFixQuick))
 
-	mux.HandleFunc("/api/auto", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		title := core.Str(body["title"])
-		if title == "" {
-			title = "全自动整理"
-		}
-		if jobs.AutoScrapeBusy.Load() {
-			WriteErrC(w, 409, "auto_scrape_busy", "自动刮削正在运行，请稍后再试", nil)
-			return
-		}
-		j := jobs.StartAuto(body, title)
-		if j == nil {
-			WriteErrC(w, 409, "auto_job_busy", "已有扫描或全自动任务在运行", nil)
-			return
-		}
-		WriteJSON(w, 200, j.Snapshot())
-	}))
+	mux.HandleFunc("/api/auto", RequireAuth(handleAuto))
 
-	mux.HandleFunc("/api/auto-scrape", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			WriteJSON(w, 200, jobs.AutoScrapeSnapshot())
-			return
-		case http.MethodPost:
-			// 触发扫描是写操作：必须是 POST 且管理员（GET 只读状态，不受此限制）。
-			if !RequireWrite(w, r) {
-				return
-			}
-			// 继续走下面的触发逻辑。
-		default:
-			w.Header().Set("Allow", "GET, POST")
-			WriteErrC(w, http.StatusMethodNotAllowed, "method_get_post_only", "该接口只支持 GET / POST", nil)
-			return
-		}
-		// 「立即检查新增/变更」是远程挂载/网盘没有 inotify 时的人工补漏入口，
-		// 不应被自动刮削总开关挡住；是否自动处理仍由 RunAutoScrapeCycle 内部
-		// 的下载/修复选项决定。
-		if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil || jobs.Default.ActiveByKind("download") != nil {
-			WriteErrC(w, 409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
-			return
-		}
-		if !jobs.AutoScrapeBusy.CompareAndSwap(false, true) {
-			WriteErrC(w, 409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
-			return
-		}
-		go func() {
-			defer func() { jobs.AutoScrapeBusy.Store(false) }()
-			jobs.RunAutoScrapeCycle()
-		}()
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": "已开始检查新增/变更曲目",
-			"message_code": "autoscrape_started"})
-	}))
+	mux.HandleFunc("/api/auto-scrape", RequireAuth(handleAutoScrape))
 
-	mux.HandleFunc("/api/notify/test", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		cfg := store.LoadConfig()
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		// 允许用当前表单里的值直接测试，不必先保存；凭据留空仍沿用已保存的值
-		// （sanitizeConfigPatch 现在不会把空的只写字段放进 patch）。
-		if raw, ok := body["notify"].(core.Obj); ok && len(raw) > 0 {
-			patch := store.SanitizeConfigPatch(core.Obj{"notify": raw})
-			cfg = store.MergeObj(cfg, patch)
-		}
-		// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
-		WriteJSON(w, 200, notify.SendNotifyTest(cfg, core.Str(body["channel"])))
-	}))
+	mux.HandleFunc("/api/notify/test", RequireAuth(handleNotifyTest))
 
 	mux.HandleFunc("/api/candidates", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -1213,255 +964,15 @@ func Handler(assets fs.FS) http.Handler {
 		WriteJSON(w, 200, j.Snapshot())
 	}))
 
-	mux.HandleFunc("/api/preview", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Query().Get("track_id")
-		rec := jobs.TrackByID(id)
-		if rec == nil {
-			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-			return
-		}
-		if !jobs.TrackLrcPathOK(rec) {
-			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-			return
-		}
-		if !TrackACLAllows(r, rec) {
-			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-			return
-		}
-		text, enc, needs := "", "", false
-		if p := core.Str(rec["lrc_path"]); p != "" {
-			if raw, err := os.ReadFile(p); err == nil { // #nosec G304 G703 -- 上面已用 TrackLrcPathOK 校验路径在授权音乐目录内
-				info := core.DetectEncoding(raw)
-				text, enc, needs = info.Text, info.Encoding, info.NeedsConvert
-			}
-		}
-		WriteJSON(w, 200, core.Obj{"track": core.Obj{"name": core.Str(rec["name"]), "title": core.Str(rec["title"])},
-			"lrc": text, "lrc_info": core.Obj{"encoding": enc, "needs_convert": needs}})
-	}))
+	mux.HandleFunc("/api/preview", RequireAuth(handlePreview))
 
-	mux.HandleFunc("/api/lrc/edit", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Query().Get("track_id")
-		rec := jobs.TrackByID(id)
-		if rec == nil {
-			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-			return
-		}
-		if !jobs.TrackLrcPathOK(rec) {
-			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-			return
-		}
-		if !TrackACLAllows(r, rec) {
-			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-			return
-		}
-		path := core.Str(rec["lrc_path"])
-		text := ""
-		info := core.Obj{"encoding": "", "needs_convert": false}
-		if path != "" {
-			if raw, err := os.ReadFile(path); err == nil { // #nosec G304 G703 -- 入库路径由 TrackLrcPathOK 校验在授权音乐目录内
-				di := core.DetectEncoding(raw)
-				text = di.Text
-				info = core.Obj{"encoding": di.Encoding, "needs_convert": di.NeedsConvert}
-			}
-		}
-		badLines := 0
-		var samples []interface{}
-		for i, ln := range strings.Split(text, "\n") {
-			if strings.ContainsRune(ln, '\ufffd') {
-				badLines++
-				if len(samples) < 20 {
-					samples = append(samples, core.Obj{"line": i + 1, "text": ln})
-				}
-			}
-		}
-		lines := len(core.ParseText(text).Entries)
-		resp := core.Obj{"track": core.Obj{"name": core.Str(rec["name"])}, "text": text, "path": path,
-			"lrc_info": info, "stats": core.Obj{"lines": lines, "bad_lines": badLines, "bad_samples": samples}}
-		if GatewayViewer(r) {
-			delete(resp, "path")
-		}
-		WriteJSON(w, 200, resp)
-	}))
+	mux.HandleFunc("/api/lrc/edit", RequireAuth(handleLrcEdit))
 
-	mux.HandleFunc("/api/lrc/save", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		id := core.Str(body["id"])
-		text := core.Str(body["text"])
-		dryRun := true
-		if b, ok := body["dry_run"].(bool); ok {
-			dryRun = b
-		}
-		rec := jobs.TrackByID(id)
-		if rec == nil {
-			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-			return
-		}
-		base := core.CopyObj(rec)
-		if !jobs.TrackLrcPathOK(rec) {
-			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-			return
-		}
-		text = core.NormalizeText(text)
-		target := core.Str(rec["lrc_path"])
-		if target == "" {
-			stem := strings.TrimSuffix(filepath.Base(core.Str(rec["path"])), filepath.Ext(core.Str(rec["path"])))
-			target = filepath.Join(filepath.Dir(core.Str(rec["path"])), stem+".lrc")
-		}
-		lines := len(core.ParseText(text).Entries)
-		if !dryRun {
-			// 同一个 .lrc 被两个请求/任务同时保存时会互相覆盖；写盘 + 复检 + 落库
-			// 全程按目标路径串行，和 writeAudioTagsWithCover 用的是同一把路径锁。
-			unlock := store.LockPath(target)
-			defer unlock()
-			if err := fix.WriteTextVerified(target, text); err != nil {
-				WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
-				return
-			}
-			rec["lrc_path"] = target
-			rec["lrc_name"] = filepath.Base(target)
-			rec["edited_at"] = time.Now().Unix()
-			fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
-			fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-			if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-				WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
-				return
-			}
-		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": "歌词已保存", "message_code": "lyrics_saved", "lines": lines,
-			"bytes": len([]byte(text)), "path": target})
-	}))
+	mux.HandleFunc("/api/lrc/save", RequireAuth(handleLrcSave))
 
-	mux.HandleFunc("/api/lrc/offset", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		offsetValue, ok := body["offset_ms"].(float64)
-		if !ok || offsetValue < -3600000 || offsetValue > 3600000 || offsetValue != float64(int(offsetValue)) {
-			WriteErrC(w, 400, "lyrics_offset_invalid", "offset_ms 必须是 -3600000 到 3600000 之间的整数", nil)
-			return
-		}
-		rec := jobs.TrackByID(core.Str(body["id"]))
-		if rec == nil {
-			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-			return
-		}
-		base := core.CopyObj(rec)
-		if !jobs.TrackLrcPathOK(rec) {
-			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-			return
-		}
-		target := core.Str(rec["lrc_path"])
-		if target == "" {
-			WriteErrC(w, 400, "track_lyrics_missing", "这首曲目还没有可调整的歌词文件", nil)
-			return
-		}
-		offsetMS := int(offsetValue)
-		unlock := store.LockPath(target)
-		defer unlock()
-		raw, err := os.ReadFile(target) // #nosec G304 G703 -- 前面 TrackLrcPathOK(rec) 已校验歌词路径在授权音乐目录内
-		if err != nil {
-			err = core.NewDetailError("lrc_read_io", err, core.Obj{"path": filepath.Base(target), "detail": err.Error()})
-			WriteErrC(w, 500, "lyrics_read_failed", "读取歌词失败："+err.Error(), causeDetail(err))
-			return
-		}
-		text := core.SetLRCOffset(core.DetectEncoding(raw).Text, offsetMS)
-		if err := fix.WriteTextVerified(target, text); err != nil {
-			WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
-			return
-		}
-		rec["edited_at"] = time.Now().Unix()
-		fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
-		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-		if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-			WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
-			return
-		}
-		sec := float64(offsetMS) / 1000
-		sign := ""
-		if sec > 0 {
-			sign = "+"
-		}
-		offLabel := fmt.Sprintf("%s%.1f", sign, sec)
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": "整体偏移已保存（" + offLabel + " 秒）",
-			"message_code": "lyrics_offset_saved", "message_params": core.Obj{"offset": offLabel},
-			"offset_ms": offsetMS,
-			"lines":     len(core.ParseText(text).Entries), "path": target})
-	}))
+	mux.HandleFunc("/api/lrc/offset", RequireAuth(handleLrcOffset))
 
-	mux.HandleFunc("/api/lyrics", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Query().Get("track")
-		rec := jobs.TrackByID(id)
-		if rec == nil {
-			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-			return
-		}
-		// 与 1.8.38 app.py 的 _track_or_err 一致：只允许曲库里的音乐目录内文件
-		if !jobs.TrackLrcPathOK(rec) {
-			WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-			return
-		}
-		if !aclAllows(r, core.Str(rec["path"])) {
-			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-			return
-		}
-		p := core.Str(rec["lrc_path"])
-		text, enc := "", ""
-		if p != "" {
-			if b, err := os.ReadFile(p); err == nil { // #nosec G304 G703 -- p 来自已入库 rec，上面已校验音乐目录边界
-				di := core.DetectEncoding(b)
-				text, enc = di.Text, di.Encoding
-			}
-		}
-		parsed := core.ParseText(text)
-		var plain []interface{}
-		for _, e := range parsed.Entries {
-			plain = append(plain, core.Obj{"t": e.Start, "text": e.Text})
-		}
-		// 双语交错：同一时间戳的两行并成一条（英文在上、中文在下）
-		merged := MergeSameTimeForPlay(parsed.Entries)
-		lines := merged
-		meta := core.Obj{}
-		for k, v := range parsed.Meta {
-			meta[k] = v
-		}
-		audio := probeStream(core.Str(rec["path"]))
-		play := core.Obj{"sample_rate": audio["sample_rate"], "bits": audio["bits"],
-			"channels": audio["channels"], "fix": false, "transcode": false}
-		isFlac := strings.EqualFold(filepath.Ext(core.Str(rec["path"])), ".flac")
-		if isFlac && FlacBadPicture(core.Str(rec["path"])) {
-			play["fix"] = true
-		}
-		isDSD := strings.EqualFold(filepath.Ext(core.Str(rec["path"])), ".dsf") ||
-			strings.EqualFold(filepath.Ext(core.Str(rec["path"])), ".dff")
-		if isDSD {
-			play["dsd"] = true
-			if findFFmpeg() == "" {
-				play["ffmpeg_missing"] = true
-			} else {
-				play["transcode"] = true
-			}
-		} else if NeedsTranscode(audio) && findFFmpeg() != "" {
-			play["transcode"] = true
-		}
-		biCount := 0
-		for _, l := range lines {
-			if o, ok := l.(core.Obj); ok && strings.Contains(core.Str(o["text"]), "\n") {
-				biCount++
-			}
-		}
-		rawOut := text
-		if len([]rune(rawOut)) > 3000 {
-			rawOut = string([]rune(rawOut)[:3000])
-		}
-		dur, _ := rec["duration"].(float64)
-		WriteJSON(w, 200, core.Obj{"lines": lines, "plain": plain, "encoding": enc, "raw": rawOut,
-			"bilingual": biCount, "meta": meta, "duration": dur, "play": play,
-			"track": core.Str(rec["name"])})
-	}))
+	mux.HandleFunc("/api/lyrics", RequireAuth(handleLyrics))
 
 	// 库内 path 失效时的按文件名重新定位：文件被移动/重命名后，库里的旧 path
 	// stat 会失败（试听 404）。按文件名（繁简归一）在音乐目录内找唯一同名音频，
@@ -1962,54 +1473,9 @@ func Handler(assets fs.FS) http.Handler {
 		http.NotFound(w, r)
 	}))
 
-	mux.HandleFunc("/api/report", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		rows := [][]string{{"曲目", "专辑", "状态", "问题", "详情", "歌词路径"}}
-		lib := scan.LibraryCache.Get()
-		// 缓存为空 / builder 未注入时 albums 可能是 nil，直接断言会 panic。
-		albums, _ := lib["albums"].([]core.Obj)
-		for _, al := range albums {
-			tracks, _ := al["tracks"].([]interface{})
-			for _, tv := range tracks {
-				t, ok := tv.(core.Obj)
-				if !ok {
-					continue
-				}
-				var codes, details []string
-				if iss, ok := t["issues"].([]interface{}); ok {
-					for _, iv := range iss {
-						if i, ok := iv.(core.Obj); ok {
-							codes = append(codes, core.Str(i["label"]))
-							details = append(details, core.Str(i["detail"]))
-						}
-					}
-				}
-				rows = append(rows, []string{core.Str(t["name"]), core.Str(al["name"]), core.Str(t["status"]),
-					strings.Join(codes, " / "), strings.Join(details, "；"), core.Str(t["lrc_name"])})
-			}
-		}
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", "attachment; filename=MusicLibDoc-report.csv")
-		_, _ = w.Write([]byte("\xEF\xBB\xBF"))
-		for _, r := range rows {
-			for i := range r {
-				r[i] = CSVCell(r[i])
-			}
-			_, _ = w.Write([]byte(strings.Join(r, ",") + "\n"))
-		}
-	}))
+	mux.HandleFunc("/api/report", RequireAuth(handleReport))
 
-	mux.HandleFunc("/api/logs", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		b, err := os.ReadFile(store.LogFile())
-		if err != nil {
-			WriteJSON(w, 200, core.Obj{"text": ""})
-			return
-		}
-		lines := strings.Split(string(b), "\n")
-		if len(lines) > 400 {
-			lines = lines[len(lines)-400:]
-		}
-		WriteJSON(w, 200, core.Obj{"text": strings.Join(lines, "\n")})
-	}))
+	mux.HandleFunc("/api/logs", RequireAuth(handleLogs))
 
 	mux.HandleFunc("/api/cache", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		files, size := PlayCacheStats()
@@ -2129,60 +1595,7 @@ func Handler(assets fs.FS) http.Handler {
 			"message_params": core.Obj{"files": files, "size": humanBytes(size), "failed": len(failed)}})
 	}))
 
-	mux.HandleFunc("/api/sources", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		cfg := store.LoadConfig()
-		src := core.Obj{}
-		for _, name := range []string{"lrclib", "netease", "qq"} {
-			state := "unknown"
-			msg, msgCode := "", ""
-			if provider.ProviderOn(cfg, name) {
-				if name == "lrclib" {
-					if lr, ok := cfg["lrclib"].(core.Obj); ok && core.Str(lr["contact"]) == "" {
-						state, msg = "warn", "LRCLIB 对匿名客户端限流较严，建议在「歌词选项」填联系邮箱；遇到 429 或提示受限时尤其需要"
-						msgCode = "source_lrclib_contact_missing"
-					} else {
-						state = "ok"
-					}
-				} else {
-					state = "ok"
-				}
-			} else {
-				state, msg, msgCode = "warn", "已在设置里关闭", "source_disabled"
-			}
-			label := map[string]string{"lrclib": "LRCLIB", "netease": "网易云", "qq": "QQ音乐"}[name]
-			src[name] = core.Obj{"state": state, "message": msg, "message_code": msgCode,
-				"ts": time.Now().Unix(), "label": label}
-		}
-		out := core.Obj{"sources": src}
-		if r.URL.Query().Get("probe") == "1" {
-			// 同步接口里串行打多个平台，最坏要几分钟：飞牛网关/反代早超时了，
-			// 用户拿到的是 504 错误页而不是 JSON。这里给整次探测一个总超时，
-			// 用 WithCtx 把 ctx 挂到 provider 层，超时即中断在途请求。
-			probeCtx, cancelProbe := context.WithTimeout(r.Context(), providerProbeTimeout)
-			defer cancelProbe()
-			pcfg, done := provider.WithCtx(cfg, probeCtx)
-			defer done()
-			sample := core.Obj{"netease": 0, "qq": 0, "qq_lyric": false, "timeout": false}
-			probeTrack := core.Obj{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
-			if c := provider.SearchNetease(pcfg, probeTrack, 8); len(c) > 0 {
-				sample["netease"] = len(c)
-			}
-			if probeCtx.Err() == nil {
-				if c := provider.SearchQQ(pcfg, probeTrack, 8); len(c) > 0 {
-					sample["qq"] = len(c)
-					if lyric := provider.QqLyric(pcfg, c[0].ID); strings.TrimSpace(lyric) != "" {
-						sample["qq_lyric"] = true
-					}
-				}
-			}
-			if probeCtx.Err() != nil {
-				sample["timeout"] = true
-				out["probe_note"] = fmt.Sprintf("探测超时（%d 秒），部分平台状态可能没取到，可稍后重试", int(providerProbeTimeout/time.Second))
-			}
-			out["sample"] = sample
-		}
-		WriteJSON(w, 200, out)
-	}))
+	mux.HandleFunc("/api/sources", RequireAuth(handleSources))
 
 	mux.HandleFunc("/api/cookie/check", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
@@ -2251,120 +1664,9 @@ func Handler(assets fs.FS) http.Handler {
 			"verdict_params": core.Obj{"ok": okCount, "total": len(hosts)}})
 	}))
 
-	mux.HandleFunc("/api/track/flag", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		id := core.Str(body["id"])
-		rec := jobs.TrackByID(id)
-		if rec == nil {
-			WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-			return
-		}
-		dryRun := false
-		if b, ok := body["dry_run"].(bool); ok {
-			dryRun = b
-		}
-		flag := core.Str(body["flag"])
-		val, _ := body["value"].(bool)
-		// 带读取基线落盘：标记只改 flags/manual 相关字段，后台任务在这期间
-		// 写入的 lrc_path、标签、核对结论不能被整条记录覆盖。
-		base := core.CopyObj(rec)
-		ok, code, msg, params := fix.SetFlag(rec, flag, val, dryRun)
-		if !ok {
-			WriteErrC(w, 400, code, msg, params)
-			return
-		}
-		// 历史脏数据：旧版本可能把清空的 issues 存成 JSON null，这里无论取消还是
-		// 标记都归一成 []，既修复库里的脏数据，也保证返回前端的记录不会让
-		// t.issues.length 抛「Cannot read properties of null」。
-		scan.SetIssues(rec, scan.IssueList(rec))
-		if !dryRun {
-			if err := jobs.SaveTrackBatch([]core.Obj{rec}, []core.Obj{base}); err != nil {
-				WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
-				return
-			}
-		}
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "message_code": code, "track": rec})
-	}))
+	mux.HandleFunc("/api/track/flag", RequireAuth(handleTrackFlag))
 
-	mux.HandleFunc("/api/track/flag-batch", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
-		body, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		ids := core.ParseStringList(body["ids"])
-		flag := core.Str(body["flag"])
-		val, _ := body["value"].(bool)
-		dryRun := false
-		if b, ok := body["dry_run"].(bool); ok {
-			dryRun = b
-		}
-		if len(ids) == 0 {
-			WriteErrC(w, 400, "no_tracks_selected", "未选择曲目", nil)
-			return
-		}
-		switch flag {
-		case "instrumental", "perfect", "notbilingual", "clear":
-		default:
-			WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, core.Obj{"flag": flag})
-			return
-		}
-		var tracks []interface{} = []interface{}{}
-		var skipped []interface{} = []interface{}{}
-		var updated []core.Obj
-		var updatedBases []core.Obj
-		for _, id := range ids {
-			rec := jobs.TrackByID(id)
-			if rec == nil {
-				skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不存在（可能还没扫描）", "reason_code": "track_not_found"})
-				continue
-			}
-			base := core.CopyObj(rec)
-			if flag == "clear" {
-				// 与 1.8.38 批量「取消标记」一致：三种人工标记一起撤销
-				for _, n := range []string{"instrumental", "perfect", "notbilingual"} {
-					fix.SetFlag(rec, n, false, true)
-				}
-				scan.SetIssues(rec, scan.IssueList(rec)) // 归一历史 null issues
-				updated = append(updated, rec)
-				updatedBases = append(updatedBases, base)
-				tracks = append(tracks, rec)
-				continue
-			}
-			if ok, code, msg, params := fix.SetFlag(rec, flag, val, dryRun); ok {
-				scan.SetIssues(rec, scan.IssueList(rec)) // 同单曲入口：归一历史 null issues
-				updated = append(updated, rec)
-				updatedBases = append(updatedBases, base)
-				tracks = append(tracks, rec)
-			} else {
-				skipped = append(skipped, core.Obj{"id": id, "name": core.Str(rec["name"]), "reason": msg, "reason_code": code,
-					"reason_params": params})
-			}
-		}
-		if len(updated) > 0 && !dryRun {
-			// 一次落盘；带读取基线，避免覆盖并发任务刚写入的其它字段。
-			if err := jobs.SaveTrackBatch(updated, updatedBases); err != nil {
-				WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
-				return
-			}
-			scan.LibraryCache.Reset()
-		}
-		label := map[string]string{"perfect": "标记已处理", "instrumental": "标记纯音乐",
-			"notbilingual": "标记非双语", "clear": "取消标记"}[flag]
-		msg := label + fmt.Sprintf(" %d 首", len(tracks))
-		if len(skipped) > 0 {
-			msg += fmt.Sprintf("，跳过 %d 首", len(skipped))
-		}
-		code := map[string]string{
-			"perfect": "flag_batch_perfect", "instrumental": "flag_batch_instrumental",
-			"notbilingual": "flag_batch_notbilingual", "clear": "flag_batch_clear",
-		}[flag]
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "tracks": tracks, "skipped": skipped,
-			"message_code":   code,
-			"message_params": core.Obj{"n": len(tracks), "skipped": len(skipped)}})
-	}))
+	mux.HandleFunc("/api/track/flag-batch", RequireAuth(handleTrackFlagBatch))
 
 	mux.HandleFunc("/api/album/versions", RequireAuth(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
