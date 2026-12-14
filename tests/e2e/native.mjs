@@ -1,10 +1,10 @@
 import { expect, test } from "./fixtures.mjs";
 import { assertNamespaces } from "./ns-check.mjs";
 
-// 原生 ES module 形态（web/native.html）：每段一个真模块、靠 import 图加载。
-// 它和拼接产物 app.js 并存，这条用例就是「切 module 之后主流程还能不能跑」的实测。
+// 原生 ES module 形态（默认页面 /）：每段一个真模块、靠 import 图加载。
+// 之前它挂在 /native.html 并行验证，现在已经是唯一默认入口；拼接产物走 /classic.html。
 test("原生 ES module 形态：登录态下主界面、设置抽屉与关闭都可用", async ({ page }) => {
-  await page.goto("/native.html");
+  await page.goto("/");
   await expect(page.locator("#btnSettings")).toBeVisible();
 
   // 模块图真的把状态层建起来了：state.config 有曲库目录，lib 已加载

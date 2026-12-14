@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把 web-src/*.js 按文件名顺序拼回 web/app.js，并把 00-i18n.js 单独输出为 web/i18n.js。
+"""把 web-src/*.js 按依赖图拓扑序拼回 web/app.js，并把 00-i18n.js 单独输出为 web/i18n.js。
 
 i18n.js 也会被登录页引用（登录页不加载 app.js），保证未登录时也能用同一份文案表。
-glue 阶段零逻辑：不插入任何行、不重排、不改写内容。
 
---native 额外产出「原生 ES module」形态（web/native/ + web/native.html）：
-每个分段一个真模块文件，靠 import 图决定加载顺序，不再拼成单文件。
-它和 app.js 并存，只用于验证 / 排障；默认加载路径仍然是 app.js。
+--native 产出「原生 ES module」形态（web/native/ + web/classic.html）：
+每个分段一个真模块文件，靠 import 图决定加载顺序。**默认加载路径已经是它**
+（web/index.html 指向 native/app.mjs）；app.js 与 classic.html 保留作回滚与对照。
 
 用法：
     python tools/build_web.py                # 拼接并覆盖 web/app.js、web/i18n.js
@@ -220,7 +219,8 @@ def report(label, path, text, count=None):
 #   3. 数据体（state / pages / shared）由 00-state 建立，凡是用到 MLD.state 的段都要
 #      先 import 它，这一条不进 deps.json（数据体不算依赖），必须在这里补上。
 NATIVE_DIR = os.path.join(WEB, "native")
-NATIVE_PAGE = os.path.join(WEB, "native.html")
+CLASSIC_PAGE = os.path.join(WEB, "classic.html")
+NATIVE_TAG = '<script type="module" src="native/app.mjs"></script>'
 NATIVE_ROOT_FILE = "00-mld.js"
 NATIVE_ENTRY_FILE = "app.mjs"
 I18N_IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*[\"']\./00-i18n\.js[\"']\s*;\s*\r?\n?", re.M)
@@ -257,7 +257,7 @@ def native_module_map():
 
 
 def native_outputs():
-    """生成 web/native/ 下的全部模块文件与 web/native.html。"""
+    """生成 web/native/ 下的全部模块文件与 web/classic.html（拼接形态的对照入口）。"""
     deps = native_module_map()
     if deps is None:
         raise ValueError("缺少 web-src/deps.json，先运行 python tools/check_segment_deps.py --write-manifest")
@@ -306,11 +306,13 @@ def native_outputs():
 
     page = read(os.path.join(WEB, "index.html"))
     if not page:
-        raise ValueError("缺少 web/index.html，无法生成 web/native.html")
-    page = page.replace('<script src="app.js"></script>',
-                        '<script type="module" src="native/app.mjs"></script>')
-    page = page.replace("</head>", '  <meta name="mld-native" content="原生 ES module 形态，仅用于验证/排障">\n</head>', 1)
-    files[NATIVE_PAGE.replace(WEB + os.sep, "")] = page
+        raise ValueError("缺少 web/index.html，无法生成 web/classic.html")
+    if NATIVE_TAG not in page:
+        raise ValueError("web/index.html 没有加载原生入口（缺 " + NATIVE_TAG + "），无法反推 classic.html")
+    # 默认页面已经指向原生模块；classic.html 是拼接产物 app.js 的回滚/对照入口。
+    page = page.replace(NATIVE_TAG, '<script src="app.js"></script>')
+    page = page.replace("</head>", '  <meta name="mld-classic" content="拼接产物 app.js 形态，回滚与对照用">\n</head>', 1)
+    files[CLASSIC_PAGE.replace(WEB + os.sep, "")] = page
     return files
 
 
@@ -333,7 +335,7 @@ def native_write(files, check=False):
             return False
         print(f"原生 ESM 产物一致：{len(files)} 个文件")
         return True
-    print(f"原生 ESM 产物已写入：{len(files)} 个文件 -> web/native/ + web/native.html")
+    print(f"原生 ESM 产物已写入：{len(files)} 个文件 -> web/native/ + web/classic.html")
     return True
 
 

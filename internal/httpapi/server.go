@@ -3540,7 +3540,7 @@ func Handler(assets fs.FS) http.Handler {
 		// 页面/脚本/样式每次启动都重新校验：手机浏览器常把旧版 UI 缓存住，
 		// 表现就是「手机端跟不上 Web 端」。embed.FS 没有修改时间，只能显式声明。
 		switch filepath.Ext(r.URL.Path) {
-		case ".html", ".js", ".css", "":
+		case ".html", ".js", ".mjs", ".css", "":
 			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		}
 		// 除登录页外，所有 HTML 页面都要求已登录；将来新增页面默认受保护。
@@ -3581,7 +3581,10 @@ func Handler(assets fs.FS) http.Handler {
 					sum := sha256.Sum256(js)
 					cacheKey = VERSION + "-" + hex.EncodeToString(sum[:4])
 				}
-				page := strings.ReplaceAll(string(b), `src="app.js"`, `src="app.js?v=`+cacheKey+`"`)
+				// 主页面默认加载原生 ES module 入口（native/app.mjs），classic.html
+				// 仍加载拼接产物 app.js；两个入口都做版本号破缓存，升级后不会拿旧脚本。
+				page := strings.ReplaceAll(string(b), `src="native/app.mjs"`, `src="native/app.mjs?v=`+cacheKey+`"`)
+				page = strings.ReplaceAll(page, `src="app.js"`, `src="app.js?v=`+cacheKey+`"`)
 				page = strings.ReplaceAll(page, `href="style.css"`, `href="style.css?v=`+cacheKey+`"`)
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				_, _ = io.WriteString(w, page)
