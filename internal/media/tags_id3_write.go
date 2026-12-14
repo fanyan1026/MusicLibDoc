@@ -76,23 +76,8 @@ func ID3TagForRewrite(data []byte) (audioStart, bodyEnd int, ver byte, err error
 	}
 	ver = data[3]
 	if ver == 2 {
-		// v2.2 支持读取，但写回统一升级为 v2.3：先完整校验帧，未知帧
-		// 直接拒绝，避免升级过程中静默丢字段。
-		if data[5] != 0 {
-			return 0, 0, 0, errors.New("ID3v2.2 的压缩/反同步标签暂不支持无损升级")
-		}
-		for _, b := range data[6:10] {
-			if b&0x80 != 0 {
-				return 0, 0, 0, errors.New("ID3 标签长度不是合法的 Syncsafe 整数")
-			}
-		}
-		size := Syncsafe(data[6:10])
-		bodyEnd = 10 + size
-		audioStart = bodyEnd
-		if bodyEnd < 10 || audioStart > len(data) {
-			return 0, 0, 0, errors.New("ID3 标签声明长度超过文件实际大小，已拒绝写入")
-		}
-		if _, err := SplitFramesV22(data[10:bodyEnd]); err != nil {
+		bodyEnd, audioStart, err = id3V22Bounds(data)
+		if err != nil {
 			return 0, 0, 0, err
 		}
 		return audioStart, bodyEnd, ver, nil
@@ -100,53 +85,95 @@ func ID3TagForRewrite(data []byte) (audioStart, bodyEnd int, ver byte, err error
 	if ver != 3 && ver != 4 {
 		return 0, 0, 0, fmt.Errorf("暂不支持重写 ID3v2.%d 标签", ver)
 	}
+	bodyEnd, audioStart, err = id3V3V4Bounds(data, ver)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	return audioStart, bodyEnd, ver, nil
+}
+
+// id3V22Bounds 校验 v2.2 标签：能读取，但写回统一升级为 v2.3，
+// 所以先完整校验帧，未知帧直接拒绝，避免升级过程中静默丢字段。
+func id3V22Bounds(data []byte) (bodyEnd, audioStart int, err error) {
+	if data[5] != 0 {
+		return 0, 0, errors.New("ID3v2.2 的压缩/反同步标签暂不支持无损升级")
+	}
+	if err := checkTagSyncsafe(data[6:10]); err != nil {
+		return 0, 0, err
+	}
+	bodyEnd = 10 + Syncsafe(data[6:10])
+	audioStart = bodyEnd
+	if bodyEnd < 10 || audioStart > len(data) {
+		return 0, 0, errors.New("ID3 标签声明长度超过文件实际大小，已拒绝写入")
+	}
+	if _, err := SplitFramesV22(data[10:bodyEnd]); err != nil {
+		return 0, 0, err
+	}
+	return bodyEnd, audioStart, nil
+}
+
+// id3V3V4Bounds 校验 v2.3 / v2.4 标签：标志位、长度、footer 与逐帧长度都要能无损保留。
+func id3V3V4Bounds(data []byte, ver byte) (bodyEnd, audioStart int, err error) {
 	flags := data[5]
 	if (ver == 3 && flags != 0) || (ver == 4 && flags&^0x10 != 0) {
-		return 0, 0, 0, errors.New("ID3 扩展头、反同步或其它标签标志暂不支持无损重写")
+		return 0, 0, errors.New("ID3 扩展头、反同步或其它标签标志暂不支持无损重写")
 	}
-	for _, b := range data[6:10] {
-		if b&0x80 != 0 {
-			return 0, 0, 0, errors.New("ID3 标签长度不是合法的 Syncsafe 整数")
-		}
+	if err := checkTagSyncsafe(data[6:10]); err != nil {
+		return 0, 0, err
 	}
-	size := Syncsafe(data[6:10])
-	bodyEnd = 10 + size
+	bodyEnd = 10 + Syncsafe(data[6:10])
 	audioStart = bodyEnd
 	if flags&0x10 != 0 {
+		// v2.4 的 footer 紧跟在标签体之后，音频真正从这里往后开始。
 		audioStart += 10
 	}
 	if bodyEnd < 10 || audioStart < bodyEnd || audioStart > len(data) {
-		return 0, 0, 0, errors.New("ID3 标签声明长度超过文件实际大小，已拒绝写入")
+		return 0, 0, errors.New("ID3 标签声明长度超过文件实际大小，已拒绝写入")
 	}
 	if flags&0x10 != 0 && string(data[audioStart-10:audioStart-7]) != "3DI" {
-		return 0, 0, 0, errors.New("ID3 footer 截断或损坏，已拒绝写入")
+		return 0, 0, errors.New("ID3 footer 截断或损坏，已拒绝写入")
 	}
+	if err := walkID3Frames(data, ver, bodyEnd); err != nil {
+		return 0, 0, err
+	}
+	return bodyEnd, audioStart, nil
+}
+
+// checkTagSyncsafe 校验标签长度字段：4 个字节都必须是 7 位，否则不是 Syncsafe 整数。
+func checkTagSyncsafe(raw []byte) error {
+	for _, b := range raw {
+		if b&0x80 != 0 {
+			return errors.New("ID3 标签长度不是合法的 Syncsafe 整数")
+		}
+	}
+	return nil
+}
+
+// walkID3Frames 逐帧走完标签体：帧标志、帧长度与 padding 都必须能在重写时原样保留。
+// 残留的尾部只要全是 0 就是合法 padding，否则说明帧头被截断。
+func walkID3Frames(data []byte, ver byte, bodyEnd int) error {
 	for pos := 10; pos < bodyEnd; {
 		if bodyEnd-pos < 10 {
-			for _, b := range data[pos:bodyEnd] {
-				if b != 0 {
-					return 0, 0, 0, errors.New("ID3 帧头截断，已拒绝写入")
-				}
+			if hasNonZero(data[pos:bodyEnd]) {
+				return errors.New("ID3 帧头截断，已拒绝写入")
 			}
-			break
+			return nil
 		}
 		id := string(data[pos : pos+4])
 		if strings.Trim(id, "\x00") == "" {
-			for _, b := range data[pos:bodyEnd] {
-				if b != 0 {
-					return 0, 0, 0, errors.New("ID3 padding 中存在无法保留的数据")
-				}
+			if hasNonZero(data[pos:bodyEnd]) {
+				return errors.New("ID3 padding 中存在无法保留的数据")
 			}
-			break
+			return nil
 		}
 		if data[pos+8] != 0 || data[pos+9] != 0 {
-			return 0, 0, 0, fmt.Errorf("ID3 帧 %q 使用了暂不支持无损重写的压缩、反同步或其它标志", id)
+			return fmt.Errorf("ID3 帧 %q 使用了暂不支持无损重写的压缩、反同步或其它标志", id)
 		}
 		var frameSize int
 		if ver == 4 {
 			for _, b := range data[pos+4 : pos+8] {
 				if b&0x80 != 0 {
-					return 0, 0, 0, fmt.Errorf("ID3 帧 %q 长度不是合法的 Syncsafe 整数", id)
+					return fmt.Errorf("ID3 帧 %q 长度不是合法的 Syncsafe 整数", id)
 				}
 			}
 			frameSize = Syncsafe(data[pos+4 : pos+8])
@@ -155,11 +182,21 @@ func ID3TagForRewrite(data []byte) (audioStart, bodyEnd int, ver byte, err error
 		}
 		next := pos + 10 + frameSize
 		if frameSize < 0 || next < pos || next > bodyEnd {
-			return 0, 0, 0, fmt.Errorf("ID3 帧 %q 声明长度越界，已拒绝写入", id)
+			return fmt.Errorf("ID3 帧 %q 声明长度越界，已拒绝写入", id)
 		}
 		pos = next
 	}
-	return audioStart, bodyEnd, ver, nil
+	return nil
+}
+
+// hasNonZero 判断一段字节里是否混着非 0 数据：padding 必须原样保留，掺杂数据就不能重写。
+func hasNonZero(b []byte) bool {
+	for _, v := range b {
+		if v != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // RewriteMP3 用给定的文本帧/USLT 重建同版本 ID3 标签，音频数据原样保留。
