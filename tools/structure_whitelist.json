@@ -178,10 +178,6 @@
       "lines": 122,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/jobs/jobs_auto_ingest.go:runAutoIngestOnce": {
-      "lines": 162,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/jobs/jobs_cue.go:StartCueSplit": {
       "lines": 72,
       "why": "历史巨型函数，待按步骤拆分"
