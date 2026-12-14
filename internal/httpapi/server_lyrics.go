@@ -183,34 +183,57 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return
 	}
+	if !TrackACLAllows(r, rec) {
+		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
+		return
+	}
 	text = core.NormalizeText(text)
+	if strings.TrimSpace(text) == "" {
+		// 空文本会把 .lrc 写成 0 字节，而 lrc_path 一旦指过去，扫描只会判成
+		// “无时间轴”而不是“没有歌词”，自动补歌词也会当它已存在。宁可拒绝。
+		WriteErrC(w, 400, "lyrics_text_empty", "歌词内容为空，已拒绝写入空文件", nil)
+		return
+	}
 	target := core.Str(rec["lrc_path"])
 	if target == "" {
 		stem := strings.TrimSuffix(filepath.Base(core.Str(rec["path"])), filepath.Ext(core.Str(rec["path"])))
 		target = filepath.Join(filepath.Dir(core.Str(rec["path"])), stem+".lrc")
 	}
 	lines := len(core.ParseText(text).Entries)
-	if !dryRun {
-		// 同一个 .lrc 被两个请求/任务同时保存时会互相覆盖；写盘 + 复检 + 落库
-		// 全程按目标路径串行，和 writeAudioTagsWithCover 用的是同一把路径锁。
-		unlock := store.LockPath(target)
-		defer unlock()
-		if err := fix.WriteTextVerified(target, text); err != nil {
-			WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
-			return
-		}
-		rec["lrc_path"] = target
-		rec["lrc_name"] = filepath.Base(target)
-		rec["edited_at"] = time.Now().Unix()
-		fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
-		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-		if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-			WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
-			return
-		}
+	if !dryRun && !s.commitLrcSave(w, rec, base, text, target) {
+		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "message": "歌词已保存", "message_code": "lyrics_saved", "lines": lines,
-		"bytes": len([]byte(text)), "path": target})
+	msg, code := "歌词已保存", "lyrics_saved"
+	if dryRun {
+		// dry_run 默认开启：不写盘就不能回“已保存”，否则漏传参数的调用方
+		// 会以为文件已经落盘。
+		msg, code = "预检通过，未写盘", "lyrics_dry_run_precheck"
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "message_code": code, "dry_run": dryRun,
+		"lines": lines, "bytes": len([]byte(text)), "path": target})
+}
+
+// commitLrcSave 把歌词文本写进 .lrc 并落库。失败时已经回写好错误响应，
+// 返回 false 让调用方直接结束。
+func (s *Server) commitLrcSave(w http.ResponseWriter, rec, base core.Obj, text, target string) bool {
+	// 同一个 .lrc 被两个请求/任务同时保存时会互相覆盖；写盘 + 复检 + 落库
+	// 全程按目标路径串行，和 writeAudioTagsWithCover 用的是同一把路径锁。
+	unlock := store.LockPath(target)
+	defer unlock()
+	if err := fix.WriteTextVerified(target, text); err != nil {
+		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
+		return false
+	}
+	rec["lrc_path"] = target
+	rec["lrc_name"] = filepath.Base(target)
+	rec["edited_at"] = time.Now().Unix()
+	fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
+	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
+	if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
+		WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
+		return false
+	}
+	return true
 }
 
 func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
@@ -231,6 +254,10 @@ func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 	base := core.CopyObj(rec)
 	if !jobs.TrackLrcPathOK(rec) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
+		return
+	}
+	if !TrackACLAllows(r, rec) {
+		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 		return
 	}
 	target := core.Str(rec["lrc_path"])

@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -109,7 +110,12 @@ func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tra
 		o["sidecars"] = names
 	}
 	if t, ok := tracks[e.Dst]; ok {
-		intakeLibFields(o, t)
+		// 库里记录还在但文件已经被撤走/手删：索引是旧的，不能报成“已入库”。
+		if _, err := os.Stat(e.Dst); err == nil {
+			intakeLibFields(o, t)
+		} else {
+			o["file_missing"] = true
+		}
 	}
 	return o
 }

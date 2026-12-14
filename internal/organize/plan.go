@@ -235,7 +235,7 @@ func (b *planBuilder) buildPath() {
 	vars := pathVars(b)
 	layers := RenderPath(b.r.Template, vars)
 	if len(layers) == 0 {
-		layers = []string{b.artist, b.album, b.title}
+		layers = []string{pathVarSafe(b.artist), pathVarSafe(b.album), pathVarSafe(b.title)}
 	}
 	// 最后一层是文件名；前面都是目录。
 	dirs := layers[:len(layers)-1]
@@ -263,6 +263,14 @@ func (b *planBuilder) category() (string, []string) {
 	return category, b.it.Notes
 }
 
+// pathVarSafe 去掉模板变量里的路径分隔符。模板本身用 "/" 分层，变量里的 "/"
+// 会被 RenderPath 再拆一次：歌名含 "/" 时最后一层被当成目录，文件名只剩后半段
+// （艺人 "AC/DC" 也会变成两级目录）。换成同形的全角字符，肉眼可读且不再分层。
+func pathVarSafe(s string) string {
+	s = strings.ReplaceAll(s, "/", "／")
+	return strings.ReplaceAll(s, "\\", "＼")
+}
+
 // pathVars 组装模板变量；碟盘层只有多碟才出现。
 func pathVars(b *planBuilder) map[string]string {
 	// 碟盘层：单碟专辑这一层整体消失，多碟才出现 "Disc 2"。
@@ -274,13 +282,13 @@ func pathVars(b *planBuilder) map[string]string {
 	return map[string]string{
 		"碟盘":   discLayer,
 		"分类":   b.it.Category,
-		"艺人":   b.artist,
-		"专辑艺人": b.artist,
-		"专辑":   b.album,
-		"年":    b.year,
-		"曲号":   b.track,
-		"碟号":   b.disc,
-		"歌名":   b.title,
+		"艺人":   pathVarSafe(b.artist),
+		"专辑艺人": pathVarSafe(b.artist),
+		"专辑":   pathVarSafe(b.album),
+		"年":    pathVarSafe(b.year),
+		"曲号":   pathVarSafe(b.track),
+		"碟号":   pathVarSafe(b.disc),
+		"歌名":   pathVarSafe(b.title),
 		"扩展名":  strings.TrimPrefix(b.it.Ext, "."),
 	}
 }

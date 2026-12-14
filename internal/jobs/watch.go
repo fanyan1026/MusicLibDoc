@@ -100,7 +100,8 @@ func IsWatchablePath(path string, cfg core.Obj) (string, bool) {
 		return filepath.Clean(path), true
 	}
 	ext := strings.ToLower(filepath.Ext(path))
-	if !store.IsAudioExt(ext) && ext != ".lrc" {
+	// .cue 也要看：cue 里改了曲目/顺序，整张专辑的分轨结果会变。
+	if !store.IsAudioExt(ext) && ext != ".lrc" && ext != ".cue" {
 		return "", false
 	}
 	// 只监听音乐目录内的路径，避免无关目录（软链指向库外）触发扫描
@@ -126,6 +127,9 @@ func StartMusicWatcher() {
 	}
 	watchRunning = true
 	watchMu.Unlock()
+
+	// 接口登记的「搬过文件的目录」由这个循环补扫，与实时会话互不依赖。
+	startRescanLoop()
 
 	go func() {
 		// 永不主动退出：watch 关闭/配置变化时会话自检返回，这里下一轮循环

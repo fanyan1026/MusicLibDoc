@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -394,4 +395,37 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// ForgetTrackByPath 直接从曲库索引里删掉指向该路径的记录。撤销入库后库里的
+// 文件已经搬回待整理目录，若等下一次扫描，曲目会以"文件不存在"的幽灵形态
+// 继续留在列表里：最近入库仍显示已入库、点播放 404。只删 tracks，专辑/歌手
+// 骨架留给下一次扫描重算（留着空壳比留着幽灵曲目安全）。
+func ForgetTrackByPath(path string) bool {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return false
+	}
+	removed := false
+	err := store.DbWrite(func(db core.Obj) {
+		tracks, ok := db["tracks"].(core.Obj)
+		if !ok {
+			return
+		}
+		for id, v := range tracks {
+			rec, ok := v.(core.Obj)
+			if !ok {
+				continue
+			}
+			if core.AbsEqual(core.Str(rec["path"]), p) {
+				delete(tracks, id)
+				removed = true
+			}
+		}
+	})
+	if err != nil {
+		store.Logf("WARN", "Failed to drop the track index after revert: "+err.Error())
+		return false
+	}
+	return removed
 }

@@ -131,15 +131,18 @@ func removeOrphanLrc(p string) {
 		case []string:
 			keep := make([]string, 0, len(list))
 			for _, s := range list {
-				if !core.AbsEqual(s, p) {
-					keep = append(keep, s)
+				if s == "" || core.AbsEqual(s, p) {
+					continue
 				}
+				keep = append(keep, s)
 			}
 			db["orphans"] = keep
 		case []interface{}:
 			keep := make([]interface{}, 0, len(list))
 			for _, it := range list {
-				if s := core.Str(it); s != "" && core.AbsEqual(s, p) {
+				s := core.Str(it)
+				// 空条目不是歌词路径：留着会让待配对列表一直显示脏数据。
+				if s == "" || core.AbsEqual(s, p) {
 					continue
 				}
 				keep = append(keep, it)

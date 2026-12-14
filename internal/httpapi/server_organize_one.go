@@ -80,6 +80,9 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		if len(a.integrityWarnArgs) > 0 {
 			resp["integrity_warning_params"] = a.integrityWarnArgs
 		}
+		// 实时监控管不到远程挂载、也可能被用户关掉：入库成功后登记该目录，
+		// 由常驻循环补一次增量扫描，避免接口回“成功”而曲库里看不到新歌。
+		jobs.RequestRescan(filepath.Dir(a.dst))
 	}
 	WriteJSON(w, 200, resp)
 }

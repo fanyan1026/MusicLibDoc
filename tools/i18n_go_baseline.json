@@ -41,6 +41,8 @@
     "internal/fix/fix_audio.go::歌词目标路径不在音乐目录内，已拒绝写入",
     "internal/fix/fix_audio.go::没有可写回的外挂 .lrc",
     "internal/fix/fix_audio.go::目标歌词已被其他曲目使用，已拒绝改用（会两首共用一份歌词）",
+    "internal/fix/fix_audio.go::目标歌词文件已存在（可能刚被写入），已回滚音频，未覆盖对方歌词",
+    "internal/fix/fix_audio.go::目标歌词文件已存在，音频改名回滚失败（%v），请手动检查",
     "internal/fix/fix_audio.go::缺少可写入的标签字段",
     "internal/fix/fix_audio.go::这张专辑还没有平台刮削的真实标签，请先点「刮削标签与封面」或手动选择专辑版本",
     "internal/fix/fix_audio.go::音频里没有内嵌歌词",

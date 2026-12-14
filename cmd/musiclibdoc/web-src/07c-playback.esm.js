@@ -36,6 +36,8 @@ export async function playTrack(trackId) {
   const range = d.offset_range || {};
   let minOff = Number.isFinite(range.min_ms) ? range.min_ms : -3600000;
   let maxOff = Number.isFinite(range.max_ms) ? range.max_ms : 3600000;
+  // 时长没探测到时后端上界退化为入参上限（+3600s），不能当真实区间展示。
+  const rangeKnown = range.max_known !== false;
   const clampOffset = ms => Math.max(minOff, Math.min(maxOff, ms));
   let baseTimes = lines.map(l => Number(l.t) || 0);
   const offsetTools = lines.length ? offsetToolsHtml(savedOffset) : "";
@@ -102,7 +104,9 @@ export async function playTrack(trackId) {
     const resetButton = $("#plOffsetReset");
     const saveButton = $("#plOffsetSave");
     const limitLabel = $("#plOffsetLimit");
-    const rangeText = () => trId("ui.playback.offset.range", "可调范围 {min} ~ {max} 秒", { min: offsetLabel(minOff), max: offsetLabel(maxOff) });
+    const rangeText = () => rangeKnown
+      ? trId("ui.playback.offset.range", "可调范围 {min} ~ {max} 秒", { min: offsetLabel(minOff), max: offsetLabel(maxOff) })
+      : trId("ui.playback.offset.range_unknown", "可调下限 {min} 秒（时长未探测，上界无法确定）", { min: offsetLabel(minOff) });
     if (limitLabel) limitLabel.textContent = rangeText();
     let savingOffset = false;
     const applyOffset = () => {

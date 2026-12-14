@@ -14,6 +14,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -226,6 +227,10 @@ func organizeRevert(w http.ResponseWriter, led *intake.Ledger, e intake.Entry, r
 		WriteErrC(w, 500, "intake_undo_ledger_failed", "文件已退回原目录，但入库账本保存失败："+serr.Error()+"；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json", causeDetail(serr))
 		return
 	}
+	// 文件已经退回原位：先把指向旧路径的曲目记录删掉（否则列表仍显示已入库、
+	// 点播放 404），再登记目录让常驻循环补一次扫描，重算专辑/歌手骨架。
+	jobs.ForgetTrackByPath(e.Dst)
+	jobs.RequestRescan(filepath.Dir(e.Dst))
 	WriteJSON(w, 200, core.Obj{
 		"ok": true, "sidecars_moved": len(moved), "sidecars_kept": len(kept),
 	})

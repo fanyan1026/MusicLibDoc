@@ -282,3 +282,23 @@ func TestRenderPathSplitsSlashInsideValue(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanKeepsSlashInsideValuesInOneLayer(t *testing.T) {
+	// 歌名/艺人里的 "/" 不能被当成目录分隔：否则最后一层变目录、文件名被截断，
+	// 艺人 "AC/DC" 还会多一级目录。变量在进入模板前就该换掉分隔符。
+	root := "/music"
+	info := ai("/music/待整理/夜曲.flac", "夜曲/借口", "AC/DC", "Black Ice", "1")
+	r := Rule{Root: root, Inbox: filepath.Join(root, "待整理")}
+	it := PlanFile(info, r, nil)
+	wantDir := filepath.Join(root, "AC／DC", "Black Ice")
+	if it.DstDir != wantDir {
+		t.Fatalf("目录不对\n want %s\n  got %s", wantDir, it.DstDir)
+	}
+	name := filepath.Base(it.Dst)
+	if !strings.HasPrefix(name, "01 - ") || !strings.Contains(name, "夜曲／借口") {
+		t.Fatalf("文件名被截断：%q", name)
+	}
+	if strings.Contains(name, string(filepath.Separator)) {
+		t.Fatalf("文件名里还有分隔符：%q", name)
+	}
+}

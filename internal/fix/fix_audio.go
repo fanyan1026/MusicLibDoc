@@ -103,6 +103,19 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 		return "", err
 	}
 	if moveLrc {
+		// 计划到执行之间，新名字的 .lrc 可能已经被别的任务/用户写出来：
+		// Linux 的 rename 会静默覆盖它，等于吃掉别人刚保存的歌词。执行前
+		// 再查一次，存在就回滚音频，不做破坏性覆盖。
+		if newLrc != curLrc {
+			if _, statErr := os.Stat(newLrc); statErr == nil {
+				if rbErr := os.Rename(dest, p); rbErr != nil {
+					unlock()
+					return "", fmt.Errorf("目标歌词文件已存在，音频改名回滚失败（%v），请手动检查", rbErr)
+				}
+				unlock()
+				return "", errors.New("目标歌词文件已存在（可能刚被写入），已回滚音频，未覆盖对方歌词")
+			}
+		}
 		if err := os.Rename(curLrc, newLrc); err != nil {
 			// 音频已经改名成功，歌词改名失败时必须回滚音频，否则 lrc_path 仍指向
 			// 已被移走的旧文件，曲目会一直显示缺歌词/原地打转。
