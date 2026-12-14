@@ -110,8 +110,10 @@ func ScrapeAudioTagsRange(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) 
 	}
 	// 标签刮削同样按批落盘：每首 saveTrack 都会重写整个 tracks.json。
 	// 文件已经写完但批量保存失败时，不能把这首计入 tagged/covers。
-	defer s.flush()
+	// 这里必须显式 flush 再返回：用 defer 的话返回值在 flush 之前就被求值，
+	// 整批写成功的 tagged/covers 会全部变 0（且调用方以为一首都没刮到）。
 	s.loop()
+	s.flush()
 	return s.tagged, s.covers, s.saveFailed, s.cancelled
 }
 
