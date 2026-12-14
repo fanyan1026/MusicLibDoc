@@ -210,10 +210,6 @@
       "lines": 66,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/jobs/jobs_region.go:StartRegionCheck": {
-      "lines": 171,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/jobs/preview.go:PreviewAlbumDownloadWithCfg": {
       "lines": 89,
       "why": "历史巨型函数，待按步骤拆分"

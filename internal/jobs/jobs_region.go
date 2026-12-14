@@ -30,6 +30,26 @@ const regionLookupTimeout = 20 * time.Second
 // 也没必要——每次点按钮往下推进一批，剩下的下次继续。
 const RegionJobMax = 400
 
+// regionRun 是一次歌手地区识别的执行状态：缓存增量、细分配置与库形状。
+type regionRun struct {
+	j     *Job
+	cfg   core.Obj
+	cache map[string]organize.RegionEntry
+	delta map[string]organize.RegionEntry
+	sp    organize.RegionSplit
+	mode  string
+	shape map[string]organize.SplitShape
+	// names 是归一后 key → 展示用原名。
+	names  map[string]string
+	keys   []string
+	root   string
+	found  int
+	missed int
+	failed int
+	// cachedTotal 是落盘后的缓存总数（含本次新增），汇总与文案都要用。
+	cachedTotal int
+}
+
 // StartRegionCheck 启动歌手地区识别。返回 nil 表示已有同类任务在跑。
 func StartRegionCheck() *Job {
 	if !regionJobRunning.CompareAndSwap(false, true) {
@@ -37,170 +57,223 @@ func StartRegionCheck() *Job {
 	}
 	j := NewJob("识别歌手地区", "region")
 	j.HoldsRegionSlot.Store(true)
+	r := &regionRun{j: j}
 	out := Default.Submit(j, func(j *Job) {
 		// 不在闭包里 defer 释放 regionJobRunning：正常结束由 finish 的
 		// ReleaseQueuedSlots 统一释放（slotsReleased 保证只放一次）。在这里提前
 		// 放掉，等收尾再放一次时，可能把新任务刚抢到的槽位清掉，导致两个识别任务并发。
-		cfg, doneCfg := jobConfig(j)
-		defer doneCfg()
-
-		// 库里已有分类目录的艺人不需要联网：那是用户自己分过的，比任何查询都准。
-		known := map[string]bool{}
-		if root := organizeRootFromConfig(cfg); root != "" {
-			for k := range organize.ScanArtistRegions(root, organize.CategoryRulesFromConfig(cfg)) {
-				known[k] = true
-			}
-		}
-		cache := organize.LoadRegionCache()
-		// 只把本次查到的条目落盘，不用启动时的整份快照覆盖磁盘——否则任务运行
-		// 期间用户点「忘记某位艺人」删掉的条目会在任务结束时静默复活。
-		delta := map[string]organize.RegionEntry{}
-		// 细分层（华语/女歌手/…）要用到 MusicBrainz 的 gender/type；
-		// 老缓存里只有国家码，这类记录在开启细分时重查一遍。
-		sp, mode := organize.RegionSplitFromConfig(cfg)
-		// 细分是否真的用于某个分类，取决于库里已有结构（auto 模式）。
-		root := organizeRootFromConfig(cfg)
-		shape := organize.DetectSplitShape(root, organize.CategoryRulesFromConfig(cfg),
-			organize.LibraryAlbumDirs())
-
-		var tracks store.Obj
-		store.DbRead(func(db core.Obj) { tracks = store.DbTracks(db) })
-		names := map[string]string{} // 归一后的 key → 展示用的原名
-		for _, raw := range tracks {
-			t, ok := raw.(core.Obj)
-			if !ok {
-				continue
-			}
-			for _, field := range []string{"artist", "album_artist"} {
-				name := strings.TrimSpace(core.Str(t[field]))
-				if name == "" {
-					continue
-				}
-				key := organize.NormArtistKey(name)
-				if key == "" {
-					continue
-				}
-				if _, ok := names[key]; !ok {
-					names[key] = name
-				}
-			}
-		}
-
-		keys := make([]string, 0, len(names))
-		for k := range names {
-			if known[k] {
-				continue
-			}
-			if e, cached := cache[k]; cached {
-				// 有国家码但没性别/类型：开启细分时补查一次，其余直接跳过。
-				needGender := mode != organize.SplitOff && e.Code != "" && e.Gender == "" && e.Type == ""
-				if !needGender {
-					continue
-				}
-			}
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		if len(keys) > RegionJobMax {
-			keys = keys[:RegionJobMax]
-		}
-		j.SetTotal(len(keys))
-		if len(keys) == 0 {
-			j.SetStage("完成", "没有需要识别的艺人：库里已有分类或缓存里都有了")
-			j.SetSummary(core.Obj{"checked": 0, "found": 0, "notfound": 0, "failed": 0})
-			j.SetStatus("done")
-			return
-		}
-		j.SetStage("查询", "逐个查 MusicBrainz（公共接口限速，约每秒一个）…")
-
-		found, notFound, failed := 0, 0, 0
-		for i, key := range keys {
-			if j.Cancelled() {
-				break
-			}
-			name := names[key]
-			j.Tick(i+1, name)
-			// 继承任务上下文：取消任务时立刻中断在途请求，不必干等当前请求满 20 秒。
-			ctx, cancel := context.WithTimeout(j.Context(), regionLookupTimeout)
-			info, err := provider.MusicBrainzArtistInfoCtx(ctx, cfg, name)
-			cancel()
-			if err != nil {
-				failed++
-				if i < 5 {
-					j.LogP("warn", name+"：查询失败 "+err.Error(), "region_lookup_failed", core.Obj{"artist": name, "detail": err.Error()})
-				}
-				// 网络类失败不写缓存，下次还能重试。
-				continue
-			}
-			if info.Country == "" {
-				notFound++
-				// 查不到也记一笔，避免每次点按钮都重查同一批；note 里标明来源。
-				// gender/type 也留着：有的艺人没有国家码，但性别/组合仍然可判。
-				cache[key] = organize.RegionEntry{
-					Code: "", Area: info.Area, Gender: info.Gender, Type: info.Type, Name: name,
-					At: time.Now().Unix(), Source: "musicbrainz",
-				}
-				delta[key] = cache[key]
-				continue
-			}
-			found++
-			cache[key] = organize.RegionEntry{
-				Code: info.Country, Area: info.Area, Gender: info.Gender, Type: info.Type, Name: name,
-				At: time.Now().Unix(), Source: "musicbrainz",
-			}
-			delta[key] = cache[key]
-			j.LogP("info", name+" → "+info.Country+" "+info.Area+" "+
-				info.Type+" "+info.Gender, "region_matched", core.Obj{
-				"artist": name, "country": info.Country, "area": info.Area,
-				"type": info.Type, "gender": info.Gender,
-			})
-		}
-		cachedTotal := len(cache)
-		if n, err := organize.MergeRegionCache(delta); err != nil {
-			// 结果没落盘却报「完成」会让用户以为已经识别好了；明确置为失败。
-			msg := "地区缓存保存失败：" + err.Error()
-			j.LogP("error", msg, "region_cache_save_failed", core.Obj{"detail": err.Error()})
-			j.SetStageC("失败", msg, "region_cache_save_failed", core.Obj{"detail": err.Error()})
-			j.SetSummary(core.Obj{
-				"error": msg, "checked": len(keys), "found": found,
-				"notfound": notFound, "failed": failed + 1, "cached": cachedTotal,
-			})
-			j.SetStatus("error")
-			return
-		} else {
-			cachedTotal = n
-		}
-		m, def, _ := organize.RegionMapFromConfig(cfg)
-		// 和整理时用同一套对齐后的映射，汇总里的「可映射」才和实际落位一致。
-		if root := organizeRootFromConfig(cfg); root != "" {
-			m, def = organize.AlignRegionMap(root, m, def)
-		}
-		mapped, split := 0, 0
-		for _, e := range cache {
-			cat := organize.CategoryForCountry(e.Code, m, def)
-			if cat == "" {
-				continue
-			}
-			mapped++
-			if organize.SplitWanted(mode, sp, cat, shape) && organize.SubDirForEntry(e, sp) != "" {
-				split++
-			}
-		}
-		j.SetSummary(core.Obj{
-			"checked": len(keys), "found": found, "notfound": notFound,
-			"failed": failed, "cached": cachedTotal, "mapped": mapped, "split": split,
-		})
-		j.SetStageC("完成", "识别 "+itoa(len(keys))+" 位艺人：识别到 "+itoa(found)+
-			" 位，查不到 "+itoa(notFound)+" 位，失败 "+itoa(failed)+" 位；缓存Total "+
-			itoa(cachedTotal)+" 位，可映射到分类 "+itoa(mapped)+" 位（其中能分到性别/组合 "+
-			itoa(split)+" 位）", "region_done", core.Obj{"n": len(keys), "found": found, "notfound": notFound, "failed": failed, "cached": cachedTotal, "mapped": mapped, "split": split})
-		j.SetStatus("done")
+		r.execute()
 	})
 	if out == nil {
 		// 提交失败（队列满）时闭包不会执行，别把锁留在里面。
 		regionJobRunning.Store(false)
 	}
 	return out
+}
+
+// execute 准备输入 → 选出待查艺人 → 逐个查询 → 落盘 → 汇总。
+func (r *regionRun) execute() {
+	cfg, doneCfg := jobConfig(r.j)
+	defer doneCfg()
+	r.cfg = cfg
+	r.prepare()
+	if !r.selectKeys() {
+		return
+	}
+	r.j.SetTotal(len(r.keys))
+	r.j.SetStage("查询", "逐个查 MusicBrainz（公共接口限速，约每秒一个）…")
+	for i, key := range r.keys {
+		if r.j.Cancelled() {
+			break
+		}
+		r.lookupOne(i, key)
+	}
+	if !r.save() {
+		return
+	}
+	r.summarize()
+}
+
+// prepare 读已有分类、地区缓存与细分配置，并从曲目里收集艺人名。
+func (r *regionRun) prepare() {
+	// 细分层（华语/女歌手/…）要用到 MusicBrainz 的 gender/type；
+	// 老缓存里只有国家码，这类记录在开启细分时重查一遍。
+	r.sp, r.mode = organize.RegionSplitFromConfig(r.cfg)
+	r.root = organizeRootFromConfig(r.cfg)
+	// 细分是否真的用于某个分类，取决于库里已有结构（auto 模式）。
+	r.shape = organize.DetectSplitShape(r.root, organize.CategoryRulesFromConfig(r.cfg),
+		organize.LibraryAlbumDirs())
+	r.cache = organize.LoadRegionCache()
+	// 只把本次查到的条目落盘，不用启动时的整份快照覆盖磁盘——否则任务运行
+	// 期间用户点「忘记某位艺人」删掉的条目会在任务结束时静默复活。
+	r.delta = map[string]organize.RegionEntry{}
+	var tracks store.Obj
+	store.DbRead(func(db core.Obj) { tracks = store.DbTracks(db) })
+	r.names = collectArtistNames(tracks)
+}
+
+// collectArtistNames 从曲目里收集「归一 key → 原名」，同名归一结果只留第一个。
+func collectArtistNames(tracks store.Obj) map[string]string {
+	names := map[string]string{}
+	for _, raw := range tracks {
+		t, ok := raw.(core.Obj)
+		if !ok {
+			continue
+		}
+		for _, field := range []string{"artist", "album_artist"} {
+			name := strings.TrimSpace(core.Str(t[field]))
+			if name == "" {
+				continue
+			}
+			key := organize.NormArtistKey(name)
+			if key == "" {
+				continue
+			}
+			if _, ok := names[key]; !ok {
+				names[key] = name
+			}
+		}
+	}
+	return names
+}
+
+// selectKeys 挑出需要联网的艺人：库里已有分类目录的不查（用户自己分过的
+// 比任何查询都准）；缓存命中且不缺 gender/type 的也跳过。返回 false 表示
+// 没有待查艺人（已写完成结论）。
+func (r *regionRun) selectKeys() bool {
+	known := r.knownArtists()
+	keys := make([]string, 0, len(r.names))
+	for k := range r.names {
+		if known[k] {
+			continue
+		}
+		if e, cached := r.cache[k]; cached {
+			// 有国家码但没性别/类型：开启细分时补查一次，其余直接跳过。
+			needGender := r.mode != organize.SplitOff && e.Code != "" && e.Gender == "" && e.Type == ""
+			if !needGender {
+				continue
+			}
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if len(keys) > RegionJobMax {
+		keys = keys[:RegionJobMax]
+	}
+	r.keys = keys
+	if len(keys) > 0 {
+		return true
+	}
+	r.j.SetTotal(0)
+	r.j.SetStage("完成", "没有需要识别的艺人：库里已有分类或缓存里都有了")
+	r.j.SetSummary(core.Obj{"checked": 0, "found": 0, "notfound": 0, "failed": 0})
+	r.j.SetStatus("done")
+	return false
+}
+
+// knownArtists 返回库里已有分类目录的艺人 key。
+func (r *regionRun) knownArtists() map[string]bool {
+	known := map[string]bool{}
+	if r.root == "" {
+		return known
+	}
+	for k := range organize.ScanArtistRegions(r.root, organize.CategoryRulesFromConfig(r.cfg)) {
+		known[k] = true
+	}
+	return known
+}
+
+// lookupOne 查一位艺人并把结果写进缓存增量；网络失败不写缓存，下次还能重试。
+func (r *regionRun) lookupOne(i int, key string) {
+	name := r.names[key]
+	r.j.Tick(i+1, name)
+	// 继承任务上下文：取消任务时立刻中断在途请求，不必干等当前请求满 20 秒。
+	ctx, cancel := context.WithTimeout(r.j.Context(), regionLookupTimeout)
+	info, err := provider.MusicBrainzArtistInfoCtx(ctx, r.cfg, name)
+	cancel()
+	if err != nil {
+		r.failed++
+		if i < 5 {
+			r.j.LogP("warn", name+"：查询失败 "+err.Error(), "region_lookup_failed", core.Obj{"artist": name, "detail": err.Error()})
+		}
+		return
+	}
+	if info.Country == "" {
+		r.missed++
+		// 查不到也记一笔，避免每次点按钮都重查同一批；note 里标明来源。
+		// gender/type 也留着：有的艺人没有国家码，但性别/组合仍然可判。
+		r.remember(key, name, info, "")
+		return
+	}
+	r.found++
+	r.remember(key, name, info, info.Country)
+	r.j.LogP("info", name+" → "+info.Country+" "+info.Area+" "+
+		info.Type+" "+info.Gender, "region_matched", core.Obj{
+		"artist": name, "country": info.Country, "area": info.Area,
+		"type": info.Type, "gender": info.Gender,
+	})
+}
+
+// remember 写缓存与增量（两者同值：缓存供本轮判定命中，增量供落盘）。
+func (r *regionRun) remember(key, name string, info provider.MBArtistInfo, code string) {
+	e := organize.RegionEntry{
+		Code: code, Area: info.Area, Gender: info.Gender, Type: info.Type, Name: name,
+		At: time.Now().Unix(), Source: "musicbrainz",
+	}
+	r.cache[key] = e
+	r.delta[key] = e
+}
+
+// save 只把本次增量落盘。失败时明确置为失败：结果没落盘却报「完成」会让
+// 用户以为已经识别好了。返回 false 表示任务已置 error。
+func (r *regionRun) save() bool {
+	cached := len(r.cache)
+	n, err := organize.MergeRegionCache(r.delta)
+	if err == nil {
+		r.cachedTotal = n
+		return true
+	}
+	msg := "地区缓存保存失败：" + err.Error()
+	r.j.LogP("error", msg, "region_cache_save_failed", core.Obj{"detail": err.Error()})
+	r.j.SetStageC("失败", msg, "region_cache_save_failed", core.Obj{"detail": err.Error()})
+	r.j.SetSummary(core.Obj{
+		"error": msg, "checked": len(r.keys), "found": r.found,
+		"notfound": r.missed, "failed": r.failed + 1, "cached": cached,
+	})
+	r.j.SetStatus("error")
+	return false
+}
+
+// summarize 统计可映射到分类与可细分到性别/组合的艺人数，并写完成结论。
+func (r *regionRun) summarize() {
+	m, def, _ := organize.RegionMapFromConfig(r.cfg)
+	// 和整理时用同一套对齐后的映射，汇总里的「可映射」才和实际落位一致。
+	if r.root != "" {
+		m, def = organize.AlignRegionMap(r.root, m, def)
+	}
+	mapped, split := 0, 0
+	for _, e := range r.cache {
+		cat := organize.CategoryForCountry(e.Code, m, def)
+		if cat == "" {
+			continue
+		}
+		mapped++
+		if organize.SplitWanted(r.mode, r.sp, cat, r.shape) && organize.SubDirForEntry(e, r.sp) != "" {
+			split++
+		}
+	}
+	n := len(r.keys)
+	params := core.Obj{"n": n, "found": r.found, "notfound": r.missed, "failed": r.failed,
+		"cached": r.cachedTotal, "mapped": mapped, "split": split}
+	r.j.SetSummary(core.Obj{
+		"checked": n, "found": r.found, "notfound": r.missed,
+		"failed": r.failed, "cached": r.cachedTotal, "mapped": mapped, "split": split,
+	})
+	r.j.SetStageC("完成", "识别 "+itoa(n)+" 位艺人：识别到 "+itoa(r.found)+
+		" 位，查不到 "+itoa(r.missed)+" 位，失败 "+itoa(r.failed)+" 位；缓存Total "+
+		itoa(r.cachedTotal)+" 位，可映射到分类 "+itoa(mapped)+" 位（其中能分到性别/组合 "+
+		itoa(split)+" 位）", "region_done", params)
+	r.j.SetStatus("done")
 }
 
 // organizeRootFromConfig 取整理目标根（复用配置，失败返回空串）。
