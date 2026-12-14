@@ -117,6 +117,8 @@ func NewJob(title, kind string) *Job {
 func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job {
 	j.Run = fn
 	m.mu.Lock()
+	// 记住归属的 Manager：finish 里所有队列/槽位操作都走它，不读包级 Default。
+	j.owner = m
 	m.MaxPar = jobMaxParallel()
 	if len(m.Running) < m.MaxPar {
 		// NewJob 已先把 queued 状态暴露给取消接口；首次运行也必须原子认领，
@@ -175,7 +177,7 @@ func (m *Manager) markZombie(j *Job, msg string) {
 		if stop != nil {
 			stop()
 		}
-		Default.DropQueued(j.ID)
+		m.DropQueued(j.ID)
 		j.ReleaseQueuedSlots()
 		return
 	}
@@ -231,31 +233,40 @@ func (m *Manager) finish(j *Job) {
 			stop()
 		}
 		j.ReleaseQueuedSlots()
-		Default.mu.Lock()
-		delete(Default.Running, j.ID)
-		Default.lastDone = j
+		// 收尾只碰自己归属的 Manager：测试与多实例会把包级 Default 整个替换，
+		// 若在这里读 Default，异步 finish 会与替换写并发（-race 必报）。
+		mgr := j.owner
+		if mgr == nil {
+			mgr = m
+		}
+		if mgr == nil {
+			mgr = Default
+		}
+		mgr.mu.Lock()
+		delete(mgr.Running, j.ID)
+		mgr.lastDone = j
 		var next *Job
-		if len(Default.Queue) > 0 {
+		if len(mgr.Queue) > 0 {
 			// claimRunning 与 RequestCancel 共用 q.mu，取消不会 resurrect。
 			// 认领失败的项（已被取消/已收尾）必须从队列摘掉，否则它会一直
 			// 占着队列位置、把后面任务的 queue_pos 虚增。
-			kept := Default.Queue[:0]
-			for _, q := range Default.Queue {
+			kept := mgr.Queue[:0]
+			for _, q := range mgr.Queue {
 				if next == nil && q.claimRunning() {
 					next = q
-					Default.Running[q.ID] = q
+					mgr.Running[q.ID] = q
 					continue
 				}
 				kept = append(kept, q)
 			}
-			Default.Queue = kept
+			mgr.Queue = kept
 		}
-		Default.mu.Unlock()
+		mgr.mu.Unlock()
 		if j.Kind == "download" || j.Kind == "auto" {
 			go notify.SendJobNotification(j.Snapshot())
 		}
 		if next != nil {
-			go Default.Exec(next)
+			go mgr.Exec(next)
 		}
 	})
 }

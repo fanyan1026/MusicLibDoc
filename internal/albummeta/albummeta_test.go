@@ -112,3 +112,24 @@ func TestLimitStrings(t *testing.T) {
 		t.Fatalf("上限大于长度时不应截断：%v", got)
 	}
 }
+
+// TestAlbumMetaKeyNonLatin 非拉丁文字专辑名不能塌成空键：key 为空会让匹配全灭，
+// 且「同名最多 3 条」的去重按空键计数，第 4 张起整张跳过。
+func TestAlbumMetaKeyNonLatin(t *testing.T) {
+	cases := map[string]string{
+		"夜に駆ける":           "夜に駆ける",   // 日文假名
+		"사랑을 했다":          "사랑을했다",  // 谚文
+		"Группа крови":       "группакрови", // 西里尔
+		"中最靚聲 DSD": "中最靓声dsd",
+	}
+	for in, want := range cases {
+		if got := AlbumMetaKey(in); got != want {
+			t.Errorf("AlbumMetaKey(%q)=%q，应为 %q", in, got, want)
+		}
+	}
+	// 纯符号仍然要清空（否则「---」这种目录名会变成一张真专辑）
+	if got := AlbumMetaKey("---"); got != "" {
+		t.Errorf("纯符号应清空，实际 %q", got)
+	}
+}
+

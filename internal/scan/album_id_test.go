@@ -108,3 +108,27 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 		checkGroup(t, tracks[1:], id2, aid2)
 	})
 }
+
+// TestGroupKeyNonLatin 分组键必须保留所有字母：写死 a-z/汉字时，纯西里尔/谚文
+// 的歌手名 key 为空，歌手全塌进「其他」，专辑也合并成同一张卡。
+func TestGroupKeyNonLatin(t *testing.T) {
+	cases := map[string]string{
+		"Группа крови": "группакрови",
+		"사랑을 했다":     "사랑을했다",
+		"夜に駆ける":      "夜に駆ける",
+		"AC/DC":      "acdc",
+	}
+	for in, want := range cases {
+		if got := groupKey(in); got != want {
+			t.Errorf("groupKey(%q)=%q，应为 %q", in, got, want)
+		}
+	}
+	// 纯符号仍然是空键（不能变成一张真专辑的分组）
+	if got := groupKey("-*-"); got != "" {
+		t.Errorf("纯符号应为空，实际 %q", got)
+	}
+	// 两个不同的俄文专辑必须分到不同组
+	if groupKey("Группа крови") == groupKey("Звезда") {
+		t.Error("不同非拉丁专辑名不应得到同一个分组键")
+	}
+}

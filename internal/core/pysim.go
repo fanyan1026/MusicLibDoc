@@ -134,9 +134,10 @@ func PyBlocks(a, b []string) [][3]int {
 	return newSeqMatcher(a, b).getMatchingBlocks()
 }
 
-// 假名/谚文必须保留：只留汉字+ASCII 时，纯假名或纯谚文的标题/艺人会被滤成
-// 空串，difflib 对空序列返回 1.0，不同日韩歌就会互相「满分匹配」。
-var allowedCharsRe = regexp.MustCompile(`[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}A-Za-z0-9]+`)
+// 只保留「字母 + ASCII 数字」：这里必须用 \p{L} 而不是列脚本。列成
+// 汉字+假名+谚文时，纯俄文/希腊文/泰文标题会被滤成空串，两条完全不同的歌
+// 都变空串互相「满分匹配」或恒 0 分（拿不到歌词）。
+var allowedCharsRe = regexp.MustCompile(`[\p{L}0-9]+`)
 
 // pSim 在 providers.sim 口径上统一繁简，只留汉字/字母/数字，小写后按 difflib 算比例。
 func PSim(a, b string) float64 {

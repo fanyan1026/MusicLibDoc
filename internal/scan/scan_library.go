@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"runtime"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,7 +13,98 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-var WalkFiles = filepath.Walk
+// WalkFiles 是遍历入口，测试会替换它注入「读不了的目录」。
+var WalkFiles = walkFollow
+
+// walkFollow 和 filepath.Walk 一致，唯一区别是「指向目录的软链接」会被跟进。
+// 曲库常见做法是把一张专辑软链到另一个卷（/音乐/歌手/叶惠美 -> /vol2/pool/xxx）：
+// filepath.Walk 用 Lstat，不跟软链，这样的目录既不是 IsDir() 也没有音频扩展名，
+// 会被当成普通文件静默丢掉——整库替换后这些曲目算「已删除」，人工标记、核对
+// 结论、专辑匹配一起没了。跟进时按真实路径去重，软链成环不会无限递归。
+func walkFollow(root string, fn filepath.WalkFunc) error {
+	// 已进过的目录（按文件标识比较，软链/junction 与真实路径都算同一个）。
+	// 只在「跟进软链」时线性查一次：软链数量远小于目录数，不会变成 O(n²) 热点。
+	var visited []os.FileInfo
+	var walk func(p string) error
+	walk = func(p string) error {
+		info, lerr := os.Lstat(p)
+		if lerr != nil {
+			return fn(p, nil, lerr)
+		}
+		info, isDirLink, terr := walkResolve(p, info)
+		if terr != nil {
+			// 断链：按「读不到」上报，进 SkippedDirs 保住旧记录。
+			return fn(p, info, terr)
+		}
+		if isDirLink && walkVisited(info, visited) {
+			return nil // 软链成环，或同一目录被两个名字链到：不再进第二遍
+		}
+		if err := fn(p, info, nil); err != nil {
+			if err == filepath.SkipDir {
+				return nil
+			}
+			return err
+		}
+		if !info.IsDir() {
+			return nil
+		}
+		visited = append(visited, info)
+		ents, err := os.ReadDir(p)
+		if err != nil {
+			// 目录读不了：交回上层记录并跳过，不影响兄弟目录。
+			if cerr := fn(p, info, err); cerr != nil && cerr != filepath.SkipDir {
+				return cerr
+			}
+			return nil
+		}
+		for _, e := range ents {
+			cerr := walk(filepath.Join(p, e.Name()))
+			if cerr == filepath.SkipAll {
+				return cerr
+			}
+			if cerr != nil && cerr != filepath.SkipDir {
+				return cerr
+			}
+		}
+		return nil
+	}
+	err := walk(root)
+	if err == filepath.SkipAll || err == filepath.SkipDir {
+		// 与 filepath.Walk 一致：这两个哨兵都表示「停在这里，不算失败」。
+		return nil
+	}
+	return err
+}
+
+// walkResolve 把 Lstat 的 info 解析成「目标」的 info。
+// 返回 isDirLink 表示这是一个指向目录的软链（需要跟进去）。
+func walkResolve(p string, info os.FileInfo) (os.FileInfo, bool, error) {
+	isLink := info.Mode()&os.ModeSymlink != 0
+	if !isLink && runtime.GOOS == "windows" && !info.IsDir() {
+		// Windows 的目录 junction 不会被 Go 报成 ModeSymlink（也不算 IsDir），
+		// 只能再 Stat 一次看目标；Linux 上没有这个开销。
+		if ti, err := os.Stat(p); err == nil && ti.IsDir() {
+			info, isLink = ti, true
+		}
+	}
+	if !isLink {
+		return info, false, nil
+	}
+	ti, err := os.Stat(p)
+	if err != nil {
+		return info, false, err
+	}
+	return ti, ti.IsDir(), nil
+}
+
+func walkVisited(info os.FileInfo, visited []os.FileInfo) bool {
+	for _, v := range visited {
+		if os.SameFile(info, v) {
+			return true
+		}
+	}
+	return false
+}
 
 // skippedDir 记录遍历中因权限等原因读不了、被跳过的子目录/文件。
 // 单个子目录不可访问不应拖垮整个音乐根目录：直接跳过并把路径和原因写进

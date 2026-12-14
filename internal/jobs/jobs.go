@@ -61,6 +61,10 @@ type Job struct {
 	HoldsCueSlot    atomic.Bool
 	HoldsRegionSlot atomic.Bool
 	slotsReleased   atomic.Bool
+	// owner 是提交该任务的 Manager，收尾时按它释放槽位、调度下一任务。
+	// 不能靠包级 Default：测试与多实例场景会把 Default 整个换掉，异步 finish
+	// 再去读 Default 就是数据竞争（go test -race 会在 cleanup 处报冲突）。
+	owner *Manager
 	// ctx / stop 让任务可以中断在途的歌词源 HTTP 请求；stop 在取消或结束时调用。
 	ctx  context.Context
 	stop context.CancelFunc

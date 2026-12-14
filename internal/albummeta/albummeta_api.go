@@ -1,6 +1,7 @@
 package albummeta
 
 import (
+	"unicode"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -136,8 +137,10 @@ func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
 	}, nil
 }
 
-// AlbumMetaKey 等价 albummeta._key：去噪音 + 中文数字转阿拉伯 + 只留 0-9a-z 与汉字。
+// AlbumMetaKey 等价 albummeta._key：去噪音 + 中文数字转阿拉伯 + 只留字母与数字。
 // 必须先做繁简转换——本地可能是繁体（恒星的恆心/时光機/雌雄同體），平台是简体，不转换就匹配不上。
+// 过滤用 unicode.IsLetter 而不是「a-z + 汉字区间」：假名/谚文/西里尔专辑名会让
+// key 恒为空，匹配全灭；且「同名最多 3 条」的去重按空键计数，第 4 张起被跳过。
 func AlbumMetaKey(s string) string {
 	base := scan.NumeralToDigits(scan.CleanAlbumName(core.ToSimplified(s)))
 	if base == "" {
@@ -145,7 +148,7 @@ func AlbumMetaKey(s string) string {
 	}
 	var b strings.Builder
 	for _, r := range strings.ToLower(base) {
-		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 0x4e00 && r <= 0x9fa5) {
+		if unicode.IsLetter(r) || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 		}
 	}

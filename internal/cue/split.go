@@ -485,9 +485,6 @@ func buildArgs(src, dst string, t Track, dur float64, cover string, sh *Sheet, t
 		args = append(args, "-ss", trimFloat(t.Start))
 	}
 	args = append(args, "-i", src)
-	if dur > 0 {
-		args = append(args, "-t", trimFloat(dur))
-	}
 	var coverArgs []string
 	if cover != "" {
 		coverArgs = []string{"-i", cover, "-map", "0:a:0", "-map", "1:v:0",
@@ -496,6 +493,12 @@ func buildArgs(src, dst string, t Track, dur float64, cover string, sh *Sheet, t
 		coverArgs = []string{"-map", "0:a:0", "-vn"}
 	}
 	args = append(args, coverArgs...)
+	// -t 必须写在所有 -i 之后（输出侧的时长限制）。放在 -i src 后面时，
+	// 它会被当成「下一个输入」的选项：带封面时 -t 落到封面输入上，音频
+	// 一点没截，每轨都变成「本轨起点到整轨结尾」，标签与音频全错。
+	if dur > 0 {
+		args = append(args, "-t", trimFloat(dur))
+	}
 	args = append(args, "-c:a", "flac", "-compression_level", "8")
 	// 标签：整轨标签往往只有专辑级的，逐轨的 TITLE/PERFORMER 都写进去，
 	// 后面「预览整理」就是靠这些标签算路径的。

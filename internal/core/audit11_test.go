@@ -75,3 +75,17 @@ func TestDurationMissingRenormalized(t *testing.T) {
 		t.Fatalf("标题/艺人都满分的候选在时长缺失时应接近 100，实际 %v", got)
 	}
 }
+
+// TestPSimNonLatin 纯西里尔/泰文标题不能被滤成空串：两边都空时 PSim 会退成
+// 0（拿不到歌词），或按 difflib 语义变 1.0（不同歌互相满分）。
+func TestPSimNonLatin(t *testing.T) {
+	if v := PSim("Группа крови", "Группа крови"); v < 0.99 {
+		t.Fatalf("同一条西里尔标题应近似 1，实际 %.3f", v)
+	}
+	if v := PSim("Группа крови", "Звезда по имени Солнце"); v > 0.5 {
+		t.Fatalf("不同西里尔标题不能高分，实际 %.3f", v)
+	}
+	if v := PSim("สวัสดีชาวโลก", "ราตรีสวัสดิ์"); v > 0.5 {
+		t.Fatalf("不同泰文标题不能高分，实际 %.3f", v)
+	}
+}
