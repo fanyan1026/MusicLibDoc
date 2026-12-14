@@ -50,10 +50,6 @@
       "lines": 103,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/albummeta/metadata_scrape.go:ScrapeAudioTagsRange": {
-      "lines": 161,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/core/lrc_bilingual.go:bilingualPairs": {
       "lines": 85,
       "why": "历史巨型函数，待按步骤拆分"
