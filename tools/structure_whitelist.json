@@ -206,10 +206,6 @@
       "lines": 158,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/jobs/jobs_organize.go:StartOrganize": {
-      "lines": 190,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/jobs/jobs_quickfix.go:StartQuickFix": {
       "lines": 66,
       "why": "历史巨型函数，待按步骤拆分"
