@@ -42,10 +42,6 @@
       "lines": 68,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/albummeta/albummeta_slots.go:TrackSlotMap": {
-      "lines": 135,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/albummeta/albummeta_slots.go:refineSlotsByDuration": {
       "lines": 103,
       "why": "历史巨型函数，待按步骤拆分"

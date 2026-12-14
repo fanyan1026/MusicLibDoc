@@ -40,129 +40,19 @@ func splitBracketHead(s string) string {
 
 // TrackSlotMap 等价 albummeta.track_slot_map：本地曲目对到平台曲目表槽位。
 func TrackSlotMap(tracks []Obj, meta Obj) (map[string]Obj, string) {
-	var songs []string
-	if list, ok := meta["songs"].([]interface{}); ok {
-		for _, x := range list {
-			songs = append(songs, core.Str(x))
-		}
-	} else if list, ok := meta["songs"].([]string); ok {
-		songs = list
-	}
+	songs := slotSongNames(meta)
 	if len(songs) == 0 {
 		return map[string]Obj{}, "no_songs"
 	}
-	var smeta []SongMeta
-	if list, ok := meta["songs_meta"].([]interface{}); ok {
-		for _, x := range list {
-			m, ok := x.(Obj)
-			if !ok {
-				if mm, ok2 := x.(map[string]interface{}); ok2 {
-					m = Obj(mm)
-				}
-			}
-			if m == nil {
-				continue
-			}
-			smeta = append(smeta, SongMeta{ID: core.Str(m["id"]), Name: core.Str(m["name"]),
-				Duration: core.NumOr(m["duration"], 0)})
-		}
-	}
-	slots := map[string][]int{}
-	for i, s := range songs {
-		if k := core.VerifySongKey(s); k != "" {
-			slots[k] = append(slots[k], i+1)
-		}
-	}
+	smeta := metaSongMeta(meta)
+	slots := slotIndex(songs)
 	out := map[string]Obj{}
 	used := map[int]bool{}
-	strong, weak := 0, 0
-	info := func(i int, how string) Obj {
-		d := Obj{"no": i, "title": songs[i-1], "song_id": "", "duration": 0.0, "how": how}
-		if i-1 < len(smeta) {
-			d["song_id"] = smeta[i-1].ID
-			d["duration"] = smeta[i-1].Duration
-		}
-		return d
-	}
-	// 本地按音轨号排序
-	seq := make([]Obj, len(tracks))
-	copy(seq, tracks)
-	noOf := func(t Obj) int {
-		s := strings.TrimLeft(core.Str(t["track_no"]), "0")
-		if s == "" {
-			return 0
-		}
-		n, err := strconv.Atoi(s)
-		if err != nil {
-			return 0
-		}
-		return n
-	}
-	sort.SliceStable(seq, func(i, j int) bool {
-		ni, nj := noOf(seq[i]), noOf(seq[j])
-		if ni != nj {
-			return ni < nj
-		}
-		return core.Str(seq[i]["title"]) < core.Str(seq[j]["title"])
-	})
-	var aElems, bElems []string
-	for i, t := range seq {
-		k := core.VerifySongKey(core.Str(t["title"]))
-		if k == "" {
-			k = strconv.Itoa(i)
-		}
-		aElems = append(aElems, k)
-	}
-	for i, s := range songs {
-		k := core.VerifySongKey(s)
-		if k == "" {
-			k = strconv.Itoa(i)
-		}
-		bElems = append(bElems, k)
-	}
-	for _, blk := range core.PyBlocks(aElems, bElems) {
-		for k := 0; k < blk[2]; k++ {
-			t := seq[blk[0]+k]
-			i := blk[1] + k + 1
-			out[core.Str(t["id"])] = info(i, "strong")
-			used[i] = true
-			strong++
-		}
-	}
-	for _, t := range seq {
-		if _, ok := out[core.Str(t["id"])]; ok {
-			continue
-		}
-		for i, s := range songs {
-			n := i + 1
-			if used[n] {
-				continue
-			}
-			if similarTitle(core.Str(t["title"]), s) {
-				out[core.Str(t["id"])] = info(n, "weak")
-				used[n] = true
-				weak++
-				break
-			}
-		}
-	}
-	for _, t := range seq {
-		if _, ok := out[core.Str(t["id"])]; ok {
-			continue
-		}
-		var cand []int
-		for _, i := range slots[core.VerifySongKey(core.Str(t["title"]))] {
-			if !used[i] {
-				cand = append(cand, i)
-			}
-		}
-		if len(cand) == 1 {
-			n := cand[0]
-			out[core.Str(t["id"])] = info(n, "weak")
-			used[n] = true
-			weak++
-		}
-	}
+	// 本地按音轨号排序，再依次做三段映射：块对齐 → 同名 → 唯一残留槽位。
+	seq := orderTracksByNumber(tracks)
+	fillByBlocks(seq, songs, smeta, out, used)
+	weak := fillByTitle(seq, songs, smeta, out, used)
+	weak += fillByUniqueSlot(seq, songs, smeta, slots, out, used)
 	if len(smeta) > 0 {
 		refineSlotsByDuration(seq, smeta, songs, out)
 	}
@@ -174,6 +64,130 @@ func TrackSlotMap(tracks []Obj, meta Obj) (map[string]Obj, string) {
 	}
 	return out, kind
 }
+
+// slotSongNames 取平台曲目名列表，兼容 []interface{} 与 []string。
+func slotSongNames(meta Obj) []string {
+	switch list := meta["songs"].(type) {
+	case []interface{}:
+		out := make([]string, 0, len(list))
+		for _, x := range list {
+			out = append(out, core.Str(x))
+		}
+		return out
+	case []string:
+		return list
+	}
+	return nil
+}
+
+// slotInfo 组装一个槽位记录：第 i 首（1 起）的名称、单曲 id 与时长。
+func slotInfo(songs []string, smeta []SongMeta, i int, how string) Obj {
+	d := Obj{"no": i, "title": songs[i-1], "song_id": "", "duration": 0.0, "how": how}
+	if i-1 < len(smeta) {
+		d["song_id"] = smeta[i-1].ID
+		d["duration"] = smeta[i-1].Duration
+	}
+	return d
+}
+
+// slotIndex 把「归一曲名 → 槽位号」建成索引，同名多首都在里面。
+func slotIndex(songs []string) map[string][]int {
+	slots := map[string][]int{}
+	for i, s := range songs {
+		if k := core.VerifySongKey(s); k != "" {
+			slots[k] = append(slots[k], i+1)
+		}
+	}
+	return slots
+}
+
+// elemsOf 把标题归一后作为对齐序列的元素；归一出空串时用序号占位。
+func elemsOf(src []string, indexes []string) []string {
+	out := make([]string, len(src))
+	for i, s := range src {
+		k := core.VerifySongKey(s)
+		if k == "" {
+			k = indexes[i]
+		}
+		out[i] = k
+	}
+	return out
+}
+
+// fillByBlocks 用最长公共块把本地曲目与平台曲目整段对齐（strong）。
+func fillByBlocks(seq []Obj, songs []string, smeta []SongMeta, out map[string]Obj, used map[int]bool) int {
+	local := make([]string, len(seq))
+	for i, t := range seq {
+		local[i] = core.Str(t["title"])
+	}
+	n := 0
+	for _, blk := range core.PyBlocks(elemsOf(local, seqIndexes(len(seq))), elemsOf(songs, seqIndexes(len(songs)))) {
+		for k := 0; k < blk[2]; k++ {
+			t := seq[blk[0]+k]
+			i := blk[1] + k + 1
+			out[core.Str(t["id"])] = slotInfo(songs, smeta, i, "strong")
+			used[i] = true
+			n++
+		}
+	}
+	return n
+}
+
+// seqIndexes 生成 "0","1",… 作为归一失败时的占位元素。
+func seqIndexes(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = strconv.Itoa(i)
+	}
+	return out
+}
+
+// fillByTitle 给块对齐没覆盖到的曲目按相似标题找未被占用的槽位（weak）。
+func fillByTitle(seq []Obj, songs []string, smeta []SongMeta, out map[string]Obj, used map[int]bool) int {
+	n := 0
+	for _, t := range seq {
+		if _, ok := out[core.Str(t["id"])]; ok {
+			continue
+		}
+		for i, s := range songs {
+			no := i + 1
+			if used[no] {
+				continue
+			}
+			if similarTitle(core.Str(t["title"]), s) {
+				out[core.Str(t["id"])] = slotInfo(songs, smeta, no, "weak")
+				used[no] = true
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+// fillByUniqueSlot 标题只剩一个空槽位时直接认领（weak）。
+func fillByUniqueSlot(seq []Obj, songs []string, smeta []SongMeta, slots map[string][]int, out map[string]Obj, used map[int]bool) int {
+	n := 0
+	for _, t := range seq {
+		if _, ok := out[core.Str(t["id"])]; ok {
+			continue
+		}
+		var cand []int
+		for _, i := range slots[core.VerifySongKey(core.Str(t["title"]))] {
+			if !used[i] {
+				cand = append(cand, i)
+			}
+		}
+		if len(cand) != 1 {
+			continue
+		}
+		out[core.Str(t["id"])] = slotInfo(songs, smeta, cand[0], "weak")
+		used[cand[0]] = true
+		n++
+	}
+	return n
+}
+
 func refineSlotsByDuration(loc []Obj, smeta []SongMeta, songs []string, out map[string]Obj) int {
 	changed := 0
 	owner := map[int]string{}
