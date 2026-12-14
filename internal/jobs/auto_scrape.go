@@ -30,21 +30,48 @@ func RunAutoScrapeCycle() {
 	if Default.ActiveByKind("scan") != nil || Default.ActiveByKind("auto") != nil || Default.ActiveByKind("download") != nil {
 		return
 	}
-	prev := dbSnapshot()
-	scanJob := StartScan(prev, false, "自动刮削 · 扫描", "std")
-	if scanJob == nil {
-		msg := "已有扫描任务在进行，本轮跳过"
-		setAutoScrapeState("scan_busy", msg, autoStatePart("auto_scan_busy", msg, nil))
-		return
-	}
-	if !waitJob(scanJob, autoScrapeScanWait) {
-		msg := fmt.Sprintf("扫描超过 %d 分钟没有完成，已终止", int(autoScrapeScanWait/time.Minute))
-		setAutoScrapeState("scan_error", msg, autoStatePart("auto_scan_timeout", msg, core.Obj{"minutes": int(autoScrapeScanWait / time.Minute)}))
+	if !autoScrapePhaseScan() {
 		return
 	}
 	// 同一轮只取一份配置快照：以前 batch 用扫描前的配置、tag_fix 用扫描后的最新
 	// 配置，同一轮里两套语义。这里统一用这份，改动要等下一轮才生效。
 	cfg := store.LoadConfig()
+	batch := autoScrapeBatchSize(cfg)
+	candidates, ok := autoScrapeCandidates(batch)
+	if !ok {
+		return
+	}
+	autoJob := autoScrapeStart(cfg, candidates)
+	if autoJob == nil {
+		return
+	}
+	if !waitJob(autoJob, autoScrapeCycleWait) {
+		msg := fmt.Sprintf("全自动整理超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
+		setAutoScrapeState("auto_error", msg, autoStatePart("auto_cycle_timeout", msg, core.Obj{"hours": int(autoScrapeCycleWait / time.Hour)}))
+		return
+	}
+	autoScrapeReport(autoJob, candidates)
+}
+
+// autoScrapePhaseScan 起一轮增量扫描并等它结束；返回 false 表示本轮跳过。
+func autoScrapePhaseScan() bool {
+	prev := dbSnapshot()
+	scanJob := StartScan(prev, false, "自动刮削 · 扫描", "std")
+	if scanJob == nil {
+		msg := "已有扫描任务在进行，本轮跳过"
+		setAutoScrapeState("scan_busy", msg, autoStatePart("auto_scan_busy", msg, nil))
+		return false
+	}
+	if !waitJob(scanJob, autoScrapeScanWait) {
+		msg := fmt.Sprintf("扫描超过 %d 分钟没有完成，已终止", int(autoScrapeScanWait/time.Minute))
+		setAutoScrapeState("scan_error", msg, autoStatePart("auto_scan_timeout", msg, core.Obj{"minutes": int(autoScrapeScanWait / time.Minute)}))
+		return false
+	}
+	return true
+}
+
+// autoScrapeBatchSize 取本轮批量上限：1..1000，默认 200。
+func autoScrapeBatchSize(cfg core.Obj) int {
 	a, _ := cfg["auto_scrape"].(core.Obj)
 	batch := int(core.NumOr(a["max_batch"], 200))
 	if batch < 1 {
@@ -53,7 +80,12 @@ func RunAutoScrapeCycle() {
 	if batch > 1000 {
 		batch = 1000
 	}
+	return batch
+}
 
+// autoScrapeCandidates 挑出本轮要跑自动刮削的曲目，并落「只需记基线」的签名。
+// 返回 false 表示本轮到此为止（基线保存失败或没有候选）。
+func autoScrapeCandidates(batch int) ([]string, bool) {
 	now := dbSnapshot()
 	tracks := store.DbTracks(now)
 	candidates, markSeen := autoScrapePick(tracks, batch)
@@ -63,17 +95,21 @@ func RunAutoScrapeCycle() {
 		if err := MarkAutoSeen(markSeen); err != nil {
 			msg := "自动刮削基线保存失败：" + err.Error()
 			setAutoScrapeState("error", msg, autoStatePart("auto_baseline_save_failed", msg, nil))
-			return
+			return nil, false
 		}
 	}
 	if len(candidates) == 0 {
 		msg := "没有新增、变更或待处理曲目"
 		setAutoScrapeState("none", msg, autoStatePart("auto_none", msg, nil))
-		return
+		return nil, false
 	}
+	return candidates, true
+}
 
+// autoScrapeStart 起全自动整理任务；已有同域任务时返回 nil 并落状态。
+func autoScrapeStart(cfg core.Obj, candidates []string) *Job {
 	title := fmt.Sprintf("自动刮削（%d 首）", len(candidates))
-	autoJob := StartAuto(core.Obj{
+	j := StartAuto(core.Obj{
 		"ids": candidates, "download": true, "local_fix": true,
 		"album_match": true, "instrumental": true,
 		// tag_fix 尊重全局设置 tag_write（默认 false）。用户在设置页开了就自动写 tag。
@@ -81,72 +117,80 @@ func RunAutoScrapeCycle() {
 		"fill_meta": true, "title": title,
 		"title_code": "auto_scrape_job", "title_params": core.Obj{"n": len(candidates)},
 	}, title)
-	if autoJob == nil {
+	if j == nil {
 		msg := "已有全自动或扫描任务在进行，本轮跳过"
 		setAutoScrapeState("auto_busy", msg, autoStatePart("auto_job_busy", msg, nil))
-		return
 	}
-	if !waitJob(autoJob, autoScrapeCycleWait) {
-		msg := fmt.Sprintf("全自动整理超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
-		setAutoScrapeState("auto_error", msg, autoStatePart("auto_cycle_timeout", msg, core.Obj{"hours": int(autoScrapeCycleWait / time.Hour)}))
-		return
-	}
-	st := autoJob.GetStatus()
+	return j
+}
+
+// autoScrapeReport 按任务结束状态决定本轮记账与摘要。
+func autoScrapeReport(j *Job, candidates []string) {
+	st := j.GetStatus()
 	// waitJob 超时时任务可能仍在 running；必须走快照读，不能直接读字段，
 	// 否则与任务 goroutine 的 SetSummary/SetStage 构成 data race。
-	view := autoJob.Snapshot()
+	view := j.Snapshot()
 	s := ""
 	if summary, _ := view["summary"].(core.Obj); summary != nil {
 		s = core.Str(summary["scope"]) + "；" + core.Str(view["stage"])
 	}
-	// 只有正常完成才记账：失败、取消或超时的半途结果绝不能写成 auto_sig，
-	// 否则下一轮会以为这些曲目已处理完而永远不再重试。
 	jobPart := jobMessagePart(view)
 	var parts []core.Obj
-	if st == "done" {
-		// 曲库写盘失败时本轮不能记账：文件一个字节没改，写 auto_sig/try 等于
-		// 把「没写入」永久标成已处理，3 轮后还会放弃重试（磁盘满/只读挂载
-		// 这种可恢复故障就再也修不好了）。
-		saveFailed := 0
-		if summary, _ := view["summary"].(core.Obj); summary != nil {
-			saveFailed = int(core.NumOr(summary["save_failed"], 0))
-		}
-		if saveFailed > 0 {
-			st = "error"
-			msg := fmt.Sprintf("曲库保存失败 %d 首，本轮不记账，下一轮重试", saveFailed)
-			s = msg + "；" + s
-			parts = append(parts, autoStatePart("auto_save_failed", msg, core.Obj{"n": saveFailed}))
-			if jobPart != nil {
-				parts = append(parts, jobPart)
-			}
-		} else if err := MarkAutoResult(CompletedAutoIDs(autoJob, candidates)); err != nil {
-			st = "error"
-			s = "自动刮削结果保存失败：" + err.Error()
-			parts = append(parts, autoStatePart("auto_result_save_failed", "自动刮削结果保存失败", nil))
-		} else if done := AutoDoneIDs(autoJob); len(done) > 0 && len(done) < len(CompletedAutoIDs(autoJob, candidates)) {
-			// done_ids 只含任务结束时真的不再需要处理的曲目；其余本轮试过但没修好的
-			// 仍会按 try 计数重试，这里给用户一个「完成几首」的口径。
-			msg := fmt.Sprintf("完成 %d 首，其余仍待处理", len(done))
-			s = msg + "；" + s
-			parts = append(parts, autoStatePart("auto_done_partial", msg, core.Obj{"n": len(done)}))
-			if jobPart != nil {
-				parts = append(parts, jobPart)
-			}
-		} else if jobPart != nil {
-			// 正常完成：摘要里的范围/阶段/计数都在任务消息码里，直接复用，
-			// 不再为自动刮削单写一套模板。
-			parts = append(parts, jobPart)
-		}
-	} else if st == "cancelled" {
+	switch st {
+	case "done":
+		st, s, parts = autoScrapeDone(j, candidates, view, jobPart, s)
+	case "cancelled":
 		// 取消不记账；也不要沿用半途的 stage 文案（会拼出「首轮扫描中；已取消」）。
 		s = "已取消，本轮未记账，下一轮仍会重试这些曲目"
 		parts = append(parts, autoStatePart("auto_cancelled", s, nil))
-	} else {
+	default:
 		// 失败的半途结果按 error 记账；waitJob 超时（任务仍在 running）同样处理。
 		st = "error"
 		parts = append(parts, autoStatePart("auto_cycle_failed", s, nil))
 	}
 	setAutoScrapeState(st, s, parts...)
+}
+
+// autoScrapeDone 处理「任务正常结束」的分支。只有正常完成才记账：失败、取消或
+// 超时的半途结果绝不能写成 auto_sig，否则下一轮会以为这些曲目已处理完而永远
+// 不再重试。
+func autoScrapeDone(j *Job, candidates []string, view, jobPart core.Obj, s string) (string, string, []core.Obj) {
+	st := "done"
+	var parts []core.Obj
+	// 曲库写盘失败时本轮不能记账：文件一个字节没改，写 auto_sig/try 等于
+	// 把「没写入」永久标成已处理，3 轮后还会放弃重试（磁盘满/只读挂载
+	// 这种可恢复故障就再也修不好了）。
+	saveFailed := 0
+	if summary, _ := view["summary"].(core.Obj); summary != nil {
+		saveFailed = int(core.NumOr(summary["save_failed"], 0))
+	}
+	if saveFailed > 0 {
+		msg := fmt.Sprintf("曲库保存失败 %d 首，本轮不记账，下一轮重试", saveFailed)
+		parts = append(parts, autoStatePart("auto_save_failed", msg, core.Obj{"n": saveFailed}))
+		return "error", msg + "；" + s, appendPart(parts, jobPart)
+	}
+	if err := MarkAutoResult(CompletedAutoIDs(j, candidates)); err != nil {
+		parts = append(parts, autoStatePart("auto_result_save_failed", "自动刮削结果保存失败", nil))
+		return "error", "自动刮削结果保存失败：" + err.Error(), parts
+	}
+	// done_ids 只含任务结束时真的不再需要处理的曲目；其余本轮试过但没修好的
+	// 仍会按 try 计数重试，这里给用户一个「完成几首」的口径。
+	if done := AutoDoneIDs(j); len(done) > 0 && len(done) < len(CompletedAutoIDs(j, candidates)) {
+		msg := fmt.Sprintf("完成 %d 首，其余仍待处理", len(done))
+		parts = append(parts, autoStatePart("auto_done_partial", msg, core.Obj{"n": len(done)}))
+		return st, msg + "；" + s, appendPart(parts, jobPart)
+	}
+	// 正常完成：摘要里的范围/阶段/计数都在任务消息码里，直接复用，
+	// 不再为自动刮削单写一套模板。
+	return st, s, appendPart(parts, jobPart)
+}
+
+// appendPart 追加可空的摘要段：nil 段直接跳过。
+func appendPart(parts []core.Obj, p core.Obj) []core.Obj {
+	if p != nil {
+		parts = append(parts, p)
+	}
+	return parts
 }
 
 // jobMessagePart 把任务快照里的 message_code / message_params 转成摘要的一段，
