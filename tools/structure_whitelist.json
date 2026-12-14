@@ -6,10 +6,6 @@
   },
   "files": {},
   "funcs": {
-    "internal/albummeta/albummeta_api.go:AlbumVersionsForAPI": {
-      "lines": 95,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/albummeta/albummeta_api.go:ResolveAlbumsEx": {
       "lines": 116,
       "why": "历史巨型函数，待按步骤拆分"

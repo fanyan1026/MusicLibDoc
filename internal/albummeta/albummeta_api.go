@@ -270,99 +270,131 @@ func stripFallbackPrefix(s string) string {
 
 // AlbumVersionsForAPI /api/album/versions 同步返回（与 Python app.py 字段一致）。
 func AlbumVersionsForAPI(cfg Obj, albumID, albumNameQ, artistQ, platforms string) Obj {
+	tracks := albumTracksOf(albumID)
+	if len(tracks) == 0 {
+		return albumVersionsMissing(albumID, albumNameQ, artistQ)
+	}
+	// 库里的 artist/tag_album 可能是扫描时标签为空、用多层目录名兜底留下的旧值，
+	// 所以检索前按 path 实时读一次真实标签纠正，不必全库重扫（path 来自库记录可信）。
+	first := realTagsForTrack(tracks[0])
+	who := albumArtistQuery(first, artistQ)
+	hint := albumQueryHint(first, albumNameQ)
+	localTitles := albumLocalTitles(tracks)
+	plats := albumPlatformFilter(platforms)
+	versions := albumVersionsPy(cfg, who, hint, localTitles, len(tracks), 8, 16, plats)
+	versionsAny := make([]interface{}, 0, len(versions))
+	for _, v := range versions {
+		versionsAny = append(versionsAny, v)
+	}
+	return Obj{
+		"album_id": albumID, "hint": core.Str(first["album_name"]), "query": hint, "artist": who,
+		"local_count": len(tracks), "local_titles": core.ToAnySlice(localTitles),
+		"current": albumMetaFor(albumID), "versions": versionsAny,
+		"artist_albums": albumArtistAlbums(cfg, who, hint, plats),
+	}
+}
+
+// albumTracksOf 取这张专辑在库里的全部曲目（按 album_id 匹配）。
+func albumTracksOf(albumID string) []Obj {
 	var tracks []Obj
 	for _, t := range TrackList() {
 		if core.Str(t["album_id"]) == albumID {
 			tracks = append(tracks, t)
 		}
 	}
-	if len(tracks) == 0 {
-		// 不能返回 nil：JSON 会变成 null，前端读 versions.length 会直接报
-		// “Cannot read properties of null (reading 'length')”。给空数组和明确原因。
-		return Obj{"album_id": albumID, "error": "这张专辑已不在曲库里，请先重新扫描音乐库",
-			"versions": []interface{}{}, "artist_albums": []interface{}{},
-			"local_count": 0, "local_titles": []interface{}{}, "current": Obj{},
-			"hint": albumNameQ, "query": albumNameQ, "artist": artistQ}
+	return tracks
+}
+
+// albumVersionsMissing 是专辑已不在曲库时的返回体。
+// 不能返回 nil：JSON 会变成 null，前端读 versions.length 会直接报
+// “Cannot read properties of null (reading 'length')”。给空数组和明确原因。
+func albumVersionsMissing(albumID, albumNameQ, artistQ string) Obj {
+	return Obj{"album_id": albumID, "error": "这张专辑已不在曲库里，请先重新扫描音乐库",
+		"versions": []interface{}{}, "artist_albums": []interface{}{},
+		"local_count": 0, "local_titles": []interface{}{}, "current": Obj{},
+		"hint": albumNameQ, "query": albumNameQ, "artist": artistQ}
+}
+
+// albumMetaFor 取库里已存的专辑元数据，没有就给空对象（前端按空值处理）。
+func albumMetaFor(albumID string) Obj {
+	if m, ok := LoadAlbumMeta()[albumID].(Obj); ok {
+		return m
 	}
-	first := tracks[0]
-	// 同单曲检索：库里的 artist/tag_album 可能是扫描时标签空、用多层目录名
-	// 兜底留下的旧值（如「2006 - Forever 新歌+精选 2CD」）。检索前按曲目
-	// path 实时读一次文件真实标签纠正，不必全库重扫；path 来自库记录可信。
-	first = realTagsForTrack(first)
-	current := LoadAlbumMeta()[albumID]
-	cur := Obj{}
-	if m, ok := current.(Obj); ok {
-		cur = m
+	return Obj{}
+}
+
+// albumArtistQuery 决定用谁去平台检索：前端显式传的艺人优先；
+// 否则用音频标签原值 —— album_artist 是归一化后的 Main，旧库里可能被
+// featCutRe 误截断（"Taylor Swi"），拿它搜平台会失配。
+func albumArtistQuery(first Obj, artistQ string) string {
+	if who := strings.TrimSpace(artistQ); who != "" {
+		return who
 	}
-	who := strings.TrimSpace(artistQ)
-	if who == "" {
-		// 优先用音频标签原值：album_artist 是 parseArtist 归一化后的 Main，
-		// 旧曲库里可能存着被 featCutRe 误截断的 "Taylor Swi"，拿它搜平台会失配。
-		// tag_artist/artist 是未截断的标签原值。
-		for _, k := range []string{"tag_artist", "artist", "album_artist"} {
-			if v := strings.TrimSpace(core.Str(first[k])); v != "" {
-				who = v
-				break
-			}
+	for _, k := range []string{"tag_artist", "artist", "album_artist"} {
+		if v := strings.TrimSpace(core.Str(first[k])); v != "" {
+			return v
 		}
 	}
-	hint := albumQueryHint(first, albumNameQ)
-	var localTitles []string
+	return ""
+}
+
+// albumLocalTitles 取本地曲目名用于与平台曲目表比对。和 first 一样实时读一次
+// 真实标签：老库里 title 可能是标签空时用文件名兜底留下的歌手名，拿去比对会 0 命中。
+func albumLocalTitles(tracks []Obj) []string {
+	titles := make([]string, 0, len(tracks))
 	for _, t := range tracks {
-		// 和 first 一样实时读一次真实标签：老库里 title 可能是扫描时标签空、
-		// 用文件名最后一段兜底留下的歌手名（如整张 Taylor Swift 的曲目 title
-		// 全是「Taylor Swift」），拿去和平台曲目表比对会 0 命中、还显示一串
-		// 重复的歌手名。path 来自库记录可信，读失败沿用库值。
 		t = realTagsForTrack(t)
 		ti := core.Str(t["title"])
 		if ti == "" {
 			ti = core.Str(t["name"])
 		}
-		localTitles = append(localTitles, ti)
+		titles = append(titles, ti)
+	}
+	return titles
+}
+
+// albumPlatformFilter 把前端的平台参数转成候选展示名：空或 all 表示不限平台。
+func albumPlatformFilter(platforms string) []string {
+	if platforms == "" || platforms == "all" {
+		return nil
 	}
 	var plats []string
-	if platforms != "" && platforms != "all" {
-		for _, p := range strings.Split(platforms, ",") {
-			switch strings.TrimSpace(p) {
-			case "netease", "网易云":
-				plats = append(plats, "网易云")
-			case "qq", "QQ音乐":
-				plats = append(plats, "QQ音乐")
-			}
+	for _, p := range strings.Split(platforms, ",") {
+		switch strings.TrimSpace(p) {
+		case "netease", "网易云":
+			plats = append(plats, "网易云")
+		case "qq", "QQ音乐":
+			plats = append(plats, "QQ音乐")
 		}
 	}
-	versions := albumVersionsPy(cfg, who, hint, localTitles, len(tracks), 8, 16, plats)
-	var versionsAny = []interface{}{}
-	for _, v := range versions {
-		versionsAny = append(versionsAny, v)
-	}
-	var artistAlbums = []interface{}{}
+	return plats
+}
+
+// albumArtistAlbums 组装「同艺人的其它专辑」：先取通用检索结果，
+// 限定 QQ 时再补一批 QQ 歌手专辑里与检索词相近的（与 1.8.38 app.py 一致）。
+func albumArtistAlbums(cfg Obj, who, hint string, plats []string) []interface{} {
+	out := []interface{}{}
 	for _, a := range albumSearchArtist(cfg, who, 12) {
 		if a.Artist != "" && core.PSim(who, a.Artist) < 0.5 {
 			continue
 		}
-		artistAlbums = append(artistAlbums, Obj{"source": a.Source, "id": a.ID, "name": a.Name,
+		out = append(out, Obj{"source": a.Source, "id": a.ID, "name": a.Name,
 			"artist": a.Artist, "size": a.Size, "year": a.Year})
 	}
-	// 限定 QQ 时，再补一批 QQ 歌手专辑里与检索词相近的（与 1.8.38 app.py 一致）
-	if contains(plats, "QQ音乐") {
-		extra := []interface{}{}
-		for _, a := range qqArtistAlbums(cfg, who, 0) {
-			if hint != "" && core.PSim(hint, a.Name) >= 0.55 {
-				extra = append(extra, Obj{"source": a.Source, "id": a.ID, "name": a.Name,
-					"artist": a.Artist, "size": a.Size, "year": a.Year})
-			}
-		}
-		if len(extra) > 8 {
-			extra = extra[:8]
-		}
-		artistAlbums = append(artistAlbums, extra...)
+	if !contains(plats, "QQ音乐") {
+		return out
 	}
-	return Obj{
-		"album_id": albumID, "hint": core.Str(first["album_name"]), "query": hint, "artist": who,
-		"local_count": len(tracks), "local_titles": core.ToAnySlice(localTitles),
-		"current": cur, "versions": versionsAny, "artist_albums": artistAlbums,
+	extra := []interface{}{}
+	for _, a := range qqArtistAlbums(cfg, who, 0) {
+		if hint != "" && core.PSim(hint, a.Name) >= 0.55 {
+			extra = append(extra, Obj{"source": a.Source, "id": a.ID, "name": a.Name,
+				"artist": a.Artist, "size": a.Size, "year": a.Year})
+		}
 	}
+	if len(extra) > 8 {
+		extra = extra[:8]
+	}
+	return append(out, extra...)
 }
 
 // ResolveAlbums 批量规范化（同步版本，供全自动任务内部复用）。
