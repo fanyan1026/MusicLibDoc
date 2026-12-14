@@ -54,10 +54,6 @@
       "lines": 85,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/core/matchrules.go:AnalyzeLyric": {
-      "lines": 139,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/core/matchrules.go:EnrichCandidates": {
       "lines": 94,
       "why": "历史巨型函数，待按步骤拆分"

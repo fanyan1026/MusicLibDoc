@@ -52,112 +52,168 @@ func RoundN(v float64, n int) float64 {
 	return math.RoundToEven(v*pow) / pow
 }
 
-// analyzeLyric 等价 match.analyze_lyric。
+// lyricJudge 是一份候选歌词的打分过程：解析结果、时长与各分项累加。
+type lyricJudge struct {
+	p        Parsed
+	text     string
+	duration float64
+	last     float64
+
+	score      float64
+	sync       bool
+	bilingual  bool
+	lines      int
+	adsHit     []string
+	coverage   float64
+	tailGap    float64
+	secPerLine float64
+	reasons    []string
+}
+
+// AnalyzeLyric 等价 match.analyze_lyric。
 func AnalyzeLyric(text string, track Obj, candDuration float64) Quality {
-	var reasons []string
-	p := ParseText(text)
-	duration := candDuration
-	if duration <= 0 {
-		duration = NumOr(track["duration"], 0)
+	j := &lyricJudge{p: ParseText(text), text: text, score: 55.0}
+	j.duration = candDuration
+	if j.duration <= 0 {
+		j.duration = NumOr(track["duration"], 0)
 	}
-	if len(p.Entries) == 0 || !p.HasTimeline {
+	if len(j.p.Entries) == 0 || !j.p.HasTimeline {
 		// 这不是「含广告」，是「没有时间轴」：得分 0、明确淘汰原因。
 		return Quality{NoTimeline: true, Reasons: []string{"没有可识别的时间轴"}}
 	}
-	sync := hasEffectiveLyricEntries(p)
-	if !sync {
-		reasons = append(reasons, "没有有效歌词正文")
+	j.sync = hasEffectiveLyricEntries(j.p)
+	if !j.sync {
+		j.reasons = append(j.reasons, "没有有效歌词正文")
 	}
-	score := 55.0
+	j.scoreLines()
+	j.penalizeAds()
+	j.penalizeNoise()
+	j.analyzeTimeline()
+	j.checkBilingual()
+	j.penalizeRepeats()
+	return j.quality()
+}
+
+// scoreLines 按行数加减分：行多加分，行过少扣分并写原因。
+func (j *lyricJudge) scoreLines() {
 	// 行数只统计有效正文：纯音乐占位行不算，否则会先吃「行数≥8 +8」
 	// 再在下面被扣 25，评分口径前后矛盾。
-	lines := 0
-	for _, e := range p.Entries {
+	for _, e := range j.p.Entries {
 		t := strings.TrimSpace(e.Text)
 		if t != "" && !matchNoiseLine.MatchString(t) {
-			lines++
+			j.lines++
 		}
 	}
-	if lines >= 8 {
-		score += 8
-	} else if lines <= 3 {
-		score -= 15
-		reasons = append(reasons, fmt.Sprintf("歌词行数过少（%d 行）", lines))
+	if j.lines >= 8 {
+		j.score += 8
+	} else if j.lines <= 3 {
+		j.score -= 15
+		j.reasons = append(j.reasons, fmt.Sprintf("歌词行数过少（%d 行）", j.lines))
 	}
-	adsHit := adHits(text)
-	if len(adsHit) > 0 {
-		pen := float64(6 * len(adsHit))
-		if pen > 20 {
-			pen = 20
-		}
-		score -= pen
-		top := adsHit
-		if len(top) > 3 {
-			top = top[:3]
-		}
-		reasons = append(reasons, "含推广/噪声音："+strings.Join(top, "、"))
+}
+
+// penalizeAds 推广/噪声音扣分，单次最多扣 20，原因只列前三个词。
+func (j *lyricJudge) penalizeAds() {
+	j.adsHit = adHits(j.text)
+	if len(j.adsHit) == 0 {
+		return
 	}
-	for _, e := range p.Entries {
+	pen := float64(6 * len(j.adsHit))
+	if pen > 20 {
+		pen = 20
+	}
+	j.score -= pen
+	top := j.adsHit
+	if len(top) > 3 {
+		top = top[:3]
+	}
+	j.reasons = append(j.reasons, "含推广/噪声音："+strings.Join(top, "、"))
+}
+
+// penalizeNoise 纯音乐占位行扣 25 分，只扣一次。
+func (j *lyricJudge) penalizeNoise() {
+	for _, e := range j.p.Entries {
 		if matchNoiseLine.MatchString(strings.TrimSpace(e.Text)) {
-			score -= 25
-			reasons = append(reasons, "歌词为纯音乐占位")
+			j.score -= 25
+			j.reasons = append(j.reasons, "歌词为纯音乐占位")
 			break
 		}
 	}
-	var coverage, secPerLine, tailGap float64
-	last := p.Entries[len(p.Entries)-1].Start
-	if duration > 0 {
-		coverage = last / duration
-		if coverage > 1.2 {
-			coverage = 1.2
-		}
-		tailGap = duration - last
-		den := lines
-		if den < 1 {
-			den = 1
-		}
-		// 每行占多少秒（行密度），不是行间平均间隔。
-		secPerLine = duration / float64(den)
-		if last > duration+15 {
-			score -= 10
-			reasons = append(reasons, fmt.Sprintf("末行超出时长 %.0fs", last-duration))
-		} else if coverage >= 0.55 {
-			score += 12
-			pct := coverage * 100
-			if pct > 100 {
-				pct = 100
-			}
-			reasons = append(reasons, fmt.Sprintf("时间轴覆盖 %.0f%%", pct))
-		} else if coverage < 0.3 {
-			score -= 10
-			reasons = append(reasons, fmt.Sprintf("时间轴仅覆盖 %.0f%%，疑似截断", coverage*100))
-		}
-		if secPerLine >= 2 && secPerLine <= 14 {
-			score += 6
-		} else if secPerLine < 0.8 {
-			score -= 5
-			reasons = append(reasons, fmt.Sprintf("平均 %.1fs 一行，时间轴偏密", secPerLine))
-		}
+}
+
+// analyzeTimeline 按末行与音频时长的关系加减分，并算出覆盖率/行密度。
+func (j *lyricJudge) analyzeTimeline() {
+	j.last = j.p.Entries[len(j.p.Entries)-1].Start
+	if j.duration <= 0 {
+		return
 	}
+	j.coverage = j.last / j.duration
+	if j.coverage > 1.2 {
+		j.coverage = 1.2
+	}
+	j.tailGap = j.duration - j.last
+	den := j.lines
+	if den < 1 {
+		den = 1
+	}
+	// 每行占多少秒（行密度），不是行间平均间隔。
+	j.secPerLine = j.duration / float64(den)
+	j.scoreCoverage()
+	j.scoreDensity()
+}
+
+func (j *lyricJudge) scoreCoverage() {
+	switch {
+	case j.last > j.duration+15:
+		j.score -= 10
+		j.reasons = append(j.reasons, fmt.Sprintf("末行超出时长 %.0fs", j.last-j.duration))
+	case j.coverage >= 0.55:
+		j.score += 12
+		pct := j.coverage * 100
+		if pct > 100 {
+			pct = 100
+		}
+		j.reasons = append(j.reasons, fmt.Sprintf("时间轴覆盖 %.0f%%", pct))
+	case j.coverage < 0.3:
+		j.score -= 10
+		j.reasons = append(j.reasons, fmt.Sprintf("时间轴仅覆盖 %.0f%%，疑似截断", j.coverage*100))
+	}
+}
+
+func (j *lyricJudge) scoreDensity() {
+	if j.secPerLine >= 2 && j.secPerLine <= 14 {
+		j.score += 6
+	} else if j.secPerLine < 0.8 {
+		j.score -= 5
+		j.reasons = append(j.reasons, fmt.Sprintf("平均 %.1fs 一行，时间轴偏密", j.secPerLine))
+	}
+}
+
+// checkBilingual 同一时间戳出现多行视为双语字幕：组数达到 lines/6（至少 2）才计。
+func (j *lyricJudge) checkBilingual() {
 	starts := map[float64]bool{}
 	dup := 0
-	for _, e := range p.Entries {
+	for _, e := range j.p.Entries {
 		if starts[e.Start] {
 			dup++
 		}
 		starts[e.Start] = true
 	}
-	minDup := lines / 6
+	minDup := j.lines / 6
 	if minDup < 2 {
 		minDup = 2
 	}
-	bilingual := dup >= minDup
-	if bilingual {
-		score += 4
-		reasons = append(reasons, fmt.Sprintf("含双语字幕（%d 组）", dup))
+	j.bilingual = dup >= minDup
+	if j.bilingual {
+		j.score += 4
+		j.reasons = append(j.reasons, fmt.Sprintf("含双语字幕（%d 组）", dup))
 	}
+}
+
+// penalizeRepeats 连续三行以上相同视为重复抓取，扣 4×行数（上限 15）。
+func (j *lyricJudge) penalizeRepeats() {
 	var texts []string
-	for _, e := range p.Entries {
+	for _, e := range j.p.Entries {
 		if e.Text != "" {
 			texts = append(texts, NormKey(e.Text))
 		}
@@ -173,24 +229,30 @@ func AnalyzeLyric(text string, track Obj, candDuration float64) Quality {
 			run = 1
 		}
 	}
-	if maxRun >= 3 {
-		pen := float64(4 * maxRun)
-		if pen > 15 {
-			pen = 15
-		}
-		score -= pen
-		reasons = append(reasons, fmt.Sprintf("存在连续重复 %d 行，疑似重复抓取", maxRun))
+	if maxRun < 3 {
+		return
 	}
+	pen := float64(4 * maxRun)
+	if pen > 15 {
+		pen = 15
+	}
+	j.score -= pen
+	j.reasons = append(j.reasons, fmt.Sprintf("存在连续重复 %d 行，疑似重复抓取", maxRun))
+}
+
+// quality 收口分数并把各分项按展示精度归整。
+func (j *lyricJudge) quality() Quality {
+	score := j.score
 	if score < 0 {
 		score = 0
 	}
 	if score > 100 {
 		score = 100
 	}
-	return Quality{Score: Round1(score), Sync: sync, Lines: lines,
-		Coverage: RoundN(coverage, 2), Last: RoundN(last, 2), Duration: RoundN(duration, 2),
-		TailGap: Round1(tailGap), SecPerLine: Round1(secPerLine), Ads: len(adsHit) > 0,
-		Bilingual: bilingual, Reasons: reasons}
+	return Quality{Score: Round1(score), Sync: j.sync, Lines: j.lines,
+		Coverage: RoundN(j.coverage, 2), Last: RoundN(j.last, 2), Duration: RoundN(j.duration, 2),
+		TailGap: Round1(j.tailGap), SecPerLine: Round1(j.secPerLine), Ads: len(j.adsHit) > 0,
+		Bilingual: j.bilingual, Reasons: j.reasons}
 }
 
 // TimelineOK 等价 match.timeline_ok：覆盖 ≥60% 或尾部空白 ≤60s，
