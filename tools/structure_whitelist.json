@@ -24,18 +24,6 @@
     "internal/media/write_tags.go": {
       "lines": 656,
       "why": "历史巨型文件，待按职责拆分"
-    },
-    "internal/organize/execute.go": {
-      "lines": 718,
-      "why": "历史巨型文件，待按职责拆分"
-    },
-    "internal/organize/plan.go": {
-      "lines": 621,
-      "why": "历史巨型文件，待按职责拆分"
-    },
-    "internal/organize/regions.go": {
-      "lines": 695,
-      "why": "历史巨型文件，待按职责拆分"
     }
   },
   "funcs": {
@@ -395,12 +383,12 @@
       "lines": 206,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/organize/plan.go:PlanFile": {
-      "lines": 139,
+    "internal/organize/organize_region_map.go:AlignRegionMap": {
+      "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/organize/regions.go:AlignRegionMap": {
-      "lines": 63,
+    "internal/organize/plan.go:PlanFile": {
+      "lines": 139,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/organize/seed.go:loadSeedArtists": {
