@@ -102,10 +102,6 @@
       "lines": 123,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_intake.go:handleIntakeRecent": {
-      "lines": 126,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server_intake.go:handleIntakeRevert": {
       "lines": 96,
       "why": "历史巨型函数，待按步骤拆分"

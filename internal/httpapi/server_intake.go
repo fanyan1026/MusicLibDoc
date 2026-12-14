@@ -5,13 +5,12 @@ package httpapi
 
 import (
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-
-	"net/http"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
@@ -116,124 +115,17 @@ func handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 		return
 	}
-	limit := 50
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		// Query 里是字符串，core.NumOr 不解析字符串；0 必须被当成 0（不截断），
-		// 不能再回落到默认 50。
-		if n, cerr := strconv.Atoi(raw); cerr == nil {
-			limit = n
-		}
-		if limit < 0 {
-			limit = 50
-		}
-		if limit > 1200 {
-			limit = 1200
-		}
-	}
-	offset := 0
-	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
-		if n, cerr := strconv.Atoi(raw); cerr == nil && n > 0 {
-			offset = n
-		}
-	}
-	scope := r.URL.Query().Get("scope")
-	var entries []intake.Entry
-	total, truncated, hasMore := 0, false, false
-	albumCounts := map[string]int{}
-	switch scope {
-	case "queue", "confirmed":
-		var all []intake.Entry
-		if scope == "queue" {
-			all = led.Queue(0)
-		} else {
-			all = led.Confirmed(0)
-		}
-		total = len(all)
-		for _, e := range all {
-			albumCounts[intakeAlbumKey(e.Dst)]++
-		}
-		entries, hasMore = intakePage(all, offset, limit)
-		truncated = hasMore
-	default:
-		// 不带 scope 的老接口也按完整集合算 total；limit 只控制返回条数。
-		all := led.List(0, r.URL.Query().Get("source"), r.URL.Query().Get("status"))
-		total = len(all)
-		for _, e := range all {
-			albumCounts[intakeAlbumKey(e.Dst)]++
-		}
-		entries, hasMore = intakePage(all, offset, limit)
-		truncated = hasMore
-	}
-
-	tracksByPath := map[string]core.Obj{}
-	store.DbRead(func(db core.Obj) {
-		for _, raw := range store.DbTracks(db) {
-			t, ok := raw.(core.Obj)
-			if !ok {
-				continue
-			}
-			if p := core.Str(t["path"]); p != "" {
-				tracksByPath[p] = t
-			}
-		}
-	})
-
+	q := parseIntakeQuery(r)
+	entries, total, albumCounts, hasMore := intakeSelect(led, q)
+	tracks := intakeTracksByPath()
 	items := make([]core.Obj, 0, len(entries))
 	for _, e := range entries {
-		o := core.Obj{
-			"id": e.ID, "at": e.At, "source": e.Source,
-			"src": viewerPath(r, e.Src), "dst": viewerPath(r, e.Dst), "size": e.Size,
-			"status": e.Status, "note": e.Note, "review": e.Review,
-			"job_id": e.JobID,
-		}
-		if len(e.NoteParts) > 0 {
-			parts := make([]interface{}, 0, len(e.NoteParts))
-			for _, p := range e.NoteParts {
-				part := core.Obj{"note_code": p.Code, "text": p.Text}
-				if len(p.Params) > 0 {
-					part["note_params"] = p.Params
-				}
-				parts = append(parts, part)
-			}
-			o["note_parts"] = parts
-		}
-		albumKey := intakeAlbumKey(e.Dst)
-		o["album_key"] = albumKey
-		if n := albumCounts[albumKey]; n > 0 {
-			o["album_count"] = n
-		}
-		if len(e.Sidecars) > 0 {
-			// 只报文件名：完整路径对用户没意义，还占屏幕。
-			names := make([]interface{}, 0, len(e.Sidecars))
-			for _, sc := range e.Sidecars {
-				names = append(names, filepath.Base(sc))
-			}
-			o["sidecars"] = names
-		}
-		if t, ok := tracksByPath[e.Dst]; ok {
-			o["in_library"] = true
-			o["track_status"] = core.Str(t["status"])
-			o["lrc"] = core.Str(t["lrc_path"]) != "" || core.Str(t["inline_key"]) != ""
-			o["auto_at"] = core.NumOr(t["auto_at"], 0)
-			o["auto_try"] = core.NumOr(t["auto_try"], 0)
-			o["issues"] = t["issues"]
-			o["album"] = core.Str(t["album"])
-			o["title"] = core.Str(t["name"])
-			// 工作台改标签要拿库里现值回填（文件标签与曲库索引同源，扫描后一致）。
-			o["tag_title"] = core.Str(t["tag_title"])
-			o["tag_artist"] = core.Str(t["tag_artist"])
-			o["tag_album"] = core.Str(t["tag_album"])
-			o["album_artist_tag"] = core.Str(t["album_artist_tag"])
-			o["artist"] = core.Str(t["artist"])
-			o["track_no"] = core.Str(t["track_no"])
-			o["disc"] = core.Str(t["disc"])
-		}
-		items = append(items, o)
+		items = append(items, intakeItem(r, e, albumCounts, tracks))
 	}
 	WriteJSON(w, 200, core.Obj{
 		"items": items, "queue": len(led.Queue(0)),
-		"confirmed": len(led.Confirmed(0)), "total": total, "truncated": truncated,
-		"offset": offset, "has_more": hasMore,
+		"confirmed": len(led.Confirmed(0)), "total": total, "truncated": hasMore,
+		"offset": q.offset, "has_more": hasMore,
 	})
 }
 
