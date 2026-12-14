@@ -5,9 +5,15 @@
 i18n.js 也会被登录页引用（登录页不加载 app.js），保证未登录时也能用同一份文案表。
 glue 阶段零逻辑：不插入任何行、不重排、不改写内容。
 
+--native 额外产出「原生 ES module」形态（web/native/ + web/native.html）：
+每个分段一个真模块文件，靠 import 图决定加载顺序，不再拼成单文件。
+它和 app.js 并存，只用于验证 / 排障；默认加载路径仍然是 app.js。
+
 用法：
-    python tools/build_web.py           # 拼接并覆盖 web/app.js、web/i18n.js
-    python tools/build_web.py --check   # 只校验两个产物是否与 src 一致
+    python tools/build_web.py                # 拼接并覆盖 web/app.js、web/i18n.js
+    python tools/build_web.py --check         # 只校验产物是否与 src 一致
+    python tools/build_web.py --native        # 额外产出原生 ESM 形态
+    python tools/build_web.py --native --check
 """
 import hashlib
 import os
@@ -47,6 +53,29 @@ ESM_EXPORT_LIST = re.compile(r"^export\s*\{[^}]*\}\s*;\s*\r?\n?", re.M)
 
 def strip_header_decls(text):
     return EMPTY_BLOCK.sub("", HEADER_DECL.sub("", text))
+
+
+def ns_attach_lines(groups):
+    """按头部 @export 生成「把成员挂回 MLD 命名空间」的语句（拼接与原生两种形态共用）。"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        from segment_ns import parse_member
+    finally:
+        sys.path.pop(0)
+    chain, assigns = [], []
+    for ns, members in groups:
+        parts = ns.split(".")
+        for i in range(1, len(parts) + 1):
+            path = ".".join(parts[:i])
+            line = f"MLD.{path} = MLD.{path} || {{}};"
+            if line not in chain:
+                chain.append(line)
+        pairs = []
+        for spec in members:
+            public, local = parse_member(spec)
+            pairs.append(public if public == local else f"{public}: {local}")
+        assigns.append(f"Object.assign(MLD.{ns}, {{ {', '.join(pairs)} }});")
+    return chain + assigns
 
 
 def wrap_esm(name, text, nsmap, member_ns):
@@ -96,26 +125,13 @@ def wrap_esm(name, text, nsmap, member_ns):
     body = ESM_EXPORT_LIST.sub("", body)
     body = ESM_EXPORT.sub("", body).strip("\n")
 
-    chain, assigns = [], []
-    for ns, members in groups:
-        parts = ns.split(".")
-        for i in range(1, len(parts) + 1):
-            path = ".".join(parts[:i])
-            line = f"MLD.{path} = MLD.{path} || {{}};"
-            if line not in chain:
-                chain.append(line)
-        pairs = []
-        for spec in members:
-            public, local = parse_member(spec)
-            pairs.append(public if public == local else f"{public}: {local}")
-        assigns.append(f"Object.assign(MLD.{ns}, {{ {', '.join(pairs)} }});")
+    chain = ns_attach_lines(groups)
 
     head = "(function (MLD) {\n"
     if dests:
         head += "\n".join(dests) + "\n\n"
     tail = ("\n/* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */\n"
             + "\n".join(chain) + "\n"
-            + "\n".join(assigns) + "\n"
             + "})(window.MLD = window.MLD || {});\n")
     return head + body + tail
 
@@ -192,6 +208,132 @@ def report(label, path, text, count=None):
     print(f"{label}：{prefix}{len(text)} 字节 / sha256={hashlib.sha256(text.encode('utf-8')).hexdigest()[:12]}")
 
 
+# ---------------------------------------------------------------- 原型：原生 ES module
+#
+# 拼接产物（app.js）是默认加载路径；这里额外产出「每段一个真模块文件」的形态，
+# 用来验证 import 图本身能不能直接跑起来，也是将来真切的兜底形态。
+#
+# 三个和拼接模式不同的地方：
+#   1. 没有 IIFE 参数，模块内的 `MLD` 由 `import { MLD } from "./00-mld.js"` 提供；
+#   2. 加载顺序不再由 CUTS 决定，改由 import 图决定——所以每段都要显式 import 自己的
+#      依赖段（deps.json 的 provider 列表），否则「A 段顶层读 B 段挂的东西」会读空；
+#   3. 数据体（state / pages / shared）由 00-state 建立，凡是用到 MLD.state 的段都要
+#      先 import 它，这一条不进 deps.json（数据体不算依赖），必须在这里补上。
+NATIVE_DIR = os.path.join(WEB, "native")
+NATIVE_PAGE = os.path.join(WEB, "native.html")
+NATIVE_ROOT_FILE = "00-mld.js"
+NATIVE_ENTRY_FILE = "app.mjs"
+I18N_IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*[\"']\./00-i18n\.js[\"']\s*;\s*\r?\n?", re.M)
+
+
+def native_sources():
+    """按 CUTS 顺序读出每段的原始源码（不做 IIFE 包装）。"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        from split_web import CUTS
+    finally:
+        sys.path.pop(0)
+    out = []
+    for name, _ in CUTS:
+        path = os.path.join(SRC, name)
+        if not os.path.exists(path):
+            continue
+        out.append((name, read(path)))
+    return out
+
+
+def native_module_map():
+    """deps.json 的 provider 列表：谁直接用了谁（成员级）。"""
+    import json
+    path = os.path.join(SRC, "deps.json")
+    if not os.path.exists(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        return json.loads(f.read()).get("segments", {})
+
+
+def native_outputs():
+    """生成 web/native/ 下的全部模块文件与 web/native.html。"""
+    deps = native_module_map()
+    if deps is None:
+        raise ValueError("缺少 web-src/deps.json，先运行 python tools/check_segment_deps.py --write-manifest")
+    sources = native_sources()
+    files = {}
+
+    files["native/" + NATIVE_ROOT_FILE] = (
+        "/* 原生 ES module 构建产物：全局容器。由 tools/build_web.py --native 生成，勿手改。 */\n"
+        "/* i18n.js 是普通脚本，先于模块执行，会把 MLD.i18n 挂上；这里只保证容器存在。 */\n"
+        "const MLD = (globalThis.MLD = globalThis.MLD || {});\n"
+        "export { MLD };\n"
+    )
+
+    for name, text in sources:
+        if not name.endswith(".esm.js"):
+            continue
+        head = [f'/* 原生 ES module 构建产物（源：web-src/{name}）。勿手改。 */',
+                'import { MLD } from "./00-mld.js";']
+        if name != "00-state.esm.js":
+            head.append('import "./00-state.esm.js";')
+        for provider in sorted(deps.get(name, {})):
+            if provider == name or not provider.endswith(".esm.js"):
+                continue
+            head.append(f'import "./{provider}";')
+        body = I18N_IMPORT.sub(
+            lambda m: "const { " + ", ".join(x.strip() for x in m.group(1).split(",") if x.strip()) + " } = MLD.i18n;",
+            text)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        try:
+            from segment_ns import export_groups, side_effect_declared
+        finally:
+            sys.path.pop(0)
+        groups = export_groups(text)
+        attach = ns_attach_lines(groups) if groups else []
+        # 原生形态没有 IIFE 包装，命名空间挂载要自己在模块尾部补上；
+        # 否则「A 段里写 MLD.init.register(...)」会读到 undefined（拼接形态由 wrap_esm 代劳）。
+        tail = ("\n\n/* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */\n"
+                + "\n".join(attach) + "\n") if attach else "\n"
+        files["native/" + name] = "\n".join(head) + "\n\n" + body.lstrip("\n").rstrip("\n") + tail
+
+    entry = ["/* 原生 ES module 入口：按 CUTS 顺序 import，真实顺序由各段自身的 import 决定。 */"]
+    for name, _ in sources:
+        if name.endswith(".esm.js"):
+            entry.append(f'import "./{name}";')
+    files["native/" + NATIVE_ENTRY_FILE] = "\n".join(entry) + "\n"
+
+    page = read(os.path.join(WEB, "index.html"))
+    if not page:
+        raise ValueError("缺少 web/index.html，无法生成 web/native.html")
+    page = page.replace('<script src="app.js"></script>',
+                        '<script type="module" src="native/app.mjs"></script>')
+    page = page.replace("</head>", '  <meta name="mld-native" content="原生 ES module 形态，仅用于验证/排障">\n</head>', 1)
+    files[NATIVE_PAGE.replace(WEB + os.sep, "")] = page
+    return files
+
+
+def native_write(files, check=False):
+    stale = []
+    for rel, text in files.items():
+        path = os.path.join(WEB, rel)
+        old = read(path)
+        if old != text:
+            stale.append(rel)
+            if not check:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    f.write(text)
+    if check:
+        if stale:
+            print(f"原生 ESM 产物不一致：{len(stale)} 个文件需要重生成"
+                  f"（{', '.join(sorted(stale)[:3])}{'…' if len(stale) > 3 else ''}），"
+                  f"运行 python tools/build_web.py --native", file=sys.stderr)
+            return False
+        print(f"原生 ESM 产物一致：{len(files)} 个文件")
+        return True
+    print(f"原生 ESM 产物已写入：{len(files)} 个文件 -> web/native/ + web/native.html")
+    return True
+
+
+
 def main():
     check = "--check" in sys.argv
     got = gather()
@@ -217,17 +359,21 @@ def main():
             sys.exit(1)
         report("一致", APP, app_text, app_count)
         report("一致", I18N, i18n_text)
+        if "--native" in sys.argv and not native_write(native_outputs(), check=True):
+            sys.exit(1)
         return
 
     if same:
         print(f"无需写入：产物与现有 app.js / i18n.js 相同（{len(app_text)} + {len(i18n_text)} 字节）")
-        return
-    with open(APP, "w", encoding="utf-8", newline="") as f:
-        f.write(app_text)
-    with open(I18N, "w", encoding="utf-8", newline="") as f:
-        f.write(i18n_text)
-    report("已写入", APP, app_text, app_count)
-    report("已写入", I18N, i18n_text)
+    else:
+        with open(APP, "w", encoding="utf-8", newline="") as f:
+            f.write(app_text)
+        with open(I18N, "w", encoding="utf-8", newline="") as f:
+            f.write(i18n_text)
+        report("已写入", APP, app_text, app_count)
+        report("已写入", I18N, i18n_text)
+    if "--native" in sys.argv:
+        native_write(native_outputs())
 
 
 if __name__ == "__main__":

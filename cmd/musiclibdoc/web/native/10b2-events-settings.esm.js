@@ -1,0 +1,142 @@
+/* 原生 ES module 构建产物（源：web-src/10b2-events-settings.esm.js）。勿手改。 */
+import { MLD } from "./00-mld.js";
+import "./00-state.esm.js";
+import "./01-core.esm.js";
+import "./09a2-services.esm.js";
+import "./09a2c-services-cookie.esm.js";
+import "./09a2d-services-cookie-check.esm.js";
+import "./09a3-services-net.esm.js";
+import "./09b0-organize-ops.esm.js";
+import "./09b3-organize-tags.esm.js";
+import "./09b3a-org-tag-single.esm.js";
+import "./09g1-settings-autoscrape.esm.js";
+import "./09g2-settings-notify.esm.js";
+import "./09g3-settings-dirprobe.esm.js";
+import "./09g4-settings-cache-clear.esm.js";
+import "./09h-settings-drawer.esm.js";
+
+/* 整理预览、设置与服务事件：标签编辑器、探测、Cookie、通知、密码、缓存、别名。
+ * 从 10b-bind-events.js 按连续区间拆出，保持原有绑定顺序。
+ * @export events: settings=bindSettingsEvents
+ * @import core: API_BASE, toast
+ * @import dom: $
+ * @import i18n: tr
+ * @import net: api
+ * @import organize: openOrgAlbumTagEditor, openOrgTagEditor, organizeAlbum, organizeOne
+ * @import services: clearCookie, invalidateCookieState, loadSourceHealth, lookupArtistAliases, runNetprobe, scheduleCookieCheck
+ * @import settings: clearCoverCache, clearPlayCache, openAuditHistory, refreshDirProbe, testNotifyChannel, triggerAutoScrape
+
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ * @import cmd: run
+ */
+import { $ } from "./01-core.esm.js";
+import { API_BASE, toast } from "./01-core.esm.js";
+const { tr } = MLD.i18n;function bindSettingsEvents() {
+
+  // 预览表格代理：[data-orgsrc] 按钮 = 手动入库单条
+  const orgPreviewBody = $("#orgPreviewBody");
+  if (orgPreviewBody) {
+    orgPreviewBody.addEventListener("click", (ev) => {
+      const tagBtn = ev.target.closest("[data-orgtag]");
+      if (tagBtn) {
+        MLD.organize.openOrgTagEditor(tagBtn.getAttribute("data-orgtag"));
+        return;
+      }
+      const albumTagBtn = ev.target.closest("[data-orgalbumtag]");
+      if (albumTagBtn) {
+        MLD.organize.openOrgAlbumTagEditor(albumTagBtn.getAttribute("data-orgalbumtag"), albumTagBtn.getAttribute("data-orgalbumtaglabel") || "");
+        return;
+      }
+      const albumBtn = ev.target.closest("[data-orgalbum]");
+      if (albumBtn) {
+        MLD.organize.organizeAlbum(albumBtn.getAttribute("data-orgalbum"), albumBtn.getAttribute("data-orgalbumname") || "", albumBtn);
+        return;
+      }
+      const btn = ev.target.closest("[data-orgsrc]");
+      if (!btn) return;
+      const row = btn.closest("tr");
+      const input = row ? row.querySelector(".org-dst") : null;
+      const dst = input ? input.value.trim() : "";
+      const res = row ? row.querySelector(".org-res") : null;
+      if (!dst) {
+        if (res) { res.style.color = "#c0392b"; res.textContent = tr("目标路径不能为空"); }
+        return;
+      }
+      const overwrite = btn.getAttribute("data-orgov") === "1";
+      if (overwrite && !window.confirm(tr("库里已有同名文件，入库会把它替换掉（旧文件删除，不能恢复）。确定覆盖？"))) return;
+      MLD.organize.organizeOne(btn.getAttribute("data-orgsrc"), dst, overwrite, row);
+    });
+  }
+  const btnAuditOpen = $("#btnAuditOpen");
+  if (btnAuditOpen) btnAuditOpen.addEventListener("click", MLD.settings.openAuditHistory);
+  const btnAutoRun = $("#btnAutoRun");
+  if (btnAutoRun) btnAutoRun.addEventListener("click", MLD.settings.triggerAutoScrape);
+  const btnNotifyTestEmail = $("#btnNotifyTestEmail");
+  if (btnNotifyTestEmail) btnNotifyTestEmail.addEventListener("click", () => MLD.settings.testNotifyChannel("email"));
+  const btnNotifyTestWecom = $("#btnNotifyTestWecom");
+  if (btnNotifyTestWecom) btnNotifyTestWecom.addEventListener("click", () => MLD.settings.testNotifyChannel("wecom"));
+  const btnDirProbe = $("#btnDirProbeRefresh");
+  if (btnDirProbe) btnDirProbe.addEventListener("click", () => MLD.settings.refreshDirProbe(btnDirProbe));
+  const btnPwd = $("#btnPwdSave");
+  if (btnPwd) btnPwd.addEventListener("click", async () => {
+    const username = $("#cfgUser").value.trim();
+    const password = $("#cfgPwd").value;
+    const curInput = $("#cfgPwdCur");
+    const current_password = curInput ? curInput.value : "";
+    if (!current_password) return toast(tr("请先填写当前密码"), "err");
+    if (password && password.length < 8) return toast(tr("新密码至少 8 位"), "err");
+    if (!password && !username) return toast(tr("没有要修改的内容"), "err");
+    try {
+      const r = await MLD.net.api("/api/password", {
+        method: "POST", body: JSON.stringify({ username, password, current_password })
+      });
+      $("#cfgPwd").value = "";
+      if (curInput) curInput.value = "";
+      if (password) {
+        toast(tr("账号密码已更新，其它设备的登录已失效，请重新登录"), "ok");
+        setTimeout(() => location.replace((API_BASE || "") + "/"), 800);
+      } else {
+        toast(tr("账号已更新：{name}", { name: r.username || username }), "ok");
+      }
+      MLD.cmd.run("settings.refreshData");
+    } catch (e) {
+      toast(tr("保存失败：{error}", { error: e.message }), "err");
+    }
+  });
+  const btnLogout = $("#btnLogout");
+  if (btnLogout) btnLogout.addEventListener("click", async () => {
+    btnLogout.disabled = true;
+    try {
+      await MLD.net.api("/api/logout", { method: "POST", body: "{}" });
+    } catch (e) {
+      // 会话已失效也照样回登录页
+    }
+    location.replace((API_BASE || "") + "/login.html");
+  });
+  ["Netease", "Qq"].forEach(k => {
+    const input = $("#cfgCookie" + k);
+    if (input) {
+      input.addEventListener("input", () => MLD.services.invalidateCookieState(k));
+      input.addEventListener("change", MLD.services.scheduleCookieCheck);
+    }
+  });
+  [["Netease", "netease"], ["Qq", "qq"]].forEach(([k, p]) => {
+    const btn = $("#ckClear" + k);
+    if (btn) btn.addEventListener("click", () => MLD.services.clearCookie(p, k, btn));
+  });
+  $("#btnProbe").addEventListener("click", () => MLD.services.loadSourceHealth(true));
+  $("#btnNetprobe").addEventListener("click", MLD.services.runNetprobe);
+  const btnCache = $("#btnCacheClear");
+  if (btnCache) btnCache.addEventListener("click", MLD.settings.clearPlayCache);
+  const btnCoverGc = $("#btnCoverGc");
+  if (btnCoverGc) btnCoverGc.addEventListener("click", MLD.settings.clearCoverCache);
+  const btnAliases = $("#btnArtistLookup");
+  if (btnAliases) btnAliases.addEventListener("click", MLD.services.lookupArtistAliases);
+
+}
+
+export { bindSettingsEvents as settings };
+
+/* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
+MLD.events = MLD.events || {};
+Object.assign(MLD.events, { settings: bindSettingsEvents });

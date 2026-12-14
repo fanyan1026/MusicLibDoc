@@ -328,3 +328,28 @@ export function jobResultHtml(j, finished) { ... }
 - `eslint.config.mjs` 给 `*.esm.js` 单独一组 `sourceType: "module"`，其余分段仍是 `script`。
 - 产物侧不用手写 `Object.assign`：构建时自动生成命名空间链和 `Object.assign(MLD.<ns>, {...})`，
   生成结果与手写 IIFE 完全等价（`app.js` 的 diff 只有导入解构顺序与注释位置）。
+
+## 原生 ES module 形态（`--native`）
+
+除了把 116 段拼成一个 `app.js`，构建脚本还能产出一份**不改分段的原生 ES module 版本**：
+
+```
+python tools/build_web.py --native   # 产出 cmd/musiclibdoc/web/native/ + web/native.html
+```
+
+- `web/native/00-mld.js` 定义 `globalThis.MLD` 并 `export { MLD }`，其余每段一个同名模块；
+  模块头注入 `import { MLD } from "./00-mld.js"`、`import "./00-state.esm.js"`（`state`/`pages`/`shared`
+  是纯数据容器，不算依赖，必须显式补这一行）以及 `deps.json` 里所有 provider。
+- 加载顺序由 import 图决定，不再由 `CUTS` 决定；`native/app.mjs` 只是按 `CUTS` 顺序 barrel import，
+  保证和拼接形态的初始化次序一致。
+- 原生形态没有 IIFE 外壳，所以挂命名空间得自己补：`ns_attach_lines()` 被拼接形态和原生形态共用，
+  每段尾部追加 `MLD.<ns> = MLD.<ns> || {}` + `Object.assign(MLD.<ns>, {...})`。
+  第一次跑就暴露了漏挂的后果：`MLD.init.register` 全是 `undefined`。
+- `00-i18n.js` 不是模块，`import { tr } from "./00-i18n.js"` 会改写成 `const { tr } = MLD.i18n;`，
+  靠 `00-i18n.js` 作为普通脚本先加载。
+- `web/native.html` 是 `index.html` 加 `type="module" src="native/app.mjs"`；`embed.go` 相应扩成
+  `//go:embed web/* web/native/* ui/*`，否则 `FileServer` 对 `web/native/` 是 404。
+- `npm run check:web` 里的构建检查已带 `--native`，产物漂移会直接失败；`npm run build:web` 一键重生成。
+- `tests/e2e/native.mjs` 打开 `/native.html`，先验主界面与设置抽屉可用，再复用
+  `tests/e2e/ns-check.mjs` 的 `assertNamespaces()` —— 同一份命名空间清单在拼接产物和原生形态上各跑一遍，
+  这样「115 个模块的命名空间挂载与拼接形态一致」有实测证据，而不是靠肉眼看。

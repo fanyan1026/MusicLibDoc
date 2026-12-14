@@ -1,0 +1,91 @@
+/* 原生 ES module 构建产物（源：web-src/09g-settings-panels.esm.js）。勿手改。 */
+import { MLD } from "./00-mld.js";
+import "./00-state.esm.js";
+import "./01-core.esm.js";
+
+/*
+ * @export settings: cacheSectionVisible, loadCacheInfo, pollCoverBusy
+ * @import core: api, esc, fmtBytes
+ * @import dom: $
+ * @import i18n: tr
+ * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
+ */
+import { $ } from "./01-core.esm.js";
+import { esc, api, fmtBytes } from "./01-core.esm.js";
+const { tr } = MLD.i18n;// 抽屉是否真的打开：cacheSectionVisible 只看 panel 是否 active，
+// 请求在关闭抽屉之后才返回时仍会判定「可见」，必须再看这个状态。
+export function cacheSectionVisible() {
+  // 注意：openDrawer 里是先 setDrawerTab（触发本函数）再 setDrawerOpen(true)，
+  // 所以这里不能判断 #drawer 是否 hidden，否则首次打开永远判定为不可见。
+  // 抽屉关闭时由 setDrawerOpen(false) 主动清掉定时器。
+  const panel = document.querySelector('#drawerPanels .drawer-panel[data-dpanel="library"]');
+  return !panel || panel.classList.contains("active");
+}
+
+// 任务占用时按钮会被禁用；停在这里时每 5 秒重查一次，任务结束后自动恢复，
+// 不需要用户反复重开设置页。
+export async function loadCacheInfo() {
+  const box = $("#cacheInfo");
+  const btn = $("#btnCacheClear");
+  const cbtn = $("#btnCoverGc");
+  if (!box) return;
+  if (MLD.shared.cacheBusyTimer) { clearTimeout(MLD.shared.cacheBusyTimer); MLD.shared.cacheBusyTimer = null; }
+  try {
+    const d = await api("/api/cache");
+    const files = Number(d.files) || 0;
+    const cfiles = Number(d.cover_files) || 0;
+    const lfiles = Number(d.cover_legacy_files) || 0;
+    const limit = Number(d.cover_limit_bytes) || 0;
+    const isSoft = !!d.cover_limit_is_soft;
+    const fileErrs = Number(d.cover_file_errors) || 0;
+    // 目录不可读，或只是个别缓存文件读失败，都要提示（后端已区分文案）。
+    const statsErr = (d.cover_readable === false || fileErrs > 0) ? String(d.cover_stats_error || tr("缓存统计异常")) : "";
+    let legacy = "";
+    if (lfiles > 0) {
+      legacy = `<br><span class="muted">${tr("旧版封面 / 专辑缩略图缓存：{files} 个，共 {size}（<code>data/covers/*.jpg</code>，含当前专辑目录封面的派生缩略图，删除后按需重建）", { files: lfiles, size: fmtBytes(d.cover_legacy_bytes) })}</span>`;
+    }
+    box.innerHTML = tr("试听缓存：<b>{files}</b> 个文件，共 <b>{size}</b>（<code>data/playcache</code>）<br>", { files, size: fmtBytes(d.bytes) })
+      + tr("封面缓存（新）：<b>{files}</b> 个文件（含缩略图），共 <b>{size}</b>", { files: cfiles, size: fmtBytes(d.cover_bytes) })
+      + (limit > 0 ? tr("（{kind} {limit}，仅回收无引用旧图）", { kind: isSoft ? tr("软上限") : tr("上限"), limit: fmtBytes(limit) }) : "")
+      + legacy
+      + (statsErr ? `<br><span class="bad">${tr("封面缓存统计失败：{error}（计数可能为 0，可点「清理封面缓存」查看具体错误）", { error: esc(statsErr) })}</span>` : "");
+    if (btn) btn.disabled = files === 0;
+    if (cbtn) {
+      // 目录读不了时计数为 0 不代表空缓存：保留按钮，让用户能触发并看到失败提示。
+      const empty = !statsErr && cfiles === 0 && lfiles === 0;
+      // job_busy 与后端 /api/cover/gc 的 ScanJobBusy 是同一个标志，
+      // 任务类型增减时前端不需要跟着改。
+      const busy = !!d.job_busy;
+      cbtn.disabled = empty || busy;
+      cbtn.textContent = busy ? tr("任务进行中，结束后可清理") : tr("清理封面缓存");
+      cbtn.title = busy ? tr("扫描/修复/整理等任务正在写盘，此时清理可能误删尚未写入曲库的新封面") : (statsErr ? tr("统计失败，仍可尝试清理；目录不可写时会提示删除失败数") : "");
+      // 只在设置页当前可见时轮询，关闭抽屉/切走标签后自然停止。
+      if (busy && MLD.shared.drawerOpen && cacheSectionVisible()) MLD.shared.cacheBusyTimer = setTimeout(pollCoverBusy, 5000);
+    }
+  } catch (e) {
+    box.innerHTML = `<span class="bad">${tr("读取失败：{error}", { error: esc(e.message) })}</span>`;
+    if (btn) btn.disabled = true;
+    if (cbtn) cbtn.disabled = true;
+  }
+}
+
+// 长轮询：只问互斥状态，不重新统计封面目录。任务一结束接口立即返回，
+// 再刷新一次缓存信息恢复按钮（恢复延迟 ≈ 200ms，而不是固定 5 秒）。
+export async function pollCoverBusy() {
+  MLD.shared.cacheBusyTimer = null;
+  let st;
+  try { st = await api("/api/cover/gc/status?wait=1"); }
+  catch (e) {
+    // 单次请求失败不能让按钮永远卡在「任务进行中」：保留错误提示，稍后重试。
+    if (MLD.shared.drawerOpen && cacheSectionVisible()) MLD.shared.cacheBusyTimer = setTimeout(pollCoverBusy, 5000);
+    return;
+  }
+  if (!st || !st.job_busy) { await loadCacheInfo(); return; }
+  if (MLD.shared.drawerOpen && cacheSectionVisible()) MLD.shared.cacheBusyTimer = setTimeout(pollCoverBusy, 500);
+}
+
+/* 缓存面板：试听/封面统计与任务占用轮询；清理入口见 09g4。 */
+
+/* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
+MLD.settings = MLD.settings || {};
+Object.assign(MLD.settings, { cacheSectionVisible, loadCacheInfo, pollCoverBusy });

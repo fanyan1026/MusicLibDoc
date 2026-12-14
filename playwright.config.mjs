@@ -6,7 +6,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   testDir: path.join(root, "tests", "e2e"),
-  testMatch: "**/{auth,settings,jobs,i18n,modules}.mjs",
+  testMatch: "**/{auth,settings,jobs,i18n,modules,native}.mjs",
   globalSetup: path.join(root, "tests", "e2e", "global-setup.mjs"),
   outputDir: path.join(root, "test-results"),
   fullyParallel: false,

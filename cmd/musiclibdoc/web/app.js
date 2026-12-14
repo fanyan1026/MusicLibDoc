@@ -9748,7 +9748,6 @@ function bindEvents() {
 MLD.init.register(bindEvents);
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
 
-
 })(window.MLD = window.MLD || {});
 (function (MLD) {
 const { $ } = MLD.dom;
@@ -9842,6 +9841,5 @@ const S = MLD.state;
   }
 })();
 /* 自动包回：本段源码是 ES module，构建时转成 IIFE 并挂到命名空间 */
-
 
 })(window.MLD = window.MLD || {});

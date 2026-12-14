@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>乐库医生 MusicLibDoc · 音乐库整理</title>
+<link rel="stylesheet" href="style.css">
+<script>
+// 在样式表生效前定好主题，避免开页先闪一下深色再切浅色。
+(function () {
+  try {
+    var p = localStorage.getItem("ld_theme") || "auto";
+    var dark;
+    if (p === "light") dark = false;
+    else if (p === "dark") dark = true;
+    else if (p === "system") {
+      dark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+    } else {
+      var h = new Date().getHours();
+      dark = h < 7 || h >= 19;
+    }
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.dataset.themePref = p;
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  } catch (e) {
+    document.documentElement.dataset.theme = "dark";
+    document.documentElement.dataset.themePref = "auto";
+  }
+})();
+</script>
+  <meta name="mld-native" content="原生 ES module 形态，仅用于验证/排障">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <img src="ui-icon.png" alt="" class="logo">
+      <div>
+        <h1>乐库医生 <span class="ver-badge" id="verBadge" title="当前版本 / 后端类型"></span></h1>
+        <p>MusicLibDoc · 歌词 · 标签 · 封面 · 自动整理</p>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="actions">
+      <button class="btn ghost only-mobile" id="btnSidebar" aria-expanded="false">歌手 / 专辑</button>
+      <button class="btn ghost theme-btn" id="btnTheme" title="切换液态玻璃外观：自动 / 浅色 / 深色"><span class="theme-orb" aria-hidden="true"></span><span id="themeLabel">外观</span></button>
+      <button class="btn ghost" id="btnSettings">设置</button>
+      <label class="switch-inline" title="默认增量扫描：音频和歌词都没改动的曲目沿用上次结论；勾选后忽略缓存，逐首重新读取标签与歌词。扫描进行中按钮会锁定，完成后任务条显示「复用 N · 重检 N · 全量模式」"><input type="checkbox" id="scanFull"> 强制全量重扫</label>
+      <button class="btn" id="btnScan">扫描音乐库</button>
+      <button class="btn primary" id="btnAuto">全自动整理</button>
+    </div>
+  </header>
+
+  <div class="config-corrupt-bar hidden" id="configCorruptBar">
+    <span id="configCorruptText">配置文件损坏，已停止首次设置与配置写入。</span>
+    <button class="btn" id="btnRestoreConfig">从备份恢复配置</button>
+  </div>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="side-head">
+        <div class="side-group"><span class="side-caret">▾</span>乐库</div>
+        <div class="side-tabs" id="sideTabs">
+          <button class="side-tab active" data-stab="album">歌手 / 专辑</button>
+          <button class="side-tab" data-stab="dir">目录</button>
+        </div>
+        <div class="side-group"><span class="side-caret">▾</span>待整理</div>
+        <div class="side-tabs" id="toolTabs">
+          <button class="side-tab" data-tool="organize">待整理</button>
+          <button class="side-tab" data-tool="cue">CUE 分割</button>
+          <button class="side-tab" data-tool="intake">最近入库<span class="tab-n" id="sideIntakeN">0 首</span></button>
+        </div>
+        <input type="search" id="treeSearch" placeholder="搜索歌手 / 专辑 / 歌曲">
+        <div class="side-tools">
+          <button class="mini" id="btnSelectAll">全选当前</button>
+          <button class="mini" id="btnClearSel">清空</button>
+          <span id="selInfo" class="muted">未选择</span>
+          <button class="mini only-mobile side-close" id="btnSidebarClose">收起</button>
+        </div>
+      </div>
+      <div id="tree" class="tree"><div class="empty">还没有曲库数据：先在「目录设置」填音乐库路径，再点「扫描音乐库」</div></div>
+      <div id="toolTree" class="tree hidden"></div>
+    </aside>
+
+    <main class="main">
+      <div class="toolbar menu">
+        <div class="menu-tabs" id="filterChips"></div>
+        <div class="menu-body">
+          <div class="tool-actions" id="toolActions"></div>
+          <div class="menu-settings" id="menuSettings">
+            <button class="mini" id="btnMoreTools" aria-expanded="false">更多设置</button>
+          </div>
+        </div>
+      </div>
+      <div class="main-search" id="mainSearch">
+        <input type="search" id="gridSearch" placeholder="在当前视图搜索专辑 / 歌手">
+      </div>
+      <!-- 任务面板：固定在搜索框正下方，高度固定；详细数据点「详情」查看 -->
+      <div class="jobbar-slot hidden" id="jobbarSlot">
+        <div class="jobbar hidden" id="jobbar">
+          <div class="job-head">
+            <span class="job-title" id="jobTitle">任务</span>
+            <span class="job-stage" id="jobStage"></span>
+            <span class="job-count" id="jobCount"></span>
+            <button class="mini" id="jobDetail">详情</button>
+            <button class="mini danger" id="jobCancel">取消任务</button>
+            <button class="mini" id="jobClose" style="display:none">收起</button>
+          </div>
+          <div class="progress"><div class="bar" id="jobBar"></div></div>
+          <div class="job-msg" id="jobMsg"></div>
+          <div class="job-list hidden" id="jobList"></div>
+          <div class="job-log hidden" id="jobLog"></div>
+          <div class="job-result hidden" id="jobResult"></div>
+        </div>
+      </div>
+      <div id="mainView" class="view"></div>
+
+      <!-- 待整理工作台：左侧工具节点切换这里的内容，配置与操作都放在页内，不再塞进设置抽屉 -->
+      <div id="toolView" class="tool-view hidden">
+        <div class="tool-head">
+          <div class="tool-title-wrap">
+            <h2 id="toolTitle">自动整理</h2>
+            <p class="muted" id="toolSub"></p>
+          </div>
+          <div class="tool-actions">
+            <button class="btn ghost hidden" id="btnToolCfg">整理设置</button>
+            <button class="btn ghost hidden" id="btnOrgPreview">预览整理</button>
+            <button class="btn primary hidden" id="btnOrgRun">开始整理</button>
+            <button class="btn ghost hidden" id="btnCueScan">扫描待整理目录</button>
+            <button class="btn ghost hidden" id="btnIntakeReload">刷新列表</button>
+          </div>
+        </div>
+
+        <section id="toolOrganize" class="tool-body hidden">
+          <div class="hint">整理参数（待整理目录、目标库、模板、分类与地区）在「设置 → 乐库目录 → 自动整理设置」里维护。「预览整理」只计算目标路径，不动任何文件。以左侧选中的文件夹为准：右侧每行也可以逐条「入库」，目标路径当场可改；「开始整理」按整批规则跑，不覆盖任何已有文件。执行时会真正复制进库：先写半成品、校验可读，再提交；任何一个文件失败都不会在库里留下半个文件，源文件也只在校验通过后才删除。落位后的曲目，自动刮削只补歌词，不写标签、不改名——整理定下的路径不会被冲掉。</div>
+          <div id="orgPreviewStale" class="hint hidden" style="margin-top:8px;color:#a8720a">待整理目录在预览后发生了变化（自动入库或其它任务搬走了文件），当前列表已过期。点「预览整理」重新计算。</div>
+          <div id="orgPreviewBody" class="hint" style="margin-top:10px"></div>
+          <div id="orgRunBody" class="hint" style="margin-top:8px"></div>
+        </section>
+
+        <section id="toolCue" class="tool-body hidden">
+          <div class="hint">把「整轨 + .cue」切成逐轨 FLAC，输出到待整理目录下的专辑子目录（源整轨与 cue 不删，切完再点「预览整理」按标签入库；被 cue 指向的整轨会自动跳过，不会重复入库）。输出统一 FLAC：APE / WAV 无损转码，顺带写入曲名、歌手、曲号与同目录封面。</div>
+          <div id="cueBody" style="font-size:12px"></div>
+        </section>
+
+        <!-- 最近入库：左边是刚入库、还没确认的曲目，右边是这条的路径/标签与处理按钮 -->
+        <section id="toolIntake" class="tool-body hidden">
+          <div class="tool-actions" id="intakeScopeTabs" style="margin-bottom:6px">
+            <button class="btn primary" data-intake-scope="pending">待确认 <span id="intakePendingN">0</span></button>
+            <button class="btn ghost" data-intake-scope="confirmed">已确认 <span id="intakeConfirmedN">0</span></button>
+          </div>
+          <div class="hint">待确认：自动整理或手动入库刚放进音乐库、还没确认过的曲目；已确认：点过「标记无误」的记录，30 天内仍可取消确认或撤销，超期自动归档、不再显示。列表每次加载 200 条，可点「加载更早」。</div>
+          <div id="intakeDetail" class="intake-detail hint" style="margin-top:10px">从左边选一条记录。</div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <!-- 分页条放在列表外面：侧栏与卡片底边对齐，页码说明单独压在最底部 -->
+  <div class="page-foot hidden" id="pageFoot"></div>
+</div>
+
+<!-- 任务详情弹窗 -->
+<div class="modal hidden" id="jobModal">
+  <div class="modal-box job-modal-box">
+    <div class="modal-head">
+      <div>
+        <h2 id="jobModalTitle">任务详情</h2>
+        <p class="muted" id="jobModalSub"></p>
+      </div>
+      <button class="mini" id="jobModalClose">关闭</button>
+    </div>
+    <div class="modal-body" id="jobModalBody"></div>
+  </div>
+</div>
+
+<!-- 候选弹窗 -->
+<div class="modal hidden" id="modal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div>
+        <h2 id="modalTitle">匹配歌词</h2>
+        <p class="muted" id="modalSub"></p>
+      </div>
+      <button class="mini" id="modalClose">关闭</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot hidden" id="modalFoot"></div>
+  </div>
+</div>
+
+<!-- 设置抽屉 -->
+<div class="drawer hidden" id="drawer">
+  <div class="drawer-box">
+    <div class="modal-head">
+      <h2>设置</h2>
+      <button class="mini" id="drawerClose">关闭</button>
+    </div>
+    <div class="drawer-body">
+      <div class="drawer-layout">
+        <nav class="drawer-tabs" id="drawerTabs" aria-label="设置分类">
+          <button class="drawer-tab active" data-dtab="library">乐库目录</button>
+          <button class="drawer-tab" data-dtab="record">操作记录</button>
+          <button class="drawer-tab" data-dtab="appearance">外观设置</button>
+          <button class="drawer-tab" data-dtab="artists">歌手分组</button>
+          <button class="drawer-tab" data-dtab="network">网络选项</button>
+          <button class="drawer-tab" data-dtab="cookie">Cookie</button>
+          <button class="drawer-tab" data-dtab="account">账号相关</button>
+          <button class="drawer-tab" data-dtab="lyrics">歌词选项</button>
+          <button class="drawer-tab" data-dtab="automation">自动刮削</button>
+          <button class="drawer-tab" data-dtab="notify">通知设置</button>
+          <button class="drawer-tab" data-dtab="about">关于</button>
+        </nav>
+        <div class="drawer-main">
+          <div class="drawer-panels" id="drawerPanels">
+            <section class="drawer-panel active" data-dpanel="library">
+              <label class="field">
+                <span>乐库目录（每行一个绝对路径，可填多个）</span>
+                <textarea id="cfgDirs" rows="5" placeholder="/vol1/1000/music&#10;/vol2/media/music"></textarea>
+              </label>
+              <label class="field"><span>排除目录（逗号分隔，如 @eaDir,#recycle）</span><input type="text" id="cfgExclude" placeholder="@eaDir,#recycle"></label>
+              <div class="hint">安装时写入的音乐库路径会自动带出，直接确认或修改后保存即可。</div>
+              <div class="src-panel" style="margin-top:14px">
+                <div class="src-head">
+                  <span>目录访问体检</span>
+                  <button class="mini" id="btnDirProbeRefresh">全库体检</button>
+                </div>
+                <div id="dirProbeBody" class="hint" style="font-size:12.5px">未体检。点「全库体检」会遍历所有音乐目录并唤醒磁盘，只在排查权限问题时使用；平时权限错误会在扫描/整理时直接指出具体目录。</div>
+              </div>
+              <div class="src-panel" style="margin-top:14px">
+                <div class="src-head">
+                  <span>试听 / 封面缓存</span>
+                  <span style="display:flex;gap:6px">
+                    <button class="mini" id="btnCoverGc">清理封面缓存</button>
+                    <button class="mini danger" id="btnCacheClear" disabled>清理试听缓存</button>
+                  </span>
+                </div>
+                <div id="cacheInfo" class="hint muted">正在读取…</div>
+                <div class="hint">试听 FLAC 时生成的去封面无损副本会存放在 <code>data/playcache</code>；内嵌封面按内容哈希存放在 <code>data/covers/obj</code>，同一张图全库只存一份。清理封面缓存只删曲库无引用的旧图，不会碰专辑目录里的封面文件。总容量默认 2 GiB，可用配置项 <code>cover_cache_max_mb</code> 调整。</div>
+              </div>
+              <div class="src-panel" style="margin-top:14px">
+                <div class="src-head">
+                  <span>自动整理设置</span>
+                  <span class="hint" style="font-size:12px">预览与执行在左侧「待整理」</span>
+                </div>
+                <label class="field"><span>待整理目录（绝对路径，把新歌丢进去）</span><input type="text" id="cfgOrgInbox" placeholder="/vol2/1000/影视库2/音乐/待整理"></label>
+                <label class="field"><span>目标音乐库目录</span><input type="text" id="cfgOrgRoot" placeholder="/vol2/1000/影视库2/音乐"></label>
+                <label class="field"><span>命名风格</span><select id="cfgOrgStyle"><option value="">自定义（见下方模板）</option></select></label>
+                <div class="src-head" style="margin-top:2px">
+                  <span class="hint" style="font-size:12.5px">不确定选哪个？可以按库里现有结构反推</span>
+                  <button class="mini" id="btnOrgDetect">按现有库推断</button>
+                </div>
+                <div id="orgStyleBody" class="hint" style="font-size:12px"></div>
+                <label class="field"><span>命名模板（用 / 分层，最后一层是文件名）</span><input type="text" id="cfgOrgTemplate" placeholder="{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}"></label>
+                <label class="field"><span>同名冲突时</span><select id="cfgOrgOverwrite"><option value="quality">比音质：源更好才覆盖</option><option value="never">一律不覆盖</option><option value="always">一律覆盖</option></select></label>
+                <div class="checks" style="margin-top:8px">
+                  <label><input type="checkbox" id="cfgOrgDeleteSource" checked> 落位校验通过后删除源文件（记录可撤销）</label>
+                  <label><input type="checkbox" id="cfgOrgReuseAlbum" checked> 复用库里已有的同专辑目录（只差年份写法时不新建兄弟目录）</label>
+                </div>
+                <div class="src-panel" style="margin-top:12px">
+                  <div class="src-head"><span>自动入库</span><span class="hint">识别不了的原地不动</span></div>
+                  <div class="checks">
+                    <label><input type="checkbox" id="cfgOrgAutoIngest"> 开启自动入库：文件静置后自动落位，只处理艺人/专辑/标题识别完整且无同名冲突的曲目</label>
+                  </div>
+                  <label class="field" style="margin-top:8px"><span>文件静置多少秒后才搬（30–3600，默认 120）</span>
+                    <input type="number" id="cfgOrgAutoDelay" min="30" max="3600" step="10" value="120"></label>
+                  <div class="checks" style="margin-top:6px">
+                    <label><input type="checkbox" id="cfgOrgVerifyIntegrity" checked> 入库前完整性校验（文件头声明值 + ffmpeg 完整解码，防止半成品被搬进库）</label>
+                  </div>
+                  <label class="field" style="margin-top:8px"><span>ffmpeg 路径（留空自动查找；飞牛一般已内置）</span>
+                    <input type="text" id="cfgOrgFfmpegPath" placeholder="/usr/bin/ffmpeg"></label>
+                  <div class="hint" style="font-size:12px;margin-top:4px">开启后先读文件头声明的时长/总样本数（FLAC 还会读原始 PCM 的 MD5），再用 ffmpeg 完整解码到实际结束位置；两者对不上就留在待整理。头里没有可对照的声明值（例如无 Xing 帧数、无 TLEN 的 MP3）也留在待整理，不会放行。自动入库、手动入库和整张入库都走同一套校验；关掉则跳过这层校验，自动入库仍会等文件静置。</div>
+                  <div class="hint" style="font-size:12px;margin-top:4px">缺标签、目标路径算不出来、或库里已有同名文件的曲目会留在待整理里，等你在「预览整理」里处理。自动入库的每一首也会记进「最近入库」，可以整张撤销。</div>
+                </div>
+                <div class="src-panel" style="margin-top:12px">
+                  <div class="src-head">
+                    <span>分类层（地区 / 语种）</span>
+                    <button class="mini" id="btnRegionCheck">识别歌手地区</button>
+                  </div>
+                  <div class="hint">只在模板里有 <code>{分类}</code> 时起作用。判定顺序：库里已有该艺人的分类目录（最准，零网络）→ 标签里的流派/语种关键词 → 艺人名字形（汉字 / 假名 / 韩文 / 拉丁）→ 地区缓存。识别只在点按钮时联网查，平时的整理与刮削不会联网。</div>
+                  <div class="checks" style="margin:6px 0">
+                    <label><input type="checkbox" id="cfgOrgRegionOn" checked> 启用地区 / 语种分类层（关掉后新歌一律不落分类目录，库里原有分类目录保持原样）</label>
+                  </div>
+                  <div class="src-head" style="margin-top:10px">
+                    <span>地区类别表</span>
+                    <button class="mini" id="btnCatDirAdd">+ 新增类别</button>
+                  </div>
+                  <div class="hint">一行一个地区类别。<b>中间那列填「你库里这一类的文件夹叫什么」</b>：库里的文件夹叫「中文」，就在华语那行填「中文」，以后 CN / TW 的歌手都会落进 <code>库/中文/…</code>；留空则按库里现有目录自动对齐。右边那列填哪些国家码算这一类（如 <code>CN,TW,HK</code>）。中间的名字和你实际的文件夹一字不差，才会直接用那个目录。</div>
+                  <div id="orgCatDirRows" class="catdir"></div>
+                  <datalist id="orgCatDirList"></datalist>
+                  <label class="field"><span>分类规则（判定用的关键词与字形，第一列必须与上表类别同名）</span><textarea id="cfgOrgCategories" rows="4" placeholder="华语 | mandopop,国语,华语 | han&#10;日韩 | jpop,kpop,k-rock | kana&#10;欧美 | pop,rock,欧美"></textarea></label>
+                  <label class="field"><span>没映射到的国家码算哪一类（留空 = 自动进「其它」那一类；识别不出国家码的也走这里）</span><input type="text" id="cfgOrgRegionDefault" placeholder="其它"></label>
+                  <div class="checks" style="margin:8px 0 6px">
+                    <label><input type="checkbox" id="cfgOrgSplitOn"> 按「男歌手 / 女歌手 / 组合」再分一层（只影响库里没有的新艺人，已有目录不动）</label>
+                  </div>
+                  <label class="field"><span>细分力度</span>
+                    <select id="cfgOrgSplitMode">
+                      <option value="auto">自动：跟着库里现有结构（平三层库保持平，已细分的分类才细分）</option>
+                      <option value="on">一直细分：新艺人都落成 华语/女歌手/…</option>
+                    </select></label>
+                  <label class="field"><span>男歌手目录</span><input type="text" id="cfgOrgSplitMale" placeholder="男歌手"></label>
+                  <label class="field"><span>女歌手目录</span><input type="text" id="cfgOrgSplitFemale" placeholder="女歌手"></label>
+                  <label class="field"><span>组合目录（乐团 / 乐队；留空表示不单列这一档）</span><input type="text" id="cfgOrgSplitGroup" placeholder="组合"></label>
+                  <div id="orgRegionBody" class="hint" style="font-size:12px;margin-top:6px"></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="record">
+              <div class="settings-sec" style="margin-top:0;padding-top:0;border-top:0">操作记录</div>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>最近的写操作</span>
+                  <button class="mini" id="btnAuditOpen">查看记录</button>
+                </div>
+                <div class="hint">记录操作时间、操作者、动作与结果；不保存 Cookie、密码或请求正文。审计文件位于 <code>data/audit.jsonl</code>，超过大小上限会自动轮换一份旧文件。</div>
+              </div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="appearance">
+              <div class="settings-sec" style="margin-top:0;padding-top:0;border-top:0">界面语言</div>
+              <label class="field">
+                <select id="cfgLang">
+                  <option value="zh-CN">简体中文</option>
+                  <option value="en">English</option>
+                </select>
+              </label>
+              <div class="hint">切换后页面会重新载入；只影响本浏览器，不会改服务器配置。</div>
+              <div class="settings-sec">液态玻璃外观</div>
+              <div class="theme-grid" id="themeGrid">
+                <button type="button" class="theme-card" data-theme-choice="auto">
+                  <span class="theme-swatch auto" aria-hidden="true"></span>
+                  <b>自动</b>
+                  <span>按本机时间切换：07:00–18:59 用浅色，其余时间用深色</span>
+                </button>
+                <button type="button" class="theme-card" data-theme-choice="system">
+                  <span class="theme-swatch system" aria-hidden="true"></span>
+                  <b>跟随系统</b>
+                  <span>读取当前电脑 / 手机的深浅色设置，系统自动切换时页面一起变</span>
+                </button>
+                <button type="button" class="theme-card" data-theme-choice="light">
+                  <span class="theme-swatch light" aria-hidden="true"></span>
+                  <b>浅色玻璃</b>
+                  <span>白蓝雾面玻璃、深色文字，适合白天和明亮环境</span>
+                </button>
+                <button type="button" class="theme-card" data-theme-choice="dark">
+                  <span class="theme-swatch dark" aria-hidden="true"></span>
+                  <b>深色玻璃</b>
+                  <span>黑蓝通透玻璃、浅色文字，适合夜间和暗光环境</span>
+                </button>
+              </div>
+              <div class="hint">外观只保存在当前浏览器，不会改服务器配置，也不影响其他设备。自动模式每分钟检查一次时间；跟随系统会监听系统深浅色变化。</div>
+              <div class="theme-preview" aria-hidden="true">
+                <div class="theme-preview-card">
+                  <span class="tp-dot"></span>
+                  <div><b>液态玻璃</b><small>半透明、模糊、边缘高光</small></div>
+                </div>
+                <div class="theme-preview-pill">当前：<span id="themeNow">浅色</span></div>
+              </div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="artists">
+              <label class="field">
+                <span>歌手别名（每行一条，格式：别名 = 主名）</span>
+                <textarea id="cfgArtistAliases" rows="8" placeholder="周深 = Zhou Shen&#10;周深 = 查无此神&#10;张学友 = Jacky Cheung"></textarea>
+              </label>
+              <div class="hint">繁简体会自动合并；「黑豹 / 黑豹乐队」「S.H.E. / S.H.E」这类只差标点、乐队后缀的写法也会自动归并。中英文名、艺名这种字面完全无关的写法没有可靠的自动识别方式，在这里手工合并最稳。保存后重新扫描音乐库生效。</div>
+              <label><input type="checkbox" id="cfgArtistSeed" checked> 自动套用内置别名清单（标签里一个写中文、一个写英文时自动归到同一位歌手）</label>
+              <div class="hint">内置清单与「识别歌手地区」共用同一份数据；这里的自动归并只影响歌手分组，不改地区判定。手工写的别名优先，内置只补空缺。</div>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>联网查询歌手别名</span>
+                  <button class="mini" id="btnArtistLookup">开始查询</button>
+                </div>
+                <div id="artistLookupInfo" class="hint muted">只把平台歌手名或官方别名与本地名完全对得上的结果写成别名草稿，查完可逐行删改，确认保存后重新扫描才生效。</div>
+              </div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="network">
+              <label class="field">
+                <span>出站代理（可选，形如 http://192.168.0.2:7890；留空直连）</span>
+                <input type="text" id="cfgProxy" placeholder="http://127.0.0.1:7890">
+              </label>
+              <div class="checks">
+                <label><input type="checkbox" id="cfgIpv4"> 优先 IPv4（NAS 的 IPv6 不通时能避开 TLS 握手超时）</label>
+              </div>
+              <label class="field">
+                <span>可信反代 IP / CIDR（每行一个，高级；仅 Docker / 反向代理部署需要）</span>
+                <textarea id="cfgTrustedProxies" rows="3" placeholder="127.0.0.1&#10;172.17.0.0/16"></textarea>
+              </label>
+              <div class="hint">只有来自这些地址的请求才会采信 X-Forwarded-For / X-Forwarded-Proto。留空表示仅信任本机回环；填错会让登录失败锁定把不同用户算成同一个 IP。</div>
+              <label class="field">
+                <span>网关管理员白名单（每行一个飞牛用户名或用户 ID；留空则只允许飞牛管理员）</span>
+                <textarea id="cfgGatewayAdmins" rows="3" placeholder="例如：1000&#10;alice"></textarea>
+              </label>
+              <div class="hint">普通飞牛用户默认是只读访客，可浏览、搜索、试听、看歌词；整理、修复、写入和改设置仅管理员可用。优先使用飞牛透传的 <code>X-Trim-Isadmin</code>，这里只用于把某个普通账号提升为完整管理员。</div>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>接口状态</span>
+                  <button class="mini" id="btnProbe">接口体检</button>
+                </div>
+                <div id="srcHealth" class="src-health"><span class="muted">尚未检测</span></div>
+              </div>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>网络诊断（DNS / TCP / TLS 握手 / HTTP）</span>
+                  <button class="mini" id="btnNetprobe">开始诊断</button>
+                </div>
+                <div id="netResult" class="net-result"><span class="muted">尚未诊断</span></div>
+              </div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="cookie">
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>Cookie 登录态</span>
+                </div>
+                <div class="hint">出于安全，Cookie 保存后不会回显明文，输入框会保持空白；名称右侧的标签会显示「已保存」。留空点保存表示沿用已保存的值，粘贴新值再保存才会覆盖。进入本页会用已保存的 Cookie 自动检测登录态。</div>
+              </div>
+              <label class="field">
+                <span>网易云 Cookie（可选，降低匿名风控概率）<span class="ck-saved" id="ckSavedNetease"></span></span>
+                <input type="text" id="cfgCookieNetease" placeholder="MUSIC_U=...; __csrf=...; os=pc">
+              </label>
+              <div class="cookie-row">
+                <div class="cookie-state" id="cookieStateNetease"><span class="muted">未检测</span></div>
+                <button type="button" class="ck-clear" id="ckClearNetease">清除已保存</button>
+              </div>
+              <label class="field">
+                <span>QQ 音乐 Cookie（可选，提升搜索命中率）<span class="ck-saved" id="ckSavedQq"></span></span>
+                <input type="text" id="cfgCookieQq" placeholder="uin=...; qm_keyst=...; qqmusic_key=...">
+              </label>
+              <div class="cookie-row">
+                <div class="cookie-state" id="cookieStateQq"><span class="muted">未检测</span></div>
+                <button type="button" class="ck-clear" id="ckClearQq">清除已保存</button>
+              </div>
+              <div class="hint">Cookie 只保存在本机 config.json，不会上传；失效后接口体检会显示为「受限」或「被风控降级」，可点上方「清除已保存」后重新粘贴。</div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="account">
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>登录账号与密码</span>
+                  <button class="mini" id="btnPwdSave">保存登录信息</button>
+                </div>
+                <label class="field">
+                  <span>账号</span>
+                  <input type="text" id="cfgUser" placeholder="admin" autocomplete="off">
+                </label>
+                <label class="field">
+                  <span>当前密码（修改账号或密码时必须填写）</span>
+                  <input type="password" id="cfgPwdCur" placeholder="当前登录密码" autocomplete="current-password">
+                </label>
+                <label class="field">
+                  <span>新密码（留空则不改；至少 8 位）</span>
+                  <input type="password" id="cfgPwd" placeholder="不修改就留空" autocomplete="new-password">
+                </label>
+                <div class="hint">修改账号或密码后，请点右上角「保存登录信息」；底部「保存设置」只保存其它配置，不会修改登录信息。忘记密码时，清空 config.json 里的 <code>access_token_hash</code>，再重新设置。登录连续失败 5 次会锁 10 分钟（同一 IP）。</div>
+              </div>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>当前登录</span>
+                  <button class="mini danger" id="btnLogout">退出登录</button>
+                </div>
+                <div class="hint">退出后本机浏览器需要重新输入账号密码，其它设备上的登录不受影响。</div>
+              </div>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>监听端口</span>
+                </div>
+                <label class="field">
+                  <span>局域网直连端口</span>
+                  <input type="number" id="cfgListenPort" readonly disabled style="opacity:.6;cursor:not-allowed">
+                </label>
+                <div class="hint">端口请在 <b>飞牛应用设置 → 运行设置</b> 中修改，改后重启应用生效。桌面图标走飞牛统一网关，不受此端口影响。</div>
+              </div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="lyrics">
+              <div class="row">
+                <label class="field"><span>最低匹配分（0-100，默认 65；低于它的候选不自动采用）</span><input type="number" id="cfgScore" min="0" max="100" step="1"></label>
+              </div>
+              <label class="field">
+                <span>已有歌词要不要和平台比对（同词同轴跳过；同词不同轴按音频结构判谁对）</span>
+                <select id="cfgExisting">
+                  <option value="auto">自动：本地时间轴不达标才联网比对</option>
+                  <option value="always">始终比对（每首都查一次平台）</option>
+                  <option value="off">不比对：已有歌词一律跳过</option>
+                </select>
+              </label>
+              <div class="checks">
+                <label><input type="checkbox" id="cfgLrclib"> LRCLIB（同步轴纯净）</label>
+                <label><input type="checkbox" id="cfgNetease"> 网易云音乐</label>
+                <label><input type="checkbox" id="cfgQq"> QQ 音乐</label>
+                <label><input type="checkbox" id="cfgRenameAudio"> 允许重命名音频文件（按音频元数据的「音轨号 - 歌名 - 歌手」改名，默认关闭）</label>
+              </div>
+              <label class="field">
+                <span>LRCLIB 联系邮箱（选填，只用于让 LRCLIB 识别客户端）</span>
+                <input type="email" id="cfgLrclibContact" placeholder="you@example.com" autocomplete="email">
+              </label>
+              <div class="hint">LRCLIB 对匿名客户端限流更严；填了邮箱后请求头为 <code>MusicLibDoc/2.0 (邮箱)</code>。这不是登录账号，只在 LRCLIB 限流时用于识别和联系你。</div>
+              <div class="settings-sec">下载与修复默认</div>
+              <div class="checks">
+                <label class="switch-inline" title="只检查、不落盘：修复与写入内嵌都只出结果不写文件；取消勾选才会真正改写（都有备份）"><input type="checkbox" id="dryRun"> 仅预检不写入</label>
+                <label class="switch-inline" title="刮削元数据（专辑/演唱者标签、内嵌封面）时是否把结果写回音频文件；默认关闭，保持存量行为；开启后全自动/批量刮削会真正改写音频"><input type="checkbox" id="cfgTagWrite"> 刮削时写入音频标签 / 封面</label>
+                <label class="switch-inline" title="歌词核对时，把标记为纯音乐的曲目直接判为「无需核对」；关闭后仍会尝试核对（适合录音室版被误标纯音乐的情况）"><input type="checkbox" id="cfgVerifySkipInstr"> 核对时跳过纯音乐</label>
+                                <div class="hint">备份统一整份复制：每份备份都是独立文件，改原文件不会影响备份，也不挑文件系统。代价是占双份空间、备份时多一次磁盘写。</div>
+                <label class="switch-inline" title="扫描时并发读取音频标签的线程数；机械盘建议 2，SSD/缓存盘可 4-8。默认 4"><input type="number" id="cfgScanWorkers" min="1" max="8" step="1" class="sel-mini"> 扫描并发</label>
+                <label class="switch-inline" title="扫描时跳过以点号开头的隐藏文件/目录；默认开启。关闭后隐藏曲目也会被纳入曲库"><input type="checkbox" id="cfgSkipHidden"> 跳过隐藏文件</label>
+                <label class="switch-inline" title="标记为纯音乐时自动写一个占位 .lrc；默认开启，这样纯音乐不再被算作缺歌词。关闭则只打标记、不生成歌词文件"><input type="checkbox" id="cfgWriteInstLrc"> 纯音乐写占位歌词</label>
+                <label class="switch-inline" title="一键修复歌词、批量修复时如何处理繁简：不转换 / 繁体转简体 / 简体转繁体">
+                  简繁
+                  <select id="zhMode" class="sel-mini">
+                    <option value="off">不转换</option>
+                    <option value="t2s">繁转简</option>
+                    <option value="s2t">简转繁</option>
+                  </select>
+                </label>
+                <label class="switch-inline" title="中英对照歌词的显示方式：交错（原文一行、译文一行）/ 合并（同一行里换行分隔）/ 标准（保持平台原始行）">
+                  中英
+                  <select id="biMode" class="sel-mini">
+                    <option value="inter">交错</option>
+                    <option value="merge">合并</option>
+                    <option value="std">标准</option>
+                  </select>
+                </label>
+              </div>
+              <div class="settings-sec">报告</div>
+              <button class="btn small ghost" id="btnReport">导出 CSV 报告</button>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="automation">
+              <div class="settings-sec" style="margin-top:0;padding-top:0;border-top:0">自动歌词刮削</div>
+              <div class="checks">
+                <label><input type="checkbox" id="cfgAutoEnabled"> 允许自动刮削（只补/修歌词，不覆盖已有 .lrc，不写音频标签）</label>
+                <label><input type="checkbox" id="cfgWatchEnabled"> 实时监控文件变化（inotify 推送，变化后立即增量扫描并刮削）</label>
+              </div>
+              <div class="row">
+                <label class="field"><span>每轮最多处理（首）</span><input type="number" id="cfgAutoBatch" min="1" max="1000" step="10"></label>
+                <label class="field"><span>变化防抖（秒）</span><input type="number" id="cfgWatchDebounce" min="5" max="300" step="5"></label>
+              </div>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>运行状态</span>
+                  <button class="mini" id="btnAutoRun">立即检查新增/变更</button>
+                </div>
+                <div id="autoScrapeState" class="hint muted">正在读取…</div>
+              </div>
+              <div class="hint">已取消定时轮询：音乐目录里新增/改动/删除文件由实时监控立即触发增量扫描（只扫变化目录）并刮削受影响曲目。远程挂载/网盘等收不到 inotify 事件的目录不会被自动发现，需要时点上方「立即检查新增/变更」人工补漏。防抖秒数是「文件停止变化后等多久再扫描」，下载中的 .part/.tmp 会自动忽略。已有手工歌词不会覆盖。</div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="notify">
+              <div class="settings-sec" style="margin-top:0;padding-top:0;border-top:0">邮件通知</div>
+              <div class="checks">
+                <label><input type="checkbox" id="cfgNotifyEmail"> 启用邮件通知</label>
+              </div>
+              <label class="field"><span>SMTP 服务器</span><input type="text" id="cfgMailHost" placeholder="smtp.example.com"></label>
+              <div class="row">
+                <label class="field"><span>端口</span><input type="number" id="cfgMailPort" min="1" max="65535" placeholder="465"></label>
+                <label class="field"><span>加密</span><select id="cfgMailTls"><option value="1">SSL / STARTTLS</option><option value="0">明文（不推荐）</option></select></label>
+              </div>
+              <label class="field"><span>账号</span><input type="text" id="cfgMailUser" placeholder="you@example.com" autocomplete="username"></label>
+              <label class="field"><span>密码 / 授权码</span><input type="password" id="cfgMailPass" placeholder="留空则保持原密码" autocomplete="new-password"></label>
+              <label class="field"><span>发件人（留空用账号）</span><input type="text" id="cfgMailFrom" placeholder="MusicLibDoc &lt;you@example.com&gt;"></label>
+              <label class="field"><span>收件人（多个用逗号分隔）</span><input type="text" id="cfgMailTo" placeholder="a@example.com,b@example.com"></label>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>邮件测试</span>
+                  <button class="mini" id="btnNotifyTestEmail">发送邮件测试</button>
+                </div>
+                <div id="notifyTestEmailResult" class="hint muted">用当前填写的邮件配置发送一条测试邮件，不需要先保存。</div>
+              </div>
+
+              <div class="settings-sec">企业微信通知</div>
+              <div class="checks">
+                <label><input type="checkbox" id="cfgNotifyWecom"> 启用企业微信机器人</label>
+              </div>
+              <label class="field"><span>群机器人 Webhook</span><input type="text" id="cfgWecomHook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..."></label>
+              <div class="src-panel">
+                <div class="src-head">
+                  <span>企业微信测试</span>
+                  <button class="mini" id="btnNotifyTestWecom">发送企业微信测试</button>
+                </div>
+                <div id="notifyTestWecomResult" class="hint muted">用当前填写的 Webhook 发送一条测试消息，不需要先保存。</div>
+              </div>
+
+              <div class="settings-sec">通知时机</div>
+              <div class="checks">
+                <label><input type="checkbox" id="cfgNotifyDownload"> 歌词下载完成时通知</label>
+                <label><input type="checkbox" id="cfgNotifyAuto"> 自动刮削任务完成时通知</label>
+                <label><input type="checkbox" id="cfgNotifyError"> 任务失败时通知</label>
+                <label><input type="checkbox" id="cfgNotifyIngest"> 自动入库完成时通知</label>
+              </div>
+              <div class="hint">通知按任务汇总发送（补了多少首、修了多少首、标签/封面多少首），不会逐首刷屏。邮件和企业微信都在后台异步发送，不阻塞任务。</div>
+            </section>
+
+            <section class="drawer-panel" data-dpanel="about">
+              <div class="about-header">
+                <img src="ui-icon.png" class="about-logo" alt="">
+                <div>
+                  <h3>乐库医生 <span id="aboutVer" class="ver-badge"></span></h3>
+                  <p class="muted">MusicLibDoc · Go 静态二进制</p>
+                </div>
+              </div>
+              <div class="settings-sec">版本信息</div>
+              <div class="about-meta">
+                <div class="about-row"><span>当前版本</span><b id="aboutCurrent">—</b></div>
+                <div class="about-row"><span>后端类型</span><b id="aboutPlatform">—</b></div>
+                <div class="about-row"><span>已运行</span><b id="aboutUptime">—</b></div>
+              </div>
+              <div class="settings-sec">更新检查</div>
+              <div class="about-update">
+                <button class="btn small" id="btnCheckUpdate">立即检查更新</button>
+                <span id="aboutUpdateStatus" class="muted">点击检查最新版本</span>
+              </div>
+              <div id="aboutUpdateCard" class="about-update-card hidden">
+                <div class="about-update-head">
+                  <span id="aboutUpdateTag" class="ver-badge">—</span>
+                  <a id="aboutUpdateUrl" class="btn small ghost" target="_blank" rel="noopener">查看 Release</a>
+                </div>
+                <div id="aboutUpdateNote" class="about-update-note muted"></div>
+              </div>
+              <div class="settings-sec">项目</div>
+              <div class="about-links">
+                <a href="https://github.com/fanyan1026/MusicLibDoc" target="_blank" rel="noopener">GitHub 仓库</a>
+                <a href="https://github.com/fanyan1026/MusicLibDoc/releases/latest" target="_blank" rel="noopener">Release 页面</a>
+              </div>
+            </section>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn primary" id="cfgSave">保存设置</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 顶部通知（可点击查看全文） -->
+<div class="toasts" id="toasts"></div>
+<div class="modal hidden" id="noticeModal">
+  <div class="modal-box notice-box">
+    <div class="modal-head">
+      <div>
+        <h2 id="noticeTitle">提示</h2>
+        <p class="muted" id="noticeTime"></p>
+      </div>
+      <button class="mini" id="noticeClose">关闭</button>
+    </div>
+    <div class="modal-body">
+      <pre class="notice-text" id="noticeText"></pre>
+      <div class="ed-foot">
+        <button class="primary" id="noticeCopy">复制全文</button>
+        <button class="ghost" id="noticeClose2">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="i18n.js"></script>
+<script type="module" src="native/app.mjs"></script>
+</body>
+</html>
