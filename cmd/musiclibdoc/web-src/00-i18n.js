@@ -1298,6 +1298,7 @@ const I18N_TEXT = {
     "读取失败：{why}": "Read failed: {why}",
     "（单曲）": "(Single track)",
     "待扫描": "Pending scan",
+    "ui.intake.file_missing": "File is no longer in the library",
     "有问题": "Has issues",
     "有歌词": "Has lyrics",
     "缺歌词": "No lyrics",

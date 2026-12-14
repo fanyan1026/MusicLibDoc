@@ -52,7 +52,10 @@ export function intakeAlbumItems(it) {
 
 export function intakeSideTag(it) {
   let tag;
-  if (!it.in_library) tag = tr("待扫描");
+  // 索引里还有记录、文件却已经不在了（手删/被移走）：这不是「待扫描」，
+  // 等扫描只会等来一条移除记录，得直说文件已不在库。
+  if (it.file_missing) tag = trId("ui.intake.file_missing", "文件已不在库");
+  else if (!it.in_library) tag = tr("待扫描");
   else if (it.track_status === "bad") tag = tr("有问题");
   else tag = it.lrc ? tr("有歌词") : tr("缺歌词");
   // 确认只表示“人看过了”，不能盖掉缺歌词/有问题这些还要处理的信息。

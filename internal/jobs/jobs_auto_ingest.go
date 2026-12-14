@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -143,6 +144,9 @@ type autoIngestRun struct {
 	placed, skipped, failed, newFailed int
 	processed, integrityChecks         int
 	firstFail                          string
+	// 本轮落位过的目录：结束后登记补扫，否则监控关闭 / 远程挂载时
+	// 「已入库 N 首」只是账本状态，曲库里一首都不会出现。
+	rescanDirs map[string]bool
 }
 
 // runAutoIngestOnce 跑一轮自动入库：每分钟由定时器调用，不占任务队列。
@@ -166,6 +170,21 @@ func (r *autoIngestRun) run() {
 	pruneNotifiedFailures()
 	r.collectLoop()
 	r.notify()
+	r.requestRescan()
+}
+
+// requestRescan 把本轮落位过的目录交给补扫队列；ScanJobBusy 还握在手里，
+// 常驻循环会在槽位释放后再跑。
+func (r *autoIngestRun) requestRescan() {
+	if len(r.rescanDirs) == 0 {
+		return
+	}
+	dirs := make([]string, 0, len(r.rescanDirs))
+	for d := range r.rescanDirs {
+		dirs = append(dirs, d)
+	}
+	sort.Strings(dirs)
+	RequestRescan(dirs...)
 }
 
 // prepare 读配置、确认开关、抢扫描槽位并规划待整理目录。
@@ -313,6 +332,12 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 	switch out.Status {
 	case organize.ExecPlaced:
 		r.placed++
+		if d := filepath.Dir(out.Item.Dst); d != "" && d != "." {
+			if r.rescanDirs == nil {
+				r.rescanDirs = map[string]bool{}
+			}
+			r.rescanDirs[filepath.Clean(d)] = true
+		}
 		// 已经成功落位，旧的失败记录不再有意义。
 		autoIngestNotifiedFailures.Delete(it.Src)
 		if _, err := r.led.Add(intake.Entry{
