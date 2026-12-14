@@ -165,16 +165,9 @@ func aclAllows(r *http.Request, path string) bool {
 	}
 	id, ok := gatewayIdentity(r)
 	if !ok {
-		// 没有网关身份：本地直连/局域网端口登录，走应用自身身份。
-		if GatewayTrusted(r) {
-			// 但确实是网关转发的请求、身份头缺失或为空：无法核对，拒绝。
-			store.Logf("WARN", "Gateway request has no user identity header; cannot verify file permissions; denied")
-			return false
-		}
-		return true
+		return aclLocalIdentity(r)
 	}
-	if id.UserID == "" {
-		store.Logf("WARN", "Gateway request has no user UID; cannot verify file permissions; denied (user: "+id.UserName+")")
+	if !aclIdentityUsable(id) {
 		return false
 	}
 	// 飞牛管理员（含 gateway_admins 白名单）在 NAS 侧拥有完整文件权限。
@@ -185,10 +178,8 @@ func aclAllows(r *http.Request, path string) bool {
 	if id.IsAdmin || gatewayAllowlisted(id) {
 		return true
 	}
-	uid, err := strconv.Atoi(strings.TrimSpace(id.UserID))
-	if err != nil || uid <= 0 {
-		// 网关明确给了身份，但 UID 缺失/非法：无法校验就不能装作能校验。
-		store.Logf("WARN", "Gateway user identity has no valid UID; cannot verify file permissions; denied (user: "+id.UserID+")")
+	uid, ok := aclUserID(id)
+	if !ok {
 		return false
 	}
 	if !trimAPIAvailable() {
@@ -197,8 +188,43 @@ func aclAllows(r *http.Request, path string) bool {
 		store.Logf("WARN", "File permission check API unavailable; denied this read")
 		return false
 	}
+	return aclCachedRead(id.UserID, uid, path)
+}
 
-	key := id.UserID + "|" + path
+// aclLocalIdentity：没有网关身份时，直连请求放行；网关转发但身份缺失则拒绝。
+func aclLocalIdentity(r *http.Request) bool {
+	if !GatewayTrusted(r) {
+		// 本地直连/局域网端口登录，走应用自身身份。
+		return true
+	}
+	// 确实是网关转发的请求、身份头缺失或为空：无法核对，拒绝。
+	store.Logf("WARN", "Gateway request has no user identity header; cannot verify file permissions; denied")
+	return false
+}
+
+// aclIdentityUsable 检查身份里有没有可用的用户 UID 字符串。
+func aclIdentityUsable(id GatewayIdentity) bool {
+	if id.UserID != "" {
+		return true
+	}
+	store.Logf("WARN", "Gateway request has no user UID; cannot verify file permissions; denied (user: "+id.UserName+")")
+	return false
+}
+
+// aclUserID 把身份里的用户 ID 解析成网关要的 uid。
+func aclUserID(id GatewayIdentity) (int, bool) {
+	uid, err := strconv.Atoi(strings.TrimSpace(id.UserID))
+	if err == nil && uid > 0 {
+		return uid, true
+	}
+	// 网关明确给了身份，但 UID 缺失/非法：无法校验就不能装作能校验。
+	store.Logf("WARN", "Gateway user identity has no valid UID; cannot verify file permissions; denied (user: "+id.UserID+")")
+	return 0, false
+}
+
+// aclCachedRead 走缓存，未命中就查网关、按共享目录兜底，再写回缓存。
+func aclCachedRead(userID string, uid int, path string) bool {
+	key := userID + "|" + path
 	now := time.Now()
 	aclGate.Lock()
 	if e, hit := aclGate.m[key]; hit && now.Before(e.expires) {
@@ -208,33 +234,8 @@ func aclAllows(r *http.Request, path string) bool {
 	}
 	aclGate.Unlock()
 
-	acls, err := checkUserACL(uid, []string{path})
-	if err != nil || len(acls) == 0 {
-		msg := errString(err)
-		if strings.Contains(msg, "401") {
-			msg += "（token 失效：升级/重装后请到应用中心停止再启动，以换取新 token）"
-		}
-		// 查询失败不能当成「有权限」：宁可让用户看到 403 并重试，
-		// 也不能让一个没校验过的用户把文件读走。
-		aclGate.Lock()
-		if now.Sub(aclGate.lastW) > time.Minute {
-			aclGate.lastW = now
-			store.Logf("WARN", "checkUserACL call failed; cannot verify permissions; denied: "+msg)
-		}
-		aclGate.Unlock()
-		return false
-	}
-
-	entry, matched := aclForRequestPath(path, acls)
+	entry, matched := aclQueryRead(uid, path, now)
 	if !matched {
-		// 网关乱序或少返回条目时不能拿别的路径的结果凑数：按条目里的 path
-		// 精确匹配，匹配不上就按「校验失败」拒绝，绝不按 acls[0] 放行。
-		aclGate.Lock()
-		if now.Sub(aclGate.lastW) > time.Minute {
-			aclGate.lastW = now
-			store.Logf("WARN", "checkUserACL returned an entry that does not match the requested path; denied: "+path)
-		}
-		aclGate.Unlock()
 		return false
 	}
 	allow := entry.Readable
@@ -250,6 +251,45 @@ func aclAllows(r *http.Request, path string) bool {
 			osFallback = true
 		}
 	}
+	return aclRemember(key, allow, osFallback, path, now)
+}
+
+// aclQueryRead 查网关 ACL，并在多条结果里挑出请求路径对应的那一条。
+func aclQueryRead(uid int, path string, now time.Time) (trimapi.ACL, bool) {
+	acls, err := checkUserACL(uid, []string{path})
+	if err != nil || len(acls) == 0 {
+		msg := errString(err)
+		if strings.Contains(msg, "401") {
+			msg += "（token 失效：升级/重装后请到应用中心停止再启动，以换取新 token）"
+		}
+		// 查询失败不能当成「有权限」：宁可让用户看到 403 并重试，
+		// 也不能让一个没校验过的用户把文件读走。
+		aclLogThrottled(&aclGate.lastW, "WARN", "checkUserACL call failed; cannot verify permissions; denied: "+msg, now)
+		return trimapi.ACL{}, false
+	}
+	entry, matched := aclForRequestPath(path, acls)
+	if !matched {
+		// 网关乱序或少返回条目时不能拿别的路径的结果凑数：按条目里的 path
+		// 精确匹配，匹配不上就按「校验失败」拒绝，绝不按 acls[0] 放行。
+		aclLogThrottled(&aclGate.lastW, "WARN", "checkUserACL returned an entry that does not match the requested path; denied: "+path, now)
+		return trimapi.ACL{}, false
+	}
+	return entry, true
+}
+
+// aclLogThrottled 每分钟最多一条同类告警，避免并发时刷屏。
+func aclLogThrottled(last *time.Time, level, msg string, now time.Time) {
+	aclGate.Lock()
+	defer aclGate.Unlock()
+	if now.Sub(*last) <= time.Minute {
+		return
+	}
+	*last = now
+	store.Logf(level, msg)
+}
+
+// aclRemember 写入缓存（无权只缓很短时间），并按来源打一条节流日志。
+func aclRemember(key string, allow, osFallback bool, path string, now time.Time) bool {
 	aclGate.Lock()
 	if len(aclGate.m) >= aclCacheLimit {
 		aclEvictLocked(now)
@@ -262,34 +302,30 @@ func aclAllows(r *http.Request, path string) bool {
 		ttl = aclDenyTTL
 	}
 	aclGate.m[key] = aclEntry{allow: allow, expires: now.Add(ttl)}
-	if osFallback {
+	var last *time.Time
+	var level, msg string
+	switch {
+	case osFallback:
 		// 兜底放行不刷屏：每分钟最多一条，便于观察这种误判发生频率。
 		// lastW 的读写都在锁内完成，避免并发命中共享根时成为数据竞争。
-		logIt := false
-		if now.Sub(aclGate.lastW) > time.Minute {
-			aclGate.lastW = now
-			logIt = true
-		}
+		last, level = &aclGate.lastW, "INFO"
+		msg = "Path is in the app-shared authorized directory; checkUserACL says unreadable but the app process can read it; allowing as official apps do (path: " + path + ")"
+	case !allow:
+		// 拒绝时不刷屏：每分钟最多一条，方便排查「封面/播放 403 但没日志」
+		last, level = &aclGate.lastD, "WARN"
+		msg = "checkUserACL says the current user cannot read it, and the app process cannot read it at the OS level either; blocked (path: " + path + ")"
+	default:
 		aclGate.Unlock()
-		if logIt {
-			store.Logf("INFO", "Path is in the app-shared authorized directory; checkUserACL says unreadable but the app process can read it; allowing as official apps do (path: "+path+")")
-		}
 		return allow
 	}
-	if !allow {
-		// 拒绝时不刷屏：每分钟最多一条，方便排查「封面/播放 403 但没日志」
-		var logIt bool
-		if now.Sub(aclGate.lastD) > time.Minute {
-			aclGate.lastD = now
-			logIt = true
-		}
-		aclGate.Unlock()
-		if logIt {
-			store.Logf("WARN", "checkUserACL says the current user cannot read it, and the app process cannot read it at the OS level either; blocked (path: "+path+")")
-		}
-		return allow
+	logIt := now.Sub(*last) > time.Minute
+	if logIt {
+		*last = now
 	}
 	aclGate.Unlock()
+	if logIt {
+		store.Logf(level, msg)
+	}
 	return allow
 }
 
