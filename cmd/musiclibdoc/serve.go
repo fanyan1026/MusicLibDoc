@@ -50,49 +50,53 @@ func waitJobsIdle(limit time.Duration) {
 	store.Logf("WARN", "仍有后台任务在运行，已到关闭等待上限，强制退出")
 }
 
+// openListeners 按「先 TCP、后网关 Socket」的顺序占坑，任一失败都释放已开的监听器
+// 并把中文原因交给调用方打印。
+//
+// 顺序很重要：若先替换 socket、最后才发现端口被旧进程占用，新进程退出后网关指向
+// 的是新 socket 文件，而旧进程的监听 fd 还挂在已 unlink 的旧 inode 上，
+// 桌面图标会一直 ECONNREFUSED。端口冲突必须发生在动 gateway 之前。
+func openListeners(bind string, port int, socketPath string) (net.Listener, net.Listener, error) {
+	tcpLn, err := net.Listen("tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
+	if err != nil {
+		return nil, nil, fmt.Errorf("监听 TCP 端口失败：%w", err)
+	}
+	if socketPath == "" {
+		return tcpLn, nil, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(socketPath), 0o750); err != nil {
+		_ = tcpLn.Close()
+		return nil, nil, fmt.Errorf("创建网关 Socket 目录失败：%w", err)
+	}
+	if err := removeStaleSocket(socketPath); err != nil {
+		_ = tcpLn.Close()
+		return nil, nil, fmt.Errorf("清理网关 Socket 失败：%w", err)
+	}
+	gwLn, err := net.Listen("unix", socketPath)
+	if err != nil {
+		_ = tcpLn.Close()
+		return nil, nil, fmt.Errorf("监听网关 Socket 失败：%w", err)
+	}
+	if err := os.Chmod(socketPath, 0o600); err != nil {
+		_ = gwLn.Close()
+		_ = tcpLn.Close()
+		return nil, nil, fmt.Errorf("设置网关 Socket 权限失败，拒绝以默认权限继续监听：%w", err)
+	}
+	return tcpLn, gwLn, nil
+}
+
 func startServers(port int, bind, socketPath string) {
 	// 官方授权路径：系统设置里授权给本应用的目录自动成为音乐目录候选。
 	store.AdoptAuthorizedPaths()
 	httpapi.LoadLoginState()
 	h := httpapi.Handler(webFS)
 
-	// 顺序很重要：先占 TCP 端口，再清理/绑定网关 Socket。
-	// 若先替换 socket、最后才发现 8899 被旧进程占用，新进程退出后网关指向的是
-	// 新 socket 文件，而旧进程的监听 fd 还挂在已 unlink 的旧 inode 上，
-	// 桌面图标会一直 ECONNREFUSED。端口冲突必须发生在动 gateway 之前。
 	addr := net.JoinHostPort(bind, strconv.Itoa(port))
-	tcpLn, err := net.Listen("tcp", addr)
+	tcpLn, gwLn, err := openListeners(bind, port, socketPath)
 	if err != nil {
-		fmt.Println("监听 TCP 端口失败：", err)
+		fmt.Println(err.Error())
 		store.SyncLogs()
 		os.Exit(1)
-	}
-
-	var gwLn net.Listener
-	if socketPath != "" {
-		if err := os.MkdirAll(filepath.Dir(socketPath), 0o750); err != nil {
-			_ = tcpLn.Close()
-			fmt.Println("创建网关 Socket 目录失败：", err)
-			os.Exit(1)
-		}
-		if err := removeStaleSocket(socketPath); err != nil {
-			_ = tcpLn.Close()
-			fmt.Println("清理网关 Socket 失败：", err)
-			os.Exit(1)
-		}
-		gwLn, err = net.Listen("unix", socketPath)
-		if err != nil {
-			_ = tcpLn.Close()
-			fmt.Println("监听网关 Socket 失败：", err)
-			os.Exit(1)
-		}
-		if err := os.Chmod(socketPath, 0o600); err != nil {
-			_ = gwLn.Close()
-			_ = tcpLn.Close()
-			store.Logf("ERROR", "设置网关 Socket 权限失败，拒绝以默认权限继续监听："+err.Error())
-			store.SyncLogs()
-			os.Exit(1)
-		}
 	}
 
 	srv := &http.Server{
@@ -129,6 +133,17 @@ func startServers(port int, bind, socketPath string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	exitCode := runServers(ctx, srv, tcpLn, gwSrv, gwLn)
+	store.SyncLogs()
+	if exitCode != 0 {
+		os.Exit(exitCode)
+	}
+}
+
+// runServers 阻塞运行监听器，直到 ctx 结束（收到退出信号）或某个监听器报错，
+// 返回进程退出码。拆成独立函数是为了让「优雅关闭」这条路径能进测试：
+// main 里的信号订阅不可注入，而这里只依赖传入的 ctx。
+func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv *http.Server, gwLn net.Listener) int {
 	errCh := make(chan error, 2)
 	go func() {
 		if err := srv.Serve(tcpLn); err != nil && err != http.ErrServerClosed {
@@ -161,8 +176,5 @@ func startServers(port int, bind, socketPath string) {
 	if ctx.Err() != nil {
 		waitJobsIdle(20 * time.Second)
 	}
-	store.SyncLogs()
-	if exitCode != 0 {
-		os.Exit(exitCode)
-	}
+	return exitCode
 }
