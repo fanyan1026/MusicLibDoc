@@ -268,6 +268,17 @@ func PatchM4AChunkOffsetsInRange(data []byte, start, end int, delta, cutoff, upp
 	}
 }
 
+// m4aWriter 是一次 M4A 写标签的状态：已打开的文件与定位到的 moov。
+type m4aWriter struct {
+	f        *os.File
+	path     string
+	fileSize int64
+	moovStart,
+	moovEnd int64
+	moovData []byte
+	moov     *M4ABoxRef
+}
+
 func UpdateM4ATags(path string, updates map[string]string, lyrics *string, clearLyricLike bool, cover []byte) error {
 	if len(cover) > 0 {
 		normalized, _, err := NormalizeCoverForEmbedding(cover)
@@ -276,7 +287,6 @@ func UpdateM4ATags(path string, updates map[string]string, lyrics *string, clear
 		}
 		cover = normalized
 	}
-
 	f, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，API 层入口已做音乐根目录校验
 	if err != nil {
 		return err
@@ -286,100 +296,103 @@ func UpdateM4ATags(path string, updates map[string]string, lyrics *string, clear
 	if err != nil {
 		return err
 	}
-	fileSize := st.Size()
+	w := &m4aWriter{f: f, path: path, fileSize: st.Size()}
+	if err := w.locate(); err != nil {
+		return err
+	}
+	newMoov := w.rebuild(updates, cover, lyrics, clearLyricLike)
+	// moov 变长会把它之后的所有数据后移；无论 moov 前面是否已有 mdat，
+	// 原绝对偏移 >= moovEnd 的 chunk 都必须同步加上 delta。
+	if delta := int64(len(newMoov)) - int64(w.moovEnd-w.moovStart); delta != 0 {
+		patchM4AChunkOffsetsAtOrAfter(newMoov, 0, len(newMoov), delta, w.moovEnd)
+	}
+	return w.commit(newMoov)
+}
 
-	// 只扫顶层 box 头，定位 moov；不把整首音频读进内存。
-	var moovStart, moovEnd int64
-	for pos := int64(0); pos+8 <= fileSize; {
-		typ, _, next, ok := readMP4BoxHeaderAt(f, pos, fileSize)
+// locate 只扫顶层 box 头定位 moov，再把 moov 读进来；不把整首音频读进内存。
+func (w *m4aWriter) locate() error {
+	for pos := int64(0); pos+8 <= w.fileSize; {
+		typ, _, next, ok := readMP4BoxHeaderAt(w.f, pos, w.fileSize)
 		if !ok {
 			break
 		}
 		if typ == "moov" {
-			moovStart, moovEnd = pos, next
+			w.moovStart, w.moovEnd = pos, next
 		}
 		pos = next
 	}
-	if moovStart == 0 && moovEnd == 0 {
+	if w.moovStart == 0 && w.moovEnd == 0 {
 		return errors.New("M4A 缺少 moov 容器，无法写标签")
 	}
-	if moovEnd-moovStart > maxM4AMoovBytes {
+	if w.moovEnd-w.moovStart > maxM4AMoovBytes {
 		return errors.New("M4A moov 过大，拒绝整块读入")
 	}
-
-	moovData := make([]byte, moovEnd-moovStart)
-	if _, err := f.ReadAt(moovData, moovStart); err != nil {
+	w.moovData = make([]byte, w.moovEnd-w.moovStart)
+	if _, err := w.f.ReadAt(w.moovData, w.moovStart); err != nil {
 		return err
 	}
-	moov := M4AFindBox(M4AParseBoxes(moovData, 0, len(moovData)), "moov")
-	if moov == nil {
+	w.moov = M4AFindBox(M4AParseBoxes(w.moovData, 0, len(w.moovData)), "moov")
+	if w.moov == nil {
 		return errors.New("M4A 缺少 moov 容器，无法写标签")
 	}
+	return nil
+}
 
+// rebuild 重建带新标签的 moov：找到（必要时新建）udta/meta/ilst，再逐层替换。
+func (w *m4aWriter) rebuild(updates map[string]string, cover []byte, lyrics *string, clearLyricLike bool) []byte {
 	var udta, meta, ilst *M4ABoxRef
-	udta = M4AFindBox(M4AParseBoxes(moovData, moov.Body, moov.End), "udta")
+	udta = M4AFindBox(M4AParseBoxes(w.moovData, w.moov.Body, w.moov.End), "udta")
 	if udta != nil {
-		meta = M4AFindBox(M4AParseBoxes(moovData, udta.Body, udta.End), "meta")
+		meta = M4AFindBox(M4AParseBoxes(w.moovData, udta.Body, udta.End), "meta")
 	}
 	// QuickTime 风格封装把 meta 直接挂在 moov 下（没有 udta）。旧逻辑只在 udta
 	// 里找 meta，找不到就新建一份 udta/meta/ilst，于是 moov 下原有的 meta 与
 	// 新建的那份并存：读取拿到第一份旧值，回读校验永远对不上。
 	moovMeta := false
 	if meta == nil {
-		meta = M4AFindBox(M4AParseBoxes(moovData, moov.Body, moov.End), "meta")
+		meta = M4AFindBox(M4AParseBoxes(w.moovData, w.moov.Body, w.moov.End), "meta")
 		moovMeta = meta != nil
 	}
 	if meta != nil {
-		if inner := M4AMetaInnerStart(moovData, meta.Body, meta.End); inner < meta.End {
-			ilst = M4AFindBox(M4AParseBoxes(moovData, inner, meta.End), "ilst")
+		if inner := M4AMetaInnerStart(w.moovData, meta.Body, meta.End); inner < meta.End {
+			ilst = M4AFindBox(M4AParseBoxes(w.moovData, inner, meta.End), "ilst")
 		}
 	}
-
-	newIlst := BuildM4AILST(moovData, ilst, updates, cover, lyrics, clearLyricLike)
-	newMeta := RebuildM4AMeta(moovData, meta, newIlst)
-	var newMoov []byte
+	newIlst := BuildM4AILST(w.moovData, ilst, updates, cover, lyrics, clearLyricLike)
+	newMeta := RebuildM4AMeta(w.moovData, meta, newIlst)
 	if moovMeta {
 		// 已有 moov/meta：原地替换，不再追加 udta，避免文件里出现两份标签。
-		newMoov = RebuildM4AWithChild(moovData, moov, "meta", newMeta, func() []byte {
+		return RebuildM4AWithChild(w.moovData, w.moov, "meta", newMeta, func() []byte {
 			return BuildM4ABox("moov", newMeta)
 		})
-	} else {
-		newUdta := RebuildM4AWithChild(moovData, udta, "meta", newMeta, func() []byte {
-			return BuildM4ABox("udta", newMeta)
-		})
-		newMoov = RebuildM4AWithChild(moovData, moov, "udta", newUdta, func() []byte {
-			return BuildM4ABox("moov", newUdta)
-		})
 	}
+	newUdta := RebuildM4AWithChild(w.moovData, udta, "meta", newMeta, func() []byte {
+		return BuildM4ABox("udta", newMeta)
+	})
+	return RebuildM4AWithChild(w.moovData, w.moov, "udta", newUdta, func() []byte {
+		return BuildM4ABox("moov", newUdta)
+	})
+}
 
-	// moov 变长会把它之后的所有数据后移；无论 moov 前面是否已有 mdat，
-	// 原绝对偏移 >= moovEnd 的 chunk 都必须同步加上 delta。
-	delta := int64(len(newMoov)) - int64(moovEnd-moovStart)
-	if delta != 0 {
-		patchM4AChunkOffsetsAtOrAfter(newMoov, 0, len(newMoov), delta, moovEnd)
-	}
-
-	// 前缀、新 moov、后缀直接流式写到临时文件，不再构造完整输出副本。
-	return writeAtomicStream(path, func(w io.Writer) error {
-		if moovStart > 0 {
-			if _, err := io.Copy(w, io.NewSectionReader(f, 0, moovStart)); err != nil {
+// commit 前缀、新 moov、后缀直接流式写到临时文件，不再构造完整输出副本。
+func (w *m4aWriter) commit(newMoov []byte) error {
+	return writeAtomicStream(w.path, func(out io.Writer) error {
+		if w.moovStart > 0 {
+			if _, err := io.Copy(out, io.NewSectionReader(w.f, 0, w.moovStart)); err != nil {
 				return err
 			}
 		}
-		if _, err := w.Write(newMoov); err != nil {
+		if _, err := out.Write(newMoov); err != nil {
 			return err
 		}
-		if fileSize > moovEnd {
-			if _, err := io.Copy(w, io.NewSectionReader(f, moovEnd, fileSize-moovEnd)); err != nil {
+		if w.fileSize > w.moovEnd {
+			if _, err := io.Copy(out, io.NewSectionReader(w.f, w.moovEnd, w.fileSize-w.moovEnd)); err != nil {
 				return err
 			}
 		}
 		// Windows 不允许 rename 覆盖仍打开的目标文件；读完源文件后必须显式
 		// 关闭，writeAtomicStream 才能把临时文件原子替换上去。
-		if err := f.Close(); err != nil {
-			return err
-		}
-		return nil
+		return w.f.Close()
 	})
 }
 

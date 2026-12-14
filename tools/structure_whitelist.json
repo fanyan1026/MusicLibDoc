@@ -170,10 +170,6 @@
       "lines": 94,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/m4a_write.go:UpdateM4ATags": {
-      "lines": 114,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/media/ogg.go:ReadOgg": {
       "lines": 85,
       "why": "历史巨型函数，待按步骤拆分"
