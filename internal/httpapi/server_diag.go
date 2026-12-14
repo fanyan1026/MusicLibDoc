@@ -1,10 +1,11 @@
 package httpapi
 
-// 本文件承接 server.go 里原本内联注册的登录/凭据类 handler。
-// 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
+// 诊断路由：目录探测、Cookie 检测、网络探测、音频/封面自检。
+// 音频自检的步骤函数（basics/stat/probe/playPath）都在这里，便于对照排障。
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -179,59 +180,21 @@ func handleDiagAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.URL.Query().Get("track")
-	out := core.Obj{"track_id": id}
-	rec := jobs.TrackByID(id)
-	if rec == nil {
-		out["step"] = "track_missing"
+	out := diagAudioBasics(r, id)
+	if out["step"] == "track_missing" {
 		WriteJSON(w, 200, out)
 		return
 	}
-	path := core.Str(rec["path"])
-	out["name"] = core.Str(rec["name"])
-	out["path"] = path
-	out["lrc_path"] = core.Str(rec["lrc_path"])
-	conf := store.LoadConfig()
-	dirs := core.ParseStringList(conf["music_dirs"])
-	out["music_dirs"] = dirs
-	out["safe_inside"] = safeInside(path, dirs)
-	out["acl_allows"] = aclAllows(r, path)
-	fi, err := os.Stat(path) // #nosec G703 -- path 来自 jobs.TrackByID 的曲库记录，非请求可控
-	if err != nil {
-		out["step"] = "stat_failed"
-		out["stat_error"] = err.Error()
-		out["diagnosis"] = diagnoseStatFailure(path)
+	path := core.Str(out["path"])
+	if !diagAudioStat(out, path) {
 		WriteJSON(w, 200, out)
 		return
 	}
-	out["stat_ok"] = true
-	out["size"] = fi.Size()
-	out["is_dir"] = fi.IsDir()
-	out["ext"] = strings.ToLower(filepath.Ext(path))
-	// stat 成功但 open 失败时，最常见的根因是「飞牛应用账号」与「文件属主」
-	// 不是同一个 Unix 用户：stat 只需要目录 x 权限，open 读内容需要文件 r 权限。
-	// 把进程 uid/gid 和文件 uid/gid/权限位一起带回前端，一眼就能区分是
-	// 当前用户 ACL、路径失效，还是应用账号 OS 权限不足。
-	puid, pgid := processIDs()
-	fuid, fgid := fileIDs(fi)
-	out["process_uid"] = puid
-	out["process_gid"] = pgid
-	out["file_uid"] = fuid
-	out["file_gid"] = fgid
-	out["file_mode"] = fi.Mode().String()
-	info := probeStream(path)
-	out["probe"] = info
-	out["needs_transcode"] = NeedsTranscode(info)
-	out["flac_bad_picture"] = strings.EqualFold(filepath.Ext(path), ".flac") && FlacBadPicture(path)
-	playPath := path
-	if strings.EqualFold(filepath.Ext(path), ".flac") && FlacBadPicture(path) {
-		if fixed := flacFixCache(path); fixed != "" {
-			playPath = fixed
-			out["flac_fix_cache"] = fixed
-		} else {
-			out["step"] = "flac_fix_failed"
-			WriteJSON(w, 200, out)
-			return
-		}
+	diagAudioProbe(out, path)
+	playPath, ok := diagAudioPlayPath(out, path)
+	if !ok {
+		WriteJSON(w, 200, out)
+		return
 	}
 	f, err := os.Open(playPath) // #nosec G304 G703 -- 诊断只读，路径来自库记录
 	if err != nil {
@@ -247,28 +210,110 @@ func handleDiagAudio(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, out)
 }
 
+// diagAudioBasics 汇总曲目路径、目录配置与权限判定；曲目不存在时 step=track_missing。
+func diagAudioBasics(r *http.Request, id string) core.Obj {
+	out := core.Obj{"track_id": id}
+	rec := jobs.TrackByID(id)
+	if rec == nil {
+		out["step"] = "track_missing"
+		return out
+	}
+	path := core.Str(rec["path"])
+	out["name"] = core.Str(rec["name"])
+	out["path"] = path
+	out["lrc_path"] = core.Str(rec["lrc_path"])
+	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
+	out["music_dirs"] = dirs
+	out["safe_inside"] = safeInside(path, dirs)
+	out["acl_allows"] = aclAllows(r, path)
+	return out
+}
+
+// diagAudioStat 落 stat 结果与 uid/gid/权限位；失败时写入 diagnosis 并返回 false。
+// stat 成功但 open 失败时，最常见根因是「飞牛应用账号」与「文件属主」不是同一个
+// Unix 用户：stat 只需要目录 x 权限，open 读内容需要文件 r 权限。
+func diagAudioStat(out core.Obj, path string) bool {
+	fi, err := os.Stat(path) // #nosec G703 -- path 来自 jobs.TrackByID 的曲库记录，非请求可控
+	if err != nil {
+		out["step"] = "stat_failed"
+		out["stat_error"] = err.Error()
+		out["diagnosis"] = diagnoseStatFailure(path)
+		return false
+	}
+	out["stat_ok"] = true
+	out["size"] = fi.Size()
+	out["is_dir"] = fi.IsDir()
+	puid, pgid := processIDs()
+	fuid, fgid := fileIDs(fi)
+	out["process_uid"] = puid
+	out["process_gid"] = pgid
+	out["file_uid"] = fuid
+	out["file_gid"] = fgid
+	out["file_mode"] = fi.Mode().String()
+	return true
+}
+
+// diagAudioProbe 补 ffprobe 结果、是否需要转码、以及 FLAC 坏封面判定。
+func diagAudioProbe(out core.Obj, path string) {
+	out["ext"] = strings.ToLower(filepath.Ext(path))
+	info := probeStream(path)
+	out["probe"] = info
+	out["needs_transcode"] = NeedsTranscode(info)
+	if isFlacBadPicture(path, info) {
+		out["flac_bad_picture"] = true
+	}
+}
+
+// diagAudioPlayPath 选择实际播放路径：FLAC 封面损坏时改用修复缓存。
+func diagAudioPlayPath(out core.Obj, path string) (string, bool) {
+	if !isFlac(path) || !FlacBadPicture(path) {
+		return path, true
+	}
+	if fixed := flacFixCache(path); fixed != "" {
+		out["flac_fix_cache"] = fixed
+		return fixed, true
+	}
+	out["step"] = "flac_fix_failed"
+	return "", false
+}
+
+func isFlac(path string) bool {
+	return strings.EqualFold(filepath.Ext(path), ".flac")
+}
+
+func isFlacBadPicture(path string, info core.Obj) bool {
+	return isFlac(path) && FlacBadPicture(path)
+}
+
 func handleDiagCover(w http.ResponseWriter, r *http.Request) {
 	if GatewayViewer(r) {
 		WriteErrC(w, http.StatusForbidden, "viewer_diag_denied", "只读访客不能使用诊断接口", nil)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	tracks := diagCoverTracks()
+	fmt.Fprintf(w, "tracks total: %d\n", len(tracks))
+	diagCoverCounts(w, tracks)
+	byAlbum := diagCoverGroup(tracks)
+	fmt.Fprintf(w, "unique albums: %d\n\n", len(byAlbum))
+	diagCoverSamples(w, byAlbum, 15)
+}
+
+func diagCoverTracks() []core.Obj {
 	var tracks []core.Obj
 	store.DbRead(func(db core.Obj) {
-		all := store.DbTracks(db)
-		for _, v := range all {
+		for _, v := range store.DbTracks(db) {
 			if t, ok := v.(core.Obj); ok {
 				tracks = append(tracks, t)
 			}
 		}
 	})
-	fmt.Fprintf(w, "tracks total: %d\n", len(tracks))
+	return tracks
+}
 
-	// Check album_dir field
-	noDir := 0
-	hasDir := 0
-	hasEmbeddedPath := 0
-	hasOldEmbedded := 0
+// diagCoverCounts 统计 album_dir / 新老封存字段的覆盖率，定位「字段整批丢失」。
+func diagCoverCounts(w io.Writer, tracks []core.Obj) {
+	var noDir, hasDir, hasEmbeddedPath, hasOldEmbedded int
 	for _, t := range tracks {
 		if core.Str(t["album_dir"]) != "" {
 			hasDir++
@@ -280,9 +325,7 @@ func handleDiagCover(w http.ResponseWriter, r *http.Request) {
 		}
 		if v, ok := t["cover_embedded"]; ok {
 			switch v.(type) {
-			case string:
-				hasOldEmbedded++
-			case []byte, []interface{}:
+			case string, []byte, []interface{}:
 				hasOldEmbedded++
 			}
 		}
@@ -290,58 +333,64 @@ func handleDiagCover(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "with album_dir: %d  (empty: %d)\n", hasDir, noDir)
 	fmt.Fprintf(w, "with cover_embedded_path: %d\n", hasEmbeddedPath)
 	fmt.Fprintf(w, "with old cover_embedded: %d\n", hasOldEmbedded)
+}
 
-	// Group by album, print first 15
+func diagCoverGroup(tracks []core.Obj) map[string][]core.Obj {
 	byAlbum := map[string][]core.Obj{}
 	for _, t := range tracks {
-		aid := core.Str(t["album_id"])
-		if aid != "" {
+		if aid := core.Str(t["album_id"]); aid != "" {
 			byAlbum[aid] = append(byAlbum[aid], t)
 		}
 	}
-	fmt.Fprintf(w, "unique albums: %d\n\n", len(byAlbum))
+	return byAlbum
+}
 
+// diagCoverSamples 按专辑抽样打印三个封面的来源，limit 控制条数避免刷爆终端。
+func diagCoverSamples(w io.Writer, byAlbum map[string][]core.Obj, limit int) {
 	n := 0
 	for aid, ts := range byAlbum {
-		if n >= 15 {
+		if n >= limit {
 			break
 		}
-		first := ts[0]
-		dir := core.Str(first["album_dir"])
-		single, _ := first["is_single"].(bool)
-		if !single && len(ts) == 1 && strings.TrimSpace(core.Str(first["album_artist_tag"])) == "" {
-			single = true
-		}
-		top := !single
-		var findCv, embCv, finalCv string
-		if dir == "" {
-			findCv = "(album_dir empty)"
-		} else {
-			findCv = scan.FindCover(dir, top)
-			if findCv == "" {
-				findCv = "(not found)"
-			}
-		}
-		embCv = scan.CoverFromEmbedded(ts)
-		if embCv == "" {
-			embCv = "(not found)"
-		}
-		finalCv = scan.CoverURL(aid, dir, top, ts)
-		if finalCv == "" {
-			finalCv = "(EMPTY — 这就是问题！)"
-		}
-		// ID 通常是 hash，但诊断接口要对任何数据都安全：短 ID/非 ASCII 时
-		// 直接切片会 panic 或切出半个 UTF-8 字符，用 rune 安全截断。
-		shortID := aid
-		rs := []rune(aid)
-		if len(rs) > 8 {
-			shortID = string(rs[:8])
-		}
-		fmt.Fprintf(w, "ALBUM %s  single=%v top=%v\n", shortID, single, top)
-		fmt.Fprintf(w, "  dir      = %s\n", dir)
-		fmt.Fprintf(w, "  scan.FindCover= %s\n", findCv)
-		fmt.Fprintf(w, "  embedded = %s\n", embCv)
-		fmt.Fprintf(w, "  FINAL    = %s\n\n", finalCv)
+		diagCoverOne(w, aid, ts)
 		n++
 	}
+}
+
+func diagCoverOne(w io.Writer, aid string, ts []core.Obj) {
+	first := ts[0]
+	dir := core.Str(first["album_dir"])
+	single := diagCoverIsSingle(first, ts)
+	top := !single
+	var findCv, embCv, finalCv string
+	if dir == "" {
+		findCv = "(album_dir empty)"
+	} else if findCv = scan.FindCover(dir, top); findCv == "" {
+		findCv = "(not found)"
+	}
+	if embCv = scan.CoverFromEmbedded(ts); embCv == "" {
+		embCv = "(not found)"
+	}
+	if finalCv = scan.CoverURL(aid, dir, top, ts); finalCv == "" {
+		finalCv = "(EMPTY — 这就是问题！)"
+	}
+	// ID 通常是 hash，但诊断接口要对任何数据都安全：短 ID/非 ASCII 时
+	// 直接切片会 panic 或切出半个 UTF-8 字符，用 rune 安全截断。
+	shortID := aid
+	if rs := []rune(aid); len(rs) > 8 {
+		shortID = string(rs[:8])
+	}
+	fmt.Fprintf(w, "ALBUM %s  single=%v top=%v\n", shortID, single, top)
+	fmt.Fprintf(w, "  dir      = %s\n", dir)
+	fmt.Fprintf(w, "  scan.FindCover= %s\n", findCv)
+	fmt.Fprintf(w, "  embedded = %s\n", embCv)
+	fmt.Fprintf(w, "  FINAL    = %s\n\n", finalCv)
+}
+
+// diagCoverIsSingle 判断专辑是否按单曲处理：单曲、或只有一条且没有专辑艺人标签。
+func diagCoverIsSingle(first core.Obj, ts []core.Obj) bool {
+	if single, _ := first["is_single"].(bool); single {
+		return true
+	}
+	return len(ts) == 1 && strings.TrimSpace(core.Str(first["album_artist_tag"])) == ""
 }

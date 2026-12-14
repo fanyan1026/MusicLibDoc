@@ -76,21 +76,37 @@ func handleTrackCover(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	var albumID, trackPath string
+	albumID, served, denied := serveTrackOwnCover(w, r, trackID)
+	if denied {
+		return
+	}
+	if served {
+		return
+	}
+	if albumID == "" {
+		http.NotFound(w, r)
+		return
+	}
+	serveAlbumCover(w, r, albumID)
+}
+
+// serveTrackOwnCover 先用内容寻址封面、再用曲目自己的内嵌封面。
+// 返回所属 album_id 与是否已经写出响应（served）或已写 403（denied）。
+func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string) (albumID string, served, denied bool) {
 	for _, t := range jobs.TrackList() {
 		if core.Str(t["id"]) != trackID {
 			continue
 		}
 		albumID = core.Str(t["album_id"])
-		trackPath = core.Str(t["path"])
+		trackPath := core.Str(t["path"])
 		// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
 		if h := scan.CoverHashOfTrack(t); h != "" {
 			if !aclAllows(r, trackPath) {
 				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-				return
+				return albumID, false, true
 			}
 			if media.ServeCoverHash(w, r, h) {
-				return
+				return albumID, true, false
 			}
 			// 缓存文件丢了（GC 竞态/误删/恢复备份缺 data/covers）：不能直接 404，
 			// 继续尝试这首曲目自己的 cover_embedded_path，再走专辑封面兜底。
@@ -101,29 +117,25 @@ func handleTrackCover(w http.ResponseWriter, r *http.Request) {
 			// 列表缩略图走的就是这个接口，漏掉这里等于整条 ACL 被绕过。
 			if !aclAllows(r, trackPath) {
 				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-				return
+				return albumID, false, true
 			}
 			if media.ServeCover(w, r, p) {
-				return
+				return albumID, true, false
 			}
 			// 文件在查库之后被删/读不出：继续往下走专辑封面兜底。
 		}
 		break
 	}
-	if albumID == "" {
-		http.NotFound(w, r)
-		return
-	}
-	// 没有这首自己的内嵌封面时，回落到所属专辑封面。
-	// 用 DB 索引而不是 LibraryCache：扫描刚结束、缓存被 Reset 时也能兜底。
+	return albumID, false, false
+}
+
+// serveAlbumCover 曲目没有自己的封面时回落到所属专辑：目录文件 → 内嵌封面。
+// 用 DB 索引而不是 LibraryCache：扫描刚结束、缓存被 Reset 时也能兜底。
+func serveAlbumCover(w http.ResponseWriter, r *http.Request, albumID string) {
 	dir, single, ok := scan.AlbumCoverLocator(albumID)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
 	// album_dir 为空说明这条记录本身不完整（正常扫描一定写入专辑目录），
 	// 此时既没法扫目录、也没法做 ACL 校验：直接 404，不能拿空路径绕过目录权限。
-	if dir == "" {
+	if !ok || dir == "" {
 		http.NotFound(w, r)
 		return
 	}
