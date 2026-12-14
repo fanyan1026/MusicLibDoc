@@ -118,132 +118,176 @@ func decodeText(b []byte) string {
 	return string(b)
 }
 
+// cueParser 是逐行解析 cue 的状态：当前正在填充的轨与整张表。
+type cueParser struct {
+	sh  *Sheet
+	cur *Track
+}
+
 // Parse 解析 cue 文本。坏行直接跳过：一张几百行的 cue 里有一行写错，
 // 不该让整张专辑都切不出来。
 func Parse(text string) (*Sheet, error) {
-	sh := &Sheet{}
-	var cur *Track
+	p := &cueParser{sh: &Sheet{}}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" {
-			continue
-		}
-		up := strings.ToUpper(line)
-		if strings.HasPrefix(up, "REM ") {
-			// REM 里也可能藏信息：REM GENRE / REM DATE 是常见写法。
-			f := strings.Fields(up)
-			if len(f) >= 2 {
-				if v, ok := remValue(line); ok {
-					switch f[1] {
-					case "GENRE":
-						if sh.Genre == "" {
-							sh.Genre = v
-						}
-					case "DATE":
-						if sh.Date == "" {
-							sh.Date = v
-						}
-					}
-				}
-			}
-			continue
-		}
-		f := splitFields(line)
-		if len(f) == 0 {
-			continue
-		}
-		switch strings.ToUpper(f[0]) {
-		case "FILE":
-			if len(f) >= 2 {
-				if sh.File == "" {
-					sh.File = f[1]
-				}
-				sh.Groups = append(sh.Groups, Group{File: f[1], Start: len(sh.Tracks)})
-				// 新 FILE 开始，上一组里的 TRACK 上下文结束。
-				cur = nil
-			}
-		case "TRACK":
-			if len(f) >= 2 {
-				n, err := strconv.Atoi(strings.TrimSpace(f[1]))
-				if err != nil {
-					continue
-				}
-				// 没有 FILE 行直接写 TRACK 的坏 cue：补一个空组兜底。
-				if len(sh.Groups) == 0 {
-					sh.Groups = append(sh.Groups, Group{})
-				}
-				sh.Tracks = append(sh.Tracks, Track{No: n})
-				cur = &sh.Tracks[len(sh.Tracks)-1]
-			}
-		case "TITLE":
-			if len(f) >= 2 {
-				if cur != nil {
-					cur.Title = f[1]
-				} else {
-					sh.Album = f[1]
-				}
-			}
-		case "PERFORMER":
-			if len(f) >= 2 {
-				if cur != nil {
-					cur.Artist = f[1]
-				} else {
-					sh.Artist = f[1]
-				}
-			}
-		case "GENRE":
-			if len(f) >= 2 && sh.Genre == "" {
-				sh.Genre = f[1]
-			}
-		case "DATE":
-			if len(f) >= 2 && sh.Date == "" {
-				sh.Date = f[1]
-			}
-		case "INDEX":
-			// INDEX 00 是预间隙（上一轨结束），INDEX 01 才是这一轨真正开始的位置。
-			// 分割按 01 切，和大多数播放器一致；00 只用于完整保留间隙，这里不需要。
-			if cur != nil && len(f) >= 3 && strings.TrimSpace(f[1]) == "01" {
-				if v, ok := parseStamp(f[2]); ok {
-					cur.Start = v
-					cur.indexed = true
-				} else {
-					// 时间戳格式非法（如 00:99:99）：不能按算出来的怪数字切，
-					// 置为未读到 INDEX，让 ValidateTimeline 明确拒绝。
-					cur.indexed = false
-				}
-			}
-		}
+		p.line(strings.TrimSpace(raw))
 	}
-	if len(sh.Tracks) == 0 {
+	if len(p.sh.Tracks) == 0 {
 		return nil, errors.New("cue 里没有 TRACK，可能不是 cue 文件")
 	}
-	// 补每组的轨数：下一组起点减本组起点，最后一组到末尾。
-	for i := range sh.Groups {
-		end := len(sh.Tracks)
-		if i+1 < len(sh.Groups) {
-			end = sh.Groups[i+1].Start
+	p.fillGroupCounts()
+	p.fillTimeline()
+	return p.sh, nil
+}
+
+// line 解析一行：REM 与字段行分开处理，未知字段直接忽略。
+func (p *cueParser) line(line string) {
+	if line == "" {
+		return
+	}
+	up := strings.ToUpper(line)
+	if strings.HasPrefix(up, "REM ") {
+		p.rem(line)
+		return
+	}
+	f := splitFields(line)
+	if len(f) == 0 {
+		return
+	}
+	switch strings.ToUpper(f[0]) {
+	case "FILE":
+		p.fileField(f)
+	case "TRACK":
+		p.trackField(f)
+	case "TITLE":
+		if len(f) >= 2 {
+			if p.cur != nil {
+				p.cur.Title = f[1]
+			} else {
+				p.sh.Album = f[1]
+			}
 		}
-		if end > sh.Groups[i].Start {
-			sh.Groups[i].Count = end - sh.Groups[i].Start
+	case "PERFORMER":
+		if len(f) >= 2 {
+			if p.cur != nil {
+				p.cur.Artist = f[1]
+			} else {
+				p.sh.Artist = f[1]
+			}
+		}
+	case "GENRE":
+		if len(f) >= 2 && p.sh.Genre == "" {
+			p.sh.Genre = f[1]
+		}
+	case "DATE":
+		if len(f) >= 2 && p.sh.Date == "" {
+			p.sh.Date = f[1]
+		}
+	case "INDEX":
+		p.indexField(f)
+	}
+}
+
+// rem 处理 REM 行：REM GENRE / REM DATE 是常见写法，只填补空字段。
+func (p *cueParser) rem(line string) {
+	// REM 里也可能藏信息：REM GENRE / REM DATE 是常见写法。
+	f := strings.Fields(strings.ToUpper(line))
+	if len(f) < 2 {
+		return
+	}
+	v, ok := remValue(line)
+	if !ok {
+		return
+	}
+	switch f[1] {
+	case "GENRE":
+		if p.sh.Genre == "" {
+			p.sh.Genre = v
+		}
+	case "DATE":
+		if p.sh.Date == "" {
+			p.sh.Date = v
 		}
 	}
-	// 结束时间：同一组里的下一轨起点。最后一轨留 0，由调用方按总时长补。
+}
+
+// fileField 开一个新组；首个 FILE 的名字同时记作整轨名。
+func (p *cueParser) fileField(f []string) {
+	if len(f) < 2 {
+		return
+	}
+	if p.sh.File == "" {
+		p.sh.File = f[1]
+	}
+	p.sh.Groups = append(p.sh.Groups, Group{File: f[1], Start: len(p.sh.Tracks)})
+	// 新 FILE 开始，上一组里的 TRACK 上下文结束。
+	p.cur = nil
+}
+
+// trackField 起一轨；没有 FILE 行的坏 cue 补一个空组兜底。
+func (p *cueParser) trackField(f []string) {
+	if len(f) < 2 {
+		return
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(f[1]))
+	if err != nil {
+		return
+	}
+	// 没有 FILE 行直接写 TRACK 的坏 cue：补一个空组兜底。
+	if len(p.sh.Groups) == 0 {
+		p.sh.Groups = append(p.sh.Groups, Group{})
+	}
+	p.sh.Tracks = append(p.sh.Tracks, Track{No: n})
+	p.cur = &p.sh.Tracks[len(p.sh.Tracks)-1]
+}
+
+// indexField 只认 INDEX 01：那是这一轨真正开始的位置。
+func (p *cueParser) indexField(f []string) {
+	// INDEX 00 是预间隙（上一轨结束），INDEX 01 才是这一轨真正开始的位置。
+	// 分割按 01 切，和大多数播放器一致；00 只用于完整保留间隙，这里不需要。
+	if p.cur == nil || len(f) < 3 || strings.TrimSpace(f[1]) != "01" {
+		return
+	}
+	v, ok := parseStamp(f[2])
+	if !ok {
+		// 时间戳格式非法（如 00:99:99）：不能按算出来的怪数字切，
+		// 置为未读到 INDEX，让 ValidateTimeline 明确拒绝。
+		p.cur.indexed = false
+		return
+	}
+	p.cur.Start = v
+	p.cur.indexed = true
+}
+
+// fillGroupCounts 补每组的轨数：下一组起点减本组起点，最后一组到末尾。
+func (p *cueParser) fillGroupCounts() {
+	for i := range p.sh.Groups {
+		end := len(p.sh.Tracks)
+		if i+1 < len(p.sh.Groups) {
+			end = p.sh.Groups[i+1].Start
+		}
+		if end > p.sh.Groups[i].Start {
+			p.sh.Groups[i].Count = end - p.sh.Groups[i].Start
+		}
+	}
+}
+
+// fillTimeline 算每轨终点与时长：同一组里的下一轨起点，最后一轨留 0。
+func (p *cueParser) fillTimeline() {
 	// 多 FILE 时跨文件不能拿下一轨起点当终点——那是另一个文件里的时间。
-	for _, g := range sh.Groups {
-		for i := g.Start; i < g.Start+g.Count && i < len(sh.Tracks); i++ {
-			if i+1 < g.Start+g.Count && i+1 < len(sh.Tracks) {
-				sh.Tracks[i].End = sh.Tracks[i+1].Start
+	for _, g := range p.sh.Groups {
+		for i := g.Start; i < g.Start+g.Count && i < len(p.sh.Tracks); i++ {
+			if i+1 < g.Start+g.Count && i+1 < len(p.sh.Tracks) {
+				p.sh.Tracks[i].End = p.sh.Tracks[i+1].Start
 			}
 		}
 	}
-	for i := range sh.Tracks {
-		if sh.Tracks[i].End > sh.Tracks[i].Start {
-			sh.Tracks[i].Duration = sh.Tracks[i].End - sh.Tracks[i].Start
+	for i := range p.sh.Tracks {
+		if p.sh.Tracks[i].End > p.sh.Tracks[i].Start {
+			p.sh.Tracks[i].Duration = p.sh.Tracks[i].End - p.sh.Tracks[i].Start
 		}
 	}
-	return sh, nil
 }
 
 // ValidateTimeline 检查要分割的组时间轴是否可用于切分。

@@ -340,14 +340,8 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
-	body, ok := ReadBodyOrReject(w, r)
+	id, dst, ok := intakeMoveArgs(w, r)
 	if !ok {
-		return
-	}
-	id := strings.TrimSpace(core.Str(body["id"]))
-	dst := strings.TrimSpace(core.Str(body["dst"]))
-	if id == "" || dst == "" {
-		WriteErrC(w, 400, "intake_move_fields_missing", "缺少记录 id 或新路径", nil)
 		return
 	}
 	led, err := intake.Default()
@@ -367,7 +361,26 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	intakeMoveApply(w, r, led, id, e, root, dst)
+}
 
+// intakeMoveArgs 读请求体里的记录 id 与新路径。
+func intakeMoveArgs(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return "", "", false
+	}
+	id := strings.TrimSpace(core.Str(body["id"]))
+	dst := strings.TrimSpace(core.Str(body["dst"]))
+	if id == "" || dst == "" {
+		WriteErrC(w, 400, "intake_move_fields_missing", "缺少记录 id 或新路径", nil)
+		return "", "", false
+	}
+	return id, dst, true
+}
+
+// intakeMoveApply 落位、改账本并回响应。
+func intakeMoveApply(w http.ResponseWriter, r *http.Request, led *intake.Ledger, id string, e intake.Entry, root, dst string) {
 	// 歌词跟音频走；封面是整张专辑共用的，留在原专辑目录，别跟着单曲搬空。
 	lyric, _ := organize.SidecarsFor(e.Dst)
 	out := organize.ExecuteItem(organize.Item{
@@ -381,7 +394,6 @@ func handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, 200, resp)
 		return
 	}
-
 	sidecars := repathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
 	note, parts := intakeMoveNotes(e, out, dst)
