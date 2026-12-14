@@ -526,16 +526,7 @@
     "internal/store/repo_sqlite.go:Load": {
       "lines": 85,
       "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/httpapi/server_album_meta.go:handleAlbumMetaEdit": {
-      "lines": 325,
-      "why": "本批从 Handler 抽出后的中间态，下一步继续分解"
     }
   },
-  "pkgs": {
-    "internal/httpapi": {
-      "files": 23,
-      "why": "httpapi 是传输层，按路由域拆文件后文件数上升，暂不拆子包"
-    }
-  }
+  "pkgs": {}
 }

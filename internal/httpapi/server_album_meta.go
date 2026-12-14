@@ -1,7 +1,9 @@
 package httpapi
 
+// 专辑元数据编辑：整张改专辑名/专辑艺人/封面，叠加单曲级覆盖。
+// 写入分两步——先写音频标签与曲库索引，再把 meta 迁到重算后的 album_id。
+
 import (
-	"encoding/base64"
 	"net/http"
 	"strings"
 
@@ -12,192 +14,39 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
+// albumMetaEditReq 是一次专辑编辑的入参（已校验）。
+type albumMetaEditReq struct {
+	albumID     string
+	albumName   string
+	albumArtist string
+	albumTracks []core.Obj
+	overrides   map[string]core.Obj
+}
+
+// albumMetaEditResult 汇总逐曲目写入的结果。
+type albumMetaEditResult struct {
+	recs            []core.Obj
+	bases           []core.Obj
+	failed          []string
+	failedItems     []core.Obj
+	tagsChanged     bool
+	ovAlbumChanged  bool
+	ovArtistChanged bool
+}
+
 func handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	// 可能携带封面 data URL（12MB 原图 base64 后约 16MB），放宽请求体限额。
 	body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
 	if !ok {
 		return
 	}
-	albumID := core.Str(body["album_id"])
-	if albumID == "" {
-		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
+	req, ok := decodeAlbumMetaEdit(w, body)
+	if !ok {
 		return
 	}
-	albumName := strings.TrimSpace(core.Str(body["album_name"]))
-	albumArtist := strings.TrimSpace(core.Str(body["album_artist"]))
-	if len(albumName) > 200 || len(albumArtist) > 200 {
-		WriteErrC(w, 400, "album_meta_too_long", "专辑名/专辑艺人过长", nil)
+	res, ok := runAlbumMetaEdit(w, req)
+	if !ok {
 		return
-	}
-	var albumTracks []core.Obj
-	for _, t := range jobs.TrackList() {
-		if core.Str(t["album_id"]) == albumID {
-			albumTracks = append(albumTracks, t)
-		}
-	}
-	if len(albumTracks) == 0 {
-		WriteErrC(w, 404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
-		return
-	}
-	// 单曲级覆盖：只改用户明确提交的曲目，未提交的曲目保持原样。
-	overrides := map[string]core.Obj{}
-	if raw, ok := body["tracks"].([]interface{}); ok {
-		for _, x := range raw {
-			m, _ := x.(map[string]interface{})
-			id := core.Str(m["id"])
-			if id != "" {
-				overrides[id] = core.Obj(m)
-			}
-		}
-	}
-	recs := make([]core.Obj, 0, len(albumTracks))
-	bases := make([]core.Obj, 0, len(albumTracks))
-	failed := []string{}
-	failedItems := []core.Obj{}
-	fail := func(t core.Obj, code, msg string, params core.Obj) {
-		name := core.Str(t["name"])
-		p := core.Obj{"name": name}
-		for k, v := range params {
-			p[k] = v
-		}
-		failed = append(failed, name+"："+msg)
-		failedItems = append(failedItems, core.Obj{
-			"error_code": code, "params": p, "error": name + "：" + msg,
-		})
-	}
-	// 选中封面到写库完成之间钉住缓存文件，避免并发手动 GC 把旧缓存删掉后
-	// 曲库落库指向不存在的文件。SaveTrackBatch 在函数末尾，defer 到最后才 unpin。
-	coverPins := []func(){}
-	defer func() {
-		for _, unpin := range coverPins {
-			unpin()
-		}
-	}()
-	tagsChanged := false
-	overrideAlbumChanged, overrideArtistChanged := false, false
-	for _, t := range albumTracks {
-		updates := map[string]string{}
-		var cover []byte
-		overrideAlbum, overrideArtist := false, false
-		if albumName != "" && core.Str(t["album"]) != albumName {
-			updates["album"] = albumName
-		}
-		if albumArtist != "" && core.Str(t["album_artist_tag"]) != albumArtist {
-			updates["album_artist"] = albumArtist
-		}
-		if ov, ok := overrides[core.Str(t["id"])]; ok {
-			if v := strings.TrimSpace(core.Str(ov["title"])); v != "" && v != core.Str(t["title"]) {
-				updates["title"] = v
-			}
-			if v := strings.TrimSpace(core.Str(ov["artist"])); v != "" && v != core.Str(t["artist"]) {
-				updates["artist"] = v
-			}
-			if v := strings.TrimSpace(core.Str(ov["album"])); v != "" && v != core.Str(t["album"]) {
-				updates["album"] = v
-				overrideAlbum = true
-			}
-			if v := strings.TrimSpace(core.Str(ov["album_artist"])); v != "" && v != core.Str(t["album_artist_tag"]) {
-				updates["album_artist"] = v
-				overrideArtist = true
-			}
-			if v := strings.TrimSpace(core.Str(ov["track_no"])); v != "" && v != core.Str(t["track_no"]) {
-				updates["track"] = v
-			}
-			if raw := strings.TrimSpace(core.Str(ov["cover_data"])); raw != "" {
-				if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
-					raw = raw[i+1:]
-				}
-				b, err := base64.StdEncoding.DecodeString(raw)
-				if err != nil {
-					fail(t, "cover_invalid_base64", "封面数据不是有效的 base64", nil)
-					continue
-				}
-				if len(b) == 0 || len(b) > media.CoverEmbedMax {
-					fail(t, "cover_empty", "封面为空或超过大小上限", nil)
-					continue
-				}
-				norm, _, err := media.NormalizeCoverForEmbedding(b)
-				if err != nil {
-					fail(t, "cover_unrecognized", "封面无法识别 "+err.Error(), core.Obj{"detail": err.Error(), "detail_code": "cover_decode_failed"})
-					continue
-				}
-				cover = norm
-			}
-		}
-		if len(updates) == 0 && len(cover) == 0 {
-			continue
-		}
-		if b, _ := t["tag_writable"].(bool); !b {
-			fail(t, "tags_unsupported_format", "该格式不支持写标签", nil)
-			continue
-		}
-		path := core.Str(t["path"])
-		if path == "" {
-			fail(t, "path_empty", "路径为空", nil)
-			continue
-		}
-		// 写标签由 media 层做 staging + 校验 + rename，不再额外留底。
-		if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
-			fail(t, "tag_write_failed", "写标签失败 "+err.Error(), tagDetail(err))
-			continue
-		}
-		rec := core.CopyObj(t)
-		if len(cover) > 0 {
-			// 新封面写入前先清掉旧引用：缓存写失败或 pin 失败时 rec 不能
-			// 还留着旧 cover_embedded_path / cover_hash / cover_embedded，
-			// 否则页面继续指向旧图（旧缓存被 GC 后 404），CoverFromEmbedded
-			// 还会从旧 base64 回退。只在 pin 成功后才写回新路径。
-			delete(rec, "cover_embedded_path")
-			delete(rec, "cover_hash")
-			delete(rec, "cover_embedded")
-			coverPath, coverBytes := scan.PickEmbeddedCover(path, cover)
-			if coverPath != "" {
-				if len(coverBytes) > 0 {
-					if werr := media.WriteCoverFileAtomic(coverPath, coverBytes); werr != nil {
-						// 缓存没写成功就不能把曲库指向不存在的文件，否则封面必然 404。
-						fail(t, "cover_cache_write_failed", "封面缓存写入失败 "+werr.Error(), core.Obj{"detail": werr.Error(), "detail_code": "cover_cache_write_io"})
-						coverPath = ""
-					}
-				}
-				if coverPath != "" {
-					if unpin := media.PinCoverPath(coverPath); unpin != nil {
-						coverPins = append(coverPins, unpin)
-						rec["cover_embedded_path"] = coverPath
-						rec["cover_hash"] = scan.CoverHashOfPath(coverPath)
-					} else {
-						fail(t, "cover_cache_missing", "封面缓存文件已丢失，请重试", nil)
-					}
-				}
-			}
-		}
-		if v, ok := updates["album"]; ok {
-			tagsChanged = true
-			rec["album"] = v
-			rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
-			rec["album_display"] = rec["album_name"]
-			rec["is_single"] = false
-		}
-		if v, ok := updates["album_artist"]; ok {
-			tagsChanged = true
-			rec["album_artist_tag"] = v
-			rec["album_artist"] = scan.ArtistMainOf(v)
-		}
-		if v, ok := updates["title"]; ok {
-			rec["title"] = v
-		}
-		if v, ok := updates["artist"]; ok {
-			rec["artist"] = v
-			rec["artist_main"] = scan.ArtistMainOf(v)
-			rec["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(v))
-		}
-		if v, ok := updates["track"]; ok {
-			rec["track_no"] = v
-		}
-		// 只在实际写成功后才记入 override 标志，预检/failed 不动元数据。
-		overrideAlbumChanged = overrideAlbumChanged || overrideAlbum
-		overrideArtistChanged = overrideArtistChanged || overrideArtist
-		recs = append(recs, rec)
-		bases = append(bases, t)
 	}
 	// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
 	// 专辑艺人、整组共享一个 id），保持曲库分组与下一次扫描一致，避免
@@ -205,135 +54,372 @@ func handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	// artist_main 算会把新专辑艺人的正确 id 算错。
 	// 只改标题/封面时不算：曲库可能因别名配置变化等原因与当前投票口径
 	// 存在差异，这时重算只改到 recs、组内其余曲目留在旧 id，反而裂卡。
-	if tagsChanged {
-		recomputeAlbumIDsForRecs(jobs.TrackList(), recs)
+	if res.tagsChanged {
+		recomputeAlbumIDsForRecs(jobs.TrackList(), res.recs)
 	}
-	if err := jobs.SaveTrackBatch(recs, bases); err != nil {
+	if err := jobs.SaveTrackBatch(res.recs, res.bases); err != nil {
 		WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 		return
 	}
-	// 保存人工值并记录锁定：后续自动刮削看到 tag_locked 会跳过这张专辑。
-	// 只改单曲标题/演唱者时不动专辑元数据，避免凭空生成一条 review 状态。
-	metaChanged := albumName != "" || albumArtist != ""
-	metas := albummeta.LoadAlbumMeta()
-	var meta core.Obj
-	if m, ok := metas[albumID].(core.Obj); ok && m != nil {
-		meta = core.CopyObj(m)
-	} else {
-		meta = core.Obj{}
+	if !saveAlbumMetaAfterEdit(w, req, res, body) {
+		return
 	}
-	oldMeta := core.CopyObj(meta) // 拆分后旧卡保留的展示字段从这里取
-	if albumName != "" {
-		meta["name"] = albumName
-		meta["manual"] = true
-		meta["state"] = "auto"
+	WriteJSON(w, 200, core.Obj{"ok": true, "changed": len(res.recs), "failed": res.failed, "error_items": res.failedItems})
+}
+
+// decodeAlbumMetaEdit 校验 album_id、长度上限，收集专辑曲目与单曲级覆盖。
+func decodeAlbumMetaEdit(w http.ResponseWriter, body core.Obj) (albumMetaEditReq, bool) {
+	req := albumMetaEditReq{albumID: core.Str(body["album_id"])}
+	if req.albumID == "" {
+		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
+		return req, false
 	}
-	if albumArtist != "" {
-		meta["artist"] = albumArtist
-		meta["manual"] = true
-		meta["state"] = "auto"
+	req.albumName = strings.TrimSpace(core.Str(body["album_name"]))
+	req.albumArtist = strings.TrimSpace(core.Str(body["album_artist"]))
+	if len(req.albumName) > 200 || len(req.albumArtist) > 200 {
+		WriteErrC(w, 400, "album_meta_too_long", "专辑名/专辑艺人过长", nil)
+		return req, false
 	}
-	if locked, ok := body["tag_locked"].(bool); ok {
-		if locked {
-			meta["tag_locked"] = true
-			metaChanged = true
-		} else {
-			if _, had := meta["tag_locked"]; had {
-				delete(meta, "tag_locked")
-				metaChanged = true
+	for _, t := range jobs.TrackList() {
+		if core.Str(t["album_id"]) == req.albumID {
+			req.albumTracks = append(req.albumTracks, t)
+		}
+	}
+	if len(req.albumTracks) == 0 {
+		WriteErrC(w, 404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
+		return req, false
+	}
+	// 单曲级覆盖：只改用户明确提交的曲目，未提交的曲目保持原样。
+	req.overrides = map[string]core.Obj{}
+	if raw, ok := body["tracks"].([]interface{}); ok {
+		for _, x := range raw {
+			m, _ := x.(map[string]interface{})
+			if id := core.Str(m["id"]); id != "" {
+				req.overrides[id] = core.Obj(m)
 			}
 		}
 	}
+	return req, true
+}
+
+func runAlbumMetaEdit(w http.ResponseWriter, req albumMetaEditReq) (albumMetaEditResult, bool) {
+	res := albumMetaEditResult{
+		recs:        make([]core.Obj, 0, len(req.albumTracks)),
+		bases:       make([]core.Obj, 0, len(req.albumTracks)),
+		failed:      []string{},
+		failedItems: []core.Obj{},
+	}
+	// 选中封面到写库完成之间钉住缓存文件，避免并发手动 GC 把旧缓存删掉后
+	// 曲库落库指向不存在的文件。SaveTrackBatch 在 handler 里，defer 到最后才 unpin。
+	var pins []func()
+	defer func() {
+		for _, unpin := range pins {
+			unpin()
+		}
+	}()
+	for _, t := range req.albumTracks {
+		out := albumMetaOne(t, req)
+		if out.pin != nil {
+			pins = append(pins, out.pin)
+		}
+		if out.fail != nil {
+			res.fail(t, out.fail)
+			continue
+		}
+		if out.skipped {
+			continue
+		}
+		res.tagsChanged = res.tagsChanged || out.tagsChanged
+		// 只在实际写成功后才记入 override 标志，预检/failed 不动元数据。
+		res.ovAlbumChanged = res.ovAlbumChanged || out.ovAlbum
+		res.ovArtistChanged = res.ovArtistChanged || out.ovArtist
+		res.recs = append(res.recs, out.rec)
+		res.bases = append(res.bases, t)
+	}
+	return res, true
+}
+
+func (res *albumMetaEditResult) fail(t core.Obj, f *tagEditFail) {
+	name := core.Str(t["name"])
+	p := core.Obj{"name": name}
+	for k, v := range f.params {
+		p[k] = v
+	}
+	res.failed = append(res.failed, name+"："+f.msg)
+	res.failedItems = append(res.failedItems, core.Obj{
+		"error_code": f.code, "params": p, "error": name + "：" + f.msg,
+	})
+}
+
+// albumMetaOneOut 是单首曲目一次编辑的结果：写出的 rec、需要 pin 的封面、
+// 失败原因，以及「专辑名/专辑艺人是否被单曲覆盖改掉」。
+type albumMetaOneOut struct {
+	rec         core.Obj
+	pin         func()
+	fail        *tagEditFail
+	skipped     bool
+	tagsChanged bool
+	ovAlbum     bool
+	ovArtist    bool
+}
+
+func albumMetaOne(t core.Obj, req albumMetaEditReq) albumMetaOneOut {
+	ov, hasOv := req.overrides[core.Str(t["id"])]
+	updates, cover, ovAlbum, ovArtist, fail := albumMetaUpdates(t, ov, hasOv, req)
+	if fail != nil {
+		return albumMetaOneOut{fail: fail}
+	}
+	if len(updates) == 0 && len(cover) == 0 {
+		return albumMetaOneOut{skipped: true}
+	}
+	if b, _ := t["tag_writable"].(bool); !b {
+		return albumMetaOneOut{fail: &tagEditFail{code: "tags_unsupported_format", msg: "该格式不支持写标签"}}
+	}
+	path := core.Str(t["path"])
+	if path == "" {
+		return albumMetaOneOut{fail: &tagEditFail{code: "path_empty", msg: "路径为空"}}
+	}
+	// 写标签由 media 层做 staging + 校验 + rename，不再额外留底。
+	if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
+		return albumMetaOneOut{fail: &tagEditFail{code: "tag_write_failed", msg: "写标签失败 " + err.Error(), params: tagDetail(err)}}
+	}
+	rec := core.CopyObj(t)
+	var pin func()
+	if len(cover) > 0 {
+		var coverFail *tagEditFail
+		rec, pin, coverFail = tagEditWriteCover(rec, path, cover)
+		if coverFail != nil {
+			return albumMetaOneOut{rec: rec, pin: pin, fail: coverFail}
+		}
+	}
+	albumMetaApplyFields(rec, updates)
+	return albumMetaOneOut{
+		rec: rec, pin: pin,
+		tagsChanged: updates["album"] != "" || updates["album_artist"] != "",
+		ovAlbum:     ovAlbum, ovArtist: ovArtist,
+	}
+}
+
+// albumMetaUpdates 汇总整张级参数与单曲级覆盖的改动，只记录真正变化的值。
+// cover 为解码后的新封面（无改动时为空）。
+func albumMetaUpdates(t core.Obj, ov core.Obj, hasOv bool, req albumMetaEditReq) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *tagEditFail) {
+	updates = map[string]string{}
+	if req.albumName != "" && core.Str(t["album"]) != req.albumName {
+		updates["album"] = req.albumName
+	}
+	if req.albumArtist != "" && core.Str(t["album_artist_tag"]) != req.albumArtist {
+		updates["album_artist"] = req.albumArtist
+	}
+	if !hasOv {
+		return updates, nil, false, false, nil
+	}
+	if v := strings.TrimSpace(core.Str(ov["title"])); v != "" && v != core.Str(t["title"]) {
+		updates["title"] = v
+	}
+	if v := strings.TrimSpace(core.Str(ov["artist"])); v != "" && v != core.Str(t["artist"]) {
+		updates["artist"] = v
+	}
+	if v := strings.TrimSpace(core.Str(ov["album"])); v != "" && v != core.Str(t["album"]) {
+		updates["album"] = v
+		ovAlbum = true
+	}
+	if v := strings.TrimSpace(core.Str(ov["album_artist"])); v != "" && v != core.Str(t["album_artist_tag"]) {
+		updates["album_artist"] = v
+		ovArtist = true
+	}
+	if v := strings.TrimSpace(core.Str(ov["track_no"])); v != "" && v != core.Str(t["track_no"]) {
+		updates["track"] = v
+	}
+	cover, fail = decodeCoverRaw(core.Str(ov["cover_data"]))
+	return updates, cover, ovAlbum, ovArtist, fail
+}
+
+// albumMetaApplyFields 把标签改动回填到曲库记录，保持展示字段与扫描口径一致。
+func albumMetaApplyFields(rec core.Obj, updates map[string]string) {
+	if v, ok := updates["album"]; ok {
+		rec["album"] = v
+		rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
+		rec["album_display"] = rec["album_name"]
+		rec["is_single"] = false
+	}
+	if v, ok := updates["album_artist"]; ok {
+		rec["album_artist_tag"] = v
+		rec["album_artist"] = scan.ArtistMainOf(v)
+	}
+	if v, ok := updates["title"]; ok {
+		rec["title"] = v
+	}
+	if v, ok := updates["artist"]; ok {
+		rec["artist"] = v
+		rec["artist_main"] = scan.ArtistMainOf(v)
+		rec["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(v))
+	}
+	if v, ok := updates["track"]; ok {
+		rec["track_no"] = v
+	}
+}
+
+// saveAlbumMetaAfterEdit 把提交的人工值/锁定状态落盘，并在 album_id 重算后
+// 把元数据迁到新 id。返回 false 表示已写出错误响应。
+func saveAlbumMetaAfterEdit(w http.ResponseWriter, req albumMetaEditReq, res albumMetaEditResult, body core.Obj) bool {
+	meta, oldMeta, metaChanged := buildAlbumMeta(req, body)
 	// album_id 重算后元数据要跟着迁到新 id：主迁移目标（曲目最多的新 id）
 	// 保存本次提交的完整元数据；其余新 id 至少补上专辑名（不写 manual/
 	// state，保留被自动匹配处理的可能）；旧 id 若已无曲目归属则删除，
 	// 避免幽灵卡按旧名显示。
-	targetMetaID := albumID
-	{
-		counts := map[string]int{}
-		for _, rec := range recs {
-			counts[core.Str(rec["album_id"])]++
-		}
-		// 与 migrateAlbumMetaAfterReid 同口径：数量相同时按 id 字典序，
-		// 避免单曲 override 裂成两等份时主 meta 落到哪张不确定。
-		best, bestN := albumID, -1
-		for id, n := range counts {
-			if n > bestN || (n == bestN && id < best) {
-				best, bestN = id, n
-			}
-		}
-		targetMetaID = best
-	}
+	targetMetaID := albumMetaTargetID(res.recs, req.albumID)
 	// 单曲 override 改了专辑名 / 专辑艺人，但 body 级参数为空时，metaChanged
 	// 此前为 false：不写 meta + 旧 id 清零被删 → 新卡丢封面 / 平台 id / 锁定。
 	// 另外 album_id 变了（recompute 产生新组）也必须跟着迁元数据。
-	if targetMetaID != albumID {
+	if targetMetaID != req.albumID {
 		metaChanged = true
 	}
-	metaChanged = metaChanged || overrideAlbumChanged || overrideArtistChanged
-	if albumName == "" && overrideAlbumChanged {
-		for _, rec := range recs {
-			if core.Str(rec["album_id"]) == targetMetaID {
-				if v := core.Str(rec["album_name"]); v != "" {
-					meta["name"] = v
-				}
-				break
-			}
+	metaChanged = metaChanged || res.ovAlbumChanged || res.ovArtistChanged
+	applyOverrideMetaFallback(meta, req, res, targetMetaID)
+	if !metaChanged {
+		return true
+	}
+	if len(meta) > 0 {
+		if err := albummeta.SaveAlbumMeta(targetMetaID, meta); err != nil {
+			WriteErrC(w, 500, "tags_saved_album_meta_failed", "标签已写入，但专辑元数据保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+			return false
 		}
 	}
-	if albumArtist == "" && overrideArtistChanged {
-		for _, rec := range recs {
-			if core.Str(rec["album_id"]) == targetMetaID {
-				if v := core.Str(rec["album_artist"]); v != "" {
-					meta["artist"] = v
-				}
-				break
-			}
+	// 单曲级 override 造成多个新 id 时，主目标之外的组也要有元数据，
+	// 否则裂出来的卡全是裸 id。
+	saveExtraAlbumMetas(res.recs, targetMetaID, req.albumID)
+	if targetMetaID != req.albumID {
+		cleanupOldAlbumMeta(req.albumID, oldMeta)
+	}
+	return true
+}
+
+// buildAlbumMeta 取旧 meta 副本并按 body 级参数写入人工值、锁定状态。
+// 只改单曲标题/演唱者时不动专辑元数据，避免凭空生成一条 review 状态。
+func buildAlbumMeta(req albumMetaEditReq, body core.Obj) (meta, oldMeta core.Obj, changed bool) {
+	metas := albummeta.LoadAlbumMeta()
+	meta = core.Obj{}
+	if m, ok := metas[req.albumID].(core.Obj); ok && m != nil {
+		meta = core.CopyObj(m)
+	}
+	oldMeta = core.CopyObj(meta) // 拆分后旧卡保留的展示字段从这里取
+	changed = req.albumName != "" || req.albumArtist != ""
+	if req.albumName != "" {
+		meta["name"] = req.albumName
+		meta["manual"] = true
+		meta["state"] = "auto"
+	}
+	if req.albumArtist != "" {
+		meta["artist"] = req.albumArtist
+		meta["manual"] = true
+		meta["state"] = "auto"
+	}
+	if applyAlbumTagLock(meta, body) {
+		changed = true
+	}
+	return meta, oldMeta, changed
+}
+
+// applyOverrideMetaFallback body 级参数为空、只有单曲覆盖改了专辑名/艺人时，
+// 用目标专辑第一条曲目的展示值补上 meta，避免新卡名称/艺人变成空。
+func applyOverrideMetaFallback(meta core.Obj, req albumMetaEditReq, res albumMetaEditResult, targetMetaID string) {
+	if req.albumName == "" && res.ovAlbumChanged {
+		if v := firstFieldForAlbum(res.recs, targetMetaID, "album_name"); v != "" {
+			meta["name"] = v
 		}
 	}
-	if metaChanged {
-		if len(meta) > 0 {
-			if err := albummeta.SaveAlbumMeta(targetMetaID, meta); err != nil {
-				WriteErrC(w, 500, "tags_saved_album_meta_failed", "标签已写入，但专辑元数据保存失败："+err.Error(), core.Obj{"detail": err.Error()})
-				return
-			}
-		}
-		// 单曲级 override 造成多个新 id 时，主目标之外的组也要有元数据，
-		// 否则裂出来的卡全是裸 id。
-		seen := map[string]bool{targetMetaID: true, albumID: true}
-		for _, rec := range recs {
-			aid := core.Str(rec["album_id"])
-			if aid == "" || seen[aid] {
-				continue
-			}
-			seen[aid] = true
-			extra := core.Obj{}
-			if v := core.Str(rec["album_name"]); v != "" {
-				extra["name"] = v
-			}
-			if len(extra) > 0 {
-				_ = albummeta.SaveAlbumMeta(aid, extra)
-			}
-		}
-		if targetMetaID != albumID {
-			remaining := 0
-			for _, t := range jobs.TrackList() {
-				if core.Str(t["album_id"]) == albumID {
-					remaining++
-				}
-			}
-			if remaining == 0 {
-				_ = albummeta.DeleteAlbumMeta(albumID)
-			} else if albumMetaHasPlatform(oldMeta) {
-				// 主目标已迁到新 id，但旧 id 还剩曲目：平台映射不能两边
-				// 都挂（版本对比会按旧专辑拉列表），旧卡只留展示字段。
-				if stripped := albumMetaWithoutPlatform(oldMeta); len(stripped) > 0 {
-					if err := albummeta.SaveAlbumMeta(albumID, stripped); err != nil {
-						Logf("warn", "Failed to clean up the old album platform mapping "+albumID+"："+err.Error())
-					}
-				}
-			}
+	if req.albumArtist == "" && res.ovArtistChanged {
+		if v := firstFieldForAlbum(res.recs, targetMetaID, "album_artist"); v != "" {
+			meta["artist"] = v
 		}
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "changed": len(recs), "failed": failed, "error_items": failedItems})
+}
+
+// applyAlbumTagLock 处理 tag_locked 的三态：true 加锁、false 解锁、缺省不动。
+func applyAlbumTagLock(meta core.Obj, body core.Obj) bool {
+	locked, ok := body["tag_locked"].(bool)
+	if !ok {
+		return false
+	}
+	if locked {
+		meta["tag_locked"] = true
+		return true
+	}
+	if _, had := meta["tag_locked"]; had {
+		delete(meta, "tag_locked")
+		return true
+	}
+	return false
+}
+
+// albumMetaTargetID 取重算后曲目最多的新 album_id 作为主 meta 目标。
+// 与 migrateAlbumMetaAfterReid 同口径：数量相同时按 id 字典序，
+// 避免单曲 override 裂成两等份时主 meta 落到哪张不确定。
+func albumMetaTargetID(recs []core.Obj, albumID string) string {
+	counts := map[string]int{}
+	for _, rec := range recs {
+		counts[core.Str(rec["album_id"])]++
+	}
+	best, bestN := albumID, -1
+	for id, n := range counts {
+		if n > bestN || (n == bestN && id < best) {
+			best, bestN = id, n
+		}
+	}
+	return best
+}
+
+// firstFieldForAlbum 取目标专辑里第一条非空字段值，用作 meta 的兜底名称。
+func firstFieldForAlbum(recs []core.Obj, albumID, field string) string {
+	for _, rec := range recs {
+		if core.Str(rec["album_id"]) != albumID {
+			continue
+		}
+		if v := core.Str(rec[field]); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// saveExtraAlbumMetas 给主目标之外的裂卡补一条最小元数据（只写专辑名）。
+func saveExtraAlbumMetas(recs []core.Obj, targetMetaID, oldID string) {
+	seen := map[string]bool{targetMetaID: true, oldID: true}
+	for _, rec := range recs {
+		aid := core.Str(rec["album_id"])
+		if aid == "" || seen[aid] {
+			continue
+		}
+		seen[aid] = true
+		extra := core.Obj{}
+		if v := core.Str(rec["album_name"]); v != "" {
+			extra["name"] = v
+		}
+		if len(extra) > 0 {
+			_ = albummeta.SaveAlbumMeta(aid, extra)
+		}
+	}
+}
+
+// cleanupOldAlbumMeta 在 album_id 迁移后收拾旧 id：无曲目则删除，
+// 仍有曲目则剥掉平台映射只留展示字段（版本对比会按旧专辑拉列表）。
+func cleanupOldAlbumMeta(oldID string, oldMeta core.Obj) {
+	remaining := 0
+	for _, t := range jobs.TrackList() {
+		if core.Str(t["album_id"]) == oldID {
+			remaining++
+		}
+	}
+	if remaining == 0 {
+		_ = albummeta.DeleteAlbumMeta(oldID)
+		return
+	}
+	if !albumMetaHasPlatform(oldMeta) {
+		return
+	}
+	if stripped := albumMetaWithoutPlatform(oldMeta); len(stripped) > 0 {
+		if err := albummeta.SaveAlbumMeta(oldID, stripped); err != nil {
+			Logf("warn", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
+		}
+	}
 }

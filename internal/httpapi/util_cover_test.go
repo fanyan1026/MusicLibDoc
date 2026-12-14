@@ -13,6 +13,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/sysids"
 )
 
 func TestSameStringList(t *testing.T) {
@@ -298,7 +299,7 @@ func TestFlacStripPictures(t *testing.T) {
 
 func TestFileIDsAndProcessIDs(t *testing.T) {
 	// 两个平台的实现都只是取值（Windows 恒 -1），调用本身不该 panic
-	uid, gid := processIDs()
+	uid, gid := sysids.ProcessIDs()
 	if uid == 0 && gid == 0 && os.Getenv("GOOS_CHECK") != "" {
 		t.Logf("uid/gid = %d/%d", uid, gid)
 	}
@@ -311,7 +312,7 @@ func TestFileIDsAndProcessIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = fileIDs(st)
+	_, _ = sysids.FileIDs(st)
 }
 
 func TestPlayCacheMp3FromNoFFmpegOrBadPath(t *testing.T) {

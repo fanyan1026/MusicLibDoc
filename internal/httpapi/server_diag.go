@@ -17,6 +17,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/sysids"
 	"net"
 )
 
@@ -243,8 +244,8 @@ func diagAudioStat(out core.Obj, path string) bool {
 	out["stat_ok"] = true
 	out["size"] = fi.Size()
 	out["is_dir"] = fi.IsDir()
-	puid, pgid := processIDs()
-	fuid, fgid := fileIDs(fi)
+	puid, pgid := sysids.ProcessIDs()
+	fuid, fgid := sysids.FileIDs(fi)
 	out["process_uid"] = puid
 	out["process_gid"] = pgid
 	out["file_uid"] = fuid

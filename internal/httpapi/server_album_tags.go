@@ -124,31 +124,39 @@ func decodeTagEdit(w http.ResponseWriter, body core.Obj) (tagEditReq, bool) {
 	return req, true
 }
 
-// decodeCoverData 解码可选统一封面：data URL 或裸 base64；空串表示不改封面。
+// decodeCoverData 解码请求体里的可选统一封面；空串表示不改封面。
 func decodeCoverData(w http.ResponseWriter, body core.Obj) ([]byte, bool) {
-	raw := strings.TrimSpace(core.Str(body["cover_data"]))
+	b, fail := decodeCoverRaw(core.Str(body["cover_data"]))
+	if fail != nil {
+		WriteErrC(w, 400, fail.code, fail.msg, fail.params)
+		return nil, false
+	}
+	return b, true
+}
+
+// decodeCoverRaw 解码 data URL 或裸 base64 封面并归一化。raw 为空返回 (nil,nil)；
+// 失败返回带错误码的 tagEditFail，由调用方决定是回 400 还是记进 error_items。
+func decodeCoverRaw(raw string) ([]byte, *tagEditFail) {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return nil, true
+		return nil, nil
 	}
 	if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
 		raw = raw[i+1:]
 	}
 	b, err := base64.StdEncoding.DecodeString(raw)
 	if err != nil {
-		WriteErrC(w, 400, "cover_invalid_base64", "封面数据不是有效的 base64", nil)
-		return nil, false
+		return nil, &tagEditFail{code: "cover_invalid_base64", msg: "封面数据不是有效的 base64"}
 	}
 	if len(b) == 0 || len(b) > media.CoverEmbedMax {
-		WriteErrC(w, 400, "cover_empty", "封面为空或超过大小上限", nil)
-		return nil, false
+		return nil, &tagEditFail{code: "cover_empty", msg: "封面为空或超过大小上限"}
 	}
 	norm, _, err := media.NormalizeCoverForEmbedding(b)
 	if err != nil {
-		err = core.NewDetailError("cover_decode_failed", err, core.Obj{"detail": err.Error()})
-		WriteErrC(w, 400, "cover_unrecognized", "封面无法识别 "+err.Error(), causeDetail(err))
-		return nil, false
+		return nil, &tagEditFail{code: "cover_unrecognized", msg: "封面无法识别 " + err.Error(),
+			params: core.Obj{"detail": err.Error(), "detail_code": "cover_decode_failed"}}
 	}
-	return norm, true
+	return norm, nil
 }
 
 // runTagEdit 选定目标曲目并逐首应用；目录不在曲库 / 勾选曲目不在目录下时直接返回。
