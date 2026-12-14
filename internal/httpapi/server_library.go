@@ -353,12 +353,3 @@ func registerLibraryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/track/flag", RequireAuth(handleTrackFlag))
 	mux.HandleFunc("/api/track/flag-batch", RequireAuth(handleTrackFlagBatch))
 }
-
-// registerIntakeRoutes routes: 入库账本的读取、撤销与更正。
-func registerIntakeRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/intake/recent", RequireAuth(handleIntakeRecent))
-	mux.HandleFunc("/api/intake/revert", RequireAuth(handleIntakeRevert))
-	mux.HandleFunc("/api/intake/forget", RequireAuth(handleIntakeForget))
-	mux.HandleFunc("/api/intake/mark", RequireAuth(handleIntakeMark))
-	mux.HandleFunc("/api/intake/move", RequireAuth(handleIntakeMove))
-}

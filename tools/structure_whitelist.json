@@ -2,7 +2,7 @@
   "limits": {
     "max_file_lines": 600,
     "max_func_lines": 60,
-    "max_pkg_files": 20
+    "max_pkg_files": 26
   },
   "files": {
     "internal/albummeta/albummeta_net.go": {
@@ -21,20 +21,12 @@
       "lines": 940,
       "why": "历史巨型文件，待按职责拆分"
     },
-    "internal/httpapi/playcache.go": {
-      "lines": 970,
-      "why": "历史巨型文件，待按职责拆分"
-    },
     "internal/httpapi/server.go": {
       "lines": 3163,
       "why": "历史巨型文件，待按职责拆分"
     },
     "internal/httpapi/server_auth.go": {
       "lines": 905,
-      "why": "历史巨型文件，待按职责拆分"
-    },
-    "internal/httpapi/server_organize.go": {
-      "lines": 1168,
       "why": "历史巨型文件，待按职责拆分"
     },
     "internal/jobs/jobs_core.go": {
@@ -195,18 +187,6 @@
       "lines": 70,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/playcache.go:ServeAudio": {
-      "lines": 74,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/httpapi/playcache.go:flacStripPictures": {
-      "lines": 86,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/httpapi/playcache.go:probeStream": {
-      "lines": 73,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server.go:migrateAlbumMetaAfterReid": {
       "lines": 79,
       "why": "历史巨型函数，待按步骤拆分"
@@ -235,20 +215,16 @@
       "lines": 71,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_organize.go:handleIntakeMove": {
+    "internal/httpapi/server_intake.go:handleIntakeMove": {
       "lines": 123,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_organize.go:handleIntakeRecent": {
+    "internal/httpapi/server_intake.go:handleIntakeRecent": {
       "lines": 126,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_organize.go:handleIntakeRevert": {
+    "internal/httpapi/server_intake.go:handleIntakeRevert": {
       "lines": 96,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/httpapi/server_organize.go:handleOrganizeOne": {
-      "lines": 158,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_organize.go:handleOrganizePreview": {
@@ -259,12 +235,28 @@
       "lines": 123,
       "why": "历史巨型函数，待按步骤拆分"
     },
+    "internal/httpapi/server_organize_one.go:handleOrganizeOne": {
+      "lines": 158,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
     "internal/httpapi/server_regions.go:handleRegionForget": {
       "lines": 64,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_regions.go:handleRegions": {
       "lines": 105,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_serve_audio.go:ServeAudio": {
+      "lines": 74,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_serve_audio.go:flacStripPictures": {
+      "lines": 86,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_serve_audio.go:probeStream": {
+      "lines": 73,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/auto_scrape.go:RunAutoScrapeCycle": {
