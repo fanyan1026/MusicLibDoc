@@ -228,7 +228,7 @@ func TestTrackMatchCandidatesHonoursPlatformFilter(t *testing.T) {
 	artist := "Platform Filter Regression Artist"
 	const limit = 4
 	item := albummeta.AlbumItem{Source: "网易云", ID: "net-only", Name: "Album", Artist: artist, Size: 2}
-	searchKey := fmt.Sprintf("%s\x00%s\x00%d", artist, "", limit)
+	searchKey := fmt.Sprintf("%s\x00%s\x00%s\x00%d", provider.LabelNetease, artist, "", limit)
 	detailKey := "网易云\x00net-only"
 	albummeta.AlbumSearchCacheMu.Lock()
 	albummeta.AlbumSearchCache[searchKey] = albummeta.AlbumSearchHit{At: time.Now(), Items: []albummeta.AlbumItem{item}}

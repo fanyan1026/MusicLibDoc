@@ -52,8 +52,8 @@ var (
 	AlbumSearchCacheMu sync.Mutex
 	AlbumDetailCache   = map[string]AlbumDetailHit{}
 	AlbumDetailCacheMu sync.Mutex
-	qqArtistCache      = map[string]qqArtistHit{}
-	qqArtistCacheMu    sync.Mutex
+	artistAlbumsCache  = map[string]artistAlbumsHit{}
+	artistAlbumsMu     sync.Mutex
 )
 
 type AlbumSearchHit struct {
@@ -64,7 +64,7 @@ type AlbumDetailHit struct {
 	At  time.Time
 	Det *AlbumDetail
 }
-type qqArtistHit struct {
+type artistAlbumsHit struct {
 	at    time.Time
 	items []AlbumItem
 }

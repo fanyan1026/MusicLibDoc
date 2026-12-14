@@ -359,7 +359,10 @@ var qqSource = &Source{
 	Cover:  qqCoverURL,
 	Health: QqCookieHealth,
 
-	AlbumSearch:  QqAlbumSearch,
+	AlbumSearch: func(cfg Obj, artist, hint string, limit int) []core.AlbumItem {
+		// QQ 的 smartbox 只接受一个查询串：有专辑线索就「线索 歌手」，否则只用歌手。
+		return QqAlbumSearch(cfg, strings.TrimSpace(hint+" "+artist), limit)
+	},
 	AlbumDetail:  QqAlbumDetail,
 	ArtistAlbums: QqArtistAlbums,
 }

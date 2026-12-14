@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -50,14 +49,15 @@ func albumVersionsPy(cfg Obj, artist, albumHint string, localTitles []string, tr
 func gatherVersionCands(cfg Obj, artist, hint string, limit int, platforms []string) []AlbumItem {
 	allow := func(src string) bool { return AlbumPlatformAllowed(platforms, src) }
 	var cands []AlbumItem
-	if allow("网易云") {
-		cands = append(cands, AlbumSearch(cfg, artist, hint, limit)...)
-	}
-	if allow("QQ音乐") {
-		cands = append(cands, qqArtistAlbums(cfg, artist, 0)...)
-	}
-	if len(cands) == 0 && allow("QQ音乐") {
-		cands = append(cands, provider.QqAlbumSearch(cfg, strings.TrimSpace(hint+" "+artist), limit)...)
+	// 检索与「歌手专辑」都按注册表能力抓：网易云走归一化检索，QQ 两者都有，
+	// 将来加平台只需注册能力，不用再动这段。
+	for _, src := range albumSources(platforms) {
+		if src.AlbumSearch != nil {
+			cands = append(cands, albumSearchCached(cfg, src, artist, hint, limit)...)
+		}
+		if src.ArtistAlbums != nil {
+			cands = append(cands, artistAlbumsCached(cfg, src, artist, 0)...)
+		}
 	}
 	if len(cands) == 0 {
 		return nil

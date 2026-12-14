@@ -29,9 +29,9 @@ func resetAlbumMetaCaches() {
 	AlbumDetailCache = map[string]AlbumDetailHit{}
 	AlbumDetailCacheMu.Unlock()
 
-	qqArtistCacheMu.Lock()
-	qqArtistCache = map[string]qqArtistHit{}
-	qqArtistCacheMu.Unlock()
+	artistAlbumsMu.Lock()
+	artistAlbumsCache = map[string]artistAlbumsHit{}
+	artistAlbumsMu.Unlock()
 }
 
 // withAlbumEndpoints 把网易云与 QQ 的入口全部指到本地测试服务器。

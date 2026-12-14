@@ -170,9 +170,10 @@ func AlbumDetailFor(cfg Obj, source, albumID string) *AlbumDetail {
 	if albumID == "" {
 		return nil
 	}
-	if strings.Contains(strings.ToLower(source), "qq") {
-		return provider.QqAlbumDetail(cfg, albumID)
+	if src := provider.SourceByAny(source); src != nil && src.AlbumDetail != nil && !src.PrimaryAlbum {
+		return src.AlbumDetail(cfg, albumID)
 	}
+	// 主专辑平台走 DetailCache（按 albumID 缓存），未识别的 source 也兜底到主源。
 	return AlbumDetailNetease(cfg, albumID)
 }
 
@@ -360,18 +361,19 @@ func albumPlatformFilter(platforms string) []string {
 	}
 	var plats []string
 	for _, p := range strings.Split(platforms, ",") {
-		switch strings.TrimSpace(p) {
-		case "netease", "网易云":
-			plats = append(plats, "网易云")
-		case "qq", "QQ音乐":
-			plats = append(plats, "QQ音乐")
+		src := provider.SourceByAny(strings.TrimSpace(p))
+		if src == nil || src.AlbumDetail == nil {
+			continue // 不认识或没有专辑能力的平台直接忽略，不再静默兜底
+		}
+		if !contains(plats, src.Label) {
+			plats = append(plats, src.Label)
 		}
 	}
 	return plats
 }
 
 // albumArtistAlbums 组装「同艺人的其它专辑」：先取通用检索结果，
-// 限定 QQ 时再补一批 QQ 歌手专辑里与检索词相近的（与 1.8.38 app.py 一致）。
+// 再按平台补一批「歌手专辑」里与检索词相近的（与 1.8.38 app.py 一致）。
 func albumArtistAlbums(cfg Obj, who, hint string, plats []string) []interface{} {
 	out := []interface{}{}
 	for _, a := range albumSearchArtist(cfg, who, 12) {
@@ -381,14 +383,17 @@ func albumArtistAlbums(cfg Obj, who, hint string, plats []string) []interface{} 
 		out = append(out, Obj{"source": a.Source, "id": a.ID, "name": a.Name,
 			"artist": a.Artist, "size": a.Size, "year": a.Year})
 	}
-	if !contains(plats, "QQ音乐") {
-		return out
-	}
 	extra := []interface{}{}
-	for _, a := range qqArtistAlbums(cfg, who, 0) {
-		if hint != "" && core.PSim(hint, a.Name) >= 0.55 {
-			extra = append(extra, Obj{"source": a.Source, "id": a.ID, "name": a.Name,
-				"artist": a.Artist, "size": a.Size, "year": a.Year})
+	for _, plat := range plats {
+		src := provider.SourceByAny(plat)
+		if src == nil || src.ArtistAlbums == nil {
+			continue
+		}
+		for _, a := range artistAlbumsCached(cfg, src, who, 0) {
+			if hint != "" && core.PSim(hint, a.Name) >= 0.55 {
+				extra = append(extra, Obj{"source": a.Source, "id": a.ID, "name": a.Name,
+					"artist": a.Artist, "size": a.Size, "year": a.Year})
+			}
 		}
 	}
 	if len(extra) > 8 {

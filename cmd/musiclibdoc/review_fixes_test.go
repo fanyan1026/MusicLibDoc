@@ -340,7 +340,7 @@ func TestCancelledAlbumRequestsDoNotCacheFailures(t *testing.T) {
 
 	artist := "Cancelled Album Cache Regression"
 	const limit = 7
-	searchKey := fmt.Sprintf("%s\x00%s\x00%d", artist, "", limit)
+	searchKey := fmt.Sprintf("%s\x00%s\x00%s\x00%d", provider.LabelNetease, artist, "", limit)
 	const detailID = "cancelled-detail-cache-regression"
 	const cachedID = "cancelled-detail-cached-regression"
 	cachedKey := "网易云\x00" + cachedID

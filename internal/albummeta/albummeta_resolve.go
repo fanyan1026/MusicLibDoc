@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -191,12 +190,15 @@ func TrackMatchCandidates(cfg Obj, artist string, localTitles []string, trackCou
 		maxDetail = 8
 	}
 	var cands []AlbumItem
-	if AlbumPlatformAllowed(platforms, "网易云") {
-		cands = append(cands, albumSearchArtist(cfg, artist, limit)...)
-	}
-	if AlbumPlatformAllowed(platforms, "QQ音乐") {
-		cands = append(cands, qqArtistAlbums(cfg, artist, 0)...)
-		cands = append(cands, provider.QqAlbumSearch(cfg, artist, 8)...)
+	// 按注册表能力抓候选：有「歌手专辑」能力的先整批取，再做一次检索；
+	// 哪个平台来抓、抓几次都不在这里写死，新增平台注册即参与。
+	for _, src := range albumSources(platforms) {
+		if src.ArtistAlbums != nil {
+			cands = append(cands, artistAlbumsCached(cfg, src, artist, 0)...)
+		}
+		if src.AlbumSearch != nil {
+			cands = append(cands, albumSearchCached(cfg, src, artist, "", limit)...)
+		}
 	}
 	var out []Obj
 	seen := map[string]bool{}

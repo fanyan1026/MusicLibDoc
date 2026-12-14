@@ -55,7 +55,10 @@ type Source struct {
 	// 放在平台文件里，状态页就不必再写「if 是 LRCLIB 就提醒填邮箱」这类分支。
 	Advice func(cfg Obj) (state, msg, code string)
 
-	AlbumSearch  func(cfg Obj, key string, limit int) []core.AlbumItem    // 专辑检索（无缓存）
+	// AlbumSearch 按「歌手 + 专辑名线索」检索专辑。查询词归一（剥年份/码率噪音、
+	// 数字转阿拉伯）由各平台自己保证，缓存统一由 albummeta 管；hint 为空表示只按歌手。
+	AlbumSearch func(cfg Obj, artist, hint string, limit int) []core.AlbumItem
+
 	AlbumDetail  func(cfg Obj, albumID string) *core.AlbumDetail          // 专辑详情（无缓存）
 	ArtistAlbums func(cfg Obj, artist string, limit int) []core.AlbumItem // 歌手专辑列表（limit<=0 用平台默认）
 }

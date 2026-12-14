@@ -100,7 +100,13 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 	}
 	cfg["music_dirs"] = toAnySlice(dirs)
 	if _, ok := cfg["providers"]; !ok {
-		cfg["providers"] = Obj{"lrclib": true, "netease": true, "qq": true}
+		// 首次写配置时平台清单来自注册表，新增平台不用再回来补这里。
+		names := provider.Names()
+		m := Obj{}
+		for _, n := range names {
+			m[n] = true
+		}
+		cfg["providers"] = m
 	}
 	if _, ok := cfg["min_match_score"]; !ok {
 		cfg["min_match_score"] = 65

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -273,7 +275,7 @@ var neteaseSource = &Source{
 	Cover:        neteaseCoverURL,
 	Health:       NeteaseCookieHealth,
 
-	AlbumSearch: NeteaseAlbumQuery,
+	AlbumSearch: NeteaseAlbumSearch,
 	AlbumDetail: NeteaseAlbumDetail,
 	// ArtistAlbums 留空：网易云没有「按歌手 mid 取专辑列表」的专用接口，
 	// 歌手专辑靠 AlbumSearch 的通用检索（albumSearchArtist）。
@@ -362,6 +364,45 @@ func neteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*netease
 }
 
 // ---------- 专辑级：检索与详情 ----------
+
+// NeteaseAlbumSearch 是网易云的「按歌手 + 专辑线索」检索：查询词 3 档递减，
+// 命中即停（老版 album_search 的口径）——专辑名剥年份/码率噪音后再拼歌手，
+// 其次只用语料名、数字转阿拉伯形式、最后只用歌手名。缓存不在这里，由 albummeta
+// 统一按「平台 + 歌手 + 线索 + limit」缓存 10 分钟。
+func NeteaseAlbumSearch(cfg Obj, artist, albumHint string, limit int) []core.AlbumItem {
+	if limit <= 0 {
+		limit = 8
+	}
+	h := scan.CleanAlbumName(albumHint)
+	var queries []string
+	for _, q := range []string{
+		strings.TrimSpace(h + " " + artist), strings.TrimSpace(h),
+		strings.TrimSpace(scan.NumeralToDigits(h)), strings.TrimSpace(artist),
+	} {
+		if q == "" {
+			continue
+		}
+		dup := false
+		for _, x := range queries {
+			if x == q {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			queries = append(queries, q)
+		}
+	}
+	if len(queries) > 3 {
+		queries = queries[:3]
+	}
+	for _, q := range queries {
+		if items := NeteaseAlbumQuery(cfg, q, limit); len(items) > 0 {
+			return items
+		}
+	}
+	return nil
+}
 
 // NeteaseAlbumQuery 按关键词搜专辑（type=10），两档接口依次试。调用方负责查询词
 // 归一与结果缓存（albummeta 的 AlbumSearch 做这两件事），这里只发请求、解析。

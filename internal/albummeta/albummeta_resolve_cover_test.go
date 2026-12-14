@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -456,7 +457,7 @@ func TestQQArtistAlbums(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	first := qqArtistAlbums(Obj{}, "某人", 0)
+	first := artistAlbumsCached(Obj{}, provider.SourceByLabel(provider.LabelQQ), "某人", 0)
 	if len(first) != 2 {
 		t.Fatalf("应返回两张专辑：%v", first)
 	}
@@ -469,11 +470,11 @@ func TestQQArtistAlbums(t *testing.T) {
 	}
 
 	// 第二次走缓存，limit 直接截断
-	second := qqArtistAlbums(Obj{}, "某人", 1)
+	second := artistAlbumsCached(Obj{}, provider.SourceByLabel(provider.LabelQQ), "某人", 1)
 	if len(second) != 1 || second[0].ID != "al1" {
 		t.Fatalf("缓存 + limit 截断失败：%v", second)
 	}
-	if got := qqArtistAlbums(Obj{}, "", 5); got != nil {
+	if got := artistAlbumsCached(Obj{}, provider.SourceByLabel(provider.LabelQQ), "", 5); got != nil {
 		t.Fatalf("空歌手应返回 nil：%v", got)
 	}
 }
