@@ -19,6 +19,29 @@ import (
 // 曲目不在其 next 里，会被整库替换直接抹掉。所以这里不再单开槽位，而是和
 // StartScan 一样抢 ScanJobBusy；抢不到就不排队，由 watch.go 的防抖重试。
 
+// watchRun 是一次增量扫描的执行状态：变化根、扫描结果、需删除的曲目与保护目录。
+type watchRun struct {
+	j          *Job
+	dirs       []string
+	cfg        core.Obj
+	snap       core.Obj
+	prevTracks map[string]interface{}
+	roots      []string
+
+	res scan.ScanResult
+
+	// covered 是本次被完整覆盖的顶层音乐根，只有它们参与空根保护。
+	covered      []string
+	emptyRoots   []string
+	removalRoots []string
+	protectDirs  []string
+
+	tmap      map[string]core.Obj
+	removeIDs []string
+	orphans   []string
+	warning   string
+}
+
 // StartWatchScan 把一个（或一批）变化目录纳入增量扫描。dirs 为空表示全库
 // （inotify 溢出兜底）。任务复用 Default 队列，并占用重任务槽位。
 func StartWatchScan(dirs []string) *Job {
@@ -29,6 +52,7 @@ func StartWatchScan(dirs []string) *Job {
 	title := "实时监控 · 增量扫描"
 	j := NewJob(title, "watchscan")
 	j.HoldsScanSlot.Store(true)
+	r := &watchRun{j: j, dirs: dirs}
 	return Default.Submit(j, func(j *Job) {
 		// 幂等释放：写库完成后必须先放开槽位，trigger 里的 StartAuto 才抢得到。
 		// 取消队列任务时 ReleaseQueuedSlots 也会释放，故这里必须幂等。
@@ -39,173 +63,234 @@ func StartWatchScan(dirs []string) *Job {
 			}
 		}
 		defer releaseSlot()
-		cfg, doneCfg := jobConfig(j)
-		defer doneCfg()
-
-		snap := dbSnapshot()
-		prevTracks := store.DbTracks(snap)
-
-		// 过滤掉已被排除/不在配置内的目录，并去掉父子重复（父目录已覆盖子目录）。
-		roots := NormalizeWatchRoots(cfg, dirs)
-		if len(roots) == 0 {
-			j.LogC("warn", "没有需要扫描的变化目录", "watch_no_changes")
-			j.SetStatus("done")
-			return
-		}
-		j.SetStageC("检测", fmt.Sprintf("增量扫描 %d 个变化目录", len(roots)), "watch_scan_start", core.Obj{"n": len(roots)})
-		j.LogP("info", "实时监控触发："+strings.Join(shortPaths(roots, 3), "；"), "watch_trigger", core.Obj{"roots": strings.Join(shortPaths(roots, 3), "；")})
-
-		res := scan.ScanLibraryInDeferred(cfg, snap, false, roots, func(i, total int, p scan.Progress) {
-			if total > 0 {
-				j.SetTotal(total)
-			}
-			tickScanProgress(j, i, p)
-		}, j.Cancelled)
-		defer res.ReleaseEmbeddedCovers()
-		if j.Cancelled() || res.Stopped {
-			j.LogC("warn", "增量扫描已取消，曲库未改动", "watch_scan_cancelled")
-			j.SetStatus("cancelled")
-			return
-		}
-		// 单个目录暂时不可访问（挂载抖动）不是致命错误：只记录并跳过该目录，
-		// 不整库替换，也不删除它的曲目（用户可点「立即检查」人工兜底）。
-		if len(res.BadRoots) > 0 {
-			j.LogP("warn", "部分目录不可访问，已跳过："+strings.Join(res.BadRoots, "；"), "watch_bad_roots", core.Obj{"roots": strings.Join(res.BadRoots, "；")})
-		}
-		// 不可访问的目录不能参与删除判定：挂载抖动时该目录下所有曲目都会因为
-		// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
-		// 扫描本身用 CanonicalRoots 的主根；删除范围还必须包含同一真实目录的
-		// 其它配置别名，否则旧库里按别名写入的记录不会随本次增量清掉。
-		removalRoots := WatchRemovalRoots(scan.AliasRoots(cfg, roots), res.BadRoots)
-
-		// 只有本次扫描完整覆盖顶层音乐根时才做空根保护。普通子目录变空是
-		// 正常的删除事件，不能据此保留整个音乐根的旧记录。
-		var coveredTopRoots []string
-		seenTopRoot := map[string]bool{}
-		for _, topRoot := range store.MusicDirs(cfg) {
-			candidate := topRoot
-			if !UnderSkippedPath(candidate, roots) {
-				// 别名根的字面路径不在主根范围内，用规范主根做覆盖判断；
-				// 普通嵌套子根仍保留自己的路径，避免把「某个子根变空」误判
-				// 成整个父根变空、或反过来漏掉子根的空根保护。
-				canonical := scan.CanonicalRoots(cfg, []string{topRoot})
-				if len(canonical) != 1 {
-					continue
-				}
-				candidate = canonical[0]
-				if !UnderSkippedPath(candidate, roots) {
-					continue
-				}
-			}
-			key := filepath.Clean(candidate)
-			if seenTopRoot[key] {
-				continue
-			}
-			seenTopRoot[key] = true
-			coveredTopRoots = append(coveredTopRoots, candidate)
-		}
-		emptyRoots := SuspiciousEmptyRootsWithAliases(cfg, coveredTopRoots, prevTracks, res.Tracks, res.BadRoots)
-		protectDirs := append(append([]string{}, res.SkippedDirs...), emptyRoots...)
-		// 旧记录可能来自配置别名的路径。保护/删除判定都要把别名展开，
-		// 否则同一个坏根或空根从软链路径命中时仍可能误删。
-		protectDirs = append(protectDirs, scan.AliasRoots(cfg, res.SkippedDirs)...)
-		protectDirs = append(protectDirs, scan.AliasRoots(cfg, emptyRoots)...)
-		protectDirs = append(protectDirs, scan.AliasRoots(cfg, res.BadRoots)...)
-		if len(emptyRoots) > 0 {
-			j.LogP("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(emptyRoots, "；"),
-				"watch_empty_roots", core.Obj{"roots": strings.Join(emptyRoots, "；")})
-		}
-
-		// 生成变化记录：保留自动刮削基线与人工字段，和完整扫描口径一致。
-		tmap := map[string]core.Obj{}
-		for _, t := range res.Tracks {
-			id := core.Str(t["id"])
-			old, _ := prevTracks[id].(core.Obj)
-			if old != nil {
-				for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
-					if v, ok := old[k]; ok {
-						t[k] = v
-					}
-				}
-			}
-			tmap[id] = t
-		}
-
-		// 计算需要移除的曲目：只删除「路径落在本次扫描根目录内、但扫描结果里
-		// 已经不存在」的曲目。绝不因为一次局部扫描就删除库外或其它目录的曲目。
-		var removeIDs []string
-		for id, tv := range prevTracks {
-			t, _ := tv.(core.Obj)
-			if t == nil {
-				continue
-			}
-			if _, still := tmap[id]; still {
-				continue
-			}
-			// 跳过目录和可疑空根里的文件没被可靠枚举到，不代表已经删除。
-			if scan.UnderSkipped(core.Str(t["path"]), protectDirs) {
-				continue
-			}
-			if InAnyRoot(core.Str(t["path"]), removalRoots) {
-				removeIDs = append(removeIDs, id)
-			}
-		}
-
-		orphans := MergeWatchOrphansSkip(parseStringList(snap["orphans"]), res.Orphans, removalRoots, protectDirs)
-		// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
-		res.FlushEmbeddedCovers()
-		// 曲目和孤立歌词必须在同一次写库中更新，否则新增/删除/配对 LRC 后，
-		// 页面会长期保留上次全库扫描时的 orphan 状态。
-		if err := store.DbWrite(func(db core.Obj) {
-			ApplyWatchScanTracks(store.DbTracks(db), prevTracks, tmap, removeIDs)
-			db["orphans"] = orphans
-		}); err != nil {
-			j.LogP("error", "增量Failed to write the library: "+err.Error(), "watch_save_failed", core.Obj{"detail": err.Error()})
-			j.SetStatus("error")
-			return
-		}
-		scan.LibraryCache.Reset()
-		scan.CoverClear()
-
-		// 全根为空：本次完整覆盖的顶层音乐根都「上次有曲目、这次 0 首」，
-		// 旧记录被保护住，但任务条只会显示 0 首，看起来像什么都没发生。
-		// 增量扫描不做整库替换，所以这里只给明确提示，不阻止写库。
-		warning := ""
-		if len(res.Tracks) == 0 && len(emptyRoots) > 0 && len(emptyRoots) == len(coveredTopRoots) {
-			warning = "本次增量扫描没有发现音频文件：可疑空根下的旧记录已保留，曲库未清空"
-			j.LogP("warn", warning+"。若确实已清空这些音乐根，请手动删除对应曲目。", "watch_empty_library", core.Obj{})
-		}
-
-		// 入库记账：扫描是「文件已经出现在库里」的唯一事实来源。
-		// 这里只认「本次新增」——曲目 id 由路径生成，移动会表现为一增一删，
-		// 所以新增判定足以覆盖「用户投放」和「整理落位」两种情况。
-		// 已经由整理任务记过 placed 的，改成 scanned；其余记为手动投放。
-		recordIntakeOnScan(prevTracks, tmap, res.AliasCarried)
-		j.Tick(len(tmap), "完成")
-		j.SetStageC("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(tmap), len(removeIDs)), "watch_scan_done", core.Obj{"updated": len(tmap), "removed": len(removeIDs)})
-		// 增量扫描的跳过目录以前完全不可见：只参与删除保护，不进日志和 summary。
-		// 这里与手动扫描一致地给出数量与前 200 条，完整清单走 /api/scan/skipped。
-		if len(res.SkippedDirs) > 0 {
-			j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(res.SkippedDirs)), "watch_skipped_dirs", core.Obj{"n": len(res.SkippedDirs)})
-		}
-		if len(res.AliasCarried) > 0 {
-			j.LogP("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(res.AliasCarried)), "watch_alias_carried", core.Obj{"n": len(res.AliasCarried)})
-		}
-		SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
-		j.SetSummary(core.Obj{
-			"tracks": len(tmap), "removed": len(removeIDs), "dirs": len(roots), "watch": true,
-			"empty_roots": emptyRoots, "warning": warning,
-			"skipped_count": len(res.SkippedDirs), "skipped_dirs": capSkippedDirs(res.SkippedDirs),
-			"skipped_dirs_total": len(res.SkippedDirs),
-		})
-		// 必须先释放扫描槽位，否则 trigger 里的 StartAuto 抢不到同一个槽位；
-		// 也要先于 SetStatus("done")，否则前端一看到 done 就点扫描会撞上 409。
-		releaseSlot()
-		j.SetStatus("done")
-		// 变化曲目写库后立刻触发自动刮削（若开启）：只处理本次新增/变更且仍
-		// 有问题的曲目，复用现有 StartAuto 链路，不再等人工补漏。
-		triggerWatchAutoScrape(tmap)
+		r.execute(releaseSlot)
 	})
+}
+
+// execute 取配置 → 归一化变化目录 → 扫描 → 三道保护 → 写库 → 收尾。
+func (r *watchRun) execute(releaseSlot func()) {
+	cfg, doneCfg := jobConfig(r.j)
+	defer doneCfg()
+	r.cfg = cfg
+	if !r.prepare() {
+		return
+	}
+	r.scan()
+	defer r.res.ReleaseEmbeddedCovers()
+	if !r.guardResult() {
+		return
+	}
+	r.plan()
+	if !r.commitDB() {
+		return
+	}
+	r.finish(releaseSlot)
+}
+
+// prepare 取快照并归一化变化目录；过滤掉已排除/不在配置内的目录，并去掉
+// 父子重复（父目录已覆盖子目录）。
+func (r *watchRun) prepare() bool {
+	r.snap = dbSnapshot()
+	r.prevTracks = store.DbTracks(r.snap)
+	r.roots = NormalizeWatchRoots(r.cfg, r.dirs)
+	if len(r.roots) == 0 {
+		r.j.LogC("warn", "没有需要扫描的变化目录", "watch_no_changes")
+		r.j.SetStatus("done")
+		return false
+	}
+	r.j.SetStageC("检测", fmt.Sprintf("增量扫描 %d 个变化目录", len(r.roots)), "watch_scan_start", core.Obj{"n": len(r.roots)})
+	r.j.LogP("info", "实时监控触发："+strings.Join(shortPaths(r.roots, 3), "；"), "watch_trigger", core.Obj{"roots": strings.Join(shortPaths(r.roots, 3), "；")})
+	return true
+}
+
+func (r *watchRun) scan() {
+	r.res = scan.ScanLibraryInDeferred(r.cfg, r.snap, false, r.roots, func(i, total int, p scan.Progress) {
+		if total > 0 {
+			r.j.SetTotal(total)
+		}
+		tickScanProgress(r.j, i, p)
+	}, r.j.Cancelled)
+}
+
+// guardResult 只拦取消：单个目录暂时不可访问（挂载抖动）不是致命错误，
+// 记录后继续，跳过该目录、不整库替换，也不删除它的曲目。
+func (r *watchRun) guardResult() bool {
+	if r.j.Cancelled() || r.res.Stopped {
+		r.j.LogC("warn", "增量扫描已取消，曲库未改动", "watch_scan_cancelled")
+		r.j.SetStatus("cancelled")
+		return false
+	}
+	if len(r.res.BadRoots) > 0 {
+		r.j.LogP("warn", "部分目录不可访问，已跳过："+strings.Join(r.res.BadRoots, "；"), "watch_bad_roots",
+			core.Obj{"roots": strings.Join(r.res.BadRoots, "；")})
+	}
+	return true
+}
+
+// plan 算删除范围、保护目录、自动刮削基线与待移除的曲目。
+func (r *watchRun) plan() {
+	// 不可访问的目录不能参与删除判定：挂载抖动时该目录下所有曲目都会因为
+	// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
+	// 扫描本身用 CanonicalRoots 的主根；删除范围还必须包含同一真实目录的
+	// 其它配置别名，否则旧库里按别名写入的记录不会随本次增量清掉。
+	r.removalRoots = WatchRemovalRoots(scan.AliasRoots(r.cfg, r.roots), r.res.BadRoots)
+	r.covered = r.coveredTopRoots()
+	r.emptyRoots = SuspiciousEmptyRootsWithAliases(r.cfg, r.covered, r.prevTracks, r.res.Tracks, r.res.BadRoots)
+	r.protectDirs = r.protectedDirs()
+	if len(r.emptyRoots) > 0 {
+		r.j.LogP("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(r.emptyRoots, "；"),
+			"watch_empty_roots", core.Obj{"roots": strings.Join(r.emptyRoots, "；")})
+	}
+	r.tmap = r.carryTracks()
+	r.removeIDs = r.removalIDs()
+	r.orphans = MergeWatchOrphansSkip(parseStringList(r.snap["orphans"]), r.res.Orphans, r.removalRoots, r.protectDirs)
+}
+
+// coveredTopRoots 收集被本次变化目录完整覆盖的顶层音乐根（去重）。
+// 只有完整覆盖顶层根时才做空根保护：普通子目录变空是正常的删除事件，
+// 不能据此保留整个音乐根的旧记录。
+func (r *watchRun) coveredTopRoots() []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, topRoot := range store.MusicDirs(r.cfg) {
+		candidate, ok := topRootCandidate(r.cfg, topRoot, r.roots)
+		if !ok {
+			continue
+		}
+		key := filepath.Clean(candidate)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, candidate)
+	}
+	return out
+}
+
+// topRootCandidate 判断一个顶层音乐根是否落在本次扫描范围内，返回用于空根
+// 保护的候选路径。别名根的字面路径不在主根范围内，用规范主根做覆盖判断；
+// 普通嵌套子根仍保留自己的路径，避免把「某个子根变空」误判成整个父根变空、
+// 或反过来漏掉子根的空根保护。
+func topRootCandidate(cfg core.Obj, topRoot string, roots []string) (string, bool) {
+	if UnderSkippedPath(topRoot, roots) {
+		return topRoot, true
+	}
+	canonical := scan.CanonicalRoots(cfg, []string{topRoot})
+	if len(canonical) != 1 || !UnderSkippedPath(canonical[0], roots) {
+		return "", false
+	}
+	return canonical[0], true
+}
+
+// protectedDirs 是「记录不许删」的目录并集：跳过目录、可疑空根、坏根，
+// 以及它们在配置别名下的展开路径。
+// 旧记录可能来自配置别名的路径。保护/删除判定都要把别名展开，
+// 否则同一个坏根或空根从软链路径命中时仍可能误删。
+func (r *watchRun) protectedDirs() []string {
+	dirs := append(append([]string{}, r.res.SkippedDirs...), r.emptyRoots...)
+	dirs = append(dirs, scan.AliasRoots(r.cfg, r.res.SkippedDirs)...)
+	dirs = append(dirs, scan.AliasRoots(r.cfg, r.emptyRoots)...)
+	dirs = append(dirs, scan.AliasRoots(r.cfg, r.res.BadRoots)...)
+	return dirs
+}
+
+// carryTracks 生成变化记录：保留自动刮削基线与人工字段，和完整扫描口径一致。
+func (r *watchRun) carryTracks() map[string]core.Obj {
+	tmap := map[string]core.Obj{}
+	for _, t := range r.res.Tracks {
+		id := core.Str(t["id"])
+		if old, _ := r.prevTracks[id].(core.Obj); old != nil {
+			for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
+				if v, ok := old[k]; ok {
+					t[k] = v
+				}
+			}
+		}
+		tmap[id] = t
+	}
+	return tmap
+}
+
+// removalIDs 只删除「路径落在本次扫描根目录内、但扫描结果里已经不存在」的
+// 曲目。绝不因为一次局部扫描就删除库外或其它目录的曲目；跳过目录和可疑
+// 空根里的文件没被可靠枚举到，也不代表已经删除。
+func (r *watchRun) removalIDs() []string {
+	var ids []string
+	for id, tv := range r.prevTracks {
+		t, _ := tv.(core.Obj)
+		if t == nil {
+			continue
+		}
+		if _, still := r.tmap[id]; still {
+			continue
+		}
+		if scan.UnderSkipped(core.Str(t["path"]), r.protectDirs) {
+			continue
+		}
+		if InAnyRoot(core.Str(t["path"]), r.removalRoots) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// commitDB 写库：曲目与孤立歌词必须在同一次写库中更新，否则新增/删除/配对
+// LRC 后页面会长期保留上次全库扫描时的 orphan 状态。
+func (r *watchRun) commitDB() bool {
+	// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
+	r.res.FlushEmbeddedCovers()
+	if err := store.DbWrite(func(db core.Obj) {
+		ApplyWatchScanTracks(store.DbTracks(db), r.prevTracks, r.tmap, r.removeIDs)
+		db["orphans"] = r.orphans
+	}); err != nil {
+		r.j.LogP("error", "增量Failed to write the library: "+err.Error(), "watch_save_failed", core.Obj{"detail": err.Error()})
+		r.j.SetStatus("error")
+		return false
+	}
+	scan.LibraryCache.Reset()
+	scan.CoverClear()
+	return true
+}
+
+// finish 写结论、记账、写诊断、释放槽位并触发自动刮削。
+func (r *watchRun) finish(releaseSlot func()) {
+	// 全根为空：本次完整覆盖的顶层音乐根都「上次有曲目、这次 0 首」，
+	// 旧记录被保护住，但任务条只会显示 0 首，看起来像什么都没发生。
+	// 增量扫描不做整库替换，所以这里只给明确提示，不阻止写库。
+	if len(r.res.Tracks) == 0 && len(r.emptyRoots) > 0 && len(r.emptyRoots) == len(r.covered) {
+		r.warning = "本次增量扫描没有发现音频文件：可疑空根下的旧记录已保留，曲库未清空"
+		r.j.LogP("warn", r.warning+"。若确实已清空这些音乐根，请手动删除对应曲目。", "watch_empty_library", core.Obj{})
+	}
+	// 入库记账：扫描是「文件已经出现在库里」的唯一事实来源。
+	// 这里只认「本次新增」——曲目 id 由路径生成，移动会表现为一增一删，
+	// 所以新增判定足以覆盖「用户投放」和「整理落位」两种情况。
+	// 已经由整理任务记过 placed 的，改成 scanned；其余记为手动投放。
+	recordIntakeOnScan(r.prevTracks, r.tmap, r.res.AliasCarried)
+	r.j.Tick(len(r.tmap), "完成")
+	r.j.SetStageC("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(r.tmap), len(r.removeIDs)), "watch_scan_done",
+		core.Obj{"updated": len(r.tmap), "removed": len(r.removeIDs)})
+	if len(r.res.SkippedDirs) > 0 {
+		r.j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(r.res.SkippedDirs)),
+			"watch_skipped_dirs", core.Obj{"n": len(r.res.SkippedDirs)})
+	}
+	if len(r.res.AliasCarried) > 0 {
+		r.j.LogP("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(r.res.AliasCarried)),
+			"watch_alias_carried", core.Obj{"n": len(r.res.AliasCarried)})
+	}
+	SaveScanDiag(r.j.ID, r.j.Title, r.res.SkippedDirs, r.emptyRoots, r.res.BadRoots)
+	r.j.SetSummary(core.Obj{
+		"tracks": len(r.tmap), "removed": len(r.removeIDs), "dirs": len(r.roots), "watch": true,
+		"empty_roots": r.emptyRoots, "warning": r.warning,
+		"skipped_count": len(r.res.SkippedDirs), "skipped_dirs": capSkippedDirs(r.res.SkippedDirs),
+		"skipped_dirs_total": len(r.res.SkippedDirs),
+	})
+	// 必须先释放扫描槽位，否则 trigger 里的 StartAuto 抢不到同一个槽位；
+	// 也要先于 SetStatus("done")，否则前端一看到 done 就点扫描会撞上 409。
+	releaseSlot()
+	r.j.SetStatus("done")
+	// 变化曲目写库后立刻触发自动刮削（若开启）：只处理本次新增/变更且仍
+	// 有问题的曲目，复用现有 StartAuto 链路，不再等人工补漏。
+	triggerWatchAutoScrape(r.tmap)
 }
 
 // recordIntakeOnScan 把本次扫描新增的曲目登记到入库账本。
