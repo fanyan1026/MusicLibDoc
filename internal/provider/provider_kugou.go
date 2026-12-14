@@ -73,8 +73,9 @@ func searchKugou(cfg Obj, track Obj, limit int) []Candidate {
 		return nil
 	}
 	var out []Candidate
-	for i, row := range parseKugouRows(body) {
-		if i >= limit {
+	// 用已收集条数判上限（以前用遍历下标，被跳过的空 hash 行也占名额）。
+	for _, row := range parseKugouRows(body) {
+		if len(out) >= limit {
 			break
 		}
 		hash := strings.TrimSpace(core.Str(row["hash"]))
@@ -171,6 +172,34 @@ func kugouPrivateTag(t string) bool {
 	return false
 }
 
+// kugouVariantMarkers 标记「不是原版录音」的候选：伴奏、现场、翻唱、DJ 版等。
+var kugouVariantMarkers = []string{
+	"伴奏", "伴唱", "纯音乐", "现场", "演唱會", "演唱会", "remix", "live", "instrumental", "dj",
+}
+
+// pickKugouCandidate 从候选里挑最像原版的那条。以前直接取 cands[0]，
+// 同名 live/伴奏 排在前面时会把错误的歌词写进曲库。
+func pickKugouCandidate(cands []kugouCandidate) kugouCandidate {
+	best := cands[0]
+	bestVariant := kugouIsVariant(best.Song)
+	for _, c := range cands[1:] {
+		if v := kugouIsVariant(c.Song); !v && bestVariant {
+			best, bestVariant = c, v
+		}
+	}
+	return best
+}
+
+func kugouIsVariant(song string) bool {
+	s := strings.ToLower(strings.TrimSpace(song))
+	for _, m := range kugouVariantMarkers {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return false
+}
+
 func kugouLyricEx(cfg Obj, songID string) (string, error) {
 	if !ProviderOn(cfg, "kugou") {
 		return "", nil
@@ -183,11 +212,12 @@ func kugouLyricEx(cfg Obj, songID string) (string, error) {
 	if len(cands) == 0 {
 		return "", nil
 	}
+	best := pickKugouCandidate(cands)
 	v := url.Values{}
 	v.Set("ver", "1")
 	v.Set("client", "pc")
-	v.Set("id", cands[0].ID)
-	v.Set("accesskey", cands[0].AccessKey)
+	v.Set("id", best.ID)
+	v.Set("accesskey", best.AccessKey)
 	v.Set("fmt", "lrc")
 	v.Set("charset", "utf8")
 	body, err := HttpGet(cfg, KugouLyricURL+"?"+v.Encode(), kugouHeaders(), "")
@@ -222,4 +252,3 @@ var kugouSource = &Source{
 	Search: searchKugou,
 	Lyric:  kugouLyricEx,
 }
-

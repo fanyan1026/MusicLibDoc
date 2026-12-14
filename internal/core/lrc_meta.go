@@ -85,6 +85,9 @@ func ensureMeta(text, title, artist string) string {
 	if title == "" && artist == "" {
 		return text
 	}
+	// 补抬头要保住源文件的换行风格：以前无条件用 \n 拼回，CRLF 文件被改成
+	// LF，整份 diff 看起来全变了（也会让「只改了抬头」的备份失真）。
+	eol := detectEOL(text)
 	lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
 	var head []string
 	if title != "" {
@@ -109,7 +112,11 @@ func ensureMeta(text, title, artist string) string {
 		}
 		lines = keep
 	}
-	return strings.TrimSpace(strings.Join(append(head, lines...), "\n")) + "\n"
+	body := strings.TrimSpace(strings.Join(append(head, lines...), "\n"))
+	if eol == "\n" {
+		return body + "\n"
+	}
+	return strings.ReplaceAll(body, "\n", eol) + eol
 }
 func MetaMismatch(p Parsed, title, artist string, albums ...string) []string {
 	var out []string

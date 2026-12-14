@@ -151,32 +151,7 @@ func (l *Ledger) saveLocked() error {
 		return core.NewDetailError("intake_dir_create_failed", err, core.Obj{"detail": err.Error()})
 	}
 	if len(l.entries) > maxEntries {
-		// 先保「还没结案」的记录（placed/scanned），它们是可撤销、且决定整理独占
-		// 的那批；再从其余里保留最新的，凑满上限。
-		keep := make([]Entry, 0, maxEntries)
-		for _, e := range l.entries {
-			if e.Status == StatusPlaced || e.Status == StatusScanned {
-				keep = append(keep, e)
-			}
-		}
-		// 再保留其余记录；archived 优先级最低，账本超限时先裁掉它们。
-		for _, e := range l.entries {
-			if len(keep) >= maxEntries {
-				break
-			}
-			if e.Status != StatusPlaced && e.Status != StatusScanned && e.Status != StatusArchived {
-				keep = append(keep, e)
-			}
-		}
-		for _, e := range l.entries {
-			if len(keep) >= maxEntries {
-				break
-			}
-			if e.Status == StatusArchived {
-				keep = append(keep, e)
-			}
-		}
-		l.entries = keep
+		l.entries = trimEntries(l.entries)
 	}
 	doc := struct {
 		Entries []Entry `json:"entries"`
@@ -193,6 +168,35 @@ func (l *Ledger) saveLocked() error {
 		return core.NewDetailError("intake_rename_failed", err, core.Obj{"detail": err.Error()})
 	}
 	return nil
+}
+
+// trimEntries 把账本裁到 maxEntries。优先级：未结案（placed/scanned）> 其它
+// > archived；同一档内旧的先走。裁剪后仍按原来的「最新在前」顺序输出——
+// 以前按优先级分组拼回去，顺序被打乱，FindByDst 会拿到较旧的那条。
+func trimEntries(entries []Entry) []Entry {
+	keep := make([]bool, len(entries))
+	n := 0
+	scan := func(match func(Entry) bool) {
+		for i, e := range entries {
+			if n >= maxEntries {
+				return
+			}
+			if !keep[i] && match(e) {
+				keep[i] = true
+				n++
+			}
+		}
+	}
+	scan(func(e Entry) bool { return e.Status == StatusPlaced || e.Status == StatusScanned })
+	scan(func(e Entry) bool { return e.Status != StatusArchived })
+	scan(func(e Entry) bool { return true })
+	out := make([]Entry, 0, n)
+	for i, e := range entries {
+		if keep[i] {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Add 追加一条记录（插到最前，最新优先）。

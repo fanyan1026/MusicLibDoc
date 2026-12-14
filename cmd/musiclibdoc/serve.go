@@ -32,7 +32,22 @@ func removeStaleSocket(path string) error {
 	if st.Mode()&os.ModeSocket == 0 {
 		return fmt.Errorf("路径已存在且不是 Unix Socket，拒绝删除：%s", path)
 	}
+	// 先探活：能连上说明另一个实例正在监听（典型是双实例启动），此时删掉
+	// 旧 socket 会让两个进程同时写 config/tracks/intake，必须拒绝。
+	if alive, derr := socketAlive(path); derr == nil && alive {
+		return fmt.Errorf("Socket 已有进程在监听，疑似重复启动，拒绝删除：%s", path)
+	}
 	return os.Remove(path)
+}
+
+// socketAlive 用一次短超时拨号判断 Unix Socket 背后是否还有进程。
+func socketAlive(path string) (bool, error) {
+	conn, err := net.DialTimeout("unix", path, 300*time.Millisecond)
+	if err != nil {
+		return false, err
+	}
+	_ = conn.Close()
+	return true, nil
 }
 
 // waitJobsIdle 给后台任务一个收尾窗口：标签写入是「staging → rename」，

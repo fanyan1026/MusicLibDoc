@@ -99,8 +99,16 @@ func SafeName(s string) string {
 	if s == "" {
 		return "_"
 	}
+	// Windows 保留名（CON/NUL/COM1…）在建目录/文件时永远失败，等于该曲目
+	// 再也入不了库。加下划线前缀是唯一不改变可读性的办法。
+	if winReservedNameRe.MatchString(s) {
+		s = "_" + s
+	}
 	return s
 }
+
+// 带扩展名的也算：CON.txt 在 Windows 上同样打不开。
+var winReservedNameRe = regexp.MustCompile(`(?i)^(con|prn|aux|nul|clock|com[1-9]|lpt[1-9])(?:\.\w+)?$`)
 func truncateBytes(s string, max int) string {
 	if len(s) <= max {
 		return s

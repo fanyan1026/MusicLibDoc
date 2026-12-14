@@ -274,7 +274,9 @@ func ParseText(text string) Parsed {
 		if len(locs) == 0 {
 			continue
 		}
-		body := strings.TrimSpace(ln[locs[len(locs)-1][1]:])
+		// 正文是「去掉所有时间标签」后剩下的部分：以前只取最后一个标签
+		// 之后，`歌词 [00:01.00]` 这种标签在句尾的写法会整句丢掉。
+		body := strings.TrimSpace(timeTagRe.ReplaceAllString(ln, ""))
 		starts := make([]float64, 0, len(locs))
 		precisions := make([]int, 0, len(locs))
 		for _, loc := range locs {
@@ -302,7 +304,9 @@ func ParseText(text string) Parsed {
 			entries[i].Start = math.Round(math.Max(0, entries[i].Start+float64(off)/1000.0)*1000) / 1000
 		}
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Start < entries[j].Start })
+	// 稳定排序：同一时间戳的多行（英中双语）必须保持源文件里的先后顺序，
+	// 否则会被判成「顺序错」并被双语整理改写。
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Start < entries[j].Start })
 	p := Parsed{Meta: meta, MetaOrder: metaOrder, Entries: entries, HasTimeline: len(entries) > 0, EOL: eol}
 	if len(entries) > 0 {
 		p.FirstStart = entries[0].Start

@@ -25,12 +25,28 @@ func forceStageCopy() bool {
 	}
 }
 
+// stageExt 返回可安全拼进 CreateTemp 模板的扩展名。
+// CreateTemp 把模板里最后一个 "*" 换成随机串：扩展名若自带 "*"（如 ".mp*3"），
+// 随机串会落进扩展名，文件头识别直接失败、该曲目永远写不进标签。
+func stageExt(ext string) string {
+	if len(ext) < 2 || len(ext) > 9 {
+		return ""
+	}
+	for _, r := range ext[1:] {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !ok {
+			return ""
+		}
+	}
+	return ext
+}
+
 // stageAudioFile 在目标同目录创建 staging。优先硬链接，零拷贝且共享原 inode；
 // 文件系统不支持硬链接时退化为复制。临时文件名保留原扩展名，保证库和 ReadAudio
 // 仍按扩展名/文件头正确识别。
 func stageAudioFile(path string) (string, func(), error) {
 	dir := filepath.Dir(path)
-	ext := filepath.Ext(path)
+	ext := stageExt(filepath.Ext(path))
 	f, err := os.CreateTemp(dir, ".ldtag-*"+ext)
 	if err != nil {
 		return "", nil, err

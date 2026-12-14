@@ -559,17 +559,6 @@ func SendNotifyTest(cfg core.Obj, channel string) core.Obj {
 	return out
 }
 
-func SplitNotifyList(s string) []string {
-	var out []string
-	for _, x := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || r == '\n' || r == ' ' }) {
-		x = strings.TrimSpace(x)
-		if x != "" {
-			out = append(out, x)
-		}
-	}
-	return out
-}
-
 func RandomHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)

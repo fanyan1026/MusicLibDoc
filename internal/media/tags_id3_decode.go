@@ -149,6 +149,12 @@ func DecodeSYLT(body []byte) string {
 var mp3Bitrates = map[int]int{1: 32, 2: 40, 3: 48, 4: 56, 5: 64, 6: 80, 7: 96, 8: 112, 9: 128,
 	10: 160, 11: 192, 12: 224, 13: 256, 14: 320}
 
+// MPEG2/2.5 Layer III 有自己的一张码率表，不是 MPEG1 表减半：
+// 索引 1 在 MPEG1 里是 32 kbps（一半是 16），在低版本里实际是 8 kbps。
+// 22kHz 的低码率文件按旧算法算，时长会偏短 14%~100%。
+var mp3BitratesLow = map[int]int{1: 8, 2: 16, 3: 24, 4: 32, 5: 40, 6: 48, 7: 56, 8: 64,
+	9: 80, 10: 96, 11: 112, 12: 128, 13: 144, 14: 160}
+
 // MPEG 版本 -> 采样率表（按采样率索引）。版本 1 是保留值，不参与。
 var mp3SampleRates = map[int][3]int{
 	3: {44100, 48000, 32000}, // MPEG1
@@ -173,47 +179,17 @@ func estimateMP3Duration(head []byte, audioBytes int64) (float64, bool) {
 		if head[i] != 0xFF || head[i+1]&0xE0 != 0xE0 {
 			continue
 		}
-		version := int((head[i+1] >> 3) & 0x03) // 3=MPEG1 2=MPEG2 0=MPEG2.5
-		layer := int((head[i+1] >> 1) & 0x03)   // 1=Layer III
-		bri := int(head[i+2] >> 4)
-		sri := int((head[i+2] >> 1) & 0x03)
-		if layer != 1 || version == 1 || sri == 3 {
-			continue
-		}
-		br, ok := mp3Bitrates[bri]
+		fr, ok := parseMP3Frame(head, i)
 		if !ok {
-			continue
-		}
-		rates, ok := mp3SampleRates[version]
-		if !ok {
-			continue
-		}
-		rate := rates[sri]
-		kbps := br
-		samplesPerFrame := 1152
-		sideInfo := 32
-		if version == 3 {
-			if (head[i+3]>>6)&0x03 == 3 { // 单声道
-				sideInfo = 17
-			}
-		} else {
-			kbps = br / 2
-			samplesPerFrame = 576
-			sideInfo = 17
-			if (head[i+3]>>6)&0x03 == 3 {
-				sideInfo = 9
-			}
-		}
-		if kbps <= 0 || rate <= 0 {
 			continue
 		}
 		// VBR：首帧里带 Xing/Info（LAME 也写在这里），帧数 × 每帧采样数最准。
-		if p := i + 4 + sideInfo; p+12 <= len(head) {
+		if p := i + 4 + fr.sideInfo; p+12 <= len(head) {
 			if tag := string(head[p : p+4]); tag == "Xing" || tag == "Info" {
 				flags := binary.BigEndian.Uint32(head[p+4 : p+8])
 				if flags&1 != 0 {
 					if frames := binary.BigEndian.Uint32(head[p+8 : p+12]); frames > 0 {
-						return float64(frames) * float64(samplesPerFrame) / float64(rate), true
+						return float64(frames) * float64(fr.samplesPerFrame) / float64(fr.rate), true
 					}
 				}
 			}
@@ -222,7 +198,51 @@ func estimateMP3Duration(head []byte, audioBytes int64) (float64, bool) {
 		if bytes <= 0 {
 			bytes = int64(len(head))
 		}
-		return float64(bytes) * 8 / (float64(kbps) * 1000), false
+		return float64(bytes) * 8 / (float64(fr.kbps) * 1000), false
 	}
 	return 0, false
+}
+
+// mp3Frame 一帧头里跟算时长有关的参数。
+type mp3Frame struct {
+	kbps            int
+	rate            int
+	samplesPerFrame int
+	sideInfo        int
+}
+
+// parseMP3Frame 解析 offset 处的 MPEG 音频帧头；不是合法 Layer III 帧就返回 false。
+func parseMP3Frame(head []byte, i int) (mp3Frame, bool) {
+	version := int((head[i+1] >> 3) & 0x03) // 3=MPEG1 2=MPEG2 0=MPEG2.5
+	layer := int((head[i+1] >> 1) & 0x03)   // 1=Layer III
+	bri := int(head[i+2] >> 4)
+	sri := int((head[i+2] >> 1) & 0x03)
+	if layer != 1 || version == 1 || sri == 3 {
+		return mp3Frame{}, false
+	}
+	br, ok := mp3Bitrates[bri]
+	rates, rok := mp3SampleRates[version]
+	if !ok || !rok {
+		return mp3Frame{}, false
+	}
+	fr := mp3Frame{kbps: br, rate: rates[sri], samplesPerFrame: 1152, sideInfo: 32}
+	if version == 3 {
+		if (head[i+3]>>6)&0x03 == 3 { // 单声道
+			fr.sideInfo = 17
+		}
+	} else {
+		// 低版本 Layer III 用自己那张表，不能拿 MPEG1 的减半。
+		if low, lok := mp3BitratesLow[bri]; lok {
+			fr.kbps = low
+		}
+		fr.samplesPerFrame = 576
+		fr.sideInfo = 17
+		if (head[i+3]>>6)&0x03 == 3 {
+			fr.sideInfo = 9
+		}
+	}
+	if fr.kbps <= 0 || fr.rate <= 0 {
+		return mp3Frame{}, false
+	}
+	return fr, true
 }

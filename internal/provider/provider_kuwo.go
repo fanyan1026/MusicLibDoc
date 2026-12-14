@@ -15,6 +15,7 @@ package provider
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -62,8 +63,10 @@ func kuwoSeconds(v interface{}) float64 {
 }
 
 // kuwoRid 把 "MUSIC_228908" 归一成歌词接口能吃的纯数字 ID。
+// 先 TrimSpace 再剥前缀：以前顺序反了，" MUSIC_123" 的前导空格让前缀剥不掉。
 func kuwoRid(v interface{}) string {
-	return strings.TrimSpace(strings.TrimPrefix(core.Str(v), "MUSIC_"))
+	s := strings.TrimSpace(core.Str(v))
+	return strings.TrimSpace(strings.TrimPrefix(s, "MUSIC_"))
 }
 
 func searchKuwo(cfg Obj, track Obj, limit int) []Candidate {
@@ -100,8 +103,10 @@ func searchKuwo(cfg Obj, track Obj, limit int) []Candidate {
 		return nil
 	}
 	var out []Candidate
-	for i, row := range parseKuwoRows(body) {
-		if i >= limit {
+	// 用已收集条数判上限：以前用遍历下标 i，被跳过的空 ID 行也占名额，
+	// limit=10 时实际只返回 8 条。
+	for _, row := range parseKuwoRows(body) {
+		if len(out) >= limit {
 			break
 		}
 		id := kuwoRid(row["MUSICRID"])
@@ -131,8 +136,12 @@ func kuwoLRC(list []struct {
 		if err != nil || sec < 0 {
 			sec = 0
 		}
-		m := int(sec) / 60
-		b.WriteString(fmt.Sprintf("[%02d:%05.2f]%s\n", m, sec-float64(m*60), l.Line))
+		// 按「总百分秒」换算再拆分：以前用 %05.2f 直接格式化秒差，
+		// 59.996 会被四舍五入成 [00:60.00]，标准 LRC 不接受秒位 >= 60。
+		cs := int(math.Round(sec * 100))
+		m := cs / 6000
+		c := cs % 6000
+		b.WriteString(fmt.Sprintf("[%02d:%02d.%02d]%s\n", m, c/100, c%100, l.Line))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

@@ -27,7 +27,13 @@ func (s *Service) LibrarySnapshot(viewer, skel bool) core.Obj {
 	case viewer:
 		out = LibraryForViewer(raw)
 	default:
-		out = raw
+		// 原始曲库是扫描层那份缓存对象的引用，直接交出去的话任何一个 handler
+		// 顺手改一下字段（或增删键）就会污染全局缓存。这里至少做一层浅拷贝
+		// 兜底（逐专辑/曲目对象按只读约定共享，成本只在顶层键上）。
+		out = core.Obj{}
+		for k, v := range raw {
+			out[k] = v
+		}
 	}
 	s.lib.put(rev, viewer, skel, out)
 	return out

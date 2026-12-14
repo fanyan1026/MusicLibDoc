@@ -159,10 +159,27 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 				return nil
 			}
 		}
+		if isWriteTempName(name) {
+			// 整理/覆盖写入的半成品（.名.xxx.mldtmp.mp3、.名.mldbak-xxxx.flac、
+			// .cover.jpg.mldpart）。进程崩溃会留下这些文件，skip_hidden=false 时
+			// 它们带音频扩展名，会被当成幽灵曲目入库。
+			return nil
+		}
 		out = append(out, p)
 		return nil
 	})
 	return out, skipped, err
+}
+
+// isWriteTempName 判断是否是本应用写入事务留下的临时文件。
+// 名字必须同时是隐藏的：本应用生成的暂存/留底都以 "." 开头，加上这一条，
+// 用户自己起的 x.mldbak.wav 这种正常文件不会被误当成半成品。
+func isWriteTempName(name string) bool {
+	if !strings.HasPrefix(name, ".") {
+		return false
+	}
+	return strings.Contains(name, ".mldtmp") || strings.Contains(name, ".mldbak") ||
+		strings.Contains(name, ".mldpart")
 }
 
 // UnderSkipped 判断路径是否落在本次扫描跳过的目录里。
