@@ -506,12 +506,14 @@ func QqHeaders() map[string]string {
 	return map[string]string{"Referer": QQWebBase + "/"}
 }
 
-var neteaseHosts = []string{NeteaseWebBase, "https://interface.music.163.com",
+// NeteaseHosts 是网易云的候选入口。导出为变量而不是私有常量，是为了让
+// 上层包（如 albummeta）的单测也能把它指到本地测试服务器，验证解析分支。
+var NeteaseHosts = []string{NeteaseWebBase, "https://interface.music.163.com",
 	"https://interface3.music.163.com"}
 
 func NeteaseURLs(path string) []string {
 	var out []string
-	for _, h := range neteaseHosts {
+	for _, h := range NeteaseHosts {
 		out = append(out, h+path)
 	}
 	return out

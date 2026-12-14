@@ -14,9 +14,9 @@ import (
 // withNeteaseHosts 把网易云入口临时指到本地测试服务器。
 func withNeteaseHosts(t *testing.T, hosts []string) {
 	t.Helper()
-	orig := neteaseHosts
-	neteaseHosts = hosts
-	t.Cleanup(func() { neteaseHosts = orig })
+	orig := NeteaseHosts
+	NeteaseHosts = hosts
+	t.Cleanup(func() { NeteaseHosts = orig })
 }
 
 func TestNeteaseCoverURLBranches(t *testing.T) {

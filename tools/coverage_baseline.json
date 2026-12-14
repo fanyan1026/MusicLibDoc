@@ -2,7 +2,7 @@
   "tolerance": 0.5,
   "packages": {
     "cmd/musiclibdoc": 64.5,
-    "internal/albummeta": 22.12,
+    "internal/albummeta": 78.5,
     "internal/auditmeta": 100.0,
     "internal/avio": 87.0,
     "internal/core": 86.5,

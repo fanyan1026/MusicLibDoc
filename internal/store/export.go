@@ -28,6 +28,17 @@ func LogFile() string    { return logFile }
 func ConfigFile() string { return configFile }
 func InitPathsForTest()  { InitPaths() }
 
+// ResetDBForTest 丢弃内存里的曲库快照（连同损坏保护标记与数据版本），
+// 让测试改写 dbFile 之后从新位置重新加载。InitPaths 只换路径，不动内存库，
+// 用例之间会带着上一份曲库继续跑。
+func ResetDBForTest() {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	currentDB = nil
+	dataVersion.Store(0)
+	dbCorrupt.Store(false)
+}
+
 // WaitDirCheckIdle 等待后台的「新增目录写权限探测」批次全部执行完，最多等 timeout。
 // 探测会在被检查的目录里建一个 .mld-write-test-* 探针文件再删掉。测试把同一个
 // 临时目录既当数据目录又当音乐目录时，如果不等后台收敛就结束测试，探针可能刚好

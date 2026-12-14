@@ -2,7 +2,7 @@ package provider
 
 // QQ 音乐这条链路此前 0%：smartbox / 老搜索 / 专辑封面 / JSON POST 四个入口
 // 只靠「常量 URL」挡住，没法在单测里验证解析分支。这里把入口改成包内变量
-// （与 neteaseHosts 一致）后指到本地测试服务器，不联网也能覆盖真实解析逻辑。
+// （与 NeteaseHosts 一致）后指到本地测试服务器，不联网也能覆盖真实解析逻辑。
 
 import (
 	"context"
