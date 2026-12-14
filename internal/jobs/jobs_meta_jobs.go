@@ -175,161 +175,215 @@ func StartAlbumPreview(req core.Obj, title string) *Job {
 	})
 }
 
+// verifyRun 是一次歌词核对的执行状态：目标列表、计数与待保存批次。
+type verifyRun struct {
+	j        *Job
+	req      core.Obj
+	albumIDs []string
+	ids      []string
+	hadIDs   bool
+	targets  []string
+	cfg      core.Obj
+	full     bool
+
+	good, warn, wrong, unknown int
+	reused, skippedOld         int
+	skippedNoLRC, saveFailed   int
+
+	pending     []core.Obj
+	pendingBase []core.Obj
+}
+
 func StartVerify(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "核对歌词内容"), "verify")
-	albumIDs := parseStringList(req["album_ids"])
-	ids := parseStringList(req["ids"])
-	hadIDs := req["ids"] != nil
+	r := &verifyRun{j: j, req: req,
+		albumIDs: parseStringList(req["album_ids"]),
+		ids:      parseStringList(req["ids"]),
+		hadIDs:   req["ids"] != nil,
+	}
 	return Default.Submit(j, func(j *Job) {
-		targets := ids
-		scopeByAlbum := len(albumIDs) > 0
-		if scopeByAlbum {
-			targets = append([]string{}, idsInAlbums(albumIDs)...)
-			if len(targets) == 0 {
-				// 与下载一致：显式给了专辑却找不到曲目，直接报错，不回退全库。
-				j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
-				j.SetSummary(core.Obj{"error": "album_ids 没有对应曲目", "album_ids": albumIDs})
-				j.SetStatus("error")
-				return
-			}
-		}
-		if len(targets) == 0 && hadIDs {
-			j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库", "selection_tracks_missing", nil)
-			j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
-			j.SetStatus("error")
+		r.run()
+	})
+}
+
+// run 定目标 → 取配置 → 逐首核对 → 落盘 → 汇总。
+func (r *verifyRun) run() {
+	if !r.resolveTargets() {
+		return
+	}
+	r.j.SetTotal(len(r.targets))
+	cfg, doneCfg := jobConfig(r.j)
+	defer doneCfg()
+	r.cfg = cfg
+	if b, ok := r.req["full"].(bool); ok {
+		r.full = b
+	}
+	// 核对结论也只批量落盘一次；取消时先保存已经核对完的曲目。
+	defer r.flushPending()
+	for i, id := range r.targets {
+		if r.j.Cancelled() {
+			r.flushPending()
+			r.summarize(true)
+			r.j.SetStatus("cancelled")
 			return
 		}
-		if len(targets) == 0 && !scopeByAlbum {
-			for _, t := range TrackList() {
-				if core.Str(t["lrc_path"]) != "" {
-					targets = append(targets, core.Str(t["id"]))
-				}
+		r.verifyOne(i, id)
+	}
+	r.finish()
+}
+
+// resolveTargets 依据入参定核对范围：显式专辑/显式曲目为空都直接报错，不回退全库。
+func (r *verifyRun) resolveTargets() bool {
+	targets := r.ids
+	scopeByAlbum := len(r.albumIDs) > 0
+	if scopeByAlbum {
+		targets = append([]string{}, idsInAlbums(r.albumIDs)...)
+		if len(targets) == 0 {
+			// 与下载一致：显式给了专辑却找不到曲目，直接报错，不回退全库。
+			r.j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
+			r.j.SetSummary(core.Obj{"error": "album_ids 没有对应曲目", "album_ids": r.albumIDs})
+			r.j.SetStatus("error")
+			return false
+		}
+	}
+	if len(targets) == 0 && r.hadIDs {
+		r.j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库", "selection_tracks_missing", nil)
+		r.j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
+		r.j.SetStatus("error")
+		return false
+	}
+	if len(targets) == 0 && !scopeByAlbum {
+		for _, t := range TrackList() {
+			if core.Str(t["lrc_path"]) != "" {
+				targets = append(targets, core.Str(t["id"]))
 			}
 		}
-		j.SetTotal(len(targets))
-		cfg, doneCfg := jobConfig(j)
-		defer doneCfg()
-		full := false
-		if b, ok := req["full"].(bool); ok {
-			full = b
+	}
+	r.targets = targets
+	return true
+}
+
+// verifyOne 核对一首：缺记录/无歌词/纯音乐/可复用结论都跳过，其余走 CheckTrack。
+func (r *verifyRun) verifyOne(i int, id string) {
+	rec := TrackByID(id)
+	if rec == nil {
+		r.j.Tick(i+1, id)
+		return
+	}
+	name := core.Str(rec["name"])
+	// 核对只处理有 .lrc 的曲目；没有歌词直接跳过，不产生 unknown 洪水。
+	if core.Str(rec["lrc_path"]) == "" {
+		r.skippedNoLRC++
+		r.j.Tick(i+1, name)
+		return
+	}
+	// 纯音乐不参与联网核对（与 1.8.38 一致）
+	if b, ok := rec["instrumental"].(bool); ok && b {
+		r.skippedOld++
+		r.j.Tick(i+1, name)
+		return
+	}
+	// 增量：歌词没改、规则版本相同、上次已有结论 → 直接跳过
+	if b, ok := rec["verify"].(core.Obj); ok && !r.full && verifyReusable(rec, b) {
+		// 复用上轮结论：算「跳过」，不能累加 ok/warn/wrong，
+		// 否则 this_run 会把没发起网络核对的曲目也算进去。
+		r.reused++
+		r.skippedOld++
+		r.j.Tick(i+1, name)
+		return
+	}
+	r.j.Tick(i+1, name)
+	// base 必须在 CheckTrack 之前取：识别出的 instrumental 是在 rec 上
+	// 原地改的，先 CopyObj 会把这条结论丢掉，三方合并时又按「任务没改
+	// 这个字段」回退库里的旧值。
+	base := CopyObj(rec)
+	res := CheckTrack(rec, r.cfg, 5, 2, 0.3, 0.55)
+	if b, ok := res["instrumental"].(bool); ok && b {
+		rec["instrumental"] = true
+		if core.Str(rec["instrumental_by"]) == "" {
+			rec["instrumental_by"] = "平台占位歌词"
 		}
-		good, warn, wrong, unknown := 0, 0, 0, 0
-		reused := 0
-		skippedOld := 0
-		skippedNoLRC := 0
-		saveFailed := 0
-		// 核对结论也只批量落盘一次；取消时先保存已经核对完的曲目。
-		pending := []core.Obj{}
-		pendingBase := []core.Obj{}
-		flushPending := func() {
-			if len(pending) == 0 {
-				return
-			}
-			if err := SaveTrackBatch(pending, pendingBase); err != nil {
-				saveFailed += len(pending)
-				j.LogP("error", fmt.Sprintf("核对结果：%d 首曲库保存失败：%s", len(pending), err.Error()),
-					"verify_save_failed", core.Obj{"n": len(pending), "detail": err.Error()})
-			}
-			pending = nil
-			pendingBase = nil
+	}
+	r.applyResult(rec, res)
+	r.pending = append(r.pending, rec)
+	r.pendingBase = append(r.pendingBase, base)
+	if detail := core.Str(res["detail"]); i%5 == 0 && detail != "" {
+		r.j.LogP("info", name+"："+detail, "verify_item", core.Obj{"name": name, "detail": detail})
+	}
+}
+
+// verifyReusable 判断上次结论能否直接复用（歌词没改且规则版本一致）。
+func verifyReusable(rec, v core.Obj) bool {
+	st := core.Str(v["status"])
+	if !scan.SameSig(v["sig"], fix.FileSig(core.Str(rec["lrc_path"]))) || core.Str(v["rules"]) != scan.RulesVer {
+		return false
+	}
+	return st == "ok" || st == "warn" || st == "wrong" || st == "unknown"
+}
+
+// applyResult 累计状态并把结论写回记录的问题列表与 verify 字段。
+func (r *verifyRun) applyResult(rec, res core.Obj) {
+	status := core.Str(res["status"])
+	switch status {
+	case "wrong":
+		r.wrong++
+	case "warn":
+		r.warn++
+	case "ok":
+		r.good++
+	default:
+		r.unknown++
+	}
+	detail := core.Str(res["detail"])
+	scan.DropIssue(rec, "lrc_wrong")
+	if status == "wrong" || status == "warn" {
+		level := "high"
+		if status == "warn" {
+			level = "medium"
 		}
-		cancel := func() {
-			flushPending()
-			j.SetSummary(core.Obj{"ok": good, "warn": warn, "wrong": wrong, "unknown": unknown,
-				"this_run": good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld,
-				"reused":        reused,
-				"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed,
-				"cancelled": true})
-			j.SetStatus("cancelled")
-		}
-		for i, id := range targets {
-			if j.Cancelled() {
-				cancel()
-				return
-			}
-			rec := TrackByID(id)
-			if rec == nil {
-				j.Tick(i+1, id)
-				continue
-			}
-			// 核对只处理有 .lrc 的曲目；没有歌词直接跳过，不产生 unknown 洪水。
-			if core.Str(rec["lrc_path"]) == "" {
-				skippedNoLRC++
-				j.Tick(i+1, core.Str(rec["name"]))
-				continue
-			}
-			// 纯音乐不参与联网核对（与 1.8.38 一致）
-			if b, ok := rec["instrumental"].(bool); ok && b {
-				j.Tick(i+1, core.Str(rec["name"]))
-				skippedOld++
-				continue
-			}
-			// 增量：歌词没改、规则版本相同、上次已有结论 → 直接跳过
-			if v, ok := rec["verify"].(core.Obj); ok && !full {
-				st := core.Str(v["status"])
-				if scan.SameSig(v["sig"], fix.FileSig(core.Str(rec["lrc_path"]))) && core.Str(v["rules"]) == scan.RulesVer &&
-					(st == "ok" || st == "warn" || st == "wrong" || st == "unknown") {
-					// 复用上轮结论：算「跳过」，不能累加 ok/warn/wrong，
-					// 否则 this_run 会把没发起网络核对的曲目也算进去。
-					reused++
-					j.Tick(i+1, core.Str(rec["name"]))
-					skippedOld++
-					continue
-				}
-			}
-			j.Tick(i+1, core.Str(rec["name"]))
-			// base 必须在 CheckTrack 之前取：识别出的 instrumental 是在 rec 上
-			// 原地改的，先 CopyObj 会把这条结论丢掉，三方合并时又按「任务没改
-			// 这个字段」回退库里的旧值。
-			base := CopyObj(rec)
-			res := CheckTrack(rec, cfg, 5, 2, 0.3, 0.55)
-			if b, ok := res["instrumental"].(bool); ok && b {
-				rec["instrumental"] = true
-				if core.Str(rec["instrumental_by"]) == "" {
-					rec["instrumental_by"] = "平台占位歌词"
-				}
-			}
-			status := core.Str(res["status"])
-			switch status {
-			case "wrong":
-				wrong++
-			case "warn":
-				warn++
-			case "ok":
-				good++
-			default:
-				unknown++
-			}
-			detail := core.Str(res["detail"])
-			scan.DropIssue(rec, "lrc_wrong")
-			if status == "wrong" {
-				scan.AddIssue(rec, "lrc_wrong", "high", detail, "replace_lyric",
-					core.Obj{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
-						"source": core.Str(res["source"])})
-			} else if status == "warn" {
-				scan.AddIssue(rec, "lrc_wrong", "medium", detail, "replace_lyric",
-					core.Obj{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
-						"source": core.Str(res["source"])})
-			} else {
-				scan.RecomputeStatus(rec)
-			}
-			rec["verify"] = core.Obj{"status": status, "sim": mathRound(core.NumOr(res["sim"], 0), 3),
-				"source": core.Str(res["source"]), "detail": detail, "at": time.Now().Unix(),
-				"rules": scan.RulesVer, "sig": fix.FileSig(core.Str(rec["lrc_path"]))}
-			pending = append(pending, rec)
-			pendingBase = append(pendingBase, base)
-			if i%5 == 0 && detail != "" {
-				j.LogP("info", core.Str(rec["name"])+"："+detail,
-					"verify_item", core.Obj{"name": core.Str(rec["name"]), "detail": detail})
-			}
-		}
-		flushPending()
-		j.SetSummary(core.Obj{"ok": good, "warn": warn, "wrong": wrong, "unknown": unknown,
-			"this_run": good + warn + wrong + unknown, "count": wrong, "skipped": skippedOld,
-			"reused":        reused,
-			"skipped_count": skippedOld, "skipped_no_lrc": skippedNoLRC, "save_failed": saveFailed})
-		j.SetStageC("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
-			good, warn, wrong, unknown, skippedNoLRC), "lyrics_verify_done", core.Obj{"good": good, "warn": warn, "wrong": wrong, "unknown": unknown, "skipped": skippedNoLRC})
-		j.SetStatus("done")
-	})
+		scan.AddIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
+			core.Obj{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
+				"source": core.Str(res["source"])})
+	} else {
+		scan.RecomputeStatus(rec)
+	}
+	rec["verify"] = core.Obj{"status": status, "sim": mathRound(core.NumOr(res["sim"], 0), 3),
+		"source": core.Str(res["source"]), "detail": detail, "at": time.Now().Unix(),
+		"rules": scan.RulesVer, "sig": fix.FileSig(core.Str(rec["lrc_path"]))}
+}
+
+// flushPending 批量落盘；失败按首数计 saveFailed。
+func (r *verifyRun) flushPending() {
+	if len(r.pending) == 0 {
+		return
+	}
+	if err := SaveTrackBatch(r.pending, r.pendingBase); err != nil {
+		r.saveFailed += len(r.pending)
+		r.j.LogP("error", fmt.Sprintf("核对结果：%d 首曲库保存失败：%s", len(r.pending), err.Error()),
+			"verify_save_failed", core.Obj{"n": len(r.pending), "detail": err.Error()})
+	}
+	r.pending = nil
+	r.pendingBase = nil
+}
+
+// finish 落盘后写完成汇总。
+func (r *verifyRun) finish() {
+	r.flushPending()
+	r.summarize(false)
+	r.j.SetStageC("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
+		r.good, r.warn, r.wrong, r.unknown, r.skippedNoLRC), "lyrics_verify_done",
+		core.Obj{"good": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown, "skipped": r.skippedNoLRC})
+	r.j.SetStatus("done")
+}
+
+func (r *verifyRun) summarize(cancelled bool) {
+	s := core.Obj{"ok": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown,
+		"this_run": r.good + r.warn + r.wrong + r.unknown, "count": r.wrong, "skipped": r.skippedOld,
+		"reused":        r.reused,
+		"skipped_count": r.skippedOld, "skipped_no_lrc": r.skippedNoLRC, "save_failed": r.saveFailed,
+	}
+	if cancelled {
+		s["cancelled"] = true
+	}
+	r.j.SetSummary(s)
 }
