@@ -97,8 +97,17 @@ func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
 // 所以 Lyric 留空，EnsureLyricEx 会直接返回候选自带的正文，不再多发一次请求。
 // 它也没有专辑封面接口与 Cookie，Cover / Health 一并留空。
 var lrclibSource = &Source{
-	Name:   "lrclib",
-	Label:  LabelLRCLIB,
-	On:     func(cfg Obj) bool { return ProviderOn(cfg, "lrclib") },
+	Name:         "lrclib",
+	Label:        LabelLRCLIB,
+	Aliases:      []string{"lrclib.net"},
+	NeedsContact: true,
+	On:           func(cfg Obj) bool { return ProviderOn(cfg, "lrclib") },
+	Advice: func(cfg Obj) (string, string, string) {
+		if lr, ok := cfg["lrclib"].(Obj); ok && core.Str(lr["contact"]) != "" {
+			return "ok", "", ""
+		}
+		return "warn", "LRCLIB 对匿名客户端限流较严，建议在「歌词选项」填联系邮箱；遇到 429 或提示受限时尤其需要",
+			"source_lrclib_contact_missing"
+	},
 	Search: searchLRCLIB,
 }

@@ -261,13 +261,16 @@ func NeteaseCookieHealth(cfg Obj, cookie string) CookieHealth {
 // neteaseSource 保持网易云的检索与取正文能力：检索入口本身已按配置开关早退，
 // 这里再声明一次开关，让 SearchAll 在平台关闭时连调用都不发生。
 var neteaseSource = &Source{
-	Name:   "netease",
-	Label:  LabelNetease,
-	On:     func(cfg Obj) bool { return ProviderOn(cfg, "netease") },
-	Search: SearchNetease,
-	Lyric:  neteaseLyricEx,
-	Cover:  neteaseCoverURL,
-	Health: NeteaseCookieHealth,
+	Name:         "netease",
+	Label:        LabelNetease,
+	Aliases:      []string{"网易云音乐", "music.163.com"},
+	CookieKey:    "netease",
+	NeedsContact: false,
+	On:           func(cfg Obj) bool { return ProviderOn(cfg, "netease") },
+	Search:       SearchNetease,
+	Lyric:        neteaseLyricEx,
+	Cover:        neteaseCoverURL,
+	Health:       NeteaseCookieHealth,
 
 	AlbumSearch: NeteaseAlbumQuery,
 	AlbumDetail: NeteaseAlbumDetail,

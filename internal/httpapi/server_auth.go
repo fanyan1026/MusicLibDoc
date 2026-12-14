@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -81,12 +82,18 @@ func ConfigForClient(cfg core.Obj) core.Obj {
 		c2 := core.CopyObj(c)
 		flags := core.Obj{}
 		sizes := core.Obj{}
-		for _, k := range []string{"netease", "qq"} {
-			s := core.Str(c2[k])
-			flags[k+"_set"] = s != ""
+		// 要脱敏的 Cookie 键同样来自注册表（有 Cookie 键的平台才算）。新增平台
+		// 不用在这里补一行，也不会因为漏补而把明文凭据回传给页面。
+		for _, s := range provider.Sources() {
+			if s.CookieKey == "" {
+				continue
+			}
+			k := s.CookieKey
+			raw := core.Str(c2[k])
+			flags[k+"_set"] = raw != ""
 			// 只回传字符数，绝不回传明文：前端据此显示「已保存（N 字符）」，
 			// 让用户能确认 Cookie 确实存上了，又不会把凭据暴露给页面。
-			sizes[k] = len([]rune(s))
+			sizes[k] = len([]rune(raw))
 			delete(c2, k)
 		}
 		c2["set"] = flags

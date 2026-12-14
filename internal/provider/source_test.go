@@ -3,7 +3,11 @@ package provider
 // 注册表的形状就是对外契约：顺序决定检索优先级，展示名决定候选去重与按源取正文。
 // 这几条一旦被动过，行为就变了，所以用测试钉住。
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
 
 func TestSourcesRegistryShape(t *testing.T) {
 	// 顺序即检索顺序：国内优先，境外兜底。新增平台要插队时必须同步改这里。
@@ -73,5 +77,67 @@ func TestAlbumCapabilitiesOnRegistry(t *testing.T) {
 	}
 	if src := sourceByName("lrclib"); src != nil && (src.AlbumSearch != nil || src.AlbumDetail != nil) {
 		t.Fatal("LRCLIB 只有歌词接口，不该挂专辑能力")
+	}
+}
+
+// 上层要按 name / 展示名 / 别名三种写法里任意一种找到平台（前端传 name，候选里存
+// 展示名，旧配置和用户输入可能是别名），所以反查必须全都能命中且大小写不敏感。
+func TestSourceByAnyMatchesNameLabelAlias(t *testing.T) {
+	cases := map[string]string{
+		"netease": "netease", "网易云": "netease", "网易云音乐": "netease", "NETEASE": "netease",
+		"qq": "qq", "QQ音乐": "qq", "qqmusic": "qq", "  QQ  ": "qq",
+		"lrclib": "lrclib", "LRCLIB": "lrclib", "lrclib.net": "lrclib",
+	}
+	for in, want := range cases {
+		src := SourceByAny(in)
+		if src == nil || src.Name != want {
+			t.Fatalf("SourceByAny(%q) = %v，想要 %s", in, src, want)
+		}
+	}
+	if SourceByAny("  ") != nil || SourceByAny("不存在的平台") != nil {
+		t.Fatal("空串或未知平台必须返回 nil")
+	}
+}
+
+// ListSources 是前端的唯一数据源：新增平台后页面要自动多出一行，所以这里既钉
+// 注册表条数，也钉「能力标志」与「Cookie 键」的口径 —— 一旦谁把能力写成按名字
+// 判断，这个用例会先炸。
+func TestListSourcesShape(t *testing.T) {
+	got := ListSources(Obj{})
+	if len(got) != 3 {
+		t.Fatalf("ListSources 返回 %d 条，想要 3 条", len(got))
+	}
+	byName := map[string]Obj{}
+	for _, s := range got {
+		byName[core.Str(s["name"])] = s
+	}
+	netease := byName["netease"]
+	qq := byName["qq"]
+	lrclib := byName["lrclib"]
+	if netease == nil || qq == nil || lrclib == nil {
+		t.Fatalf("缺少平台条目：%v", byName)
+	}
+	if core.Str(netease["label"]) != LabelNetease || core.Str(qq["label"]) != LabelQQ {
+		t.Fatal("展示名必须原样沿用 Label 常量")
+	}
+	// LRCLIB 没有 Cookie：cookie_key 空、health 能力 false，且需要联系邮箱
+	if core.Str(lrclib["cookie_key"]) != "" {
+		t.Fatal("LRCLIB 不该有 Cookie 键")
+	}
+	caps := func(o Obj) Obj {
+		c, _ := o["caps"].(Obj)
+		return c
+	}
+	if caps(lrclib)[capKeyHealth] != false || caps(lrclib)[capKeyNeedsContact] != true {
+		t.Fatalf("LRCLIB 能力标志不对：%v", caps(lrclib))
+	}
+	if caps(netease)[capKeyHealth] != true || core.Str(netease["cookie_key"]) != "netease" {
+		t.Fatal("网易云必须有 Cookie 体检能力")
+	}
+	if caps(netease)[capKeyArtistAlbums] != false || caps(qq)[capKeyArtistAlbums] != true {
+		t.Fatal("歌手专辑列表能力：网易云 false、QQ true")
+	}
+	if caps(netease)[capKeyAlbum] != true || caps(qq)[capKeyAlbum] != true {
+		t.Fatal("两个平台都必须有专辑检索/详情能力")
 	}
 }

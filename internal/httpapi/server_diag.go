@@ -118,31 +118,28 @@ func handleCookieCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := store.LoadConfig()
-	netCookie := provider.ProviderCookie(cfg, "netease")
-	qqCookie := provider.ProviderCookie(cfg, "qq")
-	// 只有显式粘贴了新 Cookie 才覆盖；空串表示「沿用已保存的 Cookie」。
-	// 保存后前端输入框出于安全不回显明文，若把空串当成覆盖值，重新打开
-	// 设置页的自动检测就会误报「未填写」，让人以为 Cookie 没保存上。
-	if v, ok := body["netease"]; ok {
-		if s := strings.TrimSpace(core.Str(v)); s != "" {
-			netCookie = s
-		}
-	}
-	if v, ok := body["qq"]; ok {
-		if s := strings.TrimSpace(core.Str(v)); s != "" {
-			qqCookie = s
-		}
-	}
-	// 体检实现由 provider 的注册表按平台名分发，这里只负责取 Cookie 和回填结构。
-	netHealth, _ := provider.CookieHealthFor(cfg, "netease", netCookie)
-	qqHealth, _ := provider.CookieHealthFor(cfg, "qq", qqCookie)
 	now := time.Now().Unix()
-	WriteJSON(w, 200, core.Obj{
-		"netease": core.Obj{"state": netHealth.State, "message": netHealth.Message, "ts": now,
-			"message_code": netHealth.Code, "message_params": netHealth.Params},
-		"qq": core.Obj{"state": qqHealth.State, "message": qqHealth.Message, "ts": now,
-			"message_code": qqHealth.Code, "message_params": qqHealth.Params},
-	})
+	// 体检平台清单来自注册表：有 Cookie 键的平台都要体检，返回键用平台内部代号
+	// （前端传回来的也是这个键）。新增平台不需要在这里加一行。
+	out := core.Obj{}
+	for _, s := range provider.Sources() {
+		if s.CookieKey == "" {
+			continue
+		}
+		cookie := provider.ProviderCookie(cfg, s.CookieKey)
+		// 只有显式粘贴了新 Cookie 才覆盖；空串表示「沿用已保存的 Cookie」。
+		// 保存后前端输入框出于安全不回显明文，若把空串当成覆盖值，重新打开
+		// 设置页的自动检测就会误报「未填写」，让人以为 Cookie 没保存上。
+		if v, ok := body[s.CookieKey]; ok {
+			if str := strings.TrimSpace(core.Str(v)); str != "" {
+				cookie = str
+			}
+		}
+		h, _ := provider.CookieHealthFor(cfg, s.Name, cookie)
+		out[s.Name] = core.Obj{"state": h.State, "message": h.Message, "ts": now,
+			"message_code": h.Code, "message_params": h.Params}
+	}
+	WriteJSON(w, 200, out)
 }
 
 func handleNetprobe(w http.ResponseWriter, r *http.Request) {

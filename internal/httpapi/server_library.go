@@ -223,28 +223,20 @@ func handleArtistAliasSuggest(w http.ResponseWriter, r *http.Request) {
 func handleSources(w http.ResponseWriter, r *http.Request) {
 	cfg := store.LoadConfig()
 	src := core.Obj{}
-	for _, name := range []string{"lrclib", "netease", "qq"} {
-		state := "unknown"
-		msg, msgCode := "", ""
-		if provider.ProviderOn(cfg, name) {
-			if name == "lrclib" {
-				if lr, ok := cfg["lrclib"].(core.Obj); ok && core.Str(lr["contact"]) == "" {
-					state, msg = "warn", "LRCLIB 对匿名客户端限流较严，建议在「歌词选项」填联系邮箱；遇到 429 或提示受限时尤其需要"
-					msgCode = "source_lrclib_contact_missing"
-				} else {
-					state = "ok"
-				}
-			} else {
-				state = "ok"
-			}
-		} else {
+	// 平台清单、展示名、配置建议全部来自注册表，这里不再逐个平台写分支：
+	// 新增平台时状态页会自动多一行，「需填联系邮箱」这类提醒由平台自己声明。
+	for _, s := range provider.Sources() {
+		state, msg, msgCode := "ok", "", ""
+		if !provider.ProviderOn(cfg, s.Name) {
 			state, msg, msgCode = "warn", "已在设置里关闭", "source_disabled"
+		} else if s.Advice != nil {
+			state, msg, msgCode = s.Advice(cfg)
 		}
-		label := map[string]string{"lrclib": "LRCLIB", "netease": "网易云", "qq": "QQ音乐"}[name]
-		src[name] = core.Obj{"state": state, "message": msg, "message_code": msgCode,
-			"ts": time.Now().Unix(), "label": label}
+		src[s.Name] = core.Obj{"state": state, "message": msg, "message_code": msgCode,
+			"ts": time.Now().Unix(), "label": s.Label}
 	}
-	out := core.Obj{"sources": src}
+	// list 是给前端渲染平台开关 / Cookie 输入框用的注册表快照（含能力标志）。
+	out := core.Obj{"sources": src, "list": provider.ListSources(cfg)}
 	if r.URL.Query().Get("probe") == "1" {
 		// 同步接口里串行打多个平台，最坏要几分钟：飞牛网关/反代早超时了，
 		// 用户拿到的是 504 错误页而不是 JSON。这里给整次探测一个总超时，
@@ -253,16 +245,26 @@ func handleSources(w http.ResponseWriter, r *http.Request) {
 		defer cancelProbe()
 		pcfg, done := provider.WithCtx(cfg, probeCtx)
 		defer done()
-		sample := core.Obj{"netease": 0, "qq": 0, "qq_lyric": false, "timeout": false}
 		probeTrack := core.Obj{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
-		if c := provider.SearchNetease(pcfg, probeTrack, 8); len(c) > 0 {
-			sample["netease"] = len(c)
-		}
-		if probeCtx.Err() == nil {
-			if c := provider.SearchQQ(pcfg, probeTrack, 8); len(c) > 0 {
-				sample["qq"] = len(c)
-				if lyric := provider.QqLyric(pcfg, c[0].ID); strings.TrimSpace(lyric) != "" {
-					sample["qq_lyric"] = true
+		sample := core.Obj{"timeout": false}
+		// 探测只覆盖「有 Cookie 键」的平台：LRCLIB 没有账号态，不算接口可用性。
+		// 键沿用平台内部代号，前端按同一套键读，不会因为平台数量变化而改结构。
+		for _, s := range provider.Sources() {
+			if s.CookieKey == "" || s.Search == nil {
+				continue
+			}
+			sample[s.Name] = 0
+			if s.Lyric != nil {
+				sample[s.Name+"_lyric"] = false
+			}
+			if probeCtx.Err() != nil {
+				break
+			}
+			c := s.Search(pcfg, probeTrack, 8)
+			sample[s.Name] = len(c)
+			if len(c) > 0 && s.Lyric != nil && probeCtx.Err() == nil {
+				if text, err := s.Lyric(pcfg, c[0].ID); err == nil && strings.TrimSpace(text) != "" {
+					sample[s.Name+"_lyric"] = true
 				}
 			}
 		}
