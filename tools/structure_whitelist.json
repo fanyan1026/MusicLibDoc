@@ -62,10 +62,6 @@
       "lines": 73,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/fix/flags.go:SetFlag": {
-      "lines": 93,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/playcache.go:PlayCacheGCKeep": {
       "lines": 70,
       "why": "历史巨型函数，待按步骤拆分"
