@@ -1032,7 +1032,8 @@
     "07c-playback.esm.js": {
       "00-i18n.js": [
         "i18n.tr",
-        "i18n.trApiItem"
+        "i18n.trApiItem",
+        "i18n.trId"
       ],
       "01-core.esm.js": [
         "cmd.on",
@@ -1062,7 +1063,8 @@
     },
     "07c1-playback-lyric.esm.js": {
       "00-i18n.js": [
-        "i18n.tr"
+        "i18n.tr",
+        "i18n.trId"
       ],
       "01-core.esm.js": [
         "core.esc"

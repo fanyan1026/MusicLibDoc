@@ -7,12 +7,12 @@ import "./08-jobs.esm.js";
 /*
  * @export ui: lyricHtml, lyricRowsHtml, offsetToolsHtml
  * @import core: esc
- * @import i18n: tr
+ * @import i18n: tr, trId
  * @import jobs: fmtTimeCS, offsetLabel
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
-const { tr } = MLD.i18n;import { esc } from "./01-core.esm.js";
+const { tr, trId } = MLD.i18n;import { esc } from "./01-core.esm.js";
 import { fmtTimeCS, offsetLabel } from "./08-jobs.esm.js";
 
 /* 一句歌词可能带译文（后端把同一时间轴的中文/英文合并成一条，用 \n 分隔）
@@ -38,7 +38,8 @@ export function offsetToolsHtml(savedOffset) {
     '<button class="mini" id="plOffsetReset">' + tr("归零") + "</button>" +
     '<span style="flex:1"></span>' +
     '<button class="mini primary" id="plOffsetSave" disabled>' + tr("保存偏移") + "</button>" +
-    '<span class="offset-hint">' + tr("正数让歌词更晚，负数让歌词更早；调整立即用于本页试听，保存后才写入 LRC 的 [offset:]。") + "</span>" +
+    '<span class="offset-hint" id="plOffsetLimit"></span>' +
+    '<span class="offset-hint">' + trId("ui.playback.offset.hint", "正数让歌词更晚，负数让歌词更早；保存后偏移直接写入时间戳并清零，不支持 [offset:] 的播放器也能正确显示。") + "</span>" +
   "</div>";
 }
 

@@ -11,33 +11,33 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 )
 
-func TestSetLRCOffsetUpdatesAndClearsMetadata(t *testing.T) {
+func TestFoldLRCOffsetWritesIntoTimestamps(t *testing.T) {
 	in := "[ti:测试]\n[offset:100]\n[00:01.00]第一句\n[00:02.00]第二句\n"
-	out := core.SetLRCOffset(in, -500)
-	if strings.Count(strings.ToLower(out), "[offset:") != 1 || !strings.Contains(out, "[offset:-500]") {
-		t.Fatalf("应只保留一个新的 offset：%q", out)
+	out := core.FoldLRCOffset(in, -500)
+	if strings.Contains(strings.ToLower(out), "[offset:") {
+		t.Fatalf("偏移折进时间戳后不应再保留 offset 标签：%q", out)
+	}
+	if !strings.Contains(out, "[00:00.50]第一句") || !strings.Contains(out, "[00:01.50]第二句") {
+		t.Fatalf("偏移应写入每行时间戳：%q", out)
 	}
 	parsed := core.ParseText(out)
 	if len(parsed.Entries) != 2 || parsed.Entries[0].Start != 0.5 || parsed.Entries[1].Start != 1.5 {
 		t.Fatalf("负偏移应让歌词提前：%+v", parsed.Entries)
 	}
-	if !strings.Contains(out, "[00:01.00]第一句") || !strings.Contains(out, "[00:02.00]第二句") {
-		t.Fatalf("不应改写每行原始时间戳：%q", out)
-	}
-	cleared := core.SetLRCOffset(out, 0)
+	cleared := core.FoldLRCOffset(out, 0)
 	if strings.Contains(strings.ToLower(cleared), "[offset:") {
-		t.Fatalf("偏移归零时应删除 offset：%q", cleared)
+		t.Fatalf("偏移归零不应重新插入 offset：%q", cleared)
 	}
-	if got := core.ParseText(cleared).Entries[0].Start; got != 1 {
-		t.Fatalf("清除偏移后首行时间 = %v，应为 1", got)
+	if got := core.ParseText(cleared).Entries[0].Start; got != 0.5 {
+		t.Fatalf("归零后首行时间 = %v，应为 0.5", got)
 	}
 }
 
-func TestSetLRCOffsetInsertsAfterMetadata(t *testing.T) {
+func TestFoldLRCOffsetKeepsMetaOrderAndPrecision(t *testing.T) {
 	in := "[ti:标题]\r\n[ar:歌手]\r\n[00:02.00]歌词\r\n"
-	out := core.SetLRCOffset(in, 250)
-	if !strings.HasPrefix(out, "[ti:标题]\n[ar:歌手]\n[offset:250]\n") {
-		t.Fatalf("offset 应插入抬头之后：%q", out)
+	out := core.FoldLRCOffset(in, 250)
+	if !strings.HasPrefix(out, "[ti:标题]\r\n[ar:歌手]\r\n[00:02.25]歌词") {
+		t.Fatalf("抬头顺序或时间精度被改：%q", out)
 	}
 	if got := core.ParseText(out).Entries[0].Start; got != 2.25 {
 		t.Fatalf("正偏移后首行时间 = %v，应为 2.25", got)

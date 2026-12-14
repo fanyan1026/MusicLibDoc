@@ -113,7 +113,7 @@ func TestCleanTimelineFiltersAndDedupes(t *testing.T) {
 	}
 }
 
-func TestNormalizeTextAndSetOffset(t *testing.T) {
+func TestNormalizeTextAndFoldOffset(t *testing.T) {
 	// 控制符清掉，换行风格保留
 	if got := NormalizeText("a\x00b\r\nc"); got != "ab\r\nc" {
 		t.Fatalf("控制符应清掉且保留 CRLF，实际 %q", got)
@@ -125,24 +125,20 @@ func TestNormalizeTextAndSetOffset(t *testing.T) {
 		t.Fatalf("制表符应保留，实际 %q", got)
 	}
 
-	// 没有 offset 时插在抬头之后
-	out := SetLRCOffset("[ti:标题]\n[00:01.00]词", 500)
-	if !strings.Contains(out, "[offset:500]") {
-		t.Fatalf("应插入 offset：%q", out)
+	// 偏移直接写进时间戳，文件里不留 offset 标签
+	out := FoldLRCOffset("[ti:标题]\n[00:01.00]词", 500)
+	if strings.Contains(out, "[offset:") || !strings.Contains(out, "[00:01.50]词") {
+		t.Fatalf("偏移应折进时间戳：%q", out)
 	}
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if lines[0] != "[ti:标题]" || lines[1] != "[offset:500]" {
-		t.Fatalf("offset 应插在抬头之后，实际 %q", lines)
+	// 已有 offset 时按目标值折算，不叠加
+	out2 := FoldLRCOffset("[offset:100]\n[00:01.00]词", 200)
+	if strings.Contains(out2, "[offset:") || !strings.Contains(out2, "[00:01.20]词") {
+		t.Fatalf("已有 offset 应被折算并删除：%q", out2)
 	}
-	// 已有 offset：替换而不是叠加
-	out2 := SetLRCOffset("[offset:100]\n[00:01.00]词", 200)
-	if strings.Count(out2, "[offset:") != 1 || !strings.Contains(out2, "[offset:200]") {
-		t.Fatalf("offset 应被替换：%q", out2)
-	}
-	// offset=0：删除现有 offset 行，不再插入
-	out3 := SetLRCOffset("[offset:100]\n[00:01.00]词", 0)
-	if strings.Contains(out3, "[offset:") {
-		t.Fatalf("offset=0 应清掉 offset 行：%q", out3)
+	// offset=0：只删除 offset 行，时间不动
+	out3 := FoldLRCOffset("[offset:100]\n[00:01.00]词", 0)
+	if strings.Contains(out3, "[offset:") || !strings.Contains(out3, "[00:01.00]词") {
+		t.Fatalf("offset=0 应只清掉 offset 行：%q", out3)
 	}
 }
 

@@ -2,7 +2,7 @@
  * @export ui: playTrack
  * @import core: api, apiUrl, esc, mediaUrl, toast
  * @import dom: $, $$
- * @import i18n: tr, trApiItem
+ * @import i18n: tr, trApiItem, trId
  * @import jobs: fmtTimeCS, offsetLabel
 
  * @import ui: lyricRowsHtml, offsetToolsHtml, reportAudioError, showModal
@@ -11,7 +11,7 @@
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
-import { tr, trApiItem } from "./00-i18n.js";
+import { tr, trApiItem, trId } from "./00-i18n.js";
 import { $, $$, api, apiUrl, esc, mediaUrl, toast } from "./01-core.esm.js";
 import { showModal } from "./07-modal.esm.js";
 import { lyricRowsHtml, offsetToolsHtml } from "./07c1-playback-lyric.esm.js";
@@ -32,6 +32,11 @@ export async function playTrack(trackId) {
   const BI_LABEL = { inter: tr("交错"), merge: tr("合并"), std: tr("标准") };
   let savedOffset = parseInt((d.meta || {}).offset, 10) || 0;
   let previewOffset = savedOffset;
+  // 可调区间由后端算好（[-首句, 时长-末句]），前端只负责夹住，不重复推导。
+  const range = d.offset_range || {};
+  let minOff = Number.isFinite(range.min_ms) ? range.min_ms : -3600000;
+  let maxOff = Number.isFinite(range.max_ms) ? range.max_ms : 3600000;
+  const clampOffset = ms => Math.max(minOff, Math.min(maxOff, ms));
   let baseTimes = lines.map(l => Number(l.t) || 0);
   const offsetTools = lines.length ? offsetToolsHtml(savedOffset) : "";
   const lyricList = lines.length ? lyricRowsHtml(lines, mode)
@@ -96,6 +101,9 @@ export async function playTrack(trackId) {
     const offsetButtons = $$("#modalBody [data-offset]");
     const resetButton = $("#plOffsetReset");
     const saveButton = $("#plOffsetSave");
+    const limitLabel = $("#plOffsetLimit");
+    const rangeText = () => trId("ui.playback.offset.range", "可调范围 {min} ~ {max} 秒", { min: offsetLabel(minOff), max: offsetLabel(maxOff) });
+    if (limitLabel) limitLabel.textContent = rangeText();
     let savingOffset = false;
     const applyOffset = () => {
       const delta = (previewOffset - savedOffset) / 1000;
@@ -113,18 +121,27 @@ export async function playTrack(trackId) {
     };
     offsetButtons.forEach(b => b.addEventListener("click", () => {
       const delta = parseInt(b.getAttribute("data-offset"), 10) || 0;
-      previewOffset = Math.max(-3600000, Math.min(3600000, previewOffset + delta));
+      previewOffset = clampOffset(previewOffset + delta);
       applyOffset();
     }));
-    resetButton.addEventListener("click", () => { previewOffset = 0; applyOffset(); });
+    resetButton.addEventListener("click", () => { previewOffset = clampOffset(0); applyOffset(); });
     saveButton.addEventListener("click", async () => {
       if (saveButton.disabled) return;
       savingOffset = true;
       applyOffset();
       try {
         const r = await api("/api/lrc/offset", { method: "POST", body: JSON.stringify({ id: trackId, offset_ms: previewOffset }) });
-        savedOffset = previewOffset;
-        baseTimes = lines.map(l => l.t);
+        // 偏移已折进时间戳、[offset:] 被删除：页面上的偏移必须清零并重取时间轴，
+        // 否则再点一次保存会把同一段偏移重复叠到时间戳上。
+        savedOffset = 0;
+        previewOffset = 0;
+        const nd = await api("/api/lyrics?track=" + encodeURIComponent(trackId));
+        const nl = (mode === "std" ? (nd.plain || nd.lines) : nd.lines) || [];
+        baseTimes = lines.map((l, i) => Number((nl[i] || l).t) || 0);
+        const nr = nd.offset_range || {};
+        if (Number.isFinite(nr.min_ms)) minOff = nr.min_ms;
+        if (Number.isFinite(nr.max_ms)) maxOff = nr.max_ms;
+        if (limitLabel) limitLabel.textContent = rangeText();
         savingOffset = false;
         applyOffset();
         // 后端 message 之前没人读：这里按 message_code 本地化，旧后端回退中文查表。

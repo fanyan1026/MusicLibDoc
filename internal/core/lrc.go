@@ -333,40 +333,7 @@ func HasEffectiveLyricText(text string) bool {
 	return hasEffectiveLyricEntries(ParseText(text))
 }
 
-// setLRCOffset 更新标准 offset 元数据，保留每行原始时间戳。
-func SetLRCOffset(text string, offsetMS int) string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	lines := strings.Split(text, "\n")
-	out := make([]string, 0, len(lines)+1)
-	found := false
-	for _, ln := range lines {
-		m := metaTagRe.FindStringSubmatch(strings.TrimSpace(ln))
-		if len(m) > 0 && strings.EqualFold(m[1], "offset") {
-			if !found && offsetMS != 0 {
-				out = append(out, fmt.Sprintf("[offset:%d]", offsetMS))
-			}
-			found = true
-			continue
-		}
-		out = append(out, ln)
-	}
-	if !found && offsetMS != 0 {
-		insertAt := 0
-		for insertAt < len(out) {
-			ln := strings.TrimSpace(out[insertAt])
-			if ln == "" || metaTagRe.FindStringSubmatch(ln) == nil {
-				break
-			}
-			insertAt++
-		}
-		out = append(out, "")
-		copy(out[insertAt+1:], out[insertAt:])
-		out[insertAt] = fmt.Sprintf("[offset:%d]", offsetMS)
-	}
-	return NormalizeText(strings.Join(out, "\n"))
-}
-
+// FmtTime 按两位小数输出时间；整体偏移的写入走 FoldLRCOffset（见 lrc_offset.go）。
 func FmtTime(sec float64) string {
 	return fmtTimePrecision(sec, 2)
 }
