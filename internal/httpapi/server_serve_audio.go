@@ -297,7 +297,7 @@ func flacStripPictures(src, dst string) bool {
 		return false
 	}
 	tmp := o.Name()
-	defer func() { _ = os.Remove(tmp) }()
+	defer func() { _ = os.Remove(tmp) }() // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
 	if _, err := o.Write([]byte("fLaC")); err != nil {
 		_ = o.Close()
 		return false
@@ -332,8 +332,8 @@ func flacStripPictures(src, dst string) bool {
 	if err := o.Close(); err != nil {
 		return false
 	}
-	if st, err := os.Stat(tmp); err == nil && st.Size() > playCacheMinValidBytes {
-		if err := os.Rename(tmp, dst); err == nil {
+	if st, err := os.Stat(tmp); err == nil && st.Size() > playCacheMinValidBytes { // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
+		if err := os.Rename(tmp, dst); err == nil { // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
 			return true
 		}
 	}
@@ -381,17 +381,17 @@ func m4aFaststartCache(path string) string {
 	unlock := lockPlayCache(out)
 	defer unlock()
 	markPlayCacheFresh(out)
-	if st, err := os.Stat(out); err == nil && st.Size() > 1024 {
+	if st, err := os.Stat(out); err == nil && st.Size() > 1024 { // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
 		touchCache(out)
 		return out
 	}
-	_ = os.MkdirAll(filepath.Dir(out), 0o750)
+	_ = os.MkdirAll(filepath.Dir(out), 0o750) // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
 	tmpFile, err := os.CreateTemp(filepath.Dir(out), filepath.Base(out)+".*.tmp")
 	if err != nil {
 		return ""
 	}
 	tmp := tmpFile.Name()
-	defer func() { _ = os.Remove(tmp) }()
+	defer func() { _ = os.Remove(tmp) }() // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
 
 	src, err := os.Open(path) // #nosec G304 G703 -- path 为已校验音乐目录后的音频源文件，只读转码
 	if err != nil {
@@ -407,7 +407,7 @@ func m4aFaststartCache(path string) string {
 	if err := tmpFile.Close(); err != nil {
 		return ""
 	}
-	if err := os.Rename(tmp, out); err != nil {
+	if err := os.Rename(tmp, out); err != nil { // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
 		return ""
 	}
 	Logf("INFO", "Playback: faststart reorder: "+filepath.Base(path))

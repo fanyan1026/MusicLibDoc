@@ -68,7 +68,7 @@ func RevertSidecars(sidecars []string, srcDir string) (moved, kept, shared []str
 			kept = append(kept, sc)
 			continue
 		}
-		if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		if err := os.MkdirAll(srcDir, 0o755); err != nil { // #nosec G301 -- 音乐库目录需要对播放器/其他服务可读
 			kept = append(kept, sc)
 			continue
 		}

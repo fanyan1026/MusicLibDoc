@@ -150,7 +150,7 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 // syncStagedFile 把待提交的临时文件内容刷到磁盘。用读写句柄打开：
 // 部分平台对只读句柄的 fsync 会直接失败。
 func syncStagedFile(path string) error {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	f, err := os.OpenFile(path, os.O_RDWR, 0) // #nosec G304 -- path 是本包自建的暂存文件，来自已校验的库内目标路径
 	if err != nil {
 		return err
 	}

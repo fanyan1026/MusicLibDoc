@@ -147,7 +147,7 @@ func (l *Ledger) saveLocked() error {
 	if l.dir == "" {
 		return nil
 	}
-	if err := os.MkdirAll(l.dir, 0o755); err != nil {
+	if err := os.MkdirAll(l.dir, 0o755); err != nil { // #nosec G301 -- 账本目录沿用音乐库权限
 		return core.NewDetailError("intake_dir_create_failed", err, core.Obj{"detail": err.Error()})
 	}
 	if len(l.entries) > maxEntries {
@@ -186,7 +186,7 @@ func (l *Ledger) saveLocked() error {
 		return core.NewDetailError("intake_marshal_failed", err, core.Obj{"detail": err.Error()})
 	}
 	tmp := l.path() + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil { // #nosec G306 -- 账本需要被同组进程读取
 		return core.NewDetailError("intake_write_failed", err, core.Obj{"detail": err.Error()})
 	}
 	if err := os.Rename(tmp, l.path()); err != nil {

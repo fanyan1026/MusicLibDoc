@@ -161,11 +161,11 @@ func flacFixCache(path string) string {
 	defer unlock()
 	// 从这一刻起（构建或命中）到调用方 os.Open 完成，文件必须不被 GC 删除。
 	markPlayCacheFresh(out)
-	if st, err := os.Stat(out); err == nil && st.Size() > 1024 {
+	if st, err := os.Stat(out); err == nil && st.Size() > 1024 { // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
 		touchCache(out)
 		return out
 	}
-	_ = os.MkdirAll(filepath.Dir(out), 0o750)
+	_ = os.MkdirAll(filepath.Dir(out), 0o750) // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
 	if flacStripPictures(path, out) {
 		Logf("INFO", "Playback: fixing cover metadata: "+filepath.Base(path))
 		PlayCacheGCKeep(out)

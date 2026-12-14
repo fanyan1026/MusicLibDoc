@@ -352,7 +352,7 @@ func readCoverForServe(path string) ([]byte, time.Time, bool) {
 	if err != nil || st.Size() == 0 {
 		return nil, time.Time{}, false
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- path 是封面缓存/专辑目录下的路径，已由上层校验在库内
 	if err != nil || len(data) == 0 {
 		return nil, time.Time{}, false
 	}

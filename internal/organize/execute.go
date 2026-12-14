@@ -236,7 +236,7 @@ func (r *execRun) checkRoot() bool {
 // makePart 建目录 → 复制到中间文件 → 校验副本（大小与可解码音频）。
 // 中间文件用随机后缀：复制期间任何失败都只删自己，不碰目标位置。
 func (r *execRun) makePart() bool {
-	if err := os.MkdirAll(r.it.DstDir, 0o755); err != nil {
+	if err := os.MkdirAll(r.it.DstDir, 0o755); err != nil { // #nosec G301 -- 同上：整理出来的目标目录要给播放器读
 		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
 		return r.fail("organize_mkdir_failed", "创建目标目录失败："+detail, core.Obj{"detail": detail})
 	}

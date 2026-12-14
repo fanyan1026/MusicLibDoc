@@ -103,7 +103,8 @@ func cueOutBase(inbox, dir string) string {
 func cueWalkItems(walkRoot, logicalRoot, base string) []core.Obj {
 	items := make([]core.Obj, 0, 16)
 	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
-	filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
+	// 根目录本身读不了时 WalkDir 会直接返回错误：记下来，别当成「这个目录没有 cue」。
+	err := filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
 		if err != nil {
 			return nil
 		}
@@ -120,6 +121,9 @@ func cueWalkItems(walkRoot, logicalRoot, base string) []core.Obj {
 		items = append(items, cueItem(lp, base))
 		return nil
 	})
+	if err != nil {
+		Logf("WARN", "CUE scan: cannot walk "+walkRoot+"："+err.Error())
+	}
 	return items
 }
 

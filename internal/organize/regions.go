@@ -139,7 +139,7 @@ func saveRegionCacheLocked(m map[string]RegionEntry) error {
 	}
 	path := RegionCachePath()
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- 缓存目录与音乐库同级，需要同组可读
 		return err
 	}
 	// 临时文件名必须唯一：固定 ".tmp" 时两个写者会互相踩，写出半个/交错 JSON，
@@ -150,25 +150,25 @@ func saveRegionCacheLocked(m map[string]RegionEntry) error {
 	}
 	tmp := f.Name()
 	if _, err := f.Write(b); err != nil {
-		f.Close()
-		os.Remove(tmp)
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(tmp)
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := f.Close(); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Chmod(tmp, 0o644); err != nil {
-		os.Remove(tmp)
+	if err := os.Chmod(tmp, 0o644); err != nil { // #nosec G302 -- 地区缓存文件由多个进程/用户读取
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return err
 	}
 	return nil

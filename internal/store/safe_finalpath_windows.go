@@ -33,7 +33,7 @@ func safeFinalPath(p string) (string, error) {
 
 	buf := make([]uint16, 512)
 	for i := 0; i < 4; i++ {
-		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
+		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0) // #nosec G115 -- buf 由 512 或 n+1 分配，远小于 uint32 上限
 		if err == nil {
 			if int(n) >= len(buf) {
 				buf = make([]uint16, n+1)

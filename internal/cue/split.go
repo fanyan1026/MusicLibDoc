@@ -236,7 +236,7 @@ func newSplitRun(sh *Sheet, opt SplitOptions) (*splitRun, error) {
 	if outDir == "" {
 		return nil, errors.New("没有指定输出目录")
 	}
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
+	if err := os.MkdirAll(outDir, 0o755); err != nil { // #nosec G301 -- 切出来的分轨目录要给播放器读
 		return nil, err
 	}
 	r := &splitRun{sh: sh, opt: opt, exe: exe, outDir: outDir, out: make([]string, 0, len(sh.Tracks))}
