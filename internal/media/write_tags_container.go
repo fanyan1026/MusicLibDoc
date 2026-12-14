@@ -55,58 +55,27 @@ func rebuildVorbisBLock(body []byte, updates map[string]string, lyrics *string, 
 	}
 	return BuildVorbis(out)
 }
+
+// flacBlocks 是 FLAC 元数据块序列（不含 "fLaC" 标记）。
+type flacBlocks []flacBlock
+
+type flacBlock struct {
+	typ  byte
+	body []byte
+}
+
 func UpdateFlacTags(path string, updates map[string]string, lyrics *string, clearLyricLike bool, cover []byte) error {
 	f, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，写回前由调用方做音乐根目录校验
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	head := make([]byte, 4)
-	if _, err := io.ReadFull(f, head); err != nil || string(head) != "fLaC" {
-		return errors.New("不是标准 FLAC 文件")
-	}
-	type block struct {
-		typ  byte
-		body []byte
-	}
-	var blocks []block
-	pos := 4
-	audioStart := 4
-	for {
-		h := make([]byte, 4)
-		if _, err := io.ReadFull(f, h); err != nil {
-			return errors.New("FLAC 元数据块损坏")
-		}
-		typ := h[0] & 0x7F
-		length := int(h[1])<<16 | int(h[2])<<8 | int(h[3])
-		body := make([]byte, length)
-		if _, err := io.ReadFull(f, body); err != nil {
-			return errors.New("FLAC 元数据块损坏")
-		}
-		blocks = append(blocks, block{typ, body})
-		last := h[0]&0x80 != 0
-		pos += 4 + length
-		if last {
-			audioStart = pos
-			break
-		}
+	blocks, audioStart, err := readFlacBlocks(f)
+	if err != nil {
+		return err
 	}
 	if len(cover) > 0 {
-		// 只替换正面(front=3)与其它(other=0)封面；封底、内页、艺人照等多图
-		// 资产一旦被全删就不可恢复（修复回退路径会走到这里）。
-		var kept []block
-		for _, b := range blocks {
-			if b.typ == 6 && isReplaceablePictureBlock(b.body) {
-				continue
-			}
-			kept = append(kept, b)
-		}
-		if len(kept) == 0 {
-			kept = blocks
-		}
-		blocks = kept
-		pic := block{6, BuildPicture(cover)}
-		blocks = append(blocks[:1], append([]block{pic}, blocks[1:]...)...)
+		blocks = blocks.replaceCover(cover)
 	}
 	updatesCopy := updates
 	if updatesCopy == nil {
@@ -116,30 +85,10 @@ func UpdateFlacTags(path string, updates map[string]string, lyrics *string, clea
 		updatesCopy["lyrics"] = *lyrics
 		clearLyricLike = true
 	}
-	found := false
-	for i := range blocks {
-		if blocks[i].typ == 4 {
-			blocks[i].body = rebuildVorbisBLock(blocks[i].body, updatesCopy, nil, clearLyricLike)
-			found = true
-		}
-	}
-	if !found {
-		nb := block{4, rebuildVorbisBLock(nil, updatesCopy, nil, clearLyricLike)}
-		blocks = append(blocks[:1], append([]block{nb}, blocks[1:]...)...)
-	}
-	var header []byte
-	header = append(header, []byte("fLaC")...)
-	for i, b := range blocks {
-		if len(b.body) > 0xFFFFFF {
-			return fmt.Errorf("FLAC 元数据块超过 24 位长度上限：%d 字节", len(b.body))
-		}
-		t := b.typ
-		if i == len(blocks)-1 {
-			t |= 0x80
-		}
-		length := len(b.body)
-		header = append(header, t, byteFromInt(length>>16), byteFromInt(length>>8), byteFromInt(length))
-		header = append(header, b.body...)
+	blocks = blocks.withVorbis(updatesCopy, clearLyricLike)
+	header, err := blocks.encode()
+	if err != nil {
+		return err
 	}
 	return writeAtomicStream(path, func(w io.Writer) error {
 		if _, err := w.Write(header); err != nil {
@@ -154,6 +103,88 @@ func UpdateFlacTags(path string, updates map[string]string, lyrics *string, clea
 		// Windows 上打开着的文件不能 rename；复制完必须先关源文件。
 		return f.Close()
 	})
+}
+
+// readFlacBlocks 校验 "fLaC" 标记并逐块读出元数据，返回块序列与音频起始偏移。
+func readFlacBlocks(f *os.File) (flacBlocks, int, error) {
+	head := make([]byte, 4)
+	if _, err := io.ReadFull(f, head); err != nil || string(head) != "fLaC" {
+		return nil, 0, errors.New("不是标准 FLAC 文件")
+	}
+	var blocks flacBlocks
+	pos, audioStart := 4, 4
+	for {
+		h := make([]byte, 4)
+		if _, err := io.ReadFull(f, h); err != nil {
+			return nil, 0, errors.New("FLAC 元数据块损坏")
+		}
+		typ := h[0] & 0x7F
+		length := int(h[1])<<16 | int(h[2])<<8 | int(h[3])
+		body := make([]byte, length)
+		if _, err := io.ReadFull(f, body); err != nil {
+			return nil, 0, errors.New("FLAC 元数据块损坏")
+		}
+		blocks = append(blocks, flacBlock{typ, body})
+		last := h[0]&0x80 != 0
+		pos += 4 + length
+		if last {
+			audioStart = pos
+			break
+		}
+	}
+	return blocks, audioStart, nil
+}
+
+// replaceCover 只替换正面(front=3)与其它(other=0)封面；封底、内页、艺人照等
+// 多图资产一旦被全删就不可恢复（修复回退路径会走到这里）。
+func (b flacBlocks) replaceCover(cover []byte) flacBlocks {
+	var kept flacBlocks
+	for _, blk := range b {
+		if blk.typ == 6 && isReplaceablePictureBlock(blk.body) {
+			continue
+		}
+		kept = append(kept, blk)
+	}
+	if len(kept) == 0 {
+		kept = b
+	}
+	pic := flacBlock{6, BuildPicture(cover)}
+	return append(kept[:1], append(flacBlocks{pic}, kept[1:]...)...)
+}
+
+// withVorbis 重建 VORBIS_COMMENT 块；没有就插在第一个块之后（保持 STREAMINFO 在首位）。
+func (b flacBlocks) withVorbis(updates map[string]string, clearLyricLike bool) flacBlocks {
+	found := false
+	for i := range b {
+		if b[i].typ == 4 {
+			b[i].body = rebuildVorbisBLock(b[i].body, updates, nil, clearLyricLike)
+			found = true
+		}
+	}
+	if found {
+		return b
+	}
+	nb := flacBlock{4, rebuildVorbisBLock(nil, updates, nil, clearLyricLike)}
+	return append(b[:1], append(flacBlocks{nb}, b[1:]...)...)
+}
+
+// encode 拼回 "fLaC" + 逐块头与内容，并在最后一块打上 last 标记。
+func (b flacBlocks) encode() ([]byte, error) {
+	header := make([]byte, 0, len(b)*4)
+	header = append(header, []byte("fLaC")...)
+	for i, blk := range b {
+		if len(blk.body) > 0xFFFFFF {
+			return nil, fmt.Errorf("FLAC 元数据块超过 24 位长度上限：%d 字节", len(blk.body))
+		}
+		t := blk.typ
+		if i == len(b)-1 {
+			t |= 0x80
+		}
+		length := len(blk.body)
+		header = append(header, t, byteFromInt(length>>16), byteFromInt(length>>8), byteFromInt(length))
+		header = append(header, blk.body...)
+	}
+	return header, nil
 }
 
 // isReplaceablePictureBlock 判断 FLAC PICTURE 块是否属于「本次封面可以覆盖」的类型。
