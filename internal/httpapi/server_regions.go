@@ -30,65 +30,100 @@ func handleRegionCheck(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot()})
 }
 
+// regionView 是地区页要展示的全部口径：映射、兜底、细分配置与手工归类。
+type regionView struct {
+	enabled bool
+	def     string
+	m       map[string]string
+	sp      organize.RegionSplit
+	mode    string
+	shape   map[string]organize.SplitShape
+	manual  map[string]string
+	dirs    map[string]string
+	choices []regionCat
+}
+
+type regionCat struct{ dir, name string }
+
 // handleRegions 返回地区缓存与映射统计。
 //
 // 返回的是「识别到了什么」和「会落到哪个目录」，方便用户核对：
 // 识别错的一条，直接改 data/artist_region.json 里的 code 即可。
 func handleRegions(w http.ResponseWriter, r *http.Request) {
-	cfg := store.LoadConfig()
 	cache := organize.LoadRegionCache()
-	m, def, enabled := organize.RegionMapFromConfig(cfg)
-	// 和整理时同一套兜底：识别不出国家码的会进「其它」。
-	if strings.TrimSpace(def) == "" {
-		def = organize.ImplicitOtherFallback(cfg)
-	}
-	// 展示的必须和整理时用的是同一套映射：库里叫「中文歌手」就显示中文歌手，
-	// 否则页面上写着「未映射」, got 入库时又分得进去，对不上。
-	if org, ok := cfg["organize"].(core.Obj); ok {
-		if root := strings.TrimSpace(core.Str(org["root"])); root != "" {
-			m, def = organize.AlignRegionMap(root, m, def)
-		}
-	}
-
-	// 页面展示的分类必须带上细分层（华语/女歌手），否则「显示被分到华语、
-	// 实际落成华语/女歌手」两边对不上。细分关掉时 sp 为空，展示退回地区层。
-	sp, mode := organize.RegionSplitFromConfig(cfg)
-	root := ""
-	if org, ok := cfg["organize"].(core.Obj); ok {
-		root = strings.TrimSpace(core.Str(org["root"]))
-	}
-	shape := organize.DetectSplitShape(root, organize.CategoryRulesFromConfig(cfg),
-		organize.LibraryAlbumDirs())
-
+	v := newRegionView(store.LoadConfig())
 	keys := make([]string, 0, len(cache))
 	for k := range cache {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	list := make([]core.Obj, 0, len(keys))
-	unmapped := 0
-	// 内置清单条目只用来「命中即定类」，不参与人工纠错：它们会自己落对，
-	// 库里也未必有这个人，全列出来只会淹没真正需要处理的行。
-	builtin := 0
+	list, unmapped, builtin := v.rows(cache, keys)
+	relevant := len(list)
+	truncated := false
+	if len(list) > 500 {
+		list = list[:500]
+		truncated = true
+	}
+	cats := make([]core.Obj, 0, len(v.choices))
+	for _, c := range v.choices {
+		cats = append(cats, core.Obj{"dir": c.dir, "name": c.name})
+	}
+	WriteJSON(w, 200, core.Obj{
+		"enabled": v.enabled, "total": relevant, "unmapped": unmapped,
+		"builtin": builtin, "cats": cats,
+		"shown": len(list), "truncated": truncated,
+		"default": v.def, "map": v.m, "items": list,
+	})
+}
+
+func newRegionView(cfg core.Obj) *regionView {
+	v := &regionView{}
+	v.m, v.def, v.enabled = organize.RegionMapFromConfig(cfg)
+	// 和整理时同一套兜底：识别不出国家码的会进「其它」。
+	if strings.TrimSpace(v.def) == "" {
+		v.def = organize.ImplicitOtherFallback(cfg)
+	}
+	root := ""
+	if org, ok := cfg["organize"].(core.Obj); ok {
+		root = strings.TrimSpace(core.Str(org["root"]))
+	}
+	// 展示的必须和整理时用的是同一套映射：库里叫「中文歌手」就显示中文歌手，
+	// 否则页面上写着「未映射」, got 入库时又分得进去，对不上。
+	if root != "" {
+		v.m, v.def = organize.AlignRegionMap(root, v.m, v.def)
+	}
+	// 页面展示的分类必须带上细分层（华语/女歌手），否则「显示被分到华语、
+	// 实际落成华语/女歌手」两边对不上。细分关掉时 sp 为空，展示退回地区层。
+	v.sp, v.mode = organize.RegionSplitFromConfig(cfg)
+	v.shape = organize.DetectSplitShape(root, organize.CategoryRulesFromConfig(cfg),
+		organize.LibraryAlbumDirs())
 	// 手工归类与整理时同样先换成库里的目录名，页面显示才不会和实际落位对不上。
-	manual := organize.ManualRegionsFromConfig(cfg)
-	dirs := organize.CategoryDirsFromConfig(cfg)
+	v.manual = organize.ManualRegionsFromConfig(cfg)
+	v.dirs = organize.CategoryDirsFromConfig(cfg)
 	// 下拉里给人看的标签：目录名 + 类别名（华语（1）），值仍然是库里真实目录名，
 	// 这样手工归类写进去的就是能直接落位的名字。
-	type catChoice struct{ dir, name string }
-	choices := make([]catChoice, 0, len(dirs))
-	for cat, d := range dirs {
+	v.choices = make([]regionCat, 0, len(v.dirs))
+	for cat, d := range v.dirs {
 		if d = strings.TrimSpace(d); d != "" {
-			choices = append(choices, catChoice{dir: d, name: cat})
+			v.choices = append(v.choices, regionCat{dir: d, name: cat})
 		}
 	}
-	sort.Slice(choices, func(i, j int) bool { return choices[i].name < choices[j].name })
+	sort.Slice(v.choices, func(i, j int) bool { return v.choices[i].name < v.choices[j].name })
+	return v
+}
+
+// rows 逐条组装展示行，同时统计未映射与内置清单条目。
+func (v *regionView) rows(cache map[string]organize.RegionEntry, keys []string) ([]core.Obj, int, int) {
+	list := make([]core.Obj, 0, len(keys))
+	unmapped, builtin := 0, 0
 	for _, k := range keys {
 		manCat := ""
-		if mc, ok := manual[k]; ok {
+		if mc, ok := v.manual[k]; ok {
 			manCat = mc
 		}
 		e := cache[k]
+		// 内置清单条目只用来「命中即定类」，不参与人工纠错：它们会自己落对，
+		// 库里也未必有这个人，全列出来只会淹没真正需要处理的行。
 		if e.Source == "local" && manCat == "" {
 			builtin++
 			continue
@@ -97,47 +132,41 @@ func handleRegions(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = k
 		}
-		base := manCat
-		if base == "" {
-			// 字形判据是给展示名用的：东南亚歌手常是「巫启贤|MY|Eric Moo」，
-			// 用归一化 key 判会丢掉汉字，落到「其它」。这里和落位侧保持一致。
-			base = organize.CategoryForArtistRegion(name, e.Code, m, def)
-		}
-		cat := base
-		if cat == "" {
+		base, cat, catOK := v.category(name, e, manCat)
+		if !catOK {
 			unmapped++
-		} else {
-			if organize.SplitWanted(mode, sp, cat, shape) {
-				cat = organize.JoinCategory(cat, organize.SubDirForEntry(e, sp))
-			}
-			// 展示用「类别名（库里文件夹）」：库里叫 1/2/3/4 时，只看类别名不知道落哪。
-			if dir := strings.TrimSpace(dirs[base]); dir != "" && dir != base {
-				cat = cat + "（" + dir + "）"
-			}
 		}
 		list = append(list, core.Obj{
 			"key": k, "name": name, "code": e.Code, "area": e.Area,
 			"gender": e.Gender, "type": e.Type,
 			"at": e.At, "category": cat, "base": base,
-			"manual": manual[k] != "",
+			"manual": v.manual[k] != "",
 		})
 	}
-	relevant := len(list)
-	truncated := false
-	if len(list) > 500 {
-		list = list[:500]
-		truncated = true
+	return list, unmapped, builtin
+}
+
+// category 算这一行的类别与展示名：返回 base 与展示用 category，catOK=false
+// 表示没归进任何类别。
+func (v *regionView) category(name string, e organize.RegionEntry, manCat string) (string, string, bool) {
+	base := manCat
+	if base == "" {
+		// 字形判据是给展示名用的：东南亚歌手常是「巫启贤|MY|Eric Moo」，
+		// 用归一化 key 判会丢掉汉字，落到「其它」。这里和落位侧保持一致。
+		base = organize.CategoryForArtistRegion(name, e.Code, v.m, v.def)
 	}
-	cats := make([]core.Obj, 0, len(choices))
-	for _, c := range choices {
-		cats = append(cats, core.Obj{"dir": c.dir, "name": c.name})
+	if base == "" {
+		return "", "", false
 	}
-	WriteJSON(w, 200, core.Obj{
-		"enabled": enabled, "total": relevant, "unmapped": unmapped,
-		"builtin": builtin, "cats": cats,
-		"shown": len(list), "truncated": truncated,
-		"default": def, "map": m, "items": list,
-	})
+	cat := base
+	if organize.SplitWanted(v.mode, v.sp, cat, v.shape) {
+		cat = organize.JoinCategory(cat, organize.SubDirForEntry(e, v.sp))
+	}
+	// 展示用「类别名（库里文件夹）」：库里叫 1/2/3/4 时，只看类别名不知道落哪。
+	if dir := strings.TrimSpace(v.dirs[base]); dir != "" && dir != base {
+		cat = cat + "（" + dir + "）"
+	}
+	return base, cat, true
 }
 
 // handleRegionManual 手工把某位艺人归到某个类别（或清空恢复自动判定）。
