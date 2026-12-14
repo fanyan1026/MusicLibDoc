@@ -36,19 +36,27 @@ const (
 	trimAPIIdleConnTimeout = 90 * time.Second
 )
 
+// defaultDial 是生产默认的拨号实现：按 Unix Socket 拨号。
+// 抽成具名函数（而不是写在 var 里的匿名闭包）是为了测试能直接跑一遍默认实现——
+// 否则测试永远替换掉它，默认值写错也无人发现。
+func defaultDial(ctx context.Context) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, "unix", SocketPath)
+}
+
+// defaultSocketExists 是生产默认的 socket 存在性检查。
+func defaultSocketExists() bool {
+	_, err := os.Stat(SocketPath)
+	return err == nil
+}
+
 var (
 	// SocketPath 是官方约定位置；声明为变量以便测试替换。
 	SocketPath = "/var/run/trim_open_gateway_apiscope.socket"
 	// dialFunc 默认按 Unix Socket 拨号；测试可换成 TCP 回环，避免依赖 unix domain socket。
-	dialFunc = func(ctx context.Context) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "unix", SocketPath)
-	}
+	dialFunc = defaultDial
 	// socketExists 供测试绕过真实 socket 存在性检查。
-	socketExists = func() bool {
-		_, err := os.Stat(SocketPath)
-		return err == nil
-	}
+	socketExists = defaultSocketExists
 )
 
 // ACL 是 trim.file.checkUserACL 单条路径的结果。
