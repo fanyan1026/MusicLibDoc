@@ -171,7 +171,7 @@ func AlbumDetailFor(cfg Obj, source, albumID string) *AlbumDetail {
 		return nil
 	}
 	if strings.Contains(strings.ToLower(source), "qq") {
-		return qqAlbumDetail(cfg, albumID)
+		return provider.QqAlbumDetail(cfg, albumID)
 	}
 	return AlbumDetailNetease(cfg, albumID)
 }

@@ -145,6 +145,40 @@ func AlbumDetailNetease(cfg Obj, albumID string) *AlbumDetail {
 	return d
 }
 
+// ---------- QQ 歌手专辑：缓存包装 ----------
+
+// qqArtistAlbums 给 provider.QqArtistAlbums 套一层按歌手名的 15 分钟缓存：
+// 抓取逻辑（smartbox 找歌 → 取歌手 mid → 分页取专辑）全在平台文件里，
+// 这里只管「同一个歌手名 15 分钟内只打一次接口」。
+func qqArtistAlbums(cfg Obj, artist string, limit int) []AlbumItem {
+	artist = strings.TrimSpace(artist)
+	if artist == "" {
+		return nil
+	}
+	ck := strings.ToLower(artist)
+	qqArtistCacheMu.Lock()
+	if hit, ok := qqArtistCache[ck]; ok && time.Since(hit.at) < qqArtistCacheTTL {
+		items := hit.items
+		qqArtistCacheMu.Unlock()
+		if limit > 0 && len(items) > limit {
+			items = items[:limit]
+		}
+		return items
+	}
+	qqArtistCacheMu.Unlock()
+
+	albums := provider.QqArtistAlbums(cfg, artist, limit)
+	if len(albums) > 0 {
+		qqArtistCacheMu.Lock()
+		if len(qqArtistCache) > 100 {
+			qqArtistCache = map[string]qqArtistHit{}
+		}
+		qqArtistCache[ck] = qqArtistHit{at: time.Now(), items: albums}
+		qqArtistCacheMu.Unlock()
+	}
+	return albums
+}
+
 func DetailCached(cfg Obj, source, albumID string) *AlbumDetail {
 	ck := source + "\x00" + albumID
 	AlbumDetailCacheMu.Lock()

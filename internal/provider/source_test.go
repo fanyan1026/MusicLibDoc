@@ -51,3 +51,27 @@ func TestCookieHealthForReportsMissingCapability(t *testing.T) {
 		t.Fatalf("QQ 体检应返回 unset，实际 ok=%v state=%q", ok, h.State)
 	}
 }
+
+// 专辑级能力也走注册表：两个平台都必须有检索与详情，其中只有 QQ 有「按歌手取
+// 专辑列表」的专用接口（网易云没有），所以 ArtistAlbums 的空与非空同样要钉住，
+// 否则新增平台时容易漏挂一项，让某平台的专辑核对静默退化。
+func TestAlbumCapabilitiesOnRegistry(t *testing.T) {
+	for _, name := range []string{"netease", "qq"} {
+		src := sourceByName(name)
+		if src == nil {
+			t.Fatalf("注册表里找不到平台 %s", name)
+		}
+		if src.AlbumSearch == nil || src.AlbumDetail == nil {
+			t.Fatalf("%s 缺少专辑检索或详情能力", name)
+		}
+	}
+	if src := sourceByName("netease"); src.ArtistAlbums != nil {
+		t.Fatal("网易云没有按歌手取专辑列表的接口，ArtistAlbums 必须留空")
+	}
+	if src := sourceByName("qq"); src.ArtistAlbums == nil {
+		t.Fatal("QQ 的歌手专辑列表是专辑核对的主入口之一，不能留空")
+	}
+	if src := sourceByName("lrclib"); src != nil && (src.AlbumSearch != nil || src.AlbumDetail != nil) {
+		t.Fatal("LRCLIB 只有歌词接口，不该挂专辑能力")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -195,7 +196,7 @@ func TrackMatchCandidates(cfg Obj, artist string, localTitles []string, trackCou
 	}
 	if AlbumPlatformAllowed(platforms, "QQ音乐") {
 		cands = append(cands, qqArtistAlbums(cfg, artist, 0)...)
-		cands = append(cands, qqAlbumSearch(cfg, artist, 8)...)
+		cands = append(cands, provider.QqAlbumSearch(cfg, artist, 8)...)
 	}
 	var out []Obj
 	seen := map[string]bool{}

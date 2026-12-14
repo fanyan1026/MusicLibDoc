@@ -4,22 +4,15 @@
     "max_func_lines": 60,
     "max_pkg_files": 30
   },
-  "files": {},
+  "files": {
+    "internal/provider/provider_qq.go": {
+      "lines": 822,
+      "why": "一平台一文件的唯一例外：QQ 音乐全部接口（检索/歌词/封面/Cookie 体检/专辑级）合并在一个文件；再拆回两个文件就违反了「一个平台一个文件」的约定，所以按文件登记例外而不是放宽全局 600 行上限"
+    }
+  },
   "funcs": {
     "internal/albummeta/albummeta_api.go:ResolveAlbumsEx": {
       "lines": 116,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/albummeta/albummeta_net_qq.go:qqAlbumDetail": {
-      "lines": 88,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/albummeta/albummeta_net_qq.go:qqAlbumListBySinger": {
-      "lines": 80,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/albummeta/albummeta_net_qq.go:qqAlbumSearch": {
-      "lines": 67,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/albummeta/albummeta_resolve.go:TrackMatchCandidates": {

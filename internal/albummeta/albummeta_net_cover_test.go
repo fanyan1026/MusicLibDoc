@@ -226,7 +226,7 @@ func TestParseQQMusicuAlbumDetail(t *testing.T) {
 	body := []byte(`{"req_0":{"data":{"basicInfo":{"albumName":"QQ 专辑","publishDate":"2015-06-01"},
 		"songList":[{"name":"甲","mid":"m1","interval":180},{"name":"","mid":"m2","interval":200},
 		{"name":"乙","mid":"m3","interval":210}]}}}`)
-	d := ParseQQMusicuAlbumDetail(body)
+	d := provider.ParseQQMusicuAlbumDetail(body)
 	if d == nil {
 		t.Fatal("应能解析 musicu 专辑详情")
 	}
@@ -239,7 +239,7 @@ func TestParseQQMusicuAlbumDetail(t *testing.T) {
 	if d.SongsMeta[0].Duration != 180 {
 		t.Fatalf("时长错误：%+v", d.SongsMeta[0])
 	}
-	if ParseQQMusicuAlbumDetail([]byte(`nope`)) != nil {
+	if provider.ParseQQMusicuAlbumDetail([]byte(`nope`)) != nil {
 		t.Fatal("坏 JSON 应返回 nil")
 	}
 }
@@ -261,7 +261,7 @@ func TestQqAlbumDetailInfoThenMusicuFallback(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	d := qqAlbumDetail(Obj{}, "mid1")
+	d := provider.QqAlbumDetail(Obj{}, "mid1")
 	if d == nil || d.Name != "老接口专辑" || d.Size != 2 || d.Discs != 2 {
 		t.Fatalf("老接口解析错误：%+v", d)
 	}
@@ -269,7 +269,7 @@ func TestQqAlbumDetailInfoThenMusicuFallback(t *testing.T) {
 		t.Fatalf("songname 缺失时应回落 title：%+v", d.Songs)
 	}
 	// 空 mid：不请求
-	if d := qqAlbumDetail(Obj{}, ""); d != nil {
+	if d := provider.QqAlbumDetail(Obj{}, ""); d != nil {
 		t.Fatal("空专辑 mid 必须返回 nil")
 	}
 }
@@ -287,7 +287,7 @@ func TestQqAlbumDetailFallsBackToMusicu(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	d := qqAlbumDetail(Obj{}, "mid2")
+	d := provider.QqAlbumDetail(Obj{}, "mid2")
 	if d == nil || d.Name != "musicu 专辑" || d.Year != 2010 || len(d.Songs) != 2 {
 		t.Fatalf("musicu 回退解析错误：%+v", d)
 	}
@@ -300,7 +300,7 @@ func TestQqSongDetail(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	det := qqSongDetail(Obj{}, "song1")
+	det := provider.QqSongDetail(Obj{}, "song1")
 	if det == nil {
 		t.Fatal("应能拿到单曲详情")
 	}
@@ -310,7 +310,7 @@ func TestQqSongDetail(t *testing.T) {
 	if det["duration"] != float64(180) {
 		t.Fatalf("时长错误：%+v", det["duration"])
 	}
-	if got := qqSongDetail(Obj{}, ""); got != nil {
+	if got := provider.QqSongDetail(Obj{}, ""); got != nil {
 		t.Fatal("空 songmid 必须返回 nil")
 	}
 }
@@ -335,7 +335,7 @@ func TestQqAlbumListBySingerPaging(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	got := qqAlbumListBySinger(Obj{}, "smid", 3)
+	got := provider.QqAlbumListBySinger(Obj{}, "smid", 3)
 	if len(got) != 3 {
 		t.Fatalf("应翻页拿到 3 张：%+v", got)
 	}
@@ -348,7 +348,7 @@ func TestQqAlbumListBySingerPaging(t *testing.T) {
 	if got[2].Year != 2003 {
 		t.Fatalf("publicTime 回落失败：%+v", got[2])
 	}
-	if got := qqAlbumListBySinger(Obj{}, "", 3); got != nil {
+	if got := provider.QqAlbumListBySinger(Obj{}, "", 3); got != nil {
 		t.Fatal("空歌手 mid 必须返回 nil")
 	}
 }
@@ -368,7 +368,7 @@ func TestQqAlbumSearchUsesSmartboxAlbumList(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	got := qqAlbumSearch(Obj{}, "专辑", 4)
+	got := provider.QqAlbumSearch(Obj{}, "专辑", 4)
 	if len(got) != 3 {
 		t.Fatalf("重复 mid 应去重：%+v", got)
 	}

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -56,7 +57,7 @@ func gatherVersionCands(cfg Obj, artist, hint string, limit int, platforms []str
 		cands = append(cands, qqArtistAlbums(cfg, artist, 0)...)
 	}
 	if len(cands) == 0 && allow("QQ音乐") {
-		cands = append(cands, qqAlbumSearch(cfg, strings.TrimSpace(hint+" "+artist), limit)...)
+		cands = append(cands, provider.QqAlbumSearch(cfg, strings.TrimSpace(hint+" "+artist), limit)...)
 	}
 	if len(cands) == 0 {
 		return nil
