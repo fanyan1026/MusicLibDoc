@@ -4,10 +4,10 @@ package httpapi
 // /api/status 高频轮询，统计结果放在这里而不是每次进 handler 算。
 
 import (
-	"sync"
-	"time"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"sync"
+	"time"
 )
 
 // statsCache 让 /api/status 这种高频轮询接口不必每次都在 dbRead 读锁里跑完整

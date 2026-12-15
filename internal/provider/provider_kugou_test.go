@@ -99,4 +99,3 @@ func TestKugouLyricStripsPrivateTags(t *testing.T) {
 		t.Fatalf("关闭平台后检索应为空：%+v", got)
 	}
 }
-

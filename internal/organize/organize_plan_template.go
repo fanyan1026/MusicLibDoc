@@ -109,6 +109,7 @@ func SafeName(s string) string {
 
 // 带扩展名的也算：CON.txt 在 Windows 上同样打不开。
 var winReservedNameRe = regexp.MustCompile(`(?i)^(con|prn|aux|nul|clock|com[1-9]|lpt[1-9])(?:\.\w+)?$`)
+
 func truncateBytes(s string, max int) string {
 	if len(s) <= max {
 		return s

@@ -143,5 +143,3 @@ func TestListSourcesShape(t *testing.T) {
 		t.Fatal("两个平台都必须有专辑检索/详情能力")
 	}
 }
-
-

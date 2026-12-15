@@ -310,5 +310,3 @@ func (s *Server) registerRegionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(s.handleRegionForget))
 	mux.HandleFunc("/api/artist-regions/manual", RequireAuth(s.handleRegionManual))
 }
-
-

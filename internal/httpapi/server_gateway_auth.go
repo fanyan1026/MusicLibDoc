@@ -4,12 +4,12 @@ package httpapi
 // postOnlyAPIs 是「必须 POST 的路径清单」，和同源校验放在一起便于对照。
 
 import (
-	"net"
-	"net/url"
-	"net/http"
-	"strings"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
 )
 
 func GatewayUser(r *http.Request) string {

@@ -107,10 +107,6 @@ func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-
-
-
-
 // registerLibraryRoutes routes: 曲库视图与单曲读取、曲目标记。
 func (s *Server) registerLibraryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/library", RequireAuth(s.handleLibrary))
@@ -123,4 +119,3 @@ func (s *Server) registerLibraryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/track/flag", RequireAuth(s.handleTrackFlag))
 	mux.HandleFunc("/api/track/flag-batch", RequireAuth(s.handleTrackFlagBatch))
 }
-

@@ -52,4 +52,3 @@ func TestCoverKindUsesRegistry(t *testing.T) {
 		}
 	}
 }
-

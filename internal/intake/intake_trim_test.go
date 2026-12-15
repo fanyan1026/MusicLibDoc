@@ -12,7 +12,7 @@ func TestTrimEntriesKeepsNewestFirst(t *testing.T) {
 		if i%50 == 0 {
 			st = StatusPlaced
 		}
-		in = append(in, Entry{Status: st, Dst: string(rune('a'+i%26))})
+		in = append(in, Entry{Status: st, Dst: string(rune('a' + i%26))})
 	}
 	out := trimEntries(in)
 	if len(out) != maxEntries {
@@ -40,4 +40,3 @@ func TestTrimEntriesKeepsNewestFirst(t *testing.T) {
 		t.Fatalf("placed 记录应全保留（25 条），实际 %d", placed)
 	}
 }
-

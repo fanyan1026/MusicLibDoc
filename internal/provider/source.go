@@ -234,4 +234,3 @@ func CookieHealthFor(cfg Obj, name, cookie string) (CookieHealth, bool) {
 	}
 	return src.Health(cfg, cookie), true
 }
-
