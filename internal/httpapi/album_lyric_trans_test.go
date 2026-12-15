@@ -1,0 +1,106 @@
+package httpapi
+
+// 「使用这份歌词」后来源标记必须跟着换：lrc_trans 描述的是当前这份正文有没有
+// 合入平台官方译文。上一版只在下载任务里写它，手动换歌词这条路径沿用旧值，
+// 手工换进来的原词会被当成「有官方译文」的强证据。
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func lyricSaveFixture(t *testing.T, name string, staleTrans interface{}) (core.Obj, core.Obj, core.Obj) {
+	t.Helper()
+	httpapiEnv(t)
+	cfg := store.LoadConfig()
+	dir := t.TempDir()
+	cfg["music_dirs"] = []interface{}{dir}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("保存配置失败：%v", err)
+	}
+	audio := filepath.Join(dir, name+".mp3")
+	if err := os.WriteFile(audio, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 曲目 id 必须用扫描侧推导值：applyLyricSave 走 RecheckTrack，复检结果按
+	// TrackID(path) 重建 id，手写的 id 会落成一条对不上的幽灵记录。
+	rec := core.Obj{"id": scan.TrackID(audio), "name": "歌", "path": audio, "lrc_trans": staleTrans}
+	if err := jobs.SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+		t.Fatalf("造曲库失败：%v", err)
+	}
+	return rec, core.CopyObj(rec), store.LoadConfig()
+}
+
+func TestApplyLyricSaveRefreshesTransFlag(t *testing.T) {
+	cases := []struct {
+		name  string
+		stale interface{}
+		hit   bool
+	}{
+		{"旧记录说有译文，新候选没有", true, false},
+		{"旧记录说没有译文，新候选有", false, true},
+		{"旧记录未知，新候选有", nil, true},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec, base, cfg := lyricSaveFixture(t, "lyr"+string(rune('a'+i)), c.stale)
+			tid := core.Str(rec["id"])
+			j := jobs.NewJob("写入歌词", "save")
+			j.SetTotal(1)
+			hit := &core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: c.hit}
+			applyLyricSave(j, tid, rec, base, hit, false, cfg, core.LyricWriteOptions{})
+
+			got := jobs.TrackByID(tid)
+			if got == nil {
+				t.Fatal("曲目记录丢了")
+			}
+			if v, ok := got["lrc_trans"].(bool); !ok || v != c.hit {
+				t.Fatalf("lrc_trans 应更新为本次候选的值 %v，实际 %v", c.hit, got["lrc_trans"])
+			}
+			if core.Str(got["lrc_path"]) == "" {
+				t.Fatalf("歌词路径没落库：%v", got)
+			}
+		})
+	}
+}
+
+func TestApplyLyricSaveDryRunKeepsRecordClean(t *testing.T) {
+	rec, base, cfg := lyricSaveFixture(t, "lyrdry", true)
+	tid := core.Str(rec["id"])
+	j := jobs.NewJob("写入歌词", "save")
+	j.SetTotal(1)
+	applyLyricSave(j, tid, rec, base,
+		&core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: false}, true, cfg, core.LyricWriteOptions{})
+
+	if v, ok := jobs.TrackByID(tid)["lrc_trans"].(bool); !ok || !v {
+		t.Fatalf("预检不该改曲库里的来源标记：%v", jobs.TrackByID(tid)["lrc_trans"])
+	}
+}
+
+// 候选只有说明文字时按纯音乐处理：写占位歌词，来源标记必须清掉——占位歌词
+// 里没有任何译文，留着 true 会让下次扫描把它当双语强证据。
+func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
+	rec, _, cfg := lyricSaveFixture(t, "lyrinst", true)
+	tid := core.Str(rec["id"])
+	j := jobs.NewJob("写入歌词", "save")
+	j.SetTotal(1)
+	applyNoTimelineLyric(j, tid, rec, core.CopyObj(rec), false, cfg)
+
+	got := jobs.TrackByID(tid)
+	if got == nil {
+		t.Fatal("曲目记录丢了")
+	}
+	if _, ok := got["lrc_trans"]; ok {
+		t.Fatalf("占位歌词不该继续带来源标记：%v", got["lrc_trans"])
+	}
+	if manual := fix.ManualOf(got); manual["instrumental"] != true {
+		t.Fatalf("应已标记纯音乐：%v", manual)
+	}
+}

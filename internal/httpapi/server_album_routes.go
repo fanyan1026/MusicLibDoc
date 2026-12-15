@@ -107,6 +107,10 @@ func applyLyricSave(j *jobs.Job, id string, rec, base core.Obj, hit *core.Candid
 	}
 	j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行", core.Str(rec["name"]), hit.Source, lines), "lrc_written", core.Obj{"name": core.Str(rec["name"]), "source": hit.Source, "lines": lines})
 	if !dryRun {
+		// 歌词已经换成别的候选，来源标记必须跟着换：它记录的正是「当前这份正文
+		// 有没有合入平台官方译文」。沿用上一份歌词的结论，会把换进来的原词当成
+		// 「有官方译文」的强证据，一键整理就会按译文格式改写原词。
+		rec["lrc_trans"] = hit.Trans
 		rec["lrc_path"] = path
 		rec["lrc_name"] = filepath.Base(path)
 		fresh := jobs.RecheckTrack(rec, path, cfg)
@@ -129,6 +133,9 @@ func applyLyricSave(j *jobs.Job, id string, rec, base core.Obj, hit *core.Candid
 func applyNoTimelineLyric(j *jobs.Job, id string, rec, base core.Obj, dryRun bool, cfg core.Obj) {
 	ok, code, msg, params := fix.SetFlag(rec, "instrumental", true, dryRun)
 	if !dryRun {
+		// 换成占位歌词后，原来的「有官方译文」不再成立：来源标记跟着清掉，
+		// 否则下次扫描会拿它当依据，把占位歌词误报成双语未整理。
+		delete(rec, "lrc_trans")
 		fresh := jobs.RecheckTrack(rec, core.Str(rec["lrc_path"]), cfg)
 		if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
 			j.LogP("error", "占位歌词已写入，但曲库保存失败："+err.Error(), "lrc_placeholder_db_save_failed", core.Obj{"detail": err.Error()})
