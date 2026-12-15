@@ -81,3 +81,44 @@ func TestTransHintRoundTripsThroughInspect(t *testing.T) {
 		t.Fatalf("没有来源提示时不该写 lrc_trans：%v", rec["lrc_trans"])
 	}
 }
+
+// 来源标记只对「当时那份正文」有效：用户手改或第三方工具覆盖 .lrc 之后，
+// 歌词签名会变化，旧标记必须失效，否则双语整理会把原词当译文改坏。
+func TestTransHintDropsWhenLyricsChanged(t *testing.T) {
+	lrc := []interface{}{128, int64(1700000000), "md5-a"}
+	old := Obj{
+		"lrc_trans": true,
+		"sig":       []interface{}{[]interface{}{1, 2, "audio"}, lrc, RulesVer, "auto"},
+	}
+	if got := transHintOf(old, lrc); got == nil || got["lrc_trans"] != true {
+		t.Fatalf("歌词未变时应沿用标记：%v", got)
+	}
+	// 正文被替换：md5 变化说明不再是同一份歌词。
+	changed := []interface{}{128, int64(1700000100), "md5-b"}
+	if got := transHintOf(old, changed); got != nil {
+		t.Fatalf("歌词已变更时不能沿用标记：%v", got)
+	}
+	// 只是 touch 或改了 mtime：正文没变，证据仍然有效。
+	touched := []interface{}{128, int64(1700009999), "md5-a"}
+	if got := transHintOf(old, touched); got == nil {
+		t.Fatalf("只改 mtime 时不应丢掉标记：%v", got)
+	}
+	// 歌词文件被删掉：签名变成空，同样失效。
+	if got := transHintOf(old, []interface{}{0, 0, ""}); got != nil {
+		t.Fatalf("歌词文件消失后不能沿用标记：%v", got)
+	}
+}
+
+func TestTransHintWithoutComparableSignature(t *testing.T) {
+	// 早期库的 sig 可能没有歌词签名，无法判断正文是否变化，保守沿用。
+	old := Obj{"lrc_trans": false, "sig": []interface{}{[]interface{}{1, 2, "audio"}, "legacy"}}
+	if got := transHintOf(old, []interface{}{0, 0, ""}); got == nil {
+		t.Fatal("签名不可判定时应沿用旧标记")
+	}
+	if got := transHintOf(nil, []interface{}{0, 0, ""}); got != nil {
+		t.Fatal("没有旧记录时不应给出提示")
+	}
+	if got := transHintOf(Obj{"sig": []interface{}{}}, []interface{}{0, 0, ""}); got != nil {
+		t.Fatal("旧记录没有 lrc_trans 时不应给出提示")
+	}
+}
