@@ -559,6 +559,7 @@ const I18N_TEXT = {
     "@api/lyrics_saved": "Lyrics saved.",
     "@api/lyrics_dry_run_precheck": "Precheck passed; nothing was written (dry_run).",
     "@api/lyrics_text_empty": "Lyrics text is empty; refusing to overwrite the file with a blank lyric.",
+    "@api/lyrics_offset_upper_unknown": "Duration not probed, so the upper bound cannot be validated; confirm by listening that the last line still falls inside the song.",
     "@api/lyrics_offset_saved": "Offset written into timestamps ({offset} s).",
     "@api/flag_instrumental_placeholder_failed": "Marked as instrumental, but the placeholder lyrics file could not be written (the folder may not be writable).",
     "@api/flag_instrumental_dry_replace": "Dry run: the existing lyrics would be replaced with an instrumental placeholder.",
@@ -924,7 +925,7 @@ const I18N_TEXT = {
     "结果": "Result",
     "ui.batch.skip.reason": "Reason",
     "ui.playback.offset.range": "Adjustable range {min} to {max} s",
-    "ui.playback.offset.range_unknown": "Lower bound {min} s (duration not probed, upper bound unknown)",
+    "ui.playback.offset.range_unknown": "Lower bound {min} s (duration not probed, upper bound unknown; confirm by listening after saving)",
     "ui.playback.offset.hint":
       "Positive values delay the lyrics and negative values advance them; once saved the offset is written into the timestamps and reset to zero, so players that ignore [offset:] also display it correctly.",
     "ui.batch.skip.hint": "These tracks were left unchanged. Fix the reason and select them again to retry.",

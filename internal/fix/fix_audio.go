@@ -37,14 +37,7 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 		defer unlock()
 		// 覆盖已有 .lrc 前先留一份 .bak：用户手写的翻译/校对/offset 一旦被
 		// 自动补轴或整批重下覆盖就找不回来了，而自动补轴是无人值守路径。
-		if old, err := os.ReadFile(target); err == nil && len(old) > 0 && // #nosec G304 -- target 已通过 SafeInside 音乐目录校验
-			strings.TrimSpace(string(old)) != strings.TrimSpace(text) {
-			// #nosec G306 -- 备份跟随原歌词文件，只需 0644 可读
-			if berr := os.WriteFile(target+".bak", old, 0o644); berr != nil { // #nosec G703 -- 同上，备份路径由已校验目标派生
-				Logf("WARN", "Failed to write lyrics backup: "+target+".bak："+berr.Error())
-			}
-		}
-		if err := WriteTextVerified(target, text); err != nil {
+		if err := WriteTextWithBackup(target, text); err != nil {
 			return "", 0, err
 		}
 		// 记录歌词写入时间，扫描合并据此判断当前库里的路径/签名比扫描快照新。

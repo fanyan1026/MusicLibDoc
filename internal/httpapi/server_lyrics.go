@@ -220,7 +220,9 @@ func (s *Server) commitLrcSave(w http.ResponseWriter, rec, base core.Obj, text, 
 	// 全程按目标路径串行，和 writeAudioTagsWithCover 用的是同一把路径锁。
 	unlock := store.LockPath(target)
 	defer unlock()
-	if err := fix.WriteTextVerified(target, text); err != nil {
+	// 用户在编辑器里整份覆盖的是自己校对过的内容：覆盖前留一份 .bak，
+	// 与自动补轴/批量重下走同一套「留底再写」口径。
+	if err := fix.WriteTextWithBackup(target, text); err != nil {
 		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 		return false
 	}
@@ -275,51 +277,69 @@ func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := core.DetectEncoding(raw).Text
-	if !offsetGuard(w, text, rec, offsetMS) {
+	upperKnown, ok := offsetGuard(w, text, rec, offsetMS)
+	if !ok {
 		return
 	}
 	text = core.FoldLRCOffset(text, offsetMS)
-	if err := fix.WriteTextVerified(target, text); err != nil {
-		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
+	if !s.commitLrcOffset(w, rec, base, text, target) {
 		return
+	}
+	offLabel := offsetSecLabel(offsetMS)
+	resp := core.Obj{"ok": true, "message": "偏移已写入时间戳（" + offLabel + " 秒）",
+		"message_code": "lyrics_offset_saved", "message_params": core.Obj{"offset": offLabel},
+		"offset_ms": offsetMS, "folded": true,
+		"lines": len(core.ParseText(text).Entries), "path": target}
+	if !upperKnown {
+		// 时长没探测出来：只知道下界，往后推多远算越界无从判断。不拦，
+		// 但必须明说——否则用户会以为上界已被校验过。
+		resp["warning"] = "时长未探测，上界无法校验；请试听确认末句仍在歌内"
+		resp["warning_code"] = "lyrics_offset_upper_unknown"
+	}
+	WriteJSON(w, 200, resp)
+}
+
+// commitLrcOffset 把折算后的时间轴写回文件并落库；失败时已回写错误响应。
+func (s *Server) commitLrcOffset(w http.ResponseWriter, rec, base core.Obj, text, target string) bool {
+	// 偏移也是手动改动：写回前同样留一份 .bak，方便听感判断失误后回退。
+	if err := fix.WriteTextWithBackup(target, text); err != nil {
+		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
+		return false
 	}
 	rec["edited_at"] = time.Now().Unix()
 	fresh := jobs.RecheckTrack(rec, target, store.LoadConfig())
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	if err := jobs.SaveTrackBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
 		WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
-		return
+		return false
 	}
-	offLabel := offsetSecLabel(offsetMS)
-	WriteJSON(w, 200, core.Obj{"ok": true, "message": "偏移已写入时间戳（" + offLabel + " 秒）",
-		"message_code": "lyrics_offset_saved", "message_params": core.Obj{"offset": offLabel},
-		"offset_ms": offsetMS, "folded": true,
-		"lines": len(core.ParseText(text).Entries), "path": target})
+	return true
 }
 
-// offsetGuard 校验整体偏移是否落在可调区间，返回 false 表示已回写错误响应。
-// 偏移只有一个自由度：按原始时间戳算区间，越界就拒绝并回传区间。
-// 不再把负数时间夹到 0——夹 0 会让前几句挤在同一秒，是伪造数据。
-func offsetGuard(w http.ResponseWriter, text string, rec core.Obj, offsetMS int) bool {
+// offsetGuard 校验整体偏移是否落在可调区间，返回 (上界已知, 是否放行)；
+// 不放行时已回写错误响应。偏移只有一个自由度：按原始时间戳算区间，越界
+// 就拒绝并回传区间。不再把负数时间夹到 0——夹 0 会让前几句挤在同一秒，是
+// 伪造数据。时长未知时上界无从判断，只校验下界并放行，由调用方给提示。
+func offsetGuard(w http.ResponseWriter, text string, rec core.Obj, offsetMS int) (upperKnown, ok bool) {
 	if offsetMS == 0 {
-		return true
+		return true, true
 	}
 	first, last, has := core.RawTimeRange(text)
 	if !has {
 		WriteErrC(w, 400, "lyrics_offset_no_timeline", "歌词没有时间轴，无法整体偏移", nil)
-		return false
+		return true, false
 	}
 	dur, _ := rec["duration"].(float64)
-	lo, hi, known, ok := core.OffsetFeasible(first, last, dur, offsetMS)
-	if ok {
-		return true
+	lo, hi, known, feasible := core.OffsetFeasible(first, last, dur, offsetMS)
+	if feasible {
+		return known, true
 	}
 	minLabel, maxLabel := offsetSecLabel(lo), offsetSecLabel(hi)
 	WriteErrC(w, 400, "lyrics_offset_infeasible",
 		fmt.Sprintf("偏移超出可调范围（%s ~ %s）", minLabel, maxLabel),
 		core.Obj{"min": minLabel, "max": maxLabel, "min_ms": lo, "max_ms": hi,
 			"max_known": known, "offset_ms": offsetMS})
-	return false
+	return known, false
 }
 
 // offsetSecLabel 把毫秒格式化成带符号的秒，用于回执与越界提示。

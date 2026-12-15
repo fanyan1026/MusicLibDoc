@@ -114,7 +114,7 @@ export async function playTrack(trackId) {
     const limitLabel = $("#plOffsetLimit");
     const rangeText = () => rangeKnown
       ? trId("ui.playback.offset.range", "可调范围 {min} ~ {max} 秒", { min: offsetLabel(minOff), max: offsetLabel(maxOff) })
-      : trId("ui.playback.offset.range_unknown", "可调下限 {min} 秒（时长未探测，上界无法确定）", { min: offsetLabel(minOff) });
+      : trId("ui.playback.offset.range_unknown", "可调下限 {min} 秒（时长未探测，上界无法确定，保存后请试听确认）", { min: offsetLabel(minOff) });
     if (limitLabel) limitLabel.textContent = rangeText();
     let savingOffset = false;
     const applyOffset = () => {
@@ -158,6 +158,8 @@ export async function playTrack(trackId) {
         applyOffset();
         // 后端 message 之前没人读：这里按 message_code 本地化，旧后端回退中文查表。
         toast(trApiItem({ code: r.message_code, params: r.message_params, message: r.message }), "ok");
+        // 时长没探测出来时后端只校验了下界：上界是否合适必须自己听一遍。
+        if (r.warning_code) toast(trApiItem({ code: r.warning_code, message: r.warning }), "warn");
         MLD.cmd.run("settings.refreshData").catch(() => {});
       } catch (e) {
         savingOffset = false;
