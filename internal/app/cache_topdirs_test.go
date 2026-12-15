@@ -8,11 +8,20 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// waitProbeIdle 等后台「新增目录写权限探测」收敛：探针文件是在音乐目录里
+// 建了再删，不等它跑完就结束用例，t.TempDir 的 RemoveAll 会偶发报
+// "directory is not empty"（全量并发跑时最容易撞上）。
+func waitProbeIdle(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() { store.WaitDirCheckIdle(2 * time.Second) })
+}
 
 func useTempConfig(t *testing.T, cfg core.Obj) {
 	t.Helper()
@@ -20,6 +29,7 @@ func useTempConfig(t *testing.T, cfg core.Obj) {
 		dir := t.TempDir()
 		t.Setenv(envkeys.TrimPkgVar, filepath.Join(dir, "data"))
 		store.InitPathsForTest()
+		waitProbeIdle(t)
 		return
 	}
 	dir := t.TempDir()
@@ -28,6 +38,7 @@ func useTempConfig(t *testing.T, cfg core.Obj) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("写临时配置失败：%v", err)
 	}
+	waitProbeIdle(t)
 }
 
 func mkDirs(t *testing.T, parent string, names ...string) {

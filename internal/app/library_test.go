@@ -4,10 +4,13 @@ package app
 // 曲库缓存用 store.LibraryBuilder 注入固定数据，不联网、不碰真实曲库。
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -115,5 +118,79 @@ func TestAlbumRead(t *testing.T) {
 
 	if _, ok := s.Album("nope", false); ok {
 		t.Fatal("不存在的专辑应返回 false")
+	}
+}
+
+// 曲目读取的两条入口（列表 / 单曲）都要在访客视图里剥掉绝对路径，
+// 且脱敏只能作用于副本——写回库里的记录不能被删字段。
+func TestTracksAndTrackViewerProjection(t *testing.T) {
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "view.mp3")
+	if err := os.WriteFile(audio, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lrc := filepath.Join(dir, "view.lrc")
+	if err := os.WriteFile(lrc, []byte("[00:01.00]一句\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cover := filepath.Join(dir, "cover.jpg")
+	rec := core.Obj{
+		"id": "t-view", "name": "歌", "path": audio, "lrc_path": lrc,
+		"album_dir": dir, "cover_embedded_path": cover,
+	}
+	useTempConfig(t, core.Obj{"music_dirs": []interface{}{dir}})
+	if err := jobs.SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+		t.Fatalf("造曲库失败：%v", err)
+	}
+	t.Cleanup(func() {
+		_ = store.UpdateTracks(func(tracks core.Obj) { delete(tracks, "t-view") })
+	})
+
+	s := New()
+	find := func(list []interface{}) core.Obj {
+		for _, it := range list {
+			if o, ok := it.(core.Obj); ok && core.Str(o["id"]) == "t-view" {
+				return o
+			}
+		}
+		return nil
+	}
+
+	admin := find(s.Tracks(false))
+	if admin == nil || core.Str(admin["path"]) != audio {
+		t.Fatalf("管理员视图应保留 path：%v", admin)
+	}
+	viewer := find(s.Tracks(true))
+	if viewer == nil {
+		t.Fatal("访客视图里也应列出该曲目")
+	}
+	for _, k := range []string{"path", "lrc_path", "album_dir", "cover_embedded_path"} {
+		if _, ok := viewer[k]; ok {
+			t.Fatalf("访客列表不该带 %s：%v", k, viewer)
+		}
+	}
+	if core.Str(viewer["name"]) != "歌" {
+		t.Fatalf("展示字段应保留：%v", viewer)
+	}
+
+	one, ok := s.Track("t-view", false)
+	if !ok || core.Str(one["path"]) != audio {
+		t.Fatalf("管理员单曲读取应带 path：%v %v", one, ok)
+	}
+	oneViewer, ok := s.Track("t-view", true)
+	if !ok {
+		t.Fatal("访客也应能读单曲")
+	}
+	if _, has := oneViewer["path"]; has {
+		t.Fatalf("访客单曲视图不该带 path：%v", oneViewer)
+	}
+
+	// 脱敏只作用于副本：库里那条记录必须还有完整路径，否则播放/后续任务全失效。
+	cur := jobs.TrackByID("t-view")
+	if cur == nil || core.Str(cur["path"]) != audio || core.Str(cur["lrc_path"]) != lrc {
+		t.Fatalf("脱敏改写了库里的记录：%v", cur)
+	}
+	if _, ok := s.Track("nope", false); ok {
+		t.Fatal("不存在的曲目应返回 false")
 	}
 }
