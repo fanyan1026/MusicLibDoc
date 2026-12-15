@@ -44,7 +44,10 @@ test("ES module 分段：头部声明与运行时挂载一一对应", async ({ p
 test("ES module 分段：不向全局泄漏新变量", async ({ page }) => {
   await openHome(page);
   const leaked = await page.evaluate((names) => {
-    return names.filter((n) => n in window && !["MLD"].includes(n));
+    // 只看 window 的自有属性：页面上 id="cookieRows" 这类命名元素也会通过
+    // `n in window` 命中（浏览器命名属性），但那不是脚本泄漏。
+    const own = (n) => Object.prototype.hasOwnProperty.call(window, n);
+    return names.filter((n) => own(n) && !["MLD"].includes(n));
   }, segments.flatMap((s) => s.members));
   expect(leaked).toEqual([]);
 });
