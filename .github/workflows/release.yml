@@ -4,9 +4,22 @@ on:
   push:
     tags:
       - "v*"
+  # 手动触发只走「校验 + 测试 + 构建 + 打包」，产物作为 Actions artifact 保留，
+  # 不创建 Release。发布链路（fpk、产物命名、版本一致性）以前只有真打 tag
+  # 才能验证一次，配错了只能靠线上发一个坏包才发现。
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "要验证的版本号（留空则用仓库当前版本，只构建不发布）"
+        required: false
 
 permissions:
   contents: write
+
+# 同一 tag 重跑/重复推送时不并发上传同一个 Release。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -22,11 +35,26 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Version consistency
-        run: python3 tools/check_version.py --tag "${GITHUB_REF_NAME}"
+      - name: Install ffmpeg
+        # 与 ci/audit 一致：cue 的切分/补标签用例真的调 ffmpeg，缺了会 t.Skip。
+        # 发布前的测试是残缺的，等于没测就出包。
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
-      - name: Test
-        run: go test -count=1 ./...
+      - name: Version consistency
+        # tag 触发时用 tag 校验；手动触发可传版本号，留空则只比 manifest 与代码。
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+        run: python3 tools/check_version.py --tag "$RELEASE_TAG"
+
+      - name: Test with coverage
+        # 与 ci 同一口径：排除 node_modules 里的 Go 代码，并留下覆盖率给门禁。
+        run: |
+          pkgs=$(go list ./... | grep -v node_modules)
+          go test -count=1 -coverprofile=coverage.out $pkgs
+
+      - name: Coverage gate
+        # 发布包不能比基线更差：与 audit 的 Coverage gate 同一份基线文件。
+        run: python3 tools/check_coverage.py coverage.out
 
       - name: Vet
         run: go vet ./...
@@ -39,6 +67,16 @@ jobs:
 
       - name: Frontend copy guard
         run: python3 tools/check_i18n.py
+
+      - name: Web bundle sync
+        # web-src 改了却没重建 web/app.js、web/i18n.js 时，二进制里嵌的是旧前端；
+        # ci 会拦，但 tag 可能指向没跑过 ci 的提交，发布前必须再确认一次。
+        run: python3 tools/build_web.py --check
+
+      - name: Release notes
+        # 用手写的 CHANGELOG.md 段落做正文；版本号没有对应段落直接失败，
+        # 避免发一个「更新内容为空」的版本。
+        run: python3 tools/release_notes.py --out RELEASE_NOTES.md
 
       - name: Build Linux amd64
         run: |
@@ -75,9 +113,23 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Upload dry-run artifacts
+        # 手动触发的产物同样可见，否则「不发布」等于什么都没留下。
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist/*
+            RELEASE_NOTES.md
+          retention-days: 7
+
       - name: Upload release
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
+          # CHANGELOG 正文 + GitHub 自动生成的提交列表（前者在前）。
+          body_path: RELEASE_NOTES.md
           generate_release_notes: true
           files: |
             dist/*

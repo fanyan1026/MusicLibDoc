@@ -77,20 +77,30 @@ FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASC
 
 ## 版本号
 
-需要同时修改：
+发版前用脚本一次性同步 4 处（漏一处会被 `check_version.py` / `release_notes.py` 拦在发布前）：
 
-- `cmd/musiclibdoc/server.go` 的 `const VERSION`
-- `fpk/manifest` 的 `version`
-- `fpk/manifest` 的 `changelog` 首段
+```bash
+python tools/bump_version.py 2.3.20 --summary "这一版修复入库通知重复推送"
+python tools/bump_version.py 2.3.20 --summary "……" --dry-run   # 只看计划，不写文件
+```
 
-建议使用 `v<version>` 作为 Git tag。
+脚本会改：
+
+- `internal/core/helpers.go` 的 `const Version`（`cmd/musiclibdoc/server.go` 的 `VERSION` 只是转引它）
+- `fpk/manifest` 的 `version` 与 `changelog` 首段（应用商店里显示的一行）
+- `CHANGELOG.md` 新增 `## <version>` 段落骨架，发布前按实际改动补条目（Release 正文直接取这一段）
+
+会拒绝「不大于当前版本」「摘要为空」「段落已存在」「当前版本本身就不一致」四种情况。
+建议使用 `v<version>` 作为 Git tag；`python tools/check_version.py` 校验 tag / manifest / 代码三处一致，
+`python tools/release_notes.py --check` 校验 CHANGELOG 段落是否存在，两者都在 CI 里跑。
 
 ## 发布流程
 
 ```bash
 git switch main
 git pull
-# 修改版本号、changelog，跑测试
+# 修改版本号、changelog（脚本会生成骨架），跑测试
+python tools/bump_version.py 2.2.16 --summary "这一版的更新摘要"
 go test ./...
 go vet ./...
 git add .
@@ -102,11 +112,16 @@ git push origin v2.2.16
 
 推送 tag 后，GitHub Actions 的 `Release` 工作流会：
 
-- 运行 `go test ./...`
+- 按 CI 同一口径跑测试（装 ffmpeg，排除 `node_modules`，带覆盖率并过基线）
+- 校验版本一致性、`CHANGELOG.md` 段落、文档 / 硬编码 / 前端文案、前端产物是否已重建
 - 构建 Linux amd64、Linux arm64、Windows amd64 二进制
 - 打包 FPK
 - 生成 `SHA256SUMS.txt`
-- 创建 GitHub Release 并上传产物
+- 用 `CHANGELOG.md` 当前版本段落作为正文，创建 GitHub Release 并上传产物
+
+只想验证发布链路、不发正式版本时，在 Actions 里手动运行 `Release`（workflow_dispatch）：
+它会跑完校验、测试、构建与打包，产物作为 Actions artifact 保留 7 天，不创建 Release；
+可在 `version` 输入框填要验证的版本号，留空则用仓库当前版本。
 
 ## 代码约定
 

@@ -95,6 +95,11 @@ jobs:
       - name: Version consistency
         run: python3 tools/check_version.py
 
+      - name: Release notes present
+        # 版本号改了却没写 CHANGELOG 段落时，发布页会是空的（Release 用它做正文）；
+        # 在 PR 阶段就拦住，别等到打 tag 才发现。
+        run: python3 tools/release_notes.py --check
+
       - name: Hardcode guard
         run: python3 tools/check_hardcode.py
 
