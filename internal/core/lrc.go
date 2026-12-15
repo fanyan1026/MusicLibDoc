@@ -464,7 +464,9 @@ func CleanTimeline(p Parsed, duration float64) string {
 			cleaned = append(cleaned, e)
 		}
 	}
-	sort.Slice(cleaned, func(i, j int) bool { return cleaned[i].Start < cleaned[j].Start })
+	// 稳定排序：同一时间戳的中英两行（以及重复时间戳的注释行）在写回时要保持
+	// 原始先后顺序，否则每次清理都可能把双语行对调，读路径那边已经是 SliceStable。
+	sort.SliceStable(cleaned, func(i, j int) bool { return cleaned[i].Start < cleaned[j].Start })
 	var lines []string
 	lines = append(lines, renderMetaLines(p)...)
 	for _, e := range cleaned {

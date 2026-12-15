@@ -95,7 +95,10 @@ func applyFlagBatch(ids []string, flag string, val, dryRun bool) (tracks, skippe
 		if flag == "clear" {
 			// 与 1.8.38 批量「取消标记」一致：三种人工标记一起撤销
 			for _, n := range []string{"instrumental", "perfect", "notbilingual"} {
-				fix.SetFlag(rec, n, false, true)
+				// dryRun 必须原样传下去，不能写死 true：SetFlag 在 dryRun 时会先把
+				// rec 换成副本，撤销只落在被丢弃的副本上——批量「取消标记」会一路
+				// 返回成功，落盘却还是原来那三条已标记记录。
+				fix.SetFlag(rec, n, false, dryRun)
 			}
 			scan.SetIssues(rec, scan.IssueList(rec)) // 归一历史 null issues
 			updated = append(updated, rec)

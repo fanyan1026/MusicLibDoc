@@ -194,6 +194,8 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string, 
 	}
 	switch name {
 	case "instrumental":
+		// 只有纯音乐分支要动磁盘（把误挂的歌词改成占位），所以 dryRun 还得往下传；
+		// 另外两个分支只改 rec/manual/issues，已经被上面的副本兜住，不必再传。
 		return setInstrumentalFlag(rec, manual, on, dryRun)
 	case "notbilingual":
 		return setNotBilingualFlag(rec, manual, on)
