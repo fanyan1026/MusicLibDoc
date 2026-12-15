@@ -60,12 +60,15 @@ func (a *autoRun) scanAborted(res scan.ScanResult) bool {
 	j := a.j
 	if a.stopped() || res.Stopped {
 		j.LogC("warn", "扫描已取消，曲库未改动，自动整理停止", "auto_organize_scan_cancelled")
+		j.EmitEvent(EventStage, "auto_organize_scan_cancelled", "扫描已取消，曲库未改动，自动整理停止", nil)
 		a.cancel()
 		return true
 	}
 	if len(res.BadRoots) > 0 {
 		j.LogP("error", "以下音乐目录不可访问，自动整理已停止，曲库未改动："+strings.Join(res.BadRoots, "；"),
 			"auto_org_bad_roots", core.Obj{"roots": strings.Join(res.BadRoots, "; ")})
+		j.EmitEvent(EventStage, "auto_org_bad_roots", "音乐目录不可访问，自动整理已停止",
+			core.Obj{"roots": strings.Join(res.BadRoots, "; ")})
 		j.SetSummary(core.Obj{"error": "音乐目录不可访问，曲库未改动", "bad_roots": res.BadRoots})
 		j.SetStatus("error")
 		return true
@@ -97,6 +100,8 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 			"skipped_dirs_total": len(res.SkippedDirs),
 		})
 		j.SetStage("完成", "未发现音频文件 · 曲库未改动")
+		j.EmitEvent(EventStage, "auto_org_no_audio_prev", "未发现音频文件：曲库未改动",
+			core.Obj{"previous": len(prevTracks), "count": len(res.SkippedDirs)})
 		// 先释放槽位再置 done（与 StartScan 一致）：前端看到 done 立刻
 		// 点扫描时不能再被 409 卡一下。releaseSlots 幂等，defer 里再调无副作用。
 		a.releaseSlots()
@@ -140,12 +145,18 @@ func (a *autoRun) preserveRecords(scanCfg, prevTracks, tmap core.Obj, res scan.S
 		j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的 %d 首旧记录已保留",
 			len(res.SkippedDirs), kept),
 			"auto_org_dirs_skipped", core.Obj{"count": len(res.SkippedDirs), "kept": kept})
+		j.EmitEvent(EventStage, "auto_org_dirs_skipped",
+			fmt.Sprintf("有 %d 个目录读取失败，旧记录已保留", len(res.SkippedDirs)),
+			core.Obj{"count": len(res.SkippedDirs), "kept": kept})
 	}
 	if len(emptyRoots) > 0 {
 		kept := PreserveSkippedRecords(prevTracks, tmap, scan.AliasRoots(scanCfg, emptyRoots))
 		j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录：%s",
 			len(emptyRoots), kept, strings.Join(emptyRoots, "；")),
 			"auto_org_empty_roots", core.Obj{"count": len(emptyRoots), "kept": kept, "roots": strings.Join(emptyRoots, "; ")})
+		j.EmitEvent(EventStage, "auto_org_empty_roots",
+			fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首", len(emptyRoots)),
+			core.Obj{"count": len(emptyRoots), "kept": kept})
 	}
 }
 func (a *autoRun) fillAlbums(db core.Obj) {

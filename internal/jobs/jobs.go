@@ -35,7 +35,12 @@ type Job struct {
 	// LiveItems 保存匹配任务最近命中的专辑摘要，供前端在任务运行中静默刷新列表。
 	// 只保留最近若干条，完整结果仍在任务结束后的 Summary / 曲库刷新里。
 	LiveItems []core.Obj
-	Summary   core.Obj
+	// Events / EventSeq 是任务的结构化事件流：逐项结果（done/skipped/failed）
+	// 与少量阶段级汇总，seq 单调递增供客户端按 ?after=N 增量拉取。
+	// 只保留最近 maxJobEvents 条，完整结果仍在 Summary 里。
+	Events   []core.Obj
+	EventSeq int
+	Summary  core.Obj
 	// Request 保存启动任务时的原始请求，供“只重试失败项”复用同样的动作/选项。
 	// 不放进 Snapshot，避免把内部参数和路径暴露给前端日志。
 	Request  core.Obj

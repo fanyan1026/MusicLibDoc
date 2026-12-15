@@ -174,6 +174,8 @@ func (a *autoRun) cancel() {
 		"download_failed": a.downloadFailed,
 		"save_failed":     a.saveFailed, "dry_run": a.dryRun, "cancelled": true,
 	})
+	a.j.EmitEvent(EventStage, "auto_cancelled", "自动整理已取消",
+		core.Obj{"tracks": scopeTracks, "lyrics": a.got, "fixed": a.fixed, "formatted": a.formatted})
 	a.releaseSlots()
 	a.j.SetStatus("cancelled")
 }

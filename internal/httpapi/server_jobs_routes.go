@@ -21,6 +21,12 @@ func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
 		return
 	}
+	// ?after=N 只回 seq > N 的事件：客户端（1 秒轮询）按上次拿到的
+	// event_seq 增量拉取，不必每秒重复传输整段事件流。不带该参数时返回全量。
+	if after, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("after"))); err == nil && after > 0 {
+		WriteJSON(w, 200, j.SnapshotAfter(after))
+		return
+	}
 	WriteJSON(w, 200, j.Snapshot())
 }
 

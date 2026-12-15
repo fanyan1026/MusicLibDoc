@@ -132,7 +132,11 @@ func (r *fixRun) flushPending() {
 	if err := SaveTrackBatch(r.pendingFresh, r.pendingBase); err != nil {
 		r.reportSaveFailure(err)
 	} else {
-		r.applied = append(r.applied, r.pendingApplied...)
+		for _, item := range r.pendingApplied {
+			row, _ := item.(core.Obj)
+			r.applied = append(r.applied, row)
+			r.j.EmitItem(EventDone, row)
+		}
 	}
 	r.pendingFresh = nil
 	r.pendingBase = nil
@@ -162,7 +166,7 @@ func (r *fixRun) reportSaveFailure(err error) {
 			reason += "，改名已尽量回滚（部分失败，见日志）"
 			reasonCode = "library_save_failed_rollback"
 		}
-		r.failed = append(r.failed, core.Obj{"id": row["id"], "action": "save", "reason": reason, "reason_code": reasonCode})
+		r.fail(core.Obj{"id": row["id"], "action": "save", "reason": reason, "reason_code": reasonCode})
 	}
 }
 
@@ -206,7 +210,7 @@ func (r *fixRun) run() {
 func (r *fixRun) runItem(i int, id string) {
 	rec := TrackByID(id)
 	if rec == nil {
-		r.skipped = append(r.skipped, core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
+		r.skip(core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
 		r.j.Tick(i+1, id)
 		return
 	}
@@ -264,7 +268,7 @@ func (r *fixRun) chooseActions(rec core.Obj, id string) []string {
 				continue
 			}
 			if !own[a] {
-				r.skipped = append(r.skipped, core.Obj{"id": id, "action": a, "reason": "曲目没有该问题，未执行", "reason_code": "issue_absent"})
+				r.skip(core.Obj{"id": id, "action": a, "reason": "曲目没有该问题，未执行", "reason_code": "issue_absent"})
 				continue
 			}
 			acts = append(acts, a)
@@ -316,7 +320,7 @@ func (r *fixRun) runOneAction(rec core.Obj, id string, a string) (string, string
 		// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
 		r.j.LogP("info", fmt.Sprintf("%s · %s：无需修改，已跳过", name, label),
 			"fix_item_skip", core.Obj{"name": name, "action": label, "action_code": a})
-		r.skipped = append(r.skipped, core.Obj{"id": id, "action": a, "reason": "无需修改", "reason_code": "no_change"})
+		r.skip(core.Obj{"id": id, "action": a, "reason": "无需修改", "reason_code": "no_change"})
 		return "", "skip"
 	}
 	if err != nil {
@@ -326,11 +330,11 @@ func (r *fixRun) runOneAction(rec core.Obj, id string, a string) (string, string
 		if r.dryRun {
 			r.j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
 				"fix_item_precheck_warn", core.Obj{"name": name, "action": label, "action_code": a, "detail": err.Error()})
-			r.skipped = append(r.skipped, core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
+			r.skip(core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
 		} else {
 			r.j.LogP("error", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
 				"fix_item_error", core.Obj{"name": name, "action": label, "action_code": a, "detail": err.Error()})
-			r.failed = append(r.failed, core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
+			r.fail(core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
 		}
 		return "", "fail"
 	}
@@ -353,6 +357,9 @@ func issueForAction(rec core.Obj, a string) core.Obj {
 func (r *fixRun) commitItem(rec, base core.Obj, row core.Obj) {
 	if r.dryRun {
 		r.applied = append(r.applied, row)
+		// 预检没有落盘批次，事件必须当场发；正式模式在 flushPending 成功后才发，
+		// 保证事件与「写进曲库」一一对应。
+		r.j.EmitItem(EventDone, row)
 		return
 	}
 	fresh := RecheckTrack(rec, core.Str(rec["lrc_path"]), r.cfg)
@@ -360,6 +367,18 @@ func (r *fixRun) commitItem(rec, base core.Obj, row core.Obj) {
 	r.pendingFresh = append(r.pendingFresh, fresh)
 	r.pendingBase = append(r.pendingBase, base)
 	r.pendingApplied = append(r.pendingApplied, row)
+}
+
+// skip / fail 把逐项结果同时记进 summary 与事件流：两处必须同源，
+// 否则任务结束后的事件和 summary 会互相矛盾。
+func (r *fixRun) skip(row core.Obj) {
+	r.skipped = append(r.skipped, row)
+	r.j.EmitItem(EventSkipped, row)
+}
+
+func (r *fixRun) fail(row core.Obj) {
+	r.failed = append(r.failed, row)
+	r.j.EmitItem(EventFailed, row)
 }
 
 // finish 落盘并写任务结论。

@@ -135,10 +135,14 @@ func (d *downloadRun) flushPending() {
 			"lyrics_save_failed", core.Obj{"n": len(d.pendingFresh), "detail": err.Error()})
 		for _, item := range d.pendingDownloaded {
 			row, _ := item.(core.Obj)
-			d.failed = append(d.failed, core.Obj{"id": row["id"], "reason": "歌词已写入，但曲库保存失败", "reason_code": "lyrics_saved_index_failed"})
+			d.fail(core.Obj{"id": row["id"], "reason": "歌词已写入，但曲库保存失败", "reason_code": "lyrics_saved_index_failed"})
 		}
 	} else {
-		d.downloaded = append(d.downloaded, d.pendingDownloaded...)
+		for _, item := range d.pendingDownloaded {
+			row, _ := item.(core.Obj)
+			d.downloaded = append(d.downloaded, row)
+			d.j.EmitItem(EventDone, row)
+		}
 	}
 	d.pendingFresh = nil
 	d.pendingBase = nil
@@ -166,14 +170,14 @@ func (d *downloadRun) run() {
 func (d *downloadRun) runItem(i int, id string) {
 	rec := TrackByID(id)
 	if rec == nil {
-		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
+		d.skip(core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
 		d.j.Tick(i+1, id)
 		return
 	}
 	base := CopyObj(rec)
 	d.j.Tick(i+1, core.Str(rec["name"]))
 	if b, _ := rec["instrumental"].(bool); b {
-		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "纯音乐", "reason_code": "instrumental_skip"})
+		d.skip(core.Obj{"id": id, "reason": "纯音乐", "reason_code": "instrumental_skip"})
 		return
 	}
 	if d.keepExistingLyric(rec, id) {
@@ -191,15 +195,15 @@ func (d *downloadRun) keepExistingLyric(rec core.Obj, id string) bool {
 		return false
 	}
 	if d.mode == "missing" {
-		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "已有歌词", "reason_code": "lyrics_exists"})
+		d.skip(core.Obj{"id": id, "reason": "已有歌词", "reason_code": "lyrics_exists"})
 		return true
 	}
 	if d.mode == "selected" && !contains(d.overwriteIDs, id) {
-		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "已有歌词，未勾选覆盖", "reason_code": "lyrics_exists_no_overwrite"})
+		d.skip(core.Obj{"id": id, "reason": "已有歌词，未勾选覆盖", "reason_code": "lyrics_exists_no_overwrite"})
 		return true
 	}
 	if fix.LyricLocked(rec) && !d.forceManual {
-		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "已人工确认或标记，默认保留", "reason_code": "lyrics_manual_keep"})
+		d.skip(core.Obj{"id": id, "reason": "已人工确认或标记，默认保留", "reason_code": "lyrics_manual_keep"})
 		return true
 	}
 	return false
@@ -210,21 +214,21 @@ func (d *downloadRun) fetchAndWrite(rec core.Obj, id string, base core.Obj) {
 	name := core.Str(rec["name"])
 	pr := match.ChooseForTrack(rec, d.cfg, d.j.Logf)
 	if pr != nil && pr.Err != nil {
-		d.failed = append(d.failed, core.Obj{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
+		d.fail(core.Obj{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
 			"reason_code": "platform_lyrics_failed", "reason_params": core.DetailParams(pr.Err)})
 		d.j.LogP("warn", name+"：平台取词失败，可重试："+pr.Err.Error(),
 			"lyrics_platform_failed", core.Obj{"name": name, "detail": pr.Err.Error()})
 		return
 	}
 	if pr == nil || pr.Text == "" {
-		d.skipped = append(d.skipped, core.Obj{"id": id, "reason": "没有匹配够好的候选", "reason_code": "no_good_candidate"})
+		d.skip(core.Obj{"id": id, "reason": "没有匹配够好的候选", "reason_code": "no_good_candidate"})
 		d.j.LogP("info", name+"：没有匹配够好的候选",
 			"lyrics_no_candidate", core.Obj{"name": name})
 		return
 	}
 	path, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, d.dryRun, d.lyricOpt)
 	if err != nil {
-		d.failed = append(d.failed, core.Obj{"id": id, "reason": err.Error(), "reason_params": core.DetailParams(err)})
+		d.fail(core.Obj{"id": id, "reason": err.Error(), "reason_params": core.DetailParams(err)})
 		d.j.LogP("error", name+"："+err.Error(),
 			"lyrics_write_failed", core.Obj{"name": name, "detail": err.Error()})
 		return
@@ -246,9 +250,21 @@ func (d *downloadRun) fetchAndWrite(rec core.Obj, id string, base core.Obj) {
 		d.pendingDownloaded = append(d.pendingDownloaded, row)
 	} else {
 		d.downloaded = append(d.downloaded, row)
+		d.j.EmitItem(EventDone, row)
 	}
 	d.j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行（评分 %.0f，%s）", name, pr.Cand.Source, lines, pr.Score, pr.How),
 		"lyrics_written", core.Obj{"name": name, "source": pr.Cand.Source, "lines": lines, "score": pr.Score, "how": pr.How})
+}
+
+// skip / fail 把逐项结果同时记进 summary 与事件流，保持两处口径同源。
+func (d *downloadRun) skip(row core.Obj) {
+	d.skipped = append(d.skipped, row)
+	d.j.EmitItem(EventSkipped, row)
+}
+
+func (d *downloadRun) fail(row core.Obj) {
+	d.failed = append(d.failed, row)
+	d.j.EmitItem(EventFailed, row)
 }
 
 func (d *downloadRun) finish() {

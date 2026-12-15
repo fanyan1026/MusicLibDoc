@@ -88,6 +88,10 @@ func (a *autoRun) finish() {
 		"tags": a.tagged, "covers": a.covers, "lyrics_failed": a.downloadFailed, "save_failed": a.saveFailed,
 		"precheck_lyrics": a.plannedDownload,
 	})
+	j.EmitEvent(EventStage, a.doneCode(), msg, core.Obj{
+		"tracks": scopeTracks, "lyrics": a.got, "fixed": a.fixed, "formatted": a.formatted,
+		"tags": a.tagged, "covers": a.covers, "lyrics_failed": a.downloadFailed, "save_failed": a.saveFailed,
+	})
 	a.releaseSlots()
 	j.SetStatus("done")
 }

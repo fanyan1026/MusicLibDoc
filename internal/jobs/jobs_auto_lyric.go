@@ -51,6 +51,8 @@ func (a *autoRun) writePlaceholder(t core.Obj, pending, pendingBase *[]core.Obj)
 		a.instrumentalDone++
 		j.LogP("info", core.Str(t["name"])+"：预检可写纯音乐占位歌词",
 			"inst_precheck", core.Obj{"name": core.Str(t["name"])})
+		j.EmitItem(EventDone, core.Obj{"id": core.Str(t["id"]), "name": core.Str(t["name"]),
+			"reason_code": "inst_precheck"})
 		return
 	}
 	rec := a.getRec(core.Str(t["id"]))
@@ -66,6 +68,8 @@ func (a *autoRun) writePlaceholder(t core.Obj, pending, pendingBase *[]core.Obj)
 	if p == "" {
 		j.LogP("warn", core.Str(rec["name"])+"：纯音乐占位歌词写入失败（目录可能无写权限）",
 			"inst_write_failed", core.Obj{"name": core.Str(rec["name"])})
+		j.EmitItem(EventFailed, core.Obj{"id": core.Str(rec["id"]), "name": core.Str(rec["name"]),
+			"reason_code": "inst_write_failed", "reason": "纯音乐占位歌词写入失败（目录可能无写权限）"})
 		return
 	}
 	rec["lrc_path"] = p
@@ -74,6 +78,8 @@ func (a *autoRun) writePlaceholder(t core.Obj, pending, pendingBase *[]core.Obj)
 	*pendingBase = append(*pendingBase, base)
 	j.LogP("info", core.Str(rec["name"])+"：已写纯音乐占位歌词",
 		"inst_written", core.Obj{"name": core.Str(rec["name"])})
+	j.EmitItem(EventDone, core.Obj{"id": core.Str(rec["id"]), "name": core.Str(rec["name"]),
+		"reason_code": "inst_written"})
 }
 
 // ---------------- 补歌词 ----------------
@@ -167,6 +173,9 @@ func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 	if pr != nil && pr.Err != nil {
 		j.LogP("warn", name+"：平台取词失败（网络/风控），本次跳过，可重试："+pr.Err.Error(),
 			"auto_lyrics_platform_failed", core.Obj{"name": name, "detail": pr.Err.Error()})
+		j.EmitItem(EventFailed, core.Obj{"id": id, "name": name,
+			"reason_code": "auto_lyrics_platform_failed", "reason": "平台取词失败（网络/风控），本次跳过，可重试：" + pr.Err.Error(),
+			"reason_params": core.DetailParams(pr.Err)})
 		return
 	}
 	if pr == nil || pr.Text == "" {
@@ -176,18 +185,23 @@ func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 	if !parsed.HasTimeline || len(parsed.Entries) == 0 {
 		j.LogP("warn", name+"：平台候选没有时间轴，跳过",
 			"auto_lyrics_no_timeline", core.Obj{"name": name})
+		j.EmitItem(EventSkipped, core.Obj{"id": id, "name": name,
+			"reason_code": "auto_lyrics_no_timeline", "reason": "平台候选没有时间轴"})
 		return
 	}
 	hadLrc := core.Str(rec["lrc_path"]) != ""
 	if a.dryRun {
 		a.plannedDownload++
+		code := "auto_lyrics_precheck"
 		if hadLrc {
+			code = "auto_lyrics_precheck_timeline"
 			j.LogP("info", fmt.Sprintf("%s：预检可补时间轴（%s，%s），未写入", name, pr.Cand.Source, pr.How),
-				"auto_lyrics_precheck_timeline", core.Obj{"name": name, "source": pr.Cand.Source, "how": pr.How})
+				code, core.Obj{"name": name, "source": pr.Cand.Source, "how": pr.How})
 		} else {
 			j.LogP("info", fmt.Sprintf("%s：预检可补歌词（%s，%s），未写入", name, pr.Cand.Source, pr.How),
-				"auto_lyrics_precheck", core.Obj{"name": name, "source": pr.Cand.Source, "how": pr.How})
+				code, core.Obj{"name": name, "source": pr.Cand.Source, "how": pr.How})
 		}
+		j.EmitItem(EventDone, core.Obj{"id": id, "name": name, "reason_code": code})
 		return
 	}
 	a.saveDownloaded(rec, pr, base, b, hadLrc)
@@ -200,6 +214,9 @@ func (a *autoRun) saveDownloaded(rec core.Obj, pr *match.PickResult, base core.O
 		a.downloadFailed++
 		j.LogP("warn", fmt.Sprintf("%s：%s", name, err.Error()),
 			"auto_lyrics_item_warn", core.Obj{"name": name, "detail": err.Error()})
+		j.EmitItem(EventFailed, core.Obj{"id": core.Str(rec["id"]), "name": name,
+			"reason_code": "auto_lyrics_item_warn", "reason": err.Error(),
+			"reason_params": core.DetailParams(err)})
 		return
 	}
 	lrcPath := core.Str(rec["lrc_path"])
@@ -225,6 +242,8 @@ func (a *autoRun) saveDownloaded(rec core.Obj, pr *match.PickResult, base core.O
 	}
 	j.LogP("info", fmt.Sprintf("%s：%s写入 %d 行（%s，%s）", name, action, lines, pr.Cand.Source, pr.How),
 		actionCode, core.Obj{"name": name, "lines": lines, "source": pr.Cand.Source, "how": pr.How})
+	j.EmitItem(EventDone, core.Obj{"id": core.Str(rec["id"]), "name": name,
+		"reason_code": actionCode, "details": fmt.Sprintf("%s %d 行（%s）", action, lines, pr.Cand.Source)})
 }
 
 // ---------------- 本地修复 + 统一格式 ----------------

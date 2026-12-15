@@ -252,6 +252,16 @@ func (j *Job) claimRunning() bool {
 }
 
 func (j *Job) Snapshot() core.Obj {
+	return j.snapshot(0)
+}
+
+// SnapshotAfter 只返回 seq > after 的事件，供客户端增量拉取，避免每秒轮询
+// 重复传输整段事件流；after <= 0 等价于 Snapshot。
+func (j *Job) SnapshotAfter(after int) core.Obj {
+	return j.snapshot(after)
+}
+
+func (j *Job) snapshot(after int) core.Obj {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	end := j.Ended
@@ -270,6 +280,13 @@ func (j *Job) Snapshot() core.Obj {
 	for _, it := range j.LiveItems {
 		live = append(live, it)
 	}
+	events := make([]interface{}, 0, len(j.Events))
+	for _, ev := range j.Events {
+		if after > 0 && int(core.NumOr(ev["seq"], 0)) <= after {
+			continue
+		}
+		events = append(events, ev)
+	}
 	// summary 必须深拷贝：AddSummary 会在任务锁外原地写这个 map，
 	// 而 /api/jobs 每秒都在把快照序列化成 JSON。共享 map 会触发
 	// "concurrent map read and map write" 这种 fatal error（进程直接退出）。
@@ -278,6 +295,7 @@ func (j *Job) Snapshot() core.Obj {
 		"stage": j.Stage, "progress": j.Progress, "total": j.Total,
 		"elapsed": elapsed, "message": j.Message, "logs": logs,
 		"summary": core.CloneObj(j.Summary), "live_items": live,
+		"events": events, "event_seq": j.EventSeq,
 	}
 	if j.MessageCode != "" {
 		out["message_code"] = j.MessageCode

@@ -105,6 +105,8 @@ func (a *autoRun) fixOne(i, total int, id string, b *fixBatch) {
 	}
 	j.LogP("info", name+"："+strings.Join(details, "；"),
 		"auto_fix_item_done", core.Obj{"name": name, "details": strings.Join(details, "；")})
+	j.EmitItem(EventDone, core.Obj{"id": id, "name": name,
+		"reason_code": "auto_fix_item_done", "details": strings.Join(details, "；")})
 	if a.dryRun {
 		a.fixed++
 		return
@@ -183,6 +185,8 @@ func (a *autoRun) runActs(rec core.Obj, acts []string) []string {
 			}
 			j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
 				"auto_fix_item_warn", core.Obj{"name": name, "action": label, "action_code": act, "detail": err.Error()})
+			j.EmitItem(EventFailed, core.Obj{"id": core.Str(rec["id"]), "name": name, "action": act,
+				"reason_code": "auto_fix_item_warn", "reason": err.Error(), "reason_params": core.DetailParams(err)})
 			continue
 		}
 		details = append(details, msg)
@@ -245,6 +249,8 @@ func (a *autoRun) formatOne(i, total int, t core.Obj, b *fmtBatch) {
 	if err != nil {
 		a.j.LogP("warn", name+" · 统一格式："+err.Error(),
 			"format_item_error", core.Obj{"name": name, "detail": err.Error()})
+		a.j.EmitItem(EventFailed, core.Obj{"id": core.Str(rec["id"]), "name": name,
+			"reason_code": "format_item_error", "reason": err.Error(), "reason_params": core.DetailParams(err)})
 		return
 	}
 	if !changed {
@@ -258,6 +264,7 @@ func (a *autoRun) formatOne(i, total int, t core.Obj, b *fmtBatch) {
 	}
 	a.j.LogP("info", name+"：已按简繁/中英/抬头设置统一"+suffix,
 		doneCode, core.Obj{"name": name})
+	a.j.EmitItem(EventDone, core.Obj{"id": core.Str(rec["id"]), "name": name, "reason_code": doneCode})
 	if a.dryRun {
 		a.formatted++
 		return

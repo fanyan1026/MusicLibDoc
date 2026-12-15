@@ -260,6 +260,8 @@ func (r *scanRun) guardEmpty(releaseSlot func()) bool {
 		"skipped_count": len(r.res.SkippedDirs), "skipped_dirs": capSkippedDirs(r.res.SkippedDirs),
 		"skipped_dirs_total": len(r.res.SkippedDirs),
 	})
+	r.j.EmitEvent(EventStage, "scan_no_audio", "未发现音频文件：曲库未改动",
+		core.Obj{"previous": len(r.prevTracks), "count": len(r.res.SkippedDirs)})
 	r.j.SetStage("完成", "未发现音频文件 · 曲库未改动")
 	releaseSlot()
 	r.j.SetStatus("done")
@@ -281,6 +283,10 @@ func (r *scanRun) preserveSkipped() {
 		r.j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的旧记录已保留（Total %d 首）。前 20 个：%s",
 			r.skippedCount, kept, strings.Join(skippedTop, "；")),
 			"scan_dirs_skipped", core.Obj{"count": r.skippedCount, "kept": kept, "top": strings.Join(skippedTop, "; ")})
+		// 跳过目录是「本次结果可能不完整」的核心信号，单独发一条阶段事件，
+		// 客户端不必再解析日志文本判断扫描是否漏了目录。
+		r.j.EmitEvent(EventStage, "scan_dirs_skipped", fmt.Sprintf("有 %d 个目录读取失败，旧记录已保留", r.skippedCount),
+			core.Obj{"count": r.skippedCount, "kept": kept})
 	}
 	// 空目录本身可以是正常状态，但「上次有曲目、本次整根为 0」更像 NAS
 	// 挂载点后的空目录。保留该根旧记录，其它正常根仍按本次结果更新。
@@ -289,6 +295,8 @@ func (r *scanRun) preserveSkipped() {
 		r.j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录，防止空挂载点误删曲库：%s",
 			len(r.emptyRoots), kept, strings.Join(r.emptyRoots, "；")),
 			"scan_empty_roots", core.Obj{"count": len(r.emptyRoots), "kept": kept, "roots": strings.Join(r.emptyRoots, "; ")})
+		r.j.EmitEvent(EventStage, "scan_empty_roots", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首", len(r.emptyRoots)),
+			core.Obj{"count": len(r.emptyRoots), "kept": kept})
 	}
 }
 
@@ -385,6 +393,7 @@ func (r *scanRun) commitDB() bool {
 	}); err != nil {
 		r.j.LogP("error", "Failed to write the library: "+err.Error(),
 			"scan_save_failed", core.Obj{"detail": err.Error()})
+		r.j.EmitEvent(EventStage, "scan_save_failed", "曲库写入失败："+err.Error(), core.DetailParams(err))
 		r.j.SetStatus("error")
 		return false
 	}
@@ -417,6 +426,11 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 	})
 	// summary 只带前 200 条跳过目录，完整清单留给 /api/scan/skipped 下载。
 	SaveScanDiag(r.j.ID, r.j.Title, r.res.SkippedDirs, r.emptyRoots, r.res.BadRoots)
+	// 扫描没有「逐曲目结果」，用一条阶段事件承载整体结论，客户端不必从
+	// summary/日志两条路径各解析一遍。
+	r.j.EmitEvent(EventStage, scanCode, fmt.Sprintf("扫描完成：曲目 %d 首", len(r.res.Tracks)),
+		core.Obj{"tracks": len(r.res.Tracks), "added": r.added, "removed": r.removed,
+			"skipped": r.skippedCount, "full": r.full})
 	// 任务状态置 done 时自动刮削会立刻接着启动全自动；先释放扫描槽位，
 	// 避免它看到 done 后抢不到槽位而白跳过一轮。releaseSlot 幂等，
 	// defer 不会把之后新任务抢到的槽位清掉。
