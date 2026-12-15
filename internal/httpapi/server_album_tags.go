@@ -161,66 +161,122 @@ func decodeCoverRaw(raw string) ([]byte, *tagEditFail) {
 
 // runTagEdit 选定目标曲目并逐首应用；目录不在曲库 / 勾选曲目不在目录下时直接返回。
 func runTagEdit(w http.ResponseWriter, req tagEditReq) (tagEditResult, bool) {
-	dirNorm := filepath.Clean(req.dir)
-	// 只认曲库里真实存在的目录，杜绝传任意路径写盘；传了 ids 时再按勾选集合过滤。
-	targets := selectTagEditTargets(jobs.TrackList(), dirNorm, req.idSet)
-	if len(targets) == 0 {
-		if req.idSet != nil {
-			WriteErrC(w, 404, "directory_tracks_not_found", "所选曲目不在该目录下（或目录不在曲库中）", nil)
-		} else {
-			WriteErrC(w, 404, "directory_empty", "该目录下没有曲目（或目录不在曲库中）", nil)
-		}
+	targets, ok := selectTagEditTargetsOrFail(w, req)
+	if !ok {
 		return tagEditResult{}, false
 	}
 	// 选中封面到写库完成之间钉住缓存文件（SaveTrackBatch 在 handler 末尾）。
-	var pins []func()
-	defer func() {
-		for _, unpin := range pins {
-			unpin()
-		}
-	}()
-	res := tagEditResult{
-		recs:        make([]core.Obj, 0, len(targets)),
-		bases:       make([]core.Obj, 0, len(targets)),
-		failed:      []string{},
-		failedItems: []core.Obj{},
-	}
+	var pins tagPins
+	defer pins.release()
+	res := newTagEditResult(len(targets))
 	for _, t := range targets {
 		rec, pin, fail, skipped := tagEditOne(t, req)
-		if pin != nil {
-			pins = append(pins, pin)
-		}
-		if fail != nil {
-			res.fail(t, fail)
-			continue
-		}
-		if skipped {
-			continue
-		}
-		if core.Str(rec["album"]) != core.Str(t["album"]) {
-			res.tagsChanged = true
-		}
-		if core.Str(rec["album_artist_tag"]) != core.Str(t["album_artist_tag"]) {
-			res.tagsChanged = true
-			res.artistChanged = true
-		}
-		res.recs = append(res.recs, rec)
-		res.bases = append(res.bases, t)
-		res.changed++
+		res.collectOne(t, rec, pin, fail, skipped, &pins)
 	}
 	return res, true
 }
 
+// selectTagEditTargetsOrFail 只认曲库里真实存在的目录，杜绝传任意路径写盘；
+// 传了 ids 时再按勾选集合过滤。一个目标都没有时直接写出 404。
+func selectTagEditTargetsOrFail(w http.ResponseWriter, req tagEditReq) ([]core.Obj, bool) {
+	targets := selectTagEditTargets(jobs.TrackList(), filepath.Clean(req.dir), req.idSet)
+	if len(targets) > 0 {
+		return targets, true
+	}
+	if req.idSet != nil {
+		WriteErrC(w, 404, "directory_tracks_not_found", "所选曲目不在该目录下（或目录不在曲库中）", nil)
+	} else {
+		WriteErrC(w, 404, "directory_empty", "该目录下没有曲目（或目录不在曲库中）", nil)
+	}
+	return nil, false
+}
+
+func newTagEditResult(n int) tagEditResult {
+	return tagEditResult{
+		recs:        make([]core.Obj, 0, n),
+		bases:       make([]core.Obj, 0, n),
+		failed:      []string{},
+		failedItems: []core.Obj{},
+	}
+}
+
+// collectOne 把单首处理结果并入批次：失败记账、跳过两项都不计数，只有真正
+// 写成功的曲目才更新「是否改了专辑字段」标志，供 handler 决定整组重算 album_id。
+func (res *tagEditResult) collectOne(t, rec core.Obj, pin func(), fail *tagEditFail, skipped bool, pins *tagPins) {
+	pins.add(pin)
+	if fail != nil {
+		res.fail(t, fail)
+		return
+	}
+	if skipped {
+		return
+	}
+	if core.Str(rec["album"]) != core.Str(t["album"]) {
+		res.tagsChanged = true
+	}
+	if core.Str(rec["album_artist_tag"]) != core.Str(t["album_artist_tag"]) {
+		res.tagsChanged = true
+		res.artistChanged = true
+	}
+	res.recs = append(res.recs, rec)
+	res.bases = append(res.bases, t)
+	res.changed++
+}
+
 func (res *tagEditResult) fail(t core.Obj, f *tagEditFail) {
+	appendTagFail(&res.failed, &res.failedItems, t, f)
+}
+
+// tagPins 收集本批「封面缓存文件」的 pin，统一在写库完成后解锁。
+// 失败路径也必须解锁，否则缓存文件被永久钉住，手动 GC 再也删不掉。
+type tagPins []func()
+
+func (p *tagPins) add(pin func()) {
+	if pin != nil {
+		*p = append(*p, pin)
+	}
+}
+
+func (p tagPins) release() {
+	for _, unpin := range p {
+		unpin()
+	}
+}
+
+// appendTagFail 记录单首失败：中文说明进 failed，结构化条目进 error_items。
+func appendTagFail(failed *[]string, items *[]core.Obj, t core.Obj, f *tagEditFail) {
 	name := core.Str(t["name"])
 	p := core.Obj{"name": name}
 	for k, v := range f.params {
 		p[k] = v
 	}
-	res.failed = append(res.failed, name+"："+f.msg)
-	res.failedItems = append(res.failedItems, core.Obj{
+	*failed = append(*failed, name+"："+f.msg)
+	*items = append(*items, core.Obj{
 		"error_code": f.code, "params": p, "error": name + "：" + f.msg,
 	})
+}
+
+// tagWriteTarget 校验曲目可写并返回音频路径。预检（dry-run）也要如实报出
+// 这两类失败：否则预检通过、实写却跳过，对用户的承诺对不上。
+func tagWriteTarget(t core.Obj) (string, *tagEditFail) {
+	if b, _ := t["tag_writable"].(bool); !b {
+		return "", &tagEditFail{code: "tags_unsupported_format", msg: "该格式不支持写标签"}
+	}
+	path := core.Str(t["path"])
+	if path == "" {
+		return "", &tagEditFail{code: "path_empty", msg: "路径为空"}
+	}
+	return path, nil
+}
+
+// tagWriteTags 写文本标签与内嵌封面（media 层做 staging + 校验 + rename）。
+// 文本与封面必须同一次调用写入：分开写会让 WAV/FLAC 被重写两遍，中途失败
+// 会留下「标签已改、封面没写」的半成品。
+func tagWriteTags(path string, updates map[string]string, cover []byte) *tagEditFail {
+	if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
+		return &tagEditFail{code: "tag_write_failed", msg: "写标签失败 " + err.Error(), params: tagDetail(err)}
+	}
+	return nil
 }
 
 // tagEditOne 处理单首曲目：算出改动 → 校验可写 → 写标签 → 写封面 → 回填字段。
@@ -232,42 +288,25 @@ func tagEditOne(t core.Obj, req tagEditReq) (rec core.Obj, pin func(), fail *tag
 	if len(updates) == 0 && !req.coverIntent {
 		return nil, nil, nil, true
 	}
-	// 不可写/无路径的曲目在 dry-run 也要计入 failed：预检的职责就是
-	// 真实预告「哪些会失败」，否则预检通过、实写却跳过，承诺对不上。
-	if b, _ := t["tag_writable"].(bool); !b {
-		return nil, nil, &tagEditFail{code: "tags_unsupported_format", msg: "该格式不支持写标签"}, false
-	}
-	path := core.Str(t["path"])
-	if path == "" {
-		return nil, nil, &tagEditFail{code: "path_empty", msg: "路径为空"}, false
+	path, fail := tagWriteTarget(t)
+	if fail != nil {
+		return nil, nil, fail, false
 	}
 	if req.dryRun {
 		return nil, nil, nil, false
 	}
-	if err := media.WriteAudioTagsWithCover(path, updates, req.cover, nil, false); err != nil {
-		return nil, nil, &tagEditFail{code: "tag_write_failed", msg: "写标签失败 " + err.Error(), params: tagDetail(err)}, false
+	if fail := tagWriteTags(path, updates, req.cover); fail != nil {
+		return nil, nil, fail, false
 	}
 	rec = core.CopyObj(t)
-	var coverFail *tagEditFail
 	if len(req.cover) > 0 {
+		var coverFail *tagEditFail
 		rec, pin, coverFail = tagEditWriteCover(rec, path, req.cover)
 		if coverFail != nil {
 			return rec, pin, coverFail, false
 		}
 	}
-	if v, ok := updates["album"]; ok {
-		rec["album"] = v
-		rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
-		rec["album_display"] = rec["album_name"]
-		rec["is_single"] = false
-	}
-	if v, ok := updates["album_artist"]; ok {
-		rec["album_artist_tag"] = v
-		rec["album_artist"] = scan.ArtistMainOf(v)
-	}
-	if v, ok := updates["artist"]; ok {
-		applyTrackArtistFields(rec, v)
-	}
+	applyTagEditFields(rec, updates)
 	return rec, pin, nil, false
 }
 

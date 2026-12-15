@@ -10,7 +10,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -103,52 +102,46 @@ func decodeAlbumMetaEdit(w http.ResponseWriter, body core.Obj) (albumMetaEditReq
 }
 
 func runAlbumMetaEdit(w http.ResponseWriter, req albumMetaEditReq) (albumMetaEditResult, bool) {
-	res := albumMetaEditResult{
-		recs:        make([]core.Obj, 0, len(req.albumTracks)),
-		bases:       make([]core.Obj, 0, len(req.albumTracks)),
-		failed:      []string{},
-		failedItems: []core.Obj{},
-	}
 	// 选中封面到写库完成之间钉住缓存文件，避免并发手动 GC 把旧缓存删掉后
 	// 曲库落库指向不存在的文件。SaveTrackBatch 在 handler 里，defer 到最后才 unpin。
-	var pins []func()
-	defer func() {
-		for _, unpin := range pins {
-			unpin()
-		}
-	}()
+	var pins tagPins
+	defer pins.release()
+	res := newAlbumMetaEditResult(len(req.albumTracks))
 	for _, t := range req.albumTracks {
-		out := albumMetaOne(t, req)
-		if out.pin != nil {
-			pins = append(pins, out.pin)
-		}
-		if out.fail != nil {
-			res.fail(t, out.fail)
-			continue
-		}
-		if out.skipped {
-			continue
-		}
-		res.tagsChanged = res.tagsChanged || out.tagsChanged
-		// 只在实际写成功后才记入 override 标志，预检/failed 不动元数据。
-		res.ovAlbumChanged = res.ovAlbumChanged || out.ovAlbum
-		res.ovArtistChanged = res.ovArtistChanged || out.ovArtist
-		res.recs = append(res.recs, out.rec)
-		res.bases = append(res.bases, t)
+		res.collectOne(t, albumMetaOne(t, req), &pins)
 	}
 	return res, true
 }
 
-func (res *albumMetaEditResult) fail(t core.Obj, f *tagEditFail) {
-	name := core.Str(t["name"])
-	p := core.Obj{"name": name}
-	for k, v := range f.params {
-		p[k] = v
+func newAlbumMetaEditResult(n int) albumMetaEditResult {
+	return albumMetaEditResult{
+		recs:        make([]core.Obj, 0, n),
+		bases:       make([]core.Obj, 0, n),
+		failed:      []string{},
+		failedItems: []core.Obj{},
 	}
-	res.failed = append(res.failed, name+"："+f.msg)
-	res.failedItems = append(res.failedItems, core.Obj{
-		"error_code": f.code, "params": p, "error": name + "：" + f.msg,
-	})
+}
+
+// collectOne 把单首结果并入批次：失败记账、跳过不计数，只有真正写成功才累计
+// 「专辑名/专辑艺人被单曲覆盖改掉」标志——预检与失败都不能动元数据判定。
+func (res *albumMetaEditResult) collectOne(t core.Obj, out albumMetaOneOut, pins *tagPins) {
+	pins.add(out.pin)
+	if out.fail != nil {
+		res.fail(t, out.fail)
+		return
+	}
+	if out.skipped {
+		return
+	}
+	res.tagsChanged = res.tagsChanged || out.tagsChanged
+	res.ovAlbumChanged = res.ovAlbumChanged || out.ovAlbum
+	res.ovArtistChanged = res.ovArtistChanged || out.ovArtist
+	res.recs = append(res.recs, out.rec)
+	res.bases = append(res.bases, t)
+}
+
+func (res *albumMetaEditResult) fail(t core.Obj, f *tagEditFail) {
+	appendTagFail(&res.failed, &res.failedItems, t, f)
 }
 
 // albumMetaOneOut 是单首曲目一次编辑的结果：写出的 rec、需要 pin 的封面、
@@ -172,16 +165,12 @@ func albumMetaOne(t core.Obj, req albumMetaEditReq) albumMetaOneOut {
 	if len(updates) == 0 && len(cover) == 0 {
 		return albumMetaOneOut{skipped: true}
 	}
-	if b, _ := t["tag_writable"].(bool); !b {
-		return albumMetaOneOut{fail: &tagEditFail{code: "tags_unsupported_format", msg: "该格式不支持写标签"}}
+	path, fail := tagWriteTarget(t)
+	if fail != nil {
+		return albumMetaOneOut{fail: fail}
 	}
-	path := core.Str(t["path"])
-	if path == "" {
-		return albumMetaOneOut{fail: &tagEditFail{code: "path_empty", msg: "路径为空"}}
-	}
-	// 写标签由 media 层做 staging + 校验 + rename，不再额外留底。
-	if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
-		return albumMetaOneOut{fail: &tagEditFail{code: "tag_write_failed", msg: "写标签失败 " + err.Error(), params: tagDetail(err)}}
+	if fail := tagWriteTags(path, updates, cover); fail != nil {
+		return albumMetaOneOut{fail: fail}
 	}
 	rec := core.CopyObj(t)
 	var pin func()
@@ -192,7 +181,7 @@ func albumMetaOne(t core.Obj, req albumMetaEditReq) albumMetaOneOut {
 			return albumMetaOneOut{rec: rec, pin: pin, fail: coverFail}
 		}
 	}
-	albumMetaApplyFields(rec, updates)
+	applyTagEditFields(rec, updates)
 	return albumMetaOneOut{
 		rec: rec, pin: pin,
 		tagsChanged: updates["album"] != "" || updates["album_artist"] != "",
@@ -234,8 +223,9 @@ func albumMetaUpdates(t core.Obj, ov core.Obj, hasOv bool, req albumMetaEditReq)
 	return updates, cover, ovAlbum, ovArtist, fail
 }
 
-// albumMetaApplyFields 把标签改动回填到曲库记录，保持展示字段与扫描口径一致。
-func albumMetaApplyFields(rec core.Obj, updates map[string]string) {
+// applyTagEditFields 把标签改动回填到曲库记录，保持展示字段与扫描口径一致。
+// 专辑级与目录级批量改标签共用这一份口径，避免两边字段回填慢慢跑偏。
+func applyTagEditFields(rec core.Obj, updates map[string]string) {
 	if v, ok := updates["album"]; ok {
 		rec["album"] = v
 		rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
@@ -250,9 +240,7 @@ func albumMetaApplyFields(rec core.Obj, updates map[string]string) {
 		rec["title"] = v
 	}
 	if v, ok := updates["artist"]; ok {
-		rec["artist"] = v
-		rec["artist_main"] = scan.ArtistMainOf(v)
-		rec["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(v))
+		applyTrackArtistFields(rec, v)
 	}
 	if v, ok := updates["track"]; ok {
 		rec["track_no"] = v
