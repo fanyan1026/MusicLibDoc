@@ -499,12 +499,13 @@ func (c *inspectCtx) checkBilingual(parsed core.Parsed) {
 
 // splitBilingual 按「有没有官方译文这个真值证据」把配对分成两堆：
 // strong 可直接整理；weak 只提示。
-// 已知平台明确没有官方译文（transKnown && !trans）时，中英分行更可能是原词里本来就
-// 夹英文、或者粉丝加的注脚，不算「双语未整理」，降级成只提示——否则一键整理会把
-// 原词改成「英文在上、中文在下」的译文格式，等于改坏歌词。
+// 判据统一成「只有平台确实给过译文才算强证据」：这时双行必然是原句+译文，可以放心
+// 整理。来源未知与「确认没有译文」同档——两者都是「没有证据」，不能因为歌词是从
+// 别处拷来的就换个标准；没有证据时中英分行更可能是原词本来就夹英文、或粉丝加的
+// 注脚，按「双语未整理」提供一键整理会把原词改成「英文在上、中文在下」的译文格式。
 func splitBilingual(bp []pair, transKnown, trans bool) (strong, weak []pair) {
 	for _, p := range bp {
-		if p.Kind == "inline" || (transKnown && !trans) {
+		if p.Kind == "inline" || !(transKnown && trans) {
 			weak = append(weak, p)
 			continue
 		}
@@ -545,12 +546,8 @@ func (c *inspectCtx) pushBilingualParts(bp []pair, dups int) {
 		if orders > 0 {
 			bits = append(bits, fmt.Sprintf("%d 处中文在上（应为英文在上）", orders))
 		}
-		title := "中英双语未统一："
-		if c.transKnown && c.trans {
-			// 平台给过译文，说明这两行确实是原句+译文，可以放心整理。
-			title = "平台有官方译文，但中英双语未统一："
-		}
-		c.push("bilingual_unmerged", "low", title+strings.Join(bits, "；"),
+		c.push("bilingual_unmerged", "low",
+			"平台有官方译文，但中英双语未统一："+strings.Join(bits, "；"),
 			"merge_bilingual", Obj{"pairs": gaps + orders, "dups": dups})
 	}
 	if inlines > 0 || downgraded > 0 {
@@ -559,7 +556,13 @@ func (c *inspectCtx) pushBilingualParts(bp []pair, dups int) {
 			bits = append(bits, fmt.Sprintf("%d 处中英写在同一行", inlines))
 		}
 		if downgraded > 0 {
-			bits = append(bits, fmt.Sprintf("%d 处中英分行但没有官方译文（多半是原词或注脚）", downgraded))
+			// 没有真值证据时不替用户下结论：确认没有译文的与来源未知的，都只说
+			// 「没有证据」，引导用户自己看，而不是让他以为这一定是原词。
+			why := "未确认有官方译文"
+			if c.transKnown && !c.trans {
+				why = "没有官方译文"
+			}
+			bits = append(bits, fmt.Sprintf("%d 处中英分行但%s（多半是原词或注脚）", downgraded, why))
 		}
 		c.push("bilingual_suspect", "low", "疑似双语："+strings.Join(bits, "；"),
 			"merge_bilingual", Obj{"pairs": inlines + downgraded, "dups": dups})

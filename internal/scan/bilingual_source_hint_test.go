@@ -13,19 +13,20 @@ import (
 func TestSplitBilingualDowngradesWithoutOfficialTranslation(t *testing.T) {
 	bp := []pair{{Kind: "gap"}, {Kind: "order"}, {Kind: "inline"}}
 
+	// 判据统一：只有「平台确实给过译文」才算强证据，来源未知与确认没有译文同档。
 	strong, weak := splitBilingual(bp, false, false)
-	if len(strong) != 2 || len(weak) != 1 {
-		t.Fatalf("来源未知时分行形态仍算强证据：strong=%d weak=%d", len(strong), len(weak))
+	if len(strong) != 0 || len(weak) != 3 {
+		t.Fatalf("来源未知时全部只能提示：strong=%d weak=%d", len(strong), len(weak))
 	}
 
 	strong, weak = splitBilingual(bp, true, false)
 	if len(strong) != 0 || len(weak) != 3 {
-		t.Fatalf("平台明确没有译文时应全部降级为提示：strong=%d weak=%d", len(strong), len(weak))
+		t.Fatalf("平台确认没有译文时全部只能提示：strong=%d weak=%d", len(strong), len(weak))
 	}
 
 	strong, weak = splitBilingual(bp, true, true)
 	if len(strong) != 2 || len(weak) != 1 {
-		t.Fatalf("有官方译文时照旧可整理：strong=%d weak=%d", len(strong), len(weak))
+		t.Fatalf("有官方译文时分行形态可整理、同行混排仍只提示：strong=%d weak=%d", len(strong), len(weak))
 	}
 }
 
@@ -57,12 +58,12 @@ func TestPushBilingualPartsUsesSourceHint(t *testing.T) {
 		t.Fatalf("有官方译文时该报未整理：%+v", c2.issues)
 	}
 
-	// 来源未知：行为不变。
+	// 来源未知：与「确认没有译文」同档，同样只提示。
 	c3 := &inspectCtx{rec: Obj{}}
 	c3.pushBilingualParts([]pair{{Kind: "gap"}, {Kind: "inline"}}, 0)
 	codes = issueCodes(c3)
-	if codes["bilingual_unmerged"] != 1 || codes["bilingual_suspect"] != 1 {
-		t.Fatalf("来源未知时两级问题都要出现：%+v", c3.issues)
+	if codes["bilingual_unmerged"] != 0 || codes["bilingual_suspect"] != 1 {
+		t.Fatalf("来源未知时只能报疑似双语：%+v", c3.issues)
 	}
 }
 
