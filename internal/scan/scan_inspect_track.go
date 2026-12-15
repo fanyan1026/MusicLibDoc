@@ -55,7 +55,14 @@ func lyricDiff(entries []Entry, inlineText string) (int, int, int, bool) {
 	return len(b), len(a), diff, true
 }
 func InspectTrack(path, lrcPath string, cfg Obj) Obj {
-	return inspectTrackWithCovers(path, lrcPath, cfg, nil)
+	return inspectTrackWithCovers(path, lrcPath, cfg, nil, nil)
+}
+
+// InspectTrackWithHint 与 InspectTrack 相同，额外带一条「歌词来源」提示。
+// 目前只认 hint["lrc_trans"]（布尔）：为 true/false 时表示这个应用已经知道
+// 这份歌词有没有合入平台官方译文，nil 表示未知（手工放进来的歌词、外站歌词都属此列）。
+func InspectTrackWithHint(path, lrcPath string, cfg, hint Obj) Obj {
+	return inspectTrackWithCovers(path, lrcPath, cfg, nil, hint)
 }
 
 // audioReadErrorKey 是 InspectTrack 的内部状态，不写曲库。RecheckTrack 需要知道
@@ -86,6 +93,10 @@ type inspectCtx struct {
 
 	biMode    string
 	writeInst bool
+	// transKnown/trans 来自 InspectTrackWithHint：true 表示这份歌词合入了平台官方译文。
+	// 只有来源明确的歌词才走加权判定，未知来源照旧按形态判。
+	transKnown bool
+	trans      bool
 
 	audio   *media.AudioInfo
 	readErr error
@@ -129,7 +140,7 @@ type inspectCtx struct {
 	issues []Obj
 }
 
-func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCoverSession) Obj {
+func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCoverSession, hint Obj) Obj {
 	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
 	c := &inspectCtx{
 		path:      path,
@@ -138,6 +149,9 @@ func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCover
 		covers:    covers,
 		biMode:    core.NormalizeBiMode(core.Str(cfg["bi"])),
 		writeInst: writeInst,
+	}
+	if v, ok := hint["lrc_trans"].(bool); ok {
+		c.transKnown, c.trans = true, v
 	}
 	c.loadAudio()
 	c.deriveNames()
@@ -483,21 +497,45 @@ func (c *inspectCtx) checkBilingual(parsed core.Parsed) {
 	}
 }
 
+// splitBilingual 按「有没有官方译文这个真值证据」把配对分成两堆：
+// strong 可直接整理；weak 只提示。
+// 已知平台明确没有官方译文（transKnown && !trans）时，中英分行更可能是原词里本来就
+// 夹英文、或者粉丝加的注脚，不算「双语未整理」，降级成只提示——否则一键整理会把
+// 原词改成「英文在上、中文在下」的译文格式，等于改坏歌词。
+func splitBilingual(bp []pair, transKnown, trans bool) (strong, weak []pair) {
+	for _, p := range bp {
+		if p.Kind == "inline" || (transKnown && !trans) {
+			weak = append(weak, p)
+			continue
+		}
+		strong = append(strong, p)
+	}
+	return strong, weak
+}
+
 // pushBilingualParts 按 inline/gap/order 三类分别计数，再分成两级问题：
 // 强形态（中英各占一条时间轴、顺序不对）报 bilingual_unmerged，可直接整理；
 // 弱形态（中英写在同一行）报 bilingual_suspect，只做提醒——同行混排分不清
 // 「合并式译文」和「原句本来就中英混写」，不该和确定的双语混为一谈。
+// 已知没有官方译文时，gap/order 也归到弱形态（见 splitBilingual）。
 func (c *inspectCtx) pushBilingualParts(bp []pair, dups int) {
-	inlines, gaps, orders := 0, 0, 0
-	for _, p := range bp {
+	strong, weak := splitBilingual(bp, c.transKnown, c.trans)
+	gaps, orders := 0, 0
+	for _, p := range strong {
 		switch p.Kind {
-		case "inline":
-			inlines++
 		case "gap":
 			gaps++
 		case "order":
 			orders++
 		}
+	}
+	inlines, downgraded := 0, 0
+	for _, p := range weak {
+		if p.Kind == "inline" {
+			inlines++
+			continue
+		}
+		downgraded++
 	}
 	if gaps > 0 || orders > 0 {
 		var bits []string
@@ -507,13 +545,24 @@ func (c *inspectCtx) pushBilingualParts(bp []pair, dups int) {
 		if orders > 0 {
 			bits = append(bits, fmt.Sprintf("%d 处中文在上（应为英文在上）", orders))
 		}
-		c.push("bilingual_unmerged", "low", "中英双语未统一："+strings.Join(bits, "；"),
+		title := "中英双语未统一："
+		if c.transKnown && c.trans {
+			// 平台给过译文，说明这两行确实是原句+译文，可以放心整理。
+			title = "平台有官方译文，但中英双语未统一："
+		}
+		c.push("bilingual_unmerged", "low", title+strings.Join(bits, "；"),
 			"merge_bilingual", Obj{"pairs": gaps + orders, "dups": dups})
 	}
-	if inlines > 0 {
-		c.push("bilingual_suspect", "low",
-			fmt.Sprintf("疑似双语：%d 处中英写在同一行", inlines),
-			"merge_bilingual", Obj{"pairs": inlines, "dups": dups})
+	if inlines > 0 || downgraded > 0 {
+		var bits []string
+		if inlines > 0 {
+			bits = append(bits, fmt.Sprintf("%d 处中英写在同一行", inlines))
+		}
+		if downgraded > 0 {
+			bits = append(bits, fmt.Sprintf("%d 处中英分行但没有官方译文（多半是原词或注脚）", downgraded))
+		}
+		c.push("bilingual_suspect", "low", "疑似双语："+strings.Join(bits, "；"),
+			"merge_bilingual", Obj{"pairs": inlines + downgraded, "dups": dups})
 	}
 }
 
@@ -567,6 +616,11 @@ func (c *inspectCtx) finish() {
 	c.rec["album_artist_tag"] = strings.TrimSpace(c.audio.AlbumArtist)
 	c.rec["album_name"] = c.albumDisplay
 	c.rec["dir_album_raw"] = c.dirAlbumRaw
+	// 来源标记要原样写回记录：全库扫描的三方合并按「旧记录有、新记录没有」删字段，
+	// 不写回来，重扫一次这个证据就丢了，「平台明确没有译文」的降级判断随之失效。
+	if c.transKnown {
+		c.rec["lrc_trans"] = c.trans
+	}
 	SetIssues(c.rec, c.issues)
 	RecomputeStatus(c.rec)
 }

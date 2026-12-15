@@ -414,6 +414,19 @@ func (c *scanCtx) lookupOld(id string) (Obj, string) {
 	return nil, ""
 }
 
+// transHintOf 把旧记录上的「官方译文」来源标记转成 inspect 提示。
+// 扫描只重算文件状态，不重新判定歌词来源，所以这个标记必须沿旧记录带进来；
+// 丢掉它会让「平台明确没有译文」的弱提示在每次全库扫描后变回强提示。
+func transHintOf(old Obj) Obj {
+	if old == nil {
+		return nil
+	}
+	if v, ok := old["lrc_trans"].(bool); ok {
+		return Obj{"lrc_trans": v}
+	}
+	return nil
+}
+
 // buildTrack 解析并合并旧记录状态，产出本次扫描的曲目记录。
 func (c *scanCtx) buildTrack(j scanJob, id string, old Obj, aliasFrom string) (Obj, string) {
 	lp := c.pair[j.path]
@@ -439,7 +452,7 @@ func (c *scanCtx) buildTrack(j scanJob, id string, old Obj, aliasFrom string) (O
 		return nil, ""
 	}
 	defer c.budget.release(weight)
-	rec := inspectTrackWithCovers(j.path, lp, c.cfg, c.covers)
+	rec := inspectTrackWithCovers(j.path, lp, c.cfg, c.covers, transHintOf(old))
 	if rec == nil {
 		return nil, ""
 	}

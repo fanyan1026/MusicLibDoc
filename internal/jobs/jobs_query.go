@@ -219,7 +219,13 @@ func keepOldCoverOnFlushFailure(fresh, rec core.Obj) {
 // 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
 func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 	path := core.Str(rec["path"])
-	fresh := scan.InspectTrack(path, lrcPath, cfg)
+	hint := core.Obj{}
+	if v, ok := rec["lrc_trans"].(bool); ok {
+		// 来源标记要带进复检：复检只重算文件状态，不重新拉歌词，丢了它
+		// 「平台明确没有译文」的降级判断就失效了。
+		hint["lrc_trans"] = v
+	}
+	fresh := scan.InspectTrackWithHint(path, lrcPath, cfg, hint)
 	audioReadFailed := scan.AudioReadFailed(fresh)
 	scan.ClearAudioReadError(fresh)
 	if audioReadFailed {
@@ -250,7 +256,7 @@ func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 		"album_artist_share", "artist_main", "artist_raw", "artist_feat", "artist_kind",
 		"instrumental", "instrumental_by", "manual", "perfect", "verify", "rules",
 		"fixed_actions", "prev_id", "lyric_review", "lyric_review_code", "lyric_review_params", "edited_at",
-		"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
+		"auto_sig", "auto_at", "auto_try", "auto_try_sig", "lrc_trans"} {
 		if v, ok := rec[k]; ok {
 			fresh[k] = v
 		}
