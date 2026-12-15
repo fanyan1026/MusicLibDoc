@@ -45,6 +45,18 @@ jobs:
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
 
+      - name: Install ffmpeg
+        # internal/cue 的拆分/裁剪用例靠 ffmpeg，缺了会 skip，覆盖率掉到 87.5%，
+        # 与「各环境最小值」基线打架；装上让两个 runner 和本机口径一致。
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            choco install ffmpeg -y --no-progress > /dev/null
+            echo "C:\\ProgramData\\chocolatey\\bin" >> "$GITHUB_PATH"
+          else
+            command -v ffmpeg > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+          fi
+
       - name: Test with coverage
         # 带 -coverprofile 跑同一批测试，顺带过覆盖率 ratchet：
         # 少跑一个用例、删掉几条断言都会被基线拦住。node_modules 里的 Go 代码
