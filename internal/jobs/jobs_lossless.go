@@ -112,7 +112,10 @@ func runLossless(j *Job, force bool, limit int) {
 	j.SetTotal(len(items))
 	if len(items) == 0 {
 		j.SetStageC("完成", "没有需要检测的曲目（都已是最新结论）", "lossless_nothing", nil)
-		j.SetSummary(core.Obj{"total": 0, "done": 0, "skipped": 0})
+		j.SetSummary(core.Obj{"total": 0, "done": 0})
+		// 先释放槽位再置 done：前端看到 done 立刻再点检测时不该被 409 卡一下。
+		j.ReleaseQueuedSlots()
+		j.SetStatus("done")
 		return
 	}
 	j.SetStageC("分析", fmt.Sprintf("逐首抽样频谱（%d 首）", len(items)), "lossless_analyze", core.Obj{"total": len(items)})
@@ -144,6 +147,9 @@ func runLossless(j *Job, force bool, limit int) {
 	j.SetStageC("完成", fmt.Sprintf("检测 %d 首：可疑 %d、升频 %d、有损 %d",
 		sink.doneCount(), sum["suspect"], sum["upsampled"], sum["fake"]),
 		"lossless_done", core.Obj{"done": sink.doneCount(), "fake": sum["fake"]})
+	// 同扫描任务：先放槽位再置 done，避免前端看到 done 后重新点检测拿到 409。
+	j.ReleaseQueuedSlots()
+	j.SetStatus("done")
 }
 
 // losslessSink 汇总并发探测的结果：计数、攒批写库、发事件。
