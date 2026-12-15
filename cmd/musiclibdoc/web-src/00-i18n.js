@@ -37,6 +37,7 @@ const I18N_TEXT = {
     "@job/job_lossless": "Lossless authenticity check",
     "ui.lossless.start": "Lossless authenticity check",
     "ui.lossless.recheck": "Re-check lossless authenticity",
+    "ui.lossless.recheck_hint": "Ignore existing verdicts and decode every lossless file again. Use it after changing the rules or when you suspect a verdict is stale.",
     "ui.lossless.menu_hint": "Decode short segments of each file and measure the spectrum to find lossy transcodes posing as lossless. Files with an existing verdict are skipped.",
     "ui.spectrum.action": "Spectrum",
     "ui.spectrum.action_hint": "Measure the high-frequency spectrum of this track to tell whether it is truly lossless. Read-only; files are not modified.",

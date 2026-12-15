@@ -68,7 +68,8 @@ function drawSpectrum(canvas, data) {
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
     ctx.fillText(db + " dB", 6, y + 4);
   }
-  for (let khz = 5; khz < nyq / 1000; khz += 5) {
+  // 右侧底部留给「奈奎斯特」标注，刻度只画到距奈奎斯特 3kHz 以内。
+  for (let khz = 5; khz * 1000 <= nyq - 3000; khz += 5) {
     const x = xOf(khz * 1000);
     ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
     ctx.fillText(khz + "k", x - 8, H - 8);

@@ -51,6 +51,7 @@ export function toolActionsTracksHtml(kind, nT) {
   }
   html += menuBtn("track_tag", tr("刮削标签") + sufT, { disabled: noneT, title: tr("用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词") })
     + menuBtn("lossless_scan", trId("ui.lossless.start", "真假无损检测"), { title: trId("ui.lossless.menu_hint", "逐一解码抽段算频谱，判断哪些「无损」其实是有损转码；已有结论的文件会跳过") })
+    + menuBtn("lossless_recheck", trId("ui.lossless.recheck", "重新检测真假无损"), { title: trId("ui.lossless.recheck_hint", "忽略已有结论，把全库无损文件重新解码算一遍；换过判据或怀疑结论过期时用") })
     + menuBtn("sel_all", tr("全选{tab}{n}", { tab: tabName, n: rows ? tr("（{n} 首）", { n: rows }) : "" }), { disabled: !rows })
     + menuBtn("sel_none", tr("取消全选"), { disabled: !rows || noneT });
   return html || `<span class="menu-empty">${tr("当前类目没有可用动作")}</span>`;
@@ -79,7 +80,8 @@ export function toolActionsAlbumsHtml(sub, nA, rowCount) {
       + menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
   }
   return html + menuBtn("album_tag", tr("刮削标签") + sufA, { disabled: noneA, title: tr("用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词") })
-    + menuBtn("lossless_scan", trId("ui.lossless.start", "真假无损检测"), { title: trId("ui.lossless.menu_hint", "逐一解码抽段算频谱，判断哪些「无损」其实是有损转码；已有结论的文件会跳过") });
+    + menuBtn("lossless_scan", trId("ui.lossless.start", "真假无损检测"), { title: trId("ui.lossless.menu_hint", "逐一解码抽段算频谱，判断哪些「无损」其实是有损转码；已有结论的文件会跳过") })
+    + menuBtn("lossless_recheck", trId("ui.lossless.recheck", "重新检测真假无损"), { title: trId("ui.lossless.recheck_hint", "忽略已有结论，把全库无损文件重新解码算一遍；换过判据或怀疑结论过期时用") });
 }
 
 /* 工具动作栏三类视图（纯计算）。 */
