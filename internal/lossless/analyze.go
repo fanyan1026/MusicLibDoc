@@ -49,6 +49,10 @@ type Verdict struct {
 	NyquistHz       float64
 	HFAttenuationDB float64
 	CliffDB         float64
+	// StepGapDB 是 22.05k 两侧 2kHz 的平均能量差（仅容器 ≥48k 时计算）；
+	// StepGap48DB 是 24k 两侧的同一量（仅容器 ≥96k 时计算）。
+	StepGapDB   float64
+	StepGap48DB float64
 	// EffectiveBits 是位深检测得到的有效位深；0 表示没测或不适用。
 	EffectiveBits int
 	Reasons       []string
@@ -94,22 +98,63 @@ func Analyze(samples []float64, rate int) Verdict {
 	}
 
 	v.HFAttenuationDB = hfAttenuationDB(smooth, binHz, v.NyquistHz)
+	// 台阶两侧能量差：只在容器采样率高于台阶频点时才计算。
+	if v.NyquistHz >= 23500 {
+		v.StepGapDB = stepGapDB(smooth, binHz, stepHz44k, v.NyquistHz)
+	}
+	if v.NyquistHz >= 46000 {
+		v.StepGap48DB = stepGapDB(smooth, binHz, stepHz48k, v.NyquistHz)
+	}
 	v.Level, v.Reasons = classify(v)
 	return v
+}
+
+// stepGapDB 求「台阶两侧 2kHz 的平均能量差」：split 以下 250Hz-2kHz 的均值
+// 减 split 以上 250Hz-2kHz 的均值。真升频在这一步会差出 10dB 以上，
+// 自然延伸到奈奎斯特的真无损两侧基本持平。
+func stepGapDB(smooth []float64, binHz, split, nyq float64) float64 {
+	belowLo, belowHi := split-2000, split-250
+	aboveLo := split + 250
+	aboveHi := math.Min(split+2000, nyq-500)
+	if aboveHi <= aboveLo+500 {
+		return 0
+	}
+	return bandMeanDB(smooth, binHz, belowLo, belowHi) - bandMeanDB(smooth, binHz, aboveLo, aboveHi)
 }
 
 // classify 按「先硬证据、后线索」的顺序给结论。
 func classify(v Verdict) (string, []string) {
 	nyq := v.NyquistHz
+
+	// 台阶：内容止于 22.05k/24k，容器却更高。这一步必须排在「没有断崖就判 ok」
+	// 之前——升频样本经过重采样滤波器，断崖可能只剩 9dB、CutoffHz=-1。
+	// 只在「没检出截止」或「截止正好压在台阶上」时启用：截止在 22.6k 这种
+	// 偏离台阶的位置，两侧能量差会被台阶上方的那段内容抬高，交给下面的
+	// 容差分支处理更准。
+	if v.CutoffHz < 0 || math.Abs(v.CutoffHz-stepHz44k) <= stepTolHz {
+		if nyq >= 23500 && v.StepGapDB >= stepGapMinDB {
+			return LevelUpsampled, []string{ReasonStep44k}
+		}
+		if nyq >= 46000 && v.StepGap48DB >= stepGapMinDB {
+			return LevelUpsampled, []string{ReasonStep48k}
+		}
+		if nyq >= 23500 && v.StepGapDB >= stepGapHintMinDB {
+			return LevelSuspect, []string{ReasonStepHint}
+		}
+	}
+
 	if v.CutoffHz < 0 {
+		// 内容一路延伸到奈奎斯特：真无损的典型形态。L3 高频衰减只作线索记录，
+		// 不降级——90 年代模拟母带在 16k 以上本来就有 20dB 以上的自然滚降，
+		// 拿它下调结论会把整代老录音全标成可疑（LosslessChecker 的 L3 也只是
+		// 「记入高级分析依据」，不改判定）。
 		if v.HFAttenuationDB > hfAttenSuspectDB {
-			return LevelSuspect, []string{ReasonHFAttenuated}
+			return LevelOK, []string{ReasonHFAttenuated}
 		}
 		return LevelOK, nil
 	}
 
-	// 44.1k 的天然上限出现在更高规格的容器里：升频。
-	// 这是「容器采样率更高、内容却没跟上」，与有损转码是两件事。
+	// 截止点正好落在 22.05k（44.1k 升 48k/96k）或 24k（48k 升 96k）：升频。
 	if nyq >= 23500 && v.CutoffHz >= 21000 {
 		if math.Abs(v.CutoffHz-stepHz44k) <= stepTolHz {
 			return LevelUpsampled, []string{ReasonStep44k}

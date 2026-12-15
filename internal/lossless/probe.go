@@ -285,6 +285,30 @@ func int32Samples(buf []byte, bits int) []int32 {
 	return out
 }
 
+// BandTable 返回 17-22kHz 每 500Hz 的平均电平（dB，相对满量程），
+// 取中间一段算。这是调阈值的辅助：SpectrumCliff 只有 20dB 时到底是不是
+// 「内容真的没了」，靠这张表判断。
+func BandTable(ffmpegPath, ffprobePath, file string) ([]float64, int) {
+	p, err := ProbeParams(ffprobePath, file)
+	if err != nil || p.Rate <= 0 || p.Duration <= 0 {
+		return nil, 0
+	}
+	starts := segmentStarts(p.Duration, segCount)
+	samples, err := decodeSegment(ffmpegPath, file, p.Rate, starts[len(starts)/2], segSeconds)
+	if err != nil {
+		return nil, p.Rate
+	}
+	db := welchDB(samples, frameSize, hannWindow(frameSize))
+	binHz := float64(p.Rate) / float64(frameSize)
+	nyq := float64(p.Rate) / 2
+	var out []float64
+	// 17k-26k 覆盖 44.1k/48k 的台阶，也够看到 96k 容器里 22.05k 之后到底空不空。
+	for hz := 17000.0; hz < 26000 && hz+500 <= nyq; hz += 500 {
+		out = append(out, bandMeanDB(db, binHz, hz, hz+500))
+	}
+	return out, p.Rate
+}
+
 func atoiSafe(s string) int {
 	n, err := strconv.Atoi(strings.TrimSpace(s))
 	if err != nil {

@@ -98,6 +98,22 @@ func TestNearStepButNotExactIsSuspect(t *testing.T) {
 	}
 }
 
+func TestUpsampleWithResamplerTailIsUpsampled(t *testing.T) {
+	// 真升频经过重采样滤波器后，22.05k 之上还留有 -90dB 级的滤波器尾巴，
+	// 断崖会被抹平（真机样本只剩 9dB），只能靠台阶两侧的能量差来认。
+	sig := shapedNoise(8192, 96000, 29, func(f float64) float64 {
+		if f <= 22050 {
+			return 1
+		}
+		return 0.00002
+	})
+	v := Analyze(sig, 96000)
+	if v.Level != LevelUpsampled || !hasReason(v.Reasons, ReasonStep44k) {
+		t.Fatalf("带滤波器尾巴的 44.1k 升频应判 upsampled，实际 %s（cutoff=%.0f gap=%.1f cliff=%.1f reasons=%v）",
+			v.Level, v.CutoffHz, v.StepGapDB, v.CliffDB, v.Reasons)
+	}
+}
+
 func TestGentleRolloffIsNotFake(t *testing.T) {
 	// 15k 之后每 kHz 掉约 5.7dB 的自然倾斜：没有断崖，不能判有损。
 	sig := shapedNoise(8192, 44100, 19, func(f float64) float64 {
@@ -111,6 +127,33 @@ func TestGentleRolloffIsNotFake(t *testing.T) {
 		t.Fatalf("平滑滚降不应判 fake（cutoff=%.0f cliff=%.1f hf=%.1f reasons=%v）",
 			v.CutoffHz, v.CliffDB, v.HFAttenuationDB, v.Reasons)
 	}
+}
+
+func TestHighFreqRolloffAloneStaysOK(t *testing.T) {
+	// 90 年代模拟母带的形态：内容顶到奈奎斯特，16k 以上自然滚降 40dB。
+	// 这是线索不是证据——L3 命中只记一条依据，不能把整代老录音标成可疑。
+	sig := shapedNoise(8192, 44100, 43, func(f float64) float64 {
+		if f <= 15000 {
+			return 1
+		}
+		return math.Pow(10, -((f-15000)/7000*40)/20)
+	})
+	v := Analyze(sig, 44100)
+	if v.Level != LevelOK {
+		t.Fatalf("纯高频滚降应判 ok，实际 %s（hf=%.1f reasons=%v）", v.Level, v.HFAttenuationDB, v.Reasons)
+	}
+	if !hasReason(v.Reasons, ReasonHFAttenuated) {
+		t.Fatalf("高频衰减超过 15dB 应作为线索记下来，实际 %v（hf=%.1f）", v.Reasons, v.HFAttenuationDB)
+	}
+}
+
+func hasReason(reasons []string, want string) bool {
+	for _, r := range reasons {
+		if r == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestSilenceIsUnknown(t *testing.T) {

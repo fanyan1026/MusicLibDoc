@@ -38,8 +38,11 @@ const (
 	// 下方 2kHz 低这么多，否则只是音乐里某个频段恰好没有乐器。
 	voidAboveDB = 20.0
 
-	// cliffWindowHz 是计算断崖落差时的对比窗宽。
-	cliffWindowHz = 1000.0
+	// cliffWindowHz 是计算断崖落差时的对比窗宽。取 500Hz 而不是 1kHz：
+	// 实测 2003 年重制的 80 年代录音在 19.5k-20.5k 是 -77→-88→-99（约 11dB/500Hz），
+	// 老模拟母带的自然滚降就这个斜率，1kHz 窗口会把它们全判成断崖。
+	// 真正 MP3/AAC 转码在切口处是 300Hz 内掉 30dB 以上，500Hz 窗口照样抓得住。
+	cliffWindowHz = 500.0
 
 	// cliffMinDB 是判「断崖」的最小落差。LosslessChecker 的 L4b 实测值
 	// 25.2/26.3dB 都在 22dB 以上；取 22dB 留出降级余量，低码率转码远高于此。
@@ -68,8 +71,18 @@ const (
 	// 只给线索不给结论。
 	stepHintTolHz = 900.0
 
+	// stepGapMinDB 是「台阶两侧 2kHz 平均能量差」的判定值。真升频在这一步会差出
+	// 10dB 以上（实测 44.1k→96k 的样本 20-21.8k 约 -76dB、22.3-24k 约 -88dB）；
+	// 自然延伸到奈奎斯特的真无损两侧基本持平。
+	stepGapMinDB = 10.0
+
+	// stepGapHintMinDB 是同一量的线索阈值：6-10dB 之间只记线索。
+	stepGapHintMinDB = 6.0
+
 	// hfAttenSuspectDB 是 L3「高频衰减」的线索阈值（LosslessChecker 同值 15dB）。
-	// 注意它衡量的是「高频整体缩水」，不是断崖，命中只降级为 suspect。
+	// 注意它衡量的是「高频整体缩水」，不是断崖：命中只在依据里记一条，
+	// 不改变结论（与它的口径一致——L3 是软标记）。实测 90 年代模拟母带
+	// 16k 以上普遍有 20dB 以上滚降，拿它降级会把整代老录音全标成可疑。
 	hfAttenSuspectDB = 15.0
 
 	// hfHighLow/hfHighHigh 是计算 L3 衰减的两个频段：8-12kHz 对 16-20kHz。
