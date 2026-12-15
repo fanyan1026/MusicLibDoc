@@ -121,5 +121,3 @@ const S = MLD.state;
     toast(tr("初始化失败：{error}", { error: e.message }), "err");
   }
 })();
-
-

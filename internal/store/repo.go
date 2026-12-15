@@ -202,15 +202,16 @@ func ResetRepo() {
 func activeRepo() Repo {
 	repoMu.Lock()
 	defer repoMu.Unlock()
-	if currentRepo != nil && repoForPath == dbFile {
+	path := dbPath()
+	if currentRepo != nil && repoForPath == path {
 		return currentRepo
 	}
 	if currentRepo != nil {
 		_ = currentRepo.Close()
 		currentRepo = nil
 	}
-	repoForPath = dbFile
-	currentRepo = newRepo(dbFile)
+	repoForPath = path
+	currentRepo = newRepo(path)
 	return currentRepo
 }
 
@@ -240,7 +241,7 @@ func activateJSONFallback(jsonPath string) Repo {
 	defer repoMu.Unlock()
 	r := &jsonRepo{path: jsonPath}
 	currentRepo = r
-	repoForPath = dbFile
+	repoForPath = dbPath()
 	Logf("WARN", "SQLite library unavailable; falling back to the JSON implementation")
 	return r
 }

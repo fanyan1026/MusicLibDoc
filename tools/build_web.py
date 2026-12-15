@@ -151,7 +151,7 @@ def gather():
     parts = []
     for n in names:
         with open(os.path.join(SRC, n), "r", encoding="utf-8", newline="") as f:
-            text = f.read()
+            text = normalize_newlines(f.read())
         if n.endswith(".esm.js"):
             text = wrap_esm(n, text, nsmap, member_ns)
         parts.append(strip_header_decls(text))
@@ -199,7 +199,14 @@ def read(path):
     if not os.path.exists(path):
         return ""
     with open(path, "r", encoding="utf-8", newline="") as f:
-        return f.read()
+        return normalize_newlines(f.read())
+
+
+def normalize_newlines(text):
+    """统一成 LF：Windows 工作区里被写进 CRLF 的段尾空行不能再漏进产物，
+    否则同一份源码在 Windows 生成的 native/*.esm.js 与 Linux CI 不一致，
+    build_web.py --check 会在 CI 上凭空报错。"""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def report(label, path, text, count=None):

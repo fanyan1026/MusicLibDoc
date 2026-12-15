@@ -34,7 +34,7 @@ func auditPath() string {
 func AppendAudit(action, actionCode, target, user string, status int, detail string) error {
 	action = strings.TrimSpace(action)
 	actionCode = strings.TrimSpace(actionCode)
-	if action == "" || dataDir == "" {
+	if action == "" || dataPath() == "" {
 		return nil
 	}
 	now := time.Now()
@@ -83,7 +83,7 @@ func ListAudit(limit int) []core.Obj {
 	if limit <= 0 {
 		limit = 100
 	}
-	if dataDir == "" {
+	if dataPath() == "" {
 		return []core.Obj{}
 	}
 	f, err := os.Open(auditPath())

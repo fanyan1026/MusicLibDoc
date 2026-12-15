@@ -7,11 +7,11 @@ import "./01-core.esm.js";
  * 只读 S.intakeQueue 与右侧表单，不发请求；加载早于 09c，供加载/渲染各段共用。
  * @export intake: intakeAlbumItems, intakeAlbumKey, intakeAlbumName, intakeDraftDirty, intakeItemById, intakeSideTag, intakeTitleOf
  * @import dom: $
- * @import i18n: tr
+ * @import i18n: tr, trId
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 import { $ } from "./01-core.esm.js";
-const { tr } = MLD.i18n;const S = MLD.state;
+const { tr, trId } = MLD.i18n;const S = MLD.state;
 
 export function intakeItemById(id) {
   return (S.intakeQueue || []).find(x => x.id === id);

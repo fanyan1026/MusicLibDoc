@@ -23,9 +23,9 @@ func AudioExt() map[string]bool {
 // 生产热路径用它，避免每次调用都构造一份副本。
 func IsAudioExt(ext string) bool { return audioExt[ext] }
 
-func DataDir() string    { return dataDir }
-func LogFile() string    { return logFile }
-func ConfigFile() string { return configFile }
+func DataDir() string    { return dataPath() }
+func LogFile() string    { return logPath() }
+func ConfigFile() string { return cfgPath() }
 func InitPathsForTest()  { InitPaths() }
 
 // ResetDBForTest 丢弃内存里的曲库快照（连同损坏保护标记与数据版本），

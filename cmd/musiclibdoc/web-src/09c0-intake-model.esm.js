@@ -2,11 +2,11 @@
  * 只读 S.intakeQueue 与右侧表单，不发请求；加载早于 09c，供加载/渲染各段共用。
  * @export intake: intakeAlbumItems, intakeAlbumKey, intakeAlbumName, intakeDraftDirty, intakeItemById, intakeSideTag, intakeTitleOf
  * @import dom: $
- * @import i18n: tr
+ * @import i18n: tr, trId
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 import { $ } from "./01-core.esm.js";
-import { tr } from "./00-i18n.js";
+import { tr, trId } from "./00-i18n.js";
 
 const S = MLD.state;
 

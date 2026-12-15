@@ -142,9 +142,6 @@ export async function previewAlbumDownload(albumId, opts) {
 
 /* 专辑下载入口：匹配判定、直播结果回填、预览请求与失败重试。 */
 
-
-
-
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { albumById, albumIsMatched, albumPlatformLabel, applyLiveAlbumMatch, applyLiveResolveItems, autoMatchAlbum, downloadAlbumFlow, previewAlbumDownload, renderMainKeepScroll, showPreviewError });

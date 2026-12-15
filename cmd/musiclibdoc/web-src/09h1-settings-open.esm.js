@@ -138,8 +138,3 @@ export async function loadCatDirCandidates(force) {
 /* 打开设置抽屉：回填配置、Cookie 状态与通知字段。 */
 
 MLD.cmd.on("settings.loadCatDirCandidates", loadCatDirCandidates);
-
-
-
-
-

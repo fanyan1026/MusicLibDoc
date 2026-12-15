@@ -46,5 +46,3 @@ export function ensureCookieRows() {
   box.innerHTML = rows.map(rowHtml).join("");
   box.setAttribute("data-rows", sig);
 }
-
-

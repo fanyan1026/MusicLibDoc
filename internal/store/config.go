@@ -20,12 +20,40 @@ import (
 )
 
 var (
+	// 路径在正常运行时只由 InitPaths 写一次，但测试会在用例之间反复重设，
+	// 此时上一个用例留下的后台任务（扫描补扫、任务收尾通知）可能正好在读，
+	// 所以读写统一走 pathsMu，-race 下才站得住。
+	pathsMu    sync.RWMutex
 	dataDir    string
 	logFile    string
 	configFile string
 	dbFile     string
 	muFS       sync.Mutex
 )
+
+func dataPath() string {
+	pathsMu.RLock()
+	defer pathsMu.RUnlock()
+	return dataDir
+}
+
+func logPath() string {
+	pathsMu.RLock()
+	defer pathsMu.RUnlock()
+	return logFile
+}
+
+func cfgPath() string {
+	pathsMu.RLock()
+	defer pathsMu.RUnlock()
+	return configFile
+}
+
+func dbPath() string {
+	pathsMu.RLock()
+	defer pathsMu.RUnlock()
+	return dbFile
+}
 
 // 扫描准入的唯一真源在 tagio.Caps；这里只保留派生副本，供 store 内部判断。
 var audioExt = tagio.ScanExtensions()
@@ -41,15 +69,19 @@ type Obj = core.Obj
 type ReplaceObj map[string]interface{}
 
 func InitPaths() {
+	var dir string
 	if v := os.Getenv(envkeys.TrimPkgVar); v != "" {
-		dataDir = v
+		dir = v
 	} else {
 		exe, _ := os.Executable()
-		dataDir = filepath.Join(filepath.Dir(exe), "data")
+		dir = filepath.Join(filepath.Dir(exe), "data")
 	}
-	logFile = filepath.Join(dataDir, "MusicLibDoc.log")
-	configFile = filepath.Join(dataDir, "config.json")
-	dbFile = filepath.Join(dataDir, "tracks.json")
+	pathsMu.Lock()
+	dataDir = dir
+	logFile = filepath.Join(dir, "MusicLibDoc.log")
+	configFile = filepath.Join(dir, "config.json")
+	dbFile = filepath.Join(dir, "tracks.json")
+	pathsMu.Unlock()
 	// 路径变了，旧的曲库实现（以及它的 SQLite 连接）必须弃用，
 	// 否则测试改写 dbFile 之后还会继续读到上一个临时目录。
 	ResetRepo()
@@ -85,11 +117,12 @@ func flushLogLocked() {
 		logFlushAt = time.Now().Add(logFlushInterval)
 		return
 	}
-	if logFile == "" {
+	p := logPath()
+	if p == "" {
 		logBuf.Reset()
 		return
 	}
-	f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- logFile 是进程启动时确定的私有数据目录常量
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- logFile 是进程启动时确定的私有数据目录常量
 	if err != nil {
 		// 写不了就丢掉这批，避免内存里无限堆积；下次照样能写。
 		logBuf.Reset()
@@ -258,7 +291,7 @@ var (
 )
 
 func configFileSig() string {
-	info, err := os.Stat(configFile)
+	info, err := os.Stat(cfgPath())
 	if err != nil {
 		return ""
 	}
@@ -269,7 +302,7 @@ func cachedConfig() (Obj, bool) {
 	cfgCacheMu.Lock()
 	defer cfgCacheMu.Unlock()
 	e := cfgCache
-	if e == nil || e.path != configFile || configFileSig() != e.sig {
+	if e == nil || e.path != cfgPath() || configFileSig() != e.sig {
 		return nil, false
 	}
 	return cloneCfg(e.cfg), true
@@ -279,7 +312,7 @@ func cachedConfig() (Obj, bool) {
 // 避免把过期内容冠上新签名。
 func storeConfigCacheAt(cfg Obj, sig string) {
 	cfgCacheMu.Lock()
-	cfgCache = &configCacheEntry{path: configFile, sig: sig, cfg: cfg}
+	cfgCache = &configCacheEntry{path: cfgPath(), sig: sig, cfg: cfg}
 	cfgCacheMu.Unlock()
 }
 
@@ -338,7 +371,8 @@ func markRegionTablesForReplace(stored Obj) {
 
 func readConfigFromDisk() Obj {
 	cfg := defaultConfig()
-	b, err := os.ReadFile(configFile) // #nosec G304 -- configFile 是固定私有数据目录下的配置文件
+	path := cfgPath()
+	b, err := os.ReadFile(path) // #nosec G304 -- configFile 是固定私有数据目录下的配置文件
 	if err == nil {
 		var stored Obj
 		if json.Unmarshal(b, &stored) == nil {
@@ -354,7 +388,7 @@ func readConfigFromDisk() Obj {
 			// 进程启动后的第一次成功读取留一份有效快照，供配置损坏时恢复。
 			// 不能每次 LoadConfig 都写：登录失败计数等路径会频繁读配置。
 			if len(b) > 0 && configSnapshotted.CompareAndSwap(false, true) {
-				if snapErr := AtomicWriteMode(configFile+".lastgood", string(b), 0o600); snapErr != nil {
+				if snapErr := AtomicWriteMode(path+".lastgood", string(b), 0o600); snapErr != nil {
 					Logf("WARN", "Failed to write the valid config snapshot: "+snapErr.Error())
 				}
 			}
@@ -362,10 +396,10 @@ func readConfigFromDisk() Obj {
 			// 损坏的 config.json 不能静默回退默认值：否则用户会以为设置丢了，
 			// 下一次保存还会把损坏内容直接覆盖。先留一份带时间戳的副本，并把
 			// 损坏状态显式暴露给 HTTP 层，恢复前拒绝首设流程。
-			backup := fmt.Sprintf("%s.corrupt-%d", configFile, time.Now().Unix())
+			backup := fmt.Sprintf("%s.corrupt-%d", path, time.Now().Unix())
 			configCorrupt.Store(true)
 			configCorruptBackup.Store("")
-			if renameErr := os.Rename(configFile, backup); renameErr != nil {
+			if renameErr := os.Rename(path, backup); renameErr != nil {
 				Logf("WARN", "Config file corrupted and backup failed: "+renameErr.Error())
 			} else {
 				configCorruptBackup.Store(backup)
@@ -401,7 +435,7 @@ func ConfigCorruptBackup() string {
 // ConfigRestoreCandidate 返回默认恢复来源：优先最后一份有效快照，其次损坏备份。
 // 损坏备份本身通常不是有效 JSON，需要用户手工修复后才能作为恢复源。
 func ConfigRestoreCandidate() string {
-	lastGood := configFile + ".lastgood"
+	lastGood := cfgPath() + ".lastgood"
 	if st, err := os.Stat(lastGood); err == nil && st.Size() > 0 {
 		return lastGood
 	}
@@ -417,7 +451,7 @@ func RestoreConfigBackup(source string) (string, error) {
 	cfgMu.Lock()
 	defer cfgMu.Unlock()
 
-	lastGood := configFile + ".lastgood"
+	lastGood := cfgPath() + ".lastgood"
 	corrupt := ConfigCorruptBackup()
 	var src string
 	switch source {
@@ -449,7 +483,7 @@ func RestoreConfigBackup(source string) (string, error) {
 	if len(parsed) == 0 {
 		return "", core.NewAppError("config_restore_empty", "恢复源是空配置，已拒绝覆盖", nil)
 	}
-	if err := AtomicWriteMode(configFile, string(b), 0o600); err != nil {
+	if err := AtomicWriteMode(cfgPath(), string(b), 0o600); err != nil {
 		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), core.Obj{"detail": err.Error()})
 	}
 	configCorrupt.Store(false)

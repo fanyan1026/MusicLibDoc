@@ -144,7 +144,7 @@ const setupCodeLen = 10
 // 同时去掉了 0/O、1/I 这类容易抄错的字符。
 const setupCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-func SetupCodePath() string { return filepath.Join(dataDir, "setup-code.txt") }
+func SetupCodePath() string { return filepath.Join(dataPath(), "setup-code.txt") }
 
 func RemoveSetupCodeFile() { _ = os.Remove(SetupCodePath()) }
 
@@ -183,7 +183,7 @@ func EnsureSetupCode() {
 
 const initialPasswordLen = 12
 
-func InitialPasswordPath() string { return filepath.Join(dataDir, "initial-password.txt") }
+func InitialPasswordPath() string { return filepath.Join(dataPath(), "initial-password.txt") }
 
 func randomInitialPassword() string {
 	b := make([]byte, initialPasswordLen)

@@ -154,11 +154,6 @@ export async function loadCatDirCandidates(force) {
 
 MLD.cmd.on("settings.loadCatDirCandidates", loadCatDirCandidates);
 
-
-
-
-
-
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.settings = MLD.settings || {};
 Object.assign(MLD.settings, { loadCatDirCandidates, openDrawer });

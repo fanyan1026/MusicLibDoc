@@ -2795,6 +2795,3 @@ Object.assign(MLD.i18n, {
   normalizeLang, currentLang, formatText, tr, trId, trServer, trFixDetails, trApiParams, trJobResult, trIssueLabel, trLyricReview, trOrganizeNote, trResponseWarning, trApi, trApiItem, apiErrTexts, trScope, trJobTitle, trAutoScrapeSummary, trJobMessage, trAction, trAuditAction, trJobLog, applyI18nDOM, setLang
 });
 })(window.MLD = window.MLD || {});
-
-
-

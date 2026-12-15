@@ -158,9 +158,10 @@ func waitRegionJob(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if jobs.StartRegionCheck() != nil {
-			break
+		if !jobs.RegionJobBusy() {
+			return
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
+	t.Fatalf("地区识别任务 10s 内未收尾，测试里留下了后台任务")
 }

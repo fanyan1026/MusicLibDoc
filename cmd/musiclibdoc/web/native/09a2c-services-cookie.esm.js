@@ -84,8 +84,6 @@ export async function clearCookie(platform, suffix, btn) {
 
 /* Cookie 登录态检测在 09a2d（加载晚于本段），清除后走 invalidateCookieState。 */
 
-
-
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.services = MLD.services || {};
 Object.assign(MLD.services, { clearCookie, renderCookieSaved });

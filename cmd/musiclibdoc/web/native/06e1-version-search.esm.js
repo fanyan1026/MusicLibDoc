@@ -61,7 +61,6 @@ export function bindVersionSearch(albumId, q2) {
 
 /* 过渡层：函数仍保留顶层声明，旧调用可直接使用；新调用走 MLD.actions。 */
 
-
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.actions = MLD.actions || {};
 Object.assign(MLD.actions, { bindVersionSearch, versionSearchHtml });

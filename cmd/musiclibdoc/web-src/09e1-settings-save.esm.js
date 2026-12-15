@@ -97,5 +97,3 @@ export async function saveConfig() {
     if (btn) { btn.disabled = false; btn.textContent = tr("保存设置"); }
   }
 }
-
-

@@ -76,5 +76,3 @@ export async function clearCookie(platform, suffix, btn) {
 }
 
 /* Cookie 登录态检测在 09a2d（加载晚于本段），清除后走 invalidateCookieState。 */
-
-

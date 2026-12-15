@@ -71,6 +71,10 @@ func StartRegionCheck() *Job {
 	return out
 }
 
+// RegionJobBusy 报告是否还有地区识别任务占着槽位。测试靠它等任务真正收尾，
+// 不要再「试启一个任务」来探测空闲——那会留下一个没人等的新任务。
+func RegionJobBusy() bool { return regionJobRunning.Load() }
+
 // execute 准备输入 → 选出待查艺人 → 逐个查询 → 落盘 → 汇总。
 func (r *regionRun) execute() {
 	cfg, doneCfg := jobConfig(r.j)

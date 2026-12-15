@@ -70,5 +70,3 @@ export function cookiePlatforms() {
     hint: p.cookie_hint || "",
   }));
 }
-
-

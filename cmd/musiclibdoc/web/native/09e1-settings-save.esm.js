@@ -108,8 +108,6 @@ export async function saveConfig() {
   }
 }
 
-
-
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.pages = MLD.pages || {};
 MLD.pages.settings = MLD.pages.settings || {};

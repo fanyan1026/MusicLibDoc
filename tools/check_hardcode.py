@@ -44,8 +44,30 @@ GETENV_RE = re.compile(r'(?:os\.Getenv|os\.LookupEnv)\s*\(\s*"')
 ALLOW_PORT_VALUES = {"0", "1", "25", "80", "110", "143", "443", "465", "587", "993", "995", "65535"}
 
 ALLOW_URL = {
-    # 平台入口注册表：外部主机名集中在这里。
-    "internal/provider/providers.go": {"*"},
+    # 平台入口注册表：跨平台公用的外部主机名集中在这里。
+    "internal/provider/provider_endpoints.go": {"*"},
+    # 插件化之后各平台把自己的接口入口留在自己的模块里，仍属于注册表性质：
+    # 只允许本文件的固定 endpoint，不允许在业务代码里临时拼 URL。
+    "internal/provider/provider_kugou.go": {
+        "http://mobilecdn.kugou.com/api/v3/search/song",
+        "https://krcs.kugou.com/search",
+        "https://lyrics.kugou.com/download",
+        "https://m.kugou.com/",
+    },
+    "internal/provider/provider_kuwo.go": {
+        "https://search.kuwo.cn/r.s",
+        "https://m.kuwo.cn/newh5/singles/songinfoandlrc",
+        "https://m.kuwo.cn/",
+    },
+    "internal/provider/provider_qq.go": {
+        "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg",
+        "https://c.y.qq.com/soso/fcgi-bin/client_search_cp",
+        "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg",
+        "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg",
+        "https://u.y.qq.com/cgi-bin/musicu.fcg",
+    },
+    # 代理地址补协议前缀：只判断/拼接 "http://"，不涉及具体主机。
+    "internal/provider/provider_infra.go": {"http://"},
     # 飞牛本地开放 API 的固定入口。
     "internal/trimapi/trimapi.go": {"http://localhost/api/v1/trimapp"},
     # 封面 URL 的协议嗅探（只判断前缀，不拼主机）。
@@ -60,8 +82,8 @@ ALLOW_PATH = {
     "internal/trimapi/trimapi.go": {"/var/run/trim_open_gateway_apiscope.socket"},
 }
 ALLOW_PORT = {
-    # 默认监听端口只允许在这个定义里出现。
-    "internal/httpapi/server.go": {"8899"},
+    # 默认监听端口只允许在这个定义里出现（拆包后常量落在 server_runtime.go）。
+    "internal/httpapi/server_runtime.go": {"8899"},
 }
 
 errors = []

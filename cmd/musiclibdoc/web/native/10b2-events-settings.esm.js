@@ -24,7 +24,7 @@ import "./09h-settings-drawer.esm.js";
  * @import i18n: tr
 
  * @import organize: openOrgAlbumTagEditor, openOrgTagEditor, organizeAlbum, organizeOne
- * @import services: clearCookie, cookieRows, ensureCookieRows, invalidateCookieState, loadSourceHealth, lookupArtistAliases, runNetprobe, scheduleCookieCheck
+ * @import services: clearCookie, ensureCookieRows, invalidateCookieState, loadSourceHealth, lookupArtistAliases, runNetprobe, scheduleCookieCheck
  * @import settings: clearCoverCache, clearPlayCache, openAuditHistory, refreshDirProbe, testNotifyChannel, triggerAutoScrape
 
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -35,7 +35,7 @@ const { tr } = MLD.i18n;import { $, api, API_BASE, toast } from "./01-core.esm.j
 import { loadSourceHealth } from "./09a2-services.esm.js";
 import { clearCookie } from "./09a2c-services-cookie.esm.js";
 import { invalidateCookieState, scheduleCookieCheck } from "./09a2d-services-cookie-check.esm.js";
-import { cookieRows, ensureCookieRows } from "./09a2b-cookie-rows.esm.js";
+import { ensureCookieRows } from "./09a2b-cookie-rows.esm.js";
 import { lookupArtistAliases, runNetprobe } from "./09a3-services-net.esm.js";
 import { organizeAlbum, organizeOne } from "./09b0-organize-ops.esm.js";
 import { openOrgAlbumTagEditor } from "./09b3-organize-tags.esm.js";
@@ -160,9 +160,6 @@ function bindSettingsEvents() {
 }
 
 export { bindSettingsEvents as settings };
-
-
-
 
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.events = MLD.events || {};

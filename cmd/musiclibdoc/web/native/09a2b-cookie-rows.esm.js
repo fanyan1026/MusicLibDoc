@@ -52,8 +52,6 @@ export function ensureCookieRows() {
   box.setAttribute("data-rows", sig);
 }
 
-
-
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */
 MLD.services = MLD.services || {};
 Object.assign(MLD.services, { cookieRows, ensureCookieRows });

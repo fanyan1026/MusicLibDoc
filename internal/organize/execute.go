@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
@@ -217,6 +218,11 @@ func (r *execRun) checkTarget() bool {
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return true
+	}
+	// 目标目录位置被一个同名普通文件占住时，stat 子路径会返回 ENOTDIR。
+	// 这不是「读不到目标状态」，而是目录建不出来，按目录失败报，提示才准确。
+	if errors.Is(err, syscall.ENOTDIR) {
+		return r.fail("organize_mkdir_failed", "创建目标目录失败：目标目录位置已有同名文件占住，未落位", core.Obj{"dir": r.it.DstDir})
 	}
 	// stat 失败不等于目标不存在：EACCES/EPERM/EIO 时继续落位，Unix 上
 	// os.Rename 会直接覆盖一个实际存在的目标文件，违背「默认绝不覆盖」。
