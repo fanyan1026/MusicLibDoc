@@ -361,11 +361,19 @@ func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 	merge := NormalizeBiMode(mode) == "merge"
 	raw := p.Entries
 	entries := dedupeNearDups(raw, dupTsTol)
-	removed := len(raw) - len(entries)
+	changed := len(raw) - len(entries)
+	lines, added := renderBilingualLines(entries, bilingualPairIndex(entries, gap), merge)
+	changed += added
+	head := renderMetaLines(p)
+	return joinLRCLines(append(head, lines...), p.EOL), changed
+}
+
+// bilingualPairIndex 找出真正要处理的配对，并剔除三语组。
+// 三语组保护：一对中英之后紧跟同时间戳的第三种文字（假名/谚文）时整组跳过，
+// 否则整理出来是「一半合并、一半分行」的混合文件，比不整理更难读。
+func bilingualPairIndex(entries []Entry, gap float64) map[int]pair {
 	pairsAll := bilingualPairs(entries, gap)
 	pairByIdx := map[int]pair{}
-	// 三语组保护：一对中英之后紧跟同时间戳的第三种文字（假名/谚文）时整组跳过。
-	// 否则整理出来是「一半合并、一半分行」的混合文件，比不整理更难读。
 	skipIdx := map[int]bool{}
 	for _, pp := range pairsAll {
 		next := pp.idx + 1
@@ -382,13 +390,15 @@ func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 			pairByIdx[pp.idx] = pp
 		}
 	}
-	changed := removed
+	return pairByIdx
+}
+
+// renderBilingualLines 按配对结果重排歌词行，返回新行与「实际改动条数」。
+func renderBilingualLines(entries []Entry, pairByIdx map[int]pair, merge bool) ([]string, int) {
+	changed := 0
 	var lines []string
 	tagOf := func(e Entry) string {
 		return fmtTimePrecision(entryRawTime(e), e.Precision)
-	}
-	pairTag := func(pp pair) string {
-		return fmtTimePrecision(pp.start, pp.precision)
 	}
 	i := 0
 	for i < len(entries) {
@@ -400,12 +410,13 @@ func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 			if pp.Kind != "ok" || merge {
 				changed++
 			}
+			tag := fmtTimePrecision(pp.start, pp.precision)
 			if merge {
-				lines = append(lines, fmt.Sprintf("[%s]%s / %s", pairTag(pp),
+				lines = append(lines, fmt.Sprintf("[%s]%s / %s", tag,
 					strings.TrimSpace(pp.latin), strings.TrimSpace(pp.cjk)))
 			} else {
-				lines = append(lines, fmt.Sprintf("[%s]%s", pairTag(pp), strings.TrimSpace(pp.latin)))
-				lines = append(lines, fmt.Sprintf("[%s]%s", pairTag(pp), strings.TrimSpace(pp.cjk)))
+				lines = append(lines, fmt.Sprintf("[%s]%s", tag, strings.TrimSpace(pp.latin)))
+				lines = append(lines, fmt.Sprintf("[%s]%s", tag, strings.TrimSpace(pp.cjk)))
 			}
 			if pp.Kind == "inline" {
 				i++
@@ -414,13 +425,10 @@ func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 			}
 			continue
 		}
-		if i < len(entries) {
-			lines = append(lines, fmt.Sprintf("[%s]%s", tagOf(entries[i]), entries[i].Text))
-		}
+		lines = append(lines, fmt.Sprintf("[%s]%s", tagOf(entries[i]), entries[i].Text))
 		i++
 	}
-	head := renderMetaLines(p)
-	return joinLRCLines(append(head, lines...), p.EOL), changed
+	return lines, changed
 }
 func renderParsed(p Parsed) string {
 	head := renderMetaLines(p)

@@ -102,4 +102,5 @@ export function handleDetailAction(al, act, btn) {
   else if (act === "tag") scrapeTrackTags(btn.getAttribute("data-track"));
   else if (act === "renaudio") renameAudioTrack(btn.getAttribute("data-track"));
   else if (act === "meta") openTrackMetaEditor(trackById(btn.getAttribute("data-track")), null);
+  else if (act === "spectrum") MLD.cmd.run("detail.openSpectrum", btn.getAttribute("data-track"));
 }

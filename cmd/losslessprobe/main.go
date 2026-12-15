@@ -45,34 +45,53 @@ type row struct {
 	ElapsedMS int64     `json:"elapsed_ms"`
 }
 
-func main() {
+// options 是命令行开关解析后的结果。
+type options struct {
+	root    string
+	ffmpeg  string
+	ffprobe string
+	asJSON  bool
+	limit   int
+	conc    int
+	bands   bool
+}
+
+func parseOptions() options {
 	root := flag.String("root", "", "目录或单个文件")
 	ffmpegPath := flag.String("ffmpeg", "", "ffmpeg 路径（默认自动探测）")
 	ffprobePath := flag.String("ffprobe", "", "ffprobe 路径（默认自动探测）")
 	asJSON := flag.Bool("json", false, "输出 JSON")
 	limit := flag.Int("limit", 0, "最多分析多少个文件（0=不限）")
 	conc := flag.Int("conc", 2, "并发数")
-	bands := flag.Bool("bands", false, "额外打印 17-22kHz 各 500Hz 频段的平均电平（调阈值用）")
+	bands := flag.Bool("bands", false, "额外打印 17-26kHz 各 500Hz 频段的平均电平（调阈值用）")
 	flag.Parse()
 
-	if strings.TrimSpace(*root) == "" {
+	opt := options{root: strings.TrimSpace(*root), asJSON: *asJSON, limit: *limit, conc: *conc, bands: *bands}
+	if opt.root == "" {
 		fmt.Fprintln(os.Stderr, "缺少 -root（目录或音频文件）")
 		os.Exit(2)
 	}
-	ff := strings.TrimSpace(*ffmpegPath)
-	if ff == "" {
-		ff = avio.FindFFmpeg()
+	opt.ffmpeg = strings.TrimSpace(*ffmpegPath)
+	if opt.ffmpeg == "" {
+		opt.ffmpeg = avio.FindFFmpeg()
 	}
-	fp := strings.TrimSpace(*ffprobePath)
-	if fp == "" {
-		fp = avio.FindFFprobe()
+	opt.ffprobe = strings.TrimSpace(*ffprobePath)
+	if opt.ffprobe == "" {
+		opt.ffprobe = avio.FindFFprobe()
 	}
-	if ff == "" || fp == "" {
+	if opt.ffmpeg == "" || opt.ffprobe == "" {
 		fmt.Fprintln(os.Stderr, "找不到 ffmpeg/ffprobe，请用 -ffmpeg/-ffprobe 指定")
 		os.Exit(2)
 	}
+	if opt.conc < 1 {
+		opt.conc = 1
+	}
+	return opt
+}
 
-	files, err := collect(*root)
+func main() {
+	opt := parseOptions()
+	files, err := collect(opt.root)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -81,53 +100,70 @@ func main() {
 		fmt.Fprintln(os.Stderr, "没有找到音频文件")
 		os.Exit(1)
 	}
-	if *limit > 0 && len(files) > *limit {
-		files = files[:*limit]
+	if opt.limit > 0 && len(files) > opt.limit {
+		files = files[:opt.limit]
 	}
 
-	if *conc < 1 {
-		*conc = 1
-	}
-	rows := make([]row, len(files))
-	sem := make(chan struct{}, *conc)
-	var wg sync.WaitGroup
 	start := time.Now()
+	rows := probeAll(opt, files)
+	if opt.asJSON {
+		printJSON(rows, time.Since(start))
+		return
+	}
+	printTable(rows)
+	c := counts(rows)
+	fmt.Printf("\n合计 %d：ok %d / suspect %d / upsampled %d / fake %d / unknown %d，耗时 %s\n",
+		len(rows), c["ok"], c["suspect"], c["upsampled"], c["fake"], c["unknown"],
+		time.Since(start).Round(time.Millisecond))
+}
+
+// probeAll 按并发上限跑一遍，结果按输入顺序回填，便于逐个对照。
+func probeAll(opt options, files []string) []row {
+	rows := make([]row, len(files))
+	sem := make(chan struct{}, opt.conc)
+	var wg sync.WaitGroup
 	for i, f := range files {
 		wg.Add(1)
 		go func(i int, f string) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			t0 := time.Now()
-			v, err := lossless.Probe(ff, fp, f)
-			r := row{
-				File: f, Level: v.Level, CutoffHz: v.CutoffHz, CliffDB: v.CliffDB,
-				HFDB: v.HFAttenuationDB, EffBits: v.EffectiveBits, Reasons: v.Reasons,
-				ElapsedMS: time.Since(t0).Milliseconds(),
-			}
-			if *bands {
-				r.Bands, _ = lossless.BandTable(ff, fp, f)
-			}
-			if err != nil {
-				r.Err = err.Error()
-			}
-			rows[i] = r
+			rows[i] = probeOne(opt, f)
 		}(i, f)
 	}
 	wg.Wait()
+	return rows
+}
 
-	if *asJSON {
-		out := map[string]interface{}{
-			"files":      rows,
-			"elapsed_ms": time.Since(start).Milliseconds(),
-			"counts":     counts(rows),
-		}
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(out)
-		return
+func probeOne(opt options, f string) row {
+	t0 := time.Now()
+	v, err := lossless.Probe(opt.ffmpeg, opt.ffprobe, f)
+	r := row{
+		File: f, Level: v.Level, CutoffHz: v.CutoffHz, CliffDB: v.CliffDB,
+		HFDB: v.HFAttenuationDB, EffBits: v.EffectiveBits, Reasons: v.Reasons,
+		ElapsedMS: time.Since(t0).Milliseconds(),
 	}
+	if opt.bands {
+		r.Bands, _ = lossless.BandTable(opt.ffmpeg, opt.ffprobe, f)
+	}
+	if err != nil {
+		r.Err = err.Error()
+	}
+	return r
+}
 
+func printJSON(rows []row, elapsed time.Duration) {
+	out := map[string]interface{}{
+		"files":      rows,
+		"elapsed_ms": elapsed.Milliseconds(),
+		"counts":     counts(rows),
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(out)
+}
+
+func printTable(rows []row) {
 	fmt.Printf("%-10s %10s %8s %7s %6s  %s\n", "结论", "截止Hz", "落差dB", "高频dB", "位深", "文件")
 	for _, r := range rows {
 		cut := "-"
@@ -148,10 +184,6 @@ func main() {
 			fmt.Printf("           17k起每500Hz: %s\n", joinBands(r.Bands))
 		}
 	}
-	c := counts(rows)
-	fmt.Printf("\n合计 %d：ok %d / suspect %d / upsampled %d / fake %d / unknown %d，耗时 %s\n",
-		len(rows), c["ok"], c["suspect"], c["upsampled"], c["fake"], c["unknown"],
-		time.Since(start).Round(time.Millisecond))
 }
 
 func joinBands(v []float64) string {

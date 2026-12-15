@@ -58,6 +58,7 @@ var issueLabels = map[string]string{
 	"instrumental":       "纯音乐",
 	"inline_mismatch":    "内嵌歌词不一致",
 	"inline_only":        "内嵌歌词待导出",
+	"fake_lossless":      "疑似假无损",
 }
 
 var (

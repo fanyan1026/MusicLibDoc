@@ -6,7 +6,7 @@
  * @import detail: viewAlbums
  * @import dom: $
  * @import i18n: tr
- * @import main: albumScopeIds, batchFixSelected, flagTracks, markAlbums, selectCurrentList, selectedTrackIds
+ * @import main: albumScopeIds, batchFixSelected, flagTracks, markAlbums, selectCurrentList, selectedTrackIds, startLosslessScan
  * @import tree: openDirTagsEditor, selectedTracksInDir
 
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
@@ -25,6 +25,7 @@ import { viewAlbums } from "./05a-album-grid.esm.js";
 import { downloadAlbums, downloadTracks } from "./06b2-download-fix-actions.esm.js";
 import { batchFixAlbums, batchFixTracks, matchAlbums, verifyContent } from "./06c-actions-album.esm.js";
 import { autoProcessAlbums, scrapeAlbumTags, scrapeTrackTags } from "./06d-actions-auto.esm.js";
+import { startLosslessScan } from "./07c3-spectrum.esm.js";
 
 const S = MLD.state;
 
@@ -104,6 +105,10 @@ export function bindMenuActions() {
           await batchFixTracks([]); break;
         case "track_verify":
           await verifyContent([], tids); break;
+        case "lossless_scan":
+          await startLosslessScan(); break;
+        case "lossless_recheck":
+          await startLosslessScan(true); break;
       }
     } catch (err) {
       toast(tr("操作失败：{error}", { error: err.message }), "err");

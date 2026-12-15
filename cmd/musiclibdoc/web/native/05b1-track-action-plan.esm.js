@@ -7,11 +7,11 @@ import "./06a-actions-core.esm.js";
  * 按钮文案。纯计算，不碰 DOM、不发请求；模板渲染在 05b（加载早于本段）。
  * @export detail: trackActionPlan, trackFixLabel
  * @import actions: hasFixable
- * @import i18n: tr
+ * @import i18n: tr, trId
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
-const { tr } = MLD.i18n;import { hasFixable } from "./06a-actions-core.esm.js";
+const { tr, trId } = MLD.i18n;import { hasFixable } from "./06a-actions-core.esm.js";
 
 const S = MLD.state;
 
@@ -88,6 +88,7 @@ export function trackActionPlan(t, opts) {
   if (S.config.rename_audio_with_lrc && t.tag_title) add("renaudio", tr("重命名音频"), tr("按音频元数据的「音轨号 - 歌名 - 歌手」重命名；文件名已一致时跳过"));
   add("meta", tr("编辑标签"), tr("只改这一首的标题/演唱者/专辑/专辑艺人/轨号；写入前备份，不动其他曲目"));
   add("tag", tr("刮削标签"), tr("用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词"));
+  add("spectrum", trId("ui.spectrum.action", "频谱"), trId("ui.spectrum.action_hint", "查看这首歌的频谱曲线，判断真假无损；只读，不改文件"));
   return { primary, secondary, more, hasLrc, inst, fixable };
 }
 

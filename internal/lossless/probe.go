@@ -309,6 +309,84 @@ func BandTable(ffmpegPath, ffprobePath, file string) ([]float64, int) {
 	return out, p.Rate
 }
 
+// Spectrum 是给界面画图用的谱面：频率轴 + 电平，外加这一步的判定。
+// 点数固定 512，端到端 JSON 只有几 KB，前端 canvas 直接按数组画。
+type Spectrum struct {
+	Rate      int       `json:"rate"`
+	NyquistHz float64   `json:"nyquist_hz"`
+	Freqs     []float64 `json:"freqs"`
+	DB        []float64 `json:"db"`
+	CutoffHz  float64   `json:"cutoff_hz"`
+	Level     string    `json:"level"`
+	Reasons   []string  `json:"reasons"`
+	Segment   int       `json:"segment"`
+	Segments  int       `json:"segments"`
+	StartS    float64   `json:"start_s"`
+}
+
+// spectrumBins 是谱面曲线的点数。512 点在 1000px 宽的 canvas 上已经看不出锯齿，
+// 再密只是让 JSON 变大。
+const spectrumBins = 512
+
+// SpectrumAt 解一段音频算谱面。segIndex 超出范围会自动夹到有效段，
+// 让前端「上一个/下一个采样段」按钮不用先问后端有几段。
+func SpectrumAt(ffmpegPath, ffprobePath, file string, segIndex int) (Spectrum, error) {
+	p, err := ProbeParams(ffprobePath, file)
+	if err != nil {
+		return Spectrum{}, err
+	}
+	if p.Rate <= 0 || p.Duration <= 0 {
+		return Spectrum{}, fmt.Errorf("容器没有可用的采样率/时长")
+	}
+	starts := segmentStarts(p.Duration, segCount)
+	out := Spectrum{Rate: p.Rate, NyquistHz: float64(p.Rate) / 2, Segments: len(starts), CutoffHz: -1}
+	if segIndex < 0 || segIndex >= len(starts) {
+		segIndex = len(starts) / 2
+	}
+	out.Segment = segIndex
+	out.StartS = starts[segIndex]
+
+	samples, err := decodeSegment(ffmpegPath, file, p.Rate, starts[segIndex], segSeconds)
+	if err != nil {
+		return out, err
+	}
+	db := welchDB(samples, frameSize, hannWindow(frameSize))
+	binHz := float64(p.Rate) / float64(frameSize)
+	out.Freqs, out.DB = downsampleSpectrum(db, binHz, float64(p.Rate)/2, spectrumBins)
+
+	v := Analyze(samples, p.Rate)
+	out.CutoffHz = round1(v.CutoffHz)
+	out.Level = v.Level
+	out.Reasons = v.Reasons
+	return out, nil
+}
+
+// downsampleSpectrum 把 welchDB 的细粒度谱面按等宽频段聚合成 bins 个点。
+// 用均值而不是取峰值：曲线是给人看趋势的，峰值保留会让单帧尖刺显得更抖。
+func downsampleSpectrum(db []float64, binHz, nyq float64, bins int) ([]float64, []float64) {
+	if bins <= 0 {
+		return nil, nil
+	}
+	freqs := make([]float64, bins)
+	vals := make([]float64, bins)
+	total := nyq / float64(bins)
+	for i := 0; i < bins; i++ {
+		lo, hi := float64(i)*total, float64(i+1)*total
+		freqs[i] = math.Round(lo*10) / 10
+		// 电平是负数（dB 相对满量程），这里不能用 round1——它把负数当成
+		// 「未检出」的哨兵值折叠成 -1。
+		vals[i] = math.Round(bandMeanDB(db, binHz, lo, hi)*10) / 10
+	}
+	return freqs, vals
+}
+
+func round1(f float64) float64 {
+	if f < 0 {
+		return -1
+	}
+	return math.Round(f*10) / 10
+}
+
 func atoiSafe(s string) int {
 	n, err := strconv.Atoi(strings.TrimSpace(s))
 	if err != nil {

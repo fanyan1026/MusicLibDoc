@@ -359,6 +359,7 @@ func (s *Server) Routes(assets fs.FS) http.Handler {
 	s.registerOrganizeRoutes(mux)
 	s.registerCueRoutes(mux)
 	s.registerJobRoutes(mux)
+	s.registerLosslessRoutes(mux)
 	s.registerFixRoutes(mux)
 	s.registerLyricRoutes(mux)
 	s.registerMediaRoutes(mux)

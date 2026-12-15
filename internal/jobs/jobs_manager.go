@@ -84,6 +84,11 @@ func NewJob(title, kind string) *Job {
 		j.HoldsScanSlot.Store(true)
 	case "region":
 		j.HoldsRegionSlot.Store(true)
+	case "lossless":
+		// 要过一遍全库文件做解码，与扫描共用重任务槽位：扫描会重建曲目对象，
+		// 两边同时写会把刚写进去的判定字段冲掉。
+		j.HoldsLosslessSlot.Store(true)
+		j.HoldsScanSlot.Store(true)
 	}
 	Default.mu.Lock()
 	Default.Jobs[id] = j

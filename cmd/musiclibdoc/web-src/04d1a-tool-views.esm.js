@@ -1,14 +1,14 @@
 /* 工具动作栏的三类视图：目录模式、统计曲目模式、专辑模式。
  * 只算「该显示哪些按钮」，不读写勾选状态；分发在 04d1-tool-actions（加载早于本段）。
  * @export main: toolActionsAlbumsHtml, toolActionsDirHtml, toolActionsTracksHtml
- * @import i18n: tr
+ * @import i18n: tr, trId
  * @import library: statRows
  * @import main: menuBtn
  * @import tree: selectedTracksInDir, tracksInDir
  * 本段源码是 ES module，构建时由 build_web.py 自动包回 IIFE。
  */
 
-import { tr } from "./00-i18n.js";
+import { tr, trId } from "./00-i18n.js";
 import { statRows } from "./02a-library-stats.esm.js";
 import { selectedTracksInDir } from "./03-dir-tree.esm.js";
 import { tracksInDir } from "./03c-dir-tree-bind.esm.js";
@@ -43,6 +43,7 @@ export function toolActionsTracksHtml(kind, nT) {
     html = menuBtn("track_verify", tr("核对所选") + sufT, { primary: true, disabled: noneT, title: tr("只读核对：把本地歌词和平台歌词比一遍，不改文件") });
   }
   html += menuBtn("track_tag", tr("刮削标签") + sufT, { disabled: noneT, title: tr("用平台专辑元数据写专辑/演唱者，并嵌入封面；不改歌词") })
+    + menuBtn("lossless_scan", trId("ui.lossless.start", "真假无损检测"), { title: trId("ui.lossless.menu_hint", "逐一解码抽段算频谱，判断哪些「无损」其实是有损转码；已有结论的文件会跳过") })
     + menuBtn("sel_all", tr("全选{tab}{n}", { tab: tabName, n: rows ? tr("（{n} 首）", { n: rows }) : "" }), { disabled: !rows })
     + menuBtn("sel_none", tr("取消全选"), { disabled: !rows || noneT });
   return html || `<span class="menu-empty">${tr("当前类目没有可用动作")}</span>`;
@@ -70,7 +71,8 @@ export function toolActionsAlbumsHtml(sub, nA, rowCount) {
       + menuBtn("sel_all", tr("全选专辑") + sufRow, { disabled: !rowCount })
       + menuBtn("sel_none", tr("取消全选"), { disabled: noneA });
   }
-  return html + menuBtn("album_tag", tr("刮削标签") + sufA, { disabled: noneA, title: tr("用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词") });
+  return html + menuBtn("album_tag", tr("刮削标签") + sufA, { disabled: noneA, title: tr("用平台专辑元数据写专辑/演唱者标签并嵌入封面；不改歌词") })
+    + menuBtn("lossless_scan", trId("ui.lossless.start", "真假无损检测"), { title: trId("ui.lossless.menu_hint", "逐一解码抽段算频谱，判断哪些「无损」其实是有损转码；已有结论的文件会跳过") });
 }
 
 /* 工具动作栏三类视图（纯计算）。 */

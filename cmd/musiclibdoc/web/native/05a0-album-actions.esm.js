@@ -118,6 +118,7 @@ export function handleDetailAction(al, act, btn) {
   else if (act === "tag") scrapeTrackTags(btn.getAttribute("data-track"));
   else if (act === "renaudio") renameAudioTrack(btn.getAttribute("data-track"));
   else if (act === "meta") openTrackMetaEditor(trackById(btn.getAttribute("data-track")), null);
+  else if (act === "spectrum") MLD.cmd.run("detail.openSpectrum", btn.getAttribute("data-track"));
 }
 
 /* 挂回 MLD 命名空间（原生形态由模块自己完成，拼接形态由 wrap_esm 代劳） */

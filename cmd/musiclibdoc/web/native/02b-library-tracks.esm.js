@@ -87,6 +87,7 @@ export function handleTrackTool(act, id, el) {
   if (act === "preview") return previewTrack(id);
   if (act === "edit") return openEditor(id);
   if (act === "play") return MLD.cmd.run("ui.playTrack", id);
+  if (act === "spectrum") return MLD.cmd.run("detail.openSpectrum", id);
   if (act === "album" && t && t.album_id) return MLD.cmd.run("detail.openAlbum", t.album_id);
   return undefined;
 }

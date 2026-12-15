@@ -84,6 +84,7 @@ CUTS = [
     ("07c-playback.esm.js", "playTrack"),
     ("07c1-playback-lyric.esm.js", "lyricHtml"),
     ("07c2-audio-diagnose.esm.js", "reportAudioError"),
+    ("07c3-spectrum.esm.js", "openSpectrum"),
     ("08-jobs.esm.js", "fmtTimeCS"),
     ("08-jobs2-scan-slot.esm.js", "setScanBusy"),
     ("08a-job-detail.esm.js", ""),

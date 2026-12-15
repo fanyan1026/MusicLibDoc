@@ -321,6 +321,16 @@ func (r *scanRun) carryAutoState() {
 		if v, ok := old["auto_try_sig"]; ok {
 			t["auto_try_sig"] = v
 		}
+		// 无损检测结论挂在文件签名上：文件没变就照旧沿用，变了就让下一次检测
+		// 重算。不搬这个字段会让每次扫描都清空判定，用户得反复手动点检测。
+		if v, ok := old["lossless"].(core.Obj); ok {
+			t["lossless"] = v
+			// issues 是扫描重建的，判成有损的那条要按留存结论补回去，
+			// 否则扫描一次「假无损」标记就消失，只剩字段没人看。
+			if core.Str(v["level"]) == "fake" {
+				scan.AddIssue(t, "fake_lossless", "major", losslessIssueDetail(v), "", core.Obj{"cutoff_hz": v["cutoff_hz"]})
+			}
+		}
 	}
 }
 

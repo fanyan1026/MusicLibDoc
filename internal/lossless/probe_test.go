@@ -81,6 +81,47 @@ func TestProbeEndToEnd(t *testing.T) {
 	}
 }
 
+func TestSpectrumAtShape(t *testing.T) {
+	ff := avio.FindFFmpeg()
+	fp := avio.FindFFprobe()
+	if ff == "" || fp == "" {
+		t.Skip("本机没有 ffmpeg/ffprobe")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "curve.wav")
+	const n = 1 << 19
+	writeWAV16(t, path, 44100, shapedNoise(n, 44100, 41, brickwall(18000)))
+
+	sp, err := SpectrumAt(ff, fp, path, 1)
+	if err != nil {
+		t.Fatalf("算谱面失败：%v", err)
+	}
+	if len(sp.Freqs) != spectrumBins || len(sp.DB) != spectrumBins {
+		t.Fatalf("曲线点数 = %d/%d，期望 %d", len(sp.Freqs), len(sp.DB), spectrumBins)
+	}
+	// 频率轴必须单调递增，否则前端画线会折回去。
+	for i := 1; i < len(sp.Freqs); i++ {
+		if sp.Freqs[i] <= sp.Freqs[i-1] {
+			t.Fatalf("频率轴不单调：%v", sp.Freqs[i-1:i+1])
+		}
+	}
+	// 18k 硬截止的样本：低频段应明显高于 20k 以上。
+	if sp.DB[20] <= sp.DB[len(sp.DB)-1] {
+		t.Fatalf("低频段没有高于顶部：low=%.1f top=%.1f", sp.DB[20], sp.DB[len(sp.DB)-1])
+	}
+	if sp.Level != LevelFake || sp.CutoffHz <= 0 {
+		t.Fatalf("18k 截止应判 fake 且带截止值，实际 %s cutoff=%.0f", sp.Level, sp.CutoffHz)
+	}
+	// 越界段号要自动夹到中间段，而不是报错。
+	sp2, err := SpectrumAt(ff, fp, path, 99)
+	if err != nil {
+		t.Fatalf("越界段号应自动夹取：%v", err)
+	}
+	if sp2.Segment != sp2.Segments/2 {
+		t.Fatalf("越界段号应落在中间段，实际 %d/%d", sp2.Segment, sp2.Segments)
+	}
+}
+
 func TestSegmentStartsCoversSong(t *testing.T) {
 	// 5 分钟的歌：三段应落在 0:57、2:30、4:00 附近，且都不越界。
 	starts := segmentStarts(300, 3)

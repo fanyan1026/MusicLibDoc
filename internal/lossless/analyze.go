@@ -128,19 +128,8 @@ func classify(v Verdict) (string, []string) {
 
 	// 台阶：内容止于 22.05k/24k，容器却更高。这一步必须排在「没有断崖就判 ok」
 	// 之前——升频样本经过重采样滤波器，断崖可能只剩 9dB、CutoffHz=-1。
-	// 只在「没检出截止」或「截止正好压在台阶上」时启用：截止在 22.6k 这种
-	// 偏离台阶的位置，两侧能量差会被台阶上方的那段内容抬高，交给下面的
-	// 容差分支处理更准。
-	if v.CutoffHz < 0 || math.Abs(v.CutoffHz-stepHz44k) <= stepTolHz {
-		if nyq >= 23500 && v.StepGapDB >= stepGapMinDB {
-			return LevelUpsampled, []string{ReasonStep44k}
-		}
-		if nyq >= 46000 && v.StepGap48DB >= stepGapMinDB {
-			return LevelUpsampled, []string{ReasonStep48k}
-		}
-		if nyq >= 23500 && v.StepGapDB >= stepGapHintMinDB {
-			return LevelSuspect, []string{ReasonStepHint}
-		}
+	if lv, rs := classifyStepGap(v); lv != "" {
+		return lv, rs
 	}
 
 	if v.CutoffHz < 0 {
@@ -155,19 +144,8 @@ func classify(v Verdict) (string, []string) {
 	}
 
 	// 截止点正好落在 22.05k（44.1k 升 48k/96k）或 24k（48k 升 96k）：升频。
-	if nyq >= 23500 && v.CutoffHz >= 21000 {
-		if math.Abs(v.CutoffHz-stepHz44k) <= stepTolHz {
-			return LevelUpsampled, []string{ReasonStep44k}
-		}
-		if math.Abs(v.CutoffHz-stepHz44k) <= stepHintTolHz {
-			return LevelSuspect, []string{ReasonStepHint}
-		}
-	}
-	if nyq >= 46000 && v.CutoffHz >= 23000 && math.Abs(v.CutoffHz-stepHz48k) <= stepTolHz {
-		return LevelUpsampled, []string{ReasonStep48k}
-	}
-	if nyq >= 23500 && v.CutoffHz >= 15000 && v.CutoffHz <= 17000 && math.Abs(v.CutoffHz-stepHz32k) <= stepTolHz {
-		return LevelUpsampled, []string{ReasonStep32k}
+	if lv, rs := classifyCutoffOnStep(v, nyq); lv != "" {
+		return lv, rs
 	}
 
 	// 断崖：截止点明显低于容器能容纳的上限 → 源头是被砍过的。
@@ -185,6 +163,46 @@ func classify(v Verdict) (string, []string) {
 		reasons = append(reasons, ReasonHFAttenuated)
 	}
 	return LevelSuspect, reasons
+}
+
+// classifyStepGap 用「台阶两侧能量差」识别带重采样滤波器尾巴的升频。
+// 只在「没检出截止」或「截止正好压在台阶上」时启用：截止在 22.6k 这种偏离
+// 台阶的位置，两侧能量差会被台阶上方那段内容抬高，交给容差分支更准。
+// 返回空字符串表示这条规则不适用。
+func classifyStepGap(v Verdict) (string, []string) {
+	onStep := v.CutoffHz < 0 || math.Abs(v.CutoffHz-stepHz44k) <= stepTolHz
+	if !onStep {
+		return "", nil
+	}
+	if v.NyquistHz >= 23500 && v.StepGapDB >= stepGapMinDB {
+		return LevelUpsampled, []string{ReasonStep44k}
+	}
+	if v.NyquistHz >= 46000 && v.StepGap48DB >= stepGapMinDB {
+		return LevelUpsampled, []string{ReasonStep48k}
+	}
+	if v.NyquistHz >= 23500 && v.StepGapDB >= stepGapHintMinDB {
+		return LevelSuspect, []string{ReasonStepHint}
+	}
+	return "", nil
+}
+
+// classifyCutoffOnStep 判「截止点正好压在某个标准台阶上」的升频，含容差灰区。
+func classifyCutoffOnStep(v Verdict, nyq float64) (string, []string) {
+	if nyq >= 23500 && v.CutoffHz >= 21000 {
+		if math.Abs(v.CutoffHz-stepHz44k) <= stepTolHz {
+			return LevelUpsampled, []string{ReasonStep44k}
+		}
+		if math.Abs(v.CutoffHz-stepHz44k) <= stepHintTolHz {
+			return LevelSuspect, []string{ReasonStepHint}
+		}
+	}
+	if nyq >= 46000 && v.CutoffHz >= 23000 && math.Abs(v.CutoffHz-stepHz48k) <= stepTolHz {
+		return LevelUpsampled, []string{ReasonStep48k}
+	}
+	if nyq >= 23500 && v.CutoffHz >= 15000 && v.CutoffHz <= 17000 && math.Abs(v.CutoffHz-stepHz32k) <= stepTolHz {
+		return LevelUpsampled, []string{ReasonStep32k}
+	}
+	return "", nil
 }
 
 func rms(samples []float64) float64 {

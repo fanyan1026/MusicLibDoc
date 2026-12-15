@@ -1,5 +1,6 @@
 {
   "items": [
+    "cmd/losslessprobe/main.go::%s 不是音频文件",
     "cmd/musiclibdoc/serve.go::已有进程在监听该 Socket（疑似重复启动），拒绝删除：%s",
     "cmd/musiclibdoc/serve.go::路径已存在且不是 Unix Socket，拒绝删除：%s",
     "internal/albummeta/albummeta_api.go::曲目不存在",
@@ -109,6 +110,15 @@
     "internal/jobs/jobs_scan_run.go::SetSummary::音乐目录不可访问，曲库未改动",
     "internal/jobs/preview.go::专辑里没有曲目",
     "internal/jobs/preview.go::缺少 album_id",
+    "internal/lossless/probe.go::ffprobe 没有输出：%v",
+    "internal/lossless/probe.go::三段都没解出来：%v",
+    "internal/lossless/probe.go::位深解码失败：%w",
+    "internal/lossless/probe.go::位深解码没有输出",
+    "internal/lossless/probe.go::容器没有可用的采样率/时长",
+    "internal/lossless/probe.go::文件里没有音频流",
+    "internal/lossless/probe.go::解析 ffprobe 输出失败：%w",
+    "internal/lossless/probe.go::解码失败：%w",
+    "internal/lossless/probe.go::解码没有输出",
     "internal/media/asf.go::ASF 头部长度异常",
     "internal/media/asf.go::不是 ASF/WMA 文件",
     "internal/media/cover.go::不支持的封面格式",

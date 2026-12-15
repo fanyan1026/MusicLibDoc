@@ -235,6 +235,9 @@ func (j *Job) ReleaseQueuedSlots() {
 	if j.HoldsRegionSlot.Load() {
 		regionJobRunning.Store(false)
 	}
+	if j.HoldsLosslessSlot.Load() {
+		losslessJobRunning.Store(false)
+	}
 }
 
 // claimRunning 在任务自己的锁内完成「检查是否已取消 + 置为 running」，

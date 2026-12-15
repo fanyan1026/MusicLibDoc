@@ -56,6 +56,7 @@ import "./04d1-tool-actions.esm.js";
 import "./05a0-album-actions.esm.js";
 import "./05-album-detail.esm.js";
 import "./07c2-audio-diagnose.esm.js";
+import "./07c3-spectrum.esm.js";
 import "./08-jobs.esm.js";
 import "./07c1-playback-lyric.esm.js";
 import "./07c-playback.esm.js";

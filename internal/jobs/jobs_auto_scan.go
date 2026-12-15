@@ -88,24 +88,7 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
 	// 拿空 source 继续往下走。
 	emptyRoots := SuspiciousEmptyRootsWithAliases(scanCfg, CanonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, res.Tracks, res.BadRoots)
-	if EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
-		SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
-		j.LogP("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)),
-			"auto_org_no_audio_prev", core.Obj{"prev": len(prevTracks)})
-		j.SetSummary(core.Obj{
-			"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
-			"empty_roots": emptyRoots,
-			// 与手动扫描一致：跳过目录清单要有数量与可下载入口。
-			"skipped_count": len(res.SkippedDirs), "skipped_dirs": capSkippedDirs(res.SkippedDirs),
-			"skipped_dirs_total": len(res.SkippedDirs),
-		})
-		j.SetStage("完成", "未发现音频文件 · 曲库未改动")
-		j.EmitEvent(EventStage, "auto_org_no_audio_prev", "未发现音频文件：曲库未改动",
-			core.Obj{"previous": len(prevTracks), "count": len(res.SkippedDirs)})
-		// 先释放槽位再置 done（与 StartScan 一致）：前端看到 done 立刻
-		// 点扫描时不能再被 409 卡一下。releaseSlots 幂等，defer 里再调无副作用。
-		a.releaseSlots()
-		j.SetStatus("done")
+	if a.blockEmptyScan(res, prevTracks, emptyRoots) {
 		return false
 	}
 	// 全自动与手动扫描使用同一条数据保护线：跳过目录和可疑空根下
@@ -113,6 +96,49 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	a.preserveRecords(scanCfg, prevTracks, tmap, res, emptyRoots)
 	// 与 StartScan 一致：自动刮削基线跨扫描保留，否则每次全自动整理
 	// 都会把整库当成「新增」重新处理，重试计数也被清零。
+	carryAutoBaseline(tmap, prevTracks)
+	// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
+	db["tracks"] = tmap
+	a.fillAlbums(db)
+	if !a.dryRun && !a.persistScan(db, res) {
+		return false
+	}
+	// 全自动的跳过目录同样只在前端显示前 200 条，完整清单要留存；
+	// dry-run 也会跳过目录，扫描诊断与是否写库无关，放在这里一并记录。
+	SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
+	a.snap = db
+	return true
+}
+
+// blockEmptyScan 处理「扫出 0 首」的保护路径：记录诊断、发事件、释放槽位。
+// 返回 true 表示已拦下本次全自动整理，调用方应直接返回。
+func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevTracks map[string]interface{}, emptyRoots []string) bool {
+	j := a.j
+	if !EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
+		return false
+	}
+	SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
+	j.LogP("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)),
+		"auto_org_no_audio_prev", core.Obj{"prev": len(prevTracks)})
+	j.SetSummary(core.Obj{
+		"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
+		"empty_roots": emptyRoots,
+		// 与手动扫描一致：跳过目录清单要有数量与可下载入口。
+		"skipped_count": len(res.SkippedDirs), "skipped_dirs": capSkippedDirs(res.SkippedDirs),
+		"skipped_dirs_total": len(res.SkippedDirs),
+	})
+	j.SetStage("完成", "未发现音频文件 · 曲库未改动")
+	j.EmitEvent(EventStage, "auto_org_no_audio_prev", "未发现音频文件：曲库未改动",
+		core.Obj{"previous": len(prevTracks), "count": len(res.SkippedDirs)})
+	// 先释放槽位再置 done（与 StartScan 一致）：前端看到 done 立刻
+	// 点扫描时不能再被 409 卡一下。releaseSlots 幂等，defer 里再调无副作用。
+	a.releaseSlots()
+	j.SetStatus("done")
+	return true
+}
+
+// carryAutoBaseline 把上一次的自动刮削基线字段搬到新记录上。
+func carryAutoBaseline(tmap core.Obj, prevTracks map[string]interface{}) {
 	for id, tv := range tmap {
 		t, _ := tv.(core.Obj)
 		old, _ := prevTracks[id].(core.Obj)
@@ -125,17 +151,6 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 			}
 		}
 	}
-	// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
-	db["tracks"] = tmap
-	a.fillAlbums(db)
-	if !a.dryRun && !a.persistScan(db, res) {
-		return false
-	}
-	// 全自动的跳过目录同样只在前端显示前 200 条，完整清单要留存；
-	// dry-run 也会跳过目录，扫描诊断与是否写库无关，放在这里一并记录。
-	SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
-	a.snap = db
-	return true
 }
 func (a *autoRun) preserveRecords(scanCfg, prevTracks, tmap core.Obj, res scan.ScanResult, emptyRoots []string) {
 	j := a.j
