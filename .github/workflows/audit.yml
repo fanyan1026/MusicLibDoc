@@ -3,7 +3,7 @@ name: Audit
 on:
   workflow_dispatch:
   push:
-    branches: [main, develop]
+    branches: [main]
     paths:
       - "**.go"
       - "go.mod"
