@@ -1,0 +1,47 @@
+package albummeta
+
+// 候选检索的外壳：全平台关闭时不应联网，也不能返回 nil 结构或丢字段。
+// 曲目不存在那条已有测试，这里只补「空来源」这条正常路径。
+
+import (
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+)
+
+func TestCandidatesPayloadAllSourcesOff(t *testing.T) {
+	old := TrackByID
+	TrackByID = func(id string) Obj {
+		return Obj{"id": id, "title": "歌", "artist": "某人", "album": "", "path": ""}
+	}
+	t.Cleanup(func() { TrackByID = old })
+
+	cfg := Obj{}
+	prov := Obj{}
+	for _, s := range provider.Sources() {
+		prov[s.Name] = false
+	}
+	cfg["providers"] = prov
+
+	got, err := CandidatesPayload(cfg, Obj{"track_id": "x"})
+	if err != nil {
+		t.Fatalf("全平台关闭时不该报错：%v", err)
+	}
+	if got == nil {
+		t.Fatal("返回结构不能是 nil")
+	}
+	cands, _ := got["candidates"].([]interface{})
+	if len(cands) != 0 {
+		t.Fatalf("没有来源时不该有候选：%v", cands)
+	}
+	q, _ := got["query"].(Obj)
+	if q == nil || q["title"] != "歌" {
+		t.Fatalf("应回传实际检索词：%v", got["query"])
+	}
+	if _, ok := got["errors"]; !ok {
+		t.Fatalf("errors 字段必须在：%v", got)
+	}
+	if _, ok := got["error_items"]; !ok {
+		t.Fatalf("error_items 字段必须在：%v", got)
+	}
+}

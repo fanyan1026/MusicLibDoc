@@ -1595,7 +1595,8 @@
     },
     "09c0-intake-model.esm.js": {
       "00-i18n.js": [
-        "i18n.tr"
+        "i18n.tr",
+        "i18n.trId"
       ],
       "01-core.esm.js": [
         "dom.$"
@@ -2091,7 +2092,6 @@
         "services.loadSourceHealth"
       ],
       "09a2b-cookie-rows.esm.js": [
-        "services.cookieRows",
         "services.ensureCookieRows"
       ],
       "09a2c-services-cookie.esm.js": [
