@@ -120,6 +120,14 @@ func TestDecodeCoverRawRejectsBadInput(t *testing.T) {
 	if b, fail := decodeCoverRaw(base64.StdEncoding.EncodeToString([]byte{})); b != nil || fail != nil {
 		t.Fatalf("空 base64 应视为不改封面：b=%v fail=%+v", b, fail)
 	}
+	// data URL 但载荷为空：前缀被剥掉后 raw 变成空串，解出 0 字节。
+	// 这是「提交了封面字段、但内容是空的」，必须报 cover_empty 而不是当作不改封面，
+	// 否则前端会把一次错误提交当成功。
+	for _, raw := range []string{"data:,", "data:;base64,"} {
+		if _, fail := decodeCoverRaw(raw); fail == nil || fail.code != "cover_empty" {
+			t.Fatalf("空载荷 data URL %q 应报 cover_empty，实际 %+v", raw, fail)
+		}
+	}
 	// 超过 media.CoverEmbedMax 的封面必须拒收，避免把超大图写进标签。
 	tooBig := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x00}, media.CoverEmbedMax+1))
 	if _, fail := decodeCoverRaw(tooBig); fail == nil || fail.code != "cover_empty" {
