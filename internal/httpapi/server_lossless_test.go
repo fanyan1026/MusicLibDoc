@@ -13,7 +13,7 @@ import (
 	"testing/fstest"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
+	"github.com/fanyan1026/MusicLibDoc/internal/spectra"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -54,21 +54,71 @@ func TestSpectrumCacheEvictsOldest(t *testing.T) {
 }
 
 func TestSpectrumPayloadCarriesStoredVerdict(t *testing.T) {
-	sp := lossless.Spectrum{
+	out := rowPayload(spectra.Row{
 		Rate: 44100, NyquistHz: 22050, Freqs: []float64{0, 100},
 		DB: []float64{-80, -90}, CutoffHz: 19811, Level: "fake",
 		Reasons: []string{"hf_cliff"}, Segment: 1, Segments: 3, StartS: 88.5,
-	}
-	out := spectrumPayload(sp, core.Obj{"lossless": core.Obj{"level": "fake", "cutoff_hz": 19811.0}})
+	}, core.Obj{"lossless": core.Obj{"level": "fake", "cutoff_hz": 19811.0}})
 	if core.Str(out["level"]) != "fake" || core.Str(out["stored_level"]) != "fake" {
 		t.Fatalf("判定字段没带上：%v", out)
 	}
 	if out["segments"] != 3 || out["segment"] != 1 {
 		t.Fatalf("段落信息不对：%v", out)
 	}
-	out2 := spectrumPayload(sp, core.Obj{})
+	out2 := rowPayload(spectra.Row{
+		Rate: 44100, NyquistHz: 22050, Freqs: []float64{0, 100},
+		DB: []float64{-80, -90}, Level: "ok", Segment: 1, Segments: 3,
+	}, core.Obj{})
 	if _, ok := out2["stored"]; ok {
 		t.Fatalf("无入库结论时不应有 stored：%v", out2)
+	}
+}
+
+// 谱面写盘后即使内存缓存被清空（相当于重启），也能从 spectra.sqlite 取回，
+// 且默认请求（seg 不传）要挑出中间段。
+func TestSpectrumDiskLayerServesMiddleSegment(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	resetSpectrumCache()
+	t.Cleanup(func() {
+		resetSpectrumCache()
+		spectrumDBMu.Lock()
+		if spectrumDB != nil {
+			_ = spectrumDB.Close()
+			spectrumDB, spectrumDBDir = nil, ""
+		}
+		spectrumDBMu.Unlock()
+	})
+	st := spectrumStore()
+	if st == nil {
+		t.Fatal("谱面库没初始化")
+	}
+	for seg := 0; seg < 3; seg++ {
+		if err := st.Put("tr1", "900-1", spectra.Row{
+			Rate: 48000, NyquistHz: 24000,
+			CutoffHz: 19811, Level: "fake", Reasons: []string{"hf_cliff"},
+			Segment: seg, Segments: 3, StartS: float64(seg) * 84.5,
+			DB: []float64{-20, -40, -60},
+		}); err != nil {
+			t.Fatalf("写盘失败：%v", err)
+		}
+	}
+	row, ok := spectrumFromDisk("tr1", "900-1", 99)
+	if !ok {
+		t.Fatal("盘上应有谱面")
+	}
+	if row.Segment != 1 {
+		t.Fatalf("默认请求应给中间段 1，实际 %d", row.Segment)
+	}
+	out := rowPayload(row, core.Obj{})
+	if core.NumOr(out["segments"], 0) != 3 {
+		t.Fatalf("段数没带上：%v", out["segments"])
+	}
+	if out["cached"] != false {
+		t.Fatalf("rowPayload 自身不该标 cached：%v", out["cached"])
+	}
+	if _, ok := spectrumFromDisk("tr1", "900-2", 99); ok {
+		t.Fatal("签名不匹配时不该命中盘上缓存")
 	}
 }
 

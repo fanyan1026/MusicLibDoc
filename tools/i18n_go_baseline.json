@@ -218,6 +218,8 @@
     "internal/provider/url_guard.go::%w：缺少主机名",
     "internal/provider/url_guard.go::地址不是可请求的外网 http(s) 资源",
     "internal/scan/scan_inspect.go::读回内容与写入不一致（写入 %d 字节，读回 %d 字节）",
+    "internal/spectra/spectra.go::谱面参数不完整",
+    "internal/spectra/spectra.go::频谱库不可用",
     "internal/store/db.go::新曲库 tracks 字段结构异常，拒绝替换",
     "internal/store/db.go::新曲库为空，拒绝替换",
     "internal/store/db.go::曲库 tracks 字段结构异常，未写盘",

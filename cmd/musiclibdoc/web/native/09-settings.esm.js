@@ -26,6 +26,14 @@ import { orgMarkPreviewStale } from "./09b-organize.esm.js";
 import { intakeDraftDirty } from "./09c0-intake-model.esm.js";
 
 const S = MLD.state;
+
+// JOB_WRITES_LIBRARY 是会写曲库记录的任务类型：它们跑到一半统计（曲目数、缺歌词数、
+// 问题数）就在变，自动刷新轮询必须让路，等任务收尾再统一刷新。
+// 让路不会丢刷新：基线不更新，任务结束后那一轮轮询照样能发现变化并刷新。
+const JOB_WRITES_LIBRARY = new Set([
+  "scan", "watchscan", "auto", "resolve", "lossless",
+  "fix", "download", "organize", "cue", "region",
+]);
 export function refreshData() {
   // 并发调用合并成一次；全部拉完再统一重绘，避免扫描完成后统计、专辑、曲目三份数据不同步
   if (MLD.shared.refreshPromise) return MLD.shared.refreshPromise;
@@ -56,8 +64,10 @@ export async function checkLibraryAutoRefresh() {
     if (sig === MLD.shared.libStatsSig) return;
     // 有写库任务正在跑时跳过：任务结束时 finish() 自己会 refreshData，
     // 避免读到中途态触发多余刷新和误报。自动匹配专辑走 live_items 静默刷新，
-    // 也不能在这里弹「曲库已更新」的提示。
-    if ((d.running || []).some(j => ["scan", "auto", "watchscan", "resolve"].includes(j.kind))) return;
+    // 也不能在这里弹「曲库已更新」的提示。真假无损检测是每 20 首攒批写库，
+    // 判成有损还会新增 fake_lossless 问题，中途统计一直在变——不跳过就会在
+    // 检测过程中反复弹「曲库已更新，列表已自动刷新」。
+    if ((d.running || []).some(j => JOB_WRITES_LIBRARY.has(j.kind))) return;
     // 曲库统计变了，说明后台扫描/自动入库搬过文件：待整理预览可能已经和磁盘
     // 不一致。先标过期，用户下次进入时重算；不要直接覆盖用户正在改的路径。
     orgMarkPreviewStale();
