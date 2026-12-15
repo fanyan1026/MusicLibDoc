@@ -56,7 +56,22 @@ jobs:
 
       - name: Coverage ratchet
         # targets 只告警不阻塞（跨环境浮动大）；packages 是各环境最小值，拦倒退。
-        run: python tools/check_coverage.py coverage.out --targets
+        # 失败原因要能被未登录的人看到：日志正文需要权限，Annotation 不需要，
+        # 所以把每条 FAIL 改写成 ::error:: 再退出。
+        shell: bash
+        run: |
+          set +e
+          python tools/check_coverage.py coverage.out --targets
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            python tools/check_coverage.py coverage.out --targets 2>&1 \
+              | grep -E '^FAIL:' \
+              | while IFS= read -r line; do
+                  echo "::error title=Coverage ratchet::${line}"
+                done
+          fi
+          exit "$code"
 
       - name: Version consistency
         # 不能直接写 python3：windows runner 上 python3 往往是应用商店的占位符
