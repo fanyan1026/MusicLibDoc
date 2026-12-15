@@ -59,7 +59,15 @@ func EnsureLyricEx(cfg Obj, c *Candidate) (string, error) {
 		return c.Text, nil
 	}
 	src := sourceByLabel(c.Source)
-	if src == nil || src.Lyric == nil {
+	if src == nil {
+		return c.Text, nil
+	}
+	if src.LyricTrans != nil {
+		text, trans, err := src.LyricTrans(cfg, c.ID)
+		c.Text, c.Trans = text, trans
+		return c.Text, err
+	}
+	if src.Lyric == nil {
 		return c.Text, nil
 	}
 	text, err := src.Lyric(cfg, c.ID)

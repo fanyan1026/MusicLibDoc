@@ -483,7 +483,10 @@ func (c *inspectCtx) checkBilingual(parsed core.Parsed) {
 	}
 }
 
-// pushBilingualParts 按 inline/gap/order 三类分别计数后合成一条提醒。
+// pushBilingualParts 按 inline/gap/order 三类分别计数，再分成两级问题：
+// 强形态（中英各占一条时间轴、顺序不对）报 bilingual_unmerged，可直接整理；
+// 弱形态（中英写在同一行）报 bilingual_suspect，只做提醒——同行混排分不清
+// 「合并式译文」和「原句本来就中英混写」，不该和确定的双语混为一谈。
 func (c *inspectCtx) pushBilingualParts(bp []pair, dups int) {
 	inlines, gaps, orders := 0, 0, 0
 	for _, p := range bp {
@@ -496,18 +499,22 @@ func (c *inspectCtx) pushBilingualParts(bp []pair, dups int) {
 			orders++
 		}
 	}
-	var bits []string
+	if gaps > 0 || orders > 0 {
+		var bits []string
+		if gaps > 0 {
+			bits = append(bits, fmt.Sprintf("%d 处中英两句各占一条时间轴", gaps))
+		}
+		if orders > 0 {
+			bits = append(bits, fmt.Sprintf("%d 处中文在上（应为英文在上）", orders))
+		}
+		c.push("bilingual_unmerged", "low", "中英双语未统一："+strings.Join(bits, "；"),
+			"merge_bilingual", Obj{"pairs": gaps + orders, "dups": dups})
+	}
 	if inlines > 0 {
-		bits = append(bits, fmt.Sprintf("%d 处中英写在同一行", inlines))
+		c.push("bilingual_suspect", "low",
+			fmt.Sprintf("疑似双语：%d 处中英写在同一行", inlines),
+			"merge_bilingual", Obj{"pairs": inlines, "dups": dups})
 	}
-	if gaps > 0 {
-		bits = append(bits, fmt.Sprintf("%d 处中英两句各占一条时间轴", gaps))
-	}
-	if orders > 0 {
-		bits = append(bits, fmt.Sprintf("%d 处中文在上（应为英文在上）", orders))
-	}
-	c.push("bilingual_unmerged", "low", "中英双语未统一："+strings.Join(bits, "；"),
-		"merge_bilingual", Obj{"pairs": len(bp), "dups": dups})
 }
 
 // checkFilename 检查歌词文件名是否与音频同名，并给出可直接采用的替代文件。

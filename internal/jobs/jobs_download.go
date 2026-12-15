@@ -235,6 +235,8 @@ func (d *downloadRun) fetchAndWrite(rec core.Obj, id string, base core.Obj) {
 	row := core.Obj{"id": id, "name": name, "source": pr.Cand.Source,
 		"score": pr.Score, "lines": lines, "path": path}
 	if !d.dryRun {
+		// 平台官方译文合入的歌词，来源标记写进曲目记录：后续「双语」判定优先信它。
+		rec["lrc_trans"] = pr.Trans
 		rec["lrc_path"] = path
 		rec["lrc_name"] = filepath.Base(path)
 		fresh := RecheckTrack(rec, path, d.cfg)

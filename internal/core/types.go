@@ -21,6 +21,9 @@ type Candidate struct {
 	Text     string
 	HasSync  bool
 	Score    float64
+	// Trans 表示这份正文里已经合入了平台官方译文（网易云 tlyric / QQ trans）。
+	// 它是「这首确实是双语歌词」的真值证据，比按字形猜语种可靠得多。
+	Trans bool
 }
 
 // EnsureLyric 由 provider 层注入：候选缺少正文时按来源拉取一次。

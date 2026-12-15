@@ -43,6 +43,7 @@ const I18N_TEXT = {
     "@issue/lrc_no_title": "Lyrics missing song title",
     "@issue/lrc_meta_missing": "Lyrics missing header",
     "@issue/bilingual_unmerged": "Bilingual lyrics not merged",
+    "@issue/bilingual_suspect": "Possible bilingual (Chinese and English on one line)",
     "@issue/lyric_duplicated": "Duplicate lyric lines",
     "@issue/traditional_text": "Traditional Chinese lyrics",
     "@issue/instrumental": "Instrumental",

@@ -52,8 +52,11 @@ type Source struct {
 	On           func(cfg Obj) bool                              // 是否启用（配置里的平台开关）
 	Search       func(cfg Obj, track Obj, limit int) []Candidate // 检索候选，不带正文
 	Lyric        func(cfg Obj, id string) (string, error)        // 按 id 取正文
-	Cover        func(cfg Obj, albumID string) string            // 专辑封面地址，取不到返回空串
-	Health       func(cfg Obj, cookie string) CookieHealth       // Cookie 登录态体检
+	// LyricTrans 与 Lyric 相同，但额外回传「是否合入了平台官方译文」。
+	// 只有提供双语的平台（网易云 tlyric、QQ trans）实现它，其它平台留空。
+	LyricTrans func(cfg Obj, id string) (string, bool, error)
+	Cover      func(cfg Obj, albumID string) string      // 专辑封面地址，取不到返回空串
+	Health     func(cfg Obj, cookie string) CookieHealth // Cookie 登录态体检
 	// Advice 是「平台自述的配置建议」：返回 state/文案/文案码，状态页直接展示。
 	// 放在平台文件里，状态页就不必再写「if 是 LRCLIB 就提醒填邮箱」这类分支。
 	Advice func(cfg Obj) (state, msg, code string)

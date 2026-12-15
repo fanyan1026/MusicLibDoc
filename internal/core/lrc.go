@@ -410,9 +410,14 @@ func joinLRCLines(lines []string, eol string) string {
 func hasCJK(s string) bool       { return cjkRe.MatchString(s) }
 func hasLatinWord(s string) bool { return latinWordRe.MatchString(s) }
 
-func enLine(s string) bool { return hasLatinWord(s) && !hasCJK(s) }
+func enLine(s string) bool { return hasLatinWord(s) && !hasCJK(s) && !hasKana(s) }
 
 func zhLine(s string) bool {
+	// 出现假名就是日文行：日文汉字全落在 cjkRe 里，不排除的话
+	// 「今日はいい天気」会被判成中文行，跟英文行配成一对再合并成「英文 / 日文」。
+	if hasKana(s) {
+		return false
+	}
 	if len(cjkRe.FindAllString(s, -1)) < 3 {
 		return false
 	}

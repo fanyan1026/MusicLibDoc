@@ -45,6 +45,9 @@ type PickResult struct {
 	// Err 只在「平台直取时网络/风控失败」这类可重试错误上非空；此时 Text 为空，
 	// 调用方应把它算作失败而不是「平台没有歌词」。
 	Err error
+	// Trans 表示选中的正文里已合入平台官方译文（网易云 tlyric / QQ trans）。
+	// 上层据此在曲目记录上写 lrc_trans，后续判定双语时它是最硬的证据。
+	Trans bool
 }
 
 func noopLog(string, string) {}
@@ -198,12 +201,18 @@ type picker struct {
 func PickLyric(track Obj, cfg Obj, slot Obj, albumMeta Obj,
 	logf func(string, string), limitPer, topN int, trusted bool) *PickResult {
 	p := newPicker(track, cfg, albumMeta, logf, limitPer, topN, trusted)
+	var res *PickResult
 	// 1) 平台曲目表精确到单曲 id：有 id 就以这份歌词为准，不再按歌名换源
 	if slot != nil && core.Str(slot["song_id"]) != "" {
-		return p.direct(slot)
+		res = p.direct(slot)
+	} else {
+		// 2) 多源检索（3) 兜底说明见 search）
+		res = p.search()
 	}
-	// 2) 多源检索（3) 兜底说明见 search）
-	return p.search()
+	if res != nil {
+		res.Trans = res.Cand.Trans
+	}
+	return res
 }
 
 func newPicker(track, cfg, albumMeta Obj, logf func(string, string), limitPer, topN int, trusted bool) *picker {

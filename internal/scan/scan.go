@@ -52,6 +52,7 @@ var issueLabels = map[string]string{
 	"lrc_no_title":       "歌词缺歌名",
 	"lrc_meta_missing":   "歌词缺抬头",
 	"bilingual_unmerged": "双语未整理",
+	"bilingual_suspect":  "疑似双语（同行混排）",
 	"lyric_duplicated":   "歌词重复行",
 	"traditional_text":   "繁体歌词",
 	"instrumental":       "纯音乐",

@@ -260,6 +260,7 @@ func setNotBilingualFlag(rec Obj, manual Obj, on bool) (bool, string, string, Ob
 		rec["manual"] = manual
 		rec["notbilingual"] = true
 		scan.DropIssue(rec, "bilingual_unmerged")
+		scan.DropIssue(rec, "bilingual_suspect")
 		scan.RecomputeStatus(rec)
 		return true, "flag_notbilingual_set", "已标记「非双语」，这首歌不再报双语未整理", Obj{}
 	}
@@ -323,6 +324,7 @@ func ApplyManual(rec Obj, manual, recManual Obj) Obj {
 		if cur != "" && cur == core.Str(m["notbilingual_sig"]) {
 			rec["notbilingual"] = true
 			scan.DropIssue(rec, "bilingual_unmerged")
+			scan.DropIssue(rec, "bilingual_suspect")
 			scan.RecomputeStatus(rec)
 		} else {
 			rec["notbilingual"] = false

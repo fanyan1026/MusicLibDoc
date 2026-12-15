@@ -208,6 +208,7 @@ var CodeActions = map[string]string{
 	"lrc_no_title":       "fix_lrc_meta",
 	"lrc_meta_missing":   "fix_lrc_meta",
 	"bilingual_unmerged": "merge_bilingual",
+	"bilingual_suspect":  "merge_bilingual",
 	"lyric_duplicated":   "merge_bilingual",
 	"traditional_text":   "to_simplified",
 	"lrc_wrong":          "replace_lyric",

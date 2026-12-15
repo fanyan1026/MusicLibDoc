@@ -206,6 +206,7 @@ func (a *autoRun) saveDownloaded(rec core.Obj, pr *match.PickResult, base core.O
 	if lrcPath == "" {
 		lrcPath = strings.TrimSuffix(core.Str(rec["path"]), filepath.Ext(core.Str(rec["path"]))) + ".lrc"
 	}
+	rec["lrc_trans"] = pr.Trans
 	rec["lrc_path"] = lrcPath
 	rec["lrc_name"] = filepath.Base(lrcPath)
 	fresh := RecheckTrack(rec, lrcPath, a.cfg)

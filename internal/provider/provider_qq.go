@@ -270,8 +270,14 @@ func QqLyric(cfg Obj, songmid string) string {
 // QqLyricEx 把网络/解析失败与「平台没有歌词」分开返回，供自动下载区分
 // 「可重试的失败」与「确实无歌词」。
 func QqLyricEx(cfg Obj, songmid string) (string, error) {
+	text, _, err := QqLyricTransEx(cfg, songmid)
+	return text, err
+}
+
+// QqLyricTransEx 额外回传「是否合入了官方翻译（trans 字段）」，供上层记来源。
+func QqLyricTransEx(cfg Obj, songmid string) (string, bool, error) {
 	if songmid == "" {
-		return "", nil
+		return "", false, nil
 	}
 	payload := map[string]interface{}{
 		"comm": map[string]interface{}{"ct": 24, "cv": 0, "uin": "0"},
@@ -297,7 +303,7 @@ func QqLyricEx(cfg Obj, songmid string) (string, error) {
 			lyric = DecodeMaybeBase64(lyric)
 			trans = DecodeMaybeBase64(trans)
 			if merged := MergeTranslation(lyric, trans); merged != "" {
-				return merged, nil
+				return merged, strings.TrimSpace(trans) != "", nil
 			}
 		} else {
 			err = errors.New("QQ 音乐歌词响应解析失败")
@@ -312,9 +318,9 @@ func QqLyricEx(cfg Obj, songmid string) (string, error) {
 	body2, err2 := HttpGet(cfg, qqLegacyLyr+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
 	if err2 != nil {
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
-		return "", err2
+		return "", false, err2
 	}
 	s := strings.TrimSpace(string(body2))
 	s = strings.TrimPrefix(s, "MusicJsonCallback(")
@@ -323,9 +329,9 @@ func QqLyricEx(cfg Obj, songmid string) (string, error) {
 		Lyric string `json:"lyric"`
 	}
 	if json.Unmarshal([]byte(s), &res2) != nil {
-		return "", errors.New("QQ 音乐旧接口歌词响应解析失败")
+		return "", false, errors.New("QQ 音乐旧接口歌词响应解析失败")
 	}
-	return DecodeMaybeBase64(res2.Lyric), nil
+	return DecodeMaybeBase64(res2.Lyric), false, nil
 }
 func DecodeMaybeBase64(s string) string {
 	s = strings.TrimSpace(s)
@@ -356,6 +362,10 @@ var qqSource = &Source{
 	Lyric: func(cfg Obj, id string) (string, error) {
 		text, err := QqLyricEx(cfg, id)
 		return htmlTagRe.ReplaceAllString(text, ""), err
+	},
+	LyricTrans: func(cfg Obj, id string) (string, bool, error) {
+		text, trans, err := QqLyricTransEx(cfg, id)
+		return htmlTagRe.ReplaceAllString(text, ""), trans, err
 	},
 	Cover:  qqCoverURL,
 	Health: QqCookieHealth,

@@ -15,6 +15,94 @@ var creditWordRe = regexp.MustCompile(`(?i)作词|作曲|编曲|制作|监制|�
 var roleRe = regexp.MustCompile(`(?i)Backing|Vocals?|Recorded?\s*By|Recording|Directed|Direction|Design|Photograph|Styling|Make.?Up|Hair|Management|A&R|Marketing|Supervisor|Coordinator|Assisted|Mixed|Mastered|Executive|Producer|Lead|Chorus|Strings|Conductor|Orchestra|Programming|Guitarist|Drummer|Bassist|Keyboardist|Engineer|Editing|Editor|Promotion|Publicity|Legal|Licen`)
 var dashRe = regexp.MustCompile(`[：:–—-]`)
 
+// 假名/谚文：出现就不是中文行。日文汉字全落在 cjkRe 范围内，只靠汉字区
+// 判断会把「今日はいい天気」当成中文行，再和英文行合并成「英文 / 日文」。
+var kanaRe = regexp.MustCompile(`[\x{3041}-\x{309F}\x{30A1}-\x{30FA}]`)
+var hangulRe = regexp.MustCompile(`[\x{1100}-\x{11FF}\x{AC00}-\x{D7A3}]`)
+
+func hasKana(s string) bool   { return kanaRe.MatchString(s) }
+func hasHangul(s string) bool { return hangulRe.MatchString(s) }
+
+// 收尾/开场套话：LRC 里经常恰好一行中文一行英文、还写同一时间戳，
+// 不排除就会被当成一对译文。
+var closingRe = regexp.MustCompile(`(?i)^[\s（(【\[]*(谢谢(收听|观看|欣赏)|感谢(收听|观看|欣赏)|敬请(收听|欣赏)|谢谢大家|thank\s*(s|you)?\s*(for\s*)?(listening|watching))`)
+
+// IsNoiseLine 判断整行是否属于「没有歌词含义」的噪声行（纯音乐提示、收尾套话）。
+func IsNoiseLine(text string) bool {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return true
+	}
+	return noiseRe.MatchString(t) || closingRe.MatchString(t)
+}
+
+// pinyinSyllables 是汉语拼音音节表：用它判定「拉丁行其实是拼音/罗马音」。
+// 拼音是逐字转写，音节数和汉字数基本一一对应，这是和英文译文的关键区别。
+var pinyinSyllables = map[string]bool{}
+
+var englishCommon = map[string]bool{
+	"i": true, "you": true, "me": true, "my": true, "we": true, "he": true, "she": true, "it": true,
+	"is": true, "are": true, "am": true, "be": true, "was": true, "were": true, "the": true,
+	"a": true, "an": true, "and": true, "or": true, "of": true, "to": true, "in": true, "on": true,
+	"at": true, "do": true, "does": true, "not": true, "no": true, "so": true, "if": true,
+	"but": true, "for": true, "with": true, "this": true, "that": true, "these": true, "those": true,
+	"what": true, "when": true, "where": true, "why": true, "how": true, "can": true, "will": true,
+	"would": true, "should": true, "could": true, "love": true, "like": true, "all": true, "just": true,
+	"get": true, "got": true, "go": true, "gone": true, "come": true, "away": true,
+	"here": true, "there": true, "now": true, "then": true, "time": true, "day": true, "night": true,
+}
+
+func init() {
+	for _, s := range strings.Fields(`a ai an ang ao ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu
+		ca cai can cang cao ce cen ceng cha chai chan chang chao che chen cheng chi chong chou chu chua chuai
+		chuan chuang chui chun chuo ci cong cou cu cuan cui cun cuo da dai dan dang dao de dei deng di dian
+		diao die ding diu dong dou du duan dui dun duo e ei en eng er fa fan fang fei fen feng fo fou fu
+		ga gai gan gang gao ge gei gen geng gong gou gu gua guai guan guang gui gun guo ha hai han hang hao
+		he hei hen heng hong hou hu hua huai huan huang hui hun huo ji jia jian jiang jiao jie jin jing
+		jiong jiu ju juan jue jun ka kai kan kang kao ke ken keng kong kou ku kua kuai kuan kuang kui kun
+		kuo la lai lan lang lao le lei leng li lia lian liang liao lie lin ling liu long lou lu luan lun
+		luo lv lve ma mai man mang mao me mei men meng mi mian miao mie min ming miu mo mou mu na nai nan
+		nang nao ne nei nen neng ni nian niang niao nie nin ning niu nong nou nu nuan nuo nv nve o ou pa
+		pai pan pang pao pei pen peng pi pian piao pie pin ping po pou pu qi qia qian qiang qiao qie qin
+		qing qiong qiu qu quan que qun ran rang rao re ren reng ri rong rou ru rua ruan rui run ruo sa
+		sai san sang sao se sen seng sha shai shan shang shao she shei shen sheng shi shou shu shua shuai
+		shuan shuang shui shun shuo si song sou su suan sui sun suo ta tai tan tang tao te teng ti tian
+		tiao tie ting tong tou tu tuan tui tun tuo wa wai wan wang wei wen weng wo wu xi xia xian
+		xiang xiao xie xin xing xiong xiu xu xuan xue xun ya yan yang yao ye yi yin ying yo yong you
+		yu yuan yue yun za zai zan zang zao ze zei zen zeng zha zhai zhan zhang zhao zhe zhei zhen
+		zheng zhi zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo`) {
+		pinyinSyllables[s] = true
+	}
+}
+
+var latinTokenRe = regexp.MustCompile(`[A-Za-z']+`)
+
+// isRomanizationPair 判断「拉丁行 + 中文行」是不是拼音/罗马音转写，而不是译文。
+// 条件收紧到「每个音节都是合法拼音、音节数与汉字数接近、且不含常见英文词」，
+// 宁可漏判成译文（只是多一条提示），也不要把真译文当成拼音排除掉。
+func isRomanizationPair(latin, cjk string) bool {
+	tokens := latinTokenRe.FindAllString(latin, -1)
+	if len(tokens) < 2 {
+		return false
+	}
+	chars := len(cjkRe.FindAllString(cjk, -1))
+	if chars < 2 || len(tokens) > chars*2 || chars > len(tokens)*2 {
+		return false
+	}
+	for _, w := range tokens {
+		w = strings.ToLower(strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' || r == '\'' {
+				return -1
+			}
+			return r
+		}, w))
+		if englishCommon[w] || !pinyinSyllables[w] {
+			return false
+		}
+	}
+	return true
+}
+
 func IsCreditLine(text string) bool {
 	t := strings.TrimSpace(text)
 	if t == "" {
@@ -119,7 +207,7 @@ func tidyPair(latin, cjk string) (string, string, bool) {
 }
 func splitInlineBilingual(text string) (string, string, bool) {
 	t := strings.TrimSpace(text)
-	if t == "" || IsCreditLine(t) || noiseRe.MatchString(t) {
+	if t == "" || IsCreditLine(t) || IsNoiseLine(t) {
 		return "", "", false
 	}
 	if len(cjkRe.FindAllString(t, -1)) < 4 || len(latinWordRe.FindAllString(t, -1)) < 2 {
@@ -177,7 +265,7 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 	twoLineFile := dupStarts >= MaxInt(3, int(float64(n)*0.2))
 	i := 0
 	for i < n {
-		if IsCreditLine(entries[i].Text) {
+		if IsCreditLine(entries[i].Text) || IsNoiseLine(entries[i].Text) {
 			i++
 			continue
 		}
@@ -187,7 +275,7 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 			b = &entries[i+1]
 		}
 		var dt float64
-		hasB := b != nil && !IsCreditLine(b.Text)
+		hasB := b != nil && !IsCreditLine(b.Text) && !IsNoiseLine(b.Text)
 		if hasB {
 			dt = b.Start - a.Start
 		}
@@ -197,6 +285,11 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 				continue
 			}
 			if zhLine(a.Text) && enLine(b.Text) {
+				// 拼音/罗马音转写不是译文，排除掉（否则整理后变成「拼音 / 中文」）。
+				if isRomanizationPair(b.Text, a.Text) {
+					i++
+					continue
+				}
 				if i > 0 && enLine(entries[i-1].Text) &&
 					math.Abs(a.Start-entries[i-1].Start) <= sameTsTol && !IsCreditLine(entries[i-1].Text) {
 					i++
@@ -208,6 +301,10 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 				continue
 			}
 			if enLine(a.Text) && zhLine(b.Text) {
+				if isRomanizationPair(a.Text, b.Text) {
+					i++
+					continue
+				}
 				Kind := "ok"
 				if dt > sameTsTol {
 					Kind = "gap"
@@ -220,7 +317,7 @@ func bilingualPairs(entries []Entry, gap float64) []pair {
 		}
 		if !twoLineFile {
 			if latin, cjk, ok := splitInlineBilingual(a.Text); ok {
-				if isMeaningfulLatin(latin) && inlineRatioOk(latin, cjk) {
+				if !isRomanizationPair(latin, cjk) && isMeaningfulLatin(latin) && inlineRatioOk(latin, cjk) {
 					out = append(out, pair{idx: i, Kind: "inline", latin: latin, cjk: cjk,
 						start: a.Start, rawStart: entryRawTime(a), hasRaw: a.HasRaw, precision: a.Precision})
 					i++
@@ -267,8 +364,23 @@ func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 	removed := len(raw) - len(entries)
 	pairsAll := bilingualPairs(entries, gap)
 	pairByIdx := map[int]pair{}
+	// 三语组保护：一对中英之后紧跟同时间戳的第三种文字（假名/谚文）时整组跳过。
+	// 否则整理出来是「一半合并、一半分行」的混合文件，比不整理更难读。
+	skipIdx := map[int]bool{}
 	for _, pp := range pairsAll {
-		pairByIdx[pp.idx] = pp
+		next := pp.idx + 1
+		if pp.Kind != "inline" {
+			next = pp.idx + 2
+		}
+		if next < len(entries) && math.Abs(entries[next].Start-pp.start) <= sameTsTol &&
+			(hasKana(entries[next].Text) || hasHangul(entries[next].Text)) {
+			skipIdx[pp.idx] = true
+		}
+	}
+	for _, pp := range pairsAll {
+		if !skipIdx[pp.idx] {
+			pairByIdx[pp.idx] = pp
+		}
 	}
 	changed := removed
 	var lines []string
