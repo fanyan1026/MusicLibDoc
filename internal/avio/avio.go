@@ -19,6 +19,9 @@ import (
 // Cmd 是命令类型别名，避免业务包为了声明变量再 import os/exec。
 type Cmd = exec.Cmd
 
+// killGrace 是「杀掉进程后再等 Wait 返回」的上限，防止 Wait 无界挂住。
+const killGrace = 2 * time.Second
+
 var ffmpegCandidates = []string{
 	"/usr/bin/ffmpeg",
 	"/usr/local/bin/ffmpeg",
@@ -113,7 +116,12 @@ func Run(exe string, timeout time.Duration, args ...string) ([]byte, error) {
 	select {
 	case <-timer.C:
 		_ = cmd.Process.Kill()
-		<-done
+		// Kill 之后再给 Wait 加一道上限：进程已成僵尸、Windows 句柄异常时 Wait
+		// 可能永远不返回，不能让一次超时把调用方永久挂住。
+		select {
+		case <-done:
+		case <-time.After(killGrace):
+		}
 		return nil, fmt.Errorf("timeout")
 	case err := <-done:
 		return out.Bytes(), err
