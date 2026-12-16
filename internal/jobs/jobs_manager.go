@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -55,6 +56,9 @@ func NewJob(title, kind string) *Job {
 	// 任务 ID 不作为安全凭证，但避免用可预测的 math/rand：
 	// 纳秒时间戳 + crypto/rand 随机后缀，足够防碰撞。
 	ctx, stop := context.WithCancel(context.Background())
+	// 平台请求的「成绩单」挂在任务 ctx 上：任务里所有子流程（检索、取正文、专辑、封面）
+	// 都从 cfg 取这条 ctx，收尾时一次性汇总成一行日志与 Summary 字段。
+	ctx = provider.WithRunStats(ctx)
 	var suffix [4]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
 		var stamp [8]byte
@@ -254,6 +258,9 @@ func (m *Manager) finish(j *Job) {
 		}
 		stop := j.stop
 		j.mu.Unlock()
+		// 成绩单要在 stop() 之前取：统计挂在任务 ctx 上，取消本身不影响读取，
+		// 但日志必须赶在任务标记为结束前落进去，前端才不会漏这一行。
+		j.recordSourceStats()
 		if stop != nil {
 			stop()
 		}

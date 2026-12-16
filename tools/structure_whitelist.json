@@ -186,10 +186,6 @@
       "lines": 61,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/provider/provider_http.go:HttpGetCtx": {
-      "lines": 71,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/provider/provider_qq.go:qqLegacySearch": {
       "lines": 66,
       "why": "历史巨型函数，待按步骤拆分"
