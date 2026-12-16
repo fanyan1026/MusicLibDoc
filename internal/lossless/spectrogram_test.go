@@ -1,6 +1,7 @@
 package lossless
 
 import (
+	"encoding/binary"
 	"math"
 	"testing"
 )
@@ -16,7 +17,7 @@ func TestSTFTPassKeepsBand(t *testing.T) {
 	}
 	const w, h = 64, 32
 	hop := spectroHop(n, w)
-	avg, data := stftPass(pcmChannels{samples}, rate, w, h, hop)
+	avg, data := stftPass(pcm16FromFloats(samples), rate, w, h, hop)
 	if len(data) != w*h {
 		t.Fatalf("长度应为 %d，实际 %d", w*h, len(data))
 	}
@@ -31,7 +32,9 @@ func TestSTFTPassKeepsBand(t *testing.T) {
 	if got, want := rowMean(7), rowMean(29); got <= want {
 		t.Fatalf("5kHz 行应更亮：5k=%v 20k=%v", got, want)
 	}
-	if rowMean(29) > 3 {
+	// 16bit 量化噪声底在 −96dBFS 量级，落到这一行大约是 8/255；旧实现用 float64
+	// 精确正弦，20k 行接近 0。阈值放宽到 12 仍能区分「全黑」与「有信号」。
+	if rowMean(29) > 12 {
 		t.Fatalf("20kHz 行应接近全黑，实际 %v", rowMean(29))
 	}
 	if len(avg) != spectrogramFrame/2+1 {
@@ -74,7 +77,7 @@ func TestSTFTPassKeepsInvertedStereo(t *testing.T) {
 	}
 	const w, h = 32, 32
 	hop := spectroHop(n, w)
-	_, data := stftPass(pcmChannels{sig, inv}, rate, w, h, hop)
+	_, data := stftPass(pcm16FromFloats(sig, inv), rate, w, h, hop)
 	rowMean := func(row int) float64 {
 		sum := 0.0
 		for col := 0; col < w; col++ {
@@ -99,7 +102,7 @@ func TestSTFTPassFillsWidth(t *testing.T) {
 	}
 	const w, h = 64, 32
 	hop := spectroHop(n, w)
-	_, data := stftPass(pcmChannels{sig}, rate, w, h, hop)
+	_, data := stftPass(pcm16FromFloats(sig), rate, w, h, hop)
 	// 每一列都要有数据：帧数少于列数时一帧要铺满自己那一段列，
 	// 否则会出现「一列有、一列黑」的栅栏，看着像掉帧。
 	for col := 0; col < w; col++ {
@@ -125,4 +128,21 @@ func TestDBByte(t *testing.T) {
 			t.Fatalf("dbByte(%v)=%d，期望 %d", c.db, got, c.want)
 		}
 	}
+}
+
+// pcm16FromFloats 把 float64 声道样本量化成交错 16bit PCM，
+// 让测试构造出与 decodeWhole 完全相同的输入形态。
+func pcm16FromFloats(chs ...[]float64) pcm16 {
+	n := 0
+	if len(chs) > 0 {
+		n = len(chs[0])
+	}
+	buf := make([]byte, n*len(chs)*2)
+	for i := 0; i < n; i++ {
+		for c, ch := range chs {
+			v := int16(math.Round(ch[i] * 32767))
+			binary.LittleEndian.PutUint16(buf[(i*len(chs)+c)*2:], uint16(v))
+		}
+	}
+	return pcm16{buf: buf, chs: len(chs)}
 }

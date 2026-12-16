@@ -70,15 +70,15 @@ func FullAt(ffmpegPath, ffprobePath, file string, width, height, bins int) (Full
 		Rate: rate, NyquistHz: float64(rate) / 2, Seconds: seconds,
 		Width: maxInt(width, 64), Height: maxInt(height, 32), Frame: spectrogramFrame,
 	}
-	samples, err := decodeWhole(ffmpegPath, file, rate, seconds)
+	src, err := decodeWhole(ffmpegPath, file, rate, seconds)
 	if err != nil {
 		return out, err
 	}
-	if len(samples) == 0 || len(samples[0]) < spectrogramFrame {
+	if src.samples() < spectrogramFrame {
 		return out, fmt.Errorf("时长过短，算不出谱面")
 	}
-	out.Hop = spectroHop(len(samples[0]), out.Width)
-	avg, data := stftPass(samples, rate, out.Width, out.Height, out.Hop)
+	out.Hop = spectroHop(src.samples(), out.Width)
+	avg, data := stftPass(src, rate, out.Width, out.Height, out.Hop)
 	out.Data = data
 	binHz := float64(rate) / float64(spectrogramFrame)
 	out.Freqs, out.DB = downsampleSpectrum(avg, binHz, out.NyquistHz, bins)
@@ -93,9 +93,46 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// decodeWhole 把整首解成两路 float64（只降采样率，不升），采样率按 rate 重采样。
+// pcm16 是解码出来的交错 16bit PCM（L,R,L,R…），直接引用解码缓冲。
+//
+// 不转成 []float64：600 秒 48k 立体声转 float64 要 422MB，而 FFT 每帧只用
+// 2048 点，转换只在帧内做一次。峰值内存因此与「时长 × 声道 × 2 字节」同阶，
+// 不再翻四倍（实测从 728MB 降到 200MB 上下）。
+type pcm16 struct {
+	buf []byte
+	chs int
+}
+
+func (p pcm16) channels() int { return p.chs }
+
+// samples 返回每声道样本数。
+func (p pcm16) samples() int {
+	if p.chs <= 0 {
+		return 0
+	}
+	return len(p.buf) / (2 * p.chs)
+}
+
+// fill 把声道 ch 从 start 起的 len(dst) 个样本转成 float64 填进 dst。
+// 返回 false 表示越界（最后一帧可能不完整）。
+func (p pcm16) fill(ch, start int, dst []float64) bool {
+	if ch < 0 || ch >= p.chs {
+		return false
+	}
+	step := p.chs * 2
+	for i := range dst {
+		off := (start+i)*step + ch*2
+		if off+2 > len(p.buf) {
+			return false
+		}
+		dst[i] = float64(int16(binary.LittleEndian.Uint16(p.buf[off:]))) / 32768
+	}
+	return true
+}
+
+// decodeWhole 把整首解成 16bit 交错 PCM，采样率按 rate 重采样（只降，不升）。
 // 固定两声道：时域下混会让左右反相的段落互相抵消，整张图出现一条假的空洞。
-func decodeWhole(ffmpegPath, file string, rate int, seconds float64) (pcmChannels, error) {
+func decodeWhole(ffmpegPath, file string, rate int, seconds float64) (pcm16, error) {
 	out, err := avio.Run(ffmpegPath, spectrogramDecodeTimeout,
 		"-nostdin", "-hide_banner", "-v", "error",
 		"-t", strconv.FormatFloat(seconds, 'f', 3, 64),
@@ -106,19 +143,12 @@ func decodeWhole(ffmpegPath, file string, rate int, seconds float64) (pcmChannel
 		"-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
 	)
 	if err != nil && len(out) == 0 {
-		return nil, fmt.Errorf("解码失败：%w", err)
+		return pcm16{}, fmt.Errorf("解码失败：%w", err)
 	}
-	n := len(out) / 4
-	if n == 0 {
-		return nil, fmt.Errorf("解码没有输出")
+	if len(out) < 4 {
+		return pcm16{}, fmt.Errorf("解码没有输出")
 	}
-	left := make([]float64, n)
-	right := make([]float64, n)
-	for i := 0; i < n; i++ {
-		left[i] = float64(int16(binary.LittleEndian.Uint16(out[i*4:]))) / 32768
-		right[i] = float64(int16(binary.LittleEndian.Uint16(out[i*4+2:]))) / 32768
-	}
-	return pcmChannels{left, right}, nil
+	return pcm16{buf: out, chs: 2}, nil
 }
 
 // spectroHop 让帧数落在 width*2 附近：长曲目跳得更远，短曲目不浪费。
@@ -133,17 +163,18 @@ func spectroHop(n, width int) int {
 
 // stftPass 一遍扫完所有帧，同时累计「全曲平均谱」和「时频谱每格功率」。
 // 两件事共用一次 FFT，打开弹窗只付一次解码+分析的钱。
-func stftPass(chs pcmChannels, rate, width, height, hop int) ([]float64, []byte) {
+func stftPass(src pcm16, rate, width, height, hop int) ([]float64, []byte) {
 	win := hannWindow(spectrogramFrame)
 	binHz := float64(rate) / float64(spectrogramFrame)
 	nyq := float64(rate) / 2
-	frames := 1 + (len(chs[0])-spectrogramFrame)/hop
+	frames := 1 + (src.samples()-spectrogramFrame)/hop
 	avgAcc := make([]float64, spectrogramFrame/2+1)
 	colAcc := make([]float64, width*height)
 	colN := make([]int, width)
 	powers := make([]float64, height)
+	scratch := make([]float64, spectrogramFrame)
 	for f := 0; f < frames; f++ {
-		db := framePowerMeanDB(chs, f*hop, win)
+		db := framePowerMeanDB(src, f*hop, win, scratch)
 		if db == nil {
 			continue
 		}
@@ -180,21 +211,18 @@ func stftPass(chs pcmChannels, rate, width, height, hop int) ([]float64, []byte)
 
 // framePowerMeanDB 把一帧的多条声道按功率平均成一条 dB 谱。
 // 不在时域下混：反相段落会互相抵消；也不在 dB 域平均：那是「取较大者」。
-func framePowerMeanDB(chs pcmChannels, start int, win []float64) []float64 {
-	if len(chs) == 0 || start+len(win) > len(chs[0]) {
+// scratch 是复用的帧缓冲，避免每帧再申请 2048 长度。
+func framePowerMeanDB(src pcm16, start int, win []float64, scratch []float64) []float64 {
+	if src.channels() <= 0 || start+len(win) > src.samples() {
 		return nil
-	}
-	if len(chs) == 1 {
-		return spectrumDB(chs[0][start:start+len(win)], win)
 	}
 	acc := make([]float64, len(win)/2+1)
 	got := 0
-	for _, ch := range chs {
-		if start+len(win) > len(ch) {
+	for ch := 0; ch < src.channels(); ch++ {
+		if !src.fill(ch, start, scratch) {
 			continue
 		}
-		db := spectrumDB(ch[start:start+len(win)], win)
-		for k, v := range db {
+		for k, v := range spectrumDB(scratch, win) {
 			acc[k] += math.Pow(10, v/10)
 		}
 		got++

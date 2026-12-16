@@ -54,9 +54,11 @@ func zeroHistogram(samples []int32, bits int) ([]int, int) {
 }
 
 // lowQuantile 在直方图上取 nz 个样本的 2% 分位（升序第 nz*2% 个）。
+// 没有样本时返回 0（= 没有样本低位恒零，有效位深等于标称），
+// 不能返回 bits：那会让 effective=0 并被误判成注水。
 func lowQuantile(hist []int, nz int) int {
 	if nz <= 0 {
-		return len(hist) - 1
+		return 0
 	}
 	idx := int(float64(nz) * bitDepthQuantile)
 	cum := 0

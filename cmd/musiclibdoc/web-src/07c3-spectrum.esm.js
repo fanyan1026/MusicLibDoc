@@ -32,6 +32,28 @@ function levelText(lv) {
   }
 }
 
+/* 后端落库的是原因码（hf_cliff / album_mixed_source …），直接显示就是英文码。
+ * 逐码译成中文；未知码原样显示，避免以后新增码在前端变成空白。 */
+function reasonText(code) {
+  switch (code) {
+    case "hf_cliff": return trId("ui.reason.hf_cliff", "高频断崖");
+    case "hf_cliff_single": return trId("ui.reason.hf_cliff_single", "单段断崖（证据不足）");
+    case "upsample_step_22k": return trId("ui.reason.step_22k", "升频（内容止于 22.05k）");
+    case "upsample_step_hint": return trId("ui.reason.step_hint", "疑似升频（截止贴近 22.05k）");
+    case "upsample_step_24k": return trId("ui.reason.step_24k", "升频（内容止于 24k）");
+    case "upsample_step_16k": return trId("ui.reason.step_16k", "升频（内容止于 16k）");
+    case "hf_attenuated": return trId("ui.reason.hf_attenuated", "高频整体缩水");
+    case "hf_attenuated_strong": return trId("ui.reason.hf_attenuated_strong", "高频基本消失");
+    case "bit_depth_padded": return trId("ui.reason.bit_depth_padded", "位深注水");
+    case "lossy_container": return trId("ui.reason.lossy_container", "容器本身即有损编码");
+    case "too_short": return trId("ui.reason.too_short", "时长过短，无法判定");
+    case "no_signal": return trId("ui.reason.no_signal", "没有可用信号");
+    case "bad_rate": return trId("ui.reason.bad_rate", "采样率异常");
+    case "album_mixed_source": return trId("ui.reason.album_mixed_source", "同专辑存在确定有损曲目");
+    default: return code;
+  }
+}
+
 /* 启动全库检测。force=true 表示忽略已有结论全部重算（换过判据阈值后要用它）。 */
 export function startLosslessScan(force) {
   const desc = force
@@ -286,9 +308,21 @@ export async function openSpectrum(id) {
   });
 
   const head = data => {
-    const lv = data.stored_level;
-    return (lv ? `${trId("ui.spectrum.verdict", "判定：{level}", { level: esc(levelText(lv)) })} · ` : "") +
-      trId("ui.spectrum.rate", "采样率 {khz}k", { khz: (data.rate / 1000).toFixed(1) }) + " · ";
+    const st = data.stored || {};
+    const parts = [];
+    if (data.stored_level) {
+      parts.push(trId("ui.spectrum.verdict", "判定：{level}", { level: esc(levelText(data.stored_level)) }));
+    }
+    parts.push(trId("ui.spectrum.rate", "采样率 {khz}k", { khz: (data.rate / 1000).toFixed(1) }));
+    // 声道与容器参数：判据是逐声道做的，结论出自哪一条声道、容器原本几个声道，
+    // 决定这份结论的适用范围（6 声道下混成两路时，反相相消会造出假的断崖）。
+    if (st.channel) parts.push(trId("ui.spectrum.channel", "声道 {ch}", { ch: esc(st.channel) }));
+    if (Number(st.channels) > 2) {
+      parts.push(trId("ui.spectrum.downmix", "容器 {c} 声道，已下混两路分析", { c: Number(st.channels) }));
+    } else if (st.channels && st.bits) {
+      parts.push(trId("ui.spectrum.container", "容器 {c} 声道 / {b}bit", { c: Number(st.channels), b: Number(st.bits) }));
+    }
+    return parts.join(" · ") + " · ";
   };
 
   const render = () => {
@@ -305,7 +339,9 @@ export async function openSpectrum(id) {
       drawSpectrum(el.canvas, full);
     }
     const rs = ((full.stored || {}).reasons || []);
-    el.reasons.textContent = rs.length ? trId("ui.spectrum.basis", "依据：{list}", { list: rs.join("、") }) : "";
+    el.reasons.textContent = rs.length
+      ? trId("ui.spectrum.basis", "依据：{list}", { list: rs.map(reasonText).join("、") })
+      : "";
     if (el.legend) el.legend.textContent = trId("ui.spectrum.ref_legend",
       "虚线：16k 是 128k MP3 常见截止，21.5k 是有损判定上限（高频止于其下即判有损）；顶边实线是奈奎斯特，红虚线是本次给出的截止位置。");
   };

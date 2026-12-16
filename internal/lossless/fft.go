@@ -65,11 +65,16 @@ func spectrumDB(frame []float64, win []float64) []float64 {
 	out := make([]float64, n/2+1)
 	scale := 2 / sumWin
 	for k := range out {
-		amp := math.Hypot(re[k], im[k]) * scale
+		// 直流与奈奎斯特 bin 在单边谱里只出现一次，不该乘 2。
+		// 必须在取 dB 之前少乘：等算成 dB 再除以 2，改的是 dB 数值而不是幅度，
+		// −40dB 会变成 −20dB，凭空亮 20dB。
+		sc := scale
+		if k == 0 || k == n/2 {
+			sc = 1 / sumWin
+		}
+		amp := math.Hypot(re[k], im[k]) * sc
 		out[k] = 20 * math.Log10(amp+1e-12)
 	}
-	out[0] /= 2 // 直流分量只在一侧，不乘 2
-	out[n/2] /= 2
 	return out
 }
 

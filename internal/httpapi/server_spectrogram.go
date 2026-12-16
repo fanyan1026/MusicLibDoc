@@ -9,7 +9,9 @@ package httpapi
 // 用 1 个槽位的信号量串行化，避免几个人同时点把 NAS 的 CPU 打满。
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -46,8 +48,12 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 		WriteErrC(w, 503, "lossless_no_ffmpeg", "服务器上找不到 ffmpeg/ffprobe，无法做频谱分析", nil)
 		return
 	}
-	out, err := fullSpectrumServe(path, ffmpegPath, ffprobePath)
+	out, err := fullSpectrumServe(r.Context(), path, ffmpegPath, ffprobePath)
 	if err != nil {
+		// 用户关掉弹窗/刷新页面时请求会被取消，此时没有人在等结果，不必再回包。
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return
+		}
 		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), core.Obj{"detail": err.Error()})
 		return
 	}
@@ -57,10 +63,15 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 	WriteJSON(w, 200, out)
 }
 
-// fullSpectrumServe 串行算一次全曲谱面。等槽位不算超时：排队说明前面那张正在算，
-// 直接等着比返回忙更简单，前端已经在显示「计算中」。
-func fullSpectrumServe(path, ffmpegPath, ffprobePath string) (core.Obj, error) {
-	spectroSem <- struct{}{}
+// fullSpectrumServe 串行算一次全曲谱面。排队本身可取消：前一张正在算时，
+// 等的人一关弹窗（ctx 取消）就退出，不再白占一个位置、也不白算一遍。
+func fullSpectrumServe(ctx context.Context, path, ffmpegPath, ffprobePath string) (core.Obj, error) {
+	// 排队也算可取消：前一张正在算时，等的人一关弹窗就退出，不再白占一个位置。
+	select {
+	case spectroSem <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	defer func() { <-spectroSem }()
 	fs, err := lossless.FullAt(ffmpegPath, ffprobePath, path, spectroWidth, spectroHeight, spectroBins)
 	if err != nil {
