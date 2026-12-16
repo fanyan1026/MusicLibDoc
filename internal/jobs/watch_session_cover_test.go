@@ -292,7 +292,10 @@ func TestWatchSessionConfigTick(t *testing.T) {
 	if s.onConfigTick(&sig) {
 		t.Fatal("配置没变化时会话应继续")
 	}
-	if !s.watched[filepath.Clean(root)] {
+	// 订阅键是 roots.add 归一出来的真实路径（EvalSymlinks 会改大小写/软链）。
+	// 直接用 filepath.Clean(root) 比会在 GitHub 的 Windows runner 上假失败：
+	// 那里 Temp 的实际大小写与配置里写的不一致，键对不上但订阅其实是成功的。
+	if !s.watched[s.roots.add(root)] {
 		t.Fatalf("兜底 tick 必须补订阅未订阅的音乐根：%v", s.watched)
 	}
 	if !s.pending[filepath.Clean(root)] {
@@ -334,7 +337,7 @@ func TestWatchSessionStepBranches(t *testing.T) {
 	// 重建订阅（这一步在 TestWatchSessionConfigTick 里单独验证）。
 	ticked := newWatchSessionForTest(t, root)
 	ticked.cfg = cfg
-	ticked.watched[filepath.Clean(root)] = true
+	ticked.watched[ticked.roots.add(root)] = true
 	ticked.tick = time.NewTicker(time.Millisecond)
 	defer ticked.tick.Stop()
 	deadline := time.Now().Add(2 * time.Second)
@@ -400,7 +403,8 @@ func TestWatchSessionOpenAndSubscribe(t *testing.T) {
 	if !s.subscribe() {
 		t.Fatal("有音乐目录时应订阅成功")
 	}
-	if !s.watched[filepath.Clean(root)] {
+	// 同 ConfigTick：订阅键是 roots.add 归一的真实路径，别拿配置里的写法直接比。
+	if !s.watched[s.roots.add(root)] {
 		t.Fatalf("应订阅音乐根：%v", s.watched)
 	}
 }

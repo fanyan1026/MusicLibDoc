@@ -50,8 +50,10 @@ DEFAULT_TOLERANCE = 0.5
 NEW_PACKAGE_MIN = 40.0
 # 纯常量包：没有可执行语句，写测试没有意义。
 NO_TEST_PACKAGES = {"internal/envkeys"}
-# node_modules 里的 Go 代码（flatted 自带的替换实现）不属于本仓库，不纳入门禁。
-EXCLUDED_PARTS = ("node_modules",)
+# node_modules 里的 Go 代码（flatted 自带的替换实现）不属于本仓库，不纳入门禁；
+# tmp/ 是本机临时草稿目录（.gitignore 里已忽略，CI 上根本不存在），
+# 里面的探针包没有测试，放进门禁只会让本机跑出「CI 不会出现的失败」。
+EXCLUDED_PARTS = ("node_modules", "tmp")
 
 
 def module_path() -> str:

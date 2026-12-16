@@ -1,6 +1,7 @@
 {
   "tolerance": 0.5,
   "packages": {
+    "cmd/losslessprobe": 52.34,
     "cmd/musiclibdoc": 66.0,
     "internal/albummeta": 78.29,
     "internal/app": 51.97,
@@ -12,6 +13,7 @@
     "internal/httpapi": 57.6,
     "internal/intake": 80.88,
     "internal/jobs": 52.7,
+    "internal/lossless": 74.57,
     "internal/match": 82.43,
     "internal/media": 76.9,
     "internal/notify": 79.5,
