@@ -63,10 +63,12 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 	WriteJSON(w, 200, out)
 }
 
-// fullSpectrumServe 串行算一次全曲谱面。排队本身可取消：前一张正在算时，
+// fullSpectrumServe 串行算一次全曲谱面。排队可取消：前一张正在算时，
 // 等的人一关弹窗（ctx 取消）就退出，不再白占一个位置、也不白算一遍。
+// 注意：拿到槽位后 FullAt 不接收 ctx，算的这几秒（600 秒曲目实测约 3-5 秒）不响应取消，
+// 会一路算完再释放槽位；单用户场景可接受，多人并发时第二位要等前一位算完。
 func fullSpectrumServe(ctx context.Context, path, ffmpegPath, ffprobePath string) (core.Obj, error) {
-	// 排队也算可取消：前一张正在算时，等的人一关弹窗就退出，不再白占一个位置。
+	// 排到槽位之前就退出，不留空占位。
 	select {
 	case spectroSem <- struct{}{}:
 	case <-ctx.Done():

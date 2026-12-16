@@ -19,7 +19,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
-	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
@@ -52,8 +51,9 @@ func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-// spectrumCache 是按「曲目 id + 文件签名 + 段号」缓存的谱面。
+// spectrumCache 是按「曲目 id + 文件签名 + 段号」缓存的谱面，只服务 /api/track/spectrum。
 // 单条 JSON 约 6KB（512 点 × 2 个数组），200 条约 1.2MB，上限放在这里刚好。
+// 界面不走这条接口，所以这份缓存在典型使用下不会命中；跟着接口一起删或一起留。
 const spectrumCacheMax = 200
 
 var (
@@ -85,6 +85,10 @@ func spectrumCachePut(key string, val core.Obj) {
 
 // handleTrackSpectrum 返回单曲某一段的频谱曲线与判定。
 // ?track=<id> 与歌词接口同口径（曲库内 + ACL 校验），?seg=0..2 选采样段。
+// 前端弹窗只用 /api/track/fullspectrum（全曲谱面），这条接口目前没有界面调用，
+// 保留给外部脚本/API 消费者：单段只需算 8 秒，比全曲谱面轻得多。
+// 如果确认外部也没人用，可以整条删掉（本文件 handler、spectrumServe、spectrumCache、
+// trackAudioSig，连同 lossless.SpectrumAt 及其测试）。
 func (s *Server) handleTrackSpectrum(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_only", "只支持 GET", nil)
@@ -198,6 +202,3 @@ func (s *Server) registerLosslessRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/track/spectrum", RequireAuth(s.handleTrackSpectrum))
 	mux.HandleFunc("/api/track/fullspectrum", RequireAuth(s.handleTrackFullSpectrum))
 }
-
-// 保留 store 引用：曲目判定字段直接来自曲库记录，后续若要按结论筛选会用到。
-var _ = store.DbTracks
