@@ -14,7 +14,7 @@ os_min_version        = 1.1.3100
 desktop_uidir         = ui
 desktop_applaunchname = MusicLibDoc.main
 ctl_stop              = true
-changelog             = 2.3.20：频谱弹窗补固定参考线与顶部奈奎斯特刻度；检测改五段抽样、两段定罪，修反相与位深误判。
+changelog             = 2.3.20：频谱弹窗改全曲时频谱与平均曲线、补固定参考线与奈奎斯特刻度；检测改五段抽样、两段定罪，修反相、位深与静音误判；平台 Cookie 失效自动降级，任务收尾给出各源成绩单。
 checksum              = 00000000000000000000000000000000
 
 
