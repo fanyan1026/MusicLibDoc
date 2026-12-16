@@ -99,8 +99,8 @@ func (s *Server) handleTrackSpectrum(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "track_no_path", "曲目没有音频路径", nil)
 		return
 	}
-	ffmpegPath := findFFmpeg()
-	ffprobePath := findFFprobe()
+	// 与试听/时频谱共用同一套解析：设置优先，设置项不可用时退回 PATH。
+	ffmpegPath, ffprobePath := findFFmpeg(), findFFprobe()
 	if ffmpegPath == "" || ffprobePath == "" {
 		WriteErrC(w, 503, "lossless_no_ffmpeg", "服务器上找不到 ffmpeg/ffprobe，无法做频谱分析", nil)
 		return
@@ -157,6 +157,7 @@ func spectrumPayload(sp lossless.Spectrum, rec core.Obj) core.Obj {
 		"db":         sp.DB,
 		"cutoff_hz":  sp.CutoffHz,
 		"level":      sp.Level,
+		"channel":    sp.Channel,
 		"reasons":    sp.Reasons,
 		"segment":    sp.Segment,
 		"segments":   sp.Segments,
@@ -164,12 +165,18 @@ func spectrumPayload(sp lossless.Spectrum, rec core.Obj) core.Obj {
 		"cached":     false,
 	}
 	if v, ok := rec["lossless"].(core.Obj); ok {
-		out["stored"] = v
-		if lv := core.Str(v["level"]); lv != "" {
-			out["stored_level"] = lv
-		}
+		attachStored(out, v)
 	}
 	return out
+}
+
+// attachStored 把曲库里已有的判定挂到现算结果上：开窗看到的结论与列表一致，
+// 不会因为这次抽到别的段落而换一个说法。
+func attachStored(out core.Obj, stored core.Obj) {
+	out["stored"] = stored
+	if lv := core.Str(stored["level"]); lv != "" {
+		out["stored_level"] = lv
+	}
 }
 
 // trackAudioSig 与 jobs.audioSig 同构：大小 + mtime。放在 httpapi 侧是为了
@@ -189,6 +196,7 @@ func trackAudioSig(rec core.Obj) string {
 func (s *Server) registerLosslessRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/lossless", RequireAuth(s.handleLosslessStart))
 	mux.HandleFunc("/api/track/spectrum", RequireAuth(s.handleTrackSpectrum))
+	mux.HandleFunc("/api/track/fullspectrum", RequireAuth(s.handleTrackFullSpectrum))
 }
 
 // 保留 store 引用：曲目判定字段直接来自曲库记录，后续若要按结论筛选会用到。

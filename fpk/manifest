@@ -14,7 +14,7 @@ os_min_version        = 1.1.3100
 desktop_uidir         = ui
 desktop_applaunchname = MusicLibDoc.main
 ctl_stop              = true
-changelog             = 2.3.20：修复真假无损检测运行中每 30 秒弹一次「曲库已更新」提示。
+changelog             = 2.3.20：频谱弹窗补固定参考线与顶部奈奎斯特刻度；检测改五段抽样、两段定罪，修反相与位深误判。
 checksum              = 00000000000000000000000000000000
 
 

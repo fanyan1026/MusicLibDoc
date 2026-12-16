@@ -177,3 +177,138 @@ func TestBadRateIsUnknown(t *testing.T) {
 		t.Fatalf("采样率非法应判 unknown/bad_rate，实际 %s %v", v.Level, v.Reasons)
 	}
 }
+
+// 两条声道各判一次、取更差：R 有断崖必须报 fake，不能被 L 的 ok 盖掉。
+func TestAnalyzeChannelsTakesWorst(t *testing.T) {
+	clean := shapedNoise(8192, 44100, 61, brickwall(22000))
+	cut := shapedNoise(8192, 44100, 62, brickwall(18000))
+	v := analyzeChannels(pcmChannels{clean, cut}, 44100)
+	if v.Level != LevelFake {
+		t.Fatalf("R 声道有断崖应判 fake，实际 %s（reasons=%v）", v.Level, v.Reasons)
+	}
+	if v.Channel != "R" {
+		t.Fatalf("结论应标在 R 声道，实际 %q", v.Channel)
+	}
+}
+
+// 单声道化素材的另一路是数字静音：不能因此把整首拖成 unknown。
+func TestAnalyzeChannelsSkipsSilentChannel(t *testing.T) {
+	clean := shapedNoise(8192, 44100, 63, brickwall(22000))
+	v := analyzeChannels(pcmChannels{clean, make([]float64, 8192)}, 44100)
+	if v.Level != LevelOK || v.Channel != "L" {
+		t.Fatalf("静音声道应被跳过，实际 %s/%q（reasons=%v）", v.Level, v.Channel, v.Reasons)
+	}
+}
+
+// 两路都没内容时才退回 unknown。
+func TestAnalyzeChannelsAllSilent(t *testing.T) {
+	v := analyzeChannels(pcmChannels{make([]float64, 8192), make([]float64, 8192)}, 44100)
+	if v.Level != LevelUnknown {
+		t.Fatalf("两路静音应判 unknown，实际 %s", v.Level)
+	}
+}
+
+// segOf 造一段「有断崖/干净」的抽样结论，用于测多段合成规则。
+func segOf(cut float64, rms float64, seed uint64) SegmentVerdict {
+	gain := brickwall(cut)
+	if cut <= 0 {
+		gain = brickwall(22000)
+	}
+	return SegmentVerdict{Verdict: Analyze(shapedNoise(8192, 44100, seed, gain), 44100), RMS: rms}
+}
+
+// 安静段不能当证据：它高频本来就没内容，拿它判会把真无损冤枉成有损。
+func TestDecideSegmentsIgnoresQuietSegment(t *testing.T) {
+	segs := []SegmentVerdict{
+		segOf(22000, 0.50, 11), // 够响、干净
+		segOf(22000, 0.48, 12),
+		segOf(16000, 0.02, 13), // 很安静但被砍过：不该参与取证
+	}
+	if v := DecideSegments(segs); v.Level != LevelOK {
+		t.Fatalf("安静段的断崖不该定结论，实际 %s（reasons=%v）", v.Level, v.Reasons)
+	}
+}
+
+// 取证最差者胜，且与电平高低无关——否则同一文件跑两次会给出不同答案。
+func TestDecideSegmentsWorstWinsRegardlessOfLevel(t *testing.T) {
+	loudClean := segOf(22000, 0.60, 21)   // 最响的一段恰恰没有断崖
+	quieterCut := segOf(18000, 0.40, 22)  // 稍安静、但有断崖
+	quietestCut := segOf(17000, 0.35, 23) // 更安静、切得更狠
+	segs := []SegmentVerdict{loudClean, quieterCut, quietestCut}
+	v := DecideSegments(segs)
+	if v.Level != LevelFake {
+		t.Fatalf("够响段里有断崖就该判 fake，实际 %s（reasons=%v）", v.Level, v.Reasons)
+	}
+	// 结论必须来自「有断崖的那两段」，不能是最响的那段（它判 ok）。
+	if v.CutoffHz <= 0 || v.CutoffHz >= 20000 {
+		t.Fatalf("应取有断崖的那段作为结论，实际 cutoff=%.0f", v.CutoffHz)
+	}
+}
+
+// 单段断崖可能是「这段内容本来就薄」：只有一段成立时降为 suspect。
+func TestDecideSegmentsSingleSegmentDowngraded(t *testing.T) {
+	segs := []SegmentVerdict{
+		segOf(18000, 0.50, 31), // 唯一有断崖的一段
+		segOf(22000, 0.52, 32),
+		segOf(22000, 0.49, 33),
+		segOf(22000, 0.51, 34),
+		segOf(22000, 0.47, 35),
+	}
+	v := DecideSegments(segs)
+	if v.Level != LevelSuspect {
+		t.Fatalf("只有一段断崖应降 suspect，实际 %s", v.Level)
+	}
+	if !hasReasonCode(v.Reasons, ReasonSingleSegment) {
+		t.Fatalf("降级要留下 hf_cliff_single 依据，实际 %v", v.Reasons)
+	}
+}
+
+// 两段成立即确认整轨被砍。
+func TestDecideSegmentsQuorumKeepsFake(t *testing.T) {
+	segs := []SegmentVerdict{
+		segOf(18000, 0.50, 41),
+		segOf(18000, 0.52, 42),
+		segOf(22000, 0.49, 43),
+		segOf(22000, 0.51, 44),
+		segOf(22000, 0.47, 45),
+	}
+	if v := DecideSegments(segs); v.Level != LevelFake {
+		t.Fatalf("两段断崖应判 fake，实际 %s（reasons=%v）", v.Level, v.Reasons)
+	}
+}
+
+// 短文件只抽得出一段时不能要求「两段一致」。
+func TestDecideSegmentsSingleSampleKeepsFake(t *testing.T) {
+	if v := DecideSegments([]SegmentVerdict{segOf(16000, 0.5, 51)}); v.Level != LevelFake {
+		t.Fatalf("只抽出一段时仍应判 fake，实际 %s（reasons=%v）", v.Level, v.Reasons)
+	}
+}
+
+// 渐变低通：没有 22dB 断崖，但 16-20k 相对 8-12k 缩水近 40dB，要判 suspect。
+func TestHFAttenuatedStrongDowngrades(t *testing.T) {
+	shelf := func(f float64) float64 {
+		switch {
+		case f < 12000:
+			return 1
+		case f < 20000:
+			return math.Pow(10, -40.0/20*(f-12000)/8000)
+		default:
+			return math.Pow(10, -40.0/20)
+		}
+	}
+	v := Analyze(shapedNoise(8192, 44100, 61, shelf), 44100)
+	if v.Level != LevelSuspect || !hasReasonCode(v.Reasons, ReasonHFAttenuatedStrong) {
+		t.Fatalf("渐变低通应判 suspect/hf_attenuated_strong，实际 %s（reasons=%v，hf=%.1f）",
+			v.Level, v.Reasons, v.HFAttenuationDB)
+	}
+}
+
+// hasReasonCode 是测试侧的判定，与 jobs 里的同构实现分开：判据包不引入 jobs 依赖。
+func hasReasonCode(rs []string, code string) bool {
+	for _, r := range rs {
+		if r == code {
+			return true
+		}
+	}
+	return false
+}

@@ -23,14 +23,28 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// ffmpeg / ffprobe 的候选路径统一由 internal/avio 维护：
-// 试听和完整性校验必须看到同一套结果，否则会出现「试听正常、入库找不到 ffmpeg」。
-func findFFmpeg() string  { return avio.FindFFmpeg() }
-func findFFprobe() string { return avio.FindFFprobe() }
+// ffmpeg / ffprobe 走与检测任务相同的解析顺序：设置里的路径优先，其次 PATH 与
+// 内置候选。原先只查 PATH，导致「设置里填了完整路径」的部署出现检测能跑、
+// 试听转码与歌词音频诊断却报找不到 ffmpeg。配置不可用时仍退回 PATH，
+// 不把原本能用的部署弄坏。
+func findFFmpeg() string {
+	if ff, _ := jobs.ResolveFFmpegPair(); ff != "" {
+		return ff
+	}
+	return avio.FindFFmpeg()
+}
+
+func findFFprobe() string {
+	if _, fp := jobs.ResolveFFmpegPair(); fp != "" {
+		return fp
+	}
+	return avio.FindFFprobe()
+}
 
 // probeCache 按「路径+大小+修改时间」缓存规格，拖动进度条时不再反复起 ffprobe。
 var (

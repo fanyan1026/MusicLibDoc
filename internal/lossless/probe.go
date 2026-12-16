@@ -17,10 +17,18 @@ import (
 )
 
 const (
-	// segSeconds/segCount 是抽段参数：3 段各 8 秒，覆盖开头后、正中、收尾前的
-	// 高频形态。只抽一段会被「安静的段落」带偏。
+	// segSeconds/segCount 是抽段参数：5 段各 8 秒，覆盖整曲的分布。
+	// 三段时代只覆盖 4% 时长（212 秒的曲子抽 24 秒），「中途换源」「后半段
+	// 是盗版源」这类必然漏；五段并且首尾都取（见 segmentStarts）后，
+	// 拼接处的台阶有一段必然落在坏半边。
 	segSeconds = 8
-	segCount   = 3
+	segCount   = 5
+
+	// segStartMargin/segEndMargin 是取样区距曲首/曲尾的最小间隔。
+	// 开头常是前奏（本来就没有高频），结尾常是淡出（会造成假的「HF 极差」），
+	// 两头各让开 10 秒，段位全部落在「主体」里。
+	segStartMargin = 10.0
+	segEndMargin   = 10.0
 
 	// decodeTimeout 是单段解码上限。8 秒音频在 NAS 上是秒级，超时说明文件异常
 	// 或者磁盘在掉盘，直接放弃这首而不是把任务挂住。
@@ -32,6 +40,11 @@ const (
 	// bitDepthSeconds 是位深检测解码的时长。1 秒足够拿到几十万样本，
 	// 尾零分布稳定；再长只是白花时间。
 	bitDepthSeconds = 1.0
+
+	// dsdAnalysisRate 是 DSD 解码后的分析采样率。DSD64 原生 2.8224MHz，
+	// 8 秒两声道要 90MB，三路并发会把 NAS 内存打满；DSD 的实际音乐内容
+	// 远低于 88.2k，降到 176.4k 不影响 22.05k/24k 台阶判据。
+	dsdAnalysisRate = 176400
 )
 
 // Params 是容器声明的参数。Bits 是标称位深，0 表示容器没写（多为有损格式）。
@@ -139,27 +152,17 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 	}
 
 	starts := segmentStarts(p.Duration, segCount)
-	bestRMS := -1.0
-	analyzed := 0
-	var lastErr error
-	for _, st := range starts {
-		samples, err := decodeSegment(ffmpegPath, file, p.Rate, st, segSeconds)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		analyzed++
-		// 选「内容最多」的那一段下结论：安静的段落高频本来就没有东西，
-		// 拿它判会把真无损冤枉成有损。
-		if r := rms(samples); r > bestRMS {
-			bestRMS = r
-			v = Analyze(samples, p.Rate)
-			v.NyquistHz = float64(p.Rate) / 2
-		}
+	// DSD 降到 176.4k 分析，其余格式保持原生采样率。
+	effRate := effectiveRate(p)
+	v.NyquistHz = float64(effRate) / 2
+	segs, err := analyzeSegments(ffmpegPath, file, starts, analysisRate(p), effRate)
+	if err != nil {
+		return v, err
 	}
-	if analyzed == 0 {
-		return v, fmt.Errorf("三段都没解出来：%v", lastErr)
-	}
+	v = DecideSegments(segs)
+	v.NyquistHz = float64(effRate) / 2
+	v.ContainerChannels = p.Channels
+	v.ContainerBits = p.Bits
 
 	// 位深注水：只对 20bit 以上、且不是 DSD 的文件查。
 	if p.Bits >= 20 && !strings.HasPrefix(p.Codec, "dsd") {
@@ -174,54 +177,124 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 	return v, nil
 }
 
-// segmentStarts 给出抽段起点（秒）。不足两段长度的短歌只抽一段，
-// 否则三段会彼此重叠、同一段内容被算三遍。
-func segmentStarts(duration float64, count int) []float64 {
-	if max := int(duration / float64(segSeconds)); max < count {
-		// 不够抽满 count 段时按容量收窄；12 秒的短歌只会剩 1 段。
-		count = max
+// analyzeSegments 逐段解码并独立判定，返回每段结论与电平，交给 DecideSegments 合成。
+// 每段都判、都留着——「哪一段说了算」不是这一层的职责。
+func analyzeSegments(ffmpegPath, file string, starts []float64, outRate, effRate int) ([]SegmentVerdict, error) {
+	segs := make([]SegmentVerdict, 0, len(starts))
+	var lastErr error
+	for _, st := range starts {
+		chs, err := decodeSegment(ffmpegPath, file, outRate, st, segSeconds)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		segs = append(segs, SegmentVerdict{
+			Verdict: analyzeChannels(chs, effRate),
+			RMS:     chs.maxRMS(),
+		})
 	}
-	if count <= 1 || duration <= segSeconds*2 {
+	if len(segs) == 0 {
+		return nil, fmt.Errorf("所有采样段都没解出来：%v", lastErr)
+	}
+	return segs, nil
+}
+
+// segmentStarts 给出抽段起点（秒）。取样区先扣掉首尾各 segStartMargin/
+// segEndMargin，再在剩余区间等距铺开，所以第一段落在主体开头、最后一段
+// 落在主体收尾：拼接/换源造成的台阶一定能被某一段盖到。
+// 短歌放不下这么多段时就收窄段数，绝不让段与段重叠（同一段内容算三遍
+// 会让「几段一致」失去意义）。
+func segmentStarts(duration float64, count int) []float64 {
+	lo, hi := segStartMargin, duration-segEndMargin-segSeconds
+	if hi-lo < segSeconds*float64(count-1) || hi-lo < segSeconds {
+		// 主体区塞不下这么多段（短歌）：退回全曲范围内铺开，再收窄段数。
+		lo, hi = 0, duration-segSeconds
+	}
+	if hi < lo {
 		return []float64{0}
 	}
+	if hi-lo < segSeconds*float64(count-1) {
+		count = int((hi-lo)/segSeconds) + 1
+	}
+	if count <= 1 {
+		return []float64{lo}
+	}
 	out := make([]float64, 0, count)
-	for i := 1; i <= count; i++ {
-		st := duration*float64(i)/float64(count+1) - segSeconds/2
+	for i := 0; i < count; i++ {
+		st := lo + (hi-lo)*float64(i)/float64(count-1)
 		if st < 0 {
 			st = 0
-		}
-		if st+segSeconds > duration {
-			st = math.Max(0, duration-segSeconds)
 		}
 		out = append(out, st)
 	}
 	return out
 }
 
-// decodeSegment 把指定起点的一段解成单声道 float64（-1..1）。
-// 采样率保持文件原生值：重采样会抹掉「44.1k 升到 48k」这条证据。
-func decodeSegment(ffmpegPath, file string, rate int, start, seconds float64) ([]float64, error) {
-	out, err := avio.Run(ffmpegPath, decodeTimeout,
+// analysisRate 返回解码输出采样率，0 表示保持容器原生。
+// 只有 DSD 需要降：原生 2.8MHz 起，8 秒两声道要 90MB，三路并发会把 NAS
+// 内存打满；DSD 的音乐内容远低于 88.2k，降到 176.4k 不影响台阶判据。
+// 其余格式必须保持原生——重采样会抹掉「44.1k 升到 48k」这条证据。
+func analysisRate(p Params) int {
+	if strings.HasPrefix(p.Codec, "dsd") && p.Rate > dsdAnalysisRate {
+		return dsdAnalysisRate
+	}
+	return 0
+}
+
+// effectiveRate 是判据实际看到的采样率（解码输出率，不是容器声明率）。
+func effectiveRate(p Params) int {
+	if r := analysisRate(p); r > 0 {
+		return r
+	}
+	return p.Rate
+}
+
+// decodeSegment 把指定起点的一段解成两路 float64（-1..1），按 L、R 顺序返回。
+// outRate > 0 时按该采样率输出，0 表示保持容器原生率。
+//
+// 固定输出两声道：单声道源会被复制成两路相同样本，多声道源交给 ffmpeg 默认
+// 矩阵下混到立体声。不能在这里先混成单声道——左右反相的段落会被抵消成静音，
+// 谱面上凭空出现一条断崖；同时单声道也丢掉了侧声道里的编码器痕迹。
+func decodeSegment(ffmpegPath, file string, outRate int, start, seconds float64) (pcmChannels, error) {
+	args := []string{
 		"-nostdin", "-hide_banner", "-v", "error",
 		"-ss", strconv.FormatFloat(start, 'f', 3, 64),
 		"-t", strconv.FormatFloat(seconds, 'f', 3, 64),
 		"-i", file,
 		"-map", "0:a:0", "-vn",
-		"-ac", "1",
-		"-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
-	)
+		"-ac", "2",
+	}
+	if outRate > 0 {
+		args = append(args, "-ar", strconv.Itoa(outRate))
+	}
+	args = append(args, "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1")
+	out, err := avio.Run(ffmpegPath, decodeTimeout, args...)
 	if err != nil && len(out) == 0 {
 		return nil, fmt.Errorf("解码失败：%w", err)
 	}
-	n := len(out) / 2
+	n := len(out) / 4
 	if n == 0 {
 		return nil, fmt.Errorf("解码没有输出")
 	}
-	samples := make([]float64, n)
+	left := make([]float64, n)
+	right := make([]float64, n)
 	for i := 0; i < n; i++ {
-		samples[i] = float64(int16(binary.LittleEndian.Uint16(out[i*2:]))) / 32768
+		left[i] = float64(int16(binary.LittleEndian.Uint16(out[i*4:]))) / 32768
+		right[i] = float64(int16(binary.LittleEndian.Uint16(out[i*4+2:]))) / 32768
 	}
-	return samples, nil
+	return pcmChannels{left, right}, nil
+}
+
+// maxRMS 取所有声道里最大的 RMS。电平判据用它，语义是「这一段有没有内容」：
+// 任一路有声就算有声，不能被另一路静音拉低。
+func (c pcmChannels) maxRMS() float64 {
+	best := 0.0
+	for _, ch := range c {
+		if r := rms(ch); r > best {
+			best = r
+		}
+	}
+	return best
 }
 
 // probeBitDepth 用原生位深解一段出来，查低位是否恒零。
@@ -294,19 +367,20 @@ func BandTable(ffmpegPath, ffprobePath, file string) ([]float64, int) {
 		return nil, 0
 	}
 	starts := segmentStarts(p.Duration, segCount)
-	samples, err := decodeSegment(ffmpegPath, file, p.Rate, starts[len(starts)/2], segSeconds)
+	effRate := effectiveRate(p)
+	chs, err := decodeSegment(ffmpegPath, file, analysisRate(p), starts[len(starts)/2], segSeconds)
 	if err != nil {
-		return nil, p.Rate
+		return nil, effRate
 	}
-	db := welchDB(samples, frameSize, hannWindow(frameSize))
-	binHz := float64(p.Rate) / float64(frameSize)
-	nyq := float64(p.Rate) / 2
+	db := welchMixDB(chs, frameSize, hannWindow(frameSize))
+	binHz := float64(effRate) / float64(frameSize)
+	nyq := float64(effRate) / 2
 	var out []float64
 	// 17k-26k 覆盖 44.1k/48k 的台阶，也够看到 96k 容器里 22.05k 之后到底空不空。
 	for hz := 17000.0; hz < 26000 && hz+500 <= nyq; hz += 500 {
 		out = append(out, bandMeanDB(db, binHz, hz, hz+500))
 	}
-	return out, p.Rate
+	return out, effRate
 }
 
 // Spectrum 是给界面画图用的谱面：频率轴 + 电平，外加这一步的判定。
@@ -318,6 +392,7 @@ type Spectrum struct {
 	DB        []float64 `json:"db"`
 	CutoffHz  float64   `json:"cutoff_hz"`
 	Level     string    `json:"level"`
+	Channel   string    `json:"channel"`
 	Reasons   []string  `json:"reasons"`
 	Segment   int       `json:"segment"`
 	Segments  int       `json:"segments"`
@@ -339,24 +414,26 @@ func SpectrumAt(ffmpegPath, ffprobePath, file string, segIndex int) (Spectrum, e
 		return Spectrum{}, fmt.Errorf("容器没有可用的采样率/时长")
 	}
 	starts := segmentStarts(p.Duration, segCount)
-	out := Spectrum{Rate: p.Rate, NyquistHz: float64(p.Rate) / 2, Segments: len(starts), CutoffHz: -1}
+	effRate := effectiveRate(p)
+	out := Spectrum{Rate: effRate, NyquistHz: float64(effRate) / 2, Segments: len(starts), CutoffHz: -1}
 	if segIndex < 0 || segIndex >= len(starts) {
 		segIndex = len(starts) / 2
 	}
 	out.Segment = segIndex
 	out.StartS = starts[segIndex]
 
-	samples, err := decodeSegment(ffmpegPath, file, p.Rate, starts[segIndex], segSeconds)
+	chs, err := decodeSegment(ffmpegPath, file, analysisRate(p), starts[segIndex], segSeconds)
 	if err != nil {
 		return out, err
 	}
-	db := welchDB(samples, frameSize, hannWindow(frameSize))
-	binHz := float64(p.Rate) / float64(frameSize)
-	out.Freqs, out.DB = downsampleSpectrum(db, binHz, float64(p.Rate)/2, spectrumBins)
+	db := welchMixDB(chs, frameSize, hannWindow(frameSize))
+	binHz := float64(effRate) / float64(frameSize)
+	out.Freqs, out.DB = downsampleSpectrum(db, binHz, float64(effRate)/2, spectrumBins)
 
-	v := Analyze(samples, p.Rate)
+	v := analyzeChannels(chs, effRate)
 	out.CutoffHz = round1(v.CutoffHz)
 	out.Level = v.Level
+	out.Channel = v.Channel
 	out.Reasons = v.Reasons
 	return out, nil
 }

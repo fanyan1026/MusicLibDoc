@@ -1,7 +1,10 @@
 package lossless
 
-// 真假无损判据：只吃「单声道 PCM 样本 + 采样率」，不碰文件、不调 ffmpeg。
+// 真假无损判据：只吃「PCM 样本 + 采样率」，不碰文件、不调 ffmpeg。
 // 这样判据可以在 CI 上用合成信号钉死，出问题一定是算法错，不是环境差。
+//
+// 判据本身只处理一条声道，多声道由 analyzeChannels 逐条判完取最差——
+// 左右反相的段落一旦下混会互相抵消，凭空造出断崖，所以不能先混再判。
 //
 // 边缘检测走 LosslessChecker 的 L2 思路（"扫描频谱找到高频能量突然消失的
 // 位置"），而不是"先估噪声底再找最后一个有信号的 bin"：后者遇到 22.05k 的
@@ -39,6 +42,17 @@ const (
 	ReasonTooShort       = "too_short"
 	ReasonNoSignal       = "no_signal"
 	ReasonBadRate        = "bad_rate"
+	// ReasonSingleSegment：只有一段查出断崖。单段断崖可能只是「这段内容本来就
+	// 薄」，不到 fake 的门槛（fakeQuorum），降为 suspect 并留下这条依据。
+	ReasonSingleSegment = "hf_cliff_single"
+	// ReasonHFAttenuatedStrong：没有断崖，但 16-20k 相对 8-12k 缩水超过
+	// hfAttenStrongSuspectDB。典型是「渐变低通」——滤器尾巴把高频抹平，
+	// 找不到 22dB 断崖，但 19k 以上确实只剩噪声底（实测 −80dB）。
+	ReasonHFAttenuatedStrong = "hf_attenuated_strong"
+	// ReasonAlbumMixedSource：同专辑里有确定有损/升频的曲目，而这一首判 ok。
+	// 只作线索：混源专辑里剩下的往往来自另一份来源，单曲证据不足以改结论，
+	// 但这类最值得人工复核（实测 75 张混源专辑、792 首 ok）。
+	ReasonAlbumMixedSource = "album_mixed_source"
 )
 
 // Verdict 是一次判定的完整结果。数值字段即使判定为 ok 也保留，
@@ -55,7 +69,175 @@ type Verdict struct {
 	StepGap48DB float64
 	// EffectiveBits 是位深检测得到的有效位深；0 表示没测或不适用。
 	EffectiveBits int
-	Reasons       []string
+	// Channel 是这条结论出自哪条声道（"L"/"R"）。单声道源被解成两路相同
+	// 样本时，两路结论一致，固定记为 "L"。
+	Channel string
+	Reasons []string
+	// ContainerChannels/ContainerBits 是容器声明（由 Probe 从 ffprobe 填）。
+	// 判据本身不看这两个值，但它们决定了「这份结论的适用范围」：多声道源
+	// 被下混成两路时，5.1 声道的反相相消会凭空造出断崖，界面上要能看见
+	// 「这是从 6 声道下混来的结论」。
+	ContainerChannels int
+	ContainerBits     int
+}
+
+// pcmChannels 是一段解码结果的各声道样本（等长，按 L、R 顺序）。
+type pcmChannels [][]float64
+
+// analyzeChannels 对每条声道各判一次，取结论最严重的那条。
+// 无信号或过短的声道没有可比性，直接跳过：单声道化素材的另一路常是
+// 数字静音，拿它当「最差」会把整首拖成 unknown。
+func analyzeChannels(chs pcmChannels, rate int) Verdict {
+	var worst Verdict
+	worstRank := 0
+	var silent Verdict
+	haveSilent := false
+	for i, ch := range chs {
+		v := Analyze(ch, rate)
+		if v.Level == LevelUnknown {
+			if !haveSilent {
+				silent, haveSilent = v, true
+			}
+			continue
+		}
+		if r := levelRank(v.Level); r > worstRank {
+			worst, worstRank = v, r
+			worst.Channel = channelName(i)
+		}
+	}
+	if worstRank > 0 {
+		return worst
+	}
+	if haveSilent {
+		return silent
+	}
+	return Verdict{Level: LevelUnknown, CutoffHz: -1}
+}
+
+// levelRank 给判定等级排严重度：合并多声道时只认更差的那条。
+func levelRank(level string) int {
+	switch level {
+	case LevelFake:
+		return 4
+	case LevelUpsampled:
+		return 3
+	case LevelSuspect:
+		return 2
+	case LevelOK:
+		return 1
+	}
+	return 0
+}
+
+// channelName 把声道下标换成界面能懂的名字。解码统一输出两路，不会更多。
+func channelName(i int) string {
+	if i == 1 {
+		return "R"
+	}
+	return "L"
+}
+
+// SegmentVerdict 是一段抽样解码的结论与电平。各段先独立判定，再在这里合成；
+// 「哪一段说了算」必须有确定规则，否则同一文件跑两次会给出不同答案——
+// 实测过：最响两段的 RMS 只差 0.1% 时，按电平选段接近抽签（同一首 21.2k 墙
+// 的歌，一次 ok 一次 fake）。
+type SegmentVerdict struct {
+	Verdict Verdict
+	RMS     float64
+}
+
+// DecideSegments 从多段结论合成一首的最终判定：
+//
+//  1. 只在「够响」的段里取证：RMS ≥ segMinRelRMS × 最大段 RMS。安静段落
+//     高频本来就没有内容，拿它当证据会把真无损冤枉成有损。
+//  2. 够响段里取结论最差者（同级比 CliffDB），不再按电平选——电平高低与
+//     「有没有断崖」无关，按电平选等于抽签。
+//  3. fake 需 fakeQuorum 段独立成立；只有一段查出断崖的降为 suspect：
+//     单段断崖可能只是恰好抽到「这一段内容本来就薄」，两段以上才能确认
+//     整轨被砍。沈虫虫《可能的夏天》是 2/3 段有 21.2k 墙 → 仍判 fake；
+//     王力宏《感情是舞台》只有 1 段过 22dB → 降 suspect，不再靠压线定罪。
+func DecideSegments(segs []SegmentVerdict) Verdict {
+	if len(segs) == 0 {
+		return Verdict{Level: LevelUnknown, CutoffHz: -1}
+	}
+	maxRMS := 0.0
+	for _, s := range segs {
+		if s.RMS > maxRMS {
+			maxRMS = s.RMS
+		}
+	}
+	thr := maxRMS * segMinRelRMS
+	loud := make([]SegmentVerdict, 0, len(segs))
+	for _, s := range segs {
+		if s.RMS > 0 && s.RMS >= thr {
+			loud = append(loud, s)
+		}
+	}
+	if len(loud) == 0 {
+		// 整首都在阈值以下（极安静素材）：退回全部段，至少还能给出一个结论。
+		loud = segs
+	}
+
+	best := loud[0]
+	for _, s := range loud[1:] {
+		if worseThan(s.Verdict, best.Verdict) {
+			best = s
+		}
+	}
+	v := best.Verdict
+	v.Reasons = dedupReasons(v.Reasons)
+
+	if v.Level == LevelFake {
+		n := 0
+		for _, s := range loud {
+			if s.Verdict.Level == LevelFake {
+				n++
+			}
+		}
+		// 段数不够时不能要求凑够 fakeQuorum：短文件只抽得出一两段，
+		// 「两段一致」在物理上不可得，硬要求会把它们全降成 suspect。
+		quorum := fakeQuorum
+		if len(loud) < quorum {
+			quorum = len(loud)
+		}
+		if n < quorum {
+			v.Level = LevelSuspect
+			v.Reasons = dedupReasons(append(v.Reasons, ReasonSingleSegment))
+		}
+	}
+	return v
+}
+
+// worseThan 报告 a 是否比 b 更差。等级优先，同等级比断崖落差，再比截止高低
+// （更低=切得更多）。
+func worseThan(a, b Verdict) bool {
+	if ra, rb := levelRank(a.Level), levelRank(b.Level); ra != rb {
+		return ra > rb
+	}
+	if a.CliffDB != b.CliffDB {
+		return a.CliffDB > b.CliffDB
+	}
+	if a.CutoffHz > 0 && b.CutoffHz > 0 && a.CutoffHz != b.CutoffHz {
+		return a.CutoffHz < b.CutoffHz
+	}
+	return false
+}
+
+// dedupReasons 去掉重复原因码，保持首次出现的顺序。
+func dedupReasons(in []string) []string {
+	if len(in) < 2 {
+		return in
+	}
+	out := make([]string, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, r := range in {
+		if seen[r] {
+			continue
+		}
+		seen[r] = true
+		out = append(out, r)
+	}
+	return out
 }
 
 // Analyze 判断单声道样本的真假无损。rate 必须是文件自己的原生采样率：
@@ -137,6 +319,13 @@ func classify(v Verdict) (string, []string) {
 		// 不降级——90 年代模拟母带在 16k 以上本来就有 20dB 以上的自然滚降，
 		// 拿它下调结论会把整代老录音全标成可疑（LosslessChecker 的 L3 也只是
 		// 「记入高级分析依据」，不改判定）。
+		//
+		// 但「缩水到 28dB 以上」是另一回事：那不是滚降，是高频基本没了。
+		// 这类是渐变低通（滤器尾巴长、没有 22dB 断崖），实测 19k 只剩 −80dB，
+		// 断崖判据看不见它，只能靠这一档捞出来，降为 suspect。
+		if v.HFAttenuationDB >= hfAttenStrongSuspectDB {
+			return LevelSuspect, []string{ReasonHFAttenuatedStrong}
+		}
 		if v.HFAttenuationDB > hfAttenSuspectDB {
 			return LevelOK, []string{ReasonHFAttenuated}
 		}

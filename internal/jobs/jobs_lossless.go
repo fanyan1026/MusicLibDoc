@@ -59,6 +59,7 @@ type LosslessVerdict struct {
 	CliffDB    float64  `json:"cliff_db"`
 	HFDB       float64  `json:"hf_db"`
 	EffBits    int      `json:"eff_bits"`
+	Channel    string   `json:"channel"`
 	Reasons    []string `json:"reasons"`
 	Sig        string   `json:"sig"`
 	At         int64    `json:"at"`
@@ -121,6 +122,29 @@ func runLossless(j *Job, force bool, limit int) {
 	j.SetStageC("分析", fmt.Sprintf("逐首抽样频谱（%d 首）", len(items)), "lossless_analyze", core.Obj{"total": len(items)})
 
 	sink := newLosslessSink(j)
+	runLosslessItems(j, items, sink, ffmpegPath, ffprobePath)
+	sink.finish()
+	// 全库分析完之后再做一遍专辑层的一致性标记：这一步要看同专辑其它曲目的
+	// 结论，必须等它们都落库。
+	albumHinted := applyAlbumConsistency(j)
+
+	sum := sink.summary(len(items))
+	sum["album_hinted"] = albumHinted
+	j.SetSummary(sum)
+	if j.Cancelled() {
+		j.SetStatus("cancelled")
+		return
+	}
+	j.SetStageC("完成", fmt.Sprintf("检测 %d 首：可疑 %d、升频 %d、有损 %d",
+		sink.doneCount(), sum["suspect"], sum["upsampled"], sum["fake"]),
+		"lossless_done", core.Obj{"done": sink.doneCount(), "fake": sum["fake"]})
+	// 同扫描任务：先放槽位再置 done，避免前端看到 done 后重新点检测拿到 409。
+	j.ReleaseQueuedSlots()
+	j.SetStatus("done")
+}
+
+// runLosslessItems 按 losslessWorkers 并发把每首丢给 sink.process。
+func runLosslessItems(j *Job, items []losslessItem, sink *losslessSink, ffmpegPath, ffprobePath string) {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, losslessWorkers)
 	for _, it := range items {
@@ -136,20 +160,6 @@ func runLossless(j *Job, force bool, limit int) {
 		}(it)
 	}
 	wg.Wait()
-	sink.finish()
-
-	sum := sink.summary(len(items))
-	j.SetSummary(sum)
-	if j.Cancelled() {
-		j.SetStatus("cancelled")
-		return
-	}
-	j.SetStageC("完成", fmt.Sprintf("检测 %d 首：可疑 %d、升频 %d、有损 %d",
-		sink.doneCount(), sum["suspect"], sum["upsampled"], sum["fake"]),
-		"lossless_done", core.Obj{"done": sink.doneCount(), "fake": sum["fake"]})
-	// 同扫描任务：先放槽位再置 done，避免前端看到 done 后重新点检测拿到 409。
-	j.ReleaseQueuedSlots()
-	j.SetStatus("done")
 }
 
 // losslessSink 汇总并发探测的结果：计数、攒批写库、发事件。
@@ -324,11 +334,152 @@ func verdictObj(v lossless.Verdict, sig string) core.Obj {
 		"cliff_db":    round1(v.CliffDB),
 		"hf_db":       round1(v.HFAttenuationDB),
 		"eff_bits":    v.EffectiveBits,
+		"channel":     v.Channel,
+		"channels":    v.ContainerChannels,
+		"bits":        v.ContainerBits,
 		"reasons":     reasons,
 		"sig":         sig,
 		"at":          time.Now().Unix(),
 		"analyzed_at": time.Now().Format("2006-01-02 15:04"),
 	}
+}
+
+// applyAlbumConsistency 给「同专辑里已有确定有损/升频曲目」的专辑打一条线索。
+//
+// 混源专辑（同一张碟里既有 ok 又有 fake）是中文化曲库里最典型的坏样本：
+// 整碟抓下来，其中一两首是后来补的盗版源。那些补进去的曲目自己会判 fake，
+// 剩下的 ok 曲目往往没问题；但反过来也有「整碟都来自同一份假源、只有一首
+// 因为恰好有硬墙被抓到」的情况——这时同专辑的其它 ok 曲目最该复核。
+//
+// 单曲证据不足以改结论，所以这里只加 reason（album_mixed_source），不改等级：
+// 让列表能筛、人工能看见，而不是把 792 首一次全标成嫌疑。
+//
+// 阈值：专辑已分析 ≥4 首、确定有损/升频 ≥2 首、占比 ≥1/3。实测全库命中
+// 29 张专辑、103 首 ok——面不大，但正是「来源不一致」最集中的那批。
+func applyAlbumConsistency(j *Job) int {
+	db := dbSnapshot()
+	tracks := store.DbTracks(db)
+	ids := make([]string, 0, len(tracks))
+	for id := range tracks {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	albums, levels := albumLosslessStats(tracks, ids)
+	hinted := 0
+	pending := make([]core.Obj, 0, losslessSaveEvery)
+	base := make([]core.Obj, 0, losslessSaveEvery)
+	flush := func() {
+		if len(pending) == 0 {
+			return
+		}
+		if err := SaveTrackBatch(pending, base); err != nil {
+			j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
+		}
+		pending = pending[:0]
+		base = base[:0]
+	}
+	for _, id := range ids {
+		if j.Cancelled() {
+			break
+		}
+		rec, _ := tracks[id].(core.Obj)
+		if rec == nil || levels[id] != lossless.LevelOK {
+			continue
+		}
+		s := albums[core.Str(rec["album_id"])]
+		if s == nil || s.analyzed < 4 || s.bad < 2 || s.bad*3 < s.analyzed {
+			continue
+		}
+		v, ok := rec["lossless"].(core.Obj)
+		if !ok || hasReason(v["reasons"], lossless.ReasonAlbumMixedSource) {
+			continue
+		}
+		rec2 := CopyObj(rec)
+		v2 := CopyObj(v)
+		v2["reasons"] = append(reasonsOf(v["reasons"]), lossless.ReasonAlbumMixedSource)
+		rec2["lossless"] = v2
+		pending = append(pending, rec2)
+		base = append(base, rec)
+		hinted++
+		if len(pending) >= losslessSaveEvery {
+			flush()
+		}
+	}
+	flush()
+	if hinted > 0 {
+		j.LogP("info", fmt.Sprintf("专辑一致性：%d 首判 ok 的曲目，所在专辑有确定有损曲目（已加线索）",
+			hinted), "lossless_album_mixed", core.Obj{"hinted": hinted})
+	}
+	return hinted
+}
+
+// albumStat 是单张专辑的已分析首数与确定坏样本首数。
+type albumStat struct{ analyzed, bad int }
+
+// albumLosslessStats 扫一遍曲库，汇总每张专辑的判定分布，并记下每首的等级。
+func albumLosslessStats(tracks map[string]any, ids []string) (map[string]*albumStat, map[string]string) {
+	albums := map[string]*albumStat{}
+	levels := map[string]string{}
+	for _, id := range ids {
+		rec, _ := tracks[id].(core.Obj)
+		if rec == nil {
+			continue
+		}
+		lv := losslessLevel(rec)
+		if lv == "" {
+			continue
+		}
+		aid := core.Str(rec["album_id"])
+		if aid == "" {
+			continue
+		}
+		levels[id] = lv
+		s := albums[aid]
+		if s == nil {
+			s = &albumStat{}
+			albums[aid] = s
+		}
+		s.analyzed++
+		if lv == lossless.LevelFake || lv == lossless.LevelUpsampled {
+			s.bad++
+		}
+	}
+	return albums, levels
+}
+
+// losslessLevel 取曲目记录里的判定等级，没有结论时返回空串。
+func losslessLevel(rec core.Obj) string {
+	if v, ok := rec["lossless"].(core.Obj); ok {
+		return core.Str(v["level"])
+	}
+	return ""
+}
+
+// reasonsOf 把库里的 reasons（[]interface{}）转成 []string，供追加与判断用。
+func reasonsOf(raw interface{}) []string {
+	out := make([]string, 0, 8)
+	switch v := raw.(type) {
+	case []interface{}:
+		for _, x := range v {
+			if s := core.Str(x); s != "" {
+				out = append(out, s)
+			}
+		}
+	case []string:
+		out = append(out, v...)
+	}
+	return out
+}
+
+// hasReason 判断原因列表里是否已含某个码（重复打标会让记录越写越脏）。
+func hasReason(raw interface{}, code string) bool {
+	for _, r := range reasonsOf(raw) {
+		if r == code {
+			return true
+		}
+	}
+	return false
 }
 
 // losslessDetail 是给人看的一句话结论。
@@ -342,7 +493,10 @@ func losslessDetail(v lossless.Verdict) string {
 	case lossless.LevelUpsampled:
 		return fmt.Sprintf("升频嫌疑（容器 %.1fkHz，内容止于 %.1fkHz）", v.NyquistHz/1000, v.CutoffHz/1000)
 	case lossless.LevelSuspect:
-		return fmt.Sprintf("存疑（截止 %.1fkHz，落差 %.0fdB）", v.CutoffHz/1000, v.CliffDB)
+		if v.CutoffHz > 0 {
+			return fmt.Sprintf("存疑（截止 %.1fkHz，落差 %.0fdB）", v.CutoffHz/1000, v.CliffDB)
+		}
+		return fmt.Sprintf("存疑（无断崖，但高频缩水 %.0fdB）", v.HFAttenuationDB)
 	case lossless.LevelUnknown:
 		return "无法判定（时长过短或没有可用信号）"
 	default:
@@ -357,6 +511,20 @@ func losslessIssueDetail(v core.Obj) string {
 		return fmt.Sprintf("疑似有损转码（内容止于 %.1fkHz）", cut/1000)
 	}
 	return "疑似有损转码（容器内编码为有损格式）"
+}
+
+// ResolveFFmpegPair 按与检测任务相同的顺序解析 ffmpeg/ffprobe：设置项优先，
+// 其次 PATH 与 NAS 候选。
+// 只读接口（频谱、时频谱）复用它，避免出现「检测能跑、点开频谱 503」——
+// 设置页填了完整路径但 PATH 里没有时，两处必须给出同一个答案。
+func ResolveFFmpegPair() (string, string) {
+	cfg := store.LoadConfig()
+	org, _ := cfg["organize"].(core.Obj)
+	ff, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
+	if err != nil || ff == "" {
+		return "", ""
+	}
+	return ff, resolveFFprobe(ff, org)
 }
 
 // resolveFFprobe 找与 ffmpeg 配套的 ffprobe：先看同目录，再走 PATH/NAS 候选。
@@ -375,7 +543,9 @@ func resolveFFprobe(ffmpegPath string, org core.Obj) string {
 	if p := avio.FindFFprobe(); p != "" {
 		return p
 	}
-	return dir + string(os.PathSeparator) + "ffprobe"
+	// 找不到就如实返回空串：编一个「同目录/ffprobe」出来会让调用方的
+	// 「== ""」判断失效，错误推迟到真正执行时才暴露，还每次请求都试一遍不存在的路径。
+	return ""
 }
 
 func round1(f float64) float64 {

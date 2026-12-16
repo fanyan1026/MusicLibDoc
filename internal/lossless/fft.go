@@ -100,3 +100,38 @@ func welchDB(samples []float64, frame int, win []float64) []float64 {
 	}
 	return out
 }
+
+// welchMixDB 对多声道分别做 Welch，再按功率平均成一条谱。
+// 不做样本级下混：两路反相时下混会互相抵消，谱面上会出现本不存在的空洞。
+// 只有一路（或另一路解不出来）时直接用它自己的谱。
+func welchMixDB(chs pcmChannels, frame int, win []float64) []float64 {
+	if len(chs) == 0 {
+		return nil
+	}
+	if len(chs) == 1 {
+		return welchDB(chs[0], frame, win)
+	}
+	acc := make([]float64, frame/2+1)
+	got := 0
+	for _, ch := range chs {
+		db := welchDB(ch, frame, win)
+		if db == nil {
+			continue
+		}
+		if len(db) != len(acc) {
+			continue
+		}
+		for k, v := range db {
+			acc[k] += math.Pow(10, v/10)
+		}
+		got++
+	}
+	if got == 0 {
+		return nil
+	}
+	out := make([]float64, len(acc))
+	for k, v := range acc {
+		out[k] = 10 * math.Log10(v/float64(got))
+	}
+	return out
+}

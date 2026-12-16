@@ -22,10 +22,6 @@ const (
 	// minSamples 是能做一次 Welch（至少两帧重叠）的样本数下限。
 	minSamples = frameSize * 2
 
-	// noiseGuardDB 是「这一 bin 还算有信号」的门槛：高出高频噪声底 6dB 以上。
-	// 与 LosslessChecker 的「上方 2kHz 贴近噪声底」判据同一思路。
-	noiseGuardDB = 6.0
-
 	// naturalEdgeHz：截止点离奈奎斯特不到这个距离时，边缘由采样率本身解释，
 	// 不算人为切口。44.1k 容器的天然边界是 22.05k，与容器上限只差零点几 Hz。
 	naturalEdgeHz = 800.0
@@ -85,10 +81,28 @@ const (
 	// 16k 以上普遍有 20dB 以上滚降，拿它降级会把整代老录音全标成可疑。
 	hfAttenSuspectDB = 15.0
 
+	// hfAttenStrongSuspectDB 是「高频基本没了」的阈值，命中降为 suspect。
+	// 与 15dB 的线索阀分开：90 年代母带的自然滚降集中在 20-25dB，落在
+	// 15-25 区间只记线索；≥28dB 说明 16-20k 相对 8-12k 缩水近 30dB，
+	// 实测真无损 ok 组 P99 是 29.2、而渐变低通样本（19k 只剩 −80dB）是 27.9，
+	// 取 28 能把「渐变低通」捞出来而不动暗母带。
+	hfAttenStrongSuspectDB = 28.0
+
 	// hfHighLow/hfHighHigh 是计算 L3 衰减的两个频段：8-12kHz 对 16-20kHz。
 	hfHighLow  = 12000.0
 	hfHighHigh = 16000.0
 	hfRefLow   = 8000.0
 	// 20kHz 是 L3 的频段上界；超出奈奎斯特时自动收窄。
 	hfRefHigh = 20000.0
+
+	// segMinRelRMS 是「这一段算不算有内容」的相对电平门槛：低于最响段
+	// 的这个比例就不参与取证。安静段落（前奏、间奏、纯氛围段）高频本来
+	// 就薄，用它判会把真无损冤枉成有损。
+	segMinRelRMS = 0.3
+
+	// fakeQuorum 是判 fake 需要的最少独立采样段数。单段断崖可能是「这段
+	// 内容本来就薄」，两段以上才说明整轨被砍。三段抽样的年代这条等于
+	// 「2/3 段」，五段抽样后是「2/5 段」——仍然要求同一现象在两个互不
+	// 相邻的位置重复出现。
+	fakeQuorum = 2
 )

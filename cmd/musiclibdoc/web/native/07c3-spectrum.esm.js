@@ -6,7 +6,10 @@ import "./06a-actions-core.esm.js";
 import "./07-modal.esm.js";
 
 /*
- * 频谱弹窗：把 /api/track/spectrum 的曲线画到 canvas 上，并给出这次现算的判定。
+ * 频谱弹窗：打开时算一次「全曲谱面」（/api/track/fullspectrum），
+ * 同时得到全曲平均曲线与全曲时频谱，两个页签共用这一份数据。
+ * 页签切换只重画，不重算；数据只活在这个弹窗里，关掉即丢，不写库、不跨次缓存。
+ * 判定仍来自扫描时三段抽样入库的结论，这里只负责让人自己看形态。
  * 检测本身是后台任务（这里只负责启动按钮）。
  * @export detail: openSpectrum
  * @export main: startLosslessScan
@@ -47,8 +50,16 @@ export function startLosslessScan(force) {
   );
 }
 
-/* 画一张频谱：x 轴 0..奈奎斯特，y 轴 -120..0 dB。
- * 参考线（16k/20k/22.05k）与截止虚线用不同颜色，避免和曲线混在一起。 */
+/* 两条固定参考线：16k 是 128k MP3 的常见截止，21.5k 是判据里的有损上限
+ * （高频内容止于其下即判有损，对应 rules.go 的 fakeUpperHz）。
+ * 位置与曲目无关，先认线再看谱面，就能把「到线为止」和「自然滚降」分开。 */
+const SPEC_REFS = [
+  { hz: 16000, color: "#7d8b99", label: () => trId("ui.spectrum.ref.128k", "128k 截止") },
+  { hz: 21500, color: "#c08a3e", label: () => trId("ui.spectrum.ref.limit", "有损上限 21.5k") },
+];
+
+/* 画一张频谱曲线：x 轴 0..奈奎斯特，y 轴 -120..0 dB。
+ * 参考线（16k/21.5k）与截止虚线用不同颜色，避免和曲线混在一起。 */
 function drawSpectrum(canvas, data) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -81,13 +92,19 @@ function drawSpectrum(canvas, data) {
     ctx.fillText(khz + "k", x - 8, H - 8);
   }
 
-  // 参考线：有损格式常见的截止位置
-  [16000, 20000, 22050].forEach(hz => {
-    if (hz >= nyq) return;
-    ctx.strokeStyle = hz === 22050 ? "#4a5563" : "#39424e";
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(xOf(hz), padT); ctx.lineTo(xOf(hz), padT + plotH); ctx.stroke();
+  // 固定参考线：位置不随曲目变化，标出「128k 截止」与「有损上限」。
+  ctx.font = "10px system-ui, sans-serif";
+  SPEC_REFS.forEach((ref, i) => {
+    if (ref.hz >= nyq) return;
+    const x = xOf(ref.hz);
+    ctx.strokeStyle = ref.color;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
     ctx.setLineDash([]);
+    ctx.fillStyle = ref.color;
+    // 两条线的文字错开一行，并留出右边界宽度，避免最后一个字被裁掉。
+    const text = ref.label(), tw = ctx.measureText(text).width;
+    ctx.fillText(text, Math.min(x + 3, W - padR - tw - 2), padT + 10 + i * 13);
   });
 
   // 曲线
@@ -111,7 +128,9 @@ function drawSpectrum(canvas, data) {
     ctx.beginPath(); ctx.moveTo(xOf(cut), padT); ctx.lineTo(xOf(cut), padT + plotH); ctx.stroke();
     ctx.fillStyle = "#ff5f56";
     const label = trId("ui.spectrum.cutoff", "截止 {khz}k", { khz: (cut / 1000).toFixed(1) });
-    ctx.fillText(label, Math.min(xOf(cut) + 4, W - 90), padT + 12);
+    // 截止位置常常就压在 21.5k 那条参考线上，文字往下让一行，两者都读得出来。
+    const lw = ctx.measureText(label).width;
+    ctx.fillText(label, Math.min(xOf(cut) + 4, W - padR - lw - 2), padT + 36);
   }
 
   // 奈奎斯特标注
@@ -120,55 +139,215 @@ function drawSpectrum(canvas, data) {
     W - padR - 92, H - 8);
 }
 
-/* 打开某首歌的频谱弹窗。先画加载态，拿到数据后再补画。 */
+/* Spek 风格配色：0（-120dB）纯黑，靠下是蓝紫，中段绿黄，0dB 红。
+ * stops 是 0..1 上的锚点，色值之间线性插值，比 HSL 旋转更接近原图。 */
+const WF_STOPS = [
+  [0.00, [0, 0, 0]], [0.14, [12, 8, 52]], [0.30, [22, 58, 138]],
+  [0.45, [26, 138, 158]], [0.60, [46, 176, 92]], [0.75, [210, 200, 62]],
+  [0.88, [232, 128, 44]], [1.00, [250, 42, 40]],
+];
+
+function wfColor(v) {
+  const t = Math.max(0, Math.min(255, v)) / 255;
+  for (let i = 1; i < WF_STOPS.length; i++) {
+    const [p1, c1] = WF_STOPS[i];
+    if (t <= p1) {
+      const [p0, c0] = WF_STOPS[i - 1];
+      const k = (t - p0) / (p1 - p0 || 1);
+      return [c0[0] + (c1[0] - c0[0]) * k, c0[1] + (c1[1] - c0[1]) * k, c0[2] + (c1[2] - c0[2]) * k];
+    }
+  }
+  return WF_STOPS[WF_STOPS.length - 1][1];
+}
+
+/* 把 base64 的 w×h 字节画成一张小 canvas（行 0 是 0Hz，画的时候翻到下面）。 */
+function wfBitmap(data) {
+  const w = Number(data.width) || 0, h = Number(data.height) || 0;
+  const raw = atob(String(data.data || ""));
+  if (!w || !h || raw.length < w * h) return null;
+  const off = document.createElement("canvas");
+  off.width = w; off.height = h;
+  const ctx = off.getContext("2d");
+  if (!ctx) return null;
+  const img = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    const src = (h - 1 - y) * w;
+    for (let x = 0; x < w; x++) {
+      const c = wfColor(raw.charCodeAt(src + x));
+      const o = (y * w + x) * 4;
+      img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return off;
+}
+
+/* 时频谱的坐标轴：左侧频率（每 5k），顶部单独一行标奈奎斯特（否则顶边没有刻度，
+ * 分不清「内容只到 21k」和「只是画到顶」），底部时间 5 等分。 */
+function wfAxes(ctx, box, nyq, seconds, cut) {
+  const { W, H, padL, padR, padT, plotW, plotH } = box;
+  ctx.strokeStyle = "#2a3644";
+  ctx.lineWidth = 1;
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillStyle = "#8b97a4";
+  for (let khz = 0; khz * 1000 <= nyq; khz += 5) {
+    const y = padT + (1 - (khz * 1000) / nyq) * plotH;
+    if (y < padT - 1) break;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillText(khz + "k", 6, y + 4);
+  }
+  // 顶边（奈奎斯特）单独标注：每 5k 的刻度到 20k 就结束，顶边必须有自己的一行。
+  ctx.strokeStyle = "#3d4b5c";
+  ctx.beginPath(); ctx.moveTo(padL, padT); ctx.lineTo(W - padR, padT); ctx.stroke();
+  ctx.fillStyle = "#9aa6b2";
+  const nyqText = trId("ui.spectrum.nyq_top", "{khz}k 奈奎斯特", { khz: (nyq / 1000).toFixed(1) });
+  ctx.fillText(nyqText, W - padR - ctx.measureText(nyqText).width, padT - 6);
+
+  // 固定参考线：横向两条，位置与曲目无关。文字贴左内侧并垫一层底色，
+  // 右侧留给「本次截止」的红字，否则两条高频标注会挤在同一个角上。
+  ctx.font = "10px system-ui, sans-serif";
+  SPEC_REFS.forEach(ref => {
+    if (ref.hz >= nyq) return;
+    const y = padT + (1 - ref.hz / nyq) * plotH;
+    ctx.strokeStyle = ref.color;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.setLineDash([]);
+    const text = ref.label();
+    const tw = ctx.measureText(text).width;
+    // 21.5k 这条离顶边只有几像素，文字压在图上会糊；贴边时改画在线下方。
+    const ty = y < padT + 18 ? y + 12 : y - 4;
+    ctx.fillStyle = "rgba(11,15,20,0.72)";
+    ctx.fillRect(padL + 3, ty - 9, tw + 6, 12);
+    ctx.fillStyle = ref.color;
+    ctx.fillText(text, padL + 6, ty);
+  });
+
+  // 判定给出的截止位置：红色虚线，和上面两条灰色线一起看就知道差在哪。
+  const cutHz = Number(cut) || 0;
+  if (cutHz > 0 && cutHz < nyq) {
+    const x = padL + (cutHz / nyq) * plotW;
+    ctx.strokeStyle = "#ff5f56";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#ff5f56";
+    const cutText = trId("ui.spectrum.cutoff", "截止 {khz}k", { khz: (cutHz / 1000).toFixed(1) });
+    ctx.fillText(cutText, Math.min(x + 3, W - padR - ctx.measureText(cutText).width), padT + 24);
+  }
+
+  const total = Math.max(1, Number(seconds) || 1);
+  for (let i = 0; i <= 5; i++) {
+    const x = padL + (i / 5) * plotW;
+    const s = Math.round((i / 5) * total);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+    ctx.fillText(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`, Math.min(x + 3, W - 30), H - 8);
+  }
+}
+
+/* 画时频谱：底图按 plot 区域缩放贴上去，再盖一层坐标轴。
+ * 顶部留出 10px 给奈奎斯特那一行，底边留 28px 给时间刻度。 */
+function drawWaterfall(canvas, data) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const W = canvas.width, H = canvas.height;
+  const box = { W, H, padL: 46, padR: 12, padT: 22, padB: 28 };
+  const { padL, padT } = box;
+  const plotW = W - box.padL - box.padR, plotH = H - box.padT - box.padB;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0b0f14";
+  ctx.fillRect(0, 0, W, H);
+
+  const bmp = wfBitmap(data);
+  if (bmp) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(bmp, padL, padT, plotW, plotH);
+  }
+  wfAxes(ctx, { ...box, plotW, plotH }, Number(data.nyquist_hz) || 22050, data.seconds, data.cutoff_hz);
+}
+
+/* 打开某首歌的频谱弹窗：先算全曲谱面（一次），再按页签渲染。
+ * 默认落在时频谱（整首形态最适合肉眼判断），曲线上保留全曲平均谱。 */
 export async function openSpectrum(id) {
   const t = S.tracks[id] || {};
   const request = showModal(
     trId("ui.spectrum.title", "频谱分析"),
     esc(t.name || ""),
-    `<div id="specInfo" class="muted" style="margin-bottom:8px">${tr("加载中…")}</div>
-     <canvas id="specCanvas" width="920" height="300" style="width:100%;height:auto;display:block;border-radius:8px"></canvas>
+    `<div class="specTabs" style="display:flex;gap:8px;margin-bottom:10px">
+       <button class="btn ghost" data-spec-tab="wf">${trId("ui.spectrum.tab.waterfall", "时频谱")}</button>
+       <button class="btn ghost" data-spec-tab="curve">${trId("ui.spectrum.tab.curve", "曲线")}</button>
+     </div>
+     <div id="specInfo" class="muted" style="margin-bottom:8px">${trId("ui.spectrum.wf_loading", "计算全曲谱面…（整首逐帧分析，约 1–5 秒）")}</div>
+     <canvas id="specCanvas" width="920" height="320" style="width:100%;height:auto;display:block;border-radius:8px"></canvas>
+     <div id="specLegend" class="muted" style="margin-top:6px;font-size:12px"></div>
      <div id="specReasons" class="muted" style="margin-top:8px;font-size:12px"></div>`,
-    `<button class="btn ghost" data-spec-nav="-1">${trId("ui.spectrum.prev", "上一段")}</button>
-     <button class="btn ghost" data-spec-nav="1">${trId("ui.spectrum.next", "下一段")}</button>
-     <button class="btn ghost" data-spec-close="1">${tr("关闭")}</button>`
+    `<button class="btn ghost" data-spec-close="1">${tr("关闭")}</button>`
   );
-  let seg = -1;
+  let tab = "wf", full = null;
+  const p = () => ({
+    info: document.getElementById("specInfo"),
+    canvas: document.getElementById("specCanvas"),
+    legend: document.getElementById("specLegend"),
+    reasons: document.getElementById("specReasons"),
+  });
+
+  const head = data => {
+    const lv = data.stored_level;
+    return (lv ? `${trId("ui.spectrum.verdict", "判定：{level}", { level: esc(levelText(lv)) })} · ` : "") +
+      trId("ui.spectrum.rate", "采样率 {khz}k", { khz: (data.rate / 1000).toFixed(1) }) + " · ";
+  };
+
+  const render = () => {
+    const el = p();
+    if (!el.info || !el.canvas || !full) return;
+    const secs = Math.round(Number(full.seconds) || 0);
+    if (tab === "wf") {
+      el.info.innerHTML = head(full) + trId("ui.spectrum.wf_info",
+        "时频谱 · 全曲 {s}s · 帧长 {frame} · 越亮能量越高", { s: secs, frame: full.frame });
+      drawWaterfall(el.canvas, full);
+    } else {
+      el.info.innerHTML = head(full) + trId("ui.spectrum.curve_info",
+        "曲线 · 全曲 {s}s 平均谱 · 512 点", { s: secs });
+      drawSpectrum(el.canvas, full);
+    }
+    const rs = ((full.stored || {}).reasons || []);
+    el.reasons.textContent = rs.length ? trId("ui.spectrum.basis", "依据：{list}", { list: rs.join("、") }) : "";
+    if (el.legend) el.legend.textContent = trId("ui.spectrum.ref_legend",
+      "虚线：16k 是 128k MP3 常见截止，21.5k 是有损判定上限（高频止于其下即判有损）；顶边实线是奈奎斯特，红虚线是本次给出的截止位置。");
+  };
+
   const load = async () => {
-    const info = document.getElementById("specInfo");
-    const canvas = document.getElementById("specCanvas");
-    const reasons = document.getElementById("specReasons");
-    if (!info || !canvas) return;
     try {
-      const q = `/api/track/spectrum?track=${encodeURIComponent(id)}${seg >= 0 ? `&seg=${seg}` : ""}`;
-      const data = await api(q);
+      const data = await api(`/api/track/fullspectrum?track=${encodeURIComponent(id)}`);
       if (!isCurrentModalRequest(request)) return;
-      seg = data.segment;
-      const stored = data.stored || {};
-      const lv = stored.level || data.level;
-      info.innerHTML = `${trId("ui.spectrum.verdict", "判定：{level}", { level: esc(levelText(lv)) })} · ` +
-        `${trId("ui.spectrum.rate", "采样率 {khz}k", { khz: (data.rate / 1000).toFixed(1) })} · ` +
-        trId("ui.spectrum.segment", "第 {i}/{n} 段（{start}s 起）",
-          { i: seg + 1, n: data.segments, start: Number(data.start_s).toFixed(0) }) +
-        (data.cached ? ` · ${trId("ui.spectrum.cached", "缓存")}` : "");
-      const rs = (stored.reasons || data.reasons || []);
-      reasons.textContent = rs.length ? trId("ui.spectrum.basis", "依据：{list}", { list: rs.join("、") }) : "";
-      drawSpectrum(canvas, data);
+      full = data;
+      render();
     } catch (e) {
-      info.textContent = trId("ui.spectrum.load_failed", "读取频谱失败：{error}", { error: e.message });
+      const el = p();
+      if (el.info) el.info.textContent = trId("ui.spectrum.load_failed", "读取频谱失败：{error}", { error: e.message });
     }
   };
-  const foot = document.getElementById("modalFoot");
-  if (foot) {
-    foot.querySelectorAll("[data-spec-nav]").forEach(b => {
-      b.addEventListener("click", async () => {
-        seg = Math.max(0, (seg < 0 ? 1 : seg) + Number(b.getAttribute("data-spec-nav")));
-        await load();
-      });
+
+  const syncTabs = () => {
+    document.querySelectorAll("[data-spec-tab]").forEach(b => {
+      const on = b.getAttribute("data-spec-tab") === tab;
+      b.classList.toggle("primary", on);
+      b.classList.toggle("ghost", !on);
     });
-    const close = foot.querySelector("[data-spec-close]");
-    if (close) close.addEventListener("click", () => hideModal());
-  }
+  };
+  const body = document.getElementById("modalBody");
+  if (body) body.querySelectorAll("[data-spec-tab]").forEach(b => {
+    b.addEventListener("click", () => {
+      const want = b.getAttribute("data-spec-tab");
+      if (want === tab) return;
+      tab = want;
+      syncTabs();
+      render();
+    });
+  });
+  const close = document.getElementById("modalFoot")?.querySelector("[data-spec-close]");
+  if (close) close.addEventListener("click", () => hideModal());
+  syncTabs();
   await load();
 }
 

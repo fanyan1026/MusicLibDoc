@@ -8,25 +8,65 @@ package lossless
 // 检测」专门抓这个），低位就不全是零了，本函数会放过。那是另一种伪装，
 // 需要噪声底落在 -88~-104dBFS 且频谱平坦才能识别，代价高，暂不做。
 
+const (
+	// bitDepthMinSamples 是能做统计的样本数下限。
+	bitDepthMinSamples = 2048
+	// bitDepthZeroMax 是「这段能不能拿来判」的零样本占比上限：超过一半是
+	// 数字静音时，尾零分布没有意义（0 的尾零恒等于位宽），直接不判。
+	bitDepthZeroMax = 0.5
+	// bitDepthQuantile 取 2% 分位：个别样本恰好是整数会拉高最小值，
+	// 而「整批样本低位都是零」才是注水的证据。
+	bitDepthQuantile = 0.02
+)
+
 // CheckBitDepth 统计低位恒零的程度，返回 (有效位深, 是否疑似注水)。
 // samples 是原生位深的整数样本（按 bits 右对齐，可能带正负号）。
+// 零样本不参与统计：一段间奏静音会被误读成「低 8 位全零」。
 func CheckBitDepth(samples []int32, bits int) (int, bool) {
-	if bits < 16 || len(samples) < 2048 {
+	if bits < 16 || len(samples) < bitDepthMinSamples {
 		return bits, false
 	}
-	tz := make([]int, len(samples))
-	for i, s := range samples {
-		tz[i] = trailingZeros(s, bits)
+	hist, nz := zeroHistogram(samples, bits)
+	if float64(nz) < bitDepthZeroMax*float64(len(samples)) {
+		return bits, false
 	}
-	sortInts(tz)
-	// 取 2% 分位而不是最小值：个别样本刚好等于 0 或整数值会把最小值拉满，
-	// 而「整批样本的低位都是零」才是注水的证据。
-	p2 := tz[len(tz)/50]
+	p2 := lowQuantile(hist, nz)
 	effective := bits - p2
 	if bits-effective >= 2 {
 		return effective, true
 	}
 	return bits, false
+}
+
+// zeroHistogram 统计非零样本的尾零个数分布。桶只有 bits+1 个，
+// 用计数排序语义替代排序：样本数可达几十万，排序是纯浪费。
+func zeroHistogram(samples []int32, bits int) ([]int, int) {
+	hist := make([]int, bits+1)
+	nz := 0
+	for _, s := range samples {
+		if s == 0 {
+			continue
+		}
+		nz++
+		hist[trailingZeros(s, bits)]++
+	}
+	return hist, nz
+}
+
+// lowQuantile 在直方图上取 nz 个样本的 2% 分位（升序第 nz*2% 个）。
+func lowQuantile(hist []int, nz int) int {
+	if nz <= 0 {
+		return len(hist) - 1
+	}
+	idx := int(float64(nz) * bitDepthQuantile)
+	cum := 0
+	for v, c := range hist {
+		cum += c
+		if cum > idx {
+			return v
+		}
+	}
+	return len(hist) - 1
 }
 
 // trailingZeros 数一个样本在 bits 位宽内末尾有多少个 0。
@@ -40,14 +80,4 @@ func trailingZeros(v int32, bits int) int {
 		n++
 	}
 	return n
-}
-
-// sortInts 是插入排序：样本数最多几百 k，但只在测试与单文件路径上跑，
-// 引 sort 包也行，这里保持零额外依赖的写法便于后续内联优化。
-func sortInts(v []int) {
-	for i := 1; i < len(v); i++ {
-		for j := i; j > 0 && v[j] < v[j-1]; j-- {
-			v[j], v[j-1] = v[j-1], v[j]
-		}
-	}
 }
