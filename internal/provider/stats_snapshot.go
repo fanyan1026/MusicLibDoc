@@ -12,7 +12,7 @@ func (r *RunStats) Total() int {
 	defer r.mu.Unlock()
 	n := r.redirect + r.rateLimit + r.noCookieUsed
 	for _, s := range r.sources {
-		n += s.Search + s.LyricFail + s.LyricEmpty
+		n += s.Search + s.SearchEmpty + s.LyricFail + s.LyricEmpty
 	}
 	return n
 }

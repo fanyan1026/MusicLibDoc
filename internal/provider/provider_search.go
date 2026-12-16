@@ -2,6 +2,8 @@ package provider
 
 // 统一检索入口：跨源聚合、打分排序去重、按源取正文。
 import (
+	"context"
+
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
@@ -18,15 +20,16 @@ func SearchAll(track Obj, cfg Obj, limitPer int) []Candidate {
 		if src.On != nil && !src.On(cfg) {
 			continue
 		}
-		got := 0
 		for _, queryTrack := range queryTracks {
 			res := src.Search(cfg, queryTrack, limitPer)
-			got += len(res)
 			all = append(all, res...)
+			// 每个变体各记一次：这个源是「没这首歌」还是「整批没响应」，
+			// 只有按请求粒度记才看得出来。
+			countSearch(ctx, src.Label)
+			if len(res) == 0 {
+				countSearchEmpty(ctx, src.Label)
+			}
 		}
-		// 记「这个源被问到了几次、其中几次一条都没有」：任务收尾据此判断
-		// 是「这个平台没这首歌」还是「这个平台整批都没响应」。
-		countSearch(ctx, src.Label, got)
 	}
 	for i := range all {
 		all[i].Score = core.ScoreCandidatePy(track, &all[i])
@@ -72,7 +75,7 @@ func EnsureLyricEx(cfg Obj, c *Candidate) (string, error) {
 	if src.LyricTrans != nil {
 		text, trans, err := src.LyricTrans(cfg, c.ID)
 		c.Text, c.Trans = text, trans
-		countLyric(ctxOf(cfg), src.Label, err == nil && text == "")
+		countLyric(ctxOf(cfg), src.Label, err, text)
 		return c.Text, err
 	}
 	if src.Lyric == nil {
@@ -80,6 +83,16 @@ func EnsureLyricEx(cfg Obj, c *Candidate) (string, error) {
 	}
 	text, err := src.Lyric(cfg, c.ID)
 	c.Text = text
-	countLyric(ctxOf(cfg), src.Label, err == nil && text == "")
+	countLyric(ctxOf(cfg), src.Label, err, text)
 	return c.Text, err
+}
+
+// countLyric 按三态记一次取正文：报错记失败，成功但空正文记空正文，拿到正文什么都不记。
+func countLyric(ctx context.Context, name string, err error, text string) {
+	switch {
+	case err != nil:
+		countLyricFail(ctx, name)
+	case text == "":
+		countLyricEmpty(ctx, name)
+	}
 }

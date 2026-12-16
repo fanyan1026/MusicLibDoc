@@ -21,6 +21,7 @@ func (j *Job) recordSourceStats() {
 	if snap == nil {
 		return
 	}
+	// 结构化的那份留给以后做筛选/导出；界面现在读的是下面那行日志（任务详情会渲染 logs）。
 	j.AddSummary("source_stats", snap)
 	j.Logf("INFO", "平台请求汇总："+sourceStatLines(snap))
 	if hint := cookieHint(snap); hint != "" {

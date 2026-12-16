@@ -15,8 +15,8 @@ import (
 
 // SourceStat 是单个平台在一次任务里的计数。
 type SourceStat struct {
-	Search      int // 检索请求次数（有候选返回也算一次）
-	SearchEmpty int // 检索成功但一条候选都没有（多为版权/曲库没有）
+	Search      int // 检索请求次数（按检索变体算，一个变体发一次请求就记一次）
+	SearchEmpty int // 检索成功但该变体一条候选都没有（多为版权/曲库没有）
 	LyricFail   int // 取正文报错（网络、风控、解析）
 	LyricEmpty  int // 取正文成功但正文为空（多为版权限制，账号状态看不出来）
 }
@@ -93,23 +93,38 @@ func (r *RunStats) count(kind string) {
 	}
 }
 
-func countSearch(ctx context.Context, name string, got int) {
+// countSearch 记一次检索请求。调用点要对「每个检索变体」各调一次，
+// 而不是按源调一次：一个源常按「短名 + 文件名完整名」发两次请求，
+// 只记一次会让成绩单里的检索次数偏小。
+func countSearch(ctx context.Context, name string) {
 	statsOf(ctx).touch(name, func(s *SourceStat) {
 		s.Search++
-		if got == 0 {
-			s.SearchEmpty++
-		}
 	})
 }
 
-// countLyric 记一次取正文的结果：ok=false 表示请求失败，ok=true 且正文为空表示平台给了空正文。
-func countLyric(ctx context.Context, name string, empty bool) {
+// countSearchEmpty 记这次检索一条候选都没有（该变体为空）。
+func countSearchEmpty(ctx context.Context, name string) {
 	statsOf(ctx).touch(name, func(s *SourceStat) {
-		if empty {
-			s.LyricEmpty++
-		} else {
-			s.LyricFail++
-		}
+		s.SearchEmpty++
+	})
+}
+
+// 取正文有三种结局，只有两种要计数：
+//   - 报错 → countLyricFail
+//   - 成功但正文为空 → countLyricEmpty
+//   - 成功且拿到正文 → 不计数（正常取到不该出现在「失败」里）
+//
+// 拆成两个函数而不是一个 (empty bool) 参数，就是为了让调用点必须显式表态，
+// 不能出现「非空也算失败」这种把成功记进失败的口子。
+func countLyricFail(ctx context.Context, name string) {
+	statsOf(ctx).touch(name, func(s *SourceStat) {
+		s.LyricFail++
+	})
+}
+
+func countLyricEmpty(ctx context.Context, name string) {
+	statsOf(ctx).touch(name, func(s *SourceStat) {
+		s.LyricEmpty++
 	})
 }
 
