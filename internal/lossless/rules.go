@@ -44,10 +44,6 @@ const (
 	// 25.2/26.3dB 都在 22dB 以上；取 22dB 留出降级余量，低码率转码远高于此。
 	cliffMinDB = 22.0
 
-	// fakeLowerHz：截止点低于 15.8kHz 时，源头不是「44.1k 升频」而是真被
-	// 有损编码砍过（MP3 128k 约 16k、AAC 常见 15-16k）。
-	fakeLowerHz = 15800.0
-
 	// fakeUpperHz：截止点高于 21.5kHz 的断崖更像「源头是 44.1k 的 22.05k 天然
 	// 边界」，不能算有损，最多记升频线索。
 	fakeUpperHz = 21500.0

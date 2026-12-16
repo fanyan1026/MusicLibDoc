@@ -239,7 +239,7 @@ func TestAutoScrapeRoutes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET 状态应 200，实际 %d：%s", rec.Code, rec.Body.String())
 	}
-	if body := decodeBody(t, rec); body == nil || len(body) == 0 {
+	if body := decodeBody(t, rec); len(body) == 0 {
 		t.Fatalf("应返回自动刮削状态：%v", body)
 	}
 
