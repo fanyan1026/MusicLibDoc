@@ -116,8 +116,8 @@ export default function PendingView() {
 
       {folder ? (
         <div className="toolbar">
-          <span className="muted ellipsis" title={__t(folder)}>
-            {__t(folder)}
+          <span className="muted ellipsis" title={folder}>
+            {folder}
           </span>
           <span className="spacer" />
           <button className="btn tiny" onClick={() => setFolder("")}>
@@ -149,17 +149,17 @@ export default function PendingView() {
                       type="checkbox"
                       checked={selected.has(src)}
                       onChange={() => togglePick(src)}
-                      aria-label={__t(`选择 ${row.title || src.split("/").pop() || "这一首"}`)}
+                      aria-label={__t("选择 {name}", { name: row.title || src.split("/").pop() || "—" })}
                     />
-                    <strong className="ellipsis">{__t(row.title || src.split("/").pop() || "未识别")}</strong>
+                    <strong className="ellipsis">{row.title || src.split("/").pop() || __t("未识别")}</strong>
                   </label>
-                  <span className="muted ellipsis" title={__t(row.dst)}>
-                    {__t(row.artist || "未知歌手")} · {__t(row.album || "未识别专辑")}
+                  <span className="muted ellipsis" title={row.dst}>
+                    {row.artist || __t("未知歌手")} · {row.album || __t("未识别专辑")}
                   </span>
-                  <span className="muted ellipsis">{__t(row.dst || "目标路径算不出来，需要先补标签")}</span>
+                  <span className="muted ellipsis">{row.dst || __t("目标路径算不出来，需要先补标签")}</span>
                 </div>
                 <div className="row-tags">
-                  {row.conflict ? <Badge kind="bad">{__t(`冲突：${row.conflict}`)}</Badge> : null}
+                  {row.conflict ? <Badge kind="bad">{__t("冲突：{conflict}", { conflict: row.conflict })}</Badge> : null}
                   {row.blocked ? <Badge kind="bad">{__t("不可入库")}</Badge> : null}
                   {row.warn ? <Badge kind="warn">{__t("需确认")}</Badge> : null}
                   {(row.lyric || row.cover) ? <Badge kind="info">{__t("带随行文件")}</Badge> : null}
@@ -192,7 +192,7 @@ export default function PendingView() {
       {editing ? (
         <Modal
           title={__t("入库目标路径")}
-          subtitle={__t(editing.src || "")}
+          subtitle={editing.src || ""}
           onClose={() => setEditing(null)}
           footer={
             <>
@@ -218,7 +218,7 @@ export default function PendingView() {
         <TagEditorModal
           mode="single"
           src={tagRow.src}
-          subtitle={__t(tagRow.title || tagRow.src)}
+          subtitle={tagRow.title || tagRow.src}
           initial={{
             title: tagRow.title,
             artist: tagRow.artist,

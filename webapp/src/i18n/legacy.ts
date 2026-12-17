@@ -1,12 +1,13 @@
-// @ts-nocheck -- 迁入模块的历史词典，逐批语义 key 化后再补类型
 /* 前端文案层：中文是源文案，英文按需在 I18N_TEXT.en 里补。
  * 迁移时优先把共享/动态文案写成 tr("中文 {变量}", {变量: ...})，
  * 页面专属长文案可以留在原处，按页面批次逐步迁。
  */
 const I18N_LANG_KEY = "ld_lang";
-const I18N_LANGS = { "zh-CN": "简体中文", en: "English" };
+const I18N_LANGS: Record<string, string> = { "zh-CN": "简体中文", en: "English" };
 
-const I18N_TEXT = {
+type I18nVars = Record<string, unknown>;
+type AnyRecord = Record<string, any>;
+const I18N_TEXT: Record<string, Record<string, string>> = {
   "zh-CN": {},
   en: {
     "列表": "List",
@@ -3146,6 +3147,7 @@ const I18N_TEXT = {
     "单帧": "Single frame",
     "无专辑": "No album",
     "从磁盘重新载入": "Reload from disk",
+    "文件：": "File: ",
     "还没有 .lrc，保存会新建文件": "No .lrc yet; saving will create one",
     "选择封面图": "Choose cover image",
     "撤销新封面": "Discard new cover",
@@ -3231,13 +3233,14 @@ const I18N_TEXT = {
   },
 };
 
-let i18nLang = null;
+let i18nLang: string | null = null;
 
-function normalizeLang(lang) {
-  return I18N_LANGS[lang] ? lang : "zh-CN";
+function normalizeLang(lang: unknown): string {
+  const key = String(lang);
+  return I18N_LANGS[key] ? key : "zh-CN";
 }
 
-function currentLang() {
+function currentLang(): string {
   if (i18nLang && I18N_LANGS[i18nLang]) return i18nLang;
   try {
     i18nLang = normalizeLang(localStorage.getItem(I18N_LANG_KEY) || "zh-CN");
@@ -3247,16 +3250,17 @@ function currentLang() {
   return i18nLang;
 }
 
-function formatText(text, vars) {
-  if (!vars) return text;
+function formatText(text: unknown, vars?: I18nVars): string {
+  if (!vars) return String(text);
   return String(text).replace(/\{(\w+)\}/g, (m, k) => vars[k] == null ? m : String(vars[k]));
 }
 
 /* 以中文源文案为 key；没有对应 translation 时原样返回中文，便于渐进迁移。 */
-let i18nTemplates = null;
-function rebuildTemplates() {
+type TemplateEntry = { re: RegExp; names: string[]; key: string; literalLen: number };
+let i18nTemplates: TemplateEntry[] | null = null;
+function rebuildTemplates(): TemplateEntry[] {
   const dict = I18N_TEXT.en || {};
-  const list = [];
+  const list: TemplateEntry[] = [];
   Object.keys(dict).forEach(k => {
     if (!/\{\w+\}/.test(k) || k.length < 3) return;
     const parts = k.split(/\{(\w+)\}/);
@@ -3274,24 +3278,34 @@ function rebuildTemplates() {
   list.sort((a, b) => b.literalLen - a.literalLen);
   return list;
 }
-function trLookup(source, depth) {
+const i18nLookupCache = new Map<string, string>();
+function trLookup(source: string, depth: number): string {
   if (!source || !/[\u4e00-\u9fff]/.test(source)) return source;
+  const cacheKey = depth + "|" + source;
+  const hit = i18nLookupCache.get(cacheKey);
+  if (hit !== undefined) return hit;
   const dict = I18N_TEXT.en || {};
-  if (dict[source] != null) return dict[source];
-  if (!i18nTemplates) i18nTemplates = rebuildTemplates();
-  if (depth >= 5) return source;
-  for (const tpl of i18nTemplates) {
-    const m = source.match(tpl.re);
-    if (!m) continue;
-    const vars = {};
-    for (let i = 0; i < tpl.names.length; i++) {
-      const raw = m[i + 1] == null ? "" : m[i + 1];
-      vars[tpl.names[i]] = translateCaptured(raw, depth + 1);
+  if (dict[source] != null) {
+    i18nLookupCache.set(cacheKey, dict[source]);
+    return dict[source];
+  }
+  let out = source;
+  if (depth < 5) {
+    if (!i18nTemplates) i18nTemplates = rebuildTemplates();
+    for (const tpl of i18nTemplates) {
+      const m = source.match(tpl.re);
+      if (!m) continue;
+      const vars: Record<string, string> = {};
+      for (let i = 0; i < tpl.names.length; i++) {
+        // 模板捕获到的通常曲名/文件名/艺人名等用户数据，只原样代入，不再参与翻译。
+        vars[tpl.names[i]] = m[i + 1] == null ? "" : m[i + 1];
+      }
+      out = formatText(dict[tpl.key], vars);
+      break;
     }
-    return formatText(dict[tpl.key], vars);
   }
   // 后端有时把多条提示用「；」「、」拼成一段：逐段翻译后再拼回。
-  if (depth < 4 && /[；、]/.test(source)) {
+  if (out === source && depth < 4 && /[；、]/.test(source)) {
     const parts = source.split(/([；、])/);
     let changed = false;
     const outParts = parts.map(part => {
@@ -3300,25 +3314,12 @@ function trLookup(source, depth) {
       if (sub !== part) changed = true;
       return sub;
     });
-    if (changed) return outParts.join("").replace(/；/g, "; ").replace(/、/g, ", ");
+    if (changed) out = outParts.join("").replace(/；/g, "; ").replace(/、/g, ", ");
   }
-  return source;
+  i18nLookupCache.set(cacheKey, out);
+  return out;
 }
-function translateCaptured(value, depth) {
-  if (typeof value !== "string" || !/[\u4e00-\u9fff]/.test(value)) return value;
-  const direct = trLookup(value, depth);
-  if (direct !== value) return direct;
-  const trimmed = value.trim();
-  if (trimmed !== value) {
-    const out = trLookup(trimmed, depth);
-    if (out !== trimmed) return value.replace(trimmed, out);
-  }
-  if (/[；、]/.test(value)) {
-    return value.split(/([；、])/).map((part, i) => (i % 2 ? part : trLookup(part, depth))).join("");
-  }
-  return value;
-}
-function tr(text, vars) {
+function tr(text: unknown, vars?: I18nVars): string {
   const source = String(text == null ? "" : text);
   const lang = currentLang();
   if (lang === "zh-CN") return formatText(source, vars);
@@ -3330,7 +3331,7 @@ function tr(text, vars) {
 
 /* 稳定 id 文案：中文用调用点的默认值，英文按 id 查表。
    新增文案走这个，id 改动才会影响翻译；中文改字不会断英文。 */
-function trId(id, zhDefault, vars) {
+function trId(id: unknown, zhDefault: unknown, vars?: I18nVars): string {
   const key = String(id == null ? "" : id);
   const fallback = String(zhDefault == null ? key : zhDefault);
   const dict = I18N_TEXT[currentLang()] || {};
@@ -3338,7 +3339,7 @@ function trId(id, zhDefault, vars) {
 }
 
 /* 后端直接返回的中文提示：先按整段查表，再处理少数带变量的固定句式。 */
-const I18N_SERVER_PATTERNS = [
+const I18N_SERVER_PATTERNS: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^登录尝试过于频繁，请 (\d+) 秒后再试$/, m => tr("登录尝试过于频繁，请 {seconds} 秒后再试", { seconds: m[1] })],
   [/^预检（未写入）：(.+)$/, m => `Preview (not written): ${trServer(m[1])}`],
   [/^编码 (.+) → UTF-8，(\d+) 行$/, m => `Encoding ${m[1]} → UTF-8, ${m[2]} lines`],
@@ -3389,21 +3390,20 @@ const I18N_SERVER_PATTERNS = [
   [/^歌词改名失败，已回滚音频：(.+)$/, m => `Lyrics rename failed; the audio has been rolled back: ${m[1]}`],
 ];
 
-function trServer(text) {
+function trServer(text: unknown): string {
   const source = String(text == null ? "" : text);
   if (!source) return source;
   if (currentLang() === "zh-CN") return source;
-  const exact = tr(source);
-  if (exact !== source) return exact;
+  // 后端固定句式比通用「{desc}：{error}」模板更具体，必须先匹配，避免前缀被当成数据原样保留。
   for (const [re, make] of I18N_SERVER_PATTERNS) {
     const m = source.match(re);
     if (m) return make(m);
   }
-  return source;
+  return tr(source);
 }
 
 /* 修复动作的 details 是多条消息用「；」拼起来的；逐段翻译后统一用英文分号。 */
-function trFixDetails(text) {
+function trFixDetails(text: unknown): string {
   const source = String(text == null ? "" : text);
   if (!source) return source;
   if (currentLang() === "zh-CN") return source;
@@ -3412,7 +3412,7 @@ function trFixDetails(text) {
 
 /* 后端把底层错误拆成 detail_code 时，先按 @detail/<code> 本地化再填模板；
    没有 code 的旧响应仍用 detail 原文，兼容不变。 */
-function trApiParams(params) {
+function trApiParams(params?: AnyRecord): AnyRecord {
   const p = Object.assign({}, params || {});
   const hasDetail = p.detail != null;
   const raw = hasDetail ? trServer(String(p.detail)) : "";
@@ -3438,7 +3438,7 @@ function trApiParams(params) {
 }
 
 /* 任务结果行优先按 reason_params/error_params 的明细码翻译；旧数据保留原文兼容。 */
-function trJobResult(item) {
+function trJobResult(item?: AnyRecord): string {
   if (!item) return "";
   const params = item.reason_params || item.error_params;
   const code = String(item.reason_code || item.error_code || "");
@@ -3451,7 +3451,7 @@ function trJobResult(item) {
 }
 
 /* 扫描问题标签：label 由后端中文兜底，英文按 issue.code 查 @issue/<code>。 */
-function trIssueLabel(item) {
+function trIssueLabel(item?: AnyRecord): string {
   if (!item) return "";
   const code = String(item.code || "");
   const dict = I18N_TEXT[currentLang()] || {};
@@ -3461,7 +3461,7 @@ function trIssueLabel(item) {
 }
 
 /* 平台槽位歌词的审核提示：新数据带 code/params，旧数据仍显示中文原文。 */
-function trLyricReview(track) {
+function trLyricReview(track?: AnyRecord): string {
   if (!track) return "";
   const code = String(track.lyric_review_code || "");
   if (code) {
@@ -3473,7 +3473,7 @@ function trLyricReview(track) {
 }
 
 /* 整理/改路径返回的执行说明：note_code / note_parts + 中文 note 兜底。 */
-function trOrganizeNote(d) {
+function trOrganizeNote(d?: AnyRecord): string {
   if (!d) return "";
   const dict = I18N_TEXT[currentLang()] || {};
   if (Array.isArray(d.note_parts) && d.note_parts.length) {
@@ -3492,7 +3492,7 @@ function trOrganizeNote(d) {
 }
 
 /* 入库响应里的降级告警：xxx_warning_code + xxx_warning_params，原文兜底。 */
-function trResponseWarning(d, kind) {
+function trResponseWarning(d: AnyRecord | null | undefined, kind: string): string {
   if (!d) return "";
   const code = d[kind + "_warning_code"];
   if (code) {
@@ -3504,7 +3504,7 @@ function trResponseWarning(d, kind) {
 }
 
 /* API 错误优先用 code + params 本地化；没有 code 时退回中文原文查表。 */
-function trApi(data) {
+function trApi(data?: AnyRecord): string {
   if (!data) return "";
   const code = String(data.code || "");
   if (code) {
@@ -3516,7 +3516,7 @@ function trApi(data) {
 }
 
 /* 逐项错误（批量改标签、CUE 列表等）：item 里带 error_code / error_params。 */
-function trApiItem(item) {
+function trApiItem(item?: AnyRecord): string {
   if (!item) return "";
   const code = String(item.error_code || item.code || "");
   if (code) {
@@ -3528,14 +3528,14 @@ function trApiItem(item) {
 }
 
 /* 从接口响应里取前 n 条逐项错误文案，优先结构化 error_items。 */
-function apiErrTexts(data, n) {
+function apiErrTexts(data: AnyRecord | null | undefined, n: number): string[] {
   const items = (data && data.error_items) || [];
   if (items.length) return items.slice(0, n).map(trApiItem);
-  return ((data && (data.errors || data.failed)) || []).slice(0, n).map(s => trServer(s));
+  return ((data && (data.errors || data.failed)) || []).slice(0, n).map((s: unknown) => trServer(s));
 }
 
 /* 任务消息里的范围标签：后端只传 scope_code，前端按 @scope/<code> 本地化。 */
-function trScope(params) {
+function trScope(params?: AnyRecord): string {
   const code = String((params && params.scope_code) || "");
   if (!code) return "";
   const dict = I18N_TEXT[currentLang()] || {};
@@ -3543,7 +3543,7 @@ function trScope(params) {
 }
 
 /* 任务标题：动态标题（带计数）优先后端 title_code，静态标题仍按中文原文查表。 */
-function trJobTitle(j) {
+function trJobTitle(j?: AnyRecord): string {
   if (!j) return "";
   const code = String(j.title_code || "");
   if (code) {
@@ -3556,7 +3556,7 @@ function trJobTitle(j) {
 
 /* 自动刮削状态摘要：后端逐段给 code/params，旧配置只有中文 last_summary。
    完成摘要直接复用任务消息码（@job/<code>），避免同一句话写两套模板。 */
-function trAutoScrapeSummary(parts, fallback) {
+function trAutoScrapeSummary(parts: unknown, fallback: unknown): string {
   const dict = I18N_TEXT[currentLang()] || {};
   const list = Array.isArray(parts) ? parts : [];
   const out = [];
@@ -3580,7 +3580,7 @@ function trAutoScrapeSummary(parts, fallback) {
 }
 
 /* 任务消息优先用 message_code + message_params 本地化；没有 code 时回退中文原文。 */
-function trJobMessage(job) {
+function trJobMessage(job?: AnyRecord): string {
   if (!job) return "";
   const code = String(job.message_code || "");
   if (code) {
@@ -3596,24 +3596,24 @@ function trJobMessage(job) {
 }
 
 /* 修复动作名：后端只传动作 code，前端按 @action/<code> 本地化。 */
-function trAction(code) {
-  code = String(code || "");
-  if (!code) return "";
+function trAction(code: unknown): string {
+  const key = String(code || "");
+  if (!key) return "";
   const dict = I18N_TEXT[currentLang()] || {};
-  return dict["@action/" + code] || code;
+  return dict["@action/" + key] || key;
 }
 
 /* 操作审计动作名：优先按 action_code 本地化，旧记录没有码时回退中文原文。 */
-function trAuditAction(code, fallback) {
-  code = String(code || "");
-  fallback = String(fallback || "");
-  if (!code) return fallback;
+function trAuditAction(code?: unknown, fallback?: unknown): string {
+  const key = String(code || "");
+  const fb = String(fallback || "");
+  if (!key) return fb;
   const dict = I18N_TEXT[currentLang()] || {};
-  return dict["@audit/" + code] || fallback || code;
+  return dict["@audit/" + key] || fb || key;
 }
 
 /* 任务运行日志：固定提示和动态日志都走 @joblog/<code> + 参数；没有 code 时回退中文原文。 */
-function trJobLog(log) {
+function trJobLog(log?: AnyRecord): string {
   if (!log) return "";
   const code = String(log.log_code || "");
   if (code) {
@@ -3646,12 +3646,12 @@ function trJobLog(log) {
   return trServer(log.m || log.message || log.msg || "");
 }
 
-function setLang(lang) {
+function setLang(lang: unknown): void {
   const next = normalizeLang(lang);
   try { localStorage.setItem(I18N_LANG_KEY, next); } catch (e) {}
   i18nLang = next;
+  i18nLookupCache.clear();
   if (typeof document !== "undefined" && document.documentElement) document.documentElement.lang = next;
-  document.dispatchEvent(new CustomEvent("ld:lang", { detail: { lang: next } }));
 }
 
 export {

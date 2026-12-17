@@ -4,8 +4,8 @@
  * 布局的所有权都在这里：哪个入口算选中、左侧列表显示哪个、内容区渲染哪个页面，
  * 全部由路由决定（HashRouter），页面组件不参与「显示/隐藏谁」的判断。
  */
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { NavLink, Outlet, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { cloneElement, Suspense, useEffect, useMemo, useState } from "react";
+import { NavLink, Route, Routes, useLocation, useNavigate, useOutlet, useSearchParams } from "react-router-dom";
 import { JobBar, Toasts } from "./components";
 import { post } from "./api/client";
 import { useLibrary, buildDirTree } from "./stores/library";
@@ -202,10 +202,10 @@ function RailList() {
                 next.set("artist", r.id);
                 setParams(next);
               }}
-              title={__t(r.name)}
+              title={r.name}
             >
-              <span className="ellipsis">{__t(r.name)}</span>
-              <span className="muted">{__t(r.n)}</span>
+              <span className="ellipsis">{r.name}</span>
+              <span className="muted">{r.n}</span>
             </button>
           ))}
           {!shown.length && rows.length ? <p className="rail-tip">{__t("没有匹配的歌手")}</p> : null}
@@ -239,7 +239,7 @@ function RailList() {
             }}
           >
             <span>{__t("全部目录")}</span>
-            <span className="muted">{__t(tree.length)} {__t(" 个根")}</span>
+            <span className="muted">{tree.length} {__t(" 个根")}</span>
           </button>
           {shown.map((n) => (
             <button
@@ -251,22 +251,22 @@ function RailList() {
                 next.set("dir", n.path);
                 setParams(next);
               }}
-              title={__t(n.path)}
+              title={n.path}
             >
               <span
                 className={`rail-toggle${n.kids ? "" : " is-leaf"}`}
                 role={n.kids ? "button" : undefined}
-                aria-label={__t(n.kids ? `${collapsedDirs.has(n.path) ? "展开" : "折叠"} ${n.name}` : undefined)}
+                aria-label={n.kids ? `${__t(collapsedDirs.has(n.path) ? "展开" : "折叠")} ${n.name}` : undefined}
                 onClick={(e) => {
                   if (!n.kids) return;
                   e.stopPropagation();
                   toggleDir(n.path);
                 }}
               >
-                {__t(n.kids ? (collapsedDirs.has(n.path) ? "▸" : "▾") : "")}
+                {n.kids ? (collapsedDirs.has(n.path) ? "▸" : "▾") : ""}
               </span>
-              <span className="ellipsis">{__t(n.name)}</span>
-              <span className="muted">{__t(n.count)}</span>
+              <span className="ellipsis">{n.name}</span>
+              <span className="muted">{n.count}</span>
             </button>
           ))}
           {!shown.length && flat.length ? <p className="rail-tip">{__t("没有匹配的目录")}</p> : null}
@@ -285,17 +285,17 @@ function RailList() {
           {!tools.pendingError && !pendingFolders(tools.pending).length ? <p className="rail-tip">{__t(tools.pendingLoading ? "正在读取…" : "待整理目录是空的")}</p> : null}
           <button className={`rail-row ${tools.folder ? "" : "active"}`} onClick={() => tools.setFolder("")}>
             <span>{__t("全部文件夹")}</span>
-            <span className="muted">{__t(folders.reduce((n, f) => n + f.count, 0))}</span>
+            <span className="muted">{folders.reduce((n, f) => n + f.count, 0)}</span>
           </button>
           {folders.map((f) => (
             <button
               key={f.dir}
               className={`rail-row ${tools.folder === f.dir ? "active" : ""}`}
               onClick={() => tools.setFolder(f.dir)}
-              title={__t(f.dir)}
+              title={f.dir}
             >
-              <span className="ellipsis">{__t(f.dir.split("/").pop() || f.dir)}</span>
-              <span className="muted">{__t(f.count)}</span>
+              <span className="ellipsis">{f.dir.split("/").pop() || f.dir}</span>
+              <span className="muted">{f.count}</span>
             </button>
           ))}
         </nav>
@@ -313,9 +313,9 @@ function RailList() {
           {tools.cueError ? <p className="rail-tip">{__t(tools.cueError)}</p> : null}
           {!tools.cueError && !tools.cueItems.length ? <p className="rail-tip">{__t(tools.cueLoading ? "正在扫描…" : "没有发现整轨 + .cue")}</p> : null}
           {dirs.map((d) => (
-            <div key={d} className="rail-row" title={__t(d)}>
-              <span className="ellipsis">{__t(d.split("/").pop() || d)}</span>
-              <span className="muted">{__t(tools.cueItems.filter((c) => (c.cue || "").startsWith(d)).length)}</span>
+            <div key={d} className="rail-row" title={d}>
+              <span className="ellipsis">{d.split("/").pop() || d}</span>
+              <span className="muted">{tools.cueItems.filter((c) => (c.cue || "").startsWith(d)).length}</span>
             </div>
           ))}
         </nav>
@@ -329,17 +329,24 @@ function RailList() {
       <nav className="rail-list" aria-label={__t("入库范围")}>
         <button className={`rail-row ${scope === "pending" ? "active" : ""}`} onClick={() => void tools.loadIntake("pending")}>
           <span>{__t("待确认")}</span>
-          <span className="muted">{__t(tools.intake?.queue ?? 0)}</span>
+          <span className="muted">{tools.intake?.queue ?? 0}</span>
         </button>
         <button className={`rail-row ${scope === "confirmed" ? "active" : ""}`} onClick={() => void tools.loadIntake("confirmed")}>
           <span>{__t("已确认")}</span>
-          <span className="muted">{__t(tools.intake?.confirmed ?? 0)}</span>
+          <span className="muted">{tools.intake?.confirmed ?? 0}</span>
         </button>
       </nav>
     );
   }
 
   return <div className="rail-list" />;
+}
+
+/** 订阅语言状态并克隆当前路由元素，切语言时重渲染页面且不丢失页面内部状态。 */
+function LangOutlet() {
+  useUi((s) => s.lang);
+  const outlet = useOutlet();
+  return outlet ? cloneElement(outlet) : null;
 }
 
 function Shell() {
@@ -529,7 +536,7 @@ function Shell() {
           <nav className="rail-nav" aria-label={__t("功能入口")}>
             {NAV.map((n) => (
               <NavLink key={n.to} to={n.to} className={({ isActive }) => `rail-item ${isActive ? "active" : ""}`}>
-                <span className="rail-ico">{__t(n.icon)}</span>
+                <span className="rail-ico">{n.icon}</span>
                 <span className="rail-label">{__t(n.label)}</span>
               </NavLink>
             ))}
@@ -541,7 +548,7 @@ function Shell() {
           {/* 任务列表页自己已有任务进度卡片，顶部任务条不再重复显示，只保留下面那一个。 */}
           {pathname !== "/jobs" ? <JobBar /> : null}
           <Suspense fallback={<p className="muted">{__t("加载中…")}</p>}>
-            <Outlet />
+            <LangOutlet />
           </Suspense>
         </main>
       </div>
@@ -549,7 +556,7 @@ function Shell() {
       <nav className="tabbar" aria-label={__t("底部导航")}>
         {primaryNav.map((n) => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => `tab-item ${isActive ? "active" : ""}`}>
-            <span className="rail-ico">{__t(n.icon)}</span>
+            <span className="rail-ico">{n.icon}</span>
             <span>{__t(n.label)}</span>
           </NavLink>
         ))}
@@ -577,7 +584,7 @@ function Shell() {
               <nav className="rail-list">
                 {moreNav.map((n) => (
                   <NavLink key={n.to} to={n.to} className={({ isActive }) => `rail-row ${isActive ? "active" : ""}`}>
-                    <span className="rail-ico">{__t(n.icon)}</span>
+                    <span className="rail-ico">{n.icon}</span>
                     <span>{__t(n.label)}</span>
                   </NavLink>
                 ))}

@@ -64,9 +64,9 @@ export default function IntakeView() {
             return (
               <div key={key} className="row">
                 <div className="row-main">
-                  <strong className="ellipsis">{__t(it.title || (it.path || "").split(/[\\/]/).pop() || "未命名")}</strong>
-                  <span className="muted ellipsis">{__t(it.artist || "未知歌手")}{__t(it.album ? ` · ${it.album}` : "")}</span>
-                  <span className="muted ellipsis mono">{__t(it.path || it.dst || "")}</span>
+                  <strong className="ellipsis">{it.title || (it.path || "").split(/[\\/]/).pop() || __t("未命名")}</strong>
+                  <span className="muted ellipsis">{it.artist || __t("未知歌手")}{it.album ? ` · ${it.album}` : ""}</span>
+                  <span className="muted ellipsis mono">{it.path || it.dst || ""}</span>
                 </div>
                 <div className="row-tags">
                   {marked ? <Badge kind="ok">{__t("已确认")}</Badge> : <Badge kind="warn">{__t("待确认")}</Badge>}
@@ -123,7 +123,7 @@ export default function IntakeView() {
         <TagEditorModal
           mode="single"
           src={tagging.path}
-          subtitle={__t(tagging.path)}
+          subtitle={tagging.path}
           initial={{ title: tagging.title, artist: tagging.artist, album: tagging.album }}
           onClose={() => setTagging(null)}
           onSaved={() => void loadIntake()}
@@ -133,7 +133,7 @@ export default function IntakeView() {
       {moving ? (
         <Modal
           title={__t("改入新路径")}
-          subtitle={__t(moving.path || "")}
+          subtitle={moving.path || ""}
           onClose={() => setMoving(null)}
           footer={
             <>

@@ -122,7 +122,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
   return (
     <Modal
       title={__t("歌词编辑")}
-      subtitle={__t(`${track.title || track.name} · ${track.artist || ""}`)}
+      subtitle={`${track.title || track.name} · ${track.artist || ""}`}
       onClose={onClose}
       footer={
         <>
@@ -137,7 +137,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       {loadErr ? <p className="error">{__t(`读取完整歌词失败：${loadErr}（请点「从磁盘重新载入」重试）`)}</p> : null}
       {preview ? <p className="muted">{__t(preview)}</p> : null}
       <p className="muted">
-        {__t(`${rec.lrc_path ? `文件：${s(rec.lrc_path)}` : "还没有 .lrc，保存会新建文件"}`)}
+        {rec.lrc_path ? <>{__t("文件：")}{s(rec.lrc_path)}</> : __t("还没有 .lrc，保存会新建文件")}
         {__t(data?.encoding ? ` · 编码 ${s(data.encoding)}` : "")}
         {__t(scan?.stats ? ` · 共 ${n((scan.stats as Row).lines)} 行` : "")}
       </p>
@@ -151,8 +151,8 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
             <p className="error">{__t(`有 ${bad} 行含乱码（U+FFFD），常见于 GBK 被当成 UTF-8 读；可直接删掉重下，或就地替换。`)}</p>
             <ul className="mini-list">
               {samples.slice(0, 5).map((x, i) => (
-                <li key={i} className="mono ellipsis" title={__t(s(x.text))}>
-                  {__t(`第 ${n(x.line)} 行：${s(x.text)}`)}
+                <li key={i} className="mono ellipsis" title={s(x.text)}>
+                  {__t("第 {line} 行：{text}", { line: n(x.line), text: s(x.text) })}
                 </li>
               ))}
             </ul>

@@ -111,7 +111,7 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
   return (
     <Modal
       title={__t("手动匹配专辑")}
-      subtitle={__t(`${album.name} · 本地 ${n(album.stats?.tracks)} 首 · 选定后只建立平台映射`)}
+      subtitle={__t("{album} · 本地 {n} 首 · 选定后只建立平台映射", { album: album.name, n: n(album.stats?.tracks) })}
       onClose={onClose}
     >
       {error ? <p className="error">{__t(error)}</p> : null}
@@ -159,12 +159,12 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
               <div key={`${s(v.source)}-${s(v.id)}-${i}`} className="cand-row">
                 <div className="cand-main">
                   <div className="row-inline wrap">
-                    <strong className="ellipsis">{__t(s(v.name))}</strong>
-                    {s(v.year) && n(v.year) > 0 ? <Badge kind="muted">{__t(s(v.year))}</Badge> : null}
+                    <strong className="ellipsis">{s(v.name)}</strong>
+                    {s(v.year) && n(v.year) > 0 ? <Badge kind="muted">{s(v.year)}</Badge> : null}
                     <Badge kind="info">{__t(s(v.source))}</Badge>
                   </div>
                   <p className="muted ellipsis">
-                    {__t(`${s(v.artist)} · 平台 ${total} 首 / 本地 ${localCount} 首 · 曲名命中 ${n(v.title_hits)}（${rate}%）· 评分 ${n(v.score)}`)}
+                    {__t("{artist} · 平台 {total} 首 / 本地 {local} 首 · 曲名命中 {hits}（{rate}%）· 评分 {score}", { artist: s(v.artist), total, local: localCount, hits: n(v.title_hits), rate, score: n(v.score) })}
                   </p>
                 </div>
                 <button className="btn tiny primary" disabled={!!busy} onClick={() => void use(v)}>
@@ -249,7 +249,7 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
   return (
     <Modal
       title={__t("刮削预览")}
-      subtitle={__t(album.dir)}
+      subtitle={album.dir}
       onClose={onClose}
       footer={
         <>
@@ -271,7 +271,7 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
         <>
           <p>
             <Badge kind={matched ? "ok" : "warn"}>{__t(matched ? `平台曲目表（${s(data.kind)}）` : "平台没有曲目表")}</Badge>{" "}
-            <span className="muted">{__t(`${s(meta.name) || album.name} · ${s(meta.artist) || album.artist}`)}</span>
+            <span className="muted">{s(meta.name) || album.name}{" · "}{s(meta.artist) || album.artist}</span>
           </p>
           <div className="pv-tracks">
             <div className="pv-tracks-head">
@@ -287,10 +287,10 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
                 return (
                   <div key={`${s(v.id)}-${i}`} className={`cand-row${changed ? " on" : ""}`}>
                     <div className="cand-main">
-                      <span className="mono">{__t(`${s(v.track_no) || "-"} → ${sugNo || "-"}`)}</span>
-                      <p className="ellipsis" title={__t(s(v.name))}>
-                        {__t(s(v.title) || s(v.name))}
-                        {sugTitle && sugTitle !== s(v.title) ? <span className="muted">{__t(` → ${sugTitle}`)}</span> : null}
+                      <span className="mono">{s(v.track_no) || "-"}{" → "}{sugNo || "-"}</span>
+                      <p className="ellipsis" title={s(v.name)}>
+                        {s(v.title) || s(v.name)}
+                        {sugTitle && sugTitle !== s(v.title) ? <span className="muted">{` → ${sugTitle}`}</span> : null}
                       </p>
                     </div>
                     {s(v.match) ? <Badge kind="muted">{__t(s(v.match))}</Badge> : null}
@@ -327,13 +327,13 @@ export function LyricPreviewModal({ track, onClose }: { track: Track; onClose: (
   const info = (data?.lrc_info as Row) || {};
   const text = s(data?.lrc);
   return (
-    <Modal title={__t("预览歌词")} subtitle={__t(track.name || track.title || track.id)} onClose={onClose}>
+    <Modal title={__t("预览歌词")} subtitle={track.name || track.title || track.id} onClose={onClose}>
       {error ? <p className="error">{__t(error)}</p> : null}
       {!data && !error ? <p className="muted">{__t("正在读取歌词…")}</p> : null}
       {data ? (
         <>
           <p className="muted">
-            {__t(`编码 ${s(info.encoding) || "未知"}`)}
+            {__t("编码 {enc}", { enc: s(info.encoding) || __t("未知") })}
             {__t(info.needs_convert ? " · 需要转码" : " · 编码正常")}
             {__t(text ? ` · ${text.split("\n").length} 行` : "")}
           </p>

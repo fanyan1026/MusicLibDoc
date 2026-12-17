@@ -135,7 +135,7 @@ export default function TagEditorModal({
   return (
     <Modal
       title={__t(batch ? "批量修改标签" : "修改标签")}
-      subtitle={__t(subtitle || (batch ? `已选 ${srcs.length} 首` : src))}
+      subtitle={subtitle || (batch ? __t("已选 {n} 首", { n: srcs.length }) : src)}
       onClose={onClose}
       footer={
         <>

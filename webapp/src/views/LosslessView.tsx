@@ -111,12 +111,12 @@ export default function LosslessView() {
           {rows.slice(0, 300).map(({ t, level }) => (
             <div key={t.id} className="row">
               <div className="row-main">
-                <strong className="ellipsis">{__t(t.title || t.name)}</strong>
-                <span className="muted ellipsis">{__t(`${t.artist || "未知"} · ${t.album_name || ""}`)}</span>
-                <span className="muted ellipsis mono">{__t(t.path)}</span>
+                <strong className="ellipsis">{t.title || t.name}</strong>
+                <span className="muted ellipsis">{t.artist || __t("未知")}{" · "}{t.album_name || ""}</span>
+                <span className="muted ellipsis mono">{t.path}</span>
               </div>
               <div className="row-tags">
-                {__t(verdictBadge(level))}
+                {verdictBadge(level)}
                 {t.lossless?.cutoff_hz && t.lossless.cutoff_hz > 0 ? <span className="muted">{__t(`截止 ${t.lossless.cutoff_hz} Hz`)}</span> : null}
                 {t.lossless?.eff_bits ? <span className="muted">{__t(`有效 ${t.lossless.eff_bits} bit`)}</span> : null}
               </div>
@@ -129,7 +129,7 @@ export default function LosslessView() {
         </div>
       ) : null}
 
-      {spectrum ? <SpectrumModal trackId={spectrum.id} title={__t(spectrum.title)} onClose={() => setSpectrum(null)} /> : null}
+      {spectrum ? <SpectrumModal trackId={spectrum.id} title={spectrum.title} onClose={() => setSpectrum(null)} /> : null}
     </section>
   );
 }

@@ -162,8 +162,8 @@ export default function DirsView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2 className="ellipsis" title={__t(dir ? `/${dir}` : "")}>
-            {__t(dir ? `/${dir}` : "全部曲目")}
+          <h2 className="ellipsis" title={dir ? `/${dir}` : ""}>
+            {dir ? `/${dir}` : __t("全部曲目")}
           </h2>
           <p className="muted">
             {__t(`${listing.length} 首曲目 · ${albumCount} 张专辑`)}
@@ -247,27 +247,27 @@ export default function DirsView() {
                 <tbody className="track-block" key={t.id}>
                   <tr className="track-info">
                     <td className="check">
-                      <input type="checkbox" checked={sel.has(t.id)} onChange={() => toggle(t.id)} aria-label={__t(`选择 ${t.title || t.name || ""}`)} />
+                      <input type="checkbox" checked={sel.has(t.id)} onChange={() => toggle(t.id)} aria-label={__t("选择 {name}", { name: t.title || t.name || "" })} />
                     </td>
                     <td>
-                      <span className="ellipsis" title={__t(t.path || t.title)}>
-                        {__t(t.title || t.name || "-")}
+                      <span className="ellipsis" title={t.path || t.title}>
+                        {t.title || t.name || "-"}
                       </span>
                     </td>
                     <td className="muted" data-label={__t("专辑")}>
-                      <span className="ellipsis" title={__t(`${t.album_name || ""} · ${t.artist || ""}`)}>
-                        {__t(`${t.album_name || "-"} · ${t.artist || "-"}`)}
+                      <span className="ellipsis" title={`${t.album_name || ""} · ${t.artist || ""}`}>
+                        {t.album_name || "-"}{" · "}{t.artist || "-"}
                       </span>
                     </td>
-                    <td className="num muted" data-label={__t("时长")}>{__t(fmtDur(t.duration))}</td>
+                    <td className="num muted" data-label={__t("时长")}>{fmtDur(t.duration)}</td>
                     <td className="muted" data-label={__t("歌词")}>{__t(t.instrumental ? "纯音乐" : hasLrc ? "有" : "无")}</td>
                     <td data-label={__t("问题")}>
                       {issues.slice(0, 2).map((i) => (
                         <Badge key={i.code} kind={i.level === "high" ? "bad" : "warn"}>
-                          {__t(trIssue(i))}
+                          {trIssue(i)}
                         </Badge>
                       ))}
-                      {issues.length > 2 ? <span className="muted">{__t(`+${issues.length - 2}`)}</span> : null}
+                      {issues.length > 2 ? <span className="muted">{`+${issues.length - 2}`}</span> : null}
                     </td>
                   </tr>
                   <tr className="track-actions">
@@ -332,7 +332,7 @@ export default function DirsView() {
         />
       ) : null}
       {specTrack ? (
-        <SpectrumModal trackId={specTrack.id} title={__t(specTrack.title || specTrack.name || "")} onClose={() => setSpecTrack(null)} />
+        <SpectrumModal trackId={specTrack.id} title={specTrack.title || specTrack.name || ""} onClose={() => setSpecTrack(null)} />
       ) : null}
       {previewTrack ? <LyricPreviewModal track={previewTrack} onClose={() => setPreviewTrack(null)} /> : null}
       {lyricsOpen ? (
@@ -466,9 +466,9 @@ function BatchTagEditor({ ids, onClose, onSaved }: { ids: string[]; onClose: () 
     >
       {preview ? <p className="muted">{__t(preview)}</p> : null}
       {done ? <p className="muted">{__t(done)}</p> : null}
-      {__t(field("album_name", "专辑名", "留空表示不改这个字段；会同时写文件标签与库记录"))}
-      {__t(field("album_artist", "专辑艺人"))}
-      {__t(field("artist", "曲目演唱者"))}
+      {field("album_name", "专辑名", "留空表示不改这个字段；会同时写文件标签与库记录")}
+      {field("album_artist", "专辑艺人")}
+      {field("artist", "曲目演唱者")}
       <p className="muted">{__t("只改标签，不改文件名；关闭「允许写回标签」时只改库记录。")}</p>
     </Modal>
   );

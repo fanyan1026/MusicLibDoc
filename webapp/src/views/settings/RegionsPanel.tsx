@@ -137,13 +137,13 @@ export function RegionsPanel() {
               const badge = sourceBadge(it);
               return (
                 <tr key={`${s(it.key)}-${i}`}>
-                  <td className="ellipsis" title={__t(name)}>
-                    {__t(name)}
+                  <td className="ellipsis" title={name}>
+                    {name}
                     {badge ? <span className={`badge ${badge.cls}`}>{__t(badge.text)}</span> : null}
                     {it.fallback ? <span className="badge badge-muted">{__t("兜底")}</span> : null}
                   </td>
-                  <td className="mono">{__t(s(it.code) || s(it.area) || "—")}</td>
-                  <td>{s(it.category) || <span className="muted">{__t("未归类")}</span>}</td>
+                  <td className="mono">{s(it.code) || s(it.area) || "—"}</td>
+                  <td>{s(it.category) ? __t(s(it.category)) : <span className="muted">{__t("未归类")}</span>}</td>
                   <td>
                     <div className="row-inline wrap">
                       <select
@@ -229,11 +229,11 @@ export function AliasSuggestPanel({ onApply }: { onApply: (lines: string[]) => v
       {lines.length ? (
         <ul className="mini-list mono">
           {lines.slice(0, 60).map((l, i) => (
-            <li key={`${l}-${i}`} className="ellipsis" title={__t(l)}>
-              {__t(l)}
+            <li key={`${l}-${i}`} className="ellipsis" title={l}>
+              {l}
             </li>
           ))}
-          {lines.length > 60 ? <li className="muted">{__t("…还有 ")}{__t(lines.length - 60)} {__t(" 条")}</li> : null}
+          {lines.length > 60 ? <li className="muted">{__t("…还有 ")}{lines.length - 60} {__t(" 条")}</li> : null}
         </ul>
       ) : (
         <p className="muted">{__t("建议格式是「别名 = 主名」，只写进输入框，点保存才生效。")}</p>

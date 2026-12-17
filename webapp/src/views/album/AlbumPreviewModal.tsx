@@ -102,7 +102,7 @@ export function AlbumPreviewModal({
   return (
     <Modal
       title={__t(title)}
-      subtitle={__t(`${album.name}${platform.name ? ` · ${s(platform.source)} · ${s(platform.name)}` : ""}`)}
+      subtitle={`${album.name}${platform.name ? ` · ${s(platform.source)} · ${s(platform.name)}` : ""}`}
       onClose={onClose}
       footer={
         <>
@@ -152,8 +152,8 @@ export function AlbumPreviewModal({
                   return (
                     <label key={it.id} className={`pv-track${sel.has(it.id) ? " on" : ""}${can ? "" : " off"}`}>
                       <input type="checkbox" checked={sel.has(it.id)} disabled={!can} onChange={() => toggle(it.id)} />
-                      <span className="pv-track-name ellipsis" title={__t(it.name)}>
-                        {__t(it.name || "未命名")}
+                      <span className="pv-track-name ellipsis" title={it.name}>
+                        {it.name || __t("未命名")}
                       </span>
                       <Badge kind={meta.kind}>{__t(meta.label)}</Badge>
                     </label>
@@ -185,7 +185,7 @@ export function AlbumPreviewModal({
                       <div className="pv-row-head">
                         <label className="pv-row-pick">
                           <input type="checkbox" checked={rowSel} disabled={!can} onChange={() => toggle(it.id)} />
-                          <strong className="ellipsis">{__t(it.name || "未命名")}</strong>
+                          <strong className="ellipsis">{it.name || __t("未命名")}</strong>
                         </label>
                         <Badge kind={meta.kind}>{__t(meta.label)}</Badge>
                       </div>
@@ -200,8 +200,8 @@ export function AlbumPreviewModal({
                             {pvLines(local.text).length ? (
                               pvLines(local.text).map((l, i) => (
                                 <div key={i} className="pv-line">
-                                  <span className="pv-line-time">{__t(l.time)}</span>
-                                  <span className="pv-line-text">{__t(l.body)}</span>
+                                  <span className="pv-line-time">{l.time}</span>
+                                  <span className="pv-line-text">{l.body}</span>
                                 </div>
                               ))
                             ) : (
@@ -218,8 +218,8 @@ export function AlbumPreviewModal({
                             {pvLines(cand?.text).length ? (
                               pvLines(cand?.text).map((l, i) => (
                                 <div key={i} className="pv-line">
-                                  <span className="pv-line-time">{__t(l.time)}</span>
-                                  <span className="pv-line-text">{__t(l.body)}</span>
+                                  <span className="pv-line-time">{l.time}</span>
+                                  <span className="pv-line-text">{l.body}</span>
                                 </div>
                               ))
                             ) : (

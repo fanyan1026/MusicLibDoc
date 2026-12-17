@@ -80,7 +80,7 @@ export function CandidatePicker({ track, onClose, onSaved }: { track: Track; onC
   return (
     <Modal
       title={__t("歌词候选")}
-      subtitle={__t(`${track.title || track.name} · ${rec.artist || track.artist || ""}`)}
+      subtitle={`${track.title || track.name} · ${rec.artist || track.artist || ""}`}
       onClose={onClose}
       footer={
         <button className="btn" disabled={busy === "start"} onClick={() => void start()}>
@@ -113,8 +113,8 @@ export function CandidatePicker({ track, onClose, onSaved }: { track: Track; onC
           {cands.map((c, i) => (
             <div key={`${s(c.source)}-${s(c.id)}-${i}`} className="row">
               <div className="row-main">
-                <strong className="ellipsis">{__t(s(c.title) || s(c.name) || "未命名")}</strong>
-                <span className="muted ellipsis">{__t(`${s(c.artist) || "未知"} · ${s(c.album) || "无专辑"} · ${s(c.source)}`)}</span>
+                <strong className="ellipsis">{s(c.title) || s(c.name) || __t("未命名")}</strong>
+                <span className="muted ellipsis">{s(c.artist) || __t("未知")}{" · "}{s(c.album) || __t("无专辑")}{" · "}{s(c.source)}</span>
                 {Array.isArray(c.reasons) ? <span className="muted ellipsis">{__t(c.reasons.slice(0, 2).join("；"))}</span> : null}
               </div>
               <div className="row-tags">
@@ -124,7 +124,7 @@ export function CandidatePicker({ track, onClose, onSaved }: { track: Track; onC
                 {s(c.text) ? <Badge kind="info">{__t("含正文")}</Badge> : <Badge kind="warn">{__t("需再拉一次")}</Badge>}
               </div>
               {openText[`${s(c.source)}-${s(c.id)}-${i}`] && s(c.text) ? (
-                <pre className="cand-lyrics">{__t(s(c.text).split("\n").slice(0, 12).join("\n"))}</pre>
+                <pre className="cand-lyrics">{s(c.text).split("\n").slice(0, 12).join("\n")}</pre>
               ) : null}
               <div className="row-actions">
                 {s(c.text) ? (

@@ -102,8 +102,8 @@ export function DirProbePanel() {
             const failed = (r.failed as Row[]) || [];
             return (
               <li key={`${s(r.dir)}-${i}`}>
-                <span className="mono ellipsis" title={__t(s(r.dir))}>
-                  {__t(s(r.dir))}
+                <span className="mono ellipsis" title={s(r.dir)}>
+                  {s(r.dir)}
                 </span>{" "}
                 <Badge kind={failed.length ? "bad" : "ok"}>{__t(failed.length ? `${failed.length} 个不可读` : "可读")}</Badge>
               </li>
@@ -318,8 +318,8 @@ export function TopDirsPanel() {
       {data ? (
         <ul className="mini-list">
           {((data.names as unknown[]) || []).slice(0, 30).map((x, i) => (
-            <li key={`${s(x)}-${i}`} className="mono ellipsis" title={__t(s(x))}>
-              {__t(s(x))}
+            <li key={`${s(x)}-${i}`} className="mono ellipsis" title={s(x)}>
+              {s(x)}
             </li>
           ))}
           {((data.names as unknown[]) || []).length > 30 ? <li className="muted">{__t("…只显示前 30 个")}</li> : null}
@@ -358,7 +358,7 @@ export function UpdatePanel({ version }: { version: string }) {
           <>
             {" · "}
             <a href={url} target="_blank" rel="noreferrer">
-              {__t(url)}
+              {url}
             </a>
           </>
         ) : null}
@@ -457,7 +457,7 @@ export function CoverDiagPanel() {
               {__t("关闭")}</button>
           }
         >
-          <pre className="diag-out">{__t(text)}</pre>
+          <pre className="diag-out">{text}</pre>
         </Modal>
       ) : null}
     </div>

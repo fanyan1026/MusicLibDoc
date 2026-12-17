@@ -35,10 +35,6 @@ export function currentLang(): Locale {
   return legacy.currentLang() === "en" ? "en" : "zh-CN";
 }
 
-export function setLang(lang: string): void {
-  legacy.setLang(lang);
-}
-
 export function initI18n(): Locale {
   const lang = currentLang();
   if (typeof document !== "undefined" && document.documentElement) {
@@ -58,7 +54,7 @@ export function trAuditAction(code?: string, fallback?: string): string {
 }
 
 export function trApi(api: unknown): string {
-  return String(legacy.trApi(api) || "");
+  return String(legacy.trApi(api as Record<string, unknown> | undefined) || "");
 }
 
 export {

@@ -175,7 +175,7 @@ export function TrackAudition({ trackId }: { trackId: string }) {
     }
   };
 
-  const nowText = cur >= 0 && lines[cur] ? lines[cur].text || "♪" : "点播放，歌词会跟着走";
+  const nowText = cur >= 0 && lines[cur] ? lines[cur].text || "♪" : __t("点播放，歌词会跟着走");
   const nowTime = cur >= 0 && lines[cur] ? `${fmtTime(lines[cur].t)} / ${fmtTime(lines[lines.length - 1]?.t || 0)}` : "—";
 
   return (
@@ -213,7 +213,7 @@ export function TrackAudition({ trackId }: { trackId: string }) {
           <span className="muted audition-vol-num">{__t(`${Math.round(vol * 100)}%`)}</span>
         </label>
         <div className="audition-now">
-          <span className="audition-now-line">{__t(nowText)}</span>
+          <span className="audition-now-line">{nowText}</span>
           <span className="audition-now-meta">
             {__t(state === "ok" ? `${nowTime} · 共 ${lines.length} 句` : "暂无歌词")}
           </span>
@@ -252,7 +252,7 @@ export function TrackAudition({ trackId }: { trackId: string }) {
                   title={__t("点这里跳到这一句；点「打点」把这一句的起点设成当前播放位置")}
                 >
                   <span className="lyric-time">{__t(fmtTimeMs(l.t * 1000))}</span>
-                  <span className="lyric-text">{__t(l.text || "♪")}</span>
+                  <span className="lyric-text">{l.text || "♪"}</span>
                   <button
                     className="btn tiny ghost lyric-stamp"
                     onClick={(e) => {
@@ -406,14 +406,14 @@ export function Modal({
       <div className="modal" role="dialog" aria-modal="true">
         <header className="modal-head">
           <div>
-            <h2>{__t(title)}</h2>
-            {subtitle ? <p className="muted">{__t(subtitle)}</p> : null}
+            <h2>{title}</h2>
+            {subtitle ? <p className="muted">{subtitle}</p> : null}
           </div>
           <button className="btn tiny" onClick={onClose}>
             {__t("关闭")}</button>
         </header>
-        <div className="modal-body">{__t(children)}</div>
-        {footer ? <footer className="modal-foot">{__t(footer)}</footer> : null}
+        <div className="modal-body">{children}</div>
+        {footer ? <footer className="modal-foot">{footer}</footer> : null}
       </div>
     </div>,
     document.body,
@@ -545,14 +545,14 @@ export function AlbumCover({ src, alt, className }: { src?: string; alt?: string
     setBad(false);
   }, [src]);
   if (!src || bad) return <span className={`cover-placeholder ${className || ""}`}>♪</span>;
-  return <img className={className} src={mediaUrl(src)} alt={__t(alt || "")} loading="lazy" onError={() => setBad(true)} />;
+  return <img className={className} src={mediaUrl(src)} alt={alt || ""} loading="lazy" onError={() => setBad(true)} />;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="field">
       <span className="field-label">{__t(label)}</span>
-      {__t(children)}
+      {children}
       {hint ? <span className="field-hint">{__t(hint)}</span> : null}
     </label>
   );
@@ -563,13 +563,13 @@ export function Empty({ title, hint, action }: { title: string; hint?: string; a
     <div className="empty">
       <p>{__t(title)}</p>
       {hint ? <p className="muted">{__t(hint)}</p> : null}
-      {__t(action)}
+      {action}
     </div>
   );
 }
 
 export function Badge({ kind, children }: { kind: "ok" | "warn" | "bad" | "info" | "muted"; children: ReactNode }) {
-  return <span className={`badge badge-${kind}`}>{__t(children)}</span>;
+  return <span className={`badge badge-${kind}`}>{children}</span>;
 }
 
 /** 频谱图：两个页签共用一次「全曲谱面」请求——时频谱看整首形态，曲线看全曲平均谱。 */
@@ -898,7 +898,7 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
   }, [data, tab, frame]);
 
   return (
-    <Modal title={__t("频谱分析")} subtitle={__t(title)} onClose={onClose}>
+    <Modal title={__t("频谱分析")} subtitle={title} onClose={onClose}>
       {error ? <p className="error">{__t(`频谱加载失败：${error}`)}</p> : null}
       {!data && !error ? <p className="muted">{__t("正在计算全曲谱面…（整首逐帧分析，约 1–5 秒）")}</p> : null}
       {data ? (

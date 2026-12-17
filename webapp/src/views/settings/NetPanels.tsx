@@ -56,7 +56,7 @@ export function SourcesProbePanel() {
               const badge = state === "timeout" ? ["badge-warn", "超时，未取到"] : hits > 0 ? ["badge-ok", `搜到 ${hits} 条${lyric ? " · 歌词可取" : " · 歌词取不到"}`] : ["badge-bad", "搜不到"];
               return (
                 <li key={k}>
-                  <span>{__t(s(st.label) || k)}</span> <span className="mono muted">{__t(k)}</span>{" "}
+                  <span>{__t(s(st.label) || k)}</span> <span className="mono muted">{k}</span>{" "}
                   <span className={`badge ${badge[0]}`}>{__t(badge[1])}</span>
                 </li>
               );
@@ -101,7 +101,7 @@ export function NetProbePanel() {
             const ok = !!tcp.ok;
             return (
               <li key={`${s(r.host)}-${i}`}>
-                <span className="mono">{__t(s(r.host))}</span>{" "}
+                <span className="mono">{s(r.host)}</span>{" "}
                 <span className={`badge ${ok ? "badge-ok" : "badge-bad"}`}>{__t(ok ? `通 ${Number(tcp.ms) || 0} ms` : "不通")}</span>
                 {!ok && tcp.err ? <span className="muted"> {__t(s(tcp.err))}</span> : null}
               </li>
@@ -202,7 +202,7 @@ export function CookiePanel() {
               <span className="badge badge-muted">{__t(isSaved ? `已保存 ${Number(lens[key]) || 0} 字符` : "未保存")}</span>
               {h?.state ? <span className={`badge ${s(h.state) === "ok" ? "badge-ok" : "badge-warn"}`}>{__t(s(h.message) || s(h.state))}</span> : null}
             </div>
-            <Field label={__t(`${s(item.label) || key} Cookie`)} hint={__t(s(item.cookie_hint) || "粘贴浏览器里复制的整段 Cookie；留空表示沿用已保存的")}>
+            <Field label={`${__t(s(item.label) || s(item.name))} Cookie`} hint={s(item.cookie_hint) || __t("粘贴浏览器里复制的整段 Cookie；留空表示沿用已保存的")}>
               <div className="row-inline wrap">
                 <input
                   className="input mono"

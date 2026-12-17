@@ -72,7 +72,7 @@ function Donut({ segments, center }: { segments: StatRow[]; center: string }) {
   );
 }
 
-function Bars({ rows, tone = "", showPct = true }: { rows: StatRow[]; tone?: string; showPct?: boolean }) {
+function Bars({ rows, tone = "", showPct = true, translateLabel = true }: { rows: StatRow[]; tone?: string; showPct?: boolean; translateLabel?: boolean }) {
   const total = Math.max(1, rows.reduce((s, r) => s + r.n, 0));
   const max = Math.max(1, ...rows.map((r) => r.n));
   return (
@@ -80,8 +80,8 @@ function Bars({ rows, tone = "", showPct = true }: { rows: StatRow[]; tone?: str
       {rows.map((r, i) => (
         <div key={`${r.label}-${i}`} className="stat-bar-row">
           <span className="stat-bar-rank">{__t(i + 1)}</span>
-          <span className="stat-bar-label ellipsis" title={__t(r.label)}>
-            {__t(r.label)}
+          <span className="stat-bar-label ellipsis" title={translateLabel ? __t(r.label) : r.label}>
+            {translateLabel ? __t(r.label) : r.label}
           </span>
           <div className="stat-bar-track">
             <div
@@ -255,7 +255,7 @@ export default function StatsView() {
         </div>
         <div className="stat-panel">
           <h3 className="section-title">{t("曲目最多的歌手")}</h3>
-          <Bars rows={computed.artists} tone="pink" />
+          <Bars rows={computed.artists} tone="pink" translateLabel={false} />
         </div>
         <div className="stat-panel">
           <h3 className="section-title">{t("音频格式分布")}</h3>

@@ -152,7 +152,7 @@ export function LyricsListModal({
                 <div className="row-main">
                   <label className="pv-row-pick">
                     <input type="checkbox" checked={sel.has(it.id)} disabled={!can} onChange={() => toggle(it.id)} />
-                    <strong className="ellipsis">{__t(it.name || "未命名")}</strong>
+                    <strong className="ellipsis">{it.name || __t("未命名")}</strong>
                   </label>
                   <span className="muted ellipsis">
                     {__t(`本地 ${n(it.local?.lines)} 行 · 平台候选 ${n(cand?.lines)} 行${
@@ -176,9 +176,9 @@ export function LyricsListModal({
                 </div>
                 {open && text ? (
                   <pre className="cand-lyrics">
-                    {__t(pvLines(text)
+                    {pvLines(text)
                       .map((l) => `${l.time ? `${l.time} ` : ""}${l.body}`)
-                      .join("\n"))}
+                      .join("\n")}
                   </pre>
                 ) : null}
               </div>

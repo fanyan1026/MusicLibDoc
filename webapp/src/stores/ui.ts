@@ -5,7 +5,8 @@
  * 视图组件不自己记这些，避免旧版「两个模块同时改 hidden」的问题。
  */
 import { create } from "zustand";
-import { currentLang, setLang as setI18nLang } from "../i18n";
+import { currentLang } from "../i18n";
+import { setLang as setI18nLang } from "../i18n/legacy";
 
 export type Theme = "auto" | "light" | "dark";
 

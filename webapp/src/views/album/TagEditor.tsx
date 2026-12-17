@@ -63,7 +63,7 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
   return (
     <Modal
       title={__t("编辑标签")}
-      subtitle={__t(s(rec.path))}
+      subtitle={s(rec.path)}
       onClose={onClose}
       footer={
         <>
@@ -75,11 +75,11 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
       }
     >
       {preview ? <p className="muted">{__t(preview)}</p> : null}
-      {__t(field("title", "标题"))}
-      {__t(field("artist", "演唱者"))}
-      {__t(field("album_name", "专辑"))}
-      {__t(field("album_artist", "专辑艺人"))}
-      {__t(field("track", "音轨号"))}
+      {field("title", "标题")}
+      {field("artist", "演唱者")}
+      {field("album_name", "专辑")}
+      {field("album_artist", "专辑艺人")}
+      {field("track", "音轨号")}
       <div className="cover-edit row-inline wrap">
         <AlbumCover
           src={cover ? `data:image/jpeg;base64,${cover}` : apiUrl(`/api/track/cover?track_id=${encodeURIComponent(track.id)}`)}
@@ -124,7 +124,7 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
                 {__t("撤销新封面")}</button>
             ) : null}
           </div>
-          <p className="muted">{__t(cover ? `将写入：${coverName}` : "不选就只改文字标签，不动现有封面")}</p>
+          <p className="muted">{cover ? __t("将写入：{name}", { name: coverName }) : __t("不选就只改文字标签，不动现有封面")}</p>
         </div>
       </div>
       <p className="muted">{__t("关闭「允许写回标签」时只改数据库；这里会同时改文件标签。")}</p>

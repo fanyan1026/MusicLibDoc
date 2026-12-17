@@ -77,8 +77,8 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
 
   return (
     <Modal
-      title={__t(album?.name || "专辑")}
-      subtitle={__t(album ? `${album.artist} · ${album.dir || ""}` : "")}
+      title={album?.name || __t("专辑")}
+      subtitle={album ? `${album.artist} · ${album.dir || ""}` : ""}
       onClose={onClose}
       footer={
         album ? (
@@ -120,13 +120,13 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
       {album ? (
         <>
           <div className="detail-head">
-            {album.cover ? <AlbumCover src={album.cover} alt={__t(album.name)} className="detail-cover" /> : <span className="detail-cover cover-placeholder">♪</span>}
+            {album.cover ? <AlbumCover src={album.cover} alt={album.name} className="detail-cover" /> : <span className="detail-cover cover-placeholder">♪</span>}
             <div>
               <p>
                 {__t(stateBadge(album))} <span className="muted">{__t(`${album.stats?.tracks || 0} 首`)}</span>
               </p>
-              <p className="muted ellipsis" title={__t(album.dir)}>
-                {__t(album.dir)}
+              <p className="muted ellipsis" title={album.dir}>
+                {album.dir}
               </p>
             </div>
           </div>
@@ -142,19 +142,19 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
                 const hasLrc = lrcLines > 0 || !!s(rec.lrc_path) || !!lrcName;
                 return (
                   <div key={t.id} className="track-row">
-                    <span className="track-no">{__t(t.track_no || "-")}</span>
+                    <span className="track-no">{t.track_no || "-"}</span>
                     <div className="track-main">
-                      <strong className="ellipsis">{__t(t.title || t.name)}</strong>
+                      <strong className="ellipsis">{t.title || t.name}</strong>
                       <span className="muted ellipsis">
                         {__t(t.instrumental ? "纯音乐" : hasLrc ? "有歌词" : "无歌词")}
                         {__t(hasLrc && lrcLines ? ` · ${lrcLines} 行` : "")}
-                        {__t(s(rec.lrc_encoding) ? ` · ${s(rec.lrc_encoding)}` : "")}
+                        {s(rec.lrc_encoding) ? ` · ${s(rec.lrc_encoding)}` : ""}
                       </span>
                     </div>
                     <div className="row-tags">
                       {(t.issues || []).slice(0, 2).map((i) => (
                         <Badge key={i.code} kind={i.level === "high" ? "bad" : "warn"}>
-                          {__t(trIssue(i))}
+                          {trIssue(i)}
                         </Badge>
                       ))}
                     </div>
@@ -204,7 +204,7 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
         </>
       ) : null}
 
-      {spectrum ? <SpectrumModal trackId={spectrum.id} title={__t(spectrum.title)} onClose={() => setSpectrum(null)} /> : null}
+      {spectrum ? <SpectrumModal trackId={spectrum.id} title={spectrum.title} onClose={() => setSpectrum(null)} /> : null}
       {lyricTrack ? <LyricEditor track={lyricTrack} onClose={() => setLyricTrack(null)} onSaved={() => void reload()} /> : null}
       {candTrack ? <CandidatePicker track={candTrack} onClose={() => setCandTrack(null)} onSaved={() => void reload()} /> : null}
       {tagTrack ? <TagEditor track={tagTrack} dir={album?.dir || ""} onClose={() => setTagTrack(null)} onSaved={() => void reload()} /> : null}

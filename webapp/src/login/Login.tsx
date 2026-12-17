@@ -6,7 +6,8 @@
  * 与 i18n（词典按中文源文案查表，所有文案显式走模块导出的 t()/trApi()）。
  */
 import { useEffect, useRef, useState } from "react";
-import { currentLang, setLang as applyLang, t, trApi } from "../i18n";
+import { currentLang, t, trApi } from "../i18n";
+import { useUi } from "../stores/ui";
 import { t as __t } from "../i18n";
 
 type Health = {
@@ -303,7 +304,7 @@ export default function Login() {
   };
 
   const onLangChange = (v: string) => {
-    applyLang(v);
+    useUi.getState().setLang(v === "en" ? "en" : "zh-CN");
     location.reload();
   };
 
@@ -374,10 +375,10 @@ export default function Login() {
               </label>
               <div className="login-secret">
                 <code id="initialPwd" ref={initialPwdRef}>
-                  {__t(initialPwd)}
+                  {initialPwd}
                 </code>
                 <button type="button" onClick={() => void copyPwd()}>
-                  {__t(copyLabel || t("复制"))}
+                  {copyLabel || __t("复制")}
                 </button>
               </div>
               <div className="login-warn">
@@ -386,7 +387,7 @@ export default function Login() {
             </div>
           ) : (
             <div className="login-extra">
-              {t("初始密码保存在 NAS 应用数据目录的")} <code>{__t(initialFile)}</code>
+              {t("初始密码保存在 NAS 应用数据目录的")} <code>{initialFile}</code>
               {t("（权限 0600）。")}
               <br />
               {t("从飞牛桌面图标或 NAS 本机打开时，可直接在本页看到初始密码。")}
@@ -583,7 +584,7 @@ export default function Login() {
               disabled={changing}
               onClick={() => void submitChange()}
             >
-              {__t(changing ? t("保存中…") : t("保存新密码并进入"))}
+              {__t(changing ? "保存中…" : "保存新密码并进入")}
             </button>
             <div className={`login-msg${changeOk ? " ok" : ""}`} id="changeMsg">
               {__t(changeMsg)}

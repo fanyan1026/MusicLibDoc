@@ -50,7 +50,7 @@ export function AlbumTagEditor({ album, onClose, onSaved }: { album: Album; onCl
   return (
     <Modal
       title={__t("编辑专辑信息")}
-      subtitle={__t(album.dir)}
+      subtitle={album.dir}
       onClose={onClose}
       footer={
         <>

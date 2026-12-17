@@ -59,8 +59,8 @@ export default function CueView() {
             return (
               <div key={key} className="row">
                 <div className="row-main">
-                  <strong className="ellipsis">{__t(cue.split(/[\\/]/).pop() || "未命名 cue")}</strong>
-                  <span className="muted ellipsis">{__t(cue)}</span>
+                  <strong className="ellipsis">{cue.split(/[\\/]/).pop() || __t("未命名 cue")}</strong>
+                  <span className="muted ellipsis">{cue}</span>
                 </div>
                 <div className="row-tags">
                   {it.tracks ? <Badge kind="info">{__t(`${it.tracks} 首`)}</Badge> : null}

@@ -153,19 +153,19 @@ export default function JobsView() {
           <tbody>
             {(audit.data.items || []).map((a, i) => (
               <tr key={i}>
-                <td className="muted mono" data-label={__t("时间")}>{__t(a.time)}</td>
+                <td className="muted mono" data-label={__t("时间")}>{a.time}</td>
                 <td data-label={__t("动作")}>{__t(trAuditAction(a.action_code, a.action))}</td>
-                <td className="ellipsis" data-label={__t("对象")} title={__t(a.target)}>
-                  {__t(a.target || a.detail || "")}
+                <td className="ellipsis" data-label={__t("对象")} title={a.target}>
+                  {a.target || a.detail || ""}
                 </td>
                 <td data-label={__t("结果")}>
                   {String(a.status) === "200" || String(a.status) === "ok" || String(a.status) === "success" ? (
                     <Badge kind="ok">{__t("成功")}</Badge>
                   ) : (
-                    <Badge kind="bad">{__t(a.status ?? "-")}</Badge>
+                    <Badge kind="bad">{a.status ?? "-"}</Badge>
                   )}
                 </td>
-                <td className="muted" data-label={__t("用户")}>{__t(a.user || "")}</td>
+                <td className="muted" data-label={__t("用户")}>{a.user || ""}</td>
               </tr>
             ))}
           </tbody>

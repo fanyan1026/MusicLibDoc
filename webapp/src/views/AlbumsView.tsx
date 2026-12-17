@@ -282,19 +282,19 @@ export default function AlbumsView() {
             <div key={al.id} className={`album-card ${picked ? "picked" : ""}`}>
               <div className="cover">
                 <button className="cover-btn" title={__t("打开专辑详情")} onClick={() => setOpenId(al.id)}>
-                  <AlbumCover src={al.cover} alt={__t(al.name)} />
+                  <AlbumCover src={al.cover} alt={al.name} />
                 </button>
                 <label className="sel" title={__t("勾选这张专辑")}>
                   <input type="checkbox" checked={picked} onChange={() => toggle(al.id)} />
                 </label>
               </div>
               <div className="album-meta">
-                <strong className="ellipsis" title={__t(al.name)}>
-                  {__t(al.name)}
+                <strong className="ellipsis" title={al.name}>
+                  {al.name}
                 </strong>
-                <span className="muted ellipsis">{__t(al.artist)}</span>
+                <span className="muted ellipsis">{al.artist}</span>
                 <div className="album-badges">
-                  {__t(stateBadge(al))}
+                  {stateBadge(al)}
                   <span className="muted">{__t(`${al.stats?.tracks || 0} 首`)}</span>
                 </div>
               </div>
