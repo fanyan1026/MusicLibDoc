@@ -1,0 +1,165 @@
+/**
+ * 最近入库：看自动整理落位到了哪里，确认无误、就地改路径、或整条撤销。
+ *
+ * 所有动作都只动账本和那一首文件；撤销会把文件搬回原处并清空专辑目录，
+ * 因此危险动作（撤销 / 忽略）都二次确认。
+ */
+import { useState } from "react";
+import { post } from "../api/client";
+import { Badge, Empty, Modal } from "../components";
+import { useTools } from "../stores/tools";
+import { useUi } from "../stores/ui";
+import type { IntakeItem } from "../api/types";
+import TagEditorModal from "./shared/TagEditorModal";
+import { t } from "../i18n";
+
+export default function IntakeView() {
+  const { intake, intakeScope, intakeError, intakeLoading, loadIntake } = useTools();
+  const [moving, setMoving] = useState<IntakeItem | null>(null);
+  const [tagging, setTagging] = useState<IntakeItem | null>(null);
+  const [dst, setDst] = useState("");
+  const [busy, setBusy] = useState("");
+
+  const items = intake?.items || [];
+
+  const act = async (key: string, path: string, body: Record<string, unknown>, ok: string) => {
+    setBusy(key);
+    try {
+      await post(path, body);
+      useUi.getState().toastOk(ok);
+      await loadIntake();
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <section className="pane">
+      <header className="pane-head">
+        <div>
+          <h2>{intakeScope === "confirmed" ? "已确认入库" : "最近入库"}</h2>
+          <p className="muted">
+            {intakeError ? intakeError : `${items.length} 条 · 待确认 ${intake?.queue ?? 0} · 已确认 ${intake?.confirmed ?? 0}`}
+          </p>
+        </div>
+        <div className="pane-actions">
+          <button className="btn ghost" onClick={() => void loadIntake()}>
+            刷新
+          </button>
+        </div>
+      </header>
+
+      {!intakeError && !items.length ? (
+        <Empty title={intakeLoading ? "正在读取账本…" : intakeScope === "confirmed" ? "还没有确认过的入库" : "没有待确认的入库"} />
+      ) : null}
+
+      {items.length ? (
+        <div className="rows">
+          {items.map((it, i) => {
+            const key = String(it.id || i);
+            // 后端只返回 review（"ok" = 已人工确认，空 = 待确认），没有 marked 字段。
+            const marked = it.review === "ok";
+            return (
+              <div key={key} className="row">
+                <div className="row-main">
+                  <strong className="ellipsis">{it.title || (it.path || "").split(/[\\/]/).pop() || "未命名"}</strong>
+                  <span className="muted ellipsis">{it.artist || "未知歌手"}{it.album ? ` · ${it.album}` : ""}</span>
+                  <span className="muted ellipsis mono">{it.path || it.dst || ""}</span>
+                </div>
+                <div className="row-tags">
+                  {marked ? <Badge kind="ok">已确认</Badge> : <Badge kind="warn">待确认</Badge>}
+                  {it.status ? <Badge kind="info">{it.status}</Badge> : null}
+                </div>
+                <div className="row-actions">
+                  <button className="btn tiny ghost" disabled={!it.path} onClick={() => setTagging(it)} title="改这一首的标题 / 歌手 / 专辑等标签">
+                    改标签
+                  </button>
+                  <button
+                    className="btn tiny"
+                    disabled={!it.id || busy === key}
+                    onClick={() =>
+                      void act(key, "/api/intake/mark", { id: it.id, review: marked ? "" : "ok" }, marked ? "已取消确认" : "已确认无误")
+                    }
+                  >
+                    {marked ? "取消确认" : "确认无误"}
+                  </button>
+                  <button
+                    className="btn tiny"
+                    disabled={!it.id}
+                    onClick={() => {
+                      setMoving(it);
+                      setDst(it.path || it.dst || "");
+                    }}
+                  >
+                    改路径
+                  </button>
+                  <button
+                    className="btn tiny"
+                    disabled={!it.id || busy === key}
+                    onClick={() => {
+                      if (!window.confirm(t("撤销这条入库：文件会搬回原处。继续？"))) return;
+                      void act(key, "/api/intake/revert", { id: it.id }, "已撤销");
+                    }}
+                  >
+                    撤销
+                  </button>
+                  {/* 忽略：把记录从待确认列表里划掉，不搬文件（旧 UI 的 /api/intake/forget） */}
+                  <button
+                    className="btn tiny ghost"
+                    disabled={!it.id || busy === key}
+                    onClick={() => {
+                      if (!window.confirm(t("忽略这条入库记录？不会搬动文件，只是不再出现在待确认里。"))) return;
+                      void act(key, "/api/intake/forget", { id: it.id }, "已忽略这条记录");
+                    }}
+                  >
+                    忽略
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {tagging ? (
+        <TagEditorModal
+          mode="single"
+          src={tagging.path}
+          subtitle={tagging.path}
+          initial={{ title: tagging.title, artist: tagging.artist, album: tagging.album }}
+          onClose={() => setTagging(null)}
+          onSaved={() => void loadIntake()}
+        />
+      ) : null}
+
+      {moving ? (
+        <Modal
+          title="改入新路径"
+          subtitle={moving.path || ""}
+          onClose={() => setMoving(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setMoving(null)}>
+                取消
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  void act(String(moving.id), "/api/intake/move", { id: moving.id, dst }, "已移动到新路径");
+                  setMoving(null);
+                }}
+              >
+                移动
+              </button>
+            </>
+          }
+        >
+          <input className="input mono" value={dst} onChange={(e) => setDst(e.target.value)} />
+          <p className="muted">只能移到音乐库目录内，且不能覆盖已有文件；同名歌词会一起搬。</p>
+        </Modal>
+      ) : null}
+    </section>
+  );
+}

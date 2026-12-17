@@ -1,0 +1,962 @@
+/* 基础控件、试听核对、候选弹窗、专辑网格、徽标、行列表、下拉菜单、表格、统计与任务条。 */
+
+/* ---------- 基础控件 ---------- */
+
+.btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.btn:hover {
+  border-color: var(--text-3);
+}
+
+.btn.tiny {
+  padding: 3px 9px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+.btn.ghost:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn.primary:hover {
+  filter: brightness(1.05);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.chip.active {
+  background: var(--accent-weak);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.search {
+  flex: 0 0 240px;
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.input:focus,
+.search:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-color: var(--accent);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.muted {
+  color: var(--text-3);
+}
+
+.error {
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* ---------- 试听核对：音频 + 同步歌词 ---------- */
+
+.audition {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+/* .audio 原来带 grid-column:1 / -1（旧的整行播放条），这里要跟歌词并排，收回单格。 */
+.audition .audio {
+  grid-column: auto;
+  width: 100%;
+}
+
+/* 试听音量滑杆：手机原生播放条没有音量键，放在播放条下方独立一行。 */
+.audition-vol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.audition-vol input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.audition-vol-num {
+  flex: 0 0 auto;
+  width: 38px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 专辑详情是 3 列网格（轨号 / 曲名 / 标签），试听卡片必须整行铺开，
+   否则会被自动放进 34px 的轨号列，压成一条 12px 的竖缝。 */
+.track-row > .audition {
+  grid-column: 1 / -1;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.audition-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 左列播放条下方的大字当前句：既填满高度，也能一眼看到正在唱哪句。 */
+.audition-now {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+
+.audition-now-line {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.audition-now-meta {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.audition-lyrics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lyric-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.lyric-head b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.lyric-save {
+  margin-left: auto;
+}
+
+.lyric-scroll {
+  position: relative;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  padding: 4px 6px 10px;
+}
+
+.lyric-line {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.55;
+  cursor: pointer;
+}
+
+.lyric-stamp {
+  padding: 0 7px;
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
+.lyric-line:hover {
+  background: var(--panel-2);
+}
+
+.lyric-line.on {
+  border-left-color: var(--accent);
+  background: var(--accent-weak);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.lyric-line.blank .lyric-text {
+  color: var(--text-3);
+  opacity: 0.75;
+}
+
+.lyric-time {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.lyric-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* ---------- 候选弹窗：检索平台勾选 + 歌词预览 ---------- */
+
+.src-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+}
+
+.src-pick .field-label {
+  margin: 0 2px 0 0;
+}
+
+.cand-lyrics {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  max-height: 168px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 专辑网格 ---------- */
+
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 14px;
+}
+
+.album-grid.compact {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.album-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  text-align: left;
+  min-width: 0;
+}
+
+.album-card:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow);
+}
+
+.album-card.static {
+  cursor: default;
+}
+
+.cover {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--panel-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cover-placeholder {
+  font-size: 30px;
+  color: var(--text-3);
+}
+
+.album-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.album-meta strong {
+  font-size: 13px;
+}
+
+.album-meta span {
+  font-size: 12px;
+}
+
+.album-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 封面上的勾选框 + 点封面看详情（卡片本身不再是 button，避免按钮里套按钮）。 */
+.cover-btn {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.sel {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+}
+
+.sel input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+.album-card .cover {
+  position: relative;
+}
+
+.album-card.picked {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+/* 封面下的操作：2×2 排布，四个按钮不会一个挤到第二行只剩一个。 */
+.album-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: auto;
+}
+
+.album-actions .btn {
+  width: 100%;
+  padding: 4px 6px;
+  font-size: 11.5px;
+}
+
+.album-actions .span2 {
+  grid-column: span 2;
+}
+
+/* 专辑卡里「下载歌词 / 歌词对比」在未匹配时是禁用的；留成半透明空格会看着像排歪了，改成可见的虚线占位。 */
+.album-actions .btn:disabled {
+  opacity: 1;
+  border-style: dashed;
+  border-color: var(--line);
+  background: var(--panel-2);
+  color: var(--text-3);
+}
+
+/* 表格里的勾选列与操作列：勾选窄、操作按钮连排不换行。 */
+.table td.check {
+  width: 26px;
+  padding-right: 0;
+}
+
+.table td.check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.table td.actions {
+  white-space: nowrap;
+}
+
+.table td.actions .btn {
+  margin-left: 6px;
+}
+
+.table td.actions .btn:first-child {
+  margin-left: 0;
+}
+
+.pane-actions .sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--line);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+}
+
+/* ---------- 徽标 ---------- */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.badge-ok {
+  background: var(--ok-weak);
+  color: var(--ok);
+}
+
+.badge-warn {
+  background: var(--warn-weak);
+  color: var(--warn);
+}
+
+.badge-bad {
+  background: var(--bad-weak);
+  color: var(--bad);
+}
+
+.badge-info {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.badge-muted {
+  background: var(--panel-2);
+  color: var(--text-3);
+  border-color: var(--line);
+}
+
+/* ---------- 行列表（待整理 / 入库 / 声轨） ---------- */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.row:hover {
+  background: var(--panel-2);
+}
+
+.row.row-active {
+  background: var(--accent-weak);
+}
+
+.row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.row-main strong {
+  font-size: 13px;
+}
+
+/* 待整理列表的勾选与标题同一行：手机端不需要为复选框单独占一整行。 */
+.row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.row-title input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.row-main span {
+  font-size: 12px;
+}
+
+.row-tags {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.row-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* ---------- 下拉菜单 ---------- */
+
+/* 「更多」菜单画在 body 上（表格有 overflow:hidden，放单元格里会被裁）。 */
+.menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 196px;
+  max-height: 420px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: var(--shadow);
+}
+
+.menu-item {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.menu-item.danger:hover:not(:disabled) {
+  background: var(--bad-weak);
+  color: var(--bad);
+}
+
+.menu-item:disabled {
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+
+/* 目录表里展开的试听条：占满整行，不挤操作列。 */
+.audio-row td {
+  padding: 0 12px 8px;
+}
+
+/* ---------- 表格 ---------- */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  /* 表格是 flex 容器里的子项：默认会被压缩，再叠加 overflow:hidden 就把
+     后面几行直接裁掉了（手机上滚到底也看不到）。行列圆角靠 border-radius
+     已经够用，这里不再裁内容；「更多」菜单早已 portal 到 body，不怕溢出。 */
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.table tr:last-child td {
+  border-bottom: none;
+}
+
+.table tr.row-active td {
+  background: var(--accent-weak);
+}
+
+/* 表格必须固定列宽：自动布局下长歌名/长目录会把整张表撑到几千像素，
+   固定后单元格才有确定宽度，省略号（text-overflow）才生效。 */
+.table.tracks {
+  table-layout: fixed;
+}
+
+.table.tracks th:nth-child(1) {
+  width: 40px;
+}
+
+.table.tracks th:nth-child(3) {
+  width: 21%;
+}
+
+.table.tracks th:nth-child(4) {
+  width: 62px;
+}
+
+.table.tracks th:nth-child(5) {
+  width: 64px;
+}
+
+.table.tracks th:nth-child(6) {
+  width: 190px;
+}
+
+.table.audit {
+  table-layout: fixed;
+}
+
+.table.audit th:nth-child(1) {
+  width: 104px;
+}
+
+.table.audit td:nth-child(1) {
+  white-space: nowrap;
+}
+
+.table.audit th:nth-child(2) {
+  width: 176px;
+}
+
+.table.audit th:nth-child(4) {
+  width: 76px;
+}
+
+.table.audit th:nth-child(5) {
+  width: 92px;
+}
+
+/* 单元格内部也要裁：td 本身带 overflow 才能让内部的省略号真正收住。 */
+.table.tracks td,
+.table.audit td {
+  overflow: hidden;
+}
+
+/* 曲目表：文件名/专辑列允许省略，时长右对齐。 */
+.table td > .ellipsis {
+  display: block;
+  max-width: 100%;
+}
+
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 操作列给固定宽度并允许换行：六个按钮挤一行会把表格撑出容器被裁掉。 */
+.table th:last-child,
+.table td.actions {
+  width: 384px;
+}
+
+.table td.actions {
+  text-align: right;
+  white-space: normal;
+}
+
+.table td.actions .btn {
+  margin: 2px 0 2px 6px;
+  padding: 4px 7px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.table td.actions .btn:first-child {
+  margin-left: 0;
+}
+
+.dir-name {
+  display: inline-block;
+}
+
+/* ---------- 统计 ---------- */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.card {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.card-k {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.card-v {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px 24px;
+}
+
+.section-title {
+  margin: 6px 0 8px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.bar-label {
+  color: var(--text-2);
+}
+
+.bar-track {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 12px;
+  min-height: 12px;
+  background: var(--accent);
+  border-radius: 999px;
+  align-self: stretch;
+}
+
+.bar-fill.bad {
+  background: var(--bad);
+}
+
+.bar-fill.warn {
+  background: var(--warn);
+}
+
+.bar-fill.info {
+  background: var(--text-3);
+}
+
+.bar-fill.ok {
+  background: var(--ok);
+}
+
+.bar-n {
+  text-align: right;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 任务条 / 任务卡 ---------- */
+
+.jobbar,
+.job-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jobbar-head,
+.job-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.jobbar-head > div,
+.job-card-head > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.jobbar-head strong,
+.jobbar-head .muted,
+.job-card-head strong,
+.job-card-head .muted {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.bar {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.log {
+  max-height: 260px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--text-2);
+}
+

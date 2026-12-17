@@ -1,0 +1,28 @@
+{
+  "tolerance": 0.5,
+  "packages": {
+    "cmd/losslessprobe": 52.34,
+    "cmd/musiclibdoc": 66.0,
+    "internal/albummeta": 78.29,
+    "internal/app": 51.97,
+    "internal/auditmeta": 100.0,
+    "internal/avio": 87.0,
+    "internal/core": 86.5,
+    "internal/cue": 88.5,
+    "internal/fix": 70.0,
+    "internal/httpapi": 57.6,
+    "internal/intake": 80.88,
+    "internal/jobs": 52.7,
+    "internal/lossless": 74.57,
+    "internal/match": 82.43,
+    "internal/media": 76.9,
+    "internal/notify": 79.5,
+    "internal/organize": 74.0,
+    "internal/provider": 71.0,
+    "internal/scan": 72.5,
+    "internal/store": 69.9,
+    "internal/sysids": 100.0,
+    "internal/tagio": 88.0,
+    "internal/trimapi": 95.0
+  }
+}

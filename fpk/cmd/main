@@ -1,0 +1,195 @@
+#!/bin/bash
+# 乐库医生 · 启停与状态检查（Go 静态二进制，不再依赖 python3）
+set -u
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+LOG_FILE="${TRIM_PKGVAR}/server.log"
+APP_DIR="${TRIM_APPDEST}/server"
+BIN="${APP_DIR}/MusicLibDoc"
+
+# PID 可能已被系统复用；只有 /proc 中的可执行文件仍属于本应用才允许操作。
+pid_is_app() {
+    case "$1" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    kill -0 "$1" 2>/dev/null || return 1
+    [ -L "/proc/$1/exe" ] || return 1
+    local exe expected
+    exe=$(readlink "/proc/$1/exe" 2>/dev/null) || return 1
+    expected=$(readlink -f "$BIN" 2>/dev/null) || return 1
+    [ "$exe" = "$expected" ] || [ "$exe" = "$expected (deleted)" ]
+}
+
+case "$1" in
+start)
+    if [ -f "$PID_FILE" ]; then
+        pid=$(tr -d '[:space:]' < "$PID_FILE")
+        if pid_is_app "$pid"; then
+            exit 0
+        fi
+        rm -f "$PID_FILE"
+    fi
+    APP_USER="${TRIM_USERNAME:-musiclibdoc}"
+    APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
+    # run-as: package 时本脚本已以应用账号运行；平台仍可能以 root 调用（旧包/手工调试），
+    # 那种情况下不再收权、也不改文件属主，直接以当前身份启动。
+    # 数据目录由飞牛在安装时创建并归属应用账号，这里只做存在性检查。
+    if [ ! -d "$TRIM_PKGVAR" ]; then
+        echo "数据目录不存在：$TRIM_PKGVAR。请重新安装应用（应用账号需要能读写该目录）。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    if [ ! -w "$TRIM_PKGVAR" ]; then
+        echo "数据目录不可写：$TRIM_PKGVAR（属主 $(stat -c '%U:%G %a' "$TRIM_PKGVAR" 2>/dev/null || echo 未知)）。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        echo "请以 root 执行一次：chown -R ${APP_USER}:${APP_GROUP} \"$TRIM_PKGVAR\"" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    if [ "$(id -u)" = "0" ]; then
+        # 全量递归收权：旧版本以 root 跑过之后，缓存/备份等子目录仍归 root，
+        # 只改第一层会让降权后的进程写不进这些子目录。
+        chown -R "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
+    fi
+    if [ ! -x "$BIN" ]; then
+        chmod 755 "$BIN" 2>/dev/null
+    fi
+    if [ ! -x "$BIN" ]; then
+        echo "服务程序缺失或不可执行：$BIN（安装包内应为 0755；请重装应用）" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    PORT_FILE="${TRIM_PKGVAR}/port"
+    PORT="${TRIM_SERVICE_PORT:-8899}"
+    if [ -f "$PORT_FILE" ]; then
+        PORT=$(tr -d '[:space:]' < "$PORT_FILE")
+    fi
+    case "$PORT" in
+        ''|*[!0-9]*) PORT="${TRIM_SERVICE_PORT:-8899}" ;;
+    esac
+    if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] 2>/dev/null; then
+        PORT=8899
+    fi
+    # 飞牛网关按 ui/config 的相对 app.sock 在 target 目录里找 socket（官方要求
+    # socket 放在已安装应用的 target 下）。target 可写时直接用官方位置；
+    # 不可写（部分版本 @appcenter 只读）才退回数据目录 + 软链。
+    if [ -w "$TRIM_APPDEST" ]; then
+        SOCK="${TRIM_APPDEST}/app.sock"
+    else
+        SOCK="${TRIM_PKGVAR}/app.sock"
+        if ln -sfn "$SOCK" "${TRIM_APPDEST}/app.sock" 2>/dev/null; then
+            :
+        else
+            echo "WARN: ${TRIM_APPDEST} 不可写，网关 socket 无法落到 target 目录，桌面图标可能 502。" >> "$LOG_FILE"
+        fi
+    fi
+    if { [ -e "$SOCK" ] || [ -L "$SOCK" ]; } && [ ! -S "$SOCK" ]; then
+        echo "Socket 路径被普通文件或符号链接占用：$SOCK" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    rm -f "$SOCK"
+    cd "$APP_DIR" || {
+        echo "应用目录不存在：$APP_DIR" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    }
+    APP_USER="${APP_USER:-musiclibdoc}"
+    APP_GROUP="${APP_GROUP:-$APP_USER}"
+    # 2.3.05 起降权运行：生命周期脚本仍由飞牛以 root 调用（安装/升级需要给
+    # 数据目录收权、给二进制补执行位），但常驻服务一律切到应用账号
+    # musiclibdoc，Web 进程不再拥有整机文件权限。
+    # 曲库需要在「文件管理 → 选中目录 → 详情 → 权限 → 新增权限 → 应用 →
+    # 乐库医生」授予 读/写/执行，并勾选「此文件夹、全部子文件夹和文件」。
+    # 监听地址默认只开回环，飞牛网关仍走 Unix Socket；需要局域网直连 8899 时，
+    # 在数据目录写 bind 文件（例如 echo 0.0.0.0 > "$TRIM_PKGVAR/bind"）后重启。
+    BIND="${MUSICLIB_BIND:-127.0.0.1}"
+    if [ -f "$TRIM_PKGVAR/bind" ]; then
+        BIND=$(tr -d '[:space:]' < "$TRIM_PKGVAR/bind")
+    fi
+    [ -n "$BIND" ] || BIND=127.0.0.1
+    if [ "$(id -u)" = "0" ]; then
+        if ! id -u "$APP_USER" >/dev/null 2>&1; then
+            echo "启动失败：应用账号 $APP_USER 不存在，无法以应用身份运行。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        fi
+        echo "INFO: 以 $APP_USER:$APP_GROUP 身份启动（$(date '+%F %T')）" >> "$LOG_FILE"
+        if command -v setpriv >/dev/null 2>&1; then
+            # setpriv 直接 exec，$! 就是服务进程 PID，避免包装进程导致 status/stop 误杀。
+            nohup setpriv --reuid="$APP_USER" --regid="$APP_GROUP" --init-groups -- \
+                "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" \
+                >> "$LOG_FILE" 2>&1 &
+        else
+            nohup runuser -u "$APP_USER" -- \
+                "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" \
+                >> "$LOG_FILE" 2>&1 &
+        fi
+        pid=$!
+        # runuser 分支下 $! 是包装进程，需要解析出真正的服务 PID。
+        if ! pid_is_app "$pid" && command -v pgrep >/dev/null 2>&1; then
+            real_pid=$(pgrep -u "$APP_USER" -f "$BIN" 2>/dev/null | head -n 1)
+            [ -n "${real_pid:-}" ] && pid="$real_pid"
+        fi
+    else
+        echo "INFO: 以 $(id -un)($(id -u)) 身份启动（run-as: package）（$(date '+%F %T')）" >> "$LOG_FILE"
+        nohup "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" >> "$LOG_FILE" 2>&1 &
+        pid=$!
+    fi
+
+    echo "$pid" > "$PID_FILE"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 1
+        if pid_is_app "$pid"; then
+            # 网关 Socket 没建出来时页面会 502，继续等一会儿再报错
+            [ -S "$SOCK" ] && exit 0
+        else
+            break
+        fi
+    done
+    # 超时只清理本次拉起的进程，避免残留 PID 让下次启动误判成功。
+    if pid_is_app "$pid"; then
+        kill "$pid" 2>/dev/null
+        for _ in 1 2 3 4 5; do
+            sleep 1
+            kill -0 "$pid" 2>/dev/null || break
+        done
+        pid_is_app "$pid" && kill -9 "$pid" 2>/dev/null
+    fi
+    rm -f "$PID_FILE" "$SOCK"
+    echo "启动超时，请查看日志：$LOG_FILE" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+    ;;
+stop)
+    if [ -f "$PID_FILE" ]; then
+        pid=$(tr -d '[:space:]' < "$PID_FILE")
+        if pid_is_app "$pid"; then
+            kill "$pid" 2>/dev/null
+            for _ in 1 2 3 4 5; do
+                sleep 1
+                kill -0 "$pid" 2>/dev/null || break
+            done
+            pid_is_app "$pid" && kill -9 "$pid" 2>/dev/null
+            # kill -9 后仍存活（D 状态/权限问题）要明确失败，升级脚本据此中止，
+            # 否则旧进程占着端口，新版启动会失败且已覆盖旧二进制。
+            if pid_is_app "$pid"; then
+                echo "停止失败：进程 $pid 仍在运行" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+                exit 1
+            fi
+        fi
+        rm -f "$PID_FILE"
+    fi
+    rm -f "${TRIM_PKGVAR}/app.sock"
+    # target 目录里可能留有上一条分支建的 app.sock 软链；不清理的话，下次
+    # target 变为可写时 serve 侧会把残留软链当成「非 Socket」直接退出。
+    if [ -L "${TRIM_APPDEST}/app.sock" ]; then
+        rm -f "${TRIM_APPDEST}/app.sock"
+    fi
+    exit 0
+    ;;
+status)
+    if [ -f "$PID_FILE" ]; then
+        pid=$(tr -d '[:space:]' < "$PID_FILE")
+        if pid_is_app "$pid"; then
+            exit 0
+        fi
+        rm -f "$PID_FILE"
+    fi
+    exit 3
+    ;;
+*)
+    exit 1
+    ;;
+esac

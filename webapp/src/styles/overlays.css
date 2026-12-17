@@ -1,0 +1,376 @@
+/* 弹窗、设置面板、提示条与空态。 */
+
+/* ---------- 弹窗 ---------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 18, 22, 0.28);
+  backdrop-filter: blur(8px) saturate(140%);
+  -webkit-backdrop-filter: blur(8px) saturate(140%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 40;
+}
+
+.modal {
+  width: min(920px, 100%);
+  max-height: min(86vh, 900px);
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* 标题块必须能收缩：专辑名/路径很长时不能把「关闭」挤出屏幕。 */
+.modal-head > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.modal-head h2,
+.modal-head p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+/* 副标题常是整条目录：单行省略看不到专辑名，放宽到两行后再截断。 */
+.modal-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  text-overflow: clip;
+}
+
+/* 只在纵向滚动：长路径 / 长标题若撑出横向滚动条，整个弹窗内容能左右拖，画面会晃。 */
+.modal-body {
+  padding: 14px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.detail-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+/* 封面固定宽度，右侧文字块必须能收缩，否则长目录路径会把弹窗顶宽。 */
+.detail-head > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.detail-head .ellipsis {
+  display: -webkit-box;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  text-overflow: clip;
+}
+
+/* 路径/账号这类连续无空格长串，允许在任何位置断开，别硬撑一行。 */
+.detail-head .muted,
+.detail-head h2 {
+  overflow-wrap: anywhere;
+}
+
+.detail-cover {
+  width: 84px;
+  height: 84px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: var(--text-3);
+}
+
+.track-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+
+/* 曲目行：轨道号 + 标题 + 问题徽标一行，动作按钮单独占第二行右侧——
+   六个按钮挤在同一行时会顶出弹窗右侧被裁掉。 */
+.track-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.track-row > .row-tags {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.track-row > .track-actions {
+  grid-column: 2 / -1;
+  justify-content: flex-end;
+}
+
+.track-no {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.track-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.track-main strong {
+  font-size: 13px;
+}
+
+.track-main span {
+  font-size: 12px;
+}
+
+.track-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.audio {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 34px;
+}
+
+.spectrum {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0b0f14;
+}
+
+.spec-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* ---------- 设置 ---------- */
+
+.subnav {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 6px 0;
+  background: var(--bg);
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card-sec {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.field-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+/* 设置页：内置风格说明与「套用当前库形状」放一行，窄屏自然换行。 */
+.detected-style {
+  margin: 4px 0 8px;
+  align-items: center;
+}
+
+/* 纯文本诊断结果：保留换行、可滚动，别把长报告撑破弹窗。 */
+.diag-out {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 56vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.checks {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.row-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-inline .input {
+  width: 140px;
+  flex: 0 0 140px;
+}
+
+/* 扫描诊断任务选择：任务标题较长，给下拉框留出可读宽度；手机上仍独占一行。 */
+.row-inline .scan-diag-select {
+  width: min(460px, 100%);
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+/* 手动匹配弹窗的「手动查询」：和输入框同高、同字号，不再用 tiny 显得又小又突兀。 */
+.row-inline .match-query {
+  height: 36px;
+  padding: 0 16px;
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* ---------- 提示条 ---------- */
+
+.toasts {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 60;
+}
+
+.toast {
+  padding: 9px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  text-align: left;
+  max-width: 360px;
+}
+
+.toast-ok {
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+  color: var(--ok);
+}
+
+.toast-err {
+  border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+  color: var(--bad);
+}
+
+.toast-warn {
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  color: var(--warn);
+}
+
+/* ---------- 空态 ---------- */
+
+.empty {
+  padding: 40px 20px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+
+.empty p {
+  margin: 0;
+}
+

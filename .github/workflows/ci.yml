@@ -1,0 +1,152 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    env:
+      # proxy.golang.org 在部分网络（IPv6 不通）下拉包超时，goproxy.cn 兜底；
+      # 已缓存的模块不受影响，direct 兜住私有/被代理漏掉的路径。
+      GOPROXY: https://goproxy.cn,direct
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)"
+
+      - name: Install ffmpeg
+        # internal/cue 的拆分/裁剪用例靠 ffmpeg，缺了会 skip，覆盖率掉到 87.5%，
+        # 与「各环境最小值」基线打架；装上让两个 runner 和本机口径一致。
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            choco install ffmpeg -y --no-progress > /dev/null
+            echo "C:\\ProgramData\\chocolatey\\bin" >> "$GITHUB_PATH"
+          else
+            command -v ffmpeg > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+          fi
+
+      - name: Test with coverage
+        # 带 -coverprofile 跑同一批测试，顺带过覆盖率 ratchet：
+        # 少跑一个用例、删掉几条断言都会被基线拦住。node_modules 里的 Go 代码
+        # （flatted 自带的替换实现）不属于本仓库，且会卡住 go test，显式排除。
+        shell: bash
+        run: |
+          pkgs=$(go list ./... | grep -v node_modules)
+          go test -count=1 -coverprofile=coverage.out $pkgs
+
+      - name: Coverage ratchet
+        # targets 只告警不阻塞（跨环境浮动大）；packages 是各环境最小值，拦倒退。
+        # 失败原因要能被未登录的人看到：日志正文需要权限，Annotation 不需要，
+        # 所以把每条 FAIL 改写成 ::error:: 再退出。
+        shell: bash
+        run: |
+          set +e
+          python tools/check_coverage.py coverage.out --targets
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            python tools/check_coverage.py coverage.out --targets 2>&1 \
+              | grep -E '^FAIL:' \
+              | while IFS= read -r line; do
+                  echo "::error title=Coverage ratchet::${line}"
+                done
+          fi
+          exit "$code"
+
+      - name: Version consistency
+        # 不能直接写 python3：windows runner 上 python3 往往是应用商店的占位符
+        # （存在但执行即报错）。统一用 setup-python 备好解释器再跑。
+        run: python tools/check_version.py
+
+      - name: Docs consistency
+        # go.mod 升了 Go 下限、曲库换成 tracks.sqlite、会话时限改过时，
+        # 这几处部署/排障文档最容易漏改，CI 直接拦住。
+        run: python tools/check_docs.py
+
+      - name: Hardcode guard
+        # 新增裸 URL、系统绝对路径、监听端口或手写环境变量名时直接拦住。
+        run: python tools/check_hardcode.py
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Install staticcheck
+        if: runner.os == 'Linux'
+        # 2024.1.1 在 go 1.25 的模块上装不上，换用能覆盖当前 go.mod 的版本。
+        run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+
+      - name: Staticcheck
+        if: runner.os == 'Linux'
+        run: |
+          "$(go env GOPATH)/bin/staticcheck" ./...
+
+      - name: Build
+        run: go build -trimpath ./...
+
+  frontend:
+    name: Frontend build / sync
+    runs-on: ubuntu-latest
+
+    env:
+      GOPROXY: https://goproxy.cn,direct
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+
+      - name: Install webapp dependencies
+        run: npm ci
+        working-directory: webapp
+
+      - name: Typecheck and build webapp
+        # tsc -b 先做类型检查，vite build 把产物写进 cmd/musiclibdoc/web/dist。
+        run: npm run build
+        working-directory: webapp
+
+      - name: Web dist must be committed
+        # go:embed 只认仓库里的 web/dist：源码改了却没重建产物时，二进制里嵌的是
+        # 旧前端，go build 仍然通过。重建后产物必须与提交内容一致。
+        run: git diff --exit-code -- cmd/musiclibdoc/web/dist
+
+      - name: Root lint
+        # 根 package.json 只保留 ESLint，用来自查登录页共用的 i18n.js。
+        run: npm ci && npm run lint

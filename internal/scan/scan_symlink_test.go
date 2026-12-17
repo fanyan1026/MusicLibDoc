@@ -1,0 +1,101 @@
+package scan
+
+// 软链专辑目录：曲库常见做法是把一张专辑软链到另一个卷。filepath.Walk 用 Lstat
+// 不跟软链，这样的目录既不是 IsDir() 也没有音频扩展名，会被静默丢掉——整库替换
+// 后这些曲目算「已删除」，人工标记/核对结论/专辑匹配一起没了。
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+// symlinkDirOrSkip 建「指向目录的链接」。Windows 普通用户建不了 symlink
+// （需开发者模式），但目录 junction 不需要权限，Go 的 Lstat 同样把它报成
+// ModeSymlink，足以覆盖 walkFollow 的分支。
+func symlinkDirOrSkip(t *testing.T, target, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		// Windows 上不放先试 os.Symlink：失败时会留下一个半成品，junction 再建
+		// 就报「已存在」。junction 不需要权限，Lstat 同样报 ModeSymlink。
+		if out, jerr := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); jerr != nil {
+			t.Skipf("本机不能建目录 junction：%v\n%s", jerr, out)
+		}
+		return
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("本机不能建软链：%v", err)
+	}
+}
+
+func TestIterFilesFollowsSymlinkedDir(t *testing.T) {
+	root := t.TempDir()
+	pool := t.TempDir() // 另一个卷上的真实目录
+	if err := os.MkdirAll(filepath.Join(pool, "album"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	song := filepath.Join(pool, "album", "song.flac")
+	if err := os.WriteFile(song, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "歌手", "叶惠美")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkDirOrSkip(t, filepath.Join(pool, "album"), link)
+
+	files, skipped, err := iterFiles(root, true, nil, nil)
+	if err != nil {
+		t.Fatalf("遍历失败：%v", err)
+	}
+	if len(skipped) != 0 {
+		t.Fatalf("软链目录不该被当成读不了的目录：%+v", skipped)
+	}
+	if len(files) != 1 || filepath.Base(files[0]) != "song.flac" {
+		t.Fatalf("软链目录里的曲目必须被扫到，实际 %v", files)
+	}
+	// 路径要落在软链本身之下（后续曲目主键按扫描路径算，与旧记录才对得上）
+	if filepath.Base(filepath.Dir(files[0])) != "叶惠美" {
+		t.Fatalf("应以软链路径报出曲目，实际 %q", files[0])
+	}
+}
+
+func TestIterFilesSymlinkLoopDoesNotRecurse(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a", "x.mp3"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	symlinkDirOrSkip(t, root, filepath.Join(root, "a", "loop"))
+
+	files, _, err := iterFiles(root, true, nil, nil)
+	if err != nil {
+		t.Fatalf("成环软链必须安全返回，实际 %v", err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("成环软链不该重复扫出文件，实际 %v", files)
+	}
+}
+
+func TestIterFilesBrokenSymlinkGoesToSkipped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 普通用户建不了断链（junction 不能指向不存在的目标）")
+	}
+	root := t.TempDir()
+	link := filepath.Join(root, "broken")
+	if err := os.Symlink(filepath.Join(root, "nope"), link); err != nil {
+		t.Skipf("本机不能建软链：%v", err)
+	}
+
+	_, skipped, err := iterFiles(root, true, nil, nil)
+	if err != nil {
+		t.Fatalf("断链不该让整棵树失败：%v", err)
+	}
+	if len(skipped) != 1 || filepath.Clean(skipped[0].path) != filepath.Clean(link) {
+		t.Fatalf("断链必须记进 SkippedDirs（否则其下旧记录会被当删除），实际 %+v", skipped)
+	}
+}

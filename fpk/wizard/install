@@ -1,0 +1,11 @@
+[
+    {
+        "stepTitle": "安装说明",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "<b>默认不需要设置端口</b>，<code>http://NAS_IP:8899</code> WEB 访问时，在应用数据目录 <code>/@appdata/MusicLibDoc</code> 新建 <code>bind</code> 文件、内容写 <code>0.0.0.0</code>，再重启应用。"
+            }
+        ]
+    }
+]

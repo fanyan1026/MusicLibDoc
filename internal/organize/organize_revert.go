@@ -1,0 +1,138 @@
+package organize
+
+// 回滚与清理：撤销整理项、随行文件归位、空目录修剪。
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// RevertItem 把已落位的文件搬回源路径。撤销也走同一套校验：
+// 复制成半成品、校验可读、再提交、最后删掉库里的那份。
+// root 用来界定「清理空目录」的上界，绝不越过音乐库根。
+// srcDirs 是允许的源目录白名单（待整理目录 + 音乐目录）：账本里的 Src 正常
+// 由服务端生成、可信，但撤销本质是「往 Src 方向写文件」，一旦账本被污染
+// （旧版本迁移、手工改 intake.json），这里就成了任意路径写入，所以落位
+// 目标必须再走一次 SafeInside。
+func RevertItem(src, dst, root string, srcDirs []string, expectSize int64) error {
+	if src == "" || dst == "" {
+		return errors.New("记录缺少源或目标路径")
+	}
+	if !store.SafeInside(src, srcDirs) {
+		return errors.New("记录里的源路径不在待整理目录或音乐目录内，已拒绝撤销")
+	}
+	st, err := os.Stat(dst)
+	if err != nil {
+		return fmt.Errorf("库里的文件已不存在：%w", err)
+	}
+	// 撤销只按路径搬文件是不够的：这条路径后来被「覆盖入库」换成了另一首歌，
+	// 旧记录还指着它，搬走的就是别人的文件。大小对不上直接拒绝。
+	if expectSize > 0 && st.Size() != expectSize {
+		return fmt.Errorf("库里该路径的文件已不是当初入库的那一首（当前 %d 字节，入库记录 %d 字节），已拒绝撤销，以免搬错歌", st.Size(), expectSize)
+	}
+	it := Item{
+		Src:     dst,
+		DstDir:  filepath.Dir(src),
+		Dst:     src,
+		DstName: filepath.Base(src),
+	}
+	out := ExecuteItem(it, ExecOptions{DeleteSource: true})
+	if out.Status != ExecPlaced {
+		if out.Note == "" {
+			out.Note = out.Status
+		}
+		return errors.New(out.Note)
+	}
+	PruneEmptyDirs(filepath.Dir(dst), root)
+	return nil
+}
+
+// RevertSidecars 把随行文件从库里退回原目录：保持原文件名，目标已存在就跳过。
+// 返回真退回去的路径、留在库里的路径、以及「专辑共用封面」的路径。
+//
+// 封面不属于单条记录：整理时只有第一首会把它复制进专辑目录，后面同专辑的曲目
+// 都靠这一份。撤销任何一条都把 cover.jpg 搬走，会让仍在库里的整张专辑失去封面，
+// 且库里没有副本，所以封面一律不退还，只在返回值里说明。
+func RevertSidecars(sidecars []string, srcDir string) (moved, kept, shared []string) {
+	for _, sc := range sidecars {
+		if IsAlbumCoverName(filepath.Base(sc)) {
+			shared = append(shared, sc)
+			continue
+		}
+		dst := filepath.Join(srcDir, filepath.Base(sc))
+		if _, err := os.Stat(dst); err == nil {
+			kept = append(kept, sc)
+			continue
+		}
+		if err := os.MkdirAll(srcDir, 0o755); err != nil { // #nosec G301 -- 音乐库目录需要对播放器/其他服务可读
+			kept = append(kept, sc)
+			continue
+		}
+		if err := os.Rename(sc, dst); err != nil {
+			kept = append(kept, sc)
+			continue
+		}
+		moved = append(moved, dst)
+	}
+	return moved, kept, shared
+}
+
+// IsAlbumCoverName 判断随行文件是不是专辑级封面（整张专辑共用，撤销时不能搬走）。
+// 名单漏一个，撤销入库就会把这唯一一份封面搬回待整理目录，专辑里其余曲目
+// 集体没封面（封面被搬走后再无副本可恢复）。
+var albumCoverNames = map[string]bool{
+	"cover.jpg": true, "cover.jpeg": true, "cover.png": true, "cover.webp": true, "cover.bmp": true,
+	"folder.jpg": true, "folder.jpeg": true, "folder.png": true, "folder.bmp": true,
+	"album.jpg": true, "album.jpeg": true, "album.png": true, "albumart.jpg": true,
+	"albumart.jpeg": true, "albumart.png": true,
+	"front.jpg": true, "front.jpeg": true, "front.png": true, "front.bmp": true,
+	"封面.jpg": true, "封面.jpeg": true, "封面.png": true,
+}
+
+func IsAlbumCoverName(base string) bool {
+	base = strings.ToLower(strings.TrimSpace(base))
+	if albumCoverNames[base] {
+		return true
+	}
+	// 兼容「专辑名 - cover.jpg」「专辑名 封面.png」「Album Art.jpg」这类命名：
+	// 去掉扩展名和空格后，只要整名以 cover/albumart/封面 开头或结尾就算封面。
+	switch filepath.Ext(base) {
+	case ".jpg", ".jpeg", ".png", ".webp", ".bmp":
+	default:
+		return false
+	}
+	stem := strings.ReplaceAll(strings.TrimSuffix(base, filepath.Ext(base)), " ", "")
+	for _, k := range []string{"cover", "albumart", "封面"} {
+		if strings.HasPrefix(stem, k) || strings.HasSuffix(stem, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// PruneEmptyDirs 从 dir 往上删空目录，到 root 为止（不删 root 本身）。
+// 搬移/撤销之后调用：只删空的，有文件就不动，绝不越过音乐库根。
+func PruneEmptyDirs(dir, root string) {
+	root = filepath.Clean(root)
+	for {
+		dir = filepath.Clean(dir)
+		if dir == root || dir == "." || dir == string(os.PathSeparator) {
+			return
+		}
+		if !strings.HasPrefix(dir, root+string(os.PathSeparator)) {
+			return
+		}
+		ents, err := os.ReadDir(dir)
+		if err != nil || len(ents) > 0 {
+			return
+		}
+		if err := os.Remove(dir); err != nil {
+			return
+		}
+		dir = filepath.Dir(dir)
+	}
+}

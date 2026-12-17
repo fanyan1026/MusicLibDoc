@@ -1,0 +1,233 @@
+package fix
+
+// 修复动作：与 Python 版 13 个动作一一对应。
+// 写文件统一走 store.TxWrite：同目录留底 → 写入 → 读回校验 → 失败自动还原；
+// 写音频标签时「只留一份 LYRICS」的规则在这里落地。
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// Obj 沿用 core 的通用字典别名。
+type Obj = core.Obj
+
+// ErrNoChange 表示动作检查后确认「本来就是目标状态」，没有任何写入。
+// 调用方必须把它计入 skipped 而不是 applied，否则用户会看到
+// 「已处理 N 首」但文件一个字节都没动（预检/抬头已一致等场景）。
+var ErrNoChange = errors.New("无需修改")
+
+// WriteTextVerified 写回歌词文本，并做一次「写完读回来比对」的校验：
+// 不一致就自动还原成写入前的内容。校验通过后临时留底立即删除，不产生备份。
+// （音频标签写入本身已经是 staging + verify + rename，见 media.write_tags.go，
+// 不需要再包一层。）
+func WriteTextVerified(path, text string) error {
+	// 修歌词时保留原文件的换行风格。以前所有输出统一 LF，Windows/老工具
+	// 生成的 CRLF 歌词会被整份改掉，diff 看起来像全文件重写。
+	final := text
+	if raw, err := os.ReadFile(path); err == nil { // #nosec G304 -- path 为已入库歌词文件，修复入口已校验音乐目录
+		final = applyLRCNewline(text, lrcNewline(raw))
+	}
+	err := store.TxWrite(path, func() error {
+		return store.AtomicWrite(path, final)
+	}, func(p string) error {
+		got, err := os.ReadFile(p) // #nosec G304 -- 刚写入的歌词文件
+		if err != nil {
+			return core.NewDetailError("lrc_readback_io", err, core.Obj{"path": filepath.Base(p), "detail": err.Error()})
+		}
+		if string(got) != final {
+			msg := fmt.Sprintf("读回内容与写入不一致（写入 %d 字节，读回 %d 字节）", len(final), len(got))
+			return core.NewDetailError("lrc_write_verify_failed", errors.New(msg), core.Obj{"written": len(final), "read": len(got)})
+		}
+		return nil
+	})
+	if err != nil {
+		if _, ok := core.DetailErrorOf(err); ok {
+			return err
+		}
+		return core.NewDetailError("lrc_write_io", err, core.Obj{"path": filepath.Base(path), "detail": err.Error()})
+	}
+	return nil
+}
+
+// WriteTextLocked 在路径锁内做一次带校验的文本写入。曲库扫描/批量任务会并发
+// 处理不同曲目，但同一个 .lrc 可能被候选保存与自动任务同时写，统一在这里串行化。
+// WriteTextWithBackup 覆盖已有歌词前先留一份 .bak，再做带校验的写入。
+// 机器输出（补抬头/繁简/双语合并/补轴/内嵌导出）覆盖用户校对过的歌词后
+// 必须留一份可恢复副本，UI 文案承诺的「覆盖前会留底」才算兑现。
+// 内容相同不留；新文件（无旧内容）也不留。
+func WriteTextWithBackup(path, text string) error {
+	if old, err := os.ReadFile(path); err == nil && len(old) > 0 && // #nosec G304 -- path 为已校验音乐目录内歌词
+		strings.TrimSpace(string(old)) != strings.TrimSpace(text) {
+		// #nosec G306 -- 备份跟随原歌词文件，0644 可读即可
+		if berr := os.WriteFile(path+".bak", old, 0o644); berr != nil { // #nosec G703 -- 备份路径由已校验目标派生
+			Logf("WARN", "Failed to write lyrics backup: "+path+".bak："+berr.Error())
+		}
+	}
+	return WriteTextVerified(path, text)
+}
+
+func WriteTextLocked(path, text string) error {
+	unlock := store.LockPath(path)
+	defer unlock()
+	return WriteTextWithBackup(path, text)
+}
+
+func lrcNewline(raw []byte) string {
+	if bytes.Contains(raw, []byte("\r\n")) {
+		return "\r\n"
+	}
+	if bytes.Contains(raw, []byte("\r")) && !bytes.Contains(raw, []byte("\n")) {
+		return "\r"
+	}
+	return "\n"
+}
+
+func applyLRCNewline(text, eol string) string {
+	if eol == "" || eol == "\n" {
+		return text
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	return strings.ReplaceAll(text, "\n", eol)
+}
+
+func ReadLrcText(path string) (string, string, error) {
+	raw, err := os.ReadFile(path) // #nosec G304 -- path 为已入库歌词文件，调用方已校验音乐目录
+	if err != nil {
+		return "", "", err
+	}
+	info := core.DetectEncoding(raw)
+	return info.Text, info.Encoding, nil
+}
+
+// ---------------- 各动作 ----------------
+
+func requireMusicPath(paths ...string) error {
+	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		if !store.SafeInside(p, dirs) {
+			return errors.New("路径不在音乐目录内，已拒绝操作")
+		}
+	}
+	return nil
+}
+
+// moveFileVerified 把歌词移到目标路径：先 rename；EXDEV 等失败时退化为
+// 复制 → 读回校验 → 删源，避免孤立歌词在另一个挂载点时永远配不上。
+func moveFileVerified(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	raw, err := os.ReadFile(src) // #nosec G304 -- src 为已校验音乐目录内歌词
+	if err != nil {
+		return err
+	}
+	if err := store.AtomicWrite(dst, string(raw)); err != nil {
+		return err
+	}
+	got, err := os.ReadFile(dst) // #nosec G304 -- 刚写入的目标歌词
+	if err != nil || !bytes.Equal(got, raw) {
+		_ = os.Remove(dst)
+		return errors.New("复制歌词后读回校验失败，已放弃改名")
+	}
+	if err := os.Remove(src); err != nil {
+		return fmt.Errorf("歌词已复制到 %s，但删除原文件失败：%v", filepath.Base(dst), err)
+	}
+	return nil
+}
+
+// PathMoved 在音频文件真的被改名之后调用，让上层把账本等「按路径索引」的记录跟着改。
+// fix 包不直接依赖入库账本，避免把整理这一层的概念塞进修复逻辑。
+var PathMoved func(oldPath, newPath string)
+
+func RunActionWithOptions(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions) (string, error) {
+	if issue == nil {
+		issue = Obj{}
+	}
+	msg, err := runAction(track, action, issue, dryRun, opt)
+	// 预检模式下，动作返回的文案可能仍写成"已同步/已改名"，让用户误以为文件已改动。
+	// 统一标注未写入；已经自带"预检"字样的动作不重复加。ErrNoChange 原样透传，
+	// 由调用方计入 skipped。
+	if dryRun && err == nil && msg != "" && !strings.Contains(msg, "预检") {
+		msg = "预检（未写入）：" + msg
+	}
+	return msg, err
+}
+
+func runAction(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions) (string, error) {
+	switch action {
+	case "convert_encoding":
+		return ActConvertEncoding(track, issue, dryRun)
+	case "repair_timeline":
+		return ActRepairTimeline(track, issue, dryRun)
+	case "merge_bilingual":
+		return ActMergeBilingual(track, issue, dryRun, opt.Bi)
+	case "to_simplified":
+		return ActZhConvert(track, dryRun, false)
+	case "to_traditional":
+		return ActZhConvert(track, dryRun, true)
+	case "adopt_lrc":
+		return ActAdoptLrc(track, issue, dryRun)
+	case "rename_lrc":
+		return ActRenameLrc(track, issue, dryRun)
+	case "adopt_named_lrc":
+		return ActAdoptNamedLrc(track, issue, dryRun)
+	case "fix_lrc_meta":
+		return ActFixLrcMeta(track, issue, dryRun)
+	case "replace_lyric":
+		return ActReplaceLyric(track, issue, dryRun, opt)
+	case "rename_audio":
+		return ActRenameAudio(track, issue, dryRun)
+	case "fix_tags":
+		return ActFixTags(track, issue, dryRun)
+	case "write_inline_lyrics":
+		return ActWriteInline(track, issue, dryRun)
+	case "export_inline_lyrics":
+		return ActExportInline(track, issue, dryRun)
+	}
+	return "", errors.New("未知动作：" + action)
+}
+
+var CodeActions = map[string]string{
+	"encoding_bad":       "convert_encoding",
+	"timeline_invalid":   "repair_timeline",
+	"filename_mismatch":  "rename_lrc",
+	"tag_mismatch":       "fix_lrc_meta",
+	"lrc_orphan":         "adopt_lrc",
+	"lrc_no_title":       "fix_lrc_meta",
+	"lrc_meta_missing":   "fix_lrc_meta",
+	"bilingual_unmerged": "merge_bilingual",
+	"bilingual_suspect":  "merge_bilingual",
+	"lyric_duplicated":   "merge_bilingual",
+	"traditional_text":   "to_simplified",
+	"lrc_wrong":          "replace_lyric",
+}
+
+var ActionLabels = map[string]string{
+	"convert_encoding":     "编码转 UTF-8",
+	"repair_timeline":      "修复时间轴",
+	"rename_lrc":           "重命名歌词",
+	"adopt_named_lrc":      "改用同名歌词",
+	"adopt_lrc":            "歌词改名配对",
+	"fix_lrc_meta":         "补歌名/同步抬头",
+	"merge_bilingual":      "双语整理（英文上/中文下）",
+	"to_simplified":        "繁体转简体",
+	"to_traditional":       "简体转繁体",
+	"rename_audio":         "重命名音频",
+	"fix_tags":             "修正音频标签",
+	"download_lyric":       "下载歌词",
+	"replace_lyric":        "重下歌词",
+	"write_inline_lyrics":  "写回音频内嵌",
+	"export_inline_lyrics": "内嵌导出同名 lrc",
+}

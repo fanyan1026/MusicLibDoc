@@ -1,0 +1,127 @@
+package httpapi
+
+// 曲库域入口：整库视图、单张专辑、全部曲目、单曲，以及曲目标记读写。
+// 视图投影与缓存在 internal/app，这里只做参数解析、错误码映射与响应写出。
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
+	viewer := GatewayViewer(r)
+	// skeleton=1：剥掉每张专辑的曲目明细，只下发「有哪些专辑」。
+	// 页面首屏只用到专辑本身（名字/歌手/封面/统计），曲目等打开专辑时
+	// 再用 /api/library/album?id= 单独拉。不带这个参数时保持原样，
+	// 导出、第三方这类需要整份数据的调用方不受影响。
+	skel := r.URL.Query().Get("skeleton") == "1"
+	lib := s.App.LibrarySnapshot(viewer, skel)
+	// ETag 同时带上投影缓存的 revision 与库数据版本：revision 只在进程内递增，
+	// 重启后从 0 开始，单靠它会让浏览器缓存里的旧正文（比如扫描前拿到的空列表）
+	// 在 304 校验后继续被沿用；dataVersion 落盘持久，内容一变 ETag 就换。
+	WriteJSONCacheable(w, r, 200, lib, weakETag("library", s.App.LibraryRevision(), strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), boolMark(skel), etagUser(r)))
+}
+
+func (s *Server) handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		WriteErrC(w, 400, "missing_id", "缺少 id", nil)
+		return
+	}
+	al, ok := s.App.Album(id, GatewayViewer(r))
+	if !ok {
+		WriteErrC(w, 404, "album_not_found", "专辑不存在", nil)
+		return
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "album": al})
+}
+
+func (s *Server) handleTracks(w http.ResponseWriter, r *http.Request) {
+	viewer := GatewayViewer(r)
+	out := s.App.Tracks(viewer)
+	WriteJSONCacheable(w, r, 200, core.Obj{"tracks": out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
+}
+
+func (s *Server) handleTrackOne(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	rec, ok := s.App.Track(id, GatewayViewer(r))
+	if !ok {
+		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
+		return
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "track": rec})
+}
+
+func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	dryRun := false
+	if b, ok := body["dry_run"].(bool); ok {
+		dryRun = b
+	}
+	flag := core.Str(body["flag"])
+	val, _ := body["value"].(bool)
+	rec, code, msg, params, accepted, err := s.App.FlagTrack(core.Str(body["id"]), flag, val, dryRun)
+	switch {
+	case errors.Is(err, app.ErrTrackNotFound):
+		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
+	case err != nil:
+		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+	case !accepted:
+		WriteErrC(w, 400, code, msg, params)
+	default:
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "message_code": code, "track": rec})
+	}
+}
+
+func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	ids := core.ParseStringList(body["ids"])
+	flag := core.Str(body["flag"])
+	val, _ := body["value"].(bool)
+	dryRun := false
+	if b, ok := body["dry_run"].(bool); ok {
+		dryRun = b
+	}
+	if len(ids) == 0 {
+		WriteErrC(w, 400, "no_tracks_selected", "未选择曲目", nil)
+		return
+	}
+	res, err := s.App.FlagTracks(ids, flag, val, dryRun)
+	switch {
+	case errors.Is(err, app.ErrUnsupportedFlag):
+		WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, core.Obj{"flag": flag})
+	case err != nil:
+		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+	default:
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": res.Msg, "tracks": res.Tracks, "skipped": res.Skipped,
+			"message_code": res.Code, "message_params": res.Params})
+	}
+}
+
+// registerLibraryRoutes routes: 曲库视图与单曲读取、曲目标记。
+func (s *Server) registerLibraryRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/library", RequireAuth(s.handleLibrary))
+	// 单张专辑：骨架版曲库里没有曲目，前端打开专辑时按 id 补这一张。
+	// 从完整视图里取，不重算，保证和列表里的统计口径一致。
+	mux.HandleFunc("/api/library/album", RequireAuth(s.handleLibraryAlbum))
+	mux.HandleFunc("/api/library/top-dirs", RequireAuth(s.handleLibraryTopDirs))
+	mux.HandleFunc("/api/library/stats", RequireAuth(s.handleLibraryStats))
+	mux.HandleFunc("/api/tracks", RequireAuth(s.handleTracks))
+	// 【兼容 / 排查接口】单首曲目记录：新版界面用 /api/tracks 与专辑详情接口已带回全部曲目数据，
+	// 不再单独调用它；保留给旧页面、书签与外部脚本（网关只读访客按 TrackForViewer 裁剪字段）。
+	mux.HandleFunc("/api/track", RequireAuth(s.handleTrackOne))
+	mux.HandleFunc("/api/track/flag", RequireAuth(s.handleTrackFlag))
+	mux.HandleFunc("/api/track/flag-batch", RequireAuth(s.handleTrackFlagBatch))
+}

@@ -1,0 +1,239 @@
+package intake
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// 改名之后账本必须跟着走：否则撤销指向一个不存在的文件。
+func TestRelocateFollowsRename(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	oldPath := filepath.Join("music", "未知专辑", "某首.flac")
+	newPath := filepath.Join("music", "正确专辑", "某首.flac")
+	if _, err := led.Add(Entry{Source: SourceInbox, Src: oldPath, Dst: oldPath, Size: 100}); err != nil {
+		t.Fatalf("写入记录失败：%v", err)
+	}
+
+	if !led.Relocate(oldPath, newPath) {
+		t.Fatal("改名之后应命中账本")
+	}
+	if e, ok := led.FindByDst(newPath); !ok {
+		t.Fatal("账本没有改到新路径")
+	} else if e.Dst == oldPath {
+		t.Fatal("账本仍指向旧路径")
+	}
+
+	// 落盘要真的写进去，重启进程后不能丢。
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开账本失败：%v", err)
+	}
+	if _, ok := reopened.FindByDst(newPath); !ok {
+		t.Fatal("重新加载后新路径不存在，改名没有落盘")
+	}
+	if _, ok := reopened.FindByDst(oldPath); ok {
+		t.Fatal("重新加载后旧路径仍然存在")
+	}
+}
+
+func TestRelocateIgnoresUnrelated(t *testing.T) {
+	led, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	if led.Relocate(filepath.Join("music", "没记录过.flac"), filepath.Join("music", "新.flac")) {
+		t.Fatal("账本里没有这个文件，不该命中")
+	}
+	if led.Relocate("", "music") {
+		t.Fatal("空路径不该命中")
+	}
+	same := filepath.Join("music", "同名.flac")
+	if _, err := led.Add(Entry{Src: same, Dst: same}); err != nil {
+		t.Fatalf("写入记录失败：%v", err)
+	}
+	if led.Relocate(same, same) {
+		t.Fatal("新旧路径相同时不该改动")
+	}
+	// 已撤销的记录已经退出活跃集合，改名不该再动它。
+	led.Update(led.List(1, "", "")[0].ID, StatusReverted, "")
+	if led.Relocate(same, filepath.Join("music", "别的.flac")) {
+		t.Fatal("已撤销的记录不该再被改名同步")
+	}
+}
+
+// 数据目录变了（测试切临时目录、部署目录迁移）必须重建单例：否则展示与撤销
+// 继续读写旧目录下的 intake.json，用户在「最近入库」里看到的是过期内容。
+func TestDefaultFollowsDataDirChange(t *testing.T) {
+	d1, d2 := t.TempDir(), t.TempDir()
+	t.Setenv("TRIM_PKGVAR", d1)
+	store.InitPaths()
+	if _, err := Default(); err != nil {
+		t.Fatalf("第一个数据目录下打开账本失败：%v", err)
+	}
+
+	t.Setenv("TRIM_PKGVAR", d2)
+	store.InitPaths()
+	led, err := Default()
+	if err != nil {
+		t.Fatalf("切换数据目录后打开账本失败：%v", err)
+	}
+	if _, err := led.Add(Entry{Source: SourceManual, Src: "a.flac", Dst: "a.flac"}); err != nil {
+		t.Fatalf("写入记录失败：%v", err)
+	}
+	// 写盘必须落在新目录，而不是旧实例还指着的 d1。
+	if _, err := os.Stat(filepath.Join(d2, "intake.json")); err != nil {
+		t.Fatalf("账本没有写进新数据目录：%v", err)
+	}
+}
+
+// 回归：账本落盘失败必须能被调用方看见（撤销/改名后重启状态复活）。
+func TestCheckedUpdateReportsSaveError(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	e, err := led.Add(Entry{Source: SourceInbox, Src: "a.flac", Dst: "b.flac", Size: 1})
+	if err != nil {
+		t.Fatalf("写入记录失败：%v", err)
+	}
+	// 把账本目录位置占成一个普通文件：建目录必然失败，落盘也就失败。
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hit, serr := led.UpdateChecked(e.ID, StatusReverted, "x")
+	if !hit {
+		t.Fatal("记录存在时 UpdateChecked 应命中")
+	}
+	if serr == nil {
+		t.Fatal("落盘失败必须返回错误，不能吞掉")
+	}
+	if _, serr := led.RelocateChecked("none", "none2"); serr != nil {
+		t.Fatalf("未命中时不应报错：%v", serr)
+	}
+}
+
+// Clear 也必须把落盘错误交给调用方：重建时没清掉，重启后旧记录就复活了。
+func TestClearReportsSaveError(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	if _, err := led.Add(Entry{Source: SourceInbox, Src: "a.flac", Dst: "b.flac", Size: 1}); err != nil {
+		t.Fatalf("写入记录失败：%v", err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n, cerr := led.Clear()
+	if n != 1 {
+		t.Fatalf("应清掉 1 条，实际 %d", n)
+	}
+	if cerr == nil {
+		t.Fatal("Clear 落盘失败必须返回错误")
+	}
+}
+
+// 「最近入库」待确认队列：只收自动整理产生、还没确认、还在库里的记录。
+func TestQueueOnlyAutoUnreviewedInLibrary(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	auto := Entry{Source: SourceInbox, Src: "in/a.flac", Dst: "lib/a.flac", JobID: "j1"}
+	if _, err := led.Add(auto); err != nil {
+		t.Fatal(err)
+	}
+	// 手动入库（没有 JobID）
+	if _, err := led.Add(Entry{Source: SourceInbox, Src: "in/b.flac", Dst: "lib/b.flac", Note: "手动入库"}); err != nil {
+		t.Fatal(err)
+	}
+	// 自动整理但已确认
+	okEntry := Entry{Source: SourceInbox, Src: "in/c.flac", Dst: "lib/c.flac", JobID: "j1", Review: ReviewOK}
+	if _, err := led.Add(okEntry); err != nil {
+		t.Fatal(err)
+	}
+	// 自动整理但已撤销：文件不在库里，不该再占队列
+	if _, err := led.Add(Entry{Source: SourceInbox, Src: "in/d.flac", Dst: "lib/d.flac", JobID: "j1", Status: StatusReverted}); err != nil {
+		t.Fatal(err)
+	}
+	q := led.Queue(0)
+	if len(q) != 1 || q[0].Src != "in/a.flac" {
+		t.Fatalf("队列应只剩自动整理那条，实际 %+v", q)
+	}
+	if got := led.Queue(1); len(got) != 1 {
+		t.Fatalf("limit 生效后仍应是 1 条，实际 %d", len(got))
+	}
+}
+
+// 确认标记与改路径都要落盘：否则重启后队列又满、撤销又指向旧路径。
+func TestMarkReviewAndRepathedPersist(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	e, err := led.Add(Entry{
+		Source: SourceInbox, Src: "in/a.flac", Dst: "lib/x/a.flac", JobID: "j1",
+		Sidecars: []string{"lib/x/a.lrc", "lib/x/cover.jpg"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hit, serr := led.MarkReview(e.ID, ReviewOK); !hit || serr != nil {
+		t.Fatalf("标记确认应命中且不报错：hit=%v err=%v", hit, serr)
+	}
+	if len(led.Queue(0)) != 0 {
+		t.Fatal("已确认的记录不应再出现在队列里")
+	}
+	if hit, serr := led.MarkReview(e.ID, ReviewPending); !hit || serr != nil {
+		t.Fatalf("取消确认应命中且不报错：hit=%v err=%v", hit, serr)
+	}
+	if len(led.Queue(0)) != 1 {
+		t.Fatal("取消确认后应回到队列")
+	}
+
+	if hit, serr := led.Repathed(e.ID, "lib/y/a.flac", []string{"lib/y/a.lrc"}, "路径已改：a.flac"); !hit || serr != nil {
+		t.Fatalf("改路径应命中且不报错：hit=%v err=%v", hit, serr)
+	}
+	// 重新打开验证落盘
+	led2, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重开账本失败：%v", err)
+	}
+	got, ok := led2.FindByID(e.ID)
+	if !ok {
+		t.Fatal("重开后找不到记录")
+	}
+	if got.Dst != "lib/y/a.flac" || len(got.Sidecars) != 1 || got.Sidecars[0] != "lib/y/a.lrc" {
+		t.Fatalf("新路径/随行文件没有持久化：%+v", got)
+	}
+	if got.Review != ReviewPending || got.Src != "in/a.flac" {
+		t.Fatalf("确认标记或源路径被意外改动：%+v", got)
+	}
+	// 已撤销的记录不能再改路径/确认：文件已经退回原处了。
+	if _, serr := led.UpdateChecked(e.ID, StatusReverted, "撤销"); serr != nil {
+		t.Fatal(serr)
+	}
+	if hit, _ := led.Repathed(e.ID, "lib/z/a.flac", nil, ""); hit {
+		t.Fatal("已撤销的记录不应再被改路径")
+	}
+	if hit, _ := led.MarkReview(e.ID, ReviewOK); hit {
+		t.Fatal("已撤销的记录不应再被确认")
+	}
+}

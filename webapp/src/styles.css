@@ -1,0 +1,7 @@
+/* 乐库医生 · 新版界面样式：入口只做汇总，规则按顺序拆在 ./styles/ 下，由 Vite 按 @import 打包。 */
+@import "./styles/base.css";
+@import "./styles/components.css";
+@import "./styles/overlays.css";
+@import "./styles/responsive.css";
+@import "./styles/additions.css";
+@import "./styles/skin.css";

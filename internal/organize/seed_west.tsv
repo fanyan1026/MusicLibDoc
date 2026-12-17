@@ -1,0 +1,534 @@
+# 欧美歌手 / 组合：主名|国家码|male/female/Group|别名（分号分隔）
+The Beach Boys|US|Group|海滩男孩
+The Doors|US|Group|大门乐队
+Jimi Hendrix|US|male|吉米·亨德里克斯
+Janis Joplin|US|female|詹尼斯·乔普林
+The Who|GB|Group|谁人乐队
+Genesis|GB|Group|创世纪乐队
+Yes|GB|Group|是乐队
+King Crimson|GB|Group|深红之王
+Jethro Tull|GB|Group|杰思罗·塔尔
+Deep Purple|GB|Group|深紫乐队
+Black Sabbath|GB|Group|黑色安息日
+Iron Maiden|GB|Group|铁娘子
+Judas Priest|GB|Group|犹大圣徒
+Motörhead|GB|Group|摩托头
+Guns N' Roses|US|Group|枪炮与玫瑰;GNR
+Bon Jovi|US|Group|邦乔维
+Aerosmith|US|Group|空中铁匠
+Van Halen|US|Group|范·海伦
+Red Hot Chili Peppers|US|Group|红辣椒
+Foo Fighters|US|Group|喷火战机
+Pearl Jam|US|Group|珍珠果酱
+Soundgarden|US|Group|声音花园
+Alice in Chains|US|Group|爱丽丝囚徒
+The Smashing Pumpkins|US|Group|碎南瓜
+Weezer|US|Group|威泽
+Blink-182|US|Group|Blink 182
+Sum 41|CA|Group|Sum41
+My Chemical Romance|US|Group|我的化学浪漫
+Fall Out Boy|US|Group|打倒男孩
+Panic! at the Disco|US|Group|Panic at the Disco
+Paramore|US|Group|帕拉摩尔
+Evanescence|US|Group|伊凡塞斯
+Slipknot|US|Group|活结乐队
+System of a Down|US|Group|堕落体制
+Korn|US|Group|科恩乐队
+Rage Against the Machine|US|Group|暴力反抗机器
+Tool|US|Group|工具乐队
+Deftones|US|Group|盲音
+Nine Inch Nails|US|Group|九寸钉
+The Prodigy|GB|Group|神童乐队
+Massive Attack|GB|Group|大举进攻
+Portishead|GB|Group|波特西黑德
+Moby|US|male|莫比
+Fatboy Slim|GB|male|流线胖小子
+The Chemical Brothers|GB|Group|化学兄弟
+The xx|GB|Group|The XX
+alt-J|GB|Group|Alt J
+Florence + the Machine|GB|Group|弗洛伦斯与机器
+Hozier|IE|male|霍齐尔
+Lewis Capaldi|GB|male|刘易斯·卡帕尔迪
+Shawn Mendes|CA|male|肖恩·蒙德兹
+Charlie Puth|US|male|查理·普斯;断眉
+Post Malone|US|male|波兹·马龙
+Kendrick Lamar|US|male|肯德里克·拉马尔
+J. Cole|US|male|J Cole
+Kanye West|US|male|坎耶·维斯特;Ye
+Jay-Z|US|male|Jay Z
+Eminem|US|male|埃米纳姆;阿姆
+50 Cent|US|male|五角
+Snoop Dogg|US|male|史努比狗狗
+Dr. Dre|US|male|德瑞医生
+Nas|US|male|纳斯
+2Pac|US|male|Tupac;图帕克
+The Notorious B.I.G.|US|male|Biggie
+OutKast|US|Group|Outkast
+A Tribe Called Quest|US|Group|探索一族
+Wu-Tang Clan|US|Group|武当帮
+Missy Elliott|US|female|米西·艾略特
+Lauryn Hill|US|female|劳伦·希尔
+Alicia Keys|US|female|艾丽西亚·凯斯
+John Legend|US|male|约翰·传奇
+Usher|US|male|亚瑟
+Chris Brown|US|male|克里斯·布朗
+Ne-Yo|US|male|尼欧
+Frank Ocean|US|male|弗兰克·奥申
+Tyler, the Creator|US|male|造物主泰勒
+Childish Gambino|US|male|幼稚冈比诺
+Doja Cat|US|female|朵佳·卡特
+Nicki Minaj|US|female|妮琪·米娜
+Cardi B|US|female|卡迪·B
+Megan Thee Stallion|US|female|梅根 Thee 种马;梅根
+Lizzo|US|female|莉佐
+SZA|US|female
+H.E.R.|US|female|HER
+Summer Walker|US|female|萨默·沃克
+Daniel Caesar|CA|male|丹尼尔·凯撒
+Giveon|US|male|吉文
+Steve Lacy|US|male|史蒂夫·莱西
+Dolly Parton|US|female|多莉·帕顿
+Willie Nelson|US|male|威利·纳尔逊
+Kenny Rogers|US|male|肯尼·罗杰斯
+Garth Brooks|US|male|加思·布鲁克斯
+Shania Twain|CA|female|仙妮亚·唐恩
+Tim McGraw|US|male|蒂姆·麦格罗
+Faith Hill|US|female|菲丝·希尔
+Keith Urban|AU|male|凯斯·厄本
+Blake Shelton|US|male|布莱克·谢尔顿
+Miranda Lambert|US|female|米兰达·兰伯特
+Kacey Musgraves|US|female|凯西·马斯格雷夫斯
+Chris Stapleton|US|male|克里斯·斯台普顿
+Luke Bryan|US|male|卢克·布莱恩
+Carrie Underwood|US|female|卡丽·安德伍德
+Brad Paisley|US|male|布拉德·佩斯利
+Reba McEntire|US|female|瑞芭·麦肯泰尔
+Alan Jackson|US|male|艾伦·杰克逊
+George Strait|US|male|乔治·斯特雷特
+Vince Gill|US|male|文斯·吉尔
+Emmylou Harris|US|female|埃米卢·哈里斯
+Alison Krauss|US|female|艾莉森·克劳斯
+Gillian Welch|US|female|吉莉安·韦尔奇
+Miles Davis|US|male|迈尔斯·戴维斯
+John Coltrane|US|male|约翰·柯川
+Bill Evans|US|male|比尔·埃文斯
+Dave Brubeck|US|male|戴夫·布鲁贝克
+Chet Baker|US|male|查特·贝克
+Ella Fitzgerald|US|female|艾拉·费兹杰拉
+Billie Holiday|US|female|比莉·哈乐黛
+Nina Simone|US|female|妮娜·西蒙
+Louis Armstrong|US|male|路易斯·阿姆斯特朗
+Duke Ellington|US|male|艾灵顿公爵
+Count Basie|US|male|贝西伯爵
+Herbie Hancock|US|male|赫比·汉考克
+Oscar Peterson|CA|male|奥斯卡·彼得森
+Stan Getz|US|male|斯坦·盖茨
+Charles Mingus|US|male|查尔斯·明格斯
+Thelonious Monk|US|male|瑟隆尼斯·孟克
+Sarah Vaughan|US|female|莎拉·沃恩
+Dinah Washington|US|female|黛娜·华盛顿
+Nat King Cole|US|male|纳京高
+Norah Jones|US|female|诺拉·琼斯
+Diana Krall|CA|female|戴安娜·克瑞儿
+Michael Bublé|CA|male|麦可·布雷
+Jamie Cullum|GB|male|杰米·卡伦
+Enya|IE|female|恩雅
+Sarah Brightman|GB|female|莎拉·布莱曼
+Il Divo|GB|Group|美声男伶
+Era|FR|Group|时代乐团
+Gregorian|DE|Group|格里高利合唱团
+Vangelis|GR|male|范吉利斯
+Yanni|GR|male|雅尼
+The Cranberries|IE|Group|小红莓乐队;卡百利
+U2|IE|Group|U2乐队
+The Script|IE|Group|脚本乐队
+Snow Patrol|GB|Group|雪警乐队
+Keane|GB|Group|基恩乐队
+Travis|GB|Group|崔维斯
+Stereophonics|GB|Group|立体声乐队
+Manic Street Preachers|GB|Group|狂街传教士
+The Smiths|GB|Group|史密斯乐队
+The Cure|GB|Group|治疗乐队
+Depeche Mode|GB|Group|赶时髦
+New Order|GB|Group|新秩序
+Joy Division|GB|Group|欢乐分队
+The Clash|GB|Group|冲撞乐队
+Sex Pistols|GB|Group|性手枪
+The Kinks|GB|Group|奇想乐队
+The Animals|GB|Group|动物乐队
+Dire Straits|GB|Group|恐怖海峡
+The Police|GB|Group|警察乐队
+Simply Red|GB|Group|就是红
+Wham!|GB|Group|威猛乐队
+George Michael|GB|male|乔治·迈克尔
+Robbie Williams|GB|male|罗比·威廉姆斯
+Rod Stewart|GB|male|洛德·史都华
+Eric Clapton|GB|male|埃里克·克莱普顿;吉他之神
+Mark Knopfler|GB|male|马克·诺夫勒
+Morrissey|GB|male|莫里西
+Damon Albarn|GB|male|达蒙·阿尔本
+Blur|GB|Group|模糊乐队
+Pulp|GB|Group|果浆乐队
+Suede|GB|Group|山羊皮乐队
+Placebo|GB|Group|安慰剂乐队
+Muse|GB|Group|缪斯乐队
+Editors|GB|Group|编辑乐队
+Franz Ferdinand|GB|Group|法兰兹·费迪南
+Kaiser Chiefs|GB|Group|凯撒首领
+The Libertines|GB|Group|浪子乐队
+Kasabian|GB|Group|卡萨比安
+The 1975|GB|Group|1975乐队
+Bastille|GB|Group|巴士底乐队
+Mumford & Sons|GB|Group|蒙福之子
+Ben Howard|GB|male|本·霍华德
+James Blunt|GB|male|詹姆斯·布朗特
+James Arthur|GB|male|詹姆斯·亚瑟
+Tom Odell|GB|male|汤姆·奥德尔
+Rag'n'Bone Man|GB|male|碎布骨人
+Stormzy|GB|male|斯托姆齐
+Skepta|GB|male|斯凯普塔
+FKA twigs|GB|female|FKA Twigs
+Jessie Ware|GB|female|杰西·韦尔
+Jorja Smith|GB|female|乔佳·史密斯
+Amy Winehouse|GB|female|艾米·怀恩豪斯
+Lily Allen|GB|female|莉莉·艾伦
+Kate Bush|GB|female|凯特·布什
+Annie Lennox|GB|female|安妮·蓝妮克丝
+Pet Shop Boys|GB|Group|宠物店男孩
+Eurythmics|GB|Group|韵律操
+Spice Girls|GB|Group|辣妹合唱团
+Take That|GB|Group|接招合唱团
+One Direction|GB|Group|单向组合
+Little Mix|GB|Group|混合甜心
+Girls Aloud|GB|Group|大声女孩
+Sugababes|GB|Group|甜心宝贝
+Blue|GB|Group|蓝色乐队
+Westlife|IE|Group|西城男孩
+Boyzone|IE|Group|男孩特区
+Ronan Keating|IE|male|罗南·基汀
+Britney Spears|US|female|布兰妮;小甜甜
+Christina Aguilera|US|female|克里斯蒂娜·阿奎莱拉
+Jennifer Lopez|US|female|詹妮弗·洛佩兹;JLo
+Katy Perry|US|female|凯蒂·佩里;水果姐
+Kesha|US|female|Ke$ha
+Miley Cyrus|US|female|麦莉·赛勒斯
+Demi Lovato|US|female|黛米·洛瓦托
+Selena Gomez|US|female|赛琳娜·戈麦斯
+Halsey|US|female|海尔希
+Camila Cabello|US|female|卡米拉·卡贝洛
+Olivia Rodrigo|US|female|奥利维亚·罗德里戈
+Sabrina Carpenter|US|female|萨布丽娜·卡彭特
+Gracie Abrams|US|female|格雷西·艾布拉姆斯
+Meghan Trainor|US|female|梅根·特瑞娜
+Pink|US|female|P!nk;粉红佳人
+Kelly Clarkson|US|female|凯莉·克拉克森
+Janet Jackson|US|female|珍妮·杰克逊
+Tina Turner|US|female|蒂娜·特纳
+Diana Ross|US|female|黛安娜·罗斯
+Aretha Franklin|US|female|艾瑞莎·弗兰克林
+Etta James|US|female|埃塔·詹姆斯
+Donna Summer|US|female|唐娜·桑默
+Gloria Gaynor|US|female|格洛丽亚·盖诺
+Cher|US|female|雪儿
+Barbra Streisand|US|female|芭芭拉·史翠珊
+Bruce Springsteen|US|male|布鲁斯·斯普林斯汀
+Tom Petty|US|male|汤姆·佩蒂
+Bob Seger|US|male|鲍勃·西格
+John Mellencamp|US|male|约翰·梅伦坎普
+Billy Joel|US|male|比利·乔
+Stevie Wonder|US|male|史蒂维·旺德
+Marvin Gaye|US|male|马文·盖伊
+Al Green|US|male|艾尔·格林
+Otis Redding|US|male|奥蒂斯·雷丁
+James Brown|US|male|詹姆斯·布朗
+Ray Charles|US|male|雷·查尔斯
+Sam Cooke|US|male|山姆·库克
+Prince|US|male|普林斯
+Lenny Kravitz|US|male|蓝尼·克罗维兹
+Dave Matthews Band|US|Group|戴夫·马修斯乐队
+The Killers|US|Group
+Imagine Dragons|US|Group|梦龙乐队;Imagine Dragon
+OneRepublic|US|Group|共和时代
+The Neighbourhood|US|Group|街区乐队
+twenty one pilots|US|Group|Twenty One Pilots;二十一飞行员
+The Strokes|US|Group|鼓击乐队
+Vampire Weekend|US|Group|吸血鬼周末
+Interpol|US|Group|国际刑警乐队
+The National|US|Group|国民乐队
+Bon Iver|US|male|邦·艾弗
+Sufjan Stevens|US|male|苏夫扬·史蒂文斯
+Fleet Foxes|US|Group|舰队狐狸
+Beach House|US|Group|海滩小屋
+Mac DeMarco|CA|male|麦克·德马科
+Arcade Fire|CA|Group|拱廊之火
+Broken Social Scene|CA|Group|破碎社交场景
+City and Colour|CA|male|城市与色彩
+Feist|CA|female|费斯特
+Metric|CA|Group|米特里克
+Tegan and Sara|CA|Group|泰根与莎拉
+Rush|CA|Group|匆促乐队
+Nickelback|CA|Group|五分钱乐队
+Bryan Adams|CA|male|布莱恩·亚当斯
+Sarah McLachlan|CA|female|莎拉·麦克拉克兰
+Alanis Morissette|CA|female|艾拉妮丝·莫莉塞特
+Nelly Furtado|CA|female|妮莉·费塔朵
+Alessia Cara|CA|female|阿莱西亚·卡拉
+INXS|AU|Group
+Midnight Oil|AU|Group|午夜石油
+Powderfinger|AU|Group
+The Avalanches|AU|Group|雪崩乐队
+Flume|AU|male|弗鲁姆
+Gotye|AU|male|高缇耶
+Vance Joy|AU|male|万斯·乔伊
+5 Seconds of Summer|AU|Group|5SOS
+Fat Freddy's Drop|NZ|Group|Fat Freddys Drop
+The Beths|NZ|Group|贝丝乐队
+
+# ---- 扩充：殿堂级与经典摇滚 ----
+The Beatles|GB|Group|披头士;甲壳虫乐队
+The Rolling Stones|GB|Group|滚石乐队
+Led Zeppelin|GB|Group|齐柏林飞艇
+Pink Floyd|GB|Group|平克·弗洛伊德
+Queen|GB|Group|皇后乐队
+David Bowie|GB|male|大卫·鲍伊
+Elton John|GB|male|埃尔顿·约翰
+Freddie Mercury|GB|male|弗雷迪·墨丘利
+The Yardbirds|GB|Group|庭院鸟乐队
+The Hollies|GB|Group|冬青树乐队
+Bee Gees|GB|Group|比吉斯
+Fleetwood Mac|US|Group|佛利伍麦克
+Eagles|US|Group|老鹰乐队
+Grateful Dead|US|Group|感恩至死
+Jefferson Airplane|US|Group|杰斐逊飞机
+Creedence Clearwater Revival|US|Group|清水乐团;CCR
+Santana|US|Group|桑塔纳
+The Byrds|US|Group|飞鸟乐队
+Buffalo Springfield|US|Group|水牛春田
+Simon & Garfunkel|US|Group|西蒙与加芬克尔
+Paul Simon|US|male|保罗·西蒙
+Bob Dylan|US|male|鲍勃·迪伦
+Neil Young|US|male|尼尔·杨
+Joni Mitchell|CA|female|琼尼·米切尔
+Leonard Cohen|CA|male|莱昂纳德·科恩
+Gordon Lightfoot|CA|male|戈登·莱特富特
+The Band|CA|Group|乐队合唱团
+Stevie Ray Vaughan|US|male|SRV
+B.B. King|US|male|B.B.金
+Buddy Guy|US|male|巴迪·盖伊
+Muddy Waters|US|male|穆迪·沃特斯
+John Lee Hooker|US|male|约翰·李·胡克
+Howlin' Wolf|US|male|嚎叫狼
+Chuck Berry|US|male|查克·贝里
+Little Richard|US|male|小理查德
+Jerry Lee Lewis|US|male|杰瑞·李·刘易斯
+Fats Domino|US|male|胖子多米诺
+Buddy Holly|US|male|巴迪·霍利
+Roy Orbison|US|male|罗伊·奥比森
+Johnny Cash|US|male|约翰尼·卡什
+Hank Williams|US|male|汉克·威廉姆斯
+Patsy Cline|US|female|佩茜·克莱恩
+Ike & Tina Turner|US|Group|艾克与蒂娜
+The Supremes|US|Group|至高无上
+The Temptations|US|Group|诱惑乐队
+The Four Tops|US|Group|四顶尖
+The Jackson 5|US|Group|杰克逊五兄弟
+Michael Jackson|US|male|迈克尔·杰克逊;MJ
+Madonna|US|female|麦当娜;娜姐
+Whitney Houston|US|female|惠特妮·休斯顿
+Mariah Carey|US|female|玛丽亚·凯莉;牛姐
+Celine Dion|CA|female|席琳·迪翁
+Avril Lavigne|CA|female|艾薇儿
+k.d. lang|CA|female|K.D. Lang
+Jann Arden|CA|female|珍·雅顿
+The Weeknd|CA|male|威肯;盆栽哥
+Drake|CA|male|德雷克
+Justin Bieber|CA|male|贾斯汀·比伯
+Death from Above 1979|CA|Group|DFA1979
+# ---- 扩充：英伦/欧美流行与摇滚 ----
+Adele|GB|female|阿黛尔
+Duffy|GB|female|达菲
+Leona Lewis|GB|female|丽安娜·刘易斯
+Kate Nash|GB|female|凯特·纳什
+Ellie Goulding|GB|female|埃利·古尔丁
+Jessie J|GB|female|结石姐
+Rita Ora|GB|female|瑞塔·奥拉
+Dua Lipa|GB|female|杜阿·利帕;啪姐
+Charli XCX|GB|female|查莉XCX
+Sam Smith|GB|male|山姆·史密斯
+Ed Sheeran|GB|male|艾德·希兰;黄老板
+George Ezra|GB|male|乔治·埃兹拉
+Olly Murs|GB|male|奥利·莫尔斯
+Boy George|GB|male|男孩乔治
+Culture Club|GB|Group|文化俱乐部
+Duran Duran|GB|Group|杜兰杜兰
+Spandau Ballet|GB|Group|斯潘道芭蕾
+The Human League|GB|Group|人类联盟
+Tears for Fears|GB|Group|恐惧之泪
+Simple Minds|GB|Group|简单头脑
+The Stone Roses|GB|Group|石玫瑰
+Oasis|GB|Group|绿洲乐队
+Radiohead|GB|Group|电台司令
+Coldplay|GB|Group|酷玩乐队
+The Verve|GB|Group|神韵乐队
+Arctic Monkeys|GB|Group|北极猴子
+Bombay Bicycle Club|GB|Group|孟买自行车俱乐部
+Wolf Alice|GB|Group|狼爱丽丝
+IDLES|GB|Group
+Fontaines D.C.|IE|Group|Fontaines DC
+Niall Horan|IE|male|奈尔·霍兰
+Conan Gray|US|male|柯南·格雷
+Harry Styles|GB|male|哈里·斯泰尔斯
+Zayn|GB|male|泽恩
+Louis Tomlinson|GB|male|路易·汤姆林森
+Liam Payne|GB|male|利亚姆·佩恩
+Atomic Kitten|GB|Group|原子小猫
+# ---- 扩充：美国流行/主流 ----
+Taylor Swift|US|female|泰勒·斯威夫特;霉霉
+Rihanna|US|female|蕾哈娜
+Lady Gaga|US|female|雷迪嘎嘎;嘎嘎
+Ariana Grande|US|female|爱莉安娜·格兰德;A妹
+Billie Eilish|US|female|比莉·艾利什;碧梨
+Lana Del Rey|US|female|拉娜·德雷;打雷姐
+Mary J. Blige|US|female|玛丽·布莱姬
+TLC|US|Group|TLC组合
+Destiny's Child|US|Group|天命真女
+En Vogue|US|Group|时尚
+Salt-N-Pepa|US|Group
+Toni Braxton|US|female|唐妮·布莱斯顿
+Monica|US|female|莫妮卡
+Brandy|US|female|布兰迪
+Aaliyah|US|female|阿莉雅
+Bruno Mars|US|male|布鲁诺·马尔斯;火星哥
+Lil Wayne|US|male|李尔·韦恩
+Travis Scott|US|male|特拉维斯·斯科特
+Anderson .Paak|US|male|安德森·帕克
+Lil Nas X|US|male|李尔·纳斯X
+Jack Harlow|US|male|杰克·哈洛
+PnB Rock|US|male
+Rod Wave|US|male
+NBA YoungBoy|US|male|YoungBoy
+Polo G|US|male
+Glorilla|US|female|GloRilla
+Ice Spice|US|female|冰香料
+Sexyy Red|US|female
+# ---- 扩充：美国摇滚与另类 ----
+Nirvana|US|Group|涅槃乐队
+Stone Temple Pilots|US|Group|石庙向导
+Green Day|US|Group|绿日乐队
+The Offspring|US|Group|后裔乐队
+Linkin Park|US|Group|林肯公园
+Limp Bizkit|US|Group|软饼干
+The White Stripes|US|Group|白色条纹
+The Black Keys|US|Group|黑键乐队
+Kings of Leon|US|Group|莱昂国王
+Maroon 5|US|Group|魔力红
+Tame Impala|AU|Group|驯服黑斑羚
+Phoebe Bridgers|US|female|菲比·布里吉斯
+Lucy Dacus|US|female
+Julien Baker|US|female
+boygenius|US|Group
+Haim|US|Group|海姆
+Japanese Breakfast|US|Group
+Mitski|US|female|米茨基
+St. Vincent|US|female|圣文森特
+Sleater-Kinney|US|Group
+Yeah Yeah Yeahs|US|Group|耶耶耶
+LCD Soundsystem|US|Group
+# ---- 扩充：金属/古典/爵士补充 ----
+Metallica|US|Group|金属乐队
+Megadeth|US|Group|麦加帝斯
+Slayer|US|Group
+Anthrax|US|Group|炭疽
+Pantera|US|Group|潘特拉
+Def Leppard|GB|Group|威豹乐队
+Whitesnake|GB|Group|白蛇
+Ramones|US|Group|雷蒙斯
+The Stooges|US|Group|傀儡乐队
+MC5|US|Group
+AC/DC|AU|Group|ACDC
+Silverchair|AU|Group|银椅
+Wolfmother|AU|Group|狼母
+Sia|AU|female|希雅
+Kylie Minogue|AU|female|凯莉·米洛
+Troye Sivan|AU|male|特洛耶·希文
+Natalie Imbruglia|AU|female|娜塔莉·安博莉亚
+Crowded House|NZ|Group|拥挤房屋
+Lorde|NZ|female|洛德
+# ---- 扩充：欧洲与拉丁 ----
+Daft Punk|FR|Group|蠢朋克
+Justice|FR|Group|正义
+Air|FR|Group|空气
+Phoenix|FR|Group|凤凰乐队
+Christine and the Queens|FR|female
+Juliette Armanet|FR|female
+Indila|FR|female|安迪拉
+Stromae|BE|male|斯特罗马
+Angèle|BE|female|安琪儿
+Jacques Brel|BE|male|雅克·布雷尔
+Serge Gainsbourg|FR|male|塞尔日·甘斯布
+Yves Montand|FR|male|伊夫·蒙当
+Charles Aznavour|FR|male|查尔斯·阿兹纳吾尔
+Mylène Farmer|FR|female|米莲·法莫
+Vanessa Paradis|FR|female|凡妮莎·帕拉迪
+Carla Bruni|FR|female|卡拉·布吕尼
+Johnny Hallyday|FR|male|约翰尼·哈里戴
+Rammstein|DE|Group|战车乐队
+Tokio Hotel|DE|Group|东京旅馆
+Nena|DE|female|妮娜
+Herbert Grönemeyer|DE|male
+Xavier Naidoo|DE|male
+Sarah Connor|DE|female|莎拉·康纳
+Helene Fischer|DE|female|海伦·菲舍尔
+Andrea Bocelli|IT|male|安德烈·波切利
+Luciano Pavarotti|IT|male|帕瓦罗蒂
+Enrico Caruso|IT|male|卡鲁索
+Eros Ramazzotti|IT|male|埃罗斯·拉马佐蒂
+Laura Pausini|IT|female|劳拉·普西妮
+Mina|IT|female|米娜
+Zucchero|IT|male|祖切罗
+Tiziano Ferro|IT|male|蒂齐亚诺·费罗
+Mahmood|IT|male
+Maneskin|IT|Group|Måneskin
+Julio Iglesias|ES|male|胡里奥·伊格莱西亚斯
+Enrique Iglesias|ES|male|安立奎·伊格莱西亚斯
+Alejandro Sanz|ES|male|亚历杭德罗·桑斯
+Rosalía|ES|female|罗莎莉亚
+Pablo Alborán|ES|male|巴勃罗·阿尔博兰
+David Bisbal|ES|male|大卫·比斯巴尔
+Nino Bravo|ES|male
+Camilo Sesto|ES|male
+Rocío Jurado|ES|female
+Shakira|CO|female|夏奇拉
+Ricky Martin|PR|male|瑞奇·马丁
+Pitbull|US|male|皮普保罗
+Daddy Yankee|PR|male|洋基老爹
+Bad Bunny|PR|male|坏兔子
+J Balvin|CO|male|J·巴尔文
+Karol G|CO|female|卡罗尔G
+Maluma|CO|male|马鲁马
+Ozuna|PR|male|奥祖纳
+Anuel AA|PR|male
+Romeo Santos|US|male|罗密欧·桑托斯
+Marc Anthony|US|male|马克·安东尼
+Luis Fonsi|PR|male|路易斯·冯西
+Nicky Jam|US|male|尼基·詹姆
+Becky G|US|female|贝基G
+Selena Quintanilla|US|female|赛琳娜
+Gloria Estefan|US|female|格洛丽亚·伊斯特芬
+Thalía|MX|female|塔利亚
+Paulina Rubio|MX|female|宝琳娜·鲁比奥
+Julieta Venegas|MX|female|胡丽叶塔·韦内加斯
+Café Tacvba|MX|Group|咖啡塔克瓦
+Maná|MX|Group|马纳
+Los Lobos|US|Group|狼群
+Caetano Veloso|BR|male|卡耶塔诺·维罗索
+Gilberto Gil|BR|male|吉尔伯托·吉尔
+Tom Jobim|BR|male|汤姆·若宾
+João Gilberto|BR|male|若昂·吉尔伯托
+Sérgio Mendes|BR|male|塞尔吉奥·门德斯
+Sepultura|BR|Group|埋葬乐队
+Anitta|BR|female|安妮塔
+Ivete Sangalo|BR|female|伊维特·桑加洛
+Michel Teló|BR|male|米歇尔·特洛
+Gusttavo Lima|BR|male
+Luan Santana|BR|male

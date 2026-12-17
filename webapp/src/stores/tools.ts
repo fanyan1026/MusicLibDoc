@@ -1,0 +1,93 @@
+/**
+ * 三个工作台页面共用的数据层：待整理、音轨分割、最近入库。
+ *
+ * 左侧列表面板和右侧内容区读的是同一份数据，所以拉取放在 store 里，
+ * 页面之间切换不会重复请求，也不会出现两边状态不一致。
+ */
+import { create } from "zustand";
+import { get } from "../api/client";
+import type { CueItem, IntakePayload, OrganizePreview } from "../api/types";
+
+type ToolsState = {
+  pending: OrganizePreview | null;
+  pendingError: string;
+  pendingLoading: boolean;
+  loadPending: () => Promise<void>;
+
+  cueItems: CueItem[];
+  cueDir: string;
+  cueError: string;
+  cueLoading: boolean;
+  loadCue: () => Promise<void>;
+
+  intake: IntakePayload | null;
+  intakeScope: "pending" | "confirmed";
+  intakeError: string;
+  intakeLoading: boolean;
+  loadIntake: (scope?: "pending" | "confirmed") => Promise<void>;
+
+  /** 待整理页当前选中的源目录（空 = 全部）。 */
+  folder: string;
+  setFolder: (dir: string) => void;
+};
+
+export const useTools = create<ToolsState>((set, getState) => ({
+  pending: null as OrganizePreview | null,
+  pendingError: "",
+  pendingLoading: false,
+
+  loadPending: async () => {
+    set({ pendingLoading: true, pendingError: "" });
+    try {
+      const data = await get<OrganizePreview>("/api/organize/preview");
+      set({ pending: data, pendingLoading: false });
+    } catch (e) {
+      set({ pending: null, pendingError: (e as Error).message, pendingLoading: false });
+    }
+  },
+
+  cueItems: [],
+  cueDir: "",
+  cueError: "",
+  cueLoading: false,
+
+  loadCue: async () => {
+    set({ cueLoading: true, cueError: "" });
+    try {
+      const data = await get<{ items: CueItem[]; dir?: string }>("/api/cue/list");
+      set({ cueItems: data.items || [], cueDir: data.dir || "", cueLoading: false });
+    } catch (e) {
+      set({ cueItems: [], cueError: (e as Error).message, cueLoading: false });
+    }
+  },
+
+  intake: null,
+  intakeScope: "pending",
+  intakeError: "",
+  intakeLoading: false,
+
+  loadIntake: async (scope) => {
+    const useScope = scope || getState().intakeScope;
+    set({ intakeLoading: true, intakeError: "", intakeScope: useScope });
+    try {
+      const data = await get<IntakePayload>(`/api/intake/recent?scope=${useScope}&limit=200`);
+      set({ intake: data, intakeLoading: false });
+    } catch (e) {
+      set({ intake: null, intakeError: (e as Error).message, intakeLoading: false });
+    }
+  },
+
+  folder: "",
+  setFolder: (dir) => set({ folder: dir }),
+}));
+
+/** 待整理的源目录分组，左侧列表面板与内容区都用它。 */
+export function pendingFolders(preview: OrganizePreview | null): Array<{ dir: string; count: number }> {
+  const map = new Map<string, number>();
+  (preview?.items || []).forEach((it) => {
+    const src = (it.src || "").replace(/\\/g, "/");
+    const dir = src.includes("/") ? src.slice(0, src.lastIndexOf("/")) : src;
+    map.set(dir, (map.get(dir) || 0) + 1);
+  });
+  return Array.from(map, ([dir, count]) => ({ dir, count })).sort((a, b) => a.dir.localeCompare(b.dir));
+}

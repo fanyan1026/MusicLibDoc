@@ -1,0 +1,160 @@
+# 架构说明
+
+## 总览
+
+```text
+浏览器 / 飞牛桌面 iframe
+        │
+        ▼
+飞牛统一网关 /app/MusicLibDoc/
+        │  $TRIM_APPDEST/app.sock -> $TRIM_PKGVAR/app.sock
+        ▼
+MusicLibDoc（Go 单文件）
+├── HTTP API / 静态页面
+├── 应用服务层（读模型缓存 + 视图投影 + 曲库写标记）
+├── 扫描与检测
+├── 歌词源适配（LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗）
+├── 候选打分与选择
+├── 本地修复与内嵌歌词
+├── 后台任务队列
+└── 数据目录
+    ├── config.json
+    ├── tracks.sqlite（默认曲库索引；JSON 回退时为 tracks.json）
+    ├── backups/
+    ├── audit.jsonl
+    └── MusicLibDoc.log
+        │
+        ▼
+NAS 音乐库（只读写配置范围内的音频 / .lrc）
+```
+
+## 为什么是 Go 单文件
+
+- NAS 上不需要 Python 运行时和第三方库。
+- 部署只有一个二进制，升级和回滚简单。
+- 前端通过 `go:embed` 打进二进制，静态资源和版本绑定。
+- 默认不监听公网；FPK 下通过 Unix Socket 接入飞牛网关。
+
+## 源码分层
+
+运行时仍是单个二进制，但源码按依赖方向分层，编译期由包边界强制执行：
+
+| 层 | 位置 | 职责 | 允许依赖 |
+|---|---|---|---|
+| 纯算法 | `internal/core` | 歌词解析、繁简转换、拼音相似度、匹配打分、通用取值 | 仅标准库 |
+| 状态 | `internal/store` | 路径、配置/曲库读写、会话码、备份、操作审计、缓存与锁 | `core` |
+| 音频文件 | `internal/media` | 标签读写（FLAC / MP3 / M4A）、内嵌封面缩略图、M4A box 重排 | `core`、`store` |
+| 外部源 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词与封面；平台清单、Cookie 键、能力标志都出自这里的注册表 | `core`、`store` |
+| 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider` |
+| 扫描 | `internal/scan` | 目录遍历、命名/艺人解析、检测、曲库视图 | `core`、`store`、`media`、`provider`、`match` |
+| 专辑元数据 | `internal/albummeta` | 平台专辑搜索/详情缓存、槽位解析、标签刮削 | 以上各层 |
+| 修复动作 | `internal/fix` | 歌词/标签/改名等本地修复动作 | 以上各层 |
+| 通知 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
+| 任务 | `internal/jobs` | 扫描/下载/修复任务队列、监听、自动刮削、预览核对 | 以上各层 |
+| 应用服务 | `internal/app` | HTTP 层的应用服务：曲库读模型（带 revision 的投影缓存）、单曲与批量标记写入、库根候选 | 以上各层 |
+| HTTP | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听缓存；handler 是 `Server` 的方法，依赖从字段注入 | 以上各层 |
+| 入口 | `cmd/musiclibdoc`（`package main`） | 参数解析、一次性管理动作、依赖装配 | 以上各层 |
+
+依赖方向严格单向：`cmd → httpapi → app → jobs → fix/albummeta → scan/match → media/provider → store → core`。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
+
+`internal/httpapi` 不再持有包级服务实例：`type Server struct { App *app.Service }`，`NewServer()` 给生产实现，测试可以自己造实例换实现；`Handler(assets)` 只是 `NewServer().Routes(assets)` 的薄壳。
+
+`cmd/musiclibdoc` 中的 `compat_*.go` 是兼容层：保留旧的函数名和类型名，把调用委托给新包。新代码应直接引用各 `internal` 包的导出 API，不再扩充兼容层。
+
+大文件按职责进一步拆分：`jobs_*.go`（队列/查询/任务）、`scan_*.go`（命名/艺人/检测/扫描）、`albummeta_*.go`（网络/规则/接口）、`app/*.go`（service 只管缓存与失效，library / tracks / topdirs / viewer 各管一域）、`server_*.go`（鉴权/工具/网关/各业务域），`main.go` 只负责参数解析、一次性管理动作和服务装配。
+
+## 加一个平台
+
+1. 新建 `internal/provider/provider_<name>.go`，实现 `Source` 的 `Search` / `Lyric` / `AlbumSearch`（按平台实际情况，缺能力就留空）。
+2. 在 `internal/provider/source.go` 的 `sources` 切片里登记一行：`Label`、`Aliases`、`CookieKey`、`CookieHint`、`Priority`、`NeedsContact`。
+3. 需要默认配置项就在 `internal/store/provider_keys.go` 加键。
+4. 前端不用改：平台开关、Cookie 行、专辑平台下拉都从 `/api/sources` 的注册表快照渲染。
+5. 跑 `python tools\check_platforms.py`；若基线里没有新文件名，用 `--update` 确认是有意新增。
+
+## 加一个接口域
+
+1. 逻辑进 `internal/app` 的新文件（例如 `app/album.go`），读模型带缓存、写操作写完后调 `InvalidateLibrary()`。
+2. HTTP 侧新开 `server_<域>.go`，handler 写成 `func (s *Server) handleX(...)`，只做参数解析、错误码映射、响应写出。
+3. 路由在同一个文件里的 `func (s *Server) registerXRoutes(mux *net/http.ServeMux)` 注册，再到 `server.go` 的 `Routes` 里加一行。
+4. 跑 `go build ./...`、对应包测试、`python tools\check_structure.py`、`python tools\check_i18n.py`（新增错误文本要用 `code + params`）。
+
+## 启动路径
+
+### FPK
+
+`fpk/cmd/main` 负责启动 / 停止 / 状态检查：
+
+- 读取 `$TRIM_PKGVAR/port`，非法值回退 `8899`。
+- 真实 socket 监听 `$TRIM_PKGVAR/app.sock`；安装目录 `$TRIM_APPDEST/app.sock` 是指向它的软链。`ui/config` 的相对 `gatewaySocket = app.sock` 只能写相对路径（绝对 `/var/apps/.../var/app.sock` 会被飞牛以 `path must stay inside application target` 拒绝）。真机对照确认：删掉 `/var/apps/<appname>/app.sock` 后网关仍返回 200，飞牛实际用的是安装目录软链，不需要再往 `/var/apps` 写额外软链。
+- 数据目录为 `$TRIM_PKGVAR`。
+- 进程 PID 写入 `$TRIM_PKGVAR/app.pid`，启动脚本输出写入 `$TRIM_PKGVAR/server.log`，应用日志写入 `$TRIM_PKGVAR/MusicLibDoc.log`。
+
+### 直接运行
+
+`main.go` 支持 `--port`、`--data-dir`、`--socket`、`--serve` 等参数，默认数据目录为可执行文件旁的 `data/`。
+
+## 网关与鉴权
+
+- 桌面入口通过飞牛统一网关 `/app/MusicLibDoc/` 打开。
+- 网关请求会带 `X-Trim-Userid`；应用只在确认请求来自 Unix Socket 时信任该头。
+- 网关内直接使用飞牛登录身份，不要求重复登录乐库医生。
+- 局域网直连 `http://NAS:8899` 仍使用应用自己的管理员账号 / 密码会话。
+- 会话 Cookie `ld_sess`：7 天无操作失效，最长 30 天（绝对上限）；网关 SSO 不签发该 Cookie，不受这两个时限影响。
+
+## 数据模型
+
+`config.json` 保存配置；`tracks.sqlite` 是默认曲库索引。只有设置 `MUSICLIB_STORE=json` 时才退回 `tracks.json`；旧数据首次启动会从 `tracks.json` 迁移到 SQLite。`tracks.json` 仍是旧 Python 版迁移来源，配置结构保持兼容，便于迁移。
+
+曲目记录主要字段：
+
+- `id`、`path`、`rel`、`name`
+- `title`、`artist`、`album`、`duration`
+- `lrc_path`、`lrc_name`、`lrc_encoding`、`lrc_lines`
+- `album_id`、`artist_id`、`artist_aliases`
+- `issues`、`status`、`fixed_actions`
+- `manual` / `perfect` / `verify` 等人工标记
+
+## 任务队列
+
+`jobs_*.go` 提供：
+
+- 扫描
+- 下载 / 匹配歌词
+- 一键修复 / 批量修复
+- 全自动整理
+- 核对歌词内容
+- 试听缓存相关任务
+
+任务有状态、进度、日志、汇总和取消。写入类任务默认先备份，失败时记录原因并继续处理其他曲目。
+
+## 匹配流程
+
+1. 扫描阶段读取音频标签、时长和同名 `.lrc`。
+2. 候选阶段向已启用的歌词源发起搜索。
+3. `choose.go` 按标题、歌手、专辑、时长、语言版本等维度打分。
+4. 低于 `min_match_score` 的候选不自动写入。
+5. 平台专辑能定位到单曲槽位时优先使用槽位歌词；否则回退搜索择优。
+6. 写入前备份，写入后复检并保留人工标记。
+
+## 路径安全
+
+- `music_dirs` 必须是存在的绝对路径，不能是根目录。
+- 音频、歌词、封面、试听缓存路径都必须在音乐库目录内。
+- 符号链接会解析后校验，指向音乐库外则拒绝。
+- 改名失败会回滚音频，避免留下指向旧路径的记录。
+
+## 前端
+
+`webapp/src` 的 React + Vite 工程产出 `cmd/musiclibdoc/web/dist`（单入口 SPA：只有 `index.html` 一份壳与 `assets/` 带哈希资产，`/login.html` 也由服务端返回同一份 `index.html`，前端 `main.tsx` 按路径渲染登录页或主界面），与共用的 `web/i18n.js` 一起通过 `go:embed` 打进二进制。旧的 `web/login.html`、`web/index.html`、`web/style.css`、`web/native/` 分段模块与 `tools/build_web.py` 已删除，静态服务只认 dist，dist 缺失时入口直接 404。界面支持：
+
+- 飞牛 iframe 内嵌窗口
+- 浅色 / 深色两套皮肤、跟随系统、主题色与透明度毛玻璃
+- 桌面与窄屏断点
+- 设置面板、任务详情、候选弹窗、歌词预览 / 编辑
+
+## 已知边界
+
+- 飞牛音乐、网易云、QQ 音乐的接口和风控会变化，匹配失败时需要看日志和接口体检。
+- 歌词匹配是启发式打分，不保证 100% 正确；批量写入前建议先小范围试跑。
+- 纯音乐、DJ 串烧、现场版、剪辑版等特殊曲目可能需要人工核对或标记。
+- 应用不提供公网鉴权层；公网暴露需要额外的反向代理和安全策略。

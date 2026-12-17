@@ -1,0 +1,211 @@
+{
+  "limits": {
+    "max_file_lines": 600,
+    "max_func_lines": 60,
+    "max_pkg_files": 40
+  },
+  "files": {},
+  "funcs": {
+    "internal/albummeta/albummeta_api.go:ResolveAlbumsEx": {
+      "lines": 116,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/albummeta/albummeta_resolve.go:TrackMatchCandidates": {
+      "lines": 97,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/albummeta/albummeta_resolve.go:resolvePy": {
+      "lines": 68,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/core/lrc_bilingual.go:bilingualPairs": {
+      "lines": 85,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/core/matchrules.go:EnrichCandidates": {
+      "lines": 94,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/core/pysim.go:ScoreCandidatePy": {
+      "lines": 67,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/cue/tags.go:TagAndRename": {
+      "lines": 79,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/fix/fix_audio.go:ActRenameAudio": {
+      "lines": 63,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/fix/fix_lrc_file.go:ActFixLrcMeta": {
+      "lines": 73,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server.go:migrateAlbumMetaAfterReid": {
+      "lines": 79,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server.go:recomputeAlbumIDsForRecs": {
+      "lines": 76,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_cue.go:handleCueSplit": {
+      "lines": 71,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_gateway_auth.go:sameOriginWrite": {
+      "lines": 61,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_organize.go:handleOrganizePreview": {
+      "lines": 79,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_play_cache.go:PlayCacheGCKeep": {
+      "lines": 70,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_regions.go:handleRegionForget": {
+      "lines": 64,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_serve_audio.go:ServeAudio": {
+      "lines": 74,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_serve_audio.go:flacStripPictures": {
+      "lines": 86,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server_serve_audio.go:probeStream": {
+      "lines": 73,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/jobs_cue.go:StartCueSplit": {
+      "lines": 72,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/jobs_cue.go:StartCueTag": {
+      "lines": 66,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/jobs_integrity.go:evaluateIntegrityDetail": {
+      "lines": 63,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/jobs_manager.go:NewJob": {
+      "lines": 63,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/jobs_quickfix.go:StartQuickFix": {
+      "lines": 66,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/preview.go:PreviewAlbumDownloadWithCfg": {
+      "lines": 89,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/verify.go:CheckTrack": {
+      "lines": 92,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/watch_scan.go:triggerWatchAutoScrape": {
+      "lines": 62,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/cover.go:ServeCover": {
+      "lines": 62,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/cover.go:finishCoverThumb": {
+      "lines": 67,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/dsd.go:ReadDFF": {
+      "lines": 94,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/ogg.go:ReadOgg": {
+      "lines": 85,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/tags.go:ReadAudio": {
+      "lines": 61,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/tags_flac.go:ReadFLAC": {
+      "lines": 67,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/tags_id3_read.go:ReadMP3": {
+      "lines": 64,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/tags_id3_read.go:parseID3Frames": {
+      "lines": 83,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/tags_id3_read.go:parseID3v22": {
+      "lines": 64,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/tags_m4a.go:ReadM4A": {
+      "lines": 64,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/wav_ape.go:readLibraryAudio": {
+      "lines": 63,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/write_tags.go:writeAudioTagsWithCover": {
+      "lines": 87,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/media/write_tags.go:writeTagsWithLibrary": {
+      "lines": 92,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/organize/organize_region_map.go:AlignRegionMap": {
+      "lines": 63,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/organize/seed.go:loadSeedArtists": {
+      "lines": 64,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/organize/style.go:DetectTemplate": {
+      "lines": 86,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/organize/style.go:shapeToTemplate": {
+      "lines": 74,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/provider/cover.go:FetchCoverImage": {
+      "lines": 61,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/provider/provider_qq.go:qqLegacySearch": {
+      "lines": 66,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/scan/scan_artist.go:parseArtist": {
+      "lines": 68,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/scan/scan_library_build.go:coalesceAlbumIDs": {
+      "lines": 74,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/store/dirprobe.go:probeOneRootFull": {
+      "lines": 88,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/store/repo_sqlite.go:Load": {
+      "lines": 85,
+      "why": "历史巨型函数，待按步骤拆分"
+    }
+  },
+  "pkgs": {}
+}

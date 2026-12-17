@@ -1,0 +1,14 @@
+package httpapi
+
+import "github.com/fanyan1026/MusicLibDoc/internal/app"
+
+// Server 是 HTTP 层的依赖载体：handler 都是它的方法，依赖从字段进来。
+// 测试可自己 NewServer() 后替换 App，不必改包级全局。
+type Server struct {
+	App *app.Service
+}
+
+// NewServer 返回生产实现：应用服务层用默认真实实现。
+func NewServer() *Server {
+	return &Server{App: app.New()}
+}

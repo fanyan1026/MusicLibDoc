@@ -1,0 +1,205 @@
+package main
+
+// HTTP 服务装配：网关 Unix Socket 与局域网 TCP 端口共用同一套 handler。
+// 超时配置与旧版保持一致。
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func removeStaleSocket(path string) error {
+	st, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if st.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("路径已存在且不是 Unix Socket，拒绝删除：%s", path)
+	}
+	// 先探活：能连上说明另一个实例正在监听（典型是双实例启动），此时删掉
+	// 旧 socket 会让两个进程同时写 config/tracks/intake，必须拒绝。
+	if alive, derr := socketAlive(path); derr == nil && alive {
+		return fmt.Errorf("已有进程在监听该 Socket（疑似重复启动），拒绝删除：%s", path)
+	}
+	return os.Remove(path)
+}
+
+// socketAlive 用一次短超时拨号判断 Unix Socket 背后是否还有进程。
+func socketAlive(path string) (bool, error) {
+	conn, err := net.DialTimeout("unix", path, 300*time.Millisecond)
+	if err != nil {
+		return false, err
+	}
+	_ = conn.Close()
+	return true, nil
+}
+
+// waitJobsIdle 给后台任务一个收尾窗口：标签写入是「staging → rename」，
+// 扫描/整理还在写库或改名时直接退出会留下 .mltx 留底或中间态。
+// 只等有限时间，长扫描不必把停止流程拖到超时。
+func waitJobsIdle(limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		if !jobs.ScanJobBusy.Load() && !jobs.FixJobBusy.Load() &&
+			!jobs.AutoJobBusy.Load() && !jobs.DownloadJobBusy.Load() {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	store.Logf("WARN", "仍有后台任务在运行，已到关闭等待上限，强制退出")
+}
+
+// listenerError 说明是哪一步没占上坑。step 是只进启动日志的中文前缀，
+// 不是 API 响应文案，所以故意不走错误码体系（文禁只拦会进界面的文本）。
+type listenerError struct {
+	step string
+	err  error
+}
+
+func (e *listenerError) Error() string { return e.step + e.err.Error() }
+func (e *listenerError) Unwrap() error { return e.err }
+
+// openListeners 按「先 TCP、后网关 Socket」的顺序占坑，任一失败都释放已开的监听器
+// 并把失败步骤交给调用方打印。
+//
+// 顺序很重要：若先替换 socket、最后才发现端口被旧进程占用，新进程退出后网关指向
+// 的是新 socket 文件，而旧进程的监听 fd 还挂在已 unlink 的旧 inode 上，
+// 桌面图标会一直 ECONNREFUSED。端口冲突必须发生在动 gateway 之前。
+func openListeners(bind string, port int, socketPath string) (net.Listener, net.Listener, error) {
+	tcpLn, err := net.Listen("tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
+	if err != nil {
+		return nil, nil, &listenerError{"监听 TCP 端口失败：", err}
+	}
+	if socketPath == "" {
+		return tcpLn, nil, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(socketPath), 0o750); err != nil {
+		_ = tcpLn.Close()
+		return nil, nil, &listenerError{"创建网关 Socket 目录失败：", err}
+	}
+	if err := removeStaleSocket(socketPath); err != nil {
+		_ = tcpLn.Close()
+		return nil, nil, &listenerError{"清理网关 Socket 失败：", err}
+	}
+	gwLn, err := net.Listen("unix", socketPath)
+	if err != nil {
+		_ = tcpLn.Close()
+		return nil, nil, &listenerError{"监听网关 Socket 失败：", err}
+	}
+	if err := os.Chmod(socketPath, 0o600); err != nil {
+		_ = gwLn.Close()
+		_ = tcpLn.Close()
+		return nil, nil, &listenerError{"设置网关 Socket 权限失败，拒绝以默认权限继续监听：", err}
+	}
+	return tcpLn, gwLn, nil
+}
+
+func startServers(port int, bind, socketPath string) {
+	// 官方授权路径：系统设置里授权给本应用的目录自动成为音乐目录候选。
+	store.AdoptAuthorizedPaths()
+	httpapi.LoadLoginState()
+	h := httpapi.Handler(webFS)
+
+	addr := net.JoinHostPort(bind, strconv.Itoa(port))
+	tcpLn, gwLn, err := openListeners(bind, port, socketPath)
+	if err != nil {
+		fmt.Println(err.Error())
+		store.SyncLogs()
+		os.Exit(1)
+	}
+
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      10 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    1 << 20,
+	}
+	var gwSrv *http.Server
+	if gwLn != nil {
+		// 飞牛统一网关：只监听数据目录 app.sock，由飞牛校验登录态后转发。
+		// 同一进程仍保留 TCP 端口，供应用中心端口检查和局域网直连使用。
+		gwSrv = &http.Server{
+			Handler:           httpapi.WithGatewayPrefix(h, httpapi.GatewayPrefix),
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       60 * time.Second,
+			WriteTimeout:      10 * time.Minute,
+			IdleTimeout:       2 * time.Minute,
+			MaxHeaderBytes:    1 << 20,
+		}
+		fmt.Printf("MusicLibDoc %s gateway on unix:%s%s (data: %s)\n", VERSION, socketPath, httpapi.GatewayPrefix, store.DataDir())
+	}
+	fmt.Printf("MusicLibDoc %s listening on http://%s (data: %s)\n", VERSION, addr, store.DataDir())
+	log.Printf("ready")
+	jobs.StartMusicWatcher()
+	// 自动入库默认关闭，开启后每分钟检查一次「待整理」；只搬识别完整且无冲突的文件。
+	jobs.StartAutoIngest()
+
+	// SIGTERM/SIGINT 优雅退出：先停止接受新请求，等在途请求收尾，再刷日志。
+	// 否则升级/容器停止直接 kill，.mltx 事务留底、改名中间态和最后几行日志都会丢。
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	exitCode := runServers(ctx, srv, tcpLn, gwSrv, gwLn)
+	store.SyncLogs()
+	if exitCode != 0 {
+		os.Exit(exitCode)
+	}
+}
+
+// runServers 阻塞运行监听器，直到 ctx 结束（收到退出信号）或某个监听器报错，
+// 返回进程退出码。拆成独立函数是为了让「优雅关闭」这条路径能进测试：
+// main 里的信号订阅不可注入，而这里只依赖传入的 ctx。
+func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv *http.Server, gwLn net.Listener) int {
+	errCh := make(chan error, 2)
+	go func() {
+		if err := srv.Serve(tcpLn); err != nil && err != http.ErrServerClosed {
+			errCh <- err
+		}
+	}()
+	if gwSrv != nil {
+		go func() {
+			if err := gwSrv.Serve(gwLn); err != nil && err != http.ErrServerClosed {
+				errCh <- err
+			}
+		}()
+	}
+
+	exitCode := 0
+	select {
+	case <-ctx.Done():
+		store.Logf("INFO", "收到退出信号，正在优雅关闭（等待在途请求收尾）")
+	case err := <-errCh:
+		store.Logf("ERROR", "服务异常退出："+err.Error())
+		exitCode = 1
+	}
+
+	shCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if gwSrv != nil {
+		_ = gwSrv.Shutdown(shCtx)
+	}
+	_ = srv.Shutdown(shCtx)
+	if ctx.Err() != nil {
+		waitJobsIdle(20 * time.Second)
+	}
+	return exitCode
+}

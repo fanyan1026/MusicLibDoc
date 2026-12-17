@@ -1,0 +1,190 @@
+/** 目录视图「下载歌词」：按所选曲目所属专辑逐张检索，列出本地/平台行数并可展开歌词，勾选后写盘。 */
+import { useEffect, useRef, useState } from "react";
+import { post, waitJob } from "../../api/client";
+import { Badge, Modal } from "../../components";
+import { useUi } from "../../stores/ui";
+import type { Job, Track } from "../../api/types";
+import { n, pickList, s, type Row } from "./common";
+import { PV_PICKABLE, pvLines, pvMeta, type PVItem } from "./lyricsPreview";
+
+export function LyricsListModal({
+  tracks,
+  onClose,
+  onDone,
+}: {
+  tracks: Track[];
+  onClose: () => void;
+  onDone?: () => void;
+}) {
+  const [items, setItems] = useState<PVItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState("");
+  const [openText, setOpenText] = useState<Record<string, boolean>>({});
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    let live = true;
+    (async () => {
+      const ids = new Set(tracks.map((t) => t.id));
+      const albumIds = Array.from(new Set(tracks.map((t) => s(t.album_id)).filter(Boolean)));
+      if (!albumIds.length) {
+        setError("所选曲目没有所属专辑，无法检索平台歌词");
+        setLoading(false);
+        return;
+      }
+      try {
+        const jobs = await Promise.all(
+          albumIds.map(async (aid) => {
+            const j = await post<Job>("/api/album/download/preview", { album_id: aid });
+            return waitJob(j.id, 120000);
+          }),
+        );
+        if (!live) return;
+        const merged: PVItem[] = [];
+        const errs: string[] = [];
+        jobs.forEach((j, i) => {
+          if (!j) {
+            errs.push(`专辑 ${albumIds[i]} 检索超时`);
+            return;
+          }
+          const sum = (j.summary || {}) as Row;
+          if (j.status === "failed" || j.status === "error") {
+            errs.push(s(sum.message) || j.message || `专辑 ${albumIds[i]} 检索失败`);
+            return;
+          }
+          const rows = pickList(sum, ["items", "rows"]) as unknown as PVItem[];
+          if (sum.matched !== true) {
+            errs.push(s(sum.message) || "所选曲目的专辑还没有匹配平台专辑，先回专辑页点「匹配专辑」");
+          }
+          rows.forEach((it) => {
+            if (ids.has(it.id)) merged.push(it);
+          });
+        });
+        setItems(merged);
+        setError(errs.join("；"));
+        setSel(new Set(merged.filter((it) => it.action === "download").map((it) => it.id)));
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      } finally {
+        if (live) setLoading(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // 只在打开弹窗时检索一次，tracks 变化（重新勾选）由调用方关掉重开。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const pickable = items.filter((it) => PV_PICKABLE.includes(it.action || ""));
+  const toggle = (id: string) => {
+    setSel((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const allPickable = pickable.length > 0 && pickable.length === sel.size;
+
+  const download = async () => {
+    if (!sel.size) {
+      useUi.getState().toastWarn("先勾选要下载的曲目");
+      return;
+    }
+    setBusy("download");
+    try {
+      await post("/api/download", {
+        ids: Array.from(sel),
+        mode: "selected",
+        overwrite_ids: items.filter((it) => sel.has(it.id) && it.status !== "missing").map((it) => it.id),
+      });
+      useUi.getState().toastOk(`已提交歌词下载：${sel.size} 首，进度见任务条`);
+      onDone?.();
+      onClose();
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <Modal
+      title="下载歌词"
+      subtitle={`已选 ${tracks.length} 首 · 勾选要写盘的曲目`}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="muted pv-count">{`可写 ${pickable.length} 首 · 已选 ${sel.size} 首`}</span>
+          <button
+            className="btn ghost"
+            disabled={!pickable.length}
+            onClick={() => setSel(allPickable ? new Set() : new Set(pickable.map((it) => it.id)))}
+          >
+            {allPickable ? "取消全选" : "全选可写"}
+          </button>
+          <button className="btn primary" disabled={!sel.size || busy === "download"} onClick={() => void download()}>
+            {sel.size ? `执行下载 · ${sel.size} 首` : "执行下载"}
+          </button>
+        </>
+      }
+    >
+      {loading ? <p className="muted">正在逐首检索平台歌词…</p> : null}
+      {!loading && error ? <p className="error">{error}</p> : null}
+      {!loading && !items.length && !error ? <p className="muted">所选曲目没有可下载的歌词候选。</p> : null}
+      {items.length ? (
+        <div className="rows">
+          {items.map((it) => {
+            const meta = pvMeta(it);
+            const can = PV_PICKABLE.includes(it.action || "");
+            const cand = it.candidate;
+            const open = !!openText[it.id];
+            const text = s(cand?.text) || s(it.local?.text);
+            const score = Number(cand?.score) || 0;
+            return (
+              <div key={it.id} className={`row${sel.has(it.id) ? " pv-pick-on" : ""}`}>
+                <div className="row-main">
+                  <label className="pv-row-pick">
+                    <input type="checkbox" checked={sel.has(it.id)} disabled={!can} onChange={() => toggle(it.id)} />
+                    <strong className="ellipsis">{it.name || "未命名"}</strong>
+                  </label>
+                  <span className="muted ellipsis">
+                    {`本地 ${n(it.local?.lines)} 行 · 平台候选 ${n(cand?.lines)} 行${
+                      cand?.source ? `（${s(cand.source)}${score ? ` · ${score.toFixed(1)} 分` : ""}）` : ""
+                    }${it.reason ? ` · ${s(it.reason)}` : ""}`}
+                  </span>
+                </div>
+                <div className="row-tags">
+                  <Badge kind={meta.kind}>{meta.label}</Badge>
+                </div>
+                <div className="row-actions">
+                  {text ? (
+                    <button
+                      type="button"
+                      className="btn tiny ghost"
+                      onClick={() => setOpenText((o) => ({ ...o, [it.id]: !o[it.id] }))}
+                    >
+                      {open ? "收起歌词" : "看歌词"}
+                    </button>
+                  ) : null}
+                </div>
+                {open && text ? (
+                  <pre className="cand-lyrics">
+                    {pvLines(text)
+                      .map((l) => `${l.time ? `${l.time} ` : ""}${l.body}`)
+                      .join("\n")}
+                  </pre>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </Modal>
+  );
+}

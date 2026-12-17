@@ -1,0 +1,6 @@
+#!/bin/bash
+# 安装前：不做任何目录创建。
+# fnOS 会在安装流程中创建并授权 TRIM_PKGVAR；此时平台可能还没建好数据目录。
+# 数据目录与 backups 由 install_callback / cmd/main 以 root 兜底创建并 chown。
+set -u
+exit 0

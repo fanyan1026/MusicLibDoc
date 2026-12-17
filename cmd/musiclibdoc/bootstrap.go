@@ -1,0 +1,179 @@
+package main
+
+// 命令行的一次性管理动作。逻辑与旧版 main 内嵌代码逐字一致，
+// 只是从入口函数里挪出来，让 main 只负责装配与调度。
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/notify"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// init 把 main 提供的曲库存取、日志与人工标记实现注入 internal/scan、
+// internal/match 与 internal/albummeta，避免这些包反向依赖 main。
+func init() {
+	// 平台清单也在这里单向注入 store：store 不能 import provider（provider 依赖
+	// store 的日志），所以由装配层把注册表推给它。配置默认键、Cookie 白名单、
+	// 预览缓存键从此都跟着注册表走，新增平台不必再改 store。
+	store.SetProviderKeys(provider.Names(), provider.CookieKeys())
+	httpapi.Logf = store.Logf
+	notify.Logf = store.Logf
+	jobs.Logf = store.Logf
+	scan.Logf = store.Logf
+	fix.Logf = store.Logf
+	scan.CloneObj = core.CloneObj
+	scan.ManualOf = fix.ManualOf
+	scan.ApplyManual = fix.ApplyManual
+	scan.ApplyVerdict = fix.ApplyVerdict
+	scan.ApplyCompare = fix.ApplyCompare
+	scan.TrackList = jobs.TrackList
+	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
+
+	match.TrackList = jobs.TrackList
+	match.LoadAlbumMeta = albummeta.LoadAlbumMeta
+	match.TrackSlotMap = albummeta.TrackSlotMap
+	match.AlbumSongsMeta = albumSongsMeta
+
+	albummeta.TrackList = jobs.TrackList
+	albummeta.TrackByID = jobs.TrackByID
+	albummeta.SaveTrackBatch = jobs.SaveTrackBatch
+	albummeta.RecheckTrack = jobs.RecheckTrack
+	albummeta.ApplyManual = fix.ApplyManual
+	albummeta.ManualOf = fix.ManualOf
+	albummeta.Logf = store.Logf
+}
+
+// albumSongsMeta 把平台专辑详情转成曲目表对象列表；没有详情时返回 nil。
+func albumSongsMeta(cfg Obj, source, albumID string) []interface{} {
+	det := albummeta.AlbumDetailFor(cfg, source, albumID)
+	if det == nil || len(det.SongsMeta) == 0 {
+		return nil
+	}
+	out := make([]interface{}, 0, len(det.SongsMeta))
+	for _, s := range det.SongsMeta {
+		out = append(out, Obj{"id": s.ID, "name": s.Name, "duration": s.Duration})
+	}
+	return out
+}
+
+// applyMusicDirFlags 处理 --add-music-dir / --set-music-dirs。
+// 返回 false 表示动作已完成且不需要继续起服务。
+func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
+	if addMusicDir == "" && setMusicDirs == "" {
+		return true
+	}
+	cfg := store.LoadConfig()
+	var dirs []string
+	src := addMusicDir
+	if setMusicDirs != "" {
+		src = setMusicDirs
+		dirs = nil
+	} else {
+		dirs = append(dirs, store.MusicDirs(cfg)...)
+	}
+	for _, part := range strings.FieldsFunc(src, func(r rune) bool { return r == '\n' || r == '\r' || r == ';' }) {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		dup := false
+		for _, d := range dirs {
+			if d == p {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			dirs = append(dirs, p)
+		}
+	}
+	cfg["music_dirs"] = toAnySlice(dirs)
+	if _, ok := cfg["providers"]; !ok {
+		// 首次写配置时平台清单来自注册表，新增平台不用再回来补这里。
+		names := provider.Names()
+		m := Obj{}
+		for _, n := range names {
+			m[n] = true
+		}
+		cfg["providers"] = m
+	}
+	if _, ok := cfg["min_match_score"]; !ok {
+		cfg["min_match_score"] = 65
+	}
+	if err := store.SaveConfig(cfg); err != nil {
+		fmt.Println("写入音乐目录失败：", err)
+		os.Exit(1)
+	}
+	fmt.Println("音乐目录已保存：", strings.Join(dirs, " | "))
+	return serve
+}
+
+// applyAdminFlags 处理 --set-username / --set-password。
+func applyAdminFlags(setUsername, adminPass string, serve bool) bool {
+	if setUsername == "" && adminPass == "" {
+		return true
+	}
+	cfg := store.LoadConfig()
+	if user := strings.TrimSpace(setUsername); user != "" {
+		cfg["username"] = user
+	}
+	if adminPass != "" {
+		if msg := httpapi.PasswordPolicyError(adminPass); msg != "" {
+			fmt.Println(msg)
+			os.Exit(1)
+		}
+		store.SetPassword(cfg, adminPass)
+		store.ClearSetupCode(cfg)
+		cfg["must_change_password"] = false
+		store.RemoveInitialPasswordFile()
+	}
+	if err := store.SaveConfig(cfg); err != nil {
+		fmt.Println("写入管理员账号失败：", err)
+		os.Exit(1)
+	}
+	fmt.Println("管理员账号已保存：", store.CfgStr(cfg, "username"))
+	return serve
+}
+
+// applyResetAuth 处理 --reset-auth。
+func applyResetAuth(resetAuth string, present, serve bool) bool {
+	if !present {
+		return true
+	}
+	cfg := store.LoadConfig()
+	if resetAuth == "" {
+		delete(cfg, "access_token")
+		delete(cfg, "access_token_hash")
+		delete(cfg, "must_change_password")
+	} else {
+		if msg := httpapi.PasswordPolicyError(resetAuth); msg != "" {
+			fmt.Println(msg)
+			os.Exit(1)
+		}
+		store.SetPassword(cfg, resetAuth)
+		cfg["must_change_password"] = false
+	}
+	if err := store.SaveConfig(cfg); err != nil {
+		fmt.Println("重置失败：", err)
+		os.Exit(1)
+	}
+	if resetAuth == "" {
+		fmt.Println("已清除登录密码：下次启动会重新生成内置 admin 账号和随机初始密码")
+	} else {
+		store.RemoveInitialPasswordFile()
+		fmt.Println("已重置登录密码（config.json 中保存的是哈希，不是明文）")
+	}
+	fmt.Println("账号：", store.CfgStr(store.LoadConfig(), "username"))
+	return serve
+}

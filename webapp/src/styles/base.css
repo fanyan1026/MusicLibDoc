@@ -1,0 +1,498 @@
+/* 皮肤变量、全局重置与布局骨架（顶栏 / 侧栏 / 内容区头部）。 */
+
+/* 乐库医生 · 新版界面样式
+ *
+ * 一套灰阶主题，深浅两色只换变量；
+ * 布局用 grid 定骨架，任何页面内部滚动都在 .main 里，不锁 body。
+ */
+
+:root {
+  --bg: #f6f7f8;
+  --panel: #ffffff;
+  --panel-2: #fbfbfc;
+  --line: #e3e5e8;
+  --line-strong: #d2d5d9;
+  --text: #1c1f23;
+  --text-2: #5c636b;
+  --text-3: #8a9099;
+  --accent: #2f6fed;
+  --accent-weak: #eaf1fe;
+  --ok: #1f8f5f;
+  --ok-weak: #e7f5ee;
+  --warn: #a76a12;
+  --warn-weak: #fdf2e2;
+  --bad: #c0392b;
+  --bad-weak: #fdecea;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 12px 32px rgba(16, 24, 40, 0.08);
+  --radius: 10px;
+  --rail-w: 252px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #16181b;
+  --panel: #1d2024;
+  --panel-2: #23262b;
+  --line: #2c3036;
+  --line-strong: #3a3f46;
+  --text: #e8eaed;
+  --text-2: #b1b7bf;
+  --text-3: #868d96;
+  --accent: #5b8ef5;
+  --accent-weak: #1f2a3d;
+  --ok: #4fc08d;
+  --ok-weak: #1c2b24;
+  --warn: #e3a44b;
+  --warn-weak: #2e2718;
+  --bad: #ef7a6c;
+  --bad-weak: #33201e;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* 长路径 / 长文件名 / 长哈希在窄容器里断行，别把列宽和整页顶宽。
+   .ellipsis 自带 white-space:nowrap，优先级更高，仍按省略号截断。 */
+.log-line,
+.hints li,
+.field-hint,
+.table td,
+.row-main strong,
+.row-main span,
+.modal-body p,
+.card-sec p {
+  overflow-wrap: anywhere;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.55 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* ---------- 布局骨架 ---------- */
+
+.app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 10px 18px;
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: 0.3px;
+}
+
+.brand p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.stats {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.stats::-webkit-scrollbar {
+  display: none;
+}
+
+.stats div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  white-space: nowrap;
+}
+
+.stats dt {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.stats dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+
+/* ---------- 顶栏扫描：增量/强制全量 的小菜单 + 进度条 ---------- */
+
+.scan-ctl {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+
+.scan-ctl .scan-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  white-space: nowrap;
+}
+
+.scan-ctl .scan-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  padding: 4px 7px;
+}
+
+.scan-main.scanning {
+  cursor: progress;
+  background: var(--accent-weak);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--accent);
+}
+
+.scan-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 240px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+
+.scan-menu-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+}
+
+.scan-menu-item:hover,
+.scan-menu-item:focus-visible {
+  background: var(--accent-weak);
+  outline: none;
+}
+
+.scan-menu-item strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.scan-menu-item span {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.scan-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 4px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.scan-strip .bar {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s linear;
+}
+
+.scan-strip-text {
+  position: absolute;
+  right: 10px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--text-3);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* ---------- 左栏：九项 + 固定高度列表 ---------- */
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+
+.rail-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rail-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  text-decoration: none;
+  font-size: 13.5px;
+  border: 1px solid transparent;
+}
+
+.rail-item:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.rail-item.active {
+  background: var(--accent-weak);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.rail-ico {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.rail-ico svg {
+  width: 18px;
+  height: 18px;
+}
+
+.rail-list {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rail-row {
+  display: flex;
+  text-decoration: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  text-align: left;
+  flex: none;
+}
+
+/* 列表上方工具条：筛选框 + 排序切换，固定不滚，列表仍在下面吃掉剩余高度。 */
+.rail-tools {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 8px 8px 2px;
+}
+
+.rail-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-2);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.rail-search:focus {
+  border-color: var(--accent);
+}
+
+.rail-sort {
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.rail-row:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.rail-row.active {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.rail-tip {
+  margin: 6px 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ---------- 内容区 ---------- */
+
+.main {
+  min-width: 0;
+  min-height: 0;
+  /* 页面只在纵向滚：长路径/长标题不应该让主区域能左右拖。 */
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 16px 20px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.pane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+/* 标题块给个下限，避免按钮一多就把「任务列表」挤成一字一行。 */
+.pane-head > div:not(.pane-actions) {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.pane-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.pane-head p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+}
+
+.pane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 页面头的一排动作：ghost 也给出实体边框，避免桌面端看起来像一串散落的文字。 */
+.pane-actions .btn.ghost {
+  border-color: var(--line);
+  background: var(--panel-2);
+  color: var(--text-2);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.spacer {
+  flex: 1;
+}
+

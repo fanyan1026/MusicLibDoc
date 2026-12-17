@@ -1,0 +1,452 @@
+package jobs
+
+// 自动入库：下载器把文件丢进「待整理」后，服务端定时扫描这个目录，
+// 只把「艺人/专辑/标题识别得出来、目标路径可算、不会覆盖同名文件」的曲目
+// 自动放进音乐库；缺标签、路径冲突、来源不稳定的文件一律原地不动。
+// 每次只处理一小批，避免 NAS 上突然几千首把磁盘和扫描槽位打满。
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/notify"
+	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+const (
+	autoIngestInterval = 60 * time.Second
+	autoIngestBatch    = 20
+)
+
+var autoIngestOnce sync.Once
+
+// 完整性校验失败的文件按「路径 + 大小 + 修改时间」记忆：文件没变化前
+// 不重复跑 ffmpeg；用户补完文件后指纹变化，会自然重试。
+var autoIngestIntegrityFailures sync.Map
+
+// stat 失败时拿不到大小/修改时间，用不可能出现的负数指纹表示「路径不可读」。
+var ingestStatErrorSig = integrityFailureSig{Size: -1, MTime: -1}
+
+// notifiedFailure 记一次「已通知」的失败及发生时间。
+type notifiedFailure struct {
+	Sig integrityFailureSig
+	At  time.Time
+}
+
+// 已通知过的失败指纹：路径冲突、权限不足这类失败每轮都会重试，文件会一直
+// 留在待整理。同一个文件版本只通知一次，避免每 60 秒重复推送同一条。
+var autoIngestNotifiedFailures sync.Map
+
+// 清理节流：失败记录很少，不需要每分钟都去 stat 一遍。
+var ingestNotifiedPruneAt time.Time
+
+func noteIngestFailure(path string, sig integrityFailureSig) bool {
+	if prev, ok := autoIngestNotifiedFailures.Load(path); ok {
+		if nf, ok := prev.(notifiedFailure); ok && nf.Sig == sig {
+			return false
+		}
+	}
+	autoIngestNotifiedFailures.Store(path, notifiedFailure{Sig: sig, At: time.Now()})
+	return true
+}
+
+// pruneNotifiedFailures 在文件被删除/改动后清掉「已通知」结论，
+// 让下一次真实失败仍能通知；最多每小时扫一次。
+func pruneNotifiedFailures() {
+	now := time.Now()
+	if now.Sub(ingestNotifiedPruneAt) < time.Hour {
+		return
+	}
+	ingestNotifiedPruneAt = now
+	autoIngestNotifiedFailures.Range(func(k, v any) bool {
+		path, ok := k.(string)
+		if !ok {
+			autoIngestNotifiedFailures.Delete(k)
+			return true
+		}
+		nf, ok := v.(notifiedFailure)
+		if !ok {
+			autoIngestNotifiedFailures.Delete(path)
+			return true
+		}
+		st, err := os.Stat(path)
+		if err != nil {
+			// 只有文件真的不在了才遗忘。EACCES/EIO 等仍要保留记录，
+			// 否则不可读的文件会每轮被当成「新失败」重复通知。
+			if errors.Is(err, fs.ErrNotExist) {
+				autoIngestNotifiedFailures.Delete(path)
+			}
+			return true
+		}
+		if st.IsDir() || integritySigOf(st.Size(), st.ModTime().Unix()) != nf.Sig {
+			autoIngestNotifiedFailures.Delete(path)
+		}
+		return true
+	})
+}
+
+// pruneIntegrityFailures 清理已经失效的失败缓存：文件删掉/改名/被补完，
+// 或者大小、修改时间变化，都应该丢掉旧结论，下一轮重新判定。
+func pruneIntegrityFailures() {
+	autoIngestIntegrityFailures.Range(func(k, v any) bool {
+		path, ok := k.(string)
+		if !ok {
+			autoIngestIntegrityFailures.Delete(k)
+			return true
+		}
+		memo, ok := v.(integrityMemo)
+		st, err := os.Stat(path)
+		if !ok || err != nil || st.IsDir() || memo.Sig != integritySigOf(st.Size(), st.ModTime().Unix()) {
+			autoIngestIntegrityFailures.Delete(path)
+		}
+		return true
+	})
+}
+
+// StartAutoIngest 启动后台轮询。开关在配置里（organize.auto_ingest），默认关闭。
+func StartAutoIngest() {
+	autoIngestOnce.Do(func() {
+		go func() {
+			// 启动后先等一轮，让扫描/登录等初始化完成，不要抢启动时的磁盘。
+			timer := time.NewTimer(autoIngestInterval)
+			defer timer.Stop()
+			for range timer.C {
+				runAutoIngestOnce()
+				timer.Reset(autoIngestInterval)
+			}
+		}()
+	})
+}
+
+// autoIngestRun 是一轮自动入库的执行状态：配置、规划结果、账本与计数。
+type autoIngestRun struct {
+	cfg core.Obj
+	org core.Obj
+	res *organize.CollectResult
+
+	delay           time.Duration
+	deleteSource    bool
+	verifyIntegrity bool
+	ffmpegPath      string
+	led             *intake.Ledger
+	reverted        map[string]int64
+
+	placed, skipped, failed, newFailed int
+	processed, integrityChecks         int
+	firstFail                          string
+	// 本轮落位过的目录：结束后登记补扫，否则监控关闭 / 远程挂载时
+	// 「已入库 N 首」只是账本状态，曲库里一首都不会出现。
+	rescanDirs map[string]bool
+}
+
+// runAutoIngestOnce 跑一轮自动入库：每分钟由定时器调用，不占任务队列。
+func runAutoIngestOnce() {
+	r := &autoIngestRun{}
+	r.run()
+}
+
+func (r *autoIngestRun) run() {
+	if !r.prepare() {
+		return
+	}
+	// 与扫描/手动整理共用槽位：拿到后必须在整轮结束时释放。
+	defer ScanJobBusy.Store(false)
+	if !r.openLedger() {
+		return
+	}
+	// 清掉已经删除/改名/被补完的失败缓存，避免 sync.Map 只增不减。
+	// 文件还在但大小或修改时间变了，也删除，让下一轮重新校验。
+	pruneIntegrityFailures()
+	pruneNotifiedFailures()
+	r.collectLoop()
+	r.notify()
+	r.requestRescan()
+}
+
+// requestRescan 把本轮落位过的目录交给补扫队列；ScanJobBusy 还握在手里，
+// 常驻循环会在槽位释放后再跑。
+func (r *autoIngestRun) requestRescan() {
+	if len(r.rescanDirs) == 0 {
+		return
+	}
+	dirs := make([]string, 0, len(r.rescanDirs))
+	for d := range r.rescanDirs {
+		dirs = append(dirs, d)
+	}
+	sort.Strings(dirs)
+	RequestRescan(dirs...)
+}
+
+// prepare 读配置、确认开关、抢扫描槽位并规划待整理目录。
+func (r *autoIngestRun) prepare() bool {
+	r.cfg = store.LoadConfig()
+	org, ok := r.cfg["organize"].(core.Obj)
+	if !ok || !core.Truthy(org["auto_ingest"]) {
+		return false
+	}
+	r.org = org
+	// 与扫描/手动整理共用槽位：正在扫描时这一轮直接跳过，下一分钟再试。
+	if !ScanJobBusy.CompareAndSwap(false, true) {
+		return false
+	}
+	res, err := organize.Collect(r.cfg, organize.DefaultLimit)
+	if err != nil {
+		store.Logf("WARN", "Auto import: failed to read inbox: "+err.Error())
+		ScanJobBusy.Store(false)
+		return false
+	}
+	r.res = res
+	r.delay = autoIngestDelay(org)
+	r.deleteSource = true
+	if v, ok := org["delete_source"].(bool); ok {
+		r.deleteSource = v
+	}
+	r.verifyIntegrity = true
+	if v, ok := org["verify_integrity"].(bool); ok {
+		r.verifyIntegrity = v
+	}
+	if !r.verifyIntegrity {
+		return true
+	}
+	p, ferr := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
+	if ferr != nil {
+		// 开着完整性校验却找不到 ffmpeg 时不能放行：宁可原地等配置，
+		// 也不要把可能只写了一半的文件搬进乐库。
+		warnFFmpegMissing("自动入库已暂停：完整性校验开启，但" + ferr.Error())
+		ScanJobBusy.Store(false)
+		return false
+	}
+	r.ffmpegPath = p
+	return true
+}
+
+// openLedger 取入库账本与「已被撤销」集合。账本不可用时不搬任何文件。
+func (r *autoIngestRun) openLedger() bool {
+	led, err := intake.Default()
+	if err != nil {
+		store.Logf("WARN", "Auto import: intake ledger unavailable; not moving any files this run: "+err.Error())
+		return false
+	}
+	r.led = led
+	// 用户刚撤销回待整理的文件不能再自动搬一遍，否则「撤销」永远撤不掉。
+	r.reverted = autoIngestReverted(led)
+	return true
+}
+
+// collectLoop 逐项过三关（撤销/未就绪/完整性）后落位，每轮最多落 autoIngestBatch 首。
+func (r *autoIngestRun) collectLoop() {
+	for _, it := range r.res.Items {
+		if r.processed >= autoIngestBatch {
+			return
+		}
+		if !r.accept(it) {
+			continue
+		}
+		ok, stop := r.integrityGate(it)
+		if stop {
+			return
+		}
+		if !ok {
+			continue
+		}
+		r.processed++
+		r.placeOne(it)
+	}
+}
+
+// accept 判断这一项是否该处理：撤销过的与还没稳定的都跳过。
+func (r *autoIngestRun) accept(it organize.Item) bool {
+	if autoIngestWasReverted(it.Src, r.reverted) {
+		r.skipped++
+		return false
+	}
+	if !autoIngestReady(it, r.delay) {
+		r.skipped++
+		return false
+	}
+	return true
+}
+
+// integrityGate 完整性校验前置：读大小/时间 → 命中失败缓存则跳过（不再解码）
+// → 解码预算用尽则停止本轮 → 判 OK/Bad/Unknown。
+//
+// 返回 (是否可继续落位, 是否停止本轮)。命中失败缓存不计入解码预算：
+// 否则坏文件会占满预算，把后面的正常文件永久饿住。
+func (r *autoIngestRun) integrityGate(it organize.Item) (bool, bool) {
+	if !r.verifyIntegrity {
+		return true, false
+	}
+	st, statErr := os.Stat(it.Src)
+	if statErr != nil {
+		r.recordFail(it.Src, ingestStatErrorSig, fileBase(it.Src)+"："+statErr.Error(), true)
+		return false, false
+	}
+	sig := integritySigOf(st.Size(), st.ModTime().Unix())
+	if prev, ok := autoIngestIntegrityFailures.Load(it.Src); ok {
+		if m, ok := prev.(integrityMemo); ok && m.Sig == sig {
+			// 上次已经判定不完整/无法判定，文件还是原样：不再重复解码。
+			r.skipped++
+			return false, false
+		}
+	}
+	if r.integrityChecks >= autoIngestBatch {
+		return false, true
+	}
+	r.integrityChecks++
+	status, reason := evaluateIntegrity(r.ffmpegPath, it.Src)
+	if status == integrityOK {
+		autoIngestIntegrityFailures.Delete(it.Src)
+		return true, false
+	}
+	autoIngestIntegrityFailures.Store(it.Src, integrityMemo{Sig: sig, Status: status, Reason: reason})
+	if status != integrityBad {
+		r.skipped++
+		store.Logf("WARN", fmt.Sprintf("Auto import: cannot determine integrity for %s; left in place: %s", fileBase(it.Src), reason))
+		return false, false
+	}
+	// 判定不完整：计入失败并留第一条原因，但不写「已通知」缓存（沿用原口径）。
+	r.recordFail(it.Src, integritySigOf(st.Size(), st.ModTime().Unix()), fileBase(it.Src)+"："+reason, false)
+	store.Logf("WARN", fmt.Sprintf("Auto import: %s failed the integrity check; left in place: %s", fileBase(it.Src), reason))
+	return false, false
+}
+
+// placeOne 落位一首并记账；统计按落位结果分三类。
+func (r *autoIngestRun) placeOne(it organize.Item) {
+	st, statErr := os.Stat(it.Src)
+	if statErr != nil {
+		r.recordFail(it.Src, ingestStatErrorSig, fileBase(it.Src)+"："+statErr.Error(), true)
+		return
+	}
+	failSig := integritySigOf(st.Size(), st.ModTime().Unix())
+	out := organize.ExecuteItem(it, organize.ExecOptions{DeleteSource: r.deleteSource, Root: r.res.Root})
+	switch out.Status {
+	case organize.ExecPlaced:
+		r.placed++
+		if d := filepath.Dir(out.Item.Dst); d != "" && d != "." {
+			if r.rescanDirs == nil {
+				r.rescanDirs = map[string]bool{}
+			}
+			r.rescanDirs[filepath.Clean(d)] = true
+		}
+		// 已经成功落位，旧的失败记录不再有意义。
+		autoIngestNotifiedFailures.Delete(it.Src)
+		if _, err := r.led.Add(intake.Entry{
+			Source:    intake.SourceAuto,
+			Src:       it.Src,
+			Dst:       it.Dst,
+			Size:      st.Size(),
+			Status:    intake.StatusPlaced,
+			Sidecars:  out.Sidecars,
+			Note:      "自动入库",
+			NoteParts: []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
+		}); err != nil {
+			store.Logf("WARN", "Auto import: failed to record the intake (file already placed): "+err.Error())
+		}
+	case organize.ExecFailed:
+		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"："+out.Note, true)
+		store.Logf("WARN", fmt.Sprintf("Auto import: %s failed: %s", filepath.Base(it.Src), out.Note))
+	default:
+		r.skipped++
+	}
+}
+
+// recordFail 记一次失败：失败数 +1；countNew 时按「同一文件同一签名只通知一次」
+// 的规则累加 newFailed 并留下第一条原因。
+func (r *autoIngestRun) recordFail(src string, sig integrityFailureSig, detail string, countNew bool) {
+	r.failed++
+	if !countNew || !noteIngestFailure(src, sig) {
+		return
+	}
+	r.newFailed++
+	if r.firstFail == "" {
+		r.firstFail = detail
+	}
+}
+
+// notify 只在真的有动作时打日志与发通知。
+func (r *autoIngestRun) notify() {
+	if r.placed > 0 {
+		store.Logf("INFO", fmt.Sprintf("Auto import: placed %d, skipped %d, failed %d", r.placed, r.skipped, r.failed))
+	}
+	if r.placed > 0 || r.newFailed > 0 {
+		notify.SendIngestNotification(r.placed, r.failed, r.firstFail)
+	}
+}
+
+// autoIngestReverted 收集「已被用户撤销」的源路径与撤销时间。
+// 文件名/修改时间没有变化时，这些文件不再自动入库：撤销是用户的明确决定。
+func autoIngestReverted(led *intake.Ledger) map[string]int64 {
+	out := map[string]int64{}
+	for _, e := range led.List(0, "", "") {
+		if e.Status != intake.StatusReverted || strings.TrimSpace(e.Src) == "" {
+			continue
+		}
+		k := filepath.Clean(e.Src)
+		if e.At > out[k] {
+			out[k] = e.At
+		}
+	}
+	return out
+}
+
+// autoIngestWasReverted 判断文件是否在撤销之后没再变化。
+// 用户重新放一份同名但更新的文件进来时，仍允许自动入库。
+func autoIngestWasReverted(src string, reverted map[string]int64) bool {
+	if len(reverted) == 0 || src == "" {
+		return false
+	}
+	at, ok := reverted[filepath.Clean(src)]
+	if !ok {
+		return false
+	}
+	st, err := os.Stat(src)
+	if err != nil {
+		return false
+	}
+	return st.ModTime().Unix() <= at
+}
+
+// autoIngestReady 只放行「无阻塞、无冲突、来源文件已经写完」的条目。
+// 标签缺标题/专辑/艺人会被规划层标成 Blocked，这里自然不进库。
+func autoIngestReady(it organize.Item, delay time.Duration) bool {
+	if it.Blocked || it.Conflict != "" || it.Dst == "" || it.Src == "" {
+		return false
+	}
+	st, err := os.Stat(it.Src)
+	if err != nil || st.IsDir() || st.Size() == 0 {
+		return false
+	}
+	if delay > 0 && time.Since(st.ModTime()) < delay {
+		return false
+	}
+	return true
+}
+
+func autoIngestDelay(org core.Obj) time.Duration {
+	sec := 120
+	switch v := org["auto_ingest_delay"].(type) {
+	case float64:
+		sec = int(v)
+	case int:
+		sec = v
+	case int64:
+		sec = int(v)
+	}
+	if sec < 30 {
+		sec = 30
+	}
+	if sec > 3600 {
+		sec = 3600
+	}
+	return time.Duration(sec) * time.Second
+}

@@ -1,0 +1,140 @@
+package provider
+
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+func TestProviderOnAndCookie(t *testing.T) {
+	if !ProviderOn(core.Obj{}, "netease") {
+		t.Fatal("未配置 providers 时应默认开启")
+	}
+	cfg := core.Obj{"providers": core.Obj{"netease": false}}
+	if ProviderOn(cfg, "netease") {
+		t.Fatal("显式关闭的源不应开启")
+	}
+	if !ProviderOn(cfg, "qq") {
+		t.Fatal("未单独配置的源应默认开启")
+	}
+	lr := core.Obj{"providers": core.Obj{}, "lrclib": core.Obj{"enabled": false}}
+	if ProviderOn(lr, "lrclib") {
+		t.Fatal("lrclib.enabled=false 应关闭")
+	}
+	if got := ProviderCookie(core.Obj{}, "qq"); got != "" {
+		t.Fatalf("无 Cookie 配置应返回空：%q", got)
+	}
+	if got := ProviderCookie(core.Obj{"cookies": core.Obj{"qq": "a=1"}}, "qq"); got != "a=1" {
+		t.Fatalf("Cookie=%q", got)
+	}
+}
+
+func TestMergeTranslation(t *testing.T) {
+	lyric := "[00:01.00]Hello\n[00:03.00]World"
+	trans := "[00:01.00]你好\n[00:03.00]世界"
+	out := MergeTranslation(lyric, trans)
+	if !strings.Contains(out, "Hello") || !strings.Contains(out, "你好") ||
+		!strings.Contains(out, "World") || !strings.Contains(out, "世界") {
+		t.Fatalf("合并结果缺少原文或译文：%q", out)
+	}
+	if got := MergeTranslation(lyric, ""); got != lyric {
+		t.Fatalf("无译文应原样返回：%q", got)
+	}
+	if got := MergeTranslation(lyric, "no timestamp"); got != lyric {
+		t.Fatalf("无时间戳译文不应改动：%q", got)
+	}
+}
+
+func TestQqLoginUinFromCookie(t *testing.T) {
+	cases := map[string]string{
+		"uin=o12345; other=1":   "12345",
+		"a=1; p_uin=67890; b=2": "67890",
+		"p_uin=o%31%32%33":      "123",
+		"":                      "0",
+		"a=1; b=2":              "0",
+		"uin=not-a-number":      "0",
+	}
+	for ck, want := range cases {
+		if got := QqLoginUinFromCookie(ck); got != want {
+			t.Errorf("QqLoginUinFromCookie(%q)=%q，应为 %q", ck, got, want)
+		}
+	}
+}
+
+func TestQqMusicKeyCreatedAt(t *testing.T) {
+	if got := QqMusicKeyCreatedAt("a=1; psrf_musickey_createtime=1700000000; b=2"); got != 1700000000 {
+		t.Fatalf("创建时间=%d", got)
+	}
+	if got := QqMusicKeyCreatedAt("a=1"); got != 0 {
+		t.Fatalf("缺少字段应返回 0：%d", got)
+	}
+	if got := QqMusicKeyCreatedAt("psrf_musickey_createtime=abc"); got != 0 {
+		t.Fatalf("非法数字应返回 0：%d", got)
+	}
+}
+
+func TestDecodeMaybeBase64(t *testing.T) {
+	enc := base64.StdEncoding.EncodeToString([]byte("hello"))
+	if got := DecodeMaybeBase64(enc); got != "hello" {
+		t.Fatalf("base64 解码=%q", got)
+	}
+	if got := DecodeMaybeBase64("[00:01]原样"); got != "[00:01]原样" {
+		t.Fatalf("以 [ 开头应原样返回：%q", got)
+	}
+	if got := DecodeMaybeBase64("not base64!!"); got != "not base64!!" {
+		t.Fatalf("非 base64 应原样返回：%q", got)
+	}
+	if got := DecodeMaybeBase64(""); got != "" {
+		t.Fatalf("空串=%q", got)
+	}
+}
+
+func TestSortCandidates(t *testing.T) {
+	list := []Candidate{{Score: 1}, {Score: 3}, {Score: 2}}
+	SortCandidates(list)
+	if list[0].Score != 3 || list[1].Score != 2 || list[2].Score != 1 {
+		t.Fatalf("排序结果=%v", list)
+	}
+}
+
+func TestLooksLikeImage(t *testing.T) {
+	if !LooksLikeImage([]byte{0xff, 0xd8, 0xff, 0xe0}) {
+		t.Fatal("JPEG 头应识别为图片")
+	}
+	if !LooksLikeImage([]byte("\x89PNG\r\n\x1a\n\x00")) {
+		t.Fatal("PNG 头应识别为图片")
+	}
+	if LooksLikeImage([]byte("hello")) {
+		t.Fatal("普通文本不应识别为图片")
+	}
+}
+
+func TestNeteaseURLsAndHeaders(t *testing.T) {
+	urls := NeteaseURLs("/api/test")
+	if len(urls) != 3 {
+		t.Fatalf("网易云候选 host 数=%d", len(urls))
+	}
+	for _, u := range urls {
+		if !strings.HasSuffix(u, "/api/test") {
+			t.Fatalf("URL=%q", u)
+		}
+	}
+	if got := NeteaseHeaders()["Referer"]; got != "https://music.163.com/" {
+		t.Fatalf("Referer=%q", got)
+	}
+	if got := QqHeaders()["Referer"]; got != "https://y.qq.com/" {
+		t.Fatalf("QQ Referer=%q", got)
+	}
+}
+
+func TestLrclibUA(t *testing.T) {
+	if got := LrclibUA(core.Obj{}); got != "MusicLibDoc/2.0" {
+		t.Fatalf("默认 UA=%q", got)
+	}
+	cfg := core.Obj{"lrclib": core.Obj{"contact": "a@b.com"}}
+	if got := LrclibUA(cfg); !strings.Contains(got, "a@b.com") {
+		t.Fatalf("带联系方式 UA=%q", got)
+	}
+}

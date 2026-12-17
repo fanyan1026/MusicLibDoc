@@ -1,0 +1,159 @@
+/**
+ * 后端接口客户端。
+ *
+ * 只有这一层碰 fetch：视图与 store 都通过它取数，鉴权、错误码、反代前缀都在这里统一处理。
+ * 会话走 Cookie（ld_sess），请求体统一 JSON，与旧版前端保持同一套约定，后端不需要改动。
+ */
+
+import type { Job } from "./types";
+
+/** 反向代理可能把应用挂在 /app/MusicLibDoc 这类子路径下，接口前缀必须跟着页面路径走。 */
+export const API_BASE: string = (() => {
+  try {
+    const forced =
+      (window as unknown as { LD_API_BASE?: string }).LD_API_BASE ||
+      document.querySelector('meta[name="ld-api-base"]')?.getAttribute("content");
+    if (forced) return String(forced).replace(/\/+$/, "");
+    const p = location.pathname || "/";
+    if (p.endsWith("/")) return p.replace(/\/+$/, "");
+    if (!/\.(?:html?|css|js|mjs|json|txt|png|jpg|jpeg|webp|gif|svg|ico)$/i.test(p)) {
+      return p.replace(/\/+$/, "");
+    }
+    return p.replace(/[^/]*$/, "").replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+})();
+
+export function apiUrl(path: string): string {
+  return API_BASE + path;
+}
+
+/** 媒体地址（封面 / 试听）也要带反代前缀，否则挂在子目录时会 404。 */
+export function mediaUrl(path: string | undefined | null): string {
+  if (!path) return "";
+  const u = String(path);
+  if (API_BASE && u.startsWith("/") && !u.startsWith(API_BASE + "/")) return API_BASE + u;
+  return u;
+}
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  params: Record<string, unknown>;
+  constructor(message: string, status: number, code: string, params: Record<string, unknown>) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.params = params;
+  }
+}
+
+type ApiOptions = {
+  method?: "GET" | "POST" | "DELETE" | "PUT";
+  body?: unknown;
+  signal?: AbortSignal;
+};
+
+/** 统一取数：解析失败、401、业务错误码都在这里变成 ApiError，视图只管展示 message。 */
+export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+  const url = apiUrl(path);
+  const init: RequestInit = {
+    method: opts.method || "GET",
+    headers: { "Content-Type": "application/json" },
+    signal: opts.signal,
+  };
+  if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch (e) {
+    throw new ApiError(`连不上服务：${url}（${(e as Error).message}）`, 0, "network", { url });
+  }
+
+  let data: Record<string, unknown> = {};
+  try {
+    data = (await res.json()) as Record<string, unknown>;
+  } catch {
+    data = {};
+  }
+
+  if (res.status === 401) {
+    // 会话过期或改过密码：回登录页（带上反代前缀）。
+    location.replace((API_BASE || "") + "/login.html");
+    throw new ApiError("未登录或登录已过期", 401, "unauthorized", {});
+  }
+  if (res.status >= 500) {
+    // 反代/网关把后端异常换成 HTML 错误页时，json 解析会失败，这里给一句人话。
+    const msg = String(data.error || "") || `服务端出错（HTTP ${res.status}）：${path}`;
+    throw new ApiError(msg, res.status, String(data.code || "server"), { path });
+  }
+  if (!res.ok || (typeof data.error === "string" && data.error)) {
+    const msg = String(data.error || `HTTP ${res.status}`);
+    throw new ApiError(msg, res.status, String(data.code || ""), (data.params as Record<string, unknown>) || {});
+  }
+  return data as T;
+}
+
+export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  // 手机经 fnOS 网关访问时偶发 502/504，只读请求自动重试一次，省得界面直接报「连接中断」。
+  return api<T>(path, { signal }).catch((e) => {
+    const status = (e as ApiError).status || 0;
+    const retryable = status === 0 || status === 502 || status === 503 || status === 504;
+    if (!retryable) throw e;
+    return new Promise((r) => setTimeout(r, 500)).then(() => api<T>(path, { signal }));
+  });
+}
+
+export function post<T>(path: string, body: unknown = {}): Promise<T> {
+  return api<T>(path, { method: "POST", body });
+}
+
+/** 纯文本接口（例如 /api/diag/cover）仍走同一套鉴权与错误处理，避免视图里自己 fetch。 */
+export async function getText(path: string, signal?: AbortSignal): Promise<string> {
+  const url = apiUrl(path);
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: { Accept: "text/plain" }, signal });
+  } catch (e) {
+    throw new ApiError(`连不上服务：${url}（${(e as Error).message}）`, 0, "network", { url });
+  }
+  if (res.status === 401) {
+    location.replace((API_BASE || "") + "/login.html");
+    throw new ApiError("未登录或登录已过期", 401, "unauthorized", {});
+  }
+  if (!res.ok) {
+    throw new ApiError(`服务端出错（HTTP ${res.status}）：${path}`, res.status, "text", { path });
+  }
+  return res.text();
+}
+
+/** 轮询一个后台任务直到它结束：单张动作（匹配专辑这类）要能直接报结果，
+ *  否则用户只看到「已提交」，专辑还是未匹配，像是按钮没生效。 */
+export async function waitJob(jobId: string, timeoutMs = 180000): Promise<Job | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const j = await get<Job>(`/api/job?id=${encodeURIComponent(jobId)}`);
+    const st = j.status || "";
+    if (st === "done" || st === "failed" || st === "error" || st === "cancelled") return j;
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  return null;
+}
+
+/** 从任务快照里挑一句人话结果：匹配成功/失败原因都在 summary 里。 */
+export function jobVerdict(j: Job | null): { ok: boolean; text: string } {
+  if (!j) return { ok: false, text: "仍在后台进行，稍后看任务条结果" };
+  const sum = (j.summary || {}) as Record<string, unknown>;
+  const matched = Number(sum.matched || 0);
+  const failed = Number(sum.failed || 0);
+  const items = (sum.failed_detail_items || {}) as Record<string, { error?: string }>;
+  const firstErr = Object.values(items).map((x) => x?.error || "").find((s) => s);
+  if (j.status === "failed" || j.status === "error") return { ok: false, text: firstErr || j.message || "任务失败" };
+  if (matched > 0 && failed === 0) return { ok: true, text: `已匹配 ${matched} 张` };
+  if (matched > 0) return { ok: true, text: `已匹配 ${matched} 张，${failed} 张未匹配${firstErr ? `（${firstErr}）` : ""}` };
+  if (failed > 0) return { ok: false, text: `未匹配 ${failed} 张${firstErr ? `：${firstErr}` : ""}` };
+  return { ok: true, text: j.message || "已完成" };
+}

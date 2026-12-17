@@ -1,0 +1,137 @@
+name: Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "**.go"
+      - "go.mod"
+      - "go.sum"
+      - "tools/**"
+      - ".github/workflows/audit.yml"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  race:
+    name: Race / vet / format / build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+          cache: true
+
+      - name: Check compiler
+        run: gcc --version
+
+      - name: Install ffmpeg
+        # cue 的切分/补标签用例要真的调 ffmpeg：缺了会 t.Skip，等于没测。
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Race test
+        run: CGO_ENABLED=1 go test -race ./... -count=1
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Build
+        run: go build -trimpath ./...
+
+  static:
+    name: Staticcheck / coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+          cache: true
+
+      - name: Install ffmpeg
+        # 与 race job 保持一致：没有 ffmpeg 时 internal/cue 少跑一批用例，
+        # 覆盖率会平白低 11 个百分点，和本机数字对不上。
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Coverage
+        run: |
+          go test -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out
+
+      - name: Coverage gate
+        # 按包 ratchet：只拦「比基线更低」，基线在 tools/coverage_baseline.json。
+        # 测试增加后运行 python3 tools/check_coverage.py coverage.out --write 刷新。
+        run: python3 tools/check_coverage.py coverage.out
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: warn
+
+      - name: Version consistency
+        run: python3 tools/check_version.py
+
+      - name: Release notes present
+        # 版本号改了却没写 CHANGELOG 段落时，发布页会是空的（Release 用它做正文）；
+        # 在 PR 阶段就拦住，别等到打 tag 才发现。
+        run: python3 tools/release_notes.py --check
+
+      - name: Hardcode guard
+        run: python3 tools/check_hardcode.py
+
+      - name: Install staticcheck
+        # 2024.1.1 只支持到旧版 Go，在 go 1.25 的模块上「安装」这一步编译就失败，
+        # Staticcheck 步骤因此永远跳过（看起来像通过）。换成覆盖当前 go.mod 的版本。
+        run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+
+      - name: Staticcheck
+        run: |
+          "$(go env GOPATH)/bin/staticcheck" ./...
+
+  vuln:
+    name: Govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+          cache: true
+
+      - name: Install govulncheck
+        # 同样是老版本在新 Go 上装不上（依赖的 x/tools 要求更新的 go 指令），
+        # 升到当前版本；漏洞库本身仍然是运行时从 vuln.go.dev 拉最新。
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      - name: Govulncheck
+        run: |
+          "$(go env GOPATH)/bin/govulncheck" ./...

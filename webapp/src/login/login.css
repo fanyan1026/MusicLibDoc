@@ -1,0 +1,250 @@
+/* 登录页：与主应用共用 styles.css 的主题变量（含皮肤：主题色 / 透明度 / 毛玻璃），
+ * 这里只保留登录页布局。body 样式仅作用于 .login-body（由 main.tsx 在登录路由下加类），
+ * 避免污染主界面。 */
+
+body.login-body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.6 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+/* 单入口下 #root 同时服务主界面与登录页：登录路由下让它占满宽度并居中卡片，
+ * 否则 #root 会按内容收缩成一条窄栏贴在左上角。 */
+body.login-body #root {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: auto;
+  min-height: 100%;
+}
+
+.login-shell {
+  width: 100%;
+  max-width: 400px;
+  margin: auto;
+}
+
+.login-card {
+  width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 24px 22px 20px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 12px 32px rgba(16, 24, 40, 0.08);
+}
+
+.login-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.login-top h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.login-top h1 .dot {
+  color: var(--accent);
+  margin: 0 2px;
+}
+
+.login-top select {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.login-hint {
+  margin: 0 0 16px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.login-label {
+  display: block;
+  margin: 12px 0 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.login-card input[type="text"],
+.login-card input[type="password"],
+.login-card input[type="number"],
+.login-card textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  resize: vertical;
+}
+
+.login-card input:focus,
+.login-card textarea:focus,
+.login-top select:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-color: var(--accent);
+}
+
+.login-card textarea {
+  min-height: 74px;
+}
+
+.login-btn {
+  display: block;
+  width: 100%;
+  margin-top: 16px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-btn:hover {
+  filter: brightness(1.05);
+}
+
+.login-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.login-btn.secondary {
+  margin-top: 10px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+}
+
+.login-msg {
+  margin-top: 10px;
+  min-height: 20px;
+  font-size: 13px;
+  color: var(--bad);
+}
+
+.login-msg.ok {
+  color: var(--ok);
+}
+
+.login-secret {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px dashed var(--line-strong);
+  background: var(--panel-2);
+}
+
+.login-secret code {
+  flex: 1;
+  color: var(--accent);
+  font-size: 17px;
+  letter-spacing: 1.4px;
+  word-break: break-all;
+}
+
+.login-secret button {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.login-warn {
+  margin-top: 8px;
+  color: var(--bad);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.login-extra {
+  margin-top: 12px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.login-extra code,
+.login-details code {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.login-details {
+  margin-top: 10px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.login-details summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.login-details pre {
+  margin: 8px 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.login-ver {
+  margin-top: 16px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.login-muted {
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-height: 720px) {
+  body {
+    padding: 14px;
+  }
+  .login-card {
+    padding: 18px 18px 16px;
+  }
+}

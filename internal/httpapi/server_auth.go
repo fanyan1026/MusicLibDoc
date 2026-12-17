@@ -1,0 +1,347 @@
+package httpapi
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func NewSessionToken() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// ---------------- 登录防爆破 ----------------
+// 同一 IP 10 分钟内错 5 次，就锁 10 分钟（内存计数，重启清零）。
+type LoginTry struct {
+	Fails int
+	First time.Time
+	Lock  time.Time
+}
+
+var (
+	LoginMu   sync.Mutex
+	LoginIP   = map[string]*LoginTry{}
+	LoginPeer = map[string]*LoginTry{}
+
+	// 登录失败计数只改内存，5 秒合并落盘一次。避免未鉴权请求用大量失败登录
+	// 在全局锁内反复序列化整张表、放大磁盘写。
+	loginStateDirty bool
+	loginFlushTimer *time.Timer
+)
+
+const loginStateFlushDelay = 5 * time.Second
+
+type loginStateFile struct {
+	IP   map[string]LoginTry `json:"ip"`
+	Peer map[string]LoginTry `json:"peer"`
+}
+
+func loginStatePath() string {
+	return filepath.Join(store.DataDir(), "login-lock.json")
+}
+
+func TokenEnabled() bool {
+	cfg := store.LoadConfig()
+	_, has := store.AuthOf(cfg)
+	return has
+}
+
+// ConfigForClient 去掉口令哈希与第三方凭据再返回给页面。
+// 网易云 / QQ Cookie、企业微信 Webhook 都是高价值凭据，一旦页面出现 XSS
+// 就会整份被读走；与 SMTP 密码一样做成「只写字段」：GET 只回 *_set 布尔，
+// 输入框留空表示保留旧值，只有显式输入新值才覆盖。
+func ConfigForClient(cfg core.Obj) core.Obj {
+	cp := core.CopyObj(cfg)
+	// 监听端口从 port 文件读（部署层配置，不在 config.json 里），
+	// 让前端「账号相关」页能看到当前端口。
+	cp["listen_port"] = currentListenPort()
+	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash"} {
+		delete(cp, k)
+	}
+	if n, ok := cp["notify"].(core.Obj); ok {
+		n2 := core.CopyObj(n)
+		n2["email_pass_set"] = core.Str(n2["email_pass"]) != ""
+		delete(n2, "email_pass")
+		n2["wecom_webhook_set"] = core.Str(n2["wecom_webhook"]) != ""
+		delete(n2, "wecom_webhook")
+		cp["notify"] = n2
+	}
+	if c, ok := cp["cookies"].(core.Obj); ok {
+		c2 := core.CopyObj(c)
+		flags := core.Obj{}
+		sizes := core.Obj{}
+		// 要脱敏的 Cookie 键同样来自注册表（有 Cookie 键的平台才算）。新增平台
+		// 不用在这里补一行，也不会因为漏补而把明文凭据回传给页面。
+		for _, s := range provider.Sources() {
+			if s.CookieKey == "" {
+				continue
+			}
+			k := s.CookieKey
+			raw := core.Str(c2[k])
+			flags[k+"_set"] = raw != ""
+			// 只回传字符数，绝不回传明文：前端据此显示「已保存（N 字符）」，
+			// 让用户能确认 Cookie 确实存上了，又不会把凭据暴露给页面。
+			sizes[k] = len([]rune(raw))
+			delete(c2, k)
+		}
+		c2["set"] = flags
+		c2["len"] = sizes
+		cp["cookies"] = c2
+	}
+	return cp
+}
+
+// ConfigForViewer 只给只读访客前端启动所需的最小配置，管理员名单、通知、
+// Cookie、代理等设置一律不下发。
+func ConfigForViewer(cfg core.Obj) core.Obj {
+	cp := ConfigForClient(cfg)
+	for _, k := range []string{"gateway_admins", "notify", "cookies", "proxy", "trusted_proxies"} {
+		delete(cp, k)
+	}
+	// 代理地址实际存放在 net.proxy（顶层没有 proxy 键，上面的 delete 只是兜底旧配置）。
+	// 代理 URL 可能带用户名口令，访客也用不到，这里整条抹掉，只留「是否已配置」。
+	if n, ok := cp["net"].(core.Obj); ok {
+		n2 := core.CopyObj(n)
+		n2["proxy_set"] = core.Str(n2["proxy"]) != ""
+		delete(n2, "proxy")
+		cp["net"] = n2
+	}
+	// 音乐目录是 NAS 绝对路径，普通访客只需要浏览曲库，不需要部署目录结构。
+	// 保留一个空数组给前端 settings 渲染，另给数量用于显示“已配置 N directories”。
+	if dirs := core.ParseStringList(cp["music_dirs"]); len(dirs) > 0 {
+		cp["music_dirs_redacted"] = len(dirs)
+	}
+	cp["music_dirs"] = []interface{}{}
+	// 整理的目标目录/收件箱同样是 NAS 绝对路径（organize.root / organize.inbox），
+	// 访客能看到就等于把目录结构漏出去：抹掉路径、只留「是否已配置」。
+	if o, ok := cp["organize"].(core.Obj); ok {
+		o2 := core.CopyObj(o)
+		o2["root_set"] = core.Str(o2["root"]) != ""
+		o2["inbox_set"] = core.Str(o2["inbox"]) != ""
+		o2["root"] = ""
+		o2["inbox"] = ""
+		cp["organize"] = o2
+	}
+	return cp
+}
+
+func CurrentSession(r *http.Request) (session, bool) {
+	c, err := r.Cookie("ld_sess")
+	if err != nil {
+		return session{}, false
+	}
+	sessMu.Lock()
+	defer sessMu.Unlock()
+	s, ok := sessions[c.Value]
+	if !ok {
+		return session{}, false
+	}
+	if time.Now().After(s.Expire) {
+		delete(sessions, c.Value)
+		return session{}, false
+	}
+	// 绝对上限 30 天，同时 7 天无操作失效。网关 SSO 不签发 Cookie，不受影响。
+	if !s.LastSeen.IsZero() && time.Since(s.LastSeen) > SessionIdleTimeout {
+		delete(sessions, c.Value)
+		return session{}, false
+	}
+	s.LastSeen = time.Now()
+	sessions[c.Value] = s
+	return s, true
+}
+
+type gatewayCtxKey struct{}
+
+// GatewayIdentity 是网关透传的登录身份。只有请求确实来自 Unix Socket 网关时
+// 才信任这些头，局域网直接访问 8899 端口时不能伪造。
+type GatewayIdentity struct {
+	UserID   string
+	UserName string
+	IsAdmin  bool
+}
+
+func gatewayIdentity(r *http.Request) (GatewayIdentity, bool) {
+	trusted, _ := r.Context().Value(gatewayCtxKey{}).(bool)
+	if !trusted {
+		return GatewayIdentity{}, false
+	}
+	id := GatewayIdentity{
+		UserID:   strings.TrimSpace(r.Header.Get("X-Trim-Userid")),
+		UserName: strings.TrimSpace(r.Header.Get("X-Trim-Username")),
+	}
+	// 飞牛管理员头可能是 "1"/"true"；解析失败一律按普通用户处理。
+	if v, err := strconv.ParseBool(strings.TrimSpace(r.Header.Get("X-Trim-Isadmin"))); err == nil {
+		id.IsAdmin = v
+	}
+	return id, id.UserID != "" || id.UserName != ""
+}
+
+// RequireWrite 是所有写接口的第一道闸：必须 POST，且必须是管理员（会话登录
+// 或网关管理员/白名单）。
+//
+// 为什么不能只靠 postOnlyAPIs 的路由清单：清单靠人维护，新增写接口时极容易
+// 漏掉；一旦漏掉，只读访客用 GET 就能触发整理/重建/删除源文件。把闸门放在
+// 处理器入口，写接口自己负责拒绝错误方法，与路由表是否更新无关。
+func RequireWrite(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		WriteErrC(w, http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil)
+		return false
+	}
+	if GatewayTrusted(r) && !GatewayAdmin(r) {
+		WriteErrC(w, http.StatusForbidden, "viewer_forbidden", "只读访客不能执行此操作", nil)
+		return false
+	}
+	if !IsAuthed(r) {
+		WriteErrC(w, http.StatusUnauthorized, "auth_required", "请先登录", nil)
+		return false
+	}
+	return true
+}
+
+func IsAuthed(r *http.Request) bool {
+	// 飞牛网关已经完成用户认证；普通用户也视为已登录，只是权限降为只读访客。
+	// 但网关路径必须真的带 UserID/UserName，不能仅凭“来自网关”就放行。
+	if GatewayTrusted(r) {
+		_, ok := gatewayIdentity(r)
+		return ok
+	}
+	if !TokenEnabled() {
+		return false
+	}
+	_, ok := CurrentSession(r)
+	return ok
+}
+
+// MustChangePassword 当前是否还处于「首次登录必须改初始密码」状态。
+func MustChangePassword() bool {
+	return store.MustChangePassword(store.LoadConfig())
+}
+
+type auditStatusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *auditStatusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *auditStatusWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func auditUserName(r *http.Request) string {
+	if id, ok := gatewayIdentity(r); ok {
+		if id.UserName != "" {
+			return id.UserName
+		}
+		return id.UserID
+	}
+	if s, ok := CurrentSession(r); ok {
+		return s.User
+	}
+	return "-"
+}
+
+func auditDetail(r *http.Request, action, code, target, detail string) {
+	if err := store.AppendAudit(action, code, target, auditUserName(r), http.StatusOK, detail); err != nil {
+		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
+	}
+}
+
+// 这些接口在业务成功后自己写带目标的明细，避免同时留下一条笼统的重复记录。
+var auditDetailPaths = map[string]bool{
+	"/api/job/retry": true,
+}
+
+// auditWriteMethod 判断是否应按写操作记审计。除了幂等读方法，PUT/DELETE/PATCH
+// 等未来新增的写方法也必须记，不能只盯 POST。
+func auditWriteMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return true
+}
+
+func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// 飞牛网关已经完成用户认证。普通用户不再直接 403，而是降级为只读访客；
+		// 扫描、修复、写歌词、改设置等写操作仍只放行管理员/白名单。
+		if GatewayTrusted(r) && !GatewayAdmin(r) && !ViewerReadOnly(r) {
+			WriteErrC(w, http.StatusForbidden, "viewer_forbidden", "只读访客不能执行此操作", nil)
+			return
+		}
+		if IsAuthed(r) {
+			// 初始密码未修改前只放行改密和退出，其余接口一律拒绝，避免
+			// 用户绕过登录页直接调用 API 操作曲库或改配置。
+			if MustChangePassword() && r.URL.Path != "/api/password" && r.URL.Path != "/api/logout" {
+				WriteErrC(w, http.StatusForbidden, "password_change_required", "首次使用：请先修改初始密码", nil)
+				return
+			}
+			// 所有写操作统一记一条审计；具体业务接口成功后再补目标/明细。
+			// 不只看 POST：PUT/DELETE/PATCH 等新增写接口也要留痕。
+			if auditWriteMethod(r.Method) {
+				sw := &auditStatusWriter{ResponseWriter: w}
+				next(sw, r)
+				if sw.status == 0 {
+					sw.status = http.StatusOK
+				}
+				if !auditDetailPaths[r.URL.Path] {
+					a := auditmeta.ForPath(r.URL.Path)
+					if err := store.AppendAudit(a.Label, a.Code, "", auditUserName(r), sw.status, ""); err != nil {
+						Logf("WARN", "Failed to write the operation audit log: "+err.Error())
+					}
+				}
+				return
+			}
+			next(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			if !TokenEnabled() {
+				WriteErrC(w, http.StatusUnauthorized, "first_setup_required", "请先在登录页完成首次管理员设置", nil)
+			} else {
+				WriteErrC(w, http.StatusUnauthorized, "auth_required", "请先登录", nil)
+			}
+			return
+		}
+		http.Redirect(w, r, "/login.html", http.StatusFound)
+	}
+}
+
+func GuardedHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		if postOnlyAPIs[r.URL.Path] && r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			WriteErrC(w, http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil)
+			return
+		}
+		if !sameOriginWrite(r) {
+			WriteErrC(w, http.StatusForbidden, "csrf_rejected", "跨站请求已被拒绝", nil)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

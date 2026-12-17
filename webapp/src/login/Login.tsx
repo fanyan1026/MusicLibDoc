@@ -1,0 +1,616 @@
+/**
+ * 登录 / 首次设置 / 首次改密页（单入口 SPA 的登录路由：服务端把 /login.html 也指向 index.html，由 main.tsx 按路径渲染本组件）。
+ *
+ * 原来是独立静态 cmd/musiclibdoc/web/login.html，自带一套毛玻璃 CSS，与主界面
+ * 的扁平主题长期不一致。这里按原逻辑 1:1 迁移到 React，共用主界面的主题变量
+ * 与 i18n（web/i18n.js 字典仍按中文源文案查表，所以每段文案都走 tr()）。
+ */
+import { useEffect, useRef, useState } from "react";
+
+type Health = {
+  version?: string;
+  config_corrupt?: boolean;
+  config_backup?: string;
+  config_restore_allowed?: boolean;
+  must_change_password?: boolean;
+  initial_password?: string;
+  initial_password_file?: string;
+  first_setup?: boolean;
+  token_enabled?: boolean;
+  setup_code_required?: boolean;
+};
+
+type Mode = "loading" | "corrupt" | "first-login" | "first-setup" | "login" | "change";
+
+type I18n = {
+  tr?: (text: string, vars?: Record<string, unknown>) => string;
+  trApi?: (data: unknown) => string;
+  currentLang?: () => string;
+  setLang?: (lang: string) => void;
+};
+
+function i18n(): I18n | undefined {
+  return (window as unknown as { MLD?: { i18n?: I18n } }).MLD?.i18n;
+}
+
+/** 字典按中文源文案查表；英文界面下未命中的词保持中文。 */
+function t(text: string, vars?: Record<string, unknown>): string {
+  return i18n()?.tr?.(text, vars) ?? text;
+}
+
+function lang(): "zh-CN" | "en" {
+  return i18n()?.currentLang?.() === "en" ? "en" : "zh-CN";
+}
+
+/** 反向代理下页面可能挂在 /app/xxx 或 /app/xxx/ 下面，接口路径跟着当前 URL 走。 */
+const BASE = (() => {
+  const p = location.pathname || "/";
+  if (p.endsWith("/")) return p;
+  if (!/\.(?:html?|css|js|mjs|json|txt|png|jpg|jpeg|webp|gif|svg|ico)$/i.test(p)) return p + "/";
+  return p.replace(/[^/]*$/, "");
+})();
+
+class ApiFailure extends Error {
+  api: Record<string, unknown>;
+  constructor(api: Record<string, unknown>, fallback: string) {
+    super(typeof api.error === "string" ? api.error : fallback);
+    this.name = "ApiFailure";
+    this.api = api;
+  }
+}
+
+async function postJson(path: string, body?: unknown): Promise<Record<string, unknown>> {
+  const r = await fetch(BASE + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!r.ok) throw new ApiFailure(j.error ? j : { error: `HTTP ${r.status}` }, `HTTP ${r.status}`);
+  return j;
+}
+
+function apiError(e: unknown, fallbackKey: string): string {
+  const api = e instanceof ApiFailure ? e.api : { error: e instanceof Error ? e.message : String(e) };
+  return i18n()?.trApi?.(api) || t(fallbackKey);
+}
+
+export default function Login() {
+  const [mode, setMode] = useState<Mode>("loading");
+  const [version, setVersion] = useState("");
+
+  // 首次登录（内置 admin + 初始密码）
+  const [initialPwd, setInitialPwd] = useState("");
+  const [initialFile, setInitialFile] = useState("initial-password.txt");
+  const [initialShown, setInitialShown] = useState(false);
+  const [copyLabel, setCopyLabel] = useState("");
+  // 首次设置
+  const [needSetupCode, setNeedSetupCode] = useState(true);
+  const [setupCode, setSetupCode] = useState("");
+  const [musicDir, setMusicDir] = useState("");
+  const [listenPort, setListenPort] = useState("8899");
+  // 配置损坏
+  const [corruptMsg, setCorruptMsg] = useState("");
+  const [restoreAllowed, setRestoreAllowed] = useState(false);
+  const [restoreMsg, setRestoreMsg] = useState("");
+  const [restoring, setRestoring] = useState(false);
+
+  // 登录表单
+  const [user, setUser] = useState("admin");
+  const [pwd, setPwd] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // 改密表单
+  const [oldPwd, setOldPwd] = useState("");
+  const [newPwd, setNewPwd] = useState("");
+  const [newPwd2, setNewPwd2] = useState("");
+  const [changeMsg, setChangeMsg] = useState("");
+  const [changeOk, setChangeOk] = useState(false);
+  const [changing, setChanging] = useState(false);
+
+  const pwdRef = useRef<HTMLInputElement>(null);
+  const setupCodeRef = useRef<HTMLInputElement>(null);
+  const oldPwdRef = useRef<HTMLInputElement>(null);
+  const newPwdRef = useRef<HTMLInputElement>(null);
+  const initialPwdRef = useRef<HTMLElement>(null);
+
+  // 启动探测：/api/health 决定处于哪种模式
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const r = await fetch(BASE + "api/health", { cache: "no-store" });
+        const j = (await r.json()) as Health;
+        if (!live) return;
+        if (j.version) setVersion(String(j.version));
+        if (j.config_corrupt) {
+          // 配置损坏后管理员凭据随默认配置一起“消失”，此时绝不能进入首设，
+          // 否则会覆盖可恢复的配置。只展示损坏状态和受控恢复入口。
+          setCorruptMsg(
+            t("配置文件 config.json 解析失败，已停止首次设置。") +
+              (j.config_backup
+                ? t("可用恢复源：{path}", { path: j.config_backup })
+                : t("未找到可用备份，请手工修复数据目录中的 .corrupt 文件。")) +
+              (j.config_restore_allowed ? "" : t(" 当前入口不允许恢复，请从飞牛桌面图标或 NAS 本机操作。")),
+          );
+          setRestoreAllowed(!!j.config_restore_allowed);
+          setMode("corrupt");
+          return;
+        }
+        if (j.must_change_password) {
+          const shown = String(j.initial_password || "").trim();
+          setInitialShown(!!shown);
+          setInitialPwd(shown);
+          if (j.initial_password_file) setInitialFile(String(j.initial_password_file));
+          if (new URLSearchParams(location.search).get("change") === "1") {
+            setMode("change");
+          } else {
+            setMode("first-login");
+          }
+          return;
+        }
+        if (j.first_setup || !j.token_enabled) {
+          setNeedSetupCode(j.setup_code_required !== false);
+          setMode("first-setup");
+          return;
+        }
+        setMode("login");
+      } catch {
+        // 探不到就按普通登录处理
+        if (live) setMode("login");
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // 标题 / 提示语随模式变化
+  useEffect(() => {
+    const title =
+      mode === "corrupt"
+        ? t("乐库医生 MusicLibDoc · 配置损坏")
+        : mode === "first-login"
+          ? t("乐库医生 MusicLibDoc · 首次登录")
+          : mode === "first-setup"
+            ? t("乐库医生 MusicLibDoc · 首次设置")
+            : mode === "change"
+              ? t("乐库医生 MusicLibDoc · 修改初始密码")
+              : t("乐库医生 MusicLibDoc · 登录");
+    document.title = title;
+    if (mode === "change") {
+      // 预填的旧密码直接放进输入框时，聚焦新密码；否则聚焦当前密码。
+      if (oldPwd) newPwdRef.current?.focus();
+      else oldPwdRef.current?.focus();
+    }
+    // oldPwd 只在进入改密模式时用来判断预填，不作为触发依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
+  const copyPwd = async () => {
+    const v = initialPwd.trim();
+    if (!v) return;
+    try {
+      await navigator.clipboard.writeText(v);
+      setCopyLabel(t("已复制"));
+      window.setTimeout(() => setCopyLabel(""), 1500);
+    } catch {
+      // 老浏览器/非安全上下文可能禁用 clipboard API，退化为选中文本。
+      try {
+        const el = initialPwdRef.current;
+        if (el) {
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(r);
+        }
+        setCopyLabel(t("请按 Ctrl+C"));
+      } catch {
+        /* 忽略 */
+      }
+    }
+  };
+
+  const submitLogin = async (ev: React.FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    if (mode === "change" || mode === "loading" || mode === "corrupt" || busy) return;
+    const u = user.trim();
+    const p = pwd;
+    if (!p) {
+      setMsg(t("请输入密码"));
+      pwdRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setMsg("");
+    try {
+      const payload: Record<string, unknown> = { username: u, password: p };
+      if (mode === "first-setup") {
+        const code = setupCode.trim();
+        if (needSetupCode && !code) {
+          setMsg(t("请输入设置码：见应用数据目录下的 setup-code.txt"));
+          setupCodeRef.current?.focus();
+          setBusy(false);
+          return;
+        }
+        if (code) payload.setup_code = code;
+        const dirs = musicDir.trim();
+        if (dirs) {
+          payload.music_dirs = dirs
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        }
+        const port = parseInt(listenPort, 10);
+        if (port >= 1 && port <= 65535) payload.listen_port = port;
+      }
+      const j = await postJson("api/login", payload);
+      if (j.must_change_password) {
+        setPwd("");
+        setOldPwd(p);
+        setNewPwd("");
+        setNewPwd2("");
+        setChangeMsg("");
+        setChangeOk(false);
+        setMode("change");
+        setBusy(false);
+        return;
+      }
+      location.replace(BASE);
+    } catch (e) {
+      setMsg(apiError(e, "登录失败"));
+      setBusy(false);
+      pwdRef.current?.select();
+    }
+  };
+
+  const submitChange = async () => {
+    const cur = oldPwd;
+    const np = newPwd;
+    const np2 = newPwd2;
+    setChangeMsg("");
+    setChangeOk(false);
+    if (!cur) {
+      setChangeMsg(t("请输入当前密码"));
+      oldPwdRef.current?.focus();
+      return;
+    }
+    if (np.length < 8) {
+      setChangeMsg(t("新密码至少 8 位"));
+      newPwdRef.current?.focus();
+      return;
+    }
+    if (np !== np2) {
+      setChangeMsg(t("两次输入的新密码不一致"));
+      return;
+    }
+    if (np === cur) {
+      setChangeMsg(t("新密码不能与初始密码相同"));
+      newPwdRef.current?.focus();
+      return;
+    }
+    setChanging(true);
+    try {
+      await postJson("api/password", { current_password: cur, password: np });
+      setChangeMsg(t("初始密码已修改，正在进入主界面…"));
+      setChangeOk(true);
+      location.replace(BASE);
+    } catch (e) {
+      setChangeMsg(apiError(e, "修改失败"));
+      setChanging(false);
+    }
+  };
+
+  const restoreConfig = async () => {
+    setRestoring(true);
+    setRestoreMsg(t("正在恢复…"));
+    try {
+      await postJson("api/config/restore-corrupt");
+      setRestoreMsg(t("配置已恢复，正在重新载入页面…"));
+      window.setTimeout(() => location.reload(), 600);
+    } catch (e) {
+      setRestoreMsg(apiError(e, "恢复失败"));
+      setRestoring(false);
+    }
+  };
+
+  const onLangChange = (v: string) => {
+    i18n()?.setLang?.(v);
+    location.reload();
+  };
+
+  const corrupt = mode === "corrupt";
+  const firstSetup = mode === "first-setup";
+  const firstLogin = mode === "first-login";
+  const showLoginForm = mode !== "change" && mode !== "loading";
+
+  const modeTitle = corrupt
+    ? t("配置损坏")
+    : firstLogin
+      ? t("首次登录")
+      : firstSetup
+        ? t("首次设置")
+        : t("登录");
+  const goLabel = corrupt
+    ? t("登录入口已锁定")
+    : firstSetup
+      ? t("完成设置并进入")
+      : firstLogin
+        ? t("登录")
+        : t("进入");
+  const hint = corrupt
+    ? t("配置文件损坏，首次设置已停止。请先从备份恢复配置，避免账号和设置被覆盖。")
+    : firstLogin
+      ? t("请输入内置账号 admin 和初始密码，登录成功后必须先修改密码才能使用。")
+      : firstSetup
+        ? needSetupCode
+          ? t("首次使用：请输入设置码并设置管理员账号和密码。")
+          : t("首次使用：请设置管理员账号和密码（本机/网关入口免设置码）。")
+        : t("请输入账号和访问密码。");
+  const goDisabled = mode === "loading" || corrupt || busy || changing;
+
+  return (
+    <div className="login-shell">
+      <form className="login-card" id="f" autoComplete="off" onSubmit={submitLogin}>
+        <div className="login-top">
+          <h1>
+            {t("乐库医生")} <span className="dot">·</span> {modeTitle}
+          </h1>
+          <select aria-label={t("界面语言")} value={lang()} onChange={(e) => onLangChange(e.target.value)}>
+            <option value="zh-CN">简体中文</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        <p className="login-hint">{hint}</p>
+
+        {corrupt ? (
+          <div>
+            <div className="login-warn">{corruptMsg}</div>
+            <button
+              type="button"
+              className="login-btn secondary"
+              disabled={restoring || !restoreAllowed}
+              onClick={() => void restoreConfig()}
+            >
+              {t("从备份恢复配置")}
+            </button>
+            <div className={`login-msg${restoreMsg && !restoring ? "" : ""}`}>{restoreMsg}</div>
+          </div>
+        ) : null}
+
+        {firstLogin ? (
+          initialShown ? (
+            <div>
+              <label className="login-label" htmlFor="initialPwd">
+                {t("初始密码（首次登录用）")}
+              </label>
+              <div className="login-secret">
+                <code id="initialPwd" ref={initialPwdRef}>
+                  {initialPwd}
+                </code>
+                <button type="button" onClick={() => void copyPwd()}>
+                  {copyLabel || t("复制")}
+                </button>
+              </div>
+              <div className="login-warn">
+                {t("这个密码只用于首次登录，登录成功后必须立即修改；修改后本密码立即失效。")}
+              </div>
+            </div>
+          ) : (
+            <div className="login-extra">
+              {t("初始密码保存在 NAS 应用数据目录的")} <code>{initialFile}</code>
+              {t("（权限 0600）。")}
+              <br />
+              {t("从飞牛桌面图标或 NAS 本机打开时，可直接在本页看到初始密码。")}
+            </div>
+          )
+        ) : null}
+
+        {showLoginForm ? (
+          <>
+            {firstSetup && needSetupCode ? (
+              <div>
+                <label className="login-label" htmlFor="setupCode">
+                  {t("设置码")}
+                </label>
+                <input
+                  id="setupCode"
+                  ref={setupCodeRef}
+                  type="text"
+                  placeholder={t("见应用数据目录 setup-code.txt")}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={setupCode}
+                  onChange={(e) => setSetupCode(e.target.value)}
+                />
+                <div className="login-extra">
+                  {t("局域网首次设置需要应用数据目录下")} <code>setup-code.txt</code>{" "}
+                  {t(
+                    "里的一次性设置码（权限 0600，仅 NAS 本机可读）；本机或飞牛桌面图标进入时免设置码。设置成功后该文件会自动删除。",
+                  )}
+                </div>
+              </div>
+            ) : null}
+
+            <label className="login-label" htmlFor="user">
+              {t("账号")}
+            </label>
+            <input
+              id="user"
+              type="text"
+              name="username"
+              placeholder={t("账号（默认 admin）")}
+              value={user}
+              autoComplete="username"
+              spellCheck={false}
+              onChange={(e) => setUser(e.target.value)}
+            />
+            <label className="login-label" htmlFor="pwd">
+              {t("密码")}
+            </label>
+            <input
+              id="pwd"
+              ref={pwdRef}
+              type="password"
+              placeholder={t("密码")}
+              value={pwd}
+              autoComplete="current-password"
+              onChange={(e) => setPwd(e.target.value)}
+            />
+
+            {firstSetup ? (
+              <div>
+                <label className="login-label" htmlFor="musicDir">
+                  {t("音乐库目录（每行一个绝对路径）")}
+                </label>
+                <textarea
+                  id="musicDir"
+                  rows={3}
+                  placeholder="/vol1/1000/music"
+                  value={musicDir}
+                  onChange={(e) => setMusicDir(e.target.value)}
+                />
+                <label className="login-label" htmlFor="listenPort">
+                  {t("局域网直连端口（留空用 8899）")}
+                </label>
+                <input
+                  id="listenPort"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  placeholder="8899"
+                  value={listenPort}
+                  onChange={(e) => setListenPort(e.target.value)}
+                />
+                <div className="login-muted">
+                  {t("端口只用于浏览器直连 http://NAS:端口；桌面图标走飞牛统一网关，不受影响。")}
+                  <br />
+                  {t("音乐目录也可以登录后再填（设置 → 乐库目录）。")}
+                </div>
+                <details className="login-details">
+                  <summary>{t("飞牛 NAS 试听报「无权访问 / 文件不存在」？需要命令授权")}</summary>
+                  <div>
+                    {t("飞牛应用以独立账号")} <code>musiclibdoc</code>{" "}
+                    {t(
+                      "运行。仅在「设置 → 应用 → 乐库医生 → 访问权限」授权目录还不够：若文件本身权限是",
+                    )}{" "}
+                    <code>700</code> / <code>600</code>
+                    {t(
+                      "，应用账号仍读不到，试听会失败。请在 NAS 的 SSH 里执行（路径换成你的音乐目录，多个目录逐条执行）：",
+                    )}
+                    <pre>sudo chmod -R o+rX /vol2/1000/影视库2/音乐</pre>
+                    {t(
+                      "执行后重启乐库医生即可。这条命令只给「其他用户」加读权限，不改文件属主和属组。若仍失败，再执行",
+                    )}{" "}
+                    <code>sudo chmod o+x /vol2</code>
+                    {t("（只给穿越、不给列目录）。")}
+                  </div>
+                </details>
+              </div>
+            ) : null}
+
+            <button id="go" className="login-btn" type="submit" disabled={goDisabled}>
+              {goLabel}
+            </button>
+            <div className="login-msg" id="msg">
+              {msg}
+            </div>
+
+            {firstSetup ? (
+              <div className="login-extra" id="setupHint">
+                {t("首次使用：局域网直连需要先查看应用数据目录下的")}{" "}
+                <code>setup-code.txt</code>{" "}
+                {t(
+                  "取得设置码；从飞牛桌面图标或 NAS 本机进入可直接设置管理员账号和密码。音乐目录和端口可选填，也可以登录后再改。",
+                )}
+              </div>
+            ) : null}
+
+            <details className="login-details">
+              <summary>{t("忘记账号 / 密码？")}</summary>
+              <div>
+                {t(
+                  "出于安全考虑，网页端不提供「找回」——任何能打开这个页面的人都能重置，就等于没设密码。请在 NAS 上重置，二选一：",
+                )}
+                <div style={{ marginTop: 6 }}>
+                  {t("① 终端进入应用安装目录的")} <code>server/</code>
+                  {t("，执行")} <code>./MusicLibDoc --reset-auth 新密码</code>
+                  {t("； 若要恢复默认账号和随机初始密码，把「新密码」留空后重启应用。")}
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  {t("② 或编辑应用数据目录的")} <code>config.json</code>
+                  {t("，把")} <code>access_token_hash</code>
+                  {t(" 清空后重启应用。")}
+                </div>
+                <div style={{ marginTop: 6 }}>
+                  {t("配置、账号与备份都在应用数据目录，不在音乐库目录，重置不会动到你的歌曲和歌词。")}
+                </div>
+              </div>
+            </details>
+          </>
+        ) : null}
+
+        {mode === "change" ? (
+          <div id="changeWrap">
+            <p className="login-hint">{t("首次使用必须修改初始密码，改完才能进入主界面。")}</p>
+            <label className="login-label" htmlFor="oldPwd">
+              {t("当前密码")}
+            </label>
+            <input
+              id="oldPwd"
+              ref={oldPwdRef}
+              type="password"
+              autoComplete="current-password"
+              placeholder={t("首次登录的初始密码")}
+              value={oldPwd}
+              onChange={(e) => setOldPwd(e.target.value)}
+            />
+            <label className="login-label" htmlFor="newPwd">
+              {t("新密码（至少 8 位）")}
+            </label>
+            <input
+              id="newPwd"
+              ref={newPwdRef}
+              type="password"
+              autoComplete="new-password"
+              placeholder={t("新密码")}
+              value={newPwd}
+              onChange={(e) => setNewPwd(e.target.value)}
+            />
+            <label className="login-label" htmlFor="newPwd2">
+              {t("确认新密码")}
+            </label>
+            <input
+              id="newPwd2"
+              type="password"
+              autoComplete="new-password"
+              placeholder={t("再输一次新密码")}
+              value={newPwd2}
+              onChange={(e) => setNewPwd2(e.target.value)}
+            />
+            <button
+              id="changeGo"
+              className="login-btn"
+              type="button"
+              disabled={changing}
+              onClick={() => void submitChange()}
+            >
+              {changing ? t("保存中…") : t("保存新密码并进入")}
+            </button>
+            <div className={`login-msg${changeOk ? " ok" : ""}`} id="changeMsg">
+              {changeMsg}
+            </div>
+          </div>
+        ) : null}
+
+        {version ? (
+          <div className="login-ver" id="ver">
+            {t("乐库医生 MusicLibDoc v{version} · Go 静态二进制", { version })}
+          </div>
+        ) : null}
+      </form>
+    </div>
+  );
+}

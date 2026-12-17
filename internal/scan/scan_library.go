@@ -1,0 +1,458 @@
+package scan
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// WalkFiles 是遍历入口，测试会替换它注入「读不了的目录」。
+var WalkFiles = walkFollow
+
+// walkFollow 和 filepath.Walk 一致，唯一区别是「指向目录的软链接」会被跟进。
+// 曲库常见做法是把一张专辑软链到另一个卷（/音乐/歌手/叶惠美 -> /vol2/pool/xxx）：
+// filepath.Walk 用 Lstat，不跟软链，这样的目录既不是 IsDir() 也没有音频扩展名，
+// 会被当成普通文件静默丢掉——整库替换后这些曲目算「已删除」，人工标记、核对
+// 结论、专辑匹配一起没了。跟进时按真实路径去重，软链成环不会无限递归。
+func walkFollow(root string, fn filepath.WalkFunc) error {
+	// 已进过的目录（按文件标识比较，软链/junction 与真实路径都算同一个）。
+	// 只在「跟进软链」时线性查一次：软链数量远小于目录数，不会变成 O(n²) 热点。
+	var visited []os.FileInfo
+	var walk func(p string) error
+	walk = func(p string) error {
+		info, lerr := os.Lstat(p)
+		if lerr != nil {
+			return fn(p, nil, lerr)
+		}
+		info, isDirLink, terr := walkResolve(p, info)
+		if terr != nil {
+			// 断链：按「读不到」上报，进 SkippedDirs 保住旧记录。
+			return fn(p, info, terr)
+		}
+		if isDirLink && walkVisited(info, visited) {
+			return nil // 软链成环，或同一目录被两个名字链到：不再进第二遍
+		}
+		if err := fn(p, info, nil); err != nil {
+			if err == filepath.SkipDir {
+				return nil
+			}
+			return err
+		}
+		if !info.IsDir() {
+			return nil
+		}
+		visited = append(visited, info)
+		ents, err := os.ReadDir(p)
+		if err != nil {
+			// 目录读不了：交回上层记录并跳过，不影响兄弟目录。
+			if cerr := fn(p, info, err); cerr != nil && cerr != filepath.SkipDir {
+				return cerr
+			}
+			return nil
+		}
+		for _, e := range ents {
+			cerr := walk(filepath.Join(p, e.Name()))
+			if cerr == filepath.SkipAll {
+				return cerr
+			}
+			if cerr != nil && cerr != filepath.SkipDir {
+				return cerr
+			}
+		}
+		return nil
+	}
+	err := walk(root)
+	if err == filepath.SkipAll || err == filepath.SkipDir {
+		// 与 filepath.Walk 一致：这两个哨兵都表示「停在这里，不算失败」。
+		return nil
+	}
+	return err
+}
+
+// walkResolve 把 Lstat 的 info 解析成「目标」的 info。
+// 返回 isDirLink 表示这是一个指向目录的软链（需要跟进去）。
+func walkResolve(p string, info os.FileInfo) (os.FileInfo, bool, error) {
+	isLink := info.Mode()&os.ModeSymlink != 0
+	if !isLink && runtime.GOOS == "windows" && !info.IsDir() {
+		// Windows 的目录 junction 不会被 Go 报成 ModeSymlink（也不算 IsDir），
+		// 只能再 Stat 一次看目标；Linux 上没有这个开销。
+		if ti, err := os.Stat(p); err == nil && ti.IsDir() {
+			info, isLink = ti, true
+		}
+	}
+	if !isLink {
+		return info, false, nil
+	}
+	ti, err := os.Stat(p)
+	if err != nil {
+		return info, false, err
+	}
+	return ti, ti.IsDir(), nil
+}
+
+func walkVisited(info os.FileInfo, visited []os.FileInfo) bool {
+	for _, v := range visited {
+		if os.SameFile(info, v) {
+			return true
+		}
+	}
+	return false
+}
+
+// skippedDir 记录遍历中因权限等原因读不了、被跳过的子目录/文件。
+// 单个子目录不可访问不应拖垮整个音乐根目录：直接跳过并把路径和原因写进
+// 日志，让用户能自己看到是哪几个目录需要修权限。
+type skippedDir struct {
+	path string
+	err  string
+}
+
+func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func() bool) ([]string, []skippedDir, error) {
+	var out []string
+	var skipped []skippedDir
+	rootClean := filepath.Clean(root)
+	err := WalkFiles(root, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			// 根目录本身读不了：交回上层记入 BadRoots（保护不丢）。
+			if filepath.Clean(p) == rootClean {
+				return err
+			}
+			// 子目录/文件读不了：记下并跳过，不让一个坏目录拖垮整棵树。
+			skipped = append(skipped, skippedDir{path: p, err: err.Error()})
+			if info != nil && info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if stop != nil && stop() {
+			return filepath.SkipAll
+		}
+		name := info.Name()
+		if info.IsDir() {
+			if filepath.Clean(p) == rootClean {
+				return nil
+			}
+			// 隐藏目录无条件跳过：.acltest / .git / 系统临时目录这类不该进曲库，
+			// 也不该因为读不了就把整棵扫描判失败（skip_hidden 只管隐藏文件）。
+			if strings.HasPrefix(name, ".") || excludes[name] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasPrefix(name, ".") {
+			// 写入事务的留底文件（.名字.mltx-xxxx）在进程崩溃时会残留；隐藏文件
+			// 不参与扫描，随手清掉超过 1 小时的，避免长期占空间，也避开正在写的。
+			// 只清 txwrite 的精确留底名 .原名.mltx-<12 位十六进制>；
+			// 以前用 strings.Contains(name, ".mltx-")，连 .mltx-notes 这种
+			// 名字里只是恰好含该片段的隐藏文件也会被删。
+			if store.IsTxStageName(name) && time.Since(info.ModTime()) > time.Hour {
+				_ = os.Remove(p)
+			}
+			if skipHidden {
+				return nil
+			}
+		}
+		if isWriteTempName(name) {
+			// 整理/覆盖写入的半成品（.名.xxx.mldtmp.mp3、.名.mldbak-xxxx.flac、
+			// .cover.jpg.mldpart）。进程崩溃会留下这些文件，skip_hidden=false 时
+			// 它们带音频扩展名，会被当成幽灵曲目入库。
+			return nil
+		}
+		out = append(out, p)
+		return nil
+	})
+	return out, skipped, err
+}
+
+// isWriteTempName 判断是否是本应用写入事务留下的临时文件。
+// 名字必须同时是隐藏的：本应用生成的暂存/留底都以 "." 开头，加上这一条，
+// 用户自己起的 x.mldbak.wav 这种正常文件不会被误当成半成品。
+func isWriteTempName(name string) bool {
+	if !strings.HasPrefix(name, ".") {
+		return false
+	}
+	return strings.Contains(name, ".mldtmp") || strings.Contains(name, ".mldbak") ||
+		strings.Contains(name, ".mldpart")
+}
+
+// UnderSkipped 判断路径是否落在本次扫描跳过的目录里。
+// 跳过的目录下「没扫到」不等于「已删除」，合并曲库时必须保留旧记录。
+func UnderSkipped(path string, skipped []string) bool {
+	if path == "" || len(skipped) == 0 {
+		return false
+	}
+	p := strings.ToLower(filepath.Clean(path))
+	for _, s := range skipped {
+		if s == "" {
+			continue
+		}
+		d := strings.ToLower(filepath.Clean(s))
+		if p == d || strings.HasPrefix(p, d+string(os.PathSeparator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// legacyTrack 是旧库里按软链别名路径保存的一条记录。
+type legacyTrack struct {
+	rec Obj
+	id  string
+}
+
+// legacyAliasTracks 找出旧库里按软链别名路径记录、主路径下还没有自己记录的曲目，
+// 按主路径的曲目 ID 建索引。曲目 ID 由路径生成，同一个文件换了逻辑路径就是新 ID；
+// 不做这层映射，旧记录上的人工标记、核对结论会随别名记录一起被删掉。
+//
+// 只认「配置里的软链别名 + 相同相对子路径」：别名在扫描时解析到同一个真实目录，
+// 映射前后的路径指向同一个文件，所以不需要再逐首比对文件。
+func legacyAliasTracks(cfg Obj, roots []string, prevTracks map[string]interface{}) map[string]legacyTrack {
+	var out map[string]legacyTrack
+	for _, root := range roots {
+		for _, alias := range sameFileAliases(cfg, root) {
+			for key, tv := range prevTracks {
+				t, ok := tv.(Obj)
+				if !ok || t == nil {
+					continue
+				}
+				p := filepath.Clean(core.Str(t["path"]))
+				if !pathContains(alias, p) {
+					continue
+				}
+				rel, err := filepath.Rel(alias, p)
+				if err != nil {
+					continue
+				}
+				id := TrackID(filepath.Join(root, rel))
+				// 主路径已经有自己的记录时不迁移：两条记录并存说明主路径记录
+				// 才是当前有效的那条，别名记录按重复数据处理。
+				if _, has := prevTracks[id]; has {
+					continue
+				}
+				if out == nil {
+					out = map[string]legacyTrack{}
+				}
+				if _, dup := out[id]; dup {
+					continue
+				}
+				out[id] = legacyTrack{rec: t, id: key}
+			}
+		}
+	}
+	return out
+}
+
+// aliasStateKeys 是随曲目保存、不依赖路径的状态：人工标记、核对结论、
+// 自动刮削基线。与 jobs 里扫描合并时保留的字段保持同一范围（不含 prev_id，
+// 它是改名流程专用的字段）。
+var aliasStateKeys = []string{
+	"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
+	"notbilingual", "verify", "compare", "lyric_review", "fixed_actions",
+	"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at",
+}
+
+// inheritAliasState 把别名旧记录上的状态补到新记录里；新记录已经有的不覆盖。
+func inheritAliasState(rec, legacy Obj) {
+	for _, k := range aliasStateKeys {
+		if _, has := rec[k]; has {
+			continue
+		}
+		if v, ok := legacy[k]; ok {
+			rec[k] = v
+		}
+	}
+}
+
+// remapPaths 把真实目录下的路径换回配置里的逻辑根前缀。
+func remapPaths(paths []string, realRoot, logicalRoot string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		rel, err := filepath.Rel(realRoot, p)
+		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			out = append(out, p)
+			continue
+		}
+		out = append(out, filepath.Join(logicalRoot, rel))
+	}
+	return out
+}
+
+func remapSkipped(list []skippedDir, realRoot, logicalRoot string) []skippedDir {
+	if len(list) == 0 {
+		return list
+	}
+	out := make([]skippedDir, 0, len(list))
+	for _, sk := range list {
+		rel, err := filepath.Rel(realRoot, sk.path)
+		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			out = append(out, sk)
+			continue
+		}
+		sk.path = filepath.Join(logicalRoot, rel)
+		out = append(out, sk)
+	}
+	return out
+}
+
+func AudioSig(path string) []interface{} {
+	if st, err := os.Stat(path); err == nil {
+		return []interface{}{st.Size(), st.ModTime().Unix()}
+	}
+	return []interface{}{0, 0}
+}
+
+// dropInvalidCoverRef 清掉已经失效的旧封面引用。
+// 全库扫描读音频失败会沿用旧记录，但旧记录里的 cover_embedded_path 可能已经
+// 被用户删掉或变成目录；继续保留会让 /api/cover 永久 404，而不是回退到内嵌封面。
+func dropInvalidCoverRef(rec Obj) {
+	path := core.Str(rec["cover_embedded_path"])
+	if path != "" {
+		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+			return
+		}
+	}
+	delete(rec, "cover_embedded_path")
+	delete(rec, "cover_hash")
+}
+
+func LrcSigArr(path string) []interface{} {
+	if path == "" {
+		return []interface{}{0, 0, ""}
+	}
+	raw, err := os.ReadFile(path) // #nosec G304 -- path 是已授权音乐根目录下的歌词文件，扫描阶段只读
+	if err != nil {
+		return []interface{}{0, 0, ""}
+	}
+	// ReadFile 与 Stat 之间文件可能已被删除/改名，此时 st 会是 nil，
+	// 直接 st.ModTime() 会 panic。mtime 用 0 兜底即可，内容 md5 仍有效。
+	mt := int64(0)
+	if st, e := os.Stat(path); e == nil && st != nil {
+		mt = st.ModTime().Unix()
+	}
+	return []interface{}{len(raw), mt, core.Md5Hex(raw)}
+}
+
+// LrcSigArrCached 在歌词路径、大小和 mtime 都未变时复用旧 MD5，避免增量扫描读取全部歌词。
+func LrcSigArrCached(path string, old Obj) []interface{} {
+	if path == "" || old == nil || core.Str(old["lrc_path"]) != path {
+		return LrcSigArr(path)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return LrcSigArr(path)
+	}
+	sig, _ := old["sig"].([]interface{})
+	if len(sig) < 2 {
+		return LrcSigArr(path)
+	}
+	previous, _ := sig[1].([]interface{})
+	if len(previous) < 3 || core.Str(previous[2]) == "" {
+		return LrcSigArr(path)
+	}
+	mtime := int64(core.NumOr(previous[1], 0))
+	if v, ok := previous[1].(int64); ok {
+		mtime = v
+	}
+	if int64(core.NumOr(previous[0], -1)) == st.Size() && mtime == st.ModTime().Unix() {
+		return append([]interface{}{}, previous...)
+	}
+	return LrcSigArr(path)
+}
+
+func SameSig(a, b interface{}) bool {
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	return string(ja) == string(jb)
+}
+
+// TrackSig 是曲目签名的唯一构造入口。扫描阶段和单曲复检必须用同一套元素，
+// 否则 SameSig 因元素个数不同永远返回 false：复检过的曲目下次扫描会失去
+// reused 快路径，auto_try_sig 也会被误判为文件已变更而重置重试次数。
+func TrackSig(path string, lrcSig []interface{}, cfg Obj) []interface{} {
+	return []interface{}{AudioSig(path), lrcSig, RulesVer, core.NormalizeBiMode(core.Str(cfg["bi"]))}
+}
+
+type ScanResult struct {
+	Tracks  []Obj
+	Orphans []string
+	Stats   Obj
+	// BadRoots 记录本次不可访问的音乐根目录。只要有任一目录不可用，
+	// 扫描结果就是「残缺」的，调用方绝不能用它整库替换，否则挂载点/存储池
+	// 临时离线时会把对应曲目从曲库里删掉。
+	BadRoots []string
+	// Stopped 表示扫描被取消（shouldStop 触发）而提前结束，结果是半份数据。
+	Stopped bool
+	// SkippedDirs 是遍历中因权限/IO 读不了而被跳过的子目录（或文件）。
+	// 这些路径下的旧记录在本次结果里「恰好不存在」，调用方绝不能据此删记录。
+	SkippedDirs []string
+	// AliasCarried 记录本次从旧别名路径迁移过来的曲目：键是主路径的新曲目 ID，
+	// 值是旧库里软链别名路径下的旧 ID。它们不是新入库的文件，入库账本等
+	// 「按新增统计」的逻辑要排除这些 ID。
+	AliasCarried map[string]string
+	// coverSession 只在延迟提交模式随结果交给调用方；曲库写入结束后必须 Release。
+	coverSession *embeddedCoverSession
+}
+
+// FlushEmbeddedCovers 在调用方确认要提交曲库后批量写封面，并清掉失败路径。
+// 取消、坏根、空扫描或 dry-run 不调用本方法，直接 ReleaseEmbeddedCovers 即可。
+func (r *ScanResult) FlushEmbeddedCovers() {
+	if r.coverSession == nil {
+		return
+	}
+	failed, failedPaths := flushEmbeddedCoverWork(&r.coverSession.work, r.coverSession.pin)
+	if dropped := DropFailedEmbeddedCovers(r.Tracks, failedPaths); dropped > 0 {
+		Logf("WARN", "Removed "+strconv.Itoa(dropped)+" tracks pointing to missing cover-cache entries")
+	}
+	if failed > 0 {
+		Logf("WARN", "Total "+strconv.Itoa(failed)+" embedded covers failed to save; check write permission on data/covers/obj")
+	}
+	r.Stats["cover_failed"] = failed
+}
+
+// ReleaseEmbeddedCovers 释放本次扫描的全部 pin 与未提交暂存，重复调用安全。
+func (r *ScanResult) ReleaseEmbeddedCovers() {
+	if r.coverSession == nil {
+		return
+	}
+	r.coverSession.release()
+	r.coverSession = nil
+}
+
+// Progress 是一次扫描进度事件。Text 是中文兜底，Code/Params 给前端按
+// @job/<code> 本地化：只有「固定句式 + 计数」这类进度带 Code，逐文件进度
+// 只带文件名，交回去会让英文界面拼出半截中文句。
+type Progress struct {
+	Text   string
+	Code   string
+	Params Obj
+}
+
+// ProgressFunc 报告扫描进度；done/total 用于进度条，Progress 用于文案。
+type ProgressFunc func(done, total int, p Progress)
+
+// ScanLibrary 是全库入口，保持「返回前已 flush」的调用约定。
+func ScanLibrary(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
+	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, false)
+}
+
+// ScanLibraryDeferred 供任务层使用：封面暂存与 pin 随结果返回，确认提交后再 flush。
+func ScanLibraryDeferred(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
+	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true)
+}
+
+// ScanLibraryIn 只遍历 roots 指定的目录，并在返回前按旧约定处理封面。
+func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
+	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, false)
+}
+
+// ScanLibraryInDeferred 是局部扫描的延迟封面提交版本。
+func ScanLibraryInDeferred(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
+	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, true)
+}

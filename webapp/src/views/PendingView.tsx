@@ -1,0 +1,243 @@
+/**
+ * 待整理项：预览整理结果，按源目录分组，逐条入库或整批开跑。
+ *
+ * 预览只算目标路径不动文件；真正落位走 /api/organize/one（单条）与 /api/organize/run（整批），
+ * 两者都由服务端再校验一遍目标在库内、源存在，前端改路径不能绕过。
+ */
+import { useMemo, useState } from "react";
+import { post } from "../api/client";
+import { Badge, Empty, Modal } from "../components";
+import { useTools } from "../stores/tools";
+import { useUi } from "../stores/ui";
+import type { OrganizeRow } from "../api/types";
+import TagEditorModal from "./shared/TagEditorModal";
+
+export default function PendingView() {
+  const { pending, pendingError, pendingLoading, folder, setFolder, loadPending } = useTools();
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<OrganizeRow | null>(null);
+  const [dst, setDst] = useState("");
+  const [tagRow, setTagRow] = useState<OrganizeRow | null>(null);
+  const [tagBatch, setTagBatch] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  const rows = useMemo(() => {
+    const all = pending?.items || [];
+    if (!folder) return all;
+    return all.filter((r) => (r.src || "").replace(/\\/g, "/").startsWith(folder));
+  }, [pending, folder]);
+
+  const summary = pending?.summary || {};
+  // Windows 路径统一用正斜杠做选择键，避免复选框与提交集合用两种写法对不上。
+  const pickKey = (src?: string) => (src || "").replace(/\\/g, "/");
+  const selectedSrcs = rows.filter((r) => pickKey(r.src) && selected.has(pickKey(r.src))).map((r) => r.src || "");
+  const allSelected = rows.length > 0 && rows.every((r) => pickKey(r.src) && selected.has(pickKey(r.src)));
+
+  const togglePick = (src: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(src)) next.delete(src);
+      else next.add(src);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setSelected(allSelected ? new Set() : new Set(rows.map((r) => pickKey(r.src)).filter(Boolean)));
+  };
+
+  const run = async () => {
+    setBusy(true);
+    try {
+      await post("/api/organize/run", {});
+      useUi.getState().toastOk("已开始整理，进度见任务条");
+      void loadPending();
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ingest = async (row: OrganizeRow, target?: string) => {
+    if (!row.src || !(target || row.dst)) return;
+    try {
+      await post("/api/organize/one", { src: row.src, dst: target || row.dst });
+      useUi.getState().toastOk("已入库一首");
+      void loadPending();
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    }
+  };
+
+  return (
+    <section className="pane">
+      <header className="pane-head">
+        <div>
+          <h2>待整理项</h2>
+          <p className="muted">
+            {pendingError
+              ? pendingError
+              : pending
+                ? `共 ${summary.total ?? rows.length} 首 · 可直接入库 ${summary.ready ?? 0} · 冲突 ${summary.conflicts ?? 0} · 需确认 ${summary.uncertain ?? 0}`
+                : pendingLoading
+                  ? "正在读取待整理目录…"
+                  : "还没有预览结果"}
+          </p>
+        </div>
+        <div className="pane-actions">
+          <button className="btn ghost" disabled={!rows.length} onClick={toggleAll}>
+            {allSelected ? "取消全选" : "全选"}
+          </button>
+          <button className="btn ghost" disabled={!selectedSrcs.length} onClick={() => setTagBatch(true)}>
+            {selectedSrcs.length ? `批量改标签（${selectedSrcs.length}）` : "批量改标签"}
+          </button>
+          <button className="btn ghost" onClick={() => void loadPending()}>
+            预览整理
+          </button>
+          <button className="btn primary" disabled={busy || !rows.length} onClick={() => void run()}>
+            开始整理
+          </button>
+        </div>
+      </header>
+
+      {folder ? (
+        <div className="toolbar">
+          <span className="muted ellipsis" title={folder}>
+            {folder}
+          </span>
+          <span className="spacer" />
+          <button className="btn tiny" onClick={() => setFolder("")}>
+            显示全部
+          </button>
+        </div>
+      ) : null}
+
+      {pending?.warnings?.length ? (
+        <ul className="hints">
+          {pending.warnings.map((w, i) => (
+            <li key={i} className="muted">
+              {w}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {!pendingError && pending && !rows.length ? <Empty title="待整理目录里没有可入库的曲目" hint="把新歌丢进待整理目录后点「预览整理」。" /> : null}
+
+      {rows.length ? (
+        <div className="rows">
+          {rows.map((row, i) => {
+            const src = (row.src || "").replace(/\\/g, "/");
+            return (
+              <div key={`${row.src}-${i}`} className="row">
+                <div className="row-main">
+                  <label className="row-title">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(src)}
+                      onChange={() => togglePick(src)}
+                      aria-label={`选择 ${row.title || src.split("/").pop() || "这一首"}`}
+                    />
+                    <strong className="ellipsis">{row.title || src.split("/").pop() || "未识别"}</strong>
+                  </label>
+                  <span className="muted ellipsis" title={row.dst}>
+                    {row.artist || "未知歌手"} · {row.album || "未识别专辑"}
+                  </span>
+                  <span className="muted ellipsis">{row.dst || "目标路径算不出来，需要先补标签"}</span>
+                </div>
+                <div className="row-tags">
+                  {row.conflict ? <Badge kind="bad">{`冲突：${row.conflict}`}</Badge> : null}
+                  {row.blocked ? <Badge kind="bad">不可入库</Badge> : null}
+                  {row.warn ? <Badge kind="warn">需确认</Badge> : null}
+                  {(row.lyric || row.cover) ? <Badge kind="info">带随行文件</Badge> : null}
+                </div>
+                <div className="row-actions">
+                  <button
+                    className="btn tiny ghost"
+                    onClick={() => setTagRow(row)}
+                    title="入库前改标题 / 歌手 / 专辑等标签，改完重新预览会重算目标路径"
+                  >
+                    改标签
+                  </button>
+                  <button
+                    className="btn tiny"
+                    disabled={!row.dst}
+                    onClick={() => {
+                      setEditing(row);
+                      setDst(row.dst || "");
+                    }}
+                  >
+                    改路径
+                  </button>
+                  <button className="btn tiny primary" disabled={!row.src || !row.dst} onClick={() => void ingest(row)}>
+                    入库
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {editing ? (
+        <Modal
+          title="入库目标路径"
+          subtitle={editing.src || ""}
+          onClose={() => setEditing(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setEditing(null)}>
+                取消
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  void ingest(editing, dst);
+                  setEditing(null);
+                }}
+              >
+                按这个路径入库
+              </button>
+            </>
+          }
+        >
+          <input className="input mono" value={dst} onChange={(e) => setDst(e.target.value)} />
+          <p className="muted">目标必须在音乐库目录内，扩展名不能改；服务端会再校验一次。</p>
+        </Modal>
+      ) : null}
+
+      {tagRow ? (
+        <TagEditorModal
+          mode="single"
+          src={tagRow.src}
+          subtitle={tagRow.title || tagRow.src}
+          initial={{
+            title: tagRow.title,
+            artist: tagRow.artist,
+            album_artist: tagRow.album_artist,
+            album: tagRow.album,
+            year: tagRow.year,
+            track: tagRow.track,
+            disc: tagRow.disc,
+          }}
+          onClose={() => setTagRow(null)}
+          onSaved={() => void loadPending()}
+        />
+      ) : null}
+
+      {tagBatch ? (
+        <TagEditorModal
+          mode="batch"
+          srcs={selectedSrcs}
+          subtitle="留空的项目不会修改；批量只写公共字段"
+          onClose={() => setTagBatch(false)}
+          onSaved={() => {
+            setSelected(new Set());
+            void loadPending();
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}

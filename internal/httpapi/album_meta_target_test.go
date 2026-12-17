@@ -1,0 +1,97 @@
+package httpapi
+
+// 专辑编辑里「元数据该落到哪个 album_id」和「锁定/兜底怎么处理」的纯逻辑。
+// 这几步决定裂卡后新卡的名称、艺人、tag_locked 状态，写错就会出现裸 id 卡或丢锁。
+
+import (
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+func TestAlbumMetaTargetIDPicksLargestAndStable(t *testing.T) {
+	recs := []core.Obj{
+		{"album_id": "a", "title": "1"},
+		{"album_id": "b", "title": "2"},
+		{"album_id": "b", "title": "3"},
+		{"album_id": "c", "title": "4"},
+		{"album_id": "c", "title": "5"},
+	}
+	// b 与 c 都是 2 首：数量相同按 id 字典序，取 b，保证裂成两等份时结果确定。
+	if got := albumMetaTargetID(recs, "a"); got != "b" {
+		t.Fatalf("应取数量最多且 id 最小的 b，实际 %q", got)
+	}
+	// 明显多数的一侧优先。
+	recs = append(recs, core.Obj{"album_id": "c", "title": "6"})
+	if got := albumMetaTargetID(recs, "a"); got != "c" {
+		t.Fatalf("c 有 3 首应成为主目标，实际 %q", got)
+	}
+	// 没有任何新 id 时退回原 albumID，不能返回空串。
+	if got := albumMetaTargetID(nil, "old-id"); got != "old-id" {
+		t.Fatalf("没有曲目时应回退原 albumID，实际 %q", got)
+	}
+}
+
+func TestApplyAlbumTagLockStates(t *testing.T) {
+	meta := core.Obj{}
+	if applyAlbumTagLock(meta, core.Obj{}) {
+		t.Fatal("没传 tag_locked 时不该改动")
+	}
+	if applyAlbumTagLock(meta, core.Obj{"tag_locked": "true"}) {
+		t.Fatal("非布尔值不该被当成锁定")
+	}
+	if !applyAlbumTagLock(meta, core.Obj{"tag_locked": true}) || meta["tag_locked"] != true {
+		t.Fatalf("true 应加锁：%v", meta)
+	}
+	if !applyAlbumTagLock(meta, core.Obj{"tag_locked": false}) {
+		t.Fatal("已有锁时传 false 应解锁并算改动")
+	}
+	if _, ok := meta["tag_locked"]; ok {
+		t.Fatalf("解锁后不该残留 tag_locked：%v", meta)
+	}
+	// 本来就没锁、又传 false：不算改动，避免凭空写一条 meta。
+	if applyAlbumTagLock(meta, core.Obj{"tag_locked": false}) {
+		t.Fatal("没有锁时传 false 不该算改动")
+	}
+}
+
+func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
+	meta := core.Obj{"id": "keep"}
+	req := albumMetaEditReq{} // body 级参数为空，只有单曲 override 改了专辑名/艺人
+	res := albumMetaEditResult{
+		recs: []core.Obj{
+			{"album_id": "new", "album_name": "新专辑", "album_artist": "新艺人"},
+			{"album_id": "other", "album_name": "别的专辑"},
+		},
+		ovAlbumChanged:  true,
+		ovArtistChanged: true,
+	}
+	applyOverrideMetaFallback(meta, req, res, "new")
+	if meta["name"] != "新专辑" || meta["artist"] != "新艺人" {
+		t.Fatalf("新卡应补上名称与艺人：%v", meta)
+	}
+	if meta["id"] != "keep" {
+		t.Fatalf("原有字段不能被覆盖：%v", meta)
+	}
+
+	// body 级已给了名称时，不该被单曲展示值反覆盖。
+	meta = core.Obj{}
+	req = albumMetaEditReq{albumName: "手填专辑", albumArtist: "手填艺人"}
+	applyOverrideMetaFallback(meta, req, res, "new")
+	if _, ok := meta["name"]; ok {
+		t.Fatalf("body 已有专辑名时不该兜底覆盖：%v", meta)
+	}
+	if _, ok := meta["artist"]; ok {
+		t.Fatalf("body 已有专辑艺人时不该兜底覆盖：%v", meta)
+	}
+
+	// 目标专辑里没有匹配置信字段时保持空，不能把别的卡名字混进来。
+	meta = core.Obj{}
+	applyOverrideMetaFallback(meta, albumMetaEditReq{}, albumMetaEditResult{
+		recs:           []core.Obj{{"album_id": "new"}},
+		ovAlbumChanged: true,
+	}, "new")
+	if _, ok := meta["name"]; ok {
+		t.Fatalf("目标卡没有 album_name 时不该写入：%v", meta)
+	}
+}

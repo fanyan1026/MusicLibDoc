@@ -1,0 +1,404 @@
+package organize
+
+// 执行层：把规划结果真正落到盘上。
+//
+// 边界（和规划层一样硬）：
+//   - 只处理目标不存在的项；冲突项一律跳过，绝不覆盖已有文件。
+//   - 先复制成 ".mldpart" 半成品，校验大小与可读性都通过，才发布成最终名。
+//   - 源文件只在校验通过后才删除；删除失败不算落位失败，只记备注。
+//   - 复制期间源被改动（大小或 mtime 变了）→ 丢弃副本，记 unknown，由人工决定，
+//     不自动重放。
+//
+// 这样任何一步失败都不会在库里留下半个文件，也不会把源弄丢。
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// 执行结果状态。
+const (
+	ExecPlaced  = "placed"  // 成功落位
+	ExecSkipped = "skipped" // 按规则跳过，文件未动
+	ExecFailed  = "failed"  // 失败，可安全重试
+	ExecUnknown = "unknown" // 结果不明，需人工确认
+)
+
+// 进程内按「目标路径」串行化：check-then-act（先 stat 判定目标不存在、
+// 再复制提交）在并发下双双判「不存在」，后到者会覆盖先到者且没有备份。
+// 手动入库和整理任务共用 ExecuteItem，所以锁放在这里。
+var (
+	dstLockMu sync.Mutex
+	dstLocks  = map[string]*sync.Mutex{}
+)
+
+func lockDstPath(dst string) func() {
+	key := strings.ToLower(filepath.Clean(dst))
+	dstLockMu.Lock()
+	m := dstLocks[key]
+	if m == nil {
+		m = &sync.Mutex{}
+		dstLocks[key] = m
+	}
+	dstLockMu.Unlock()
+	m.Lock()
+	return m.Unlock
+}
+
+// uniquePartPath 生成唯一的中间态路径：同目录、隐藏、保留扩展名，
+// 并发写入同一目标时不会互相删掉对方的半成品。
+func uniquePartPath(dst string) (string, error) {
+	ext := filepath.Ext(dst)
+	stem := strings.TrimSuffix(filepath.Base(dst), ext)
+	f, err := os.CreateTemp(filepath.Dir(dst), "."+stem+".*.mldtmp"+ext)
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	if cerr := f.Close(); cerr != nil {
+		_ = os.Remove(name)
+		return "", cerr
+	}
+	// 只借 CreateTemp 拿一个唯一名字，文件随后由 copyFileWithMode 以独占方式创建。
+	_ = os.Remove(name)
+	return name, nil
+}
+
+// ExecOptions 控制落位行为。
+type ExecOptions struct {
+	// DeleteSource 落位校验通过后删除源文件。默认由调用方按配置决定。
+	DeleteSource bool
+	// Root 非空时，落位前再确认目标解析后仍在音乐库根内。规划层只做字符串拼接，
+	// 库内若有「艺人 -> 库外目录」的软链，目标会被解析到库外；这里做最后一道防线。
+	Root string
+	// Overwrite 允许替换目标位置已有的同名文件。只给「人工确认过」的入口用：
+	// 自动流程永远不开，避免无人值守时覆盖掉别人的文件。
+	// 替换顺序是「旧文件改名为备份 → 新文件就位 → 删备份」，任一步失败都回滚。
+	Overwrite bool
+}
+
+// NotePart 是一条可本地化的执行说明；Text 始终保留中文兜底。
+type NotePart struct {
+	Text   string
+	Code   string
+	Params core.Obj
+}
+
+// Outcome 是单个文件的执行结果。
+type Outcome struct {
+	Item   Item
+	Status string
+	Note   string
+	// Notes 给前端本地化用；Note 是这些说明拼起来的中文兜底。
+	Notes []NotePart
+	// Sidecars 是这次真正落位的随行文件目标路径（歌词、封面），供账本登记与撤销。
+	Sidecars []string
+}
+
+func (o *Outcome) note(code, msg string, params core.Obj) {
+	o.Notes = append(o.Notes, NotePart{Text: msg, Code: code, Params: params})
+	o.Note = joinNote(o.Note, msg)
+}
+
+// execRun 是单个规划项的执行状态：源文件信息、中间文件路径与覆盖备份。
+// 分阶段返回 false 表示已经写了结论，调用方直接收尾。
+type execRun struct {
+	it  Item
+	opt ExecOptions
+	out Outcome
+	// before 是源文件的 stat 结果，用于大小与修改时间比对、权限继承。
+	before       os.FileInfo
+	part         string
+	targetExists bool
+	backup       string
+	// lyricSettled 表示歌词随行文件确实落位，删源歌词只在它为真时执行。
+	lyricSettled bool
+}
+
+// ExecuteItem 把一个规划项落到目标路径。
+//
+// 阶段顺序即安全顺序：规划是否完整 → 源文件是否可读 → 目标是否已有文件
+// （含软链同源判定）→ 是否在库内 → 建目录 → 复制并校验副本 → 源是否在
+// 复制期间被改 → 备份旧文件后 rename 提交 → 随行文件 → 删源。
+// 任一步失败都在「目标位置」上保持原状。
+func ExecuteItem(it Item, opt ExecOptions) Outcome {
+	r := &execRun{it: it, opt: opt, out: Outcome{Item: it}}
+	if !r.checkPlan() {
+		return r.out
+	}
+	if !r.statSource() {
+		return r.out
+	}
+	// 同一目标的落位串行化：判定与提交必须是一个临界区。
+	unlock := lockDstPath(it.Dst)
+	defer unlock()
+	if !r.checkTarget() || !r.checkRoot() || !r.makePart() {
+		return r.out
+	}
+	if !r.checkSourceStable() || !r.commit() {
+		return r.out
+	}
+	r.placeSidecars()
+	r.deleteSource()
+	return r.out
+}
+
+// fail/skip/unknown 写结论并返回 false，省掉每个分支里三行重复赋值。
+func (r *execRun) fail(code, msg string, params core.Obj) bool {
+	r.out.Status = ExecFailed
+	r.out.note(code, msg, params)
+	return false
+}
+
+func (r *execRun) skip(code, msg string, params core.Obj) bool {
+	r.out.Status = ExecSkipped
+	r.out.note(code, msg, params)
+	return false
+}
+
+func (r *execRun) unknown(code, msg string, params core.Obj) bool {
+	r.out.Status = ExecUnknown
+	r.out.note(code, msg, params)
+	return false
+}
+
+func (r *execRun) checkPlan() bool {
+	if r.it.Conflict != "" {
+		return r.skip("organize_conflict_"+r.it.Conflict, conflictNote(r.it.Conflict), nil)
+	}
+	if r.it.Src == "" || r.it.Dst == "" || r.it.DstDir == "" {
+		return r.fail("organize_plan_missing_path", "规划结果缺少源或目标路径", nil)
+	}
+	return true
+}
+
+func (r *execRun) statSource() bool {
+	before, err := os.Stat(r.it.Src)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return r.skip("organize_source_missing", "源文件已不存在："+err.Error(), core.Obj{"detail": err.Error()})
+		}
+		// 权限/IO 错误不能写成「不存在」：用户需要知道去授权待整理目录。
+		detail := store.DescribeFSAccessError(err, filepath.Dir(r.it.Src), false)
+		return r.skip("organize_source_unreadable", "无法读取源文件："+detail, core.Obj{"detail": detail})
+	}
+	if before.IsDir() {
+		return r.skip("organize_source_is_dir", "源路径是目录", nil)
+	}
+	r.before = before
+	return true
+}
+
+// checkTarget 判定目标位置：已存在时默认绝不覆盖，只有人工入口显式要求才替换。
+func (r *execRun) checkTarget() bool {
+	dfi, err := os.Stat(r.it.Dst)
+	if err == nil {
+		// 源与目标字符串不同，却可能是软链/硬链指向同一个文件。先判定，
+		// 再处理「是否覆盖」：即使将来默认改成替换，也不能绕过这条防线。
+		// 「覆盖+删源」时若源和目标同一文件，会先备份目标、新文件落位，
+		// 再 os.Remove(src) 把刚落位的目标一起删掉；不覆盖时也无事可做。
+		if os.SameFile(r.before, dfi) {
+			return r.fail("organize_same_file", "源文件与目标指向同一个文件（软链/硬链），拒绝覆盖", nil)
+		}
+		if !r.opt.Overwrite {
+			return r.skip("organize_target_exists", "目标已存在，未覆盖", nil)
+		}
+		r.targetExists = true
+		return true
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	// 目标目录位置被一个同名普通文件占住时，stat 子路径会返回 ENOTDIR。
+	// 这不是「读不到目标状态」，而是目录建不出来，按目录失败报，提示才准确。
+	if errors.Is(err, syscall.ENOTDIR) {
+		return r.fail("organize_mkdir_failed", "创建目标目录失败：目标目录位置已有同名文件占住，未落位", core.Obj{"dir": r.it.DstDir})
+	}
+	// stat 失败不等于目标不存在：EACCES/EPERM/EIO 时继续落位，Unix 上
+	// os.Rename 会直接覆盖一个实际存在的目标文件，违背「默认绝不覆盖」。
+	detail := store.DescribeFSAccessError(err, r.it.Dst, false)
+	return r.fail("organize_target_stat_failed", "无法确认目标文件是否存在，未落位："+detail, core.Obj{"detail": detail})
+}
+
+// checkRoot 复核软链边界：目标或其父目录在库内是软链、实际指向库外时，
+// 规划层的字符串拼接看不出来，越界一律不落位。
+func (r *execRun) checkRoot() bool {
+	if r.opt.Root == "" || store.SafeInside(r.it.Dst, []string{r.opt.Root}) {
+		return true
+	}
+	return r.fail("organize_target_outside_root", "目标解析后不在音乐库根目录内（疑似软链指向库外），未落位", nil)
+}
+
+// makePart 建目录 → 复制到中间文件 → 校验副本（大小与可解码音频）。
+// 中间文件用随机后缀：复制期间任何失败都只删自己，不碰目标位置。
+func (r *execRun) makePart() bool {
+	if err := os.MkdirAll(r.it.DstDir, 0o755); err != nil { // #nosec G301 -- 同上：整理出来的目标目录要给播放器读
+		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+		return r.fail("organize_mkdir_failed", "创建目标目录失败："+detail, core.Obj{"detail": detail})
+	}
+	part, perr := uniquePartPath(r.it.Dst)
+	if perr != nil {
+		detail := store.WrapDirWriteErrorDir(perr, r.it.DstDir).Error()
+		return r.fail("organize_temp_create_failed", "创建中间文件失败："+detail, core.Obj{"detail": detail})
+	}
+	r.part = part
+	if err := copyFileWithMode(r.it.Src, part, r.before.Mode()); err != nil {
+		_ = os.Remove(part)
+		var se *srcReadError
+		if errors.As(err, &se) {
+			// 源文件读不了和「目标目录不可写」修法完全不同，必须分开说。
+			detail := store.DescribeFSAccessError(se.err, filepath.Dir(r.it.Src), false)
+			return r.fail("organize_source_read_failed", "读取源文件失败："+detail, core.Obj{"detail": detail})
+		}
+		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+		return r.fail("organize_copy_failed", "复制失败："+detail, core.Obj{"detail": detail})
+	}
+	partInfo, err := os.Stat(part)
+	if err != nil || partInfo.Size() != r.before.Size() {
+		_ = os.Remove(part)
+		return r.fail("organize_size_mismatch", fmt.Sprintf("复制后大小不一致（源 %d）", r.before.Size()), core.Obj{"size": r.before.Size()})
+	}
+	// 校验：能按音频读出来，才敢让它在库里出现。
+	if _, err := media.ReadAudio(part); err != nil {
+		_ = os.Remove(part)
+		return r.fail("organize_copy_unreadable", "复制后读不出音频："+err.Error(), core.Obj{"detail": err.Error()})
+	}
+	return true
+}
+
+// checkSourceStable 确认源文件在复制期间没被改动（别的工具正在写标签/覆盖
+// 下载时，副本内容不可信）。
+func (r *execRun) checkSourceStable() bool {
+	after, err := os.Stat(r.it.Src)
+	if err == nil && after.Size() == r.before.Size() && after.ModTime().Equal(r.before.ModTime()) {
+		return true
+	}
+	_ = os.Remove(r.part)
+	return r.unknown("organize_source_changed", "复制期间源文件被改动，已丢弃副本", nil)
+}
+
+// commit 把中间文件挪到目标位置；需要覆盖时先备份旧文件。
+//
+// 覆盖时先把旧文件挪成备份，让 rename 面对的位置是空的：Windows 上 rename
+// 不能直接顶替已存在的文件，靠这个顺序才能跨平台一致。
+func (r *execRun) commit() bool {
+	if _, serr := os.Stat(r.it.Dst); serr == nil && !r.targetExists {
+		_ = os.Remove(r.part)
+		return r.skip("organize_target_appeared", "提交前目标已出现（可能是别的进程刚写入），未覆盖", nil)
+	}
+	if r.targetExists && !r.backupOld() {
+		return false
+	}
+	if err := os.Rename(r.part, r.it.Dst); err != nil {
+		_ = os.Remove(r.part)
+		if r.backup != "" {
+			// 新文件没就位，把旧文件放回去，目标位置不能空着。
+			_ = os.Rename(r.backup, r.it.Dst)
+		}
+		// Linux 上 rename 覆盖目标；这里再确认一次，避免误判成功。
+		if _, statErr := os.Stat(r.it.Dst); statErr == nil {
+			return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), core.Obj{"detail": err.Error()})
+		}
+		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+		return r.fail("organize_commit_failed", "提交失败："+detail, core.Obj{"detail": detail})
+	}
+	if r.backup != "" {
+		_ = os.Remove(r.backup)
+	}
+	// 新文件属主对齐源文件：降权运行时会失败，但不影响落位结果。
+	store.PreserveOwner(r.it.Dst, r.it.Src)
+	r.out.Status = ExecPlaced
+	return true
+}
+
+// backupOld 生成备份名并把旧目标挪过去；失败时中间文件一并删除。
+func (r *execRun) backupOld() bool {
+	backup, berr := backupPath(r.it.Dst)
+	if berr != nil {
+		_ = os.Remove(r.part)
+		detail := store.WrapDirWriteErrorDir(berr, r.it.DstDir).Error()
+		return r.fail("organize_backup_name_failed", "创建旧文件备份名失败："+detail, core.Obj{"detail": detail})
+	}
+	if err := os.Rename(r.it.Dst, backup); err != nil {
+		_ = os.Remove(r.part)
+		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, core.Obj{"detail": detail})
+	}
+	r.backup = backup
+	return true
+}
+
+// placeSidecars 随行文件跟主文件一起走。失败不改变落位结论：音频已经在库里
+// 了，歌词或封面少一份只是瑕疵，写进 note 让人知道，不谎报失败。
+func (r *execRun) placeSidecars() {
+	placed, lyricSettled, notes := placeSidecars(r.it)
+	r.out.Sidecars = placed
+	for _, n := range notes {
+		r.out.note(n.Code, n.Text, n.Params)
+	}
+	r.lyricSettled = lyricSettled
+}
+
+// deleteSource 落在 DeleteSource 模式的收尾：删音频源与它的歌词源。
+func (r *execRun) deleteSource() {
+	if !r.opt.DeleteSource {
+		return
+	}
+	if err := os.Remove(r.it.Src); err != nil {
+		detail := store.DescribeFSAccessError(err, filepath.Dir(r.it.Src), true)
+		r.out.note("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, core.Obj{"detail": detail})
+	}
+	// 歌词源跟着音频一起清掉；封面是整张专辑共用的，别删——
+	// 同一专辑还有别的歌要靠它。
+	// 判据必须是「歌词本身落到位」，不能用 placed 的长度：封面复制成功
+	// 也会让 placed 非空，那样歌词没过去却被删掉，源目录里就再也找不回来。
+	if r.it.Lyric != "" && r.lyricSettled {
+		_ = os.Remove(r.it.Lyric)
+	}
+}
+
+// joinNote 拼备注，避免重复的分号与空串。
+func joinNote(base, add string) string {
+	if base == "" {
+		return add
+	}
+	return base + "；" + add
+}
+
+// ErrNoPlan 表示没有可执行的项。
+var ErrNoPlan = errors.New("没有可执行的整理项")
+
+// Summary 是执行结果汇总。
+type Summary struct {
+	Placed  int
+	Skipped int
+	Failed  int
+	Unknown int
+}
+
+// Count 累加一个结果。
+func (s *Summary) Count(o Outcome) {
+	switch o.Status {
+	case ExecPlaced:
+		s.Placed++
+	case ExecSkipped:
+		s.Skipped++
+	case ExecFailed:
+		s.Failed++
+	case ExecUnknown:
+		s.Unknown++
+	}
+}
+
+// BaseName 取路径的文件名，给日志用。
+func BaseName(p string) string { return filepath.Base(p) }

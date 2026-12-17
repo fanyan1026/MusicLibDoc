@@ -1,0 +1,705 @@
+/* 窄屏 / 手机端布局、歌词对比弹窗与平铺动作条（顺序敏感：必须排在基准规则之后）。 */
+
+/* 窄屏：左栏收成横排，列表也跟着变矮 */
+@media (max-width: 900px) {
+  .body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .rail {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .rail-nav {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .rail-list {
+    height: 132px;
+    min-height: 132px;
+    max-height: 132px;
+  }
+
+  .stats {
+    display: none;
+  }
+}
+
+/* ---------- 手机：底部横向导航 + 左栏列表改抽屉 ---------- */
+
+.tabbar,
+.sheet-toggle,
+.sheet-backdrop,
+.sheet-open {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px 6px;
+  }
+
+  .brand {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .brand p {
+    display: none;
+  }
+
+  .brand h1 {
+    font-size: 16px;
+  }
+
+  .stats {
+    order: 3;
+    display: flex;
+    flex: 1 1 100%;
+    overflow-x: auto;
+    gap: 4px;
+  }
+
+  .stats div {
+    padding: 3px 8px;
+  }
+
+  .stats dt,
+  .stats dd {
+    font-size: 12px;
+  }
+
+  .topbar-actions {
+    order: 2;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .topbar-actions .btn {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  .topbar-actions .btn {
+    flex: none;
+  }
+
+  .topbar-actions {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .topbar-primary {
+    flex: 1 1 100%;
+  }
+
+  .topbar-primary .btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .body {
+    display: block;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .rail {
+    display: none;
+  }
+
+  .main {
+    height: 100%;
+    padding: 12px 12px calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .tabbar {
+    display: flex;
+    position: fixed;
+    background: color-mix(in srgb, var(--panel) 76%, transparent);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    gap: 2px;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tab-item {
+    flex: 1 1 0;
+    min-width: 56px;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 6px;
+    border-radius: 8px;
+    color: var(--text-2);
+    text-decoration: none;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .tab-item.active {
+    color: var(--accent);
+    background: var(--accent-weak);
+    font-weight: 600;
+  }
+
+  .tabbar .rail-ico,
+  .tabbar .rail-ico svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .sheet-open {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  .sheet-backdrop {
+    display: flex;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: rgba(12, 16, 20, 0.2);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    align-items: flex-end;
+  }
+
+  .sheet {
+    width: 100%;
+    max-height: 62vh;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border-radius: 14px 14px 0 0;
+  }
+
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sheet .rail-row {
+    justify-content: flex-start;
+  }
+
+  .sheet .rail-list {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    flex: 1;
+  }
+
+  .modal {
+    width: 94vw;
+    max-height: 92vh;
+  }
+
+  .modal-head,
+  .modal-body,
+  .modal-foot {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  /* 曲目行：窄屏把状态和按钮各占一整行，按钮横向滑动，避免挤成竖条。 */
+  .track-row {
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: start;
+    row-gap: 6px;
+  }
+
+  .track-row > .row-tags,
+  .track-row > .track-actions {
+    grid-column: 1 / -1;
+  }
+
+  .track-row > .row-tags {
+    grid-row: auto;
+    justify-content: flex-start;
+  }
+
+  /* 手机上按钮允许折行：六个按钮横排会顶出屏幕，只能横向滑，看不见后面的。 */
+  .track-row > .track-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    padding-bottom: 2px;
+  }
+
+  .modal-body {
+    overflow-y: auto;
+  }
+
+  .modal-foot {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel);
+  }
+
+  .toolbar,
+  .toolbar .row-inline {
+    flex-wrap: wrap;
+  }
+
+  /* 窄屏表格：列宽不够时中文会逐字换行（看着像竖排），改成一张卡片一行，
+     标题一行，其余字段各自一行并带字段名。 */
+  .table {
+    display: block;
+    border: none;
+    background: transparent;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table tbody {
+    display: block;
+  }
+
+  .table tr {
+    display: block;
+    margin: 0 0 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+  }
+
+  .table tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .table td {
+    display: inline-block;
+    margin-right: 12px;
+    padding: 1px 0;
+    border: none;
+    font-size: 12.5px;
+  }
+
+  /* 专辑名可能长，单独占一行；里面的省略截断改回正常换行。 */
+  .table td[data-label="专辑"] {
+    display: block;
+    margin-right: 0;
+  }
+
+  .table td[data-label="专辑"] .ellipsis {
+    display: inline;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .table td:first-child {
+    display: block;
+    margin-right: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .table td[data-label]::before {
+    content: attr(data-label) "：";
+    color: var(--text-3);
+  }
+
+  .table td.num {
+    text-align: left;
+  }
+
+  .table td.actions {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    margin: 6px 0 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .table td.actions .btn {
+    margin: 0 6px 6px 0;
+  }
+
+  /* 手机卡片：勾选框和曲目名同一行，看起来像一张卡片的标题条。 */
+  .table td.check {
+    display: inline-block;
+    width: auto;
+    margin: 0 8px 0 0;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 400;
+    vertical-align: middle;
+  }
+
+  .table td:nth-child(2) {
+    display: inline-block;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    max-width: 100%;
+  }
+
+  /* 卡片模式没有列宽限制，长歌名和长路径改成换行显示。 */
+  .table td.ellipsis,
+  .table td:nth-child(2) .ellipsis {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* 行列表（无损检测/待整理/入库）窄屏也竖排成一块，按钮换到下一行。 */
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+
+  .audition {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lyric-scroll {
+    max-height: 216px;
+  }
+
+
+
+  .track-row > .audition {
+    padding: 8px;
+  }
+
+  .audition-now {
+    display: none;
+  }
+
+  .src-pick .chip {
+    font-size: 12px;
+  }
+
+  .row-tags {
+    justify-content: flex-start;
+  }
+
+  .row-actions {
+    justify-content: flex-start;
+  }
+}
+/* ---------- 歌词对比：左曲目勾选 + 右本地/平台逐行对照 ---------- */
+
+.pv-count {
+  margin-right: auto;
+}
+
+.pv-sum {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.pv-layout {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.pv-tracks {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.pv-tracks-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.pv-track-scroll {
+  max-height: 52vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.pv-track {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.pv-track:hover {
+  background: var(--panel-2);
+}
+
+.pv-track.on {
+  background: var(--accent-weak);
+}
+
+.pv-track.off {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.pv-track input {
+  margin: 0;
+}
+
+.pv-track-name {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.pv-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 56vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+.pv-row {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.pv-row.on {
+  border-color: var(--accent);
+}
+
+.pv-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.pv-row-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.pv-diff {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.pv-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.pv-side {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.pv-side.remote {
+  border-color: var(--accent-weak);
+}
+
+.pv-side-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.pv-side-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.pv-lines {
+  max-height: 190px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 6px 8px;
+}
+
+.pv-line {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 6px;
+  padding: 1px 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.pv-line-time {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.pv-line-text {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* 歌词对比的手机布局必须放在基准规则之后，否则会被桌面两列压掉。 */
+@media (max-width: 860px) {
+  .pv-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pv-track-scroll {
+    max-height: 26vh;
+  }
+
+  .pv-sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pv-compare {
+    max-height: none;
+  }
+
+  .pv-lines {
+    max-height: 168px;
+  }
+
+  .pv-count {
+    width: 100%;
+  }
+}
+.album-card .album-badges .badge-muted {
+  opacity: 0.9;
+}
+/* 平铺动作条：原来藏在「更多」里的动作全部可见，按行折行排布。 */
+.act-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.act-strip-start {
+  justify-content: flex-start;
+}
+
+/* 目录页曲目动作从「操作」列挪到歌曲下面：整行宽度排按钮，
+   桌面一行就放得下，手机上也和歌曲信息同处一张卡。 */
+.table.tracks tr.track-info td {
+  border-bottom: none;
+}
+
+/* 动作条本身是放在表格行里的；.track-actions 的 flex 是给目录侧栏详情卡用的，
+   直接落到 <tr> 上会把整行压成 40px 宽的竖条（桌面端曲目动作就是这么挤没的）。 */
+.table.tracks tr.track-actions {
+  display: table-row;
+}
+
+.table.tracks tr.track-actions td {
+  padding: 2px 10px 9px 52px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: normal;
+  overflow: visible;
+}
+
+.table.tracks tr.track-actions .act-strip {
+  justify-content: flex-start;
+  gap: 4px;
+}
+
+.table.tracks tbody.track-block:last-of-type tr:last-child td {
+  border-bottom: none;
+}
+
+.table.tracks td.actions {
+  white-space: normal;
+  vertical-align: top;
+}
+/* 根网格的子项默认 min-width:auto，会被内容撑到比屏幕还宽：
+   结果是右侧卡片被切掉、顶栏按钮露半截。统一把自动最小宽度收掉。 */
+.app > .topbar,
+.body,
+.main {
+  min-width: 0;
+}
+/* 顶栏两个主按钮：手机上合成一行平分宽度，别各自占一整行。 */
+.topbar-primary {
+  display: flex;
+  gap: 6px;
+}
+/* 表格里一行十几个动作：按钮缩到 11px、间距收窄，两行就能排完，
+   不然每行要撑三行高，目录页会变得很松散。 */
+.table .act-strip {
+  gap: 3px;
+}
+
+.table .act-strip .btn {
+  padding: 2px 6px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.table.tracks td {
+  vertical-align: middle;
+}
+/* 手机上动作条左对齐起步，别出现「最后一行只剩一个按钮贴右边」的锯齿。 */
+@media (max-width: 860px) {
+  .act-strip {
+    justify-content: flex-start;
+  }
+
+  .table .act-strip .btn {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+}
+

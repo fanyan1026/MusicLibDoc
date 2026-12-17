@@ -1,0 +1,634 @@
+/**
+ * 应用外壳：顶栏 + 左栏九项 + 左侧列表 + 内容区。
+ *
+ * 布局的所有权都在这里：哪个入口算选中、左侧列表显示哪个、内容区渲染哪个页面，
+ * 全部由路由决定（HashRouter），页面组件不参与「显示/隐藏谁」的判断。
+ */
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { NavLink, Outlet, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { JobBar, Toasts } from "./components";
+import { post } from "./api/client";
+import { useLibrary, buildDirTree } from "./stores/library";
+import { useStatus, isScanJob, jobPercent } from "./stores/status";
+import { useTools, pendingFolders } from "./stores/tools";
+import { reapplyLang, useUi, type Theme } from "./stores/ui";
+import AlbumsView from "./views/AlbumsView";
+import DirsView from "./views/DirsView";
+import PendingView from "./views/PendingView";
+import CueView from "./views/CueView";
+import IntakeView from "./views/IntakeView";
+import StatsView from "./views/StatsView";
+import LosslessView from "./views/LosslessView";
+import JobsView from "./views/JobsView";
+import SettingsView from "./views/SettingsView";
+
+type NavItem = { to: string; label: string; icon: JSX.Element; list?: boolean };
+
+const NAV: NavItem[] = [
+  {
+    to: "/albums",
+    label: "乐库专辑",
+    list: true,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <rect x="3" y="4" width="8" height="16" rx="1.5" />
+        <rect x="13" y="4" width="8" height="16" rx="1.5" />
+        <path d="M5.5 9h3M5.5 12h3M15.5 9h3M15.5 12h3" />
+      </svg>
+    ),
+  },
+  {
+    to: "/dirs",
+    label: "乐库目录",
+    list: true,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      </svg>
+    ),
+  },
+  {
+    to: "/pending",
+    label: "待整理项",
+    list: true,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <path d="M4 7h16M4 12h10M4 17h7" />
+        <path d="M17 13l3 3 3-3" transform="translate(-2 0)" />
+      </svg>
+    ),
+  },
+  {
+    to: "/cue",
+    label: "音轨分割",
+    list: true,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+        <path d="M9 3v18M15 3v18" strokeDasharray="2 3" />
+      </svg>
+    ),
+  },
+  {
+    to: "/intake",
+    label: "最近入库",
+    list: true,
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <path d="M12 4v10m0 0l-3.5-3.5M12 14l3.5-3.5" />
+        <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+      </svg>
+    ),
+  },
+  {
+    to: "/stats",
+    label: "入库统计",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <path d="M4 20V9M10 20V4M16 20v-7M20 20V7" />
+      </svg>
+    ),
+  },
+  {
+    to: "/lossless",
+    label: "无损检测",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <path d="M3 12h2.5l2-5 3 10 2.5-7 2 4H21" />
+      </svg>
+    ),
+  },
+  {
+    to: "/jobs",
+    label: "任务列表",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <path d="M4.5 7h15M4.5 12h15M4.5 17h9" />
+      </svg>
+    ),
+  },
+  {
+    to: "/settings",
+    label: "设置面板",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <circle cx="12" cy="12" r="3.2" />
+        <path d="M12 3v3M12 18v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M3 12h3M18 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" />
+      </svg>
+    ),
+  },
+];
+
+/** 左栏列表上方的小工具条：筛选框 + 排序切换。 */
+function RailTools({ q, setQ, sort, toggleSort, placeholder }: { q: string; setQ: (v: string) => void; sort?: "count" | "name"; toggleSort?: () => void; placeholder: string }) {
+  return (
+    <div className="rail-tools">
+      <input className="rail-search" type="search" value={q} placeholder={placeholder} aria-label={placeholder} onChange={(e) => setQ(e.target.value)} />
+      {sort && toggleSort ? (
+        <button className="rail-sort" onClick={toggleSort} title="在按数量 / 按名称之间切换">
+          {sort === "count" ? "按数量" : "按名称"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** 左侧列表：按当前路由决定显示什么，列表吃掉栏内剩余高度，超出滚动。 */
+function RailList() {
+  const { pathname } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const albums = useLibrary((s) => s.albums);
+  const artists = useLibrary((s) => s.artists) || [];
+  const cfg = useLibrary((s) => s.config);
+  const tools = useTools();
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<"count" | "name">("count");
+  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
+
+  const toggleDir = (path: string) => {
+    setCollapsedDirs((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    setQ("");
+  }, [pathname]);
+
+  useEffect(() => {
+    if (pathname === "/pending" && !tools.pending && !tools.pendingLoading) void tools.loadPending();
+    if (pathname === "/cue" && !tools.cueItems.length && !tools.cueLoading) void tools.loadCue();
+    if (pathname === "/intake" && !tools.intake && !tools.intakeLoading) void tools.loadIntake();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  const needle = q.trim().toLowerCase();
+  const hit = (s: string) => !needle || s.toLowerCase().includes(needle);
+
+  if (pathname === "/albums") {
+    const current = params.get("artist") || "";
+    const rows = artists.length
+      ? artists.map((a) => ({ id: a.id, name: a.name || a.id, n: a.album_count || 0 }))
+      : Array.from(
+          albums.reduce((m, al) => m.set(al.artist_id, { id: al.artist_id, name: al.artist || "未知艺术家", n: (m.get(al.artist_id)?.n || 0) + 1 }), new Map<string, { id: string; name: string; n: number }>()),
+        ).map(([, v]) => v);
+    const shown = rows
+      .filter((r) => hit(r.name))
+      .sort((a, b) => (sort === "count" ? b.n - a.n || a.name.localeCompare(b.name, "zh-CN") : a.name.localeCompare(b.name, "zh-CN")));
+    return (
+      <>
+        <RailTools q={q} setQ={setQ} sort={sort} toggleSort={() => setSort(sort === "count" ? "name" : "count")} placeholder="筛选歌手" />
+        <nav className="rail-list" aria-label="歌手列表">
+          <button
+            className={`rail-row ${current ? "" : "active"}`}
+            onClick={() => {
+              params.delete("artist");
+              setParams(params);
+            }}
+          >
+            <span>全部歌手</span>
+            <span className="muted">{albums.length} 张</span>
+          </button>
+          {shown.map((r) => (
+            <button
+              key={r.id}
+              className={`rail-row ${current === r.id ? "active" : ""}`}
+              onClick={() => {
+                const next = new URLSearchParams(params);
+                next.set("artist", r.id);
+                setParams(next);
+              }}
+              title={r.name}
+            >
+              <span className="ellipsis">{r.name}</span>
+              <span className="muted">{r.n}</span>
+            </button>
+          ))}
+          {!shown.length && rows.length ? <p className="rail-tip">没有匹配的歌手</p> : null}
+        </nav>
+      </>
+    );
+  }
+
+  if (pathname === "/dirs") {
+    const tree = buildDirTree(albums, cfg?.music_dirs || []);
+    const current = params.get("dir") || "";
+    const flat: Array<{ path: string; name: string; depth: number; count: number; kids: number }> = [];
+    const walk = (nodes: ReturnType<typeof buildDirTree>, depth: number, forceOpen = false) => {
+      nodes.forEach((n) => {
+        flat.push({ path: n.path, name: n.name, depth, count: n.albumCount, kids: n.children.length });
+        if (forceOpen || !collapsedDirs.has(n.path)) walk(n.children, depth + 1, forceOpen);
+      });
+    };
+    // 搜索时自动展开所有层级，避免命中的子目录被折叠状态藏起来。
+    walk(tree, 0, !!needle);
+    const shown = flat.filter((n) => hit(n.path));
+    return (
+      <>
+        <RailTools q={q} setQ={setQ} placeholder="筛选目录" />
+        <nav className="rail-list" aria-label="目录列表">
+          <button
+            className={`rail-row ${current ? "" : "active"}`}
+            onClick={() => {
+              params.delete("dir");
+              setParams(params);
+            }}
+          >
+            <span>全部目录</span>
+            <span className="muted">{tree.length} 个根</span>
+          </button>
+          {shown.map((n) => (
+            <button
+              key={n.path}
+              className={`rail-row ${current === n.path ? "active" : ""}`}
+              style={{ paddingLeft: 6 + n.depth * 12 }}
+              onClick={() => {
+                const next = new URLSearchParams(params);
+                next.set("dir", n.path);
+                setParams(next);
+              }}
+              title={n.path}
+            >
+              <span
+                className={`rail-toggle${n.kids ? "" : " is-leaf"}`}
+                role={n.kids ? "button" : undefined}
+                aria-label={n.kids ? `${collapsedDirs.has(n.path) ? "展开" : "折叠"} ${n.name}` : undefined}
+                onClick={(e) => {
+                  if (!n.kids) return;
+                  e.stopPropagation();
+                  toggleDir(n.path);
+                }}
+              >
+                {n.kids ? (collapsedDirs.has(n.path) ? "▸" : "▾") : ""}
+              </span>
+              <span className="ellipsis">{n.name}</span>
+              <span className="muted">{n.count}</span>
+            </button>
+          ))}
+          {!shown.length && flat.length ? <p className="rail-tip">没有匹配的目录</p> : null}
+        </nav>
+      </>
+    );
+  }
+
+  if (pathname === "/pending") {
+    const folders = pendingFolders(tools.pending).filter((f) => hit(f.dir));
+    return (
+      <>
+        <RailTools q={q} setQ={setQ} placeholder="筛选文件夹" />
+        <nav className="rail-list" aria-label="待整理文件夹">
+          {tools.pendingError ? <p className="rail-tip">{tools.pendingError}</p> : null}
+          {!tools.pendingError && !pendingFolders(tools.pending).length ? <p className="rail-tip">{tools.pendingLoading ? "正在读取…" : "待整理目录是空的"}</p> : null}
+          <button className={`rail-row ${tools.folder ? "" : "active"}`} onClick={() => tools.setFolder("")}>
+            <span>全部文件夹</span>
+            <span className="muted">{folders.reduce((n, f) => n + f.count, 0)}</span>
+          </button>
+          {folders.map((f) => (
+            <button
+              key={f.dir}
+              className={`rail-row ${tools.folder === f.dir ? "active" : ""}`}
+              onClick={() => tools.setFolder(f.dir)}
+              title={f.dir}
+            >
+              <span className="ellipsis">{f.dir.split("/").pop() || f.dir}</span>
+              <span className="muted">{f.count}</span>
+            </button>
+          ))}
+        </nav>
+      </>
+    );
+  }
+
+  if (pathname === "/cue") {
+    const dirs = Array.from(new Set(tools.cueItems.map((c) => ((c.cue || "").replace(/\\/g, "/").split("/").slice(0, -1).join("/")))))
+      .filter((d) => hit(d));
+    return (
+      <>
+        <RailTools q={q} setQ={setQ} placeholder="筛选目录" />
+        <nav className="rail-list" aria-label="CUE 目录">
+          {tools.cueError ? <p className="rail-tip">{tools.cueError}</p> : null}
+          {!tools.cueError && !tools.cueItems.length ? <p className="rail-tip">{tools.cueLoading ? "正在扫描…" : "没有发现整轨 + .cue"}</p> : null}
+          {dirs.map((d) => (
+            <div key={d} className="rail-row" title={d}>
+              <span className="ellipsis">{d.split("/").pop() || d}</span>
+              <span className="muted">{tools.cueItems.filter((c) => (c.cue || "").startsWith(d)).length}</span>
+            </div>
+          ))}
+        </nav>
+      </>
+    );
+  }
+
+  if (pathname === "/intake") {
+    const scope = tools.intakeScope;
+    return (
+      <nav className="rail-list" aria-label="入库范围">
+        <button className={`rail-row ${scope === "pending" ? "active" : ""}`} onClick={() => void tools.loadIntake("pending")}>
+          <span>待确认</span>
+          <span className="muted">{tools.intake?.queue ?? 0}</span>
+        </button>
+        <button className={`rail-row ${scope === "confirmed" ? "active" : ""}`} onClick={() => void tools.loadIntake("confirmed")}>
+          <span>已确认</span>
+          <span className="muted">{tools.intake?.confirmed ?? 0}</span>
+        </button>
+      </nav>
+    );
+  }
+
+  return <div className="rail-list" />;
+}
+
+function Shell() {
+  const stats = useStatus((s) => s.stats);
+  const theme = useUi((s) => s.theme);
+  const setTheme = useUi((s) => s.setTheme);
+  const lang = useUi((s) => s.lang);
+  const setLang = useUi((s) => s.setLang);
+  const { pathname } = useLocation();
+  const langTimer = useRef(0);
+
+  // 字典在 web/i18n.js 里；新渲染出来的节点要在英文模式下补翻一次，
+  // 所以对 body 做一次去抖观察，而不是每次改文案都手动包一层 t()。
+  useEffect(() => {
+    const apply = () => {
+      window.clearTimeout(langTimer.current);
+      langTimer.current = window.setTimeout(() => reapplyLang(), 120);
+    };
+    apply();
+    if (lang !== "en") return;
+    const ob = new MutationObserver(apply);
+    ob.observe(document.body, { childList: true, subtree: true, characterData: true });
+    return () => {
+      ob.disconnect();
+      window.clearTimeout(langTimer.current);
+    };
+  }, [lang, pathname]);
+  const online = useStatus((s) => s.online);
+  const scanJob = useStatus((s) => (s.running || []).find((j) => isScanJob(j)) || null);
+  const navigate = useNavigate();
+  // 扫描按钮旁边的小菜单：增量扫描 / 强制重新扫描（全量）。
+  const [scanMenu, setScanMenu] = useState(false);
+  // 手机窄屏：左栏藏起来，九项搬到页面底部横向导航；前面几页的“列表”改成底部抽屉。
+  const [sheet, setSheet] = useState<"" | "list" | "more">("");
+  const sheetLabel = pathname.startsWith("/dirs")
+    ? "目录树"
+    : pathname.startsWith("/albums") || pathname === "/"
+      ? "歌手"
+      : ["/pending", "/cue", "/intake"].some((p) => pathname.startsWith(p))
+        ? "筛选"
+        : "";
+  const hasList = !!sheetLabel;
+  // 手机底部只放最常用的五项，其余四项进“更多”，避免九个图标挤成横向长条。
+  const PRIMARY = ["/albums", "/dirs", "/pending", "/jobs", "/settings"];
+  const primaryNav = NAV.filter((n) => PRIMARY.includes(n.to));
+  const moreNav = NAV.filter((n) => !PRIMARY.includes(n.to));
+  const moreActive = moreNav.some((n) => pathname.startsWith(n.to));
+  useEffect(() => {
+    setSheet("");
+  }, [pathname]);
+
+  const startScan = async (full = false) => {
+    try {
+      await post("/api/scan", full ? { bi: "std", full: true } : { bi: "std" });
+      useUi.getState().toastOk(full ? "已开始强制全量重扫" : "已开始扫描音乐库（只处理新增/变更）");
+      // 立刻拉一次状态，任务条和顶栏进度条不用等下一次轮询才出现。
+      void useStatus.getState().refresh();
+      navigate("/jobs");
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    }
+  };
+
+  useEffect(() => {
+    if (!scanMenu) return;
+    const close = () => setScanMenu(false);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [scanMenu]);
+
+  const startAuto = async () => {
+    try {
+      await post("/api/auto", {});
+      useUi.getState().toastOk("已开始全自动整理");
+      navigate("/jobs");
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    }
+  };
+
+  const themes: Array<{ key: Theme; label: string }> = useMemo(
+    () => [
+      { key: "auto", label: "自动" },
+      { key: "light", label: "浅色" },
+      { key: "dark", label: "深色" },
+    ],
+    [],
+  );
+
+  const scanning = !!scanJob && (scanJob.status === "running" || scanJob.status === "cancelling");
+  const scanPct = jobPercent(scanJob);
+  const scanNote = scanJob?.message || scanJob?.stage || "正在扫描音乐库";
+
+  return (
+    <div className="app" key={lang}>
+      <header className="topbar">
+        <div className="brand">
+          <img src="./ui-icon.png" alt="" className="logo" />
+          <div>
+            <h1>乐库医生</h1>
+            <p className="muted">MusicLibDoc · 歌词 · 标签 · 封面 · 自动整理</p>
+          </div>
+        </div>
+        <dl className="stats">
+          <div>
+            <dt>曲目</dt>
+            <dd>{stats.tracks ?? 0}</dd>
+          </div>
+          <div>
+            <dt>缺歌词</dt>
+            <dd>{stats.missing ?? 0}</dd>
+          </div>
+          <div>
+            <dt>严重</dt>
+            <dd>{stats.bad ?? 0}</dd>
+          </div>
+          <div>
+            <dt>警告</dt>
+            <dd>{(stats.warn ?? 0) + (stats.info ?? 0)}</dd>
+          </div>
+          <div>
+            <dt>正常</dt>
+            <dd>{stats.ok ?? 0}</dd>
+          </div>
+        </dl>
+        <div className="topbar-actions">
+          {!online ? <span className="badge badge-bad">连接中断，正在重试…</span> : null}
+          <select className="btn ghost" value={lang} onChange={(e) => setLang(e.target.value as "zh-CN" | "en")} title="切换界面语言">
+            <option value="zh-CN">简体中文</option>
+            <option value="en">English</option>
+          </select>
+          <select className="btn ghost" value={theme} onChange={(e) => setTheme(e.target.value as Theme)} title="外观：自动 / 浅色 / 深色">
+            {themes.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          {hasList ? (
+            <button className="btn ghost sheet-open" onClick={() => setSheet("list")} title={`打开${sheetLabel}侧栏`}>
+              {sheetLabel}
+            </button>
+          ) : null}
+          <div className="topbar-primary">
+            <div className="scan-ctl" onClick={(e) => e.stopPropagation()}>
+              <button
+                className={`btn scan-main${scanning ? " scanning" : ""}`}
+                disabled={scanning}
+                title={scanning ? `${scanNote}（${scanPct}%）` : "只扫描新增和变更的文件"}
+                onClick={() => void startScan(false)}
+              >
+                {scanning ? `扫描中 ${scanPct}%` : "扫描音乐库"}
+              </button>
+              <button
+                className="btn scan-caret"
+                disabled={scanning}
+                title="更多扫描选项"
+                aria-haspopup="menu"
+                aria-expanded={scanMenu}
+                onClick={() => setScanMenu((v) => !v)}
+              >
+                ▾
+              </button>
+              {scanMenu ? (
+                <div className="scan-menu" role="menu">
+                  <button
+                    className="scan-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setScanMenu(false);
+                      void startScan(false);
+                    }}
+                  >
+                    <strong>增量扫描</strong>
+                    <span>只处理新增和变更的文件，快</span>
+                  </button>
+                  <button
+                    className="scan-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setScanMenu(false);
+                      void startScan(true);
+                    }}
+                  >
+                    <strong>强制重新扫描</strong>
+                    <span>忽略已有索引，整库全量重扫，较慢</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
+            <button className="btn primary" onClick={() => void startAuto()}>
+              全自动整理
+            </button>
+          </div>
+        </div>
+        {scanning ? (
+          <div className="scan-strip" title={scanNote} role="progressbar" aria-valuenow={scanPct} aria-valuemin={0} aria-valuemax={100}>
+            <div className="bar" style={{ width: `${scanPct}%` }} />
+            <span className="scan-strip-text">{`${scanNote} · ${scanPct}%`}</span>
+          </div>
+        ) : null}
+      </header>
+
+      <div className="body">
+        <aside className="rail">
+          <nav className="rail-nav" aria-label="功能入口">
+            {NAV.map((n) => (
+              <NavLink key={n.to} to={n.to} className={({ isActive }) => `rail-item ${isActive ? "active" : ""}`}>
+                <span className="rail-ico">{n.icon}</span>
+                <span className="rail-label">{n.label}</span>
+              </NavLink>
+            ))}
+          </nav>
+          <RailList />
+        </aside>
+
+        <main className="main">
+          {/* 任务列表页自己已有任务进度卡片，顶部任务条不再重复显示，只保留下面那一个。 */}
+          {pathname !== "/jobs" ? <JobBar /> : null}
+          <Suspense fallback={<p className="muted">加载中…</p>}>
+            <Outlet />
+          </Suspense>
+        </main>
+      </div>
+
+      <nav className="tabbar" aria-label="底部导航">
+        {primaryNav.map((n) => (
+          <NavLink key={n.to} to={n.to} className={({ isActive }) => `tab-item ${isActive ? "active" : ""}`}>
+            <span className="rail-ico">{n.icon}</span>
+            <span>{n.label}</span>
+          </NavLink>
+        ))}
+        <button className={`tab-item ${moreActive ? "active" : ""}`} onClick={() => setSheet("more")}>
+          <span className="rail-ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <circle cx="6" cy="12" r="1.6" />
+              <circle cx="12" cy="12" r="1.6" />
+              <circle cx="18" cy="12" r="1.6" />
+            </svg>
+          </span>
+          <span>更多</span>
+        </button>
+      </nav>
+
+      {sheet ? (
+        <div className="sheet-backdrop" onClick={() => setSheet("")}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-head">
+              <strong>{sheet === "more" ? "更多入口" : sheetLabel}</strong>
+              <button className="btn ghost" onClick={() => setSheet("")}>
+                关闭
+              </button>
+            </div>
+            {sheet === "more" ? (
+              <nav className="rail-list">
+                {moreNav.map((n) => (
+                  <NavLink key={n.to} to={n.to} className={({ isActive }) => `rail-row ${isActive ? "active" : ""}`}>
+                    <span className="rail-ico">{n.icon}</span>
+                    <span>{n.label}</span>
+                  </NavLink>
+                ))}
+              </nav>
+            ) : (
+              <RailList />
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      <Toasts />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<Shell />}>
+        <Route index element={<AlbumsView />} />
+        <Route path="/albums" element={<AlbumsView />} />
+        <Route path="/dirs" element={<DirsView />} />
+        <Route path="/pending" element={<PendingView />} />
+        <Route path="/cue" element={<CueView />} />
+        <Route path="/intake" element={<IntakeView />} />
+        <Route path="/stats" element={<StatsView />} />
+        <Route path="/lossless" element={<LosslessView />} />
+        <Route path="/jobs" element={<JobsView />} />
+        <Route path="/settings" element={<SettingsView />} />
+        <Route path="*" element={<AlbumsView />} />
+      </Route>
+    </Routes>
+  );
+}

@@ -1,0 +1,247 @@
+package httpapi
+
+// 本文件承接 server.go 里原本内联注册的登录/凭据类 handler。
+// 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/notify"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	j := jobs.Default.Get(id)
+	if j == nil {
+		WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
+		return
+	}
+	// ?after=N 只回 seq > N 的事件：客户端（1 秒轮询）按上次拿到的
+	// event_seq 增量拉取，不必每秒重复传输整段事件流。不带该参数时返回全量。
+	if after, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("after"))); err == nil && after > 0 {
+		WriteJSON(w, 200, j.SnapshotAfter(after))
+		return
+	}
+	WriteJSON(w, 200, j.Snapshot())
+}
+
+func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
+	running, queued := jobs.Default.List()
+	// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
+	// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
+	// 否则点下去就是 409。前端低频轮询它，本地任务仍走 1 秒轮询。
+	WriteJSON(w, 200, core.Obj{"running": running, "queued": queued,
+		"scan_busy": jobs.ScanJobBusy.Load()})
+}
+
+func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	j, err := jobs.RetryFailedJob(core.Str(body["id"]))
+	if err != nil {
+		WriteErrE(w, 400, err, "job_retry_failed")
+		return
+	}
+	auditDetail(r, "重试失败项", "job_retry", j.ID, j.Title)
+	WriteJSON(w, 200, j.Snapshot())
+}
+
+func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	j := jobs.Default.Get(core.Str(body["id"]))
+	if j == nil {
+		WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
+		return
+	}
+	if j.RequestCancel() {
+		WriteJSON(w, 200, core.Obj{"ok": true, "message": "已请求取消，当前这一步做完就停", "message_code": "job_cancel_requested"})
+	} else {
+		WriteJSON(w, 200, core.Obj{"ok": false, "message": "任务已经结束", "message_code": "job_already_finished"})
+	}
+}
+
+func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	full, _ := body["full"].(bool)
+	if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil {
+		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
+		return
+	}
+	j := jobs.StartScan(store.LoadDBShared(), full, "扫描曲库", core.Str(body["bi"]))
+	if j == nil {
+		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
+		return
+	}
+	WriteJSON(w, 200, j.Snapshot())
+}
+
+func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	title := core.Str(body["title"])
+	if title == "" {
+		title = "修复歌词"
+	}
+	j := jobs.StartFix(body, title)
+	if j == nil {
+		WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
+		return
+	}
+	WriteJSON(w, 200, j.Snapshot())
+}
+
+func (s *Server) handleFixQuick(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	j := jobs.StartQuickFix(body)
+	if j == nil {
+		WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
+		return
+	}
+	WriteJSON(w, 200, j.Snapshot())
+}
+
+func (s *Server) handleAuto(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	title := core.Str(body["title"])
+	if title == "" {
+		title = "全自动整理"
+	}
+	if jobs.AutoScrapeBusy.Load() {
+		WriteErrC(w, 409, "auto_scrape_busy", "自动刮削正在运行，请稍后再试", nil)
+		return
+	}
+	j := jobs.StartAuto(body, title)
+	if j == nil {
+		WriteErrC(w, 409, "auto_job_busy", "已有扫描或全自动任务在运行", nil)
+		return
+	}
+	WriteJSON(w, 200, j.Snapshot())
+}
+
+func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		WriteJSON(w, 200, jobs.AutoScrapeSnapshot())
+		return
+	case http.MethodPost:
+		// 触发扫描是写操作：必须是 POST 且管理员（GET 只读状态，不受此限制）。
+		if !RequireWrite(w, r) {
+			return
+		}
+		// 继续走下面的触发逻辑。
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_post_only", "该接口只支持 GET / POST", nil)
+		return
+	}
+	// 「立即检查新增/变更」是远程挂载/网盘没有 inotify 时的人工补漏入口，
+	// 不应被自动刮削总开关挡住；是否自动处理仍由 RunAutoScrapeCycle 内部
+	// 的下载/修复选项决定。
+	if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil || jobs.Default.ActiveByKind("download") != nil {
+		WriteErrC(w, 409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
+		return
+	}
+	if !jobs.AutoScrapeBusy.CompareAndSwap(false, true) {
+		WriteErrC(w, 409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
+		return
+	}
+	go func() {
+		defer func() { jobs.AutoScrapeBusy.Store(false) }()
+		jobs.RunAutoScrapeCycle()
+	}()
+	WriteJSON(w, 200, core.Obj{"ok": true, "message": "已开始检查新增/变更曲目",
+		"message_code": "autoscrape_started"})
+}
+
+func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	j := jobs.StartVerify(body, "核对歌词内容")
+	WriteJSON(w, 200, j.Snapshot())
+}
+
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteErrC(w, 405, "method_get_only", "只支持 GET", nil)
+		return
+	}
+	limit := auditLimitParam(r.URL.Query().Get("limit"))
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	WriteJSON(w, 200, core.Obj{"items": store.ListAudit(limit)})
+}
+
+// auditLimitParam 解析 ?limit=：数字解析失败才回默认。旧的
+// int(core.NumOr(查询串, 100)) 是「把字符串当数字」，永远返回 100，参数形同虚设。
+func auditLimitParam(raw string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		return 100
+	}
+	return n
+}
+
+func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
+	cfg := store.LoadConfig()
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	// 允许用当前表单里的值直接测试，不必先保存；凭据留空仍沿用已保存的值
+	// （sanitizeConfigPatch 现在不会把空的只写字段放进 patch）。
+	if raw, ok := body["notify"].(core.Obj); ok && len(raw) > 0 {
+		patch := store.SanitizeConfigPatch(core.Obj{"notify": raw})
+		cfg = store.MergeObj(cfg, patch)
+	}
+	// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
+	WriteJSON(w, 200, notify.SendNotifyTest(cfg, core.Str(body["channel"])))
+}
+
+// registerJobRoutes routes: 任务查询/重试/取消与扫描入口。
+func (s *Server) registerJobRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/job", RequireAuth(s.handleJobOne))
+	mux.HandleFunc("/api/jobs", RequireAuth(s.handleJobs))
+	mux.HandleFunc("/api/job/retry", RequireAuth(s.handleJobRetry))
+	mux.HandleFunc("/api/audit", RequireAuth(s.handleAudit))
+	mux.HandleFunc("/api/job/cancel", RequireAuth(s.handleJobCancel))
+	mux.HandleFunc("/api/scan", RequireAuth(s.handleScanStart))
+	// 最近一次扫描的完整诊断清单（纯文本下载）。任务 summary 里的 skipped_dirs
+	// 只保留前 200 条，被截断的跳过目录、可疑空根和不可访问的音乐根只能从这里
+	// 拿到。内容包含完整文件系统路径，和目录体检一样拒绝只读访客。
+	mux.HandleFunc("/api/scan/skipped", RequireAuth(s.handleScanSkipped))
+	mux.HandleFunc("/api/scan/skipped/list", RequireAuth(s.handleScanDiagList))
+}
+
+// registerFixRoutes routes: 修复、下载、校验与自动匹配入口。
+func (s *Server) registerFixRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/fix", RequireAuth(s.handleFix))
+	mux.HandleFunc("/api/download", RequireAuth(s.handleDownload))
+	mux.HandleFunc("/api/verify", RequireAuth(s.handleVerify))
+	mux.HandleFunc("/api/fix/quick", RequireAuth(s.handleFixQuick))
+	mux.HandleFunc("/api/auto", RequireAuth(s.handleAuto))
+	mux.HandleFunc("/api/auto-scrape", RequireAuth(s.handleAutoScrape))
+}

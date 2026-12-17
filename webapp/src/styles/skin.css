@@ -1,0 +1,72 @@
+/* 皮肤：半透明毛玻璃与皮肤设置面板（透明度 < 100% 时由 ui store 打开 data-glass）。 */
+
+/* ---------- 皮肤：半透明毛玻璃（透明度 < 100% 时由 ui store 打开 data-glass） ---------- */
+
+html[data-glass="1"] body {
+  background:
+    radial-gradient(1100px 700px at 6% -10%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 62%),
+    radial-gradient(900px 640px at 98% 4%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 58%),
+    radial-gradient(900px 700px at 50% 110%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
+    var(--bg);
+}
+
+/* 只有固定壳层（侧栏）做背景模糊；滚动容器里的卡片只做半透明面板 + 顶部高光，
+ * 避免上百张卡片同时 backdrop-filter 造成的掉帧与空白绘制。 */
+html[data-glass="1"] .rail {
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+}
+
+html[data-glass="1"] .card,
+html[data-glass="1"] .card-sec {
+  border-color: color-mix(in srgb, var(--line-strong) 70%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.06);
+}
+
+/* 皮肤设置面板 */
+.skin-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+.skin-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.skin-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-size: 13px;
+  line-height: 1;
+}
+.skin-swatch i {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.skin-swatch.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}
+.skin-slider {
+  flex: 1 1 260px;
+  min-width: 180px;
+  accent-color: var(--accent);
+}
+.skin-opacity-num {
+  min-width: 46px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}

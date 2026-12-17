@@ -1,0 +1,415 @@
+package httpapi
+
+// CUE 分割的 HTTP 入口：列待整理目录里的 cue，和按 cue 切一整轨。
+
+import (
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/cue"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+// cueAudioExts 是「能当整轨源」的扩展名。DSF/DFF 也能切，但转 FLAC 后
+// 音量与音质仍是 DSD 解出来的结果，不在这里拦，交给用户自己判断。
+var cueAudioExts = map[string]bool{
+	".flac": true, ".ape": true, ".wav": true, ".wv": true,
+	".m4a": true, ".mp3": true, ".dsf": true, ".dff": true, ".tta": true,
+}
+
+// cueParseDetail 给 CUE 解析失败一个稳定明细码，原始解析器文案仍放在 detail。
+func cueParseDetail(err error) core.Obj {
+	return causeDetail(core.NewDetailError("cue_parse_invalid", err, core.Obj{"detail": err.Error()}))
+}
+
+// cueAllowedDirs 是分割允许触碰的目录：音乐目录 + 待整理目录 + 整理根。
+// cue 通常躺在待整理目录里，只认 music_dirs 会把最常见的情况挡在外面。
+func cueAllowedDirs(cfg core.Obj) []string {
+	dirs := core.ParseStringList(cfg["music_dirs"])
+	if org, ok := cfg["organize"].(core.Obj); ok {
+		for _, k := range []string{"inbox", "root"} {
+			if v := strings.TrimSpace(core.Str(org[k])); v != "" {
+				dirs = append(dirs, v)
+			}
+		}
+	}
+	return dirs
+}
+
+// handleCueList 列出目录下的 cue（默认待整理目录），顺带把解析结果和候选整轨带出来。
+//
+// 只往下走三层：cue 一般就放在专辑目录里，再深的多半是备份/缓存，
+// 扫进去只会拖慢接口。
+func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
+	cfg := store.LoadConfig()
+	dir, inbox, ok := cueListDirs(w, r, cfg)
+	if !ok {
+		return
+	}
+	logicalRoot := filepath.Clean(dir)
+	walkRoot, werr := store.ResolveWalkRoot(dir)
+	if werr != nil {
+		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), core.Obj{"dir": dir, "detail": werr.Error()})
+		return
+	}
+	base := cueOutBase(inbox, dir)
+	items := maskCueItems(r, cueWalkItems(walkRoot, logicalRoot, base))
+	sort.Slice(items, func(i, j int) bool {
+		return core.Str(items[i]["cue"]) < core.Str(items[j]["cue"])
+	})
+	WriteJSON(w, 200, core.Obj{"ok": true, "dir": viewerPath(r, dir), "inbox": viewerPath(r, inbox), "items": items})
+}
+
+// cueListDirs 定要扫的目录：dir 参数优先，缺省用待整理目录，并校验在库内。
+func cueListDirs(w http.ResponseWriter, r *http.Request, cfg core.Obj) (string, string, bool) {
+	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
+	org, _ := cfg["organize"].(core.Obj)
+	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	if dir == "" {
+		dir = inbox
+	}
+	if dir == "" {
+		WriteErrC(w, 400, "cue_inbox_unset", "没有待整理目录：请先在设置里指定，或带上 dir 参数", nil)
+		return "", "", false
+	}
+	if !store.SafeInside(dir, cueAllowedDirs(cfg)) {
+		WriteErrC(w, 403, "cue_dir_outside_library", "目录不在音乐目录或待整理目录内", nil)
+		return "", "", false
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInside 白名单校验
+		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, core.Obj{"dir": dir})
+		return "", "", false
+	}
+	return dir, inbox, true
+}
+
+// cueOutBase 是建议落点的基目录：优先待整理目录，没有就用当前目录。
+func cueOutBase(inbox, dir string) string {
+	if inbox != "" {
+		return inbox
+	}
+	return dir
+}
+
+// cueWalkItems 遍历目录收集 cue 条目，深度超过三层就不再下钻。
+func cueWalkItems(walkRoot, logicalRoot, base string) []core.Obj {
+	items := make([]core.Obj, 0, 16)
+	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
+	// 根目录本身读不了时 WalkDir 会直接返回错误：记下来，别当成「这个目录没有 cue」。
+	err := filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
+		if err != nil {
+			return nil
+		}
+		lp := cueLogicalPath(p, walkRoot, logicalRoot)
+		if d.IsDir() {
+			if strings.Count(filepath.Clean(lp), string(os.PathSeparator))-rootDepth >= 3 {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.EqualFold(filepath.Ext(lp), ".cue") {
+			return nil
+		}
+		items = append(items, cueItem(lp, base))
+		return nil
+	})
+	if err != nil {
+		Logf("WARN", "CUE scan: cannot walk "+walkRoot+"："+err.Error())
+	}
+	return items
+}
+
+// cueLogicalPath 软链根按真实路径遍历，但 CUE 列表仍用用户配置的逻辑路径。
+func cueLogicalPath(p, walkRoot, logicalRoot string) string {
+	if walkRoot == logicalRoot {
+		return p
+	}
+	sep := string(os.PathSeparator)
+	if strings.HasPrefix(p, walkRoot+sep) {
+		return logicalRoot + p[len(walkRoot):]
+	}
+	return p
+}
+
+// cueItem 解析一条 cue，并按「一轨一文件 / 整轨」两种模式填好条目。
+func cueItem(lp, base string) core.Obj {
+	it := core.Obj{"cue": lp, "name": filepath.Base(lp), "dir": filepath.Dir(lp)}
+	sh, perr := cue.ParseFile(lp)
+	if perr != nil {
+		it["error"] = perr.Error()
+		it["error_code"] = "cue_parse_failed"
+		it["error_params"] = core.Obj{"detail": perr.Error()}
+		return it
+	}
+	it["album"] = sh.Album
+	it["artist"] = sh.Artist
+	it["genre"] = sh.Genre
+	it["date"] = sh.Date
+	it["tracks"] = len(sh.Tracks)
+	cueDir := filepath.Dir(lp)
+	if sh.OneTrackPerFile() {
+		cueTagMode(it, sh, cueDir)
+	} else {
+		cueSplitMode(it, sh, cueDir, lp, base)
+	}
+	return it
+}
+
+// cueTagMode 一轨一个文件：不分割，改成按 cue 补标签 + 改名，文件原地不动。
+func cueTagMode(it core.Obj, sh *cue.Sheet, cueDir string) {
+	it["multi"] = true
+	it["mode"] = "tag"
+	files := make([]string, 0, len(sh.Groups))
+	missing := make([]string, 0, len(sh.Groups))
+	for gi := range sh.Groups {
+		ap := findCueAudio(cueDir, sh.GroupAudio(gi))
+		if ap == "" {
+			missing = append(missing, oneLine(sh.GroupAudio(gi)))
+			continue
+		}
+		files = append(files, ap)
+	}
+	it["files"] = files
+	if len(missing) > 0 {
+		it["error"] = "有 " + strconv.Itoa(len(missing)) + " 个 FILE 找不到对应文件：" +
+			strings.Join(missing, "、")
+		it["error_code"] = "cue_files_missing"
+		it["error_params"] = core.Obj{"count": len(missing), "files": strings.Join(missing, ", ")}
+	}
+}
+
+// cueSplitMode 整轨切分：找出候选整轨并给出建议落点。
+func cueSplitMode(it core.Obj, sh *cue.Sheet, cueDir, lp, base string) {
+	it["mode"] = "split"
+	want := sh.File
+	if sh.MultiFile() {
+		// 有的是「一个 FILE 挂多轨」的写法：按第一组取源，切分时按组各切各的。
+		want = sh.GroupAudio(0)
+	}
+	audio := findCueAudio(cueDir, want)
+	if audio == "" {
+		it["error"] = "同目录里找不到整轨音频（cue 写的 FILE 是 " + oneLine(sh.File) + "）"
+		it["error_code"] = "cue_audio_missing"
+		it["error_params"] = core.Obj{"file": oneLine(sh.File)}
+	}
+	it["audio"] = audio
+	// 建议落点：待整理目录/专辑名；专辑名缺就用 cue 文件名。
+	// 前端会把这个值放进输入框，用户可以改。
+	name := organize.SafeName(strings.TrimSpace(sh.Album))
+	if name == "" {
+		name = organize.SafeName(strings.TrimSuffix(filepath.Base(lp), filepath.Ext(lp)))
+	}
+	it["out_dir"] = filepath.Join(base, name)
+}
+
+// maskCueItems 按查看者身份把绝对路径换成可展示形式。
+func maskCueItems(r *http.Request, items []core.Obj) []core.Obj {
+	out := make([]core.Obj, len(items))
+	for i, it := range items {
+		it = maskViewerPaths(r, it, "cue", "dir", "audio", "out_dir")
+		if files, ok := it["files"].([]string); ok {
+			names := make([]string, len(files))
+			for j, f := range files {
+				names[j] = viewerPath(r, f)
+			}
+			it["files"] = names
+		}
+		out[i] = it
+	}
+	return out
+}
+
+// findCueAudio 在同目录里找整轨：优先 cue 的 FILE 行写明的名字（大小写和
+// 空格写法各家不一，按不区分大小写比较）。
+//
+// 只有「目录里恰好只有一个候选音频」时才允许回退到它：以前 FILE 对不上就
+// 直接拿目录里第一个音频，扩展名不同（CDImage.flac vs 实际 CDImage.wav）
+// 或目录里还有别的歌时，会拿错的整轨切出一整批垃圾文件。
+func findCueAudio(dir, want string) string {
+	names := cueAudioCandidates(dir)
+	if len(names) == 0 {
+		return ""
+	}
+	// FILE 行可能写成带目录的路径（CD1/track.flac）或 Windows 反斜杠，
+	// 和目录项比只能比文件名部分，否则永远对不上又走回退。
+	want = cueBaseName(want)
+	if want != "" {
+		for _, n := range names {
+			if strings.EqualFold(n, want) {
+				return filepath.Join(dir, n)
+			}
+		}
+	}
+	if len(names) == 1 {
+		return filepath.Join(dir, names[0])
+	}
+	return ""
+}
+
+// cueBaseName 取 cue FILE 行里的文件名部分（兼容 / 与 \ 两种分隔符）。
+func cueBaseName(want string) string {
+	want = strings.TrimSpace(want)
+	want = strings.ReplaceAll(want, `\`, "/")
+	if i := strings.LastIndex(want, "/"); i >= 0 {
+		want = want[i+1:]
+	}
+	return strings.TrimSpace(want)
+}
+
+// cueAudioCandidates 列出目录里可以当整轨的音频文件（按名字排序，结果稳定）。
+func cueAudioCandidates(dir string) []string {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(ents))
+	for _, e := range ents {
+		if e.IsDir() || !cueAudioExts[strings.ToLower(filepath.Ext(e.Name()))] {
+			continue
+		}
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return names
+}
+
+func oneLine(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "（空）"
+	}
+	if len([]rune(s)) > 80 {
+		return string([]rune(s)[:80]) + "…"
+	}
+	return s
+}
+
+// handleCueSplit 起一个分割任务。
+func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
+	if !RequireWrite(w, r) {
+		return
+	}
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	cuePath := strings.TrimSpace(core.Str(body["cue"]))
+	audio := strings.TrimSpace(core.Str(body["audio"]))
+	out := strings.TrimSpace(core.Str(body["out_dir"]))
+	resume := false
+	if b, ok := body["resume"].(bool); ok {
+		resume = b
+	}
+	if cuePath == "" || audio == "" {
+		WriteErrC(w, 400, "cue_path_missing", "缺少 cue 或整轨音频路径", nil)
+		return
+	}
+	cfg := store.LoadConfig()
+	dirs := cueAllowedDirs(cfg)
+	for _, p := range []string{cuePath, audio} {
+		if !store.SafeInside(p, dirs) {
+			WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
+			return
+		}
+		if st, err := os.Stat(p); err != nil || st.IsDir() {
+			WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+p, core.Obj{"path": p})
+			return
+		}
+	}
+	// 只解析一次 cue：多 FILE 判断和默认专辑名都用这一份结果。
+	sh, err := cue.ParseFile(cuePath)
+	if err != nil {
+		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), cueParseDetail(err))
+		return
+	}
+	// 多 FILE 的 cue 每个文件本身就是一轨，切了只是白转一道码必须转一遍，
+	// 正确的处理是补标签 + 改名。
+	if sh.OneTrackPerFile() {
+		WriteErrC(w, 400, "cue_multi_file_no_split", "这条 cue 是多 FILE 写法（一轨一个文件），不需要分割，请用「补标签 + 改名」", nil)
+		return
+	}
+	if out == "" {
+		// 默认落到「待整理目录/专辑名」，专辑名取 cue 解析结果。
+		inbox := ""
+		if org, ok := cfg["organize"].(core.Obj); ok {
+			inbox = strings.TrimSpace(core.Str(org["inbox"]))
+		}
+		if inbox == "" {
+			inbox = filepath.Dir(cuePath)
+		}
+		name := organize.SafeName(sh.Album)
+		if name == "" {
+			name = organize.SafeName(strings.TrimSuffix(filepath.Base(cuePath), ".cue"))
+		}
+		out = filepath.Join(inbox, name)
+	}
+	if !store.SafeInside(out, dirs) {
+		WriteErrC(w, 403, "cue_output_outside_library", "输出目录不在音乐目录或待整理目录内", nil)
+		return
+	}
+	// 先抢任务槽位再建目录：抢不到返回 409 时不能在待整理目录里留下空壳。
+	// 目录本身由 cue.Split 在真正开切时创建。
+	job := jobs.StartCueSplit(cuePath, audio, out, resume)
+	if job == nil {
+		WriteErrC(w, 409, "cue_busy", "已有分割任务、扫描或整理任务在进行，请等它结束", nil)
+		return
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "out_dir": out})
+}
+
+// handleCueTag 给「一轨一个文件」的 cue 补标签 + 改名，不分割。
+func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
+	if !RequireWrite(w, r) {
+		return
+	}
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	cuePath := strings.TrimSpace(core.Str(body["cue"]))
+	if cuePath == "" {
+		WriteErrC(w, 400, "cue_path_missing", "缺少 cue 路径", nil)
+		return
+	}
+	cfg := store.LoadConfig()
+	dirs := cueAllowedDirs(cfg)
+	if !store.SafeInside(cuePath, dirs) {
+		WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
+		return
+	}
+	if st, err := os.Stat(cuePath); err != nil || st.IsDir() {
+		WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+cuePath, core.Obj{"path": cuePath})
+		return
+	}
+	sh, err := cue.ParseFile(cuePath)
+	if err != nil {
+		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), cueParseDetail(err))
+		return
+	}
+	if !sh.OneTrackPerFile() {
+		WriteErrC(w, 400, "cue_not_multi_file", "这条 cue 不是「一轨一个文件」的写法，应当用分割而不是补标签", nil)
+		return
+	}
+	job := jobs.StartCueTag(cuePath)
+	if job == nil {
+		WriteErrC(w, 409, "cue_busy", "已有 CUE 任务、扫描或整理任务在进行，请等它结束", nil)
+		return
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "tracks": len(sh.Tracks)})
+}
+
+// registerCueRoutes routes: CUE 整轨预览、分割与写标签。
+func (s *Server) registerCueRoutes(mux *http.ServeMux) {
+	// CUE 分割：整轨 + .cue → 分轨，落在待整理目录里等入库。
+	mux.HandleFunc("/api/cue/list", RequireAuth(s.handleCueList))
+	mux.HandleFunc("/api/cue/split", RequireAuth(s.handleCueSplit))
+	mux.HandleFunc("/api/cue/tag", RequireAuth(s.handleCueTag))
+}

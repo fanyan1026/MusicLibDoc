@@ -1,0 +1,43 @@
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { HashRouter } from "react-router-dom";
+import App from "./App";
+import Login from "./login/Login";
+import { initTheme } from "./stores/ui";
+import { useLibrary } from "./stores/library";
+import { useStatus } from "./stores/status";
+import "./styles.css";
+import "./login/login.css";
+
+initTheme();
+
+const root = createRoot(document.getElementById("root")!);
+
+// 单入口 SPA：服务端把 / 与 /login.html 都指向同一份 index.html，
+// 这里按路径决定渲染登录页（登录/首次设置/首次改密）还是主应用，
+// 两者共用 styles.css 的皮肤变量、主题切换与 i18n，不再维护第二套页面构建。
+const isLogin = /\/login(?:\.html)?\/?$/.test(window.location.pathname);
+
+if (isLogin) {
+  document.body.classList.add("login-body");
+  root.render(
+    <React.StrictMode>
+      <Login />
+    </React.StrictMode>,
+  );
+} else {
+  // 首屏只做三件事：拉配置（设置页与待整理页都要）、拉曲库、开状态轮询。
+  // 任何一个失败都不阻塞界面：页面各自会显示自己的错误提示。
+  void useLibrary.getState().loadConfig().catch(() => undefined);
+  void useLibrary.getState().loadLibrary();
+  void useLibrary.getState().loadTracks().catch(() => undefined);
+  useStatus.getState().start();
+
+  root.render(
+    <React.StrictMode>
+      <HashRouter>
+        <App />
+      </HashRouter>
+    </React.StrictMode>,
+  );
+}

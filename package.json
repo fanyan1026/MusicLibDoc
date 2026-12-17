@@ -1,0 +1,17 @@
+{
+  "name": "musiclibdoc-frontend-quality",
+  "private": true,
+  "scripts": {
+    "lint": "eslint .",
+    "check:go": "python tools/run_go_coverage.py",
+    "build:web": "cd webapp && npm ci && npm run build"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
+  }
+}

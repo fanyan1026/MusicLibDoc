@@ -1,0 +1,126 @@
+package store
+
+// 操作审计：只追加 JSONL，最多保留最近一批记录。
+// 这里不记录请求体，避免把 Cookie、SMTP 密码等敏感字段写进日志；
+// 记录动作、目标、操作者、结果状态和简短说明即可。
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+const (
+	auditFileName = "audit.jsonl"
+	auditMaxBytes = 4 << 20
+)
+
+var auditMu sync.Mutex
+
+func auditPath() string {
+	return filepath.Join(DataDir(), auditFileName)
+}
+
+// AppendAudit 追加一条操作记录。写入失败不影响主操作，只返回错误供调用方记日志。
+// action 仍是中文展示文案，actionCode 是给前端判断/本地化用的稳定码；
+// 旧记录没有 action_code，读取端按 action 原文兜底。
+func AppendAudit(action, actionCode, target, user string, status int, detail string) error {
+	action = strings.TrimSpace(action)
+	actionCode = strings.TrimSpace(actionCode)
+	if action == "" || dataPath() == "" {
+		return nil
+	}
+	now := time.Now()
+	entry := core.Obj{
+		"time":   now.Format("2006-01-02 15:04:05"),
+		"unix":   now.Unix(),
+		"action": action,
+		"target": target,
+		"user":   user,
+		"status": status,
+		"detail": detail,
+	}
+	if actionCode != "" {
+		entry["action_code"] = actionCode
+	}
+	b, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+
+	auditMu.Lock()
+	defer auditMu.Unlock()
+
+	if info, err := os.Stat(auditPath()); err == nil && info.Size() > auditMaxBytes {
+		// 只保留上一份，避免审计文件无限增长。旧文件仍可人工查看。
+		_ = os.Remove(auditPath() + ".1")
+		_ = os.Rename(auditPath(), auditPath()+".1")
+	}
+	f, err := os.OpenFile(auditPath(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		return err
+	}
+	// 不逐条 fsync：审计记录属于「有个大概记录就行」的非关键数据，
+	// 批量写歌词这类场景每首一个请求，逐条刷盘等于把 4K 随机写放大成慢操作。
+	// Close 仍会把数据交给内核（进程正常退出不掉），只有断电才可能丢最近几条。
+	return nil
+}
+
+// ListAudit 返回最近 limit 条记录，按时间倒序。文件损坏时跳过坏行，
+// 不让一条坏记录导致整个历史页打不开。
+func ListAudit(limit int) []core.Obj {
+	if limit <= 0 {
+		limit = 100
+	}
+	if dataPath() == "" {
+		return []core.Obj{}
+	}
+	f, err := os.Open(auditPath())
+	if err != nil {
+		return []core.Obj{}
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	var all []core.Obj
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var item core.Obj
+		if json.Unmarshal([]byte(line), &item) != nil {
+			continue
+		}
+		// 旧记录只有中文 action。读取时回填 action_code，前端无需再匹配中文，
+		// 历史高风险操作（恢复备份/恢复损坏配置）也能继续高亮。
+		if _, ok := item["action_code"]; !ok {
+			if code := auditmeta.CodeForLabel(core.Str(item["action"])); code != "" {
+				item["action_code"] = code
+			}
+		}
+		all = append(all, item)
+	}
+	if err := sc.Err(); err != nil {
+		return []core.Obj{}
+	}
+	if len(all) > limit {
+		all = all[len(all)-limit:]
+	}
+	for i, j := 0, len(all)-1; i < j; i, j = i+1, j-1 {
+		all[i], all[j] = all[j], all[i]
+	}
+	return all
+}
