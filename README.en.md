@@ -52,7 +52,7 @@ go build -trimpath -o build/MusicLibDoc ./cmd/musiclibdoc
 python3 tools/build_fpk.py
 ```
 
-The UI is a single React + Vite project in `webapp/src`; `npm run build` emits `cmd/musiclibdoc/web/dist` (single-entry SPA: one `index.html` shell plus hashed assets; `/login.html` serves the same `index.html` and the front end renders sign-in or the main UI by path), which is embedded into the binary via `go:embed`. The old `web-src` segment scripts, `web/native/`, `web/index.html`, `web/style.css`, `web/login.html` and `tools/build_web.py` have been removed. `web/i18n.js`, shared by both pages, remains a standalone static file.
+The UI is a single React + Vite project in `webapp/src`; `npm run build` emits `cmd/musiclibdoc/web/dist` (single-entry SPA: one `index.html` shell plus hashed assets; `/login.html` serves the same `index.html` and the front end renders sign-in or the main UI by path), which is embedded into the binary via `go:embed`. The old `web-src` segment scripts, `web/native/`, `web/index.html`, `web/style.css`, `web/login.html` and `tools/build_web.py` have been removed. The former standalone `web/i18n.js` has also been folded into the React front end: dictionaries live under `webapp/src/i18n/` and are bundled by Vite.
 
 The FPK is written to `dist/MusicLibDoc-<version>-amd64.fpk` (x86_64) or `dist/MusicLibDoc-<version>-arm64.fpk` (ARM64).
 

@@ -22,7 +22,7 @@ var staticETagCache sync.Map
 func newStaticRoot(assets fs.FS, sub fs.FS) http.HandlerFunc {
 	fileServer := http.FileServer(http.FS(sub))
 	// 新版前端是 Vite 单入口 SPA：主界面与登录页共用 web/dist/index.html，
-	// 资源在 web/dist/assets/*。i18n.js 等共用静态文件仍从 web 取，这里单独挂一份 dist 资源根。
+	// 脚本、样式和 i18n 词典全部打进 web/dist/assets/*，这里单独挂一份 dist 资源根。
 	var distAssets fs.FS
 	var distServer http.Handler
 	if dist, err := fs.Sub(assets, "web/dist/assets"); err == nil {

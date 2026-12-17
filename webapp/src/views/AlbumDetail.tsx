@@ -22,6 +22,7 @@ import { TagEditor } from "./album/TagEditor";
 import { AlbumTagEditor } from "./album/AlbumTagEditor";
 import { AlbumPreviewModal } from "./album/AlbumPreviewModal";
 import { t, trIssue } from "../i18n";
+import { t as __t } from "../i18n";
 
 export default function AlbumDetail({ id, onClose }: { id: string; onClose: () => void }) {
   // 曲库刷新（含后台任务结束后的统一失效）会递增 revision，详情随之重取。
@@ -76,61 +77,56 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
 
   return (
     <Modal
-      title={album?.name || "专辑"}
-      subtitle={album ? `${album.artist} · ${album.dir || ""}` : ""}
+      title={__t(album?.name || "专辑")}
+      subtitle={__t(album ? `${album.artist} · ${album.dir || ""}` : "")}
       onClose={onClose}
       footer={
         album ? (
           <>
             {matched ? (
-              <button className="btn ghost" onClick={() => void unmatched()} title="只清匹配信息，不动文件与标签">
-                解除匹配
-              </button>
+              <button className="btn ghost" onClick={() => void unmatched()} title={__t("只清匹配信息，不动文件与标签")}>
+                {__t("解除匹配")}</button>
             ) : null}
             <button
               className="btn ghost"
               onClick={() => void matchAlbum()}
-              title="和封面下的按钮同一套逻辑：手动检索平台并建立映射，只建映射、不下载歌词"
+              title={__t("和封面下的按钮同一套逻辑：手动检索平台并建立映射，只建映射、不下载歌词")}
             >
-              {matched ? "重新匹配专辑" : "匹配专辑"}
+              {__t(matched ? "重新匹配专辑" : "匹配专辑")}
             </button>
             <button className="btn ghost" onClick={() => setTagAlbum(true)}>
-              编辑专辑信息
-            </button>
+              {__t("编辑专辑信息")}</button>
             <button
               className="btn ghost"
               onClick={() => setScrapePreview(true)}
-              title="看平台给的专辑名与逐首曲序/标题，再决定要不要写入"
+              title={__t("看平台给的专辑名与逐首曲序/标题，再决定要不要写入")}
             >
-              刮削预览
-            </button>
+              {__t("刮削预览")}</button>
             <button
               className="btn ghost"
               disabled={!matched}
               onClick={() => setPreview(true)}
-              title={matched ? "打开即检索，本地与平台歌词并排对比" : "先匹配平台专辑"}
+              title={__t(matched ? "打开即检索，本地与平台歌词并排对比" : "先匹配平台专辑")}
             >
-              歌词对比
-            </button>
+              {__t("歌词对比")}</button>
             <button className="btn" onClick={() => void quickFixAlbum()}>
-              整张修复
-            </button>
+              {__t("整张修复")}</button>
           </>
         ) : null
       }
     >
-      {loading ? <p className="muted">正在读取曲目…</p> : null}
-      {error ? <p className="error">{error}</p> : null}
+      {loading ? <p className="muted">{__t("正在读取曲目…")}</p> : null}
+      {error ? <p className="error">{__t(error)}</p> : null}
       {album ? (
         <>
           <div className="detail-head">
-            {album.cover ? <AlbumCover src={album.cover} alt={album.name} className="detail-cover" /> : <span className="detail-cover cover-placeholder">♪</span>}
+            {album.cover ? <AlbumCover src={album.cover} alt={__t(album.name)} className="detail-cover" /> : <span className="detail-cover cover-placeholder">♪</span>}
             <div>
               <p>
-                {stateBadge(album)} <span className="muted">{`${album.stats?.tracks || 0} 首`}</span>
+                {__t(stateBadge(album))} <span className="muted">{__t(`${album.stats?.tracks || 0} 首`)}</span>
               </p>
-              <p className="muted ellipsis" title={album.dir}>
-                {album.dir}
+              <p className="muted ellipsis" title={__t(album.dir)}>
+                {__t(album.dir)}
               </p>
             </div>
           </div>
@@ -146,19 +142,19 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
                 const hasLrc = lrcLines > 0 || !!s(rec.lrc_path) || !!lrcName;
                 return (
                   <div key={t.id} className="track-row">
-                    <span className="track-no">{t.track_no || "-"}</span>
+                    <span className="track-no">{__t(t.track_no || "-")}</span>
                     <div className="track-main">
-                      <strong className="ellipsis">{t.title || t.name}</strong>
+                      <strong className="ellipsis">{__t(t.title || t.name)}</strong>
                       <span className="muted ellipsis">
-                        {t.instrumental ? "纯音乐" : hasLrc ? "有歌词" : "无歌词"}
-                        {hasLrc && lrcLines ? ` · ${lrcLines} 行` : ""}
-                        {s(rec.lrc_encoding) ? ` · ${s(rec.lrc_encoding)}` : ""}
+                        {__t(t.instrumental ? "纯音乐" : hasLrc ? "有歌词" : "无歌词")}
+                        {__t(hasLrc && lrcLines ? ` · ${lrcLines} 行` : "")}
+                        {__t(s(rec.lrc_encoding) ? ` · ${s(rec.lrc_encoding)}` : "")}
                       </span>
                     </div>
                     <div className="row-tags">
                       {(t.issues || []).slice(0, 2).map((i) => (
                         <Badge key={i.code} kind={i.level === "high" ? "bad" : "warn"}>
-                          {trIssue(i)}
+                          {__t(trIssue(i))}
                         </Badge>
                       ))}
                     </div>
@@ -202,13 +198,13 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
                 );
               })
             ) : (
-              <p className="muted">这张专辑还没有曲目明细。</p>
+              <p className="muted">{__t("这张专辑还没有曲目明细。")}</p>
             )}
           </div>
         </>
       ) : null}
 
-      {spectrum ? <SpectrumModal trackId={spectrum.id} title={spectrum.title} onClose={() => setSpectrum(null)} /> : null}
+      {spectrum ? <SpectrumModal trackId={spectrum.id} title={__t(spectrum.title)} onClose={() => setSpectrum(null)} /> : null}
       {lyricTrack ? <LyricEditor track={lyricTrack} onClose={() => setLyricTrack(null)} onSaved={() => void reload()} /> : null}
       {candTrack ? <CandidatePicker track={candTrack} onClose={() => setCandTrack(null)} onSaved={() => void reload()} /> : null}
       {tagTrack ? <TagEditor track={tagTrack} dir={album?.dir || ""} onClose={() => setTagTrack(null)} onSaved={() => void reload()} /> : null}
@@ -227,8 +223,8 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
 
 export function stateBadge(al: Album) {
   const st = al.stats || {};
-  if ((st.bad || 0) > 0) return <Badge kind="bad">{`${st.bad} 严重`}</Badge>;
-  if ((st.missing || 0) > 0) return <Badge kind="warn">{`${st.missing} 缺词`}</Badge>;
-  if (((st.warn || 0) + (st.info || 0)) > 0) return <Badge kind="warn">{`${(st.warn || 0) + (st.info || 0)} 提醒`}</Badge>;
-  return <Badge kind="ok">正常</Badge>;
+  if ((st.bad || 0) > 0) return <Badge kind="bad">{__t(`${st.bad} 严重`)}</Badge>;
+  if ((st.missing || 0) > 0) return <Badge kind="warn">{__t(`${st.missing} 缺词`)}</Badge>;
+  if (((st.warn || 0) + (st.info || 0)) > 0) return <Badge kind="warn">{__t(`${(st.warn || 0) + (st.info || 0)} 提醒`)}</Badge>;
+  return <Badge kind="ok">{__t("正常")}</Badge>;
 }

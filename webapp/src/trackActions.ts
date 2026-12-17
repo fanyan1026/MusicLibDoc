@@ -5,6 +5,7 @@
  * 都是后台任务或轻量写接口，成功后由调用方决定刷新哪个数据源。
  */
 import { post } from "./api/client";
+import { t as tr } from "./i18n";
 import { useLibrary } from "./stores/library";
 import { useStatus } from "./stores/status";
 import { useUi } from "./stores/ui";
@@ -50,7 +51,7 @@ export async function writeInlineLyrics(t: Track) {
   }
   const hasInline = !!t.inline_key;
   const ok = window.confirm(
-    `${hasInline ? "音频里已有内嵌歌词，本次会替换它。" : "音频目前没有内嵌歌词，本次会新写入一份。"}\n写入内容 = 当前同名 .lrc（${t.lrc_name || "同名文件"}）。\n写入前先在原目录留底，写完读回校验，校验不过自动还原。`,
+    tr(`${hasInline ? "音频里已有内嵌歌词，本次会替换它。" : "音频目前没有内嵌歌词，本次会新写入一份。"}\n写入内容 = 当前同名 .lrc（${t.lrc_name || "同名文件"}）。\n写入前先在原目录留底，写完读回校验，校验不过自动还原。`),
   );
   if (!ok) return;
   try {
@@ -73,9 +74,11 @@ export async function exportInlineLyrics(t: Track) {
   }
   const existed = hasLyric(t);
   const ok = window.confirm(
-    existed
-      ? `同名 .lrc「${t.lrc_name || "同名文件"}」已存在，继续会覆盖它（覆盖前自动备份）。`
-      : "当前没有同名 .lrc，会新建一份。",
+    tr(
+      existed
+        ? `同名 .lrc「${t.lrc_name || "同名文件"}」已存在，继续会覆盖它（覆盖前自动备份）。`
+        : "当前没有同名 .lrc，会新建一份。",
+    ),
   );
   if (!ok) return;
   try {

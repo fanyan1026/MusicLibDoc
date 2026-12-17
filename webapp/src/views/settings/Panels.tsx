@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { apiUrl, get, getText, post } from "../../api/client";
 import { Badge, Modal } from "../../components";
 import { useUi } from "../../stores/ui";
+import { t as __t } from "../../i18n";
 
 const s = (v: unknown) => (v == null ? "" : String(v));
 const num = (v: unknown) => Number(v) || 0;
@@ -85,37 +86,34 @@ export function DirProbePanel() {
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={!!busy || running} onClick={() => void refresh()}>
-          重新探测目录权限
-        </button>
+          {__t("重新探测目录权限")}</button>
         <button className="btn ghost" disabled={!!busy || !running} onClick={() => void cancel()}>
-          取消体检
-        </button>
+          {__t("取消体检")}</button>
         <a className="btn ghost" href={apiUrl("/api/dirprobe/failed")} target="_blank" rel="noreferrer">
-          下载失败目录清单
-        </a>
+          {__t("下载失败目录清单")}</a>
         <span className="badge badge-muted">
-          {running ? "体检进行中…" : data?.probed ? `上次体检 ${s(data.at)}` : "未体检"}
+          {__t(running ? "体检进行中…" : data?.probed ? `上次体检 ${s(data.at)}` : "未体检")}
         </span>
       </div>
-      {warnings.length ? <p className="muted">{warnings.map((w) => s(w)).join("；")}</p> : null}
+      {warnings.length ? <p className="muted">{__t(warnings.map((w) => s(w)).join("；"))}</p> : null}
       {results.length ? (
         <ul className="mini-list">
           {results.slice(0, 6).map((r, i) => {
             const failed = (r.failed as Row[]) || [];
             return (
               <li key={`${s(r.dir)}-${i}`}>
-                <span className="mono ellipsis" title={s(r.dir)}>
-                  {s(r.dir)}
+                <span className="mono ellipsis" title={__t(s(r.dir))}>
+                  {__t(s(r.dir))}
                 </span>{" "}
-                <Badge kind={failed.length ? "bad" : "ok"}>{failed.length ? `${failed.length} 个不可读` : "可读"}</Badge>
+                <Badge kind={failed.length ? "bad" : "ok"}>{__t(failed.length ? `${failed.length} 个不可读` : "可读")}</Badge>
               </li>
             );
           })}
         </ul>
       ) : data?.probed ? (
-        <p className="muted">所有音乐目录都可读。</p>
+        <p className="muted">{__t("所有音乐目录都可读。")}</p>
       ) : (
-        <p className="muted">点「重新探测」才会全库遍历，平时不自动扫盘。</p>
+        <p className="muted">{__t("点「重新探测」才会全库遍历，平时不自动扫盘。")}</p>
       )}
     </div>
   );
@@ -167,19 +165,16 @@ export function CachePanel() {
   return (
     <div className="panel-actions">
       <p className="muted">
-        {`试听缓存 ${num(data?.files)} 个 / ${humanBytes(data?.bytes)}；封面缓存 ${num(data?.cover_files)} 个 / ${humanBytes(data?.cover_bytes)}（上限软限制 ${humanBytes(data?.cover_limit_bytes)}）`}
+        {__t(`试听缓存 ${num(data?.files)} 个 / ${humanBytes(data?.bytes)}；封面缓存 ${num(data?.cover_files)} 个 / ${humanBytes(data?.cover_bytes)}（上限软限制 ${humanBytes(data?.cover_limit_bytes)}）`)}
       </p>
-      {data?.cover_stats_error ? <p className="error">{s(data.cover_stats_error)}</p> : null}
+      {data?.cover_stats_error ? <p className="error">{__t(s(data.cover_stats_error))}</p> : null}
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={!!busy} onClick={() => void clearPlay()}>
-          清理试听缓存
-        </button>
-        <button className="btn ghost" disabled={!!busy || !!data?.job_busy} onClick={() => void clearCover()} title="只删没有被曲库引用的封面，被引用的不会动">
-          清理封面缓存
-        </button>
+          {__t("清理试听缓存")}</button>
+        <button className="btn ghost" disabled={!!busy || !!data?.job_busy} onClick={() => void clearCover()} title={__t("只删没有被曲库引用的封面，被引用的不会动")}>
+          {__t("清理封面缓存")}</button>
         <button className="btn ghost" disabled={!!busy} onClick={() => void load()}>
-          刷新占用
-        </button>
+          {__t("刷新占用")}</button>
       </div>
     </div>
   );
@@ -208,23 +203,19 @@ export function LogsPanel() {
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={busy} onClick={() => void load()}>
-          查看运行日志
-        </button>
+          {__t("查看运行日志")}</button>
         <a className="btn ghost" href={apiUrl("/api/report?format=csv")} target="_blank" rel="noreferrer">
-          导出问题清单 CSV
-        </a>
+          {__t("导出问题清单 CSV")}</a>
       </div>
       {open ? (
         <div className="log-box">
           <div className="row-inline">
-            <b>日志尾巴（最多 400 行）</b>
+            <b>{__t("日志尾巴（最多 400 行）")}</b>
             <span className="spacer" />
             <button className="btn tiny ghost" onClick={() => void load()}>
-              刷新
-            </button>
+              {__t("刷新")}</button>
             <button className="btn tiny ghost" onClick={() => setOpen(false)}>
-              收起
-            </button>
+              {__t("收起")}</button>
           </div>
           <textarea className="input mono" rows={12} readOnly value={text} spellCheck={false} />
         </div>
@@ -272,13 +263,13 @@ export function ScanSkippedPanel() {
           className="input scan-diag-select"
           value={jobId}
           disabled={!items.length || busy}
-          aria-label="选择扫描任务"
+          aria-label={__t("选择扫描任务")}
           onChange={(e) => setJobId(e.target.value)}
         >
-          {items.length ? null : <option value="">还没有可下载的诊断清单</option>}
+          {items.length ? null : <option value="">{__t("还没有可下载的诊断清单")}</option>}
           {items.map((it) => (
             <option key={s(it.job_id)} value={s(it.job_id)}>
-              {label(it)}
+              {__t(label(it))}
             </option>
           ))}
         </select>
@@ -288,16 +279,14 @@ export function ScanSkippedPanel() {
           download="scan-skipped.txt"
           aria-disabled={!jobId}
         >
-          下载诊断清单
-        </a>
+          {__t("下载诊断清单")}</a>
         <button className="btn tiny ghost" disabled={busy} onClick={() => void load()}>
-          刷新
-        </button>
+          {__t("刷新")}</button>
       </div>
       <p className="muted">
-        {items.length
+        {__t(items.length
           ? "清单是纯文本，含完整路径：跳过目录、可疑空根、不可访问的音乐根都在里面。"
-          : "先跑一次扫描；扫描结束后这里会列出最近 20 份可下载的诊断清单。"}
+          : "先跑一次扫描；扫描结束后这里会列出最近 20 份可下载的诊断清单。")}
       </p>
     </div>
   );
@@ -323,18 +312,17 @@ export function TopDirsPanel() {
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={busy} onClick={() => void load()}>
-          统计库根目录
-        </button>
-        {data ? <span className="muted">{`${((data.names as unknown[]) || []).length} 个一级目录`}</span> : null}
+          {__t("统计库根目录")}</button>
+        {data ? <span className="muted">{__t(`${((data.names as unknown[]) || []).length} 个一级目录`)}</span> : null}
       </div>
       {data ? (
         <ul className="mini-list">
           {((data.names as unknown[]) || []).slice(0, 30).map((x, i) => (
-            <li key={`${s(x)}-${i}`} className="mono ellipsis" title={s(x)}>
-              {s(x)}
+            <li key={`${s(x)}-${i}`} className="mono ellipsis" title={__t(s(x))}>
+              {__t(s(x))}
             </li>
           ))}
-          {((data.names as unknown[]) || []).length > 30 ? <li className="muted">…只显示前 30 个</li> : null}
+          {((data.names as unknown[]) || []).length > 30 ? <li className="muted">{__t("…只显示前 30 个")}</li> : null}
         </ul>
       ) : null}
     </div>
@@ -358,20 +346,19 @@ export function UpdatePanel({ version }: { version: string }) {
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
-        <span className="badge badge-muted">{`当前版本 ${version || "未知"}`}</span>
+        <span className="badge badge-muted">{__t(`当前版本 ${version || "未知"}`)}</span>
         {url ? (
           <a className="btn ghost" href={url} target="_blank" rel="noreferrer">
-            项目地址
-          </a>
+            {__t("项目地址")}</a>
         ) : null}
       </div>
       <p className="muted">
-        {message}
+        {__t(message)}
         {url ? (
           <>
             {" · "}
             <a href={url} target="_blank" rel="noreferrer">
-              {url}
+              {__t(url)}
             </a>
           </>
         ) : null}
@@ -414,9 +401,9 @@ export function RestorePanel() {
   return (
     <div className="panel-actions">
       <p className="muted">
-        {corrupt
+        {__t(corrupt
           ? `当前配置处于损坏状态，可用备份恢复${s(health?.config_backup) ? `（备份：${s(health?.config_backup)}）` : ""}。`
-          : "当前配置正常，无需恢复。"}
+          : "当前配置正常，无需恢复。")}
       </p>
       {corrupt ? (
         <div className="row-inline wrap">
@@ -424,13 +411,11 @@ export function RestorePanel() {
             className="btn ghost"
             disabled={busy || health?.config_restore_allowed === false}
             onClick={() => void restore()}
-            title={health?.config_restore_allowed === false ? "只允许网关管理员或 NAS 本机恢复" : "用最近一次可用备份覆盖当前配置"}
+            title={__t(health?.config_restore_allowed === false ? "只允许网关管理员或 NAS 本机恢复" : "用最近一次可用备份覆盖当前配置")}
           >
-            从备份恢复配置
-          </button>
+            {__t("从备份恢复配置")}</button>
           <button className="btn ghost" disabled={busy} onClick={() => void load()}>
-            重新检测
-          </button>
+            {__t("重新检测")}</button>
         </div>
       ) : null}
     </div>
@@ -458,22 +443,21 @@ export function CoverDiagPanel() {
 
   return (
     <div className="panel-actions">
-      <button className="btn ghost" disabled={busy} onClick={() => void run()} title="统计 album_dir / 内嵌封面字段 / 老字段的覆盖率">
-        {busy ? "正在统计…" : "封面字段诊断"}
+      <button className="btn ghost" disabled={busy} onClick={() => void run()} title={__t("统计 album_dir / 内嵌封面字段 / 老字段的覆盖率")}>
+        {__t(busy ? "正在统计…" : "封面字段诊断")}
       </button>
-      <p className="muted">只读统计：看曲目的专辑目录与封面字段覆盖率，不改任何文件。</p>
+      <p className="muted">{__t("只读统计：看曲目的专辑目录与封面字段覆盖率，不改任何文件。")}</p>
       {open ? (
         <Modal
-          title="封面字段诊断"
-          subtitle="tracks / unique albums 与字段覆盖率"
+          title={__t("封面字段诊断")}
+          subtitle={__t("tracks / unique albums 与字段覆盖率")}
           onClose={() => setOpen(false)}
           footer={
             <button className="btn ghost" onClick={() => setOpen(false)}>
-              关闭
-            </button>
+              {__t("关闭")}</button>
           }
         >
-          <pre className="diag-out">{text}</pre>
+          <pre className="diag-out">{__t(text)}</pre>
         </Modal>
       ) : null}
     </div>

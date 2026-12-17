@@ -9,6 +9,7 @@ import { get, mediaUrl, post } from "./api/client";
 import { useStatus, liveJob, jobPercent } from "./stores/status";
 import { useUi } from "./stores/ui";
 import type { Job, Spectrum } from "./api/types";
+import { t as __t } from "./i18n";
 
 /** 试听核对：音频 + 同步歌词面板，点歌词行跳转；边听边点「打点」改这一句的时间轴。 */
 type AuditionLine = { t: number; text: string; row: number };
@@ -190,15 +191,15 @@ export function TrackAudition({ trackId }: { trackId: string }) {
           onTimeUpdate={onTime}
           onLoadedMetadata={onMeta}
         />
-        <label className="audition-vol" title="试听音量">
-          <span className="muted">音量</span>
+        <label className="audition-vol" title={__t("试听音量")}>
+          <span className="muted">{__t("音量")}</span>
           <input
             type="range"
             min={0}
             max={1}
             step={0.05}
             value={vol}
-            aria-label="试听音量"
+            aria-label={__t("试听音量")}
             onChange={(e) => {
               const v = Math.min(1, Math.max(0, Number(e.target.value) || 0));
               setVol(v);
@@ -209,27 +210,27 @@ export function TrackAudition({ trackId }: { trackId: string }) {
               }
             }}
           />
-          <span className="muted audition-vol-num">{`${Math.round(vol * 100)}%`}</span>
+          <span className="muted audition-vol-num">{__t(`${Math.round(vol * 100)}%`)}</span>
         </label>
         <div className="audition-now">
-          <span className="audition-now-line">{nowText}</span>
+          <span className="audition-now-line">{__t(nowText)}</span>
           <span className="audition-now-meta">
-            {state === "ok" ? `${nowTime} · 共 ${lines.length} 句` : "暂无歌词"}
+            {__t(state === "ok" ? `${nowTime} · 共 ${lines.length} 句` : "暂无歌词")}
           </span>
         </div>
       </div>
       <div className="audition-lyrics">
-        {state === "load" ? <p className="muted">正在读取歌词…</p> : null}
-        {state === "err" ? <p className="error">歌词读取失败，可以点「编辑歌词」重建。</p> : null}
-        {state === "empty" ? <p className="muted">这首歌没有 .lrc 歌词，点「智能匹配」或「编辑歌词」补一份。</p> : null}
+        {state === "load" ? <p className="muted">{__t("正在读取歌词…")}</p> : null}
+        {state === "err" ? <p className="error">{__t("歌词读取失败，可以点「编辑歌词」重建。")}</p> : null}
+        {state === "empty" ? <p className="muted">{__t("这首歌没有 .lrc 歌词，点「智能匹配」或「编辑歌词」补一份。")}</p> : null}
         {state === "ok" ? (
           <>
             <div className="lyric-head">
-              <b>{`歌词 ${lines.length} 句`}</b>
-              <span>点任一句可跳转；点「打点」把该句起点设成当前播放位置</span>
+              <b>{__t(`歌词 ${lines.length} 句`)}</b>
+              <span>{__t("点任一句可跳转；点「打点」把该句起点设成当前播放位置")}</span>
               {dirty ? (
                 <button className="btn tiny primary lyric-save" disabled={saving} onClick={() => void saveLrc()}>
-                  {saving ? "保存中…" : "保存打轴"}
+                  {__t(saving ? "保存中…" : "保存打轴")}
                 </button>
               ) : null}
             </div>
@@ -248,24 +249,23 @@ export function TrackAudition({ trackId }: { trackId: string }) {
                       seek(l.t);
                     }
                   }}
-                  title="点这里跳到这一句；点「打点」把这一句的起点设成当前播放位置"
+                  title={__t("点这里跳到这一句；点「打点」把这一句的起点设成当前播放位置")}
                 >
-                  <span className="lyric-time">{fmtTimeMs(l.t * 1000)}</span>
-                  <span className="lyric-text">{l.text || "♪"}</span>
+                  <span className="lyric-time">{__t(fmtTimeMs(l.t * 1000))}</span>
+                  <span className="lyric-text">{__t(l.text || "♪")}</span>
                   <button
                     className="btn tiny ghost lyric-stamp"
                     onClick={(e) => {
                       e.stopPropagation();
                       stamp(i);
                     }}
-                    title="把这一句的起点改成当前播放位置，后面的句子同步平移"
+                    title={__t("把这一句的起点改成当前播放位置，后面的句子同步平移")}
                   >
-                    打点
-                  </button>
+                    {__t("打点")}</button>
                 </div>
               ))}
             </div>
-            {dirty ? <p className="muted">时间轴有改动，点「保存打轴」写回同名 .lrc。</p> : null}
+            {dirty ? <p className="muted">{__t("时间轴有改动，点「保存打轴」写回同名 .lrc。")}</p> : null}
           </>
         ) : null}
       </div>
@@ -319,7 +319,7 @@ export function Toasts() {
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
         <button key={t.id} className={`toast toast-${t.kind}`} onClick={() => dismiss(t.id)}>
-          {t.text}
+          {__t(t.text)}
         </button>
       ))}
     </div>
@@ -349,13 +349,12 @@ export function JobBar() {
   return (
     <div className="jobbar">
       <div className="jobbar-head">
-        <strong>{job.title || job.kind || "任务"}</strong>
-        <span className="muted">{job.message || job.stage || ""}</span>
+        <strong>{__t(job.title || job.kind || "任务")}</strong>
+        <span className="muted">{__t(job.message || job.stage || "")}</span>
         <span className="spacer" />
-        <span className="muted">{count}</span>
+        <span className="muted">{__t(count)}</span>
         <button className="btn tiny" disabled={busy} onClick={cancel}>
-          取消
-        </button>
+          {__t("取消")}</button>
       </div>
       <div className="progress">
         <div className="bar" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
@@ -407,15 +406,14 @@ export function Modal({
       <div className="modal" role="dialog" aria-modal="true">
         <header className="modal-head">
           <div>
-            <h2>{title}</h2>
-            {subtitle ? <p className="muted">{subtitle}</p> : null}
+            <h2>{__t(title)}</h2>
+            {subtitle ? <p className="muted">{__t(subtitle)}</p> : null}
           </div>
           <button className="btn tiny" onClick={onClose}>
-            关闭
-          </button>
+            {__t("关闭")}</button>
         </header>
-        <div className="modal-body">{children}</div>
-        {footer ? <footer className="modal-foot">{footer}</footer> : null}
+        <div className="modal-body">{__t(children)}</div>
+        {footer ? <footer className="modal-foot">{__t(footer)}</footer> : null}
       </div>
     </div>,
     document.body,
@@ -444,10 +442,10 @@ export function ActionStrip({ items, align = "end" }: { items: MenuItem[]; align
           key={it.label}
           className={`btn tiny${it.danger ? " ghost" : ""}`}
           disabled={it.disabled}
-          title={it.hint}
+          title={__t(it.hint)}
           onClick={() => it.onSelect()}
         >
-          {it.label}
+          {__t(it.label)}
         </button>
       ))}
     </div>
@@ -511,7 +509,7 @@ export function MoreMenu({ items, label = "更多" }: { items: MenuItem[]; label
         aria-expanded={open}
         onClick={() => (open ? setPos(null) : place())}
       >
-        {label}
+        {__t(label)}
       </button>
       {pos
         ? createPortal(
@@ -522,13 +520,13 @@ export function MoreMenu({ items, label = "更多" }: { items: MenuItem[]; label
                   role="menuitem"
                   className={`menu-item ${it.danger ? "danger" : ""}`}
                   disabled={it.disabled}
-                  title={it.hint}
+                  title={__t(it.hint)}
                   onClick={() => {
                     setPos(null);
                     it.onSelect();
                   }}
                 >
-                  {it.label}
+                  {__t(it.label)}
                 </button>
               ))}
             </div>,
@@ -547,15 +545,15 @@ export function AlbumCover({ src, alt, className }: { src?: string; alt?: string
     setBad(false);
   }, [src]);
   if (!src || bad) return <span className={`cover-placeholder ${className || ""}`}>♪</span>;
-  return <img className={className} src={mediaUrl(src)} alt={alt || ""} loading="lazy" onError={() => setBad(true)} />;
+  return <img className={className} src={mediaUrl(src)} alt={__t(alt || "")} loading="lazy" onError={() => setBad(true)} />;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="field">
-      <span className="field-label">{label}</span>
-      {children}
-      {hint ? <span className="field-hint">{hint}</span> : null}
+      <span className="field-label">{__t(label)}</span>
+      {__t(children)}
+      {hint ? <span className="field-hint">{__t(hint)}</span> : null}
     </label>
   );
 }
@@ -563,15 +561,15 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 export function Empty({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
     <div className="empty">
-      <p>{title}</p>
-      {hint ? <p className="muted">{hint}</p> : null}
-      {action}
+      <p>{__t(title)}</p>
+      {hint ? <p className="muted">{__t(hint)}</p> : null}
+      {__t(action)}
     </div>
   );
 }
 
 export function Badge({ kind, children }: { kind: "ok" | "warn" | "bad" | "info" | "muted"; children: ReactNode }) {
-  return <span className={`badge badge-${kind}`}>{children}</span>;
+  return <span className={`badge badge-${kind}`}>{__t(children)}</span>;
 }
 
 /** 频谱图：两个页签共用一次「全曲谱面」请求——时频谱看整首形态，曲线看全曲平均谱。 */
@@ -900,33 +898,30 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
   }, [data, tab, frame]);
 
   return (
-    <Modal title="频谱分析" subtitle={title} onClose={onClose}>
-      {error ? <p className="error">{`频谱加载失败：${error}`}</p> : null}
-      {!data && !error ? <p className="muted">正在计算全曲谱面…（整首逐帧分析，约 1–5 秒）</p> : null}
+    <Modal title={__t("频谱分析")} subtitle={__t(title)} onClose={onClose}>
+      {error ? <p className="error">{__t(`频谱加载失败：${error}`)}</p> : null}
+      {!data && !error ? <p className="muted">{__t("正在计算全曲谱面…（整首逐帧分析，约 1–5 秒）")}</p> : null}
       {data ? (
         <>
           <div className="spec-tabs">
             <button className={`btn ${tab === "wf" ? "" : "ghost"}`} onClick={() => setTab("wf")}>
-              时频谱
-            </button>
+              {__t("时频谱")}</button>
             <button className={`btn ${tab === "curve" ? "" : "ghost"}`} onClick={() => setTab("curve")}>
-              曲线
-            </button>
-            <button className={`btn ${tab === "frame" ? "" : "ghost"}`} onClick={() => setTab("frame")} title="只算一个 1 秒窗，秒回">
-              单帧
-            </button>
+              {__t("曲线")}</button>
+            <button className={`btn ${tab === "frame" ? "" : "ghost"}`} onClick={() => setTab("frame")} title={__t("只算一个 1 秒窗，秒回")}>
+              {__t("单帧")}</button>
           </div>
           <p className="muted">
-            {tab === "frame" && frame ? `单帧结论：${levelText(frame) || "—"}` : levelText(data) ? `结论：${levelText(data)}` : "只读分析，不改动文件。"}
-            {data.rate ? ` · 采样率 ${(Number(data.rate) / 1000).toFixed(1)}k` : ""}
-            {data.cutoff_hz && Number(data.cutoff_hz) > 0 ? ` · 高频截止 ${Math.round(Number(data.cutoff_hz))} Hz` : ""}
-            {tab === "wf" && data.seconds ? ` · 全曲 ${Math.round(Number(data.seconds))} 秒` : ""}
-            {tab === "frame" && frame && frame.start_s ? ` · 取样于 ${Math.round(Number(frame.start_s))} 秒` : ""}
+            {__t(tab === "frame" && frame ? `单帧结论：${levelText(frame) || "—"}` : levelText(data) ? `结论：${levelText(data)}` : "只读分析，不改动文件。")}
+            {__t(data.rate ? ` · 采样率 ${(Number(data.rate) / 1000).toFixed(1)}k` : "")}
+            {__t(data.cutoff_hz && Number(data.cutoff_hz) > 0 ? ` · 高频截止 ${Math.round(Number(data.cutoff_hz))} Hz` : "")}
+            {__t(tab === "wf" && data.seconds ? ` · 全曲 ${Math.round(Number(data.seconds))} 秒` : "")}
+            {__t(tab === "frame" && frame && frame.start_s ? ` · 取样于 ${Math.round(Number(frame.start_s))} 秒` : "")}
           </p>
-          {tab === "frame" && frameBusy ? <p className="muted">正在算单帧谱…</p> : null}
+          {tab === "frame" && frameBusy ? <p className="muted">{__t("正在算单帧谱…")}</p> : null}
           <canvas ref={canvas} width={920} height={320} className="spectrum" />
-          {tab === "frame" && frame?.reasons?.length ? <p className="muted">{`依据：${frame.reasons.join("、")}`}</p> : null}
-          {tab !== "frame" && data.reasons && data.reasons.length ? <p className="muted">{`依据：${data.reasons.join("、")}`}</p> : null}
+          {tab === "frame" && frame?.reasons?.length ? <p className="muted">{__t(`依据：${frame.reasons.join("、")}`)}</p> : null}
+          {tab !== "frame" && data.reasons && data.reasons.length ? <p className="muted">{__t(`依据：${data.reasons.join("、")}`)}</p> : null}
         </>
       ) : null}
     </Modal>

@@ -368,7 +368,7 @@ func (s *Server) Routes(assets fs.FS) http.Handler {
 	s.registerAlbumEditRoutes(mux)
 
 	// 静态资源与首页：具体逻辑在 server_static.go，这里只传依赖。
-	// 静态根仍是 web：登录页、i18n.js、style.css、native/* 都在这里。
+	// 静态根是 web：前端页面与打包资产都在 dist/ 下。
 	// 新版主界面的成品页与 /assets/* 由 server_static.go 单独从 web/dist 取。
 	sub, _ := fs.Sub(assets, "web")
 	mux.HandleFunc("/", newStaticRoot(assets, sub))

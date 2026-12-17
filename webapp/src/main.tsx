@@ -6,10 +6,12 @@ import Login from "./login/Login";
 import { initTheme } from "./stores/ui";
 import { useLibrary } from "./stores/library";
 import { useStatus } from "./stores/status";
+import { initI18n } from "./i18n";
 import "./styles.css";
 import "./login/login.css";
 
 initTheme();
+initI18n();
 
 const root = createRoot(document.getElementById("root")!);
 

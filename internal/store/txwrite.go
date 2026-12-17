@@ -21,7 +21,7 @@ import (
 )
 
 // 会派生事务状态后缀的明细码。门禁会读这两个声明，断言每个
-// base + suffix 组合都在 00-i18n.js 里有 @detail/<code> 英文模板。
+// base + suffix 组合都在 webapp/src/i18n/legacy.ts 里有 @detail/<code> 英文模板。
 var txDetailBaseCodes = []string{
 	"lrc_readback_io",
 	"lrc_write_verify_failed",

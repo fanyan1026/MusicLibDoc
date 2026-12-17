@@ -10,6 +10,7 @@ import { get, post } from "../api/client";
 import { Badge, Modal, useJob } from "../components";
 import { useUi } from "../stores/ui";
 import type { Album, Job, Track } from "../api/types";
+import { t as __t } from "../i18n";
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v == null ? "" : String(v));
@@ -109,16 +110,16 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
   const go = () => query(name, artist, plat);
   return (
     <Modal
-      title="手动匹配专辑"
-      subtitle={`${album.name} · 本地 ${n(album.stats?.tracks)} 首 · 选定后只建立平台映射`}
+      title={__t("手动匹配专辑")}
+      subtitle={__t(`${album.name} · 本地 ${n(album.stats?.tracks)} 首 · 选定后只建立平台映射`)}
       onClose={onClose}
     >
-      {error ? <p className="error">{error}</p> : null}
-      <p className="muted">名字不对、或平台上换了名字？改下面两个框，再点「手动查询」（留空 = 用本地标签里的名字）。</p>
+      {error ? <p className="error">{__t(error)}</p> : null}
+      <p className="muted">{__t("名字不对、或平台上换了名字？改下面两个框，再点「手动查询」（留空 = 用本地标签里的名字）。")}</p>
       <div className="row-inline wrap">
         <input
           className="input"
-          placeholder="专辑名"
+          placeholder={__t("专辑名")}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
@@ -127,7 +128,7 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
         />
         <input
           className="input"
-          placeholder="歌手"
+          placeholder={__t("歌手")}
           value={artist}
           onChange={(e) => setArtist(e.target.value)}
           onKeyDown={(e) => {
@@ -135,20 +136,19 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
           }}
         />
         <select className="input" value={plat} onChange={(e) => setPlat(e.target.value)}>
-          <option value="all">全部平台都查</option>
+          <option value="all">{__t("全部平台都查")}</option>
           {choices.map((p) => (
             <option key={s(p.name)} value={s(p.name)}>
-              {s(p.label) || s(p.name)}
+              {__t(s(p.label) || s(p.name))}
             </option>
           ))}
         </select>
         <button className="btn primary match-query" onClick={go}>
-          手动查询
-        </button>
+          {__t("手动查询")}</button>
       </div>
-      {running ? <p className="muted">正在多平台检索版本…（平台慢时可能要十几秒）</p> : null}
+      {running ? <p className="muted">{__t("正在多平台检索版本…（平台慢时可能要十几秒）")}</p> : null}
       {!running && !versions.length && !error ? (
-        <p className="muted">平台没有返回可用版本；多半是专辑名/歌手与平台不一致，改上面两个框再点「手动查询」。</p>
+        <p className="muted">{__t("平台没有返回可用版本；多半是专辑名/歌手与平台不一致，改上面两个框再点「手动查询」。")}</p>
       ) : null}
       {versions.length ? (
         <div className="pv-tracks">
@@ -159,23 +159,22 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
               <div key={`${s(v.source)}-${s(v.id)}-${i}`} className="cand-row">
                 <div className="cand-main">
                   <div className="row-inline wrap">
-                    <strong className="ellipsis">{s(v.name)}</strong>
-                    {s(v.year) && n(v.year) > 0 ? <Badge kind="muted">{s(v.year)}</Badge> : null}
-                    <Badge kind="info">{s(v.source)}</Badge>
+                    <strong className="ellipsis">{__t(s(v.name))}</strong>
+                    {s(v.year) && n(v.year) > 0 ? <Badge kind="muted">{__t(s(v.year))}</Badge> : null}
+                    <Badge kind="info">{__t(s(v.source))}</Badge>
                   </div>
                   <p className="muted ellipsis">
-                    {`${s(v.artist)} · 平台 ${total} 首 / 本地 ${localCount} 首 · 曲名命中 ${n(v.title_hits)}（${rate}%）· 评分 ${n(v.score)}`}
+                    {__t(`${s(v.artist)} · 平台 ${total} 首 / 本地 ${localCount} 首 · 曲名命中 ${n(v.title_hits)}（${rate}%）· 评分 ${n(v.score)}`)}
                   </p>
                 </div>
                 <button className="btn tiny primary" disabled={!!busy} onClick={() => void use(v)}>
-                  用这个
-                </button>
+                  {__t("用这个")}</button>
               </div>
             );
           })}
         </div>
       ) : null}
-      <p className="muted">「用这个」只改平台专辑映射与专辑名；歌词仍要回列表点「下载歌词」。关掉弹窗不影响已选版本。</p>
+      <p className="muted">{__t("「用这个」只改平台专辑映射与专辑名；歌词仍要回列表点「下载歌词」。关掉弹窗不影响已选版本。")}</p>
     </Modal>
   );
 }
@@ -249,37 +248,35 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
 
   return (
     <Modal
-      title="刮削预览"
-      subtitle={album.dir}
+      title={__t("刮削预览")}
+      subtitle={__t(album.dir)}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" onClick={onClose}>
-            关闭
-          </button>
+            {__t("关闭")}</button>
           <button
             className="btn primary"
             disabled={!matched || !items.length || !!busy}
             onClick={() => void write()}
-            title={matched ? "按预览把曲序与标题写回这张专辑" : "没有平台曲目表，写不了"}
+            title={__t(matched ? "按预览把曲序与标题写回这张专辑" : "没有平台曲目表，写不了")}
           >
-            按预览写入
-          </button>
+            {__t("按预览写入")}</button>
         </>
       }
     >
-      {error ? <p className="error">{error}</p> : null}
-      {!data && !error ? <p className="muted">正在读取平台曲目表…</p> : null}
+      {error ? <p className="error">{__t(error)}</p> : null}
+      {!data && !error ? <p className="muted">{__t("正在读取平台曲目表…")}</p> : null}
       {data ? (
         <>
           <p>
-            <Badge kind={matched ? "ok" : "warn"}>{matched ? `平台曲目表（${s(data.kind)}）` : "平台没有曲目表"}</Badge>{" "}
-            <span className="muted">{`${s(meta.name) || album.name} · ${s(meta.artist) || album.artist}`}</span>
+            <Badge kind={matched ? "ok" : "warn"}>{__t(matched ? `平台曲目表（${s(data.kind)}）` : "平台没有曲目表")}</Badge>{" "}
+            <span className="muted">{__t(`${s(meta.name) || album.name} · ${s(meta.artist) || album.artist}`)}</span>
           </p>
           <div className="pv-tracks">
             <div className="pv-tracks-head">
-              <b>{`${views.length} 首`}</b>
-              <span className="muted">「→」右边是建议值，写入前请核对</span>
+              <b>{__t(`${views.length} 首`)}</b>
+              <span className="muted">{__t("「→」右边是建议值，写入前请核对")}</span>
             </div>
             <div className="pv-track-scroll">
               {views.map((v, i) => {
@@ -290,13 +287,13 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
                 return (
                   <div key={`${s(v.id)}-${i}`} className={`cand-row${changed ? " on" : ""}`}>
                     <div className="cand-main">
-                      <span className="mono">{`${s(v.track_no) || "-"} → ${sugNo || "-"}`}</span>
-                      <p className="ellipsis" title={s(v.name)}>
-                        {s(v.title) || s(v.name)}
-                        {sugTitle && sugTitle !== s(v.title) ? <span className="muted">{` → ${sugTitle}`}</span> : null}
+                      <span className="mono">{__t(`${s(v.track_no) || "-"} → ${sugNo || "-"}`)}</span>
+                      <p className="ellipsis" title={__t(s(v.name))}>
+                        {__t(s(v.title) || s(v.name))}
+                        {sugTitle && sugTitle !== s(v.title) ? <span className="muted">{__t(` → ${sugTitle}`)}</span> : null}
                       </p>
                     </div>
-                    {s(v.match) ? <Badge kind="muted">{s(v.match)}</Badge> : null}
+                    {s(v.match) ? <Badge kind="muted">{__t(s(v.match))}</Badge> : null}
                   </div>
                 );
               })}
@@ -330,20 +327,20 @@ export function LyricPreviewModal({ track, onClose }: { track: Track; onClose: (
   const info = (data?.lrc_info as Row) || {};
   const text = s(data?.lrc);
   return (
-    <Modal title="预览歌词" subtitle={track.name || track.title || track.id} onClose={onClose}>
-      {error ? <p className="error">{error}</p> : null}
-      {!data && !error ? <p className="muted">正在读取歌词…</p> : null}
+    <Modal title={__t("预览歌词")} subtitle={__t(track.name || track.title || track.id)} onClose={onClose}>
+      {error ? <p className="error">{__t(error)}</p> : null}
+      {!data && !error ? <p className="muted">{__t("正在读取歌词…")}</p> : null}
       {data ? (
         <>
           <p className="muted">
-            {`编码 ${s(info.encoding) || "未知"}`}
-            {info.needs_convert ? " · 需要转码" : " · 编码正常"}
-            {text ? ` · ${text.split("\n").length} 行` : ""}
+            {__t(`编码 ${s(info.encoding) || "未知"}`)}
+            {__t(info.needs_convert ? " · 需要转码" : " · 编码正常")}
+            {__t(text ? ` · ${text.split("\n").length} 行` : "")}
           </p>
           {text ? (
             <textarea className="input mono" rows={16} readOnly value={text} spellCheck={false} />
           ) : (
-            <p className="muted">这首没有同名 .lrc。先去「智能匹配」或「下载歌词」拿一份。</p>
+            <p className="muted">{__t("这首没有同名 .lrc。先去「智能匹配」或「下载歌词」拿一份。")}</p>
           )}
         </>
       ) : null}

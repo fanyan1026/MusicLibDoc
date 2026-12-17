@@ -23,7 +23,6 @@ func webFS() fstest.MapFS {
 		"web/dist/index.html":           &fstest.MapFile{Data: []byte(indexHTML)},
 		"web/dist/assets/index-abc.js":  &fstest.MapFile{Data: []byte("console.log(1)")},
 		"web/dist/assets/index-abc.css": &fstest.MapFile{Data: []byte("body{}")},
-		"web/i18n.js":                   &fstest.MapFile{Data: []byte("var MLD={}")},
 		"ui/icon-256.png":               &fstest.MapFile{Data: []byte("\x89PNG")},
 	}
 }

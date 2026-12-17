@@ -145,7 +145,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 
 ## 前端
 
-`webapp/src` 的 React + Vite 工程产出 `cmd/musiclibdoc/web/dist`（单入口 SPA：只有 `index.html` 一份壳与 `assets/` 带哈希资产，`/login.html` 也由服务端返回同一份 `index.html`，前端 `main.tsx` 按路径渲染登录页或主界面），与共用的 `web/i18n.js` 一起通过 `go:embed` 打进二进制。旧的 `web/login.html`、`web/index.html`、`web/style.css`、`web/native/` 分段模块与 `tools/build_web.py` 已删除，静态服务只认 dist，dist 缺失时入口直接 404。界面支持：
+`webapp/src` 的 React + Vite 工程产出 `cmd/musiclibdoc/web/dist`（单入口 SPA：只有 `index.html` 一份壳与 `assets/` 带哈希资产，`/login.html` 也由服务端返回同一份 `index.html`，前端 `main.tsx` 按路径渲染登录页或主界面），连同位于 `webapp/src/i18n/`、已由 Vite 打包进 `assets/` 的语言词典一起通过 `go:embed` 打进二进制。旧的 `web/login.html`、`web/index.html`、`web/style.css`、`web/native/` 分段模块与 `tools/build_web.py` 已删除，静态服务只认 dist，dist 缺失时入口直接 404。界面支持：
 
 - 飞牛 iframe 内嵌窗口
 - 浅色 / 深色两套皮肤、跟随系统、主题色与透明度毛玻璃

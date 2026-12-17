@@ -10,6 +10,7 @@ import { Badge, Empty } from "../components";
 import { useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
 import { t } from "../i18n";
+import { t as __t } from "../i18n";
 
 export default function CueView() {
   const { cueItems, cueError, cueLoading, loadCue } = useTools();
@@ -32,20 +33,19 @@ export default function CueView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>音轨分割</h2>
+          <h2>{__t("音轨分割")}</h2>
           <p className="muted">
-            {cueError ? cueError : `${cueItems.length} 个待分割的整轨 · ${cueLoading ? "刷新中…" : "分割后可回乐库专辑查看"}`}
+            {__t(cueError ? cueError : `${cueItems.length} 个待分割的整轨 · ${cueLoading ? "刷新中…" : "分割后可回乐库专辑查看"}`)}
           </p>
         </div>
         <div className="pane-actions">
           <button className="btn ghost" onClick={() => void loadCue()}>
-            重新扫描
-          </button>
+            {__t("重新扫描")}</button>
         </div>
       </header>
 
       {!cueError && !cueItems.length ? (
-        <Empty title="没有发现整轨 + .cue" hint="把「整轨.flac + 同名.cue」放进待整理目录，或在设置里指定 CUE 目录。" />
+        <Empty title={__t("没有发现整轨 + .cue")} hint={__t("把「整轨.flac + 同名.cue」放进待整理目录，或在设置里指定 CUE 目录。")} />
       ) : null}
 
       {cueItems.length ? (
@@ -59,38 +59,36 @@ export default function CueView() {
             return (
               <div key={key} className="row">
                 <div className="row-main">
-                  <strong className="ellipsis">{cue.split(/[\\/]/).pop() || "未命名 cue"}</strong>
-                  <span className="muted ellipsis">{cue}</span>
+                  <strong className="ellipsis">{__t(cue.split(/[\\/]/).pop() || "未命名 cue")}</strong>
+                  <span className="muted ellipsis">{__t(cue)}</span>
                 </div>
                 <div className="row-tags">
-                  {it.tracks ? <Badge kind="info">{`${it.tracks} 首`}</Badge> : null}
-                  {mode === "tag" ? <Badge kind="info">一轨一文件</Badge> : null}
-                  {bad ? <Badge kind="bad">{String(bad)}</Badge> : null}
+                  {it.tracks ? <Badge kind="info">{__t(`${it.tracks} 首`)}</Badge> : null}
+                  {mode === "tag" ? <Badge kind="info">{__t("一轨一文件")}</Badge> : null}
+                  {bad ? <Badge kind="bad">{__t(String(bad))}</Badge> : null}
                 </div>
                 <div className="row-actions">
                   {mode !== "split" ? (
                     <button
                       className="btn tiny"
                       disabled={busyKey === key || !!bad || mode !== "tag"}
-                      title={mode !== "tag" ? "只有「一轨一个文件」的 cue 才需要补标签" : ""}
+                      title={__t(mode !== "tag" ? "只有「一轨一个文件」的 cue 才需要补标签" : "")}
                       onClick={() => void act(key, "/api/cue/tag", { cue }, "已按 cue 写入标签")}
                     >
-                      写标签
-                    </button>
+                      {__t("写标签")}</button>
                   ) : null}
                   {mode !== "tag" ? (
                     <button
                       className="btn tiny primary"
                       disabled={busyKey === key || !!bad || !audio}
-                      title={!audio ? "缺少整轨音频" : ""}
+                      title={__t(!audio ? "缺少整轨音频" : "")}
                       onClick={() => {
                         if (!window.confirm(t("把 {file} 分割成单曲？原整轨会保留。", { file: cue.split(/[\\/]/).pop() || "" }))) return;
                         // 后端 /api/cue/split 同时要求 cue 与 audio，缺 audio 会 400 cue_path_missing。
                         void act(key, "/api/cue/split", { cue, audio, out_dir: String(it.out_dir || "") }, "已开始分割，进度见任务条");
                       }}
                     >
-                      分割
-                    </button>
+                      {__t("分割")}</button>
                   ) : null}
                 </div>
               </div>

@@ -1,4 +1,4 @@
-(function (MLD) {
+// @ts-nocheck -- 迁入模块的历史词典，逐批语义 key 化后再补类型
 /* 前端文案层：中文是源文案，英文按需在 I18N_TEXT.en 里补。
  * 迁移时优先把共享/动态文案写成 tr("中文 {变量}", {变量: ...})，
  * 页面专属长文案可以留在原处，按页面批次逐步迁。
@@ -1233,7 +1233,6 @@ const I18N_TEXT = {
     "留空 = 沿用已保存的 Cookie；粘贴新值可覆盖": "Leave blank to keep the saved cookie; paste a new value to replace it",
     "清除已保存": "Clear saved",
     "再点一次确认清除": "Click again to confirm clearing",
-    "网易云": "NetEase",
     "QQ 音乐": "QQ Music",
     "清除失败：{error}": "Clear failed: {error}",
     "{label} Cookie 已清除，但回读配置失败，请刷新页面确认":
@@ -1886,7 +1885,6 @@ const I18N_TEXT = {
     "选定后只记住平台专辑和曲目表，不下载歌词；需要歌词再点「预览补缺 / 整张预览」。":
       "Only the platform album and track list are saved; lyrics are not downloaded. Use “Preview missing / Album preview” when you need them.",
     "选定后进入下载预览，确认后才写盘。": "After selecting, the download preview opens; nothing is written until confirmed.",
-    "QQ音乐": "QQ Music",
     "酷我音乐": "Kuwo Music",
     "酷我音乐（只提供检索与歌词）": "Kuwo Music (search and lyrics only)",
     "酷狗音乐": "Kugou Music",
@@ -1977,7 +1975,6 @@ const I18N_TEXT = {
     "改用这份": "Use this one instead",
     "部分源不可用：{errors}": "Some sources unavailable: {errors}",
     "收起": "Collapse",
-    "已标记纯音乐": "Marked as instrumental",
     "候选已经失效，请重新检索": "The candidate is no longer valid; search again",
     "写入歌词": "Write lyrics",
     "先填一个歌名或歌手": "Enter a title or artist first",
@@ -2950,8 +2947,6 @@ const I18N_TEXT = {
     "留空的项目不会修改；批量只写公共字段，标题与曲号请逐首改。": "Blank fields stay unchanged; batch edits only shared fields, so edit titles and track numbers per track.",
     "只提交改动过的字段；清空某项即删除这个标签。": "Only changed fields are submitted; clearing a field deletes that tag.",
     "（根目录）": "(Root)",
-    "曲库为空时的统计没有意义，先去扫描。": "Stats are meaningless on an empty library; scan first.",
-    "还没有曲目": "No tracks yet",
     "点顶栏「扫描音乐库」，或去「设置面板」填音乐库路径。": "Click “Scan library” in the top bar, or set the library path in “Settings”.",
     "对全库中命中这些问题的曲目执行自动修复？会原地写歌词与标签。": "Auto-fix all library tracks matching these issues? Lyrics and tags will be written in place.",
     "已提交批量修复，进度见任务条": "Batch fix submitted; check the task bar for progress",
@@ -3120,6 +3115,7 @@ const I18N_TEXT = {
     "{n} 位歌手": "{n} artists",
     "暂时没有分类统计，先识别歌手地区或手工归类。": "No category stats yet. Detect artist regions or assign them manually first.",
     "曲库为空时的统计没有意义，先去扫描。": "Stats are meaningless for an empty library; scan first.",
+    "还没有曲目": "No tracks yet",
     "默认识别只查未知艺人；「联网重查内置项」会强制用 MusicBrainz 重查内置清单和此前没查到的歌手（每次最多 400 位），查不到的仍保留内置兜底。手工指定的优先级最高，不会被识别覆盖；「忘记」只清缓存。": "Default detection only queries unknown artists. “Recheck built-ins online” forces a MusicBrainz lookup for built-in and previously unresolved artists (up to 400 per run); entries still not found keep the built-in fallback. Manual assignments have the highest priority and are never overwritten; “Forget” only clears the cache.",
     "已追加 {lines} 条到别名清单，记得点「保存」": "Appended {lines} entries to the alias list; remember to click “Save”",
     "追加 {lines} 条到别名清单": "Append {lines} entries to the alias list",
@@ -3650,61 +3646,17 @@ function trJobLog(log) {
   return trServer(log.m || log.message || log.msg || "");
 }
 
-/* 静态 HTML 的中文文本节点/标题占位文案。只翻译字典里存在的整段文本，
- * 不碰脚本、样式和 data 值，避免把歌手名/专辑名当成 UI 文案。
- */
-function applyI18nDOM(root) {
-  if (!root || !document.createTreeWalker) return;
-  const lang = currentLang();
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const parent = node.parentElement;
-      if (!parent || /^(SCRIPT|STYLE|TEXTAREA)$/.test(parent.tagName)) return NodeFilter.FILTER_REJECT;
-      return /[\u4e00-\u9fff]/.test(node.nodeValue || "") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
-    },
-  });
-  const nodes = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode);
-  nodes.forEach(node => {
-    const raw = node.nodeValue || "";
-    const trimmed = raw.trim();
-    if (!trimmed) return;
-    // React may reuse the same text node for new content: refresh the source when the raw text changes and is not our own output.
-    if (!node.__i18nSrc || (trimmed !== node.__i18nSrc && trimmed !== node.__i18nOut && /[\u4e00-\u9fff]/.test(trimmed))) {
-      node.__i18nSrc = trimmed;
-    }
-    const src = node.__i18nSrc;
-    const left = raw.match(/^\s*/)[0];
-    const right = raw.match(/\s*$/)[0];
-    const out = lang === "zh-CN" ? src : tr(src.replace(/\s+/g, " "));
-    node.__i18nOut = out;
-    if (out !== trimmed) node.nodeValue = left + out + right;
-  });
-
-  const attrs = ["title", "placeholder", "aria-label"];
-  const els = root.querySelectorAll ? Array.from(root.querySelectorAll("*")) : [];
-  els.forEach(el => {
-    attrs.forEach(attr => {
-      const raw = el.getAttribute(attr);
-      if (!raw || !/[\u4e00-\u9fff]/.test(raw)) return;
-      const key = "__i18n_" + attr.replace(/-/g, "_");
-      if (!el[key] || (raw !== el[key] && raw !== el[key + "_out"] && /[\u4e00-\u9fff]/.test(raw))) el[key] = raw;
-      const out = lang === "zh-CN" ? el[key] : tr(el[key]);
-      el[key + "_out"] = out;
-      if (out !== raw) el.setAttribute(attr, out);
-    });
-  });
-}
-
 function setLang(lang) {
   const next = normalizeLang(lang);
   try { localStorage.setItem(I18N_LANG_KEY, next); } catch (e) {}
   i18nLang = next;
-  applyI18nDOM(document);
+  if (typeof document !== "undefined" && document.documentElement) document.documentElement.lang = next;
   document.dispatchEvent(new CustomEvent("ld:lang", { detail: { lang: next } }));
 }
-MLD.i18n = MLD.i18n || {};
-Object.assign(MLD.i18n, {
-  normalizeLang, currentLang, formatText, tr, trId, trServer, trFixDetails, trApiParams, trJobResult, trIssueLabel, trLyricReview, trOrganizeNote, trResponseWarning, trApi, trApiItem, apiErrTexts, trScope, trJobTitle, trAutoScrapeSummary, trJobMessage, trAction, trAuditAction, trJobLog, applyI18nDOM, setLang
-});
-})(window.MLD = window.MLD || {});
+
+export {
+  normalizeLang, currentLang, formatText, tr, trId, trServer, trFixDetails,
+  trApiParams, trJobResult, trIssueLabel, trLyricReview, trOrganizeNote,
+  trResponseWarning, trApi, trApiItem, apiErrTexts, trScope, trJobTitle,
+  trAutoScrapeSummary, trJobMessage, trAction, trAuditAction, trJobLog, setLang
+};

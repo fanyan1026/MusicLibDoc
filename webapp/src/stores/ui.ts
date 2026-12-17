@@ -5,6 +5,7 @@
  * 视图组件不自己记这些，避免旧版「两个模块同时改 hidden」的问题。
  */
 import { create } from "zustand";
+import { currentLang, setLang as setI18nLang } from "../i18n";
 
 export type Theme = "auto" | "light" | "dark";
 
@@ -109,25 +110,8 @@ const initialTheme: Theme = (() => {
   return "auto";
 })();
 
-/** 语言字典仍在 web/i18n.js（登录页与旧页共用），这里只做委托，不复制一份。 */
-type LegacyI18n = { setLang?: (lang: string) => void; applyI18nDOM?: (root: HTMLElement | Document) => void };
-function legacyI18n(): LegacyI18n | null {
-  const w = window as unknown as { MLD?: { i18n?: LegacyI18n } };
-  return w.MLD?.i18n || null;
-}
-
 function initialLang(): "zh-CN" | "en" {
-  try {
-    return localStorage.getItem("ld_lang") === "en" ? "en" : "zh-CN";
-  } catch {
-    return "zh-CN";
-  }
-}
-
-/** 英文界面下把新渲染出来的节点再翻一遍（字典没有的词保持中文）。 */
-export function reapplyLang() {
-  if (initialLang() !== "en") return;
-  legacyI18n()?.applyI18nDOM?.(document.body);
+  return currentLang();
 }
 
 export const useUi = create<UiState>((set, get) => {
@@ -144,7 +128,7 @@ export const useUi = create<UiState>((set, get) => {
     opacity: readOpacity(),
     lang: initialLang(),
     setLang: (lang) => {
-      legacyI18n()?.setLang?.(lang);
+      setI18nLang(lang);
       set({ lang });
     },
     toasts: [],

@@ -82,7 +82,7 @@ python3 tools/check_coverage.py coverage.out   # 覆盖率不倒退，基线见 
 python3 tools/build_fpk.py --arch all --build
 ```
 
-前端只有一套：`webapp/src` 的 React + Vite 工程，`npm run build` 产出 `cmd/musiclibdoc/web/dist`（单入口 SPA：`index.html` 一份壳 + 带哈希资产，`/login.html` 由服务端返回同一份 `index.html`，前端按路径渲染登录页或主界面），由 `go:embed` 打进二进制。旧的 `web-src` 分段脚本、`web/native/`、`web/index.html`、`web/style.css`、`web/login.html` 与 `tools/build_web.py` 已全部删除；两份页面共用的语言字典 `web/i18n.js` 独立保留。
+前端只有一套：`webapp/src` 的 React + Vite 工程，`npm run build` 产出 `cmd/musiclibdoc/web/dist`（单入口 SPA：`index.html` 一份壳 + 带哈希资产，`/login.html` 由服务端返回同一份 `index.html`，前端按路径渲染登录页或主界面），由 `go:embed` 打进二进制。旧的 `web-src` 分段脚本、`web/native/`、`web/index.html`、`web/style.css`、`web/login.html` 与 `tools/build_web.py` 已全部删除；独立的 `web/i18n.js` 也已并入 React 前端，语言词典位于 `webapp/src/i18n/` 并随 Vite 一起打包。
 
 产物：`dist/MusicLibDoc-<版本>-amd64.fpk`（x86）和 `dist/MusicLibDoc-<版本>-arm64.fpk`（ARM64）。
 
@@ -107,7 +107,7 @@ GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` �
 .
 ├── cmd/musiclibdoc/                               # 程序入口与装配（Go）
 │   ├── main.go / serve.go / bootstrap.go / aliases.go
-│   ├── web/                                       # 前端产物：dist/（Vite 单入口构建：index.html + assets/）+ i18n.js（Go embed）
+│   ├── web/                                       # 前端产物：dist/（Vite 单入口构建：index.html + assets/，含 i18n 词典）
 │   └── ui/                                        # 桌面图标
 ├── webapp/                                        # React + Vite 前端源码
 │   └── src/                                       # 页面、组件、动作菜单与样式

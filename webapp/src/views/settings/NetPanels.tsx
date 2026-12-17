@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { get, post } from "../../api/client";
 import { Field } from "../../components";
 import { useUi } from "../../stores/ui";
+import { t as __t } from "../../i18n";
 
 const s = (v: unknown) => (v == null ? "" : String(v));
 
@@ -40,9 +41,9 @@ export function SourcesProbePanel() {
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={busy} onClick={() => void run()}>
-          {busy ? "体检中…" : "接口体检（每个源搜一首歌）"}
+          {__t(busy ? "体检中…" : "接口体检（每个源搜一首歌）")}
         </button>
-        {data?.probe_note ? <span className="muted">{s(data.probe_note)}</span> : null}
+        {data?.probe_note ? <span className="muted">{__t(s(data.probe_note))}</span> : null}
       </div>
       {data ? (
         <>
@@ -55,13 +56,13 @@ export function SourcesProbePanel() {
               const badge = state === "timeout" ? ["badge-warn", "超时，未取到"] : hits > 0 ? ["badge-ok", `搜到 ${hits} 条${lyric ? " · 歌词可取" : " · 歌词取不到"}`] : ["badge-bad", "搜不到"];
               return (
                 <li key={k}>
-                  <span>{s(st.label) || k}</span> <span className="mono muted">{k}</span>{" "}
-                  <span className={`badge ${badge[0]}`}>{badge[1]}</span>
+                  <span>{__t(s(st.label) || k)}</span> <span className="mono muted">{__t(k)}</span>{" "}
+                  <span className={`badge ${badge[0]}`}>{__t(badge[1])}</span>
                 </li>
               );
             })}
           </ul>
-          <p className="muted">5 个歌词源都会真去检索一首样本歌；酷狗、酷我和 LRCLIB 不依赖 Cookie。</p>
+          <p className="muted">{__t("5 个歌词源都会真去检索一首样本歌；酷狗、酷我和 LRCLIB 不依赖 Cookie。")}</p>
         </>
       ) : null}
     </div>
@@ -89,9 +90,9 @@ export function NetProbePanel() {
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={busy} onClick={() => void run()}>
-          {busy ? "诊断中…" : "开始网络诊断"}
+          {__t(busy ? "诊断中…" : "开始网络诊断")}
         </button>
-        {data ? <span className="muted">{s(data.verdict)}</span> : null}
+        {data ? <span className="muted">{__t(s(data.verdict))}</span> : null}
       </div>
       {rows.length ? (
         <ul className="mini-list">
@@ -100,9 +101,9 @@ export function NetProbePanel() {
             const ok = !!tcp.ok;
             return (
               <li key={`${s(r.host)}-${i}`}>
-                <span className="mono">{s(r.host)}</span>{" "}
-                <span className={`badge ${ok ? "badge-ok" : "badge-bad"}`}>{ok ? `通 ${Number(tcp.ms) || 0} ms` : "不通"}</span>
-                {!ok && tcp.err ? <span className="muted"> {s(tcp.err)}</span> : null}
+                <span className="mono">{__t(s(r.host))}</span>{" "}
+                <span className={`badge ${ok ? "badge-ok" : "badge-bad"}`}>{__t(ok ? `通 ${Number(tcp.ms) || 0} ms` : "不通")}</span>
+                {!ok && tcp.err ? <span className="muted"> {__t(s(tcp.err))}</span> : null}
               </li>
             );
           })}
@@ -197,34 +198,31 @@ export function CookiePanel() {
         return (
           <div className="cookie-row" key={key}>
             <div className="row-inline wrap">
-              <b>{s(item.label) || s(item.name)}</b>{" "}
-              <span className="badge badge-muted">{isSaved ? `已保存 ${Number(lens[key]) || 0} 字符` : "未保存"}</span>
-              {h?.state ? <span className={`badge ${s(h.state) === "ok" ? "badge-ok" : "badge-warn"}`}>{s(h.message) || s(h.state)}</span> : null}
+              <b>{__t(s(item.label) || s(item.name))}</b>{" "}
+              <span className="badge badge-muted">{__t(isSaved ? `已保存 ${Number(lens[key]) || 0} 字符` : "未保存")}</span>
+              {h?.state ? <span className={`badge ${s(h.state) === "ok" ? "badge-ok" : "badge-warn"}`}>{__t(s(h.message) || s(h.state))}</span> : null}
             </div>
-            <Field label={`${s(item.label) || key} Cookie`} hint={s(item.cookie_hint) || "粘贴浏览器里复制的整段 Cookie；留空表示沿用已保存的"}>
+            <Field label={__t(`${s(item.label) || key} Cookie`)} hint={__t(s(item.cookie_hint) || "粘贴浏览器里复制的整段 Cookie；留空表示沿用已保存的")}>
               <div className="row-inline wrap">
                 <input
                   className="input mono"
-                  placeholder={isSaved ? "已保存（留空沿用）" : "粘贴 Cookie"}
+                  placeholder={__t(isSaved ? "已保存（留空沿用）" : "粘贴 Cookie")}
                   value={inputs[key] || ""}
                   onChange={(e) => setInputs((x) => ({ ...x, [key]: e.target.value }))}
                 />
                 <button className="btn ghost" disabled={!!busy} onClick={() => void check(key)}>
-                  检测
-                </button>
+                  {__t("检测")}</button>
                 <button className="btn ghost" disabled={!!busy} onClick={() => void save(key)}>
-                  保存
-                </button>
+                  {__t("保存")}</button>
                 <button className="btn ghost" disabled={!!busy || !isSaved} onClick={() => void clear(key)}>
-                  清除
-                </button>
+                  {__t("清除")}</button>
               </div>
             </Field>
           </div>
         );
       })}
-      {!list.length ? <p className="muted">正在读取平台清单…</p> : null}
-      <p className="muted">检测只做一次轻量请求，不会写入；保存才写进 config.json，页面永远不回显明文。</p>
+      {!list.length ? <p className="muted">{__t("正在读取平台清单…")}</p> : null}
+      <p className="muted">{__t("检测只做一次轻量请求，不会写入；保存才写进 config.json，页面永远不回显明文。")}</p>
     </>
   );
 }

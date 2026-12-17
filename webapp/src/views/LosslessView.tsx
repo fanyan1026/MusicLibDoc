@@ -11,6 +11,7 @@ import { Badge, Empty, SpectrumModal } from "../components";
 import { useLibrary } from "../stores/library";
 import { useUi } from "../stores/ui";
 import type { Track } from "../api/types";
+import { t as __t } from "../i18n";
 
 /** 后端写回的结论字段是 level；issues 里的 fake_lossless 是旧口径的兜底。 */
 function levelOf(t: Track): string {
@@ -21,11 +22,11 @@ function levelOf(t: Track): string {
 }
 
 function verdictBadge(level: string) {
-  if (level === "fake") return <Badge kind="bad">假无损</Badge>;
-  if (level === "suspect") return <Badge kind="warn">可疑</Badge>;
-  if (level === "ok") return <Badge kind="ok">无损</Badge>;
-  if (level === "unknown") return <Badge kind="info">未判定</Badge>;
-  return <Badge kind="muted">未检测</Badge>;
+  if (level === "fake") return <Badge kind="bad">{__t("假无损")}</Badge>;
+  if (level === "suspect") return <Badge kind="warn">{__t("可疑")}</Badge>;
+  if (level === "ok") return <Badge kind="ok">{__t("无损")}</Badge>;
+  if (level === "unknown") return <Badge kind="info">{__t("未判定")}</Badge>;
+  return <Badge kind="muted">{__t("未检测")}</Badge>;
 }
 
 export default function LosslessView() {
@@ -80,13 +81,12 @@ export default function LosslessView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>无损检测</h2>
-          <p className="muted">{`${counts.total} 首 · 无损 ${counts.real} · 可疑 ${counts.suspect} · 假无损 ${counts.fake} · 未检测 ${counts.unchecked}`}</p>
+          <h2>{__t("无损检测")}</h2>
+          <p className="muted">{__t(`${counts.total} 首 · 无损 ${counts.real} · 可疑 ${counts.suspect} · 假无损 ${counts.fake} · 未检测 ${counts.unchecked}`)}</p>
         </div>
         <div className="pane-actions">
           <button className="btn primary" disabled={busy} onClick={() => void run()}>
-            重新检测
-          </button>
+            {__t("重新检测")}</button>
         </div>
       </header>
 
@@ -99,38 +99,37 @@ export default function LosslessView() {
           { k: "unchecked", label: `未检测 ${counts.unchecked}` },
         ].map((f) => (
           <button key={f.k} className={`chip ${filter === f.k ? "active" : ""}`} onClick={() => setFilter(f.k as typeof filter)}>
-            {f.label}
+            {__t(f.label)}
           </button>
         ))}
       </div>
 
-      {!rows.length ? <Empty title={filter === "unchecked" ? "所有曲目都检测过了" : "没有符合条件的曲目"} hint="结论由扫描写入；没跑过就先扫描一次。" /> : null}
+      {!rows.length ? <Empty title={__t(filter === "unchecked" ? "所有曲目都检测过了" : "没有符合条件的曲目")} hint={__t("结论由扫描写入；没跑过就先扫描一次。")} /> : null}
 
       {rows.length ? (
         <div className="rows">
           {rows.slice(0, 300).map(({ t, level }) => (
             <div key={t.id} className="row">
               <div className="row-main">
-                <strong className="ellipsis">{t.title || t.name}</strong>
-                <span className="muted ellipsis">{`${t.artist || "未知"} · ${t.album_name || ""}`}</span>
-                <span className="muted ellipsis mono">{t.path}</span>
+                <strong className="ellipsis">{__t(t.title || t.name)}</strong>
+                <span className="muted ellipsis">{__t(`${t.artist || "未知"} · ${t.album_name || ""}`)}</span>
+                <span className="muted ellipsis mono">{__t(t.path)}</span>
               </div>
               <div className="row-tags">
-                {verdictBadge(level)}
-                {t.lossless?.cutoff_hz && t.lossless.cutoff_hz > 0 ? <span className="muted">{`截止 ${t.lossless.cutoff_hz} Hz`}</span> : null}
-                {t.lossless?.eff_bits ? <span className="muted">{`有效 ${t.lossless.eff_bits} bit`}</span> : null}
+                {__t(verdictBadge(level))}
+                {t.lossless?.cutoff_hz && t.lossless.cutoff_hz > 0 ? <span className="muted">{__t(`截止 ${t.lossless.cutoff_hz} Hz`)}</span> : null}
+                {t.lossless?.eff_bits ? <span className="muted">{__t(`有效 ${t.lossless.eff_bits} bit`)}</span> : null}
               </div>
               <div className="row-actions">
                 <button className="btn tiny" onClick={() => setSpectrum({ id: t.id, title: t.title || t.name || t.id })}>
-                  看频谱
-                </button>
+                  {__t("看频谱")}</button>
               </div>
             </div>
           ))}
         </div>
       ) : null}
 
-      {spectrum ? <SpectrumModal trackId={spectrum.id} title={spectrum.title} onClose={() => setSpectrum(null)} /> : null}
+      {spectrum ? <SpectrumModal trackId={spectrum.id} title={__t(spectrum.title)} onClose={() => setSpectrum(null)} /> : null}
     </section>
   );
 }

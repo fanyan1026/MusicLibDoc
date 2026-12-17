@@ -11,6 +11,7 @@ import { useStatus, liveJob, isScanJob, jobPercent } from "../stores/status";
 import { useUi } from "../stores/ui";
 import type { AuditItem } from "../api/types";
 import { t, trAuditAction } from "../i18n";
+import { t as __t } from "../i18n";
 
 // 后端 queued 是排队任务数组（不是数字）；旧类型当成 number 会渲染成 [object Object]。
 type JobsPayload = { running?: Array<{ title?: string; kind?: string }> | null; queued?: unknown[] | number | null; scan_busy?: boolean };
@@ -61,33 +62,28 @@ export default function JobsView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>任务列表</h2>
-          <p className="muted">{`${running ? "有任务在跑" : "当前没有任务"} · 排队 ${queued} 个 · 扫描${jobs.data?.scan_busy || scanBusy ? "进行中" : "空闲"}`}</p>
+          <h2>{__t("任务列表")}</h2>
+          <p className="muted">{__t(`${running ? "有任务在跑" : "当前没有任务"} · 排队 ${queued} 个 · 扫描${jobs.data?.scan_busy || scanBusy ? "进行中" : "空闲"}`)}</p>
         </div>
         <div className="pane-actions">
           <button className="btn ghost" onClick={() => jobs.reload()}>
-            刷新
-          </button>
+            {__t("刷新")}</button>
           <button className="btn" disabled={busy || scanBusy} onClick={() => void act("/api/scan", { bi: "std" }, "已开始扫描")}>
-            扫描
-          </button>
+            {__t("扫描")}</button>
           <button
             className="btn"
             disabled={busy || scanBusy}
-            title="忽略已有索引，整库全量重扫"
+            title={__t("忽略已有索引，整库全量重扫")}
             onClick={() => {
               if (!window.confirm(t("强制重新扫描会忽略已有索引，把整库文件重新扫一遍，比较慢。继续？"))) return;
               void act("/api/scan", { bi: "std", full: true }, "已开始强制全量重扫");
             }}
           >
-            强制重新扫描
-          </button>
+            {__t("强制重新扫描")}</button>
           <button className="btn" disabled={busy} onClick={() => void act("/api/auto", {}, "已开始全自动整理")}>
-            全自动整理
-          </button>
+            {__t("全自动整理")}</button>
           <button className="btn" disabled={busy} onClick={() => void act("/api/auto-scrape", {}, "已开始检查新增/变更")}>
-            检查新增/变更
-          </button>
+            {__t("检查新增/变更")}</button>
           <button
             className="btn ghost"
             disabled={busy}
@@ -96,8 +92,7 @@ export default function JobsView() {
               void act("/api/verify", {}, "已开始核对歌词内容");
             }}
           >
-            核对歌词
-          </button>
+            {__t("核对歌词")}</button>
         </div>
       </header>
 
@@ -105,21 +100,19 @@ export default function JobsView() {
         <div className="job-card">
           <div className="job-card-head">
             <div>
-              <strong>{job.title || job.kind || "任务"}</strong>
-              <span className="muted">{` ${job.message || job.stage || ""}`}</span>
+              <strong>{__t(job.title || job.kind || "任务")}</strong>
+              <span className="muted">{__t(` ${job.message || job.stage || ""}`)}</span>
             </div>
             <div className="row-actions">
               {running ? (
                 <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/cancel", { id: job.id }, "已请求取消")}>
-                  取消
-                </button>
+                  {__t("取消")}</button>
               ) : (
                 <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, "已重试")}>
-                  重试
-                </button>
+                  {__t("重试")}</button>
               )}
               <button className="btn tiny" onClick={() => setExpanded((v) => !v)}>
-                {expanded ? "收起日志" : "看日志"}
+                {__t(expanded ? "收起日志" : "看日志")}
               </button>
             </div>
           </div>
@@ -131,54 +124,54 @@ export default function JobsView() {
               {(job.logs || []).length ? (
                 (job.logs || []).slice(-200).map((l, i) => (
                   <div key={i} className={`log-line log-${l.l || "info"}`}>
-                    {l.m}
+                    {__t(l.m)}
                   </div>
                 ))
               ) : (
-                <p className="muted">这个任务还没写日志。</p>
+                <p className="muted">{__t("这个任务还没写日志。")}</p>
               )}
             </div>
           ) : null}
         </div>
       ) : (
-        <Empty title="当前没有任务" hint="扫描、整理、检测都会出现在这里。" />
+        <Empty title={__t("当前没有任务")} hint={__t("扫描、整理、检测都会出现在这里。")} />
       )}
 
-      <h3 className="section-title">操作记录</h3>
-      {audit.error ? <p className="error">{audit.error}</p> : null}
+      <h3 className="section-title">{__t("操作记录")}</h3>
+      {audit.error ? <p className="error">{__t(audit.error)}</p> : null}
       {audit.data?.items?.length ? (
         <table className="table audit">
           <thead>
             <tr>
-              <th>时间</th>
-              <th>动作</th>
-              <th>对象</th>
-              <th>结果</th>
-              <th>用户</th>
+              <th>{__t("时间")}</th>
+              <th>{__t("动作")}</th>
+              <th>{__t("对象")}</th>
+              <th>{__t("结果")}</th>
+              <th>{__t("用户")}</th>
             </tr>
           </thead>
           <tbody>
             {(audit.data.items || []).map((a, i) => (
               <tr key={i}>
-                <td className="muted mono" data-label="时间">{a.time}</td>
-                <td data-label="动作">{trAuditAction(a.action_code, a.action)}</td>
-                <td className="ellipsis" data-label="对象" title={a.target}>
-                  {a.target || a.detail || ""}
+                <td className="muted mono" data-label={__t("时间")}>{__t(a.time)}</td>
+                <td data-label={__t("动作")}>{__t(trAuditAction(a.action_code, a.action))}</td>
+                <td className="ellipsis" data-label={__t("对象")} title={__t(a.target)}>
+                  {__t(a.target || a.detail || "")}
                 </td>
-                <td data-label="结果">
+                <td data-label={__t("结果")}>
                   {String(a.status) === "200" || String(a.status) === "ok" || String(a.status) === "success" ? (
-                    <Badge kind="ok">成功</Badge>
+                    <Badge kind="ok">{__t("成功")}</Badge>
                   ) : (
-                    <Badge kind="bad">{a.status ?? "-"}</Badge>
+                    <Badge kind="bad">{__t(a.status ?? "-")}</Badge>
                   )}
                 </td>
-                <td className="muted" data-label="用户">{a.user || ""}</td>
+                <td className="muted" data-label={__t("用户")}>{__t(a.user || "")}</td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : (
-        <p className="muted">{audit.loading ? "正在读取…" : "还没有操作记录。"}</p>
+        <p className="muted">{__t(audit.loading ? "正在读取…" : "还没有操作记录。")}</p>
       )}
     </section>
   );

@@ -9,6 +9,7 @@ import { Modal } from "../../components";
 import { useUi } from "../../stores/ui";
 import type { Album } from "../../api/types";
 import { n, s, type Row } from "./common";
+import { t as __t } from "../../i18n";
 
 export function AlbumTagEditor({ album, onClose, onSaved }: { album: Album; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({
@@ -48,21 +49,19 @@ export function AlbumTagEditor({ album, onClose, onSaved }: { album: Album; onCl
 
   return (
     <Modal
-      title="编辑专辑信息"
-      subtitle={album.dir}
+      title={__t("编辑专辑信息")}
+      subtitle={__t(album.dir)}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" disabled={busy === "dry"} onClick={() => void save(true)}>
-            预检
-          </button>
+            {__t("预检")}</button>
           <button className="btn primary" disabled={busy === "save"} onClick={() => void save(false)}>
-            写入整张
-          </button>
+            {__t("写入整张")}</button>
         </>
       }
     >
-      {preview ? <p className="muted">{preview}</p> : null}
+      {preview ? <p className="muted">{__t(preview)}</p> : null}
       {(
         [
           ["album_name", "专辑名"],
@@ -70,11 +69,11 @@ export function AlbumTagEditor({ album, onClose, onSaved }: { album: Album; onCl
         ] as Array<[keyof typeof form, string]>
       ).map(([k, label]) => (
         <label key={k} className="field">
-          <span className="field-label">{label}</span>
+          <span className="field-label">{__t(label)}</span>
           <input className="input" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
         </label>
       ))}
-      <p className="muted">会同时写进整张曲目的标签与库记录；文件名不改。</p>
+      <p className="muted">{__t("会同时写进整张曲目的标签与库记录；文件名不改。")}</p>
     </Modal>
   );
 }

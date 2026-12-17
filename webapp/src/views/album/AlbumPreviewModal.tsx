@@ -7,6 +7,7 @@ import { jobPercent } from "../../stores/status";
 import type { Job } from "../../api/types";
 import { jobBusy, n, pickList, s, type Row } from "./common";
 import { PV_PICKABLE, pvLines, pvMeta, pvPct, type PVItem } from "./lyricsPreview";
+import { t as __t } from "../../i18n";
 
 export function AlbumPreviewModal({
   album,
@@ -100,50 +101,49 @@ export function AlbumPreviewModal({
 
   return (
     <Modal
-      title={title}
-      subtitle={`${album.name}${platform.name ? ` · ${s(platform.source)} · ${s(platform.name)}` : ""}`}
+      title={__t(title)}
+      subtitle={__t(`${album.name}${platform.name ? ` · ${s(platform.source)} · ${s(platform.name)}` : ""}`)}
       onClose={onClose}
       footer={
         <>
           <span className="muted pv-count">
-            {`共 ${items.length} 首 · 对比 ${compareItems.length} 首 · 可写 ${pickable.length} 首 · 已选 ${sel.size} 首`}
+            {__t(`共 ${items.length} 首 · 对比 ${compareItems.length} 首 · 可写 ${pickable.length} 首 · 已选 ${sel.size} 首`)}
           </span>
           <button className="btn ghost" disabled={!pickable.length} onClick={() => setSel(allPickable ? new Set() : new Set(pickable.map((it) => it.id)))}>
-            {allPickable ? "取消全选" : "全选可写"}
+            {__t(allPickable ? "取消全选" : "全选可写")}
           </button>
           <button className="btn primary" disabled={!sel.size || busy === "download"} onClick={() => void download()}>
-            {sel.size ? `执行下载 · ${sel.size} 首` : "执行下载"}
+            {__t(sel.size ? `执行下载 · ${sel.size} 首` : "执行下载")}
           </button>
         </>
       }
     >
-      {error ? <p className="error">{error}</p> : null}
+      {error ? <p className="error">{__t(error)}</p> : null}
       {startErr ? (
         <div className="empty">
-          <p>{`检索失败：${startErr}`}</p>
+          <p>{__t(`检索失败：${startErr}`)}</p>
           <button className="btn" disabled={busy === "start"} onClick={() => void start()}>
-            重新检索
-          </button>
+            {__t("重新检索")}</button>
         </div>
       ) : null}
-      {!startErr && !job && busy === "start" ? <p className="muted">正在打开歌词对比：逐首检索平台歌词…</p> : null}
-      {jobBusy(job) ? <p className="muted">{`正在逐首检索平台歌词… ${jobPercent(job)}%`}</p> : null}
+      {!startErr && !job && busy === "start" ? <p className="muted">{__t("正在打开歌词对比：逐首检索平台歌词…")}</p> : null}
+      {jobBusy(job) ? <p className="muted">{__t(`正在逐首检索平台歌词… ${jobPercent(job)}%`)}</p> : null}
       {done && !matched ? (
         <div className="empty">
-          <p>{s(summary.message) || "这张专辑还没有匹配平台专辑，整张下载没有源。"}</p>
-          <p className="muted">先点「匹配专辑」把专辑对上平台，再回来打开歌词对比。</p>
+          <p>{__t(s(summary.message) || "这张专辑还没有匹配平台专辑，整张下载没有源。")}</p>
+          <p className="muted">{__t("先点「匹配专辑」把专辑对上平台，再回来打开歌词对比。")}</p>
         </div>
       ) : null}
       {done && matched ? (
         <>
           <p className="pv-sum">
-            {`缺歌词 ${n(counts.missing)} · 差异大待确认 ${n(counts.cover)} · 差异小跳过 ${n(counts.skip)} · 锁定 ${n(counts.locked)} · 无候选 ${n(counts.no_candidate)}`}
+            {__t(`缺歌词 ${n(counts.missing)} · 差异大待确认 ${n(counts.cover)} · 差异小跳过 ${n(counts.skip)} · 锁定 ${n(counts.locked)} · 无候选 ${n(counts.no_candidate)}`)}
           </p>
           <div className="pv-layout">
             <aside className="pv-tracks">
               <div className="pv-tracks-head">
-                <b>{`整张 ${items.length} 首`}</b>
-                <span className="muted">勾选决定这次写哪几首</span>
+                <b>{__t(`整张 ${items.length} 首`)}</b>
+                <span className="muted">{__t("勾选决定这次写哪几首")}</span>
               </div>
               <div className="pv-track-scroll">
                 {items.map((it) => {
@@ -152,10 +152,10 @@ export function AlbumPreviewModal({
                   return (
                     <label key={it.id} className={`pv-track${sel.has(it.id) ? " on" : ""}${can ? "" : " off"}`}>
                       <input type="checkbox" checked={sel.has(it.id)} disabled={!can} onChange={() => toggle(it.id)} />
-                      <span className="pv-track-name ellipsis" title={it.name}>
-                        {it.name || "未命名"}
+                      <span className="pv-track-name ellipsis" title={__t(it.name)}>
+                        {__t(it.name || "未命名")}
                       </span>
-                      <Badge kind={meta.kind}>{meta.label}</Badge>
+                      <Badge kind={meta.kind}>{__t(meta.label)}</Badge>
                     </label>
                   );
                 })}
@@ -185,45 +185,45 @@ export function AlbumPreviewModal({
                       <div className="pv-row-head">
                         <label className="pv-row-pick">
                           <input type="checkbox" checked={rowSel} disabled={!can} onChange={() => toggle(it.id)} />
-                          <strong className="ellipsis">{it.name || "未命名"}</strong>
+                          <strong className="ellipsis">{__t(it.name || "未命名")}</strong>
                         </label>
-                        <Badge kind={meta.kind}>{meta.label}</Badge>
+                        <Badge kind={meta.kind}>{__t(meta.label)}</Badge>
                       </div>
-                      <p className="pv-diff">{diffText}</p>
+                      <p className="pv-diff">{__t(diffText)}</p>
                       <div className="pv-sides">
                         <div className="pv-side">
                           <div className="pv-side-head">
-                            <span className="pv-side-label">本地歌词</span>
-                            <span className="muted">{localMeta}</span>
+                            <span className="pv-side-label">{__t("本地歌词")}</span>
+                            <span className="muted">{__t(localMeta)}</span>
                           </div>
                           <div className="pv-lines">
                             {pvLines(local.text).length ? (
                               pvLines(local.text).map((l, i) => (
                                 <div key={i} className="pv-line">
-                                  <span className="pv-line-time">{l.time}</span>
-                                  <span className="pv-line-text">{l.body}</span>
+                                  <span className="pv-line-time">{__t(l.time)}</span>
+                                  <span className="pv-line-text">{__t(l.body)}</span>
                                 </div>
                               ))
                             ) : (
-                              <p className="muted">本地没有 .lrc，将直接写平台歌词</p>
+                              <p className="muted">{__t("本地没有 .lrc，将直接写平台歌词")}</p>
                             )}
                           </div>
                         </div>
                         <div className="pv-side remote">
                           <div className="pv-side-head">
-                            <span className="pv-side-label">平台候选</span>
-                            <span className="muted">{candMeta}</span>
+                            <span className="pv-side-label">{__t("平台候选")}</span>
+                            <span className="muted">{__t(candMeta)}</span>
                           </div>
                           <div className="pv-lines">
                             {pvLines(cand?.text).length ? (
                               pvLines(cand?.text).map((l, i) => (
                                 <div key={i} className="pv-line">
-                                  <span className="pv-line-time">{l.time}</span>
-                                  <span className="pv-line-text">{l.body}</span>
+                                  <span className="pv-line-time">{__t(l.time)}</span>
+                                  <span className="pv-line-text">{__t(l.body)}</span>
                                 </div>
                               ))
                             ) : (
-                              <p className="muted">没有可用候选：{s(it.reason)}</p>
+                              <p className="muted">{__t("没有可用候选：")}{__t(s(it.reason))}</p>
                             )}
                           </div>
                         </div>
@@ -233,7 +233,7 @@ export function AlbumPreviewModal({
                 })
               ) : (
                 <div className="empty">
-                  <p>这张专辑没有可对比的歌词条目（纯音乐已跳过）。</p>
+                  <p>{__t("这张专辑没有可对比的歌词条目（纯音乐已跳过）。")}</p>
                 </div>
               )}
             </section>

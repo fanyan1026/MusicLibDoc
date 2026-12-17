@@ -3,9 +3,11 @@
  *
  * 原来是独立静态 cmd/musiclibdoc/web/login.html，自带一套毛玻璃 CSS，与主界面
  * 的扁平主题长期不一致。这里按原逻辑 1:1 迁移到 React，共用主界面的主题变量
- * 与 i18n（web/i18n.js 字典仍按中文源文案查表，所以每段文案都走 tr()）。
+ * 与 i18n（词典按中文源文案查表，所有文案显式走模块导出的 t()/trApi()）。
  */
 import { useEffect, useRef, useState } from "react";
+import { currentLang, setLang as applyLang, t, trApi } from "../i18n";
+import { t as __t } from "../i18n";
 
 type Health = {
   version?: string;
@@ -22,24 +24,8 @@ type Health = {
 
 type Mode = "loading" | "corrupt" | "first-login" | "first-setup" | "login" | "change";
 
-type I18n = {
-  tr?: (text: string, vars?: Record<string, unknown>) => string;
-  trApi?: (data: unknown) => string;
-  currentLang?: () => string;
-  setLang?: (lang: string) => void;
-};
-
-function i18n(): I18n | undefined {
-  return (window as unknown as { MLD?: { i18n?: I18n } }).MLD?.i18n;
-}
-
-/** 字典按中文源文案查表；英文界面下未命中的词保持中文。 */
-function t(text: string, vars?: Record<string, unknown>): string {
-  return i18n()?.tr?.(text, vars) ?? text;
-}
-
 function lang(): "zh-CN" | "en" {
-  return i18n()?.currentLang?.() === "en" ? "en" : "zh-CN";
+  return currentLang();
 }
 
 /** 反向代理下页面可能挂在 /app/xxx 或 /app/xxx/ 下面，接口路径跟着当前 URL 走。 */
@@ -72,7 +58,7 @@ async function postJson(path: string, body?: unknown): Promise<Record<string, un
 
 function apiError(e: unknown, fallbackKey: string): string {
   const api = e instanceof ApiFailure ? e.api : { error: e instanceof Error ? e.message : String(e) };
-  return i18n()?.trApi?.(api) || t(fallbackKey);
+  return trApi(api) || t(fallbackKey);
 }
 
 export default function Login() {
@@ -317,7 +303,7 @@ export default function Login() {
   };
 
   const onLangChange = (v: string) => {
-    i18n()?.setLang?.(v);
+    applyLang(v);
     location.reload();
   };
 
@@ -356,18 +342,18 @@ export default function Login() {
       <form className="login-card" id="f" autoComplete="off" onSubmit={submitLogin}>
         <div className="login-top">
           <h1>
-            {t("乐库医生")} <span className="dot">·</span> {modeTitle}
+            {t("乐库医生")} <span className="dot">·</span> {__t(modeTitle)}
           </h1>
           <select aria-label={t("界面语言")} value={lang()} onChange={(e) => onLangChange(e.target.value)}>
-            <option value="zh-CN">简体中文</option>
+            <option value="zh-CN">{__t("简体中文")}</option>
             <option value="en">English</option>
           </select>
         </div>
-        <p className="login-hint">{hint}</p>
+        <p className="login-hint">{__t(hint)}</p>
 
         {corrupt ? (
           <div>
-            <div className="login-warn">{corruptMsg}</div>
+            <div className="login-warn">{__t(corruptMsg)}</div>
             <button
               type="button"
               className="login-btn secondary"
@@ -376,7 +362,7 @@ export default function Login() {
             >
               {t("从备份恢复配置")}
             </button>
-            <div className={`login-msg${restoreMsg && !restoring ? "" : ""}`}>{restoreMsg}</div>
+            <div className={`login-msg${restoreMsg && !restoring ? "" : ""}`}>{__t(restoreMsg)}</div>
           </div>
         ) : null}
 
@@ -388,10 +374,10 @@ export default function Login() {
               </label>
               <div className="login-secret">
                 <code id="initialPwd" ref={initialPwdRef}>
-                  {initialPwd}
+                  {__t(initialPwd)}
                 </code>
                 <button type="button" onClick={() => void copyPwd()}>
-                  {copyLabel || t("复制")}
+                  {__t(copyLabel || t("复制"))}
                 </button>
               </div>
               <div className="login-warn">
@@ -400,7 +386,7 @@ export default function Login() {
             </div>
           ) : (
             <div className="login-extra">
-              {t("初始密码保存在 NAS 应用数据目录的")} <code>{initialFile}</code>
+              {t("初始密码保存在 NAS 应用数据目录的")} <code>{__t(initialFile)}</code>
               {t("（权限 0600）。")}
               <br />
               {t("从飞牛桌面图标或 NAS 本机打开时，可直接在本页看到初始密码。")}
@@ -500,7 +486,7 @@ export default function Login() {
                     {t(
                       "，应用账号仍读不到，试听会失败。请在 NAS 的 SSH 里执行（路径换成你的音乐目录，多个目录逐条执行）：",
                     )}
-                    <pre>sudo chmod -R o+rX /vol2/1000/影视库2/音乐</pre>
+                    <pre>{__t("sudo chmod -R o+rX /vol2/1000/影视库2/音乐")}</pre>
                     {t(
                       "执行后重启乐库医生即可。这条命令只给「其他用户」加读权限，不改文件属主和属组。若仍失败，再执行",
                     )}{" "}
@@ -512,10 +498,10 @@ export default function Login() {
             ) : null}
 
             <button id="go" className="login-btn" type="submit" disabled={goDisabled}>
-              {goLabel}
+              {__t(goLabel)}
             </button>
             <div className="login-msg" id="msg">
-              {msg}
+              {__t(msg)}
             </div>
 
             {firstSetup ? (
@@ -536,7 +522,7 @@ export default function Login() {
                 )}
                 <div style={{ marginTop: 6 }}>
                   {t("① 终端进入应用安装目录的")} <code>server/</code>
-                  {t("，执行")} <code>./MusicLibDoc --reset-auth 新密码</code>
+                  {t("，执行")} <code>{__t("./MusicLibDoc --reset-auth 新密码")}</code>
                   {t("； 若要恢复默认账号和随机初始密码，把「新密码」留空后重启应用。")}
                 </div>
                 <div style={{ marginTop: 4 }}>
@@ -597,10 +583,10 @@ export default function Login() {
               disabled={changing}
               onClick={() => void submitChange()}
             >
-              {changing ? t("保存中…") : t("保存新密码并进入")}
+              {__t(changing ? t("保存中…") : t("保存新密码并进入"))}
             </button>
             <div className={`login-msg${changeOk ? " ok" : ""}`} id="changeMsg">
-              {changeMsg}
+              {__t(changeMsg)}
             </div>
           </div>
         ) : null}

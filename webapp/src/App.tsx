@@ -4,14 +4,14 @@
  * 布局的所有权都在这里：哪个入口算选中、左侧列表显示哪个、内容区渲染哪个页面，
  * 全部由路由决定（HashRouter），页面组件不参与「显示/隐藏谁」的判断。
  */
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { JobBar, Toasts } from "./components";
 import { post } from "./api/client";
 import { useLibrary, buildDirTree } from "./stores/library";
 import { useStatus, isScanJob, jobPercent } from "./stores/status";
 import { useTools, pendingFolders } from "./stores/tools";
-import { reapplyLang, useUi, type Theme } from "./stores/ui";
+import { useUi, type Theme } from "./stores/ui";
 import AlbumsView from "./views/AlbumsView";
 import DirsView from "./views/DirsView";
 import PendingView from "./views/PendingView";
@@ -21,6 +21,7 @@ import StatsView from "./views/StatsView";
 import LosslessView from "./views/LosslessView";
 import JobsView from "./views/JobsView";
 import SettingsView from "./views/SettingsView";
+import { t as __t } from "./i18n";
 
 type NavItem = { to: string; label: string; icon: JSX.Element; list?: boolean };
 
@@ -123,10 +124,10 @@ const NAV: NavItem[] = [
 function RailTools({ q, setQ, sort, toggleSort, placeholder }: { q: string; setQ: (v: string) => void; sort?: "count" | "name"; toggleSort?: () => void; placeholder: string }) {
   return (
     <div className="rail-tools">
-      <input className="rail-search" type="search" value={q} placeholder={placeholder} aria-label={placeholder} onChange={(e) => setQ(e.target.value)} />
+      <input className="rail-search" type="search" value={q} placeholder={__t(placeholder)} aria-label={__t(placeholder)} onChange={(e) => setQ(e.target.value)} />
       {sort && toggleSort ? (
-        <button className="rail-sort" onClick={toggleSort} title="在按数量 / 按名称之间切换">
-          {sort === "count" ? "按数量" : "按名称"}
+        <button className="rail-sort" onClick={toggleSort} title={__t("在按数量 / 按名称之间切换")}>
+          {__t(sort === "count" ? "按数量" : "按名称")}
         </button>
       ) : null}
     </div>
@@ -180,8 +181,8 @@ function RailList() {
       .sort((a, b) => (sort === "count" ? b.n - a.n || a.name.localeCompare(b.name, "zh-CN") : a.name.localeCompare(b.name, "zh-CN")));
     return (
       <>
-        <RailTools q={q} setQ={setQ} sort={sort} toggleSort={() => setSort(sort === "count" ? "name" : "count")} placeholder="筛选歌手" />
-        <nav className="rail-list" aria-label="歌手列表">
+        <RailTools q={q} setQ={setQ} sort={sort} toggleSort={() => setSort(sort === "count" ? "name" : "count")} placeholder={__t("筛选歌手")} />
+        <nav className="rail-list" aria-label={__t("歌手列表")}>
           <button
             className={`rail-row ${current ? "" : "active"}`}
             onClick={() => {
@@ -189,8 +190,8 @@ function RailList() {
               setParams(params);
             }}
           >
-            <span>全部歌手</span>
-            <span className="muted">{albums.length} 张</span>
+            <span>{__t("全部歌手")}</span>
+            <span className="muted">{__t(albums.length)} {__t(" 张")}</span>
           </button>
           {shown.map((r) => (
             <button
@@ -201,13 +202,13 @@ function RailList() {
                 next.set("artist", r.id);
                 setParams(next);
               }}
-              title={r.name}
+              title={__t(r.name)}
             >
-              <span className="ellipsis">{r.name}</span>
-              <span className="muted">{r.n}</span>
+              <span className="ellipsis">{__t(r.name)}</span>
+              <span className="muted">{__t(r.n)}</span>
             </button>
           ))}
-          {!shown.length && rows.length ? <p className="rail-tip">没有匹配的歌手</p> : null}
+          {!shown.length && rows.length ? <p className="rail-tip">{__t("没有匹配的歌手")}</p> : null}
         </nav>
       </>
     );
@@ -228,8 +229,8 @@ function RailList() {
     const shown = flat.filter((n) => hit(n.path));
     return (
       <>
-        <RailTools q={q} setQ={setQ} placeholder="筛选目录" />
-        <nav className="rail-list" aria-label="目录列表">
+        <RailTools q={q} setQ={setQ} placeholder={__t("筛选目录")} />
+        <nav className="rail-list" aria-label={__t("目录列表")}>
           <button
             className={`rail-row ${current ? "" : "active"}`}
             onClick={() => {
@@ -237,8 +238,8 @@ function RailList() {
               setParams(params);
             }}
           >
-            <span>全部目录</span>
-            <span className="muted">{tree.length} 个根</span>
+            <span>{__t("全部目录")}</span>
+            <span className="muted">{__t(tree.length)} {__t(" 个根")}</span>
           </button>
           {shown.map((n) => (
             <button
@@ -250,25 +251,25 @@ function RailList() {
                 next.set("dir", n.path);
                 setParams(next);
               }}
-              title={n.path}
+              title={__t(n.path)}
             >
               <span
                 className={`rail-toggle${n.kids ? "" : " is-leaf"}`}
                 role={n.kids ? "button" : undefined}
-                aria-label={n.kids ? `${collapsedDirs.has(n.path) ? "展开" : "折叠"} ${n.name}` : undefined}
+                aria-label={__t(n.kids ? `${collapsedDirs.has(n.path) ? "展开" : "折叠"} ${n.name}` : undefined)}
                 onClick={(e) => {
                   if (!n.kids) return;
                   e.stopPropagation();
                   toggleDir(n.path);
                 }}
               >
-                {n.kids ? (collapsedDirs.has(n.path) ? "▸" : "▾") : ""}
+                {__t(n.kids ? (collapsedDirs.has(n.path) ? "▸" : "▾") : "")}
               </span>
-              <span className="ellipsis">{n.name}</span>
-              <span className="muted">{n.count}</span>
+              <span className="ellipsis">{__t(n.name)}</span>
+              <span className="muted">{__t(n.count)}</span>
             </button>
           ))}
-          {!shown.length && flat.length ? <p className="rail-tip">没有匹配的目录</p> : null}
+          {!shown.length && flat.length ? <p className="rail-tip">{__t("没有匹配的目录")}</p> : null}
         </nav>
       </>
     );
@@ -278,23 +279,23 @@ function RailList() {
     const folders = pendingFolders(tools.pending).filter((f) => hit(f.dir));
     return (
       <>
-        <RailTools q={q} setQ={setQ} placeholder="筛选文件夹" />
-        <nav className="rail-list" aria-label="待整理文件夹">
-          {tools.pendingError ? <p className="rail-tip">{tools.pendingError}</p> : null}
-          {!tools.pendingError && !pendingFolders(tools.pending).length ? <p className="rail-tip">{tools.pendingLoading ? "正在读取…" : "待整理目录是空的"}</p> : null}
+        <RailTools q={q} setQ={setQ} placeholder={__t("筛选文件夹")} />
+        <nav className="rail-list" aria-label={__t("待整理文件夹")}>
+          {tools.pendingError ? <p className="rail-tip">{__t(tools.pendingError)}</p> : null}
+          {!tools.pendingError && !pendingFolders(tools.pending).length ? <p className="rail-tip">{__t(tools.pendingLoading ? "正在读取…" : "待整理目录是空的")}</p> : null}
           <button className={`rail-row ${tools.folder ? "" : "active"}`} onClick={() => tools.setFolder("")}>
-            <span>全部文件夹</span>
-            <span className="muted">{folders.reduce((n, f) => n + f.count, 0)}</span>
+            <span>{__t("全部文件夹")}</span>
+            <span className="muted">{__t(folders.reduce((n, f) => n + f.count, 0))}</span>
           </button>
           {folders.map((f) => (
             <button
               key={f.dir}
               className={`rail-row ${tools.folder === f.dir ? "active" : ""}`}
               onClick={() => tools.setFolder(f.dir)}
-              title={f.dir}
+              title={__t(f.dir)}
             >
-              <span className="ellipsis">{f.dir.split("/").pop() || f.dir}</span>
-              <span className="muted">{f.count}</span>
+              <span className="ellipsis">{__t(f.dir.split("/").pop() || f.dir)}</span>
+              <span className="muted">{__t(f.count)}</span>
             </button>
           ))}
         </nav>
@@ -307,14 +308,14 @@ function RailList() {
       .filter((d) => hit(d));
     return (
       <>
-        <RailTools q={q} setQ={setQ} placeholder="筛选目录" />
-        <nav className="rail-list" aria-label="CUE 目录">
-          {tools.cueError ? <p className="rail-tip">{tools.cueError}</p> : null}
-          {!tools.cueError && !tools.cueItems.length ? <p className="rail-tip">{tools.cueLoading ? "正在扫描…" : "没有发现整轨 + .cue"}</p> : null}
+        <RailTools q={q} setQ={setQ} placeholder={__t("筛选目录")} />
+        <nav className="rail-list" aria-label={__t("CUE 目录")}>
+          {tools.cueError ? <p className="rail-tip">{__t(tools.cueError)}</p> : null}
+          {!tools.cueError && !tools.cueItems.length ? <p className="rail-tip">{__t(tools.cueLoading ? "正在扫描…" : "没有发现整轨 + .cue")}</p> : null}
           {dirs.map((d) => (
-            <div key={d} className="rail-row" title={d}>
-              <span className="ellipsis">{d.split("/").pop() || d}</span>
-              <span className="muted">{tools.cueItems.filter((c) => (c.cue || "").startsWith(d)).length}</span>
+            <div key={d} className="rail-row" title={__t(d)}>
+              <span className="ellipsis">{__t(d.split("/").pop() || d)}</span>
+              <span className="muted">{__t(tools.cueItems.filter((c) => (c.cue || "").startsWith(d)).length)}</span>
             </div>
           ))}
         </nav>
@@ -325,14 +326,14 @@ function RailList() {
   if (pathname === "/intake") {
     const scope = tools.intakeScope;
     return (
-      <nav className="rail-list" aria-label="入库范围">
+      <nav className="rail-list" aria-label={__t("入库范围")}>
         <button className={`rail-row ${scope === "pending" ? "active" : ""}`} onClick={() => void tools.loadIntake("pending")}>
-          <span>待确认</span>
-          <span className="muted">{tools.intake?.queue ?? 0}</span>
+          <span>{__t("待确认")}</span>
+          <span className="muted">{__t(tools.intake?.queue ?? 0)}</span>
         </button>
         <button className={`rail-row ${scope === "confirmed" ? "active" : ""}`} onClick={() => void tools.loadIntake("confirmed")}>
-          <span>已确认</span>
-          <span className="muted">{tools.intake?.confirmed ?? 0}</span>
+          <span>{__t("已确认")}</span>
+          <span className="muted">{__t(tools.intake?.confirmed ?? 0)}</span>
         </button>
       </nav>
     );
@@ -348,24 +349,6 @@ function Shell() {
   const lang = useUi((s) => s.lang);
   const setLang = useUi((s) => s.setLang);
   const { pathname } = useLocation();
-  const langTimer = useRef(0);
-
-  // 字典在 web/i18n.js 里；新渲染出来的节点要在英文模式下补翻一次，
-  // 所以对 body 做一次去抖观察，而不是每次改文案都手动包一层 t()。
-  useEffect(() => {
-    const apply = () => {
-      window.clearTimeout(langTimer.current);
-      langTimer.current = window.setTimeout(() => reapplyLang(), 120);
-    };
-    apply();
-    if (lang !== "en") return;
-    const ob = new MutationObserver(apply);
-    ob.observe(document.body, { childList: true, subtree: true, characterData: true });
-    return () => {
-      ob.disconnect();
-      window.clearTimeout(langTimer.current);
-    };
-  }, [lang, pathname]);
   const online = useStatus((s) => s.online);
   const scanJob = useStatus((s) => (s.running || []).find((j) => isScanJob(j)) || null);
   const navigate = useNavigate();
@@ -438,48 +421,48 @@ function Shell() {
         <div className="brand">
           <img src="./ui-icon.png" alt="" className="logo" />
           <div>
-            <h1>乐库医生</h1>
-            <p className="muted">MusicLibDoc · 歌词 · 标签 · 封面 · 自动整理</p>
+            <h1>{__t("乐库医生")}</h1>
+            <p className="muted">{__t("MusicLibDoc · 歌词 · 标签 · 封面 · 自动整理")}</p>
           </div>
         </div>
         <dl className="stats">
           <div>
-            <dt>曲目</dt>
-            <dd>{stats.tracks ?? 0}</dd>
+            <dt>{__t("曲目")}</dt>
+            <dd>{__t(stats.tracks ?? 0)}</dd>
           </div>
           <div>
-            <dt>缺歌词</dt>
-            <dd>{stats.missing ?? 0}</dd>
+            <dt>{__t("缺歌词")}</dt>
+            <dd>{__t(stats.missing ?? 0)}</dd>
           </div>
           <div>
-            <dt>严重</dt>
-            <dd>{stats.bad ?? 0}</dd>
+            <dt>{__t("严重")}</dt>
+            <dd>{__t(stats.bad ?? 0)}</dd>
           </div>
           <div>
-            <dt>警告</dt>
-            <dd>{(stats.warn ?? 0) + (stats.info ?? 0)}</dd>
+            <dt>{__t("警告")}</dt>
+            <dd>{__t((stats.warn ?? 0) + (stats.info ?? 0))}</dd>
           </div>
           <div>
-            <dt>正常</dt>
-            <dd>{stats.ok ?? 0}</dd>
+            <dt>{__t("正常")}</dt>
+            <dd>{__t(stats.ok ?? 0)}</dd>
           </div>
         </dl>
         <div className="topbar-actions">
-          {!online ? <span className="badge badge-bad">连接中断，正在重试…</span> : null}
-          <select className="btn ghost" value={lang} onChange={(e) => setLang(e.target.value as "zh-CN" | "en")} title="切换界面语言">
-            <option value="zh-CN">简体中文</option>
+          {!online ? <span className="badge badge-bad">{__t("连接中断，正在重试…")}</span> : null}
+          <select className="btn ghost" value={lang} onChange={(e) => setLang(e.target.value as "zh-CN" | "en")} title={__t("切换界面语言")}>
+            <option value="zh-CN">{__t("简体中文")}</option>
             <option value="en">English</option>
           </select>
-          <select className="btn ghost" value={theme} onChange={(e) => setTheme(e.target.value as Theme)} title="外观：自动 / 浅色 / 深色">
+          <select className="btn ghost" value={theme} onChange={(e) => setTheme(e.target.value as Theme)} title={__t("外观：自动 / 浅色 / 深色")}>
             {themes.map((t) => (
               <option key={t.key} value={t.key}>
-                {t.label}
+                {__t(t.label)}
               </option>
             ))}
           </select>
           {hasList ? (
-            <button className="btn ghost sheet-open" onClick={() => setSheet("list")} title={`打开${sheetLabel}侧栏`}>
-              {sheetLabel}
+            <button className="btn ghost sheet-open" onClick={() => setSheet("list")} title={__t(`打开${sheetLabel}侧栏`)}>
+              {__t(sheetLabel)}
             </button>
           ) : null}
           <div className="topbar-primary">
@@ -487,15 +470,15 @@ function Shell() {
               <button
                 className={`btn scan-main${scanning ? " scanning" : ""}`}
                 disabled={scanning}
-                title={scanning ? `${scanNote}（${scanPct}%）` : "只扫描新增和变更的文件"}
+                title={__t(scanning ? `${scanNote}（${scanPct}%）` : "只扫描新增和变更的文件")}
                 onClick={() => void startScan(false)}
               >
-                {scanning ? `扫描中 ${scanPct}%` : "扫描音乐库"}
+                {__t(scanning ? `扫描中 ${scanPct}%` : "扫描音乐库")}
               </button>
               <button
                 className="btn scan-caret"
                 disabled={scanning}
-                title="更多扫描选项"
+                title={__t("更多扫描选项")}
                 aria-haspopup="menu"
                 aria-expanded={scanMenu}
                 onClick={() => setScanMenu((v) => !v)}
@@ -512,8 +495,8 @@ function Shell() {
                       void startScan(false);
                     }}
                   >
-                    <strong>增量扫描</strong>
-                    <span>只处理新增和变更的文件，快</span>
+                    <strong>{__t("增量扫描")}</strong>
+                    <span>{__t("只处理新增和变更的文件，快")}</span>
                   </button>
                   <button
                     className="scan-menu-item"
@@ -523,32 +506,31 @@ function Shell() {
                       void startScan(true);
                     }}
                   >
-                    <strong>强制重新扫描</strong>
-                    <span>忽略已有索引，整库全量重扫，较慢</span>
+                    <strong>{__t("强制重新扫描")}</strong>
+                    <span>{__t("忽略已有索引，整库全量重扫，较慢")}</span>
                   </button>
                 </div>
               ) : null}
             </div>
             <button className="btn primary" onClick={() => void startAuto()}>
-              全自动整理
-            </button>
+              {__t("全自动整理")}</button>
           </div>
         </div>
         {scanning ? (
-          <div className="scan-strip" title={scanNote} role="progressbar" aria-valuenow={scanPct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="scan-strip" title={__t(scanNote)} role="progressbar" aria-valuenow={scanPct} aria-valuemin={0} aria-valuemax={100}>
             <div className="bar" style={{ width: `${scanPct}%` }} />
-            <span className="scan-strip-text">{`${scanNote} · ${scanPct}%`}</span>
+            <span className="scan-strip-text">{__t(`${scanNote} · ${scanPct}%`)}</span>
           </div>
         ) : null}
       </header>
 
       <div className="body">
         <aside className="rail">
-          <nav className="rail-nav" aria-label="功能入口">
+          <nav className="rail-nav" aria-label={__t("功能入口")}>
             {NAV.map((n) => (
               <NavLink key={n.to} to={n.to} className={({ isActive }) => `rail-item ${isActive ? "active" : ""}`}>
-                <span className="rail-ico">{n.icon}</span>
-                <span className="rail-label">{n.label}</span>
+                <span className="rail-ico">{__t(n.icon)}</span>
+                <span className="rail-label">{__t(n.label)}</span>
               </NavLink>
             ))}
           </nav>
@@ -558,17 +540,17 @@ function Shell() {
         <main className="main">
           {/* 任务列表页自己已有任务进度卡片，顶部任务条不再重复显示，只保留下面那一个。 */}
           {pathname !== "/jobs" ? <JobBar /> : null}
-          <Suspense fallback={<p className="muted">加载中…</p>}>
+          <Suspense fallback={<p className="muted">{__t("加载中…")}</p>}>
             <Outlet />
           </Suspense>
         </main>
       </div>
 
-      <nav className="tabbar" aria-label="底部导航">
+      <nav className="tabbar" aria-label={__t("底部导航")}>
         {primaryNav.map((n) => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => `tab-item ${isActive ? "active" : ""}`}>
-            <span className="rail-ico">{n.icon}</span>
-            <span>{n.label}</span>
+            <span className="rail-ico">{__t(n.icon)}</span>
+            <span>{__t(n.label)}</span>
           </NavLink>
         ))}
         <button className={`tab-item ${moreActive ? "active" : ""}`} onClick={() => setSheet("more")}>
@@ -579,7 +561,7 @@ function Shell() {
               <circle cx="18" cy="12" r="1.6" />
             </svg>
           </span>
-          <span>更多</span>
+          <span>{__t("更多")}</span>
         </button>
       </nav>
 
@@ -587,17 +569,16 @@ function Shell() {
         <div className="sheet-backdrop" onClick={() => setSheet("")}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-head">
-              <strong>{sheet === "more" ? "更多入口" : sheetLabel}</strong>
+              <strong>{__t(sheet === "more" ? "更多入口" : sheetLabel)}</strong>
               <button className="btn ghost" onClick={() => setSheet("")}>
-                关闭
-              </button>
+                {__t("关闭")}</button>
             </div>
             {sheet === "more" ? (
               <nav className="rail-list">
                 {moreNav.map((n) => (
                   <NavLink key={n.to} to={n.to} className={({ isActive }) => `rail-row ${isActive ? "active" : ""}`}>
-                    <span className="rail-ico">{n.icon}</span>
-                    <span>{n.label}</span>
+                    <span className="rail-ico">{__t(n.icon)}</span>
+                    <span>{__t(n.label)}</span>
                   </NavLink>
                 ))}
               </nav>

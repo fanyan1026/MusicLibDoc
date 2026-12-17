@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Field, Modal } from "../../components";
 import { post } from "../../api/client";
 import { useUi } from "../../stores/ui";
+import { t as __t } from "../../i18n";
 
 export type TagFields = {
   title: string;
@@ -133,16 +134,15 @@ export default function TagEditorModal({
 
   return (
     <Modal
-      title={batch ? "批量修改标签" : "修改标签"}
-      subtitle={subtitle || (batch ? `已选 ${srcs.length} 首` : src)}
+      title={__t(batch ? "批量修改标签" : "修改标签")}
+      subtitle={__t(subtitle || (batch ? `已选 ${srcs.length} 首` : src))}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" onClick={onClose}>
-            取消
-          </button>
+            {__t("取消")}</button>
           <button className="btn primary" disabled={busy} onClick={() => void save()}>
-            {busy ? "正在写入…" : "保存标签"}
+            {__t(busy ? "正在写入…" : "保存标签")}
           </button>
         </>
       }
@@ -150,35 +150,35 @@ export default function TagEditorModal({
       <div className="grid-2">
         {!batch ? (
           <>
-            <Field label="标题">
+            <Field label={__t("标题")}>
               <input className="input" value={values.title} onChange={(e) => setValues({ ...values, title: e.target.value })} />
             </Field>
-            <Field label="曲号">
+            <Field label={__t("曲号")}>
               <input className="input" value={values.track} onChange={(e) => setValues({ ...values, track: e.target.value })} />
             </Field>
           </>
         ) : null}
-        <Field label="演唱者">
+        <Field label={__t("演唱者")}>
           <input className="input" value={values.artist} onChange={(e) => setValues({ ...values, artist: e.target.value })} />
         </Field>
-        <Field label="专辑艺人">
+        <Field label={__t("专辑艺人")}>
           <input className="input" value={values.album_artist} onChange={(e) => setValues({ ...values, album_artist: e.target.value })} />
         </Field>
-        <Field label="专辑">
+        <Field label={__t("专辑")}>
           <input className="input" value={values.album} onChange={(e) => setValues({ ...values, album: e.target.value })} />
         </Field>
-        <Field label="年份">
+        <Field label={__t("年份")}>
           <input className="input" value={values.year} onChange={(e) => setValues({ ...values, year: e.target.value })} />
         </Field>
-        <Field label="碟号">
+        <Field label={__t("碟号")}>
           <input className="input" value={values.disc} onChange={(e) => setValues({ ...values, disc: e.target.value })} />
         </Field>
-        <Field label="流派">
+        <Field label={__t("流派")}>
           <input className="input" value={values.genre} onChange={(e) => setValues({ ...values, genre: e.target.value })} />
         </Field>
       </div>
       <p className="muted">
-        {batch ? "留空的项目不会修改；批量只写公共字段，标题与曲号请逐首改。" : "只提交改动过的字段；清空某项即删除这个标签。"}
+        {__t(batch ? "留空的项目不会修改；批量只写公共字段，标题与曲号请逐首改。" : "只提交改动过的字段；清空某项即删除这个标签。")}
       </p>
     </Modal>
   );

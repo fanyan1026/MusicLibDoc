@@ -5,6 +5,7 @@ import { Modal, useAsync } from "../../components";
 import { useUi } from "../../stores/ui";
 import type { Track } from "../../api/types";
 import { n, s, type Row } from "./common";
+import { t as __t } from "../../i18n";
 
 export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose: () => void; onSaved: () => void }) {
   const rec = track as unknown as Row;
@@ -120,27 +121,25 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
 
   return (
     <Modal
-      title="歌词编辑"
-      subtitle={`${track.title || track.name} · ${track.artist || ""}`}
+      title={__t("歌词编辑")}
+      subtitle={__t(`${track.title || track.name} · ${track.artist || ""}`)}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" disabled={busy === "dry" || !loaded} onClick={() => void save(true)}>
-            预检
-          </button>
+            {__t("预检")}</button>
           <button className="btn primary" disabled={busy === "save" || !loaded} onClick={() => void save(false)}>
-            保存到 .lrc
-          </button>
+            {__t("保存到 .lrc")}</button>
         </>
       }
     >
-      {error ? <p className="error">{error}</p> : null}
-      {loadErr ? <p className="error">{`读取完整歌词失败：${loadErr}（请点「从磁盘重新载入」重试）`}</p> : null}
-      {preview ? <p className="muted">{preview}</p> : null}
+      {error ? <p className="error">{__t(error)}</p> : null}
+      {loadErr ? <p className="error">{__t(`读取完整歌词失败：${loadErr}（请点「从磁盘重新载入」重试）`)}</p> : null}
+      {preview ? <p className="muted">{__t(preview)}</p> : null}
       <p className="muted">
-        {`${rec.lrc_path ? `文件：${s(rec.lrc_path)}` : "还没有 .lrc，保存会新建文件"}`}
-        {data?.encoding ? ` · 编码 ${s(data.encoding)}` : ""}
-        {scan?.stats ? ` · 共 ${n((scan.stats as Row).lines)} 行` : ""}
+        {__t(`${rec.lrc_path ? `文件：${s(rec.lrc_path)}` : "还没有 .lrc，保存会新建文件"}`)}
+        {__t(data?.encoding ? ` · 编码 ${s(data.encoding)}` : "")}
+        {__t(scan?.stats ? ` · 共 ${n((scan.stats as Row).lines)} 行` : "")}
       </p>
       {(() => {
         const stats = (scan?.stats as Row) || {};
@@ -149,11 +148,11 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         if (!bad) return null;
         return (
           <div className="panel-actions">
-            <p className="error">{`有 ${bad} 行含乱码（U+FFFD），常见于 GBK 被当成 UTF-8 读；可直接删掉重下，或就地替换。`}</p>
+            <p className="error">{__t(`有 ${bad} 行含乱码（U+FFFD），常见于 GBK 被当成 UTF-8 读；可直接删掉重下，或就地替换。`)}</p>
             <ul className="mini-list">
               {samples.slice(0, 5).map((x, i) => (
-                <li key={i} className="mono ellipsis" title={s(x.text)}>
-                  {`第 ${n(x.line)} 行：${s(x.text)}`}
+                <li key={i} className="mono ellipsis" title={__t(s(x.text))}>
+                  {__t(`第 ${n(x.line)} 行：${s(x.text)}`)}
                 </li>
               ))}
             </ul>
@@ -161,11 +160,10 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         );
       })()}
       <div className="row-inline wrap">
-        <input className="input" placeholder="查找" value={find} onChange={(e) => setFind(e.target.value)} />
-        <input className="input" placeholder="替换为（留空 = 删除）" value={repl} onChange={(e) => setRepl(e.target.value)} />
+        <input className="input" placeholder={__t("查找")} value={find} onChange={(e) => setFind(e.target.value)} />
+        <input className="input" placeholder={__t("替换为（留空 = 删除）")} value={repl} onChange={(e) => setRepl(e.target.value)} />
         <button className="btn ghost" disabled={!loaded || !raw} onClick={applyReplace}>
-          全部替换
-        </button>
+          {__t("全部替换")}</button>
         <button
           className="btn ghost"
           onClick={() =>
@@ -175,14 +173,13 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
             })
           }
         >
-          从磁盘重新载入
-        </button>
+          {__t("从磁盘重新载入")}</button>
       </div>
       <textarea
         className="input mono"
         rows={16}
         value={raw}
-        placeholder={loaded ? "" : "正在载入完整歌词…"}
+        placeholder={__t(loaded ? "" : "正在载入完整歌词…")}
         onChange={(e) => setText(e.target.value)}
         spellCheck={false}
       />
@@ -196,11 +193,10 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
           step={50}
           onChange={(e) => setOffset(Number(e.target.value) || 0)}
         />
-        <span className="muted">{`毫秒（可调 ${min} … ${max}）`}</span>
+        <span className="muted">{__t(`毫秒（可调 ${min} … ${max}）`)}</span>
         <span className="spacer" />
         <button className="btn" disabled={busy === "offset" || !loaded} onClick={() => void applyOffset()}>
-          应用偏移
-        </button>
+          {__t("应用偏移")}</button>
       </div>
     </Modal>
   );

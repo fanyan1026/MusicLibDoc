@@ -9,6 +9,7 @@ import { get, post } from "../../api/client";
 import { useJob } from "../../components";
 import { useUi } from "../../stores/ui";
 import type { Job } from "../../api/types";
+import { t as __t } from "../../i18n";
 
 const s = (v: unknown) => (v == null ? "" : String(v));
 
@@ -102,34 +103,30 @@ export function RegionsPanel() {
   return (
     <div className="panel-actions">
       <p className="muted">
-        {data
+        {__t(data
           ? `已展示 ${Number(data.total) || 0} 位：联网识别 ${Number(data.online) || 0} 位，手工 ${Number(data.manual) || 0} 位，联网未识别保留兜底 ${(Number(data.onlineMiss) || 0) + (Number(data.builtinMiss) || 0)} 位，走兜底类别 ${Number(data.fallback) || 0} 位；内置离线兜底 ${Number(data.builtin) || 0} 位；默认兜底类别「${s(data.default)}」`
-          : "正在读取地区缓存…"}
+          : "正在读取地区缓存…")}
       </p>
       <div className="row-inline wrap">
-        <button className="btn ghost" disabled={!!busy} onClick={() => void check(false)} title="只查还没有缓存结果的歌手，内置清单直接离线兜底">
-          开始识别歌手地区
-        </button>
-        <button className="btn ghost" disabled={!!busy} onClick={() => void check(true)} title="联网重查内置清单和此前没查到的歌手（每次最多 400 位，约 1 秒/位）">
-          联网重查内置项
-        </button>
+        <button className="btn ghost" disabled={!!busy} onClick={() => void check(false)} title={__t("只查还没有缓存结果的歌手，内置清单直接离线兜底")}>
+          {__t("开始识别歌手地区")}</button>
+        <button className="btn ghost" disabled={!!busy} onClick={() => void check(true)} title={__t("联网重查内置清单和此前没查到的歌手（每次最多 400 位，约 1 秒/位）")}>
+          {__t("联网重查内置项")}</button>
         <button className="btn ghost" disabled={!!busy} onClick={() => void load()}>
-          刷新表格
-        </button>
+          {__t("刷新表格")}</button>
         <label className="check">
           <input type="checkbox" checked={onlyUnmapped} onChange={(e) => setOnlyUnmapped(e.target.checked)} />
-          只看未归类/兜底
-        </label>
+          {__t("只看未归类/兜底")}</label>
       </div>
-      {data?.truncated ? <p className="muted">表格只显示前 500 行，完整数据在 data/artist_region.json。</p> : null}
+      {data?.truncated ? <p className="muted">{__t("表格只显示前 500 行，完整数据在 data/artist_region.json。")}</p> : null}
       {items.length ? (
         <table className="table compact">
           <thead>
             <tr>
-              <th>歌手</th>
-              <th>国家/地区</th>
-              <th>当前归类</th>
-              <th>手工指定</th>
+              <th>{__t("歌手")}</th>
+              <th>{__t("国家/地区")}</th>
+              <th>{__t("当前归类")}</th>
+              <th>{__t("手工指定")}</th>
             </tr>
           </thead>
           <tbody>
@@ -140,13 +137,13 @@ export function RegionsPanel() {
               const badge = sourceBadge(it);
               return (
                 <tr key={`${s(it.key)}-${i}`}>
-                  <td className="ellipsis" title={name}>
-                    {name}
-                    {badge ? <span className={`badge ${badge.cls}`}>{badge.text}</span> : null}
-                    {it.fallback ? <span className="badge badge-muted">兜底</span> : null}
+                  <td className="ellipsis" title={__t(name)}>
+                    {__t(name)}
+                    {badge ? <span className={`badge ${badge.cls}`}>{__t(badge.text)}</span> : null}
+                    {it.fallback ? <span className="badge badge-muted">{__t("兜底")}</span> : null}
                   </td>
-                  <td className="mono">{s(it.code) || s(it.area) || "—"}</td>
-                  <td>{s(it.category) || <span className="muted">未归类</span>}</td>
+                  <td className="mono">{__t(s(it.code) || s(it.area) || "—")}</td>
+                  <td>{s(it.category) || <span className="muted">{__t("未归类")}</span>}</td>
                   <td>
                     <div className="row-inline wrap">
                       <select
@@ -157,16 +154,15 @@ export function RegionsPanel() {
                           void manual(name, e.target.value);
                         }}
                       >
-                        <option value="">自动判定</option>
+                        <option value="">{__t("自动判定")}</option>
                         {cats.map((c) => (
                           <option key={s(c.name) || s(c.dir)} value={s(c.name) || s(c.dir)}>
-                            {s(c.name) || s(c.dir)}
+                            {__t(s(c.name) || s(c.dir))}
                           </option>
                         ))}
                       </select>
-                      <button className="btn tiny ghost" disabled={!!busy} onClick={() => void forget(name)} title="删掉缓存，下次识别重查">
-                        忘记
-                      </button>
+                      <button className="btn tiny ghost" disabled={!!busy} onClick={() => void forget(name)} title={__t("删掉缓存，下次识别重查")}>
+                        {__t("忘记")}</button>
                     </div>
                   </td>
                 </tr>
@@ -175,9 +171,9 @@ export function RegionsPanel() {
           </tbody>
         </table>
       ) : (
-        <p className="muted">{onlyUnmapped ? "没有未归类/兜底的歌手。" : "还没有识别结果，点「开始识别歌手地区」。"}</p>
+        <p className="muted">{__t(onlyUnmapped ? "没有未归类/兜底的歌手。" : "还没有识别结果，点「开始识别歌手地区」。")}</p>
       )}
-      <p className="muted">默认识别只查未知艺人；「联网重查内置项」会强制用 MusicBrainz 重查内置清单和此前没查到的歌手（每次最多 400 位），查不到的仍保留内置兜底。手工指定的优先级最高，不会被识别覆盖；「忘记」只清缓存。</p>
+      <p className="muted">{__t("默认识别只查未知艺人；「联网重查内置项」会强制用 MusicBrainz 重查内置清单和此前没查到的歌手（每次最多 400 位），查不到的仍保留内置兜底。手工指定的优先级最高，不会被识别覆盖；「忘记」只清缓存。")}</p>
     </div>
   );
 }
@@ -214,7 +210,7 @@ export function AliasSuggestPanel({ onApply }: { onApply: (lines: string[]) => v
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={busy} onClick={() => void start()}>
-          {busy ? "已提交…" : "开始查询别名"}
+          {__t(busy ? "已提交…" : "开始查询别名")}
         </button>
         {lines.length ? (
           <button
@@ -224,23 +220,23 @@ export function AliasSuggestPanel({ onApply }: { onApply: (lines: string[]) => v
               useUi.getState().toastOk(`已追加 ${lines.length} 条到别名清单，记得点「保存」`);
             }}
           >
-            {`追加 ${lines.length} 条到别名清单`}
+            {__t(`追加 ${lines.length} 条到别名清单`)}
           </button>
         ) : null}
-        {job.job ? <span className="badge badge-muted">{`${s(job.job.status)}${job.job.message ? ` · ${s(job.job.message)}` : ""}`}</span> : null}
+        {job.job ? <span className="badge badge-muted">{__t(`${s(job.job.status)}${job.job.message ? ` · ${s(job.job.message)}` : ""}`)}</span> : null}
       </div>
-      {summary.note ? <p className="muted">{s(summary.note)}</p> : null}
+      {summary.note ? <p className="muted">{__t(s(summary.note))}</p> : null}
       {lines.length ? (
         <ul className="mini-list mono">
           {lines.slice(0, 60).map((l, i) => (
-            <li key={`${l}-${i}`} className="ellipsis" title={l}>
-              {l}
+            <li key={`${l}-${i}`} className="ellipsis" title={__t(l)}>
+              {__t(l)}
             </li>
           ))}
-          {lines.length > 60 ? <li className="muted">…还有 {lines.length - 60} 条</li> : null}
+          {lines.length > 60 ? <li className="muted">{__t("…还有 ")}{__t(lines.length - 60)} {__t(" 条")}</li> : null}
         </ul>
       ) : (
-        <p className="muted">建议格式是「别名 = 主名」，只写进输入框，点保存才生效。</p>
+        <p className="muted">{__t("建议格式是「别名 = 主名」，只写进输入框，点保存才生效。")}</p>
       )}
     </div>
   );

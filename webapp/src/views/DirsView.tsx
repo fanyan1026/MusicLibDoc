@@ -22,6 +22,7 @@ import { TagEditor } from "./album/TagEditor";
 import { LyricPreviewModal } from "./AlbumExtra";
 import type { Job, Track } from "../api/types";
 import { trIssue } from "../i18n";
+import { t as __t } from "../i18n";
 
 const PAGE_SIZE = 200;
 
@@ -161,40 +162,35 @@ export default function DirsView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2 className="ellipsis" title={dir ? `/${dir}` : ""}>
-            {dir ? `/${dir}` : "全部曲目"}
+          <h2 className="ellipsis" title={__t(dir ? `/${dir}` : "")}>
+            {__t(dir ? `/${dir}` : "全部曲目")}
           </h2>
           <p className="muted">
-            {`${listing.length} 首曲目 · ${albumCount} 张专辑`}
-            {selCount ? ` · 已选 ${selCount} 首` : ""}
+            {__t(`${listing.length} 首曲目 · ${albumCount} 张专辑`)}
+            {__t(selCount ? ` · 已选 ${selCount} 首` : "")}
           </p>
         </div>
         <div className="pane-actions">
           <button className="btn ghost" disabled={!listing.length} onClick={() => selectAll(true)}>
-            {`全选（${listing.length} 首）`}
+            {__t(`全选（${listing.length} 首）`)}
           </button>
           <button className="btn ghost" disabled={!selCount} onClick={() => selectAll(false)}>
-            取消全选
-          </button>
+            {__t("取消全选")}</button>
           <span className="sep" />
           <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => setBatchTag(true)}>
-            {selCount ? `快速修改标签（${selCount} 首）` : "快速修改标签"}
+            {__t(selCount ? `快速修改标签（${selCount} 首）` : "快速修改标签")}
           </button>
-          <button className="btn" disabled={!selCount || !!busy} onClick={() => setLyricsOpen(true)} title="先检索所选曲目的本地与平台歌词，弹窗里勾选后再写盘">
-            下载歌词
-          </button>
+          <button className="btn" disabled={!selCount || !!busy} onClick={() => setLyricsOpen(true)} title={__t("先检索所选曲目的本地与平台歌词，弹窗里勾选后再写盘")}>
+            {__t("下载歌词")}</button>
           <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("修复所选", "/api/fix/quick", {})}>
-            修复所选
-          </button>
+            {__t("修复所选")}</button>
           <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("刮削标签", "/api/auto", tagBody)}>
-            刮削标签
-          </button>
+            {__t("刮削标签")}</button>
           <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("核对所选", "/api/verify", {})}>
-            核对所选
-          </button>
+            {__t("核对所选")}</button>
           {/* 批量人工标记：勾多首时一次提交，对应旧 UI 的 flag-batch 入口 */}
           <MoreMenu
-            label="批量标记"
+            label={__t("批量标记")}
             items={[
               { label: "标为已处理", onSelect: () => void flagBatch(Array.from(sel), "perfect", true), hint: "歌词已人工核对，不再自动处理" },
               { label: "取消已处理标记", onSelect: () => void flagBatch(Array.from(sel), "perfect", false) },
@@ -205,8 +201,7 @@ export default function DirsView() {
             ]}
           />
           <button className="btn ghost" onClick={() => void loadTracks()}>
-            刷新列表
-          </button>
+            {__t("刷新列表")}</button>
           {dir ? (
             <button
               className="btn ghost"
@@ -215,36 +210,34 @@ export default function DirsView() {
                 setParams(params);
               }}
             >
-              回到全部
-            </button>
+              {__t("回到全部")}</button>
           ) : null}
           {dir ? (
             <button className="btn ghost" onClick={() => navigate(`/albums?dir=${encodeURIComponent(absDir)}`)}>
-              在专辑页查看
-            </button>
+              {__t("在专辑页查看")}</button>
           ) : null}
         </div>
       </header>
 
       <div className="toolbar">
-        <input className="search" type="search" placeholder="搜索曲目 / 专辑 / 歌手 / 文件名" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" type="search" placeholder={__t("搜索曲目 / 专辑 / 歌手 / 文件名")} value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="spacer" />
-        <span className="muted">{`第 ${page + 1} / ${pages} 页`}</span>
+        <span className="muted">{__t(`第 ${page + 1} / ${pages} 页`)}</span>
       </div>
 
-      {!albums.length ? <Empty title="曲库还是空的" hint="先在「设置面板」填音乐库路径，再点「扫描音乐库」。" /> : null}
-      {albums.length && !listing.length ? <Empty title="这个目录下没有匹配的曲目" hint={dir ? "换一个目录，或清空搜索词。" : "清空搜索词试试。"} /> : null}
+      {!albums.length ? <Empty title={__t("曲库还是空的")} hint={__t("先在「设置面板」填音乐库路径，再点「扫描音乐库」。")} /> : null}
+      {albums.length && !listing.length ? <Empty title={__t("这个目录下没有匹配的曲目")} hint={__t(dir ? "换一个目录，或清空搜索词。" : "清空搜索词试试。")} /> : null}
 
       {shown.length ? (
         <table className="table tracks">
           <thead>
             <tr>
               <th />
-              <th>曲目</th>
-              <th>专辑 / 歌手</th>
-              <th className="num">时长</th>
-              <th>歌词</th>
-              <th>问题</th>
+              <th>{__t("曲目")}</th>
+              <th>{__t("专辑 / 歌手")}</th>
+              <th className="num">{__t("时长")}</th>
+              <th>{__t("歌词")}</th>
+              <th>{__t("问题")}</th>
             </tr>
           </thead>
           {shown.map((t) => {
@@ -254,27 +247,27 @@ export default function DirsView() {
                 <tbody className="track-block" key={t.id}>
                   <tr className="track-info">
                     <td className="check">
-                      <input type="checkbox" checked={sel.has(t.id)} onChange={() => toggle(t.id)} aria-label={`选择 ${t.title || t.name || ""}`} />
+                      <input type="checkbox" checked={sel.has(t.id)} onChange={() => toggle(t.id)} aria-label={__t(`选择 ${t.title || t.name || ""}`)} />
                     </td>
                     <td>
-                      <span className="ellipsis" title={t.path || t.title}>
-                        {t.title || t.name || "-"}
+                      <span className="ellipsis" title={__t(t.path || t.title)}>
+                        {__t(t.title || t.name || "-")}
                       </span>
                     </td>
-                    <td className="muted" data-label="专辑">
-                      <span className="ellipsis" title={`${t.album_name || ""} · ${t.artist || ""}`}>
-                        {`${t.album_name || "-"} · ${t.artist || "-"}`}
+                    <td className="muted" data-label={__t("专辑")}>
+                      <span className="ellipsis" title={__t(`${t.album_name || ""} · ${t.artist || ""}`)}>
+                        {__t(`${t.album_name || "-"} · ${t.artist || "-"}`)}
                       </span>
                     </td>
-                    <td className="num muted" data-label="时长">{fmtDur(t.duration)}</td>
-                    <td className="muted" data-label="歌词">{t.instrumental ? "纯音乐" : hasLrc ? "有" : "无"}</td>
-                    <td data-label="问题">
+                    <td className="num muted" data-label={__t("时长")}>{__t(fmtDur(t.duration))}</td>
+                    <td className="muted" data-label={__t("歌词")}>{__t(t.instrumental ? "纯音乐" : hasLrc ? "有" : "无")}</td>
+                    <td data-label={__t("问题")}>
                       {issues.slice(0, 2).map((i) => (
                         <Badge key={i.code} kind={i.level === "high" ? "bad" : "warn"}>
-                          {trIssue(i)}
+                          {__t(trIssue(i))}
                         </Badge>
                       ))}
-                      {issues.length > 2 ? <span className="muted">{`+${issues.length - 2}`}</span> : null}
+                      {issues.length > 2 ? <span className="muted">{__t(`+${issues.length - 2}`)}</span> : null}
                     </td>
                   </tr>
                   <tr className="track-actions">
@@ -321,12 +314,10 @@ export default function DirsView() {
       {pages > 1 ? (
         <nav className="pager">
           <button className="btn tiny" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
-            上一页
-          </button>
-          <span className="muted">{`第 ${page + 1} / ${pages} 页`}</span>
+            {__t("上一页")}</button>
+          <span className="muted">{__t(`第 ${page + 1} / ${pages} 页`)}</span>
           <button className="btn tiny" disabled={page >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>
-            下一页
-          </button>
+            {__t("下一页")}</button>
         </nav>
       ) : null}
 
@@ -341,7 +332,7 @@ export default function DirsView() {
         />
       ) : null}
       {specTrack ? (
-        <SpectrumModal trackId={specTrack.id} title={specTrack.title || specTrack.name || ""} onClose={() => setSpecTrack(null)} />
+        <SpectrumModal trackId={specTrack.id} title={__t(specTrack.title || specTrack.name || "")} onClose={() => setSpecTrack(null)} />
       ) : null}
       {previewTrack ? <LyricPreviewModal track={previewTrack} onClose={() => setPreviewTrack(null)} /> : null}
       {lyricsOpen ? (
@@ -453,34 +444,32 @@ function BatchTagEditor({ ids, onClose, onSaved }: { ids: string[]; onClose: () 
 
   const field = (key: keyof typeof form, label: string, hint?: string) => (
     <label className="field">
-      <span className="field-label">{label}</span>
+      <span className="field-label">{__t(label)}</span>
       <input className="input" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
-      {hint ? <span className="field-hint">{hint}</span> : null}
+      {hint ? <span className="field-hint">{__t(hint)}</span> : null}
     </label>
   );
 
   return (
     <Modal
-      title="快速修改标签"
-      subtitle={`已勾选 ${ids.length} 首 · 涉及 ${groups.size} 个目录`}
+      title={__t("快速修改标签")}
+      subtitle={__t(`已勾选 ${ids.length} 首 · 涉及 ${groups.size} 个目录`)}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" disabled={busy === "dry"} onClick={() => void save(true)}>
-            预检
-          </button>
+            {__t("预检")}</button>
           <button className="btn primary" disabled={busy === "save"} onClick={() => void save(false)}>
-            写入标签
-          </button>
+            {__t("写入标签")}</button>
         </>
       }
     >
-      {preview ? <p className="muted">{preview}</p> : null}
-      {done ? <p className="muted">{done}</p> : null}
-      {field("album_name", "专辑名", "留空表示不改这个字段；会同时写文件标签与库记录")}
-      {field("album_artist", "专辑艺人")}
-      {field("artist", "曲目演唱者")}
-      <p className="muted">只改标签，不改文件名；关闭「允许写回标签」时只改库记录。</p>
+      {preview ? <p className="muted">{__t(preview)}</p> : null}
+      {done ? <p className="muted">{__t(done)}</p> : null}
+      {__t(field("album_name", "专辑名", "留空表示不改这个字段；会同时写文件标签与库记录"))}
+      {__t(field("album_artist", "专辑艺人"))}
+      {__t(field("artist", "曲目演唱者"))}
+      <p className="muted">{__t("只改标签，不改文件名；关闭「允许写回标签」时只改库记录。")}</p>
     </Modal>
   );
 }

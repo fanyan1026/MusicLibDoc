@@ -11,6 +11,7 @@ import { Empty } from "../components";
 import { get, post } from "../api/client";
 import { useUi } from "../stores/ui";
 import { t, trIssue } from "../i18n";
+import { t as __t } from "../i18n";
 
 type StatRow = { label: string; n: number; kind?: string };
 
@@ -49,21 +50,21 @@ function Donut({ segments, center }: { segments: StatRow[]; center: string }) {
           );
         })}
         <text x="55" y="52" textAnchor="middle" className="stat-donut-num">
-          {total}
+          {__t(total)}
         </text>
         <text x="55" y="67" textAnchor="middle" className="stat-donut-sub">
-          {center}
+          {__t(center)}
         </text>
       </svg>
       <div className="stat-legend">
         {segments.map((s) => (
           <div key={s.label} className="stat-legend-row">
             <span className={`stat-dot ${s.kind || ""}`} />
-            <span className="stat-legend-label ellipsis" title={s.label}>
-              {s.label}
+            <span className="stat-legend-label ellipsis" title={__t(s.label)}>
+              {__t(s.label)}
             </span>
-            <span className="stat-legend-n">{s.n}</span>
-            <span className="stat-legend-pct">{`${Math.round((s.n / total) * 100)}%`}</span>
+            <span className="stat-legend-n">{__t(s.n)}</span>
+            <span className="stat-legend-pct">{__t(`${Math.round((s.n / total) * 100)}%`)}</span>
           </div>
         ))}
       </div>
@@ -78,9 +79,9 @@ function Bars({ rows, tone = "", showPct = true }: { rows: StatRow[]; tone?: str
     <div className="stat-bars">
       {rows.map((r, i) => (
         <div key={`${r.label}-${i}`} className="stat-bar-row">
-          <span className="stat-bar-rank">{i + 1}</span>
-          <span className="stat-bar-label ellipsis" title={r.label}>
-            {r.label}
+          <span className="stat-bar-rank">{__t(i + 1)}</span>
+          <span className="stat-bar-label ellipsis" title={__t(r.label)}>
+            {__t(r.label)}
           </span>
           <div className="stat-bar-track">
             <div
@@ -88,8 +89,8 @@ function Bars({ rows, tone = "", showPct = true }: { rows: StatRow[]; tone?: str
               style={{ width: `${Math.max(2, (r.n / max) * 100)}%` }}
             />
           </div>
-          <span className="stat-bar-n">{r.n}</span>
-          {showPct ? <span className="stat-bar-pct">{`${Math.round((r.n / total) * 100)}%`}</span> : null}
+          <span className="stat-bar-n">{__t(r.n)}</span>
+          {showPct ? <span className="stat-bar-pct">{__t(`${Math.round((r.n / total) * 100)}%`)}</span> : null}
         </div>
       ))}
     </div>
@@ -193,7 +194,7 @@ export default function StatsView() {
       <header className="pane-head">
         <div>
           <h2>{t("入库统计")}</h2>
-          <p className="muted">{`${tracks.length} 首 · ${albums.length} 张专辑 · ${fmtHours(computed.duration)}`}</p>
+          <p className="muted">{__t(`${tracks.length} 首 · ${albums.length} 张专辑 · ${fmtHours(computed.duration)}`)}</p>
         </div>
         <div className="pane-actions">
           <button
@@ -224,9 +225,9 @@ export default function StatsView() {
           { k: t("纯音乐"), v: stats.instrumental ?? 0, sub: t("已标记纯音乐") },
         ].map((c) => (
           <div key={c.k} className="card stat-card">
-            <span className="card-k">{c.k}</span>
-            <strong className="card-v">{c.v}</strong>
-            <span className="stat-card-sub">{c.sub}</span>
+            <span className="card-k">{__t(c.k)}</span>
+            <strong className="card-v">{__t(c.v)}</strong>
+            <span className="stat-card-sub">{__t(c.sub)}</span>
           </div>
         ))}
       </div>

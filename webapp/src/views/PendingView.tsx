@@ -11,6 +11,7 @@ import { useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
 import type { OrganizeRow } from "../api/types";
 import TagEditorModal from "./shared/TagEditorModal";
+import { t as __t } from "../i18n";
 
 export default function PendingView() {
   const { pending, pendingError, pendingLoading, folder, setFolder, loadPending } = useTools();
@@ -88,42 +89,39 @@ export default function PendingView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>待整理项</h2>
+          <h2>{__t("待整理项")}</h2>
           <p className="muted">
-            {pendingError
+            {__t(pendingError
               ? pendingError
               : pending
                 ? `共 ${summary.total ?? rows.length} 首 · 可直接入库 ${summary.ready ?? 0} · 冲突 ${summary.conflicts ?? 0} · 需确认 ${summary.uncertain ?? 0}`
                 : pendingLoading
                   ? "正在读取待整理目录…"
-                  : "还没有预览结果"}
+                  : "还没有预览结果")}
           </p>
         </div>
         <div className="pane-actions">
           <button className="btn ghost" disabled={!rows.length} onClick={toggleAll}>
-            {allSelected ? "取消全选" : "全选"}
+            {__t(allSelected ? "取消全选" : "全选")}
           </button>
           <button className="btn ghost" disabled={!selectedSrcs.length} onClick={() => setTagBatch(true)}>
-            {selectedSrcs.length ? `批量改标签（${selectedSrcs.length}）` : "批量改标签"}
+            {__t(selectedSrcs.length ? `批量改标签（${selectedSrcs.length}）` : "批量改标签")}
           </button>
           <button className="btn ghost" onClick={() => void loadPending()}>
-            预览整理
-          </button>
+            {__t("预览整理")}</button>
           <button className="btn primary" disabled={busy || !rows.length} onClick={() => void run()}>
-            开始整理
-          </button>
+            {__t("开始整理")}</button>
         </div>
       </header>
 
       {folder ? (
         <div className="toolbar">
-          <span className="muted ellipsis" title={folder}>
-            {folder}
+          <span className="muted ellipsis" title={__t(folder)}>
+            {__t(folder)}
           </span>
           <span className="spacer" />
           <button className="btn tiny" onClick={() => setFolder("")}>
-            显示全部
-          </button>
+            {__t("显示全部")}</button>
         </div>
       ) : null}
 
@@ -131,13 +129,13 @@ export default function PendingView() {
         <ul className="hints">
           {pending.warnings.map((w, i) => (
             <li key={i} className="muted">
-              {w}
+              {__t(w)}
             </li>
           ))}
         </ul>
       ) : null}
 
-      {!pendingError && pending && !rows.length ? <Empty title="待整理目录里没有可入库的曲目" hint="把新歌丢进待整理目录后点「预览整理」。" /> : null}
+      {!pendingError && pending && !rows.length ? <Empty title={__t("待整理目录里没有可入库的曲目")} hint={__t("把新歌丢进待整理目录后点「预览整理」。")} /> : null}
 
       {rows.length ? (
         <div className="rows">
@@ -151,29 +149,28 @@ export default function PendingView() {
                       type="checkbox"
                       checked={selected.has(src)}
                       onChange={() => togglePick(src)}
-                      aria-label={`选择 ${row.title || src.split("/").pop() || "这一首"}`}
+                      aria-label={__t(`选择 ${row.title || src.split("/").pop() || "这一首"}`)}
                     />
-                    <strong className="ellipsis">{row.title || src.split("/").pop() || "未识别"}</strong>
+                    <strong className="ellipsis">{__t(row.title || src.split("/").pop() || "未识别")}</strong>
                   </label>
-                  <span className="muted ellipsis" title={row.dst}>
-                    {row.artist || "未知歌手"} · {row.album || "未识别专辑"}
+                  <span className="muted ellipsis" title={__t(row.dst)}>
+                    {__t(row.artist || "未知歌手")} · {__t(row.album || "未识别专辑")}
                   </span>
-                  <span className="muted ellipsis">{row.dst || "目标路径算不出来，需要先补标签"}</span>
+                  <span className="muted ellipsis">{__t(row.dst || "目标路径算不出来，需要先补标签")}</span>
                 </div>
                 <div className="row-tags">
-                  {row.conflict ? <Badge kind="bad">{`冲突：${row.conflict}`}</Badge> : null}
-                  {row.blocked ? <Badge kind="bad">不可入库</Badge> : null}
-                  {row.warn ? <Badge kind="warn">需确认</Badge> : null}
-                  {(row.lyric || row.cover) ? <Badge kind="info">带随行文件</Badge> : null}
+                  {row.conflict ? <Badge kind="bad">{__t(`冲突：${row.conflict}`)}</Badge> : null}
+                  {row.blocked ? <Badge kind="bad">{__t("不可入库")}</Badge> : null}
+                  {row.warn ? <Badge kind="warn">{__t("需确认")}</Badge> : null}
+                  {(row.lyric || row.cover) ? <Badge kind="info">{__t("带随行文件")}</Badge> : null}
                 </div>
                 <div className="row-actions">
                   <button
                     className="btn tiny ghost"
                     onClick={() => setTagRow(row)}
-                    title="入库前改标题 / 歌手 / 专辑等标签，改完重新预览会重算目标路径"
+                    title={__t("入库前改标题 / 歌手 / 专辑等标签，改完重新预览会重算目标路径")}
                   >
-                    改标签
-                  </button>
+                    {__t("改标签")}</button>
                   <button
                     className="btn tiny"
                     disabled={!row.dst}
@@ -182,11 +179,9 @@ export default function PendingView() {
                       setDst(row.dst || "");
                     }}
                   >
-                    改路径
-                  </button>
+                    {__t("改路径")}</button>
                   <button className="btn tiny primary" disabled={!row.src || !row.dst} onClick={() => void ingest(row)}>
-                    入库
-                  </button>
+                    {__t("入库")}</button>
                 </div>
               </div>
             );
@@ -196,14 +191,13 @@ export default function PendingView() {
 
       {editing ? (
         <Modal
-          title="入库目标路径"
-          subtitle={editing.src || ""}
+          title={__t("入库目标路径")}
+          subtitle={__t(editing.src || "")}
           onClose={() => setEditing(null)}
           footer={
             <>
               <button className="btn ghost" onClick={() => setEditing(null)}>
-                取消
-              </button>
+                {__t("取消")}</button>
               <button
                 className="btn primary"
                 onClick={() => {
@@ -211,13 +205,12 @@ export default function PendingView() {
                   setEditing(null);
                 }}
               >
-                按这个路径入库
-              </button>
+                {__t("按这个路径入库")}</button>
             </>
           }
         >
           <input className="input mono" value={dst} onChange={(e) => setDst(e.target.value)} />
-          <p className="muted">目标必须在音乐库目录内，扩展名不能改；服务端会再校验一次。</p>
+          <p className="muted">{__t("目标必须在音乐库目录内，扩展名不能改；服务端会再校验一次。")}</p>
         </Modal>
       ) : null}
 
@@ -225,7 +218,7 @@ export default function PendingView() {
         <TagEditorModal
           mode="single"
           src={tagRow.src}
-          subtitle={tagRow.title || tagRow.src}
+          subtitle={__t(tagRow.title || tagRow.src)}
           initial={{
             title: tagRow.title,
             artist: tagRow.artist,
@@ -244,7 +237,7 @@ export default function PendingView() {
         <TagEditorModal
           mode="batch"
           srcs={selectedSrcs}
-          subtitle="留空的项目不会修改；批量只写公共字段"
+          subtitle={__t("留空的项目不会修改；批量只写公共字段")}
           onClose={() => setTagBatch(false)}
           onSaved={() => {
             setSelected(new Set());

@@ -5,6 +5,7 @@ import { AlbumCover, Modal } from "../../components";
 import { useUi } from "../../stores/ui";
 import type { Track } from "../../api/types";
 import { n, s, type Row } from "./common";
+import { t as __t } from "../../i18n";
 
 export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir: string; onClose: () => void; onSaved: () => void }) {
   const rec = track as unknown as Row;
@@ -54,44 +55,41 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
 
   const field = (key: keyof typeof form, label: string) => (
     <label className="field">
-      <span className="field-label">{label}</span>
+      <span className="field-label">{__t(label)}</span>
       <input className="input" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
     </label>
   );
 
   return (
     <Modal
-      title="编辑标签"
-      subtitle={s(rec.path)}
+      title={__t("编辑标签")}
+      subtitle={__t(s(rec.path))}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" disabled={busy === "dry"} onClick={() => void save(true)}>
-            预检
-          </button>
+            {__t("预检")}</button>
           <button className="btn primary" disabled={busy === "save"} onClick={() => void save(false)}>
-            写入标签
-          </button>
+            {__t("写入标签")}</button>
         </>
       }
     >
-      {preview ? <p className="muted">{preview}</p> : null}
-      {field("title", "标题")}
-      {field("artist", "演唱者")}
-      {field("album_name", "专辑")}
-      {field("album_artist", "专辑艺人")}
-      {field("track", "音轨号")}
+      {preview ? <p className="muted">{__t(preview)}</p> : null}
+      {__t(field("title", "标题"))}
+      {__t(field("artist", "演唱者"))}
+      {__t(field("album_name", "专辑"))}
+      {__t(field("album_artist", "专辑艺人"))}
+      {__t(field("track", "音轨号"))}
       <div className="cover-edit row-inline wrap">
         <AlbumCover
           src={cover ? `data:image/jpeg;base64,${cover}` : apiUrl(`/api/track/cover?track_id=${encodeURIComponent(track.id)}`)}
-          alt="当前封面"
+          alt={__t("当前封面")}
           className="tag-cover"
         />
         <div>
           <div className="row-inline wrap">
             <label className="btn ghost tiny">
-              选择封面图
-              <input
+              {__t("选择封面图")}<input
                 type="file"
                 accept="image/*"
                 hidden
@@ -123,14 +121,13 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
                   setCoverName("");
                 }}
               >
-                撤销新封面
-              </button>
+                {__t("撤销新封面")}</button>
             ) : null}
           </div>
-          <p className="muted">{cover ? `将写入：${coverName}` : "不选就只改文字标签，不动现有封面"}</p>
+          <p className="muted">{__t(cover ? `将写入：${coverName}` : "不选就只改文字标签，不动现有封面")}</p>
         </div>
       </div>
-      <p className="muted">关闭「允许写回标签」时只改数据库；这里会同时改文件标签。</p>
+      <p className="muted">{__t("关闭「允许写回标签」时只改数据库；这里会同时改文件标签。")}</p>
     </Modal>
   );
 }

@@ -6,6 +6,7 @@ import { useUi } from "../../stores/ui";
 import type { Job, Track } from "../../api/types";
 import { n, pickList, s, type Row } from "./common";
 import { PV_PICKABLE, pvLines, pvMeta, type PVItem } from "./lyricsPreview";
+import { t as __t } from "../../i18n";
 
 export function LyricsListModal({
   tracks,
@@ -115,28 +116,28 @@ export function LyricsListModal({
 
   return (
     <Modal
-      title="下载歌词"
-      subtitle={`已选 ${tracks.length} 首 · 勾选要写盘的曲目`}
+      title={__t("下载歌词")}
+      subtitle={__t(`已选 ${tracks.length} 首 · 勾选要写盘的曲目`)}
       onClose={onClose}
       footer={
         <>
-          <span className="muted pv-count">{`可写 ${pickable.length} 首 · 已选 ${sel.size} 首`}</span>
+          <span className="muted pv-count">{__t(`可写 ${pickable.length} 首 · 已选 ${sel.size} 首`)}</span>
           <button
             className="btn ghost"
             disabled={!pickable.length}
             onClick={() => setSel(allPickable ? new Set() : new Set(pickable.map((it) => it.id)))}
           >
-            {allPickable ? "取消全选" : "全选可写"}
+            {__t(allPickable ? "取消全选" : "全选可写")}
           </button>
           <button className="btn primary" disabled={!sel.size || busy === "download"} onClick={() => void download()}>
-            {sel.size ? `执行下载 · ${sel.size} 首` : "执行下载"}
+            {__t(sel.size ? `执行下载 · ${sel.size} 首` : "执行下载")}
           </button>
         </>
       }
     >
-      {loading ? <p className="muted">正在逐首检索平台歌词…</p> : null}
-      {!loading && error ? <p className="error">{error}</p> : null}
-      {!loading && !items.length && !error ? <p className="muted">所选曲目没有可下载的歌词候选。</p> : null}
+      {loading ? <p className="muted">{__t("正在逐首检索平台歌词…")}</p> : null}
+      {!loading && error ? <p className="error">{__t(error)}</p> : null}
+      {!loading && !items.length && !error ? <p className="muted">{__t("所选曲目没有可下载的歌词候选。")}</p> : null}
       {items.length ? (
         <div className="rows">
           {items.map((it) => {
@@ -151,16 +152,16 @@ export function LyricsListModal({
                 <div className="row-main">
                   <label className="pv-row-pick">
                     <input type="checkbox" checked={sel.has(it.id)} disabled={!can} onChange={() => toggle(it.id)} />
-                    <strong className="ellipsis">{it.name || "未命名"}</strong>
+                    <strong className="ellipsis">{__t(it.name || "未命名")}</strong>
                   </label>
                   <span className="muted ellipsis">
-                    {`本地 ${n(it.local?.lines)} 行 · 平台候选 ${n(cand?.lines)} 行${
+                    {__t(`本地 ${n(it.local?.lines)} 行 · 平台候选 ${n(cand?.lines)} 行${
                       cand?.source ? `（${s(cand.source)}${score ? ` · ${score.toFixed(1)} 分` : ""}）` : ""
-                    }${it.reason ? ` · ${s(it.reason)}` : ""}`}
+                    }${it.reason ? ` · ${s(it.reason)}` : ""}`)}
                   </span>
                 </div>
                 <div className="row-tags">
-                  <Badge kind={meta.kind}>{meta.label}</Badge>
+                  <Badge kind={meta.kind}>{__t(meta.label)}</Badge>
                 </div>
                 <div className="row-actions">
                   {text ? (
@@ -169,15 +170,15 @@ export function LyricsListModal({
                       className="btn tiny ghost"
                       onClick={() => setOpenText((o) => ({ ...o, [it.id]: !o[it.id] }))}
                     >
-                      {open ? "收起歌词" : "看歌词"}
+                      {__t(open ? "收起歌词" : "看歌词")}
                     </button>
                   ) : null}
                 </div>
                 {open && text ? (
                   <pre className="cand-lyrics">
-                    {pvLines(text)
+                    {__t(pvLines(text)
                       .map((l) => `${l.time ? `${l.time} ` : ""}${l.body}`)
-                      .join("\n")}
+                      .join("\n"))}
                   </pre>
                 ) : null}
               </div>

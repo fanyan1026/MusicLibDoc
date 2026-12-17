@@ -6,6 +6,7 @@ import { useUi } from "../../stores/ui";
 import { jobPercent } from "../../stores/status";
 import type { Job, Track } from "../../api/types";
 import { jobBusy, pickList, s, type Row } from "./common";
+import { t as __t } from "../../i18n";
 
 export function CandidatePicker({ track, onClose, onSaved }: { track: Track; onClose: () => void; onSaved: () => void }) {
   const rec = track as unknown as Row;
@@ -78,52 +79,52 @@ export function CandidatePicker({ track, onClose, onSaved }: { track: Track; onC
 
   return (
     <Modal
-      title="歌词候选"
-      subtitle={`${track.title || track.name} · ${rec.artist || track.artist || ""}`}
+      title={__t("歌词候选")}
+      subtitle={__t(`${track.title || track.name} · ${rec.artist || track.artist || ""}`)}
       onClose={onClose}
       footer={
         <button className="btn" disabled={busy === "start"} onClick={() => void start()}>
-          {cands.length ? "重新检索" : "开始检索"}
+          {__t(cands.length ? "重新检索" : "开始检索")}
         </button>
       }
     >
       {srcs.length ? (
         <div className="src-pick">
-          <span className="field-label">检索平台</span>
+          <span className="field-label">{__t("检索平台")}</span>
           {srcs.map((x) => (
             <button
               key={x.name}
               type="button"
               className={`chip${x.enabled && pick[x.name] ? " active" : ""}`}
               disabled={!x.enabled}
-              title={x.enabled ? "" : "这个平台在设置里关掉了"}
+              title={__t(x.enabled ? "" : "这个平台在设置里关掉了")}
               onClick={() => setPick((p) => ({ ...p, [x.name]: !p[x.name] }))}
             >
-              {x.label}
+              {__t(x.label)}
             </button>
           ))}
         </div>
       ) : null}
-      {error ? <p className="error">{error}</p> : null}
-      {jobBusy(job) ? <p className="muted">{`检索中… ${jobPercent(job)}%`}</p> : null}
-      {done && !cands.length ? <p className="muted">没有检索到可用候选，可以换个平台或稍后重试。</p> : null}
+      {error ? <p className="error">{__t(error)}</p> : null}
+      {jobBusy(job) ? <p className="muted">{__t(`检索中… ${jobPercent(job)}%`)}</p> : null}
+      {done && !cands.length ? <p className="muted">{__t("没有检索到可用候选，可以换个平台或稍后重试。")}</p> : null}
       {cands.length ? (
         <div className="rows">
           {cands.map((c, i) => (
             <div key={`${s(c.source)}-${s(c.id)}-${i}`} className="row">
               <div className="row-main">
-                <strong className="ellipsis">{s(c.title) || s(c.name) || "未命名"}</strong>
-                <span className="muted ellipsis">{`${s(c.artist) || "未知"} · ${s(c.album) || "无专辑"} · ${s(c.source)}`}</span>
-                {Array.isArray(c.reasons) ? <span className="muted ellipsis">{c.reasons.slice(0, 2).join("；")}</span> : null}
+                <strong className="ellipsis">{__t(s(c.title) || s(c.name) || "未命名")}</strong>
+                <span className="muted ellipsis">{__t(`${s(c.artist) || "未知"} · ${s(c.album) || "无专辑"} · ${s(c.source)}`)}</span>
+                {Array.isArray(c.reasons) ? <span className="muted ellipsis">{__t(c.reasons.slice(0, 2).join("；"))}</span> : null}
               </div>
               <div className="row-tags">
-                {c.recommended ? <Badge kind="ok">推荐</Badge> : null}
-                {c.final_score ? <span className="muted">{`${Math.round(Number(c.final_score))} 分`}</span> : null}
-                {c.duration ? <span className="muted">{`${Math.round(Number(c.duration))}s`}</span> : null}
-                {s(c.text) ? <Badge kind="info">含正文</Badge> : <Badge kind="warn">需再拉一次</Badge>}
+                {c.recommended ? <Badge kind="ok">{__t("推荐")}</Badge> : null}
+                {c.final_score ? <span className="muted">{__t(`${Math.round(Number(c.final_score))} 分`)}</span> : null}
+                {c.duration ? <span className="muted">{__t(`${Math.round(Number(c.duration))}s`)}</span> : null}
+                {s(c.text) ? <Badge kind="info">{__t("含正文")}</Badge> : <Badge kind="warn">{__t("需再拉一次")}</Badge>}
               </div>
               {openText[`${s(c.source)}-${s(c.id)}-${i}`] && s(c.text) ? (
-                <pre className="cand-lyrics">{s(c.text).split("\n").slice(0, 12).join("\n")}</pre>
+                <pre className="cand-lyrics">{__t(s(c.text).split("\n").slice(0, 12).join("\n"))}</pre>
               ) : null}
               <div className="row-actions">
                 {s(c.text) ? (
@@ -134,12 +135,11 @@ export function CandidatePicker({ track, onClose, onSaved }: { track: Track; onC
                       setOpenText((o) => ({ ...o, [k]: !o[k] }));
                     }}
                   >
-                    {openText[`${s(c.source)}-${s(c.id)}-${i}`] ? "收起歌词" : "看歌词"}
+                    {__t(openText[`${s(c.source)}-${s(c.id)}-${i}`] ? "收起歌词" : "看歌词")}
                   </button>
                 ) : null}
                 <button className="btn tiny primary" disabled={busy === "use"} onClick={() => void use(c)}>
-                  用这份
-                </button>
+                  {__t("用这份")}</button>
               </div>
             </div>
           ))}

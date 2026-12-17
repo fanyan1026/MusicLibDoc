@@ -12,6 +12,7 @@ import { useUi } from "../stores/ui";
 import type { IntakeItem } from "../api/types";
 import TagEditorModal from "./shared/TagEditorModal";
 import { t } from "../i18n";
+import { t as __t } from "../i18n";
 
 export default function IntakeView() {
   const { intake, intakeScope, intakeError, intakeLoading, loadIntake } = useTools();
@@ -39,20 +40,19 @@ export default function IntakeView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>{intakeScope === "confirmed" ? "已确认入库" : "最近入库"}</h2>
+          <h2>{__t(intakeScope === "confirmed" ? "已确认入库" : "最近入库")}</h2>
           <p className="muted">
-            {intakeError ? intakeError : `${items.length} 条 · 待确认 ${intake?.queue ?? 0} · 已确认 ${intake?.confirmed ?? 0}`}
+            {__t(intakeError ? intakeError : `${items.length} 条 · 待确认 ${intake?.queue ?? 0} · 已确认 ${intake?.confirmed ?? 0}`)}
           </p>
         </div>
         <div className="pane-actions">
           <button className="btn ghost" onClick={() => void loadIntake()}>
-            刷新
-          </button>
+            {__t("刷新")}</button>
         </div>
       </header>
 
       {!intakeError && !items.length ? (
-        <Empty title={intakeLoading ? "正在读取账本…" : intakeScope === "confirmed" ? "还没有确认过的入库" : "没有待确认的入库"} />
+        <Empty title={__t(intakeLoading ? "正在读取账本…" : intakeScope === "confirmed" ? "还没有确认过的入库" : "没有待确认的入库")} />
       ) : null}
 
       {items.length ? (
@@ -64,18 +64,17 @@ export default function IntakeView() {
             return (
               <div key={key} className="row">
                 <div className="row-main">
-                  <strong className="ellipsis">{it.title || (it.path || "").split(/[\\/]/).pop() || "未命名"}</strong>
-                  <span className="muted ellipsis">{it.artist || "未知歌手"}{it.album ? ` · ${it.album}` : ""}</span>
-                  <span className="muted ellipsis mono">{it.path || it.dst || ""}</span>
+                  <strong className="ellipsis">{__t(it.title || (it.path || "").split(/[\\/]/).pop() || "未命名")}</strong>
+                  <span className="muted ellipsis">{__t(it.artist || "未知歌手")}{__t(it.album ? ` · ${it.album}` : "")}</span>
+                  <span className="muted ellipsis mono">{__t(it.path || it.dst || "")}</span>
                 </div>
                 <div className="row-tags">
-                  {marked ? <Badge kind="ok">已确认</Badge> : <Badge kind="warn">待确认</Badge>}
-                  {it.status ? <Badge kind="info">{it.status}</Badge> : null}
+                  {marked ? <Badge kind="ok">{__t("已确认")}</Badge> : <Badge kind="warn">{__t("待确认")}</Badge>}
+                  {it.status ? <Badge kind="info">{__t(it.status)}</Badge> : null}
                 </div>
                 <div className="row-actions">
-                  <button className="btn tiny ghost" disabled={!it.path} onClick={() => setTagging(it)} title="改这一首的标题 / 歌手 / 专辑等标签">
-                    改标签
-                  </button>
+                  <button className="btn tiny ghost" disabled={!it.path} onClick={() => setTagging(it)} title={__t("改这一首的标题 / 歌手 / 专辑等标签")}>
+                    {__t("改标签")}</button>
                   <button
                     className="btn tiny"
                     disabled={!it.id || busy === key}
@@ -83,7 +82,7 @@ export default function IntakeView() {
                       void act(key, "/api/intake/mark", { id: it.id, review: marked ? "" : "ok" }, marked ? "已取消确认" : "已确认无误")
                     }
                   >
-                    {marked ? "取消确认" : "确认无误"}
+                    {__t(marked ? "取消确认" : "确认无误")}
                   </button>
                   <button
                     className="btn tiny"
@@ -93,8 +92,7 @@ export default function IntakeView() {
                       setDst(it.path || it.dst || "");
                     }}
                   >
-                    改路径
-                  </button>
+                    {__t("改路径")}</button>
                   <button
                     className="btn tiny"
                     disabled={!it.id || busy === key}
@@ -103,8 +101,7 @@ export default function IntakeView() {
                       void act(key, "/api/intake/revert", { id: it.id }, "已撤销");
                     }}
                   >
-                    撤销
-                  </button>
+                    {__t("撤销")}</button>
                   {/* 忽略：把记录从待确认列表里划掉，不搬文件（旧 UI 的 /api/intake/forget） */}
                   <button
                     className="btn tiny ghost"
@@ -114,8 +111,7 @@ export default function IntakeView() {
                       void act(key, "/api/intake/forget", { id: it.id }, "已忽略这条记录");
                     }}
                   >
-                    忽略
-                  </button>
+                    {__t("忽略")}</button>
                 </div>
               </div>
             );
@@ -127,7 +123,7 @@ export default function IntakeView() {
         <TagEditorModal
           mode="single"
           src={tagging.path}
-          subtitle={tagging.path}
+          subtitle={__t(tagging.path)}
           initial={{ title: tagging.title, artist: tagging.artist, album: tagging.album }}
           onClose={() => setTagging(null)}
           onSaved={() => void loadIntake()}
@@ -136,14 +132,13 @@ export default function IntakeView() {
 
       {moving ? (
         <Modal
-          title="改入新路径"
-          subtitle={moving.path || ""}
+          title={__t("改入新路径")}
+          subtitle={__t(moving.path || "")}
           onClose={() => setMoving(null)}
           footer={
             <>
               <button className="btn ghost" onClick={() => setMoving(null)}>
-                取消
-              </button>
+                {__t("取消")}</button>
               <button
                 className="btn primary"
                 onClick={() => {
@@ -151,13 +146,12 @@ export default function IntakeView() {
                   setMoving(null);
                 }}
               >
-                移动
-              </button>
+                {__t("移动")}</button>
             </>
           }
         >
           <input className="input mono" value={dst} onChange={(e) => setDst(e.target.value)} />
-          <p className="muted">只能移到音乐库目录内，且不能覆盖已有文件；同名歌词会一起搬。</p>
+          <p className="muted">{__t("只能移到音乐库目录内，且不能覆盖已有文件；同名歌词会一起搬。")}</p>
         </Modal>
       ) : null}
     </section>
