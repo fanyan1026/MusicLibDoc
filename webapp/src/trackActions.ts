@@ -151,11 +151,9 @@ export function trackMenuItems(
   t: Track,
   opts: { onOpenAlbum?: () => void; after?: () => void; onPreviewLyric?: () => void } = {},
 ): import("./components").MenuItem[] {
-  const after = () => {
-    void useLibrary.getState().refresh();
-    opts.after?.();
-  };
-  const wrap = (fn: () => Promise<void>) => () => void fn().then(after);
+  // 后台任务的刷新统一由 status 任务完成后的失效推进（useLibrary.revision）；
+  // 同步动作（人工标记）自己会刷新。这里提交后不再立刻 reload 旧数据。
+  const wrap = (fn: () => Promise<void>) => () => void fn();
   const lyric = hasLyric(t);
 
   return [

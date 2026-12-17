@@ -75,8 +75,8 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 				sh.Tracks[i].Artist = sh.Artist
 			}
 		}
-		total := cue.ProbeDuration(audioPath)
-		if total <= 0 {
+		total := cue.ProbeDurationCtx(j.ctx, audioPath)
+		if total <= 0 && !j.Cancelled() {
 			j.LogC("warn", "探测不到整轨总时长：最后一轨会一直切到文件结尾", "cue_duration_unknown")
 		}
 

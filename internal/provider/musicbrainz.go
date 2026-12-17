@@ -99,6 +99,11 @@ func MusicBrainzArtistInfoCtx(ctx context.Context, cfg Obj, name string) (MBArti
 	if target == "" {
 		return res, nil
 	}
+	return pickMBArtist(search.Artists, target), nil
+}
+
+// pickMBArtist 按「主名精确 → 别名精确 → 高分且带国家码」的优先级选结果。
+func pickMBArtist(artists []MBArtistHit, target string) MBArtistInfo {
 	fill := func(a MBArtistHit) MBArtistInfo {
 		return MBArtistInfo{
 			Country: strings.ToUpper(strings.TrimSpace(a.Country)),
@@ -109,11 +114,11 @@ func MusicBrainzArtistInfoCtx(ctx context.Context, cfg Obj, name string) (MBArti
 	}
 	var exact, aliasHit, best *MBArtistInfo
 	bestScore := 0
-	for _, a := range search.Artists {
+	for _, a := range artists {
 		info := fill(a)
 		if ArtistNormKeySafe(a.Name) == target {
 			if info.Country != "" {
-				return info, nil
+				return info
 			}
 			if exact == nil {
 				cp := info
@@ -130,7 +135,7 @@ func MusicBrainzArtistInfoCtx(ctx context.Context, cfg Obj, name string) (MBArti
 		}
 		if aliasMatch {
 			if info.Country != "" {
-				return info, nil
+				return info
 			}
 			if aliasHit == nil {
 				cp := info
@@ -145,13 +150,13 @@ func MusicBrainzArtistInfoCtx(ctx context.Context, cfg Obj, name string) (MBArti
 		}
 	}
 	if aliasHit != nil {
-		return *aliasHit, nil
+		return *aliasHit
 	}
 	if exact != nil {
-		return *exact, nil
+		return *exact
 	}
 	if best != nil {
-		return *best, nil
+		return *best
 	}
-	return res, nil
+	return MBArtistInfo{}
 }

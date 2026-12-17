@@ -130,16 +130,29 @@ func runLossless(j *Job, force bool, limit int) {
 
 	sink := newLosslessSink(j)
 	runLosslessItems(j, items, sink, ffmpegPath, ffprobePath)
-	sink.finish()
+	unsaved := sink.finish()
 	// 全库分析完之后再做一遍专辑层的一致性标记：这一步要看同专辑其它曲目的
 	// 结论，必须等它们都落库。
-	albumHinted := applyAlbumConsistency(j)
+	albumHinted, albumFailed := applyAlbumConsistency(j)
 
 	sum := sink.summary(len(items))
 	sum["album_hinted"] = albumHinted
+	if unsaved > 0 {
+		sum["save_failed"] = unsaved
+	}
 	j.SetSummary(sum)
 	if j.Cancelled() {
 		j.SetStatus("cancelled")
+		return
+	}
+	if unsaved > 0 || albumFailed {
+		msg := fmt.Sprintf("检测 %d 首，但写库失败：%d 首结论未保存", sink.doneCount(), unsaved)
+		if albumFailed {
+			msg += "；专辑一致性线索未全部保存"
+		}
+		j.SetStageC("失败", msg, "lossless_save_failed", core.Obj{"done": sink.doneCount(), "save_failed": unsaved})
+		j.ReleaseQueuedSlots()
+		j.SetStatus("error")
 		return
 	}
 	j.SetStageC("完成", fmt.Sprintf("检测 %d 首：可疑 %d、升频 %d、有损 %d",
@@ -169,22 +182,30 @@ func runLosslessItems(j *Job, items []losslessItem, sink *losslessSink, ffmpegPa
 	wg.Wait()
 }
 
+// losslessPending 是一条已分析、等待成功写库后才计入 done 的结果。
+type losslessPending struct {
+	rec   core.Obj
+	base  core.Obj
+	level string
+	event core.Obj
+	total int
+}
+
 // losslessSink 汇总并发探测的结果：计数、攒批写库、发事件。
 // 单独成类型是为了让 runLossless 只保留编排，锁与攒批细节留在这一处。
 type losslessSink struct {
-	j           *Job
-	mu          sync.Mutex
-	counts      map[string]int
-	done        int
-	failed      int
-	pending     []core.Obj
-	pendingBase []core.Obj
+	j       *Job
+	mu      sync.Mutex
+	counts  map[string]int
+	done    int
+	failed  int
+	unsaved int
+	pending []losslessPending
 }
 
 func newLosslessSink(j *Job) *losslessSink {
 	return &losslessSink{j: j, counts: map[string]int{},
-		pending:     make([]core.Obj, 0, losslessSaveEvery),
-		pendingBase: make([]core.Obj, 0, losslessSaveEvery)}
+		pending: make([]losslessPending, 0, losslessSaveEvery)}
 }
 
 func (s *losslessSink) doneCount() int {
@@ -193,24 +214,39 @@ func (s *losslessSink) doneCount() int {
 	return s.done
 }
 
-// flushLocked 写出手上攒的批；调用方必须持锁。签名不含锁，避免误用成无锁路径。
-func (s *losslessSink) flushLocked() {
+// flushLocked 写出攒批；调用方必须持锁。失败时保留待写数据，不把它当成已保存。
+func (s *losslessSink) flushLocked() bool {
 	if len(s.pending) == 0 {
-		return
+		return true
 	}
-	if err := SaveTrackBatch(s.pending, s.pendingBase); err != nil {
+	recs := make([]core.Obj, len(s.pending))
+	bases := make([]core.Obj, len(s.pending))
+	for i, p := range s.pending {
+		recs[i] = p.rec
+		bases[i] = p.base
+	}
+	if err := SaveTrackBatch(recs, bases); err != nil {
 		s.j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
-		return
+		return false
+	}
+	for _, p := range s.pending {
+		s.done++
+		s.counts[p.level]++
+		s.j.EmitItem(EventDone, p.event)
+		s.j.TickC(s.done, fmt.Sprintf("%d/%d 首", s.done, p.total), "lossless_tick",
+			core.Obj{"done": s.done, "total": p.total})
 	}
 	s.pending = s.pending[:0]
-	s.pendingBase = s.pendingBase[:0]
+	return true
 }
 
-// finish 收尾时把最后一批写出去。
-func (s *losslessSink) finish() {
+// finish 收尾时把最后一批写出去，返回未能持久化的首数。
+func (s *losslessSink) finish() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.flushLocked()
+	s.unsaved = len(s.pending)
+	return s.unsaved
 }
 
 // process 处理一首：探测、改写记录字段、按需变更 issue，最后攒批与上报进度。
@@ -239,22 +275,18 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 	}
 
 	s.mu.Lock()
-	s.done++
-	s.counts[v.Level]++
-	s.pending = append(s.pending, rec)
-	s.pendingBase = append(s.pendingBase, it.base)
+	s.pending = append(s.pending, losslessPending{
+		rec: rec, base: it.base, level: v.Level, total: total,
+		event: core.Obj{
+			"id": it.id, "name": filepath.Base(it.path), "action": "频谱分析",
+			"details": losslessDetail(v),
+		},
+	})
 	shouldFlush := len(s.pending) >= losslessSaveEvery
 	if shouldFlush {
 		s.flushLocked()
 	}
-	n := s.done
 	s.mu.Unlock()
-
-	s.j.EmitItem(EventDone, core.Obj{
-		"id": it.id, "name": filepath.Base(it.path), "action": "频谱分析",
-		"details": losslessDetail(v),
-	})
-	s.j.TickC(n, fmt.Sprintf("%d/%d 首", n, total), "lossless_tick", core.Obj{"done": n, "total": total})
 }
 
 func (s *losslessSink) summary(total int) core.Obj {
@@ -324,7 +356,7 @@ func audioSig(path string, rec core.Obj) string {
 	if err != nil || st.IsDir() {
 		return ""
 	}
-	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().Unix())
+	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().UnixNano())
 }
 
 // verdictObj 把判定结果转成可入库的 map。字段名用 snake_case，
@@ -363,131 +395,7 @@ func verdictObj(v lossless.Verdict, sig string) core.Obj {
 //
 // 阈值：专辑已分析 ≥4 首、确定有损/升频 ≥2 首、占比 ≥1/3。实测全库命中
 // 29 张专辑、103 首 ok——面不大，但正是「来源不一致」最集中的那批。
-func applyAlbumConsistency(j *Job) int {
-	db := dbSnapshot()
-	tracks := store.DbTracks(db)
-	ids := make([]string, 0, len(tracks))
-	for id := range tracks {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-
-	albums, levels := albumLosslessStats(tracks, ids)
-	hinted := 0
-	pending := make([]core.Obj, 0, losslessSaveEvery)
-	base := make([]core.Obj, 0, losslessSaveEvery)
-	flush := func() {
-		if len(pending) == 0 {
-			return
-		}
-		if err := SaveTrackBatch(pending, base); err != nil {
-			j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
-		}
-		pending = pending[:0]
-		base = base[:0]
-	}
-	for _, id := range ids {
-		if j.Cancelled() {
-			break
-		}
-		rec, _ := tracks[id].(core.Obj)
-		if rec == nil || levels[id] != lossless.LevelOK {
-			continue
-		}
-		s := albums[core.Str(rec["album_id"])]
-		if s == nil || s.analyzed < 4 || s.bad < 2 || s.bad*3 < s.analyzed {
-			continue
-		}
-		v, ok := rec["lossless"].(core.Obj)
-		if !ok || hasReason(v["reasons"], lossless.ReasonAlbumMixedSource) {
-			continue
-		}
-		rec2 := CopyObj(rec)
-		v2 := CopyObj(v)
-		v2["reasons"] = append(reasonsOf(v["reasons"]), lossless.ReasonAlbumMixedSource)
-		rec2["lossless"] = v2
-		pending = append(pending, rec2)
-		base = append(base, rec)
-		hinted++
-		if len(pending) >= losslessSaveEvery {
-			flush()
-		}
-	}
-	flush()
-	if hinted > 0 {
-		j.LogP("info", fmt.Sprintf("专辑一致性：%d 首判 ok 的曲目，所在专辑有确定有损曲目（已加线索）",
-			hinted), "lossless_album_mixed", core.Obj{"hinted": hinted})
-	}
-	return hinted
-}
-
-// albumStat 是单张专辑的已分析首数与确定坏样本首数。
-type albumStat struct{ analyzed, bad int }
-
-// albumLosslessStats 扫一遍曲库，汇总每张专辑的判定分布，并记下每首的等级。
-func albumLosslessStats(tracks map[string]any, ids []string) (map[string]*albumStat, map[string]string) {
-	albums := map[string]*albumStat{}
-	levels := map[string]string{}
-	for _, id := range ids {
-		rec, _ := tracks[id].(core.Obj)
-		if rec == nil {
-			continue
-		}
-		lv := losslessLevel(rec)
-		if lv == "" {
-			continue
-		}
-		aid := core.Str(rec["album_id"])
-		if aid == "" {
-			continue
-		}
-		levels[id] = lv
-		s := albums[aid]
-		if s == nil {
-			s = &albumStat{}
-			albums[aid] = s
-		}
-		s.analyzed++
-		if lv == lossless.LevelFake || lv == lossless.LevelUpsampled {
-			s.bad++
-		}
-	}
-	return albums, levels
-}
-
-// losslessLevel 取曲目记录里的判定等级，没有结论时返回空串。
-func losslessLevel(rec core.Obj) string {
-	if v, ok := rec["lossless"].(core.Obj); ok {
-		return core.Str(v["level"])
-	}
-	return ""
-}
-
-// reasonsOf 把库里的 reasons（[]interface{}）转成 []string，供追加与判断用。
-func reasonsOf(raw interface{}) []string {
-	out := make([]string, 0, 8)
-	switch v := raw.(type) {
-	case []interface{}:
-		for _, x := range v {
-			if s := core.Str(x); s != "" {
-				out = append(out, s)
-			}
-		}
-	case []string:
-		out = append(out, v...)
-	}
-	return out
-}
-
-// hasReason 判断原因列表里是否已含某个码（重复打标会让记录越写越脏）。
-func hasReason(raw interface{}, code string) bool {
-	for _, r := range reasonsOf(raw) {
-		if r == code {
-			return true
-		}
-	}
-	return false
-}
+// 专辑一致性线索实现见 jobs_lossless_album.go。
 
 // losslessDetail 是给人看的一句话结论。
 func losslessDetail(v lossless.Verdict) string {

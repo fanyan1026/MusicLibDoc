@@ -2,6 +2,9 @@ module github.com/fanyan1026/MusicLibDoc
 
 go 1.26.0
 
+// 标准库安全补丁（GO-2026-7038/7049/7051/7052）修复于 1.27.5。
+toolchain go1.27.5
+
 require golang.org/x/text v0.45.0
 
 require golang.org/x/image v0.49.0

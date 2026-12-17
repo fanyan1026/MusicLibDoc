@@ -45,6 +45,11 @@ func ActAdoptLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 	// 此时退化成复制 + 校验 + 删源文件，不能直接失败。
 	unlock := store.LockPath(dest)
 	defer unlock()
+	// 锁外检查到锁内之间有窗口：候选保存任务可能刚写到目标 .lrc，
+	// 拿到同一把锁后必须再确认一次，不能直接 rename 覆盖。
+	if _, statErr := os.Stat(dest); statErr == nil {
+		return "", errors.New("目标文件已存在：" + filepath.Base(dest))
+	}
 	if err := moveFileVerified(guess, dest); err != nil {
 		return "", err
 	}
@@ -205,7 +210,12 @@ func ActRenameLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 		return ActAdoptNamedLrc(track, Obj{"extra": Obj{"target_lrc": core.Str(pl["adopt_path"])}}, dryRun)
 	}
 	if !dryRun {
-		if err := os.Rename(p, dest); err != nil {
+		unlock := store.LockPath(dest)
+		defer unlock()
+		if _, statErr := os.Stat(dest); statErr == nil {
+			return "", errors.New("目标歌词文件已存在：" + filepath.Base(dest))
+		}
+		if err := moveFileVerified(p, dest); err != nil {
 			return "", err
 		}
 		track["lrc_path"] = dest

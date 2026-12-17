@@ -135,6 +135,7 @@ export function RegionsPanel() {
           <tbody>
             {items.slice(0, 200).map((it, i) => {
               const name = s(it.name) || s(it.key);
+              // 下拉值使用标准类别名（与后端返回的 base 同口径）；目录映射由后端落位时处理。
               const val = draft[name] ?? (it.manual ? s(it.base) : "");
               const badge = sourceBadge(it);
               return (
@@ -158,7 +159,7 @@ export function RegionsPanel() {
                       >
                         <option value="">自动判定</option>
                         {cats.map((c) => (
-                          <option key={s(c.dir)} value={s(c.dir)}>
+                          <option key={s(c.name) || s(c.dir)} value={s(c.name) || s(c.dir)}>
                             {s(c.name) || s(c.dir)}
                           </option>
                         ))}

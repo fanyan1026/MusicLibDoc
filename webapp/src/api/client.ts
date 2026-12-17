@@ -70,6 +70,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   try {
     res = await fetch(url, init);
   } catch (e) {
+    if (opts.signal?.aborted) throw new ApiError("请求已取消", 0, "aborted", { url });
     throw new ApiError(`连不上服务：${url}（${(e as Error).message}）`, 0, "network", { url });
   }
 
@@ -100,10 +101,15 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
 export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   // 手机经 fnOS 网关访问时偶发 502/504，只读请求自动重试一次，省得界面直接报「连接中断」。
   return api<T>(path, { signal }).catch((e) => {
+    // 主动取消（关弹窗/切曲目）不是网络故障，不能自动重试。
+    if (signal?.aborted || (e as ApiError).code === "aborted") throw e;
     const status = (e as ApiError).status || 0;
     const retryable = status === 0 || status === 502 || status === 503 || status === 504;
     if (!retryable) throw e;
-    return new Promise((r) => setTimeout(r, 500)).then(() => api<T>(path, { signal }));
+    return new Promise((r) => setTimeout(r, 500)).then(() => {
+      if (signal?.aborted) throw new ApiError("请求已取消", 0, "aborted", { path });
+      return api<T>(path, { signal });
+    });
   });
 }
 

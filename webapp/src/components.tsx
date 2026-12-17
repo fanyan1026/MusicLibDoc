@@ -364,6 +364,9 @@ export function JobBar() {
   );
 }
 
+// 弹窗栈：嵌套弹窗（专辑详情里再开标签/歌词/频谱）按一次 Esc 只关最上层。
+const modalStack: symbol[] = [];
+
 export function Modal({
   title,
   subtitle,
@@ -377,9 +380,22 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const tokenRef = useRef<symbol>(Symbol("modal"));
+  useEffect(() => {
+    const token = tokenRef.current;
+    modalStack.push(token);
+    return () => {
+      const i = modalStack.lastIndexOf(token);
+      if (i >= 0) modalStack.splice(i, 1);
+    };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      const token = tokenRef.current;
+      if (modalStack[modalStack.length - 1] !== token) return;
+      e.stopImmediatePropagation();
+      onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -820,8 +836,10 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
 
   useEffect(() => {
     let cancelled = false;
+    const ac = new AbortController();
     // 全曲谱面：一次算出整首的时频谱和平均曲线，两个页签共用。
-    get<Spectrum>(`/api/track/fullspectrum?track=${encodeURIComponent(trackId)}`)
+    // 关闭弹窗/切曲目时中止请求，让后端的排队等待也能响应取消。
+    get<Spectrum>(`/api/track/fullspectrum?track=${encodeURIComponent(trackId)}`, ac.signal)
       .then((d) => {
         if (!cancelled) setData(d);
       })
@@ -830,6 +848,7 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
       });
     return () => {
       cancelled = true;
+      ac.abort();
     };
   }, [trackId]);
 
@@ -850,8 +869,9 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
     frameInFlight.current = true;
     const seq = ++frameSeq.current;
     let cancelled = false;
+    const ac = new AbortController();
     setFrameBusy(true);
-    get<Spectrum>(`/api/track/spectrum?track=${encodeURIComponent(trackId)}`)
+    get<Spectrum>(`/api/track/spectrum?track=${encodeURIComponent(trackId)}`, ac.signal)
       .then((d) => {
         if (!cancelled && seq === frameSeq.current) setFrame(d);
       })
@@ -867,6 +887,7 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
       });
     return () => {
       cancelled = true;
+      ac.abort();
     };
   }, [tab, frame, trackId]);
 

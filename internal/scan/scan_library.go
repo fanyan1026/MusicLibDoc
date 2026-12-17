@@ -303,7 +303,9 @@ func remapSkipped(list []skippedDir, realRoot, logicalRoot string) []skippedDir 
 
 func AudioSig(path string) []interface{} {
 	if st, err := os.Stat(path); err == nil {
-		return []interface{}{st.Size(), st.ModTime().Unix()}
+		// 纳秒级 mtime：只到秒会漏掉「同一秒内、大小相同」的重写，
+		// 增量扫描与监听扫描会继续复用旧记录。
+		return []interface{}{st.Size(), st.ModTime().UnixNano()}
 	}
 	return []interface{}{0, 0}
 }
@@ -334,12 +336,13 @@ func LrcSigArr(path string) []interface{} {
 	// 直接 st.ModTime() 会 panic。mtime 用 0 兜底即可，内容 md5 仍有效。
 	mt := int64(0)
 	if st, e := os.Stat(path); e == nil && st != nil {
-		mt = st.ModTime().Unix()
+		mt = st.ModTime().UnixNano()
 	}
 	return []interface{}{len(raw), mt, core.Md5Hex(raw)}
 }
 
 // LrcSigArrCached 在歌词路径、大小和 mtime 都未变时复用旧 MD5，避免增量扫描读取全部歌词。
+// mtime 使用纳秒精度，避免同一秒同大小重写被误判为没变。
 func LrcSigArrCached(path string, old Obj) []interface{} {
 	if path == "" || old == nil || core.Str(old["lrc_path"]) != path {
 		return LrcSigArr(path)
@@ -360,7 +363,7 @@ func LrcSigArrCached(path string, old Obj) []interface{} {
 	if v, ok := previous[1].(int64); ok {
 		mtime = v
 	}
-	if int64(core.NumOr(previous[0], -1)) == st.Size() && mtime == st.ModTime().Unix() {
+	if int64(core.NumOr(previous[0], -1)) == st.Size() && mtime == st.ModTime().UnixNano() {
 		return append([]interface{}{}, previous...)
 	}
 	return LrcSigArr(path)

@@ -84,9 +84,8 @@ func main() {
 	if pw, created := store.EnsureInitialAuth(); created && pw != "" {
 		store.Logf("INFO", "已创建内置管理员 admin，初始密码见 "+store.InitialPasswordPath()+`（首次登录后必须修改）`)
 	}
-	// 版本更新后台探测：10 秒后首次探一次，之后每 6 小时一次。失败静默降级，
-	// 前端刷新时也会通过 /api/update 按需触发强制检查。
-	go backgroundUpdateChecker()
+	// 已上架飞牛应用中心，版本更新由应用中心负责，不再启动无效的后台轮询。
+	// /api/update 仍保留只读兼容响应。
 	// 入库账本维护（30 天归档、placed→scanned 自愈）放到后台每小时跑，
 	// /api/intake/recent 保持只读，不被高频轮询触发写账本。
 	go backgroundIntakeMaintenance()
@@ -179,13 +178,6 @@ func startBackgroundGC() {
 		// 每个删除动作前都会收手，用户点扫描不会再被拒绝；没清完的留给下一轮。
 		scan.MaybeCoverStoreGC(func() bool { return jobs.ScanJobBusy.Load() })
 	}()
-}
-func backgroundUpdateChecker() {
-	time.Sleep(10 * time.Second)
-	httpapi.CheckUpdate(false)
-	for range time.NewTicker(6 * time.Hour).C {
-		httpapi.CheckUpdate(false)
-	}
 }
 
 // backgroundIntakeMaintenance 启动后跑一次，之后每小时维护入库账本。

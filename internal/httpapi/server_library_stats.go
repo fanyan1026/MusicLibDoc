@@ -4,9 +4,12 @@ package httpapi
 // 只读聚合，供“入库统计”页展示歌曲分类；不改动任何曲库数据。
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -14,8 +17,41 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// libraryStatsCache 避免大库每次打开统计页都复制并遍历全部曲目。
+// 键由曲库数据版本 + 配置内容摘要组成，手工地区归类/整理规则变化也会失效。
+var libraryStatsCache struct {
+	mu  sync.Mutex
+	key string
+	out core.Obj
+}
+
 func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
 	cfg := store.LoadConfig()
+	key := libraryStatsCacheKey(cfg)
+	libraryStatsCache.mu.Lock()
+	if libraryStatsCache.key == key && libraryStatsCache.out != nil {
+		out := libraryStatsCache.out
+		libraryStatsCache.mu.Unlock()
+		WriteJSON(w, 200, out)
+		return
+	}
+	libraryStatsCache.mu.Unlock()
+
+	out := libraryStatsFromConfig(cfg)
+	libraryStatsCache.mu.Lock()
+	libraryStatsCache.key = key
+	libraryStatsCache.out = out
+	libraryStatsCache.mu.Unlock()
+	WriteJSON(w, 200, out)
+}
+
+func libraryStatsCacheKey(cfg core.Obj) string {
+	raw, _ := json.Marshal(cfg)
+	return fmt.Sprintf("%d:%s", store.DataVersion(), core.Md5Hex(raw))
+}
+
+// libraryStatsFromConfig 按曲目歌手聚合地区分类，返回总数与按数量倒序的列表。
+func libraryStatsFromConfig(cfg core.Obj) core.Obj {
 	m, def, _ := organize.RegionMapFromConfig(cfg)
 	// 配置里的映射可能写的是库里的实际目录名（如「中文歌手」「欧美歌手」），
 	// 手工归类则可能是标准类别名（「华语」「欧美」）。先统一归一到标准类别名，
@@ -70,6 +106,11 @@ func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
 	for label, n := range counts {
 		list = append(list, core.Obj{"label": label, "n": n})
 	}
+	sortCategoryRows(list)
+	return core.Obj{"total": total, "categories": list}
+}
+
+func sortCategoryRows(list []core.Obj) {
 	sort.Slice(list, func(i, j int) bool {
 		ni, nj := core.NumOr(list[i]["n"], 0), core.NumOr(list[j]["n"], 0)
 		if ni != nj {
@@ -77,5 +118,4 @@ func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
 		}
 		return core.Str(list[i]["label"]) < core.Str(list[j]["label"])
 	})
-	WriteJSON(w, 200, core.Obj{"total": total, "categories": list})
 }

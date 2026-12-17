@@ -123,9 +123,14 @@ func requireMusicPath(paths ...string) error {
 	return nil
 }
 
-// moveFileVerified 把歌词移到目标路径：先 rename；EXDEV 等失败时退化为
-// 复制 → 读回校验 → 删源，避免孤立歌词在另一个挂载点时永远配不上。
+// moveFileVerified 把歌词移到目标路径：先确认目标不存在，再 rename；
+// EXDEV 等失败时退化为复制 → 读回校验 → 删源，避免孤立歌词在另一个挂载点时永远配不上。
 func moveFileVerified(src, dst string) error {
+	if _, err := os.Stat(dst); err == nil {
+		return errors.New("目标歌词文件已存在，未覆盖")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if err := os.Rename(src, dst); err == nil {
 		return nil
 	}

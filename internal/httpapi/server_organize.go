@@ -158,6 +158,18 @@ func (s *Server) handleOrganizeStyle(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, out)
 }
 
+// storedOrganizeDeleteSource 读取设置里保存的「整理成功后删除源文件」开关。
+// 缺省为 false（与设置文案「默认关闭」一致），缺失时宁可保留源文件。
+func storedOrganizeDeleteSource() bool {
+	cfg := store.LoadConfig()
+	if org, ok := cfg["organize"].(core.Obj); ok {
+		if v, ok := org["delete_source"].(bool); ok {
+			return v
+		}
+	}
+	return false
+}
+
 // handleOrganizeRun 真正执行一次整理（任务化，可看进度）。
 func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
@@ -167,7 +179,9 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	deleteSource := true
+	// 请求没带 delete_source 时沿用已保存的整理开关；以前默认 true 会绕过用户
+	// 设置的「整理成功后保留源文件」。只有显式传了布尔值才覆盖。
+	deleteSource := storedOrganizeDeleteSource()
 	if v, ok := body["delete_source"].(bool); ok {
 		deleteSource = v
 	}

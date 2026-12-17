@@ -118,6 +118,46 @@ func TestOrganizePreviewBadConfig(t *testing.T) {
 	}
 }
 
+// 请求没带 delete_source 时必须沿用已保存设置：默认保留源文件，用户开了删源才删。
+func TestOrganizeOneHonorsSavedDeleteSource(t *testing.T) {
+	env := setupIntakeEnv(t, false)
+	src1 := filepath.Join(env.inbox, "保留.mp3")
+	writeFile(t, src1, "audio-1")
+	dst1 := filepath.Join(env.root, "专辑", "保留.mp3")
+	rec := postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src1)+`,"dst":`+jsonStr(dst1)+`}`)
+	if rec.Code != 200 {
+		t.Fatalf("入库应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(src1); err != nil {
+		t.Fatalf("默认应保留源文件：%v", err)
+	}
+	if _, err := os.Stat(dst1); err != nil {
+		t.Fatalf("目标文件应存在：%v", err)
+	}
+
+	if err := store.UpdateConfig(func(cfg core.Obj) error {
+		org, _ := cfg["organize"].(core.Obj)
+		if org == nil {
+			org = core.Obj{}
+			cfg["organize"] = org
+		}
+		org["delete_source"] = true
+		return nil
+	}); err != nil {
+		t.Fatalf("写配置失败：%v", err)
+	}
+	src2 := filepath.Join(env.inbox, "删除.mp3")
+	writeFile(t, src2, "audio-2")
+	dst2 := filepath.Join(env.root, "专辑", "删除.mp3")
+	rec = postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src2)+`,"dst":`+jsonStr(dst2)+`}`)
+	if rec.Code != 200 {
+		t.Fatalf("入库应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(src2); !os.IsNotExist(err) {
+		t.Fatalf("已开启删源时源文件应消失：%v", err)
+	}
+}
+
 // 手动入库：搬文件 + 搬同名歌词 + 记账；随后能在最近入库里找到并可忽略/撤销被拒。
 func TestOrganizeOneMovesFileAndRecordsLedger(t *testing.T) {
 	env := setupIntakeEnv(t, true)
@@ -126,7 +166,7 @@ func TestOrganizeOneMovesFileAndRecordsLedger(t *testing.T) {
 	writeFile(t, filepath.Join(env.inbox, "歌.lrc"), "[00:01.00]歌词")
 	dst := filepath.Join(env.root, "华语", "专辑", "歌.mp3")
 
-	rec := postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src)+`,"dst":`+jsonStr(dst)+`}`)
+	rec := postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src)+`,"dst":`+jsonStr(dst)+`,"delete_source":true}`)
 	if rec.Code != 200 {
 		t.Fatalf("入库应 200，实际 %d：%s", rec.Code, rec.Body.String())
 	}
@@ -193,7 +233,7 @@ func TestIntakeRevertMovesFileBack(t *testing.T) {
 	src := filepath.Join(env.inbox, "回滚.mp3")
 	writeFile(t, src, "audio")
 	dst := filepath.Join(env.root, "专辑", "回滚.mp3")
-	if rec := postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src)+`,"dst":`+jsonStr(dst)+`}`); rec.Code != 200 {
+	if rec := postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src)+`,"dst":`+jsonStr(dst)+`,"delete_source":true}`); rec.Code != 200 {
 		t.Fatalf("入库应 200，实际 %d：%s", rec.Code, rec.Body.String())
 	}
 

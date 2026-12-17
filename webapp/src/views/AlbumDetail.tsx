@@ -13,6 +13,7 @@ import { ActionStrip, AlbumCover, Badge, Modal, SpectrumModal, TrackAudition, us
 import { AlbumScrapePreview, AlbumVersionPicker, LyricPreviewModal } from "./AlbumExtra";
 import { trackMenuItems } from "../trackActions";
 import { useUi } from "../stores/ui";
+import { useLibrary } from "../stores/library";
 import type { Album, Track } from "../api/types";
 import { n, s, type Row } from "./album/common";
 import { LyricEditor } from "./album/LyricEditor";
@@ -23,9 +24,11 @@ import { AlbumPreviewModal } from "./album/AlbumPreviewModal";
 import { t, trIssue } from "../i18n";
 
 export default function AlbumDetail({ id, onClose }: { id: string; onClose: () => void }) {
+  // 曲库刷新（含后台任务结束后的统一失效）会递增 revision，详情随之重取。
+  const libRev = useLibrary((s) => s.revision);
   const { data, error, loading, reload } = useAsync<{ album: Album }>(
     () => get(`/api/library/album?id=${encodeURIComponent(id)}`),
-    [id],
+    [id, libRev],
   );
   const album = data?.album;
   const tracks = (album?.tracks as unknown as Track[]) || [];

@@ -101,24 +101,30 @@ export default function StatsView() {
   const tracks = useMemo(() => Object.values(trackMap), [trackMap]);
   const albums = useLibrary((s) => s.albums);
   const stats = useStatus((s) => s.stats);
-  const [categories, setCategories] = useState<StatRow[]>([]);
+  const libRev = useLibrary((s) => s.revision);
+  const lang = useUi((s) => s.lang);
+  const [rawCategories, setRawCategories] = useState<StatRow[]>([]);
+  const categories = useMemo(
+    () => rawCategories.map((c) => ({ label: t(c.label), n: c.n })),
+    // lang 变化时重新翻译已取回的类别名。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rawCategories, lang],
+  );
 
   useEffect(() => {
     let alive = true;
     get<{ categories?: Array<{ label?: string; n?: number }> }>("/api/library/stats")
       .then((r) => {
         if (!alive) return;
-        setCategories(
-          (r.categories || []).map((c) => ({ label: t(String(c.label || "")), n: Number(c.n) || 0 })),
-        );
+        setRawCategories((r.categories || []).map((c) => ({ label: String(c.label || ""), n: Number(c.n) || 0 })));
       })
       .catch(() => {
-        if (alive) setCategories([]);
+        if (alive) setRawCategories([]);
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [libRev]);
 
   const computed = useMemo(() => {
     const byStatus = { bad: 0, warn: 0, info: 0, ok: 0 } as Record<string, number>;

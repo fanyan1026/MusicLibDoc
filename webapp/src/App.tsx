@@ -433,7 +433,7 @@ function Shell() {
   const scanNote = scanJob?.message || scanJob?.stage || "正在扫描音乐库";
 
   return (
-    <div className="app" key={lang}>
+    <div className="app">
       <header className="topbar">
         <div className="brand">
           <img src="./ui-icon.png" alt="" className="logo" />

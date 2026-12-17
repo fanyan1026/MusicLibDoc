@@ -1541,6 +1541,7 @@ const I18N_TEXT = {
     "已开始识别。每个艺人约一秒，进度在右下角任务栏看。":
       "Recognition started; about one second per artist. Watch progress in the task bar at the bottom right.",
     "识别歌手地区": "Recognize artist regions",
+"联网重查歌手地区": "Recheck artist regions online",
     "请先在右侧勾选要修改的曲目": "Select the tracks to edit on the right first",
     "…还有 {n} 首": "…{n} more tracks",
     "快速修改标签": "Quick tag edit",

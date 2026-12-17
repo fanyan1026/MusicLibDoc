@@ -62,8 +62,22 @@ export default function PendingView() {
   const ingest = async (row: OrganizeRow, target?: string) => {
     if (!row.src || !(target || row.dst)) return;
     try {
-      await post("/api/organize/one", { src: row.src, dst: target || row.dst });
-      useUi.getState().toastOk("已入库一首");
+      const r = await post<{ status?: string; note?: string; ledger_warning?: string }>("/api/organize/one", {
+        src: row.src,
+        dst: target || row.dst,
+      });
+      const status = r.status || "placed";
+      const ui = useUi.getState();
+      if (status === "placed") {
+        if (r.ledger_warning) ui.toastWarn(`文件已落位，但${r.ledger_warning}`);
+        else ui.toastOk("已入库一首");
+      } else if (status === "skipped") {
+        ui.toastWarn(r.note || "这首已跳过，文件未移动");
+      } else if (status === "failed") {
+        ui.toastErr(r.note || "入库失败");
+      } else {
+        ui.toastWarn(r.note || "入库结果不明，请人工确认");
+      }
       void loadPending();
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);

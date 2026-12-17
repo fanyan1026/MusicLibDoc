@@ -173,8 +173,9 @@ func (a *organizeOne) checkRoots(w http.ResponseWriter) bool {
 }
 
 // readSwitches 读取删除源/允许覆盖两个开关，并取出随行文件。
+// 未显式传 delete_source 时沿用已保存设置，不能擅自删源文件。
 func (a *organizeOne) readSwitches(body core.Obj) {
-	a.deleteSource = true
+	a.deleteSource = storedOrganizeDeleteSource()
 	if v, ok := body["delete_source"].(bool); ok {
 		a.deleteSource = v
 	}

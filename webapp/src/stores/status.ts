@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { get } from "../api/client";
 import type { Job, Stats } from "../api/types";
 import { useLibrary } from "./library";
+import { useTools } from "./tools";
 
 type StatusState = {
   stats: Stats;
@@ -75,7 +76,11 @@ export const useStatus = create<StatusState>((set, getState) => ({
       // 旧逻辑比较同一个 id 的 running→终态，而快照永远已是终态，分支从不触发。
       if (job && job.id && job.id !== lastJobId && job.status !== "running") {
         lastJobId = job.id;
+        // 统一失效：曲库、待整理预览、最近入库都可能被后台任务改过。
         void useLibrary.getState().refresh();
+        const tools = useTools.getState();
+        void tools.loadPending();
+        if (tools.intake) void tools.loadIntake();
       } else if (job && job.id && job.id !== lastJobId) {
         lastJobId = job.id;
       }

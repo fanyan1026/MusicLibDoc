@@ -36,7 +36,10 @@ type organizeRun struct {
 	details   []core.Obj
 	processed int
 	truncated int
-	cancelled bool
+	// ledgerFailed 是「文件已落位，但入库账本写盘失败」的条数。这些文件
+	// 不能继续按普通 placed + done 汇报，否则重启后撤销记录和整理保护会丢失。
+	ledgerFailed int
+	cancelled    bool
 }
 
 // StartOrganize 启动一次整理入库。override 是调用方带来的整理配置快照
@@ -207,10 +210,6 @@ func (r *organizeRun) runOne(led *intake.Ledger, it organize.Item) {
 		srcSize = st.Size()
 	}
 	out := organize.ExecuteItem(it, organize.ExecOptions{DeleteSource: r.deleteSource, Root: r.root})
-	r.sum.Count(out)
-	if out.Note != "" {
-		r.j.LogP("warn", fmt.Sprintf("%s：%s", organize.BaseName(it.Src), out.Note), "organize_item_note", noteParams(it, out))
-	}
 	if out.Status == organize.ExecPlaced {
 		if _, err := led.Add(intake.Entry{
 			Source:   intake.SourceInbox,
@@ -221,9 +220,18 @@ func (r *organizeRun) runOne(led *intake.Ledger, it organize.Item) {
 			JobID:    r.j.ID,
 			Sidecars: out.Sidecars,
 		}); err != nil {
+			// 文件已经搬走，但账本没落盘：标为「待核对（unknown）」而不是 placed，
+			// 任务最终也不能以 done 收尾。内存条目仍留在账本里，界面可见。
+			r.ledgerFailed++
+			out.Status = organize.ExecUnknown
+			out.Note = "文件已落位，但入库记账失败：" + err.Error()
 			r.j.LogP("warn", "入库记账失败："+err.Error(), "organize_intake_log_failed",
 				core.Obj{"name": organize.BaseName(it.Src), "detail": err.Error()})
 		}
+	}
+	r.sum.Count(out)
+	if out.Note != "" {
+		r.j.LogP("warn", fmt.Sprintf("%s：%s", organize.BaseName(it.Src), out.Note), "organize_item_note", noteParams(it, out))
 	}
 	if len(r.details) < 200 {
 		r.details = append(r.details, core.Obj{
@@ -260,6 +268,9 @@ func (r *organizeRun) finish() {
 		"items": r.details, "total": len(r.items),
 		"details_truncated": r.truncated, "processed": r.processed,
 	}
+	if r.ledgerFailed > 0 {
+		summary["ledger_failed"] = r.ledgerFailed
+	}
 	if r.cancelled {
 		left := len(r.items) - r.processed
 		summary["cancelled"] = true
@@ -272,6 +283,14 @@ func (r *organizeRun) finish() {
 		return
 	}
 	r.j.SetSummary(summary)
+	if r.ledgerFailed > 0 {
+		r.j.SetStageC("完成（有记账失败）", fmt.Sprintf("落位 %d 首，跳过 %d，失败 %d，待核对 %d（其中 %d 首入库记账失败）",
+			r.sum.Placed, r.sum.Skipped, r.sum.Failed, r.sum.Unknown, r.ledgerFailed), "organize_ledger_failed",
+			core.Obj{"placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed,
+				"unknown": r.sum.Unknown, "ledger_failed": r.ledgerFailed})
+		r.j.SetStatus("error")
+		return
+	}
 	r.j.SetStageC("完成", fmt.Sprintf("落位 %d 首，跳过 %d，失败 %d，待确认 %d",
 		r.sum.Placed, r.sum.Skipped, r.sum.Failed, r.sum.Unknown), "organize_done",
 		core.Obj{"placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed, "unknown": r.sum.Unknown})

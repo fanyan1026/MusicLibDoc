@@ -51,7 +51,7 @@ func defaultOrganizeConfig() Obj {
 			Obj{"dir": "欧美", "keywords": []interface{}{"pop", "rock", "jazz", "classical", "electronic", "country", "folk", "hiphop", "rnb"}, "script": "latin"},
 			Obj{"dir": "其它"},
 		},
-		"delete_source": true,
+		"delete_source": false,
 		// 自动入库：后台定时把「识别完整、无同名冲突」的文件直接落位；
 		// 开关默认关闭，delay 是文件写入后至少静置多少秒才搬（防下载器还在写）。
 		"auto_ingest":       false,

@@ -299,8 +299,9 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 本地清单里的艺人不在磁盘缓存里，删缓存不会让它消失：记进 regions.skip，
-	// 下次读缓存就不再回补这一条。用户手工再归类时 manual 优先级更高，不受影响。
-	if entry, ok := cache[key]; ok && entry.Source == "local" {
+	// 下次读缓存就不再回补这一条。联网重查未命中后保留内置的条目同样源自
+	// 本地清单，忘记它也必须写入 skip，否则内置兜底会重新冒出来。
+	if entry, ok := cache[key]; ok && (entry.Source == "local" || entry.Source == organize.RegionSourceOnlineMiss) {
 		if err := store.UpdateConfig(func(cfg core.Obj) error {
 			org, _ := cfg["organize"].(core.Obj)
 			if org == nil {

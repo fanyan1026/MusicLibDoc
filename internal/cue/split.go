@@ -20,48 +20,9 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
+// ProbeDuration 等时长探测实现见 probe.go。
 // FindFFmpeg 找一个可用的 ffmpeg（PATH 优先，其次常见安装位置）。
 func FindFFmpeg() string { return avio.FindFFmpeg() }
-
-// ProbeDuration 取整轨总时长（秒）。ffprobe 不可用时退回解析 ffmpeg 的
-// 「Duration: 00:04:12.34」输出——缺 ffprobe 的 NAS 上不至于整条链路失效。
-func ProbeDuration(audioPath string) float64 {
-	if p := avio.FindFFprobe(); p != "" {
-		out, err := avio.Output(context.Background(), p, "-v", "error", "-show_entries", "format=duration",
-			"-of", "default=nw=1:nk=1", audioPath) // #nosec G204 -- p 来自固定候选/LookPath，路径由调用方校验
-		if err == nil {
-			if v, e := strconv.ParseFloat(strings.TrimSpace(string(out)), 64); e == nil && v > 0 {
-				return v
-			}
-		}
-	}
-	exe := FindFFmpeg()
-	if exe == "" {
-		return 0
-	}
-	out, _ := avio.CombinedOutput(context.Background(), exe, "-hide_banner", "-i", audioPath) // #nosec G204 -- 同上
-	s := string(out)
-	i := strings.Index(s, "Duration: ")
-	if i < 0 {
-		return 0
-	}
-	s = s[i+len("Duration: "):]
-	if j := strings.IndexAny(s, ",\r\n"); j >= 0 {
-		s = s[:j]
-	}
-	s = strings.TrimSpace(s)
-	parts := strings.Split(s, ":")
-	if len(parts) != 3 {
-		return 0
-	}
-	h, e1 := strconv.ParseFloat(parts[0], 64)
-	m, e2 := strconv.ParseFloat(parts[1], 64)
-	sec, e3 := strconv.ParseFloat(parts[2], 64)
-	if e1 != nil || e2 != nil || e3 != nil {
-		return 0
-	}
-	return h*3600 + m*60 + sec
-}
 
 // ErrCancelled 表示用户取消，调用方据此区分「失败」与「主动停止」。
 var ErrCancelled = errors.New("任务已取消")
@@ -267,6 +228,9 @@ func (r *splitRun) run(baseDir string) ([]string, error) {
 
 // splitGroup 切一个 FILE 组：各探自己的时长与封面，再逐轨切。
 func (r *splitRun) splitGroup(baseDir string, g Group) error {
+	if r.opt.Ctx != nil && r.opt.Ctx.Err() != nil {
+		return ErrCancelled
+	}
 	audio, aerr := groupAudioPath(baseDir, g.File, len(r.groups) > 1, r.opt.Source)
 	if aerr != nil {
 		return aerr
@@ -280,7 +244,10 @@ func (r *splitRun) splitGroup(baseDir string, g Group) error {
 		total = r.opt.Total
 	}
 	if total <= 0 {
-		total = ProbeDuration(audio)
+		total = ProbeDurationCtx(r.opt.Ctx, audio)
+		if r.opt.Ctx != nil && r.opt.Ctx.Err() != nil {
+			return ErrCancelled
+		}
 	}
 	cover := strings.TrimSpace(r.opt.Cover)
 	if cover == "" {

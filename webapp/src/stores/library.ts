@@ -17,6 +17,8 @@ type LibraryState = {
   loaded: boolean;
   loading: boolean;
   error: string | null;
+  /** 每次曲库刷新递增，供详情页等组件在后台任务完成后重新取数。 */
+  revision: number;
   loadLibrary: () => Promise<void>;
   loadTracks: () => Promise<void>;
   loadConfig: () => Promise<void>;
@@ -33,6 +35,7 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
   loaded: false,
   loading: false,
   error: null,
+  revision: 0,
 
   loadLibrary: async () => {
     set({ loading: true, error: null });
@@ -65,7 +68,7 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
     const s = getState();
     await Promise.all([s.loadLibrary(), s.loadTracks()]);
     const st = await get<{ stats: Stats }>("/api/status");
-    set({ stats: st.stats || {} });
+    set({ stats: st.stats || {}, revision: s.revision + 1 });
   },
 }));
 
