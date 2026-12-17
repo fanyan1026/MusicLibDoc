@@ -93,13 +93,13 @@ python3 tools/build_fpk.py --arch all --build
 没有安装 fnpack 时会自动回退到内置纯 Python 打包（等价旧行为，且为未签名包），也可用 `--legacy` 强制回退。
 注意：`--nosign` 或 `--legacy` 生成的未签名包仅供本地调试/手动安装；上架飞牛应用中心需使用签名包。
 
-发布：本项目已上架飞牛应用中心，GitHub 仅托管源码与问题反馈，不再通过 GitHub Release 分发 FPK。代码合并到主分支后由 CI 运行测试与构建检查；发版时在本地打包 FPK 并提交飞牛应用中心审核。
+发布：本项目已上架飞牛应用中心，GitHub 仅托管源码与问题反馈，GitHub Release 只上传编译后的二进制文件，不包含 FPK。代码合并到主分支后由 CI 运行测试与构建检查；发版时在本地打包签名 FPK 并提交飞牛应用中心审核。
 
 ```bash
 git push origin main
 ```
 
-GitHub Actions 只运行测试、静态检查与前端构建校验，不创建 Release、不上传 FPK。
+GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` 标签时 Release 只上传 Linux/Windows 编译二进制与校验文件，不上传 FPK。
 
 ## 目录结构
 

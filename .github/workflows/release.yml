@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Version consistency
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: python3 tools/check_version.py --tag "$RELEASE_TAG"
+      - name: Test
+        run: |
+          pkgs=$(go list ./... | grep -v node_modules)
+          go test -count=1 $pkgs
+      - name: Build binaries
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-linux-amd64 ./cmd/musiclibdoc
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-linux-arm64 ./cmd/musiclibdoc
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-windows-amd64.exe ./cmd/musiclibdoc
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum MusicLibDoc-linux-amd64 MusicLibDoc-linux-arm64 MusicLibDoc-windows-amd64.exe > SHA256SUMS.txt
+      - name: Upload artifact (manual run)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicLibDoc-binaries
+          path: dist/*
+      - name: Publish GitHub Release (binary files only, no FPK)
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/MusicLibDoc-linux-amd64
+            dist/MusicLibDoc-linux-arm64
+            dist/MusicLibDoc-windows-amd64.exe
+            dist/SHA256SUMS.txt
