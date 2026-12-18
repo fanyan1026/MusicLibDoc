@@ -3,7 +3,7 @@ package provider
 // 酷狗音乐：只做检索与取歌词，没有 Cookie、没有专辑详情接口。
 //
 // 两条接口都是实测可用的公开入口（2026-12 验证）：
-//   - 检索：mobilecdn.kugou.com/api/v3/search/song，返回 data.info（songname/
+//   - 检索：mobilecdn.kugou.com/api/v3/search/song（https），返回 data.info（songname/
 //     singername/album_name/duration/hash），无需 Cookie，也无签名；
 //   - 歌词：先用 hash 问 krcs.kugou.com/search 拿候选（id + accesskey），
 //     再向 lyrics.kugou.com/download 要 fmt=lrc 的 base64 正文。
@@ -23,7 +23,7 @@ import (
 
 // 导出为变量，单测可以把它们指到本地测试服务器。
 var (
-	KugouSearchURL      = "http://mobilecdn.kugou.com/api/v3/search/song"
+	KugouSearchURL      = "https://mobilecdn.kugou.com/api/v3/search/song"
 	KugouLyricSearchURL = "https://krcs.kugou.com/search"
 	KugouLyricURL       = "https://lyrics.kugou.com/download"
 )

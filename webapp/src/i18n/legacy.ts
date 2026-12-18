@@ -2958,6 +2958,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "曲目最多的目录": "Directory with most tracks",
     "连不上服务：{url}（{err}）": "Cannot reach service: {url} ({err})",
     "服务端出错（HTTP {status}）：{path}": "Server error (HTTP {status}): {path}",
+    "服务返回了非 JSON 响应（HTTP {status}）：{path}": "Service returned a non-JSON response (HTTP {status}): {path}",
     "请求已取消": "Request cancelled",
     "没有可用候选：": "No usable candidate:",
     "…还有 {n} 条": "…and {n} more",

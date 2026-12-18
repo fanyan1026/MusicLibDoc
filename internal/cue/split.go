@@ -82,8 +82,9 @@ type SplitOptions struct {
 	// Ctx 取消信号：取消时中断正在跑的 ffmpeg，并在下一轨开始前停止。
 	// 不传就是不可取消（老调用方/测试）。
 	Ctx context.Context
-	// Resume 续切：输出目录里已存在且大小正常的同名文件视为上次已切好，
-	// 直接跳过并计数，不再整批拒绝重来。命名规则必须一致（同 cue、同输出目录）。
+	// Resume 续切：只有同时存在匹配的完成标记（源文件基名/大小/修改时间、
+	// 轨起点/时长）与同名输出文件，才视为上次已切好直接跳过；标记缺失或不匹配
+	// 按冲突处理，先备份再重切，不再用文件大小猜完成度。
 	Resume bool
 }
 
@@ -271,7 +272,7 @@ func (r *splitRun) splitTrack(g Group, i int, audio string, total float64, cover
 	}
 	name := OutputName(t)
 	dst := filepath.Join(r.outDir, name)
-	if r.resumeHit(dst, name, i) {
+	if r.resumeHit(dst, name, i, audio, t, dur) {
 		return nil
 	}
 	// 先写隐藏中间态，成功后再改名成最终文件：ffmpeg 中途被杀/磁盘写满
@@ -284,7 +285,7 @@ func (r *splitRun) splitTrack(g Group, i int, audio string, total float64, cover
 		_ = os.Remove(tmp)
 		return rerr
 	}
-	if cerr := r.commit(tmp, dst, t); cerr != nil {
+	if cerr := r.commit(tmp, dst, audio, t, dur); cerr != nil {
 		return cerr
 	}
 	r.out = append(r.out, dst)
@@ -310,20 +311,6 @@ func trackDuration(t Track, lastInGroup bool, total float64) (float64, error) {
 		return 0, fmt.Errorf("第 %d 轨缺少有效的结束时间（INDEX 时间轴异常），已拒绝切分", t.No)
 	}
 	return dur, nil
-}
-
-// resumeHit 续切模式下同名且大小正常的文件视为上次已切好，直接计数跳过。
-func (r *splitRun) resumeHit(dst, name string, i int) bool {
-	if !r.opt.Resume {
-		return false
-	}
-	st, serr := os.Stat(dst)
-	if serr != nil || st.IsDir() || st.Size() <= 1024 {
-		return false
-	}
-	r.out = append(r.out, dst)
-	r.noteProgress(i, name+"（已存在，跳过）")
-	return true
 }
 
 func (r *splitRun) noteProgress(i int, msg string) {
@@ -355,12 +342,13 @@ func (r *splitRun) render(tmp string, t Track, dur float64, audio, cover string)
 	return fmt.Errorf("第 %d 轨转码失败：%v %s", t.No, err, msg)
 }
 
-// commit 把半成品改名成正式文件；覆盖时先把旧文件改名备份，失败可回退。
-func (r *splitRun) commit(tmp, dst string, t Track) error {
+// commit 把半成品改名成正式文件；覆盖/续切冲突时先把旧文件改名备份，失败可回退。
+// 提交成功后写入完成标记，供下次续切判断同名输出是否可信。
+func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
 	// 覆盖不能「先删后改名」：rename 失败（权限/跨设备/占用）时旧文件
 	// 已经没了。先把旧文件改名成备份，提交成功再删。
 	bak := ""
-	if r.opt.Overwrite {
+	if r.opt.Overwrite || r.opt.Resume {
 		if _, serr := os.Stat(dst); serr == nil {
 			var berr error
 			bak, berr = uniqueBackupPath(dst)
@@ -383,6 +371,9 @@ func (r *splitRun) commit(tmp, dst string, t Track) error {
 	}
 	if bak != "" {
 		_ = os.Remove(bak)
+	}
+	if err := r.writeDoneMark(dst, audio, t, dur); err != nil {
+		// 标记写失败不回滚已提交的音频：留待下次续切时按冲突重切；只记日志由调用方感知。
 	}
 	return nil
 }

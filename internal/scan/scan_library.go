@@ -31,12 +31,15 @@ func walkFollow(root string, fn filepath.WalkFunc) error {
 		if lerr != nil {
 			return fn(p, nil, lerr)
 		}
-		info, isDirLink, terr := walkResolve(p, info)
+		info, _, terr := walkResolve(p, info)
 		if terr != nil {
 			// 断链：按「读不到」上报，进 SkippedDirs 保住旧记录。
 			return fn(p, info, terr)
 		}
-		if isDirLink && walkVisited(info, visited) {
+		// 不论是否软链，进入前都按文件标识查重：根内自链（/music/A-链接/Album ->
+		// /music/Z-真实/Album）在软链名先遍历后，真实目录不能再被扫第二遍，
+		// 否则同一物理文件会产生两条逻辑路径、入库成重复曲目。
+		if walkVisited(info, visited) {
 			return nil // 软链成环，或同一目录被两个名字链到：不再进第二遍
 		}
 		if err := fn(p, info, nil); err != nil {
@@ -172,14 +175,9 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 }
 
 // isWriteTempName 判断是否是本应用写入事务留下的临时文件。
-// 名字必须同时是隐藏的：本应用生成的暂存/留底都以 "." 开头，加上这一条，
-// 用户自己起的 x.mldbak.wav 这种正常文件不会被误当成半成品。
+// 判定已下沉到 store.IsWriteTempName，扫描与待整理收集共用同一口径。
 func isWriteTempName(name string) bool {
-	if !strings.HasPrefix(name, ".") {
-		return false
-	}
-	return strings.Contains(name, ".mldtmp") || strings.Contains(name, ".mldbak") ||
-		strings.Contains(name, ".mldpart")
+	return store.IsWriteTempName(name)
 }
 
 // UnderSkipped 判断路径是否落在本次扫描跳过的目录里。

@@ -67,7 +67,7 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "changed": len(res.recs), "failed": res.failed, "error_items": res.failedItems, "dry_run": req.dryRun})
+	WriteJSON(w, 200, core.Obj{"ok": len(res.failed) == 0, "changed": len(res.recs), "failed": res.failed, "error_items": res.failedItems, "dry_run": req.dryRun})
 }
 
 // decodeAlbumMetaEdit 校验 album_id、长度上限，收集专辑曲目与单曲级覆盖。

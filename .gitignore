@@ -66,4 +66,6 @@ tmp/
 /.testdata/
 /.audit-*.txt
 /本机编译说明.txt
+/coverage
+/coverage.out
 

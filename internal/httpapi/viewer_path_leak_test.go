@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -186,5 +187,37 @@ func TestAudioErrorHidesPathFromViewer(t *testing.T) {
 	params, _ := adminBody["params"].(map[string]interface{})
 	if core.Str(params["path"]) != missing {
 		t.Fatalf("管理员错误响应应保留 path，实际 %v", adminBody)
+	}
+}
+
+// 访客对无 ACL 授权的目录枚举 CUE：目录边界通过后仍须按逐用户 ACL 拦截，
+// 不能只靠 SafeInside 白名单就放出文件名/专辑/艺人等元数据。
+func TestCueListDeniesViewerWithoutACL(t *testing.T) {
+	httpapiEnv(t)
+	stubLibrary(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "专辑.cue"), []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateConfig(func(cfg core.Obj) error {
+		cfg["music_dirs"] = []interface{}{root}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 共享授权根指向另一个目录，root 不在授权范围内，checkUserACL 兜底 false → 拒绝。
+	mockACL(t, []string{t.TempDir()}, false)
+
+	rec := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, viewerGetRequest("/api/cue/list?dir="+url.QueryEscape(root)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("访客对无 ACL 目录枚举 CUE 应 403，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	var body map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("错误响应应为 JSON：%v", err)
+	}
+	if core.Str(body["code"]) != "cue_dir_access_denied" {
+		t.Fatalf("错误码应为 cue_dir_access_denied：%v", body)
 	}
 }

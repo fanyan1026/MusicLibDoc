@@ -65,7 +65,7 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := cueOutBase(inbox, dir)
-	items := maskCueItems(r, cueWalkItems(walkRoot, logicalRoot, base))
+	items := maskCueItems(r, cueWalkItems(walkRoot, logicalRoot, base, func(p string) bool { return aclAllows(r, p) }))
 	sort.Slice(items, func(i, j int) bool {
 		return core.Str(items[i]["cue"]) < core.Str(items[j]["cue"])
 	})
@@ -84,17 +84,22 @@ func cueListDirs(w http.ResponseWriter, r *http.Request, cfg core.Obj) (string, 
 		WriteErrC(w, 400, "cue_inbox_unset", "没有待整理目录：请先在设置里指定，或带上 dir 参数", nil)
 		return "", "", false
 	}
-	if !store.SafeInside(dir, cueAllowedDirs(cfg)) {
+	if !store.SafeInsideLoose(dir, cueAllowedDirs(cfg)) {
 		WriteErrC(w, 403, "cue_dir_outside_library", "目录不在音乐目录或待整理目录内", nil)
 		return "", "", false
 	}
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInside 白名单校验
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInsideLoose 白名单校验
 		if GatewayViewer(r) {
 			masked := viewerPath(r, dir)
 			WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+masked, core.Obj{"dir": masked})
 			return "", "", false
 		}
 		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, core.Obj{"dir": dir})
+		return "", "", false
+	}
+	// 目录边界与存在性通过后再按当前使用用户做 ACL：只读访客对该目录无权时不应枚举其下 CUE。
+	if !aclAllows(r, dir) {
+		WriteErrC(w, 403, "cue_dir_access_denied", "当前用户无权访问该目录", nil)
 		return "", "", false
 	}
 	return dir, inbox, true
@@ -109,7 +114,8 @@ func cueOutBase(inbox, dir string) string {
 }
 
 // cueWalkItems 遍历目录收集 cue 条目，深度超过三层就不再下钻。
-func cueWalkItems(walkRoot, logicalRoot, base string) []core.Obj {
+// acl 非空时跳过当前用户无权读取的 CUE；软链文件不跟随，避免枚举库外目标。
+func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) []core.Obj {
 	items := make([]core.Obj, 0, 16)
 	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
 	// 根目录本身读不了时 WalkDir 会直接返回错误：记下来，别当成「这个目录没有 cue」。
@@ -124,7 +130,13 @@ func cueWalkItems(walkRoot, logicalRoot, base string) []core.Obj {
 			}
 			return nil
 		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
 		if !strings.EqualFold(filepath.Ext(lp), ".cue") {
+			return nil
+		}
+		if acl != nil && !acl(lp) {
 			return nil
 		}
 		items = append(items, cueItem(lp, base))
@@ -344,7 +356,7 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 	cfg := store.LoadConfig()
 	dirs := cueAllowedDirs(cfg)
 	for _, p := range []string{cuePath, audio} {
-		if !store.SafeInside(p, dirs) {
+		if !store.SafeInsideLoose(p, dirs) {
 			WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
 			return
 		}
@@ -380,7 +392,7 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 		}
 		out = filepath.Join(inbox, name)
 	}
-	if !store.SafeInside(out, dirs) {
+	if !store.SafeInsideLoose(out, dirs) {
 		WriteErrC(w, 403, "cue_output_outside_library", "输出目录不在音乐目录或待整理目录内", nil)
 		return
 	}
@@ -410,7 +422,7 @@ func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := store.LoadConfig()
 	dirs := cueAllowedDirs(cfg)
-	if !store.SafeInside(cuePath, dirs) {
+	if !store.SafeInsideLoose(cuePath, dirs) {
 		WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
 		return
 	}

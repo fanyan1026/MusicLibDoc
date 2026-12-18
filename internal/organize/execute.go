@@ -219,6 +219,11 @@ func (r *execRun) statSource() bool {
 func (r *execRun) checkTarget() bool {
 	dfi, err := os.Stat(r.it.Dst)
 	if err == nil {
+		// 目标位置是目录（空/非空）都不能落位：覆盖模式会把整个目录改名备份，
+		// 提交后删备份删不干净，非空目录会永久留在隐藏备份名下。
+		if dfi.IsDir() {
+			return r.fail("organize_target_is_dir", "目标位置已是目录，未落位", core.Obj{"dir": r.it.Dst})
+		}
 		// 源与目标字符串不同，却可能是软链/硬链指向同一个文件。先判定，
 		// 再处理「是否覆盖」：即使将来默认改成替换，也不能绕过这条防线。
 		// 「覆盖+删源」时若源和目标同一文件，会先备份目标、新文件落位，
@@ -305,8 +310,9 @@ func (r *execRun) checkSourceStable() bool {
 
 // commit 把中间文件挪到目标位置；需要覆盖时先备份旧文件。
 //
-// 覆盖时先把旧文件挪成备份，让 rename 面对的位置是空的：Windows 上 rename
-// 不能直接顶替已存在的文件，靠这个顺序才能跨平台一致。
+// 非覆盖路径用 publishNoReplace 原子发布（硬链接优先，否则 O_EXCL 复制），
+// 绝不覆盖发布瞬间才出现的同名目标；覆盖路径先把旧文件挪成备份，让 rename
+// 面对的位置是空的，Windows 上 rename 不能直接顶替已存在的文件，靠这个顺序跨平台一致。
 func (r *execRun) commit() bool {
 	if _, serr := os.Stat(r.it.Dst); serr == nil && !r.targetExists {
 		_ = os.Remove(r.part)
@@ -315,21 +321,37 @@ func (r *execRun) commit() bool {
 	if r.targetExists && !r.backupOld() {
 		return false
 	}
-	if err := os.Rename(r.part, r.it.Dst); err != nil {
-		_ = os.Remove(r.part)
-		if r.backup != "" {
-			// 新文件没就位，把旧文件放回去，目标位置不能空着。
-			_ = os.Rename(r.backup, r.it.Dst)
+	if r.targetExists {
+		if err := os.Rename(r.part, r.it.Dst); err != nil {
+			_ = os.Remove(r.part)
+			if r.backup != "" {
+				// 新文件没就位，把旧文件放回去，目标位置不能空着。
+				_ = os.Rename(r.backup, r.it.Dst)
+			}
+			// Linux 上 rename 覆盖目标；这里再确认一次，避免误判成功。
+			if _, statErr := os.Stat(r.it.Dst); statErr == nil {
+				return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), core.Obj{"detail": err.Error()})
+			}
+			detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+			return r.fail("organize_commit_failed", "提交失败："+detail, core.Obj{"detail": detail})
 		}
-		// Linux 上 rename 覆盖目标；这里再确认一次，避免误判成功。
-		if _, statErr := os.Stat(r.it.Dst); statErr == nil {
-			return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), core.Obj{"detail": err.Error()})
+	} else {
+		// 原子不覆盖发布：发布瞬间目标才出现则跳过，不顶替它。
+		if err := publishNoReplace(r.part, r.it.Dst); err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				_ = os.Remove(r.part)
+				return r.skip("organize_target_appeared", "提交前目标已出现（可能是别的进程刚写入），未覆盖", nil)
+			}
+			_ = os.Remove(r.part)
+			detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+			return r.fail("organize_commit_failed", "提交失败："+detail, core.Obj{"detail": detail})
 		}
-		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-		return r.fail("organize_commit_failed", "提交失败："+detail, core.Obj{"detail": detail})
 	}
 	if r.backup != "" {
-		_ = os.Remove(r.backup)
+		if err := os.Remove(r.backup); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			// 备份没删掉：留在隐藏 .mldbak 名下，记一条备注，不判落位失败。
+			r.out.note("organize_backup_left", "旧文件备份未清理："+r.backup, core.Obj{"backup": r.backup})
+		}
 	}
 	// 新文件属主对齐源文件：降权运行时会失败，但不影响落位结果。
 	store.PreserveOwner(r.it.Dst, r.it.Src)

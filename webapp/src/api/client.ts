@@ -87,10 +87,25 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
     throw new ApiError(t("连不上服务：{url}（{err}）", { url, err }), 0, "network", { url }, raw);
   }
 
+  const ct = res.headers.get("content-type") || "";
+  const jsonish = ct.includes("application/json") || ct.includes("+json");
+  if (res.ok && !jsonish) {
+    // 反代/网关在会话失效或异常时返回 200 HTML（登录页/错误页），不能当成成功空对象：
+    // 否则曲库变空、详情永久 loading、任务轮询静默停止。
+    const raw = `服务返回了非 JSON 响应（HTTP ${res.status}）：${path}`;
+    throw new ApiError(t("服务返回了非 JSON 响应（HTTP {status}）：{path}", { status: res.status, path }),
+      res.status, "bad_response", { path }, raw);
+  }
+
   let data: Record<string, unknown> = {};
   try {
     data = (await res.json()) as Record<string, unknown>;
   } catch {
+    if (res.ok) {
+      const raw = `服务返回了非 JSON 响应（HTTP ${res.status}）：${path}`;
+      throw new ApiError(t("服务返回了非 JSON 响应（HTTP {status}）：{path}", { status: res.status, path }),
+        res.status, "bad_response", { path }, raw);
+    }
     data = {};
   }
 

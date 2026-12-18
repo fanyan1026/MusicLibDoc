@@ -161,9 +161,39 @@ func TestSplitAllHappyPath(t *testing.T) {
 	}
 }
 
-// 续切：已存在且大小正常的同名文件直接跳过，不再调 ffmpeg（内容保持原样）。
+// 续切：只有存在匹配完成标记的同名输出才跳过；标记缺失按冲突先备份再重切。
 func TestSplitAllResumeSkipsExisting(t *testing.T) {
-	useFakeFFmpeg(t, "fail") // 一旦真的去切就会失败，能反证「跳过了」
+	dir := t.TempDir()
+	writeAudio(t, dir, "专辑.flac")
+	out := t.TempDir()
+	// 第一遍：用 ok 假 ffmpeg 生成正式文件与完成标记。
+	useFakeFFmpeg(t, "ok")
+	if _, err := SplitAll(twoTrackSheet("专辑.flac"), dir, SplitOptions{OutDir: out, Total: 200}); err != nil {
+		t.Fatalf("首遍切分失败：%v", err)
+	}
+	first := filepath.Join(out, "01 - 第一首.flac")
+	if _, serr := os.Stat(doneMarkPath(first)); serr != nil {
+		t.Fatalf("完成标记应已写入：%v", serr)
+	}
+	// 第二遍 Resume：标记匹配，第一轨跳过；若没跳过就会真去切，fail 模式会报错。
+	var steps []string
+	useFakeFFmpeg(t, "fail")
+	_, err := SplitAll(twoTrackSheet("专辑.flac"), dir, SplitOptions{
+		OutDir: out, Total: 200, Resume: true,
+		Progress: func(i, total int, msg string) { steps = append(steps, msg) },
+	})
+	if err != nil {
+		t.Fatalf("标记匹配的轨应被跳过，不应重切：%v", err)
+	}
+	if len(steps) != 2 || !strings.Contains(steps[0], "已存在，跳过") {
+		t.Fatalf("第一轨应命中完成标记跳过：%v", steps)
+	}
+}
+
+// 续切遇到没有完成标记的既有文件（无关文件/手工放入）：不能当成已完成，
+// 会走备份 rename 窗口重切，而不是静默顶掉一个无法恢复的旧文件。
+func TestSplitAllResumeBacksUpUnmarkedFile(t *testing.T) {
+	useFakeFFmpeg(t, "ok")
 	dir := t.TempDir()
 	writeAudio(t, dir, "专辑.flac")
 	out := t.TempDir()
@@ -171,20 +201,17 @@ func TestSplitAllResumeSkipsExisting(t *testing.T) {
 	if err := os.WriteFile(first, []byte(strings.Repeat("x", 5000)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var steps []string
-	res, err := SplitAll(twoTrackSheet("专辑.flac"), dir, SplitOptions{
-		OutDir: out, Total: 200, Resume: true,
-		Progress: func(i, total int, msg string) { steps = append(steps, msg) },
-	})
-	if err == nil {
-		t.Fatalf("第二轨应因假 ffmpeg 失败而报错：%v", res)
+	res, err := SplitAll(twoTrackSheet("专辑.flac"), dir, SplitOptions{OutDir: out, Total: 200, Resume: true})
+	if err != nil {
+		t.Fatalf("无标记冲突应先备份再重切，不应报错：%v", err)
 	}
-	if len(steps) != 1 || !strings.Contains(steps[0], "已存在，跳过") {
-		t.Fatalf("第一轨应被跳过：%v", steps)
+	if len(res) != 2 {
+		t.Fatalf("应切出两轨：%v", res)
 	}
+	// 旧文件未被当成完成而跳过：正式轨已被本次重切的新内容替换。
 	st, serr := os.Stat(first)
-	if serr != nil || st.Size() != 5000 {
-		t.Fatalf("跳过时不能动已有文件：%v", serr)
+	if serr != nil || st.Size() != 2048 {
+		t.Fatalf("无标记旧文件应被重切替换为新内容：%v", serr)
 	}
 }
 

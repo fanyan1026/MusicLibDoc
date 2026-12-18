@@ -121,6 +121,70 @@ func TestSafeInsideGuard(t *testing.T) {
 	})
 }
 
+func TestSafeInsideLoose(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	sibling := root + "-evil"
+	if err := os.MkdirAll(filepath.Join(root, "album"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "album", "song.mp3"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sibling, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sibling, "song.mp3"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "song.mp3"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	inRoot := filepath.Join(root, "album", "song.mp3")
+	// 纯字面判断：库内放行、库外与兄弟前缀拒绝。不依赖软链，任何环境都应执行。
+	if !SafeInsideLoose(inRoot, []string{root}) {
+		t.Fatal("根内文件 loose 应放行")
+	}
+	if SafeInsideLoose(filepath.Join(root, "..", filepath.Base(outside), "song.mp3"), []string{root}) {
+		t.Fatal("字面越界路径 loose 也必须拒绝")
+	}
+	if SafeInsideLoose(filepath.Join(sibling, "song.mp3"), []string{root}) {
+		t.Fatal("前缀相同的兄弟目录 loose 必须拒绝")
+	}
+	if SafeInsideLoose("", []string{root}) {
+		t.Fatal("空路径不放行")
+	}
+	if SafeInsideLoose(inRoot, nil) {
+		t.Fatal("未配置目录不放行")
+	}
+
+	t.Run("跨卷软链兜底", func(t *testing.T) {
+		// 跨卷软链：逻辑路径在配置根内，真实目标在根外。严格口径判库外，loose 按
+		// 逻辑路径兜底放行（扫描跟进的库内软链专辑）。
+		link := filepath.Join(root, "pool-album")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		linkFile := filepath.Join(link, "song.mp3")
+		if SafeInside(linkFile, []string{root}) {
+			t.Fatal("跨卷软链严格口径应判库外")
+		}
+		if !SafeInsideLoose(linkFile, []string{root}) {
+			t.Fatal("库内软链专辑 loose 应按逻辑路径兜底放行")
+		}
+
+		// 库外软链（逻辑路径本身就在根外）：loose 不得兜底放行。
+		outLink := filepath.Join(outside, "escape")
+		if err := os.Symlink(root, outLink); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		if SafeInsideLoose(filepath.Join(outLink, "song.mp3"), []string{root}) {
+			t.Fatal("库外路径经软链不得被 loose 放行")
+		}
+	})
+}
+
 func TestPathBlocksFallback(t *testing.T) {
 	dir := t.TempDir()
 	if pathBlocksFallback(dir) {

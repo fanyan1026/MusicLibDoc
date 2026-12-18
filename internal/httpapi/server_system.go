@@ -109,15 +109,54 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	patch := store.SanitizeConfigPatch(body)
-	portChanged, ok := configWritePort(w, body)
-	if !ok {
+	portChanged, portVal, portOK := configParsePort(w, body)
+	if !portOK {
 		return
 	}
 	if len(patch) == 0 && !portChanged {
 		WriteErrC(w, 400, "config_nothing_to_save", "没有可保存的设置", nil)
 		return
 	}
-	configCommit(w, patch)
+	// 先落应用配置，成功后再写部署层端口文件；避免配置保存失败而端口已改、
+	// 重启后监听端口与设置页不一致。
+	applied, warns := configApplyPatch(w, patch)
+	if !applied {
+		return
+	}
+	if portChanged && !configWritePortValue(w, portVal) {
+		return
+	}
+	WriteJSON(w, 200, core.Obj{"ok": true, "warnings": warns,
+		"config": ConfigForClient(store.LoadConfig())})
+}
+
+// configParsePort 解析提交体里的 listen_port：未带该字段视为未变更；非法值已回写错误。
+func configParsePort(w http.ResponseWriter, body core.Obj) (changed bool, port int, ok bool) {
+	v, ok := body["listen_port"]
+	if !ok {
+		return false, 0, true
+	}
+	port = int(core.NumOr(v, 0))
+	if port < 1 || port > 65535 {
+		WriteErrC(w, 400, "port_range_invalid", "端口范围 1-65535", core.Obj{"min": 1, "max": 65535})
+		return false, 0, false
+	}
+	return true, port, true
+}
+
+// configWritePortValue 把端口写到 DataDir()/port 文件（fnOS 启动脚本从这里读）。
+// 写失败先把旧内容恢复，避免端口文件留在半截状态。
+func configWritePortValue(w http.ResponseWriter, port int) bool {
+	portFile := filepath.Join(store.DataDir(), "port")
+	old, _ := os.ReadFile(portFile)
+	if err := os.WriteFile(portFile, []byte(core.Str(port)), 0o600); err != nil {
+		if len(old) > 0 {
+			_ = os.WriteFile(portFile, old, 0o600)
+		}
+		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), core.Obj{"detail": err.Error()})
+		return false
+	}
+	return true
 }
 
 // configValidateMusicDirs 校验提交的音乐目录，返回 false 表示已回写错误响应。
@@ -153,30 +192,10 @@ func configValidateMusicDirs(w http.ResponseWriter, body core.Obj) bool {
 	return true
 }
 
-// configWritePort 处理监听端口：写到 DataDir()/port 文件（fnOS 启动脚本
-// 从这里读），不存 config.json——端口属于部署层配置，不该混进应用配置。
-func configWritePort(w http.ResponseWriter, body core.Obj) (bool, bool) {
-	v, ok := body["listen_port"]
-	if !ok {
-		return false, true
-	}
-	port := int(core.NumOr(v, 0))
-	if port < 1 || port > 65535 {
-		WriteErrC(w, 400, "port_range_invalid", "端口范围 1-65535", core.Obj{"min": 1, "max": 65535})
-		return false, false
-	}
-	portFile := filepath.Join(store.DataDir(), "port")
-	if err := os.WriteFile(portFile, []byte(core.Str(port)), 0o600); err != nil {
-		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), core.Obj{"detail": err.Error()})
-		return false, false
-	}
-	return true, true
-}
-
-// configCommit 在锁内完成「读旧配置 → 合并补丁 → 保存」，并按需失效缓存。
-func configCommit(w http.ResponseWriter, patch core.Obj) {
-	// 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
-	// 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
+// configApplyPatch 在锁内合并补丁并保存；返回是否成功与非致命告警。
+// 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
+// 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
+func configApplyPatch(w http.ResponseWriter, patch core.Obj) (bool, []string) {
 	aliasesChanged := false
 	warns, err := store.UpdateConfigWithWarnings(func(cfg core.Obj) error {
 		if v, ok := patch["artist_aliases"]; ok {
@@ -187,7 +206,7 @@ func configCommit(w http.ResponseWriter, patch core.Obj) {
 	})
 	if err != nil {
 		WriteErrC(w, 500, "config_save_failed", "保存失败", causeDetail(err))
-		return
+		return false, nil
 	}
 	scan.InvalidateRenameAudioCache()
 	// artist_aliases 存在 config.json 里、不经过曲库版本号；真的改了才让
@@ -195,12 +214,7 @@ func configCommit(w http.ResponseWriter, patch core.Obj) {
 	if aliasesChanged {
 		scan.LibraryCache.Reset()
 	}
-	// warnings 非致命：配置已保存，但新增音乐目录当前不可写。
-	// 前端直接展示目录和授权位置，避免用户以为保存后就能立刻整理入库。
-	WriteJSON(w, 200, core.Obj{
-		"ok": true, "warnings": warns,
-		"config": ConfigForClient(store.LoadConfig()),
-	})
+	return true, warns
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {

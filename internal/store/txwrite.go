@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -221,6 +222,17 @@ var txStageName = regexp.MustCompile(`^\..+\.mltx-[0-9a-f]{12}$`)
 // 扫描清理残留时复用同一判定，避免误删名字只是含 .mltx- 的普通隐藏文件。
 func IsTxStageName(name string) bool {
 	return txStageName.MatchString(name)
+}
+
+// IsWriteTempName 判断是否是本应用写入事务留下的半成品临时文件。
+// 名字必须同时是隐藏的（以 "." 开头），加上这一条，用户自己起的
+// x.mldbak.wav 这种正常文件不会被误当成半成品。扫描与待整理收集共用同一判定。
+func IsWriteTempName(name string) bool {
+	if !strings.HasPrefix(name, ".") {
+		return false
+	}
+	return strings.Contains(name, ".mldtmp") || strings.Contains(name, ".mldbak") ||
+		strings.Contains(name, ".mldpart")
 }
 
 // sweepStaleTxInDir 只清理一个目录里的超龄留底文件，不递归。

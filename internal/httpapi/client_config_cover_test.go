@@ -261,7 +261,7 @@ func TestViewerJobSnapshotStripsSensitiveFields(t *testing.T) {
 		"id": "j1", "kind": "scan", "status": "running", "progress": 3, "total": 10,
 		"elapsed": 12, "queue_pos": 1,
 		"logs": []interface{}{"/vol1/音乐/秘密.flac"}, "summary": core.Obj{"path": "/vol1/音乐"},
-		"events": []interface{}{core.Obj{"message": "/vol1/音乐/a.flac"}},
+		"events":  []interface{}{core.Obj{"message": "/vol1/音乐/a.flac"}},
 		"message": "扫描 /vol1/音乐", "path": "/vol1/音乐", "title_params": core.Obj{"dir": "/vol1/音乐"},
 	}
 	got := viewerJobSnapshot(raw)

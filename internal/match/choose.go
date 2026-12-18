@@ -336,8 +336,10 @@ func (p *picker) search() *PickResult {
 	}
 	// 3) 无平台 id 时才按歌名检索择优；有 id 的情况已在上面直接返回
 	top := 0.0
-	if len(enriched) > 0 {
-		top = enriched[0].FinalScore
+	for _, e := range enriched {
+		if e.FinalScore > top {
+			top = e.FinalScore
+		}
 	}
 	p.emit("warn", fmt.Sprintf("未找到可信匹配：%s（最高 %.0f 分且时间轴覆盖不足）", core.Str(p.track["name"]), top))
 	return nil

@@ -374,6 +374,11 @@ func buildAudioIndex(dirs []string) map[string][]string {
 			if walkErr != nil || info == nil || info.IsDir() {
 				return nil
 			}
+			// 跳过软链文件：库内软链可能指向配置根之外的文件，把它收进自愈索引后，
+			// 旧路径失效时会被 relocate 选中并越过音乐根边界发送。
+			if info.Mode()&os.ModeSymlink != 0 {
+				return nil
+			}
 			lp := p
 			if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
 				lp = logicalRoot + p[len(walkRoot):]

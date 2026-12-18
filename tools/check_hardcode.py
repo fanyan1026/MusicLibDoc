@@ -49,7 +49,7 @@ ALLOW_URL = {
     # 插件化之后各平台把自己的接口入口留在自己的模块里，仍属于注册表性质：
     # 只允许本文件的固定 endpoint，不允许在业务代码里临时拼 URL。
     "internal/provider/provider_kugou.go": {
-        "http://mobilecdn.kugou.com/api/v3/search/song",
+        "https://mobilecdn.kugou.com/api/v3/search/song",
         "https://krcs.kugou.com/search",
         "https://lyrics.kugou.com/download",
         "https://m.kugou.com/",

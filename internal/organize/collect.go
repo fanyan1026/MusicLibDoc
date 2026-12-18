@@ -206,6 +206,12 @@ func collectAudio(dir string) ([]string, error) {
 			}
 			return nil
 		}
+		// 跳过隐藏文件与写入事务残留的半成品（.名.mldtmp.mp3、.名.mldbak-xxxx.flac、
+		// .cover.jpg.mldpart）：进程崩溃会留下这些带音频扩展名的截断文件，
+		// 不能被当成正式曲目预览/入库。
+		if strings.HasPrefix(d.Name(), ".") || store.IsWriteTempName(d.Name()) {
+			return nil
+		}
 		if !store.IsAudioExt(strings.ToLower(filepath.Ext(p))) {
 			return nil
 		}

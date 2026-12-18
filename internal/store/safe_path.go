@@ -147,3 +147,38 @@ func SafeInside(path string, dirs []string) bool {
 	}
 	return false
 }
+
+// literalInside 只按字面路径判断是否落在配置根内，不解析软链。
+// 用于库内软链专辑的兜底：扫描跟进库内软链目录后按逻辑路径入库，其真实目标
+// 可能在另一个卷；这里只认「逻辑路径本身就在配置根内」，库外路径不会被放行。
+func literalInside(path string, dirs []string) bool {
+	if path == "" || len(dirs) == 0 {
+		return false
+	}
+	clean := filepath.Clean(path)
+	for _, d := range dirs {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
+		}
+		rel, err := filepath.Rel(filepath.Clean(d), clean)
+		if err != nil || filepath.IsAbs(rel) {
+			continue
+		}
+		if rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))) {
+			return true
+		}
+	}
+	return false
+}
+
+// SafeInsideLoose 与 SafeInside 口径一致，额外放行「逻辑路径在配置根内」的库内软链：
+// 先按真实路径解析（拦截库外软链逃逸）；不通过时再按字面根兜底，覆盖扫描跟进的
+// 库内软链专辑（真实目标在另一个卷）。试听、歌词、标签、CUE 等内容入口统一走这里，
+// 避免出现「同一首歌能读不能播」或「能播不能写」的口径分裂。
+func SafeInsideLoose(path string, dirs []string) bool {
+	if SafeInside(path, dirs) {
+		return true
+	}
+	return literalInside(path, dirs)
+}

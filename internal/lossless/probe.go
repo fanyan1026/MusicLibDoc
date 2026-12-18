@@ -45,6 +45,14 @@ const (
 	// 8 秒两声道要 90MB，三路并发会把 NAS 内存打满；DSD 的实际音乐内容
 	// 远低于 88.2k，降到 176.4k 不影响 22.05k/24k 台阶判据。
 	dsdAnalysisRate = 176400
+
+	// maxAnalysisRate 是解码/分析允许的最高采样率。常见无损到 96k 为止，
+	// 声明 2.8MHz 这类异常 PCM（伪造/损坏）若按原生率整段解码，8 秒立体声
+	// s16 就要上百 MB，再转两路 float64 会把内存打满；超限直接拒绝该文件。
+	maxAnalysisRate = 192000
+
+	// maxSegmentPCMBytes 是单段解码 PCM 的字节上限，给超高采样率再加一道兜底。
+	maxSegmentPCMBytes = 64 * 1024 * 1024
 )
 
 // Params 是容器声明的参数。Bits 是标称位深，0 表示容器没写（多为有损格式）。
@@ -150,12 +158,16 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 		v.Reasons = []string{ReasonNoSignal}
 		return v, fmt.Errorf("容器没有可用的采样率/时长")
 	}
+	if p.Rate > maxAnalysisRate {
+		v.Reasons = append(v.Reasons, ReasonBadRate)
+		return v, fmt.Errorf("采样率 %dHz 超过分析上限 %dHz", p.Rate, maxAnalysisRate)
+	}
 
 	starts := segmentStarts(p.Duration, segCount)
 	// DSD 降到 176.4k 分析，其余格式保持原生采样率。
 	effRate := effectiveRate(p)
 	v.NyquistHz = float64(effRate) / 2
-	segs, err := analyzeSegments(ffmpegPath, file, starts, analysisRate(p), effRate)
+	segs, err := analyzeSegments(ffmpegPath, file, starts, p.Rate, analysisRate(p), effRate)
 	if err != nil {
 		return v, err
 	}
@@ -179,11 +191,11 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 
 // analyzeSegments 逐段解码并独立判定，返回每段结论与电平，交给 DecideSegments 合成。
 // 每段都判、都留着——「哪一段说了算」不是这一层的职责。
-func analyzeSegments(ffmpegPath, file string, starts []float64, outRate, effRate int) ([]SegmentVerdict, error) {
+func analyzeSegments(ffmpegPath, file string, starts []float64, nativeRate, outRate, effRate int) ([]SegmentVerdict, error) {
 	segs := make([]SegmentVerdict, 0, len(starts))
 	var lastErr error
 	for _, st := range starts {
-		chs, err := decodeSegment(ffmpegPath, file, outRate, st, segSeconds)
+		chs, err := decodeSegment(ffmpegPath, file, nativeRate, outRate, st, segSeconds)
 		if err != nil {
 			lastErr = err
 			continue
@@ -255,7 +267,15 @@ func effectiveRate(p Params) int {
 // 固定输出两声道：单声道源会被复制成两路相同样本，多声道源交给 ffmpeg 默认
 // 矩阵下混到立体声。不能在这里先混成单声道——左右反相的段落会被抵消成静音，
 // 谱面上凭空出现一条断崖；同时单声道也丢掉了侧声道里的编码器痕迹。
-func decodeSegment(ffmpegPath, file string, outRate int, start, seconds float64) (pcmChannels, error) {
+func decodeSegment(ffmpegPath, file string, nativeRate, outRate int, start, seconds float64) (pcmChannels, error) {
+	rate := outRate
+	if rate <= 0 {
+		rate = nativeRate
+	}
+	// 字节上限兜底：8 秒立体声 s16 每声道 2B，估算超限时拒绝，不把整段读进内存。
+	if estimated := int64(seconds) * 2 * 2 * int64(rate); estimated > maxSegmentPCMBytes {
+		return nil, fmt.Errorf("采样率过高（%dHz），解码输出超出内存上限", rate)
+	}
 	args := []string{
 		"-nostdin", "-hide_banner", "-v", "error",
 		"-ss", strconv.FormatFloat(start, 'f', 3, 64),
@@ -368,7 +388,7 @@ func BandTable(ffmpegPath, ffprobePath, file string) ([]float64, int) {
 	}
 	starts := segmentStarts(p.Duration, segCount)
 	effRate := effectiveRate(p)
-	chs, err := decodeSegment(ffmpegPath, file, analysisRate(p), starts[len(starts)/2], segSeconds)
+	chs, err := decodeSegment(ffmpegPath, file, p.Rate, analysisRate(p), starts[len(starts)/2], segSeconds)
 	if err != nil {
 		return nil, effRate
 	}
@@ -422,7 +442,7 @@ func SpectrumAt(ffmpegPath, ffprobePath, file string, segIndex int) (Spectrum, e
 	out.Segment = segIndex
 	out.StartS = starts[segIndex]
 
-	chs, err := decodeSegment(ffmpegPath, file, analysisRate(p), starts[segIndex], segSeconds)
+	chs, err := decodeSegment(ffmpegPath, file, p.Rate, analysisRate(p), starts[segIndex], segSeconds)
 	if err != nil {
 		return out, err
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // tagTrackEdit 是逐首覆盖的标题/曲序（刮削预览「按预览写入」用：每首建议不同）。
@@ -86,7 +87,7 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 		// 旧 id 已无曲目归属则一并清理，避免幽灵专辑。
 		migrateAlbumMetaAfterReid(reid, req.albumName, res.artistChanged, res.recs)
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "dir": req.dir, "count": res.total,
+	WriteJSON(w, 200, core.Obj{"ok": len(res.failed) == 0, "dir": req.dir, "count": res.total,
 		"changed": res.changed, "failed": res.failed, "error_items": res.failedItems, "dry_run": req.dryRun})
 }
 
@@ -318,6 +319,8 @@ func appendTagFail(failed *[]string, items *[]core.Obj, t core.Obj, f *tagEditFa
 
 // tagWriteTarget 校验曲目可写并返回音频路径。预检（dry-run）也要如实报出
 // 这两类失败：否则预检通过、实写却跳过，对用户的承诺对不上。
+// 除格式可写外，路径必须落在授权音乐目录内（库内软链专辑按逻辑路径兜底），
+// 防止残留/伪造记录把标签写到配置根之外的软链目标。
 func tagWriteTarget(t core.Obj) (string, *tagEditFail) {
 	if b, _ := t["tag_writable"].(bool); !b {
 		return "", &tagEditFail{code: "tags_unsupported_format", msg: "该格式不支持写标签"}
@@ -325,6 +328,10 @@ func tagWriteTarget(t core.Obj) (string, *tagEditFail) {
 	path := core.Str(t["path"])
 	if path == "" {
 		return "", &tagEditFail{code: "path_empty", msg: "路径为空"}
+	}
+	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
+	if !store.SafeInsideLoose(path, dirs) {
+		return "", &tagEditFail{code: "path_outside_library", msg: "曲目路径不在音乐目录内"}
 	}
 	return path, nil
 }

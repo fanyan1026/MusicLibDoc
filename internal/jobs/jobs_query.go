@@ -220,13 +220,14 @@ func TrackByID(id string) core.Obj {
 }
 
 // TrackLrcPathOK 校验曲目的音频与歌词都落在配置的音乐目录内，
-// 防止曲目记录被写坏后读写库外的任意文件。
+// 防止曲目记录被写坏后读写库外的任意文件。库内软链专辑按逻辑路径兜底放行，
+// 与试听/标签入口口径一致。
 func TrackLrcPathOK(rec core.Obj) bool {
 	dirs := parseStringList(store.LoadConfig()["music_dirs"])
-	if !store.SafeInside(core.Str(rec["path"]), dirs) {
+	if !store.SafeInsideLoose(core.Str(rec["path"]), dirs) {
 		return false
 	}
-	if lp := core.Str(rec["lrc_path"]); lp != "" && !store.SafeInside(lp, dirs) {
+	if lp := core.Str(rec["lrc_path"]); lp != "" && !store.SafeInsideLoose(lp, dirs) {
 		return false
 	}
 	return true

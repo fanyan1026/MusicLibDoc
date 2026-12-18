@@ -84,13 +84,26 @@ func ViewerReadOnly(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/"
 }
 
-// LoopbackClient 判断请求是否来自本机回环。首次设置码是给「局域网内其他人
+// LoopbackClient 判断请求是否来自本机回环直连。首次设置码是给「局域网内其他人
 // 抢注」设的门槛；本机/网关已经拥有 NAS 控制面权限，不应再被 0600 文件卡住。
+//
+// 本机身份只认直连 peer（裸 RemoteAddr），不读 X-Forwarded-For：可信代理解析里
+// 伪造链全是可信地址时会回退到代理 IP，纯按 ClientIP 判会被绕过。回环 peer 若
+// 带了 XFF 头，说明请求经过本机反代转发，真实客户端不在本机，不享受本机免码；
+// XFF 仅用于限流，不参与本机身份判定。
 func LoopbackClient(r *http.Request) bool {
-	// 用 ClientIP 而不是裸 RemoteAddr：可信反代后面的真实客户端可能来自
-	// 局域网/公网，即使代理进程在本机回环，也不能因此免设置码。
-	ip := net.ParseIP(ClientIP(r))
-	return ip != nil && ip.IsLoopback()
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		host = strings.TrimSpace(r.RemoteAddr)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" {
+		return false
+	}
+	return true
 }
 
 // postOnlyAPIs 全是会产生写盘/启动任务/发通知等副作用的接口。

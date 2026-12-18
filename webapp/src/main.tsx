@@ -6,6 +6,7 @@ import Login from "./login/Login";
 import { initTheme } from "./stores/ui";
 import { useLibrary } from "./stores/library";
 import { useStatus } from "./stores/status";
+import { useAuth } from "./stores/auth";
 import { initI18n } from "./i18n";
 import "./styles.css";
 import "./login/login.css";
@@ -32,6 +33,7 @@ if (isLogin) {
   // 任何一个失败都不阻塞界面：页面各自会显示自己的错误提示。
   void useLibrary.getState().loadConfig().catch(() => undefined);
   void useLibrary.getState().loadLibrary();
+  void useAuth.getState().loadViewer();
   useStatus.getState().start();
 
   root.render(

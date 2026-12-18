@@ -485,10 +485,10 @@ func audioCtype(path string) string {
 	return "application/octet-stream"
 }
 
-// safeInside 判断路径是否在允许的音乐目录内（实现已下沉到 internal/store）。
-// 必须解析符号链接：NAS 音乐目录里常有软链，直接比较字面路径会让
-// 「音乐目录内的软链」被误拒，或让「指向目录外的软链」被误放行。
-func safeInside(path string, dirs []string) bool { return store.SafeInside(path, dirs) }
+// safeInside 判断路径是否属于授权音乐目录（实现已下沉到 internal/store）。
+// 先解析软链到真实路径拦截库外逃逸；库内软链专辑（真实目标在另一个卷）按
+// 逻辑路径兜底放行，与扫描跟进软链、实时监控的口径保持一致。
+func safeInside(path string, dirs []string) bool { return store.SafeInsideLoose(path, dirs) }
 
 // ServeAudio 带 Range 的音频流（对应 Python app.py 的 _audio）。
 func ServeAudio(w http.ResponseWriter, r *http.Request, rec core.Obj, path string) {

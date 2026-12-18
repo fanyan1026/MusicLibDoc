@@ -75,8 +75,21 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 目录边界通过后再按当前使用用户做 ACL：只读访客对「待整理」目录无权时，
+	// 不应枚举其中的文件名、标签或规划结果。
+	orgCfg, _ := cfg["organize"].(core.Obj)
+	inboxPreview := core.Str(orgCfg["inbox"])
+	if inboxPreview != "" && !aclAllows(r, inboxPreview) {
+		WriteErrC(w, 403, "organize_dir_access_denied", "当前用户无权访问待整理目录", nil)
+		return
+	}
+
 	items := make([]core.Obj, 0, len(res.Items))
 	for _, it := range res.Items {
+		// 逐曲目复查 ACL：目录放行不代表目录内每个子项都可读（跨授权子目录）。
+		if it.Src != "" && !aclAllows(r, it.Src) {
+			continue
+		}
 		// filepath.Base("") 会返回 "."，随行文件为空时必须留空，
 		// 否则前端会显示「随行：歌词 . · 封面 .」。
 		lyric, cover := "", ""

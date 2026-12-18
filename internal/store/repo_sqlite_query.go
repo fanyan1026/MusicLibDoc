@@ -15,6 +15,7 @@ import (
 const (
 	defaultTrackPageSize = 100
 	maxTrackPageSize     = 500
+	maxTrackPage         = 1_000_000
 	trackDirNormSQL      = `TRIM(REPLACE(COALESCE(album_dir,''), '\', '/'), '/')`
 	trackSearchSQL       = `LOWER(COALESCE(title,'') || ' ' || COALESCE(name,'') || ' ' || COALESCE(album_name,'') || ' ' || COALESCE(artist,'') || ' ' || COALESCE(path,''))`
 	trackOrderSQL        = ` ORDER BY COALESCE(album_dir,'') COLLATE NOCASE ASC, COALESCE(album_name,'') COLLATE NOCASE ASC, CAST(COALESCE(NULLIF(disc,''),'0') AS REAL) ASC, CAST(COALESCE(NULLIF(track_no,''),'0') AS REAL) ASC, COALESCE(title,name,'') COLLATE NOCASE ASC, tkey ASC`
@@ -131,7 +132,24 @@ func normalizePage(page, size int) (int, int) {
 	if size > maxTrackPageSize {
 		size = maxTrackPageSize
 	}
+	// 页码上限：超大 page 会让 (page-1)*size 有符号溢出成负 offset，
+	// SQLite 把负 OFFSET 当 0，返回首页却回显超大页码。
+	if page > maxTrackPage {
+		page = maxTrackPage
+	}
 	return page, size
+}
+
+// safeOffset 计算分页 offset，乘法溢出（负）时返回 ok=false，由调用方按空页处理。
+func safeOffset(page, size int) (int, bool) {
+	if page <= 1 {
+		return 0, true
+	}
+	off := (page - 1) * size
+	if off < 0 {
+		return 0, false
+	}
+	return off, true
 }
 
 func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
@@ -158,7 +176,12 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 	if err := r.db.QueryRow(`SELECT COUNT(*) FROM tracks`+flt.where, flt.args...).Scan(&res.Total); err != nil {
 		return res, fmt.Errorf("count tracks: %w", err)
 	}
-	offset := (page - 1) * size
+	offset, okOff := safeOffset(page, size)
+	if !okOff {
+		// 页码/溢出导致负 offset：按空页返回，不用负 OFFSET 误回首页。
+		res.HasMore = false
+		return res, nil
+	}
 	query := fmt.Sprintf(`SELECT %s FROM tracks%s%s LIMIT ? OFFSET ?`, selectTrackExpr(), flt.where, trackOrderSQL)
 	args := append(append([]interface{}{}, flt.args...), size, offset)
 	rows, err := r.db.Query(query, args...)
@@ -298,7 +321,11 @@ func memoryTrackLess(a, b core.Obj) bool {
 	if bt == "" {
 		bt = core.Str(b["name"])
 	}
-	return strings.ToLower(at) < strings.ToLower(bt)
+	if !strings.EqualFold(at, bt) {
+		return strings.ToLower(at) < strings.ToLower(bt)
+	}
+	// 稳定 tie-breaker：标题/曲目号都相同再按 id 升序，避免跨页重复或漏曲。
+	return core.Str(a["id"]) < core.Str(b["id"])
 }
 
 func collectMemoryTracks(db core.Obj, q TrackPageQuery) ([]core.Obj, []core.Obj) {
@@ -349,7 +376,7 @@ func memoryIDTracks(filtered []core.Obj) []core.Obj {
 
 func paginateMemory(filtered []core.Obj, res TrackPageResult) TrackPageResult {
 	res.Total = len(filtered)
-	start := (res.Page - 1) * res.PageSize
+	start, _ := safeOffset(res.Page, res.PageSize)
 	if start < 0 {
 		start = 0
 	}

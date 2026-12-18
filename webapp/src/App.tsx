@@ -9,6 +9,7 @@ import { NavLink, Route, Routes, useLocation, useNavigate, useOutlet, useSearchP
 import { JobBar, Toasts } from "./components";
 import { post } from "./api/client";
 import { useLibrary, buildDirTree } from "./stores/library";
+import { useAuth } from "./stores/auth";
 import { useStatus, isScanJob, jobPercent } from "./stores/status";
 import { useTools, pendingFolders } from "./stores/tools";
 import { useUi, type Theme } from "./stores/ui";
@@ -371,6 +372,11 @@ function Shell() {
   const online = useStatus((s) => s.online);
   const scanJob = useStatus((s) => (s.running || []).find((j) => isScanJob(j)) || null);
   const navigate = useNavigate();
+  // 只读访客不展示依赖本地目录路径的「乐库目录」入口；直接访问 /dirs 时回落到专辑页。
+  const viewer = useAuth((s) => s.viewer);
+  useEffect(() => {
+    if (viewer && pathname === "/dirs") navigate("/albums", { replace: true });
+  }, [viewer, pathname, navigate]);
   // 扫描按钮旁边的小菜单：增量扫描 / 强制重新扫描（全量）。
   const [scanMenu, setScanMenu] = useState(false);
   // 手机窄屏：左栏藏起来，九项搬到页面底部横向导航；前面几页的“列表”改成底部抽屉。
@@ -385,8 +391,9 @@ function Shell() {
   const hasList = !!sheetLabel;
   // 手机底部只放最常用的五项，其余四项进“更多”，避免九个图标挤成横向长条。
   const PRIMARY = ["/albums", "/dirs", "/pending", "/jobs", "/settings"];
-  const primaryNav = NAV.filter((n) => PRIMARY.includes(n.to));
-  const moreNav = NAV.filter((n) => !PRIMARY.includes(n.to));
+  const visibleNav = NAV.filter((n) => !viewer || n.to !== "/dirs");
+  const primaryNav = visibleNav.filter((n) => PRIMARY.includes(n.to));
+  const moreNav = visibleNav.filter((n) => !PRIMARY.includes(n.to));
   const moreActive = moreNav.some((n) => pathname.startsWith(n.to));
   useEffect(() => {
     setSheet("");
@@ -485,6 +492,8 @@ function Shell() {
             </button>
           ) : null}
           <div className="topbar-primary">
+            {!viewer ? (
+              <>
             <div className="scan-ctl" onClick={(e) => e.stopPropagation()}>
               <button
                 className={`btn scan-main${scanning ? " scanning" : ""}`}
@@ -533,6 +542,8 @@ function Shell() {
             </div>
             <button className="btn primary" onClick={() => void startAuto()}>
               {__t("全自动整理")}</button>
+              </>
+            ) : null}
           </div>
         </div>
         {scanning ? (
@@ -546,7 +557,7 @@ function Shell() {
       <div className="body">
         <aside className="rail">
           <nav className="rail-nav" aria-label={__t("功能入口")}>
-            {NAV.map((n) => (
+            {visibleNav.map((n) => (
               <NavLink key={n.to} to={n.to} className={({ isActive }) => `rail-item ${isActive ? "active" : ""}`}>
                 <span className="rail-ico">{n.icon}</span>
                 <span className="rail-label">{__t(n.label)}</span>
