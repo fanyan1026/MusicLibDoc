@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { get, post } from "../api/client";
 import { Field } from "../components";
 import { useLibrary } from "../stores/library";
+import { useAuth } from "../stores/auth";
 import { ACCENT_PRESETS, useUi } from "../stores/ui";
 import type { Config, OrganizePreset, OrganizeStyleInfo } from "../api/types";
 import { CachePanel, CoverDiagPanel, DirProbePanel, LogsPanel, RestorePanel, ScanSkippedPanel, TopDirsPanel, UpdatePanel } from "./settings/Panels";
@@ -195,6 +196,8 @@ const SECTIONS = [
 const asText = (v: unknown) => (v == null ? "" : String(v));
 
 export default function SettingsView() {
+  // 只读访客：不展示任何保存/改密/退出/触发维护任务的入口，后端仍兜底拦截。
+  const viewer = useAuth((s) => s.viewer);
   const cfg = useLibrary((s) => s.config);
   const [version, setVersion] = useState("");
   const [draft, setDraft] = useState<Draft | null>(cfg ? toDraft(cfg) : null);
@@ -414,20 +417,22 @@ export default function SettingsView() {
           <h2>{__t("设置面板")}</h2>
           <p className="muted">{__t("改完点「保存」；每段可单独保存，维护类动作点一下立即执行。")}</p>
         </div>
-        <div className="pane-actions">
-          <button
-            className="btn ghost"
-            onClick={() => {
-              if (cfg) {
-                setDraft(toDraft(cfg));
-                setDirty(new Set());
-              }
-            }}
-          >
-            {__t("放弃改动")}</button>
-          <button className="btn primary" disabled={saving || !dirtyAny} onClick={() => void save()}>
-            {__t("保存全部")}</button>
-        </div>
+        {!viewer ? (
+          <div className="pane-actions">
+            <button
+              className="btn ghost"
+              onClick={() => {
+                if (cfg) {
+                  setDraft(toDraft(cfg));
+                  setDirty(new Set());
+                }
+              }}
+            >
+              {__t("放弃改动")}</button>
+            <button className="btn primary" disabled={saving || !dirtyAny} onClick={() => void save()}>
+              {__t("保存全部")}</button>
+          </div>
+        ) : null}
       </header>
 
       <nav className="subnav">
@@ -518,10 +523,12 @@ export default function SettingsView() {
           <label className="check">
             <input type="checkbox" checked={draft.skip_hidden} onChange={(e) => set("skip_hidden", e.target.checked, "sec-lib")} />
             {__t("跳过隐藏文件与隐藏目录")}</label>
-          <div className="pane-actions">
-            <button className="btn primary" disabled={saving} onClick={() => void save("sec-lib")}>
-              {__t("保存音乐库")}</button>
-          </div>
+          {!viewer ? (
+            <div className="pane-actions">
+              <button className="btn primary" disabled={saving} onClick={() => void save("sec-lib")}>
+                {__t("保存音乐库")}</button>
+            </div>
+          ) : null}
           <h4 className="sub-title">{__t("目录自检与统计")}</h4>
           <DirProbePanel />
           <TopDirsPanel />
@@ -549,10 +556,12 @@ export default function SettingsView() {
           <label className="check">
             <input type="checkbox" checked={draft.verify_skip_instrumental} onChange={(e) => set("verify_skip_instrumental", e.target.checked, "sec-scan")} />
             {__t("无损检测跳过纯音乐")}</label>
-          <div className="pane-actions">
-            <button className="btn primary" disabled={saving} onClick={() => void save("sec-scan")}>
-              {__t("保存扫描设置")}</button>
-          </div>
+          {!viewer ? (
+            <div className="pane-actions">
+              <button className="btn primary" disabled={saving} onClick={() => void save("sec-scan")}>
+                {__t("保存扫描设置")}</button>
+            </div>
+          ) : null}
           <h4 className="sub-title">{__t("扫描诊断")}</h4>
           <ScanSkippedPanel />
         </section>
@@ -603,6 +612,7 @@ export default function SettingsView() {
                 {__t("当前库形状：")}{__t(detected.note || "命中多数派路径")}（{__t(detected.matched || 0)}/{__t(detected.total || 0)} {__t(" 条）")}</span>
               <button
                 className="btn tiny ghost"
+                hidden={viewer}
                 onClick={() => {
                   setDraft((d) => (d ? { ...d, style: "", template: detected.template || d.template } : d));
                   setDirty((s) => new Set(s).add("sec-org"));
@@ -629,7 +639,7 @@ export default function SettingsView() {
             <input type="checkbox" checked={draft.verify_integrity} onChange={(e) => set("verify_integrity", e.target.checked, "sec-org")} />
             {__t("入库前后做完整性校验")}</label>
           <div className="pane-actions">
-            <button className="btn primary" disabled={saving} onClick={() => void save("sec-org")}>
+            <button className="btn primary" disabled={saving} hidden={viewer} onClick={() => void save("sec-org")}>
               {__t("保存整理规则")}</button>
           </div>
         </section>
@@ -664,7 +674,7 @@ export default function SettingsView() {
             </Field>
           </div>
           <div className="pane-actions">
-            <button className="btn primary" disabled={saving} onClick={() => void save("sec-lyric")}>
+            <button className="btn primary" disabled={saving} hidden={viewer} onClick={() => void save("sec-lyric")}>
               {__t("保存歌词设置")}</button>
           </div>
         </section>
@@ -678,7 +688,7 @@ export default function SettingsView() {
             <textarea className="input mono" rows={4} value={draft.artist_aliases} onChange={(e) => set("artist_aliases", e.target.value, "sec-alias")} />
           </Field>
           <div className="pane-actions">
-            <button className="btn primary" disabled={saving} onClick={() => void save("sec-alias")}>
+            <button className="btn primary" disabled={saving} hidden={viewer} onClick={() => void save("sec-alias")}>
               {__t("保存别名")}</button>
           </div>
           <h4 className="sub-title">{__t("联网查询别名")}</h4>
@@ -738,7 +748,7 @@ export default function SettingsView() {
             <input type="checkbox" checked={draft.prefer_ipv4} onChange={(e) => set("prefer_ipv4", e.target.checked, "sec-net")} />
             {__t("优先使用 IPv4（IPv6 不通时减少等待）")}</label>
           <div className="pane-actions">
-            <button className="btn primary" disabled={saving} onClick={() => void save("sec-net")}>
+            <button className="btn primary" disabled={saving} hidden={viewer} onClick={() => void save("sec-net")}>
               {__t("保存网络设置")}</button>
           </div>
           <h4 className="sub-title">{__t("平台接口体检")}</h4>
@@ -763,9 +773,9 @@ export default function SettingsView() {
             <div className="row-inline wrap">
               <input className="input" type="password" placeholder={__t("当前密码")} value={currentPass} onChange={(e) => setCurrentPass(e.target.value)} />
               <input className="input" type="password" placeholder={__t("新密码（至少 8 位）")} value={password} onChange={(e) => setPassword(e.target.value)} />
-              <button className="btn" disabled={!password || !currentPass || saving} onClick={() => void changePassword()}>
+              <button className="btn" disabled={!password || !currentPass || saving} hidden={viewer} onClick={() => void changePassword()}>
                 {__t("修改")}</button>
-              <button className="btn ghost" onClick={() => void logout()}>
+              <button className="btn ghost" hidden={viewer} onClick={() => void logout()}>
                 {__t("退出登录")}</button>
             </div>
           </Field>
@@ -833,9 +843,9 @@ export default function SettingsView() {
               {__t("有新文件入库")}</label>
           </div>
           <div className="pane-actions">
-            <button className="btn primary" disabled={saving} onClick={() => void save("sec-account")}>
+            <button className="btn primary" disabled={saving} hidden={viewer} onClick={() => void save("sec-account")}>
               {__t("保存账号与通知")}</button>
-            <button className="btn ghost" disabled={notifyBusy} onClick={() => void testNotify()}>
+            <button className="btn ghost" disabled={notifyBusy} hidden={viewer} onClick={() => void testNotify()}>
               {__t("发送测试通知")}</button>
           </div>
           <p className="muted">{__t("测试通知按当前已保存的配置发；改完字段要先保存再测。")}</p>
@@ -858,7 +868,7 @@ export default function SettingsView() {
             <input type="checkbox" checked={draft.watch} onChange={(e) => set("watch", e.target.checked, "sec-auto")} />
             {__t("监听音乐库目录变化（远程挂载没有 inotify，需要手动「立即检查」）")}</label>
           <div className="pane-actions">
-            <button className="btn primary" disabled={saving} onClick={() => void save("sec-auto")}>
+            <button className="btn primary" disabled={saving} hidden={viewer} onClick={() => void save("sec-auto")}>
               {__t("保存自动刮削")}</button>
             <AutoScrapePanel />
           </div>
@@ -888,6 +898,7 @@ function fmtRunTime(v: unknown): string {
 
 /** 自动刮削状态 + 立即检查：状态只读，POST 才真跑一轮。 */
 function AutoScrapePanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [state, setState] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -927,7 +938,7 @@ function AutoScrapePanel() {
             })
           : __t("状态读取中…")}
       </span>
-      <button className="btn ghost" disabled={busy} onClick={() => void runNow()}>
+      <button className="btn ghost" disabled={busy} hidden={viewer} onClick={() => void runNow()}>
         {__t("立即检查新增 / 变更")}</button>
     </div>
   );

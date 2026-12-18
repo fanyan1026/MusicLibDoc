@@ -9,12 +9,14 @@ import { post } from "../api/client";
 import { Badge, Empty, Modal } from "../components";
 import { useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
+import { useAuth } from "../stores/auth";
 import type { IntakeItem } from "../api/types";
 import TagEditorModal from "./shared/TagEditorModal";
 import { t } from "../i18n";
 import { t as __t } from "../i18n";
 
 export default function IntakeView() {
+  const viewer = useAuth((s) => s.viewer);
   const { intake, intakeScope, intakeError, intakeLoading, loadIntake } = useTools();
   const [moving, setMoving] = useState<IntakeItem | null>(null);
   const [tagging, setTagging] = useState<IntakeItem | null>(null);
@@ -73,45 +75,49 @@ export default function IntakeView() {
                   {it.status ? <Badge kind="info">{__t(it.status)}</Badge> : null}
                 </div>
                 <div className="row-actions">
-                  <button className="btn tiny ghost" disabled={!it.path} onClick={() => setTagging(it)} title={__t("改这一首的标题 / 歌手 / 专辑等标签")}>
-                    {__t("改标签")}</button>
-                  <button
-                    className="btn tiny"
-                    disabled={!it.id || busy === key}
-                    onClick={() =>
-                      void act(key, "/api/intake/mark", { id: it.id, review: marked ? "" : "ok" }, marked ? "已取消确认" : "已确认无误")
-                    }
-                  >
-                    {__t(marked ? "取消确认" : "确认无误")}
-                  </button>
-                  <button
-                    className="btn tiny"
-                    disabled={!it.id}
-                    onClick={() => {
-                      setMoving(it);
-                      setDst(it.path || it.dst || "");
-                    }}
-                  >
-                    {__t("改路径")}</button>
-                  <button
-                    className="btn tiny"
-                    disabled={!it.id || busy === key}
-                    onClick={() => {
-                      if (!window.confirm(t("撤销这条入库：文件会搬回原处。继续？"))) return;
-                      void act(key, "/api/intake/revert", { id: it.id }, "已撤销");
-                    }}
-                  >
-                    {__t("撤销")}</button>
-                  {/* 忽略：把记录从待确认列表里划掉，不搬文件（旧 UI 的 /api/intake/forget） */}
-                  <button
-                    className="btn tiny ghost"
-                    disabled={!it.id || busy === key}
-                    onClick={() => {
-                      if (!window.confirm(t("忽略这条入库记录？不会搬动文件，只是不再出现在待确认里。"))) return;
-                      void act(key, "/api/intake/forget", { id: it.id }, "已忽略这条记录");
-                    }}
-                  >
-                    {__t("忽略")}</button>
+                  {!viewer ? (
+                    <>
+                      <button className="btn tiny ghost" disabled={!it.path} onClick={() => setTagging(it)} title={__t("改这一首的标题 / 歌手 / 专辑等标签")}>
+                        {__t("改标签")}</button>
+                      <button
+                        className="btn tiny"
+                        disabled={!it.id || busy === key}
+                        onClick={() =>
+                          void act(key, "/api/intake/mark", { id: it.id, review: marked ? "" : "ok" }, marked ? "已取消确认" : "已确认无误")
+                        }
+                      >
+                        {__t(marked ? "取消确认" : "确认无误")}
+                      </button>
+                      <button
+                        className="btn tiny"
+                        disabled={!it.id}
+                        onClick={() => {
+                          setMoving(it);
+                          setDst(it.path || it.dst || "");
+                        }}
+                      >
+                        {__t("改路径")}</button>
+                      <button
+                        className="btn tiny"
+                        disabled={!it.id || busy === key}
+                        onClick={() => {
+                          if (!window.confirm(t("撤销这条入库：文件会搬回原处。继续？"))) return;
+                          void act(key, "/api/intake/revert", { id: it.id }, "已撤销");
+                        }}
+                      >
+                        {__t("撤销")}</button>
+                      {/* 忽略：把记录从待确认列表里划掉，不搬文件（旧 UI 的 /api/intake/forget） */}
+                      <button
+                        className="btn tiny ghost"
+                        disabled={!it.id || busy === key}
+                        onClick={() => {
+                          if (!window.confirm(t("忽略这条入库记录？不会搬动文件，只是不再出现在待确认里。"))) return;
+                          void act(key, "/api/intake/forget", { id: it.id }, "已忽略这条记录");
+                        }}
+                      >
+                        {__t("忽略")}</button>
+                    </>
+                  ) : null}
                 </div>
               </div>
             );

@@ -47,10 +47,11 @@ const (
 	dsdAnalysisRate = 176400
 
 	// maxPcmAnalysisRate 是普通 PCM 允许的最高容器声明采样率。DSD（DSD64/128）
-	// 原生 2.8MHz/5.6MHz 不走这个上限，由 analysisRate 降到 176.4k 分析；超高率
-	// PCM（352.8k/384k/768k 等 DXD 母带）也在此范围内放行，单段内存仍由
-	// maxSegmentAnalysisBytes 兜底，避免把合法高采样率文件误判成损坏。
-	maxPcmAnalysisRate = 768000
+	// 原生 2.8MHz/5.6MHz 不走这个上限，由 analysisRate 降到 176.4k 分析。该上限与
+	// maxSegmentAnalysisBytes 单段内存口径对齐：按 8 秒、立体声、20B/帧反推，超过
+	// 这里的采样率段内存会超 96MB，直接判为不可分析，避免采样率阈值与内存阈值两套
+	// 口径互相矛盾。常见 352.8k/384k DXD 母带仍在范围内。
+	maxPcmAnalysisRate = 600000
 
 	// maxSegmentAnalysisBytes 是单段分析的内存峰值上限，同时覆盖两段内存：
 	// ffmpeg 管道里的 s16 原始交错缓冲（立体声 4B/帧），以及解码后两路 float64

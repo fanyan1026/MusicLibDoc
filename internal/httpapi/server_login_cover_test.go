@@ -162,16 +162,25 @@ func TestFirstSetupWritePortValidation(t *testing.T) {
 	httpapiEnv(t)
 	portFile := filepath.Join(store.DataDir(), "port")
 
-	firstSetupWritePort(core.Obj{})
-	firstSetupWritePort(core.Obj{"listen_port": 70000})
-	firstSetupWritePort(core.Obj{"listen_port": 0})
-	// 端口写的是数字；字符串不是合法数值，按「没提供」处理，不能猜。
-	firstSetupWritePort(core.Obj{"listen_port": "9099"})
+	bodies := []core.Obj{
+		{},
+		{"listen_port": 70000},
+		{"listen_port": 0},
+		// 端口写的是数字；字符串不是合法数值，按「没提供」处理，不能猜。
+		{"listen_port": "9099"},
+	}
+	for _, body := range bodies {
+		if err := firstSetupWritePort(body); err != nil {
+			t.Fatalf("非法/缺失端口不应报错：%v（body=%v）", err, body)
+		}
+	}
 	if _, err := os.Stat(portFile); !os.IsNotExist(err) {
 		t.Fatalf("非法端口不该写文件，err=%v", err)
 	}
 
-	firstSetupWritePort(core.Obj{"listen_port": 9099})
+	if err := firstSetupWritePort(core.Obj{"listen_port": 9099}); err != nil {
+		t.Fatalf("合法端口写入失败：%v", err)
+	}
 	b, err := os.ReadFile(portFile)
 	if err != nil || strings.TrimSpace(string(b)) != "9099" {
 		t.Fatalf("合法端口应写入 port 文件：%q err=%v", string(b), err)

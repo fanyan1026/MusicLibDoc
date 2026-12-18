@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { get, post } from "../../api/client";
 import { useJob } from "../../components";
 import { useUi } from "../../stores/ui";
+import { useAuth } from "../../stores/auth";
 import type { Job } from "../../api/types";
 import { t as __t } from "../../i18n";
 
@@ -29,6 +30,7 @@ type RegionItem = {
 
 /** 地区分配表：识别一次，然后逐行手工归类或 forgetting，写回 config.organize.regions.manual。 */
 export function RegionsPanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [data, setData] = useState<Row | null>(null);
   const [cats, setCats] = useState<Cat[]>([]);
   const [busy, setBusy] = useState("");
@@ -135,10 +137,14 @@ export function RegionsPanel() {
           : __t("正在读取地区缓存…")}
       </p>
       <div className="row-inline wrap">
-        <button className="btn ghost" disabled={!!busy} onClick={() => void check(false)} title={__t("只查还没有缓存结果的歌手，内置清单直接离线兜底")}>
-          {__t("开始识别歌手地区")}</button>
-        <button className="btn ghost" disabled={!!busy} onClick={() => void check(true)} title={__t("联网重查内置清单和此前没查到的歌手（每次最多 400 位，约 1 秒/位）")}>
-          {__t("联网重查内置项")}</button>
+        {!viewer ? (
+          <>
+            <button className="btn ghost" disabled={!!busy} onClick={() => void check(false)} title={__t("只查还没有缓存结果的歌手，内置清单直接离线兜底")}>
+              {__t("开始识别歌手地区")}</button>
+            <button className="btn ghost" disabled={!!busy} onClick={() => void check(true)} title={__t("联网重查内置清单和此前没查到的歌手（每次最多 400 位，约 1 秒/位）")}>
+              {__t("联网重查内置项")}</button>
+          </>
+        ) : null}
         <button className="btn ghost" disabled={!!busy} onClick={() => void load()}>
           {__t("刷新表格")}</button>
         <label className="check">
@@ -176,6 +182,7 @@ export function RegionsPanel() {
                       <select
                         className="input tiny-select"
                         value={val}
+                        disabled={viewer}
                         onChange={(e) => {
                           setDraft((x) => ({ ...x, [name]: e.target.value }));
                           void manual(name, e.target.value);
@@ -188,7 +195,7 @@ export function RegionsPanel() {
                           </option>
                         ))}
                       </select>
-                      <button className="btn tiny ghost" disabled={!!busy} onClick={() => void forget(name)} title={__t("删掉缓存，下次识别重查")}>
+                      <button className="btn tiny ghost" disabled={!!busy} hidden={viewer} onClick={() => void forget(name)} title={__t("删掉缓存，下次识别重查")}>
                         {__t("忘记")}</button>
                     </div>
                   </td>
@@ -207,6 +214,7 @@ export function RegionsPanel() {
 
 /** 别名建议：联网查一次，结果按「本地写法 = 主名」给出，一键追加到别名清单。 */
 export function AliasSuggestPanel({ onApply }: { onApply: (lines: string[]) => void }) {
+  const viewer = useAuth((s) => s.viewer);
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const job = useJob(jobId);
@@ -236,10 +244,10 @@ export function AliasSuggestPanel({ onApply }: { onApply: (lines: string[]) => v
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
-        <button className="btn ghost" disabled={busy} onClick={() => void start()}>
+        <button className="btn ghost" disabled={busy} hidden={viewer} onClick={() => void start()}>
           {__t(busy ? "已提交…" : "开始查询别名")}
         </button>
-        {lines.length ? (
+        {lines.length && !viewer ? (
           <button
             className="btn"
             onClick={() => {

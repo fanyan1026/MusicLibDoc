@@ -90,6 +90,68 @@ func TestIntakeRecentHidesAlbumPathFromViewer(t *testing.T) {
 	}
 }
 
+// 最近入库的备注文本与结构化参数也不能向只读访客泄露绝对路径：
+// 顶层 src/dst/path 已脱敏，note 与 note_parts 里嵌入的路径必须一并收掉。
+func TestIntakeNoteHidesPathFromViewer(t *testing.T) {
+	httpapiEnv(t)
+	root := t.TempDir()
+	src := filepath.Join(root, "inbox", "歌.mp3")
+	dst := filepath.Join(root, "lib", "歌.mp3")
+	e := intake.Entry{
+		Src:    src,
+		Dst:    dst,
+		Status: intake.StatusPlaced,
+		Note:   "歌词没复制过去（源文件不存在）：" + src,
+		NoteParts: []intake.NotePart{
+			{Text: "歌词没复制过去：" + src, Code: "organize_lyric_source_missing",
+				Params: core.Obj{"path": src}},
+			{Text: "目标不可写：" + dst, Code: "organize_lyric_copy_failed",
+				Params: core.Obj{"detail": "打开 " + dst + " 权限不足"}},
+		},
+	}
+
+	viewer := viewerGetRequest("/api/intake/recent")
+	vItem := intakeItem(viewer, e, nil, nil)
+	vRaw, _ := json.Marshal(vItem)
+	if strings.Contains(string(vRaw), root) {
+		t.Fatalf("访客备注/参数泄露根目录：%s", vRaw)
+	}
+	vNote := core.Str(vItem["note"])
+	if strings.Contains(vNote, root) {
+		t.Fatalf("访客 note 泄露根目录：%q", vNote)
+	}
+	if !strings.HasSuffix(vNote, filepath.Base(src)) {
+		t.Fatalf("访客 note 路径应替换为文件名，实际 %q", vNote)
+	}
+	parts, _ := vItem["note_parts"].([]interface{})
+	if len(parts) != 2 {
+		t.Fatalf("访客应保留两段备注，实际 %v", vItem["note_parts"])
+	}
+	for _, raw := range parts {
+		part, _ := raw.(map[string]interface{})
+		if params, ok := part["note_params"].(map[string]interface{}); ok {
+			for _, v := range params {
+				if strings.Contains(core.Str(v), root) {
+					t.Fatalf("访客 note_params 泄露路径：%v", params)
+				}
+			}
+		}
+	}
+
+	// 管理员保留完整路径用于排障。
+	admin := newAdminRequest(http.MethodGet, "/api/intake/recent", "")
+	aItem := intakeItem(admin, e, nil, nil)
+	if core.Str(aItem["note"]) != e.Note {
+		t.Fatalf("管理员 note 应保留原文，实际 %q", aItem["note"])
+	}
+	aParts, _ := aItem["note_parts"].([]interface{})
+	first, _ := aParts[0].(map[string]interface{})
+	aParams, _ := first["note_params"].(map[string]interface{})
+	if core.Str(aParams["path"]) != src {
+		t.Fatalf("管理员 note_params.path 应保留完整路径，实际 %v", aParams)
+	}
+}
+
 // CUE 列表的错误分支也不能把配置的完整目录路径回给只读访客。
 func TestCueListErrorHidesPathFromViewer(t *testing.T) {
 	httpapiEnv(t)

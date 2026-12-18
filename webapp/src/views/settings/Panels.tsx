@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { apiUrl, get, getText, post } from "../../api/client";
 import { Badge, Modal } from "../../components";
 import { useUi } from "../../stores/ui";
+import { useAuth } from "../../stores/auth";
 import { t as __t } from "../../i18n";
 
 const s = (v: unknown) => (v == null ? "" : String(v));
@@ -27,6 +28,7 @@ export function humanBytes(v: unknown): string {
 
 /** 目录写权限自检：全库体检很吃盘，只由用户手动触发，结果按根目录汇总。 */
 export function DirProbePanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [data, setData] = useState<Row | null>(null);
   const [busy, setBusy] = useState("");
   const running = !!data?.running;
@@ -85,9 +87,9 @@ export function DirProbePanel() {
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
-        <button className="btn ghost" disabled={!!busy || running} onClick={() => void refresh()}>
+        <button className="btn ghost" disabled={!!busy || running} hidden={viewer} onClick={() => void refresh()}>
           {__t("重新探测目录权限")}</button>
-        <button className="btn ghost" disabled={!!busy || !running} onClick={() => void cancel()}>
+        <button className="btn ghost" disabled={!!busy || !running} hidden={viewer} onClick={() => void cancel()}>
           {__t("取消体检")}</button>
         <a className="btn ghost" href={apiUrl("/api/dirprobe/failed")} target="_blank" rel="noreferrer">
           {__t("下载失败目录清单")}</a>
@@ -121,6 +123,7 @@ export function DirProbePanel() {
 
 /** 试听缓存 / 封面缓存：先读占用，再按需清理；封面只回收没有引用的旧图。 */
 export function CachePanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [data, setData] = useState<Row | null>(null);
   const [busy, setBusy] = useState("");
 
@@ -169,9 +172,9 @@ export function CachePanel() {
       </p>
       {data?.cover_stats_error ? <p className="error">{__t(s(data.cover_stats_error))}</p> : null}
       <div className="row-inline wrap">
-        <button className="btn ghost" disabled={!!busy} onClick={() => void clearPlay()}>
+        <button className="btn ghost" disabled={!!busy} hidden={viewer} onClick={() => void clearPlay()}>
           {__t("清理试听缓存")}</button>
-        <button className="btn ghost" disabled={!!busy || !!data?.job_busy} onClick={() => void clearCover()} title={__t("只删没有被曲库引用的封面，被引用的不会动")}>
+        <button className="btn ghost" disabled={!!busy || !!data?.job_busy} hidden={viewer} onClick={() => void clearCover()} title={__t("只删没有被曲库引用的封面，被引用的不会动")}>
           {__t("清理封面缓存")}</button>
         <button className="btn ghost" disabled={!!busy} onClick={() => void load()}>
           {__t("刷新占用")}</button>
@@ -376,6 +379,7 @@ export function UpdatePanel({ version }: { version: string }) {
 
 /** 配置损坏恢复：只在 /api/health 报 config_corrupt 时才给按钮。 */
 export function RestorePanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [health, setHealth] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -421,6 +425,7 @@ export function RestorePanel() {
           <button
             className="btn ghost"
             disabled={busy || health?.config_restore_allowed === false}
+            hidden={viewer}
             onClick={() => void restore()}
             title={__t(health?.config_restore_allowed === false ? "只允许网关管理员或 NAS 本机恢复" : "用最近一次可用备份覆盖当前配置")}
           >

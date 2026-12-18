@@ -9,11 +9,13 @@ import { post } from "../api/client";
 import { Badge, Empty, Modal } from "../components";
 import { useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
+import { useAuth } from "../stores/auth";
 import type { OrganizeRow } from "../api/types";
 import TagEditorModal from "./shared/TagEditorModal";
 import { t as __t } from "../i18n";
 
 export default function PendingView() {
+  const viewer = useAuth((s) => s.viewer);
   const { pending, pendingError, pendingLoading, folder, setFolder, loadPending } = useTools();
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<OrganizeRow | null>(null);
@@ -101,16 +103,20 @@ export default function PendingView() {
           </p>
         </div>
         <div className="pane-actions">
-          <button className="btn ghost" disabled={!rows.length} onClick={toggleAll}>
-            {__t(allSelected ? "取消全选" : "全选")}
-          </button>
-          <button className="btn ghost" disabled={!selectedSrcs.length} onClick={() => setTagBatch(true)}>
-            {__t(selectedSrcs.length ? `批量改标签（${selectedSrcs.length}）` : "批量改标签")}
-          </button>
+          {!viewer ? (
+            <>
+              <button className="btn ghost" disabled={!rows.length} onClick={toggleAll}>
+                {__t(allSelected ? "取消全选" : "全选")}
+              </button>
+              <button className="btn ghost" disabled={!selectedSrcs.length} onClick={() => setTagBatch(true)}>
+                {__t(selectedSrcs.length ? `批量改标签（${selectedSrcs.length}）` : "批量改标签")}
+              </button>
+              <button className="btn primary" disabled={busy || !rows.length} onClick={() => void run()}>
+                {__t("开始整理")}</button>
+            </>
+          ) : null}
           <button className="btn ghost" onClick={() => void loadPending()}>
             {__t("预览整理")}</button>
-          <button className="btn primary" disabled={busy || !rows.length} onClick={() => void run()}>
-            {__t("开始整理")}</button>
         </div>
       </header>
 
@@ -165,23 +171,27 @@ export default function PendingView() {
                   {(row.lyric || row.cover) ? <Badge kind="info">{__t("带随行文件")}</Badge> : null}
                 </div>
                 <div className="row-actions">
-                  <button
-                    className="btn tiny ghost"
-                    onClick={() => setTagRow(row)}
-                    title={__t("入库前改标题 / 歌手 / 专辑等标签，改完重新预览会重算目标路径")}
-                  >
-                    {__t("改标签")}</button>
-                  <button
-                    className="btn tiny"
-                    disabled={!row.dst}
-                    onClick={() => {
-                      setEditing(row);
-                      setDst(row.dst || "");
-                    }}
-                  >
-                    {__t("改路径")}</button>
-                  <button className="btn tiny primary" disabled={!row.src || !row.dst} onClick={() => void ingest(row)}>
-                    {__t("入库")}</button>
+                  {!viewer ? (
+                    <>
+                      <button
+                        className="btn tiny ghost"
+                        onClick={() => setTagRow(row)}
+                        title={__t("入库前改标题 / 歌手 / 专辑等标签，改完重新预览会重算目标路径")}
+                      >
+                        {__t("改标签")}</button>
+                      <button
+                        className="btn tiny"
+                        disabled={!row.dst}
+                        onClick={() => {
+                          setEditing(row);
+                          setDst(row.dst || "");
+                        }}
+                      >
+                        {__t("改路径")}</button>
+                      <button className="btn tiny primary" disabled={!row.src || !row.dst} onClick={() => void ingest(row)}>
+                        {__t("入库")}</button>
+                    </>
+                  ) : null}
                 </div>
               </div>
             );

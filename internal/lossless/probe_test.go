@@ -204,8 +204,8 @@ func TestAnalysisRate(t *testing.T) {
 	}
 }
 
-// 采样率上限：DSD 与合法高采样率 PCM（352.8k/384k/768k DXD）不被误杀，
-// 只有普通 PCM 超过上限才拒绝。不依赖 ffmpeg，任何环境都能跑。
+// 采样率上限：DSD 豁免；普通 PCM 超过 maxPcmAnalysisRate 才拒绝，阈值与单段
+// 内存上限口径一致（384k/352.8k 在范围内，768k 超出内存与采样率双上限）。
 func TestRejectRate(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -216,8 +216,9 @@ func TestRejectRate(t *testing.T) {
 		{"DSD64 豁免", "dsd_lsbf", 2822400, false},
 		{"DSD128 豁免", "dsd128", 5644800, false},
 		{"384k PCM 放行", "flac", 384000, false},
-		{"768k PCM 放行", "pcm_s16le", 768000, false},
+		{"352.8k PCM 放行", "flac", 352800, false},
 		{"44.1k PCM 放行", "flac", 44100, false},
+		{"768k PCM 拒绝", "pcm_s16le", 768000, true},
 		{"2MHz PCM 拒绝", "flac", 2000000, true},
 	}
 	for _, c := range cases {
@@ -238,6 +239,7 @@ func TestEstimateSegmentBytes(t *testing.T) {
 	}{
 		{"44.1k 8s 远低于上限", 44100, 8, true},
 		{"384k 8s 仍在上限内", 384000, 8, true},
+		{"600k 8s 与采样率阈值对齐、在上限内", 600000, 8, true},
 		{"DSD 降到 176.4k 8s 在上限内", 176400, 8, true},
 		{"768k 8s 超内存上限", 768000, 8, false},
 	}

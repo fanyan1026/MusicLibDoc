@@ -34,6 +34,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	user := strings.TrimSpace(core.Str(body["username"]))
 	pass := core.Str(body["password"])
+	var setupPortWarn string
 	if e := CredentialLengthErrorC(user, pass); e != nil {
 		WriteErrE(w, http.StatusBadRequest, e, "credential_invalid")
 		return
@@ -48,11 +49,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	cfg := store.LoadConfig()
 	curUser, has := store.AuthOf(cfg)
 	if !has {
-		nu, ok := loginFirstSetup(w, r, body, user, pass, ip, key)
+		var setupWarn string
+		nu, ok, setupWarn := loginFirstSetup(w, r, body, user, pass, ip, key)
 		if !ok {
 			return
 		}
 		user = nu
+		setupPortWarn = setupWarn
 	} else if !loginVerifyCredentials(w, cfg, curUser, user, pass, ip, key) {
 		return
 	}
@@ -67,6 +70,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"message":              "已登录",
 		"message_code":         "logged_in",
 		"must_change_password": store.MustChangePassword(cfg),
+		"warning":              setupPortWarn,
 	})
 }
 
@@ -88,13 +92,13 @@ func rejectLoginRateLimited(w http.ResponseWriter, ip, key string) bool {
 }
 
 // loginFirstSetup 处理「还没有管理员凭据」的首次设置。
-// 返回写入后的账号名；ok=false 表示已经把错误响应写回，调用方直接结束。
-func loginFirstSetup(w http.ResponseWriter, r *http.Request, body core.Obj, user, pass, ip, key string) (string, bool) {
+// 返回写入后的账号名与端口告警；ok=false 表示已经把错误响应写回，调用方直接结束。
+func loginFirstSetup(w http.ResponseWriter, r *http.Request, body core.Obj, user, pass, ip, key string) (string, bool, string) {
 	// 配置损坏时内存里是默认配置，管理员凭据看起来“丢失”。此时如果
 	// 继续首设，会把损坏文件的可恢复内容彻底覆盖，必须等显式恢复。
 	if store.ConfigCorrupt() {
 		WriteErrC(w, 409, "first_setup_config_corrupt", "配置文件损坏，已停止首次设置；请先从 .corrupt 备份或有效快照恢复配置", nil)
-		return "", false
+		return "", false, ""
 	}
 	// 首次设置：局域网直连必须带数据目录 setup-code.txt 里的一次性
 	// 设置码，否则同网段任何人都能在主人打开页面之前抢注管理员
@@ -105,12 +109,12 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body core.Obj, user
 		LoginFail(key)
 		LoginPeerFail(ip)
 		WriteErrC(w, http.StatusForbidden, "setup_code_invalid", "设置码不正确：请查看应用数据目录下的 setup-code.txt（仅本机可读，设置成功后自动删除）", nil)
-		return "", false
+		return "", false, ""
 	}
 	// 接受 username + password + 可选的 music_dirs + listen_port。
 	if e := PasswordPolicyErrorC(pass); e != nil {
 		WriteErrE(w, 400, e, "password_policy_invalid")
-		return "", false
+		return "", false, ""
 	}
 	wantUser := user
 	if wantUser == "" {
@@ -119,8 +123,34 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body core.Obj, user
 	dirs := firstSetupMusicDirs(body)
 	// 原子写入：走 store.UpdateConfig 的 cfgMu，与并发的 /api/config 保存
 	// 序列化，避免两边各自读旧快照后互相覆盖。
+	err := persistFirstSetup(wantUser, pass, dirs)
+	if errors.Is(err, errFirstSetupDone) {
+		WriteErrC(w, 409, "first_setup_done", "已完成首次设置，请直接登录", nil)
+		return "", false, ""
+	}
+	if err != nil {
+		WriteErrC(w, 500, "config_save_failed", "保存配置失败："+err.Error(), causeDetail(err))
+		return "", false, ""
+	}
+	// 设置码是一次性的：落盘成功后再删除，避免保存失败把主人锁在门外。
+	store.RemoveSetupCodeFile()
+	store.RemoveInitialPasswordFile()
+	// 锁已在 UpdateConfig 返回后释放，这里不能再 Unlock（会 fatal）。
+	var setupWarn string
+	if err := firstSetupWritePort(body); err != nil {
+		// 凭据已保存、设置码已删：不回滚（既成事实），但必须把端口未生效透出，
+		// 避免用户按新端口访问失败却没有任何提示。
+		store.Logf("WARN", "First setup saved credentials but the port file was not written: "+err.Error())
+		setupWarn = "凭据已保存，但监听端口写入失败，请检查数据目录可写性后手动配置端口"
+	}
+	return wantUser, true, setupWarn
+}
+
+// persistFirstSetup 在首设互斥锁保护下写入凭据与音乐目录；若已设置凭据则返回 errFirstSetupDone。
+func persistFirstSetup(wantUser, pass string, dirs []interface{}) error {
 	firstSetupMu.Lock()
-	err := store.UpdateConfig(func(cfg2 core.Obj) error {
+	defer firstSetupMu.Unlock()
+	return store.UpdateConfig(func(cfg2 core.Obj) error {
 		if _, has2 := store.AuthOf(cfg2); has2 {
 			return errFirstSetupDone
 		}
@@ -132,21 +162,6 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body core.Obj, user
 		}
 		return nil
 	})
-	firstSetupMu.Unlock()
-	if errors.Is(err, errFirstSetupDone) {
-		WriteErrC(w, 409, "first_setup_done", "已完成首次设置，请直接登录", nil)
-		return "", false
-	}
-	if err != nil {
-		WriteErrC(w, 500, "config_save_failed", "保存配置失败："+err.Error(), causeDetail(err))
-		return "", false
-	}
-	// 设置码是一次性的：落盘成功后再删除，避免保存失败把主人锁在门外。
-	store.RemoveSetupCodeFile()
-	store.RemoveInitialPasswordFile()
-	// 锁已在 UpdateConfig 返回后释放，这里不能再 Unlock（会 fatal）。
-	firstSetupWritePort(body)
-	return wantUser, true
 }
 
 // firstSetupMusicDirs 过滤首次设置时提交的音乐目录，非法或空的目录直接丢弃。
@@ -165,17 +180,42 @@ func firstSetupMusicDirs(body core.Obj) []interface{} {
 	return dirs
 }
 
-// firstSetupWritePort 处理可选的监听端口：写到 port 文件，重启后生效。
-func firstSetupWritePort(body core.Obj) {
+// firstSetupWritePort 处理可选的监听端口：先写唯一临时文件再原子 rename 到 port。
+// 返回写入错误：首设凭据已落盘、设置码已删，端口写失败不能再静默吞掉，否则用户
+// 按新端口访问会失败且界面无提示。
+func firstSetupWritePort(body core.Obj) error {
 	v, ok := body["listen_port"]
 	if !ok {
-		return
+		return nil
 	}
 	port := int(core.NumOr(v, 0))
 	if port < 1 || port > 65535 {
-		return
+		return nil
 	}
-	_ = os.WriteFile(filepath.Join(store.DataDir(), "port"), []byte(core.Str(port)), 0o600)
+	portFile := filepath.Join(store.DataDir(), "port")
+	f, err := os.CreateTemp(store.DataDir(), "port-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	if _, err := f.WriteString(core.Str(port)); err != nil {
+		_ = f.Close()
+		_ = os.Remove(name)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	if err := os.Chmod(name, 0o600); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, portFile); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return nil
 }
 
 // loginVerifyCredentials 校验既有管理员凭据；ok=false 表示已回写错误响应。

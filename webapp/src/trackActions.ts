@@ -6,6 +6,7 @@
  */
 import { post } from "./api/client";
 import { t as tr } from "./i18n";
+import { useAuth } from "./stores/auth";
 import { useLibrary } from "./stores/library";
 import { useStatus } from "./stores/status";
 import { useUi } from "./stores/ui";
@@ -158,6 +159,15 @@ export function trackMenuItems(
   // 同步动作（人工标记）自己会刷新。这里提交后不再立刻 reload 旧数据。
   const wrap = (fn: () => Promise<void>) => () => void fn();
   const lyric = hasLyric(t);
+  // 只读访客不展示任何写盘/改标签/标记入口；后端 RequireWrite/ViewerReadOnly 仍兜底拦截。
+  if (useAuth.getState().viewer) {
+    return [
+      ...(opts.onPreviewLyric
+        ? [{ label: "预览歌词", onSelect: opts.onPreviewLyric, hint: "只读：看歌词原文、编码与是否需要转码" }]
+        : []),
+      ...(t.album_id && opts.onOpenAlbum ? [{ label: "查看专辑", onSelect: opts.onOpenAlbum }] : []),
+    ];
+  }
 
   return [
     // 两个只读入口：先看歌词原文/编码，或查试听为什么放不出来，再决定要不要改。

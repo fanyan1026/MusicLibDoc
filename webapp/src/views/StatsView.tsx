@@ -10,6 +10,7 @@ import { useStatus } from "../stores/status";
 import { Empty } from "../components";
 import { get, post } from "../api/client";
 import { useUi } from "../stores/ui";
+import { useAuth } from "../stores/auth";
 import { t, trIssue } from "../i18n";
 import { t as __t } from "../i18n";
 
@@ -116,6 +117,7 @@ function Bars({ rows, tone = "", showPct = true, translateLabel = true }: { rows
 }
 
 export default function StatsView() {
+  const viewer = useAuth((s) => s.viewer);
   const albums = useLibrary((s) => s.albums);
   const stats = useStatus((s) => s.stats);
   const libRev = useLibrary((s) => s.revision);
@@ -203,21 +205,23 @@ export default function StatsView() {
           </p>
         </div>
         <div className="pane-actions">
-          <button
-            className="btn"
-            disabled={!computed.issues.length}
-            onClick={async () => {
-              if (!window.confirm(t("对全库中命中这些问题的曲目执行自动修复？会原地写歌词与标签。"))) return;
-              try {
-                await post("/api/fix/quick", { codes: computed.issues.map((i) => i.code) });
-                useUi.getState().toastOk("已提交批量修复，进度见任务条");
-              } catch (e) {
-                useUi.getState().toastErr((e as Error).message);
-              }
-            }}
-          >
-            {t("按问题类型批量修复")}
-          </button>
+          {!viewer ? (
+            <button
+              className="btn"
+              disabled={!computed.issues.length}
+              onClick={async () => {
+                if (!window.confirm(t("对全库中命中这些问题的曲目执行自动修复？会原地写歌词与标签。"))) return;
+                try {
+                  await post("/api/fix/quick", { codes: computed.issues.map((i) => i.code) });
+                  useUi.getState().toastOk("已提交批量修复，进度见任务条");
+                } catch (e) {
+                  useUi.getState().toastErr((e as Error).message);
+                }
+              }}
+            >
+              {t("按问题类型批量修复")}
+            </button>
+          ) : null}
         </div>
       </header>
 

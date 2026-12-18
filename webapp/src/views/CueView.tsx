@@ -9,10 +9,12 @@ import { post } from "../api/client";
 import { Badge, Empty } from "../components";
 import { useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
+import { useAuth } from "../stores/auth";
 import { t } from "../i18n";
 import { t as __t } from "../i18n";
 
 export default function CueView() {
+  const viewer = useAuth((s) => s.viewer);
   const { cueItems, cueError, cueLoading, loadCue } = useTools();
   const [busyKey, setBusyKey] = useState("");
 
@@ -73,27 +75,31 @@ export default function CueView() {
                   {bad ? <Badge kind="bad">{__t(String(bad))}</Badge> : null}
                 </div>
                 <div className="row-actions">
-                  {mode !== "split" ? (
-                    <button
-                      className="btn tiny"
-                      disabled={busyKey === key || !!bad || mode !== "tag"}
-                      title={__t(mode !== "tag" ? "只有「一轨一个文件」的 cue 才需要补标签" : "")}
-                      onClick={() => void act(key, "/api/cue/tag", { cue }, "已按 cue 写入标签")}
-                    >
-                      {__t("写标签")}</button>
-                  ) : null}
-                  {mode !== "tag" ? (
-                    <button
-                      className="btn tiny primary"
-                      disabled={busyKey === key || !!bad || !audio}
-                      title={__t(!audio ? "缺少整轨音频" : "")}
-                      onClick={() => {
-                        if (!window.confirm(t("把 {file} 分割成单曲？原整轨会保留。", { file: cue.split(/[\\/]/).pop() || "" }))) return;
-                        // 后端 /api/cue/split 同时要求 cue 与 audio，缺 audio 会 400 cue_path_missing。
-                        void act(key, "/api/cue/split", { cue, audio, out_dir: String(it.out_dir || "") }, "已开始分割，进度见任务条");
-                      }}
-                    >
-                      {__t("分割")}</button>
+                  {!viewer ? (
+                    <>
+                      {mode !== "split" ? (
+                        <button
+                          className="btn tiny"
+                          disabled={busyKey === key || !!bad || mode !== "tag"}
+                          title={__t(mode !== "tag" ? "只有「一轨一个文件」的 cue 才需要补标签" : "")}
+                          onClick={() => void act(key, "/api/cue/tag", { cue }, "已按 cue 写入标签")}
+                        >
+                          {__t("写标签")}</button>
+                      ) : null}
+                      {mode !== "tag" ? (
+                        <button
+                          className="btn tiny primary"
+                          disabled={busyKey === key || !!bad || !audio}
+                          title={__t(!audio ? "缺少整轨音频" : "")}
+                          onClick={() => {
+                            if (!window.confirm(t("把 {file} 分割成单曲？原整轨会保留。", { file: cue.split(/[\\/]/).pop() || "" }))) return;
+                            // 后端 /api/cue/split 同时要求 cue 与 audio，缺 audio 会 400 cue_path_missing。
+                            void act(key, "/api/cue/split", { cue, audio, out_dir: String(it.out_dir || "") }, "已开始分割，进度见任务条");
+                          }}
+                        >
+                          {__t("分割")}</button>
+                      ) : null}
+                    </>
                   ) : null}
                 </div>
               </div>

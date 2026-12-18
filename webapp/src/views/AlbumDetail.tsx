@@ -14,6 +14,7 @@ import { AlbumScrapePreview, AlbumVersionPicker, LyricPreviewModal } from "./Alb
 import { trackMenuItems } from "../trackActions";
 import { useUi } from "../stores/ui";
 import { useLibrary } from "../stores/library";
+import { useAuth } from "../stores/auth";
 import type { Album, Track } from "../api/types";
 import { n, s, type Row } from "./album/common";
 import { LyricEditor } from "./album/LyricEditor";
@@ -25,6 +26,8 @@ import { t, trIssue } from "../i18n";
 import { t as __t } from "../i18n";
 
 export default function AlbumDetail({ id, onClose }: { id: string; onClose: () => void }) {
+  // 只读访客：不展示任何改标签/匹配/修复/写入入口，后端仍兜底拦截。
+  const viewer = useAuth((s) => s.viewer);
   // 曲库刷新（含后台任务结束后的统一失效）会递增 revision，详情随之重取。
   const libRev = useLibrary((s) => s.revision);
   const { data, error, loading, reload } = useAsync<{ album: Album }>(
@@ -81,7 +84,7 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
       subtitle={album ? `${album.artist} · ${album.dir || ""}` : ""}
       onClose={onClose}
       footer={
-        album ? (
+        album && !viewer ? (
           <>
             {matched ? (
               <button className="btn ghost" onClick={() => void unmatched()} title={__t("只清匹配信息，不动文件与标签")}>
@@ -161,25 +164,29 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
                     <div className="track-actions">
                       <ActionStrip
                         items={[
-                          {
-                            label: "智能匹配",
-                            onSelect: () => setCandTrack(t),
-                            hint: "多源检索并评估歌词，命中后写入",
-                          },
+                          ...(viewer
+                            ? []
+                            : [
+                                {
+                                  label: "智能匹配",
+                                  onSelect: () => setCandTrack(t),
+                                  hint: "多源检索并评估歌词，命中后写入",
+                                },
+                                {
+                                  label: "编辑歌词",
+                                  onSelect: () => setLyricTrack(t),
+                                  hint: "编辑这首歌的 .lrc 并保存",
+                                },
+                                {
+                                  label: "编辑标签",
+                                  onSelect: () => setTagTrack(t),
+                                  hint: "只改这一首标题/演唱者/专辑/轨号",
+                                },
+                              ]),
                           {
                             label: playing === t.id ? "停止试听" : "试听核对",
                             onSelect: () => setPlaying(playing === t.id ? null : t.id),
                             hint: "边听边核对歌词时间轴",
-                          },
-                          {
-                            label: "编辑歌词",
-                            onSelect: () => setLyricTrack(t),
-                            hint: "编辑这首歌的 .lrc 并保存",
-                          },
-                          {
-                            label: "编辑标签",
-                            onSelect: () => setTagTrack(t),
-                            hint: "只改这一首标题/演唱者/专辑/轨号",
                           },
                           {
                             label: "频谱",

@@ -18,6 +18,7 @@ import AlbumDetail, { stateBadge } from "./AlbumDetail";
 import { AlbumPreviewModal } from "./album/AlbumPreviewModal";
 import { AlbumVersionPicker } from "./AlbumExtra";
 import { useLibrary } from "../stores/library";
+import { useAuth } from "../stores/auth";
 import type { Album, Job } from "../api/types";
 import { t as __t } from "../i18n";
 
@@ -56,6 +57,8 @@ function albumMatch(al: Album, filter: Filter): boolean {
 }
 
 export default function AlbumsView() {
+  // 只读访客：不展示任何批量/行内写操作入口，后端仍兜底拦截。
+  const viewer = useAuth((s) => s.viewer);
   const albums = useLibrary((s) => s.albums);
   const loading = useLibrary((s) => s.loading);
   const error = useLibrary((s) => s.error);
@@ -199,50 +202,54 @@ export default function AlbumsView() {
           </p>
         </div>
         <div className="pane-actions">
-          <button className="btn ghost" disabled={!filtered.length} onClick={() => selectAll(true)}>
-            {__t(`全选专辑（${filtered.length} 张）`)}
-          </button>
-          <button className="btn ghost" disabled={!selCount} onClick={() => selectAll(false)}>
-            {__t("取消全选")}</button>
-          <span className="sep" />
-          <button
-            className="btn ghost"
-            disabled={!selCount || !!busy}
-            onClick={() => void run("自动匹配所选", "/api/albums/resolve", {})}
-            title={__t("按勾选的专辑批量自动检索平台并绑定，只建映射、不下载歌词")}
-          >
-            {__t("自动匹配所选")}</button>
-          <button
-            className="btn"
-            disabled={!selCount || !!busy}
-            onClick={() => void run("下载歌词", "/api/download", { mode: "missing" })}
-          >
-            {__t("下载歌词")}</button>
-          <button
-            className="btn ghost"
-            disabled={!selCount || !!busy}
-            onClick={() => void run("整理所选", "/api/auto", {})}
-          >
-            {__t("整理所选")}</button>
-          <button
-            className="btn ghost"
-            disabled={!selCount || !!busy}
-            onClick={() => void run("核对歌词", "/api/verify", {})}
-          >
-            {__t("核对歌词")}</button>
-          <button
-            className="btn ghost"
-            disabled={!selCount || !!busy}
-            onClick={() => void run("刮削标签", "/api/auto", tagBody)}
-          >
-            {__t("刮削标签")}</button>
+          {!viewer ? (
+            <>
+              <button className="btn ghost" disabled={!filtered.length} onClick={() => selectAll(true)}>
+                {__t(`全选专辑（${filtered.length} 张）`)}
+              </button>
+              <button className="btn ghost" disabled={!selCount} onClick={() => selectAll(false)}>
+                {__t("取消全选")}</button>
+              <span className="sep" />
+              <button
+                className="btn ghost"
+                disabled={!selCount || !!busy}
+                onClick={() => void run("自动匹配所选", "/api/albums/resolve", {})}
+                title={__t("按勾选的专辑批量自动检索平台并绑定，只建映射、不下载歌词")}
+              >
+                {__t("自动匹配所选")}</button>
+              <button
+                className="btn"
+                disabled={!selCount || !!busy}
+                onClick={() => void run("下载歌词", "/api/download", { mode: "missing" })}
+              >
+                {__t("下载歌词")}</button>
+              <button
+                className="btn ghost"
+                disabled={!selCount || !!busy}
+                onClick={() => void run("整理所选", "/api/auto", {})}
+              >
+                {__t("整理所选")}</button>
+              <button
+                className="btn ghost"
+                disabled={!selCount || !!busy}
+                onClick={() => void run("核对歌词", "/api/verify", {})}
+              >
+                {__t("核对歌词")}</button>
+              <button
+                className="btn ghost"
+                disabled={!selCount || !!busy}
+                onClick={() => void run("刮削标签", "/api/auto", tagBody)}
+              >
+                {__t("刮削标签")}</button>
+              <span className="sep" />
+              <button className="btn ghost" disabled={!!busy} onClick={() => void runLossless(false)} title={__t("整库按需检测：只测还没测过的")}>
+                {__t("无损检测")}</button>
+              <button className="btn ghost" disabled={!!busy} onClick={() => void runLossless(true)} title={__t("整库强制重测，已测过的也重来")}>
+                {__t("重新检测")}</button>
+            </>
+          ) : null}
           <button className="btn ghost" onClick={() => void loadLibrary()}>
             {__t("刷新列表")}</button>
-          <span className="sep" />
-          <button className="btn ghost" disabled={!!busy} onClick={() => void runLossless(false)} title={__t("整库按需检测：只测还没测过的")}>
-            {__t("无损检测")}</button>
-          <button className="btn ghost" disabled={!!busy} onClick={() => void runLossless(true)} title={__t("整库强制重测，已测过的也重来")}>
-            {__t("重新检测")}</button>
           {(artist || dir) ? (
             <button
               className="btn ghost"
@@ -302,6 +309,7 @@ export default function AlbumsView() {
                 <button
                   className="btn tiny span2"
                   disabled={cardBusy}
+                  hidden={viewer}
                   title={__t("手动匹配这一张：可改专辑名/歌手/平台再查，只建立平台专辑映射，不下载歌词")}
                   onClick={() => setMatchId(al.id)}
                 >
@@ -312,6 +320,7 @@ export default function AlbumsView() {
                 <button
                   className="btn tiny"
                   disabled={cardBusy || !matched}
+                  hidden={viewer}
                   title={__t(matched ? "手动选择：打开歌词列表，勾选要写盘的曲目再下载" : "先点「匹配专辑」")}
                   onClick={() => {
                     setPreviewTitle("下载歌词");
@@ -319,7 +328,7 @@ export default function AlbumsView() {
                   }}
                 >
                   {__t("下载歌词")}</button>
-                {matched ? (
+                {matched && !viewer ? (
                   <button
                     className="btn tiny ghost"
                     disabled={cardBusy}
@@ -330,16 +339,17 @@ export default function AlbumsView() {
                 <button
                   className="btn tiny ghost"
                   disabled={cardBusy || !matched}
+                  title={__t(matched ? "打开即逐首检索，本地与平台歌词无论差异大小都并排显示" : "先点「匹配专辑」")}
                   onClick={() => {
                     setPreviewTitle("歌词对比");
                     setPreviewId(al.id);
                   }}
-                  title={__t(matched ? "打开即逐首检索，本地与平台歌词无论差异大小都并排显示" : "先点「匹配专辑」")}
                 >
                   {__t("歌词对比")}</button>
                 <button
                   className="btn tiny ghost span2"
                   disabled={cardBusy}
+                  hidden={viewer}
                   onClick={() => void runOne(al, "刮削标签", "/api/auto", tagBody)}
                 >
                   {__t("刮削标签")}</button>

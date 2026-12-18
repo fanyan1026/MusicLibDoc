@@ -10,6 +10,7 @@ import { get, post } from "../api/client";
 import { Badge, Empty, SpectrumModal } from "../components";
 import { useLibrary } from "../stores/library";
 import { useUi } from "../stores/ui";
+import { useAuth } from "../stores/auth";
 import type { Track } from "../api/types";
 import { t as __t } from "../i18n";
 
@@ -42,6 +43,7 @@ function verdictBadge(level: string) {
 }
 
 export default function LosslessView() {
+  const viewer = useAuth((s) => s.viewer);
   const libRev = useLibrary((s) => s.revision);
   const [filter, setFilter] = useState<"all" | "fake" | "suspect" | "real" | "unchecked">("all");
   const [page, setPage] = useState(0);
@@ -108,8 +110,10 @@ export default function LosslessView() {
           <p className="muted">{__t(`${counts.total} 首 · 无损 ${counts.real} · 可疑 ${counts.suspect} · 假无损 ${counts.fake} · 未检测 ${counts.unchecked}`)}</p>
         </div>
         <div className="pane-actions">
-          <button className="btn primary" disabled={busy} onClick={() => void run()}>
-            {__t("重新检测")}</button>
+          {!viewer ? (
+            <button className="btn primary" disabled={busy} onClick={() => void run()}>
+              {__t("重新检测")}</button>
+          ) : null}
         </div>
       </header>
 

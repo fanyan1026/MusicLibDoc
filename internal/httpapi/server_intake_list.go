@@ -90,17 +90,20 @@ func intakeTracksByPath() map[string]core.Obj {
 
 // intakeItem 把一条账本记录转成前端条目，命中曲库时再补曲目状态。
 func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tracks map[string]core.Obj) core.Obj {
+	// 备注文本与结构化参数里可能嵌着 src/dst 绝对路径：连同顶层路径字段一起，
+	// 对只读访客脱敏，避免访客从备注反推出音乐库/待整理目录的绝对路径。
+	hints := append([]string{e.Src, e.Dst}, e.Sidecars...)
 	o := core.Obj{
 		"id": e.ID, "at": e.At, "source": e.Source,
 		"src": viewerPath(r, e.Src), "dst": viewerPath(r, e.Dst), "size": e.Size,
 		// path 是前端「改标签 / 改路径」用的当前文件路径。接口早期只给 dst，
 		// 工作台按 path 禁用按钮，导致最近入库的「改标签」永远点不动。
 		"path":   viewerPath(r, e.Dst),
-		"status": e.Status, "note": e.Note, "review": e.Review,
+		"status": e.Status, "note": maskViewerNoteText(r, e.Note, hints...), "review": e.Review,
 		"job_id": e.JobID,
 	}
 	if len(e.NoteParts) > 0 {
-		o["note_parts"] = intakeNoteParts(e.NoteParts)
+		o["note_parts"] = maskViewerNoteParts(r, e.NoteParts, hints...)
 	}
 	key := intakeAlbumKey(e.Dst)
 	// album_key 用来把同一专辑目录的条目归到一起。管理员仍拿完整路径兼容旧前端；
@@ -138,13 +141,56 @@ func viewerAlbumKey(r *http.Request, key string) string {
 	return "album-" + hex.EncodeToString(sum[:8])
 }
 
-// intakeNoteParts 把结构化备注片段转成前端格式。
-func intakeNoteParts(parts []intake.NotePart) []interface{} {
+// viewerPathParamKeys 是备注结构化参数里承载文件/目录路径的键。
+var viewerPathParamKeys = map[string]bool{"path": true, "src": true, "dst": true}
+
+// maskViewerNoteText 把备注自由文本里出现的已知绝对路径替换成文件名；仅对只读访客，
+// 管理员/本机登录原样保留便于诊断。
+func maskViewerNoteText(r *http.Request, text string, hints ...string) string {
+	if text == "" || !GatewayViewer(r) {
+		return text
+	}
+	for _, h := range hints {
+		if h == "" || !strings.Contains(text, h) {
+			continue
+		}
+		text = strings.ReplaceAll(text, h, filepath.Base(h))
+	}
+	return text
+}
+
+// maskViewerNoteParams 脱敏结构化备注参数：路径键只留文件名，错误描述里出现的已知路径
+// 一并替换为文件名；仅对只读访客。
+func maskViewerNoteParams(r *http.Request, params core.Obj, hints ...string) core.Obj {
+	if len(params) == 0 || !GatewayViewer(r) {
+		return params
+	}
+	out := make(core.Obj, len(params))
+	for k, v := range params {
+		s, ok := v.(string)
+		if !ok {
+			out[k] = v
+			continue
+		}
+		if viewerPathParamKeys[k] {
+			out[k] = viewerPath(r, s)
+		} else {
+			out[k] = maskViewerNoteText(r, s, hints...)
+		}
+	}
+	return out
+}
+
+// maskViewerNoteParts 逐段脱敏结构化备注：文本与参数都不向只读访客暴露绝对路径。
+func maskViewerNoteParts(r *http.Request, parts []intake.NotePart, hints ...string) []interface{} {
+	if len(parts) == 0 {
+		return nil
+	}
 	out := make([]interface{}, 0, len(parts))
 	for _, p := range parts {
-		part := core.Obj{"note_code": p.Code, "text": p.Text}
-		if len(p.Params) > 0 {
-			part["note_params"] = p.Params
+		part := core.Obj{"note_code": p.Code, "text": maskViewerNoteText(r, p.Text, hints...)}
+		if cleaned := maskViewerNoteParams(r, p.Params, hints...); len(cleaned) > 0 {
+			part["note_params"] = cleaned
 		}
 		out = append(out, part)
 	}

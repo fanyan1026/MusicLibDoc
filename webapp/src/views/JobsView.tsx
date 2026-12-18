@@ -9,6 +9,7 @@ import { get, post } from "../api/client";
 import { Badge, Empty, useAsync } from "../components";
 import { useStatus, liveJob, isScanJob, jobPercent } from "../stores/status";
 import { useUi } from "../stores/ui";
+import { useAuth } from "../stores/auth";
 import type { AuditItem } from "../api/types";
 import { t, trAuditAction } from "../i18n";
 import { t as __t } from "../i18n";
@@ -17,6 +18,8 @@ import { t as __t } from "../i18n";
 type JobsPayload = { running?: Array<{ title?: string; kind?: string }> | null; queued?: unknown[] | number | null; scan_busy?: boolean };
 
 export default function JobsView() {
+  // 只读访客：不展示扫描/整理/核对/取消/重试等写入口，后端仍兜底拦截。
+  const viewer = useAuth((s) => s.viewer);
   const job = useStatus(liveJob);
   const scanBusy = useStatus((s) => (s.running || []).some((j) => isScanJob(j)));
   const [busy, setBusy] = useState(false);
@@ -74,31 +77,35 @@ export default function JobsView() {
         <div className="pane-actions">
           <button className="btn ghost" onClick={() => jobs.reload()}>
             {__t("刷新")}</button>
-          <button className="btn" disabled={busy || scanBusy} onClick={() => void act("/api/scan", { bi: "std" }, "已开始扫描")}>
-            {__t("扫描")}</button>
-          <button
-            className="btn"
-            disabled={busy || scanBusy}
-            title={__t("忽略已有索引，整库全量重扫")}
-            onClick={() => {
-              if (!window.confirm(t("强制重新扫描会忽略已有索引，把整库文件重新扫一遍，比较慢。继续？"))) return;
-              void act("/api/scan", { bi: "std", full: true }, "已开始强制全量重扫");
-            }}
-          >
-            {__t("强制重新扫描")}</button>
-          <button className="btn" disabled={busy} onClick={() => void act("/api/auto", {}, "已开始全自动整理")}>
-            {__t("全自动整理")}</button>
-          <button className="btn" disabled={busy} onClick={() => void act("/api/auto-scrape", {}, "已开始检查新增/变更")}>
-            {__t("检查新增/变更")}</button>
-          <button
-            className="btn ghost"
-            disabled={busy}
-            onClick={() => {
-              if (!window.confirm(t("整库核对会逐首联网比对歌词内容，可能很久。继续？"))) return;
-              void act("/api/verify", {}, "已开始核对歌词内容");
-            }}
-          >
-            {__t("核对歌词")}</button>
+          {!viewer ? (
+            <>
+              <button className="btn" disabled={busy || scanBusy} onClick={() => void act("/api/scan", { bi: "std" }, "已开始扫描")}>
+                {__t("扫描")}</button>
+              <button
+                className="btn"
+                disabled={busy || scanBusy}
+                title={__t("忽略已有索引，整库全量重扫")}
+                onClick={() => {
+                  if (!window.confirm(t("强制重新扫描会忽略已有索引，把整库文件重新扫一遍，比较慢。继续？"))) return;
+                  void act("/api/scan", { bi: "std", full: true }, "已开始强制全量重扫");
+                }}
+              >
+                {__t("强制重新扫描")}</button>
+              <button className="btn" disabled={busy} onClick={() => void act("/api/auto", {}, "已开始全自动整理")}>
+                {__t("全自动整理")}</button>
+              <button className="btn" disabled={busy} onClick={() => void act("/api/auto-scrape", {}, "已开始检查新增/变更")}>
+                {__t("检查新增/变更")}</button>
+              <button
+                className="btn ghost"
+                disabled={busy}
+                onClick={() => {
+                  if (!window.confirm(t("整库核对会逐首联网比对歌词内容，可能很久。继续？"))) return;
+                  void act("/api/verify", {}, "已开始核对歌词内容");
+                }}
+              >
+                {__t("核对歌词")}</button>
+            </>
+          ) : null}
         </div>
       </header>
 
@@ -110,13 +117,15 @@ export default function JobsView() {
               <span className="muted">{__t(` ${job.message || job.stage || ""}`)}</span>
             </div>
             <div className="row-actions">
-              {running ? (
-                <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/cancel", { id: job.id }, "已请求取消")}>
-                  {__t("取消")}</button>
-              ) : (
-                <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, "已重试")}>
-                  {__t("重试")}</button>
-              )}
+              {!viewer ? (
+                running ? (
+                  <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/cancel", { id: job.id }, "已请求取消")}>
+                    {__t("取消")}</button>
+                ) : (
+                  <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, "已重试")}>
+                    {__t("重试")}</button>
+                )
+              ) : null}
               <button className="btn tiny" onClick={() => setExpanded((v) => !v)}>
                 {__t(expanded ? "收起日志" : "看日志")}
               </button>

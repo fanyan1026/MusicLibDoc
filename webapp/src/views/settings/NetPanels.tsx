@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { get, post } from "../../api/client";
 import { Field } from "../../components";
 import { useUi } from "../../stores/ui";
+import { useAuth } from "../../stores/auth";
 import { t as __t } from "../../i18n";
 
 const s = (v: unknown) => (v == null ? "" : String(v));
@@ -115,6 +116,7 @@ export function NetProbePanel() {
 
 /** Cookie：只看是否已保存（长度），不回显明文；可输入新值临时检测或清除。 */
 export function CookiePanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [list, setList] = useState<SourceItem[]>([]);
   const [saved, setSaved] = useState<Row>({});
   const [inputs, setInputs] = useState<Record<string, string>>({});
@@ -208,13 +210,14 @@ export function CookiePanel() {
                   className="input mono"
                   placeholder={__t(isSaved ? "已保存（留空沿用）" : "粘贴 Cookie")}
                   value={inputs[key] || ""}
+                  disabled={viewer}
                   onChange={(e) => setInputs((x) => ({ ...x, [key]: e.target.value }))}
                 />
                 <button className="btn ghost" disabled={!!busy} onClick={() => void check(key)}>
                   {__t("检测")}</button>
-                <button className="btn ghost" disabled={!!busy} onClick={() => void save(key)}>
+                <button className="btn ghost" disabled={!!busy} hidden={viewer} onClick={() => void save(key)}>
                   {__t("保存")}</button>
-                <button className="btn ghost" disabled={!!busy || !isSaved} onClick={() => void clear(key)}>
+                <button className="btn ghost" disabled={!!busy || !isSaved} hidden={viewer} onClick={() => void clear(key)}>
                   {__t("清除")}</button>
               </div>
             </Field>
