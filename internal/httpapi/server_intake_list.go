@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -142,10 +143,25 @@ func viewerAlbumKey(r *http.Request, key string) string {
 }
 
 // viewerPathParamKeys 是备注结构化参数里承载文件/目录路径的键。
-var viewerPathParamKeys = map[string]bool{"path": true, "src": true, "dst": true}
+var viewerPathParamKeys = map[string]bool{
+	"path": true, "src": true, "dst": true, "backup": true, "dir": true,
+}
 
-// maskViewerNoteText 把备注自由文本里出现的已知绝对路径替换成文件名；仅对只读访客，
-// 管理员/本机登录原样保留便于诊断。
+// 备注自由文本里可能出现的绝对路径形态：Windows 盘符（C:\... 或 C:/...）、
+// UNC（\\server\share\...）、Unix 绝对路径（/home/...）。hints 只覆盖已落位的
+// src/dst/sidecars，sidecar 失败的新目标路径不在 hints 内，必须靠正则兜底。
+var (
+	winAbsPathRe  = regexp.MustCompile(`(?i)(?:\\\\[^\s\\/]+\\[^\s\\/]+|[A-Za-z]:)[^\s/\\]*(?:[/\\][^\s/\\]*)*`)
+	unixAbsPathRe = regexp.MustCompile(`/[\p{L}0-9._\-~()@#%&+=,;]+(?:[/\\][\p{L}0-9._\-~()@#%&+=,;]*)*`)
+)
+
+// maskPathBase 把一段匹配到的绝对路径收成文件名；尾部目录分隔符先去掉再取 Base。
+func maskPathBase(p string) string {
+	return filepath.Base(strings.TrimRight(p, `/\`))
+}
+
+// maskViewerNoteText 把备注自由文本里出现的绝对路径替换成文件名；仅对只读访客，
+// 管理员/本机登录原样保留便于诊断。hints 内已知路径优先替换，再按任意绝对路径形态兜底。
 func maskViewerNoteText(r *http.Request, text string, hints ...string) string {
 	if text == "" || !GatewayViewer(r) {
 		return text
@@ -156,7 +172,31 @@ func maskViewerNoteText(r *http.Request, text string, hints ...string) string {
 		}
 		text = strings.ReplaceAll(text, h, filepath.Base(h))
 	}
+	text = winAbsPathRe.ReplaceAllStringFunc(text, maskPathBase)
+	text = unixAbsPathRe.ReplaceAllStringFunc(text, maskPathBase)
 	return text
+}
+
+// maskViewerParamValue 递归脱敏结构化备注参数：路径键只留文件名，其余字符串走文本正则，
+// 嵌套对象/数组继续向下展开；仅对只读访客。
+func maskViewerParamValue(r *http.Request, key string, v interface{}, hints ...string) interface{} {
+	switch t := v.(type) {
+	case string:
+		if viewerPathParamKeys[key] {
+			return viewerPath(r, t)
+		}
+		return maskViewerNoteText(r, t, hints...)
+	case core.Obj:
+		return maskViewerNoteParams(r, t, hints...)
+	case []interface{}:
+		out := make([]interface{}, len(t))
+		for i, x := range t {
+			out[i] = maskViewerParamValue(r, key, x, hints...)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 // maskViewerNoteParams 脱敏结构化备注参数：路径键只留文件名，错误描述里出现的已知路径
@@ -167,16 +207,7 @@ func maskViewerNoteParams(r *http.Request, params core.Obj, hints ...string) cor
 	}
 	out := make(core.Obj, len(params))
 	for k, v := range params {
-		s, ok := v.(string)
-		if !ok {
-			out[k] = v
-			continue
-		}
-		if viewerPathParamKeys[k] {
-			out[k] = viewerPath(r, s)
-		} else {
-			out[k] = maskViewerNoteText(r, s, hints...)
-		}
+		out[k] = maskViewerParamValue(r, k, v, hints...)
 	}
 	return out
 }

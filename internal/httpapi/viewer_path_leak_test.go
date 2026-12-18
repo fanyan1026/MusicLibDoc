@@ -152,6 +152,47 @@ func TestIntakeNoteHidesPathFromViewer(t *testing.T) {
 	}
 }
 
+// sidecar 失败的新目标路径不在 Src/Dst/Sidecars（未落位），hints 覆盖不到；
+// 备注文本与结构化参数必须按任意绝对路径形态脱敏，不能把新目标目录漏给只读访客。
+func TestIntakeNoteHidesUnlistedTargetFromViewer(t *testing.T) {
+	httpapiEnv(t)
+	root := t.TempDir()
+	newDir := filepath.Join(root, "newlib")
+	newDst := filepath.Join(newDir, "歌.lrc")
+	e := intake.Entry{
+		Src:    filepath.Join(root, "inbox", "歌.mp3"),
+		Dst:    filepath.Join(root, "lib", "歌.mp3"),
+		Status: intake.StatusPlaced,
+		Note:   "封面复制失败，新目标：" + newDst,
+		NoteParts: []intake.NotePart{
+			{Text: "封面复制失败：" + newDst, Code: "organize_cover_target_appeared",
+				Params: core.Obj{
+					"detail": "打开 " + newDst + " 时目标已存在",
+					"dir":    newDir,
+					"nested": core.Obj{"path": newDst},
+					"alt":    []interface{}{newDst},
+				}},
+		},
+	}
+
+	viewer := viewerGetRequest("/api/intake/recent")
+	vItem := intakeItem(viewer, e, nil, nil)
+	vRaw, _ := json.Marshal(vItem)
+	if strings.Contains(string(vRaw), newDir) {
+		t.Fatalf("访客泄露未落位新目标目录：%s", vRaw)
+	}
+	if !strings.Contains(string(vRaw), filepath.Base(newDst)) {
+		t.Fatalf("访客应保留文件名，实际 %s", vRaw)
+	}
+
+	// 管理员保留完整新目标路径用于排障。
+	admin := newAdminRequest(http.MethodGet, "/api/intake/recent", "")
+	aItem := intakeItem(admin, e, nil, nil)
+	if !strings.Contains(core.Str(aItem["note"]), newDst) {
+		t.Fatalf("管理员 note 应保留新目标路径：%q", aItem["note"])
+	}
+}
+
 // CUE 列表的错误分支也不能把配置的完整目录路径回给只读访客。
 func TestCueListErrorHidesPathFromViewer(t *testing.T) {
 	httpapiEnv(t)

@@ -339,6 +339,7 @@ export default function AlbumsView() {
                 <button
                   className="btn tiny ghost"
                   disabled={cardBusy || !matched}
+                  hidden={viewer}
                   title={__t(matched ? "打开即逐首检索，本地与平台歌词无论差异大小都并排显示" : "先点「匹配专辑」")}
                   onClick={() => {
                     setPreviewTitle("歌词对比");

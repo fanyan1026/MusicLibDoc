@@ -936,6 +936,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "正在恢复…": "Restoring…",
     "修改失败": "Change failed",
     "初始密码已修改，正在进入主界面…": "Initial password changed; entering the main UI…",
+    "进入主界面": "Enter the main UI",
     "新密码不能与初始密码相同": "The new password cannot equal the initial password",
     "两次输入的新密码不一致": "The new passwords do not match",
     "请输入当前密码": "Enter your current password",

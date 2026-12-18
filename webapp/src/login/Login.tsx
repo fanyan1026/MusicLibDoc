@@ -87,6 +87,8 @@ export default function Login() {
   const [pwd, setPwd] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  // 首设端口写入失败时后端回 warning：登录态已建立，先把告警展示给用户，确认后再进入主界面。
+  const [warnGoto, setWarnGoto] = useState(false);
 
   // 改密表单
   const [oldPwd, setOldPwd] = useState("");
@@ -234,14 +236,23 @@ export default function Login() {
         if (port >= 1 && port <= 65535) payload.listen_port = port;
       }
       const j = await postJson("api/login", payload);
+      const warnText = typeof j.warning === "string" ? j.warning.trim() : "";
       if (j.must_change_password) {
         setPwd("");
         setOldPwd(p);
         setNewPwd("");
         setNewPwd2("");
-        setChangeMsg("");
+        // 首设端口告警不能在进改密页时丢掉：带到改密提示里一并展示。
+        setChangeMsg(warnText);
         setChangeOk(false);
         setMode("change");
+        setBusy(false);
+        return;
+      }
+      if (warnText) {
+        // 凭据已保存、会话已签发：先停留展示端口告警，用户确认后再进入主界面。
+        setMsg(warnText);
+        setWarnGoto(true);
         setBusy(false);
         return;
       }
@@ -498,8 +509,14 @@ export default function Login() {
               </div>
             ) : null}
 
-            <button id="go" className="login-btn" type="submit" disabled={goDisabled}>
-              {__t(goLabel)}
+            <button
+              id="go"
+              className="login-btn"
+              type={warnGoto ? "button" : "submit"}
+              disabled={goDisabled && !warnGoto}
+              onClick={warnGoto ? () => location.replace(BASE) : undefined}
+            >
+              {__t(warnGoto ? "进入主界面" : goLabel)}
             </button>
             <div className="login-msg" id="msg">
               {__t(msg)}
