@@ -227,6 +227,29 @@ func TestRejectRate(t *testing.T) {
 	}
 }
 
+// 单段内存估算必须覆盖原始 s16 缓冲 + 两路 float64 分析数据（20B/帧），
+// 不能只按 s16 字节算；超高采样率段在低内存 NAS 上才不会 OOM。
+func TestEstimateSegmentBytes(t *testing.T) {
+	cases := []struct {
+		name    string
+		rate    int
+		seconds float64
+		within  bool
+	}{
+		{"44.1k 8s 远低于上限", 44100, 8, true},
+		{"384k 8s 仍在上限内", 384000, 8, true},
+		{"DSD 降到 176.4k 8s 在上限内", 176400, 8, true},
+		{"768k 8s 超内存上限", 768000, 8, false},
+	}
+	for _, c := range cases {
+		got := estimateSegmentBytes(c.seconds, c.rate)
+		within := got <= maxSegmentAnalysisBytes
+		if within != c.within {
+			t.Errorf("%s：估算 %d 字节，在上限内=%v，期望 %v", c.name, got, within, c.within)
+		}
+	}
+}
+
 func TestSegmentStartsCoversSong(t *testing.T) {
 	// 5 分钟的歌：三段应落在 0:57、2:30、4:00 附近，且都不越界。
 	starts := segmentStarts(300, 3)

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -16,6 +17,11 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// portConfigMu 串行化「端口临时文件预检 → 保存配置 → 端口原子提交」整段，
+// 避免两个管理员/两个标签页并发保存时，后一个请求的端口值覆盖前一个的临时文件、
+// 或互相 rename 导致端口值与已落盘配置不一致。
+var portConfigMu sync.Mutex
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	// first_setup 只表示「还没有管理员凭据」，绝不返回设置码本身。
@@ -117,29 +123,40 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "config_nothing_to_save", "没有可保存的设置", nil)
 		return
 	}
-	// 端口先写临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
+	// 端口先写唯一临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
 	// 就失败，避免「配置已保存、端口文件没更新」的半截状态。配置保存成功后再把
 	// 临时文件原子 rename 提交；配置保存失败则清掉临时文件，不留半截端口。
-	var portTmp string
-	if portChanged {
-		tmp, ok := configStagePort(w, portVal)
-		if !ok {
-			return
-		}
-		portTmp = tmp
-	}
-	applied, warns := configApplyPatch(w, patch)
+	applied, warns := saveConfigPatch(w, patch, portChanged, portVal)
 	if !applied {
-		if portTmp != "" {
-			_ = os.Remove(portTmp)
-		}
 		return
-	}
-	if portTmp != "" && !configCommitPort(w, portTmp) {
-		warns = append(warns, "端口文件未能更新，请重启后检查监听端口")
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "warnings": warns,
 		"config": ConfigForClient(store.LoadConfig())})
+}
+
+// saveConfigPatch 保存配置补丁；端口有变更时，先在唯一临时文件预检可写性、配置落盘
+// 成功后再原子提交端口。整段在 portConfigMu 内串行，并发保存不会共用/覆盖临时文件，
+// 也不会出现端口值与已落盘配置不一致。失败时已回写错误响应，返回 false 供调用方返回。
+func saveConfigPatch(w http.ResponseWriter, patch core.Obj, portChanged bool, portVal int) (bool, []string) {
+	if !portChanged {
+		return configApplyPatch(w, patch)
+	}
+	portConfigMu.Lock()
+	defer portConfigMu.Unlock()
+	tmp, err := configStagePort(portVal)
+	if err != nil {
+		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), core.Obj{"detail": err.Error()})
+		return false, nil
+	}
+	applied, warns := configApplyPatch(w, patch)
+	if !applied {
+		_ = os.Remove(tmp)
+		return false, nil
+	}
+	if err := configCommitPort(tmp); err != nil {
+		warns = append(warns, "端口文件未能更新，请重启后检查监听端口")
+	}
+	return true, warns
 }
 
 // configParsePort 解析提交体里的 listen_port：未带该字段视为未变更；非法值已回写错误。
@@ -156,29 +173,41 @@ func configParsePort(w http.ResponseWriter, body core.Obj) (changed bool, port i
 	return true, port, true
 }
 
-// configStagePort 先把端口写到 DataDir()/port.tmp（同目录），预检目录可写/有权限。
-// 写失败清掉临时文件并回写 500，配置此时尚未落盘，不会留下半截状态。
-func configStagePort(w http.ResponseWriter, port int) (string, bool) {
-	portFile := filepath.Join(store.DataDir(), "port")
-	tmp := portFile + ".tmp"
-	if err := os.WriteFile(tmp, []byte(core.Str(port)), 0o600); err != nil {
-		_ = os.Remove(tmp)
-		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), core.Obj{"detail": err.Error()})
-		return "", false
+// configStagePort 在 DataDir() 下用 CreateTemp 生成唯一临时文件写入端口值，预检
+// 目录可写/有权限。临时文件名带随机后缀，并发保存不会互相覆盖；写失败清理临时文件
+// 并返回 error，配置此时尚未落盘，不会留下半截状态。
+func configStagePort(port int) (string, error) {
+	f, err := os.CreateTemp(store.DataDir(), "port-*")
+	if err != nil {
+		return "", err
 	}
-	return tmp, true
+	name := f.Name()
+	if _, err := f.WriteString(core.Str(port)); err != nil {
+		_ = f.Close()
+		_ = os.Remove(name)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(name)
+		return "", err
+	}
+	if err := os.Chmod(name, 0o600); err != nil {
+		_ = os.Remove(name)
+		return "", err
+	}
+	return name, nil
 }
 
-// configCommitPort 配置保存成功后，把临时端口文件原子 rename 成正式 port 文件。
-// 提交失败清掉临时文件；正式端口文件未被覆盖，旧值仍在。
-func configCommitPort(w http.ResponseWriter, tmp string) bool {
+// configCommitPort 配置保存成功后，把唯一临时端口文件原子 rename 成正式 port 文件。
+// 只返回 error、不在内部写 HTTP 响应：由 handler 统一决定响应（200+warnings），
+// 避免「先 500 后 200」的双响应。提交失败清掉临时文件；正式端口文件未被覆盖，旧值仍在。
+func configCommitPort(tmp string) error {
 	portFile := filepath.Join(store.DataDir(), "port")
 	if err := os.Rename(tmp, portFile); err != nil {
 		_ = os.Remove(tmp)
-		WriteErrC(w, 500, "port_write_failed", "端口提交失败："+err.Error(), core.Obj{"detail": err.Error()})
-		return false
+		return err
 	}
-	return true
+	return nil
 }
 
 // configValidateMusicDirs 校验提交的音乐目录，返回 false 表示已回写错误响应。

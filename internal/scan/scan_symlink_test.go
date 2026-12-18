@@ -101,7 +101,8 @@ func TestIterFilesBrokenSymlinkGoesToSkipped(t *testing.T) {
 }
 
 // 指向文件的软链不入库：只保留「软链目录」这一种受支持形态，避免库内文件软链
-// 成为跟随读取根外文件的入口（ACL 只能查到逻辑路径）。
+// 成为跟随读取根外文件的入口（ACL 只能查到逻辑路径）。跳过必须登记 skipped，
+// 合并阶段 PreserveSkippedRecords 据此保住旧记录，不能把曲目连同标记/歌词删掉。
 func TestIterFilesSkipsFileSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows 普通用户建不了文件软链")
@@ -117,12 +118,15 @@ func TestIterFilesSkipsFileSymlink(t *testing.T) {
 		t.Skipf("本机不能建软链：%v", err)
 	}
 
-	files, _, err := iterFiles(root, true, nil, nil)
+	files, skipped, err := iterFiles(root, true, nil, nil)
 	if err != nil {
 		t.Fatalf("遍历失败：%v", err)
 	}
 	if len(files) != 0 {
 		t.Fatalf("指向文件的软链不应入库，实际 %v", files)
+	}
+	if len(skipped) != 1 || filepath.Clean(skipped[0].path) != filepath.Clean(link) {
+		t.Fatalf("文件软链必须记进 skipped（合并时据此保留旧记录），实际 %+v", skipped)
 	}
 }
 

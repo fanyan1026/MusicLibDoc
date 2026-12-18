@@ -110,6 +110,26 @@ func canonAclPath(path string) string {
 	return filepath.ToSlash(p)
 }
 
+// logicalAclPath 归一化「未解析软链」的逻辑路径：Abs + Clean + Windows 小写，
+// 刻意不 EvalSymlinks。它与 aclRealPath 返回的真实路径配对，用来判断逻辑路径
+// 是否被软链改写——两边都解析软链会让软链的逻辑/真实路径恒等，比较永远落空。
+func logicalAclPath(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	p := filepath.Clean(abs)
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+	}
+	return filepath.ToSlash(p)
+}
+
+// sameAclPath 比较两条归一化路径是否相同（不解析软链，仅字面归一）。
+func sameAclPath(a, b string) bool {
+	return logicalAclPath(a) == logicalAclPath(b)
+}
+
 // underSharedRoot 判断 path 是否落在某个共享授权目录内（含其自身）。
 // 两边都做 canonAclPath 后再比较，避免 "root/../root/x" 这类写法绕过前缀判断。
 // aclForRequestPath 在 checkUserACL 的多条结果里找出请求路径对应的那一条。
@@ -192,8 +212,10 @@ func aclAllows(r *http.Request, path string) bool {
 		return false
 	}
 	// 软链真实目标也要过 ACL：逻辑路径在配置根内、目标在根外时，不能只查逻辑路径
-	// 就放行。解析失败（悬空软链、尚未创建的新文件）回退只校验逻辑路径，不误伤。
-	if real, ok := aclRealPath(path); ok && canonAclPath(real) != canonAclPath(path) {
+	// 就放行。比较的是「未解析软链的逻辑路径」与「解析后的真实路径」，两边都解析
+	// 软链会恒等、二次校验永远落空。解析失败（悬空软链、尚未创建的新文件）回退只
+	// 校验逻辑路径，不误伤。
+	if real, ok := aclRealPath(path); ok && !sameAclPath(real, path) {
 		if !aclCachedRead(id.UserID, uid, real) {
 			return false
 		}

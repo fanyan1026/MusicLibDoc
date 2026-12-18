@@ -2,6 +2,7 @@ package scan
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -49,9 +50,11 @@ func walkNode(p string, fn filepath.WalkFunc, visited *[]os.FileInfo, walk func(
 		return fn(p, linkInfo, terr)
 	}
 	// 只跟进「指向目录」的软链（专辑软链到另一个卷）；指向文件的软链不入库，
-	// 避免库内软链成为跟随读取根外文件的入口（ACL 只能查到逻辑路径）。
+	// 避免库内软链成为跟随读取根外文件的入口（ACL 只能查到逻辑路径）。跳过同时
+	// 上报 skipped：合并时 PreserveSkippedRecords 据此保住旧记录，不能直接丢掉，
+	// 否则人工标记、歌词关联、匹配元数据会随旧记录一起被当成已删除清掉。
 	if linkInfo.Mode()&os.ModeSymlink != 0 && !isDirLink {
-		return nil
+		return fn(p, linkInfo, errFileSymlinkSkipped)
 	}
 	// 不论是否软链，进入前都按文件标识查重：根内自链（/music/A-链接/Album ->
 	// /music/Z-真实/Album）在软链名先遍历后，真实目录不能再被扫第二遍，
@@ -118,6 +121,10 @@ func walkVisited(info os.FileInfo, visited []os.FileInfo) bool {
 	}
 	return false
 }
+
+// errFileSymlinkSkipped 表示该软链指向文件、不纳入索引。它不是 IO 失败：上报后
+// 计入 skipped，合并阶段据此保留旧记录，而不是把这条路径当成已删除。
+var errFileSymlinkSkipped = errors.New("symlink to file: excluded from index")
 
 // skippedDir 记录遍历中因权限等原因读不了、被跳过的子目录/文件。
 // 单个子目录不可访问不应拖垮整个音乐根目录：直接跳过并把路径和原因写进

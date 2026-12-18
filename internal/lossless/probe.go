@@ -48,12 +48,15 @@ const (
 
 	// maxPcmAnalysisRate 是普通 PCM 允许的最高容器声明采样率。DSD（DSD64/128）
 	// 原生 2.8MHz/5.6MHz 不走这个上限，由 analysisRate 降到 176.4k 分析；超高率
-	// PCM（352.8k/384k/768k 等 DXD 母带）也在此范围内放行，单段内存由
-	// maxSegmentPCMBytes 兜底，避免把合法高采样率文件误判成损坏。
+	// PCM（352.8k/384k/768k 等 DXD 母带）也在此范围内放行，单段内存仍由
+	// maxSegmentAnalysisBytes 兜底，避免把合法高采样率文件误判成损坏。
 	maxPcmAnalysisRate = 768000
 
-	// maxSegmentPCMBytes 是单段解码 PCM 的字节上限，给超高采样率再加一道兜底。
-	maxSegmentPCMBytes = 64 * 1024 * 1024
+	// maxSegmentAnalysisBytes 是单段分析的内存峰值上限，同时覆盖两段内存：
+	// ffmpeg 管道里的 s16 原始交错缓冲（立体声 4B/帧），以及解码后两路 float64
+	// 分析数据（2 声道 × 8B/帧 = 16B/帧），合计 20B/帧。只按 s16 原始字节估算
+	// 会漏掉 float64 那一份，超高率段在低内存 NAS 上仍可能 OOM。
+	maxSegmentAnalysisBytes = 96 * 1024 * 1024
 )
 
 // Params 是容器声明的参数。Bits 是标称位深，0 表示容器没写（多为有损格式）。
@@ -160,7 +163,7 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 		return v, fmt.Errorf("容器没有可用的采样率/时长")
 	}
 	// DSD 由 analysisRate 降到 176.4k 分析，豁免采样率上限；普通 PCM 超过
-	// maxPcmAnalysisRate 视为伪造/损坏，单段内存仍由 maxSegmentPCMBytes 兜底。
+	// maxPcmAnalysisRate 视为伪造/损坏，单段内存仍由 maxSegmentAnalysisBytes 兜底。
 	if rejectRate(p) {
 		v.Reasons = append(v.Reasons, ReasonBadRate)
 		return v, fmt.Errorf("采样率 %dHz 超过分析上限 %dHz", p.Rate, maxPcmAnalysisRate)
@@ -273,6 +276,12 @@ func effectiveRate(p Params) int {
 	return p.Rate
 }
 
+// estimateSegmentBytes 估算单段分析内存峰值：s16 原始交错缓冲 4B/帧（立体声 2 声道
+// × 2B），加两路 float64 分析数据 16B/帧（2 声道 × 8B），合计 20B/帧。
+func estimateSegmentBytes(seconds float64, rate int) int64 {
+	return int64(seconds*float64(rate)) * 20
+}
+
 // decodeSegment 把指定起点的一段解成两路 float64（-1..1），按 L、R 顺序返回。
 // outRate > 0 时按该采样率输出，0 表示保持容器原生率。
 //
@@ -284,8 +293,9 @@ func decodeSegment(ffmpegPath, file string, nativeRate, outRate int, start, seco
 	if rate <= 0 {
 		rate = nativeRate
 	}
-	// 字节上限兜底：8 秒立体声 s16 每声道 2B，估算超限时拒绝，不把整段读进内存。
-	if estimated := int64(seconds) * 2 * 2 * int64(rate); estimated > maxSegmentPCMBytes {
+	// 内存上限兜底：按帧数估算 s16 原始缓冲（4B/帧）+ 两路 float64 分析数据
+	// （16B/帧），合计 20B/帧，超限直接拒绝，不把整段读进内存。
+	if estimated := estimateSegmentBytes(seconds, rate); estimated > maxSegmentAnalysisBytes {
 		return nil, fmt.Errorf("采样率过高（%dHz），解码输出超出内存上限", rate)
 	}
 	args := []string{
