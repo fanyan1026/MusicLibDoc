@@ -55,6 +55,20 @@ func (r *jsonRepo) Save(prev, next core.Obj) error {
 	return AtomicWrite(r.path, string(b))
 }
 
+// SaveChange 在 JSON 回退模式下把变更应用到当前库副本后整份写盘。
+func (r *jsonRepo) SaveChange(prev core.Obj, ch *Change) error {
+	next := cloneDB(prev)
+	if next == nil {
+		next = core.Obj{}
+	}
+	applyChangeToDB(next, ch)
+	b, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	return AtomicWrite(r.path, string(b))
+}
+
 func (r *jsonRepo) BackupCorrupt() (string, error) {
 	corrupt := fmt.Sprintf("%s.corrupt-%d", r.path, time.Now().Unix())
 	if err := os.Rename(r.path, corrupt); err != nil {

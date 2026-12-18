@@ -14,7 +14,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -134,8 +133,12 @@ func (l *Ledger) load() error {
 		Entries []Entry `json:"entries"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		// 账本损坏不该拖垮启动：留档后从空账本继续。
-		_ = os.Rename(l.path(), l.path()+".corrupt-"+time.Now().Format("20060102150405"))
+		// 账本损坏不该拖垮启动：留档后从空账本继续。备份失败必须报错，
+		// 否则后续保存会直接覆盖损坏原文件，原始数据无法再恢复。
+		bak := l.path() + ".corrupt-" + newID()
+		if rerr := os.Rename(l.path(), bak); rerr != nil {
+			return core.NewDetailError("intake_corrupt_backup_failed", rerr, core.Obj{"detail": rerr.Error()})
+		}
 		return nil
 	}
 	l.entries = doc.Entries
@@ -160,12 +163,10 @@ func (l *Ledger) saveLocked() error {
 	if err != nil {
 		return core.NewDetailError("intake_marshal_failed", err, core.Obj{"detail": err.Error()})
 	}
-	tmp := l.path() + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil { // #nosec G306 -- 账本需要被同组进程读取
+	// AtomicWriteMode 负责唯一临时文件、文件 fsync、close、保留属主、rename
+	// 和目录 fsync，避免固定 .tmp 名竞争与掉电后留下空账本。
+	if err := store.AtomicWriteMode(l.path(), string(raw), 0o644); err != nil {
 		return core.NewDetailError("intake_write_failed", err, core.Obj{"detail": err.Error()})
-	}
-	if err := os.Rename(tmp, l.path()); err != nil {
-		return core.NewDetailError("intake_rename_failed", err, core.Obj{"detail": err.Error()})
 	}
 	return nil
 }
@@ -220,14 +221,7 @@ func (l *Ledger) Add(e Entry) (Entry, error) {
 	return e, nil
 }
 
-// Update 按 ID 改状态与备注，返回是否命中。
-// 落盘失败只影响持久化，调用方若需要知道（HTTP 写接口必须知道）用 UpdateChecked。
-func (l *Ledger) Update(id, status, note string) bool {
-	hit, _ := l.UpdateChecked(id, status, note)
-	return hit
-}
-
-// UpdateChecked 同 Update，但把账本落盘错误一并返回。
+// UpdateChecked 把账本落盘错误一并返回。
 // 文件已经搬动之后再写账本，落盘失败意味着重启后状态会「复活」，
 // 这种错误不能吞掉。
 func (l *Ledger) UpdateChecked(id, status, note string) (bool, error) {
@@ -254,14 +248,9 @@ func (l *Ledger) UpdateCheckedParts(id, status, note string, parts []NotePart) (
 	return false, nil
 }
 
-// UpdateCheckedMany 批量做条件状态更新，只在最后落盘一次。
+// UpdateCheckedManyParts 批量做条件状态更新，只在最后落盘一次。
 // 只改「当前状态仍等于 from」的记录：调用方通常是先取快照、再读曲库、最后写回，
 // 这个窗口里用户可能已经撤销/忽略，不能凭旧快照把记录改回已入库。
-func (l *Ledger) UpdateCheckedMany(ids []string, from, to, note string) (int, error) {
-	return l.UpdateCheckedManyParts(ids, from, to, note, nil)
-}
-
-// UpdateCheckedManyParts 同 UpdateCheckedMany，但备注同时写入结构化片段。
 func (l *Ledger) UpdateCheckedManyParts(ids []string, from, to, note string, parts []NotePart) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
@@ -298,18 +287,12 @@ func (l *Ledger) UpdateCheckedManyParts(ids []string, from, to, note string, par
 	return changed, l.saveLocked()
 }
 
-// Relocate 在文件被改名或移动之后，把指向旧路径的入库记录改到新路径。
+// RelocateChecked 在文件被改名或移动之后，把指向旧路径的入库记录改到新路径，
+// 返回是否命中及账本落盘错误。
 //
 // 入库记录的 dst 不是事实，是「落位那一刻算出来的派生值」。入库之后发现标签不对、
 // 修正标签再把文件挪到正确位置，是这类文件最常见的后续动作；账本不跟着走，
 // 就会指向一个已经不存在的文件，撤销和「最近入库」都失效。
-// 返回是否命中——没命中说明这个文件跟整理无关，不需要记账。
-func (l *Ledger) Relocate(oldPath, newPath string) bool {
-	hit, _ := l.RelocateChecked(oldPath, newPath)
-	return hit
-}
-
-// RelocateChecked 同 Relocate，但返回账本落盘错误。
 func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	oldPath = filepath.Clean(strings.TrimSpace(oldPath))
 	newPath = strings.TrimSpace(newPath)
@@ -334,14 +317,9 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	return false, nil
 }
 
-// Repathed 记录用户在「最近入库」里手动改过路径之后的新目标与随行文件。
+// RepathedParts 记录用户在「最近入库」里手动改过路径之后的新目标与随行文件。
 // 只改 dst/随行文件/备注，源路径（撤销时要退回的位置）必须原样保留，
-// 否则撤销会把歌搬到一个用户没预期的目录。
-func (l *Ledger) Repathed(id, dst string, sidecars []string, note string) (bool, error) {
-	return l.RepathedParts(id, dst, sidecars, note, nil)
-}
-
-// RepathedParts 同 Repathed，但备注同时写入结构化片段。
+// 否则撤销会把歌搬到一个用户没预期的目录。备注同时写入结构化片段。
 func (l *Ledger) RepathedParts(id, dst string, sidecars []string, note string, parts []NotePart) (bool, error) {
 	dst = strings.TrimSpace(dst)
 	if id == "" || dst == "" {
@@ -510,49 +488,6 @@ func (l *Ledger) ArchiveConfirmed(cut int64) (int, error) {
 		return 0, nil
 	}
 	return changed, l.saveLocked()
-}
-
-// Prune 删除早于 cut 的记录，返回删除条数。
-func (l *Ledger) Prune(cut int64) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	kept := l.entries[:0]
-	removed := 0
-	for _, e := range l.entries {
-		if e.At < cut {
-			removed++
-			continue
-		}
-		kept = append(kept, e)
-	}
-	l.entries = kept
-	if removed > 0 {
-		_ = l.saveLocked()
-	}
-	return removed
-}
-
-// Clear 清空账本，返回清掉的条数。
-//
-// 只给「库结构变了 → 重建」用：整库搬过之后账本里的 dst 全是旧路径，
-// 留着只会让「最近入库」显示一堆已经不存在的文件，撤销也全失效。
-// 不做逐条迁移，是因为搬完重扫之后这些记录本来就没有意义了。
-// Clear 清空全部记录，返回清掉的条数与落盘错误。
-// 落盘失败时内存视图已清空（与 Add 的约定一致：界面先看到事实），但必须把错误
-// 返回给调用方——重建时账本没真正清掉，重启后旧记录会复活。
-func (l *Ledger) Clear() (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n := len(l.entries)
-	l.entries = nil
-	return n, l.saveLocked()
-}
-
-// Snapshot 返回全部记录的副本（按时间倒序）。
-func (l *Ledger) Snapshot() []Entry {
-	out := l.List(0, "", "")
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At > out[j].At })
-	return out
 }
 
 // ---------------- 进程内单例 ----------------

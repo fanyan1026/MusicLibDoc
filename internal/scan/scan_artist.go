@@ -412,8 +412,39 @@ func AlbumDirOf(t Obj) string {
 	return ""
 }
 
-func assignAlbumArtists(tracks []Obj) {
+// albumAssignKey 是专辑归组写入曲目的字段集合，用于判断一次重新归组是否
+// 真的改了这首曲目（复用曲目也要据此落盘）。
+type albumAssignKey struct {
+	artistID, albumID, albumArtist, kind, albumName, albumDisplay string
+	share                                                         float64
+	single                                                        bool
+}
+
+func albumAssignKeyOf(t Obj) albumAssignKey {
+	return albumAssignKey{
+		artistID:     core.Str(t["artist_id"]),
+		albumID:      core.Str(t["album_id"]),
+		albumArtist:  core.Str(t["album_artist"]),
+		kind:         core.Str(t["album_artist_kind"]),
+		albumName:    core.Str(t["album_name"]),
+		albumDisplay: core.Str(t["album_display"]),
+		share:        core.NumOr(t["album_artist_share"], 0),
+		single:       t["is_single"] == true,
+	}
+}
+
+// assignAlbumArtists 是给测试与「不需要变更登记」的调用方用的兼容入口。
+func assignAlbumArtists(tracks []Obj) { assignAlbumArtistsMark(tracks, nil) }
+
+// assignAlbumArtistsMark 按专辑分组重新推断整组共享字段，并通过 mark 回调登记
+// 实际发生变化的曲目。复用曲目（签名未变）同样可能因为别名表、地区规则或
+// 同专辑新增曲目而换歌手/专辑，不登记就会「扫描结果对了但库不更新」。
+func assignAlbumArtistsMark(tracks []Obj, mark func(id string)) {
 	aliases := loadArtistAliasMap()
+	before := make([]albumAssignKey, len(tracks))
+	for i, t := range tracks {
+		before[i] = albumAssignKeyOf(t)
+	}
 	normalizeFallbackAlbumNames(tracks)
 	groups := map[string][]Obj{}
 	order := []string{}
@@ -434,6 +465,14 @@ func assignAlbumArtists(tracks []Obj) {
 			t["album_artist_kind"] = g.Kind
 			t["album_artist_share"] = g.Share
 			t["is_single"] = g.Single
+		}
+	}
+	if mark == nil {
+		return
+	}
+	for i, t := range tracks {
+		if albumAssignKeyOf(t) != before[i] {
+			mark(core.Str(t["id"]))
 		}
 	}
 }

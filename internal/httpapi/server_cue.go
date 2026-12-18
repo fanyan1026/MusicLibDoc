@@ -57,6 +57,10 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 	logicalRoot := filepath.Clean(dir)
 	walkRoot, werr := store.ResolveWalkRoot(dir)
 	if werr != nil {
+		if GatewayViewer(r) {
+			WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析", core.Obj{"dir": viewerPath(r, dir)})
+			return
+		}
 		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), core.Obj{"dir": dir, "detail": werr.Error()})
 		return
 	}
@@ -85,6 +89,11 @@ func cueListDirs(w http.ResponseWriter, r *http.Request, cfg core.Obj) (string, 
 		return "", "", false
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInside 白名单校验
+		if GatewayViewer(r) {
+			masked := viewerPath(r, dir)
+			WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+masked, core.Obj{"dir": masked})
+			return "", "", false
+		}
 		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, core.Obj{"dir": dir})
 		return "", "", false
 	}
@@ -213,8 +222,28 @@ func cueSplitMode(it core.Obj, sh *cue.Sheet, cueDir, lp, base string) {
 // maskCueItems 按查看者身份把绝对路径换成可展示形式。
 func maskCueItems(r *http.Request, items []core.Obj) []core.Obj {
 	out := make([]core.Obj, len(items))
+	viewer := GatewayViewer(r)
 	for i, it := range items {
+		rawCue := core.Str(it["cue"])
 		it = maskViewerPaths(r, it, "cue", "dir", "audio", "out_dir")
+		if viewer {
+			// os.ReadFile 的 PathError 会带完整 cue 路径，解析失败文案和参数里
+			// 也要把绝对路径换成文件名，不能只脱敏路径字段。
+			if rawCue != "" {
+				maskedCue := filepath.Base(rawCue)
+				msg := strings.ReplaceAll(core.Str(it["error"]), rawCue, maskedCue)
+				if msg != "" {
+					it["error"] = msg
+				}
+				if ep, ok := it["error_params"].(core.Obj); ok {
+					ep = core.CopyObj(ep)
+					if d := core.Str(ep["detail"]); d != "" {
+						ep["detail"] = strings.ReplaceAll(d, rawCue, maskedCue)
+					}
+					it["error_params"] = ep
+				}
+			}
+		}
 		if files, ok := it["files"].([]string); ok {
 			names := make([]string, len(files))
 			for j, f := range files {

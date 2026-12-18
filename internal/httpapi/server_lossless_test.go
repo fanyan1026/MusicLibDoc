@@ -129,6 +129,25 @@ func TestLosslessStartRejectsGet(t *testing.T) {
 	}
 }
 
+// 频谱接口会调用 ffmpeg/ffprobe 做全曲 FFT，只读访客不应有触发权限。
+func TestSpectrumRejectsGatewayViewer(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	for _, p := range []string{"/api/track/spectrum?track=x", "/api/track/fullspectrum?track=x"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Header.Set("X-Trim-Userid", "1001")
+		req = req.WithContext(context.WithValue(req.Context(), gatewayCtxKey{}, true))
+		rec := httptest.NewRecorder()
+		Handler(fstest.MapFS{}).ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("GET %s 只读访客应 403，实际 %d：%s", p, rec.Code, rec.Body.String())
+		}
+		if code := decodeErrCode(t, rec); code != "viewer_forbidden" {
+			t.Fatalf("GET %s 错误码应为 viewer_forbidden，实际 %q", p, code)
+		}
+	}
+}
+
 func TestTrackSpectrumUnknownTrackIs404(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()

@@ -7,6 +7,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // LibrarySnapshot 返回按 viewer/skeleton 投影后的曲库。
@@ -63,6 +64,21 @@ func (s *Service) Tracks(viewer bool) []interface{} {
 		out = append(out, t)
 	}
 	return out
+}
+
+// TracksPage 按目录/搜索/无损结论在 SQLite 索引上分页查询曲目。
+// 只读访客会逐条裁剪敏感路径字段，与全量 Tracks 的脱敏口径一致。
+func (s *Service) TracksPage(viewer bool, q store.TrackPageQuery) (store.TrackPageResult, error) {
+	res, err := store.TrackPage(q)
+	if err != nil {
+		return res, err
+	}
+	if viewer {
+		for i := range res.Tracks {
+			res.Tracks[i] = TrackForViewer(res.Tracks[i])
+		}
+	}
+	return res, nil
 }
 
 // Track 取单首曲目。第二个返回值 false 表示曲目不存在。

@@ -1,17 +1,15 @@
 /**
- * 曲库数据层：专辑、曲目、统计、配置都从这里取。
- *
- * 视图只读这份 store，不各自 fetch；刷新入口只有 `refreshLibrary()` 一个，
- * 避免出现「几个页面各拉一遍 /api/library」这种旧版的老问题。
+ * 曲库共享数据层：专辑骨架、统计、配置从这里取。
+ * 曲目列表由各页面按需请求服务端分页接口，刷新时不再下载全量曲目。
+ * 刷新入口只有 `refresh()` 一个，避免出现「几个页面各拉一遍 /api/library」这种旧版问题。
  */
 import { create } from "zustand";
 import { get } from "../api/client";
-import type { Album, Config, Library, Stats, Track } from "../api/types";
+import type { Album, Config, Library, Stats } from "../api/types";
 
 type LibraryState = {
   albums: Album[];
   artists: Library["artists"];
-  tracks: Record<string, Track>;
   stats: Stats;
   config: Config | null;
   loaded: boolean;
@@ -20,16 +18,18 @@ type LibraryState = {
   /** 每次曲库刷新递增，供详情页等组件在后台任务完成后重新取数。 */
   revision: number;
   loadLibrary: () => Promise<void>;
-  loadTracks: () => Promise<void>;
   loadConfig: () => Promise<void>;
   /** 扫描 / 整理 / 入库之后调用：重新拉曲库与统计。 */
   refresh: () => Promise<void>;
 };
 
+// 模块级请求序号：并发刷新时只让最后一次请求写回 store，避免旧响应覆盖新数据。
+let libReqSeq = 0;
+let refreshReqSeq = 0;
+
 export const useLibrary = create<LibraryState>((set, getState) => ({
   albums: [],
   artists: [],
-  tracks: {},
   stats: {},
   config: null,
   loaded: false,
@@ -38,25 +38,18 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
   revision: 0,
 
   loadLibrary: async () => {
+    const seq = ++libReqSeq;
     set({ loading: true, error: null });
     try {
-      // skeleton=1：只拉专辑骨架，曲目等打开统计/详情时按需再拉。
+      // skeleton=1：只拉专辑骨架，曲目列表由页面按需分页查询。
       const lib = await get<Library>("/api/library?skeleton=1");
+      if (seq !== libReqSeq) return;
       set({ albums: lib.albums || [], artists: lib.artists || [], loaded: true });
     } catch (e) {
-      set({ error: (e as Error).message });
+      if (seq === libReqSeq) set({ error: (e as Error).message });
     } finally {
-      set({ loading: false });
+      if (seq === libReqSeq) set({ loading: false });
     }
-  },
-
-  loadTracks: async () => {
-    const res = await get<{ tracks: Track[] }>("/api/tracks");
-    const map: Record<string, Track> = {};
-    (res.tracks || []).forEach((t) => {
-      map[t.id] = t;
-    });
-    set({ tracks: map });
   },
 
   loadConfig: async () => {
@@ -65,10 +58,13 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
   },
 
   refresh: async () => {
+    const seq = ++refreshReqSeq;
     const s = getState();
-    await Promise.all([s.loadLibrary(), s.loadTracks()]);
+    await s.loadLibrary();
     const st = await get<{ stats: Stats }>("/api/status");
-    set({ stats: st.stats || {}, revision: s.revision + 1 });
+    if (seq !== refreshReqSeq) return;
+    // 用函数式 set 基于当前 revision 递增，避免并发刷新拿到旧快照把版本号写回去。
+    set((cur) => ({ stats: st.stats || {}, revision: cur.revision + 1 }));
   },
 }));
 

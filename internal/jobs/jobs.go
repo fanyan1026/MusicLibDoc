@@ -54,6 +54,9 @@ type Job struct {
 	// finishOnce 保证看门狗与正常结束只有一方做清理/调度下一任务。
 	finishOnce sync.Once
 	finished   atomic.Bool
+	// finishCh 在任务收尾时关闭，看门狗用它立即退出，不必等下一个 30 秒 tick。
+	// 测试手工构造的 Job 可能为 nil，看门狗仍需兼容（退回轮询 finished）。
+	finishCh chan struct{}
 	// 任务是否持有全自动/扫描槽位；排队任务被取消时需要据此释放，避免误清
 	// 别的任务持有的槽位。NewJob 会先把指针放进任务表，列表接口可能立刻
 	// 暴露 ID 并触发取消，因此这两个标记必须用原子读写，不能是裸 bool。

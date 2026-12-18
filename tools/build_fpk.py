@@ -48,6 +48,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "fpk")
 BUILD_DIR = os.path.join(ROOT, "build")
 UI_DIR = os.path.join(ROOT, "cmd", "musiclibdoc", "ui")
+WEBAPP_DIR = os.path.join(ROOT, "webapp")
 
 # arch -> (GOARCH, fnOS manifest platform, 包名后缀, 二进制名, ELF e_machine)
 ARCHES = {
@@ -167,19 +168,62 @@ def find_fnpack(explicit=None):
     return None
 
 
+def find_npm():
+    """查找 npm；Windows 下实际是 npm.cmd，单独调用需经 cmd.exe。"""
+    candidates = [os.environ.get("NPM"), shutil.which("npm")]
+    if os.name == "nt":
+        candidates += [shutil.which("npm.cmd"), shutil.which("npm.exe"),
+                       r"C:\Program Files\nodejs\npm.cmd"]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    raise SystemExit("找不到 npm 可执行文件；请安装 Node.js 或把 npm 加入 PATH，"
+                     "或用 --skip-web 明确跳过前端构建")
+
+
+def run_npm(npm, script):
+    cmd = [npm, "run", script]
+    if os.name == "nt" and npm.lower().endswith((".cmd", ".bat")):
+        cmd = [os.environ.get("COMSPEC", "cmd.exe"), "/c"] + cmd
+    subprocess.run(cmd, cwd=WEBAPP_DIR, check=True)
+
+
+def build_web():
+    """--build 打包前先构建前端，避免 dist 混入旧版资源。
+
+    cmd/musiclibdoc/web/dist 由 go:embed 打进二进制，不重新 npm run build
+    就会出现后端已是新版本、页面仍是旧版的问题。
+    """
+    pkg = os.path.join(WEBAPP_DIR, "package.json")
+    if not os.path.isfile(pkg):
+        raise SystemExit("缺少前端工程 webapp/package.json")
+    npm = find_npm()
+    if not os.path.isdir(os.path.join(WEBAPP_DIR, "node_modules")):
+        print("web     node_modules 缺失，先执行 npm ci")
+        if os.name == "nt" and npm.lower().endswith((".cmd", ".bat")):
+            cmd = [os.environ.get("COMSPEC", "cmd.exe"), "/c", npm, "ci"]
+        else:
+            cmd = [npm, "ci"]
+        subprocess.run(cmd, cwd=WEBAPP_DIR, check=True)
+    print("web     npm run build")
+    run_npm(npm, "build")
+    glue_web()
+
+
 def glue_web():
     """打包前确认前端产物存在。
 
     前端源码在 webapp/src（React + Vite），构建产物落在 cmd/musiclibdoc/web/dist，
     由 go:embed 打进二进制。旧的 web-src/web/native 分段前端与 tools/build_web.py
-    已删除，这里不再做源码与产物的一致性校验，只检查产物是否存在：缺产物说明
-    要么忘了 `cd webapp && npm run build`，要么打包机上没有 node。
+    已删除；--build 时由 build_web() 自动重建，--skip-web 或只传 --binary 时
+    只检查产物是否存在。
     """
     index = os.path.join(ROOT, "cmd", "musiclibdoc", "web", "dist", "index.html")
     assets = os.path.join(ROOT, "cmd", "musiclibdoc", "web", "dist", "assets")
     if not os.path.isfile(index) or not os.path.isdir(assets):
         raise SystemExit(
-            "缺少前端产物 cmd/musiclibdoc/web/dist（先运行 `cd webapp && npm ci && npm run build`）"
+            "缺少前端产物 cmd/musiclibdoc/web/dist（先运行 `cd webapp && npm ci && npm run build`，"
+            "或去掉 --skip-web 让打包脚本自动构建）"
         )
     print("web dist: %s" % index)
 
@@ -416,7 +460,9 @@ def main():
     parser.add_argument("--arch", choices=["amd64", "arm64", "all"], default="amd64",
                         help="目标架构，默认 amd64")
     parser.add_argument("--build", action="store_true",
-                        help="先调用 go build 交叉编译目标二进制")
+                        help="先重新构建前端（npm run build）并调用 go build 交叉编译目标二进制")
+    parser.add_argument("--skip-web", action="store_true",
+                        help="与 --build 配合时跳过 npm run build（默认会自动重建前端，避免打进旧 dist）")
     parser.add_argument("--binary", help="自定义二进制路径（仅 --arch amd64/arm64 时可用）")
     parser.add_argument("--go", help="go 可执行文件路径；默认从 PATH/GOROOT/常见安装目录查找")
     parser.add_argument("--fnpack", help="fnpack 可执行文件路径；默认从 PATH/FNPACK/常见位置查找")
@@ -443,6 +489,12 @@ def main():
         print("packer  legacy（内置纯 Python 打包）")
 
     go = find_go(args.go) if args.build else None
+    if args.build:
+        if args.skip_web:
+            print("web     跳过构建（--skip-web），只检查现有 dist")
+            glue_web()
+        else:
+            build_web()
     version = read_version()
     check_versions(version)
     manifest_source = open(os.path.join(OVERLAY, "manifest"), encoding="utf-8").read()

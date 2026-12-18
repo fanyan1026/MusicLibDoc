@@ -28,9 +28,40 @@ import (
 // ffmpeg，CPU/IO 直接被同一个文件打满，同步阻塞的处理还会拖住整个 HTTP 栈。
 var (
 	playCacheLockMu    sync.Mutex
-	playCacheLocks     = map[string]*sync.Mutex{}
+	playCacheLocks     = map[string]*playCacheLock{}
 	playCacheBuildSema = make(chan struct{}, 2)
 )
+
+// playCacheLock 带引用计数：同一缓存路径的锁只在该路径仍被等待/持有者
+// 引用时存在，归零后从 map 删除，避免长期运行后按听过/构建过的路径
+// 无限增长。
+type playCacheLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// retainPlayCacheLock 取（必要时创建）并增加引用计数。
+func retainPlayCacheLock(key string) *playCacheLock {
+	playCacheLockMu.Lock()
+	l := playCacheLocks[key]
+	if l == nil {
+		l = &playCacheLock{}
+		playCacheLocks[key] = l
+	}
+	l.refs++
+	playCacheLockMu.Unlock()
+	return l
+}
+
+// dropPlayCacheLock 释放一次引用；锁本身必须已解锁或加锁失败。
+func dropPlayCacheLock(key string, l *playCacheLock) {
+	playCacheLockMu.Lock()
+	l.refs--
+	if l.refs == 0 && playCacheLocks[key] == l {
+		delete(playCacheLocks, key)
+	}
+	playCacheLockMu.Unlock()
+}
 
 // playCacheFreshTTL 是「刚构建/刚命中」的缓存文件在内存里的保留期。
 // 构建函数解锁后、调用方 os.Open 之前没有任何引用，仅靠 PlayCacheGCKeep
@@ -76,44 +107,47 @@ func playCacheRecentlyBuilt(p string) bool {
 	return ok && time.Since(t) <= playCacheFreshTTL
 }
 
+// lockPlayCachePath 只取单路径互斥锁，不占全局转码信号量；清缓存/GC 这类
+// 非构建操作不能因为正在转码而被拖住。
+func lockPlayCachePath(key string) func() {
+	l := retainPlayCacheLock(key)
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		dropPlayCacheLock(key, l)
+	}
+}
+
 // lockPlayCache 取某个缓存文件的构建锁（先键锁再进全局信号量），返回解锁函数。
 func lockPlayCache(key string) func() {
-	playCacheLockMu.Lock()
-	m := playCacheLocks[key]
-	if m == nil {
-		m = &sync.Mutex{}
-		playCacheLocks[key] = m
-	}
-	playCacheLockMu.Unlock()
-	m.Lock()
+	l := retainPlayCacheLock(key)
+	l.mu.Lock()
 	playCacheBuildSema <- struct{}{}
 	return func() {
 		<-playCacheBuildSema
-		m.Unlock()
+		l.mu.Unlock()
+		dropPlayCacheLock(key, l)
 	}
 }
 
 // tryLockPlayCache 非阻塞取构建锁：拿不到（别的请求正在建/正在用）就返回 false。
 // GC 用它避免删掉另一个请求刚 rename、还没 os.Open 的缓存文件。
 func tryLockPlayCache(key string) (func(), bool) {
-	playCacheLockMu.Lock()
-	m := playCacheLocks[key]
-	if m == nil {
-		m = &sync.Mutex{}
-		playCacheLocks[key] = m
-	}
-	playCacheLockMu.Unlock()
-	if !m.TryLock() {
+	l := retainPlayCacheLock(key)
+	if !l.mu.TryLock() {
+		dropPlayCacheLock(key, l)
 		return nil, false
 	}
 	select {
 	case playCacheBuildSema <- struct{}{}:
 		return func() {
 			<-playCacheBuildSema
-			m.Unlock()
+			l.mu.Unlock()
+			dropPlayCacheLock(key, l)
 		}, true
 	default:
-		m.Unlock()
+		l.mu.Unlock()
+		dropPlayCacheLock(key, l)
 		return nil, false
 	}
 }
@@ -244,18 +278,17 @@ func PlayCacheStats() (int, int64) {
 }
 
 // ClearPlayCache 只清 data/playcache 里的普通文件；不碰音乐库、备份和其它目录。
-func ClearPlayCache() (int, int64, []string) {
+// 正在构建/刚使用中的文件会被跳过并计入 skipped，由调用方明确告知用户。
+func ClearPlayCache() (files int, size int64, skipped int, failed []string) {
 	dir := filepath.Join(store.DataDir(), "playcache")
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return 0, 0, nil
+			return 0, 0, 0, nil
 		}
-		return 0, 0, []string{err.Error()}
+		return 0, 0, 0, []string{err.Error()}
 	}
-	files := 0
-	var size int64
-	failed := []string{}
+	failed = []string{}
 	for _, e := range ents {
 		if e.IsDir() {
 			continue
@@ -266,14 +299,20 @@ func ClearPlayCache() (int, int64, []string) {
 			failed = append(failed, e.Name()+": "+err.Error())
 			continue
 		}
-		if err := os.Remove(p); err != nil {
+		// 只取路径互斥锁，不占全局转码信号量；避免两个长转码把清缓存请求
+		// 阻塞到转码结束。拿到锁后再确认它不是“刚构建/刚命中”的活跃文件。
+		unlock := lockPlayCachePath(p)
+		if playCacheRecentlyBuilt(p) {
+			skipped++
+		} else if err := os.Remove(p); err != nil {
 			failed = append(failed, e.Name()+": "+err.Error())
-			continue
+		} else {
+			files++
+			size += info.Size()
 		}
-		files++
-		size += info.Size()
+		unlock()
 	}
-	return files, size, failed
+	return files, size, skipped, failed
 }
 
 func humanBytes(n int64) string {

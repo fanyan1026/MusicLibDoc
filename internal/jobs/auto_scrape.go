@@ -55,8 +55,7 @@ func RunAutoScrapeCycle() {
 
 // autoScrapePhaseScan 起一轮增量扫描并等它结束；返回 false 表示本轮跳过。
 func autoScrapePhaseScan() bool {
-	prev := dbSnapshot()
-	scanJob := StartScan(prev, false, "自动刮削 · 扫描", "std")
+	scanJob := StartScan(nil, false, "自动刮削 · 扫描", "std")
 	if scanJob == nil {
 		msg := "已有扫描任务在进行，本轮跳过"
 		setAutoScrapeState("scan_busy", msg, autoStatePart("auto_scan_busy", msg, nil))
@@ -86,9 +85,10 @@ func autoScrapeBatchSize(cfg core.Obj) int {
 // autoScrapeCandidates 挑出本轮要跑自动刮削的曲目，并落「只需记基线」的签名。
 // 返回 false 表示本轮到此为止（基线保存失败或没有候选）。
 func autoScrapeCandidates(batch int) ([]string, bool) {
-	now := dbSnapshot()
-	tracks := store.DbTracks(now)
-	candidates, markSeen := autoScrapePick(tracks, batch)
+	var candidates, markSeen []string
+	store.DbRead(func(db core.Obj) {
+		candidates, markSeen = autoScrapePick(store.DbTracks(db), batch)
+	})
 	// 把本来正常（含「文件变了但无需处理」）的曲目记当前签名作基线，下一轮不再
 	// 重复判定。
 	if len(markSeen) > 0 {
@@ -218,46 +218,45 @@ func MarkAutoResult(ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return store.DbWrite(func(db core.Obj) {
-		tracks, _ := db["tracks"].(core.Obj)
-		if tracks == nil {
-			return
-		}
+	return store.DbChange(func(db core.Obj, ch *store.Change) {
+		tracks := store.DbTracks(db)
 		now := time.Now().Unix()
 		for _, id := range ids {
 			t, _ := tracks[id].(core.Obj)
 			if t == nil {
 				continue
 			}
-			sig := core.Str(t["sig"])
+			next := CopyObj(t)
+			sig := core.Str(next["sig"])
 			// try 累加：auto_try_sig 锚定"当前文件版本是否为同一个"。
 			// 文件被重写后 sig 变化 → try 重置为 1，清掉上代遗留的 auto_sig，
 			// 否则 scan 会把新文件当成上代已放弃的版本直接跳过。
 			try := 1
-			if core.Str(t["auto_try_sig"]) == sig && sig != "" {
-				try = int(core.NumOr(t["auto_try"], 0)) + 1
+			if core.Str(next["auto_try_sig"]) == sig && sig != "" {
+				try = int(core.NumOr(next["auto_try"], 0)) + 1
 			} else {
-				t["auto_sig"] = ""
+				next["auto_sig"] = ""
 			}
-			if !AutoNeedsAction(t) {
+			if !AutoNeedsAction(next) {
 				// 已修好：记录基线并清零重试次数，将来文件再变更时重新计数。
-				t["auto_sig"] = sig
-				t["auto_try_sig"] = ""
-				t["auto_at"] = now
-				t["auto_try"] = 0
-				continue
+				next["auto_sig"] = sig
+				next["auto_try_sig"] = ""
+				next["auto_at"] = now
+				next["auto_try"] = 0
+			} else {
+				// 还有问题：必须推进 try 计数 + 写 auto_try_sig，让下一轮 scan 进来时
+				// MarkAutoResult 能正确判断"这是第 N 次重试"。不写 auto_sig（除非放弃），
+				// 否则 scan 看到 seen==sig 会把还没真正处理完的版本给跳过。
+				next["auto_try"] = try
+				next["auto_try_sig"] = sig
+				if try >= 3 {
+					// 放弃：写 auto_sig = sig，让 scan 的 seen==sig 判断直接跳过，
+					// 停止自动重试；文件签名变化后仍会重新进入队列。
+					next["auto_sig"] = sig
+					next["auto_at"] = now
+				}
 			}
-			// 还有问题：必须推进 try 计数 + 写 auto_try_sig，让下一轮 scan 进来时
-			// MarkAutoResult 能正确判断"这是第 N 次重试"。不写 auto_sig（除非放弃），
-			// 否则 scan 看到 seen==sig 会把还没真正处理完的版本给跳过。
-			t["auto_try"] = try
-			t["auto_try_sig"] = sig
-			if try >= 3 {
-				// 放弃：写 auto_sig = sig，让 scan 的 seen==sig 判断直接跳过，
-				// 停止自动重试；文件签名变化后仍会重新进入队列。
-				t["auto_sig"] = sig
-				t["auto_at"] = now
-			}
+			ch.SetTrack(id, next)
 		}
 	})
 }
@@ -323,18 +322,18 @@ func MarkAutoSeen(ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return store.DbWrite(func(db core.Obj) {
-		tracks, _ := db["tracks"].(core.Obj)
-		if tracks == nil {
-			return
-		}
+	return store.DbChange(func(db core.Obj, ch *store.Change) {
+		tracks := store.DbTracks(db)
+		now := time.Now().Unix()
 		for _, id := range ids {
 			t, _ := tracks[id].(core.Obj)
 			if t == nil {
 				continue
 			}
-			t["auto_sig"] = core.Str(t["sig"])
-			t["auto_at"] = time.Now().Unix()
+			next := CopyObj(t)
+			next["auto_sig"] = core.Str(next["sig"])
+			next["auto_at"] = now
+			ch.SetTrack(id, next)
 		}
 	})
 }

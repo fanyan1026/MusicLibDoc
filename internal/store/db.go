@@ -110,19 +110,49 @@ func cloneDB(db core.Obj) core.Obj {
 // 写入采用「改副本 → 落盘 → 成功后再替换」：以前直接改 currentDB，落盘失败
 // 时内存已经变了、磁盘还是旧的，后续一次成功写库会把这次报错的改动一起带进
 // 磁盘，调用方还会把缓存刷新成“已保存”的假状态。
-func DbWrite(fn func(db core.Obj)) error {
-	dbMu.Lock()
-	defer dbMu.Unlock()
+func writableDBLocked() (core.Obj, error) {
 	db := ensureDBLocked()
 	if dbCorrupt.Load() {
 		Logf("ERROR", "Library file is in corruption-protection mode; write refused. Run a full scan to recover")
-		return fmt.Errorf("曲库处于损坏保护状态，未写盘")
+		return nil, fmt.Errorf("曲库处于损坏保护状态，未写盘")
 	}
 	if v, ok := db["tracks"]; ok {
 		if _, good := v.(core.Obj); !good {
 			Logf("ERROR", "Library tracks field has an invalid structure; write refused (to avoid silently writing an empty map)")
-			return fmt.Errorf("曲库 tracks 字段结构异常，未写盘")
+			return nil, fmt.Errorf("曲库 tracks 字段结构异常，未写盘")
 		}
+	}
+	return db, nil
+}
+
+// DbChange 在写锁内按显式变更集落盘：回调只读 db 并往 ch 里登记新增/更新/
+// 删除的行，不再整库克隆后做 diffDB。回调禁止修改 db 里的任何 map。
+// 落盘成功后才把变更应用到内存曲库；失败时内存保持原样。
+func DbChange(fn func(db core.Obj, ch *Change)) error {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if _, err := writableDBLocked(); err != nil {
+		return err
+	}
+	ch := newChange()
+	fn(currentDB, ch)
+	if ch.Empty() {
+		return nil
+	}
+	if err := saveChangeLocked(ch); err != nil {
+		Logf("ERROR", "Failed to write the library: "+err.Error())
+		return core.NewDetailError("db_save_failed", err, core.Obj{"detail": err.Error()})
+	}
+	dataVersion.Add(1)
+	return nil
+}
+
+func DbWrite(fn func(db core.Obj)) error {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	db, err := writableDBLocked()
+	if err != nil {
+		return err
 	}
 	next := cloneDB(db)
 	// 补 tracks 必须补在副本上，不能先改 currentDB：否则后续落盘失败时，
@@ -138,6 +168,14 @@ func DbWrite(fn func(db core.Obj)) error {
 	currentDB = next
 	dataVersion.Add(1)
 	return nil
+}
+
+// UpdateTracksChange 是 UpdateTracks 的显式变更版本：回调只读 tracks 并用 ch
+// 登记替换/删除的曲目，落盘只写这些行，不再遍历全库做差异比较。
+func UpdateTracksChange(fn func(tracks core.Obj, ch *Change)) error {
+	return DbChange(func(db core.Obj, ch *Change) {
+		fn(DbTracks(db), ch)
+	})
 }
 
 // UpdateTracks 只替换 tracks 一张表，供逐首保存使用。dbWrite 会深拷贝整库，
@@ -192,9 +230,7 @@ func ReplaceDBWithMergeForFullScan(db core.Obj, merge func(cur, next core.Obj)) 
 	return replaceDBWithMerge(db, merge, true)
 }
 
-func replaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj), allowCorruptRecovery bool) error {
-	dbMu.Lock()
-	defer dbMu.Unlock()
+func validateReplaceInput(db core.Obj, allowCorruptRecovery bool) error {
 	if db == nil {
 		return fmt.Errorf("新曲库为空，拒绝替换")
 	}
@@ -203,6 +239,15 @@ func replaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj), allowCorrup
 	}
 	if dbCorrupt.Load() && !allowCorruptRecovery {
 		return fmt.Errorf("曲库文件损坏，请先重新执行完整扫描后再保存")
+	}
+	return nil
+}
+
+func replaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj), allowCorruptRecovery bool) error {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if err := validateReplaceInput(db, allowCorruptRecovery); err != nil {
+		return err
 	}
 	// merge 传入的是活 map 时，任何「顺手写 cur」的实现都会污染当前内存曲库；
 	// 落盘后再深拷贝一份，调用方之后改自己的 db 也不会改到内存里的库。
@@ -213,6 +258,59 @@ func replaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj), allowCorrup
 		return err
 	}
 	currentDB = cloneDB(db)
+	if allowCorruptRecovery {
+		dbCorrupt.Store(false)
+	}
+	dataVersion.Add(1)
+	return nil
+}
+
+// ReplaceDBWithMergeChange 与 ReplaceDBWithMerge 相同的合并语义，但合并回调
+// 直接往 ch 里登记变更行：不克隆整库、不做 diffDB，SQLite 只写变化行。
+// 回调可以读 cur 与改写 next，但禁止修改 cur 里的任何 map。
+func ReplaceDBWithMergeChange(db core.Obj, merge func(cur, next core.Obj, ch *Change)) error {
+	return replaceDBWithMergeChange(db, merge, false)
+}
+
+// ReplaceDBWithMergeForFullScanChange 是显式完整扫描的显式变更集版本。
+func ReplaceDBWithMergeForFullScanChange(db core.Obj, merge func(cur, next core.Obj, ch *Change)) error {
+	return replaceDBWithMergeChange(db, merge, true)
+}
+
+func replaceDBWithMergeChange(db core.Obj, merge func(cur, next core.Obj, ch *Change), allowCorruptRecovery bool) error {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if err := validateReplaceInput(db, allowCorruptRecovery); err != nil {
+		return err
+	}
+	cur := currentDB
+	if cur == nil {
+		cur = ensureDBLocked()
+	}
+	ch := newChange()
+	if merge != nil {
+		merge(cur, db, ch)
+	}
+	// 损坏保护下的完整扫描是恢复入口：此时内存曲库可能结构异常或与磁盘不一致，
+	// 显式增量无法保证清掉残留行，必须走一次整库替换，不能只写 ch 里的变化行。
+	if dbCorrupt.Load() && allowCorruptRecovery {
+		if err := saveDBUnlocked(cur, db); err != nil {
+			return err
+		}
+		currentDB = cloneDB(db)
+		dbCorrupt.Store(false)
+		dataVersion.Add(1)
+		return nil
+	}
+	if ch.Empty() {
+		if allowCorruptRecovery {
+			dbCorrupt.Store(false)
+		}
+		return nil
+	}
+	if err := saveChangeLocked(ch); err != nil {
+		return err
+	}
 	if allowCorruptRecovery {
 		dbCorrupt.Store(false)
 	}

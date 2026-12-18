@@ -192,6 +192,31 @@ func TestResolveAudioRejectsEscapes(t *testing.T) {
 	}
 }
 
+// 目录内软链指向库外音频时必须拒绝：CUE 的 FILE 是外部文本，
+// 不能让同目录软链成为读写库外文件的跳板。
+func TestResolveAudioRejectsSymlinkEscape(t *testing.T) {
+	dir := t.TempDir()
+	outsideDir := t.TempDir()
+	outside := filepath.Join(outsideDir, "outside.flac")
+	if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "evil.flac")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	if got := resolveAudio(dir, "evil.flac"); got != "" {
+		t.Fatalf("指向库外的软链不应被解析：%q", got)
+	}
+	sh := &Sheet{File: "evil.flac", Tracks: []Track{{No: 1, Title: "A", indexed: true}}}
+	if _, err := TagAndRename(sh, dir, TagOptions{}); err == nil {
+		t.Fatal("补标签不应通过库外软链成功")
+	}
+	if b, err := os.ReadFile(outside); err != nil || string(b) != "outside" {
+		t.Fatalf("库外文件不应被改写：%q err=%v", string(b), err)
+	}
+}
+
 func TestTagAndRenameSurvivesSecondRun(t *testing.T) {
 	dir := t.TempDir()
 	for i, n := range []string{"a.mp3", "b.mp3"} {

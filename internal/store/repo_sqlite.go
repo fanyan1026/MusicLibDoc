@@ -1,8 +1,8 @@
 package store
 
-// SQLite 实现：曲库拆成「按 id 的行」存，写入只落变化的行。
-// 表结构刻意做得极简（docs + meta），这样加字段不需要改 schema，
-// 业务侧的 core.Obj 也完全不用改——记录仍是 JSON，只是按 id 分行存。
+// SQLite 实现：tracks 表把常用查询字段拆成规范化列并建索引，其余字段放
+// extra_json；albums/album_meta 保存明细 JSON，meta 保存顶层状态。写入只落
+// 变化行，旧版 docs 表只在 schema v2 升级时读取一次，保留作回滚依据。
 
 import (
 	"database/sql"
@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	sqlite "modernc.org/sqlite" // 纯 Go 驱动，无 cgo，amd64/arm64 都能交叉编译
@@ -20,22 +21,8 @@ import (
 )
 
 const (
-	sqlUpsertDoc = `INSERT INTO docs(kind,id,json) VALUES(?,?,?)
-ON CONFLICT(kind,id) DO UPDATE SET json=excluded.json`
-	sqlDelDoc      = `DELETE FROM docs WHERE kind=? AND id=?`
-	sqlUpsertMeta  = `INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`
-	sqlDelMeta     = `DELETE FROM meta WHERE k=?`
-	sqlSchemaStmts = `
-CREATE TABLE IF NOT EXISTS docs(
-  kind TEXT NOT NULL,
-  id   TEXT NOT NULL,
-  json TEXT NOT NULL,
-  PRIMARY KEY(kind,id)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS meta(
-  k TEXT PRIMARY KEY,
-  v TEXT NOT NULL
-) WITHOUT ROWID;`
+	sqlUpsertMeta = `INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`
+	sqlDelMeta    = `DELETE FROM meta WHERE k=?`
 )
 
 type sqliteRepo struct {
@@ -43,6 +30,7 @@ type sqliteRepo struct {
 	path     string // data/tracks.sqlite
 	db       *sql.DB
 	ready    bool // WAL 与建表只在首次打开时做
+	qmu      sync.Mutex
 }
 
 func (r *sqliteRepo) Name() string { return "sqlite" }
@@ -77,11 +65,14 @@ func (r *sqliteRepo) open() error {
 			_ = db.Close()
 			return err
 		}
-		if _, err := db.Exec(sqlSchemaStmts); err != nil {
+		r.db = db
+		if err := r.ensureSchema(); err != nil {
+			r.db = nil
 			_ = db.Close()
-			return err
+			return fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 		}
 		r.ready = true
+		return nil
 	}
 	r.db = db
 	return nil
@@ -129,32 +120,27 @@ func (r *sqliteRepo) Load() (core.Obj, error) {
 	defer r.Close()
 
 	db := core.Obj{}
-	for _, kind := range tableKeys() {
-		db[kind] = core.Obj{}
-	}
-	rows, err := r.db.Query(`SELECT kind,id,json FROM docs`)
+	tracks, err := r.loadTrackRows()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var kind, id, js string
-		if err := rows.Scan(&kind, &id, &js); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
-		}
-		var rec core.Obj
-		if err := json.Unmarshal([]byte(js), &rec); err != nil {
-			return nil, fmt.Errorf("%w: 曲目记录解析失败(%s/%s): %v", ErrRepoCorrupt, kind, id, err)
-		}
-		tbl, _ := db[kind].(core.Obj)
-		if tbl == nil {
-			continue
-		}
-		tbl[id] = rec
+	db["tracks"] = tracks
+	albums, err := r.loadJSONTable("albums", `SELECT k,json FROM albums`)
+	if err != nil {
+		return nil, err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+	if albums == nil {
+		albums = core.Obj{}
 	}
+	db["albums"] = albums
+	albumMeta, err := r.loadJSONTable("album_meta", `SELECT k,json FROM album_meta`)
+	if err != nil {
+		return nil, err
+	}
+	if albumMeta == nil {
+		albumMeta = core.Obj{}
+	}
+	db["album_meta"] = albumMeta
 
 	mrows, err := r.db.Query(`SELECT k,v FROM meta`)
 	if err != nil {
@@ -202,12 +188,14 @@ func (r *sqliteRepo) migrateFromJSON() (core.Obj, error) {
 	defer r.Close()
 	if err := r.saveAll(db); err != nil {
 		_ = r.Close()
+		r.ready = false
 		_ = os.Remove(r.path)
 		return nil, fmt.Errorf("%w: 迁移写入失败: %v", ErrRepoReadFail, err)
 	}
 	// 条数对不上说明迁移中途丢了数据，宁可退回 JSON 也不接受半份库。
 	if got, cerr := r.countDocs(); cerr != nil || got != countDBRows(db) {
 		_ = r.Close()
+		r.ready = false
 		_ = os.Remove(r.path)
 		return nil, fmt.Errorf("%w: 迁移校验失败(期望 %d 行, got  %d)", ErrRepoReadFail, countDBRows(db), got)
 	}
@@ -222,7 +210,10 @@ func (r *sqliteRepo) migrateFromJSON() (core.Obj, error) {
 
 func (r *sqliteRepo) countDocs() (int, error) {
 	var n int
-	err := r.db.QueryRow(`SELECT COUNT(*) FROM docs`).Scan(&n)
+	err := r.db.QueryRow(`SELECT
+		(SELECT COUNT(*) FROM tracks) +
+		(SELECT COUNT(*) FROM albums) +
+		(SELECT COUNT(*) FROM album_meta)`).Scan(&n)
 	return n, err
 }
 
@@ -265,16 +256,65 @@ func (r *sqliteRepo) Save(prev, next core.Obj) error {
 	for _, kind := range tableKeys() {
 		for id, rec := range tableOf(ch, kind) {
 			if rec == nil {
-				if _, err := tx.Exec(sqlDelDoc, kind, id); err != nil {
+				if err := deleteRepoRecord(tx, kind, id); err != nil {
 					return err
 				}
 				continue
 			}
-			b, merr := json.Marshal(*rec)
-			if merr != nil {
-				return merr
+			if err := upsertRepoRecord(tx, kind, id, *rec); err != nil {
+				return err
 			}
-			if _, err := tx.Exec(sqlUpsertDoc, kind, id, string(b)); err != nil {
+		}
+	}
+	for k, v := range ch.MetaSet {
+		b, merr := json.Marshal(v)
+		if merr != nil {
+			return merr
+		}
+		if _, err := tx.Exec(sqlUpsertMeta, k, string(b)); err != nil {
+			return err
+		}
+	}
+	for _, k := range ch.MetaDel {
+		if _, err := tx.Exec(sqlDelMeta, k); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// SaveChange 直接按显式变更集写入变化的行；SQLite 模式不再调用 diffDB。
+func (r *sqliteRepo) SaveChange(prevObj core.Obj, ch *Change) error {
+	_ = prevObj
+	if err := r.open(); err != nil {
+		return err
+	}
+	defer r.Close()
+	if ch == nil || ch.Empty() {
+		return nil
+	}
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for kind := range ch.DropTables {
+		if !isTableKey(kind) {
+			continue
+		}
+		if _, err := tx.Exec(tableDeleteSQL(kind)); err != nil {
+			return err
+		}
+	}
+	for _, kind := range tableKeys() {
+		for id, rec := range tableOf(ch, kind) {
+			if rec == nil {
+				if err := deleteRepoRecord(tx, kind, id); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := upsertRepoRecord(tx, kind, id, *rec); err != nil {
 				return err
 			}
 		}
@@ -303,7 +343,13 @@ func (r *sqliteRepo) saveAll(db core.Obj) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`DELETE FROM docs`); err != nil {
+	if _, err := tx.Exec(`DELETE FROM tracks`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM albums`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM album_meta`); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM meta`); err != nil {
@@ -316,11 +362,7 @@ func (r *sqliteRepo) saveAll(db core.Obj) error {
 			if !ok {
 				continue
 			}
-			b, merr := json.Marshal(rec)
-			if merr != nil {
-				return merr
-			}
-			if _, err := tx.Exec(sqlUpsertDoc, kind, id, string(b)); err != nil {
+			if err := upsertRepoRecord(tx, kind, id, rec); err != nil {
 				return err
 			}
 		}

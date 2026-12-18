@@ -1,6 +1,7 @@
 package httpapi
 
-// HTTP 服务：静态页面 + JSON API。与前端（web/native 原生 ES module）的接口契约保持一致。
+// HTTP 服务：静态页面 + JSON API。前端为 webapp（React + Vite）构建产物，
+// 构建后嵌入二进制并从同一服务提供，接口契约与前端保持一致。
 
 import (
 	"fmt"
@@ -105,9 +106,9 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 	}
 	metas := albummeta.LoadAlbumMeta()
 	remaining := map[string]int{}
-	for _, t := range jobs.TrackList() {
+	jobs.TrackEach(func(t core.Obj) {
 		remaining[core.Str(t["album_id"])]++
-	}
+	})
 	display, displayArtist := map[string]string{}, map[string]string{}
 	for _, rec := range recs {
 		if v := core.Str(rec["album_name"]); v != "" {

@@ -64,9 +64,14 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// 具体目录单独给参数：detail 是中文诊断，英文界面只剩兜底文案时
-		// 用户看不到到底是哪个目录读不了。
+		// 用户看不到到底是哪个目录读不了。只读访客不能拿到绝对路径和底层错误。
 		org, _ := cfg["organize"].(core.Obj)
-		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), core.Obj{"dir": core.Str(org["inbox"]), "detail": err.Error()})
+		inbox := core.Str(org["inbox"])
+		if GatewayViewer(r) {
+			WriteErrC(w, 500, "organize_preview_failed", "整理预览失败", core.Obj{"dir": viewerPath(r, inbox)})
+			return
+		}
+		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), core.Obj{"dir": inbox, "detail": err.Error()})
 		return
 	}
 

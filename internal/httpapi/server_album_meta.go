@@ -84,11 +84,11 @@ func decodeAlbumMetaEdit(w http.ResponseWriter, body core.Obj) (albumMetaEditReq
 		WriteErrC(w, 400, "album_meta_too_long", "专辑名/专辑艺人过长", nil)
 		return req, false
 	}
-	for _, t := range jobs.TrackList() {
+	jobs.TrackEach(func(t core.Obj) {
 		if core.Str(t["album_id"]) == req.albumID {
 			req.albumTracks = append(req.albumTracks, t)
 		}
-	}
+	})
 	if len(req.albumTracks) == 0 {
 		WriteErrC(w, 404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 		return req, false
@@ -403,11 +403,11 @@ func saveExtraAlbumMetas(recs []core.Obj, targetMetaID, oldID string) {
 // 仍有曲目则剥掉平台映射只留展示字段（版本对比会按旧专辑拉列表）。
 func cleanupOldAlbumMeta(oldID string, oldMeta core.Obj) {
 	remaining := 0
-	for _, t := range jobs.TrackList() {
+	jobs.TrackEach(func(t core.Obj) {
 		if core.Str(t["album_id"]) == oldID {
 			remaining++
 		}
-	}
+	})
 	if remaining == 0 {
 		_ = albummeta.DeleteAlbumMeta(oldID)
 		return

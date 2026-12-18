@@ -63,7 +63,13 @@ export default function JobsView() {
       <header className="pane-head">
         <div>
           <h2>{__t("任务列表")}</h2>
-          <p className="muted">{__t(`${running ? "有任务在跑" : "当前没有任务"} · 排队 ${queued} 个 · 扫描${jobs.data?.scan_busy || scanBusy ? "进行中" : "空闲"}`)}</p>
+          <p className="muted">
+            {__t("{state} · 排队 {queued} 个 · 扫描{scan}", {
+              state: __t(running ? "有任务在跑" : "当前没有任务"),
+              queued,
+              scan: __t(jobs.data?.scan_busy || scanBusy ? "进行中" : "空闲"),
+            })}
+          </p>
         </div>
         <div className="pane-actions">
           <button className="btn ghost" onClick={() => jobs.reload()}>

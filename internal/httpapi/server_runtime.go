@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -114,44 +113,4 @@ func CheckUpdate(_ bool) UpdateInfo {
 var netProbeHosts = []string{
 	provider.NetProbeLRCLIB, provider.NetProbeNetease, provider.NetProbeQQ,
 	provider.NetProbeKugou, provider.NetProbeKuwo,
-}
-
-func compareSemver(a, b string) int {
-	ap := strings.FieldsFunc(a, func(r rune) bool { return r == '.' || r == '-' })
-	bp := strings.FieldsFunc(b, func(r rune) bool { return r == '.' || r == '-' })
-	for i := 0; i < len(ap) || i < len(bp); i++ {
-		var an, bn int
-		if i < len(ap) {
-			n, _ := strconv.Atoi(ap[i])
-			an = n
-		}
-		if i < len(bp) {
-			n, _ := strconv.Atoi(bp[i])
-			bn = n
-		}
-		if an != bn {
-			if an > bn {
-				return 1
-			}
-			return -1
-		}
-	}
-	return 0
-}
-func FirstParagraph(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	idx := strings.IndexAny(s, "\n#")
-	if idx > 0 {
-		s = strings.TrimSpace(s[:idx])
-	}
-	// 按 rune 截断：Release Note 首段常含中文，按字节切会把多字节字符劈成
-	// 半个 UTF-8 序列，JSON 里变成 replacement char（更新提示乱码）。
-	// 保留 200 个 rune 的预算，语义与原 200 字节接近但不会切坏字符。
-	if utf8.RuneCountInString(s) > 200 {
-		s = string([]rune(s)[:200]) + "…"
-	}
-	return s
 }

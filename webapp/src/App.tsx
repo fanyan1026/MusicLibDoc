@@ -21,9 +21,21 @@ import StatsView from "./views/StatsView";
 import LosslessView from "./views/LosslessView";
 import JobsView from "./views/JobsView";
 import SettingsView from "./views/SettingsView";
-import { t as __t } from "./i18n";
+import { t as __t, trJobMessage } from "./i18n";
 
 type NavItem = { to: string; label: string; icon: JSX.Element; list?: boolean };
+
+/** CUE 路径统一成 `/` 分隔后取所在目录（不含文件名）。 */
+function cueDirOf(p: unknown): string {
+  return String(p || "").replace(/\\/g, "/").split("/").slice(0, -1).join("/");
+}
+
+/** 判断某条 CUE 是否位于目录 d 下，按路径边界匹配，避免 /a/b 命中 /a/bc。 */
+function cueInDir(cue: unknown, dir: string): boolean {
+  const cd = cueDirOf(cue);
+  if (!dir) return cd === "";
+  return cd === dir || cd.startsWith(dir + "/");
+}
 
 const NAV: NavItem[] = [
   {
@@ -239,7 +251,7 @@ function RailList() {
             }}
           >
             <span>{__t("全部目录")}</span>
-            <span className="muted">{tree.length} {__t(" 个根")}</span>
+            <span className="muted">{__t("{n} 个根", { n: tree.length })}</span>
           </button>
           {shown.map((n) => (
             <button
@@ -304,7 +316,7 @@ function RailList() {
   }
 
   if (pathname === "/cue") {
-    const dirs = Array.from(new Set(tools.cueItems.map((c) => ((c.cue || "").replace(/\\/g, "/").split("/").slice(0, -1).join("/")))))
+    const dirs = Array.from(new Set(tools.cueItems.map((c) => cueDirOf(c.cue))))
       .filter((d) => hit(d));
     return (
       <>
@@ -313,9 +325,9 @@ function RailList() {
           {tools.cueError ? <p className="rail-tip">{__t(tools.cueError)}</p> : null}
           {!tools.cueError && !tools.cueItems.length ? <p className="rail-tip">{__t(tools.cueLoading ? "正在扫描…" : "没有发现整轨 + .cue")}</p> : null}
           {dirs.map((d) => (
-            <div key={d} className="rail-row" title={d}>
-              <span className="ellipsis">{d.split("/").pop() || d}</span>
-              <span className="muted">{tools.cueItems.filter((c) => (c.cue || "").startsWith(d)).length}</span>
+            <div key={d} className="rail-row" title={d || __t("（根目录）")}>
+              <span className="ellipsis">{d.split("/").pop() || __t("（根目录）")}</span>
+              <span className="muted">{tools.cueItems.filter((c) => cueInDir(c.cue, d)).length}</span>
             </div>
           ))}
         </nav>
@@ -420,7 +432,7 @@ function Shell() {
 
   const scanning = !!scanJob && (scanJob.status === "running" || scanJob.status === "cancelling");
   const scanPct = jobPercent(scanJob);
-  const scanNote = scanJob?.message || scanJob?.stage || "正在扫描音乐库";
+  const scanNote = (scanJob ? trJobMessage(scanJob) : "") || __t("正在扫描音乐库");
 
   return (
     <div className="app">
@@ -477,10 +489,10 @@ function Shell() {
               <button
                 className={`btn scan-main${scanning ? " scanning" : ""}`}
                 disabled={scanning}
-                title={__t(scanning ? `${scanNote}（${scanPct}%）` : "只扫描新增和变更的文件")}
+                title={scanning ? `${scanNote} (${scanPct}%)` : __t("只扫描新增和变更的文件")}
                 onClick={() => void startScan(false)}
               >
-                {__t(scanning ? `扫描中 ${scanPct}%` : "扫描音乐库")}
+                {scanning ? __t("扫描中 {pct}%", { pct: scanPct }) : __t("扫描音乐库")}
               </button>
               <button
                 className="btn scan-caret"
@@ -524,9 +536,9 @@ function Shell() {
           </div>
         </div>
         {scanning ? (
-          <div className="scan-strip" title={__t(scanNote)} role="progressbar" aria-valuenow={scanPct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="scan-strip" title={scanNote} role="progressbar" aria-valuenow={scanPct} aria-valuemin={0} aria-valuemax={100}>
             <div className="bar" style={{ width: `${scanPct}%` }} />
-            <span className="scan-strip-text">{__t(`${scanNote} · ${scanPct}%`)}</span>
+            <span className="scan-strip-text">{scanNote} · {scanPct}%</span>
           </div>
         ) : null}
       </header>

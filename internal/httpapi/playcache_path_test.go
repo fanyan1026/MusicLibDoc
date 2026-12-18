@@ -10,11 +10,62 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// 清缓存不能被正在进行的转码卡住；刚使用中的缓存要明确计入 skipped，而不是静默留着。
+func TestClearPlayCacheSkipsFreshWithoutWaitingTranscode(t *testing.T) {
+	cacheDir := initPlayCacheTest(t)
+	fresh := filepath.Join(cacheDir, "fresh.mp3")
+	stale := filepath.Join(cacheDir, "stale.mp3")
+	if err := os.WriteFile(fresh, []byte("fresh"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	markPlayCacheFresh(fresh)
+	t.Cleanup(func() {
+		playCacheFreshMu.Lock()
+		delete(playCacheFresh, filepath.Clean(fresh))
+		playCacheFreshMu.Unlock()
+	})
+
+	// 占满全部转码信号量；旧实现调用 lockPlayCache 会永久等到这里释放。
+	playCacheBuildSema <- struct{}{}
+	playCacheBuildSema <- struct{}{}
+	defer func() {
+		<-playCacheBuildSema
+		<-playCacheBuildSema
+	}()
+	type clearResult struct {
+		files, skipped int
+		failed         []string
+	}
+	done := make(chan clearResult, 1)
+	go func() {
+		files, _, skipped, failed := ClearPlayCache()
+		done <- clearResult{files: files, skipped: skipped, failed: failed}
+	}()
+	select {
+	case got := <-done:
+		if got.files != 1 || got.skipped != 1 || len(got.failed) != 0 {
+			t.Fatalf("清理结果异常：%+v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("转码槽位占满时 ClearPlayCache 被阻塞")
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatalf("刚使用中的缓存应保留：%v", err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("旧缓存应被删除，err=%v", err)
+	}
+}
 
 func initPlayCacheTest(t *testing.T) string {
 	t.Helper()
@@ -247,9 +298,9 @@ func TestPlayCacheStatsClearAndGC(t *testing.T) {
 		t.Fatalf("低于水位时不应再回收，实际 %d", freed)
 	}
 
-	files, size, failed := ClearPlayCache()
-	if files != 2 || size == 0 || len(failed) != 0 {
-		t.Fatalf("清空应删掉剩下的两个文件：files=%d size=%d failed=%v", files, size, failed)
+	files, size, skipped, failed := ClearPlayCache()
+	if files != 2 || size == 0 || skipped != 0 || len(failed) != 0 {
+		t.Fatalf("清空应删掉剩下的两个文件：files=%d size=%d skipped=%d failed=%v", files, size, skipped, failed)
 	}
 	if _, err := os.Stat(other); err == nil {
 		t.Fatal("ClearPlayCache 应清掉目录内全部普通文件（含非缓存产物）")
@@ -262,8 +313,8 @@ func TestPlayCacheStatsClearAndGC(t *testing.T) {
 	if files, size := PlayCacheStats(); files != 0 || size != 0 {
 		t.Fatalf("目录不存在时统计应为 0：%d %d", files, size)
 	}
-	if files, size, failed := ClearPlayCache(); files != 0 || size != 0 || failed != nil {
-		t.Fatalf("目录不存在时清空应为 0：%d %d %v", files, size, failed)
+	if files, size, skipped, failed := ClearPlayCache(); files != 0 || size != 0 || skipped != 0 || failed != nil {
+		t.Fatalf("目录不存在时清空应为 0：%d %d %d %v", files, size, skipped, failed)
 	}
 	if freed, saved := PlayCacheGC(); freed != 0 || saved != 0 {
 		t.Fatalf("目录不存在时 GC 应为 0：%d %d", freed, saved)

@@ -161,9 +161,9 @@ func TestUpdateCheckedMany(t *testing.T) {
 	if hit, err := led.UpdateChecked(ids[2], StatusReverted, "用户撤销"); !hit || err != nil {
 		t.Fatalf("撤销第三条失败: hit=%v err=%v", hit, err)
 	}
-	n, err := led.UpdateCheckedMany(ids, StatusPlaced, StatusScanned, "已入库")
+	n, err := led.UpdateCheckedManyParts(ids, StatusPlaced, StatusScanned, "已入库", nil)
 	if err != nil || n != 2 {
-		t.Fatalf("UpdateCheckedMany = %d, %v; want 2, nil", n, err)
+		t.Fatalf("UpdateCheckedManyParts = %d, %v; want 2, nil", n, err)
 	}
 	list := led.List(0, "", "")
 	status := map[string]string{}

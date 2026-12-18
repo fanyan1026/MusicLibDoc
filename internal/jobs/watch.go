@@ -94,6 +94,12 @@ func IsWatchablePath(path string, cfg core.Obj) (string, bool) {
 			return "", false
 		}
 	}
+	// 只监听音乐目录内的路径。这里既接受真实路径在库内，也接受字面路径在
+	// 配置的音乐根内：扫描会跟进库内指向其它卷的软链专辑目录，监听既然
+	// 也要跟进这些软链，事件路径就可能是「逻辑库内、真实目标在库外」。
+	if !watchPathInsideDirs(path, store.MusicDirs(cfg)) {
+		return "", false
+	}
 	// Watch 创建/删除目录本身：目录名可能是临时下载目录，按扩展名判断不到，
 	// 放行由调用方决定是否递归；这里统一放行目录，交给 ScanLibraryIn 过滤内容。
 	if st, err := os.Stat(path); err == nil && st.IsDir() {
@@ -102,11 +108,6 @@ func IsWatchablePath(path string, cfg core.Obj) (string, bool) {
 	ext := strings.ToLower(filepath.Ext(path))
 	// .cue 也要看：cue 里改了曲目/顺序，整张专辑的分轨结果会变。
 	if !store.IsAudioExt(ext) && ext != ".lrc" && ext != ".cue" {
-		return "", false
-	}
-	// 只监听音乐目录内的路径，避免无关目录（软链指向库外）触发扫描
-	dirs := store.MusicDirs(cfg)
-	if !store.SafeInside(path, dirs) {
 		return "", false
 	}
 	return filepath.Clean(filepath.Dir(path)), true
@@ -152,33 +153,6 @@ func StartMusicWatcher() {
 			runWatchSession(cfg, store.MusicDirs(cfg), debounce)
 		}
 	}()
-}
-
-func AddWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]bool, excludes map[string]bool) {
-	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil || info == nil || !info.IsDir() {
-			return nil
-		}
-		name := filepath.Base(p)
-		if strings.HasPrefix(name, ".") && p != root {
-			return filepath.SkipDir
-		}
-		if excludes[name] {
-			return filepath.SkipDir
-		}
-		if watched[p] {
-			return nil
-		}
-		if err := watcher.Add(p); err == nil {
-			watched[p] = true
-			clearWatchFailed(p)
-		} else {
-			// 不能静默丢订阅：inotify 达到上限、权限不足或目录消失都会让
-			// 该目录内的变化永久漏掉。记录失败并在会话内周期性重试。
-			markWatchFailed(p, err)
-		}
-		return nil
-	})
 }
 
 func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool) {
@@ -499,7 +473,7 @@ func (s *watchSession) onNewPath(name string) {
 	evReal := filepath.Clean(name)
 	created := false
 	for _, evLogical := range s.roots.toLogicalAll(evReal) {
-		if st, err := os.Stat(evLogical); err != nil || !st.IsDir() || !store.SafeInside(evLogical, s.dirs) {
+		if st, err := os.Stat(evLogical); err != nil || !st.IsDir() || !watchPathInsideDirs(evLogical, s.dirs) {
 			continue
 		}
 		base := filepath.Base(evLogical)
@@ -523,7 +497,7 @@ func (s *watchSession) onRemovedDir(name string) {
 	clean := filepath.Clean(name)
 	RemoveWatchTree(s.watcher, clean, s.watched)
 	for _, parent := range s.roots.toLogicalAll(filepath.Dir(clean)) {
-		if store.SafeInside(parent, s.dirs) {
+		if watchPathInsideDirs(parent, s.dirs) {
 			s.schedule(parent)
 		}
 	}

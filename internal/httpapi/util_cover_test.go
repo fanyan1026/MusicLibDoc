@@ -2,7 +2,7 @@ package httpapi
 
 // 纯函数与 IO 重排这一层的用例：这些函数以前 0%，但它们决定
 // 「设置是否真变了」「同名时间戳怎么合并」「访客拿到的是不是脱敏骨架」
-// 「M4A 能不能边下边播」「封面块有没有被写进播放缓存」。全部不依赖平台网络。
+// 「封面块有没有被写进播放缓存」。全部不依赖平台网络。
 
 import (
 	"bytes"
@@ -13,7 +13,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/sysids"
 )
 
@@ -193,49 +192,6 @@ func TestACLEvictLocked(t *testing.T) {
 	}
 	if len(aclGate.m) > aclCacheLimit*3/4 {
 		t.Fatalf("应裁到 3/4 上限以内，实际 %d", len(aclGate.m))
-	}
-}
-
-func TestM4AFaststart(t *testing.T) {
-	box := func(typ string, payload []byte) []byte {
-		b := make([]byte, 0, 8+len(payload))
-		n := 8 + len(payload)
-		b = append(b, byte(n>>24), byte(n>>16), byte(n>>8), byte(n))
-		b = append(b, []byte(typ)...)
-		b = append(b, payload...)
-		return b
-	}
-	ftyp := box("ftyp", []byte("isom0000"))
-	mdat := box("mdat", []byte("AUDIO"))
-	moov := box("moov", []byte("MVHD"))
-
-	// moov 在 mdat 之后：需要前移
-	data := append(append(append([]byte{}, ftyp...), mdat...), moov...)
-	out := M4AFaststart(data)
-	if out == nil {
-		t.Fatal("moov 在尾部的文件应当重排")
-	}
-	if len(out) != len(data) {
-		t.Fatalf("重排不应改变长度：%d vs %d", len(out), len(data))
-	}
-	types := []string{}
-	for _, b := range media.M4AParseBoxes(out, 0, len(out)) {
-		types = append(types, b.Typ)
-	}
-	if len(types) != 3 || types[0] != "ftyp" || types[1] != "moov" || types[2] != "mdat" {
-		t.Fatalf("重排后顺序应为 ftyp/moov/mdat：%v", types)
-	}
-
-	// 本来就 faststart：返回 nil 保持原文件
-	if out := M4AFaststart(append(append(append([]byte{}, ftyp...), moov...), mdat...)); out != nil {
-		t.Fatal("moov 已在前时不应重排")
-	}
-	// 缺 moov 或缺 mdat：返回 nil
-	if out := M4AFaststart(mdat); out != nil {
-		t.Fatal("缺 moov 应返回 nil")
-	}
-	if out := M4AFaststart(nil); out != nil {
-		t.Fatal("空数据应返回 nil")
 	}
 }
 

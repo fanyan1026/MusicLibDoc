@@ -86,6 +86,49 @@ func TestIsWatchablePath(t *testing.T) {
 	}
 }
 
+// 实时监听需要跟扫描层保持一致：库内软链专辑目录指向其它卷时，
+// 目录内文件事件也必须能通过 IsWatchablePath 并订阅到该目录。
+func TestWatchFollowsLibrarySymlinkDir(t *testing.T) {
+	initJobsTestData(t)
+	lib := t.TempDir()
+	outside := t.TempDir()
+	sub := filepath.Join(outside, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(lib, "album-link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	// 库内软链指向库外：扫描会收录，监听也必须放行并返回逻辑路径所在目录。
+	cfg := core.Obj{"music_dirs": []interface{}{lib}}
+	gotDir, ok := IsWatchablePath(filepath.Join(link, "a.flac"), cfg)
+	if !ok || gotDir != filepath.Clean(link) {
+		t.Fatalf("软链专辑目录内音频应可监听：dir=%q ok=%v", gotDir, ok)
+	}
+
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatalf("创建 watcher 失败：%v", err)
+	}
+	defer w.Close()
+	watched := map[string]bool{}
+	AddWatchTree(w, lib, watched, map[string]bool{})
+	for _, want := range []string{lib, link, filepath.Join(link, "sub")} {
+		if !watched[want] {
+			t.Fatalf("应订阅软链目录 %s，实际 %v", want, watched)
+		}
+	}
+	// 软链成环不能无限递归。
+	loop := filepath.Join(lib, "loop")
+	if err := os.Symlink(lib, loop); err == nil {
+		AddWatchTree(w, lib, watched, map[string]bool{})
+		if watched[loop] {
+			t.Fatalf("指向已遍历目录的软链环路不应重复订阅：%v", watched)
+		}
+	}
+}
+
 // 订阅整棵树：隐藏目录与排除目录要整支跳过，重复订阅不能重复 Add。
 func TestAddAndRemoveWatchTree(t *testing.T) {
 	initJobsTestData(t)

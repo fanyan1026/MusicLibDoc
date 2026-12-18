@@ -106,8 +106,8 @@ func saveTrackEntries(entries []TrackSaveEntry) error {
 			}
 		}
 	}
-	err := store.UpdateTracks(func(tracks core.Obj) {
-		ApplyTrackEntries(tracks, entries)
+	err := store.UpdateTracksChange(func(tracks core.Obj, ch *store.Change) {
+		applyTrackEntriesChange(tracks, entries, ch)
 	})
 	if err == nil {
 		// 只有磁盘上的新记录已经落盘，才允许调用方丢掉 prev_id；否则重试
@@ -121,18 +121,31 @@ func saveTrackEntries(entries []TrackSaveEntry) error {
 }
 
 func ApplyTrackEntries(tracks core.Obj, entries []TrackSaveEntry) {
-	// 先为每条记录算出合并结果。所有 prev_id 必须等全部结果算完后再删，
-	// 否则“A 的新 id 恰好等于 B 的旧 id”的改名链会误删刚写入的新记录。
+	sets, dels := planTrackEntries(tracks, entries)
+	for id := range dels {
+		delete(tracks, id)
+	}
+	for id, rec := range sets {
+		tracks[id] = rec
+	}
+}
+
+// planTrackEntries 先为每条记录算出合并结果与删除集合。所有 prev_id 必须等
+// 全部结果算完后再删除，否则“A 的新 id 恰好等于 B 的旧 id”的改名链会误删
+// 刚写入的新记录；最终集合里仍存在的 id 优先于删除（与旧实现“先删后写”一致）。
+func planTrackEntries(tracks core.Obj, entries []TrackSaveEntry) (map[string]core.Obj, map[string]bool) {
 	merged := make([]core.Obj, len(entries))
 	drop := make([]bool, len(entries))
 	for i, e := range entries {
 		merged[i], drop[i] = mergeOneTrack(tracks, e.Rec, e.Base)
 	}
+	dels := map[string]bool{}
 	for _, e := range entries {
 		if prev := core.Str(e.Rec["prev_id"]); prev != "" {
-			delete(tracks, prev)
+			dels[prev] = true
 		}
 	}
+	sets := make(map[string]core.Obj, len(entries))
 	for i, e := range entries {
 		// drop：有读取基线、但当前记录已不存在（任务期间被改名/删除/重排）。
 		// 继续写回会用旧 id 复活一条幽灵记录，与新 id 并存。保留删除、跳过保存。
@@ -141,7 +154,23 @@ func ApplyTrackEntries(tracks core.Obj, entries []TrackSaveEntry) {
 		}
 		entry := CopyObj(merged[i])
 		delete(entry, "prev_id")
-		tracks[core.Str(e.Rec["id"])] = entry
+		sets[core.Str(e.Rec["id"])] = entry
+	}
+	for id := range sets {
+		delete(dels, id)
+	}
+	return sets, dels
+}
+
+// applyTrackEntriesChange 只把本次批量保存涉及的行登记到显式变更集，
+// 不改写整张 tracks，也不触发 SQLite 全库差异比较。
+func applyTrackEntriesChange(tracks core.Obj, entries []TrackSaveEntry, ch *store.Change) {
+	sets, dels := planTrackEntries(tracks, entries)
+	for id := range dels {
+		ch.DelTrack(id)
+	}
+	for id, rec := range sets {
+		ch.SetTrack(id, rec)
 	}
 }
 
@@ -173,8 +202,18 @@ func CopyObj(src core.Obj) core.Obj { return core.CopyObj(src) }
 func TrackByID(id string) core.Obj {
 	var rec core.Obj
 	store.DbRead(func(db core.Obj) {
-		if t, ok := store.DbTracks(db)[id].(core.Obj); ok {
+		tracks := store.DbTracks(db)
+		if t, ok := tracks[id].(core.Obj); ok {
 			rec = CopyObj(t)
+			return
+		}
+		// 兼容旧库里键与记录 id 不一致的脏数据：保持与 TrackList 相同的顺序，
+		// 返回排序后第一条匹配记录。正常数据直接命中上一行，不会走到这里。
+		for _, key := range sortedTrackKeys(store.DataVersion(), tracks) {
+			if t, ok := tracks[key].(core.Obj); ok && core.Str(t["id"]) == id {
+				rec = CopyObj(t)
+				return
+			}
 		}
 	})
 	return rec
@@ -285,8 +324,17 @@ func ApplyLyricReview(rec core.Obj, pr *match.PickResult) {
 	delete(rec, "lyric_review_params")
 }
 
-func TrackList() []core.Obj {
-	var out []core.Obj
+// TrackEach 在库读锁内按顺序遍历去重后的曲目记录，回调只读、不能改写记录，
+// 也不能在回调里调用会写库/再取读锁的接口。仅做过滤统计时用它避免 TrackList
+// 为每条记录复制一份顶层 map。
+func TrackEach(fn func(core.Obj)) {
+	if fn == nil {
+		return
+	}
+	walkTracks(fn)
+}
+
+func walkTracks(fn func(core.Obj)) {
 	store.DbRead(func(db core.Obj) {
 		tracks := store.DbTracks(db)
 		// 键集合只在增删曲目时变，排序结果按曲库版本号复用，省掉每次调用的
@@ -305,8 +353,15 @@ func TrackList() []core.Obj {
 				}
 				seen[id] = true
 			}
-			out = append(out, CopyObj(t))
+			fn(t)
 		}
+	})
+}
+
+func TrackList() []core.Obj {
+	var out []core.Obj
+	walkTracks(func(t core.Obj) {
+		out = append(out, CopyObj(t))
 	})
 	return out
 }
@@ -413,18 +468,14 @@ func ForgetTrackByPath(path string) bool {
 		return false
 	}
 	removed := false
-	err := store.DbWrite(func(db core.Obj) {
-		tracks, ok := db["tracks"].(core.Obj)
-		if !ok {
-			return
-		}
-		for id, v := range tracks {
+	err := store.DbChange(func(db core.Obj, ch *store.Change) {
+		for id, v := range store.DbTracks(db) {
 			rec, ok := v.(core.Obj)
 			if !ok {
 				continue
 			}
 			if core.AbsEqual(core.Str(rec["path"]), p) {
-				delete(tracks, id)
+				ch.DelTrack(id)
 				removed = true
 			}
 		}

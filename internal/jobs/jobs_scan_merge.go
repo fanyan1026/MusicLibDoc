@@ -4,6 +4,7 @@ package jobs
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -170,6 +171,12 @@ func MergeScanWithCurrent(cur, next core.Obj, startedAt int64) {
 // precomputed 提供。ReplaceDBWithMerge 在写锁内调用本函数，NAS 上逐首 stat
 // 会卡住 /api/status 和列表读取，所以生产扫描必须在拿锁前把路径状态查好。
 func MergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists map[string]bool) {
+	mergeScanWithCurrentFiles(cur, next, startedAt, fileExists, nil)
+}
+
+// mergeScanWithCurrentFiles 是合并的实现；dirty 非空时记录需要写回 SQLite 的
+// 曲目 ID（由显式变更集路径传入）。
+func mergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists map[string]bool, dirty map[string]bool) {
 	curTracks := store.DbTracks(cur)
 	nextTracks := store.DbTracks(next)
 	// 旧库 cover_embedded 存 base64 膨胀 JSON；合并结果里一律不带（封面数据已在
@@ -180,19 +187,25 @@ func MergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists m
 	// 改。以前连 cur 一起清，等于把 prev 也改成「没有 cover_embedded」，diffDB 就
 	// 认为该行没变化，SQLite 里的旧封面字段永远清不掉；写盘失败时内存也已经被
 	// 提前改过，违反「失败不改内存」。
-	stripEmbeddedCovers(nextTracks)
-	mergeTrackState(curTracks, nextTracks, startedAt, fileExists)
+	stripEmbeddedCovers(nextTracks, dirty)
+	mergeTrackState(curTracks, nextTracks, startedAt, fileExists, dirty)
 	carryRenamedTracks(curTracks, nextTracks, startedAt, fileExists)
 	// 合并过程中会把当前记录整份复制进来（改名/扫描后改写/keepWhole），
 	// 这些副本同样可能带回 cover_embedded，收尾时统一清掉。
-	stripEmbeddedCovers(nextTracks)
+	stripEmbeddedCovers(nextTracks, dirty)
 	dropMissingNewTracks(curTracks, nextTracks, fileExists)
 	mergeAlbumMeta(cur, next)
 }
 
+func markScanDirty(dirty map[string]bool, id string) {
+	if dirty != nil && id != "" {
+		dirty[id] = true
+	}
+}
+
 // stripEmbeddedCovers 原地去掉 tracks 里的 base64 封面字段（写时复制，不改原对象）。
 // 注意：绝不能对 cur 调用，理由见调用点注释。
-func stripEmbeddedCovers(tracks map[string]interface{}) {
+func stripEmbeddedCovers(tracks map[string]interface{}, dirty map[string]bool) {
 	for id, v := range tracks {
 		o, ok := v.(core.Obj)
 		if !ok {
@@ -202,12 +215,13 @@ func stripEmbeddedCovers(tracks map[string]interface{}) {
 			c := core.CopyObj(o)
 			delete(c, "cover_embedded")
 			tracks[id] = c
+			markScanDirty(dirty, id)
 		}
 	}
 }
 
 // mergeTrackState 逐首把「扫描期间人工/后台补充的状态」从当前记录搬到扫描结果。
-func mergeTrackState(curTracks, nextTracks map[string]interface{}, startedAt int64, fileExists map[string]bool) {
+func mergeTrackState(curTracks, nextTracks map[string]interface{}, startedAt int64, fileExists map[string]bool, dirty map[string]bool) {
 	for id, nv := range nextTracks {
 		nt, ok := nv.(core.Obj)
 		if !ok {
@@ -218,46 +232,65 @@ func mergeTrackState(curTracks, nextTracks map[string]interface{}, startedAt int
 			continue
 		}
 		// 这些字段代表人工/后台对曲目状态的补充，扫描不应覆盖。
-		copyFields(ct, nt, []string{
+		if copyFields(ct, nt, []string{
 			"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
 			"notbilingual", "verify", "compare", "lyric_review", "fixed_actions",
 			"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at", "prev_id",
-		})
-		carryLrcPath(ct, nt, startedAt, fileExists)
+		}) {
+			markScanDirty(dirty, id)
+		}
+		if carryLrcPath(ct, nt, startedAt, fileExists) {
+			markScanDirty(dirty, id)
+		}
 		// 用户在扫描开始后做过标记/核对，当前状态比扫描快照新，连同问题列表一起保留。
 		if trackTouchedSince(ct, startedAt) {
-			copyFields(ct, nt, []string{"status", "issue_count", "issues"})
+			if copyFields(ct, nt, []string{"status", "issue_count", "issues"}) {
+				markScanDirty(dirty, id)
+			}
 		}
 		// 文件在扫描开始后被当前任务改写并复检时，当前记录的标签、封面、
 		// 签名和歌词状态整体比旧扫描结果新，不能只保留少数字段。
 		if trackKeepsWhole(ct, nt, startedAt, fileExists) {
 			nextTracks[id] = CopyObj(ct)
+			if dirty != nil {
+				delete(dirty, id)
+			}
 		}
 	}
 }
 
 // copyFields 按白名单把 src 的字段覆盖到 dst；src 没有的字段要从 dst 删掉，
-// 否则扫描结果里的旧值会留在记录上。
-func copyFields(src, dst core.Obj, keys []string) {
+// 否则扫描结果里的旧值会留在记录上。返回是否发生了实际修改。
+func copyFields(src, dst core.Obj, keys []string) bool {
+	changed := false
 	for _, k := range keys {
-		if v, exists := src[k]; exists {
-			dst[k] = v
-		} else {
+		sv, exists := src[k]
+		dv, had := dst[k]
+		if exists {
+			if !had || !reflect.DeepEqual(sv, dv) {
+				changed = true
+			}
+			dst[k] = sv
+			continue
+		}
+		if had {
 			delete(dst, k)
+			changed = true
 		}
 	}
+	return changed
 }
 
-// carryLrcPath 决定歌词路径取当前记录还是扫描结果。
+// carryLrcPath 决定歌词路径取当前记录还是扫描结果，返回是否修改了 dst。
 // 扫描期间新写入的 .lrc 不能因为扫描枚举发生在它创建之前就被判成缺失。
 // 但扫描也可能发现了当前记录还没登记的歌词文件，所以谁优先要看当前记录
 // 是否在扫描开始后真的被歌词写入动作更新过：更新过则当前路径优先，
 // 否则让扫描结果里的现存路径优先，最后才回退到当前路径。
-func carryLrcPath(ct, nt core.Obj, startedAt int64, fileExists map[string]bool) {
+func carryLrcPath(ct, nt core.Obj, startedAt int64, fileExists map[string]bool) bool {
 	lp := core.Str(ct["lrc_path"])
 	np := core.Str(nt["lrc_path"])
 	if lp == "" || lp == np {
-		return
+		return false
 	}
 	// fileExists 由扫描任务在写锁外预查；nil 时保留旧行为（直接 stat），
 	// 仅用于测试。预查表里没有的当前路径，只有扫描开始后被编辑过才认为
@@ -277,9 +310,14 @@ func carryLrcPath(ct, nt core.Obj, startedAt int64, fileExists map[string]bool) 
 		}
 	}
 	if keepCurrent {
+		if core.Str(nt["lrc_path"]) == lp && core.Str(nt["lrc_name"]) == core.LrcNameOf(lp) {
+			return false
+		}
 		nt["lrc_path"] = lp
 		nt["lrc_name"] = core.LrcNameOf(lp)
+		return true
 	}
+	return false
 }
 
 // trackKeepsWhole 判断当前记录是否整份覆盖扫描结果：文件在扫描开始后被
@@ -424,12 +462,38 @@ func regularFileExists(path string) bool {
 // 只查 lp != np 的曲目：路径没变时合并逻辑根本不会读取预查表，全量 stat
 // 会让增量扫描凭空多出约 2N 次 NAS I/O。cancelled 在每个路径检查前调用，
 // 用户取消后不再继续把几千次 stat 跑完。
+// LrcPathExists 兼容入口：从完整快照里取当前歌词路径后交给轻量索引版本。
 func LrcPathExists(snap core.Obj, extra core.Obj, cancelled func() bool) (map[string]bool, bool) {
+	cur := make(map[string]string, len(store.DbTracks(snap)))
+	for id, cv := range store.DbTracks(snap) {
+		if ct, ok := cv.(core.Obj); ok {
+			cur[id] = core.Str(ct["lrc_path"])
+		}
+	}
+	return lrcPathExistsFromPaths(cur, extra, cancelled)
+}
+
+// CurrentLrcPaths 在短读锁内只提取 extra 中涉及的当前曲目歌词路径，
+// 替代扫描提交前 dbSnapshot() 的整库深拷贝；锁外再做文件存在性检查。
+func CurrentLrcPaths(extra core.Obj) map[string]string {
+	nextTracks := store.DbTracks(extra)
+	out := make(map[string]string, len(nextTracks))
+	store.DbRead(func(db core.Obj) {
+		curTracks := store.DbTracks(db)
+		for id := range nextTracks {
+			if ct, ok := curTracks[id].(core.Obj); ok {
+				out[id] = core.Str(ct["lrc_path"])
+			}
+		}
+	})
+	return out
+}
+
+func lrcPathExistsFromPaths(curLrc map[string]string, extra core.Obj, cancelled func() bool) (map[string]bool, bool) {
 	out := map[string]bool{}
 	if extra == nil {
 		return out, true
 	}
-	curTracks := store.DbTracks(snap)
 	nextTracks := store.DbTracks(extra)
 	check := func(p string) bool {
 		if p == "" {
@@ -448,8 +512,8 @@ func LrcPathExists(snap core.Obj, extra core.Obj, cancelled func() bool) (map[st
 		if !ok {
 			continue
 		}
-		ct, ok := curTracks[id].(core.Obj)
-		if !ok {
+		lp, existed := curLrc[id]
+		if !existed {
 			// 当前库已没有旧 ID，可能是扫描期间改名或文件被删除；
 			// 预查旧音频路径供合并阶段区分，避免旧记录复活。
 			if !check(core.Str(nt["path"])) {
@@ -457,7 +521,6 @@ func LrcPathExists(snap core.Obj, extra core.Obj, cancelled func() bool) (map[st
 			}
 			continue
 		}
-		lp := core.Str(ct["lrc_path"])
 		np := core.Str(nt["lrc_path"])
 		if lp == "" || lp == np {
 			continue

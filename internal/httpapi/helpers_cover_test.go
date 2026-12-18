@@ -1,9 +1,8 @@
 package httpapi
 
-// 一批「看起来无关紧要、错了就出事的」小工具：版本比较、Release Note 截断、
-// 审计明细落库、路径越界判断、CUE 解析错误包装。它们都曾被判定为「纯装饰性
-// 函数」，但 compareSemver 判错会让用户永远看不到更新提示，safeInside 判错
-// 就是任意路径读写，firstParagraph 按字节切会把中文劈成半个 UTF-8。
+// 一批「看起来无关紧要、错了就出事的」小工具：
+// 审计明细落库、路径越界判断、CUE 解析错误包装。safeInside 判错就是任意
+// 路径读写。
 
 import (
 	"context"
@@ -19,53 +18,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
-
-func TestCompareSemver(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want int
-	}{
-		{"1.2.3", "1.2.3", 0},
-		{"1.2.4", "1.2.3", 1},
-		{"1.2.3", "1.3.0", -1},
-		{"2.0", "1.9.9", 1},
-		{"1.2.3-beta", "1.2.3", 0}, // 预发布后缀按同段补 0 处理
-		{"1.2", "1.2.0", 0},
-		{"1.2.10", "1.2.9", 1}, // 字符串比较会把 10 判成小于 9
-		{"", "1.0", -1},
-	}
-	for _, c := range cases {
-		if got := compareSemver(c.a, c.b); got != c.want {
-			t.Fatalf("compareSemver(%q,%q)=%d，期望 %d", c.a, c.b, got, c.want)
-		}
-	}
-}
-
-func TestFirstParagraph(t *testing.T) {
-	if got := FirstParagraph("   "); got != "" {
-		t.Fatalf("空白应返回空串，实际 %q", got)
-	}
-	if got := FirstParagraph("第一段说明\n第二段"); got != "第一段说明" {
-		t.Fatalf("应只取首段，实际 %q", got)
-	}
-	if got := FirstParagraph("第一段说明 #标签\n第二段"); got != "第一段说明" {
-		// 段内的 #（Markdown 标签）也要截断；首字符就是 # 时 idx==0 不裁，
-		// 由下面 200 rune 的上限兜底
-		t.Fatalf("段内 # 之后的应丢弃，实际 %q", got)
-	}
-	long := strings.Repeat("中", 210)
-	got := FirstParagraph(long)
-	if n := len([]rune(got)); n != 201 {
-		t.Fatalf("超长应按 rune 截到 200 + 省略号，实际 %d 个字符", n)
-	}
-	if !strings.HasSuffix(got, "…") || !strings.HasPrefix(got, "中") {
-		t.Fatalf("截断结果异常：%q", got)
-	}
-	// 换行在开头：IndexAny 返回 0，不该被截成空串
-	if got := FirstParagraph("\n正文"); got != "正文" {
-		t.Fatalf("前导换行应被 trim 掉，实际 %q", got)
-	}
-}
 
 func TestCheckUpdateReturnsProjectInfo(t *testing.T) {
 	got := CheckUpdate(true)

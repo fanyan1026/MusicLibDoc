@@ -21,8 +21,8 @@ func TestRelocateFollowsRename(t *testing.T) {
 		t.Fatalf("写入记录失败：%v", err)
 	}
 
-	if !led.Relocate(oldPath, newPath) {
-		t.Fatal("改名之后应命中账本")
+	if hit, rerr := led.RelocateChecked(oldPath, newPath); !hit || rerr != nil {
+		t.Fatalf("改名之后应命中账本且落盘成功：hit=%v err=%v", hit, rerr)
 	}
 	if e, ok := led.FindByDst(newPath); !ok {
 		t.Fatal("账本没有改到新路径")
@@ -48,23 +48,25 @@ func TestRelocateIgnoresUnrelated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("打开账本失败：%v", err)
 	}
-	if led.Relocate(filepath.Join("music", "没记录过.flac"), filepath.Join("music", "新.flac")) {
-		t.Fatal("账本里没有这个文件，不该命中")
+	if hit, rerr := led.RelocateChecked(filepath.Join("music", "没记录过.flac"), filepath.Join("music", "新.flac")); hit || rerr != nil {
+		t.Fatalf("账本里没有这个文件，不该命中：hit=%v err=%v", hit, rerr)
 	}
-	if led.Relocate("", "music") {
-		t.Fatal("空路径不该命中")
+	if hit, rerr := led.RelocateChecked("", "music"); hit || rerr != nil {
+		t.Fatalf("空路径不该命中：hit=%v err=%v", hit, rerr)
 	}
 	same := filepath.Join("music", "同名.flac")
 	if _, err := led.Add(Entry{Src: same, Dst: same}); err != nil {
 		t.Fatalf("写入记录失败：%v", err)
 	}
-	if led.Relocate(same, same) {
-		t.Fatal("新旧路径相同时不该改动")
+	if hit, rerr := led.RelocateChecked(same, same); hit || rerr != nil {
+		t.Fatalf("新旧路径相同时不该改动：hit=%v err=%v", hit, rerr)
 	}
 	// 已撤销的记录已经退出活跃集合，改名不该再动它。
-	led.Update(led.List(1, "", "")[0].ID, StatusReverted, "")
-	if led.Relocate(same, filepath.Join("music", "别的.flac")) {
-		t.Fatal("已撤销的记录不该再被改名同步")
+	if _, serr := led.UpdateChecked(led.List(1, "", "")[0].ID, StatusReverted, ""); serr != nil {
+		t.Fatal(serr)
+	}
+	if hit, rerr := led.RelocateChecked(same, filepath.Join("music", "别的.flac")); hit || rerr != nil {
+		t.Fatalf("已撤销的记录不该再被改名同步：hit=%v err=%v", hit, rerr)
 	}
 }
 
@@ -120,31 +122,6 @@ func TestCheckedUpdateReportsSaveError(t *testing.T) {
 	}
 	if _, serr := led.RelocateChecked("none", "none2"); serr != nil {
 		t.Fatalf("未命中时不应报错：%v", serr)
-	}
-}
-
-// Clear 也必须把落盘错误交给调用方：重建时没清掉，重启后旧记录就复活了。
-func TestClearReportsSaveError(t *testing.T) {
-	dir := t.TempDir()
-	led, err := Open(dir)
-	if err != nil {
-		t.Fatalf("打开账本失败：%v", err)
-	}
-	if _, err := led.Add(Entry{Source: SourceInbox, Src: "a.flac", Dst: "b.flac", Size: 1}); err != nil {
-		t.Fatalf("写入记录失败：%v", err)
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dir, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	n, cerr := led.Clear()
-	if n != 1 {
-		t.Fatalf("应清掉 1 条，实际 %d", n)
-	}
-	if cerr == nil {
-		t.Fatal("Clear 落盘失败必须返回错误")
 	}
 }
 
@@ -208,7 +185,7 @@ func TestMarkReviewAndRepathedPersist(t *testing.T) {
 		t.Fatal("取消确认后应回到队列")
 	}
 
-	if hit, serr := led.Repathed(e.ID, "lib/y/a.flac", []string{"lib/y/a.lrc"}, "路径已改：a.flac"); !hit || serr != nil {
+	if hit, serr := led.RepathedParts(e.ID, "lib/y/a.flac", []string{"lib/y/a.lrc"}, "路径已改：a.flac", nil); !hit || serr != nil {
 		t.Fatalf("改路径应命中且不报错：hit=%v err=%v", hit, serr)
 	}
 	// 重新打开验证落盘
@@ -230,7 +207,7 @@ func TestMarkReviewAndRepathedPersist(t *testing.T) {
 	if _, serr := led.UpdateChecked(e.ID, StatusReverted, "撤销"); serr != nil {
 		t.Fatal(serr)
 	}
-	if hit, _ := led.Repathed(e.ID, "lib/z/a.flac", nil, ""); hit {
+	if hit, _ := led.RepathedParts(e.ID, "lib/z/a.flac", nil, "", nil); hit {
 		t.Fatal("已撤销的记录不应再被改路径")
 	}
 	if hit, _ := led.MarkReview(e.ID, ReviewOK); hit {

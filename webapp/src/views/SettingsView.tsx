@@ -49,6 +49,8 @@ type Draft = {
   artist_alias_seed: boolean;
   artist_aliases: string;
   proxy: string;
+  proxy_set: boolean;
+  proxy_clear: boolean;
   prefer_ipv4: boolean;
   trusted_proxies: string;
   gateway_admins: string;
@@ -115,7 +117,9 @@ function toDraft(cfg: Config): Draft {
     ffmpeg_path: org.ffmpeg_path || "",
     artist_alias_seed: cfg.artist_alias_seed !== false,
     artist_aliases: (cfg.artist_aliases || []).join("\n"),
-    proxy: String(net.proxy || ""),
+    proxy: "",
+    proxy_set: !!net.proxy_set,
+    proxy_clear: false,
     prefer_ipv4: net.prefer_ipv4 !== false,
     trusted_proxies: ((cfg.trusted_proxies as string[]) || []).join("\n"),
     gateway_admins: ((cfg.gateway_admins as string[]) || []).join("\n"),
@@ -154,7 +158,7 @@ const SECTION_FIELDS: Record<string, (keyof Draft)[]> = {
   ],
   "sec-lyric": ["providers", "existing_compare", "lrclib_contact", "lrclib_app_id"],
   "sec-alias": ["artist_alias_seed", "artist_aliases"],
-  "sec-net": ["proxy", "prefer_ipv4", "trusted_proxies", "gateway_admins"],
+  "sec-net": ["proxy", "proxy_set", "proxy_clear", "prefer_ipv4", "trusted_proxies", "gateway_admins"],
   "sec-account": [
     "notify_email", "email_host", "email_port", "email_tls", "email_user", "email_pass", "email_from",
     "email_to", "notify_wecom", "wecom_webhook", "on_download", "on_auto", "on_error", "on_ingest",
@@ -278,7 +282,10 @@ export default function SettingsView() {
       patch.organize = org;
     }
     if (!section || section === "sec-net") {
-      net.proxy = draft.proxy.trim();
+      // 代理为只写字段：GET 不回传明文，留空+不勾选清除=保留旧值。
+      const proxy = draft.proxy.trim();
+      if (proxy) net.proxy = proxy;
+      if (draft.proxy_clear) net.proxy_clear = true;
       net.prefer_ipv4 = draft.prefer_ipv4;
       patch.net = net;
       // 后端按字符串数组校验；之前发的是 textarea 的多行字符串，
@@ -693,8 +700,32 @@ export default function SettingsView() {
         <section id="sec-net" className="card-sec">
           <h3 className="section-title">{__t("网络与 Cookie")}</h3>
           <div className="grid-2">
-            <Field label={__t("HTTP 代理")} hint={__t("形如 http://host:port 或 socks5://host:port；留空直连。")}>
-              <textarea className="input mono" rows={2} value={draft.proxy} onChange={(e) => set("proxy", e.target.value, "sec-net")} />
+            <Field label={__t("HTTP 代理")} hint={__t("留空表示保留已保存的代理；填写新值覆盖。")}>
+              <textarea
+                className="input mono"
+                rows={2}
+                value={draft.proxy}
+                disabled={draft.proxy_clear}
+                placeholder={draft.proxy_set && !draft.proxy_clear ? __t("已保存（留空保留）") : undefined}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  set("proxy", v, "sec-net");
+                  if (v.trim()) set("proxy_clear", false, "sec-net");
+                }}
+              />
+              {draft.proxy_set ? (
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={draft.proxy_clear}
+                    onChange={(e) => {
+                      set("proxy_clear", e.target.checked, "sec-net");
+                      if (e.target.checked) set("proxy", "", "sec-net");
+                    }}
+                  />
+                  {__t("清除已保存的代理")}
+                </label>
+              ) : null}
             </Field>
             <Field label={__t("可信反向代理")} hint={__t("每行一个 CIDR / IP；只有来自这些地址的 X-Forwarded-For 才认。")}>
               <textarea className="input mono" rows={2} value={draft.trusted_proxies} onChange={(e) => set("trusted_proxies", e.target.value, "sec-net")} />
@@ -889,7 +920,12 @@ function AutoScrapePanel() {
   return (
     <div className="panel-actions inline">
       <span className="badge badge-muted">
-        {__t(state ? `上次 ${fmtRunTime(state.last_run) || "—"} · ${asText(state.last_status) || "未运行"}` : "状态读取中…")}
+        {state
+          ? __t("上次 {time} · {status}", {
+              time: fmtRunTime(state.last_run) || "—",
+              status: asText(state.last_status) ? __t(asText(state.last_status)) : __t("未运行"),
+            })
+          : __t("状态读取中…")}
       </span>
       <button className="btn ghost" disabled={busy} onClick={() => void runNow()}>
         {__t("立即检查新增 / 变更")}</button>

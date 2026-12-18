@@ -155,9 +155,9 @@ export function LyricsListModal({
                     <strong className="ellipsis">{it.name || __t("未命名")}</strong>
                   </label>
                   <span className="muted ellipsis">
-                    {__t(`本地 ${n(it.local?.lines)} 行 · 平台候选 ${n(cand?.lines)} 行${
-                      cand?.source ? `（${s(cand.source)}${score ? ` · ${score.toFixed(1)} 分` : ""}）` : ""
-                    }${it.reason ? ` · ${s(it.reason)}` : ""}`)}
+                    {__t("本地 {local} 行 · 平台候选 {cand} 行", { local: n(it.local?.lines), cand: n(cand?.lines) })}
+                    {cand?.source ? `（${s(cand.source)}${score ? ` · ${__t("{score} 分", { score: score.toFixed(1) })}` : ""}）` : ""}
+                    {it.reason ? ` · ${__t(s(it.reason))}` : ""}
                   </span>
                 </div>
                 <div className="row-tags">

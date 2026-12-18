@@ -218,3 +218,70 @@ func TestOrganizeCfgMergeAndSanitize(t *testing.T) {
 		t.Fatal("空 organize 应原样返回配置")
 	}
 }
+
+// 管理员配置也必须把代理当只写字段，并丢弃任何未注册的残留 Cookie 明文。
+func TestConfigForClientStripsProxyAndUnknownCookies(t *testing.T) {
+	cfg := core.Obj{
+		"net":     core.Obj{"proxy": "http://user:pass@10.0.0.5:3128", "prefer_ipv4": false},
+		"cookies": core.Obj{"netease": "MUSIC_U=secret", "legacy_unknown": "OLD_COOKIE=leak"},
+	}
+	got := ConfigForClient(cfg)
+	net, _ := got["net"].(core.Obj)
+	if _, has := net["proxy"]; has {
+		t.Fatal("管理员配置不应下发代理明文")
+	}
+	if net["proxy_set"] != true || net["prefer_ipv4"] != false {
+		t.Fatalf("代理只写标记或其它网络字段不对：%#v", net)
+	}
+	cookies, _ := got["cookies"].(core.Obj)
+	if _, has := cookies["legacy_unknown"]; has {
+		t.Fatal("未注册的旧 Cookie 键不应回传")
+	}
+	if _, has := cookies["netease"]; has {
+		t.Fatal("已注册 Cookie 不应回传明文")
+	}
+	flags, _ := cookies["set"].(core.Obj)
+	if flags["netease_set"] != true {
+		t.Fatalf("已注册 Cookie 标记丢失：%#v", cookies)
+	}
+	// 入参不能被就地改掉。
+	origNet, _ := cfg["net"].(core.Obj)
+	if core.Str(origNet["proxy"]) == "" {
+		t.Fatal("ConfigForClient 改动了传入的 net.proxy")
+	}
+	origCookies, _ := cfg["cookies"].(core.Obj)
+	if core.Str(origCookies["legacy_unknown"]) == "" {
+		t.Fatal("ConfigForClient 改动了传入的 cookies")
+	}
+}
+
+// 只读访客的任务快照只允许状态字段，日志/结果/路径等敏感信息必须剔除。
+func TestViewerJobSnapshotStripsSensitiveFields(t *testing.T) {
+	raw := core.Obj{
+		"id": "j1", "kind": "scan", "status": "running", "progress": 3, "total": 10,
+		"elapsed": 12, "queue_pos": 1,
+		"logs": []interface{}{"/vol1/音乐/秘密.flac"}, "summary": core.Obj{"path": "/vol1/音乐"},
+		"events": []interface{}{core.Obj{"message": "/vol1/音乐/a.flac"}},
+		"message": "扫描 /vol1/音乐", "path": "/vol1/音乐", "title_params": core.Obj{"dir": "/vol1/音乐"},
+	}
+	got := viewerJobSnapshot(raw)
+	for _, k := range []string{"id", "kind", "status", "progress", "total", "elapsed", "queue_pos"} {
+		if _, ok := got[k]; !ok {
+			t.Fatalf("访客快照缺少非敏感字段 %s：%#v", k, got)
+		}
+	}
+	for _, k := range []string{"logs", "summary", "events", "message", "path", "title_params"} {
+		if _, ok := got[k]; ok {
+			t.Fatalf("访客快照泄露敏感字段 %s：%#v", k, got)
+		}
+	}
+	if _, ok := raw["logs"]; !ok {
+		t.Fatal("viewerJobSnapshot 改动了入参")
+	}
+	if list := viewerJobList([]core.Obj{raw}); len(list) != 1 || list[0]["id"] != "j1" {
+		t.Fatalf("批量脱敏结果不对：%#v", list)
+	}
+	if viewerJobList(nil) != nil {
+		t.Fatal("nil 列表应保持 nil")
+	}
+}

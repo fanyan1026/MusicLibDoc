@@ -1,7 +1,7 @@
 package httpapi
 
-// 曲库统计补充：按歌手地区/语种分类统计曲目数量。
-// 只读聚合，供“入库统计”页展示歌曲分类；不改动任何曲库数据。
+// 曲库统计补充：按歌手地区/语种分类，并汇总状态、问题、歌手、音频格式与时长。
+// 只读聚合且按数据版本缓存，供“入库统计”页直接展示，前端不必再拉全量曲目。
 
 import (
 	"encoding/json"
@@ -18,7 +18,7 @@ import (
 )
 
 // libraryStatsCache 避免大库每次打开统计页都复制并遍历全部曲目。
-// 键由曲库数据版本 + 配置内容摘要组成，手工地区归类/整理规则变化也会失效。
+// 键由曲库数据版本 + 配置内容摘要 + 地区缓存版本组成。
 var libraryStatsCache struct {
 	mu  sync.Mutex
 	key string
@@ -47,15 +47,12 @@ func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
 
 func libraryStatsCacheKey(cfg core.Obj) string {
 	raw, _ := json.Marshal(cfg)
-	return fmt.Sprintf("%d:%s", store.DataVersion(), core.Md5Hex(raw))
+	return fmt.Sprintf("%d:%s:%d", store.DataVersion(), core.Md5Hex(raw), organize.RegionCacheVersion())
 }
 
-// libraryStatsFromConfig 按曲目歌手聚合地区分类，返回总数与按数量倒序的列表。
-func libraryStatsFromConfig(cfg core.Obj) core.Obj {
+// regionClassifier 构建「曲目歌手 -> 标准地区类别」的分类函数。
+func regionClassifier(cfg core.Obj) func(artist string) string {
 	m, def, _ := organize.RegionMapFromConfig(cfg)
-	// 配置里的映射可能写的是库里的实际目录名（如「中文歌手」「欧美歌手」），
-	// 手工归类则可能是标准类别名（「华语」「欧美」）。先统一归一到标准类别名，
-	// 否则同一地区会裂成「欧美」和「欧美歌手」两行。
 	dirToCat := map[string]string{}
 	for cat, dir := range organize.CategoryDirsFromConfig(cfg) {
 		if d := strings.TrimSpace(dir); d != "" {
@@ -78,14 +75,7 @@ func libraryStatsFromConfig(cfg core.Obj) core.Obj {
 	}
 	manual := organize.ManualRegionsFromConfig(cfg)
 	cache := organize.LoadRegionCache()
-
-	counts := map[string]int{}
-	total := 0
-	for _, t := range jobs.TrackList() {
-		artist := strings.TrimSpace(core.Str(t["artist"]))
-		if artist == "" {
-			artist = strings.TrimSpace(core.Str(t["album_artist"]))
-		}
+	return func(artist string) string {
 		key := organize.NormArtistKey(artist)
 		cat := norm(manual[key])
 		if cat == "" {
@@ -96,21 +86,116 @@ func libraryStatsFromConfig(cfg core.Obj) core.Obj {
 			cat = organize.CategoryForArtistRegion(artist, code, m, def)
 		}
 		if strings.TrimSpace(cat) == "" {
-			cat = "未归类"
+			return "未归类"
 		}
-		counts[cat]++
-		total++
+		return cat
 	}
-
-	list := make([]core.Obj, 0, len(counts))
-	for label, n := range counts {
-		list = append(list, core.Obj{"label": label, "n": n})
-	}
-	sortCategoryRows(list)
-	return core.Obj{"total": total, "categories": list}
 }
 
-func sortCategoryRows(list []core.Obj) {
+type issueAgg struct {
+	code  string
+	level string
+	n     int
+}
+
+type trackStatsAcc struct {
+	categories map[string]int
+	total      int
+	byStatus   map[string]int
+	issues     map[string]*issueAgg
+	artists    map[string]int
+	formats    map[string]int
+	duration   float64
+}
+
+func newTrackStatsAcc() *trackStatsAcc {
+	return &trackStatsAcc{
+		categories: map[string]int{},
+		byStatus:   map[string]int{},
+		issues:     map[string]*issueAgg{},
+		artists:    map[string]int{},
+		formats:    map[string]int{},
+	}
+}
+
+func (a *trackStatsAcc) add(t core.Obj, classify func(string) string) {
+	artist := strings.TrimSpace(core.Str(t["artist"]))
+	classArtist := artist
+	if classArtist == "" {
+		classArtist = strings.TrimSpace(core.Str(t["album_artist"]))
+	}
+	cat := classify(classArtist)
+	a.categories[cat]++
+	a.total++
+	st := core.Str(t["status"])
+	if st == "" {
+		st = "ok"
+	}
+	a.byStatus[st]++
+	rawArtist := core.Str(t["artist"])
+	if rawArtist == "" {
+		rawArtist = "未知"
+	}
+	a.artists[rawArtist]++
+	a.duration += core.NumOr(t["duration"], 0)
+	a.addFormat(core.Str(t["path"]), core.Str(t["name"]))
+	a.addIssues(t["issues"])
+}
+
+func (a *trackStatsAcc) addFormat(path, name string) {
+	raw := path
+	if raw == "" {
+		raw = name
+	}
+	if i := strings.Index(raw, "?"); i >= 0 {
+		raw = raw[:i]
+	}
+	ext := ""
+	if i := strings.LastIndex(raw, "."); i >= 0 && i+1 < len(raw) {
+		ext = strings.ToUpper(raw[i+1:])
+	}
+	if ext == "" {
+		ext = "未知"
+	}
+	a.formats[ext]++
+}
+
+func (a *trackStatsAcc) addIssues(raw interface{}) {
+	addOne := func(m core.Obj) {
+		code := core.Str(m["code"])
+		if code == "" {
+			return
+		}
+		level := core.Str(m["level"])
+		if level == "" {
+			level = "info"
+		}
+		cur, ok := a.issues[code]
+		if !ok {
+			cur = &issueAgg{code: code, level: level}
+			a.issues[code] = cur
+		}
+		cur.n++
+	}
+	switch arr := raw.(type) {
+	case []interface{}:
+		for _, it := range arr {
+			if m, ok := it.(core.Obj); ok {
+				addOne(m)
+			}
+		}
+	case []core.Obj:
+		for _, m := range arr {
+			addOne(m)
+		}
+	}
+}
+
+func topCountRows(m map[string]int, limit int) []core.Obj {
+	list := make([]core.Obj, 0, len(m))
+	for label, n := range m {
+		list = append(list, core.Obj{"label": label, "n": n})
+	}
 	sort.Slice(list, func(i, j int) bool {
 		ni, nj := core.NumOr(list[i]["n"], 0), core.NumOr(list[j]["n"], 0)
 		if ni != nj {
@@ -118,4 +203,44 @@ func sortCategoryRows(list []core.Obj) {
 		}
 		return core.Str(list[i]["label"]) < core.Str(list[j]["label"])
 	})
+	if limit > 0 && len(list) > limit {
+		list = list[:limit]
+	}
+	return list
+}
+
+func (a *trackStatsAcc) result() core.Obj {
+	status := core.Obj{"ok": 0, "warn": 0, "bad": 0, "info": 0}
+	for k, v := range a.byStatus {
+		status[k] = v
+	}
+	issues := make([]core.Obj, 0, len(a.issues))
+	for _, it := range a.issues {
+		issues = append(issues, core.Obj{"code": it.code, "label": it.code, "level": it.level, "n": it.n})
+	}
+	sort.Slice(issues, func(i, j int) bool {
+		ni, nj := core.NumOr(issues[i]["n"], 0), core.NumOr(issues[j]["n"], 0)
+		if ni != nj {
+			return ni > nj
+		}
+		return core.Str(issues[i]["code"]) < core.Str(issues[j]["code"])
+	})
+	return core.Obj{
+		"total":        a.total,
+		"categories":   topCountRows(a.categories, 0),
+		"by_status":    status,
+		"issues":       issues,
+		"artists":      topCountRows(a.artists, 10),
+		"artist_total": len(a.artists),
+		"formats":      topCountRows(a.formats, 8),
+		"duration":     a.duration,
+	}
+}
+
+// libraryStatsFromConfig 遍历一次曲目，聚合地区分类与入库统计各维度。
+func libraryStatsFromConfig(cfg core.Obj) core.Obj {
+	classify := regionClassifier(cfg)
+	acc := newTrackStatsAcc()
+	jobs.TrackEach(func(t core.Obj) { acc.add(t, classify) })
+	return acc.result()
 }

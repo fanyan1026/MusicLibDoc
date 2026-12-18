@@ -2,39 +2,68 @@ package scan
 
 // 扫描结果的收尾：清理残留字段、离线判重、统计与封面提交。
 import (
+	"reflect"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-// finalizeScanTracks 在写库前对整个结果集做一次统一收口。
-func finalizeScanTracks(tracks []Obj) {
-	stripEmbeddedCoverFields(tracks)
-	pruneDuplicateLrcIssues(tracks)
-	annotateDuplicateLyrics(tracks)
+// finalizeScanTracks 在写库前对整个结果集做一次统一收口，并返回相对旧库
+// 需要落盘的曲目 ID 集合（未复用曲目 + 收尾阶段被改动的复用曲目），供批量
+// 写库直接生成显式变更集。
+func finalizeScanTracks(tracks []Obj, dirtyIn map[string]bool) map[string]bool {
+	dirty := make(map[string]bool, len(dirtyIn))
+	for id := range dirtyIn {
+		dirty[id] = true
+	}
+	for _, t := range tracks {
+		if b, _ := t["reused"].(bool); !b {
+			dirty[core.Str(t["id"])] = true
+		}
+	}
+	stripEmbeddedCoverFields(tracks, dirty)
+	pruneDuplicateLrcIssues(tracks, dirty)
+	annotateDuplicateLyrics(tracks, dirty)
 	// 上面的离线判重（以及 assignAlbumArtists 等）是在 ApplyManual 之后才 AddIssue 的，
 	// 会把人工标记（已处理/纯音乐/非双语）抑制掉的提示又加回来——表现就是标记还在、
 	// 重新扫描后提示却复现。这里对每首带标记的曲目再统一压一次，幂等。
 	for _, t := range tracks {
+		id := core.Str(t["id"])
+		before := finalizeState(t)
 		ApplyManual(t, ManualOf(t), nil)
 		RecomputeStatus(t)
+		if !dirty[id] && !reflect.DeepEqual(before, finalizeState(t)) {
+			dirty[id] = true
+		}
+	}
+	return dirty
+}
+
+func finalizeState(t Obj) []interface{} {
+	return []interface{}{
+		core.Str(t["status"]), t["issue_count"], t["issues"], t["manual"],
+		t["instrumental"], t["perfect"], core.Str(t["lrc_path"]),
 	}
 }
 
 // stripEmbeddedCoverFields 清掉 track 里残留的 cover_embedded。旧版把 []byte
 // 直接存进 tracks.json，json roundtrip 后变 base64 string，膨胀 JSON 导致
 // Marshal 峰值内存 8GB+。新版统一用 cover_embedded_path 存文件路径。
-func stripEmbeddedCoverFields(tracks []Obj) {
+func stripEmbeddedCoverFields(tracks []Obj, dirty map[string]bool) {
 	for _, t := range tracks {
-		delete(t, "cover_embedded")
+		if _, has := t["cover_embedded"]; has {
+			dirty[core.Str(t["id"])] = true
+			delete(t, "cover_embedded")
+		}
 	}
 }
 
 // pruneDuplicateLrcIssues 去掉上一轮遗留的「歌词共用」提示，本次重新判定。
-func pruneDuplicateLrcIssues(tracks []Obj) {
+func pruneDuplicateLrcIssues(tracks []Obj, dirty map[string]bool) {
 	for _, t := range tracks {
+		orig := IssueList(t)
 		var keep []Obj
-		for _, i := range IssueList(t) {
+		for _, i := range orig {
 			reason := ""
 			if e, ok := i["extra"].(Obj); ok {
 				reason = core.Str(e["reason"])
@@ -44,12 +73,16 @@ func pruneDuplicateLrcIssues(tracks []Obj) {
 			}
 			keep = append(keep, i)
 		}
+		if len(keep) == len(orig) {
+			continue
+		}
+		dirty[core.Str(t["id"])] = true
 		SetIssues(t, keep)
 	}
 }
 
 // annotateDuplicateLyrics 给共用同一份歌词正文的曲目挂提示。
-func annotateDuplicateLyrics(tracks []Obj) {
+func annotateDuplicateLyrics(tracks []Obj, dirty map[string]bool) {
 	byID := map[string]Obj{}
 	for _, t := range tracks {
 		byID[core.Str(t["id"])] = t
@@ -59,6 +92,7 @@ func annotateDuplicateLyrics(tracks []Obj) {
 		if t == nil {
 			continue
 		}
+		dirty[hit.ID] = true
 		var names []string
 		for i, n := range hit.Others {
 			if i >= 3 {

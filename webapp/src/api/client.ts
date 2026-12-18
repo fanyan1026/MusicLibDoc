@@ -6,6 +6,7 @@
  */
 
 import type { Job } from "./types";
+import { t, trApi } from "../i18n";
 
 /** 反向代理可能把应用挂在 /app/MusicLibDoc 这类子路径下，接口前缀必须跟着页面路径走。 */
 export const API_BASE: string = (() => {
@@ -41,13 +42,21 @@ export class ApiError extends Error {
   status: number;
   code: string;
   params: Record<string, unknown>;
-  constructor(message: string, status: number, code: string, params: Record<string, unknown>) {
+  /** 服务端返回的原文（未本地化），保留给日志/排查使用。 */
+  rawMessage: string;
+  constructor(message: string, status: number, code: string, params: Record<string, unknown>, rawMessage?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.params = params;
+    this.rawMessage = rawMessage ?? message;
   }
+}
+
+/** 业务错误统一走前端本地化：优先错误码模板 @api/<code>，否则按服务端文案匹配。 */
+function localizedApiMessage(raw: string, code: string, params: Record<string, unknown>): string {
+  return trApi({ error: raw, code, params }) || t(raw);
 }
 
 type ApiOptions = {
@@ -70,8 +79,12 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   try {
     res = await fetch(url, init);
   } catch (e) {
-    if (opts.signal?.aborted) throw new ApiError("请求已取消", 0, "aborted", { url });
-    throw new ApiError(`连不上服务：${url}（${(e as Error).message}）`, 0, "network", { url });
+    if (opts.signal?.aborted) {
+      throw new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");
+    }
+    const err = (e as Error).message;
+    const raw = `连不上服务：${url}（${err}）`;
+    throw new ApiError(t("连不上服务：{url}（{err}）", { url, err }), 0, "network", { url }, raw);
   }
 
   let data: Record<string, unknown> = {};
@@ -84,16 +97,27 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   if (res.status === 401) {
     // 会话过期或改过密码：回登录页（带上反代前缀）。
     location.replace((API_BASE || "") + "/login.html");
-    throw new ApiError("未登录或登录已过期", 401, "unauthorized", {});
+    throw new ApiError(t("未登录或登录已过期"), 401, "unauthorized", {}, "未登录或登录已过期");
   }
   if (res.status >= 500) {
     // 反代/网关把后端异常换成 HTML 错误页时，json 解析会失败，这里给一句人话。
-    const msg = String(data.error || "") || `服务端出错（HTTP ${res.status}）：${path}`;
-    throw new ApiError(msg, res.status, String(data.code || "server"), { path });
+    const code = String(data.code || "server");
+    const raw = String(data.error || "") || `服务端出错（HTTP ${res.status}）：${path}`;
+    const params: Record<string, unknown> = {
+      ...((data.params as Record<string, unknown>) || {}),
+      status: res.status,
+      path,
+    };
+    const msg = data.error
+      ? localizedApiMessage(raw, code, params)
+      : t("服务端出错（HTTP {status}）：{path}", { status: res.status, path });
+    throw new ApiError(msg, res.status, code, params, raw);
   }
   if (!res.ok || (typeof data.error === "string" && data.error)) {
-    const msg = String(data.error || `HTTP ${res.status}`);
-    throw new ApiError(msg, res.status, String(data.code || ""), (data.params as Record<string, unknown>) || {});
+    const raw = String(data.error || `HTTP ${res.status}`);
+    const code = String(data.code || "");
+    const params = (data.params as Record<string, unknown>) || {};
+    throw new ApiError(localizedApiMessage(raw, code, params), res.status, code, params, raw);
   }
   return data as T;
 }
@@ -107,7 +131,7 @@ export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     const retryable = status === 0 || status === 502 || status === 503 || status === 504;
     if (!retryable) throw e;
     return new Promise((r) => setTimeout(r, 500)).then(() => {
-      if (signal?.aborted) throw new ApiError("请求已取消", 0, "aborted", { path });
+      if (signal?.aborted) throw new ApiError(t("请求已取消"), 0, "aborted", { path }, "请求已取消");
       return api<T>(path, { signal });
     });
   });
@@ -124,14 +148,23 @@ export async function getText(path: string, signal?: AbortSignal): Promise<strin
   try {
     res = await fetch(url, { headers: { Accept: "text/plain" }, signal });
   } catch (e) {
-    throw new ApiError(`连不上服务：${url}（${(e as Error).message}）`, 0, "network", { url });
+    if (signal?.aborted) {
+      throw new ApiError(t("请求已取消"), 0, "aborted", { path }, "请求已取消");
+    }
+    const err = (e as Error).message;
+    const raw = `连不上服务：${url}（${err}）`;
+    throw new ApiError(t("连不上服务：{url}（{err}）", { url, err }), 0, "network", { url }, raw);
   }
   if (res.status === 401) {
     location.replace((API_BASE || "") + "/login.html");
-    throw new ApiError("未登录或登录已过期", 401, "unauthorized", {});
+    throw new ApiError(t("未登录或登录已过期"), 401, "unauthorized", {}, "未登录或登录已过期");
   }
   if (!res.ok) {
-    throw new ApiError(`服务端出错（HTTP ${res.status}）：${path}`, res.status, "text", { path });
+    const raw = `服务端出错（HTTP ${res.status}）：${path}`;
+    throw new ApiError(
+      t("服务端出错（HTTP {status}）：{path}", { status: res.status, path }),
+      res.status, "text", { path }, raw,
+    );
   }
   return res.text();
 }

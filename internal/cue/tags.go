@@ -182,6 +182,9 @@ func findByTrackNo(dir string, no int, title string) (string, bool) {
 		if e.IsDir() || !isAudioNameExt(filepath.Ext(e.Name())) {
 			continue
 		}
+		if !cueAudioInsideDir(dir, filepath.Join(dir, e.Name())) {
+			continue
+		}
 		name := e.Name()
 		if !strings.HasPrefix(name, prefix) {
 			continue
@@ -219,7 +222,7 @@ func renameTo(path string, t Track) string {
 	if dst == path {
 		return path
 	}
-	if _, err := os.Stat(dst); err == nil {
+	if _, err := os.Lstat(dst); err == nil {
 		return path
 	}
 	return dst

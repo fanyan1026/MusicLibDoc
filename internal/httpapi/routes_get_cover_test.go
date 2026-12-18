@@ -48,6 +48,8 @@ func TestReadOnlyRoutesOnEmptyLibrary(t *testing.T) {
 		"/api/status",
 		"/api/library",
 		"/api/tracks",
+		"/api/tracks/page",
+		"/api/tracks/page?page=2&page_size=10&lossless=fake&with=lossless&ids_only=1",
 		"/api/jobs",
 		"/api/audit",
 		"/api/artist-regions",

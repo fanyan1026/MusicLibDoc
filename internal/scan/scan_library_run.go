@@ -34,7 +34,7 @@ type rootWalk struct {
 	stopped bool
 }
 
-func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool) ScanResult {
+func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool, withCheckpoint bool) ScanResult {
 	// 先把根统一到配置里的规范主根，并去掉嵌套/别名重复：
 	// 全库扫描和 watch 增量都经过这里，TrackID 不能因调用方传的目录顺序而漂移。
 	dis := discoverScanFiles(cfg, roots, shouldStop)
@@ -56,6 +56,9 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress Progre
 		budget: newMemBudget(scanMemoryBudgetBytes),
 	}
 	ctx.pair, ctx.usedLrc = pairLrcFiles(dis.audio, dis.lrc)
+	if withCheckpoint {
+		ctx.setupCheckpoint(cfg, full, dis.roots, dis.audio, total, progress)
+	}
 
 	// 子目录不可访问：直接跳过，逐条把路径和原因写进日志，让用户自己看到
 	// 是哪几个目录需要修权限。不再因为个别目录读不了就拦住整个曲库更新。
@@ -67,16 +70,20 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress Progre
 	}
 
 	tracks, aliasCarried, stopped := ctx.runPool(dis.audio, total, progress, shouldStop)
+	if ctx.cp != nil {
+		ctx.cp.flushNow()
+	}
 	if stopped {
 		dis.stopped = true
 	}
-	finalizeScanTracks(tracks)
+	changedIDs := finalizeScanTracks(tracks, ctx.assignDirty)
 	if shouldStop != nil && shouldStop() {
 		dis.stopped = true
 	}
 	orphans := unpairedLrcs(dis.lrc, ctx.usedLrc)
 	res := ScanResult{
 		Tracks:       tracks,
+		ChangedIDs:   changedIDs,
 		Orphans:      orphans,
 		BadRoots:     dis.badRoots,
 		Stopped:      dis.stopped,
@@ -291,10 +298,30 @@ type scanCtx struct {
 	usedLrc map[string]bool
 	covers  *embeddedCoverSession
 	budget  *memBudget
+	resume  map[string]resumedScanTrack
+	cp      *scanCheckpoint
+	// assignDirty 记录「专辑归组字段被重新推断过」的曲目。复用曲目（签名未变）
+	// 也会因为别名表、地区规则或同专辑新增曲目而改变 artist_id / album_id /
+	// album_artist，这些变化不在 status/issues 里，必须单独标脏才会落盘。
+	assignDirty map[string]bool
+}
+
+// markAssignDirty 由 assignAlbumArtists 回调，登记归组字段发生变化的曲目。
+// 专辑归组字段的重算不在收尾判定里，复用曲目换了 album_artist / album_id
+// 也必须单独标脏，否则扫描结果对了但库不更新。
+func (c *scanCtx) markAssignDirty(id string) {
+	if id == "" {
+		return
+	}
+	if c.assignDirty == nil {
+		c.assignDirty = map[string]bool{}
+	}
+	c.assignDirty[id] = true
 }
 
 // runPool 起 worker 池解析全部音频，返回曲目与别名迁移表；stopped 供调用方合并。
 func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shouldStop func() bool) ([]Obj, map[string]string, bool) {
+	tracks, pending, aliasCarried := c.initResumePool(audio, total)
 	jobsCh := make(chan scanJob, 4)
 	workers := scanWorkerCount(c.cfg)
 	// 缓冲只为吸收 worker 抖动，不需要按曲目总数预分配：几千首的库
@@ -315,14 +342,15 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 		wg.Wait()
 		close(results)
 	}()
-	go feedScanJobs(jobsCh, audio, shouldStop, c.budget)
-	tracks := make([]Obj, 0, total)
-	aliasCarried := map[string]string{}
-	count := 0
+	go feedScanJobs(jobsCh, pending, shouldStop, c.budget)
+	count := len(tracks)
 	for j := range results {
 		count++
 		if j.rec != nil {
 			tracks = append(tracks, j.rec)
+			if c.cp != nil {
+				c.cp.record(j.path, j.rec, j.aliasFrom)
+			}
 			if j.aliasFrom != "" {
 				aliasCarried[core.Str(j.rec["id"])] = j.aliasFrom
 			}
@@ -335,11 +363,29 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 		}
 	}
 	stopped := shouldStop != nil && shouldStop()
-	assignAlbumArtists(tracks)
+	assignAlbumArtistsMark(tracks, c.markAssignDirty)
 	if shouldStop != nil && shouldStop() {
 		stopped = true
 	}
 	return tracks, aliasCarried, stopped
+}
+
+// initResumePool 把断点恢复的曲目先放进结果，其余文件留给 worker 池处理。
+func (c *scanCtx) initResumePool(audio []string, total int) ([]Obj, []string, map[string]string) {
+	tracks := make([]Obj, 0, total)
+	aliasCarried := map[string]string{}
+	pending := make([]string, 0, len(audio))
+	for _, a := range audio {
+		if rt, ok := c.resume[a]; ok && rt.rec != nil {
+			tracks = append(tracks, rt.rec)
+			if rt.aliasFrom != "" {
+				aliasCarried[core.Str(rt.rec["id"])] = rt.aliasFrom
+			}
+			continue
+		}
+		pending = append(pending, a)
+	}
+	return tracks, pending, aliasCarried
 }
 
 // scanWorkerCount 决定并发数。复用本次扫描已经读进来的 cfg，别为拿 worker

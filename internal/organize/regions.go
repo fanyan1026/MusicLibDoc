@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -44,7 +45,17 @@ func RegionCachePath() string { return filepath.Join(store.DataDir(), ArtistRegi
 
 // regionMu 保护地区缓存的「读—改—写」。识别任务与「忘记某位艺人」会并发
 // 改同一份文件；没有互斥时后者删掉的条目会被前者用启动时的旧快照写回去。
-var regionMu sync.Mutex
+// regionCacheGen 在每次成功落盘后递增，供依赖地区缓存的派生缓存（例如歌曲
+// 分类统计）做失效判断，避免缓存键只看配置/曲库版本而一直返回旧分类。
+var (
+	regionMu       sync.Mutex
+	regionCacheGen atomic.Uint64
+)
+
+// RegionCacheVersion 返回地区缓存版本。成功写入磁盘缓存后递增。
+func RegionCacheVersion() uint64 {
+	return regionCacheGen.Load()
+}
 
 // LoadRegionCache 读缓存。文件不存在或损坏都返回空表，不阻断整理。
 func LoadRegionCache() map[string]RegionEntry {
@@ -100,13 +111,6 @@ func RegionsSkip(cfg core.Obj) []string {
 		}
 	}
 	return out
-}
-
-// SaveRegionCache 原子写回缓存（临时文件 + 改名），避免断电留下半个文件。
-func SaveRegionCache(m map[string]RegionEntry) error {
-	regionMu.Lock()
-	defer regionMu.Unlock()
-	return saveRegionCacheLocked(m)
 }
 
 // MergeRegionCache 只把本次真正查到的条目合并进磁盘上的最新缓存，不会用
@@ -175,6 +179,7 @@ func saveRegionCacheLocked(m map[string]RegionEntry) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	regionCacheGen.Add(1)
 	return nil
 }
 

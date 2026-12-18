@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -109,21 +110,53 @@ func contentTag(b []byte) string {
 	return fmt.Sprintf("%x", h)
 }
 
-func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v interface{}, etag string) {
-	if etag == "" {
-		WriteJSON(w, code, v)
-		return
+// jsonBodyCache 缓存最近一次成功编码的响应正文与 ETag，避免条件请求 304
+// 仍然全量序列化并哈希整个曲库 JSON。key 是调用方传入的内容维度标签：
+// 曲库修订号、数据版本、viewer/skeleton 和用户身份都已编进标签，标签变化
+// 即缓存失效。只留一条（与单个曲库快照缓存匹配），控制常驻内存。
+var jsonBodyCache struct {
+	sync.Mutex
+	key  string
+	body []byte
+	tag  string
+}
+
+func cachedJSONBody(v interface{}, etag string) (body []byte, tag string, err error) {
+	jsonBodyCache.Lock()
+	if jsonBodyCache.key == etag && jsonBodyCache.body != nil {
+		body, tag = jsonBodyCache.body, jsonBodyCache.tag
+		jsonBodyCache.Unlock()
+		return body, tag, nil
 	}
-	body, err := encodeJSONBody(v)
+	jsonBodyCache.Unlock()
+
+	body, err = encodeJSONBody(v)
 	if err != nil {
-		writeJSON(w, code, v, "no-store")
-		return
+		return nil, "", err
 	}
 	// 正文摘要参与 ETag：调用方给的 revision / dataVersion 都是进程内计数器，
 	// 重启后归零；只凭计数器，扫描前「空曲库」和扫描后「有专辑」可能拿到同一个
 	// 标签，浏览器 304 之后继续沿用旧正文（列表刷不出来）。带上正文摘要后，
 	// 内容一变标签必变，缓存只在真正相同时命中。
-	tag := weakETag(etag, contentTag(body))
+	tag = weakETag(etag, contentTag(body))
+	jsonBodyCache.Lock()
+	jsonBodyCache.key = etag
+	jsonBodyCache.body = body
+	jsonBodyCache.tag = tag
+	jsonBodyCache.Unlock()
+	return body, tag, nil
+}
+
+func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v interface{}, etag string) {
+	if etag == "" {
+		WriteJSON(w, code, v)
+		return
+	}
+	body, tag, err := cachedJSONBody(v, etag)
+	if err != nil {
+		writeJSON(w, code, v, "no-store")
+		return
+	}
 	w.Header().Set("ETag", tag)
 	// 同一 ETag 对匿名、登录用户、普通访客可能不同（viewer 过滤会剥掉部署
 	// 路径）。飞牛网关模式下身份来自 X-Trim-Userid / X-Trim-Isadmin 请求头，

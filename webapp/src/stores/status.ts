@@ -21,8 +21,51 @@ type StatusState = {
   refresh: () => Promise<void>;
 };
 
+const POLL_ACTIVE_MS = 2000;
+const POLL_IDLE_MS = 6000;
 let timer: number | null = null;
+let pollStarted = false;
+let visibilityBound = false;
 let lastJobId = "";
+// 2 秒轮询可能叠加：只让最新一次请求更新在线状态、任务快照和收尾刷新。
+let statusReqSeq = 0;
+
+function needsFastPoll(s: StatusState): boolean {
+  const running = s.running || [];
+  return (
+    !s.online ||
+    (s.queued || []).length > 0 ||
+    running.some((j) => j.status === "running" || j.status === "cancelling")
+  );
+}
+
+function schedulePoll(): void {
+  if (!pollStarted || document.hidden || timer !== null) return;
+  const delay = needsFastPoll(useStatus.getState()) ? POLL_ACTIVE_MS : POLL_IDLE_MS;
+  timer = window.setTimeout(() => {
+    timer = null;
+    if (document.hidden) return;
+    void useStatus
+      .getState()
+      .refresh()
+      .finally(schedulePoll);
+  }, delay);
+}
+
+function onVisibilityChange(): void {
+  if (document.hidden) {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    return;
+  }
+  if (!pollStarted) return;
+  void useStatus
+    .getState()
+    .refresh()
+    .finally(schedulePoll);
+}
 
 /**
  * 当前应该展示的任务：正在跑的任务优先，其次才是 /api/status 里最近一次结束的任务。
@@ -61,8 +104,10 @@ export const useStatus = create<StatusState>((set, getState) => ({
   online: true,
 
   refresh: async () => {
+    const seq = ++statusReqSeq;
     try {
       const st = await get<{ stats: Stats; job?: Job | null; running?: Job[] | null; queued?: Job[] | null }>("/api/status");
+      if (seq !== statusReqSeq) return;
       const job = st.job || null;
       set({
         stats: st.stats || {},
@@ -85,20 +130,31 @@ export const useStatus = create<StatusState>((set, getState) => ({
         lastJobId = job.id;
       }
     } catch {
-      set({ online: false });
+      if (seq === statusReqSeq) set({ online: false });
     }
   },
 
   start: () => {
-    if (timer !== null) return;
-    void getState().refresh();
-    timer = window.setInterval(() => void getState().refresh(), 2000);
+    if (pollStarted) return;
+    pollStarted = true;
+    if (!visibilityBound) {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      visibilityBound = true;
+    }
+    void getState()
+      .refresh()
+      .finally(schedulePoll);
   },
 
   stop: () => {
+    pollStarted = false;
     if (timer !== null) {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       timer = null;
+    }
+    if (visibilityBound) {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      visibilityBound = false;
     }
   },
 }));

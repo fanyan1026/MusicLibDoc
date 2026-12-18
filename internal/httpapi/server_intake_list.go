@@ -3,6 +3,8 @@ package httpapi
 // 最近入库的查询解析与条目组装。
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -101,7 +103,9 @@ func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tra
 		o["note_parts"] = intakeNoteParts(e.NoteParts)
 	}
 	key := intakeAlbumKey(e.Dst)
-	o["album_key"] = key
+	// album_key 用来把同一专辑目录的条目归到一起。管理员仍拿完整路径兼容旧前端；
+	// 只读访客只能拿到按目录派生的稳定哈希，避免从最近入库列表推出音乐库绝对路径。
+	o["album_key"] = viewerAlbumKey(r, key)
 	if n := albumCounts[key]; n > 0 {
 		o["album_count"] = n
 	}
@@ -122,6 +126,16 @@ func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tra
 		}
 	}
 	return o
+}
+
+// viewerAlbumKey 返回最近入库响应里的专辑归并键：管理员保留完整目录路径，
+// 访客只拿不可逆哈希，同一目录的条目仍归到同一组，不同目录即使同名也不碰撞。
+func viewerAlbumKey(r *http.Request, key string) string {
+	if !GatewayViewer(r) {
+		return key
+	}
+	sum := sha256.Sum256([]byte(key))
+	return "album-" + hex.EncodeToString(sum[:8])
 }
 
 // intakeNoteParts 把结构化备注片段转成前端格式。

@@ -354,38 +354,6 @@ func flacStripPictures(src, dst string) bool {
 	return false
 }
 
-// M4AFaststart 把文件尾的 moov 移到 mdat 之前（纯 IO 重排，不转码、不改编码）。
-// ffmpeg 默认产出的 M4A/MP4 把 moov 放在文件尾；浏览器 <audio preload=metadata>
-// 只拉文件头，读不到 moov 就拿不到时长，进度条显示 0/0 且无法播放。
-// moov 前移后 mdat 整体后移 moov 的长度，必须同步修正 stco/co64 绝对偏移。
-// 本来就 faststart、或缺 moov/mdat、或结构异常时返回 nil（保持原文件）。
-func M4AFaststart(data []byte) []byte {
-	tops := media.M4AParseBoxes(data, 0, len(data))
-	var moov, firstMdat *media.M4ABoxRef
-	for i := range tops {
-		if tops[i].Typ == "moov" && moov == nil {
-			moov = &tops[i]
-		}
-		if tops[i].Typ == "mdat" && firstMdat == nil {
-			firstMdat = &tops[i]
-		}
-	}
-	if moov == nil || firstMdat == nil || moov.Start < firstMdat.Start {
-		return nil // moov 已在前，或结构不支持
-	}
-	moovLen := moov.End - moov.Start
-	newMoov := append([]byte(nil), data[moov.Start:moov.End]...)
-	// 只有原来位于首个 mdat 与 moov 之间的数据会后移；moov 后面的
-	// mdat 在重排前后绝对位置不变，不能统一增加所有 chunk offset。
-	media.PatchM4AChunkOffsetsInRange(newMoov, 0, len(newMoov), int64(moovLen), int64(firstMdat.Start), int64(moov.Start))
-	out := make([]byte, 0, len(data))
-	out = append(out, data[:firstMdat.Start]...)
-	out = append(out, newMoov...)
-	out = append(out, data[firstMdat.Start:moov.Start]...)
-	out = append(out, data[moov.End:]...)
-	return out
-}
-
 // m4aFaststartCache 生成 faststart 副本缓存到 data/playcache/<hash>.fast.m4a。
 func m4aFaststartCache(path string) string {
 	out, ok := playCachePath(path, ".fast.m4a")

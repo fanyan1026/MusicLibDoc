@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -63,6 +64,54 @@ func TestCloneObjIsDeep(t *testing.T) {
 	}
 	if CloneObj(nil) != nil {
 		t.Fatal("CloneObj(nil) 应返回 nil")
+	}
+}
+
+func TestCloneObjDeepNestedTyped(t *testing.T) {
+	inner := Obj{"name": "专辑"}
+	src := Obj{
+		"obj":      inner,
+		"list":     []Obj{{"name": "曲目"}},
+		"strings":  []string{"a", "b"},
+		"strmap":   map[string]string{"k": "v"},
+		"ints":     []int{1, 2},
+		"nested":   []interface{}{Obj{"x": []interface{}{"1"}}},
+		"nilmap":   Obj(nil),
+		"nilSlice": []interface{}(nil),
+	}
+	clone := CloneObj(src)
+	// 新实现必须保持与旧 JSON 往返完全一致的通用类型形态：
+	// 调用方/测试按 []interface{}、map[string]interface{}、float64 解包。
+	b, err := json.Marshal(src)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var want Obj
+	if err := json.Unmarshal(b, &want); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !reflect.DeepEqual(clone, want) {
+		t.Fatalf("CloneObj 结果应与 JSON 往返一致\n got=%#v\nwant=%#v", clone, want)
+	}
+	clone["obj"].(Obj)["name"] = "改"
+	clone["list"].([]interface{})[0].(Obj)["name"] = "改"
+	clone["strings"].([]interface{})[0] = "改"
+	clone["strmap"].(Obj)["k"] = "改"
+	clone["ints"].([]interface{})[0] = 9.0
+	clone["nested"].([]interface{})[0].(Obj)["x"].([]interface{})[0] = "改"
+	if inner["name"] != "专辑" {
+		t.Fatalf("嵌套 map 未深拷贝：%#v", inner)
+	}
+	if src["list"].([]Obj)[0]["name"] != "曲目" || src["strings"].([]string)[0] != "a" ||
+		src["strmap"].(map[string]string)["k"] != "v" || src["ints"].([]int)[0] != 1 ||
+		src["nested"].([]interface{})[0].(Obj)["x"].([]interface{})[0] != "1" {
+		t.Fatalf("嵌套容器未深拷贝：%#v", src)
+	}
+	if clone["nilmap"] != nil {
+		t.Fatal("nil map 应按 JSON 往返归一成 nil")
+	}
+	if clone["nilSlice"] != nil {
+		t.Fatal("nil slice 应按 JSON 往返归一成 nil")
 	}
 }
 

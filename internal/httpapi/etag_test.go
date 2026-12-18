@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -119,6 +120,49 @@ func TestWriteJSONCacheable304(t *testing.T) {
 	}
 	if cc := w4.Result().Header.Get("Cache-Control"); cc != "no-store" {
 		t.Fatalf("空标签应退回 no-store，得到 %q", cc)
+	}
+}
+
+type countingJSON struct {
+	calls *int32
+}
+
+func (c countingJSON) MarshalJSON() ([]byte, error) {
+	atomic.AddInt32(c.calls, 1)
+	return []byte(`{"ok":true}`), nil
+}
+
+func TestWriteJSONCacheableSkipsReencodeOn304(t *testing.T) {
+	var calls int32
+	raw := weakETag("cached-test", "1", "u")
+	first := httptest.NewRecorder()
+	WriteJSONCacheable(first, httptest.NewRequest("GET", "/api/cached-test", nil), 200, countingJSON{calls: &calls}, raw)
+	tag := first.Result().Header.Get("ETag")
+	if tag == "" || atomic.LoadInt32(&calls) != 1 {
+		t.Fatalf("首次请求应编码一次并返回 ETag：tag=%q calls=%d", tag, calls)
+	}
+	second := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/cached-test", nil)
+	req.Header.Set("If-None-Match", tag)
+	WriteJSONCacheable(second, req, 200, countingJSON{calls: &calls}, raw)
+	if second.Result().StatusCode != http.StatusNotModified {
+		t.Fatalf("第二次条件请求应返回 304，得到 %d", second.Result().StatusCode)
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("304 不应重新编码正文，实际编码 %d 次", got)
+	}
+	if second.Result().Header.Get("ETag") != tag {
+		t.Fatal("304 应回带缓存中的 ETag")
+	}
+	// 标签维度变化（曲库版本/身份/视图）必须重新编码并产生新标签。
+	third := httptest.NewRecorder()
+	raw2 := weakETag("cached-test", "2", "u")
+	WriteJSONCacheable(third, httptest.NewRequest("GET", "/api/cached-test", nil), 200, countingJSON{calls: &calls}, raw2)
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Fatalf("标签变化后应重新编码，实际编码 %d 次", got)
+	}
+	if third.Result().Header.Get("ETag") == tag {
+		t.Fatal("内容维度变化后 ETag 应变化")
 	}
 }
 

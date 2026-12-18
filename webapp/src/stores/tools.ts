@@ -31,17 +31,25 @@ type ToolsState = {
   setFolder: (dir: string) => void;
 };
 
+// 三个面板各自独立计数：旧请求晚到不能覆盖新结果（尤其是切换入库范围/重复点刷新时）。
+let pendingSeq = 0;
+let cueSeq = 0;
+let intakeSeq = 0;
+
 export const useTools = create<ToolsState>((set, getState) => ({
   pending: null as OrganizePreview | null,
   pendingError: "",
   pendingLoading: false,
 
   loadPending: async () => {
+    const seq = ++pendingSeq;
     set({ pendingLoading: true, pendingError: "" });
     try {
       const data = await get<OrganizePreview>("/api/organize/preview");
+      if (seq !== pendingSeq) return;
       set({ pending: data, pendingLoading: false });
     } catch (e) {
+      if (seq !== pendingSeq) return;
       set({ pending: null, pendingError: (e as Error).message, pendingLoading: false });
     }
   },
@@ -52,11 +60,14 @@ export const useTools = create<ToolsState>((set, getState) => ({
   cueLoading: false,
 
   loadCue: async () => {
+    const seq = ++cueSeq;
     set({ cueLoading: true, cueError: "" });
     try {
       const data = await get<{ items: CueItem[]; dir?: string }>("/api/cue/list");
+      if (seq !== cueSeq) return;
       set({ cueItems: data.items || [], cueDir: data.dir || "", cueLoading: false });
     } catch (e) {
+      if (seq !== cueSeq) return;
       set({ cueItems: [], cueError: (e as Error).message, cueLoading: false });
     }
   },
@@ -68,11 +79,14 @@ export const useTools = create<ToolsState>((set, getState) => ({
 
   loadIntake: async (scope) => {
     const useScope = scope || getState().intakeScope;
+    const seq = ++intakeSeq;
     set({ intakeLoading: true, intakeError: "", intakeScope: useScope });
     try {
       const data = await get<IntakePayload>(`/api/intake/recent?scope=${useScope}&limit=200`);
+      if (seq !== intakeSeq || useScope !== getState().intakeScope) return;
       set({ intake: data, intakeLoading: false });
     } catch (e) {
+      if (seq !== intakeSeq || useScope !== getState().intakeScope) return;
       set({ intake: null, intakeError: (e as Error).message, intakeLoading: false });
     }
   },

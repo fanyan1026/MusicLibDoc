@@ -1,7 +1,7 @@
 package store
 
-// 配置与数据目录：与 Python 版共用同一套 config.json / tracks.json，
-// 所以曲库、备份、人工标记在切到 Go 版之后都能直接沿用。
+// 配置与数据目录：config.json 保存配置，曲库与人工标记存放在 SQLite；
+// 旧版 tracks.json 只作为历史数据导入来源，不再作为主存储。
 
 import (
 	"bytes"

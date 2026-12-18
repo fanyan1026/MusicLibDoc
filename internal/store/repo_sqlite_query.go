@@ -1,0 +1,384 @@
+package store
+
+// 曲库分页查询：直接对 tracks 规范化列做筛选/排序/分页，避免把整个曲库
+// 序列化成 JSON 传给前端。旧版 /api/tracks 全量接口与 JSON 回退模式继续保留。
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+const (
+	defaultTrackPageSize = 100
+	maxTrackPageSize     = 500
+	trackDirNormSQL      = `TRIM(REPLACE(COALESCE(album_dir,''), '\', '/'), '/')`
+	trackSearchSQL       = `LOWER(COALESCE(title,'') || ' ' || COALESCE(name,'') || ' ' || COALESCE(album_name,'') || ' ' || COALESCE(artist,'') || ' ' || COALESCE(path,''))`
+	trackOrderSQL        = ` ORDER BY COALESCE(album_dir,'') COLLATE NOCASE ASC, COALESCE(album_name,'') COLLATE NOCASE ASC, CAST(COALESCE(NULLIF(disc,''),'0') AS REAL) ASC, CAST(COALESCE(NULLIF(track_no,''),'0') AS REAL) ASC, COALESCE(title,name,'') COLLATE NOCASE ASC, tkey ASC`
+)
+
+// TrackPageQuery 描述曲库列表的筛选与分页参数。
+type TrackPageQuery struct {
+	Dir          string
+	Q            string
+	Lossless     string
+	Page         int
+	PageSize     int
+	WithLossless bool
+	IDsOnly      bool
+}
+
+// LosslessCounts 是全部曲目（仅受目录/搜索词影响）的无损结论分布。
+type LosslessCounts struct {
+	Real      int `json:"real"`
+	Suspect   int `json:"suspect"`
+	Fake      int `json:"fake"`
+	Unchecked int `json:"unchecked"`
+	Total     int `json:"total"`
+}
+
+// TrackPageResult 是分页查询结果；Tracks 里的记录保持原有 core.Obj 形态。
+type TrackPageResult struct {
+	Tracks         []core.Obj
+	Total          int
+	Page           int
+	PageSize       int
+	HasMore        bool
+	LosslessCounts *LosslessCounts
+}
+
+// TrackPage 在 SQLite 索引上执行曲目分页查询；JSON 回退模式在只读内存快照上
+// 执行等价的筛选/排序/分页，保证紧急回退时页面仍可正常使用。
+func TrackPage(q TrackPageQuery) (TrackPageResult, error) {
+	dbMu.RLock()
+	repo := activeRepo()
+	if sr, ok := repo.(*sqliteRepo); ok {
+		res, err := sr.queryTrackPage(q)
+		dbMu.RUnlock()
+		return res, err
+	}
+	dbMu.RUnlock()
+	page, size := normalizePage(q.Page, q.PageSize)
+	res := TrackPageResult{Page: page, PageSize: size}
+	DbRead(func(db core.Obj) { res = queryTracksMemory(db, q, res) })
+	return res, nil
+}
+
+type pageFilter struct {
+	where string
+	args  []interface{}
+}
+
+func buildTrackFilter(q TrackPageQuery, includeLossless bool) pageFilter {
+	var parts []string
+	var args []interface{}
+	if dir := normDir(q.Dir); dir != "" {
+		parts = append(parts, fmt.Sprintf("(%s = ? OR substr(%s, 1, length(?)+1) = ?)", trackDirNormSQL, trackDirNormSQL))
+		args = append(args, dir, dir, dir+"/")
+	}
+	if needle := strings.ToLower(strings.TrimSpace(q.Q)); needle != "" {
+		parts = append(parts, trackSearchSQL+` LIKE ? ESCAPE '\'`)
+		args = append(args, "%"+escapeLike(needle)+"%")
+	}
+	if includeLossless {
+		if cond, largs := losslessCond(q.Lossless); cond != "" {
+			parts = append(parts, cond)
+			args = append(args, largs...)
+		}
+	}
+	if len(parts) == 0 {
+		return pageFilter{}
+	}
+	return pageFilter{where: " WHERE " + strings.Join(parts, " AND "), args: args}
+}
+
+func normDir(s string) string {
+	s = strings.ReplaceAll(s, "\\", "/")
+	return strings.Trim(s, "/")
+}
+
+func escapeLike(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
+}
+
+func losslessCond(raw string) (string, []interface{}) {
+	lv := strings.ToLower(strings.TrimSpace(raw))
+	switch lv {
+	case "", "all":
+		return "", nil
+	case "unchecked", "unknown":
+		return `(COALESCE(lossless_level,'') IN ('', 'unknown'))`, nil
+	case "real", "ok":
+		return `lossless_level IN ('real', 'ok')`, nil
+	default:
+		return `lossless_level = ?`, []interface{}{lv}
+	}
+}
+
+func normalizePage(page, size int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if size <= 0 {
+		size = defaultTrackPageSize
+	}
+	if size > maxTrackPageSize {
+		size = maxTrackPageSize
+	}
+	return page, size
+}
+
+func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
+	r.qmu.Lock()
+	defer r.qmu.Unlock()
+	if err := r.open(); err != nil {
+		return TrackPageResult{}, err
+	}
+	defer r.Close()
+	page, size := normalizePage(q.Page, q.PageSize)
+	res := TrackPageResult{Page: page, PageSize: size}
+	if q.IDsOnly {
+		return r.queryTrackIDs(q, res)
+	}
+	base := buildTrackFilter(q, false)
+	flt := buildTrackFilter(q, true)
+	if q.WithLossless {
+		counts, err := r.queryLosslessCounts(base)
+		if err != nil {
+			return res, err
+		}
+		res.LosslessCounts = counts
+	}
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM tracks`+flt.where, flt.args...).Scan(&res.Total); err != nil {
+		return res, fmt.Errorf("count tracks: %w", err)
+	}
+	offset := (page - 1) * size
+	query := fmt.Sprintf(`SELECT %s FROM tracks%s%s LIMIT ? OFFSET ?`, selectTrackExpr(), flt.where, trackOrderSQL)
+	args := append(append([]interface{}{}, flt.args...), size, offset)
+	rows, err := r.db.Query(query, args...)
+	if err != nil {
+		return res, fmt.Errorf("query tracks: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		_, rec, serr := scanTrackRow(rows)
+		if serr != nil {
+			return res, serr
+		}
+		res.Tracks = append(res.Tracks, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return res, err
+	}
+	res.HasMore = offset+len(res.Tracks) < res.Total
+	return res, nil
+}
+
+func (r *sqliteRepo) queryTrackIDs(q TrackPageQuery, res TrackPageResult) (TrackPageResult, error) {
+	flt := buildTrackFilter(q, true)
+	rows, err := r.db.Query(`SELECT tkey, COALESCE(id,''), COALESCE(album_id,''), COALESCE(album_dir,'') FROM tracks`+flt.where+trackOrderSQL, flt.args...)
+	if err != nil {
+		return res, fmt.Errorf("query track ids: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tkey, id, albumID, albumDir string
+		if err := rows.Scan(&tkey, &id, &albumID, &albumDir); err != nil {
+			return res, err
+		}
+		if id == "" {
+			id = tkey
+		}
+		res.Tracks = append(res.Tracks, core.Obj{
+			"id": id, "album_id": albumID, "album_dir": albumDir,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return res, err
+	}
+	res.Total = len(res.Tracks)
+	res.PageSize = res.Total
+	return res, nil
+}
+
+func (r *sqliteRepo) queryLosslessCounts(base pageFilter) (*LosslessCounts, error) {
+	rows, err := r.db.Query(`SELECT COALESCE(lossless_level,''), COUNT(*) FROM tracks`+base.where+` GROUP BY 1`, base.args...)
+	if err != nil {
+		return nil, fmt.Errorf("query lossless counts: %w", err)
+	}
+	defer rows.Close()
+	c := &LosslessCounts{}
+	for rows.Next() {
+		var lv string
+		var n int
+		if err := rows.Scan(&lv, &n); err != nil {
+			return nil, err
+		}
+		c.Total += n
+		switch strings.ToLower(strings.TrimSpace(lv)) {
+		case "real", "ok":
+			c.Real += n
+		case "suspect":
+			c.Suspect += n
+		case "fake":
+			c.Fake += n
+		default:
+			c.Unchecked += n
+		}
+	}
+	return c, rows.Err()
+}
+
+// selectTrackExpr 用于分页查询的列表达式辅助，保留与 scanTrackRow 一致的列顺序。
+func selectTrackExpr() string {
+	cols := make([]string, 0, len(trackColumns))
+	for _, c := range trackColumns {
+		cols = append(cols, c.name)
+	}
+	return strings.Join(cols, ",")
+}
+
+func matchBaseTrack(t core.Obj, dir, needle string) bool {
+	tdir := normDir(core.Str(t["album_dir"]))
+	if dir != "" && tdir != dir && !strings.HasPrefix(tdir, dir+"/") {
+		return false
+	}
+	if needle == "" {
+		return true
+	}
+	hay := strings.ToLower(core.Str(t["title"]) + " " + core.Str(t["name"]) + " " +
+		core.Str(t["album_name"]) + " " + core.Str(t["artist"]) + " " + core.Str(t["path"]))
+	return strings.Contains(hay, needle)
+}
+
+func matchLosslessFilter(level, filter string) bool {
+	lv := strings.ToLower(strings.TrimSpace(filter))
+	switch lv {
+	case "", "all":
+		return true
+	case "unchecked", "unknown":
+		return level == "" || level == "unknown"
+	case "real", "ok":
+		return level == "real" || level == "ok"
+	default:
+		return level == lv
+	}
+}
+
+func safeFloat(v interface{}) float64 {
+	f, _ := strconv.ParseFloat(strings.TrimSpace(core.Str(v)), 64)
+	return f
+}
+
+func memoryTrackLess(a, b core.Obj) bool {
+	ad, bd := strings.ToLower(core.Str(a["album_dir"])), strings.ToLower(core.Str(b["album_dir"]))
+	if ad != bd {
+		return ad < bd
+	}
+	an, bn := strings.ToLower(core.Str(a["album_name"])), strings.ToLower(core.Str(b["album_name"]))
+	if an != bn {
+		return an < bn
+	}
+	if da, db := safeFloat(a["disc"]), safeFloat(b["disc"]); da != db {
+		return da < db
+	}
+	if na, nb := safeFloat(a["track_no"]), safeFloat(b["track_no"]); na != nb {
+		return na < nb
+	}
+	at, bt := core.Str(a["title"]), core.Str(b["title"])
+	if at == "" {
+		at = core.Str(a["name"])
+	}
+	if bt == "" {
+		bt = core.Str(b["name"])
+	}
+	return strings.ToLower(at) < strings.ToLower(bt)
+}
+
+func collectMemoryTracks(db core.Obj, q TrackPageQuery) ([]core.Obj, []core.Obj) {
+	tracks, _ := db["tracks"].(core.Obj)
+	dir := normDir(q.Dir)
+	needle := strings.ToLower(strings.TrimSpace(q.Q))
+	var all, filtered []core.Obj
+	for _, v := range tracks {
+		rec, ok := v.(core.Obj)
+		if !ok || !matchBaseTrack(rec, dir, needle) {
+			continue
+		}
+		all = append(all, rec)
+		if matchLosslessFilter(losslessLevel(rec), q.Lossless) {
+			filtered = append(filtered, rec)
+		}
+	}
+	return all, filtered
+}
+
+func memoryLosslessCounts(all []core.Obj) *LosslessCounts {
+	c := &LosslessCounts{}
+	for _, rec := range all {
+		c.Total++
+		switch losslessLevel(rec) {
+		case "real", "ok":
+			c.Real++
+		case "suspect":
+			c.Suspect++
+		case "fake":
+			c.Fake++
+		default:
+			c.Unchecked++
+		}
+	}
+	return c
+}
+
+func memoryIDTracks(filtered []core.Obj) []core.Obj {
+	out := make([]core.Obj, 0, len(filtered))
+	for _, rec := range filtered {
+		out = append(out, core.Obj{
+			"id": core.Str(rec["id"]), "album_id": core.Str(rec["album_id"]), "album_dir": core.Str(rec["album_dir"]),
+		})
+	}
+	return out
+}
+
+func paginateMemory(filtered []core.Obj, res TrackPageResult) TrackPageResult {
+	res.Total = len(filtered)
+	start := (res.Page - 1) * res.PageSize
+	if start < 0 {
+		start = 0
+	}
+	if start > len(filtered) {
+		start = len(filtered)
+	}
+	end := start + res.PageSize
+	if end > len(filtered) {
+		end = len(filtered)
+	}
+	for _, rec := range filtered[start:end] {
+		res.Tracks = append(res.Tracks, core.CopyObj(rec))
+	}
+	res.HasMore = end < res.Total
+	return res
+}
+
+// queryTracksMemory 是 JSON 回退模式的查询实现，字段口径与 SQL 路径保持一致。
+func queryTracksMemory(db core.Obj, q TrackPageQuery, res TrackPageResult) TrackPageResult {
+	all, filtered := collectMemoryTracks(db, q)
+	if q.WithLossless {
+		res.LosslessCounts = memoryLosslessCounts(all)
+	}
+	if q.IDsOnly {
+		res.Tracks = memoryIDTracks(filtered)
+		res.Total = len(res.Tracks)
+		res.PageSize = res.Total
+		return res
+	}
+	sort.SliceStable(filtered, func(i, j int) bool { return memoryTrackLess(filtered[i], filtered[j]) })
+	return paginateMemory(filtered, res)
+}

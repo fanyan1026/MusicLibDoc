@@ -35,7 +35,12 @@ export default function CueView() {
         <div>
           <h2>{__t("音轨分割")}</h2>
           <p className="muted">
-            {__t(cueError ? cueError : `${cueItems.length} 个待分割的整轨 · ${cueLoading ? "刷新中…" : "分割后可回乐库专辑查看"}`)}
+            {cueError
+              ? __t(cueError)
+              : __t("{n} 个待分割的整轨 · {state}", {
+                  n: cueItems.length,
+                  state: __t(cueLoading ? "刷新中…" : "分割后可回乐库专辑查看"),
+                })}
           </p>
         </div>
         <div className="pane-actions">
@@ -63,7 +68,7 @@ export default function CueView() {
                   <span className="muted ellipsis">{cue}</span>
                 </div>
                 <div className="row-tags">
-                  {it.tracks ? <Badge kind="info">{__t(`${it.tracks} 首`)}</Badge> : null}
+                  {it.tracks ? <Badge kind="info">{__t("{n} 首", { n: it.tracks })}</Badge> : null}
                   {mode === "tag" ? <Badge kind="info">{__t("一轨一文件")}</Badge> : null}
                   {bad ? <Badge kind="bad">{__t(String(bad))}</Badge> : null}
                 </div>

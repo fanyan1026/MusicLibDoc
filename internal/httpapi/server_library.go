@@ -119,6 +119,7 @@ func (s *Server) registerLibraryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/library/top-dirs", RequireAuth(s.handleLibraryTopDirs))
 	mux.HandleFunc("/api/library/stats", RequireAuth(s.handleLibraryStats))
 	mux.HandleFunc("/api/tracks", RequireAuth(s.handleTracks))
+	mux.HandleFunc("/api/tracks/page", RequireAuth(s.handleTracksPage))
 	// 【兼容 / 排查接口】单首曲目记录：新版界面用 /api/tracks 与专辑详情接口已带回全部曲目数据，
 	// 不再单独调用它；保留给旧页面、书签与外部脚本（网关只读访客按 TrackForViewer 裁剪字段）。
 	mux.HandleFunc("/api/track", RequireAuth(s.handleTrackOne))

@@ -370,9 +370,23 @@ func LrcSigArrCached(path string, old Obj) []interface{} {
 }
 
 func SameSig(a, b interface{}) bool {
-	ja, _ := json.Marshal(a)
-	jb, _ := json.Marshal(b)
+	ja, _ := json.Marshal(normalizeSigNumbers(a))
+	jb, _ := json.Marshal(normalizeSigNumbers(b))
 	return string(ja) == string(jb)
+}
+
+// normalizeSigNumbers 把签名经过一次 JSON 往返归一：内存里的 AudioSig 用 int64，
+// 从库里/断点里读回来的数字是 float64，直接 Marshal 会因 1e+18 与整数写法不同而误判变更。
+func normalizeSigNumbers(v interface{}) interface{} {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var out interface{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return v
+	}
+	return out
 }
 
 // TrackSig 是曲目签名的唯一构造入口。扫描阶段和单曲复检必须用同一套元素，
@@ -383,9 +397,11 @@ func TrackSig(path string, lrcSig []interface{}, cfg Obj) []interface{} {
 }
 
 type ScanResult struct {
-	Tracks  []Obj
-	Orphans []string
-	Stats   Obj
+	Tracks []Obj
+	// ChangedIDs 是本次扫描相对旧库需要写回 SQLite 的曲目 ID（未复用 + 收尾变更）。
+	ChangedIDs map[string]bool
+	Orphans    []string
+	Stats      Obj
 	// BadRoots 记录本次不可访问的音乐根目录。只要有任一目录不可用，
 	// 扫描结果就是「残缺」的，调用方绝不能用它整库替换，否则挂载点/存储池
 	// 临时离线时会把对应曲目从曲库里删掉。
@@ -442,20 +458,21 @@ type ProgressFunc func(done, total int, p Progress)
 
 // ScanLibrary 是全库入口，保持「返回前已 flush」的调用约定。
 func ScanLibrary(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, false)
+	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, false, false)
 }
 
 // ScanLibraryDeferred 供任务层使用：封面暂存与 pin 随结果返回，确认提交后再 flush。
+// 该入口启用扫描断点续扫（仅全库任务，局部 watch 扫描不使用断点）。
 func ScanLibraryDeferred(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true)
+	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true, true)
 }
 
 // ScanLibraryIn 只遍历 roots 指定的目录，并在返回前按旧约定处理封面。
 func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, false)
+	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, false, false)
 }
 
 // ScanLibraryInDeferred 是局部扫描的延迟封面提交版本。
 func ScanLibraryInDeferred(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, true)
+	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, true, false)
 }

@@ -1,0 +1,190 @@
+package httpapi
+
+// 访客路径脱敏回归：最近入库的 album_key 与试听错误响应都不能泄露绝对路径。
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+func viewerGetRequest(path string) *http.Request {
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	r.Header.Set("X-Trim-Userid", "2000")
+	return r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true))
+}
+
+func TestIntakeRecentHidesAlbumPathFromViewer(t *testing.T) {
+	httpapiEnv(t)
+	stubLibrary(t)
+
+	root := t.TempDir()
+	albumDir := filepath.Join(root, "歌手", "专辑")
+	dst := filepath.Join(albumDir, "歌.mp3")
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatalf("账本不可用：%v", err)
+	}
+	if _, err := led.Add(intake.Entry{
+		Source: intake.SourceAuto, Src: filepath.Join(root, "inbox", "歌.mp3"), Dst: dst,
+		Status: intake.StatusPlaced,
+	}); err != nil {
+		t.Fatalf("写入账本失败：%v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, viewerGetRequest("/api/intake/recent?limit=10"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("访客读取最近入库应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	var body map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("响应应为 JSON：%v", err)
+	}
+	items, _ := body["items"].([]interface{})
+	if len(items) != 1 {
+		t.Fatalf("应返回 1 条最近入库：%v", body)
+	}
+	item, _ := items[0].(map[string]interface{})
+	key := core.Str(item["album_key"])
+	if key == "" || !strings.HasPrefix(key, "album-") {
+		t.Fatalf("访客 album_key 应为脱敏哈希，实际 %q：%v", key, item)
+	}
+	if strings.Contains(key, root) || strings.Contains(key, string(filepath.Separator)) {
+		t.Fatalf("访客 album_key 不应包含路径：%q", key)
+	}
+	if item["album_count"] != float64(1) {
+		t.Fatalf("album_count 仍应按原目录统计：%v", item)
+	}
+
+	// 管理员仍拿完整目录路径，保持旧前端行为不变。
+	admin := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(admin, newAdminRequest(http.MethodGet, "/api/intake/recent?limit=10", ""))
+	if admin.Code != http.StatusOK {
+		t.Fatalf("管理员读取最近入库应 200，实际 %d：%s", admin.Code, admin.Body.String())
+	}
+	var adminBody map[string]interface{}
+	if err := json.Unmarshal(admin.Body.Bytes(), &adminBody); err != nil {
+		t.Fatalf("管理员响应应为 JSON：%v", err)
+	}
+	adminItems, _ := adminBody["items"].([]interface{})
+	if len(adminItems) != 1 {
+		t.Fatalf("管理员应返回 1 条最近入库：%v", adminBody)
+	}
+	adminItem, _ := adminItems[0].(map[string]interface{})
+	if got := core.Str(adminItem["album_key"]); got != filepath.ToSlash(albumDir) {
+		t.Fatalf("管理员 album_key 应保持完整目录，实际 %q", got)
+	}
+}
+
+// CUE 列表的错误分支也不能把配置的完整目录路径回给只读访客。
+func TestCueListErrorHidesPathFromViewer(t *testing.T) {
+	httpapiEnv(t)
+	stubLibrary(t)
+	root := t.TempDir()
+	missing := filepath.Join(root, "private-inbox", "missing")
+	if err := store.UpdateConfig(func(cfg core.Obj) error {
+		org, _ := cfg["organize"].(core.Obj)
+		if org == nil {
+			org = core.Obj{}
+			cfg["organize"] = org
+		}
+		org["inbox"] = missing
+		cfg["music_dirs"] = []interface{}{root}
+		return nil
+	}); err != nil {
+		t.Fatalf("写配置失败：%v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, viewerGetRequest("/api/cue/list"))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("不存在的待整理目录应 400，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	raw := rec.Body.String()
+	if strings.Contains(raw, root) || strings.Contains(raw, filepath.ToSlash(root)) || strings.Contains(raw, "private-inbox") {
+		t.Fatalf("访客错误响应泄露绝对目录：%s", raw)
+	}
+
+	admin := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(admin, newAdminRequest(http.MethodGet, "/api/cue/list", ""))
+	if admin.Code != http.StatusBadRequest || !strings.Contains(admin.Body.String(), "private-inbox") {
+		t.Fatalf("管理员应仍能看到完整目录诊断，实际 %d：%s", admin.Code, admin.Body.String())
+	}
+}
+
+func TestAudioErrorHidesPathFromViewer(t *testing.T) {
+	httpapiEnv(t)
+	stubLibrary(t)
+
+	root := t.TempDir()
+	albumDir := filepath.Join(root, "歌手", "专辑")
+	missing := filepath.Join(albumDir, "缺失.flac")
+	if err := store.UpdateConfig(func(cfg core.Obj) error {
+		cfg["music_dirs"] = []interface{}{root}
+		return nil
+	}); err != nil {
+		t.Fatalf("写配置失败：%v", err)
+	}
+	tid := scan.TrackID(missing)
+	if err := jobs.SaveTrackBatch([]core.Obj{{
+		"id": tid, "name": "缺失.flac", "path": missing, "album_dir": albumDir,
+	}}, nil); err != nil {
+		t.Fatalf("造曲库失败：%v", err)
+	}
+	t.Cleanup(func() {
+		_ = store.UpdateTracks(func(tracks core.Obj) { delete(tracks, tid) })
+	})
+	mockACL(t, nil, true)
+
+	rec := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, viewerGetRequest("/api/audio?track="+url.QueryEscape(tid)))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("访客播放缺失文件应 404，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	raw := rec.Body.String()
+	var body map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("错误响应应为 JSON：%v", err)
+	}
+	if body["code"] != "audio_path_stale" {
+		t.Fatalf("code 应为 audio_path_stale：%v", body)
+	}
+	if _, ok := body["params"]; ok {
+		t.Fatalf("访客错误响应不应带 params 诊断路径：%v", body)
+	}
+	for _, field := range []string{"error", "message"} {
+		msg := core.Str(body[field])
+		if strings.Contains(msg, root) || strings.Contains(msg, filepath.ToSlash(root)) ||
+			strings.Contains(msg, "缺失.flac") || strings.Contains(raw, "缺失.flac") {
+			t.Fatalf("访客错误响应泄露路径（%s=%q）：%s", field, msg, raw)
+		}
+	}
+
+	// 管理员仍保留绝对路径用于权限排障。
+	admin := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(admin, newAdminRequest(http.MethodGet, "/api/audio?track="+url.QueryEscape(tid), ""))
+	if admin.Code != http.StatusNotFound {
+		t.Fatalf("管理员播放缺失文件应 404，实际 %d：%s", admin.Code, admin.Body.String())
+	}
+	var adminBody map[string]interface{}
+	if err := json.Unmarshal(admin.Body.Bytes(), &adminBody); err != nil {
+		t.Fatalf("管理员错误响应应为 JSON：%v", err)
+	}
+	params, _ := adminBody["params"].(map[string]interface{})
+	if core.Str(params["path"]) != missing {
+		t.Fatalf("管理员错误响应应保留 path，实际 %v", adminBody)
+	}
+}

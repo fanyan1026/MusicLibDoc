@@ -136,18 +136,20 @@ func legacyCoverRef(t Obj, path string) bool {
 		return false
 	}
 	found := false
-	err := store.UpdateTracks(func(tracks Obj) {
-		if rec, ok := tracks[id].(Obj); ok {
-			found = true
-			// 用户在这期间手工改过封面时保留用户的选择，不回退成旧缓存路径。
-			if !coverRefWritable(rec, path) {
-				return
-			}
-			next := core.CopyObj(rec)
-			next["cover_embedded_path"] = path
-			next["cover_hash"] = CoverHashOfPath(path)
-			tracks[id] = next
+	err := store.DbChange(func(db Obj, ch *store.Change) {
+		rec, ok := store.DbTracks(db)[id].(Obj)
+		if !ok {
+			return
 		}
+		found = true
+		// 用户在这期间手工改过封面时保留用户的选择，不回退成旧缓存路径。
+		if !coverRefWritable(rec, path) {
+			return
+		}
+		next := core.CopyObj(rec)
+		next["cover_embedded_path"] = path
+		next["cover_hash"] = CoverHashOfPath(path)
+		ch.SetTrack(id, next)
 	})
 	return err == nil && found
 }
@@ -176,7 +178,8 @@ func (b *legacyCoverRefBatch) flush() {
 	if b == nil || len(b.refs) == 0 {
 		return
 	}
-	err := store.UpdateTracks(func(tracks Obj) {
+	err := store.DbChange(func(db Obj, ch *store.Change) {
+		tracks := store.DbTracks(db)
 		for id, path := range b.refs {
 			rec, _ := tracks[id].(Obj)
 			if rec == nil {
@@ -188,7 +191,7 @@ func (b *legacyCoverRefBatch) flush() {
 			next := core.CopyObj(rec)
 			next["cover_embedded_path"] = path
 			next["cover_hash"] = CoverHashOfPath(path)
-			tracks[id] = next
+			ch.SetTrack(id, next)
 		}
 	})
 	if err != nil {

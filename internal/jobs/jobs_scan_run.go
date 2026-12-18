@@ -378,7 +378,7 @@ func (r *scanRun) buildDB() {
 // commitDB 提交曲库；返回 false 表示取消或写库失败。
 func (r *scanRun) commitDB() bool {
 	// 先把路径发生变化的歌词在写锁外查完，再进写锁；合并回调里不再做 NAS stat。
-	mergeFiles, prefetched := LrcPathExists(dbSnapshot(), r.db, r.j.Cancelled)
+	mergeFiles, prefetched := lrcPathExistsFromPaths(CurrentLrcPaths(r.db), r.db, r.j.Cancelled)
 	if !prefetched {
 		r.j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
 		r.j.SetStatus("cancelled")
@@ -391,15 +391,15 @@ func (r *scanRun) commitDB() bool {
 		r.j.SetStatus("cancelled")
 		return false
 	}
-	replace := store.ReplaceDBWithMerge
+	replace := store.ReplaceDBWithMergeChange
 	if r.full {
 		// 只有用户显式点击完整扫描可以解除损坏保护；全自动即使 full 也不走此入口。
-		replace = store.ReplaceDBWithMergeForFullScan
+		replace = store.ReplaceDBWithMergeForFullScanChange
 	}
 	// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
 	r.res.FlushEmbeddedCovers()
-	if err := replace(r.db, func(cur, next core.Obj) {
-		MergeScanWithCurrentFiles(cur, next, r.started, mergeFiles)
+	if err := replace(r.db, func(cur, next core.Obj, ch *store.Change) {
+		MergeScanWithCurrentFilesChange(cur, next, r.started, mergeFiles, r.res.ChangedIDs, ch)
 	}); err != nil {
 		r.j.LogP("error", "Failed to write the library: "+err.Error(),
 			"scan_save_failed", core.Obj{"detail": err.Error()})
@@ -409,6 +409,9 @@ func (r *scanRun) commitDB() bool {
 	}
 	scan.LibraryCache.Reset()
 	scan.CoverClear()
+	if err := scan.ClearScanCheckpoint(); err != nil {
+		r.j.LogC("warn", "曲库已更新，但扫描断点清理失败："+err.Error(), "scan_checkpoint_clear_failed")
+	}
 	return true
 }
 

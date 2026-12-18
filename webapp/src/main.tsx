@@ -28,11 +28,10 @@ if (isLogin) {
     </React.StrictMode>,
   );
 } else {
-  // 首屏只做三件事：拉配置（设置页与待整理页都要）、拉曲库、开状态轮询。
+  // 首屏只拉配置、曲库专辑骨架与状态；曲目列表由各页面按需分页请求。
   // 任何一个失败都不阻塞界面：页面各自会显示自己的错误提示。
   void useLibrary.getState().loadConfig().catch(() => undefined);
   void useLibrary.getState().loadLibrary();
-  void useLibrary.getState().loadTracks().catch(() => undefined);
   useStatus.getState().start();
 
   root.render(

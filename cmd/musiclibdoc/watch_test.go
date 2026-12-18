@@ -2,12 +2,10 @@ package main
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/fsnotify/fsnotify"
@@ -183,18 +181,6 @@ func TestWatchRemovalRoots(t *testing.T) {
 	}
 	if got := jobs.WatchRemovalRoots([]string{a}, nil); len(got) != 1 || got[0] != a {
 		t.Fatalf("无 BadRoots 时应原样返回：%v", got)
-	}
-}
-
-// httpapi.FirstParagraph 按 rune 截断：中文不应产生乱码 replacement char。
-func TestFirstParagraphUnicode(t *testing.T) {
-	s := strings.Repeat("中文", 150)
-	got := httpapi.FirstParagraph(s)
-	if strings.ContainsRune(got, '\ufffd') {
-		t.Fatalf("httpapi.FirstParagraph 产生乱码：%q", got)
-	}
-	if !strings.HasSuffix(got, "…") {
-		t.Fatalf("超长文本应以省略号结尾：%q", got[len(got)-10:])
 	}
 }
 

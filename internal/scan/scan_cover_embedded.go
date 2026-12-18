@@ -137,19 +137,21 @@ func saveEmbeddedCoverRef(t Obj, statKey, coverPath string) bool {
 		return dropMemo()
 	}
 	found := false
-	err := store.UpdateTracks(func(tracks Obj) {
-		if rec, ok := tracks[id].(Obj); ok {
-			// 用户可能正在 /api/cover 换封面：当前引用与本次缓存路径不同就放弃
-			// 回写，否则会把刚选的封面覆盖回旧内嵌图（和批量回写同一道防线）。
-			if !coverRefWritable(rec, coverPath) {
-				return
-			}
-			found = true
-			next := core.CopyObj(rec)
-			next["cover_embedded_path"] = coverPath
-			next["cover_hash"] = CoverHashOfPath(coverPath)
-			tracks[id] = next
+	err := store.DbChange(func(db Obj, ch *store.Change) {
+		rec, ok := store.DbTracks(db)[id].(Obj)
+		if !ok {
+			return
 		}
+		// 用户可能正在 /api/cover 换封面：当前引用与本次缓存路径不同就放弃
+		// 回写，否则会把刚选的封面覆盖回旧内嵌图（和批量回写同一道防线）。
+		if !coverRefWritable(rec, coverPath) {
+			return
+		}
+		found = true
+		next := core.CopyObj(rec)
+		next["cover_embedded_path"] = coverPath
+		next["cover_hash"] = CoverHashOfPath(coverPath)
+		ch.SetTrack(id, next)
 	})
 	unpin()
 	if err != nil || !found {
@@ -258,38 +260,6 @@ func CoverEmbeddedForAlbumID(albumID string) string {
 		}
 	})
 	return coverEmbeddedForTracks(full)
-}
-
-// CoverEmbeddedForAlbum 从 album view 对象（曲库视图缓存里的裁剪结果）出发，
-// 用其中的 track ids 去完整 tracks 库里查 track → 取 cover_embedded → 落地兜底。
-func CoverEmbeddedForAlbum(al Obj) string {
-	// al["tracks"] 是 buildLibrary 里 L571 放的裁剪 view 对象，只有 id/name 等。
-	views, ok := al["tracks"].([]interface{})
-	if !ok || len(views) == 0 {
-		return ""
-	}
-	ids := make([]string, 0, len(views))
-	for _, v := range views {
-		if o, ok := v.(Obj); ok {
-			ids = append(ids, core.Str(o["id"]))
-		}
-	}
-	if len(ids) == 0 {
-		return ""
-	}
-	// 从完整 tracks 库按需取目标 track 的 cover_embedded。
-	var fullTracks []Obj
-	store.DbRead(func(db Obj) {
-		for _, id := range ids {
-			t := store.DbTracks(db)
-			if raw, ok := t[id]; ok {
-				if rec, ok := raw.(Obj); ok {
-					fullTracks = append(fullTracks, rec)
-				}
-			}
-		}
-	})
-	return coverEmbeddedForTracks(fullTracks)
 }
 
 // coverEmbeddedForTracks 先查库里的 cover_embedded_path，缺失时按需读音频；

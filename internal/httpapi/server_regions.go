@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -212,6 +213,28 @@ func (v *regionView) category(name string, e organize.RegionEntry, manCat string
 	return base, cat, true
 }
 
+// parseRegionManual 校验手工归类请求并返回归一化键。
+// 艺人名只作为配置里的 map 键保存，不参与拼路径；名字里的「/」「&」等
+// 是合作歌手的常见写法（如 Edward Maya/Violet Light），不能当非法字符拒绝。
+func parseRegionManual(body core.Obj) (artist, cat, key, code, msg string) {
+	artist = strings.TrimSpace(core.Str(body["artist"]))
+	cat = strings.TrimSpace(core.Str(body["category"]))
+	if artist == "" || len([]rune(artist)) > 120 || strings.ContainsAny(artist, "\r\n\t") {
+		return "", "", "", "region_artist_invalid", "艺人名为空、含控制字符或超过 120 字"
+	}
+	if len([]rune(cat)) > 40 || strings.ContainsAny(cat, `/\`) ||
+		cat == "." || cat == ".." || strings.IndexFunc(cat, unicode.IsControl) >= 0 {
+		return "", "", "", "region_category_invalid", "类别名不能带斜杠或控制字符，也不能是 . / ..，且不要超过 40 字"
+	}
+	key = organize.NormArtistKey(artist)
+	// NormArtistKey 会删掉空格和部分符号（例如 "---" 归一成空串）；
+	// 这类名字既没法稳定写回 manual map，也会让后续归一化碰撞，直接拒绝。
+	if key == "" {
+		return "", "", "", "region_artist_invalid", "艺人名无效：归一化后为空"
+	}
+	return artist, cat, key, "", ""
+}
+
 // handleRegionManual 手工把某位艺人归到某个类别（或清空恢复自动判定）。
 //
 // 识别结果只写缓存，这里写的是配置里的 regions.manual：用户在「地区分配表」
@@ -224,19 +247,15 @@ func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	artist := strings.TrimSpace(core.Str(body["artist"]))
-	cat := strings.TrimSpace(core.Str(body["category"]))
-	// 艺人名只作为配置里的 map 键保存，不参与拼路径；名字里的「/」「&」等
-	// 是合作歌手的常见写法（如 Edward Maya/Violet Light），不能当非法字符拒绝。
-	if artist == "" || len([]rune(artist)) > 120 || strings.ContainsAny(artist, "\r\n\t") {
-		WriteErrC(w, 400, "region_artist_invalid", "艺人名为空、含控制字符或超过 120 字", nil)
+	artist, cat, key, code, msg := parseRegionManual(body)
+	if code != "" {
+		var params core.Obj
+		if code == "region_category_invalid" {
+			params = core.Obj{"max": 40}
+		}
+		WriteErrC(w, 400, code, msg, params)
 		return
 	}
-	if len([]rune(cat)) > 40 || strings.ContainsAny(cat, `/\`) {
-		WriteErrC(w, 400, "region_category_invalid", "类别名不能带斜杠，也不要超过 40 字", core.Obj{"max": 40})
-		return
-	}
-	key := organize.NormArtistKey(artist)
 	err := store.UpdateConfig(func(cfg core.Obj) error {
 		org, _ := cfg["organize"].(core.Obj)
 		if org == nil {

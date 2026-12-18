@@ -15,8 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
-// ScrapeAudioTagsFor 只在“同时改音频标签”开启时执行：用平台专辑元数据写 album/artist，
-// 并尽量把平台封面或专辑目录封面写进 FLAC/MP3。歌词不做任何替换。
+// albumCoverBytes 取用于写入音频的封面：优先平台封面，其次专辑目录封面。
 func albumCoverBytes(cfg Obj, meta Obj, dir string) []byte {
 	if u := core.Str(meta["cover_url"]); u != "" {
 		if b := provider.FetchCoverImage(cfg, u); len(b) > 0 {
@@ -64,6 +63,8 @@ func coverAlreadyPresent(audioPath string, wantCover []byte) bool {
 	return bytes.Equal(want, have)
 }
 
+// ScrapeAudioTagsFor 只在“同时改音频标签”开启时执行：用平台专辑元数据写 album/artist，
+// 并尽量把平台封面或专辑目录封面写进 FLAC/MP3。歌词不做任何替换。
 func ScrapeAudioTagsFor(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) bool,
 	getRec func(string) Obj, dryRun bool) (tagged, covers, saveFailed int, cancelled bool) {
 	return ScrapeAudioTagsRange(j, cfg, source, inScope, getRec, dryRun, 0, 100)

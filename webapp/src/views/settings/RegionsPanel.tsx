@@ -4,7 +4,7 @@
  * 兜底 UI 里有、React 重写时缺失：这两个入口直接决定「新艺人的歌会落到哪个
  * 目录」以及「中英文两种写法的同一位歌手会不会裂成两张卡」。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { get, post } from "../../api/client";
 import { useJob } from "../../components";
 import { useUi } from "../../stores/ui";
@@ -34,15 +34,28 @@ export function RegionsPanel() {
   const [busy, setBusy] = useState("");
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [onlyUnmapped, setOnlyUnmapped] = useState(false);
+  // 多次刷新（保存后回读、点刷新）可能乱序返回，只接受最后一次请求的结果。
+  const loadSeq = useRef(0);
 
   const load = async () => {
+    const seq = ++loadSeq.current;
     try {
       const r = await get<Row>("/api/artist-regions");
+      if (seq !== loadSeq.current) return;
       setData(r);
       setCats((r.cats as Cat[]) || []);
     } catch (e) {
-      useUi.getState().toastErr((e as Error).message);
+      if (seq === loadSeq.current) useUi.getState().toastErr((e as Error).message);
     }
+  };
+
+  const dropDraft = (name: string) => {
+    setDraft((x) => {
+      if (!(name in x)) return x;
+      const next = { ...x };
+      delete next[name];
+      return next;
+    });
   };
 
   useEffect(() => {
@@ -77,21 +90,27 @@ export function RegionsPanel() {
     setBusy(`m-${name}`);
     try {
       await post("/api/artist-regions/manual", { artist: name, category });
-      useUi.getState().toastOk(category ? `已归到「${category}」` : "已恢复自动判定");
+      useUi.getState().toastOk(
+        category ? __t("已归到「{category}」", { category: __t(category) }) : __t("已恢复自动判定"),
+      );
       await load();
+      dropDraft(name);
     } catch (e) {
+      // 保存失败必须丢掉本地草稿值，让下拉回滚到服务端实际状态。
       useUi.getState().toastErr((e as Error).message);
+      dropDraft(name);
     } finally {
       setBusy("");
     }
   };
 
   const forget = async (name: string) => {
-    if (!window.confirm(`从地区缓存里删掉「${name}」？下次识别会重新查。`)) return;
+    if (!window.confirm(__t("从地区缓存里删掉「{name}」？下次识别会重新查。", { name }))) return;
     setBusy(`f-${name}`);
     try {
       await post("/api/artist-regions/forget", { artist: name });
-      useUi.getState().toastOk("已从缓存删除");
+      useUi.getState().toastOk(__t("已从缓存删除"));
+      dropDraft(name);
       await load();
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
@@ -103,9 +122,17 @@ export function RegionsPanel() {
   return (
     <div className="panel-actions">
       <p className="muted">
-        {__t(data
-          ? `已展示 ${Number(data.total) || 0} 位：联网识别 ${Number(data.online) || 0} 位，手工 ${Number(data.manual) || 0} 位，联网未识别保留兜底 ${(Number(data.onlineMiss) || 0) + (Number(data.builtinMiss) || 0)} 位，走兜底类别 ${Number(data.fallback) || 0} 位；内置离线兜底 ${Number(data.builtin) || 0} 位；默认兜底类别「${s(data.default)}」`
-          : "正在读取地区缓存…")}
+        {data
+          ? __t("已展示 {total} 位：联网识别 {online} 位，手工 {manual} 位，联网未识别保留兜底 {miss} 位，走兜底类别 {fallback} 位；内置离线兜底 {builtin} 位；默认兜底类别「{default}」", {
+              total: Number(data.total) || 0,
+              online: Number(data.online) || 0,
+              manual: Number(data.manual) || 0,
+              miss: (Number(data.onlineMiss) || 0) + (Number(data.builtinMiss) || 0),
+              fallback: Number(data.fallback) || 0,
+              builtin: Number(data.builtin) || 0,
+              default: __t(s(data.default)),
+            })
+          : __t("正在读取地区缓存…")}
       </p>
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={!!busy} onClick={() => void check(false)} title={__t("只查还没有缓存结果的歌手，内置清单直接离线兜底")}>
@@ -233,7 +260,7 @@ export function AliasSuggestPanel({ onApply }: { onApply: (lines: string[]) => v
               {l}
             </li>
           ))}
-          {lines.length > 60 ? <li className="muted">{__t("…还有 ")}{lines.length - 60} {__t(" 条")}</li> : null}
+          {lines.length > 60 ? <li className="muted">{__t("…还有 {n} 条", { n: lines.length - 60 })}</li> : null}
         </ul>
       ) : (
         <p className="muted">{__t("建议格式是「别名 = 主名」，只写进输入框，点保存才生效。")}</p>

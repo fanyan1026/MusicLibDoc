@@ -37,22 +37,38 @@ const (
 // 进程内按「目标路径」串行化：check-then-act（先 stat 判定目标不存在、
 // 再复制提交）在并发下双双判「不存在」，后到者会覆盖先到者且没有备份。
 // 手动入库和整理任务共用 ExecuteItem，所以锁放在这里。
+// dstLockEntry 带引用计数：目标路径锁在没人等待/持有后从 map 删除，
+// 不会随着长期运行处理过的不同目标路径无限增长。
+type dstLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
 var (
 	dstLockMu sync.Mutex
-	dstLocks  = map[string]*sync.Mutex{}
+	dstLocks  = map[string]*dstLockEntry{}
 )
 
 func lockDstPath(dst string) func() {
 	key := strings.ToLower(filepath.Clean(dst))
 	dstLockMu.Lock()
-	m := dstLocks[key]
-	if m == nil {
-		m = &sync.Mutex{}
-		dstLocks[key] = m
+	ent := dstLocks[key]
+	if ent == nil {
+		ent = &dstLockEntry{}
+		dstLocks[key] = ent
 	}
+	ent.refs++
 	dstLockMu.Unlock()
-	m.Lock()
-	return m.Unlock
+	ent.mu.Lock()
+	return func() {
+		ent.mu.Unlock()
+		dstLockMu.Lock()
+		ent.refs--
+		if ent.refs == 0 && dstLocks[key] == ent {
+			delete(dstLocks, key)
+		}
+		dstLockMu.Unlock()
+	}
 }
 
 // uniquePartPath 生成唯一的中间态路径：同目录、隐藏、保留扩展名，

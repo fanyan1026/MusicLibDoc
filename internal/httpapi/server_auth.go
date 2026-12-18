@@ -79,26 +79,31 @@ func ConfigForClient(cfg core.Obj) core.Obj {
 		cp["notify"] = n2
 	}
 	if c, ok := cp["cookies"].(core.Obj); ok {
-		c2 := core.CopyObj(c)
 		flags := core.Obj{}
 		sizes := core.Obj{}
-		// 要脱敏的 Cookie 键同样来自注册表（有 Cookie 键的平台才算）。新增平台
-		// 不用在这里补一行，也不会因为漏补而把明文凭据回传给页面。
+		// 要脱敏的 Cookie 键同样来自注册表（有 Cookie 键的平台才算）。
+		// 输出用白名单重建，不直接拷贝原 map：旧版本/插件残留的未注册 Cookie
+		// 键也绝不能随 /api/config 回传明文。
 		for _, s := range provider.Sources() {
 			if s.CookieKey == "" {
 				continue
 			}
 			k := s.CookieKey
-			raw := core.Str(c2[k])
+			raw := core.Str(c[k])
 			flags[k+"_set"] = raw != ""
 			// 只回传字符数，绝不回传明文：前端据此显示「已保存（N 字符）」，
 			// 让用户能确认 Cookie 确实存上了，又不会把凭据暴露给页面。
 			sizes[k] = len([]rune(raw))
-			delete(c2, k)
 		}
-		c2["set"] = flags
-		c2["len"] = sizes
-		cp["cookies"] = c2
+		cp["cookies"] = core.Obj{"set": flags, "len": sizes}
+	}
+	if n, ok := cp["net"].(core.Obj); ok {
+		n2 := core.CopyObj(n)
+		proxy := core.Str(n2["proxy"])
+		n2["proxy_set"] = strings.TrimSpace(proxy) != ""
+		// 代理 URL 常带 user:pass，和 Cookie / SMTP 密码一样按只写字段处理。
+		delete(n2, "proxy")
+		cp["net"] = n2
 	}
 	return cp
 }
@@ -110,28 +115,29 @@ func ConfigForViewer(cfg core.Obj) core.Obj {
 	for _, k := range []string{"gateway_admins", "notify", "cookies", "proxy", "trusted_proxies"} {
 		delete(cp, k)
 	}
-	// 代理地址实际存放在 net.proxy（顶层没有 proxy 键，上面的 delete 只是兜底旧配置）。
-	// 代理 URL 可能带用户名口令，访客也用不到，这里整条抹掉，只留「是否已配置」。
-	if n, ok := cp["net"].(core.Obj); ok {
-		n2 := core.CopyObj(n)
-		n2["proxy_set"] = core.Str(n2["proxy"]) != ""
-		delete(n2, "proxy")
-		cp["net"] = n2
-	}
+	// 代理地址已由 ConfigForClient 按只写字段脱敏（只保留 net.proxy_set）。
 	// 音乐目录是 NAS 绝对路径，普通访客只需要浏览曲库，不需要部署目录结构。
 	// 保留一个空数组给前端 settings 渲染，另给数量用于显示“已配置 N directories”。
 	if dirs := core.ParseStringList(cp["music_dirs"]); len(dirs) > 0 {
 		cp["music_dirs_redacted"] = len(dirs)
 	}
 	cp["music_dirs"] = []interface{}{}
-	// 整理的目标目录/收件箱同样是 NAS 绝对路径（organize.root / organize.inbox），
-	// 访客能看到就等于把目录结构漏出去：抹掉路径、只留「是否已配置」。
+	// LRCLIB 联系邮箱属于用户个人信息，只读访客不需要；保留 app_id 供设置页展示。
+	if lr, ok := cp["lrclib"].(core.Obj); ok {
+		lr2 := core.CopyObj(lr)
+		delete(lr2, "contact")
+		cp["lrclib"] = lr2
+	}
+	// 整理的目标目录/收件箱、自定义 ffmpeg 路径同样是 NAS 绝对路径：访客能
+	// 看到就等于把目录结构漏出去，抹掉路径、只留「是否已配置」。
 	if o, ok := cp["organize"].(core.Obj); ok {
 		o2 := core.CopyObj(o)
 		o2["root_set"] = core.Str(o2["root"]) != ""
 		o2["inbox_set"] = core.Str(o2["inbox"]) != ""
+		o2["ffmpeg_path_set"] = strings.TrimSpace(core.Str(o2["ffmpeg_path"])) != ""
 		o2["root"] = ""
 		o2["inbox"] = ""
+		o2["ffmpeg_path"] = ""
 		cp["organize"] = o2
 	}
 	return cp

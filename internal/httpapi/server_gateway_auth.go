@@ -65,6 +65,10 @@ func ViewerReadOnly(r *http.Request) bool {
 	switch r.URL.Path {
 	case "/api/logs", "/api/cookie/check", "/api/netprobe", "/api/audit":
 		return false
+	case "/api/track/spectrum", "/api/track/fullspectrum":
+		// 频谱接口会调用 ffmpeg/ffprobe 解码音频并做 FFT，全曲谱面单次要算
+		// 1–5 秒且串行占用唯一槽位；只读访客反复请求会拖慢 NAS，不开放。
+		return false
 	case "/api/sources":
 		// 带 probe=1 会并发探测所有歌词源并最长占用 45 秒：属于出网副作用，
 		// 与 netprobe 同级，只读访客不能触发；不带 probe 的只读源列表仍放行。
@@ -118,6 +122,7 @@ var postOnlyAPIs = map[string]bool{
 	"/api/job/retry":              true,
 	"/api/artist-aliases/suggest": true,
 	"/api/cache/clear":            true,
+	"/api/lossless":               true,
 	// 新增写接口：漏在这里就等于给只读访客留了 GET 触发口，必须与处理器里的
 	// RequireWrite 双保险。
 	"/api/organize/run":           true,

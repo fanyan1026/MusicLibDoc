@@ -202,7 +202,7 @@ func TestWriteEndpointsRefuseGETAndViewer(t *testing.T) {
 		"/api/intake/revert", "/api/intake/forget",
 		"/api/intake/mark", "/api/intake/move",
 		"/api/dirprobe/refresh", "/api/config/restore-corrupt",
-		"/api/scan", "/api/fix", "/api/lrc/save",
+		"/api/scan", "/api/fix", "/api/lrc/save", "/api/lossless",
 	}
 	for _, p := range writePaths {
 		if !postOnlyAPIs[p] {

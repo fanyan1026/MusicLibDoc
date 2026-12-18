@@ -55,12 +55,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		diag := diagnoseStatFailure(path)
-		if os.IsPermission(err) || strings.Contains(diag, "权限") {
-			WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", core.Obj{"path": path})
-		} else {
-			WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", core.Obj{"path": path})
-		}
+		writeAudioStatError(w, r, path, err)
 		return
 	}
 	if fi.IsDir() {
@@ -68,6 +63,26 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ServeAudio(w, r, rec, path)
+}
+
+// writeAudioStatError 处理试听文件缺失/权限错误。管理员响应保留诊断路径与
+// 目录说明便于排障；只读访客只给通用提示，避免从错误响应反推库内绝对路径。
+func writeAudioStatError(w http.ResponseWriter, r *http.Request, path string, err error) {
+	diag := diagnoseStatFailure(path)
+	denied := os.IsPermission(err) || strings.Contains(diag, "权限")
+	if GatewayViewer(r) {
+		if denied {
+			WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件，请联系管理员检查应用目录权限", nil)
+		} else {
+			WriteErrC(w, 404, "audio_path_stale", "音频文件不存在或库内路径已失效，请重新扫描音乐库以更新路径", nil)
+		}
+		return
+	}
+	if denied {
+		WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", core.Obj{"path": path})
+	} else {
+		WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", core.Obj{"path": path})
+	}
 }
 
 func (s *Server) handleTrackCover(w http.ResponseWriter, r *http.Request) {
@@ -93,38 +108,36 @@ func (s *Server) handleTrackCover(w http.ResponseWriter, r *http.Request) {
 // serveTrackOwnCover 先用内容寻址封面、再用曲目自己的内嵌封面。
 // 返回所属 album_id 与是否已经写出响应（served）或已写 403（denied）。
 func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string) (albumID string, served, denied bool) {
-	for _, t := range jobs.TrackList() {
-		if core.Str(t["id"]) != trackID {
-			continue
+	t := jobs.TrackByID(trackID)
+	if t == nil {
+		return "", false, false
+	}
+	albumID = core.Str(t["album_id"])
+	trackPath := core.Str(t["path"])
+	// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
+	if h := scan.CoverHashOfTrack(t); h != "" {
+		if !aclAllows(r, trackPath) {
+			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
+			return albumID, false, true
 		}
-		albumID = core.Str(t["album_id"])
-		trackPath := core.Str(t["path"])
-		// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
-		if h := scan.CoverHashOfTrack(t); h != "" {
-			if !aclAllows(r, trackPath) {
-				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-				return albumID, false, true
-			}
-			if media.ServeCoverHash(w, r, h) {
-				return albumID, true, false
-			}
-			// 缓存文件丢了（GC 竞态/误删/恢复备份缺 data/covers）：不能直接 404，
-			// 继续尝试这首曲目自己的 cover_embedded_path，再走专辑封面兜底。
-			// 旧库字段不一致时只有 hash 失效、路径仍可用的情形只能在这里兜住。
+		if media.ServeCoverHash(w, r, h) {
+			return albumID, true, false
 		}
-		if p := core.Str(t["cover_embedded_path"]); p != "" {
-			// 官方要求：返回预览内容前按当前使用用户校验路径权限。
-			// 列表缩略图走的就是这个接口，漏掉这里等于整条 ACL 被绕过。
-			if !aclAllows(r, trackPath) {
-				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-				return albumID, false, true
-			}
-			if media.ServeCover(w, r, p) {
-				return albumID, true, false
-			}
-			// 文件在查库之后被删/读不出：继续往下走专辑封面兜底。
+		// 缓存文件丢了（GC 竞态/误删/恢复备份缺 data/covers）：不能直接 404，
+		// 继续尝试这首曲目自己的 cover_embedded_path，再走专辑封面兜底。
+		// 旧库字段不一致时只有 hash 失效、路径仍可用的情形只能在这里兜住。
+	}
+	if p := core.Str(t["cover_embedded_path"]); p != "" {
+		// 官方要求：返回预览内容前按当前使用用户校验路径权限。
+		// 列表缩略图走的就是这个接口，漏掉这里等于整条 ACL 被绕过。
+		if !aclAllows(r, trackPath) {
+			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
+			return albumID, false, true
 		}
-		break
+		if media.ServeCover(w, r, p) {
+			return albumID, true, false
+		}
+		// 文件在查库之后被删/读不出：继续往下走专辑封面兜底。
 	}
 	return albumID, false, false
 }
@@ -284,8 +297,11 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
 		return
 	}
-	files, size, failed := ClearPlayCache()
+	files, size, skipped, failed := ClearPlayCache()
 	msg := fmt.Sprintf("已清理 %d 个试听缓存文件，释放 %s", files, humanBytes(size))
+	if skipped > 0 {
+		msg += fmt.Sprintf("；跳过 %d 个刚使用中的缓存文件", skipped)
+	}
 	if len(failed) > 0 {
 		msg += fmt.Sprintf("；%d 个文件删除失败", len(failed))
 	}
@@ -293,9 +309,9 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 	if len(failed) > 0 {
 		code = "play_cache_clear_done_warn"
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "files": files, "bytes": size, "failed": failed, "message": msg,
+	WriteJSON(w, 200, core.Obj{"ok": true, "files": files, "bytes": size, "skipped": skipped, "failed": failed, "message": msg,
 		"message_code":   code,
-		"message_params": core.Obj{"files": files, "size": humanBytes(size), "failed": len(failed)}})
+		"message_params": core.Obj{"files": files, "size": humanBytes(size), "skipped": skipped, "failed": len(failed)}})
 }
 
 // 库内 path 失效时按文件名重新定位同名文件。多份同名（同一首歌在多张专辑）

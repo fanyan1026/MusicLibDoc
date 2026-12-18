@@ -412,6 +412,24 @@ func lineList(v interface{}) []string {
 	return core.ParseStringList(v)
 }
 
+// patchProxy 处理 net 段：proxy 是只写字段，GET 不再回传明文。
+// 留空或未传表示保留旧值，只有显式填写新值或 proxy_clear=true 才覆盖/清除。
+func patchProxy(raw, out Obj) {
+	n := Obj{}
+	if s, ok := raw["proxy"].(string); ok {
+		if s = strings.TrimSpace(s); s != "" {
+			n["proxy"] = s
+		}
+	}
+	if b, ok := raw["proxy_clear"].(bool); ok && b {
+		n["proxy"] = ""
+	}
+	if b, ok := raw["prefer_ipv4"].(bool); ok {
+		n["prefer_ipv4"] = b
+	}
+	out["net"] = n
+}
+
 func patchNetwork(body, out Obj) {
 	// trusted_proxies：允许在设置页「网络选项」配置可信反代，避免 Docker/反代
 	// 部署下所有用户被当成同一个 IP 触发登录锁定。只接受 IP / CIDR 字符串。
@@ -448,14 +466,7 @@ func patchNetwork(body, out Obj) {
 		out["gateway_admins"] = list
 	}
 	if raw, ok := body["net"].(Obj); ok {
-		n := Obj{}
-		if s, ok := raw["proxy"].(string); ok {
-			n["proxy"] = s
-		}
-		if b, ok := raw["prefer_ipv4"].(bool); ok {
-			n["prefer_ipv4"] = b
-		}
-		out["net"] = n
+		patchProxy(raw, out)
 	}
 	if raw, ok := body["lrclib"].(Obj); ok {
 		l := Obj{}

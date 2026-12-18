@@ -67,7 +67,7 @@ func NewJob(title, kind string) *Job {
 	}
 	id := fmt.Sprintf("j%d%s", time.Now().UnixNano(), hex.EncodeToString(suffix[:]))
 	j := &Job{ID: id, Title: title, Kind: kind, Status: "queued", Started: time.Now(),
-		Logs: []core.Obj{}, Summary: core.Obj{}, ctx: ctx, stop: stop}
+		Logs: []core.Obj{}, Summary: core.Obj{}, ctx: ctx, stop: stop, finishCh: make(chan struct{})}
 	// 任务一进入任务表就可能被列表接口看到并立即取消；槽位归属必须在
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，
 	// RequestCancel 会看到 false 而漏放槽位，之后所有扫描/自动都被 409 卡住。
@@ -209,16 +209,21 @@ func (m *Manager) watchdog(j *Job) {
 	const watchdogTick = 30 * time.Second
 	ticker := time.NewTicker(watchdogTick)
 	defer ticker.Stop()
-	for range ticker.C {
-		if j.finished.Load() {
+	for {
+		select {
+		case <-j.finishCh:
 			return
-		}
-		if j.GetStatus() != "running" && j.GetStatus() != "cancelling" {
-			continue
-		}
-		if idle := j.IdleFor(); idle > idleLimit {
-			m.markZombie(j, fmt.Sprintf("任务超过 %d 分钟没有任何进度，已判定卡死；正在等待原任务退出，期间不释放槽位", int(idleLimit.Minutes())))
-			return
+		case <-ticker.C:
+			if j.finished.Load() {
+				return
+			}
+			if j.GetStatus() != "running" && j.GetStatus() != "cancelling" {
+				continue
+			}
+			if idle := j.IdleFor(); idle > idleLimit {
+				m.markZombie(j, fmt.Sprintf("任务超过 %d 分钟没有任何进度，已判定卡死；正在等待原任务退出，期间不释放槽位", int(idleLimit.Minutes())))
+				return
+			}
 		}
 	}
 }
@@ -248,6 +253,9 @@ func ActiveCount(kind string) int {
 func (m *Manager) finish(j *Job) {
 	j.finishOnce.Do(func() {
 		j.finished.Store(true)
+		if j.finishCh != nil {
+			close(j.finishCh)
+		}
 		j.mu.Lock()
 		j.Ended = time.Now()
 		switch {

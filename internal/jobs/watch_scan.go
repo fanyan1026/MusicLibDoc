@@ -239,9 +239,15 @@ func (r *watchRun) removalIDs() []string {
 func (r *watchRun) commitDB() bool {
 	// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
 	r.res.FlushEmbeddedCovers()
-	if err := store.DbWrite(func(db core.Obj) {
-		ApplyWatchScanTracks(store.DbTracks(db), r.prevTracks, r.tmap, r.removeIDs)
-		db["orphans"] = r.orphans
+	if err := store.DbChange(func(db core.Obj, ch *store.Change) {
+		tracks := store.DbTracks(db)
+		for id, rec := range mergeWatchScanTracks(tracks, r.prevTracks, r.tmap) {
+			ch.SetTrack(id, rec)
+		}
+		for _, id := range r.removeIDs {
+			ch.DelTrack(id)
+		}
+		ch.SetMeta("orphans", r.orphans)
 	}); err != nil {
 		r.j.LogP("error", "增量Failed to write the library: "+err.Error(), "watch_save_failed", core.Obj{"detail": err.Error()})
 		r.j.SetStatus("error")
@@ -372,19 +378,6 @@ func intakesDonor(led *intake.Ledger, path string) bool {
 	}
 	// 任何来源已有记录，都不再重复记一条。
 	return true
-}
-
-func ApplyWatchScanTracks(tracks, prevTracks core.Obj, next map[string]core.Obj, removeIDs []string) {
-	for id, rec := range next {
-		base, _ := prevTracks[id].(core.Obj)
-		cur, _ := tracks[id].(core.Obj)
-		// 扫描使用的是开始时的快照；提交时必须以锁内最新值合并，避免覆盖
-		// 扫描期间完成的人工标记、歌词下载或核对结果。
-		tracks[id] = MergeTrackSave(base, rec, cur)
-	}
-	for _, id := range removeIDs {
-		delete(tracks, id)
-	}
 }
 
 // NormalizeWatchRoots 过滤并去重变化目录；dirs 为空返回配置里的全部音乐目录。

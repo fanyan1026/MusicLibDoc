@@ -256,11 +256,11 @@ func buildAlbumNameMeta(body core.Obj) core.Obj {
 // albumTrackIDs 取该专辑下所有曲目 id，用于整张补歌词。
 func albumTrackIDs(albumID string) []string {
 	var ids []string
-	for _, t := range jobs.TrackList() {
+	jobs.TrackEach(func(t core.Obj) {
 		if core.Str(t["album_id"]) == albumID {
 			ids = append(ids, core.Str(t["id"]))
 		}
-	}
+	})
 	return ids
 }
 

@@ -252,8 +252,15 @@ export function ScanSkippedPanel() {
     const at = num(it.at) ? new Date(num(it.at) * 1000) : null;
     const time = at
       ? `${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
-      : "时间未知";
-    return `${time} · ${s(it.title) || "扫描任务"}（跳过 ${num(it.skipped)} / 空根 ${num(it.empty_roots)} / 坏根 ${num(it.bad_roots)}）`;
+      : __t("时间未知");
+    const title = s(it.title) ? __t(s(it.title)) : __t("扫描任务");
+    return __t("{time} · {title}（跳过 {skipped} / 空根 {empty} / 坏根 {bad}）", {
+      time,
+      title,
+      skipped: num(it.skipped),
+      empty: num(it.empty_roots),
+      bad: num(it.bad_roots),
+    });
   };
 
   return (
@@ -269,7 +276,7 @@ export function ScanSkippedPanel() {
           {items.length ? null : <option value="">{__t("还没有可下载的诊断清单")}</option>}
           {items.map((it) => (
             <option key={s(it.job_id)} value={s(it.job_id)}>
-              {__t(label(it))}
+              {label(it)}
             </option>
           ))}
         </select>
@@ -313,7 +320,7 @@ export function TopDirsPanel() {
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={busy} onClick={() => void load()}>
           {__t("统计库根目录")}</button>
-        {data ? <span className="muted">{__t(`${((data.names as unknown[]) || []).length} 个一级目录`)}</span> : null}
+        {data ? <span className="muted">{__t("{n} 个一级目录", { n: ((data.names as unknown[]) || []).length })}</span> : null}
       </div>
       {data ? (
         <ul className="mini-list">
@@ -346,7 +353,7 @@ export function UpdatePanel({ version }: { version: string }) {
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
-        <span className="badge badge-muted">{__t(`当前版本 ${version || "未知"}`)}</span>
+        <span className="badge badge-muted">{__t("当前版本 {version}", { version: version || __t("未知") })}</span>
         {url ? (
           <a className="btn ghost" href={url} target="_blank" rel="noreferrer">
             {__t("项目地址")}</a>
@@ -388,7 +395,7 @@ export function RestorePanel() {
     setBusy(true);
     try {
       const r = await post<Row>("/api/config/restore-corrupt", {});
-      useUi.getState().toastOk(`已从备份恢复：${s(r.restored_from)}`);
+      useUi.getState().toastOk(__t("已从备份恢复：{from}", { from: s(r.restored_from) }));
       await load();
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
@@ -401,9 +408,13 @@ export function RestorePanel() {
   return (
     <div className="panel-actions">
       <p className="muted">
-        {__t(corrupt
-          ? `当前配置处于损坏状态，可用备份恢复${s(health?.config_backup) ? `（备份：${s(health?.config_backup)}）` : ""}。`
-          : "当前配置正常，无需恢复。")}
+        {corrupt
+          ? __t("当前配置处于损坏状态，可用备份恢复{extra}。", {
+              extra: s(health?.config_backup)
+                ? __t("（备份：{path}）", { path: s(health?.config_backup) })
+                : "",
+            })
+          : __t("当前配置正常，无需恢复。")}
       </p>
       {corrupt ? (
         <div className="row-inline wrap">

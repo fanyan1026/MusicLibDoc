@@ -46,17 +46,136 @@ func CopyObj(src Obj) Obj {
 	return out
 }
 
-// CloneObj 用 JSON 往返做深拷贝；序列化失败时退回原对象。
+// CloneObj 递归深拷贝并保持与 JSON 往返一致的通用类型形态（map[string]interface{}、
+// []interface{}、float64），这样调用方按 []interface{} 解包的快照/摘要行为不变。
+// 以前用 JSON 往返实现，全量扫描复用曲目和状态快照每次都走一遍编解码，
+// 是 CPU 毛刺与临时垃圾的重要来源；这里直接复制常见容器，强类型容器才走 JSON 兜底。
 func CloneObj(src Obj) Obj {
-	b, err := json.Marshal(src)
-	if err != nil {
-		return src
+	if src == nil {
+		return nil
 	}
-	var out Obj
+	return cloneJSONValue(src).(Obj)
+}
+
+func cloneJSONValue(v interface{}) interface{} {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case Obj:
+		return cloneObjMap(x)
+	case []interface{}:
+		return cloneAnySlice(x)
+	case []Obj:
+		return cloneObjSlice(x)
+	case []string:
+		return cloneStringSlice(x)
+	case map[string]string:
+		return cloneStringMap(x)
+	case string, bool, float64:
+		return x
+	}
+	if f, ok := jsonFloat(v); ok {
+		return f
+	}
+	return jsonNormalize(v)
+}
+
+func cloneObjMap(src Obj) interface{} {
+	if src == nil {
+		return nil
+	}
+	out := make(Obj, len(src))
+	for k, item := range src {
+		out[k] = cloneJSONValue(item)
+	}
+	return out
+}
+
+func cloneAnySlice(src []interface{}) interface{} {
+	if src == nil {
+		return nil
+	}
+	out := make([]interface{}, len(src))
+	for i, item := range src {
+		out[i] = cloneJSONValue(item)
+	}
+	return out
+}
+
+func cloneObjSlice(src []Obj) interface{} {
+	if src == nil {
+		return nil
+	}
+	out := make([]interface{}, len(src))
+	for i, item := range src {
+		out[i] = cloneJSONValue(item)
+	}
+	return out
+}
+
+func cloneStringSlice(src []string) interface{} {
+	if src == nil {
+		return nil
+	}
+	out := make([]interface{}, len(src))
+	for i, item := range src {
+		out[i] = item
+	}
+	return out
+}
+
+func cloneStringMap(src map[string]string) interface{} {
+	if src == nil {
+		return nil
+	}
+	out := make(Obj, len(src))
+	for k, item := range src {
+		out[k] = item
+	}
+	return out
+}
+
+// jsonFloat 把 Go 数值类型归一成 JSON 解码得到的 float64。
+func jsonFloat(v interface{}) (float64, bool) {
+	switch x := v.(type) {
+	case int:
+		return float64(x), true
+	case int8:
+		return float64(x), true
+	case int16:
+		return float64(x), true
+	case int32:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case uint:
+		return float64(x), true
+	case uint8:
+		return float64(x), true
+	case uint16:
+		return float64(x), true
+	case uint32:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
+	case float32:
+		return float64(x), true
+	}
+	return 0, false
+}
+
+// jsonNormalize 处理不常见的强类型容器/结构体（[]int、map[string]int、
+// time.Time、[]byte），走一次 JSON 往返保持与旧实现完全一致的结果形态。
+func jsonNormalize(v interface{}) interface{} {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var out interface{}
 	if json.Unmarshal(b, &out) == nil {
 		return out
 	}
-	return src
+	return v
 }
 
 // AbsEqual 比较两个路径是否指向同一位置（绝对化 + 大小写不敏感）。

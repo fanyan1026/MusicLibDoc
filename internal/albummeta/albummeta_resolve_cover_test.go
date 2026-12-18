@@ -1,6 +1,6 @@
 package albummeta
 
-// 版本比对这一层（resolvePy / albumVersionsPy / TrackMatchCandidates / VersionFit）
+// 版本比对这一层（resolvePy / albumVersionsPy / TrackMatchCandidates）
 // 决定「自动 / 自动换版本 / 待确认」三档结论和版本差额，是专辑核对的核心判定；
 // 此前 0%，只有单曲路径和详情抓取被测过。
 // 用例沿 albummeta_net_cover_test.go 的做法，把 provider 入口指到本地测试服务器。
@@ -217,75 +217,6 @@ func TestTrackMatchCandidates(t *testing.T) {
 	}
 	if got := TrackMatchCandidates(Obj{}, "", []string{"第一首"}, 3, 12, 8, nil); got != nil {
 		t.Fatalf("空歌手应返回 nil：%v", got)
-	}
-}
-
-func TestVersionFit(t *testing.T) {
-	smeta := []interface{}{
-		Obj{"id": "s1", "name": "第一首", "duration": 200.0},
-		Obj{"id": "s2", "name": "第二首", "duration": 210.0},
-		Obj{"id": "s3", "name": "第三首", "duration": 220.0},
-	}
-	meta := Obj{"songs": []interface{}{"第一首", "第二首", "第三首"}, "songs_meta": smeta}
-	tracks := []Obj{
-		{"id": "t2", "track_no": "02", "title": "第二首", "duration": 210.0},
-		{"id": "t1", "track_no": "01", "title": "第一首", "duration": 200.0},
-		{"id": "t3", "track_no": "03", "title": "第三首", "duration": 220.0},
-	}
-
-	res := VersionFit(tracks, meta, 0, 0)
-	if res["kind"] != "exact" {
-		t.Fatalf("曲目数与时长都对得上应为 exact：%v", res)
-	}
-	if res["order_ok"] != true || res["dur_ok"] != true || res["mapped"] != 3 || res["extra"] != 0 {
-		t.Fatalf("exact 判定字段错误：%v", res)
-	}
-	if r := core.NumOr(res["ratio"], 0); r != 1.0 {
-		t.Fatalf("ratio=%v", r)
-	}
-
-	// 时长差 30 秒 → 超过默认 3 秒容差，kind 变 dur
-	bad := []Obj{
-		{"id": "t2", "track_no": "02", "title": "第二首", "duration": 210.0},
-		{"id": "t1", "track_no": "01", "title": "第一首", "duration": 230.0},
-		{"id": "t3", "track_no": "03", "title": "第三首", "duration": 220.0},
-	}
-	res = VersionFit(bad, meta, 0, 0)
-	if res["kind"] != "dur" || res["dur_ok"] != false {
-		t.Fatalf("时长超差应为 dur：%v", res)
-	}
-	if list, _ := res["dur_bad"].([]interface{}); len(list) != 1 {
-		t.Fatalf("应报 1 首时长不符：%v", res["dur_bad"])
-	}
-	// 容差放宽到 40 秒后重新判定 exact
-	if res = VersionFit(bad, meta, 40, 0.5); res["kind"] != "exact" {
-		t.Fatalf("放宽容差后应回到 exact：%v", res)
-	}
-
-	// 本地少一首 → 平台多，prefix 完整 → subset
-	res = VersionFit(tracks[:2], meta, 0, 0)
-	if res["kind"] != "subset" {
-		t.Fatalf("本地少一首应为 subset：%v", res)
-	}
-	if n := int(core.NumOr(res["extra"], -1)); n != 0 {
-		t.Fatalf("本地更少时 extra 应为 0：%d", n)
-	}
-
-	// 本地多一首 → extra
-	res = VersionFit(append(tracks, Obj{"id": "t4", "track_no": "04", "title": "第四首", "duration": 100.0}), meta, 0, 0)
-	if res["kind"] != "extra" {
-		t.Fatalf("本地多一首应为 extra：%v", res)
-	}
-	if n := int(core.NumOr(res["extra"], -1)); n != 1 {
-		t.Fatalf("extra=%d", n)
-	}
-
-	// 空曲目表 / 空歌单 → none
-	if res = VersionFit(nil, meta, 0, 0); res["kind"] != "none" || res["remote"] != 3 {
-		t.Fatalf("空本地应为 none：%v", res)
-	}
-	if res = VersionFit(tracks, Obj{}, 0, 0); res["kind"] != "none" || res["local"] != 3 {
-		t.Fatalf("空歌单应为 none：%v", res)
 	}
 }
 

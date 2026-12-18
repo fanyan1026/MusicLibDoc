@@ -19,7 +19,7 @@ const n = (v: unknown) => Number(v) || 0;
 /**
  * 手动匹配专辑：对齐旧版「手动匹配专辑」流程。
  *
- * 旧版（GitHub cmd/musiclibdoc/web-src/06e1、06e3、06e4）是 GET /api/album/versions
+ * 旧版流程是 GET /api/album/versions
  * 起后台任务 → 弹窗里给「专辑名 / 歌手 / 平台 + 手动查询」三个输入，查不到就改名再查 →
  * 点「用这个」POST /api/album/name（download:false）只写平台映射，matchOnly 不再进歌词预览。
  * 目前 React 版之前用 POST 调这个 GET 接口、且不给改名字的机会，所以「选版本」一直异常；

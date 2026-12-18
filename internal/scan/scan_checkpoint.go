@@ -1,0 +1,160 @@
+package scan
+
+// 扫描断点续扫：持久化已完成曲目，取消/异常后重新扫描时跳过未变更文件。
+// 指纹绑定扫描模式、配置、规则版本、音乐根与曲库数据版本；曲库被改过或
+// 配置变化时旧断点不会被复用（避免把过期的解析结果写回新曲库）。
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+const (
+	scanCheckpointVersion = 1
+	checkpointBatchSize   = 50
+	checkpointFlushEvery  = 2 * time.Second
+)
+
+type resumedScanTrack struct {
+	rec       Obj
+	aliasFrom string
+}
+
+type scanCheckpoint struct {
+	fingerprint string
+	pending     []store.ScanCheckpointTrack
+	lastFlush   time.Time
+	disabled    bool
+}
+
+func newScanCheckpoint(cfg Obj, full bool, roots []string) *scanCheckpoint {
+	rs := append([]string{}, roots...)
+	sort.Strings(rs)
+	payload, _ := json.Marshal(Obj{
+		"v":     scanCheckpointVersion,
+		"full":  full,
+		"rules": RulesVer,
+		"roots": rs,
+		"cfg":   cfg,
+		"rev":   store.DataVersion(),
+	})
+	return &scanCheckpoint{fingerprint: core.Md5Hex(payload)}
+}
+
+func (cp *scanCheckpoint) begin(total int) []store.ScanCheckpointTrack {
+	if cp == nil || cp.disabled {
+		return nil
+	}
+	rows, err := store.BeginScanCheckpoint(cp.fingerprint, total)
+	if err != nil {
+		Logf("WARN", "Scan checkpoint unavailable; scanning from scratch: "+err.Error())
+		cp.disabled = true
+		return nil
+	}
+	cp.lastFlush = time.Now()
+	return rows
+}
+
+func (cp *scanCheckpoint) record(path string, rec Obj, aliasFrom string) {
+	if cp == nil || cp.disabled || rec == nil || path == "" {
+		return
+	}
+	cp.pending = append(cp.pending, store.ScanCheckpointTrack{Path: path, Rec: rec, AliasFrom: aliasFrom})
+	if len(cp.pending) >= checkpointBatchSize || time.Since(cp.lastFlush) >= checkpointFlushEvery {
+		cp.flush()
+	}
+}
+
+func (cp *scanCheckpoint) flush() {
+	if cp == nil || cp.disabled || len(cp.pending) == 0 {
+		return
+	}
+	items := cp.pending
+	cp.pending = nil
+	if err := store.AppendScanCheckpointTracks(cp.fingerprint, items); err != nil {
+		Logf("WARN", "Failed to save scan checkpoint; continuing without resume: "+err.Error())
+		cp.disabled = true
+		return
+	}
+	cp.lastFlush = time.Now()
+}
+
+func (cp *scanCheckpoint) flushNow() {
+	if cp == nil {
+		return
+	}
+	cp.flush()
+}
+
+// setupCheckpoint 初始化断点并恢复可复用曲目；恢复数量同步给进度回调。
+func (c *scanCtx) setupCheckpoint(cfg Obj, full bool, roots, audio []string, total int, progress ProgressFunc) {
+	c.cp = newScanCheckpoint(cfg, full, roots)
+	if n := c.attachResumeCheckpoint(c.cp, audio, total); n > 0 && progress != nil {
+		progress(n, total, Progress{Text: fmt.Sprintf("继续上次扫描：已恢复 %d / %d 首", n, total)})
+	}
+}
+
+// ClearScanCheckpoint 清理扫描断点；由任务在曲库提交成功后调用。
+func ClearScanCheckpoint() error {
+	return store.ClearScanCheckpoint()
+}
+
+// attachResumeCheckpoint 读取断点并校验每个已完成文件；只复用签名与封面仍有效的曲目。
+// 返回有效恢复数量，并填充 ctx.resume。
+func (c *scanCtx) attachResumeCheckpoint(cp *scanCheckpoint, audio []string, total int) int {
+	if cp == nil || cp.disabled {
+		return 0
+	}
+	saved := cp.begin(total)
+	if len(saved) == 0 {
+		return 0
+	}
+	byPath := make(map[string]store.ScanCheckpointTrack, len(saved))
+	for _, it := range saved {
+		if it.Path != "" && it.Rec != nil {
+			byPath[it.Path] = it
+		}
+	}
+	resumed := map[string]resumedScanTrack{}
+	for _, p := range audio {
+		it, ok := byPath[p]
+		if !ok {
+			continue
+		}
+		if !c.resumeRecordValid(p, it.Rec) {
+			continue
+		}
+		resumed[p] = resumedScanTrack{rec: it.Rec, aliasFrom: it.AliasFrom}
+	}
+	if len(resumed) > 0 {
+		c.resume = resumed
+		Logf("INFO", fmt.Sprintf("Resuming scan from checkpoint: %d / %d tracks reused", len(resumed), total))
+	}
+	return len(resumed)
+}
+
+func (c *scanCtx) resumeRecordValid(path string, rec Obj) bool {
+	if rec == nil || core.Str(rec["path"]) != path || core.Str(rec["rules"]) != RulesVer {
+		return false
+	}
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	lrcSig := LrcSigArrCached(c.pair[path], rec)
+	if !SameSig(rec["sig"], TrackSig(path, lrcSig, c.cfg)) {
+		return false
+	}
+	if p := core.Str(rec["cover_embedded_path"]); p != "" {
+		st, err := os.Stat(p)
+		if err != nil || st.Size() == 0 || !c.covers.pin(p) {
+			return false
+		}
+	}
+	return true
+}

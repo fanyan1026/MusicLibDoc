@@ -18,9 +18,9 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// ProbeDuration 等时长探测实现见 probe.go。
 // FindFFmpeg 找一个可用的 ffmpeg（PATH 优先，其次常见安装位置）。
 func FindFFmpeg() string { return avio.FindFFmpeg() }
 
@@ -30,12 +30,6 @@ var ErrCancelled = errors.New("任务已取消")
 // partSuffix 是分轨中间态的后缀：隐藏文件 + 保留扩展名，避免扫描把半成品
 // 当成正式曲目，同时让 ffmpeg 按扩展名选容器。
 const partSuffix = ".mldpart"
-
-func partPath(dst string) string {
-	ext := filepath.Ext(dst)
-	stem := strings.TrimSuffix(filepath.Base(dst), ext)
-	return filepath.Join(filepath.Dir(dst), "."+stem+partSuffix+ext)
-}
 
 // uniquePartPath 生成唯一的隐藏中间态路径，保留扩展名方便 ffmpeg 选容器。
 // 不再使用固定 .mldpart 名并先删除：用户目录里恰有同名文件时不能被误删。
@@ -413,7 +407,7 @@ func resolveAudio(baseDir, want string) string {
 		return ""
 	}
 	cand := filepath.Join(dir, rel)
-	if !withinDir(dir, cand) {
+	if !cueAudioInsideDir(dir, cand) {
 		return ""
 	}
 	if st, err := os.Stat(cand); err == nil && !st.IsDir() {
@@ -427,10 +421,19 @@ func resolveAudio(baseDir, want string) string {
 	base := filepath.Base(rel)
 	for _, e := range ents {
 		if !e.IsDir() && strings.EqualFold(e.Name(), base) {
-			return filepath.Join(dir, e.Name())
+			p := filepath.Join(dir, e.Name())
+			if cueAudioInsideDir(dir, p) {
+				return p
+			}
 		}
 	}
 	return ""
+}
+
+// cueAudioInsideDir 不仅做字面相对路径判断，还解析软链/junction：
+// 同目录里的 evil.flac -> 库外音频 也必须拒绝，不能只防 "../"。
+func cueAudioInsideDir(dir, p string) bool {
+	return withinDir(dir, p) && store.SafeInside(p, []string{dir})
 }
 
 // withinDir 判断 p 是否落在 base 之内（含 base 自身）。

@@ -34,6 +34,8 @@ type Repo interface {
 	Load() (core.Obj, error)
 	// Save 把 prev→next 的差集落盘。prev 为 nil 表示全库替换。
 	Save(prev, next core.Obj) error
+	// SaveChange 按显式变更集落盘，不再对整库做差异比较。
+	SaveChange(prev core.Obj, ch *Change) error
 	// BackupCorrupt 把损坏的库文件改名留档，返回留档路径。
 	BackupCorrupt() (string, error)
 	Close() error
@@ -50,6 +52,8 @@ type Change struct {
 	AlbumMeta map[string]*core.Obj
 	MetaSet   map[string]interface{}
 	MetaDel   []string
+	// DropTables 标记整张主表清空（仅 tracks/albums/album_meta）。
+	DropTables map[string]bool
 }
 
 func newChange() *Change {
@@ -63,7 +67,7 @@ func newChange() *Change {
 
 func (c *Change) Empty() bool {
 	return len(c.Tracks) == 0 && len(c.Albums) == 0 && len(c.AlbumMeta) == 0 &&
-		len(c.MetaSet) == 0 && len(c.MetaDel) == 0
+		len(c.MetaSet) == 0 && len(c.MetaDel) == 0 && len(c.DropTables) == 0
 }
 
 // 三张按 id 存的表。

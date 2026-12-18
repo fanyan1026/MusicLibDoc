@@ -131,7 +131,7 @@ func orphanLrcPaths() []string {
 	return out
 }
 func removeOrphanLrc(p string) {
-	_ = store.DbWrite(func(db Obj) {
+	_ = store.DbChange(func(db Obj, ch *store.Change) {
 		switch list := db["orphans"].(type) {
 		case []string:
 			keep := make([]string, 0, len(list))
@@ -141,7 +141,7 @@ func removeOrphanLrc(p string) {
 				}
 				keep = append(keep, s)
 			}
-			db["orphans"] = keep
+			ch.SetMeta("orphans", keep)
 		case []interface{}:
 			keep := make([]interface{}, 0, len(list))
 			for _, it := range list {
@@ -152,7 +152,7 @@ func removeOrphanLrc(p string) {
 				}
 				keep = append(keep, it)
 			}
-			db["orphans"] = keep
+			ch.SetMeta("orphans", keep)
 		}
 	})
 }
@@ -166,7 +166,7 @@ func addOrphanLrc(p string) {
 	if _, err := os.Stat(p); err != nil {
 		return
 	}
-	_ = store.DbWrite(func(db Obj) {
+	_ = store.DbChange(func(db Obj, ch *store.Change) {
 		switch list := db["orphans"].(type) {
 		case []string:
 			for _, s := range list {
@@ -174,19 +174,25 @@ func addOrphanLrc(p string) {
 					return
 				}
 			}
-			db["orphans"] = append(list, p)
+			next := make([]string, len(list)+1)
+			copy(next, list)
+			next[len(list)] = p
+			ch.SetMeta("orphans", next)
 		case []interface{}:
 			for _, it := range list {
 				if core.AbsEqual(core.Str(it), p) {
 					return
 				}
 			}
-			db["orphans"] = append(list, p)
+			next := make([]interface{}, len(list)+1)
+			copy(next, list)
+			next[len(list)] = p
+			ch.SetMeta("orphans", next)
 		case nil:
 			// 新库/还没扫过的库没有 orphans 字段。以前这里什么都不做，于是
 			// 「改用同名歌词」把曲目指到新文件后，旧歌词既没进待配对列表、
 			// 也不出现在孤立歌词统计里，直到下一次全量扫描才凭空冒出来。
-			db["orphans"] = []string{p}
+			ch.SetMeta("orphans", []string{p})
 		}
 	})
 }

@@ -189,7 +189,7 @@ func (a *organizeOne) place() organize.Outcome {
 	return organize.ExecuteItem(organize.Item{
 		Src: a.src, Dst: a.dst, DstDir: filepath.Dir(a.dst), DstName: filepath.Base(a.dst),
 		Lyric: a.lyric, Cover: a.cover,
-	}, organize.ExecOptions{DeleteSource: a.deleteSource, Overwrite: a.overwrite})
+	}, organize.ExecOptions{DeleteSource: a.deleteSource, Root: a.root, Overwrite: a.overwrite})
 }
 
 // recordLedger 写进入库账本；覆盖入库时作废旧记录，避免撤销搬错文件。

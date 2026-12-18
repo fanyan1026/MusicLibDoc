@@ -40,7 +40,20 @@ func RevertItem(src, dst, root string, srcDirs []string, expectSize int64) error
 		Dst:     src,
 		DstName: filepath.Base(src),
 	}
-	out := ExecuteItem(it, ExecOptions{DeleteSource: true})
+	// 撤销的落位目标可能在「待整理」目录，也可能在某个音乐目录，不能把
+	// 音乐库根直接当 ExecOptions.Root（会误拒待整理目录）。先从允许的
+	// 源目录里选出真正包含 src 的那个根，让 ExecuteItem 在锁内再校验一次。
+	execRoot := ""
+	for _, d := range srcDirs {
+		if strings.TrimSpace(d) != "" && store.SafeInside(src, []string{d}) {
+			execRoot = d
+			break
+		}
+	}
+	if execRoot == "" {
+		return errors.New("记录里的源路径不在允许的目录内，已拒绝撤销")
+	}
+	out := ExecuteItem(it, ExecOptions{DeleteSource: true, Root: execRoot})
 	if out.Status != ExecPlaced {
 		if out.Note == "" {
 			out.Note = out.Status

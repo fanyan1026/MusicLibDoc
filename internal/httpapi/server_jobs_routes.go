@@ -14,6 +14,30 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// viewerJobSnapshot 只保留只读访客可见的任务状态字段。
+// 任务快照里的 logs/summary/events/message 可能带音乐目录绝对路径和错误详情，
+// 与 /api/status 的脱敏口径保持一致。
+func viewerJobSnapshot(raw core.Obj) core.Obj {
+	out := core.Obj{}
+	for _, k := range []string{"id", "kind", "status", "progress", "total", "elapsed", "queue_pos"} {
+		if v, ok := raw[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func viewerJobList(list []core.Obj) []core.Obj {
+	if list == nil {
+		return nil
+	}
+	out := make([]core.Obj, 0, len(list))
+	for _, item := range list {
+		out = append(out, viewerJobSnapshot(item))
+	}
+	return out
+}
+
 func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	j := jobs.Default.Get(id)
@@ -21,17 +45,30 @@ func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
 		return
 	}
+	viewer := GatewayViewer(r)
 	// ?after=N 只回 seq > N 的事件：客户端（1 秒轮询）按上次拿到的
 	// event_seq 增量拉取，不必每秒重复传输整段事件流。不带该参数时返回全量。
 	if after, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("after"))); err == nil && after > 0 {
-		WriteJSON(w, 200, j.SnapshotAfter(after))
+		snap := j.SnapshotAfter(after)
+		if viewer {
+			snap = viewerJobSnapshot(snap)
+		}
+		WriteJSON(w, 200, snap)
 		return
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	snap := j.Snapshot()
+	if viewer {
+		snap = viewerJobSnapshot(snap)
+	}
+	WriteJSON(w, 200, snap)
 }
 
 func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	running, queued := jobs.Default.List()
+	if GatewayViewer(r) {
+		running = viewerJobList(running)
+		queued = viewerJobList(queued)
+	}
 	// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
 	// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
 	// 否则点下去就是 409。前端低频轮询它，本地任务仍走 1 秒轮询。

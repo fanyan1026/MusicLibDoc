@@ -157,28 +157,6 @@ func TestParitySlotMap(t *testing.T) {
 	}
 }
 
-func TestParityVersionFit(t *testing.T) {
-	d := loadParity(t)
-	for i, item := range d["version_fit"].([]interface{}) {
-		m := item.(map[string]interface{})
-		tracks := objList(m["tracks"])
-		meta := Obj(m["meta"].(map[string]interface{}))
-		fit := albummeta.VersionFit(tracks, meta, 3.0, 0.04)
-		if core.Str(fit["kind"]) != core.Str(m["kind"]) {
-			t.Errorf("version_fit[%d] kind got %q want %q", i, core.Str(fit["kind"]), core.Str(m["kind"]))
-		}
-		if int(core.NumOr(fit["mapped"], 0)) != int(core.NumOr(m["mapped"], 0)) {
-			t.Errorf("version_fit[%d] mapped got %v want %v", i, fit["mapped"], m["mapped"])
-		}
-		if ok, _ := fit["order_ok"].(bool); ok != (m["order_ok"] == true) {
-			t.Errorf("version_fit[%d] order_ok got %v want %v", i, ok, m["order_ok"])
-		}
-		if int(core.NumOr(fit["prefix"], 0)) != int(core.NumOr(m["prefix"], 0)) {
-			t.Errorf("version_fit[%d] prefix got %v want %v", i, fit["prefix"], m["prefix"])
-		}
-	}
-}
-
 func TestParityBodyMentionsAndSongKey(t *testing.T) {
 	d := loadParity(t)
 	for i, item := range d["body_mentions"].([]interface{}) {

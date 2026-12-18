@@ -245,9 +245,11 @@ func TestSelectTagEditTargetsFallsBackToPathParent(t *testing.T) {
 func TestConfigForViewerStripsOrganizePaths(t *testing.T) {
 	cfg := core.Obj{
 		"music_dirs": []interface{}{"/vol1/music"},
+		"lrclib":     core.Obj{"contact": "owner@example.com", "app_id": "MusicLibDoc"},
 		"organize": core.Obj{
-			"root":  "/vol1/organized",
-			"inbox": "/vol1/inbox",
+			"root":        "/vol1/organized",
+			"inbox":       "/vol1/inbox",
+			"ffmpeg_path": "/usr/local/bin/ffmpeg",
 		},
 	}
 	out := ConfigForViewer(cfg)
@@ -255,14 +257,28 @@ func TestConfigForViewerStripsOrganizePaths(t *testing.T) {
 	if !ok {
 		t.Fatalf("organize 段应保留：%v", out)
 	}
-	if core.Str(o["root"]) != "" || core.Str(o["inbox"]) != "" {
-		t.Fatalf("访客不该看到整理目录绝对路径：%v", o)
+	if core.Str(o["root"]) != "" || core.Str(o["inbox"]) != "" || core.Str(o["ffmpeg_path"]) != "" {
+		t.Fatalf("访客不该看到整理目录或 ffmpeg 绝对路径：%v", o)
 	}
-	if o["root_set"] != true || o["inbox_set"] != true {
+	if o["root_set"] != true || o["inbox_set"] != true || o["ffmpeg_path_set"] != true {
 		t.Fatalf("应同时告诉前端「已配置」：%v", o)
 	}
+	lr, ok := out["lrclib"].(core.Obj)
+	if !ok {
+		t.Fatalf("lrclib 段应保留：%v", out)
+	}
+	if _, has := lr["contact"]; has {
+		t.Fatalf("访客不该看到 LRCLIB 联系邮箱：%v", lr)
+	}
+	if core.Str(lr["app_id"]) != "MusicLibDoc" {
+		t.Fatalf("非敏感 app_id 应保留：%v", lr)
+	}
 	// 原配置不能被就地改掉（ConfigForViewer 返回的是副本）
-	if core.Str(cfg["organize"].(core.Obj)["root"]) != "/vol1/organized" {
-		t.Fatal("不得修改传入配置")
+	if core.Str(cfg["organize"].(core.Obj)["root"]) != "/vol1/organized" ||
+		core.Str(cfg["organize"].(core.Obj)["ffmpeg_path"]) != "/usr/local/bin/ffmpeg" {
+		t.Fatal("不得修改传入配置的 organize")
+	}
+	if core.Str(cfg["lrclib"].(core.Obj)["contact"]) != "owner@example.com" {
+		t.Fatal("不得修改传入配置的 lrclib")
 	}
 }

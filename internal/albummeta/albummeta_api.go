@@ -226,14 +226,11 @@ func LoadAlbumMeta() Obj {
 }
 
 func SaveAlbumMeta(albumID string, meta Obj) error {
-	meta["ts"] = time.Now().Unix()
-	err := store.DbWrite(func(db Obj) {
-		m, _ := db["albums"].(Obj)
-		if m == nil {
-			m = Obj{}
-			db["albums"] = m
-		}
-		m[albumID] = core.CopyObj(meta)
+	// 先拷贝再盖时间戳，避免回写调用方传入的 meta 对象。
+	cp := core.CopyObj(meta)
+	cp["ts"] = time.Now().Unix()
+	err := store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.SetAlbum(albumID, cp)
 	})
 	scan.LibraryCache.Reset()
 	return err
@@ -243,15 +240,10 @@ func SaveAlbumMeta(albumID string, meta Obj) error {
 // album_meta，避免旧库残留导致取消后又被读回来。只删匹配元数据，不动音频
 // 标签、不改扫描分组口径；重新打开时该专辑回到「待确认/未匹配」。
 func DeleteAlbumMeta(albumIDs ...string) error {
-	err := store.DbWrite(func(db Obj) {
-		for _, key := range []string{"albums", "album_meta"} {
-			m, _ := db[key].(Obj)
-			if m == nil {
-				continue
-			}
-			for _, id := range albumIDs {
-				delete(m, id)
-			}
+	err := store.DbChange(func(_ Obj, ch *store.Change) {
+		for _, id := range albumIDs {
+			ch.DelAlbum(id)
+			ch.DelAlbumMeta(id)
 		}
 	})
 	scan.LibraryCache.Reset()
@@ -550,20 +542,36 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 	}
 	// 只合并本次解析成功的 albumID：锁外读到的整表快照可能已经过期，
 	// 直接整表写回会吞掉并发的手工保存 / 自动匹配结果。
-	if err := store.DbWrite(func(db Obj) {
+	if err := store.DbChange(func(db Obj, ch *store.Change) {
 		cur, _ := db["albums"].(Obj)
-		if cur == nil {
-			if legacy, ok := db["album_meta"].(Obj); ok && legacy != nil {
-				cur = legacy
-			} else {
-				cur = Obj{}
+		legacy, _ := db["album_meta"].(Obj)
+		migrate := len(cur) == 0 && len(legacy) > 0
+		next := make(Obj, len(cur)+len(legacy))
+		for k, v := range cur {
+			next[k] = v
+		}
+		if migrate {
+			for k, v := range legacy {
+				next[k] = v
 			}
 		}
-		MergeResolvedAlbumChanges(cur, changed, items)
-		db["albums"] = cur
-		// 旧版把匹配结果存在 album_meta 键下；新键接管后旧键必须一起清掉，
+		MergeResolvedAlbumChanges(next, changed, items)
+		if migrate {
+			for k, v := range next {
+				if rec, ok := v.(Obj); ok {
+					ch.SetAlbum(k, rec)
+				}
+			}
+		} else {
+			for k := range changed {
+				if rec, ok := next[k].(Obj); ok {
+					ch.SetAlbum(k, rec)
+				}
+			}
+		}
+		// 旧版把匹配结果存在 album_meta 键下；新键接管后旧表必须一起清掉，
 		// 否则别处按旧键回读会拿到过期结果（与 DeleteAlbumMeta 保持一致）。
-		delete(db, "album_meta")
+		ch.DropTable("album_meta")
 	}); err != nil {
 		for aid := range changed {
 			delete(items, aid)

@@ -1,8 +1,8 @@
 /**
  * 入库统计：总量、状态与问题分布、歌手/歌曲分类/音频格式。
  *
- * 统计由曲库明细现算，顶部总数直接取 /api/status，保证和顶栏同一口径；
- * 歌曲分类来自 /api/library/stats（按歌手地区/语种聚合）。
+ * 所有聚合均由 /api/library/stats 在服务端按数据版本缓存计算，
+ * 前端不再下载并遍历全量曲目；顶部部分数字仍取 /api/status 保持同一口径。
  */
 import { useEffect, useMemo, useState } from "react";
 import { useLibrary } from "../stores/library";
@@ -14,12 +14,30 @@ import { t, trIssue } from "../i18n";
 import { t as __t } from "../i18n";
 
 type StatRow = { label: string; n: number; kind?: string };
+type IssueRow = { code: string; label: string; n: number; level: string };
+
+type LibraryStatsResp = {
+  total?: number;
+  categories?: Array<{ label?: string; n?: number }>;
+  by_status?: Record<string, number>;
+  issues?: Array<{ code?: string; label?: string; level?: string; n?: number }>;
+  artists?: Array<{ label?: string; n?: number }>;
+  artist_total?: number;
+  formats?: Array<{ label?: string; n?: number }>;
+  duration?: number;
+};
 
 function fmtHours(sec: number) {
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec - h * 3600) / 60);
+  // 按分钟四舍五入后再拆小时/分钟，避免 3570 秒显示成 60m、7199 秒显示成 1h 60m。
+  const totalMin = Math.max(0, Math.round((Number(sec) || 0) / 60));
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
+}
+
+function toRows(list?: Array<{ label?: string; n?: number }>): StatRow[] {
+  return (list || []).map((x) => ({ label: String(x.label || ""), n: Number(x.n) || 0 }));
 }
 
 function Donut({ segments, center }: { segments: StatRow[]; center: string }) {
@@ -98,71 +116,53 @@ function Bars({ rows, tone = "", showPct = true, translateLabel = true }: { rows
 }
 
 export default function StatsView() {
-  const trackMap = useLibrary((s) => s.tracks);
-  const tracks = useMemo(() => Object.values(trackMap), [trackMap]);
   const albums = useLibrary((s) => s.albums);
   const stats = useStatus((s) => s.stats);
   const libRev = useLibrary((s) => s.revision);
   const lang = useUi((s) => s.lang);
-  const [rawCategories, setRawCategories] = useState<StatRow[]>([]);
-  const categories = useMemo(
-    () => rawCategories.map((c) => ({ label: t(c.label), n: c.n })),
-    // lang 变化时重新翻译已取回的类别名。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rawCategories, lang],
-  );
+  const [data, setData] = useState<LibraryStatsResp | null>(null);
 
   useEffect(() => {
     let alive = true;
-    get<{ categories?: Array<{ label?: string; n?: number }> }>("/api/library/stats")
+    get<LibraryStatsResp>("/api/library/stats")
       .then((r) => {
-        if (!alive) return;
-        setRawCategories((r.categories || []).map((c) => ({ label: String(c.label || ""), n: Number(c.n) || 0 })));
+        if (alive) setData(r);
       })
       .catch(() => {
-        if (alive) setRawCategories([]);
+        if (alive) setData(null);
       });
     return () => {
       alive = false;
     };
   }, [libRev]);
 
+  const categories = useMemo(
+    () => toRows(data?.categories).map((c) => ({ label: t(c.label), n: c.n })),
+    // lang 变化时重新翻译已取回的类别名。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, lang],
+  );
+
   const computed = useMemo(() => {
-    const byStatus = { bad: 0, warn: 0, info: 0, ok: 0 } as Record<string, number>;
-    const issues = new Map<string, { code: string; label: string; n: number; level: string }>();
-    const artists = new Map<string, number>();
-    const formats = new Map<string, number>();
-    let duration = 0;
-    tracks.forEach((t) => {
-      const st = t.status || "ok";
-      byStatus[st] = (byStatus[st] || 0) + 1;
-      (t.issues || []).forEach((i) => {
-        const cur = issues.get(i.code) || { code: i.code, label: trIssue(i), n: 0, level: i.level || "info" };
-        cur.n += 1;
-        issues.set(i.code, cur);
-      });
-      artists.set(t.artist || "未知", (artists.get(t.artist || "未知") || 0) + 1);
-      duration += Number(t.duration) || 0;
-      const raw = (t.path || t.name || "").split("?")[0];
-      const ext = raw.includes(".") ? raw.slice(raw.lastIndexOf(".") + 1).toLowerCase() : "";
-      const fmt = ext ? ext.toUpperCase() : "未知";
-      formats.set(fmt, (formats.get(fmt) || 0) + 1);
-    });
-    const top = (m: Map<string, number>, n = 10, labelMap?: (s: string) => string) =>
-      Array.from(m, ([label, v]) => ({ label: labelMap ? labelMap(label) : label, n: v }))
-        .sort((a, b) => b.n - a.n)
-        .slice(0, n);
+    const byStatus = data?.by_status || {};
+    const issues: IssueRow[] = (data?.issues || []).map((i) => ({
+      code: String(i.code || ""),
+      label: String(i.label || i.code || ""),
+      n: Number(i.n) || 0,
+      level: String(i.level || "info"),
+    }));
     return {
       byStatus,
-      issues: Array.from(issues.values()).sort((a, b) => b.n - a.n),
-      artists: top(artists),
-      artistTotal: artists.size,
-      formats: top(formats, 8),
-      duration,
+      issues,
+      artists: toRows(data?.artists),
+      artistTotal: Number(data?.artist_total) || 0,
+      formats: toRows(data?.formats),
+      duration: Number(data?.duration) || 0,
+      totalTracks: Number(data?.total) || Number(stats.tracks) || 0,
     };
-  }, [tracks]);
+  }, [data, stats.tracks]);
 
-  if (!albums.length && !tracks.length) {
+  if (!albums.length && !computed.totalTracks) {
     return (
       <section className="pane">
         <header className="pane-head">
@@ -194,7 +194,13 @@ export default function StatsView() {
       <header className="pane-head">
         <div>
           <h2>{t("入库统计")}</h2>
-          <p className="muted">{__t(`${tracks.length} 首 · ${albums.length} 张专辑 · ${fmtHours(computed.duration)}`)}</p>
+          <p className="muted">
+            {__t("{tracks} 首 · {albums} 张专辑 · {duration}", {
+              tracks: computed.totalTracks,
+              albums: albums.length,
+              duration: fmtHours(computed.duration),
+            })}
+          </p>
         </div>
         <div className="pane-actions">
           <button
@@ -217,7 +223,7 @@ export default function StatsView() {
 
       <div className="cards stat-cards">
         {[
-          { k: t("曲目"), v: stats.tracks ?? tracks.length, sub: `${artistsLabel(computed.artistTotal)}` },
+          { k: t("曲目"), v: stats.tracks ?? computed.totalTracks, sub: `${artistsLabel(computed.artistTotal)}` },
           { k: t("专辑"), v: albums.length, sub: t("已入库专辑") },
           { k: t("总时长"), v: fmtHours(computed.duration), sub: t("累计播放时长") },
           { k: t("缺歌词"), v: stats.missing ?? 0, sub: t("待补歌词曲目") },

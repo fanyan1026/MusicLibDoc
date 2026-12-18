@@ -159,6 +159,25 @@ func TestRegionManualClassify(t *testing.T) {
 	if got := decodeErrCode(t, rec); got != "region_category_invalid" {
 		t.Fatalf("超长类别应 region_category_invalid，实际 %q（%d）", got, rec.Code)
 	}
+	// 归一化后为空的艺人名（全是空格/符号）不能写进 manual map。
+	rec = postJSON(t, "/api/artist-regions/manual", `{"artist":"---","category":"华语"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("归一化为空的艺人名应 400，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if got := decodeErrCode(t, rec); got != "region_artist_invalid" {
+		t.Fatalf("归一化为空应 region_artist_invalid，实际 %q", got)
+	}
+	// 类别名必须能安全作为目录段：拒绝 . / .. 与控制字符。
+	for _, badCat := range []string{".", "..", "华语\n恶意", "华语\x00"} {
+		body, _ := json.Marshal(map[string]string{"artist": "周杰伦", "category": badCat})
+		rec = postJSON(t, "/api/artist-regions/manual", string(body))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("非法类别 %q 应 400，实际 %d：%s", badCat, rec.Code, rec.Body.String())
+		}
+		if got := decodeErrCode(t, rec); got != "region_category_invalid" {
+			t.Fatalf("非法类别 %q 应 region_category_invalid，实际 %q", badCat, got)
+		}
+	}
 
 	// 正常归类：配置里存的是原始写法，键是归一化后的名字。
 	rec = postJSON(t, "/api/artist-regions/manual", `{"artist":" 周杰伦 ","category":"华语"}`)
@@ -492,5 +511,23 @@ func TestLibraryTopDirsRedactsRootsForViewer(t *testing.T) {
 	}
 	if names, _ := body["names"].([]interface{}); len(names) == 0 {
 		t.Fatalf("文件夹名仍应给访客：%v", body)
+	}
+}
+
+// 地区识别任务写入磁盘缓存不会改动配置或曲库版本，统计缓存键必须包含
+// 地区缓存版本，否则分类统计会一直返回识别前的旧结果。
+func TestLibraryStatsCacheKeyTracksRegionCache(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	cfg := store.LoadConfig()
+	before := libraryStatsCacheKey(cfg)
+	if _, err := organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) {
+		cur["test-cache-version-artist"] = organize.RegionEntry{Code: "CN", Source: "musicbrainz"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after := libraryStatsCacheKey(cfg)
+	if before == after {
+		t.Fatalf("地区缓存更新后统计缓存键未变化：%s", before)
 	}
 }

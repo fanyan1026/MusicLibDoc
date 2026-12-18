@@ -9,7 +9,31 @@ import { get, mediaUrl, post } from "./api/client";
 import { useStatus, liveJob, jobPercent } from "./stores/status";
 import { useUi } from "./stores/ui";
 import type { Job, Spectrum } from "./api/types";
-import { t as __t } from "./i18n";
+import { t as __t, trId } from "./i18n";
+
+/** 频谱判定原因码的中文兜底；英文由词典 ui.reason.<code> 提供。 */
+const SPECTRUM_REASON_ZH: Record<string, string> = {
+  hf_cliff: "高频陡降",
+  hf_cliff_single: "仅单段出现陡降（证据较弱）",
+  step_22k: "疑为升频（内容止于 22.05k）",
+  step_hint: "可能为升频（截止接近 22.05k）",
+  step_24k: "疑为升频（内容止于 24k）",
+  step_16k: "疑为升频（内容止于 16k）",
+  hf_attenuated: "高频整体衰减",
+  hf_attenuated_strong: "高频几乎消失",
+  bit_depth_padded: "位深补齐",
+  lossy_container: "容器本身是有损格式",
+  too_short: "片段太短，无法判定",
+  no_signal: "没有可用信号",
+  bad_rate: "采样率异常",
+  album_mixed_source: "同专辑含其他有损曲目",
+};
+
+function spectrumReasonLabel(r: unknown): string {
+  const code = String(r || "");
+  const zh = SPECTRUM_REASON_ZH[code];
+  return zh ? trId("ui.reason." + code, zh) : __t(code);
+}
 
 /** 试听核对：音频 + 同步歌词面板，点歌词行跳转；边听边点「打点」改这一句的时间轴。 */
 type AuditionLine = { t: number; text: string; row: number };
@@ -899,7 +923,7 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
 
   return (
     <Modal title={__t("频谱分析")} subtitle={title} onClose={onClose}>
-      {error ? <p className="error">{__t(`频谱加载失败：${error}`)}</p> : null}
+      {error ? <p className="error">{__t("频谱加载失败：{err}", { err: __t(error) })}</p> : null}
       {!data && !error ? <p className="muted">{__t("正在计算全曲谱面…（整首逐帧分析，约 1–5 秒）")}</p> : null}
       {data ? (
         <>
@@ -920,8 +944,20 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
           </p>
           {tab === "frame" && frameBusy ? <p className="muted">{__t("正在算单帧谱…")}</p> : null}
           <canvas ref={canvas} width={920} height={320} className="spectrum" />
-          {tab === "frame" && frame?.reasons?.length ? <p className="muted">{__t(`依据：${frame.reasons.join("、")}`)}</p> : null}
-          {tab !== "frame" && data.reasons && data.reasons.length ? <p className="muted">{__t(`依据：${data.reasons.join("、")}`)}</p> : null}
+          {tab === "frame" && frame?.reasons?.length ? (
+            <p className="muted">
+              {__t("依据：{reasons}", {
+                reasons: frame.reasons.map(spectrumReasonLabel).join(__t("、")),
+              })}
+            </p>
+          ) : null}
+          {tab !== "frame" && data.reasons && data.reasons.length ? (
+            <p className="muted">
+              {__t("依据：{reasons}", {
+                reasons: data.reasons.map(spectrumReasonLabel).join(__t("、")),
+              })}
+            </p>
+          ) : null}
         </>
       ) : null}
     </Modal>
@@ -933,21 +969,30 @@ export function useJob(jobId: string | null) {
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
+    // 切换/清空 jobId 时不能保留上一个任务的快照或错误，否则弹窗会继续显示旧任务。
+    setJob(null);
+    setError("");
     if (!jobId) return;
     let cancelled = false;
     let timer = 0;
+    let failures = 0;
     const tick = async () => {
       try {
         const data = await get<Job>(`/api/job?id=${encodeURIComponent(jobId)}`);
         if (cancelled) return;
+        failures = 0;
         setJob(data);
+        setError("");
         const st = String(data.status || "");
         if (st !== "running" && st !== "queued") return;
       } catch (e) {
-        if (!cancelled) setError((e as Error).message);
-        return;
+        if (cancelled) return;
+        failures += 1;
+        setError((e as Error).message);
+        // 网络抖动不应让轮询永久停摆：按 1.2s × 1.5^n 退避重试，上限 5s。
       }
-      timer = window.setTimeout(tick, 1200);
+      const delay = Math.min(5000, Math.round(1200 * Math.pow(1.5, failures)));
+      timer = window.setTimeout(tick, delay);
     };
     void tick();
     return () => {

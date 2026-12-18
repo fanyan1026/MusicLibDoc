@@ -83,7 +83,8 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	for _, t := range res.Tracks {
 		tmap[core.Str(t["id"])] = t
 	}
-	prevTracks := store.DbTracks(dbSnapshot())
+	prevSnap := dbSnapshot()
+	prevTracks := store.DbTracks(prevSnap)
 	// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
 	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
 	// 拿空 source 继续往下走。
@@ -99,9 +100,14 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	carryAutoBaseline(tmap, prevTracks)
 	// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
 	db["tracks"] = tmap
-	a.fillAlbums(db)
+	a.fillAlbums(db, prevSnap)
 	if !a.dryRun && !a.persistScan(db, res) {
 		return false
+	}
+	if a.dryRun {
+		if err := scan.ClearScanCheckpoint(); err != nil {
+			j.LogC("warn", "扫描断点清理失败："+err.Error(), "scan_checkpoint_clear_failed")
+		}
 	}
 	// 全自动的跳过目录同样只在前端显示前 200 条，完整清单要留存；
 	// dry-run 也会跳过目录，扫描诊断与是否写库无关，放在这里一并记录。
@@ -174,8 +180,7 @@ func (a *autoRun) preserveRecords(scanCfg, prevTracks, tmap core.Obj, res scan.S
 			core.Obj{"count": len(emptyRoots), "kept": kept})
 	}
 }
-func (a *autoRun) fillAlbums(db core.Obj) {
-	snapAlbums := dbSnapshot()
+func (a *autoRun) fillAlbums(db core.Obj, snapAlbums core.Obj) {
 	m, _ := snapAlbums["albums"].(core.Obj)
 	if len(m) == 0 {
 		if legacy, ok := snapAlbums["album_meta"].(core.Obj); ok && len(legacy) > 0 {
@@ -185,7 +190,13 @@ func (a *autoRun) fillAlbums(db core.Obj) {
 	if m == nil {
 		m = core.Obj{}
 	}
-	db["albums"] = m
+	// snapAlbums 现在是和其他步骤共用的只读快照：合并阶段会往 next 的 albums
+	// 里回填当前库记录，直接把它交出去等于顺手改快照。浅拷贝一份再写。
+	next := make(core.Obj, len(m))
+	for k, v := range m {
+		next[k] = v
+	}
+	db["albums"] = next
 }
 func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 	j := a.j
@@ -193,7 +204,7 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 		a.cancel()
 		return false
 	}
-	mergeFiles, prefetched := LrcPathExists(dbSnapshot(), db, j.Cancelled)
+	mergeFiles, prefetched := lrcPathExistsFromPaths(CurrentLrcPaths(db), db, j.Cancelled)
 	if !prefetched {
 		a.cancel()
 		return false
@@ -204,8 +215,8 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 	}
 	// dry-run 不进入这里，因此不会写封面；正式提交前才统一落盘。
 	res.FlushEmbeddedCovers()
-	if err := store.ReplaceDBWithMerge(db, func(cur, next core.Obj) {
-		MergeScanWithCurrentFiles(cur, next, a.scanStarted, mergeFiles)
+	if err := store.ReplaceDBWithMergeChange(db, func(cur, next core.Obj, ch *store.Change) {
+		MergeScanWithCurrentFilesChange(cur, next, a.scanStarted, mergeFiles, res.ChangedIDs, ch)
 	}); err != nil {
 		j.LogP("error", "写入曲库失败，自动整理停止："+err.Error(),
 			"auto_org_save_failed", core.Obj{"detail": err.Error()})
@@ -217,6 +228,9 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 	// 必须清掉「无内嵌封面 / 读取失败」等负缓存，否则旧结论会继续
 	// 让 /api/cover 走兜底或直接跳过新封面。
 	scan.CoverClear()
+	if err := scan.ClearScanCheckpoint(); err != nil {
+		j.LogC("warn", "曲库已更新，但扫描断点清理失败："+err.Error(), "scan_checkpoint_clear_failed")
+	}
 	return true
 }
 

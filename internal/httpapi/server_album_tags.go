@@ -339,8 +339,11 @@ func tagWriteTags(path string, updates map[string]string, cover []byte) *tagEdit
 	return nil
 }
 
-// tagEditOne 处理单首曲目：算出改动 → 校验可写 → 写标签 → 写封面 → 回填字段。
+// tagEditOne 处理单首曲目：算出改动 → 校验可写 → 写封面缓存 → 写标签 → 回填字段。
 // skipped=true 表示这首不需要动；pin 非空时由调用方在写库后统一解锁缓存文件。
+// 封面缓存必须先于音频写入：如果先改音频、后写缓存失败，音频文件已被改动，
+// 但接口会失败且索引不更新，磁盘与曲库索引出现不一致。先写缓存即使随后
+// 音频写入失败，也只会留下可被 GC 回收的未引用缓存文件。
 func tagEditOne(t core.Obj, req tagEditReq) (rec core.Obj, pin func(), fail *tagEditFail, skipped bool) {
 	updates := tagEditUpdates(t, req)
 	// 没有文本改动也没有封面时跳过；只有封面时仍逐首写内嵌封面。
@@ -355,9 +358,6 @@ func tagEditOne(t core.Obj, req tagEditReq) (rec core.Obj, pin func(), fail *tag
 	if req.dryRun {
 		return nil, nil, nil, false
 	}
-	if fail := tagWriteTags(path, updates, req.cover); fail != nil {
-		return nil, nil, fail, false
-	}
 	rec = core.CopyObj(t)
 	if len(req.cover) > 0 {
 		var coverFail *tagEditFail
@@ -365,6 +365,12 @@ func tagEditOne(t core.Obj, req tagEditReq) (rec core.Obj, pin func(), fail *tag
 		if coverFail != nil {
 			return rec, pin, coverFail, false
 		}
+	}
+	if fail := tagWriteTags(path, updates, req.cover); fail != nil {
+		if pin != nil {
+			pin()
+		}
+		return nil, nil, fail, false
 	}
 	applyTagEditFields(rec, updates)
 	return rec, pin, nil, false
@@ -448,11 +454,11 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var tracks []core.Obj
-	for _, t := range jobs.TrackList() {
+	jobs.TrackEach(func(t core.Obj) {
 		if core.Str(t["album_id"]) == albumID {
 			tracks = append(tracks, t)
 		}
-	}
+	})
 	if len(tracks) == 0 {
 		WriteErrC(w, 404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 		return
