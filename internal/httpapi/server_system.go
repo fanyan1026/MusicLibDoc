@@ -117,14 +117,26 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "config_nothing_to_save", "没有可保存的设置", nil)
 		return
 	}
-	// 先落应用配置，成功后再写部署层端口文件；避免配置保存失败而端口已改、
-	// 重启后监听端口与设置页不一致。
+	// 端口先写临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
+	// 就失败，避免「配置已保存、端口文件没更新」的半截状态。配置保存成功后再把
+	// 临时文件原子 rename 提交；配置保存失败则清掉临时文件，不留半截端口。
+	var portTmp string
+	if portChanged {
+		tmp, ok := configStagePort(w, portVal)
+		if !ok {
+			return
+		}
+		portTmp = tmp
+	}
 	applied, warns := configApplyPatch(w, patch)
 	if !applied {
+		if portTmp != "" {
+			_ = os.Remove(portTmp)
+		}
 		return
 	}
-	if portChanged && !configWritePortValue(w, portVal) {
-		return
+	if portTmp != "" && !configCommitPort(w, portTmp) {
+		warns = append(warns, "端口文件未能更新，请重启后检查监听端口")
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "warnings": warns,
 		"config": ConfigForClient(store.LoadConfig())})
@@ -144,16 +156,26 @@ func configParsePort(w http.ResponseWriter, body core.Obj) (changed bool, port i
 	return true, port, true
 }
 
-// configWritePortValue 把端口写到 DataDir()/port 文件（fnOS 启动脚本从这里读）。
-// 写失败先把旧内容恢复，避免端口文件留在半截状态。
-func configWritePortValue(w http.ResponseWriter, port int) bool {
+// configStagePort 先把端口写到 DataDir()/port.tmp（同目录），预检目录可写/有权限。
+// 写失败清掉临时文件并回写 500，配置此时尚未落盘，不会留下半截状态。
+func configStagePort(w http.ResponseWriter, port int) (string, bool) {
 	portFile := filepath.Join(store.DataDir(), "port")
-	old, _ := os.ReadFile(portFile)
-	if err := os.WriteFile(portFile, []byte(core.Str(port)), 0o600); err != nil {
-		if len(old) > 0 {
-			_ = os.WriteFile(portFile, old, 0o600)
-		}
+	tmp := portFile + ".tmp"
+	if err := os.WriteFile(tmp, []byte(core.Str(port)), 0o600); err != nil {
+		_ = os.Remove(tmp)
 		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), core.Obj{"detail": err.Error()})
+		return "", false
+	}
+	return tmp, true
+}
+
+// configCommitPort 配置保存成功后，把临时端口文件原子 rename 成正式 port 文件。
+// 提交失败清掉临时文件；正式端口文件未被覆盖，旧值仍在。
+func configCommitPort(w http.ResponseWriter, tmp string) bool {
+	portFile := filepath.Join(store.DataDir(), "port")
+	if err := os.Rename(tmp, portFile); err != nil {
+		_ = os.Remove(tmp)
+		WriteErrC(w, 500, "port_write_failed", "端口提交失败："+err.Error(), core.Obj{"detail": err.Error()})
 		return false
 	}
 	return true

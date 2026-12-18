@@ -93,7 +93,9 @@ func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool,
 		if cerr != nil || cst == nil || !cst.IsDir() {
 			continue
 		}
-		if e.Type()&os.ModeSymlink != 0 && watchDirVisited(cst, *visited) {
+		// 所有子目录都按文件标识查重，不只软链：软链名先于真实目录被遍历时，
+		// 真实目录晚到也不能被 Add 第二遍，否则同一物理目录收到重复 inotify 事件。
+		if watchDirVisited(cst, *visited) {
 			continue
 		}
 		watchWalkNode(watcher, child, false, watched, excludes, visited)

@@ -46,10 +46,11 @@ const (
 	// 远低于 88.2k，降到 176.4k 不影响 22.05k/24k 台阶判据。
 	dsdAnalysisRate = 176400
 
-	// maxAnalysisRate 是解码/分析允许的最高采样率。常见无损到 96k 为止，
-	// 声明 2.8MHz 这类异常 PCM（伪造/损坏）若按原生率整段解码，8 秒立体声
-	// s16 就要上百 MB，再转两路 float64 会把内存打满；超限直接拒绝该文件。
-	maxAnalysisRate = 192000
+	// maxPcmAnalysisRate 是普通 PCM 允许的最高容器声明采样率。DSD（DSD64/128）
+	// 原生 2.8MHz/5.6MHz 不走这个上限，由 analysisRate 降到 176.4k 分析；超高率
+	// PCM（352.8k/384k/768k 等 DXD 母带）也在此范围内放行，单段内存由
+	// maxSegmentPCMBytes 兜底，避免把合法高采样率文件误判成损坏。
+	maxPcmAnalysisRate = 768000
 
 	// maxSegmentPCMBytes 是单段解码 PCM 的字节上限，给超高采样率再加一道兜底。
 	maxSegmentPCMBytes = 64 * 1024 * 1024
@@ -158,9 +159,11 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 		v.Reasons = []string{ReasonNoSignal}
 		return v, fmt.Errorf("容器没有可用的采样率/时长")
 	}
-	if p.Rate > maxAnalysisRate {
+	// DSD 由 analysisRate 降到 176.4k 分析，豁免采样率上限；普通 PCM 超过
+	// maxPcmAnalysisRate 视为伪造/损坏，单段内存仍由 maxSegmentPCMBytes 兜底。
+	if rejectRate(p) {
 		v.Reasons = append(v.Reasons, ReasonBadRate)
-		return v, fmt.Errorf("采样率 %dHz 超过分析上限 %dHz", p.Rate, maxAnalysisRate)
+		return v, fmt.Errorf("采样率 %dHz 超过分析上限 %dHz", p.Rate, maxPcmAnalysisRate)
 	}
 
 	starts := segmentStarts(p.Duration, segCount)
@@ -240,6 +243,15 @@ func segmentStarts(duration float64, count int) []float64 {
 		out = append(out, st)
 	}
 	return out
+}
+
+// rejectRate 判断是否按采样率上限拒绝：DSD 豁免（走 analysisRate 降采样），
+// 普通 PCM 超过 maxPcmAnalysisRate 才视为伪造/损坏。
+func rejectRate(p Params) bool {
+	if strings.HasPrefix(p.Codec, "dsd") {
+		return false
+	}
+	return p.Rate > maxPcmAnalysisRate
 }
 
 // analysisRate 返回解码输出采样率，0 表示保持容器原生。

@@ -345,6 +345,12 @@ func (r *splitRun) render(tmp string, t Track, dur float64, audio, cover string)
 // commit 把半成品改名成正式文件；覆盖/续切冲突时先把旧文件改名备份，失败可回退。
 // 提交成功后写入完成标记，供下次续切判断同名输出是否可信。
 func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
+	// 同名目标是目录（用户手工建了 01 - 歌名.flac/ 这类目录）：绝不能把目录
+	// rename 成备份再删掉，直接拒绝该轨，避免非空目录残留在隐藏备份名下。
+	if df, derr := os.Stat(dst); derr == nil && df.IsDir() {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("第 %d 轨目标是目录，拒绝切分：%s", t.No, dst)
+	}
 	// 覆盖不能「先删后改名」：rename 失败（权限/跨设备/占用）时旧文件
 	// 已经没了。先把旧文件改名成备份，提交成功再删。
 	bak := ""
@@ -370,7 +376,10 @@ func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
 		return fmt.Errorf("第 %d 轨提交失败：%v", t.No, err)
 	}
 	if bak != "" {
-		_ = os.Remove(bak)
+		if rerr := os.Remove(bak); rerr != nil {
+			// 备份删除失败不能静默：目录/占用/只读都会让旧文件残留成隐藏备份。
+			store.Logf("WARN", "CUE 切分备份删除失败: "+bak+" : "+rerr.Error())
+		}
 	}
 	if err := r.writeDoneMark(dst, audio, t, dur); err != nil {
 		// 标记写失败不回滚已提交的音频：留待下次续切时按冲突重切；只记日志由调用方感知。

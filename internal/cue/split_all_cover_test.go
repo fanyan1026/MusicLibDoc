@@ -240,6 +240,26 @@ func TestSplitAllOverwriteKeepsBackupUntilCommit(t *testing.T) {
 	}
 }
 
+// 同名目标是目录（手工建了 01 - 第一首.flac/）：必须拒绝，不能把目录 rename
+// 成备份再删掉，否则非空目录会永久残留在隐藏备份名下。
+func TestSplitAllRejectsDirectoryTarget(t *testing.T) {
+	useFakeFFmpeg(t, "ok")
+	dir := t.TempDir()
+	writeAudio(t, dir, "专辑.flac")
+	out := t.TempDir()
+	target := filepath.Join(out, "01 - 第一首.flac")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := SplitAll(twoTrackSheet("专辑.flac"), dir, SplitOptions{OutDir: out, Total: 200, Overwrite: true})
+	if err == nil {
+		t.Fatal("同名目录目标必须拒绝，不能把目录当文件备份/覆盖")
+	}
+	if _, serr := os.Stat(target); serr != nil {
+		t.Fatalf("目录目标不应被改名或删除：%v", serr)
+	}
+}
+
 // ffmpeg 失败：必须清掉中间态并带出 stderr 片段，不能留下「看起来正常」的半成品。
 func TestSplitAllRemovesPartOnFailure(t *testing.T) {
 	useFakeFFmpeg(t, "fail")

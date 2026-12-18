@@ -188,7 +188,31 @@ func aclAllows(r *http.Request, path string) bool {
 		store.Logf("WARN", "File permission check API unavailable; denied this read")
 		return false
 	}
-	return aclCachedRead(id.UserID, uid, path)
+	if !aclCachedRead(id.UserID, uid, path) {
+		return false
+	}
+	// 软链真实目标也要过 ACL：逻辑路径在配置根内、目标在根外时，不能只查逻辑路径
+	// 就放行。解析失败（悬空软链、尚未创建的新文件）回退只校验逻辑路径，不误伤。
+	if real, ok := aclRealPath(path); ok && canonAclPath(real) != canonAclPath(path) {
+		if !aclCachedRead(id.UserID, uid, real) {
+			return false
+		}
+	}
+	return true
+}
+
+// aclRealPath 解析路径的真实目标路径（展开软链/junction）。解析失败返回 false，
+// 调用方回退只校验逻辑路径——尚未创建的新歌词/标签文件本就没有真实目标可查。
+func aclRealPath(path string) (string, bool) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", false
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", false
+	}
+	return filepath.Clean(real), true
 }
 
 // aclLocalIdentity：没有网关身份时，直连请求放行；网关转发但身份缺失则拒绝。

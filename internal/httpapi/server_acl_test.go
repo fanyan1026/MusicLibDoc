@@ -5,6 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -109,5 +112,55 @@ func TestACLAllowsAdminBypassAndUserDeny(t *testing.T) {
 	userReq.Header.Set("X-Trim-Userid", "1001")
 	if aclAllows(userReq, "/vol1/1000/音乐/a.flac") {
 		t.Fatal("普通用户在 checkUserACL 返回不可读时必须被拦截")
+	}
+}
+
+// 库内软链指向根外私有文件：ACL 必须同时校验逻辑路径与真实目标，不能只查逻辑
+// 路径就放行，否则访客对音乐根有读权限时能跟随软链读到根外文件。
+func TestACLAllowsDeniesSymlinkRealTarget(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.flac")
+	if err := os.WriteFile(secret, []byte("fLaC"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link.flac")
+	if err := os.Symlink(secret, link); err != nil {
+		t.Skipf("本机不能建软链: %v", err)
+	}
+
+	oldAvail, oldCheck, oldShared, oldEnv := trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv
+	trimAPIAvailable = func() bool { return true }
+	getSharedFolders = func() ([]string, error) { return nil, nil }
+	authorizedPathEnv = func() []string { return nil }
+	defer func() {
+		trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv = oldAvail, oldCheck, oldShared, oldEnv
+		resetACLGate(t)
+	}()
+
+	newReq := func() *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/api/audio?track=1", nil)
+		r = r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true))
+		r.Header.Set("X-Trim-Userid", "1001")
+		return r
+	}
+
+	// 逻辑路径（root 内）放行、真实目标（outside 内）拒绝：必须拦截。
+	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+		p := paths[0]
+		return []trimapi.ACL{{Path: p, Readable: !strings.HasPrefix(p, outside)}}, nil
+	}
+	resetACLGate(t)
+	if aclAllows(newReq(), link) {
+		t.Fatal("软链真实目标在根外且 ACL 拒绝时必须拦截，不能只查逻辑路径放行")
+	}
+
+	// 真实目标也放行：才允许。
+	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+		return []trimapi.ACL{{Path: paths[0], Readable: true}}, nil
+	}
+	resetACLGate(t)
+	if !aclAllows(newReq(), link) {
+		t.Fatal("软链真实目标 ACL 放行时应允许")
 	}
 }

@@ -27,49 +27,7 @@ func walkFollow(root string, fn filepath.WalkFunc) error {
 	var visited []os.FileInfo
 	var walk func(p string) error
 	walk = func(p string) error {
-		info, lerr := os.Lstat(p)
-		if lerr != nil {
-			return fn(p, nil, lerr)
-		}
-		info, _, terr := walkResolve(p, info)
-		if terr != nil {
-			// 断链：按「读不到」上报，进 SkippedDirs 保住旧记录。
-			return fn(p, info, terr)
-		}
-		// 不论是否软链，进入前都按文件标识查重：根内自链（/music/A-链接/Album ->
-		// /music/Z-真实/Album）在软链名先遍历后，真实目录不能再被扫第二遍，
-		// 否则同一物理文件会产生两条逻辑路径、入库成重复曲目。
-		if walkVisited(info, visited) {
-			return nil // 软链成环，或同一目录被两个名字链到：不再进第二遍
-		}
-		if err := fn(p, info, nil); err != nil {
-			if err == filepath.SkipDir {
-				return nil
-			}
-			return err
-		}
-		if !info.IsDir() {
-			return nil
-		}
-		visited = append(visited, info)
-		ents, err := os.ReadDir(p)
-		if err != nil {
-			// 目录读不了：交回上层记录并跳过，不影响兄弟目录。
-			if cerr := fn(p, info, err); cerr != nil && cerr != filepath.SkipDir {
-				return cerr
-			}
-			return nil
-		}
-		for _, e := range ents {
-			cerr := walk(filepath.Join(p, e.Name()))
-			if cerr == filepath.SkipAll {
-				return cerr
-			}
-			if cerr != nil && cerr != filepath.SkipDir {
-				return cerr
-			}
-		}
-		return nil
+		return walkNode(p, fn, &visited, walk)
 	}
 	err := walk(root)
 	if err == filepath.SkipAll || err == filepath.SkipDir {
@@ -77,6 +35,58 @@ func walkFollow(root string, fn filepath.WalkFunc) error {
 		return nil
 	}
 	return err
+}
+
+// walkNode 遍历单个目录节点：跳过文件软链、按文件标识去重，再递归子目录。
+func walkNode(p string, fn filepath.WalkFunc, visited *[]os.FileInfo, walk func(string) error) error {
+	linkInfo, lerr := os.Lstat(p)
+	if lerr != nil {
+		return fn(p, nil, lerr)
+	}
+	info, isDirLink, terr := walkResolve(p, linkInfo)
+	if terr != nil {
+		// 断链：按「读不到」上报，进 SkippedDirs 保住旧记录。
+		return fn(p, linkInfo, terr)
+	}
+	// 只跟进「指向目录」的软链（专辑软链到另一个卷）；指向文件的软链不入库，
+	// 避免库内软链成为跟随读取根外文件的入口（ACL 只能查到逻辑路径）。
+	if linkInfo.Mode()&os.ModeSymlink != 0 && !isDirLink {
+		return nil
+	}
+	// 不论是否软链，进入前都按文件标识查重：根内自链（/music/A-链接/Album ->
+	// /music/Z-真实/Album）在软链名先遍历后，真实目录不能再被扫第二遍，
+	// 否则同一物理文件会产生两条逻辑路径、入库成重复曲目。
+	if walkVisited(info, *visited) {
+		return nil // 软链成环，或同一目录被两个名字链到：不再进第二遍
+	}
+	if err := fn(p, info, nil); err != nil {
+		if err == filepath.SkipDir {
+			return nil
+		}
+		return err
+	}
+	if !info.IsDir() {
+		return nil
+	}
+	*visited = append(*visited, info)
+	ents, err := os.ReadDir(p)
+	if err != nil {
+		// 目录读不了：交回上层记录并跳过，不影响兄弟目录。
+		if cerr := fn(p, info, err); cerr != nil && cerr != filepath.SkipDir {
+			return cerr
+		}
+		return nil
+	}
+	for _, e := range ents {
+		cerr := walk(filepath.Join(p, e.Name()))
+		if cerr == filepath.SkipAll {
+			return cerr
+		}
+		if cerr != nil && cerr != filepath.SkipDir {
+			return cerr
+		}
+	}
+	return nil
 }
 
 // walkResolve 把 Lstat 的 info 解析成「目标」的 info。
@@ -137,7 +147,9 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 		if stop != nil && stop() {
 			return filepath.SkipAll
 		}
-		name := info.Name()
+		// 隐藏/临时文件判断按链接名（filepath.Base(p)），不用目标 info.Name()：
+		// 软链可能叫 .secret.flac / .hidden，目标却是正常音频，按目标名会绕过过滤。
+		name := filepath.Base(p)
 		if info.IsDir() {
 			if filepath.Clean(p) == rootClean {
 				return nil

@@ -175,8 +175,11 @@ func TestSafeInsideLoose(t *testing.T) {
 		}
 
 		// 库外软链（逻辑路径本身就在根外）：loose 不得兜底放行。
+		// 链接指向另一个根外目录，真实目标与逻辑路径都不在配置根内，严格口径与
+		// 字面兜底都必须拒绝；不能把链接指向 root，否则解析后落在根内、严格口径本就放行。
+		secretDir := t.TempDir()
 		outLink := filepath.Join(outside, "escape")
-		if err := os.Symlink(root, outLink); err != nil {
+		if err := os.Symlink(secretDir, outLink); err != nil {
 			t.Skipf("当前系统不允许创建软链: %v", err)
 		}
 		if SafeInsideLoose(filepath.Join(outLink, "song.mp3"), []string{root}) {

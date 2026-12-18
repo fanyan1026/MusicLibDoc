@@ -99,3 +99,54 @@ func TestIterFilesBrokenSymlinkGoesToSkipped(t *testing.T) {
 		t.Fatalf("断链必须记进 SkippedDirs（否则其下旧记录会被当删除），实际 %+v", skipped)
 	}
 }
+
+// 指向文件的软链不入库：只保留「软链目录」这一种受支持形态，避免库内文件软链
+// 成为跟随读取根外文件的入口（ACL 只能查到逻辑路径）。
+func TestIterFilesSkipsFileSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 普通用户建不了文件软链")
+	}
+	root := t.TempDir()
+	pool := t.TempDir()
+	secret := filepath.Join(pool, "secret.flac")
+	if err := os.WriteFile(secret, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "evil.flac")
+	if err := os.Symlink(secret, link); err != nil {
+		t.Skipf("本机不能建软链：%v", err)
+	}
+
+	files, _, err := iterFiles(root, true, nil, nil)
+	if err != nil {
+		t.Fatalf("遍历失败：%v", err)
+	}
+	if len(files) != 0 {
+		t.Fatalf("指向文件的软链不应入库，实际 %v", files)
+	}
+}
+
+// 隐藏软链名（.secret.flac）指向正常音频：按链接名判断隐藏，不能用目标名绕过。
+func TestIterFilesSkipsHiddenSymlinkName(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 普通用户建不了文件软链")
+	}
+	root := t.TempDir()
+	pool := t.TempDir()
+	real := filepath.Join(pool, "song.flac")
+	if err := os.WriteFile(real, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, ".secret.flac")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("本机不能建软链：%v", err)
+	}
+
+	files, _, err := iterFiles(root, true, nil, nil)
+	if err != nil {
+		t.Fatalf("遍历失败：%v", err)
+	}
+	if len(files) != 0 {
+		t.Fatalf("隐藏软链名不应入库，实际 %v", files)
+	}
+}

@@ -35,7 +35,7 @@ func (r *splitRun) writeDoneMark(dst, audio string, t Track, dur float64) error 
 	}
 	mp := doneMarkPath(dst)
 	tmp := mp + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, mp); err != nil {
@@ -51,7 +51,12 @@ func (r *splitRun) resumeHit(dst, name string, i int, audio string, t Track, dur
 	if !r.opt.Resume {
 		return false
 	}
-	if _, serr := os.Stat(dst); serr != nil {
+	st, serr := os.Stat(dst)
+	if serr != nil {
+		return false
+	}
+	// 同名目标是目录：不能把它当已切好的文件跳过，交回 commit 拒绝并报错。
+	if st.IsDir() {
 		return false
 	}
 	b, err := os.ReadFile(doneMarkPath(dst))

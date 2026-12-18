@@ -204,6 +204,29 @@ func TestAnalysisRate(t *testing.T) {
 	}
 }
 
+// 采样率上限：DSD 与合法高采样率 PCM（352.8k/384k/768k DXD）不被误杀，
+// 只有普通 PCM 超过上限才拒绝。不依赖 ffmpeg，任何环境都能跑。
+func TestRejectRate(t *testing.T) {
+	cases := []struct {
+		name  string
+		codec string
+		rate  int
+		want  bool
+	}{
+		{"DSD64 豁免", "dsd_lsbf", 2822400, false},
+		{"DSD128 豁免", "dsd128", 5644800, false},
+		{"384k PCM 放行", "flac", 384000, false},
+		{"768k PCM 放行", "pcm_s16le", 768000, false},
+		{"44.1k PCM 放行", "flac", 44100, false},
+		{"2MHz PCM 拒绝", "flac", 2000000, true},
+	}
+	for _, c := range cases {
+		if got := rejectRate(Params{Codec: c.codec, Rate: c.rate}); got != c.want {
+			t.Errorf("%s：rejectRate = %v，期望 %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestSegmentStartsCoversSong(t *testing.T) {
 	// 5 分钟的歌：三段应落在 0:57、2:30、4:00 附近，且都不越界。
 	starts := segmentStarts(300, 3)
