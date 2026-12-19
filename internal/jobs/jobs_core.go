@@ -315,5 +315,12 @@ func (j *Job) snapshot(after int) core.Obj {
 	if j.Status == "queued" {
 		out["queue_pos"] = j.QPos
 	}
+	// 扫描类任务把「这次是不是全量」暴露给前端：被取消后点「继续」必须沿用同一个
+	// full 标志，否则扫描断点的指纹对不上（指纹里含 full），会退化成从头扫一遍。
+	// 只暴露一个布尔，不带 Request 里的目录等参数。
+	if j.Kind == "scan" || j.Kind == "auto" {
+		full, _ := j.Request["full"].(bool)
+		out["full"] = full
+	}
 	return out
 }

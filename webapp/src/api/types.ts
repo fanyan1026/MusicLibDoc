@@ -133,6 +133,8 @@ export type Job = {
   logs?: Array<{ l?: string; m?: string; t?: string }>;
   summary?: Record<string, unknown>;
   live_items?: unknown[];
+  /** 扫描类任务专用：这次扫描是否为全量。取消后「继续」要沿用同一标志。 */
+  full?: boolean;
 };
 
 export type AuditItem = {

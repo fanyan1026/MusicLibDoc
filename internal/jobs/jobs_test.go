@@ -22,6 +22,23 @@ func newTestJob() *Job {
 	}
 }
 
+// 扫描类任务的快照要带 full：前端「继续」必须沿用同一标志才能命中扫描断点。
+// 其它类型不应出现该字段，避免前端误判。
+func TestScanSnapshotExposesFullFlag(t *testing.T) {
+	scanJob := &Job{ID: "j1", Kind: "scan", Status: "cancelled", Request: core.Obj{"full": true}, Logs: []core.Obj{}, Summary: core.Obj{}}
+	if v, ok := scanJob.Snapshot()["full"]; !ok || v != true {
+		t.Fatalf("scan 快照应带 full=true：%#v", scanJob.Snapshot())
+	}
+	incJob := &Job{ID: "j2", Kind: "scan", Status: "cancelled", Request: core.Obj{}, Logs: []core.Obj{}, Summary: core.Obj{}}
+	if v, ok := incJob.Snapshot()["full"]; !ok || v != false {
+		t.Fatalf("scan 快照应带 full=false：%#v", incJob.Snapshot())
+	}
+	fixJob := &Job{ID: "j3", Kind: "fix", Status: "done", Request: core.Obj{"full": true}, Logs: []core.Obj{}, Summary: core.Obj{}}
+	if _, ok := fixJob.Snapshot()["full"]; ok {
+		t.Fatal("非扫描任务不应带 full")
+	}
+}
+
 func TestJobProgressSnapshot(t *testing.T) {
 	j := newTestJob()
 	j.SetTotal(10)

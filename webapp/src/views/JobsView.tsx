@@ -61,6 +61,52 @@ export default function JobsView() {
   const running = job && job.status === "running";
   const queued = Array.isArray(jobs.data?.queued) ? jobs.data.queued.length : Number(jobs.data?.queued ?? 0) || 0;
 
+  // 任务卡片右下角那个按钮必须跟「任务现在处于什么状态」对应，不能一律「重试」：
+  //  - 进行中 / 正在停止：取消（停止中不可再点，避免连点）
+  //  - 扫描类（扫描/全自动/监听扫描）已结束：
+  //      被取消 → 「继续扫描/继续整理」，走增量，接着上次没扫完的做
+  //      已跑完/出错 → 「重新扫描/重新整理」
+  //  - 只有 fix/download/resolve 才有「失败项」概念，且确实有失败项时才给重试
+  // 其余任务类型（核对、整理、CUE、地区…）没有可重试明细，不给按钮，避免点了
+  // 只弹一句「当前任务类型不支持失败项重试」。
+  const status = job?.status || "";
+  const kind = job?.kind || "";
+  const stopping = status === "cancelling";
+  const active = status === "running" || stopping;
+  const scanLike = isScanJob(job);
+  const autoJob = kind === "auto";
+  const retryable = ["fix", "download", "resolve"].includes(kind);
+  const failedRows = (job?.summary as { failed?: unknown } | undefined)?.failed;
+  const failedCount = Array.isArray(failedRows) ? failedRows.length : 0;
+  // 扫描断点的指纹里含 full：被取消的是全量扫描时，必须用 full 重新发起才能
+  // 命中上次的断点（否则指纹对不上、断点被弃用，等于从头扫）。快照只暴露布尔。
+  const wasFull = job?.full === true;
+  const resuming = status === "cancelled";
+  const resumeLabel = autoJob
+    ? __t(resuming ? "继续整理" : "重新整理")
+    : __t(resuming ? "继续扫描" : "重新扫描");
+
+  const resumeScan = async () => {
+    setBusy(true);
+    try {
+      // 继续：沿用原任务的 full 标志，命中扫描断点，只补没扫完的那部分；
+      // 重新开始：一律走增量（全量重扫请走右上角「强制重新扫描」）。
+      const body = !autoJob && resuming && wasFull ? { bi: "std", full: true } : autoJob ? {} : { bi: "std" };
+      await post(autoJob ? "/api/auto" : "/api/scan", body);
+      useUi.getState().toastOk(
+        autoJob
+          ? __t(resuming ? "已继续全自动整理" : "已重新开始全自动整理")
+          : __t(resuming ? "已继续扫描（从上次断点继续）" : "已开始重新扫描"),
+      );
+      void useStatus.getState().refresh();
+      jobs.reload();
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className="pane">
       <header className="pane-head">
@@ -118,13 +164,20 @@ export default function JobsView() {
             </div>
             <div className="row-actions">
               {!viewer ? (
-                running ? (
-                  <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/cancel", { id: job.id }, "已请求取消")}>
-                    {__t("取消")}</button>
-                ) : (
-                  <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, "已重试")}>
-                    {__t("重试")}</button>
-                )
+                active ? (
+                  <button
+                    className="btn tiny"
+                    disabled={busy || stopping}
+                    onClick={() => void act("/api/job/cancel", { id: job.id }, "已请求取消")}
+                  >
+                    {__t(stopping ? "正在停止…" : "取消")}</button>
+                ) : scanLike ? (
+                  <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void resumeScan()}>
+                    {resumeLabel}</button>
+                ) : retryable && failedCount > 0 ? (
+                  <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, "已重试失败项")}>
+                    {__t("重试失败项")}</button>
+                ) : null
               ) : null}
               <button className="btn tiny" onClick={() => setExpanded((v) => !v)}>
                 {__t(expanded ? "收起日志" : "看日志")}
