@@ -324,3 +324,60 @@ func TestCueListDeniesViewerWithoutACL(t *testing.T) {
 		t.Fatalf("错误码应为 cue_dir_access_denied：%v", body)
 	}
 }
+
+// 备注脱敏必须跨平台：含空格的目录不能被空格切成两段后留下目录名；
+// Windows 路径在 Linux 上取 Base 不能原样返回（生产 NAS 是 Linux）。
+func TestMaskViewerNoteTextCrossPlatform(t *testing.T) {
+	r := viewerGetRequest("/api/intake/recent")
+
+	// 含空格：只剩文件名，目录片段不能出现。
+	spaceNote := "歌词没复制过去：/vol1/My Music/Adele/secret.lrc"
+	if got := maskViewerNoteText(r, spaceNote); strings.Contains(got, "My Music") || !strings.HasSuffix(got, "secret.lrc") {
+		t.Fatalf("含空格路径脱敏不完整：%q", got)
+	}
+
+	// Windows 路径在 Linux 语义下也要取到文件名。
+	winNote := `标签写回失败：C:\Music\Adele\secret.flac`
+	if got := maskViewerNoteText(r, winNote); strings.Contains(got, `Music`) || !strings.HasSuffix(got, "secret.flac") {
+		t.Fatalf("Windows 路径脱敏不完整：%q", got)
+	}
+
+	// UNC 同样要收成文件名。
+	uncNote := `备份失败：\\nas\share\secret.bak`
+	if got := maskViewerNoteText(r, uncNote); strings.Contains(got, "share") || !strings.HasSuffix(got, "secret.bak") {
+		t.Fatalf("UNC 路径脱敏不完整：%q", got)
+	}
+
+	// 普通备注不能被当成路径改写，URL 也不能被吃掉路径部分。
+	plain := "下载完成 3 首，跳过 1 首"
+	if got := maskViewerNoteText(r, plain); got != plain {
+		t.Fatalf("普通备注被改写：%q -> %q", plain, got)
+	}
+	withURL := "连通性失败：https://example.com/api/v1/ping 返回 404"
+	if got := maskViewerNoteText(r, withURL); got != withURL {
+		t.Fatalf("URL 被误当路径改写：%q -> %q", withURL, got)
+	}
+
+	// 管理员原样保留。
+	if got := maskViewerNoteText(newAdminRequest(http.MethodGet, "/api/intake/recent", ""), spaceNote); got != spaceNote {
+		t.Fatalf("管理员备注应原样返回：%q", got)
+	}
+}
+
+// pathBaseName 是跨平台取文件名的唯一口径：Windows 分隔符必须先归一。
+func TestPathBaseNameNormalizesSeparators(t *testing.T) {
+	cases := map[string]string{
+		`C:\Music\Adele\secret.lrc`: "secret.lrc",
+		`\\nas\share\secret.bak`:    "secret.bak",
+		"/vol1/My Music/secret.lrc": "secret.lrc",
+		"/vol1/My Music/":           "My Music",
+		"":                          "",
+		"/":                         "/",
+		"only.lrc":                  "only.lrc",
+	}
+	for in, want := range cases {
+		if got := pathBaseName(in); got != want {
+			t.Fatalf("pathBaseName(%q) = %q，期望 %q", in, got, want)
+		}
+	}
+}

@@ -34,6 +34,7 @@ export function DirProbePanel() {
   const running = !!data?.running;
 
   const load = async () => {
+    if (viewer) return;
     try {
       const r = await get<Row>("/api/dirprobe?consume_warnings=1");
       setData(r);
@@ -83,6 +84,11 @@ export function DirProbePanel() {
 
   const results = (data?.results as Row[]) || [];
   const warnings = (data?.warnings as unknown[]) || [];
+
+  // 只读访客：目录体检与失败清单后端一律 403，面板只留一句说明，不摆点了就报错的按钮。
+  if (viewer) {
+    return <p className="muted">{__t("只读访客不能使用目录权限体检")}</p>;
+  }
 
   return (
     <div className="panel-actions">
@@ -185,11 +191,13 @@ export function CachePanel() {
 
 /** 运行日志尾巴：只看不改，排查「扫描为什么没扫到」时用。 */
 export function LogsPanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
+    if (viewer) return;
     setBusy(true);
     try {
       const r = await get<Row>("/api/logs");
@@ -205,8 +213,9 @@ export function LogsPanel() {
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
-        <button className="btn ghost" disabled={busy} onClick={() => void load()}>
+        <button className="btn ghost" disabled={busy} hidden={viewer} onClick={() => void load()}>
           {__t("查看运行日志")}</button>
+        {viewer ? <span className="muted">{__t("只读访客不能查看运行日志")}</span> : null}
         <a className="btn ghost" href={apiUrl("/api/report?format=csv")} target="_blank" rel="noreferrer">
           {__t("导出问题清单 CSV")}</a>
       </div>
@@ -229,11 +238,13 @@ export function LogsPanel() {
 
 /** 扫描诊断清单：从最近保留的任务里选一个，下载完整跳过目录清单。 */
 export function ScanSkippedPanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [items, setItems] = useState<Row[]>([]);
   const [jobId, setJobId] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
+    if (viewer) return;
     setBusy(true);
     try {
       const r = await get<Row>("/api/scan/skipped/list");
@@ -265,6 +276,11 @@ export function ScanSkippedPanel() {
       bad: num(it.bad_roots),
     });
   };
+
+  // 清单含完整路径，后端对访客一律 403：面板只留说明，不渲染选任务/下载控件。
+  if (viewer) {
+    return <p className="muted">{__t("只读访客不能查看扫描诊断清单")}</p>;
+  }
 
   return (
     <div className="panel-actions">
@@ -341,14 +357,17 @@ export function TopDirsPanel() {
 
 /** 检查更新：GET 只读状态，POST 才会真去下载；不提供强制重下入口。 */
 export function UpdatePanel({ version }: { version: string }) {
+  const viewer = useAuth((s) => s.viewer);
   const [info, setInfo] = useState<Row | null>(null);
 
   // 项目已上架飞牛应用中心，GitHub 只托管源码：这里只取当前版本、项目地址与更新提示。
+  // /api/update 是 POST（写接口），只读访客一进面板就会被 403；干脆不发这个请求。
   useEffect(() => {
+    if (viewer) return;
     post<Row>("/api/update", {})
       .then(setInfo)
       .catch(() => {});
-  }, []);
+  }, [viewer]);
 
   const url = s(info?.project_url) || s(info?.url);
   const message = s(info?.message) || "已上架飞牛应用中心，请前往应用中心检查更新；源码与问题反馈见项目地址。";
@@ -440,11 +459,13 @@ export function RestorePanel() {
 
 /** 封面字段诊断：/api/diag/cover 返回纯文本，定位「字段整批丢失」时用。 */
 export function CoverDiagPanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
 
   const run = async () => {
+    if (viewer) return;
     setBusy(true);
     try {
       const out = await getText("/api/diag/cover");
@@ -456,6 +477,11 @@ export function CoverDiagPanel() {
       setBusy(false);
     }
   };
+
+  // /api/diag/cover 对访客直接 403：按钮置灰点了只会弹错，这里换成说明文字。
+  if (viewer) {
+    return <p className="muted">{__t("只读访客不能使用诊断接口")}</p>;
+  }
 
   return (
     <div className="panel-actions">

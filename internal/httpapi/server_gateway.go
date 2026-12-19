@@ -6,7 +6,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"path/filepath"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -87,12 +86,13 @@ func WithGatewayPrefix(h http.Handler, prefix string) http.Handler {
 }
 
 // viewerPath 对网关只读访客只保留路径最后一段；管理员/本机登录原样返回。
-// 空路径保持为空，避免把 "" 变成 "."。
+// 空路径保持为空，避免把 "" 变成 "."。取 Base 走 pathBaseName：Linux 上
+// filepath.Base 不认 `\`，Windows 路径会原样漏出去。
 func viewerPath(r *http.Request, p string) string {
 	if p == "" || !GatewayViewer(r) {
 		return p
 	}
-	return filepath.Base(p)
+	return pathBaseName(p)
 }
 
 // maskViewerPaths 返回脱敏后的**新对象**，不再就地修改入参。

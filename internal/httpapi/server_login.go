@@ -65,12 +65,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// PBKDF2-HMAC-SHA256（走锁内读-改-写）。
 	loginUpgradePasswordHash(cfg, curUser, pass)
 	issueLoginSession(w, r, user)
+	// warning 是给人看的兜底文案，前端优先用 warning_code 本地化：
+	// 英文界面直接渲染中文告警属于半成品体验。
+	warningCode := ""
+	if setupPortWarn != "" {
+		warningCode = "setup_port_write_failed"
+	}
 	WriteJSON(w, 200, core.Obj{
 		"ok":                   true,
 		"message":              "已登录",
 		"message_code":         "logged_in",
 		"must_change_password": store.MustChangePassword(cfg),
 		"warning":              setupPortWarn,
+		"warning_code":         warningCode,
 	})
 }
 

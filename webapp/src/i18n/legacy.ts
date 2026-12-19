@@ -870,6 +870,8 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "请用 GET": "Use GET",
     "只读访客不能查看目录权限体检": "Read-only viewers cannot view the directory permission check",
     "只读访客不能使用目录权限体检": "Read-only viewers cannot run the directory permission check",
+    "凭据已保存，但监听端口写入失败，请检查数据目录可写性后手动配置端口": "Credentials saved, but writing the listening port failed; check that the data directory is writable, then set the port manually",
+    "只读访客不能查看运行日志": "Read-only viewers cannot view the run log",
     "。若文件仍在音乐目录，请重新扫描一次以更新路径": ". If the file is still in the music directories, scan again to refresh the path",
     "。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用": ". Add the music directory in “Settings → Apps → MusicLibDoc → Access permissions”, then restart the app",
     "当前用户无权访问重新定位后的曲目": "The current user cannot access the relocated track",

@@ -37,6 +37,20 @@ const BASE = (() => {
   return p.replace(/[^/]*$/, "");
 })();
 
+/**
+ * 登录响应里的 warning 是后端固定中文文案。能拿到 warning_code 时按 code 查词典，
+ * 拿不到（旧后端/未知 code）再回退原文，保证英文界面不直接显示中文告警。
+ */
+function localizedWarning(j: Record<string, unknown>): string {
+  const raw = typeof j.warning === "string" ? j.warning.trim() : "";
+  if (!raw) return "";
+  const code = typeof j.warning_code === "string" ? j.warning_code.trim() : "";
+  if (code === "setup_port_write_failed") {
+    return t("凭据已保存，但监听端口写入失败，请检查数据目录可写性后手动配置端口");
+  }
+  return t(raw);
+}
+
 class ApiFailure extends Error {
   api: Record<string, unknown>;
   constructor(api: Record<string, unknown>, fallback: string) {
@@ -236,7 +250,7 @@ export default function Login() {
         if (port >= 1 && port <= 65535) payload.listen_port = port;
       }
       const j = await postJson("api/login", payload);
-      const warnText = typeof j.warning === "string" ? j.warning.trim() : "";
+      const warnText = localizedWarning(j as Record<string, unknown>);
       if (j.must_change_password) {
         setPwd("");
         setOldPwd(p);
