@@ -93,6 +93,25 @@ func TestManagerFinishReleasesSlotAndRecordsLastDone(t *testing.T) {
 	}
 }
 
+// 任务闭包必须在收尾时摘掉：扫描 / 全自动的闭包捕获了启动快照与整份新曲库，
+// 留在历史任务上等于每扫一次就往常驻内存里留一份曲库，多次全量扫描后内存一路走高。
+func TestManagerFinishDropsJobClosure(t *testing.T) {
+	newTestManager(t)
+	ScanJobBusy.Store(true)
+	j := NewJob("扫描", "scan")
+	kept := 0
+	submitQueued(t, j, func(j *Job) {
+		kept++
+		j.SetStatus("done")
+	})
+	if kept != 1 {
+		t.Fatalf("任务闭包应执行一次，实际 %d", kept)
+	}
+	if j.getRun() != nil {
+		t.Fatal("收尾必须摘掉任务闭包，否则历史任务会一直持有整库快照")
+	}
+}
+
 // 收尾只能执行一次：看门狗与正常结束竞争时，不能让第二个完成者释放
 // 下一个任务刚抢到的槽位。
 func TestManagerFinishIsIdempotent(t *testing.T) {

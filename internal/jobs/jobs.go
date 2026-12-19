@@ -89,3 +89,28 @@ func (j *Job) Context() context.Context {
 	}
 	return j.ctx
 }
+
+// setRun / getRun / clearRun 统一管理任务闭包的读写。闭包会捕获整个任务
+// 上下文（扫描任务里是启动快照 + 新曲库的整份深拷贝），结束后必须由
+// Manager.finish 调 clearRun 摘掉，否则历史任务表会一直钉住这些大对象。
+func (j *Job) setRun(fn func(j *Job)) {
+	j.mu.Lock()
+	j.Run = fn
+	j.mu.Unlock()
+}
+
+func (j *Job) getRun() func(j *Job) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.Run
+}
+
+// finalStatusLocked 按取消/异常落终态，调用方必须已持有 j.mu。
+func (j *Job) finalStatusLocked() {
+	switch {
+	case j.abortMsg != "":
+		j.Status = "error"
+	case j.cancel:
+		j.Status = "cancelled"
+	}
+}

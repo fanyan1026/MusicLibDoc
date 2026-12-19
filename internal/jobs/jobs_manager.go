@@ -124,7 +124,7 @@ func NewJob(title, kind string) *Job {
 	return j
 }
 func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job {
-	j.Run = fn
+	j.setRun(fn)
 	m.mu.Lock()
 	// 记住归属的 Manager：finish 里所有队列/槽位操作都走它，不读包级 Default。
 	j.owner = m
@@ -161,7 +161,9 @@ func (m *Manager) Exec(j *Job) {
 	j.mu.Lock()
 	j.lastBeat = time.Now()
 	j.mu.Unlock()
-	j.Run(j)
+	if run := j.getRun(); run != nil {
+		run(j)
+	}
 }
 
 // markZombie 把疑似卡死的任务标成 cancelling，但不在这里 finish/释放槽位。
@@ -258,13 +260,9 @@ func (m *Manager) finish(j *Job) {
 		}
 		j.mu.Lock()
 		j.Ended = time.Now()
-		switch {
-		case j.abortMsg != "":
-			j.Status = "error"
-		case j.cancel:
-			j.Status = "cancelled"
-		}
+		j.finalStatusLocked()
 		stop := j.stop
+		j.Run = nil // 闭包持有整库快照，收尾立刻摘掉，否则历史任务会把曲库钉在内存里
 		j.mu.Unlock()
 		// 成绩单要在 stop() 之前取：统计挂在任务 ctx 上，取消本身不影响读取，
 		// 但日志必须赶在任务标记为结束前落进去，前端才不会漏这一行。
