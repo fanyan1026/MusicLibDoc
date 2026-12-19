@@ -43,10 +43,16 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
       - name: Race test
-        run: CGO_ENABLED=1 go test -race ./... -count=1
+        # node_modules 里 flatted 自带的 Go 代码不属于本仓库，`./...` 会把它一起
+        # 编译（CI 上没有 node_modules，但本地复现时会），与 ci.yml 保持同一过滤。
+        run: |
+          pkgs=$(go list ./... | grep -v node_modules)
+          CGO_ENABLED=1 go test -race -count=1 $pkgs
 
       - name: Vet
-        run: go vet ./...
+        run: |
+          pkgs=$(go list ./... | grep -v node_modules)
+          go vet $pkgs
 
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
@@ -76,7 +82,8 @@ jobs:
 
       - name: Coverage
         run: |
-          go test -coverprofile=coverage.out ./...
+          pkgs=$(go list ./... | grep -v node_modules)
+          go test -coverprofile=coverage.out $pkgs
           go tool cover -func=coverage.out
 
       - name: Coverage gate

@@ -38,6 +38,7 @@ var pathActions = map[string]Action{
 	"/api/password":         {"修改登录信息", "account_change"},
 	"/api/update":           {"检查/执行更新", "update_check"},
 	"/api/job/retry":        {"重试失败项", "job_retry"},
+	"/api/job/resume":       {"继续任务", "job_resume"},
 }
 
 // 手工写入的审计动作（不经过统一写操作中间件）。
@@ -45,6 +46,7 @@ var manualActions = map[string]Action{
 	"恢复备份":   {"恢复备份", "config_restore"},
 	"恢复损坏配置": {"恢复损坏配置", "config_restore_corrupt"},
 	"重试失败项":  {"重试失败项", "job_retry"},
+	"继续任务":   {"继续任务", "job_resume"},
 	"写操作":    {"写操作", "write_op"},
 }
 

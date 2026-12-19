@@ -90,6 +90,23 @@ func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
+// handleJobResume 按 id 继续/重跑一个已结束的扫描或全自动任务。
+// 参数由服务端从任务保存的 Request 里取，前端只传 id：full 与专辑范围都不能靠
+// 前端拼，猜错就会丢断点或把局部任务放大成整库。
+func (s *Server) handleJobResume(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	j, err := jobs.ResumeJob(core.Str(body["id"]))
+	if err != nil {
+		WriteErrE(w, 400, err, "job_resume_failed")
+		return
+	}
+	auditDetail(r, "继续任务", "job_resume", j.ID, j.Title)
+	WriteJSON(w, 200, j.Snapshot())
+}
+
 func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
@@ -263,6 +280,7 @@ func (s *Server) registerJobRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/job", RequireAuth(s.handleJobOne))
 	mux.HandleFunc("/api/jobs", RequireAuth(s.handleJobs))
 	mux.HandleFunc("/api/job/retry", RequireAuth(s.handleJobRetry))
+	mux.HandleFunc("/api/job/resume", RequireAuth(s.handleJobResume))
 	mux.HandleFunc("/api/audit", RequireAuth(s.handleAudit))
 	mux.HandleFunc("/api/job/cancel", RequireAuth(s.handleJobCancel))
 	mux.HandleFunc("/api/scan", RequireAuth(s.handleScanStart))

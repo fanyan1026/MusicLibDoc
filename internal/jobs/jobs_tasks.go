@@ -19,6 +19,9 @@ func StartAuto(req core.Obj, title string) *Job {
 	// 兜底，动态标题用 title_code/title_params 让英文界面也能翻。
 	titleParams, _ := req["title_params"].(core.Obj)
 	j := NewJobC(core.OrDefault(title, "全自动整理"), "auto", core.Str(req["title_code"]), titleParams)
+	// 保存原始请求：被取消后「继续整理」要按同样的专辑范围和 full 重发，
+	// 否则会退化成整库全自动（下载/修复/写标签全开）。
+	j.Request = core.CloneObj(req)
 	// 全自动按 0-100 的百分比上报；不设置 total 会让前端一直按 0% 渲染。
 	j.SetTotal(100)
 	j.HoldsAutoSlot.Store(true)

@@ -1087,6 +1087,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "正在停止…": "Stopping…",
     "已继续扫描（只处理新增/变更）": "Scanning resumed (new/changed files only)",
     "已继续扫描（从上次断点继续）": "Scanning resumed from the last checkpoint",
+    "已继续扫描": "Scanning resumed",
     "已开始重新扫描": "Rescan started",
     "已继续全自动整理": "Auto-organize resumed",
     "已重新开始全自动整理": "Auto-organize restarted",

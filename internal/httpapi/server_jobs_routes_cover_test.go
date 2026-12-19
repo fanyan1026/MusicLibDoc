@@ -104,6 +104,19 @@ func TestJobQueryCancelAndRetry(t *testing.T) {
 	done := jobs.NewJob("测试任务", "fix")
 	jobs.Default.Submit(done, func(j *jobs.Job) { j.SetStatus("done") })
 	waitJobFinished(t, done.ID)
+
+	// 「继续」接口：GET 误触要被写接口闸门挡住；未知任务与不可续类型要明确报错。
+	if rec := serveAdmin(t, http.MethodGet, "/api/job/resume", ""); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /api/job/resume 应 405，实际 %d", rec.Code)
+	}
+	if rec := serveAdmin(t, http.MethodPost, "/api/job/resume", `{"id":"nope"}`); rec.Code != http.StatusBadRequest ||
+		decodeErrCode(t, rec) != "job_not_found" {
+		t.Fatalf("继续不存在的任务应 400 job_not_found，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if rec := serveAdmin(t, http.MethodPost, "/api/job/resume", `{"id":"`+done.ID+`"}`); rec.Code != http.StatusBadRequest ||
+		decodeErrCode(t, rec) != "job_resume_unsupported" {
+		t.Fatalf("继续修复任务应 400 job_resume_unsupported，实际 %d：%s", rec.Code, rec.Body.String())
+	}
 	rec = serveAdmin(t, http.MethodPost, "/api/job/cancel", `{"id":"`+done.ID+`"}`)
 	body = decodeBody(t, rec)
 	if body["ok"] != false || core.Str(body["message_code"]) != "job_already_finished" {

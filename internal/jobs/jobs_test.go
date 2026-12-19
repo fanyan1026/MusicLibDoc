@@ -22,17 +22,38 @@ func newTestJob() *Job {
 	}
 }
 
-// 扫描类任务的快照要带 full：前端「继续」必须沿用同一标志才能命中扫描断点。
-// 其它类型不应出现该字段，避免前端误判。
+// 扫描快照里的 full 必须来自真实启动入口：只给 Job 手工塞 Request 的测试会绕开
+// 构造函数，掩盖「真入口从不保存 Request、full 永远是 false」的问题。
 func TestScanSnapshotExposesFullFlag(t *testing.T) {
-	scanJob := &Job{ID: "j1", Kind: "scan", Status: "cancelled", Request: core.Obj{"full": true}, Logs: []core.Obj{}, Summary: core.Obj{}}
-	if v, ok := scanJob.Snapshot()["full"]; !ok || v != true {
-		t.Fatalf("scan 快照应带 full=true：%#v", scanJob.Snapshot())
+	root := t.TempDir()
+	runBodyEnv(t, root)
+	file := filepath.Join(root, "album", "01 - 晴天.flac")
+	writeTestFile(t, file, "not-audio")
+
+	full := StartScan(nil, true, "", "std")
+	if full == nil {
+		t.Fatal("空闲时应当能启动扫描")
 	}
-	incJob := &Job{ID: "j2", Kind: "scan", Status: "cancelled", Request: core.Obj{}, Logs: []core.Obj{}, Summary: core.Obj{}}
-	if v, ok := incJob.Snapshot()["full"]; !ok || v != false {
-		t.Fatalf("scan 快照应带 full=false：%#v", incJob.Snapshot())
+	if v, ok := full.Snapshot()["full"]; !ok || v != true {
+		t.Fatalf("全量扫描的快照应带 full=true，实际 %#v", full.Snapshot()["full"])
 	}
+	waitJobEnd(t, full)
+	freeScanSlot(t)
+	if v, ok := full.Snapshot()["full"]; !ok || v != true {
+		t.Fatalf("任务结束后仍应保留 full=true，实际 %#v", full.Snapshot()["full"])
+	}
+
+	inc := StartScan(nil, false, "", "std")
+	if inc == nil {
+		t.Fatal("空闲时应当能启动增量扫描")
+	}
+	if v, ok := inc.Snapshot()["full"]; !ok || v != false {
+		t.Fatalf("增量扫描的快照应带 full=false，实际 %#v", inc.Snapshot()["full"])
+	}
+	waitJobEnd(t, inc)
+	freeScanSlot(t)
+
+	// 非扫描任务不应带 full，避免前端误判为可续扫。
 	fixJob := &Job{ID: "j3", Kind: "fix", Status: "done", Request: core.Obj{"full": true}, Logs: []core.Obj{}, Summary: core.Obj{}}
 	if _, ok := fixJob.Snapshot()["full"]; ok {
 		t.Fatal("非扫描任务不应带 full")

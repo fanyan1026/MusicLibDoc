@@ -133,6 +133,7 @@ var postOnlyAPIs = map[string]bool{
 	"/api/album/name":             true,
 	"/api/albums/resolve":         true,
 	"/api/job/retry":              true,
+	"/api/job/resume":             true,
 	"/api/artist-aliases/suggest": true,
 	"/api/cache/clear":            true,
 	"/api/lossless":               true,

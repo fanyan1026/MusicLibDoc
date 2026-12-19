@@ -63,9 +63,7 @@ export default function JobsView() {
 
   // 任务卡片右下角那个按钮必须跟「任务现在处于什么状态」对应，不能一律「重试」：
   //  - 进行中 / 正在停止：取消（停止中不可再点，避免连点）
-  //  - 扫描类（扫描/全自动/监听扫描）已结束：
-  //      被取消 → 「继续扫描/继续整理」，走增量，接着上次没扫完的做
-  //      已跑完/出错 → 「重新扫描/重新整理」
+  //  - 扫描 / 全自动已结束：被取消 → 「继续…」；跑完/出错 → 「重新…」
   //  - 只有 fix/download/resolve 才有「失败项」概念，且确实有失败项时才给重试
   // 其余任务类型（核对、整理、CUE、地区…）没有可重试明细，不给按钮，避免点了
   // 只弹一句「当前任务类型不支持失败项重试」。
@@ -73,31 +71,47 @@ export default function JobsView() {
   const kind = job?.kind || "";
   const stopping = status === "cancelling";
   const active = status === "running" || stopping;
-  const scanLike = isScanJob(job);
   const autoJob = kind === "auto";
+  // 监听扫描是被动触发的，没有原始请求可重放，也不该从这里手动续。
+  const resumable = kind === "scan" || kind === "auto";
   const retryable = ["fix", "download", "resolve"].includes(kind);
-  const failedRows = (job?.summary as { failed?: unknown } | undefined)?.failed;
-  const failedCount = Array.isArray(failedRows) ? failedRows.length : 0;
-  // 扫描断点的指纹里含 full：被取消的是全量扫描时，必须用 full 重新发起才能
-  // 命中上次的断点（否则指纹对不上、断点被弃用，等于从头扫）。快照只暴露布尔。
-  const wasFull = job?.full === true;
+  const summary = job?.summary as { failed?: unknown; failed_detail?: unknown } | undefined;
+  const failedRows = summary?.failed;
+  // fix/download 的失败项是曲目数组；resolve 的 failed 只是数字，专辑清单在
+  // failed_detail 里。只认数组会让「匹配专辑」永远拿不到重试入口。
+  const failedCount =
+    kind === "resolve"
+      ? summary?.failed_detail && typeof summary.failed_detail === "object"
+        ? Object.keys(summary.failed_detail as Record<string, unknown>).length
+        : 0
+      : Array.isArray(failedRows)
+        ? failedRows.length
+        : 0;
   const resuming = status === "cancelled";
   const resumeLabel = autoJob
     ? __t(resuming ? "继续整理" : "重新整理")
     : __t(resuming ? "继续扫描" : "重新扫描");
 
-  const resumeScan = async () => {
+  // 继续/重新都尽量让服务端按原任务参数重发：扫描的 full 决定能不能命中断点，
+  // 全自动的 album_ids 决定写盘范围，任何一个猜错都会从头扫或放大到整库。
+  const resumeOrRestart = async () => {
+    if (!job) return;
     setBusy(true);
     try {
-      // 继续：沿用原任务的 full 标志，命中扫描断点，只补没扫完的那部分；
-      // 重新开始：一律走增量（全量重扫请走右上角「强制重新扫描」）。
-      const body = !autoJob && resuming && wasFull ? { bi: "std", full: true } : autoJob ? {} : { bi: "std" };
-      await post(autoJob ? "/api/auto" : "/api/scan", body);
-      useUi.getState().toastOk(
-        autoJob
-          ? __t(resuming ? "已继续全自动整理" : "已重新开始全自动整理")
-          : __t(resuming ? "已继续扫描（从上次断点继续）" : "已开始重新扫描"),
-      );
+      if (resuming || autoJob) {
+        await post("/api/job/resume", { id: job.id });
+        useUi
+          .getState()
+          .toastOk(
+            autoJob
+              ? __t(resuming ? "已继续全自动整理" : "已重新开始全自动整理")
+              : __t("已继续扫描"),
+          );
+      } else {
+        // 扫描跑完/出错后重来：走增量，只处理新增与变更。
+        await post("/api/scan", { bi: "std" });
+        useUi.getState().toastOk(__t("已开始重新扫描"));
+      }
       void useStatus.getState().refresh();
       jobs.reload();
     } catch (e) {
@@ -171,8 +185,8 @@ export default function JobsView() {
                     onClick={() => void act("/api/job/cancel", { id: job.id }, "已请求取消")}
                   >
                     {__t(stopping ? "正在停止…" : "取消")}</button>
-                ) : scanLike ? (
-                  <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void resumeScan()}>
+                ) : resumable ? (
+                  <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void resumeOrRestart()}>
                     {resumeLabel}</button>
                 ) : retryable && failedCount > 0 ? (
                   <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, "已重试失败项")}>
