@@ -402,10 +402,12 @@ function Shell() {
   const startScan = async (full = false) => {
     try {
       await post("/api/scan", full ? { bi: "std", full: true } : { bi: "std" });
-      useUi.getState().toastOk(full ? "已开始强制全量重扫" : "已开始扫描音乐库（只处理新增/变更）");
+      // 不再强制跳任务列表：在曲库/专辑等页面点扫描时，页面位置不该被抢走。
+      // 进度由顶栏「扫描中 xx%」和底部任务条（JobBar，/jobs 以外的页面都显示）承担，
+      // 需要看日志或取消时点任务条即可过去。
+      useUi.getState().toastOk(full ? "已开始强制全量重扫（进度见底部任务条）" : "已开始扫描音乐库（只处理新增/变更，进度见底部任务条）");
       // 立刻拉一次状态，任务条和顶栏进度条不用等下一次轮询才出现。
       void useStatus.getState().refresh();
-      navigate("/jobs");
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
     }
