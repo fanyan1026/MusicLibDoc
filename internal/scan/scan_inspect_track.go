@@ -298,7 +298,7 @@ func (c *inspectCtx) buildRecord() {
 		// 用户真的删掉了内嵌封面。全库扫描会在写库前清掉这个字段。
 		c.rec[audioReadErrorKey] = c.readErr.Error()
 	}
-	if st, err := os.Stat(c.path); err == nil {
+	if st, err := statScan(c.path); err == nil {
 		c.rec["mtime"] = st.ModTime().Unix()
 	}
 }

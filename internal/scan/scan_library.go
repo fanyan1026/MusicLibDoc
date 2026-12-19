@@ -319,7 +319,7 @@ func remapSkipped(list []skippedDir, realRoot, logicalRoot string) []skippedDir 
 }
 
 func AudioSig(path string) []interface{} {
-	if st, err := os.Stat(path); err == nil {
+	if st, err := statScan(path); err == nil {
 		// 纳秒级 mtime：只到秒会漏掉「同一秒内、大小相同」的重写，
 		// 增量扫描与监听扫描会继续复用旧记录。
 		return []interface{}{st.Size(), st.ModTime().UnixNano()}
@@ -352,7 +352,7 @@ func LrcSigArr(path string) []interface{} {
 	// ReadFile 与 Stat 之间文件可能已被删除/改名，此时 st 会是 nil，
 	// 直接 st.ModTime() 会 panic。mtime 用 0 兜底即可，内容 md5 仍有效。
 	mt := int64(0)
-	if st, e := os.Stat(path); e == nil && st != nil {
+	if st, e := statScan(path); e == nil && st != nil {
 		mt = st.ModTime().UnixNano()
 	}
 	return []interface{}{len(raw), mt, core.Md5Hex(raw)}
@@ -364,7 +364,7 @@ func LrcSigArrCached(path string, old Obj) []interface{} {
 	if path == "" || old == nil || core.Str(old["lrc_path"]) != path {
 		return LrcSigArr(path)
 	}
-	st, err := os.Stat(path)
+	st, err := statScan(path)
 	if err != nil {
 		return LrcSigArr(path)
 	}

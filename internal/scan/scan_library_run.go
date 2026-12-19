@@ -321,6 +321,10 @@ func (c *scanCtx) markAssignDirty(id string) {
 
 // runPool 起 worker 池解析全部音频，返回曲目与别名迁移表；stopped 供调用方合并。
 func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shouldStop func() bool) ([]Obj, map[string]string, bool) {
+	// 逐曲目处理期间复用 stat：一首会在内存预算、签名、mtime、歌词签名里反复
+	// 查同一个文件。发现阶段在调用方，刻意不开，保证每首签名取自处理时刻。
+	beginStatMemo()
+	defer endStatMemo()
 	tracks, pending, aliasCarried := c.initResumePool(audio, total)
 	jobsCh := make(chan scanJob, 4)
 	workers := scanWorkerCount(c.cfg)

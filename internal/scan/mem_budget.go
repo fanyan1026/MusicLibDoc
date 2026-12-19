@@ -1,7 +1,6 @@
 package scan
 
 import (
-	"os"
 	"sync"
 )
 
@@ -88,7 +87,7 @@ func (b *memBudget) Close() {
 // estimatedReadBytes 估算一次 InspectTrack 的读取峰值。整文件读取的格式按
 // 2 倍计（输入字节 + 解析/副本），流式读取的格式也按同一口径保守估计。
 func estimatedReadBytes(path string) int64 {
-	st, err := os.Stat(path)
+	st, err := statScan(path)
 	if err != nil || st == nil || st.Size() <= 0 {
 		return minScanJobBytes
 	}
