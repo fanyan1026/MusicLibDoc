@@ -1,30 +1,22 @@
 # MusicLibDoc
 
-A lyric health-check, matching, repair and embedding tool for local music libraries on fnOS / NAS.
+Lyrics and tag cleanup for a local music library on fnOS / NAS. Every file stays on your own device.
 
 [![CI](https://github.com/fanyan1026/MusicLibDoc/actions/workflows/ci.yml/badge.svg)](https://github.com/fanyan1026/MusicLibDoc/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/fanyan1026/MusicLibDoc)](LICENSE)
 
 > Third-party community project, not affiliated with fnOS. Platform APIs may change; always verify matched lyrics by listening.
 
-## Features
+## What it does
 
-- Scan FLAC / MP3 / M4A / OGG / WAV / APE / WMA / DSF / DFF files, pair same-name `.lrc` lyrics, and detect missing lyrics, encoding issues, missing or broken timelines, tag mismatches and mismatched lyrics; export a CSV report.
-- Match lyrics from LRCLIB, NetEase Cloud Music and QQ Music using title / artist / album / duration scoring.
-- Repair missing or mismatched lyrics, fix encoding and title prefixes, convert between Simplified and Traditional Chinese, and merge bilingual lyrics.
-- Embed lyrics with pre-write checks, keeping a single `LYRICS` field and preserving lyricist fields.
-- Album and artist views, issue lists, batch matching, batch repair, batch tag and cover editing, automatic organization and a background job queue.
-- **Review** queue for low-confidence or version-different album matches.
-- **Recent intake** workbench for automatically or manually ingested tracks: review pending / confirmed items separately, edit target paths and tags, ingest a whole album, batch-edit tags, undo a confirmation; confirmed records are archived after 30 days.
-- **Region classification** by country code and a built-in artist list, grouping artists into Chinese / Japanese-Korean / Western / Other; category folder names and country codes are configurable, and the region assignment table supports manual overrides.
-- Retry only failed items after repair, download or album-matching jobs, without reprocessing successful tracks.
-- **Write transaction**: stage a copy beside the file, write, read back and verify, and restore automatically on failure; the staged copy is removed after a successful check, so no long-term backup batches are kept.
-- Append-only **operation audit** at `data/audit.jsonl`, viewable in Settings, without request bodies, cookies or passwords.
-- **Bilingual UI**: switch between Simplified Chinese and English in Settings; page copy, task details, error messages and repair notes all share one translation table.
-- **Skins & appearance**: built-in light and dark skins with follow-system switching, five accent color presets plus a custom color picker, and adjustable opacity (30%–100%) that enables an Apple-style frosted glass effect below 100%; also applies to the login page.
-- **Lossless detection**: full-track five-segment analysis for fake-lossless detection with forced re-check, plus a spectrum dialog with spectrogram, average curve, reference lines and single-frame view.
-- Single Go binary; no Python runtime required on the NAS.
-- Built-in administrator must change the initial password after first login.
+- **Scan first**: check FLAC / MP3 / M4A / OGG / WAV / APE / WMA / DSF / DFF, pair same-name `.lrc`, and list missing lyrics, mojibake, missing or broken timelines, tag mismatches and wrong lyrics; export a CSV.
+- **Then fix lyrics**: search LRCLIB, NetEase Cloud Music and QQ Music, score by title / artist / album / duration, fill the missing, replace the wrong, repair encoding, and normalize Traditional/Simplified and bilingual lyrics.
+- **Write in place**: pre-checks before writing, a single `LYRICS` field, read-back verification, and automatic restore on failure.
+- **Tags and organizing**: album / artist views, batch tag and cover edits, automatic organizing; low-confidence matches go to Review, and Recent intake lets you fix paths, ingest a whole album or undo a confirmation.
+- **Region classification**: group artists by country code and a built-in list (Chinese / Japanese-Korean / Western / Other), with manual overrides.
+- **Lossless check**: full-track segment analysis, plus a spectrogram and an average curve.
+- **Clear permissions**: fnOS admins can write, regular users are read-only; writes are logged without cookies or passwords.
+- **Light to run**: one Go binary, no Python needed, installs as an fnOS app or runs standalone; first login forces a password change.
 
 ## Install
 
