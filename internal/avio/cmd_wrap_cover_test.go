@@ -28,9 +28,9 @@ func TestAvioHelperProcess(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "boom-avio")
 		os.Exit(3)
 	case "sleep":
-		// 故意睡得比超时阈值长很多：只有「Kill 真的生效」才会在阈值内返回，
-		// 睡 2s 太短，冷启动慢时和「没杀掉、等它自然退出」无法区分。
-		time.Sleep(10 * time.Second)
+		// 故意睡得比超时阈值长很多：只有「Kill 真的生效」才会在阈值内返回。
+		// 30s 是为了和「-race 全量并行时可能几秒才起来」的冷启动区分开。
+		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	}
 	os.Exit(0)
@@ -43,7 +43,9 @@ func helperArgs() []string {
 func TestRunCollectsStdout(t *testing.T) {
 	t.Setenv("AVIO_WANT_HELPER", "1")
 	t.Setenv("AVIO_HELPER", "print")
-	out, err := Run(os.Args[0], 5*time.Second, helperArgs()...)
+	// 超时只用来兜住「子进程卡死」，不能拿来量冷启动：-race 全量并行时，race 版
+	// 测试二进制在 Windows 上起一个子进程本身就要好几秒（实测 >5s 就会误判 timeout）。
+	out, err := Run(os.Args[0], 30*time.Second, helperArgs()...)
 	if err != nil {
 		t.Fatalf("子进程应正常退出：%v", err)
 	}
@@ -61,9 +63,9 @@ func TestRunTimeoutKillsProcess(t *testing.T) {
 		t.Fatalf("超时应返回 timeout 错误，实际 %v", err)
 	}
 	// 断言只看「有没有杀掉」：Run 内部是先 Start 再起超时计时器，进程启动耗时
-	// （Windows 冷启动 + 杀毒扫描 + 并发抢 IO）不受 200ms 约束。子进程故意睡 10s，
-	// 所以只要在 6s 内返回就说明 Kill 生效；阈值留足冷启动余量，避免 CI 偶发红灯。
-	if d := time.Since(start); d > 6*time.Second {
+	// （Windows 冷启动 + 杀毒扫描 + 并发抢 IO）不受 200ms 约束。子进程故意睡 30s，
+	// 所以只要在 15s 内返回就说明 Kill 生效；阈值按 -race 全量并行的冷启动留量。
+	if d := time.Since(start); d > 15*time.Second {
 		t.Fatalf("超时后必须杀掉子进程，实际耗时 %v", d)
 	}
 }

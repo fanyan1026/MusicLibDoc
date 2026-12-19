@@ -358,6 +358,19 @@ func TestMaskViewerNoteTextCrossPlatform(t *testing.T) {
 		t.Fatalf("URL 被误当路径改写：%q -> %q", withURL, got)
 	}
 
+	// 数字里的斜杠不是路径：`320/44100`、`3/4` 必须原样保留。
+	for _, numeric := range []string{"码率 320/44100 正常", "比例 3/4 拍，时长 4:05/5:12"} {
+		if got := maskViewerNoteText(r, numeric); got != numeric {
+			t.Fatalf("数字斜杠被误当路径改写：%q -> %q", numeric, got)
+		}
+	}
+
+	// 中文紧贴路径必须脱敏：前导汉字不能把整段路径漏出去。
+	hanNote := "见/vol1/1000/欧美/secret/01.flac 不存在"
+	if got := maskViewerNoteText(r, hanNote); strings.Contains(got, "vol1") || !strings.HasSuffix(got, "01.flac 不存在") {
+		t.Fatalf("汉字前缀路径脱敏不完整：%q", got)
+	}
+
 	// 管理员原样保留。
 	if got := maskViewerNoteText(newAdminRequest(http.MethodGet, "/api/intake/recent", ""), spaceNote); got != spaceNote {
 		t.Fatalf("管理员备注应原样返回：%q", got)
