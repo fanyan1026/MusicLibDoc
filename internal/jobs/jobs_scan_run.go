@@ -3,6 +3,7 @@ package jobs
 // 扫描任务的启动与进度回报。
 import (
 	"fmt"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -140,6 +141,7 @@ func (r *scanRun) execute(releaseSlot func()) {
 	r.preserveSkipped()
 	r.carryAutoState()
 	r.buildDB()
+	r.dropScanSnapshot()
 	if !r.commitDB() {
 		return
 	}
@@ -378,6 +380,14 @@ func (r *scanRun) buildDB() {
 	r.removed = removed
 }
 
+// dropScanSnapshot 在写库前放掉扫描启动快照。合并、空扫描保护、保留旧记录与
+// 统计都要用它，而 buildDB 之后已没有任何地方再读：写库时还留着一份旧曲库的
+// 深拷贝，只会把「扫描结果 + 旧曲库」两份同时压在内存里，抬高峰值。
+func (r *scanRun) dropScanSnapshot() {
+	r.snap = nil
+	r.prevTracks = nil
+}
+
 // commitDB 提交曲库；返回 false 表示取消或写库失败。
 func (r *scanRun) commitDB() bool {
 	// 先把路径发生变化的歌词在写锁外查完，再进写锁；合并回调里不再做 NAS stat。
@@ -452,6 +462,10 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 	// defer 不会把之后新任务抢到的槽位清掉。
 	releaseSlot()
 	r.j.SetStatus("done")
+	// 扫描结束后把闲置堆立刻还给系统：Go 默认只按 GOGC 收缩堆，RSS 会长时间
+	// 停在峰值附近（大库能差出上百 MB），NAS 上看着就是「扫完内存一直很高」。
+	// 放在 SetStatus 之后，任务条先变「完成」，不让这次回收拖慢前端反馈。
+	debug.FreeOSMemory()
 	// 封面缓存 GC 放后台：MaybeCoverStoreGC 内部有 10 分钟节流和 in-flight
 	// 互斥，并发调用安全；不阻塞任务条显示“完成”。下一次扫描启动后立刻
 	// 中止本轮 GC，避免它拿着旧库引用快照删除新扫描正在复用的封面。

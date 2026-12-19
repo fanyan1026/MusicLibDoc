@@ -71,18 +71,36 @@ func AudioNameKey(name string) string {
 	return strings.ToLower(s)
 }
 
-func SameAudioName(a, b string) bool {
-	ka, kb := AudioNameKey(a), AudioNameKey(b)
-	if ka == "" && kb == "" {
+// audioName 是一次规范化后的结果，用于批量比较。
+// 判重（DuplicateLyrics）要对同一份歌词的曲目两两比较，若每比较一对就重跑
+// AudioNameKey（繁简转换 + 4 条正则），几千首共用歌词时就是几秒纯 CPU；
+// 先按曲目算一次、再拿结果比较，判定语义不变。
+type audioName struct {
+	key   string
+	blank string // key 为空（整串都是标点等）时，退化比较用的「去音轨号原串」
+}
+
+func audioNameOf(s string) audioName {
+	if k := AudioNameKey(s); k != "" {
+		return audioName{key: k}
+	}
+	return audioName{blank: strings.TrimSpace(trackNoRe.ReplaceAllString(s, ""))}
+}
+
+// same 是 SameAudioName 的比较部分：两个 key 都已算好，只做字符串判断。
+func (a audioName) same(b audioName) bool {
+	if a.key == "" && b.key == "" {
 		// 两个 key 都空（比如标题是 "-"，被 nameJunkRe 清空）：
 		// 比较去掉音轨号后的原始文件名，相同则匹配。
-		sa := strings.TrimSpace(trackNoRe.ReplaceAllString(a, ""))
-		sb := strings.TrimSpace(trackNoRe.ReplaceAllString(b, ""))
-		return sa != "" && sa == sb
+		return a.blank != "" && a.blank == b.blank
 	}
-	if ka == "" || kb == "" {
+	if a.key == "" || b.key == "" {
 		return false
 	}
+	return sameAudioKeys(a.key, b.key)
+}
+
+func sameAudioKeys(ka, kb string) bool {
 	if ka == kb {
 		return true
 	}
@@ -99,6 +117,10 @@ func SameAudioName(a, b string) bool {
 		return strings.Contains(ka, kb)
 	}
 	return false
+}
+
+func SameAudioName(a, b string) bool {
+	return audioNameOf(a).same(audioNameOf(b))
 }
 
 func stripVersionSuffix(name string) string {
