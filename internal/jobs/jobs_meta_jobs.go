@@ -84,13 +84,18 @@ func StartResolve(req core.Obj, title string) *Job {
 	})
 }
 
+// metaJobQueueCap 是「检索候选 / 专辑版本 / 整张专辑预览」三类元数据任务的
+// 入队上限（运行 + 排队）。重复刷新页面就能把一个检索任务堆成几十个，
+// 闸门必须和入队在同一把锁里判，所以走 submit 的 cap 参数。
+const metaJobQueueCap = 8
+
 // StartCandidates 把「单曲多源检索候选」从同步接口改为后台任务。
 // 原先 /api/candidates 在一次请求里串行检索三个平台、再逐条拉歌词正文，
 // 候选多时会被飞牛网关超时掐断（504）。任务化后接口秒回，网络请求绑定
 // 任务 ctx，可取消、不占网关连接。
 func StartCandidates(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "检索歌词候选"), "candidates")
-	return Default.Submit(j, func(j *Job) {
+	return Default.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		res, err := albummeta.CandidatesPayload(cfg, req)
@@ -138,7 +143,7 @@ func StartArtistAliases() *Job {
 // 平台并拉专辑详情，平台慢时同样会触发网关 504。
 func StartAlbumVersions(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "查询专辑版本"), "album_versions")
-	return Default.Submit(j, func(j *Job) {
+	return Default.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		res := albummeta.AlbumVersionsForAPI(cfg, core.Str(req["album_id"]), core.Str(req["album_name"]),
@@ -154,7 +159,7 @@ func StartAlbumPreview(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "生成整张专辑预览"), "album_preview")
 	albumID := core.Str(req["album_id"])
 	forceAll, _ := req["force_all"].(bool)
-	return Default.Submit(j, func(j *Job) {
+	return Default.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		res, err := PreviewAlbumDownloadWithCfg(cfg, albumID, forceAll)

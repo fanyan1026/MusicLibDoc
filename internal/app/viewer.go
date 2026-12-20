@@ -5,6 +5,10 @@ package app
 // httpapi 里保留同名薄壳函数，老调用点和测试不用改。
 
 import (
+	"path"
+	"regexp"
+	"strings"
+
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
@@ -15,6 +19,59 @@ func TrackForViewer(t core.Obj) core.Obj {
 	for _, k := range []string{"path", "lrc_path", "album_dir", "cover_embedded_path"} {
 		delete(cp, k)
 	}
+	// 只删顶层键不够：issues[].detail 里几乎每条诊断都带着绝对路径，
+	// 访客换个字段就能把同一份目录信息读走（r23 P2-06）。
+	if v, ok := cp["issues"]; ok {
+		cp["issues"] = maskIssues(v)
+	}
+	return cp
+}
+
+// absPathRe 匹配一段绝对路径（POSIX 的 /a/b/c 与 Windows 的 C:\a\b）。只用于给
+// 访客输出做脱敏，不追求严格判定：宁可多遮一段，也不漏一条目录。
+var absPathRe = regexp.MustCompile(`(?:[A-Za-z]:)?[\\/](?:[^\\/\s"',;:]+[\\/])*[^\\/\s"',;:]+`)
+
+// maskPathTokens 把文本里的绝对路径换成「…/文件名」：访客看得到「哪首歌有问题」，
+// 看不到服务器的目录结构。
+func maskPathTokens(s string) string {
+	if s == "" || !strings.ContainsAny(s, "/\\") {
+		return s
+	}
+	return absPathRe.ReplaceAllStringFunc(s, func(m string) string {
+		return "…/" + path.Base(strings.ReplaceAll(m, "\\", "/"))
+	})
+}
+
+// maskIssues 逐条复制 issue 并脱敏其中的字符串字段（detail 是主犯，extra 是自由结构）。
+func maskIssues(v interface{}) interface{} {
+	switch list := v.(type) {
+	case []core.Obj:
+		out := make([]core.Obj, 0, len(list))
+		for _, it := range list {
+			out = append(out, maskIssue(it))
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, 0, len(list))
+		for _, it := range list {
+			if o, ok := it.(core.Obj); ok {
+				out = append(out, maskIssue(o))
+				continue
+			}
+			out = append(out, it)
+		}
+		return out
+	}
+	return v
+}
+
+func maskIssue(it core.Obj) core.Obj {
+	cp := core.CopyObj(it)
+	for k, v := range cp {
+		if s, ok := v.(string); ok {
+			cp[k] = maskPathTokens(s)
+		}
+	}
 	return cp
 }
 
@@ -23,7 +80,35 @@ func ViewerAlbum(a core.Obj) core.Obj {
 	cp := core.CopyObj(a)
 	delete(cp, "dir")
 	delete(cp, "path")
+	// 专辑视图里嵌着整份曲目列表时同样要脱敏，否则 /api/library 换个字段
+	// 就能拿到路径（r23 P2-06）。
+	if v, ok := cp["tracks"]; ok {
+		cp["tracks"] = tracksForViewer(v)
+	}
 	return cp
+}
+
+// tracksForViewer 把专辑内嵌的曲目逐条走 TrackForViewer；未知类型原样返回。
+func tracksForViewer(v interface{}) interface{} {
+	switch list := v.(type) {
+	case []core.Obj:
+		out := make([]core.Obj, 0, len(list))
+		for _, t := range list {
+			out = append(out, TrackForViewer(t))
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, 0, len(list))
+		for _, it := range list {
+			if t, ok := it.(core.Obj); ok {
+				out = append(out, TrackForViewer(t))
+				continue
+			}
+			out = append(out, it)
+		}
+		return out
+	}
+	return v
 }
 
 // ViewerAlbums 按列表的类型（[]core.Obj / []interface{}）逐个脱敏；未知类型原样返回。

@@ -124,11 +124,22 @@ func NewJob(title, kind string) *Job {
 	return j
 }
 func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job {
+	return m.submit(j, 0, fn)
+}
+
+// submit 是 Submit 的实现。cap>0 时先在同一把锁里数该类型「运行+排队」的
+// 数量，到上限直接返回 nil、不入队：入队闸门必须与入队同锁，否则并发点击都能
+// 通过「先 ActiveCount 再 Submit」那一步，队列照样堆满（r23 P3-09）。
+func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
 	j.setRun(fn)
 	m.mu.Lock()
 	// 记住归属的 Manager：finish 里所有队列/槽位操作都走它，不读包级 Default。
 	j.owner = m
 	m.MaxPar = jobMaxParallel()
+	if cap > 0 && m.activeOfKindLocked(j.Kind) >= cap {
+		m.mu.Unlock()
+		return nil
+	}
 	if len(m.Running) < m.MaxPar {
 		// NewJob 已先把 queued 状态暴露给取消接口；首次运行也必须原子认领，
 		// 否则已取消任务会复活，并在结束时误释放另一个扫描持有的槽位。
@@ -235,19 +246,17 @@ func (m *Manager) watchdog(j *Job) {
 	}
 }
 
-// ActiveCount 返回某类任务「正在运行 + 排队」的数量，供接口做入队闸门。
+// activeOfKindLocked 返回某类任务「正在运行 + 排队」的数量，调用方必须已持 m.mu。
 // 只读 Kind 字段（创建后不再改），不碰每个任务的 Job.mu，避免 Default.mu
 // 与 Job.mu 的锁序问题。
-func ActiveCount(kind string) int {
-	Default.mu.Lock()
-	defer Default.mu.Unlock()
+func (m *Manager) activeOfKindLocked(kind string) int {
 	n := 0
-	for _, j := range Default.Running {
+	for _, j := range m.Running {
 		if j.Kind == kind {
 			n++
 		}
 	}
-	for _, j := range Default.Queue {
+	for _, j := range m.Queue {
 		if j.Kind == kind {
 			n++
 		}

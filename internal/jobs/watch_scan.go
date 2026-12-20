@@ -71,6 +71,10 @@ func StartWatchScan(dirs []string) *Job {
 func (r *watchRun) execute(releaseSlot func()) {
 	cfg, doneCfg := jobConfig(r.j)
 	defer doneCfg()
+	// 和手动扫描用同一档降权：增量扫描是后台触发的，更该把 CPU 让给下载与
+	// 转码。降权要盖住收尾判重与写库，所以整段 defer。
+	restorePrio := scan.StartScanPriority(cfg)
+	defer restorePrio()
 	r.cfg = cfg
 	if !r.prepare() {
 		return

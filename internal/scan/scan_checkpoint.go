@@ -1,8 +1,9 @@
 package scan
 
 // 扫描断点续扫：持久化已完成曲目，取消/异常后重新扫描时跳过未变更文件。
-// 指纹绑定扫描模式、配置、规则版本、音乐根与曲库数据版本；曲库被改过或
-// 配置变化时旧断点不会被复用（避免把过期的解析结果写回新曲库）。
+// 指纹绑定扫描模式、配置、规则版本与音乐根；任一变化旧断点都不复用。
+// 曲库是否变过不靠指纹判断：resumeRecordValid 会逐条按文件 mtime/签名/规则版本
+// 复核，重启后曲库被写过也不会预恢复出过期结果（r23 P3-02）。
 
 import (
 	"encoding/json"
@@ -17,7 +18,9 @@ import (
 )
 
 const (
-	scanCheckpointVersion = 1
+	// v2：指纹里去掉进程内的 store.DataVersion（重启归零，跨重启不成立），
+	// 升版本号顺带让 v1 的旧断点失效。
+	scanCheckpointVersion = 2
 	checkpointBatchSize   = 50
 	checkpointFlushEvery  = 2 * time.Second
 )
@@ -59,7 +62,6 @@ func newScanCheckpoint(cfg Obj, full bool, roots []string) *scanCheckpoint {
 		"rules": RulesVer,
 		"roots": rs,
 		"cfg":   stableConfig(cfg),
-		"rev":   store.DataVersion(),
 	})
 	if err != nil {
 		// 指纹算不出来时不能猜：宁可禁用断点（这轮从头扫、不写断点），

@@ -22,6 +22,10 @@ func SearchAllOnly(track Obj, cfg Obj, limitPer int, only map[string]bool) []Can
 	var all []Candidate
 	queryTracks := core.TrackSearchVariants(track)
 	ctx := ctxOf(cfg)
+	// 预算整轮检索共用一个：放在双层循环里每个源×每个变体各建一个，等于把
+	// 20 秒的限额乘成 N 份，勾了三个平台、四个变体就能拖到几分钟。
+	scfg, doneBudget := WithSearchBudget(cfg)
+	defer doneBudget()
 	for _, src := range sources {
 		if src.On != nil && !src.On(cfg) {
 			continue
@@ -30,9 +34,7 @@ func SearchAllOnly(track Obj, cfg Obj, limitPer int, only map[string]bool) []Can
 			continue
 		}
 		for _, queryTrack := range queryTracks {
-			scfg, done := WithSearchBudget(cfg)
 			res := src.Search(scfg, queryTrack, limitPer)
-			done()
 			all = append(all, res...)
 			// 每个变体各记一次：这个源是「没这首歌」还是「整批没响应」，
 			// 只有按请求粒度记才看得出来。

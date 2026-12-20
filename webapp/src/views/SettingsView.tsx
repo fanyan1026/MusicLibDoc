@@ -92,8 +92,10 @@ export default function SettingsView() {
         const cur = draftRef.current;
         applyDraft(remaining.size && cur ? mergeDirtyDraft(toDraft(fresh), cur, remaining) : null);
       } catch {
-        // 读回失败时：单段保存保留草稿内容不动；整页保存且没有新输入才收起草稿。
-        if (!section && remaining.size === 0) applyDraft(null);
+        // 读回失败不能把草稿清空：cfg 引用没变，上面的 useEffect([cfg]) 不会重新
+        // 初始化，页面会永久停在「正在读取配置…」。保留草稿并明确告知「保存成功
+        // 但没核对上服务器值」，让用户自己刷新核对（r23 P3-08）。
+        useUi.getState().toastWarn(__t("已保存，但重新读取配置失败；页面显示的可能不是服务器最新值"));
       }
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
@@ -147,8 +149,10 @@ export default function SettingsView() {
               className="btn ghost"
               onClick={() => {
                 if (cfg) {
-                  setDraft(toDraft(cfg));
-                  setDirty(new Set());
+                  // 必须走 applyDraft/applyDirty：直接 setState 会让 draftRef/dirtyRef
+                  // 留在旧值，下一次输入或保存会拿过期草稿覆盖刚放弃的改动（r23 P2-01）。
+                  applyDraft(toDraft(cfg));
+                  applyDirty(new Set());
                 }
               }}
             >

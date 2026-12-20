@@ -105,16 +105,14 @@ func (s *Server) handleTrackCover(w http.ResponseWriter, r *http.Request) {
 	serveAlbumCover(w, r, albumID)
 }
 
-// pathInside 判断 p 是否落在 dir 里（dir 为空视为不可判定，返回 false）。
+// pathInside 判断 p 是否落在 dir 里（任一侧为空、或不是绝对路径，都算不可判定）。
+// 走 store.SafeInside 是因为它解析软链后再比：只看字面 Rel 的话，专辑目录里一个
+// 指向库外的软链就能把 /etc/shadow 当成「专辑目录里的封面」发出去（r23 P2-05）。
 func pathInside(p, dir string) bool {
-	if p == "" || dir == "" {
+	if p == "" || dir == "" || !filepath.IsAbs(p) || !filepath.IsAbs(dir) {
 		return false
 	}
-	rel, err := filepath.Rel(dir, p)
-	if err != nil || filepath.IsAbs(rel) {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return store.SafeInside(p, []string{dir})
 }
 
 // coverPathAllowed 限制封面源只能是两类位置：内容寻址缓存目录里的文件，
@@ -182,7 +180,10 @@ func serveAlbumCover(w http.ResponseWriter, r *http.Request, albumID string) {
 		WriteErrC(w, 403, "album_access_denied", "当前用户无权访问该专辑", nil)
 		return
 	}
-	if cover := scan.FindCover(dir, !single); cover != "" && media.ServeCover(w, r, cover) {
+	// FindCover 只保证「目录里挑到了一个文件」：它在 Windows 上按扩展名匹配，
+	// 目录里若有一个指向库外的封面软链，不过 coverPathAllowed 就会把目标发出去。
+	if cover := scan.FindCover(dir, !single); cover != "" &&
+		coverPathAllowed(cover, dir) && media.ServeCover(w, r, cover) {
 		return
 	}
 	if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" &&
@@ -210,7 +211,8 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 403, "album_access_denied", "当前用户无权访问该专辑", nil)
 		return
 	}
-	if cover := scan.FindCover(dir, !single); cover != "" && media.ServeCover(w, r, cover) {
+	if cover := scan.FindCover(dir, !single); cover != "" &&
+		coverPathAllowed(cover, dir) && media.ServeCover(w, r, cover) {
 		return
 	}
 	// 目录里没有封面文件，或 FindCover 之后文件刚好被删/读不出：继续走

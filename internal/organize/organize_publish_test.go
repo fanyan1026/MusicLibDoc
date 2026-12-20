@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -72,5 +73,39 @@ func assertNoPublishTemp(t *testing.T, dir string) {
 		if strings.HasPrefix(e.Name(), ".mldpublish-") {
 			t.Fatalf("残留发布临时文件：%s", e.Name())
 		}
+	}
+}
+
+// TestRenameNoReplaceKeepsExistingTarget 守住最后一道发布兜底：没有硬链接的文件
+// 系统上，改名必须是「目标不存在才成功」，不能像 os.Rename 那样直接覆盖（r23 P3-03）。
+func TestRenameNoReplaceKeepsExistingTarget(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		t.Skip("该平台没有 no-replace 改名原语，renameNoReplace 会直接报错关闭")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.lrc")
+	dst := filepath.Join(dir, "dst.lrc")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameNoReplace(src, dst); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("目标已存在时必须返回 ErrExist，实际 %v", err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "old" {
+		t.Fatalf("目标被覆盖：%q", b)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("改名失败时源文件不能消失：%v", err)
+	}
+	// 目标不存在时正常改名。
+	free := filepath.Join(dir, "free.lrc")
+	if err := renameNoReplace(src, free); err != nil {
+		t.Fatalf("目标不存在时应改名成功：%v", err)
+	}
+	if b, _ := os.ReadFile(free); string(b) != "new" {
+		t.Fatalf("改名后内容不对：%q", b)
 	}
 }

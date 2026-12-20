@@ -715,9 +715,10 @@ func QqArtistAlbums(cfg Obj, artist string, limit int) []core.AlbumItem {
 		max = 120
 	}
 	for _, c := range QqSmartboxItems(cfg, artist, 3) {
-		// smartbox 是按歌名搜的，同名歌/翻唱会返回别的歌手；不核对歌手就把
-		// 别人的专辑列表写进这个艺人的缓存，后续 15 分钟都会串。
-		if strings.TrimSpace(c.Artist) != "" && core.PSim(artist, c.Artist) < 0.5 {
+		// smartbox 是按歌名搜的，同名歌/翻唱会返回别的歌手，不核对歌手就会把
+		// 别人的专辑写进这个艺人的缓存，后续 15 分钟都串。空歌手同样要拦：
+		// 那不是「没法核对」而是「没核对」，放行等于谁来都能顶替。
+		if strings.TrimSpace(c.Artist) == "" || core.PSim(artist, c.Artist) < 0.5 {
 			continue
 		}
 		det := QqSongDetail(cfg, c.ID)

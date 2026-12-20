@@ -385,7 +385,9 @@ func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
 		}
 	}
 	if err := r.writeDoneMark(dst, audio, t, dur); err != nil {
-		// 标记写失败不回滚已提交的音频：留待下次续切时按冲突重切；只记日志由调用方感知。
+		// 标记写失败不回滚已提交的音频：留待下次续切时按冲突重切。但不能静默——
+		// 用户看到的是「切过了却没标记」，下次续切会当成新曲再切一遍。
+		store.Logf("WARN", "CUE 完成标记写入失败: "+dst+" : "+err.Error())
 	}
 	return nil
 }

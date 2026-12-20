@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,9 +29,19 @@ func TestAvioHelperProcess(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "boom-avio")
 		os.Exit(3)
 	case "sleep":
-		// 故意睡得比超时阈值长很多：只有「Kill 真的生效」才会在阈值内返回。
-		// 30s 是为了和「-race 全量并行时可能几秒才起来」的冷启动区分开。
-		time.Sleep(30 * time.Second)
+		// 边睡边写心跳文件，睡够 30s 才自己退出：父测试不量墙钟，只看返回之后
+		// 心跳还长不长。这样「-race 全量并行时子进程几十秒才起来」也不会假红。
+		beat := os.Getenv("AVIO_HELPER_BEAT")
+		deadline := time.Now().Add(30 * time.Second)
+		for time.Now().Before(deadline) {
+			if beat != "" {
+				if f, err := os.OpenFile(beat, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+					_, _ = f.Write([]byte("x"))
+					_ = f.Close()
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 		os.Exit(0)
 	}
 	os.Exit(0)
@@ -57,17 +68,30 @@ func TestRunCollectsStdout(t *testing.T) {
 func TestRunTimeoutKillsProcess(t *testing.T) {
 	t.Setenv("AVIO_WANT_HELPER", "1")
 	t.Setenv("AVIO_HELPER", "sleep")
-	start := time.Now()
+	beat := filepath.Join(t.TempDir(), "beat")
+	t.Setenv("AVIO_HELPER_BEAT", beat)
 	_, err := Run(os.Args[0], 200*time.Millisecond, helperArgs()...)
 	if err == nil || !strings.Contains(err.Error(), "timeout") {
 		t.Fatalf("超时应返回 timeout 错误，实际 %v", err)
 	}
-	// 断言只看「有没有杀掉」：Run 内部是先 Start 再起超时计时器，进程启动耗时
-	// （Windows 冷启动 + 杀毒扫描 + 并发抢 IO）不受 200ms 约束。子进程故意睡 30s，
-	// 所以只要在 15s 内返回就说明 Kill 生效；阈值按 -race 全量并行的冷启动留量。
-	if d := time.Since(start); d > 15*time.Second {
-		t.Fatalf("超时后必须杀掉子进程，实际耗时 %v", d)
+	// 断言的语义是「Kill 真的生效」，所以看子进程返回后心跳文件还长不长。
+	// 以前这里卡 15 秒墙钟：Windows 冷启动 + 杀毒扫描 + -race 全量并行时，
+	// 光把 helper 拉起来就能超过阈值，测试会假红（r23 P3-11）。
+	before := beatSize(beat)
+	time.Sleep(700 * time.Millisecond)
+	if after := beatSize(beat); after != before {
+		t.Fatalf("超时后子进程仍在写心跳：%d → %d 字节", before, after)
 	}
+}
+
+// beatSize 读心跳文件大小。文件不存在当 0：说明子进程还没起来就被杀了，
+// 同样证明它没活着。
+func beatSize(p string) int64 {
+	st, err := os.Stat(p)
+	if err != nil {
+		return 0
+	}
+	return st.Size()
 }
 
 func TestRunPropagatesStartFailure(t *testing.T) {

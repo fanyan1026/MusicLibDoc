@@ -37,6 +37,10 @@ func (c *scanCtx) scanWorker(jobsCh <-chan scanJob, results chan<- scanJob, pace
 func (c *scanCtx) startPoolGoroutines(jobsCh chan scanJob, results chan scanJob, pending []string, shouldStop func() bool, workers int, pace *paceGovernor, paceCtx context.Context) {
 	var wg sync.WaitGroup
 	wg.Add(workers)
+	// workersGone 在所有 worker 都退出后关闭。喂料是阻塞式发送，worker 全崩之后
+	// 它会永久堵在 jobsCh 上、连着整个 audio 切片泄漏，必须有个信号能打断它。
+	// 「全都退出」= wg.Wait() 返回，不需要自己数人头（也就不必把 workers 转 int32）。
+	workersGone := make(chan struct{})
 	for w := 0; w < workers; w++ {
 		go c.guardWorker("扫描工作线程", &wg, func() {
 			c.scanWorker(jobsCh, results, pace, paceCtx)
@@ -45,6 +49,8 @@ func (c *scanCtx) startPoolGoroutines(jobsCh chan scanJob, results chan scanJob,
 	go func() {
 		defer store.RecoverLog("扫描收尾", nil)
 		wg.Wait()
+		// 先放喂料，再关结果：worker 全没时喂料正卡在发送上。
+		close(workersGone)
 		close(results)
 	}()
 	go func() {
@@ -55,7 +61,7 @@ func (c *scanCtx) startPoolGoroutines(jobsCh chan scanJob, results chan scanJob,
 			atomic.AddInt32(&c.poolPanics, 1)
 			close(jobsCh)
 		})
-		feedScanJobs(jobsCh, pending, shouldStop, c.budget)
+		feedScanJobs(jobsCh, pending, workersGone, shouldStop, c.budget)
 	}()
 }
 

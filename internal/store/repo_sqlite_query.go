@@ -393,7 +393,9 @@ func memoryTrackLess(a, b core.Obj) bool {
 func collectMemoryTracks(db core.Obj, q TrackPageQuery) ([]core.Obj, []core.Obj) {
 	tracks, _ := db["tracks"].(core.Obj)
 	dir := normDir(q.Dir)
-	needle := strings.ToLower(strings.TrimSpace(q.Q))
+	// 口径必须跟 SQLite 路径（:124）和 matchBaseTrack 的 haystack 一把尺：
+	// 那边都折了全角，needle 只小写的话输入全角「ＡＢ」在内存回退里永远搜不到。
+	needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q)))
 	var all, filtered []core.Obj
 	for _, v := range tracks {
 		rec, ok := v.(core.Obj)

@@ -104,6 +104,30 @@ function combineSignal(signal: AbortSignal | undefined, ms: number) {
   };
 }
 
+/** combineSignal 的返回句柄：api / getText 的失败归类共用这一份。 */
+type SignalGuard = ReturnType<typeof combineSignal>;
+
+/**
+ * fetch 或读正文失败时归类：调用方取消、超时、连不上。
+ * 超时与取消都会表现成 AbortError，只能靠 guard 上的标记区分。
+ */
+function transportError(
+  e: unknown,
+  signal: AbortSignal | undefined,
+  guard: SignalGuard,
+  path: string,
+  url: string,
+  timeoutMs: number,
+): ApiError {
+  if (signal?.aborted) {
+    return new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");
+  }
+  if (guard.isTimeout()) return timeoutError(path, timeoutMs);
+  const err = (e as Error).message;
+  const raw = `连不上服务：${url}（${err}）`;
+  return new ApiError(t("连不上服务：{url}（{err}）", { url, err }), 0, "network", { url }, raw);
+}
+
 function timeoutError(path: string, timeoutMs: number): ApiError {
   const seconds = Math.max(1, Math.round(timeoutMs / 1000));
   const raw = `请求超时（${seconds} 秒）：${path}`;
@@ -123,69 +147,73 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   };
   if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
 
-  let res: Response;
+  // 整个「请求 + 读正文 + 解析」都在 guard 的保护下：超时定时器直到这里才清，
+  // 否则响应头回来了、正文卡住时没有任何超时保护（r23 P2-02）。
   try {
-    res = await fetch(url, init);
-  } catch (e) {
-    if (opts.signal?.aborted) {
-      throw new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");
+    let res: Response;
+    try {
+      res = await fetch(url, init);
+    } catch (e) {
+      throw transportError(e, opts.signal, guard, path, url, timeoutMs);
     }
-    if (guard.isTimeout()) throw timeoutError(path, timeoutMs);
-    const err = (e as Error).message;
-    const raw = `连不上服务：${url}（${err}）`;
-    throw new ApiError(t("连不上服务：{url}（{err}）", { url, err }), 0, "network", { url }, raw);
-  } finally {
-    guard.done();
-  }
 
-  const ct = res.headers.get("content-type") || "";
-  const jsonish = ct.includes("application/json") || ct.includes("+json");
-  if (res.ok && !jsonish) {
-    // 反代/网关在会话失效或异常时返回 200 HTML（登录页/错误页），不能当成成功空对象：
-    // 否则曲库变空、详情永久 loading、任务轮询静默停止。
-    const raw = `服务返回了非 JSON 响应（HTTP ${res.status}）：${path}`;
-    throw new ApiError(t("服务返回了非 JSON 响应（HTTP {status}）：{path}", { status: res.status, path }),
-      res.status, "bad_response", { path }, raw);
-  }
-
-  let data: Record<string, unknown> = {};
-  try {
-    data = (await res.json()) as Record<string, unknown>;
-  } catch {
-    if (res.ok) {
+    const ct = res.headers.get("content-type") || "";
+    const jsonish = ct.includes("application/json") || ct.includes("+json");
+    if (res.ok && !jsonish) {
+      // 反代/网关在会话失效或异常时返回 200 HTML（登录页/错误页），不能当成成功空对象：
+      // 否则曲库变空、详情永久 loading、任务轮询静默停止。
       const raw = `服务返回了非 JSON 响应（HTTP ${res.status}）：${path}`;
       throw new ApiError(t("服务返回了非 JSON 响应（HTTP {status}）：{path}", { status: res.status, path }),
         res.status, "bad_response", { path }, raw);
     }
-    data = {};
-  }
 
-  if (res.status === 401) {
-    // 会话过期或改过密码：回登录页（带上反代前缀）。
-    location.replace((API_BASE || "") + "/login.html");
-    throw new ApiError(t("未登录或登录已过期"), 401, "unauthorized", {}, "未登录或登录已过期");
+    let data: Record<string, unknown> = {};
+    try {
+      data = (await res.json()) as Record<string, unknown>;
+    } catch (e) {
+      // 正文读到一半超时/被取消，也会让 json() 抛错：这两种必须按语义报，
+      // 说成「非 JSON 响应」会把真正原因藏掉。
+      if (guard.isTimeout()) throw timeoutError(path, timeoutMs);
+      if (opts.signal?.aborted) {
+        throw new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");
+      }
+      if (res.ok) {
+        const raw = `服务返回了非 JSON 响应（HTTP ${res.status}）：${path}`;
+        throw new ApiError(t("服务返回了非 JSON 响应（HTTP {status}）：{path}", { status: res.status, path }),
+          res.status, "bad_response", { path }, raw);
+      }
+      data = {};
+    }
+
+    if (res.status === 401) {
+      // 会话过期或改过密码：回登录页（带上反代前缀）。
+      location.replace((API_BASE || "") + "/login.html");
+      throw new ApiError(t("未登录或登录已过期"), 401, "unauthorized", {}, "未登录或登录已过期");
+    }
+    if (res.status >= 500) {
+      // 反代/网关把后端异常换成 HTML 错误页时，json 解析会失败，这里给一句人话。
+      const code = String(data.code || "server");
+      const raw = String(data.error || "") || `服务端出错（HTTP ${res.status}）：${path}`;
+      const params: Record<string, unknown> = {
+        ...((data.params as Record<string, unknown>) || {}),
+        status: res.status,
+        path,
+      };
+      const msg = data.error
+        ? localizedApiMessage(raw, code, params)
+        : t("服务端出错（HTTP {status}）：{path}", { status: res.status, path });
+      throw new ApiError(msg, res.status, code, params, raw);
+    }
+    if (!res.ok || (typeof data.error === "string" && data.error)) {
+      const raw = String(data.error || `HTTP ${res.status}`);
+      const code = String(data.code || "");
+      const params = (data.params as Record<string, unknown>) || {};
+      throw new ApiError(localizedApiMessage(raw, code, params), res.status, code, params, raw);
+    }
+    return data as T;
+  } finally {
+    guard.done();
   }
-  if (res.status >= 500) {
-    // 反代/网关把后端异常换成 HTML 错误页时，json 解析会失败，这里给一句人话。
-    const code = String(data.code || "server");
-    const raw = String(data.error || "") || `服务端出错（HTTP ${res.status}）：${path}`;
-    const params: Record<string, unknown> = {
-      ...((data.params as Record<string, unknown>) || {}),
-      status: res.status,
-      path,
-    };
-    const msg = data.error
-      ? localizedApiMessage(raw, code, params)
-      : t("服务端出错（HTTP {status}）：{path}", { status: res.status, path });
-    throw new ApiError(msg, res.status, code, params, raw);
-  }
-  if (!res.ok || (typeof data.error === "string" && data.error)) {
-    const raw = String(data.error || `HTTP ${res.status}`);
-    const code = String(data.code || "");
-    const params = (data.params as Record<string, unknown>) || {};
-    throw new ApiError(localizedApiMessage(raw, code, params), res.status, code, params, raw);
-  }
-  return data as T;
 }
 
 export function get<T>(path: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
@@ -211,32 +239,37 @@ export function post<T>(path: string, body: unknown = {}, timeoutMs?: number): P
 export async function getText(path: string, signal?: AbortSignal): Promise<string> {
   const url = apiUrl(path);
   const guard = combineSignal(signal, DEFAULT_TIMEOUT_MS);
-  let res: Response;
   try {
-    res = await fetch(url, { headers: { Accept: "text/plain" }, signal: guard.signal });
-  } catch (e) {
-    if (signal?.aborted) {
-      throw new ApiError(t("请求已取消"), 0, "aborted", { path }, "请求已取消");
+    let res: Response;
+    try {
+      res = await fetch(url, { headers: { Accept: "text/plain" }, signal: guard.signal });
+    } catch (e) {
+      throw transportError(e, signal, guard, path, url, DEFAULT_TIMEOUT_MS);
     }
-    if (guard.isTimeout()) throw timeoutError(path, DEFAULT_TIMEOUT_MS);
-    const err = (e as Error).message;
-    const raw = `连不上服务：${url}（${err}）`;
-    throw new ApiError(t("连不上服务：{url}（{err}）", { url, err }), 0, "network", { url }, raw);
+    if (res.status === 401) {
+      location.replace((API_BASE || "") + "/login.html");
+      throw new ApiError(t("未登录或登录已过期"), 401, "unauthorized", {}, "未登录或登录已过期");
+    }
+    if (!res.ok) {
+      const raw = `服务端出错（HTTP ${res.status}）：${path}`;
+      throw new ApiError(
+        t("服务端出错（HTTP {status}）：{path}", { status: res.status, path }),
+        res.status, "text", { path }, raw,
+      );
+    }
+    try {
+      return await res.text();
+    } catch (e) {
+      // 正文读取同样受超时/取消保护（r23 P2-02）。
+      if (guard.isTimeout()) throw timeoutError(path, DEFAULT_TIMEOUT_MS);
+      if (signal?.aborted) {
+        throw new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");
+      }
+      throw transportError(e, signal, guard, path, url, DEFAULT_TIMEOUT_MS);
+    }
   } finally {
     guard.done();
   }
-  if (res.status === 401) {
-    location.replace((API_BASE || "") + "/login.html");
-    throw new ApiError(t("未登录或登录已过期"), 401, "unauthorized", {}, "未登录或登录已过期");
-  }
-  if (!res.ok) {
-    const raw = `服务端出错（HTTP ${res.status}）：${path}`;
-    throw new ApiError(
-      t("服务端出错（HTTP {status}）：{path}", { status: res.status, path }),
-      res.status, "text", { path }, raw,
-    );
-  }
-  return res.text();
 }
 
 /** 轮询一个后台任务直到它结束：单张动作（匹配专辑这类）要能直接报结果，

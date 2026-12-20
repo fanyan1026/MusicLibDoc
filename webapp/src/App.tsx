@@ -4,7 +4,8 @@
  * 布局的所有权都在这里：哪个入口算选中、左侧列表显示哪个、内容区渲染哪个页面，
  * 全部由路由决定（HashRouter），页面组件不参与「显示/隐藏谁」的判断。
  */
-import { cloneElement, Suspense, useEffect, useMemo, useState } from "react";
+import { cloneElement, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { NavLink, Route, Routes, useLocation, useNavigate, useOutlet, useSearchParams } from "react-router-dom";
 import { JobBar, Toasts } from "./components";
 import { post } from "./api/client";
@@ -23,6 +24,7 @@ import LosslessView from "./views/LosslessView";
 import JobsView from "./views/JobsView";
 import SettingsView from "./views/SettingsView";
 import { t as __t, trJobMessage } from "./i18n";
+import { placeAnchoredMenu } from "./ui/anchoredMenu";
 
 type NavItem = { to: string; label: string; icon: JSX.Element; list?: boolean };
 
@@ -378,7 +380,11 @@ function Shell() {
     if (viewer && pathname === "/dirs") navigate("/albums", { replace: true });
   }, [viewer, pathname, navigate]);
   // 扫描按钮旁边的小菜单：增量扫描 / 强制重新扫描（全量）。
-  const [scanMenu, setScanMenu] = useState(false);
+  // 顶栏带 backdrop-filter，会把子元素的浮层裁在顶栏自己的盒子里；正文里
+  // position: relative 的卡片（如入库统计的 .stat-card）又会盖在顶栏子树之上。
+  // 所以和 MoreMenu 一样：portal 到 body、fixed 定位、按按钮位置夹进视口。
+  const [scanPos, setScanPos] = useState<{ top: number; left: number } | null>(null);
+  const scanAnchor = useRef<HTMLButtonElement | null>(null);
   // 手机窄屏：左栏藏起来，九项搬到页面底部横向导航；前面几页的“列表”改成底部抽屉。
   const [sheet, setSheet] = useState<"" | "list" | "more">("");
   const sheetLabel = pathname.startsWith("/dirs")
@@ -413,12 +419,36 @@ function Shell() {
     }
   };
 
+  // 菜单尺寸与 .scan-menu 的 CSS 保持一致：宽 240，两条各两行 + 内边距约 132。
+  const placeScan = () => {
+    const el = scanAnchor.current;
+    if (!el) return;
+    setScanPos(
+      placeAnchoredMenu(el.getBoundingClientRect(), { w: 240, h: 132 }, { w: window.innerWidth, h: window.innerHeight }),
+    );
+  };
+
   useEffect(() => {
-    if (!scanMenu) return;
-    const close = () => setScanMenu(false);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, [scanMenu]);
+    if (!scanPos) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node | null;
+      if (scanAnchor.current?.contains(t)) return;
+      if (t && (t as HTMLElement).closest?.(".scan-menu")) return;
+      setScanPos(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setScanPos(null);
+    const close = () => setScanPos(null);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [scanPos]);
 
   const startAuto = async () => {
     try {
@@ -496,7 +526,7 @@ function Shell() {
           <div className="topbar-primary">
             {!viewer ? (
               <>
-            <div className="scan-ctl" onClick={(e) => e.stopPropagation()}>
+            <div className="scan-ctl">
               <button
                 className={`btn scan-main${scanning ? " scanning" : ""}`}
                 disabled={scanning}
@@ -506,41 +536,45 @@ function Shell() {
                 {scanning ? __t("扫描中 {pct}%", { pct: scanPct }) : __t("扫描音乐库")}
               </button>
               <button
+                ref={scanAnchor}
                 className="btn scan-caret"
                 disabled={scanning}
                 title={__t("更多扫描选项")}
                 aria-haspopup="menu"
-                aria-expanded={scanMenu}
-                onClick={() => setScanMenu((v) => !v)}
+                aria-expanded={!!scanPos}
+                onClick={() => (scanPos ? setScanPos(null) : placeScan())}
               >
                 ▾
               </button>
-              {scanMenu ? (
-                <div className="scan-menu" role="menu">
-                  <button
-                    className="scan-menu-item"
-                    role="menuitem"
-                    onClick={() => {
-                      setScanMenu(false);
-                      void startScan(false);
-                    }}
-                  >
-                    <strong>{__t("增量扫描")}</strong>
-                    <span>{__t("只处理新增和变更的文件，快")}</span>
-                  </button>
-                  <button
-                    className="scan-menu-item"
-                    role="menuitem"
-                    onClick={() => {
-                      setScanMenu(false);
-                      void startScan(true);
-                    }}
-                  >
-                    <strong>{__t("强制重新扫描")}</strong>
-                    <span>{__t("忽略已有索引，整库全量重扫，较慢")}</span>
-                  </button>
-                </div>
-              ) : null}
+              {scanPos
+                ? createPortal(
+                    <div className="scan-menu" role="menu" style={{ top: scanPos.top, left: scanPos.left }}>
+                      <button
+                        className="scan-menu-item"
+                        role="menuitem"
+                        onClick={() => {
+                          setScanPos(null);
+                          void startScan(false);
+                        }}
+                      >
+                        <strong>{__t("增量扫描")}</strong>
+                        <span>{__t("只处理新增和变更的文件，快")}</span>
+                      </button>
+                      <button
+                        className="scan-menu-item"
+                        role="menuitem"
+                        onClick={() => {
+                          setScanPos(null);
+                          void startScan(true);
+                        }}
+                      >
+                        <strong>{__t("强制重新扫描")}</strong>
+                        <span>{__t("忽略已有索引，整库全量重扫，较慢")}</span>
+                      </button>
+                    </div>,
+                    document.body,
+                  )
+                : null}
             </div>
             <button className="btn primary" onClick={() => void startAuto()}>
               {__t("全自动整理")}</button>

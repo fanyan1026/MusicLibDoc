@@ -214,11 +214,11 @@ button {
   color: var(--accent);
 }
 
+/* 菜单 portal 到 body、按按钮位置 fixed 定位（见 App.tsx placeScan）：
+   顶栏带 backdrop-filter，挂在顶栏里的浮层会被裁在顶栏盒子里，正文的定位卡片也会盖住它。 */
 .scan-menu {
-  position: absolute;
-  z-index: 40;
-  top: calc(100% + 6px);
-  right: 0;
+  position: fixed;
+  z-index: 60;
   display: flex;
   flex-direction: column;
   min-width: 240px;

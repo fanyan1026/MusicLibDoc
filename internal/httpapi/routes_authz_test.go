@@ -225,21 +225,113 @@ func TestEveryAPIRouteIsClassified(t *testing.T) {
 
 // TestDualMethodHandlersCheckMethod 双方法接口的写分支必须自己查方法：
 // 它们不在 postOnlyAPIs 里，路由层不会替它们拦非 POST。
+//
+// 判定走 AST 而不是在源码文本里找 "r.Method"：注释、字符串、日志文案里出现这几个
+// 字符都能让文本匹配通过，而真正决定分支的是「拿请求的 Method 去比较 / 做 switch」
+// 这个语法结构（r23 P3-10）。
 func TestDualMethodHandlersCheckMethod(t *testing.T) {
-	routes, bodies := parseAPIRoutes(t)
+	routes, _ := parseAPIRoutes(t)
+	decls := parseHandlerDecls(t)
 	for _, r := range routes {
 		if !apiDualMethodAPIs[r.path] {
 			continue
 		}
-		body, ok := bodies[r.handler]
+		fd, ok := decls[r.handler]
 		if !ok {
 			t.Errorf("%s 的处理器 %s 没找到函数体", r.path, r.handler)
 			continue
 		}
-		if !strings.Contains(body, "r.Method") {
-			t.Errorf("%s 走 %s，但函数体里没有检查 r.Method：GET 会一路走到写分支", r.path, r.handler)
+		req := firstRequestParam(fd)
+		if req == "" {
+			t.Errorf("%s 的处理器 %s 没有 *http.Request 形参，无法按方法分流", r.path, r.handler)
+			continue
+		}
+		if !hasMethodBranch(fd, req) {
+			t.Errorf("%s 走 %s，但函数体里没有拿 %s.Method 做过比较或 switch：GET 会一路走到写分支",
+				r.path, r.handler, req)
 		}
 	}
+}
+
+// parseHandlerDecls 解析本包生产代码，按函数名取 AST（含函数体）。
+func parseHandlerDecls(t *testing.T) map[string]*ast.FuncDecl {
+	t.Helper()
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("读取包目录失败: %v", err)
+	}
+	fset := token.NewFileSet()
+	out := map[string]*ast.FuncDecl{}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Clean(name)) // #nosec G304 -- 只读本包目录下的 .go 源文件
+		if err != nil {
+			t.Fatalf("读取 %s 失败: %v", name, err)
+		}
+		f, err := parser.ParseFile(fset, name, src, 0)
+		if err != nil {
+			t.Fatalf("解析 %s 失败: %v", name, err)
+		}
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil {
+				out[fd.Name.Name] = fd
+			}
+		}
+	}
+	return out
+}
+
+// firstRequestParam 取第一个 *http.Request 形参的名字。
+func firstRequestParam(fd *ast.FuncDecl) string {
+	if fd.Type.Params == nil {
+		return ""
+	}
+	for _, fld := range fd.Type.Params.List {
+		star, ok := fld.Type.(*ast.StarExpr)
+		if !ok {
+			continue
+		}
+		sel, ok := star.X.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Request" {
+			continue
+		}
+		if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "http" && len(fld.Names) > 0 {
+			return fld.Names[0].Name
+		}
+	}
+	return ""
+}
+
+// hasMethodBranch 判断函数体里有没有拿 <req>.Method 做比较（== / !=）或 switch 标签。
+func hasMethodBranch(fd *ast.FuncDecl, req string) bool {
+	found := false
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.BinaryExpr:
+			if isReqMethod(x.X, req) || isReqMethod(x.Y, req) {
+				found = true
+			}
+		case *ast.SwitchStmt:
+			if x.Tag != nil && isReqMethod(x.Tag, req) {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// isReqMethod 判断表达式是不是 <req>.Method。
+func isReqMethod(e ast.Expr, req string) bool {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Method" {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && id.Name == req
 }
 
 // TestPostOnlyAPIsRejectEveryNonPostMethod 覆盖整张 postOnlyAPIs：

@@ -410,14 +410,25 @@ func scanWorkerCount(cfg Obj) int {
 }
 
 // feedScanJobs 按顺序投喂音频路径；取消时先关预算再关队列。
-func feedScanJobs(jobsCh chan<- scanJob, audio []string, shouldStop func() bool, budget *memBudget) {
+// workersGone 在 worker 全部退出后关闭：发送是阻塞的，worker 崩光之后必须能被
+// 它打断，否则喂料 goroutine 会永久堵在 jobsCh 上、连带整个 audio 切片泄漏。
+func feedScanJobs(jobsCh chan<- scanJob, audio []string, workersGone <-chan struct{}, shouldStop func() bool, budget *memBudget) {
 	stopped := false
 	for i, a := range audio {
 		if shouldStop != nil && shouldStop() {
 			stopped = true
 			break
 		}
-		jobsCh <- scanJob{idx: i, path: a}
+		select {
+		case jobsCh <- scanJob{idx: i, path: a}:
+		case <-workersGone:
+			// 已经没有 worker 会取任务了：guardWorker 已记过 poolPanics，
+			// runPool 会把本次扫描判成残缺、任务层放弃提交。
+			Logf("ERROR", "扫描 worker 全部退出，停止喂料")
+			budget.Close()
+			close(jobsCh)
+			return
+		}
 	}
 	if stopped {
 		// 取消后先关预算再关队列：正在等内存的 worker 会立刻返回 0 退出，

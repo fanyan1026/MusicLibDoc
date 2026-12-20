@@ -55,8 +55,10 @@ func parseKuwoRows(body []byte) []map[string]interface{} {
 const maxTrackSeconds = 24 * 3600
 
 func kuwoSeconds(v interface{}) float64 {
+	// 两条分支都要过 saneSeconds：数字型字段（duration/number）里同样可能是
+	// NaN/Inf，NumOr 不比 ParseFloat 更安全，漏过一条就写出 [NaN:NaN] 时间轴。
 	if f := core.NumOr(v, 0); f > 0 {
-		return f
+		return saneSeconds(f)
 	}
 	f, err := strconv.ParseFloat(strings.TrimSpace(core.Str(v)), 64)
 	if err != nil {
