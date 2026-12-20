@@ -12,11 +12,6 @@ import (
 	"strings"
 )
 
-func GatewayUser(r *http.Request) string {
-	id, _ := gatewayIdentity(r)
-	return id.UserID
-}
-
 // GatewayAdmin 只放行飞牛管理员或配置里的 gateway_admins 白名单。
 // allUsers=true 只影响桌面图标是否可见，不再等于“所有网关用户都是管理员”。
 func GatewayAdmin(r *http.Request) bool {
@@ -63,18 +58,12 @@ func ViewerReadOnly(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/api/logs", "/api/cookie/check", "/api/netprobe", "/api/audit":
+	case "/api/logs", "/api/audit":
 		return false
 	case "/api/track/spectrum", "/api/track/fullspectrum":
 		// 频谱接口会调用 ffmpeg/ffprobe 解码音频并做 FFT，全曲谱面单次要算
 		// 1–5 秒且串行占用唯一槽位；只读访客反复请求会拖慢 NAS，不开放。
 		return false
-	case "/api/sources":
-		// 带 probe=1 会并发探测所有歌词源并最长占用 45 秒：属于出网副作用，
-		// 与 netprobe 同级，只读访客不能触发；不带 probe 的只读源列表仍放行。
-		if strings.TrimSpace(r.URL.Query().Get("probe")) != "" {
-			return false
-		}
 	}
 	// 写接口一律不给访客：即使某个处理器漏了 RequireWrite，只要它在写接口清单里，
 	// 只读访客也进不去。
@@ -137,11 +126,19 @@ var postOnlyAPIs = map[string]bool{
 	"/api/artist-aliases/suggest": true,
 	"/api/cache/clear":            true,
 	"/api/lossless":               true,
+	// 出网副作用：以前挂在 GET 上，一张 <img src> 就能让管理员浏览器替他发起
+	// 多平台检索/探测（还能把 album_versions 队列堆到 8 个上限）。
+	"/api/album/versions": true,
+	"/api/sources/probe":  true,
+	"/api/netprobe":       true,
+	// Cookie 体检同样只接受 POST：它会带着已保存的凭据对外发请求，且处理器
+	// 自己就拒非 POST。以前登记在「只读」清单里，GET 侧没有任何路由层拦截，
+	// 授权矩阵也漏掉了它。
+	"/api/cookie/check": true,
 	// 新增写接口：漏在这里就等于给只读访客留了 GET 触发口，必须与处理器里的
 	// RequireWrite 双保险。
-	"/api/organize/run":           true,
-	"/api/organize/one":           true,
-	"/api/organize/tags":          true,
+	"/api/organize/run": true,
+	"/api/organize/one": true, "/api/organize/tags": true,
 	"/api/organize/tags/batch":    true,
 	"/api/cue/split":              true,
 	"/api/cue/tag":                true,

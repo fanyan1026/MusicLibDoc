@@ -15,12 +15,7 @@ import (
 // 取消/30 分钟看门狗都终止不了探测阶段。
 const probeTimeout = 30 * time.Second
 
-// ProbeDuration 取整轨总时长（秒），兼容不关心取消的旧调用方。
-func ProbeDuration(audioPath string) float64 {
-	return ProbeDurationCtx(context.Background(), audioPath)
-}
-
-// ProbeDurationCtx 同 ProbeDuration，但响应 ctx 取消并带独立超时。
+// ProbeDurationCtx 取整轨总时长（秒），响应 ctx 取消并带独立超时。
 // ffprobe 不可用时退回解析 ffmpeg 的「Duration: 00:04:12.34」输出——
 // 缺 ffprobe 的 NAS 上不至于整条链路失效。
 func ProbeDurationCtx(ctx context.Context, audioPath string) float64 {

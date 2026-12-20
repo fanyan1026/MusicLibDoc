@@ -15,20 +15,15 @@ import (
 func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 	initFixTagsTestDB(t)
 	p := filepath.Join(t.TempDir(), "song.mp3")
-	body := append(media.TextFrame("TIT2", "无度"), media.TextFrame("TPE1", "旧歌手")...)
-	body = append(body, media.TextFrame("TALB", "旧专辑")...)
+	body := append(media.TextFrameVersion(3, "TIT2", "无度"), media.TextFrameVersion(3, "TPE1", "旧歌手")...)
+	body = append(body, media.TextFrameVersion(3, "TALB", "旧专辑")...)
 	if err := os.WriteFile(p, id3v23(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	aid := "album-locked"
-	if err := store.DbWrite(func(db Obj) {
-		albums, _ := db["albums"].(Obj)
-		if albums == nil {
-			albums = Obj{}
-			db["albums"] = albums
-		}
-		albums[aid] = Obj{"name": "平台专辑", "artist": "平台歌手"}
+	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.SetAlbum(aid, Obj{"name": "平台专辑", "artist": "平台歌手"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +35,8 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 		t.Fatal("前置条件：该曲目应处于歌词锁定状态")
 	}
 
-	tagged, _, failed, cancelled := albummeta.ScrapeAudioTagsFor(nil, Obj{}, []Obj{track},
-		func(Obj) bool { return true }, nil, false)
+	tagged, _, failed, cancelled := albummeta.ScrapeAudioTagsRange(nil, Obj{}, []Obj{track},
+		func(Obj) bool { return true }, nil, false, 0, 100)
 	if cancelled || failed > 0 {
 		t.Fatalf("刮削异常：failed=%d cancelled=%v", failed, cancelled)
 	}
@@ -66,21 +61,16 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 func TestScrapeTagsDryRunCountsLockedTrack(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-locked-dry"
-	if err := store.DbWrite(func(db Obj) {
-		albums, _ := db["albums"].(Obj)
-		if albums == nil {
-			albums = Obj{}
-			db["albums"] = albums
-		}
-		albums[aid] = Obj{"name": "平台专辑", "artist": "平台歌手"}
+	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.SetAlbum(aid, Obj{"name": "平台专辑", "artist": "平台歌手"})
 	}); err != nil {
 		t.Fatal(err)
 	}
 	track := Obj{"id": "t2", "album_id": aid, "name": "song.mp3", "path": "/nonexist/song.mp3",
 		"tag_writable": true, "title": "无度", "artist": "旧歌手", "album_name": "旧专辑",
 		"instrumental": true, "manual": Obj{"instrumental": true}}
-	tagged, _, failed, _ := albummeta.ScrapeAudioTagsFor(nil, Obj{}, []Obj{track},
-		func(Obj) bool { return true }, nil, true)
+	tagged, _, failed, _ := albummeta.ScrapeAudioTagsRange(nil, Obj{}, []Obj{track},
+		func(Obj) bool { return true }, nil, true, 0, 100)
 	if failed > 0 || tagged != 1 {
 		t.Fatalf("预检应计入歌词锁定曲目，tagged=%d failed=%d", tagged, failed)
 	}

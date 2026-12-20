@@ -55,7 +55,7 @@ func RunAutoScrapeCycle() {
 
 // autoScrapePhaseScan 起一轮增量扫描并等它结束；返回 false 表示本轮跳过。
 func autoScrapePhaseScan() bool {
-	scanJob := StartScan(nil, false, "自动刮削 · 扫描", "std")
+	scanJob := StartScan(false, "自动刮削 · 扫描", "std")
 	if scanJob == nil {
 		msg := "已有扫描任务在进行，本轮跳过"
 		setAutoScrapeState("scan_busy", msg, autoStatePart("auto_scan_busy", msg, nil))
@@ -226,7 +226,7 @@ func MarkAutoResult(ids []string) error {
 			if t == nil {
 				continue
 			}
-			next := CopyObj(t)
+			next := core.CopyObj(t)
 			sig := core.Str(next["sig"])
 			// try 累加：auto_try_sig 锚定"当前文件版本是否为同一个"。
 			// 文件被重写后 sig 变化 → try 重置为 1，清掉上代遗留的 auto_sig，
@@ -330,7 +330,7 @@ func MarkAutoSeen(ids []string) error {
 			if t == nil {
 				continue
 			}
-			next := CopyObj(t)
+			next := core.CopyObj(t)
 			next["auto_sig"] = core.Str(next["sig"])
 			next["auto_at"] = now
 			ch.SetTrack(id, next)
@@ -349,9 +349,6 @@ var autoStateThrottle = struct {
 
 // autoStateRepeatWindow 同一状态（status + summary 都没变）在这个窗口内只写一次。
 const autoStateRepeatWindow = 30 * time.Second
-
-// SetAutoScrapeState 记录状态与中文摘要（日志、老客户端和不支持结构化段的数据用）。
-func SetAutoScrapeState(status, summary string) { setAutoScrapeState(status, summary) }
 
 // autoStatePart 组装状态摘要里的一段：code 供前端按 @autoscrape/<code> 本地化，
 // message 是中文兜底（中文界面没有模板时直接显示它）。

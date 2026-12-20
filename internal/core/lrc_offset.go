@@ -73,7 +73,7 @@ func FoldLRCOffset(text string, offsetMS int) string {
 	lines := strings.Split(text, "\n")
 	out := make([]string, 0, len(lines))
 	for _, ln := range lines {
-		if m := metaTagRe.FindStringSubmatch(strings.TrimSpace(ln)); len(m) > 0 && strings.EqualFold(m[1], "offset") {
+		if m := MetaTagRe.FindStringSubmatch(strings.TrimSpace(ln)); len(m) > 0 && strings.EqualFold(m[1], "offset") {
 			continue
 		}
 		out = append(out, shiftTimeTags(ln, offsetMS))

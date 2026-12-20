@@ -3,7 +3,6 @@ package albummeta
 import (
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -175,17 +174,6 @@ func AlbumMetaKey(s string) string {
 }
 
 func runeLen(s string) int { return len([]rune(s)) }
-
-func atoi4(s string) int {
-	if len(s) < 4 {
-		return 0
-	}
-	n, err := strconv.Atoi(s[:4])
-	if err != nil {
-		return 0
-	}
-	return n
-}
 
 func AlbumDetailFor(cfg Obj, source, albumID string) *AlbumDetail {
 	albumID = strings.TrimSpace(albumID)
@@ -379,7 +367,7 @@ func albumPlatformFilter(platforms string) []string {
 		if src == nil || src.AlbumDetail == nil {
 			continue // 不认识或没有专辑能力的平台直接忽略，不再静默兜底
 		}
-		if !contains(plats, src.Label) {
+		if !core.Contains(plats, src.Label) {
 			plats = append(plats, src.Label)
 		}
 	}
@@ -468,7 +456,7 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 	var order []string
 	for _, t := range TrackList() {
 		aid := core.Str(t["album_id"])
-		if len(albumIDs) > 0 && !contains(albumIDs, aid) {
+		if len(albumIDs) > 0 && !core.Contains(albumIDs, aid) {
 			continue
 		}
 		if _, ok := local[aid]; !ok {

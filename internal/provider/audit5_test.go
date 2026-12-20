@@ -54,3 +54,19 @@ func TestHttpGetCtxRejectsRedirect(t *testing.T) {
 		t.Fatalf("错误应包含状态码与 Location: %v", err)
 	}
 }
+
+// POST 与 GET 同口径：入口 302 到登录页可以被跟随成 200 HTML，让空 Cookie
+// 重试与「鉴权失效」判定一起失效（r22 P3-11）。
+func TestPostJSONCtxRejectsRedirect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/login", http.StatusFound)
+	}))
+	defer srv.Close()
+	body, err := PostJSONCtx(context.Background(), Obj{}, srv.URL+"/api", []byte("{}"), nil, "sid=1")
+	if err == nil {
+		t.Fatalf("POST 3xx 应报错，实际拿到 %d 字节", len(body))
+	}
+	if !strings.Contains(err.Error(), "302") || !strings.Contains(err.Error(), "Location") {
+		t.Fatalf("错误应包含状态码与 Location: %v", err)
+	}
+}

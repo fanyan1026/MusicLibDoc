@@ -87,7 +87,7 @@ func annotateDuplicateLyrics(tracks []Obj, dirty map[string]bool) {
 	for _, t := range tracks {
 		byID[core.Str(t["id"])] = t
 	}
-	for _, hit := range DuplicateLyrics(tracks) {
+	for _, hit := range duplicateLyrics(tracks) {
 		t := byID[hit.ID]
 		if t == nil {
 			continue

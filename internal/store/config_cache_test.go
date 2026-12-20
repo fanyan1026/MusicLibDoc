@@ -158,3 +158,26 @@ func TestLogFallsBackToFileOnWarnAndSync(t *testing.T) {
 	}
 	closeLogSink()
 }
+
+// 级别大小写不该影响行为：小写 warn/error 以前不进立即刷盘分支，进程被强杀就丢。
+func TestLogLevelIsCaseInsensitive(t *testing.T) {
+	setupConfigDir(t)
+	Logf("warn", "小写告警要立刻可见")
+	b, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, "小写告警要立刻可见") {
+		t.Fatalf("小写 warn 应立刻落盘，实际：%q", s)
+	}
+	if !strings.Contains(s, "[WARN]") {
+		t.Fatalf("级别应统一成大写 WARN，实际：%q", s)
+	}
+	Logf("  Error  ", "前后空格也要归一")
+	b, _ = os.ReadFile(logFile)
+	if !strings.Contains(string(b), "[ERROR]") {
+		t.Fatalf("级别应去掉空白并转大写，实际：%q", b)
+	}
+	closeLogSink()
+}

@@ -158,12 +158,12 @@ func isMeaningfulLatin(text string) bool {
 
 const (
 	sameTsTol      = 0.06
-	bilingualGap   = 0.45
+	BilingualGap   = 0.45
 	inlineMin      = 5
 	pairCoverMin   = 0.12
 	inlineRatioMin = 0.35
 	inlineRatioMax = 2.0
-	dupTsTol       = sameTsTol
+	DupTsTol       = sameTsTol
 )
 
 func inlineRatioOk(latin, cjk string) bool {
@@ -360,7 +360,7 @@ func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 	}
 	merge := NormalizeBiMode(mode) == "merge"
 	raw := p.Entries
-	entries := dedupeNearDups(raw, dupTsTol)
+	entries := dedupeNearDups(raw, DupTsTol)
 	changed := len(raw) - len(entries)
 	lines, added := renderBilingualLines(entries, bilingualPairIndex(entries, gap), merge)
 	changed += added

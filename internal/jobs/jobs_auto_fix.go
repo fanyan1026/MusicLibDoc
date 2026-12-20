@@ -93,7 +93,7 @@ func (a *autoRun) fixOne(i, total int, id string, b *fixBatch) {
 		return
 	}
 	name := core.Str(rec["name"])
-	base := CopyObj(rec)
+	base := core.CopyObj(rec)
 	j.Tick(60+i*10/core.MaxInt(1, total), name)
 	acts := a.autoActs(rec)
 	if len(acts) == 0 {
@@ -131,7 +131,7 @@ func (a *autoRun) autoActs(rec core.Obj) []string {
 		if !a.actionAllowed(rec, f) {
 			continue
 		}
-		if !contains(acts, f) {
+		if !core.Contains(acts, f) {
 			acts = append(acts, f)
 		}
 	}
@@ -243,7 +243,7 @@ func (a *autoRun) formatOne(i, total int, t core.Obj, b *fmtBatch) {
 		return
 	}
 	name := core.Str(rec["name"])
-	base := CopyObj(rec)
+	base := core.CopyObj(rec)
 	a.j.Tick(70+i*10/core.MaxInt(1, total), name)
 	changed, err := FinalizeLocalLyric(rec, a.lyricOpt, a.dryRun)
 	if err != nil {

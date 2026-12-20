@@ -56,8 +56,8 @@ func (r *jsonRepo) Save(prev, next core.Obj) error {
 }
 
 // SaveChange 在 JSON 回退模式下把变更应用到当前库副本后整份写盘。
-func (r *jsonRepo) SaveChange(prev core.Obj, ch *Change) error {
-	next := cloneDB(prev)
+func (r *jsonRepo) SaveChange(base core.Obj, ch *Change) error {
+	next := cloneDB(base)
 	if next == nil {
 		next = core.Obj{}
 	}

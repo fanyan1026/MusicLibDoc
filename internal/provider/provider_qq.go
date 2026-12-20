@@ -40,19 +40,6 @@ func QqLoginUin(cfg Obj) string {
 	return QqLoginUinFromCookie(ProviderCookie(cfg, "qq"))
 }
 
-// qqMusicKeyCreatedAt 从 Cookie 里读 QQ 音乐登录密钥的创建时间（秒）。
-func QqMusicKeyCreatedAt(ck string) int64 {
-	m := regexp.MustCompile(`(?:^|;\s*)psrf_musickey_createtime=(\d+)`).FindStringSubmatch(ck)
-	if len(m) < 2 {
-		return 0
-	}
-	v, err := strconv.ParseInt(m[1], 10, 64)
-	if err != nil {
-		return 0
-	}
-	return v
-}
-
 // qqCookieHealth 检查 QQ 音乐 Cookie 的登录态。
 // QQ 音乐的 check_login / GetUserInfo 都不能稳定代表登录态：
 // check_login 的 permit 是官方歌单权限，普通登录用户也会是 0；
@@ -79,7 +66,7 @@ func QqCookieHealth(cfg Obj, cookie string) CookieHealth {
 			"param":  map[string]interface{}{"uin_list": []string{uin}},
 		},
 	})
-	body, err := PostJSON(cfg, qqMusicu, payload, QqHeaders(), ck)
+	body, err := PostJSON(cfg, QQMusicu, payload, QqHeaders(), ck)
 	if err != nil {
 		return CookieHealth{State: "warn", Code: "cookie_probe_failed", Params: Obj{"detail": err.Error()},
 			Message: "检测请求失败：" + err.Error()}
@@ -126,7 +113,7 @@ func QqSmartboxItems(cfg Obj, key string, limit int) []Candidate {
 	if strings.TrimSpace(key) == "" {
 		return nil
 	}
-	body, err := HttpGet(cfg, qqSmartbox+"?"+QqBaseQuery(cfg, key).Encode(), QqHeaders(),
+	body, err := HttpGet(cfg, QQSmartbox+"?"+QqBaseQuery(cfg, key).Encode(), QqHeaders(),
 		ProviderCookie(cfg, "qq"))
 	if err != nil {
 		diagErr(cfg, "qq", err)
@@ -255,17 +242,12 @@ func SearchQQ(cfg Obj, track Obj, limit int) []Candidate {
 // 这些入口是可替换变量而不是常量：单测需要把它们指到本地测试服务器，
 // 以便在不联网的前提下覆盖平台解析分支（与 neteaseHosts 的做法一致）。
 var (
-	qqSmartbox   = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"
+	QQSmartbox   = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"
 	qqLegacySoso = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
 	qqLegacyLyr  = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg"
-	qqSingleSong = "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg"
-	qqMusicu     = "https://u.y.qq.com/cgi-bin/musicu.fcg"
+	QQSingleSong = "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg"
+	QQMusicu     = "https://u.y.qq.com/cgi-bin/musicu.fcg"
 )
-
-func QqLyric(cfg Obj, songmid string) string {
-	text, _ := QqLyricEx(cfg, songmid)
-	return text
-}
 
 // QqLyricEx 把网络/解析失败与「平台没有歌词」分开返回，供自动下载区分
 // 「可重试的失败」与「确实无歌词」。
@@ -288,7 +270,7 @@ func QqLyricTransEx(cfg Obj, songmid string) (string, bool, error) {
 		},
 	}
 	b, _ := json.Marshal(payload)
-	body, err := PostJSON(cfg, qqMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
+	body, err := PostJSON(cfg, QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err == nil {
 		var res struct {
 			Req0 struct {
@@ -523,6 +505,9 @@ func parseQQAlbumInfo(body []byte) *core.AlbumDetail {
 func ParseQQMusicuAlbumDetail(body []byte) *core.AlbumDetail {
 	var res struct {
 		Req0 struct {
+			// code 必须校验：平台报错时也返回 200 和空 data，旧实现当成
+			// 「专辑存在但 0 首」，把失败写进专辑版本/槽位/缓存（r22 审核轮）。
+			Code int `json:"code"`
 			Data struct {
 				BasicInfo struct {
 					AlbumName   string `json:"albumName"`
@@ -539,6 +524,9 @@ func ParseQQMusicuAlbumDetail(body []byte) *core.AlbumDetail {
 	if json.Unmarshal(body, &res) != nil {
 		return nil
 	}
+	if res.Req0.Code != 0 {
+		return nil
+	}
 	var songs []string
 	var meta []core.SongMeta
 	for _, s := range res.Req0.Data.SongList {
@@ -549,7 +537,12 @@ func ParseQQMusicuAlbumDetail(body []byte) *core.AlbumDetail {
 		songs = append(songs, name)
 		meta = append(meta, core.SongMeta{ID: s.MID, Name: name, Duration: core.RoundN(s.Interval, 2)})
 	}
-	return &core.AlbumDetail{Name: strings.TrimSpace(res.Req0.Data.BasicInfo.AlbumName),
+	name := strings.TrimSpace(res.Req0.Data.BasicInfo.AlbumName)
+	if name == "" && len(songs) == 0 {
+		// 既没专辑名也没歌：按失败处理，别让调用方缓存一个空专辑。
+		return nil
+	}
+	return &core.AlbumDetail{Name: name,
 		Artist: "", Year: atoi4(res.Req0.Data.BasicInfo.PublishDate),
 		Size: len(songs), Songs: songs, SongsMeta: meta, Discs: 1}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,11 +18,11 @@ import (
 )
 
 func AuthOf(cfg Obj) (string, bool) {
-	user := CfgStr(cfg, "username")
+	user := core.CfgStr(cfg, "username")
 	if user == "" {
 		user = "admin"
 	}
-	has := CfgStr(cfg, "access_token_hash") != "" || CfgStr(cfg, "access_token") != ""
+	has := core.CfgStr(cfg, "access_token_hash") != "" || core.CfgStr(cfg, "access_token") != ""
 	return user, has
 }
 
@@ -117,19 +118,19 @@ func verifyPassword(stored, pw string) bool {
 
 // PasswordHashNeedsUpgrade 判断当前保存的口令是否需要换成标准 PBKDF2。
 func PasswordHashNeedsUpgrade(cfg Obj) bool {
-	h := CfgStr(cfg, "access_token_hash")
+	h := core.CfgStr(cfg, "access_token_hash")
 	if h == "" {
-		return CfgStr(cfg, "access_token") != ""
+		return core.CfgStr(cfg, "access_token") != ""
 	}
 	return !strings.HasPrefix(h, "pbkdf2-hmac-sha256$")
 }
 
 // passwordOK 校验口令；老明文配置也能通过。
 func PasswordOK(cfg Obj, pw string) bool {
-	if h := CfgStr(cfg, "access_token_hash"); h != "" {
+	if h := core.CfgStr(cfg, "access_token_hash"); h != "" {
 		return verifyPassword(h, pw)
 	}
-	return verifyPassword(CfgStr(cfg, "access_token"), pw)
+	return verifyPassword(core.CfgStr(cfg, "access_token"), pw)
 }
 
 // ---------------- 首次设置码 ----------------
@@ -147,34 +148,6 @@ const setupCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 func SetupCodePath() string { return filepath.Join(dataPath(), "setup-code.txt") }
 
 func RemoveSetupCodeFile() { _ = os.Remove(SetupCodePath()) }
-
-func randomSetupCode() string {
-	b := make([]byte, setupCodeLen)
-	if _, err := rand.Read(b); err != nil {
-		// 取不到系统随机数时退回时间戳摘要，仍是一次性且不可预测的值
-		sum := sha256.Sum256([]byte(fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid())))
-		copy(b, sum[:])
-	}
-	out := make([]byte, setupCodeLen)
-	for i, v := range b {
-		out[i] = setupCodeAlphabet[int(v)%len(setupCodeAlphabet)]
-	}
-	return string(out)
-}
-
-// ensureSetupCode 由启动流程显式调用：没有管理员凭据就保证设置码文件存在，
-// 已有凭据则清理残留。不要在 loadConfig 里做这件事——读配置不能有副作用。
-func EnsureSetupCode() {
-	cfg := LoadConfig()
-	if _, has := AuthOf(cfg); has {
-		RemoveSetupCodeFile()
-		return
-	}
-	if b, err := os.ReadFile(SetupCodePath()); err == nil && strings.TrimSpace(string(b)) != "" {
-		return
-	}
-	_ = AtomicWriteMode(SetupCodePath(), randomSetupCode()+"\n", 0o600)
-}
 
 // ---------------- 默认管理员与一次性初始密码 ----------------
 // 首次启动不再让用户在网页上自设密码，而是直接生成内置账号 admin 的随机
@@ -299,4 +272,33 @@ func ClearSetupCode(cfg Obj) {
 func SetPassword(cfg Obj, pw string) {
 	cfg["access_token_hash"] = hashPassword(pw)
 	delete(cfg, "access_token")
+}
+
+// EnsureSetupCode 由启动流程显式调用（main 在 EnsureInitialAuth 之后调用）：没有管理员凭据就保证设置码文件存在，
+// 已有凭据则清理残留。不要在 loadConfig 里做这件事——读配置不能有副作用。
+func EnsureSetupCode() {
+	cfg := LoadConfig()
+	if _, has := AuthOf(cfg); has {
+		RemoveSetupCodeFile()
+		return
+	}
+	if b, err := os.ReadFile(SetupCodePath()); err == nil && strings.TrimSpace(string(b)) != "" {
+		return
+	}
+	_ = AtomicWriteMode(SetupCodePath(), randomSetupCode()+"\n", 0o600)
+}
+
+// randomSetupCode 供 EnsureSetupCode 与测试共用，生成一次性的首启设置码。
+func randomSetupCode() string {
+	b := make([]byte, setupCodeLen)
+	if _, err := rand.Read(b); err != nil {
+		// 取不到系统随机数时退回时间戳摘要，仍是一次性且不可预测的值
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid())))
+		copy(b, sum[:])
+	}
+	out := make([]byte, setupCodeLen)
+	for i, v := range b {
+		out[i] = setupCodeAlphabet[int(v)%len(setupCodeAlphabet)]
+	}
+	return string(out)
 }

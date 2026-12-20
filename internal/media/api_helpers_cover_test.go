@@ -1,7 +1,7 @@
 package media
 
 // media 包 74% 里剩下的缺口，一半是「导出包装层」（ThumbGC / CoverHash /
-// PreviewJPEG / FindFFmpeg / EstimateMP3Duration / TextFrame 这类只有一两行，
+// PreviewJPEG / EstimateMP3Duration / TextFrame 这类只有一两行，
 // 但真正被其它包调用的是它们），一半是 ID3 与 M4A 的解析细节：
 // SYLT 歌词、Xing 帧数、顶层 box 扫描。这些错了不会崩，只会让时长算错、
 // 歌词时间轴对不上、封面塞不进去。
@@ -89,7 +89,7 @@ func TestThumbGCRemovesOnlyOldThumbs(t *testing.T) {
 	if err := os.Chtimes(late, past, past); err != nil {
 		t.Fatal(err)
 	}
-	ThumbGC()
+	ThumbGCBefore(time.Now())
 	if _, err := os.Stat(late); err != nil {
 		t.Fatalf("版本标记一致时不该再清理：%v", err)
 	}
@@ -131,21 +131,6 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
-}
-
-// FindFFmpeg / FindFFprobe 必须尊重 MUSICLIB_FFMPEG 覆盖值。
-func TestFindFFmpegHonorsOverride(t *testing.T) {
-	fake := filepath.Join(t.TempDir(), "ffmpeg.exe")
-	if err := os.WriteFile(fake, []byte("x"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("MUSICLIB_FFMPEG", fake)
-	if got := FindFFmpeg(); got != fake {
-		t.Fatalf("应返回覆盖值，实际 %q", got)
-	}
-	if FindFFprobe() == "" && FindFFmpeg() == "" {
-		t.Fatal("至少一个应能找到")
-	}
 }
 
 // M4ATopLevelBoxes 读顶层 box：ftyp + moov 各一个，位置与长度要对上。
@@ -274,7 +259,7 @@ func TestEstimateMP3Duration(t *testing.T) {
 
 // TextFrame / TXXXFrame / APICFrameVersion 是其它包拼标签时的出口。
 func TestID3FrameBuilders(t *testing.T) {
-	title := TextFrame("TIT2", "晴天")
+	title := TextFrameVersion(3, "TIT2", "晴天")
 	if !bytes.HasPrefix(title, []byte("TIT2")) {
 		t.Fatalf("文本帧应以 frame id 开头：% x", title[:minInt(8, len(title))])
 	}

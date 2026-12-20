@@ -316,9 +316,7 @@ func TestAudioSelfHealByFileName(t *testing.T) {
 	}
 	// 内存曲库跨用例共享，用完删掉，别把临时路径留给后面的用例。
 	t.Cleanup(func() {
-		_ = store.UpdateTracks(func(tracks core.Obj) {
-			delete(tracks, core.Str(rec["id"]))
-		})
+		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) { ch.DelTrack(core.Str(rec["id"])) })
 	})
 	resetAudioRelocate(t)
 

@@ -6,6 +6,14 @@
 
 界面换成 React 单页，加了皮肤、无损检测/频谱、试听核对；同时修了扫描、访客权限和封面下载的一批问题。
 
+### 扫描节流
+
+- 设置 → 扫描与标签 → 扫描节流，三档：全速（不限速，约半分钟）、均衡（80 首/秒，1 分钟级）、温和（20 首/秒，6000 首约 5 分钟）。只影响扫多快，扫描结果完全不变。
+- 用 golang.org/x/time/rate 令牌桶定节拍；扫描期间把进程 nice 调到 10（温和档 15），空闲照样满核，别的服务一忙先让路，结扫自动恢复。
+- 降权窗口覆盖整次任务：收尾判重和一口气写完整个曲库也跑在低优先级上（这两段以前漏在外面）。Linux 的 nice 是每线程属性，逐个线程设并每秒巡检补新线程，否则 goroutine 一换线程降权就失效。温和档 6085 首因此从峰值 59.9% 降到 52.6%，耗时不变（310.9 秒）。
+- 6085 首全量实测：全速 23.0 秒 / 平均 37.6% / 峰值 57.6% / 进程 CPU 34.8 秒 / 峰值内存 366 MB；三档扫完的曲库指纹一致（c21aff46efa8b5f9）。
+- 同专辑内嵌封面按「目录 + 长度 + 首尾样本」复用哈希，省约一成 CPU；结扫后的内存回收延后 5 秒，不把那次 GC 算进峰值。
+- 收尾（判重、逐曲复核、整库写库）不单独限速：试过再加一个快令牌桶，温和档要多花 91 秒才把峰值从 59.9% 压到 52.9%，剩下的尖峰来自一次性写库事务，节流管不到，不值。
 ### 界面
 
 - 登录和主界面合成一个页面；侧栏九项、专辑网格加详情、目录曲目表、设置页九段，窄屏改底部导航。
@@ -14,6 +22,8 @@
 - 目录树可折叠；顶栏显示扫描进度，扫描分「增量」和「强制重扫」。
 - 点扫描不再跳到任务列表，留在当前页；进度看顶栏和底部任务条。
 - 「更新与恢复」只显示版本和项目地址，更新去飞牛应用中心。
+- 手机端任务条固定三行（标题+百分比+取消 / 文件名一行省略 / 进度条）：以前文件名一长就换行，卡片和进度条跟着文件名长短上下跳。
+- 设置页动作按钮按文案定宽、一行排不下自动换行；「重新探测目录权限」「下载失败目录清单」以前文案比按钮宽，字被挤出边框。链接式按钮去掉默认下划线。
 
 ### 新增
 
@@ -42,14 +52,125 @@
 - 扫完把空闲内存立刻还给系统，任务结束内存不再长时间停在峰值。
 - 歌词共用的判重不再每一对都重算一遍曲名：2000 首的库全量扫描从 6.2 秒降到 1.8 秒，结果完全一致。
 - 扫描时同一份文件的多次 stat 合并成一次，每首少 3 次系统调用（NAS 上更明显）。
+- 运行日志超过 8 MB 自动轮转成 `.1`，诊断页只读尾部 128 KB：日志不再无限增长，打开日志页也不再整份读进内存。
+- 诊断页导出问题清单改成逐行写盘，大库导出不再先在内存里拼十几 MB。
+- 监控扫描和全量扫描同时跑时，stat 缓存不会被先结束的一方关掉。
 - 歌词接口的目录权限校验和其它接口统一。
+
+### 审计清理
+
+- 扫描降权的恢复改成「回到进扫描前的基线」：以前是拿当前值当目标，非 root（应用账号）提不回优先级，跑过均衡/温和后整个进程一直停在 nice 10/15 直到重启，档位只能更低不能往回改。现在记基线、嵌套扫描用引用计数、恢复失败在日志里写明「提权需要 root」，不会静默失效。
+- 写 FLAC 歌词不再改调用方的标签 map：以前就地加 `lyrics`，复用同一个 map 批量写多首时会把上一首的歌词带进下一首。已补回归测试。
+- 覆盖入库提交失败、旧文件也放不回原位时，错误里带上隐藏备份的完整路径，不再让用户以为文件丢了。
+- M4A 解析加嵌套深度上限：8 字节一层就能构造上百万层，64 MB 的坏文件以前能直接爆栈（fatal，recover 不住）。
+- 扫描收满结果后继续读完 worker 通道，不再提前 break 留下阻塞的 goroutine。
+- 去掉 26 处生产不可达的死代码和多余兼容壳（`media.FindFFmpeg/FindFFprobe`、`albummeta.atoi4`、`VerifyIntegrityForIngest`、`DuplicateLyrics` 等导出包装、`watchRootMap.toLogical`、`store.replaceDBWithMerge`、`StartRegionCheck`/`RegionJobBusy`、`DirProbeAt`、scan 里没人用的专辑名模糊匹配），引用它们的测试改调实际生产函数，覆盖不下降。
+- 任务条结果文案（已匹配 N 张 / 未匹配）走 i18n 词典，英文界面不再夹中文。
+- 门禁命令从 `./...` 收窄到 `./cmd/... ./internal/...`：`webapp/node_modules` 里第三方自带的 Go 代码不再被当成本仓库的包扫描。
+- 只为测试存在的导出从生产文件里清走，集中到各包的测试导出文件（`albummeta`/`httpapi`/`jobs`/`match`/`media`/`organize`/`provider`/`scan`/`store`/`core`，后来这批文件按惯例分成 `export_test.go` 与 `testing.go`）：同步包装 `ScanLibrary`/`ScanLibraryIn`/`InspectTrack`、整库克隆旧写路径 `store.DbWrite`/`UpdateTracks`、`MergeScanWithCurrent*` 系列、`ParseID3`/`TextFrame`/`TXXXFrame`、`ThumbGC`/`ThumbnailJPEG` 等 30 余个符号；生产路径只留 `*Change`/`*Deferred` 真实入口，行为未变。
+- 首次设置的设置码保护补上了生产者：`store.EnsureSetupCode` 原来注释写着「由启动流程调用」，实际 main 从没调用过，一旦没有任何管理员凭据（例如 config 保存失败），首设分支的 AUTH-01 校验永远没有码可比对，同一网段可被抢注管理员。现在 main 在 `EnsureInitialAuth` 之后显式调用它，`randomSetupCode` 收回 `config_auth.go` 变私有。
+- `httpapi/server_download.go` 并入 `server_jobs_routes.go`：单文件只剩一个 handler，包文件数回到门禁上限内。
+- 导出面按「生产用不用得到」再分一层：`core` 的 `BilingualGap`/`DupTsTol`/`MetaTagRe`/`PlaceholderTiRe` 改为定义处直接导出，删掉别名层；只有本包测试用得到的 18 个符号（`ParseID3`、`EstimateMP3Duration`、`ThumbnailJPEG`、`AudioExt`、`DirProbeResultsCapped`、`SameMusicDirs`、`RepoMode`、`embeddedCoverPath`、`ScanLibraryIn`、`RegionStamp`、`seedLookup`、`AlbumCalcCacheReset`、`MusicBrainzArtistCtx`、`QqLyric`、`SetAutoScrapeState`、`SuspiciousEmptyRoots` 等）移入各包 `export_test.go`，生产构建根本不含这些文件。`match`、`organize` 两个包的 `export.go` 因此消失，生产面可达的测试符号从 53 降到 37。
+- 删掉 `store.UpdateTracks`（整库浅拷贝的旧写路径）：14 处测试改用生产入口 `UpdateTracksChange`，删曲目走 `Ch.DelTrack`、改曲目走 `Ch.SetTrack`、清空曲库走 `Ch.DropTable("tracks")`；`db_222_test.go` 的两个用例随之改测真实入口（含损坏保护下拒写不污染内存）。
+- 删掉 `store.DbWrite`（整库深克隆后整库落盘的旧写路径）：21 处测试改用 `store.DbChange`，按触碰的表映射到 `Ch.SetAlbum`/`Ch.SetTrack`/`Ch.SetAlbumMeta`/`Ch.SetMeta`，整表替换走 `Ch.DropTable` 加逐条 Set；`db_lock_test.go` 的损坏保护用例改测 `DbChange`（拒绝时回调不执行、内存不污染），专测 `DbWrite` 的三个用例随实现删除。
+- 测试导出面按 Go 惯例落两层，文件名即语义：**同包**测试专用入口进各包 `export_test.go`（文件名以 `_test.go` 结尾，生产构建完全不含）；**跨包**测试（`cmd/musiclibdoc` 集成测试）需要的入口进各包 `testing.go`（无生产调用点，链接器构建时丢弃）。原来 8 个包里的 `export.go` 全部改名 `testing.go`，`store/export.go` 里混着的生产访问器归位到 `config.go`（`DataDir`/`LogFile`/`IsAudioExt`）与新文件 `pathlock.go`（`LockPath`/`normalizeLockKey` 及引用计数锁条目）。
+- `provider` 的 QQ 入口不再「小写变量 + 导出值拷贝别名」两套并存：`qqMusicu`/`qqSingleSong`/`qqSmartbox` 在定义处直接导出为 `QQMusicu`/`QQSingleSong`/`QQSmartbox`，`providerClientCacheMax` 导出为 `ClientCacheMax`。以前改别名不影响同组另两项、`QqSmartboxItems` 仍读小写变量，跨包注入必须两边一起改，漏一边测试就会打线上接口。
+- 测试文件里有生产入口就删壳改调生产入口，测试不再为壳存在：`scan.InspectTrack`→`InspectTrackWithHint(..., nil)`、`media.TextFrame`→`TextFrameVersion(3, ...)`、`media.ThumbGC`→`ThumbGCBefore(time.Now())`、`jobs.VerifySongKey`→`core.VerifySongKey`、`httpapi.CredentialLengthError`→`CredentialLengthErrorC`、`albummeta.ScrapeAudioTagsFor`→`ScrapeAudioTagsRange(..., 0, 100)`；`albummeta/testing.go` 整个消失，专测包装壳的 `TestScrapeAudioTagsForWrapper` 随之删除。跨包测试文件里的转发壳从 53 个降到 27 个，`docs/DEVELOPMENT.md` 补了「同包 `export_test.go`、跨包 `testing.go`、生产在定义处导出」的约定。
+- `cmd/musiclibdoc/aliases.go` 拆开按用途归位：测试专用别名（`Candidate`/`LrcInfo`/`Parsed`/`Quality`/`LyricWriteOptions`）和测试读的 `bilingualGap` 变量移进 `aliases_test.go`（以前这个变量在生产构建里也占一个包级槽位，现已确认不在二进制）；`core.EnsureLyric`、`provider.ArtistNormKey` 两处注入搬进 `bootstrap.go` 的 `init()`，和其余装配在一起。
+- `internal/httpapi`、`internal/jobs` 各合并一个碎文件，包文件数从顶格 40 回到 39：`server_alias.go` 的歌手别名 handler 并入同域的 `server_regions.go`，`jobs_resume.go` 并入 `jobs_retry.go`。`docs/DEVELOPMENT.md` 目录表里已删的 `compat_*.go` 行改成实际的 `aliases.go`。
+
+- `internal/jobs/testing.go` 不再需要，整文件删除：jobs 域的 5 个跨包测试（`jobs_query_221_test.go`、`jobs_query_224_test.go`、`merge_scan_220_test.go`、`merge_scan_221_test.go`、`watch_test.go`）从 `cmd/musiclibdoc` 搬进 `internal/jobs` 成为同包测试，包内能直接用内部实现，测试里对壳的调用全部改为真实入口（`mergeScanWithCurrentFiles(..., nil, nil)`、`MergeWatchOrphansSkip(..., nil)`、`planTrackEntries` 加应用、`lrcPathExistsFromPaths`）；搬入前先删掉 `cmd` 侧与 `internal/jobs` 同名的 4 个重复用例（`TestIsWatchablePath`/`TestNormalizeWatchRoots`/`TestInAnyRoot`/`TestWatchRemovalRoots`，包内版本覆盖更全），`cmd` 侧补回随文件搬走的 `writeTestLRC` 辅助函数。
+- 导出面最终形态：生产 `export.go` 0 个；跨包测试入口 `testing.go` 6 个（`core`/`httpapi`/`media`/`provider`/`scan`/`store`）；同包测试入口 `export_test.go` 7 个（`jobs`/`match`/`media`/`organize`/`provider`/`scan`/`store`）。`deadcode ./cmd/...` 从 53 条降到 21 条，剩余 21 条全部落在 `testing.go` 里，即「只有测试在用、生产构建无调用点」的跨包入口，`go tool nm` 对二进制复核为 0 命中。
+
+- 补上 `tools/check_i18n.py`：`docs/DEVELOPMENT.md` 早就把它列在门禁里，但文件一直不存在（文档漂移）。现在它检查词典重复 key（后面的静默覆盖前面）、英文值残留中文、以及组件里的中文有没有词典兜底，只对前两项阻塞。
+- 结构门禁扩到前端：`webapp/src` 下单个 `.ts/.tsx` 超过 800 行即失败，`i18n/legacy.ts`（词典本体）、`components.tsx`、`SettingsView.tsx` 按实际登记；文件级也加了「超登记值 10% 即失败」，和函数白名单同一套口径。
+- 网络面板的音源检测徽章分片翻译：以前把「· 歌词可取」拼进 `搜到 {hits} 条{extra}` 的 `extra` 里，模板把 extra 当用户数据原样代入，英文界面会露中文；现在固定后缀各自走词典。补 3 条词典（`未登录或登录已过期`、`搜到 {hits} 条`、`已重试失败项` 等同批）。
+
+- r12 复核对「常驻 goroutine」补齐 panic 兜底：任务看门狗（30 秒 tick）、扫描停止监视（100ms tick）、目录重扫循环、自动入库轮询、入库维护循环这 5 处常驻循环以前一旦 panic 会直接终止进程（NAS 上表现为应用无故掉线），现在都按「单轮/单拍兜底」处理，循环本身继续活着；另有 10 处一次性后台活（任务通知、扫描收尾、音源探测、自动周期任务、无损检测、整理预览、在线别名匹配、专辑版本详情、封面缓存回收、扫描线程降权）补了 `store.RecoverLog`。
+- 登录时把弱密码哈希升级成 PBKDF2 的写盘错误不再吞掉：以前 `_ = store.UpdateConfig(...)`，磁盘满或配置锁冲突时弱哈希永远升不上去且无任何日志；现在记 WARN 并说明下次登录会重试，登录本身不受影响。
+- 一位小数舍入实现收口：删掉 `jobs.round1` 与 `lossless.round1` 两份完全相同的私有副本，`core` 新增 `Round1NonNeg`（负数折叠成「未检出」哨兵 -1，保持原有协议值不变）；同时删掉与 `core.Round1` 实现完全相同的 `core.MathRound1`。
+- 结构门禁不再被白名单「永久豁免」：`check_structure.py` 现在校验白名单登记行数，实际行数超过登记值 10% 直接失败（确实要长的用 `--freeze` 显式重新登记并打印变更）；本轮据此发现 12 条登记值已失真（最大 `handleOrganizePreview` 79→97 行、`ResolveAlbumsEx` 116→132 行），已按实际重新登记为新的预算基线。
+- 前端补 4 条英文文案：`已重试失败项`、`文件已落位，但{warn}`、`这首已跳过，文件未移动`、`入库结果不明，请人工确认`。后三条原来是 toast 里拼好的中文整句，词典永远匹配不到，英文界面直接露中文。
+
+- 日志级别不再大小写敏感：`store.Logf` 先用 `ToUpper` 归一，再判断是否「WARN/ERROR 立即刷盘」。以前 5 处调用写的是小写（`"error"`/`"warn"`/`"info"`），这些行既不即时落盘、日志页也按级别分不出来，进程被强杀时直接丢。调用点同时统一成大写，新增 `TestLogLevelIsCaseInsensitive` 覆盖 `"warn"` 与 `"  Error  "`。
+- `jobs.StartScan`/`StartScanWithHook` 去掉从未使用的 `prevDB` 形参，两处调用点不再递 `store.LoadDBShared()` 这个活共享 map，`LoadDBShared` 随之删除：参数一直在 `_ = prevDB`，但传进来的是可写的整库引用，属于「看着像在用、实际没人用」的隐患。
+- 音轨号前缀剥离收口到 `core.StripTrackPrefix`：以前 `scan` 用包级预编译的两条正则、`organize` 在函数体里每次调用重编译一条更窄的正则，规则已经分叉（同一个文件名在两处剥出来的歌名可能不同，整理就会拿错歌名去匹配专辑）。现在只留一份实现，`scan` 的 `trackNoRe`/`trackNoHeadRe` 与 `organize` 的本地函数一并删除，用例搬进 `core/trackname_test.go`。**行为差异**：`organize` 侧现在也认 `Track 01`/`#1`/`第01`/`01、`/`01／02` 这些写法（以前只有 `scan` 认）；名字剥完没有实质内容（`"01"`、`"01 -"`）时返回原串，不再产出空标题或只剩标点的标题（旧 `organize` 版会返回空串，拼出 `/.flac` 这种路径）。
+- `organize` 里 4 条年份正则（`stripAlbumYear`/`normalizeYear`/`yearFromAlbum`）从函数体提到包级：整理是逐首跑的，每首重编译正则纯属浪费。和 `style.go` 里那组命名形状正则不是同一条规则，单独起名，未合并。
+- 删掉 5 个纯转发壳，调用方直接用真实实现：`store.CfgStr`/`store.CfgInt`（转发到 `core`，12 处调用）、`scan.ClearScanCheckpoint`（转发到 `store`，3 处 jobs 调用）、`provider.LooksLikeImage`（转发到 `core`）、`jobs.CopyObj`（转发到 `core`，21 处调用）。`store` 包内 `config_auth.go` 对这两个取配置函数的直接调用一并改到 `core`。
+- `albummeta.contains` 与 `jobs.contains` 两份逐字相同的实现合并为 `core.Contains`；`uniquePartPath` 同名不同义的两份改名区分意图——`cue.uniquePartTempFile`（返回已建好的临时文件，留给 ffmpeg 写）与 `organize.reservePartPath`（只借 CreateTemp 占名字、文件随即删除，交给独占创建）；`syncDirBestEffort` 同理改名 `media.syncDirLogged`（失败记 WARN）与 `store.syncDirQuiet`（配置写频繁，失败静默）。
+- 孤儿歌词登记失败不再静默丢：`addOrphanLrc` 的写库错误往上抛（登记就是这个动作的全部意义，丢了旧歌词在下次扫描前彻底不可见），`removeOrphanLrc` 的失败记 WARN（文件已经搬完，不该让整个动作报失败，但也不能像以前那样 `_ =` 了事）。
+- 专辑元数据写入失败待遇统一：`httpapi` 里 `saveExtraAlbumMetas`、`cleanupOldAlbumMeta`、`DeleteAlbumMeta` 三处原来要么 `_ =`、要么只在小写 `"warn"` 分支里记，现在全部记 WARN 并在日志里带上专辑 id，排查「改名后映射没跟上」时有据可查。
+- 6 处长跑后台 goroutine 补 panic 兜底（统一走 `store.RecoverLog`）：任务通知、目录监听（每轮会话单独兜底，崩一次不会让实时监听永久消失）、自动刮削、扫描 worker、扫描喂料（崩了也会关掉 `jobsCh`，worker 不会一直等）、目录体检（崩了也复位 running/busy，否则之后再点体检永远 TryLock 失败）。以前只有 `jobs.Manager.Exec` 自带 recover，其余 33 处 `go` 语句里任意一个 panic 都会终止进程。
+- 删 4 组 `cmd/musiclibdoc` 侧与包内重复的测试（`TestDropFailedEmbeddedCovers`、`TestEmptyScanBlocked`、`TestSameStringList`、`TestAnalyzeDirectLyric*` 两条），包内版本覆盖更全；`albummeta` 与 `provider` 同名的 `TestParseQQMusicuAlbumDetail` 属跨层正当覆盖，`albummeta` 侧改名为 `TestAlbumMetaParsesQQMusicuDetail` 以示区别。
+- `sqliteRepo.SaveChange` 的整库快照形参改为 `_`，接口参数改名 `base` 并注明：SQLite 按变更集逐行写，用不到快照；JSON 回退模式要靠它整份重写。
 
 ### 升级
 
 - 版本号固定 2.3.21，以后不再加号，重装同一版本即可覆盖。
 - 可直接覆盖升级；升级前备份 `data/`，升级后建议跑一次无损强制重算。
 
+### 前端代码结构（仅内部整理，界面与行为不变）
+
+- `components.tsx`（1030 行）按职责拆成 `components/` 六个文件：基础展示件、浮层与菜单、全局反馈、频谱图、试听核对、取数钩子；`components/index.tsx` 只做统一出口，调用方一行都不用改。
+- 设置页拆成「模型 + 每段一个组件」：`views/settings/model.ts` 收口草稿类型、配置转草稿、按段合并与保存补丁（`buildPatch` 从 `save()` 里抽成纯函数）；十段表单各一个 `Section*.tsx`，`SettingsView.tsx` 只剩取数、草稿状态、按段保存和页面骨架（955 → 168 行）。
+- 改密、退出登录、通知测试从设置页主组件挪进「账号与通知」段内部，状态跟着各自作用域走；「套用到命名模板」改走显式 `applyTemplate`，不再从子组件直接摸父组件的 `setDraft`。
+- 结构门禁白名单相应删掉 `components.tsx`、`SettingsView.tsx` 两条豁免，前端单文件 800 行上限内全部达标。
+- 设置页段 id 收成 `SectionId` 联合类型（从 `SECTIONS` 推导），每段自己绑一次 `setd`：原来 52 处 `onChange` 各自重写 `"sec-xxx"` 字符串，写错不会报错、只会让脏标记落到不存在的段；现在字符串只出现一次，写错编译不过。
+- 勾选项抽出 `Check`（收布尔的 `onChange`），20 处三行样板合成一行；带联动副作用的「清除已保存的代理」和带 `key` 的平台列表保持原样。
+- 前端配置类型补齐到真实协议：`Config` / `OrganizeConfig` / `NotifyConfig` 去掉 `[k: string]: unknown` 兜底，新增 `NetConfig`、`AutoScrapeConfig`、`WatchConfig`、`LrclibConfig`；邮箱那 9 个字段（`email_enabled` / `email_host` / `email_port` / `email_tls` / `email_user` / `email_pass` / `email_from` / `email_to` / `email_pass_set`）、四个通知时机、`wecom_*`、`trusted_proxies` / `gateway_admins` 以前全靠索引签名过关，现在写错键名编译不过。
+- 设置页加编译期守卫：草稿每个字段必须登记在某一段的 `SECTION_FIELDS` 里，漏登记就编译失败（检查时立刻发现 `login_username` 漏了，已补到「账号与通知」段）；`SECTION_FIELDS` 用 `satisfies` 保留字面量，段 id 与字段名同时受 `SectionId` / `keyof Draft` 约束。
+- 清掉 17 处「导出了但没有任何模块引用」的符号（`trackActions` 的 8 个单曲动作、`API_BASE` / `ApiError`、`humanBytes`、若干只在本文件内用的类型），`api/types.ts` 删掉从未被引用的 `StatusPayload`；tsc 的 `noUnusedLocals` 只管文件内部，管不到这种导出，新增 `tools/check_dead_exports.py` 兜住。
+- 新增的三个 Python 门禁（结构 / i18n / 死导出）和 `release_notes --check` 真正接进 CI：以前文档写着「都在 CI 里跑」，`ci.yml` 里只有一半。
+- `eslint.config.mjs` 原先匹配 `playwright.config.mjs` 与 `tests/e2e/**`，这两个路径都不存在（仓库里没有浏览器 E2E），配置空转；已按现实收成只自查配置本身，注释写明前端由 tsc + 两个自定义门禁把关。
+
+- 设置页的四个纯函数（配置转草稿、按段生成补丁、脏段合并、段清单）补上 22 条单元测试，用 vitest 跑（`webapp` 下 `npm test`），CI 的 frontend 任务也跑；这批用例当场抓出「歌手别名前端发多行字符串、服务端按行拆数组」这条约定，测试里显式模拟了服务端的拆分规则。
+
+### 并发与文案一致性（r18 / r19 审核轮）
+
+- 竞态取证：`go test -race ./cmd/... ./internal/...` 23 个包全绿，`DATA RACE` 0 条。包级可变全局 60+ 项逐一核对，全部由 `sync.Mutex/RWMutex/Once/Map` 或 `atomic.*` 守护；33 处 `go` 语句里没有一处把 `*http.Request`（URL/Body/Header/Context）带进 goroutine；无缓冲 `make(chan T)` 0 处；11 处 `context.With*` 的 cancel 都有归属（`scan.startScanPool` 把 cancel 当返回值交给调用方 `defer stopPace()`）；5 处 `time.After` 全在单次 `select` 分支，不在循环里反复分配。
+- 前端轮询统一成「上一轮结束再排下一轮」：目录体检面板（2 秒）原来是 `setInterval` 直接打 `?consume_warnings=1`，NAS 慢时请求会叠起来、告警被重复消费；任务列表页（5 秒）加飞行中跳过，任务结束后不再继续排请求。状态层与任务弹窗本来就是递归 `setTimeout` + 取消标记，现在四处轮询同一套写法。
+- 后端错误码补 4 条英文词条：`cue_dir_access_denied`、`organize_dir_access_denied`、`tracks_query_failed`（同时把 err 明细放进 `params.detail`，英文界面能看到具体原因）、`job_resume_failed`；删掉 `@api/flag_batch_skipped`（批量标记只有 4 个动作码，这条从没被引用）。
+- `check_i18n.py` 加第 5 项阻塞检查：`WriteErrC` / `WriteErrE` 的字面量 code 与 `@api/<code>` 双向一一对应（缺词条英文界面露中文，多词条是死配置）。按实参切分而不是用正则切逗号，`WriteErrC(w, 500, "x", "中文：a,b", nil)` 这种消息里带逗号的调用也能取对位置；接入当天就抓到 `job_resume_failed` 漏词条。
+### 曲库列表索引（r21 审核轮）
+
+- 曲库列表加了 `album_dir_norm` 生成列和两条索引（`idx_tracks_dir_norm` / `idx_tracks_order`），SQLite 结构版本 v4 → v5；旧库打开时自动补（5 万首一次性 153 ms），不用重建库、不用重新扫描。
+- 5 万首实测（同一台机、同一份合成库）：首页 21 → 2.6 ms，第 250 页 218 → 5.1 ms，第 499 页 320 → 7.6 ms，点单个目录 57 → 3.1 ms，首页带无损计数 26 → 8.7 ms。
+- 关键词搜索仍是全表扫（没有分词/FTS），53 ms 不变；加索引后它一度被 SQLite 带着走排序索引逐行回表，涨到 158 ms，已改成这种情况下明确扫表。
+- 代价：整库写 5 万首 2.3 → 4.3 秒（要维护两条索引），库文件 22.9 → 23.6 MB。写库每次扫描收尾只发生一次。
+- 新增 `internal/store/repo_sqlite_browse_index_test.go`：目录过滤必须走 `album_dir_norm`、翻页必须走 `idx_tracks_order`、关键词搜索不许按排序索引逐行回表；改排序口径或生成式而忘了索引会直接失败。
+
+### 断点续扫、非 ASCII 搜索与发布原子性（r22 审核轮修复）
+
+- **断点续扫以前等于不存在**：断点指纹把整份配置序列化进去，而任务启动时 `provider.WithCtx` 会往配置里塞一个每次任务唯一的 `__mld_request_ctx`，于是每次任务指纹都不同，`BeginScanCheckpoint` 判定配置变了就清表重扫。现在指纹只算稳定键（`__` 开头的运行时键剔除），`json.Marshal` 失败也不再吞掉（失败即禁用断点并记 WARN）。补 `scan_checkpoint_fingerprint_test.go`：两个带不同注入键的配置指纹必须一致，改真配置/模式/根目录必须变。
+- **非 ASCII 关键词搜不到**：SQLite 的 `lower()` 只折叠 ASCII，库里存 `ДДТ`/`ÄBC`/`ΓΕΙΑ`，用小写关键词搜命中 0；JSON 回退走 Go 的 `strings.ToLower` 却能搜到，两条路径结论不一致。现在把归一化结果落成 `search_norm` 列（写入时按 Go 的 Unicode 语义算，与内存回退逐字同口径），查询只对它做 LIKE；SQLite 结构版本 v5 → v6，旧库打开时自动补列并分批回填（幂等，中途中断下次继续）。实测 `ддт`/`über`/`ärzte`/`γεια` 全部命中，中文不受影响；把查询改回 `LOWER()` 时守卫用例直接红。
+- **不支持硬链接的文件系统上会留半截正式文件**：`publishNoReplace` 的复制回退以前先用 `O_EXCL` 占住正式名再复制，进程在复制途中被杀就在正式文件名下留一个截断文件，后续整理还会把它当"已存在的目标"跳过。现在先写到同目录 `.mldpublish-*` 临时名并 fsync，再硬链接/改名发布，正式名只会"不存在"或"完整"。
+- **整理覆盖的崩溃窗口**：非 Windows 上改为用硬链接建旧文件备份（旧文件留在原位，`rename` 原子顶替），不再出现"先把旧文件挪成 `.mldbak`、再改名新文件"之间崩溃导致目标为空、只剩隐藏备份。Windows 上改名不能顶替已存在目标，维持原顺序。
+- **删除两个装了却没接线的配置项**：`existing_compare`（界面有三个选项、提示写得像真的，后端零读取点，改 always 也不生效）和 `organize.enabled`（注释自认不影响行为）。前者连同界面下拉、草稿字段、词条一起删，歌词覆盖仍由任务勾选（只补缺失 / 按选中覆盖）决定，行为不变。
+- **试听缓存不再整表清空**：`FlacBadPicture` 满 2048 条时清一半，正在反复试听的曲目不会被连带丢掉。
+- 修正 `/api/track/spectrum` 的过时注释（原写"界面不走这条接口、可以整条删掉"，实际前端「无损体检 → 单帧」在用）。
+- 新增目录归一化守卫 `repo_sqlite_norm_guard_test.go`：SQL 生成列表达式与 Go `normDir` 在 15 个刁钻输入（反斜杠、尾斜杠、双斜杠、盘符、制表符、中文）上必须逐字一致。
+- **全角/半角搜不到**：`search_norm` 只做了小写与简体化，库里存 `ＴＯＫＹＯ`、用户输入 `tokyo` 命中 0。现在归一化前先做全角→半角折叠（`core.FoldWidth`，与 `PSim` 相似度同一口径），SQLite 结构版本 v6 → v7，旧库打开时按 `tkey` 游标分批重算全表（幂等，跑完才写 user_version）。实测 v4 库 6085 首 211 ms；`tokyo dream` 与 `ＴＯＫＹＯ` 各命中 1 首，中文、假名不受影响。
+- **设置页保存竞态**：保存期间用户继续改的字段会被回读草稿一起清掉，改动悄悄丢失。现在只清「内容与发出去的值完全一致」的段（`dirtyAfterSave`），并用 `savingRef` 防重复提交；回读失败时保留未保存字段。
+- **请求没有超时**：前端 `get/post` 只靠浏览器默认（可能无限等）。现在统一 45 秒超时（`combineSignal` 组合调用方 signal，不依赖 `AbortSignal.any`），超时报「请求超时（N 秒）：路径」。
+- **有副作用的 GET**：`/api/album/versions`、`/api/sources?probe=1`、`/api/netprobe` 会出网/占任务槽位却能被 GET 触发（聊天软件里的链接即可让已登录管理员执行）。三个接口改 POST 并进 `postOnlyAPIs`，GET 一律 405 + `Allow: POST`；`/api/sources` 的 probe 分支拆到 `/api/sources/probe`；审计补三条动作码。
+- **封面越权**：封面接口按音频路径/专辑目录做 ACL，实际下发的是库里的 `cover_embedded_path`。历史数据或手改把这条路径指到库外时，只凭目录 ACL 放行等于把任意文件当图片发出去。现在下发前再校验一次「缓存目录或本专辑目录内」，库外路径一律 404（`cover_path_acl_test.go` 反向验证：去掉守卫立刻 200 泄露）。
+- **CUE 续切按旧标签跳过**：完成标记只记源文件指纹与时间轴，改了 cue 的 TITLE/PERFORMER/ALBUM/DATE/GENRE 再续切仍按旧文件跳过。标记现在带标签指纹（老标记会失配一次、保守重切）；临时标记名改用 `CreateTemp`，同一输出目录并发切分不再互相截断。
+- **入库账本只改第一条**：同一条 `dst` 有多条存活记录时，改名只同步第一条，其余继续指向旧路径。现在整组改完再落盘。
+- **kuwo 时长 NaN**：`ParseFloat("NaN")` 不报错，`int(NaN)` 会把 LRC 时间轴写成 `[NaN:NaN.NaN]`。第三方时长/时间统一过 `saneSeconds`（NaN/±Inf/负数/超 24 小时都折成 0）。
+- **POST 跟随重定向**：GET 不跟 3xx（能识别入口 302 到登录页），POST 却跟成 200 HTML，Cookie 降级与「鉴权失效」判定一起失效。POST 改同一套不跟随客户端。
+- **扫描池 panic 会删曲目**：worker 崩掉只记日志，那一首不会投结果，合并时被当成「扫描时已不存在」删掉。现在 worker/喂料 panic 记 `poolPanics`，`runPool` 按「未完成」返回，任务层不提交整库。
+- **授权矩阵补两类守卫**：`/api/cookie/check` 归到「只 POST」（处理器本来就拒非 POST，却挂在只读清单里）；新增 `TestEveryAPIRouteIsAuthWrapped` 要求除登录/退出/健康检查/损坏配置恢复外每条 `/api/` 路由都包 `RequireAuth`（漏包即红，反证：去掉一条立刻失败）。
+- **首次分页不再在读锁下建表**：`TrackPage` 遇到尚未建表的 SQLite 库时，先放掉 `dbMu` 读锁、拿写锁完成建表/迁移，再回来查询；`ready` 改成 `atomic.Bool`。
+- 前端：目录/无损列表请求失败不再显示成「没有曲目」，留错误提示与「重试查询」；入队页目录过滤加路径边界（`/music/AB` 不再命中 `/music/ABC`）；封面预览按上传文件真实 MIME 拼 data URL（PNG/WEBP 不再破图）。
+- 结构整理：`repo_sqlite_schema.go` 拆出 `repo_sqlite_codec.go`（行编解码），schema 文件只留建表/迁移。
+- `DEVELOPMENT.md`：SQLite 结构版本更新到 v7，补半角折叠口径。
+
 ## 2.3.20
+- 设置页「扫描并发」「最低匹配分」填 0 现在真的能存下来了：以前 `Number(x) || 默认` 把显式 0 改写成 4 / 60，界面提示写着「0 = 默认」却永远存不进去；同时把前端的兜底默认值逐项对齐服务端出厂值（`tag_write`、`skip_hidden`、`write_instrumental_lrc`、`auto_scrape`、`watch`、三条通知时机），缺键时界面显示的开关状态与后端实际行为一致。
+- 「扫描并发 0」的提示文案改成实话：0 不是「按机器自动」，后端固定按 4 跑（`scanWorkerCount` 把 <=0 当 4，上限 8）。
+- 路由授权矩阵改成自动守卫：新增 `internal/httpapi/routes_authz_test.go`，解析路由表要求 88 条 `/api/` 路由每条都显式归类（只 POST 的写接口 / GET 读 POST 写的双方法接口 / 纯只读），双方法接口的处理器必须自查 `r.Method`；并用整张 `postOnlyAPIs` 覆盖 GET、HEAD、PUT、DELETE、PATCH 五种方法。清单里漏登记、或删了路由忘了删清单，测试都会失败。
+- 22 个写接口补上具体审计动作码（`organize/run`、`intake/move`、`cue/split`、`lossless`、`job/cancel` 等），此前它们统一记成「写操作」，事后再看审计日志分不出是谁整理了库、谁删了源文件。
+- 文案门禁新增第 4 项检查：后端审计动作码与词典里的 `@audit/<code>` 双向一一对应（缺词条英文界面会露中文，多词条是死配置）。检查当场抓到 `job_resume` 一直没有英文词条，已补。
 
 频谱弹窗改为「打开即看全曲」，检测改为全曲五段取证；同时修掉几处误判、误报与会在 NAS 上放大成故障的细节。
 

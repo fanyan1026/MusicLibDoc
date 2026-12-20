@@ -10,18 +10,20 @@ func defaultConfig() Obj {
 		"artist_aliases": []interface{}{},
 		// 歌手分组是否自动套用内置别名清单（中文名/英文名/拼音归到同一位）。
 		// 缺省开启；用户显式关掉时必须能存下来，否则每次保存又被默认值盖回去。
-		"artist_alias_seed":        true,
-		"net":                      Obj{"prefer_ipv4": true, "proxy": ""},
-		"lrclib":                   Obj{"contact": "", "app_id": "MusicLibDoc"},
-		"min_match_score":          65,
-		"skip_hidden":              true,
-		"scan_workers":             0,
+		"artist_alias_seed": true,
+		"net":               Obj{"prefer_ipv4": true, "proxy": ""},
+		"lrclib":            Obj{"contact": "", "app_id": "MusicLibDoc"},
+		"min_match_score":   65,
+		"skip_hidden":       true,
+		"scan_workers":      0,
+		// 扫描节流档位：full 全速 / balanced 均衡 / gentle 温和。
+		// 只影响扫描期间把 CPU 摊多快，不改变扫描结果。
+		"scan_pace":                "balanced",
 		"exclude_dirs":             []interface{}{"@eaDir", ".@__thumb", "#recycle", "@Recycle", "lost+found"},
 		"rename_audio_with_lrc":    false,
 		"verify_skip_instrumental": true,
 		"write_instrumental_lrc":   true,
 		"tag_write":                false, // 刮削时是否把元数据（封面/标题/专辑等）写回音频文件；默认 false，保持存量行为
-		"existing_compare":         "auto",
 		"username":                 "admin",
 		"gateway_admins":           []interface{}{},
 		"access_token":             "",
@@ -35,10 +37,10 @@ func defaultConfig() Obj {
 }
 
 // 自动整理入库：待整理目录、目标根、命名模板、分类规则表与覆盖策略。
-// enabled 目前不影响行为，留给执行阶段。
+// 没有总开关：是否入库由每次整理任务显式发起，配置里留一个不参与判断的
+// enabled 只会让界面事后以为“关掉了”，所以不设这个键（r22 审核轮）。
 func defaultOrganizeConfig() Obj {
 	return Obj{
-		"enabled":   false,
 		"inbox":     "",
 		"root":      "",
 		"template":  "{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}",

@@ -134,7 +134,7 @@ func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 		return
 	}
-	j := jobs.StartScan(store.LoadDBShared(), full, "扫描曲库", core.Str(body["bi"]))
+	j := jobs.StartScan(full, "扫描曲库", core.Str(body["bi"]))
 	if j == nil {
 		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 		return
@@ -222,6 +222,8 @@ func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 	}
 	go func() {
 		defer func() { jobs.AutoScrapeBusy.Store(false) }()
+		// 放在 busy 复位之后注册，recover 先跑，保证崩了也一定复位 busy。
+		defer store.RecoverLog("自动周期任务", nil)
 		jobs.RunAutoScrapeCycle()
 	}()
 	WriteJSON(w, 200, core.Obj{"ok": true, "message": "已开始检查新增/变更曲目",
@@ -299,4 +301,22 @@ func (s *Server) registerFixRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/fix/quick", RequireAuth(s.handleFixQuick))
 	mux.HandleFunc("/api/auto", RequireAuth(s.handleAuto))
 	mux.HandleFunc("/api/auto-scrape", RequireAuth(s.handleAutoScrape))
+}
+
+// 下载任务入口：把一批匹配结果交给 jobs 跑，接口本身只回快照。
+func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	title := core.Str(body["title"])
+	if title == "" {
+		title = "匹配歌词"
+	}
+	j := jobs.StartDownload(body, title)
+	if j == nil {
+		WriteErrC(w, 409, "download_busy", "已有下载任务在进行，请等待完成后再试", nil)
+		return
+	}
+	WriteJSON(w, 200, j.Snapshot())
 }

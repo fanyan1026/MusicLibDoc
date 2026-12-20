@@ -61,7 +61,10 @@ func writeAtomicStream(path string, fn func(io.Writer) error) error {
 	return writeAtomicStreamMode(path, mode, fn)
 }
 
-func syncDirBestEffort(path string) {
+// syncDirLogged 目录 fsync，失败记 WARN。
+// 和 store.syncDirQuiet 是一对「同名不同待遇」的旧账：那边写 config 时不吵日志，
+// 这边写音频后要能在日志里看到 fsync 失败的线索，所以两份都得留、名字必须区分。
+func syncDirLogged(path string) {
 	d, err := os.Open(path) // #nosec G304 -- path 是调用方刚写入文件的父目录，仅用于目录 fsync
 	if err != nil {
 		store.Logf("WARN", "Failed to open directory for fsync: "+path+"："+err.Error())
@@ -104,7 +107,7 @@ func writeAtomicStreamMode(path string, mode os.FileMode, fn func(io.Writer) err
 		_ = os.Remove(tmp)
 		return err
 	}
-	syncDirBestEffort(filepath.Dir(path))
+	syncDirLogged(filepath.Dir(path))
 	return nil
 }
 

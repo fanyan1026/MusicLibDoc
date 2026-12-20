@@ -281,8 +281,14 @@ func ReadM4A(path string) (*AudioInfo, error) {
 		return info, nil
 	}
 
-	var walk func(start, end int)
-	walk = func(start, end int) {
+	// 深度上限：盒子嵌套合法层数不到 10 层，而每层只需 8 字节即可构造，
+	// 64MiB 文件能塞进上百万层递归直接爆栈（栈溢出是 fatal，recover 不住）。
+	const maxM4ADepth = 10
+	var walk func(start, end, depth int)
+	walk = func(start, end, depth int) {
+		if depth > maxM4ADepth {
+			return
+		}
 		for pos := start; pos+8 <= end; {
 			typ, body, next, ok := MP4BoxAt(moovBox, pos, end)
 			if !ok {
@@ -290,11 +296,11 @@ func ReadM4A(path string) (*AudioInfo, error) {
 			}
 			switch typ {
 			case "moov", "udta":
-				walk(body, next)
+				walk(body, next, depth+1)
 			case "meta":
 				// 标准 FullBox 跳 4 字节 version/flags；QuickTime 裸 meta 不跳。
 				if inner := M4AMetaInnerStart(moovBox, body, next); inner < next {
-					walk(inner, next)
+					walk(inner, next, depth+1)
 				}
 			case "ilst":
 				ParseM4AILST(moovBox, body, next, info)
@@ -304,7 +310,7 @@ func ReadM4A(path string) (*AudioInfo, error) {
 			pos = next
 		}
 	}
-	walk(0, len(moovBox))
+	walk(0, len(moovBox), 0)
 	info.Codec = M4ACodec(moovBox)
 	return info, nil
 }

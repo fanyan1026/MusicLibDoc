@@ -30,7 +30,7 @@ func TestScanSnapshotExposesFullFlag(t *testing.T) {
 	file := filepath.Join(root, "album", "01 - 晴天.flac")
 	writeTestFile(t, file, "not-audio")
 
-	full := StartScan(nil, true, "", "std")
+	full := StartScan(true, "", "std")
 	if full == nil {
 		t.Fatal("空闲时应当能启动扫描")
 	}
@@ -43,7 +43,7 @@ func TestScanSnapshotExposesFullFlag(t *testing.T) {
 		t.Fatalf("任务结束后仍应保留 full=true，实际 %#v", full.Snapshot()["full"])
 	}
 
-	inc := StartScan(nil, false, "", "std")
+	inc := StartScan(false, "", "std")
 	if inc == nil {
 		t.Fatal("空闲时应当能启动增量扫描")
 	}
@@ -181,11 +181,11 @@ func TestEmptyScanBlocked(t *testing.T) {
 
 func TestMergeWatchOrphans(t *testing.T) {
 	root := filepath.Join("vol", "music")
-	out := MergeWatchOrphans(
+	out := MergeWatchOrphansSkip(
 		[]string{filepath.Join(root, "keep"), filepath.Join("other", "orphan")},
 		[]string{filepath.Join(root, "new"), filepath.Join(root, "new")},
 		[]string{root},
-	)
+		nil)
 	want := []string{
 		filepath.Join("other", "orphan"),
 		filepath.Join(root, "new"),
@@ -224,7 +224,7 @@ func TestVerifyHelpers(t *testing.T) {
 	if got := VerifyNormBody("Hello, 世界！ 123"); got != "hello世界123" {
 		t.Fatalf("VerifyNormBody=%q", got)
 	}
-	if VerifySongKey("Hello") == "" {
+	if core.VerifySongKey("Hello") == "" {
 		t.Fatal("歌名 key 不应为空")
 	}
 	if got := VerifyBodyText("[00:01.00]第一句\n[00:03.00]第二句"); got != "第一句\n第二句" {

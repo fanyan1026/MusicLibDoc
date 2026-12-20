@@ -113,7 +113,7 @@ func TestMergeWatchOrphansSkipsProtected(t *testing.T) {
 	}
 
 	// 不传跳过目录时，扫描根内的旧记录一律视为失效。
-	got = MergeWatchOrphans(current, scanned, []string{root})
+	got = MergeWatchOrphansSkip(current, scanned, []string{root}, nil)
 	if len(got) != 2 {
 		t.Fatalf("扫描根内旧记录应被清掉，实际 %v", got)
 	}
@@ -134,7 +134,7 @@ func TestApplyWatchScanTracks(t *testing.T) {
 		"t1": core.Obj{"id": "t1", "path": "/lib/a.flac", "manual": true, "status": "bad"},
 		"t2": core.Obj{"id": "t2", "path": "/lib/b.flac"},
 	}
-	ApplyWatchScanTracks(tracks, prev, next, []string{"t2"})
+	applyMergedWatchTracks(tracks, prev, next, []string{"t2"})
 
 	t1, _ := tracks["t1"].(core.Obj)
 	if t1 == nil {

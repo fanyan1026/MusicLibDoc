@@ -194,12 +194,15 @@ func gatewayIdentity(r *http.Request) (GatewayIdentity, bool) {
 	return id, id.UserID != "" || id.UserName != ""
 }
 
-// RequireWrite 是所有写接口的第一道闸：必须 POST，且必须是管理员（会话登录
-// 或网关管理员/白名单）。
+// RequireWrite 要求请求是 POST，且不是只读访客。
 //
-// 为什么不能只靠 postOnlyAPIs 的路由清单：清单靠人维护，新增写接口时极容易
-// 漏掉；一旦漏掉，只读访客用 GET 就能触发整理/重建/删除源文件。把闸门放在
-// 处理器入口，写接口自己负责拒绝错误方法，与路由表是否更新无关。
+// 它只给「同一路径 GET 读、POST 写」的接口用（/api/config、/api/auto-scrape、
+// /api/login）：这些路径不能进 postOnlyAPIs，否则 GET 读也得改成 POST，路由层
+// 就不会替它们拦非 POST。纯写接口不调用它，靠 GuardedHandler 按 postOnlyAPIs
+// 统一拒绝非 POST，处理器里不再重复一遍方法检查。
+//
+// 两张表都不靠人眼守：routes_authz_test.go 会解析路由表，要求每条 /api/ 路由
+// 都被显式归类，双方法接口的处理器必须自己查 r.Method。
 func RequireWrite(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")

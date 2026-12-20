@@ -30,10 +30,16 @@ export default function JobsView() {
   // useAsync 每次渲染都返回新对象；放进轮询 effect 依赖会让 5s 定时器被 2s 的状态刷新不断重置。
   const reloadRef = useRef(jobs.reload);
   reloadRef.current = jobs.reload;
+  // 上一次列表请求还没回来就跳过这一拍：/api/jobs 走 NAS 时偶尔要好几秒，
+  // 不挡的话 5s 定时器会连着排好几次请求，任务结束后还继续刷。
+  const loadingRef = useRef(jobs.loading);
+  loadingRef.current = jobs.loading;
 
   useEffect(() => {
     if (job?.status === "running" && expanded) {
-      const t = setInterval(() => void reloadRef.current(), 5000);
+      const t = setInterval(() => {
+        if (!loadingRef.current) reloadRef.current();
+      }, 5000);
       return () => clearInterval(t);
     }
   }, [job?.status, expanded]);
@@ -189,7 +195,7 @@ export default function JobsView() {
                   <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void resumeOrRestart()}>
                     {resumeLabel}</button>
                 ) : retryable && failedCount > 0 ? (
-                  <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, "已重试失败项")}>
+                  <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, __t("已重试失败项"))}>
                     {__t("重试失败项")}</button>
                 ) : null
               ) : null}

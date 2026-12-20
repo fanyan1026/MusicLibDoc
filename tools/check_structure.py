@@ -5,10 +5,13 @@
   - max_file_lines    非测试 .go 文件行数上限
   - max_func_lines    单个函数体行数上限
   - max_pkg_files     单个包内非测试 .go 文件数上限
+  - max_web_lines     前端 webapp/src 下单个 .ts/.tsx 文件行数上限（同一套白名单）
 
 当前超限项登记在 tools/structure_whitelist.json，逐条带原因。
 白名单只能缩，不能加：新增超限（不在白名单里）直接失败；
-白名单里已经不超限的条目会提示可以删除。
+白名单里已经不超限的条目会提示可以删除；
+白名单里已有条目也不许继续变长：实际行数超过登记值 10% 即失败，
+确实要长的用 --freeze 显式重新登记（会在输出里列出被重新登记的函数）。
 """
 
 import json
@@ -20,6 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WHITELIST = os.path.join(ROOT, "tools", "structure_whitelist.json")
 
 LIMITS = {
+    "max_web_lines": 800,
     "max_file_lines": 600,
     "max_func_lines": 60,
     # httpapi 是传输层，按路由域拆文件后文件数必然上升（82 条路由 / 14 个域）；
@@ -61,6 +65,26 @@ def go_files():
                 if not name.endswith(".go") or name.endswith("_test.go"):
                     continue
                 yield os.path.join(dirpath, name).replace(ROOT + os.sep, "").replace(os.sep, "/")
+
+
+def web_files():
+    """前端源码文件：webapp/src 下的 .ts/.tsx（组件越堆越长同样会失控）。"""
+    root = os.path.join(ROOT, "webapp", "src")
+    if not os.path.isdir(root):
+        return
+    for dirpath, _, files in os.walk(root):
+        for name in files:
+            if not (name.endswith(".ts") or name.endswith(".tsx")):
+                continue
+            yield os.path.join(dirpath, name).replace(ROOT + os.sep, "").replace(os.sep, "/")
+
+
+def web_size(rel):
+    path = os.path.join(ROOT, rel)
+    try:
+        return len(open(path, encoding="utf-8", errors="ignore").read().splitlines())
+    except OSError:
+        return 0
 
 
 def func_blocks(lines):
@@ -127,8 +151,41 @@ def write_whitelist(limit):
     )
 
 
+def freeze_whitelist(limit):
+    """把白名单里已存在条目的行数刷成当前实际值，保留 why。
+
+    只用于「确实长了一点、决定背下来」的场景：登记值会变成新的预算基线，
+    之后超过它 10% 依然失败。新增超限项不会被写进白名单（白名单只能缩）。
+    """
+    data = json.load(open(WHITELIST, encoding="utf-8"))
+    cur = collect(limit)
+    cur_funcs = dict(cur["funcs"])
+    cur_files = dict(cur["files"])
+    cur_pkgs = dict(cur["pkgs"])
+    changed = []
+    for key, meta in data.get("funcs", {}).items():
+        if key in cur_funcs and cur_funcs[key] != meta.get("lines"):
+            changed.append(("%s %s→%s" % (key, meta.get("lines"), cur_funcs[key])))
+            meta["lines"] = cur_funcs[key]
+    for key, meta in data.get("files", {}).items():
+        if key in cur_files and cur_files[key] != meta.get("lines"):
+            changed.append(("%s %s→%s" % (key, meta.get("lines"), cur_files[key])))
+            meta["lines"] = cur_files[key]
+    for key, meta in data.get("pkgs", {}).items():
+        if key in cur_pkgs and cur_pkgs[key] != meta.get("files"):
+            changed.append(("%s %s→%s" % (key, meta.get("files"), cur_pkgs[key])))
+            meta["files"] = cur_pkgs[key]
+    json.dump(data, open(WHITELIST, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    print("白名单已重新登记 %d 条：" % len(changed))
+    for c in changed:
+        print("  " + c)
+    return 0
+
+
 def main():
     limit = dict(LIMITS)
+    if "--freeze" in sys.argv:
+        return freeze_whitelist(limit)
     if "--write-whitelist" in sys.argv:
         write_whitelist(limit)
         return 0
@@ -152,6 +209,13 @@ def main():
             seen["files"].add(rel)
             if rel not in allow["files"]:
                 violations.append(f"文件过大 {len(lines)} 行 > {flim}：{rel}")
+            else:
+                budget = int(allow["files"][rel].get("lines", len(lines)) * 1.10)
+                if len(lines) > budget:
+                    violations.append(
+                        f"白名单文件继续变长 {len(lines)} 行 > 登记 {allow['files'][rel].get('lines')} 行"
+                        f"（+10% 容差 {budget}）：{rel}"
+                    )
         for line_no, size, head in func_blocks(lines):
             if size > limit["max_func_lines"]:
                 key = func_label(rel, line_no, head)
@@ -160,6 +224,30 @@ def main():
                     violations.append(
                         f"函数过长 {size} 行 > {limit['max_func_lines']}：{rel}:{line_no} {head}"
                     )
+                else:
+                    budget = int(allow["funcs"][key].get("lines", size) * 1.10)
+                    if size > budget:
+                        violations.append(
+                            f"白名单函数继续变长 {size} 行 > 登记 {allow['funcs'][key].get('lines')} 行"
+                            f"（+10% 容差 {budget}）：{key}"
+                        )
+
+    web_limit = limit["max_web_lines"]
+    for rel in web_files():
+        size = web_size(rel)
+        if size <= web_limit:
+            continue
+        seen["files"].add(rel)
+        allow_entry = allow["files"].get(rel)
+        if allow_entry is None:
+            violations.append(f"前端文件过大 {size} 行 > {web_limit}：{rel}")
+        else:
+            budget = int(allow_entry.get("lines", size) * 1.10)
+            if size > budget:
+                violations.append(
+                    f"白名单前端文件继续变长 {size} 行 > 登记 {allow_entry.get('lines')} 行"
+                    f"（+10% 容差 {budget}）：{rel}"
+                )
 
     for pkg, n in sorted(pkg_count.items()):
         if n > limit["max_pkg_files"]:

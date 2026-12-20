@@ -14,7 +14,8 @@ type DupHit struct {
 	Others []string
 }
 
-func DuplicateLyrics(tracks []Obj) []DupHit {
+// duplicateLyrics 对整库按歌词指纹分组、再逐组判定是否共用同一份歌词。
+func duplicateLyrics(tracks []Obj) []DupHit {
 	groups := map[string][]Obj{}
 	for _, t := range tracks {
 		if core.Str(t["lrc_path"]) == "" {
@@ -58,11 +59,7 @@ type dupItem struct {
 func dupHitsForGroup(items []Obj) []DupHit {
 	its := make([]dupItem, len(items))
 	for i, t := range items {
-		its[i] = dupItem{
-			t: t, id: core.Str(t["id"]),
-			title: audioNameOf(core.Str(t["title"])),
-			name:  audioNameOf(core.Str(t["name"])),
-		}
+		its[i] = dupItemOf(t)
 	}
 	var out []DupHit
 	for _, t := range its {
@@ -94,15 +91,8 @@ func sameSongItem(a, b dupItem) bool {
 	return a.title.same(b.title) || a.name.same(b.name)
 }
 
-// sameSongForDup 判断两条共用歌词的曲目是否其实是同一首歌。
-// 歌名（title）或文件名（name）任一维度宽松匹配即视为同曲：用 SameAudioName
-// 剥掉音轨号、歌手前缀、括号内容、繁简体和标点，既消除「06. S.H.E - 绿洲」
-// 与「6 - 绿洲」这类纯格式差异的误报，也兜住旧库里 title 被写坏成歌手名的情况。
-// 热路径请用 dupItem + sameSongItem，避免每对都重新规范化。
-func sameSongForDup(a, b Obj) bool {
-	return sameSongItem(dupItemOf(a), dupItemOf(b))
-}
-
+// dupItemOf 把一条曲目记录转成判重输入：歌名/文件名只规范化一次。
+// 热路径（dupHitsForGroup）与测试都走这里，避免每对比较重新规范化。
 func dupItemOf(t Obj) dupItem {
 	return dupItem{
 		t: t, id: core.Str(t["id"]),
@@ -127,7 +117,4 @@ func lyricFingerprint(text string) string {
 		return ""
 	}
 	return core.Md5Hex([]byte(strings.Join(lines, "\n")))
-}
-func songKey(title string) string {
-	return core.NormKey(stripVersionSuffix(stripTrackPrefix(core.ToSimplified(title))))
 }

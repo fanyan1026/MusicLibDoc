@@ -4,6 +4,7 @@ package jobs
 // 实时会话重复扫，也会在测试里留下后台遍历、把临时目录清不干净。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -62,13 +63,18 @@ func startRescanLoop() {
 			t := time.NewTicker(5 * time.Second)
 			defer t.Stop()
 			for range t.C {
-				dirs := takeRescanDirs()
-				if len(dirs) == 0 {
-					continue
-				}
-				if StartWatchScan(dirs) == nil {
-					requeueRescan(dirs)
-				}
+				// 单轮兜底：一次 panic 只该丢这一轮，循环必须活着，
+				// 否则搬过文件的目录再也不会有增量补扫。
+				func() {
+					defer store.RecoverLog("重扫循环", nil)
+					dirs := takeRescanDirs()
+					if len(dirs) == 0 {
+						return
+					}
+					if StartWatchScan(dirs) == nil {
+						requeueRescan(dirs)
+					}
+				}()
 			}
 		}()
 	})

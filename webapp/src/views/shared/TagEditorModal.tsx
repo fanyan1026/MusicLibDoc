@@ -11,7 +11,7 @@ import { post } from "../../api/client";
 import { useUi } from "../../stores/ui";
 import { t as __t } from "../../i18n";
 
-export type TagFields = {
+type TagFields = {
   title: string;
   artist: string;
   album_artist: string;

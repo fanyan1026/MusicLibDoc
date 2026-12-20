@@ -39,13 +39,8 @@ func TestDeleteAlbumMetaClearsBothFormats(t *testing.T) {
 	}
 
 	// 旧格式 album_meta 也要清掉。
-	store.DbWrite(func(db Obj) {
-		old, _ := db["album_meta"].(Obj)
-		if old == nil {
-			old = Obj{}
-			db["album_meta"] = old
-		}
-		old["aid-old"] = core.Obj{"id": "1"}
+	store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.SetAlbumMeta("aid-old", core.Obj{"id": "1"})
 	})
 	if err := DeleteAlbumMeta("aid-old"); err != nil {
 		t.Fatal(err)

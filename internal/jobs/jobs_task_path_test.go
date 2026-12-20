@@ -148,7 +148,7 @@ func TestFailedIDsVariants(t *testing.T) {
 // 库里没有艺人时地区识别任务应立刻结束并给出可读结论，而不是留一个空转任务。
 func TestStartRegionCheckWithoutArtists(t *testing.T) {
 	newTestManager(t)
-	j := startQueuedSync(t, func() *Job { return StartRegionCheck() })
+	j := startQueuedSync(t, func() *Job { return StartRegionCheckWithOptions(RegionOptions{}) })
 
 	if j.GetStatus() != "done" {
 		t.Fatalf("没有艺人时应直接 done，实际 %q：%v", j.GetStatus(), j.Logs)
@@ -170,7 +170,7 @@ func TestStartRegionCheckBusy(t *testing.T) {
 	if !regionJobRunning.CompareAndSwap(false, true) {
 		t.Fatal("测试前置：锁应空闲")
 	}
-	if j := StartRegionCheck(); j != nil {
+	if j := StartRegionCheckWithOptions(RegionOptions{}); j != nil {
 		t.Fatalf("已在运行时不应再启动任务：%#v", j)
 	}
 	regionJobRunning.Store(false)
@@ -302,10 +302,11 @@ func TestStartQuickFixWithoutLocalAction(t *testing.T) {
 	newTestManager(t)
 	// 不在 fix.CodeActions 里的问题码没有任何本地动作，只能走下载。
 	const code = "lyric_missing_no_local_action"
-	if err := store.DbWrite(func(db store.Obj) {
-		db["tracks"] = store.Obj{"t1": core.Obj{"id": "t1", "album_id": "a1", "issues": []interface{}{
+	if err := store.DbChange(func(_ store.Obj, ch *store.Change) {
+		ch.DropTable("tracks")
+		ch.SetTrack("t1", core.Obj{"id": "t1", "album_id": "a1", "issues": []interface{}{
 			core.Obj{"code": code, "fix": "download_lyric"},
-		}}}
+		}})
 	}); err != nil {
 		t.Fatalf("写入测试曲库失败：%v", err)
 	}

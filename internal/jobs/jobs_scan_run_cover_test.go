@@ -62,10 +62,8 @@ func runBodyEnv(t *testing.T, roots ...string) {
 func clearTestLibrary(t *testing.T) {
 	t.Helper()
 	clear := func() {
-		if err := store.UpdateTracks(func(tracks core.Obj) {
-			for k := range tracks {
-				delete(tracks, k)
-			}
+		if err := store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) {
+			ch.DropTable("tracks")
 		}); err != nil {
 			t.Fatalf("清空曲库失败：%v", err)
 		}
@@ -107,7 +105,7 @@ func TestScanRunFullWritesLibrary(t *testing.T) {
 	writeTestFile(t, filepath.Join(album, "02 - 七里香.flac"), "not-audio")
 	writeTestFile(t, filepath.Join(album, "01 - 晴天.lrc"), "[00:01.00]第一句\n[00:02.00]第二句\n")
 
-	j := StartScan(nil, true, "", "zh")
+	j := StartScan(true, "", "zh")
 	if j == nil {
 		t.Fatal("空闲时应当能启动扫描")
 	}
@@ -144,7 +142,7 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 	writeTestFile(t, a, "not-audio")
 	writeTestFile(t, b, "not-audio")
 
-	first := StartScan(nil, true, "", "")
+	first := StartScan(true, "", "")
 	if status := waitJobEnd(t, first); status != "done" {
 		t.Fatalf("首次扫描应正常结束，实际 %q", status)
 	}
@@ -154,14 +152,15 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 	freeScanSlot(t)
 
 	// 给两条记录写上自动刮削基线，验证重扫时会被 carryAutoState 带过去。
-	if err := store.UpdateTracks(func(tracks core.Obj) {
-		for _, v := range tracks {
+	if err := store.UpdateTracksChange(func(tracks core.Obj, ch *store.Change) {
+		for id, v := range tracks {
 			rec, _ := v.(core.Obj)
 			if rec == nil {
 				continue
 			}
 			rec["auto_sig"] = "sig-" + core.Str(rec["id"])
 			rec["auto_try"] = 3
+			ch.SetTrack(id, rec)
 		}
 	}); err != nil {
 		t.Fatalf("写刮削基线失败：%v", err)
@@ -172,7 +171,7 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	j := StartScan(nil, false, "", "")
+	j := StartScan(false, "", "")
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("增量扫描应正常结束，实际 %q（summary=%v）", status, j.Summary)
 	}
@@ -205,7 +204,7 @@ func TestScanRunEmptyResultKeepsLibrary(t *testing.T) {
 	a := filepath.Join(root, "album", "01.flac")
 	writeTestFile(t, a, "not-audio")
 
-	if status := waitJobEnd(t, StartScan(nil, true, "", "")); status != "done" {
+	if status := waitJobEnd(t, StartScan(true, "", "")); status != "done" {
 		t.Fatalf("首次扫描应正常结束，实际 %q", status)
 	}
 	if n := len(TrackList()); n != 1 {
@@ -216,7 +215,7 @@ func TestScanRunEmptyResultKeepsLibrary(t *testing.T) {
 	if err := os.Remove(a); err != nil {
 		t.Fatal(err)
 	}
-	j := StartScan(nil, true, "全量扫描", "")
+	j := StartScan(true, "全量扫描", "")
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("空扫描应按正常结束处理，实际 %q（summary=%v）", status, j.Summary)
 	}
@@ -236,7 +235,7 @@ func TestScanRunEmptyResultKeepsLibrary(t *testing.T) {
 func TestScanRunPrepareDirsFailures(t *testing.T) {
 	base := t.TempDir()
 	runBodyEnv(t)
-	j := StartScan(nil, false, "", "")
+	j := StartScan(false, "", "")
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("没有音乐目录时应正常结束（提示去配置），实际 %q", status)
 	}
@@ -246,7 +245,7 @@ func TestScanRunPrepareDirsFailures(t *testing.T) {
 	freeScanSlot(t)
 
 	runBodyEnv(t, filepath.Join(base, "不存在的目录"))
-	j = StartScan(nil, false, "", "")
+	j = StartScan(false, "", "")
 	if status := waitJobEnd(t, j); status != "error" {
 		t.Fatalf("音乐目录不可读应报错结束，实际 %q（summary=%v）", status, j.Summary)
 	}

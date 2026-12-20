@@ -22,7 +22,7 @@ func TestResumeJobReplaysScanRequest(t *testing.T) {
 	runBodyEnv(t, root)
 	writeTestFile(t, filepath.Join(root, "album", "01 - 晴天.flac"), "not-audio")
 
-	first := StartScan(nil, true, "扫描曲库", "std")
+	first := StartScan(true, "扫描曲库", "std")
 	if first == nil {
 		t.Fatal("空闲时应当能启动扫描")
 	}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -33,17 +34,39 @@ type scanCheckpoint struct {
 	disabled    bool
 }
 
+// stableConfig 去掉运行时注入键后返回一份浅拷贝。
+// jobConfig 会通过 provider.WithCtx 往 cfg 里塞每次任务唯一的 __mld_request_ctx，
+// 这类键若参与指纹，同一份配置每跑一次任务指纹都变，BeginScanCheckpoint 就会
+// 清表重扫，续扫功能等于不存在（r22 审核轮 P2-01）。约定：以 __ 开头的键都是
+// 运行时注入的，不参与指纹。
+func stableConfig(cfg Obj) Obj {
+	out := make(Obj, len(cfg))
+	for k, v := range cfg {
+		if strings.HasPrefix(k, "__") {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
 func newScanCheckpoint(cfg Obj, full bool, roots []string) *scanCheckpoint {
 	rs := append([]string{}, roots...)
 	sort.Strings(rs)
-	payload, _ := json.Marshal(Obj{
+	payload, err := json.Marshal(Obj{
 		"v":     scanCheckpointVersion,
 		"full":  full,
 		"rules": RulesVer,
 		"roots": rs,
-		"cfg":   cfg,
+		"cfg":   stableConfig(cfg),
 		"rev":   store.DataVersion(),
 	})
+	if err != nil {
+		// 指纹算不出来时不能猜：宁可禁用断点（这轮从头扫、不写断点），
+		// 也不要拿一个错误指纹去复用上一次的解析结果。
+		Logf("WARN", "Scan checkpoint disabled: fingerprint failed: "+err.Error())
+		return &scanCheckpoint{disabled: true}
+	}
 	return &scanCheckpoint{fingerprint: core.Md5Hex(payload)}
 }
 
@@ -98,11 +121,6 @@ func (c *scanCtx) setupCheckpoint(cfg Obj, full bool, roots, audio []string, tot
 	if n := c.attachResumeCheckpoint(c.cp, audio, total); n > 0 && progress != nil {
 		progress(n, total, Progress{Text: fmt.Sprintf("继续上次扫描：已恢复 %d / %d 首", n, total)})
 	}
-}
-
-// ClearScanCheckpoint 清理扫描断点；由任务在曲库提交成功后调用。
-func ClearScanCheckpoint() error {
-	return store.ClearScanCheckpoint()
 }
 
 // attachResumeCheckpoint 读取断点并校验每个已完成文件；只复用签名与封面仍有效的曲目。

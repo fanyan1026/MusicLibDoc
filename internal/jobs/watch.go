@@ -136,23 +136,34 @@ func StartMusicWatcher() {
 		// 永不主动退出：watch 关闭/配置变化时会话自检返回，这里下一轮循环
 		// 会以 30 秒间隔重新评估，重新开启时自动恢复监听。
 		for {
-			cfg := store.LoadConfig()
-			w, _ := cfg["watch"].(core.Obj)
-			if w == nil || !core.Truthy(w["enabled"]) {
-				time.Sleep(watchLoopIdle)
-				continue
-			}
-			debounce := time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
-			if debounce < watchDebounceMin {
-				debounce = watchDebounceMin
-			}
-			if debounce > watchDebounceMax {
-				debounce = watchDebounceMax
-			}
-			// 一次 watcher 会话：订阅当前全部目录，直到配置变化时退出重建。
-			runWatchSession(cfg, store.MusicDirs(cfg), debounce)
+			// 单次会话单独兜底：fsnotify 或会话逻辑出一次 panic，只该中断这一轮，
+			// 不能让整个监听 goroutine 消失（那之后再也不会有实时检测）。
+			func() {
+				defer store.RecoverLog("目录监听", func() { time.Sleep(watchLoopIdle) })
+				watchSessionOnce()
+			}()
 		}
 	}()
+}
+
+// watchSessionOnce 跑一轮监听评估：watch 关闭时按空闲间隔等待后返回，
+// 开启时进入一次 watcher 会话直到配置变化。
+func watchSessionOnce() {
+	cfg := store.LoadConfig()
+	w, _ := cfg["watch"].(core.Obj)
+	if w == nil || !core.Truthy(w["enabled"]) {
+		time.Sleep(watchLoopIdle)
+		return
+	}
+	debounce := time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
+	if debounce < watchDebounceMin {
+		debounce = watchDebounceMin
+	}
+	if debounce > watchDebounceMax {
+		debounce = watchDebounceMax
+	}
+	// 一次 watcher 会话：订阅当前全部目录，直到配置变化时退出重建。
+	runWatchSession(cfg, store.MusicDirs(cfg), debounce)
 }
 
 func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool) {
@@ -264,12 +275,6 @@ func watchPathHasPrefix(p, prefix string) bool {
 		return strings.HasPrefix(strings.ToLower(p), strings.ToLower(prefix))
 	}
 	return strings.HasPrefix(p, prefix)
-}
-
-// toLogical 把真实路径映射回配置的逻辑路径；不在软链根下时原样返回。
-func (m *watchRootMap) toLogical(p string) string {
-	paths := m.toLogicalAll(p)
-	return paths[0]
 }
 
 // toLogicalAll 返回真实路径对应的全部逻辑路径。允许用户同时配置同一个真实目录的

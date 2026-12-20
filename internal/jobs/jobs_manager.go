@@ -157,7 +157,12 @@ func (m *Manager) Exec(j *Job) {
 		}
 		m.finish(j)
 	}()
-	go m.watchdog(j)
+	go func() {
+		// 看门狗是 30 秒 tick 的常驻循环：它 panic 会直接终止进程，
+		// 任务也就永远停在 running。单次兜底只丢一拍。
+		defer store.RecoverLog("任务看门狗", nil)
+		m.watchdog(j)
+	}()
 	j.mu.Lock()
 	j.lastBeat = time.Now()
 	j.mu.Unlock()
@@ -301,7 +306,11 @@ func (m *Manager) finish(j *Job) {
 		}
 		mgr.mu.Unlock()
 		if j.Kind == "download" || j.Kind == "auto" {
-			go notify.SendJobNotification(j.Snapshot())
+			go func() {
+				// 通知失败（SMTP/Webhook 抖动）不能带崩进程，任务本身已经落盘。
+				defer store.RecoverLog("任务通知", nil)
+				notify.SendJobNotification(j.Snapshot())
+			}()
 		}
 		if next != nil {
 			go mgr.Exec(next)
@@ -350,18 +359,16 @@ func (m *Manager) List() (running []core.Obj, queued []core.Obj) {
 		st := job.GetStatus()
 		if st == "running" || st == "cancelling" {
 			running = append(running, job.Snapshot())
-		} else if st == "queued" || st == "cancelled" {
-			if st == "queued" {
-				pos := 1
-				for _, q := range m.Queue {
-					if q.ID == job.ID {
-						break
-					}
-					pos++
+		} else if st == "queued" {
+			pos := 1
+			for _, q := range m.Queue {
+				if q.ID == job.ID {
+					break
 				}
-				job.setQPos(pos)
-				queued = append(queued, job.Snapshot())
+				pos++
 			}
+			job.setQPos(pos)
+			queued = append(queued, job.Snapshot())
 		}
 	}
 	return

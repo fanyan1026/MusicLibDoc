@@ -80,14 +80,6 @@ var (
 	albumCalcMap = map[string]*albumCalc{}
 )
 
-// AlbumCalcCacheReset 手动清空专辑计算缓存（曲库被外部整体替换时用）。
-func AlbumCalcCacheReset() {
-	albumCalcMu.Lock()
-	albumCalcMap = map[string]*albumCalc{}
-	albumCalcGen = 0
-	albumCalcMu.Unlock()
-}
-
 // albumCalcFor 取（或首次计算）某专辑的共享结果。键含专辑 id、平台版本
 // id/source 与曲库版本号：写库（保存歌词会改 lyric_path）后版本号变化，
 // 缓存自然失效，不会拿到旧曲目。

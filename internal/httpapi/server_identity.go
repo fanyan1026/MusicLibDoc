@@ -102,13 +102,6 @@ const (
 	MinPasswordRunes = 8
 )
 
-func CredentialLengthError(username, password string) string {
-	if e := CredentialLengthErrorC(username, password); e != nil {
-		return e.Msg
-	}
-	return ""
-}
-
 // CredentialLengthErrorC 返回带稳定码和上限参数的字段校验错误，供 HTTP 层直接本地化。
 func CredentialLengthErrorC(username, password string) *core.AppError {
 	if len(username) > MaxUsernameBytes {

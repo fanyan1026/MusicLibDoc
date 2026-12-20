@@ -18,7 +18,7 @@ const num = (v: unknown) => Number(v) || 0;
 type Row = Record<string, unknown>;
 
 /** 字节数按 KB/MB/GB 显示，避免设置页出现一长串数字。 */
-export function humanBytes(v: unknown): string {
+function humanBytes(v: unknown): string {
   const b = num(v);
   if (b < 1024) return `${b} B`;
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
@@ -49,10 +49,22 @@ export function DirProbePanel() {
   }, []);
 
   // 体检在后台跑：只有 running 时才 2 秒轮询一次，跑完自动停。
+  // 用「上一轮结束再排下一轮」而不是 setInterval：NAS 慢的时候请求会超 2 秒，
+  // 定时器叠起来会同时对 /api/dirprobe?consume_warnings=1 发多个请求。
   useEffect(() => {
     if (!running) return;
-    const t = window.setInterval(() => void load(), 2000);
-    return () => window.clearInterval(t);
+    let stopped = false;
+    let timer = 0;
+    const tick = async () => {
+      await load();
+      if (stopped) return;
+      timer = window.setTimeout(tick, 2000);
+    };
+    timer = window.setTimeout(tick, 2000);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running]);
 

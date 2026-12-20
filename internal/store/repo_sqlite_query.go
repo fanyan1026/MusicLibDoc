@@ -16,10 +16,36 @@ const (
 	defaultTrackPageSize = 100
 	maxTrackPageSize     = 500
 	maxTrackPage         = 1_000_000
-	trackDirNormSQL      = `TRIM(REPLACE(COALESCE(album_dir,''), '\', '/'), '/')`
-	trackSearchSQL       = `LOWER(COALESCE(title,'') || ' ' || COALESCE(name,'') || ' ' || COALESCE(album_name,'') || ' ' || COALESCE(artist,'') || ' ' || COALESCE(path,''))`
-	trackOrderSQL        = ` ORDER BY COALESCE(album_dir,'') COLLATE NOCASE ASC, COALESCE(album_name,'') COLLATE NOCASE ASC, CAST(COALESCE(NULLIF(disc,''),'0') AS REAL) ASC, CAST(COALESCE(NULLIF(track_no,''),'0') AS REAL) ASC, COALESCE(title,name,'') COLLATE NOCASE ASC, tkey ASC`
+	// albumDirNormSQL 目录归一化口径：反斜杠换成正斜杠、去掉首尾斜杠。
+	// 它同时是生成列 album_dir_norm 的定义（见 repo_sqlite_schema.go），
+	// 目录过滤只认这一份表达式，避免 Go 侧再抄一遍。
+	albumDirNormSQL = `TRIM(REPLACE(COALESCE(album_dir,''), '\', '/'), '/')`
+	// trackSearchSQL 读 search_norm 列：SQLite 的 lower() 只折叠 ASCII，
+	// 俄文/德文/希腊文标题用小写关键词搜不到，与 JSON 回退（Go strings.ToLower）
+	// 结果不一致（r22 审核轮 P2-02）。归一化统一在 Go 侧做，写入时落库。
+	trackSearchSQL = `COALESCE(search_norm,'')`
 )
+
+// trackOrderTerms 是曲库列表的排序口径。ORDER BY 与排序索引都从这一份拼出来：
+// 手写两份必然会漂——索引少一列、多一个 COLLATE，SQLite 就不认，全表排序悄悄回来。
+var trackOrderTerms = []string{
+	`COALESCE(album_dir,'') COLLATE NOCASE ASC`,
+	`COALESCE(album_name,'') COLLATE NOCASE ASC`,
+	`CAST(COALESCE(NULLIF(disc,''),'0') AS REAL) ASC`,
+	`CAST(COALESCE(NULLIF(track_no,''),'0') AS REAL) ASC`,
+	`COALESCE(title,name,'') COLLATE NOCASE ASC`,
+	`tkey ASC`,
+}
+
+var trackOrderSQL = ` ORDER BY ` + strings.Join(trackOrderTerms, ", ")
+
+// trackOrderIndexSQL 与 trackOrderSQL 逐项同构，让 SQLite 直接顺着索引出页，
+// 不再为每一页把整库排一遍。tkey 放最后保证顺序唯一。
+var trackOrderIndexSQL = `CREATE INDEX IF NOT EXISTS idx_tracks_order ON tracks(` +
+	strings.Join(trackOrderTerms, ", ") + `)`
+
+// trackDirIndexSQL 目录过滤走生成列上的索引，不再全表算表达式。
+var trackDirIndexSQL = `CREATE INDEX IF NOT EXISTS idx_tracks_dir_norm ON tracks(album_dir_norm)`
 
 // TrackPageQuery 描述曲库列表的筛选与分页参数。
 type TrackPageQuery struct {
@@ -57,6 +83,17 @@ func TrackPage(q TrackPageQuery) (TrackPageResult, error) {
 	dbMu.RLock()
 	repo := activeRepo()
 	if sr, ok := repo.(*sqliteRepo); ok {
+		if !sr.ready.Load() {
+			// 首次分页可能要建表/迁移：DDL 不能在 dbMu 读锁下跑，否则这段
+			// 建表时间会把所有写请求一起挡住。与 DbRead 的懒加载同一套写法：
+			// 先放掉读锁、拿写锁把 schema 建好，再回到读锁里查询。
+			dbMu.RUnlock()
+			dbMu.Lock()
+			_ = sr.open() // 失败由下面的 queryTrackPage 原样上报
+			_ = sr.Close()
+			dbMu.Unlock()
+			dbMu.RLock()
+		}
 		res, err := sr.queryTrackPage(q)
 		dbMu.RUnlock()
 		return res, err
@@ -77,10 +114,14 @@ func buildTrackFilter(q TrackPageQuery, includeLossless bool) pageFilter {
 	var parts []string
 	var args []interface{}
 	if dir := normDir(q.Dir); dir != "" {
-		parts = append(parts, fmt.Sprintf("(%s = ? OR substr(%s, 1, length(?)+1) = ?)", trackDirNormSQL, trackDirNormSQL))
-		args = append(args, dir, dir, dir+"/")
+		// 走生成列 album_dir_norm 的索引：等值 + 前缀区间。
+		// 为什么不用 substr(…,1,length(?)+1)=?：表达式比较用不上索引，5 万首每次点目录
+		// 都要全表扫一遍（实测 57 ms）。dir+"/" 到 dir+"0" 正好覆盖「dir/ 开头的全部」，
+		// 因为 '/' 是 0x2F、'0' 是 0x30。
+		parts = append(parts, "(album_dir_norm = ? OR (album_dir_norm >= ? AND album_dir_norm < ?))")
+		args = append(args, dir, dir+"/", dir+"0")
 	}
-	if needle := strings.ToLower(strings.TrimSpace(q.Q)); needle != "" {
+	if needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q))); needle != "" {
 		parts = append(parts, trackSearchSQL+` LIKE ? ESCAPE '\'`)
 		args = append(args, "%"+escapeLike(needle)+"%")
 	}
@@ -152,6 +193,27 @@ func safeOffset(page, size int) (int, bool) {
 	return off, true
 }
 
+// trackScanFrom 决定分页查询从哪张表引用取数（带不带 NOT INDEXED）。
+//
+// 加了 idx_tracks_order 之后，SQLite 遇到「WHERE 里有它服务不了的条件」会挑
+// 「沿排序索引顺序走 + 逐行回表判条件」，命中稀疏时等于走完整库：
+// 5 万首里搜一个只命中 11 条的词，实测 158 ms；直接扫表反而 25 ms。
+// 目录条件是前缀区间，几百行就收窄完（<1 ms），仍然交给索引。
+// 无损「未检测」用 COALESCE 包着判不了索引，同样按扫表处理。
+func trackScanFrom(q TrackPageQuery, flt pageFilter) string {
+	if flt.where == "" || normDir(q.Dir) != "" {
+		return "tracks"
+	}
+	if strings.TrimSpace(q.Q) != "" {
+		return "tracks NOT INDEXED"
+	}
+	switch strings.ToLower(strings.TrimSpace(q.Lossless)) {
+	case "unchecked", "unknown":
+		return "tracks NOT INDEXED"
+	}
+	return "tracks"
+}
+
 func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 	r.qmu.Lock()
 	defer r.qmu.Unlock()
@@ -182,7 +244,7 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 		res.HasMore = false
 		return res, nil
 	}
-	query := fmt.Sprintf(`SELECT %s FROM tracks%s%s LIMIT ? OFFSET ?`, selectTrackExpr(), flt.where, trackOrderSQL)
+	query := fmt.Sprintf(`SELECT %s FROM %s%s%s LIMIT ? OFFSET ?`, selectTrackExpr(), trackScanFrom(q, flt), flt.where, trackOrderSQL) // #nosec G201 -- where/排序列/表名只由固定片段拼装，值全走占位符
 	args := append(append([]interface{}{}, flt.args...), size, offset)
 	rows, err := r.db.Query(query, args...)
 	if err != nil {
@@ -205,7 +267,7 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 
 func (r *sqliteRepo) queryTrackIDs(q TrackPageQuery, res TrackPageResult) (TrackPageResult, error) {
 	flt := buildTrackFilter(q, true)
-	rows, err := r.db.Query(`SELECT tkey, COALESCE(id,''), COALESCE(album_id,''), COALESCE(album_dir,'') FROM tracks`+flt.where+trackOrderSQL, flt.args...)
+	rows, err := r.db.Query(`SELECT tkey, COALESCE(id,''), COALESCE(album_id,''), COALESCE(album_dir,'') FROM `+trackScanFrom(q, flt)+flt.where+trackOrderSQL, flt.args...) // #nosec G202 -- where/排序列/表名只由固定片段拼装，值全走占位符
 	if err != nil {
 		return res, fmt.Errorf("query track ids: %w", err)
 	}
@@ -231,7 +293,7 @@ func (r *sqliteRepo) queryTrackIDs(q TrackPageQuery, res TrackPageResult) (Track
 }
 
 func (r *sqliteRepo) queryLosslessCounts(base pageFilter) (*LosslessCounts, error) {
-	rows, err := r.db.Query(`SELECT COALESCE(lossless_level,''), COUNT(*) FROM tracks`+base.where+` GROUP BY 1`, base.args...)
+	rows, err := r.db.Query(`SELECT COALESCE(lossless_level,''), COUNT(*) FROM tracks`+base.where+` GROUP BY 1`, base.args...) // #nosec G202 -- where 只由固定片段拼装，值全走占位符
 	if err != nil {
 		return nil, fmt.Errorf("query lossless counts: %w", err)
 	}
@@ -275,8 +337,8 @@ func matchBaseTrack(t core.Obj, dir, needle string) bool {
 	if needle == "" {
 		return true
 	}
-	hay := strings.ToLower(core.Str(t["title"]) + " " + core.Str(t["name"]) + " " +
-		core.Str(t["album_name"]) + " " + core.Str(t["artist"]) + " " + core.Str(t["path"]))
+	hay := strings.ToLower(core.FoldWidth(core.Str(t["title"]) + " " + core.Str(t["name"]) + " " +
+		core.Str(t["album_name"]) + " " + core.Str(t["artist"]) + " " + core.Str(t["path"])))
 	return strings.Contains(hay, needle)
 }
 

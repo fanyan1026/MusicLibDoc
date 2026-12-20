@@ -58,7 +58,7 @@ func buildDSF(t *testing.T, withID3 bool) []byte {
 
 	var id3 []byte
 	if withID3 {
-		id3 = id3v23Tag(media.TextFrame("TIT2", "DSD 测试曲"), media.TextFrame("TPE1", "测试歌手"))
+		id3 = id3v23Tag(media.TextFrameVersion(3, "TIT2", "DSD 测试曲"), media.TextFrameVersion(3, "TPE1", "测试歌手"))
 	}
 	file := make([]byte, 28)
 	copy(file, "DSD ")
@@ -87,7 +87,7 @@ func buildDFF(t *testing.T, withID3 bool) []byte {
 	body = append(body, dffChunk("PROP", prop)...)
 	body = append(body, dffChunk("DSD ", make([]byte, 64))...)
 	if withID3 {
-		body = append(body, dffChunk("ID3 ", id3v23Tag(media.TextFrame("TIT2", "DFF 测试曲"), media.TextFrame("TPE1", "测试歌手")))...)
+		body = append(body, dffChunk("ID3 ", id3v23Tag(media.TextFrameVersion(3, "TIT2", "DFF 测试曲"), media.TextFrameVersion(3, "TPE1", "测试歌手")))...)
 	}
 	frm := make([]byte, 12)
 	copy(frm, "FRM8")

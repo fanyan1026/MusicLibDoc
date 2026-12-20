@@ -27,15 +27,6 @@ var dbMu sync.RWMutex
 
 // ---------------- 数据访问 ----------------
 
-func LoadDBShared() core.Obj {
-	dbMu.Lock()
-	defer dbMu.Unlock()
-	if currentDB == nil {
-		currentDB = loadDB()
-	}
-	return currentDB
-}
-
 // ensureDBLocked 必须在持有 dbMu 写锁时调用。
 func ensureDBLocked() core.Obj {
 	if currentDB == nil {
@@ -147,87 +138,12 @@ func DbChange(fn func(db core.Obj, ch *Change)) error {
 	return nil
 }
 
-func DbWrite(fn func(db core.Obj)) error {
-	dbMu.Lock()
-	defer dbMu.Unlock()
-	db, err := writableDBLocked()
-	if err != nil {
-		return err
-	}
-	next := cloneDB(db)
-	// 补 tracks 必须补在副本上，不能先改 currentDB：否则后续落盘失败时，
-	// 内存里已经被塞进一个空 tracks，和注释承诺的“写盘失败保持旧库”不一致。
-	if _, ok := next["tracks"]; !ok {
-		next["tracks"] = core.Obj{}
-	}
-	fn(next)
-	if err := saveDBUnlocked(db, next); err != nil {
-		Logf("ERROR", "Failed to write the library: "+err.Error())
-		return core.NewDetailError("db_save_failed", err, core.Obj{"detail": err.Error()})
-	}
-	currentDB = next
-	dataVersion.Add(1)
-	return nil
-}
-
 // UpdateTracksChange 是 UpdateTracks 的显式变更版本：回调只读 tracks 并用 ch
 // 登记替换/删除的曲目，落盘只写这些行，不再遍历全库做差异比较。
 func UpdateTracksChange(fn func(tracks core.Obj, ch *Change)) error {
 	return DbChange(func(db core.Obj, ch *Change) {
 		fn(DbTracks(db), ch)
 	})
-}
-
-// UpdateTracks 只替换 tracks 一张表，供逐首保存使用。dbWrite 会深拷贝整库，
-// 6000 首批量保存时每首复制一遍所有曲目字段，CPU/内存放大明显；这里只浅拷贝
-// 顶层 map 和 tracks map，未修改的曲目记录仍共享只读，落盘失败时 currentDB
-// 不会被改动。fn 只能增删/替换 tracks 里的条目，不能原地修改已有记录。
-func UpdateTracks(fn func(tracks core.Obj)) error {
-	dbMu.Lock()
-	defer dbMu.Unlock()
-	db := ensureDBLocked()
-	if dbCorrupt.Load() {
-		Logf("ERROR", "Library file is in corruption-protection mode; write refused. Run a full scan to recover")
-		return core.NewDetailError("db_corrupt", fmt.Errorf("曲库处于损坏保护状态，未写盘"), nil)
-	}
-	tracks, ok := db["tracks"].(core.Obj)
-	if !ok {
-		if _, exists := db["tracks"]; exists {
-			Logf("ERROR", "Library tracks field has an invalid structure; write refused (to avoid silently writing an empty map)")
-			return core.NewDetailError("db_tracks_invalid", fmt.Errorf("曲库 tracks 字段结构异常，未写盘"), nil)
-		}
-		tracks = core.Obj{}
-	}
-	nextTracks := make(core.Obj, len(tracks)+1)
-	for k, v := range tracks {
-		nextTracks[k] = v
-	}
-	fn(nextTracks)
-	next := make(core.Obj, len(db)+1)
-	for k, v := range db {
-		next[k] = v
-	}
-	next["tracks"] = nextTracks
-	if err := saveDBUnlocked(db, next); err != nil {
-		Logf("ERROR", "Failed to write the library: "+err.Error())
-		return core.NewDetailError("db_save_failed", err, core.Obj{"detail": err.Error()})
-	}
-	currentDB = next
-	dataVersion.Add(1)
-	return nil
-}
-
-// ReplaceDBWithMerge 在锁内先让 merge 合并当前曲库中扫描期间产生的手工修改，
-// 再落盘并替换。merge 必须只写 next，不能把 cur 的 map 留到锁外。
-// 损坏保护下只允许用户显式完整扫描通过 ReplaceDBWithMergeForFullScan 恢复。
-func ReplaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj)) error {
-	return replaceDBWithMerge(db, merge, false)
-}
-
-// ReplaceDBWithMergeForFullScan 是用户显式完整扫描的恢复入口。
-// 自动流程必须调用 ReplaceDBWithMerge，即使其本次使用完整扫描也不能自动解除保护。
-func ReplaceDBWithMergeForFullScan(db core.Obj, merge func(cur, next core.Obj)) error {
-	return replaceDBWithMerge(db, merge, true)
 }
 
 func validateReplaceInput(db core.Obj, allowCorruptRecovery bool) error {
@@ -240,28 +156,6 @@ func validateReplaceInput(db core.Obj, allowCorruptRecovery bool) error {
 	if dbCorrupt.Load() && !allowCorruptRecovery {
 		return fmt.Errorf("曲库文件损坏，请先重新执行完整扫描后再保存")
 	}
-	return nil
-}
-
-func replaceDBWithMerge(db core.Obj, merge func(cur, next core.Obj), allowCorruptRecovery bool) error {
-	dbMu.Lock()
-	defer dbMu.Unlock()
-	if err := validateReplaceInput(db, allowCorruptRecovery); err != nil {
-		return err
-	}
-	// merge 传入的是活 map 时，任何「顺手写 cur」的实现都会污染当前内存曲库；
-	// 落盘后再深拷贝一份，调用方之后改自己的 db 也不会改到内存里的库。
-	if merge != nil && currentDB != nil {
-		merge(cloneDB(currentDB), db)
-	}
-	if err := saveDBUnlocked(currentDB, db); err != nil {
-		return err
-	}
-	currentDB = cloneDB(db)
-	if allowCorruptRecovery {
-		dbCorrupt.Store(false)
-	}
-	dataVersion.Add(1)
 	return nil
 }
 

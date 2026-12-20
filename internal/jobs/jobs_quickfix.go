@@ -114,17 +114,17 @@ func StartQuickFix(req core.Obj) *Job {
 		})
 	}
 	for _, t := range TrackList() {
-		if len(explicit) > 0 && !contains(explicit, core.Str(t["id"])) {
+		if len(explicit) > 0 && !core.Contains(explicit, core.Str(t["id"])) {
 			continue
 		}
-		if len(albumIDs) > 0 && !contains(albumIDs, core.Str(t["album_id"])) {
+		if len(albumIDs) > 0 && !core.Contains(albumIDs, core.Str(t["album_id"])) {
 			continue
 		}
-		if len(artistIDs) > 0 && !contains(artistIDs, core.Str(t["artist_id"])) {
+		if len(artistIDs) > 0 && !core.Contains(artistIDs, core.Str(t["artist_id"])) {
 			continue
 		}
 		for _, is := range scan.IssueList(t) {
-			if contains(codes, core.Str(is["code"])) || len(codes) == 0 {
+			if core.Contains(codes, core.Str(is["code"])) || len(codes) == 0 {
 				ids = append(ids, core.Str(t["id"]))
 				break
 			}
@@ -140,7 +140,7 @@ func StartQuickFix(req core.Obj) *Job {
 	req2 := core.Obj{"ids": ids, "dry_run": false}
 	acts := []string{}
 	for _, c := range codes {
-		if a := fix.CodeActions[c]; a != "" && !contains(acts, a) {
+		if a := fix.CodeActions[c]; a != "" && !core.Contains(acts, a) {
 			acts = append(acts, a)
 		}
 	}

@@ -74,7 +74,7 @@ func TestRecheckUnreadableAudioKeepsOldCover(t *testing.T) {
 	if scan.AudioReadFailed(fresh) {
 		t.Fatal("内部读音频失败标记不应泄漏到复检结果")
 	}
-	if got := MergeTrackSave(base, fresh, CopyObj(base))["cover_embedded_path"]; got != oldCover {
+	if got := MergeTrackSave(base, fresh, core.CopyObj(base))["cover_embedded_path"]; got != oldCover {
 		t.Fatalf("合并后旧封面被误删：%v", got)
 	}
 }
@@ -125,7 +125,7 @@ func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
 	if fresh["cover_embedded_path"] != oldCover || fresh["cover_hash"] != "0123456789abcdef" {
 		t.Fatalf("落盘失败应沿用旧封面字段：%v %v", fresh["cover_embedded_path"], fresh["cover_hash"])
 	}
-	cur := CopyObj(base)
+	cur := core.CopyObj(base)
 	cur["title"] = "任务运行期间改过的标题"
 	merged := MergeTrackSave(base, fresh, cur)
 	if merged["cover_embedded_path"] != oldCover || merged["cover_hash"] != "0123456789abcdef" {
@@ -136,7 +136,7 @@ func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
 	}
 	// 复检期间曲库把封面换成了更新的图：任务没改动封面就应保留当前值。
 	newer := filepath.Join(dir, "newer.jpg")
-	cur2 := CopyObj(base)
+	cur2 := core.CopyObj(base)
 	cur2["cover_embedded_path"] = newer
 	cur2["cover_hash"] = "aaaabbbbccccdddd"
 	if got := MergeTrackSave(base, fresh, cur2)["cover_embedded_path"]; got != newer {

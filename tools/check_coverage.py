@@ -2,12 +2,12 @@
 # -*- coding: utf-8 -*-
 """Go 覆盖率不倒退门禁：按包 ratchet，只拦「比基线更低」，不追求绝对阈值。
 
-口径：`go test ./... -coverprofile` 的 profile 只统计「包内自测」覆盖，
+口径：`go test ./cmd/... ./internal/... -coverprofile` 的 profile 只统计「包内自测」覆盖，
 跨包调用不算（core 里很多函数显示 0%，其实被 httpapi 大量调用）。
 所以这里不设统一阈值，而是给每个包记一条基线，避免有人顺手删断言。
 
 用法：
-    go test ./... -coverprofile=coverage.out
+    go test ./cmd/... ./internal/... -coverprofile=coverage.out
     python3 tools/check_coverage.py coverage.out          # 校验
     python3 tools/check_coverage.py coverage.out --write  # 基线只降不升（跨环境取更保守值）
     python3 tools/check_coverage.py coverage.out --write --raise-floors  # 确认要上调时
@@ -99,7 +99,7 @@ def read_profile(path: Path, module: str) -> dict:
     """
     if not path.is_file():
         print(f"找不到覆盖率文件：{path}", file=sys.stderr)
-        print("先运行：go test ./... -coverprofile=coverage.out", file=sys.stderr)
+        print("先运行：go test ./cmd/... ./internal/... -coverprofile=coverage.out", file=sys.stderr)
         raise SystemExit(1)
 
     packages = {}

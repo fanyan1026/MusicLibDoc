@@ -31,7 +31,7 @@ func TestAssignAlbumArtistsWithoutMark(t *testing.T) {
 		"id": "t1", "path": "/m/a/01.flac", "album_dir": "/m/a",
 		"album_name": "专辑", "artist": "歌手", "album_artist": "歌手",
 	}}
-	assignAlbumArtists(tracks)
+	assignAlbumArtistsMark(tracks, nil)
 	if core_Str(tracks[0]["album_artist"]) == "" {
 		t.Fatalf("专辑艺人没有被推断出来：%#v", tracks[0])
 	}

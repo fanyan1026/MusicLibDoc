@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -58,6 +59,8 @@ func SendJobNotification(snap core.Obj) {
 	body := JobBody(title, status, sum)
 	subject := "【乐库医生】" + title + " · " + map[string]string{"done": "完成", "error": "失败", "cancelled": "已取消"}[status]
 	go func() {
+		// 通知是旁路：SMTP/企微内部 panic 不能带崩整个进程。
+		defer store.RecoverLog("任务通知发送", nil)
 		if core.Truthy(n["email_enabled"]) {
 			if err := SendEmail(cfg, subject, body); err != nil {
 				Logf("WARN", "Email notification failed: "+err.Error())
@@ -89,6 +92,7 @@ func SendIngestNotification(placed, failed int, firstReason string) {
 	}
 	subject := "【乐库医生】自动入库 · " + status
 	go func() {
+		defer store.RecoverLog("入库通知发送", nil)
 		if core.Truthy(n["email_enabled"]) {
 			if err := SendEmail(cfg, subject, body); err != nil {
 				Logf("WARN", "Email notification failed: "+err.Error())
@@ -481,6 +485,22 @@ func ParseWecomResponse(body []byte) error {
 	return nil
 }
 
+// wecomTextMaxBytes 是企业微信 text 消息 content 的字节上限（2048），
+// 这里留 40 字节余量给结尾的省略号。
+const wecomTextMaxBytes = 2008
+
+// truncateUTF8Bytes 按字节截断但只切在 rune 边界上，超限时补省略号。
+func truncateUTF8Bytes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
 func SendWecom(cfg core.Obj, content string) error {
 	n, _ := cfg["notify"].(core.Obj)
 	hook := core.Str(n["wecom_webhook"])
@@ -491,9 +511,9 @@ func SendWecom(cfg core.Obj, content string) error {
 	if err != nil {
 		return err
 	}
-	if len([]rune(content)) > 3500 {
-		content = string([]rune(content)[:3500]) + "…"
-	}
+	// 企业微信 text 的 content 上限是 2048 **字节**，不是字符。按 3500 个字符截断
+	// 时，中文摘要实际有 6000~10000 字节，请求被平台直接拒掉、通知静默失败。
+	content = truncateUTF8Bytes(content, wecomTextMaxBytes)
 	payload := core.Obj{"msgtype": "text", "text": core.Obj{"content": content}}
 	b, _ := json.Marshal(payload)
 	// 通知测试是同步请求，webhook 卡住时不能让接口永久挂起。

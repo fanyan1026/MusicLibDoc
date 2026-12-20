@@ -45,7 +45,7 @@ func TestStartScanWithoutMusicDirs(t *testing.T) {
 	wireAlbumMeta(t)
 	clearMusicDirs(t)
 
-	j := StartScan(nil, false, "扫描曲库", "std")
+	j := StartScan(false, "扫描曲库", "std")
 	if j == nil {
 		t.Fatal("空槽位时应当启动扫描")
 	}
@@ -67,7 +67,7 @@ func TestStartScanRefusesBusySlot(t *testing.T) {
 	clearMusicDirs(t)
 
 	ScanJobBusy.Store(true)
-	if j := StartScan(nil, false, "扫描曲库", "std"); j != nil {
+	if j := StartScan(false, "扫描曲库", "std"); j != nil {
 		t.Fatalf("槽位被占时不应起任务：%v", j.ID)
 	}
 	if !ScanJobBusy.Load() {

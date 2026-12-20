@@ -224,7 +224,7 @@ func configValidateMusicDirs(w http.ResponseWriter, body core.Obj) bool {
 	// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
 	// 这里兜一层：已有目录的情况下不允许提交空列表。
 	if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {
-		WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前配置里有 "+fmt.Sprint(len(curDirs))+" directories）", core.Obj{"count": len(curDirs)})
+		WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前已配置 "+fmt.Sprint(len(curDirs))+" 个目录）", core.Obj{"count": len(curDirs)})
 		return false
 	}
 	for _, p := range curDirs {
@@ -295,4 +295,6 @@ func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/report", RequireAuth(s.handleReport))
 	mux.HandleFunc("/api/logs", RequireAuth(s.handleLogs))
 	mux.HandleFunc("/api/sources", RequireAuth(s.handleSources))
+	// 探测会并发出网，必须 POST（顶层 postOnlyAPIs 兜底拦非 POST）。
+	mux.HandleFunc("/api/sources/probe", RequireAuth(s.handleSourcesProbe))
 }

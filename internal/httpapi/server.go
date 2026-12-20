@@ -141,7 +141,7 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 			stripped := albumMetaWithoutPlatform(oldMeta)
 			if len(stripped) > 0 {
 				if err := albummeta.SaveAlbumMeta(oldID, stripped); err != nil {
-					Logf("warn", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
+					Logf("WARN", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
 				}
 			}
 		}
@@ -170,12 +170,14 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 				continue
 			}
 			if err := albummeta.SaveAlbumMeta(nid, meta); err != nil {
-				Logf("warn", "Failed to migrate album metadata to the new album_id "+nid+"："+err.Error())
+				Logf("WARN", "Failed to migrate album metadata to the new album_id "+nid+"："+err.Error())
 				continue
 			}
 		}
 		if oldID != mainNewID && remaining[oldID] == 0 {
-			_ = albummeta.DeleteAlbumMeta(oldID)
+			if err := albummeta.DeleteAlbumMeta(oldID); err != nil {
+				Logf("WARN", "删除旧专辑元数据失败 "+oldID+"："+err.Error())
+			}
 		}
 	}
 }

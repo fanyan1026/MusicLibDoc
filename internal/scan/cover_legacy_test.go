@@ -24,8 +24,8 @@ func TestCoverFromEmbeddedRewritesEmptyCache(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DbWrite(func(db Obj) {
-		store.DbTracks(db)["t1"] = Obj{"id": "t1"}
+	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.SetTrack("t1", Obj{"id": "t1"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -58,8 +58,8 @@ func TestCoverFromEmbeddedPersistsExistingCacheRef(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DbWrite(func(db Obj) {
-		store.DbTracks(db)["t2"] = Obj{"id": "t2"}
+	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.SetTrack("t2", Obj{"id": "t2"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 	store.InitPathsForTest()
 
 	tracks := make([]Obj, 0, 3)
-	if err := store.DbWrite(func(db Obj) {
+	if err := store.DbChange(func(_ Obj, ch *store.Change) {
 		for _, id := range []string{"batch-a", "batch-b", "batch-c"} {
 			data := []byte(id + "-cover")
 			path := embeddedCoverPath(data)
@@ -164,7 +164,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 			if err := os.WriteFile(path, data, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			store.DbTracks(db)[id] = Obj{"id": id}
+			ch.SetTrack(id, Obj{"id": id})
 			tracks = append(tracks, Obj{"id": id, "cover_embedded": data})
 		}
 	}); err != nil {
@@ -210,8 +210,8 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DbWrite(func(db Obj) {
-		store.DbTracks(db)["m1"] = Obj{"id": "m1"}
+	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.SetTrack("m1", Obj{"id": "m1"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -225,8 +225,8 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	// 模拟用户在 flush 之前通过封面编辑换了一张图。
 	manualHash := "abcdef0123456789"
 	manualPath := "/data/covers/obj/" + manualHash + ".jpg"
-	if err := store.UpdateTracks(func(tracks Obj) {
-		tracks["m1"] = Obj{"id": "m1", "cover_embedded_path": manualPath, "cover_hash": manualHash}
+	if err := store.UpdateTracksChange(func(_ Obj, ch *store.Change) {
+		ch.SetTrack("m1", Obj{"id": "m1", "cover_embedded_path": manualPath, "cover_hash": manualHash})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -242,8 +242,8 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	// 记录里没有封面引用时才允许补写（否则旧库永远补不上引用）。
 	batch2 := newLegacyCoverRefBatch()
 	defer batch2.release()
-	if err := store.UpdateTracks(func(tracks Obj) {
-		tracks["m1"] = Obj{"id": "m1"}
+	if err := store.UpdateTracksChange(func(_ Obj, ch *store.Change) {
+		ch.SetTrack("m1", Obj{"id": "m1"})
 	}); err != nil {
 		t.Fatal(err)
 	}

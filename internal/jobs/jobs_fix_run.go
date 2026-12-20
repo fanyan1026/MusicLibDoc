@@ -214,7 +214,7 @@ func (r *fixRun) runItem(i int, id string) {
 		r.j.Tick(i+1, id)
 		return
 	}
-	base := CopyObj(rec)
+	base := core.CopyObj(rec)
 	r.j.Tick(i+1, core.Str(rec["name"]))
 	details := r.applyActions(rec, id)
 	if len(details) == 0 {
@@ -230,7 +230,7 @@ func (r *fixRun) runItem(i int, id string) {
 func (r *fixRun) applyActions(rec core.Obj, id string) []string {
 	acts := r.chooseActions(rec, id)
 	for _, a := range r.forceActions {
-		if !contains(acts, a) {
+		if !core.Contains(acts, a) {
 			acts = append(acts, a)
 		}
 	}
@@ -298,7 +298,7 @@ func (r *fixRun) autoActions(rec core.Obj) []string {
 		if fixCode == "merge_bilingual" && r.lyricOpt.Bi == "std" {
 			continue
 		}
-		if !contains(acts, fixCode) {
+		if !core.Contains(acts, fixCode) {
 			acts = append(acts, fixCode)
 		}
 	}

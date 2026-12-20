@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
@@ -173,7 +174,7 @@ func albumSources(platforms []string) []*provider.Source {
 		if s.AlbumDetail == nil {
 			continue
 		}
-		if len(platforms) == 0 || contains(platforms, s.Label) {
+		if len(platforms) == 0 || core.Contains(platforms, s.Label) {
 			out = append(out, s)
 		}
 	}

@@ -51,7 +51,7 @@ func MergeTrackSave(base, next, cur core.Obj) core.Obj {
 	if reflect.DeepEqual(base, cur) {
 		return next
 	}
-	out := CopyObj(next)
+	out := core.CopyObj(next)
 	for k, cv := range cur {
 		bv, inBase := base[k]
 		nv, inNext := next[k]
@@ -120,16 +120,6 @@ func saveTrackEntries(entries []TrackSaveEntry) error {
 	return err
 }
 
-func ApplyTrackEntries(tracks core.Obj, entries []TrackSaveEntry) {
-	sets, dels := planTrackEntries(tracks, entries)
-	for id := range dels {
-		delete(tracks, id)
-	}
-	for id, rec := range sets {
-		tracks[id] = rec
-	}
-}
-
 // planTrackEntries 先为每条记录算出合并结果与删除集合。所有 prev_id 必须等
 // 全部结果算完后再删除，否则“A 的新 id 恰好等于 B 的旧 id”的改名链会误删
 // 刚写入的新记录；最终集合里仍存在的 id 优先于删除（与旧实现“先删后写”一致）。
@@ -152,7 +142,7 @@ func planTrackEntries(tracks core.Obj, entries []TrackSaveEntry) (map[string]cor
 		if drop[i] {
 			continue
 		}
-		entry := CopyObj(merged[i])
+		entry := core.CopyObj(merged[i])
 		delete(entry, "prev_id")
 		sets[core.Str(e.Rec["id"])] = entry
 	}
@@ -182,12 +172,12 @@ func mergeOneTrack(tracks core.Obj, rec, base core.Obj) (core.Obj, bool) {
 	// 改名链中目标 id 可能仍是另一首曲目的旧记录，必须优先从自身旧记录合并。
 	if prev != "" {
 		if v, ok := tracks[prev].(core.Obj); ok {
-			cur = CopyObj(v)
+			cur = core.CopyObj(v)
 		}
 	}
 	if cur == nil {
 		if v, ok := tracks[id].(core.Obj); ok {
-			cur = CopyObj(v)
+			cur = core.CopyObj(v)
 		}
 	}
 	if base == nil || cur == nil {
@@ -197,21 +187,20 @@ func mergeOneTrack(tracks core.Obj, rec, base core.Obj) (core.Obj, bool) {
 }
 
 // copyObj 浅拷贝一条记录：读出去之后即使任务在改原记录，也不会撞 map 并发。
-func CopyObj(src core.Obj) core.Obj { return core.CopyObj(src) }
 
 func TrackByID(id string) core.Obj {
 	var rec core.Obj
 	store.DbRead(func(db core.Obj) {
 		tracks := store.DbTracks(db)
 		if t, ok := tracks[id].(core.Obj); ok {
-			rec = CopyObj(t)
+			rec = core.CopyObj(t)
 			return
 		}
 		// 兼容旧库里键与记录 id 不一致的脏数据：保持与 TrackList 相同的顺序，
 		// 返回排序后第一条匹配记录。正常数据直接命中上一行，不会走到这里。
 		for _, key := range sortedTrackKeys(store.DataVersion(), tracks) {
 			if t, ok := tracks[key].(core.Obj); ok && core.Str(t["id"]) == id {
-				rec = CopyObj(t)
+				rec = core.CopyObj(t)
 				return
 			}
 		}
@@ -362,7 +351,7 @@ func walkTracks(fn func(core.Obj)) {
 func TrackList() []core.Obj {
 	var out []core.Obj
 	walkTracks(func(t core.Obj) {
-		out = append(out, CopyObj(t))
+		out = append(out, core.CopyObj(t))
 	})
 	return out
 }
@@ -400,14 +389,14 @@ func dbSnapshot() core.Obj {
 		tracks := core.Obj{}
 		for k, v := range store.DbTracks(db) {
 			if t, ok := v.(core.Obj); ok {
-				tracks[k] = CopyObj(t)
+				tracks[k] = core.CopyObj(t)
 			}
 		}
 		albums := core.Obj{}
 		if m, ok := db["albums"].(core.Obj); ok {
 			for k, v := range m {
 				if a, ok := v.(core.Obj); ok {
-					albums[k] = CopyObj(a)
+					albums[k] = core.CopyObj(a)
 				} else {
 					albums[k] = v
 				}
@@ -443,20 +432,11 @@ func parseStringList(v interface{}) []string { return core.ParseStringList(v) }
 func idsInAlbums(albumIDs []string) []string {
 	var out []string
 	for _, t := range TrackList() {
-		if contains(albumIDs, core.Str(t["album_id"])) {
+		if core.Contains(albumIDs, core.Str(t["album_id"])) {
 			out = append(out, core.Str(t["id"]))
 		}
 	}
 	return out
-}
-
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }
 
 // ForgetTrackByPath 直接从曲库索引里删掉指向该路径的记录。撤销入库后库里的

@@ -24,7 +24,7 @@ func withStoreTestState(t *testing.T) {
 	dbCorrupt.Store(false)
 }
 
-func TestUpdateTracksOnlyReplacesTracksTable(t *testing.T) {
+func TestUpdateTracksChangeOnlyReplacesTracksTable(t *testing.T) {
 	withStoreTestState(t)
 	oldTrack := core.Obj{"id": "keep", "path": "/music/keep.mp3"}
 	currentDB = core.Obj{
@@ -36,12 +36,12 @@ func TestUpdateTracksOnlyReplacesTracksTable(t *testing.T) {
 		"albums": core.Obj{"a": core.Obj{"name": "album"}},
 	}
 
-	err := UpdateTracks(func(tracks core.Obj) {
-		delete(tracks, "old")
-		tracks["new"] = core.Obj{"id": "new", "path": "/music/new.mp3"}
+	err := UpdateTracksChange(func(_ core.Obj, ch *Change) {
+		ch.DelTrack("old")
+		ch.SetTrack("new", core.Obj{"id": "new", "path": "/music/new.mp3"})
 	})
 	if err != nil {
-		t.Fatalf("UpdateTracks failed: %v", err)
+		t.Fatalf("UpdateTracksChange failed: %v", err)
 	}
 	tracks := core.Obj(currentDB["tracks"].(core.Obj))
 	if _, ok := tracks["old"]; ok {
@@ -58,20 +58,21 @@ func TestUpdateTracksOnlyReplacesTracksTable(t *testing.T) {
 	}
 }
 
-func TestUpdateTracksRollbackOnSaveFailure(t *testing.T) {
+func TestUpdateTracksChangeRefusesWriteWhenCorrupt(t *testing.T) {
 	withStoreTestState(t)
-	dbFile = filepath.Join(t.TempDir(), "missing-parent", "tracks.json")
 	before := core.Obj{"updated": 1, "tracks": core.Obj{"a": core.Obj{"id": "a"}}}
 	currentDB = before
+	dbCorrupt.Store(true)
+	t.Cleanup(func() { dbCorrupt.Store(false) })
 
-	err := UpdateTracks(func(tracks core.Obj) {
-		tracks["b"] = core.Obj{"id": "b"}
+	err := UpdateTracksChange(func(_ core.Obj, ch *Change) {
+		ch.SetTrack("b", core.Obj{"id": "b"})
 	})
 	if err == nil {
-		t.Fatal("写盘失败时 UpdateTracks 应返回错误")
+		t.Fatal("损坏保护下 UpdateTracksChange 应返回错误")
 	}
 	if _, ok := currentDB["tracks"].(core.Obj)["b"]; ok {
-		t.Fatalf("写盘失败后 currentDB 被污染：%v", currentDB)
+		t.Fatalf("写被拒绝后 currentDB 被污染：%v", currentDB)
 	}
 }
 

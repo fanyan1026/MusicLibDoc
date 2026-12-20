@@ -301,6 +301,10 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// 同一条 Dst 可能有多个存活记录（重复入库/手工补录）：必须整组改完再落盘，
+	// 只改第一条会让剩下的记录继续指向已经不存在的旧路径。
+	hit := false
+	note := "路径已更新：" + filepath.Base(newPath)
 	for i := range l.entries {
 		e := &l.entries[i]
 		if e.Status != StatusPlaced && e.Status != StatusScanned {
@@ -310,11 +314,14 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 			continue
 		}
 		e.Dst = newPath
-		e.Note = "路径已更新：" + filepath.Base(newPath)
-		e.NoteParts = []NotePart{{Text: e.Note, Code: "intake_note_relocated", Params: core.Obj{"name": filepath.Base(newPath)}}}
-		return true, l.saveLocked()
+		e.Note = note
+		e.NoteParts = []NotePart{{Text: note, Code: "intake_note_relocated", Params: core.Obj{"name": filepath.Base(newPath)}}}
+		hit = true
 	}
-	return false, nil
+	if !hit {
+		return false, nil
+	}
+	return true, l.saveLocked()
 }
 
 // RepathedParts 记录用户在「最近入库」里手动改过路径之后的新目标与随行文件。

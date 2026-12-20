@@ -180,15 +180,15 @@ func useTempLibrary(t *testing.T) {
 
 func seedReidDB(t *testing.T) {
 	t.Helper()
-	if err := store.DbWrite(func(db core.Obj) {
-		db["tracks"] = core.Obj{
-			"t1": core.Obj{"id": "t1", "album_id": "new-album"},
-			"t2": core.Obj{"id": "t2", "album_id": "new-album"},
-		}
-		db["albums"] = core.Obj{"old-album": core.Obj{
+	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+		ch.DropTable("tracks")
+		ch.SetTrack("t1", core.Obj{"id": "t1", "album_id": "new-album"})
+		ch.SetTrack("t2", core.Obj{"id": "t2", "album_id": "new-album"})
+		ch.DropTable("albums")
+		ch.SetAlbum("old-album", core.Obj{
 			"name": "旧名", "artist": "平台官方艺人", "manual": true,
 			"state": "auto", "id": "平台id",
-		}}
+		})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -244,12 +244,18 @@ func seedSplitReidDB(t *testing.T, oldN, newN int) {
 		id := "new" + strconv.Itoa(i)
 		tracks[id] = core.Obj{"id": id, "album_id": "new-album", "album_name": "新名", "album_artist": "新艺人"}
 	}
-	if err := store.DbWrite(func(db core.Obj) {
-		db["tracks"] = tracks
-		db["albums"] = core.Obj{"old-album": core.Obj{
+	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+		ch.DropTable("tracks")
+		for id, rec := range tracks {
+			if r, ok := rec.(core.Obj); ok {
+				ch.SetTrack(id, r)
+			}
+		}
+		ch.DropTable("albums")
+		ch.SetAlbum("old-album", core.Obj{
 			"name": "旧名", "artist": "平台艺人", "id": "平台id", "source": "qq",
 			"cover": "/covers/old.jpg", "manual": true, "state": "auto",
-		}}
+		})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -322,13 +328,12 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 		useTempLibrary(t)
 		seedSplitReidDB(t, 5, 5)
 		migrateAlbumMetaAfterReid(map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
-		if err := store.DbWrite(func(db core.Obj) {
-			tracks := core.Obj{}
+		if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+			ch.DropTable("tracks")
 			for i := 0; i < 10; i++ {
 				id := "back" + strconv.Itoa(i)
-				tracks[id] = core.Obj{"id": id, "album_id": "old-album"}
+				ch.SetTrack(id, core.Obj{"id": id, "album_id": "old-album"})
 			}
-			db["tracks"] = tracks
 		}); err != nil {
 			t.Fatal(err)
 		}

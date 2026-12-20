@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,6 +50,12 @@ func cfgPath() string {
 	return configFile
 }
 
+// DataDir 返回曲库数据目录，LogFile 返回日志文件路径。
+// 供 internal 下的其它包读，store 内部仍用 dataPath/logPath。
+func DataDir() string { return dataPath() }
+
+func LogFile() string { return logPath() }
+
 func dbPath() string {
 	pathsMu.RLock()
 	defer pathsMu.RUnlock()
@@ -57,6 +64,10 @@ func dbPath() string {
 
 // 扫描准入的唯一真源在 tagio.Caps；这里只保留派生副本，供 store 内部判断。
 var audioExt = tagio.ScanExtensions()
+
+// IsAudioExt 报告 ext 是否为受支持的音频扩展名。
+// 生产热路径用它，避免每次调用都构造一份副本。
+func IsAudioExt(ext string) bool { return audioExt[ext] }
 
 type Obj = core.Obj
 
@@ -112,6 +123,28 @@ const (
 	logFlushBytes    = 8 << 10
 )
 
+// logMaxBytes 是单个日志文件的上限。超过就轮转成同目录的 .1（只保留一份），
+// 与 audit.jsonl 的策略保持一致：否则长跑的 NAS 上日志会无限增长，
+// 诊断页每次打开都要整份读进内存。变量形式便于测试调小阈值。
+var logMaxBytes int64 = 8 << 20
+
+// rotateLogLocked 在文件超过上限时把它挪到 .1；失败不影响本次写入。
+// 调用方必须持有 logMu。
+func rotateLogLocked(p string) {
+	st, err := os.Stat(p)
+	if err != nil || st.Size() < logMaxBytes {
+		return
+	}
+	backup := p + ".1"
+	_ = os.Remove(backup)
+	if err := os.Rename(p, backup); err != nil {
+		// 挪不动就继续往原文件写，宁可超限也不要丢日志。
+		// 这里持有 logMu，不能调 Logf（会自我死锁），直接往缓冲里补一行。
+		logBuf.WriteString(fmt.Sprintf("[%s] [WARN] Failed to rotate the runtime log (continuing to append): %s\n",
+			time.Now().Format("2006-01-02 15:04:05"), err.Error()))
+	}
+}
+
 func flushLogLocked() {
 	if logBuf.Len() == 0 {
 		logFlushAt = time.Now().Add(logFlushInterval)
@@ -122,6 +155,7 @@ func flushLogLocked() {
 		logBuf.Reset()
 		return
 	}
+	rotateLogLocked(p)
 	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- logFile 是进程启动时确定的私有数据目录常量
 	if err != nil {
 		// 写不了就丢掉这批，避免内存里无限堆积；下次照样能写。
@@ -149,6 +183,12 @@ func SyncLogs() {
 }
 
 func Logf(level, msg string) {
+	// 级别统一成大写再比较：调用方写 "warn"/"error" 的几处曾因此不走立即刷盘，
+	// 进程被强杀时那几行留在缓冲里丢掉，日志页也按级别分不出来。
+	level = strings.ToUpper(strings.TrimSpace(level))
+	if level == "" {
+		level = "INFO"
+	}
 	line := fmt.Sprintf("[%s] [%s] %s\n", time.Now().Format("2006-01-02 15:04:05"), level, msg)
 	logMu.Lock()
 	defer logMu.Unlock()
@@ -156,6 +196,19 @@ func Logf(level, msg string) {
 	// WARN/ERROR 立刻落盘；其余按时间或缓冲水位批量刷。
 	if level == "WARN" || level == "ERROR" || time.Now().After(logFlushAt) || logBuf.Len() >= logFlushBytes {
 		flushLogLocked()
+	}
+}
+
+// RecoverLog 给后台 goroutine 用：捕获 panic 记 ERROR，不让一个异常把整个进程带走。
+// onPanic 在记录之后调用（例如无限循环的 goroutine 需要补一次 sleep，避免刚崩完就空转）。
+func RecoverLog(what string, onPanic func()) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	Logf("ERROR", what+"异常退出："+fmt.Sprint(r))
+	if onPanic != nil {
+		onPanic()
 	}
 }
 

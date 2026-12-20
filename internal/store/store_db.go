@@ -129,10 +129,6 @@ func CfgBool(cfg Obj, key string) bool {
 	return v
 }
 
-func CfgStr(cfg Obj, key string) string { return core.CfgStr(cfg, key) }
-
-func CfgInt(cfg Obj, key string) int { return core.CfgInt(cfg, key) }
-
 func MusicDirs(cfg Obj) []string {
 	var out []string
 	switch v := cfg["music_dirs"].(type) {

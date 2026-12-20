@@ -14,11 +14,11 @@ import (
 func TestEvaluateWrappersOnMissingFile(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "不存在.flac")
 
-	ok, text := evaluateForIngest("ffmpeg", missing)
+	ok, issue, _ := evaluateForIngestDetail("ffmpeg", missing)
 	if ok {
 		t.Fatal("读不到文件必须判为不通过")
 	}
-	if !strings.Contains(text, "原地保留") {
+	if text := issue.Text; !strings.Contains(text, "原地保留") {
 		t.Fatalf("原因应说明已原地保留：%q", text)
 	}
 

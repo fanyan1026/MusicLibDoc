@@ -433,9 +433,6 @@ func albumAssignKeyOf(t Obj) albumAssignKey {
 	}
 }
 
-// assignAlbumArtists 是给测试与「不需要变更登记」的调用方用的兼容入口。
-func assignAlbumArtists(tracks []Obj) { assignAlbumArtistsMark(tracks, nil) }
-
 // assignAlbumArtistsMark 按专辑分组重新推断整组共享字段，并通过 mark 回调登记
 // 实际发生变化的曲目。复用曲目（签名未变）同样可能因为别名表、地区规则或
 // 同专辑新增曲目而换歌手/专辑，不登记就会「扫描结果对了但库不更新」。

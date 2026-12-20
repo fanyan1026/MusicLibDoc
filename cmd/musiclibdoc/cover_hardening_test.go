@@ -39,7 +39,7 @@ func TestCoverThumbGCCleansOnlyOldThumbs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	media.ThumbGC()
+	media.ThumbGCBefore(time.Now())
 
 	for _, p := range []string{oldThumb, oldThumb64} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {

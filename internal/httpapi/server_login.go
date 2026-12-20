@@ -148,7 +148,7 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body core.Obj, user
 		// 凭据已保存、设置码已删：不回滚（既成事实），但必须把端口未生效透出，
 		// 避免用户按新端口访问失败却没有任何提示。
 		store.Logf("WARN", "First setup saved credentials but the port file was not written: "+err.Error())
-		setupWarn = "凭据已保存，但监听端口写入失败，请检查数据目录可写性后手动配置端口"
+		setupWarn = "凭据已保存，但监听端口写入失败，请检查数据目录可写性后手动配置端口" // #nosec G101 -- 给用户看的提示文案，不含任何凭据
 	}
 	return wantUser, true, setupWarn
 }
@@ -244,12 +244,16 @@ func loginUpgradePasswordHash(cfg core.Obj, curUser, pass string) {
 	if !store.PasswordHashNeedsUpgrade(cfg) {
 		return
 	}
-	_ = store.UpdateConfig(func(c core.Obj) error {
+	// 写盘失败只影响「下次登录再试一次升级」，不影响本次登录；
+	// 但必须留痕，否则弱哈希永远升不上去也没人知道。
+	if err := store.UpdateConfig(func(c core.Obj) error {
 		c["username"] = curUser
 		store.SetPassword(c, pass)
 		delete(c, "access_token")
 		return nil
-	})
+	}); err != nil {
+		store.Logf("WARN", "密码哈希升级写盘失败（下次登录会重试）："+err.Error())
+	}
 }
 
 // issueLoginSession 签发会话。网关模式靠 X-Trim-Userid 鉴权，不需要会话

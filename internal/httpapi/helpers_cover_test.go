@@ -85,10 +85,10 @@ func TestAuditDetailWritesAudit(t *testing.T) {
 }
 
 func TestCredentialLengthErrorAndGatewayUser(t *testing.T) {
-	if msg := CredentialLengthError("admin", "pass"); msg != "" {
-		t.Fatalf("正常长度不该报错，实际 %q", msg)
+	if e := CredentialLengthErrorC("admin", "pass"); e != nil {
+		t.Fatalf("正常长度不该报错，实际 %v", e)
 	}
-	msg := CredentialLengthError(strings.Repeat("u", MaxUsernameBytes+1), "p")
+	msg := CredentialLengthErrorC(strings.Repeat("u", MaxUsernameBytes+1), "p").Msg
 	if !strings.Contains(msg, "256") {
 		t.Fatalf("超长用户名提示应带上限，实际 %q", msg)
 	}

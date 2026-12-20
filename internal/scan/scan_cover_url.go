@@ -4,6 +4,7 @@ package scan
 import (
 	"encoding/base64"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -81,7 +82,7 @@ func coverFromEmbedded(tracks []Obj, refs *legacyCoverRefBatch) string {
 			// 直接按新扫描路径的 1MiB 改，否则旧库首屏可能一次解压上千张大图。
 			continue
 		}
-		path := embeddedCoverPath(data)
+		path := embeddedCoverPathIn(filepath.Dir(core.Str(t["path"])), data)
 		if st, err := os.Stat(path); err == nil && st.Size() > 0 {
 			// 文件已存在也必须补写曲库引用：否则 GC 看不到这条引用，
 			// 会反复把它当无引用删掉，下次视图又重建，形成无效写盘。

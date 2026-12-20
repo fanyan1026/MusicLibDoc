@@ -63,13 +63,6 @@ func coverAlreadyPresent(audioPath string, wantCover []byte) bool {
 	return bytes.Equal(want, have)
 }
 
-// ScrapeAudioTagsFor 只在“同时改音频标签”开启时执行：用平台专辑元数据写 album/artist，
-// 并尽量把平台封面或专辑目录封面写进 FLAC/MP3。歌词不做任何替换。
-func ScrapeAudioTagsFor(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) bool,
-	getRec func(string) Obj, dryRun bool) (tagged, covers, saveFailed int, cancelled bool) {
-	return ScrapeAudioTagsRange(j, cfg, source, inScope, getRec, dryRun, 0, 100)
-}
-
 // tagPending 是一首已写完标签、待整批保存的曲目记录。
 type tagPending struct {
 	rec           Obj
@@ -267,7 +260,7 @@ func (s *tagScrape) write(rec Obj, updates map[string]string, cover []byte) bool
 		if len(cover) > 0 {
 			parts = append(parts, fmt.Sprintf("封面 %d KB", len(cover)/1024))
 		}
-		s.j.Logf("info", core.Str(rec["name"])+"："+strings.Join(parts, "；"))
+		s.j.Logf("INFO", core.Str(rec["name"])+"："+strings.Join(parts, "；"))
 	}
 	return true
 }

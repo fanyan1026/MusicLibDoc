@@ -360,6 +360,8 @@ func StartDirProbe() bool {
 	dirProbeCancel.Store(false)
 	dirProbeChecked.Store(0)
 	go func() {
+		// 体检崩了也要把 running/busy 复位，否则以后再点「体检」永远 TryLock 失败。
+		defer RecoverLog("目录体检", nil)
 		defer func() {
 			dirProbeRunning.Store(false)
 			dirProbeBusy.Unlock()
@@ -412,16 +414,6 @@ func cloneDirProbeResultsLocked() []DirProbe {
 	return out
 }
 
-// DirProbeResultsCapped 返回深拷贝，并把每个根的 Failed 截断到 limit 条，
-// 同时保留真实总数（FailedTotal）和截断标记。整库只读时失败目录可能有几千个，
-// 全量塞进 /api/dirprobe 的 JSON 会明显变慢；完整清单由下载接口单独提供。
-// limit<=0 表示不截断。
-func DirProbeResultsCapped(limit int) []DirProbe {
-	dirProbeMu.Lock()
-	defer dirProbeMu.Unlock()
-	return capDirProbeResultsLocked(limit)
-}
-
 func capDirProbeResultsLocked(limit int) []DirProbe {
 	out := cloneDirProbeResultsLocked()
 	for i := range out {
@@ -441,13 +433,6 @@ func DirProbeSnapshot(limit int) ([]DirProbe, time.Time, bool) {
 	dirProbeMu.Lock()
 	defer dirProbeMu.Unlock()
 	return capDirProbeResultsLocked(limit), dirProbeAt, dirProbeRunning.Load()
-}
-
-// DirProbeAt 返回上次体检完成时间；零值表示还没体检过。
-func DirProbeAt() time.Time {
-	dirProbeMu.Lock()
-	defer dirProbeMu.Unlock()
-	return dirProbeAt
 }
 
 // NewMusicDirs 返回本次配置里新增的音乐目录（旧配置没有的），
@@ -516,11 +501,6 @@ func normalizeDirMap(in map[string]bool) map[string]bool {
 		}
 	}
 	return out
-}
-
-// SameMusicDirs 比较两个配置的 music_dirs 是否一致（忽略顺序、空项与首尾空格）。
-func SameMusicDirs(a, b Obj) bool {
-	return sameDirSet(MusicDirs(a), MusicDirs(b))
 }
 
 func sameDirSet(a, b []string) bool {

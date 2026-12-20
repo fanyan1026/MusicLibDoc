@@ -53,7 +53,9 @@ func ActAdoptLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 	if err := moveFileVerified(guess, dest); err != nil {
 		return "", err
 	}
-	removeOrphanLrc(guess)
+	if err := removeOrphanLrc(guess); err != nil {
+		store.Logf("WARN", "清理孤立歌词记录失败（文件已配对："+filepath.Base(dest)+"）："+err.Error())
+	}
 	track["lrc_path"] = dest
 	track["lrc_name"] = filepath.Base(dest)
 	track["edited_at"] = time.Now().Unix()
@@ -130,8 +132,12 @@ func orphanLrcPaths() []string {
 	})
 	return out
 }
-func removeOrphanLrc(p string) {
-	_ = store.DbChange(func(db Obj, ch *store.Change) {
+
+// removeOrphanLrc 从待配对列表里去掉一条已用掉的孤立歌词。
+// 这里已经是「改名成功之后」的收尾，写失败不该让整个动作报错（文件确实搬了），
+// 但也不能像以前那样静默丢掉，否则列表里一直挂着已经不存在的路径。
+func removeOrphanLrc(p string) error {
+	return store.DbChange(func(db Obj, ch *store.Change) {
 		switch list := db["orphans"].(type) {
 		case []string:
 			keep := make([]string, 0, len(list))
@@ -159,14 +165,15 @@ func removeOrphanLrc(p string) {
 
 // addOrphanLrc 把不再被任何曲目引用的歌词登记进 db["orphans"]，
 // 避免「改用同名歌词」后旧文件在扫描前一直不出现在待配对列表里。
-func addOrphanLrc(p string) {
+// 写入失败必须往上抛：这条登记就是这个动作的全部意义，丢了等于旧歌词人间蒸发。
+func addOrphanLrc(p string) error {
 	if p == "" {
-		return
+		return nil
 	}
 	if _, err := os.Stat(p); err != nil {
-		return
+		return nil
 	}
-	_ = store.DbChange(func(db Obj, ch *store.Change) {
+	return store.DbChange(func(db Obj, ch *store.Change) {
 		switch list := db["orphans"].(type) {
 		case []string:
 			for _, s := range list {
@@ -248,7 +255,9 @@ func ActAdoptNamedLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 		// 旧歌词不再被本曲目引用：登记为孤立歌词，页面统计与「歌词待配对」
 		// 列表在下次扫描前就保持一致（扫描后会按实际磁盘重算）。
 		if old := core.Str(track["lrc_path"]); old != "" && !core.AbsEqual(old, target) {
-			addOrphanLrc(old)
+			if err := addOrphanLrc(old); err != nil {
+				return "", err
+			}
 		}
 		track["lrc_path"] = target
 		track["lrc_name"] = filepath.Base(target)

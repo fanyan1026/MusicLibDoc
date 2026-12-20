@@ -64,7 +64,7 @@ func TestApplyTrackEntriesRename(t *testing.T) {
 	tracks := core.Obj{
 		"old": core.Obj{"id": "old", "title": "晴天", "path": "a.flac"},
 	}
-	ApplyTrackEntries(tracks, []TrackSaveEntry{{
+	applyPlannedTrackEntries(tracks, []TrackSaveEntry{{
 		Rec:  core.Obj{"id": "new", "prev_id": "old", "title": "晴天 (Live)", "path": "a.flac"},
 		Base: core.Obj{"id": "old", "title": "晴天", "path": "a.flac"},
 	}})

@@ -10,7 +10,7 @@ import { setLang as setI18nLang } from "../i18n/legacy";
 
 export type Theme = "auto" | "light" | "dark";
 
-export type Toast = { id: number; text: string; kind: "ok" | "err" | "warn" };
+type Toast = { id: number; text: string; kind: "ok" | "err" | "warn" };
 
 type UiState = {
   theme: Theme;
@@ -31,7 +31,7 @@ type UiState = {
   dismiss: (id: number) => void;
 };
 
-export type SkinPreset = { key: string; label: string; color: string };
+type SkinPreset = { key: string; label: string; color: string };
 
 /** 内置主题色预设：点一下即换全局主色（够用又不至于让用户去记色号）。 */
 export const ACCENT_PRESETS: SkinPreset[] = [

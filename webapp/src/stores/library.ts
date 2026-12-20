@@ -69,7 +69,7 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
 }));
 
 /** 目录树：按专辑的 dir 逐层拆开，用于「乐库目录」页。 */
-export type DirNode = {
+type DirNode = {
   path: string;
   name: string;
   albums: Album[];

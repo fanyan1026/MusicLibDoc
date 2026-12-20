@@ -13,9 +13,12 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-const sqliteSchemaVersion = 4
+// sqliteSchemaVersion 7：关键词检索列 search_norm 的口径补了全半角折叠（v6 是
+// search_norm 列本身，v5 是目录/排序索引，v4 是扫描断点表）。
+const sqliteSchemaVersion = 7
 const sqliteSchemaLossless = 3
 const sqliteSchemaCheckpoint = 4
+const sqliteSchemaSearchWidth = 7
 
 const sqlSchemaV2 = `
 CREATE TABLE IF NOT EXISTS tracks(
@@ -43,6 +46,7 @@ CREATE TABLE IF NOT EXISTS tracks(
   mtime REAL,
   status TEXT,
   lossless_level TEXT,
+  search_norm TEXT,
   extra_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_album_id ON tracks(album_id);
@@ -116,6 +120,7 @@ var trackColumns = []trackColumn{
 	{"mtime", trackColNumber},
 	{"status", trackColText},
 	{"lossless_level", trackColText},
+	{"search_norm", trackColText},
 	{"extra_json", trackColText},
 }
 
@@ -146,150 +151,6 @@ func buildSelectSQL(table string, cols []trackColumn) string {
 }
 
 // encodeTrackRow 把一条曲目记录拆成规范化列参数；未能直接入列的字段统一留在 extra_json。
-func encodeTrackRow(tkey string, rec core.Obj) ([]interface{}, error) {
-	extra := make(core.Obj, len(rec))
-	for k, v := range rec {
-		extra[k] = v
-	}
-	args := make([]interface{}, len(trackColumns))
-	for i, col := range trackColumns {
-		if col.name == "tkey" {
-			args[i] = tkey
-			continue
-		}
-		if col.name == "extra_json" {
-			continue
-		}
-		if col.name == "lossless_level" {
-			args[i] = losslessLevel(rec)
-			continue
-		}
-		v, ok := extra[col.name]
-		if !ok {
-			continue
-		}
-		if f, stored := encodeTrackCol(col, v); stored {
-			args[i] = f
-			delete(extra, col.name)
-		}
-	}
-	b, err := json.Marshal(extra)
-	if err != nil {
-		return nil, err
-	}
-	args[len(trackColumns)-1] = string(b)
-	return args, nil
-}
-
-func encodeTrackCol(col trackColumn, v interface{}) (interface{}, bool) {
-	if col.kind == trackColText {
-		s, ok := v.(string)
-		return s, ok
-	}
-	f, ok := jsonNumber(v)
-	return f, ok
-}
-
-func jsonNumber(v interface{}) (float64, bool) {
-	switch x := v.(type) {
-	case float64:
-		return x, true
-	case float32:
-		return float64(x), true
-	case int:
-		return float64(x), true
-	case int64:
-		return float64(x), true
-	case int32:
-		return float64(x), true
-	case json.Number:
-		f, err := x.Float64()
-		return f, err == nil
-	}
-	return 0, false
-}
-
-func trackRowPointers(vals []interface{}) []interface{} {
-	ptrs := make([]interface{}, len(vals))
-	for i := range vals {
-		ptrs[i] = &vals[i]
-	}
-	return ptrs
-}
-
-// scanTrackRow 读取一行规范化曲目并还原成与旧 JSON 加载一致的 core.Obj。
-func scanTrackRow(rows *sql.Rows) (string, core.Obj, error) {
-	vals := make([]interface{}, len(trackColumns))
-	if err := rows.Scan(trackRowPointers(vals)...); err != nil {
-		return "", nil, err
-	}
-	rec := core.Obj{}
-	if raw, ok := vals[len(vals)-1].(string); ok && raw != "" && raw != "{}" {
-		if err := json.Unmarshal([]byte(raw), &rec); err != nil {
-			return "", nil, err
-		}
-	}
-	tkey := ""
-	for i, col := range trackColumns {
-		if col.name == "tkey" {
-			tkey, _ = vals[i].(string)
-			continue
-		}
-		if vals[i] == nil || col.name == "extra_json" || col.name == "lossless_level" {
-			continue
-		}
-		if col.kind == trackColText {
-			if s, ok := vals[i].(string); ok {
-				rec[col.name] = s
-			}
-			continue
-		}
-		if f, ok := decodeDBFloat(vals[i]); ok {
-			rec[col.name] = f
-		}
-	}
-	return tkey, rec, nil
-}
-
-func decodeDBFloat(v interface{}) (float64, bool) {
-	switch x := v.(type) {
-	case float64:
-		return x, true
-	case int64:
-		return float64(x), true
-	case []byte:
-		var f float64
-		_, err := fmt.Sscan(string(x), &f)
-		return f, err == nil
-	}
-	return 0, false
-}
-
-// losslessLevel 从曲目记录提取无损检测结论，写入独立列供 SQL 筛选；
-// 列只是投影，不改变 extra_json 里的原始 lossless/issues 字段。
-func losslessLevel(rec core.Obj) string {
-	if lm, ok := rec["lossless"].(core.Obj); ok {
-		if lv := strings.ToLower(strings.TrimSpace(core.Str(lm["level"]))); lv != "" {
-			return lv
-		}
-	}
-	if issues, ok := rec["issues"].([]interface{}); ok {
-		for _, item := range issues {
-			if m, ok := item.(core.Obj); ok && core.Str(m["code"]) == "fake_lossless" {
-				return "fake"
-			}
-		}
-	}
-	if issues, ok := rec["issues"].([]core.Obj); ok {
-		for _, m := range issues {
-			if core.Str(m["code"]) == "fake_lossless" {
-				return "fake"
-			}
-		}
-	}
-	return ""
-}
-
 func upsertRepoRecord(tx *sql.Tx, kind, id string, rec core.Obj) error {
 	b, err := json.Marshal(rec)
 	if err != nil {
@@ -413,6 +274,9 @@ func (r *sqliteRepo) ensureSchema() error {
 	if err := r.ensureTrackColumn("lossless_level", "TEXT"); err != nil {
 		return err
 	}
+	if err := r.ensureSearchNorm(); err != nil {
+		return err
+	}
 	if _, err := r.db.Exec(`CREATE INDEX IF NOT EXISTS idx_tracks_lossless ON tracks(lossless_level)`); err != nil {
 		return err
 	}
@@ -422,7 +286,16 @@ func (r *sqliteRepo) ensureSchema() error {
 	if err := r.migrateLosslessColumn(); err != nil {
 		return err
 	}
-	return r.ensureCheckpointSchema()
+	if err := r.ensureCheckpointSchema(); err != nil {
+		return err
+	}
+	if err := r.migrateSearchNormWidth(); err != nil {
+		return err
+	}
+	if err := r.ensureQueryIndexes(); err != nil {
+		return err
+	}
+	return r.ensureSchemaVersion()
 }
 
 // ensureCheckpointSchema 创建扫描断点表并把 schema 标记到 v4。

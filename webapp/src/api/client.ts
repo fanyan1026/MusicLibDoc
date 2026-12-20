@@ -6,10 +6,10 @@
  */
 
 import type { Job } from "./types";
-import { t, trApi } from "../i18n";
+import { currentLang, t, trApi } from "../i18n";
 
 /** 反向代理可能把应用挂在 /app/MusicLibDoc 这类子路径下，接口前缀必须跟着页面路径走。 */
-export const API_BASE: string = (() => {
+const API_BASE: string = (() => {
   try {
     const forced =
       (window as unknown as { LD_API_BASE?: string }).LD_API_BASE ||
@@ -38,7 +38,7 @@ export function mediaUrl(path: string | undefined | null): string {
   return u;
 }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   status: number;
   code: string;
   params: Record<string, unknown>;
@@ -63,15 +63,63 @@ type ApiOptions = {
   method?: "GET" | "POST" | "DELETE" | "PUT";
   body?: unknown;
   signal?: AbortSignal;
+  /** 单次请求上限，默认 DEFAULT_TIMEOUT_MS。 */
+  timeoutMs?: number;
 };
+
+/**
+ * 单次请求的默认上限：网关/移动网络把连接挂着不放时 fetch 永不 settle，
+ * 状态轮询就停在这一轮不再排下一次，界面永远停在旧数字上。
+ * 接口都是「取一页 / 发一个补丁」的量级，45 秒足够；真正的长任务在后端 job 里。
+ */
+const DEFAULT_TIMEOUT_MS = 45000;
+
+/**
+ * 把调用方的 signal 与超时合成一个：任一方触发都中断请求。
+ * 手写组合而不用 AbortSignal.any：老 WebView（车载屏、旧电视盒子）没有它。
+ */
+function combineSignal(signal: AbortSignal | undefined, ms: number) {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onAbort = () => ctrl.abort();
+  if (signal) {
+    if (signal.aborted) ctrl.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
+  if (ms > 0) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, ms);
+  }
+  return {
+    signal: ctrl.signal,
+    isTimeout: () => timedOut,
+    /** 请求结束后解绑监听与定时器；不 abort，避免影响已开始读取的响应体。 */
+    done: () => {
+      if (timer !== null) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
+function timeoutError(path: string, timeoutMs: number): ApiError {
+  const seconds = Math.max(1, Math.round(timeoutMs / 1000));
+  const raw = `请求超时（${seconds} 秒）：${path}`;
+  return new ApiError(t("请求超时（{seconds} 秒）：{path}", { seconds, path }), 0, "timeout",
+    { path, seconds }, raw);
+}
 
 /** 统一取数：解析失败、401、业务错误码都在这里变成 ApiError，视图只管展示 message。 */
 export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   const url = apiUrl(path);
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const guard = combineSignal(opts.signal, timeoutMs);
   const init: RequestInit = {
     method: opts.method || "GET",
     headers: { "Content-Type": "application/json" },
-    signal: opts.signal,
+    signal: guard.signal,
   };
   if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
 
@@ -82,9 +130,12 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
     if (opts.signal?.aborted) {
       throw new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");
     }
+    if (guard.isTimeout()) throw timeoutError(path, timeoutMs);
     const err = (e as Error).message;
     const raw = `连不上服务：${url}（${err}）`;
     throw new ApiError(t("连不上服务：{url}（{err}）", { url, err }), 0, "network", { url }, raw);
+  } finally {
+    guard.done();
   }
 
   const ct = res.headers.get("content-type") || "";
@@ -137,9 +188,9 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   return data as T;
 }
 
-export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+export function get<T>(path: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
   // 手机经 fnOS 网关访问时偶发 502/504，只读请求自动重试一次，省得界面直接报「连接中断」。
-  return api<T>(path, { signal }).catch((e) => {
+  return api<T>(path, { signal, timeoutMs }).catch((e) => {
     // 主动取消（关弹窗/切曲目）不是网络故障，不能自动重试。
     if (signal?.aborted || (e as ApiError).code === "aborted") throw e;
     const status = (e as ApiError).status || 0;
@@ -147,28 +198,32 @@ export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     if (!retryable) throw e;
     return new Promise((r) => setTimeout(r, 500)).then(() => {
       if (signal?.aborted) throw new ApiError(t("请求已取消"), 0, "aborted", { path }, "请求已取消");
-      return api<T>(path, { signal });
+      return api<T>(path, { signal, timeoutMs });
     });
   });
 }
 
-export function post<T>(path: string, body: unknown = {}): Promise<T> {
-  return api<T>(path, { method: "POST", body });
+export function post<T>(path: string, body: unknown = {}, timeoutMs?: number): Promise<T> {
+  return api<T>(path, { method: "POST", body, timeoutMs });
 }
 
 /** 纯文本接口（例如 /api/diag/cover）仍走同一套鉴权与错误处理，避免视图里自己 fetch。 */
 export async function getText(path: string, signal?: AbortSignal): Promise<string> {
   const url = apiUrl(path);
+  const guard = combineSignal(signal, DEFAULT_TIMEOUT_MS);
   let res: Response;
   try {
-    res = await fetch(url, { headers: { Accept: "text/plain" }, signal });
+    res = await fetch(url, { headers: { Accept: "text/plain" }, signal: guard.signal });
   } catch (e) {
     if (signal?.aborted) {
       throw new ApiError(t("请求已取消"), 0, "aborted", { path }, "请求已取消");
     }
+    if (guard.isTimeout()) throw timeoutError(path, DEFAULT_TIMEOUT_MS);
     const err = (e as Error).message;
     const raw = `连不上服务：${url}（${err}）`;
     throw new ApiError(t("连不上服务：{url}（{err}）", { url, err }), 0, "network", { url }, raw);
+  } finally {
+    guard.done();
   }
   if (res.status === 401) {
     location.replace((API_BASE || "") + "/login.html");
@@ -199,15 +254,17 @@ export async function waitJob(jobId: string, timeoutMs = 180000): Promise<Job | 
 
 /** 从任务快照里挑一句人话结果：匹配成功/失败原因都在 summary 里。 */
 export function jobVerdict(j: Job | null): { ok: boolean; text: string } {
-  if (!j) return { ok: false, text: "仍在后台进行，稍后看任务条结果" };
+  if (!j) return { ok: false, text: t("仍在后台进行，稍后看任务条结果") };
   const sum = (j.summary || {}) as Record<string, unknown>;
   const matched = Number(sum.matched || 0);
   const failed = Number(sum.failed || 0);
   const items = (sum.failed_detail_items || {}) as Record<string, { error?: string }>;
   const firstErr = Object.values(items).map((x) => x?.error || "").find((s) => s);
-  if (j.status === "failed" || j.status === "error") return { ok: false, text: firstErr || j.message || "任务失败" };
-  if (matched > 0 && failed === 0) return { ok: true, text: `已匹配 ${matched} 张` };
-  if (matched > 0) return { ok: true, text: `已匹配 ${matched} 张，${failed} 张未匹配${firstErr ? `（${firstErr}）` : ""}` };
-  if (failed > 0) return { ok: false, text: `未匹配 ${failed} 张${firstErr ? `：${firstErr}` : ""}` };
-  return { ok: true, text: j.message || "已完成" };
+  // 括号随语言走：中文用全角，英文用半角加空格；词条里用 {tail} 占位。
+  const tail = firstErr ? (currentLang() === "zh-CN" ? `（${firstErr}）` : ` (${firstErr})`) : "";
+  if (j.status === "failed" || j.status === "error") return { ok: false, text: firstErr || j.message || t("任务失败") };
+  if (matched > 0 && failed === 0) return { ok: true, text: t("已匹配 {matched} 张", { matched }) };
+  if (matched > 0) return { ok: true, text: t("已匹配 {matched} 张，{failed} 张未匹配{tail}", { matched, failed, tail }) };
+  if (failed > 0) return { ok: false, text: t("未匹配 {failed} 张{tail}", { failed, tail }) };
+  return { ok: true, text: j.message || t("已完成") };
 }

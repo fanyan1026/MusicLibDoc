@@ -1,0 +1,306 @@
+/** 试听核对：音频 + 同步歌词面板，点歌词行跳转；边听边点「打点」改这一句的时间轴。 */
+import { useEffect, useRef, useState } from "react";
+import { get, mediaUrl, post } from "../api/client";
+import { useUi } from "../stores/ui";
+import { t as __t } from "../i18n";
+
+type AuditionLine = { t: number; text: string; row: number };
+
+export function TrackAudition({ trackId }: { trackId: string }) {
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const list = useRef<HTMLDivElement | null>(null);
+  const [lines, setLines] = useState<AuditionLine[]>([]);
+  const [rows, setRows] = useState<LrcRow[]>([]);
+  const [state, setState] = useState<"load" | "ok" | "empty" | "err">("load");
+  const [cur, setCur] = useState(-1);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [vol, setVol] = useState(() => {
+    try {
+      const raw = localStorage.getItem("mld.auditionVolume");
+      // 注意 Number(null) === 0：没有存过值时必须回落到 100%，不能当成静音。
+      if (raw == null || raw === "") return 1;
+      const v = Number(raw);
+      return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 1;
+    } catch {
+      return 1;
+    }
+  });
+
+  // 音量分开控：手机浏览器原生播放条没有音量键，这里给一个独立滑杆并记住上次值。
+  useEffect(() => {
+    if (audio.current) audio.current.volume = vol;
+  }, [vol]);
+
+  const applyRows = (next: LrcRow[]) => {
+    const timed: AuditionLine[] = [];
+    next.forEach((r, row) => {
+      if (r.ms >= 0) timed.push({ t: r.ms / 1000, text: r.text, row });
+    });
+    setRows(next);
+    setLines(timed);
+    setState(timed.length ? "ok" : "empty");
+  };
+
+  useEffect(() => {
+    let live = true;
+    setState("load");
+    setLines([]);
+    setRows([]);
+    setCur(-1);
+    setDirty(false);
+    // /api/lyrics 给的是显示用歌词；/api/lrc/edit 给整段原文，打点写回时必须用它，
+    // 才能保留 [ti:] 等元信息行和空行，不会只存回带时间轴的那几行。
+    Promise.all([
+      get<{ lines?: { t: number; text: string }[] }>(`/api/lyrics?track=${encodeURIComponent(trackId)}`).catch(
+        () => null,
+      ),
+      get<{ text?: string }>(`/api/lrc/edit?track_id=${encodeURIComponent(trackId)}`).catch(() => null),
+    ]).then(([lyric, raw]) => {
+      if (!live) return;
+      const parsed = parseLrc(String(raw?.text || "")).filter((r) => r.ms >= 0 || r.text.trim() !== "");
+      if (parsed.some((r) => r.ms >= 0)) {
+        applyRows(parsed);
+        return;
+      }
+      const ls = (lyric?.lines || []).map((l, i) => ({
+        t: Math.max(0, Number(l.t) || 0),
+        text: String(l.text || "").replace(/\r/g, ""),
+        row: i,
+      }));
+      if (ls.length) {
+        setRows(ls.map((l) => ({ ms: Math.round(l.t * 1000), text: l.text })));
+        setLines(ls);
+        setState("ok");
+        return;
+      }
+      if (!lyric && !raw) {
+        setState("err");
+        return;
+      }
+      setRows([]);
+      setLines([]);
+      setState("empty");
+    });
+    return () => {
+      live = false;
+    };
+  }, [trackId]);
+
+  // 换歌、歌词重新加载后回到顶部，避免沿用上一首的滚动位置。
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [trackId, lines]);
+
+  const follow = (i: number) => {
+    setCur(i);
+    const box = list.current;
+    if (!box || i < 0) return;
+    const el = box.querySelector<HTMLElement>(`[data-line="${i}"]`);
+    if (!el) return;
+    // 留一句上文在顶上，当前句整行可见，避免行首被裁掉一半。
+    const prev = el.previousElementSibling as HTMLElement | null;
+    const prevH = prev ? prev.offsetHeight : 0;
+    box.scrollTop = Math.max(0, el.offsetTop - prevH - 4);
+  };
+
+  const onTime = () => {
+    const a = audio.current;
+    if (!a || !lines.length) return;
+    const now = a.currentTime;
+    let i = -1;
+    for (let k = 0; k < lines.length; k += 1) {
+      if (lines[k].t <= now + 0.05) i = k;
+      else break;
+    }
+    if (i !== cur) follow(i);
+  };
+
+  // 浏览器允许自动播放时，元数据一到位就把当前句对上，不用等第一次 timeupdate。
+  const onMeta = () => {
+    const a = audio.current;
+    if (!a) return;
+    a.volume = vol;
+    onTime();
+  };
+
+  const seek = (sec: number) => {
+    const a = audio.current;
+    if (!a) return;
+    a.currentTime = sec;
+    void a.play().catch(() => undefined);
+  };
+
+  /** 把第 i 句起点改成当前播放位置；后面的句子按同一差值平移，保留原有间距。 */
+  const stamp = (i: number) => {
+    const a = audio.current;
+    const line = lines[i];
+    if (!a || !line) return;
+    const base = rows.length ? rows : lines.map((l) => ({ ms: Math.round(l.t * 1000), text: l.text }));
+    const row = Math.min(line.row, base.length - 1);
+    if (row < 0 || base[row].ms < 0) return;
+    const now = Math.round(a.currentTime * 1000);
+    const next = base.map((r) => ({ ...r }));
+    const delta = now - next[row].ms;
+    next[row].ms = now;
+    let prev = now;
+    for (let j = row + 1; j < next.length; j += 1) {
+      if (next[j].ms < 0) continue;
+      next[j].ms = Math.max(prev + 1, next[j].ms + delta);
+      prev = next[j].ms;
+    }
+    applyRows(next);
+    setDirty(true);
+  };
+
+  const saveLrc = async () => {
+    if (!rows.length) return;
+    setSaving(true);
+    try {
+      await post("/api/lrc/save", { id: trackId, text: rowsToLrc(rows), dry_run: false });
+      useUi.getState().toastOk("时间轴已保存到 .lrc");
+      setDirty(false);
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const nowText = cur >= 0 && lines[cur] ? lines[cur].text || "♪" : __t("点播放，歌词会跟着走");
+  const nowTime = cur >= 0 && lines[cur] ? `${fmtTime(lines[cur].t)} / ${fmtTime(lines[lines.length - 1]?.t || 0)}` : "—";
+
+  return (
+    <div className="audition">
+      <div className="audition-main">
+        <audio
+          ref={audio}
+          className="audio"
+          controls
+          autoPlay
+          preload="metadata"
+          src={`${mediaUrl("/api/audio")}?track=${encodeURIComponent(trackId)}`}
+          onTimeUpdate={onTime}
+          onLoadedMetadata={onMeta}
+        />
+        <label className="audition-vol" title={__t("试听音量")}>
+          <span className="muted">{__t("音量")}</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={vol}
+            aria-label={__t("试听音量")}
+            onChange={(e) => {
+              const v = Math.min(1, Math.max(0, Number(e.target.value) || 0));
+              setVol(v);
+              try {
+                localStorage.setItem("mld.auditionVolume", String(v));
+              } catch {
+                /* 隐私模式下 localStorage 可能不可写，忽略即可 */
+              }
+            }}
+          />
+          <span className="muted audition-vol-num">{__t(`${Math.round(vol * 100)}%`)}</span>
+        </label>
+        <div className="audition-now">
+          <span className="audition-now-line">{nowText}</span>
+          <span className="audition-now-meta">
+            {__t(state === "ok" ? `${nowTime} · 共 ${lines.length} 句` : "暂无歌词")}
+          </span>
+        </div>
+      </div>
+      <div className="audition-lyrics">
+        {state === "load" ? <p className="muted">{__t("正在读取歌词…")}</p> : null}
+        {state === "err" ? <p className="error">{__t("歌词读取失败，可以点「编辑歌词」重建。")}</p> : null}
+        {state === "empty" ? <p className="muted">{__t("这首歌没有 .lrc 歌词，点「智能匹配」或「编辑歌词」补一份。")}</p> : null}
+        {state === "ok" ? (
+          <>
+            <div className="lyric-head">
+              <b>{__t(`歌词 ${lines.length} 句`)}</b>
+              <span>{__t("点任一句可跳转；点「打点」把该句起点设成当前播放位置")}</span>
+              {dirty ? (
+                <button className="btn tiny primary lyric-save" disabled={saving} onClick={() => void saveLrc()}>
+                  {__t(saving ? "保存中…" : "保存打轴")}
+                </button>
+              ) : null}
+            </div>
+            <div className="lyric-scroll" ref={list}>
+              {lines.map((l, i) => (
+                <div
+                  key={`${l.row}-${l.t}-${i}`}
+                  role="button"
+                  tabIndex={0}
+                  data-line={i}
+                  className={`lyric-line${i === cur ? " on" : ""}${l.text ? "" : " blank"}`}
+                  onClick={() => seek(l.t)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      seek(l.t);
+                    }
+                  }}
+                  title={__t("点这里跳到这一句；点「打点」把这一句的起点设成当前播放位置")}
+                >
+                  <span className="lyric-time">{__t(fmtTimeMs(l.t * 1000))}</span>
+                  <span className="lyric-text">{l.text || "♪"}</span>
+                  <button
+                    className="btn tiny ghost lyric-stamp"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      stamp(i);
+                    }}
+                    title={__t("把这一句的起点改成当前播放位置，后面的句子同步平移")}
+                  >
+                    {__t("打点")}</button>
+                </div>
+              ))}
+            </div>
+            {dirty ? <p className="muted">{__t("时间轴有改动，点「保存打轴」写回同名 .lrc。")}</p> : null}
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function fmtTime(sec: number) {
+  const m = Math.floor(sec / 60);
+  const ss = Math.floor(sec % 60);
+  return `${m}:${ss < 10 ? "0" : ""}${ss}`;
+}
+
+/** 歌词行要用毫米级时间，打点后能看出这一句被改到了哪一刻。 */
+function fmtTimeMs(ms: number) {
+  const total = Math.max(0, Math.round(ms));
+  const m = Math.floor(total / 60000);
+  const sec = Math.floor((total % 60000) / 1000);
+  const cs = Math.floor((total % 1000) / 10);
+  return `${m}:${String(sec).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+}
+
+type LrcRow = { ms: number; text: string };
+
+/** 一行 .lrc：ms < 0 表示没有时间轴（空行、[ti:] 等元信息），原样保留写回。 */
+function parseLrc(text: string): LrcRow[] {
+  return text.split(/\r?\n/).map((ln) => {
+    const m = ln.match(/^\[(\d{1,4}):(\d{1,2}(?:[.:]\d{1,3})?)\](.*)$/);
+    if (!m) return { ms: -1, text: ln };
+    const sec = Number(m[2].replace(":", "."));
+    return { ms: Math.round(Number(m[1]) * 60000 + sec * 1000), text: m[3] };
+  });
+}
+
+function lrcStamp(ms: number): string {
+  const total = Math.max(0, Math.round(ms));
+  const m = Math.floor(total / 60000);
+  const sec = Math.floor((total % 60000) / 1000);
+  const cs = Math.floor((total % 1000) / 10);
+  return `[${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}.${String(cs).padStart(2, "0")}]`;
+}
+
+function rowsToLrc(rows: LrcRow[]): string {
+  return rows.map((r) => (r.ms < 0 ? r.text : `${lrcStamp(r.ms)}${r.text}`)).join("\n");
+}
+

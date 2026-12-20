@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	sqlite "modernc.org/sqlite" // 纯 Go 驱动，无 cgo，amd64/arm64 都能交叉编译
@@ -29,7 +30,7 @@ type sqliteRepo struct {
 	jsonPath string // 迁移来源：data/tracks.json
 	path     string // data/tracks.sqlite
 	db       *sql.DB
-	ready    bool // WAL 与建表只在首次打开时做
+	ready    atomic.Bool // WAL 与建表只在首次打开时做
 	qmu      sync.Mutex
 }
 
@@ -60,7 +61,7 @@ func (r *sqliteRepo) open() error {
 			return err
 		}
 	}
-	if !r.ready {
+	if !r.ready.Load() {
 		if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 			_ = db.Close()
 			return err
@@ -71,7 +72,7 @@ func (r *sqliteRepo) open() error {
 			_ = db.Close()
 			return fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 		}
-		r.ready = true
+		r.ready.Store(true)
 		return nil
 	}
 	r.db = db
@@ -188,14 +189,14 @@ func (r *sqliteRepo) migrateFromJSON() (core.Obj, error) {
 	defer r.Close()
 	if err := r.saveAll(db); err != nil {
 		_ = r.Close()
-		r.ready = false
+		r.ready.Store(false)
 		_ = os.Remove(r.path)
 		return nil, fmt.Errorf("%w: 迁移写入失败: %v", ErrRepoReadFail, err)
 	}
 	// 条数对不上说明迁移中途丢了数据，宁可退回 JSON 也不接受半份库。
 	if got, cerr := r.countDocs(); cerr != nil || got != countDBRows(db) {
 		_ = r.Close()
-		r.ready = false
+		r.ready.Store(false)
 		_ = os.Remove(r.path)
 		return nil, fmt.Errorf("%w: 迁移校验失败(期望 %d 行, got  %d)", ErrRepoReadFail, countDBRows(db), got)
 	}
@@ -284,8 +285,8 @@ func (r *sqliteRepo) Save(prev, next core.Obj) error {
 }
 
 // SaveChange 直接按显式变更集写入变化的行；SQLite 模式不再调用 diffDB。
-func (r *sqliteRepo) SaveChange(prevObj core.Obj, ch *Change) error {
-	_ = prevObj
+// 第一个参数是接口要求的整库快照，SQLite 按行写，用不到，故用 _ 占位。
+func (r *sqliteRepo) SaveChange(_ core.Obj, ch *Change) error {
 	if err := r.open(); err != nil {
 		return err
 	}
@@ -416,6 +417,6 @@ func (r *sqliteRepo) BackupCorrupt() (string, error) {
 	_ = os.Remove(r.path + "-shm")
 	// 坏库已经移走，下一次打开会是全新的空库：必须重新做 WAL 与建表，
 	// 否则 ready 还停在 true，新库没有表，保存时报 no such table。
-	r.ready = false
+	r.ready.Store(false)
 	return bak, nil
 }

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -31,9 +32,11 @@ var ErrCancelled = errors.New("任务已取消")
 // 当成正式曲目，同时让 ffmpeg 按扩展名选容器。
 const partSuffix = ".mldpart"
 
-// uniquePartPath 生成唯一的隐藏中间态路径，保留扩展名方便 ffmpeg 选容器。
-// 不再使用固定 .mldpart 名并先删除：用户目录里恰有同名文件时不能被误删。
-func uniquePartPath(dst string) (string, error) {
+// uniquePartTempFile 生成唯一的隐藏中间态**文件**（已建好，留给 ffmpeg 写），
+// 保留扩展名方便 ffmpeg 选容器。不再使用固定 .mldpart 名并先删除：
+// 用户目录里恰有同名文件时不能被误删。
+// 注意和 organize.reservePartPath 的区别：那边只借 CreateTemp 占个名字就把文件删掉。
+func uniquePartTempFile(dst string) (string, error) {
 	ext := filepath.Ext(dst)
 	stem := strings.TrimSuffix(filepath.Base(dst), ext)
 	return uniqueTempPath(dst, "."+stem+partSuffix+"-*"+ext)
@@ -277,7 +280,7 @@ func (r *splitRun) splitTrack(g Group, i int, audio string, total float64, cover
 	}
 	// 先写隐藏中间态，成功后再改名成最终文件：ffmpeg 中途被杀/磁盘写满
 	// 只会留下可清理的半成品，不会顶着一个看起来正常的正式文件名。
-	tmp, terr := uniquePartPath(dst)
+	tmp, terr := uniquePartTempFile(dst)
 	if terr != nil {
 		return fmt.Errorf("第 %d 轨创建中间文件失败：%v", t.No, terr)
 	}
@@ -537,6 +540,10 @@ func OutputNameExt(t Track, ext string) string {
 }
 
 // safeName 只做文件名层面的清洗（不含目录分隔符），保留中文与空格。
+// safeNameMaxBytes 是单段文件名的字节上限：255 字节是文件系统上限，
+// 这里留出曲号前缀、扩展名和「 (2)」去重后缀的余量。
+const safeNameMaxBytes = 180
+
 func safeName(s string) string {
 	s = strings.TrimSpace(s)
 	var b strings.Builder
@@ -553,9 +560,14 @@ func safeName(s string) string {
 	}
 	s = strings.TrimSpace(b.String())
 	s = strings.Trim(s, ".")
-	if len([]rune(s)) > 120 {
-		r := []rune(s)
-		s = string(r[:120])
+	// 按 UTF-8 字节截断，不能按 rune 数：120 个汉字是 360 字节，再拼上
+	// 「01 - 」前缀和「.flac」后缀就超过文件系统 255 字节上限（ENAMETOOLONG）。
+	if len(s) > safeNameMaxBytes {
+		cut := safeNameMaxBytes
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = strings.TrimSpace(s[:cut])
 	}
 	return s
 }

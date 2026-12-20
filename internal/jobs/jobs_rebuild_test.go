@@ -11,7 +11,7 @@ func TestStartScanWithHookSkippedWhenSlotBusy(t *testing.T) {
 	t.Cleanup(func() { ScanJobBusy.Store(old) })
 
 	called := false
-	j := StartScanWithHook(nil, false, "测试扫描", "std", func() { called = true })
+	j := StartScanWithHook(false, "测试扫描", "std", func() { called = true })
 	if j != nil {
 		t.Fatalf("扫描槽位已占用时应返回 nil，got=%v", j)
 	}

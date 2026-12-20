@@ -29,7 +29,7 @@ func TestCheckSplitTargetsRefusesExisting(t *testing.T) {
 // 分轨中间态必须是隐藏文件并保留扩展名，避免被扫描当成正式歌曲。
 func TestSplitPartPathIsHiddenWithExt(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "01 - 夜曲.flac")
-	tmp, err := uniquePartPath(dst)
+	tmp, err := uniquePartTempFile(dst)
 	if err != nil {
 		t.Fatalf("生成中间态路径失败：%v", err)
 	}
@@ -56,11 +56,11 @@ func TestSplitUniquePathsDoNotReuseUserFiles(t *testing.T) {
 	if err := os.WriteFile(fixedPart, []byte("用户文件"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p1, err := uniquePartPath(dst)
+	p1, err := uniquePartTempFile(dst)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2, err := uniquePartPath(dst)
+	p2, err := uniquePartTempFile(dst)
 	if err != nil {
 		t.Fatal(err)
 	}

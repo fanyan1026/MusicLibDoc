@@ -53,7 +53,7 @@ func TestParsePictureDataLen(t *testing.T) {
 
 func TestRewriteMP3RejectsUnsafeID3WithoutChangingSource(t *testing.T) {
 	audio := []byte{0xff, 0xfb, 0x90, 0x64, 1, 2, 3, 4}
-	body := media.TextFrame("TIT2", "title")
+	body := media.TextFrameVersion(3, "TIT2", "title")
 	truncated := append(id3v23(body), audio...)
 	truncated[6], truncated[7], truncated[8], truncated[9] = 0x7f, 0x7f, 0x7f, 0x7f
 	extended := append(id3v23(body), audio...)
@@ -91,7 +91,7 @@ func TestRewriteMP3RejectsUnsafeID3WithoutChangingSource(t *testing.T) {
 
 func TestRewriteMP3AcceptsPlainID3v24(t *testing.T) {
 	audio := []byte{0xff, 0xfb, 0x90, 0x64, 4, 3, 2, 1}
-	data := id3v23(media.TextFrame("TPE1", "old"))
+	data := id3v23(media.TextFrameVersion(3, "TPE1", "old"))
 	data[3] = 4
 	data = append(data, audio...)
 	p := filepath.Join(t.TempDir(), "plain-v24.mp3")

@@ -13,6 +13,13 @@ import (
 	"time"
 )
 
+// testDirProbeAt 读上次体检完成时间（测试与实现在同一个包，直接读状态即可）。
+func testDirProbeAt() time.Time {
+	dirProbeMu.Lock()
+	defer dirProbeMu.Unlock()
+	return dirProbeAt
+}
+
 func waitProbeDone(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -141,7 +148,7 @@ func TestCancelKeepsPreviousResult(t *testing.T) {
 	runFullDirProbe(Obj{"music_dirs": []interface{}{t.TempDir()}})
 	dirProbeCancel.Store(false)
 
-	if !DirProbeAt().Equal(oldAt) {
+	if !testDirProbeAt().Equal(oldAt) {
 		t.Fatal("取消后不应更新时间戳")
 	}
 	got := DirProbeResults()
@@ -405,7 +412,7 @@ func TestMarkDirProbeStale(t *testing.T) {
 
 	MarkDirProbeStale()
 
-	if !DirProbeAt().IsZero() {
+	if !testDirProbeAt().IsZero() {
 		dirProbeMu.Lock()
 		dirProbeResults = nil
 		dirProbeAt = time.Time{}
@@ -435,7 +442,7 @@ func TestMarkDirProbeStaleDiscardsRunningResult(t *testing.T) {
 	}
 	// 模拟旧 goroutine 在取消后走到提交点：旧结果不得复活。
 	runFullDirProbe(Obj{"music_dirs": []interface{}{t.TempDir()}})
-	if !DirProbeAt().IsZero() || len(DirProbeResults()) != 0 {
+	if !testDirProbeAt().IsZero() || len(DirProbeResults()) != 0 {
 		t.Fatal("已作废的旧体检不得回写结果")
 	}
 }

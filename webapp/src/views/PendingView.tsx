@@ -27,7 +27,12 @@ export default function PendingView() {
   const rows = useMemo(() => {
     const all = pending?.items || [];
     if (!folder) return all;
-    return all.filter((r) => (r.src || "").replace(/\\/g, "/").startsWith(folder));
+    // 目录边界：/music/AB 不能命中 /music/ABC；folder 已是正斜杠写法。
+    const prefix = folder.endsWith("/") ? folder : folder + "/";
+    return all.filter((r) => {
+      const p = (r.src || "").replace(/\\/g, "/");
+      return p === folder || p.startsWith(prefix);
+    });
   }, [pending, folder]);
 
   const summary = pending?.summary || {};
@@ -72,14 +77,14 @@ export default function PendingView() {
       const status = r.status || "placed";
       const ui = useUi.getState();
       if (status === "placed") {
-        if (r.ledger_warning) ui.toastWarn(`文件已落位，但${r.ledger_warning}`);
+        if (r.ledger_warning) ui.toastWarn(__t("文件已落位，但{warn}", { warn: r.ledger_warning }));
         else ui.toastOk("已入库一首");
       } else if (status === "skipped") {
-        ui.toastWarn(r.note || "这首已跳过，文件未移动");
+        ui.toastWarn(r.note || __t("这首已跳过，文件未移动"));
       } else if (status === "failed") {
         ui.toastErr(r.note || "入库失败");
       } else {
-        ui.toastWarn(r.note || "入库结果不明，请人工确认");
+        ui.toastWarn(r.note || __t("入库结果不明，请人工确认"));
       }
       void loadPending();
     } catch (e) {

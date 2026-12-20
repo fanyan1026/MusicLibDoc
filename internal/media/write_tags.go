@@ -143,7 +143,7 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 		return err
 	}
 	// rename 后同步父目录，让新的目录项本身也落盘。
-	syncDirBestEffort(filepath.Dir(realPath))
+	syncDirLogged(filepath.Dir(realPath))
 	return nil
 }
 

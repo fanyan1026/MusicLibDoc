@@ -71,13 +71,14 @@ func TestWatchSymlinkRootSubscribesRealTreeAndMapsBack(t *testing.T) {
 		t.Fatalf("软链根的真实目录树未订阅全：%v", watched)
 	}
 
-	if got, want := roots.toLogical(filepath.Join(album, "01.flac")), filepath.Join(logical, "album", "01.flac"); got != want {
+	first := func(p string) string { return roots.toLogicalAll(p)[0] }
+	if got, want := first(filepath.Join(album, "01.flac")), filepath.Join(logical, "album", "01.flac"); got != want {
 		t.Fatalf("事件路径应映射回逻辑路径：got %s want %s", got, want)
 	}
-	if got := roots.toLogical(real); got != logical {
+	if got := first(real); got != logical {
 		t.Fatalf("根自身应映射回逻辑路径：%s", got)
 	}
-	if got := roots.toLogical(filepath.Join(base, "other", "x.flac")); got != filepath.Join(base, "other", "x.flac") {
+	if got := first(filepath.Join(base, "other", "x.flac")); got != filepath.Join(base, "other", "x.flac") {
 		t.Fatalf("库外路径不应被改写：%s", got)
 	}
 }

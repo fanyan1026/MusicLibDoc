@@ -35,6 +35,27 @@ func viewerGet(t *testing.T, path string) *httptest.ResponseRecorder {
 	return rec
 }
 
+// viewerPost 构造只读访客的 POST 请求（网关已认证、非管理员），用于只收 POST 的接口。
+func viewerPost(t *testing.T, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Trim-Userid", "1001")
+	rec := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true)))
+	return rec
+}
+
+// anonPost 构造匿名 POST 请求，用于只收 POST 的接口。
+func anonPost(t *testing.T, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+	r.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, r)
+	return rec
+}
+
 // anonGet 构造匿名 GET 请求；remote 为空时用 httptest 默认来源（非回环）。
 func anonGet(t *testing.T, path, remote string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -238,7 +259,7 @@ func TestNetprobeVerdictsAndViewerIsolation(t *testing.T) {
 	}
 	for _, c := range cases {
 		netProbeHosts = c.hosts
-		rec := serveAdmin(t, http.MethodGet, "/api/netprobe", "")
+		rec := serveAdmin(t, http.MethodPost, "/api/netprobe", "")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s：应 200，实际 %d：%s", c.name, rec.Code, rec.Body.String())
 		}
@@ -256,13 +277,16 @@ func TestNetprobeVerdictsAndViewerIsolation(t *testing.T) {
 		}
 	}
 
-	// 探测会向外发连接，只读访客与匿名调用方都不能触发。
-	if rec := viewerGet(t, "/api/netprobe"); rec.Code != http.StatusForbidden {
+	// 探测会向外发连接：只收 POST（GET 在路由层就 405），只读访客与匿名调用方都不能触发。
+	if rec := serveAdmin(t, http.MethodGet, "/api/netprobe", ""); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET 探测网络应 405，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if rec := viewerPost(t, "/api/netprobe"); rec.Code != http.StatusForbidden {
 		t.Fatalf("只读访客探测网络应 403，实际 %d：%s", rec.Code, rec.Body.String())
 	} else if code := decodeErrCode(t, rec); code != "viewer_forbidden" {
 		t.Fatalf("code 应为 viewer_forbidden，实际 %q", code)
 	}
-	if rec := anonGet(t, "/api/netprobe", ""); rec.Code != http.StatusUnauthorized {
+	if rec := anonPost(t, "/api/netprobe"); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("匿名探测网络应 401，实际 %d：%s", rec.Code, rec.Body.String())
 	}
 }

@@ -1,0 +1,403 @@
+/**
+ * 频谱图：判定原因文案、曲线/时频绘制、SpectrumModal。
+ *
+ * 两块画布共用一次「全曲谱面」请求：时频谱看整首形态，曲线看全曲平均谱。
+ */
+import { useEffect, useRef, useState } from "react";
+import { get } from "../api/client";
+import type { Spectrum } from "../api/types";
+import { t as __t, trId } from "../i18n";
+import { Modal } from "./overlay";
+
+const SPECTRUM_REASON_ZH: Record<string, string> = {
+  hf_cliff: "高频陡降",
+  hf_cliff_single: "仅单段出现陡降（证据较弱）",
+  step_22k: "疑为升频（内容止于 22.05k）",
+  step_hint: "可能为升频（截止接近 22.05k）",
+  step_24k: "疑为升频（内容止于 24k）",
+  step_16k: "疑为升频（内容止于 16k）",
+  hf_attenuated: "高频整体衰减",
+  hf_attenuated_strong: "高频几乎消失",
+  bit_depth_padded: "位深补齐",
+  lossy_container: "容器本身是有损格式",
+  too_short: "片段太短，无法判定",
+  no_signal: "没有可用信号",
+  bad_rate: "采样率异常",
+  album_mixed_source: "同专辑含其他有损曲目",
+};
+
+function spectrumReasonLabel(r: unknown): string {
+  const code = String(r || "");
+  const zh = SPECTRUM_REASON_ZH[code];
+  return zh ? trId("ui.reason." + code, zh) : __t(code);
+}
+
+/** 频谱图：两个页签共用一次「全曲谱面」请求——时频谱看整首形态，曲线看全曲平均谱。 */
+const LEVEL_TEXT: Record<string, string> = { ok: "无损", suspect: "可疑", fake: "假无损", unknown: "未判定" };
+
+function levelText(d: Spectrum): string {
+  const lv = d.level || d.stored_level || "";
+  return LEVEL_TEXT[lv] || lv;
+}
+
+/** 两条固定参考线：16k 是 128k MP3 的常见截止，21.5k 是判据里的有损上限。 */
+const SPEC_REFS = [
+  { hz: 16000, color: "#7d8b99", label: "128k 截止" },
+  { hz: 21500, color: "#c08a3e", label: "有损上限 21.5k" },
+];
+
+/** 曲线：x 轴 0..奈奎斯特，y 轴 -120..0 dB，参考线与截止虚线单独上色。 */
+function drawCurve(canvas: HTMLCanvasElement, d: Spectrum) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const W = canvas.width;
+  const H = canvas.height;
+  const padL = 52;
+  const padR = 14;
+  const padT = 18;
+  const padB = 28;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0b0f14";
+  ctx.fillRect(0, 0, W, H);
+
+  const nyq = Number(d.nyquist_hz) || 22050;
+  const xOf = (hz: number) => padL + (hz / nyq) * plotW;
+  const yDb = (v: number) => padT + (1 - (Math.max(-120, Math.min(0, v)) + 120) / 120) * plotH;
+
+  ctx.strokeStyle = "#1f2a37";
+  ctx.lineWidth = 1;
+  ctx.font = "11px system-ui, sans-serif";
+  for (let db = 0; db >= -120; db -= 20) {
+    const y = yDb(db);
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(W - padR, y);
+    ctx.stroke();
+    ctx.fillStyle = "#7b8794";
+    ctx.fillText(`${db} dB`, 6, y + 4);
+  }
+  for (let khz = 5; khz * 1000 <= nyq - 3000; khz += 5) {
+    const x = xOf(khz * 1000);
+    ctx.beginPath();
+    ctx.moveTo(x, padT);
+    ctx.lineTo(x, padT + plotH);
+    ctx.stroke();
+    ctx.fillStyle = "#7b8794";
+    ctx.fillText(`${khz}k`, x - 8, H - 8);
+  }
+
+  ctx.font = "10px system-ui, sans-serif";
+  SPEC_REFS.forEach((ref, i) => {
+    if (ref.hz >= nyq) return;
+    const x = xOf(ref.hz);
+    ctx.strokeStyle = ref.color;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, padT);
+    ctx.lineTo(x, padT + plotH);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const tw = ctx.measureText(ref.label).width;
+    ctx.fillStyle = ref.color;
+    ctx.fillText(ref.label, Math.min(x + 3, W - padR - tw - 2), padT + 10 + i * 13);
+  });
+
+  const freqs = d.freqs || [];
+  const dbs = d.db || [];
+  if (freqs.length && dbs.length) {
+    ctx.strokeStyle = "#5ac8fa";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i < freqs.length && i < dbs.length; i++) {
+      const x = xOf(freqs[i]);
+      const y = yDb(dbs[i]);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  const cut = Number(d.cutoff_hz);
+  if (cut > 0 && cut < nyq) {
+    ctx.strokeStyle = "#ff5f56";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(xOf(cut), padT);
+    ctx.lineTo(xOf(cut), padT + plotH);
+    ctx.stroke();
+    const label = `截止 ${(cut / 1000).toFixed(1)}k`;
+    const lw = ctx.measureText(label).width;
+    ctx.fillStyle = "#ff5f56";
+    ctx.fillText(label, Math.min(xOf(cut) + 4, W - padR - lw - 2), padT + 36);
+  }
+
+  ctx.fillStyle = "#7b8794";
+  const nyqText = `奈奎斯特 ${(nyq / 1000).toFixed(1)}k`;
+  ctx.fillText(nyqText, W - padR - ctx.measureText(nyqText).width, H - 8);
+}
+
+/** Spek 风格配色：0（-120dB）纯黑，靠下蓝紫，中段绿黄，0dB 红。 */
+const WF_STOPS: Array<[number, [number, number, number]]> = [
+  [0.0, [0, 0, 0]],
+  [0.14, [12, 8, 52]],
+  [0.3, [22, 58, 138]],
+  [0.45, [26, 138, 158]],
+  [0.6, [46, 176, 92]],
+  [0.75, [210, 200, 62]],
+  [0.88, [232, 128, 44]],
+  [1.0, [250, 42, 40]],
+];
+
+function wfColor(v: number): [number, number, number] {
+  const t = Math.max(0, Math.min(255, v)) / 255;
+  for (let i = 1; i < WF_STOPS.length; i++) {
+    const [p1, c1] = WF_STOPS[i];
+    if (t <= p1) {
+      const [p0, c0] = WF_STOPS[i - 1];
+      const k = (t - p0) / (p1 - p0 || 1);
+      return [c0[0] + (c1[0] - c0[0]) * k, c0[1] + (c1[1] - c0[1]) * k, c0[2] + (c1[2] - c0[2]) * k];
+    }
+  }
+  return WF_STOPS[WF_STOPS.length - 1][1];
+}
+
+/** base64 的 w×h 字节 → 小 canvas（行 0 是 0Hz，画的时候翻到下面）。 */
+function wfBitmap(d: Spectrum): HTMLCanvasElement | null {
+  const w = Number(d.width) || 0;
+  const h = Number(d.height) || 0;
+  const raw = atob(String(d.data || ""));
+  if (!w || !h || raw.length < w * h) return null;
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const ctx = off.getContext("2d");
+  if (!ctx) return null;
+  const img = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    const src = (h - 1 - y) * w;
+    for (let x = 0; x < w; x++) {
+      const c = wfColor(raw.charCodeAt(src + x));
+      const o = (y * w + x) * 4;
+      img.data[o] = c[0];
+      img.data[o + 1] = c[1];
+      img.data[o + 2] = c[2];
+      img.data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return off;
+}
+
+/** 时频谱：底图缩放到绘图区，再盖一层频率/时间坐标轴与参考线。 */
+function drawWaterfall(canvas: HTMLCanvasElement, d: Spectrum) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const W = canvas.width;
+  const H = canvas.height;
+  const padL = 52;
+  const padR = 14;
+  const padT = 24;
+  const padB = 30;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0b0f14";
+  ctx.fillRect(0, 0, W, H);
+
+  const bmp = wfBitmap(d);
+  if (bmp) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(bmp, padL, padT, plotW, plotH);
+  }
+
+  const nyq = Number(d.nyquist_hz) || 22050;
+  ctx.strokeStyle = "#2a3644";
+  ctx.lineWidth = 1;
+  ctx.font = "11px system-ui, sans-serif";
+  for (let khz = 0; khz * 1000 <= nyq; khz += 5) {
+    const y = padT + (1 - (khz * 1000) / nyq) * plotH;
+    if (y < padT - 1) break;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(W - padR, y);
+    ctx.stroke();
+    ctx.fillStyle = "#8b97a4";
+    ctx.fillText(`${khz}k`, 6, y + 4);
+  }
+  ctx.strokeStyle = "#3d4b5c";
+  ctx.beginPath();
+  ctx.moveTo(padL, padT);
+  ctx.lineTo(W - padR, padT);
+  ctx.stroke();
+
+  ctx.font = "10px system-ui, sans-serif";
+  SPEC_REFS.forEach((ref) => {
+    if (ref.hz >= nyq) return;
+    const y = padT + (1 - ref.hz / nyq) * plotH;
+    ctx.strokeStyle = ref.color;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(W - padR, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const tw = ctx.measureText(ref.label).width;
+    const ty = y < padT + 18 ? y + 12 : y - 4;
+    ctx.fillStyle = "rgba(11,15,20,0.72)";
+    ctx.fillRect(padL + 3, ty - 9, tw + 6, 12);
+    ctx.fillStyle = ref.color;
+    ctx.fillText(ref.label, padL + 6, ty);
+  });
+
+  const cut = Number(d.cutoff_hz);
+  if (cut > 0 && cut < nyq) {
+    const x = padL + (cut / nyq) * plotW;
+    ctx.strokeStyle = "#ff5f56";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, padT);
+    ctx.lineTo(x, padT + plotH);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#ff5f56";
+    ctx.fillText(`截止 ${(cut / 1000).toFixed(1)}k`, Math.min(x + 3, W - padR - 60), padT + 24);
+  }
+
+  const total = Math.max(1, Number(d.seconds) || 1);
+  ctx.strokeStyle = "#2a3644";
+  for (let i = 0; i <= 5; i++) {
+    const x = padL + (i / 5) * plotW;
+    ctx.beginPath();
+    ctx.moveTo(x, padT);
+    ctx.lineTo(x, padT + plotH);
+    ctx.stroke();
+    ctx.fillStyle = "#8b97a4";
+    const sec = (i / 5) * total;
+    const label = total >= 60 || sec >= 10 ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}` : `${sec.toFixed(1)}s`;
+    ctx.fillText(label, Math.min(x + 3, W - 34), H - 8);
+  }
+}
+
+export function SpectrumModal({ trackId, title, onClose }: { trackId: string; title: string; onClose: () => void }) {
+  const [data, setData] = useState<Spectrum | null>(null);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState<"wf" | "curve" | "frame">("wf");
+  // 单帧谱走 /api/track/spectrum（旧 UI 的入口）：只算一个窗，秒回，适合快速看一眼。
+  const [frame, setFrame] = useState<Spectrum | null>(null);
+  const [frameBusy, setFrameBusy] = useState(false);
+  const frameInFlight = useRef(false);
+  // 单调序号：切曲目时旧请求作废，旧请求的 finally 不能把新请求的在途标记/忙碌态清掉。
+  const frameSeq = useRef(0);
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const ac = new AbortController();
+    // 全曲谱面：一次算出整首的时频谱和平均曲线，两个页签共用。
+    // 关闭弹窗/切曲目时中止请求，让后端的排队等待也能响应取消。
+    get<Spectrum>(`/api/track/fullspectrum?track=${encodeURIComponent(trackId)}`, ac.signal)
+      .then((d) => {
+        if (!cancelled) setData(d);
+      })
+      .catch((e) => {
+        if (!cancelled) setError((e as Error).message);
+      });
+    return () => {
+      cancelled = true;
+      ac.abort();
+    };
+  }, [trackId]);
+
+  // 换曲目时清掉上一首的单帧结果和在途标记，否则「单帧」页签会一直显示上一首的谱，
+  // 或新曲目的请求被旧请求的在途标记挡在门外。
+  useEffect(() => {
+    frameSeq.current++;
+    frameInFlight.current = false;
+    setFrame(null);
+    setFrameBusy(false);
+    setError("");
+  }, [trackId]);
+
+  useEffect(() => {
+    if (tab !== "frame" || frame || frameInFlight.current) return;
+    // 在途标记用 ref：若放进依赖数组，setFrameBusy(true) 会立刻触发 cleanup
+    // 把 cancelled 置 true，首个请求的结果被丢弃且 frameBusy 永久卡在 true。
+    frameInFlight.current = true;
+    const seq = ++frameSeq.current;
+    let cancelled = false;
+    const ac = new AbortController();
+    setFrameBusy(true);
+    get<Spectrum>(`/api/track/spectrum?track=${encodeURIComponent(trackId)}`, ac.signal)
+      .then((d) => {
+        if (!cancelled && seq === frameSeq.current) setFrame(d);
+      })
+      .catch((e) => {
+        if (!cancelled && seq === frameSeq.current) setError((e as Error).message);
+      })
+      .finally(() => {
+        // 只有当前这一轮请求才能放开忙碌态：过期请求不许动新请求的标记。
+        if (seq === frameSeq.current) {
+          frameInFlight.current = false;
+          setFrameBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+      ac.abort();
+    };
+  }, [tab, frame, trackId]);
+
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c || !data) return;
+    if (tab === "wf") drawWaterfall(c, data);
+    else if (tab === "curve") drawCurve(c, data);
+    else if (frame) drawCurve(c, frame);
+  }, [data, tab, frame]);
+
+  return (
+    <Modal title={__t("频谱分析")} subtitle={title} onClose={onClose}>
+      {error ? <p className="error">{__t("频谱加载失败：{err}", { err: __t(error) })}</p> : null}
+      {!data && !error ? <p className="muted">{__t("正在计算全曲谱面…（整首逐帧分析，约 1–5 秒）")}</p> : null}
+      {data ? (
+        <>
+          <div className="spec-tabs">
+            <button className={`btn ${tab === "wf" ? "" : "ghost"}`} onClick={() => setTab("wf")}>
+              {__t("时频谱")}</button>
+            <button className={`btn ${tab === "curve" ? "" : "ghost"}`} onClick={() => setTab("curve")}>
+              {__t("曲线")}</button>
+            <button className={`btn ${tab === "frame" ? "" : "ghost"}`} onClick={() => setTab("frame")} title={__t("只算一个 1 秒窗，秒回")}>
+              {__t("单帧")}</button>
+          </div>
+          <p className="muted">
+            {__t(tab === "frame" && frame ? `单帧结论：${levelText(frame) || "—"}` : levelText(data) ? `结论：${levelText(data)}` : "只读分析，不改动文件。")}
+            {__t(data.rate ? ` · 采样率 ${(Number(data.rate) / 1000).toFixed(1)}k` : "")}
+            {__t(data.cutoff_hz && Number(data.cutoff_hz) > 0 ? ` · 高频截止 ${Math.round(Number(data.cutoff_hz))} Hz` : "")}
+            {__t(tab === "wf" && data.seconds ? ` · 全曲 ${Math.round(Number(data.seconds))} 秒` : "")}
+            {__t(tab === "frame" && frame && frame.start_s ? ` · 取样于 ${Math.round(Number(frame.start_s))} 秒` : "")}
+          </p>
+          {tab === "frame" && frameBusy ? <p className="muted">{__t("正在算单帧谱…")}</p> : null}
+          <canvas ref={canvas} width={920} height={320} className="spectrum" />
+          {tab === "frame" && frame?.reasons?.length ? (
+            <p className="muted">
+              {__t("依据：{reasons}", {
+                reasons: frame.reasons.map(spectrumReasonLabel).join(__t("、")),
+              })}
+            </p>
+          ) : null}
+          {tab !== "frame" && data.reasons && data.reasons.length ? (
+            <p className="muted">
+              {__t("依据：{reasons}", {
+                reasons: data.reasons.map(spectrumReasonLabel).join(__t("、")),
+              })}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </Modal>
+  );
+}
+
+/** 轮询一个后台任务的快照：候选/预览/修复都是任务化的，结果在 summary 里。 */

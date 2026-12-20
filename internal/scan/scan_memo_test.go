@@ -41,3 +41,28 @@ func TestStatScanOnlyCachesDuringScan(t *testing.T) {
 		t.Fatalf("扫描结束后应直查到 9，得到 %d（err=%v）", fi.Size(), err)
 	}
 }
+
+// 监控扫描与全量扫描可能并发：先结束的一方不能把另一方的缓存关掉。
+func TestStatScanStaysOnWhileAnotherScanRuns(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "b.mp3")
+	write := func(n int) {
+		if err := os.WriteFile(p, bytes.Repeat([]byte("x"), n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(1)
+	beginStatMemo() // 扫描 A
+	beginStatMemo() // 扫描 B
+	if fi, _ := statScan(p); fi.Size() != 1 {
+		t.Fatalf("首次查询应为 1，得到 %d", fi.Size())
+	}
+	write(7)
+	endStatMemo() // A 先结束，B 仍在跑
+	if fi, _ := statScan(p); fi.Size() != 1 {
+		t.Fatalf("还有扫描在跑时应继续复用缓存，得到 %d", fi.Size())
+	}
+	endStatMemo() // B 结束
+	if fi, err := statScan(p); err != nil || fi.Size() != 7 {
+		t.Fatalf("全部扫描结束后应直查到 7，得到 %d（err=%v）", fi.Size(), err)
+	}
+}

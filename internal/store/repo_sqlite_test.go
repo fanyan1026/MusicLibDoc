@@ -232,3 +232,23 @@ func TestCountDBRowsIgnoresNonObjectEntries(t *testing.T) {
 		t.Fatalf("只应统计对象条目，实际 %d", got)
 	}
 }
+
+// 首次分页早于 Load：建表/迁移要搬出 dbMu 读锁，否则 DDL 期间所有写请求
+// 一起被挡住（r22 P3-07）。这里断言这条路径能自己建好 schema 并返回空页。
+func TestTrackPageBeforeFirstLoad(t *testing.T) {
+	dir := withRepo(t, "sqlite")
+	if _, err := os.Stat(filepath.Join(dir, "tracks.sqlite")); err == nil {
+		t.Fatal("前置条件：库文件不应已存在")
+	}
+	res, err := TrackPage(TrackPageQuery{Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("首次分页应能自建 schema：%v", err)
+	}
+	if len(res.Tracks) != 0 || res.Total != 0 {
+		t.Fatalf("空库应返回空页：tracks=%d total=%d", len(res.Tracks), res.Total)
+	}
+	// 建表后 Load 必须正常，不能因为提前建过库而读到半份结构。
+	if db := loadDB(); db == nil {
+		t.Fatal("首次分页后 loadDB 返回 nil")
+	}
+}

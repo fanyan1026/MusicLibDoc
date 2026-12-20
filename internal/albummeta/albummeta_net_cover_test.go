@@ -41,19 +41,11 @@ func withAlbumEndpoints(t *testing.T, base string) {
 	t.Helper()
 	origHosts := provider.NeteaseHosts
 	origAlbumInfo := provider.QQAlbumInfoURL
-	origMusicu := provider.QQMusicu
-	origSingle := provider.QQSingleSong
-	origSmartbox := provider.QQSmartbox
 	origLogf := Logf
+	restoreQQ := provider.SetQQEntrypointsForTest(base+"/musicu", base+"/singlesong", base+"/smartbox")
 
 	provider.NeteaseHosts = []string{base}
 	provider.QQAlbumInfoURL = base + "/albuminfo"
-	// 导出别名只是值拷贝，包内 QqSmartboxItems 读的是小写变量，
-	// 两边都要注入，否则 smartbox 会真的去连线上接口。
-	restoreQQ := provider.SetQQEntrypointsForTest(base+"/musicu", base+"/singlesong", base+"/smartbox")
-	provider.QQMusicu = base + "/musicu"
-	provider.QQSingleSong = base + "/singlesong"
-	provider.QQSmartbox = base + "/smartbox"
 	Logf = func(level, msg string) {}
 
 	resetAlbumMetaCaches()
@@ -61,9 +53,6 @@ func withAlbumEndpoints(t *testing.T, base string) {
 		restoreQQ()
 		provider.NeteaseHosts = origHosts
 		provider.QQAlbumInfoURL = origAlbumInfo
-		provider.QQMusicu = origMusicu
-		provider.QQSingleSong = origSingle
-		provider.QQSmartbox = origSmartbox
 		Logf = origLogf
 		resetAlbumMetaCaches()
 	})
@@ -222,7 +211,7 @@ func TestAlbumDetailNeteaseEmptyAndFailure(t *testing.T) {
 	}
 }
 
-func TestParseQQMusicuAlbumDetail(t *testing.T) {
+func TestAlbumMetaParsesQQMusicuDetail(t *testing.T) {
 	body := []byte(`{"req_0":{"data":{"basicInfo":{"albumName":"QQ 专辑","publishDate":"2015-06-01"},
 		"songList":[{"name":"甲","mid":"m1","interval":180},{"name":"","mid":"m2","interval":200},
 		{"name":"乙","mid":"m3","interval":210}]}}}`)

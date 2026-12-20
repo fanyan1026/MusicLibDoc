@@ -105,10 +105,10 @@ func (a *autoRun) prepare() {
 }
 
 func (a *autoRun) inScope(t core.Obj) bool {
-	if len(a.albumIDs) > 0 && contains(a.albumIDs, core.Str(t["album_id"])) {
+	if len(a.albumIDs) > 0 && core.Contains(a.albumIDs, core.Str(t["album_id"])) {
 		return true
 	}
-	if len(a.trackIDs) > 0 && contains(a.trackIDs, core.Str(t["id"])) {
+	if len(a.trackIDs) > 0 && core.Contains(a.trackIDs, core.Str(t["id"])) {
 		return true
 	}
 	return len(a.albumIDs) == 0 && len(a.trackIDs) == 0

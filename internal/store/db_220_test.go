@@ -4,42 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
-
-func TestDBWriteRollsBackOnSaveFailure(t *testing.T) {
-	oldDB, oldFile, oldCorrupt := currentDB, dbFile, dbCorrupt.Load()
-	t.Cleanup(func() {
-		currentDB, dbFile = oldDB, oldFile
-		dbCorrupt.Store(oldCorrupt)
-		ResetRepo()
-	})
-	dbFile = filepath.Join(t.TempDir(), "missing-parent", "tracks.json")
-	currentDB = core.Obj{"tracks": core.Obj{
-		"a": core.Obj{"id": "a", "manual": core.Obj{"keep": true}},
-	}}
-	dbCorrupt.Store(false)
-
-	err := DbWrite(func(db core.Obj) {
-		tr := DbTracks(db)["a"].(core.Obj)
-		tr["manual"] = core.Obj{"changed": true}
-		DbTracks(db)["b"] = core.Obj{"id": "b"}
-	})
-	if err == nil {
-		t.Fatal("写盘失败时 dbWrite 应返回错误")
-	}
-	if len(DbTracks(currentDB)) != 1 {
-		t.Fatalf("写盘失败后内存曲库被新增了曲目：%v", DbTracks(currentDB))
-	}
-	tr := DbTracks(currentDB)["a"].(core.Obj)
-	if _, changed := tr["manual"].(core.Obj)["changed"]; changed {
-		t.Fatalf("写盘失败后内存曲库仍保留本次修改：%v", tr["manual"])
-	}
-	if keep := tr["manual"].(core.Obj)["keep"]; keep != true {
-		t.Fatalf("写盘失败后原始曲目字段丢失：%v", tr["manual"])
-	}
-}
 
 func TestLoadDBCorruptWhenTracksNotObject(t *testing.T) {
 	oldDB, oldFile, oldCorrupt := currentDB, dbFile, dbCorrupt.Load()

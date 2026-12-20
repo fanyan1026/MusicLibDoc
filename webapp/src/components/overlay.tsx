@@ -1,0 +1,181 @@
+/** 浮层与操作条：弹窗（带 Esc 栈）、更多菜单、内联操作条。 */
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { t as __t } from "../i18n";
+
+// 弹窗栈：嵌套弹窗（专辑详情里再开标签/歌词/频谱）按一次 Esc 只关最上层。
+const modalStack: symbol[] = [];
+
+export function Modal({
+  title,
+  subtitle,
+  onClose,
+  children,
+  footer,
+}: {
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  const tokenRef = useRef<symbol>(Symbol("modal"));
+  useEffect(() => {
+    const token = tokenRef.current;
+    modalStack.push(token);
+    return () => {
+      const i = modalStack.lastIndexOf(token);
+      if (i >= 0) modalStack.splice(i, 1);
+    };
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const token = tokenRef.current;
+      if (modalStack[modalStack.length - 1] !== token) return;
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  // 弹窗统一 portal 到 body：内层弹窗（频谱/歌词/候选）嵌在外层弹窗里时，
+  // 外层 modal 的 backdrop-filter 会成为 fixed 子元素的包含块，把内层裁掉。
+  return createPortal(
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true">
+        <header className="modal-head">
+          <div>
+            <h2>{title}</h2>
+            {subtitle ? <p className="muted">{subtitle}</p> : null}
+          </div>
+          <button className="btn tiny" onClick={onClose}>
+            {__t("关闭")}</button>
+        </header>
+        <div className="modal-body">{children}</div>
+        {footer ? <footer className="modal-foot">{footer}</footer> : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+export type MenuItem = {
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  hint?: string;
+  /** 危险动作（写盘 / 覆盖）用红字，和普通动作区分开。 */
+  danger?: boolean;
+};
+
+/**
+ * 曲目动作条：把原来塞进「更多」菜单的动作全部摊成可见按钮。
+ * 菜单要分层点开才看得见动作，用户反馈「拿出来比较方便」，于是统一改成平铺；
+ * 标签保持完整语义，说明放 title，鼠标不安全（长标签）时也不会再找不到入口。
+ */
+export function ActionStrip({ items, align = "end" }: { items: MenuItem[]; align?: "start" | "end" }) {
+  return (
+    <div className={`act-strip${align === "start" ? " act-strip-start" : ""}`}>
+      {items.map((it) => (
+        <button
+          key={it.label}
+          className={`btn tiny${it.danger ? " ghost" : ""}`}
+          disabled={it.disabled}
+          title={__t(it.hint)}
+          onClick={() => it.onSelect()}
+        >
+          {__t(it.label)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 「更多」下拉菜单：按钮就地起菜单，面板 portal 到 body 用 fixed 定位。
+ *
+ * 表格（.table）带 overflow:hidden，直接放在单元格里的浮层会被裁掉，
+ * 所以这里量一次按钮位置再画到 body 上，并夹进视口内。
+ */
+export function MoreMenu({ items, label = "更多" }: { items: MenuItem[]; label?: string }) {
+  const anchor = useRef<HTMLButtonElement | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const open = !!pos;
+  const usable = items.filter((i) => !i.disabled || i.hint);
+
+  const place = () => {
+    const el = anchor.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const w = 196;
+    const h = Math.min(items.length * 34 + 12, 420);
+    const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+    const below = r.bottom + 6;
+    const top = below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 6) : below;
+    setPos({ top, left });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setPos(null);
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node | null;
+      if (anchor.current?.contains(t)) return;
+      if (t && (t as HTMLElement).closest?.(".menu")) return;
+      setPos(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPos(null);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [open]);
+
+  if (!usable.length) return null;
+
+  return (
+    <>
+      <button
+        ref={anchor}
+        className="btn tiny ghost"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => (open ? setPos(null) : place())}
+      >
+        {__t(label)}
+      </button>
+      {pos
+        ? createPortal(
+            <div className="menu" role="menu" style={{ top: pos.top, left: pos.left }}>
+              {items.map((it) => (
+                <button
+                  key={it.label}
+                  role="menuitem"
+                  className={`menu-item ${it.danger ? "danger" : ""}`}
+                  disabled={it.disabled}
+                  title={__t(it.hint)}
+                  onClick={() => {
+                    setPos(null);
+                    it.onSelect();
+                  }}
+                >
+                  {__t(it.label)}
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+/** 封面：没有内嵌封面时 /api/cover 会 404，这里统一退回占位符，避免一片破图。 */

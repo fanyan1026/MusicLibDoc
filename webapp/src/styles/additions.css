@@ -325,19 +325,16 @@
   }
 
   /* 任务卡头：标题占一整行，操作按钮另起一行靠右，避免被标题挤出卡片外。 */
-  .job-card-head,
-  .jobbar-head {
+  .job-card-head {
     flex-wrap: wrap;
     align-items: flex-start;
   }
 
-  .job-card-head > div,
-  .jobbar-head > div {
+  .job-card-head > div {
     flex: 1 1 100%;
   }
 
-  .job-card-head .row-actions,
-  .jobbar-head .row-actions {
+  .job-card-head .row-actions {
     width: 100%;
     justify-content: flex-end;
   }
@@ -347,8 +344,12 @@
     flex: 0 0 auto;
   }
 
-  /* 任务条标题里的长文件名允许换行，别把百分比和取消按钮挤没。 */
-  .jobbar-head .muted,
+  /* 任务条第一行不折行：标题可省略，百分比和取消按钮保持完整。 */
+  .jobbar-head .jobbar-count {
+    flex: 0 0 auto;
+  }
+
+  /* 任务卡里的长文件名允许换行，别把百分比和操作按钮挤没。 */
   .job-card-head .muted {
     white-space: normal;
   }
@@ -410,11 +411,15 @@
     color: var(--text-2);
   }
 
+  /* 动作按钮按内容定宽、一行排不下就换行。
+     原来是 flex: 1 1 0 + min-width: 96px + 按钮禁止换行：文案比 96px 长的
+     （重新探测目录权限 / 下载失败目录清单）文字直接被压出边框，看着就是「字跑到框外」。 */
   .settings .row-inline.wrap .btn,
   .settings .row-inline.wrap a.btn {
-    flex: 1 1 0;
-    min-width: 96px;
+    flex: 1 1 auto;
+    min-width: auto;
     min-height: 36px;
+    padding: 6px 10px;
     justify-content: center;
     text-align: center;
   }

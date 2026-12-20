@@ -63,7 +63,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 			mkTrack("/m/A", "群星合辑", "歌手丁"),
 			mkTrack("/m/A", "群星合辑", "歌手戊"),
 		}
-		assignAlbumArtists(tracks)
+		assignAlbumArtistsMark(tracks, nil)
 		for _, tr := range tracks {
 			if core.Str(tr["album_artist"]) != "群星" {
 				t.Fatalf("5 首不同歌手应归为群星，实际 album_artist=%q", core.Str(tr["album_artist"]))
@@ -83,7 +83,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 		for _, tr := range tracks {
 			tr["album_artist_tag"] = "Taylor Swift"
 		}
-		assignAlbumArtists(tracks)
+		assignAlbumArtistsMark(tracks, nil)
 		checkGroup(t, tracks,
 			shortHash(groupKey(ArtistNormKey("Taylor Swift"))+"|"+groupKey("1989")),
 			shortHash(groupKey(ArtistNormKey("Taylor Swift"))))
@@ -95,7 +95,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 			mkTrack("/m/C", "单曲一", "歌手甲"),
 			mkTrack("/m/C", "单曲二", "歌手乙"),
 		}
-		assignAlbumArtists(tracks)
+		assignAlbumArtistsMark(tracks, nil)
 		id1, id2 := core.Str(tracks[0]["album_id"]), core.Str(tracks[1]["album_id"])
 		aid1, aid2 := core.Str(tracks[0]["artist_id"]), core.Str(tracks[1]["artist_id"])
 		if id1 == "" || id2 == "" || id1 == id2 {

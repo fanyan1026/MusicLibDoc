@@ -5,6 +5,7 @@ package cue
 // 断言只能证明「-t 存在」，所以这里真的跑一遍 ffmpeg 量输出时长。
 
 import (
+	"context"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -41,7 +42,7 @@ func TestBuildArgsTrimAppliesToOutputWithCover(t *testing.T) {
 	if err := exec.Command(FindFFmpeg(), args...).Run(); err != nil {
 		t.Fatalf("按 buildArgs 参数切分失败：%v", err)
 	}
-	got := ProbeDuration(dst)
+	got := ProbeDurationCtx(context.Background(), dst)
 	if got < 2.5 || got > 3.5 {
 		t.Fatalf("输出时长应约 3 秒（-t 被封面吃掉时会变成 8 秒），实际 %.3f", got)
 	}

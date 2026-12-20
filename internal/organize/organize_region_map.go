@@ -4,7 +4,6 @@ package organize
 import (
 	"os"
 	"strings"
-	"time"
 )
 
 // builtinCodeGroups 是程序内置的「国家码 → 标准类别」口径。
@@ -190,9 +189,6 @@ func AlignRegionMap(root string, m map[string]string, def string) (map[string]st
 	}
 	return out, def
 }
-
-// RegionStamp 是给前端看的「识别于」时间。
-func RegionStamp() int64 { return time.Now().Unix() }
 
 // ---- 地区层下面的「性别 / 组合」细分 ----
 //

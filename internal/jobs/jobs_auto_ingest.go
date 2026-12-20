@@ -121,7 +121,11 @@ func StartAutoIngest() {
 			timer := time.NewTimer(autoIngestInterval)
 			defer timer.Stop()
 			for range timer.C {
-				runAutoIngestOnce()
+				// 单轮兜底：一轮主逻辑 panic 不该带走整个轮询循环。
+				func() {
+					defer store.RecoverLog("自动入库轮询", nil)
+					runAutoIngestOnce()
+				}()
 				timer.Reset(autoIngestInterval)
 			}
 		}()

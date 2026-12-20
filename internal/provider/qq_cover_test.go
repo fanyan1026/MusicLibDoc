@@ -15,12 +15,12 @@ import (
 // withQQEndpoints 把 QQ 入口临时指到本地测试服务器。
 func withQQEndpoints(t *testing.T, base string) {
 	t.Helper()
-	origSmartbox, origSoso, origSingle := qqSmartbox, qqLegacySoso, qqSingleSong
-	qqSmartbox = base + "/splcloud/fcgi-bin/smartbox_new.fcg"
+	origSmartbox, origSoso, origSingle := QQSmartbox, qqLegacySoso, QQSingleSong
+	QQSmartbox = base + "/splcloud/fcgi-bin/smartbox_new.fcg"
 	qqLegacySoso = base + "/soso/fcgi-bin/client_search_cp"
-	qqSingleSong = base + "/v8/fcg-bin/fcg_play_single_song.fcg"
+	QQSingleSong = base + "/v8/fcg-bin/fcg_play_single_song.fcg"
 	t.Cleanup(func() {
-		qqSmartbox, qqLegacySoso, qqSingleSong = origSmartbox, origSoso, origSingle
+		QQSmartbox, qqLegacySoso, QQSingleSong = origSmartbox, origSoso, origSingle
 	})
 }
 

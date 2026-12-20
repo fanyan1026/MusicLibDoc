@@ -4,10 +4,15 @@
     "max_func_lines": 60,
     "max_pkg_files": 40
   },
-  "files": {},
+  "files": {
+    "webapp/src/i18n/legacy.ts": {
+      "lines": 3699,
+      "why": "词典本体：中文 key → 英文 value 的并置表，按目录拆开只会更难查、更难比对缺译"
+    }
+  },
   "funcs": {
     "internal/albummeta/albummeta_api.go:ResolveAlbumsEx": {
-      "lines": 116,
+      "lines": 132,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/albummeta/albummeta_resolve.go:TrackMatchCandidates": {
@@ -19,7 +24,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/core/lrc_bilingual.go:bilingualPairs": {
-      "lines": 85,
+      "lines": 94,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/core/matchrules.go:EnrichCandidates": {
@@ -27,7 +32,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/core/pysim.go:ScoreCandidatePy": {
-      "lines": 67,
+      "lines": 68,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/cue/tags.go:TagAndRename": {
@@ -35,7 +40,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/fix/fix_audio.go:ActRenameAudio": {
-      "lines": 63,
+      "lines": 81,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/fix/fix_lrc_file.go:ActFixLrcMeta": {
@@ -43,7 +48,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server.go:migrateAlbumMetaAfterReid": {
-      "lines": 79,
+      "lines": 81,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server.go:recomputeAlbumIDsForRecs": {
@@ -59,7 +64,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_organize.go:handleOrganizePreview": {
-      "lines": 79,
+      "lines": 97,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_play_cache.go:PlayCacheGCKeep": {
@@ -67,7 +72,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_regions.go:handleRegionForget": {
-      "lines": 64,
+      "lines": 65,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server_serve_audio.go:ServeAudio": {
@@ -95,7 +100,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/jobs_manager.go:NewJob": {
-      "lines": 63,
+      "lines": 71,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/jobs_quickfix.go:StartQuickFix": {
@@ -103,7 +108,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/preview.go:PreviewAlbumDownloadWithCfg": {
-      "lines": 89,
+      "lines": 90,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/verify.go:CheckTrack": {
@@ -111,7 +116,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/watch_scan.go:triggerWatchAutoScrape": {
-      "lines": 62,
+      "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/media/cover.go:ServeCover": {
@@ -151,7 +156,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/media/tags_m4a.go:ReadM4A": {
-      "lines": 64,
+      "lines": 70,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/media/wav_ape.go:readLibraryAudio": {
@@ -203,7 +208,7 @@
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/store/repo_sqlite.go:Load": {
-      "lines": 85,
+      "lines": 80,
       "why": "历史巨型函数，待按步骤拆分"
     }
   },

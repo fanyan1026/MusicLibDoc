@@ -148,20 +148,62 @@ export type AuditItem = {
   user?: string;
 };
 
-export type StatusPayload = {
-  stats: Stats;
-  running?: Job[] | null;
-  queued?: Job[] | null;
-  job?: Job | null;
-};
-
+/**
+ * 通知配置。字段名以服务端 /api/config 的 notify 段为准：
+ * 邮箱一套 email_*，企业微信一套 wecom_*，另有四个触发时机开关。
+ * 两个口令字段（email_pass / wecom_webhook）是只写字段，GET 不回传明文，
+ * 只回 email_pass_set / wecom_webhook_set 告诉前端「已保存」。
+ */
 export type NotifyConfig = {
   channel?: string;
+  email_enabled?: boolean;
+  email_host?: string;
+  email_port?: number;
+  email_tls?: boolean;
+  email_user?: string;
+  email_pass?: string;
+  email_pass_set?: boolean;
+  email_from?: string;
+  email_to?: string;
+  wecom_enabled?: boolean;
   wecom_webhook?: string;
+  wecom_webhook_set?: boolean;
   bark_url?: string;
   telegram_token?: string;
   telegram_chat?: string;
+  on_download?: boolean;
+  on_auto?: boolean;
+  on_error?: boolean;
+  on_ingest?: boolean;
+};
+
+/** 网络段：代理是只写字段，proxy_set 表示服务端已存有代理。 */
+export type NetConfig = {
+  proxy?: string;
+  proxy_set?: boolean;
+  proxy_clear?: boolean;
+  prefer_ipv4?: boolean;
+};
+
+/** 自动刮削：定时处理新增与变更的曲目。 */
+export type AutoScrapeConfig = {
+  enabled?: boolean;
+  max_batch?: number;
+  last_run?: number;
+  last_status?: string;
   [k: string]: unknown;
+};
+
+/** 目录监听：enabled 打开 inotify，debounce_seconds 是落盘防抖。 */
+export type WatchConfig = {
+  enabled?: boolean;
+  debounce_seconds?: number;
+};
+
+/** LRCLIB 要求带联系方式，app_id 会作为 App-Id 请求头。 */
+export type LrclibConfig = {
+  contact?: string;
+  app_id?: string;
 };
 
 export type OrganizeCategory = { dir?: string; keywords?: string[]; script?: string };
@@ -181,7 +223,6 @@ export type OrganizeConfig = {
   ffmpeg_path?: string;
   categories?: OrganizeCategory[];
   regions?: Record<string, unknown>;
-  [k: string]: unknown;
 };
 
 /** /api/organize/style：内置命名风格与从现有库反推的形状。 */
@@ -215,7 +256,6 @@ export type Config = {
   music_dirs?: string[];
   exclude_dirs?: string[];
   min_match_score?: number;
-  existing_compare?: string;
   artist_aliases?: string[];
   artist_alias_seed?: boolean;
   rename_audio_with_lrc?: boolean;
@@ -223,18 +263,24 @@ export type Config = {
   verify_skip_instrumental?: boolean;
   skip_hidden?: boolean;
   scan_workers?: number;
+  /** 扫描节流档位：full 全速 / balanced 均衡 / gentle 温和。 */
+  scan_pace?: string;
   tag_write?: boolean;
   providers?: Record<string, boolean>;
   organize?: OrganizeConfig;
   notify?: NotifyConfig;
-  net?: Record<string, unknown>;
-  watch?: Record<string, unknown>;
+  net?: NetConfig;
+  watch?: WatchConfig;
+  lrclib?: LrclibConfig;
+  auto_scrape?: AutoScrapeConfig;
+  /** 只有来自这些 CIDR / IP 的 X-Forwarded-For 才认。 */
+  trusted_proxies?: string[];
+  /** 网关管理员名单：飞牛用户 id 或用户名。 */
+  gateway_admins?: string[];
   jobs?: Record<string, unknown>;
   cookies?: Record<string, unknown>;
-  auto_scrape?: Record<string, unknown>;
   username?: string;
   listen_port?: number;
-  [k: string]: unknown;
 };
 
 export type IntakeItem = {

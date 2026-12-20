@@ -63,7 +63,7 @@ func (a *autoRun) writePlaceholder(t core.Obj, pending, pendingBase *[]core.Obj)
 	if b, _ := rec["instrumental"].(bool); !b || core.Str(rec["lrc_path"]) != "" {
 		return
 	}
-	base := CopyObj(rec)
+	base := core.CopyObj(rec)
 	p := fix.WritePlaceholder(rec)
 	if p == "" {
 		j.LogP("warn", core.Str(rec["name"])+"：纯音乐占位歌词写入失败（目录可能无写权限）",
@@ -167,7 +167,7 @@ func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 		return
 	}
 	name := core.Str(rec["name"])
-	base := CopyObj(rec)
+	base := core.CopyObj(rec)
 	j.Tick(30+i*30/core.MaxInt(1, total), name)
 	pr := match.ChooseForTrack(rec, a.cfg, j.Logf)
 	if pr != nil && pr.Err != nil {

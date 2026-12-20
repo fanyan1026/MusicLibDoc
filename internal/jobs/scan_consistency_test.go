@@ -135,7 +135,7 @@ func TestMergeDoesNotMutateCurrentCoverEmbedded(t *testing.T) {
 	cur := core.Obj{"tracks": core.Obj{"x": curRec}}
 	next := core.Obj{"tracks": core.Obj{"x": nextRec}}
 
-	MergeScanWithCurrent(cur, next, 0)
+	mergeScanWithCurrentFiles(cur, next, 0, nil, nil)
 
 	if _, has := curRec["cover_embedded"]; !has {
 		t.Fatal("当前库对象不能被合并过程改动")
@@ -155,7 +155,7 @@ func TestMergeDropsCoverFromWholesaleCopiedRecord(t *testing.T) {
 	cur := core.Obj{"tracks": core.Obj{"y": curRec}}
 	next := core.Obj{"tracks": core.Obj{"y": nextRec}}
 
-	MergeScanWithCurrent(cur, next, 50)
+	mergeScanWithCurrentFiles(cur, next, 50, nil, nil)
 
 	if _, has := curRec["cover_embedded"]; !has {
 		t.Fatal("当前库对象不能被合并过程改动")

@@ -106,3 +106,36 @@ func RetryFailedJob(id string) (*Job, error) {
 	}
 	return nil, core.NewAppError("job_retry_unsupported", "当前任务类型不支持失败项重试", nil)
 }
+
+func ResumeJob(id string) (*Job, error) {
+	old := Default.Get(id)
+	if old == nil {
+		return nil, core.NewAppError("job_not_found", "任务不存在", nil)
+	}
+	switch old.GetStatus() {
+	case "done", "error", "cancelled":
+	default:
+		return nil, core.NewAppError("job_not_finished", "任务还没结束，等它跑完再继续", nil)
+	}
+	var req core.Obj
+	if old.Request != nil {
+		req = core.CloneObj(old.Request)
+	} else {
+		req = core.Obj{}
+	}
+	switch old.Kind {
+	case "scan":
+		j := StartScan(boolReq(req, "full", false), old.Title, core.Str(req["bi"]))
+		if j == nil {
+			return nil, core.NewAppError("job_scan_busy", "已有扫描或整理任务在运行，等它结束后再继续", nil)
+		}
+		return j, nil
+	case "auto":
+		j := StartAuto(req, old.Title)
+		if j == nil {
+			return nil, core.NewAppError("job_auto_busy", "已有扫描或整理任务在运行，等它结束后再继续", nil)
+		}
+		return j, nil
+	}
+	return nil, core.NewAppError("job_resume_unsupported", "这个任务类型没有可继续的步骤", nil)
+}

@@ -39,13 +39,13 @@ func TestInspectTrackNoTagMismatchOnNestedContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "07 - 无度 - 张韶涵.mp3")
-	body := append(media.TextFrame("TIT2", "无度"), media.TextFrame("TPE1", "张韶涵")...)
-	body = append(body, media.TextFrame("TALB", "荒芜之境")...)
+	body := append(media.TextFrameVersion(3, "TIT2", "无度"), media.TextFrameVersion(3, "TPE1", "张韶涵")...)
+	body = append(body, media.TextFrameVersion(3, "TALB", "荒芜之境")...)
 	if err := os.WriteFile(p, id3v23(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	rec := scan.InspectTrack(p, "", Obj{})
+	rec := scan.InspectTrackWithHint(p, "", Obj{}, nil)
 	for _, i := range scan.IssueList(rec) {
 		if core.Str(i["code"]) == "tag_mismatch" {
 			t.Fatalf("标签与目录一致时不应报标签不符：%v", i)
@@ -60,13 +60,13 @@ func TestInspectTrackNoTagMismatchForVariousArtists(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "03 - 直到世界尽头 (Live) - 陈楚生.mp3")
-	body := append(media.TextFrame("TIT2", "直到世界尽头 (Live)"), media.TextFrame("TPE1", "群星")...)
-	body = append(body, media.TextFrame("TALB", "荒芜之境")...)
+	body := append(media.TextFrameVersion(3, "TIT2", "直到世界尽头 (Live)"), media.TextFrameVersion(3, "TPE1", "群星")...)
+	body = append(body, media.TextFrameVersion(3, "TALB", "荒芜之境")...)
 	if err := os.WriteFile(p, id3v23(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	rec := scan.InspectTrack(p, "", Obj{})
+	rec := scan.InspectTrackWithHint(p, "", Obj{}, nil)
 	for _, i := range scan.IssueList(rec) {
 		if core.Str(i["code"]) == "tag_mismatch" {
 			t.Fatalf("合辑里歌手标签为群星时不应报标签不符：%v", i)
@@ -81,13 +81,13 @@ func TestInspectTrackNoTagMismatchWhenDirIsAlbumName(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "07 - 无度 - 张韶涵.mp3")
-	body := append(media.TextFrame("TIT2", "无度"), media.TextFrame("TPE1", "张韶涵")...)
-	body = append(body, media.TextFrame("TALB", "荒芜之境")...)
+	body := append(media.TextFrameVersion(3, "TIT2", "无度"), media.TextFrameVersion(3, "TPE1", "张韶涵")...)
+	body = append(body, media.TextFrameVersion(3, "TALB", "荒芜之境")...)
 	if err := os.WriteFile(p, id3v23(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	rec := scan.InspectTrack(p, "", Obj{})
+	rec := scan.InspectTrackWithHint(p, "", Obj{}, nil)
 	for _, i := range scan.IssueList(rec) {
 		if core.Str(i["code"]) == "tag_mismatch" {
 			t.Fatalf("目录层级错位（文件夹其实是专辑名）不应报标签不符：%v", i)
@@ -104,13 +104,13 @@ func TestTagMismatchHasNoFixAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "07 - 无度.mp3")
-	body := append(media.TextFrame("TIT2", "无度"), media.TextFrame("TPE1", "标签歌手乙")...)
-	body = append(body, media.TextFrame("TALB", "某专辑")...)
+	body := append(media.TextFrameVersion(3, "TIT2", "无度"), media.TextFrameVersion(3, "TPE1", "标签歌手乙")...)
+	body = append(body, media.TextFrameVersion(3, "TALB", "某专辑")...)
 	if err := os.WriteFile(p, id3v23(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	rec := scan.InspectTrack(p, "", Obj{})
+	rec := scan.InspectTrackWithHint(p, "", Obj{}, nil)
 	for _, i := range scan.IssueList(rec) {
 		d := core.Str(i["detail"])
 		if core.Str(i["code"]) == "tag_mismatch" && (strings.Contains(d, "文件夹") || strings.Contains(d, "演唱者")) {

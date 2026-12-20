@@ -16,7 +16,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
+// sourcesSnapshot 是「平台清单 + 当前状态」的只读快照，不出网。
+func sourcesSnapshot() core.Obj {
 	cfg := store.LoadConfig()
 	src := core.Obj{}
 	// 平台清单、展示名、配置建议全部来自注册表，这里不再逐个平台写分支：
@@ -32,17 +33,33 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 			"ts": time.Now().Unix(), "label": s.Label}
 	}
 	// list 是给前端渲染平台开关 / Cookie 输入框用的注册表快照（含能力标志）。
-	out := core.Obj{"sources": src, "list": provider.ListSources(cfg)}
-	if r.URL.Query().Get("probe") == "1" {
-		probeCtx, cancelProbe := context.WithTimeout(r.Context(), providerProbeTimeout)
-		defer cancelProbe()
-		sample, timedOut := probeSources(probeCtx, cfg)
-		if timedOut {
-			sample["timeout"] = true
-			out["probe_note"] = fmt.Sprintf("探测超时（%d 秒），标为「超时」的平台可稍后重试", int(providerProbeTimeout/time.Second))
-		}
-		out["sample"] = sample
+	return core.Obj{"sources": src, "list": provider.ListSources(cfg)}
+}
+
+func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
+	// probe 以前挂在 GET 上：管理员浏览器打开一张 <img src="…/api/sources?probe=1">
+	// 就能被替他发起最长 45 秒的多平台出网探测。现在探测只走 POST /api/sources/probe，
+	// 这里显式拒绝，避免老前端静默降级成「只有列表、没有探测结果」。
+	if strings.TrimSpace(r.URL.Query().Get("probe")) != "" {
+		w.Header().Set("Allow", http.MethodPost)
+		WriteErrC(w, http.StatusMethodNotAllowed, "probe_requires_post",
+			"平台探测已改为 POST /api/sources/probe", nil)
+		return
 	}
+	WriteJSON(w, 200, sourcesSnapshot())
+}
+
+// handleSourcesProbe 是平台连通性探测：会并发打多个平台，只接受 POST。
+func (s *Server) handleSourcesProbe(w http.ResponseWriter, r *http.Request) {
+	out := sourcesSnapshot()
+	probeCtx, cancelProbe := context.WithTimeout(r.Context(), providerProbeTimeout)
+	defer cancelProbe()
+	sample, timedOut := probeSources(probeCtx, store.LoadConfig())
+	if timedOut {
+		sample["timeout"] = true
+		out["probe_note"] = fmt.Sprintf("探测超时（%d 秒），标为「超时」的平台可稍后重试", int(providerProbeTimeout/time.Second))
+	}
+	out["sample"] = sample
 	WriteJSON(w, 200, out)
 }
 
@@ -64,7 +81,12 @@ func probeSources(ctx context.Context, cfg core.Obj) (core.Obj, bool) {
 			continue
 		}
 		wg.Add(1)
-		go probeOneSource(pcfg, s, probeTrack, ctx, results, &wg)
+		go func() {
+			// probeOneSource 自带 defer wg.Done()，panic 解栈时也会先执行，
+			// 不会让 wg.Wait 永远卡住。
+			defer store.RecoverLog("音源探测", nil)
+			probeOneSource(pcfg, s, probeTrack, ctx, results, &wg)
+		}()
 	}
 	wg.Wait()
 	close(results)

@@ -394,7 +394,9 @@ func saveExtraAlbumMetas(recs []core.Obj, targetMetaID, oldID string) {
 			extra["name"] = v
 		}
 		if len(extra) > 0 {
-			_ = albummeta.SaveAlbumMeta(aid, extra)
+			if err := albummeta.SaveAlbumMeta(aid, extra); err != nil {
+				Logf("WARN", "补齐专辑名失败 "+aid+"："+err.Error())
+			}
 		}
 	}
 }
@@ -409,7 +411,9 @@ func cleanupOldAlbumMeta(oldID string, oldMeta core.Obj) {
 		}
 	})
 	if remaining == 0 {
-		_ = albummeta.DeleteAlbumMeta(oldID)
+		if err := albummeta.DeleteAlbumMeta(oldID); err != nil {
+			Logf("WARN", "清理旧专辑元数据失败 "+oldID+"："+err.Error())
+		}
 		return
 	}
 	if !albumMetaHasPlatform(oldMeta) {
@@ -417,7 +421,7 @@ func cleanupOldAlbumMeta(oldID string, oldMeta core.Obj) {
 	}
 	if stripped := albumMetaWithoutPlatform(oldMeta); len(stripped) > 0 {
 		if err := albummeta.SaveAlbumMeta(oldID, stripped); err != nil {
-			Logf("warn", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
+			Logf("WARN", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
 		}
 	}
 }

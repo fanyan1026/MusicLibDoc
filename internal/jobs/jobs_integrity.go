@@ -290,47 +290,11 @@ func mp3TLen(info *media.AudioInfo) (float64, bool) {
 	return 0, false
 }
 
-// VerifyIntegrityForIngest 是严格版：缺 ffmpeg 也视为不通过。
-// 生产环境的自动入库在 jobs_auto_ingest.go 里自己解析 ffmpeg 后调用
-// evaluateIntegrity（需要先知道可执行文件路径来批量判定），这条只保留给
-// 测试和外部复用；不要据此认为自动入库走了这里。
-func VerifyIntegrityForIngest(org core.Obj, file string) (bool, string) {
-	if !integrityEnabled(org) {
-		return true, ""
-	}
-	ffmpegPath, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
-	if err != nil {
-		return false, "完整性校验开启，但" + err.Error()
-	}
-	return evaluateForIngest(ffmpegPath, file)
-}
-
-// CheckIntegrityForIngest 给手动入库/整张入库复用，并额外返回一条降级警告。
-//
-// 手动入库是人已经明确点过「入库」的动作。完整性校验开启但机器上确实
-// 找不到 ffmpeg 时，不能把整条操作硬挡住：返回 warning，让调用方把文件
-// 按用户意愿落位，同时在界面上说明「这次没做完整性校验」。一旦 ffmpeg
-// 可用，仍然和自动入库使用同一套严格判定。
-func CheckIntegrityForIngest(org core.Obj, file string) (bool, string, string) {
-	ok, issue, warning := CheckIntegrityForIngestDetail(org, file)
-	if !ok {
-		return false, issue.Text, warningText(warning)
-	}
-	return true, "", warningText(warning)
-}
-
 // IngestIntegrityWarning 是可降级继续入库的完整性告警；Text 保留中文兜底。
 type IngestIntegrityWarning struct {
 	Code   string
 	Params core.Obj
 	Text   string
-}
-
-func warningText(w *IngestIntegrityWarning) string {
-	if w == nil {
-		return ""
-	}
-	return w.Text
 }
 
 // IngestIntegrityIssue 是入库完整性判定的结构化结果：API 是接口层错误码，
@@ -354,8 +318,9 @@ func (i IngestIntegrityIssue) Payload() core.Obj {
 	return p
 }
 
-// CheckIntegrityForIngestDetail 与 CheckIntegrityForIngest 判定一致，额外返回
-// 结构化原因；手动/整张入库用它给前端稳定 code。
+// CheckIntegrityForIngestDetail 给手动入库/整张入库与自动入库共用：
+// 判定一致，额外返回结构化原因与降级警告（手动入库缺 ffmpeg 时按用户意愿放行，
+// 但要在界面上说明「这次没做完整性校验」）。
 func CheckIntegrityForIngestDetail(org core.Obj, file string) (bool, IngestIntegrityIssue, *IngestIntegrityWarning) {
 	if !integrityEnabled(org) {
 		return true, IngestIntegrityIssue{}, nil
@@ -379,14 +344,6 @@ func integrityEnabled(org core.Obj) bool {
 		verify = v
 	}
 	return verify
-}
-
-func evaluateForIngest(ffmpegPath, file string) (bool, string) {
-	ok, issue, _ := evaluateForIngestDetail(ffmpegPath, file)
-	if !ok {
-		return false, issue.Text
-	}
-	return true, ""
 }
 
 func evaluateForIngestDetail(ffmpegPath, file string) (bool, IngestIntegrityIssue, string) {

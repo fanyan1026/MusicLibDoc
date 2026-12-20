@@ -58,6 +58,7 @@ type cliOptions struct {
 
 func main() {
 	tuneGC()
+	startCPUProfile()
 	o := parseCLI()
 	if o.version {
 		fmt.Println("MusicLibDoc", VERSION)
@@ -84,11 +85,18 @@ func main() {
 	if pw, created := store.EnsureInitialAuth(); created && pw != "" {
 		store.Logf("INFO", "已创建内置管理员 admin，初始密码见 "+store.InitialPasswordPath()+`（首次登录后必须修改）`)
 	}
+	// 没有任何管理员凭据（例如 config 保存失败）时保证设置码文件存在，
+	// 否则首设分支的 AUTH-01 校验永远没有码可比对，局域网内可被抢注。
+	store.EnsureSetupCode()
 	// 已上架飞牛应用中心，版本更新由应用中心负责，不再启动无效的后台轮询。
 	// /api/update 仍保留只读兼容响应。
 	// 入库账本维护（30 天归档、placed→scanned 自愈）放到后台每小时跑，
 	// /api/intake/recent 保持只读，不被高频轮询触发写账本。
-	go backgroundIntakeMaintenance()
+	go func() {
+		// 常驻维护循环：panic 会终止整个进程。
+		defer store.RecoverLog("入库维护", nil)
+		backgroundIntakeMaintenance()
+	}()
 	// 写入事务留底文件不在启动时全库扫：那会把每块音乐盘挨个叫醒。
 	// 扫描曲库时会顺手清超龄留底，写歌词时也会在同目录清一次；
 	// 只有真正读写到的目录才会产生清理 IO。

@@ -67,8 +67,8 @@ func applyAlbumConsistency(j *Job) (int, bool) {
 		if rec == nil {
 			continue
 		}
-		rec2 := CopyObj(rec)
-		v2 := CopyObj(rec["lossless"].(core.Obj))
+		rec2 := core.CopyObj(rec)
+		v2 := core.CopyObj(rec["lossless"].(core.Obj))
 		v2["reasons"] = append(reasonsOf(v2["reasons"]), lossless.ReasonAlbumMixedSource)
 		rec2["lossless"] = v2
 		b.add(rec2, rec)

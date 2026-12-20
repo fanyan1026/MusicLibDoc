@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""前端文案门禁：查词典自身的一致性，以及组件里的中文有没有词典兜底。
+
+只做五件可判定的事，不评判文案好坏：
+  1. 英文词典里同一个中文 key 出现两次（后面的静默覆盖前面，改动生效与否看运气）；
+  2. 英文 value 里还残留中文（翻了一半的条目，英文界面会中英混排）；
+  3. 组件里 `__t("中文…")` 的字面量在词典里既没有原文 key，也没有能全量匹配的
+     `{var}` 模板（`t()` 的模板匹配是整句锚定的，`${x}` 会被当作数据代入，
+     所以「固定中文后缀塞进模板变量」这种写法这里报出来，仅告警不阻塞）；
+  4. 后端审计动作码（internal/auditmeta/actions.go）与词典里的 `@audit/<code>`
+     双向一一对应：缺词条英文界面会露中文，多词条是没人引用的死配置；
+  5. 后端错误码（WriteErrC / WriteErrE 的 code 实参）与词典里的 `@api/<code>`
+     双向一一对应，判定口径与第 4 项相同。
+
+词典本体在 webapp/src/i18n/legacy.ts；`trId("ui.reason." + code, 中文兜底)`
+这类走 id 的文案不按中文 key 存，检查里已经排除。
+"""
+
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "webapp" / "src"
+LEGACY = WEB / "i18n" / "legacy.ts"
+ZH = re.compile(r"[\u4e00-\u9fff]")
+
+# 组件里的中文字面量；__t(...) / t(...) 直接传中文字符串的写法都算。
+CALL_ZH = re.compile(r"\b(?:__t|t)\(\s*[\"'`]([^\"'`]*[\u4e00-\u9fff][^\"'`]*)[\"'`]")
+
+# 后端操作审计的稳定动作码；前端按 "@audit/<code>" 查英文文案。
+AUDIT_GO = ROOT / "internal" / "auditmeta" / "actions.go"
+GO_ACTION = re.compile(r'\{"[^"]*",\s*"([a-z][a-z0-9_]*)"\}')
+DICT_AUDIT = re.compile(r'"@audit/([a-z0-9_]+)"\s*:')
+
+# 后端错误码；前端按 "@api/<code>" 查英文文案。WriteErrC(w, status, code, …) 的 code
+# 是第 3 个实参，WriteErrE(w, status, err, fallbackCode) 是第 4 个。
+DICT_API = re.compile(r'"@api/([a-z0-9_]+)"\s*:')
+ERRC_CALL = re.compile(r"\b(WriteErrC|WriteErrE)\(")
+ERRC_CODE_ARG = {"WriteErrC": 2, "WriteErrE": 3}
+GO_LITERAL = re.compile(r'"([a-z][a-z0-9_]*)"')
+
+
+def dict_keys(text):
+    """中文 key 列表（按出现顺序）。只看 key 一侧：value 里可能有转义引号，
+    连着 value 一起匹配会把正常条目漏掉。"""
+    return re.findall(r'^\s*"([^"\n]*[\u4e00-\u9fff][^"\n]*)"\s*:', text, re.M)
+
+
+def dict_values(text):
+    """(中文 key, 英文 value) 里能可靠取到的那部分，仅用于「英文值残留中文」告警。"""
+    return re.findall(r'^\s*"([^"\n]*[\u4e00-\u9fff][^"\n]*)"\s*:\s*"([^"\n]*)"\s*,?\s*$', text, re.M)
+
+
+def norm(s):
+    """把 ${x} 与 {x} 都归一成同一个占位符，空白忽略：模板与实参才能互相比对。"""
+    s = re.sub(r"\$\{[^}]*\}", "\x01", s)
+    s = re.sub(r"\{[A-Za-z_][\w]*\}", "\x01", s)
+    return re.sub(r"\s+", "", s)
+
+
+def split_args(src, start):
+    """从 start（左括号之后）开始按顶层逗号切实参：跳过字符串、注释与嵌套括号。
+
+    WriteErrC 的 msg 里带逗号、带 err.Error() 拼接是常态，正则直接切会错位。
+    """
+    args, buf, depth, i, quote = [], [], 0, start, ""
+    while i < len(src):
+        ch = src[i]
+        if quote:
+            buf.append(ch)
+            if ch == "\\":
+                buf.append(src[i + 1 : i + 2])
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+            buf.append(ch)
+        elif ch in "([{":
+            depth += 1
+            buf.append(ch)
+        elif ch in ")]}":
+            if depth == 0:
+                args.append("".join(buf))
+                return args
+            depth -= 1
+            buf.append(ch)
+        elif ch == "," and depth == 0:
+            args.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    return args
+
+
+def go_sources():
+    for root in (ROOT / "internal", ROOT / "cmd"):
+        for path in sorted(root.rglob("*.go")):
+            if not path.name.endswith("_test.go"):
+                yield path
+
+
+def api_codes_used():
+    """后端实际会发给前端的错误码（只认字面量实参；动态拼的码这里不登记）。"""
+    codes = set()
+    for path in go_sources():
+        src = path.read_text(encoding="utf-8", errors="ignore")
+        for m in ERRC_CALL.finditer(src):
+            idx = ERRC_CODE_ARG.get(m.group(1))
+            args = split_args(src, m.end())
+            if idx is None or len(args) <= idx:
+                continue
+            lit = re.fullmatch(r'\s*"([a-z][a-z0-9_]*)"\s*', args[idx])
+            if lit:
+                codes.add(lit.group(1))
+    return codes
+
+
+def referenced_literals():
+    """Go 与前端源码（不含词典）里出现过的字符串字面量，用来判死词条。"""
+    seen = set()
+    for path in go_sources():
+        seen.update(GO_LITERAL.findall(path.read_text(encoding="utf-8", errors="ignore")))
+    for path in sorted(WEB.rglob("*.ts*")):
+        if path.is_file() and "i18n" not in path.parts:
+            seen.update(GO_LITERAL.findall(path.read_text(encoding="utf-8", errors="ignore")))
+    return seen
+
+
+def main():
+    if not LEGACY.exists():
+        print("找不到词典：%s" % LEGACY)
+        return 1
+    text = LEGACY.read_text(encoding="utf-8")
+    keys_all = dict_keys(text)
+    pairs = dict_values(text)
+    problems = []
+
+    # 1. 重复 key
+    dup = [k for k, n in Counter(keys_all).items() if n > 1]
+    for k in dup:
+        problems.append("词典 key 重复：%s" % k)
+
+    # 2. 英文值里残留中文：示例路径（华语/周杰伦/…）是有意保留的，只告警
+    half = [k for k, v in pairs if ZH.search(v)]
+
+    # 4. 审计动作码与 @audit/<code> 词条一一对应（阻塞）：漏词条英文界面露中文，
+    #    多词条是改了动作码没删旧词条的死配置。
+    audit_keys = set(DICT_AUDIT.findall(text))
+    if not AUDIT_GO.exists():
+        problems.append("找不到后端审计动作表：%s" % AUDIT_GO)
+    else:
+        go_codes = set(GO_ACTION.findall(AUDIT_GO.read_text(encoding="utf-8")))
+        for c in sorted(go_codes - audit_keys):
+            problems.append("审计动作码 %s 没有英文词条：加上 \"@audit/%s\"" % (c, c))
+        for c in sorted(audit_keys - go_codes):
+            problems.append("词典里的 @audit/%s 在 internal/auditmeta 里已经没有对应动作码（死词条）" % c)
+
+    # 5. 后端错误码与 @api/<code> 词条一一对应（阻塞），口径同第 4 项。
+    api_keys = set(DICT_API.findall(text))
+    api_codes = api_codes_used()
+    referenced = referenced_literals()
+    for c in sorted(api_codes - api_keys):
+        problems.append("后端错误码 %s 没有英文词条：加上 \"@api/%s\"" % (c, c))
+    for c in sorted(api_keys - referenced):
+        problems.append("词典里的 @api/%s 在 Go 与前端里都没有引用（死词条）" % c)
+
+    # 3. 组件里的中文有没有词典兜底（仅告警）
+    keys = set(keys_all)
+    keys_norm = {norm(k) for k in keys}
+    miss = []
+    for path in sorted(WEB.rglob("*.ts*")):
+        if path.is_file() and "i18n" not in path.parts:
+            for no, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                if line.strip().startswith("//"):
+                    continue
+                for m in CALL_ZH.finditer(line):
+                    raw = m.group(1)
+                    if raw in keys or norm(raw) in keys_norm:
+                        continue
+                    miss.append("%s:%d: %s" % (path.relative_to(ROOT), no, raw[:60]))
+
+    if problems:
+        print("前端文案门禁失败：")
+        for p in problems[:60]:
+            print("  " + p)
+    else:
+        print("前端文案门禁通过：词典无重复 key")
+
+    if half:
+        print("英文值里仍含中文（示例路径属有意保留，译文没写完是真问题）：")
+        for k in half[:20]:
+            print("  " + k)
+
+    if miss:
+        print("以下中文没有词典兜底（模板变量里的固定中文最常见，英文界面会露中文）：")
+        for m in miss[:40]:
+            print("  " + m)
+        if len(miss) > 40:
+            print("  ……另有 %d 条" % (len(miss) - 40))
+
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

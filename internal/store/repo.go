@@ -35,7 +35,9 @@ type Repo interface {
 	// Save 把 prev→next 的差集落盘。prev 为 nil 表示全库替换。
 	Save(prev, next core.Obj) error
 	// SaveChange 按显式变更集落盘，不再对整库做差异比较。
-	SaveChange(prev core.Obj, ch *Change) error
+	// base 是当前内存里的整库快照：JSON 回退模式要靠它整份重写，SQLite 模式
+	// 只按变更集写变化的行，用不到这份快照（实现里显式忽略）。
+	SaveChange(base core.Obj, ch *Change) error
 	// BackupCorrupt 把损坏的库文件改名留档，返回留档路径。
 	BackupCorrupt() (string, error)
 	Close() error
@@ -180,16 +182,6 @@ var (
 	currentRepo Repo
 	repoForPath string
 )
-
-// RepoMode 返回当前存储模式（json / sqlite），供状态接口和日志展示。
-func RepoMode() string {
-	repoMu.Lock()
-	defer repoMu.Unlock()
-	if currentRepo == nil {
-		return ""
-	}
-	return currentRepo.Name()
-}
 
 // ResetRepo 关闭并丢弃当前实现。路径变更（InitPaths / 测试改写 dbFile）后必须调用。
 func ResetRepo() {

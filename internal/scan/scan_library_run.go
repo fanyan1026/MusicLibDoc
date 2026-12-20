@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -233,7 +233,7 @@ func pairOneLrc(a string, perDirLrc map[string]map[string]string, dirLrcKeys map
 		usedLrc[cand] = true
 		return
 	}
-	clean := stripTrackPrefix(stem)
+	clean := core.StripTrackPrefix(stem)
 	for _, s := range dirLrcKeys[d] {
 		p := lm[s]
 		if usedLrc[p] {
@@ -304,6 +304,9 @@ type scanCtx struct {
 	// 也会因为别名表、地区规则或同专辑新增曲目而改变 artist_id / album_id /
 	// album_artist，这些变化不在 status/issues 里，必须单独标脏才会落盘。
 	assignDirty map[string]bool
+	// poolPanics 统计扫描池里 worker / 喂料 goroutine 的 panic 次数。
+	// 大于 0 表示本次结果缺曲目，只能按「未完成」返回，不能拿去覆盖整库。
+	poolPanics int32
 }
 
 // markAssignDirty 由 assignAlbumArtists 回调，登记归组字段发生变化的曲目。
@@ -331,24 +334,20 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 	// 缓冲只为吸收 worker 抖动，不需要按曲目总数预分配：几千首的库
 	// 直接开 total+1 的缓冲会白占一段常驻内存。
 	results := make(chan scanJob, workers*2)
-	var wg sync.WaitGroup
-	wg.Add(workers)
-	for w := 0; w < workers; w++ {
-		go func() {
-			defer wg.Done()
-			for j := range jobsCh {
-				j.rec, j.aliasFrom = c.process(j)
-				results <- j
-			}
-		}()
-	}
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
-	go feedScanJobs(jobsCh, pending, shouldStop, c.budget)
+	// 节流器整次扫描共用一个：所有 worker 抢同一个令牌桶，合计每秒放行的
+	// 曲目数才是档位里那个值。全速档 limiter 为 nil，worker 里零开销。
+	// 进程降权不在这里做：它要盖住收尾判重和写库，由任务层整体 defer。
+	pace, paceCtx, stopPace := startScanPool(c.cfg, shouldStop)
+	defer stopPace()
+	paceStarted := time.Now()
+	c.startPoolGoroutines(jobsCh, results, pending, shouldStop, workers, pace, paceCtx)
 	count := len(tracks)
 	for j := range results {
+		if count >= total {
+			// 收满后仍有结果（总数估计偏小，或断点恢复比预期多）：不再入账，
+			// 但必须把通道读干，否则 worker 会卡在发送上永不返回、goroutine 泄漏。
+			continue
+		}
 		count++
 		if j.rec != nil {
 			tracks = append(tracks, j.rec)
@@ -362,14 +361,18 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 		if progress != nil {
 			progress(count, total, Progress{Text: filepath.Base(j.path)})
 		}
-		if count >= total {
-			break
-		}
 	}
-	stopped := shouldStop != nil && shouldStop()
+	// 只有「收结果」和「标专辑艺人」之后的状态才算数：取消标记是单调的，
+	// 前面再读一次也只会拿到同一个 false。
 	assignAlbumArtistsMark(tracks, c.markAssignDirty)
-	if shouldStop != nil && shouldStop() {
+	stopped := shouldStop != nil && shouldStop()
+	if c.poolIncomplete() {
+		// 有 worker 或喂料崩过：结果缺曲目，按「未完成」返回，任务层不会提交。
+		Logf("ERROR", "扫描池有 goroutine 异常退出，本次扫描结果不完整，放弃提交")
 		stopped = true
+	}
+	if line := pace.summary(len(tracks), time.Since(paceStarted)); line != "" {
+		Logf("INFO", line)
 	}
 	return tracks, aliasCarried, stopped
 }
@@ -395,7 +398,7 @@ func (c *scanCtx) initResumePool(audio []string, total int) ([]Obj, []string, ma
 // scanWorkerCount 决定并发数。复用本次扫描已经读进来的 cfg，别为拿 worker
 // 数再整份读一次配置。
 func scanWorkerCount(cfg Obj) int {
-	workers := store.CfgInt(cfg, "scan_workers")
+	workers := core.CfgInt(cfg, "scan_workers")
 	if workers <= 0 {
 		workers = 4
 	}

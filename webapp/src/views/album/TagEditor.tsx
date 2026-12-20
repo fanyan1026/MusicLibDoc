@@ -19,6 +19,8 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
   const [preview, setPreview] = useState("");
   const [busy, setBusy] = useState("");
   const [cover, setCover] = useState("");
+  // 预览要沿用上传文件的真实 MIME：PNG/WEBP 一律按 image/jpeg 拼 date URL 会破图。
+  const [coverMime, setCoverMime] = useState("image/jpeg");
   const [coverName, setCoverName] = useState("");
 
   const save = async (dry: boolean) => {
@@ -82,7 +84,7 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
       {field("track", "音轨号")}
       <div className="cover-edit row-inline wrap">
         <AlbumCover
-          src={cover ? `data:image/jpeg;base64,${cover}` : apiUrl(`/api/track/cover?track_id=${encodeURIComponent(track.id)}`)}
+          src={cover ? `data:${coverMime};base64,${cover}` : apiUrl(`/api/track/cover?track_id=${encodeURIComponent(track.id)}`)}
           alt={__t("当前封面")}
           className="tag-cover"
         />
@@ -105,6 +107,8 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
                   reader.onload = () => {
                     const url = String(reader.result || "");
                     const b64 = url.slice(url.indexOf(",") + 1);
+                    const mime = url.slice(5, url.indexOf(";"));
+                    setCoverMime(/^image\//.test(mime) ? mime : "image/jpeg");
                     setCover(b64);
                     setCoverName(f.name);
                   };

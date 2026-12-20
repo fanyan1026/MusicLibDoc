@@ -112,7 +112,7 @@ func applyLyricSave(j *jobs.Job, id string, rec, base core.Obj, hit *core.Candid
 			applyNoTimelineLyric(j, id, rec, base, dryRun, cfg)
 			return
 		}
-		j.Logf("error", err.Error())
+		j.Logf("ERROR", err.Error())
 		j.SetStatus("error")
 		return
 	}
@@ -179,10 +179,14 @@ func (s *Server) handleAlbumVersions(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 403, "viewer_readonly", "只读访客不能查询专辑版本", nil)
 		return
 	}
-	q := r.URL.Query()
-	// 串行搜索多平台并拉专辑详情，改为后台任务避免网关超时（504）。
-	req := core.Obj{"album_id": q.Get("album_id"), "album_name": q.Get("album_name"),
-		"artist": q.Get("artist"), "platforms": q.Get("platforms")}
+	// 参数从 POST body 取：GET 起任务等于给 <img src> 开了个出口（顶层 postOnlyAPIs
+	// 现在只放行 POST），查询串不再参与。
+	body, ok := ReadBodyOrReject(w, r)
+	if !ok {
+		return
+	}
+	req := core.Obj{"album_id": core.Str(body["album_id"]), "album_name": core.Str(body["album_name"]),
+		"artist": core.Str(body["artist"]), "platforms": core.Str(body["platforms"])}
 	if jobs.ActiveCount("album_versions") >= 8 {
 		// 同一类任务最多同时在跑/排队 8 个：重复刷新页面就能把队列堆满。
 		WriteErrC(w, 429, "too_many_jobs", "专辑版本查询排队过多，请稍后再试", nil)

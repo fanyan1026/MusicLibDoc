@@ -152,7 +152,9 @@ func postJSONOnce(ctx context.Context, cfg Obj, href string, body []byte, header
 		if cookie != "" {
 			req.Header.Set("Cookie", cookie)
 		}
-		out, retry, err, fatal := doOnce(ctx, ProviderClient(cfg), req, href)
+		// 与 GET 同口径：不跟随重定向，3xx 交给 doOnce 转成可降级的错误。
+		// 跟随重定向会把入口 302 到登录页的 200 HTML 当成功，Cookie 降级失效。
+		out, retry, err, fatal := doOnce(ctx, noRedirectClient(cfg), req, href)
 		if fatal {
 			return out, err
 		}

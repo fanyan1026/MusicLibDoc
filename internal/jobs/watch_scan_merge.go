@@ -14,12 +14,3 @@ func mergeWatchScanTracks(tracks, prevTracks core.Obj, next map[string]core.Obj)
 	}
 	return merged
 }
-
-func ApplyWatchScanTracks(tracks, prevTracks core.Obj, next map[string]core.Obj, removeIDs []string) {
-	for id, rec := range mergeWatchScanTracks(tracks, prevTracks, next) {
-		tracks[id] = rec
-	}
-	for _, id := range removeIDs {
-		delete(tracks, id)
-	}
-}

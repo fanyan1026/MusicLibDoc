@@ -68,10 +68,10 @@ func TestLoginPeerLimitDoesNotDependOnUsername(t *testing.T) {
 	if _, locked := httpapi.LoginLocked("192.0.2.1|user-0"); locked {
 		t.Fatal("每个账号只失败一次，不应触发账号维度锁定")
 	}
-	if msg := httpapi.CredentialLengthError(strings.Repeat("u", httpapi.MaxUsernameBytes+1), "pass"); msg == "" {
+	if e := httpapi.CredentialLengthErrorC(strings.Repeat("u", httpapi.MaxUsernameBytes+1), "pass"); e == nil || e.Msg == "" {
 		t.Fatal("超长账号必须被拒绝")
 	}
-	if msg := httpapi.CredentialLengthError("admin", strings.Repeat("p", httpapi.MaxPasswordBytes+1)); msg == "" {
+	if e := httpapi.CredentialLengthErrorC("admin", strings.Repeat("p", httpapi.MaxPasswordBytes+1)); e == nil || e.Msg == "" {
 		t.Fatal("超长密码必须被拒绝")
 	}
 }

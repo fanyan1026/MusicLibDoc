@@ -88,9 +88,9 @@ func tagEditFixture(t *testing.T, albumID string) (albumDir string, ids []string
 	// 内存曲库跨用例共享：不把这几条删掉，后面的地区识别等任务会在它们身上
 	// 发起网络查询，把别人的用例拖到超时。
 	t.Cleanup(func() {
-		_ = store.UpdateTracks(func(tracks core.Obj) {
+		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) {
 			for _, id := range ids {
-				delete(tracks, id)
+				ch.DelTrack(id)
 			}
 		})
 	})
@@ -223,15 +223,17 @@ func TestTracksTagsEditPerTrackItems(t *testing.T) {
 // 曲序数字等价（标签 "01" vs 建议 "1"）不算改动，避免「按预览写入」反复重写同一首。
 func TestTracksTagsEditTrackNoNumericEquivalent(t *testing.T) {
 	albumDir, ids := tagEditFixture(t, "alb-tags-trackno")
-	if err := store.UpdateTracks(func(tracks core.Obj) {
+	if err := store.UpdateTracksChange(func(tracks core.Obj, ch *store.Change) {
 		rec, ok := tracks[ids[0]].(core.Obj)
 		if !ok {
 			if m, ok2 := tracks[ids[0]].(map[string]interface{}); ok2 {
 				m["track_no"] = "01"
+				ch.SetTrack(ids[0], core.Obj(m))
 			}
 			return
 		}
 		rec["track_no"] = "01"
+		ch.SetTrack(ids[0], rec)
 	}); err != nil {
 		t.Fatalf("改曲序失败：%v", err)
 	}

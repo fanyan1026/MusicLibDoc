@@ -51,12 +51,25 @@ func parseKuwoRows(body []byte) []map[string]interface{} {
 
 // kuwoSeconds 读 DURATION：接口给的是字符串，core.NumOr 只认数字类型，
 // 所以先走 NumOr，取不到再按字符串解析。
+// maxTrackSeconds 是第三方时长字段的可信上界（24 小时），超出按脏数据丢弃。
+const maxTrackSeconds = 24 * 3600
+
 func kuwoSeconds(v interface{}) float64 {
 	if f := core.NumOr(v, 0); f > 0 {
 		return f
 	}
 	f, err := strconv.ParseFloat(strings.TrimSpace(core.Str(v)), 64)
-	if err != nil || f < 0 {
+	if err != nil {
+		return 0
+	}
+	return saneSeconds(f)
+}
+
+// saneSeconds 把 NaN / ±Inf / 负数 / 超长时长统一折成 0。
+// 这些值来自第三方 JSON：ParseFloat("NaN") 不报错，但 int(NaN) 会把
+// 时间轴写成 [NaN:NaN.NaN]，时长比较也永远不成立。
+func saneSeconds(f float64) float64 {
+	if math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > maxTrackSeconds {
 		return 0
 	}
 	return f
@@ -133,9 +146,10 @@ func kuwoLRC(list []struct {
 	var b strings.Builder
 	for _, l := range list {
 		sec, err := strconv.ParseFloat(strings.TrimSpace(l.Time), 64)
-		if err != nil || sec < 0 {
+		if err != nil {
 			sec = 0
 		}
+		sec = saneSeconds(sec)
 		// 按「总百分秒」换算再拆分：以前用 %05.2f 直接格式化秒差，
 		// 59.996 会被四舍五入成 [00:60.00]，标准 LRC 不接受秒位 >= 60。
 		cs := int(math.Round(sec * 100))

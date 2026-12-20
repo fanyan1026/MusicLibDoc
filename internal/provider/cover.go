@@ -110,12 +110,8 @@ func FetchCoverImage(cfg Obj, u string) []byte {
 	if len(b) == 0 || len(b) > CoverEmbedMax {
 		return nil
 	}
-	if !LooksLikeImage(b) {
+	if !core.LooksLikeImage(b) {
 		return nil
 	}
 	return b
-}
-
-func LooksLikeImage(b []byte) bool {
-	return core.LooksLikeImage(b)
 }

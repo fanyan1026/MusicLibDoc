@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 const (
@@ -474,7 +475,7 @@ func SpectrumAt(ffmpegPath, ffprobePath, file string, segIndex int) (Spectrum, e
 	out.Freqs, out.DB = downsampleSpectrum(db, binHz, float64(effRate)/2, spectrumBins)
 
 	v := analyzeChannels(chs, effRate)
-	out.CutoffHz = round1(v.CutoffHz)
+	out.CutoffHz = core.Round1NonNeg(v.CutoffHz)
 	out.Level = v.Level
 	out.Channel = v.Channel
 	out.Reasons = v.Reasons
@@ -498,13 +499,6 @@ func downsampleSpectrum(db []float64, binHz, nyq float64, bins int) ([]float64, 
 		vals[i] = math.Round(bandMeanDB(db, binHz, lo, hi)*10) / 10
 	}
 	return freqs, vals
-}
-
-func round1(f float64) float64 {
-	if f < 0 {
-		return -1
-	}
-	return math.Round(f*10) / 10
 }
 
 func atoiSafe(s string) int {

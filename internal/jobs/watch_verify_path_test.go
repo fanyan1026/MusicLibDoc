@@ -272,7 +272,7 @@ func TestWatchRootMapMapping(t *testing.T) {
 	if !reflect.DeepEqual(gotAll, wantAll) {
 		t.Fatalf("同一真实目录的两个逻辑根都要映射：%v，应为 %v", gotAll, wantAll)
 	}
-	if got := m.toLogical(realRoot); got != filepath.Join("vol", "logic-b") {
+	if got := m.toLogicalAll(realRoot)[0]; got != filepath.Join("vol", "logic-b") {
 		t.Fatalf("根目录本身应映射为逻辑根，实际 %q", got)
 	}
 	outside := filepath.Join("vol", "other", "a.flac")
@@ -284,11 +284,11 @@ func TestWatchRootMapMapping(t *testing.T) {
 		{real: filepath.Join("vol", "lib", "sub"), logical: filepath.Join("vol", "L2")},
 		{real: filepath.Join("vol", "lib"), logical: filepath.Join("vol", "L1")},
 	}}
-	if got := nested.toLogical(filepath.Join("vol", "lib", "sub", "x.flac")); got != filepath.Join("vol", "L2", "x.flac") {
+	if got := nested.toLogicalAll(filepath.Join("vol", "lib", "sub", "x.flac"))[0]; got != filepath.Join("vol", "L2", "x.flac") {
 		t.Fatalf("嵌套根应取最具体的映射，实际 %q", got)
 	}
 	// 嵌套根也可能同时命中（/lib 与 /lib/sub 都覆盖该路径），
-	// 此时按 pairs 顺序全量返回，toLogical 取第一条。
+	// 此时按 pairs 顺序全量返回，取第一条即最具体的那个。
 	if all := nested.toLogicalAll(filepath.Join("vol", "lib", "sub", "x.flac")); len(all) != 2 {
 		t.Fatalf("嵌套根应两个都返回：%v", all)
 	}
@@ -307,7 +307,7 @@ func TestWatchRootMapMapping(t *testing.T) {
 
 // 歌词正文归一：LRC 与纯正文走同一套清洗，制作名单与纯音乐占位不算歌词行。
 func TestVerifyBodyHelpers(t *testing.T) {
-	if got := VerifySongKey("晴天 (Live)"); got == "" || got == "晴天 (Live)" {
+	if got := core.VerifySongKey("晴天 (Live)"); got == "" || got == "晴天 (Live)" {
 		t.Fatalf("歌名归一应去掉括注，实际 %q", got)
 	}
 	lrc := "[00:01.00]第一句\n[ar:某人]\n[00:03.00]第二句"
@@ -636,15 +636,14 @@ func cloneOf(t *testing.T, v interface{}) interface{} {
 // 同一版本连续失败 3 次后放弃，否则每小时都会重跑同一批曲目。
 func TestMarkAutoResultRetryBookkeeping(t *testing.T) {
 	initJobsTestData(t)
-	if err := store.DbWrite(func(db core.Obj) {
-		db["tracks"] = core.Obj{
-			// 已修好：应清零重试计数并写基线签名。
-			"ok": core.Obj{"id": "ok", "sig": "s1", "lrc_path": "/a.lrc", "auto_try": 2, "auto_try_sig": "s1"},
-			// 仍有问题且上一轮已试 2 次：本轮应推进到 3 并放弃（写 auto_sig）。
-			"bad": core.Obj{"id": "bad", "sig": "s2", "status": "bad", "auto_try": 2, "auto_try_sig": "s2"},
-			// 签名变了：重试计数重置为 1。
-			"new": core.Obj{"id": "new", "sig": "s3", "status": "bad", "auto_try": 5, "auto_try_sig": "old", "auto_sig": "x"},
-		}
+	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+		ch.DropTable("tracks")
+		// 已修好：应清零重试计数并写基线签名。
+		ch.SetTrack("ok", core.Obj{"id": "ok", "sig": "s1", "lrc_path": "/a.lrc", "auto_try": 2, "auto_try_sig": "s1"})
+		// 仍有问题且上一轮已试 2 次：本轮应推进到 3 并放弃（写 auto_sig）。
+		ch.SetTrack("bad", core.Obj{"id": "bad", "sig": "s2", "status": "bad", "auto_try": 2, "auto_try_sig": "s2"})
+		// 签名变了：重试计数重置为 1。
+		ch.SetTrack("new", core.Obj{"id": "new", "sig": "s3", "status": "bad", "auto_try": 5, "auto_try_sig": "old", "auto_sig": "x"})
 	}); err != nil {
 		t.Fatalf("写测试曲库失败：%v", err)
 	}

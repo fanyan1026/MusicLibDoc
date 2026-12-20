@@ -12,7 +12,7 @@ func TestStartScanRefusesWhenSlotIsBusy(t *testing.T) {
 	jobs.ScanJobBusy.Store(true)
 	t.Cleanup(func() { jobs.ScanJobBusy.Store(old) })
 
-	if j := jobs.StartScan(nil, false, "测试扫描", "std"); j != nil {
+	if j := jobs.StartScan(false, "测试扫描", "std"); j != nil {
 		t.Fatalf("扫描槽位已占用时 jobs.StartScan 应返回 nil，got=%v", j)
 	}
 }

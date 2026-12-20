@@ -71,7 +71,7 @@ func SameName(a, b string) bool {
 	return false
 }
 
-var placeholderTiRe = regexp.MustCompile(`(?i)^(?:track|title|ti|song|第|t)?\d{1,3}(?:of\d{1,3})?$`)
+var PlaceholderTiRe = regexp.MustCompile(`(?i)^(?:track|title|ti|song|第|t)?\d{1,3}(?:of\d{1,3})?$`)
 
 func CleanMeta(s string) string {
 	s = strings.ReplaceAll(s, "[", "")
@@ -123,7 +123,7 @@ func MetaMismatch(p Parsed, title, artist string, albums ...string) []string {
 	mti, mar := p.Meta["ti"], p.Meta["ar"]
 	if mti != "" && title != "" {
 		k := NormKey(mti)
-		if !(k != "" && placeholderTiRe.MatchString(k)) {
+		if !(k != "" && PlaceholderTiRe.MatchString(k)) {
 			if !SameName(mti, title) {
 				out = append(out, fmt.Sprintf("LRC 抬头标题「%s」与标签「%s」不一致", mti, title))
 			}

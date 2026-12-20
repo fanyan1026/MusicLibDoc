@@ -88,7 +88,7 @@ func TestInspectTrackSuggestsAdoptWhenNamedLrcExists(t *testing.T) {
 	}
 	cur := writeTestLRC(t, dir, "伴奏.lrc")
 	writeTestLRC(t, dir, "14 - 707 (伴奏).lrc")
-	rec := scan.InspectTrack(audio, cur, Obj{})
+	rec := scan.InspectTrackWithHint(audio, cur, Obj{}, nil)
 	found := false
 	for _, i := range scan.IssueList(rec) {
 		if core.Str(i["code"]) == "filename_mismatch" {
@@ -113,7 +113,7 @@ func TestInspectTrackIgnoresStemCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	lrc := writeTestLRC(t, dir, "song.lrc")
-	rec := scan.InspectTrack(audio, lrc, Obj{})
+	rec := scan.InspectTrackWithHint(audio, lrc, Obj{}, nil)
 	for _, i := range scan.IssueList(rec) {
 		if core.Str(i["code"]) == "filename_mismatch" {
 			t.Fatalf("只差大小写不应报文件名不一致：%s", core.Str(i["detail"]))
@@ -206,4 +206,14 @@ func TestSameAudioNameEdgeCases(t *testing.T) {
 			t.Errorf("%s: scan.SameAudioName(%q, %q) = %v, want %v", c.name, c.audio, c.lrc, got, c.should)
 		}
 	}
+}
+
+// writeTestLRC 写一份最小 LRC，返回绝对路径。
+func writeTestLRC(t *testing.T, dir, name string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte("[00:01.00]hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

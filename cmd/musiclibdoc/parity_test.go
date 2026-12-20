@@ -167,7 +167,7 @@ func TestParityBodyMentionsAndSongKey(t *testing.T) {
 	}
 	for i, item := range d["song_key"].([]interface{}) {
 		m := item.(map[string]interface{})
-		if got := jobs.VerifySongKey(core.Str(m["title"])); got != core.Str(m["expect"]) {
+		if got := core.VerifySongKey(core.Str(m["title"])); got != core.Str(m["expect"]) {
 			t.Errorf("song_key[%d] %q got %q want %q", i, core.Str(m["title"]), got, core.Str(m["expect"]))
 		}
 	}

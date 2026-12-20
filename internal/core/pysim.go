@@ -7,11 +7,12 @@ package core
 // CPython difflib 的算法逐行实现（无 junk、autojunk=False）。
 
 import (
-	"math"
 	"regexp"
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"golang.org/x/text/width"
 )
 
 type seqMatcher struct {
@@ -139,10 +140,21 @@ func PyBlocks(a, b []string) [][3]int {
 // 都变空串互相「满分匹配」或恒 0 分（拿不到歌词）。
 var allowedCharsRe = regexp.MustCompile(`[\p{L}0-9]+`)
 
+// FoldWidth 把全角字符折成半角（`ＴＯＫＹＯ` → `TOKYO`），与 lrc_meta 的 NormKey
+// 同一口径。相似度和关键词检索都必须过它：不折的话全角拉丁标题/艺人跟 ASCII 侧
+// 一个字符都对不上，PSim 直接给 0，正确的候选被阈值挡掉。
+func FoldWidth(s string) string { return width.Narrow.String(s) }
+
+// simText 是 PSim 的归一链：全角折半角 → 繁转简 → 小写 → 只留字母与 ASCII 数字。
+func simText(s string) string {
+	s = strings.ToLower(ToSimplified(FoldWidth(s)))
+	return strings.Join(allowedCharsRe.FindAllString(s, -1), "")
+}
+
 // pSim 在 providers.sim 口径上统一繁简，只留汉字/字母/数字，小写后按 difflib 算比例。
 func PSim(a, b string) float64 {
-	ja := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(ToSimplified(a)), -1), "")
-	jb := strings.Join(allowedCharsRe.FindAllString(strings.ToLower(ToSimplified(b)), -1), "")
+	ja := simText(a)
+	jb := simText(b)
 	// 过滤后两边都为空（纯符号/数字外的字符被清光）不能算 1.0：这是「都没法
 	// 比」，不是「完全一致」。difflib 的 1.0 只保留在 pyRatio 内部。
 	if ja == "" && jb == "" {
@@ -404,10 +416,6 @@ func ScoreCandidatePy(track Obj, c *Candidate) float64 {
 	}
 	// 本地没有语言标签时不惩罚：原版本可能本来就和本地同一语言，
 	// 只有「双方都有标签且完全不重叠」才算语言版冲突。
-	return MathRound1(total)
-}
-
-// mathRound1 等价 Python round(x, 1)（银行家舍入，半数取偶）。
-func MathRound1(v float64) float64 {
-	return math.RoundToEven(v*10) / 10
+	// Round1 是银行家舍入（半数取偶），与 Python round(x, 1) 一致。
+	return Round1(total)
 }

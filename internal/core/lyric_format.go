@@ -62,8 +62,8 @@ func FinalizeLyricText(track Obj, text string, opt LyricWriteOptions) string {
 	mode := NormalizeBiMode(opt.Bi)
 	if mode == "inter" || mode == "merge" {
 		parsed := ParseText(text)
-		if len(parsed.Entries) > 0 && len(bilingualPairs(parsed.Entries, bilingualGap)) > 0 {
-			text, _ = StandardizeBilingualMode(parsed, bilingualGap, mode)
+		if len(parsed.Entries) > 0 && len(bilingualPairs(parsed.Entries, BilingualGap)) > 0 {
+			text, _ = StandardizeBilingualMode(parsed, BilingualGap, mode)
 		}
 	}
 	if opt.FillMeta {
@@ -89,7 +89,7 @@ func ensureMetaFull(text, title, artist, album string) string {
 			continue
 		}
 		if inHead {
-			if m := metaTagRe.FindStringSubmatch(t); m != nil {
+			if m := MetaTagRe.FindStringSubmatch(t); m != nil {
 				head = append(head, ln)
 				continue
 			}
@@ -100,7 +100,7 @@ func ensureMetaFull(text, title, artist, album string) string {
 	var ti, ar, others []string
 	for _, ln := range head {
 		t := strings.TrimSpace(ln)
-		m := metaTagRe.FindStringSubmatch(t)
+		m := MetaTagRe.FindStringSubmatch(t)
 		if m == nil {
 			continue
 		}

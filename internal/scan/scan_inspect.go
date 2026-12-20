@@ -19,10 +19,10 @@ var (
 	coverExists sync.Map // map[string]struct{}
 )
 
-// embeddedCoverPath 只算路径、不写盘。内容寻址：同一张图全库共用一份文件，
-// 换封面自然换哈希，不会再命中旧图。
-func embeddedCoverPath(data []byte) string {
-	return media.CoverStorePath(media.CoverHash(data))
+// embeddedCoverPathIn 是带目录的版本：同专辑十几首曲子里嵌的往往是同一张图，
+// 按「目录 + 长度 + 首尾样本」复用已算好的完整 sha256，省掉重复的全量哈希。
+func embeddedCoverPathIn(dir string, data []byte) string {
+	return media.CoverStorePath(media.CoverHashReuse(dir, data))
 }
 
 // CoverExistsClear 清空封面文件与音频内嵌封面的内存缓存。
@@ -44,11 +44,10 @@ func CoverExistsClear() {
 // 避免 4 worker 并发 os.MkdirAll / os.Stat / os.WriteFile 打 NAS）。
 // 超过 1MiB 的封面只保留 1000px 预览，避免整张原图常驻内存导致大库爆内存。
 func PickEmbeddedCover(audioPath string, data []byte) (string, []byte) {
-	_ = audioPath // 内容寻址后与音频路径无关：同一张图跨曲目/跨专辑共用
 	if len(data) == 0 || len(data) > media.CoverEmbedMax {
 		return "", nil
 	}
-	p := embeddedCoverPath(data)
+	p := embeddedCoverPathIn(filepath.Dir(audioPath), data)
 	if _, done := coverExists.Load(p); done {
 		// 缓存命中后仍二次确认文件确实存在：进程内曾发生过 GC，
 		// coverExists 还留着但物理文件已经被删；直接返回会让曲库指向 404。
@@ -145,12 +144,6 @@ func (s *embeddedCoverSession) release() {
 	for _, unpin := range pins {
 		unpin()
 	}
-}
-
-// FlushEmbeddedCovers 落盘 InspectTrack 单曲调用登记的全局暂存。
-// 全库扫描走 ScanResult.FlushEmbeddedCovers，使用本次扫描独立的暂存与 pin。
-func FlushEmbeddedCovers() (failed int, failedPaths map[string]bool) {
-	return flushEmbeddedCoverWork(&EmbeddedCoverWork, nil)
 }
 
 // FlushEmbeddedCoverPath 只落盘单曲暂存里的指定封面，返回该路径是否可用。

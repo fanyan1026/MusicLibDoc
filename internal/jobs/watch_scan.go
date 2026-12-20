@@ -380,11 +380,6 @@ func intakesDonor(led *intake.Ledger, path string) bool {
 	return true
 }
 
-// NormalizeWatchRoots 过滤并去重变化目录；dirs 为空返回配置里的全部音乐目录。
-func MergeWatchOrphans(current, scanned []string, scannedRoots []string) []string {
-	return MergeWatchOrphansSkip(current, scanned, scannedRoots, nil)
-}
-
 // MergeWatchOrphansSkip 与 MergeWatchOrphans 相同，但额外保护本次被跳过的子目录：
 // 子目录因权限/SMB 抖动被 SkipDir 时，里面的歌词文件并没有消失，旧记录不能删。
 func MergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []string {
@@ -518,6 +513,7 @@ func triggerWatchAutoScrape(tmap map[string]core.Obj) {
 	}
 	go func() {
 		defer AutoScrapeBusy.Store(false)
+		defer store.RecoverLog("自动刮削", nil)
 		ids := []string{}
 		for id, t := range tmap {
 			if t == nil {

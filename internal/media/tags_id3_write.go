@@ -23,18 +23,10 @@ func EncodeID3Text(ver byte, text string) (byte, []byte) {
 	return 1, raw
 }
 
-func TextFrame(id, text string) []byte {
-	return TextFrameVersion(3, id, text)
-}
-
 func TextFrameVersion(ver byte, id, text string) []byte {
 	enc, raw := EncodeID3Text(ver, text)
 	payload := append([]byte{enc}, raw...)
 	return MakeID3Frame(ver, id, payload)
-}
-
-func TXXXFrame(key, value string) []byte {
-	return txxxFrameVersion(3, key, value)
 }
 
 func txxxFrameVersion(ver byte, key, value string) []byte {

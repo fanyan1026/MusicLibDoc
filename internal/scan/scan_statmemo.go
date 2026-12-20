@@ -11,26 +11,35 @@ import (
 )
 
 type statMemoStore struct {
-	mu    sync.Mutex
-	on    bool
+	mu sync.Mutex
+	// depth 是活跃扫描层数，而不是布尔开关：监控扫描与全量扫描可能同时跑，
+	// 先结束的一方不能把另一方的缓存关掉（那会让命中率骤降，只是性能问题，
+	// 但大库上的差别很直观）。归零时才清空路径表。
+	depth int
 	limit int
 	items map[string]os.FileInfo
 }
 
 var statMemo = &statMemoStore{limit: 4096, items: map[string]os.FileInfo{}}
 
-// beginStatMemo 开启复用并清空上一轮结果；必须与 endStatMemo 成对使用。
+// beginStatMemo 进入一层扫描复用；必须与 endStatMemo 成对使用。
 func beginStatMemo() {
 	statMemo.mu.Lock()
-	statMemo.on = true
-	statMemo.items = make(map[string]os.FileInfo, 256)
+	statMemo.depth++
+	if statMemo.depth == 1 {
+		statMemo.items = make(map[string]os.FileInfo, 256)
+	}
 	statMemo.mu.Unlock()
 }
 
 func endStatMemo() {
 	statMemo.mu.Lock()
-	statMemo.on = false
-	statMemo.items = map[string]os.FileInfo{}
+	if statMemo.depth > 0 {
+		statMemo.depth--
+	}
+	if statMemo.depth == 0 {
+		statMemo.items = map[string]os.FileInfo{}
+	}
 	statMemo.mu.Unlock()
 }
 
@@ -39,7 +48,7 @@ func endStatMemo() {
 // 条数超过上限时整体清空，避免大库把路径表撑大。
 func statScan(path string) (os.FileInfo, error) {
 	statMemo.mu.Lock()
-	if !statMemo.on {
+	if statMemo.depth <= 0 {
 		statMemo.mu.Unlock()
 		return os.Stat(path)
 	}
@@ -53,7 +62,7 @@ func statScan(path string) (os.FileInfo, error) {
 		return fi, err
 	}
 	statMemo.mu.Lock()
-	if statMemo.on {
+	if statMemo.depth > 0 {
 		if len(statMemo.items) >= statMemo.limit {
 			statMemo.items = make(map[string]os.FileInfo, 256)
 		}

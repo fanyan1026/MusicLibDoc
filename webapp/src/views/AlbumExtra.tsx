@@ -58,13 +58,14 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
 
   /** 起一次版本查询任务；album_name / artist 留空时后端回落到真实标签。 */
   const query = (nm: string, ar: string, pf: string) => {
-    const qs = new URLSearchParams({ album_id: album.id });
-    if (nm.trim()) qs.set("album_name", nm.trim());
-    if (ar.trim()) qs.set("artist", ar.trim());
-    if (pf && pf !== "all") qs.set("platforms", pf);
+    const body: Row = { album_id: album.id };
+    if (nm.trim()) body.album_name = nm.trim();
+    if (ar.trim()) body.artist = ar.trim();
+    if (pf && pf !== "all") body.platforms = pf;
     setError("");
     setJobId(null);
-    get<Job>(`/api/album/versions?${qs.toString()}`)
+    // 起后台任务走 POST：GET 版本接口能被 <img src> 触发，后端已只放行 POST。
+    post<Job>("/api/album/versions", body)
       .then((j) => setJobId(j.id))
       .catch((e) => setError((e as Error).message));
   };

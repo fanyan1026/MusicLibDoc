@@ -8,30 +8,13 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-func TestStripTrackPrefixAndVersion(t *testing.T) {
-	cases := map[string]string{
-		"01 - 晴天": "晴天",
-		"01.晴天":   "晴天",
-		"晴天":      "晴天",
-	}
-	for in, want := range cases {
-		if got := stripTrackPrefix(in); got != want {
-			t.Errorf("stripTrackPrefix(%q)=%q，应为 %q", in, got, want)
-		}
-	}
+// 音轨号前缀剥离的实现和用例都在 core（core/trackname.go），这里只剩版本后缀。
+func TestStripVersionSuffix(t *testing.T) {
 	if got := stripVersionSuffix("晴天 (Live)"); got != "晴天" {
 		t.Errorf("stripVersionSuffix=%q", got)
 	}
 	if got := stripVersionSuffix("晴天 [Remix]"); got != "晴天" {
 		t.Errorf("stripVersionSuffix=%q", got)
-	}
-}
-
-func TestSongKeyNormalizes(t *testing.T) {
-	a := songKey("01 - 晴天 (Live)")
-	b := songKey("晴天")
-	if a == "" || a != b {
-		t.Fatalf("songKey 应把音轨号与版本后缀归一: %q vs %q", a, b)
 	}
 }
 
@@ -62,14 +45,14 @@ func TestDuplicateLyricsIgnoresSameSongFormatDiff(t *testing.T) {
 		{"id": "1", "title": "绿洲", "name": "06. S.H.E - 绿洲.flac", "lrc_path": lrcA},
 		{"id": "2", "title": "绿洲", "name": "6 - 绿洲.flac", "lrc_path": lrcB},
 	}
-	if hits := DuplicateLyrics(tracks); len(hits) != 0 {
+	if hits := duplicateLyrics(tracks); len(hits) != 0 {
 		t.Fatalf("同一首歌的格式差异不应报警，得到 %+v", hits)
 	}
 
 	// 旧库里 title 被写坏成歌手名时，靠文件名兜底也应判为同曲。
 	tracks[0]["title"] = "S.H.E"
 	tracks[1]["title"] = "S.H.E"
-	if hits := DuplicateLyrics(tracks); len(hits) != 0 {
+	if hits := duplicateLyrics(tracks); len(hits) != 0 {
 		t.Fatalf("title 写坏时应靠文件名兜底，得到 %+v", hits)
 	}
 }
@@ -89,13 +72,13 @@ func TestDuplicateLyricsKeepsRealMismatch(t *testing.T) {
 		{"id": "1", "title": "雨天", "name": "01 孫燕姿 - 雨天.flac", "lrc_path": lrcA},
 		{"id": "2", "title": "第一天", "name": "09 孫燕姿 - 第一天.flac", "lrc_path": lrcB},
 	}
-	hits := DuplicateLyrics(tracks)
+	hits := duplicateLyrics(tracks)
 	if len(hits) != 2 {
 		t.Fatalf("真错配应双向报警，期望 2 得到 %d: %+v", len(hits), hits)
 	}
 }
 
-func TestSameSongForDup(t *testing.T) {
+func TestSameSongItem(t *testing.T) {
 	cases := []struct {
 		a, b core.Obj
 		want bool
@@ -105,8 +88,8 @@ func TestSameSongForDup(t *testing.T) {
 		{core.Obj{"title": "雨天", "name": "雨天.flac"}, core.Obj{"title": "第一天", "name": "第一天.flac"}, false},
 	}
 	for _, c := range cases {
-		if got := sameSongForDup(c.a, c.b); got != c.want {
-			t.Errorf("sameSongForDup(%v, %v)=%v，应为 %v", c.a["title"], c.b["title"], got, c.want)
+		if got := sameSongItem(dupItemOf(c.a), dupItemOf(c.b)); got != c.want {
+			t.Errorf("sameSongItem(dupItemOf) %v, %v=%v，应为 %v", c.a["title"], c.b["title"], got, c.want)
 		}
 	}
 }

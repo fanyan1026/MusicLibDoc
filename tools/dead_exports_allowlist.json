@@ -1,0 +1,8 @@
+{
+  "symbols": [
+    "DraftFieldsAllOwned"
+  ],
+  "why": {
+    "DraftFieldsAllOwned": "编译期断言：只在类型层参与校验，没有运行时代码引用它，删掉守卫就失效"
+  }
+}

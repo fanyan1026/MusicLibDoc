@@ -64,6 +64,16 @@ type Enriched struct {
 }
 
 func Round1(v float64) float64 { return math.RoundToEven(v*10) / 10 }
+
+// Round1NonNeg 一位小数四舍五入，但把负数折叠成 -1 哨兵。
+// 无损检测的截止频率/电平类指标里，负数代表「未检出」（-1 是既有协议值），
+// 所以这里不能用纯舍入的 Round1：那会把 -0.4 dB 舍成 -0.4 而不是「未检出」。
+func Round1NonNeg(f float64) float64 {
+	if f < 0 {
+		return -1
+	}
+	return math.Round(f*10) / 10
+}
 func RoundN(v float64, n int) float64 {
 	pow := math.Pow(10, float64(n))
 	return math.RoundToEven(v*pow) / pow
@@ -291,10 +301,6 @@ func TimelineOK(q Quality) bool {
 	return q.Coverage >= 0.60 || q.TailGap <= 60.0
 }
 
-// SourcePriority 返回平台当前的歌词候选权重（未注册的平台按 0）。给装配层与
-// 单测用，免得为了查一个数把内部表暴露出去。
-func SourcePriority(label string) float64 { return sourcePrior(label) }
-
 func sourcePrior(source string) float64 {
 	sourcePriorMu.RLock()
 	defer sourcePriorMu.RUnlock()
@@ -376,11 +382,6 @@ func CombinedFinalScore(meta, quality, prior, consensus float64) float64 {
 		total = 100
 	}
 	return total
-}
-
-// combinedScore 等价 match.combined，但使用 100 分刻度的综合分。
-func CombinedScore(c Candidate, q Quality) float64 {
-	return Round1(CombinedFinalScore(c.Score, q.Score, effectivePrior(c), 0))
 }
 
 func combinedReasons(c Candidate, q Quality) []string {

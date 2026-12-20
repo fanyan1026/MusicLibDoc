@@ -18,6 +18,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 )
 
@@ -179,7 +180,7 @@ func (b *planBuilder) readTags() {
 	base := strings.TrimSuffix(filepath.Base(info.Path), filepath.Ext(info.Path))
 	if b.title == "" {
 		// 文件名常见形状 "01 - 歌名" / "01.歌名" / "01 歌名"，剥掉前缀。
-		b.title = stripTrackPrefix(base)
+		b.title = core.StripTrackPrefix(base)
 		it.Notes = append(it.Notes, "标签无标题，取自文件名")
 	}
 	if b.album == "" {
@@ -357,40 +358,36 @@ func tagValue(info *media.AudioInfo, keys ...string) string {
 	return ""
 }
 
-// stripTrackPrefix 从文件名里剥掉音轨号前缀，返回剩下的标题。
-func stripTrackPrefix(base string) string {
-	s := strings.TrimSpace(base)
-	re := regexp.MustCompile(`^[0-9]{1,3}\s*(?:[-._]\s*|\s+)`)
-	if loc := re.FindStringIndex(s); loc != nil {
-		s = strings.TrimSpace(s[loc[1]:])
-	}
-	return s
-}
+// 从专辑目录名里辨认年份的三条正则提到包级：它们原来写在函数体里，每首曲目调用
+// 就重编译一次，整理整库是逐首跑的，纯浪费。行为不变。
+// 注意和 style.go 的 yearPrefixRe / yearParenRe 不是同一条规则（那边是识别命名
+// 形状用的固定四位、带括号形式），所以单独起名，不要合并。
+var (
+	albumYearPrefixRe = regexp.MustCompile(`^\(?(?:19|20)[0-9]{2}\)?\s*[-–—]\s*`)
+	albumYearSuffixRe = regexp.MustCompile(`\s*\((?:19|20)[0-9]{2}\)\s*$`)
+	albumYearParenRe  = regexp.MustCompile(`\(?(?:19|20)[0-9]{2}\)?`)
+)
 
 // stripAlbumYear 从目录名里剥掉 "2011 - " 前缀，用于从专辑目录名反推专辑名。
 func stripAlbumYear(s string) string {
-	re := regexp.MustCompile(`^\(?(?:19|20)[0-9]{2}\)?\s*[-–—]\s*`)
-	if loc := re.FindStringIndex(s); loc != nil {
+	if loc := albumYearPrefixRe.FindStringIndex(s); loc != nil {
 		return strings.TrimSpace(s[loc[1]:])
 	}
-	re2 := regexp.MustCompile(`\s*\((?:19|20)[0-9]{2}\)\s*$`)
-	return strings.TrimSpace(re2.ReplaceAllString(s, ""))
+	return strings.TrimSpace(albumYearSuffixRe.ReplaceAllString(s, ""))
 }
 
 // normalizeYear 把完整日期（FLAC DATE=2011-05-06、ID3 TDRC=2011-05-06T…）
 // 归一成四位年份。{年} 直接进目录名时，带月日会让目录变成「2011-05-06 - 专辑」，
 // 而 stripAlbumYear / AlbumDirKey 只认四位年份，同专辑复用与去重全部失效。
 func normalizeYear(s string) string {
-	re := regexp.MustCompile(`(?:19|20)[0-9]{2}`)
-	if m := re.FindString(strings.TrimSpace(s)); m != "" {
+	if m := yearRe.FindString(strings.TrimSpace(s)); m != "" {
 		return m
 	}
 	return ""
 }
 
 func yearFromAlbum(album string) string {
-	re := regexp.MustCompile(`\(?(?:19|20)[0-9]{2}\)?`)
-	if m := re.FindString(album); m != "" {
+	if m := albumYearParenRe.FindString(album); m != "" {
 		return strings.Trim(m, "()")
 	}
 	return ""

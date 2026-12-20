@@ -4,8 +4,8 @@
 
 ## 测试
 
-- [ ] `go test ./...`
-- [ ] `go vet ./...`
+- [ ] `go test ./cmd/... ./internal/...`
+- [ ] `go vet ./cmd/... ./internal/...`
 - [ ] 本地启动并手动验证
 - [ ] 涉及安装包时已运行 `python3 tools/build_fpk.py`
 

@@ -18,49 +18,6 @@ func EmptyScanBlocked(found, previous int) bool {
 	return found == 0 && previous > 0
 }
 
-// SuspiciousEmptyRoots 找出「上次有曲目、本次却一首都没有」的音乐根。
-// NAS 存储池掉线时挂载点可能仍是可读的空目录，不会进入 BadRoots；这种根下
-// 的旧记录必须保留，不能当成用户已经删除全部文件。普通子目录不在此列，
-// 由调用方只传本次完整覆盖的顶层音乐根，避免局部增量扫描误判整根为空。
-func SuspiciousEmptyRoots(roots []string, prevTracks core.Obj, scanned []core.Obj, badRoots []string) []string {
-	candidates := WatchRemovalRoots(roots, badRoots)
-	if len(candidates) == 0 || len(prevTracks) == 0 {
-		return nil
-	}
-	previous := make(map[string]int, len(candidates))
-	current := make(map[string]int, len(candidates))
-	for _, tv := range prevTracks {
-		t, _ := tv.(core.Obj)
-		if t == nil {
-			continue
-		}
-		path := core.Str(t["path"])
-		for _, root := range candidates {
-			if UnderSkippedPath(path, []string{root}) {
-				previous[root]++
-			}
-		}
-	}
-	for _, t := range scanned {
-		path := core.Str(t["path"])
-		for _, root := range candidates {
-			if UnderSkippedPath(path, []string{root}) {
-				current[root]++
-			}
-		}
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, root := range candidates {
-		key := filepath.Clean(root)
-		if !seen[key] && previous[root] > 0 && current[root] == 0 {
-			out = append(out, root)
-			seen[key] = true
-		}
-	}
-	return out
-}
-
 // SuspiciousEmptyRootsWithAliases 是 SuspiciousEmptyRoots 的别名感知版本：
 // 旧库可能把同一真实目录记在软链路径下，判断「上次有曲目、本次为空」时必须
 // 同时统计这些别名；本次扫描结果仍按规范主根统计，避免别名导致永远非空。
@@ -157,23 +114,6 @@ func UnderSkippedPath(path string, skipped []string) bool {
 	return scan.UnderSkipped(path, skipped)
 }
 
-// MergeScanWithCurrent 在扫描结果落盘前，把扫描期间用户通过 HTTP 做的手工
-// 修改合并进新曲库。扫描本身耗时，如果直接整库替换，这段时间内保存的专辑
-// 匹配、人工标记、核对结论会被扫描开始时的旧快照覆盖。
-//
-// 这个版本保留给测试和没有预取文件状态的调用方：路径判断会直接 stat。
-// 生产扫描走 MergeScanWithCurrentFiles，文件存在性在写锁外预取。
-func MergeScanWithCurrent(cur, next core.Obj, startedAt int64) {
-	MergeScanWithCurrentFiles(cur, next, startedAt, nil)
-}
-
-// MergeScanWithCurrentFiles 与上一版本相同，但 current 侧歌词路径是否存在由
-// precomputed 提供。ReplaceDBWithMerge 在写锁内调用本函数，NAS 上逐首 stat
-// 会卡住 /api/status 和列表读取，所以生产扫描必须在拿锁前把路径状态查好。
-func MergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists map[string]bool) {
-	mergeScanWithCurrentFiles(cur, next, startedAt, fileExists, nil)
-}
-
 // mergeScanWithCurrentFiles 是合并的实现；dirty 非空时记录需要写回 SQLite 的
 // 曲目 ID（由显式变更集路径传入）。
 func mergeScanWithCurrentFiles(cur, next core.Obj, startedAt int64, fileExists map[string]bool, dirty map[string]bool) {
@@ -251,7 +191,7 @@ func mergeTrackState(curTracks, nextTracks map[string]interface{}, startedAt int
 		// 文件在扫描开始后被当前任务改写并复检时，当前记录的标签、封面、
 		// 签名和歌词状态整体比旧扫描结果新，不能只保留少数字段。
 		if trackKeepsWhole(ct, nt, startedAt, fileExists) {
-			nextTracks[id] = CopyObj(ct)
+			nextTracks[id] = core.CopyObj(ct)
 			if dirty != nil {
 				delete(dirty, id)
 			}
@@ -374,7 +314,7 @@ func carryRenamedTracks(curTracks, nextTracks map[string]interface{}, startedAt 
 				continue
 			}
 		}
-		nextTracks[id] = CopyObj(ct)
+		nextTracks[id] = core.CopyObj(ct)
 	}
 }
 
@@ -454,23 +394,6 @@ func regularFileExists(path string) bool {
 	}
 	st, err := os.Stat(path)
 	return err == nil && !st.IsDir()
-}
-
-// LrcPathExists 在写锁外为“路径发生变化”的曲目预查歌词文件是否存在。
-// ReplaceDBWithMerge 的合并回调持写锁运行，不能在回调里逐首 stat NAS 路径。
-//
-// 只查 lp != np 的曲目：路径没变时合并逻辑根本不会读取预查表，全量 stat
-// 会让增量扫描凭空多出约 2N 次 NAS I/O。cancelled 在每个路径检查前调用，
-// 用户取消后不再继续把几千次 stat 跑完。
-// LrcPathExists 兼容入口：从完整快照里取当前歌词路径后交给轻量索引版本。
-func LrcPathExists(snap core.Obj, extra core.Obj, cancelled func() bool) (map[string]bool, bool) {
-	cur := make(map[string]string, len(store.DbTracks(snap)))
-	for id, cv := range store.DbTracks(snap) {
-		if ct, ok := cv.(core.Obj); ok {
-			cur[id] = core.Str(ct["lrc_path"])
-		}
-	}
-	return lrcPathExistsFromPaths(cur, extra, cancelled)
 }
 
 // CurrentLrcPaths 在短读锁内只提取 extra 中涉及的当前曲目歌词路径，

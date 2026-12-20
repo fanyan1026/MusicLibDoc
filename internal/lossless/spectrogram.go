@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 const (
@@ -277,7 +278,7 @@ func cutoffOnAverage(avg []float64, binHz, nyq float64) float64 {
 	if cliff < cliffMinDB || nyq-edge <= naturalEdgeHz {
 		return -1
 	}
-	return round1(edge)
+	return core.Round1NonNeg(edge)
 }
 
 // dbByte 把 dB 映射成 0..255：-120dB → 0（黑），0dB → 255（红）。

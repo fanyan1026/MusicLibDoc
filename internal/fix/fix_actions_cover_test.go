@@ -441,8 +441,9 @@ func TestActFixTagsBranches(t *testing.T) {
 		t.Fatalf("缺专辑元数据应报错，实际 %v", err)
 	}
 	// 有真实标签：预检只出文案不写盘
-	if err := store.DbWrite(func(db Obj) {
-		db["albums"] = Obj{"al1": Obj{"artist": "真歌手", "name": "真专辑"}}
+	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.DropTable("albums")
+		ch.SetAlbum("al1", Obj{"artist": "真歌手", "name": "真专辑"})
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,9 @@ func SearchAllOnly(track Obj, cfg Obj, limitPer int, only map[string]bool) []Can
 			continue
 		}
 		for _, queryTrack := range queryTracks {
-			res := src.Search(cfg, queryTrack, limitPer)
+			scfg, done := WithSearchBudget(cfg)
+			res := src.Search(scfg, queryTrack, limitPer)
+			done()
 			all = append(all, res...)
 			// 每个变体各记一次：这个源是「没这首歌」还是「整批没响应」，
 			// 只有按请求粒度记才看得出来。

@@ -77,13 +77,18 @@ func UpdateFlacTags(path string, updates map[string]string, lyrics *string, clea
 	if len(cover) > 0 {
 		blocks = blocks.replaceCover(cover)
 	}
+	// updates 是调用方的 map，不能就地加 "lyrics"：调用方复用一个 map 处理多首
+	// 曲目时，会把上一首的歌词带进下一首。需要加键时先真拷贝一份。
 	updatesCopy := updates
-	if updatesCopy == nil {
-		updatesCopy = map[string]string{}
-	}
 	if lyrics != nil {
+		updatesCopy = make(map[string]string, len(updates)+1)
+		for k, v := range updates {
+			updatesCopy[k] = v
+		}
 		updatesCopy["lyrics"] = *lyrics
 		clearLyricLike = true
+	} else if updatesCopy == nil {
+		updatesCopy = map[string]string{}
 	}
 	blocks = blocks.withVorbis(updatesCopy, clearLyricLike)
 	header, err := blocks.encode()

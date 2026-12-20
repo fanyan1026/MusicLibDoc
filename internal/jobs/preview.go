@@ -127,6 +127,7 @@ func PreviewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			defer store.RecoverLog("整理预览", nil)
 			items[i] = previewOneTrack(tracks[i], cfg, allMeta, meta, forceAll)
 		}(i)
 	}

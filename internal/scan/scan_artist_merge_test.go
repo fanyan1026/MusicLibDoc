@@ -41,7 +41,7 @@ func TestAssignAlbumArtistsMergesFallbackInSameDir(t *testing.T) {
 		// 缺 album 标签的那 1 首，AlbumDisplayName 会给出兜底名。
 		artistMergeTrack("4", dir, "未分类专辑（Avril Lavigne）", "Avril Lavigne"),
 	}
-	assignAlbumArtists(tracks)
+	assignAlbumArtistsMark(tracks, nil)
 	if got := len(albumIDsOf(tracks)); got != 1 {
 		t.Fatalf("同目录兜底名应归并成 1 个 album_id，实际 %d 个", got)
 	}
@@ -61,7 +61,7 @@ func TestAssignAlbumArtistsKeepsTwoRealAlbumsInSameDir(t *testing.T) {
 		artistMergeTrack("3", dir, "Album B", "Artist B"),
 		artistMergeTrack("4", dir, "Album B", "Artist B"),
 	}
-	assignAlbumArtists(tracks)
+	assignAlbumArtistsMark(tracks, nil)
 	if got := len(albumIDsOf(tracks)); got != 2 {
 		t.Fatalf("同目录两张真实专辑应保持 2 个 album_id，实际 %d 个", got)
 	}
@@ -75,7 +75,7 @@ func TestAssignAlbumArtistsFallbackMergeScopedToDir(t *testing.T) {
 		artistMergeTrack("3", "C:\\music\\B\\Let Go", "Let Go", "Avril Lavigne"),
 		artistMergeTrack("4", "C:\\music\\B\\Let Go", "未分类专辑（Let Go）", "Avril Lavigne"),
 	}
-	assignAlbumArtists(tracks)
+	assignAlbumArtistsMark(tracks, nil)
 	if got := len(albumIDsOf(tracks)); got != 2 {
 		t.Fatalf("两个不同专辑应保持 2 个 album_id，实际 %d 个", got)
 	}
@@ -100,7 +100,7 @@ func TestAssignAlbumArtistsAllFallbackUnchanged(t *testing.T) {
 		artistMergeTrack("1", dir, fb, "Avril Lavigne"),
 		artistMergeTrack("2", dir, fb, "Avril Lavigne"),
 	}
-	assignAlbumArtists(tracks)
+	assignAlbumArtistsMark(tracks, nil)
 	if got := len(albumIDsOf(tracks)); got != 1 {
 		t.Fatalf("全兜底名目录应保持 1 个 album_id，实际 %d 个", got)
 	}
@@ -135,7 +135,7 @@ func TestFallbackMergeUsesPathWhenAlbumDirEmpty(t *testing.T) {
 	tracks[0]["path"] = filepath.Join(dir, "01.flac")
 	tracks[1]["path"] = filepath.Join(dir, "02.flac")
 
-	assignAlbumArtists(tracks)
+	assignAlbumArtistsMark(tracks, nil)
 
 	if name := core.Str(tracks[1]["album_name"]); name != "25" {
 		t.Fatalf("缺 album_dir 的兜底曲目应按 path 目录归并到 25，实际 %q", name)

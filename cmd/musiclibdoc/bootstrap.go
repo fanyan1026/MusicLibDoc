@@ -52,6 +52,11 @@ func init() {
 	albummeta.ApplyManual = fix.ApplyManual
 	albummeta.ManualOf = fix.ManualOf
 	albummeta.Logf = store.Logf
+
+	// 拉正文能力与艺人归一化的单向注入：core 不能依赖 provider，provider 不能
+	// 反向依赖 scan，所以统一由装配层把实现推过去。
+	core.EnsureLyric = provider.EnsureLyric
+	provider.ArtistNormKey = scan.ArtistNormKey
 }
 
 // albumSongsMeta 把平台专辑详情转成曲目表对象列表；没有详情时返回 nil。
@@ -142,7 +147,7 @@ func applyAdminFlags(setUsername, adminPass string, serve bool) bool {
 		fmt.Println("写入管理员账号失败：", err)
 		os.Exit(1)
 	}
-	fmt.Println("管理员账号已保存：", store.CfgStr(cfg, "username"))
+	fmt.Println("管理员账号已保存：", core.CfgStr(cfg, "username"))
 	return serve
 }
 
@@ -174,6 +179,6 @@ func applyResetAuth(resetAuth string, present, serve bool) bool {
 		store.RemoveInitialPasswordFile()
 		fmt.Println("已重置登录密码（config.json 中保存的是哈希，不是明文）")
 	}
-	fmt.Println("账号：", store.CfgStr(store.LoadConfig(), "username"))
+	fmt.Println("账号：", core.CfgStr(store.LoadConfig(), "username"))
 	return serve
 }

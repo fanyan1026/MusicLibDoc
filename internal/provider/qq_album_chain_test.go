@@ -13,19 +13,15 @@ import (
 // withQQAlbumEndpoints 把专辑级入口（老接口、单曲、musicu、smartbox）一起指到本地服务器。
 func withQQAlbumEndpoints(t *testing.T, base string) {
 	t.Helper()
-	// 导出别名 QQSingleSong/QQMusicu/QQSmartbox 只是初始化时拷贝的值，
-	// 改小写变量不会跟着变，所以两边都要一起指过去。
 	origAlbum := QQAlbumInfoURL
-	origSingle, origMusicu, origSmartbox := qqSingleSong, qqMusicu, qqSmartbox
-	origSingleAlias, origMusicuAlias, origSmartboxAlias := QQSingleSong, QQMusicu, QQSmartbox
+	origSingle, origMusicu, origSmartbox := QQSingleSong, QQMusicu, QQSmartbox
 	QQAlbumInfoURL = base + "/v8/fcg-bin/fcg_v8_album_info_cp.fcg"
-	qqSingleSong, QQSingleSong = base+"/v8/fcg-bin/fcg_play_single_song.fcg", base+"/v8/fcg-bin/fcg_play_single_song.fcg"
-	qqMusicu, QQMusicu = base+"/cgi-bin/musicu.fcg", base+"/cgi-bin/musicu.fcg"
-	qqSmartbox, QQSmartbox = base+"/splcloud/fcgi-bin/smartbox_new.fcg", base+"/splcloud/fcgi-bin/smartbox_new.fcg"
+	QQSingleSong = base + "/v8/fcg-bin/fcg_play_single_song.fcg"
+	QQMusicu = base + "/cgi-bin/musicu.fcg"
+	QQSmartbox = base + "/splcloud/fcgi-bin/smartbox_new.fcg"
 	t.Cleanup(func() {
 		QQAlbumInfoURL = origAlbum
-		qqSingleSong, qqMusicu, qqSmartbox = origSingle, origMusicu, origSmartbox
-		QQSingleSong, QQMusicu, QQSmartbox = origSingleAlias, origMusicuAlias, origSmartboxAlias
+		QQSingleSong, QQMusicu, QQSmartbox = origSingle, origMusicu, origSmartbox
 	})
 }
 

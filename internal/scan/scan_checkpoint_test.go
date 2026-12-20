@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func TestScanLibraryDeferredResumesFromCheckpoint(t *testing.T) {
@@ -43,7 +45,7 @@ func TestScanLibraryDeferredResumesFromCheckpoint(t *testing.T) {
 	if res2.Stopped || len(res2.Tracks) != total {
 		t.Fatalf("续扫应完成全部 %d 首，实际 tracks=%d stopped=%v", total, len(res2.Tracks), res2.Stopped)
 	}
-	if err := ClearScanCheckpoint(); err != nil {
+	if err := store.ClearScanCheckpoint(); err != nil {
 		t.Fatalf("清理断点失败: %v", err)
 	}
 }

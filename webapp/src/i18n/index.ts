@@ -4,8 +4,8 @@
  */
 import * as legacy from "./legacy";
 
-export type Vars = Record<string, unknown>;
-export type Locale = "zh-CN" | "en";
+type Vars = Record<string, unknown>;
+type Locale = "zh-CN" | "en";
 
 /**
  * 翻译任意渲染值：字符串按当前语言查词条，非字符串（React 节点、数组、

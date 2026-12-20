@@ -267,11 +267,6 @@ func parseID3v1(data []byte, info *AudioInfo) {
 	}
 }
 
-// ParseID3 解析 ID3v2 帧体；调用方没有传标签头 flags 时按无 unsync 处理。
-func ParseID3(body []byte, ver byte, info *AudioInfo) {
-	ParseID3WithHeader(body, ver, 0, info)
-}
-
 func skipID3ExtendedHeader(body []byte, ver byte) ([]byte, bool) {
 	if len(body) < 4 {
 		return nil, false

@@ -62,10 +62,8 @@ type regionRun struct {
 	remaining int
 }
 
-// StartRegionCheck 启动歌手地区识别。返回 nil 表示已有同类任务在跑。
-func StartRegionCheck() *Job { return StartRegionCheckWithOptions(RegionOptions{}) }
-
 // StartRegionCheckWithOptions 启动歌手地区识别（可强制联网重查）。
+// 返回 nil 表示已有同类任务在跑。HTTP 入口是 POST /api/artist-regions/check。
 func StartRegionCheckWithOptions(opts RegionOptions) *Job {
 	if !regionJobRunning.CompareAndSwap(false, true) {
 		return nil
@@ -89,10 +87,6 @@ func StartRegionCheckWithOptions(opts RegionOptions) *Job {
 	}
 	return out
 }
-
-// RegionJobBusy 报告是否还有地区识别任务占着槽位。测试靠它等任务真正收尾，
-// 不要再「试启一个任务」来探测空闲——那会留下一个没人等的新任务。
-func RegionJobBusy() bool { return regionJobRunning.Load() }
 
 // execute 准备输入 → 选出待查艺人 → 逐个查询 → 落盘 → 汇总。
 func (r *regionRun) execute() {

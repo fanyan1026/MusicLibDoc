@@ -174,7 +174,7 @@ func (d *downloadRun) runItem(i int, id string) {
 		d.j.Tick(i+1, id)
 		return
 	}
-	base := CopyObj(rec)
+	base := core.CopyObj(rec)
 	d.j.Tick(i+1, core.Str(rec["name"]))
 	if b, _ := rec["instrumental"].(bool); b {
 		d.skip(core.Obj{"id": id, "reason": "纯音乐", "reason_code": "instrumental_skip"})
@@ -198,7 +198,7 @@ func (d *downloadRun) keepExistingLyric(rec core.Obj, id string) bool {
 		d.skip(core.Obj{"id": id, "reason": "已有歌词", "reason_code": "lyrics_exists"})
 		return true
 	}
-	if d.mode == "selected" && !contains(d.overwriteIDs, id) {
+	if d.mode == "selected" && !core.Contains(d.overwriteIDs, id) {
 		d.skip(core.Obj{"id": id, "reason": "已有歌词，未勾选覆盖", "reason_code": "lyrics_exists_no_overwrite"})
 		return true
 	}

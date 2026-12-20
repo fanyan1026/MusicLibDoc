@@ -45,8 +45,8 @@ func TestRewriteMP3EmbedsAndReplacesCover(t *testing.T) {
 
 func TestRewriteMP3KeepsTextFramesUnlessAskedToChange(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "tags.mp3")
-	body := append(media.TextFrame("TIT2", "Title"), media.TextFrame("TPE1", "Singer")...)
-	body = append(body, media.TextFrame("TALB", "Album")...)
+	body := append(media.TextFrameVersion(3, "TIT2", "Title"), media.TextFrameVersion(3, "TPE1", "Singer")...)
+	body = append(body, media.TextFrameVersion(3, "TALB", "Album")...)
 	audio := []byte{0xff, 0xfb, 0x90, 0x64}
 	if err := os.WriteFile(p, append(id3v23(body), audio...), 0o600); err != nil {
 		t.Fatal(err)

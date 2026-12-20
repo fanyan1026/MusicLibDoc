@@ -177,7 +177,7 @@ def main() -> int:
         print("下一步：\n"
               "  1. 补全 CHANGELOG.md 里的改动条目（Release 正文直接取这一段）\n"
               "  2. python tools/check_version.py && python tools/release_notes.py --check\n"
-              "  3. go test ./... && go vet ./...\n"
+              "  3. go test ./cmd/... ./internal/... && go vet ./cmd/... ./internal/...\n"
               "  4. git add . && git commit -m \"release: v%s\" && git tag v%s" % (args.version, args.version))
     return 0
 

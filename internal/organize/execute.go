@@ -71,9 +71,11 @@ func lockDstPath(dst string) func() {
 	}
 }
 
-// uniquePartPath 生成唯一的中间态路径：同目录、隐藏、保留扩展名，
+// reservePartPath 占一个唯一的中间态**名字**：同目录、隐藏、保留扩展名。
+// 返回时该路径并不存在（CreateTemp 建好随即删除），交给 copyFileWithMode 独占创建，
 // 并发写入同一目标时不会互相删掉对方的半成品。
-func uniquePartPath(dst string) (string, error) {
+// 注意和 cue.uniquePartTempFile 的区别：那边返回的是已经建好的临时文件。
+func reservePartPath(dst string) (string, error) {
 	ext := filepath.Ext(dst)
 	stem := strings.TrimSuffix(filepath.Base(dst), ext)
 	f, err := os.CreateTemp(filepath.Dir(dst), "."+stem+".*.mldtmp"+ext)
@@ -267,7 +269,7 @@ func (r *execRun) makePart() bool {
 		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
 		return r.fail("organize_mkdir_failed", "创建目标目录失败："+detail, core.Obj{"detail": detail})
 	}
-	part, perr := uniquePartPath(r.it.Dst)
+	part, perr := reservePartPath(r.it.Dst)
 	if perr != nil {
 		detail := store.WrapDirWriteErrorDir(perr, r.it.DstDir).Error()
 		return r.fail("organize_temp_create_failed", "创建中间文件失败："+detail, core.Obj{"detail": detail})
@@ -324,16 +326,27 @@ func (r *execRun) commit() bool {
 	if r.targetExists {
 		if err := os.Rename(r.part, r.it.Dst); err != nil {
 			_ = os.Remove(r.part)
+			rolledBack := true
 			if r.backup != "" {
 				// 新文件没就位，把旧文件放回去，目标位置不能空着。
-				_ = os.Rename(r.backup, r.it.Dst)
+				// 回滚也可能失败（跨设备、权限、目标被新建），下面要把备份路径告诉用户。
+				if rbErr := os.Rename(r.backup, r.it.Dst); rbErr != nil {
+					rolledBack = false
+				}
 			}
 			// Linux 上 rename 覆盖目标；这里再确认一次，避免误判成功。
 			if _, statErr := os.Stat(r.it.Dst); statErr == nil {
 				return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), core.Obj{"detail": err.Error()})
 			}
 			detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-			return r.fail("organize_commit_failed", "提交失败："+detail, core.Obj{"detail": detail})
+			params := core.Obj{"detail": detail}
+			msg := "提交失败：" + detail
+			if !rolledBack {
+				// 回滚失败：原文件只剩隐藏备份，位置空着。不给路径的话用户会当成文件丢了。
+				params["backup"] = r.backup
+				msg += "；原文件已备份到 " + r.backup + "，请手动移回"
+			}
+			return r.fail("organize_commit_failed", msg, params)
 		}
 	} else {
 		// 原子不覆盖发布：发布瞬间目标才出现则跳过，不顶替它。
@@ -360,12 +373,25 @@ func (r *execRun) commit() bool {
 }
 
 // backupOld 生成备份名并把旧目标挪过去；失败时中间文件一并删除。
+//
+// 非 Windows 上优先用硬链接建备份：旧文件仍留在原位，后面的 os.Rename 是原子
+// 顶替，进程在「挪走旧文件」和「改名新文件」之间被杀也不会出现目标为空、只剩
+// 隐藏备份的状态（r22 审核轮 P2-03）。Windows 的改名不能顶替已存在目标，只能
+// 先挪走，维持原路径。
 func (r *execRun) backupOld() bool {
 	backup, berr := backupPath(r.it.Dst)
 	if berr != nil {
 		_ = os.Remove(r.part)
 		detail := store.WrapDirWriteErrorDir(berr, r.it.DstDir).Error()
 		return r.fail("organize_backup_name_failed", "创建旧文件备份名失败："+detail, core.Obj{"detail": detail})
+	}
+	if linked, lerr := linkBackup(r.it.Dst, backup); lerr != nil {
+		_ = os.Remove(r.part)
+		detail := store.WrapDirWriteErrorDir(lerr, r.it.DstDir).Error()
+		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, core.Obj{"detail": detail})
+	} else if linked {
+		r.backup = backup
+		return true
 	}
 	if err := os.Rename(r.it.Dst, backup); err != nil {
 		_ = os.Remove(r.part)

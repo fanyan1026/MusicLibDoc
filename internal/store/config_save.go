@@ -16,7 +16,9 @@ func AtomicWrite(path, data string) error {
 	return AtomicWriteMode(path, data, 0o644)
 }
 
-func syncDirBestEffort(path string) {
+// syncDirQuiet 目录 fsync，失败静默：配置写得很频繁，部分文件系统不支持
+// 目录 fsync，把这类噪音记进日志只会盖住真正的写入错误。
+func syncDirQuiet(path string) {
 	d, err := os.Open(path) // #nosec G304 -- path 是调用方刚写入文件的父目录，仅用于目录 fsync
 	if err != nil {
 		return
@@ -65,7 +67,7 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 		_ = os.Remove(tmp)
 		return WrapDirWriteError(err, path)
 	}
-	syncDirBestEffort(filepath.Dir(path))
+	syncDirQuiet(filepath.Dir(path))
 	return nil
 }
 

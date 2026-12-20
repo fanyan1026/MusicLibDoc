@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -168,7 +169,7 @@ func TestApplyAdminFlagsSetsUserAndPassword(t *testing.T) {
 	if ok := applyAdminFlags(" engineer ", "", false); ok {
 		t.Fatal("只设账号且未带 --serve 时应返回 false")
 	}
-	if got := store.CfgStr(store.LoadConfig(), "username"); got != "engineer" {
+	if got := core.CfgStr(store.LoadConfig(), "username"); got != "engineer" {
 		t.Fatalf("账号未裁剪空白或未写入：%q", got)
 	}
 	const strong = "MusicLib-2026!"
@@ -179,7 +180,7 @@ func TestApplyAdminFlagsSetsUserAndPassword(t *testing.T) {
 	if cfg["must_change_password"] != false {
 		t.Fatal("安装向导设置密码后不应再要求改密")
 	}
-	if store.CfgStr(cfg, "username") != "engineer" {
+	if core.CfgStr(cfg, "username") != "engineer" {
 		t.Fatal("设置密码不应覆盖已有账号名")
 	}
 	if _, err := os.Stat(store.InitialPasswordPath()); !os.IsNotExist(err) {
@@ -206,11 +207,11 @@ func TestApplyResetAuthClearsOrReplacesCredentials(t *testing.T) {
 		t.Fatal("空值重置且未带 --serve 时应返回 false")
 	}
 	cfg := store.LoadConfig()
-	if store.CfgStr(cfg, "access_token") != "" || store.CfgStr(cfg, "access_token_hash") != "" {
+	if core.CfgStr(cfg, "access_token") != "" || core.CfgStr(cfg, "access_token_hash") != "" {
 		t.Fatalf("重置登录后凭证未清空：token=%q hash=%q",
-			store.CfgStr(cfg, "access_token"), store.CfgStr(cfg, "access_token_hash"))
+			core.CfgStr(cfg, "access_token"), core.CfgStr(cfg, "access_token_hash"))
 	}
-	if store.CfgStr(cfg, "must_change_password") != "" || cfg["must_change_password"] == true {
+	if core.CfgStr(cfg, "must_change_password") != "" || cfg["must_change_password"] == true {
 		t.Fatal("重置登录后不应残留强制改密标记")
 	}
 	// 带密码重置：写入哈希、清掉改密标记
@@ -221,13 +222,13 @@ func TestApplyResetAuthClearsOrReplacesCredentials(t *testing.T) {
 	if cfg["must_change_password"] != false {
 		t.Fatal("重置密码后不应再要求改密")
 	}
-	if store.CfgStr(cfg, "access_token") != "" {
+	if core.CfgStr(cfg, "access_token") != "" {
 		t.Fatal("重置密码不应保留明文 access_token")
 	}
-	if store.CfgStr(cfg, "access_token_hash") == "" {
+	if core.CfgStr(cfg, "access_token_hash") == "" {
 		t.Fatal("重置密码应写入 access_token_hash")
 	}
-	if store.CfgStr(cfg, "username") != "engineer" {
+	if core.CfgStr(cfg, "username") != "engineer" {
 		t.Fatal("重置登录不应丢掉已有账号名")
 	}
 }

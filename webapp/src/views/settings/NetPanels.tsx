@@ -25,7 +25,7 @@ export function SourcesProbePanel() {
   const run = async () => {
     setBusy(true);
     try {
-      setData(await get<Row>("/api/sources?probe=1"));
+      setData(await post<Row>("/api/sources/probe", {}));
       useUi.getState().toastOk("接口体检完成");
     } catch (e) {
       useUi.getState().toastErr(`接口体检失败：${(e as Error).message}`);
@@ -54,7 +54,9 @@ export function SourcesProbePanel() {
               const hits = Number(sample[k]) || 0;
               const lyric = !!sample[`${k}_lyric`];
               const state = s(sample[`${k}_state`]);
-              const badge = state === "timeout" ? ["badge-warn", "超时，未取到"] : hits > 0 ? ["badge-ok", `搜到 ${hits} 条${lyric ? " · 歌词可取" : " · 歌词取不到"}`] : ["badge-bad", "搜不到"];
+              // 分片翻译：模板 "搜到 {hits} 条{extra}" 会把 extra 当用户数据原样代入，
+            // 「· 歌词可取」这类固定后缀要自己走一次词典，不能塞进 extra。
+            const badge = state === "timeout" ? ["badge-warn", __t("超时，未取到")] : hits > 0 ? ["badge-ok", __t("搜到 {hits} 条", { hits }) + __t(lyric ? "· 歌词可取" : "· 歌词取不到")] : ["badge-bad", __t("搜不到")];
               return (
                 <li key={k}>
                   <span>{__t(s(st.label) || k)}</span> <span className="mono muted">{k}</span>{" "}
@@ -78,7 +80,7 @@ export function NetProbePanel() {
   const run = async () => {
     setBusy(true);
     try {
-      setData(await get<Row>("/api/netprobe"));
+      setData(await post<Row>("/api/netprobe", {}));
     } catch (e) {
       useUi.getState().toastErr(`网络诊断失败：${(e as Error).message}`);
     } finally {

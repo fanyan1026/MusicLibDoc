@@ -105,6 +105,31 @@ func (s *Server) handleTrackCover(w http.ResponseWriter, r *http.Request) {
 	serveAlbumCover(w, r, albumID)
 }
 
+// pathInside 判断 p 是否落在 dir 里（dir 为空视为不可判定，返回 false）。
+func pathInside(p, dir string) bool {
+	if p == "" || dir == "" {
+		return false
+	}
+	rel, err := filepath.Rel(dir, p)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// coverPathAllowed 限制封面源只能是两类位置：内容寻址缓存目录里的文件，
+// 或该曲目所在专辑目录下的文件。
+//
+// aclAllows 校验的是「音频路径 / 专辑目录」，不是「最终要下发的封面路径」：
+// 库里 cover_embedded_path 若被历史数据或手改指到库外（比如 /etc/shadow、
+// 另一块盘的门户页面），ACL 会照常放行，ServeCover 就会把那个文件当图片发出去。
+func coverPathAllowed(p, albumDir string) bool {
+	if p == "" {
+		return false
+	}
+	return pathInside(p, media.CoverRoot()) || pathInside(p, albumDir)
+}
+
 // serveTrackOwnCover 先用内容寻址封面、再用曲目自己的内嵌封面。
 // 返回所属 album_id 与是否已经写出响应（served）或已写 403（denied）。
 func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string) (albumID string, served, denied bool) {
@@ -134,7 +159,8 @@ func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string) 
 			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 			return albumID, false, true
 		}
-		if media.ServeCover(w, r, p) {
+		// 下发的是 p 而不是 trackPath：还要确认 p 本身在缓存目录或本专辑目录里。
+		if coverPathAllowed(p, filepath.Dir(trackPath)) && media.ServeCover(w, r, p) {
 			return albumID, true, false
 		}
 		// 文件在查库之后被删/读不出：继续往下走专辑封面兜底。
@@ -159,7 +185,8 @@ func serveAlbumCover(w http.ResponseWriter, r *http.Request, albumID string) {
 	if cover := scan.FindCover(dir, !single); cover != "" && media.ServeCover(w, r, cover) {
 		return
 	}
-	if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" && media.ServeCover(w, r, cover) {
+	if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" &&
+		coverPathAllowed(cover, dir) && media.ServeCover(w, r, cover) {
 		return
 	}
 	http.NotFound(w, r)
@@ -194,7 +221,8 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// 老库没有 cover_hash：兜底从音频文件内嵌封面读取并补写缓存。
-	if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" && media.ServeCover(w, r, cover) {
+	if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" &&
+		coverPathAllowed(cover, dir) && media.ServeCover(w, r, cover) {
 		return
 	}
 	http.NotFound(w, r)

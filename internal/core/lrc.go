@@ -21,7 +21,7 @@ import (
 
 var (
 	timeTagRe         = regexp.MustCompile(`\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]`)
-	metaTagRe         = regexp.MustCompile(`(?i)^\[([a-z][a-z0-9_-]*):([^\]]*)\]$`)
+	MetaTagRe         = regexp.MustCompile(`(?i)^\[([a-z][a-z0-9_-]*):([^\]]*)\]$`)
 	cjkRe             = regexp.MustCompile(`[\x{3400}-\x{9fff}\x{f900}-\x{faff}]`)
 	latinWordRe       = regexp.MustCompile(`[A-Za-z]{2,}`)
 	normLineRe        = regexp.MustCompile(`[^0-9A-Za-z\x{3400}-\x{9fff}\x{3040}-\x{30ff}]+`)
@@ -262,7 +262,7 @@ func ParseText(text string) Parsed {
 	eol := detectEOL(text)
 	for _, ln := range strings.Split(text, "\n") {
 		ln = strings.TrimSpace(ln)
-		if m := metaTagRe.FindStringSubmatch(ln); m != nil {
+		if m := MetaTagRe.FindStringSubmatch(ln); m != nil {
 			key := strings.ToLower(m[1])
 			if _, seen := meta[key]; !seen {
 				metaOrder = append(metaOrder, key)

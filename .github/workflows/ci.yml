@@ -99,8 +99,27 @@ jobs:
         # 新增裸 URL、系统绝对路径、监听端口或手写环境变量名时直接拦住。
         run: python tools/check_hardcode.py
 
+      - name: Structure guard
+        # 单文件 600 / 单函数 60 / 单包 40 / 前端单文件 800；超限只能进白名单，
+        # 且登记行数超过 10% 也会失败（防止「进了白名单就永久豁免」）。
+        run: python tools/check_structure.py
+
+      - name: i18n guard
+        # 词典重复 key 阻塞；英文值残留中文、组件中文没有词典兜底告警。
+        run: python tools/check_i18n.py
+
+      - name: Dead exports guard
+        # 导出了却没有其它模块引用：tsc 的 noUnusedLocals 只管文件内部，管不到这里。
+        run: python tools/check_dead_exports.py
+
+      - name: Release notes
+        # CHANGELOG 当前版本段落必须在；发布前忘了写更新说明，用户看到的就是空白更新页。
+        run: python tools/release_notes.py --check
+
       - name: Vet
-        run: go vet ./...
+        # 只扫本仓库的包：./... 会把 webapp/node_modules 里第三方自带的 Go 代码
+        # 也拉进来（flatted 的 pkg/flatted），那不是我们的代码，判定没有意义。
+        run: go vet ./cmd/... ./internal/...
 
       - name: Install staticcheck
         if: runner.os == 'Linux'
@@ -110,10 +129,10 @@ jobs:
       - name: Staticcheck
         if: runner.os == 'Linux'
         run: |
-          "$(go env GOPATH)/bin/staticcheck" ./...
+          "$(go env GOPATH)/bin/staticcheck" ./cmd/... ./internal/...
 
       - name: Build
-        run: go build -trimpath ./...
+        run: go build -trimpath ./cmd/... ./internal/...
 
   frontend:
     name: Frontend build / sync
@@ -137,6 +156,13 @@ jobs:
         run: npm ci
         working-directory: webapp
 
+      - name: Test webapp
+        # views/settings/model.ts 的纯函数行为锁：toDraft 的默认值、buildPatch 的
+        # 分段过滤、只写字段空值不下发、mergeDirtyDraft 只留脏段。这些错了用户
+        # 看到的是「保存完值没了」，只有真点一遍设置页才发现。
+        run: npm test
+        working-directory: webapp
+
       - name: Typecheck and build webapp
         # tsc -b 先做类型检查，vite build 把产物写进 cmd/musiclibdoc/web/dist。
         run: npm run build
@@ -148,5 +174,6 @@ jobs:
         run: git diff --exit-code -- cmd/musiclibdoc/web/dist
 
       - name: Root lint
-        # 根 package.json 只保留 ESLint，用来自查登录页共用的 i18n.js。
+        # 根 package.json 只留着 ESLint 自查配置本身；webapp 没有接 ESLint，
+        # 由 tsc、check_i18n、check_dead_exports 把关。
         run: npm ci && npm run lint

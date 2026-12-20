@@ -152,7 +152,7 @@ func TestSplitAllCancelledBeforeFirstTrack(t *testing.T) {
 }
 
 func TestProbeDurationOnMissingFileReturnsZero(t *testing.T) {
-	if got := ProbeDuration(filepath.Join(t.TempDir(), "none.flac")); got != 0 {
+	if got := ProbeDurationCtx(context.Background(), filepath.Join(t.TempDir(), "none.flac")); got != 0 {
 		t.Fatalf("不存在的文件应返回 0，实际 %v", got)
 	}
 	// 本来就没有真实音频：非法内容也应安全返回 0 而不是 panic
@@ -160,7 +160,7 @@ func TestProbeDurationOnMissingFileReturnsZero(t *testing.T) {
 	if err := os.WriteFile(p, []byte("not audio"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := ProbeDuration(p); got < 0 {
+	if got := ProbeDurationCtx(context.Background(), p); got < 0 {
 		t.Fatalf("解析失败应返回 0，实际 %v", got)
 	}
 }

@@ -190,22 +190,3 @@ func addSeedAliasRaw(alias, primary string) {
 	}
 	seedAliasRaw[alias] = append(seedAliasRaw[alias], primary)
 }
-
-// seedLookup 在清单里找一位艺人：名字整体匹配，或去掉括号补充说明后匹配
-// （「Adele (阿黛尔)」这类标签写法也能命中）。
-func seedLookup(name string) (RegionEntry, bool) {
-	if name = strings.TrimSpace(name); name == "" {
-		return RegionEntry{}, false
-	}
-	if e, ok := SeedArtists()[normArtistKey(name)]; ok {
-		return e, true
-	}
-	// 去掉末尾括号里的中文注释 / 英文注释再试一次。
-	if i := strings.IndexFunc(name, func(r rune) bool { return r == '(' || r == '（' }); i > 0 {
-		base := name[:i]
-		if e, ok := SeedArtists()[normArtistKey(base)]; ok {
-			return e, true
-		}
-	}
-	return RegionEntry{}, false
-}

@@ -76,7 +76,7 @@ func TestTransHintRoundTripsThroughInspect(t *testing.T) {
 		}
 	}
 	// 没有提示时不写这个字段，避免把「未知」伪装成「明确没有译文」。
-	rec := InspectTrack("/music/a/b/none.flac", "", Obj{})
+	rec := InspectTrackWithHint("/music/a/b/none.flac", "", Obj{}, nil)
 	if _, ok := rec["lrc_trans"]; ok {
 		t.Fatalf("没有来源提示时不该写 lrc_trans：%v", rec["lrc_trans"])
 	}

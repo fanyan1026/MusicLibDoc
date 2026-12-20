@@ -136,21 +136,14 @@ func TestIntegrityEnabledAndIngestGate(t *testing.T) {
 	if integrityEnabled(core.Obj{"verify_integrity": false}) {
 		t.Fatal("显式关闭后应返回 false")
 	}
-	ok, issue, warn := CheckIntegrityForIngestDetail(core.Obj{"verify_integrity": false}, "x.flac")
-	if !ok || warn != nil || issue.Code != "" {
+	if ok, issue, warn := CheckIntegrityForIngestDetail(core.Obj{"verify_integrity": false}, "x.flac"); !ok || warn != nil || issue.Code != "" {
 		t.Fatalf("关闭校验应直接放行：%v %#v %#v", ok, issue, warn)
-	}
-	if ok, msg, code := CheckIntegrityForIngest(core.Obj{"verify_integrity": false}, "x.flac"); !ok || msg != "" || code != "" {
-		t.Fatalf("CheckIntegrityForIngest 关闭时也应放行：%v %q %q", ok, msg, code)
-	}
-	if ok, msg := VerifyIntegrityForIngest(core.Obj{"verify_integrity": false}, "x.flac"); !ok || msg != "" {
-		t.Fatalf("VerifyIntegrityForIngest 关闭时也应放行：%v %q", ok, msg)
 	}
 
 	// 开启校验但 ffmpeg 不存在：按「无法判定」给出警告并继续入库，
 	// 不能因为缺工具把用户拦住（这是配置问题，不是文件问题）。
 	missing := filepath.Join(t.TempDir(), "no-such-ffmpeg")
-	ok, issue, warn = CheckIntegrityForIngestDetail(core.Obj{"ffmpeg_path": missing}, "x.flac")
+	ok, issue, warn := CheckIntegrityForIngestDetail(core.Obj{"ffmpeg_path": missing}, "x.flac")
 	if !ok || issue.Code != "" {
 		t.Fatalf("缺 ffmpeg 时应放行：%v %#v", ok, issue)
 	}

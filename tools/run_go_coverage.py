@@ -6,8 +6,9 @@
 Windows 上 npm 用 cmd.exe，没有 `$( )` 也没有 grep，同一条命令写不通用。这里用
 Python 拼参数，`npm run check:go` 与 CI 的 bash 版本行为一致。
 
-node_modules 里的 Go 代码（flatted 自带的替换实现）不属于本仓库，且会让
-`go test ./...` 卡住，统一按 EXCLUDED_PARTS 排除。
+包列表固定取 `./cmd/... ./internal/...`：node_modules 里的 Go 代码（flatted 自带的
+替换实现）不属于本仓库，用 `./...` 会把它拉进来并让 `go test` 卡住。EXCLUDED_PARTS
+只是兜底，防止以后有人把 go.mod 目录下别的东西挂进这两棵树。
 
 用法：
     python tools/run_go_coverage.py            # 跑测试 + 覆盖率门禁（targets 只告警）
@@ -31,7 +32,9 @@ EXCLUDED_PARTS = ("node_modules",)
 
 
 def go_list() -> list[str]:
-    out = subprocess.run(["go", "list", "./..."], cwd=ROOT, capture_output=True,
+    # 只列本仓库的包：`go list ./...` 会把 webapp/node_modules 里第三方自带的
+    # Go 代码（flatted 的 pkg/flatted）也算进来，那不是我们的代码。
+    out = subprocess.run(["go", "list", "./cmd/...", "./internal/..."], cwd=ROOT, capture_output=True,
                          text=True, check=True).stdout
     pkgs = [line.strip() for line in out.splitlines() if line.strip()]
     kept = [p for p in pkgs if not any(part in p.split("/") for part in EXCLUDED_PARTS)]

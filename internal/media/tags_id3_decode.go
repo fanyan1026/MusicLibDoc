@@ -162,16 +162,6 @@ var mp3SampleRates = map[int][3]int{
 	0: {11025, 12000, 8000},  // MPEG2.5
 }
 
-// EstimateMP3Duration 估算整首时长。
-//
-// 旧实现拿「读到的前 8 KiB」当整首音频长度算：128 kbps 的文件会算出约 0.5 秒，
-// 于是歌词时间轴清理把 duration+5 秒之后的整段歌词当成多余行删掉。
-// 现在用文件里的真实音频字节数，并优先读首帧的 Xing/Info 帧数（VBR 也准）。
-func EstimateMP3Duration(head []byte, audioBytes int64) float64 {
-	d, _ := estimateMP3Duration(head, audioBytes)
-	return d
-}
-
 // estimateMP3Duration 在返回时说明时长是不是头里声明的：
 // 只有 Xing/Info 的帧数算声明值；按文件大小算出来的只能当估算。
 func estimateMP3Duration(head []byte, audioBytes int64) (float64, bool) {

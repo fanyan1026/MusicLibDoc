@@ -44,7 +44,7 @@ func TestMergeScanKeepsManualStateAndDropsMissingFiles(t *testing.T) {
 		"/m/t4-vanished.flac": false,
 		"/m/t5-gone.flac":     false,
 	}
-	MergeScanWithCurrentFiles(cur, next, 100, fileExists)
+	mergeScanWithCurrentFiles(cur, next, 100, fileExists, nil)
 
 	tracks, _ := next["tracks"].(core.Obj)
 	t1, _ := tracks["t1"].(core.Obj)
@@ -95,7 +95,7 @@ func TestMergeScanWithCurrentUsesStat(t *testing.T) {
 	next := core.Obj{"tracks": core.Obj{
 		"t1": core.Obj{"id": "t1", "path": audio, "lrc_path": filepath.Join(dir, "song-new.lrc")},
 	}}
-	MergeScanWithCurrent(cur, next, 100)
+	mergeScanWithCurrentFiles(cur, next, 100, nil, nil)
 
 	t1, _ := next["tracks"].(core.Obj)["t1"].(core.Obj)
 	if core.Str(t1["lrc_path"]) != oldLrc {
@@ -114,7 +114,7 @@ func TestMergeScanMergesAlbumMeta(t *testing.T) {
 		"album_meta": core.Obj{"a1": core.Obj{"id": "100", "manual": true}},
 	}
 	next := core.Obj{"tracks": core.Obj{}, "albums": core.Obj{"a2": core.Obj{"id": "200"}}}
-	MergeScanWithCurrentFiles(cur, next, 100, map[string]bool{})
+	mergeScanWithCurrentFiles(cur, next, 100, map[string]bool{}, nil)
 
 	albums, _ := next["albums"].(core.Obj)
 	if core.Str(albums["a1"].(core.Obj)["id"]) != "100" {
@@ -125,7 +125,7 @@ func TestMergeScanMergesAlbumMeta(t *testing.T) {
 	}
 	// 没有 albums 的 next 也要被补上，否则前端读不到专辑名。
 	bare := core.Obj{"tracks": core.Obj{}}
-	MergeScanWithCurrentFiles(cur, bare, 100, map[string]bool{})
+	mergeScanWithCurrentFiles(cur, bare, 100, map[string]bool{}, nil)
 	if _, ok := bare["albums"].(core.Obj)["a1"]; !ok {
 		t.Fatalf("缺失 albums 时应新建并合入：%#v", bare["albums"])
 	}
@@ -152,7 +152,7 @@ func TestLrcPathExists(t *testing.T) {
 		// 路径没变：不该出现在结果里
 		"t3": core.Obj{"id": "t3", "lrc_path": "/same.lrc"},
 	}}
-	got, ok := LrcPathExists(snap, extra, nil)
+	got, ok := lrcExistsFromSnapshot(snap, extra, nil)
 	if !ok {
 		t.Fatal("未取消时应返回 true")
 	}
@@ -169,10 +169,10 @@ func TestLrcPathExists(t *testing.T) {
 		t.Fatal("路径没变时不应 stat")
 	}
 
-	if _, ok := LrcPathExists(snap, nil, nil); !ok {
+	if _, ok := lrcExistsFromSnapshot(snap, nil, nil); !ok {
 		t.Fatal("extra 为 nil 时应直接返回 true")
 	}
-	if got, ok := LrcPathExists(snap, extra, func() bool { return true }); ok || got != nil {
+	if got, ok := lrcExistsFromSnapshot(snap, extra, func() bool { return true }); ok || got != nil {
 		t.Fatalf("用户取消后应返回 (nil,false)，实际 %v %v", got, ok)
 	}
 }

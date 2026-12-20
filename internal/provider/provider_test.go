@@ -99,14 +99,15 @@ func TestSortCandidates(t *testing.T) {
 	}
 }
 
+// 判定实现在 core，这里只做一次跨包回归（provider 取封面时依赖它）。
 func TestLooksLikeImage(t *testing.T) {
-	if !LooksLikeImage([]byte{0xff, 0xd8, 0xff, 0xe0}) {
+	if !core.LooksLikeImage([]byte{0xff, 0xd8, 0xff, 0xe0}) {
 		t.Fatal("JPEG 头应识别为图片")
 	}
-	if !LooksLikeImage([]byte("\x89PNG\r\n\x1a\n\x00")) {
+	if !core.LooksLikeImage([]byte("\x89PNG\r\n\x1a\n\x00")) {
 		t.Fatal("PNG 头应识别为图片")
 	}
-	if LooksLikeImage([]byte("hello")) {
+	if core.LooksLikeImage([]byte("hello")) {
 		t.Fatal("普通文本不应识别为图片")
 	}
 }

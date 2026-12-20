@@ -27,7 +27,7 @@ func TestActAdoptLrcPicksOrphanFromDB(t *testing.T) {
 	if err := os.WriteFile(other, []byte("[00:01.00]无关"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DbWrite(func(db Obj) { db["orphans"] = []string{other, guess} }); err != nil {
+	if err := store.DbChange(func(_ Obj, ch *store.Change) { ch.SetMeta("orphans", []string{other, guess}) }); err != nil {
 		t.Fatal(err)
 	}
 	track := Obj{"path": audio, "title": "晴天"}

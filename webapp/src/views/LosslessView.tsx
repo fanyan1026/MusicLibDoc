@@ -53,6 +53,8 @@ export default function LosslessView() {
   const [reload, setReload] = useState(0);
   const [spectrum, setSpectrum] = useState<{ id: string; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // 加载失败与「确实没有曲目」是两种状态：不能都显示成空列表。
+  const [loadErr, setLoadErr] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -65,6 +67,7 @@ export default function LosslessView() {
     get<PageResp>(`/api/tracks/page?${params.toString()}`)
       .then((res) => {
         if (!alive) return;
+        setLoadErr("");
         setRows(res.tracks || []);
         setTotal(Number(res.total) || 0);
         const c = res.lossless_counts || {};
@@ -76,8 +79,9 @@ export default function LosslessView() {
           total: Number(c.total) || 0,
         });
       })
-      .catch(() => {
+      .catch((e) => {
         if (!alive) return;
+        setLoadErr((e as Error)?.message || "load failed");
         setRows([]);
         setTotal(0);
       });
@@ -138,7 +142,15 @@ export default function LosslessView() {
         ))}
       </div>
 
-      {!rows.length ? <Empty title={__t(filter === "unchecked" ? "所有曲目都检测过了" : "没有符合条件的曲目")} hint={__t("结论由扫描写入；没跑过就先扫描一次。")} /> : null}
+      {!rows.length && !loadErr ? <Empty title={__t(filter === "unchecked" ? "所有曲目都检测过了" : "没有符合条件的曲目")} hint={__t("结论由扫描写入；没跑过就先扫描一次。")} /> : null}
+      {loadErr ? (
+        <p className="muted" title={loadErr}>
+          {__t("读取失败，重新进入本页重试。")}{" "}
+          <button className="btn tiny ghost" onClick={() => setReload((n) => n + 1)}>
+            {__t("重试查询")}
+          </button>
+        </p>
+      ) : null}
 
       {rows.length ? (
         <div className="rows">

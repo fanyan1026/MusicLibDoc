@@ -30,7 +30,7 @@ func (s *Server) handleTracksPage(w http.ResponseWriter, r *http.Request) {
 	query := parseTrackPageQuery(r)
 	res, err := s.App.TracksPage(GatewayViewer(r), query)
 	if err != nil {
-		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), nil)
+		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), core.Obj{"detail": err.Error()})
 		return
 	}
 	tracks := make([]interface{}, 0, len(res.Tracks))

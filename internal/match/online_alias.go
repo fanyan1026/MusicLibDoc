@@ -144,6 +144,7 @@ func (r *aliasSuggest) lookup() {
 		wg.Add(1)
 		go func(a localArtistName) {
 			defer wg.Done()
+			defer store.RecoverLog("在线别名匹配", nil)
 			select {
 			case sem <- struct{}{}:
 			case <-r.ctx.Done():

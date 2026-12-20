@@ -22,14 +22,9 @@ func initFixTagsTestDB(t *testing.T) {
 func TestFixTagsUsesPlatformMetaNotFolderName(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-real"
-	if err := store.DbWrite(func(db Obj) {
-		albums, _ := db["albums"].(Obj)
-		if albums == nil {
-			albums = Obj{}
-			db["albums"] = albums
-		}
-		albums[aid] = Obj{"name": "真实专辑名", "artist": "真实歌手", "state": "auto",
-			"songs": []interface{}{Obj{"title": "无度"}}}
+	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.SetAlbum(aid, Obj{"name": "真实专辑名", "artist": "真实歌手", "state": "auto",
+			"songs": []interface{}{Obj{"title": "无度"}}})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,18 +67,13 @@ func TestFixTagsRefusesWithoutPlatformMeta(t *testing.T) {
 func TestFixTagsWritesMetaArtistValue(t *testing.T) {
 	initFixTagsTestDB(t)
 	p := filepath.Join(t.TempDir(), "song.mp3")
-	body := append(media.TextFrame("TIT2", "无度"), media.TextFrame("TPE1", "旧歌手")...)
+	body := append(media.TextFrameVersion(3, "TIT2", "无度"), media.TextFrameVersion(3, "TPE1", "旧歌手")...)
 	if err := os.WriteFile(p, id3v23(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	aid := "album-write"
-	if err := store.DbWrite(func(db Obj) {
-		albums, _ := db["albums"].(Obj)
-		if albums == nil {
-			albums = Obj{}
-			db["albums"] = albums
-		}
-		albums[aid] = Obj{"name": "真实专辑", "artist": "平台歌手"}
+	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+		ch.SetAlbum(aid, Obj{"name": "真实专辑", "artist": "平台歌手"})
 	}); err != nil {
 		t.Fatal(err)
 	}

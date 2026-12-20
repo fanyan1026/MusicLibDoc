@@ -302,6 +302,17 @@ func ToAnySlice(list []string) []interface{} {
 	return out
 }
 
+// Contains 报告 list 里是否有 v。albummeta 与 jobs 以前各写了一份逐字相同的
+// 版本，合并到这里，避免两处各自演化。
+func Contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
 // Version 是程序版本号的唯一来源；main / notify / httpapi 都以别名的形式引用。
 const Version = "2.3.21"
 

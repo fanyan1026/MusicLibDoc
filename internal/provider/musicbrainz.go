@@ -49,12 +49,6 @@ type mbSearch struct {
 	Artists []MBArtistHit `json:"artists"`
 }
 
-// MusicBrainzArtistCtx 查一个艺人的国家与地区（兼容旧调用）。
-func MusicBrainzArtistCtx(ctx context.Context, cfg Obj, name string) (string, string, error) {
-	info, err := MusicBrainzArtistInfoCtx(ctx, cfg, name)
-	return info.Country, info.Area, err
-}
-
 // luceneEscape 转义 Lucene 查询语法里的保留字符。艺人名里出现 & | ( ) : " 等
 // 符号时（如 "AC/DC"、"Simon & Garfunkel"），不转义会被解析成布尔/字段语法，
 // 轻则查不到，重则整条查询报错被当成「查询失败」。

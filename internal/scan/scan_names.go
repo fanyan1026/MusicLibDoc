@@ -24,7 +24,7 @@ func TitleFromStem(stem, tagArtist, dirArtist string) string {
 }
 
 func titleFromStem(stem, tagArtist, dirArtist string) string {
-	clean := stripTrackPrefix(stem)
+	clean := core.StripTrackPrefix(stem)
 	parts := strings.Split(clean, " - ")
 	if len(parts) >= 2 {
 		last := strings.TrimSpace(parts[len(parts)-1])
@@ -41,30 +41,15 @@ func titleFromStem(stem, tagArtist, dirArtist string) string {
 	return stem
 }
 
-func stripTrackPrefix(stem string) string {
-	s := strings.TrimSpace(stem)
-	if trackNoRe.MatchString(s) {
-		if after := strings.TrimSpace(trackNoRe.ReplaceAllString(s, "")); after != "" {
-			return after
-		}
-	}
-	if trackNoHeadRe.MatchString(s) {
-		if after := strings.TrimSpace(trackNoHeadRe.ReplaceAllString(s, "")); after != "" {
-			return after
-		}
-	}
-	return s
-}
-
 func AudioNameKey(name string) string {
 	s := core.ToSimplified(strings.TrimSpace(name))
 	s = anyBracketRe.ReplaceAllString(s, "")
-	// trackNoRe 和 trackNoHeadRe 都可能把 "707 "（数字+末尾空格）当成前缀删掉。
+	// core.TrackNoRe 和 core.TrackNoHeadRe 都可能把 "707 "（数字+末尾空格）当成前缀删掉。
 	// 只有替换后还有实质内容时才接受，避免 "707 (伴奏)" 被删空。
-	if after := trackNoRe.ReplaceAllString(s, ""); strings.TrimSpace(after) != "" {
+	if after := core.TrackNoRe.ReplaceAllString(s, ""); strings.TrimSpace(after) != "" {
 		s = after
 	}
-	if after := trackNoHeadRe.ReplaceAllString(s, ""); strings.TrimSpace(after) != "" {
+	if after := core.TrackNoHeadRe.ReplaceAllString(s, ""); strings.TrimSpace(after) != "" {
 		s = after
 	}
 	s = nameJunkRe.ReplaceAllString(s, "")
@@ -84,7 +69,7 @@ func audioNameOf(s string) audioName {
 	if k := AudioNameKey(s); k != "" {
 		return audioName{key: k}
 	}
-	return audioName{blank: strings.TrimSpace(trackNoRe.ReplaceAllString(s, ""))}
+	return audioName{blank: strings.TrimSpace(core.TrackNoRe.ReplaceAllString(s, ""))}
 }
 
 // same 是 SameAudioName 的比较部分：两个 key 都已算好，只做字符串判断。
@@ -267,12 +252,6 @@ var rootDirNames = map[string]bool{
 	"欧美": true, "大陆": true, "港台": true, "内地": true, "外文": true, "外语": true,
 	"群星": true, "Various Artists": true, "various artists": true, "artists": true, "artist": true,
 	"singer": true, "singers": true, "单曲": true, "合辑": true, "专辑": true, "album": true, "albums": true,
-}
-
-// IsVariousArtist 识别「群星 / Various Artists」这类合辑占位歌手。
-// 合辑里单曲标签写群星是常态，不应用文件夹名去判它「不符」。
-func IsVariousArtist(name string) bool {
-	return parseArtist(name).Kind == "various"
 }
 
 func LooksLikeAlbumFolder(name string) bool {
@@ -499,50 +478,6 @@ func NumeralToDigits(s string) string {
 		}
 		return fmt.Sprintf("%d", tens*10+ones)
 	})
-}
-
-func albumKey(s string) string {
-	base := NumeralToDigits(CleanAlbumName(s))
-	return groupKeyRe.ReplaceAllString(strings.ToLower(base), "")
-}
-
-func sameAlbumName(a, b string) bool {
-	ka, kb := albumKey(a), albumKey(b)
-	if ka == "" || kb == "" {
-		return false
-	}
-	if ka == kb || strings.Contains(ka, kb) || strings.Contains(kb, ka) {
-		return true
-	}
-	if utf8.RuneCountInString(ka) < 4 || utf8.RuneCountInString(kb) < 4 {
-		return false
-	}
-	return simRatio(ka, kb) >= 0.8
-}
-
-// simRatio 近似 difflib.SequenceMatcher.ratio：2*LCS/(len(a)+len(b))。
-func simRatio(a, b string) float64 {
-	ra, rb := []rune(a), []rune(b)
-	if len(ra) == 0 || len(rb) == 0 {
-		return 0
-	}
-	la, lb := len(ra), len(rb)
-	dp := make([][]int, la+1)
-	for i := range dp {
-		dp[i] = make([]int, lb+1)
-	}
-	for i := 1; i <= la; i++ {
-		for j := 1; j <= lb; j++ {
-			if ra[i-1] == rb[j-1] {
-				dp[i][j] = dp[i-1][j-1] + 1
-			} else if dp[i-1][j] >= dp[i][j-1] {
-				dp[i][j] = dp[i-1][j]
-			} else {
-				dp[i][j] = dp[i][j-1]
-			}
-		}
-	}
-	return 2 * float64(dp[la][lb]) / float64(la+lb)
 }
 
 // ---------------- 歌手归一化 ----------------

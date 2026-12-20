@@ -45,27 +45,14 @@ func neteaseResolveFixture() *httptest.Server {
 }
 
 func TestAlbumMetaPureHelpers(t *testing.T) {
-	if !contains([]string{"a", "b"}, "b") {
+	if !core.Contains([]string{"a", "b"}, "b") {
 		t.Fatal("contains 命中失败")
 	}
-	if contains([]string{"a", "b"}, "c") {
+	if core.Contains([]string{"a", "b"}, "c") {
 		t.Fatal("contains 不应命中")
 	}
-	if contains(nil, "a") {
+	if core.Contains(nil, "a") {
 		t.Fatal("空列表不应命中")
-	}
-
-	if got := atoi4("2006"); got != 2006 {
-		t.Fatalf("atoi4(2006)=%d", got)
-	}
-	if got := atoi4("2006-05-01"); got != 2006 {
-		t.Fatalf("atoi4 应只取前四位：%d", got)
-	}
-	if got := atoi4("20"); got != 0 {
-		t.Fatalf("不足四位应返回 0：%d", got)
-	}
-	if got := atoi4("abcd"); got != 0 {
-		t.Fatalf("非数字应返回 0：%d", got)
 	}
 
 	meta := SongsMetaAny([]SongMeta{{ID: "s1", Name: "晴天", Duration: 269}, {ID: "s2", Name: "七里香", Duration: 299}})
@@ -514,13 +501,5 @@ func TestCandidatesPayloadMissingTrack(t *testing.T) {
 
 	if _, err := CandidatesPayload(Obj{}, Obj{"track_id": "不存在"}); err == nil {
 		t.Fatal("曲目不存在应返回错误")
-	}
-}
-
-func TestScrapeAudioTagsForWrapper(t *testing.T) {
-	// 空来源：什么都不做，也不应 panic
-	if tagged, covers, saveFailed, cancelled := ScrapeAudioTagsFor(nil, Obj{}, nil, func(Obj) bool { return true }, nil, true); tagged != 0 ||
-		covers != 0 || saveFailed != 0 || cancelled {
-		t.Fatalf("空来源应全部为 0：%d/%d/%d/%v", tagged, covers, saveFailed, cancelled)
 	}
 }

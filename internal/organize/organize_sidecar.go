@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -124,7 +125,7 @@ func copySidecar(src, dst string) error {
 		}
 		return &srcReadError{err: err}
 	}
-	part, err := uniquePartPath(dst)
+	part, err := reservePartPath(dst)
 	if err != nil {
 		return err
 	}
@@ -143,8 +144,10 @@ func copySidecar(src, dst string) error {
 // 才出现的同名目标。placeSidecars 的 Stat 检查与这里的发布之间存在竞态：
 // 用户/其他任务可能在两步之间创建同名歌词或封面，直接 Rename 会覆盖它。
 //
-// 优先用硬链接（原子地“目标不存在才成功”）；文件系统不支持硬链接时，
-// 退回 O_EXCL 创建再复制，至少保证不会覆盖已有目标。
+// 优先用硬链接（原子地“目标不存在才成功”）。文件系统不支持硬链接时，先把内容
+// 完整复制到同目录的临时名并 fsync，再发布：绝不在复制前占用最终名。旧实现用
+// O_EXCL 直接建 final 再复制，进程在复制途中被杀就在正式文件名下留下一个截断
+// 文件，后续整理会把它当“已存在的目标”跳过，用户视角是文件坏了（r22 审核轮 P2-03）。
 func publishNoReplace(part, dst string) error {
 	if err := os.Link(part, dst); err == nil {
 		_ = os.Remove(part)
@@ -152,6 +155,16 @@ func publishNoReplace(part, dst string) error {
 	} else if errors.Is(err, fs.ErrExist) {
 		return err
 	}
+	if err := copyThenPublish(part, dst); err != nil {
+		return err
+	}
+	_ = os.Remove(part)
+	return nil
+}
+
+// copyThenPublish 是不支持硬链接时的回退：内容先落到同目录临时名并 fsync，
+// 再原子发布。发布失败时临时文件会被清掉，正式名始终保持“不存在”或“完整”。
+func copyThenPublish(part, dst string) error {
 	st, err := os.Stat(part)
 	if err != nil {
 		return err
@@ -161,23 +174,52 @@ func publishNoReplace(part, dst string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, st.Mode()) // #nosec G304 -- dst 由 placeSidecars 生成并已做目录校验
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".mldpublish-*")
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(out, in)
-	closeErr := out.Close()
-	if copyErr != nil {
-		_ = os.Remove(dst)
-		return copyErr
+	tmpName := tmp.Name()
+	if err := fillPublishTemp(tmp, in, st.Mode()); err != nil {
+		_ = os.Remove(tmpName)
+		return err
 	}
-	if closeErr != nil {
-		_ = os.Remove(dst)
-		return closeErr
+	if err := os.Link(tmpName, dst); err == nil {
+		_ = os.Remove(tmpName)
+		return nil
+	} else if errors.Is(err, fs.ErrExist) {
+		_ = os.Remove(tmpName)
+		return err
 	}
-	_ = os.Remove(part)
+	// 连硬链接都不支持：只剩改名可用。改名之前确认目标不存在，
+	// Windows 的改名本身也会拒绝覆盖已存在目标。
+	if _, serr := os.Stat(dst); serr == nil {
+		_ = os.Remove(tmpName)
+		return fs.ErrExist
+	}
+	if err := os.Rename(tmpName, dst); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
 	return nil
 }
+
+// fillPublishTemp 把 src 写进已打开的临时文件并落盘，任何一步失败都关掉句柄。
+func fillPublishTemp(tmp *os.File, src *os.File, mode fs.FileMode) error {
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := io.Copy(tmp, src); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	return tmp.Close()
+}
+
 func conflictNote(conflict string) string {
 	switch conflict {
 	case "exists":
@@ -212,6 +254,23 @@ func backupPath(dst string) (string, error) {
 		return "", err
 	}
 	return name, nil
+}
+
+// linkBackup 用硬链接给 src 建一个备份名，src 原样保留。
+// 返回 linked=false 表示该平台/文件系统不支持“旧文件不动建备份”，调用方退回
+// 「改名」。Windows 上即使链接成功，后续 rename 也顶替不了已存在目标，因此直接
+// 按不支持处理。
+func linkBackup(src, dst string) (bool, error) {
+	if runtime.GOOS == "windows" {
+		return false, nil
+	}
+	if err := os.Link(src, dst); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return false, err
+		}
+		return false, nil
+	}
+	return true, nil
 }
 
 // srcReadError 标记「源文件读不了」：调用方要按源目录给授权提示，

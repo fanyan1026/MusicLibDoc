@@ -18,6 +18,7 @@ const (
 	MusicLibMemLimit     = "MUSICLIB_MEM_LIMIT"
 	MusicLibStore        = "MUSICLIB_STORE"
 	MusicLibTagStageCopy = "MUSICLIB_TAG_STAGE_COPY"
+	MusicLibScanPace     = "MUSICLIB_SCAN_PACE"
 
 	// 部署相关的容量/缓存参数。默认值不变，只有显式设置环境变量时才覆盖。
 	PlayCacheMaxMB       = "MUSICLIB_PLAYCACHE_MAX_MB"
@@ -32,4 +33,6 @@ const (
 	MLDErOfsDir       = "MLD_EROFS_DIR"
 	DSDSampleDir      = "DSD_SAMPLE_DIR"
 	MusicLibDocParity = "MUSICLIBDOC_PARITY"
+	MLDCPUProfile     = "MLD_CPUPROF"
+	MLDCPUProfileSecs = "MLD_CPUPROF_SECS"
 )

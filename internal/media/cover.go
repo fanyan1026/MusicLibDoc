@@ -202,12 +202,6 @@ func coverGenUnlock(e *coverLockEntry) {
 	coverGenMu.Unlock()
 }
 
-// ThumbGC 在版本标记变化时清理旧缩略图：只删 32/64 位 hex 命名的 .jpg（缩略图），
-// embedded-*.jpg 等内嵌封面落地文件不受影响。版本标记一致时只是一次小文件读取。
-func ThumbGC() {
-	ThumbGCBefore(time.Now())
-}
-
 // ThumbGCBefore 只删 cutoff 之前生成的旧缩略图。启动时服务已经先开始监听，
 // 如果这期间按新版本生成了同目录缩略图，不能把它们当成上一版一起删掉。
 func ThumbGCBefore(cutoff time.Time) {
@@ -311,13 +305,6 @@ func finishCoverThumb(src, dst string, width int) bool {
 		return false
 	}
 	return true
-}
-
-// ThumbnailJPEG 把内嵌封面缩到 240px 宽，返回可直接落盘的小 JPEG。
-// 扫描阶段遇到大于 200KB 的内嵌封面时不再把整张原图塞进扫描期的封面暂存表：
-// 上千首曲目的内嵌图会把内存撑爆，而界面本来就只用缩略图。
-func ThumbnailJPEG(data []byte) []byte {
-	return ThumbnailJPEGWidth(data, CoverThumbWidth)
 }
 
 // ThumbnailJPEGWidth 按指定宽度生成 JPEG：宽度超过目标才缩小，小图不放大但会重新

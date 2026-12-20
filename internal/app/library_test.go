@@ -143,7 +143,7 @@ func TestTracksAndTrackViewerProjection(t *testing.T) {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	t.Cleanup(func() {
-		_ = store.UpdateTracks(func(tracks core.Obj) { delete(tracks, "t-view") })
+		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) { ch.DelTrack("t-view") })
 	})
 
 	s := New()

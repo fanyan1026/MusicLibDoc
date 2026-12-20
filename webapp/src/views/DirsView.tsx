@@ -51,6 +51,8 @@ export default function DirsView() {
   const [known, setKnown] = useState<Record<string, Track>>({});
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(false);
+  // 列表请求失败不能当「目录为空」：留错误态与重试入口，否则用户会以为曲目丢了。
+  const [loadErr, setLoadErr] = useState("");
   // 专辑页用绝对路径（al.dir）比较，所以跳转时要带曲目记录里的原始绝对目录，
   // 不能直接传这里去掉前导斜杠的相对目录。
   const absDir = useMemo(() => {
@@ -87,6 +89,7 @@ export default function DirsView() {
         .then((res) => {
           if (!alive) return;
           const list = res.tracks || [];
+          setLoadErr("");
           setItems(list);
           setTotal(Number(res.total) || 0);
           setKnown((prev) => {
@@ -97,8 +100,9 @@ export default function DirsView() {
             return next;
           });
         })
-        .catch(() => {
+        .catch((e) => {
           if (!alive) return;
+          setLoadErr((e as Error)?.message || "load failed");
           setItems([]);
           setTotal(0);
         })
@@ -263,7 +267,15 @@ export default function DirsView() {
       </div>
 
       {!albums.length ? <Empty title={__t("曲库还是空的")} hint={__t("先在「设置面板」填音乐库路径，再点「扫描音乐库」。")} /> : null}
-      {albums.length && !items.length && !loading ? <Empty title={__t("这个目录下没有匹配的曲目")} hint={__t(dir ? "换一个目录，或清空搜索词。" : "清空搜索词试试。")} /> : null}
+      {albums.length && !items.length && !loading && !loadErr ? <Empty title={__t("这个目录下没有匹配的曲目")} hint={__t(dir ? "换一个目录，或清空搜索词。" : "清空搜索词试试。")} /> : null}
+      {loadErr ? (
+        <p className="muted" title={loadErr}>
+          {__t("读取失败，重新进入本页重试。")}{" "}
+          <button className="btn tiny ghost" onClick={() => setReload((n) => n + 1)}>
+            {__t("重试查询")}
+          </button>
+        </p>
+      ) : null}
 
       {shown.length ? (
         <table className="table tracks">

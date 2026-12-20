@@ -101,7 +101,7 @@ func TestFinalizeLyricTextModes(t *testing.T) {
 func TestStandardizeBilingualModeStdNoChange(t *testing.T) {
 	text := "[ti:歌]\n[00:10.00]我们在一起的时光\n[00:10.30]We are together now\n"
 	p := ParseText(text)
-	out, changed := StandardizeBilingualMode(p, bilingualGap, "std")
+	out, changed := StandardizeBilingualMode(p, BilingualGap, "std")
 	if changed != 0 {
 		t.Fatalf("标准模式不该报改动：%d", changed)
 	}
@@ -113,19 +113,19 @@ func TestStandardizeBilingualModeStdNoChange(t *testing.T) {
 func TestBilingualProblemsListsNonOkPairs(t *testing.T) {
 	// 中文在上、英文在下：顺序反了，交错模式必须调过来
 	entries := ParseText("[00:10.00]我们在一起的时光\n[00:10.30]We are together now\n").Entries
-	probs := BilingualProblems(entries, bilingualGap)
+	probs := BilingualProblems(entries, BilingualGap)
 	if len(probs) != 1 || probs[0].Kind != "order" {
 		t.Fatalf("中文在上应报 order：%+v", probs)
 	}
 	// 英文在上、中文在下但时间差超过容差：要报 gap（提示时间不同步）
 	entries = ParseText("[00:10.00]We are together now\n[00:10.30]我们在一起的时光\n").Entries
-	probs = BilingualProblems(entries, bilingualGap)
+	probs = BilingualProblems(entries, BilingualGap)
 	if len(probs) != 1 || probs[0].Kind != "gap" {
 		t.Fatalf("时间差超过容差应报 gap：%+v", probs)
 	}
 	// 完全同时间、英文在前：规范写法，不算问题
 	entries = ParseText("[00:10.00]We are together now\n[00:10.00]我们在一起的时光\n").Entries
-	if probs := BilingualProblems(entries, bilingualGap); len(probs) != 0 {
+	if probs := BilingualProblems(entries, BilingualGap); len(probs) != 0 {
 		t.Fatalf("同时间英文在上不该报问题：%+v", probs)
 	}
 }

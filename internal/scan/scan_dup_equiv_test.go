@@ -65,7 +65,7 @@ func TestDuplicateLyricsMatchesNaive(t *testing.T) {
 			"lrc_path": "x.lrc", "lrc_fp": "same",
 		})
 	}
-	got := DuplicateLyrics(tracks)
+	got := duplicateLyrics(tracks)
 	want := naiveDupHits(tracks)
 	if len(got) != len(want) {
 		t.Fatalf("命中数不一致：新实现 %d 条，参考实现 %d 条", len(got), len(want))

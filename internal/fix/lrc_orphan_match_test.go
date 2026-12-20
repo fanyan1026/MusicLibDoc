@@ -28,7 +28,7 @@ func orphanSetup(t *testing.T, names ...string) (string, string) {
 		}
 		orphans = append(orphans, p)
 	}
-	if err := store.DbWrite(func(db Obj) { db["orphans"] = orphans }); err != nil {
+	if err := store.DbChange(func(_ Obj, ch *store.Change) { ch.SetMeta("orphans", orphans) }); err != nil {
 		t.Fatal(err)
 	}
 	return dir, audio
@@ -60,7 +60,7 @@ func TestFindOrphanLrcExactSingleCharStillWorks(t *testing.T) {
 	if err := os.WriteFile(lrc, []byte("[00:01.00]x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DbWrite(func(db Obj) { db["orphans"] = []string{lrc} }); err != nil {
+	if err := store.DbChange(func(_ Obj, ch *store.Change) { ch.SetMeta("orphans", []string{lrc}) }); err != nil {
 		t.Fatal(err)
 	}
 	if got := findOrphanLrcForTrack(Obj{"path": audio}); got != lrc {

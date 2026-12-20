@@ -473,20 +473,10 @@ type Progress struct {
 // ProgressFunc 报告扫描进度；done/total 用于进度条，Progress 用于文案。
 type ProgressFunc func(done, total int, p Progress)
 
-// ScanLibrary 是全库入口，保持「返回前已 flush」的调用约定。
-func ScanLibrary(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, false, false)
-}
-
 // ScanLibraryDeferred 供任务层使用：封面暂存与 pin 随结果返回，确认提交后再 flush。
 // 该入口启用扫描断点续扫（仅全库任务，局部 watch 扫描不使用断点）。
 func ScanLibraryDeferred(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
 	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true, true)
-}
-
-// ScanLibraryIn 只遍历 roots 指定的目录，并在返回前按旧约定处理封面。
-func ScanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, false, false)
 }
 
 // ScanLibraryInDeferred 是局部扫描的延迟封面提交版本。

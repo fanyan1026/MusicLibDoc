@@ -12,34 +12,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
-func TestAnalyzeDirectLyricPrefersLocalDuration(t *testing.T) {
-	// 平台曲目 240s，本地剪辑版 100s；歌词最后一行在 90s。
-	// 用平台时长算会判覆盖不足，用本地时长才算覆盖正常。
-	text := "[00:00.00]1\n[00:10.00]2\n[00:20.00]3\n[00:30.00]4\n[00:40.00]5\n" +
-		"[00:50.00]6\n[00:60.00]7\n[00:70.00]8\n[00:80.00]9\n[00:90.00]10"
-	track := Obj{"duration": 100.0}
-
-	if q := core.AnalyzeLyric(text, track, 240.0); core.TimelineOK(q) {
-		t.Fatalf("平台时长应判覆盖不足，实际 coverage=%.2f tail=%.1f", q.Coverage, q.TailGap)
-	}
-	q := match.AnalyzeDirectLyric(text, track, 240.0)
-	if !core.TimelineOK(q) {
-		t.Fatalf("本地时长应判覆盖正常，实际 coverage=%.2f tail=%.1f", q.Coverage, q.TailGap)
-	}
-	if q.Duration != 100.0 {
-		t.Fatalf("评估应使用本地时长 100，实际 %v", q.Duration)
-	}
-}
-
-func TestAnalyzeDirectLyricFallsBackToPlatformDuration(t *testing.T) {
-	text := "[00:00.00]1\n[00:90.00]2"
-	track := Obj{}
-	q := match.AnalyzeDirectLyric(text, track, 240.0)
-	if q.Duration != 240.0 {
-		t.Fatalf("本地时长缺失时应回退平台时长 240，实际 %v", q.Duration)
-	}
-}
-
 func TestApplyLyricReviewMarksAndClears(t *testing.T) {
 	rec := Obj{}
 	jobs.ApplyLyricReview(rec, &match.PickResult{How: "direct_lowcov", Quality: Quality{Coverage: 0.4, TailGap: 75}})
@@ -286,7 +258,7 @@ func TestScoreCandidateCanonicalizesLanguageTags(t *testing.T) {
 			same := core.ScoreCandidatePy(track, &cand)
 			track["title"] = tt.mismatch
 			mismatch := core.ScoreCandidatePy(track, &cand)
-			if want := core.MathRound1(same * 0.7); mismatch != want {
+			if want := core.Round1(same * 0.7); mismatch != want {
 				t.Fatalf("同义语言标签得分 %.1f，异义标签得分 %.1f，应为 %.1f", same, mismatch, want)
 			}
 		})

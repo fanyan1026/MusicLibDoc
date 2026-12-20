@@ -9,9 +9,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-// NewChange 创建一个空的显式变更集。
-func NewChange() *Change { return newChange() }
-
 func (c *Change) ensure() {
 	if c.Tracks == nil {
 		c.Tracks = map[string]*core.Obj{}

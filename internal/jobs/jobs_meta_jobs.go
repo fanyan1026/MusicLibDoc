@@ -296,7 +296,7 @@ func (r *verifyRun) verifyOne(i int, id string) {
 	// base 必须在 CheckTrack 之前取：识别出的 instrumental 是在 rec 上
 	// 原地改的，先 CopyObj 会把这条结论丢掉，三方合并时又按「任务没改
 	// 这个字段」回退库里的旧值。
-	base := CopyObj(rec)
+	base := core.CopyObj(rec)
 	res := CheckTrack(rec, r.cfg, 5, 2, 0.3, 0.55)
 	if b, ok := res["instrumental"].(bool); ok && b {
 		rec["instrumental"] = true

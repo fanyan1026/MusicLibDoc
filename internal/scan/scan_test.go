@@ -170,33 +170,6 @@ func TestNumeralToDigits(t *testing.T) {
 	}
 }
 
-func TestAlbumKeyAndSameName(t *testing.T) {
-	if !sameAlbumName("Album (Deluxe)", "Album") {
-		t.Fatal("豪华版与普通版应视为同名专辑")
-	}
-	if sameAlbumName("晴天", "夜曲") {
-		t.Fatal("不同专辑不应同名")
-	}
-	if got := albumKey("Album (Deluxe)"); got == "" {
-		t.Fatal("albumKey 不应为空")
-	}
-}
-
-func TestSimRatio(t *testing.T) {
-	if got := simRatio("abc", "abc"); got != 1.0 {
-		t.Fatalf("相同字符串相似度=%v", got)
-	}
-	if got := simRatio("abc", "xyz"); got != 0.0 {
-		t.Fatalf("完全不同相似度=%v", got)
-	}
-	if got := simRatio("", "abc"); got != 0.0 {
-		t.Fatalf("空串相似度=%v", got)
-	}
-	if got := simRatio("abcd", "abxd"); got < 0.7 || got > 0.8 {
-		t.Fatalf("部分相同相似度=%v", got)
-	}
-}
-
 func TestLooksLikeAlbumFolder(t *testing.T) {
 	for _, name := range []string{"CD1", "Disc 2", "2004 - Album", "音乐", ""} {
 		if !LooksLikeAlbumFolder(name) {

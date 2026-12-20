@@ -132,7 +132,7 @@ func retryAfterDelay(resp *http.Response, def time.Duration) time.Duration {
 
 // 管理员可能在运行时反复改代理，缓存必须有上限，否则每个代理字符串都会
 // 永久留下一个 Client 和它的空闲连接池。超过上限按最久未使用淘汰。
-const providerClientCacheMax = 8
+const ClientCacheMax = 8
 
 var (
 	clientMu    sync.Mutex
@@ -151,7 +151,7 @@ func touchClient(key string) {
 }
 
 func evictClientsLocked() {
-	for len(clientCache) >= providerClientCacheMax && len(clientOrder) > 0 {
+	for len(clientCache) >= ClientCacheMax && len(clientOrder) > 0 {
 		old := clientOrder[0]
 		clientOrder = clientOrder[1:]
 		if c := clientCache[old]; c != nil {
@@ -237,6 +237,7 @@ func WithCtx(cfg Obj, ctx context.Context) (Obj, func()) {
 	return cp, func() { requestCtxs.Delete(key) }
 }
 
+// ctxOf 从 cfg 取回任务上下文；未绑定任务时等价于 context.Background()。
 func ctxOf(cfg Obj) context.Context {
 	if cfg != nil {
 		if key, ok := cfg[requestCtxKey].(string); ok {
@@ -248,6 +249,29 @@ func ctxOf(cfg Obj) context.Context {
 		}
 	}
 	return context.Background()
+}
+
+// SearchBudget 是单次曲目检索的总预算。网易这类源一次检索会叠「两档接口 ×
+// 三个 CDN × 两轮标题变体」，每层各自重试 2 次、每次 8 秒，风控/网络抖动时
+// 单曲能把任务槽占住几分钟。这里在任务上下文上再叠一层总时限：超时后同一源
+// 剩下的请求全部立刻返回（任务取消仍然可以更早打断）。
+const SearchBudget = 20 * time.Second
+
+// WithSearchBudget 返回带「任务 ctx + 检索预算」的 cfg 浅克隆以及清理函数。
+// 用法：scfg, done := WithSearchBudget(cfg); defer done()。
+func WithSearchBudget(cfg Obj) (Obj, func()) {
+	ctx, cancel := context.WithTimeout(ctxOf(cfg), SearchBudget)
+	key := fmt.Sprintf("ctx-%d-%d", atomic.AddUint64(&requestCtxSeq, 1), time.Now().UnixNano())
+	requestCtxs.Store(key, ctx)
+	cp := make(Obj, len(cfg)+1)
+	for k, v := range cfg {
+		cp[k] = v
+	}
+	cp[requestCtxKey] = key
+	return cp, func() {
+		requestCtxs.Delete(key)
+		cancel()
+	}
 }
 
 func ContextErr(cfg Obj) error {

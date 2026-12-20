@@ -53,7 +53,8 @@ func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
 
 // spectrumCache 是按「曲目 id + 文件签名 + 段号」缓存的谱面，只服务 /api/track/spectrum。
 // 单条 JSON 约 6KB（512 点 × 2 个数组），200 条约 1.2MB，上限放在这里刚好。
-// 界面不走这条接口，所以这份缓存在典型使用下不会命中；跟着接口一起删或一起留。
+// 前端「无损体检 → 单帧」页签会调这个接口（components/spectrum.tsx），同一首拖动
+// 段号时会重复请求，缓存命中是真实存在的；不要按“界面不用”把它删掉。
 const spectrumCacheMax = 200
 
 var (

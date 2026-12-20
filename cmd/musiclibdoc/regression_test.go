@@ -124,7 +124,7 @@ func id3v23(body []byte) []byte {
 
 func TestRewriteMP3KeepsTXXXLyricUnlessDropping(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "txxx.mp3")
-	body := append(media.TextFrame("TIT2", "测试曲"), media.TXXXFrame("LYRICS", "第一句\n第二句")...)
+	body := append(media.TextFrameVersion(3, "TIT2", "测试曲"), media.TXXXFrame("LYRICS", "第一句\n第二句")...)
 	if err := os.WriteFile(p, id3v23(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

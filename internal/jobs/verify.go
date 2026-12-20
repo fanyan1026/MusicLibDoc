@@ -12,7 +12,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 var (
@@ -21,11 +20,6 @@ var (
 	vInstrRe   = regexp.MustCompile(`(?i)纯音乐|暂无歌词|无歌词|没有填词|没填词|请欣赏|請欣賞|instrumental|no ?lyrics`)
 	vTimeTagRe = regexp.MustCompile(`\[[^\]]*\]`)
 )
-
-// VerifySongKey 等价 verify._song_key：去掉 (Taylor's Version) 这类括注再归一。
-func VerifySongKey(title string) string {
-	return core.VerifySongKey(title)
-}
 
 // VerifyBodyText 把 LRC 或纯正文统一成「一句一行」。
 func VerifyBodyText(text string) string {
@@ -180,7 +174,7 @@ func CheckTrack(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64
 	if topN <= 0 {
 		topN = 2
 	}
-	minScore := store.CfgInt(cfg, "min_match_score")
+	minScore := core.CfgInt(cfg, "min_match_score")
 	if minScore <= 0 {
 		minScore = 65
 	}

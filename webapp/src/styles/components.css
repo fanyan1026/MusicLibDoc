@@ -22,6 +22,14 @@
   border-radius: 6px;
 }
 
+/* 用链接当按钮时不要浏览器默认下划线，否则「下载失败目录清单」这类看着像正文。 */
+a.btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .btn.ghost {
   background: transparent;
   border-color: transparent;
@@ -926,6 +934,18 @@
 .job-card-head strong,
 .job-card-head .muted {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 任务条第二行：当前处理的文件名。固定一行高 + 省略号，
+   否则文件名长短不同会让整张卡片（以及下面的进度条）上下跳。 */
+.jobbar-note {
+  height: 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

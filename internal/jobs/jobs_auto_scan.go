@@ -43,6 +43,9 @@ func (a *autoRun) scanStage() bool {
 	if a.dryRun {
 		scanCfg["write_instrumental_lrc"] = false
 	}
+	// 降权要盖住扫描之后的收尾判重与写库，所以放在这里整体 defer。
+	restorePrio := scan.StartScanPriority(scanCfg)
+	defer restorePrio()
 	res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot(), a.full, func(i, total int, p scan.Progress) {
 		if total > 0 {
 			tickScanProgress(j, i*30/total, p)
@@ -105,7 +108,7 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 		return false
 	}
 	if a.dryRun {
-		if err := scan.ClearScanCheckpoint(); err != nil {
+		if err := store.ClearScanCheckpoint(); err != nil {
 			j.LogC("warn", "扫描断点清理失败："+err.Error(), "scan_checkpoint_clear_failed")
 		}
 	}
@@ -228,7 +231,7 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 	// 必须清掉「无内嵌封面 / 读取失败」等负缓存，否则旧结论会继续
 	// 让 /api/cover 走兜底或直接跳过新封面。
 	scan.CoverClear()
-	if err := scan.ClearScanCheckpoint(); err != nil {
+	if err := store.ClearScanCheckpoint(); err != nil {
 		j.LogC("warn", "曲库已更新，但扫描断点清理失败："+err.Error(), "scan_checkpoint_clear_failed")
 	}
 	return true

@@ -9,7 +9,6 @@ package jobs
 
 import (
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -176,6 +175,7 @@ func runLosslessItems(j *Job, items []losslessItem, sink *losslessSink, ffmpegPa
 		go func(it losslessItem) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer store.RecoverLog("无损检测", nil)
 			sink.process(ffmpegPath, ffprobePath, it, len(items))
 		}(it)
 	}
@@ -265,11 +265,11 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 		})
 		return
 	}
-	rec := CopyObj(it.base)
+	rec := core.CopyObj(it.base)
 	rec["lossless"] = verdictObj(v, it.sig)
 	// 判成有损才挂问题；其余结论只作为字段展示，不推进「待处理」列表。
 	if v.Level == lossless.LevelFake {
-		scan.AddIssue(rec, "fake_lossless", "major", losslessDetail(v), "", core.Obj{"cutoff_hz": round1(v.CutoffHz)})
+		scan.AddIssue(rec, "fake_lossless", "major", losslessDetail(v), "", core.Obj{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
 	} else {
 		scan.DropIssue(rec, "fake_lossless")
 	}
@@ -368,10 +368,10 @@ func verdictObj(v lossless.Verdict, sig string) core.Obj {
 	}
 	return core.Obj{
 		"level":       v.Level,
-		"cutoff_hz":   round1(v.CutoffHz),
-		"nyquist_hz":  round1(v.NyquistHz),
-		"cliff_db":    round1(v.CliffDB),
-		"hf_db":       round1(v.HFAttenuationDB),
+		"cutoff_hz":   core.Round1NonNeg(v.CutoffHz),
+		"nyquist_hz":  core.Round1NonNeg(v.NyquistHz),
+		"cliff_db":    core.Round1NonNeg(v.CliffDB),
+		"hf_db":       core.Round1NonNeg(v.HFAttenuationDB),
 		"eff_bits":    v.EffectiveBits,
 		"channel":     v.Channel,
 		"channels":    v.ContainerChannels,
@@ -461,11 +461,4 @@ func resolveFFprobe(ffmpegPath string, org core.Obj) string {
 	// 找不到就如实返回空串：编一个「同目录/ffprobe」出来会让调用方的
 	// 「== ""」判断失效，错误推迟到真正执行时才暴露，还每次请求都试一遍不存在的路径。
 	return ""
-}
-
-func round1(f float64) float64 {
-	if f < 0 {
-		return -1
-	}
-	return math.Round(f*10) / 10
 }

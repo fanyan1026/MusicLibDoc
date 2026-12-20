@@ -208,11 +208,11 @@ func TestProviderClientCache(t *testing.T) {
 	}
 
 	// 灌满缓存：条目数不得超过上限。
-	for i := 0; i < providerClientCacheMax+4; i++ {
+	for i := 0; i < ClientCacheMax+4; i++ {
 		ProviderClient(Obj{"net": Obj{"proxy": "http://10.0.0." + core.Str(i) + ":8080"}})
 	}
-	if n := ClientCacheLen(); n > providerClientCacheMax {
-		t.Fatalf("缓存条目=%d，超过上限 %d", n, providerClientCacheMax)
+	if n := ClientCacheLen(); n > ClientCacheMax {
+		t.Fatalf("缓存条目=%d，超过上限 %d", n, ClientCacheMax)
 	}
 	// 反复命中同一个 key 不应让缓存膨胀，且能命中已有条目。
 	again := ProviderClient(Obj{"net": Obj{"proxy": "http://127.0.0.1:3128/"}})

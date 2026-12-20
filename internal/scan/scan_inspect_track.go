@@ -54,9 +54,6 @@ func lyricDiff(entries []Entry, inlineText string) (int, int, int, bool) {
 	}
 	return len(b), len(a), diff, true
 }
-func InspectTrack(path, lrcPath string, cfg Obj) Obj {
-	return inspectTrackWithCovers(path, lrcPath, cfg, nil, nil)
-}
 
 // InspectTrackWithHint 与 InspectTrack 相同，额外带一条「歌词来源」提示。
 // 目前只认 hint["lrc_trans"]（布尔）：为 true/false 时表示这个应用已经知道
@@ -206,9 +203,9 @@ func (c *inspectCtx) loadAudio() {
 
 // trackNoFromStem 从文件名里认曲号：先认「01 - 」「01.」，再认开头纯数字。
 func trackNoFromStem(stem string) string {
-	m := trackNoRe.FindString(stem)
+	m := core.TrackNoRe.FindString(stem)
 	if m == "" {
-		m = trackNoHeadRe.FindString(stem)
+		m = core.TrackNoHeadRe.FindString(stem)
 	}
 	if m == "" {
 		return ""

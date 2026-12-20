@@ -40,13 +40,13 @@ func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	if err := r.Save(nil, db); err != nil {
 		t.Fatalf("首次保存失败：%v", err)
 	}
-	if !r.ready {
+	if !r.ready.Load() {
 		t.Fatal("首次保存后 ready 应为 true")
 	}
 	if _, err := r.BackupCorrupt(); err != nil {
 		t.Fatalf("备份损坏库失败：%v", err)
 	}
-	if r.ready {
+	if r.ready.Load() {
 		t.Fatal("备份坏库后 ready 必须重置，保证新库重新建表")
 	}
 	db2 := core.Obj{"updated": 2, "tracks": core.Obj{"t2": core.Obj{"id": "t2", "path": "/m/b.flac"}}}

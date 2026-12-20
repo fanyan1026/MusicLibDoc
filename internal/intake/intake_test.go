@@ -214,3 +214,38 @@ func TestMarkReviewAndRepathedPersist(t *testing.T) {
 		t.Fatal("已撤销的记录不应再被确认")
 	}
 }
+
+// 同一旧路径上的多条存活记录必须一起改：只改第一条会让第二条继续指向旧文件
+// （r22 P3-05）。
+func TestRelocateUpdatesAllMatchingEntries(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	oldPath := filepath.Join("music", "旧目录", "某首.flac")
+	newPath := filepath.Join("music", "新目录", "某首.flac")
+	for i := 0; i < 2; i++ {
+		if _, err := led.Add(Entry{Source: SourceInbox, Src: oldPath, Dst: oldPath, Size: 100}); err != nil {
+			t.Fatalf("写入记录失败：%v", err)
+		}
+	}
+	if hit, rerr := led.RelocateChecked(oldPath, newPath); !hit || rerr != nil {
+		t.Fatalf("应命中并落盘：hit=%v err=%v", hit, rerr)
+	}
+	for _, e := range led.List(10, "", "") {
+		if e.Status != StatusPlaced && e.Status != StatusScanned {
+			continue
+		}
+		if filepath.Clean(e.Dst) != newPath {
+			t.Fatalf("记录仍指向旧路径：%s", e.Dst)
+		}
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开账本失败：%v", err)
+	}
+	if _, ok := reopened.FindByDst(oldPath); ok {
+		t.Fatal("重新加载后仍有记录指向旧路径")
+	}
+}

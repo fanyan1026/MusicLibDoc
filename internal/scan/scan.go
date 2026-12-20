@@ -62,12 +62,8 @@ var issueLabels = map[string]string{
 }
 
 var (
-	// trackNoRe 匹配音轨号前缀（01 - / 04. / 04 等），但分隔符是必须的。
-	// 否则 "707"（一支榴莲的歌名）会被当成音轨号删掉，AudioNameKey 返回空。
-	trackNoRe = regexp.MustCompile(`^(\d{1,3})(?:\s*[/∕／]\s*\d{1,3})?\s*[.\-_、 ]\s*`)
-	// trackNoHeadRe 匹配音轨号前缀（Track 01 / #1 / 第01 / 01），但要求后面必须还有内容。
-	// 否则 "707"（一支榴莲的歌名）会被当成音轨号删掉，AudioNameKey 返回空，误报文件名不符。
-	trackNoHeadRe   = regexp.MustCompile(`(?i)^\s*(?:track|#|第)?\s*(\d{1,3})(?:\s*[/∕／]\s*\d{1,3})?\s+`)
+	// 音轨号前缀的两条正则改由 core 统一持有：扫描与整理必须用同一套规则，
+	// 否则同一个文件名在两处剥出来的歌名不同（见 core/trackname.go）。
 	versionSuffixRe = regexp.MustCompile(`\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^}]*\})\s*$`)
 	anyBracketRe    = regexp.MustCompile(`[\[(（【]\s*[^\]）)】]*[\])）】]`)
 	nameJunkRe      = regexp.MustCompile(`[^\p{L}\p{N}]`)

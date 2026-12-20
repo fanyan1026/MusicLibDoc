@@ -47,12 +47,6 @@ func patchScores(body, out Obj) {
 		}
 		out["min_match_score"] = n
 	}
-	if v, ok := body["existing_compare"]; ok {
-		s := core.Str(v)
-		if s == "auto" || s == "always" || s == "off" {
-			out["existing_compare"] = s
-		}
-	}
 	if b, ok := body["artist_alias_seed"].(bool); ok {
 		out["artist_alias_seed"] = b
 	}
@@ -67,6 +61,14 @@ func patchScores(body, out Obj) {
 	if v, ok := body["scan_workers"]; ok {
 		if n := int(core.NumOr(v, 0)); n >= 0 && n <= 8 {
 			out["scan_workers"] = n
+		}
+	}
+	// scan_pace 只在三个合法档位里取值。写错（空串、拼错）时不落盘，
+	// 保留原值，下次扫描仍按上一档位跑，而不是静默退回全速。
+	if v, ok := body["scan_pace"]; ok {
+		switch s := strings.ToLower(strings.TrimSpace(core.Str(v))); s {
+		case "full", "balanced", "gentle":
+			out["scan_pace"] = s
 		}
 	}
 	if raw, ok := body["jobs"].(Obj); ok {
@@ -125,7 +127,7 @@ func patchOrganizeStyle(raw, o Obj) {
 }
 
 func patchOrganizeBasics(raw, o Obj) {
-	for _, k := range []string{"enabled", "delete_source", "auto_ingest", "reuse_album_dir", "verify_integrity"} {
+	for _, k := range []string{"delete_source", "auto_ingest", "reuse_album_dir", "verify_integrity"} {
 		if b, ok := raw[k].(bool); ok {
 			o[k] = b
 		}

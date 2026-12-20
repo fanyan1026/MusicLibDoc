@@ -167,7 +167,7 @@ func restoreFile(stage, path string) error {
 		// 极端情况下 rename 失败（跨设备等），退回整份复制，保证能还原。
 		return copyOver(stage, path)
 	}
-	syncDirBestEffort(filepath.Dir(path))
+	syncDirQuiet(filepath.Dir(path))
 	return nil
 }
 
@@ -196,7 +196,7 @@ func copyOver(src, dst string) error {
 	if err := out.Close(); err != nil {
 		return err
 	}
-	syncDirBestEffort(filepath.Dir(dst))
+	syncDirQuiet(filepath.Dir(dst))
 	return nil
 }
 

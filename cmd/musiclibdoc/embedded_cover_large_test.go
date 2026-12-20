@@ -160,21 +160,3 @@ func TestFlushEmbeddedCoversReportsFailedPaths(t *testing.T) {
 		t.Fatal("0 字节缓存应被重新写入非空内容")
 	}
 }
-
-// 曲库记录里落盘失败的封面字段要被清掉，成功的不受影响。
-func TestDropFailedEmbeddedCovers(t *testing.T) {
-	tracks := []scan.Obj{
-		{"cover_embedded_path": "/d/covers/obj/a.jpg", "cover_hash": "a"},
-		{"cover_embedded_path": "/d/covers/obj/b.jpg", "cover_hash": "b"},
-	}
-	n := scan.DropFailedEmbeddedCovers(tracks, map[string]bool{"/d/covers/obj/a.jpg": true})
-	if n != 1 {
-		t.Fatalf("应清掉 1 条失败记录，实际 %d", n)
-	}
-	if _, ok := tracks[0]["cover_hash"]; ok {
-		t.Fatal("失败曲目的 cover_hash 应删除")
-	}
-	if tracks[1]["cover_hash"] != "b" {
-		t.Fatal("成功曲目不应受影响")
-	}
-}

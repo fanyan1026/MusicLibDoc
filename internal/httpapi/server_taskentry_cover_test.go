@@ -158,7 +158,7 @@ func waitRegionJob(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if !jobs.RegionJobBusy() {
+		if jobs.Default.ActiveByKind("region") == nil {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

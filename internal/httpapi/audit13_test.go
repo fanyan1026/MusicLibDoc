@@ -48,8 +48,9 @@ func TestStatsSnapshotCachedByVersion(t *testing.T) {
 		store.InitPathsForTest()
 	})
 
-	if err := store.DbWrite(func(db core.Obj) {
-		db["tracks"] = core.Obj{"a": core.Obj{"id": "a"}}
+	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+		ch.DropTable("tracks")
+		ch.SetTrack("a", core.Obj{"id": "a"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +64,10 @@ func TestStatsSnapshotCachedByVersion(t *testing.T) {
 		t.Fatalf("缓存被调用方污染：tracks=%d", got)
 	}
 
-	if err := store.DbWrite(func(db core.Obj) {
-		db["tracks"] = core.Obj{"a": core.Obj{"id": "a"}, "b": core.Obj{"id": "b"}}
+	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+		ch.DropTable("tracks")
+		ch.SetTrack("a", core.Obj{"id": "a"})
+		ch.SetTrack("b", core.Obj{"id": "b"})
 	}); err != nil {
 		t.Fatal(err)
 	}

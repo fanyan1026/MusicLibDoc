@@ -49,7 +49,7 @@ func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptio
 	cfg := store.LoadConfig()
 	pr := match.ChooseForTrack(track, cfg, nil)
 	if pr == nil || pr.Text == "" {
-		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", store.CfgInt(cfg, "min_match_score"))
+		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", core.CfgInt(cfg, "min_match_score"))
 	}
 	path, lines, err := SaveLyricWithOptions(track, pr.Text, dryRun, opt)
 	if err != nil {

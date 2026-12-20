@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // versionCand 是参与版本排序的候选专辑：平台返回的条目加上两个相似度分。
@@ -143,6 +144,7 @@ func fetchVersionDetails(cfg Obj, top []versionCand) map[string]*AlbumDetail {
 		wg.Add(1)
 		go func(c versionCand) {
 			defer wg.Done()
+			defer store.RecoverLog("专辑版本详情", nil)
 			sem <- struct{}{}
 			det := DetailCached(cfg, c.Source, c.ID)
 			<-sem

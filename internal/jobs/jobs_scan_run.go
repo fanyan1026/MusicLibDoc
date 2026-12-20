@@ -46,8 +46,8 @@ var DownloadJobBusy atomic.Bool
 // 操作，串行化只损失几乎用不到的并行吞吐，换来确定的执行语义与一半的 IO 峰值。
 var FixJobBusy atomic.Bool
 
-func StartScan(prevDB core.Obj, full bool, title string, bi string) *Job {
-	return StartScanWithHook(prevDB, full, title, bi, nil)
+func StartScan(full bool, title string, bi string) *Job {
+	return StartScanWithHook(full, title, bi, nil)
 }
 
 // tickScanProgress 把扫描进度转成任务进度：带 code 的固定句式走 TickC，
@@ -89,8 +89,7 @@ type scanRun struct {
 // 顺序要求：先确认槽位到手（抢不到时 StartScan 返回 nil，任务根本不会跑），
 // 再做不可回滚的写操作。否则槽位被别的扫描/整理/全自动占着时数据已经改了、
 // 任务却没起来。hook 在任务起跑前执行，扫描自己回写的记录不会被随后清掉。
-func StartScanWithHook(prevDB core.Obj, full bool, title string, bi string, hook func()) *Job {
-	_ = prevDB
+func StartScanWithHook(full bool, title string, bi string, hook func()) *Job {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -123,6 +122,10 @@ func (r *scanRun) execute(releaseSlot func()) {
 	cfg, doneCfg := jobConfig(r.j)
 	defer doneCfg()
 	r.cfg = cfg
+	// 降权盖住整次任务：扫描之后还有收尾判重和一口气写完整个曲库，
+	// 那两段都是短时重活，留在正常 nice 上会和 NAS 上的下载、转码抢 CPU。
+	restorePrio := scan.StartScanPriority(cfg)
+	defer restorePrio()
 	if m := core.NormalizeBiMode(r.bi); m != "std" {
 		r.cfg["bi"] = m
 	}
@@ -422,7 +425,7 @@ func (r *scanRun) commitDB() bool {
 	}
 	scan.LibraryCache.Reset()
 	scan.CoverClear()
-	if err := scan.ClearScanCheckpoint(); err != nil {
+	if err := store.ClearScanCheckpoint(); err != nil {
 		r.j.LogC("warn", "曲库已更新，但扫描断点清理失败："+err.Error(), "scan_checkpoint_clear_failed")
 	}
 	return true
@@ -436,17 +439,17 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 		scanCode = "scan_done_full"
 	}
 	r.j.SetStageC("完成", fmt.Sprintf("曲目 %d / 缺歌词 %d / 严重 %d / 警告 %d（重检 %d · 复用 %d%s）",
-		len(r.res.Tracks), store.CfgInt(r.res.Stats, "missing"), store.CfgInt(r.res.Stats, "bad"), store.CfgInt(r.res.Stats, "warn"),
-		store.CfgInt(r.res.Stats, "checked"), store.CfgInt(r.res.Stats, "reused"), map[bool]string{true: " · 全量", false: ""}[r.full]), scanCode,
-		core.Obj{"tracks": len(r.res.Tracks), "missing": store.CfgInt(r.res.Stats, "missing"), "bad": store.CfgInt(r.res.Stats, "bad"), "warn": store.CfgInt(r.res.Stats, "warn"), "checked": store.CfgInt(r.res.Stats, "checked"), "reused": store.CfgInt(r.res.Stats, "reused")})
+		len(r.res.Tracks), core.CfgInt(r.res.Stats, "missing"), core.CfgInt(r.res.Stats, "bad"), core.CfgInt(r.res.Stats, "warn"),
+		core.CfgInt(r.res.Stats, "checked"), core.CfgInt(r.res.Stats, "reused"), map[bool]string{true: " · 全量", false: ""}[r.full]), scanCode,
+		core.Obj{"tracks": len(r.res.Tracks), "missing": core.CfgInt(r.res.Stats, "missing"), "bad": core.CfgInt(r.res.Stats, "bad"), "warn": core.CfgInt(r.res.Stats, "warn"), "checked": core.CfgInt(r.res.Stats, "checked"), "reused": core.CfgInt(r.res.Stats, "reused")})
 	// 前端任务条按 summary.reused / checked / full 展示，必须平铺返回，
 	// 只塞在 stats 里页面读不到（之前完成时看起来“什么都没做”就是这里）。
 	r.j.SetSummary(core.Obj{
 		"tracks": len(r.res.Tracks), "stats": r.res.Stats, "orphans": len(r.res.Orphans),
-		"reused": store.CfgInt(r.res.Stats, "reused"), "checked": store.CfgInt(r.res.Stats, "checked"),
-		"added": r.added, "removed": r.removed, "instrumental": store.CfgInt(r.res.Stats, "instrumental"),
+		"reused": core.CfgInt(r.res.Stats, "reused"), "checked": core.CfgInt(r.res.Stats, "checked"),
+		"added": r.added, "removed": r.removed, "instrumental": core.CfgInt(r.res.Stats, "instrumental"),
 		"full": r.full, "dry_run": false,
-		"cover_failed":  store.CfgInt(r.res.Stats, "cover_failed"),
+		"cover_failed":  core.CfgInt(r.res.Stats, "cover_failed"),
 		"skipped_count": r.skippedCount, "skipped_dirs": capSkippedDirs(r.res.SkippedDirs),
 		"skipped_dirs_total": len(r.res.SkippedDirs), "empty_roots": r.emptyRoots,
 	})
@@ -465,11 +468,22 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 	// 扫描结束后把闲置堆立刻还给系统：Go 默认只按 GOGC 收缩堆，RSS 会长时间
 	// 停在峰值附近（大库能差出上百 MB），NAS 上看着就是「扫完内存一直很高」。
 	// 放在 SetStatus 之后，任务条先变「完成」，不让这次回收拖慢前端反馈。
-	debug.FreeOSMemory()
+	// 闲置堆延后 5 秒再还给系统：FreeOSMemory 会强制一次 GC 并把页归还内核，
+	// 实测是扫描结束后最尖的一下。挪到任务标完成之后，前端先看到「完成」，
+	// 采样曲线上也不再把这一下算进扫描峰值；期间新扫描已启动就跳过，不跟它抢。
+	time.AfterFunc(5*time.Second, func() {
+		if ScanJobBusy.Load() {
+			return
+		}
+		debug.FreeOSMemory()
+	})
 	// 封面缓存 GC 放后台：MaybeCoverStoreGC 内部有 10 分钟节流和 in-flight
 	// 互斥，并发调用安全；不阻塞任务条显示“完成”。下一次扫描启动后立刻
 	// 中止本轮 GC，避免它拿着旧库引用快照删除新扫描正在复用的封面。
-	go scan.MaybeCoverStoreGC(func() bool { return ScanJobBusy.Load() })
+	go func() {
+		defer store.RecoverLog("封面缓存回收", nil)
+		scan.MaybeCoverStoreGC(func() bool { return ScanJobBusy.Load() })
+	}()
 }
 
 // capSkippedDirs 限制任务 summary 里的读取失败目录条数：大库几千个目录会

@@ -107,9 +107,7 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 		t.Fatalf("造曲库索引失败：%v", err)
 	}
 	t.Cleanup(func() {
-		_ = store.UpdateTracks(func(tracks core.Obj) {
-			delete(tracks, core.Str(rec["id"]))
-		})
+		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) { ch.DelTrack(core.Str(rec["id"])) })
 	})
 
 	newTags := map[string]string{

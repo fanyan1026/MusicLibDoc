@@ -16,12 +16,12 @@ type Row = Record<string, unknown>;
 const s = (v: unknown) => (v == null ? "" : String(v));
 
 /** 有同名 .lrc 才算「有歌词」：专辑详情接口不给 lrc_path，只给行数和文件名。 */
-export function hasLyric(t: Track): boolean {
+function hasLyric(t: Track): boolean {
   const rec = t as unknown as Row;
   return (t.lrc_lines || 0) > 0 || !!s(rec.lrc_path) || !!s(t.lrc_name);
 }
 
-export function isFlagged(t: Track, flag: "perfect" | "instrumental" | "notbilingual"): boolean {
+function isFlagged(t: Track, flag: "perfect" | "instrumental" | "notbilingual"): boolean {
   const rec = t as unknown as Row;
   if (flag === "instrumental") return !!t.instrumental;
   return rec[flag] === true;
@@ -35,7 +35,7 @@ async function runJob(label: string, path: string, body: Row, ok?: string) {
 }
 
 /** 本地修复：只走 /api/fix 的常规动作（不改标签、不下载）。 */
-export async function fixTrack(t: Track) {
+async function fixTrack(t: Track) {
   try {
     await runJob("修复", "/api/fix", { ids: [t.id] }, "已提交单曲修复，进度见任务条");
   } catch (e) {
@@ -44,7 +44,7 @@ export async function fixTrack(t: Track) {
 }
 
 /** 写入音频内嵌歌词：写前会备份，写完读回校验。 */
-export async function writeInlineLyrics(t: Track) {
+async function writeInlineLyrics(t: Track) {
   const rec = t as unknown as Row;
   if (!(t.lrc_name || rec.lrc_path)) {
     useUi.getState().toastErr("这首没有同名 .lrc，先下载或导入一份再写入内嵌");
@@ -68,7 +68,7 @@ export async function writeInlineLyrics(t: Track) {
 }
 
 /** 导出 .lrc：把音频里内嵌的歌词反向同步成同名 .lrc。 */
-export async function exportInlineLyrics(t: Track) {
+async function exportInlineLyrics(t: Track) {
   if (!t.inline_key) {
     useUi.getState().toastErr("这首音频里没有内嵌歌词，没有可导出的内容");
     return;
@@ -90,7 +90,7 @@ export async function exportInlineLyrics(t: Track) {
 }
 
 /** 人工标记：perfect（已处理）/ instrumental（纯音乐）/ notbilingual（非双语）。 */
-export async function setTrackFlag(t: Track, flag: "perfect" | "instrumental" | "notbilingual", value: boolean) {
+async function setTrackFlag(t: Track, flag: "perfect" | "instrumental" | "notbilingual", value: boolean) {
   try {
     await post("/api/track/flag", { id: t.id, flag, value });
     useUi.getState().toastOk(value ? "已标记" : "已取消标记");
@@ -116,7 +116,7 @@ export async function flagBatch(ids: string[], flag: "perfect" | "instrumental" 
 }
 
 /** 重命名音频：按「音轨号 - 歌名 - 歌手」改名，受设置里的开关控制。 */
-export async function renameTrackAudio(t: Track) {
+async function renameTrackAudio(t: Track) {
   const cfg = useLibrary.getState().config;
   if (!cfg || !cfg.rename_audio_with_lrc) {
     useUi.getState().toastErr("请先在设置面板开启「允许重命名音频文件」");
@@ -134,7 +134,7 @@ export async function renameTrackAudio(t: Track) {
 }
 
 /** 单曲刮削标签：只补元数据，不动歌词。 */
-export async function scrapeTrackTags(t: Track) {
+async function scrapeTrackTags(t: Track) {
   try {
     await runJob(
       "刮削标签",

@@ -42,10 +42,10 @@ func TestCfgAccessors(t *testing.T) {
 	if !CfgBool(cfg, "b") || CfgBool(cfg, "missing") || CfgBool(cfg, "wrong") {
 		t.Fatal("CfgBool 只认真正的 bool")
 	}
-	if CfgStr(cfg, "s") != "x" || CfgStr(cfg, "missing") != "" {
+	if core.CfgStr(cfg, "s") != "x" || core.CfgStr(cfg, "missing") != "" {
 		t.Fatal("CfgStr 取值错误")
 	}
-	if CfgInt(cfg, "n") != 7 || CfgInt(cfg, "missing") != 0 {
+	if core.CfgInt(cfg, "n") != 7 || core.CfgInt(cfg, "missing") != 0 {
 		t.Fatal("CfgInt 取值错误")
 	}
 }
@@ -281,7 +281,7 @@ func TestEnsureInitialAuthCreatesAdmin(t *testing.T) {
 		t.Fatal("落盘的口令哈希必须能用初始密码登录")
 	}
 	// 明文口令必须为空（默认配置里本来就有这个键，值不能留内容）
-	if s := CfgStr(cfg, "access_token"); s != "" {
+	if s := core.CfgStr(cfg, "access_token"); s != "" {
 		t.Fatal("配置里不能留明文口令")
 	}
 	// 初始密码文件内容必须与返回值一致

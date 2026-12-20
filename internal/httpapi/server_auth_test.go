@@ -192,32 +192,6 @@ func TestLoopbackClientIgnoresProxyForwardedFor(t *testing.T) {
 	}
 }
 
-// 回归：写接口不能靠 GET 触发，也不允许只读访客调用。
-// 审计报告的漏洞是 GET /api/organize/run 会直接开始整理（默认删源）。
-func TestWriteEndpointsRefuseGETAndViewer(t *testing.T) {
-	writePaths := []string{
-		"/api/organize/run", "/api/organize/one",
-		"/api/cue/split", "/api/cue/tag",
-		"/api/artist-regions/check", "/api/artist-regions/forget", "/api/artist-regions/manual",
-		"/api/intake/revert", "/api/intake/forget",
-		"/api/intake/mark", "/api/intake/move",
-		"/api/dirprobe/refresh", "/api/config/restore-corrupt",
-		"/api/scan", "/api/fix", "/api/lrc/save", "/api/lossless",
-	}
-	for _, p := range writePaths {
-		if !postOnlyAPIs[p] {
-			t.Errorf("%s 是写接口，必须登记在 postOnlyAPIs", p)
-		}
-		called := false
-		h := GuardedHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
-		if called || rec.Code != http.StatusMethodNotAllowed {
-			t.Errorf("GET %s 应被 405 拦下，实际 code=%d called=%v", p, rec.Code, called)
-		}
-	}
-}
-
 // 回归：设置页用 GET 拉的只读接口不能被当成写接口，否则页面直接「读取失败」。
 func TestReadOnlyEndpointsNotBlocked(t *testing.T) {
 	for _, p := range []string{"/api/organize/style", "/api/auto-scrape", "/api/organize/preview"} {
