@@ -78,6 +78,13 @@
   gap: 10px;
 }
 
+/* 正文直接子项不能被列向 flex 压缩：.rows 带 overflow:hidden，被压短后内容直接被
+   裁掉（点「看歌词」撑高后下面整段候选看不见），父级反而因为没溢出而不出滚动条。
+   让子项保持自身高度，超出部分交给 .modal-body 滚动。 */
+.modal-body > * {
+  flex-shrink: 0;
+}
+
 .modal-foot {
   display: flex;
   flex-wrap: wrap;

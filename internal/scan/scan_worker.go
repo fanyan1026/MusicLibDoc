@@ -23,6 +23,14 @@ func (c *scanCtx) scanWorker(jobsCh <-chan scanJob, results chan<- scanJob, pace
 		if ctx.Err() != nil {
 			continue
 		}
+		// 复用快路径（签名未变，只克隆旧记录）不吃令牌：节流要压的是读标签、
+		// 封面这类真解析开销，不是几乎零成本的沿用判定；否则增量扫描会被
+		// 令牌桶按曲目总数卡成和强制全量同一节拍。
+		if rec, aliasFrom, ok := c.fastReuse(j); ok {
+			j.rec, j.aliasFrom = rec, aliasFrom
+			results <- j
+			continue
+		}
 		if err := pace.wait(ctx); err != nil {
 			continue
 		}

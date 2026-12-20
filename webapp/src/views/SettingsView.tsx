@@ -105,7 +105,6 @@ export default function SettingsView() {
     }
   };
 
-  const dirtyAny = dirty.size > 0;
   const providerKeys = useMemo(() => Object.keys(draft?.providers || {}), [draft]);
   const presets = styleInfo?.presets || [];
   const matchedPreset = presets.find((p) => p.key === draft?.style || p.name === draft?.style);
@@ -157,7 +156,7 @@ export default function SettingsView() {
               }}
             >
               {__t("放弃改动")}</button>
-            <button className="btn primary" disabled={saving || !dirtyAny} onClick={() => void save()}>
+            <button className="btn primary" disabled={saving} onClick={() => void save()}>
               {__t("保存全部")}</button>
           </div>
         ) : null}
