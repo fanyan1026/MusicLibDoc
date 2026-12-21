@@ -22,7 +22,7 @@ import (
 
 func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track")
-	rec := library.Tracks.Get(id)
+	rec := s.repo().Get(id)
 	if rec == nil {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return

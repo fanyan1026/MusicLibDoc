@@ -12,14 +12,13 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/lyrics"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
-	rec, ok := lyricsTrack(w, r)
+	rec, ok := s.lyricsTrack(w, r)
 	if !ok {
 		return
 	}
@@ -37,15 +36,15 @@ func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 }
 
 // lyricsTrack 取出曲目并校验路径边界与 ACL，返回 false 表示已回写错误响应。
-func lyricsTrack(w http.ResponseWriter, r *http.Request) (core.Obj, bool) {
+func (s *Server) lyricsTrack(w http.ResponseWriter, r *http.Request) (core.Obj, bool) {
 	id := r.URL.Query().Get("track")
-	rec := library.Tracks.Get(id)
+	rec := s.repo().Get(id)
 	if rec == nil {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return nil, false
 	}
 	// 与 1.8.38 app.py 的 _track_or_err 一致：只允许曲库里的音乐目录内文件
-	if !library.Tracks.LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(rec) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return nil, false
 	}
@@ -84,12 +83,12 @@ func lyricsPlayInfo(rec core.Obj) core.Obj {
 
 func (s *Server) handleLrcEdit(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track_id")
-	rec := library.Tracks.Get(id)
+	rec := s.repo().Get(id)
 	if rec == nil {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
-	if !library.Tracks.LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(rec) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return
 	}
@@ -122,13 +121,13 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 	if b, ok := body["dry_run"].(bool); ok {
 		dryRun = b
 	}
-	rec := library.Tracks.Get(id)
+	rec := s.repo().Get(id)
 	if rec == nil {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
 	base := core.CopyObj(rec)
-	if !library.Tracks.LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(rec) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return
 	}
@@ -190,13 +189,13 @@ func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "lyrics_offset_invalid", "offset_ms 必须是 -3600000 到 3600000 之间的整数", nil)
 		return
 	}
-	rec := library.Tracks.Get(core.Str(body["id"]))
+	rec := s.repo().Get(core.Str(body["id"]))
 	if rec == nil {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
 	base := core.CopyObj(rec)
-	if !library.Tracks.LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(rec) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return
 	}
@@ -279,12 +278,12 @@ func (s *Server) commitLrcOffset(w http.ResponseWriter, rec, base core.Obj, text
 
 func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track_id")
-	rec := library.Tracks.Get(id)
+	rec := s.repo().Get(id)
 	if rec == nil {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
-	if !library.Tracks.LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(rec) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return
 	}

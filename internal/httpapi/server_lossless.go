@@ -95,7 +95,7 @@ func (s *Server) handleTrackSpectrum(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_only", "只支持 GET", nil)
 		return
 	}
-	rec, ok := lyricsTrack(w, r)
+	rec, ok := s.lyricsTrack(w, r)
 	if !ok {
 		return
 	}
