@@ -172,7 +172,7 @@ func (s *Server) commitLrcSave(w http.ResponseWriter, rec, base core.Obj, text, 
 		return false
 	}
 	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: rec, Base: base, Path: target,
-		Cfg: store.LoadConfig(), EditedAt: true, ApplyManual: true}); err != nil {
+		Cfg: store.LoadConfig(), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
 		WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 		return false
 	}
@@ -269,7 +269,7 @@ func (s *Server) commitLrcOffset(w http.ResponseWriter, rec, base core.Obj, text
 		return false
 	}
 	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: rec, Base: base, Path: target,
-		Cfg: store.LoadConfig(), EditedAt: true, ApplyManual: true}); err != nil {
+		Cfg: store.LoadConfig(), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
 		WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 		return false
 	}

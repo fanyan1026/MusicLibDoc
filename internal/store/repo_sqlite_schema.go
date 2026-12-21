@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // sqliteSchemaVersion 7：关键词检索列 search_norm 的口径补了全半角折叠（v6 是
@@ -409,8 +410,8 @@ func readLegacyDocs(db *sql.DB) ([]legacyDocRow, error) {
 	return out, rows.Err()
 }
 
-func (r *sqliteRepo) loadTrackRows() (core.Obj, error) {
-	tbl := core.Obj{}
+func (r *sqliteRepo) loadTrackRows() (map[string]model.Track, error) {
+	tbl := make(map[string]model.Track)
 	rows, err := r.db.Query(sqlSelectTrack)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
@@ -421,7 +422,7 @@ func (r *sqliteRepo) loadTrackRows() (core.Obj, error) {
 		if sErr != nil {
 			return nil, fmt.Errorf("%w: 曲目记录解析失败(%s): %v", ErrRepoCorrupt, tkey, sErr)
 		}
-		tbl[tkey] = rec
+		tbl[tkey] = model.TrackFromObj(rec)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
@@ -429,8 +430,8 @@ func (r *sqliteRepo) loadTrackRows() (core.Obj, error) {
 	return tbl, nil
 }
 
-func (r *sqliteRepo) loadJSONTable(table, query string) (core.Obj, error) {
-	tbl := core.Obj{}
+func (r *sqliteRepo) loadJSONTable(table, query string) (map[string]model.Album, error) {
+	tbl := make(map[string]model.Album)
 	rows, err := r.db.Query(query)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
@@ -445,7 +446,7 @@ func (r *sqliteRepo) loadJSONTable(table, query string) (core.Obj, error) {
 		if err := json.Unmarshal([]byte(js), &rec); err != nil {
 			return nil, fmt.Errorf("%w: %s 记录解析失败(%s): %v", ErrRepoCorrupt, table, k, err)
 		}
-		tbl[k] = rec
+		tbl[k] = model.AlbumFromObj(rec)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)

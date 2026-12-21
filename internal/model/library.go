@@ -250,7 +250,7 @@ func (l *Library) Clone() *Library {
 	if l.Tracks != nil {
 		out.Tracks = make(map[string]Track, len(l.Tracks))
 		for k, t := range l.Tracks {
-			out.Tracks[k] = TrackFromObj(CloneValue(t.ObjExact()).(core.Obj))
+			out.Tracks[k] = t.Clone()
 		}
 	}
 	if l.Albums != nil {

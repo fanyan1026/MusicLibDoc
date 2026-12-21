@@ -28,6 +28,9 @@ type LyricCommit struct {
 	ClearTrans bool
 	// ApplyManual 用于 HTTP 编辑器；任务路径由 RecheckTrack 自行保留人工标记。
 	ApplyManual bool
+	// Repo 是本次写入使用的曲目仓储；调用方注入各自 Runtime 的仓储，
+	// 留空时退回默认 library.Tracks（兼容直接调用）。
+	Repo library.TrackRepository
 }
 
 // CommitLyrics 在歌词文件已经写成功后统一收口。
@@ -59,7 +62,21 @@ func CommitLyrics(cmd LyricCommit) (core.Obj, error) {
 	if cmd.ApplyManual {
 		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	}
-	if err := library.Typed().SaveTracks([]model.Track{model.TrackFromObj(fresh)}, []model.Track{model.TrackFromObj(cmd.Base)}); err != nil {
+	repo := cmd.Repo
+	if repo == nil {
+		repo = library.Tracks
+	}
+	if typed, ok := repo.(library.TypedTrackRepository); ok {
+		if err := typed.SaveTracks([]model.Track{model.TrackFromObj(fresh)}, []model.Track{model.TrackFromObj(cmd.Base)}); err != nil {
+			return nil, err
+		}
+		return fresh, nil
+	}
+	base := core.Obj{}
+	if cmd.Base != nil {
+		base = cmd.Base
+	}
+	if err := repo.SaveBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
 		return nil, err
 	}
 	return fresh, nil

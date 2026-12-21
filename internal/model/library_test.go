@@ -124,6 +124,33 @@ func TestLibraryFromObjAcceptsStringOrphansAndMissingMaps(t *testing.T) {
 	}
 }
 
+func TestLibraryCloneDetachesTrackContainers(t *testing.T) {
+	lib := &Library{Tracks: map[string]Track{
+		"t1": {
+			ID:     "t1",
+			Verify: map[string]any{"matched": true},
+			Issues: []Issue{{Code: "lrc_wrong", Extra: map[string]any{"nested": "原值"}}},
+			Extra:  map[string]any{"nested": "原值"},
+		},
+	}}
+
+	cp := lib.Clone()
+	ct := cp.Tracks["t1"]
+	ct.Verify["matched"] = false
+	ct.Issues[0].Extra["nested"] = "新值"
+	ct.Extra["nested"] = "新值"
+
+	if lib.Tracks["t1"].Verify["matched"] != true {
+		t.Fatal("Verify 未深拷贝")
+	}
+	if lib.Tracks["t1"].Issues[0].Extra["nested"] != "原值" {
+		t.Fatal("Issue.Extra 未深拷贝")
+	}
+	if lib.Tracks["t1"].Extra["nested"] != "原值" {
+		t.Fatal("Extra 未深拷贝")
+	}
+}
+
 func TestLibraryTrackKeysSorted(t *testing.T) {
 	lib := LibraryFromObj(core.Obj{"tracks": core.Obj{
 		"b": core.Obj{"id": "b"}, "a": core.Obj{"id": "a"}, "c": core.Obj{"id": "c"},

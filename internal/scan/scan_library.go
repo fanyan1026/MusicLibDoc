@@ -231,16 +231,15 @@ type legacyTrack struct {
 //
 // 只认「配置里的软链别名 + 相同相对子路径」：别名在扫描时解析到同一个真实目录，
 // 映射前后的路径指向同一个文件，所以不需要再逐首比对文件。
-func legacyAliasTracks(cfg Obj, roots []string, prevTracks map[string]interface{}) map[string]legacyTrack {
+func legacyAliasTracks(cfg Obj, roots []string, prevTracks map[string]model.Track) map[string]legacyTrack {
 	var out map[string]legacyTrack
 	for _, root := range roots {
 		for _, alias := range sameFileAliases(cfg, root) {
-			for key, tv := range prevTracks {
-				t, ok := tv.(Obj)
-				if !ok || t == nil {
+			for key, t := range prevTracks {
+				if t.Path == "" {
 					continue
 				}
-				p := filepath.Clean(core.Str(t["path"]))
+				p := filepath.Clean(t.Path)
 				if !pathContains(alias, p) {
 					continue
 				}
@@ -260,7 +259,7 @@ func legacyAliasTracks(cfg Obj, roots []string, prevTracks map[string]interface{
 				if _, dup := out[id]; dup {
 					continue
 				}
-				out[id] = legacyTrack{rec: t, id: key}
+				out[id] = legacyTrack{rec: t.Obj(), id: key}
 			}
 		}
 	}
@@ -483,11 +482,11 @@ type ProgressFunc func(done, total int, p Progress)
 
 // ScanLibraryDeferred 供任务层使用：封面暂存与 pin 随结果返回，确认提交后再 flush。
 // 该入口启用扫描断点续扫（仅全库任务，局部 watch 扫描不使用断点）。
-func ScanLibraryDeferred(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
+func ScanLibraryDeferred(cfg Obj, prev *model.Library, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
 	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true, true)
 }
 
 // ScanLibraryInDeferred 是局部扫描的延迟封面提交版本。
-func ScanLibraryInDeferred(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
+func ScanLibraryInDeferred(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
 	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, true, false)
 }

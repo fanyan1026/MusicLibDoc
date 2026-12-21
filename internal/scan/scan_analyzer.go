@@ -15,7 +15,7 @@ import (
 type trackAnalyzer struct {
 	cfg       Obj
 	full      bool
-	prev      map[string]interface{}
+	prev      map[string]model.Track
 	legacy    map[string]legacyTrack
 	pair      map[string]string
 	covers    *embeddedCoverSession
@@ -23,7 +23,7 @@ type trackAnalyzer struct {
 	markDirty func(string)
 }
 
-func newTrackAnalyzer(cfg Obj, full bool, prev map[string]interface{}, legacy map[string]legacyTrack,
+func newTrackAnalyzer(cfg Obj, full bool, prev map[string]model.Track, legacy map[string]legacyTrack,
 	pair map[string]string, covers *embeddedCoverSession, budget *memBudget, markDirty func(string)) *trackAnalyzer {
 	return &trackAnalyzer{
 		cfg: cfg, full: full, prev: prev, legacy: legacy, pair: pair,
@@ -210,9 +210,8 @@ func (a *trackAnalyzer) process(j scanJob) (rec model.Track, aliasFrom string) {
 // 人工标记、核对结论会随别名记录一起被删掉。复用判定要求路径相同，
 // 所以这里不会被误复用。
 func (a *trackAnalyzer) lookupOld(id string) (Obj, string) {
-	old, _ := a.prev[id].(Obj)
-	if old != nil {
-		return old, ""
+	if t, ok := a.prev[id]; ok {
+		return t.Obj(), ""
 	}
 	if lg, ok := a.legacy[id]; ok {
 		return lg.rec, lg.id

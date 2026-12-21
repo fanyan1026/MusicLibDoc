@@ -47,7 +47,7 @@ func (a *autoRun) scanStage() bool {
 	// 降权要盖住扫描之后的收尾判重与写库，所以放在这里整体 defer。
 	restorePrio := scan.StartScanPriority(scanCfg)
 	defer restorePrio()
-	res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot().Obj(), a.full, func(i, total int, p scan.Progress) {
+	res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot(), a.full, func(i, total int, p scan.Progress) {
 		if total > 0 {
 			tickScanProgress(j, i*30/total, p)
 		}

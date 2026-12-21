@@ -196,7 +196,7 @@ func (r *scanRun) prepareDirs() bool {
 
 // scan 跑扫描主体，进度回调转发给任务条。
 func (r *scanRun) scan() {
-	r.res = scan.ScanLibraryDeferred(r.cfg, r.snap.Obj(), r.full, func(i, total int, p scan.Progress) {
+	r.res = scan.ScanLibraryDeferred(r.cfg, r.snap, r.full, func(i, total int, p scan.Progress) {
 		r.progress(i, total, p)
 	}, r.j.Cancelled)
 }

@@ -121,28 +121,22 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 	// 长期持有连接会在 Windows 上锁住文件（测试删临时目录、用户换存储都会踩到）。
 	defer r.Close()
 
-	db := core.Obj{}
+	lib := &model.Library{Extra: core.Obj{}}
 	tracks, err := r.loadTrackRows()
 	if err != nil {
 		return nil, err
 	}
-	db["tracks"] = tracks
+	lib.Tracks = tracks
 	albums, err := r.loadJSONTable("albums", `SELECT k,json FROM albums`)
 	if err != nil {
 		return nil, err
 	}
-	if albums == nil {
-		albums = core.Obj{}
-	}
-	db["albums"] = albums
+	lib.Albums = albums
 	albumMeta, err := r.loadJSONTable("album_meta", `SELECT k,json FROM album_meta`)
 	if err != nil {
 		return nil, err
 	}
-	if albumMeta == nil {
-		albumMeta = core.Obj{}
-	}
-	db["album_meta"] = albumMeta
+	lib.AlbumMeta = albumMeta
 
 	mrows, err := r.db.Query(`SELECT k,v FROM meta`)
 	if err != nil {
@@ -158,16 +152,27 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 		if err := json.Unmarshal([]byte(v), &val); err != nil {
 			continue // 单个 meta 坏掉不该让整库读不出来
 		}
-		db[k] = val
+		switch k {
+		case "stats":
+			if m, ok := val.(core.Obj); ok {
+				lib.Stats = core.CopyObj(m)
+			} else {
+				lib.Extra[k] = val
+			}
+		case "orphans":
+			lib.Orphans = model.OrphansFromAny(val)
+		case "updated":
+			lib.Updated = int64(core.NumOr(val, 0))
+		case "rev":
+			lib.Rev = int64(core.NumOr(val, 0))
+		default:
+			lib.Extra[k] = val
+		}
 	}
 	if err := mrows.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 	}
-
-	if _, ok := db["updated"]; !ok {
-		db["updated"] = 0
-	}
-	return model.LibraryFromObj(db), nil
+	return lib, nil
 }
 
 // migrateFromJSON 把旧单文件曲库一次性导入 SQLite。

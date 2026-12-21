@@ -111,7 +111,7 @@ func (r *watchRun) prepare() bool {
 }
 
 func (r *watchRun) scan() {
-	r.res = scan.ScanLibraryInDeferred(r.cfg, r.snap.Obj(), false, r.roots, func(i, total int, p scan.Progress) {
+	r.res = scan.ScanLibraryInDeferred(r.cfg, r.snap, false, r.roots, func(i, total int, p scan.Progress) {
 		if total > 0 {
 			r.j.SetTotal(total)
 		}

@@ -31,7 +31,7 @@ func ApplyLyricSave(j *Job, id string, rec, base core.Obj, hit *core.Candidate, 
 		// 有没有合入平台官方译文」。沿用上一份歌词的结论，会把换进来的原词当成
 		// 「有官方译文」的强证据，一键整理就会按译文格式改写原词。
 		trans := hit.Trans
-		if _, err := CommitLyrics(LyricCommit{Track: rec, Base: base, Path: path, Cfg: cfg, SetTrans: &trans}); err != nil {
+		if _, err := CommitLyrics(LyricCommit{Track: rec, Base: base, Path: path, Cfg: cfg, SetTrans: &trans, Repo: j.tracks()}); err != nil {
 			j.LogP("error", "歌词文件已写入，但曲库保存失败："+err.Error(), "lrc_db_save_failed", core.Obj{"detail": err.Error()})
 			j.SetSummary(core.Obj{"error": "歌词文件已写入，但曲库保存失败"})
 			j.SetStatus("error")
@@ -52,7 +52,7 @@ func ApplyNoTimelineLyric(j *Job, id string, rec, base core.Obj, dryRun bool, cf
 	if !dryRun {
 		// 换成占位歌词后，原来的「有官方译文」不再成立：来源标记跟着清掉，
 		// 否则下次扫描会拿它当依据，把占位歌词误报成双语未整理。
-		if _, err := CommitLyrics(LyricCommit{Track: rec, Base: base, Cfg: cfg, ClearTrans: true}); err != nil {
+		if _, err := CommitLyrics(LyricCommit{Track: rec, Base: base, Cfg: cfg, ClearTrans: true, Repo: j.tracks()}); err != nil {
 			j.LogP("error", "占位歌词已写入，但曲库保存失败："+err.Error(), "lrc_placeholder_db_save_failed", core.Obj{"detail": err.Error()})
 			j.SetSummary(core.Obj{"error": "占位歌词已写入，但曲库保存失败"})
 			j.SetStatus("error")

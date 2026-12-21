@@ -330,16 +330,16 @@ func selectTrackExpr() string {
 	return strings.Join(cols, ",")
 }
 
-func matchBaseTrack(t core.Obj, dir, needle string) bool {
-	tdir := normDir(core.Str(t["album_dir"]))
+func matchBaseTrack(t model.Track, dir, needle string) bool {
+	tdir := normDir(t.AlbumDir)
 	if dir != "" && tdir != dir && !strings.HasPrefix(tdir, dir+"/") {
 		return false
 	}
 	if needle == "" {
 		return true
 	}
-	hay := strings.ToLower(core.FoldWidth(core.Str(t["title"]) + " " + core.Str(t["name"]) + " " +
-		core.Str(t["album_name"]) + " " + core.Str(t["artist"]) + " " + core.Str(t["path"])))
+	hay := strings.ToLower(core.FoldWidth(t.Title + " " + t.Name + " " +
+		core.Str(t.Extra["album_name"]) + " " + t.Artist + " " + t.Path))
 	return strings.Contains(hay, needle)
 }
 
@@ -362,62 +362,75 @@ func safeFloat(v interface{}) float64 {
 	return f
 }
 
-func memoryTrackLess(a, b core.Obj) bool {
-	ad, bd := strings.ToLower(core.Str(a["album_dir"])), strings.ToLower(core.Str(b["album_dir"]))
+func memoryTrackLess(a, b model.Track) bool {
+	ad, bd := strings.ToLower(a.AlbumDir), strings.ToLower(b.AlbumDir)
 	if ad != bd {
 		return ad < bd
 	}
-	an, bn := strings.ToLower(core.Str(a["album_name"])), strings.ToLower(core.Str(b["album_name"]))
+	an, bn := strings.ToLower(core.Str(a.Extra["album_name"])), strings.ToLower(core.Str(b.Extra["album_name"]))
 	if an != bn {
 		return an < bn
 	}
-	if da, db := safeFloat(a["disc"]), safeFloat(b["disc"]); da != db {
+	if da, db := safeFloat(a.Extra["disc"]), safeFloat(b.Extra["disc"]); da != db {
 		return da < db
 	}
-	if na, nb := safeFloat(a["track_no"]), safeFloat(b["track_no"]); na != nb {
+	if na, nb := safeFloat(a.TrackNo), safeFloat(b.TrackNo); na != nb {
 		return na < nb
 	}
-	at, bt := core.Str(a["title"]), core.Str(b["title"])
+	at, bt := a.Title, b.Title
 	if at == "" {
-		at = core.Str(a["name"])
+		at = a.Name
 	}
 	if bt == "" {
-		bt = core.Str(b["name"])
+		bt = b.Name
 	}
 	if !strings.EqualFold(at, bt) {
 		return strings.ToLower(at) < strings.ToLower(bt)
 	}
 	// 稳定 tie-breaker：标题/曲目号都相同再按 id 升序，避免跨页重复或漏曲。
-	return core.Str(a["id"]) < core.Str(b["id"])
+	return a.ID < b.ID
 }
 
-func collectMemoryTracks(lib *model.Library, q TrackPageQuery) ([]core.Obj, []core.Obj) {
+func losslessLevelTrack(t model.Track) string {
+	if lm, ok := t.Extra["lossless"].(core.Obj); ok {
+		if lv := strings.ToLower(strings.TrimSpace(core.Str(lm["level"]))); lv != "" {
+			return lv
+		}
+	}
+	for _, is := range t.Issues {
+		if is.Code == "fake_lossless" {
+			return "fake"
+		}
+	}
+	return ""
+}
+
+func collectMemoryTracks(lib *model.Library, q TrackPageQuery) ([]model.Track, []model.Track) {
 	dir := normDir(q.Dir)
 	// 口径必须跟 SQLite 路径（:124）和 matchBaseTrack 的 haystack 一把尺：
 	// 那边都折了全角，needle 只小写的话输入全角「ＡＢ」在内存回退里永远搜不到。
 	needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q)))
-	var all, filtered []core.Obj
+	var all, filtered []model.Track
 	if lib == nil {
 		return all, filtered
 	}
 	for _, t := range lib.Tracks {
-		rec := t.Obj()
-		if !matchBaseTrack(rec, dir, needle) {
+		if !matchBaseTrack(t, dir, needle) {
 			continue
 		}
-		all = append(all, rec)
-		if matchLosslessFilter(losslessLevel(rec), q.Lossless) {
-			filtered = append(filtered, rec)
+		all = append(all, t)
+		if matchLosslessFilter(losslessLevelTrack(t), q.Lossless) {
+			filtered = append(filtered, t)
 		}
 	}
 	return all, filtered
 }
 
-func memoryLosslessCounts(all []core.Obj) *LosslessCounts {
+func memoryLosslessCounts(all []model.Track) *LosslessCounts {
 	c := &LosslessCounts{}
-	for _, rec := range all {
+	for _, t := range all {
 		c.Total++
-		switch losslessLevel(rec) {
+		switch losslessLevelTrack(t) {
 		case "real", "ok":
 			c.Real++
 		case "suspect":
@@ -431,17 +444,17 @@ func memoryLosslessCounts(all []core.Obj) *LosslessCounts {
 	return c
 }
 
-func memoryIDTracks(filtered []core.Obj) []core.Obj {
+func memoryIDTracks(filtered []model.Track) []core.Obj {
 	out := make([]core.Obj, 0, len(filtered))
-	for _, rec := range filtered {
+	for _, t := range filtered {
 		out = append(out, core.Obj{
-			"id": core.Str(rec["id"]), "album_id": core.Str(rec["album_id"]), "album_dir": core.Str(rec["album_dir"]),
+			"id": t.ID, "album_id": t.AlbumID, "album_dir": t.AlbumDir,
 		})
 	}
 	return out
 }
 
-func paginateMemory(filtered []core.Obj, res TrackPageResult) TrackPageResult {
+func paginateMemory(filtered []model.Track, res TrackPageResult) TrackPageResult {
 	res.Total = len(filtered)
 	start, _ := safeOffset(res.Page, res.PageSize)
 	if start < 0 {
@@ -454,8 +467,8 @@ func paginateMemory(filtered []core.Obj, res TrackPageResult) TrackPageResult {
 	if end > len(filtered) {
 		end = len(filtered)
 	}
-	for _, rec := range filtered[start:end] {
-		res.Tracks = append(res.Tracks, core.CopyObj(rec))
+	for _, t := range filtered[start:end] {
+		res.Tracks = append(res.Tracks, t.Obj())
 	}
 	res.HasMore = end < res.Total
 	return res

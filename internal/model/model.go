@@ -183,6 +183,31 @@ func trackStringField(t *Track, k string, v any) bool {
 	return true
 }
 
+// Clone 返回曲目记录的深拷贝，调用方修改不会污染原记录或共享容器。
+func (t Track) Clone() Track {
+	c := t
+	if t.Verify != nil {
+		c.Verify = CloneValue(t.Verify).(map[string]any)
+	}
+	if t.Issues != nil {
+		c.Issues = make([]Issue, len(t.Issues))
+		for i, is := range t.Issues {
+			ci := is
+			if is.Extra != nil {
+				ci.Extra = CloneValue(is.Extra).(map[string]any)
+			}
+			c.Issues[i] = ci
+		}
+	}
+	if t.Extra != nil {
+		c.Extra = CloneValue(t.Extra).(map[string]any)
+	}
+	if t.raw != nil {
+		c.raw = CloneValue(t.raw).(core.Obj)
+	}
+	return c
+}
+
 // Obj 转回 core.Obj；Extra 先铺底，已知字段覆盖。
 func (t Track) Obj() core.Obj {
 	o := core.Obj{}

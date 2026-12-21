@@ -203,8 +203,8 @@ func TestScanLibraryWrapperEquivalence(t *testing.T) {
 	writeFile(t, filepath.Join(root, "甲", "乙", "01 - 曲.lrc"), "[00:01.00]一句")
 
 	cfg := Obj{"bi": "zh", "music_dirs": []string{root}}
-	plain := ScanLibrary(cfg, Obj{}, true, nil, nil)
-	deferred := ScanLibraryDeferred(cfg, Obj{}, true, nil, nil)
+	plain := ScanLibrary(cfg, nil, true, nil, nil)
+	deferred := ScanLibraryDeferred(cfg, nil, true, nil, nil)
 	if len(plain.Tracks) != len(deferred.Tracks) {
 		t.Fatalf("包装与 Deferred 结果不一致：%d vs %d", len(plain.Tracks), len(deferred.Tracks))
 	}
@@ -213,12 +213,12 @@ func TestScanLibraryWrapperEquivalence(t *testing.T) {
 	}
 
 	// 指定根目录的版本：只扫 root，不读 cfg 里的其它目录。
-	in := ScanLibraryInDeferred(cfg, Obj{}, true, []string{root}, nil, nil)
+	in := ScanLibraryInDeferred(cfg, nil, true, []string{root}, nil, nil)
 	if len(in.Tracks) != 1 {
 		t.Fatalf("指定根目录应扫到 1 首，实际 %d", len(in.Tracks))
 	}
 	// 不可读的根要进 BadRoots，不能静默算成「曲目全被删除」。
-	bad := ScanLibraryInDeferred(cfg, Obj{}, true, []string{filepath.Join(t.TempDir(), "不存在")}, nil, nil)
+	bad := ScanLibraryInDeferred(cfg, nil, true, []string{filepath.Join(t.TempDir(), "不存在")}, nil, nil)
 	if len(bad.BadRoots) != 1 {
 		t.Fatalf("不可读根应记录到 BadRoots，实际 %v", bad.BadRoots)
 	}

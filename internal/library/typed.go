@@ -3,6 +3,7 @@ package library
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // TypedTrackRepository 是 TrackRepository 的类型化视图。
@@ -17,30 +18,43 @@ type TypedTrackRepository interface {
 func Typed() TypedTrackRepository { return trackRepo{} }
 
 func (trackRepo) ListTracks() []model.Track {
-	recs := trackRepo{}.List()
-	out := make([]model.Track, 0, len(recs))
-	for _, rec := range recs {
-		out = append(out, model.TrackFromObj(rec))
-	}
+	out := make([]model.Track, 0)
+	trackRepo{}.walkTracks(func(t model.Track) {
+		out = append(out, t.Clone())
+	})
 	return out
 }
 
 func (trackRepo) GetTrack(id string) (model.Track, bool) {
-	rec := trackRepo{}.Get(id)
-	if rec == nil {
-		return model.Track{}, false
-	}
-	return model.TrackFromObj(rec), true
+	var rec model.Track
+	found := false
+	store.DbRead(func(lib *model.Library) {
+		if t, ok := lib.Tracks[id]; ok {
+			rec, found = t.Clone(), true
+			return
+		}
+		// 与 Get 保持一致：旧库键与记录 id 不一致时按排序后的第一条匹配返回。
+		for _, key := range sortedTrackKeys(store.DataVersion(), lib.Tracks) {
+			if t, ok := lib.Tracks[key]; ok && t.ID == id {
+				rec, found = t.Clone(), true
+				return
+			}
+		}
+	})
+	return rec, found
 }
 
 func (trackRepo) SaveTracks(recs, bases []model.Track) error {
-	objs := make([]core.Obj, 0, len(recs))
-	for _, rec := range recs {
-		objs = append(objs, rec.Obj())
+	if len(recs) == 0 {
+		return nil
 	}
-	old := make([]core.Obj, 0, len(bases))
-	for _, base := range bases {
-		old = append(old, base.Obj())
+	entries := make([]saveEntry, 0, len(recs))
+	for i, rec := range recs {
+		var base core.Obj
+		if i < len(bases) {
+			base = bases[i].Obj()
+		}
+		entries = append(entries, saveEntry{Rec: rec.Obj(), Base: base})
 	}
-	return trackRepo{}.SaveBatch(objs, old)
+	return saveTrackEntries(entries)
 }

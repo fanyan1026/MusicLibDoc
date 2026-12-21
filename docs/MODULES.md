@@ -150,6 +150,8 @@ internal/<module>/
 
 - store 整库快照 typed（第二批）：`currentDB`、`DbRead`/`DbChange`/`UpdateTracksChange`/`DbTracksChange`、`Repo.Load/Save/SaveChange` 以及 `Change.Albums/AlbumMeta` 全部改为 `*model.Library`/`model.Album`；JSON 解析与 SQLite 行拼装只在 codec 边界经 `LibraryFromObj`/`Obj()` 转换；`diffDB` 对 typed 快照做结构化差集；空库保持 `albums`/`album_meta` 空表占位；`DbTracks`/`TrackModels` 与旧 map 合并函数已删除，生产调用点与测试全部迁移。
 
+- 上层 typed 边界收口（第三批）：`library.TypedTrackRepository` 的 `ListTracks`/`GetTrack` 直接在 typed 快照上遍历并深拷贝，`SaveTracks` 直接组装合并条目；`jobs.CommitLyrics` 改为接收注入的 `Repo`（HTTP 传 `s.repo()`、任务传 `j.tracks()`），不再绕过 Runtime 抓默认仓储；`scan` 的上一份快照参数改为 `*model.Library`，`trackAnalyzer.prev` 用 `map[string]model.Track`，只在实际命中旧记录时转 `Obj`；SQLite `Load` 直接组装 `model.Library`，JSON 回退查询/过滤/排序/分页在 typed 曲目上执行，仅返回页转 `Obj`；新增 `model.Track.Clone`，`Library.Clone` 不再走 `ObjExact` 往返。
+
 兼容层函数与占位文件均已清零（`jobs/library_compat.go`、`httpapi/playback_cache_compat.go` 已删除，`internal/diag` 已并回 `httpapi`）；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。
 
 ## 9. 包准入规则
@@ -177,6 +179,7 @@ internal/<module>/
 | 6 | 复核 `jobs_core.go` | 505 行，承接原 `jobs.go` 的状态/Job 定义 | 只有确认“状态机”和“Manager”是两个职责时才拆；不为行数拆 |
 | 7 | 复核 `httpapi` 路由文件 | 当前 38 个生产文件（占位文件已删除） | 只按真实路由域拆；不再为文件数新增 `partN.go` |
 | 8 | store 顶层整库快照 typed | 已完成（第二批）：`currentDB`/`DbRead`/`DbChange`/`Repo.Load/Save`/`Change.Albums` 改为 `model.Library`/`model.Album`；JSON/SQLite codec 仅在边界 `LibraryFromObj`/`Obj()` 转换；生产调用点与全部测试已迁移 | 引入 typed 顶层快照并迁移调用点与 JSON/SQLite codec |
+| 9 | 上层 typed 边界收口 | 已完成（第三批）：`library.TypedTrackRepository` 直读 typed 快照；`jobs.CommitLyrics` 走注入仓储；`scan` 上一份快照参数与 `trackAnalyzer.prev` 改 typed；SQLite `Load` 与内存回退查询直接用 typed 曲目；新增 `model.Track.Clone` | 生产主链不再在每一层做 `Obj`↔`model.Track` 往返 |
 
 `scan`、`store`、`media` 当前先不动结构：它们文件多但职责集中，先做公开面审计，不为了文件数拆。
 

@@ -11,14 +11,14 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-// prevTrackIndex 从调用方传入的上一份曲库快照里取 tracks 表（Obj 形态，
-// 与扫描分析器内部按原始记录字段判定的口径一致）。
-func prevTrackIndex(prev Obj) map[string]interface{} {
-	tbl, _ := prev["tracks"].(Obj)
-	return tbl
+func prevTrackIndex(prev *model.Library) map[string]model.Track {
+	if prev == nil {
+		return nil
+	}
+	return prev.Tracks
 }
 
-func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool, withCheckpoint bool) ScanResult {
+func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool, withCheckpoint bool) ScanResult {
 	// 先把根统一到配置里的规范主根，并去掉嵌套/别名重复：
 	// 全库扫描和 watch 增量都经过这里，TrackID 不能因调用方传的目录顺序而漂移。
 	dis := newWalker(cfg, shouldStop).Discover(roots)

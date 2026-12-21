@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -20,7 +21,7 @@ func FlushEmbeddedCovers() (failed int, failedPaths map[string]bool) {
 
 // ScanLibrary 保持「返回前已 flush 内嵌封面」的同步约定，供集成测试断言扫描
 // 完就能读到封面文件。生产扫描走 ScanLibraryDeferred，flush 延后到写锁外。
-func ScanLibrary(cfg Obj, prev Obj, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
+func ScanLibrary(cfg Obj, prev *model.Library, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
 	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, false, false)
 }
 

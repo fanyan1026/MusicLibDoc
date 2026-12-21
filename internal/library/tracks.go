@@ -251,6 +251,12 @@ func (r trackRepo) Each(fn func(core.Obj)) {
 }
 
 func (r trackRepo) walk(fn func(core.Obj)) {
+	r.walkTracks(func(t model.Track) { fn(t.Obj()) })
+}
+
+// walkTracks 与 walk 使用同一份排序/去重口径，但直接在 typed 快照上遍历，
+// 避免调用方只需要 model.Track 时仍逐条转回 map。
+func (r trackRepo) walkTracks(fn func(model.Track)) {
 	store.DbRead(func(lib *model.Library) {
 		// 键集合只在增删曲目时变，排序结果按曲库版本号复用，省掉每次调用的
 		// O(n log n) 排序与一次切片分配；长度校验兜住「某条写路径漏 bump 版本」。
@@ -268,7 +274,7 @@ func (r trackRepo) walk(fn func(core.Obj)) {
 				}
 				seen[id] = true
 			}
-			fn(t.Obj())
+			fn(t)
 		}
 	})
 }
