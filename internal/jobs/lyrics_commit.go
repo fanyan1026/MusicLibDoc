@@ -10,6 +10,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // LyricCommit 是一次歌词写入后的落库参数。
@@ -58,7 +59,7 @@ func CommitLyrics(cmd LyricCommit) (core.Obj, error) {
 	if cmd.ApplyManual {
 		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	}
-	if err := library.Tracks.SaveBatch([]core.Obj{fresh}, []core.Obj{cmd.Base}); err != nil {
+	if err := library.Typed().SaveTracks([]model.Track{model.TrackFromObj(fresh)}, []model.Track{model.TrackFromObj(cmd.Base)}); err != nil {
 		return nil, err
 	}
 	return fresh, nil

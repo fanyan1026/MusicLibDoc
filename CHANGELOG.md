@@ -69,6 +69,7 @@
 - 内部：整理批量标签写入、配置合并、路径判断收口到 `app`；`server_organize.go` 从 565 行降到 358 行。
 - 内部：新增 `internal/model` 类型化实体（Track/Issue/Candidate/ScanResult/JobSnapshot），带 JSON golden 测试和 core.Obj 无损互转；先作为主链类型化的契约基线。
 - 内部：Runtime 第一小步，`app.Service` 改为持有可注入的 `library.TrackRepository`（`NewWithTracks`），应用层读写不再固定抓包级全局。
+- 内部：`library` 增加 `TypedTrackRepository`（model.Track 视图），`app.Tracks/Track` 优先走 typed 读取，`jobs.CommitLyrics` 走 typed 落库；Track 保留原始 Obj 快照，JSON 输出不变。
 - 监控扫描和全量扫描同时跑时，stat 缓存不会被先结束的一方关掉。
 - 歌词接口的目录权限校验和其它接口统一。
 

@@ -35,6 +35,7 @@ type Track struct {
 	Verify       map[string]any `json:"verify,omitempty"`
 	Issues       []Issue        `json:"issues,omitempty"`
 	Extra        map[string]any `json:"-"`
+	raw          core.Obj
 }
 
 // Issue 是曲目的一条检测/修复建议。
@@ -80,7 +81,7 @@ type JobSnapshot struct {
 
 // TrackFromObj 把旧 map 记录转成 Track；未知字段进 Extra。
 func TrackFromObj(o core.Obj) Track {
-	t := Track{Extra: map[string]any{}}
+	t := Track{Extra: map[string]any{}, raw: core.CopyObj(o)}
 	for k, v := range o {
 		if trackStringField(&t, k, v) {
 			continue
@@ -163,6 +164,9 @@ func trackStringField(t *Track, k string, v any) bool {
 // Obj 转回 core.Obj；Extra 先铺底，已知字段覆盖。
 func (t Track) Obj() core.Obj {
 	o := core.Obj{}
+	if t.raw != nil {
+		o = core.CopyObj(t.raw)
+	}
 	for k, v := range t.Extra {
 		o[k] = v
 	}

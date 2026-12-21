@@ -131,6 +131,7 @@ internal/<module>/
 - 入库账本命令化：撤销、忽略、确认、改路径移到 `app`；`server_intake.go` 563→253 行；
 - 整理批量标签/配置/路径规则收口：`server_organize.go` 565→358 行；
 - Runtime 第一小步：`app.Service` 持有可注入的 `TrackRepository`，`NewWithTracks` 供后续 Runtime/测试隔离使用；
+- 类型化主链第一段：`library.TypedTrackRepository` 提供 `model.Track` 视图，`app.Tracks/Track` 优先走 typed 读取，`jobs.CommitLyrics` 走 typed 落库；JSON 形状不变；
 - 门禁：`check_module_deps.py` 改为 `LAYERS` 分层（只允许同层/更低层）；CI Linux 补跑 `go test -race` 覆盖 jobs/scan/store/httpapi。
 
 兼容层函数已清零，只剩两个只含说明的占位文件；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。

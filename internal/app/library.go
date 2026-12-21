@@ -5,6 +5,7 @@ package app
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -54,7 +55,14 @@ func (s *Service) Album(id string, viewer bool) (core.Obj, bool) {
 
 // Tracks 返回全部曲目（可按访客脱敏）。
 func (s *Service) Tracks(viewer bool) []interface{} {
-	tracks := s.repo().List()
+	var tracks []core.Obj
+	if typed, ok := s.repo().(library.TypedTrackRepository); ok {
+		for _, t := range typed.ListTracks() {
+			tracks = append(tracks, t.Obj())
+		}
+	} else {
+		tracks = s.repo().List()
+	}
 	out := make([]interface{}, 0, len(tracks))
 	for _, t := range tracks {
 		if viewer {
@@ -82,9 +90,18 @@ func (s *Service) TracksPage(viewer bool, q store.TrackPageQuery) (store.TrackPa
 
 // Track 取单首曲目。第二个返回值 false 表示曲目不存在。
 func (s *Service) Track(id string, viewer bool) (core.Obj, bool) {
-	rec := s.repo().Get(id)
-	if rec == nil {
-		return nil, false
+	var rec core.Obj
+	if typed, ok := s.repo().(library.TypedTrackRepository); ok {
+		t, found := typed.GetTrack(id)
+		if !found {
+			return nil, false
+		}
+		rec = t.Obj()
+	} else {
+		rec = s.repo().Get(id)
+		if rec == nil {
+			return nil, false
+		}
 	}
 	if viewer {
 		rec = TrackForViewer(rec)
