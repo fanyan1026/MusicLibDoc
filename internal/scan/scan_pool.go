@@ -12,14 +12,15 @@ import (
 	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // scanAnalyzer 是池对单曲分析的最小接口。trackAnalyzer 在生产侧实现；
 // 测试可以注入一个只记录路径的假实现，验证每首恰好处理一次。
 type scanAnalyzer interface {
-	fastReuse(scanJob) (rec Obj, aliasFrom string, ok bool)
-	process(scanJob) (rec Obj, aliasFrom string)
+	fastReuse(scanJob) (rec model.Track, aliasFrom string, ok bool)
+	process(scanJob) (rec model.Track, aliasFrom string)
 }
 
 type scanPool struct {

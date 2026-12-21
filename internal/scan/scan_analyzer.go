@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // trackAnalyzer 是单曲分析阶段。它只持有解析一首歌需要的只读输入和一个
@@ -89,20 +90,20 @@ func (a *trackAnalyzer) reuseOldTrack(j scanJob, old Obj, sig []interface{}) Obj
 // 就不进令牌桶、不走 inspect。之前的节流按「每首」放令牌，复用曲目也占一份，
 // 整库增量扫描被卡成和强制全量一样的节拍；复用实际几乎不耗 CPU/IO，不该吃令牌。
 // ok=false 时由调用方按原流程 process（它会重新判定一次签名，仅未复用曲目走这条）。
-func (a *trackAnalyzer) fastReuse(j scanJob) (rec Obj, aliasFrom string, ok bool) {
+func (a *trackAnalyzer) fastReuse(j scanJob) (rec model.Track, aliasFrom string, ok bool) {
 	if a.full {
-		return nil, "", false
+		return model.Track{}, "", false
 	}
 	_, old, aliasFrom := a.oldTrackOf(j)
 	if old == nil {
-		return nil, "", false
+		return model.Track{}, "", false
 	}
 	_, _, sig := a.trackSigOf(j, old)
-	rec = a.reuseOldTrack(j, old, sig)
-	if rec == nil {
-		return nil, "", false
+	reused := a.reuseOldTrack(j, old, sig)
+	if reused == nil {
+		return model.Track{}, "", false
 	}
-	return rec, aliasFrom, true
+	return model.TrackFromObj(reused), aliasFrom, true
 }
 
 // buildTrack 解析并合并旧记录状态，产出本次扫描的曲目记录。
@@ -176,7 +177,7 @@ func inheritOldTrackState(rec, old Obj) {
 
 // process 解析单首曲目。一个曲目坏掉不能带走整个扫描进程：InspectTrack 之后的
 // applyManual / 旧记录合并同样可能 panic，必须整段兜住。
-func (a *trackAnalyzer) process(j scanJob) (rec Obj, aliasFrom string) {
+func (a *trackAnalyzer) process(j scanJob) (rec model.Track, aliasFrom string) {
 	id := TrackID(j.path)
 	old, aliasFrom := a.lookupOld(id)
 	defer func() {
@@ -185,18 +186,23 @@ func (a *trackAnalyzer) process(j scanJob) (rec Obj, aliasFrom string) {
 			if old != nil {
 				// 解析器 panic 不等于文件已删除：保留旧记录，只更新路径，
 				// 避免全库扫描把一首畸形文件从曲库里静默抹掉。
-				rec = core.CloneObj(old)
-				rec["path"] = j.path
+				oldRec := core.CloneObj(old)
+				oldRec["path"] = j.path
 				if aliasFrom != "" {
-					rec["id"] = id
+					oldRec["id"] = id
 				}
-				dropInvalidCoverRef(rec)
+				dropInvalidCoverRef(oldRec)
+				rec = model.TrackFromObj(oldRec)
 				return
 			}
-			rec = nil
+			rec = model.Track{}
 		}
 	}()
-	return a.buildTrack(j, id, old, aliasFrom)
+	built, aliasFrom := a.buildTrack(j, id, old, aliasFrom)
+	if built == nil {
+		return model.Track{}, aliasFrom
+	}
+	return model.TrackFromObj(built), aliasFrom
 }
 
 // lookupOld 找这首歌的旧记录。旧库可能把同一个文件记在软链别名路径下，

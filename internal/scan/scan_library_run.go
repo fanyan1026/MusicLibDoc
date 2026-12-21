@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -64,7 +65,7 @@ func scanLibraryIn(cfg Obj, prev Obj, full bool, roots []string, progress Progre
 type scanJob struct {
 	idx       int
 	path      string
-	rec       Obj
+	rec       model.Track
 	aliasFrom string
 }
 
@@ -126,13 +127,14 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 			return
 		}
 		count++
-		if j.rec != nil {
-			tracks = append(tracks, j.rec)
+		if j.rec.ID != "" {
+			recObj := j.rec.Obj()
+			tracks = append(tracks, recObj)
 			if c.cp != nil {
-				c.cp.record(j.path, j.rec, j.aliasFrom)
+				c.cp.record(j.path, recObj, j.aliasFrom)
 			}
 			if j.aliasFrom != "" {
-				aliasCarried[core.Str(j.rec["id"])] = j.aliasFrom
+				aliasCarried[core.Str(recObj["id"])] = j.aliasFrom
 			}
 		}
 		if progress != nil {

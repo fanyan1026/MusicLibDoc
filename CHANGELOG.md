@@ -71,6 +71,7 @@
 - 内部：Runtime 第一小步，`app.Service` 改为持有可注入的 `library.TrackRepository`（`NewWithTracks`），应用层读写不再固定抓包级全局。
 - 内部：`library` 增加 `TypedTrackRepository`（model.Track 视图），`app.Tracks/Track` 优先走 typed 读取，`jobs.CommitLyrics` 走 typed 落库；Track 保留原始 Obj 快照，JSON 输出不变。
 - 内部：Runtime 第二小步，`httpapi.Server` 持有可注入的 TrackRepository，歌词与媒体路由改用 `s.repo()`，不再全部抓 `library.Tracks` 全局。
+- 内部：扫描生产者 typed 化，`scanAnalyzer`/`scanJob` 用 `model.Track` 传递单曲结果，writer 转回 Obj 保持 `ScanResult` 兼容。
 - 监控扫描和全量扫描同时跑时，stat 缓存不会被先结束的一方关掉。
 - 歌词接口的目录权限校验和其它接口统一。
 

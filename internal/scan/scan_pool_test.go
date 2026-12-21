@@ -6,6 +6,8 @@ package scan
 
 import (
 	"sync"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"testing"
 )
 
@@ -37,16 +39,18 @@ type recordAnalyzer struct {
 	seen map[string]int
 }
 
-func (a *recordAnalyzer) fastReuse(scanJob) (Obj, string, bool) { return nil, "", false }
+func (a *recordAnalyzer) fastReuse(scanJob) (model.Track, string, bool) {
+	return model.Track{}, "", false
+}
 
-func (a *recordAnalyzer) process(j scanJob) (Obj, string) {
+func (a *recordAnalyzer) process(j scanJob) (model.Track, string) {
 	a.mu.Lock()
 	if a.seen == nil {
 		a.seen = map[string]int{}
 	}
 	a.seen[j.path]++
 	a.mu.Unlock()
-	return Obj{"id": j.path, "path": j.path}, ""
+	return model.TrackFromObj(Obj{"id": j.path, "path": j.path}), ""
 }
 
 // 喂料只按 pending 顺序发一次；worker 并发处理，但同一路径不能被两个 worker
