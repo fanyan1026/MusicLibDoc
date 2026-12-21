@@ -1,0 +1,138 @@
+package model
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+func sampleLibraryObj() core.Obj {
+	return core.Obj{
+		"tracks": core.Obj{
+			"t1": core.Obj{"id": "t1", "path": "/music/a.flac", "title": "晴天", "duration": 269.5, "custom_flag": true},
+			"t2": core.Obj{"id": "t2", "path": "/music/b.flac", "status": "ok"},
+		},
+		"albums": core.Obj{
+			"a1": core.Obj{
+				"name": "叶惠美", "artist": "周杰伦", "year": float64(2003), "id": "18905",
+				"source": "网易云", "manual": true, "tag_locked": true, "tag_lock_reason": "用户锁定",
+				"ts": float64(1700000000), "songs": []interface{}{"t1", "t2"}, "state": "matched",
+			},
+		},
+		"album_meta": core.Obj{
+			"a2": core.Obj{"name": "旧专辑", "id": "77"},
+		},
+		"stats":      core.Obj{"total": float64(2), "ok": float64(1)},
+		"orphans":    []interface{}{"/music/orphan.lrc"},
+		"updated":    float64(1700000100),
+		"rev":        float64(1700000100000),
+		"custom_top": "keep-me",
+	}
+}
+
+func jsonOf(t *testing.T, v interface{}) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return string(b)
+}
+
+func TestLibraryFromObjTypedFields(t *testing.T) {
+	lib := LibraryFromObj(sampleLibraryObj())
+	if len(lib.Tracks) != 2 {
+		t.Fatalf("tracks=%d", len(lib.Tracks))
+	}
+	if tr := lib.Tracks["t1"]; tr.ID != "t1" || tr.Title != "晴天" || tr.Duration != 269.5 || tr.Extra["custom_flag"] != true {
+		t.Fatalf("track 字段不对：%#v", tr)
+	}
+	al := lib.Albums["a1"]
+	if al.Name != "叶惠美" || al.Artist != "周杰伦" || al.Year != 2003 || al.PlatformID != "18905" ||
+		al.Source != "网易云" || !al.Manual || !al.TagLocked || al.TagLockReason != "用户锁定" || al.UpdatedAt != 1700000000 {
+		t.Fatalf("album 字段不对：%#v", al)
+	}
+	if _, ok := al.Extra["songs"]; !ok {
+		t.Fatalf("album 未知字段没进 Extra：%#v", al.Extra)
+	}
+	if legacy := lib.AlbumMeta["a2"]; legacy.Name != "旧专辑" || legacy.PlatformID != "77" {
+		t.Fatalf("album_meta 未解析：%#v", legacy)
+	}
+	if lib.Stats["total"] != float64(2) {
+		t.Fatalf("stats=%v", lib.Stats)
+	}
+	if !reflect.DeepEqual(lib.Orphans, []string{"/music/orphan.lrc"}) {
+		t.Fatalf("orphans=%v", lib.Orphans)
+	}
+	if lib.Updated != 1700000100 || lib.Rev != 1700000100000 {
+		t.Fatalf("updated=%d rev=%d", lib.Updated, lib.Rev)
+	}
+	if lib.Extra["custom_top"] != "keep-me" {
+		t.Fatalf("未知顶层键丢失：%#v", lib.Extra)
+	}
+}
+
+func TestLibraryObjRoundTripJSONEqual(t *testing.T) {
+	src := sampleLibraryObj()
+	want := jsonOf(t, src)
+	got := LibraryFromObj(src).Obj()
+	if g := jsonOf(t, got); g != want {
+		t.Fatalf("整库往返后 JSON 变了：\n got=%s\nwant=%s", g, want)
+	}
+}
+
+func TestLibraryObjDoesNotAliasSource(t *testing.T) {
+	src := sampleLibraryObj()
+	lib := LibraryFromObj(src)
+	lib.Tracks["t1"] = func() Track {
+		tr := lib.Tracks["t1"]
+		tr.Title = "改过"
+		return tr
+	}()
+	lib.Albums["a1"] = func() Album {
+		al := lib.Albums["a1"]
+		al.Name = "改过"
+		return al
+	}()
+	if src["tracks"].(core.Obj)["t1"].(core.Obj)["title"] != "晴天" {
+		t.Fatal("修改快照不应回写原始 tracks map")
+	}
+	if src["albums"].(core.Obj)["a1"].(core.Obj)["name"] != "叶惠美" {
+		t.Fatal("修改快照不应回写原始 albums map")
+	}
+}
+
+func TestLibraryFromObjAcceptsStringOrphansAndMissingMaps(t *testing.T) {
+	lib := LibraryFromObj(core.Obj{"tracks": core.Obj{}, "orphans": []string{"/a.lrc", "/b.lrc"}})
+	if !reflect.DeepEqual(lib.Orphans, []string{"/a.lrc", "/b.lrc"}) {
+		t.Fatalf("[]string orphans 未解析：%v", lib.Orphans)
+	}
+	if lib.Albums != nil || lib.AlbumMeta != nil {
+		t.Fatal("缺失 albums 时应保持 nil，Obj() 不应凭空补键")
+	}
+	out := lib.Obj()
+	if _, has := out["albums"]; has {
+		t.Fatalf("Obj() 不应补建 albums：%v", out)
+	}
+	if _, has := out["album_meta"]; has {
+		t.Fatalf("Obj() 不应补建 album_meta：%v", out)
+	}
+	if _, has := out["tracks"]; !has {
+		t.Fatalf("Obj() 必须带 tracks：%v", out)
+	}
+}
+
+func TestLibraryTrackKeysSorted(t *testing.T) {
+	lib := LibraryFromObj(core.Obj{"tracks": core.Obj{
+		"b": core.Obj{"id": "b"}, "a": core.Obj{"id": "a"}, "c": core.Obj{"id": "c"},
+	}})
+	if got := lib.TrackKeys(); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
+		t.Fatalf("TrackKeys=%v", got)
+	}
+	var nilLib *Library
+	if nilLib.Obj() != nil || nilLib.TrackKeys() != nil {
+		t.Fatal("nil Library 应安全返回 nil")
+	}
+}
