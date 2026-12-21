@@ -26,7 +26,7 @@ type watchRun struct {
 	dirs       []string
 	cfg        core.Obj
 	snap       core.Obj
-	prevTracks map[string]interface{}
+	prevTracks []model.Track
 	roots      []string
 
 	res scan.ScanResult
@@ -37,8 +37,8 @@ type watchRun struct {
 	removalRoots []string
 	protectDirs  []string
 
-	tmap      map[string]core.Obj
-	scanned   []core.Obj
+	tmap      []model.Track
+	scanned   []model.Track
 	removeIDs []string
 	orphans   []string
 	warning   string
@@ -98,7 +98,7 @@ func (r *watchRun) execute(releaseSlot func()) {
 // 父子重复（父目录已覆盖子目录）。
 func (r *watchRun) prepare() bool {
 	r.snap = dbSnapshot()
-	r.prevTracks = store.DbTracks(r.snap)
+	r.prevTracks = store.TrackModels(r.snap)
 	r.roots = normalizeWatchRoots(r.cfg, r.dirs)
 	if len(r.roots) == 0 {
 		r.j.LogC("warn", "没有需要扫描的变化目录", "watch_no_changes")
@@ -140,10 +140,10 @@ func (r *watchRun) plan() {
 	// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
 	// 扫描本身用 CanonicalRoots 的主根；删除范围还必须包含同一真实目录的
 	// 其它配置别名，否则旧库里按别名写入的记录不会随本次增量清掉。
-	r.scanned = model.TracksToObj(r.res.Tracks)
+	r.scanned = append([]model.Track(nil), r.res.Tracks...)
 	r.removalRoots = watchRemovalRoots(scan.AliasRoots(r.cfg, r.roots), r.res.BadRoots)
 	r.covered = r.coveredTopRoots()
-	r.emptyRoots = suspiciousEmptyRootsWithAliases(r.cfg, r.covered, r.prevTracks, r.scanned, r.res.BadRoots)
+	r.emptyRoots = suspiciousEmptyRootsModels(r.cfg, r.covered, r.prevTracks, r.scanned, r.res.BadRoots)
 	r.protectDirs = r.protectedDirs()
 	if len(r.emptyRoots) > 0 {
 		r.j.LogP("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(r.emptyRoots, "；"),
@@ -203,20 +203,8 @@ func (r *watchRun) protectedDirs() []string {
 }
 
 // carryTracks 生成变化记录：保留自动刮削基线与人工字段，和完整扫描口径一致。
-func (r *watchRun) carryTracks() map[string]core.Obj {
-	tmap := map[string]core.Obj{}
-	for _, t := range r.scanned {
-		id := core.Str(t["id"])
-		if old, _ := r.prevTracks[id].(core.Obj); old != nil {
-			for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
-				if v, ok := old[k]; ok {
-					t[k] = v
-				}
-			}
-		}
-		tmap[id] = t
-	}
-	return tmap
+func (r *watchRun) carryTracks() []model.Track {
+	return carryAutoBaselineModels(append([]model.Track(nil), r.scanned...), r.prevTracks)
 }
 
 // removalIDs 只删除「路径落在本次扫描根目录内、但扫描结果里已经不存在」的
@@ -224,19 +212,16 @@ func (r *watchRun) carryTracks() map[string]core.Obj {
 // 空根里的文件没被可靠枚举到，也不代表已经删除。
 func (r *watchRun) removalIDs() []string {
 	var ids []string
-	for id, tv := range r.prevTracks {
-		t, _ := tv.(core.Obj)
-		if t == nil {
+	nextBy := trackIndex(r.tmap)
+	for _, t := range r.prevTracks {
+		if _, still := nextBy[t.ID]; still {
 			continue
 		}
-		if _, still := r.tmap[id]; still {
+		if scan.UnderSkipped(t.Path, r.protectDirs) {
 			continue
 		}
-		if scan.UnderSkipped(core.Str(t["path"]), r.protectDirs) {
-			continue
-		}
-		if inAnyRoot(core.Str(t["path"]), r.removalRoots) {
-			ids = append(ids, id)
+		if inAnyRoot(t.Path, r.removalRoots) {
+			ids = append(ids, t.ID)
 		}
 	}
 	return ids
@@ -247,10 +232,9 @@ func (r *watchRun) removalIDs() []string {
 func (r *watchRun) commitDB() bool {
 	// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
 	r.res.FlushEmbeddedCovers()
-	if err := store.DbChange(func(db core.Obj, ch *store.Change) {
-		tracks := store.DbTracks(db)
-		for id, rec := range mergeWatchScanTracks(tracks, r.prevTracks, r.tmap) {
-			ch.SetTrack(id, rec)
+	if err := store.DbTracksChange(func(db core.Obj, tracks []model.Track, ch *store.Change) {
+		for _, rec := range mergeWatchScanTracksModels(tracks, r.prevTracks, r.tmap) {
+			ch.SetTrackModel(rec)
 		}
 		for _, id := range r.removeIDs {
 			ch.DelTrack(id)
@@ -279,7 +263,7 @@ func (r *watchRun) finish(releaseSlot func()) {
 	// 这里只认「本次新增」——曲目 id 由路径生成，移动会表现为一增一删，
 	// 所以新增判定足以覆盖「用户投放」和「整理落位」两种情况。
 	// 已经由整理任务记过 placed 的，改成 scanned；其余记为手动投放。
-	recordIntakeOnScan(r.prevTracks, r.tmap, r.res.AliasCarried)
+	recordIntakeOnScanModels(r.prevTracks, r.tmap, r.res.AliasCarried)
 	r.j.Tick(len(r.tmap), "完成")
 	r.j.SetStageC("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(r.tmap), len(r.removeIDs)), "watch_scan_done",
 		core.Obj{"updated": len(r.tmap), "removed": len(r.removeIDs)})
@@ -304,7 +288,7 @@ func (r *watchRun) finish(releaseSlot func()) {
 	r.j.SetStatus("done")
 	// 变化曲目写库后立刻触发自动刮削（若开启）：只处理本次新增/变更且仍
 	// 有问题的曲目，复用现有 StartAuto 链路，不再等人工补漏。
-	triggerWatchAutoScrape(r.tmap)
+	triggerWatchAutoScrapeModels(r.tmap)
 }
 
 // recordIntakeOnScan 把本次扫描新增的曲目登记到入库账本。
@@ -313,75 +297,13 @@ func (r *watchRun) finish(releaseSlot func()) {
 // 把「文件确实已经在库里」这件事补上（scanned）。同一条记录不会被记两遍。
 // carried 是本次从旧别名路径迁移过来的曲目 ID：文件早就在库里，不算新增。
 func recordIntakeOnScan(prevTracks core.Obj, tmap map[string]core.Obj, carried map[string]string) {
-	led, err := intake.Default()
-	if err != nil {
-		return
-	}
-	pending := make([]intake.Entry, 0, len(tmap))
-	for id, t := range tmap {
-		if _, had := prevTracks[id]; had {
-			continue
-		}
-		if _, moved := carried[id]; moved {
-			continue
-		}
-		p := core.Str(t["path"])
-		if p == "" {
-			continue
-		}
-		if intakesDonor(led, p) {
-			continue
-		}
-		pending = append(pending, intake.Entry{
-			Source: intake.SourceManual,
-			Src:    p,
-			Dst:    p,
-			Size:   int64(core.NumOr(t["size"], 0)),
-			Status: intake.StatusScanned,
-		})
-	}
-	if _, err := led.AddMany(pending); err != nil {
-		Logf("WARN", "Failed to record scanned tracks in the intake ledger: "+err.Error())
-	}
-	// 还有一种情况：文件早就进了库（上一轮扫描就收过），账本却还停在 placed。
-	// 典型是整理落位后扫描任务被别的任务占着槽位没跑成，之后再扫只算「已存在」。
-	// 这里按路径现查一遍，把这类记录补到 scanned，别让状态永远卡在「等扫描」。
-	advancePlacedIntake(led, tmap)
+	recordIntakeOnScanModels(tracksFromAnyMap(prevTracks), tracksFromObjMap(tmap), carried)
 }
 
-// advancePlacedIntake 把账本里仍为 placed 的记录，按 dst 在曲库里存在与否推进状态。
 func advancePlacedIntake(led *intake.Ledger, tmap map[string]core.Obj) {
-	if len(tmap) == 0 {
-		return
-	}
-	paths := make(map[string]bool, len(tmap))
-	for _, t := range tmap {
-		if p := core.Str(t["path"]); p != "" {
-			paths[p] = true
-		}
-	}
-	ids := make([]string, 0, 300)
-	// 不要只取前 300 条：一批整理可能落位超过 300 首，固定窗口会让更早的
-	// placed 记录永远轮不到，状态一直卡在「等扫描」。账本有 1200 条上限，遍历
-	// 全量成本很低。
-	for _, e := range led.List(0, "", intake.StatusPlaced) {
-		if paths[e.Dst] {
-			ids = append(ids, e.ID)
-		}
-	}
-	if len(ids) == 0 {
-		return
-	}
-	// 条件批量写：只把仍为 placed 的记录推到 scanned。快照之后被撤销/忽略的
-	// 记录不能捡回来；命中多条也只落盘一次，不再逐条重写整份账本。
-	if _, serr := led.UpdateCheckedManyParts(ids, intake.StatusPlaced, intake.StatusScanned, "已入库",
-		[]intake.NotePart{{Text: "已入库", Code: "intake_note_checked"}}); serr != nil {
-		Logf("WARN", "Failed to advance the intake ledger after scan: "+serr.Error())
-	}
+	advancePlacedIntakeModels(led, tracksFromObjMap(tmap))
 }
 
-// intakesDonor 若该路径已有整理任务留下的记录就直接返回 true（不再重复记）；
-// placed -> scanned 统一交给后面的 advancePlacedIntake 批量推进。
 func intakesDonor(led *intake.Ledger, path string) bool {
 	// 只判断是否已有记录；placed -> scanned 由后面的 advancePlacedIntake
 	// 批量推进。原先在这里逐条 UpdateChecked，会把整份 intake.json 重写 N 遍。
@@ -512,70 +434,9 @@ func shortPaths(paths []string, n int) []string {
 // 曲目，交给现有 StartAuto 刮削。用 CAS 抢 AutoScrapeBusy，抢不到就跳过
 // （后续事件会覆盖），保证同一时刻只有一个自动刮削任务。
 func triggerWatchAutoScrape(tmap map[string]core.Obj) {
-	cfg := store.LoadConfig()
-	a, _ := cfg["auto_scrape"].(core.Obj)
-	if a == nil || !core.Truthy(a["enabled"]) {
-		return
-	}
-	if !AutoScrapeBusy.CompareAndSwap(false, true) {
-		return
-	}
-	go func() {
-		defer AutoScrapeBusy.Store(false)
-		defer store.RecoverLog("自动刮削", nil)
-		ids := []string{}
-		for id, t := range tmap {
-			if t == nil {
-				continue
-			}
-			sig := core.Str(t["sig"])
-			seen := core.Str(t["auto_sig"])
-			if seen == sig && seen != "" {
-				continue
-			}
-			if AutoNeedsAction(t) {
-				ids = append(ids, id)
-			}
-		}
-		if len(ids) == 0 {
-			return
-		}
-		batch := int(core.NumOr(a["max_batch"], 200))
-		if batch < 1 {
-			batch = 1
-		}
-		if len(ids) > batch {
-			ids = ids[:batch]
-		}
-		title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(ids))
-		autoJob := StartAuto(core.Obj{
-			"ids": ids, "download": true, "local_fix": true,
-			"album_match": true, "instrumental": true,
-			"tag_fix": store.CfgBool(cfg, "tag_write"), "fill_meta": true, "title": title,
-			"title_code": "watch_auto_scrape_job", "title_params": core.Obj{"n": len(ids)},
-		}, title)
-		if autoJob == nil {
-			return
-		}
-		if !waitJob(autoJob, autoScrapeCycleWait) {
-			msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
-			setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, core.Obj{"hours": int(autoScrapeCycleWait / time.Hour)}))
-			return
-		}
-		st := autoJob.GetStatus()
-		if st == "done" {
-			if err := markAutoResult(completedAutoIDs(autoJob, ids)); err != nil {
-				msg := "实时监控刮削结果保存失败：" + err.Error()
-				setAutoScrapeState("error", msg, autoStatePart("auto_watch_result_save_failed", msg, nil))
-				return
-			}
-			msg := "实时监控触发：" + title
-			setAutoScrapeState("done", msg, autoStatePart("auto_watch_trigger", msg, core.Obj{"n": len(ids)}))
-		}
-	}()
+	triggerWatchAutoScrapeModels(tracksFromObjMap(tmap))
 }
 
-// watchDebounceOf 读配置里的防抖秒数并夹到 [min,max]。
 func watchDebounceOf(w core.Obj) time.Duration {
 	now := watchDebounceDefault
 	if w != nil {

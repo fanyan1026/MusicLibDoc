@@ -297,8 +297,8 @@ func TestScanRunCommitDBCancelled(t *testing.T) {
 	j.Status = "running"
 	r := &scanRun{j: j, full: true, started: time.Now().Unix()}
 	r.snap = core.Obj{"tracks": core.Obj{}, "albums": core.Obj{}}
-	r.prevTracks = map[string]interface{}{}
-	r.tmap = core.Obj{"a": core.Obj{"id": "a", "path": filepath.Join(t.TempDir(), "a.flac")}}
+	r.prevTracks = []model.Track{}
+	r.tracks = []model.Track{model.TrackFromObj(core.Obj{"id": "a", "path": filepath.Join(t.TempDir(), "a.flac")})}
 	r.res = scan.ScanResult{Stats: core.Obj{}, Tracks: []model.Track{model.TrackFromObj(core.Obj{"id": "a"})}}
 	r.buildDB()
 

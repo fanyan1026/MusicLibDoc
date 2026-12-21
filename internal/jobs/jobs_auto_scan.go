@@ -82,30 +82,27 @@ func (a *autoRun) scanAborted(res scan.ScanResult) bool {
 func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	j := a.j
 	a.source = model.TracksToObj(res.Tracks)
-	db := core.Obj{"tracks": core.Obj{}, "stats": res.Stats, "orphans": res.Orphans, "updated": time.Now().Unix()}
-	tmap := core.Obj{}
-	for _, t := range a.source {
-		tmap[core.Str(t["id"])] = t
-	}
+	next := append([]model.Track(nil), res.Tracks...)
+	db := core.Obj{"tracks": model.TracksToObj(next), "stats": res.Stats, "orphans": res.Orphans, "updated": time.Now().Unix()}
 	prevSnap := dbSnapshot()
-	prevTracks := store.DbTracks(prevSnap)
+	prevTracks := store.TrackModels(prevSnap)
 	// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
 	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
 	// 拿空 source 继续往下走。
-	emptyRoots := suspiciousEmptyRootsWithAliases(scanCfg, canonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, a.source, res.BadRoots)
-	if a.blockEmptyScan(res, prevTracks, emptyRoots) {
+	emptyRoots := suspiciousEmptyRootsModels(scanCfg, canonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, next, res.BadRoots)
+	if a.blockEmptyScan(res, len(prevTracks), emptyRoots) {
 		return false
 	}
 	// 全自动与手动扫描使用同一条数据保护线：跳过目录和可疑空根下
 	// 的旧记录都不能因为本次结果缺失而被整库替换删掉。
-	a.preserveRecords(scanCfg, prevTracks, tmap, res, emptyRoots)
+	next = a.preserveRecords(scanCfg, prevTracks, next, res, emptyRoots)
 	// 与 StartScan 一致：自动刮削基线跨扫描保留，否则每次全自动整理
 	// 都会把整库当成「新增」重新处理，重试计数也被清零。
-	carryAutoBaseline(tmap, prevTracks)
+	next = carryAutoBaselineModels(next, prevTracks)
 	// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
-	db["tracks"] = tmap
+	db["tracks"] = model.TracksToObj(next)
 	a.fillAlbums(db, prevSnap)
-	if !a.dryRun && !a.persistScan(db, res) {
+	if !a.dryRun && !a.persistScan(db, res, next, prevTracks) {
 		return false
 	}
 	if a.dryRun {
@@ -122,16 +119,16 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 
 // blockEmptyScan 处理「扫出 0 首」的保护路径：记录诊断、发事件、释放槽位。
 // 返回 true 表示已拦下本次全自动整理，调用方应直接返回。
-func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevTracks map[string]interface{}, emptyRoots []string) bool {
+func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevCount int, emptyRoots []string) bool {
 	j := a.j
-	if !emptyScanBlocked(len(res.Tracks), len(prevTracks)) {
+	if !emptyScanBlocked(len(res.Tracks), prevCount) {
 		return false
 	}
 	SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
-	j.LogP("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", len(prevTracks)),
-		"auto_org_no_audio_prev", core.Obj{"prev": len(prevTracks)})
+	j.LogP("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", prevCount),
+		"auto_org_no_audio_prev", core.Obj{"prev": prevCount})
 	j.SetSummary(core.Obj{
-		"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(prevTracks),
+		"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": prevCount,
 		"empty_roots": emptyRoots,
 		// 与手动扫描一致：跳过目录清单要有数量与可下载入口。
 		"skipped_count": len(res.SkippedDirs), "skipped_dirs": capSkippedDirs(res.SkippedDirs),
@@ -139,7 +136,7 @@ func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevTracks map[string]inte
 	})
 	j.SetStage("完成", "未发现音频文件 · 曲库未改动")
 	j.EmitEvent(EventStage, "auto_org_no_audio_prev", "未发现音频文件：曲库未改动",
-		core.Obj{"previous": len(prevTracks), "count": len(res.SkippedDirs)})
+		core.Obj{"previous": prevCount, "count": len(res.SkippedDirs)})
 	// 先释放槽位再置 done（与 StartScan 一致）：前端看到 done 立刻
 	// 点扫描时不能再被 409 卡一下。releaseSlots 幂等，defer 里再调无副作用。
 	a.releaseSlots()
@@ -147,26 +144,12 @@ func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevTracks map[string]inte
 	return true
 }
 
-// carryAutoBaseline 把上一次的自动刮削基线字段搬到新记录上。
-func carryAutoBaseline(tmap core.Obj, prevTracks map[string]interface{}) {
-	for id, tv := range tmap {
-		t, _ := tv.(core.Obj)
-		old, _ := prevTracks[id].(core.Obj)
-		if t == nil || old == nil {
-			continue
-		}
-		for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
-			if v, ok := old[k]; ok {
-				t[k] = v
-			}
-		}
-	}
-}
-func (a *autoRun) preserveRecords(scanCfg, prevTracks, tmap core.Obj, res scan.ScanResult, emptyRoots []string) {
+func (a *autoRun) preserveRecords(scanCfg core.Obj, prevTracks, next []model.Track, res scan.ScanResult, emptyRoots []string) []model.Track {
 	j := a.j
 	if len(res.SkippedDirs) > 0 {
 		skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)
-		kept := preserveSkippedRecords(prevTracks, tmap, skippedProtect)
+		var kept int
+		next, kept = preserveSkippedRecordsModels(prevTracks, next, skippedProtect)
 		j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的 %d 首旧记录已保留",
 			len(res.SkippedDirs), kept),
 			"auto_org_dirs_skipped", core.Obj{"count": len(res.SkippedDirs), "kept": kept})
@@ -175,7 +158,8 @@ func (a *autoRun) preserveRecords(scanCfg, prevTracks, tmap core.Obj, res scan.S
 			core.Obj{"count": len(res.SkippedDirs), "kept": kept})
 	}
 	if len(emptyRoots) > 0 {
-		kept := preserveSkippedRecords(prevTracks, tmap, scan.AliasRoots(scanCfg, emptyRoots))
+		var kept int
+		next, kept = preserveSkippedRecordsModels(prevTracks, next, scan.AliasRoots(scanCfg, emptyRoots))
 		j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录：%s",
 			len(emptyRoots), kept, strings.Join(emptyRoots, "；")),
 			"auto_org_empty_roots", core.Obj{"count": len(emptyRoots), "kept": kept, "roots": strings.Join(emptyRoots, "; ")})
@@ -183,6 +167,7 @@ func (a *autoRun) preserveRecords(scanCfg, prevTracks, tmap core.Obj, res scan.S
 			fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首", len(emptyRoots)),
 			core.Obj{"count": len(emptyRoots), "kept": kept})
 	}
+	return next
 }
 func (a *autoRun) fillAlbums(db core.Obj, snapAlbums core.Obj) {
 	m, _ := snapAlbums["albums"].(core.Obj)
@@ -202,7 +187,7 @@ func (a *autoRun) fillAlbums(db core.Obj, snapAlbums core.Obj) {
 	}
 	db["albums"] = next
 }
-func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
+func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult, tracks, prevTracks []model.Track) bool {
 	j := a.j
 	if a.stopped() {
 		a.cancel()
@@ -219,8 +204,10 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 	}
 	// dry-run 不进入这里，因此不会写封面；正式提交前才统一落盘。
 	res.FlushEmbeddedCovers()
-	if err := store.ReplaceDBWithMergeChange(db, func(cur, next core.Obj, ch *store.Change) {
-		mergeScanWithCurrentFilesChange(cur, next, a.scanStarted, mergeFiles, res.ChangedIDs, ch)
+	merged := mergeScanWithCurrentFilesModels(prevTracks, tracks, a.scanStarted, mergeFiles, res.ChangedIDs)
+	if err := store.ReplaceDBWithTrackModels(db, merged, res.ChangedIDs, func(cur, next core.Obj, ch *store.Change) {
+		changeScanAlbums(cur, next, ch)
+		changeScanMeta(cur, next, ch)
 	}); err != nil {
 		j.LogP("error", "写入曲库失败，自动整理停止："+err.Error(),
 			"auto_org_save_failed", core.Obj{"detail": err.Error()})

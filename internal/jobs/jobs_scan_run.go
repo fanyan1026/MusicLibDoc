@@ -78,10 +78,10 @@ type scanRun struct {
 	snap core.Obj
 	dirs []string
 	// prevTracks 是扫描前曲库里的记录；空扫描判据与保留逻辑都以它为基线。
-	prevTracks map[string]interface{}
+	prevTracks []model.Track
 	res        scan.ScanResult
-	tmap       core.Obj
-	scanned    []core.Obj
+	tracks     []model.Track
+	scanned    []model.Track
 	// emptyRoots 是「上次有曲目、本次扫到 0 首」的音乐根，空扫描保护与
 	// 后续的旧记录保留共用同一份清单。
 	emptyRoots   []string
@@ -184,7 +184,7 @@ func (r *scanRun) prepareDirs() bool {
 		return false
 	}
 	r.snap = dbSnapshot()
-	r.prevTracks = store.DbTracks(r.snap)
+	r.prevTracks = store.TrackModels(r.snap)
 	r.j.SetStage("扫描", "正在发现音频与歌词…")
 	if r.full {
 		r.j.LogC("info", "全量模式：忽略曲库缓存，逐首重新读取标签与歌词", "scan_full_mode")
@@ -245,11 +245,8 @@ func (r *scanRun) guardResult() bool {
 
 // groupTracks 按 ID 收拢本次扫到的曲目，并记录别名迁移。
 func (r *scanRun) groupTracks() {
-	r.tmap = core.Obj{}
-	r.scanned = model.TracksToObj(r.res.Tracks)
-	for _, t := range r.scanned {
-		r.tmap[core.Str(t["id"])] = t
-	}
+	r.scanned = append([]model.Track(nil), r.res.Tracks...)
+	r.tracks = append([]model.Track(nil), r.res.Tracks...)
 	if len(r.res.AliasCarried) > 0 {
 		r.j.LogP("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(r.res.AliasCarried)),
 			"scan_alias_carried", core.Obj{"n": len(r.res.AliasCarried)})
@@ -262,7 +259,7 @@ func (r *scanRun) groupTracks() {
 // 判断会被旧记录掩盖，全库 0 首时保护就失效了（页面显示 0 首、曲库其实
 // 原样回写，也没有任何警告）。
 func (r *scanRun) guardEmpty(releaseSlot func()) bool {
-	r.emptyRoots = suspiciousEmptyRootsWithAliases(r.cfg, canonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.scanned, r.res.BadRoots)
+	r.emptyRoots = suspiciousEmptyRootsModels(r.cfg, canonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.scanned, r.res.BadRoots)
 	if !emptyScanBlocked(len(r.res.Tracks), len(r.prevTracks)) {
 		return true
 	}
@@ -290,7 +287,8 @@ func (r *scanRun) guardEmpty(releaseSlot func()) bool {
 func (r *scanRun) preserveSkipped() {
 	if len(r.res.SkippedDirs) > 0 {
 		skippedProtect := append(append([]string{}, r.res.SkippedDirs...), scan.AliasRoots(r.cfg, r.res.SkippedDirs)...)
-		kept := preserveSkippedRecords(r.prevTracks, r.tmap, skippedProtect)
+		var kept int
+		r.tracks, kept = preserveSkippedRecordsModels(r.prevTracks, r.tracks, skippedProtect)
 		r.skippedCount = len(r.res.SkippedDirs)
 		// 日志只打前 20 个，几千个不可读目录也不会撑爆一条日志；
 		// 完整清单写进最终 summary，前端可以折叠或下载。
@@ -309,7 +307,8 @@ func (r *scanRun) preserveSkipped() {
 	// 空目录本身可以是正常状态，但「上次有曲目、本次整根为 0」更像 NAS
 	// 挂载点后的空目录。保留该根旧记录，其它正常根仍按本次结果更新。
 	if len(r.emptyRoots) > 0 {
-		kept := preserveSkippedRecords(r.prevTracks, r.tmap, scan.AliasRoots(r.cfg, r.emptyRoots))
+		var kept int
+		r.tracks, kept = preserveSkippedRecordsModels(r.prevTracks, r.tracks, scan.AliasRoots(r.cfg, r.emptyRoots))
 		r.j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录，防止空挂载点误删曲库：%s",
 			len(r.emptyRoots), kept, strings.Join(r.emptyRoots, "；")),
 			"scan_empty_roots", core.Obj{"count": len(r.emptyRoots), "kept": kept, "roots": strings.Join(r.emptyRoots, "; ")})
@@ -321,53 +320,26 @@ func (r *scanRun) preserveSkipped() {
 // carryAutoState 跨扫描保留自动刮削基线：scan.ScanLibrary 每次重建曲目对象，
 // 不搬这几个字段的话每次扫描都会把整库当成“新增”重新处理。
 func (r *scanRun) carryAutoState() {
-	for id, tv := range r.tmap {
-		t, _ := tv.(core.Obj)
-		old, _ := r.prevTracks[id].(core.Obj)
-		if t == nil || old == nil {
-			continue
-		}
-		if v, ok := old["auto_sig"]; ok {
-			t["auto_sig"] = v
-		}
-		if v, ok := old["auto_at"]; ok {
-			t["auto_at"] = v
-		}
-		if v, ok := old["auto_try"]; ok {
-			t["auto_try"] = v
-		}
-		if v, ok := old["auto_try_sig"]; ok {
-			t["auto_try_sig"] = v
-		}
-		// 无损检测结论挂在文件签名上：文件没变就照旧沿用，变了就让下一次检测
-		// 重算。不搬这个字段会让每次扫描都清空判定，用户得反复手动点检测。
-		if v, ok := old["lossless"].(core.Obj); ok {
-			t["lossless"] = v
-			// issues 是扫描重建的，判成有损的那条要按留存结论补回去，
-			// 否则扫描一次「假无损」标记就消失，只剩字段没人看。
-			if core.Str(v["level"]) == "fake" {
-				scan.AddIssue(t, "fake_lossless", "major", losslessIssueDetail(v), "", core.Obj{"cutoff_hz": v["cutoff_hz"]})
-			}
-		}
-	}
+	r.tracks = carryAutoStateModels(r.tracks, r.prevTracks)
 }
 
 // buildDB 拼出新库：曲目、统计（含新增/删除计数）、孤儿歌词与专辑元数据。
 func (r *scanRun) buildDB() {
-	db := core.Obj{"tracks": core.Obj{}}
+	db := core.Obj{"tracks": model.TracksToObj(r.tracks)}
+	prevBy := trackIndex(r.prevTracks)
+	nextBy := trackIndex(r.tracks)
 	removed := 0
-	for id := range r.prevTracks {
-		if _, ok := r.tmap[id]; !ok {
+	for id := range prevBy {
+		if _, ok := nextBy[id]; !ok {
 			removed++
 		}
 	}
 	added := 0
-	for id := range r.tmap {
-		if _, ok := r.prevTracks[id]; !ok {
+	for id := range nextBy {
+		if _, ok := prevBy[id]; !ok {
 			added++
 		}
 	}
-	db["tracks"] = r.tmap
 	db["stats"] = r.res.Stats
 	r.res.Stats["removed"] = removed
 	db["orphans"] = r.res.Orphans
@@ -384,7 +356,7 @@ func (r *scanRun) buildDB() {
 		meta = core.Obj{}
 	}
 	db["albums"] = meta
-	if len(r.tmap) == 0 {
+	if len(r.tracks) == 0 {
 		r.j.LogC("warn", "这次扫描没有发现音频文件：请确认音乐目录路径、排除规则与目录读取权限", "scan_no_audio")
 	}
 	db["updated"] = time.Now().Unix()
@@ -417,15 +389,17 @@ func (r *scanRun) commitDB() bool {
 		r.j.SetStatus("cancelled")
 		return false
 	}
-	replace := store.ReplaceDBWithMergeChange
+	replace := store.ReplaceDBWithTrackModels
 	if r.full {
 		// 只有用户显式点击完整扫描可以解除损坏保护；全自动即使 full 也不走此入口。
-		replace = store.ReplaceDBWithMergeForFullScanChange
+		replace = store.ReplaceDBWithTrackModelsForFullScan
 	}
 	// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
 	r.res.FlushEmbeddedCovers()
-	if err := replace(r.db, func(cur, next core.Obj, ch *store.Change) {
-		mergeScanWithCurrentFilesChange(cur, next, r.started, mergeFiles, r.res.ChangedIDs, ch)
+	merged := mergeScanWithCurrentFilesModels(r.prevTracks, r.tracks, r.started, mergeFiles, r.res.ChangedIDs)
+	if err := replace(r.db, merged, r.res.ChangedIDs, func(cur, next core.Obj, ch *store.Change) {
+		changeScanAlbums(cur, next, ch)
+		changeScanMeta(cur, next, ch)
 	}); err != nil {
 		r.j.LogP("error", "Failed to write the library: "+err.Error(),
 			"scan_save_failed", core.Obj{"detail": err.Error()})

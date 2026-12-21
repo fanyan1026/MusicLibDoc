@@ -4,43 +4,18 @@ package jobs
 // 但不做 diffDB / cloneDB，只把实际变化的曲目、专辑与顶层字段登记到 ch。
 
 import (
+	"path/filepath"
 	"reflect"
+	"sort"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func isScanTableKey(k string) bool {
 	return k == "tracks" || k == "albums" || k == "album_meta"
-}
-
-// mergeScanWithCurrentFilesChange 执行扫描合并并生成显式变更集。
-// changedIDs 来自扫描收尾阶段（未复用曲目 + 收尾时被改动的复用曲目）。
-func mergeScanWithCurrentFilesChange(cur, next core.Obj, startedAt int64, fileExists map[string]bool,
-	changedIDs map[string]bool, ch *store.Change) {
-	dirty := make(map[string]bool, len(changedIDs))
-	if changedIDs == nil {
-		// 兜底：没有收尾阶段提供的变更集合时，以曲目的 reused 标记判断。
-		for id, v := range store.DbTracks(next) {
-			t, ok := v.(core.Obj)
-			if !ok {
-				continue
-			}
-			if b, _ := t["reused"].(bool); !b {
-				dirty[id] = true
-			}
-		}
-	} else {
-		for id, v := range changedIDs {
-			if v {
-				dirty[id] = true
-			}
-		}
-	}
-	mergeScanWithCurrentFiles(cur, next, startedAt, fileExists, dirty)
-	changeScanTracks(cur, next, dirty, ch)
-	changeScanAlbums(cur, next, ch)
-	changeScanMeta(cur, next, ch)
 }
 
 func changeScanTracks(cur, next core.Obj, dirty map[string]bool, ch *store.Change) {
@@ -122,4 +97,232 @@ func changeScanMeta(cur, next core.Obj, ch *store.Change) {
 			ch.DelMeta(k)
 		}
 	}
+}
+
+func trackIndex(tracks []model.Track) map[string]model.Track {
+	out := make(map[string]model.Track, len(tracks))
+	for _, t := range tracks {
+		out[t.ID] = t
+	}
+	return out
+}
+
+func sortedTrackList(byID map[string]model.Track) []model.Track {
+	out := make([]model.Track, 0, len(byID))
+	for _, t := range byID {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// mergeScanWithCurrentFilesModels 是 mergeScanWithCurrentFiles 的 typed 版本。
+func mergeScanWithCurrentFilesModels(cur, next []model.Track, startedAt int64, fileExists map[string]bool, dirty map[string]bool) []model.Track {
+	curBy := trackIndex(cur)
+	nextBy := trackIndex(next)
+	stripEmbeddedCoversModels(nextBy, dirty)
+	mergeTrackStateModels(curBy, nextBy, startedAt, fileExists, dirty)
+	carryRenamedTracksModels(curBy, nextBy, startedAt, fileExists)
+	stripEmbeddedCoversModels(nextBy, dirty)
+	dropMissingNewTracksModels(curBy, nextBy, fileExists)
+	return sortedTrackList(nextBy)
+}
+
+func stripEmbeddedCoversModels(tracks map[string]model.Track, dirty map[string]bool) {
+	for id, t := range tracks {
+		o := t.Obj()
+		if _, has := o["cover_embedded"]; !has {
+			continue
+		}
+		delete(o, "cover_embedded")
+		tracks[id] = model.TrackFromObj(o)
+		markScanDirty(dirty, id)
+	}
+}
+
+func mergeTrackStateModels(cur, next map[string]model.Track, startedAt int64, fileExists map[string]bool, dirty map[string]bool) {
+	for id, n := range next {
+		c, ok := cur[id]
+		if !ok {
+			continue
+		}
+		no, co := n.Obj(), c.Obj()
+		if copyFields(co, no, []string{
+			"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
+			"notbilingual", "verify", "compare", "lyric_review", "fixed_actions",
+			"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at", "prev_id",
+		}) {
+			markScanDirty(dirty, id)
+		}
+		if carryLrcPath(co, no, startedAt, fileExists) {
+			markScanDirty(dirty, id)
+		}
+		if trackTouchedSince(co, startedAt) {
+			if copyFields(co, no, []string{"status", "issue_count", "issues"}) {
+				markScanDirty(dirty, id)
+			}
+		}
+		if trackKeepsWhole(co, no, startedAt, fileExists) {
+			next[id] = c
+			delete(dirty, id)
+			continue
+		}
+		next[id] = model.TrackFromObj(no)
+	}
+}
+
+func carryRenamedTracksModels(cur, next map[string]model.Track, startedAt int64, fileExists map[string]bool) {
+	missingNew := scanHasMissingNewModels(next, cur, fileExists)
+	for id, c := range cur {
+		co := c.Obj()
+		if !trackTouchedSince(co, startedAt) {
+			continue
+		}
+		if _, exists := next[id]; exists {
+			continue
+		}
+		if p := core.Str(co["path"]); p != "" && core.Str(co["prev_id"]) == "" {
+			ex, checked := knownFilePresent(p, fileExists)
+			if !checked {
+				ex = regularFileExists(p)
+			}
+			if !ex && !missingNew {
+				continue
+			}
+		}
+		next[id] = c
+	}
+}
+
+func scanHasMissingNewModels(next, cur map[string]model.Track, fileExists map[string]bool) bool {
+	for id, n := range next {
+		if _, exists := cur[id]; exists {
+			continue
+		}
+		ex, checked := knownFilePresent(n.Path, fileExists)
+		if checked && !ex {
+			return true
+		}
+	}
+	return false
+}
+
+func dropMissingNewTracksModels(cur, next map[string]model.Track, fileExists map[string]bool) {
+	for id, n := range next {
+		if _, exists := cur[id]; exists {
+			continue
+		}
+		if ex, checked := knownFilePresent(n.Path, fileExists); checked && !ex {
+			delete(next, id)
+		}
+	}
+}
+
+// preserveSkippedRecordsModels 保留跳过目录/空根下的旧记录，返回新列表与保留数。
+func preserveSkippedRecordsModels(prev, next []model.Track, skipped []string) ([]model.Track, int) {
+	have := trackIndex(next)
+	kept := 0
+	for _, c := range prev {
+		id := c.ID
+		if _, ok := have[id]; ok {
+			continue
+		}
+		co := c.Obj()
+		if !underSkippedPath(core.Str(co["path"]), skipped) {
+			continue
+		}
+		next = append(next, c)
+		have[id] = c
+		kept++
+	}
+	return next, kept
+}
+
+// carryAutoBaselineModels 把上一次的自动刮削基线搬到 typed 记录上。
+func carryAutoBaselineModels(next, prev []model.Track) []model.Track {
+	prevBy := trackIndex(prev)
+	for i := range next {
+		old, ok := prevBy[next[i].ID]
+		if !ok {
+			continue
+		}
+		oo := old.Obj()
+		no := next[i].Obj()
+		for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
+			if v, ok := oo[k]; ok {
+				no[k] = v
+			}
+		}
+		next[i] = model.TrackFromObj(no)
+	}
+	return next
+}
+
+// suspiciousEmptyRootsModels 是 suspiciousEmptyRootsWithAliases 的 typed 版本。
+func suspiciousEmptyRootsModels(cfg core.Obj, roots []string, prev, scanned []model.Track, badRoots []string) []string {
+	candidates := watchRemovalRoots(roots, badRoots)
+	if len(candidates) == 0 || len(prev) == 0 {
+		return nil
+	}
+	previous := make(map[string]int, len(candidates))
+	current := make(map[string]int, len(candidates))
+	prevRoots := make(map[string][]string, len(candidates))
+	for _, root := range candidates {
+		prevRoots[root] = scan.AliasRoots(cfg, []string{root})
+	}
+	for _, t := range prev {
+		path := t.Path
+		for _, root := range candidates {
+			for _, pr := range prevRoots[root] {
+				if underSkippedPath(path, []string{pr}) {
+					previous[root]++
+					break
+				}
+			}
+		}
+	}
+	for _, t := range scanned {
+		path := t.Path
+		for _, root := range candidates {
+			if underSkippedPath(path, []string{root}) {
+				current[root]++
+			}
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, root := range candidates {
+		key := filepath.Clean(root)
+		if !seen[key] && previous[root] > 0 && current[root] == 0 {
+			out = append(out, root)
+			seen[key] = true
+		}
+	}
+	return out
+}
+
+// carryAutoStateModels 搬自动刮削基线与无损结论；issues 是扫描重建的，
+// 判成有损的条目要按留存结论补回去。
+func carryAutoStateModels(next, prev []model.Track) []model.Track {
+	prevBy := trackIndex(prev)
+	for i := range next {
+		old, ok := prevBy[next[i].ID]
+		if !ok {
+			continue
+		}
+		no, oo := next[i].Obj(), old.Obj()
+		for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
+			if v, ok := oo[k]; ok {
+				no[k] = v
+			}
+		}
+		if v, ok := oo["lossless"].(core.Obj); ok {
+			no["lossless"] = v
+			if core.Str(v["level"]) == "fake" {
+				scan.AddIssue(no, "fake_lossless", "major", losslessIssueDetail(v), "", core.Obj{"cutoff_hz": v["cutoff_hz"]})
+			}
+		}
+		next[i] = model.TrackFromObj(no)
+	}
+	return next
 }
