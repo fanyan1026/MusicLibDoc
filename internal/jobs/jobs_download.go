@@ -100,7 +100,7 @@ func (m *Manager) StartDownload(req core.Obj, title string) *Job {
 func (d *downloadRun) prepare() bool {
 	d.targets = d.ids
 	if len(d.albumIDs) > 0 {
-		d.targets = append([]string{}, idsInAlbums(d.albumIDs)...)
+		d.targets = append([]string{}, idsInAlbums(d.j.tracks(), d.albumIDs)...)
 		if len(d.targets) == 0 {
 			// 显式给了专辑却找不到曲目，必须报错；绝不能回退成全库缺歌词。
 			d.j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)

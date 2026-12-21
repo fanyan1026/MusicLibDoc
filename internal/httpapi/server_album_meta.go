@@ -60,7 +60,7 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}
-		if err := app.SaveAlbumMeta(appReq, res, body); err != nil {
+		if err := s.App.SaveAlbumMeta(appReq, res, body); err != nil {
 			WriteErrC(w, 500, "tags_saved_album_meta_failed", "标签已写入，但专辑元数据保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}

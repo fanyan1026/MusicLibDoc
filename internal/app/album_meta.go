@@ -173,6 +173,14 @@ func DecodeCoverRaw(raw string) ([]byte, *TagEditFail) {
 
 // SaveAlbumMeta 把提交的人工值/锁定状态落盘，并在 album_id 重算后迁移元数据。
 func SaveAlbumMeta(req AlbumMetaEditRequest, res AlbumMetaEditResult, body core.Obj) error {
+	return saveAlbumMetaWithRepo(library.Tracks, req, res, body)
+}
+
+func (s *Service) SaveAlbumMeta(req AlbumMetaEditRequest, res AlbumMetaEditResult, body core.Obj) error {
+	return saveAlbumMetaWithRepo(s.repo(), req, res, body)
+}
+
+func saveAlbumMetaWithRepo(repo library.TrackRepository, req AlbumMetaEditRequest, res AlbumMetaEditResult, body core.Obj) error {
 	meta, oldMeta, metaChanged := BuildAlbumMeta(req, body)
 	targetMetaID := AlbumMetaTargetID(res.Recs, req.AlbumID)
 	if targetMetaID != req.AlbumID {
@@ -190,7 +198,7 @@ func SaveAlbumMeta(req AlbumMetaEditRequest, res AlbumMetaEditResult, body core.
 	}
 	SaveExtraAlbumMetas(res.Recs, targetMetaID, req.AlbumID)
 	if targetMetaID != req.AlbumID {
-		CleanupOldAlbumMeta(req.AlbumID, oldMeta)
+		cleanupOldAlbumMeta(repo, req.AlbumID, oldMeta)
 	}
 	return nil
 }
@@ -295,8 +303,12 @@ func SaveExtraAlbumMetas(recs []core.Obj, targetMetaID, oldID string) {
 }
 
 func CleanupOldAlbumMeta(oldID string, oldMeta core.Obj) {
+	cleanupOldAlbumMeta(library.Tracks, oldID, oldMeta)
+}
+
+func cleanupOldAlbumMeta(repo library.TrackRepository, oldID string, oldMeta core.Obj) {
 	remaining := 0
-	library.Tracks.Each(func(t core.Obj) {
+	repo.Each(func(t core.Obj) {
 		if core.Str(t["album_id"]) == oldID {
 			remaining++
 		}

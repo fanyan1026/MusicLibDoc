@@ -83,6 +83,7 @@
 - 内部：watcher 链（StartMusicWatcher/监听会话/补扫循环/watch 扫描）改为注入 Manager；`RequestCancel` 按任务 owner 出队。生产路径不再直接依赖 `jobs.Default`，包级入口只作兼容。
 - 内部：HTTP 歌词/标签/专辑/诊断/统计/媒体/整理路径改用 `Server.repo()`；生产 handler 不再直接抓 `library.Tracks`，只剩默认值与包级兼容包装。
 - 内部：`Manager.Tracks`/`Job.tracks()` 接入 jobs 运行链；下载、修复、自动刮削、核对、无损的曲库读写不再直接抓 `library.Tracks`。
+- 内部：app 专辑 meta 保存改走 `Service.Tracks`；`library.Tracks` 在 jobs/app 生产任务链只剩默认回退与纯预览 helper。
 - 监控扫描和全量扫描同时跑时，stat 缓存不会被先结束的一方关掉。
 - 歌词接口的目录权限校验和其它接口统一。
 

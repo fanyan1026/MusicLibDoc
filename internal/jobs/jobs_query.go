@@ -141,9 +141,9 @@ func dbSnapshot() core.Obj {
 
 func parseStringList(v interface{}) []string { return core.ParseStringList(v) }
 
-func idsInAlbums(albumIDs []string) []string {
+func idsInAlbums(repo library.TrackRepository, albumIDs []string) []string {
 	var out []string
-	for _, t := range library.Tracks.List() {
+	for _, t := range repo.List() {
 		if core.Contains(albumIDs, core.Str(t["album_id"])) {
 			out = append(out, core.Str(t["id"]))
 		}

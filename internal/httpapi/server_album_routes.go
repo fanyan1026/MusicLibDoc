@@ -128,7 +128,7 @@ func (s *Server) handleAlbumName(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), core.Obj{"detail": err.Error()})
 		return
 	}
-	ids := jobs.TrackIDsInAlbum(albumID)
+	ids := s.manager().TrackIDsInAlbum(albumID)
 	WriteJSON(w, 200, core.Obj{"ok": true, "songs": len(ids), "job": albumNameDownloadJob(body, ids, s.manager())})
 }
 

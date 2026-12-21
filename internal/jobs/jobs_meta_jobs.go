@@ -8,7 +8,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -245,7 +244,7 @@ func (r *verifyRun) resolveTargets() bool {
 	targets := r.ids
 	scopeByAlbum := len(r.albumIDs) > 0
 	if scopeByAlbum {
-		targets = append([]string{}, idsInAlbums(r.albumIDs)...)
+		targets = append([]string{}, idsInAlbums(r.j.tracks(), r.albumIDs)...)
 		if len(targets) == 0 {
 			// 与下载一致：显式给了专辑却找不到曲目，直接报错，不回退全库。
 			r.j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
@@ -421,9 +420,9 @@ func PickLyricCandidate(rec, cfg, choice core.Obj) (*core.Candidate, bool) {
 }
 
 // TrackIDsInAlbum 取该专辑下所有曲目 id，用于整张补歌词等任务。
-func TrackIDsInAlbum(albumID string) []string {
+func (m *Manager) TrackIDsInAlbum(albumID string) []string {
 	var ids []string
-	library.Tracks.Each(func(t core.Obj) {
+	m.repo().Each(func(t core.Obj) {
 		if core.Str(t["album_id"]) == albumID {
 			ids = append(ids, core.Str(t["id"]))
 		}
@@ -432,6 +431,8 @@ func TrackIDsInAlbum(albumID string) []string {
 }
 
 // 包级入口保留 Default 兼容；新代码/HTTP 走 (*Manager).Start*。
+func TrackIDsInAlbum(albumID string) []string { return Default.TrackIDsInAlbum(albumID) }
+
 func StartResolve(req core.Obj, title string) *Job    { return Default.StartResolve(req, title) }
 func StartCandidates(req core.Obj, title string) *Job { return Default.StartCandidates(req, title) }
 func StartArtistAliases() *Job                        { return Default.StartArtistAliases() }
