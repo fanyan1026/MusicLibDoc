@@ -2,9 +2,10 @@ package jobs
 
 // 扫描结果落库前的合并逻辑与歌词比对工具。
 //
-// MergeScanWithCurrentFiles 是「扫描不覆盖用户手工修改」的唯一实现：写错一处就
+// mergeScanWithCurrentFiles 是「扫描不覆盖用户手工修改」的唯一实现：写错一处就
 // 会让扫描把用户刚做的专辑匹配/核对结论冲掉，或者把已删文件留在库里。
-// 这里用纯 map + 预查表驱动，不依赖真实 NAS 目录。
+// 这里用纯 map + 预查表驱动，不依赖真实 NAS 目录；map 夹具经 mergeScanForTest
+// 转成 []model.Track 后交给生产 typed 合并实现。
 
 import (
 	"os"
@@ -44,7 +45,7 @@ func TestMergeScanKeepsManualStateAndDropsMissingFiles(t *testing.T) {
 		"/m/t4-vanished.flac": false,
 		"/m/t5-gone.flac":     false,
 	}
-	mergeScanWithCurrentFiles(cur, next, 100, fileExists, nil)
+	mergeScanForTest(cur, next, 100, fileExists, nil)
 
 	tracks, _ := next["tracks"].(core.Obj)
 	t1, _ := tracks["t1"].(core.Obj)
@@ -95,7 +96,7 @@ func TestMergeScanWithCurrentUsesStat(t *testing.T) {
 	next := core.Obj{"tracks": core.Obj{
 		"t1": core.Obj{"id": "t1", "path": audio, "lrc_path": filepath.Join(dir, "song-new.lrc")},
 	}}
-	mergeScanWithCurrentFiles(cur, next, 100, nil, nil)
+	mergeScanForTest(cur, next, 100, nil, nil)
 
 	t1, _ := next["tracks"].(core.Obj)["t1"].(core.Obj)
 	if core.Str(t1["lrc_path"]) != oldLrc {
@@ -106,28 +107,27 @@ func TestMergeScanWithCurrentUsesStat(t *testing.T) {
 	}
 }
 
-// 专辑元数据按键合并：当前库里的手工匹配必须优先于扫描快照；
-// 老版本把专辑表叫 album_meta，也要兼容。
-func TestMergeScanMergesAlbumMeta(t *testing.T) {
+// 曲目合并只负责 tracks：专辑表由扫描提交时以当前库快照（r.snap）为准，
+// 合并阶段不再把当前库的专辑键搬进扫描结果，避免旧快照里的专辑值回写。
+func TestMergeScanLeavesAlbumsToSnapshot(t *testing.T) {
 	cur := core.Obj{
 		"tracks":     core.Obj{},
 		"album_meta": core.Obj{"a1": core.Obj{"id": "100", "manual": true}},
 	}
 	next := core.Obj{"tracks": core.Obj{}, "albums": core.Obj{"a2": core.Obj{"id": "200"}}}
-	mergeScanWithCurrentFiles(cur, next, 100, map[string]bool{}, nil)
+	mergeScanForTest(cur, next, 100, map[string]bool{}, nil)
 
 	albums, _ := next["albums"].(core.Obj)
-	if core.Str(albums["a1"].(core.Obj)["id"]) != "100" {
-		t.Fatalf("当前库的手工匹配必须写回：%#v", albums)
+	if _, ok := albums["a1"]; ok {
+		t.Fatalf("曲目合并不应改写专辑表：%#v", albums)
 	}
 	if core.Str(albums["a2"].(core.Obj)["id"]) != "200" {
-		t.Fatalf("扫描结果的专辑条目应保留：%#v", albums)
+		t.Fatalf("扫描结果的专辑条目应原样保留：%#v", albums)
 	}
-	// 没有 albums 的 next 也要被补上，否则前端读不到专辑名。
 	bare := core.Obj{"tracks": core.Obj{}}
-	mergeScanWithCurrentFiles(cur, bare, 100, map[string]bool{}, nil)
-	if _, ok := bare["albums"].(core.Obj)["a1"]; !ok {
-		t.Fatalf("缺失 albums 时应新建并合入：%#v", bare["albums"])
+	mergeScanForTest(cur, bare, 100, map[string]bool{}, nil)
+	if _, ok := bare["albums"]; ok {
+		t.Fatalf("曲目合并不再补建 albums 表：%#v", bare["albums"])
 	}
 }
 
@@ -212,14 +212,14 @@ func TestSuspiciousEmptyRootsDetection(t *testing.T) {
 	}
 	scanned := []core.Obj{{"path": filepath.Join("vol", "music2", "c.flac")}}
 
-	got := SuspiciousEmptyRoots(roots, prev, scanned, nil)
+	got := suspiciousEmptyRoots(core.Obj{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
 	if len(got) != 1 || got[0] != roots[0] {
 		t.Fatalf("应只点名变空的第一个根，实际 %v", got)
 	}
-	if got := SuspiciousEmptyRoots(roots, prev, scanned, roots); len(got) != 0 {
+	if got := suspiciousEmptyRoots(core.Obj{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), roots); len(got) != 0 {
 		t.Fatalf("坏根已被排除时不该再判可疑：%v", got)
 	}
-	if got := SuspiciousEmptyRoots(roots, core.Obj{}, scanned, nil); len(got) != 0 {
+	if got := suspiciousEmptyRoots(core.Obj{}, roots, nil, tracksFromObjList(scanned), nil); len(got) != 0 {
 		t.Fatalf("上次也是空库时无可疑：%v", got)
 	}
 }
@@ -232,16 +232,16 @@ func TestSuspiciousEmptyRootsWithAliases(t *testing.T) {
 	cfg := core.Obj{"music_dirs": []interface{}{alias}}
 	prev := core.Obj{"1": core.Obj{"path": filepath.Join(alias, "a.flac")}}
 	// 本次扫描结果为空 → 该根可疑。
-	got := suspiciousEmptyRootsWithAliases(cfg, []string{root}, prev, nil, nil)
+	got := suspiciousEmptyRoots(cfg, []string{root}, tracksFromObjIndex(prev), nil, nil)
 	if len(got) != 0 {
 		// scan.AliasRoots 默认不认这个别名时，按主根统计不到上次曲目，也就不可疑。
 		t.Logf("别名根未命中同名曲目：%v", got)
 	}
 	prevMain := core.Obj{"1": core.Obj{"path": filepath.Join(root, "a.flac")}}
-	if got := suspiciousEmptyRootsWithAliases(cfg, []string{root}, prevMain, nil, nil); len(got) != 1 || got[0] != root {
+	if got := suspiciousEmptyRoots(cfg, []string{root}, tracksFromObjIndex(prevMain), nil, nil); len(got) != 1 || got[0] != root {
 		t.Fatalf("主根上次有曲目、本次为空应点名，实际 %v", got)
 	}
-	if got := suspiciousEmptyRootsWithAliases(cfg, nil, prevMain, nil, nil); len(got) != 0 {
+	if got := suspiciousEmptyRoots(cfg, nil, tracksFromObjIndex(prevMain), nil, nil); len(got) != 0 {
 		t.Fatalf("没有候选根时应返回 nil，实际 %v", got)
 	}
 }
@@ -264,16 +264,18 @@ func TestCanonicalTopRootsAndPreserveSkipped(t *testing.T) {
 		t.Fatal("无关路径不应命中")
 	}
 
-	prev := map[string]interface{}{
+	prev := core.Obj{
 		"1": core.Obj{"id": "1", "path": filepath.Join("vol", "skip", "a.flac")},
 		"2": core.Obj{"id": "2", "path": filepath.Join("vol", "ok", "b.flac")},
 		"3": "不是记录",
 	}
-	next := map[string]interface{}{"2": core.Obj{"id": "2"}}
-	kept := preserveSkippedRecords(prev, next, []string{filepath.Join("vol", "skip")})
+	next := core.Obj{"2": core.Obj{"id": "2"}}
+	keptList, kept := preserveSkippedRecords(
+		tracksFromObjIndex(prev), tracksFromObjIndex(next), []string{filepath.Join("vol", "skip")})
 	if kept != 1 {
 		t.Fatalf("只应保留跳过目录下的 1 条，实际 %d", kept)
 	}
+	next = objIndexFromTracks(keptList)
 	if _, ok := next["1"]; !ok {
 		t.Fatal("跳过目录下的旧记录必须补回，读不了不代表文件没了")
 	}

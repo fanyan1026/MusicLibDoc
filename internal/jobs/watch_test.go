@@ -108,8 +108,13 @@ func samePath(a, b string) bool {
 // applyMergedWatchTracks 把 mergeWatchScanTracks 的结果写进内存快照，
 // 与生产提交路径的应用方式一致。
 func applyMergedWatchTracks(tracks, prevTracks core.Obj, next map[string]core.Obj, removeIDs []string) {
-	for id, rec := range mergeWatchScanTracks(tracks, prevTracks, next) {
-		tracks[id] = rec
+	nextIndex := core.Obj{}
+	for id, rec := range next {
+		nextIndex[id] = rec
+	}
+	merged := mergeWatchScanTracks(tracksFromObjIndex(tracks), tracksFromObjIndex(prevTracks), tracksFromObjIndex(nextIndex))
+	for _, rec := range merged {
+		tracks[rec.ID] = rec.Obj()
 	}
 	for _, id := range removeIDs {
 		delete(tracks, id)

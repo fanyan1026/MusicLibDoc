@@ -1,7 +1,7 @@
 package jobs
 
-// 扫描提交的显式变更集版本：合并逻辑与 MergeScanWithCurrentFiles 完全一致，
-// 但不做 diffDB / cloneDB，只把实际变化的曲目、专辑与顶层字段登记到 ch。
+// 扫描结果合并与显式变更集登记：合并全程基于 []model.Track，不做 diffDB / cloneDB，
+// 只把实际变化的曲目、专辑与顶层字段登记到 ch。
 
 import (
 	"path/filepath"
@@ -116,19 +116,21 @@ func sortedTrackList(byID map[string]model.Track) []model.Track {
 	return out
 }
 
-// mergeScanWithCurrentFilesModels 是 mergeScanWithCurrentFiles 的 typed 版本。
-func mergeScanWithCurrentFilesModels(cur, next []model.Track, startedAt int64, fileExists map[string]bool, dirty map[string]bool) []model.Track {
+// mergeScanWithCurrentFiles 把扫描结果合并到当前曲库曲目上：扫描期间人工/后台
+// 补充的字段、歌词路径与整份保留判定都以当前记录为准，并清掉扫描结果里夹带的
+// base64 封面。dirty 非空时记录需要写回 SQLite 的曲目 ID。
+func mergeScanWithCurrentFiles(cur, next []model.Track, startedAt int64, fileExists map[string]bool, dirty map[string]bool) []model.Track {
 	curBy := trackIndex(cur)
 	nextBy := trackIndex(next)
-	stripEmbeddedCoversModels(nextBy, dirty)
-	mergeTrackStateModels(curBy, nextBy, startedAt, fileExists, dirty)
-	carryRenamedTracksModels(curBy, nextBy, startedAt, fileExists)
-	stripEmbeddedCoversModels(nextBy, dirty)
-	dropMissingNewTracksModels(curBy, nextBy, fileExists)
+	stripEmbeddedCovers(nextBy, dirty)
+	mergeTrackState(curBy, nextBy, startedAt, fileExists, dirty)
+	carryRenamedTracks(curBy, nextBy, startedAt, fileExists)
+	stripEmbeddedCovers(nextBy, dirty)
+	dropMissingNewTracks(curBy, nextBy, fileExists)
 	return sortedTrackList(nextBy)
 }
 
-func stripEmbeddedCoversModels(tracks map[string]model.Track, dirty map[string]bool) {
+func stripEmbeddedCovers(tracks map[string]model.Track, dirty map[string]bool) {
 	for id, t := range tracks {
 		o := t.Obj()
 		if _, has := o["cover_embedded"]; !has {
@@ -140,7 +142,7 @@ func stripEmbeddedCoversModels(tracks map[string]model.Track, dirty map[string]b
 	}
 }
 
-func mergeTrackStateModels(cur, next map[string]model.Track, startedAt int64, fileExists map[string]bool, dirty map[string]bool) {
+func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExists map[string]bool, dirty map[string]bool) {
 	for id, n := range next {
 		c, ok := cur[id]
 		if !ok {
@@ -171,8 +173,8 @@ func mergeTrackStateModels(cur, next map[string]model.Track, startedAt int64, fi
 	}
 }
 
-func carryRenamedTracksModels(cur, next map[string]model.Track, startedAt int64, fileExists map[string]bool) {
-	missingNew := scanHasMissingNewModels(next, cur, fileExists)
+func carryRenamedTracks(cur, next map[string]model.Track, startedAt int64, fileExists map[string]bool) {
+	missingNew := scanHasMissingNew(next, cur, fileExists)
 	for id, c := range cur {
 		co := c.Obj()
 		if !trackTouchedSince(co, startedAt) {
@@ -194,7 +196,7 @@ func carryRenamedTracksModels(cur, next map[string]model.Track, startedAt int64,
 	}
 }
 
-func scanHasMissingNewModels(next, cur map[string]model.Track, fileExists map[string]bool) bool {
+func scanHasMissingNew(next, cur map[string]model.Track, fileExists map[string]bool) bool {
 	for id, n := range next {
 		if _, exists := cur[id]; exists {
 			continue
@@ -207,7 +209,7 @@ func scanHasMissingNewModels(next, cur map[string]model.Track, fileExists map[st
 	return false
 }
 
-func dropMissingNewTracksModels(cur, next map[string]model.Track, fileExists map[string]bool) {
+func dropMissingNewTracks(cur, next map[string]model.Track, fileExists map[string]bool) {
 	for id, n := range next {
 		if _, exists := cur[id]; exists {
 			continue
@@ -218,8 +220,8 @@ func dropMissingNewTracksModels(cur, next map[string]model.Track, fileExists map
 	}
 }
 
-// preserveSkippedRecordsModels 保留跳过目录/空根下的旧记录，返回新列表与保留数。
-func preserveSkippedRecordsModels(prev, next []model.Track, skipped []string) ([]model.Track, int) {
+// preserveSkippedRecords 保留跳过目录/空根下的旧记录，返回新列表与保留数。
+func preserveSkippedRecords(prev, next []model.Track, skipped []string) ([]model.Track, int) {
 	have := trackIndex(next)
 	kept := 0
 	for _, c := range prev {
@@ -238,8 +240,8 @@ func preserveSkippedRecordsModels(prev, next []model.Track, skipped []string) ([
 	return next, kept
 }
 
-// carryAutoBaselineModels 把上一次的自动刮削基线搬到 typed 记录上。
-func carryAutoBaselineModels(next, prev []model.Track) []model.Track {
+// carryAutoBaseline 把上一次的自动刮削基线搬到 typed 记录上。
+func carryAutoBaseline(next, prev []model.Track) []model.Track {
 	prevBy := trackIndex(prev)
 	for i := range next {
 		old, ok := prevBy[next[i].ID]
@@ -258,8 +260,10 @@ func carryAutoBaselineModels(next, prev []model.Track) []model.Track {
 	return next
 }
 
-// suspiciousEmptyRootsModels 是 suspiciousEmptyRootsWithAliases 的 typed 版本。
-func suspiciousEmptyRootsModels(cfg core.Obj, roots []string, prev, scanned []model.Track, badRoots []string) []string {
+// suspiciousEmptyRoots 是别名感知的可疑空根判定：「上次有曲目、本次却是 0 首」
+// 的根必须被点名保留，避免存储池掉线被当成用户删除了全部文件。旧库可能把同一
+// 真实目录记在软链路径下，统计上次曲目时要展开别名；本次扫描结果按规范主根统计。
+func suspiciousEmptyRoots(cfg core.Obj, roots []string, prev, scanned []model.Track, badRoots []string) []string {
 	candidates := watchRemovalRoots(roots, badRoots)
 	if len(candidates) == 0 || len(prev) == 0 {
 		return nil
@@ -301,9 +305,9 @@ func suspiciousEmptyRootsModels(cfg core.Obj, roots []string, prev, scanned []mo
 	return out
 }
 
-// carryAutoStateModels 搬自动刮削基线与无损结论；issues 是扫描重建的，
+// carryAutoStateTracks 搬自动刮削基线与无损结论；issues 是扫描重建的，
 // 判成有损的条目要按留存结论补回去。
-func carryAutoStateModels(next, prev []model.Track) []model.Track {
+func carryAutoStateTracks(next, prev []model.Track) []model.Track {
 	prevBy := trackIndex(prev)
 	for i := range next {
 		old, ok := prevBy[next[i].ID]

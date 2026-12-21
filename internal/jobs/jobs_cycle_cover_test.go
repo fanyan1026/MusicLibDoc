@@ -154,7 +154,7 @@ func TestTriggerWatchAutoScrapeGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	AutoScrapeBusy.Store(false)
-	triggerWatchAutoScrape(map[string]core.Obj{"t1": {"sig": "s1", "auto_sig": "s0", "title": "x"}})
+	triggerWatchAutoScrape(tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
 	if AutoScrapeBusy.Load() {
 		t.Fatal("开关关闭时不该抢自动刮削锁")
 	}
@@ -167,7 +167,7 @@ func TestTriggerWatchAutoScrapeGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	AutoScrapeBusy.Store(true)
-	triggerWatchAutoScrape(map[string]core.Obj{"t1": {"sig": "s1", "auto_sig": "s0", "title": "x"}})
+	triggerWatchAutoScrape(tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
 	if !AutoScrapeBusy.Load() {
 		t.Fatal("锁被占用时不能把别人的标记清掉")
 	}
@@ -177,7 +177,7 @@ func TestTriggerWatchAutoScrapeGuards(t *testing.T) {
 	// 3) 抢到锁但没有任何候选（sig 已被记成 auto_sig）：协程跑完必须把锁还回来，
 	//    否则之后所有实时监控触发的刮削都会被静默跳过。
 	AutoScrapeBusy.Store(false)
-	triggerWatchAutoScrape(map[string]core.Obj{"t1": {"sig": "s1", "auto_sig": "s1", "title": "x"}})
+	triggerWatchAutoScrape(tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s1", "title": "x"}}))
 	deadline := time.Now().Add(3 * time.Second)
 	for AutoScrapeBusy.Load() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 损坏保护状态下，DbChange 必须在执行回调之前拒绝；不能出现「内存已改、
@@ -49,14 +50,14 @@ func TestReplaceDBWithMergeRequiresExplicitFullScanRecovery(t *testing.T) {
 	withStoreTestState(t)
 	currentDB = core.Obj{"tracks": core.Obj{}}
 	dbCorrupt.Store(true)
-	next := core.Obj{"tracks": core.Obj{"t1": core.Obj{"id": "t1"}}}
-	if err := ReplaceDBWithMergeChange(next, nil); err == nil {
+	tracks := []model.Track{{ID: "t1", Path: "/lib/t1.flac"}}
+	if err := ReplaceDBWithTrackModels(core.Obj{}, tracks, nil, nil); err == nil {
 		t.Fatal("普通替换不得绕过损坏保护")
 	}
 	if !dbCorrupt.Load() || len(DbTracks(currentDB)) != 0 {
 		t.Fatal("被拒绝的普通替换改动了损坏状态或当前曲库")
 	}
-	if err := ReplaceDBWithMergeForFullScanChange(next, nil); err != nil {
+	if err := ReplaceDBWithTrackModelsForFullScan(core.Obj{}, tracks, nil, nil); err != nil {
 		t.Fatalf("显式完整扫描恢复失败：%v", err)
 	}
 	if dbCorrupt.Load() || len(DbTracks(currentDB)) != 1 {

@@ -91,24 +91,7 @@ func startRescanLoop(m *Manager) {
 // 只返回真正需要落库的条目：和锁内当前值完全一致的曲目（绝大多数是签名未变、
 // 原样复用的）不写，避免监听扫描一次事件就把整根曲目 upsert 一遍。
 // 扫描内部字段 reused 必须先摘掉再比较/落库，与全库扫描 changeScanTracks 同口径。
-func mergeWatchScanTracks(tracks, prevTracks core.Obj, next map[string]core.Obj) map[string]core.Obj {
-	merged := make(map[string]core.Obj, len(next))
-	for id, rec := range next {
-		base, _ := prevTracks[id].(core.Obj)
-		cur, _ := tracks[id].(core.Obj)
-		// 扫描使用的是开始时的快照；提交时必须以锁内最新值合并，避免覆盖
-		// 扫描期间完成的人工标记、歌词下载或核对结果。
-		out := withoutScanMark(library.MergeTrackSave(base, rec, cur))
-		if cur != nil && reflect.DeepEqual(cur, out) {
-			continue
-		}
-		merged[id] = out
-	}
-	return merged
-}
-
-// mergeWatchScanTracksModels 是 mergeWatchScanTracks 的 typed 版本。
-func mergeWatchScanTracksModels(cur, prev, next []model.Track) []model.Track {
+func mergeWatchScanTracks(cur, prev, next []model.Track) []model.Track {
 	prevBy := trackIndex(prev)
 	curBy := trackIndex(cur)
 	merged := make([]model.Track, 0, len(next))
@@ -124,7 +107,7 @@ func mergeWatchScanTracksModels(cur, prev, next []model.Track) []model.Track {
 	return merged
 }
 
-func recordIntakeOnScanModels(prevTracks, next []model.Track, carried map[string]string) {
+func recordIntakeOnScan(prevTracks, next []model.Track, carried map[string]string) {
 	led, err := intake.Default()
 	if err != nil {
 		return
@@ -153,10 +136,10 @@ func recordIntakeOnScanModels(prevTracks, next []model.Track, carried map[string
 	if _, err := led.AddMany(pending); err != nil {
 		Logf("WARN", "Failed to record scanned tracks in the intake ledger: "+err.Error())
 	}
-	advancePlacedIntakeModels(led, next)
+	advancePlacedIntake(led, next)
 }
 
-func advancePlacedIntakeModels(led *intake.Ledger, tmap []model.Track) {
+func advancePlacedIntake(led *intake.Ledger, tmap []model.Track) {
 	if len(tmap) == 0 {
 		return
 	}
@@ -184,7 +167,7 @@ func advancePlacedIntakeModels(led *intake.Ledger, tmap []model.Track) {
 // intakesDonor 若该路径已有整理任务留下的记录就直接返回 true（不再重复记）；
 // placed -> scanned 统一交给后面的 advancePlacedIntake 批量推进。
 
-func triggerWatchAutoScrapeModels(tmap []model.Track) {
+func triggerWatchAutoScrape(tmap []model.Track) {
 	cfg := store.LoadConfig()
 	a, _ := cfg["auto_scrape"].(core.Obj)
 	if a == nil || !core.Truthy(a["enabled"]) {
@@ -242,36 +225,4 @@ func triggerWatchAutoScrapeModels(tmap []model.Track) {
 		}
 		setAutoScrapeState(st, "实时监控自动刮削完成", nil)
 	}()
-}
-
-// watchDebounceOf 读配置里的防抖秒数并夹到 [min,max]。
-
-func tracksFromAnyMap(tracks core.Obj) []model.Track {
-	out := make([]model.Track, 0, len(tracks))
-	for id, raw := range tracks {
-		rec, ok := raw.(core.Obj)
-		if !ok {
-			continue
-		}
-		t := model.TrackFromObj(rec)
-		if t.ID == "" {
-			t.ID = id
-		}
-		out = append(out, t)
-	}
-	return out
-}
-
-// advancePlacedIntake 把账本里仍为 placed 的记录，按 dst 在曲库里存在与否推进状态。
-
-func tracksFromObjMap(tracks map[string]core.Obj) []model.Track {
-	out := make([]model.Track, 0, len(tracks))
-	for id, rec := range tracks {
-		t := model.TrackFromObj(rec)
-		if t.ID == "" {
-			t.ID = id
-		}
-		out = append(out, t)
-	}
-	return out
 }

@@ -11,26 +11,29 @@ import (
 
 // 回归：子目录读不了时，该子树下的旧记录不能被当作已删除。
 func TestPreserveSkippedRecords(t *testing.T) {
-	prev := map[string]interface{}{
-		"a": core.Obj{"id": "a", "path": "/music/broken/01.flac", "manual": "keep"},
+	prev := core.Obj{
+		"a": core.Obj{"id": "a", "path": "/music/broken/01.flac", "manual": core.Obj{"done": true}},
 		"b": core.Obj{"id": "b", "path": "/music/ok/01.flac"},
 		"c": core.Obj{"id": "c", "path": "/music/broken2/01.flac"},
 	}
-	tmap := map[string]interface{}{
+	next := core.Obj{
 		"b": core.Obj{"id": "b", "path": "/music/ok/01.flac"},
 	}
-	kept := preserveSkippedRecords(prev, tmap, []string{"/music/broken"})
+	keptList, kept := preserveSkippedRecords(
+		tracksFromObjIndex(prev), tracksFromObjIndex(next), []string{"/music/broken"})
 	if kept != 1 {
 		t.Fatalf("应保留 1 首，实际 %d", kept)
 	}
+	tmap := objIndexFromTracks(keptList)
 	if _, ok := tmap["a"]; !ok {
 		t.Fatal("跳过目录下的曲目必须保留")
 	}
 	if _, ok := tmap["c"]; ok {
 		t.Fatal("不在跳过目录下的曲目不能保留")
 	}
-	if core.Str(tmap["a"].(core.Obj)["manual"]) != "keep" {
-		t.Fatal("保留的旧记录应连人工标记一起保留")
+	keptManual, _ := tmap["a"].(core.Obj)["manual"].(core.Obj)
+	if keptManual["done"] != true {
+		t.Fatalf("保留的旧记录应连人工标记一起保留：%v", tmap["a"])
 	}
 }
 
@@ -45,7 +48,7 @@ func TestSuspiciousEmptyRoots(t *testing.T) {
 	}
 	scanned := []core.Obj{{"path": "/music/ok/new.flac"}}
 	roots := []string{"/music/ok", "/music/lost", "/music/empty", "/music/bad", "/music/sibling"}
-	got := SuspiciousEmptyRoots(roots, prev, scanned, []string{"/music/bad"})
+	got := suspiciousEmptyRoots(core.Obj{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), []string{"/music/bad"})
 	if len(got) != 1 || got[0] != "/music/lost" {
 		t.Fatalf("可疑空根=%v，应只有 /music/lost", got)
 	}
@@ -65,7 +68,7 @@ func TestSuspiciousEmptyRootsWithAliasRecords(t *testing.T) {
 	}
 	cfg := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
 	prev := core.Obj{"old": core.Obj{"path": filepath.Join(link, "01.flac")}}
-	got := suspiciousEmptyRootsWithAliases(cfg, []string{realRoot}, prev, nil, nil)
+	got := suspiciousEmptyRoots(cfg, []string{realRoot}, tracksFromObjIndex(prev), nil, nil)
 	if len(got) != 1 || got[0] != realRoot {
 		t.Fatalf("别名旧记录应识别空根 %q，得到 %v", realRoot, got)
 	}
@@ -107,19 +110,16 @@ func TestEmptyScanNotMaskedByPreservedRecords(t *testing.T) {
 	}
 	roots := []string{"/music/a", "/music/b"}
 	scanned := []core.Obj{} // 两个根都可读，但一首都没扫到
-	tmap := map[string]interface{}{}
-	for _, tr := range scanned {
-		tmap[core.Str(tr["id"])] = tr
-	}
-	emptyRoots := SuspiciousEmptyRoots(roots, prev, scanned, nil)
+	emptyRoots := suspiciousEmptyRoots(core.Obj{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
 	if len(emptyRoots) != 2 {
 		t.Fatalf("两个根都应为可疑空根，实际 %v", emptyRoots)
 	}
-	if kept := preserveSkippedRecords(prev, tmap, emptyRoots); kept != len(prev) {
+	keptList, kept := preserveSkippedRecords(tracksFromObjIndex(prev), tracksFromObjList(scanned), emptyRoots)
+	if kept != len(prev) {
 		t.Fatalf("可疑空根的旧记录应全部保留，实际 %d", kept)
 	}
 	// 旧写法用 tmap 判断会被保留的记录掩盖；必须用本次真实扫描数。
-	if emptyScanBlocked(len(tmap), len(prev)) {
+	if emptyScanBlocked(len(keptList), len(prev)) {
 		t.Fatal("前提变了：保留记录后 tmap 非空，这正是旧写法的坑")
 	}
 	if !emptyScanBlocked(len(scanned), len(prev)) {
@@ -135,7 +135,7 @@ func TestMergeDoesNotMutateCurrentCoverEmbedded(t *testing.T) {
 	cur := core.Obj{"tracks": core.Obj{"x": curRec}}
 	next := core.Obj{"tracks": core.Obj{"x": nextRec}}
 
-	mergeScanWithCurrentFiles(cur, next, 0, nil, nil)
+	mergeScanForTest(cur, next, 0, nil, nil)
 
 	if _, has := curRec["cover_embedded"]; !has {
 		t.Fatal("当前库对象不能被合并过程改动")
@@ -155,7 +155,7 @@ func TestMergeDropsCoverFromWholesaleCopiedRecord(t *testing.T) {
 	cur := core.Obj{"tracks": core.Obj{"y": curRec}}
 	next := core.Obj{"tracks": core.Obj{"y": nextRec}}
 
-	mergeScanWithCurrentFiles(cur, next, 50, nil, nil)
+	mergeScanForTest(cur, next, 50, nil, nil)
 
 	if _, has := curRec["cover_embedded"]; !has {
 		t.Fatal("当前库对象不能被合并过程改动")

@@ -259,7 +259,7 @@ func (r *scanRun) groupTracks() {
 // 判断会被旧记录掩盖，全库 0 首时保护就失效了（页面显示 0 首、曲库其实
 // 原样回写，也没有任何警告）。
 func (r *scanRun) guardEmpty(releaseSlot func()) bool {
-	r.emptyRoots = suspiciousEmptyRootsModels(r.cfg, canonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.scanned, r.res.BadRoots)
+	r.emptyRoots = suspiciousEmptyRoots(r.cfg, canonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.scanned, r.res.BadRoots)
 	if !emptyScanBlocked(len(r.res.Tracks), len(r.prevTracks)) {
 		return true
 	}
@@ -288,7 +288,7 @@ func (r *scanRun) preserveSkipped() {
 	if len(r.res.SkippedDirs) > 0 {
 		skippedProtect := append(append([]string{}, r.res.SkippedDirs...), scan.AliasRoots(r.cfg, r.res.SkippedDirs)...)
 		var kept int
-		r.tracks, kept = preserveSkippedRecordsModels(r.prevTracks, r.tracks, skippedProtect)
+		r.tracks, kept = preserveSkippedRecords(r.prevTracks, r.tracks, skippedProtect)
 		r.skippedCount = len(r.res.SkippedDirs)
 		// 日志只打前 20 个，几千个不可读目录也不会撑爆一条日志；
 		// 完整清单写进最终 summary，前端可以折叠或下载。
@@ -308,7 +308,7 @@ func (r *scanRun) preserveSkipped() {
 	// 挂载点后的空目录。保留该根旧记录，其它正常根仍按本次结果更新。
 	if len(r.emptyRoots) > 0 {
 		var kept int
-		r.tracks, kept = preserveSkippedRecordsModels(r.prevTracks, r.tracks, scan.AliasRoots(r.cfg, r.emptyRoots))
+		r.tracks, kept = preserveSkippedRecords(r.prevTracks, r.tracks, scan.AliasRoots(r.cfg, r.emptyRoots))
 		r.j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录，防止空挂载点误删曲库：%s",
 			len(r.emptyRoots), kept, strings.Join(r.emptyRoots, "；")),
 			"scan_empty_roots", core.Obj{"count": len(r.emptyRoots), "kept": kept, "roots": strings.Join(r.emptyRoots, "; ")})
@@ -320,7 +320,7 @@ func (r *scanRun) preserveSkipped() {
 // carryAutoState 跨扫描保留自动刮削基线：scan.ScanLibrary 每次重建曲目对象，
 // 不搬这几个字段的话每次扫描都会把整库当成“新增”重新处理。
 func (r *scanRun) carryAutoState() {
-	r.tracks = carryAutoStateModels(r.tracks, r.prevTracks)
+	r.tracks = carryAutoStateTracks(r.tracks, r.prevTracks)
 }
 
 // buildDB 拼出新库：曲目、统计（含新增/删除计数）、孤儿歌词与专辑元数据。
@@ -396,7 +396,7 @@ func (r *scanRun) commitDB() bool {
 	}
 	// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
 	r.res.FlushEmbeddedCovers()
-	merged := mergeScanWithCurrentFilesModels(r.prevTracks, r.tracks, r.started, mergeFiles, r.res.ChangedIDs)
+	merged := mergeScanWithCurrentFiles(r.prevTracks, r.tracks, r.started, mergeFiles, r.res.ChangedIDs)
 	if err := replace(r.db, merged, r.res.ChangedIDs, func(cur, next core.Obj, ch *store.Change) {
 		changeScanAlbums(cur, next, ch)
 		changeScanMeta(cur, next, ch)

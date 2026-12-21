@@ -136,7 +136,7 @@ internal/<module>/
 - 类型化生产者：`scanAnalyzer`/`scanJob` 的单曲结果改为 `model.Track`，writer 再转回 Obj，`ScanResult` 边界暂不变；
 - 扫描结果 typed：`ScanResult.Tracks` 改为 `[]model.Track`，并删除 `ObjTracks()` 兼容入口；旧接口边界统一用 `model.TracksToObj` 转换；
 - store typed 曲目边界：`store.TrackModels` 提供 `[]model.Track` 快照，`store.DbTracksChange` + `Change.SetTrackModel` 提供 typed 写入；自动刮削的候选选择和基线写入已改用该边界；
-- SQLite 曲目变更集 typed：`store.Change.Tracks` 改为 `map[string]*model.Track`，旧 `SetTrack(core.Obj)` 仅在边界转换；全量/自动/watch 扫描合并改用 `mergeScanWithCurrentFilesModels`，不再维护 `map[string]core.Obj` 曲目表；
+- SQLite 曲目变更集 typed：`store.Change.Tracks` 改为 `map[string]*model.Track`，旧 `SetTrack(core.Obj)` 仅在边界转换；全量/自动/watch 扫描合并统一走 typed 版 `mergeScanWithCurrentFiles`（`[]model.Track`，去掉了 `Models` 后缀）；旧 map 版 `mergeScanWithCurrentFiles`/`preserveSkippedRecords`/`suspiciousEmptyRootsWithAliases`/`mergeAlbumMeta` 及 watch 侧 map facade（`mergeWatchScanTracks`/`recordIntakeOnScan`/`advancePlacedIntake`/`triggerWatchAutoScrape`）已删除，`store.ReplaceDBWithMergeChange`/`ReplaceDBWithMergeForFullScanChange` 仅测试用的导出包装也已删除；
 
 - `model.Track.ObjExact` 表达 typed 字段清空，不改变旧 `Obj()` 对 raw 的兼容语义；
 
@@ -148,7 +148,7 @@ internal/<module>/
 - Runtime 注入完成：生产路径不再直接依赖 `jobs.Default`；HTTP handler 走 `Server.repo()`，jobs 运行链走 `Job.tracks()`/`Manager.Tracks`；`library.Tracks` 只剩服务默认回退；`ReadVerifyBody`/`PreviewLocalLyric` 必须显式传入仓储；
 - 门禁：`check_module_deps.py` 改为 `LAYERS` 分层（只允许同层/更低层）；CI Linux 补跑 `go test -race` 覆盖 jobs/scan/store/httpapi。
 
-兼容层函数已清零，只剩两个只含说明的占位文件；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。
+兼容层函数与占位文件均已清零（`jobs/library_compat.go`、`httpapi/playback_cache_compat.go` 已删除，`internal/diag` 已并回 `httpapi`）；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。
 
 ## 9. 包准入规则
 
@@ -167,13 +167,14 @@ internal/<module>/
 
 | 顺序 | 动作 | 当前证据 | 完成标准 |
 |---|---|---|---|
-| 1 | 删除 `jobs/library_compat.go` | 已完成：转发函数清零；占位文件只留说明 | 调用点直调 `library.Tracks`；不再有转发函数 |
-| 2 | 删除 `httpapi/playback_compat.go`、`playback_cache_compat.go` | 已完成：handler/测试直调 `playback`；占位文件只留说明 | `playCache`/`playbackLogf` 已移入 `server_serve_audio.go` |
+| 1 | 删除 `jobs/library_compat.go` | 已完成：转发函数清零，占位文件已删除 | 调用点直调 `library.Tracks`；不再有转发函数 |
+| 2 | 删除 `httpapi/playback_compat.go`、`playback_cache_compat.go` | 已完成：handler/测试直调 `playback`，占位文件已删除 | `playCache`/`playbackLogf` 已移入 `server_serve_audio.go` |
 | 3 | 删除 `organize/seed_compat.go` | 已完成：直接 import `internal/seed`；`organize` 16→15 | 别名/薄包装删除 |
 | 4 | 合并 `internal/diag` | 已完成：并回 `server_diag_logs.go`；包数 30→29 | 无单消费者微包 |
 | 5 | 审计 `jobs` 公开面 | 已完成第一轮：123→96 个导出（含新增 `CommitLyrics`）；`Bigrams`、`CheckTrack`、watch/auto helper 等改小写 | `Job`/`Manager`/`Start*` 任务入口保留；后续按调用方继续收敛 |
 | 6 | 复核 `jobs_core.go` | 505 行，承接原 `jobs.go` 的状态/Job 定义 | 只有确认“状态机”和“Manager”是两个职责时才拆；不为行数拆 |
-| 7 | 复核 `httpapi` 路由文件 | 当前 39 个生产文件（含受保护占位） | 只按真实路由域拆；不再为文件数新增 `partN.go` |
+| 7 | 复核 `httpapi` 路由文件 | 当前 38 个生产文件（占位文件已删除） | 只按真实路由域拆；不再为文件数新增 `partN.go` |
+| 8 | store 顶层整库快照 typed | 未开始：`currentDB`/`DbRead`/`DbChange`/`Repo.Load/Save` 仍是 `core.Obj`，`albums`/`album_meta` 仍按 map | 引入 typed 顶层快照并迁移调用点与 JSON/SQLite codec |
 
 `scan`、`store`、`media` 当前先不动结构：它们文件多但职责集中，先做公开面审计，不为了文件数拆。
 

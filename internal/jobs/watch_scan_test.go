@@ -29,12 +29,12 @@ func TestAdvancePlacedIntakeConditionalBatch(t *testing.T) {
 	if hit, err := led.UpdateChecked(c.ID, intake.StatusReverted, "用户撤销"); !hit || err != nil {
 		t.Fatalf("撤销失败: hit=%v err=%v", hit, err)
 	}
-	tmap := map[string]core.Obj{
-		"/lib/a.flac": {"path": "/lib/a.flac"},
-		"/lib/b.flac": {"path": "/lib/b.flac"},
-		"/lib/c.flac": {"path": "/lib/c.flac"},
+	tmap := core.Obj{
+		"/lib/a.flac": core.Obj{"id": "a", "path": "/lib/a.flac"},
+		"/lib/b.flac": core.Obj{"id": "b", "path": "/lib/b.flac"},
+		"/lib/c.flac": core.Obj{"id": "c", "path": "/lib/c.flac"},
 	}
-	advancePlacedIntake(led, tmap)
+	advancePlacedIntake(led, tracksFromObjIndex(tmap))
 
 	status := map[string]string{}
 	for _, e := range led.List(0, "", "") {

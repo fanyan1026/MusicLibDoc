@@ -159,18 +159,10 @@ func validateReplaceInput(db core.Obj, allowCorruptRecovery bool) error {
 	return nil
 }
 
-// ReplaceDBWithMergeChange 与 ReplaceDBWithMerge 相同的合并语义，但合并回调
-// 直接往 ch 里登记变更行：不克隆整库、不做 diffDB，SQLite 只写变化行。
-// 回调可以读 cur 与改写 next，但禁止修改 cur 里的任何 map。
-func ReplaceDBWithMergeChange(db core.Obj, merge func(cur, next core.Obj, ch *Change)) error {
-	return replaceDBWithMergeChange(db, merge, false)
-}
-
-// ReplaceDBWithMergeForFullScanChange 是显式完整扫描的显式变更集版本。
-func ReplaceDBWithMergeForFullScanChange(db core.Obj, merge func(cur, next core.Obj, ch *Change)) error {
-	return replaceDBWithMergeChange(db, merge, true)
-}
-
+// replaceDBWithMergeChange 是整库替换/合并的内部实现：合并回调直接往 ch 里
+// 登记变更行，不克隆整库、不做 diffDB，SQLite 只写变化行；损坏保护下的完整
+// 扫描恢复走 saveDBUnlocked 整库替换。回调可以读 cur 与改写 next，但禁止修改
+// cur 里的任何 map。业务层请走 ReplaceDBWithTrackModels / DbChange。
 func replaceDBWithMergeChange(db core.Obj, merge func(cur, next core.Obj, ch *Change), allowCorruptRecovery bool) error {
 	dbMu.Lock()
 	defer dbMu.Unlock()

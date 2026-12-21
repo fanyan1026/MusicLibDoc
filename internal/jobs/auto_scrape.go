@@ -469,16 +469,6 @@ func autoScrapePickModels(tracks []model.Track, batch int) (candidates, markSeen
 	return candidates, markSeen
 }
 
-// trackOrderKey 给候选排序用的稳定键：曲目路径优先，缺失时用 id 兜底。
-func trackOrderKey(tracks core.Obj, id string) string {
-	if t, ok := tracks[id].(core.Obj); ok {
-		if p := core.Str(t["path"]); p != "" {
-			return p + "\x00" + id
-		}
-	}
-	return "\x01" + id
-}
-
 // completedAutoIDs 返回本轮「试过」的曲目集合（scope_ids），失败/仍在待处理的也在内：
 // markAutoResult 需要它来判断重试次数。判断修好与否由 markAutoResult 自己读库完成。
 func completedAutoIDs(j *Job, fallback []string) []string {

@@ -155,17 +155,17 @@ func TestApplyWatchScanTracks(t *testing.T) {
 // 复用曲目不写：否则监听扫描一次目录就把整根曲目连同无意义字段 upsert 一遍。
 func TestMergeWatchScanTracksStripsReusedAndSkipsUnchanged(t *testing.T) {
 	same := core.Obj{"id": "t1", "path": "/lib/a.flac", "title": "晴天"}
-	tracks := core.Obj{"t1": core.Obj{"id": "t1", "path": "/lib/a.flac", "title": "晴天"}}
-	prev := core.Obj{"t1": same}
-	next := map[string]core.Obj{
-		"t1": {"id": "t1", "path": "/lib/a.flac", "title": "晴天", "reused": true},
-		"t2": {"id": "t2", "path": "/lib/b.flac", "title": "新歌", "reused": false},
-	}
-	got := mergeWatchScanTracks(tracks, prev, next)
+	tracks := tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "path": "/lib/a.flac", "title": "晴天"}})
+	prev := tracksFromObjIndex(core.Obj{"t1": same})
+	next := tracksFromObjIndex(core.Obj{
+		"t1": core.Obj{"id": "t1", "path": "/lib/a.flac", "title": "晴天", "reused": true},
+		"t2": core.Obj{"id": "t2", "path": "/lib/b.flac", "title": "新歌", "reused": false},
+	})
+	got := objIndexFromTracks(mergeWatchScanTracks(tracks, prev, next))
 	if _, has := got["t1"]; has {
 		t.Fatalf("未变化的复用曲目不该写库：%#v", got["t1"])
 	}
-	t2, ok := got["t2"]
+	t2, ok := got["t2"].(core.Obj)
 	if !ok {
 		t.Fatal("新增曲目必须写库")
 	}

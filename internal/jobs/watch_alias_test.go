@@ -39,11 +39,11 @@ func TestRecordIntakeOnScanSkipsAliasCarried(t *testing.T) {
 
 	moved := filepath.Clean("/music/moved/01.flac")
 	fresh := filepath.Clean("/music/fresh/01.flac")
-	tmap := map[string]core.Obj{
+	tmap := core.Obj{
 		"moved": core.Obj{"id": "moved", "path": moved},
 		"fresh": core.Obj{"id": "fresh", "path": fresh},
 	}
-	recordIntakeOnScan(core.Obj{}, tmap, map[string]string{"moved": "old-id"})
+	recordIntakeOnScan(nil, tracksFromObjIndex(tmap), map[string]string{"moved": "old-id"})
 
 	led, err := intake.Default()
 	if err != nil {

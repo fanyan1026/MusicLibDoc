@@ -35,7 +35,7 @@ func TestMergeScanPrefersCurrentLRCWrittenAfterScanStart(t *testing.T) {
 		"sig": []interface{}{"old-sig"}, "inline_key": "",
 	}}}
 
-	mergeScanWithCurrentFiles(cur, next, 200, nil, nil)
+	mergeScanForTest(cur, next, 200, nil, nil)
 	got := store.DbTracks(next)["x"].(core.Obj)
 	if core.Str(got["lrc_path"]) != b || core.Str(got["lrc_name"]) != "b.lrc" {
 		t.Fatalf("扫描期间写入的新歌词路径应保留，got=%v", got["lrc_path"])
@@ -61,7 +61,7 @@ func TestMergeScanKeepsNewScanLRCWhenCurrentUntouched(t *testing.T) {
 		"id": "x", "lrc_path": b, "lrc_name": "b.lrc",
 	}}}
 
-	mergeScanWithCurrentFiles(cur, next, 200, nil, nil)
+	mergeScanForTest(cur, next, 200, nil, nil)
 	if got := core.Str(store.DbTracks(next)["x"].(core.Obj)["lrc_path"]); got != b {
 		t.Fatalf("当前记录未被编辑时扫描发现的新歌词应保留，got=%s", got)
 	}
@@ -80,7 +80,7 @@ func TestMergeScanUsesPrecomputedPathState(t *testing.T) {
 		"id": "x", "lrc_path": a, "lrc_name": "a.lrc",
 	}}}
 
-	mergeScanWithCurrentFiles(cur, next, 200, map[string]bool{missing: true, a: true}, nil)
+	mergeScanForTest(cur, next, 200, map[string]bool{missing: true, a: true}, nil)
 	if got := core.Str(store.DbTracks(next)["x"].(core.Obj)["lrc_path"]); got != missing {
 		t.Fatalf("预查表认为当前路径存在时应保留当前路径，got=%s", got)
 	}
@@ -98,7 +98,7 @@ func TestMergeScanDropsMissingCurrentLRC(t *testing.T) {
 		"id": "x", "lrc_path": a, "lrc_name": "a.lrc",
 	}}}
 
-	mergeScanWithCurrentFiles(cur, next, 200, nil, nil)
+	mergeScanForTest(cur, next, 200, nil, nil)
 	if got := core.Str(store.DbTracks(next)["x"].(core.Obj)["lrc_path"]); got != a {
 		t.Fatalf("当前路径文件不存在时应保留扫描路径，got=%s", got)
 	}
@@ -115,7 +115,7 @@ func TestMergeScanKeepsConcurrentTagRefresh(t *testing.T) {
 		"id": "x", "path": "/music/x.mp3", "title": "旧标题", "artist": "旧歌手",
 		"album_name": "旧专辑", "cover_embedded_path": "/cache/old.jpg",
 	}}}
-	mergeScanWithCurrentFiles(cur, next, 200, map[string]bool{}, nil)
+	mergeScanForTest(cur, next, 200, map[string]bool{}, nil)
 	got := store.DbTracks(next)["x"].(core.Obj)
 	if got["title"] != "新标题" || got["artist"] != "新歌手" || got["album_name"] != "新专辑" || got["cover_embedded_path"] != "/cache/new.jpg" {
 		t.Fatalf("扫描回滚了并发标签/封面复检结果：%v", got)
@@ -133,7 +133,7 @@ func TestMergeScanKeepsRenameAndDropsMissingOldPath(t *testing.T) {
 	if !ok || files["/music/old.mp3"] {
 		t.Fatalf("改名旧路径预查结果错误：%v", files)
 	}
-	mergeScanWithCurrentFiles(cur, next, 200, files, nil)
+	mergeScanForTest(cur, next, 200, files, nil)
 	if len(store.DbTracks(next)) != 1 || store.DbTracks(next)["new"] == nil || store.DbTracks(next)["old"] != nil {
 		t.Fatalf("并发改名后旧 ID 复活或新 ID 丢失：%v", store.DbTracks(next))
 	}

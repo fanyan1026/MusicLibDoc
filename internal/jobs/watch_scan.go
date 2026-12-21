@@ -143,7 +143,7 @@ func (r *watchRun) plan() {
 	r.scanned = append([]model.Track(nil), r.res.Tracks...)
 	r.removalRoots = watchRemovalRoots(scan.AliasRoots(r.cfg, r.roots), r.res.BadRoots)
 	r.covered = r.coveredTopRoots()
-	r.emptyRoots = suspiciousEmptyRootsModels(r.cfg, r.covered, r.prevTracks, r.scanned, r.res.BadRoots)
+	r.emptyRoots = suspiciousEmptyRoots(r.cfg, r.covered, r.prevTracks, r.scanned, r.res.BadRoots)
 	r.protectDirs = r.protectedDirs()
 	if len(r.emptyRoots) > 0 {
 		r.j.LogP("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(r.emptyRoots, "；"),
@@ -204,7 +204,7 @@ func (r *watchRun) protectedDirs() []string {
 
 // carryTracks 生成变化记录：保留自动刮削基线与人工字段，和完整扫描口径一致。
 func (r *watchRun) carryTracks() []model.Track {
-	return carryAutoBaselineModels(append([]model.Track(nil), r.scanned...), r.prevTracks)
+	return carryAutoBaseline(append([]model.Track(nil), r.scanned...), r.prevTracks)
 }
 
 // removalIDs 只删除「路径落在本次扫描根目录内、但扫描结果里已经不存在」的
@@ -233,7 +233,7 @@ func (r *watchRun) commitDB() bool {
 	// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
 	r.res.FlushEmbeddedCovers()
 	if err := store.DbTracksChange(func(db core.Obj, tracks []model.Track, ch *store.Change) {
-		for _, rec := range mergeWatchScanTracksModels(tracks, r.prevTracks, r.tmap) {
+		for _, rec := range mergeWatchScanTracks(tracks, r.prevTracks, r.tmap) {
 			ch.SetTrackModel(rec)
 		}
 		for _, id := range r.removeIDs {
@@ -263,7 +263,7 @@ func (r *watchRun) finish(releaseSlot func()) {
 	// 这里只认「本次新增」——曲目 id 由路径生成，移动会表现为一增一删，
 	// 所以新增判定足以覆盖「用户投放」和「整理落位」两种情况。
 	// 已经由整理任务记过 placed 的，改成 scanned；其余记为手动投放。
-	recordIntakeOnScanModels(r.prevTracks, r.tmap, r.res.AliasCarried)
+	recordIntakeOnScan(r.prevTracks, r.tmap, r.res.AliasCarried)
 	r.j.Tick(len(r.tmap), "完成")
 	r.j.SetStageC("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(r.tmap), len(r.removeIDs)), "watch_scan_done",
 		core.Obj{"updated": len(r.tmap), "removed": len(r.removeIDs)})
@@ -288,20 +288,7 @@ func (r *watchRun) finish(releaseSlot func()) {
 	r.j.SetStatus("done")
 	// 变化曲目写库后立刻触发自动刮削（若开启）：只处理本次新增/变更且仍
 	// 有问题的曲目，复用现有 StartAuto 链路，不再等人工补漏。
-	triggerWatchAutoScrapeModels(r.tmap)
-}
-
-// recordIntakeOnScan 把本次扫描新增的曲目登记到入库账本。
-//
-// 分工：整理任务负责记「谁从待整理目录搬来的」（placed），扫描只负责
-// 把「文件确实已经在库里」这件事补上（scanned）。同一条记录不会被记两遍。
-// carried 是本次从旧别名路径迁移过来的曲目 ID：文件早就在库里，不算新增。
-func recordIntakeOnScan(prevTracks core.Obj, tmap map[string]core.Obj, carried map[string]string) {
-	recordIntakeOnScanModels(tracksFromAnyMap(prevTracks), tracksFromObjMap(tmap), carried)
-}
-
-func advancePlacedIntake(led *intake.Ledger, tmap map[string]core.Obj) {
-	advancePlacedIntakeModels(led, tracksFromObjMap(tmap))
+	triggerWatchAutoScrape(r.tmap)
 }
 
 func intakesDonor(led *intake.Ledger, path string) bool {
@@ -428,13 +415,6 @@ func shortPaths(paths []string, n int) []string {
 		out = append(out, fmt.Sprintf("等 %d 个", len(paths)))
 	}
 	return out
-}
-
-// triggerWatchAutoScrape 从本次扫描结果里挑出「 sig 变了、且仍有问题」的
-// 曲目，交给现有 StartAuto 刮削。用 CAS 抢 AutoScrapeBusy，抢不到就跳过
-// （后续事件会覆盖），保证同一时刻只有一个自动刮削任务。
-func triggerWatchAutoScrape(tmap map[string]core.Obj) {
-	triggerWatchAutoScrapeModels(tracksFromObjMap(tmap))
 }
 
 func watchDebounceOf(w core.Obj) time.Duration {

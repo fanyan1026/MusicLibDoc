@@ -236,14 +236,6 @@ func statusOfTagFail(fail *app.TagEditFail) int {
 	return 500
 }
 
-// pathWithin 判断 p 是否严格在 root 内部（root 自身不算）。
-//
-// 不再用「Clean + 字符串前缀」：那套口径与 store.SafeInside 不一致，遇到
-// root 内指向库外的符号链接会把库外路径判成库内。手动入库还允许 overwrite，
-// 一旦写穿就是库外文件被覆盖。这里直接复用 SafeInside 的解析口径（绝对化 +
-// EvalSymlinks，目标不存在时解析父目录）。
-func pathWithin(root, p string) bool { return app.PathWithin(root, p) }
-
 // intakeTagTarget 判断路径是不是本应用入库过、还没结案的曲目目标。
 // 只认账本里的 dst：文件后来被用户自己挪走、账本没跟着走的，一律不认。
 func intakeTagTarget(p string) bool { return app.IntakeTagTarget(p) }
