@@ -55,7 +55,7 @@ func LibraryFromObj(o core.Obj) *Library {
 				lib.Extra[k] = v
 			}
 		case "orphans":
-			lib.Orphans = core.ParseStringList(v)
+			lib.Orphans = OrphansFromAny(v)
 		case "updated":
 			lib.Updated = int64(core.NumOr(v, 0))
 		case "rev":
@@ -225,4 +225,108 @@ func (l *Library) TrackKeys() []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// TrackList 返回按曲目 ID 排序的 typed 曲目列表；nil 快照返回 nil。
+func (l *Library) TrackList() []Track {
+	if l == nil || len(l.Tracks) == 0 {
+		return nil
+	}
+	out := make([]Track, 0, len(l.Tracks))
+	for _, t := range l.Tracks {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// Clone 返回整库快照的深拷贝：对外快照、写失败回滚与 JSON 回退模式都要
+// 脱离活库单独持有一份，不能共享任何可变容器。
+func (l *Library) Clone() *Library {
+	if l == nil {
+		return nil
+	}
+	out := &Library{Updated: l.Updated, Rev: l.Rev}
+	if l.Tracks != nil {
+		out.Tracks = make(map[string]Track, len(l.Tracks))
+		for k, t := range l.Tracks {
+			out.Tracks[k] = TrackFromObj(CloneValue(t.ObjExact()).(core.Obj))
+		}
+	}
+	if l.Albums != nil {
+		out.Albums = cloneAlbumMap(l.Albums)
+	}
+	if l.AlbumMeta != nil {
+		out.AlbumMeta = cloneAlbumMap(l.AlbumMeta)
+	}
+	if l.Stats != nil {
+		out.Stats = CloneValue(l.Stats).(core.Obj)
+	}
+	if l.Orphans != nil {
+		out.Orphans = append([]string(nil), l.Orphans...)
+	}
+	if l.Extra != nil {
+		out.Extra = CloneValue(l.Extra).(core.Obj)
+	}
+	return out
+}
+
+func cloneAlbumMap(src map[string]Album) map[string]Album {
+	out := make(map[string]Album, len(src))
+	for id, a := range src {
+		out[id] = AlbumFromObj(CloneValue(a.Obj()).(core.Obj))
+	}
+	return out
+}
+
+// CloneValue 深拷贝曲库记录里的可变容器。记录中混着 Obj、[]interface{}、
+// []Obj、[]string 等类型，写盘失败回滚、变更集落库都必须脱离调用方持有
+// 的原始对象，不能只拷顶层 map。
+func CloneValue(v interface{}) interface{} {
+	switch x := v.(type) {
+	case core.Obj:
+		out := make(core.Obj, len(x))
+		for k, item := range x {
+			out[k] = CloneValue(item)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(x))
+		for i, item := range x {
+			out[i] = CloneValue(item)
+		}
+		return out
+	case []core.Obj:
+		out := make([]core.Obj, len(x))
+		for i, item := range x {
+			out[i] = CloneValue(item).(core.Obj)
+		}
+		return out
+	case []string:
+		out := make([]string, len(x))
+		copy(out, x)
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(x))
+		for k, item := range x {
+			out[k] = item
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// OrphansFromAny 把 orphans 顶层字段解析成字符串列表；原有空数组
+// （[]interface{}{} / []string{}）保持为非 nil 空切片，保证 Obj() 回写时
+// 仍然输出 "orphans": [] 而不是静默丢掉这个键。
+func OrphansFromAny(v interface{}) []string {
+	if out := core.ParseStringList(v); out != nil {
+		return out
+	}
+	switch v.(type) {
+	case []interface{}, []string:
+		return []string{}
+	}
+	return nil
 }

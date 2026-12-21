@@ -18,6 +18,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -620,7 +621,7 @@ func TestCompletedAndDoneIDs(t *testing.T) {
 // readDbForTest 同步读一次曲库快照（DbRead 是回调式 API）。
 func readDbForTest() core.Obj {
 	var out core.Obj
-	store.DbRead(func(db core.Obj) { out = db })
+	store.DbRead(func(lib *model.Library) { out = lib.Obj() })
 	return out
 }
 
@@ -637,7 +638,7 @@ func cloneOf(t *testing.T, v interface{}) interface{} {
 // 同一版本连续失败 3 次后放弃，否则每小时都会重跑同一批曲目。
 func TestMarkAutoResultRetryBookkeeping(t *testing.T) {
 	initJobsTestData(t)
-	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
 		// 已修好：应清零重试计数并写基线签名。
 		ch.SetTrack("ok", core.Obj{"id": "ok", "sig": "s1", "lrc_path": "/a.lrc", "auto_try": 2, "auto_try_sig": "s1"})

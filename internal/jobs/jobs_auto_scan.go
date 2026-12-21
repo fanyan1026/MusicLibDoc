@@ -32,7 +32,7 @@ func (a *autoRun) loadSelected() bool {
 		j.SetStatus("error")
 		return false
 	}
-	a.snap = core.Obj{}
+	a.snap = &model.Library{}
 	return true
 }
 func (a *autoRun) scanStage() bool {
@@ -47,7 +47,7 @@ func (a *autoRun) scanStage() bool {
 	// 降权要盖住扫描之后的收尾判重与写库，所以放在这里整体 defer。
 	restorePrio := scan.StartScanPriority(scanCfg)
 	defer restorePrio()
-	res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot(), a.full, func(i, total int, p scan.Progress) {
+	res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot().Obj(), a.full, func(i, total int, p scan.Progress) {
 		if total > 0 {
 			tickScanProgress(j, i*30/total, p)
 		}
@@ -83,9 +83,8 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	j := a.j
 	a.source = model.TracksToObj(res.Tracks)
 	next := append([]model.Track(nil), res.Tracks...)
-	db := core.Obj{"tracks": model.TracksToObj(next), "stats": res.Stats, "orphans": res.Orphans, "updated": time.Now().Unix()}
 	prevSnap := dbSnapshot()
-	prevTracks := store.TrackModels(prevSnap)
+	prevTracks := prevSnap.TrackList()
 	// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
 	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
 	// 拿空 source 继续往下走。
@@ -100,9 +99,9 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	// 都会把整库当成「新增」重新处理，重试计数也被清零。
 	next = carryAutoBaseline(next, prevTracks)
 	// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
-	db["tracks"] = model.TracksToObj(next)
-	a.fillAlbums(db, prevSnap)
-	if !a.dryRun && !a.persistScan(db, res, next, prevTracks) {
+	lib := &model.Library{Tracks: trackIndex(next), Stats: res.Stats, Orphans: res.Orphans, Updated: time.Now().Unix()}
+	a.fillAlbums(lib, prevSnap)
+	if !a.dryRun && !a.persistScan(lib, res, next, prevTracks) {
 		return false
 	}
 	if a.dryRun {
@@ -113,7 +112,7 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	// 全自动的跳过目录同样只在前端显示前 200 条，完整清单要留存；
 	// dry-run 也会跳过目录，扫描诊断与是否写库无关，放在这里一并记录。
 	SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
-	a.snap = db
+	a.snap = lib
 	return true
 }
 
@@ -169,25 +168,23 @@ func (a *autoRun) preserveRecords(scanCfg core.Obj, prevTracks, next []model.Tra
 	}
 	return next
 }
-func (a *autoRun) fillAlbums(db core.Obj, snapAlbums core.Obj) {
-	m, _ := snapAlbums["albums"].(core.Obj)
-	if len(m) == 0 {
-		if legacy, ok := snapAlbums["album_meta"].(core.Obj); ok && len(legacy) > 0 {
-			m = legacy
+func (a *autoRun) fillAlbums(lib *model.Library, snapAlbums *model.Library) {
+	var m map[string]model.Album
+	if snapAlbums != nil {
+		m = snapAlbums.Albums
+		if len(m) == 0 && len(snapAlbums.AlbumMeta) > 0 {
+			m = snapAlbums.AlbumMeta
 		}
-	}
-	if m == nil {
-		m = core.Obj{}
 	}
 	// snapAlbums 现在是和其他步骤共用的只读快照：合并阶段会往 next 的 albums
 	// 里回填当前库记录，直接把它交出去等于顺手改快照。浅拷贝一份再写。
-	next := make(core.Obj, len(m))
+	next := make(map[string]model.Album, len(m))
 	for k, v := range m {
 		next[k] = v
 	}
-	db["albums"] = next
+	lib.Albums = next
 }
-func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult, tracks, prevTracks []model.Track) bool {
+func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks, prevTracks []model.Track) bool {
 	j := a.j
 	if a.stopped() {
 		a.cancel()
@@ -205,7 +202,7 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult, tracks, prevTrac
 	// dry-run 不进入这里，因此不会写封面；正式提交前才统一落盘。
 	res.FlushEmbeddedCovers()
 	merged := mergeScanWithCurrentFiles(prevTracks, tracks, a.scanStarted, mergeFiles, res.ChangedIDs)
-	if err := store.ReplaceDBWithTrackModels(db, merged, res.ChangedIDs, func(cur, next core.Obj, ch *store.Change) {
+	if err := store.ReplaceDBWithTrackModels(db, merged, res.ChangedIDs, func(cur, next *model.Library, ch *store.Change) {
 		changeScanAlbums(cur, next, ch)
 		changeScanMeta(cur, next, ch)
 	}); err != nil {

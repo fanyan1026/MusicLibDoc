@@ -15,10 +15,10 @@ func (c *Change) ensure() {
 		c.Tracks = map[string]*model.Track{}
 	}
 	if c.Albums == nil {
-		c.Albums = map[string]*core.Obj{}
+		c.Albums = map[string]*model.Album{}
 	}
 	if c.AlbumMeta == nil {
-		c.AlbumMeta = map[string]*core.Obj{}
+		c.AlbumMeta = map[string]*model.Album{}
 	}
 	if c.MetaSet == nil {
 		c.MetaSet = map[string]interface{}{}
@@ -28,17 +28,10 @@ func (c *Change) ensure() {
 	}
 }
 
-func changeRecord(rec core.Obj) *core.Obj {
-	if rec == nil {
-		return nil
-	}
-	// 用 cloneDBValue 而不是 core.CloneObj：保留 int64 等原始数字类型，避免
-	// 一次落盘就把签名里的纳秒时间戳转成 float64 丢精度。
-	cp, _ := cloneDBValue(rec).(core.Obj)
-	if cp == nil {
-		cp = core.Obj{}
-	}
-	return &cp
+// cloneAlbum 深拷贝一条专辑记录（经 Obj 往返），避免活库与调用方/扫描结果
+// 对象共享嵌套切片或 map。
+func cloneAlbum(a model.Album) model.Album {
+	return model.AlbumFromObj(model.CloneValue(a.Obj()).(core.Obj))
 }
 
 // SetTrack 记录一条曲目新增或更新；旧 Obj 调用方在边界转成 model.Track。
@@ -56,9 +49,10 @@ func (c *Change) DelTrack(id string) {
 	c.Tracks[id] = nil
 }
 
-func (c *Change) SetAlbum(id string, rec core.Obj) {
+func (c *Change) SetAlbum(id string, rec model.Album) {
 	c.ensure()
-	c.Albums[id] = changeRecord(rec)
+	cp := cloneAlbum(rec)
+	c.Albums[id] = &cp
 }
 
 func (c *Change) DelAlbum(id string) {
@@ -66,9 +60,10 @@ func (c *Change) DelAlbum(id string) {
 	c.Albums[id] = nil
 }
 
-func (c *Change) SetAlbumMeta(id string, rec core.Obj) {
+func (c *Change) SetAlbumMeta(id string, rec model.Album) {
 	c.ensure()
-	c.AlbumMeta[id] = changeRecord(rec)
+	cp := cloneAlbum(rec)
+	c.AlbumMeta[id] = &cp
 }
 
 func (c *Change) DelAlbumMeta(id string) {
@@ -80,7 +75,7 @@ func (c *Change) DelAlbumMeta(id string) {
 // 深拷贝入库，避免活库与调用方/扫描结果对象共享嵌套切片或 map，杜绝别名污染。
 func (c *Change) SetMeta(key string, val interface{}) {
 	c.ensure()
-	c.MetaSet[key] = cloneDBValue(val)
+	c.MetaSet[key] = model.CloneValue(val)
 	if len(c.MetaDel) > 0 {
 		kept := c.MetaDel[:0]
 		for _, k := range c.MetaDel {
@@ -113,68 +108,105 @@ func (c *Change) DropTable(kind string) {
 	c.DropTables[kind] = true
 }
 
-// applyChangeToDB 把变更集应用到一份 DB 对象上（JSON 仓库副本或内存曲库）。
-func applyChangeToDB(db core.Obj, ch *Change) {
-	if db == nil || ch == nil {
+// applyChangeToLib 把变更集应用到一份整库快照上（JSON 仓库副本或内存曲库）。
+func applyChangeToLib(lib *model.Library, ch *Change) {
+	if lib == nil || ch == nil {
 		return
 	}
 	for kind := range ch.DropTables {
-		if isTableKey(kind) {
-			delete(db, kind)
+		switch kind {
+		case "tracks":
+			lib.Tracks = map[string]model.Track{}
+		case "albums":
+			lib.Albums = nil
+		case "album_meta":
+			lib.AlbumMeta = nil
 		}
 	}
-	applyTrackChangesToDB(db, ch)
-	for _, kind := range []string{"albums", "album_meta"} {
-		entries := tableOf(ch, kind)
-		if len(entries) == 0 {
+	for id, rec := range ch.Tracks {
+		if rec == nil {
+			delete(lib.Tracks, id)
 			continue
 		}
-		tbl, _ := db[kind].(core.Obj)
-		if tbl == nil {
-			needCreate := false
-			for _, rec := range entries {
-				if rec != nil {
-					needCreate = true
-					break
-				}
-			}
-			if !needCreate {
-				continue
-			}
-			tbl = core.Obj{}
-			db[kind] = tbl
+		if lib.Tracks == nil {
+			lib.Tracks = map[string]model.Track{}
 		}
-		for id, rec := range entries {
-			if rec == nil {
-				delete(tbl, id)
-				continue
-			}
-			tbl[id] = *rec
-		}
+		lib.Tracks[id] = model.TrackFromObj(rec.ObjExact())
 	}
+	applyAlbumChanges(lib, ch.Albums, false)
+	applyAlbumChanges(lib, ch.AlbumMeta, true)
 	for k, v := range ch.MetaSet {
-		db[k] = v
+		applyLibMeta(lib, k, v)
 	}
 	for _, k := range ch.MetaDel {
-		delete(db, k)
+		deleteLibMeta(lib, k)
 	}
 }
 
-func applyTrackChangesToDB(db core.Obj, ch *Change) {
-	if len(ch.Tracks) == 0 {
-		return
-	}
-	tbl, _ := db["tracks"].(core.Obj)
-	if tbl == nil {
-		tbl = core.Obj{}
-		db["tracks"] = tbl
-	}
-	for id, rec := range ch.Tracks {
+func applyAlbumChanges(lib *model.Library, entries map[string]*model.Album, legacy bool) {
+	for id, rec := range entries {
+		var tbl map[string]model.Album
+		if legacy {
+			tbl = lib.AlbumMeta
+		} else {
+			tbl = lib.Albums
+		}
 		if rec == nil {
 			delete(tbl, id)
 			continue
 		}
-		tbl[id] = rec.ObjExact()
+		if tbl == nil {
+			tbl = map[string]model.Album{}
+		}
+		tbl[id] = *rec
+		if legacy {
+			lib.AlbumMeta = tbl
+		} else {
+			lib.Albums = tbl
+		}
+	}
+}
+
+func applyLibMeta(lib *model.Library, k string, v interface{}) {
+	switch k {
+	case "stats":
+		if m, ok := v.(core.Obj); ok {
+			lib.Stats = model.CloneValue(m).(core.Obj)
+		} else if v == nil {
+			lib.Stats = nil
+		} else {
+			setLibExtra(lib, k, v)
+		}
+	case "orphans":
+		lib.Orphans = model.OrphansFromAny(v)
+	case "updated":
+		lib.Updated = int64(core.NumOr(v, 0))
+	case "rev":
+		lib.Rev = int64(core.NumOr(v, 0))
+	default:
+		setLibExtra(lib, k, v)
+	}
+}
+
+func setLibExtra(lib *model.Library, k string, v interface{}) {
+	if lib.Extra == nil {
+		lib.Extra = core.Obj{}
+	}
+	lib.Extra[k] = v
+}
+
+func deleteLibMeta(lib *model.Library, k string) {
+	switch k {
+	case "stats":
+		lib.Stats = nil
+	case "orphans":
+		lib.Orphans = nil
+	case "updated":
+		lib.Updated = 0
+	case "rev":
+		lib.Rev = 0
+	default:
+		delete(lib.Extra, k)
 	}
 }
 
@@ -184,7 +216,7 @@ func saveChangeLocked(ch *Change) error {
 	if err := activeRepo().SaveChange(currentDB, ch); err != nil {
 		return err
 	}
-	applyChangeToDB(currentDB, ch)
+	applyChangeToLib(currentDB, ch)
 	return nil
 }
 

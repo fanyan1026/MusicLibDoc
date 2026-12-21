@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -39,8 +40,8 @@ func TestDeleteAlbumMetaClearsBothFormats(t *testing.T) {
 	}
 
 	// 旧格式 album_meta 也要清掉。
-	store.DbChange(func(_ Obj, ch *store.Change) {
-		ch.SetAlbumMeta("aid-old", core.Obj{"id": "1"})
+	store.DbChange(func(_ *model.Library, ch *store.Change) {
+		ch.SetAlbumMeta("aid-old", model.AlbumFromObj(core.Obj{"id": "1"}))
 	})
 	if err := DeleteAlbumMeta("aid-old"); err != nil {
 		t.Fatal(err)

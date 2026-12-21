@@ -9,7 +9,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
-	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 type albumHintBatch struct {
@@ -49,8 +48,11 @@ func (b *albumHintBatch) flush() bool {
 // applyAlbumConsistency 给「同专辑里已有确定有损/升频曲目」的专辑打一条线索。
 // 返回持久化成功的首数，以及是否存在最终未落盘的线索。
 func applyAlbumConsistency(j *Job) (int, bool) {
-	db := dbSnapshot()
-	tracks := store.DbTracks(db)
+	lib := dbSnapshot()
+	tracks := core.Obj{}
+	for id, t := range lib.Tracks {
+		tracks[id] = t.Obj()
+	}
 	ids := make([]string, 0, len(tracks))
 	for id := range tracks {
 		ids = append(ids, id)

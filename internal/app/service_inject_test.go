@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 type stubRepo struct{ rec core.Obj }
@@ -15,10 +16,10 @@ func (r stubRepo) Get(id string) core.Obj {
 	}
 	return nil
 }
-func (r stubRepo) Each(fn func(core.Obj))                           { fn(core.CopyObj(r.rec)) }
-func (r stubRepo) SaveBatch(recs, bases []core.Obj) error           { return nil }
-func (r stubRepo) LrcPathOK(core.Obj) bool                          { return true }
-func (r stubRepo) CurrentLrcPaths(extra core.Obj) map[string]string { return map[string]string{} }
+func (r stubRepo) Each(fn func(core.Obj))                                 { fn(core.CopyObj(r.rec)) }
+func (r stubRepo) SaveBatch(recs, bases []core.Obj) error                 { return nil }
+func (r stubRepo) LrcPathOK(core.Obj) bool                                { return true }
+func (r stubRepo) CurrentLrcPaths(extra *model.Library) map[string]string { return map[string]string{} }
 
 func TestNewWithTracksInjectsRepository(t *testing.T) {
 	svc := NewWithTracks(stubRepo{rec: core.Obj{"id": "t1", "name": "注入曲目"}})

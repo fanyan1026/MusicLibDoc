@@ -58,11 +58,12 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	}
 
 	// 自动刮削基线要在后续增量里保留，否则每次监听都会重刮一遍。
-	if err := store.UpdateTracksChange(func(tracks core.Obj, ch *store.Change) {
-		rec, _ := tracks[scan.TrackID(a)].(core.Obj)
-		if rec != nil {
+	if err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
+		id := scan.TrackID(a)
+		if tr, ok := tracks[id]; ok {
+			rec := tr.Obj()
 			rec["auto_sig"] = "sig-a"
-			ch.SetTrack(scan.TrackID(a), rec)
+			ch.SetTrack(id, rec)
 		}
 	}); err != nil {
 		t.Fatalf("写刮削基线失败：%v", err)

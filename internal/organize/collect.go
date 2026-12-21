@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/cue"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -57,15 +58,11 @@ func scanArtistRegions(root string, rules []CategoryRule) map[string]string {
 // 而且不用把 2000 多个目录再遍历一遍。
 func libraryAlbumDirs() []string {
 	var out []string
-	store.DbRead(func(db core.Obj) {
-		for _, raw := range store.DbTracks(db) {
-			t, _ := raw.(core.Obj)
-			if t == nil {
-				continue
-			}
-			d := strings.TrimSpace(core.Str(t["album_dir"]))
+	store.DbRead(func(lib *model.Library) {
+		for _, t := range lib.Tracks {
+			d := strings.TrimSpace(t.AlbumDir)
 			if d == "" {
-				d = filepath.Dir(core.Str(t["path"]))
+				d = filepath.Dir(t.Path)
 			}
 			if d != "" {
 				out = append(out, filepath.Clean(d))

@@ -73,11 +73,15 @@ func (a *autoRun) finish() {
 			doneIDs = append(doneIDs, id)
 		}
 	}
+	var snapStats core.Obj
+	if a.snap != nil {
+		snapStats = a.snap.Stats
+	}
 	j.SetSummary(core.Obj{"tracks": scopeTracks, "downloaded": a.got, "axis_downloaded": a.axisGot,
 		"planned_download": a.plannedDownload, "fixed": a.fixed, "formatted": a.formatted,
 		"instrumental": a.instrumentalDone, "album_resolved": a.albumResolved, "album_failed": a.albumFailed,
 		"tagged": a.tagged, "covers": a.covers, "save_failed": a.saveFailed, "download_failed": a.downloadFailed,
-		"stats": a.snap["stats"], "scope_ids": append([]string(nil), a.trackIDs...), "done_ids": doneIDs,
+		"stats": snapStats, "scope_ids": append([]string(nil), a.trackIDs...), "done_ids": doneIDs,
 		"dry_run": a.dryRun, "tag_fix": a.doTagFix,
 		"zh": a.lyricOpt.Zh, "bi": a.lyricOpt.Bi, "album_match": a.doAlbumMatch, "scope": scopeLabel})
 	msg := a.doneMsg(scopeLabel, scopeTracks)

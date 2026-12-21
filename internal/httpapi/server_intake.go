@@ -14,6 +14,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -71,13 +72,9 @@ func IntakeMaintenance() {
 		return
 	}
 	tracksByPath := map[string]bool{}
-	store.DbRead(func(db core.Obj) {
-		for _, raw := range store.DbTracks(db) {
-			t, ok := raw.(core.Obj)
-			if !ok {
-				continue
-			}
-			if p := core.Str(t["path"]); p != "" {
+	store.DbRead(func(lib *model.Library) {
+		for _, t := range lib.Tracks {
+			if p := t.Path; p != "" {
 				tracksByPath[p] = true
 			}
 		}

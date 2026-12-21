@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestSQLiteNormalizedSchemaAndRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := core.Obj{
+	src := model.LibraryFromObj(core.Obj{
 		"updated": 1.0,
 		"tracks": core.Obj{
 			"k1": core.Obj{
@@ -28,7 +29,7 @@ func TestSQLiteNormalizedSchemaAndRoundTrip(t *testing.T) {
 		},
 		"albums":     core.Obj{"al1": core.Obj{"name": "七里香", "artist": "周杰伦"}},
 		"album_meta": core.Obj{"legacy": core.Obj{"name": "旧"}},
-	}
+	})
 	if err := repo.Save(nil, src); err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -58,14 +59,15 @@ func TestSQLiteNormalizedSchemaAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if !reflect.DeepEqual(DbTracks(loaded), src["tracks"]) {
-		t.Fatalf("tracks 往返不一致\n got=%#v\nwant=%#v", DbTracks(loaded), src["tracks"])
+	gotObj, wantObj := loaded.Obj(), src.Obj()
+	if !reflect.DeepEqual(gotObj["tracks"], wantObj["tracks"]) {
+		t.Fatalf("tracks 往返不一致\n got=%#v\nwant=%#v", gotObj["tracks"], wantObj["tracks"])
 	}
-	if !reflect.DeepEqual(loaded["albums"], src["albums"]) || !reflect.DeepEqual(loaded["album_meta"], src["album_meta"]) {
+	if !reflect.DeepEqual(gotObj["albums"], wantObj["albums"]) || !reflect.DeepEqual(gotObj["album_meta"], wantObj["album_meta"]) {
 		t.Fatalf("albums/album_meta 往返不一致：%#v", loaded)
 	}
-	if core.NumOr(loaded["updated"], 0) != 1 {
-		t.Fatalf("meta 往返不一致：%#v", loaded["updated"])
+	if loaded.Updated != 1 {
+		t.Fatalf("meta 往返不一致：%#v", loaded.Updated)
 	}
 }
 
@@ -152,21 +154,23 @@ CREATE TABLE meta(k TEXT PRIMARY KEY,v TEXT NOT NULL) WITHOUT ROWID;`); err != n
 	if err != nil {
 		t.Fatalf("migrate load: %v", err)
 	}
-	rec, ok := DbTracks(got)["old"].(core.Obj)
-	if !ok || core.Str(rec["title"]) != "旧歌" {
+	rec, ok := got.Tracks["old"]
+	if !ok || rec.Title != "旧歌" {
 		t.Fatalf("迁移后曲目缺失：%#v", got)
 	}
-	if !reflect.DeepEqual(got["albums"], core.Obj{"a1": core.Obj{"name": "旧专辑", "artist": "旧歌手"}}) {
-		t.Fatalf("albums 未迁移：%#v", got["albums"])
+	if a, ok := got.Albums["a1"]; !ok || a.Name != "旧专辑" || a.Artist != "旧歌手" {
+		t.Fatalf("albums 未迁移：%#v", got.Albums)
 	}
-	if !reflect.DeepEqual(got["album_meta"], core.Obj{"m1": core.Obj{"name": "更旧的专辑"}}) {
-		t.Fatalf("album_meta 未迁移：%#v", got["album_meta"])
+	if a, ok := got.AlbumMeta["m1"]; !ok || a.Name != "更旧的专辑" {
+		t.Fatalf("album_meta 未迁移：%#v", got.AlbumMeta)
 	}
 	assertLegacyBackupAndSchema(t, path)
 
 	// 迁移后继续增量保存，只更新新表，不依赖旧 docs 表。
-	next := core.CloneObj(got)
-	next["tracks"].(core.Obj)["old"].(core.Obj)["title"] = "新歌"
+	next := got.Clone()
+	recObj := next.Tracks["old"].Obj()
+	recObj["title"] = "新歌"
+	next.Tracks["old"] = model.TrackFromObj(recObj)
 	if err := (&sqliteRepo{path: path, jsonPath: repo.jsonPath}).Save(got, next); err != nil {
 		t.Fatalf("save after migration: %v", err)
 	}
@@ -174,8 +178,8 @@ CREATE TABLE meta(k TEXT PRIMARY KEY,v TEXT NOT NULL) WITHOUT ROWID;`); err != n
 	if err != nil {
 		t.Fatal(err)
 	}
-	if core.Str(DbTracks(reloaded)["old"].(core.Obj)["title"]) != "新歌" {
-		t.Fatalf("迁移后保存未生效：%#v", reloaded)
+	if reloaded.Tracks["old"].Title != "新歌" {
+		t.Fatalf("迁移后保存未生效：%#v", reloaded.Tracks["old"].Obj())
 	}
 }
 

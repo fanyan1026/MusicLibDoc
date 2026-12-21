@@ -50,17 +50,19 @@ func TestSaveTrackBatchEmptyAndNewTrack(t *testing.T) {
 	}
 
 	snap := dbSnapshot()
-	tracks, _ := snap["tracks"].(core.Obj)
+	tracks := snap.Tracks
 	if len(tracks) != 1 {
 		t.Fatalf("快照曲目数 = %d", len(tracks))
 	}
 	// 快照必须是副本：改快照不能改到曲库
-	tracks["t1"].(core.Obj)["title"] = "被改"
+	tr := tracks["t1"]
+	tr.Title = "被改"
+	tracks["t1"] = tr
 	if core.Str(library.Tracks.Get("t1")["title"]) != "晴天" {
 		t.Fatal("dbSnapshot 没有深拷贝曲目记录")
 	}
-	if _, ok := snap["albums"].(core.Obj); !ok {
-		t.Fatalf("快照必须带 albums 占位：%v", snap["albums"])
+	if snap.Albums == nil && snap.AlbumMeta == nil {
+		t.Fatalf("快照应保留 albums 容器（nil 或空 map 均可）：%#v", snap)
 	}
 }
 

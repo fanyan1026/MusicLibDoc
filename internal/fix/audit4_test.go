@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -27,7 +28,7 @@ func TestActAdoptLrcPicksOrphanFromDB(t *testing.T) {
 	if err := os.WriteFile(other, []byte("[00:01.00]无关"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DbChange(func(_ Obj, ch *store.Change) { ch.SetMeta("orphans", []string{other, guess}) }); err != nil {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) { ch.SetMeta("orphans", []string{other, guess}) }); err != nil {
 		t.Fatal(err)
 	}
 	track := Obj{"path": audio, "title": "晴天"}
@@ -42,17 +43,15 @@ func TestActAdoptLrcPicksOrphanFromDB(t *testing.T) {
 	if _, err := os.Stat(other); err != nil {
 		t.Fatalf("无关歌词不应被移动: %v", err)
 	}
-	store.DbRead(func(db Obj) {
-		for _, x := range orphanLrcPaths() {
-			if x == guess {
-				t.Fatalf("已配对的歌词仍留在待配对列表: %v", x)
-			}
-			if x == other {
-				return
-			}
+	for _, x := range orphanLrcPaths() {
+		if x == guess {
+			t.Fatalf("已配对的歌词仍留在待配对列表: %v", x)
 		}
-		t.Fatalf("无关歌词不应被从待配对列表删掉")
-	})
+		if x == other {
+			return
+		}
+	}
+	t.Fatalf("无关歌词不应被从待配对列表删掉")
 }
 
 // 改名后主键必须换成新路径哈希，prev_id 保留旧 id（审计第四份 major 1）。

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -63,7 +64,7 @@ func TestListGetEachReturnCopiesAndSortedOrder(t *testing.T) {
 
 func TestGetFallsBackToRecordIDForLegacyKey(t *testing.T) {
 	tempLibrary(t)
-	err := store.UpdateTracksChange(func(tracks core.Obj, ch *store.Change) {
+	err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
 		ch.SetTrack("legacy-key", core.Obj{"id": "real-id", "title": "旧键脏数据"})
 	})
 	if err != nil {
@@ -77,7 +78,7 @@ func TestGetFallsBackToRecordIDForLegacyKey(t *testing.T) {
 
 func TestEachDedupesSameRecordID(t *testing.T) {
 	tempLibrary(t)
-	err := store.UpdateTracksChange(func(tracks core.Obj, ch *store.Change) {
+	err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
 		ch.SetTrack("k1", core.Obj{"id": "same", "title": "一"})
 		ch.SetTrack("k2", core.Obj{"id": "same", "title": "二"})
 	})
@@ -131,10 +132,10 @@ func TestCurrentLrcPathsOnlyReturnsKnownIDs(t *testing.T) {
 		core.Obj{"id": "a", "lrc_path": "/music/a.lrc"},
 		core.Obj{"id": "b"},
 	)
-	extra := core.Obj{"tracks": core.Obj{
-		"a":    core.Obj{"id": "a", "lrc_path": "/new/a.lrc"},
-		"b":    core.Obj{"id": "b", "lrc_path": "/new/b.lrc"},
-		"gone": core.Obj{"id": "gone"},
+	extra := &model.Library{Tracks: map[string]model.Track{
+		"a":    model.TrackFromObj(core.Obj{"id": "a", "lrc_path": "/new/a.lrc"}),
+		"b":    model.TrackFromObj(core.Obj{"id": "b", "lrc_path": "/new/b.lrc"}),
+		"gone": model.TrackFromObj(core.Obj{"id": "gone"}),
 	}}
 	got := Tracks.CurrentLrcPaths(extra)
 	if len(got) != 2 || got["a"] != "/music/a.lrc" || got["b"] != "" {

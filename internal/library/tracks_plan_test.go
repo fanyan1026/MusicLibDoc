@@ -1,13 +1,15 @@
 package library
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
-	tracks := core.Obj{
-		"old": core.Obj{"id": "old", "path": "/music/a.mp3"},
+	tracks := map[string]model.Track{
+		"old": model.TrackFromObj(core.Obj{"id": "old", "path": "/music/a.mp3"}),
 	}
 	rec := core.Obj{
 		"id": "new", "prev_id": "old", "path": "/music/b.mp3",
@@ -19,10 +21,11 @@ func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
 	if _, ok := tracks["old"]; ok {
 		t.Fatalf("should remove old record by prev_id: %v", tracks)
 	}
-	got, ok := tracks["new"].(core.Obj)
+	gotTrack, ok := tracks["new"]
 	if !ok {
 		t.Fatalf("new record missing: %v", tracks)
 	}
+	got := gotTrack.Obj()
 	if _, ok := got["prev_id"]; ok {
 		t.Fatalf("persisted record must not contain prev_id: %v", got)
 	}
@@ -35,7 +38,7 @@ func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
 }
 
 func TestApplyTrackSaveDoesNotMutateSourceRecord(t *testing.T) {
-	tracks := core.Obj{}
+	tracks := map[string]model.Track{}
 	rec := core.Obj{"id": "new", "prev_id": "old", "manual": core.Obj{"done": true}}
 	applyPlannedTrackEntries(tracks, []saveEntry{{Rec: rec}})
 	if rec["id"] != "new" || rec["prev_id"] != "old" {
@@ -48,12 +51,12 @@ func TestApplyTrackSaveDoesNotMutateSourceRecord(t *testing.T) {
 
 // applyPlannedTrackEntries 直接复用生产保存路径的 planTrackEntries，
 // 只把结果写进内存快照，供断言 prev_id 处理。
-func applyPlannedTrackEntries(tracks core.Obj, entries []saveEntry) {
+func applyPlannedTrackEntries(tracks map[string]model.Track, entries []saveEntry) {
 	sets, dels := planTrackEntries(tracks, entries)
 	for id := range dels {
 		delete(tracks, id)
 	}
 	for id, rec := range sets {
-		tracks[id] = rec
+		tracks[id] = model.TrackFromObj(rec)
 	}
 }

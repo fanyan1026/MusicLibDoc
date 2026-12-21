@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // dbCorrupt 表示 tracks.json 读取/解析失败。此时内存里是空库，必须禁止
@@ -20,8 +21,8 @@ var dbCorrupt atomic.Bool
 func DBCorrupt() bool { return dbCorrupt.Load() }
 
 // validateDBShape 校验曲库顶层容易造成静默空数据的结构。只校验类型，不校验
-// 业务字段：旧版本可能缺字段，但类型不对时 dbTracks/专辑逻辑会把它当成空 map
-// 继续运行，下一次写库就会把原数据覆盖掉。
+// 业务字段：旧版本可能缺字段，但类型不对时曲目/专辑逻辑会把它当成空 map
+// 继续运行，下一次写库就会把原数据覆盖掉。只在 codec 解析边界调用。
 func validateDBShape(db Obj) error {
 	if len(db) == 0 {
 		return fmt.Errorf("曲库内容为空对象")
@@ -35,7 +36,7 @@ func validateDBShape(db Obj) error {
 		return fmt.Errorf("曲库结构异常：tracks 字段不是对象")
 	}
 	// 顶层 tracks 是对象还不够：单个条目的值若是字符串/数组，后续
-	// DbTracks(...).(Obj) 会静默跳过，曲目在界面上等于“消失”，直到下次
+	// 转成 typed 曲目时会被当成空记录，曲目在界面上等于“消失”，直到下次
 	// 写库把整条记录彻底覆盖。这里直接把异常条目当作损坏库处理并留档。
 	for id, v := range tracks {
 		if _, ok := v.(Obj); !ok {
@@ -59,15 +60,25 @@ func validateDBShape(db Obj) error {
 	return nil
 }
 
-func loadDB() Obj {
-	db, err := activeRepo().Load()
+func emptyLibrary() *model.Library {
+	// 与旧版空库结构保持一致：albums / album_meta 始终以空表占位，
+	// 避免快照往返时这两个顶层键时有时无。
+	return &model.Library{
+		Tracks:    map[string]model.Track{},
+		Albums:    map[string]model.Album{},
+		AlbumMeta: map[string]model.Album{},
+	}
+}
+
+func loadDB() *model.Library {
+	lib, err := activeRepo().Load()
 	if err == nil {
-		fillLrcName(db)
-		return db
+		fillLrcName(lib)
+		return lib
 	}
 	// 只有「首次启动、库文件不存在」才允许按空库启动。
 	if errors.Is(err, ErrRepoNotExist) {
-		return Obj{"updated": 0, "tracks": Obj{}}
+		return emptyLibrary()
 	}
 	// 其余情况都说明磁盘上的曲库此刻不可信：权限错误、NAS 瞬时 I/O 失败、
 	// 文件被锁，或文件读到了但解析失败/结构异常。一律进入写保护，避免
@@ -85,43 +96,32 @@ func loadDB() Obj {
 		// 源文件还在，不要改名；等权限/存储池恢复后重新完整扫描即可解除保护。
 		Logf("ERROR", "Failed to read the library file; automatic writes paused: "+err.Error()+"; check data-directory permissions or storage-pool status, then run a full scan")
 	}
-	return Obj{"updated": 0, "tracks": Obj{}}
+	return emptyLibrary()
 }
 
 // fillLrcName 老库可能没有 lrc_name（2.0.2 早期 inspect 漏写），读入时补上，
 // 免得界面/报表空着。两种存储实现共用，避免迁移前后行为不一致。
-func fillLrcName(db Obj) {
-	tm, ok := db["tracks"].(Obj)
-	if !ok {
+func fillLrcName(lib *model.Library) {
+	if lib == nil {
 		return
 	}
-	for _, v := range tm {
-		t, ok := v.(Obj)
-		if !ok {
-			continue
-		}
-		if core.Str(t["lrc_name"]) == "" {
-			if p := core.Str(t["lrc_path"]); p != "" {
-				t["lrc_name"] = core.LrcNameOf(p)
-			}
+	for id, t := range lib.Tracks {
+		if t.LrcName == "" && t.LrcPath != "" {
+			t.LrcName = core.LrcNameOf(t.LrcPath)
+			lib.Tracks[id] = t
 		}
 	}
 }
 
 // saveDBUnlocked 落盘。prev 是写前的曲库快照，SQLite 实现据此只写变化的行；
 // 传 nil 表示全库替换（完整扫描）。
-func saveDBUnlocked(prev, db Obj) error {
-	db["rev"] = time.Now().UnixMilli()
-	db["updated"] = time.Now().Unix()
-	return activeRepo().Save(prev, db)
-}
-
-// saveDB 落盘。调用方不能已持有 dbMu，否则会死锁。
-func DbTracks(db Obj) Obj {
-	if t, ok := db["tracks"].(Obj); ok {
-		return t
+func saveDBUnlocked(prev, next *model.Library) error {
+	if next == nil {
+		return fmt.Errorf("新曲库为空，拒绝保存")
 	}
-	return Obj{}
+	next.Rev = time.Now().UnixMilli()
+	next.Updated = time.Now().Unix()
+	return activeRepo().Save(prev, next)
 }
 
 func CfgBool(cfg Obj, key string) bool {

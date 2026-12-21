@@ -19,6 +19,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -72,12 +73,9 @@ func AlbumCoverHash(albumID string) string {
 	// 没图）。map 遍历顺序随机，取「先遇到的那首」会让封面在两次重建之间
 	// 换图；这里固定取曲目键最小且带哈希的那首，保证每次结果一致。
 	chosenKey := map[string]string{}
-	coverIndexDBRead(func(db Obj) {
-		for key, raw := range store.DbTracks(db) {
-			t, ok := raw.(Obj)
-			if !ok {
-				continue
-			}
+	coverIndexDBRead(func(lib *model.Library) {
+		for key, tr := range lib.Tracks {
+			t := tr.Obj()
 			aid := core.Str(t["album_id"])
 			if aid == "" {
 				continue
@@ -109,12 +107,9 @@ func AlbumCoverHash(albumID string) string {
 func CoverStoreRefs() (refs map[string]bool, legacyRefs map[string]bool) {
 	refs = map[string]bool{}
 	legacyRefs = map[string]bool{}
-	store.DbRead(func(db Obj) {
-		for _, raw := range store.DbTracks(db) {
-			t, ok := raw.(Obj)
-			if !ok {
-				continue
-			}
+	store.DbRead(func(lib *model.Library) {
+		for _, tr := range lib.Tracks {
+			t := tr.Obj()
 			if h := CoverHashOfTrack(t); h != "" {
 				refs[h] = true
 			}

@@ -4,6 +4,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"os"
 	"path/filepath"
@@ -22,8 +23,8 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 	}
 
 	aid := "album-locked"
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
-		ch.SetAlbum(aid, Obj{"name": "平台专辑", "artist": "平台歌手"})
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
+		ch.SetAlbum(aid, model.AlbumFromObj(Obj{"name": "平台专辑", "artist": "平台歌手"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -61,8 +62,8 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 func TestScrapeTagsDryRunCountsLockedTrack(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-locked-dry"
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
-		ch.SetAlbum(aid, Obj{"name": "平台专辑", "artist": "平台歌手"})
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
+		ch.SetAlbum(aid, model.AlbumFromObj(Obj{"name": "平台专辑", "artist": "平台歌手"}))
 	}); err != nil {
 		t.Fatal(err)
 	}

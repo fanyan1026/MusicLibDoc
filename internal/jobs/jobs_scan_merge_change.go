@@ -14,30 +14,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func isScanTableKey(k string) bool {
-	return k == "tracks" || k == "albums" || k == "album_meta"
-}
-
-func changeScanTracks(cur, next core.Obj, dirty map[string]bool, ch *store.Change) {
-	curTracks := store.DbTracks(cur)
-	nextTracks := store.DbTracks(next)
-	for id, v := range nextTracks {
-		rec, ok := v.(core.Obj)
-		if !ok {
-			continue
-		}
-		_, existed := curTracks[id]
-		if !existed || dirty[id] {
-			ch.SetTrack(id, withoutScanMark(rec))
-		}
-	}
-	for id := range curTracks {
-		if _, still := nextTracks[id]; !still {
-			ch.DelTrack(id)
-		}
-	}
-}
-
 // withoutScanMark 去掉只服务于本次扫描判定的内部字段，避免它们被写进曲库：
 // reused 是「签名未变、直接复用旧记录」的标记，落库后既无意义又会让每次
 // 扫描结果多带一个布尔值。
@@ -50,50 +26,54 @@ func withoutScanMark(rec core.Obj) core.Obj {
 	return c
 }
 
-func albumMap(db core.Obj, key string) core.Obj {
-	m, _ := db[key].(core.Obj)
-	return m
-}
-
-func changeScanAlbums(cur, next core.Obj, ch *store.Change) {
-	curAlbums := albumMap(cur, "albums")
-	nextAlbums := albumMap(next, "albums")
-	for id, v := range nextAlbums {
-		rec, ok := v.(core.Obj)
-		if !ok {
-			continue
-		}
-		old, existed := curAlbums[id]
+func changeScanAlbums(cur, next *model.Library, ch *store.Change) {
+	for id, rec := range next.Albums {
+		old, existed := cur.Albums[id]
 		if !existed || !reflect.DeepEqual(old, rec) {
 			ch.SetAlbum(id, rec)
 		}
 	}
-	for id := range curAlbums {
-		if _, still := nextAlbums[id]; !still {
+	for id := range cur.Albums {
+		if _, still := next.Albums[id]; !still {
 			ch.DelAlbum(id)
 		}
 	}
 	// 新库只保留 albums 表：旧库若还留着 album_meta，整表清掉（合并阶段已把
 	// 其中的旧专辑元数据搬进 albums）。
-	if _, hasLegacy := cur["album_meta"]; hasLegacy {
+	if cur.AlbumMeta != nil {
 		ch.DropTable("album_meta")
 	}
 }
 
-func changeScanMeta(cur, next core.Obj, ch *store.Change) {
-	for k, v := range next {
-		if isScanTableKey(k) || k == "rev" || k == "updated" {
-			continue
-		}
-		if old, ok := cur[k]; !ok || !reflect.DeepEqual(old, v) {
+// scanLibMeta 汇总整库的顶层非表字段（stats / orphans / 未知键）。
+// updated / rev 由写库路径统一覆盖，不参与比较。
+func scanLibMeta(lib *model.Library) map[string]interface{} {
+	out := map[string]interface{}{}
+	if lib == nil {
+		return out
+	}
+	for k, v := range lib.Extra {
+		out[k] = v
+	}
+	if lib.Stats != nil {
+		out["stats"] = lib.Stats
+	}
+	if lib.Orphans != nil {
+		out["orphans"] = lib.Orphans
+	}
+	return out
+}
+
+func changeScanMeta(cur, next *model.Library, ch *store.Change) {
+	curMeta := scanLibMeta(cur)
+	nextMeta := scanLibMeta(next)
+	for k, v := range nextMeta {
+		if old, ok := curMeta[k]; !ok || !reflect.DeepEqual(old, v) {
 			ch.SetMeta(k, v)
 		}
 	}
-	for k := range cur {
-		if isScanTableKey(k) || k == "rev" || k == "updated" {
-			continue
-		}
-		if _, keep := next[k]; !keep {
+	for k := range curMeta {
+		if _, keep := nextMeta[k]; !keep {
 			ch.DelMeta(k)
 		}
 	}

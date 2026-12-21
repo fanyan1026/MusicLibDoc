@@ -25,8 +25,8 @@ func TestLoadDBCorruptWhenTracksNotObject(t *testing.T) {
 	if !dbCorrupt.Load() {
 		t.Fatal("tracks 不是对象时应进入损坏保护")
 	}
-	if len(DbTracks(got)) != 0 {
-		t.Fatalf("损坏曲库不应返回曲目：%v", got["tracks"])
+	if len(got.Tracks) != 0 {
+		t.Fatalf("损坏曲库不应返回曲目：%v", got.Tracks)
 	}
 	if _, err := os.Stat(dbFile); !os.IsNotExist(err) {
 		t.Fatalf("损坏曲库应被改名留档，原文件仍存在：%v", err)

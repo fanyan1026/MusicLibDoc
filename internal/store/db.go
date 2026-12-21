@@ -1,6 +1,8 @@
 package store
 
-// 曲库共享状态：所有读写都经由 dbRead/dbWrite，避免 map 并发访问。
+// 曲库共享状态：所有读写都经由 DbRead / DbChange，避免并发访问。
+// 内存里的整库快照是类型化的 *model.Library，map 形态只在 JSON/SQLite
+// codec 边界出现一次。
 
 import (
 	"fmt"
@@ -8,9 +10,10 @@ import (
 	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-var currentDB core.Obj
+var currentDB *model.Library
 
 // dataVersion 记录曲库被成功改写的次数。/api/library 的聚合视图缓存用它判断
 // 数据是否变化：没变就一直复用缓存，不再每 10 秒无条件重建（重建时新旧两份
@@ -20,23 +23,23 @@ var dataVersion atomic.Uint64
 // DataVersion 返回曲库数据版本号，供派生缓存判断是否需要失效。
 func DataVersion() uint64 { return dataVersion.Load() }
 
-// 曲库是全进程共享的一张 map，最多 3 个任务并发 + HTTP 请求同时在读。
+// 曲库是全进程共享的一份快照，最多 3 个任务并发 + HTTP 请求同时在读。
 // Go 的 map 并发读写会直接 fatal（不是 recover 能兜住的 panic），所以所有
-// 读写都经过下面两把锁：读用 dbRead（回调里别持有节点引用），写用 dbWrite。
+// 读写都经过下面两把锁：读用 DbRead（回调里别持有节点引用），写用 DbChange。
 var dbMu sync.RWMutex
 
 // ---------------- 数据访问 ----------------
 
 // ensureDBLocked 必须在持有 dbMu 写锁时调用。
-func ensureDBLocked() core.Obj {
+func ensureDBLocked() *model.Library {
 	if currentDB == nil {
 		currentDB = loadDB()
 	}
 	return currentDB
 }
 
-// dbRead 在读锁内访问曲库；回调里必须只用完即走，不能把 db 或其子 map 留到外面。
-func DbRead(fn func(db core.Obj)) {
+// DbRead 在读锁内访问曲库；回调里必须只用完即走，不能把 lib 或其子 map 留到外面。
+func DbRead(fn func(lib *model.Library)) {
 	dbMu.RLock()
 	if currentDB == nil {
 		dbMu.RUnlock()
@@ -45,88 +48,38 @@ func DbRead(fn func(db core.Obj)) {
 		dbMu.Unlock()
 		dbMu.RLock()
 	}
-	db := currentDB
+	lib := currentDB
 	defer dbMu.RUnlock()
-	fn(db)
+	fn(lib)
 }
 
-// cloneDBValue 深拷贝曲库中的可变容器。曲库记录里混着 Obj、[]interface{}、
-// []Obj、[]string 等类型，写盘失败时必须在内存里恢复成写前状态，不能只拷顶层 map。
-func cloneDBValue(v interface{}) interface{} {
-	switch x := v.(type) {
-	case core.Obj:
-		out := make(core.Obj, len(x))
-		for k, item := range x {
-			out[k] = cloneDBValue(item)
-		}
-		return out
-	case []interface{}:
-		out := make([]interface{}, len(x))
-		for i, item := range x {
-			out[i] = cloneDBValue(item)
-		}
-		return out
-	case []core.Obj:
-		out := make([]core.Obj, len(x))
-		for i, item := range x {
-			out[i] = cloneDBValue(item).(core.Obj)
-		}
-		return out
-	case []string:
-		out := make([]string, len(x))
-		copy(out, x)
-		return out
-	case map[string]string:
-		out := make(map[string]string, len(x))
-		for k, item := range x {
-			out[k] = item
-		}
-		return out
-	default:
-		return v
-	}
-}
-
-func cloneDB(db core.Obj) core.Obj {
-	if db == nil {
-		return nil
-	}
-	return cloneDBValue(db).(core.Obj)
-}
-
-// dbWrite 在写锁内改曲库并落盘，返回落盘错误。后台任务可以忽略返回值（store
-// 层已记日志），但 HTTP 写接口必须把它返回给用户，不能出现「页面显示已保存、
-// 重启后数据丢失」。曲库处于损坏保护状态时直接拒绝，既不修改内存也不落盘。
-//
-// 写入采用「改副本 → 落盘 → 成功后再替换」：以前直接改 currentDB，落盘失败
-// 时内存已经变了、磁盘还是旧的，后续一次成功写库会把这次报错的改动一起带进
-// 磁盘，调用方还会把缓存刷新成“已保存”的假状态。
-func writableDBLocked() (core.Obj, error) {
-	db := ensureDBLocked()
+// writableDBLocked 取写锁内可写的整库快照。曲库处于损坏保护状态时直接拒绝，
+// 既不修改内存也不落盘。落盘失败时内存保持原样。
+func writableDBLocked() (*model.Library, error) {
+	lib := ensureDBLocked()
 	if dbCorrupt.Load() {
 		Logf("ERROR", "Library file is in corruption-protection mode; write refused. Run a full scan to recover")
 		return nil, fmt.Errorf("曲库处于损坏保护状态，未写盘")
 	}
-	if v, ok := db["tracks"]; ok {
-		if _, good := v.(core.Obj); !good {
-			Logf("ERROR", "Library tracks field has an invalid structure; write refused (to avoid silently writing an empty map)")
-			return nil, fmt.Errorf("曲库 tracks 字段结构异常，未写盘")
-		}
-	}
-	return db, nil
+	return lib, nil
 }
 
-// DbChange 在写锁内按显式变更集落盘：回调只读 db 并往 ch 里登记新增/更新/
-// 删除的行，不再整库克隆后做 diffDB。回调禁止修改 db 里的任何 map。
+// DbChange 在写锁内按显式变更集落盘：回调只读 lib 并往 ch 里登记新增/更新/
+// 删除的行，不再整库克隆后做 diffDB。回调禁止修改 lib 里的任何 map。
 // 落盘成功后才把变更应用到内存曲库；失败时内存保持原样。
-func DbChange(fn func(db core.Obj, ch *Change)) error {
+//
+// 写入采用「登记变更 → 落盘 → 成功后再应用」：以前直接改 currentDB，落盘失败
+// 时内存已经变了、磁盘还是旧的，后续一次成功写库会把这次报错的改动一起带进
+// 磁盘，调用方还会把缓存刷新成“已保存”的假状态。
+func DbChange(fn func(lib *model.Library, ch *Change)) error {
 	dbMu.Lock()
 	defer dbMu.Unlock()
-	if _, err := writableDBLocked(); err != nil {
+	lib, err := writableDBLocked()
+	if err != nil {
 		return err
 	}
 	ch := newChange()
-	fn(currentDB, ch)
+	fn(lib, ch)
 	if ch.Empty() {
 		return nil
 	}
@@ -138,19 +91,19 @@ func DbChange(fn func(db core.Obj, ch *Change)) error {
 	return nil
 }
 
-// UpdateTracksChange 是 UpdateTracks 的显式变更版本：回调只读 tracks 并用 ch
+// UpdateTracksChange 是曲目表的显式变更入口：回调只读 tracks（键→曲目）并用 ch
 // 登记替换/删除的曲目，落盘只写这些行，不再遍历全库做差异比较。
-func UpdateTracksChange(fn func(tracks core.Obj, ch *Change)) error {
-	return DbChange(func(db core.Obj, ch *Change) {
-		fn(DbTracks(db), ch)
+func UpdateTracksChange(fn func(tracks map[string]model.Track, ch *Change)) error {
+	return DbChange(func(lib *model.Library, ch *Change) {
+		fn(lib.Tracks, ch)
 	})
 }
 
-func validateReplaceInput(db core.Obj, allowCorruptRecovery bool) error {
-	if db == nil {
+func validateReplaceInput(lib *model.Library, allowCorruptRecovery bool) error {
+	if lib == nil {
 		return fmt.Errorf("新曲库为空，拒绝替换")
 	}
-	if _, ok := db["tracks"].(core.Obj); !ok {
+	if lib.Tracks == nil {
 		return fmt.Errorf("新曲库 tracks 字段结构异常，拒绝替换")
 	}
 	if dbCorrupt.Load() && !allowCorruptRecovery {
@@ -163,10 +116,10 @@ func validateReplaceInput(db core.Obj, allowCorruptRecovery bool) error {
 // 登记变更行，不克隆整库、不做 diffDB，SQLite 只写变化行；损坏保护下的完整
 // 扫描恢复走 saveDBUnlocked 整库替换。回调可以读 cur 与改写 next，但禁止修改
 // cur 里的任何 map。业务层请走 ReplaceDBWithTrackModels / DbChange。
-func replaceDBWithMergeChange(db core.Obj, merge func(cur, next core.Obj, ch *Change), allowCorruptRecovery bool) error {
+func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.Library, ch *Change), allowCorruptRecovery bool) error {
 	dbMu.Lock()
 	defer dbMu.Unlock()
-	if err := validateReplaceInput(db, allowCorruptRecovery); err != nil {
+	if err := validateReplaceInput(next, allowCorruptRecovery); err != nil {
 		return err
 	}
 	cur := currentDB
@@ -175,15 +128,15 @@ func replaceDBWithMergeChange(db core.Obj, merge func(cur, next core.Obj, ch *Ch
 	}
 	ch := newChange()
 	if merge != nil {
-		merge(cur, db, ch)
+		merge(cur, next, ch)
 	}
 	// 损坏保护下的完整扫描是恢复入口：此时内存曲库可能结构异常或与磁盘不一致，
 	// 显式增量无法保证清掉残留行，必须走一次整库替换，不能只写 ch 里的变化行。
 	if dbCorrupt.Load() && allowCorruptRecovery {
-		if err := saveDBUnlocked(cur, db); err != nil {
+		if err := saveDBUnlocked(cur, next); err != nil {
 			return err
 		}
-		currentDB = cloneDB(db)
+		currentDB = next.Clone()
 		dbCorrupt.Store(false)
 		dataVersion.Add(1)
 		return nil

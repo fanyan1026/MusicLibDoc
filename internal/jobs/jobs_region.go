@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
@@ -126,21 +127,17 @@ func (r *regionRun) prepare() {
 	// 只把本次查到的条目落盘，不用启动时的整份快照覆盖磁盘——否则任务运行
 	// 期间用户点「忘记某位艺人」删掉的条目会在任务结束时静默复活。
 	r.delta = map[string]seed.RegionEntry{}
-	var tracks store.Obj
-	store.DbRead(func(db core.Obj) { tracks = store.DbTracks(db) })
+	var tracks []model.Track
+	store.DbRead(func(lib *model.Library) { tracks = lib.TrackList() })
 	r.names = collectArtistNames(tracks)
 }
 
 // collectArtistNames 从曲目里收集「归一 key → 原名」，同名归一结果只留第一个。
-func collectArtistNames(tracks store.Obj) map[string]string {
+func collectArtistNames(tracks []model.Track) map[string]string {
 	names := map[string]string{}
-	for _, raw := range tracks {
-		t, ok := raw.(core.Obj)
-		if !ok {
-			continue
-		}
-		for _, field := range []string{"artist", "album_artist"} {
-			name := strings.TrimSpace(core.Str(t[field]))
+	for _, t := range tracks {
+		for _, field := range []string{t.Artist, t.AlbumArtist} {
+			name := strings.TrimSpace(field)
 			if name == "" {
 				continue
 			}

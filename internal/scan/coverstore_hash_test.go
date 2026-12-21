@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -68,12 +69,12 @@ func runCoverIndexSingleflightTest(t *testing.T, reset func(), lookup func() boo
 	var reads atomic.Int32
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	coverIndexDBRead = func(fn func(Obj)) {
+	coverIndexDBRead = func(fn func(*model.Library)) {
 		if reads.Add(1) == 1 {
 			close(entered)
 			<-release
 		}
-		fn(coverIndexTestDB())
+		fn(model.LibraryFromObj(coverIndexTestDB()))
 	}
 
 	const workers = 12
@@ -135,11 +136,11 @@ func runCoverIndexVersionChangeTest(t *testing.T, reset func(), lookup func() bo
 		reset()
 	})
 	reads := 0
-	coverIndexDBRead = func(fn func(Obj)) {
+	coverIndexDBRead = func(fn func(*model.Library)) {
 		reads++
-		fn(coverIndexTestDB())
+		fn(model.LibraryFromObj(coverIndexTestDB()))
 		if reads == 1 {
-			if err := store.DbChange(func(_ Obj, ch *store.Change) {
+			if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 				ch.SetTrack(t.Name(), Obj{"id": t.Name()})
 			}); err != nil {
 				t.Fatalf("模拟构建期间写库失败：%v", err)
@@ -185,7 +186,7 @@ func TestAlbumCoverIndexDeterministicRepresentative(t *testing.T) {
 
 	const wantHash = "aaaaaaaaaaaaaaaa"
 	const otherHash = "bbbbbbbbbbbbbbbb"
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.SetTrack("a-first", Obj{
 			"id": "a-first", "album_id": "album", "album_dir": "/music/album",
 			"cover_hash": wantHash, "is_single": false,
@@ -223,7 +224,7 @@ func TestAlbumCoverIndexDeterministicRepresentative(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := store.UpdateTracksChange(func(_ Obj, ch *store.Change) {
+	if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
 		ch.SetTrack("a-first", Obj{
 			"id": "a-first", "album_id": "album", "album_dir": "/music/album",
 			"cover_hash": wantHash, "cover_embedded_path": wantPath,

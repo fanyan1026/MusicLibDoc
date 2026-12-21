@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 const (
@@ -101,7 +102,7 @@ func TrackPage(q TrackPageQuery) (TrackPageResult, error) {
 	dbMu.RUnlock()
 	page, size := normalizePage(q.Page, q.PageSize)
 	res := TrackPageResult{Page: page, PageSize: size}
-	DbRead(func(db core.Obj) { res = queryTracksMemory(db, q, res) })
+	DbRead(func(lib *model.Library) { res = queryTracksMemory(lib, q, res) })
 	return res, nil
 }
 
@@ -390,16 +391,18 @@ func memoryTrackLess(a, b core.Obj) bool {
 	return core.Str(a["id"]) < core.Str(b["id"])
 }
 
-func collectMemoryTracks(db core.Obj, q TrackPageQuery) ([]core.Obj, []core.Obj) {
-	tracks, _ := db["tracks"].(core.Obj)
+func collectMemoryTracks(lib *model.Library, q TrackPageQuery) ([]core.Obj, []core.Obj) {
 	dir := normDir(q.Dir)
 	// 口径必须跟 SQLite 路径（:124）和 matchBaseTrack 的 haystack 一把尺：
 	// 那边都折了全角，needle 只小写的话输入全角「ＡＢ」在内存回退里永远搜不到。
 	needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q)))
 	var all, filtered []core.Obj
-	for _, v := range tracks {
-		rec, ok := v.(core.Obj)
-		if !ok || !matchBaseTrack(rec, dir, needle) {
+	if lib == nil {
+		return all, filtered
+	}
+	for _, t := range lib.Tracks {
+		rec := t.Obj()
+		if !matchBaseTrack(rec, dir, needle) {
 			continue
 		}
 		all = append(all, rec)
@@ -459,8 +462,8 @@ func paginateMemory(filtered []core.Obj, res TrackPageResult) TrackPageResult {
 }
 
 // queryTracksMemory 是 JSON 回退模式的查询实现，字段口径与 SQL 路径保持一致。
-func queryTracksMemory(db core.Obj, q TrackPageQuery, res TrackPageResult) TrackPageResult {
-	all, filtered := collectMemoryTracks(db, q)
+func queryTracksMemory(lib *model.Library, q TrackPageQuery, res TrackPageResult) TrackPageResult {
+	all, filtered := collectMemoryTracks(lib, q)
 	if q.WithLossless {
 		res.LosslessCounts = memoryLosslessCounts(all)
 	}

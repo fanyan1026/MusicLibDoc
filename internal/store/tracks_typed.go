@@ -1,36 +1,20 @@
 package store
 
-// 曲目行的 typed 读写边界：SQLite 仍以 Obj 行存储，但 store 对业务层提供
-// model.Track；调用方不再需要自己持有 map[string]core.Obj。
+// 曲目与专辑行的 typed 读写边界：SQLite 仍以 Obj 行存储，但 store 对业务层提供
+// model.Library / model.Track，调用方不再自己持有整库 map。
 
 import (
 	"fmt"
-	"sort"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-// TrackModels 返回曲库曲目的 typed 快照，按 ID 排序保证结果稳定。
-func TrackModels(db Obj) []model.Track {
-	raw, _ := db["tracks"].(Obj)
-	out := make([]model.Track, 0, len(raw))
-	for _, v := range raw {
-		rec, ok := v.(Obj)
-		if !ok {
-			continue
-		}
-		out = append(out, model.TrackFromObj(rec))
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
-}
-
 // DbTracksChange 在写锁内提供 typed 曲目快照与显式变更集。
-// 回调只能通过 ch 登记改动；不要修改传入的 db/tracks。
-func DbTracksChange(fn func(db Obj, tracks []model.Track, ch *Change)) error {
-	return DbChange(func(db Obj, ch *Change) {
-		fn(db, TrackModels(db), ch)
+// 回调只能通过 ch 登记改动；不要修改传入的 lib/tracks。
+func DbTracksChange(fn func(lib *model.Library, tracks []model.Track, ch *Change)) error {
+	return DbChange(func(lib *model.Library, ch *Change) {
+		fn(lib, lib.TrackList(), ch)
 	})
 }
 
@@ -46,25 +30,30 @@ func (c *Change) SetTrackModel(t model.Track) {
 }
 
 // ReplaceDBWithTrackModels 用 typed 曲目列表替换/合并曲库；changedIDs 为 nil
-// 时按 reused 标记推断哪些行需要写。merge 只负责 albums/meta 等非曲目字段。
-func ReplaceDBWithTrackModels(db Obj, tracks []model.Track, changedIDs map[string]bool,
-	merge func(cur, next Obj, ch *Change)) error {
-	return replaceDBWithTrackModels(db, tracks, changedIDs, merge, false)
+// 时按 reused 标记推断哪些行需要写。next 是扫描拼出的新库（tracks 之外的
+// 字段由调用方填好），merge 负责 albums/meta 等非曲目字段的变更登记。
+func ReplaceDBWithTrackModels(next *model.Library, tracks []model.Track, changedIDs map[string]bool,
+	merge func(cur, next *model.Library, ch *Change)) error {
+	return replaceDBWithTrackModels(next, tracks, changedIDs, merge, false)
 }
 
 // ReplaceDBWithTrackModelsForFullScan 允许在损坏保护下用完整扫描恢复曲库。
-func ReplaceDBWithTrackModelsForFullScan(db Obj, tracks []model.Track, changedIDs map[string]bool,
-	merge func(cur, next Obj, ch *Change)) error {
-	return replaceDBWithTrackModels(db, tracks, changedIDs, merge, true)
+func ReplaceDBWithTrackModelsForFullScan(next *model.Library, tracks []model.Track, changedIDs map[string]bool,
+	merge func(cur, next *model.Library, ch *Change)) error {
+	return replaceDBWithTrackModels(next, tracks, changedIDs, merge, true)
 }
 
-func replaceDBWithTrackModels(db Obj, tracks []model.Track, changedIDs map[string]bool,
-	merge func(cur, next Obj, ch *Change), allowCorruptRecovery bool) error {
-	if db == nil {
+func replaceDBWithTrackModels(next *model.Library, tracks []model.Track, changedIDs map[string]bool,
+	merge func(cur, next *model.Library, ch *Change), allowCorruptRecovery bool) error {
+	if next == nil {
 		return fmt.Errorf("新曲库为空，拒绝替换")
 	}
-	db["tracks"] = trackModelsToObj(tracks)
-	return replaceDBWithMergeChange(db, func(cur, next Obj, ch *Change) {
+	tbl := make(map[string]model.Track, len(tracks))
+	for _, t := range tracks {
+		tbl[t.ID] = t
+	}
+	next.Tracks = tbl
+	return replaceDBWithMergeChange(next, func(cur, next *model.Library, ch *Change) {
 		changeTrackModels(cur, next, changedIDs, ch)
 		if merge != nil {
 			merge(cur, next, ch)
@@ -72,26 +61,9 @@ func replaceDBWithTrackModels(db Obj, tracks []model.Track, changedIDs map[strin
 	}, allowCorruptRecovery)
 }
 
-func trackModelsToObj(tracks []model.Track) Obj {
-	out := make(Obj, len(tracks))
-	for _, t := range tracks {
-		out[t.ID] = t.ObjExact()
-	}
-	return out
-}
-
-func changeTrackModels(cur, next Obj, changedIDs map[string]bool, ch *Change) {
-	curBy := make(map[string]model.Track, len(cur))
-	for _, t := range TrackModels(cur) {
-		curBy[t.ID] = t
-	}
-	nextBy := make(map[string]model.Track, len(next))
-	for _, t := range TrackModels(next) {
-		nextBy[t.ID] = t
-	}
-	for id, t := range nextBy {
-		_, existed := curBy[id]
-		if existed {
+func changeTrackModels(cur, next *model.Library, changedIDs map[string]bool, ch *Change) {
+	for id, t := range next.Tracks {
+		if _, existed := cur.Tracks[id]; existed {
 			if changedIDs != nil && !changedIDs[id] {
 				continue
 			}
@@ -105,8 +77,8 @@ func changeTrackModels(cur, next Obj, changedIDs map[string]bool, ch *Change) {
 		delete(o, "reused")
 		ch.SetTrack(id, o)
 	}
-	for id := range curBy {
-		if _, still := nextBy[id]; !still {
+	for id := range cur.Tracks {
+		if _, still := next.Tracks[id]; !still {
 			ch.DelTrack(id)
 		}
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -85,7 +86,7 @@ func TestCoverGCRemovesOnlyUnreferenced(t *testing.T) {
 	}
 	// 内存曲库跨用例共享，用完删掉，别把假曲目留给后面的用例。
 	t.Cleanup(func() {
-		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) { ch.DelTrack(core.Str(track["id"])) })
+		_ = store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) { ch.DelTrack(core.Str(track["id"])) })
 	})
 
 	// 无引用的旧版内嵌封面 → 删；旧版专辑缩略图（32 位 hex）过了保护期 → 删。

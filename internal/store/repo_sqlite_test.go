@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func withRepo(t *testing.T, mode string) string {
@@ -55,7 +56,7 @@ func TestMigratesJSONOnceAndKeepsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("迁移失败: %v", err)
 	}
-	if _, ok := DbTracks(db)["x"]; !ok {
+	if _, ok := db.Tracks["x"]; !ok {
 		t.Fatalf("迁移后曲目丢失: %v", db)
 	}
 	if RepoMode() != "sqlite" {
@@ -78,40 +79,40 @@ func TestMigratesJSONOnceAndKeepsBackup(t *testing.T) {
 	if uerr := json.Unmarshal(b, &old); uerr != nil {
 		t.Fatalf("留档文件不可解析: %v", uerr)
 	}
-	if _, ok := DbTracks(old)["x"]; !ok {
+	if _, ok := model.LibraryFromObj(old).Tracks["x"]; !ok {
 		t.Fatalf("留档内容与原库不一致")
 	}
 
 	// 第二次 Load 不应再迁移，也不能丢数据。
 	ResetRepo()
 	db2, err := activeRepo().Load()
-	if err != nil || len(DbTracks(db2)) != 1 {
-		t.Fatalf("二次加载异常: err=%v tracks=%v", err, DbTracks(db2))
+	if err != nil || len(db2.Tracks) != 1 {
+		t.Fatalf("二次加载异常: err=%v tracks=%v", err, db2.Tracks)
 	}
 }
 
 func TestSaveWritesOnlyChangedRows(t *testing.T) {
 	withRepo(t, "")
-	wait := core.Obj{
+	wait := model.LibraryFromObj(core.Obj{
 		"updated": 1,
 		"tracks": core.Obj{
 			"a": core.Obj{"id": "a", "path": "/m/a.mp3"},
 			"b": core.Obj{"id": "b", "path": "/m/b.mp3"},
 		},
 		"albums": core.Obj{},
-	}
+	})
 	if err := activeRepo().Save(nil, wait); err != nil {
 		t.Fatal(err)
 	}
 
-	next := core.Obj{
+	next := model.LibraryFromObj(core.Obj{
 		"tracks": core.Obj{
 			"a": core.Obj{"id": "a", "path": "/m/a.mp3"},                // 未改
 			"b": core.Obj{"id": "b", "path": "/m/b.mp3", "title": "改过"}, // 变了
 			"c": core.Obj{"id": "c", "path": "/m/c.mp3"},                // 新增
 		},
 		"albums": core.Obj{},
-	}
+	})
 	if err := activeRepo().Save(wait, next); err != nil {
 		t.Fatal(err)
 	}
@@ -133,24 +134,24 @@ func TestSaveWritesOnlyChangedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(DbTracks(got)) != 3 {
-		t.Fatalf("保存后应有 3 首，实际 %d: %v", len(DbTracks(got)), got)
+	if len(got.Tracks) != 3 {
+		t.Fatalf("保存后应有 3 首，实际 %d: %v", len(got.Tracks), got.Tracks)
 	}
-	if core.Str(DbTracks(got)["b"].(core.Obj)["title"]) != "改过" {
+	if got.Tracks["b"].Title != "改过" {
 		t.Fatalf("改动未落盘")
 	}
-	if core.Str(DbTracks(got)["a"].(core.Obj)["path"]) != "/m/a.mp3" {
+	if got.Tracks["a"].Path != "/m/a.mp3" {
 		t.Fatalf("未改记录被破坏")
 	}
 }
 
 func TestSaveDeletesRemovedRows(t *testing.T) {
 	withRepo(t, "")
-	wait := core.Obj{"tracks": core.Obj{"a": core.Obj{"id": "a"}, "b": core.Obj{"id": "b"}}}
+	wait := model.LibraryFromObj(core.Obj{"tracks": core.Obj{"a": core.Obj{"id": "a"}, "b": core.Obj{"id": "b"}}})
 	if err := activeRepo().Save(nil, wait); err != nil {
 		t.Fatal(err)
 	}
-	next := core.Obj{"tracks": core.Obj{"a": core.Obj{"id": "a"}}}
+	next := model.LibraryFromObj(core.Obj{"tracks": core.Obj{"a": core.Obj{"id": "a"}}})
 	ch := diffDB(wait, next)
 	if v, ok := ch.Tracks["b"]; !ok || v != nil {
 		t.Fatalf("删除的记录应以 nil 进入差集，实际 %v", ch.Tracks)
@@ -163,7 +164,7 @@ func TestSaveDeletesRemovedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := DbTracks(got)["b"]; ok {
+	if _, ok := got.Tracks["b"]; ok {
 		t.Fatalf("删除的记录仍在库中")
 	}
 }
@@ -175,7 +176,7 @@ func TestJSONFallbackByEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := DbTracks(db)["x"]; !ok {
+	if _, ok := db.Tracks["x"]; !ok {
 		t.Fatalf("JSON 回退实现没读到曲目")
 	}
 	if RepoMode() != "json" {
@@ -210,8 +211,8 @@ func TestCorruptJSONIsBackedUpBeforeMigration(t *testing.T) {
 }
 
 func TestDiffDBIgnoresMetaNoise(t *testing.T) {
-	prev := core.Obj{"updated": 1, "tracks": core.Obj{}, "stats": core.Obj{"n": 1}}
-	next := core.Obj{"updated": 2, "tracks": core.Obj{}, "stats": core.Obj{"n": 1}}
+	prev := model.LibraryFromObj(core.Obj{"updated": 1, "tracks": core.Obj{}, "stats": core.Obj{"n": 1}})
+	next := model.LibraryFromObj(core.Obj{"updated": 2, "tracks": core.Obj{}, "stats": core.Obj{"n": 1}})
 	ch := diffDB(prev, next)
 	if _, ok := ch.MetaSet["stats"]; ok {
 		t.Fatalf("未变的 stats 不应进入差集")
@@ -221,15 +222,15 @@ func TestDiffDBIgnoresMetaNoise(t *testing.T) {
 	}
 }
 
-// 迁移计数必须和 saveAll 用同一套过滤：saveAll 跳过非对象条目，countDBRows
-// 以前按 len() 全算。两者不一致时迁移会被判「校验失败」并把新库删掉。
-func TestCountDBRowsIgnoresNonObjectEntries(t *testing.T) {
-	db := core.Obj{
-		"tracks": core.Obj{"x": core.Obj{"id": "x"}, "broken": nil, "weird": "text"},
-		"albums": core.Obj{"a": nil},
-	}
-	if got := countDBRows(db); got != 1 {
-		t.Fatalf("只应统计对象条目，实际 %d", got)
+// 迁移计数必须和 saveAll 同口径：tracks / albums / album_meta 三张表条目总数。
+func TestCountDBRowsMatchesTypedTables(t *testing.T) {
+	db := model.LibraryFromObj(core.Obj{
+		"tracks":     core.Obj{"x": core.Obj{"id": "x"}, "y": core.Obj{"id": "y"}},
+		"albums":     core.Obj{"a": core.Obj{"name": "A"}},
+		"album_meta": core.Obj{"legacy": core.Obj{"name": "旧"}},
+	})
+	if got := countDBRows(db); got != 4 {
+		t.Fatalf("应统计三张表全部条目，实际 %d", got)
 	}
 }
 

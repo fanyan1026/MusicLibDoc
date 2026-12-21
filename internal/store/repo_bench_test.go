@@ -10,9 +10,10 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-func buildBenchDB(n int) core.Obj {
+func buildBenchDB(n int) *model.Library {
 	tr := make(core.Obj, n)
 	for i := 0; i < n; i++ {
 		id := fmt.Sprintf("%06d", i)
@@ -23,7 +24,7 @@ func buildBenchDB(n int) core.Obj {
 			"lrc_path": "", "sig": []interface{}{123456, 1700000000}, "rules": "2026.3",
 		}
 	}
-	return core.Obj{"updated": 1, "tracks": tr, "albums": core.Obj{}, "album_meta": core.Obj{}}
+	return model.LibraryFromObj(core.Obj{"updated": 1, "tracks": tr, "albums": core.Obj{}, "album_meta": core.Obj{}})
 }
 
 func benchRepo(b *testing.B, mode string) {
@@ -64,29 +65,21 @@ func BenchmarkSQLiteIncremental1of6000(b *testing.B) {
 	if err := activeRepo().Save(nil, base); err != nil {
 		b.Fatal(err)
 	}
-	// 模拟 UpdateTracks 的真实路径：只替换一首，其余 5999 首与写前是同一个
-	// map 对象（浅拷贝共享），差集可用指针快速跳过。
-	next := make(core.Obj, len(base))
-	for k, v := range base {
-		next[k] = v
+	// 模拟 UpdateTracks 的真实路径：只替换一首，其余 5999 首与写前共享同一个
+	// Track 值（结构体拷贝），差集只对一首产生实际 diff。
+	next := *base
+	next.Tracks = make(map[string]model.Track, len(base.Tracks))
+	for k, v := range base.Tracks {
+		next.Tracks[k] = v
 	}
-	src := base["tracks"].(core.Obj)
-	tracks := make(core.Obj, len(src))
-	for k, v := range src {
-		tracks[k] = v
-	}
-	one := make(core.Obj, len(src["000001"].(core.Obj)))
-	for k, v := range src["000001"].(core.Obj) {
-		one[k] = v
-	}
+	one := base.Tracks["000001"].Obj()
 	one["title"] = "改过的标题"
-	tracks["000001"] = one
-	next["tracks"] = tracks
+	next.Tracks["000001"] = model.TrackFromObj(one)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		from, to := base, next
+		from, to := base, &next
 		if i%2 == 1 {
-			from, to = next, base
+			from, to = &next, base
 		}
 		if err := activeRepo().Save(from, to); err != nil {
 			b.Fatal(err)

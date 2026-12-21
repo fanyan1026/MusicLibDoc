@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestMergeTrackSaveKeepsCurrentManualWhenTaskDidNotTouchIt(t *testing.T) {
@@ -50,7 +51,10 @@ func TestMergeTrackSaveKeepsTaskDeletion(t *testing.T) {
 func TestApplyTrackEntriesRenameChainUsesOwnPreviousRecord(t *testing.T) {
 	baseA := core.Obj{"id": "a", "path": "/a.mp3", "artist": "A", "manual": core.Obj{"by": "A"}}
 	baseB := core.Obj{"id": "b", "path": "/b.mp3", "artist": "B", "manual": core.Obj{"by": "B"}}
-	tracks := core.Obj{"a": core.CopyObj(baseA), "b": core.CopyObj(baseB)}
+	tracks := map[string]model.Track{
+		"a": model.TrackFromObj(core.CopyObj(baseA)),
+		"b": model.TrackFromObj(core.CopyObj(baseB)),
+	}
 	recB := core.CopyObj(baseB)
 	recB["id"], recB["prev_id"], recB["path"] = "c", "b", "/c.mp3"
 	recA := core.CopyObj(baseA)
@@ -58,11 +62,14 @@ func TestApplyTrackEntriesRenameChainUsesOwnPreviousRecord(t *testing.T) {
 
 	// B 先 b→c 腾出 b，随后 A 才能 a→b；合并时 b 上仍是 B 的旧记录。
 	applyPlannedTrackEntries(tracks, []saveEntry{{Rec: recB, Base: baseB}, {Rec: recA, Base: baseA}})
-	if len(tracks) != 2 || tracks["a"] != nil {
+	if len(tracks) != 2 {
 		t.Fatalf("改名链最终 ID 错误：%v", tracks)
 	}
-	gotA, _ := tracks["b"].(core.Obj)
-	gotB, _ := tracks["c"].(core.Obj)
+	if _, ok := tracks["a"]; ok {
+		t.Fatalf("改名链最终 ID 错误：旧键 a 仍存在")
+	}
+	gotA := tracks["b"].Obj()
+	gotB := tracks["c"].Obj()
 	if gotA["artist"] != "A" || gotA["manual"].(core.Obj)["by"] != "A" {
 		t.Fatalf("A 改名后混入目标 ID 上 B 的旧字段：%v", gotA)
 	}

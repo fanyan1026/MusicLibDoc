@@ -8,8 +8,8 @@ import (
 	"reflect"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
-	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // emptyScanBlocked 判断本次扫描是否该被「空扫描保护」拦下：一首都没扫到、
@@ -162,12 +162,11 @@ func regularFileExists(path string) bool {
 	return err == nil && !st.IsDir()
 }
 
-func lrcPathExistsFromPaths(curLrc map[string]string, extra core.Obj, cancelled func() bool) (map[string]bool, bool) {
+func lrcPathExistsFromPaths(curLrc map[string]string, extra *model.Library, cancelled func() bool) (map[string]bool, bool) {
 	out := map[string]bool{}
 	if extra == nil {
 		return out, true
 	}
-	nextTracks := store.DbTracks(extra)
 	check := func(p string) bool {
 		if p == "" {
 			return true
@@ -180,21 +179,17 @@ func lrcPathExistsFromPaths(curLrc map[string]string, extra core.Obj, cancelled 
 		}
 		return true
 	}
-	for id, nv := range nextTracks {
-		nt, ok := nv.(core.Obj)
-		if !ok {
-			continue
-		}
+	for id, nt := range extra.Tracks {
 		lp, existed := curLrc[id]
 		if !existed {
 			// 当前库已没有旧 ID，可能是扫描期间改名或文件被删除；
 			// 预查旧音频路径供合并阶段区分，避免旧记录复活。
-			if !check(core.Str(nt["path"])) {
+			if !check(nt.Path) {
 				return nil, false
 			}
 			continue
 		}
-		np := core.Str(nt["lrc_path"])
+		np := nt.LrcPath
 		if lp == "" || lp == np {
 			continue
 		}

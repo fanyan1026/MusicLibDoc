@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func seedPageTestRepo(t *testing.T) *sqliteRepo {
 	t.Helper()
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := core.Obj{
+	src := model.LibraryFromObj(core.Obj{
 		"tracks": core.Obj{
 			"k1": core.Obj{"id": "id1", "path": "/m/1.flac", "title": "七里香", "artist": "周杰伦", "album_id": "al1", "album_name": "七里香", "album_dir": "/music/华语/周杰伦/七里香", "disc": "1", "track_no": "1", "lossless": core.Obj{"level": "ok"}},
 			"k2": core.Obj{"id": "id2", "path": "/m/2.mp3", "title": "双截棍", "artist": "周杰伦", "album_id": "al2", "album_name": "范特西", "album_dir": "/music/华语/周杰伦/范特西", "disc": "1", "track_no": "2", "issues": []interface{}{core.Obj{"code": "fake_lossless", "level": "high"}}},
@@ -22,7 +23,7 @@ func seedPageTestRepo(t *testing.T) *sqliteRepo {
 			"k5": core.Obj{"id": "id5", "path": "/m/5.flac", "title": "100%_test lyric", "artist": "歌手C", "album_id": "al5", "album_name": "范特西", "album_dir": "/music/华语/周杰伦/范特西/extra", "disc": "1", "track_no": "10"},
 		},
 		"albums": core.Obj{}, "album_meta": core.Obj{},
-	}
+	})
 	if err := repo.Save(nil, src); err != nil {
 		t.Fatalf("save: %v", err)
 	}

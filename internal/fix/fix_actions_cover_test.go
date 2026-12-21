@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -365,15 +366,8 @@ func TestActAdoptNamedLrcRegistersOrphan(t *testing.T) {
 
 func orphansList() []string {
 	var out []string
-	store.DbRead(func(db Obj) {
-		switch list := db["orphans"].(type) {
-		case []string:
-			out = append(out, list...)
-		case []interface{}:
-			for _, it := range list {
-				out = append(out, core.Str(it))
-			}
-		}
+	store.DbRead(func(lib *model.Library) {
+		out = append(out, lib.Orphans...)
 	})
 	return out
 }
@@ -441,9 +435,9 @@ func TestActFixTagsBranches(t *testing.T) {
 		t.Fatalf("缺专辑元数据应报错，实际 %v", err)
 	}
 	// 有真实标签：预检只出文案不写盘
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("albums")
-		ch.SetAlbum("al1", Obj{"artist": "真歌手", "name": "真专辑"})
+		ch.SetAlbum("al1", model.AlbumFromObj(Obj{"artist": "真歌手", "name": "真专辑"}))
 	}); err != nil {
 		t.Fatal(err)
 	}

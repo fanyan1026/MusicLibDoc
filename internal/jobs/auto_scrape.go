@@ -87,8 +87,8 @@ func autoScrapeBatchSize(cfg core.Obj) int {
 // 返回 false 表示本轮到此为止（基线保存失败或没有候选）。
 func autoScrapeCandidates(batch int) ([]string, bool) {
 	var candidates, markSeen []string
-	store.DbRead(func(db core.Obj) {
-		candidates, markSeen = autoScrapePickModels(store.TrackModels(db), batch)
+	store.DbRead(func(lib *model.Library) {
+		candidates, markSeen = autoScrapePickModels(lib.TrackList(), batch)
 	})
 	// 把本来正常（含「文件变了但无需处理」）的曲目记当前签名作基线，下一轮不再
 	// 重复判定。
@@ -223,7 +223,7 @@ func markAutoResult(ids []string) error {
 	for _, id := range ids {
 		wanted[id] = true
 	}
-	return store.DbTracksChange(func(_ core.Obj, tracks []model.Track, ch *store.Change) {
+	return store.DbTracksChange(func(_ *model.Library, tracks []model.Track, ch *store.Change) {
 		now := time.Now().Unix()
 		for i := range tracks {
 			if !wanted[tracks[i].ID] {
@@ -347,7 +347,7 @@ func markAutoSeen(ids []string) error {
 	for _, id := range ids {
 		wanted[id] = true
 	}
-	return store.DbTracksChange(func(_ core.Obj, tracks []model.Track, ch *store.Change) {
+	return store.DbTracksChange(func(_ *model.Library, tracks []model.Track, ch *store.Change) {
 		now := time.Now().Unix()
 		for i := range tracks {
 			if !wanted[tracks[i].ID] {

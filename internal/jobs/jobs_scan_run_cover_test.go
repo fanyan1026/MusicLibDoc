@@ -64,7 +64,7 @@ func runBodyEnv(t *testing.T, roots ...string) {
 func clearTestLibrary(t *testing.T) {
 	t.Helper()
 	clear := func() {
-		if err := store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) {
+		if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
 			ch.DropTable("tracks")
 		}); err != nil {
 			t.Fatalf("清空曲库失败：%v", err)
@@ -154,12 +154,9 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 	freeScanSlot(t)
 
 	// 给两条记录写上自动刮削基线，验证重扫时会被 carryAutoState 带过去。
-	if err := store.UpdateTracksChange(func(tracks core.Obj, ch *store.Change) {
-		for id, v := range tracks {
-			rec, _ := v.(core.Obj)
-			if rec == nil {
-				continue
-			}
+	if err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
+		for id, tr := range tracks {
+			rec := tr.Obj()
 			rec["auto_sig"] = "sig-" + core.Str(rec["id"])
 			rec["auto_try"] = 3
 			ch.SetTrack(id, rec)
@@ -296,7 +293,7 @@ func TestScanRunCommitDBCancelled(t *testing.T) {
 	j := NewJob("扫描", "scan")
 	j.Status = "running"
 	r := &scanRun{j: j, full: true, started: time.Now().Unix()}
-	r.snap = core.Obj{"tracks": core.Obj{}, "albums": core.Obj{}}
+	r.snap = model.LibraryFromObj(core.Obj{"tracks": core.Obj{}, "albums": core.Obj{}})
 	r.prevTracks = []model.Track{}
 	r.tracks = []model.Track{model.TrackFromObj(core.Obj{"id": "a", "path": filepath.Join(t.TempDir(), "a.flac")})}
 	r.res = scan.ScanResult{Stats: core.Obj{}, Tracks: []model.Track{model.TrackFromObj(core.Obj{"id": "a"})}}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 回归：忙/权限/只读这类打不开数据库的错误不能当成「文件损坏」，
@@ -36,7 +37,7 @@ func TestSqliteOpenFailureIsNotCorrupt(t *testing.T) {
 func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	dir := t.TempDir()
 	r := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	db := core.Obj{"updated": 1, "tracks": core.Obj{"t1": core.Obj{"id": "t1", "path": "/m/a.flac"}}}
+	db := model.LibraryFromObj(core.Obj{"updated": 1, "tracks": core.Obj{"t1": core.Obj{"id": "t1", "path": "/m/a.flac"}}})
 	if err := r.Save(nil, db); err != nil {
 		t.Fatalf("首次保存失败：%v", err)
 	}
@@ -49,7 +50,7 @@ func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	if r.ready.Load() {
 		t.Fatal("备份坏库后 ready 必须重置，保证新库重新建表")
 	}
-	db2 := core.Obj{"updated": 2, "tracks": core.Obj{"t2": core.Obj{"id": "t2", "path": "/m/b.flac"}}}
+	db2 := model.LibraryFromObj(core.Obj{"updated": 2, "tracks": core.Obj{"t2": core.Obj{"id": "t2", "path": "/m/b.flac"}}})
 	if err := r.Save(nil, db2); err != nil {
 		t.Fatalf("新建空库保存失败（表没重建）：%v", err)
 	}
@@ -57,7 +58,7 @@ func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新读取失败：%v", err)
 	}
-	if _, ok := DbTracks(got)["t2"]; !ok {
+	if _, ok := got.Tracks["t2"]; !ok {
 		t.Fatal("新库应读到刚写入的记录")
 	}
 }

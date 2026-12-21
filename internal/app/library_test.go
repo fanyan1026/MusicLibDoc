@@ -11,6 +11,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -143,7 +144,7 @@ func TestTracksAndTrackViewerProjection(t *testing.T) {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	t.Cleanup(func() {
-		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) { ch.DelTrack("t-view") })
+		_ = store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) { ch.DelTrack("t-view") })
 	})
 
 	s := New()

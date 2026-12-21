@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -137,17 +138,17 @@ func legacyCoverRef(t Obj, path string) bool {
 		return false
 	}
 	found := false
-	err := store.DbChange(func(db Obj, ch *store.Change) {
-		rec, ok := store.DbTracks(db)[id].(Obj)
+	err := store.DbChange(func(lib *model.Library, ch *store.Change) {
+		tr, ok := lib.Tracks[id]
 		if !ok {
 			return
 		}
+		next := tr.Obj()
 		found = true
 		// 用户在这期间手工改过封面时保留用户的选择，不回退成旧缓存路径。
-		if !coverRefWritable(rec, path) {
+		if !coverRefWritable(next, path) {
 			return
 		}
-		next := core.CopyObj(rec)
 		next["cover_embedded_path"] = path
 		next["cover_hash"] = CoverHashOfPath(path)
 		ch.SetTrack(id, next)
@@ -179,17 +180,16 @@ func (b *legacyCoverRefBatch) flush() {
 	if b == nil || len(b.refs) == 0 {
 		return
 	}
-	err := store.DbChange(func(db Obj, ch *store.Change) {
-		tracks := store.DbTracks(db)
+	err := store.DbChange(func(lib *model.Library, ch *store.Change) {
 		for id, path := range b.refs {
-			rec, _ := tracks[id].(Obj)
-			if rec == nil {
+			tr, ok := lib.Tracks[id]
+			if !ok {
 				continue
 			}
-			if !coverRefWritable(rec, path) {
+			next := tr.Obj()
+			if !coverRefWritable(next, path) {
 				continue
 			}
-			next := core.CopyObj(rec)
 			next["cover_embedded_path"] = path
 			next["cover_hash"] = CoverHashOfPath(path)
 			ch.SetTrack(id, next)

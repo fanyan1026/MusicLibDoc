@@ -16,6 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -77,14 +78,10 @@ func intakeSelect(led *intake.Ledger, q intakeListQuery) ([]intake.Entry, int, m
 // intakeTracksByPath 读一份「入库路径 → 曲目」索引，供附状态用。
 func intakeTracksByPath() map[string]core.Obj {
 	tracks := map[string]core.Obj{}
-	store.DbRead(func(db core.Obj) {
-		for _, raw := range store.DbTracks(db) {
-			t, ok := raw.(core.Obj)
-			if !ok {
-				continue
-			}
-			if p := core.Str(t["path"]); p != "" {
-				tracks[p] = t
+	store.DbRead(func(lib *model.Library) {
+		for _, t := range lib.Tracks {
+			if p := t.Path; p != "" {
+				tracks[p] = t.Obj()
 			}
 		}
 	})

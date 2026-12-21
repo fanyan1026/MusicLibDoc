@@ -25,7 +25,7 @@ type watchRun struct {
 	j          *Job
 	dirs       []string
 	cfg        core.Obj
-	snap       core.Obj
+	snap       *model.Library
 	prevTracks []model.Track
 	roots      []string
 
@@ -98,7 +98,7 @@ func (r *watchRun) execute(releaseSlot func()) {
 // 父子重复（父目录已覆盖子目录）。
 func (r *watchRun) prepare() bool {
 	r.snap = dbSnapshot()
-	r.prevTracks = store.TrackModels(r.snap)
+	r.prevTracks = r.snap.TrackList()
 	r.roots = normalizeWatchRoots(r.cfg, r.dirs)
 	if len(r.roots) == 0 {
 		r.j.LogC("warn", "没有需要扫描的变化目录", "watch_no_changes")
@@ -111,7 +111,7 @@ func (r *watchRun) prepare() bool {
 }
 
 func (r *watchRun) scan() {
-	r.res = scan.ScanLibraryInDeferred(r.cfg, r.snap, false, r.roots, func(i, total int, p scan.Progress) {
+	r.res = scan.ScanLibraryInDeferred(r.cfg, r.snap.Obj(), false, r.roots, func(i, total int, p scan.Progress) {
 		if total > 0 {
 			r.j.SetTotal(total)
 		}
@@ -151,7 +151,7 @@ func (r *watchRun) plan() {
 	}
 	r.tmap = r.carryTracks()
 	r.removeIDs = r.removalIDs()
-	r.orphans = mergeWatchOrphansSkip(parseStringList(r.snap["orphans"]), r.res.Orphans, r.removalRoots, r.protectDirs)
+	r.orphans = mergeWatchOrphansSkip(r.snap.Orphans, r.res.Orphans, r.removalRoots, r.protectDirs)
 }
 
 // coveredTopRoots 收集被本次变化目录完整覆盖的顶层音乐根（去重）。
@@ -232,7 +232,7 @@ func (r *watchRun) removalIDs() []string {
 func (r *watchRun) commitDB() bool {
 	// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
 	r.res.FlushEmbeddedCovers()
-	if err := store.DbTracksChange(func(db core.Obj, tracks []model.Track, ch *store.Change) {
+	if err := store.DbTracksChange(func(_ *model.Library, tracks []model.Track, ch *store.Change) {
 		for _, rec := range mergeWatchScanTracks(tracks, r.prevTracks, r.tmap) {
 			ch.SetTrackModel(rec)
 		}

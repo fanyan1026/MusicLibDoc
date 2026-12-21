@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -25,7 +26,7 @@ type TrackRepository interface {
 	Each(fn func(core.Obj))
 	SaveBatch(recs []core.Obj, bases []core.Obj) error
 	LrcPathOK(rec core.Obj) bool
-	CurrentLrcPaths(extra core.Obj) map[string]string
+	CurrentLrcPaths(extra *model.Library) map[string]string
 }
 
 type trackRepo struct{}
@@ -125,7 +126,7 @@ func saveTrackEntries(entries []saveEntry) error {
 			}
 		}
 	}
-	err := store.UpdateTracksChange(func(tracks core.Obj, ch *store.Change) {
+	err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
 		applyTrackEntriesChange(tracks, entries, ch)
 	})
 	if err == nil {
@@ -142,7 +143,7 @@ func saveTrackEntries(entries []saveEntry) error {
 // planTrackEntries 先为每条记录算出合并结果与删除集合。所有 prev_id 必须等
 // 全部结果算完后再删除，否则“A 的新 id 恰好等于 B 的旧 id”的改名链会误删
 // 刚写入的新记录；最终集合里仍存在的 id 优先于删除（与旧实现“先删后写”一致）。
-func planTrackEntries(tracks core.Obj, entries []saveEntry) (map[string]core.Obj, map[string]bool) {
+func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[string]core.Obj, map[string]bool) {
 	merged := make([]core.Obj, len(entries))
 	drop := make([]bool, len(entries))
 	for i, e := range entries {
@@ -173,7 +174,7 @@ func planTrackEntries(tracks core.Obj, entries []saveEntry) (map[string]core.Obj
 
 // applyTrackEntriesChange 只把本次批量保存涉及的行登记到显式变更集，
 // 不改写整张 tracks，也不触发 SQLite 全库差异比较。
-func applyTrackEntriesChange(tracks core.Obj, entries []saveEntry, ch *store.Change) {
+func applyTrackEntriesChange(tracks map[string]model.Track, entries []saveEntry, ch *store.Change) {
 	sets, dels := planTrackEntries(tracks, entries)
 	for id := range dels {
 		ch.DelTrack(id)
@@ -184,19 +185,19 @@ func applyTrackEntriesChange(tracks core.Obj, entries []saveEntry, ch *store.Cha
 }
 
 // mergeOneTrack 返回合并结果，以及是否应当跳过保存（第二个返回值为 true）。
-func mergeOneTrack(tracks core.Obj, rec, base core.Obj) (core.Obj, bool) {
+func mergeOneTrack(tracks map[string]model.Track, rec, base core.Obj) (core.Obj, bool) {
 	id := core.Str(rec["id"])
 	prev := core.Str(rec["prev_id"])
 	var cur core.Obj
 	// 改名链中目标 id 可能仍是另一首曲目的旧记录，必须优先从自身旧记录合并。
 	if prev != "" {
-		if v, ok := tracks[prev].(core.Obj); ok {
-			cur = core.CopyObj(v)
+		if v, ok := tracks[prev]; ok {
+			cur = v.Obj()
 		}
 	}
 	if cur == nil {
-		if v, ok := tracks[id].(core.Obj); ok {
-			cur = core.CopyObj(v)
+		if v, ok := tracks[id]; ok {
+			cur = v.Obj()
 		}
 	}
 	if base == nil || cur == nil {
@@ -208,17 +209,16 @@ func mergeOneTrack(tracks core.Obj, rec, base core.Obj) (core.Obj, bool) {
 // Get 返回单首曲目的副本；不存在时返回 nil。
 func (trackRepo) Get(id string) core.Obj {
 	var rec core.Obj
-	store.DbRead(func(db core.Obj) {
-		tracks := store.DbTracks(db)
-		if t, ok := tracks[id].(core.Obj); ok {
-			rec = core.CopyObj(t)
+	store.DbRead(func(lib *model.Library) {
+		if t, ok := lib.Tracks[id]; ok {
+			rec = t.Obj()
 			return
 		}
 		// 兼容旧库里键与记录 id 不一致的脏数据：保持与 List 相同的顺序，
 		// 返回排序后第一条匹配记录。正常数据直接命中上一行，不会走到这里。
-		for _, key := range sortedTrackKeys(store.DataVersion(), tracks) {
-			if t, ok := tracks[key].(core.Obj); ok && core.Str(t["id"]) == id {
-				rec = core.CopyObj(t)
+		for _, key := range sortedTrackKeys(store.DataVersion(), lib.Tracks) {
+			if t, ok := lib.Tracks[key]; ok && t.ID == id {
+				rec = t.Obj()
 				return
 			}
 		}
@@ -251,25 +251,24 @@ func (r trackRepo) Each(fn func(core.Obj)) {
 }
 
 func (r trackRepo) walk(fn func(core.Obj)) {
-	store.DbRead(func(db core.Obj) {
-		tracks := store.DbTracks(db)
+	store.DbRead(func(lib *model.Library) {
 		// 键集合只在增删曲目时变，排序结果按曲库版本号复用，省掉每次调用的
 		// O(n log n) 排序与一次切片分配；长度校验兜住「某条写路径漏 bump 版本」。
-		keys := sortedTrackKeys(store.DataVersion(), tracks)
+		keys := sortedTrackKeys(store.DataVersion(), lib.Tracks)
 		seen := map[string]bool{}
 		for _, key := range keys {
-			t, ok := tracks[key].(core.Obj)
+			t, ok := lib.Tracks[key]
 			if !ok {
 				continue
 			}
-			id := core.Str(t["id"])
+			id := t.ID
 			if id != "" {
 				if seen[id] {
 					continue
 				}
 				seen[id] = true
 			}
-			fn(t)
+			fn(t.Obj())
 		}
 	})
 }
@@ -285,14 +284,15 @@ func (r trackRepo) List() []core.Obj {
 
 // CurrentLrcPaths 在短读锁内只提取 extra 中涉及的当前曲目歌词路径，
 // 替代扫描提交前 dbSnapshot() 的整库深拷贝；锁外再做文件存在性检查。
-func (trackRepo) CurrentLrcPaths(extra core.Obj) map[string]string {
-	nextTracks := store.DbTracks(extra)
-	out := make(map[string]string, len(nextTracks))
-	store.DbRead(func(db core.Obj) {
-		curTracks := store.DbTracks(db)
-		for id := range nextTracks {
-			if ct, ok := curTracks[id].(core.Obj); ok {
-				out[id] = core.Str(ct["lrc_path"])
+func (trackRepo) CurrentLrcPaths(extra *model.Library) map[string]string {
+	if extra == nil {
+		return map[string]string{}
+	}
+	out := make(map[string]string, len(extra.Tracks))
+	store.DbRead(func(lib *model.Library) {
+		for id := range extra.Tracks {
+			if ct, ok := lib.Tracks[id]; ok {
+				out[id] = ct.LrcPath
 			}
 		}
 	})
@@ -308,7 +308,7 @@ var trackKeysCache struct {
 	keys []string
 }
 
-func sortedTrackKeys(ver uint64, tracks core.Obj) []string {
+func sortedTrackKeys(ver uint64, tracks map[string]model.Track) []string {
 	trackKeysCache.mu.Lock()
 	if trackKeysCache.keys != nil && trackKeysCache.ver == ver && trackKeysCache.n == len(tracks) {
 		k := trackKeysCache.keys
@@ -317,19 +317,14 @@ func sortedTrackKeys(ver uint64, tracks core.Obj) []string {
 	}
 	trackKeysCache.mu.Unlock()
 
-	keys := sortedKeys(tracks)
+	keys := make([]string, 0, len(tracks))
+	for k := range tracks {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 
 	trackKeysCache.mu.Lock()
 	trackKeysCache.ver, trackKeysCache.n, trackKeysCache.keys = ver, len(tracks), keys
 	trackKeysCache.mu.Unlock()
-	return keys
-}
-
-func sortedKeys(m core.Obj) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
 	return keys
 }

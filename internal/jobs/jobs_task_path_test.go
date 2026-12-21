@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -302,7 +303,7 @@ func TestStartQuickFixWithoutLocalAction(t *testing.T) {
 	newTestManager(t)
 	// 不在 fix.CodeActions 里的问题码没有任何本地动作，只能走下载。
 	const code = "lyric_missing_no_local_action"
-	if err := store.DbChange(func(_ store.Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
 		ch.SetTrack("t1", core.Obj{"id": "t1", "album_id": "a1", "issues": []interface{}{
 			core.Obj{"code": code, "fix": "download_lyric"},

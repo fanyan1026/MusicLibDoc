@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 type jsonRepo struct {
@@ -19,7 +20,7 @@ type jsonRepo struct {
 
 func (r *jsonRepo) Name() string { return "json" }
 
-func (r *jsonRepo) Load() (core.Obj, error) {
+func (r *jsonRepo) Load() (*model.Library, error) {
 	// NAS 瞬时 I/O 抖动常表现为一次 ReadFile 失败；重试几次再判定损坏，
 	// 避免启动瞬间把正常曲库当成坏库而进入写保护。
 	var b []byte
@@ -39,16 +40,15 @@ func (r *jsonRepo) Load() (core.Obj, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 	}
-	db, perr := parseDBBytes(b)
-	if perr != nil {
-		return nil, perr
-	}
-	return db, nil
+	return parseDBBytes(b)
 }
 
-func (r *jsonRepo) Save(prev, next core.Obj) error {
+func (r *jsonRepo) Save(_, next *model.Library) error {
 	// JSON 只能整份写；prev 参数保留是为了接口统一（未来可做差量文件）。
-	b, err := json.Marshal(next)
+	if next == nil {
+		return fmt.Errorf("新曲库为空，拒绝保存")
+	}
+	b, err := json.Marshal(next.Obj())
 	if err != nil {
 		return err
 	}
@@ -56,13 +56,13 @@ func (r *jsonRepo) Save(prev, next core.Obj) error {
 }
 
 // SaveChange 在 JSON 回退模式下把变更应用到当前库副本后整份写盘。
-func (r *jsonRepo) SaveChange(base core.Obj, ch *Change) error {
-	next := cloneDB(base)
+func (r *jsonRepo) SaveChange(base *model.Library, ch *Change) error {
+	next := base.Clone()
 	if next == nil {
-		next = core.Obj{}
+		next = &model.Library{}
 	}
-	applyChangeToDB(next, ch)
-	b, err := json.Marshal(next)
+	applyChangeToLib(next, ch)
+	b, err := json.Marshal(next.Obj())
 	if err != nil {
 		return err
 	}
@@ -79,8 +79,9 @@ func (r *jsonRepo) BackupCorrupt() (string, error) {
 
 func (r *jsonRepo) Close() error { return nil }
 
-// parseDBBytes 解析并校验曲库字节。两种实现共用，保证结构校验口径一致。
-func parseDBBytes(b []byte) (core.Obj, error) {
+// parseDBBytes 解析并校验曲库字节。两种实现共用，保证结构校验口径一致；
+// 校验通过后在唯一入口把 map 转成类型化整库快照。
+func parseDBBytes(b []byte) (*model.Library, error) {
 	var db core.Obj
 	if uerr := json.Unmarshal(b, &db); uerr != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoCorrupt, uerr)
@@ -91,5 +92,5 @@ func parseDBBytes(b []byte) (core.Obj, error) {
 	if verr := validateDBShape(db); verr != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoCorrupt, verr)
 	}
-	return db, nil
+	return model.LibraryFromObj(db), nil
 }

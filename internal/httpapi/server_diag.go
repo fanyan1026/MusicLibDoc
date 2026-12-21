@@ -14,6 +14,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -301,11 +302,9 @@ func (s *Server) handleDiagCover(w http.ResponseWriter, r *http.Request) {
 
 func diagCoverTracks() []core.Obj {
 	var tracks []core.Obj
-	store.DbRead(func(db core.Obj) {
-		for _, v := range store.DbTracks(db) {
-			if t, ok := v.(core.Obj); ok {
-				tracks = append(tracks, t)
-			}
+	store.DbRead(func(lib *model.Library) {
+		for _, t := range lib.Tracks {
+			tracks = append(tracks, t.Obj())
 		}
 	})
 	return tracks

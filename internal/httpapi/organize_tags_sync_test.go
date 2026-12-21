@@ -15,6 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -72,7 +73,7 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 		t.Fatalf("造曲库索引失败：%v", err)
 	}
 	t.Cleanup(func() {
-		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) { ch.DelTrack(core.Str(rec["id"])) })
+		_ = store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) { ch.DelTrack(core.Str(rec["id"])) })
 	})
 
 	newTags := map[string]string{

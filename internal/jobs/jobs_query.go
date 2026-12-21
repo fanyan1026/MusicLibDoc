@@ -9,6 +9,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -105,38 +106,13 @@ func ApplyLyricReview(rec core.Obj, pr *match.PickResult) {
 	delete(rec, "lyric_review_params")
 }
 
-// dbSnapshot 读取一份可安全遍历的曲库快照（扫描任务在 goroutine 里跑，不能直接读活 map）。
-func dbSnapshot() core.Obj {
-	out := core.Obj{"tracks": core.Obj{}, "albums": core.Obj{}}
-	store.DbRead(func(db core.Obj) {
-		tracks := core.Obj{}
-		for k, v := range store.DbTracks(db) {
-			if t, ok := v.(core.Obj); ok {
-				tracks[k] = core.CopyObj(t)
-			}
-		}
-		albums := core.Obj{}
-		if m, ok := db["albums"].(core.Obj); ok {
-			for k, v := range m {
-				if a, ok := v.(core.Obj); ok {
-					albums[k] = core.CopyObj(a)
-				} else {
-					albums[k] = v
-				}
-			}
-		}
-		out["tracks"] = tracks
-		out["albums"] = albums
-		// Go 早期版本把专辑元数据写在 album_meta 键下，扫描快照必须带上，
-		// 否则一次扫描就会把旧库的专辑规范名 / 平台匹配结果写成空 map。
-		if v, ok := db["album_meta"]; ok {
-			out["album_meta"] = v
-		}
-		if v, ok := db["orphans"]; ok {
-			out["orphans"] = v
-		}
+// dbSnapshot 读取一份可安全遍历的曲库快照（扫描任务在 goroutine 里跑，不能直接读活库）。
+func dbSnapshot() *model.Library {
+	var snap *model.Library
+	store.DbRead(func(lib *model.Library) {
+		snap = lib.Clone()
 	})
-	return out
+	return snap
 }
 
 func parseStringList(v interface{}) []string { return core.ParseStringList(v) }
@@ -161,13 +137,9 @@ func ForgetTrackByPath(path string) bool {
 		return false
 	}
 	removed := false
-	err := store.DbChange(func(db core.Obj, ch *store.Change) {
-		for id, v := range store.DbTracks(db) {
-			rec, ok := v.(core.Obj)
-			if !ok {
-				continue
-			}
-			if core.AbsEqual(core.Str(rec["path"]), p) {
+	err := store.DbChange(func(lib *model.Library, ch *store.Change) {
+		for id, t := range lib.Tracks {
+			if core.AbsEqual(t.Path, p) {
 				ch.DelTrack(id)
 				removed = true
 			}

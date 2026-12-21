@@ -304,8 +304,11 @@ func (s *losslessSink) summary(total int) core.Obj {
 // collectLosslessItems 选出这次要检测的曲目：只看无损扩展名，按签名跳过已有结论。
 // 返回 nil 表示任务已取消（调用方直接返回，不要再往下写库）。
 func collectLosslessItems(j *Job, force bool, limit int) []losslessItem {
-	db := dbSnapshot()
-	tracks := store.DbTracks(db)
+	lib := dbSnapshot()
+	tracks := core.Obj{}
+	for id, t := range lib.Tracks {
+		tracks[id] = t.Obj()
+	}
 	ids := make([]string, 0, len(tracks))
 	for id := range tracks {
 		ids = append(ids, id)

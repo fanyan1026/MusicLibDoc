@@ -9,10 +9,20 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// albumObjMap 把 typed 专辑表转回 Obj 形态（对外 API / 合并逻辑仍以 Obj 交互）。
+func albumObjMap(tbl map[string]model.Album) Obj {
+	out := make(Obj, len(tbl))
+	for k, a := range tbl {
+		out[k] = a.Obj()
+	}
+	return out
+}
 
 // probeForCandidates 构造单曲检索用的搜索词。库里的 artist/album 可能是扫描时
 // 标签为空、用多层目录名兜底留下的值（如「2006 - Forever 新歌+精选 2CD」），
@@ -190,21 +200,13 @@ func AlbumDetailFor(cfg Obj, source, albumID string) *AlbumDetail {
 // LoadAlbumMeta 返回库里的专辑规范名；兼容旧库 db["albums"] 与 Go 早期 db["album_meta"]。
 func LoadAlbumMeta() Obj {
 	var m Obj
-	store.DbRead(func(db Obj) {
-		if x, ok := db["albums"].(Obj); ok {
-			cp := make(Obj, len(x))
-			for k, v := range x {
-				cp[k] = v
-			}
-			m = cp
+	store.DbRead(func(lib *model.Library) {
+		if lib.Albums != nil {
+			m = albumObjMap(lib.Albums)
 			return
 		}
-		if old, ok := db["album_meta"].(Obj); ok {
-			cp := make(Obj, len(old))
-			for k, v := range old {
-				cp[k] = v
-			}
-			m = cp
+		if lib.AlbumMeta != nil {
+			m = albumObjMap(lib.AlbumMeta)
 		}
 	})
 	if m == nil {
@@ -217,8 +219,8 @@ func SaveAlbumMeta(albumID string, meta Obj) error {
 	// 先拷贝再盖时间戳，避免回写调用方传入的 meta 对象。
 	cp := core.CopyObj(meta)
 	cp["ts"] = time.Now().Unix()
-	err := store.DbChange(func(_ Obj, ch *store.Change) {
-		ch.SetAlbum(albumID, cp)
+	err := store.DbChange(func(_ *model.Library, ch *store.Change) {
+		ch.SetAlbum(albumID, model.AlbumFromObj(cp))
 	})
 	scan.LibraryCache.Reset()
 	return err
@@ -228,7 +230,7 @@ func SaveAlbumMeta(albumID string, meta Obj) error {
 // album_meta，避免旧库残留导致取消后又被读回来。只删匹配元数据，不动音频
 // 标签、不改扫描分组口径；重新打开时该专辑回到「待确认/未匹配」。
 func DeleteAlbumMeta(albumIDs ...string) error {
-	err := store.DbChange(func(_ Obj, ch *store.Change) {
+	err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		for _, id := range albumIDs {
 			ch.DelAlbum(id)
 			ch.DelAlbumMeta(id)
@@ -530,16 +532,16 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 	}
 	// 只合并本次解析成功的 albumID：锁外读到的整表快照可能已经过期，
 	// 直接整表写回会吞掉并发的手工保存 / 自动匹配结果。
-	if err := store.DbChange(func(db Obj, ch *store.Change) {
-		cur, _ := db["albums"].(Obj)
-		legacy, _ := db["album_meta"].(Obj)
+	if err := store.DbChange(func(lib *model.Library, ch *store.Change) {
+		cur := lib.Albums
+		legacy := lib.AlbumMeta
 		migrate := len(cur) == 0 && len(legacy) > 0
 		next := make(Obj, len(cur)+len(legacy))
-		for k, v := range cur {
+		for k, v := range albumObjMap(cur) {
 			next[k] = v
 		}
 		if migrate {
-			for k, v := range legacy {
+			for k, v := range albumObjMap(legacy) {
 				next[k] = v
 			}
 		}
@@ -547,13 +549,13 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 		if migrate {
 			for k, v := range next {
 				if rec, ok := v.(Obj); ok {
-					ch.SetAlbum(k, rec)
+					ch.SetAlbum(k, model.AlbumFromObj(rec))
 				}
 			}
 		} else {
 			for k := range changed {
 				if rec, ok := next[k].(Obj); ok {
-					ch.SetAlbum(k, rec)
+					ch.SetAlbum(k, model.AlbumFromObj(rec))
 				}
 			}
 		}

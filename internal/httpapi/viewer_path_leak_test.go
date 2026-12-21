@@ -17,6 +17,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -249,7 +250,7 @@ func TestAudioErrorHidesPathFromViewer(t *testing.T) {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	t.Cleanup(func() {
-		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) { ch.DelTrack(tid) })
+		_ = store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) { ch.DelTrack(tid) })
 	})
 	mockACL(t, nil, true)
 

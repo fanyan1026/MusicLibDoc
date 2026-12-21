@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -24,7 +25,7 @@ func TestCoverFromEmbeddedRewritesEmptyCache(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.SetTrack("t1", Obj{"id": "t1"})
 	}); err != nil {
 		t.Fatal(err)
@@ -58,7 +59,7 @@ func TestCoverFromEmbeddedPersistsExistingCacheRef(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.SetTrack("t2", Obj{"id": "t2"})
 	}); err != nil {
 		t.Fatal(err)
@@ -67,10 +68,10 @@ func TestCoverFromEmbeddedPersistsExistingCacheRef(t *testing.T) {
 	if got := CoverFromEmbedded([]Obj{{"id": "t2", "cover_embedded": data}}); got != path {
 		t.Fatalf("应返回已存在缓存路径，got %q want %q", got, path)
 	}
-	store.DbRead(func(db Obj) {
-		rec, _ := store.DbTracks(db)["t2"].(Obj)
-		if rec == nil || rec["cover_hash"] != CoverHashOfPath(path) {
-			t.Fatalf("已存在缓存也应回写曲库引用，实际 %v", rec["cover_hash"])
+	store.DbRead(func(lib *model.Library) {
+		tr, ok := lib.Tracks["t2"]
+		if !ok || tr.Obj()["cover_hash"] != CoverHashOfPath(path) {
+			t.Fatalf("已存在缓存也应回写曲库引用，实际 %v", tr.Obj()["cover_hash"])
 		}
 	})
 }
@@ -154,7 +155,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 	store.InitPathsForTest()
 
 	tracks := make([]Obj, 0, 3)
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		for _, id := range []string{"batch-a", "batch-b", "batch-c"} {
 			data := []byte(id + "-cover")
 			path := embeddedCoverPath(data)
@@ -185,12 +186,12 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 	if got := store.DataVersion(); got != version+1 {
 		t.Fatalf("三条引用应只写库一次：version=%d want %d", got, version+1)
 	}
-	store.DbRead(func(db Obj) {
+	store.DbRead(func(lib *model.Library) {
 		for _, track := range tracks {
 			id := track["id"].(string)
-			rec, _ := store.DbTracks(db)[id].(Obj)
-			if rec == nil || rec["cover_hash"] != CoverHashOfPath(embeddedCoverPath(track["cover_embedded"].([]byte))) {
-				t.Fatalf("批量回写缺少引用：%s => %v", id, rec)
+			tr, ok := lib.Tracks[id]
+			if !ok || tr.Obj()["cover_hash"] != CoverHashOfPath(embeddedCoverPath(track["cover_embedded"].([]byte))) {
+				t.Fatalf("批量回写缺少引用：%s => %v", id, tr.Obj())
 			}
 		}
 	})
@@ -210,7 +211,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.SetTrack("m1", Obj{"id": "m1"})
 	}); err != nil {
 		t.Fatal(err)
@@ -225,16 +226,17 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	// 模拟用户在 flush 之前通过封面编辑换了一张图。
 	manualHash := "abcdef0123456789"
 	manualPath := "/data/covers/obj/" + manualHash + ".jpg"
-	if err := store.UpdateTracksChange(func(_ Obj, ch *store.Change) {
+	if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
 		ch.SetTrack("m1", Obj{"id": "m1", "cover_embedded_path": manualPath, "cover_hash": manualHash})
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	batch.flush()
-	store.DbRead(func(db Obj) {
-		rec, _ := store.DbTracks(db)["m1"].(Obj)
-		if rec == nil || rec["cover_hash"] != manualHash || rec["cover_embedded_path"] != manualPath {
+	store.DbRead(func(lib *model.Library) {
+		tr, ok := lib.Tracks["m1"]
+		rec := tr.Obj()
+		if !ok || rec["cover_hash"] != manualHash || rec["cover_embedded_path"] != manualPath {
 			t.Fatalf("人工封面被批量回写覆盖：%v", rec)
 		}
 	})
@@ -242,7 +244,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	// 记录里没有封面引用时才允许补写（否则旧库永远补不上引用）。
 	batch2 := newLegacyCoverRefBatch()
 	defer batch2.release()
-	if err := store.UpdateTracksChange(func(_ Obj, ch *store.Change) {
+	if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
 		ch.SetTrack("m1", Obj{"id": "m1"})
 	}); err != nil {
 		t.Fatal(err)
@@ -251,9 +253,10 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 		t.Fatalf("无引用记录应能补写，got %q", got)
 	}
 	batch2.flush()
-	store.DbRead(func(db Obj) {
-		rec, _ := store.DbTracks(db)["m1"].(Obj)
-		if rec == nil || rec["cover_hash"] != CoverHashOfPath(path) {
+	store.DbRead(func(lib *model.Library) {
+		tr, ok := lib.Tracks["m1"]
+		rec := tr.Obj()
+		if !ok || rec["cover_hash"] != CoverHashOfPath(path) {
 			t.Fatalf("无封面引用时应补写缓存引用：%v", rec)
 		}
 	})

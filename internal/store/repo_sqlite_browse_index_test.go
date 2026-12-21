@@ -13,13 +13,14 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func seedBrowseRepo(t *testing.T) *sqliteRepo {
 	t.Helper()
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := core.Obj{
+	src := model.LibraryFromObj(core.Obj{
 		"tracks": core.Obj{
 			// 带尾斜杠
 			"k1": core.Obj{"id": "id1", "path": "/m/a/1.flac", "title": "一", "album_dir": "/music/a/b/"},
@@ -31,7 +32,7 @@ func seedBrowseRepo(t *testing.T) *sqliteRepo {
 			"k4": core.Obj{"id": "id4", "path": "/m/a/4.flac", "title": "四", "album_dir": "/music/a/b", "track_no": "2"},
 		},
 		"albums": core.Obj{}, "album_meta": core.Obj{},
-	}
+	})
 	if err := repo.Save(nil, src); err != nil {
 		t.Fatalf("save: %v", err)
 	}

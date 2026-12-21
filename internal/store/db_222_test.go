@@ -3,10 +3,10 @@ package store
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func withStoreTestState(t *testing.T) {
@@ -27,52 +27,52 @@ func withStoreTestState(t *testing.T) {
 func TestUpdateTracksChangeOnlyReplacesTracksTable(t *testing.T) {
 	withStoreTestState(t)
 	oldTrack := core.Obj{"id": "keep", "path": "/music/keep.mp3"}
-	currentDB = core.Obj{
+	currentDB = model.LibraryFromObj(core.Obj{
 		"updated": 1,
 		"tracks": core.Obj{
 			"keep": oldTrack,
 			"old":  core.Obj{"id": "old"},
 		},
 		"albums": core.Obj{"a": core.Obj{"name": "album"}},
-	}
+	})
 
-	err := UpdateTracksChange(func(_ core.Obj, ch *Change) {
+	err := UpdateTracksChange(func(_ map[string]model.Track, ch *Change) {
 		ch.DelTrack("old")
 		ch.SetTrack("new", core.Obj{"id": "new", "path": "/music/new.mp3"})
 	})
 	if err != nil {
 		t.Fatalf("UpdateTracksChange failed: %v", err)
 	}
-	tracks := core.Obj(currentDB["tracks"].(core.Obj))
+	tracks := currentDB.Tracks
 	if _, ok := tracks["old"]; ok {
 		t.Fatalf("old track not deleted: %v", tracks)
 	}
-	if tracks["new"] == nil {
+	if _, ok := tracks["new"]; !ok {
 		t.Fatalf("new track missing: %v", tracks)
 	}
-	if reflect.ValueOf(tracks["keep"]).Pointer() != reflect.ValueOf(oldTrack).Pointer() {
-		t.Fatalf("untouched track should stay shared/read-only")
+	if tracks["keep"].Path != "/music/keep.mp3" || core.Str(tracks["keep"].Obj()["id"]) != "keep" {
+		t.Fatalf("untouched track changed: %#v", tracks["keep"].Obj())
 	}
-	if currentDB["albums"].(core.Obj)["a"] == nil {
-		t.Fatalf("albums table lost: %v", currentDB)
+	if _, ok := currentDB.Albums["a"]; !ok {
+		t.Fatalf("albums table lost: %v", currentDB.Obj())
 	}
 }
 
 func TestUpdateTracksChangeRefusesWriteWhenCorrupt(t *testing.T) {
 	withStoreTestState(t)
-	before := core.Obj{"updated": 1, "tracks": core.Obj{"a": core.Obj{"id": "a"}}}
+	before := model.LibraryFromObj(core.Obj{"updated": 1, "tracks": core.Obj{"a": core.Obj{"id": "a"}}})
 	currentDB = before
 	dbCorrupt.Store(true)
 	t.Cleanup(func() { dbCorrupt.Store(false) })
 
-	err := UpdateTracksChange(func(_ core.Obj, ch *Change) {
+	err := UpdateTracksChange(func(_ map[string]model.Track, ch *Change) {
 		ch.SetTrack("b", core.Obj{"id": "b"})
 	})
 	if err == nil {
 		t.Fatal("损坏保护下 UpdateTracksChange 应返回错误")
 	}
-	if _, ok := currentDB["tracks"].(core.Obj)["b"]; ok {
-		t.Fatalf("写被拒绝后 currentDB 被污染：%v", currentDB)
+	if _, ok := currentDB.Tracks["b"]; ok {
+		t.Fatalf("写被拒绝后 currentDB 被污染：%v", currentDB.Obj())
 	}
 }
 
@@ -97,8 +97,8 @@ func TestLoadDBRejectsWrongTopLevelTypes(t *testing.T) {
 			if DBCorrupt() != true {
 				t.Fatalf("loadDB 应进入写保护")
 			}
-			if len(DbTracks(db)) != 0 {
-				t.Fatalf("结构异常时不应返回部分曲库：%v", db)
+			if len(db.Tracks) != 0 {
+				t.Fatalf("结构异常时不应返回部分曲库：%v", db.Obj())
 			}
 		})
 	}
@@ -114,7 +114,7 @@ func TestLoadDBKeepsValidTopLevelTypes(t *testing.T) {
 	if DBCorrupt() {
 		t.Fatalf("合法曲库不应进入写保护")
 	}
-	if _, ok := DbTracks(db)["x"]; !ok {
-		t.Fatalf("valid track lost: %v", db)
+	if _, ok := db.Tracks["x"]; !ok {
+		t.Fatalf("valid track lost: %v", db.Obj())
 	}
 }

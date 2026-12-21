@@ -19,6 +19,7 @@ import (
 	sqlite "modernc.org/sqlite" // 纯 Go 驱动，无 cgo，amd64/arm64 都能交叉编译
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 const (
@@ -88,7 +89,7 @@ func (r *sqliteRepo) Close() error {
 	return err
 }
 
-func (r *sqliteRepo) Load() (core.Obj, error) {
+func (r *sqliteRepo) Load() (*model.Library, error) {
 	if _, err := os.Stat(r.path); os.IsNotExist(err) {
 		// SQLite 库还不存在：有旧 JSON 就先迁移，否则算首次启动。
 		if _, jerr := os.Stat(r.jsonPath); jerr == nil {
@@ -166,12 +167,12 @@ func (r *sqliteRepo) Load() (core.Obj, error) {
 	if _, ok := db["updated"]; !ok {
 		db["updated"] = 0
 	}
-	return db, nil
+	return model.LibraryFromObj(db), nil
 }
 
 // migrateFromJSON 把旧单文件曲库一次性导入 SQLite。
 // 成功后才把 tracks.json 改名留档（内容原样保留，不删除），失败则回滚。
-func (r *sqliteRepo) migrateFromJSON() (core.Obj, error) {
+func (r *sqliteRepo) migrateFromJSON() (*model.Library, error) {
 	b, err := os.ReadFile(r.jsonPath) // #nosec G304 -- 固定私有数据目录下的曲库路径
 	if os.IsNotExist(err) {
 		return nil, ErrRepoNotExist
@@ -218,24 +219,16 @@ func (r *sqliteRepo) countDocs() (int, error) {
 	return n, err
 }
 
-func countDBRows(db core.Obj) int {
-	n := 0
-	for _, kind := range tableKeys() {
-		if tbl, ok := db[kind].(core.Obj); ok {
-			// 必须和 saveAll 用同一套过滤：saveAll 跳过非对象条目（旧 JSON 里
-			// 可能混进 null/字符串），这里却按 len() 算，条数必然对不上，迁移
-			// 会被判「校验失败」并删掉新库——用户看到的是一个空库（"损坏保护"）。
-			for _, v := range tbl {
-				if _, ok := v.(core.Obj); ok {
-					n++
-				}
-			}
-		}
+func countDBRows(lib *model.Library) int {
+	if lib == nil {
+		return 0
 	}
-	return n
+	// 与 saveAll 口径一致：typed 快照里每个键都会落一行（非对象条目在
+	// LibraryFromObj 已归一为空记录），这里直接按条数统计。
+	return len(lib.Tracks) + len(lib.Albums) + len(lib.AlbumMeta)
 }
 
-func (r *sqliteRepo) Save(prev, next core.Obj) error {
+func (r *sqliteRepo) Save(prev, next *model.Library) error {
 	if err := r.open(); err != nil {
 		return err
 	}
@@ -289,14 +282,14 @@ func saveChangeRows(tx *sql.Tx, ch *Change) error {
 		}
 	}
 	for _, kind := range []string{"albums", "album_meta"} {
-		for id, rec := range tableOf(ch, kind) {
+		for id, rec := range albumChangeMap(ch, kind) {
 			if rec == nil {
 				if err := deleteRepoRecord(tx, kind, id); err != nil {
 					return err
 				}
 				continue
 			}
-			if err := upsertRepoRecord(tx, kind, id, *rec); err != nil {
+			if err := upsertRepoRecord(tx, kind, id, rec.Obj()); err != nil {
 				return err
 			}
 		}
@@ -304,7 +297,7 @@ func saveChangeRows(tx *sql.Tx, ch *Change) error {
 	return nil
 }
 
-func (r *sqliteRepo) SaveChange(_ core.Obj, ch *Change) error {
+func (r *sqliteRepo) SaveChange(_ *model.Library, ch *Change) error {
 	if err := r.open(); err != nil {
 		return err
 	}
@@ -346,7 +339,10 @@ func (r *sqliteRepo) SaveChange(_ core.Obj, ch *Change) error {
 }
 
 // saveAll 用于全库替换（扫描结果整体落库）：清空后一次写完，仍然是一个事务。
-func (r *sqliteRepo) saveAll(db core.Obj) error {
+func (r *sqliteRepo) saveAll(lib *model.Library) error {
+	if lib == nil {
+		return fmt.Errorf("新曲库为空，拒绝保存")
+	}
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
@@ -364,22 +360,23 @@ func (r *sqliteRepo) saveAll(db core.Obj) error {
 	if _, err := tx.Exec(`DELETE FROM meta`); err != nil {
 		return err
 	}
-	for _, kind := range tableKeys() {
-		tbl, _ := db[kind].(core.Obj)
-		for id, v := range tbl {
-			rec, ok := v.(core.Obj)
-			if !ok {
-				continue
-			}
-			if err := upsertRepoRecord(tx, kind, id, rec); err != nil {
-				return err
-			}
+	for _, id := range lib.TrackKeys() {
+		t := lib.Tracks[id]
+		if err := upsertRepoRecord(tx, "tracks", id, t.ObjExact()); err != nil {
+			return err
 		}
 	}
-	for k, v := range db {
-		if isTableKey(k) {
-			continue
+	for id, rec := range lib.Albums {
+		if err := upsertRepoRecord(tx, "albums", id, rec.Obj()); err != nil {
+			return err
 		}
+	}
+	for id, rec := range lib.AlbumMeta {
+		if err := upsertRepoRecord(tx, "album_meta", id, rec.Obj()); err != nil {
+			return err
+		}
+	}
+	for k, v := range libraryMeta(lib) {
 		b, merr := json.Marshal(v)
 		if merr != nil {
 			return merr

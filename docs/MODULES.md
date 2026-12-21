@@ -148,6 +148,8 @@ internal/<module>/
 - Runtime 注入完成：生产路径不再直接依赖 `jobs.Default`；HTTP handler 走 `Server.repo()`，jobs 运行链走 `Job.tracks()`/`Manager.Tracks`；`library.Tracks` 只剩服务默认回退；`ReadVerifyBody`/`PreviewLocalLyric` 必须显式传入仓储；
 - 门禁：`check_module_deps.py` 改为 `LAYERS` 分层（只允许同层/更低层）；CI Linux 补跑 `go test -race` 覆盖 jobs/scan/store/httpapi。
 
+- store 整库快照 typed（第二批）：`currentDB`、`DbRead`/`DbChange`/`UpdateTracksChange`/`DbTracksChange`、`Repo.Load/Save/SaveChange` 以及 `Change.Albums/AlbumMeta` 全部改为 `*model.Library`/`model.Album`；JSON 解析与 SQLite 行拼装只在 codec 边界经 `LibraryFromObj`/`Obj()` 转换；`diffDB` 对 typed 快照做结构化差集；空库保持 `albums`/`album_meta` 空表占位；`DbTracks`/`TrackModels` 与旧 map 合并函数已删除，生产调用点与测试全部迁移。
+
 兼容层函数与占位文件均已清零（`jobs/library_compat.go`、`httpapi/playback_cache_compat.go` 已删除，`internal/diag` 已并回 `httpapi`）；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。
 
 ## 9. 包准入规则
@@ -174,7 +176,7 @@ internal/<module>/
 | 5 | 审计 `jobs` 公开面 | 已完成第一轮：123→96 个导出（含新增 `CommitLyrics`）；`Bigrams`、`CheckTrack`、watch/auto helper 等改小写 | `Job`/`Manager`/`Start*` 任务入口保留；后续按调用方继续收敛 |
 | 6 | 复核 `jobs_core.go` | 505 行，承接原 `jobs.go` 的状态/Job 定义 | 只有确认“状态机”和“Manager”是两个职责时才拆；不为行数拆 |
 | 7 | 复核 `httpapi` 路由文件 | 当前 38 个生产文件（占位文件已删除） | 只按真实路由域拆；不再为文件数新增 `partN.go` |
-| 8 | store 顶层整库快照 typed | 未开始：`currentDB`/`DbRead`/`DbChange`/`Repo.Load/Save` 仍是 `core.Obj`，`albums`/`album_meta` 仍按 map | 引入 typed 顶层快照并迁移调用点与 JSON/SQLite codec |
+| 8 | store 顶层整库快照 typed | 已完成（第二批）：`currentDB`/`DbRead`/`DbChange`/`Repo.Load/Save`/`Change.Albums` 改为 `model.Library`/`model.Album`；JSON/SQLite codec 仅在边界 `LibraryFromObj`/`Obj()` 转换；生产调用点与全部测试已迁移 | 引入 typed 顶层快照并迁移调用点与 JSON/SQLite codec |
 
 `scan`、`store`、`media` 当前先不动结构：它们文件多但职责集中，先做公开面审计，不为了文件数拆。
 

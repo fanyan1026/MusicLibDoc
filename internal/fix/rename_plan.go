@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -186,13 +187,12 @@ func lrcOwnedByOther(lrcPath, selfID string) bool {
 		return false
 	}
 	owned := false
-	store.DbRead(func(db Obj) {
-		for id, t := range store.DbTracks(db) {
-			rec, ok := t.(core.Obj)
-			if !ok || id == selfID {
+	store.DbRead(func(lib *model.Library) {
+		for id, t := range lib.Tracks {
+			if id == selfID {
 				continue
 			}
-			if core.AbsEqual(core.Str(rec["lrc_path"]), lrcPath) {
+			if core.AbsEqual(t.LrcPath, lrcPath) {
 				owned = true
 				return
 			}

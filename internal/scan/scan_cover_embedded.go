@@ -3,7 +3,6 @@ package scan
 // 专辑封面定位：从音频内嵌图与单曲专辑判断封面归属。
 import (
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -137,18 +137,18 @@ func saveEmbeddedCoverRef(t Obj, statKey, coverPath string) bool {
 		return dropMemo()
 	}
 	found := false
-	err := store.DbChange(func(db Obj, ch *store.Change) {
-		rec, ok := store.DbTracks(db)[id].(Obj)
+	err := store.DbChange(func(lib *model.Library, ch *store.Change) {
+		tr, ok := lib.Tracks[id]
 		if !ok {
 			return
 		}
+		next := tr.Obj()
 		// 用户可能正在 /api/cover 换封面：当前引用与本次缓存路径不同就放弃
 		// 回写，否则会把刚选的封面覆盖回旧内嵌图（和批量回写同一道防线）。
-		if !coverRefWritable(rec, coverPath) {
+		if !coverRefWritable(next, coverPath) {
 			return
 		}
 		found = true
-		next := core.CopyObj(rec)
 		next["cover_embedded_path"] = coverPath
 		next["cover_hash"] = CoverHashOfPath(coverPath)
 		ch.SetTrack(id, next)
@@ -201,12 +201,9 @@ func AlbumCoverLocator(albumID string) (dir string, single bool, ok bool) {
 	counts := map[string]int{}
 	firsts := map[string]Obj{}
 	firstKeys := map[string]string{}
-	coverIndexDBRead(func(db Obj) {
-		for key, raw := range store.DbTracks(db) {
-			t, isObj := raw.(Obj)
-			if !isObj {
-				continue
-			}
+	coverIndexDBRead(func(lib *model.Library) {
+		for key, tr := range lib.Tracks {
+			t := tr.Obj()
 			aid := core.Str(t["album_id"])
 			if aid == "" {
 				continue
@@ -244,19 +241,13 @@ func CoverEmbeddedForAlbumID(albumID string) string {
 		return ""
 	}
 	var full []Obj
-	store.DbRead(func(db Obj) {
-		tracks := store.DbTracks(db)
-		keys := make([]string, 0, len(tracks))
-		for key := range tracks {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			t, isObj := tracks[key].(Obj)
-			if !isObj || core.Str(t["album_id"]) != albumID {
+	store.DbRead(func(lib *model.Library) {
+		for _, key := range lib.TrackKeys() {
+			tr := lib.Tracks[key]
+			if tr.AlbumID != albumID {
 				continue
 			}
-			full = append(full, t)
+			full = append(full, tr.Obj())
 		}
 	})
 	return coverEmbeddedForTracks(full)

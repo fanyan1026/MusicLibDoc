@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,7 +35,7 @@ func TestMergeScanWithCurrentKeepsManualAndFreshLRC(t *testing.T) {
 	}
 
 	mergeScanForTest(cur, next, 200, nil, nil)
-	got := store.DbTracks(next)["a"].(core.Obj)
+	got := next["tracks"].(core.Obj)["a"].(core.Obj)
 	if got["manual"].(core.Obj)["done"] != true {
 		t.Fatalf("扫描合并应保留当前库的手工标记：%v", got["manual"])
 	}
@@ -64,7 +63,7 @@ func TestMergeScanWithCurrentKeepsStatusTouchedAfterScanStart(t *testing.T) {
 	}}}
 	next := core.Obj{"tracks": core.Obj{"a": core.Obj{"id": "a", "status": "missing", "issue_count": float64(2)}}}
 	mergeScanForTest(cur, next, 200, nil, nil)
-	got := store.DbTracks(next)["a"].(core.Obj)
+	got := next["tracks"].(core.Obj)["a"].(core.Obj)
 	if got["status"] != "ok" || got["issue_count"] != float64(0) {
 		t.Fatalf("扫描开始后被用户标记，状态与问题列表应保留：%v", got)
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,9 +23,9 @@ func initFixTagsTestDB(t *testing.T) {
 func TestFixTagsUsesPlatformMetaNotFolderName(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-real"
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
-		ch.SetAlbum(aid, Obj{"name": "真实专辑名", "artist": "真实歌手", "state": "auto",
-			"songs": []interface{}{Obj{"title": "无度"}}})
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
+		ch.SetAlbum(aid, model.AlbumFromObj(Obj{"name": "真实专辑名", "artist": "真实歌手", "state": "auto",
+			"songs": []interface{}{Obj{"title": "无度"}}}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,8 +73,8 @@ func TestFixTagsWritesMetaArtistValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	aid := "album-write"
-	if err := store.DbChange(func(_ Obj, ch *store.Change) {
-		ch.SetAlbum(aid, Obj{"name": "真实专辑", "artist": "平台歌手"})
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
+		ch.SetAlbum(aid, model.AlbumFromObj(Obj{"name": "真实专辑", "artist": "平台歌手"}))
 	}); err != nil {
 		t.Fatal(err)
 	}

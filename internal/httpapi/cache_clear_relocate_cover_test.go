@@ -21,6 +21,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -162,7 +163,7 @@ func TestAudioSelfHealByFileName(t *testing.T) {
 	}
 	// 内存曲库跨用例共享，用完删掉，别把临时路径留给后面的用例。
 	t.Cleanup(func() {
-		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) { ch.DelTrack(core.Str(rec["id"])) })
+		_ = store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) { ch.DelTrack(core.Str(rec["id"])) })
 	})
 	library.DefaultRelocator.Reset()
 

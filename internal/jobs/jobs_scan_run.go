@@ -75,7 +75,7 @@ type scanRun struct {
 	started int64
 
 	cfg  core.Obj
-	snap core.Obj
+	snap *model.Library
 	dirs []string
 	// prevTracks 是扫描前曲库里的记录；空扫描判据与保留逻辑都以它为基线。
 	prevTracks []model.Track
@@ -86,7 +86,7 @@ type scanRun struct {
 	// 后续的旧记录保留共用同一份清单。
 	emptyRoots   []string
 	skippedCount int
-	db           core.Obj
+	db           *model.Library
 	added        int
 	removed      int
 }
@@ -184,7 +184,7 @@ func (r *scanRun) prepareDirs() bool {
 		return false
 	}
 	r.snap = dbSnapshot()
-	r.prevTracks = store.TrackModels(r.snap)
+	r.prevTracks = r.snap.TrackList()
 	r.j.SetStage("扫描", "正在发现音频与歌词…")
 	if r.full {
 		r.j.LogC("info", "全量模式：忽略曲库缓存，逐首重新读取标签与歌词", "scan_full_mode")
@@ -196,7 +196,7 @@ func (r *scanRun) prepareDirs() bool {
 
 // scan 跑扫描主体，进度回调转发给任务条。
 func (r *scanRun) scan() {
-	r.res = scan.ScanLibraryDeferred(r.cfg, r.snap, r.full, func(i, total int, p scan.Progress) {
+	r.res = scan.ScanLibraryDeferred(r.cfg, r.snap.Obj(), r.full, func(i, total int, p scan.Progress) {
 		r.progress(i, total, p)
 	}, r.j.Cancelled)
 }
@@ -325,7 +325,6 @@ func (r *scanRun) carryAutoState() {
 
 // buildDB 拼出新库：曲目、统计（含新增/删除计数）、孤儿歌词与专辑元数据。
 func (r *scanRun) buildDB() {
-	db := core.Obj{"tracks": model.TracksToObj(r.tracks)}
 	prevBy := trackIndex(r.prevTracks)
 	nextBy := trackIndex(r.tracks)
 	removed := 0
@@ -340,27 +339,31 @@ func (r *scanRun) buildDB() {
 			added++
 		}
 	}
-	db["stats"] = r.res.Stats
 	r.res.Stats["removed"] = removed
-	db["orphans"] = r.res.Orphans
 	// 专辑规范名沿用老库键 albums；Go 早期版本写过 album_meta，
 	// dbSnapshot 现在会一并带出，albums 为空时用旧键兜底，避免升级后
 	// 第一次扫描就把专辑规范名 / 平台匹配信息写成空 map。
-	meta, _ := r.snap["albums"].(core.Obj)
-	if len(meta) == 0 {
-		if legacy, ok := r.snap["album_meta"].(core.Obj); ok && len(legacy) > 0 {
-			meta = legacy
+	var meta map[string]model.Album
+	if r.snap != nil {
+		meta = r.snap.Albums
+		if len(meta) == 0 && len(r.snap.AlbumMeta) > 0 {
+			meta = r.snap.AlbumMeta
 		}
 	}
-	if meta == nil {
-		meta = core.Obj{}
+	albums := make(map[string]model.Album, len(meta))
+	for k, v := range meta {
+		albums[k] = v
 	}
-	db["albums"] = meta
 	if len(r.tracks) == 0 {
 		r.j.LogC("warn", "这次扫描没有发现音频文件：请确认音乐目录路径、排除规则与目录读取权限", "scan_no_audio")
 	}
-	db["updated"] = time.Now().Unix()
-	r.db = db
+	r.db = &model.Library{
+		Tracks:  nextBy,
+		Albums:  albums,
+		Stats:   r.res.Stats,
+		Orphans: r.res.Orphans,
+		Updated: time.Now().Unix(),
+	}
 	r.added = added
 	r.removed = removed
 }
@@ -397,7 +400,7 @@ func (r *scanRun) commitDB() bool {
 	// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
 	r.res.FlushEmbeddedCovers()
 	merged := mergeScanWithCurrentFiles(r.prevTracks, r.tracks, r.started, mergeFiles, r.res.ChangedIDs)
-	if err := replace(r.db, merged, r.res.ChangedIDs, func(cur, next core.Obj, ch *store.Change) {
+	if err := replace(r.db, merged, r.res.ChangedIDs, func(cur, next *model.Library, ch *store.Change) {
 		changeScanAlbums(cur, next, ch)
 		changeScanMeta(cur, next, ch)
 	}); err != nil {

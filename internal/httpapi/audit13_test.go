@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -19,7 +20,7 @@ func TestComputeStatsOKExcludesMissing(t *testing.T) {
 		"c": core.Obj{"status": "warn"},
 		"d": core.Obj{"status": "ok", "instrumental": true},
 	}}
-	st := ComputeStats(db)
+	st := ComputeStats(model.LibraryFromObj(db))
 	if got := core.CfgInt(st, "tracks"); got != 4 {
 		t.Fatalf("tracks=%d", got)
 	}
@@ -48,7 +49,7 @@ func TestStatsSnapshotCachedByVersion(t *testing.T) {
 		store.InitPathsForTest()
 	})
 
-	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
 		ch.SetTrack("a", core.Obj{"id": "a"})
 	}); err != nil {
@@ -64,7 +65,7 @@ func TestStatsSnapshotCachedByVersion(t *testing.T) {
 		t.Fatalf("缓存被调用方污染：tracks=%d", got)
 	}
 
-	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
 		ch.SetTrack("a", core.Obj{"id": "a"})
 		ch.SetTrack("b", core.Obj{"id": "b"})

@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -103,18 +104,15 @@ func OrganizeStyle() core.Obj {
 	cfg := store.LoadConfig()
 	org, _ := cfg["organize"].(core.Obj)
 	root := strings.TrimSpace(core.Str(org["root"]))
-	var tracks store.Obj
-	store.DbRead(func(db core.Obj) { tracks = store.DbTracks(db) })
-	paths := make([]string, 0, len(tracks))
-	for _, raw := range tracks {
-		t, ok := raw.(core.Obj)
-		if !ok {
-			continue
+	var paths []string
+	store.DbRead(func(lib *model.Library) {
+		paths = make([]string, 0, len(lib.Tracks))
+		for _, t := range lib.Tracks {
+			if p := strings.TrimSpace(t.Path); p != "" {
+				paths = append(paths, p)
+			}
 		}
-		if p := strings.TrimSpace(core.Str(t["path"])); p != "" {
-			paths = append(paths, p)
-		}
-	}
+	})
 	out := core.Obj{"presets": organize.Presets(), "root": root, "tracks": len(paths)}
 	if g, ok := organize.DetectTemplate(paths, root); ok {
 		out["detected"] = g

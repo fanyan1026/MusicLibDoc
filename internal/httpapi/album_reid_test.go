@@ -9,6 +9,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -181,15 +182,15 @@ func useTempLibrary(t *testing.T) {
 
 func seedReidDB(t *testing.T) {
 	t.Helper()
-	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
 		ch.SetTrack("t1", core.Obj{"id": "t1", "album_id": "new-album"})
 		ch.SetTrack("t2", core.Obj{"id": "t2", "album_id": "new-album"})
 		ch.DropTable("albums")
-		ch.SetAlbum("old-album", core.Obj{
+		ch.SetAlbum("old-album", model.AlbumFromObj(core.Obj{
 			"name": "旧名", "artist": "平台官方艺人", "manual": true,
 			"state": "auto", "id": "平台id",
-		})
+		}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +246,7 @@ func seedSplitReidDB(t *testing.T, oldN, newN int) {
 		id := "new" + strconv.Itoa(i)
 		tracks[id] = core.Obj{"id": id, "album_id": "new-album", "album_name": "新名", "album_artist": "新艺人"}
 	}
-	if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
 		for id, rec := range tracks {
 			if r, ok := rec.(core.Obj); ok {
@@ -253,10 +254,10 @@ func seedSplitReidDB(t *testing.T, oldN, newN int) {
 			}
 		}
 		ch.DropTable("albums")
-		ch.SetAlbum("old-album", core.Obj{
+		ch.SetAlbum("old-album", model.AlbumFromObj(core.Obj{
 			"name": "旧名", "artist": "平台艺人", "id": "平台id", "source": "qq",
 			"cover": "/covers/old.jpg", "manual": true, "state": "auto",
-		})
+		}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +330,7 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 		useTempLibrary(t)
 		seedSplitReidDB(t, 5, 5)
 		migrateAlbumMetaAfterReidWithRepo(library.Tracks, map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
-		if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
+		if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 			ch.DropTable("tracks")
 			for i := 0; i < 10; i++ {
 				id := "back" + strconv.Itoa(i)

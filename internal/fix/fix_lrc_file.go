@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -118,17 +119,8 @@ func findOrphanLrcForTrack(track Obj) string {
 }
 func orphanLrcPaths() []string {
 	var out []string
-	store.DbRead(func(db Obj) {
-		switch list := db["orphans"].(type) {
-		case []string:
-			out = append(out, list...)
-		case []interface{}:
-			for _, it := range list {
-				if s := core.Str(it); s != "" {
-					out = append(out, s)
-				}
-			}
-		}
+	store.DbRead(func(lib *model.Library) {
+		out = append(out, lib.Orphans...)
 	})
 	return out
 }
@@ -137,29 +129,19 @@ func orphanLrcPaths() []string {
 // 这里已经是「改名成功之后」的收尾，写失败不该让整个动作报错（文件确实搬了），
 // 但也不能像以前那样静默丢掉，否则列表里一直挂着已经不存在的路径。
 func removeOrphanLrc(p string) error {
-	return store.DbChange(func(db Obj, ch *store.Change) {
-		switch list := db["orphans"].(type) {
-		case []string:
-			keep := make([]string, 0, len(list))
-			for _, s := range list {
-				if s == "" || core.AbsEqual(s, p) {
-					continue
-				}
-				keep = append(keep, s)
-			}
-			ch.SetMeta("orphans", keep)
-		case []interface{}:
-			keep := make([]interface{}, 0, len(list))
-			for _, it := range list {
-				s := core.Str(it)
-				// 空条目不是歌词路径：留着会让待配对列表一直显示脏数据。
-				if s == "" || core.AbsEqual(s, p) {
-					continue
-				}
-				keep = append(keep, it)
-			}
-			ch.SetMeta("orphans", keep)
+	return store.DbChange(func(lib *model.Library, ch *store.Change) {
+		if lib.Orphans == nil {
+			return
 		}
+		keep := make([]string, 0, len(lib.Orphans))
+		for _, s := range lib.Orphans {
+			// 空条目不是歌词路径：留着会让待配对列表一直显示脏数据。
+			if s == "" || core.AbsEqual(s, p) {
+				continue
+			}
+			keep = append(keep, s)
+		}
+		ch.SetMeta("orphans", keep)
 	})
 }
 
@@ -173,34 +155,19 @@ func addOrphanLrc(p string) error {
 	if _, err := os.Stat(p); err != nil {
 		return nil
 	}
-	return store.DbChange(func(db Obj, ch *store.Change) {
-		switch list := db["orphans"].(type) {
-		case []string:
-			for _, s := range list {
-				if core.AbsEqual(s, p) {
-					return
-				}
+	return store.DbChange(func(lib *model.Library, ch *store.Change) {
+		for _, s := range lib.Orphans {
+			if core.AbsEqual(s, p) {
+				return
 			}
-			next := make([]string, len(list)+1)
-			copy(next, list)
-			next[len(list)] = p
-			ch.SetMeta("orphans", next)
-		case []interface{}:
-			for _, it := range list {
-				if core.AbsEqual(core.Str(it), p) {
-					return
-				}
-			}
-			next := make([]interface{}, len(list)+1)
-			copy(next, list)
-			next[len(list)] = p
-			ch.SetMeta("orphans", next)
-		case nil:
-			// 新库/还没扫过的库没有 orphans 字段。以前这里什么都不做，于是
-			// 「改用同名歌词」把曲目指到新文件后，旧歌词既没进待配对列表、
-			// 也不出现在孤立歌词统计里，直到下一次全量扫描才凭空冒出来。
-			ch.SetMeta("orphans", []string{p})
 		}
+		// 新库/还没扫过的库没有 orphans 字段（Orphans == nil）同样走这里：
+		// 「改用同名歌词」把曲目指到新文件后，旧歌词必须进入待配对列表，
+		// 不能等下一次全量扫描才凭空冒出来。
+		next := make([]string, len(lib.Orphans)+1)
+		copy(next, lib.Orphans)
+		next[len(lib.Orphans)] = p
+		ch.SetMeta("orphans", next)
 	})
 }
 func ActRenameLrc(track Obj, issue Obj, dryRun bool) (string, error) {

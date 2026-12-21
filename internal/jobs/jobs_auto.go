@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -37,7 +38,7 @@ type autoRun struct {
 	ownedErr   error
 
 	source      []core.Obj
-	snap        core.Obj
+	snap        *model.Library
 	scanStarted int64
 
 	instrumentalDone int

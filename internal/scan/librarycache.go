@@ -5,6 +5,7 @@ package scan
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -14,15 +15,9 @@ func init() {
 	store.LibraryBuilder = func() core.Obj {
 		tracks := TrackList()
 		orphans := []string{}
-		store.DbRead(func(db core.Obj) {
-			if v, ok := db["orphans"].([]interface{}); ok {
-				for _, x := range v {
-					if s, ok := x.(string); ok {
-						orphans = append(orphans, s)
-					}
-				}
-			} else if v, ok := db["orphans"].([]string); ok {
-				orphans = v
+		store.DbRead(func(lib *model.Library) {
+			if lib.Orphans != nil {
+				orphans = append([]string{}, lib.Orphans...)
 			}
 		})
 		return buildLibrary(tracks, orphans, LoadAlbumMeta())

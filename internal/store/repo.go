@@ -1,9 +1,8 @@
 package store
 
-// 曲库持久层的抽象层：内存里仍保留一份 core.Obj 作为读写载体，
+// 曲库持久层的抽象层：内存里保留类型化的 *model.Library 快照，
 // Repo 只负责「读入整库」和「按差集增量落盘」，业务代码完全不感知
-// 底层是 JSON 文件还是 SQLite。这样以后加功能（整理、歌单、统计）
-// 只动 store 内部，不必再回头看存储格式。
+// 底层是 JSON 文件还是 SQLite。map 形态只在实现里做序列化边界转换。
 
 import (
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -32,13 +30,13 @@ type Repo interface {
 	// Name 用于日志和状态展示（json / sqlite）。
 	Name() string
 	// Load 读入整库。首次启动返回 ErrRepoNotExist。
-	Load() (core.Obj, error)
+	Load() (*model.Library, error)
 	// Save 把 prev→next 的差集落盘。prev 为 nil 表示全库替换。
-	Save(prev, next core.Obj) error
+	Save(prev, next *model.Library) error
 	// SaveChange 按显式变更集落盘，不再对整库做差异比较。
 	// base 是当前内存里的整库快照：JSON 回退模式要靠它整份重写，SQLite 模式
 	// 只按变更集写变化的行，用不到这份快照（实现里显式忽略）。
-	SaveChange(base core.Obj, ch *Change) error
+	SaveChange(base *model.Library, ch *Change) error
 	// BackupCorrupt 把损坏的库文件改名留档，返回留档路径。
 	BackupCorrupt() (string, error)
 	Close() error
@@ -51,8 +49,8 @@ type Repo interface {
 // MetaSet / MetaDel 记录其余顶层字段（updated、rev、stats、orphans 等）。
 type Change struct {
 	Tracks    map[string]*model.Track
-	Albums    map[string]*core.Obj
-	AlbumMeta map[string]*core.Obj
+	Albums    map[string]*model.Album
+	AlbumMeta map[string]*model.Album
 	MetaSet   map[string]interface{}
 	MetaDel   []string
 	// DropTables 标记整张主表清空（仅 tracks/albums/album_meta）。
@@ -62,8 +60,8 @@ type Change struct {
 func newChange() *Change {
 	return &Change{
 		Tracks:    map[string]*model.Track{},
-		Albums:    map[string]*core.Obj{},
-		AlbumMeta: map[string]*core.Obj{},
+		Albums:    map[string]*model.Album{},
+		AlbumMeta: map[string]*model.Album{},
 		MetaSet:   map[string]interface{}{},
 	}
 }
@@ -73,9 +71,7 @@ func (c *Change) Empty() bool {
 		len(c.MetaSet) == 0 && len(c.MetaDel) == 0 && len(c.DropTables) == 0
 }
 
-// 三张按 id 存的表。
-func tableKeys() []string { return []string{"tracks", "albums", "album_meta"} }
-
+// isTableKey 判断顶层键是否是三张按 id 存的表之一。
 func isTableKey(k string) bool {
 	switch k {
 	case "tracks", "albums", "album_meta":
@@ -84,64 +80,87 @@ func isTableKey(k string) bool {
 	return false
 }
 
-func tableOf(c *Change, kind string) map[string]*core.Obj {
-	switch kind {
-	case "albums":
+// albumChangeMap 取变更集里某张专辑表的目标 map（albums / album_meta 共用一套类型）。
+func albumChangeMap(c *Change, kind string) map[string]*model.Album {
+	if kind == "albums" {
 		return c.Albums
-	default:
-		return c.AlbumMeta
 	}
+	return c.AlbumMeta
 }
 
-// objPtr 取 map 的底层指针，用于「同一条记录没被换过」的快速判等。
-// UpdateTracks 走的是浅拷贝：未改动的曲目与写前是同一个 map 对象，
-// 指针相等即可跳过 DeepEqual（6000 首里只有 1 首真正变过，这一步把
-// 差集计算从 ~12ms 降到亚毫秒级）。
-func objPtr(v interface{}) uintptr {
-	m, ok := v.(core.Obj)
-	if !ok || m == nil {
-		return 0
+// albumLibMap 取整库快照里的专辑表（albums / album_meta）。
+func albumLibMap(lib *model.Library, kind string) map[string]model.Album {
+	if lib == nil {
+		return nil
 	}
-	return uintptr(reflect.ValueOf(m).UnsafePointer())
+	if kind == "albums" {
+		return lib.Albums
+	}
+	return lib.AlbumMeta
 }
 
-// sameValue 比较两个字段是否等价。
-// 先比 map 指针（同一对象必然相同），再退回 DeepEqual。
-// 依赖约定：写库路径不能原地修改已存在记录的 map（UpdateTracks 的注释
-// 已明确这一点），否则指针相同时会被漏判。
-func sameValue(a, b interface{}) bool {
-	pa, pb := objPtr(a), objPtr(b)
-	if pa != 0 && pb != 0 && pa == pb {
-		return true
+// libraryMeta 把整库里非表字段汇总成顶层键→值的视图，供 diffDB / SQLite
+// saveAll 共用。updated / rev 为 0 视为缺省（与 Library.Obj 省略口径一致）。
+func libraryMeta(lib *model.Library) map[string]interface{} {
+	if lib == nil {
+		return map[string]interface{}{}
 	}
-	return reflect.DeepEqual(a, b)
+	out := make(map[string]interface{}, len(lib.Extra)+4)
+	for k, v := range lib.Extra {
+		out[k] = v
+	}
+	if lib.Stats != nil {
+		out["stats"] = lib.Stats
+	}
+	if lib.Orphans != nil {
+		out["orphans"] = lib.Orphans
+	}
+	if lib.Updated != 0 {
+		out["updated"] = lib.Updated
+	}
+	if lib.Rev != 0 {
+		out["rev"] = lib.Rev
+	}
+	return out
 }
 
 // diffDB 计算 prev→next 的差集。prev 为 nil 时视为全库替换。
-func diffDB(prev, next core.Obj) *Change {
+func diffDB(prev, next *model.Library) *Change {
 	c := newChange()
-	diffTrackRows(prev, next, c)
-	for _, kind := range []string{"albums", "album_meta"} {
-		var pt core.Obj
+	if next == nil {
+		return c
+	}
+	for id, t := range next.Tracks {
 		if prev != nil {
-			pt, _ = prev[kind].(core.Obj)
+			if pt, existed := prev.Tracks[id]; existed && reflect.DeepEqual(pt, t) {
+				continue
+			}
 		}
-		nt, _ := next[kind].(core.Obj)
-		out := tableOf(c, kind)
-		for id, v := range nt {
-			rec, ok := v.(core.Obj)
-			if !ok {
-				// 结构异常不该出现在这里（写库前已校验），跳过而不是写坏数据。
-				continue
+		cp := model.TrackFromObj(t.ObjExact())
+		c.Tracks[id] = &cp
+	}
+	if prev != nil {
+		for id := range prev.Tracks {
+			if _, keep := next.Tracks[id]; !keep {
+				c.Tracks[id] = nil
 			}
-			if prev == nil {
-				out[id] = &rec
-				continue
+		}
+	}
+	for _, kind := range []string{"albums", "album_meta"} {
+		var pt map[string]model.Album
+		if prev != nil {
+			pt = albumLibMap(prev, kind)
+		}
+		nt := albumLibMap(next, kind)
+		out := albumChangeMap(c, kind)
+		for id, rec := range nt {
+			if prev != nil {
+				if old, existed := pt[id]; existed && reflect.DeepEqual(old, rec) {
+					continue
+				}
 			}
-			pv, existed := pt[id]
-			if !existed || !sameValue(pv, rec) {
-				out[id] = &rec
-			}
+			cp := rec
+			out[id] = &cp
 		}
 		if prev == nil {
 			continue
@@ -155,51 +174,19 @@ func diffDB(prev, next core.Obj) *Change {
 	if prev == nil {
 		return c
 	}
-	for k, v := range next {
-		if isTableKey(k) {
-			continue
-		}
-		pv, existed := prev[k]
-		if !existed || !sameValue(pv, v) {
+	nextMeta := libraryMeta(next)
+	prevMeta := libraryMeta(prev)
+	for k, v := range nextMeta {
+		if pv, existed := prevMeta[k]; !existed || !reflect.DeepEqual(pv, v) {
 			c.MetaSet[k] = v
 		}
 	}
-	for k := range prev {
-		if isTableKey(k) {
-			continue
-		}
-		if _, keep := next[k]; !keep {
+	for k := range prevMeta {
+		if _, keep := nextMeta[k]; !keep {
 			c.MetaDel = append(c.MetaDel, k)
 		}
 	}
 	return c
-}
-
-func diffTrackRows(prev, next core.Obj, c *Change) {
-	var pt core.Obj
-	if prev != nil {
-		pt, _ = prev["tracks"].(core.Obj)
-	}
-	nt, _ := next["tracks"].(core.Obj)
-	for id, v := range nt {
-		rec, ok := v.(core.Obj)
-		if !ok {
-			continue
-		}
-		pv, existed := pt[id]
-		if prev == nil || !existed || !sameValue(pv, rec) {
-			tr := model.TrackFromObj(rec)
-			c.Tracks[id] = &tr
-		}
-	}
-	if prev == nil {
-		return
-	}
-	for id := range pt {
-		if _, keep := nt[id]; !keep {
-			c.Tracks[id] = nil
-		}
-	}
 }
 
 // ---------------- 实现选择 ----------------

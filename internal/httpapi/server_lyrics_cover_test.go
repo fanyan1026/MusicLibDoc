@@ -16,6 +16,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -50,7 +51,7 @@ func lrcFixture(t *testing.T, name, lrc string) (trackID, dir string) {
 	// 内存曲库跨用例共享：用例结束后删掉，避免后面按曲目遍历的任务
 	// （地区识别等）在这些临时路径上多做一轮网络查询。
 	t.Cleanup(func() {
-		_ = store.UpdateTracksChange(func(_ core.Obj, ch *store.Change) { ch.DelTrack(core.Str(rec["id"])) })
+		_ = store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) { ch.DelTrack(core.Str(rec["id"])) })
 	})
 	return core.Str(rec["id"]), dir
 }
