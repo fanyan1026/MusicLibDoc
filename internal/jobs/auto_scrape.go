@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -87,7 +88,7 @@ func autoScrapeBatchSize(cfg core.Obj) int {
 func autoScrapeCandidates(batch int) ([]string, bool) {
 	var candidates, markSeen []string
 	store.DbRead(func(db core.Obj) {
-		candidates, markSeen = autoScrapePick(store.DbTracks(db), batch)
+		candidates, markSeen = autoScrapePickModels(store.TrackModels(db), batch)
 	})
 	// 把本来正常（含「文件变了但无需处理」）的曲目记当前签名作基线，下一轮不再
 	// 重复判定。
@@ -218,45 +219,47 @@ func markAutoResult(ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return store.DbChange(func(db core.Obj, ch *store.Change) {
-		tracks := store.DbTracks(db)
+	wanted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		wanted[id] = true
+	}
+	return store.DbTracksChange(func(_ core.Obj, tracks []model.Track, ch *store.Change) {
 		now := time.Now().Unix()
-		for _, id := range ids {
-			t, _ := tracks[id].(core.Obj)
-			if t == nil {
+		for i := range tracks {
+			if !wanted[tracks[i].ID] {
 				continue
 			}
-			next := core.CopyObj(t)
-			sig := core.Str(next["sig"])
+			next := tracks[i]
+			sig := core.Str(next.Extra["sig"])
 			// try 累加：auto_try_sig 锚定"当前文件版本是否为同一个"。
 			// 文件被重写后 sig 变化 → try 重置为 1，清掉上代遗留的 auto_sig，
 			// 否则 scan 会把新文件当成上代已放弃的版本直接跳过。
 			try := 1
-			if core.Str(next["auto_try_sig"]) == sig && sig != "" {
-				try = int(core.NumOr(next["auto_try"], 0)) + 1
+			if core.Str(next.Extra["auto_try_sig"]) == sig && sig != "" {
+				try = int(core.NumOr(next.Extra["auto_try"], 0)) + 1
 			} else {
-				next["auto_sig"] = ""
+				next.SetExtra("auto_sig", "")
 			}
-			if !AutoNeedsAction(next) {
+			if !AutoNeedsAction(next.Obj()) {
 				// 已修好：记录基线并清零重试次数，将来文件再变更时重新计数。
-				next["auto_sig"] = sig
-				next["auto_try_sig"] = ""
-				next["auto_at"] = now
-				next["auto_try"] = 0
+				next.SetExtra("auto_sig", sig)
+				next.SetExtra("auto_try_sig", "")
+				next.SetExtra("auto_at", now)
+				next.SetExtra("auto_try", 0)
 			} else {
 				// 还有问题：必须推进 try 计数 + 写 auto_try_sig，让下一轮 scan 进来时
 				// markAutoResult 能正确判断"这是第 N 次重试"。不写 auto_sig（除非放弃），
 				// 否则 scan 看到 seen==sig 会把还没真正处理完的版本给跳过。
-				next["auto_try"] = try
-				next["auto_try_sig"] = sig
+				next.SetExtra("auto_try", try)
+				next.SetExtra("auto_try_sig", sig)
 				if try >= 3 {
 					// 放弃：写 auto_sig = sig，让 scan 的 seen==sig 判断直接跳过，
 					// 停止自动重试；文件签名变化后仍会重新进入队列。
-					next["auto_sig"] = sig
-					next["auto_at"] = now
+					next.SetExtra("auto_sig", sig)
+					next.SetExtra("auto_at", now)
 				}
 			}
-			ch.SetTrack(id, next)
+			ch.SetTrackModel(next)
 		}
 	})
 }
@@ -292,6 +295,24 @@ func AutoNeedsAction(t core.Obj) bool {
 	return hasAutoActionableIssue(t)
 }
 
+// AutoNeedsActionTrack 是 AutoNeedsAction 的 typed 版本；issues 仍由旧结构判定。
+func AutoNeedsActionTrack(t model.Track) bool {
+	if t.Instrumental {
+		return false
+	}
+	inline := core.Str(t.Extra["inline_key"])
+	if t.LrcPath == "" && inline == "" {
+		return true
+	}
+	if t.LrcPath == "" && inline != "" {
+		return true
+	}
+	if t.Status == "bad" {
+		return true
+	}
+	return hasAutoActionableIssue(t.Obj())
+}
+
 func hasAutoActionableIssue(t core.Obj) bool {
 	for _, iv := range core.AsList(t["issues"]) {
 		is, ok := iv.(core.Obj)
@@ -322,18 +343,20 @@ func markAutoSeen(ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return store.DbChange(func(db core.Obj, ch *store.Change) {
-		tracks := store.DbTracks(db)
+	wanted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		wanted[id] = true
+	}
+	return store.DbTracksChange(func(_ core.Obj, tracks []model.Track, ch *store.Change) {
 		now := time.Now().Unix()
-		for _, id := range ids {
-			t, _ := tracks[id].(core.Obj)
-			if t == nil {
+		for i := range tracks {
+			if !wanted[tracks[i].ID] {
 				continue
 			}
-			next := core.CopyObj(t)
-			next["auto_sig"] = core.Str(next["sig"])
-			next["auto_at"] = now
-			ch.SetTrack(id, next)
+			next := tracks[i]
+			next.SetExtra("auto_sig", core.Str(next.Extra["sig"]))
+			next.SetExtra("auto_at", now)
+			ch.SetTrackModel(next)
 		}
 	})
 }
@@ -412,13 +435,30 @@ func autoStatePartList(parts []core.Obj) []interface{} {
 // autoScrapePick 从曲库挑出本轮要跑自动刮削的曲目，同时给出只需记基线的曲目。
 // 单独拆出来是为了能测：这段决定「谁进联网队列」，错误会让整库被反复重跑。
 func autoScrapePick(tracks core.Obj, batch int) (candidates, markSeen []string) {
+	return autoScrapePickModels(trackModelsFromMap(tracks), batch)
+}
+
+func trackModelsFromMap(tracks core.Obj) []model.Track {
+	out := make([]model.Track, 0, len(tracks))
 	for id, tv := range tracks {
-		t, _ := tv.(core.Obj)
-		if t == nil {
-			continue
+		if rec, ok := tv.(core.Obj); ok {
+			t := model.TrackFromObj(rec)
+			if t.ID == "" {
+				t.ID = id
+			}
+			out = append(out, t)
 		}
-		sig := core.Str(t["sig"])
-		seen := core.Str(t["auto_sig"])
+	}
+	return out
+}
+
+func autoScrapePickModels(tracks []model.Track, batch int) (candidates, markSeen []string) {
+	order := make(map[string]string, len(tracks))
+	for i := range tracks {
+		t := tracks[i]
+		order[t.ID] = t.Path + "|" + t.ID
+		sig := core.Str(t.Extra["sig"])
+		seen := core.Str(t.Extra["auto_sig"])
 		if seen == sig && seen != "" {
 			continue
 		}
@@ -428,16 +468,15 @@ func autoScrapePick(tracks core.Obj, batch int) (candidates, markSeen []string) 
 		// 多数曲目本来就有歌词、没有任何 issue，等于把平台请求量、NAS IO 和
 		// 前端视图重建都放大一遍。所以「文件变了但不需要处理」只推进 auto_sig
 		// 基线，不进候选。
-		if !AutoNeedsAction(t) {
-			markSeen = append(markSeen, id)
+		if !AutoNeedsActionTrack(t) {
+			markSeen = append(markSeen, t.ID)
 			continue
 		}
-		candidates = append(candidates, id)
+		candidates = append(candidates, t.ID)
 	}
-	// 顺序固定：tracks 是 map，遍历顺序随机，直接截断会让「每轮处理哪 batch 首」
-	// 不可预测，积压时部分曲目可能长期轮不到。按路径（再按 id）排序后截断。
+	// 顺序固定：按路径（再按 id）排序后截断，积压时不会长期轮不到某些曲目。
 	sort.Slice(candidates, func(i, j int) bool {
-		return trackOrderKey(tracks, candidates[i]) < trackOrderKey(tracks, candidates[j])
+		return order[candidates[i]] < order[candidates[j]]
 	})
 	if batch < 1 {
 		batch = 1

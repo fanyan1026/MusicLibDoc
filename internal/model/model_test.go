@@ -77,3 +77,28 @@ func TestTracksToObjRoundTrip(t *testing.T) {
 		t.Fatalf("TracksToObj 不应回写 Track：%q", tracks[0].Title)
 	}
 }
+
+func TestTrackFromObjAcceptsObjIssueSlice(t *testing.T) {
+	tr := TrackFromObj(core.Obj{"id": "t1", "issues": []core.Obj{{"code": "x", "level": "warn"}}})
+	if len(tr.Issues) != 1 || tr.Issues[0].Code != "x" {
+		t.Fatalf("[]Obj issues 未转换：%#v", tr.Issues)
+	}
+	if got := tr.ObjExact(); len(core.AsList(got["issues"])) != 1 {
+		t.Fatalf("ObjExact 丢了 issues：%v", got)
+	}
+}
+
+func TestTrackObjExactClearsTypedFieldsOnly(t *testing.T) {
+	tr := TrackFromObj(core.Obj{"id": "t1", "title": "旧", "manual": true})
+	tr.Title = ""
+	tr.Manual = false
+	if _, ok := tr.ObjExact()["title"]; ok {
+		t.Fatal("ObjExact 应删除清空的 title")
+	}
+	if _, ok := tr.ObjExact()["manual"]; ok {
+		t.Fatal("ObjExact 应删除清空的 manual")
+	}
+	if _, ok := tr.Obj()["title"]; !ok {
+		t.Fatal("Obj 仍应保留 raw 旧值以兼容旧调用方")
+	}
+}

@@ -102,19 +102,34 @@ func TrackFromObj(o core.Obj) Track {
 				t.Verify = map[string]any(m)
 			}
 		case "issues":
-			if arr, ok := v.([]interface{}); ok {
-				t.Issues = make([]Issue, 0, len(arr))
-				for _, iv := range arr {
-					if im, ok := iv.(core.Obj); ok {
-						t.Issues = append(t.Issues, IssueFromObj(im))
-					}
-				}
-			}
+			t.Issues = issuesFromAny(v)
 		default:
 			t.Extra[k] = v
 		}
 	}
 	return t
+}
+
+func issuesFromAny(v any) []Issue {
+	var arr []core.Obj
+	switch x := v.(type) {
+	case []interface{}:
+		arr = make([]core.Obj, 0, len(x))
+		for _, iv := range x {
+			if im, ok := iv.(core.Obj); ok {
+				arr = append(arr, im)
+			}
+		}
+	case []core.Obj:
+		arr = x
+	default:
+		return nil
+	}
+	out := make([]Issue, 0, len(arr))
+	for _, im := range arr {
+		out = append(out, IssueFromObj(im))
+	}
+	return out
 }
 
 func trackStringField(t *Track, k string, v any) bool {
@@ -276,4 +291,64 @@ func TracksFromObj(objs []core.Obj) []Track {
 		out = append(out, TrackFromObj(o))
 	}
 	return out
+}
+
+// SetExtra 写入未类型化字段；Extra 为 nil 时惰性初始化。
+func (t *Track) SetExtra(key string, value any) {
+	if t.Extra == nil {
+		t.Extra = map[string]any{}
+	}
+	t.Extra[key] = value
+}
+
+// ObjExact 与 Obj 的区别是：类型化字段被清空时，同时删除 raw 里的旧键。
+// 旧 Obj 保留 raw 是为了兼容历史调用方；typed 落库/合并必须用这个入口，
+// 否则把 Manual 改回 false 时 raw 里的 true 会被重新写出去。
+func (t Track) ObjExact() core.Obj {
+	o := t.Obj()
+	put := func(k string, v any) {
+		if v == nil || core.Str(v) == "" {
+			delete(o, k)
+		}
+	}
+	put("id", t.ID)
+	put("path", t.Path)
+	put("rel", t.Rel)
+	put("name", t.Name)
+	put("title", t.Title)
+	put("artist", t.Artist)
+	put("album", t.Album)
+	put("album_artist", t.AlbumArtist)
+	put("album_id", t.AlbumID)
+	put("artist_id", t.ArtistID)
+	put("album_dir", t.AlbumDir)
+	put("track_no", t.TrackNo)
+	put("disc_no", t.DiscNo)
+	put("year", t.Year)
+	put("lrc_path", t.LrcPath)
+	put("lrc_name", t.LrcName)
+	put("lrc_encoding", t.LrcEncoding)
+	put("status", t.Status)
+	if t.Duration == 0 {
+		delete(o, "duration")
+	}
+	if t.LrcLines == 0 {
+		delete(o, "lrc_lines")
+	}
+	if !t.Instrumental {
+		delete(o, "instrumental")
+	}
+	if !t.Manual {
+		delete(o, "manual")
+	}
+	if !t.Perfect {
+		delete(o, "perfect")
+	}
+	if t.Verify == nil {
+		delete(o, "verify")
+	}
+	if len(t.Issues) == 0 {
+		delete(o, "issues")
+	}
+	return o
 }
