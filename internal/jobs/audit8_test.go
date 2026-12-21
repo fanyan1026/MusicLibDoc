@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
 // exclude_dirs 变化必须能改变签名，否则 watch 会话不会重建。
@@ -24,16 +25,16 @@ func TestExcludeSigChanges(t *testing.T) {
 // 而不是直接判 unknown。
 func TestVerifySkipInstrumentalToggle(t *testing.T) {
 	rec := core.Obj{"id": "t1", "name": "某歌 (Instrumental)"}
-	off := checkTrack(rec, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.6, 0.85)
+	off := checkTrackWithRepo(rec, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.6, 0.85, library.Tracks)
 	if strings.Contains(core.Str(off["detail"]), "按曲目标记跳过") {
 		t.Fatalf("关闭跳过后仍在按纯音乐跳过：%v", off["detail"])
 	}
 	rec2 := core.Obj{"id": "t2", "name": "某歌", "instrumental": true}
-	skipped := checkTrack(rec2, core.Obj{}, 5, 2, 0.6, 0.85)
+	skipped := checkTrackWithRepo(rec2, core.Obj{}, 5, 2, 0.6, 0.85, library.Tracks)
 	if !strings.Contains(core.Str(skipped["detail"]), "按曲目标记跳过") {
 		t.Fatalf("默认应跳过并注明原因：%v", skipped["detail"])
 	}
-	notSkipped := checkTrack(rec2, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.6, 0.85)
+	notSkipped := checkTrackWithRepo(rec2, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.6, 0.85, library.Tracks)
 	if strings.Contains(core.Str(notSkipped["detail"]), "按曲目标记跳过") {
 		t.Fatalf("关闭跳过后不应再标记为纯音乐跳过：%v", notSkipped["detail"])
 	}

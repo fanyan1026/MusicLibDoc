@@ -121,7 +121,7 @@ func ApplyOrganizeTagBatch(inbox string, srcs []string, tb OrganizeTagBatch) (Or
 		}
 		if err != nil {
 			name := filepath.Base(src)
-			detail := tagDetail(err)
+			detail := TagDetail(err)
 			detail["name"] = name
 			res.Errors = append(res.Errors, name+"："+err.Error())
 			res.Items = append(res.Items, core.Obj{
@@ -153,4 +153,54 @@ func organizeTagBatchOne(inbox, src string) *TagEditFail {
 			Params: core.Obj{"name": base}, Status: 400}
 	}
 	return nil
+}
+
+// OrganizeTagCommand 修改单个待整理文件或已入库曲目的文本标签。
+type OrganizeTagCommand struct {
+	Src     string
+	Updates map[string]string
+	Cfg     core.Obj
+	// SyncIndex 在已入库曲目写完标签后刷新索引；待整理文件不调用。
+	SyncIndex func() error
+}
+
+// ApplyOrganizeTag 校验来源/格式并写标签；返回是否命中入库账本。
+func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
+	src := strings.TrimSpace(cmd.Src)
+	if src == "" {
+		return false, &TagEditFail{Status: 400, Code: "missing_src_path", Msg: "缺少文件路径"}
+	}
+	org, _ := cmd.Cfg["organize"].(core.Obj)
+	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	libTarget := IntakeTagTarget(src)
+	if inbox == "" && !libTarget {
+		return false, &TagEditFail{Status: 400, Code: "organize_inbox_unset", Msg: "待整理目录未设置"}
+	}
+	if !PathWithin(inbox, src) && !libTarget {
+		return false, &TagEditFail{Status: 400, Code: "organize_path_not_allowed",
+			Msg: "只允许修改「待整理」目录里的文件，或本应用入库过的曲目"}
+	}
+	st, err := os.Stat(src)
+	if err != nil || !st.Mode().IsRegular() {
+		return false, &TagEditFail{Status: 400, Code: "file_not_regular",
+			Msg: "文件不存在或不是普通文件", Params: core.Obj{"name": filepath.Base(src)}}
+	}
+	if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
+		return false, &TagEditFail{Status: 400, Code: "unsupported_audio_format",
+			Msg: "不是支持的音频格式", Params: core.Obj{"name": filepath.Base(src)}}
+	}
+	if len(cmd.Updates) == 0 {
+		return false, &TagEditFail{Status: 400, Code: "organize_tags_empty", Msg: "没有要写入的标签"}
+	}
+	if err := media.WriteAudioTags(src, cmd.Updates, nil, false); err != nil {
+		return false, &TagEditFail{Status: 500, Code: "tag_write_failed",
+			Msg: "写标签失败：" + err.Error(), Params: TagDetail(err)}
+	}
+	if libTarget && cmd.SyncIndex != nil {
+		if err := cmd.SyncIndex(); err != nil {
+			return true, &TagEditFail{Status: 500, Code: "tags_saved_index_failed",
+				Msg: "标签已写入，但曲库索引保存失败：" + err.Error(), Params: core.Obj{"detail": err.Error()}}
+		}
+	}
+	return libTarget, nil
 }

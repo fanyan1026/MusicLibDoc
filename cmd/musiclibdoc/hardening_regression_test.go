@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -337,10 +338,10 @@ func TestLocalLyricHelpersRejectOutsidePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := Obj{"path": audio, "lrc_path": outside}
-	if got := jobs.PreviewLocalLyric(rec); got != "" {
+	if got := jobs.PreviewLocalLyric(rec, library.Tracks); got != "" {
 		t.Fatalf("预览读到了音乐目录外歌词：%q", got)
 	}
-	if got := jobs.ReadVerifyBody(rec); got != "" {
+	if got := jobs.ReadVerifyBody(rec, library.Tracks); got != "" {
 		t.Fatalf("核对读到了音乐目录外歌词：%q", got)
 	}
 }

@@ -144,7 +144,7 @@ func TagWriteTarget(t core.Obj) (string, *TagEditFail) {
 // TagWriteTags 写文本标签与内嵌封面（media 层做 staging + 校验 + rename）。
 func TagWriteTags(path string, updates map[string]string, cover []byte) *TagEditFail {
 	if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
-		return &TagEditFail{Code: "tag_write_failed", Msg: "写标签失败 " + err.Error(), Params: tagDetail(err)}
+		return &TagEditFail{Code: "tag_write_failed", Msg: "写标签失败 " + err.Error(), Params: TagDetail(err)}
 	}
 	return nil
 }
@@ -267,7 +267,7 @@ func ApplyTagEditFields(rec core.Obj, updates map[string]string) {
 }
 
 // tagDetail 把 tagio 的行为契约错误翻译成 detail_code + 字段参数。
-func tagDetail(err error) core.Obj {
+func TagDetail(err error) core.Obj {
 	p := core.Obj{"detail": err.Error(), "detail_code": "tagio_error"}
 	if te := tagio.AsError(err); te != nil {
 		p["detail_code"] = "tagio_" + string(te.Kind)

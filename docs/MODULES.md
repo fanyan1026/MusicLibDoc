@@ -129,18 +129,18 @@ internal/<module>/
 - 歌词写入收口：`jobs.CommitLyrics` 统一“复检 → 人工标记合并 → `library.SaveBatch` → 缓存失效”，HTTP 保存/偏移与任务候选保存共用；
 - 标签/专辑元信息收口：逐首标签/封面写入、失败记账、字段回填、专辑 meta 构建/迁移移到 `app`；`server_album_tags.go` 524→326 行，`server_album_meta.go` 427→137 行；
 - 入库账本命令化：撤销、忽略、确认、改路径移到 `app`；`server_intake.go` 563→253 行；
-- 整理批量标签/配置/路径规则收口：`server_organize.go` 565→358 行；
+- 整理批量标签/配置/路径规则收口：`server_organize.go` 565→267 行；
 - Runtime 第一小步：`app.Service` 持有可注入的 `TrackRepository`，`NewWithTracks` 供后续 Runtime/测试隔离使用；
 - 类型化主链第一段：`library.TypedTrackRepository` 提供 `model.Track` 视图，`app.Tracks/Track` 优先走 typed 读取，`jobs.CommitLyrics` 走 typed 落库；JSON 形状不变；
 - Runtime 第二小步：`httpapi.Server` 持有可注入的 `TrackRepository`，歌词/媒体路由优先用 `s.repo()`；
 - 类型化生产者：`scanAnalyzer`/`scanJob` 的单曲结果改为 `model.Track`，writer 再转回 Obj，`ScanResult` 边界暂不变；
-- 扫描结果 typed：`ScanResult.Tracks` 改为 `[]model.Track`；`ObjTracks()` 保留 jobs/writer 的可变 Obj 兼容视图；
+- 扫描结果 typed：`ScanResult.Tracks` 改为 `[]model.Track`；`ObjTracks()` 只返回独立快照，修改不会回写 `Tracks`；
 - Runtime 第三小步：`httpapi.Server` 持有可注入的 `jobs.Manager`，HTTP 生产代码不再直接抓 `jobs.Default`；
 - 任务族方法化：扫描/修复/下载/自动/无损/CUE/整理/地区/元数据/重试/继续入口都增加 `Manager` 方法，HTTP 全部走注入的 Manager；包级 `Start*` 仅留兼容；
 - 自动刮削链路：`RunAutoScrapeCycle`/扫描阶段/自动任务启动/超时 markZombie 走同一 Manager；
 - 任务归属：`NewJob` 拆为 `(*Manager).NewJob`，`Start*` 方法用所属 Manager 创建任务；包级 `NewJob`/`Start*` 仅留 Default 兼容；
 - watcher：`StartMusicWatcher`/监听会话/补扫循环/watch 扫描共用注入的 Manager；`RequestCancel` 用任务 owner 出队；
-- Runtime 注入完成：生产路径不再直接依赖 `jobs.Default`；HTTP handler 走 `Server.repo()`，jobs 运行链走 `Job.tracks()`/`Manager.Tracks`；`library.Tracks` 只剩默认回退/纯预览 helper；
+- Runtime 注入完成：生产路径不再直接依赖 `jobs.Default`；HTTP handler 走 `Server.repo()`，jobs 运行链走 `Job.tracks()`/`Manager.Tracks`；`library.Tracks` 只剩服务默认回退；`ReadVerifyBody`/`PreviewLocalLyric` 必须显式传入仓储；
 - 门禁：`check_module_deps.py` 改为 `LAYERS` 分层（只允许同层/更低层）；CI Linux 补跑 `go test -race` 覆盖 jobs/scan/store/httpapi。
 
 兼容层函数已清零，只剩两个只含说明的占位文件；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。

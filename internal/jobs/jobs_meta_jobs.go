@@ -164,7 +164,7 @@ func (m *Manager) StartAlbumPreview(req core.Obj, title string) *Job {
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
-		res, err := previewAlbumDownloadWithCfg(cfg, albumID, forceAll)
+		res, err := previewAlbumDownloadWithRepo(cfg, albumID, forceAll, m.repo())
 		if err != nil {
 			params := core.DetailParams(err)
 			j.SetStageC("失败", err.Error(), "album_preview_error", params)
@@ -304,7 +304,7 @@ func (r *verifyRun) verifyOne(i int, id string) {
 	// 原地改的，先 CopyObj 会把这条结论丢掉，三方合并时又按「任务没改
 	// 这个字段」回退库里的旧值。
 	base := core.CopyObj(rec)
-	res := checkTrack(rec, r.cfg, 5, 2, 0.3, 0.55)
+	res := checkTrackWithRepo(rec, r.cfg, 5, 2, 0.3, 0.55, r.j.tracks())
 	if b, ok := res["instrumental"].(bool); ok && b {
 		rec["instrumental"] = true
 		if core.Str(rec["instrumental_by"]) == "" {

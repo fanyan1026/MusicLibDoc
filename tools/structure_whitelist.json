@@ -59,10 +59,6 @@
       "lines": 61,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_organize.go:handleOrganizePreview": {
-      "lines": 97,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server_regions.go:handleRegionForget": {
       "lines": 65,
       "why": "历史巨型函数，待按步骤拆分"
@@ -177,14 +173,6 @@
     },
     "internal/store/repo_sqlite.go:Load": {
       "lines": 80,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/preview.go:previewAlbumDownloadWithCfg": {
-      "lines": 90,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/verify.go:checkTrack": {
-      "lines": 92,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/httpapi/server.go:migrateAlbumMetaAfterReidWithRepo": {

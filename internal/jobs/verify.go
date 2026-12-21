@@ -116,9 +116,9 @@ func BodyMentionsPy(text, word string) bool {
 	return strings.Contains(verifyNormBody(verifyBodyText(text)), w)
 }
 
-func ReadVerifyBody(rec core.Obj) string {
+func ReadVerifyBody(rec core.Obj, repo library.TrackRepository) string {
 	p := core.Str(rec["lrc_path"])
-	if p == "" || !library.Tracks.LrcPathOK(rec) {
+	if p == "" || !repo.LrcPathOK(rec) {
 		return ""
 	}
 	raw, err := core.ReadRaw(p)
@@ -132,25 +132,27 @@ func pyRound(x float64) int {
 	return int(math.RoundToEven(x))
 }
 
-// checkTrack 等价 verify.check_track（含 status/detail 文案）。
-func checkTrack(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64) core.Obj {
+func checkTrackWithRepo(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64, repo library.TrackRepository) core.Obj {
 	id, name := core.Str(rec["id"]), core.Str(rec["name"])
-	base := func(status, detail string, sim float64, source string) core.Obj {
-		return core.Obj{"id": id, "name": name, "status": status, "detail": detail,
-			"sim": sim, "source": source}
+	local := ReadVerifyBody(rec, repo)
+	if out, ok := verifyLocalPrecheck(rec, cfg, id, name, local); ok {
+		return out
 	}
-	// instrumental 来自文件名/标题的启发式，可能把录音室版误标。默认跳过，
-	// 但设置里可关闭；跳过时在 detail 里写清原因，别让用户以为核对过。
+	return verifyRemote(rec, cfg, local, id, name, limitPer, topN, low, mid)
+}
+
+// verifyLocalPrecheck 处理纯音乐与本地歌词不足两类无需联网的情况。
+func verifyLocalPrecheck(rec, cfg core.Obj, id, name, local string) (core.Obj, bool) {
 	skipInstr := true
 	if v, ok := cfg["verify_skip_instrumental"].(bool); ok {
 		skipInstr = v
 	}
 	if b, ok := rec["instrumental"].(bool); ok && b && skipInstr {
-		return core.Obj{"id": id, "name": name, "status": "unknown",
-			"detail": "纯音乐（按曲目标记跳过核对；若为误标，可在设置里关闭「核对时跳过纯音乐」）",
-			"sim":    0.0, "source": "", "instrumental": true}
+		out := verifyBase(id, name, "unknown",
+			"纯音乐（按曲目标记跳过核对；若为误标，可在设置里关闭「核对时跳过纯音乐」）", 0, "")
+		out["instrumental"] = true
+		return out, true
 	}
-	local := ReadVerifyBody(rec)
 	n := 0
 	for _, l := range strings.Split(local, "\n") {
 		if strings.TrimSpace(l) != "" {
@@ -158,17 +160,26 @@ func checkTrack(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64
 		}
 	}
 	if local == "" || n < 3 {
-		return base("unknown", "本地歌词为空或不足 3 句，无法核对", 0, "")
+		return verifyBase(id, name, "unknown", "本地歌词为空或不足 3 句，无法核对", 0, ""), true
 	}
 	first := ""
 	if lines := strings.Split(strings.TrimSpace(local), "\n"); len(lines) > 0 {
 		first = strings.TrimSpace(lines[0])
 	}
 	if vNoiseRe.MatchString(first) || len(VerifyLyricLines(local)) == 0 {
-		return core.Obj{"id": id, "name": name, "status": "unknown",
-			"detail": "本地是纯音乐占位歌词（只有制作名单），无需核对", "sim": 0.0,
-			"source": "", "instrumental": true}
+		out := verifyBase(id, name, "unknown", "本地是纯音乐占位歌词（只有制作名单），无需核对", 0, "")
+		out["instrumental"] = true
+		return out, true
 	}
+	return nil, false
+}
+
+func verifyBase(id, name, status, detail string, sim float64, source string) core.Obj {
+	return core.Obj{"id": id, "name": name, "status": status, "detail": detail,
+		"sim": sim, "source": source}
+}
+
+func verifyRemote(rec, cfg core.Obj, local, id, name string, limitPer, topN int, low, mid float64) core.Obj {
 	if limitPer <= 0 {
 		limitPer = 5
 	}
@@ -211,17 +222,17 @@ func checkTrack(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64
 		}
 	}
 	if best == nil {
-		return base("unknown", fmt.Sprintf("平台没有找到带时间轴的匹配歌词（或匹配度不足 %d）", minScore), 0, "")
+		return verifyBase(id, name, "unknown", fmt.Sprintf("平台没有找到带时间轴的匹配歌词（或匹配度不足 %d）", minScore), 0, "")
 	}
 	pct := pyRound(best.sim * 100)
 	if best.sim < low {
-		return base("wrong", fmt.Sprintf("与平台歌词「%s」（%s）相似度仅 %d%%，很可能不是这首歌的歌词",
+		return verifyBase(id, name, "wrong", fmt.Sprintf("与平台歌词「%s」（%s）相似度仅 %d%%，很可能不是这首歌的歌词",
 			best.title, best.source, pct), best.sim, best.source)
 	}
 	if best.sim < mid {
-		return base("warn", fmt.Sprintf("与平台歌词「%s」（%s）相似度 %d%%，疑似版本不同或错配，建议听一遍确认",
+		return verifyBase(id, name, "warn", fmt.Sprintf("与平台歌词「%s」（%s）相似度 %d%%，疑似版本不同或错配，建议听一遍确认",
 			best.title, best.source, pct), best.sim, best.source)
 	}
-	return base("ok", fmt.Sprintf("与平台歌词「%s」（%s）相似度 %d%%",
+	return verifyBase(id, name, "ok", fmt.Sprintf("与平台歌词「%s」（%s）相似度 %d%%",
 		best.title, best.source, pct), best.sim, best.source)
 }

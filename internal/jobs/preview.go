@@ -70,9 +70,9 @@ func previewCachePut(key string, val core.Obj) {
 	previewCache.m[key] = previewCacheEntry{at: time.Now(), val: core.CloneObj(val)}
 }
 
-// previewAlbumDownloadWithCfg 生成整张专辑的下载差异预览。cfg 可携带带任务
+// previewAlbumDownloadWithRepo 生成整张专辑的下载差异预览。cfg 可携带带任务
 // context 的配置：逐首检索平台歌词时绑定任务 ctx，取消任务能中断在途请求。
-func previewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (core.Obj, error) {
+func previewAlbumDownloadWithRepo(cfg core.Obj, albumID string, forceAll bool, repo library.TrackRepository) (core.Obj, error) {
 	if strings.TrimSpace(albumID) == "" {
 		return nil, errors.New("缺少 album_id")
 	}
@@ -82,16 +82,28 @@ func previewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 	}
 	allMeta := albummeta.LoadAlbumMeta()
 	meta := match.AlbumMetaFor(allMeta, albumID)
-	songs := core.AsList(meta["songs"])
-	state := core.Str(meta["state"])
-	matched := len(songs) > 0 && state != "none" && state != "review"
-
 	cacheKey := previewCacheKey(albumID, forceAll, cfg)
 	if v, ok := previewCacheGet(cacheKey); ok {
 		v["cached"] = true
 		return v, nil
 	}
+	base, matched := previewBase(albumID, tracks, meta)
+	if !matched {
+		base["message"] = "这张专辑还没有匹配平台专辑"
+		return base, nil
+	}
+	items := previewItems(tracks, cfg, allMeta, meta, forceAll, repo)
+	base["items"] = items
+	base["counts"] = previewCounts(items)
+	previewCachePut(cacheKey, base)
+	return base, nil
+}
 
+// previewBase 组装专辑级展示字段；matched=false 时调用方只返回提示。
+func previewBase(albumID string, tracks []core.Obj, meta core.Obj) (core.Obj, bool) {
+	songs := core.AsList(meta["songs"])
+	state := core.Str(meta["state"])
+	matched := len(songs) > 0 && state != "none" && state != "review"
 	first := tracks[0]
 	albumName := core.Str(meta["name"])
 	if albumName == "" {
@@ -100,8 +112,6 @@ func previewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 	if albumName == "" {
 		albumName = core.Str(first["album"])
 	}
-	// 优先真实演唱者标签：album_artist 可能是兜底的「其他/未知」，
-	// 预览标题写着「其他」会很突兀。
 	artist := core.Str(first["artist"])
 	if artist == "" {
 		artist = core.Str(first["album_artist"])
@@ -110,15 +120,17 @@ func previewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 		"ok": true, "album_id": albumID, "album_name": albumName, "artist": artist,
 		"matched": matched, "state": state, "tracks": len(tracks),
 	}
-	if !matched {
-		base["message"] = "这张专辑还没有匹配平台专辑"
-		return base, nil
+	if matched {
+		base["platform"] = core.Obj{
+			"source": core.Str(meta["source"]), "id": core.Str(meta["id"]), "name": core.Str(meta["name"]),
+			"songs_total": len(songs), "manual": meta["manual"] == true,
+		}
 	}
-	base["platform"] = core.Obj{
-		"source": core.Str(meta["source"]), "id": core.Str(meta["id"]), "name": core.Str(meta["name"]),
-		"songs_total": len(songs), "manual": meta["manual"] == true,
-	}
+	return base, matched
+}
 
+// previewItems 并发生成逐曲预览；每首独立 recover，单首失败不影响整张专辑。
+func previewItems(tracks []core.Obj, cfg core.Obj, allMeta, meta core.Obj, forceAll bool, repo library.TrackRepository) []core.Obj {
 	items := make([]core.Obj, len(tracks))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
@@ -129,16 +141,18 @@ func previewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			defer store.RecoverLog("整理预览", nil)
-			items[i] = previewOneTrack(tracks[i], cfg, allMeta, meta, forceAll)
+			items[i] = previewOneTrackWithRepo(tracks[i], cfg, allMeta, meta, forceAll, repo)
 		}(i)
 	}
 	wg.Wait()
+	return items
+}
 
+func previewCounts(items []core.Obj) core.Obj {
 	counts := core.Obj{"total": len(items), "missing": 0, "download": 0, "cover": 0,
 		"skip": 0, "similar_skip": 0, "locked": 0, "no_candidate": 0}
 	for _, it := range items {
-		switch core.Str(it["status"]) {
-		case "missing":
+		if core.Str(it["status"]) == "missing" {
 			counts["missing"] = core.NumOr(counts["missing"], 0) + 1
 		}
 		switch core.Str(it["action"]) {
@@ -157,16 +171,13 @@ func previewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 			counts["no_candidate"] = core.NumOr(counts["no_candidate"], 0) + 1
 		}
 	}
-	base["items"] = items
-	base["counts"] = counts
-	previewCachePut(cacheKey, base)
-	return base, nil
+	return counts
 }
 
-func PreviewLocalLyric(track core.Obj) string {
+func PreviewLocalLyric(track core.Obj, repo library.TrackRepository) string {
 	// 预览必须读完整 .lrc：readVerifyBody 会剥掉时间轴和元数据，只适合正文核对。
 	p := core.Str(track["lrc_path"])
-	if p == "" || !library.Tracks.LrcPathOK(track) {
+	if p == "" || !repo.LrcPathOK(track) {
 		return ""
 	}
 	raw, err := core.ReadRaw(p)
@@ -181,6 +192,7 @@ type trackPreview struct {
 	item     core.Obj
 	track    core.Obj
 	forceAll bool
+	repo     library.TrackRepository
 	hasLrc   bool
 	locked   bool
 	local    string
@@ -188,8 +200,8 @@ type trackPreview struct {
 	lines    int
 }
 
-func previewOneTrack(track core.Obj, cfg core.Obj, allMeta, albumMeta core.Obj, forceAll bool) core.Obj {
-	pv := newTrackPreview(track, forceAll)
+func previewOneTrackWithRepo(track core.Obj, cfg core.Obj, allMeta, albumMeta core.Obj, forceAll bool, repo library.TrackRepository) core.Obj {
+	pv := newTrackPreview(track, forceAll, repo)
 	if b, _ := track["instrumental"].(bool); b {
 		pv.mark("instrumental", "instrumental", "纯音乐，跳过", "instrumental_skip")
 		return pv.item
@@ -219,13 +231,13 @@ func previewOneTrack(track core.Obj, cfg core.Obj, allMeta, albumMeta core.Obj, 
 }
 
 // newTrackPreview 建基础条目：槽位缺失是默认结论，后面按实际情况覆盖。
-func newTrackPreview(track core.Obj, forceAll bool) *trackPreview {
+func newTrackPreview(track core.Obj, forceAll bool, repo library.TrackRepository) *trackPreview {
 	name := core.Str(track["name"])
 	if name == "" {
 		name = core.Str(track["title"])
 	}
 	return &trackPreview{
-		track: track, forceAll: forceAll,
+		track: track, forceAll: forceAll, repo: repo,
 		item: core.Obj{"id": core.Str(track["id"]), "name": name, "path": core.Str(track["path"]),
 			"lrc_path": core.Str(track["lrc_path"]), "status": "missing", "action": "no_slot",
 			"reason": "平台曲目表没有对应槽位", "reason_code": "album_slot_missing"},
@@ -251,7 +263,7 @@ func (pv *trackPreview) scanLocal() {
 	pv.hasLrc = core.Str(pv.track["lrc_path"]) != ""
 	if pv.hasLrc {
 		pv.item["status"] = "existing"
-		pv.local = PreviewLocalLyric(pv.track)
+		pv.local = PreviewLocalLyric(pv.track, pv.repo)
 	}
 	pv.locked = fix.LyricLocked(pv.track)
 	if pv.hasLrc {

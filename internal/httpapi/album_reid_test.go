@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -202,7 +203,7 @@ func reidMetaOf(t *testing.T, artistChanged bool) core.Obj {
 	recs := []core.Obj{{
 		"id": "t1", "album_id": "new-album", "album_name": "新名", "album_artist": "新艺人",
 	}}
-	migrateAlbumMetaAfterReid(reid, "新名", artistChanged, recs)
+	migrateAlbumMetaAfterReidWithRepo(library.Tracks, reid, "新名", artistChanged, recs)
 	metas := albummeta.LoadAlbumMeta()
 	m, ok := metas["new-album"].(core.Obj)
 	if !ok {
@@ -265,7 +266,7 @@ func splitReidMetas(t *testing.T, oldN, newN int) (core.Obj, core.Obj) {
 	t.Helper()
 	useTempLibrary(t)
 	seedSplitReidDB(t, oldN, newN)
-	migrateAlbumMetaAfterReid(map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
+	migrateAlbumMetaAfterReidWithRepo(library.Tracks, map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
 	metas := albummeta.LoadAlbumMeta()
 	newMeta, ok := metas["new-album"].(core.Obj)
 	if !ok {
@@ -327,7 +328,7 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 	t.Run("改回原名映射搬回不丢", func(t *testing.T) {
 		useTempLibrary(t)
 		seedSplitReidDB(t, 5, 5)
-		migrateAlbumMetaAfterReid(map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
+		migrateAlbumMetaAfterReidWithRepo(library.Tracks, map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
 		if err := store.DbChange(func(_ core.Obj, ch *store.Change) {
 			ch.DropTable("tracks")
 			for i := 0; i < 10; i++ {
@@ -337,7 +338,7 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		migrateAlbumMetaAfterReid(map[string]map[string]bool{"new-album": {"old-album": true}}, "旧名", false, nil)
+		migrateAlbumMetaAfterReidWithRepo(library.Tracks, map[string]map[string]bool{"new-album": {"old-album": true}}, "旧名", false, nil)
 		metas := albummeta.LoadAlbumMeta()
 		oldMeta, ok := metas["old-album"].(core.Obj)
 		if !ok || core.Str(oldMeta["id"]) != "平台id" || core.Str(oldMeta["cover"]) == "" {

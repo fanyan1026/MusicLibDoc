@@ -418,9 +418,9 @@ func TrackSig(path string, lrcSig []interface{}, cfg Obj) []interface{} {
 }
 
 type ScanResult struct {
+	// Tracks 是扫描结果的唯一数据源；ObjTracks 只提供独立快照，不再暴露
+	// 可回写 Tracks 的可变兼容视图。
 	Tracks []model.Track
-	// legacyTracks 保持 jobs/writer 现有的可变 map 语义；Tracks 是类型化视图。
-	legacyTracks []Obj
 	// ChangedIDs 是本次扫描相对旧库需要写回 SQLite 的曲目 ID（未复用 + 收尾变更）。
 	ChangedIDs map[string]bool
 	Orphans    []string

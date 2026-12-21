@@ -42,7 +42,6 @@ func (w scanWriter) Write(in writerInput) ScanResult {
 	orphans := unpairedLrcs(in.discovery.lrc, in.UsedLrc)
 	res := ScanResult{
 		Tracks:       modelTracks(in.Tracks),
-		legacyTracks: in.Tracks,
 		ChangedIDs:   changedIDs,
 		Orphans:      orphans,
 		BadRoots:     in.discovery.badRoots,

@@ -101,10 +101,6 @@ func albumMetaWithoutPlatform(meta core.Obj) core.Obj {
 // 注意：旧元数据为空（这张专辑还没匹配过）时绝不凭空写 manual=true——
 // 用户改个正确名字往往正是为了让它能匹配上，标了 manual 反而永远跳过。
 // 失败只记日志不阻断响应——标签已写进文件，元数据可由用户重新确认。
-func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string, artistChanged bool, recs []core.Obj) {
-	migrateAlbumMetaAfterReidWithRepo(library.Tracks, reid, albumName, artistChanged, recs)
-}
-
 func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[string]map[string]bool, albumName string, artistChanged bool, recs []core.Obj) {
 	if len(reid) == 0 {
 		return

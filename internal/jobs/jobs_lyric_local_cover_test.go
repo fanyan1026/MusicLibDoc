@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -39,20 +40,20 @@ func TestPreviewLocalLyric(t *testing.T) {
 	}
 
 	track := core.Obj{"id": "t1", "path": audio, "lrc_path": lrc}
-	got := PreviewLocalLyric(track)
+	got := PreviewLocalLyric(track, library.Tracks)
 	if !strings.Contains(got, "你好") || !strings.Contains(got, "世界") {
 		t.Fatalf("预览应返回完整 .lrc 正文：%q", got)
 	}
 
 	// 没有歌词路径 / 路径在音乐目录外 → 空串，不读文件
-	if got := PreviewLocalLyric(core.Obj{"path": audio}); got != "" {
+	if got := PreviewLocalLyric(core.Obj{"path": audio}, library.Tracks); got != "" {
 		t.Fatalf("没有 lrc_path 应返回空：%q", got)
 	}
 	outside := filepath.Join(t.TempDir(), "outside.lrc")
 	if err := os.WriteFile(outside, []byte("[00:01.00]越界"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := PreviewLocalLyric(core.Obj{"path": audio, "lrc_path": outside}); got != "" {
+	if got := PreviewLocalLyric(core.Obj{"path": audio, "lrc_path": outside}, library.Tracks); got != "" {
 		t.Fatalf("库外歌词不应读出：%q", got)
 	}
 }
@@ -118,13 +119,13 @@ func TestPreviewOneTrackEarlyBranches(t *testing.T) {
 	dir := libraryWithMusicDir(t)
 
 	// 纯音乐：直接跳过
-	item := previewOneTrack(core.Obj{"id": "t1", "name": "a.flac", "instrumental": true}, core.Obj{}, core.Obj{}, core.Obj{}, false)
+	item := previewOneTrackWithRepo(core.Obj{"id": "t1", "name": "a.flac", "instrumental": true}, core.Obj{}, core.Obj{}, core.Obj{}, false, library.Tracks)
 	if item["status"] != "instrumental" || item["reason_code"] != "instrumental_skip" {
 		t.Fatalf("纯音乐分支错误：%v", item)
 	}
 
 	// 没有平台曲目表 → no_slot，不按歌名换源
-	item = previewOneTrack(core.Obj{"id": "t2", "title": "晴天"}, core.Obj{}, core.Obj{}, core.Obj{}, false)
+	item = previewOneTrackWithRepo(core.Obj{"id": "t2", "title": "晴天"}, core.Obj{}, core.Obj{}, core.Obj{}, false, library.Tracks)
 	if item["action"] != "no_slot" || item["reason_code"] != "album_slot_missing" {
 		t.Fatalf("无槽位分支错误：%v", item)
 	}
@@ -142,7 +143,7 @@ func TestPreviewOneTrackEarlyBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 	locked := core.Obj{"id": "t3", "name": "b.flac", "path": audio, "lrc_path": lrc, "perfect": true}
-	item = previewOneTrack(locked, core.Obj{}, core.Obj{}, core.Obj{}, false)
+	item = previewOneTrackWithRepo(locked, core.Obj{}, core.Obj{}, core.Obj{}, false, library.Tracks)
 	if item["status"] != "locked" || item["action"] != "locked" {
 		t.Fatalf("锁定分支错误：%v", item)
 	}

@@ -23,3 +23,12 @@ func TestScanResultTypedTracksView(t *testing.T) {
 		t.Fatalf("空结果应返回空切片：%#v", empty)
 	}
 }
+
+func TestScanResultObjTracksIsSnapshot(t *testing.T) {
+	res := ScanResult{Tracks: modelTracks([]Obj{{"id": "t1", "title": "晴天"}})}
+	objs := res.ObjTracks()
+	objs[0]["title"] = "改过的"
+	if res.Tracks[0].Title != "晴天" {
+		t.Fatalf("ObjTracks 不应回写 Tracks：%q", res.Tracks[0].Title)
+	}
+}

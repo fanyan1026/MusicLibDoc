@@ -4,7 +4,6 @@ package httpapi
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
-	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -60,37 +58,8 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]core.Obj, 0, len(res.Items))
-	for _, it := range res.Items {
-		// 逐曲目复查 ACL：目录放行不代表目录内每个子项都可读（跨授权子目录）。
-		if it.Src != "" && !aclAllows(r, it.Src) {
-			continue
-		}
-		// filepath.Base("") 会返回 "."，随行文件为空时必须留空，
-		// 否则前端会显示「随行：歌词 . · 封面 .」。
-		lyric, cover := "", ""
-		if it.Lyric != "" {
-			lyric = filepath.Base(it.Lyric)
-		}
-		if it.Cover != "" {
-			cover = filepath.Base(it.Cover)
-		}
-		items = append(items, core.Obj{
-			"src": it.Src, "dst": it.Dst, "dir": it.DstDir, "name": it.DstName,
-			"ext": it.Ext, "conflict": it.Conflict, "verdict": it.Verdict,
-			"reason": it.Reason, "quality": it.Quality, "target_quality": it.TargetQuality,
-			"title": it.Title, "artist": it.Artist, "album_artist": it.AlbumArtist, "album": it.Album,
-			"track": it.Track, "disc": it.Disc, "year": it.Year,
-			"category": it.Category, "size": it.Size, "duration": it.Duration,
-			"notes": it.Notes, "dir_hint": it.DirHint, "reused": it.ReusedDir,
-			"blocked": it.Blocked,
-			// 随行文件：只报「有没有」，不把待整理目录里的文件名塞进预览。
-			"lyric": lyric,
-			"cover": cover,
-			"warn":  it.Conflict == "" && (len(it.Notes) > 0 || it.DirHint != ""),
-		})
-	}
-	summary := organize.Summarize(res.Items)
+	items := app.OrganizePreviewItems(res.Items, func(p string) bool { return aclAllows(r, p) })
+	summary := app.OrganizePreviewSummary(res)
 	// 只读访客只给展示字段：绝对路径换成文件名/目录名，规划结果本身照常可见。
 	for i, it := range items {
 		items[i] = maskViewerPaths(r, it, "src", "dst", "dir")
@@ -107,17 +76,8 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		"template":  res.Template,
 		"overwrite": res.Overwrite,
 		"items":     items,
-		"summary": core.Obj{
-			"total":       summary.Total,
-			"ready":       summary.Ready,
-			"warned":      summary.Warned,
-			"conflicts":   summary.Conflicts,
-			"uncertain":   summary.Uncertain,
-			"inbox_total": res.Total,
-			"limit":       res.Limit,
-			"truncated":   res.Truncated(),
-		},
-		"warnings": warnings,
+		"summary":   summary,
+		"warnings":  warnings,
 	})
 }
 
@@ -126,29 +86,8 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleOrganizeStyle(w http.ResponseWriter, r *http.Request) {
 	// 纯只读：只读配置和曲库路径反推库形状，不写任何东西，前端也用 GET 拉取。
 	// 不要给它加 RequireWrite——那会让设置页的「命名风格」下拉直接 405。
-	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(core.Obj)
-	root := strings.TrimSpace(core.Str(org["root"]))
-	var tracks store.Obj
-	store.DbRead(func(db core.Obj) { tracks = store.DbTracks(db) })
-	paths := make([]string, 0, len(tracks))
-	for _, raw := range tracks {
-		t, ok := raw.(core.Obj)
-		if !ok {
-			continue
-		}
-		if p := strings.TrimSpace(core.Str(t["path"])); p != "" {
-			paths = append(paths, p)
-		}
-	}
-	out := core.Obj{
-		"presets": organize.Presets(),
-		"root":    viewerPath(r, root),
-		"tracks":  len(paths),
-	}
-	if g, ok := organize.DetectTemplate(paths, root); ok {
-		out["detected"] = g
-	}
+	out := app.OrganizeStyle()
+	out["root"] = viewerPath(r, core.Str(out["root"]))
 	WriteJSON(w, 200, out)
 }
 
@@ -213,50 +152,20 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "missing_src_path", "缺少文件路径", nil)
 		return
 	}
-	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(core.Obj)
-	inbox := strings.TrimSpace(core.Str(org["inbox"]))
-	libTarget := intakeTagTarget(src)
-	if inbox == "" && !libTarget {
-		WriteErrC(w, 400, "organize_inbox_unset", "待整理目录未设置", nil)
-		return
-	}
-	if !pathWithin(inbox, src) && !libTarget {
-		WriteErrC(w, 400, "organize_path_not_allowed", "只允许修改「待整理」目录里的文件，或本应用入库过的曲目", nil)
-		return
-	}
-	st, err := os.Stat(src)
-	if err != nil || !st.Mode().IsRegular() {
-		WriteErrC(w, 400, "file_not_regular", "文件不存在或不是普通文件", core.Obj{"name": filepath.Base(src)})
-		return
-	}
-	if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
-		WriteErrC(w, 400, "unsupported_audio_format", "不是支持的音频格式", core.Obj{"name": filepath.Base(src)})
-		return
-	}
 	updates := map[string]string{}
 	for _, k := range []string{"title", "artist", "album", "album_artist", "year", "track", "disc", "genre"} {
 		if v, ok := body[k]; ok {
 			updates[k] = strings.TrimSpace(core.Str(v))
 		}
 	}
-	if len(updates) == 0 {
-		WriteErrC(w, 400, "organize_tags_empty", "没有要写入的标签", nil)
+	cfg := store.LoadConfig()
+	libTarget, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
+		Src: src, Updates: updates, Cfg: cfg,
+		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
+	})
+	if fail != nil {
+		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
 		return
-	}
-	if err := media.WriteAudioTags(src, updates, nil, false); err != nil {
-		WriteErrC(w, 500, "tag_write_failed", "写标签失败："+err.Error(), tagDetail(err))
-		return
-	}
-	// 「最近入库」里的曲目已经进了曲库索引：文件标签写完后必须同步刷新索引，
-	// 否则工作台列表仍按旧索引回填标题/歌手/专辑，看着像没改成功。
-	// 待整理目录里的文件不在曲库，不需要同步。
-	if libTarget {
-		if err := syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()); err != nil {
-			WriteErrC(w, 500, "tags_saved_index_failed",
-				"标签已写入，但曲库索引保存失败："+err.Error(), core.Obj{"detail": err.Error()})
-			return
-		}
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "src": viewerPath(r, src), "in_library": libTarget})
 }
@@ -264,10 +173,6 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 // syncLibraryIndexAfterOrganizeTags 按文件当前标签重建该曲目的索引记录。
 // 走和单曲复检同一条读取口径，避免只改 title 却把 album/artist 留在旧值；
 // 专辑名/专辑艺人变化时再按扫描口径整组重算 album_id，并迁移专辑元数据。
-func syncLibraryIndexAfterOrganizeTags(src string, cfg core.Obj) error {
-	return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, library.Tracks)
-}
-
 func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg core.Obj, repo library.TrackRepository) error {
 	all := repo.List()
 	var cur core.Obj

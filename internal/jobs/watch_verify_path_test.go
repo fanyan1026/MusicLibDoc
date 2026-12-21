@@ -17,6 +17,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -387,10 +388,10 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 	}
 
 	rec := core.Obj{"id": "t1", "name": "歌", "title": "歌", "path": filepath.Join(lib, "a.flac"), "lrc_path": lrc}
-	if got := ReadVerifyBody(rec); got != "第一句\n第二句\n第三句" {
+	if got := ReadVerifyBody(rec, library.Tracks); got != "第一句\n第二句\n第三句" {
 		t.Fatalf("应读出正文，实际 %q", got)
 	}
-	if got := ReadVerifyBody(core.Obj{"id": "t1", "path": filepath.Join(lib, "a.flac")}); got != "" {
+	if got := ReadVerifyBody(core.Obj{"id": "t1", "path": filepath.Join(lib, "a.flac")}, library.Tracks); got != "" {
 		t.Fatalf("没有 lrc_path 应返回空，实际 %q", got)
 	}
 	// 歌词在库外：不允许读（防止被 path 字段带出任意文件）。
@@ -398,17 +399,17 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 	if err := os.WriteFile(outsideLrc, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := ReadVerifyBody(core.Obj{"path": filepath.Join(lib, "a.flac"), "lrc_path": outsideLrc}); got != "" {
+	if got := ReadVerifyBody(core.Obj{"path": filepath.Join(lib, "a.flac"), "lrc_path": outsideLrc}, library.Tracks); got != "" {
 		t.Fatalf("库外歌词不应读取，实际 %q", got)
 	}
 
 	// 纯音乐标记：默认跳过核对并说明原因。
-	out := checkTrack(core.Obj{"id": "i1", "name": "inst", "instrumental": true}, core.Obj{}, 5, 2, 0.3, 0.55)
+	out := checkTrackWithRepo(core.Obj{"id": "i1", "name": "inst", "instrumental": true}, core.Obj{}, 5, 2, 0.3, 0.55, library.Tracks)
 	if core.Str(out["status"]) != "unknown" || out["instrumental"] != true {
 		t.Fatalf("纯音乐应跳过核对：%#v", out)
 	}
 	// 关掉该开关后要真的去核对（这里本地歌词不足 3 句 → 无法核对）。
-	out = checkTrack(core.Obj{"id": "i1", "instrumental": true}, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.3, 0.55)
+	out = checkTrackWithRepo(core.Obj{"id": "i1", "instrumental": true}, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.3, 0.55, library.Tracks)
 	if core.Str(out["status"]) != "unknown" || out["instrumental"] != nil {
 		t.Fatalf("关闭开关后应走正常核对流程：%#v", out)
 	}
@@ -420,7 +421,7 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	short["lrc_path"] = shortLrc
-	out = checkTrack(short, core.Obj{}, 5, 2, 0.3, 0.55)
+	out = checkTrackWithRepo(short, core.Obj{}, 5, 2, 0.3, 0.55, library.Tracks)
 	if core.Str(out["status"]) != "unknown" {
 		t.Fatalf("不足 3 句应无法核对：%#v", out)
 	}
@@ -432,14 +433,14 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	placeholder["lrc_path"] = phLrc
-	out = checkTrack(placeholder, core.Obj{}, 5, 2, 0.3, 0.55)
+	out = checkTrackWithRepo(placeholder, core.Obj{}, 5, 2, 0.3, 0.55, library.Tracks)
 	if out["instrumental"] != true {
 		t.Fatalf("占位歌词应判为纯音乐：%#v", out)
 	}
 
 	// 有本地歌词但所有平台都关掉：必须明确「平台没找到」，不能给 ok。
 	cfg := core.Obj{"providers": core.Obj{"netease": false, "qq": false}, "lrclib": core.Obj{"enabled": false}}
-	out = checkTrack(rec, cfg, 0, 0, 0.3, 0.55)
+	out = checkTrackWithRepo(rec, cfg, 0, 0, 0.3, 0.55, library.Tracks)
 	if core.Str(out["status"]) != "unknown" {
 		t.Fatalf("没有平台候选时应 unknown：%#v", out)
 	}
