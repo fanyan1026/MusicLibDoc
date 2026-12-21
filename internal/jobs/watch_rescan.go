@@ -61,7 +61,7 @@ func requeueRescan(dirs []string) {
 
 // startRescanLoop 由 StartMusicWatcher 启动一次：把 RequestRescan 登记的目录
 // 交给增量扫描；扫描槽位被占时放回队列，下一轮（5 秒后）再试。
-func startRescanLoop() {
+func startRescanLoop(m *Manager) {
 	rescanLoopOnce.Do(func() {
 		go func() {
 			t := time.NewTicker(5 * time.Second)
@@ -75,7 +75,7 @@ func startRescanLoop() {
 					if len(dirs) == 0 {
 						return
 					}
-					if startWatchScan(dirs) == nil {
+					if m.startWatchScan(dirs) == nil {
 						requeueRescan(dirs)
 					}
 				}()

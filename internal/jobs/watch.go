@@ -120,7 +120,9 @@ const watchEventMask = fsnotify.Create | fsnotify.Write | fsnotify.Rename | fsno
 
 // StartMusicWatcher 常驻监听所有音乐目录。配置变更（目录增删）时自动重建
 // watcher：每 30 秒比对一次配置的目录集合，变化则重订阅。
-func StartMusicWatcher() {
+func StartMusicWatcher() { Default.StartMusicWatcher() }
+
+func (m *Manager) StartMusicWatcher() {
 	watchMu.Lock()
 	if watchRunning {
 		watchMu.Unlock()
@@ -130,7 +132,7 @@ func StartMusicWatcher() {
 	watchMu.Unlock()
 
 	// 接口登记的「搬过文件的目录」由这个循环补扫，与实时会话互不依赖。
-	startRescanLoop()
+	startRescanLoop(m)
 
 	go func() {
 		// 永不主动退出：watch 关闭/配置变化时会话自检返回，这里下一轮循环
@@ -140,7 +142,7 @@ func StartMusicWatcher() {
 			// 不能让整个监听 goroutine 消失（那之后再也不会有实时检测）。
 			func() {
 				defer store.RecoverLog("目录监听", func() { time.Sleep(watchLoopIdle) })
-				watchSessionOnce()
+				watchSessionOnce(m)
 			}()
 		}
 	}()
@@ -148,7 +150,7 @@ func StartMusicWatcher() {
 
 // watchSessionOnce 跑一轮监听评估：watch 关闭时按空闲间隔等待后返回，
 // 开启时进入一次 watcher 会话直到配置变化。
-func watchSessionOnce() {
+func watchSessionOnce(m *Manager) {
 	cfg := store.LoadConfig()
 	w, _ := cfg["watch"].(core.Obj)
 	if w == nil || !core.Truthy(w["enabled"]) {
@@ -163,7 +165,7 @@ func watchSessionOnce() {
 		debounce = watchDebounceMax
 	}
 	// 一次 watcher 会话：订阅当前全部目录，直到配置变化时退出重建。
-	runWatchSession(cfg, store.MusicDirs(cfg), debounce)
+	runWatchSessionWithManager(cfg, store.MusicDirs(cfg), debounce, m)
 }
 
 func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool) {
@@ -307,6 +309,7 @@ func (m *watchRootMap) toLogicalAll(p string) []string {
 // watchSession 是一次实时订阅会话的状态：订阅表、软链根映射、待扫目录与
 // 防抖计时器。会话在配置（目录/防抖/排除）变化时整体结束，由上层重建。
 type watchSession struct {
+	m        *Manager
 	cfg      core.Obj
 	dirs     []string
 	debounce time.Duration
@@ -330,8 +333,12 @@ type watchSig struct {
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
 // startWatchScan。会话在 configs 的目录集合变化时返回，让上层重建。
 func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
+	runWatchSessionWithManager(cfg, dirs, debounce, Default)
+}
+
+func runWatchSessionWithManager(cfg core.Obj, dirs []string, debounce time.Duration, m *Manager) {
 	s := &watchSession{
-		cfg: cfg, dirs: dirs, debounce: debounce,
+		m: m, cfg: cfg, dirs: dirs, debounce: debounce,
 		watched:  map[string]bool{},
 		excludes: store.ExcludeDirs(cfg),
 		// 软链根：订阅用 EvalSymlinks 后的真实路径，事件再映射回逻辑路径。
@@ -555,7 +562,7 @@ func (s *watchSession) flush() {
 	}
 	s.pending = map[string]bool{}
 	sort.Strings(dirs)
-	if startWatchScan(dirs) == nil {
+	if s.manager().startWatchScan(dirs) == nil {
 		// 扫描槽位被手动扫描/自动任务占用：目录放回队列稍后重试，
 		// 否则这批变化无法入库（定时任务已移除，不能等兜底）。
 		for _, d := range dirs {
@@ -568,4 +575,11 @@ func (s *watchSession) flush() {
 func (s *watchSession) schedule(dir string) {
 	s.pending[dir] = true
 	s.arm()
+}
+
+func (s *watchSession) manager() *Manager {
+	if s != nil && s.m != nil {
+		return s.m
+	}
+	return Default
 }

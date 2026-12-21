@@ -224,7 +224,11 @@ func (j *Job) RequestCancel() bool {
 	if wasQueued {
 		// 取消的任务必须从队列里移除。原先只改状态，claimRunning 永远失败，
 		// 队列里的取消任务会一直积压，并把后面任务的 queue_pos 虚增。
-		Default.DropQueued(j.ID)
+		owner := j.owner
+		if owner == nil {
+			owner = Default
+		}
+		owner.DropQueued(j.ID)
 		j.ReleaseQueuedSlots()
 	}
 	return true

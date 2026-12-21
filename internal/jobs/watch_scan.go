@@ -44,7 +44,7 @@ type watchRun struct {
 
 // startWatchScan 把一个（或一批）变化目录纳入增量扫描。dirs 为空表示全库
 // （inotify 溢出兜底）。任务复用 Default 队列，并占用重任务槽位。
-func startWatchScan(dirs []string) *Job {
+func (m *Manager) startWatchScan(dirs []string) *Job {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		// 手动扫描/全自动正在占用槽位：不排队，由 watch.go 防抖重试。
 		return nil
@@ -54,7 +54,7 @@ func startWatchScan(dirs []string) *Job {
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	r := &watchRun{j: j, dirs: dirs}
-	return Default.Submit(j, func(j *Job) {
+	return m.Submit(j, func(j *Job) {
 		// 幂等释放：写库完成后必须先放开槽位，trigger 里的 StartAuto 才抢得到。
 		// 取消队列任务时 ReleaseQueuedSlots 也会释放，故这里必须幂等。
 		var slotReleased atomic.Bool
@@ -586,3 +586,6 @@ func watchDebounceOf(w core.Obj) time.Duration {
 	}
 	return now
 }
+
+// 包级兼容入口；测试/旧调用走 Default。
+func startWatchScan(dirs []string) *Job { return Default.startWatchScan(dirs) }

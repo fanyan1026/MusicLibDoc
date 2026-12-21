@@ -76,6 +76,7 @@ func (m *Manager) NewJob(title, kind string) *Job {
 	id := fmt.Sprintf("j%d%s", time.Now().UnixNano(), hex.EncodeToString(suffix[:]))
 	j := &Job{ID: id, Title: title, Kind: kind, Status: "queued", Started: time.Now(),
 		Logs: []core.Obj{}, Summary: core.Obj{}, ctx: ctx, stop: stop, finishCh: make(chan struct{})}
+	j.owner = m
 	// 任务一进入任务表就可能被列表接口看到并立即取消；槽位归属必须在
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，
 	// RequestCancel 会看到 false 而漏放槽位，之后所有扫描/自动都被 409 卡住。

@@ -79,6 +79,7 @@
 - 内部：任务重试/继续改为 `(*Manager).RetryFailedJob/ResumeJob`，HTTP 通过注入的 Manager 调用；包级函数保留 Default 兼容。
 - 内部：自动刮削链路改为 `(*Manager).RunAutoScrapeCycle`，扫描阶段、自动任务启动和超时 markZombie 共用同一 Manager。
 - 内部：`NewJob` 拆为 `(*Manager).NewJob`，任务创建与归属统一到 Manager；自定义 Manager 的任务不再泄漏到 `Default`。
+- 内部：watcher 链（StartMusicWatcher/监听会话/补扫循环/watch 扫描）改为注入 Manager；`RequestCancel` 按任务 owner 出队。生产路径不再直接依赖 `jobs.Default`，包级入口只作兼容。
 - 监控扫描和全量扫描同时跑时，stat 缓存不会被先结束的一方关掉。
 - 歌词接口的目录权限校验和其它接口统一。
 
