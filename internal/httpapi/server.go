@@ -102,12 +102,16 @@ func albumMetaWithoutPlatform(meta core.Obj) core.Obj {
 // 用户改个正确名字往往正是为了让它能匹配上，标了 manual 反而永远跳过。
 // 失败只记日志不阻断响应——标签已写进文件，元数据可由用户重新确认。
 func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string, artistChanged bool, recs []core.Obj) {
+	migrateAlbumMetaAfterReidWithRepo(library.Tracks, reid, albumName, artistChanged, recs)
+}
+
+func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[string]map[string]bool, albumName string, artistChanged bool, recs []core.Obj) {
 	if len(reid) == 0 {
 		return
 	}
 	metas := albummeta.LoadAlbumMeta()
 	remaining := map[string]int{}
-	library.Tracks.Each(func(t core.Obj) {
+	repo.Each(func(t core.Obj) {
 		remaining[core.Str(t["album_id"])]++
 	})
 	display, displayArtist := map[string]string{}, map[string]string{}

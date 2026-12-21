@@ -37,7 +37,7 @@ func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
 	}
 	libraryStatsCache.mu.Unlock()
 
-	out := libraryStatsFromConfig(cfg)
+	out := libraryStatsFromConfig(cfg, s.repo())
 	libraryStatsCache.mu.Lock()
 	libraryStatsCache.key = key
 	libraryStatsCache.out = out
@@ -238,9 +238,9 @@ func (a *trackStatsAcc) result() core.Obj {
 }
 
 // libraryStatsFromConfig 遍历一次曲目，聚合地区分类与入库统计各维度。
-func libraryStatsFromConfig(cfg core.Obj) core.Obj {
+func libraryStatsFromConfig(cfg core.Obj, repo library.TrackRepository) core.Obj {
 	classify := regionClassifier(cfg)
 	acc := newTrackStatsAcc()
-	library.Tracks.Each(func(t core.Obj) { acc.add(t, classify) })
+	repo.Each(func(t core.Obj) { acc.add(t, classify) })
 	return acc.result()
 }

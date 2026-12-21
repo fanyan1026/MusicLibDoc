@@ -252,7 +252,7 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	// 否则工作台列表仍按旧索引回填标题/歌手/专辑，看着像没改成功。
 	// 待整理目录里的文件不在曲库，不需要同步。
 	if libTarget {
-		if err := syncLibraryIndexAfterOrganizeTags(src, cfg); err != nil {
+		if err := syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()); err != nil {
 			WriteErrC(w, 500, "tags_saved_index_failed",
 				"标签已写入，但曲库索引保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
@@ -265,7 +265,11 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 // 走和单曲复检同一条读取口径，避免只改 title 却把 album/artist 留在旧值；
 // 专辑名/专辑艺人变化时再按扫描口径整组重算 album_id，并迁移专辑元数据。
 func syncLibraryIndexAfterOrganizeTags(src string, cfg core.Obj) error {
-	all := library.Tracks.List()
+	return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, library.Tracks)
+}
+
+func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg core.Obj, repo library.TrackRepository) error {
+	all := repo.List()
 	var cur core.Obj
 	for _, t := range all {
 		if filepath.Clean(core.Str(t["path"])) == filepath.Clean(src) {
@@ -279,12 +283,12 @@ func syncLibraryIndexAfterOrganizeTags(src string, cfg core.Obj) error {
 	}
 	fresh := jobs.RecheckTrack(cur, core.Str(cur["lrc_path"]), cfg)
 	reid := recomputeAlbumIDsForRecs(all, []core.Obj{fresh})
-	if err := library.Tracks.SaveBatch([]core.Obj{fresh}, []core.Obj{cur}); err != nil {
+	if err := repo.SaveBatch([]core.Obj{fresh}, []core.Obj{cur}); err != nil {
 		return err
 	}
 	if len(reid) > 0 {
 		artistChanged := core.Str(fresh["album_artist"]) != core.Str(cur["album_artist"])
-		migrateAlbumMetaAfterReid(reid, core.Str(fresh["album_name"]), artistChanged, []core.Obj{fresh})
+		migrateAlbumMetaAfterReidWithRepo(repo, reid, core.Str(fresh["album_name"]), artistChanged, []core.Obj{fresh})
 	}
 	return nil
 }

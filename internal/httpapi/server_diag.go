@@ -180,7 +180,7 @@ func (s *Server) handleDiagAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.URL.Query().Get("track")
-	out := diagAudioBasics(r, id)
+	out := diagAudioBasics(r, id, s.repo())
 	if out["step"] == "track_missing" {
 		WriteJSON(w, 200, out)
 		return
@@ -211,9 +211,9 @@ func (s *Server) handleDiagAudio(w http.ResponseWriter, r *http.Request) {
 }
 
 // diagAudioBasics 汇总曲目路径、目录配置与权限判定；曲目不存在时 step=track_missing。
-func diagAudioBasics(r *http.Request, id string) core.Obj {
+func diagAudioBasics(r *http.Request, id string, repo library.TrackRepository) core.Obj {
 	out := core.Obj{"track_id": id}
-	rec := library.Tracks.Get(id)
+	rec := repo.Get(id)
 	if rec == nil {
 		out["step"] = "track_missing"
 		return out

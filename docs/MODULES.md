@@ -140,7 +140,7 @@ internal/<module>/
 - 自动刮削链路：`RunAutoScrapeCycle`/扫描阶段/自动任务启动/超时 markZombie 走同一 Manager；
 - 任务归属：`NewJob` 拆为 `(*Manager).NewJob`，`Start*` 方法用所属 Manager 创建任务；包级 `NewJob`/`Start*` 仅留 Default 兼容；
 - watcher：`StartMusicWatcher`/监听会话/补扫循环/watch 扫描共用注入的 Manager；`RequestCancel` 用任务 owner 出队；
-- Runtime 注入完成：生产路径不再直接依赖 `jobs.Default`，包级 Default 入口只作兼容；
+- Runtime 注入完成：生产路径不再直接依赖 `jobs.Default`；HTTP handler 也不再直接抓 `library.Tracks`，走 `Server.repo()`；两处包级入口只作兼容；
 - 门禁：`check_module_deps.py` 改为 `LAYERS` 分层（只允许同层/更低层）；CI Linux 补跑 `go test -race` 覆盖 jobs/scan/store/httpapi。
 
 兼容层函数已清零，只剩两个只含说明的占位文件；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。

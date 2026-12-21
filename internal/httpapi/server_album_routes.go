@@ -10,7 +10,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -47,13 +46,13 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := core.Str(body["track_id"])
-	rec := library.Tracks.Get(id)
+	rec := s.repo().Get(id)
 	if rec == nil {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
 	base := core.CopyObj(rec)
-	if !library.Tracks.LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(rec) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目音频或歌词路径不在音乐目录内，已拒绝写入", nil)
 		return
 	}

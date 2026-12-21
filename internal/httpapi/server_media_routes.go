@@ -91,7 +91,7 @@ func (s *Server) handleTrackCover(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	albumID, served, denied := serveTrackOwnCover(w, r, trackID)
+	albumID, served, denied := serveTrackOwnCover(w, r, trackID, s.repo())
 	if denied {
 		return
 	}
@@ -130,8 +130,8 @@ func coverPathAllowed(p, albumDir string) bool {
 
 // serveTrackOwnCover 先用内容寻址封面、再用曲目自己的内嵌封面。
 // 返回所属 album_id 与是否已经写出响应（served）或已写 403（denied）。
-func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string) (albumID string, served, denied bool) {
-	t := library.Tracks.Get(trackID)
+func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, repo library.TrackRepository) (albumID string, served, denied bool) {
+	t := repo.Get(trackID)
 	if t == nil {
 		return "", false, false
 	}

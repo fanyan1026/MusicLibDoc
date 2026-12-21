@@ -39,7 +39,7 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req, ok := decodeAlbumMetaEdit(w, body)
+	req, ok := decodeAlbumMetaEdit(w, body, s.repo())
 	if !ok {
 		return
 	}
@@ -54,9 +54,9 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 		// 只改标题/封面时不算：曲库可能因别名配置变化等原因与当前投票口径
 		// 存在差异，这时重算只改到 recs、组内其余曲目留在旧 id，反而裂卡。
 		if res.TagsChanged {
-			recomputeAlbumIDsForRecs(library.Tracks.List(), res.Recs)
+			recomputeAlbumIDsForRecs(s.repo().List(), res.Recs)
 		}
-		if err := library.Tracks.SaveBatch(res.Recs, res.Bases); err != nil {
+		if err := s.repo().SaveBatch(res.Recs, res.Bases); err != nil {
 			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}
@@ -69,7 +69,7 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 // decodeAlbumMetaEdit 校验 album_id、长度上限，收集专辑曲目与单曲级覆盖。
-func decodeAlbumMetaEdit(w http.ResponseWriter, body core.Obj) (albumMetaEditReq, bool) {
+func decodeAlbumMetaEdit(w http.ResponseWriter, body core.Obj, repo library.TrackRepository) (albumMetaEditReq, bool) {
 	req := albumMetaEditReq{albumID: core.Str(body["album_id"])}
 	if req.albumID == "" {
 		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
@@ -82,7 +82,7 @@ func decodeAlbumMetaEdit(w http.ResponseWriter, body core.Obj) (albumMetaEditReq
 		WriteErrC(w, 400, "album_meta_too_long", "专辑名/专辑艺人过长", nil)
 		return req, false
 	}
-	library.Tracks.Each(func(t core.Obj) {
+	repo.Each(func(t core.Obj) {
 		if core.Str(t["album_id"]) == req.albumID {
 			req.albumTracks = append(req.albumTracks, t)
 		}

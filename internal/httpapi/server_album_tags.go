@@ -49,7 +49,7 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	targets, ok := selectTagEditTargetsOrFail(w, req)
+	targets, ok := selectTagEditTargetsOrFail(w, req, s.repo())
 	if !ok {
 		return
 	}
@@ -61,16 +61,16 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	// 差异，这时重算只改到勾选曲目、同组其余曲目留在旧 id，反而裂卡。
 	var reid map[string]map[string]bool
 	if res.TagsChanged {
-		reid = recomputeAlbumIDsForRecs(library.Tracks.List(), res.Recs)
+		reid = recomputeAlbumIDsForRecs(s.repo().List(), res.Recs)
 	}
 	if !req.dryRun && len(res.Recs) > 0 {
-		if err := library.Tracks.SaveBatch(res.Recs, res.Bases); err != nil {
+		if err := s.repo().SaveBatch(res.Recs, res.Bases); err != nil {
 			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), core.Obj{"detail": err.Error()})
 			return
 		}
 		// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，
 		// 旧 id 已无曲目归属则一并清理，避免幽灵专辑。
-		migrateAlbumMetaAfterReid(reid, req.albumName, res.ArtistChanged, res.Recs)
+		migrateAlbumMetaAfterReidWithRepo(s.repo(), reid, req.albumName, res.ArtistChanged, res.Recs)
 	}
 	WriteJSON(w, 200, core.Obj{"ok": len(res.Failed) == 0, "dir": req.dir, "count": res.Total,
 		"changed": res.Changed, "failed": res.Failed, "error_items": res.FailedItems, "dry_run": req.dryRun})
@@ -186,7 +186,7 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var tracks []core.Obj
-	library.Tracks.Each(func(t core.Obj) {
+	s.repo().Each(func(t core.Obj) {
 		if core.Str(t["album_id"]) == albumID {
 			tracks = append(tracks, t)
 		}
@@ -249,8 +249,8 @@ func (s *Server) registerAlbumEditRoutes(mux *http.ServeMux) {
 }
 
 // selectTagEditTargetsOrFail 只认曲库里真实存在的目录，杜绝传任意路径写盘。
-func selectTagEditTargetsOrFail(w http.ResponseWriter, req tagEditReq) ([]core.Obj, bool) {
-	targets := selectTagEditTargets(library.Tracks.List(), filepath.Clean(req.dir), req.idSet)
+func selectTagEditTargetsOrFail(w http.ResponseWriter, req tagEditReq, repo library.TrackRepository) ([]core.Obj, bool) {
+	targets := selectTagEditTargets(repo.List(), filepath.Clean(req.dir), req.idSet)
 	if len(targets) > 0 {
 		return targets, true
 	}

@@ -47,10 +47,6 @@
       "lines": 73,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server.go:migrateAlbumMetaAfterReid": {
-      "lines": 81,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server.go:recomputeAlbumIDsForRecs": {
       "lines": 76,
       "why": "历史巨型函数，待按步骤拆分"
@@ -189,6 +185,10 @@
     },
     "internal/jobs/verify.go:checkTrack": {
       "lines": 92,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/httpapi/server.go:migrateAlbumMetaAfterReidWithRepo": {
+      "lines": 81,
       "why": "历史巨型函数，待按步骤拆分"
     }
   },
