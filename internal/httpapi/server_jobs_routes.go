@@ -235,7 +235,7 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j := jobs.StartVerify(body, "核对歌词内容")
+	j := s.manager().StartVerify(body, "核对歌词内容")
 	if j == nil {
 		WriteErrC(w, 429, "too_many_jobs", "歌词核对排队过多，请稍后再试", nil)
 		return

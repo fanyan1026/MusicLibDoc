@@ -386,7 +386,7 @@ func (s *Server) handleArtistAliasSuggest(w http.ResponseWriter, r *http.Request
 	}
 	// 联网别名查询最多跑 120 秒，同步接口会被飞牛网关判 504。
 	// 改为后台任务：秒回 job 快照，结果通过 /api/job 的 summary 取回。
-	j := jobs.StartArtistAliases()
+	j := s.manager().StartArtistAliases()
 	if j == nil {
 		WriteErrC(w, 429, "too_many_jobs", "别名查询排队过多，请稍后再试", nil)
 		return

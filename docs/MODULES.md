@@ -136,6 +136,7 @@ internal/<module>/
 - 类型化生产者：`scanAnalyzer`/`scanJob` 的单曲结果改为 `model.Track`，writer 再转回 Obj，`ScanResult` 边界暂不变；
 - 扫描结果只读视图：`ScanResult.TypedTracks()` 提供 `model.Track` 视图，jobs 仍走可变 Obj；
 - Runtime 第三小步：`httpapi.Server` 持有可注入的 `jobs.Manager`，HTTP 生产代码不再直接抓 `jobs.Default`；
+- 任务族方法化：`StartResolve/StartCandidates/StartArtistAliases/StartAlbumVersions/StartAlbumPreview/StartVerify` 增加 `Manager` 方法，HTTP 使用注入的 Manager；
 - 门禁：`check_module_deps.py` 改为 `LAYERS` 分层（只允许同层/更低层）；CI Linux 补跑 `go test -race` 覆盖 jobs/scan/store/httpapi。
 
 兼容层函数已清零，只剩两个只含说明的占位文件；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。

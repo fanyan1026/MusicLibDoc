@@ -50,12 +50,12 @@ func resolveLiveItem(albumID string, meta core.Obj) core.Obj {
 	}
 }
 
-func StartResolve(req core.Obj, title string) *Job {
+func (m *Manager) StartResolve(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "自动匹配专辑"), "resolve")
 	j.Request = core.CloneObj(req)
 	ids := parseStringList(req["album_ids"])
 	force, _ := req["force"].(bool)
-	return Default.submit(j, metaJobQueueCap, func(j *Job) {
+	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
@@ -96,9 +96,9 @@ const metaJobQueueCap = 8
 // 原先 /api/candidates 在一次请求里串行检索三个平台、再逐条拉歌词正文，
 // 候选多时会被飞牛网关超时掐断（504）。任务化后接口秒回，网络请求绑定
 // 任务 ctx，可取消、不占网关连接。
-func StartCandidates(req core.Obj, title string) *Job {
+func (m *Manager) StartCandidates(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "检索歌词候选"), "candidates")
-	return Default.submit(j, metaJobQueueCap, func(j *Job) {
+	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		res, err := albummeta.CandidatesPayload(cfg, req)
@@ -124,9 +124,9 @@ func StartCandidates(req core.Obj, title string) *Job {
 // StartArtistAliases 把「联网查询歌手别名」任务化：该查询对最多 300 位歌手
 // 逐个访问网易云搜索、总预算 120 秒，在 HTTP 请求里同步跑必然被飞牛网关
 // 判 504。改为后台任务后接口秒回，结果放 summary，取消可中断在途请求。
-func StartArtistAliases() *Job {
+func (m *Manager) StartArtistAliases() *Job {
 	j := NewJob("联网查询歌手别名", "artist_aliases")
-	return Default.submit(j, metaJobQueueCap, func(j *Job) {
+	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		j.SetStage("查询", "正在逐个查询网易云歌手别名…")
@@ -144,9 +144,9 @@ func StartArtistAliases() *Job {
 
 // StartAlbumVersions 把「专辑版本查询」任务化：albumVersionsPy 串行搜索多个
 // 平台并拉专辑详情，平台慢时同样会触发网关 504。
-func StartAlbumVersions(req core.Obj, title string) *Job {
+func (m *Manager) StartAlbumVersions(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "查询专辑版本"), "album_versions")
-	return Default.submit(j, metaJobQueueCap, func(j *Job) {
+	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		res := albummeta.AlbumVersionsForAPI(cfg, core.Str(req["album_id"]), core.Str(req["album_name"]),
@@ -158,11 +158,11 @@ func StartAlbumVersions(req core.Obj, title string) *Job {
 
 // StartAlbumPreview 把「整张专辑下载预览」任务化：逐首检索平台歌词并生成
 // 差异，曲目多时同步请求会超时。
-func StartAlbumPreview(req core.Obj, title string) *Job {
+func (m *Manager) StartAlbumPreview(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "生成整张专辑预览"), "album_preview")
 	albumID := core.Str(req["album_id"])
 	forceAll, _ := req["force_all"].(bool)
-	return Default.submit(j, metaJobQueueCap, func(j *Job) {
+	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		res, err := previewAlbumDownloadWithCfg(cfg, albumID, forceAll)
@@ -202,14 +202,14 @@ type verifyRun struct {
 	pendingBase []core.Obj
 }
 
-func StartVerify(req core.Obj, title string) *Job {
+func (m *Manager) StartVerify(req core.Obj, title string) *Job {
 	j := NewJob(core.OrDefault(title, "核对歌词内容"), "verify")
 	r := &verifyRun{j: j, req: req,
 		albumIDs: parseStringList(req["album_ids"]),
 		ids:      parseStringList(req["ids"]),
 		hadIDs:   req["ids"] != nil,
 	}
-	return Default.submit(j, metaJobQueueCap, func(j *Job) {
+	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		r.run()
 	})
 }
@@ -430,3 +430,13 @@ func TrackIDsInAlbum(albumID string) []string {
 	})
 	return ids
 }
+
+// 包级入口保留 Default 兼容；新代码/HTTP 走 (*Manager).Start*。
+func StartResolve(req core.Obj, title string) *Job    { return Default.StartResolve(req, title) }
+func StartCandidates(req core.Obj, title string) *Job { return Default.StartCandidates(req, title) }
+func StartArtistAliases() *Job                        { return Default.StartArtistAliases() }
+func StartAlbumVersions(req core.Obj, title string) *Job {
+	return Default.StartAlbumVersions(req, title)
+}
+func StartAlbumPreview(req core.Obj, title string) *Job { return Default.StartAlbumPreview(req, title) }
+func StartVerify(req core.Obj, title string) *Job       { return Default.StartVerify(req, title) }

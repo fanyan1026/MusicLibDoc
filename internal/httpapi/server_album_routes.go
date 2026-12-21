@@ -33,7 +33,7 @@ func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request) {
 	}
 	// 闸门在 Start* 内部与入队同锁判定（r23 P3-09）：返回 nil 就是排队已满，
 	// 不能再像以前那样先 ActiveCount 再 Submit，那两步之间能挤进任意多个请求。
-	j := jobs.StartCandidates(req, "检索歌词候选")
+	j := s.manager().StartCandidates(req, "检索歌词候选")
 	if j == nil {
 		WriteErrC(w, 429, "too_many_jobs", "候选检索排队过多，请稍后再试", nil)
 		return
@@ -92,7 +92,7 @@ func (s *Server) handleAlbumVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	req := core.Obj{"album_id": core.Str(body["album_id"]), "album_name": core.Str(body["album_name"]),
 		"artist": core.Str(body["artist"]), "platforms": core.Str(body["platforms"])}
-	j := jobs.StartAlbumVersions(req, "查询专辑版本")
+	j := s.manager().StartAlbumVersions(req, "查询专辑版本")
 	if j == nil {
 		// 同一类任务最多同时在跑/排队 8 个，判定在 Start* 内部与入队同锁。
 		WriteErrC(w, 429, "too_many_jobs", "专辑版本查询排队过多，请稍后再试", nil)
@@ -107,7 +107,7 @@ func (s *Server) handleAlbumDownloadPreview(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// 逐首检索平台歌词生成差异，曲目多时很慢，改为后台任务避免网关超时（504）。
-	j := jobs.StartAlbumPreview(body, "生成整张专辑预览")
+	j := s.manager().StartAlbumPreview(body, "生成整张专辑预览")
 	if j == nil {
 		WriteErrC(w, 429, "too_many_jobs", "专辑预览排队过多，请稍后再试", nil)
 		return
@@ -200,7 +200,7 @@ func (s *Server) handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, 200, cur.Snapshot())
 		return
 	}
-	j := jobs.StartResolve(body, "自动匹配专辑")
+	j := s.manager().StartResolve(body, "自动匹配专辑")
 	if j == nil {
 		WriteErrC(w, 429, "too_many_jobs", "专辑匹配排队过多，请稍后再试", nil)
 		return
