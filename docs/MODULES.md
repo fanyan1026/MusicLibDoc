@@ -135,6 +135,9 @@ internal/<module>/
 - Runtime 第二小步：`httpapi.Server` 持有可注入的 `TrackRepository`，歌词/媒体路由优先用 `s.repo()`；
 - 类型化生产者：`scanAnalyzer`/`scanJob` 的单曲结果改为 `model.Track`，writer 再转回 Obj，`ScanResult` 边界暂不变；
 - 扫描结果 typed：`ScanResult.Tracks` 改为 `[]model.Track`，并删除 `ObjTracks()` 兼容入口；旧接口边界统一用 `model.TracksToObj` 转换；
+- store typed 曲目边界：`store.TrackModels` 提供 `[]model.Track` 快照，`store.DbTracksChange` + `Change.SetTrackModel` 提供 typed 写入；自动刮削的候选选择和基线写入已改用该边界；
+- `model.Track.ObjExact` 表达 typed 字段清空，不改变旧 `Obj()` 对 raw 的兼容语义；
+
 - Runtime 第三小步：`httpapi.Server` 持有可注入的 `jobs.Manager`，HTTP 生产代码不再直接抓 `jobs.Default`；
 - 任务族方法化：扫描/修复/下载/自动/无损/CUE/整理/地区/元数据/重试/继续入口都增加 `Manager` 方法，HTTP 全部走注入的 Manager；包级 `Start*` 仅留兼容；
 - 自动刮削链路：`RunAutoScrapeCycle`/扫描阶段/自动任务启动/超时 markZombie 走同一 Manager；
