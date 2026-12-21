@@ -20,7 +20,7 @@ func TestSQLiteNormalizedSchemaAndRoundTrip(t *testing.T) {
 			"k1": core.Obj{
 				"id": "id1", "path": "/m/a.flac", "title": "七里香", "artist": "周杰伦",
 				"album_id": "al1", "album_name": "七里香", "album_artist": "周杰伦",
-				"track_no": "01", "year": 2004.0, "duration": 299.0, "mtime": 1710000000.0,
+				"track_no": "01", "disc": "2", "year": 2004.0, "duration": 299.0, "mtime": 1710000000.0,
 				"status": "ok", "issues": []interface{}{core.Obj{"code": "x"}},
 				"custom": core.Obj{"k": "v"},
 			},
@@ -46,6 +46,20 @@ func TestSQLiteNormalizedSchemaAndRoundTrip(t *testing.T) {
 	}
 	if albumID != "al1" || artist != "周杰伦" {
 		t.Fatalf("核心列内容不对：album_id=%q artist=%q", albumID, artist)
+	}
+	var kYear sql.NullFloat64
+	if err := repo.db.QueryRow(`SELECT year FROM tracks WHERE tkey=?`, "k1").Scan(&kYear); err != nil {
+		t.Fatal(err)
+	}
+	if !kYear.Valid || kYear.Float64 != 2004 {
+		t.Fatalf("数值 year 应写入规范化列：%v", kYear)
+	}
+	var kDisc sql.NullString
+	if err := repo.db.QueryRow(`SELECT disc FROM tracks WHERE tkey=?`, "k1").Scan(&kDisc); err != nil {
+		t.Fatal(err)
+	}
+	if !kDisc.Valid || kDisc.String != "2" {
+		t.Fatalf("disc 应写入规范化列：%v", kDisc)
 	}
 	var yearCol sql.NullFloat64
 	if err := repo.db.QueryRow(`SELECT year FROM tracks WHERE tkey=?`, "mismatch").Scan(&yearCol); err != nil {

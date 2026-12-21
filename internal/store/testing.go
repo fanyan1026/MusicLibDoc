@@ -15,8 +15,12 @@ import (
 // ConfigFile 返回配置文件路径，供配置损坏场景的测试改写后重读。
 func ConfigFile() string { return cfgPath() }
 
-// InitPathsForTest 按测试给的目录重设路径。生产入口是 InitPaths。
-func InitPathsForTest() { InitPaths() }
+// InitPathsForTest 按测试给的目录重设路径，并丢弃内存里的曲库快照：
+// 路径换了但 currentDB 还是上一个用例的，后续读库和落盘都会串到旧数据。
+func InitPathsForTest() {
+	InitPaths()
+	ResetDBForTest()
+}
 
 // ResetDBForTest 丢弃内存里的曲库快照（连同损坏保护标记与数据版本），
 // 让测试改写 dbFile 之后从新位置重新加载。InitPaths 只换路径，不动内存库，

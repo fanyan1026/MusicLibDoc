@@ -19,7 +19,7 @@ import (
 // ConfigForClient 必须摘掉口令/哈希，并把「是否已设置」以一 set 后缀回传；
 // 同时不能改动传入的 cfg（它可能是内存里的权威副本）。
 func TestConfigForClientStripsSecrets(t *testing.T) {
-	store.InitPathsForTest()
+	httpapiEnv(t)
 	cfg := store.LoadConfig()
 	cfg["access_token"] = "明文口令"
 	cfg["access_token_hash"] = "哈希"
@@ -70,7 +70,7 @@ func TestConfigForClientStripsSecrets(t *testing.T) {
 // TrustedProxy：本机回环恒可信；其余按配置的 IP / CIDR 精确匹配，空串与
 // 非字符串条目跳过而不是「全部放行」。
 func TestTrustedProxy(t *testing.T) {
-	store.InitPathsForTest()
+	httpapiEnv(t)
 	cfg := store.LoadConfig()
 	cfg["trusted_proxies"] = []interface{}{
 		"10.0.0.5",
@@ -152,7 +152,7 @@ func TestViewerAlbumsShapes(t *testing.T) {
 
 // currentListenPort：port 文件缺失/非法都回落默认端口，只有合法值才采用。
 func TestCurrentListenPort(t *testing.T) {
-	store.InitPathsForTest()
+	httpapiEnv(t)
 	p := filepath.Join(store.DataDir(), "port")
 	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -179,7 +179,7 @@ func TestCurrentListenPort(t *testing.T) {
 // organizeCfg：请求体里的 organize 只作为补丁合并，且要过 SanitizeConfigPatch；
 // 非法模板（含 ..）就地丢弃，不能写进后续规划使用的 cfg。
 func TestOrganizeCfgMergeAndSanitize(t *testing.T) {
-	store.InitPathsForTest()
+	httpapiEnv(t)
 	cfg := store.LoadConfig()
 	cfg["organize"] = core.Obj{"template": "{专辑}/{曲号} - {歌名}", "out_dir": "/lib"}
 	if err := store.SaveConfig(cfg); err != nil {

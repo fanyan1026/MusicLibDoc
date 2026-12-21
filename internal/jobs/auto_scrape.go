@@ -229,7 +229,8 @@ func markAutoResult(ids []string) error {
 			if !wanted[tracks[i].ID] {
 				continue
 			}
-			next := tracks[i]
+			// TrackList 是浅拷贝，Extra 仍和活库共享；必须先 Clone 再改，写盘失败时内存不变。
+			next := tracks[i].Clone()
 			sig := core.Str(next.Extra["sig"])
 			// try 累加：auto_try_sig 锚定"当前文件版本是否为同一个"。
 			// 文件被重写后 sig 变化 → try 重置为 1，清掉上代遗留的 auto_sig，
@@ -353,7 +354,8 @@ func markAutoSeen(ids []string) error {
 			if !wanted[tracks[i].ID] {
 				continue
 			}
-			next := tracks[i]
+			// TrackList 是浅拷贝，Extra 仍和活库共享；必须先 Clone 再改，写盘失败时内存不变。
+			next := tracks[i].Clone()
 			next.SetExtra("auto_sig", core.Str(next.Extra["sig"]))
 			next.SetExtra("auto_at", now)
 			ch.SetTrackModel(next)

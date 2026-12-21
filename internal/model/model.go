@@ -9,20 +9,22 @@ import (
 // Track 是曲库索引里一条曲目的稳定视图。
 // Extra 保存尚未类型化的字段，转换回 core.Obj 时不会丢字段。
 type Track struct {
-	ID           string         `json:"id"`
-	Path         string         `json:"path,omitempty"`
-	Rel          string         `json:"rel,omitempty"`
-	Name         string         `json:"name,omitempty"`
-	Title        string         `json:"title,omitempty"`
-	Artist       string         `json:"artist,omitempty"`
-	Album        string         `json:"album,omitempty"`
-	AlbumArtist  string         `json:"album_artist,omitempty"`
-	AlbumID      string         `json:"album_id,omitempty"`
-	ArtistID     string         `json:"artist_id,omitempty"`
-	AlbumDir     string         `json:"album_dir,omitempty"`
-	TrackNo      string         `json:"track_no,omitempty"`
-	DiscNo       string         `json:"disc_no,omitempty"`
-	Year         string         `json:"year,omitempty"`
+	ID          string `json:"id"`
+	Path        string `json:"path,omitempty"`
+	Rel         string `json:"rel,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Artist      string `json:"artist,omitempty"`
+	Album       string `json:"album,omitempty"`
+	AlbumArtist string `json:"album_artist,omitempty"`
+	AlbumID     string `json:"album_id,omitempty"`
+	ArtistID    string `json:"artist_id,omitempty"`
+	AlbumDir    string `json:"album_dir,omitempty"`
+	TrackNo     string `json:"track_no,omitempty"`
+	// Disc 对应曲库里的 "disc" 字段；历史 typed 曾误用 "disc_no"，读取时兼容。
+	Disc string `json:"disc,omitempty"`
+	// Year 保留原始值类型（历史库有数值和字符串两种），避免类型化往返改写。
+	Year         any            `json:"year,omitempty"`
 	Duration     float64        `json:"duration,omitempty"`
 	LrcPath      string         `json:"lrc_path,omitempty"`
 	LrcName      string         `json:"lrc_name,omitempty"`
@@ -82,6 +84,12 @@ type JobSnapshot struct {
 // TrackFromObj 把旧 map 记录转成 Track；未知字段进 Extra。
 func TrackFromObj(o core.Obj) Track {
 	t := Track{Extra: map[string]any{}, raw: core.CopyObj(o)}
+	// "disc" 是曲库规范字段；"disc_no" 是早期 typed 误写的别名。
+	if v, ok := o["disc"]; ok {
+		t.Disc = core.Str(v)
+	} else if v, ok := o["disc_no"]; ok {
+		t.Disc = core.Str(v)
+	}
 	for k, v := range o {
 		if trackStringField(&t, k, v) {
 			continue
@@ -110,6 +118,8 @@ func TrackFromObj(o core.Obj) Track {
 			}
 		case "issues":
 			t.Issues = issuesFromAny(v)
+		case "year":
+			t.Year = v
 		default:
 			t.Extra[k] = v
 		}
@@ -165,10 +175,8 @@ func trackStringField(t *Track, k string, v any) bool {
 		t.AlbumDir = core.Str(v)
 	case "track_no":
 		t.TrackNo = core.Str(v)
-	case "disc_no":
-		t.DiscNo = core.Str(v)
-	case "year":
-		t.Year = core.Str(v)
+	case "disc", "disc_no":
+		// 由 TrackFromObj 预处理：优先 disc，兼容旧别名 disc_no。
 	case "lrc_path":
 		t.LrcPath = core.Str(v)
 	case "lrc_name":
@@ -186,6 +194,9 @@ func trackStringField(t *Track, k string, v any) bool {
 // Clone 返回曲目记录的深拷贝，调用方修改不会污染原记录或共享容器。
 func (t Track) Clone() Track {
 	c := t
+	if t.Year != nil {
+		c.Year = CloneValue(t.Year)
+	}
 	if t.Verify != nil {
 		c.Verify = CloneValue(t.Verify).(map[string]any)
 	}
@@ -234,8 +245,9 @@ func (t Track) Obj() core.Obj {
 	put("artist_id", t.ArtistID)
 	put("album_dir", t.AlbumDir)
 	put("track_no", t.TrackNo)
-	put("disc_no", t.DiscNo)
+	put("disc", t.Disc)
 	put("year", t.Year)
+	delete(o, "disc_no") // 旧 typed 别名统一写回规范字段 disc
 	put("lrc_path", t.LrcPath)
 	put("lrc_name", t.LrcName)
 	put("lrc_encoding", t.LrcEncoding)
@@ -261,13 +273,17 @@ func (t Track) Obj() core.Obj {
 		o["verify"] = core.Obj(t.Verify)
 	}
 	if len(t.Issues) > 0 {
-		arr := make([]interface{}, 0, len(t.Issues))
-		for _, is := range t.Issues {
-			arr = append(arr, is.Obj())
-		}
-		o["issues"] = arr
+		o["issues"] = trackIssuesToAny(t.Issues)
 	}
 	return o
+}
+
+func trackIssuesToAny(issues []Issue) []interface{} {
+	arr := make([]interface{}, 0, len(issues))
+	for _, is := range issues {
+		arr = append(arr, is.Obj())
+	}
+	return arr
 }
 
 func IssueFromObj(o core.Obj) Issue {
@@ -357,8 +373,9 @@ func (t Track) ObjExact() core.Obj {
 	put("artist_id", t.ArtistID)
 	put("album_dir", t.AlbumDir)
 	put("track_no", t.TrackNo)
-	put("disc_no", t.DiscNo)
+	put("disc", t.Disc)
 	put("year", t.Year)
+	delete(o, "disc_no") // 旧 typed 别名统一写回规范字段 disc
 	put("lrc_path", t.LrcPath)
 	put("lrc_name", t.LrcName)
 	put("lrc_encoding", t.LrcEncoding)

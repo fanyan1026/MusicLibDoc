@@ -130,6 +130,16 @@ func diffDB(prev, next *model.Library) *Change {
 	if next == nil {
 		return c
 	}
+	diffTracks(c, prev, next)
+	diffAlbums(c, prev, next)
+	if prev == nil {
+		return c
+	}
+	diffMeta(c, prev, next)
+	return c
+}
+
+func diffTracks(c *Change, prev, next *model.Library) {
 	for id, t := range next.Tracks {
 		if prev != nil {
 			if pt, existed := prev.Tracks[id]; existed && reflect.DeepEqual(pt, t) {
@@ -139,13 +149,17 @@ func diffDB(prev, next *model.Library) *Change {
 		cp := model.TrackFromObj(t.ObjExact())
 		c.Tracks[id] = &cp
 	}
-	if prev != nil {
-		for id := range prev.Tracks {
-			if _, keep := next.Tracks[id]; !keep {
-				c.Tracks[id] = nil
-			}
+	if prev == nil {
+		return
+	}
+	for id := range prev.Tracks {
+		if _, keep := next.Tracks[id]; !keep {
+			c.Tracks[id] = nil
 		}
 	}
+}
+
+func diffAlbums(c *Change, prev, next *model.Library) {
 	for _, kind := range []string{"albums", "album_meta"} {
 		var pt map[string]model.Album
 		if prev != nil {
@@ -171,9 +185,9 @@ func diffDB(prev, next *model.Library) *Change {
 			}
 		}
 	}
-	if prev == nil {
-		return c
-	}
+}
+
+func diffMeta(c *Change, prev, next *model.Library) {
 	nextMeta := libraryMeta(next)
 	prevMeta := libraryMeta(prev)
 	for k, v := range nextMeta {
@@ -186,7 +200,6 @@ func diffDB(prev, next *model.Library) *Change {
 			c.MetaDel = append(c.MetaDel, k)
 		}
 	}
-	return c
 }
 
 // ---------------- 实现选择 ----------------

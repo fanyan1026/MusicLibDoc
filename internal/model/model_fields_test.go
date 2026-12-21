@@ -1,0 +1,59 @@
+package model
+
+import (
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+func TestTrackDiscAndYearRoundTrip(t *testing.T) {
+	tr := TrackFromObj(core.Obj{"id": "t1", "disc": "2", "year": float64(2004)})
+	if tr.Disc != "2" {
+		t.Fatalf("disc 应进入 typed 字段：%q", tr.Disc)
+	}
+	if y, ok := tr.Year.(float64); !ok || y != 2004 {
+		t.Fatalf("year 应保留数值类型：%#v", tr.Year)
+	}
+	obj := tr.Obj()
+	if core.Str(obj["disc"]) != "2" {
+		t.Fatalf("Obj() 应输出 disc：%#v", obj)
+	}
+	if _, has := obj["disc_no"]; has {
+		t.Fatalf("不应再输出旧别名 disc_no：%#v", obj)
+	}
+	if y, ok := obj["year"].(float64); !ok || y != 2004 {
+		t.Fatalf("Obj() 改写 year 类型：%#v", obj["year"])
+	}
+
+	// 兼容早期 typed 误写的 disc_no，并统一迁回 disc。
+	legacy := TrackFromObj(core.Obj{"id": "t2", "disc_no": "3"})
+	if legacy.Disc != "3" {
+		t.Fatalf("disc_no 兼容读取失败：%q", legacy.Disc)
+	}
+	legacyObj := legacy.Obj()
+	if core.Str(legacyObj["disc"]) != "3" {
+		t.Fatalf("disc_no 未迁回 disc：%#v", legacyObj)
+	}
+	if _, has := legacyObj["disc_no"]; has {
+		t.Fatalf("旧别名应清理：%#v", legacyObj)
+	}
+	legacy.Disc = ""
+	if _, has := legacy.ObjExact()["disc"]; has {
+		t.Fatalf("清空 Disc 后 ObjExact 不应保留旧值：%#v", legacy.ObjExact())
+	}
+}
+
+func TestAlbumObjExactClearsTypedFields(t *testing.T) {
+	a := AlbumFromObj(core.Obj{
+		"name": "旧专辑", "artist": "旧歌手", "year": float64(2003),
+		"manual": true, "tag_locked": true, "ts": float64(1700000000),
+	})
+	a.Name, a.Artist, a.Year = "", "", 0
+	a.Manual, a.TagLocked, a.UpdatedAt = false, false, 0
+	exact := a.ObjExact()
+	for _, k := range []string{"name", "artist", "year", "manual", "tag_locked", "ts"} {
+		if _, has := exact[k]; has {
+			t.Fatalf("ObjExact 应删除被清空的字段 %s：%#v", k, exact)
+		}
+	}
+}

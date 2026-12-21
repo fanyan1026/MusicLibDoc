@@ -167,6 +167,36 @@ func (a Album) Obj() core.Obj {
 	return o
 }
 
+// ObjExact 与 Obj 的区别是：类型化字段被清空时，同时删除 raw 里的旧键。
+// Obj 保留 raw 是为了兼容历史调用方；typed 写回需要清空字段的场景必须走这个入口，
+// 否则把 Manual/TagLocked 改回 false 或清空 Year 时旧值会从 raw 重新出现。
+func (a Album) ObjExact() core.Obj {
+	o := a.Obj()
+	put := func(k string, v any) {
+		if v == nil || core.Str(v) == "" {
+			delete(o, k)
+		}
+	}
+	put("name", a.Name)
+	put("artist", a.Artist)
+	put("source", a.Source)
+	put("id", a.PlatformID)
+	put("tag_lock_reason", a.TagLockReason)
+	if a.Year == 0 {
+		delete(o, "year")
+	}
+	if !a.Manual {
+		delete(o, "manual")
+	}
+	if !a.TagLocked {
+		delete(o, "tag_locked")
+	}
+	if a.UpdatedAt == 0 {
+		delete(o, "ts")
+	}
+	return o
+}
+
 // Obj 把整库快照转回 map 形式（JSON/SQLite codec 边界使用）。
 func (l *Library) Obj() core.Obj {
 	if l == nil {
@@ -228,6 +258,8 @@ func (l *Library) TrackKeys() []string {
 }
 
 // TrackList 返回按曲目 ID 排序的 typed 曲目列表；nil 快照返回 nil。
+// 返回的元素是浅拷贝：Extra/Verify/Issues 等可变容器仍与快照共享，
+// 调用方需要修改曲目时必须先调用 Track.Clone()。
 func (l *Library) TrackList() []Track {
 	if l == nil || len(l.Tracks) == 0 {
 		return nil

@@ -12,6 +12,8 @@ import (
 
 func allowMusicDir(t *testing.T, dir string) {
 	t.Helper()
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
 	oldDirs := store.LoadConfig()["music_dirs"]
 	cfg := store.LoadConfig()
 	cfg["music_dirs"] = []string{dir}
