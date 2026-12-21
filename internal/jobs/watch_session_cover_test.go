@@ -18,6 +18,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -130,7 +131,7 @@ func TestWatchRunGuardResult(t *testing.T) {
 		t.Fatal("运行中的任务应可取消")
 	}
 	cr := &watchRun{j: cancelled}
-	cr.res = scan.ScanResult{Tracks: []core.Obj{{"id": "a"}}}
+	cr.res = scan.ScanResult{Tracks: []model.Track{model.TrackFromObj(core.Obj{"id": "a"})}}
 	if cr.guardResult() {
 		t.Fatal("取消后不得继续写库")
 	}

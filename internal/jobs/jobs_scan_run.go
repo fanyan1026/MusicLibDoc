@@ -245,7 +245,7 @@ func (r *scanRun) guardResult() bool {
 // groupTracks 按 ID 收拢本次扫到的曲目，并记录别名迁移。
 func (r *scanRun) groupTracks() {
 	r.tmap = core.Obj{}
-	for _, t := range r.res.Tracks {
+	for _, t := range r.res.ObjTracks() {
 		r.tmap[core.Str(t["id"])] = t
 	}
 	if len(r.res.AliasCarried) > 0 {
@@ -260,7 +260,7 @@ func (r *scanRun) groupTracks() {
 // 判断会被旧记录掩盖，全库 0 首时保护就失效了（页面显示 0 首、曲库其实
 // 原样回写，也没有任何警告）。
 func (r *scanRun) guardEmpty(releaseSlot func()) bool {
-	r.emptyRoots = suspiciousEmptyRootsWithAliases(r.cfg, canonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.res.Tracks, r.res.BadRoots)
+	r.emptyRoots = suspiciousEmptyRootsWithAliases(r.cfg, canonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.res.ObjTracks(), r.res.BadRoots)
 	if !emptyScanBlocked(len(r.res.Tracks), len(r.prevTracks)) {
 		return true
 	}

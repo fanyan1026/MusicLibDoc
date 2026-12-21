@@ -7,10 +7,10 @@ import (
 )
 
 func TestScanResultTypedTracksView(t *testing.T) {
-	res := ScanResult{Tracks: []Obj{
+	res := ScanResult{Tracks: modelTracks([]Obj{
 		{"id": "t1", "title": "晴天", "status": "ok", "custom": "keep"},
 		{"id": "t2", "title": "七里香", "status": "warn"},
-	}}
+	})}
 	typed := res.TypedTracks()
 	if len(typed) != 2 || typed[0].ID != "t1" || typed[0].Title != "晴天" {
 		t.Fatalf("TypedTracks=%#v", typed)

@@ -298,7 +298,7 @@ func TestScanResolvedDuplicateRecomputesStatus(t *testing.T) {
 	if len(res.Tracks) != 1 {
 		t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 	}
-	got := res.Tracks[0]
+	got := res.ObjTracks()[0]
 	if len(scan.IssueList(got)) != 0 || core.Str(got["status"]) != "ok" || core.NumOr(got["issue_count"], -1) != 0 {
 		t.Fatalf("重复问题消失后状态未重算：status=%v count=%v issues=%v", got["status"], got["issue_count"], got["issues"])
 	}
@@ -325,7 +325,7 @@ func TestScanSignatureIncludesBilingualMode(t *testing.T) {
 			if len(res.Tracks) != 1 {
 				t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 			}
-			reused, _ := res.Tracks[0]["reused"].(bool)
+			reused, _ := res.ObjTracks()[0]["reused"].(bool)
 			if reused != tc.wantReused {
 				t.Fatalf("reused=%v，期望 %v", reused, tc.wantReused)
 			}

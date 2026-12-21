@@ -14,6 +14,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -266,7 +267,7 @@ func TestScanRunGuardResultBlocksWrite(t *testing.T) {
 		t.Fatal("运行中的扫描应可取消")
 	}
 	cr := &scanRun{j: cancelled}
-	cr.res = scan.ScanResult{Tracks: []core.Obj{{"id": "a"}}}
+	cr.res = scan.ScanResult{Tracks: []model.Track{model.TrackFromObj(core.Obj{"id": "a"})}}
 	if cr.guardResult() {
 		t.Fatal("已取消的扫描不得继续写库")
 	}
@@ -298,7 +299,7 @@ func TestScanRunCommitDBCancelled(t *testing.T) {
 	r.snap = core.Obj{"tracks": core.Obj{}, "albums": core.Obj{}}
 	r.prevTracks = map[string]interface{}{}
 	r.tmap = core.Obj{"a": core.Obj{"id": "a", "path": filepath.Join(t.TempDir(), "a.flac")}}
-	r.res = scan.ScanResult{Stats: core.Obj{}, Tracks: []core.Obj{{"id": "a"}}}
+	r.res = scan.ScanResult{Stats: core.Obj{}, Tracks: []model.Track{model.TrackFromObj(core.Obj{"id": "a"})}}
 	r.buildDB()
 
 	if !j.RequestCancel() {

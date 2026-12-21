@@ -73,6 +73,7 @@
 - 内部：Runtime 第二小步，`httpapi.Server` 持有可注入的 TrackRepository，歌词与媒体路由改用 `s.repo()`，不再全部抓 `library.Tracks` 全局。
 - 内部：扫描生产者 typed 化，`scanAnalyzer`/`scanJob` 用 `model.Track` 传递单曲结果，writer 转回 Obj 保持 `ScanResult` 兼容。
 - 内部：新增 `ScanResult.TypedTracks()` 只读 typed 视图，给下一步换结果字段提供入口，jobs 的可变 Obj 语义暂不变。
+- 内部：`ScanResult.Tracks` 切换为 `[]model.Track`，`ObjTracks()` 保留 jobs/writer 的可变 Obj 兼容；扫描结果字段完成类型化。
 - 内部：Runtime 第三小步，`httpapi.Server` 持有可注入的 jobs.Manager，HTTP 生产代码不再直接抓 `jobs.Default`。
 - 内部：元数据任务族增加 `(*Manager).Start*` 方法，HTTP 通过注入的 Manager 启动；包级 `Start*` 保留 Default 兼容。
 - 内部：扫描/修复/下载/自动/无损/CUE/整理/地区入口也增加 `(*Manager).Start*` 方法，HTTP 生产代码不再直接调用包级 `Start*`。

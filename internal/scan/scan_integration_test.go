@@ -64,7 +64,7 @@ func TestScanLibraryInTempDir(t *testing.T) {
 		t.Fatalf("不应有坏根或停止: bad=%v stopped=%v", res.BadRoots, res.Stopped)
 	}
 	var paired int
-	for _, tr := range res.Tracks {
+	for _, tr := range res.ObjTracks() {
 		if tr["lrc_path"] != "" {
 			paired++
 			if got := tr["lrc_name"]; got != "01 - 晴天.lrc" {
@@ -110,15 +110,15 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 		t.Fatalf("应只有一条曲目记录，实际 %d", len(res.Tracks))
 	}
 	for _, k := range []string{"title", "artist", "album", "duration"} {
-		if res.Tracks[0][k] != old[k] {
-			t.Fatalf("全库扫描读音频失败后 %s 被兜底值覆盖：got %v want %v", k, res.Tracks[0][k], old[k])
+		if res.ObjTracks()[0][k] != old[k] {
+			t.Fatalf("全库扫描读音频失败后 %s 被兜底值覆盖：got %v want %v", k, res.ObjTracks()[0][k], old[k])
 		}
 	}
-	if _, ok := res.Tracks[0]["cover_embedded_path"]; ok {
-		t.Fatalf("旧封面已不存在时仍保留了 404 的 cover_embedded_path：%v", res.Tracks[0]["cover_embedded_path"])
+	if _, ok := res.ObjTracks()[0]["cover_embedded_path"]; ok {
+		t.Fatalf("旧封面已不存在时仍保留了 404 的 cover_embedded_path：%v", res.ObjTracks()[0]["cover_embedded_path"])
 	}
-	if _, ok := res.Tracks[0]["cover_hash"]; ok {
-		t.Fatalf("旧封面失效后仍保留了 cover_hash：%v", res.Tracks[0]["cover_hash"])
+	if _, ok := res.ObjTracks()[0]["cover_hash"]; ok {
+		t.Fatalf("旧封面失效后仍保留了 cover_hash：%v", res.ObjTracks()[0]["cover_hash"])
 	}
 }
 
@@ -185,14 +185,14 @@ func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
 	if len(res.Tracks) != 1 {
 		t.Fatalf("panic 后应保留旧记录，实际 %d 条", len(res.Tracks))
 	}
-	if res.Tracks[0]["title"] != old["title"] || res.Tracks[0]["artist"] != old["artist"] {
-		t.Fatalf("panic 后旧元数据被覆盖：%v", res.Tracks[0])
+	if res.ObjTracks()[0]["title"] != old["title"] || res.ObjTracks()[0]["artist"] != old["artist"] {
+		t.Fatalf("panic 后旧元数据被覆盖：%v", res.ObjTracks()[0])
 	}
-	if _, ok := res.Tracks[0]["cover_embedded_path"]; ok {
-		t.Fatalf("panic 兜底仍保留失效封面路径：%v", res.Tracks[0]["cover_embedded_path"])
+	if _, ok := res.ObjTracks()[0]["cover_embedded_path"]; ok {
+		t.Fatalf("panic 兜底仍保留失效封面路径：%v", res.ObjTracks()[0]["cover_embedded_path"])
 	}
-	if _, ok := res.Tracks[0]["cover_hash"]; ok {
-		t.Fatalf("panic 兜底仍保留失效 cover_hash：%v", res.Tracks[0]["cover_hash"])
+	if _, ok := res.ObjTracks()[0]["cover_hash"]; ok {
+		t.Fatalf("panic 兜底仍保留失效 cover_hash：%v", res.ObjTracks()[0]["cover_hash"])
 	}
 }
 
@@ -223,7 +223,7 @@ func TestScanCarriesLegacyAliasRecordState(t *testing.T) {
 	if len(res.Tracks) != 1 {
 		t.Fatalf("应只有一条记录，实际 %d", len(res.Tracks))
 	}
-	got := res.Tracks[0]
+	got := res.ObjTracks()[0]
 	newID := TrackID(audio)
 	if core.Str(got["id"]) != newID || filepath.Clean(core.Str(got["path"])) != filepath.Clean(audio) {
 		t.Fatalf("记录应改用主路径及其 ID：id=%s path=%s", core.Str(got["id"]), core.Str(got["path"]))

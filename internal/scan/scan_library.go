@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -417,7 +418,9 @@ func TrackSig(path string, lrcSig []interface{}, cfg Obj) []interface{} {
 }
 
 type ScanResult struct {
-	Tracks []Obj
+	Tracks []model.Track
+	// legacyTracks 保持 jobs/writer 现有的可变 map 语义；Tracks 是类型化视图。
+	legacyTracks []Obj
 	// ChangedIDs 是本次扫描相对旧库需要写回 SQLite 的曲目 ID（未复用 + 收尾变更）。
 	ChangedIDs map[string]bool
 	Orphans    []string
@@ -446,8 +449,10 @@ func (r *ScanResult) FlushEmbeddedCovers() {
 		return
 	}
 	failed, failedPaths := flushEmbeddedCoverWork(&r.coverSession.work, r.coverSession.pin)
-	if dropped := DropFailedEmbeddedCovers(r.Tracks, failedPaths); dropped > 0 {
+	tracks := r.ObjTracks()
+	if dropped := DropFailedEmbeddedCovers(tracks, failedPaths); dropped > 0 {
 		Logf("WARN", "Removed "+strconv.Itoa(dropped)+" tracks pointing to missing cover-cache entries")
+		r.Tracks = modelTracks(tracks)
 	}
 	if failed > 0 {
 		Logf("WARN", "Total "+strconv.Itoa(failed)+" embedded covers failed to save; check write permission on data/covers/obj")
