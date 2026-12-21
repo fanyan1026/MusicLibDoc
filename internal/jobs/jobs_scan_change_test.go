@@ -19,11 +19,12 @@ func TestChangeScanTracksStripsReusedMark(t *testing.T) {
 	if rec == nil {
 		t.Fatal("新增曲目应写进变更集")
 	}
-	if _, has := (*rec)["reused"]; has {
-		t.Fatalf("内部标记 reused 不应入库：%#v", *rec)
+	got := rec.ObjExact()
+	if _, has := got["reused"]; has {
+		t.Fatalf("内部标记 reused 不应入库：%#v", got)
 	}
-	if core.Str((*rec)["title"]) != "甲" {
-		t.Fatalf("剥离标记时改坏了记录：%#v", *rec)
+	if core.Str(got["title"]) != "甲" {
+		t.Fatalf("剥离标记时改坏了记录：%#v", got)
 	}
 	// 原记录不能被就地改写（变更集是深拷贝，扫描结果仍要能用）。
 	if _, has := next["tracks"].(core.Obj)["t1"].(core.Obj)["reused"]; !has {

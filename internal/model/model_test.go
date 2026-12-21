@@ -102,3 +102,12 @@ func TestTrackObjExactClearsTypedFieldsOnly(t *testing.T) {
 		t.Fatal("Obj 仍应保留 raw 旧值以兼容旧调用方")
 	}
 }
+
+func TestTrackPreservesLegacyManualFlags(t *testing.T) {
+	tr := TrackFromObj(core.Obj{"id": "t1", "manual": core.Obj{"perfect": true, "instrumental": true}})
+	got := tr.ObjExact()
+	flags, ok := got["manual"].(core.Obj)
+	if !ok || flags["perfect"] != true || flags["instrumental"] != true {
+		t.Fatalf("旧库 manual 标记丢失：%v", got)
+	}
+}

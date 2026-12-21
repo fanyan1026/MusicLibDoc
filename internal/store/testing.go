@@ -25,7 +25,9 @@ func ResetDBForTest() {
 	dbMu.Lock()
 	defer dbMu.Unlock()
 	currentDB = nil
-	dataVersion.Store(0)
+	// 测试换库时保持单调递增：派生缓存按 dataVersion 失效，归零会让
+	// 上一个临时库的缓存键与下一个库重合。
+	dataVersion.Add(1)
 	dbCorrupt.Store(false)
 }
 

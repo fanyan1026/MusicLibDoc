@@ -40,7 +40,9 @@ func (c *Change) SetTrackModel(t model.Track) {
 	if id == "" {
 		id = core.Str(t.ObjExact()["id"])
 	}
-	c.SetTrack(id, t.ObjExact())
+	c.ensure()
+	cp := model.TrackFromObj(t.ObjExact())
+	c.Tracks[id] = &cp
 }
 
 // ReplaceDBWithTrackModels 用 typed 曲目列表替换/合并曲库；changedIDs 为 nil

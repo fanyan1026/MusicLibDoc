@@ -144,3 +144,26 @@ func TestCurrentLrcPathsOnlyReturnsKnownIDs(t *testing.T) {
 		t.Fatalf("当前库已删除的 id 不应出现：%v", got)
 	}
 }
+
+func TestSaveBatchEmptyAndNilBase(t *testing.T) {
+	tempLibrary(t)
+	if err := Tracks.SaveBatch(nil, nil); err != nil {
+		t.Fatalf("空批量应无操作：%v", err)
+	}
+	if got := MergeTrackSave(nil, core.Obj{"id": "x"}, core.Obj{"id": "x"}); core.Str(got["id"]) != "x" {
+		t.Fatalf("无基线应直接采用任务结果：%v", got)
+	}
+	if got := MergeTrackSave(core.Obj{"id": "x"}, core.Obj{"id": "x"}, nil); core.Str(got["id"]) != "x" {
+		t.Fatalf("当前记录不存在时应采用任务结果：%v", got)
+	}
+}
+
+func TestRelocatorResetClearsCache(t *testing.T) {
+	r := NewRelocator()
+	r.byName = map[string][]string{"x": {"/x"}}
+	r.dirKey = "old"
+	r.Reset()
+	if r.byName != nil || r.dirKey != "" || !r.at.IsZero() {
+		t.Fatalf("Reset 未清空索引：%#v", r)
+	}
+}

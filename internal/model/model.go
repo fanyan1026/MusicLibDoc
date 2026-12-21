@@ -94,7 +94,14 @@ func TrackFromObj(o core.Obj) Track {
 		case "instrumental":
 			t.Instrumental = core.Truthy(v)
 		case "manual":
-			t.Manual = core.Truthy(v)
+			// 旧库 manual 是 {perfect, instrumental, notbilingual} 对象，不是 bool；
+			// 保留原对象，否则 typed 落库会把人工标记整块删掉。
+			if m, ok := v.(core.Obj); ok {
+				t.Extra["manual"] = core.CopyObj(m)
+				t.Manual = len(m) > 0
+			} else {
+				t.Manual = core.Truthy(v)
+			}
 		case "perfect":
 			t.Perfect = core.Truthy(v)
 		case "verify":
@@ -218,7 +225,9 @@ func (t Track) Obj() core.Obj {
 		o["instrumental"] = true
 	}
 	if t.Manual {
-		o["manual"] = true
+		if _, keep := t.Extra["manual"]; !keep {
+			o["manual"] = true
+		}
 	}
 	if t.Perfect {
 		o["perfect"] = true
@@ -339,7 +348,9 @@ func (t Track) ObjExact() core.Obj {
 		delete(o, "instrumental")
 	}
 	if !t.Manual {
-		delete(o, "manual")
+		if _, keep := t.Extra["manual"]; !keep {
+			delete(o, "manual")
+		}
 	}
 	if !t.Perfect {
 		delete(o, "perfect")

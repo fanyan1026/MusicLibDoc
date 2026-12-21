@@ -254,18 +254,8 @@ func (r *sqliteRepo) Save(prev, next core.Obj) error {
 	}
 	defer func() { _ = tx.Rollback() }() // 已 Commit 时是空操作
 
-	for _, kind := range tableKeys() {
-		for id, rec := range tableOf(ch, kind) {
-			if rec == nil {
-				if err := deleteRepoRecord(tx, kind, id); err != nil {
-					return err
-				}
-				continue
-			}
-			if err := upsertRepoRecord(tx, kind, id, *rec); err != nil {
-				return err
-			}
-		}
+	if err := saveChangeRows(tx, ch); err != nil {
+		return err
 	}
 	for k, v := range ch.MetaSet {
 		b, merr := json.Marshal(v)
@@ -286,6 +276,34 @@ func (r *sqliteRepo) Save(prev, next core.Obj) error {
 
 // SaveChange 直接按显式变更集写入变化的行；SQLite 模式不再调用 diffDB。
 // 第一个参数是接口要求的整库快照，SQLite 按行写，用不到，故用 _ 占位。
+func saveChangeRows(tx *sql.Tx, ch *Change) error {
+	for id, rec := range ch.Tracks {
+		if rec == nil {
+			if err := deleteRepoRecord(tx, "tracks", id); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := upsertRepoRecord(tx, "tracks", id, rec.ObjExact()); err != nil {
+			return err
+		}
+	}
+	for _, kind := range []string{"albums", "album_meta"} {
+		for id, rec := range tableOf(ch, kind) {
+			if rec == nil {
+				if err := deleteRepoRecord(tx, kind, id); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := upsertRepoRecord(tx, kind, id, *rec); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (r *sqliteRepo) SaveChange(_ core.Obj, ch *Change) error {
 	if err := r.open(); err != nil {
 		return err
@@ -307,18 +325,8 @@ func (r *sqliteRepo) SaveChange(_ core.Obj, ch *Change) error {
 			return err
 		}
 	}
-	for _, kind := range tableKeys() {
-		for id, rec := range tableOf(ch, kind) {
-			if rec == nil {
-				if err := deleteRepoRecord(tx, kind, id); err != nil {
-					return err
-				}
-				continue
-			}
-			if err := upsertRepoRecord(tx, kind, id, *rec); err != nil {
-				return err
-			}
-		}
+	if err := saveChangeRows(tx, ch); err != nil {
+		return err
 	}
 	for k, v := range ch.MetaSet {
 		b, merr := json.Marshal(v)

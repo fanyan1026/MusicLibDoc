@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func (c *Change) ensure() {
 	if c.Tracks == nil {
-		c.Tracks = map[string]*core.Obj{}
+		c.Tracks = map[string]*model.Track{}
 	}
 	if c.Albums == nil {
 		c.Albums = map[string]*core.Obj{}
@@ -40,10 +41,13 @@ func changeRecord(rec core.Obj) *core.Obj {
 	return &cp
 }
 
-// SetTrack 记录一条曲目新增或更新；传入记录会被深拷贝，调用方之后可继续修改原对象。
+// SetTrack 记录一条曲目新增或更新；旧 Obj 调用方在边界转成 model.Track。
 func (c *Change) SetTrack(id string, rec core.Obj) {
-	c.ensure()
-	c.Tracks[id] = changeRecord(rec)
+	if rec == nil {
+		c.DelTrack(id)
+		return
+	}
+	c.SetTrackModel(model.TrackFromObj(rec))
 }
 
 // DelTrack 记录删除一条曲目。
@@ -119,7 +123,8 @@ func applyChangeToDB(db core.Obj, ch *Change) {
 			delete(db, kind)
 		}
 	}
-	for _, kind := range tableKeys() {
+	applyTrackChangesToDB(db, ch)
+	for _, kind := range []string{"albums", "album_meta"} {
 		entries := tableOf(ch, kind)
 		if len(entries) == 0 {
 			continue
@@ -152,6 +157,24 @@ func applyChangeToDB(db core.Obj, ch *Change) {
 	}
 	for _, k := range ch.MetaDel {
 		delete(db, k)
+	}
+}
+
+func applyTrackChangesToDB(db core.Obj, ch *Change) {
+	if len(ch.Tracks) == 0 {
+		return
+	}
+	tbl, _ := db["tracks"].(core.Obj)
+	if tbl == nil {
+		tbl = core.Obj{}
+		db["tracks"] = tbl
+	}
+	for id, rec := range ch.Tracks {
+		if rec == nil {
+			delete(tbl, id)
+			continue
+		}
+		tbl[id] = rec.ObjExact()
 	}
 }
 

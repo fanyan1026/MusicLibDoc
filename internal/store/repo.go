@@ -14,6 +14,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 var (
@@ -49,7 +50,7 @@ type Repo interface {
 // 三张主表按 id 记录增删改（nil 表示删除该条）；
 // MetaSet / MetaDel 记录其余顶层字段（updated、rev、stats、orphans 等）。
 type Change struct {
-	Tracks    map[string]*core.Obj
+	Tracks    map[string]*model.Track
 	Albums    map[string]*core.Obj
 	AlbumMeta map[string]*core.Obj
 	MetaSet   map[string]interface{}
@@ -60,7 +61,7 @@ type Change struct {
 
 func newChange() *Change {
 	return &Change{
-		Tracks:    map[string]*core.Obj{},
+		Tracks:    map[string]*model.Track{},
 		Albums:    map[string]*core.Obj{},
 		AlbumMeta: map[string]*core.Obj{},
 		MetaSet:   map[string]interface{}{},
@@ -85,8 +86,6 @@ func isTableKey(k string) bool {
 
 func tableOf(c *Change, kind string) map[string]*core.Obj {
 	switch kind {
-	case "tracks":
-		return c.Tracks
 	case "albums":
 		return c.Albums
 	default:
@@ -121,7 +120,8 @@ func sameValue(a, b interface{}) bool {
 // diffDB 计算 prev→next 的差集。prev 为 nil 时视为全库替换。
 func diffDB(prev, next core.Obj) *Change {
 	c := newChange()
-	for _, kind := range tableKeys() {
+	diffTrackRows(prev, next, c)
+	for _, kind := range []string{"albums", "album_meta"} {
 		var pt core.Obj
 		if prev != nil {
 			pt, _ = prev[kind].(core.Obj)
@@ -173,6 +173,33 @@ func diffDB(prev, next core.Obj) *Change {
 		}
 	}
 	return c
+}
+
+func diffTrackRows(prev, next core.Obj, c *Change) {
+	var pt core.Obj
+	if prev != nil {
+		pt, _ = prev["tracks"].(core.Obj)
+	}
+	nt, _ := next["tracks"].(core.Obj)
+	for id, v := range nt {
+		rec, ok := v.(core.Obj)
+		if !ok {
+			continue
+		}
+		pv, existed := pt[id]
+		if prev == nil || !existed || !sameValue(pv, rec) {
+			tr := model.TrackFromObj(rec)
+			c.Tracks[id] = &tr
+		}
+	}
+	if prev == nil {
+		return
+	}
+	for id := range pt {
+		if _, keep := nt[id]; !keep {
+			c.Tracks[id] = nil
+		}
+	}
 }
 
 // ---------------- 实现选择 ----------------
