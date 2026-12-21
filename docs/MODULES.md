@@ -129,7 +129,7 @@ internal/<module>/
 - 歌词写入收口：`jobs.CommitLyrics` 统一“复检 → 人工标记合并 → `library.SaveBatch` → 缓存失效”，HTTP 保存/偏移与任务候选保存共用；
 - 标签/专辑元信息收口：逐首标签/封面写入、失败记账、字段回填、专辑 meta 构建/迁移移到 `app`；`server_album_tags.go` 524→326 行，`server_album_meta.go` 427→137 行；
 - 入库账本命令化：撤销、忽略、确认、改路径移到 `app`；`server_intake.go` 563→253 行；
-- 整理批量标签/配置/路径规则收口：`server_organize.go` 565→267 行；
+- 整理批量标签/配置/路径规则收口：`server_organize.go` 565→267 行；手动入库校验/落位/账本移到 `app.ApplyOrganizeOne`，`server_organize_one.go` 247→70 行；
 - Runtime 第一小步：`app.Service` 持有可注入的 `TrackRepository`，`NewWithTracks` 供后续 Runtime/测试隔离使用；
 - 类型化主链第一段：`library.TypedTrackRepository` 提供 `model.Track` 视图，`app.Tracks/Track` 优先走 typed 读取，`jobs.CommitLyrics` 走 typed 落库；JSON 形状不变；
 - Runtime 第二小步：`httpapi.Server` 持有可注入的 `TrackRepository`，歌词/媒体路由优先用 `s.repo()`；

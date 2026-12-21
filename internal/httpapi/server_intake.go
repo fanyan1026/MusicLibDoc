@@ -23,16 +23,7 @@ import (
 // 源路径不设边界时，已认证调用者能让进程读取并复制库外任意音频，
 // 开启删源后还会连带删除原文件及其同名歌词。
 func IntakeSourceAllowed(cfg store.Obj, root, src string) bool {
-	allowed := store.MusicDirs(cfg)
-	if strings.TrimSpace(root) != "" {
-		allowed = append(allowed, root)
-	}
-	if org, ok := cfg["organize"].(store.Obj); ok {
-		if inbox := strings.TrimSpace(core.Str(org["inbox"])); inbox != "" {
-			allowed = append(allowed, inbox)
-		}
-	}
-	return store.SafeInside(src, allowed)
+	return app.IntakeSourceAllowed(cfg, root, src)
 }
 
 // intakeAlbumKey 与前端「同目录即同一张专辑」的判定保持一致。

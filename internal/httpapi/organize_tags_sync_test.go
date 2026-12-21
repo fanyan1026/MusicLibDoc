@@ -45,41 +45,6 @@ func TestIntakeItemExposesEditablePathAndFreshTitle(t *testing.T) {
 	}
 }
 
-func TestVoidOldDstRejectsAllPreviousActiveRecords(t *testing.T) {
-	led, err := intake.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	dst := filepath.Join(t.TempDir(), "same.mp3")
-	first, err := led.Add(intake.Entry{Src: "src1", Dst: dst, Status: intake.StatusPlaced})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := led.Add(intake.Entry{Src: dst, Dst: dst, Status: intake.StatusScanned})
-	if err != nil {
-		t.Fatal(err)
-	}
-	newest, err := led.Add(intake.Entry{Src: "src3", Dst: dst, Status: intake.StatusPlaced})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &organizeOne{dst: dst}
-	lw := ledgerWarn{}
-	a.voidOldDst(led, newest.ID, &lw)
-	if lw.note != "" {
-		t.Fatalf("作废旧记录不应报错：%s", lw.note)
-	}
-	for _, id := range []string{first.ID, second.ID} {
-		e, ok := led.FindByID(id)
-		if !ok || e.Status != intake.StatusReverted {
-			t.Fatalf("旧记录 %s 应作废，实际 %q", id, e.Status)
-		}
-	}
-	if e, _ := led.FindByID(newest.ID); e.Status != intake.StatusPlaced {
-		t.Fatalf("新记录不应被作废，实际 %q", e.Status)
-	}
-}
-
 func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 	httpapiEnv(t)
 	stubLibrary(t)
