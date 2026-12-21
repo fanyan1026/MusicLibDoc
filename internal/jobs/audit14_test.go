@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -35,7 +36,7 @@ func TestAutoScrapePickChangedButHealthy(t *testing.T) {
 	unchanged := core.Obj{"sig": "s5", "auto_sig": "s5", "path": "/m/c.flac"}
 	tracks := core.Obj{"a": healthy, "b": missing, "c": unchanged}
 
-	candidates, markSeen := autoScrapePick(tracks, 10)
+	candidates, markSeen := autoScrapePickModels(testTrackModels(tracks), 10)
 	if !reflect.DeepEqual(candidates, []string{"b"}) {
 		t.Fatalf("只有真缺歌词的应进候选：%v", candidates)
 	}
@@ -53,9 +54,9 @@ func TestAutoScrapePickOrderAndBatch(t *testing.T) {
 		"z": mk("/m/z.flac"), "a": mk("/m/a.flac"), "m": mk("/m/m.flac"),
 		"x": mk("/m/x.flac"), "b": mk("/m/b.flac"),
 	}
-	first, _ := autoScrapePick(tracks, 3)
+	first, _ := autoScrapePickModels(testTrackModels(tracks), 3)
 	for i := 0; i < 5; i++ {
-		again, _ := autoScrapePick(tracks, 3)
+		again, _ := autoScrapePickModels(testTrackModels(tracks), 3)
 		if !reflect.DeepEqual(first, again) {
 			t.Fatalf("候选顺序不稳定：%v vs %v", first, again)
 		}
@@ -133,4 +134,20 @@ func TestSetAutoScrapeStateParts(t *testing.T) {
 	if v, ok := a["last_summary_parts"]; ok {
 		t.Fatalf("无段时不应保留上一轮的 last_summary_parts：%v", v)
 	}
+}
+
+func testTrackModels(tracks core.Obj) []model.Track {
+	out := make([]model.Track, 0, len(tracks))
+	for id, raw := range tracks {
+		rec, ok := raw.(core.Obj)
+		if !ok {
+			continue
+		}
+		t := model.TrackFromObj(rec)
+		if t.ID == "" {
+			t.ID = id
+		}
+		out = append(out, t)
+	}
+	return out
 }

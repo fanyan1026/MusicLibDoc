@@ -434,24 +434,6 @@ func autoStatePartList(parts []core.Obj) []interface{} {
 
 // autoScrapePick 从曲库挑出本轮要跑自动刮削的曲目，同时给出只需记基线的曲目。
 // 单独拆出来是为了能测：这段决定「谁进联网队列」，错误会让整库被反复重跑。
-func autoScrapePick(tracks core.Obj, batch int) (candidates, markSeen []string) {
-	return autoScrapePickModels(trackModelsFromMap(tracks), batch)
-}
-
-func trackModelsFromMap(tracks core.Obj) []model.Track {
-	out := make([]model.Track, 0, len(tracks))
-	for id, tv := range tracks {
-		if rec, ok := tv.(core.Obj); ok {
-			t := model.TrackFromObj(rec)
-			if t.ID == "" {
-				t.ID = id
-			}
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 func autoScrapePickModels(tracks []model.Track, batch int) (candidates, markSeen []string) {
 	order := make(map[string]string, len(tracks))
 	for i := range tracks {

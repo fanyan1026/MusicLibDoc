@@ -492,7 +492,7 @@ func TestAutoScrapePick(t *testing.T) {
 		"d":   core.Obj{"id": "d", "sig": "s-d", "auto_sig": "s-d", "status": "ok"}, // 已处理过
 		"bad": "不是记录",
 	}
-	cands, seen := autoScrapePick(tracks, 1)
+	cands, seen := autoScrapePickModels(testTrackModels(tracks), 1)
 	if !reflect.DeepEqual(cands, []string{"e"}) {
 		t.Fatalf("应只取路径最靠前的 1 首待处理曲目，实际 %v", cands)
 	}
@@ -509,11 +509,11 @@ func TestAutoScrapePick(t *testing.T) {
 		t.Fatalf("签名未变的曲目不该出现在任何列表：%v", seen)
 	}
 
-	cands, _ = autoScrapePick(tracks, 0)
+	cands, _ = autoScrapePickModels(testTrackModels(tracks), 0)
 	if !reflect.DeepEqual(cands, []string{"e"}) {
 		t.Fatalf("batch<1 应按 1 处理，实际 %v", cands)
 	}
-	cands, _ = autoScrapePick(tracks, 10)
+	cands, _ = autoScrapePickModels(testTrackModels(tracks), 10)
 	if !reflect.DeepEqual(cands, []string{"e", "a"}) {
 		t.Fatalf("应按路径排序返回全部待处理曲目，实际 %v", cands)
 	}
