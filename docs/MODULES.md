@@ -136,6 +136,8 @@ internal/<module>/
 - 类型化生产者：`scanAnalyzer`/`scanJob` 的单曲结果改为 `model.Track`，writer 再转回 Obj，`ScanResult` 边界暂不变；
 - 扫描结果 typed：`ScanResult.Tracks` 改为 `[]model.Track`，并删除 `ObjTracks()` 兼容入口；旧接口边界统一用 `model.TracksToObj` 转换；
 - store typed 曲目边界：`store.TrackModels` 提供 `[]model.Track` 快照，`store.DbTracksChange` + `Change.SetTrackModel` 提供 typed 写入；自动刮削的候选选择和基线写入已改用该边界；
+- SQLite 曲目变更集 typed：`store.Change.Tracks` 改为 `map[string]*model.Track`，旧 `SetTrack(core.Obj)` 仅在边界转换；全量/自动/watch 扫描合并改用 `mergeScanWithCurrentFilesModels`，不再维护 `map[string]core.Obj` 曲目表；
+
 - `model.Track.ObjExact` 表达 typed 字段清空，不改变旧 `Obj()` 对 raw 的兼容语义；
 
 - Runtime 第三小步：`httpapi.Server` 持有可注入的 `jobs.Manager`，HTTP 生产代码不再直接抓 `jobs.Default`；
