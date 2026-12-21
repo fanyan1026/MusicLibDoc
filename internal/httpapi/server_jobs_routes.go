@@ -81,7 +81,7 @@ func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j, err := jobs.RetryFailedJob(core.Str(body["id"]))
+	j, err := s.manager().RetryFailedJob(core.Str(body["id"]))
 	if err != nil {
 		WriteErrE(w, 400, err, "job_retry_failed")
 		return
@@ -98,7 +98,7 @@ func (s *Server) handleJobResume(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j, err := jobs.ResumeJob(core.Str(body["id"]))
+	j, err := s.manager().ResumeJob(core.Str(body["id"]))
 	if err != nil {
 		WriteErrE(w, 400, err, "job_resume_failed")
 		return

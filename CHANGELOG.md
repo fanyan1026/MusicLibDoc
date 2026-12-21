@@ -76,6 +76,7 @@
 - 内部：Runtime 第三小步，`httpapi.Server` 持有可注入的 jobs.Manager，HTTP 生产代码不再直接抓 `jobs.Default`。
 - 内部：元数据任务族增加 `(*Manager).Start*` 方法，HTTP 通过注入的 Manager 启动；包级 `Start*` 保留 Default 兼容。
 - 内部：扫描/修复/下载/自动/无损/CUE/整理/地区入口也增加 `(*Manager).Start*` 方法，HTTP 生产代码不再直接调用包级 `Start*`。
+- 内部：任务重试/继续改为 `(*Manager).RetryFailedJob/ResumeJob`，HTTP 通过注入的 Manager 调用；包级函数保留 Default 兼容。
 - 监控扫描和全量扫描同时跑时，stat 缓存不会被先结束的一方关掉。
 - 歌词接口的目录权限校验和其它接口统一。
 

@@ -48,8 +48,8 @@ func failedIDs(sum core.Obj) (tracks []string, albums []string) {
 
 // RetryFailedJob 按任务类型重新提交失败项。目前覆盖 fix / download / resolve；
 // 其他任务没有稳定的逐项失败明细，直接提示不支持，避免误重跑全库。
-func RetryFailedJob(id string) (*Job, error) {
-	old := Default.Get(id)
+func (m *Manager) RetryFailedJob(id string) (*Job, error) {
+	old := m.Get(id)
 	if old == nil {
 		return nil, core.NewAppError("job_not_found", "任务不存在", nil)
 	}
@@ -82,26 +82,26 @@ func RetryFailedJob(id string) (*Job, error) {
 		if old.Kind == "fix" {
 			// 修复槽位（FixJobBusy）保证同一时刻只有一个修复任务写盘；
 			// StartFix 抢不到槽位会返回 nil，这里转成明确错误提示。
-			j := StartFix(req, "重试失败项")
+			j := m.StartFix(req, "重试失败项")
 			if j == nil {
 				return nil, core.NewAppError("job_fix_busy", "已有修复任务正在进行，请等它结束后再重试失败项", nil)
 			}
 			return j, nil
 		}
-		j := StartDownload(req, "重试失败项")
+		j := m.StartDownload(req, "重试失败项")
 		if j == nil {
 			return nil, core.NewAppError("job_download_busy", "已有下载任务在进行，请等待完成后再重试", nil)
 		}
 		return j, nil
 	}
 	if old.Kind == "resolve" {
-		return retryResolve(old, albums)
+		return m.retryResolve(old, albums)
 	}
 	return nil, core.NewAppError("job_retry_unsupported", "当前任务类型不支持失败项重试", nil)
 }
 
-func ResumeJob(id string) (*Job, error) {
-	old := Default.Get(id)
+func (m *Manager) ResumeJob(id string) (*Job, error) {
+	old := m.Get(id)
 	if old == nil {
 		return nil, core.NewAppError("job_not_found", "任务不存在", nil)
 	}
@@ -118,13 +118,13 @@ func ResumeJob(id string) (*Job, error) {
 	}
 	switch old.Kind {
 	case "scan":
-		j := StartScan(boolReq(req, "full", false), old.Title, core.Str(req["bi"]))
+		j := m.StartScan(boolReq(req, "full", false), old.Title, core.Str(req["bi"]))
 		if j == nil {
 			return nil, core.NewAppError("job_scan_busy", "已有扫描或整理任务在运行，等它结束后再继续", nil)
 		}
 		return j, nil
 	case "auto":
-		j := StartAuto(req, old.Title)
+		j := m.StartAuto(req, old.Title)
 		if j == nil {
 			return nil, core.NewAppError("job_auto_busy", "已有扫描或整理任务在运行，等它结束后再继续", nil)
 		}
@@ -135,7 +135,7 @@ func ResumeJob(id string) (*Job, error) {
 
 // retryResolve 重提专辑匹配的失败项。StartResolve 现在也有入队上限，
 // 达到上限时必须转成明确错误，不能返回 (nil,nil) 让 HTTP 层解引用空任务。
-func retryResolve(old *Job, albums []string) (*Job, error) {
+func (m *Manager) retryResolve(old *Job, albums []string) (*Job, error) {
 	if len(albums) == 0 {
 		return nil, core.NewAppError("job_no_failed_albums", "这个任务没有可重试的失败专辑", nil)
 	}
@@ -143,9 +143,13 @@ func retryResolve(old *Job, albums []string) (*Job, error) {
 	req["album_ids"] = core.ToAnySlice(albums)
 	delete(req, "ids")
 	req["title"] = "重试失败项"
-	j := StartResolve(req, "重试失败项")
+	j := m.StartResolve(req, "重试失败项")
 	if j == nil {
 		return nil, core.NewAppError("job_resolve_busy", "专辑匹配排队过多，请稍后再重试失败项", nil)
 	}
 	return j, nil
 }
+
+// 包级兼容入口；HTTP 走 (*Manager).RetryFailedJob/ResumeJob。
+func RetryFailedJob(id string) (*Job, error) { return Default.RetryFailedJob(id) }
+func ResumeJob(id string) (*Job, error)      { return Default.ResumeJob(id) }
