@@ -96,6 +96,27 @@ func TestLibrarySnapshotCachesProjection(t *testing.T) {
 	}
 }
 
+// 写库推进 DataVersion 后首次读取也必须命中缓存：冷启动 Get 会刷新内部
+// version，revision 必须在 Get 之后采样。
+func TestLibrarySnapshotCacheAfterDataVersionAdvance(t *testing.T) {
+	dir := t.TempDir()
+	useTempConfig(t, core.Obj{"music_dirs": []interface{}{dir}})
+	if err := library.Tracks.SaveBatch([]core.Obj{{"id": "bump", "path": filepath.Join(dir, "bump.mp3")}}, nil); err != nil {
+		t.Fatalf("造曲库失败：%v", err)
+	}
+	t.Cleanup(func() {
+		_ = store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) { ch.DelTrack("bump") })
+	})
+	withLibrary(t, fixtureLibrary())
+	s := New()
+
+	first := s.LibrarySnapshot(false, true)
+	again := s.LibrarySnapshot(false, true)
+	if mapPtr(first) != mapPtr(again) {
+		t.Fatal("DataVersion 变化后首读应命中投影缓存")
+	}
+}
+
 // 单专辑：命中、缺失、访客脱敏三条路径。
 func TestAlbumRead(t *testing.T) {
 	withLibrary(t, fixtureLibrary())

@@ -13,11 +13,14 @@ import (
 // LibrarySnapshot 返回按 viewer/skeleton 投影后的曲库。
 // 返回的对象是只读的：调用方只能序列化或读取，不能改字段（改了会污染缓存）。
 func (s *Service) LibrarySnapshot(viewer, skel bool) core.Obj {
+	// 先取原始曲库再采样 revision：LibraryCache 冷启动重建时会把 version 更新
+	// 到当前 DataVersion，若先采样会拿到旧 revision，导致首读后第二次请求误判
+	// 为缓存失效并重算整份投影。
+	raw := scan.LibraryCache.Get()
 	rev := s.LibraryRevision()
 	if obj, ok := s.lib.get(rev, viewer, skel); ok {
 		return obj
 	}
-	raw := scan.LibraryCache.Get()
 	var out core.Obj
 	switch {
 	case skel && viewer:
