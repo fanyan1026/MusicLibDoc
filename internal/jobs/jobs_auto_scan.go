@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -80,7 +81,7 @@ func (a *autoRun) scanAborted(res scan.ScanResult) bool {
 }
 func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	j := a.j
-	a.source = res.ObjTracks()
+	a.source = model.TracksToObj(res.Tracks)
 	db := core.Obj{"tracks": core.Obj{}, "stats": res.Stats, "orphans": res.Orphans, "updated": time.Now().Unix()}
 	tmap := core.Obj{}
 	for _, t := range a.source {

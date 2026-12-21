@@ -10,6 +10,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -139,7 +140,7 @@ func (r *watchRun) plan() {
 	// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
 	// 扫描本身用 CanonicalRoots 的主根；删除范围还必须包含同一真实目录的
 	// 其它配置别名，否则旧库里按别名写入的记录不会随本次增量清掉。
-	r.scanned = r.res.ObjTracks()
+	r.scanned = model.TracksToObj(r.res.Tracks)
 	r.removalRoots = watchRemovalRoots(scan.AliasRoots(r.cfg, r.roots), r.res.BadRoots)
 	r.covered = r.coveredTopRoots()
 	r.emptyRoots = suspiciousEmptyRootsWithAliases(r.cfg, r.covered, r.prevTracks, r.scanned, r.res.BadRoots)

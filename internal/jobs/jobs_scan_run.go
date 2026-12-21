@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
@@ -245,7 +246,7 @@ func (r *scanRun) guardResult() bool {
 // groupTracks 按 ID 收拢本次扫到的曲目，并记录别名迁移。
 func (r *scanRun) groupTracks() {
 	r.tmap = core.Obj{}
-	r.scanned = r.res.ObjTracks()
+	r.scanned = model.TracksToObj(r.res.Tracks)
 	for _, t := range r.scanned {
 		r.tmap[core.Str(t["id"])] = t
 	}

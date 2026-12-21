@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // writerInput 是结果收口阶段的全部输入。Writer 只组装 ScanResult，不写曲库；
@@ -41,7 +42,7 @@ func (w scanWriter) Write(in writerInput) ScanResult {
 	}
 	orphans := unpairedLrcs(in.discovery.lrc, in.UsedLrc)
 	res := ScanResult{
-		Tracks:       modelTracks(in.Tracks),
+		Tracks:       model.TracksFromObj(in.Tracks),
 		ChangedIDs:   changedIDs,
 		Orphans:      orphans,
 		BadRoots:     in.discovery.badRoots,

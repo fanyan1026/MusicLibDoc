@@ -449,10 +449,10 @@ func (r *ScanResult) FlushEmbeddedCovers() {
 		return
 	}
 	failed, failedPaths := flushEmbeddedCoverWork(&r.coverSession.work, r.coverSession.pin)
-	tracks := r.ObjTracks()
+	tracks := model.TracksToObj(r.Tracks)
 	if dropped := DropFailedEmbeddedCovers(tracks, failedPaths); dropped > 0 {
 		Logf("WARN", "Removed "+strconv.Itoa(dropped)+" tracks pointing to missing cover-cache entries")
-		r.Tracks = modelTracks(tracks)
+		r.Tracks = model.TracksFromObj(tracks)
 	}
 	if failed > 0 {
 		Logf("WARN", "Total "+strconv.Itoa(failed)+" embedded covers failed to save; check write permission on data/covers/obj")

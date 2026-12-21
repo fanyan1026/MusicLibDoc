@@ -64,3 +64,16 @@ func TestIssueAndSnapshotJSON(t *testing.T) {
 		t.Fatalf("JobSnapshot JSON=%s", b)
 	}
 }
+
+func TestTracksToObjRoundTrip(t *testing.T) {
+	src := []core.Obj{{"id": "t1", "title": "晴天", "custom": "keep"}}
+	tracks := TracksFromObj(src)
+	back := TracksToObj(tracks)
+	if len(back) != 1 || core.Str(back[0]["id"]) != "t1" || core.Str(back[0]["custom"]) != "keep" {
+		t.Fatalf("批量转换丢字段：%v", back)
+	}
+	back[0]["title"] = "改过"
+	if tracks[0].Title != "晴天" {
+		t.Fatalf("TracksToObj 不应回写 Track：%q", tracks[0].Title)
+	}
+}

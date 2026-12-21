@@ -259,3 +259,21 @@ func (is Issue) Obj() core.Obj {
 	}
 	return o
 }
+
+// TracksToObj 把类型化曲目批量转回 core.Obj；只用于持久化/旧接口边界。
+func TracksToObj(tracks []Track) []core.Obj {
+	out := make([]core.Obj, 0, len(tracks))
+	for _, t := range tracks {
+		out = append(out, t.Obj())
+	}
+	return out
+}
+
+// TracksFromObj 把旧记录批量转成类型化曲目；未知字段进入 Extra。
+func TracksFromObj(objs []core.Obj) []Track {
+	out := make([]Track, 0, len(objs))
+	for _, o := range objs {
+		out = append(out, TrackFromObj(o))
+	}
+	return out
+}
