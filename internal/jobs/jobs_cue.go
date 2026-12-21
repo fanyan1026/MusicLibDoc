@@ -56,7 +56,7 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 	if !cueSlot.acquire() {
 		return nil
 	}
-	j := NewJob("CUE 分割", "cue")
+	j := m.NewJob("CUE 分割", "cue")
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	j.HoldsCueSlot.Store(true)
@@ -134,7 +134,7 @@ func (m *Manager) StartCueTag(cuePath string) *Job {
 	if !cueSlot.acquire() {
 		return nil
 	}
-	j := NewJob("CUE 补标签", "cue")
+	j := m.NewJob("CUE 补标签", "cue")
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	j.HoldsCueSlot.Store(true)

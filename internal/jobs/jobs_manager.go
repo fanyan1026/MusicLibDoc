@@ -47,12 +47,20 @@ func jobMaxParallel() int {
 // newJobC 创建带稳定标题码的任务：title 仍是中文兜底，code/params 供前端
 // 按 @job/<code> 本地化动态标题（如「自动刮削（N 首）」）。
 func newJobC(title, kind, code string, params core.Obj) *Job {
-	j := NewJob(title, kind)
+	return Default.newJobC(title, kind, code, params)
+}
+
+func (m *Manager) newJobC(title, kind, code string, params core.Obj) *Job {
+	j := m.NewJob(title, kind)
 	j.TitleCode = code
 	j.TitleParams = core.CloneObj(params)
 	return j
 }
-func NewJob(title, kind string) *Job {
+
+// NewJob 是包级兼容入口；任务归属由调用方的 Manager 决定。
+func NewJob(title, kind string) *Job { return Default.NewJob(title, kind) }
+
+func (m *Manager) NewJob(title, kind string) *Job {
 	// 任务 ID 不作为安全凭证，但避免用可预测的 math/rand：
 	// 纳秒时间戳 + crypto/rand 随机后缀，足够防碰撞。
 	ctx, stop := context.WithCancel(context.Background())
@@ -94,33 +102,33 @@ func NewJob(title, kind string) *Job {
 		j.HoldsLosslessSlot.Store(true)
 		j.HoldsScanSlot.Store(true)
 	}
-	Default.mu.Lock()
-	Default.Jobs[id] = j
-	Default.Order = append(Default.Order, id)
-	if len(Default.Order) > 60 {
+	m.mu.Lock()
+	m.Jobs[id] = j
+	m.Order = append(m.Order, id)
+	if len(m.Order) > 60 {
 		// 只淘汰已经结束的任务。排队/运行中的任务即使超过 60 条也不能从
 		// order 摘掉，否则 list()/activeByKind() 看不到它，但它仍会在队列里
 		// 执行，形成“隐形任务”并让扫描/自动互斥漏判。
-		keep := make([]string, 0, len(Default.Order))
-		remove := len(Default.Order) - 60
-		for _, oid := range Default.Order {
-			old := Default.Jobs[oid]
+		keep := make([]string, 0, len(m.Order))
+		remove := len(m.Order) - 60
+		for _, oid := range m.Order {
+			old := m.Jobs[oid]
 			if old == nil {
 				continue
 			}
 			if remove > 0 {
 				switch old.GetStatus() {
 				case "done", "error", "cancelled":
-					delete(Default.Jobs, oid)
+					delete(m.Jobs, oid)
 					remove--
 					continue
 				}
 			}
 			keep = append(keep, oid)
 		}
-		Default.Order = keep
+		m.Order = keep
 	}
-	Default.mu.Unlock()
+	m.mu.Unlock()
 	return j
 }
 func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job {

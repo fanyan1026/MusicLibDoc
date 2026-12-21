@@ -78,6 +78,7 @@
 - 内部：扫描/修复/下载/自动/无损/CUE/整理/地区入口也增加 `(*Manager).Start*` 方法，HTTP 生产代码不再直接调用包级 `Start*`。
 - 内部：任务重试/继续改为 `(*Manager).RetryFailedJob/ResumeJob`，HTTP 通过注入的 Manager 调用；包级函数保留 Default 兼容。
 - 内部：自动刮削链路改为 `(*Manager).RunAutoScrapeCycle`，扫描阶段、自动任务启动和超时 markZombie 共用同一 Manager。
+- 内部：`NewJob` 拆为 `(*Manager).NewJob`，任务创建与归属统一到 Manager；自定义 Manager 的任务不再泄漏到 `Default`。
 - 监控扫描和全量扫描同时跑时，stat 缓存不会被先结束的一方关掉。
 - 歌词接口的目录权限校验和其它接口统一。
 

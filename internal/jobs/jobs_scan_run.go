@@ -103,7 +103,7 @@ func (m *Manager) startScanWithHook(full bool, title string, bi string, hook fun
 	if hook != nil {
 		hook()
 	}
-	j := NewJob(core.OrDefault(title, "扫描曲库"), "scan")
+	j := m.NewJob(core.OrDefault(title, "扫描曲库"), "scan")
 	// 保存启动参数：快照里的 full 从这里读，「继续扫描」也必须按同一个 full 重发，
 	// 否则扫描断点的指纹对不上（指纹含 full），会退化成从头扫一遍。
 	j.Request = core.Obj{"full": full, "bi": bi}

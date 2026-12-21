@@ -79,7 +79,7 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 		ScanJobBusy.Store(false)
 		return nil
 	}
-	j := newJobC("真假无损检测", "lossless", "job_lossless", nil)
+	j := m.newJobC("真假无损检测", "lossless", "job_lossless", nil)
 	j.claimScanSlotLease()
 	if limit > 0 {
 		j.TitleParams = core.Obj{"limit": limit}

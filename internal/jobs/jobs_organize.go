@@ -64,7 +64,7 @@ func (m *Manager) StartOrganize(deleteSource bool, title string, override core.O
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
-	j := NewJob(core.OrDefault(title, "整理入库"), "organize")
+	j := m.NewJob(core.OrDefault(title, "整理入库"), "organize")
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	r := &organizeRun{j: j, deleteSource: deleteSource, override: override}

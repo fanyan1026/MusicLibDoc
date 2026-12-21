@@ -53,7 +53,7 @@ func (m *Manager) StartFix(req core.Obj, title string) *Job {
 		FixJobBusy.Store(false)
 		return nil
 	}
-	j := NewJob(core.OrDefault(title, "修复歌词"), "fix")
+	j := m.NewJob(core.OrDefault(title, "修复歌词"), "fix")
 	j.claimScanSlotLease()
 	j.HoldsFixSlot.Store(true)
 	j.Request = core.CloneObj(req)

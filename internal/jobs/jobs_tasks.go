@@ -18,7 +18,7 @@ func (m *Manager) StartAuto(req core.Obj, title string) *Job {
 	// 前端启动任务时标题已按当前语言翻译过；后端自动触发的任务只能给中文
 	// 兜底，动态标题用 title_code/title_params 让英文界面也能翻。
 	titleParams, _ := req["title_params"].(core.Obj)
-	j := newJobC(core.OrDefault(title, "全自动整理"), "auto", core.Str(req["title_code"]), titleParams)
+	j := m.newJobC(core.OrDefault(title, "全自动整理"), "auto", core.Str(req["title_code"]), titleParams)
 	// 保存原始请求：被取消后「继续整理」要按同样的专辑范围和 full 重发，
 	// 否则会退化成整库全自动（下载/修复/写标签全开）。
 	j.Request = core.CloneObj(req)

@@ -47,7 +47,7 @@ func (m *Manager) StartDownload(req core.Obj, title string) *Job {
 		DownloadJobBusy.Store(false)
 		return nil
 	}
-	j := NewJob(core.OrDefault(title, "匹配歌词"), "download")
+	j := m.NewJob(core.OrDefault(title, "匹配歌词"), "download")
 	j.claimScanSlotLease()
 	j.Request = core.CloneObj(req)
 	dryRun := false

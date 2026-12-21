@@ -51,7 +51,7 @@ func resolveLiveItem(albumID string, meta core.Obj) core.Obj {
 }
 
 func (m *Manager) StartResolve(req core.Obj, title string) *Job {
-	j := NewJob(core.OrDefault(title, "自动匹配专辑"), "resolve")
+	j := m.NewJob(core.OrDefault(title, "自动匹配专辑"), "resolve")
 	j.Request = core.CloneObj(req)
 	ids := parseStringList(req["album_ids"])
 	force, _ := req["force"].(bool)
@@ -97,7 +97,7 @@ const metaJobQueueCap = 8
 // 候选多时会被飞牛网关超时掐断（504）。任务化后接口秒回，网络请求绑定
 // 任务 ctx，可取消、不占网关连接。
 func (m *Manager) StartCandidates(req core.Obj, title string) *Job {
-	j := NewJob(core.OrDefault(title, "检索歌词候选"), "candidates")
+	j := m.NewJob(core.OrDefault(title, "检索歌词候选"), "candidates")
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
@@ -125,7 +125,7 @@ func (m *Manager) StartCandidates(req core.Obj, title string) *Job {
 // 逐个访问网易云搜索、总预算 120 秒，在 HTTP 请求里同步跑必然被飞牛网关
 // 判 504。改为后台任务后接口秒回，结果放 summary，取消可中断在途请求。
 func (m *Manager) StartArtistAliases() *Job {
-	j := NewJob("联网查询歌手别名", "artist_aliases")
+	j := m.NewJob("联网查询歌手别名", "artist_aliases")
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
@@ -145,7 +145,7 @@ func (m *Manager) StartArtistAliases() *Job {
 // StartAlbumVersions 把「专辑版本查询」任务化：albumVersionsPy 串行搜索多个
 // 平台并拉专辑详情，平台慢时同样会触发网关 504。
 func (m *Manager) StartAlbumVersions(req core.Obj, title string) *Job {
-	j := NewJob(core.OrDefault(title, "查询专辑版本"), "album_versions")
+	j := m.NewJob(core.OrDefault(title, "查询专辑版本"), "album_versions")
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
@@ -159,7 +159,7 @@ func (m *Manager) StartAlbumVersions(req core.Obj, title string) *Job {
 // StartAlbumPreview 把「整张专辑下载预览」任务化：逐首检索平台歌词并生成
 // 差异，曲目多时同步请求会超时。
 func (m *Manager) StartAlbumPreview(req core.Obj, title string) *Job {
-	j := NewJob(core.OrDefault(title, "生成整张专辑预览"), "album_preview")
+	j := m.NewJob(core.OrDefault(title, "生成整张专辑预览"), "album_preview")
 	albumID := core.Str(req["album_id"])
 	forceAll, _ := req["force_all"].(bool)
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
@@ -203,7 +203,7 @@ type verifyRun struct {
 }
 
 func (m *Manager) StartVerify(req core.Obj, title string) *Job {
-	j := NewJob(core.OrDefault(title, "核对歌词内容"), "verify")
+	j := m.NewJob(core.OrDefault(title, "核对歌词内容"), "verify")
 	r := &verifyRun{j: j, req: req,
 		albumIDs: parseStringList(req["album_ids"]),
 		ids:      parseStringList(req["ids"]),

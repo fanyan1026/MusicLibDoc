@@ -91,8 +91,10 @@ func hasLocalActions(t core.Obj, cfg core.Obj) bool {
 // newBlockedFixJob 是「参数不满足、立即报错」的占位任务。
 // 它不走修复执行流程，因此不能持有修复/扫描槽位——否则收尾时会把别人正在用的
 // FixJobBusy / ScanJobBusy 置回空闲。
-func newBlockedFixJob() *Job {
-	j := NewJob("批量修复", "fix")
+func newBlockedFixJob() *Job { return newBlockedFixJobFor(Default) }
+
+func newBlockedFixJobFor(m *Manager) *Job {
+	j := m.NewJob("批量修复", "fix")
 	j.HoldsFixSlot.Store(false)
 	j.HoldsScanSlot.Store(false)
 	return j
@@ -108,7 +110,7 @@ func (m *Manager) StartQuickFix(req core.Obj) *Job {
 	artistIDs := parseStringList(req["artist_ids"])
 	explicit := parseStringList(req["ids"]) // 曲目列表中勾选后一键修复：只动这些曲目
 	if len(explicit) == 0 && len(albumIDs) == 0 && len(artistIDs) == 0 {
-		j := newBlockedFixJob()
+		j := newBlockedFixJobFor(m)
 		return m.Submit(j, func(j *Job) {
 			j.SetStatus("error")
 			j.LogC("error", "没有指定曲目、专辑或歌手范围，已拒绝全库修复", "fix_no_scope")
@@ -132,7 +134,7 @@ func (m *Manager) StartQuickFix(req core.Obj) *Job {
 		}
 	}
 	if len(ids) == 0 {
-		j := newBlockedFixJob()
+		j := newBlockedFixJobFor(m)
 		return m.Submit(j, func(j *Job) {
 			j.SetStatus("error")
 			j.LogC("error", "所选范围内没有匹配的问题，未执行修复（不会回退到全库）", "fix_no_matches")
@@ -148,7 +150,7 @@ func (m *Manager) StartQuickFix(req core.Obj) *Job {
 	if len(acts) > 0 {
 		req2["actions"] = acts // 菜单里的「双语修复」只做双语整理，不再顺带修其它问题
 	} else if len(codes) > 0 {
-		j := newBlockedFixJob()
+		j := newBlockedFixJobFor(m)
 		return m.Submit(j, func(j *Job) {
 			j.SetStatus("error")
 			j.LogC("error", "所选问题没有本地自动修复动作（如缺歌词/无时间轴需走「下载歌词」），未执行修复；不会回退到全库", "fix_no_local_action")

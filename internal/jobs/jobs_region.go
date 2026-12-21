@@ -73,7 +73,7 @@ func (m *Manager) StartRegionCheckWithOptions(opts RegionOptions) *Job {
 	if opts.Force {
 		title = "联网重查歌手地区"
 	}
-	j := NewJob(title, "region")
+	j := m.NewJob(title, "region")
 	j.HoldsRegionSlot.Store(true)
 	r := &regionRun{j: j, force: opts.Force}
 	out := m.Submit(j, func(j *Job) {
