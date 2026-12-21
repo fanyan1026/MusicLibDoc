@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
@@ -402,7 +401,7 @@ func (r *scanRun) dropScanSnapshot() {
 // commitDB 提交曲库；返回 false 表示取消或写库失败。
 func (r *scanRun) commitDB() bool {
 	// 先把路径发生变化的歌词在写锁外查完，再进写锁；合并回调里不再做 NAS stat。
-	mergeFiles, prefetched := lrcPathExistsFromPaths(library.Tracks.CurrentLrcPaths(r.db), r.db, r.j.Cancelled)
+	mergeFiles, prefetched := lrcPathExistsFromPaths(r.j.tracks().CurrentLrcPaths(r.db), r.db, r.j.Cancelled)
 	if !prefetched {
 		r.j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
 		r.j.SetStatus("cancelled")

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -23,10 +24,18 @@ type Manager struct {
 	Running  map[string]*Job
 	Queue    []*Job
 	MaxPar   int
+	Tracks   library.TrackRepository
 	lastDone *Job
 }
 
 var Default = &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{}, MaxPar: 3}
+
+func (m *Manager) repo() library.TrackRepository {
+	if m != nil && m.Tracks != nil {
+		return m.Tracks
+	}
+	return library.Tracks
+}
 
 // jobMaxParallel 读配置里的 jobs.max_parallel（1~8），与 1.8.38 取值一致。
 func jobMaxParallel() int {

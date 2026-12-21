@@ -8,7 +8,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -116,7 +115,7 @@ func (m *Manager) StartQuickFix(req core.Obj) *Job {
 			j.LogC("error", "没有指定曲目、专辑或歌手范围，已拒绝全库修复", "fix_no_scope")
 		})
 	}
-	for _, t := range library.Tracks.List() {
+	for _, t := range m.repo().List() {
 		if len(explicit) > 0 && !core.Contains(explicit, core.Str(t["id"])) {
 			continue
 		}

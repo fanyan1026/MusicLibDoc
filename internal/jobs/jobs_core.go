@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
 func (j *Job) Logf(level, msg string) {
@@ -232,6 +233,13 @@ func (j *Job) RequestCancel() bool {
 		j.ReleaseQueuedSlots()
 	}
 	return true
+}
+
+func (j *Job) tracks() library.TrackRepository {
+	if j != nil && j.owner != nil {
+		return j.owner.repo()
+	}
+	return library.Tracks
 }
 
 func (j *Job) ReleaseQueuedSlots() {

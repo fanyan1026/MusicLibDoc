@@ -6,7 +6,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
 func (a *autoRun) tagStage() bool {
@@ -38,7 +37,7 @@ func (a *autoRun) tagStage() bool {
 	return true
 }
 func (a *autoRun) trackListInScope() []core.Obj {
-	tagSource := library.Tracks.List()
+	tagSource := a.j.tracks().List()
 	if a.scoped {
 		var keep []core.Obj
 		for _, t := range tagSource {

@@ -8,7 +8,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 )
 
@@ -118,7 +117,7 @@ func (d *downloadRun) prepare() bool {
 	}
 	if len(d.targets) == 0 {
 		// 只有完全没给范围（既没有 album_ids 也没有 ids）时才允许全库缺歌词。
-		for _, t := range library.Tracks.List() {
+		for _, t := range d.j.tracks().List() {
 			if core.Str(t["lrc_path"]) == "" {
 				d.targets = append(d.targets, core.Str(t["id"]))
 			}
@@ -132,7 +131,7 @@ func (d *downloadRun) flushPending() {
 	if len(d.pendingFresh) == 0 {
 		return
 	}
-	if err := library.Tracks.SaveBatch(d.pendingFresh, d.pendingBase); err != nil {
+	if err := d.j.tracks().SaveBatch(d.pendingFresh, d.pendingBase); err != nil {
 		d.j.LogP("error", fmt.Sprintf("下载结果：%d 首曲库保存失败：%s", len(d.pendingFresh), err.Error()),
 			"lyrics_save_failed", core.Obj{"n": len(d.pendingFresh), "detail": err.Error()})
 		for _, item := range d.pendingDownloaded {
@@ -170,7 +169,7 @@ func (d *downloadRun) run() {
 
 // runItem 处理一首曲目：跳过纯音乐与受保护的已有歌词，其余交给取词。
 func (d *downloadRun) runItem(i int, id string) {
-	rec := library.Tracks.Get(id)
+	rec := d.j.tracks().Get(id)
 	if rec == nil {
 		d.skip(core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
 		d.j.Tick(i+1, id)

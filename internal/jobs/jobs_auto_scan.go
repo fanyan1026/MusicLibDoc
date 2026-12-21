@@ -8,7 +8,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -17,7 +16,7 @@ func (a *autoRun) loadSelected() bool {
 	j := a.j
 	// 选中范围不重扫全库：读取现有入库记录，后续阶段全部只作用于这个范围。
 	j.SetStage("读取", "正在读取选中曲目…")
-	for _, t := range library.Tracks.List() {
+	for _, t := range a.j.tracks().List() {
 		if a.inScope(t) {
 			a.source = append(a.source, t)
 		}
@@ -208,7 +207,7 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 		a.cancel()
 		return false
 	}
-	mergeFiles, prefetched := lrcPathExistsFromPaths(library.Tracks.CurrentLrcPaths(db), db, j.Cancelled)
+	mergeFiles, prefetched := lrcPathExistsFromPaths(a.j.tracks().CurrentLrcPaths(db), db, j.Cancelled)
 	if !prefetched {
 		a.cancel()
 		return false

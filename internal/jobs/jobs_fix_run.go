@@ -9,7 +9,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
@@ -118,7 +117,7 @@ func (r *fixRun) prepare() bool {
 		return false
 	}
 	if len(r.targets) == 0 {
-		for _, t := range library.Tracks.List() {
+		for _, t := range r.j.tracks().List() {
 			r.targets = append(r.targets, core.Str(t["id"]))
 		}
 	}
@@ -131,7 +130,7 @@ func (r *fixRun) flushPending() {
 	if len(r.pendingFresh) == 0 {
 		return
 	}
-	if err := library.Tracks.SaveBatch(r.pendingFresh, r.pendingBase); err != nil {
+	if err := r.j.tracks().SaveBatch(r.pendingFresh, r.pendingBase); err != nil {
 		r.reportSaveFailure(err)
 	} else {
 		for _, item := range r.pendingApplied {
@@ -210,7 +209,7 @@ func (r *fixRun) run() {
 
 // runItem 处理一首曲目：选动作、逐个执行、合格的写进待落盘批次。
 func (r *fixRun) runItem(i int, id string) {
-	rec := library.Tracks.Get(id)
+	rec := r.j.tracks().Get(id)
 	if rec == nil {
 		r.skip(core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
 		r.j.Tick(i+1, id)

@@ -19,7 +19,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -227,7 +226,7 @@ func (s *losslessSink) flushLocked() bool {
 		recs[i] = p.rec
 		bases[i] = p.base
 	}
-	if err := library.Tracks.SaveBatch(recs, bases); err != nil {
+	if err := s.j.tracks().SaveBatch(recs, bases); err != nil {
 		s.j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
 		return false
 	}

@@ -8,7 +8,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 )
 
@@ -32,7 +31,7 @@ func (a *autoRun) instrumentalStage() bool {
 		}
 	}
 	if len(pendingInst) > 0 {
-		if err := library.Tracks.SaveBatch(pendingInst, pendingInstBase); err != nil {
+		if err := a.j.tracks().SaveBatch(pendingInst, pendingInstBase); err != nil {
 			a.saveFailed += len(pendingInst)
 			j.LogP("error", fmt.Sprintf("纯音乐占位：%d 首曲库保存失败：%s", len(pendingInst), err.Error()),
 				"inst_save_failed", core.Obj{"n": len(pendingInst), "detail": err.Error()})
@@ -138,7 +137,7 @@ func (a *autoRun) flushLyrics(b *lyricBatch) {
 	if len(b.pending) == 0 {
 		return
 	}
-	if err := library.Tracks.SaveBatch(b.pending, b.pendingBase); err != nil {
+	if err := a.j.tracks().SaveBatch(b.pending, b.pendingBase); err != nil {
 		a.saveFailed += len(b.pending)
 		a.j.LogP("error", fmt.Sprintf("自动补歌词：%d 首曲库保存失败：%s", len(b.pending), err.Error()),
 			"auto_lyrics_save_failed", core.Obj{"n": len(b.pending), "detail": err.Error()})

@@ -261,7 +261,7 @@ func (r *verifyRun) resolveTargets() bool {
 		return false
 	}
 	if len(targets) == 0 && !scopeByAlbum {
-		for _, t := range library.Tracks.List() {
+		for _, t := range r.j.tracks().List() {
 			if core.Str(t["lrc_path"]) != "" {
 				targets = append(targets, core.Str(t["id"]))
 			}
@@ -273,7 +273,7 @@ func (r *verifyRun) resolveTargets() bool {
 
 // verifyOne 核对一首：缺记录/无歌词/纯音乐/可复用结论都跳过，其余走 checkTrack。
 func (r *verifyRun) verifyOne(i int, id string) {
-	rec := library.Tracks.Get(id)
+	rec := r.j.tracks().Get(id)
 	if rec == nil {
 		r.j.Tick(i+1, id)
 		return
@@ -365,7 +365,7 @@ func (r *verifyRun) flushPending() {
 	if len(r.pending) == 0 {
 		return
 	}
-	if err := library.Tracks.SaveBatch(r.pending, r.pendingBase); err != nil {
+	if err := r.j.tracks().SaveBatch(r.pending, r.pendingBase); err != nil {
 		r.saveFailed += len(r.pending)
 		r.j.LogP("error", fmt.Sprintf("核对结果：%d 首曲库保存失败：%s", len(r.pending), err.Error()),
 			"verify_save_failed", core.Obj{"n": len(r.pending), "detail": err.Error()})

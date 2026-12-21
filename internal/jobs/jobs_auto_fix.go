@@ -8,7 +8,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -18,7 +17,7 @@ type fixBatch struct {
 }
 
 func (a *autoRun) fixSource() []core.Obj {
-	src := library.Tracks.List()
+	src := a.j.tracks().List()
 	if a.dryRun {
 		src = a.source
 	}
@@ -76,7 +75,7 @@ func (a *autoRun) flushFix(b *fixBatch) {
 		return
 	}
 	nextScopeIDs := renamedScopeIDs(a.trackIDs, b.pending)
-	if err := library.Tracks.SaveBatch(b.pending, b.pendingBase); err != nil {
+	if err := a.j.tracks().SaveBatch(b.pending, b.pendingBase); err != nil {
 		a.saveFailed += len(b.pending)
 		a.j.LogP("error", fmt.Sprintf("自动修复：%d 首曲库保存失败：%s", len(b.pending), err.Error()),
 			"auto_fix_save_failed", core.Obj{"n": len(b.pending), "detail": err.Error()})
@@ -225,7 +224,7 @@ func (a *autoRun) flushFmt(b *fmtBatch) {
 	if len(b.pending) == 0 {
 		return
 	}
-	if err := library.Tracks.SaveBatch(b.pending, b.pendingBase); err != nil {
+	if err := a.j.tracks().SaveBatch(b.pending, b.pendingBase); err != nil {
 		a.saveFailed += len(b.pending)
 		a.j.LogP("error", fmt.Sprintf("格式统一：%d 首曲库保存失败：%s", len(b.pending), err.Error()),
 			"format_save_failed", core.Obj{"n": len(b.pending), "detail": err.Error()})
