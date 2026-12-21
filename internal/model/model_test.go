@@ -53,15 +53,10 @@ func TestTrackObjRoundTripKeepsUnknownFields(t *testing.T) {
 	}
 }
 
-func TestIssueAndSnapshotJSON(t *testing.T) {
+func TestIssueJSON(t *testing.T) {
 	b, _ := json.Marshal(Issue{Code: "x", Detail: "d", Level: "error"})
 	if string(b) != `{"code":"x","level":"error","detail":"d"}` {
 		t.Fatalf("Issue JSON=%s", b)
-	}
-	snap := JobSnapshot{ID: "j1", Title: "扫描", Status: "done", Progress: 1, Total: 2}
-	b, _ = json.Marshal(snap)
-	if string(b) != `{"id":"j1","title":"扫描","status":"done","progress":1,"total":2}` {
-		t.Fatalf("JobSnapshot JSON=%s", b)
 	}
 }
 

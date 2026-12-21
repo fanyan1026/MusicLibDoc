@@ -294,7 +294,7 @@ func saveChangeRows(tx *sql.Tx, ch *Change) error {
 				}
 				continue
 			}
-			if err := upsertRepoRecord(tx, kind, id, rec.Obj()); err != nil {
+			if err := upsertRepoRecord(tx, kind, id, rec.ObjExact()); err != nil {
 				return err
 			}
 		}
@@ -372,12 +372,12 @@ func (r *sqliteRepo) saveAll(lib *model.Library) error {
 		}
 	}
 	for id, rec := range lib.Albums {
-		if err := upsertRepoRecord(tx, "albums", id, rec.Obj()); err != nil {
+		if err := upsertRepoRecord(tx, "albums", id, rec.ObjExact()); err != nil {
 			return err
 		}
 	}
 	for id, rec := range lib.AlbumMeta {
-		if err := upsertRepoRecord(tx, "album_meta", id, rec.Obj()); err != nil {
+		if err := upsertRepoRecord(tx, "album_meta", id, rec.ObjExact()); err != nil {
 			return err
 		}
 	}

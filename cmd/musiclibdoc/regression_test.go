@@ -49,8 +49,8 @@ func TestCombinedFinalScoreNotCompressed(t *testing.T) {
 	if got := core.CombinedFinalScore(70, 70, 0, 0); got < 69.9 || got > 70.1 {
 		t.Fatalf("两个 70 分候选综合分应约 70，实际 %.2f", got)
 	}
-	c := Candidate{Score: 70, Source: "netease"}
-	q := Quality{Score: 70}
+	c := core.Candidate{Score: 70, Source: "netease"}
+	q := core.Quality{Score: 70}
 	if got := core.CombinedScore(c, q); got < 69.9 {
 		t.Fatalf("combinedScore 不应被 0.85 权重压缩，实际 %.2f", got)
 	}
@@ -58,7 +58,7 @@ func TestCombinedFinalScoreNotCompressed(t *testing.T) {
 
 func TestSanitizeConfigPatchBlocksSensitiveFields(t *testing.T) {
 	dir := t.TempDir()
-	patch := store.SanitizeConfigPatch(Obj{
+	patch := store.SanitizeConfigPatch(core.Obj{
 		"access_token_hash": "evil",
 		"username":          "evil",
 		"music_dirs":        []interface{}{dir, "/"},
@@ -100,7 +100,7 @@ func TestScanCancelDoesNotDeadlock(t *testing.T) {
 	var stop int32
 	done := make(chan scan.ScanResult, 1)
 	go func() {
-		done <- scan.ScanLibrary(Obj{"music_dirs": []interface{}{dir}}, nil, true,
+		done <- scan.ScanLibrary(core.Obj{"music_dirs": []interface{}{dir}}, nil, true,
 			func(int, int, scan.Progress) { atomic.StoreInt32(&stop, 1) },
 			func() bool { return atomic.LoadInt32(&stop) == 1 })
 	}()
@@ -154,13 +154,13 @@ func TestRewriteMP3KeepsTXXXLyricUnlessDropping(t *testing.T) {
 }
 
 func TestProviderClientCacheAndProxyDial(t *testing.T) {
-	cfg := Obj{"net": Obj{"prefer_ipv4": true, "proxy": ""}}
+	cfg := core.Obj{"net": core.Obj{"prefer_ipv4": true, "proxy": ""}}
 	c1 := provider.ProviderClient(cfg)
 	c2 := provider.ProviderClient(cfg)
 	if c1 != c2 {
 		t.Fatalf("相同网络配置没有复用 http.Client")
 	}
-	cfg2 := Obj{"net": Obj{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7890"}}
+	cfg2 := core.Obj{"net": core.Obj{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7890"}}
 	c3 := provider.ProviderClient(cfg2)
 	if c3 == c1 {
 		t.Fatalf("换了代理仍复用了旧 http.Client")
@@ -192,14 +192,14 @@ func providerClientKey(port int) string {
 func TestProviderClientCacheBounded(t *testing.T) {
 	provider.ResetClientCache()
 
-	cfg := func(port int) Obj {
-		return Obj{"net": Obj{"prefer_ipv4": true,
+	cfg := func(port int) core.Obj {
+		return core.Obj{"net": core.Obj{"prefer_ipv4": true,
 			"proxy": fmt.Sprintf("http://127.0.0.1:%d", port)}}
 	}
 
 	// 同一个代理写不写末尾斜杠应命中同一个缓存槽。
 	cA := provider.ProviderClient(cfg(7900))
-	cB := provider.ProviderClient(Obj{"net": Obj{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7900/"}})
+	cB := provider.ProviderClient(core.Obj{"net": core.Obj{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7900/"}})
 	if cA != cB {
 		t.Fatalf("同一代理的两种写法没有复用 http.Client")
 	}
@@ -261,7 +261,7 @@ func TestScanWalkErrorMarksRootBadAndDropsPartialFiles(t *testing.T) {
 	}
 	defer func() { scan.WalkFiles = oldWalk }()
 
-	res := scan.ScanLibrary(Obj{"music_dirs": []interface{}{root}}, nil, true, nil, nil)
+	res := scan.ScanLibrary(core.Obj{"music_dirs": []interface{}{root}}, nil, true, nil, nil)
 	if len(res.BadRoots) != 1 || res.BadRoots[0] != root {
 		t.Fatalf("Walk 错误应标记 BadRoots，实际 %v", res.BadRoots)
 	}
@@ -270,12 +270,12 @@ func TestScanWalkErrorMarksRootBadAndDropsPartialFiles(t *testing.T) {
 	}
 }
 
-func reusableScanTrack(path, lrc, bi string) Obj {
-	return Obj{
+func reusableScanTrack(path, lrc, bi string) core.Obj {
+	return core.Obj{
 		"id": scan.TrackID(path), "path": path, "name": filepath.Base(path), "title": "song",
 		"lrc_path": lrc, "lrc_name": filepath.Base(lrc), "rules": scan.RulesVer,
 		"sig":    []interface{}{scan.AudioSig(path), scan.LrcSigArr(lrc), scan.RulesVer, bi},
-		"issues": []Obj{}, "status": "ok", "issue_count": 0,
+		"issues": []core.Obj{}, "status": "ok", "issue_count": 0,
 	}
 }
 
@@ -290,12 +290,12 @@ func TestScanResolvedDuplicateRecomputesStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := reusableScanTrack(audio, lrc, "std")
-	old["issues"] = []Obj{Obj{"code": "lrc_wrong", "level": "medium", "extra": Obj{"reason": "duplicate"}}}
+	old["issues"] = []core.Obj{core.Obj{"code": "lrc_wrong", "level": "medium", "extra": core.Obj{"reason": "duplicate"}}}
 	old["status"] = "warn"
 	old["issue_count"] = 1
-	prev := Obj{"tracks": Obj{scan.TrackID(audio): old}}
+	prev := core.Obj{"tracks": core.Obj{scan.TrackID(audio): old}}
 
-	res := scan.ScanLibrary(Obj{"music_dirs": []interface{}{dir}}, model.LibraryFromObj(prev), false, nil, nil)
+	res := scan.ScanLibrary(core.Obj{"music_dirs": []interface{}{dir}}, model.LibraryFromObj(prev), false, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 	}
@@ -321,8 +321,8 @@ func TestScanSignatureIncludesBilingualMode(t *testing.T) {
 	}{{"相同模式复用", "std", true}, {"模式变化重检", "merge", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			old := reusableScanTrack(audio, lrc, "std")
-			prev := Obj{"tracks": Obj{scan.TrackID(audio): old}}
-			res := scan.ScanLibrary(Obj{"music_dirs": []interface{}{dir}, "bi": tc.scanBi}, model.LibraryFromObj(prev), false, nil, nil)
+			prev := core.Obj{"tracks": core.Obj{scan.TrackID(audio): old}}
+			res := scan.ScanLibrary(core.Obj{"music_dirs": []interface{}{dir}, "bi": tc.scanBi}, model.LibraryFromObj(prev), false, nil, nil)
 			if len(res.Tracks) != 1 {
 				t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 			}

@@ -10,7 +10,7 @@ func TestCancelQueuedCueReleasesFlag(t *testing.T) {
 	resetSlotFlags()
 	cueSlot.running.Store(true)
 	ScanJobBusy.Store(true)
-	j := NewJob("CUE 分割", "cue")
+	j := Default.NewJob("CUE 分割", "cue")
 	j.HoldsScanSlot.Store(true)
 	j.HoldsCueSlot.Store(true)
 
@@ -28,7 +28,7 @@ func TestCancelQueuedCueReleasesFlag(t *testing.T) {
 func TestCancelQueuedRegionReleasesFlag(t *testing.T) {
 	resetSlotFlags()
 	regionJobRunning.Store(true)
-	j := NewJob("识别歌手地区", "region")
+	j := Default.NewJob("识别歌手地区", "region")
 	j.HoldsRegionSlot.Store(true)
 
 	if !j.RequestCancel() {

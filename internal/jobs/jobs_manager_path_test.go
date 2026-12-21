@@ -67,7 +67,7 @@ func submitQueued(t *testing.T, j *Job, fn func(*Job)) *Job {
 func TestManagerFinishReleasesSlotAndRecordsLastDone(t *testing.T) {
 	newTestManager(t)
 	ScanJobBusy.Store(true)
-	j := NewJob("扫描", "scan")
+	j := Default.NewJob("扫描", "scan")
 	if !j.HoldsScanSlot.Load() {
 		t.Fatal("扫描任务创建时就应占住扫描槽位")
 	}
@@ -98,7 +98,7 @@ func TestManagerFinishReleasesSlotAndRecordsLastDone(t *testing.T) {
 func TestManagerFinishDropsJobClosure(t *testing.T) {
 	newTestManager(t)
 	ScanJobBusy.Store(true)
-	j := NewJob("扫描", "scan")
+	j := Default.NewJob("扫描", "scan")
 	kept := 0
 	submitQueued(t, j, func(j *Job) {
 		kept++
@@ -116,7 +116,7 @@ func TestManagerFinishDropsJobClosure(t *testing.T) {
 // 下一个任务刚抢到的槽位。
 func TestManagerFinishIsIdempotent(t *testing.T) {
 	newTestManager(t)
-	j := NewJob("扫描", "scan")
+	j := Default.NewJob("扫描", "scan")
 	if !j.claimRunning() {
 		t.Fatal("测试前置：应能认领")
 	}
@@ -139,13 +139,13 @@ func TestManagerFinishDoesNotResurrectCancelledQueuedJob(t *testing.T) {
 	newTestManager(t)
 	// 队列里只有已取消的项：finish 认领失败后不能把它复活，
 	// 也不能派生异步 Exec（否则 goroutine 会在测试结束后读全局 Default）。
-	cancelled := NewJob("已取消", "scan")
+	cancelled := Default.NewJob("已取消", "scan")
 	cancelled.Status = "cancelled"
-	stale := NewJob("已收尾", "scan")
+	stale := Default.NewJob("已收尾", "scan")
 	stale.Status = "done"
 	Default.Queue = []*Job{cancelled, stale}
 
-	head := NewJob("前一个", "scan")
+	head := Default.NewJob("前一个", "scan")
 	head.Status = "running"
 	Default.Running[head.ID] = head
 	Default.finish(head)
@@ -169,7 +169,7 @@ func TestManagerFinishDoesNotResurrectCancelledQueuedJob(t *testing.T) {
 func TestRequestCancelRunningJob(t *testing.T) {
 	newTestManager(t)
 	// 用 scan 类型：download/auto 收尾会派生通知 goroutine，会读到别的用例改写的全局配置。
-	j := NewJob("扫描", "scan")
+	j := Default.NewJob("扫描", "scan")
 	if !j.claimRunning() {
 		t.Fatal("测试前置：应能认领")
 	}
@@ -206,7 +206,7 @@ func TestRequestCancelQueuedJobDropsAndReleases(t *testing.T) {
 	newTestManager(t)
 	ScanJobBusy.Store(true)
 	AutoJobBusy.Store(true)
-	j := NewJob("全自动", "auto")
+	j := Default.NewJob("全自动", "auto")
 	j.Status = "queued"
 	Default.Queue = []*Job{j}
 
@@ -229,7 +229,7 @@ func TestRequestCancelQueuedJobDropsAndReleases(t *testing.T) {
 func TestMarkZombieRunningKeepsSlot(t *testing.T) {
 	newTestManager(t)
 	ScanJobBusy.Store(true)
-	j := NewJob("扫描", "scan")
+	j := Default.NewJob("扫描", "scan")
 	j.Status = "running"
 	Default.Running[j.ID] = j
 
@@ -254,7 +254,7 @@ func TestMarkZombieRunningKeepsSlot(t *testing.T) {
 func TestMarkZombieQueuedCancelsAndReleases(t *testing.T) {
 	newTestManager(t)
 	ScanJobBusy.Store(true)
-	j := NewJob("扫描", "scan")
+	j := Default.NewJob("扫描", "scan")
 	Default.Queue = []*Job{j}
 
 	Default.markZombie(j, "排队太久")
@@ -317,13 +317,13 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 // List 要给排队任务算 queue_pos，取消中的任务算运行中；ActiveByKind 用来挡重复任务。
 func TestManagerListAndActiveByKind(t *testing.T) {
 	newTestManager(t)
-	running := NewJob("跑着", "scan")
+	running := Default.NewJob("跑着", "scan")
 	running.Status = "running"
-	cancelling := NewJob("收尾中", "download")
+	cancelling := Default.NewJob("收尾中", "download")
 	cancelling.Status = "cancelling"
-	queuedA := NewJob("排队1", "fix")
-	queuedB := NewJob("排队2", "fix")
-	cancelled := NewJob("已取消", "cue")
+	queuedA := Default.NewJob("排队1", "fix")
+	queuedB := Default.NewJob("排队2", "fix")
+	cancelled := Default.NewJob("已取消", "cue")
 	cancelled.Status = "cancelled"
 	Default.Queue = []*Job{queuedA, queuedB}
 
@@ -370,7 +370,7 @@ func TestNewJobHoldsSlotsByKind(t *testing.T) {
 		{"region", false, false, false, false, true},
 	}
 	for _, c := range cases {
-		j := NewJob("t", c.kind)
+		j := Default.NewJob("t", c.kind)
 		if j.HoldsFixSlot.Load() != c.fix || j.HoldsDownloadSlot.Load() != c.dl ||
 			j.HoldsAutoSlot.Load() != c.auto || j.HoldsCueSlot.Load() != c.cue ||
 			j.HoldsRegionSlot.Load() != c.region {
@@ -395,7 +395,7 @@ func TestNewJobTrimsOnlyFinishedJobs(t *testing.T) {
 	newTestManager(t)
 	doneID := ""
 	for i := 0; i < 70; i++ {
-		j := NewJob("t", "scan")
+		j := Default.NewJob("t", "scan")
 		if i < 20 {
 			j.Status = "done"
 			if doneID == "" {
@@ -455,7 +455,7 @@ func TestLogsAndLiveItemsAreCapped(t *testing.T) {
 // Abort 只在任务尚未结束时生效，并且要让 Exec 的 defer 看到终止原因。
 func TestAbortMarksError(t *testing.T) {
 	newTestManager(t)
-	j := NewJob("t", "scan")
+	j := Default.NewJob("t", "scan")
 	j.Status = "running"
 	j.abort("任务异常：boom")
 	if j.GetStatus() != "error" {

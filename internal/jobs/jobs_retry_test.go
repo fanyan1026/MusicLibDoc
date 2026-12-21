@@ -47,7 +47,7 @@ func TestRetryFailedJobRequiresTerminalState(t *testing.T) {
 	j.Summary = core.Obj{"failed": []interface{}{core.Obj{"id": "t1"}}}
 	Default.Jobs[j.ID] = j
 	defer delete(Default.Jobs, j.ID)
-	if _, err := RetryFailedJob(j.ID); err == nil {
+	if _, err := Default.RetryFailedJob(j.ID); err == nil {
 		t.Fatal("运行中的任务不应允许重试失败项")
 	}
 }

@@ -23,9 +23,9 @@ go vet ./...
 python tools/check_coverage.py coverage.out --targets
 python tools/check_docs.py
 python tools/check_hardcode.py
-python tools/check_i18n.py            # 词典重复 key + 英文值残留中文 + 中文有没有词典兜底 + 审计码与 @audit/ 词条一一对应 + 错误码与 @api/ 词条一一对应
+python tools/check_i18n.py            # 阻塞：词典重复 key；提示（不阻塞）：英文值残留中文、组件中文缺兜底、审计码/错误码与词条对应
 python tools/check_structure.py       # 工程预算提示：单文件 600 / 单函数 60 / 单包 40 / 前端 800（--strict 才阻塞）
-python tools/check_dead_exports.py    # 导出了却没有其它模块引用（tsc 的 noUnusedLocals 管不到）
+python tools/check_dead_exports.py    # 仅前端 TS/TSX：导出了却没有其它模块引用；不检查 Go 导出
 python tools/check_module_deps.py     # LAYERS 分层：只允许依赖同层或更低层
 python tools/release_notes.py --check # CHANGELOG 当前版本段落必须在
 go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
@@ -83,11 +83,11 @@ FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASC
 
 版本号已固定为 `2.3.21`，后续改动不再自增，也不再使用 `bump_version.py` 升版本；更新内容直接补在 `CHANGELOG.md` 的 `## 2.3.21` 段落里，并同步 `fpk/manifest` 的 `changelog` 一行摘要。
 
-模块职责、公开接口和门禁性质见 [`docs/MODULES.md`](MODULES.md)。结构检查（`tools/check_structure.py`）是**项目自定预算**，不是语言规范：Go 单文件 600 行、单函数 60 行、单包 40 个非测试文件、前端 `webapp/src` 单文件 800 行（`i18n/legacy.ts` 是词典本体，单独登记）。默认只提示，发版前用 `--strict` 复核。超限先判断职责是否混杂；职责单一但确实需要更长时，带理由调预算或白名单，不要用 `part1/part2`、空包或纯转发层硬拆。超限项进 `tools/structure_whitelist.json`，**白名单只进不出**：严格模式下新增超限失败，已登记条目实际行数超过登记值 10% 也失败；确实要长，用 `--freeze` 显式重新登记（会打印每条 旧→新），避免「进了白名单就永久豁免」。
+模块职责、公开接口和门禁性质见 [`docs/MODULES.md`](MODULES.md)。结构检查（`tools/check_structure.py`）是**项目自定预算**，不是语言规范：Go 单文件 600 行、单函数 60 行、单包 40 个非测试文件、前端 `webapp/src` 单文件 800 行（`i18n/legacy.ts` 是词典本体，单独登记）。默认只提示，发版前用 `--strict` 复核。超限先判断职责是否混杂；职责单一但确实需要更长时，带理由调预算或白名单，不要用 `part1/part2`、空包或纯转发层硬拆。超限项进 `tools/structure_whitelist.json`，**白名单只进不出**：严格模式下新增超限失败，已登记条目实际行数/文件数超过登记值 10% 也失败（文件、函数、包三类同一口径）；确实要长，用 `--freeze` 显式重新登记（会打印每条 旧→新），避免「进了白名单就永久豁免」。
 
-`python tools/check_version.py` 校验 `fpk/manifest` 与 `internal/core/helpers.go` 的 `const Version` 一致（tag 触发时还会校验 tag）；`python tools/release_notes.py --check` 校验 `CHANGELOG.md` 当前版本段落存在。CI 里实际跑的 Python 检查是：`check_version`、`check_docs`、`check_hardcode`、`check_structure`、`check_i18n`、`check_dead_exports`、`release_notes --check`、`check_coverage --strict`、`check_module_deps`（见 `.github/workflows/ci.yml` 的 `test` 任务）；其中只有结构行数/文件数预算仍提示，其余阻塞。Linux 还会跑 `go test -race ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi`。
+`python tools/check_version.py` 校验 `fpk/manifest` 与 `internal/core/helpers.go` 的 `const Version` 一致（tag 触发时还会校验 tag）；`python tools/release_notes.py --check` 校验 `CHANGELOG.md` 当前版本段落存在；`python tools/check_docs.py` 还会校验每个 `internal` 包都有标准 `// Package` 注释并登记在 `docs/ARCHITECTURE.md` 分层表。CI 里实际跑的 Python 检查是：`check_version`、`check_docs`、`check_hardcode`、`check_structure`（advisory）、`check_i18n`（仅重复 key/词条对应阻塞，英文残留中文等是告警）、`check_dead_exports`（仅前端）、`release_notes --check`、`check_coverage --strict`、`check_module_deps`（见 `.github/workflows/ci.yml` 的 `test` 任务）；结构预算仍只提示。Linux 还会跑 `staticcheck` 和 `go test -race -shuffle=on ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi`；普通测试也带 `-shuffle=on`，`gosec` 作为本地发版前复核项。
 
-前端（`webapp/`）没有接 ESLint，但已有单元测试：`npm test`（vitest）跑 `src/**/*.test.ts`，目前锁住 `views/settings/model.ts` 的四个纯函数——`toDraft` 的默认值与只写字段清空、`buildPatch` 的按段过滤与空值不下发、`mergeDirtyDraft` 的脏段保留。这些函数不依赖 React，改设置页逻辑先改测试再改实现。其余把关：`tsc -b`（`noUnusedLocals` + `strict`）、`check_i18n.py`、`check_dead_exports.py`，以及 CI 的「`web/dist` 必须与源码一致」。`tools/test_e2e.py` 是 Go 版的端到端自测（真起进程、真扫描、需要 ffmpeg），手测用，没进 CI。
+前端（`webapp/`）没有接 ESLint，但已有单元测试：`npm test`（vitest）跑 `src/**/*.test.ts`，目前 2 个测试文件、33 个用例：`views/settings/model.test.ts`（29 例，覆盖默认值与只写字段清空、脏段保存、按段过滤与空值不下发、合并脏段）和 `ui/anchoredMenu.test.ts`（4 例，覆盖菜单锚点定位）。这些函数不依赖 React，改设置页/菜单定位逻辑先改测试再改实现。其余把关：`tsc -b`（`noUnusedLocals` + `strict`）、`check_i18n.py`、`check_dead_exports.py`，以及 CI 的「`web/dist` 必须与源码一致」。`tools/test_e2e.py` 是 Go 版的端到端自测（真起进程、真扫描、需要 ffmpeg），手测用，没进 CI。
 
 ## 发布流程
 
@@ -119,7 +119,7 @@ git push origin main
   - 只被**同包**测试用到 → 放 `<pkg>/export_test.go`。文件名以 `_test.go` 结尾，生产构建完全不含。
   - 被**跨包**测试用到（`cmd/musiclibdoc` 的集成测试在 `package main`，拿不到 `_test.go` 里的符号）→ 放 `<pkg>/testing.go`，并在文件头写明「生产路径不调用」。这些函数没有任何生产调用点，链接器会在构建时丢弃，不进二进制（可用 `go tool nm build/MusicLibDoc | grep 符号名` 验证为零）。
   - 生产代码真要跨包用的访问器/常量，一律**在定义处直接导出**，不在测试文件里做转发壳；两套变量（小写实现 + 导出别名）更是禁止，改一边忘另一边就会静默走错路径。
-  - 测试本身能放进被测包就放进被测包（`package <pkg>`，文件名 `<pkg>_xxx_test.go`），这样内部实现可以直接调用，不必为测试造任何导出壳。只有入口确实在 `package main`（要跑真实启动流程、`go:embed` 资源）时才留在 `cmd/musiclibdoc`，这类测试一旦发现自己只是在转调某个 internal 包的内部函数，就该搬回那个包。
+  - 测试本身能放进被测包就放进被测包（优先 `package <pkg>_test` 黑盒测试；需要白盒时 `package <pkg>`），这样内部实现可以直接调用，不必为测试造任何导出壳。只有入口确实在 `package main`（要跑真实启动流程、`go:embed` 资源、参数/装配/鉴权集成）时才留在 `cmd/musiclibdoc`，这类测试一旦发现自己只是在转调某个 internal 包的内部函数，就该搬回那个包。目前 `cmd/musiclibdoc` 只保留 `main_lifecycle`、`auth_setup`、`gateway`、`security`、`hardening_regression`、`review_fixes`、`regression`、`startup_cover`、`socket_alive`、`cpuprofile`、`data_dir` 这些入口/集成类测试；纯领域测试已迁回对应包。
 - 不要提交真实 Cookie、账号、NAS 路径、日志、`*.fpk`、`*.exe`。
 - **SQLite 结构版本（`PRAGMA user_version`）现在到 v7**：v3 加 `lossless_level`，v4 加扫描断点表，v5 给曲库列表加 `album_dir_norm` 生成列 + `idx_tracks_dir_norm` / `idx_tracks_order` 两条索引，v6 加关键词检索列 `search_norm`，v7 把 `search_norm` 的口径扩到全角→半角折叠（`core.FoldWidth`，与 `PSim` 同一份实现）。
   - `search_norm` 是写入时由 Go 算好的归一化文本（`repo_sqlite_search.go` 的 `searchNormText`，口径必须与内存回退 `matchBaseTrack` 逐字一致）。不要改回 SQL 里的 `LOWER()`：SQLite 的 lower 只折叠 ASCII，俄文/德文/希腊文标题用小写关键词会搜不到。旧库打开时 `ensureSearchNorm` 自动补列并分批回填（只处理 NULL 行，幂等）；从 v6 升到 v7 时 `migrateSearchNormWidth` 按 `tkey` 游标分批重算全表（跑完才写 `user_version`，中途中断下次继续）。版本号统一由 `ensureSchemaVersion` 写，别再在每个 ensure* 里顺手提版本。结构升级一律写在 `internal/store/repo_sqlite_index.go` 的 `ensureQueryIndexes` 里，表达式口径（`albumDirNormSQL` / `trackOrderSQL`）在 `repo_sqlite_query.go`，排序索引由 `trackOrderTerms` 派生，禁止另写一份 ORDER BY。生成列不能进 `trackColumns`（INSERT 会带上它），判存在性要用 `pragma_table_xinfo` 而不是 `PRAGMA table_info`（后者不列生成列）。`internal/store/repo_sqlite_browse_index_test.go` 盯着「目录过滤走 `album_dir_norm` 索引」「翻页走 `idx_tracks_order`」「关键词搜索不退化成按索引逐行回表」，改这三处任何一处都会红。
@@ -134,22 +134,35 @@ git push origin main
 | `cmd/musiclibdoc/serve.go` | TCP / 网关 Socket 启动 |
 | `cmd/musiclibdoc/bootstrap.go` | 跨包回调装配 |
 | `cmd/musiclibdoc/embed.go` | 前端与图标 `go:embed` |
-| `cmd/musiclibdoc/aliases.go` | 生产装配用的短名别名（`Obj`/`VERSION`）；测试专用别名在同目录 `aliases_test.go` |
 | `cmd/musiclibdoc/web/` | 前端页面，`go:embed` 进二进制 |
 | `cmd/musiclibdoc/ui/` | 桌面图标 |
 | `internal/core/` | 纯算法：LRC 解析、繁简转换、匹配打分 |
-| `internal/store/` | 配置、曲库、锁与备份 |
+| `internal/model/` | 类型化实体（Track/Album/Library）与 Obj 边界转换 |
+| `internal/naming/` | 专辑名、数字、艺人名归一规则 |
+| `internal/atomicfs/` | 原子改名等文件系统原语 |
 | `internal/storage/` | 目录健康探测、离线/权限分类、跨盘搬移 |
+| `internal/store/` | 配置、曲库、锁与备份 |
 | `internal/library/` | 曲目读取、批量落盘、歌词路径校验、试听路径自愈 |
 | `internal/media/` | 音频标签读写、内嵌封面、M4A 标签与 box 重排 |
+| `internal/tagio/` | 音频格式能力表与标签字段约定 |
+| `internal/avio/` | ffmpeg / ffprobe 适配 |
 | `internal/playback/` | 试听规格探测、转码判定、FLAC/M4A 预处理 |
 | `internal/lyrics/` | 歌词读取/编码识别、LRC 摘要与双语合并 |
 | `internal/provider/` | LRCLIB、网易云、QQ 音乐接口 |
 | `internal/match/` | 候选打分、专辑槽位、在线别名 |
 | `internal/scan/` | 扫描、命名、艺人分组、曲库视图 |
 | `internal/albummeta/` | 平台专辑搜索/详情、槽位解析、标签刮削 |
+| `internal/auditmeta/` | 操作审计动作码与文案 |
 | `internal/fix/` | 本地歌词/标签/改名修复动作 |
+| `internal/lossless/` | 真假无损判据与频谱分析 |
+| `internal/cue/` | CUE 分轨解析与切轨 |
+| `internal/organize/` | 待整理曲目规划与落位 |
+| `internal/intake/` | 入库账本 |
 | `internal/notify/` | 邮件与企业微信通知 |
+| `internal/seed/` | 内置歌手/别名清单 |
+| `internal/envkeys/` | 环境变量名常量 |
+| `internal/sysids/` | Unix 属主诊断信息 |
+| `internal/trimapi/` | 飞牛网关 ACL 客户端 |
 | `internal/jobs/` | 任务队列、监听、自动刮削、预览核对 |
 | `internal/app/` | 曲库读模型、单曲/批量标记写入 |
 | `internal/httpapi/` | HTTP 路由、鉴权、网关、试听缓存 |

@@ -377,7 +377,7 @@ func (r *execRun) commit() bool {
 //
 // 非 Windows 上优先用硬链接建备份：旧文件仍留在原位，后面的 os.Rename 是原子
 // 顶替，进程在「挪走旧文件」和「改名新文件」之间被杀也不会出现目标为空、只剩
-// 隐藏备份的状态（r22 审核轮 P2-03）。Windows 的改名不能顶替已存在目标，只能
+// 隐藏备份的状态。Windows 的改名不能顶替已存在目标，只能
 // 先挪走，维持原路径。
 func (r *execRun) backupOld() bool {
 	backup, berr := backupPath(r.it.Dst)

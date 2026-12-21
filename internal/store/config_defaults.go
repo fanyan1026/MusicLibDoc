@@ -38,7 +38,7 @@ func defaultConfig() Obj {
 
 // 自动整理入库：待整理目录、目标根、命名模板、分类规则表与覆盖策略。
 // 没有总开关：是否入库由每次整理任务显式发起，配置里留一个不参与判断的
-// enabled 只会让界面事后以为“关掉了”，所以不设这个键（r22 审核轮）。
+// enabled 只会让界面事后以为“关掉了”，所以不设这个键。
 func defaultOrganizeConfig() Obj {
 	return Obj{
 		"inbox":     "",

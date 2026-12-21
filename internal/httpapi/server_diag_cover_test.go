@@ -398,29 +398,21 @@ func waitDirProbeDone(t *testing.T) core.Obj {
 	return nil
 }
 
-// /api/diag/* 与 /api/cookie/check 同属诊断面：访客拒绝，管理员可拿到分段结论。
+// /api/diag/cover 与 /api/cookie/check 同属诊断面：访客拒绝，管理员可拿到结论。
 func TestDiagRoutesViewerIsolation(t *testing.T) {
 	httpapiEnv(t)
 	stubLibrary(t)
 	authConfig(t)
 
-	for _, p := range []string{"/api/diag/audio?track=x", "/api/diag/cover"} {
-		rec := viewerGet(t, p)
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("只读访客访问 %s 应 403，实际 %d：%s", p, rec.Code, rec.Body.String())
-		}
-		if code := decodeErrCode(t, rec); code != "viewer_diag_denied" {
-			t.Fatalf("%s 的 code 应为 viewer_diag_denied，实际 %q", p, code)
-		}
+	rec := viewerGet(t, "/api/diag/cover")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("只读访客访问 /api/diag/cover 应 403，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if code := decodeErrCode(t, rec); code != "viewer_diag_denied" {
+		t.Fatalf("/api/diag/cover 的 code 应为 viewer_diag_denied，实际 %q", code)
 	}
 
-	// 曲目不存在时逐段诊断只回 track_missing，不能去 stat 一个空路径。
-	body := decodeBody(t, serveAdmin(t, http.MethodGet, "/api/diag/audio?track=不存在", ""))
-	if got := core.Str(body["step"]); got != "track_missing" {
-		t.Fatalf("step 应为 track_missing，实际 %q（%v）", got, body)
-	}
-
-	rec := serveAdmin(t, http.MethodGet, "/api/diag/cover", "")
+	rec = serveAdmin(t, http.MethodGet, "/api/diag/cover", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("封面诊断应 200，实际 %d：%s", rec.Code, rec.Body.String())
 	}

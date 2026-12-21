@@ -1,3 +1,4 @@
+// Package store 负责配置、曲库快照（JSON/SQLite）与日志持久化。
 package store
 
 // 操作审计：只追加 JSONL，最多保留最近一批记录。

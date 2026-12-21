@@ -1,3 +1,4 @@
+// Package scan 实现曲库扫描、元数据检查与封面缓存。
 package scan
 
 // 封面缓存的引用与容量回收。

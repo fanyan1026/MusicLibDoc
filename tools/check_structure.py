@@ -259,6 +259,13 @@ def main():
             seen["pkgs"].add(pkg)
             if pkg not in allow["pkgs"]:
                 violations.append(f"包文件过多 {n} 个 > {limit['max_pkg_files']}：{pkg}")
+            else:
+                budget = int(allow["pkgs"][pkg].get("files", n) * 1.10)
+                if n > budget:
+                    violations.append(
+                        f"白名单包继续变大 {n} 个 > 登记 {allow['pkgs'][pkg].get('files')} 个"
+                        f"（+10% 容差 {budget}）：{pkg}"
+                    )
 
     stale = []
     for key in ("files", "funcs", "pkgs"):

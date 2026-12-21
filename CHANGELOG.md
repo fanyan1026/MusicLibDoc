@@ -69,7 +69,7 @@
 - 内部：整理批量标签写入、配置合并、路径判断收口到 `app`；`server_organize.go` 从 565 行降到 358 行。
 - 内部：新增 `internal/model` 类型化实体（Track/Issue/Candidate/ScanResult/JobSnapshot），带 JSON golden 测试和 core.Obj 无损互转；先作为主链类型化的契约基线。
 - 内部：Runtime 第一小步，`app.Service` 改为持有可注入的 `library.TrackRepository`（`NewWithTracks`），应用层读写不再固定抓包级全局。
-- 内部：`library` 增加 `TypedTrackRepository`（model.Track 视图），`app.Tracks/Track` 优先走 typed 读取，`jobs.CommitLyrics` 走 typed 落库；Track 保留原始 Obj 快照，JSON 输出不变。
+- 内部：`library` 增加 `TypedTrackRepository`（model.Track 视图），`app.Tracks` 优先走 typed 读取，`jobs.CommitLyrics` 走 typed 落库；Track 保留原始 Obj 快照，JSON 输出不变。
 - 内部：Runtime 第二小步，`httpapi.Server` 持有可注入的 TrackRepository，歌词与媒体路由改用 `s.repo()`，不再全部抓 `library.Tracks` 全局。
 - 内部：扫描生产者 typed 化，`scanAnalyzer`/`scanJob` 用 `model.Track` 传递单曲结果，writer 转回 Obj 保持 `ScanResult` 兼容。
 - 内部：新增 `ScanResult.TypedTracks()` 只读 typed 视图，给下一步换结果字段提供入口，jobs 的可变 Obj 语义暂不变。
@@ -147,6 +147,7 @@
 - 歌词候选选择从 `httpapi` 移到 `jobs.PickLyricCandidate`：候选正文直传、source+id/source+title 回查规则与 provider 依赖归任务层，HTTP 只保留参数和任务启动。
 - 专辑匹配结果的 `BuildAlbumNameMeta` 移到 `albummeta`，整张专辑曲目选择移到 `jobs.TrackIDsInAlbum`；`handleAlbumName` 只保留保存、起下载任务和响应。
 - 试听路径自愈索引下沉到 `library.Relocator`：文件名索引、5 分钟 TTL、目录变化重建和同名消歧不再由 `httpapi` 持有；HTTP 只做 ACL 复查和播放。
+- 内部：收口兼容 HTTP 面，删除无前端调用的 `/api/track`、`/api/cover/gc/status`、`/api/diag/audio` 及关联 handler、死代码与测试；`/api/diag/cover`、`/api/track/spectrum`、`/api/track/fullspectrum` 保留。
 
 ### 升级
 

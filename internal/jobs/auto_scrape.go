@@ -1,3 +1,4 @@
+// Package jobs 编排后台任务队列、扫描、刮削、修复与目录监听。
 package jobs
 
 import (
@@ -539,7 +540,9 @@ func waitJobWithManager(m *Manager, j *Job, timeout time.Duration) bool {
 
 // 注意：这里不再有 interval_minutes。常驻定时轮询早已移除（改由实时监控触发），
 // 保留该字段只会让界面/接口看起来还有个定时任务。
-func AutoScrapeSnapshot() core.Obj {
+// AutoScrapeSnapshot 返回自动刮削的当前配置与运行状态。状态是进程级的
+// 单飞状态（AutoScrapeBusy），按 Manager 方法暴露便于 HTTP 层走注入依赖。
+func (m *Manager) AutoScrapeSnapshot() core.Obj {
 	cfg := store.LoadConfig()
 	a, _ := cfg["auto_scrape"].(core.Obj)
 	if a == nil {
@@ -563,6 +566,3 @@ func AutoScrapeSnapshot() core.Obj {
 	}
 	return out
 }
-
-// 包级兼容入口；HTTP/新代码走 (*Manager).RunAutoScrapeCycle。
-func RunAutoScrapeCycle() { Default.RunAutoScrapeCycle() }

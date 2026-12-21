@@ -1,6 +1,6 @@
 package app
 
-// 曲库读取：library / 单专辑 / 曲目列表 / 单曲。
+// 曲库读取：library / 单专辑 / 曲目列表。
 // 只读不写；写路径在 tracks.go。
 
 import (
@@ -89,25 +89,4 @@ func (s *Service) TracksPage(viewer bool, q store.TrackPageQuery) (store.TrackPa
 		}
 	}
 	return res, nil
-}
-
-// Track 取单首曲目。第二个返回值 false 表示曲目不存在。
-func (s *Service) Track(id string, viewer bool) (core.Obj, bool) {
-	var rec core.Obj
-	if typed, ok := s.repo().(library.TypedTrackRepository); ok {
-		t, found := typed.GetTrack(id)
-		if !found {
-			return nil, false
-		}
-		rec = t.Obj()
-	} else {
-		rec = s.repo().Get(id)
-		if rec == nil {
-			return nil, false
-		}
-	}
-	if viewer {
-		rec = TrackForViewer(rec)
-	}
-	return rec, true
 }

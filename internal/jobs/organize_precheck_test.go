@@ -11,7 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// StartOrganize(deleteSource=true) 会逐项删除源文件，启动前必须确认待整理目录可写；
+// Default.StartOrganize(deleteSource=true) 会逐项删除源文件，启动前必须确认待整理目录可写；
 // 旧实现固定只检查可读，于是在只读 inbox 上会「预检通过 → 规划成功 → 逐项报无法删除源文件」。
 // 这里断言它必须在搬动任何文件之前中止，并给出指向待整理目录的提示。
 func TestStartOrganizeChecksInboxWritableWhenDeletingSource(t *testing.T) {
@@ -36,7 +36,7 @@ func TestStartOrganizeChecksInboxWritableWhenDeletingSource(t *testing.T) {
 		t.Skip("当前身份或文件系统忽略目录写权限，跳过权限用例")
 	}
 
-	j := StartOrganize(true, "整理预检", core.Obj{"inbox": inbox, "root": root})
+	j := Default.StartOrganize(true, "整理预检", core.Obj{"inbox": inbox, "root": root})
 	if j == nil {
 		t.Skip("扫描槽位被其他任务占用，跳过")
 	}

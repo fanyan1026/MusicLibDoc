@@ -196,7 +196,7 @@ func (s *Server) handleAuto(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		WriteJSON(w, 200, jobs.AutoScrapeSnapshot())
+		WriteJSON(w, 200, s.manager().AutoScrapeSnapshot())
 		return
 	case http.MethodPost:
 		// 触发扫描是写操作：必须是 POST 且管理员（GET 只读状态，不受此限制）。

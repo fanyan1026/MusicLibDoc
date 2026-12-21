@@ -46,10 +46,10 @@ func TestStartCueSplitAndTagBusy(t *testing.T) {
 	newTestManager(t)
 	// 扫描槽被占：CUE 任务必须直接返回 nil，不能排队也不占自身互斥
 	ScanJobBusy.Store(true)
-	if j := StartCueSplit("a.cue", "a.flac", t.TempDir(), false); j != nil {
+	if j := Default.StartCueSplit("a.cue", "a.flac", t.TempDir(), false); j != nil {
 		t.Fatalf("扫描槽被占时不应启动 CUE 分割：%v", j.ID)
 	}
-	if j := StartCueTag("a.cue"); j != nil {
+	if j := Default.StartCueTag("a.cue"); j != nil {
 		t.Fatalf("扫描槽被占时不应启动 CUE 补标签：%v", j.ID)
 	}
 	ScanJobBusy.Store(false)
@@ -61,7 +61,7 @@ func TestStartCueSplitParseError(t *testing.T) {
 	if err := writeSmallFile(cuePath, "不是 cue 内容\n"); err != nil {
 		t.Fatal(err)
 	}
-	j := StartCueSplit(cuePath, filepath.Join(t.TempDir(), "a.flac"), t.TempDir(), false)
+	j := Default.StartCueSplit(cuePath, filepath.Join(t.TempDir(), "a.flac"), t.TempDir(), false)
 	if j == nil {
 		t.Fatal("空槽位时应当启动任务")
 	}
@@ -79,7 +79,7 @@ func TestStartCueTagParseError(t *testing.T) {
 	if err := writeSmallFile(cuePath, "仍不是 cue\n"); err != nil {
 		t.Fatal(err)
 	}
-	j := StartCueTag(cuePath)
+	j := Default.StartCueTag(cuePath)
 	if j == nil {
 		t.Fatal("空槽位时应当启动任务")
 	}
@@ -95,7 +95,7 @@ func TestStartResolveEmptyLibrary(t *testing.T) {
 	wireAlbumMeta(t)
 
 	// 曲库里没有任何曲目：不匹配、不报错，正常收尾
-	j := StartResolve(core.Obj{"album_ids": []interface{}{"不存在的专辑"}}, "")
+	j := Default.StartResolve(core.Obj{"album_ids": []interface{}{"不存在的专辑"}}, "")
 	if j == nil {
 		t.Fatal("应启动匹配任务")
 	}
@@ -113,7 +113,7 @@ func TestStartCandidatesMissingTrack(t *testing.T) {
 	wireAlbumMeta(t)
 	wireAlbumMeta(t)
 
-	j := StartCandidates(core.Obj{"track_id": "不在曲库"}, "")
+	j := Default.StartCandidates(core.Obj{"track_id": "不在曲库"}, "")
 	if j == nil {
 		t.Fatal("应启动候选检索任务")
 	}
@@ -134,7 +134,7 @@ func TestStartAlbumVersionsMissingAlbum(t *testing.T) {
 	wireAlbumMeta(t)
 	wireAlbumMeta(t)
 
-	j := StartAlbumVersions(core.Obj{"album_id": "不在曲库", "album_name": "某专辑"}, "")
+	j := Default.StartAlbumVersions(core.Obj{"album_id": "不在曲库", "album_name": "某专辑"}, "")
 	if j == nil {
 		t.Fatal("应启动版本查询任务")
 	}

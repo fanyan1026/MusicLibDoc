@@ -49,7 +49,7 @@ func TestAlbumVersionsThrottlesQueue(t *testing.T) {
 	// 用阻塞任务把「运行中」占到上限，等价于队列堆满；不直接动 Default 的内部字段。
 	gate := make(chan struct{})
 	for i := 0; i < 8; i++ {
-		j := jobs.NewJob("占位", "album_versions")
+		j := jobs.Default.NewJob("占位", "album_versions")
 		jobs.Default.Submit(j, func(*jobs.Job) { <-gate })
 	}
 	defer close(gate)

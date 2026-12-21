@@ -23,9 +23,9 @@ func (r stubRepo) CurrentLrcPaths(extra *model.Library) map[string]string { retu
 
 func TestNewWithTracksInjectsRepository(t *testing.T) {
 	svc := NewWithTracks(stubRepo{rec: core.Obj{"id": "t1", "name": "注入曲目"}})
-	got, ok := svc.Track("t1", false)
-	if !ok || core.Str(got["name"]) != "注入曲目" {
-		t.Fatalf("注入仓储未被使用：%v %v", got, ok)
+	list := svc.Tracks(false)
+	if len(list) != 1 || core.Str(list[0].(core.Obj)["name"]) != "注入曲目" {
+		t.Fatalf("注入仓储未被使用：%v", list)
 	}
 	if svc.repo() == nil {
 		t.Fatal("repo 不应为空")

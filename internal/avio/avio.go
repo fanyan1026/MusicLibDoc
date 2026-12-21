@@ -1,3 +1,4 @@
+// Package avio 适配 ffmpeg/ffprobe 等外部音视频工具。
 package avio
 
 // 音视频外部工具适配层：ffmpeg / ffprobe 的路径发现、命令构造和带超时执行

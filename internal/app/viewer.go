@@ -20,7 +20,7 @@ func TrackForViewer(t core.Obj) core.Obj {
 		delete(cp, k)
 	}
 	// 只删顶层键不够：issues[].detail 里几乎每条诊断都带着绝对路径，
-	// 访客换个字段就能把同一份目录信息读走（r23 P2-06）。
+	// 访客换个字段就能把同一份目录信息读走。
 	if v, ok := cp["issues"]; ok {
 		cp["issues"] = maskIssues(v)
 	}
@@ -120,7 +120,7 @@ func ViewerAlbum(a core.Obj) core.Obj {
 	delete(cp, "dir")
 	delete(cp, "path")
 	// 专辑视图里嵌着整份曲目列表时同样要脱敏，否则 /api/library 换个字段
-	// 就能拿到路径（r23 P2-06）。
+	// 就能拿到路径。
 	if v, ok := cp["tracks"]; ok {
 		cp["tracks"] = tracksForViewer(v)
 	}

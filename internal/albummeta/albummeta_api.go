@@ -1,3 +1,4 @@
+// Package albummeta 提供专辑元数据读写、平台专辑详情缓存与字段匹配。
 package albummeta
 
 import (

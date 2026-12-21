@@ -1,3 +1,4 @@
+// Package lossless 实现无损音频检测、频谱分析与判定。
 package lossless
 
 // 真假无损判据：只吃「PCM 样本 + 采样率」，不碰文件、不调 ffmpeg。

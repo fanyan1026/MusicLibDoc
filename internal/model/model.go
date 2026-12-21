@@ -49,38 +49,6 @@ type Issue struct {
 	Extra  map[string]any `json:"-"`
 }
 
-// Candidate 是平台返回的一条歌词候选（评分由 match 层填）。
-type Candidate struct {
-	Source   string  `json:"source,omitempty"`
-	ID       string  `json:"id,omitempty"`
-	Title    string  `json:"title,omitempty"`
-	Artist   string  `json:"artist,omitempty"`
-	Album    string  `json:"album,omitempty"`
-	Duration float64 `json:"duration,omitempty"`
-	Text     string  `json:"text,omitempty"`
-	Trans    bool    `json:"trans,omitempty"`
-	Score    int     `json:"score,omitempty"`
-}
-
-// ScanResult 是扫描阶段的类型化结果；Stats 保留动态统计，避免为每个计数再加字段。
-type ScanResult struct {
-	Tracks []Track        `json:"tracks"`
-	Stats  map[string]any `json:"stats,omitempty"`
-}
-
-// JobSnapshot 是任务对外快照的稳定字段。
-type JobSnapshot struct {
-	ID       string         `json:"id"`
-	Title    string         `json:"title,omitempty"`
-	Kind     string         `json:"kind,omitempty"`
-	Status   string         `json:"status,omitempty"`
-	Stage    string         `json:"stage,omitempty"`
-	Progress int            `json:"progress,omitempty"`
-	Total    int            `json:"total,omitempty"`
-	Summary  map[string]any `json:"summary,omitempty"`
-	Extra    map[string]any `json:"-"`
-}
-
 // TrackFromObj 把旧 map 记录转成 Track；未知字段进 Extra。
 func TrackFromObj(o core.Obj) Track {
 	t := Track{Extra: map[string]any{}, raw: core.CopyObj(o)}

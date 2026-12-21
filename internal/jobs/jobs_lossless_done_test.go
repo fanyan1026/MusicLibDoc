@@ -27,7 +27,7 @@ func TestRunLosslessMarksDoneWhenNothingToDo(t *testing.T) {
 		t.Fatalf("写库失败：%v", err)
 	}
 
-	j := NewJob("t", "lossless")
+	j := Default.NewJob("t", "lossless")
 	runLossless(j, false, 0)
 	if got := j.GetStatus(); got != "done" {
 		t.Fatalf("没有待检测曲目时任务应收尾为 done，实际 %s", got)

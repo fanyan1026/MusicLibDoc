@@ -1,3 +1,4 @@
+// Package match 负责歌词与专辑候选的匹配打分。
 package match
 
 // 选一份「最贴这首音频」的平台歌词（等值移植 1.8.38 的 core/choose.py）。

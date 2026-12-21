@@ -44,7 +44,7 @@ func holdKind(t *testing.T, kind string) (j *jobs.Job, release func()) {
 	t.Helper()
 	block := make(chan struct{})
 	var once sync.Once
-	j = jobs.NewJob("测试占位任务", kind)
+	j = jobs.Default.NewJob("测试占位任务", kind)
 	jobs.Default.Submit(j, func(job *jobs.Job) {
 		<-block
 		// finish 只处理 error/cancelled，正常收尾要运行体自己写 done；
@@ -101,7 +101,7 @@ func TestJobQueryCancelAndRetry(t *testing.T) {
 	}
 
 	// 已结束的任务：取消只提示「已结束」，不能改状态。
-	done := jobs.NewJob("测试任务", "fix")
+	done := jobs.Default.NewJob("测试任务", "fix")
 	jobs.Default.Submit(done, func(j *jobs.Job) { j.SetStatus("done") })
 	waitJobFinished(t, done.ID)
 

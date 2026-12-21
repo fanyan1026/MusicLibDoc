@@ -315,11 +315,9 @@ func diagnoseStatFailure(path string) string {
 	return "路径的上级目录都无法访问，极可能是权限问题：" + path
 }
 
-// HTTP 层里的等待窗口：缓存维护长轮询、平台连通性探测、网络探测拨号，
+// HTTP 层里的等待窗口：平台连通性探测、网络探测拨号，
 // 以及按文件名兜底找路径的索引缓存。
 const (
-	coverGCStatusWait    = 20 * time.Second
-	coverGCStatusPoll    = 200 * time.Millisecond
 	providerProbeTimeout = 45 * time.Second
 	netProbeDialTimeout  = 4 * time.Second
 )
@@ -328,6 +326,12 @@ const (
 // 测试可以自己 NewServer() 再换 App 里的实现，不必依赖包级全局。
 func Handler(assets fs.FS) http.Handler {
 	return NewServer().Routes(assets)
+}
+
+// HandlerWithManager 组装使用指定任务管理器的 HTTP 面，供生产入口与
+// 后台监听/入库共用同一个 Manager。
+func HandlerWithManager(assets fs.FS, m *jobs.Manager) http.Handler {
+	return NewServerWithManager(m).Routes(assets)
 }
 
 // Routes 按域分组注册路由，具体 handler 见各 server_*.go。

@@ -565,7 +565,7 @@ func TestAutoStatePartsAndThrottle(t *testing.T) {
 	if _, has := second["last_summary_parts"]; has {
 		t.Fatalf("本轮没有段时应清掉上一轮的段：%#v", second)
 	}
-	if snap := AutoScrapeSnapshot(); core.Str(snap["last_status"]) != "error" {
+	if snap := Default.AutoScrapeSnapshot(); core.Str(snap["last_status"]) != "error" {
 		t.Fatalf("AutoScrapeSnapshot 应反映最新状态：%#v", snap)
 	}
 }

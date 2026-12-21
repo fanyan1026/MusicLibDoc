@@ -3,7 +3,7 @@ package scan
 // 扫描断点续扫：持久化已完成曲目，取消/异常后重新扫描时跳过未变更文件。
 // 指纹绑定扫描模式、配置、规则版本与音乐根；任一变化旧断点都不复用。
 // 曲库是否变过不靠指纹判断：resumeRecordValid 会逐条按文件 mtime/签名/规则版本
-// 复核，重启后曲库被写过也不会预恢复出过期结果（r23 P3-02）。
+// 复核，重启后曲库被写过也不会预恢复出过期结果。
 
 import (
 	"encoding/json"
@@ -40,7 +40,7 @@ type scanCheckpoint struct {
 // stableConfig 去掉运行时注入键后返回一份浅拷贝。
 // jobConfig 会通过 provider.WithCtx 往 cfg 里塞每次任务唯一的 __mld_request_ctx，
 // 这类键若参与指纹，同一份配置每跑一次任务指纹都变，BeginScanCheckpoint 就会
-// 清表重扫，续扫功能等于不存在（r22 审核轮 P2-01）。约定：以 __ 开头的键都是
+// 清表重扫，续扫功能等于不存在。约定：以 __ 开头的键都是
 // 运行时注入的，不参与指纹。
 func stableConfig(cfg Obj) Obj {
 	out := make(Obj, len(cfg))

@@ -149,7 +149,3 @@ func (m *Manager) retryResolve(old *Job, albums []string) (*Job, error) {
 	}
 	return j, nil
 }
-
-// 包级兼容入口；HTTP 走 (*Manager).RetryFailedJob/ResumeJob。
-func RetryFailedJob(id string) (*Job, error) { return Default.RetryFailedJob(id) }
-func ResumeJob(id string) (*Job, error)      { return Default.ResumeJob(id) }

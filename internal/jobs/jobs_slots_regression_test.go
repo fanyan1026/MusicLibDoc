@@ -9,7 +9,7 @@ func TestStartLosslessRefusesWhenScanBusy(t *testing.T) {
 		ScanJobBusy.Store(false)
 		losslessJobRunning.Store(false)
 	})
-	if j := StartLossless(true, 0); j != nil {
+	if j := Default.StartLossless(true, 0); j != nil {
 		t.Fatalf("扫描槽位被占用时不应启动无损检测：%v", j)
 	}
 	if !ScanJobBusy.Load() {
@@ -22,7 +22,7 @@ func TestStartLosslessRefusesWhenScanBusy(t *testing.T) {
 
 // 立即报错的占位修复任务不能持有修复/扫描槽位，否则收尾会释放别人的槽位。
 func TestNewBlockedFixJobHoldsNoSlots(t *testing.T) {
-	j := newBlockedFixJob()
+	j := newBlockedFixJobFor(Default)
 	if j.HoldsFixSlot.Load() || j.HoldsScanSlot.Load() {
 		t.Fatalf("占位任务不应持槽位：fix=%v scan=%v", j.HoldsFixSlot.Load(), j.HoldsScanSlot.Load())
 	}

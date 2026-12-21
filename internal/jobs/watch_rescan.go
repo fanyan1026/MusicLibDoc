@@ -167,7 +167,7 @@ func advancePlacedIntake(led *intake.Ledger, tmap []model.Track) {
 // intakesDonor 若该路径已有整理任务留下的记录就直接返回 true（不再重复记）；
 // placed -> scanned 统一交给后面的 advancePlacedIntake 批量推进。
 
-func triggerWatchAutoScrape(tmap []model.Track) {
+func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 	cfg := store.LoadConfig()
 	a, _ := cfg["auto_scrape"].(core.Obj)
 	if a == nil || !core.Truthy(a["enabled"]) {
@@ -201,7 +201,7 @@ func triggerWatchAutoScrape(tmap []model.Track) {
 			ids = ids[:batch]
 		}
 		title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(ids))
-		autoJob := StartAuto(core.Obj{
+		autoJob := m.StartAuto(core.Obj{
 			"ids": ids, "download": true, "local_fix": true,
 			"album_match": true, "instrumental": true,
 			"tag_fix": store.CfgBool(cfg, "tag_write"), "fill_meta": true, "title": title,

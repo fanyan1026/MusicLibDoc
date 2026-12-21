@@ -1,11 +1,11 @@
 package httpapi
 
-// 手动清理封面缓存（/api/cover/gc）与它的轻量状态接口（/api/cover/gc/status）。
+// 手动清理封面缓存（/api/cover/gc）。
 //
-// 这两个入口此前整段 0%。/api/cover/gc 是「点一下就真删磁盘」的破坏性操作，
+// 这个入口此前整段 0%。/api/cover/gc 是「点一下就真删磁盘」的破坏性操作，
 // 而它要防的三件事都在边界上：还在被曲库引用的封面不能删（删了曲库指向 404）、
 // 刚写入还没进曲库的新封面不能删（写标签与落库之间有窗口）、任务进行中不能动
-// （扫描已落盘未落库时会被当成无引用）。状态接口则决定设置页按钮什么时候可点。
+// （扫描已落盘未落库时会被当成无引用）。
 //
 // 没有构造的是「曲库损坏时跳过清理」分支：它要靠 store 内部的 dbCorrupt 标志，
 // 在共享内存曲库的包内测试里翻转它，会连带影响同包其它用例的写库行为
@@ -13,14 +13,12 @@ package httpapi
 
 import (
 	"bytes"
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -190,66 +188,5 @@ func TestCoverGCGuardBranches(t *testing.T) {
 	// 访客被拒时不能顺手占/放槽位。
 	if jobs.ScanJobBusy.Load() {
 		t.Fatal("被拒的访客请求不该占用扫描槽位")
-	}
-}
-
-// 状态接口：管理员可读、只读访客拒绝、只接受 GET，job_busy 与清理互斥标志一致。
-func TestCoverGCStatusRoute(t *testing.T) {
-	coverGCEnv(t)
-	t.Cleanup(func() { jobs.ScanJobBusy.Store(false) })
-
-	rec := serveAdmin(t, http.MethodGet, "/api/cover/gc/status", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("状态接口应 200，实际 %d：%s", rec.Code, rec.Body.String())
-	}
-	if busy, _ := decodeBody(t, rec)["job_busy"].(bool); busy {
-		t.Fatal("没有任务时 job_busy 应为 false")
-	}
-
-	jobs.ScanJobBusy.Store(true)
-	rec2 := serveAdmin(t, http.MethodGet, "/api/cover/gc/status", "")
-	if busy, _ := decodeBody(t, rec2)["job_busy"].(bool); !busy {
-		t.Fatal("任务进行中 job_busy 应为 true（前端据此禁用按钮）")
-	}
-
-	// 只读访客：日志/诊断类信息不向访客开放，这里同样拒绝。
-	vr := httptest.NewRecorder()
-	Handler(fstest.MapFS{}).ServeHTTP(vr, newViewerRequest(http.MethodGet, "/api/cover/gc/status", ""))
-	if vr.Code != http.StatusForbidden {
-		t.Fatalf("访客应 403，实际 %d：%s", vr.Code, vr.Body.String())
-	}
-	if code := decodeErrCode(t, vr); code != "viewer_cover_status_denied" {
-		t.Fatalf("code 应为 viewer_cover_status_denied，实际 %q", code)
-	}
-
-	rec3 := serveAdmin(t, http.MethodPost, "/api/cover/gc/status", "")
-	if rec3.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("POST 应 405，实际 %d：%s", rec3.Code, rec3.Body.String())
-	}
-	if code := decodeErrCode(t, rec3); code != "method_get_only" {
-		t.Fatalf("code 应为 method_get_only，实际 %q", code)
-	}
-}
-
-// ?wait=1 长轮询：请求已经断开时必须立刻收手，不能继续空转等到 20 秒上限，
-// 否则浏览器每次切页都会在服务端留下一个挂着的 goroutine。
-func TestCoverGCStatusWaitStopsOnCancelledRequest(t *testing.T) {
-	coverGCEnv(t)
-	t.Cleanup(func() { jobs.ScanJobBusy.Store(false) })
-	jobs.ScanJobBusy.Store(true)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	r := newAdminRequest(http.MethodGet, "/api/cover/gc/status?wait=1", "")
-	r = r.WithContext(ctx)
-	hr := httptest.NewRecorder()
-
-	start := time.Now()
-	NewServer().handleCoverGCStatus(hr, r)
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("请求已取消却仍在轮询：耗时 %v", elapsed)
-	}
-	if hr.Body.Len() != 0 {
-		t.Fatalf("请求已断开时不该再写响应体：%q", hr.Body.String())
 	}
 }

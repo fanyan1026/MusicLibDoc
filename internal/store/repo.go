@@ -173,7 +173,7 @@ func diffAlbums(c *Change, prev, next *model.Library) {
 					continue
 				}
 			}
-			cp := rec
+			cp := cloneAlbum(rec)
 			out[id] = &cp
 		}
 		if prev == nil {

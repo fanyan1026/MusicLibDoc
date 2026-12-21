@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+
 	"bufio"
 	"bytes"
 	"errors"
@@ -172,7 +174,7 @@ func TestWecomClientDoesNotFollowRedirects(t *testing.T) {
 		http.Redirect(w, r, target.URL, http.StatusFound)
 	}))
 	defer redirect.Close()
-	client := notify.WecomHTTPClient(Obj{"net": Obj{"prefer_ipv4": false}})
+	client := notify.WecomHTTPClient(core.Obj{"net": core.Obj{"prefer_ipv4": false}})
 	defer client.CloseIdleConnections()
 	resp, err := client.Get(redirect.URL)
 	if err != nil {
@@ -245,7 +247,7 @@ func TestSMTPDoesNotDowngradeTLSOrAuthentication(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host, port := plainSMTPServerWithoutExtensions(t)
-			cfg := Obj{"notify": Obj{
+			cfg := core.Obj{"notify": core.Obj{
 				"email_host": host, "email_port": port, "email_tls": tc.tls,
 				"email_user": tc.user, "email_pass": "secret",
 				"email_from": "from@example.com", "email_to": "to@example.com",
@@ -334,10 +336,10 @@ func TestLocalLyricHelpersRejectOutsidePath(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("[00:01.00]secret\n[00:02.00]outside\n[00:03.00]lyric"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveConfig(Obj{"music_dirs": []interface{}{musicDir}}); err != nil {
+	if err := store.SaveConfig(core.Obj{"music_dirs": []interface{}{musicDir}}); err != nil {
 		t.Fatal(err)
 	}
-	rec := Obj{"path": audio, "lrc_path": outside}
+	rec := core.Obj{"path": audio, "lrc_path": outside}
 	if got := jobs.PreviewLocalLyric(rec, library.Tracks); got != "" {
 		t.Fatalf("预览读到了音乐目录外歌词：%q", got)
 	}

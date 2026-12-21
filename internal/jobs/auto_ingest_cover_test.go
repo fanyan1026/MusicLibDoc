@@ -117,8 +117,8 @@ func TestStartAutoIngestIsIdempotent(t *testing.T) {
 	t.Cleanup(resetSlotFlags)
 	setOrganize(t, core.Obj{"auto_ingest": false})
 	// sync.Once：连调两次只应起一个轮询协程；这里只验证不 panic、不重复占槽。
-	StartAutoIngest()
-	StartAutoIngest()
+	Default.StartAutoIngest()
+	Default.StartAutoIngest()
 	if ScanJobBusy.Load() {
 		t.Fatal("启动轮询不该立刻占住扫描槽位（第一拍在 60 秒后）")
 	}

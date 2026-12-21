@@ -62,7 +62,7 @@ func TestAutoRunScopedPipelineLocalStages(t *testing.T) {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := StartAuto(localAutoReq(core.Obj{"ids": []interface{}{"a1", "b1"}, "zh": "t2s"}), "")
+	j := Default.StartAuto(localAutoReq(core.Obj{"ids": []interface{}{"a1", "b1"}, "zh": "t2s"}), "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动全自动整理")
 	}
@@ -104,7 +104,7 @@ func TestAutoRunDryRunPipeline(t *testing.T) {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := StartAuto(localAutoReq(core.Obj{"ids": []interface{}{"b1"}, "dry_run": true}), "")
+	j := Default.StartAuto(localAutoReq(core.Obj{"ids": []interface{}{"b1"}, "dry_run": true}), "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动全自动整理")
 	}
@@ -126,7 +126,7 @@ func TestAutoRunDryRunPipeline(t *testing.T) {
 // 选中的曲目全都不在曲库：必须报错停下，不能回退成整库。
 func TestAutoRunScopedSelectionMissing(t *testing.T) {
 	runBodyEnv(t)
-	j := StartAuto(localAutoReq(core.Obj{"ids": []interface{}{"不在曲库"}}), "")
+	j := Default.StartAuto(localAutoReq(core.Obj{"ids": []interface{}{"不在曲库"}}), "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动全自动整理")
 	}
@@ -150,7 +150,7 @@ func TestAutoRunLibraryScanPipeline(t *testing.T) {
 	writeTestFile(t, filepath.Join(album, "01 - 晴天.flac"), "not-audio")
 	writeTestFile(t, filepath.Join(album, "01 - 晴天.lrc"), "[00:01.00]繁體歌詞\n")
 
-	j := StartAuto(localAutoReq(core.Obj{"zh": "t2s"}), "")
+	j := Default.StartAuto(localAutoReq(core.Obj{"zh": "t2s"}), "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动全自动整理")
 	}
@@ -173,7 +173,7 @@ func TestAutoRunLibraryScanEmptyBlocked(t *testing.T) {
 	a := filepath.Join(root, "album", "01.flac")
 	writeTestFile(t, a, "not-audio")
 
-	if status := waitJobEnd(t, StartAuto(localAutoReq(nil), "")); status != "done" {
+	if status := waitJobEnd(t, Default.StartAuto(localAutoReq(nil), "")); status != "done" {
 		t.Fatalf("首次整库全自动应正常结束，实际 %q", status)
 	}
 	if n := len(library.Tracks.List()); n != 1 {
@@ -184,7 +184,7 @@ func TestAutoRunLibraryScanEmptyBlocked(t *testing.T) {
 	if err := os.Remove(a); err != nil {
 		t.Fatal(err)
 	}
-	j := StartAuto(localAutoReq(nil), "")
+	j := Default.StartAuto(localAutoReq(nil), "")
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("空扫描应按完成结束，实际 %q（summary=%v）", status, j.Summary)
 	}

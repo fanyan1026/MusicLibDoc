@@ -43,35 +43,45 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 
 | 层 | 位置 | 职责 | 允许依赖 |
 |---|---|---|---|
-| 纯算法 | `internal/core` | 歌词解析、繁简转换、拼音相似度、匹配打分、通用取值 | 仅标准库 |
-| 类型模型 | `internal/model` | Track/Issue/Candidate/ScanResult/JobSnapshot 与 Obj 互转 | `core` |
-| 字符串规则 | `internal/naming` | 专辑名清理、数字转换、艺人归一 | 仅标准库 |
-| 原子文件 | `internal/atomicfs` | no-replace 改名等文件系统原语 | 仅标准库/平台包 |
-| 文件系统边界 | `internal/storage` | 目录可读/可写探测、离线/只读/权限分类、跨盘 no-replace 搬移 | 标准库、`atomicfs` |
-| 内置清单 | `internal/seed` | 歌手地区、别名清单 | `naming` |
-| 状态 | `internal/store` | 路径、配置/曲库读写、会话码、备份、操作审计、缓存与锁 | `core`、`auditmeta`、`tagio`、`storage` |
-| 曲库仓储 | `internal/library` | 曲目读取（List/Get/Each）、带读取基线的批量落盘、歌词路径校验、试听路径自愈 | `core`、`store`、`media`、`tagio` |
-| 音频文件 | `internal/media` | 标签读写（FLAC / MP3 / M4A）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |
-| 歌词领域 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、坏行统计、保存目标/空文本校验、整体偏移、双时间戳合并、原文预览 | `core` |
-| 试听处理 | `internal/playback` | 音频规格探测、转码判定、选源决策、FLAC 去封面、M4A faststart、试听 MIME、缓存键/构建锁/LRU GC | `core`、`media`、`avio` |
-| 外部源 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词与封面；平台清单、Cookie 键、能力标志都出自这里的注册表 | `core`、`naming`、`store` |
-| 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider`、`scan` |
-| 扫描 | `internal/scan` | 目录遍历（Walker）、歌词配对（Pairer）、并发池（Pool）、单曲分析（Analyzer）、结果收口（Writer）、命名/艺人解析、检测、曲库视图 | `core`、`store`、`media`、`naming`、`seed` |
-| 专辑元数据 | `internal/albummeta` | 平台专辑搜索/详情缓存、匹配结果组装、槽位解析、标签刮削 | 以上各层 |
-| 修复动作 | `internal/fix` | 歌词/标签/改名等本地修复动作 | 以上各层 |
-| 通知 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
-| 任务 | `internal/jobs` | 任务状态机与扫描槽位 lease/fencing、歌词候选选择、任务目标选择、扫描/下载/修复任务队列、监听、自动刮削、预览核对 | 以上各层 + `library` |
-| 应用服务 | `internal/app` | HTTP 层的应用服务：曲库读模型（带 revision 的投影缓存）、单曲与批量标记写入、库根候选 | 以上各层 + `library` |
-| HTTP | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听缓存；handler 是 `Server` 的方法，依赖从字段注入 | 以上各层 |
+| 0 纯算法/常量 | `internal/core` | 歌词解析、繁简转换、拼音相似度、匹配打分、通用取值 | 仅标准库 |
+| 0 纯算法/常量 | `internal/naming` | 专辑名清理、数字转换、艺人归一 | 仅标准库 |
+| 0 纯算法/常量 | `internal/atomicfs` | no-replace 改名等文件系统原语 | 仅标准库/平台包 |
+| 0 纯算法/常量 | `internal/auditmeta` | 操作审计动作码与中文展示文案 | 仅标准库 |
+| 0 纯算法/常量 | `internal/envkeys` | 运行环境变量名常量 | 仅标准库 |
+| 0 纯算法/常量 | `internal/sysids` | 试听诊断用 Unix 属主信息 | 平台包 |
+| 0 纯算法/常量 | `internal/tagio` | 音频格式能力表与标签字段约定 | 纯数据/规则 |
+| 0 纯算法/常量 | `internal/trimapi` | 飞牛开放 API 最小后端客户端 | 标准库、飞牛 Unix Socket |
+| 1 文件/清单/原语 | `internal/storage` | 目录可读/可写探测、离线/只读/权限分类、跨盘 no-replace 搬移 | 标准库、`atomicfs` |
+| 1 文件/清单/原语 | `internal/seed` | 歌手地区、别名清单 | `naming` |
+| 1 文件/清单/原语 | `internal/avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 标准库 |
+| 1 文件/清单/原语 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、保存目标/偏移、双语合并 | `core` |
+| 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等类型化模型与 Obj 互转 | `core` |
+| 2 状态/媒体/仓储 | `internal/store` | 路径、配置/曲库读写、会话码、备份、操作审计、缓存与锁 | `core`、`model`、`auditmeta`、`tagio`、`storage`、`envkeys` |
+| 2 状态/媒体/仓储 | `internal/media` | 标签读写（FLAC/MP3/M4A/OGG/DSF 等）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |
+| 2 状态/媒体/仓储 | `internal/library` | 曲目读取、批量落盘、歌词路径校验、试听路径自愈 | `core`、`model`、`store`、`media`、`tagio` |
+| 3 扫描/匹配/处理 | `internal/intake` | 入库账本事件记录 | 低层 |
+| 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口、曲库视图 | `core`、`model`、`store`、`media`、`naming`、`seed` |
+| 3 扫描/匹配/处理 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词、封面与 Cookie 能力 | `core`、`naming`、`store` |
+| 3 扫描/匹配/处理 | `internal/playback` | 音频规格探测、转码判定、选源、FLAC 去封面、M4A faststart、试听缓存 | `core`、`media`、`avio` |
+| 3 扫描/匹配/处理 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
+| 3 扫描/匹配/处理 | `internal/lossless` | PCM 判据、频谱分析与真假无损判定 | `core`、`avio` |
+| 3 扫描/匹配/处理 | `internal/cue` | CUE 分轨表解析、标签与 ffmpeg 切轨 | `avio`、`media` |
+| 4 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider`、`scan` |
+| 5 业务编排 | `internal/albummeta` | 平台专辑搜索/详情缓存、匹配结果组装、槽位解析、标签刮削 | 低层 |
+| 5 业务编排 | `internal/fix` | 歌词/标签/改名等本地修复动作 | 低层 |
+| 5 业务编排 | `internal/organize` | 待整理曲目规划、校验与落位执行 | 低层 |
+| 6 任务/应用 | `internal/jobs` | 任务状态机、扫描槽位 lease/fencing、任务队列、监听、自动刮削 | 低层 + `library` |
+| 6 任务/应用 | `internal/app` | 曲库读模型缓存、单曲/批量标记写入、视图投影 | 低层 + `library` |
+| 7 传输 | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听缓存；依赖从 `Server` 字段注入 | 低层 |
 | 入口 | `cmd/musiclibdoc`（`package main`） | 参数解析、一次性管理动作、依赖装配 | 以上各层 |
 
 依赖方向严格单向：`cmd → httpapi → app/jobs`；`app/jobs → library`；`jobs → fix/albummeta → scan/match → media/provider → store → storage → atomicfs`，且 `library → media/store/core`。`storage` 不读配置、不碰曲库，只接收路径；诊断日志尾读/CSV 转义留在 `httpapi` 的只读接口内，不再单独建微包。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
 
 当前已把 `provider → scan`（纯字符串规则下沉到 `naming`）、`scan → organize`（内置清单下沉到 `seed`）和 `app → jobs`（曲目读写下沉到 `library`）三条逆依赖移除；目录访问探测的 errno/提示与跨盘搬移收口到 `storage`；`jobs` 的曲目读写已直调 `library.Tracks`，旧转发函数已清零。门禁脚本 `tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层；新包不声明层也会失败。CI 每次都会执行。
 
-`internal/httpapi` 不再持有包级服务实例：`type Server struct { App *app.Service }`，`NewServer()` 给生产实现，测试可以自己造实例换实现；`Handler(assets)` 只是 `NewServer().Routes(assets)` 的薄壳。
+`internal/httpapi` 不持有包级服务实例：`type Server struct { App *app.Service; tracks library.TrackRepository; jobs *jobs.Manager }`；生产入口用 `httpapi.HandlerWithManager(webFS, jobsManager)` 注入同一个 `Manager`，`NewServer()`/`Handler(assets)` 只是使用默认依赖的测试/兜底构造器。
 
-`cmd/musiclibdoc` 的启动装配集中在 `bootstrap.go`：只注入回调和跨层实现，不保留 `compat_*.go`。新代码直接引用各 `internal` 包的导出 API。
+`cmd/musiclibdoc` 的启动装配集中在 `bootstrap.go`：注入回调和跨层实现；`serve.go` 创建 `jobs.NewManager()` 并同时交给 HTTP 与后台监听/自动入库，启动后不再新增包级兼容层。
 
 大文件按职责进一步拆分：`jobs_*.go`（队列/查询/任务）、`scan_*.go`（命名/艺人/检测/扫描）、`albummeta_*.go`（网络/规则/接口）、`app/*.go`（service 只管缓存与失效，library / tracks / topdirs / viewer 各管一域）、`server_*.go`（鉴权/工具/网关/各业务域），`main.go` 只负责参数解析、一次性管理动作和服务装配。
 
@@ -81,7 +91,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 2. 在 `internal/provider/source.go` 的 `sources` 切片里登记一行：`Label`、`Aliases`、`CookieKey`、`CookieHint`、`Priority`、`NeedsContact`。
 3. 需要默认配置项就在 `internal/store/provider_keys.go` 加键。
 4. 前端不用改：平台开关、Cookie 行、专辑平台下拉都从 `/api/sources` 的注册表快照渲染。
-5. 跑 `python tools\check_platforms.py`；若基线里没有新文件名，用 `--update` 确认是有意新增。
+5. 跑 `go test ./internal/provider`、`python tools\check_module_deps.py`、`python tools\check_docs.py`；确认新包已在 `check_module_deps.py` 的 `LAYERS` 中声明层级。
 
 ## 加一个接口域
 

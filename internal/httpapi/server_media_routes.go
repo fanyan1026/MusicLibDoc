@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -107,7 +106,7 @@ func (s *Server) handleTrackCover(w http.ResponseWriter, r *http.Request) {
 
 // pathInside 判断 p 是否落在 dir 里（任一侧为空、或不是绝对路径，都算不可判定）。
 // 走 store.SafeInside 是因为它解析软链后再比：只看字面 Rel 的话，专辑目录里一个
-// 指向库外的软链就能把 /etc/shadow 当成「专辑目录里的封面」发出去（r23 P2-05）。
+// 指向库外的软链就能把 /etc/shadow 当成「专辑目录里的封面」发出去。
 func pathInside(p, dir string) bool {
 	if p == "" || dir == "" || !filepath.IsAbs(p) || !filepath.IsAbs(dir) {
 		return false
@@ -269,30 +268,6 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 			"failed": failed, "stat_failed": statFailed}})
 }
 
-func (s *Server) handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
-	if GatewayViewer(r) {
-		WriteErrC(w, http.StatusForbidden, "viewer_cover_status_denied", "只读访客不能查看缓存维护状态", nil)
-		return
-	}
-	if r.Method != http.MethodGet {
-		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
-		return
-	}
-	// ?wait=1 长轮询：任务结束立即返回（最多挂 20 秒），
-	// 前端不用按固定间隔反复问，按钮恢复也从「最多 5 秒」变成「最多 200ms」。
-	if r.URL.Query().Get("wait") == "1" {
-		deadline := time.Now().Add(coverGCStatusWait)
-		for jobs.ScanJobBusy.Load() && time.Now().Before(deadline) {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(coverGCStatusPoll):
-			}
-		}
-	}
-	WriteJSON(w, 200, core.Obj{"job_busy": jobs.ScanJobBusy.Load()})
-}
-
 func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
 	files, size := playCache.Stats()
 	nf, nb, lf, lb, coverFileErrs, coverDirErr := media.CoverStoreStats()
@@ -355,9 +330,5 @@ func (s *Server) registerMediaRoutes(mux *http.ServeMux) {
 	// force 也只保留 2 分钟「刚写入」保护，因此必须持有扫描槽位：否则扫描已落盘、
 	// 尚未 replace 的新封面会被当成无引用文件删掉，曲库提交后便指向 404。
 	mux.HandleFunc("/api/cover/gc", RequireAuth(s.handleCoverGC))
-	// 【兼容 / 排查接口】轻量互斥状态：旧版设置页清理封面缓存时轮询它何时恢复按钮。
-	// 新版界面改读 /api/cache 的 job_busy 字段，本接口不再有前端调用方，仅保留兼容旧页面与外部脚本。
-	// 单独路径而不是复用 /api/cover/gc：后者在 postOnlyAPIs 清单里，只允许 POST。
-	mux.HandleFunc("/api/cover/gc/status", RequireAuth(s.handleCoverGCStatus))
 	mux.HandleFunc("/api/cache/clear", RequireAuth(s.handleCacheClear))
 }

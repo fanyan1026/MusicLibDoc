@@ -33,7 +33,7 @@ func (lb *libraryBuild) trackView(a Obj, x Obj) Obj {
 		"compare":          viewCompare(x),
 		"duration":         core.NumOr(x["duration"], 0),
 		"status":           core.Str(x["status"]),
-		"disc":             core.NumOr(x["disc"], 0),
+		"disc":             core.Str(x["disc"]),
 		"track_no":         core.Str(x["track_no"]),
 		"lrc_name":         core.OrDefault(core.Str(x["lrc_name"]), core.LrcNameOf(core.Str(x["lrc_path"]))),
 		"lrc_lines":        core.NumOr(x["lrc_lines"], 0),

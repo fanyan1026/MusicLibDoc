@@ -30,7 +30,7 @@ func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request) {
 			req[k] = v
 		}
 	}
-	// 闸门在 Start* 内部与入队同锁判定（r23 P3-09）：返回 nil 就是排队已满，
+	// 闸门在 Start* 内部与入队同锁判定：返回 nil 就是排队已满，
 	// 不能再像以前那样先 ActiveCount 再 Submit，那两步之间能挤进任意多个请求。
 	j := s.manager().StartCandidates(req, "检索歌词候选")
 	if j == nil {
@@ -66,7 +66,7 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
 		return
 	}
-	j := jobs.NewJob("写入歌词", "save")
+	j := s.manager().NewJob("写入歌词", "save")
 	// 单曲写入只有一步：显式给 total，避免前端进度条长期为 0%。
 	j.SetTotal(1)
 	s.manager().Submit(j, func(j *jobs.Job) {

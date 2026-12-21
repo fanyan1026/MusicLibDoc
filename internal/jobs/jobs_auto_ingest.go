@@ -114,7 +114,8 @@ func pruneIntegrityFailures() {
 }
 
 // StartAutoIngest 启动后台轮询。开关在配置里（organize.auto_ingest），默认关闭。
-func StartAutoIngest() {
+// 轮询本身是进程级单例，由 Manager 注入不改变轮询生命周期。
+func (m *Manager) StartAutoIngest() {
 	autoIngestOnce.Do(func() {
 		go func() {
 			// 启动后先等一轮，让扫描/登录等初始化完成，不要抢启动时的磁盘。

@@ -429,15 +429,3 @@ func (m *Manager) TrackIDsInAlbum(albumID string) []string {
 	})
 	return ids
 }
-
-// 包级入口保留 Default 兼容；新代码/HTTP 走 (*Manager).Start*。
-func TrackIDsInAlbum(albumID string) []string { return Default.TrackIDsInAlbum(albumID) }
-
-func StartResolve(req core.Obj, title string) *Job    { return Default.StartResolve(req, title) }
-func StartCandidates(req core.Obj, title string) *Job { return Default.StartCandidates(req, title) }
-func StartArtistAliases() *Job                        { return Default.StartArtistAliases() }
-func StartAlbumVersions(req core.Obj, title string) *Job {
-	return Default.StartAlbumVersions(req, title)
-}
-func StartAlbumPreview(req core.Obj, title string) *Job { return Default.StartAlbumPreview(req, title) }
-func StartVerify(req core.Obj, title string) *Job       { return Default.StartVerify(req, title) }

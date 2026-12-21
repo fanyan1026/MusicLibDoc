@@ -23,7 +23,7 @@ const (
 	albumDirNormSQL = `TRIM(REPLACE(COALESCE(album_dir,''), '\', '/'), '/')`
 	// trackSearchSQL 读 search_norm 列：SQLite 的 lower() 只折叠 ASCII，
 	// 俄文/德文/希腊文标题用小写关键词搜不到，与 JSON 回退（Go strings.ToLower）
-	// 结果不一致（r22 审核轮 P2-02）。归一化统一在 Go 侧做，写入时落库。
+	// 结果不一致。归一化统一在 Go 侧做，写入时落库。
 	trackSearchSQL = `COALESCE(search_norm,'')`
 )
 

@@ -132,7 +132,7 @@ func TestApplyMusicDirFlagsMergesDedupesAndOverrides(t *testing.T) {
 	if ok := applyMusicDirFlags("", "", true); !ok {
 		t.Fatal("两个参数都为空时应继续起服务")
 	}
-	if err := store.SaveConfig(Obj{"music_dirs": []any{"D:\\Lib1"}}); err != nil {
+	if err := store.SaveConfig(core.Obj{"music_dirs": []any{"D:\\Lib1"}}); err != nil {
 		t.Fatal(err)
 	}
 	// 追加：保留旧目录、忽略空段、重复只记一次；serve=false 表示动作完成后不再起服务
@@ -193,7 +193,7 @@ func TestApplyResetAuthClearsOrReplacesCredentials(t *testing.T) {
 	if ok := applyResetAuth("", false, false); !ok {
 		t.Fatal("未带 --reset-auth 时应继续起服务")
 	}
-	if err := store.SaveConfig(Obj{
+	if err := store.SaveConfig(core.Obj{
 		"username":             "engineer",
 		"access_token":         "plain-token",
 		"access_token_hash":    "hashed-token",
@@ -465,8 +465,8 @@ func TestMainVersionFlagPrintsVersionAndReturns(t *testing.T) {
 	_ = w.Close()
 	os.Stdout = oldStdout
 	out := <-done
-	if !strings.Contains(out, VERSION) {
-		t.Fatalf("--version 应打印版本号 %s，实际输出 %q", VERSION, out)
+	if !strings.Contains(out, core.Version) {
+		t.Fatalf("--version 应打印版本号 %s，实际输出 %q", core.Version, out)
 	}
 }
 

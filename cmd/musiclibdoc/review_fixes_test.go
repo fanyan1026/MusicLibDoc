@@ -30,28 +30,28 @@ import (
 
 // 失败任务不能因为「下载完成通知」没勾就被吞掉：on_error 必须独立放行。
 func TestNotifyGateErrorBeatsDownloadSwitch(t *testing.T) {
-	n := Obj{"on_error": true, "on_download": false, "on_auto": false}
-	if !notify.NotifyGate(n, "error", "download", Obj{}) {
+	n := core.Obj{"on_error": true, "on_download": false, "on_auto": false}
+	if !notify.NotifyGate(n, "error", "download", core.Obj{}) {
 		t.Fatal("下载任务失败且开启 on_error 时必须发通知")
 	}
-	if !notify.NotifyGate(n, "error", "auto", Obj{}) {
+	if !notify.NotifyGate(n, "error", "auto", core.Obj{}) {
 		t.Fatal("自动任务失败且开启 on_error 时必须发通知")
 	}
-	if notify.NotifyGate(Obj{"on_download": false}, "error", "download", Obj{}) {
+	if notify.NotifyGate(core.Obj{"on_download": false}, "error", "download", core.Obj{}) {
 		t.Fatal("未开启 on_error 的失败任务不应发通知")
 	}
 }
 
 // 只做了专辑匹配、没下载歌词，也算一次有效结果，不该被当成「无事可做」。
 func TestNotifyGateAlbumResolvedCounts(t *testing.T) {
-	n := Obj{"on_download": true}
-	if !notify.NotifyGate(n, "done", "download", Obj{"album_resolved": 3}) {
+	n := core.Obj{"on_download": true}
+	if !notify.NotifyGate(n, "done", "download", core.Obj{"album_resolved": 3}) {
 		t.Fatal("仅专辑匹配成功也应发通知")
 	}
-	if notify.NotifyGate(n, "done", "download", Obj{}) {
+	if notify.NotifyGate(n, "done", "download", core.Obj{}) {
 		t.Fatal("没有任何结果时不应发通知")
 	}
-	if notify.NotifyGate(n, "done", "download", Obj{"dry_run": true, "downloaded": 5}) {
+	if notify.NotifyGate(n, "done", "download", core.Obj{"dry_run": true, "downloaded": 5}) {
 		t.Fatal("预检任务不应发通知")
 	}
 }
@@ -73,7 +73,7 @@ func TestCoverCacheSeparatesTop(t *testing.T) {
 
 // 取消任务要立刻关闭 context，才能中断在途的歌词源 HTTP 请求。
 func TestJobContextCancelled(t *testing.T) {
-	j := jobs.NewJob("回归测试", "scan")
+	j := jobs.Default.NewJob("回归测试", "scan")
 	ctx := j.Context()
 	if ctx == nil {
 		t.Fatal("任务上下文为空")
@@ -92,7 +92,7 @@ func TestJobContextCancelled(t *testing.T) {
 func TestPostJSONCtxHonoursCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := provider.PostJSONCtx(ctx, Obj{}, "http://127.0.0.1:1/nope", []byte("{}"), nil, "")
+	_, err := provider.PostJSONCtx(ctx, core.Obj{}, "http://127.0.0.1:1/nope", []byte("{}"), nil, "")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("已取消的 ctx 应返回 context.Canceled，实际 %v", err)
 	}
@@ -151,7 +151,7 @@ func TestLrcSigArrCachedReusesOnlyUnchangedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := Obj{"lrc_path": f, "sig": []interface{}{[]interface{}{0, 0}, first, scan.RulesVer}}
+	old := core.Obj{"lrc_path": f, "sig": []interface{}{[]interface{}{0, 0}, first, scan.RulesVer}}
 
 	// 同大小、同 mtime 时即使内容被替换也应复用旧 MD5，证明没有再次读取正文。
 	if err := os.WriteFile(f, []byte("[00:00.00]bb\n"), 0o644); err != nil {
@@ -163,7 +163,7 @@ func TestLrcSigArrCachedReusesOnlyUnchangedFile(t *testing.T) {
 	if got := scan.LrcSigArrCached(f, old); !scan.SameSig(got, first) {
 		t.Fatalf("文件属性未变时应复用旧签名，got=%v want=%v", got, first)
 	}
-	wrongPath := Obj{"lrc_path": filepath.Join(filepath.Dir(f), "other.lrc"), "sig": old["sig"]}
+	wrongPath := core.Obj{"lrc_path": filepath.Join(filepath.Dir(f), "other.lrc"), "sig": old["sig"]}
 	if got := scan.LrcSigArrCached(f, wrongPath); scan.SameSig(got, first) {
 		t.Fatal("歌词路径变化时不能复用旧签名")
 	}
@@ -192,9 +192,9 @@ func TestLibraryCacheNilBuilder(t *testing.T) {
 // 让用户能确认 Cookie 确实存上了（此前只有灰字 placeholder，容易被当成没保存）。
 func TestConfigForClientCookieMasked(t *testing.T) {
 	secret := "MUSIC_U=abc123; __csrf=xyz"
-	cfg := Obj{"cookies": Obj{"netease": secret, "qq": ""}}
+	cfg := core.Obj{"cookies": core.Obj{"netease": secret, "qq": ""}}
 	got := httpapi.ConfigForClient(cfg)
-	c, ok := got["cookies"].(Obj)
+	c, ok := got["cookies"].(core.Obj)
 	if !ok {
 		t.Fatal("cookies 字段缺失")
 	}
@@ -205,11 +205,11 @@ func TestConfigForClientCookieMasked(t *testing.T) {
 	if strings.Contains(string(b), secret) || strings.Contains(string(b), "abc123") {
 		t.Fatal("响应里泄漏了 Cookie 明文片段")
 	}
-	flags, _ := c["set"].(Obj)
+	flags, _ := c["set"].(core.Obj)
 	if flags["netease_set"] != true || flags["qq_set"] != false {
 		t.Fatalf("set 标志 = %v", flags)
 	}
-	sizes, _ := c["len"].(Obj)
+	sizes, _ := c["len"].(core.Obj)
 	if sizes["netease"] != len([]rune(secret)) || sizes["qq"] != 0 {
 		t.Fatalf("len = %v, want netease=%d qq=0", sizes, len([]rune(secret)))
 	}
@@ -217,19 +217,19 @@ func TestConfigForClientCookieMasked(t *testing.T) {
 
 // 只写字段语义：留空 = 保留，填新值 = 覆盖，clear = 显式清除。
 func TestSanitizeConfigPatchCookieWriteOnly(t *testing.T) {
-	if p := store.SanitizeConfigPatch(Obj{"cookies": Obj{"netease": "", "qq": ""}}); p["cookies"] != nil {
+	if p := store.SanitizeConfigPatch(core.Obj{"cookies": core.Obj{"netease": "", "qq": ""}}); p["cookies"] != nil {
 		t.Fatalf("空 Cookie 不应进入补丁: %v", p["cookies"])
 	}
-	p := store.SanitizeConfigPatch(Obj{"cookies": Obj{"netease": "NEW", "qq": ""}})
-	c, _ := p["cookies"].(Obj)
+	p := store.SanitizeConfigPatch(core.Obj{"cookies": core.Obj{"netease": "NEW", "qq": ""}})
+	c, _ := p["cookies"].(core.Obj)
 	if c["netease"] != "NEW" {
 		t.Fatalf("新值未进入补丁: %v", c)
 	}
 	if _, ok := c["qq"]; ok {
 		t.Fatal("空值不应进入补丁")
 	}
-	p = store.SanitizeConfigPatch(Obj{"cookies": Obj{"clear": []interface{}{"netease"}}})
-	c, _ = p["cookies"].(Obj)
+	p = store.SanitizeConfigPatch(core.Obj{"cookies": core.Obj{"clear": []interface{}{"netease"}}})
+	c, _ = p["cookies"].(core.Obj)
 	if s, _ := c["netease"].(string); s != "" {
 		t.Fatalf("clear 应写入空串，实际 %q", s)
 	}
@@ -237,10 +237,10 @@ func TestSanitizeConfigPatchCookieWriteOnly(t *testing.T) {
 
 // 重新打开设置再保存（输入框为空）不能把已保存的 Cookie 抹掉。
 func TestEmptyCookiePatchKeepsSavedValue(t *testing.T) {
-	cfg := Obj{"cookies": Obj{"netease": "OLD", "qq": "QQOLD"}}
-	patch := store.SanitizeConfigPatch(Obj{"music_dirs": []interface{}{}, "cookies": Obj{"netease": "", "qq": ""}})
+	cfg := core.Obj{"cookies": core.Obj{"netease": "OLD", "qq": "QQOLD"}}
+	patch := store.SanitizeConfigPatch(core.Obj{"music_dirs": []interface{}{}, "cookies": core.Obj{"netease": "", "qq": ""}})
 	store.MergeObj(cfg, patch)
-	c, _ := cfg["cookies"].(Obj)
+	c, _ := cfg["cookies"].(core.Obj)
 	if c["netease"] != "OLD" || c["qq"] != "QQOLD" {
 		t.Fatalf("空值保存把旧 Cookie 清掉了: %v", c)
 	}
@@ -248,10 +248,10 @@ func TestEmptyCookiePatchKeepsSavedValue(t *testing.T) {
 
 // clear 必须真的清掉指定平台，且不影响另一个平台。
 func TestClearCookiePatchRemovesSavedValue(t *testing.T) {
-	cfg := Obj{"cookies": Obj{"netease": "OLD", "qq": "QQOLD"}}
-	patch := store.SanitizeConfigPatch(Obj{"cookies": Obj{"clear": []interface{}{"netease"}}})
+	cfg := core.Obj{"cookies": core.Obj{"netease": "OLD", "qq": "QQOLD"}}
+	patch := store.SanitizeConfigPatch(core.Obj{"cookies": core.Obj{"clear": []interface{}{"netease"}}})
 	store.MergeObj(cfg, patch)
-	c, _ := cfg["cookies"].(Obj)
+	c, _ := cfg["cookies"].(core.Obj)
 	if c["netease"] != "" || c["qq"] != "QQOLD" {
 		t.Fatalf("clear 结果 = %v", c)
 	}
@@ -261,13 +261,13 @@ func TestClearCookiePatchRemovesSavedValue(t *testing.T) {
 // 否则用户改一个通知设置就会把离线目录从 config.json 里静默删掉。
 func TestSanitizeConfigPatchKeepsOfflineMusicDir(t *testing.T) {
 	offline := filepath.Join(t.TempDir(), "offline-mount")
-	p := store.SanitizeConfigPatch(Obj{"music_dirs": []interface{}{offline}})
+	p := store.SanitizeConfigPatch(core.Obj{"music_dirs": []interface{}{offline}})
 	dirs, ok := p["music_dirs"].([]interface{})
 	if !ok || len(dirs) != 1 || core.Str(dirs[0]) != filepath.Clean(offline) {
 		t.Fatalf("离线目录应被保留，实际 %v", p["music_dirs"])
 	}
 	// 语法本身非法的路径仍要拒绝，不能因为不做 Stat 就放行。
-	p = store.SanitizeConfigPatch(Obj{"music_dirs": []interface{}{"relative/path", ""}})
+	p = store.SanitizeConfigPatch(core.Obj{"music_dirs": []interface{}{"relative/path", ""}})
 	dirs, _ = p["music_dirs"].([]interface{})
 	if len(dirs) != 0 {
 		t.Fatalf("相对路径 / 空串不应进入补丁：%v", dirs)
@@ -286,10 +286,10 @@ func TestProviderRejectsOversizedResponses(t *testing.T) {
 		call func() ([]byte, error)
 	}{
 		{name: "GET", call: func() ([]byte, error) {
-			return provider.HttpGetCtx(context.Background(), Obj{}, srv.URL+"/get", nil, "")
+			return provider.HttpGetCtx(context.Background(), core.Obj{}, srv.URL+"/get", nil, "")
 		}},
 		{name: "POST", call: func() ([]byte, error) {
-			return provider.PostJSONCtx(context.Background(), Obj{}, srv.URL+"/post", []byte("{}"), nil, "")
+			return provider.PostJSONCtx(context.Background(), core.Obj{}, srv.URL+"/post", []byte("{}"), nil, "")
 		}},
 	}
 	for _, tt := range tests {
@@ -304,7 +304,7 @@ func TestProviderRejectsOversizedResponses(t *testing.T) {
 
 func TestCancelledAlbumRequestsDoNotCacheFailures(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	cfg, cleanup := provider.WithCtx(Obj{}, ctx)
+	cfg, cleanup := provider.WithCtx(core.Obj{}, ctx)
 	defer cleanup()
 	cancel()
 	if !errors.Is(provider.ContextErr(cfg), context.Canceled) {

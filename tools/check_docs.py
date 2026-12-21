@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""CI 文档一致性检查：go.mod 的 Go 版本、曲库文件名与会话时限必须和代码一致。
+"""CI 文档一致性检查：go.mod 的 Go 版本、曲库文件名、会话时限与模块清单必须和代码一致。
 
 不追求覆盖所有文档措辞，只锁住最容易让部署/排障走弯路的几处：
 - go.mod 升级后 README / DEVELOPMENT / CONTRIBUTING 仍写旧的 Go 下限；
 - 曲库默认已经是 tracks.sqlite，安装文档还让人备份 tracks.json；
-- 会话实际是 7 天空闲 + 30 天绝对上限，架构文档还写 24 小时。
+- 会话实际是 7 天空闲 + 30 天绝对上限，架构文档还写 24 小时；
+- internal 下每个包都要有标准 `// Package xxx` 包注释，并出现在 ARCHITECTURE 分层表里。
 """
 import re
 import sys
@@ -79,9 +80,26 @@ for rel, text in [
     forbid(rel, text, "24 小时空闲失效")
     forbid(rel, text, "tracks.json        曲库索引")
 
+internal = ROOT / "internal"
+if internal.is_dir():
+    for pkg_dir in sorted(p for p in internal.iterdir() if p.is_dir()):
+        pkg = pkg_dir.name
+        if f"`internal/{pkg}`" not in arch:
+            errors.append(f"docs/ARCHITECTURE.md 分层表缺少包：internal/{pkg}")
+        has_doc = False
+        for go_file in pkg_dir.glob("*.go"):
+            if go_file.name.endswith("_test.go"):
+                continue
+            text = go_file.read_text(encoding="utf-8", errors="ignore")
+            if re.search(rf"(?m)^// Package {re.escape(pkg)}\b", text):
+                has_doc = True
+                break
+        if not has_doc:
+            errors.append(f"internal/{pkg} 缺少标准包注释：// Package {pkg} ...")
+
 if errors:
     for e in errors:
         print("FAIL:", e, file=sys.stderr)
     sys.exit(1)
 
-print(f"文档一致性检查通过：Go {version}、tracks.sqlite、会话 7 天/30 天")
+print(f"文档一致性检查通过：Go {version}、tracks.sqlite、会话 7 天/30 天、包注释与分层表一致")

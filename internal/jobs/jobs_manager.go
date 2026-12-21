@@ -26,9 +26,17 @@ type Manager struct {
 	MaxPar   int
 	Tracks   library.TrackRepository
 	lastDone *Job
+
+	watchMu      sync.Mutex
+	watchRunning bool
 }
 
-var Default = &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{}, MaxPar: 3}
+// NewManager 返回一个独立的 Manager，生产装配和测试隔离都走这里，不共享 Default。
+func NewManager() *Manager {
+	return &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{}, MaxPar: 3}
+}
+
+var Default = NewManager()
 
 func (m *Manager) repo() library.TrackRepository {
 	if m != nil && m.Tracks != nil {
@@ -67,7 +75,6 @@ func (m *Manager) newJobC(title, kind, code string, params core.Obj) *Job {
 }
 
 // NewJob 是包级兼容入口；任务归属由调用方的 Manager 决定。
-func NewJob(title, kind string) *Job { return Default.NewJob(title, kind) }
 
 func (m *Manager) NewJob(title, kind string) *Job {
 	// 任务 ID 不作为安全凭证，但避免用可预测的 math/rand：
@@ -147,7 +154,7 @@ func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job {
 
 // submit 是 Submit 的实现。cap>0 时先在同一把锁里数该类型「运行+排队」的
 // 数量，到上限直接返回 nil、不入队：入队闸门必须与入队同锁，否则并发点击都能
-// 通过「先 ActiveCount 再 Submit」那一步，队列照样堆满（r23 P3-09）。
+// 通过「先 ActiveCount 再 Submit」那一步，队列照样堆满。
 func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
 	j.setRun(fn)
 	m.mu.Lock()
@@ -436,24 +443,4 @@ func (m *Manager) Get(id string) *Job {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.Jobs[id]
-}
-
-// ---------------- 扫描任务 ----------------
-
-// 包级 Start* 兼容入口；HTTP/新代码走 (*Manager).Start*。
-func StartScan(full bool, title, bi string) *Job    { return Default.StartScan(full, title, bi) }
-func StartFix(req core.Obj, title string) *Job      { return Default.StartFix(req, title) }
-func StartDownload(req core.Obj, title string) *Job { return Default.StartDownload(req, title) }
-func StartQuickFix(req core.Obj) *Job               { return Default.StartQuickFix(req) }
-func StartAuto(req core.Obj, title string) *Job     { return Default.StartAuto(req, title) }
-func StartLossless(force bool, limit int) *Job      { return Default.StartLossless(force, limit) }
-func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
-	return Default.StartCueSplit(cuePath, audioPath, outDir, resume)
-}
-func StartCueTag(cuePath string) *Job { return Default.StartCueTag(cuePath) }
-func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
-	return Default.StartOrganize(deleteSource, title, override)
-}
-func StartRegionCheckWithOptions(opts RegionOptions) *Job {
-	return Default.StartRegionCheckWithOptions(opts)
 }

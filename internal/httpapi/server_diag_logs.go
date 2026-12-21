@@ -25,7 +25,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	// 报告是整库诊断导出，含每首曲目的 issue 详情与歌词文件名：只读访客不
-	// 能像管理员一样把整库问题清单拉走（r23 P2-07）。
+	// 能像管理员一样把整库问题清单拉走。
 	if GatewayViewer(r) {
 		WriteErrC(w, http.StatusForbidden, "viewer_report_denied", "只读访客不能导出诊断报告", nil)
 		return

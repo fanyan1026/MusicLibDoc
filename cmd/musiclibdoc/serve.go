@@ -4,6 +4,8 @@ package main
 // 超时配置与旧版保持一致。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+
 	"context"
 	"fmt"
 	"log"
@@ -114,7 +116,8 @@ func startServers(port int, bind, socketPath string) {
 	// 官方授权路径：系统设置里授权给本应用的目录自动成为音乐目录候选。
 	store.AdoptAuthorizedPaths()
 	httpapi.LoadLoginState()
-	h := httpapi.Handler(webFS)
+	jobsManager := jobs.NewManager()
+	h := httpapi.HandlerWithManager(webFS, jobsManager)
 
 	addr := net.JoinHostPort(bind, strconv.Itoa(port))
 	tcpLn, gwLn, err := openListeners(bind, port, socketPath)
@@ -145,13 +148,13 @@ func startServers(port int, bind, socketPath string) {
 			IdleTimeout:       2 * time.Minute,
 			MaxHeaderBytes:    1 << 20,
 		}
-		fmt.Printf("MusicLibDoc %s gateway on unix:%s%s (data: %s)\n", VERSION, socketPath, httpapi.GatewayPrefix, store.DataDir())
+		fmt.Printf("MusicLibDoc %s gateway on unix:%s%s (data: %s)\n", core.Version, socketPath, httpapi.GatewayPrefix, store.DataDir())
 	}
-	fmt.Printf("MusicLibDoc %s listening on http://%s (data: %s)\n", VERSION, addr, store.DataDir())
+	fmt.Printf("MusicLibDoc %s listening on http://%s (data: %s)\n", core.Version, addr, store.DataDir())
 	log.Printf("ready")
-	jobs.StartMusicWatcher()
+	jobsManager.StartMusicWatcher()
 	// 自动入库默认关闭，开启后每分钟检查一次「待整理」；只搬识别完整且无冲突的文件。
-	jobs.StartAutoIngest()
+	jobsManager.StartAutoIngest()
 
 	// SIGTERM/SIGINT 优雅退出：先停止接受新请求，等在途请求收尾，再刷日志。
 	// 否则升级/容器停止直接 kill，.mltx 事务留底、改名中间态和最后几行日志都会丢。

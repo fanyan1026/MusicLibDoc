@@ -90,7 +90,6 @@ func hasLocalActions(t core.Obj, cfg core.Obj) bool {
 // newBlockedFixJob 是「参数不满足、立即报错」的占位任务。
 // 它不走修复执行流程，因此不能持有修复/扫描槽位——否则收尾时会把别人正在用的
 // FixJobBusy / ScanJobBusy 置回空闲。
-func newBlockedFixJob() *Job { return newBlockedFixJobFor(Default) }
 
 func newBlockedFixJobFor(m *Manager) *Job {
 	j := m.NewJob("批量修复", "fix")
@@ -163,7 +162,7 @@ func (m *Manager) StartQuickFix(req core.Obj) *Job {
 			req2[k] = v
 		}
 	}
-	return StartFix(req2, "批量修复")
+	return m.StartFix(req2, "批量修复")
 }
 
 // rollbackRenamed 在改名动作之后、曲库保存失败时把磁盘搬回原位。

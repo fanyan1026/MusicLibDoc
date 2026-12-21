@@ -11,12 +11,12 @@ func TestSubmitCapRejectsOverLimit(t *testing.T) {
 	for _, id := range []string{"busy-a", "busy-b", "busy-c"} {
 		m.Running[id] = &Job{ID: id, Kind: "cap_probe"}
 	}
-	j := NewJob("测试任务", "cap_probe")
+	j := Default.NewJob("测试任务", "cap_probe")
 	if got := m.submit(j, 3, func(*Job) {}); got != nil {
 		t.Fatalf("达到上限时必须返回 nil，实际 %v", got)
 	}
 	// 闸门按类型计：别的类型不该被这条上限挡住。
-	other := NewJob("测试任务", "cap_probe_other")
+	other := Default.NewJob("测试任务", "cap_probe_other")
 	if got := m.submit(other, 3, func(j *Job) { j.SetStatus("done") }); got == nil {
 		t.Fatal("别的类型不该被拒")
 	}
@@ -43,7 +43,7 @@ func TestSubmitCapDropsRejectedJob(t *testing.T) {
 		id := "busy-cap-" + string(rune('a'+i))
 		m.Running[id] = &Job{ID: id, Kind: "cap_probe"}
 	}
-	j := NewJob("应被拒绝", "cap_probe")
+	j := Default.NewJob("应被拒绝", "cap_probe")
 	if got := m.submit(j, 8, func(*Job) {}); got != nil {
 		t.Fatalf("达到上限时应返回 nil，实际 %v", got)
 	}

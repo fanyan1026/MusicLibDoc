@@ -2,7 +2,7 @@ package httpapi
 
 // 真假无损检测的入口与频谱接口。
 //
-// 检测本身是任务（jobs.StartLossless），这里是启动按钮；
+// 检测本身是任务（(*jobs.Manager).StartLossless），这里是启动按钮；
 // 频谱是「只在需要时看」的现算接口：单曲一段解码 + FFT 约 0.2-0.5s，
 // 结果按「曲目 id + 文件签名 + 段号」缓存在内存里，同一首反复开窗不再重算。
 // 谱面不落库：曲线是展示数据，文件一换就作废，存下来只会把曲库和备份变厚；
@@ -86,10 +86,7 @@ func spectrumCachePut(key string, val core.Obj) {
 
 // handleTrackSpectrum 返回单曲某一段的频谱曲线与判定。
 // ?track=<id> 与歌词接口同口径（曲库内 + ACL 校验），?seg=0..2 选采样段。
-// 前端弹窗只用 /api/track/fullspectrum（全曲谱面），这条接口目前没有界面调用，
-// 保留给外部脚本/API 消费者：单段只需算 8 秒，比全曲谱面轻得多。
-// 如果确认外部也没人用，可以整条删掉（本文件 handler、spectrumServe、spectrumCache、
-// trackAudioSig，连同 lossless.SpectrumAt 及其测试）。
+// 前端频谱弹窗的「单帧」页签会主动请求这条接口（见 webapp/src/components/spectrum.tsx）。
 func (s *Server) handleTrackSpectrum(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_only", "只支持 GET", nil)

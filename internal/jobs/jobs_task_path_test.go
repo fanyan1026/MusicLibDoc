@@ -54,63 +54,63 @@ func appErrCode(t *testing.T, err error) string {
 func TestRetryFailedJobRejectsInvalidCases(t *testing.T) {
 	newTestManager(t)
 
-	if _, err := RetryFailedJob("nope"); err == nil || appErrCode(t, err) != "job_not_found" {
+	if _, err := Default.RetryFailedJob("nope"); err == nil || appErrCode(t, err) != "job_not_found" {
 		t.Fatalf("不存在的任务应 job_not_found，实际 %v", err)
 	}
 
-	running := NewJob("跑着", "fix")
+	running := Default.NewJob("跑着", "fix")
 	running.Status = "running"
-	if _, err := RetryFailedJob(running.ID); err == nil || appErrCode(t, err) != "job_not_finished" {
+	if _, err := Default.RetryFailedJob(running.ID); err == nil || appErrCode(t, err) != "job_not_finished" {
 		t.Fatalf("未结束的任务应 job_not_finished，实际 %v", err)
 	}
 
-	noReq := NewJob("没有参数", "fix")
+	noReq := Default.NewJob("没有参数", "fix")
 	noReq.Status = "done"
-	if _, err := RetryFailedJob(noReq.ID); err == nil || appErrCode(t, err) != "job_request_missing" {
+	if _, err := Default.RetryFailedJob(noReq.ID); err == nil || appErrCode(t, err) != "job_request_missing" {
 		t.Fatalf("缺原始参数应 job_request_missing，实际 %v", err)
 	}
 
-	unsupported := NewJob("扫描", "scan")
+	unsupported := Default.NewJob("扫描", "scan")
 	unsupported.Status = "done"
 	unsupported.Request = core.Obj{}
-	if _, err := RetryFailedJob(unsupported.ID); err == nil || appErrCode(t, err) != "job_retry_unsupported" {
+	if _, err := Default.RetryFailedJob(unsupported.ID); err == nil || appErrCode(t, err) != "job_retry_unsupported" {
 		t.Fatalf("不支持的类型应 job_retry_unsupported，实际 %v", err)
 	}
 
-	multi := NewJob("多选", "fix")
+	multi := Default.NewJob("多选", "fix")
 	multi.Status = "done"
 	multi.Request = core.Obj{}
 	multi.Summary = core.Obj{"failed": []interface{}{}, "failed_detail": core.Obj{}}
-	if _, err := RetryFailedJob(multi.ID); err == nil || appErrCode(t, err) != "job_no_failed_tracks" {
+	if _, err := Default.RetryFailedJob(multi.ID); err == nil || appErrCode(t, err) != "job_no_failed_tracks" {
 		t.Fatalf("没有失败曲目应 job_no_failed_tracks，实际 %v", err)
 	}
 
 	// 槽位被占时 StartFix / StartDownload 返回 nil，必须转成明确错误，
 	// 否则调用方只看到 200 却没有新任务。
-	fixJob := NewJob("修复", "fix")
+	fixJob := Default.NewJob("修复", "fix")
 	fixJob.Status = "done"
 	fixJob.Request = core.Obj{"ids": []interface{}{"t1"}}
 	fixJob.Summary = core.Obj{"failed": []interface{}{core.Obj{"id": "t1"}}}
 	FixJobBusy.Store(true)
-	if _, err := RetryFailedJob(fixJob.ID); err == nil || appErrCode(t, err) != "job_fix_busy" {
+	if _, err := Default.RetryFailedJob(fixJob.ID); err == nil || appErrCode(t, err) != "job_fix_busy" {
 		t.Fatalf("修复槽位被占应 job_fix_busy，实际 %v", err)
 	}
 	FixJobBusy.Store(false)
 
-	dlJob := NewJob("下载", "download")
+	dlJob := Default.NewJob("下载", "download")
 	dlJob.Status = "done"
 	dlJob.Request = core.Obj{"ids": []interface{}{"t1"}}
 	dlJob.Summary = core.Obj{"failed": []interface{}{core.Obj{"id": "t1"}}}
 	DownloadJobBusy.Store(true)
-	if _, err := RetryFailedJob(dlJob.ID); err == nil || appErrCode(t, err) != "job_download_busy" {
+	if _, err := Default.RetryFailedJob(dlJob.ID); err == nil || appErrCode(t, err) != "job_download_busy" {
 		t.Fatalf("下载槽位被占应 job_download_busy，实际 %v", err)
 	}
 	DownloadJobBusy.Store(false)
 
-	resolveJob := NewJob("专辑匹配", "resolve")
+	resolveJob := Default.NewJob("专辑匹配", "resolve")
 	resolveJob.Status = "done"
 	resolveJob.Request = core.Obj{}
-	if _, err := RetryFailedJob(resolveJob.ID); err == nil || appErrCode(t, err) != "job_no_failed_albums" {
+	if _, err := Default.RetryFailedJob(resolveJob.ID); err == nil || appErrCode(t, err) != "job_no_failed_albums" {
 		t.Fatalf("没有失败专辑应 job_no_failed_albums，实际 %v", err)
 	}
 }
@@ -149,7 +149,7 @@ func TestFailedIDsVariants(t *testing.T) {
 // 库里没有艺人时地区识别任务应立刻结束并给出可读结论，而不是留一个空转任务。
 func TestStartRegionCheckWithoutArtists(t *testing.T) {
 	newTestManager(t)
-	j := startQueuedSync(t, func() *Job { return StartRegionCheckWithOptions(RegionOptions{}) })
+	j := startQueuedSync(t, func() *Job { return Default.StartRegionCheckWithOptions(RegionOptions{}) })
 
 	if j.GetStatus() != "done" {
 		t.Fatalf("没有艺人时应直接 done，实际 %q：%v", j.GetStatus(), j.Logs)
@@ -171,7 +171,7 @@ func TestStartRegionCheckBusy(t *testing.T) {
 	if !regionJobRunning.CompareAndSwap(false, true) {
 		t.Fatal("测试前置：锁应空闲")
 	}
-	if j := StartRegionCheckWithOptions(RegionOptions{}); j != nil {
+	if j := Default.StartRegionCheckWithOptions(RegionOptions{}); j != nil {
 		t.Fatalf("已在运行时不应再启动任务：%#v", j)
 	}
 	regionJobRunning.Store(false)
@@ -188,7 +188,7 @@ func TestStartOrganizeAbortsOnBadDirs(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
 	}
-	j := startQueuedSync(t, func() *Job { return StartOrganize(false, "整理", nil) })
+	j := startQueuedSync(t, func() *Job { return Default.StartOrganize(false, "整理", nil) })
 	if j.GetStatus() != "error" {
 		t.Fatalf("目标根不存在应中止为 error，实际 %q：%v", j.GetStatus(), j.Logs)
 	}
@@ -207,7 +207,7 @@ func TestStartOrganizeAbortsOnBadDirs(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
 	}
-	j = startQueuedSync(t, func() *Job { return StartOrganize(true, "整理", nil) })
+	j = startQueuedSync(t, func() *Job { return Default.StartOrganize(true, "整理", nil) })
 	if j.GetStatus() != "error" || j.MessageCode != "organize_inbox_inaccessible" {
 		t.Fatalf("待整理目录不可用应中止，实际 %q / %q", j.GetStatus(), j.MessageCode)
 	}
@@ -219,7 +219,7 @@ func TestStartOrganizeBusy(t *testing.T) {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		t.Fatal("测试前置：扫描槽位应空闲")
 	}
-	if j := StartOrganize(false, "整理", nil); j != nil {
+	if j := Default.StartOrganize(false, "整理", nil); j != nil {
 		t.Fatalf("扫描槽位被占时不应启动整理：%#v", j)
 	}
 }
@@ -227,7 +227,7 @@ func TestStartOrganizeBusy(t *testing.T) {
 // 缺 album_id 的整张专辑预览应立即报错，而不是跑一趟空任务。
 func TestStartAlbumPreviewRequiresAlbumID(t *testing.T) {
 	newTestManager(t)
-	j := startQueuedSync(t, func() *Job { return StartAlbumPreview(core.Obj{}, "预览") })
+	j := startQueuedSync(t, func() *Job { return Default.StartAlbumPreview(core.Obj{}, "预览") })
 	if j.GetStatus() != "error" || j.MessageCode != "album_preview_error" {
 		t.Fatalf("缺 album_id 应报 album_preview_error，实际 %q / %q", j.GetStatus(), j.MessageCode)
 	}
@@ -250,7 +250,7 @@ func stubLibraryBuilder(t *testing.T) {
 func TestStartArtistAliasesWithoutLibrary(t *testing.T) {
 	newTestManager(t)
 	stubLibraryBuilder(t)
-	j := startQueuedSync(t, func() *Job { return StartArtistAliases() })
+	j := startQueuedSync(t, func() *Job { return Default.StartArtistAliases() })
 	if j.GetStatus() != "done" {
 		t.Fatalf("没有艺人时应 done，实际 %q：%v", j.GetStatus(), j.Logs)
 	}
@@ -263,7 +263,7 @@ func TestStartArtistAliasesWithoutLibrary(t *testing.T) {
 func TestStartVerifyRefusesMissingAlbum(t *testing.T) {
 	newTestManager(t)
 	j := startQueuedSync(t, func() *Job {
-		return StartVerify(core.Obj{"album_ids": []interface{}{"album-does-not-exist"}}, "核对")
+		return Default.StartVerify(core.Obj{"album_ids": []interface{}{"album-does-not-exist"}}, "核对")
 	})
 	if j.GetStatus() != "error" {
 		t.Fatalf("空选择应 error，实际 %q：%v", j.GetStatus(), j.Logs)
@@ -276,7 +276,7 @@ func TestStartVerifyRefusesMissingAlbum(t *testing.T) {
 // 一键修复没给范围时必须拒绝，绝不能默认全库修复。
 func TestStartQuickFixWithoutScope(t *testing.T) {
 	newTestManager(t)
-	j := startQueuedSync(t, func() *Job { return StartQuickFix(core.Obj{}) })
+	j := startQueuedSync(t, func() *Job { return Default.StartQuickFix(core.Obj{}) })
 	if j.GetStatus() != "error" {
 		t.Fatalf("没有范围应 error，实际 %q", j.GetStatus())
 	}
@@ -287,7 +287,7 @@ func TestStartQuickFixWithoutScope(t *testing.T) {
 
 	// 给了范围但库里没有匹配的曲目：同样拒绝，而不是回退全库。
 	j = startQueuedSync(t, func() *Job {
-		return StartQuickFix(core.Obj{
+		return Default.StartQuickFix(core.Obj{
 			"codes":     []interface{}{"bilingual_pending"},
 			"album_ids": []interface{}{"album-without-tracks"},
 		})
@@ -312,7 +312,7 @@ func TestStartQuickFixWithoutLocalAction(t *testing.T) {
 		t.Fatalf("写入测试曲库失败：%v", err)
 	}
 	j := startQueuedSync(t, func() *Job {
-		return StartQuickFix(core.Obj{"codes": []interface{}{code}, "album_ids": []interface{}{"a1"}})
+		return Default.StartQuickFix(core.Obj{"codes": []interface{}{code}, "album_ids": []interface{}{"a1"}})
 	})
 	if j.GetStatus() != "error" {
 		t.Fatalf("无本地动作应 error，实际 %q", j.GetStatus())

@@ -1,3 +1,4 @@
+// Package httpapi 提供 HTTP 路由、鉴权与请求响应适配层。
 package httpapi
 
 import (

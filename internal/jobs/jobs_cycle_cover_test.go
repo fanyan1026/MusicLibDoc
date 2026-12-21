@@ -9,7 +9,6 @@ package jobs
 import (
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
@@ -45,7 +44,7 @@ func TestStartScanWithoutMusicDirs(t *testing.T) {
 	wireAlbumMeta(t)
 	clearMusicDirs(t)
 
-	j := StartScan(false, "扫描曲库", "std")
+	j := Default.StartScan(false, "扫描曲库", "std")
 	if j == nil {
 		t.Fatal("空槽位时应当启动扫描")
 	}
@@ -67,7 +66,7 @@ func TestStartScanRefusesBusySlot(t *testing.T) {
 	clearMusicDirs(t)
 
 	ScanJobBusy.Store(true)
-	if j := StartScan(false, "扫描曲库", "std"); j != nil {
+	if j := Default.StartScan(false, "扫描曲库", "std"); j != nil {
 		t.Fatalf("槽位被占时不应起任务：%v", j.ID)
 	}
 	if !ScanJobBusy.Load() {
@@ -86,7 +85,7 @@ func TestRunAutoScrapeCycleEmptyLibrary(t *testing.T) {
 
 	// 增量扫描会先跑完（没有目录时立即收尾），随后按空曲库挑候选：一首都没有，
 	// 应当把「没有新增、变更或待处理曲目」落盘成 none，而不是静默返回。
-	RunAutoScrapeCycle()
+	Default.RunAutoScrapeCycle()
 
 	a, _ := store.LoadConfig()["auto_scrape"].(core.Obj)
 	if a == nil {
@@ -105,7 +104,7 @@ func TestRunAutoScrapeCycleEmptyLibrary(t *testing.T) {
 	// 扫描槽位被占（例如别的代码路径刚抢到）：本轮不能硬等，直接把「本轮跳过」记成
 	// scan_busy——这条分支决定用户点按钮后能不能看到一句明确解释。
 	ScanJobBusy.Store(true)
-	RunAutoScrapeCycle()
+	Default.RunAutoScrapeCycle()
 	if a2, _ := store.LoadConfig()["auto_scrape"].(core.Obj); core.Str(a2["last_status"]) != "scan_busy" {
 		t.Fatalf("扫描槽位被占时应记 scan_busy，实际 %q", core.Str(a2["last_status"]))
 	}
@@ -127,7 +126,7 @@ func TestStartWatchScanWithoutConfiguredRoots(t *testing.T) {
 
 	// 事件来自已从配置里移除的目录（改配置后 inotify 还在上报）：过滤后没有
 	// 可扫的根，任务要立刻收尾并释放槽位，不能拿空根去跑一遍全库。
-	j := startWatchScan([]string{filepath.Join(t.TempDir(), "已移出配置")})
+	j := Default.startWatchScan([]string{filepath.Join(t.TempDir(), "已移出配置")})
 	if j == nil {
 		t.Fatal("空槽位时应当启动增量扫描")
 	}
@@ -154,7 +153,7 @@ func TestTriggerWatchAutoScrapeGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	AutoScrapeBusy.Store(false)
-	triggerWatchAutoScrape(tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
+	triggerWatchAutoScrape(Default, tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
 	if AutoScrapeBusy.Load() {
 		t.Fatal("开关关闭时不该抢自动刮削锁")
 	}
@@ -167,7 +166,7 @@ func TestTriggerWatchAutoScrapeGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	AutoScrapeBusy.Store(true)
-	triggerWatchAutoScrape(tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
+	triggerWatchAutoScrape(Default, tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
 	if !AutoScrapeBusy.Load() {
 		t.Fatal("锁被占用时不能把别人的标记清掉")
 	}
@@ -177,7 +176,7 @@ func TestTriggerWatchAutoScrapeGuards(t *testing.T) {
 	// 3) 抢到锁但没有任何候选（sig 已被记成 auto_sig）：协程跑完必须把锁还回来，
 	//    否则之后所有实时监控触发的刮削都会被静默跳过。
 	AutoScrapeBusy.Store(false)
-	triggerWatchAutoScrape(tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s1", "title": "x"}}))
+	triggerWatchAutoScrape(Default, tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s1", "title": "x"}}))
 	deadline := time.Now().Add(3 * time.Second)
 	for AutoScrapeBusy.Load() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -244,14 +243,14 @@ func TestStartAutoSlotGuards(t *testing.T) {
 
 	// 全自动自身互斥：已有一个在跑，直接返回 nil。
 	AutoJobBusy.Store(true)
-	if j := StartAuto(core.Obj{"ids": []string{"x"}}, "全自动"); j != nil {
+	if j := Default.StartAuto(core.Obj{"ids": []string{"x"}}, "全自动"); j != nil {
 		t.Fatalf("自动任务已占用时不应再起：%v", j.ID)
 	}
 	AutoJobBusy.Store(false)
 
 	// 扫描槽被占：必须把自己刚抢到的 AutoJobBusy 还回去，否则之后再也起不来。
 	ScanJobBusy.Store(true)
-	if j := StartAuto(core.Obj{"ids": []string{"x"}}, "全自动"); j != nil {
+	if j := Default.StartAuto(core.Obj{"ids": []string{"x"}}, "全自动"); j != nil {
 		t.Fatalf("扫描槽被占时不应起全自动：%v", j.ID)
 	}
 	if AutoJobBusy.Load() {
@@ -261,7 +260,7 @@ func TestStartAutoSlotGuards(t *testing.T) {
 
 	// 选中范围在空曲库里对不上：报 auto_selection_missing 并释放两个槽位，
 	// 绝不能「回退全库」把整库跑一遍。
-	j := StartAuto(core.Obj{"ids": []string{"不在曲库"}, "dry_run": true}, "全自动")
+	j := Default.StartAuto(core.Obj{"ids": []string{"不在曲库"}, "dry_run": true}, "全自动")
 	if j == nil {
 		t.Fatal("空槽位时应当启动全自动")
 	}
@@ -338,30 +337,18 @@ func TestRunWatchSessionExitsWhenWatchDisabled(t *testing.T) {
 }
 
 func TestStartMusicWatcherIdempotent(t *testing.T) {
-	// 只验证重复调用不会起第二个常驻协程：靠 watchRunning 里的互斥标记。
-	watchMu.Lock()
-	oldRunning := watchRunning
-	watchRunning = false
-	watchMu.Unlock()
-	_ = oldRunning
-
-	watchMu.Lock()
-	watchRunning = true // 假装已有一个在跑，StartMusicWatcher 应立即返回
-	watchMu.Unlock()
+	// 只验证重复调用不会起第二个常驻协程：靠 Manager 自己的互斥标记。
+	m := NewManager()
+	m.watchRunning = true // 假装已有一个在跑，StartMusicWatcher 应立即返回
 
 	done := make(chan struct{})
-	var once sync.Once
 	go func() {
-		StartMusicWatcher()
-		once.Do(func() { close(done) })
+		m.StartMusicWatcher()
+		close(done)
 	}()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("已有监听协程时 StartMusicWatcher 应立即返回")
 	}
-
-	watchMu.Lock()
-	watchRunning = oldRunning
-	watchMu.Unlock()
 }

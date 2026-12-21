@@ -5,6 +5,8 @@ package main
 // albumSongsMeta 在「平台查不到详情」时的 nil 契约。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+
 	"errors"
 	"net"
 	"os"
@@ -74,7 +76,7 @@ func TestOpenListenersSocketFailures(t *testing.T) {
 func TestAlbumSongsMetaNilWithoutDetail(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
-	if got := albumSongsMeta(Obj{}, "未知平台", "12345"); got != nil {
+	if got := albumSongsMeta(core.Obj{}, "未知平台", "12345"); got != nil {
 		t.Fatalf("没有详情应返回 nil：%#v", got)
 	}
 

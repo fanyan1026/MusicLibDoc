@@ -53,7 +53,7 @@ func TestApplyLyricSaveRefreshesTransFlag(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			rec, base, cfg := lyricSaveFixture(t, "lyr"+string(rune('a'+i)), c.stale)
 			tid := core.Str(rec["id"])
-			j := jobs.NewJob("写入歌词", "save")
+			j := jobs.Default.NewJob("写入歌词", "save")
 			j.SetTotal(1)
 			hit := &core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: c.hit}
 			jobs.ApplyLyricSave(j, tid, rec, base, hit, false, cfg, core.LyricWriteOptions{})
@@ -75,7 +75,7 @@ func TestApplyLyricSaveRefreshesTransFlag(t *testing.T) {
 func TestApplyLyricSaveDryRunKeepsRecordClean(t *testing.T) {
 	rec, base, cfg := lyricSaveFixture(t, "lyrdry", true)
 	tid := core.Str(rec["id"])
-	j := jobs.NewJob("写入歌词", "save")
+	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
 	jobs.ApplyLyricSave(j, tid, rec, base,
 		&core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: false}, true, cfg, core.LyricWriteOptions{})
@@ -90,7 +90,7 @@ func TestApplyLyricSaveDryRunKeepsRecordClean(t *testing.T) {
 func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 	rec, _, cfg := lyricSaveFixture(t, "lyrinst", true)
 	tid := core.Str(rec["id"])
-	j := jobs.NewJob("写入歌词", "save")
+	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
 	jobs.ApplyNoTimelineLyric(j, tid, rec, core.CopyObj(rec), false, cfg)
 

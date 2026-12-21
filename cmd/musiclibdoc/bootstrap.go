@@ -61,14 +61,14 @@ func init() {
 }
 
 // albumSongsMeta 把平台专辑详情转成曲目表对象列表；没有详情时返回 nil。
-func albumSongsMeta(cfg Obj, source, albumID string) []interface{} {
+func albumSongsMeta(cfg core.Obj, source, albumID string) []interface{} {
 	det := albummeta.AlbumDetailFor(cfg, source, albumID)
 	if det == nil || len(det.SongsMeta) == 0 {
 		return nil
 	}
 	out := make([]interface{}, 0, len(det.SongsMeta))
 	for _, s := range det.SongsMeta {
-		out = append(out, Obj{"id": s.ID, "name": s.Name, "duration": s.Duration})
+		out = append(out, core.Obj{"id": s.ID, "name": s.Name, "duration": s.Duration})
 	}
 	return out
 }
@@ -108,7 +108,7 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 	if _, ok := cfg["providers"]; !ok {
 		// 首次写配置时平台清单来自注册表，新增平台不用再回来补这里。
 		names := provider.Names()
-		m := Obj{}
+		m := core.Obj{}
 		for _, n := range names {
 			m[n] = true
 		}

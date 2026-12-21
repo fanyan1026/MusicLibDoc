@@ -98,31 +98,42 @@ GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` �
 ```text
 .
 ├── cmd/musiclibdoc/                               # 程序入口与装配（Go）
-│   ├── main.go / serve.go / bootstrap.go / aliases.go
+│   ├── main.go / serve.go / bootstrap.go
 │   ├── web/                                       # 前端产物：dist/（Vite 单入口构建：index.html + assets/，含 i18n 词典）
 │   └── ui/                                        # 桌面图标
 ├── webapp/                                        # React + Vite 前端源码
 │   └── src/                                       # 页面、组件、动作菜单与样式
 ├── internal/
 │   ├── core/                                      # 纯算法：LRC、繁简、匹配打分
+│   ├── model/                                     # 类型化实体与 Obj 边界转换
+│   ├── naming/                                    # 专辑名、数字、艺人名归一
+│   ├── atomicfs/                                  # 原子文件原语
+│   ├── storage/                                   # 目录探测、权限分类、跨盘搬移
 │   ├── store/                                     # 配置、曲库、备份、写入事务、路径安全
+│   ├── library/                                   # 曲目仓储与试听路径自愈
 │   ├── media/                                     # 标签读写、封面/缩略图、M4A box
 │   ├── tagio/                                     # 标签库适配与格式能力表（唯一真源）
 │   ├── avio/                                      # ffmpeg / ffprobe 封装
+│   ├── lyrics/                                    # LRC 读取、摘要与双语合并
+│   ├── playback/                                  # 试听探测、转码与前处理
 │   ├── provider/                                  # LRCLIB / 网易云 / QQ 音乐
 │   ├── match/                                     # 候选打分与专辑槽位
 │   ├── scan/                                      # 扫描、命名、曲库视图
 │   ├── albummeta/                                 # 平台专辑元数据与刮削
 │   ├── auditmeta/                                 # 操作记录动作码
 │   ├── fix/                                       # 本地歌词/标签修复动作
+│   ├── lossless/                                  # 真假无损判据与频谱分析
+│   ├── cue/                                       # CUE 分轨
 │   ├── organize/                                  # 自动整理
 │   ├── intake/                                    # 入库账本
-│   ├── cue/                                       # CUE 分轨
 │   ├── notify/                                    # 邮件与企业微信通知
+│   ├── seed/                                      # 内置歌手/别名清单
 │   ├── jobs/                                      # 任务队列、监听、自动刮削
+│   ├── app/                                       # 曲库读模型与写标记
 │   ├── httpapi/                                   # HTTP 路由、鉴权、试听缓存
 │   ├── trimapi/                                   # 飞牛网关 / ACL 适配
-│   └── envkeys/                                   # 环境变量名收口
+│   ├── envkeys/                                   # 环境变量名收口
+│   └── sysids/                                    # Unix 属主诊断信息
 ├── testdata/parity/                               # 等值对照测试数据
 ├── fpk/                                           # fnOS 安装包覆盖层
 │   ├── manifest

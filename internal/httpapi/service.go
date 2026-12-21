@@ -15,8 +15,19 @@ type Server struct {
 }
 
 // NewServer 返回生产实现：应用服务层用默认真实实现。
+// NewServer 返回使用默认依赖的 Server，供测试和默认装配使用。
 func NewServer() *Server {
 	return &Server{App: app.New(), tracks: library.Tracks, jobs: jobs.Default}
+}
+
+// NewServerWithManager 返回注入指定任务管理器的 Server，生产装配走这里，
+// 避免 HTTP 层与后台任务各自持有不同的 Manager。
+func NewServerWithManager(m *jobs.Manager) *Server {
+	s := NewServer()
+	if m != nil {
+		s.jobs = m
+	}
+	return s
 }
 
 func (s *Server) manager() *jobs.Manager {

@@ -50,7 +50,7 @@ func TestFixRunDryRunSkipsAbsentIssue(t *testing.T) {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := StartFix(core.Obj{
+	j := Default.StartFix(core.Obj{
 		"ids":     []interface{}{"f1", "f2"},
 		"actions": []interface{}{"to_simplified"},
 		"dry_run": true,
@@ -92,7 +92,7 @@ func TestFixRunWritesConvertedLyric(t *testing.T) {
 	}
 
 	// StartFix 默认按预检运行，正式写盘必须显式传 dry_run=false。
-	j := StartFix(core.Obj{
+	j := Default.StartFix(core.Obj{
 		"ids":     []interface{}{"f1"},
 		"actions": []interface{}{"to_simplified"},
 		"dry_run": false,
@@ -278,7 +278,7 @@ func TestFixRunAutoActionsAndNoChange(t *testing.T) {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := StartFix(core.Obj{"ids": []interface{}{"f1"}, "zh": "t2s", "dry_run": true}, "")
+	j := Default.StartFix(core.Obj{"ids": []interface{}{"f1"}, "zh": "t2s", "dry_run": true}, "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动修复任务")
 	}
@@ -337,7 +337,7 @@ func TestDownloadRunSkipsLocally(t *testing.T) {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := StartDownload(core.Obj{
+	j := Default.StartDownload(core.Obj{
 		"ids":           []interface{}{"a", "b", "d", "不在曲库"},
 		"mode":          "selected",
 		"overwrite_ids": []interface{}{"d"},

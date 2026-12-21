@@ -28,10 +28,10 @@ func (c *Change) ensure() {
 	}
 }
 
-// cloneAlbum 深拷贝一条专辑记录（经 Obj 往返），避免活库与调用方/扫描结果
-// 对象共享嵌套切片或 map。
+// cloneAlbum 深拷贝一条专辑记录（经 ObjExact 往返），避免活库与调用方/扫描结果
+// 对象共享嵌套切片或 map，也不让已清空的 typed 字段从 raw 里复活。
 func cloneAlbum(a model.Album) model.Album {
-	return model.AlbumFromObj(model.CloneValue(a.Obj()).(core.Obj))
+	return model.AlbumFromObj(model.CloneValue(a.ObjExact()).(core.Obj))
 }
 
 // SetTrack 记录一条曲目新增或更新；旧 Obj 调用方在边界转成 model.Track。

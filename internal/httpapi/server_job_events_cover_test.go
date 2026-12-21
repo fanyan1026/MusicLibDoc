@@ -13,7 +13,7 @@ import (
 
 func TestJobSnapshotEventsAndIncremental(t *testing.T) {
 	httpapiEnv(t)
-	j := jobs.NewJob("事件流用例", "custom")
+	j := jobs.Default.NewJob("事件流用例", "custom")
 	// 任务是 queued 状态直接登记在 Default 里的：用例结束前取消掉，
 	// 避免它留在任务列表里影响其它用例。
 	t.Cleanup(func() { j.RequestCancel() })

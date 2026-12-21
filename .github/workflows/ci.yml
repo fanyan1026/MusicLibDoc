@@ -64,7 +64,7 @@ jobs:
         shell: bash
         run: |
           pkgs=$(go list ./... | grep -v node_modules)
-          go test -count=1 -coverprofile=coverage.out $pkgs
+          go test -count=1 -shuffle=on -coverprofile=coverage.out $pkgs
 
       - name: Coverage guard
         # 覆盖率恢复阻断：低于基线/新包不足下限会失败；结构行数预算仍只提示。
@@ -74,7 +74,7 @@ jobs:
         # 状态机/扫描槽位/缓存并发只靠普通测试发现不了数据竞争。
         # Windows runner 没有 cgo 工具链，race 只在 Linux 跑。
         if: runner.os == 'Linux'
-        run: go test -race -count=1 ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi
+        run: go test -race -count=1 -shuffle=on ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi
 
       - name: Version consistency
         # 不能直接写 python3：windows runner 上 python3 往往是应用商店的占位符

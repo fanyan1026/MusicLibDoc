@@ -125,7 +125,7 @@ func TestDownloadRunEmitsItemEvents(t *testing.T) {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := StartDownload(core.Obj{"ids": []interface{}{"ev-dl"}, "mode": "missing"}, "")
+	j := Default.StartDownload(core.Obj{"ids": []interface{}{"ev-dl"}, "mode": "missing"}, "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动下载任务")
 	}
@@ -157,7 +157,7 @@ func TestFixRunEmitsItemEvents(t *testing.T) {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := StartFix(core.Obj{
+	j := Default.StartFix(core.Obj{
 		"ids":     []interface{}{"f1", "ev-f2"},
 		"actions": []interface{}{"to_simplified"},
 		"dry_run": true,

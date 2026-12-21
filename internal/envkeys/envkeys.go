@@ -1,3 +1,4 @@
+// Package envkeys 集中定义运行环境变量名常量。
 package envkeys
 
 // 环境变量名的单一来源。生产代码和测试都从这里取，避免同一个变量名

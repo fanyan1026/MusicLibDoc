@@ -506,7 +506,7 @@ func ParseQQMusicuAlbumDetail(body []byte) *core.AlbumDetail {
 	var res struct {
 		Req0 struct {
 			// code 必须校验：平台报错时也返回 200 和空 data，旧实现当成
-			// 「专辑存在但 0 首」，把失败写进专辑版本/槽位/缓存（r22 审核轮）。
+			// 「专辑存在但 0 首」，把失败写进专辑版本/槽位/缓存。
 			Code int `json:"code"`
 			Data struct {
 				BasicInfo struct {

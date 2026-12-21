@@ -1,3 +1,4 @@
+// Package cue 解析 CUE 分轨表、标签与分轨标记。
 package cue
 
 // CUE 表解析与整轨分割。

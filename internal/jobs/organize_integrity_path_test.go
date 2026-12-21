@@ -30,7 +30,7 @@ func TestStartOrganizeEmptyInbox(t *testing.T) {
 
 	// 带 override：走「配置嵌套合并」分支，且不能污染全局配置里的 organize。
 	j := startQueuedSync(t, func() *Job {
-		return StartOrganize(false, "整理", core.Obj{"delete_source": true})
+		return Default.StartOrganize(false, "整理", core.Obj{"delete_source": true})
 	})
 	if j.GetStatus() != "done" {
 		t.Fatalf("空目录应正常结束，实际 %q：%v", j.GetStatus(), j.Logs)

@@ -1,6 +1,6 @@
 package httpapi
 
-// 曲库域入口：整库视图、单张专辑、全部曲目、单曲，以及曲目标记读写。
+// 曲库域入口：整库视图、单张专辑、全部曲目，以及曲目标记读写。
 // 视图投影与缓存在 internal/app，这里只做参数解析、错误码映射与响应写出。
 
 import (
@@ -46,16 +46,6 @@ func (s *Server) handleTracks(w http.ResponseWriter, r *http.Request) {
 	viewer := GatewayViewer(r)
 	out := s.App.Tracks(viewer)
 	WriteJSONCacheable(w, r, 200, core.Obj{"tracks": out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
-}
-
-func (s *Server) handleTrackOne(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	rec, ok := s.App.Track(id, GatewayViewer(r))
-	if !ok {
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-		return
-	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "track": rec})
 }
 
 func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
@@ -120,9 +110,6 @@ func (s *Server) registerLibraryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/library/stats", RequireAuth(s.handleLibraryStats))
 	mux.HandleFunc("/api/tracks", RequireAuth(s.handleTracks))
 	mux.HandleFunc("/api/tracks/page", RequireAuth(s.handleTracksPage))
-	// 【兼容 / 排查接口】单首曲目记录：新版界面用 /api/tracks 与专辑详情接口已带回全部曲目数据，
-	// 不再单独调用它；保留给旧页面、书签与外部脚本（网关只读访客按 TrackForViewer 裁剪字段）。
-	mux.HandleFunc("/api/track", RequireAuth(s.handleTrackOne))
 	mux.HandleFunc("/api/track/flag", RequireAuth(s.handleTrackFlag))
 	mux.HandleFunc("/api/track/flag-batch", RequireAuth(s.handleTrackFlagBatch))
 }

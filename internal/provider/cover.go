@@ -1,3 +1,4 @@
+// Package provider 适配外部歌词与平台数据源。
 package provider
 
 // 平台封面地址解析与图片下载。

@@ -52,7 +52,7 @@ func BadPicture(path string) bool {
 	if len(flacPicCache) >= flacPicCacheMax {
 		// 满了不能整表清空：试听会连着请求同一批曲目（切歌、拖进度条），清空后
 		// 下一轮每首都得重新读一遍 FLAC 头。清一半就够，而且刚插入的条目留住，
-		// 正在反复试听的曲目不会被连带丢掉（r22 审核轮）。
+		// 正在反复试听的曲目不会被连带丢掉。
 		drop := 0
 		for k := range flacPicCache {
 			delete(flacPicCache, k)

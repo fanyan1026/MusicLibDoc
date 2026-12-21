@@ -1,6 +1,6 @@
 package store
 
-// 关键词检索的归一化列 search_norm（r22 审核轮 P2-02、P2-06）。
+// 关键词检索的归一化列 search_norm。
 //
 // SQLite 的 lower() 只折叠 ASCII：存的是 ДДТ / ÄBC，用小写关键词搜不到；而 JSON
 // 回退走 Go 的 strings.ToLower（Unicode 语义）能搜到，两条路径结果不一致。归一化

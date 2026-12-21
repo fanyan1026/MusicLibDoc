@@ -148,7 +148,7 @@ func copySidecar(src, dst string) error {
 // 优先用硬链接（原子地“目标不存在才成功”）。文件系统不支持硬链接时，先把内容
 // 完整复制到同目录的临时名并 fsync，再发布：绝不在复制前占用最终名。旧实现用
 // O_EXCL 直接建 final 再复制，进程在复制途中被杀就在正式文件名下留下一个截断
-// 文件，后续整理会把它当“已存在的目标”跳过，用户视角是文件坏了（r22 审核轮 P2-03）。
+// 文件，后续整理会把它当“已存在的目标”跳过，用户视角是文件坏了。
 func publishNoReplace(part, dst string) error {
 	if err := os.Link(part, dst); err == nil {
 		_ = os.Remove(part)
@@ -197,7 +197,7 @@ func copyThenPublish(part, dst string) error {
 	// 连硬链接都不支持（FUSE/SMB 挂载常见）：只剩改名可用，而且必须是
 	// no-replace 的改名。旧实现「先 Stat 再 os.Rename」在两步之间留了个窗口，
 	// 别人这时创建的同名歌词/封面会被 POSIX rename 直接盖掉——用户文件没了，
-	// 我们自己还不报错。平台没有 no-replace 原语时宁可失败关闭（r23 P3-03）。
+	// 我们自己还不报错。平台没有 no-replace 原语时宁可失败关闭。
 	if err := atomicfs.RenameNoReplace(tmpName, dst); err != nil {
 		_ = os.Remove(tmpName)
 		return err

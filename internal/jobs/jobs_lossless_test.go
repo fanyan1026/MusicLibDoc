@@ -40,7 +40,7 @@ func TestCollectLosslessFiltersAndIncremental(t *testing.T) {
 		t.Fatalf("写库失败：%v", err)
 	}
 
-	j := NewJob("t", "lossless")
+	j := Default.NewJob("t", "lossless")
 	got := collectLosslessItems(j, false, 0)
 	if len(got) != 1 || got[0].id != "a" {
 		t.Fatalf("增量模式应只选中 a.flac，实际 %+v", got)
@@ -69,7 +69,7 @@ func TestCollectLosslessStopsOnCancel(t *testing.T) {
 	if err := library.Tracks.SaveBatch([]core.Obj{{"id": "a", "path": writeFake(t, dir, "a.flac")}}, nil); err != nil {
 		t.Fatalf("写库失败：%v", err)
 	}
-	j := NewJob("t", "lossless")
+	j := Default.NewJob("t", "lossless")
 	j.RequestCancel()
 	if got := collectLosslessItems(j, true, 0); got != nil {
 		t.Fatalf("已取消时应返回 nil 表示不继续，实际 %+v", got)
@@ -105,7 +105,7 @@ func TestStartLosslessRejectsWhenBusy(t *testing.T) {
 	tempLibrary(t)
 	losslessJobRunning.Store(true)
 	defer losslessJobRunning.Store(false)
-	if j := StartLossless(false, 0); j != nil {
+	if j := Default.StartLossless(false, 0); j != nil {
 		t.Fatal("已有检测在跑时不应再起任务")
 	}
 }

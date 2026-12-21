@@ -26,7 +26,7 @@ import (
 // watchScanReq 启一个增量扫描并等它结束。
 func watchScanReq(t *testing.T, dirs []string) *Job {
 	t.Helper()
-	j := startWatchScan(dirs)
+	j := Default.startWatchScan(dirs)
 	if j == nil {
 		t.Fatal("扫描槽位空闲时应能启动增量扫描")
 	}
@@ -126,7 +126,7 @@ func TestWatchScanNoChangesRoots(t *testing.T) {
 func TestWatchRunGuardResult(t *testing.T) {
 	runBodyEnv(t)
 
-	cancelled := NewJob("实时监控 · 增量扫描", "watchscan")
+	cancelled := Default.NewJob("实时监控 · 增量扫描", "watchscan")
 	cancelled.Status = "running"
 	if !cancelled.RequestCancel() {
 		t.Fatal("运行中的任务应可取消")
@@ -140,7 +140,7 @@ func TestWatchRunGuardResult(t *testing.T) {
 		t.Fatalf("取消后状态=%q", cancelled.GetStatus())
 	}
 
-	bad := NewJob("实时监控 · 增量扫描", "watchscan")
+	bad := Default.NewJob("实时监控 · 增量扫描", "watchscan")
 	bad.Status = "running"
 	br := &watchRun{j: bad}
 	br.res = scan.ScanResult{BadRoots: []string{filepath.Join(t.TempDir(), "掉线目录")}}

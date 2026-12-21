@@ -143,9 +143,9 @@ func TestAlbumRead(t *testing.T) {
 	}
 }
 
-// 曲目读取的两条入口（列表 / 单曲）都要在访客视图里剥掉绝对路径，
-// 且脱敏只能作用于副本——写回库里的记录不能被删字段。
-func TestTracksAndTrackViewerProjection(t *testing.T) {
+// 曲目列表入口要在访客视图里剥掉绝对路径，且脱敏只能作用于副本——
+// 写回库里的记录不能被删字段。
+func TestTracksViewerProjection(t *testing.T) {
 	dir := t.TempDir()
 	audio := filepath.Join(dir, "view.mp3")
 	if err := os.WriteFile(audio, []byte("x"), 0o644); err != nil {
@@ -195,24 +195,9 @@ func TestTracksAndTrackViewerProjection(t *testing.T) {
 		t.Fatalf("展示字段应保留：%v", viewer)
 	}
 
-	one, ok := s.Track("t-view", false)
-	if !ok || core.Str(one["path"]) != audio {
-		t.Fatalf("管理员单曲读取应带 path：%v %v", one, ok)
-	}
-	oneViewer, ok := s.Track("t-view", true)
-	if !ok {
-		t.Fatal("访客也应能读单曲")
-	}
-	if _, has := oneViewer["path"]; has {
-		t.Fatalf("访客单曲视图不该带 path：%v", oneViewer)
-	}
-
 	// 脱敏只作用于副本：库里那条记录必须还有完整路径，否则播放/后续任务全失效。
 	cur := library.Tracks.Get("t-view")
 	if cur == nil || core.Str(cur["path"]) != audio || core.Str(cur["lrc_path"]) != lrc {
 		t.Fatalf("脱敏改写了库里的记录：%v", cur)
-	}
-	if _, ok := s.Track("nope", false); ok {
-		t.Fatal("不存在的曲目应返回 false")
 	}
 }

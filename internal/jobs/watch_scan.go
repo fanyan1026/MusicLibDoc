@@ -52,7 +52,7 @@ func (m *Manager) startWatchScan(dirs []string) *Job {
 		return nil
 	}
 	title := "实时监控 · 增量扫描"
-	j := NewJob(title, "watchscan")
+	j := m.NewJob(title, "watchscan")
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	r := &watchRun{j: j, dirs: dirs}
@@ -288,7 +288,11 @@ func (r *watchRun) finish(releaseSlot func()) {
 	r.j.SetStatus("done")
 	// 变化曲目写库后立刻触发自动刮削（若开启）：只处理本次新增/变更且仍
 	// 有问题的曲目，复用现有 StartAuto 链路，不再等人工补漏。
-	triggerWatchAutoScrape(r.tmap)
+	m := r.j.owner
+	if m == nil {
+		m = Default
+	}
+	triggerWatchAutoScrape(m, r.tmap)
 }
 
 func intakesDonor(led *intake.Ledger, path string) bool {
@@ -430,6 +434,3 @@ func watchDebounceOf(w core.Obj) time.Duration {
 	}
 	return now
 }
-
-// 包级兼容入口；测试/旧调用走 Default。
-func startWatchScan(dirs []string) *Job { return Default.startWatchScan(dirs) }

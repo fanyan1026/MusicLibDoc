@@ -30,7 +30,7 @@ func TestScanSnapshotExposesFullFlag(t *testing.T) {
 	file := filepath.Join(root, "album", "01 - 晴天.flac")
 	writeTestFile(t, file, "not-audio")
 
-	full := StartScan(true, "", "std")
+	full := Default.StartScan(true, "", "std")
 	if full == nil {
 		t.Fatal("空闲时应当能启动扫描")
 	}
@@ -43,7 +43,7 @@ func TestScanSnapshotExposesFullFlag(t *testing.T) {
 		t.Fatalf("任务结束后仍应保留 full=true，实际 %#v", full.Snapshot()["full"])
 	}
 
-	inc := StartScan(false, "", "std")
+	inc := Default.StartScan(false, "", "std")
 	if inc == nil {
 		t.Fatal("空闲时应当能启动增量扫描")
 	}

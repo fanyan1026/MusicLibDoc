@@ -44,10 +44,8 @@ var watchTempSuffixes = []string{
 }
 
 var (
-	watchMu      sync.Mutex
-	watchRunning bool
-	watchFailMu  sync.Mutex
-	watchFailed  = map[string]bool{}
+	watchFailMu sync.Mutex
+	watchFailed = map[string]bool{}
 )
 
 func markWatchFailed(path string, err error) {
@@ -120,16 +118,14 @@ const watchEventMask = fsnotify.Create | fsnotify.Write | fsnotify.Rename | fsno
 
 // StartMusicWatcher 常驻监听所有音乐目录。配置变更（目录增删）时自动重建
 // watcher：每 30 秒比对一次配置的目录集合，变化则重订阅。
-func StartMusicWatcher() { Default.StartMusicWatcher() }
-
 func (m *Manager) StartMusicWatcher() {
-	watchMu.Lock()
-	if watchRunning {
-		watchMu.Unlock()
+	m.watchMu.Lock()
+	if m.watchRunning {
+		m.watchMu.Unlock()
 		return
 	}
-	watchRunning = true
-	watchMu.Unlock()
+	m.watchRunning = true
+	m.watchMu.Unlock()
 
 	// 接口登记的「搬过文件的目录」由这个循环补扫，与实时会话互不依赖。
 	startRescanLoop(m)

@@ -55,7 +55,7 @@ func TestNotifyAddressAndHeaderSanitizing(t *testing.T) {
 }
 
 func TestNotifyTestSelectsOneChannel(t *testing.T) {
-	cfg := Obj{"notify": Obj{}}
+	cfg := core.Obj{"notify": core.Obj{}}
 	out := notify.SendNotifyTest(cfg, "email")
 	if _, ok := out["wecom"]; ok {
 		t.Fatalf("email-only test returned wecom result: %#v", out)
@@ -73,7 +73,7 @@ func TestNotifyTestSelectsOneChannel(t *testing.T) {
 	}
 
 	// 明确指定通道时不受启用开关影响，方便先测再启用。
-	cfg = Obj{"notify": Obj{"email_enabled": false, "wecom_enabled": false}}
+	cfg = core.Obj{"notify": core.Obj{"email_enabled": false, "wecom_enabled": false}}
 	out = notify.SendNotifyTest(cfg, "wecom")
 	if core.Str(out["wecom"]) == "未启用" {
 		t.Fatalf("explicit channel test should ignore the enabled switch: %#v", out)
@@ -81,16 +81,16 @@ func TestNotifyTestSelectsOneChannel(t *testing.T) {
 }
 
 func TestConfigForClientHidesMailPassword(t *testing.T) {
-	cfg := Obj{"notify": Obj{"email_user": "a@b.c", "email_pass": "secret"}}
+	cfg := core.Obj{"notify": core.Obj{"email_user": "a@b.c", "email_pass": "secret"}}
 	out := httpapi.ConfigForClient(cfg)
-	n, _ := out["notify"].(Obj)
+	n, _ := out["notify"].(core.Obj)
 	if core.Str(n["email_pass"]) != "" || n["email_pass_set"] != true {
 		t.Fatalf("email_pass should be hidden with a set marker, got %#v", n)
 	}
 	if core.Str(n["email_user"]) != "a@b.c" {
 		t.Fatalf("non-secret field changed: %#v", n)
 	}
-	if core.Str(cfg["notify"].(Obj)["email_pass"]) != "secret" {
+	if core.Str(cfg["notify"].(core.Obj)["email_pass"]) != "secret" {
 		t.Fatalf("source config was mutated")
 	}
 }

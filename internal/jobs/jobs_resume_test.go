@@ -22,7 +22,7 @@ func TestResumeJobReplaysScanRequest(t *testing.T) {
 	runBodyEnv(t, root)
 	writeTestFile(t, filepath.Join(root, "album", "01 - 晴天.flac"), "not-audio")
 
-	first := StartScan(true, "扫描曲库", "std")
+	first := Default.StartScan(true, "扫描曲库", "std")
 	if first == nil {
 		t.Fatal("空闲时应当能启动扫描")
 	}
@@ -31,7 +31,7 @@ func TestResumeJobReplaysScanRequest(t *testing.T) {
 	}
 	freeScanSlot(t)
 
-	again, err := ResumeJob(first.ID)
+	again, err := Default.ResumeJob(first.ID)
 	if err != nil {
 		t.Fatalf("扫描任务应能继续：%v", err)
 	}
@@ -48,13 +48,13 @@ func TestResumeJobReplaysScanRequest(t *testing.T) {
 // 未结束的任务不能继续，否则会同时跑两份同样的扫描。
 func TestResumeJobRejectsRunningJob(t *testing.T) {
 	newTestManager(t)
-	j := NewJob("扫描曲库", "scan")
+	j := Default.NewJob("扫描曲库", "scan")
 	j.SetStatus("running")
 	Default.mu.Lock()
 	Default.Jobs[j.ID] = j
 	Default.mu.Unlock()
 
-	if _, err := ResumeJob(j.ID); err == nil {
+	if _, err := Default.ResumeJob(j.ID); err == nil {
 		t.Fatal("运行中的任务不应允许继续")
 	} else if got := errCode(err); got != "job_not_finished" {
 		t.Fatalf("错误码应为 job_not_finished，实际 %q", got)
@@ -64,18 +64,18 @@ func TestResumeJobRejectsRunningJob(t *testing.T) {
 // 其它任务类型没有可重放的步骤，必须明确拒绝，不能退化成重跑整批。
 func TestResumeJobRejectsUnsupportedKind(t *testing.T) {
 	newTestManager(t)
-	j := NewJob("核对歌词", "verify")
+	j := Default.NewJob("核对歌词", "verify")
 	j.SetStatus("done")
 	Default.mu.Lock()
 	Default.Jobs[j.ID] = j
 	Default.mu.Unlock()
 
-	if _, err := ResumeJob(j.ID); err == nil {
+	if _, err := Default.ResumeJob(j.ID); err == nil {
 		t.Fatal("非扫描/全自动任务不应允许继续")
 	} else if got := errCode(err); got != "job_resume_unsupported" {
 		t.Fatalf("错误码应为 job_resume_unsupported，实际 %q", got)
 	}
-	if _, err := ResumeJob("nope"); err == nil {
+	if _, err := Default.ResumeJob("nope"); err == nil {
 		t.Fatal("不存在的任务应报错")
 	} else if got := errCode(err); got != "job_not_found" {
 		t.Fatalf("错误码应为 job_not_found，实际 %q", got)

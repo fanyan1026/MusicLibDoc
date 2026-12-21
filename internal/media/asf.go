@@ -1,3 +1,4 @@
+// Package media 读写音频容器标签、封面与基础音频信息。
 package media
 
 // WMA（ASF 容器）标签读取。

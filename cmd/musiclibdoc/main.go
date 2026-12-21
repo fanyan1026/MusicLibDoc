@@ -7,6 +7,8 @@ package main
 // internal/provider（外部歌词源）以及本包的任务/扫描/HTTP 适配器。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+
 	"bufio"
 	"flag"
 	"fmt"
@@ -61,7 +63,7 @@ func main() {
 	startCPUProfile()
 	o := parseCLI()
 	if o.version {
-		fmt.Println("MusicLibDoc", VERSION)
+		fmt.Println("MusicLibDoc", core.Version)
 		return
 	}
 	prepareDataDir(o.dataDir)
@@ -81,7 +83,7 @@ func main() {
 		return
 	}
 
-	store.Logf("INFO", fmt.Sprintf("乐库医生 %s（Go 静态二进制）启动，数据目录 %s", VERSION, store.DataDir()))
+	store.Logf("INFO", fmt.Sprintf("乐库医生 %s（Go 静态二进制）启动，数据目录 %s", core.Version, store.DataDir()))
 	if pw, created := store.EnsureInitialAuth(); created && pw != "" {
 		store.Logf("INFO", "已创建内置管理员 admin，初始密码见 "+store.InitialPasswordPath()+`（首次登录后必须修改）`)
 	}

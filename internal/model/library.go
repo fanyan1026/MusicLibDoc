@@ -208,7 +208,9 @@ func (l *Library) Obj() core.Obj {
 	}
 	tracks := make(core.Obj, len(l.Tracks))
 	for key, t := range l.Tracks {
-		tracks[key] = t.Obj()
+		// ObjExact 在保留 Extra/未知字段的同时，清掉 typed 已置空的旧 raw 键，
+		// 避免整库 JSON 落盘时旧值复活。
+		tracks[key] = t.ObjExact()
 	}
 	out["tracks"] = tracks
 	if l.Albums != nil {
@@ -239,7 +241,7 @@ func (l *Library) Obj() core.Obj {
 func albumsToIndex(tbl map[string]Album) core.Obj {
 	out := make(core.Obj, len(tbl))
 	for id, a := range tbl {
-		out[id] = a.Obj()
+		out[id] = a.ObjExact()
 	}
 	return out
 }
@@ -306,7 +308,7 @@ func (l *Library) Clone() *Library {
 func cloneAlbumMap(src map[string]Album) map[string]Album {
 	out := make(map[string]Album, len(src))
 	for id, a := range src {
-		out[id] = AlbumFromObj(CloneValue(a.Obj()).(core.Obj))
+		out[id] = AlbumFromObj(CloneValue(a.ObjExact()).(core.Obj))
 	}
 	return out
 }
