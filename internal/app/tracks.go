@@ -12,7 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -35,7 +35,7 @@ type FlagBatch struct {
 // FlagTrack 改单首曲目的标记。ok=false 时 code/msg/params 说明为什么拒绝
 // （例如「不能标记纯音乐」），err 只表示落盘失败。
 func (s *Service) FlagTrack(id, flag string, val, dryRun bool) (rec core.Obj, code, msg string, params core.Obj, ok bool, err error) {
-	rec = jobs.TrackByID(id)
+	rec = library.Tracks.Get(id)
 	if rec == nil {
 		return nil, "", "", nil, false, ErrTrackNotFound
 	}
@@ -51,7 +51,7 @@ func (s *Service) FlagTrack(id, flag string, val, dryRun bool) (rec core.Obj, co
 	// t.issues.length 抛「Cannot read properties of null」。
 	scan.SetIssues(rec, scan.IssueList(rec))
 	if !dryRun {
-		if err := jobs.SaveTrackBatch([]core.Obj{rec}, []core.Obj{base}); err != nil {
+		if err := library.Tracks.SaveBatch([]core.Obj{rec}, []core.Obj{base}); err != nil {
 			return nil, "", "", nil, false, err
 		}
 		s.InvalidateLibrary()
@@ -70,10 +70,9 @@ func (s *Service) FlagTracks(ids []string, flag string, val, dryRun bool) (FlagB
 	tracks, skipped, updated, bases := applyFlagBatch(ids, flag, val, dryRun)
 	if len(updated) > 0 && !dryRun {
 		// 一次落盘；带读取基线，避免覆盖并发任务刚写入的其它字段。
-		if err := jobs.SaveTrackBatch(updated, bases); err != nil {
+		if err := library.Tracks.SaveBatch(updated, bases); err != nil {
 			return FlagBatch{}, err
 		}
-		scan.LibraryCache.Reset()
 		s.InvalidateLibrary()
 	}
 	msg, code := flagBatchMessage(flag, len(tracks), len(skipped))
@@ -86,7 +85,7 @@ func applyFlagBatch(ids []string, flag string, val, dryRun bool) (tracks, skippe
 	tracks = []interface{}{}
 	skipped = []interface{}{}
 	for _, id := range ids {
-		rec := jobs.TrackByID(id)
+		rec := library.Tracks.Get(id)
 		if rec == nil {
 			skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不存在（可能还没扫描）", "reason_code": "track_not_found"})
 			continue

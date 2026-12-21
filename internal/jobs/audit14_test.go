@@ -71,13 +71,13 @@ func TestAutoDoneIDs(t *testing.T) {
 		"scope_ids": []interface{}{"a", "b", "c"},
 		"done_ids":  []interface{}{"a"},
 	}}
-	if got := AutoDoneIDs(j); !reflect.DeepEqual(got, []string{"a"}) {
+	if got := autoDoneIDs(j); !reflect.DeepEqual(got, []string{"a"}) {
 		t.Fatalf("done_ids 解析错误：%v", got)
 	}
-	if got := CompletedAutoIDs(j, []string{"fallback"}); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
+	if got := completedAutoIDs(j, []string{"fallback"}); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
 		t.Fatalf("记账仍应拿到「试过」集合：%v", got)
 	}
-	if got := AutoDoneIDs(nil); got != nil {
+	if got := autoDoneIDs(nil); got != nil {
 		t.Fatalf("无任务应返回 nil：%v", got)
 	}
 }

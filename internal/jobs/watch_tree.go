@@ -18,7 +18,7 @@ func watchPathInsideDirs(path string, dirs []string) bool {
 	return store.SafeInsideLoose(path, dirs)
 }
 
-func AddWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]bool, excludes map[string]bool) {
+func addWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]bool, excludes map[string]bool) {
 	root = filepath.Clean(root)
 	// 和扫描层 walkFollow 对齐：文件库常把专辑软链到另一个卷，filepath.Walk
 	// 不跟目录软链，会让这些专辑目录里的后续变化永远收不到事件。

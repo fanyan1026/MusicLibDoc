@@ -376,12 +376,15 @@ func LrcSigArrCached(path string, old Obj) []interface{} {
 	if len(previous) < 3 || core.Str(previous[2]) == "" {
 		return LrcSigArr(path)
 	}
-	mtime := int64(core.NumOr(previous[1], 0))
-	if v, ok := previous[1].(int64); ok {
-		mtime = v
-	}
-	if int64(core.NumOr(previous[0], -1)) == st.Size() && mtime == st.ModTime().UnixNano() {
-		return append([]interface{}{}, previous...)
+	oldSize, ok := sigMtimeInt(previous[0])
+	if ok && oldSize == st.Size() && sigMtimeMatches(previous[1], st.ModTime().UnixNano()) {
+		// 旧库/旧断点里的 mtime 可能是秒级，或经 JSON 读回后是 float64
+		// （纳秒值超过 2^53，直接和精确 int64 比较会几乎永远不相等）。
+		// 命中时把 mtime 升级成当前纳秒值，下一次增量就能按精确值比较；
+		// 这里只复用旧 MD5，不读歌词正文。
+		out := append([]interface{}{}, previous...)
+		out[1] = st.ModTime().UnixNano()
+		return out
 	}
 	return LrcSigArr(path)
 }

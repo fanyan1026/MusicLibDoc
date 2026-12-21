@@ -1,0 +1,76 @@
+package jobs
+
+// 「使用这份歌词」任务步骤：写歌词文件、刷新来源标记、必要时按纯音乐处理。
+// 原先在 httpapi 里，但它只操作 Job/fix/曲库，HTTP 只需起任务。
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+)
+
+// ApplyLyricSave 是一次「写入歌词」任务的完整步骤体。
+func ApplyLyricSave(j *Job, id string, rec, base core.Obj, hit *core.Candidate, dryRun bool, cfg core.Obj, lyricOpt core.LyricWriteOptions) {
+	path, lines, err := fix.SaveLyricWithOptions(rec, hit.Text, dryRun, lyricOpt)
+	if err != nil {
+		// 与 1.8.38 Python 版一致：候选只有说明文字、没有时间轴时，不报任务失败，
+		// 按纯音乐处理（标记 + 写占位歌词），避免用户点「使用这份歌词」只看到失败。
+		if !core.ParseText(hit.Text).HasTimeline && strings.Contains(err.Error(), "没有时间轴") {
+			ApplyNoTimelineLyric(j, id, rec, base, dryRun, cfg)
+			return
+		}
+		j.Logf("ERROR", err.Error())
+		j.SetStatus("error")
+		return
+	}
+	j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行", core.Str(rec["name"]), hit.Source, lines), "lrc_written", core.Obj{"name": core.Str(rec["name"]), "source": hit.Source, "lines": lines})
+	if !dryRun {
+		// 歌词已经换成别的候选，来源标记必须跟着换：它记录的正是「当前这份正文
+		// 有没有合入平台官方译文」。沿用上一份歌词的结论，会把换进来的原词当成
+		// 「有官方译文」的强证据，一键整理就会按译文格式改写原词。
+		trans := hit.Trans
+		if _, err := CommitLyrics(LyricCommit{Track: rec, Base: base, Path: path, Cfg: cfg, SetTrans: &trans}); err != nil {
+			j.LogP("error", "歌词文件已写入，但曲库保存失败："+err.Error(), "lrc_db_save_failed", core.Obj{"detail": err.Error()})
+			j.SetSummary(core.Obj{"error": "歌词文件已写入，但曲库保存失败"})
+			j.SetStatus("error")
+			return
+		}
+	}
+	j.SetSummary(core.Obj{"applied": []interface{}{core.Obj{"id": id, "name": core.Str(rec["name"]),
+		"details": fmt.Sprintf("%s → %d 行", hit.Source, lines)}}})
+	j.Tick(1, "")
+	j.SetStage("完成", fmt.Sprintf("已写入 %d 行", lines))
+	j.SetStatus("done")
+}
+
+// ApplyNoTimelineLyric 处理「候选只有说明文字」：按纯音乐标记 + 写占位歌词。
+// 阶段/日志/结果都带稳定 code，中文 msg 只作旧客户端兜底。
+func ApplyNoTimelineLyric(j *Job, id string, rec, base core.Obj, dryRun bool, cfg core.Obj) {
+	ok, code, msg, params := fix.SetFlag(rec, "instrumental", true, dryRun)
+	if !dryRun {
+		// 换成占位歌词后，原来的「有官方译文」不再成立：来源标记跟着清掉，
+		// 否则下次扫描会拿它当依据，把占位歌词误报成双语未整理。
+		if _, err := CommitLyrics(LyricCommit{Track: rec, Base: base, Cfg: cfg, ClearTrans: true}); err != nil {
+			j.LogP("error", "占位歌词已写入，但曲库保存失败："+err.Error(), "lrc_placeholder_db_save_failed", core.Obj{"detail": err.Error()})
+			j.SetSummary(core.Obj{"error": "占位歌词已写入，但曲库保存失败"})
+			j.SetStatus("error")
+			return
+		}
+	}
+	logCode := "lrc_no_timeline_instrumental"
+	if !ok || code == "flag_instrumental_placeholder_failed" {
+		logCode = "inst_write_failed"
+	}
+	j.LogP("warn", fmt.Sprintf("%s：%s", core.Str(rec["name"]), msg), logCode,
+		core.Obj{"name": core.Str(rec["name"])})
+	j.SetSummary(core.Obj{"applied": []interface{}{core.Obj{
+		"id": id, "name": core.Str(rec["name"]),
+		// details 是中文兜底（旧前端）；带 reason_code 时新前端按码本地化。
+		"details":     "候选没有时间轴，已按纯音乐处理",
+		"reason_code": code, "reason_params": params}}})
+	j.Tick(1, "")
+	j.SetStageC("完成", "候选没有时间轴，已按纯音乐处理", "lrc_no_timeline_instrumental", core.Obj{})
+	j.SetStatus("done")
+}

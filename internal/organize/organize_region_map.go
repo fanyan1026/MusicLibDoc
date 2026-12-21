@@ -2,6 +2,7 @@ package organize
 
 // 地区映射：内置国家分组、别名对齐、按目录结构修正分类。
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"os"
 	"strings"
 )
@@ -77,7 +78,7 @@ func usesCategory(m map[string]string, cat string) bool {
 // 库里已有目录的映射优先：同一艺人在库里已经有分类目录时，不去改它。
 // 这样用户手工调整过的分类不会被联网结果覆盖。
 // useSplit 决定某个分类要不要细分（nil 表示细分层不可用）。
-func MergeCachedRegions(regions map[string]string, cache map[string]RegionEntry, m map[string]string, def string, sp RegionSplit, useSplit func(cat string) bool) {
+func MergeCachedRegions(regions map[string]string, cache map[string]seed.RegionEntry, m map[string]string, def string, sp RegionSplit, useSplit func(cat string) bool) {
 	for key, e := range cache {
 		if _, exists := regions[key]; exists {
 			continue

@@ -67,24 +67,8 @@
       "lines": 97,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/httpapi/server_play_cache.go:PlayCacheGCKeep": {
-      "lines": 70,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server_regions.go:handleRegionForget": {
       "lines": 65,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/httpapi/server_serve_audio.go:ServeAudio": {
-      "lines": 74,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/httpapi/server_serve_audio.go:flacStripPictures": {
-      "lines": 86,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/httpapi/server_serve_audio.go:probeStream": {
-      "lines": 73,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/jobs_cue.go:StartCueSplit": {
@@ -105,14 +89,6 @@
     },
     "internal/jobs/jobs_quickfix.go:StartQuickFix": {
       "lines": 66,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/preview.go:PreviewAlbumDownloadWithCfg": {
-      "lines": 90,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/jobs/verify.go:CheckTrack": {
-      "lines": 92,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/jobs/watch_scan.go:triggerWatchAutoScrape": {
@@ -175,10 +151,6 @@
       "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/organize/seed.go:loadSeedArtists": {
-      "lines": 64,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/organize/style.go:DetectTemplate": {
       "lines": 86,
       "why": "历史巨型函数，待按步骤拆分"
@@ -209,6 +181,14 @@
     },
     "internal/store/repo_sqlite.go:Load": {
       "lines": 80,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/preview.go:previewAlbumDownloadWithCfg": {
+      "lines": 90,
+      "why": "历史巨型函数，待按步骤拆分"
+    },
+    "internal/jobs/verify.go:checkTrack": {
+      "lines": 92,
       "why": "历史巨型函数，待按步骤拆分"
     }
   },

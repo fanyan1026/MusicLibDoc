@@ -77,9 +77,9 @@ func failedWatchDirs() []string {
 	return out
 }
 
-// IsWatchablePath 判断一个事件路径是否值得触发增量扫描。
+// isWatchablePath 判断一个事件路径是否值得触发增量扫描。
 // 返回 (dir, ok)：ok 时 dir 是需要重新扫描的目录。
-func IsWatchablePath(path string, cfg core.Obj) (string, bool) {
+func isWatchablePath(path string, cfg core.Obj) (string, bool) {
 	if path == "" {
 		return "", false
 	}
@@ -206,7 +206,7 @@ func excludeSig(cfg core.Obj) string {
 	return strings.Join(keys, "\x00")
 }
 
-func RemoveWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]bool) {
+func removeWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]bool) {
 	prefix := root + string(os.PathSeparator)
 	for p := range watched {
 		if p != root && !strings.HasPrefix(p, prefix) {
@@ -232,7 +232,7 @@ func watchRealRoot(dir string) string {
 }
 
 // watchRootMap 维护「真实路径 -> 配置里的逻辑路径」映射，只在软链根时两者不同。
-// 订阅、watched、RemoveWatchTree 必须用真实路径（inotify 上报的也是真实路径），
+// 订阅、watched、removeWatchTree 必须用真实路径（inotify 上报的也是真实路径），
 // 而 SafeInside、schedule、日志都用用户配置的逻辑路径，所以事件一进循环先映射回来。
 type watchRootMap struct {
 	pairs []watchRootPair
@@ -328,7 +328,7 @@ type watchSig struct {
 }
 
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
-// StartWatchScan。会话在 configs 的目录集合变化时返回，让上层重建。
+// startWatchScan。会话在 configs 的目录集合变化时返回，让上层重建。
 func runWatchSession(cfg core.Obj, dirs []string, debounce time.Duration) {
 	s := &watchSession{
 		cfg: cfg, dirs: dirs, debounce: debounce,
@@ -372,7 +372,7 @@ func (s *watchSession) open() bool {
 func (s *watchSession) subscribe() bool {
 	for _, d := range s.dirs {
 		if st, err := os.Stat(d); err == nil && st.IsDir() {
-			AddWatchTree(s.watcher, s.roots.add(d), s.watched, s.excludes)
+			addWatchTree(s.watcher, s.roots.add(d), s.watched, s.excludes)
 		}
 	}
 	if len(s.watched) == 0 {
@@ -425,7 +425,7 @@ func (s *watchSession) onConfigTick(sig *watchSig) bool {
 		}
 		if st, err := os.Stat(d); err == nil && st.IsDir() {
 			before := len(s.watched)
-			AddWatchTree(s.watcher, real, s.watched, s.excludes)
+			addWatchTree(s.watcher, real, s.watched, s.excludes)
 			if len(s.watched) > before {
 				Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
 				s.schedule(dc)
@@ -465,7 +465,7 @@ func (s *watchSession) onEvent(ev fsnotify.Event) {
 		s.onRemovedDir(ev.Name)
 	}
 	for _, eventPath := range s.roots.toLogicalAll(ev.Name) {
-		if dir, ok := IsWatchablePath(eventPath, s.cfg); ok {
+		if dir, ok := isWatchablePath(eventPath, s.cfg); ok {
 			s.schedule(dir)
 		}
 	}
@@ -493,14 +493,14 @@ func (s *watchSession) onNewPath(name string) {
 		s.schedule(evLogical)
 	}
 	if created {
-		AddWatchTree(s.watcher, evReal, s.watched, s.excludes)
+		addWatchTree(s.watcher, evReal, s.watched, s.excludes)
 	}
 }
 
 // onRemovedDir 目录被删/移出库：取消订阅并重扫父目录，清掉幽灵曲目。
 func (s *watchSession) onRemovedDir(name string) {
 	clean := filepath.Clean(name)
-	RemoveWatchTree(s.watcher, clean, s.watched)
+	removeWatchTree(s.watcher, clean, s.watched)
 	for _, parent := range s.roots.toLogicalAll(filepath.Dir(clean)) {
 		if watchPathInsideDirs(parent, s.dirs) {
 			s.schedule(parent)
@@ -555,7 +555,7 @@ func (s *watchSession) flush() {
 	}
 	s.pending = map[string]bool{}
 	sort.Strings(dirs)
-	if StartWatchScan(dirs) == nil {
+	if startWatchScan(dirs) == nil {
 		// 扫描槽位被手动扫描/自动任务占用：目录放回队列稍后重试，
 		// 否则这批变化无法入库（定时任务已移除，不能等兜底）。
 		for _, d := range dirs {

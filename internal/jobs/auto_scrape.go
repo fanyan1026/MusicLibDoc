@@ -92,7 +92,7 @@ func autoScrapeCandidates(batch int) ([]string, bool) {
 	// 把本来正常（含「文件变了但无需处理」）的曲目记当前签名作基线，下一轮不再
 	// 重复判定。
 	if len(markSeen) > 0 {
-		if err := MarkAutoSeen(markSeen); err != nil {
+		if err := markAutoSeen(markSeen); err != nil {
 			msg := "自动刮削基线保存失败：" + err.Error()
 			setAutoScrapeState("error", msg, autoStatePart("auto_baseline_save_failed", msg, nil))
 			return nil, false
@@ -169,13 +169,13 @@ func autoScrapeDone(j *Job, candidates []string, view, jobPart core.Obj, s strin
 		parts = append(parts, autoStatePart("auto_save_failed", msg, core.Obj{"n": saveFailed}))
 		return "error", msg + "；" + s, appendPart(parts, jobPart)
 	}
-	if err := MarkAutoResult(CompletedAutoIDs(j, candidates)); err != nil {
+	if err := markAutoResult(completedAutoIDs(j, candidates)); err != nil {
 		parts = append(parts, autoStatePart("auto_result_save_failed", "自动刮削结果保存失败", nil))
 		return "error", "自动刮削结果保存失败：" + err.Error(), parts
 	}
 	// done_ids 只含任务结束时真的不再需要处理的曲目；其余本轮试过但没修好的
 	// 仍会按 try 计数重试，这里给用户一个「完成几首」的口径。
-	if done := AutoDoneIDs(j); len(done) > 0 && len(done) < len(CompletedAutoIDs(j, candidates)) {
+	if done := autoDoneIDs(j); len(done) > 0 && len(done) < len(completedAutoIDs(j, candidates)) {
 		msg := fmt.Sprintf("完成 %d 首，其余仍待处理", len(done))
 		parts = append(parts, autoStatePart("auto_done_partial", msg, core.Obj{"n": len(done)}))
 		return st, msg + "；" + s, appendPart(parts, jobPart)
@@ -204,17 +204,17 @@ func jobMessagePart(view core.Obj) core.Obj {
 	return core.Obj{"code": code, "params": core.CloneObj(params), "message": core.Str(view["message"])}
 }
 
-// MarkAutoResult 只把已经不再缺歌词/不再有问题的曲目记为完成；仍然有问题的曲目
+// markAutoResult 只把已经不再缺歌词/不再有问题的曲目记为完成；仍然有问题的曲目
 // 最多重试 3 轮，之后停止自动重试，避免源站一直不可用时每小时空跑。
 //
 // auto_sig 与 auto_try_sig 职责分离：
 //
 //	auto_sig       ：scan 阶段用来判断"这个文件版本我是否已处理过（修好或放弃）"。
 //	                 写了它 → scan 的 seen==sig 会跳过。只有修好或 try>=3 放弃时才写。
-//	auto_try_sig   ：MarkAutoResult 内部用来锚定 try 累加。needsAction 时也要写，
-//	                 否则下一轮 scan 进来后 MarkAutoResult 里 try 永远是 1 → 到不了 3。
+//	auto_try_sig   ：markAutoResult 内部用来锚定 try 累加。needsAction 时也要写，
+//	                 否则下一轮 scan 进来后 markAutoResult 里 try 永远是 1 → 到不了 3。
 //	                 文件被重写后 sig 变化 → auto_try_sig != sig → try 重置为 1，给新文件满额机会。
-func MarkAutoResult(ids []string) error {
+func markAutoResult(ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -245,7 +245,7 @@ func MarkAutoResult(ids []string) error {
 				next["auto_try"] = 0
 			} else {
 				// 还有问题：必须推进 try 计数 + 写 auto_try_sig，让下一轮 scan 进来时
-				// MarkAutoResult 能正确判断"这是第 N 次重试"。不写 auto_sig（除非放弃），
+				// markAutoResult 能正确判断"这是第 N 次重试"。不写 auto_sig（除非放弃），
 				// 否则 scan 看到 seen==sig 会把还没真正处理完的版本给跳过。
 				next["auto_try"] = try
 				next["auto_try_sig"] = sig
@@ -317,8 +317,8 @@ func hasAutoActionableIssue(t core.Obj) bool {
 	return false
 }
 
-// MarkAutoSeen 只记录当前文件签名；写失败/没处理完的曲目在下一轮仍会因签名未变而保留。
-func MarkAutoSeen(ids []string) error {
+// markAutoSeen 只记录当前文件签名；写失败/没处理完的曲目在下一轮仍会因签名未变而保留。
+func markAutoSeen(ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -458,9 +458,9 @@ func trackOrderKey(tracks core.Obj, id string) string {
 	return "\x01" + id
 }
 
-// CompletedAutoIDs 返回本轮「试过」的曲目集合（scope_ids），失败/仍在待处理的也在内：
-// MarkAutoResult 需要它来判断重试次数。判断修好与否由 MarkAutoResult 自己读库完成。
-func CompletedAutoIDs(j *Job, fallback []string) []string {
+// completedAutoIDs 返回本轮「试过」的曲目集合（scope_ids），失败/仍在待处理的也在内：
+// markAutoResult 需要它来判断重试次数。判断修好与否由 markAutoResult 自己读库完成。
+func completedAutoIDs(j *Job, fallback []string) []string {
 	if j != nil {
 		if summary, _ := j.Snapshot()["summary"].(core.Obj); summary != nil {
 			if ids := parseStringList(summary["scope_ids"]); len(ids) > 0 {
@@ -471,8 +471,8 @@ func CompletedAutoIDs(j *Job, fallback []string) []string {
 	return fallback
 }
 
-// AutoDoneIDs 返回任务结束时已不再需要处理的曲目（summary.done_ids）。
-func AutoDoneIDs(j *Job) []string {
+// autoDoneIDs 返回任务结束时已不再需要处理的曲目（summary.done_ids）。
+func autoDoneIDs(j *Job) []string {
 	if j == nil {
 		return nil
 	}

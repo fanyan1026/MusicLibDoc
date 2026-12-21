@@ -16,7 +16,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -243,7 +243,7 @@ func TestAudioErrorHidesPathFromViewer(t *testing.T) {
 		t.Fatalf("写配置失败：%v", err)
 	}
 	tid := scan.TrackID(missing)
-	if err := jobs.SaveTrackBatch([]core.Obj{{
+	if err := library.Tracks.SaveBatch([]core.Obj{{
 		"id": tid, "name": "缺失.flac", "path": missing, "album_dir": albumDir,
 	}}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
@@ -392,5 +392,33 @@ func TestPathBaseNameNormalizesSeparators(t *testing.T) {
 		if got := pathBaseName(in); got != want {
 			t.Fatalf("pathBaseName(%q) = %q，期望 %q", in, got, want)
 		}
+	}
+}
+
+func TestIntakeItemViewerMasksTrackIssues(t *testing.T) {
+	root := t.TempDir()
+	dst := filepath.Join(root, "歌手", "专辑", "歌.mp3")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tracks := map[string]core.Obj{
+		dst: {
+			"id": "t1",
+			"issues": []interface{}{
+				core.Obj{"label": "歌词路径", "extra": core.Obj{"target_lrc": filepath.Join(root, "歌手", "专辑", "歌.lrc")}},
+			},
+		},
+	}
+	e := intake.Entry{ID: "e1", Source: intake.SourceAuto, Src: dst, Dst: dst, Status: intake.StatusPlaced}
+	viewerItem := intakeItem(viewerGetRequest("/api/intake/recent"), e, nil, tracks)
+	text := core.Str(viewerItem["issues"])
+	if strings.Contains(text, root) || strings.Contains(text, filepath.ToSlash(root)) {
+		t.Fatalf("访客的最近入库 issues 仍泄露绝对路径：%q", text)
+	}
+	if !strings.Contains(text, "歌.lrc") {
+		t.Fatalf("脱敏后应保留文件名：%q", text)
 	}
 }

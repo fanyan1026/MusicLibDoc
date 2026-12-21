@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -56,10 +56,10 @@ func coverFixture(t *testing.T, coverInAlbumDir bool) (trackID string) {
 	id := "t1"
 	rec := core.Obj{"id": id, "name": "歌", "path": audio, "album_id": "al1",
 		"album_dir": dir, "cover_embedded_path": cover}
-	if err := jobs.SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
-	if jobs.TrackByID(id) == nil {
+	if library.Tracks.Get(id) == nil {
 		t.Fatal("曲目没落库")
 	}
 	return id

@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -37,17 +38,17 @@ func init() {
 	scan.ApplyManual = fix.ApplyManual
 	scan.ApplyVerdict = fix.ApplyVerdict
 	scan.ApplyCompare = fix.ApplyCompare
-	scan.TrackList = jobs.TrackList
+	scan.TrackList = library.Tracks.List
 	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
 
-	match.TrackList = jobs.TrackList
+	match.TrackList = library.Tracks.List
 	match.LoadAlbumMeta = albummeta.LoadAlbumMeta
 	match.TrackSlotMap = albummeta.TrackSlotMap
 	match.AlbumSongsMeta = albumSongsMeta
 
-	albummeta.TrackList = jobs.TrackList
-	albummeta.TrackByID = jobs.TrackByID
-	albummeta.SaveTrackBatch = jobs.SaveTrackBatch
+	albummeta.TrackList = library.Tracks.List
+	albummeta.TrackByID = library.Tracks.Get
+	albummeta.SaveTrackBatch = library.Tracks.SaveBatch
 	albummeta.RecheckTrack = jobs.RecheckTrack
 	albummeta.ApplyManual = fix.ApplyManual
 	albummeta.ManualOf = fix.ManualOf

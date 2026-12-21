@@ -52,7 +52,7 @@ func TestWatchSymlinkRootSubscribesRealTreeAndMapsBack(t *testing.T) {
 
 	// 直接订阅软链路径（旧行为）什么都拿不到，这正是需要解析的原因。
 	direct := map[string]bool{}
-	AddWatchTree(watcher, logical, direct, map[string]bool{})
+	addWatchTree(watcher, logical, direct, map[string]bool{})
 	if len(direct) != 0 {
 		t.Fatalf("软链根按字面路径订阅理应拿不到目录，实际 %v", direct)
 	}
@@ -66,7 +66,7 @@ func TestWatchSymlinkRootSubscribesRealTreeAndMapsBack(t *testing.T) {
 	// 解析后会变成长名，再拿短名拼出来的路径去比对会全部落空。
 	album = filepath.Join(real, "album")
 	watched := map[string]bool{}
-	AddWatchTree(watcher, real, watched, map[string]bool{})
+	addWatchTree(watcher, real, watched, map[string]bool{})
 	if !watched[real] || !watched[album] {
 		t.Fatalf("软链根的真实目录树未订阅全：%v", watched)
 	}

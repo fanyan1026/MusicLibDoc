@@ -66,24 +66,15 @@ jobs:
           pkgs=$(go list ./... | grep -v node_modules)
           go test -count=1 -coverprofile=coverage.out $pkgs
 
-      - name: Coverage ratchet
-        # targets 只告警不阻塞（跨环境浮动大）；packages 是各环境最小值，拦倒退。
-        # 失败原因要能被未登录的人看到：日志正文需要权限，Annotation 不需要，
-        # 所以把每条 FAIL 改写成 ::error:: 再退出。
-        shell: bash
-        run: |
-          set +e
-          python tools/check_coverage.py coverage.out --targets
-          code=$?
-          set -e
-          if [ "$code" -ne 0 ]; then
-            python tools/check_coverage.py coverage.out --targets 2>&1 \
-              | grep -E '^FAIL:' \
-              | while IFS= read -r line; do
-                  echo "::error title=Coverage ratchet::${line}"
-                done
-          fi
-          exit "$code"
+      - name: Coverage guard
+        # 覆盖率恢复阻断：低于基线/新包不足下限会失败；结构行数预算仍只提示。
+        run: python tools/check_coverage.py coverage.out --targets --strict
+
+      - name: Race detector
+        # 状态机/扫描槽位/缓存并发只靠普通测试发现不了数据竞争。
+        # Windows runner 没有 cgo 工具链，race 只在 Linux 跑。
+        if: runner.os == 'Linux'
+        run: go test -race -count=1 ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi
 
       - name: Version consistency
         # 不能直接写 python3：windows runner 上 python3 往往是应用商店的占位符
@@ -99,9 +90,9 @@ jobs:
         # 新增裸 URL、系统绝对路径、监听端口或手写环境变量名时直接拦住。
         run: python tools/check_hardcode.py
 
-      - name: Structure guard
-        # 单文件 600 / 单函数 60 / 单包 40 / 前端单文件 800；超限只能进白名单，
-        # 且登记行数超过 10% 也会失败（防止「进了白名单就永久豁免」）。
+      - name: Structure budget (advisory)
+        # 项目自定预算（不是语言规范）：单文件 600 / 单函数 60 / 单包 40 / 前端 800。
+        # 只提示，不阻塞；超限先评审职责，不要为了过线硬拆。
         run: python tools/check_structure.py
 
       - name: i18n guard
@@ -111,6 +102,11 @@ jobs:
       - name: Dead exports guard
         # 导出了却没有其它模块引用：tsc 的 noUnusedLocals 只管文件内部，管不到这里。
         run: python tools/check_dead_exports.py
+
+      - name: Module dependency guard
+        # LAYERS 声明每个包的层级：只允许依赖同层或更低层；
+        # 新包未声明层、依赖更高层都会失败。
+        run: python tools/check_module_deps.py
 
       - name: Release notes
         # CHANGELOG 当前版本段落必须在；发布前忘了写更新说明，用户看到的就是空白更新页。

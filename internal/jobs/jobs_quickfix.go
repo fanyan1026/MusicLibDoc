@@ -8,10 +8,11 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
-func RenamedScopeIDs(ids []string, recs []core.Obj) []string {
+func renamedScopeIDs(ids []string, recs []core.Obj) []string {
 	out := append([]string(nil), ids...)
 	for _, rec := range recs {
 		prev, next := core.Str(rec["prev_id"]), core.Str(rec["id"])
@@ -113,7 +114,7 @@ func StartQuickFix(req core.Obj) *Job {
 			j.LogC("error", "没有指定曲目、专辑或歌手范围，已拒绝全库修复", "fix_no_scope")
 		})
 	}
-	for _, t := range TrackList() {
+	for _, t := range library.Tracks.List() {
 		if len(explicit) > 0 && !core.Contains(explicit, core.Str(t["id"])) {
 			continue
 		}

@@ -1,7 +1,7 @@
 package jobs
 
 // 「扫描 → 自动刮削」这条链上还有几个入口长期是 0%：StartScan、RunAutoScrapeCycle、
-// StartWatchScan、triggerWatchAutoScrape、autoIngestReverted。它们的成功路径要联网、
+// startWatchScan、triggerWatchAutoScrape、autoIngestReverted。它们的成功路径要联网、
 // 要平台 API，但**空输入/被占用/开关关闭**这些「不该跑就别跑」的判定全在本进程内
 // 完成，而且恰恰是最容易写错的：槽位没释放会让扫描永远起不来，状态没落盘会让
 // 用户点了按钮看不到任何反馈。这里把这些判定逐个钉住。
@@ -127,7 +127,7 @@ func TestStartWatchScanWithoutConfiguredRoots(t *testing.T) {
 
 	// 事件来自已从配置里移除的目录（改配置后 inotify 还在上报）：过滤后没有
 	// 可扫的根，任务要立刻收尾并释放槽位，不能拿空根去跑一遍全库。
-	j := StartWatchScan([]string{filepath.Join(t.TempDir(), "已移出配置")})
+	j := startWatchScan([]string{filepath.Join(t.TempDir(), "已移出配置")})
 	if j == nil {
 		t.Fatal("空槽位时应当启动增量扫描")
 	}

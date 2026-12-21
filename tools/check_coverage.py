@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Go 覆盖率不倒退门禁：按包 ratchet，只拦「比基线更低」，不追求绝对阈值。
+"""Go 覆盖率预算：按包 ratchet，报告「比基线更低」，默认只提示，不追求绝对阈值。
 
 口径：`go test ./cmd/... ./internal/... -coverprofile` 的 profile 只统计「包内自测」覆盖，
 跨包调用不算（core 里很多函数显示 0%，其实被 httpapi 大量调用）。
@@ -8,13 +8,14 @@
 
 用法：
     go test ./cmd/... ./internal/... -coverprofile=coverage.out
-    python3 tools/check_coverage.py coverage.out          # 校验
-    python3 tools/check_coverage.py coverage.out --write  # 基线只降不升（跨环境取更保守值）
+    python3 tools/check_coverage.py coverage.out                    # 报告（默认只提示，不阻塞）
+    python3 tools/check_coverage.py coverage.out --strict           # 严格校验（发版前复核）
+    python3 tools/check_coverage.py coverage.out --write            # 基线只降不升（跨环境取更保守值）
     python3 tools/check_coverage.py coverage.out --write --raise-floors  # 确认要上调时
 
-新增包不能「零测试进主干」：profile 里出现但基线里没有的包必须达到
-NEW_PACKAGE_MIN 才算通过；有非测试 .go 却完全没进 profile（没有任何测试文件）
-同样失败，纯常量包在 NO_TEST_PACKAGES 里白名单说明。
+新增包不能「零测试进主干」：有非测试 .go 却完全没进 profile（没有任何测试文件）
+始终失败；新包覆盖率不足 NEW_PACKAGE_MIN 默认只提示，--strict 下失败。
+纯常量包在 NO_TEST_PACKAGES 里白名单说明。
 基线里的包在本次 profile 里消失则视为失败（要么包被删了，要么测试被删了，
 两种情况都该人工确认后 --write）。
 
@@ -22,7 +23,7 @@ NEW_PACKAGE_MIN 才算通过；有非测试 .go 却完全没进 profile（没有
 可选外部工具（`internal/cue` 需要 ffmpeg，缺了就 skip，CI 上少 11 个百分点）。
 所以基线按「各环境最小值」维护：CI 偏高照常通过，本机偏低也能提前发现。
 
-floor 与 target 分工：`packages` 是跨环境最小值，只负责拦倒退；
+floor 与 target 分工：`packages` 是跨环境最小值，负责报告倒退；
 `targets` 是「我想锁住的数字」，只告警不阻塞（加了 --targets 才校验）。
 本机明显高于 floor 的包先记 target，等 CI 也稳定到同一水平再手工改成正式 floor，
 不要拿 --raise-floors 把本机数字一次性推给所有包。
@@ -194,7 +195,12 @@ def main() -> int:
                         help="配合 --write：允许上调基线，不做跨环境取小")
     parser.add_argument("--targets", action="store_true",
                         help="额外校验 targets（只告警，不影响退出码）")
+    parser.add_argument("--strict", action="store_true",
+                        help="覆盖率低于基线时失败；发版前复核用")
+    parser.add_argument("--advisory", action="store_true",
+                        help="兼容旧参数：默认即只提示，不阻塞")
     args = parser.parse_args()
+    advisory = not args.strict
 
     module = module_path()
     packages = read_profile(Path(args.profile), module)
@@ -210,7 +216,8 @@ def main() -> int:
 
     tolerance = baseline["tolerance"]
     floors = baseline["packages"]
-    failures = []
+    hard_failures = []
+    budget_failures = []
     rows = []
 
     for pkg, (covered, total) in packages.items():
@@ -219,22 +226,22 @@ def main() -> int:
         if floor is None:
             rows.append((actual, pkg, covered, total, None))
             if actual < NEW_PACKAGE_MIN:
-                failures.append(
+                budget_failures.append(
                     f"{pkg} 是新包但覆盖率只有 {actual:.1f}%（新包下限 {NEW_PACKAGE_MIN:.0f}%）："
                     f"补测试后再 --write 收编，别让零测试的包绕过 ratchet")
             continue
         if actual + tolerance < floor:
-            failures.append(
+            budget_failures.append(
                 f"{pkg} 覆盖率 {actual:.1f}% 低于基线 {floor:.1f}%（容差 {tolerance}%，多为删了断言或漏跑测试）")
         rows.append((actual, pkg, covered, total, floor))
 
     for pkg, floor in sorted(floors.items()):
         if pkg not in packages:
-            failures.append(
+            hard_failures.append(
                 f"{pkg} 在基线里（{floor:.1f}%）但本次 profile 没有它的测试覆盖：包或测试被删了？")
 
     for pkg in sorted(source_packages() - set(packages) - NO_TEST_PACKAGES):
-        failures.append(
+        hard_failures.append(
             f"{pkg} 有 Go 源码但本次 profile 里没有任何覆盖记录（没有任何测试文件）："
             f"补测试，或确认是纯常量包后加入 tools/check_coverage.py 的 NO_TEST_PACKAGES")
 
@@ -252,14 +259,29 @@ def main() -> int:
                       f"（只告警：floor 是跨环境最小值，target 等 CI 稳定后再转正）",
                       file=sys.stderr)
 
-    if failures:
+    if budget_failures:
         print("", file=sys.stderr)
-        for f in failures:
-            print(f"FAIL: {f}", file=sys.stderr)
+        label = "提示" if advisory else "FAIL"
+        for f in budget_failures:
+            print(f"{label}: {f}", file=sys.stderr)
         print("如确属重构导致的分母变化，确认无误后运行 --write 刷新基线。", file=sys.stderr)
+        if advisory:
+            print("覆盖率预算：以上为提示，不阻塞；发版前用 --strict 复核。", file=sys.stderr)
+
+    if hard_failures:
+        print("", file=sys.stderr)
+        for f in hard_failures:
+            print(f"FAIL: {f}", file=sys.stderr)
+        print("零测试包或基线包消失不是覆盖率波动，必须补测试或 --write 确认。", file=sys.stderr)
         return 1
 
-    print(f"\n覆盖率门禁通过：{len(packages)} 个包均不低于基线（容差 {tolerance}%）")
+    if budget_failures:
+        if advisory:
+            print(f"\n覆盖率报告完成：{len(packages)} 个包，{len(budget_failures)} 项预算提示（不阻塞）")
+            return 0
+        return 1
+
+    print(f"\n覆盖率检查通过：{len(packages)} 个包均不低于基线（容差 {tolerance}%）")
     return 0
 
 

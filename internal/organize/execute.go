@@ -23,6 +23,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -207,7 +208,7 @@ func (r *execRun) statSource() bool {
 			return r.skip("organize_source_missing", "源文件已不存在："+err.Error(), core.Obj{"detail": err.Error()})
 		}
 		// 权限/IO 错误不能写成「不存在」：用户需要知道去授权待整理目录。
-		detail := store.DescribeFSAccessError(err, filepath.Dir(r.it.Src), false)
+		detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Src), false)
 		return r.skip("organize_source_unreadable", "无法读取源文件："+detail, core.Obj{"detail": detail})
 	}
 	if before.IsDir() {
@@ -249,7 +250,7 @@ func (r *execRun) checkTarget() bool {
 	}
 	// stat 失败不等于目标不存在：EACCES/EPERM/EIO 时继续落位，Unix 上
 	// os.Rename 会直接覆盖一个实际存在的目标文件，违背「默认绝不覆盖」。
-	detail := store.DescribeFSAccessError(err, r.it.Dst, false)
+	detail := storage.DescribeFSAccessError(err, r.it.Dst, false)
 	return r.fail("organize_target_stat_failed", "无法确认目标文件是否存在，未落位："+detail, core.Obj{"detail": detail})
 }
 
@@ -266,12 +267,12 @@ func (r *execRun) checkRoot() bool {
 // 中间文件用随机后缀：复制期间任何失败都只删自己，不碰目标位置。
 func (r *execRun) makePart() bool {
 	if err := os.MkdirAll(r.it.DstDir, 0o755); err != nil { // #nosec G301 -- 同上：整理出来的目标目录要给播放器读
-		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+		detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
 		return r.fail("organize_mkdir_failed", "创建目标目录失败："+detail, core.Obj{"detail": detail})
 	}
 	part, perr := reservePartPath(r.it.Dst)
 	if perr != nil {
-		detail := store.WrapDirWriteErrorDir(perr, r.it.DstDir).Error()
+		detail := storage.WrapDirWriteErrorDir(perr, r.it.DstDir).Error()
 		return r.fail("organize_temp_create_failed", "创建中间文件失败："+detail, core.Obj{"detail": detail})
 	}
 	r.part = part
@@ -280,10 +281,10 @@ func (r *execRun) makePart() bool {
 		var se *srcReadError
 		if errors.As(err, &se) {
 			// 源文件读不了和「目标目录不可写」修法完全不同，必须分开说。
-			detail := store.DescribeFSAccessError(se.err, filepath.Dir(r.it.Src), false)
+			detail := storage.DescribeFSAccessError(se.err, filepath.Dir(r.it.Src), false)
 			return r.fail("organize_source_read_failed", "读取源文件失败："+detail, core.Obj{"detail": detail})
 		}
-		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+		detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
 		return r.fail("organize_copy_failed", "复制失败："+detail, core.Obj{"detail": detail})
 	}
 	partInfo, err := os.Stat(part)
@@ -324,13 +325,13 @@ func (r *execRun) commit() bool {
 		return false
 	}
 	if r.targetExists {
-		if err := os.Rename(r.part, r.it.Dst); err != nil {
+		if err := publishOverwrite(r.part, r.it.Dst); err != nil {
 			_ = os.Remove(r.part)
 			rolledBack := true
 			if r.backup != "" {
 				// 新文件没就位，把旧文件放回去，目标位置不能空着。
 				// 回滚也可能失败（跨设备、权限、目标被新建），下面要把备份路径告诉用户。
-				if rbErr := os.Rename(r.backup, r.it.Dst); rbErr != nil {
+				if rbErr := restoreOverwrite(r.backup, r.it.Dst); rbErr != nil {
 					rolledBack = false
 				}
 			}
@@ -338,7 +339,7 @@ func (r *execRun) commit() bool {
 			if _, statErr := os.Stat(r.it.Dst); statErr == nil {
 				return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), core.Obj{"detail": err.Error()})
 			}
-			detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+			detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
 			params := core.Obj{"detail": detail}
 			msg := "提交失败：" + detail
 			if !rolledBack {
@@ -356,7 +357,7 @@ func (r *execRun) commit() bool {
 				return r.skip("organize_target_appeared", "提交前目标已出现（可能是别的进程刚写入），未覆盖", nil)
 			}
 			_ = os.Remove(r.part)
-			detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+			detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
 			return r.fail("organize_commit_failed", "提交失败："+detail, core.Obj{"detail": detail})
 		}
 	}
@@ -382,12 +383,12 @@ func (r *execRun) backupOld() bool {
 	backup, berr := backupPath(r.it.Dst)
 	if berr != nil {
 		_ = os.Remove(r.part)
-		detail := store.WrapDirWriteErrorDir(berr, r.it.DstDir).Error()
+		detail := storage.WrapDirWriteErrorDir(berr, r.it.DstDir).Error()
 		return r.fail("organize_backup_name_failed", "创建旧文件备份名失败："+detail, core.Obj{"detail": detail})
 	}
 	if linked, lerr := linkBackup(r.it.Dst, backup); lerr != nil {
 		_ = os.Remove(r.part)
-		detail := store.WrapDirWriteErrorDir(lerr, r.it.DstDir).Error()
+		detail := storage.WrapDirWriteErrorDir(lerr, r.it.DstDir).Error()
 		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, core.Obj{"detail": detail})
 	} else if linked {
 		r.backup = backup
@@ -395,7 +396,7 @@ func (r *execRun) backupOld() bool {
 	}
 	if err := os.Rename(r.it.Dst, backup); err != nil {
 		_ = os.Remove(r.part)
-		detail := store.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+		detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
 		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, core.Obj{"detail": detail})
 	}
 	r.backup = backup
@@ -419,7 +420,7 @@ func (r *execRun) deleteSource() {
 		return
 	}
 	if err := os.Remove(r.it.Src); err != nil {
-		detail := store.DescribeFSAccessError(err, filepath.Dir(r.it.Src), true)
+		detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Src), true)
 		r.out.note("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, core.Obj{"detail": detail})
 	}
 	// 歌词源跟着音频一起清掉；封面是整张专辑共用的，别删——

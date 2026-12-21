@@ -1,0 +1,107 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+func TestAlbumMetaUpdatesAndTarget(t *testing.T) {
+	track := core.Obj{"id": "t1", "album": "旧专辑", "album_artist_tag": "旧艺人",
+		"title": "旧标题", "artist": "旧歌手", "track_no": "1"}
+	req := AlbumMetaEditRequest{AlbumName: "新专辑", AlbumArtist: "新艺人"}
+	updates, cover, ovAlbum, ovArtist, fail := AlbumMetaUpdates(track, nil, false, req)
+	if fail != nil || len(cover) != 0 || ovAlbum || ovArtist {
+		t.Fatalf("整张更新不应有覆盖标记：%v %v %v %v", cover, ovAlbum, ovArtist, fail)
+	}
+	if updates["album"] != "新专辑" || updates["album_artist"] != "新艺人" {
+		t.Fatalf("整张更新不对：%v", updates)
+	}
+	ov := core.Obj{"title": "新标题", "artist": "新歌手", "album": "覆盖专辑",
+		"album_artist": "覆盖艺人", "track_no": "02"}
+	updates, _, ovAlbum, ovArtist, fail = AlbumMetaUpdates(track, ov, true, AlbumMetaEditRequest{})
+	if fail != nil || !ovAlbum || !ovArtist {
+		t.Fatalf("单曲覆盖标记不对：%v %v %v", ovAlbum, ovArtist, fail)
+	}
+	for k, v := range map[string]string{"title": "新标题", "artist": "新歌手", "album": "覆盖专辑", "album_artist": "覆盖艺人", "track": "02"} {
+		if updates[k] != v {
+			t.Fatalf("updates[%s]=%q，期望 %q（%v）", k, updates[k], v, updates)
+		}
+	}
+	recs := []core.Obj{{"album_id": "a"}, {"album_id": "b"}, {"album_id": "b"}}
+	if got := AlbumMetaTargetID(recs, "a"); got != "b" {
+		t.Fatalf("AlbumMetaTargetID=%q，期望 b", got)
+	}
+	if got := AlbumMetaTargetID(nil, "old"); got != "old" {
+		t.Fatalf("空集合应保留旧 id：%q", got)
+	}
+	if got := FirstFieldForAlbum(recs, "a", "album_name"); got != "" {
+		t.Fatalf("没有字段时应为空：%q", got)
+	}
+}
+
+func TestAlbumMetaLockAndFallback(t *testing.T) {
+	meta := core.Obj{}
+	if ApplyAlbumTagLock(meta, core.Obj{}) {
+		t.Fatal("缺省不应改 meta")
+	}
+	if !ApplyAlbumTagLock(meta, core.Obj{"tag_locked": true}) || meta["tag_locked"] != true {
+		t.Fatalf("加锁失败：%v", meta)
+	}
+	if !ApplyAlbumTagLock(meta, core.Obj{"tag_locked": false}) {
+		t.Fatal("解锁应报告变化")
+	}
+	if _, had := meta["tag_locked"]; had {
+		t.Fatalf("解锁后仍有 tag_locked：%v", meta)
+	}
+	res := AlbumMetaEditResult{Recs: []core.Obj{{"album_id": "new", "album_name": "新名", "album_artist": "新艺人"}},
+		OvAlbumChanged: true, OvArtistChanged: true}
+	meta = core.Obj{}
+	ApplyOverrideMetaFallback(meta, AlbumMetaEditRequest{}, res, "new")
+	if core.Str(meta["name"]) != "新名" || core.Str(meta["artist"]) != "新艺人" {
+		t.Fatalf("override 兜底不对：%v", meta)
+	}
+}
+
+func TestDecodeCoverRawAndAlbumMetaOne(t *testing.T) {
+	if b, fail := DecodeCoverRaw(""); b != nil || fail != nil {
+		t.Fatalf("空封面应返回 nil,nil：%v %v", b, fail)
+	}
+	if _, fail := DecodeCoverRaw("不是 base64"); fail == nil || fail.Code != "cover_invalid_base64" {
+		t.Fatalf("非法 base64 应失败：%#v", fail)
+	}
+	if _, fail := DecodeCoverRaw("data:image/jpeg;base64,"); fail == nil || fail.Code != "cover_empty" {
+		t.Fatalf("空图应失败：%#v", fail)
+	}
+	if _, fail := DecodeCoverRaw("data:image/jpeg;base64," + strings.Repeat("A", 16)); fail == nil {
+		t.Fatalf("无效图应失败：%#v", fail)
+	}
+	out := AlbumMetaOne(core.Obj{"id": "t1"}, AlbumMetaEditRequest{})
+	if !out.Skipped || out.Fail != nil {
+		t.Fatalf("无改动应 skip：%#v", out)
+	}
+	out = AlbumMetaOne(core.Obj{"id": "t1", "tag_writable": false},
+		AlbumMetaEditRequest{Overrides: map[string]core.Obj{"t1": {"title": "新"}}})
+	if out.Fail == nil || out.Fail.Code != "tags_unsupported_format" {
+		t.Fatalf("不可写应失败：%#v", out)
+	}
+}
+
+func TestAlbumMetaResultCollect(t *testing.T) {
+	res := NewAlbumMetaEditResult(1)
+	var pins TagPins
+	called := false
+	res.CollectOne(core.Obj{"id": "t1"}, AlbumMetaOneOut{Rec: core.Obj{"id": "t1"}, Pin: func() { called = true }, TagsChanged: true}, &pins)
+	if !res.TagsChanged || len(res.Recs) != 1 || len(res.Bases) != 1 {
+		t.Fatalf("成功结果记账不对：%#v", res)
+	}
+	pins.Release()
+	if !called {
+		t.Fatal("pin 未执行")
+	}
+	res.CollectOne(core.Obj{"name": "坏"}, AlbumMetaOneOut{Fail: &TagEditFail{Code: "x", Msg: "失败"}}, &pins)
+	if len(res.Failed) != 1 || len(res.FailedItems) != 1 {
+		t.Fatalf("失败记账不对：%#v", res)
+	}
+}

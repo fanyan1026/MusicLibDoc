@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""跑 Go 全量测试并顺带过覆盖率 ratchet（一条命令，Windows/POSIX 都可用）。
+"""跑 Go 全量测试并生成覆盖率报告（一条命令，Windows/POSIX 都可用）。
 
 为什么不是直接在 npm script 里写 `go test ... $(go list ... | grep -v node_modules)`：
 Windows 上 npm 用 cmd.exe，没有 `$( )` 也没有 grep，同一条命令写不通用。这里用
@@ -11,7 +11,8 @@ Python 拼参数，`npm run check:go` 与 CI 的 bash 版本行为一致。
 只是兜底，防止以后有人把 go.mod 目录下别的东西挂进这两棵树。
 
 用法：
-    python tools/run_go_coverage.py            # 跑测试 + 覆盖率门禁（targets 只告警）
+    python tools/run_go_coverage.py            # 跑测试 + 覆盖率报告（默认只提示，不阻塞）
+    python tools/run_go_coverage.py --strict   # 覆盖率低于基线时失败（发版前复核）
     python tools/run_go_coverage.py --write    # 顺便刷新基线（默认只降不升，跨环境取小）
 """
 from __future__ import annotations
@@ -57,6 +58,9 @@ def main() -> int:
         args.append("--targets")
     if "--write" in sys.argv:
         args.append("--write")
+    elif "--strict" in sys.argv:
+        # 日常跑测试默认只报告覆盖率变化；发版前用 --strict 复核。
+        args.append("--strict")
     return subprocess.run(args, cwd=ROOT).returncode
 
 

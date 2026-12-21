@@ -95,14 +95,7 @@ func RetryFailedJob(id string) (*Job, error) {
 		return j, nil
 	}
 	if old.Kind == "resolve" {
-		if len(albums) == 0 {
-			return nil, core.NewAppError("job_no_failed_albums", "这个任务没有可重试的失败专辑", nil)
-		}
-		req := core.CloneObj(old.Request)
-		req["album_ids"] = core.ToAnySlice(albums)
-		delete(req, "ids")
-		req["title"] = "重试失败项"
-		return StartResolve(req, "重试失败项"), nil
+		return retryResolve(old, albums)
 	}
 	return nil, core.NewAppError("job_retry_unsupported", "当前任务类型不支持失败项重试", nil)
 }
@@ -138,4 +131,21 @@ func ResumeJob(id string) (*Job, error) {
 		return j, nil
 	}
 	return nil, core.NewAppError("job_resume_unsupported", "这个任务类型没有可继续的步骤", nil)
+}
+
+// retryResolve 重提专辑匹配的失败项。StartResolve 现在也有入队上限，
+// 达到上限时必须转成明确错误，不能返回 (nil,nil) 让 HTTP 层解引用空任务。
+func retryResolve(old *Job, albums []string) (*Job, error) {
+	if len(albums) == 0 {
+		return nil, core.NewAppError("job_no_failed_albums", "这个任务没有可重试的失败专辑", nil)
+	}
+	req := core.CloneObj(old.Request)
+	req["album_ids"] = core.ToAnySlice(albums)
+	delete(req, "ids")
+	req["title"] = "重试失败项"
+	j := StartResolve(req, "重试失败项")
+	if j == nil {
+		return nil, core.NewAppError("job_resolve_busy", "专辑匹配排队过多，请稍后再重试失败项", nil)
+	}
+	return j, nil
 }

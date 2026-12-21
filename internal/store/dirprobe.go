@@ -16,9 +16,6 @@ package store
 // 任何轮询接口。
 
 import (
-	"errors"
-	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -28,9 +25,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-)
 
-const dirProbeFilePrefix = ".mld-write-test-"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
+)
 
 // DirProbeFailure 记录一个不可访问的目录及可执行的中文原因。
 type DirProbeFailure struct {
@@ -66,186 +63,27 @@ var (
 	dirProbeStartMu sync.Mutex
 )
 
-// CheckDirAccess 单点检查目录能否读取（扫描需要）或写入（整理/写标签需要）。
-// needWrite 会建一个临时文件再删除；只应在任务启动、保存新增目录、手动体检时调用。
-func CheckDirAccess(dir string, needWrite bool) error {
-	dir = strings.TrimSpace(dir)
-	if dir == "" {
-		return fmt.Errorf("目录为空")
-	}
-	st, err := os.Stat(dir)
-	if err != nil {
-		return err
-	}
-	if !st.IsDir() {
-		return fmt.Errorf("路径不是目录")
-	}
-	// 只验证「能不能列出内容」：不能把整个目录条目表读进内存。
-	// 大单根库（几万个专辑目录）用 os.ReadDir 会在扫描启动瞬间分配一整份切片。
-	d, err := os.Open(dir) // #nosec G304 -- dir 来自配置的音乐根，只做一次只读列举
-	if err != nil {
-		return err
-	}
-	_, rerr := d.Readdirnames(1)
-	_ = d.Close()
-	if rerr != nil && !errors.Is(rerr, io.EOF) {
-		return rerr
-	}
-	if !needWrite {
-		return nil
-	}
-	f, err := os.CreateTemp(dir, dirProbeFilePrefix+"*")
-	if err != nil {
-		return err
-	}
-	name := f.Name()
-	_ = f.Close() // 只读探测句柄，关闭失败不影响探测结果
-	// 删除失败不能一律当成功：飞牛的 ACL 可能允许「新建」但不允许「删除/改名」，
-	// 这时体检说「可写」, got 封面落盘、整理改名照样失败，用户会以为权限已修好。
-	// EBUSY 之类（杀毒/索引临时占用）不改变权限结论，只记日志。
-	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		// 这个文件删不掉就只能留在用户目录里，必须把完整路径写进日志：
-		// 体检界面只显示目录级原因，不写这里的话修好 ACL 后没人知道还有残留。
-		Logf("WARN", "Failed to delete the write-probe temporary file (can be cleaned manually): "+name+" "+err.Error())
-		if errors.Is(err, fs.ErrPermission) || isReadOnlyFS(err) || isPermissionText(err) {
-			// 只读挂载走 EROFS 提示；权限类再区分「能建不能删」，给出要勾的 ACL 项。
-			if isReadOnlyFS(err) {
-				return err
-			}
-			return &dirDeleteDeniedError{err: err}
-		}
-	}
-	return nil
-}
-
-// isPermissionText 兜底识别不带 errno 的权限错误：标签库/歌词库有时只返回
-// errors.New("permission denied")，没有 *os.PathError，无法用 errors.Is 判断。
-// 不识别的话，用户只能看到裸的 permission denied，拿不到目录和授权位置。
-func isPermissionText(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	for _, s := range []string{"permission denied", "access is denied", "operation not permitted"} {
-		if strings.Contains(msg, s) {
-			return true
-		}
-	}
-	return false
-}
-
-// dirDeleteDeniedError 标记「目录允许新建，但删除探测文件被拒」。
-// 飞牛的 ACL 把「删除自身 / 删除子文件夹及文件」和创建分开授权（官方文档明确
-// 支持「可上传但不可删除」），这种目录对我们其实不可写：原子写封面要 rename
-// 覆盖、整理要移除源文件、失败回滚要删临时文件。带上标记是为了给出可照做的提示。
-type dirDeleteDeniedError struct{ err error }
-
-func (e *dirDeleteDeniedError) Error() string { return e.err.Error() }
-func (e *dirDeleteDeniedError) Unwrap() error { return e.err }
-
-// isDeleteDenied 判断是否为「能建不能删」的 ACL 场景。
-func isDeleteDenied(err error) bool {
-	var d *dirDeleteDeniedError
-	return errors.As(err, &d)
-}
-
-// DescribeFSAccessError 把底层 errno 翻译成管理员能直接照做的中文提示。
-// EROFS（存储池只读）与 EACCES/EPERM（ACL 没授权）修法不同，必须分开说。
-func DescribeFSAccessError(err error, dir string, needWrite bool) string {
-	if err == nil {
-		return ""
-	}
-	action := "读取"
-	if needWrite {
-		action = "写入"
-	}
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return "目录不存在：" + dir + "（存储池未挂载或路径填错）"
-	case isReadOnlyFS(err):
-		return dir + " 所在存储池当前为只读挂载（EROFS），应用无法" + action +
-			"；请检查飞牛存储池状态（是否降级/写保护）后重试"
-	case isDeleteDenied(err):
-		// 按飞牛官方术语给出要勾的项：只给「授权该目录」会让人反复重试仍失败。
-		return dir + " 允许新建文件但禁止删除/改名（ACL 缺少删除权限）；请到飞牛「设置 → 应用 → 乐库医生 → 访问权限」勾选「删除自身」「删除子文件夹及文件」，或直接改为「读写」后重试"
-	case errors.Is(err, fs.ErrPermission) || isPermissionText(err):
-		return "应用账号无权" + action + " " + dir +
-			"。请到飞牛「设置 → 应用 → 乐库医生 → 访问权限」授权该目录后重试"
-	default:
-		return "无法" + action + " " + dir + "：" + err.Error()
-	}
-}
-
-// dirWriteError 让 WrapDirWriteError 幂等：底层（如 store.AtomicWrite）已经
-// 包过一层授权提示时，任务层再包不会叠出两段完全相同的文案。
-type dirWriteError struct {
-	msg string
-	err error
-}
-
-func (e *dirWriteError) Error() string { return e.msg + ": " + e.err.Error() }
-func (e *dirWriteError) Unwrap() error { return e.err }
-
-// WrapDirWriteError 给写盘错误补上「哪个目录、哪种权限、怎么修」的上下文；
-// 与权限无关的错误原样返回。保留 %w，调用方仍可用 errors.Is 判断根因。
-// path 是文件路径，提示里用它的父目录。
-func WrapDirWriteError(err error, path string) error {
-	return WrapDirWriteErrorDir(err, filepath.Dir(path))
-}
-
-// WrapDirWriteErrorDir 与 WrapDirWriteError 相同，但 dir 本身就是出错的目录。
-// 目录场景（MkdirAll、目录 rename、sidecar 复制）必须用它，否则提示会指到
-// 上一级目录，用户按提示授权也修不好。
-func WrapDirWriteErrorDir(err error, dir string) error {
-	if err == nil {
-		return nil
-	}
-	var already *dirWriteError
-	if errors.As(err, &already) {
-		return err
-	}
-	if !errors.Is(err, fs.ErrPermission) && !isReadOnlyFS(err) && !isPermissionText(err) {
-		return err
-	}
-	return &dirWriteError{msg: DescribeFSAccessError(err, dir, true), err: err}
-}
-
-// CheckMusicRoots 在任务启动时检查一组根目录，把所有失败原因合并成一条提示。
-// needWrite=false 用于扫描（只需要读），true 用于整理/写标签。
-func CheckMusicRoots(dirs []string, needWrite bool) error {
-	var msgs []string
-	for _, d := range dirs {
-		if strings.TrimSpace(d) == "" {
-			continue
-		}
-		if err := CheckDirAccess(d, needWrite); err != nil {
-			msgs = append(msgs, DescribeFSAccessError(err, d, needWrite))
-		}
-	}
-	if len(msgs) == 0 {
-		return nil
-	}
-	return fmt.Errorf("%s", strings.Join(msgs, "；"))
-}
+// probeLogf 把探测残留交给业务日志；storage 包本身不依赖日志实现。
+func probeLogf(msg string) { Logf("WARN", msg) }
 
 // probeOneRootFull 完整体检一个音乐根：根 + 全部子目录，不设数量上限。
 func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 	p := DirProbe{Dir: root}
-	if err := CheckDirAccess(root, false); err != nil {
-		p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: DescribeFSAccessError(err, root, false)})
+	if h := storage.ProbeWithLog(root, false, probeLogf); !h.OK() {
+		p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: h.Message(false)})
 		p.At = time.Now().Format("2006-01-02 15:04:05")
 		return p
 	}
 	p.Readable = true
 	dirProbeChecked.Add(1)
-	if err := CheckDirAccess(root, true); err != nil {
-		p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: DescribeFSAccessError(err, root, true)})
+	if h := storage.ProbeWithLog(root, true, probeLogf); !h.OK() {
+		p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: h.Message(true)})
 	} else {
 		p.Writable = true
 	}
 	p.Checked = 1
 
-	// 音乐根允许配成软链（如 /mnt/music -> 真实池目录）。CheckDirAccess 走 os.Stat
+	// 音乐根允许配成软链（如 /mnt/music -> 真实池目录）。目录探测走 os.Stat
 	// 会跟随软链，但 WalkDir 不跟随，直接遍历软链根只会得到「1 directories、全绿」的假结论。
 	// 这里按真实路径遍历，报告时再把前缀换回用户配置的路径。
 	walkRoot := root
@@ -286,7 +124,7 @@ func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 			// 子目录不可读本身就是要报的问题：静默跳过会让体检全绿，
 			// 而扫描/写歌词仍在该目录失败。计入 Failed 并跳过整棵子树。
 			if d == nil || d.IsDir() {
-				p.Failed = append(p.Failed, DirProbeFailure{Dir: display(path), Reason: DescribeFSAccessError(err, display(path), false)})
+				p.Failed = append(p.Failed, DirProbeFailure{Dir: display(path), Reason: storage.DescribeFSAccessError(err, display(path), false)})
 				return fs.SkipDir
 			}
 			return nil
@@ -305,13 +143,15 @@ func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 		if dirProbeCancel.Load() {
 			break
 		}
-		// 计数放在真正 CheckDirAccess 之后：录取目录时先加会让取消/中途失败
+		// 计数放在真正 Probe 之后：录取目录时先加会让取消/中途失败
 		// 时前端「已探测 N 个」大于实际检查数，看起来像体检漏跑。
-		err := CheckDirAccess(path, true)
+		h := storage.ProbeWithLog(path, true, probeLogf)
 		p.Checked++
 		dirProbeChecked.Add(1)
-		if err != nil {
-			p.Failed = append(p.Failed, DirProbeFailure{Dir: display(path), Reason: DescribeFSAccessError(err, display(path), true)})
+		if !h.OK() {
+			// display(path) 把软链根的真实路径换回用户配置的逻辑路径，
+			// 否则体检结果会显示 /vol2/pool/...，用户按提示授权找不到目录。
+			p.Failed = append(p.Failed, DirProbeFailure{Dir: display(path), Reason: storage.DescribeFSAccessError(h.Err, display(path), true)})
 		}
 	}
 	p.At = time.Now().Format("2006-01-02 15:04:05")

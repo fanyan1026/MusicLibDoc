@@ -1,7 +1,7 @@
 package jobs
 
 // 本地歌词预览/终处理与核对预览的单条分支。这三处决定「本地歌词要不要被覆盖」，
-// 之前 0%：FinalizeLocalLyric 是整库批量终处理的唯一写入口，路径校验写错就可能
+// 之前 0%：finalizeLocalLyric 是整库批量终处理的唯一写入口，路径校验写错就可能
 // 改到库外的任意文本文件。
 
 import (
@@ -73,7 +73,7 @@ func TestFinalizeLocalLyric(t *testing.T) {
 	opt := core.LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: true}
 
 	// dryRun：内容会变（补元数据）但文件必须原样
-	changed, err := FinalizeLocalLyric(track, opt, true)
+	changed, err := finalizeLocalLyric(track, opt, true)
 	if err != nil {
 		t.Fatalf("预检失败：%v", err)
 	}
@@ -86,7 +86,7 @@ func TestFinalizeLocalLyric(t *testing.T) {
 	}
 
 	// 真写：落盘后内容变化
-	if changed, err = FinalizeLocalLyric(track, opt, false); err != nil || !changed {
+	if changed, err = finalizeLocalLyric(track, opt, false); err != nil || !changed {
 		t.Fatalf("写盘失败：changed=%v err=%v", changed, err)
 	}
 	raw, _ = os.ReadFile(lrc)
@@ -94,12 +94,12 @@ func TestFinalizeLocalLyric(t *testing.T) {
 		t.Fatal("写盘后内容应已变化")
 	}
 	// 再跑一次：已经标准化过，不应再报变化（避免无谓写盘刷新 mtime）
-	if changed, err := FinalizeLocalLyric(track, opt, false); err != nil || changed {
+	if changed, err := finalizeLocalLyric(track, opt, false); err != nil || changed {
 		t.Fatalf("幂等失败：changed=%v err=%v", changed, err)
 	}
 
 	// 没有 lrc_path → 什么都不做
-	if changed, err := FinalizeLocalLyric(core.Obj{"path": audio}, opt, false); err != nil || changed {
+	if changed, err := finalizeLocalLyric(core.Obj{"path": audio}, opt, false); err != nil || changed {
 		t.Fatalf("没有歌词路径应直接返回：changed=%v err=%v", changed, err)
 	}
 
@@ -109,7 +109,7 @@ func TestFinalizeLocalLyric(t *testing.T) {
 	if err := os.WriteFile(outsideLrc, []byte("[00:01.00]越界"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := FinalizeLocalLyric(core.Obj{"path": audio, "lrc_path": outsideLrc}, opt, false); err == nil {
+	if _, err := finalizeLocalLyric(core.Obj{"path": audio, "lrc_path": outsideLrc}, opt, false); err == nil {
 		t.Fatal("库外歌词必须拒绝写入")
 	}
 }

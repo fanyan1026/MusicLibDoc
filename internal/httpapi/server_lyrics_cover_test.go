@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -44,7 +44,7 @@ func lrcFixture(t *testing.T, name, lrc string) (trackID, dir string) {
 		}
 		rec["lrc_path"] = p
 	}
-	if err := jobs.SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	// 内存曲库跨用例共享：用例结束后删掉，避免后面按曲目遍历的任务
@@ -103,7 +103,7 @@ func TestLrcSaveDryRunThenCommit(t *testing.T) {
 	if !strings.Contains(string(raw), "hello") {
 		t.Fatalf("歌词内容不对：%q", raw)
 	}
-	got := jobs.TrackByID(tid)
+	got := library.Tracks.Get(tid)
 	if core.Str(got["lrc_path"]) != lrcPath {
 		t.Fatalf("lrc_path 没落库：%v", got["lrc_path"])
 	}
@@ -220,15 +220,15 @@ func TestLrcOffsetFoldsAndGuards(t *testing.T) {
 	if !strings.Contains(string(raw), "[00:01.50]") {
 		t.Fatalf("时间戳没折算：%q", raw)
 	}
-	if got := jobs.TrackByID(tid); editedAt(got) <= 0 {
+	if got := library.Tracks.Get(tid); editedAt(got) <= 0 {
 		t.Fatalf("偏移也算手动改动，应记 edited_at：%v", got["edited_at"])
 	}
 
 	// 上界：给了时长之后，往后推太多要拒绝。必须在换音乐目录之前做，
 	// 因为下面重新造 fixture 会把配置里的 music_dirs 换掉，旧曲目会变成库外路径。
-	cur := jobs.TrackByID(tid)
+	cur := library.Tracks.Get(tid)
 	cur["duration"] = float64(4)
-	if err := jobs.SaveTrackBatch([]core.Obj{cur}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{cur}, nil); err != nil {
 		t.Fatal(err)
 	}
 	rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, core.Obj{

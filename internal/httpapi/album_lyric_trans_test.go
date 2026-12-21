@@ -12,6 +12,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -32,7 +33,7 @@ func lyricSaveFixture(t *testing.T, name string, staleTrans interface{}) (core.O
 	// 曲目 id 必须用扫描侧推导值：applyLyricSave 走 RecheckTrack，复检结果按
 	// TrackID(path) 重建 id，手写的 id 会落成一条对不上的幽灵记录。
 	rec := core.Obj{"id": scan.TrackID(audio), "name": "歌", "path": audio, "lrc_trans": staleTrans}
-	if err := jobs.SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	return rec, core.CopyObj(rec), store.LoadConfig()
@@ -55,9 +56,9 @@ func TestApplyLyricSaveRefreshesTransFlag(t *testing.T) {
 			j := jobs.NewJob("写入歌词", "save")
 			j.SetTotal(1)
 			hit := &core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: c.hit}
-			applyLyricSave(j, tid, rec, base, hit, false, cfg, core.LyricWriteOptions{})
+			jobs.ApplyLyricSave(j, tid, rec, base, hit, false, cfg, core.LyricWriteOptions{})
 
-			got := jobs.TrackByID(tid)
+			got := library.Tracks.Get(tid)
 			if got == nil {
 				t.Fatal("曲目记录丢了")
 			}
@@ -76,11 +77,11 @@ func TestApplyLyricSaveDryRunKeepsRecordClean(t *testing.T) {
 	tid := core.Str(rec["id"])
 	j := jobs.NewJob("写入歌词", "save")
 	j.SetTotal(1)
-	applyLyricSave(j, tid, rec, base,
+	jobs.ApplyLyricSave(j, tid, rec, base,
 		&core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: false}, true, cfg, core.LyricWriteOptions{})
 
-	if v, ok := jobs.TrackByID(tid)["lrc_trans"].(bool); !ok || !v {
-		t.Fatalf("预检不该改曲库里的来源标记：%v", jobs.TrackByID(tid)["lrc_trans"])
+	if v, ok := library.Tracks.Get(tid)["lrc_trans"].(bool); !ok || !v {
+		t.Fatalf("预检不该改曲库里的来源标记：%v", library.Tracks.Get(tid)["lrc_trans"])
 	}
 }
 
@@ -91,9 +92,9 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 	tid := core.Str(rec["id"])
 	j := jobs.NewJob("写入歌词", "save")
 	j.SetTotal(1)
-	applyNoTimelineLyric(j, tid, rec, core.CopyObj(rec), false, cfg)
+	jobs.ApplyNoTimelineLyric(j, tid, rec, core.CopyObj(rec), false, cfg)
 
-	got := jobs.TrackByID(tid)
+	got := library.Tracks.Get(tid)
 	if got == nil {
 		t.Fatal("曲目记录丢了")
 	}

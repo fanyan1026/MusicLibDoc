@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
@@ -21,8 +22,8 @@ var (
 	vTimeTagRe = regexp.MustCompile(`\[[^\]]*\]`)
 )
 
-// VerifyBodyText 把 LRC 或纯正文统一成「一句一行」。
-func VerifyBodyText(text string) string {
+// verifyBodyText 把 LRC 或纯正文统一成「一句一行」。
+func verifyBodyText(text string) string {
 	p := core.ParseText(text)
 	if len(p.Entries) > 0 {
 		lines := make([]string, 0, len(p.Entries))
@@ -43,8 +44,8 @@ func VerifyBodyText(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// VerifyNormBody 比对用归一化：只留汉字/字母/数字。
-func VerifyNormBody(text string) string {
+// verifyNormBody 比对用归一化：只留汉字/字母/数字。
+func verifyNormBody(text string) string {
 	return strings.Join(vKeepRe.FindAllString(strings.ToLower(core.ToSimplified(text)), -1), "")
 }
 
@@ -53,7 +54,7 @@ func VerifyNormBody(text string) string {
 // parseText 解析，否则永远得到 0 行，整首歌会被误判成纯音乐。
 func VerifyLyricLines(text string) []string {
 	var out []string
-	for _, ln := range strings.Split(VerifyBodyText(text), "\n") {
+	for _, ln := range strings.Split(verifyBodyText(text), "\n") {
 		t := strings.TrimSpace(ln)
 		if t == "" || core.IsCreditLine(t) || vInstrRe.MatchString(t) {
 			continue
@@ -63,7 +64,7 @@ func VerifyLyricLines(text string) []string {
 	return out
 }
 
-func Bigrams(s string) map[string]bool {
+func bigrams(s string) map[string]bool {
 	out := map[string]bool{}
 	r := core.Runes(s)
 	if len(r) == 0 {
@@ -81,15 +82,15 @@ func Bigrams(s string) map[string]bool {
 
 // LyricSimilarityPy 等价 verify.similarity：字符二元组交集 / min(两组大小)。
 func LyricSimilarityPy(a, b string) float64 {
-	na := VerifyNormBody(VerifyBodyText(a))
-	nb := VerifyNormBody(VerifyBodyText(b))
+	na := verifyNormBody(verifyBodyText(a))
+	nb := verifyNormBody(verifyBodyText(b))
 	if na == "" || nb == "" {
 		return 0.0
 	}
 	if na == nb {
 		return 1.0
 	}
-	ba, bb := Bigrams(na), Bigrams(nb)
+	ba, bb := bigrams(na), bigrams(nb)
 	inter := 0
 	for k := range ba {
 		if bb[k] {
@@ -108,31 +109,31 @@ func LyricSimilarityPy(a, b string) float64 {
 
 // BodyMentionsPy 正文里出现过某个词（歌名/歌手）→ 加分。
 func BodyMentionsPy(text, word string) bool {
-	w := VerifyNormBody(word)
+	w := verifyNormBody(word)
 	if w == "" || len(core.Runes(w)) < 2 {
 		return false
 	}
-	return strings.Contains(VerifyNormBody(VerifyBodyText(text)), w)
+	return strings.Contains(verifyNormBody(verifyBodyText(text)), w)
 }
 
 func ReadVerifyBody(rec core.Obj) string {
 	p := core.Str(rec["lrc_path"])
-	if p == "" || !TrackLrcPathOK(rec) {
+	if p == "" || !library.Tracks.LrcPathOK(rec) {
 		return ""
 	}
 	raw, err := core.ReadRaw(p)
 	if err != nil {
 		return ""
 	}
-	return VerifyBodyText(core.DetectEncoding(raw).Text)
+	return verifyBodyText(core.DetectEncoding(raw).Text)
 }
 
-func PyRound(x float64) int {
+func pyRound(x float64) int {
 	return int(math.RoundToEven(x))
 }
 
-// CheckTrack 等价 verify.check_track（含 status/detail 文案）。
-func CheckTrack(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64) core.Obj {
+// checkTrack 等价 verify.check_track（含 status/detail 文案）。
+func checkTrack(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64) core.Obj {
 	id, name := core.Str(rec["id"]), core.Str(rec["name"])
 	base := func(status, detail string, sim float64, source string) core.Obj {
 		return core.Obj{"id": id, "name": name, "status": status, "detail": detail,
@@ -212,7 +213,7 @@ func CheckTrack(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64
 	if best == nil {
 		return base("unknown", fmt.Sprintf("平台没有找到带时间轴的匹配歌词（或匹配度不足 %d）", minScore), 0, "")
 	}
-	pct := PyRound(best.sim * 100)
+	pct := pyRound(best.sim * 100)
 	if best.sim < low {
 		return base("wrong", fmt.Sprintf("与平台歌词「%s」（%s）相似度仅 %d%%，很可能不是这首歌的歌词",
 			best.title, best.source, pct), best.sim, best.source)

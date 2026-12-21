@@ -14,6 +14,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -140,7 +141,7 @@ type regionStats struct {
 }
 
 // rows 逐条组装展示行，同时统计未映射、内置清单与来源分布。
-func (v *regionView) rows(cache map[string]organize.RegionEntry, keys []string) ([]core.Obj, regionStats) {
+func (v *regionView) rows(cache map[string]seed.RegionEntry, keys []string) ([]core.Obj, regionStats) {
 	list := make([]core.Obj, 0, len(keys))
 	var st regionStats
 	for _, k := range keys {
@@ -192,7 +193,7 @@ func (v *regionView) rows(cache map[string]organize.RegionEntry, keys []string) 
 
 // category 算这一行的类别与展示名：返回 base 与展示用 category，catOK=false
 // 表示没归进任何类别。
-func (v *regionView) category(name string, e organize.RegionEntry, manCat string) (string, string, bool) {
+func (v *regionView) category(name string, e seed.RegionEntry, manCat string) (string, string, bool) {
 	base := manCat
 	if base == "" {
 		// 字形判据是给展示名用的：东南亚歌手常是「巫启贤|MY|Eric Moo」，
@@ -310,7 +311,7 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 在锁内删，避免识别任务结束时用旧快照把刚删掉的条目写回来。
-	left, err := organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) {
+	left, err := organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
 		delete(cur, key)
 	})
 	if err != nil {
@@ -386,5 +387,9 @@ func (s *Server) handleArtistAliasSuggest(w http.ResponseWriter, r *http.Request
 	// 联网别名查询最多跑 120 秒，同步接口会被飞牛网关判 504。
 	// 改为后台任务：秒回 job 快照，结果通过 /api/job 的 summary 取回。
 	j := jobs.StartArtistAliases()
+	if j == nil {
+		WriteErrC(w, 429, "too_many_jobs", "别名查询排队过多，请稍后再试", nil)
+		return
+	}
 	WriteJSON(w, 200, j.Snapshot())
 }

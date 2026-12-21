@@ -20,6 +20,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 )
 
 // DefaultTemplate 默认命名规则，贴合用户现有库的形状：
@@ -485,19 +486,9 @@ func hasLatinLetter(s string) bool {
 	return false
 }
 
-// normArtistKey 给艺人名做归一，用于映射表查找：忽略大小写、空格与常见标点。
-func normArtistKey(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
-	var b strings.Builder
-	for _, r := range s {
-		switch r {
-		case ' ', '\t', '-', '–', '—', '.', '·', '\'', '"', '(', ')', '[', ']':
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
+// normArtistKey 保留给本包调用；归一规则统一在 naming，避免清单、别名表
+// 和整理规则各自实现一套。
+func normArtistKey(s string) string { return naming.NormArtistKey(s) }
 
 // decideOverwrite 决定「目标已存在」时该不该覆盖。
 func decideOverwrite(mode string, src, dst int) string {

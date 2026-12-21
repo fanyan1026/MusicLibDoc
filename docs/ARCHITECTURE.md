@@ -1,5 +1,7 @@
 # 架构说明
 
+模块职责、公开接口和门禁性质见 [MODULES.md](MODULES.md)；本文只描述运行时分层和数据流。
+
 ## 总览
 
 ```text
@@ -42,24 +44,33 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 层 | 位置 | 职责 | 允许依赖 |
 |---|---|---|---|
 | 纯算法 | `internal/core` | 歌词解析、繁简转换、拼音相似度、匹配打分、通用取值 | 仅标准库 |
-| 状态 | `internal/store` | 路径、配置/曲库读写、会话码、备份、操作审计、缓存与锁 | `core` |
-| 音频文件 | `internal/media` | 标签读写（FLAC / MP3 / M4A）、内嵌封面缩略图、M4A box 重排 | `core`、`store` |
-| 外部源 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词与封面；平台清单、Cookie 键、能力标志都出自这里的注册表 | `core`、`store` |
-| 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider` |
-| 扫描 | `internal/scan` | 目录遍历、命名/艺人解析、检测、曲库视图 | `core`、`store`、`media`、`provider`、`match` |
-| 专辑元数据 | `internal/albummeta` | 平台专辑搜索/详情缓存、槽位解析、标签刮削 | 以上各层 |
+| 字符串规则 | `internal/naming` | 专辑名清理、数字转换、艺人归一 | 仅标准库 |
+| 原子文件 | `internal/atomicfs` | no-replace 改名等文件系统原语 | 仅标准库/平台包 |
+| 文件系统边界 | `internal/storage` | 目录可读/可写探测、离线/只读/权限分类、跨盘 no-replace 搬移 | 标准库、`atomicfs` |
+| 内置清单 | `internal/seed` | 歌手地区、别名清单 | `naming` |
+| 状态 | `internal/store` | 路径、配置/曲库读写、会话码、备份、操作审计、缓存与锁 | `core`、`auditmeta`、`tagio`、`storage` |
+| 曲库仓储 | `internal/library` | 曲目读取（List/Get/Each）、带读取基线的批量落盘、歌词路径校验、试听路径自愈 | `core`、`store`、`media`、`tagio` |
+| 音频文件 | `internal/media` | 标签读写（FLAC / MP3 / M4A）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |
+| 歌词领域 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、坏行统计、保存目标/空文本校验、整体偏移、双时间戳合并、原文预览 | `core` |
+| 试听处理 | `internal/playback` | 音频规格探测、转码判定、选源决策、FLAC 去封面、M4A faststart、试听 MIME、缓存键/构建锁/LRU GC | `core`、`media`、`avio` |
+| 外部源 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词与封面；平台清单、Cookie 键、能力标志都出自这里的注册表 | `core`、`naming`、`store` |
+| 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider`、`scan` |
+| 扫描 | `internal/scan` | 目录遍历（Walker）、歌词配对（Pairer）、并发池（Pool）、单曲分析（Analyzer）、结果收口（Writer）、命名/艺人解析、检测、曲库视图 | `core`、`store`、`media`、`naming`、`seed` |
+| 专辑元数据 | `internal/albummeta` | 平台专辑搜索/详情缓存、匹配结果组装、槽位解析、标签刮削 | 以上各层 |
 | 修复动作 | `internal/fix` | 歌词/标签/改名等本地修复动作 | 以上各层 |
 | 通知 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
-| 任务 | `internal/jobs` | 扫描/下载/修复任务队列、监听、自动刮削、预览核对 | 以上各层 |
-| 应用服务 | `internal/app` | HTTP 层的应用服务：曲库读模型（带 revision 的投影缓存）、单曲与批量标记写入、库根候选 | 以上各层 |
+| 任务 | `internal/jobs` | 任务状态机与扫描槽位 lease/fencing、歌词候选选择、任务目标选择、扫描/下载/修复任务队列、监听、自动刮削、预览核对 | 以上各层 + `library` |
+| 应用服务 | `internal/app` | HTTP 层的应用服务：曲库读模型（带 revision 的投影缓存）、单曲与批量标记写入、库根候选 | 以上各层 + `library` |
 | HTTP | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听缓存；handler 是 `Server` 的方法，依赖从字段注入 | 以上各层 |
 | 入口 | `cmd/musiclibdoc`（`package main`） | 参数解析、一次性管理动作、依赖装配 | 以上各层 |
 
-依赖方向严格单向：`cmd → httpapi → app → jobs → fix/albummeta → scan/match → media/provider → store → core`。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
+依赖方向严格单向：`cmd → httpapi → app/jobs`；`app/jobs → library`；`jobs → fix/albummeta → scan/match → media/provider → store → storage → atomicfs`，且 `library → media/store/core`。`storage` 不读配置、不碰曲库，只接收路径；诊断日志尾读/CSV 转义留在 `httpapi` 的只读接口内，不再单独建微包。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
+
+当前已把 `provider → scan`（纯字符串规则下沉到 `naming`）、`scan → organize`（内置清单下沉到 `seed`）和 `app → jobs`（曲目读写下沉到 `library`）三条逆依赖移除；目录访问探测的 errno/提示与跨盘搬移收口到 `storage`；`jobs` 的曲目读写已直调 `library.Tracks`，旧转发函数已清零。门禁脚本 `tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层；新包不声明层也会失败。CI 每次都会执行。
 
 `internal/httpapi` 不再持有包级服务实例：`type Server struct { App *app.Service }`，`NewServer()` 给生产实现，测试可以自己造实例换实现；`Handler(assets)` 只是 `NewServer().Routes(assets)` 的薄壳。
 
-`cmd/musiclibdoc` 中的 `compat_*.go` 是兼容层：保留旧的函数名和类型名，把调用委托给新包。新代码应直接引用各 `internal` 包的导出 API，不再扩充兼容层。
+`cmd/musiclibdoc` 的启动装配集中在 `bootstrap.go`：只注入回调和跨层实现，不保留 `compat_*.go`。新代码直接引用各 `internal` 包的导出 API。
 
 大文件按职责进一步拆分：`jobs_*.go`（队列/查询/任务）、`scan_*.go`（命名/艺人/检测/扫描）、`albummeta_*.go`（网络/规则/接口）、`app/*.go`（service 只管缓存与失效，library / tracks / topdirs / viewer 各管一域）、`server_*.go`（鉴权/工具/网关/各业务域），`main.go` 只负责参数解析、一次性管理动作和服务装配。
 

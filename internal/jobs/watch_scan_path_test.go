@@ -30,36 +30,36 @@ func TestNormalizeWatchRoots(t *testing.T) {
 		lib,
 		filepath.Join(lib, "album", "cd1"),
 	}
-	got := NormalizeWatchRoots(cfg, dirs)
+	got := normalizeWatchRoots(cfg, dirs)
 	want := []string{lib}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("归一结果=%v，应为 %v（父根覆盖子目录）", got, want)
 	}
 
 	// 空 dirs = 全库兜底：返回配置里的音乐目录。
-	all := NormalizeWatchRoots(cfg, nil)
+	all := normalizeWatchRoots(cfg, nil)
 	if len(all) == 0 {
 		t.Fatalf("空 dirs 应返回配置的音乐目录，实际 %v", all)
 	}
 	// 没有配置音乐目录时为空，由调用方打「没有需要扫描的变化目录」。
-	if got := NormalizeWatchRoots(core.Obj{}, []string{filepath.Join("vol", "x")}); len(got) != 0 {
+	if got := normalizeWatchRoots(core.Obj{}, []string{filepath.Join("vol", "x")}); len(got) != 0 {
 		t.Fatalf("库外路径应全部过滤，实际 %v", got)
 	}
 }
 
 func TestInAnyRoot(t *testing.T) {
 	root := filepath.Join("vol", "lib")
-	if InAnyRoot("", []string{root}) {
+	if inAnyRoot("", []string{root}) {
 		t.Fatal("空路径应返回 false")
 	}
-	if !InAnyRoot(root, []string{root}) {
+	if !inAnyRoot(root, []string{root}) {
 		t.Fatal("根目录本身应命中")
 	}
-	if !InAnyRoot(filepath.Join(root, "a", "b.flac"), []string{root}) {
+	if !inAnyRoot(filepath.Join(root, "a", "b.flac"), []string{root}) {
 		t.Fatal("子路径应命中")
 	}
 	// 单纯前缀不算包含：/vol/lib2 不在 /vol/lib 下。
-	if InAnyRoot(filepath.Join("vol", "lib2", "a.flac"), []string{root}) {
+	if inAnyRoot(filepath.Join("vol", "lib2", "a.flac"), []string{root}) {
 		t.Fatal("前缀相同但不是子目录时不应命中")
 	}
 }
@@ -68,10 +68,10 @@ func TestInAnyRoot(t *testing.T) {
 // 它下面所有曲目都会被当成「文件已删除」。
 func TestWatchRemovalRoots(t *testing.T) {
 	roots := []string{"/vol/a", "/vol/b"}
-	if got := WatchRemovalRoots(roots, nil); !reflect.DeepEqual(got, roots) {
+	if got := watchRemovalRoots(roots, nil); !reflect.DeepEqual(got, roots) {
 		t.Fatalf("没有坏根时应原样返回，实际 %v", got)
 	}
-	got := WatchRemovalRoots(roots, []string{"/vol/a/"})
+	got := watchRemovalRoots(roots, []string{"/vol/a/"})
 	if !reflect.DeepEqual(got, []string{"/vol/b"}) {
 		t.Fatalf("坏根应被剔除（按 Clean 比较），实际 %v", got)
 	}
@@ -102,7 +102,7 @@ func TestMergeWatchOrphansSkipsProtected(t *testing.T) {
 		filepath.Join(root, "a", "new.flac"),
 		filepath.Join("vol", "other", "outside.flac"), // 不在扫描根内，忽略
 	}
-	got := MergeWatchOrphansSkip(current, scanned, []string{root}, []string{filepath.Join(root, "skip")})
+	got := mergeWatchOrphansSkip(current, scanned, []string{root}, []string{filepath.Join(root, "skip")})
 	want := []string{
 		filepath.Join(root, "a", "new.flac"),
 		filepath.Join(root, "skip", "keep.flac"),
@@ -113,7 +113,7 @@ func TestMergeWatchOrphansSkipsProtected(t *testing.T) {
 	}
 
 	// 不传跳过目录时，扫描根内的旧记录一律视为失效。
-	got = MergeWatchOrphansSkip(current, scanned, []string{root}, nil)
+	got = mergeWatchOrphansSkip(current, scanned, []string{root}, nil)
 	if len(got) != 2 {
 		t.Fatalf("扫描根内旧记录应被清掉，实际 %v", got)
 	}

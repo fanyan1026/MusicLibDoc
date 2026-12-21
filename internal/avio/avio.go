@@ -92,18 +92,23 @@ func isExecutableFile(p string) bool {
 
 // Command 构造一个不带 context 的命令。
 func Command(exe string, args ...string) *Cmd {
-	return exec.Command(exe, args...) // #nosec G204 -- exe 由调用方从固定候选/LookPath/配置校验取得
+	cmd := exec.Command(exe, args...) // #nosec G204 -- exe 由调用方从固定候选/LookPath/配置校验取得
+	lowerChildPriority(cmd)
+	return cmd
 }
 
 // CommandContext 构造一个带 context 的命令，供需要流式读取输出或取消的调用方使用。
 func CommandContext(ctx context.Context, exe string, args ...string) *Cmd {
-	return exec.CommandContext(ctx, exe, args...) // #nosec G204 -- 同上
+	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 -- 同上
+	lowerChildPriority(cmd)
+	return cmd
 }
 
 // Run 在指定超时内执行命令，只收集 stdout。超时后杀掉进程并返回 timeout。
 // 试听探测和转码沿用原有语义：stderr 不参与返回，失败由调用方记日志。
 func Run(exe string, timeout time.Duration, args ...string) ([]byte, error) {
 	cmd := exec.Command(exe, args...) // #nosec G204 G702 -- exe 只来自固定候选/LookPath，args 为受控音频与缓存路径
+	lowerChildPriority(cmd)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Start(); err != nil {
@@ -131,6 +136,7 @@ func Run(exe string, timeout time.Duration, args ...string) ([]byte, error) {
 // Output 执行命令并返回 stdout，支持 ctx 取消。
 func Output(ctx context.Context, exe string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 -- 同上
+	lowerChildPriority(cmd)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	err := cmd.Run()
@@ -143,6 +149,7 @@ func Output(ctx context.Context, exe string, args ...string) ([]byte, error) {
 // CombinedOutput 执行命令并返回 stdout+stderr，支持 ctx 取消。
 func CombinedOutput(ctx context.Context, exe string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 -- 同上
+	lowerChildPriority(cmd)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

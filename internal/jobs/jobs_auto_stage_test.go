@@ -53,7 +53,7 @@ func TestFlushFixEmptyBatchIsNoop(t *testing.T) {
 
 func TestCancelKeepsCompletedCounts(t *testing.T) {
 	useTempStore(t)
-	j := NewJobC("自动刮削（3 首）", "auto", "auto_scrape_job", core.Obj{"n": 3})
+	j := newJobC("自动刮削（3 首）", "auto", "auto_scrape_job", core.Obj{"n": 3})
 	a := &autoRun{
 		req: core.Obj{}, cfg: core.Obj{}, j: j,
 		source: []core.Obj{{"id": "t1"}, {"id": "t2"}, {"id": "t3"}},
@@ -127,7 +127,7 @@ func TestDoneMsgAndCode(t *testing.T) {
 // finish 要同时写摘要与完成阶段的 code/参数，自动刮削汇报与前端本地化都依赖它。
 func TestFinishWritesSummaryAndDoneStage(t *testing.T) {
 	useTempStore(t)
-	j := NewJobC("自动刮削（2 首）", "auto", "auto_scrape_job", core.Obj{"n": 2})
+	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", core.Obj{"n": 2})
 	a := &autoRun{
 		j: j, req: core.Obj{}, cfg: core.Obj{},
 		scoped: true, trackIDs: []string{"t1", "t2"},

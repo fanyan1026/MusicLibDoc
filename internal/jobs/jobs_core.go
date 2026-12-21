@@ -1,7 +1,10 @@
 package jobs
 
 import (
+	"context"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -55,6 +58,20 @@ func (j *Job) GetStatus() string {
 	return j.Status
 }
 
+// State 返回状态机视图；Status 仍是给 /api/jobs 的字符串字段。
+func (j *Job) State() JobState {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return JobState(j.Status)
+}
+
+// StateEpoch 返回状态迁移代号；异步收尾可用它确认自己看到的不是旧状态。
+func (j *Job) StateEpoch() uint64 {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.stateEpoch
+}
+
 func (j *Job) setQPos(n int) {
 	j.mu.Lock()
 	j.QPos = n
@@ -91,7 +108,7 @@ func (j *Job) SetStageC(stage, msg, code string, params core.Obj) {
 // SetStatus / SetSummary / SetTotal 给任务字段加锁，避免轮询时读到半写状态的字符串/指针。
 func (j *Job) SetStatus(s string) {
 	j.mu.Lock()
-	j.Status = s
+	j.transitionLocked(JobState(s), "set_status")
 	j.mu.Unlock()
 }
 
@@ -167,13 +184,13 @@ func (j *Job) IdleFor() time.Duration {
 
 func (j *Job) abort(msg string) {
 	j.mu.Lock()
-	if j.Status == "done" || j.Status == "error" || j.Status == "cancelled" {
+	if JobState(j.Status).terminal() {
 		j.mu.Unlock()
 		return
 	}
 	j.cancel = true
 	j.abortMsg = msg
-	j.Status = "error"
+	j.transitionLocked(JobError, "abort")
 	stop := j.stop
 	j.mu.Unlock()
 	j.LogP("error", msg, "job_aborted", nil)
@@ -190,7 +207,7 @@ func (j *Job) Cancelled() bool {
 
 func (j *Job) RequestCancel() bool {
 	j.mu.Lock()
-	if j.Status == "done" || j.Status == "error" || j.Status == "cancelled" {
+	if JobState(j.Status).terminal() {
 		j.mu.Unlock()
 		return false
 	}
@@ -199,9 +216,9 @@ func (j *Job) RequestCancel() bool {
 	if j.stop != nil {
 		j.stop()
 	}
-	wasQueued := j.Status == "queued"
+	wasQueued := j.Status == string(JobQueued)
 	if wasQueued {
-		j.Status = "cancelled"
+		j.transitionLocked(JobCancelled, "cancel_queued")
 	}
 	j.mu.Unlock()
 	if wasQueued {
@@ -218,7 +235,9 @@ func (j *Job) ReleaseQueuedSlots() {
 		return
 	}
 	if j.HoldsScanSlot.Load() || j.Kind == "scan" {
-		ScanJobBusy.Store(false)
+		if j.releaseScanSlotLease() {
+			ScanJobBusy.Store(false)
+		}
 	}
 	if j.HoldsAutoSlot.Load() {
 		AutoJobBusy.Store(false)
@@ -245,13 +264,10 @@ func (j *Job) ReleaseQueuedSlots() {
 func (j *Job) claimRunning() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	switch j.Status {
-	case "queued":
-		j.Status = "running"
-		return true
-	default:
+	if j.Status != string(JobQueued) {
 		return false
 	}
+	return j.transitionLocked(JobRunning, "claim_running")
 }
 
 func (j *Job) Snapshot() core.Obj {
@@ -323,4 +339,167 @@ func (j *Job) snapshot(after int) core.Obj {
 		out["full"] = full
 	}
 	return out
+}
+
+// Logf 由 bootstrap 注入，jobs 包不直接依赖 main 的日志实现。
+var Logf = func(level, msg string) {}
+
+// JobState 是任务状态机的状态。Status 仍用 string 保存，避免改变 /api/jobs
+// 的 JSON 契约；所有内部迁移都必须经过 transitionLocked。
+type JobState string
+
+const (
+	JobQueued     JobState = "queued"
+	JobRunning    JobState = "running"
+	JobCancelling JobState = "cancelling"
+	JobDone       JobState = "done"
+	JobError      JobState = "error"
+	JobCancelled  JobState = "cancelled"
+)
+
+func (s JobState) terminal() bool {
+	return s == JobDone || s == JobError || s == JobCancelled
+}
+
+// canTransition 只描述运行期状态。finalStatusLocked 是收尾的最终裁决，
+// 允许在“任务自己写了 done，但取消/异常已经发生”时把结果改成 error/cancelled。
+func canTransition(from, to JobState) bool {
+	switch from {
+	case "", JobQueued:
+		return to == JobRunning || to == JobDone || to == JobCancelled || to == JobError
+	case JobRunning:
+		return to == JobCancelling || to == JobDone || to == JobError || to == JobCancelled
+	case JobCancelling:
+		return to == JobDone || to == JobError || to == JobCancelled
+	case JobDone, JobError, JobCancelled:
+		return false
+	default:
+		// 兼容旧库/外部手工构造的未知状态：首次写入放行，后续仍按终态处理。
+		return true
+	}
+}
+
+// transitionLocked 执行一次状态迁移并递增 stateEpoch。终态迁移返回 false，
+// 迟到 worker 的 SetStatus("done") 不会把已取消的任务重新写成成功。
+// 调用方必须持有 j.mu。
+func (j *Job) transitionLocked(to JobState, reason string) bool {
+	from := JobState(j.Status)
+	if from == to {
+		return true
+	}
+	if !canTransition(from, to) {
+		Logf("WARN", "Rejected job state transition "+string(from)+" -> "+string(to)+" ("+reason+")")
+		return false
+	}
+	j.Status = string(to)
+	j.stateEpoch++
+	return true
+}
+
+type Job struct {
+	ID    string
+	Title string
+	// TitleCode / TitleParams 是 Title 的结构化版本：标题里带计数（「自动刮削
+	// （N 首）」）时前端按 @job/<code> 翻译，不再依赖中文原文查表。
+	TitleCode   string
+	TitleParams core.Obj
+	Kind        string
+	Status      string // queued / running / cancelling / done / error / cancelled
+	// stateEpoch 每次合法状态迁移递增，供异步收尾识别自己看到的是哪一轮状态。
+	stateEpoch uint64
+	// scanLease 是共享扫描槽位的 fencing token；0 表示旧路径/测试 Job。
+	scanLease uint64
+	Stage     string
+	Message   string
+	// MessageCode / MessageParams 是 Message 的结构化版本，供前端本地化。
+	MessageCode   string
+	MessageParams core.Obj
+	Progress      int
+	Total         int
+	Logs          []core.Obj
+	// LiveItems 保存匹配任务最近命中的专辑摘要，供前端在任务运行中静默刷新列表。
+	// 只保留最近若干条，完整结果仍在任务结束后的 Summary / 曲库刷新里。
+	LiveItems []core.Obj
+	// Events / EventSeq 是任务的结构化事件流：逐项结果（done/skipped/failed）
+	// 与少量阶段级汇总，seq 单调递增供客户端按 ?after=N 增量拉取。
+	// 只保留最近 maxJobEvents 条，完整结果仍在 Summary 里。
+	Events   []core.Obj
+	EventSeq int
+	Summary  core.Obj
+	// Request 保存启动任务时的原始请求，供“只重试失败项”复用同样的动作/选项。
+	// 不放进 Snapshot，避免把内部参数和路径暴露给前端日志。
+	Request  core.Obj
+	Started  time.Time
+	Ended    time.Time
+	QPos     int
+	mu       sync.Mutex
+	cancel   bool
+	lastBeat time.Time
+	abortMsg string
+	// finishOnce 保证看门狗与正常结束只有一方做清理/调度下一任务。
+	finishOnce sync.Once
+	finished   atomic.Bool
+	// finishCh 在任务收尾时关闭，看门狗用它立即退出，不必等下一个 30 秒 tick。
+	// 测试手工构造的 Job 可能为 nil，看门狗仍需兼容（退回轮询 finished）。
+	finishCh chan struct{}
+	// 任务是否持有全自动/扫描槽位；排队任务被取消时需要据此释放，避免误清
+	// 别的任务持有的槽位。NewJob 会先把指针放进任务表，列表接口可能立刻
+	// 暴露 ID 并触发取消，因此这两个标记必须用原子读写，不能是裸 bool。
+	HoldsAutoSlot     atomic.Bool
+	HoldsScanSlot     atomic.Bool
+	HoldsDownloadSlot atomic.Bool
+	HoldsFixSlot      atomic.Bool
+	// CUE 与地区识别有各自独立的运行标志（不是槽位），排队期间被取消也必须在
+	// ReleaseQueuedSlots 里一并释放，否则同类功能会一直 409 到重启。
+	HoldsCueSlot    atomic.Bool
+	HoldsRegionSlot atomic.Bool
+	// HoldsLosslessSlot 对应「真假无损检测」：它只读音频、只写曲目上的判定字段，
+	// 但会把整库文件过一遍 IO，同时持有扫描槽位，避免扫描在它写库期间重建记录。
+	HoldsLosslessSlot atomic.Bool
+	slotsReleased     atomic.Bool
+	// owner 是提交该任务的 Manager，收尾时按它释放槽位、调度下一任务。
+	// 不能靠包级 Default：测试与多实例场景会把 Default 整个换掉，异步 finish
+	// 再去读 Default 就是数据竞争（go test -race 会在 cleanup 处报冲突）。
+	owner *Manager
+	// ctx / stop 让任务可以中断在途的歌词源 HTTP 请求；stop 在取消或结束时调用。
+	ctx  context.Context
+	stop context.CancelFunc
+	Run  func(j *Job)
+}
+
+// Context 返回该任务的取消上下文；任务内发起的网络请求据此及时退出。
+func (j *Job) Context() context.Context {
+	if j.ctx == nil {
+		return context.Background()
+	}
+	return j.ctx
+}
+
+// setRun / getRun / clearRun 统一管理任务闭包的读写。闭包会捕获整个任务
+// 上下文（扫描任务里是启动快照 + 新曲库的整份深拷贝），结束后必须由
+// Manager.finish 调 clearRun 摘掉，否则历史任务表会一直钉住这些大对象。
+func (j *Job) setRun(fn func(j *Job)) {
+	j.mu.Lock()
+	j.Run = fn
+	j.mu.Unlock()
+}
+
+func (j *Job) getRun() func(j *Job) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.Run
+}
+
+// finalStatusLocked 按取消/异常落终态，调用方必须已持有 j.mu。
+func (j *Job) finalStatusLocked() {
+	before := JobState(j.Status)
+	switch {
+	case j.abortMsg != "":
+		j.Status = string(JobError)
+	case j.cancel:
+		j.Status = string(JobCancelled)
+	}
+	if JobState(j.Status) != before {
+		j.stateEpoch++
+	}
 }

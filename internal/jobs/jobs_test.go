@@ -103,7 +103,7 @@ func TestJobTickCarriesMessageCode(t *testing.T) {
 
 // 动态任务标题要带稳定标题码，前端才能把「自动刮削（N 首）」翻成英文。
 func TestJobTitleCodeSnapshot(t *testing.T) {
-	j := NewJobC("自动刮削（3 首）", "auto", "auto_scrape_job", core.Obj{"n": 3})
+	j := newJobC("自动刮削（3 首）", "auto", "auto_scrape_job", core.Obj{"n": 3})
 	snap := j.Snapshot()
 	if snap["title"] != "自动刮削（3 首）" {
 		t.Fatalf("中文兜底标题丢了：%#v", snap)
@@ -171,17 +171,17 @@ func TestJobCancelAndAbort(t *testing.T) {
 }
 
 func TestEmptyScanBlocked(t *testing.T) {
-	if !EmptyScanBlocked(0, 10) {
+	if !emptyScanBlocked(0, 10) {
 		t.Fatal("新扫描 0 首、旧库非空时应阻断")
 	}
-	if EmptyScanBlocked(5, 10) || EmptyScanBlocked(0, 0) {
+	if emptyScanBlocked(5, 10) || emptyScanBlocked(0, 0) {
 		t.Fatal("非空结果或空库不应阻断")
 	}
 }
 
 func TestMergeWatchOrphans(t *testing.T) {
 	root := filepath.Join("vol", "music")
-	out := MergeWatchOrphansSkip(
+	out := mergeWatchOrphansSkip(
 		[]string{filepath.Join(root, "keep"), filepath.Join("other", "orphan")},
 		[]string{filepath.Join(root, "new"), filepath.Join(root, "new")},
 		[]string{root},
@@ -197,38 +197,38 @@ func TestMergeWatchOrphans(t *testing.T) {
 
 func TestInAnyRootAndWatchRemovalRoots(t *testing.T) {
 	root := filepath.Join("vol", "music")
-	if !InAnyRoot(root, []string{root}) {
+	if !inAnyRoot(root, []string{root}) {
 		t.Fatal("根目录自身应算在范围内")
 	}
-	if !InAnyRoot(filepath.Join(root, "a", "b.flac"), []string{root}) {
+	if !inAnyRoot(filepath.Join(root, "a", "b.flac"), []string{root}) {
 		t.Fatal("子路径应算在范围内")
 	}
-	if InAnyRoot(filepath.Join("vol", "music2", "a"), []string{root}) {
+	if inAnyRoot(filepath.Join("vol", "music2", "a"), []string{root}) {
 		t.Fatal("同前缀的兄弟目录不应算在范围内")
 	}
-	if InAnyRoot("", []string{root}) {
+	if inAnyRoot("", []string{root}) {
 		t.Fatal("空路径不应算在范围内")
 	}
 
 	roots := []string{root, filepath.Join("vol", "music2")}
-	got := WatchRemovalRoots(roots, []string{root})
+	got := watchRemovalRoots(roots, []string{root})
 	if len(got) != 1 || got[0] != roots[1] {
 		t.Fatalf("删除判定范围=%v", got)
 	}
-	if got := WatchRemovalRoots(roots, nil); len(got) != 2 {
+	if got := watchRemovalRoots(roots, nil); len(got) != 2 {
 		t.Fatalf("无坏目录时应原样返回：%v", got)
 	}
 }
 
 func TestVerifyHelpers(t *testing.T) {
-	if got := VerifyNormBody("Hello, 世界！ 123"); got != "hello世界123" {
-		t.Fatalf("VerifyNormBody=%q", got)
+	if got := verifyNormBody("Hello, 世界！ 123"); got != "hello世界123" {
+		t.Fatalf("verifyNormBody=%q", got)
 	}
 	if core.VerifySongKey("Hello") == "" {
 		t.Fatal("歌名 key 不应为空")
 	}
-	if got := VerifyBodyText("[00:01.00]第一句\n[00:03.00]第二句"); got != "第一句\n第二句" {
-		t.Fatalf("VerifyBodyText=%q", got)
+	if got := verifyBodyText("[00:01.00]第一句\n[00:03.00]第二句"); got != "第一句\n第二句" {
+		t.Fatalf("verifyBodyText=%q", got)
 	}
 	lines := VerifyLyricLines("[00:01.00]第一句\n[00:03.00]第二句")
 	if len(lines) != 2 {
@@ -237,12 +237,12 @@ func TestVerifyHelpers(t *testing.T) {
 }
 
 func TestBigramsAndSimilarity(t *testing.T) {
-	bg := Bigrams("abc")
+	bg := bigrams("abc")
 	if !bg["ab"] || !bg["bc"] || len(bg) != 2 {
-		t.Fatalf("Bigrams(abc)=%v", bg)
+		t.Fatalf("bigrams(abc)=%v", bg)
 	}
-	if bg := Bigrams("a"); !bg["a"] {
-		t.Fatalf("单字符 Bigrams=%v", bg)
+	if bg := bigrams("a"); !bg["a"] {
+		t.Fatalf("单字符 bigrams=%v", bg)
 	}
 	if got := LyricSimilarityPy("abc", "abc"); got != 1.0 {
 		t.Fatalf("相同文本相似度=%v", got)
@@ -257,7 +257,7 @@ func TestRenamedScopeIDs(t *testing.T) {
 		{"prev_id": "old1", "id": "new1"},
 		{"prev_id": "old2", "id": ""},
 	}
-	got := RenamedScopeIDs([]string{"old1", "old2", "keep"}, recs)
+	got := renamedScopeIDs([]string{"old1", "old2", "keep"}, recs)
 	want := []string{"new1", "old2", "keep"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("重命名后 ID=%v，应为 %v", got, want)
@@ -266,10 +266,10 @@ func TestRenamedScopeIDs(t *testing.T) {
 
 func TestCompletedAutoIDs(t *testing.T) {
 	j := &Job{Started: time.Now(), Summary: core.Obj{"scope_ids": []interface{}{"a", "b"}}}
-	if got := CompletedAutoIDs(j, []string{"fallback"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
+	if got := completedAutoIDs(j, []string{"fallback"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Fatalf("应优先读任务 summary：%v", got)
 	}
-	if got := CompletedAutoIDs(nil, []string{"fallback"}); !reflect.DeepEqual(got, []string{"fallback"}) {
+	if got := completedAutoIDs(nil, []string{"fallback"}); !reflect.DeepEqual(got, []string{"fallback"}) {
 		t.Fatalf("无任务应回退：%v", got)
 	}
 }

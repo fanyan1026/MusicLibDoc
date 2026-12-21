@@ -16,6 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -106,7 +107,7 @@ func migrateAlbumMetaAfterReid(reid map[string]map[string]bool, albumName string
 	}
 	metas := albummeta.LoadAlbumMeta()
 	remaining := map[string]int{}
-	jobs.TrackEach(func(t core.Obj) {
+	library.Tracks.Each(func(t core.Obj) {
 		remaining[core.Str(t["album_id"])]++
 	})
 	display, displayArtist := map[string]string{}, map[string]string{}
@@ -314,35 +315,13 @@ func diagnoseStatFailure(path string) string {
 	return "路径的上级目录都无法访问，极可能是权限问题：" + path
 }
 
-// pickRelocated 从多份同名音频候选中，用库里的 album_dir 选出最可能是原曲的那份：
-// 先按父目录 basename 精确匹配，再按父目录路径包含 album_dir 匹配；都不匹配
-// 返回空（宁可播不了也不播错歌）。繁简统一走 core.ToSimplified。
-func pickRelocated(hits []string, albumDir string) string {
-	want := strings.ToLower(core.ToSimplified(strings.TrimSpace(filepath.Base(albumDir))))
-	if want == "" {
-		return ""
-	}
-	for _, p := range hits {
-		if strings.ToLower(core.ToSimplified(filepath.Base(filepath.Dir(p)))) == want {
-			return p
-		}
-	}
-	for _, p := range hits {
-		if strings.Contains(strings.ToLower(core.ToSimplified(filepath.Dir(p))), want) {
-			return p
-		}
-	}
-	return ""
-}
-
 // HTTP 层里的等待窗口：缓存维护长轮询、平台连通性探测、网络探测拨号，
 // 以及按文件名兜底找路径的索引缓存。
 const (
-	coverGCStatusWait     = 20 * time.Second
-	coverGCStatusPoll     = 200 * time.Millisecond
-	providerProbeTimeout  = 45 * time.Second
-	netProbeDialTimeout   = 4 * time.Second
-	audioRelocateIndexTTL = 5 * time.Minute
+	coverGCStatusWait    = 20 * time.Second
+	coverGCStatusPoll    = 200 * time.Millisecond
+	providerProbeTimeout = 45 * time.Second
+	netProbeDialTimeout  = 4 * time.Second
 )
 
 // Handler 组装整个 HTTP 面：一个 Server 实例 + 按域注册的路由 + 鉴权外壳。

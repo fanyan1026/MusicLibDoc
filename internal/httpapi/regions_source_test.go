@@ -6,6 +6,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -18,14 +19,14 @@ func TestRegionsSourceAndFallback(t *testing.T) {
 	onlineKey := organize.NormArtistKey("ZZZ Online Artist")
 	fallbackKey := organize.NormArtistKey("ZZZ Unknown Artist")
 	t.Cleanup(func() {
-		_, _ = organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) {
+		_, _ = organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
 			delete(cur, onlineKey)
 			delete(cur, fallbackKey)
 		})
 	})
-	if _, err := organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) {
-		cur[onlineKey] = organize.RegionEntry{Name: "ZZZ Online Artist", Code: "JP", Area: "Japan", Source: "musicbrainz", At: 1}
-		cur[fallbackKey] = organize.RegionEntry{Name: "ZZZ Unknown Artist", Source: "musicbrainz", At: 2}
+	if _, err := organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
+		cur[onlineKey] = seed.RegionEntry{Name: "ZZZ Online Artist", Code: "JP", Area: "Japan", Source: "musicbrainz", At: 1}
+		cur[fallbackKey] = seed.RegionEntry{Name: "ZZZ Unknown Artist", Source: "musicbrainz", At: 2}
 	}); err != nil {
 		t.Fatalf("写地区缓存失败：%v", err)
 	}

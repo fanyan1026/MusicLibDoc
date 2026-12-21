@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
+	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,10 +44,10 @@ func flacPictureFile(t *testing.T, dataLen uint32) string {
 
 func TestFlacBadPictureValidAndTruncated(t *testing.T) {
 	jpeg := []byte{0xff, 0xd8, 0xff, 0x01, 0x02}
-	if httpapi.FlacBadPicture(flacPictureFile(t, uint32(len(jpeg)))) {
+	if playback.BadPicture(flacPictureFile(t, uint32(len(jpeg)))) {
 		t.Fatal("正常 JPEG 封面不应判为坏封面")
 	}
-	if !httpapi.FlacBadPicture(flacPictureFile(t, 4096)) {
+	if !playback.BadPicture(flacPictureFile(t, 4096)) {
 		t.Fatal("声明长度远超实际数据的 PICTURE 必须判为坏封面")
 	}
 }

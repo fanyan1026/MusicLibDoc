@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 )
 
 func TestBuiltinAliasMapsChineseToEnglish(t *testing.T) {
@@ -67,7 +67,7 @@ func TestBuiltinAliasesSkipAmbiguousCollisions(t *testing.T) {
 func TestSeedAliasesHaveNoAmbiguity(t *testing.T) {
 	votes := map[string]map[string]string{}
 	raw := map[string][]string{}
-	for alias, primaries := range organize.SeedAliasCandidates() {
+	for alias, primaries := range seed.SeedAliasCandidates() {
 		k := ArtistNormKey(alias)
 		if k == "" {
 			continue

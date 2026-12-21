@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -170,7 +171,7 @@ func FlushEmbeddedCoverPath(path string) bool {
 		return false
 	}
 	if err := media.WriteCoverFileAtomic(path, data); err != nil {
-		store.Logf("WARN", "Failed to save cover ("+path+"): "+store.DescribeFSAccessError(err, filepath.Dir(path), true))
+		store.Logf("WARN", "Failed to save cover ("+path+"): "+storage.DescribeFSAccessError(err, filepath.Dir(path), true))
 		return false
 	}
 	st, err := os.Stat(path)
@@ -197,7 +198,7 @@ func refreshCoverFreshness(path string, st os.FileInfo) bool {
 	if err := os.Chtimes(path, now, now); err != nil {
 		// ACL 允许删除却不允许改 mtime 时保护会静默失效，日志带上完整路径与授权提示。
 		store.Logf("WARN", "Failed to refresh cover mtime; not referencing this cover: "+path+" "+
-			store.DescribeFSAccessError(err, filepath.Dir(path), true))
+			storage.DescribeFSAccessError(err, filepath.Dir(path), true))
 		return false
 	}
 	return true
@@ -243,7 +244,7 @@ func flushEmbeddedCoverWork(work *sync.Map, pin func(string) bool) (failed int, 
 			// WARN 会立即刷盘。目录整体不可写时逐张记录会形成日志/磁盘风暴，
 			// 只保留前 5 条具体路径；完整失败数由 ScanResult.Stats.cover_failed 汇总。
 			if failed <= 5 {
-				store.Logf("WARN", "Failed to save cover ("+path+"): "+store.DescribeFSAccessError(err, filepath.Dir(path), true))
+				store.Logf("WARN", "Failed to save cover ("+path+"): "+storage.DescribeFSAccessError(err, filepath.Dir(path), true))
 			}
 		}
 		return true

@@ -701,6 +701,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@api/job_fix_busy": "A fix job is already running; wait for it to finish before retrying failed items.",
     "@api/job_download_busy": "A download job is already running; wait for it to finish before retrying.",
     "@api/job_no_failed_albums": "This job has no failed albums to retry.",
+    "@api/job_resolve_busy": "Too many album match jobs are queued; retry later.",
     "@api/job_retry_unsupported": "This job type does not support retrying failed items.",
     "@api/job_retry_failed": "Failed to retry the job.",
     "@api/job_resume_failed": "Cannot resume this job: {detail}",

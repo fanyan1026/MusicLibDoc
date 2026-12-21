@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Go 源码结构门禁：单文件行数、单函数行数、包文件数。
+"""Go 源码结构预算：单文件行数、单函数行数、包文件数。
 
-只做「可量化的结构约束」，不评判代码好坏：
+这些数字是项目自定预算，不是 Go 语言或架构规范；用途是拦住增量退化。
+超限时先判断职责是否混杂：职责单一但确实需要更长，带理由调预算，
+不要用 part1/part2、空包或纯转发层硬拆。只做可量化的结构约束：
   - max_file_lines    非测试 .go 文件行数上限
   - max_func_lines    单个函数体行数上限
   - max_pkg_files     单个包内非测试 .go 文件数上限
   - max_web_lines     前端 webapp/src 下单个 .ts/.tsx 文件行数上限（同一套白名单）
 
 当前超限项登记在 tools/structure_whitelist.json，逐条带原因。
-白名单只能缩，不能加：新增超限（不在白名单里）直接失败；
+默认只提示，不阻塞；发版前用 --strict 复核。
+白名单只能缩，不能加：严格模式下新增超限（不在白名单里）失败；
 白名单里已经不超限的条目会提示可以删除；
 白名单里已有条目也不许继续变长：实际行数超过登记值 10% 即失败，
 确实要长的用 --freeze 显式重新登记（会在输出里列出被重新登记的函数）。
@@ -183,6 +186,8 @@ def freeze_whitelist(limit):
 
 
 def main():
+    # 默认只提示；发版前用 --strict 复核。--advisory 保留为显式写法。
+    advisory = "--strict" not in sys.argv
     limit = dict(LIMITS)
     if "--freeze" in sys.argv:
         return freeze_whitelist(limit)
@@ -262,19 +267,23 @@ def main():
                 stale.append(f"{key}: {entry}")
 
     if violations:
-        print("Go 结构门禁失败：")
+        print("Go 结构预算超限（先评审职责，不要直接按行数硬拆）：")
         for v in violations[:40]:
             print("  " + v)
         if len(violations) > 40:
             print(f"  ……另有 {len(violations) - 40} 条")
+        if advisory:
+            print("\n提示：以上是结构预算提示，不阻塞；发版前用 --strict 复核。")
     else:
-        print("Go 结构门禁通过：无新增超限文件/函数/包")
+        print("Go 结构预算检查通过：无新增超限文件/函数/包")
 
     if stale:
         print("白名单里这些条目已经不再超限，可以删掉：")
         for s in stale:
             print("  " + s)
 
+    if advisory:
+        return 0
     return 1 if violations else 0
 
 

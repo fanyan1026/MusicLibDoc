@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 )
 
 // RegionSplit 是细分层的三个目录名；留空表示该档不分（例如只分男女、不单列组合）。
@@ -152,7 +153,7 @@ func SplitWanted(mode string, sp RegionSplit, cat string, shape map[string]Split
 // Group 优先：乐团/组合没有性别意义，MusicBrainz 也不会给 Group 填 gender。
 // 性别只认 male / female；non-binary / agender / 空值一律不细分——
 // 宁可少一层目录，也不要凭猜测造出一个不存在的档。
-func SubDirForEntry(e RegionEntry, sp RegionSplit) string {
+func SubDirForEntry(e seed.RegionEntry, sp RegionSplit) string {
 	if strings.EqualFold(strings.TrimSpace(e.Type), "Group") {
 		return sp.Group
 	}

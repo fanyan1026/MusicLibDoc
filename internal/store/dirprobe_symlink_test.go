@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// 音乐根配成软链时，体检必须遍历到真实子目录：CheckDirAccess 跟随软链，
+// 音乐根配成软链时，体检必须遍历到真实子目录：目录探测跟随软链，
 // 但 WalkDir 不跟随，只查根会得到「1 个目录、全绿」的假结论。
 func TestProbeOneRootFullFollowsRootSymlink(t *testing.T) {
 	base := t.TempDir()

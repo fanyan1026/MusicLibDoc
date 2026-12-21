@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 )
 
 func TestManualRegionsOverride(t *testing.T) {
@@ -123,7 +124,7 @@ func TestCategoryDirsRenameStandardNames(t *testing.T) {
 func TestMergeCachedRegionsKeepsLibraryFirst(t *testing.T) {
 	// 库里已经有「飞儿乐团 → 中文歌手」，缓存里说什么都不该覆盖。
 	regions := map[string]string{normArtistKey("飞儿乐团"): "中文歌手"}
-	cache := map[string]RegionEntry{
+	cache := map[string]seed.RegionEntry{
 		normArtistKey("飞儿乐团"):  {Code: "TW"},
 		normArtistKey("Adele"): {Code: "GB"},
 		normArtistKey("查不到"):   {Code: ""},
@@ -257,15 +258,15 @@ func TestAlignRegionMapNoDirs(t *testing.T) {
 func TestSubDirForEntry(t *testing.T) {
 	sp := RegionSplit{Male: "男歌手", Female: "女歌手", Group: "组合"}
 	cases := []struct {
-		e    RegionEntry
+		e    seed.RegionEntry
 		want string
 	}{
-		{RegionEntry{Gender: "male", Type: "Person"}, "男歌手"},
-		{RegionEntry{Gender: "female", Type: "Person"}, "女歌手"},
-		{RegionEntry{Gender: "", Type: "Group"}, "组合"},
-		{RegionEntry{Gender: "male", Type: "Group"}, "组合"}, // 组合优先于性别
-		{RegionEntry{Gender: "non-binary", Type: "Person"}, ""},
-		{RegionEntry{Gender: "", Type: ""}, ""},
+		{seed.RegionEntry{Gender: "male", Type: "Person"}, "男歌手"},
+		{seed.RegionEntry{Gender: "female", Type: "Person"}, "女歌手"},
+		{seed.RegionEntry{Gender: "", Type: "Group"}, "组合"},
+		{seed.RegionEntry{Gender: "male", Type: "Group"}, "组合"}, // 组合优先于性别
+		{seed.RegionEntry{Gender: "non-binary", Type: "Person"}, ""},
+		{seed.RegionEntry{Gender: "", Type: ""}, ""},
 	}
 	for _, c := range cases {
 		if got := SubDirForEntry(c.e, sp); got != c.want {
@@ -341,7 +342,7 @@ func TestDetectSplitShapeAndDecide(t *testing.T) {
 }
 
 func TestMergeCachedRegionsSplitsByGender(t *testing.T) {
-	cache := map[string]RegionEntry{
+	cache := map[string]seed.RegionEntry{
 		normArtistKey("蔡依林"): {Code: "TW", Gender: "female", Type: "Person"},
 		normArtistKey("五月天"): {Code: "TW", Type: "Group"},
 		normArtistKey("某人"):  {Code: "TW"},
@@ -363,7 +364,7 @@ func TestMergeCachedRegionsSplitsByGender(t *testing.T) {
 func TestMultiLanguageRegionUsesDisplayName(t *testing.T) {
 	// 缓存键是归一化后的英文写法（ericmoo），但展示名还是中文。
 	// 字形判断必须看展示名，否则巫启贤会被归到「其它」。
-	cache := map[string]RegionEntry{
+	cache := map[string]seed.RegionEntry{
 		normArtistKey("Eric Moo"): {Name: "巫启贤", Code: "MY"},
 	}
 	regions := map[string]string{}
@@ -436,7 +437,7 @@ func TestMultiLanguageRegionByScript(t *testing.T) {
 	// 当地英文名艺人按兜底走，不硬塞进欧美。
 	m := map[string]string{"CN": "国语", "US": "欧美"}
 	regions := map[string]string{}
-	cache := map[string]RegionEntry{
+	cache := map[string]seed.RegionEntry{
 		normArtistKey("梁静茹"):             {Code: "MY"},
 		normArtistKey("林俊杰"):             {Code: "SG"},
 		normArtistKey("The Sam Willows"): {Code: "SG"},

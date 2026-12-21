@@ -28,7 +28,7 @@ func autoState(t *testing.T) (string, string) {
 
 func TestAutoScrapeReportCancelledDoesNotRecord(t *testing.T) {
 	useTempStore(t)
-	j := NewJobC("自动刮削（2 首）", "auto", "auto_scrape_job", core.Obj{"n": 2})
+	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", core.Obj{"n": 2})
 	j.SetStatus("cancelled")
 	j.SetStage("首轮扫描", "扫描中")
 
@@ -45,7 +45,7 @@ func TestAutoScrapeReportCancelledDoesNotRecord(t *testing.T) {
 
 func TestAutoScrapeReportFailureIsError(t *testing.T) {
 	useTempStore(t)
-	j := NewJobC("自动刮削（1 首）", "auto", "auto_scrape_job", core.Obj{"n": 1})
+	j := newJobC("自动刮削（1 首）", "auto", "auto_scrape_job", core.Obj{"n": 1})
 	j.SetStatus("error")
 	j.SetStage("失败", "网络错误")
 
@@ -62,7 +62,7 @@ func TestAutoScrapeReportFailureIsError(t *testing.T) {
 
 func TestAutoScrapeDoneSaveFailedSkipsBookkeeping(t *testing.T) {
 	useTempStore(t)
-	j := NewJobC("自动刮削（2 首）", "auto", "auto_scrape_job", core.Obj{"n": 2})
+	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", core.Obj{"n": 2})
 	j.SetStatus("done")
 	j.SetStage("完成", "已处理")
 	j.SetSummary(core.Obj{"save_failed": 2, "scope": "本轮 2 首"})
@@ -80,7 +80,7 @@ func TestAutoScrapeDoneSaveFailedSkipsBookkeeping(t *testing.T) {
 
 func TestAutoScrapeDoneRecordsAndBuildsParts(t *testing.T) {
 	useTempStore(t)
-	j := NewJobC("自动刮削（1 首）", "auto", "auto_scrape_job", core.Obj{"n": 1})
+	j := newJobC("自动刮削（1 首）", "auto", "auto_scrape_job", core.Obj{"n": 1})
 	j.SetStatus("done")
 	j.SetStage("完成", "已处理")
 	j.SetStageC("完成", "搞定 1 首", "auto_job_done", core.Obj{"n": 1})
@@ -89,7 +89,7 @@ func TestAutoScrapeDoneRecordsAndBuildsParts(t *testing.T) {
 	autoScrapeReport(j, []string{"t1"})
 
 	status, summary := autoState(t)
-	// 空曲库下 MarkAutoResult 可能落盘失败并转 error，两条分支都算预期
+	// 空曲库下 markAutoResult 可能落盘失败并转 error，两条分支都算预期
 	if status != "done" && status != "error" {
 		t.Fatalf("完成路径应记 done 或落盘失败转 error：%q", status)
 	}

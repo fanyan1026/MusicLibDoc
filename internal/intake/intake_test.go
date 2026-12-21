@@ -249,3 +249,28 @@ func TestRelocateUpdatesAllMatchingEntries(t *testing.T) {
 		t.Fatal("重新加载后仍有记录指向旧路径")
 	}
 }
+
+func TestAddManyPersistsBatch(t *testing.T) {
+	dir := t.TempDir()
+	l, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := l.AddMany([]Entry{
+		{Source: SourceManual, Src: "a", Dst: "a", Status: StatusScanned},
+		{Source: SourceManual, Src: "b", Dst: "b", Status: StatusScanned},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 || out[0].ID == "" || out[1].ID == "" {
+		t.Fatalf("批量记录应生成 ID：%#v", out)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(reopened.List(0, "", "")); got != 2 {
+		t.Fatalf("批量记录应一次落盘 2 条，实际 %d", got)
+	}
+}

@@ -13,16 +13,16 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
-	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
-	"sync"
 )
 
 func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track")
-	rec := jobs.TrackByID(id)
+	rec := library.Tracks.Get(id)
 	if rec == nil {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
@@ -42,7 +42,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	fi, err := os.Stat(path) // #nosec G703 -- 上面 safeInside(path, music_dirs) 已校验授权音乐目录
 	if err != nil && !os.IsPermission(err) {
 		// 库里旧路径失效：按文件名在音乐目录内重新定位同名文件，用专辑目录消歧。
-		if moved := relocateAudioPath(core.Str(rec["name"]), core.Str(rec["album_dir"]), dirs); moved != "" && moved != path {
+		if moved := library.DefaultRelocator.Relocate(core.Str(rec["name"]), core.Str(rec["album_dir"]), dirs); moved != "" && moved != path {
 			// 自愈后的新路径必须按当前用户复查 ACL：旧路径通过校验不代表
 			// 同名文件的新位置也有权限，直接播放会越权访问别的目录。
 			if !relocateAllowed(r, moved) {
@@ -131,7 +131,7 @@ func coverPathAllowed(p, albumDir string) bool {
 // serveTrackOwnCover 先用内容寻址封面、再用曲目自己的内嵌封面。
 // 返回所属 album_id 与是否已经写出响应（served）或已写 403（denied）。
 func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string) (albumID string, served, denied bool) {
-	t := jobs.TrackByID(trackID)
+	t := library.Tracks.Get(trackID)
 	if t == nil {
 		return "", false, false
 	}
@@ -251,7 +251,7 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	freed, removed, failed, statFailed := scan.CoverStoreGC(true)
-	msg := fmt.Sprintf("已清理 %d 个未引用的封面缓存，释放 %s", removed, humanBytes(freed))
+	msg := fmt.Sprintf("已清理 %d 个未引用的封面缓存，释放 %s", removed, playback.HumanBytes(freed))
 	if failed > 0 {
 		msg += fmt.Sprintf("；另有 %d 个删除失败（文件被占用或缓存目录不可写），详见日志", failed)
 	}
@@ -265,7 +265,7 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, core.Obj{"ok": true, "removed": removed, "failed": failed,
 		"stat_failed": statFailed, "bytes": freed, "message": msg,
 		"message_code": code,
-		"message_params": core.Obj{"removed": removed, "size": humanBytes(freed),
+		"message_params": core.Obj{"removed": removed, "size": playback.HumanBytes(freed),
 			"failed": failed, "stat_failed": statFailed}})
 }
 
@@ -294,7 +294,7 @@ func (s *Server) handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
-	files, size := PlayCacheStats()
+	files, size := playCache.Stats()
 	nf, nb, lf, lb, coverFileErrs, coverDirErr := media.CoverStoreStats()
 	coverErrText := ""
 	switch {
@@ -327,8 +327,8 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
 		return
 	}
-	files, size, skipped, failed := ClearPlayCache()
-	msg := fmt.Sprintf("已清理 %d 个试听缓存文件，释放 %s", files, humanBytes(size))
+	files, size, skipped, failed := playCache.Clear()
+	msg := fmt.Sprintf("已清理 %d 个试听缓存文件，释放 %s", files, playback.HumanBytes(size))
 	if skipped > 0 {
 		msg += fmt.Sprintf("；跳过 %d 个刚使用中的缓存文件", skipped)
 	}
@@ -341,108 +341,7 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, core.Obj{"ok": true, "files": files, "bytes": size, "skipped": skipped, "failed": failed, "message": msg,
 		"message_code":   code,
-		"message_params": core.Obj{"files": files, "size": humanBytes(size), "skipped": skipped, "failed": len(failed)}})
-}
-
-// 库内 path 失效时按文件名重新定位同名文件。多份同名（同一首歌在多张专辑）
-// 时用库里的 album_dir 消歧，优先选父目录匹配的那个；都不匹配返回空避免播错歌。
-
-// 库内 path 失效时的按文件名重新定位：文件被移动/重命名后，库里的旧 path
-// stat 会失败（试听 404）。按文件名（繁简归一）在音乐目录内找唯一同名音频，
-// 找到就用它播放，省去用户整库重扫。索引 5 分钟缓存，只在首次 404 时构建。
-var audioRelocate struct {
-	sync.Mutex
-	at     time.Time
-	dirKey string
-	byName map[string][]string
-}
-
-// audioIndexBuild 让并发构建排队，只做一次整库遍历。它不能和 audioRelocate
-// 合成一把锁：遍历要走 SMB/NFS 上的整个音乐目录，卡住时若持有 audioRelocate，
-// 所有路径失效的试听请求都会一起挂死。
-var audioIndexBuild sync.Mutex
-
-// 建/刷新音频文件名索引（5 分钟缓存，只在首次路径失效时才真正遍历）。
-// 遍历在锁外进行，只在发布结果时短暂持 audioRelocate。
-func ensureAudioIndex(dirs []string) {
-	key := strings.Join(dirs, "\x00")
-	if audioIndexFresh(key) {
-		return
-	}
-	audioIndexBuild.Lock()
-	defer audioIndexBuild.Unlock()
-	if audioIndexFresh(key) {
-		return // 排在后面的那一路：前一个已经建好了
-	}
-	idx := buildAudioIndex(dirs)
-	audioRelocate.Lock()
-	audioRelocate.byName, audioRelocate.dirKey, audioRelocate.at = idx, key, time.Now()
-	audioRelocate.Unlock()
-}
-
-// audioIndexFresh 判断缓存是否可直接用（按目录键 + 5 分钟有效期）。
-func audioIndexFresh(key string) bool {
-	audioRelocate.Lock()
-	defer audioRelocate.Unlock()
-	return audioRelocate.byName != nil && audioRelocate.dirKey == key &&
-		time.Since(audioRelocate.at) <= audioRelocateIndexTTL
-}
-
-// buildAudioIndex 遍历音乐目录，按「小写繁简归一的文件名」收集音频路径。
-func buildAudioIndex(dirs []string) map[string][]string {
-	idx := map[string][]string{}
-	for _, d := range dirs {
-		if strings.TrimSpace(d) == "" {
-			continue
-		}
-		walkRoot, werr := store.ResolveWalkRoot(d)
-		if werr != nil {
-			continue
-		}
-		logicalRoot := filepath.Clean(d)
-		_ = filepath.Walk(walkRoot, func(p string, info os.FileInfo, walkErr error) error {
-			if walkErr != nil || info == nil || info.IsDir() {
-				return nil
-			}
-			// 跳过软链文件：库内软链可能指向配置根之外的文件，把它收进自愈索引后，
-			// 旧路径失效时会被 relocate 选中并越过音乐根边界发送。
-			if info.Mode()&os.ModeSymlink != 0 {
-				return nil
-			}
-			lp := p
-			if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
-				lp = logicalRoot + p[len(walkRoot):]
-			}
-			ext := strings.ToLower(filepath.Ext(lp))
-			// 主名单统一从能力表派生；.aac 只在重命名索引里作为历史格式保留。
-			if store.IsAudioExt(ext) || tagio.CapsFor(ext).Read || ext == ".aac" {
-				k := strings.ToLower(core.ToSimplified(info.Name()))
-				idx[k] = append(idx[k], lp)
-			}
-			return nil
-		})
-	}
-	return idx
-}
-
-// 库内 path 失效时按文件名重新定位同名文件。多份同名（同一首歌在多张专辑）
-// 时用库里的 album_dir 消歧，优先选父目录匹配的那个；都不匹配返回空避免播错歌。
-func relocateAudioPath(name, albumDir string, dirs []string) string {
-	name = strings.ToLower(core.ToSimplified(strings.TrimSpace(name)))
-	if name == "" || len(dirs) == 0 {
-		return ""
-	}
-	ensureAudioIndex(dirs)
-	audioRelocate.Lock()
-	hits := append([]string(nil), audioRelocate.byName[name]...)
-	audioRelocate.Unlock()
-	if len(hits) == 0 {
-		return ""
-	}
-	if len(hits) == 1 {
-		return hits[0]
-	}
-	return pickRelocated(hits, albumDir)
+		"message_params": core.Obj{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}})
 }
 
 // registerMediaRoutes routes: 音频流、封面、播放缓存与封面 GC。

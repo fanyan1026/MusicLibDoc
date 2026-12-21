@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -139,7 +139,7 @@ func TestTracksAndTrackViewerProjection(t *testing.T) {
 		"album_dir": dir, "cover_embedded_path": cover,
 	}
 	useTempConfig(t, core.Obj{"music_dirs": []interface{}{dir}})
-	if err := jobs.SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	t.Cleanup(func() {
@@ -186,7 +186,7 @@ func TestTracksAndTrackViewerProjection(t *testing.T) {
 	}
 
 	// 脱敏只作用于副本：库里那条记录必须还有完整路径，否则播放/后续任务全失效。
-	cur := jobs.TrackByID("t-view")
+	cur := library.Tracks.Get("t-view")
 	if cur == nil || core.Str(cur["path"]) != audio || core.Str(cur["lrc_path"]) != lrc {
 		t.Fatalf("脱敏改写了库里的记录：%v", cur)
 	}

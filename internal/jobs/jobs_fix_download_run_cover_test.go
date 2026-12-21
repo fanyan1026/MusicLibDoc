@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
 // objList 读 summary 里的 []interface{} 结果列表。
@@ -45,7 +46,7 @@ func TestFixRunDryRunSkipsAbsentIssue(t *testing.T) {
 	plain := filepath.Join(root, "专辑", "02.flac")
 	writeTestFile(t, plain, "not-audio")
 	other := core.Obj{"id": "f2", "name": "02.flac", "path": plain}
-	if err := SaveTrackBatch([]core.Obj{rec, other}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec, other}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
@@ -86,7 +87,7 @@ func TestFixRunWritesConvertedLyric(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
 	_, lrc, rec := fixTrackFixture(t, root)
-	if err := SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
@@ -118,7 +119,7 @@ func TestFixRunWritesConvertedLyric(t *testing.T) {
 	if strings.Contains(string(raw), "詞") {
 		t.Fatalf("正式模式应把繁体歌词改写为简体，实际内容 %q", string(raw))
 	}
-	if TrackByID("f1") == nil {
+	if library.Tracks.Get("f1") == nil {
 		t.Fatal("修复结果必须落回曲库，不能只改磁盘")
 	}
 }
@@ -150,7 +151,7 @@ func TestFixRunPrepareRejectsBadSelections(t *testing.T) {
 		t.Fatalf("拒绝执行时要写清原因：%v", r.j.Summary)
 	}
 
-	if err := SaveTrackBatch([]core.Obj{{"id": "x1", "name": "a.flac"}}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{{"id": "x1", "name": "a.flac"}}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 	r = mk()
@@ -241,7 +242,7 @@ func TestFixRunCancelFlushesBeforeExit(t *testing.T) {
 		dryRun:         false,
 	}
 	r.cancel()
-	if TrackByID("c1") == nil {
+	if library.Tracks.Get("c1") == nil {
 		t.Fatal("取消时也要先把已处理结果写进曲库")
 	}
 	if j.GetStatus() != "cancelled" {
@@ -273,7 +274,7 @@ func TestFixRunAutoActionsAndNoChange(t *testing.T) {
 			core.Obj{"code": "filename_mismatch", "fix": "rename_lrc", "manual": true},
 		},
 	}
-	if err := SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
@@ -332,7 +333,7 @@ func TestDownloadRunSkipsLocally(t *testing.T) {
 		{"id": "b", "name": "b.flac", "path": bAudio, "instrumental": true},
 		{"id": "d", "name": "d.flac", "path": dAudio, "lrc_path": dLrc, "perfect": true},
 	}
-	if err := SaveTrackBatch(recs, nil); err != nil {
+	if err := library.Tracks.SaveBatch(recs, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
@@ -394,7 +395,7 @@ func TestDownloadRunPrepareRejectsBadSelections(t *testing.T) {
 
 	lrc := filepath.Join(t.TempDir(), "b.lrc")
 	writeTestFile(t, lrc, "[00:01.00]第一句\n")
-	if err := SaveTrackBatch([]core.Obj{
+	if err := library.Tracks.SaveBatch([]core.Obj{
 		{"id": "x1", "name": "a.flac"},
 		{"id": "x2", "name": "b.flac", "lrc_path": lrc},
 	}, nil); err != nil {
@@ -421,7 +422,7 @@ func TestDownloadRunCancelFlushesPending(t *testing.T) {
 		pendingDownloaded: []interface{}{core.Obj{"id": "p1"}},
 	}
 	r.cancel()
-	if TrackByID("p1") == nil {
+	if library.Tracks.Get("p1") == nil {
 		t.Fatal("取消前已写入的歌词必须登记进曲库")
 	}
 	if j.GetStatus() != "cancelled" {

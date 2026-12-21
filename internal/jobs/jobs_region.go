@@ -17,6 +17,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -27,9 +28,9 @@ var regionJobRunning atomic.Bool
 // 拖住整批地区识别。
 const regionLookupTimeout = 20 * time.Second
 
-// RegionJobMax 单次任务最多查多少个艺人。一次全查几千个会把 MusicBrainz 拖垮，
+// regionJobMax 单次任务最多查多少个艺人。一次全查几千个会把 MusicBrainz 拖垮，
 // 也没必要——每次点按钮往下推进一批，剩下的下次继续。
-const RegionJobMax = 400
+const regionJobMax = 400
 
 // RegionOptions 控制本轮地区识别是否强制联网重查。
 type RegionOptions struct {
@@ -42,8 +43,8 @@ type RegionOptions struct {
 type regionRun struct {
 	j     *Job
 	cfg   core.Obj
-	cache map[string]organize.RegionEntry
-	delta map[string]organize.RegionEntry
+	cache map[string]seed.RegionEntry
+	delta map[string]seed.RegionEntry
 	sp    organize.RegionSplit
 	mode  string
 	shape map[string]organize.SplitShape
@@ -124,7 +125,7 @@ func (r *regionRun) prepare() {
 	r.manual = organize.ManualRegionsFromConfig(r.cfg)
 	// 只把本次查到的条目落盘，不用启动时的整份快照覆盖磁盘——否则任务运行
 	// 期间用户点「忘记某位艺人」删掉的条目会在任务结束时静默复活。
-	r.delta = map[string]organize.RegionEntry{}
+	r.delta = map[string]seed.RegionEntry{}
 	var tracks store.Obj
 	store.DbRead(func(db core.Obj) { tracks = store.DbTracks(db) })
 	r.names = collectArtistNames(tracks)
@@ -183,9 +184,9 @@ func (r *regionRun) selectKeys() bool {
 	}
 	sort.Strings(all)
 	r.remaining = 0
-	if len(all) > RegionJobMax {
-		r.remaining = len(all) - RegionJobMax
-		all = all[:RegionJobMax]
+	if len(all) > regionJobMax {
+		r.remaining = len(all) - regionJobMax
+		all = all[:regionJobMax]
 	}
 	r.keys = all
 	if len(all) > 0 {
@@ -336,7 +337,7 @@ func artistLookupCandidates(name string) []string {
 
 // remember 写缓存与增量（两者同值：缓存供本轮判定命中，增量供落盘）。
 func (r *regionRun) remember(key, name string, info provider.MBArtistInfo, code string) {
-	e := organize.RegionEntry{
+	e := seed.RegionEntry{
 		Code: code, Area: info.Area, Gender: info.Gender, Type: info.Type, Name: name,
 		At: time.Now().Unix(), Source: "musicbrainz",
 	}

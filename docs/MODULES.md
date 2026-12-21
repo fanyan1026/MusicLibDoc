@@ -1,0 +1,186 @@
+# 模块规范
+
+这份文档定义“什么样的模块算合格”，以及仓库里的自动门禁分别代表什么。
+它优先于单个文件的行数、覆盖率数字，也优先于“先拆出来再说”的临时做法。
+
+## 1. 门禁是谁定的
+
+仓库里的数字约束都是**项目自定预算**，不是 Go 语言、fnOS 或 CI 平台的要求：
+
+- 单文件 600 行、单函数 60 行、单包 40 个非测试文件；
+- 新包覆盖率下限 40%，已有包按基线 ratchet（默认容差 0.5 个百分点）；
+- 前端单文件 800 行。
+
+这些数字来自当前代码分布，作用是**拦住增量退化**，不是衡量模块好坏的标准。
+一个 700 行但只做一件事的文件，通常比三个 250 行、互相转发的文件更好维护。
+
+真正不可妥协的是下面两类：
+
+| 类别 | 内容 | 超限怎么办 |
+|---|---|---|
+| 正确性硬门禁 | `go build`、`go test`、`go vet`、`-race`（状态/并发包）、`check_module_deps.py`、状态机与三条不变量测试 | 必须修，不能用白名单绕过 |
+| 安全硬门禁 | 路径边界、no-replace 改名、CSV 公式注入、凭据不落日志、访客数据裁剪 | 必须修 |
+| 质量硬门禁 | i18n 缺失、dead exports、版本/文档/发布说明一致性 | 必须修；这些是发布质量，不是模块形状 |
+| 工程预算 | 行数、文件数、前端文件大小 | CI 只提示；先判断职责，职责单一就带理由调预算，不硬拆 |
+| 覆盖率 | 按包 ratchet、零测试包、基线包消失 | CI 阻断；跨环境基线按最小值维护 |
+| 评审提示 | 覆盖率 target、白名单过期条目 | 当次评审处理，不阻塞 |
+
+行数/文件数预算默认只提示，不再因为数字阻塞合并；覆盖率 ratchet 已恢复为 CI 阻断（零测试包和基线包消失也失败）。
+真正阻塞的仍是正确性、安全、依赖方向和覆盖率。预算超限时，第一步是看职责，不是看怎么拆文件。
+发版前用 `python tools/run_go_coverage.py --strict` 和 `python tools/check_structure.py --strict` 复核。
+
+## 2. 一个合格模块的六条标准
+
+1. **一句话职责**：能用一句不含“以及”的话说清它负责什么；说不清就是职责混杂。
+2. **最小公开面**：只导出其它模块真正调用的符号；内部 helper 不导出，不建 `utils` / `common` / `helpers` 垃圾场。
+3. **单向依赖**：只依赖同层或更底层；出现环、或底层反向 import 编排层，先改设计，不在业务函数里加分支绕过。
+4. **状态集中**：复杂流程用显式状态机；不用多个布尔值拼状态，不让调用方猜当前处于哪一步。
+5. **失败有语义**：错误带稳定 code / 分类，文件写入可回滚或清理半成品；跨盘、离线、只读要和普通失败区分。
+6. **不变量有测试**：模块的关键约束写成测试，而不是只写在注释里；修 Bug 先有失败用例。
+
+新包还必须有一个 `doc.go` 或包级注释，写清：职责、公开入口、允许依赖、明确不做什么。
+`httpapi` 里的日志尾读/CSV 转义 helper 是边界内的纯函数：只接收路径和 writer，不读配置、不写业务状态。
+
+## 3. 目录与接口约定
+
+```text
+internal/<module>/
+  doc.go            职责、公开入口、依赖边界
+  <domain>.go       领域实现
+  <domain>_test.go  行为与不变量测试
+```
+
+- 包名用业务名，不用 `base`、`misc`、`shared`。
+- `compat_*.go` 已清零；后续不再新增。迁移期确有需要时，文件头必须写清删除条件。
+- 跨模块只通过导出函数/接口/值对象连接；不共享可变全局状态。确有全局注册表时，必须自带锁和重置入口，测试可隔离。
+- HTTP handler 只做参数解析、鉴权、错误码映射、响应写出；业务规则放 `app` / `jobs` / 领域包。
+- 任务编排只做状态迁移、并发、重试和进度；单曲分析、文件遍历、持久化各自在下层。
+
+## 4. 当前模块清单
+
+| 模块 | 一句话职责 | 代表公开入口 | 关键边界 |
+|---|---|---|---|
+| `core` | 与 IO/网络无关的歌词、匹配、通用取值算法 | `CfgStr`、`CfgInt`、候选打分 | 仅标准库；不读配置、不碰库 |
+| `naming` | 专辑名、数字、艺人名的字符串归一 | `CleanAlbumName`、`NumeralToDigits`、`NormArtistKey` | 仅标准库 |
+| `atomicfs` | 文件系统原子原语 | `RenameNoReplace` | 仅标准库/平台包 |
+| `storage` | 目录可用性、离线/只读分类、跨盘 no-replace 搬移 | `Probe`、`CheckDirAccess`、`MoveNoReplace`、`LibraryFS` | 只接收路径；不读配置、不碰曲库 |
+| `seed` | 内置歌手/别名清单 | `SeedArtists`、`SeedAliasCandidates` | 依赖 `naming` |
+| `store` | 配置、曲库文件、会话、审计、备份、缓存与锁 | `LoadConfig`、`TxWrite`、`AppendAudit` | 不依赖 `scan`/`jobs`/`httpapi` |
+| `library` | 曲目仓储与试听路径自愈 | `Tracks`、`TrackRepository`、`MergeTrackSave`、`DefaultRelocator` | 不依赖 `scan`/`jobs`/`httpapi` |
+| `media` | 标签读写、内嵌封面、M4A box | `ReadTags`、`WriteTags`、封面缓存 | 依赖 `core`/`store`/`tagio` |
+| `lyrics` | LRC 读取、摘要、保存目标、偏移、双语合并 | `Read`、`Summarize`、`TargetPath`、`CheckOffset` | 依赖 `core`；不写库、不写 HTTP |
+| `playback` | 探测、选源、FLAC 去封面、M4A faststart、试听缓存 | `Prober`、`Prepare`、`Cache` | 不依赖 `store`/`scan`/`jobs`/`httpapi` |
+| `provider` | 各平台检索、歌词、封面、Cookie 能力 | `Source`、`Registry`、`CheckExternalURL` | 不依赖 `scan` |
+| `match` | 候选打分、槽位、在线别名 | `ChooseForTrack`、`PickLyric` | 依赖 `core`/`store`/`provider`/`scan` |
+| `scan` | 遍历、配对、并发池、单曲分析、结果收口 | `Walker`、`Pairer`、`scanPool`、`scanWriter` | 不依赖 `organize` |
+| `albummeta` | 平台专辑搜索/详情、匹配结果组装、标签刮削 | `ResolveAlbums`、`BuildAlbumNameMeta` | 依赖下层，不反向 |
+| `fix` | 歌词/标签/改名的本地修复动作 | `ActFixTags`、`ActRenameAudio` | 依赖下层，不反向 |
+| `notify` | 邮件/企业微信通知与开关 | `SendEmail`、`SendWecom` | 依赖 `core`/`store` |
+| `jobs` | 任务状态机、扫描槽位 lease、队列与任务族 | `Manager`、`JobState`、`ScanJob` | 不依赖 `httpapi` |
+| `app` | 读模型缓存、视图投影、单曲/批量标记写入 | `Service`、`New` | 不依赖 `jobs` |
+| `httpapi` | 路由、鉴权、网关、静态资源、试听响应 | `Server`、`Routes` | 只做传输层 |
+
+依赖方向以 `docs/ARCHITECTURE.md` 为准；`tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包未声明层会失败。
+
+## 5. 三条全局不变量
+
+扫描/任务层改动必须先检查：
+
+1. **同一个文件不能被两个 worker 同时处理**：文件归属在进入池前确定，池内不重复投递；取消/重试不能放出第二个 owner。
+2. **扫描期间文件变化必须标记为待重扫**：签名比较要覆盖大小、mtime、歌词内容/路径；复用旧记录不能吃掉“已变化”的信号。
+3. **NAS/网络盘离线不能导致任务队列永久阻塞**：目录探测要能分类离线/只读/权限；槽位 lease 必须可释放或过期，不能靠进程重启恢复。
+
+这三条不变量优先于吞吐和新功能。对应测试分别在 `internal/scan`、`internal/jobs`、`internal/storage`。
+
+## 6. 改动分类
+
+| 情况 | 处理方式 | 例子 |
+|---|---|---|
+| 局部实现错误，影响范围小 | 最小补丁 + 回归测试 | 边界判断、错误码映射、空值处理 |
+| 同类问题反复出现，抽象开始漏水 | 重构模块，先定接口再迁移调用点 | 目录探测散落在 store/jobs/fix；试听逻辑散落在 httpapi |
+| 核心状态模型或模块边界错误 | 重写单个模块，保留外部行为测试 | 任务状态用布尔值拼、扫描槽位无 fencing |
+
+同一模块第三次修复同类问题时，不直接提交补丁：先写根因、状态模型和设计调整方案，再决定补丁/重构/重写。
+
+## 7. 预算调整规则
+
+预算不是不能改，但不能静默改：
+
+1. 先确认超限文件/函数是否真的只有一个职责；职责混杂就按领域拆，不按行数平均拆。
+2. 职责单一但确实超限：在 PR 说明里写清“为什么不能再拆”，再调整 `tools/structure_whitelist.json` 或 `LIMITS`。
+3. 不允许用 `part1.go` / `part2.go`、纯转发层、空包来骗过文件数或行数。
+4. 覆盖率基线只在测试确实覆盖了新行为时上调；不要为了数字写无断言测试。
+5. 新包没有测试是硬失败；“新包 40%”只是防止零测试进主干的底线，不是目标覆盖率。
+
+## 8. 当前迁移状态
+
+已完成收口：
+
+- 曲目仓储：`jobs`/`app`/`httpapi` 统一走 `library.Tracks`；
+- 文件系统边界：目录探测与跨盘搬移统一走 `storage`；
+- 扫描流水线：`Walker` → `Pairer` → `Pool` → `Analyzer` → `Writer`；
+- 任务状态：`JobState` 状态机 + 扫描槽位 lease/fencing；
+- 试听：`playback.Prober` / `Prepare` / `Cache`；
+- 歌词：`lyrics.Document` / 编辑规则；
+- 试听自愈：`library.Relocator`；
+- 诊断日志尾读/CSV 转义：`httpapi` 包内 helper（`readTail`/`tailText`/`csvCell`/`writeCSVRow`）；
+- 公开面第一轮：`jobs` 123→96（含新增 `CommitLyrics`），`scan` 84→76；Walker/Pairer/WriterInput 等阶段类型改为包内小写；
+- 歌词写入收口：`jobs.CommitLyrics` 统一“复检 → 人工标记合并 → `library.SaveBatch` → 缓存失效”，HTTP 保存/偏移与任务候选保存共用；
+- 标签/专辑元信息收口：逐首标签/封面写入、失败记账、字段回填、专辑 meta 构建/迁移移到 `app`；`server_album_tags.go` 524→326 行，`server_album_meta.go` 427→137 行；
+- 入库账本命令化：撤销、忽略、确认、改路径移到 `app`；`server_intake.go` 563→253 行；
+- 整理批量标签/配置/路径规则收口：`server_organize.go` 565→358 行；
+- 门禁：`check_module_deps.py` 改为 `LAYERS` 分层（只允许同层/更低层）；CI Linux 补跑 `go test -race` 覆盖 jobs/scan/store/httpapi。
+
+兼容层函数已清零，只剩两个只含说明的占位文件；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。
+
+## 9. 包准入规则
+
+新建包必须至少满足一条，否则代码留在消费方包内：
+
+1. **两个以上包消费**：不是“以后可能复用”，而是当前已有第二个调用方；
+2. **真实边界**：操作系统/文件系统、网络、持久化、外部进程等需要隔离的边界；
+3. **状态/不变量隔离**：包内要独立测试并发、状态机或资源生命周期，放在调用方会污染测试。
+
+不满足时，优先在当前包内按领域分文件，不建 `utils`、`common`、`shared`、`base` 这类包。
+一个包只有一个消费者、又只是几个纯函数时，默认视为“微包”，应并回消费方；上一轮的 `diag` 已按这条规则并回 `httpapi`。
+
+## 10. 当前调整队列
+
+按“先减法、再契约、最后按需拆”的顺序，不再新增包来模块化。
+
+| 顺序 | 动作 | 当前证据 | 完成标准 |
+|---|---|---|---|
+| 1 | 删除 `jobs/library_compat.go` | 已完成：转发函数清零；占位文件只留说明 | 调用点直调 `library.Tracks`；不再有转发函数 |
+| 2 | 删除 `httpapi/playback_compat.go`、`playback_cache_compat.go` | 已完成：handler/测试直调 `playback`；占位文件只留说明 | `playCache`/`playbackLogf` 已移入 `server_serve_audio.go` |
+| 3 | 删除 `organize/seed_compat.go` | 已完成：直接 import `internal/seed`；`organize` 16→15 | 别名/薄包装删除 |
+| 4 | 合并 `internal/diag` | 已完成：并回 `server_diag_logs.go`；包数 30→29 | 无单消费者微包 |
+| 5 | 审计 `jobs` 公开面 | 已完成第一轮：123→96 个导出（含新增 `CommitLyrics`）；`Bigrams`、`CheckTrack`、watch/auto helper 等改小写 | `Job`/`Manager`/`Start*` 任务入口保留；后续按调用方继续收敛 |
+| 6 | 复核 `jobs_core.go` | 505 行，承接原 `jobs.go` 的状态/Job 定义 | 只有确认“状态机”和“Manager”是两个职责时才拆；不为行数拆 |
+| 7 | 复核 `httpapi` 路由文件 | 当前 39 个生产文件（含受保护占位） | 只按真实路由域拆；不再为文件数新增 `partN.go` |
+
+`scan`、`store`、`media` 当前先不动结构：它们文件多但职责集中，先做公开面审计，不为了文件数拆。
+
+## 11. 执行与验收
+
+每一批都按同一节奏：
+
+```text
+改调用点 → gofmt → go test ./... → go vet → go test -race（受影响包）
+→ check_module_deps → 人工检查 diff 只做移动/改名，不改行为
+```
+
+硬性完成条件：
+
+- 依赖方向不变，`tools/check_module_deps.py` 通过；
+- 行为不变：现有测试不改断言，只改调用名；
+- 包数、文件数只减不增；
+- 不新增 `compat_*.go`；
+- 发版前跑 `python tools/run_go_coverage.py --strict` 与 `python tools/check_structure.py --strict`。
+
+禁止清单：
+
+- `part1.go` / `part2.go` 式拆分；
+- 纯转发层、空包、只有一个消费者的微包；
+- 为了降低文件数把不同职责并成巨型文件；
+- 新代码继续调用兼容层；
+- 用导出符号做包内调用（应改小写）。

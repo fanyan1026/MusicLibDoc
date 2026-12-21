@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 )
 
 func libItem(root string) Item {
@@ -361,14 +363,14 @@ func TestOrganizeWrappers(t *testing.T) {
 	if got := ScanArtistRegions("", nil); got == nil {
 		t.Fatal("ScanArtistRegions 空输入应返回空 map")
 	}
-	if got := SeedAliasCandidates(); got == nil {
+	if got := seed.SeedAliasCandidates(); got == nil {
 		t.Fatal("SeedAliasCandidates 应返回非 nil map")
 	}
 	// 返回的是副本：调用方改了不能污染内置名单。
-	for k, v := range SeedAliasCandidates() {
+	for k, v := range seed.SeedAliasCandidates() {
 		if len(v) > 0 {
 			v[0] = "污染"
-			if again := SeedAliasCandidates()[k]; len(again) > 0 && again[0] == "污染" {
+			if again := seed.SeedAliasCandidates()[k]; len(again) > 0 && again[0] == "污染" {
 				t.Fatalf("种子别名被外部改动污染了：%s", k)
 			}
 			break

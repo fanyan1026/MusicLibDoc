@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -125,7 +126,7 @@ func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tra
 	if t, ok := tracks[e.Dst]; ok {
 		// 库里记录还在但文件已经被撤走/手删：索引是旧的，不能报成“已入库”。
 		if _, err := os.Stat(e.Dst); err == nil {
-			intakeLibFields(o, t)
+			intakeLibFields(r, o, t)
 		} else {
 			o["file_missing"] = true
 		}
@@ -276,13 +277,19 @@ func maskViewerNoteParts(r *http.Request, parts []intake.NotePart, hints ...stri
 }
 
 // intakeLibFields 回填曲库现值：状态、歌词、自动处理次数与标签现值。
-func intakeLibFields(o core.Obj, t core.Obj) {
+func intakeLibFields(r *http.Request, o core.Obj, t core.Obj) {
 	o["in_library"] = true
 	o["track_status"] = core.Str(t["status"])
 	o["lrc"] = core.Str(t["lrc_path"]) != "" || core.Str(t["inline_key"]) != ""
 	o["auto_at"] = core.NumOr(t["auto_at"], 0)
 	o["auto_try"] = core.NumOr(t["auto_try"], 0)
-	o["issues"] = t["issues"]
+	issues := t["issues"]
+	if GatewayViewer(r) {
+		// TrackForViewer 会递归脱敏 issues[].extra；不能直接把曲库原始 issues
+		// 交给访客，否则 target_lrc/backup 里的绝对路径会从最近入库接口漏出。
+		issues = app.TrackForViewer(t)["issues"]
+	}
+	o["issues"] = issues
 	o["album"] = core.Str(t["album"])
 	// 工作台要显示改标签后的标题：tag_title 是文件里的真实标题，name 是入库时
 	// 的文件名，改完标题后 name 不会变，只回填 name 会看着像没保存。

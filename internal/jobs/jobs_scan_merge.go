@@ -11,18 +11,18 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// EmptyScanBlocked 判断本次扫描是否该被「空扫描保护」拦下：一首都没扫到、
+// emptyScanBlocked 判断本次扫描是否该被「空扫描保护」拦下：一首都没扫到、
 // 但原曲库非空，通常意味着挂载空 / 排除规则过严 / 存储池内容未同步，
 // 此时绝不能用空结果替换整库，否则曲目、人工标记与歌词关联全部丢失。
-func EmptyScanBlocked(found, previous int) bool {
+func emptyScanBlocked(found, previous int) bool {
 	return found == 0 && previous > 0
 }
 
-// SuspiciousEmptyRootsWithAliases 是 SuspiciousEmptyRoots 的别名感知版本：
+// suspiciousEmptyRootsWithAliases 是 SuspiciousEmptyRoots 的别名感知版本：
 // 旧库可能把同一真实目录记在软链路径下，判断「上次有曲目、本次为空」时必须
 // 同时统计这些别名；本次扫描结果仍按规范主根统计，避免别名导致永远非空。
-func SuspiciousEmptyRootsWithAliases(cfg core.Obj, roots []string, prevTracks core.Obj, scanned []core.Obj, badRoots []string) []string {
-	candidates := WatchRemovalRoots(roots, badRoots)
+func suspiciousEmptyRootsWithAliases(cfg core.Obj, roots []string, prevTracks core.Obj, scanned []core.Obj, badRoots []string) []string {
+	candidates := watchRemovalRoots(roots, badRoots)
 	if len(candidates) == 0 || len(prevTracks) == 0 {
 		return nil
 	}
@@ -40,7 +40,7 @@ func SuspiciousEmptyRootsWithAliases(cfg core.Obj, roots []string, prevTracks co
 		path := core.Str(t["path"])
 		for _, root := range candidates {
 			for _, pr := range prevRoots[root] {
-				if UnderSkippedPath(path, []string{pr}) {
+				if underSkippedPath(path, []string{pr}) {
 					previous[root]++
 					break
 				}
@@ -50,7 +50,7 @@ func SuspiciousEmptyRootsWithAliases(cfg core.Obj, roots []string, prevTracks co
 	for _, t := range scanned {
 		path := core.Str(t["path"])
 		for _, root := range candidates {
-			if UnderSkippedPath(path, []string{root}) {
+			if underSkippedPath(path, []string{root}) {
 				current[root]++
 			}
 		}
@@ -67,10 +67,10 @@ func SuspiciousEmptyRootsWithAliases(cfg core.Obj, roots []string, prevTracks co
 	return out
 }
 
-// CanonicalTopRoots 把配置根整理成空根保护使用的候选路径：普通嵌套子根
+// canonicalTopRoots 把配置根整理成空根保护使用的候选路径：普通嵌套子根
 // 保留自己的路径，便于发现「某个子根变空」；软链别名映射到主根，避免拿
 // 别名路径和本次扫描结果比较时永远判空。
-func CanonicalTopRoots(cfg core.Obj, roots []string) []string {
+func canonicalTopRoots(cfg core.Obj, roots []string) []string {
 	out := make([]string, 0, len(roots))
 	seen := map[string]bool{}
 	add := func(p string) {
@@ -84,7 +84,7 @@ func CanonicalTopRoots(cfg core.Obj, roots []string) []string {
 	for _, root := range roots {
 		candidate := filepath.Clean(root)
 		canonical := scan.CanonicalRoots(cfg, []string{root})
-		if len(canonical) == 1 && !UnderSkippedPath(candidate, canonical) {
+		if len(canonical) == 1 && !underSkippedPath(candidate, canonical) {
 			candidate = canonical[0]
 		}
 		add(candidate)
@@ -92,16 +92,16 @@ func CanonicalTopRoots(cfg core.Obj, roots []string) []string {
 	return out
 }
 
-// PreserveSkippedRecords 把先前记录中「路径落在本次跳过目录下、且新扫描结果
+// preserveSkippedRecords 把先前记录中「路径落在本次跳过目录下、且新扫描结果
 // 里没有」的曲目复制回 tmap，返回保留条数。跳过的目录读不了不代表文件没了。
-func PreserveSkippedRecords(prev, tmap map[string]interface{}, skipped []string) int {
+func preserveSkippedRecords(prev, tmap map[string]interface{}, skipped []string) int {
 	kept := 0
 	for id, tv := range prev {
 		if _, ok := tmap[id]; ok {
 			continue
 		}
 		ct, _ := tv.(core.Obj)
-		if ct == nil || !UnderSkippedPath(core.Str(ct["path"]), skipped) {
+		if ct == nil || !underSkippedPath(core.Str(ct["path"]), skipped) {
 			continue
 		}
 		tmap[id] = core.CopyObj(ct)
@@ -110,7 +110,7 @@ func PreserveSkippedRecords(prev, tmap map[string]interface{}, skipped []string)
 	return kept
 }
 
-func UnderSkippedPath(path string, skipped []string) bool {
+func underSkippedPath(path string, skipped []string) bool {
 	return scan.UnderSkipped(path, skipped)
 }
 
@@ -394,22 +394,6 @@ func regularFileExists(path string) bool {
 	}
 	st, err := os.Stat(path)
 	return err == nil && !st.IsDir()
-}
-
-// CurrentLrcPaths 在短读锁内只提取 extra 中涉及的当前曲目歌词路径，
-// 替代扫描提交前 dbSnapshot() 的整库深拷贝；锁外再做文件存在性检查。
-func CurrentLrcPaths(extra core.Obj) map[string]string {
-	nextTracks := store.DbTracks(extra)
-	out := make(map[string]string, len(nextTracks))
-	store.DbRead(func(db core.Obj) {
-		curTracks := store.DbTracks(db)
-		for id := range nextTracks {
-			if ct, ok := curTracks[id].(core.Obj); ok {
-				out[id] = core.Str(ct["lrc_path"])
-			}
-		}
-	})
-	return out
 }
 
 func lrcPathExistsFromPaths(curLrc map[string]string, extra core.Obj, cancelled func() bool) (map[string]bool, bool) {

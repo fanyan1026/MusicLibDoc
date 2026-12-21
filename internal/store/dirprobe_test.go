@@ -1,9 +1,7 @@
 package store
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,49 +28,6 @@ func waitProbeDone(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	t.Fatal("体检未在 5 秒内结束")
-}
-
-func TestCheckDirAccess(t *testing.T) {
-	dir := t.TempDir()
-	if err := CheckDirAccess(dir, true); err != nil {
-		t.Fatalf("临时目录应可读写：%v", err)
-	}
-	missing := filepath.Join(dir, "missing")
-	if err := CheckDirAccess(missing, false); err == nil {
-		t.Fatal("不存在的目录应返回错误")
-	}
-	// 检查不应留下临时文件。
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range ents {
-		if strings.HasPrefix(e.Name(), dirProbeFilePrefix) {
-			t.Fatalf("探测临时文件未清理：%s", e.Name())
-		}
-	}
-}
-
-func TestDescribeFSAccessErrorPermission(t *testing.T) {
-	err := fmt.Errorf("open: %w", fs.ErrPermission)
-	msg := DescribeFSAccessError(err, "/vol1/music", true)
-	if !strings.Contains(msg, "访问权限") || !strings.Contains(msg, "/vol1/music") {
-		t.Fatalf("权限错误提示缺少目录或授权指引：%s", msg)
-	}
-	if !strings.Contains(msg, "写入") {
-		t.Fatalf("写检查应提示「写入」：%s", msg)
-	}
-	msg = DescribeFSAccessError(err, "/vol1/music", false)
-	if !strings.Contains(msg, "读取") {
-		t.Fatalf("读检查应提示「读取」：%s", msg)
-	}
-}
-
-func TestDescribeFSAccessErrorNotExist(t *testing.T) {
-	msg := DescribeFSAccessError(fs.ErrNotExist, "/vol1/gone", false)
-	if !strings.Contains(msg, "不存在") {
-		t.Fatalf("不存在的目录应明确提示：%s", msg)
-	}
 }
 
 // 子目录不设上限：以前 500 个就截断，大库永远体检不全。
@@ -186,21 +141,6 @@ func TestDirProbeResultsCapped(t *testing.T) {
 	// limit<=0 不截断，但仍要填真实总数。
 	if all := DirProbeResultsCapped(0); len(all[0].Failed) != 5 || all[0].FailedTotal != 5 || all[0].FailedTruncated {
 		t.Fatal("limit<=0 时不应截断")
-	}
-}
-
-func TestWrapDirWriteErrorIdempotent(t *testing.T) {
-	orig := &os.PathError{Op: "open", Path: "/music/a.lrc", Err: fs.ErrPermission}
-	once := WrapDirWriteError(orig, "/music/a.lrc")
-	twice := WrapDirWriteError(once, "/music/a.lrc")
-	if once.Error() != twice.Error() {
-		t.Fatalf("重复包装不应改变文案：\n一次：%s\n两次：%s", once.Error(), twice.Error())
-	}
-	if !errors.Is(twice, fs.ErrPermission) {
-		t.Fatal("包装后仍必须能用 errors.Is 判断权限错误")
-	}
-	if n := strings.Count(twice.Error(), "访问权限"); n != 1 {
-		t.Fatalf("授权提示应只出现一次，实际 %d 次：%s", n, twice.Error())
 	}
 }
 
@@ -333,25 +273,6 @@ func TestDirCheckGiveUpAndRecover(t *testing.T) {
 	warns = waitDirCheck([]string{"/ok"})
 	if len(warns) != 1 || warns[0] != "fake-warn" {
 		t.Fatalf("存储恢复后应能继续检查，实际 %v", warns)
-	}
-}
-
-func TestWrapDirWriteErrorPermissionText(t *testing.T) {
-	// 标签库/歌词库可能只返回裸的错误文本，没有 *os.PathError。
-	err := WrapDirWriteError(errors.New("permission denied"), "/music/a.flac")
-	if err == nil || !strings.Contains(err.Error(), "访问权限") {
-		t.Fatalf("裸 permission denied 也应补上目录与授权提示，实际：%v", err)
-	}
-	if !isPermissionText(errors.New("Access is denied")) {
-		t.Fatal("大小写不同的 access is denied 也应识别")
-	}
-	if isPermissionText(errors.New("connection reset")) {
-		t.Fatal("非权限错误不应被误判")
-	}
-	// 目录场景必须提示目录本身，不能像文件路径那样退到父目录。
-	dirErr := WrapDirWriteErrorDir(errors.New("permission denied"), "/music/歌手/专辑")
-	if dirErr == nil || !strings.Contains(dirErr.Error(), "/music/歌手/专辑") {
-		t.Fatalf("目录包装应包含目标目录本身，实际：%v", dirErr)
 	}
 }
 

@@ -1,0 +1,335 @@
+package app
+
+// 入库账本命令：撤销、忽略、确认、改路径。
+// 这里不写 HTTP 响应，也不直接起任务；需要补扫/忘曲目的路径通过结果返回给调用方。
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
+)
+
+type IntakeError struct {
+	Status int
+	Code   string
+	Msg    string
+	Params core.Obj
+}
+
+type IntakeRevertResult struct {
+	OldDst        string
+	SidecarsMoved int
+	SidecarsKept  int
+}
+
+type IntakeMoveResult struct {
+	OldDst   string
+	Dst      string
+	Outcome  core.Obj
+	Sidecars int
+	Placed   bool
+	NeedScan bool
+}
+
+func RevertIntake(id string) (IntakeRevertResult, *IntakeError) {
+	if id == "" {
+		return IntakeRevertResult{}, &IntakeError{Status: 400, Code: "intake_record_id_missing", Msg: "缺少记录 id"}
+	}
+	led, e, fail := intakeRevertEntry(id)
+	if fail != nil {
+		return IntakeRevertResult{}, fail
+	}
+	root, allowed, fail := intakeRevertRoots(e)
+	if fail != nil {
+		return IntakeRevertResult{}, fail
+	}
+	if err := organize.RevertItem(e.Src, e.Dst, root, allowed, e.Size); err != nil {
+		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_failed", Msg: "撤销失败：" + err.Error()}
+	}
+	moved, kept, shared := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src))
+	note, parts := intakeRevertNotes(e.Src, moved, kept, shared)
+	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
+	if _, serr := led.UpdateCheckedParts(e.ID, intake.StatusReverted, note, parts); serr != nil {
+		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_ledger_failed",
+			Msg: "文件已退回原目录，但入库账本保存失败：" + serr.Error() + "；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json"}
+	}
+	return IntakeRevertResult{OldDst: e.Dst, SidecarsMoved: len(moved), SidecarsKept: len(kept)}, nil
+}
+
+func intakeRevertEntry(id string) (*intake.Ledger, intake.Entry, *IntakeError) {
+	led, err := intake.Default()
+	if err != nil {
+		return nil, intake.Entry{}, &IntakeError{Status: 500, Code: "intake_ledger_unavailable", Msg: "入库账本不可用：" + err.Error()}
+	}
+	e, ok := led.FindByID(id)
+	if !ok {
+		return nil, intake.Entry{}, &IntakeError{Status: 404, Code: "intake_record_not_found", Msg: "找不到这条入库记录"}
+	}
+	if e.Status == intake.StatusArchived {
+		return nil, intake.Entry{}, &IntakeError{Status: 409, Code: "intake_record_archived", Msg: "这条记录已过 30 天保留期，已归档，不能再撤销入库"}
+	}
+	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+		return nil, intake.Entry{}, &IntakeError{Status: 409, Code: "intake_record_handled", Msg: "这条记录已经处理过，不能撤销"}
+	}
+	if sameCleanPath(e.Src, e.Dst) {
+		return nil, intake.Entry{}, &IntakeError{Status: 409, Code: "intake_record_no_source",
+			Msg: "这条记录是扫描补记的（源与目标相同），没有可退回的位置；如不再需要跟踪，请点「忽略」结案"}
+	}
+	return led, e, nil
+}
+
+func intakeRevertRoots(e intake.Entry) (string, []string, *IntakeError) {
+	cfg := store.LoadConfig()
+	org, _ := cfg["organize"].(core.Obj)
+	root := strings.TrimSpace(core.Str(org["root"]))
+	if root == "" || !store.ValidMusicDir(root) {
+		return "", nil, &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法撤销"}
+	}
+	allowed := append([]string{root}, store.MusicDirs(cfg)...)
+	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	if inbox != "" {
+		allowed = append(allowed, inbox)
+	}
+	if !store.SafeInside(e.Src, allowed) {
+		return "", nil, &IntakeError{Status: 400, Code: "intake_source_outside_roots",
+			Msg: "这条记录的源路径不在待整理目录或音乐目录内，已拒绝撤销"}
+	}
+	return root, allowed, nil
+}
+
+func ForgetIntake(id string) *IntakeError {
+	if id == "" {
+		return &IntakeError{Status: 400, Code: "intake_record_id_missing", Msg: "缺少记录 id"}
+	}
+	led, err := intake.Default()
+	if err != nil {
+		return &IntakeError{Status: 500, Code: "intake_ledger_unavailable", Msg: "入库账本不可用：" + err.Error()}
+	}
+	e, ok := led.FindByID(id)
+	if !ok {
+		return &IntakeError{Status: 404, Code: "intake_record_not_found", Msg: "找不到这条入库记录"}
+	}
+	if e.Status == intake.StatusArchived {
+		return &IntakeError{Status: 409, Code: "intake_record_archived", Msg: "这条记录已过 30 天保留期，已归档，无需忽略"}
+	}
+	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+		return &IntakeError{Status: 409, Code: "intake_record_handled", Msg: "这条记录已经处理过，无需忽略"}
+	}
+	msg := "用户手动忽略：不再跟踪这条记录"
+	if _, serr := led.UpdateCheckedParts(id, intake.StatusIgnored, msg,
+		[]intake.NotePart{{Text: msg, Code: "intake_note_ignored"}}); serr != nil {
+		return &IntakeError{Status: 500, Code: "intake_ledger_update_failed", Msg: "修改账本失败：" + serr.Error()}
+	}
+	return nil
+}
+
+func MarkIntake(id, review string) *IntakeError {
+	if id == "" {
+		return &IntakeError{Status: 400, Code: "intake_record_id_missing", Msg: "缺少记录 id"}
+	}
+	if review != "" && review != intake.ReviewOK {
+		return &IntakeError{Status: 400, Code: "intake_review_invalid", Msg: "review 只能是空串（取消确认）或 ok（确认无误）"}
+	}
+	led, err := intake.Default()
+	if err != nil {
+		return &IntakeError{Status: 500, Code: "intake_ledger_unavailable", Msg: "入库账本不可用：" + err.Error()}
+	}
+	entry, ok := led.FindByID(id)
+	if !ok {
+		return &IntakeError{Status: 404, Code: "intake_record_not_found", Msg: "找不到这条入库记录"}
+	}
+	if entry.Status == intake.StatusArchived {
+		return &IntakeError{Status: 409, Code: "intake_record_archived", Msg: "这条记录已过 30 天保留期，已归档，不能再确认或取消确认"}
+	}
+	hit, serr := led.MarkReview(id, review)
+	if !hit {
+		if e, ok := led.FindByID(id); ok && e.Status == intake.StatusArchived {
+			return &IntakeError{Status: 409, Code: "intake_record_archived", Msg: "这条记录已过 30 天保留期，已归档，不能再确认或取消确认"}
+		}
+		return &IntakeError{Status: 409, Code: "intake_record_revoked", Msg: "这条记录已撤销或已忽略，不能再确认"}
+	}
+	if serr != nil {
+		return &IntakeError{Status: 500, Code: "intake_confirm_save_failed", Msg: "确认标记保存失败：" + serr.Error()}
+	}
+	return nil
+}
+
+func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
+	if id == "" || dst == "" {
+		return IntakeMoveResult{}, &IntakeError{Status: 400, Code: "intake_move_fields_missing", Msg: "缺少记录 id 或新路径"}
+	}
+	led, err := intake.Default()
+	if err != nil {
+		return IntakeMoveResult{}, &IntakeError{Status: 500, Code: "intake_ledger_unavailable", Msg: "入库账本不可用：" + err.Error()}
+	}
+	e, ok := led.FindByID(id)
+	if !ok {
+		return IntakeMoveResult{}, &IntakeError{Status: 404, Code: "intake_record_not_found", Msg: "找不到这条入库记录"}
+	}
+	if e.Status == intake.StatusArchived {
+		return IntakeMoveResult{}, &IntakeError{Status: 409, Code: "intake_record_archived", Msg: "这条记录已过 30 天保留期，已归档，不能再改路径"}
+	}
+	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+		return IntakeMoveResult{}, &IntakeError{Status: 409, Code: "intake_record_revoked", Msg: "这条记录已撤销或已忽略，不能再改路径"}
+	}
+	root, fail := intakeMoveRoot()
+	if fail != nil {
+		return IntakeMoveResult{}, fail
+	}
+	dst, fail = intakeMoveDst(e, root, dst)
+	if fail != nil {
+		return IntakeMoveResult{}, fail
+	}
+	lyric, _ := organize.SidecarsFor(e.Dst)
+	out := organize.ExecuteItem(organize.Item{
+		Src: e.Dst, Dst: dst, DstDir: filepath.Dir(dst), DstName: filepath.Base(dst),
+		Lyric: lyric,
+	}, organize.ExecOptions{DeleteSource: true, Root: root})
+	if out.Status != organize.ExecPlaced {
+		return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out)}, nil
+	}
+	sidecars := RepathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
+	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
+	note, parts := intakeMoveNotes(e, out, dst)
+	hit, serr := led.RepathedParts(id, dst, sidecars, note, parts)
+	if serr != nil {
+		return IntakeMoveResult{}, &IntakeError{Status: 500, Code: "intake_move_ledger_failed",
+			Msg: "文件已移动，但入库账本保存失败：" + serr.Error() + "；请刷新列表后核对"}
+	}
+	if !hit {
+		return IntakeMoveResult{}, &IntakeError{Status: 409, Code: "intake_ledger_changed",
+			Msg: "文件已移动到新路径，但账本状态已变化（可能被并发撤销或忽略）；请刷新列表核对"}
+	}
+	return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out), Sidecars: len(sidecars), Placed: true, NeedScan: true}, nil
+}
+
+func intakeMoveRoot() (string, *IntakeError) {
+	cfg := store.LoadConfig()
+	org, _ := cfg["organize"].(core.Obj)
+	root := strings.TrimSpace(core.Str(org["root"]))
+	if root == "" || !store.ValidMusicDir(root) {
+		return "", &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法改路径"}
+	}
+	return root, nil
+}
+
+func intakeMoveDst(e intake.Entry, root, dst string) (string, *IntakeError) {
+	dst = filepath.Clean(dst)
+	if !PathWithin(root, dst) {
+		return "", &IntakeError{Status: 400, Code: "intake_path_outside_root", Msg: "新路径必须落在「目标音乐库」目录里"}
+	}
+	if strings.EqualFold(dst, filepath.Clean(e.Dst)) {
+		return "", &IntakeError{Status: 400, Code: "intake_path_unchanged", Msg: "新路径和当前位置相同"}
+	}
+	ext := strings.ToLower(filepath.Ext(dst))
+	if !store.IsAudioExt(ext) {
+		return "", &IntakeError{Status: 400, Code: "intake_path_not_audio", Msg: "新路径必须是支持的音频格式"}
+	}
+	if !strings.EqualFold(ext, filepath.Ext(e.Dst)) {
+		return "", &IntakeError{Status: 400, Code: "intake_ext_mismatch", Msg: "扩展名必须和原文件一致"}
+	}
+	if _, serr := os.Stat(dst); serr == nil {
+		return "", &IntakeError{Status: 409, Code: "intake_target_exists", Msg: "新位置已经有同名文件，这里绝不覆盖；换个目录名再试"}
+	} else if !errors.Is(serr, os.ErrNotExist) {
+		return "", &IntakeError{Status: 500, Code: "target_check_failed", Msg: "无法确认新位置是否为空：" + serr.Error()}
+	}
+	if fi, serr := os.Stat(e.Dst); serr != nil || fi.IsDir() {
+		return "", &IntakeError{Status: 409, Code: "intake_source_file_missing", Msg: "库里已经找不到这个文件（可能被手动挪走或删掉），先扫描一次再回来改路径"}
+	}
+	return dst, nil
+}
+
+func intakeRevertNotes(src string, moved, kept, shared []string) (string, []intake.NotePart) {
+	note := "已撤销，文件退回 " + filepath.Base(src)
+	parts := []intake.NotePart{{Text: note, Code: "intake_undo_returned", Params: core.Obj{"name": filepath.Base(src)}}}
+	if len(moved) > 0 {
+		t := "随行文件退回 " + strconv.Itoa(len(moved)) + " 个"
+		note += "；" + t
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_moved", Params: core.Obj{"n": len(moved)}})
+	}
+	if len(kept) > 0 {
+		t := "未能退回 " + strconv.Itoa(len(kept)) + " 个（目标已有同名文件）"
+		note += "；" + t
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_kept", Params: core.Obj{"n": len(kept)}})
+	}
+	if len(shared) > 0 {
+		t := "专辑共用封面保留在库里 " + strconv.Itoa(len(shared)) + " 个"
+		note += "；" + t
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_cover_shared", Params: core.Obj{"n": len(shared)}})
+	}
+	return note, parts
+}
+
+func sameCleanPath(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	return a != "" && b != "" && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+func intakeMoveNotes(e intake.Entry, out organize.Outcome, dst string) (string, []intake.NotePart) {
+	moveNote := "路径已改：" + filepath.Base(dst)
+	note := moveNote
+	parts := append([]intake.NotePart{}, e.NoteParts...)
+	if len(parts) == 0 && e.Note != "" {
+		parts = append(parts, intake.NotePart{Text: e.Note})
+	}
+	if e.Note != "" {
+		note = e.Note + "；" + moveNote
+	}
+	parts = append(parts, intake.NotePart{Text: moveNote, Code: "intake_note_repathed", Params: core.Obj{"name": filepath.Base(dst)}})
+	if out.Note != "" {
+		note += "；" + out.Note
+	}
+	for _, p := range out.Notes {
+		parts = append(parts, intake.NotePart{Text: p.Text, Code: p.Code, Params: p.Params})
+	}
+	return note, parts
+}
+
+func RepathedSidecars(old []string, oldDst string, placed []string) []string {
+	base := strings.TrimSuffix(filepath.Base(oldDst), filepath.Ext(oldDst))
+	out := make([]string, 0, len(old)+len(placed))
+	for _, sc := range old {
+		if strings.EqualFold(filepath.Base(sc), base+".lrc") {
+			continue
+		}
+		out = append(out, sc)
+	}
+	return append(out, placed...)
+}
+
+func PathWithin(root, p string) bool {
+	root = filepath.Clean(root)
+	p = filepath.Clean(p)
+	rel, err := filepath.Rel(root, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func OutcomeResponse(out organize.Outcome) core.Obj {
+	resp := core.Obj{"status": out.Status, "note": out.Note}
+	switch len(out.Notes) {
+	case 0:
+	case 1:
+		resp["note_code"] = out.Notes[0].Code
+		if len(out.Notes[0].Params) > 0 {
+			resp["note_params"] = out.Notes[0].Params
+		}
+	default:
+		parts := make([]interface{}, 0, len(out.Notes))
+		for _, p := range out.Notes {
+			part := core.Obj{"note_code": p.Code, "text": p.Text}
+			if len(p.Params) > 0 {
+				part["note_params"] = p.Params
+			}
+			parts = append(parts, part)
+		}
+		resp["note_parts"] = parts
+	}
+	return resp
+}

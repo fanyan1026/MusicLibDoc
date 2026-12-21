@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 )
 
 func fileExt(p string) string { return strings.ToLower(filepath.Ext(p)) }
@@ -353,75 +354,15 @@ func artistBeforeAlbumUnderscore(dirName string) string {
 
 // ---------------- 专辑名规范化 ----------------
 
-var noiseWords = []string{"flac", "ape", "wav", "mp3", "320k", "128k", "无损", "分轨", "整轨", "原抓",
-	"cd", "disc", "disk", "dvd", "remaster", "remastered", "deluxe", "edition",
-	"首版", "再版", "复刻", "高音质", "完整版", "典藏版", "收藏版", "官方版",
-	"专辑", "album", "ost", "ep", "豪华版", "限定版", "特别版", "纪念版"}
-
 // 热路径正则：以下函数在扫描 Walk 回调里每首歌都调，预编译避免每次 MustCompile 的 map 查找+锁开销。
 var (
+	multiSpaceRe      = regexp.MustCompile(`\s{2,}`)
 	trackSepRe        = regexp.MustCompile(`[/∕／\\]`)
 	trackNoQuickRe    = regexp.MustCompile(`\d{1,4}`)
 	nonDigitRe        = regexp.MustCompile(`\D`)
 	albumYearFolderRe = regexp.MustCompile(`^\s*[\[(]?\s*\d{4}\s*[\])]?\s*[-–—_.\s]`)
 	albumDiskFolderRe = regexp.MustCompile(`(?i)(^|[\s._-])(cd|disc|disk|dvd|vol|part)\s*\d*($|[\s._-])`)
-	oneTwoDigitRe     = regexp.MustCompile(`^\d{1,2}$`)
 )
-
-var (
-	bracketNoiseRe = regexp.MustCompile(`[\[(（【]([^\[\]【】]{1,24})[\])）】]`)
-	trailDigitsRe  = regexp.MustCompile(`[\s\-_·]+(?:19|20)\d{2}(?:\s*年)?\s*$`)
-	leadDigitsRe   = regexp.MustCompile(`^\s*(?:(?:19|20)\d{2}\s*年\s*[\-_.·、]?|(?:19|20)\d{2}\s*[\-_.·、])\s*`)
-	trailNoiseRe   = regexp.MustCompile(`(?i)[\s\-_·\[(（【]+(?:` + strings.Join(quoteAll(noiseWords), "|") + `)[\s\])）】]*$`)
-	multiSpaceRe   = regexp.MustCompile(`\s{2,}`)
-)
-
-func quoteAll(ws []string) []string {
-	out := make([]string, len(ws))
-	for i, w := range ws {
-		out[i] = regexp.QuoteMeta(w)
-	}
-	return out
-}
-
-func CleanAlbumName(name string) string {
-	s := strings.TrimSpace(name)
-	prev := "\x00"
-	for prev != s {
-		prev = s
-		s = leadDigitsRe.ReplaceAllString(s, "")
-		s = bracketNoiseRe.ReplaceAllStringFunc(s, func(m string) string {
-			inner := strings.TrimSpace(bracketNoiseRe.FindStringSubmatch(m)[1])
-			low := strings.ToLower(inner)
-			if yearInBracket.MatchString(inner) {
-				return " "
-			}
-			for _, w := range noiseWords {
-				if strings.Contains(low, w) {
-					return " "
-				}
-			}
-			if oneTwoDigitRe.MatchString(inner) {
-				return " "
-			}
-			return m
-		})
-		s = trailNoiseRe.ReplaceAllString(s, "")
-		s = trailDigitsRe.ReplaceAllString(s, "")
-	}
-	s = multiSpaceRe.ReplaceAllString(s, " ")
-	s = strings.TrimSpace(strings.Trim(s, " -_·[]【】"))
-	// 结尾 Trim 不能无条件吃掉圆括号：版本名 "1989 (Taylor's Version)"
-	// 的右括号一旦被削掉就变成 "1989 (Taylor's Version"，平台检索会失配。
-	// 只有当右括号落单（没有配对的左括号）时才当作噪声去掉。
-	for strings.HasSuffix(s, ")") && strings.Count(s, ")") > strings.Count(s, "(") {
-		s = strings.TrimSpace(strings.TrimSuffix(s, ")"))
-	}
-	for strings.HasSuffix(s, "）") && strings.Count(s, "）") > strings.Count(s, "（") {
-		s = strings.TrimSpace(strings.TrimSuffix(s, "）"))
-	}
-	return s
-}
 
 // stripAlbumFallbackMarker 把「未分类专辑（X）」/「未分类专辑 (X)」还原为 X。
 // album_name 在缺 album 标签时会被写成兜底显示名，它只适合未匹配时当专辑名用；
@@ -451,34 +392,10 @@ func AlbumDisplayName(albumTag, dirAlbum string) string {
 	return "未分类专辑"
 }
 
-var cjkDigits = map[string]int{"零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
-var cjkSeqRe = regexp.MustCompile(`[零一二三四五六七八九十]{1,4}`)
-
-func NumeralToDigits(s string) string {
-	return cjkSeqRe.ReplaceAllStringFunc(s, func(m string) string {
-		if !strings.Contains(m, "十") {
-			return m
-		}
-		left, right, _ := strings.Cut(m, "十")
-		tens := 1
-		if left != "" {
-			v, ok := cjkDigits[left]
-			if !ok {
-				return m
-			}
-			tens = v
-		}
-		ones := 0
-		if right != "" {
-			v, ok := cjkDigits[right]
-			if !ok {
-				return m
-			}
-			ones = v
-		}
-		return fmt.Sprintf("%d", tens*10+ones)
-	})
-}
+// 纯字符串规则已下沉到 internal/naming；保留导出包装供扫描内部与旧测试调用，
+// provider/albummeta 等非扫描调用方应直接依赖 naming，避免反向依赖 scan。
+func CleanAlbumName(name string) string { return naming.CleanAlbumName(name) }
+func NumeralToDigits(s string) string   { return naming.NumeralToDigits(s) }
 
 // ---------------- 歌手归一化 ----------------
 

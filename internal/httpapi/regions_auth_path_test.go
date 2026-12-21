@@ -20,6 +20,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -49,15 +50,15 @@ func TestRegionsListFromCache(t *testing.T) {
 
 	key := organize.NormArtistKey("周杰伦")
 	t.Cleanup(func() {
-		_, _ = organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) {
+		_, _ = organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
 			delete(cur, key)
 			delete(cur, organize.NormArtistKey("ZZZ Unknown"))
 		})
 	})
-	if _, err := organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) {
-		cur[key] = organize.RegionEntry{Name: "周杰伦", Code: "CN", Area: "China", Source: "musicbrainz", At: 111}
+	if _, err := organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
+		cur[key] = seed.RegionEntry{Name: "周杰伦", Code: "CN", Area: "China", Source: "musicbrainz", At: 111}
 		// 识别失败（没有国家码）且不是汉字名的条目必须被计入兜底，提醒用户手工处理。
-		cur[organize.NormArtistKey("ZZZ Unknown")] = organize.RegionEntry{Name: "ZZZ Unknown", Source: "musicbrainz", At: 222}
+		cur[organize.NormArtistKey("ZZZ Unknown")] = seed.RegionEntry{Name: "ZZZ Unknown", Source: "musicbrainz", At: 222}
 	}); err != nil {
 		t.Fatalf("写地区缓存失败：%v", err)
 	}
@@ -118,14 +119,14 @@ func TestRegionManualClassify(t *testing.T) {
 
 	key := organize.NormArtistKey("周杰伦")
 	t.Cleanup(func() {
-		_, _ = organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) { delete(cur, key) })
+		_, _ = organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) { delete(cur, key) })
 		_ = store.UpdateConfig(func(cfg core.Obj) error {
 			cfg["organize"] = core.Obj{}
 			return nil
 		})
 	})
-	if _, err := organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) {
-		cur[key] = organize.RegionEntry{Name: "周杰伦", Code: "CN", Source: "musicbrainz"}
+	if _, err := organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
+		cur[key] = seed.RegionEntry{Name: "周杰伦", Code: "CN", Source: "musicbrainz"}
 	}); err != nil {
 		t.Fatalf("写地区缓存失败：%v", err)
 	}
@@ -226,8 +227,8 @@ func TestRegionForget(t *testing.T) {
 	stubLibrary(t)
 
 	key := organize.NormArtistKey("遗忘我")
-	if _, err := organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) {
-		cur[key] = organize.RegionEntry{Name: "遗忘我", Code: "JP", Source: "musicbrainz"}
+	if _, err := organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
+		cur[key] = seed.RegionEntry{Name: "遗忘我", Code: "JP", Source: "musicbrainz"}
 	}); err != nil {
 		t.Fatalf("写地区缓存失败：%v", err)
 	}
@@ -521,8 +522,8 @@ func TestLibraryStatsCacheKeyTracksRegionCache(t *testing.T) {
 	store.InitPathsForTest()
 	cfg := store.LoadConfig()
 	before := libraryStatsCacheKey(cfg)
-	if _, err := organize.UpdateRegionCache(func(cur map[string]organize.RegionEntry) {
-		cur["test-cache-version-artist"] = organize.RegionEntry{Code: "CN", Source: "musicbrainz"}
+	if _, err := organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
+		cur["test-cache-version-artist"] = seed.RegionEntry{Code: "CN", Source: "musicbrainz"}
 	}); err != nil {
 		t.Fatal(err)
 	}

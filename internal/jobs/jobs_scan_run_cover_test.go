@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -124,7 +125,7 @@ func TestScanRunFullWritesLibrary(t *testing.T) {
 	if snap := j.Snapshot(); core.Str(snap["message_code"]) != "scan_done_full" {
 		t.Fatalf("完整扫描应带 scan_done_full 完成码，实际 %v", snap["message_code"])
 	}
-	if n := len(TrackList()); n != 2 {
+	if n := len(library.Tracks.List()); n != 2 {
 		t.Fatalf("曲库应有 2 条记录，实际 %d", n)
 	}
 	freeScanSlot(t)
@@ -146,7 +147,7 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 	if status := waitJobEnd(t, first); status != "done" {
 		t.Fatalf("首次扫描应正常结束，实际 %q", status)
 	}
-	if n := len(TrackList()); n != 2 {
+	if n := len(library.Tracks.List()); n != 2 {
 		t.Fatalf("首次扫描后曲库应有 2 首，实际 %d（summary=%v logs=%v）", n, first.Summary, first.Logs)
 	}
 	freeScanSlot(t)
@@ -175,7 +176,7 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("增量扫描应正常结束，实际 %q（summary=%v）", status, j.Summary)
 	}
-	if n := len(TrackList()); n != 2 {
+	if n := len(library.Tracks.List()); n != 2 {
 		t.Fatalf("空根下的旧记录被误删：曲库只剩 %d 首", n)
 	}
 	kept := false
@@ -187,7 +188,7 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 	if !kept {
 		t.Fatalf("应记录空根保留日志：%v", j.Logs)
 	}
-	rec := TrackByID(scan.TrackID(a))
+	rec := library.Tracks.Get(scan.TrackID(a))
 	if rec == nil {
 		t.Fatal("正常根下的曲目应在第二次扫描后仍在曲库")
 	}
@@ -207,7 +208,7 @@ func TestScanRunEmptyResultKeepsLibrary(t *testing.T) {
 	if status := waitJobEnd(t, StartScan(true, "", "")); status != "done" {
 		t.Fatalf("首次扫描应正常结束，实际 %q", status)
 	}
-	if n := len(TrackList()); n != 1 {
+	if n := len(library.Tracks.List()); n != 1 {
 		t.Fatalf("首次扫描后曲库应有 1 首，实际 %d", n)
 	}
 	freeScanSlot(t)
@@ -225,7 +226,7 @@ func TestScanRunEmptyResultKeepsLibrary(t *testing.T) {
 	if got := int(core.NumOr(j.Summary["previous"], -1)); got != 1 {
 		t.Fatalf("summary.previous=%d，应为 1", got)
 	}
-	if n := len(TrackList()); n != 1 {
+	if n := len(library.Tracks.List()); n != 1 {
 		t.Fatalf("空扫描保护失效：曲库被改成 %d 首", n)
 	}
 	freeScanSlot(t)
@@ -309,7 +310,7 @@ func TestScanRunCommitDBCancelled(t *testing.T) {
 	if j.GetStatus() != "cancelled" {
 		t.Fatalf("取消后状态应为 cancelled，实际 %q", j.GetStatus())
 	}
-	if n := len(TrackList()); n != 0 {
+	if n := len(library.Tracks.List()); n != 0 {
 		t.Fatalf("取消的扫描不应写入任何曲目，实际 %d 首", n)
 	}
 }

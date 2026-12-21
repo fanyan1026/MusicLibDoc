@@ -3,6 +3,8 @@ package store
 // 新音乐目录的后台体检：入队、批处理循环、超时看门狗与待取警告。
 import (
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
 // enqueueDirCheck 追加一批目录检查。正常情况下全局只有一个 worker；
@@ -186,8 +188,8 @@ func cachedConfigOrLoad() Obj {
 func checkNewMusicDirs(dirs []string) []string {
 	var warns []string
 	for _, d := range dirs {
-		if err := CheckDirAccess(d, true); err != nil {
-			msg := "新增音乐目录权限检查未通过：" + DescribeFSAccessError(err, d, true)
+		if err := storage.CheckDirAccessWithLog(d, true, func(msg string) { Logf("WARN", msg) }); err != nil {
+			msg := "新增音乐目录权限检查未通过：" + storage.DescribeFSAccessError(err, d, true)
 			Logf("WARN", msg)
 			warns = append(warns, msg)
 		}

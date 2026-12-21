@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -16,7 +17,7 @@ func (a *autoRun) loadSelected() bool {
 	j := a.j
 	// 选中范围不重扫全库：读取现有入库记录，后续阶段全部只作用于这个范围。
 	j.SetStage("读取", "正在读取选中曲目…")
-	for _, t := range TrackList() {
+	for _, t := range library.Tracks.List() {
 		if a.inScope(t) {
 			a.source = append(a.source, t)
 		}
@@ -91,7 +92,7 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
 	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
 	// 拿空 source 继续往下走。
-	emptyRoots := SuspiciousEmptyRootsWithAliases(scanCfg, CanonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, res.Tracks, res.BadRoots)
+	emptyRoots := suspiciousEmptyRootsWithAliases(scanCfg, canonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, res.Tracks, res.BadRoots)
 	if a.blockEmptyScan(res, prevTracks, emptyRoots) {
 		return false
 	}
@@ -123,7 +124,7 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 // 返回 true 表示已拦下本次全自动整理，调用方应直接返回。
 func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevTracks map[string]interface{}, emptyRoots []string) bool {
 	j := a.j
-	if !EmptyScanBlocked(len(res.Tracks), len(prevTracks)) {
+	if !emptyScanBlocked(len(res.Tracks), len(prevTracks)) {
 		return false
 	}
 	SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
@@ -165,7 +166,7 @@ func (a *autoRun) preserveRecords(scanCfg, prevTracks, tmap core.Obj, res scan.S
 	j := a.j
 	if len(res.SkippedDirs) > 0 {
 		skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)
-		kept := PreserveSkippedRecords(prevTracks, tmap, skippedProtect)
+		kept := preserveSkippedRecords(prevTracks, tmap, skippedProtect)
 		j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的 %d 首旧记录已保留",
 			len(res.SkippedDirs), kept),
 			"auto_org_dirs_skipped", core.Obj{"count": len(res.SkippedDirs), "kept": kept})
@@ -174,7 +175,7 @@ func (a *autoRun) preserveRecords(scanCfg, prevTracks, tmap core.Obj, res scan.S
 			core.Obj{"count": len(res.SkippedDirs), "kept": kept})
 	}
 	if len(emptyRoots) > 0 {
-		kept := PreserveSkippedRecords(prevTracks, tmap, scan.AliasRoots(scanCfg, emptyRoots))
+		kept := preserveSkippedRecords(prevTracks, tmap, scan.AliasRoots(scanCfg, emptyRoots))
 		j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录：%s",
 			len(emptyRoots), kept, strings.Join(emptyRoots, "；")),
 			"auto_org_empty_roots", core.Obj{"count": len(emptyRoots), "kept": kept, "roots": strings.Join(emptyRoots, "; ")})
@@ -207,7 +208,7 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 		a.cancel()
 		return false
 	}
-	mergeFiles, prefetched := lrcPathExistsFromPaths(CurrentLrcPaths(db), db, j.Cancelled)
+	mergeFiles, prefetched := lrcPathExistsFromPaths(library.Tracks.CurrentLrcPaths(db), db, j.Cancelled)
 	if !prefetched {
 		a.cancel()
 		return false
@@ -219,7 +220,7 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 	// dry-run 不进入这里，因此不会写封面；正式提交前才统一落盘。
 	res.FlushEmbeddedCovers()
 	if err := store.ReplaceDBWithMergeChange(db, func(cur, next core.Obj, ch *store.Change) {
-		MergeScanWithCurrentFilesChange(cur, next, a.scanStarted, mergeFiles, res.ChangedIDs, ch)
+		mergeScanWithCurrentFilesChange(cur, next, a.scanStarted, mergeFiles, res.ChangedIDs, ch)
 	}); err != nil {
 		j.LogP("error", "写入曲库失败，自动整理停止："+err.Error(),
 			"auto_org_save_failed", core.Obj{"detail": err.Error()})
@@ -227,7 +228,7 @@ func (a *autoRun) persistScan(db core.Obj, res scan.ScanResult) bool {
 		return false
 	}
 	scan.LibraryCache.Reset()
-	// 与 StartScan / StartWatchScan 一致：本次可能写入了新的内嵌封面，
+	// 与 StartScan / startWatchScan 一致：本次可能写入了新的内嵌封面，
 	// 必须清掉「无内嵌封面 / 读取失败」等负缓存，否则旧结论会继续
 	// 让 /api/cover 走兜底或直接跳过新封面。
 	scan.CoverClear()

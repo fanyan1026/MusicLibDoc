@@ -232,35 +232,35 @@ func TestSuspiciousEmptyRootsWithAliases(t *testing.T) {
 	cfg := core.Obj{"music_dirs": []interface{}{alias}}
 	prev := core.Obj{"1": core.Obj{"path": filepath.Join(alias, "a.flac")}}
 	// 本次扫描结果为空 → 该根可疑。
-	got := SuspiciousEmptyRootsWithAliases(cfg, []string{root}, prev, nil, nil)
+	got := suspiciousEmptyRootsWithAliases(cfg, []string{root}, prev, nil, nil)
 	if len(got) != 0 {
 		// scan.AliasRoots 默认不认这个别名时，按主根统计不到上次曲目，也就不可疑。
 		t.Logf("别名根未命中同名曲目：%v", got)
 	}
 	prevMain := core.Obj{"1": core.Obj{"path": filepath.Join(root, "a.flac")}}
-	if got := SuspiciousEmptyRootsWithAliases(cfg, []string{root}, prevMain, nil, nil); len(got) != 1 || got[0] != root {
+	if got := suspiciousEmptyRootsWithAliases(cfg, []string{root}, prevMain, nil, nil); len(got) != 1 || got[0] != root {
 		t.Fatalf("主根上次有曲目、本次为空应点名，实际 %v", got)
 	}
-	if got := SuspiciousEmptyRootsWithAliases(cfg, nil, prevMain, nil, nil); len(got) != 0 {
+	if got := suspiciousEmptyRootsWithAliases(cfg, nil, prevMain, nil, nil); len(got) != 0 {
 		t.Fatalf("没有候选根时应返回 nil，实际 %v", got)
 	}
 }
 
 func TestCanonicalTopRootsAndPreserveSkipped(t *testing.T) {
 	roots := []string{filepath.Join("vol", "music"), filepath.Join("vol", "music"), ""}
-	got := CanonicalTopRoots(core.Obj{}, roots)
+	got := canonicalTopRoots(core.Obj{}, roots)
 	// 重复根只保留一条；空串经 filepath.Clean 变成 "."（当前目录），
 	// 由调用方的「可写/存在」预检挡住，这里只保证不会重复。
 	if len(got) != 2 || got[0] != filepath.Join("vol", "music") || got[1] != "." {
 		t.Fatalf("应去重，实际 %v", got)
 	}
-	if one := CanonicalTopRoots(core.Obj{}, roots[:1]); len(one) != 1 || one[0] != filepath.Join("vol", "music") {
+	if one := canonicalTopRoots(core.Obj{}, roots[:1]); len(one) != 1 || one[0] != filepath.Join("vol", "music") {
 		t.Fatalf("单个根应原样返回：%v", one)
 	}
-	if !UnderSkippedPath(filepath.Join("vol", "skip", "a.flac"), []string{filepath.Join("vol", "skip")}) {
+	if !underSkippedPath(filepath.Join("vol", "skip", "a.flac"), []string{filepath.Join("vol", "skip")}) {
 		t.Fatal("跳过目录下的路径应命中")
 	}
-	if UnderSkippedPath(filepath.Join("vol", "other", "a.flac"), []string{filepath.Join("vol", "skip")}) {
+	if underSkippedPath(filepath.Join("vol", "other", "a.flac"), []string{filepath.Join("vol", "skip")}) {
 		t.Fatal("无关路径不应命中")
 	}
 
@@ -270,7 +270,7 @@ func TestCanonicalTopRootsAndPreserveSkipped(t *testing.T) {
 		"3": "不是记录",
 	}
 	next := map[string]interface{}{"2": core.Obj{"id": "2"}}
-	kept := PreserveSkippedRecords(prev, next, []string{filepath.Join("vol", "skip")})
+	kept := preserveSkippedRecords(prev, next, []string{filepath.Join("vol", "skip")})
 	if kept != 1 {
 		t.Fatalf("只应保留跳过目录下的 1 条，实际 %d", kept)
 	}

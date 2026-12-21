@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -212,7 +213,7 @@ func (s *Server) handleDiagAudio(w http.ResponseWriter, r *http.Request) {
 // diagAudioBasics 汇总曲目路径、目录配置与权限判定；曲目不存在时 step=track_missing。
 func diagAudioBasics(r *http.Request, id string) core.Obj {
 	out := core.Obj{"track_id": id}
-	rec := jobs.TrackByID(id)
+	rec := library.Tracks.Get(id)
 	if rec == nil {
 		out["step"] = "track_missing"
 		return out
@@ -232,7 +233,7 @@ func diagAudioBasics(r *http.Request, id string) core.Obj {
 // stat 成功但 open 失败时，最常见根因是「飞牛应用账号」与「文件属主」不是同一个
 // Unix 用户：stat 只需要目录 x 权限，open 读内容需要文件 r 权限。
 func diagAudioStat(out core.Obj, path string) bool {
-	fi, err := os.Stat(path) // #nosec G703 -- path 来自 jobs.TrackByID 的曲库记录，非请求可控
+	fi, err := os.Stat(path) // #nosec G703 -- path 来自 library.Tracks.Get 的曲库记录，非请求可控
 	if err != nil {
 		out["step"] = "stat_failed"
 		out["stat_error"] = err.Error()
@@ -255,9 +256,9 @@ func diagAudioStat(out core.Obj, path string) bool {
 // diagAudioProbe 补 ffprobe 结果、是否需要转码、以及 FLAC 坏封面判定。
 func diagAudioProbe(out core.Obj, path string) {
 	out["ext"] = strings.ToLower(filepath.Ext(path))
-	info := probeStream(path)
+	info := audioProber.Probe(path)
 	out["probe"] = info
-	out["needs_transcode"] = NeedsTranscode(info)
+	out["needs_transcode"] = playback.NeedsTranscode(info)
 	if isFlacBadPicture(path, info) {
 		out["flac_bad_picture"] = true
 	}
@@ -265,10 +266,10 @@ func diagAudioProbe(out core.Obj, path string) {
 
 // diagAudioPlayPath 选择实际播放路径：FLAC 封面损坏时改用修复缓存。
 func diagAudioPlayPath(out core.Obj, path string) (string, bool) {
-	if !isFlac(path) || !FlacBadPicture(path) {
+	if !isFlac(path) || !playback.BadPicture(path) {
 		return path, true
 	}
-	if fixed := flacFixCache(path); fixed != "" {
+	if fixed := playCache.FlacFix(path); fixed != "" {
 		out["flac_fix_cache"] = fixed
 		return fixed, true
 	}
@@ -281,7 +282,7 @@ func isFlac(path string) bool {
 }
 
 func isFlacBadPicture(path string, info core.Obj) bool {
-	return isFlac(path) && FlacBadPicture(path)
+	return isFlac(path) && playback.BadPicture(path)
 }
 
 func (s *Server) handleDiagCover(w http.ResponseWriter, r *http.Request) {

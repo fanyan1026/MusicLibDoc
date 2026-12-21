@@ -19,7 +19,7 @@ func TestPreserveSkippedRecords(t *testing.T) {
 	tmap := map[string]interface{}{
 		"b": core.Obj{"id": "b", "path": "/music/ok/01.flac"},
 	}
-	kept := PreserveSkippedRecords(prev, tmap, []string{"/music/broken"})
+	kept := preserveSkippedRecords(prev, tmap, []string{"/music/broken"})
 	if kept != 1 {
 		t.Fatalf("应保留 1 首，实际 %d", kept)
 	}
@@ -65,7 +65,7 @@ func TestSuspiciousEmptyRootsWithAliasRecords(t *testing.T) {
 	}
 	cfg := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
 	prev := core.Obj{"old": core.Obj{"path": filepath.Join(link, "01.flac")}}
-	got := SuspiciousEmptyRootsWithAliases(cfg, []string{realRoot}, prev, nil, nil)
+	got := suspiciousEmptyRootsWithAliases(cfg, []string{realRoot}, prev, nil, nil)
 	if len(got) != 1 || got[0] != realRoot {
 		t.Fatalf("别名旧记录应识别空根 %q，得到 %v", realRoot, got)
 	}
@@ -85,11 +85,11 @@ func TestCanonicalTopRootsKeepsNestedAndMapsAlias(t *testing.T) {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
 	cfgAlias := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
-	if got := CanonicalTopRoots(cfgAlias, []string{link}); len(got) != 1 || got[0] != realRoot {
+	if got := canonicalTopRoots(cfgAlias, []string{link}); len(got) != 1 || got[0] != realRoot {
 		t.Fatalf("别名根应映射到主根 %q，得到 %v", realRoot, got)
 	}
 	cfgNested := core.Obj{"music_dirs": []interface{}{realRoot, child}, "exclude_dirs": []interface{}{}}
-	if got := CanonicalTopRoots(cfgNested, []string{realRoot, child}); len(got) != 2 || got[0] != realRoot || got[1] != child {
+	if got := canonicalTopRoots(cfgNested, []string{realRoot, child}); len(got) != 2 || got[0] != realRoot || got[1] != child {
 		t.Fatalf("普通嵌套子根应保留，得到 %v", got)
 	}
 }
@@ -115,14 +115,14 @@ func TestEmptyScanNotMaskedByPreservedRecords(t *testing.T) {
 	if len(emptyRoots) != 2 {
 		t.Fatalf("两个根都应为可疑空根，实际 %v", emptyRoots)
 	}
-	if kept := PreserveSkippedRecords(prev, tmap, emptyRoots); kept != len(prev) {
+	if kept := preserveSkippedRecords(prev, tmap, emptyRoots); kept != len(prev) {
 		t.Fatalf("可疑空根的旧记录应全部保留，实际 %d", kept)
 	}
 	// 旧写法用 tmap 判断会被保留的记录掩盖；必须用本次真实扫描数。
-	if EmptyScanBlocked(len(tmap), len(prev)) {
+	if emptyScanBlocked(len(tmap), len(prev)) {
 		t.Fatal("前提变了：保留记录后 tmap 非空，这正是旧写法的坑")
 	}
-	if !EmptyScanBlocked(len(scanned), len(prev)) {
+	if !emptyScanBlocked(len(scanned), len(prev)) {
 		t.Fatal("全库 0 首时必须触发空扫描保护，曲库不能被替换")
 	}
 }

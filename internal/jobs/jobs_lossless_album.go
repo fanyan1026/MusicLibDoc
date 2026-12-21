@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -34,7 +35,7 @@ func (b *albumHintBatch) flush() bool {
 	if len(b.pending) == 0 {
 		return true
 	}
-	if err := SaveTrackBatch(b.pending, b.base); err != nil {
+	if err := library.Tracks.SaveBatch(b.pending, b.base); err != nil {
 		b.j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
 		b.failed = true
 		return false

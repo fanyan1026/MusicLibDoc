@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -29,22 +30,22 @@ func tempLibrary(t *testing.T) {
 func TestSaveTrackBatchEmptyAndNewTrack(t *testing.T) {
 	tempLibrary(t)
 
-	if err := SaveTrackBatch(nil, nil); err != nil {
+	if err := library.Tracks.SaveBatch(nil, nil); err != nil {
 		t.Fatalf("空批次不应落盘也不应报错：%v", err)
 	}
 
 	rec := core.Obj{"id": "t1", "name": "a.flac", "title": "晴天", "prev_id": "old1"}
-	if err := SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
 		t.Fatalf("写库失败：%v", err)
 	}
 	if core.Str(rec["prev_id"]) != "" {
 		t.Fatalf("落盘成功后应丢掉 prev_id：%v", rec["prev_id"])
 	}
-	got := TrackByID("t1")
+	got := library.Tracks.Get("t1")
 	if core.Str(got["title"]) != "晴天" {
 		t.Fatalf("TrackByID 读回失败：%v", got)
 	}
-	if TrackByID("不存在") != nil {
+	if library.Tracks.Get("不存在") != nil {
 		t.Fatal("不存在的 id 应返回 nil")
 	}
 
@@ -55,7 +56,7 @@ func TestSaveTrackBatchEmptyAndNewTrack(t *testing.T) {
 	}
 	// 快照必须是副本：改快照不能改到曲库
 	tracks["t1"].(core.Obj)["title"] = "被改"
-	if core.Str(TrackByID("t1")["title"]) != "晴天" {
+	if core.Str(library.Tracks.Get("t1")["title"]) != "晴天" {
 		t.Fatal("dbSnapshot 没有深拷贝曲目记录")
 	}
 	if _, ok := snap["albums"].(core.Obj); !ok {
@@ -68,27 +69,27 @@ func TestSaveTrackBatchRenameChain(t *testing.T) {
 
 	// 先放一条旧 id 记录，再按 prev_id 改名：旧键必须被删，新键写入。
 	old := core.Obj{"id": "old1", "name": "a.flac", "title": "旧标题"}
-	if err := SaveTrackBatch([]core.Obj{old}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{old}, nil); err != nil {
 		t.Fatalf("准备数据失败：%v", err)
 	}
 	next := core.Obj{"id": "new1", "name": "a[lrc].flac", "title": "旧标题", "prev_id": "old1"}
-	if err := SaveTrackBatch([]core.Obj{next}, []core.Obj{old}); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{next}, []core.Obj{old}); err != nil {
 		t.Fatalf("改名落盘失败：%v", err)
 	}
-	if TrackByID("old1") != nil {
+	if library.Tracks.Get("old1") != nil {
 		t.Fatal("改名后旧 id 必须删除，不能两条并存")
 	}
-	if got := TrackByID("new1"); core.Str(got["name"]) != "a[lrc].flac" {
+	if got := library.Tracks.Get("new1"); core.Str(got["name"]) != "a[lrc].flac" {
 		t.Fatalf("新 id 未写入：%v", got)
 	}
 
 	// 任务期间该记录已被删除（有基线、当前记录不存在）→ 跳过保存，不能复活幽灵记录
 	ghost := core.Obj{"id": "gone1", "title": "已删"}
 	base := core.Obj{"id": "gone1", "title": "已删"}
-	if err := SaveTrackBatch([]core.Obj{ghost}, []core.Obj{base}); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{ghost}, []core.Obj{base}); err != nil {
 		t.Fatalf("落盘失败：%v", err)
 	}
-	if TrackByID("gone1") != nil {
+	if library.Tracks.Get("gone1") != nil {
 		t.Fatal("任务期间被删除的记录不应被写回")
 	}
 }
@@ -97,21 +98,21 @@ func TestSaveTrackBatchMergesUserEdits(t *testing.T) {
 	tempLibrary(t)
 
 	base := core.Obj{"id": "t1", "title": "晴天", "manual": false, "album_name": "旧专辑名"}
-	if err := SaveTrackBatch([]core.Obj{base}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{base}, nil); err != nil {
 		t.Fatalf("准备数据失败：%v", err)
 	}
 	// 任务期间用户手工标了 manual、并改了专辑名
 	userEdit := core.Obj{"id": "t1", "title": "晴天", "manual": true, "album_name": "新专辑名"}
-	if err := SaveTrackBatch([]core.Obj{userEdit}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{userEdit}, nil); err != nil {
 		t.Fatalf("落盘失败：%v", err)
 	}
 
 	task := core.CopyObj(userEdit)
 	task["title"] = "晴天（修正）"
-	if err := SaveTrackBatch([]core.Obj{task}, []core.Obj{core.Obj{"id": "t1", "title": "晴天", "manual": false, "album_name": "旧专辑名"}}); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{task}, []core.Obj{core.Obj{"id": "t1", "title": "晴天", "manual": false, "album_name": "旧专辑名"}}); err != nil {
 		t.Fatalf("落盘失败：%v", err)
 	}
-	got := TrackByID("t1")
+	got := library.Tracks.Get("t1")
 	// 任务改了 title → 采用任务值；任务没动 manual → 保留用户手改
 	if core.Str(got["title"]) != "晴天（修正）" {
 		t.Fatalf("任务修改的字段应采用新值：%v", got["title"])

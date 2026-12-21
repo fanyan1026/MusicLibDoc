@@ -8,11 +8,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -123,33 +125,18 @@ func requireMusicPath(paths ...string) error {
 	return nil
 }
 
-// moveFileVerified 把歌词移到目标路径：先确认目标不存在，再 rename；
-// EXDEV 等失败时退化为复制 → 读回校验 → 删源，避免孤立歌词在另一个挂载点时永远配不上。
+// moveFileVerified 把歌词移到目标路径：同盘 no-replace 改名；跨盘退化为
+// 复制、SHA-256 校验后删除源文件。目标已存在时绝不覆盖。
 func moveFileVerified(src, dst string) error {
-	if _, err := os.Stat(dst); err == nil {
-		return errors.New("目标歌词文件已存在，未覆盖")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := os.Rename(src, dst); err == nil {
+	err := storage.MoveNoReplace(src, dst)
+	switch {
+	case err == nil:
 		return nil
-	}
-	raw, err := os.ReadFile(src) // #nosec G304 -- src 为已校验音乐目录内歌词
-	if err != nil {
+	case errors.Is(err, fs.ErrExist):
+		return errors.New("目标歌词文件已存在，未覆盖")
+	default:
 		return err
 	}
-	if err := store.AtomicWrite(dst, string(raw)); err != nil {
-		return err
-	}
-	got, err := os.ReadFile(dst) // #nosec G304 -- 刚写入的目标歌词
-	if err != nil || !bytes.Equal(got, raw) {
-		_ = os.Remove(dst)
-		return errors.New("复制歌词后读回校验失败，已放弃改名")
-	}
-	if err := os.Remove(src); err != nil {
-		return fmt.Errorf("歌词已复制到 %s，但删除原文件失败：%v", filepath.Base(dst), err)
-	}
-	return nil
 }
 
 // PathMoved 在音频文件真的被改名之后调用，让上层把账本等「按路径索引」的记录跟着改。

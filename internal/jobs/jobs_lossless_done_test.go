@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
 func TestRunLosslessMarksDoneWhenNothingToDo(t *testing.T) {
@@ -20,7 +21,7 @@ func TestRunLosslessMarksDoneWhenNothingToDo(t *testing.T) {
 
 	dir := t.TempDir()
 	flac := writeFake(t, dir, "a.flac")
-	if err := SaveTrackBatch([]core.Obj{
+	if err := library.Tracks.SaveBatch([]core.Obj{
 		{"id": "a", "path": flac, "lossless": core.Obj{"level": "ok", "sig": audioSig(flac, nil)}},
 	}, nil); err != nil {
 		t.Fatalf("写库失败：%v", err)

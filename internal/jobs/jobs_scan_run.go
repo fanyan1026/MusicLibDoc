@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -47,7 +49,7 @@ var DownloadJobBusy atomic.Bool
 var FixJobBusy atomic.Bool
 
 func StartScan(full bool, title string, bi string) *Job {
-	return StartScanWithHook(full, title, bi, nil)
+	return startScanWithHook(full, title, bi, nil)
 }
 
 // tickScanProgress 把扫描进度转成任务进度：带 code 的固定句式走 TickC，
@@ -83,13 +85,13 @@ type scanRun struct {
 	removed      int
 }
 
-// StartScanWithHook 与 StartScan 相同，只是在抢到扫描槽位之后、任务真正起跑
+// startScanWithHook 与 StartScan 相同，只是在抢到扫描槽位之后、任务真正起跑
 // 之前同步执行 hook。
 //
 // 顺序要求：先确认槽位到手（抢不到时 StartScan 返回 nil，任务根本不会跑），
 // 再做不可回滚的写操作。否则槽位被别的扫描/整理/全自动占着时数据已经改了、
 // 任务却没起来。hook 在任务起跑前执行，扫描自己回写的记录不会被随后清掉。
-func StartScanWithHook(full bool, title string, bi string, hook func()) *Job {
+func startScanWithHook(full bool, title string, bi string, hook func()) *Job {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -101,6 +103,7 @@ func StartScanWithHook(full bool, title string, bi string, hook func()) *Job {
 	// 否则扫描断点的指纹对不上（指纹含 full），会退化成从头扫一遍。
 	j.Request = core.Obj{"full": full, "bi": bi}
 	j.HoldsScanSlot.Store(true)
+	j.claimScanSlotLease()
 	r := &scanRun{j: j, full: full, bi: bi, started: time.Now().Unix()}
 	return Default.Submit(j, func(j *Job) {
 		// 槽位释放必须幂等：完成时为了让自动刮削立刻接上会提前释放一次，
@@ -163,7 +166,7 @@ func (r *scanRun) prepareDirs() bool {
 	}
 	// 扫描只需要读：根目录读不了就中止，别等枚举到一半才发现，
 	// 也避免把「临时离线」当成「曲目全被删除」。
-	if err := store.CheckMusicRoots(r.dirs, false); err != nil {
+	if err := storage.NewLibraryFS(r.dirs).CheckWithLog(false, func(msg string) { store.Logf("WARN", msg) }); err != nil {
 		msg := "音乐目录不可读取，扫描已中止：" + err.Error()
 		// 具体目录单独给结构化参数：detail 是中文诊断，英文界面会走兜底文案，
 		// 只留 detail 的话用户看不到到底是哪个目录读不了。
@@ -247,13 +250,13 @@ func (r *scanRun) groupTracks() {
 }
 
 // guardEmpty 拦住「本次一首都没扫到」的结果；返回 false 表示已结束任务。
-// 空扫描保护必须排在下面所有 PreserveSkippedRecords 之前，并且按「本次
+// 空扫描保护必须排在下面所有 preserveSkippedRecords 之前，并且按「本次
 // 真实扫到的曲目数」判断：保留逻辑会把旧记录复制回 tmap，用 len(tmap)
 // 判断会被旧记录掩盖，全库 0 首时保护就失效了（页面显示 0 首、曲库其实
 // 原样回写，也没有任何警告）。
 func (r *scanRun) guardEmpty(releaseSlot func()) bool {
-	r.emptyRoots = SuspiciousEmptyRootsWithAliases(r.cfg, CanonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.res.Tracks, r.res.BadRoots)
-	if !EmptyScanBlocked(len(r.res.Tracks), len(r.prevTracks)) {
+	r.emptyRoots = suspiciousEmptyRootsWithAliases(r.cfg, canonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.res.Tracks, r.res.BadRoots)
+	if !emptyScanBlocked(len(r.res.Tracks), len(r.prevTracks)) {
 		return true
 	}
 	// 空扫描也可能伴随大量跳过目录（整根不可读），完整清单同样要留存。
@@ -280,7 +283,7 @@ func (r *scanRun) guardEmpty(releaseSlot func()) bool {
 func (r *scanRun) preserveSkipped() {
 	if len(r.res.SkippedDirs) > 0 {
 		skippedProtect := append(append([]string{}, r.res.SkippedDirs...), scan.AliasRoots(r.cfg, r.res.SkippedDirs)...)
-		kept := PreserveSkippedRecords(r.prevTracks, r.tmap, skippedProtect)
+		kept := preserveSkippedRecords(r.prevTracks, r.tmap, skippedProtect)
 		r.skippedCount = len(r.res.SkippedDirs)
 		// 日志只打前 20 个，几千个不可读目录也不会撑爆一条日志；
 		// 完整清单写进最终 summary，前端可以折叠或下载。
@@ -299,7 +302,7 @@ func (r *scanRun) preserveSkipped() {
 	// 空目录本身可以是正常状态，但「上次有曲目、本次整根为 0」更像 NAS
 	// 挂载点后的空目录。保留该根旧记录，其它正常根仍按本次结果更新。
 	if len(r.emptyRoots) > 0 {
-		kept := PreserveSkippedRecords(r.prevTracks, r.tmap, scan.AliasRoots(r.cfg, r.emptyRoots))
+		kept := preserveSkippedRecords(r.prevTracks, r.tmap, scan.AliasRoots(r.cfg, r.emptyRoots))
 		r.j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录，防止空挂载点误删曲库：%s",
 			len(r.emptyRoots), kept, strings.Join(r.emptyRoots, "；")),
 			"scan_empty_roots", core.Obj{"count": len(r.emptyRoots), "kept": kept, "roots": strings.Join(r.emptyRoots, "; ")})
@@ -394,7 +397,7 @@ func (r *scanRun) dropScanSnapshot() {
 // commitDB 提交曲库；返回 false 表示取消或写库失败。
 func (r *scanRun) commitDB() bool {
 	// 先把路径发生变化的歌词在写锁外查完，再进写锁；合并回调里不再做 NAS stat。
-	mergeFiles, prefetched := lrcPathExistsFromPaths(CurrentLrcPaths(r.db), r.db, r.j.Cancelled)
+	mergeFiles, prefetched := lrcPathExistsFromPaths(library.Tracks.CurrentLrcPaths(r.db), r.db, r.j.Cancelled)
 	if !prefetched {
 		r.j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
 		r.j.SetStatus("cancelled")
@@ -415,7 +418,7 @@ func (r *scanRun) commitDB() bool {
 	// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
 	r.res.FlushEmbeddedCovers()
 	if err := replace(r.db, func(cur, next core.Obj, ch *store.Change) {
-		MergeScanWithCurrentFilesChange(cur, next, r.started, mergeFiles, r.res.ChangedIDs, ch)
+		mergeScanWithCurrentFilesChange(cur, next, r.started, mergeFiles, r.res.ChangedIDs, ch)
 	}); err != nil {
 		r.j.LogP("error", "Failed to write the library: "+err.Error(),
 			"scan_save_failed", core.Obj{"detail": err.Error()})

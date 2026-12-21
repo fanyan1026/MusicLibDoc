@@ -19,6 +19,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -78,7 +79,8 @@ func StartLossless(force bool, limit int) *Job {
 		ScanJobBusy.Store(false)
 		return nil
 	}
-	j := NewJobC("真假无损检测", "lossless", "job_lossless", nil)
+	j := newJobC("真假无损检测", "lossless", "job_lossless", nil)
+	j.claimScanSlotLease()
 	if limit > 0 {
 		j.TitleParams = core.Obj{"limit": limit}
 	}
@@ -225,7 +227,7 @@ func (s *losslessSink) flushLocked() bool {
 		recs[i] = p.rec
 		bases[i] = p.base
 	}
-	if err := SaveTrackBatch(recs, bases); err != nil {
+	if err := library.Tracks.SaveBatch(recs, bases); err != nil {
 		s.j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
 		return false
 	}

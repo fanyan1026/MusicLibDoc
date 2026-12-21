@@ -17,6 +17,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -24,7 +25,7 @@ import (
 // watchScanReq 启一个增量扫描并等它结束。
 func watchScanReq(t *testing.T, dirs []string) *Job {
 	t.Helper()
-	j := StartWatchScan(dirs)
+	j := startWatchScan(dirs)
 	if j == nil {
 		t.Fatal("扫描槽位空闲时应能启动增量扫描")
 	}
@@ -51,7 +52,7 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	if got := int(core.NumOr(j.Summary["tracks"], -1)); got != 1 {
 		t.Fatalf("应更新 1 首，实际 %v", j.Summary)
 	}
-	if n := len(TrackList()); n != 1 {
+	if n := len(library.Tracks.List()); n != 1 {
 		t.Fatalf("新增曲目必须入库，实际 %d 首", n)
 	}
 
@@ -72,7 +73,7 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	if got := int(core.NumOr(j.Summary["tracks"], -1)); got != 2 {
 		t.Fatalf("新增文件后应更新 2 首，实际 %v", j.Summary)
 	}
-	if rec := TrackByID(scan.TrackID(a)); rec == nil || core.Str(rec["auto_sig"]) != "sig-a" {
+	if rec := library.Tracks.Get(scan.TrackID(a)); rec == nil || core.Str(rec["auto_sig"]) != "sig-a" {
 		t.Fatalf("增量扫描必须保留自动刮削基线：%v", rec)
 	}
 
@@ -83,7 +84,7 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	if got := int(core.NumOr(j.Summary["removed"], -1)); got != 1 {
 		t.Fatalf("删除文件后应移除 1 首，实际 %v", j.Summary)
 	}
-	if TrackByID(scan.TrackID(a)) != nil {
+	if library.Tracks.Get(scan.TrackID(a)) != nil {
 		t.Fatal("已删除的文件不能留在曲库（幽灵曲目）")
 	}
 
@@ -97,7 +98,7 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	if roots := fmt.Sprint(j.Summary["empty_roots"]); !strings.Contains(roots, root) {
 		t.Fatalf("应标记可疑空根：%v", j.Summary)
 	}
-	if TrackByID(scan.TrackID(b)) == nil {
+	if library.Tracks.Get(scan.TrackID(b)) == nil {
 		t.Fatal("可疑空根下的旧记录必须保留，不能凭一次空扫就清库")
 	}
 }

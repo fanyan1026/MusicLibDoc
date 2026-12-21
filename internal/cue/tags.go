@@ -12,9 +12,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
+
+// renameAudioNoReplace 是测试可替换的改名入口；生产默认走 no-replace 原语。
+var renameAudioNoReplace = atomicfs.RenameNoReplace
 
 // TagResult 是一轨补标签/改名的结果。
 type TagResult struct {
@@ -101,9 +105,13 @@ func TagAndRename(sh *Sheet, baseDir string, opt TagOptions) ([]TagResult, error
 			} else {
 				r.New = renameTo(audio, t)
 				if r.New != audio {
-					if err := os.Rename(audio, r.New); err != nil {
+					if err := renameAudioNoReplace(audio, r.New); err != nil {
 						r.New = audio
-						r.Err = "改名失败：" + err.Error()
+						if errors.Is(err, os.ErrExist) {
+							r.Err = "目标文件已存在，未覆盖"
+						} else {
+							r.Err = "改名失败：" + err.Error()
+						}
 					}
 				}
 			}

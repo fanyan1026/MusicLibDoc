@@ -25,6 +25,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -79,7 +80,7 @@ func TestCoverGCRemovesOnlyUnreferenced(t *testing.T) {
 		"id": "fixture-cover-gc", "name": "封面.wav", "path": filepath.Join(t.TempDir(), "封面.wav"),
 		"cover_hash": ref, "cover_embedded_path": refEmbedded,
 	}
-	if err := jobs.SaveTrackBatch([]core.Obj{track}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{track}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	// 内存曲库跨用例共享，用完删掉，别把假曲目留给后面的用例。

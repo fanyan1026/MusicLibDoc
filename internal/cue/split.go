@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -371,10 +372,16 @@ func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
 			}
 		}
 	}
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := atomicfs.RenameNoReplace(tmp, dst); err != nil {
 		_ = os.Remove(tmp)
 		if bak != "" {
-			_ = os.Rename(bak, dst)
+			// 回滚也不能覆盖提交窗口里新出现的同名目标；失败时保留隐藏备份并给出路径。
+			if rbErr := atomicfs.RenameNoReplace(bak, dst); rbErr != nil {
+				return fmt.Errorf("第 %d 轨提交失败：%v；旧文件备份在 %s，请手动恢复（回滚失败：%v）", t.No, err, bak, rbErr)
+			}
+		}
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("第 %d 轨提交时目标已出现，未覆盖：%s", t.No, dst)
 		}
 		return fmt.Errorf("第 %d 轨提交失败：%v", t.No, err)
 	}

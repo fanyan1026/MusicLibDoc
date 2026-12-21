@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -121,7 +121,7 @@ func builtinArtistAliases() map[string]string {
 	seedAliasOnce.Do(func() {
 		// key -> 该写法可能指向的主名（按主名归一 key 去重）。
 		votes := map[string]map[string]string{}
-		for alias, primaries := range organize.SeedAliasCandidates() {
+		for alias, primaries := range seed.SeedAliasCandidates() {
 			k := ArtistNormKey(alias)
 			if k == "" {
 				continue

@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -241,6 +241,6 @@ func (a *trackStatsAcc) result() core.Obj {
 func libraryStatsFromConfig(cfg core.Obj) core.Obj {
 	classify := regionClassifier(cfg)
 	acc := newTrackStatsAcc()
-	jobs.TrackEach(func(t core.Obj) { acc.add(t, classify) })
+	library.Tracks.Each(func(t core.Obj) { acc.add(t, classify) })
 	return acc.result()
 }

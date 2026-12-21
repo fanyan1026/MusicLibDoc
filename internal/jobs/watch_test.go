@@ -15,7 +15,7 @@ func TestMergeWatchOrphansReplacesOnlyScannedRoots(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "keep.lrc")
 	oldInside := filepath.Join(root, "old.lrc")
 	newInside := filepath.Join(root, "new.lrc")
-	got := MergeWatchOrphansSkip([]string{oldInside, outside}, []string{newInside, outside}, []string{root}, nil)
+	got := mergeWatchOrphansSkip([]string{oldInside, outside}, []string{newInside, outside}, []string{root}, nil)
 	want := []string{newInside, outside}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("孤立歌词增量合并 = %v，应为 %v", got, want)
@@ -39,13 +39,13 @@ func TestWatchTreeRecursiveSubscribeAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	watched := map[string]bool{}
-	AddWatchTree(watcher, root, watched, map[string]bool{})
+	addWatchTree(watcher, root, watched, map[string]bool{})
 	for _, p := range []string{root, album, nested, other} {
 		if !watched[p] {
 			t.Errorf("递归订阅遗漏目录 %s", p)
 		}
 	}
-	RemoveWatchTree(watcher, album, watched)
+	removeWatchTree(watcher, album, watched)
 	for _, p := range []string{album, nested} {
 		if watched[p] {
 			t.Errorf("删除/改名后遗留 watched 标记：%s", p)
@@ -76,7 +76,7 @@ func TestApplyWatchScanTracksMergesCurrentChanges(t *testing.T) {
 
 // 新建的深层专辑目录必须能被识别为有效扫描根：用户"层层建目录再放文件"
 // 时，补订阅前发出的文件事件会丢，只能靠重扫新目录兜底（watch.go 里
-// 新建目录时 schedule(ev.Name)）。这里验证这类目录不会被 NormalizeWatchRoots
+// 新建目录时 schedule(ev.Name)）。这里验证这类目录不会被 normalizeWatchRoots
 // 当成库外路径过滤掉。
 func TestNormalizeWatchRootsNewDeepDir(t *testing.T) {
 	root := t.TempDir()
@@ -86,7 +86,7 @@ func TestNormalizeWatchRootsNewDeepDir(t *testing.T) {
 	}
 	cfg := core.Obj{"music_dirs": []interface{}{root}, "exclude_dirs": []interface{}{}}
 
-	got := NormalizeWatchRoots(cfg, []string{deep})
+	got := normalizeWatchRoots(cfg, []string{deep})
 	if len(got) != 1 {
 		t.Fatalf("新深层目录应作为唯一扫描根，得到 %v", got)
 	}
@@ -95,7 +95,7 @@ func TestNormalizeWatchRootsNewDeepDir(t *testing.T) {
 	}
 
 	// 父目录已覆盖子目录时，子目录应被去掉，避免重复扫描。
-	got2 := NormalizeWatchRoots(cfg, []string{root, deep})
+	got2 := normalizeWatchRoots(cfg, []string{root, deep})
 	if len(got2) != 1 || !samePath(got2[0], root) {
 		t.Fatalf("父目录应覆盖子目录，得到 %v", got2)
 	}

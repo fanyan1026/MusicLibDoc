@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
 // 事件必须带单调 seq，缓冲超限后只留最近 maxJobEvents 条，且 after 过滤按 seq 走。
@@ -118,7 +119,7 @@ func TestDownloadRunEmitsItemEvents(t *testing.T) {
 	lrc := filepath.Join(dir, "a.lrc")
 	writeTestFile(t, audio, "not-audio")
 	writeTestFile(t, lrc, "[00:01.00]第一句\n")
-	if err := SaveTrackBatch([]core.Obj{{
+	if err := library.Tracks.SaveBatch([]core.Obj{{
 		"id": "ev-dl", "name": "a.flac", "path": audio, "lrc_path": lrc,
 	}}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
@@ -152,7 +153,7 @@ func TestFixRunEmitsItemEvents(t *testing.T) {
 	plain := filepath.Join(root, "专辑", "02.flac")
 	writeTestFile(t, plain, "not-audio")
 	other := core.Obj{"id": "ev-f2", "name": "02.flac", "path": plain}
-	if err := SaveTrackBatch([]core.Obj{rec, other}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec, other}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 

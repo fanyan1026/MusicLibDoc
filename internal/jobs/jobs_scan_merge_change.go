@@ -14,9 +14,9 @@ func isScanTableKey(k string) bool {
 	return k == "tracks" || k == "albums" || k == "album_meta"
 }
 
-// MergeScanWithCurrentFilesChange 执行扫描合并并生成显式变更集。
+// mergeScanWithCurrentFilesChange 执行扫描合并并生成显式变更集。
 // changedIDs 来自扫描收尾阶段（未复用曲目 + 收尾时被改动的复用曲目）。
-func MergeScanWithCurrentFilesChange(cur, next core.Obj, startedAt int64, fileExists map[string]bool,
+func mergeScanWithCurrentFilesChange(cur, next core.Obj, startedAt int64, fileExists map[string]bool,
 	changedIDs map[string]bool, ch *store.Change) {
 	dirty := make(map[string]bool, len(changedIDs))
 	if changedIDs == nil {

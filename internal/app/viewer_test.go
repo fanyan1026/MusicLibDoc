@@ -98,3 +98,37 @@ func asObjs(t *testing.T, v interface{}) []core.Obj {
 	t.Fatalf("不是对象列表：%T", v)
 	return nil
 }
+
+func TestTrackForViewerMasksNestedIssueExtra(t *testing.T) {
+	track := core.Obj{
+		"name": "夜曲",
+		"issues": []interface{}{
+			core.Obj{
+				"label":  "歌词路径问题",
+				"detail": "/data/music/a/01.flac 读取失败",
+				"extra": core.Obj{
+					"target_lrc": "/data/music/a/01.lrc",
+					"nested": []interface{}{
+						core.Obj{"backup": `C:\Music\a\01.flac`},
+						"/data/music/a/cover.jpg",
+					},
+				},
+			},
+		},
+	}
+	got := TrackForViewer(track)
+	text := ""
+	for _, it := range asObjs(t, got["issues"]) {
+		text += core.Str(it["detail"])
+		if extra, ok := it["extra"].(core.Obj); ok {
+			text += core.Str(extra["target_lrc"])
+			text += core.Str(extra["nested"])
+		}
+	}
+	if strings.Contains(text, "/data/music") || strings.Contains(text, `C:\Music`) {
+		t.Fatalf("嵌套 issue extra 里的绝对路径没被脱敏：%q", text)
+	}
+	if !strings.Contains(text, "01.lrc") || !strings.Contains(text, "01.flac") {
+		t.Fatalf("脱敏应保留文件名：%q", text)
+	}
+}

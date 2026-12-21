@@ -24,16 +24,16 @@ func TestExcludeSigChanges(t *testing.T) {
 // 而不是直接判 unknown。
 func TestVerifySkipInstrumentalToggle(t *testing.T) {
 	rec := core.Obj{"id": "t1", "name": "某歌 (Instrumental)"}
-	off := CheckTrack(rec, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.6, 0.85)
+	off := checkTrack(rec, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.6, 0.85)
 	if strings.Contains(core.Str(off["detail"]), "按曲目标记跳过") {
 		t.Fatalf("关闭跳过后仍在按纯音乐跳过：%v", off["detail"])
 	}
 	rec2 := core.Obj{"id": "t2", "name": "某歌", "instrumental": true}
-	skipped := CheckTrack(rec2, core.Obj{}, 5, 2, 0.6, 0.85)
+	skipped := checkTrack(rec2, core.Obj{}, 5, 2, 0.6, 0.85)
 	if !strings.Contains(core.Str(skipped["detail"]), "按曲目标记跳过") {
 		t.Fatalf("默认应跳过并注明原因：%v", skipped["detail"])
 	}
-	notSkipped := CheckTrack(rec2, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.6, 0.85)
+	notSkipped := checkTrack(rec2, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.6, 0.85)
 	if strings.Contains(core.Str(notSkipped["detail"]), "按曲目标记跳过") {
 		t.Fatalf("关闭跳过后不应再标记为纯音乐跳过：%v", notSkipped["detail"])
 	}

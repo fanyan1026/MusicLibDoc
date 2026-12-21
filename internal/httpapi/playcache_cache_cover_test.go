@@ -47,7 +47,7 @@ func TestFlacFixCacheBuildsAndHits(t *testing.T) {
 	tempDataDir(t)
 	src := writeFlacWithCover(t, t.TempDir())
 
-	out := flacFixCache(src)
+	out := playCache.FlacFix(src)
 	if out == "" {
 		t.Fatal("带封面的 FLAC 应产出 .nopic.flac 缓存")
 	}
@@ -70,7 +70,7 @@ func TestFlacFixCacheBuildsAndHits(t *testing.T) {
 	}
 
 	// 第二次必须命中同一路径（键锚定源文件，不是缓存文件）
-	if again := flacFixCache(src); again != out {
+	if again := playCache.FlacFix(src); again != out {
 		t.Fatalf("缓存应命中同一路径：%s vs %s", out, again)
 	}
 
@@ -78,21 +78,21 @@ func TestFlacFixCacheBuildsAndHits(t *testing.T) {
 	if err := os.WriteFile(src, []byte("not a flac at all"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if stale := flacFixCache(src); stale == out {
+	if stale := playCache.FlacFix(src); stale == out {
 		t.Fatal("源文件变了不应复用旧缓存键")
 	}
 }
 
 func TestFlacFixCacheRejectsBadSource(t *testing.T) {
 	tempDataDir(t)
-	if out := flacFixCache(filepath.Join(t.TempDir(), "missing.flac")); out != "" {
+	if out := playCache.FlacFix(filepath.Join(t.TempDir(), "missing.flac")); out != "" {
 		t.Fatalf("源不存在应返回空：%q", out)
 	}
 	bad := filepath.Join(t.TempDir(), "x.flac")
 	if err := os.WriteFile(bad, []byte("NOPE"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out := flacFixCache(bad); out != "" {
+	if out := playCache.FlacFix(bad); out != "" {
 		t.Fatalf("非 FLAC 应返回空：%q", out)
 	}
 }
@@ -112,7 +112,7 @@ func TestM4AFaststartCacheBuildsAndHits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out := m4aFaststartCache(src)
+	out := playCache.M4AFaststart(src)
 	if out == "" {
 		t.Fatal("moov 在尾部的 M4A 应产出 faststart 缓存")
 	}
@@ -131,7 +131,7 @@ func TestM4AFaststartCacheBuildsAndHits(t *testing.T) {
 		t.Fatalf("moov 应前移到 mdat 之前：moov=%d mdat=%d", idxMoov, idxMdat)
 	}
 
-	if again := m4aFaststartCache(src); again != out {
+	if again := playCache.M4AFaststart(src); again != out {
 		t.Fatalf("第二次应命中缓存：%s vs %s", out, again)
 	}
 
@@ -141,7 +141,7 @@ func TestM4AFaststartCacheBuildsAndHits(t *testing.T) {
 	if err := os.WriteFile(good, fine, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out := m4aFaststartCache(good); out != "" {
+	if out := playCache.M4AFaststart(good); out != "" {
 		t.Fatalf("已 faststart 的文件不该再产缓存：%q", out)
 	}
 }

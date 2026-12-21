@@ -2,8 +2,8 @@ package main
 
 import (
 	"encoding/binary"
-	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,7 +80,7 @@ func TestM4ACodecAndTranscodeDecision(t *testing.T) {
 		if info.Codec != "" {
 			r["codec"] = info.Codec
 		}
-		if got := httpapi.NeedsTranscode(r); got != c.transcode {
+		if got := playback.NeedsTranscode(r); got != c.transcode {
 			t.Fatalf("%s 转码判定：期望 %v 得到 %v", c.codec, c.transcode, got)
 		}
 	}
@@ -103,7 +103,7 @@ func TestNeedsTranscodeBrowserSupported(t *testing.T) {
 		{"flac-5.1", Obj{"sample_rate": 44100, "bits": 16, "channels": 6, "codec": "flac"}, true},
 	}
 	for _, c := range cases {
-		if got := httpapi.NeedsTranscode(c.info); got != c.want {
+		if got := playback.NeedsTranscode(c.info); got != c.want {
 			t.Fatalf("%s：期望转码=%v 得到 %v", c.name, c.want, got)
 		}
 	}

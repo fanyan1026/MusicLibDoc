@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -69,9 +70,9 @@ func previewCachePut(key string, val core.Obj) {
 	previewCache.m[key] = previewCacheEntry{at: time.Now(), val: core.CloneObj(val)}
 }
 
-// PreviewAlbumDownloadWithCfg 生成整张专辑的下载差异预览。cfg 可携带带任务
+// previewAlbumDownloadWithCfg 生成整张专辑的下载差异预览。cfg 可携带带任务
 // context 的配置：逐首检索平台歌词时绑定任务 ctx，取消任务能中断在途请求。
-func PreviewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (core.Obj, error) {
+func previewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (core.Obj, error) {
 	if strings.TrimSpace(albumID) == "" {
 		return nil, errors.New("缺少 album_id")
 	}
@@ -165,7 +166,7 @@ func PreviewAlbumDownloadWithCfg(cfg core.Obj, albumID string, forceAll bool) (c
 func PreviewLocalLyric(track core.Obj) string {
 	// 预览必须读完整 .lrc：readVerifyBody 会剥掉时间轴和元数据，只适合正文核对。
 	p := core.Str(track["lrc_path"])
-	if p == "" || !TrackLrcPathOK(track) {
+	if p == "" || !library.Tracks.LrcPathOK(track) {
 		return ""
 	}
 	raw, err := core.ReadRaw(p)

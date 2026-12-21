@@ -7,6 +7,7 @@ package jobs
 // watcher 的防抖重试自然会把落位目录扫进来，交给后面的刮削。
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -15,11 +16,24 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // organizeExecuteLimit 一次任务最多落位多少首（与预览上限一致）。
 const organizeExecuteLimit = 500
+
+// organizeLedgerBatch 是入库账本的批量提交条数：逐首 Add 会把整份 intake.json
+// 重写 N 遍；每 20 首落盘一次，崩溃最多丢掉这一小批的撤销记录，换取大库整理
+// 不再有 O(N²) 写放大。取消/结束时无条件 flush，正常路径不会漏记。
+const organizeLedgerBatch = 20
+
+// pendingIntake 是一条已落位、等待批量记账的文件。
+type pendingIntake struct {
+	it    organize.Item
+	entry intake.Entry
+	out   organize.Outcome
+}
 
 // organizeRun 是一次整理入库的执行状态：配置快照、目录地址、账本与累计结果。
 type organizeRun struct {
@@ -39,6 +53,8 @@ type organizeRun struct {
 	// ledgerFailed 是「文件已落位，但入库账本写盘失败」的条数。这些文件
 	// 不能继续按普通 placed + done 汇报，否则重启后撤销记录和整理保护会丢失。
 	ledgerFailed int
+	ledgerRef    *intake.Ledger
+	pending      []pendingIntake
 	cancelled    bool
 }
 
@@ -50,6 +66,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 	}
 	j := NewJob(core.OrDefault(title, "整理入库"), "organize")
 	j.HoldsScanSlot.Store(true)
+	j.claimScanSlotLease()
 	r := &organizeRun{j: j, deleteSource: deleteSource, override: override}
 	return Default.Submit(j, func(j *Job) {
 		var slotReleased atomic.Bool
@@ -115,8 +132,8 @@ func (r *organizeRun) precheck() bool {
 	if r.inbox != "" {
 		// deleteSource 时要逐项删源文件，源目录必须可写；否则会跑到落位
 		// 阶段才逐项失败，用户看到的是一堆「无法删除源文件」而不是一条预检提示。
-		if err := store.CheckDirAccess(r.inbox, r.deleteSource); err != nil {
-			detail := store.DescribeFSAccessError(err, r.inbox, r.deleteSource)
+		if h := storage.ProbeWithLog(r.inbox, r.deleteSource, func(msg string) { store.Logf("WARN", msg) }); !h.OK() {
+			detail := h.Message(r.deleteSource)
 			r.abort("待整理目录不可读取或不可写入，本次未搬动任何文件："+detail,
 				"organize_inbox_inaccessible", core.Obj{"dir": r.inbox, "detail": detail})
 			return false
@@ -131,8 +148,8 @@ func (r *organizeRun) precheck() bool {
 		r.abort("目标音乐库目录不存在，本次未搬动任何文件。请先在飞牛文件管理里创建该目录（或确认存储池已挂载）后再试："+r.root,
 			"organize_root_missing", core.Obj{"dir": r.root})
 		return false
-	} else if err := store.CheckDirAccess(r.root, true); err != nil {
-		detail := store.DescribeFSAccessError(err, r.root, true)
+	} else if h := storage.ProbeWithLog(r.root, true, func(msg string) { store.Logf("WARN", msg) }); !h.OK() {
+		detail := h.Message(true)
 		r.abort("目标音乐库目录不可写入，本次未搬动任何文件："+detail,
 			"organize_root_unwritable", core.Obj{"dir": r.root, "detail": detail})
 		return false
@@ -189,6 +206,7 @@ func (r *organizeRun) ledger() *intake.Ledger {
 func (r *organizeRun) runItems(led *intake.Ledger) {
 	r.sum = organize.Summary{}
 	r.details = make([]core.Obj, 0, 200)
+	r.ledgerRef = led
 	for i, it := range r.items {
 		if r.j.Cancelled() {
 			r.j.LogC("warn", "整理已取消，剩余文件未处理", "organize_cancelled")
@@ -197,13 +215,15 @@ func (r *organizeRun) runItems(led *intake.Ledger) {
 		}
 		r.processed++
 		r.j.Tick(i+1, organize.BaseName(it.Src))
-		r.runOne(led, it)
+		r.runOne(it)
 	}
+	// 取消/正常结束都要把最后不足 20 条的批次落盘。
+	r.flushLedger()
 	r.finish()
 }
 
-// runOne 落位一首：执行、记账、记日志、收进明细。
-func (r *organizeRun) runOne(led *intake.Ledger, it organize.Item) {
+// runOne 落位一首：执行；成功项先攒批，失败/跳过项立即收口。
+func (r *organizeRun) runOne(it organize.Item) {
 	// 源大小要在执行前取：落位成功且删源后，源已经不在了。
 	srcSize := int64(0)
 	if st, err := os.Stat(it.Src); err == nil {
@@ -211,24 +231,68 @@ func (r *organizeRun) runOne(led *intake.Ledger, it organize.Item) {
 	}
 	out := organize.ExecuteItem(it, organize.ExecOptions{DeleteSource: r.deleteSource, Root: r.root})
 	if out.Status == organize.ExecPlaced {
-		if _, err := led.Add(intake.Entry{
-			Source:   intake.SourceInbox,
-			Src:      it.Src,
-			Dst:      it.Dst,
-			Size:     srcSize,
-			Status:   intake.StatusPlaced,
-			JobID:    r.j.ID,
-			Sidecars: out.Sidecars,
-		}); err != nil {
-			// 文件已经搬走，但账本没落盘：标为「待核对（unknown）」而不是 placed，
-			// 任务最终也不能以 done 收尾。内存条目仍留在账本里，界面可见。
-			r.ledgerFailed++
-			out.Status = organize.ExecUnknown
-			out.Note = "文件已落位，但入库记账失败：" + err.Error()
-			r.j.LogP("warn", "入库记账失败："+err.Error(), "organize_intake_log_failed",
-				core.Obj{"name": organize.BaseName(it.Src), "detail": err.Error()})
+		r.pending = append(r.pending, pendingIntake{
+			it: it,
+			entry: intake.Entry{
+				Source:   intake.SourceInbox,
+				Src:      it.Src,
+				Dst:      it.Dst,
+				Size:     srcSize,
+				Status:   intake.StatusPlaced,
+				JobID:    r.j.ID,
+				Sidecars: out.Sidecars,
+			},
+			out: out,
+		})
+		if len(r.pending) >= organizeLedgerBatch {
+			r.flushLedger()
 		}
+		return
 	}
+	r.recordOutcome(it, out)
+}
+
+// flushLedger 批量落盘 pending 中的 placed 记录；失败时整批转为 unknown。
+func (r *organizeRun) flushLedger() {
+	if len(r.pending) == 0 {
+		return
+	}
+	entries := make([]intake.Entry, 0, len(r.pending))
+	for _, p := range r.pending {
+		entries = append(entries, p.entry)
+	}
+	if r.ledgerRef == nil {
+		r.failPendingLedger(errors.New("入库账本不可用"))
+		return
+	}
+	if _, err := r.ledgerRef.AddMany(entries); err != nil {
+		r.failPendingLedger(err)
+		return
+	}
+	for _, p := range r.pending {
+		r.recordOutcome(p.it, p.out)
+	}
+	r.pending = nil
+}
+
+func (r *organizeRun) failPendingLedger(err error) {
+	for _, p := range r.pending {
+		// 文件已经搬走，但账本没落盘：标为「待核对（unknown）」而不是 placed，
+		// 任务最终也不能以 done 收尾。内存条目仍留在账本里，界面可见。
+		r.ledgerFailed++
+		p.out.Status = organize.ExecUnknown
+		p.out.Note = "文件已落位，但入库记账失败：" + err.Error()
+		r.recordOutcome(p.it, p.out)
+	}
+	if len(r.pending) > 0 {
+		r.j.LogP("warn", "入库记账失败："+err.Error(), "organize_intake_log_failed",
+			core.Obj{"n": len(r.pending), "detail": err.Error()})
+	}
+	r.pending = nil
+}
+
+// recordOutcome 把最终状态计入汇总、日志与明细；placed 只能在这里计一次。
+func (r *organizeRun) recordOutcome(it organize.Item, out organize.Outcome) {
 	r.sum.Count(out)
 	if out.Note != "" {
 		r.j.LogP("warn", fmt.Sprintf("%s：%s", organize.BaseName(it.Src), out.Note), "organize_item_note", noteParams(it, out))

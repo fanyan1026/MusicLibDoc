@@ -114,8 +114,9 @@ export default function JobsView() {
               : __t("已继续扫描"),
           );
       } else {
-        // 扫描跑完/出错后重来：走增量，只处理新增与变更。
-        await post("/api/scan", { bi: "std" });
+        // 扫描跑完/出错后重来：沿用原任务的 full。全量扫描的“重新扫描”
+        // 不能静默降级成增量，否则用户以为重扫了整库，实际只处理变更。
+        await post("/api/scan", { bi: "std", full: job.full === true });
         useUi.getState().toastOk(__t("已开始重新扫描"));
       }
       void useStatus.getState().refresh();

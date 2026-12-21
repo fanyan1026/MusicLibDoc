@@ -56,7 +56,7 @@ func statsCopy(in core.Obj) core.Obj {
 // 取读锁（RWMutex 读者递归会在写者等待时互等）；HTTP 侧统一走 StatsSnapshot。
 func ComputeStats(db core.Obj) core.Obj {
 	// 必须在调用方已持有的 dbRead 回调内只读传入的 db，不能在这里再调用
-	// jobs.TrackList()/dbRead：Go RWMutex 不允许读者在写者等待时递归获取读锁，
+	// library.Tracks.List()/dbRead：Go RWMutex 不允许读者在写者等待时递归获取读锁，
 	// 否则 /api/status 会和一笔 saveTrack/ReplaceDB 永久互等。
 	tracks := store.DbTracks(db)
 	st := core.Obj{"tracks": 0, "missing": 0, "bad": 0, "warn": 0, "info": 0, "ok": 0,
@@ -107,24 +107,6 @@ func ComputeStats(db core.Obj) core.Obj {
 		st["updated"] = v
 	}
 	return st
-}
-
-// MergeSameTimeForPlay：把同一时间戳的连续两行并成一条多行文本（英文在上、中文在下）。
-func MergeSameTimeForPlay(entries []core.Entry) []interface{} {
-	var out []interface{}
-	i := 0
-	for i < len(entries) {
-		e := entries[i]
-		text := e.Text
-		if i+1 < len(entries) && entries[i+1].Start == e.Start {
-			text = e.Text + "\n" + entries[i+1].Text
-			i += 2
-		} else {
-			i++
-		}
-		out = append(out, core.Obj{"t": e.Start, "text": text})
-	}
-	return out
 }
 
 var startedAt = time.Now()

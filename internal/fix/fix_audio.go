@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
@@ -91,7 +92,7 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 	// 与 WriteAudioTagsWithCover 按旧路径加的锁同键：改名和写标签并发时，
 	// 对方不会在改名把旧文件名重新写回来，形成一份幽灵副本。
 	unlock := store.LockPath(p)
-	if err := os.Rename(p, dest); err != nil {
+	if err := atomicfs.RenameNoReplace(p, dest); err != nil {
 		unlock()
 		return "", err
 	}
@@ -101,7 +102,7 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 		// 再查一次，存在就回滚音频，不做破坏性覆盖。
 		if newLrc != curLrc {
 			if _, statErr := os.Stat(newLrc); statErr == nil {
-				if rbErr := os.Rename(dest, p); rbErr != nil {
+				if rbErr := atomicfs.RenameNoReplace(dest, p); rbErr != nil {
 					unlock()
 					return "", fmt.Errorf("目标歌词文件已存在，音频改名回滚失败（%v），请手动检查", rbErr)
 				}
@@ -109,10 +110,10 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 				return "", errors.New("目标歌词文件已存在（可能刚被写入），已回滚音频，未覆盖对方歌词")
 			}
 		}
-		if err := os.Rename(curLrc, newLrc); err != nil {
+		if err := atomicfs.RenameNoReplace(curLrc, newLrc); err != nil {
 			// 音频已经改名成功，歌词改名失败时必须回滚音频，否则 lrc_path 仍指向
 			// 已被移走的旧文件，曲目会一直显示缺歌词/原地打转。
-			if rbErr := os.Rename(dest, p); rbErr != nil {
+			if rbErr := atomicfs.RenameNoReplace(dest, p); rbErr != nil {
 				unlock()
 				return "", fmt.Errorf("歌词改名失败（%v），音频已改名且回滚失败（%v），请手动检查", err, rbErr)
 			}

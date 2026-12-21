@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -383,11 +383,11 @@ func NeteaseAlbumSearch(cfg Obj, artist, albumHint string, limit int) []core.Alb
 	if limit <= 0 {
 		limit = 8
 	}
-	h := scan.CleanAlbumName(albumHint)
+	h := naming.CleanAlbumName(albumHint)
 	var queries []string
 	for _, q := range []string{
 		strings.TrimSpace(h + " " + artist), strings.TrimSpace(h),
-		strings.TrimSpace(scan.NumeralToDigits(h)), strings.TrimSpace(artist),
+		strings.TrimSpace(naming.NumeralToDigits(h)), strings.TrimSpace(artist),
 	} {
 		if q == "" {
 			continue

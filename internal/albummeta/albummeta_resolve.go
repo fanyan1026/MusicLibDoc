@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // OverlapTitles 等价 albummeta._overlap → (命中数, 本地命中率, 平台覆盖率)
@@ -343,3 +344,36 @@ func resolvePy(cfg Obj, artist, albumHint string, trackCount int, localTitles []
 // songKeyOf 用 verify._song_key 口径（先去掉括注再归一），与老版判重一致。
 
 // ---------- 库 ----------
+
+// BuildAlbumNameMeta 组装专辑匹配结果：曲目列表缺失时按 album_meta_id 回查详情。
+func BuildAlbumNameMeta(body core.Obj) core.Obj {
+	source := core.OrDefault(core.Str(body["source"]), "手动")
+	pid := core.Str(body["album_meta_id"])
+	if pid == "" {
+		pid = core.Str(body["id"])
+	}
+	var songs []interface{}
+	if v, ok := body["songs"].([]interface{}); ok {
+		songs = v
+	}
+	var songsMeta []interface{}
+	if v, ok := body["songs_meta"].([]interface{}); ok {
+		songsMeta = v
+	}
+	tracksTotal := core.NumOr(body["tracks_total"], 0)
+	if pid != "" && len(songs) == 0 {
+		if det := AlbumDetailFor(store.LoadConfig(), source, pid); det != nil {
+			songs = core.ToAnySlice(det.Songs)
+			songsMeta = SongsMetaAny(det.SongsMeta)
+			if tracksTotal == 0 {
+				tracksTotal = float64(OrDefaultInt(det.Size, len(det.Songs)))
+			}
+		}
+	}
+	return core.Obj{"name": core.Str(body["name"]), "artist": core.Str(body["artist"]),
+		"year": core.NumOr(body["year"], 0), "source": source, "id": pid,
+		"tracks_total": tracksTotal, "songs": songs, "songs_meta": songsMeta,
+		"score": core.NumOr(body["score"], 100), "title_rate": core.NumOr(body["title_rate"], 0),
+		"version_diff": 0, "checked": time.Now().Unix(),
+		"manual": true, "state": "auto"}
+}

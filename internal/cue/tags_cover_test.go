@@ -201,3 +201,50 @@ func TestRenameToKeepsWhenTargetExists(t *testing.T) {
 		t.Fatalf("改名规则不对：%s", got)
 	}
 }
+
+// 改名发布瞬间目标被别的进程创建：必须保留源文件并逐轨报错，不能覆盖。
+// 这里用测试变量模拟 renameTo 判定之后才出现的同名文件。
+func TestTagAndRenameRefusesRaceTarget(t *testing.T) {
+	base := t.TempDir()
+	audio := filepath.Join(base, "old.wav")
+	if err := os.WriteFile(audio, minimalWAVForTagTest(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldRename := renameAudioNoReplace
+	renameAudioNoReplace = func(src, dst string) error { return os.ErrExist }
+	defer func() { renameAudioNoReplace = oldRename }()
+	sh := &Sheet{File: "old.wav", Tracks: []Track{{No: 1, Title: "新名", indexed: true}}}
+	res, err := TagAndRename(sh, base, TagOptions{})
+	if err != nil {
+		t.Fatalf("单轨改名被拒不应整批失败：%v", err)
+	}
+	if len(res) != 1 || !strings.Contains(res[0].Err, "目标文件已存在") {
+		t.Fatalf("应回报目标已存在：%#v", res)
+	}
+	if res[0].New != res[0].Old {
+		t.Fatalf("拒绝覆盖时应保留原路径：%#v", res[0])
+	}
+	if _, err := os.Stat(audio); err != nil {
+		t.Fatalf("源文件不应被删除：%v", err)
+	}
+}
+
+func minimalWAVForTagTest() []byte {
+	const dataSize = 4
+	var buf strings.Builder
+	putLE := func(v uint32) {
+		buf.Write([]byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)})
+	}
+	buf.WriteString("RIFF")
+	putLE(36 + dataSize)
+	buf.WriteString("WAVEfmt ")
+	putLE(16)
+	buf.Write([]byte{1, 0, 1, 0})
+	putLE(44100)
+	putLE(44100 * 2)
+	buf.Write([]byte{2, 0, 16, 0})
+	buf.WriteString("data")
+	putLE(dataSize)
+	buf.Write([]byte{0, 0, 0, 0})
+	return []byte(buf.String())
+}

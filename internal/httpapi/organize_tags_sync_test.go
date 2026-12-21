@@ -13,7 +13,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -103,7 +103,7 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 		"album_id": "aid-old", "artist_id": "ar-old",
 		"album_artist": "旧艺人", "album_artist_tag": "旧艺人",
 	}
-	if err := jobs.SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
 		t.Fatalf("造曲库索引失败：%v", err)
 	}
 	t.Cleanup(func() {
@@ -121,7 +121,7 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 	}
 
 	var got core.Obj
-	for _, tr := range jobs.TrackList() {
+	for _, tr := range library.Tracks.List() {
 		if core.Str(tr["path"]) == audio {
 			got = tr
 			break

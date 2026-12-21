@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -223,19 +222,6 @@ func tagDetail(err error) core.Obj {
 // 自己的外层 code（例如 lyrics_write_failed），只把「为什么失败」交给前端本地化。
 func causeDetail(err error) core.Obj {
 	return core.DetailParams(err)
-}
-
-// CSVCell 防止 CSV 公式注入：Excel/表格软件会把以 = + - @ 或制表符开头的单元格当公式执行。
-func CSVCell(s string) string {
-	// 用 utf8.DecodeRuneInString 取真正的首字符：rune(s[0]) 是把首字节当码点，
-	// 多字节字符虽然恰好不会误判，但语义是错的。全角 ＝＋－＠ 一并拦截，部分
-	// 表格软件会把它们同样当成公式起始。
-	if s != "" {
-		if r, _ := utf8.DecodeRuneInString(s); strings.ContainsRune("=+-@\t\r＝＋－＠", r) {
-			s = "'" + s
-		}
-	}
-	return "\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\""
 }
 
 const MaxRequestBodyBytes = 4 << 20

@@ -25,7 +25,7 @@ func TestNormalizeWatchRootsUsesConfiguredAlias(t *testing.T) {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
 	cfg := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
-	got := NormalizeWatchRoots(cfg, []string{filepath.Join(link, "album")})
+	got := normalizeWatchRoots(cfg, []string{filepath.Join(link, "album")})
 	want := filepath.Join(realRoot, "album")
 	if len(got) != 1 || filepath.Clean(got[0]) != want {
 		t.Fatalf("watch 别名事件应映射到配置主根 %q，得到 %v", want, got)
@@ -69,10 +69,10 @@ func TestWatchRemovalRootsCoverLegacyAliasSubpath(t *testing.T) {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
 	cfg := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
-	roots := NormalizeWatchRoots(cfg, []string{filepath.Join(link, "album")})
-	removal := WatchRemovalRoots(scan.AliasRoots(cfg, roots), nil)
+	roots := normalizeWatchRoots(cfg, []string{filepath.Join(link, "album")})
+	removal := watchRemovalRoots(scan.AliasRoots(cfg, roots), nil)
 	legacy := filepath.Join(link, "album", "01.flac")
-	if !InAnyRoot(legacy, removal) {
+	if !inAnyRoot(legacy, removal) {
 		t.Fatalf("旧别名路径 %q 应进入删除范围，当前范围 %v", legacy, removal)
 	}
 }

@@ -166,13 +166,13 @@ func (c *scanCtx) resumeRecordValid(path string, rec Obj) bool {
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
-	lrcSig := LrcSigArrCached(c.pair[path], rec)
-	if !SameSig(rec["sig"], TrackSig(path, lrcSig, c.cfg)) {
+	lrcSig := LrcSigArrCached(c.analyzer.pair[path], rec)
+	if !SameSig(rec["sig"], TrackSig(path, lrcSig, c.analyzer.cfg)) {
 		return false
 	}
 	if p := core.Str(rec["cover_embedded_path"]); p != "" {
 		st, err := os.Stat(p)
-		if err != nil || st.Size() == 0 || !c.covers.pin(p) {
+		if err != nil || st.Size() == 0 || !c.analyzer.covers.pin(p) {
 			return false
 		}
 	}

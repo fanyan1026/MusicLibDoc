@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
 func AtomicWrite(path, data string) error {
@@ -33,12 +34,12 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	tmp := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano())
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode) // #nosec G304 -- tmp 由 path 同目录固定后缀生成
 	if err != nil {
-		return WrapDirWriteError(err, path)
+		return storage.WrapDirWriteError(err, path)
 	}
 	if _, err := f.WriteString(data); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
-		return WrapDirWriteError(err, path)
+		return storage.WrapDirWriteError(err, path)
 	}
 	// chmod 在 exFAT/NTFS/SMB/CIFS 上可能返回 EPERM/EOPNOTSUPP；权限没设上
 	// 不应该让整个保存失败（旧代码失败即删临时文件，配置/歌词会写不进去）。
@@ -48,11 +49,11 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
-		return WrapDirWriteError(err, path)
+		return storage.WrapDirWriteError(err, path)
 	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
-		return WrapDirWriteError(err, path)
+		return storage.WrapDirWriteError(err, path)
 	}
 	// 应用账号（或 root）在用户曲库新建的 .lrc 不能改变原文件属主；保留原文件
 	// 所有者，新建文件则继承父目录所有者（无法获取时静默跳过）。
@@ -65,7 +66,7 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	PreserveOwner(tmp, path)
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
-		return WrapDirWriteError(err, path)
+		return storage.WrapDirWriteError(err, path)
 	}
 	syncDirQuiet(filepath.Dir(path))
 	return nil
@@ -110,7 +111,7 @@ func saveConfigLocked(cfg Obj) ([]string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		// 裸错误只会显示 "mkdir /vol2/...: permission denied"，用户不知道该给
 		// 哪个目录授权；这里统一包装成可执行的提示。
-		werr := WrapDirWriteErrorDir(err, filepath.Dir(path))
+		werr := storage.WrapDirWriteErrorDir(err, filepath.Dir(path))
 		return nil, core.NewDetailError("config_dir_create_failed", werr, core.Obj{"detail": werr.Error()})
 	}
 	// 目录写权限不再在保存配置时遍历全库探测（大库会把磁盘挨个叫醒）。

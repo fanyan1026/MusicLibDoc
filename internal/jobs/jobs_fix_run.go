@@ -9,8 +9,9 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
-	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
 // fixRun 是一次批量修复的全部状态。逐首处理时只关心，当前曲目、已累积的
@@ -53,6 +54,7 @@ func StartFix(req core.Obj, title string) *Job {
 		return nil
 	}
 	j := NewJob(core.OrDefault(title, "修复歌词"), "fix")
+	j.claimScanSlotLease()
 	j.HoldsFixSlot.Store(true)
 	j.Request = core.CloneObj(req)
 	dryRun := true
@@ -116,7 +118,7 @@ func (r *fixRun) prepare() bool {
 		return false
 	}
 	if len(r.targets) == 0 {
-		for _, t := range TrackList() {
+		for _, t := range library.Tracks.List() {
 			r.targets = append(r.targets, core.Str(t["id"]))
 		}
 	}
@@ -129,7 +131,7 @@ func (r *fixRun) flushPending() {
 	if len(r.pendingFresh) == 0 {
 		return
 	}
-	if err := SaveTrackBatch(r.pendingFresh, r.pendingBase); err != nil {
+	if err := library.Tracks.SaveBatch(r.pendingFresh, r.pendingBase); err != nil {
 		r.reportSaveFailure(err)
 	} else {
 		for _, item := range r.pendingApplied {
@@ -208,7 +210,7 @@ func (r *fixRun) run() {
 
 // runItem 处理一首曲目：选动作、逐个执行、合格的写进待落盘批次。
 func (r *fixRun) runItem(i int, id string) {
-	rec := TrackByID(id)
+	rec := library.Tracks.Get(id)
 	if rec == nil {
 		r.skip(core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
 		r.j.Tick(i+1, id)
@@ -326,7 +328,7 @@ func (r *fixRun) runOneAction(rec core.Obj, id string, a string) (string, string
 	if err != nil {
 		// 标签/歌词库可能只回裸的 "permission denied"，不带路径；
 		// 用曲目路径补上下文（非权限错误会原样返回，不改变文案）。
-		err = store.WrapDirWriteError(err, core.Str(rec["path"]))
+		err = storage.WrapDirWriteError(err, core.Str(rec["path"]))
 		if r.dryRun {
 			r.j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
 				"fix_item_precheck_warn", core.Obj{"name": name, "action": label, "action_code": a, "detail": err.Error()})

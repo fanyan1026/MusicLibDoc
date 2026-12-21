@@ -5,6 +5,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 )
 
 func TestArtistLookupCandidates(t *testing.T) {
@@ -39,10 +40,10 @@ func TestArtistLookupCandidates(t *testing.T) {
 func TestRememberMissKeepsBuiltinFallback(t *testing.T) {
 	key := "avicii"
 	r := &regionRun{
-		cache: map[string]organize.RegionEntry{
+		cache: map[string]seed.RegionEntry{
 			key: {Name: "Avicii", Code: "SE", Area: "Sweden", Source: "local"},
 		},
-		delta: map[string]organize.RegionEntry{},
+		delta: map[string]seed.RegionEntry{},
 	}
 	r.rememberMiss(key, "Avicii", provider.MBArtistInfo{})
 	e := r.cache[key]

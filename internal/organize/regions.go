@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -28,17 +29,6 @@ const ArtistRegionFile = "artist_region.json"
 // RegionSourceOnlineMiss 表示「联网重查过但没查到国家码，保留内置兜底」。
 // 和 local 区分开：它已经联网核对过，不会在下一轮强制重查里被反复挑中。
 const RegionSourceOnlineMiss = "musicbrainz-miss"
-
-// RegionEntry 是一个艺人的地区识别结果。
-type RegionEntry struct {
-	Name   string `json:"name,omitempty"`   // 展示用的原始艺人名；键是归一化后的，不能直接给用户看
-	Code   string `json:"code"`             // ISO 3166-1 国家码，可能为空（查不到）
-	Area   string `json:"area"`             // 地区名，如 United Kingdom
-	Gender string `json:"gender,omitempty"` // MusicBrainz 的 gender：male / female / 其他
-	Type   string `json:"type,omitempty"`   // MusicBrainz 的 type：Person / Group …
-	At     int64  `json:"at"`               // 识别时间
-	Source string `json:"source"`           // musicbrainz（目前唯一来源）
-}
 
 // RegionCachePath 返回缓存文件绝对路径。
 func RegionCachePath() string { return filepath.Join(store.DataDir(), ArtistRegionFile) }
@@ -58,15 +48,15 @@ func RegionCacheVersion() uint64 {
 }
 
 // LoadRegionCache 读缓存。文件不存在或损坏都返回空表，不阻断整理。
-func LoadRegionCache() map[string]RegionEntry {
+func LoadRegionCache() map[string]seed.RegionEntry {
 	regionMu.Lock()
 	defer regionMu.Unlock()
 	return loadRegionCacheLocked()
 }
 
-func loadRegionCacheLocked() map[string]RegionEntry {
+func loadRegionCacheLocked() map[string]seed.RegionEntry {
 	// 先铺内置本地清单：常见歌手不用联网就能定类，识别任务也会跳过他们。
-	out := SeedArtists()
+	out := seed.SeedArtists()
 	// 用户点过「忘记」的清单条目不再回来（配置 regions.skip 里记着归一后的名字）。
 	for _, k := range RegionsSkip(store.LoadConfig()) {
 		delete(out, normArtistKey(k))
@@ -80,13 +70,13 @@ func loadRegionCacheLocked() map[string]RegionEntry {
 
 // loadRegionDisk 只读磁盘缓存文件，不含内置清单。写回时要用这个，
 // 否则每次保存都会把几百条清单条目固化进用户文件，之后清单更新也覆盖不掉。
-func loadRegionDisk() map[string]RegionEntry {
-	out := map[string]RegionEntry{}
+func loadRegionDisk() map[string]seed.RegionEntry {
+	out := map[string]seed.RegionEntry{}
 	b, err := os.ReadFile(RegionCachePath())
 	if err != nil {
 		return out
 	}
-	var raw map[string]RegionEntry
+	var raw map[string]seed.RegionEntry
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return out
 	}
@@ -115,7 +105,7 @@ func RegionsSkip(cfg core.Obj) []string {
 
 // MergeRegionCache 只把本次真正查到的条目合并进磁盘上的最新缓存，不会用
 // 任务启动时的整份快照覆盖别人（例如用户刚点的「忘记」）的改动。
-func MergeRegionCache(delta map[string]RegionEntry) (int, error) {
+func MergeRegionCache(delta map[string]seed.RegionEntry) (int, error) {
 	regionMu.Lock()
 	defer regionMu.Unlock()
 	cur := loadRegionDisk()
@@ -129,7 +119,7 @@ func MergeRegionCache(delta map[string]RegionEntry) (int, error) {
 }
 
 // UpdateRegionCache 在锁内做一次 load-modify-save，供「忘记某位艺人」使用。
-func UpdateRegionCache(fn func(map[string]RegionEntry)) (int, error) {
+func UpdateRegionCache(fn func(map[string]seed.RegionEntry)) (int, error) {
 	regionMu.Lock()
 	defer regionMu.Unlock()
 	cur := loadRegionDisk()
@@ -140,7 +130,7 @@ func UpdateRegionCache(fn func(map[string]RegionEntry)) (int, error) {
 	return len(cur), nil
 }
 
-func saveRegionCacheLocked(m map[string]RegionEntry) error {
+func saveRegionCacheLocked(m map[string]seed.RegionEntry) error {
 	b, err := json.MarshalIndent(m, "", " ")
 	if err != nil {
 		return err

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -19,52 +20,7 @@ import (
 const logTailBytes = 128 << 10
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	b, err := readFileTail(store.LogFile(), logTailBytes)
-	if err != nil {
-		WriteJSON(w, 200, core.Obj{"text": ""})
-		return
-	}
-	lines := strings.Split(string(b), "\n")
-	if len(lines) > 400 {
-		lines = lines[len(lines)-400:]
-	}
-	WriteJSON(w, 200, core.Obj{"text": strings.Join(lines, "\n")})
-}
-
-// readFileTail 读文件最后 max 字节；文件更短时整份返回。
-// 截断落在行中间时丢掉残破的首行，保证返回的都是完整日志行。
-func readFileTail(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path) // #nosec G304 -- 路径固定为私有数据目录下的运行日志
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	size := st.Size()
-	off := int64(0)
-	if size > max {
-		off = size - max
-	}
-	if _, err := f.Seek(off, io.SeekStart); err != nil {
-		return nil, err
-	}
-	buf := make([]byte, size-off)
-	n, err := io.ReadFull(f, buf)
-	if err != nil && err != io.ErrUnexpectedEOF {
-		return nil, err
-	}
-	buf = buf[:n]
-	if off > 0 {
-		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
-			buf = buf[i+1:]
-		} else {
-			buf = nil
-		}
-	}
-	return buf, nil
+	WriteJSON(w, 200, core.Obj{"text": tailText(store.LogFile(), logTailBytes, 400)})
 }
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
@@ -103,10 +59,91 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeCSVRow 逐行写：整库先拼成 [][]string 再写会在大库上多占十几 MB 内存。
-func writeCSVRow(w io.Writer, fields []string) {
-	for i := range fields {
-		fields[i] = CSVCell(fields[i])
+// readTail 读文件最后 max 字节；文件更短时整份返回。
+// 截断落在行中间时丢掉残破的首行，保证返回的都是完整日志行。
+func readTail(path string, max int64) ([]byte, error) {
+	f, err := os.Open(path) // #nosec G304 -- 路径固定为私有数据目录下的运行日志
+	if err != nil {
+		return nil, err
 	}
-	_, _ = w.Write([]byte(strings.Join(fields, ",") + "\n"))
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	size := st.Size()
+	off := int64(0)
+	if size > max {
+		off = size - max
+	}
+	if _, err := f.Seek(off, io.SeekStart); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, size-off)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return nil, err
+	}
+	buf = buf[:n]
+	if off > 0 {
+		// 窗口可能正好落在行首：先看前一个字节是不是换行，是就保留整行；
+		// 只有确实从行中间开始时才丢掉残破的首行。
+		var prev [1]byte
+		atLineStart := false
+		if _, err := f.ReadAt(prev[:], off-1); err == nil && prev[0] == '\n' {
+			atLineStart = true
+		}
+		if !atLineStart {
+			if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+				buf = buf[i+1:]
+			} else {
+				buf = nil
+			}
+		}
+	}
+	return buf, nil
+}
+
+// tailText 读取日志尾部并只保留最后 maxLines 行；读失败返回空串。
+func tailText(path string, maxBytes int64, maxLines int) string {
+	b, err := readTail(path, maxBytes)
+	if err != nil {
+		return ""
+	}
+	text := string(b)
+	trailing := strings.HasSuffix(text, "\n")
+	lines := strings.Split(text, "\n")
+	if trailing {
+		// 末尾换行会 Split 出一个空元素；先去掉再按「最后 N 行」截断，
+		// 否则最后一行永远被空元素占掉。
+		lines = lines[:len(lines)-1]
+	}
+	if maxLines > 0 && len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	out := strings.Join(lines, "\n")
+	if trailing && out != "" {
+		out += "\n"
+	}
+	return out
+}
+
+// csvCell 防止 CSV 公式注入：Excel/表格软件会把以 = + - @ 或制表符开头的
+// 单元格当公式执行；全角 ＝＋－＠ 一并拦截。
+func csvCell(s string) string {
+	if s != "" {
+		if r, _ := utf8.DecodeRuneInString(s); strings.ContainsRune("=+-@\t\r＝＋－＠", r) {
+			s = "'" + s
+		}
+	}
+	return "\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\""
+}
+
+// writeCSVRow 逐行写出并转义；整库先拼成 [][]string 再写会多占大量内存。
+func writeCSVRow(w io.Writer, fields []string) {
+	out := make([]string, len(fields))
+	for i := range fields {
+		out[i] = csvCell(fields[i])
+	}
+	_, _ = w.Write([]byte(strings.Join(out, ",") + "\n"))
 }

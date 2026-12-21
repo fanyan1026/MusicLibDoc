@@ -12,8 +12,9 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
 // placeSidecars 把歌词与封面复制到目标目录。已存在的不覆盖。
@@ -79,14 +80,14 @@ func sidecarCopyNote(kind, action string, err error, src, dst string) NotePart {
 	}
 	var se *srcReadError
 	if errors.As(err, &se) {
-		detail := store.DescribeFSAccessError(se.err, filepath.Dir(src), false)
+		detail := storage.DescribeFSAccessError(se.err, filepath.Dir(src), false)
 		return NotePart{
 			Text:   action + "（源文件不可读）：" + detail,
 			Code:   "organize_" + kind + "_source_unreadable",
 			Params: core.Obj{"detail": detail},
 		}
 	}
-	detail := store.WrapDirWriteError(err, dst).Error()
+	detail := storage.WrapDirWriteError(err, dst).Error()
 	return NotePart{
 		Text:   action + "：" + detail,
 		Code:   "organize_" + kind + "_copy_failed",
@@ -197,7 +198,7 @@ func copyThenPublish(part, dst string) error {
 	// no-replace 的改名。旧实现「先 Stat 再 os.Rename」在两步之间留了个窗口，
 	// 别人这时创建的同名歌词/封面会被 POSIX rename 直接盖掉——用户文件没了，
 	// 我们自己还不报错。平台没有 no-replace 原语时宁可失败关闭（r23 P3-03）。
-	if err := renameNoReplace(tmpName, dst); err != nil {
+	if err := atomicfs.RenameNoReplace(tmpName, dst); err != nil {
 		_ = os.Remove(tmpName)
 		return err
 	}

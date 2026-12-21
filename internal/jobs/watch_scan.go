@@ -42,9 +42,9 @@ type watchRun struct {
 	warning   string
 }
 
-// StartWatchScan 把一个（或一批）变化目录纳入增量扫描。dirs 为空表示全库
+// startWatchScan 把一个（或一批）变化目录纳入增量扫描。dirs 为空表示全库
 // （inotify 溢出兜底）。任务复用 Default 队列，并占用重任务槽位。
-func StartWatchScan(dirs []string) *Job {
+func startWatchScan(dirs []string) *Job {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		// 手动扫描/全自动正在占用槽位：不排队，由 watch.go 防抖重试。
 		return nil
@@ -52,6 +52,7 @@ func StartWatchScan(dirs []string) *Job {
 	title := "实时监控 · 增量扫描"
 	j := NewJob(title, "watchscan")
 	j.HoldsScanSlot.Store(true)
+	j.claimScanSlotLease()
 	r := &watchRun{j: j, dirs: dirs}
 	return Default.Submit(j, func(j *Job) {
 		// 幂等释放：写库完成后必须先放开槽位，trigger 里的 StartAuto 才抢得到。
@@ -96,7 +97,7 @@ func (r *watchRun) execute(releaseSlot func()) {
 func (r *watchRun) prepare() bool {
 	r.snap = dbSnapshot()
 	r.prevTracks = store.DbTracks(r.snap)
-	r.roots = NormalizeWatchRoots(r.cfg, r.dirs)
+	r.roots = normalizeWatchRoots(r.cfg, r.dirs)
 	if len(r.roots) == 0 {
 		r.j.LogC("warn", "没有需要扫描的变化目录", "watch_no_changes")
 		r.j.SetStatus("done")
@@ -137,9 +138,9 @@ func (r *watchRun) plan() {
 	// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
 	// 扫描本身用 CanonicalRoots 的主根；删除范围还必须包含同一真实目录的
 	// 其它配置别名，否则旧库里按别名写入的记录不会随本次增量清掉。
-	r.removalRoots = WatchRemovalRoots(scan.AliasRoots(r.cfg, r.roots), r.res.BadRoots)
+	r.removalRoots = watchRemovalRoots(scan.AliasRoots(r.cfg, r.roots), r.res.BadRoots)
 	r.covered = r.coveredTopRoots()
-	r.emptyRoots = SuspiciousEmptyRootsWithAliases(r.cfg, r.covered, r.prevTracks, r.res.Tracks, r.res.BadRoots)
+	r.emptyRoots = suspiciousEmptyRootsWithAliases(r.cfg, r.covered, r.prevTracks, r.res.Tracks, r.res.BadRoots)
 	r.protectDirs = r.protectedDirs()
 	if len(r.emptyRoots) > 0 {
 		r.j.LogP("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(r.emptyRoots, "；"),
@@ -147,7 +148,7 @@ func (r *watchRun) plan() {
 	}
 	r.tmap = r.carryTracks()
 	r.removeIDs = r.removalIDs()
-	r.orphans = MergeWatchOrphansSkip(parseStringList(r.snap["orphans"]), r.res.Orphans, r.removalRoots, r.protectDirs)
+	r.orphans = mergeWatchOrphansSkip(parseStringList(r.snap["orphans"]), r.res.Orphans, r.removalRoots, r.protectDirs)
 }
 
 // coveredTopRoots 收集被本次变化目录完整覆盖的顶层音乐根（去重）。
@@ -176,11 +177,11 @@ func (r *watchRun) coveredTopRoots() []string {
 // 普通嵌套子根仍保留自己的路径，避免把「某个子根变空」误判成整个父根变空、
 // 或反过来漏掉子根的空根保护。
 func topRootCandidate(cfg core.Obj, topRoot string, roots []string) (string, bool) {
-	if UnderSkippedPath(topRoot, roots) {
+	if underSkippedPath(topRoot, roots) {
 		return topRoot, true
 	}
 	canonical := scan.CanonicalRoots(cfg, []string{topRoot})
-	if len(canonical) != 1 || !UnderSkippedPath(canonical[0], roots) {
+	if len(canonical) != 1 || !underSkippedPath(canonical[0], roots) {
 		return "", false
 	}
 	return canonical[0], true
@@ -231,7 +232,7 @@ func (r *watchRun) removalIDs() []string {
 		if scan.UnderSkipped(core.Str(t["path"]), r.protectDirs) {
 			continue
 		}
-		if InAnyRoot(core.Str(t["path"]), r.removalRoots) {
+		if inAnyRoot(core.Str(t["path"]), r.removalRoots) {
 			ids = append(ids, id)
 		}
 	}
@@ -313,6 +314,7 @@ func recordIntakeOnScan(prevTracks core.Obj, tmap map[string]core.Obj, carried m
 	if err != nil {
 		return
 	}
+	pending := make([]intake.Entry, 0, len(tmap))
 	for id, t := range tmap {
 		if _, had := prevTracks[id]; had {
 			continue
@@ -327,13 +329,16 @@ func recordIntakeOnScan(prevTracks core.Obj, tmap map[string]core.Obj, carried m
 		if intakesDonor(led, p) {
 			continue
 		}
-		_, _ = led.Add(intake.Entry{
+		pending = append(pending, intake.Entry{
 			Source: intake.SourceManual,
 			Src:    p,
 			Dst:    p,
 			Size:   int64(core.NumOr(t["size"], 0)),
 			Status: intake.StatusScanned,
 		})
+	}
+	if _, err := led.AddMany(pending); err != nil {
+		Logf("WARN", "Failed to record scanned tracks in the intake ledger: "+err.Error())
 	}
 	// 还有一种情况：文件早就进了库（上一轮扫描就收过），账本却还停在 placed。
 	// 典型是整理落位后扫描任务被别的任务占着槽位没跑成，之后再扫只算「已存在」。
@@ -353,7 +358,10 @@ func advancePlacedIntake(led *intake.Ledger, tmap map[string]core.Obj) {
 		}
 	}
 	ids := make([]string, 0, 300)
-	for _, e := range led.List(300, "", intake.StatusPlaced) {
+	// 不要只取前 300 条：一批整理可能落位超过 300 首，固定窗口会让更早的
+	// placed 记录永远轮不到，状态一直卡在「等扫描」。账本有 1200 条上限，遍历
+	// 全量成本很低。
+	for _, e := range led.List(0, "", intake.StatusPlaced) {
 		if paths[e.Dst] {
 			ids = append(ids, e.ID)
 		}
@@ -369,24 +377,18 @@ func advancePlacedIntake(led *intake.Ledger, tmap map[string]core.Obj) {
 	}
 }
 
-// intakesDonor 若该路径已有整理任务留下的记录，就地推进状态并返回 true。
+// intakesDonor 若该路径已有整理任务留下的记录就直接返回 true（不再重复记）；
+// placed -> scanned 统一交给后面的 advancePlacedIntake 批量推进。
 func intakesDonor(led *intake.Ledger, path string) bool {
-	e, ok := led.FindByDst(path)
-	if !ok {
-		return false
-	}
-	if e.Source == intake.SourceInbox && e.Status == intake.StatusPlaced {
-		if _, serr := led.UpdateChecked(e.ID, intake.StatusScanned, ""); serr != nil {
-			Logf("WARN", "Failed to advance the intake ledger: "+serr.Error())
-		}
-	}
-	// 任何来源已有记录，都不再重复记一条。
-	return true
+	// 只判断是否已有记录；placed -> scanned 由后面的 advancePlacedIntake
+	// 批量推进。原先在这里逐条 UpdateChecked，会把整份 intake.json 重写 N 遍。
+	_, ok := led.FindByDst(path)
+	return ok
 }
 
-// MergeWatchOrphansSkip 与 MergeWatchOrphans 相同，但额外保护本次被跳过的子目录：
+// mergeWatchOrphansSkip 与 MergeWatchOrphans 相同，但额外保护本次被跳过的子目录：
 // 子目录因权限/SMB 抖动被 SkipDir 时，里面的歌词文件并没有消失，旧记录不能删。
-func MergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []string {
+func mergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(current)+len(scanned))
 	for _, p := range current {
@@ -395,14 +397,14 @@ func MergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []s
 		}
 		// 落在扫描根内、且这次真的枚举过的子目录 → 旧的孤立记录确实失效；
 		// 落在被跳过目录里的保留，等下次扫到再判断。
-		if InAnyRoot(p, scannedRoots) && !scan.UnderSkipped(p, skipped) {
+		if inAnyRoot(p, scannedRoots) && !scan.UnderSkipped(p, skipped) {
 			continue
 		}
 		seen[p] = true
 		out = append(out, p)
 	}
 	for _, p := range scanned {
-		if !InAnyRoot(p, scannedRoots) || seen[p] {
+		if !inAnyRoot(p, scannedRoots) || seen[p] {
 			continue
 		}
 		seen[p] = true
@@ -412,7 +414,7 @@ func MergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []s
 	return out
 }
 
-func NormalizeWatchRoots(cfg core.Obj, dirs []string) []string {
+func normalizeWatchRoots(cfg core.Obj, dirs []string) []string {
 	configured := store.MusicDirs(cfg)
 	if len(dirs) == 0 {
 		return scan.CanonicalRoots(cfg, configured)
@@ -458,7 +460,7 @@ func NormalizeWatchRoots(cfg core.Obj, dirs []string) []string {
 	return scan.CanonicalRoots(cfg, compact)
 }
 
-func InAnyRoot(path string, roots []string) bool {
+func inAnyRoot(path string, roots []string) bool {
 	if path == "" {
 		return false
 	}
@@ -470,9 +472,9 @@ func InAnyRoot(path string, roots []string) bool {
 	return false
 }
 
-// WatchRemovalRoots 从删除判定范围里剔除本次不可访问的目录。
+// watchRemovalRoots 从删除判定范围里剔除本次不可访问的目录。
 // 只传路径完全相等的项：BadRoots 来自 roots 本身，不是任意子串。
-func WatchRemovalRoots(roots, badRoots []string) []string {
+func watchRemovalRoots(roots, badRoots []string) []string {
 	if len(badRoots) == 0 {
 		return roots
 	}
@@ -559,7 +561,7 @@ func triggerWatchAutoScrape(tmap map[string]core.Obj) {
 		}
 		st := autoJob.GetStatus()
 		if st == "done" {
-			if err := MarkAutoResult(CompletedAutoIDs(autoJob, ids)); err != nil {
+			if err := markAutoResult(completedAutoIDs(autoJob, ids)); err != nil {
 				msg := "实时监控刮削结果保存失败：" + err.Error()
 				setAutoScrapeState("error", msg, autoStatePart("auto_watch_result_save_failed", msg, nil))
 				return

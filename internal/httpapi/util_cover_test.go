@@ -13,6 +13,8 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/lyrics"
+	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/sysids"
 )
 
@@ -48,7 +50,7 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 		{Start: 3.0, Text: "B"},
 		{Start: 3.0, Text: "C"},
 	}
-	out := MergeSameTimeForPlay(entries)
+	out := lyrics.MergeSameTimeForPlay(entries)
 	if len(out) != 4 {
 		t.Fatalf("同时间戳两两合并后应有 4 条：%v", out)
 	}
@@ -64,7 +66,7 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 	if core.Str(last["text"]) != "C" {
 		t.Fatalf("第三条应单独一行：%q", last["text"])
 	}
-	if got := MergeSameTimeForPlay(nil); len(got) != 0 {
+	if got := lyrics.MergeSameTimeForPlay(nil); len(got) != 0 {
 		t.Fatalf("空输入应返回空：%v", got)
 	}
 }
@@ -219,7 +221,7 @@ func TestFlacStripPictures(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !flacStripPictures(src, dst) {
+	if !playback.StripPictures(src, dst, nil) {
 		t.Fatal("合法 FLAC 应成功剥离封面块")
 	}
 	got, err := os.ReadFile(dst)
@@ -245,11 +247,11 @@ func TestFlacStripPictures(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("NOTFLAC..."), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if flacStripPictures(bad, dst) {
+	if playback.StripPictures(bad, dst, nil) {
 		t.Fatal("非 FLAC 文件应返回 false")
 	}
 	// 源不存在 → false
-	if flacStripPictures(filepath.Join(t.TempDir(), "missing.flac"), dst) {
+	if playback.StripPictures(filepath.Join(t.TempDir(), "missing.flac"), dst, nil) {
 		t.Fatal("源文件不存在应返回 false")
 	}
 }
@@ -274,7 +276,7 @@ func TestFileIDsAndProcessIDs(t *testing.T) {
 
 func TestPlayCacheMp3FromNoFFmpegOrBadPath(t *testing.T) {
 	// 没有 ffmpeg 时直接返回空串；有 ffmpeg 时坏路径也转不出文件，同样是空串
-	if got := playCacheMp3From(filepath.Join(t.TempDir(), "a.flac"), filepath.Join(t.TempDir(), "missing.flac")); got != "" {
+	if got := playCache.Mp3From(filepath.Join(t.TempDir(), "a.flac"), filepath.Join(t.TempDir(), "missing.flac")); got != "" {
 		t.Fatalf("不该产出缓存文件：%q", got)
 	}
 }

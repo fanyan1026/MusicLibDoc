@@ -8,7 +8,9 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -53,7 +55,7 @@ func StartResolve(req core.Obj, title string) *Job {
 	j.Request = core.CloneObj(req)
 	ids := parseStringList(req["album_ids"])
 	force, _ := req["force"].(bool)
-	return Default.Submit(j, func(j *Job) {
+	return Default.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
@@ -84,9 +86,10 @@ func StartResolve(req core.Obj, title string) *Job {
 	})
 }
 
-// metaJobQueueCap 是「检索候选 / 专辑版本 / 整张专辑预览」三类元数据任务的
-// 入队上限（运行 + 排队）。重复刷新页面就能把一个检索任务堆成几十个，
-// 闸门必须和入队在同一把锁里判，所以走 submit 的 cap 参数。
+// metaJobQueueCap 是匹配/检索/核对类元数据任务的入队上限（运行 + 排队）：
+// 候选检索、专辑版本、专辑预览、专辑匹配、歌词核对、歌手别名查询。重复刷新
+// 页面就能把同类任务堆成几十个，闸门必须和入队在同一把锁里判，所以走
+// submit 的 cap 参数。
 const metaJobQueueCap = 8
 
 // StartCandidates 把「单曲多源检索候选」从同步接口改为后台任务。
@@ -123,7 +126,7 @@ func StartCandidates(req core.Obj, title string) *Job {
 // 判 504。改为后台任务后接口秒回，结果放 summary，取消可中断在途请求。
 func StartArtistAliases() *Job {
 	j := NewJob("联网查询歌手别名", "artist_aliases")
-	return Default.Submit(j, func(j *Job) {
+	return Default.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
 		j.SetStage("查询", "正在逐个查询网易云歌手别名…")
@@ -162,7 +165,7 @@ func StartAlbumPreview(req core.Obj, title string) *Job {
 	return Default.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
-		res, err := PreviewAlbumDownloadWithCfg(cfg, albumID, forceAll)
+		res, err := previewAlbumDownloadWithCfg(cfg, albumID, forceAll)
 		if err != nil {
 			params := core.DetailParams(err)
 			j.SetStageC("失败", err.Error(), "album_preview_error", params)
@@ -206,7 +209,7 @@ func StartVerify(req core.Obj, title string) *Job {
 		ids:      parseStringList(req["ids"]),
 		hadIDs:   req["ids"] != nil,
 	}
-	return Default.Submit(j, func(j *Job) {
+	return Default.submit(j, metaJobQueueCap, func(j *Job) {
 		r.run()
 	})
 }
@@ -258,7 +261,7 @@ func (r *verifyRun) resolveTargets() bool {
 		return false
 	}
 	if len(targets) == 0 && !scopeByAlbum {
-		for _, t := range TrackList() {
+		for _, t := range library.Tracks.List() {
 			if core.Str(t["lrc_path"]) != "" {
 				targets = append(targets, core.Str(t["id"]))
 			}
@@ -268,9 +271,9 @@ func (r *verifyRun) resolveTargets() bool {
 	return true
 }
 
-// verifyOne 核对一首：缺记录/无歌词/纯音乐/可复用结论都跳过，其余走 CheckTrack。
+// verifyOne 核对一首：缺记录/无歌词/纯音乐/可复用结论都跳过，其余走 checkTrack。
 func (r *verifyRun) verifyOne(i int, id string) {
-	rec := TrackByID(id)
+	rec := library.Tracks.Get(id)
 	if rec == nil {
 		r.j.Tick(i+1, id)
 		return
@@ -298,11 +301,11 @@ func (r *verifyRun) verifyOne(i int, id string) {
 		return
 	}
 	r.j.Tick(i+1, name)
-	// base 必须在 CheckTrack 之前取：识别出的 instrumental 是在 rec 上
+	// base 必须在 checkTrack 之前取：识别出的 instrumental 是在 rec 上
 	// 原地改的，先 CopyObj 会把这条结论丢掉，三方合并时又按「任务没改
 	// 这个字段」回退库里的旧值。
 	base := core.CopyObj(rec)
-	res := CheckTrack(rec, r.cfg, 5, 2, 0.3, 0.55)
+	res := checkTrack(rec, r.cfg, 5, 2, 0.3, 0.55)
 	if b, ok := res["instrumental"].(bool); ok && b {
 		rec["instrumental"] = true
 		if core.Str(rec["instrumental_by"]) == "" {
@@ -362,7 +365,7 @@ func (r *verifyRun) flushPending() {
 	if len(r.pending) == 0 {
 		return
 	}
-	if err := SaveTrackBatch(r.pending, r.pendingBase); err != nil {
+	if err := library.Tracks.SaveBatch(r.pending, r.pendingBase); err != nil {
 		r.saveFailed += len(r.pending)
 		r.j.LogP("error", fmt.Sprintf("核对结果：%d 首曲库保存失败：%s", len(r.pending), err.Error()),
 			"verify_save_failed", core.Obj{"n": len(r.pending), "detail": err.Error()})
@@ -391,4 +394,39 @@ func (r *verifyRun) summarize(cancelled bool) {
 		s["cancelled"] = true
 	}
 	r.j.SetSummary(s)
+}
+
+// PickLyricCandidate 定位用户选中的候选：前端带回正文时不再检索第二次
+// （平台限流时原实现会 404 / 任务失败）；否则按 source+id / source+title 匹配。
+func PickLyricCandidate(rec, cfg, choice core.Obj) (*core.Candidate, bool) {
+	src := core.Str(choice["source"])
+	cid := core.Str(choice["id"])
+	if text := core.Str(choice["text"]); text != "" {
+		return &core.Candidate{Source: src, ID: cid, Text: text}, true
+	}
+	cands := provider.SearchAll(rec, cfg, 5)
+	for i := range cands {
+		if cands[i].Source == src && cands[i].ID == cid {
+			return &cands[i], true
+		}
+	}
+	if title := core.Str(choice["title"]); title != "" {
+		for i := range cands {
+			if cands[i].Source == src && cands[i].Title == title {
+				return &cands[i], true
+			}
+		}
+	}
+	return nil, false
+}
+
+// TrackIDsInAlbum 取该专辑下所有曲目 id，用于整张补歌词等任务。
+func TrackIDsInAlbum(albumID string) []string {
+	var ids []string
+	library.Tracks.Each(func(t core.Obj) {
+		if core.Str(t["album_id"]) == albumID {
+			ids = append(ids, core.Str(t["id"]))
+		}
+	})
+	return ids
 }

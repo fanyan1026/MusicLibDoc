@@ -352,7 +352,7 @@ func TestManagerListAndActiveByKind(t *testing.T) {
 	}
 }
 
-// NewJob 按任务类型占住对应槽位；标题码走 NewJobC。
+// NewJob 按任务类型占住对应槽位；标题码走 newJobC。
 func TestNewJobHoldsSlotsByKind(t *testing.T) {
 	newTestManager(t)
 	cases := []struct {

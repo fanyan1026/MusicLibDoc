@@ -200,6 +200,36 @@ func trimEntries(entries []Entry) []Entry {
 	return out
 }
 
+// AddMany 批量追加记录，只在最后落盘一次。扫描一次新增几百首时，逐首 Add
+// 会把整份 intake.json 重写几百遍（O(N²) 写放大），在 NAS/SMB 上非常慢。
+func (l *Ledger) AddMany(entries []Entry) ([]Entry, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now().Unix()
+	out := make([]Entry, len(entries))
+	for i, e := range entries {
+		if e.ID == "" {
+			e.ID = newID()
+		}
+		if e.At == 0 {
+			e.At = now
+		}
+		if e.Status == "" {
+			e.Status = StatusPlaced
+		}
+		out[i] = e
+	}
+	// 最新在前：这一批整体放到旧记录之前；批内顺序不参与业务判定。
+	l.entries = append(out, l.entries...)
+	if err := l.saveLocked(); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
 // Add 追加一条记录（插到最前，最新优先）。
 func (l *Ledger) Add(e Entry) (Entry, error) {
 	l.mu.Lock()

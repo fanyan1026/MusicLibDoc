@@ -33,3 +33,29 @@ func TestActiveOfKindLockedCountsRunningAndQueued(t *testing.T) {
 		t.Fatalf("other 应计 1，实际 %d", got)
 	}
 }
+
+// 被入队上限拒绝的任务不能留在任务表里：NewJob 已经把它挂进 Jobs/Order，
+// 只返回 nil 会留下永远 queued 的幽灵任务，前端列表里看得到但永远不会执行。
+func TestSubmitCapDropsRejectedJob(t *testing.T) {
+	newTestManager(t)
+	m := Default
+	for i := 0; i < 8; i++ {
+		id := "busy-cap-" + string(rune('a'+i))
+		m.Running[id] = &Job{ID: id, Kind: "cap_probe"}
+	}
+	j := NewJob("应被拒绝", "cap_probe")
+	if got := m.submit(j, 8, func(*Job) {}); got != nil {
+		t.Fatalf("达到上限时应返回 nil，实际 %v", got)
+	}
+	if got := m.Get(j.ID); got != nil {
+		t.Fatalf("被上限拒绝的任务不应留在任务表：%#v", got.Snapshot())
+	}
+	for _, id := range m.Order {
+		if id == j.ID {
+			t.Fatalf("被上限拒绝的任务不应留在 Order：%v", m.Order)
+		}
+	}
+	if j.getRun() != nil {
+		t.Fatal("被拒绝任务的闭包应释放，避免捕获的请求参数常驻内存")
+	}
+}

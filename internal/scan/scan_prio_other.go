@@ -1,7 +1,7 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package scan
 
-// lowerScanPriority 在非 Linux 平台不做任何事：Windows/macOS 上调进程优先级
-// 需要各自的 API，而这两个平台不是 NAS 的部署目标，先不引额外依赖。
+// lowerScanPriority 在既不是 Linux 也不是 Windows 的平台不做任何事：
+// 这两个平台已分别用 nice / SetPriorityClass 实现降权。
 func lowerScanPriority(nice int) func() { return func() {} }

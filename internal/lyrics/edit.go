@@ -1,0 +1,74 @@
+package lyrics
+
+// 歌词编辑的纯规则：目标 .lrc 路径、保存文本归一、整体偏移可行性与折算。
+// 文件锁、写盘、曲库落库仍由调用方负责。
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+// TargetPath 返回保存时应写入的 .lrc 路径：已有 lrc_path 就用它，
+// 否则按音频同目录同主文件名推导。
+func TargetPath(rec core.Obj) string {
+	if p := core.Str(rec["lrc_path"]); p != "" {
+		return p
+	}
+	audio := core.Str(rec["path"])
+	stem := strings.TrimSuffix(filepath.Base(audio), filepath.Ext(audio))
+	return filepath.Join(filepath.Dir(audio), stem+".lrc")
+}
+
+// NormalizeSaveText 归一换行/空白并拒绝空文本；空文件会让扫描误判为“无时间轴”。
+func NormalizeSaveText(text string) (string, bool) {
+	text = core.NormalizeText(text)
+	if strings.TrimSpace(text) == "" {
+		return "", false
+	}
+	return text, true
+}
+
+// OffsetCheck 是整体偏移的校验结果。Reason 为空表示通过；否则是
+// "no_timeline"（没有时间轴）或 "infeasible"（超出可调区间）。
+type OffsetCheck struct {
+	MinMS      int
+	MaxMS      int
+	UpperKnown bool
+	Feasible   bool
+	Reason     string
+}
+
+// CheckOffset 按原始时间戳和时长判断整体偏移是否可行。
+func CheckOffset(text string, duration float64, offsetMS int) OffsetCheck {
+	if offsetMS == 0 {
+		return OffsetCheck{UpperKnown: true, Feasible: true}
+	}
+	first, last, has := core.RawTimeRange(text)
+	if !has {
+		return OffsetCheck{UpperKnown: true, Feasible: false, Reason: "no_timeline"}
+	}
+	lo, hi, known, feasible := core.OffsetFeasible(first, last, duration, offsetMS)
+	reason := ""
+	if !feasible {
+		reason = "infeasible"
+	}
+	return OffsetCheck{MinMS: lo, MaxMS: hi, UpperKnown: known, Feasible: feasible, Reason: reason}
+}
+
+// FoldOffset 把偏移折进每一行时间戳，并移除 [offset:] 标签。
+func FoldOffset(text string, offsetMS int) string {
+	return core.FoldLRCOffset(text, offsetMS)
+}
+
+// OffsetLabel 把毫秒格式化成带符号的秒，用于回执与越界提示。
+func OffsetLabel(ms int) string {
+	sec := float64(ms) / 1000
+	sign := ""
+	if sec > 0 {
+		sign = "+"
+	}
+	return fmt.Sprintf("%s%.1f", sign, sec)
+}

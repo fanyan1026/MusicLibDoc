@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 )
 
@@ -30,7 +31,7 @@ func TestCollectLosslessFiltersAndIncremental(t *testing.T) {
 
 	// b.flac 带一条与文件签名一致的旧结论：增量模式应跳过它。
 	recB := core.Obj{"id": "b", "path": flac2, "lossless": core.Obj{"sig": audioSig(flac2, nil)}}
-	if err := SaveTrackBatch([]core.Obj{
+	if err := library.Tracks.SaveBatch([]core.Obj{
 		{"id": "a", "path": flac1},
 		recB,
 		{"id": "c", "path": mp3},
@@ -65,7 +66,7 @@ func TestCollectLosslessFiltersAndIncremental(t *testing.T) {
 func TestCollectLosslessStopsOnCancel(t *testing.T) {
 	tempLibrary(t)
 	dir := t.TempDir()
-	if err := SaveTrackBatch([]core.Obj{{"id": "a", "path": writeFake(t, dir, "a.flac")}}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{{"id": "a", "path": writeFake(t, dir, "a.flac")}}, nil); err != nil {
 		t.Fatalf("写库失败：%v", err)
 	}
 	j := NewJob("t", "lossless")

@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 )
 
 func TestPublishNoReplaceKeepsExistingTarget(t *testing.T) {
@@ -80,7 +82,7 @@ func assertNoPublishTemp(t *testing.T, dir string) {
 // 系统上，改名必须是「目标不存在才成功」，不能像 os.Rename 那样直接覆盖（r23 P3-03）。
 func TestRenameNoReplaceKeepsExistingTarget(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		t.Skip("该平台没有 no-replace 改名原语，renameNoReplace 会直接报错关闭")
+		t.Skip("该平台没有 no-replace 改名原语，atomicfs.RenameNoReplace 会直接报错关闭")
 	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.lrc")
@@ -91,7 +93,7 @@ func TestRenameNoReplaceKeepsExistingTarget(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := renameNoReplace(src, dst); !errors.Is(err, fs.ErrExist) {
+	if err := atomicfs.RenameNoReplace(src, dst); !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("目标已存在时必须返回 ErrExist，实际 %v", err)
 	}
 	if b, _ := os.ReadFile(dst); string(b) != "old" {
@@ -102,7 +104,7 @@ func TestRenameNoReplaceKeepsExistingTarget(t *testing.T) {
 	}
 	// 目标不存在时正常改名。
 	free := filepath.Join(dir, "free.lrc")
-	if err := renameNoReplace(src, free); err != nil {
+	if err := atomicfs.RenameNoReplace(src, free); err != nil {
 		t.Fatalf("目标不存在时应改名成功：%v", err)
 	}
 	if b, _ := os.ReadFile(free); string(b) != "new" {

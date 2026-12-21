@@ -400,10 +400,12 @@ func TestAtomicWriteAndLockPath(t *testing.T) {
 		t.Fatal("持锁期间条目必须存在")
 	}
 	acquired := make(chan struct{})
+	released := make(chan struct{})
 	go func() {
 		unlock2 := LockPath(target)
 		close(acquired)
 		unlock2()
+		close(released)
 	}()
 	select {
 	case <-acquired:
@@ -415,6 +417,11 @@ func TestAtomicWriteAndLockPath(t *testing.T) {
 	case <-acquired:
 	case <-time.After(2 * time.Second):
 		t.Fatal("释放后应立刻放行")
+	}
+	select {
+	case <-released:
+	case <-time.After(2 * time.Second):
+		t.Fatal("第二个使用者释放后应通知")
 	}
 	if PathLockHeld(target) {
 		t.Fatal("最后一个使用者释放后必须删掉锁条目，否则长跑服务会泄漏")

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -74,7 +75,7 @@ func TestRecheckUnreadableAudioKeepsOldCover(t *testing.T) {
 	if scan.AudioReadFailed(fresh) {
 		t.Fatal("内部读音频失败标记不应泄漏到复检结果")
 	}
-	if got := MergeTrackSave(base, fresh, core.CopyObj(base))["cover_embedded_path"]; got != oldCover {
+	if got := library.MergeTrackSave(base, fresh, core.CopyObj(base))["cover_embedded_path"]; got != oldCover {
 		t.Fatalf("合并后旧封面被误删：%v", got)
 	}
 }
@@ -127,7 +128,7 @@ func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
 	}
 	cur := core.CopyObj(base)
 	cur["title"] = "任务运行期间改过的标题"
-	merged := MergeTrackSave(base, fresh, cur)
+	merged := library.MergeTrackSave(base, fresh, cur)
 	if merged["cover_embedded_path"] != oldCover || merged["cover_hash"] != "0123456789abcdef" {
 		t.Fatalf("合并后曲库封面被误删：%v", merged)
 	}
@@ -139,7 +140,7 @@ func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
 	cur2 := core.CopyObj(base)
 	cur2["cover_embedded_path"] = newer
 	cur2["cover_hash"] = "aaaabbbbccccdddd"
-	if got := MergeTrackSave(base, fresh, cur2)["cover_embedded_path"]; got != newer {
+	if got := library.MergeTrackSave(base, fresh, cur2)["cover_embedded_path"]; got != newer {
 		t.Fatalf("并发更新的封面应优先保留：%v", got)
 	}
 

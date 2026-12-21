@@ -16,7 +16,7 @@ func SetAutoScrapeState(status, summary string) { setAutoScrapeState(status, sum
 // 的旧记录必须保留，不能当成用户已经删除全部文件。普通子目录不在此列，
 // 由调用方只传本次完整覆盖的顶层音乐根，避免局部增量扫描误判整根为空。
 func SuspiciousEmptyRoots(roots []string, prevTracks core.Obj, scanned []core.Obj, badRoots []string) []string {
-	candidates := WatchRemovalRoots(roots, badRoots)
+	candidates := watchRemovalRoots(roots, badRoots)
 	if len(candidates) == 0 || len(prevTracks) == 0 {
 		return nil
 	}
@@ -29,7 +29,7 @@ func SuspiciousEmptyRoots(roots []string, prevTracks core.Obj, scanned []core.Ob
 		}
 		path := core.Str(t["path"])
 		for _, root := range candidates {
-			if UnderSkippedPath(path, []string{root}) {
+			if underSkippedPath(path, []string{root}) {
 				previous[root]++
 			}
 		}
@@ -37,7 +37,7 @@ func SuspiciousEmptyRoots(roots []string, prevTracks core.Obj, scanned []core.Ob
 	for _, t := range scanned {
 		path := core.Str(t["path"])
 		for _, root := range candidates {
-			if UnderSkippedPath(path, []string{root}) {
+			if underSkippedPath(path, []string{root}) {
 				current[root]++
 			}
 		}

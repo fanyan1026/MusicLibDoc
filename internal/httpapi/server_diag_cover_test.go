@@ -9,6 +9,7 @@ package httpapi
 // 这些内容」，以及日志尾读的截断口径。
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"net/http"
@@ -434,5 +435,87 @@ func TestDiagRoutesViewerIsolation(t *testing.T) {
 	rec = serveAdmin(t, http.MethodPost, "/api/cookie/check", "{}")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("管理员做 Cookie 检测应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+}
+
+func writeTailTemp(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "MusicLibDoc.log")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestReadTailKeepsWholeFileWhenShorterThanWindow(t *testing.T) {
+	p := writeTailTemp(t, "a\nb\nc")
+	got, err := readTail(p, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "a\nb\nc" {
+		t.Fatalf("readTail=%q", got)
+	}
+}
+
+func TestReadTailDropsPartialFirstLine(t *testing.T) {
+	p := writeTailTemp(t, "0123456789\nsecond\nthird\n")
+	// 12 字节窗口从第二行中间开始，残破首行必须丢掉。
+	got, err := readTail(p, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "third\n" {
+		t.Fatalf("readTail=%q，期望只剩完整行", got)
+	}
+}
+
+func TestReadTailKeepsLineWhenWindowStartsAtLineBoundary(t *testing.T) {
+	p := writeTailTemp(t, "0123456789\nsecond\nthird\n")
+	// 13 字节窗口正好从第二行行首开始，不能把完整行当残行丢掉。
+	got, err := readTail(p, 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "second\nthird\n" {
+		t.Fatalf("readTail=%q，期望保留完整两行", got)
+	}
+}
+
+func TestReadTailExactWindowAndMissingFile(t *testing.T) {
+	p := writeTailTemp(t, "abcdef")
+	got, err := readTail(p, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "abcdef" {
+		t.Fatalf("readTail=%q", got)
+	}
+	if _, err := readTail(filepath.Join(t.TempDir(), "missing.log"), 8); err == nil {
+		t.Fatal("缺失文件应返回错误")
+	}
+}
+
+func TestTailTextLimitsLinesAndKeepsTrailingNewline(t *testing.T) {
+	p := writeTailTemp(t, "1\n2\n3\n4\n5\n")
+	if got := tailText(p, 1024, 2); got != "4\n5\n" {
+		t.Fatalf("tailText=%q", got)
+	}
+	if got := tailText(p, 1024, 0); got != "1\n2\n3\n4\n5\n" {
+		t.Fatalf("maxLines=0 不应截断：%q", got)
+	}
+	if got := tailText(p, 1024, 1); got != "5\n" {
+		t.Fatalf("tailText=%q", got)
+	}
+	if got := tailText(filepath.Join(t.TempDir(), "missing.log"), 8, 2); got != "" {
+		t.Fatalf("缺失文件应返回空串：%q", got)
+	}
+}
+
+func TestWriteCSVRowOutput(t *testing.T) {
+	var b bytes.Buffer
+	writeCSVRow(&b, []string{"普通", "a,b", `a"b`})
+	if got, want := b.String(), "\"普通\",\"a,b\",\"a\"\"b\"\n"; got != want {
+		t.Fatalf("writeCSVRow=%q，期望 %q", got, want)
 	}
 }

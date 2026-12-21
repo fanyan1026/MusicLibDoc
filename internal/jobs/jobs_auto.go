@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -121,7 +122,7 @@ func (a *autoRun) refreshSource() {
 	if a.dryRun {
 		return
 	}
-	fresh := TrackList()
+	fresh := library.Tracks.List()
 	if a.scoped {
 		keep := make([]core.Obj, 0, len(fresh))
 		for _, t := range fresh {
@@ -139,7 +140,7 @@ func (a *autoRun) getRec(id string) core.Obj {
 	if !a.dryRun {
 		// 非预检模式只读当前曲库。改名/换路径后不能再用进入任务时的旧的
 		// tmap，否则后续「统一格式」「标签」会按旧 ID/旧路径操作。
-		return TrackByID(id)
+		return library.Tracks.Get(id)
 	}
 	if t, ok := a.recordMap()[id]; ok {
 		return t

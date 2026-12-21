@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -85,7 +86,9 @@ func RevertSidecars(sidecars []string, srcDir string) (moved, kept, shared []str
 			kept = append(kept, sc)
 			continue
 		}
-		if err := os.Rename(sc, dst); err != nil {
+		// 撤销时库和待整理目录可能在不同盘：裸 os.Rename 会 EXDEV，
+		// 随行文件就永远留在库里。MoveNoReplace 会在跨设备时复制并校验。
+		if err := storage.MoveNoReplace(sc, dst); err != nil {
 			kept = append(kept, sc)
 			continue
 		}

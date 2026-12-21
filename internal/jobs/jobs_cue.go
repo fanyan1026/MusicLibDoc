@@ -58,6 +58,7 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 	}
 	j := NewJob("CUE 分割", "cue")
 	j.HoldsScanSlot.Store(true)
+	j.claimScanSlotLease()
 	j.HoldsCueSlot.Store(true)
 	out := Default.Submit(j, func(j *Job) {
 		defer cueSlot.release(j)
@@ -135,6 +136,7 @@ func StartCueTag(cuePath string) *Job {
 	}
 	j := NewJob("CUE 补标签", "cue")
 	j.HoldsScanSlot.Store(true)
+	j.claimScanSlotLease()
 	j.HoldsCueSlot.Store(true)
 	out := Default.Submit(j, func(j *Job) {
 		defer cueSlot.release(j)

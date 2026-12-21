@@ -16,7 +16,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -82,7 +82,7 @@ func tagEditFixture(t *testing.T, albumID string) (albumDir string, ids []string
 		recs = append(recs, rec)
 		ids = append(ids, core.Str(rec["id"]))
 	}
-	if err := jobs.SaveTrackBatch(recs, nil); err != nil {
+	if err := library.Tracks.SaveBatch(recs, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	// 内存曲库跨用例共享：不把这几条删掉，后面的地区识别等任务会在它们身上
@@ -117,7 +117,7 @@ func TestTracksTagsEditDryRunThenWrite(t *testing.T) {
 	} else if info.Album == "新专辑" {
 		t.Fatal("预检不该写音频标签")
 	}
-	if core.Str(jobs.TrackByID(ids[0])["album"]) != "旧专辑" {
+	if core.Str(library.Tracks.Get(ids[0])["album"]) != "旧专辑" {
 		t.Fatal("预检不该改曲库")
 	}
 
@@ -132,7 +132,7 @@ func TestTracksTagsEditDryRunThenWrite(t *testing.T) {
 		t.Fatalf("两条都应写入成功：%v", body)
 	}
 	for _, id := range ids {
-		if got := core.Str(jobs.TrackByID(id)["album"]); got != "新专辑" {
+		if got := core.Str(library.Tracks.Get(id)["album"]); got != "新专辑" {
 			t.Fatalf("曲库专辑名没更新：%q", got)
 		}
 	}
@@ -169,7 +169,7 @@ func TestTracksTagsEditPerTrackItems(t *testing.T) {
 	if body := decodeBody(t, rec); core.NumOr(body["changed"], -1) != 2 || core.NumOr(body["count"], -1) != 2 {
 		t.Fatalf("预检应预告两首改动且 count/total 为选中数：%v", body)
 	}
-	if got := core.Str(jobs.TrackByID(ids[0])["title"]); got == "新标题一" {
+	if got := core.Str(library.Tracks.Get(ids[0])["title"]); got == "新标题一" {
 		t.Fatal("预检不该改曲库")
 	}
 
@@ -186,10 +186,10 @@ func TestTracksTagsEditPerTrackItems(t *testing.T) {
 	if body := decodeBody(t, rec); core.NumOr(body["changed"], -1) != 2 {
 		t.Fatalf("两首标题/曲序都应改动：%v", body)
 	}
-	if got := core.Str(jobs.TrackByID(ids[0])["title"]); got != "新标题一" {
+	if got := core.Str(library.Tracks.Get(ids[0])["title"]); got != "新标题一" {
 		t.Fatalf("第一首标题没写入曲库：%q", got)
 	}
-	if got := core.Str(jobs.TrackByID(ids[1])["title"]); got != "新标题二" {
+	if got := core.Str(library.Tracks.Get(ids[1])["title"]); got != "新标题二" {
 		t.Fatalf("第二首标题没写入曲库：%q", got)
 	}
 	info, err := media.ReadAudio(filepath.Join(albumDir, "02 第二首.wav"))
@@ -237,7 +237,7 @@ func TestTracksTagsEditTrackNoNumericEquivalent(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("改曲序失败：%v", err)
 	}
-	if got := core.Str(jobs.TrackByID(ids[0])["track_no"]); got != "01" {
+	if got := core.Str(library.Tracks.Get(ids[0])["track_no"]); got != "01" {
 		t.Fatalf("前置条件没成立：曲库曲序应为 01，实际 %q", got)
 	}
 	rec := serveAdmin(t, http.MethodPost, "/api/tracks/tags/edit", postJSONBody(t, core.Obj{
@@ -291,9 +291,9 @@ func TestTracksTagsEditRejectionsAndFailures(t *testing.T) {
 	}
 
 	// 不可写格式：歌词/封面之类不支持的容器必须逐首报失败，而不是静默成功。
-	rec := jobs.TrackByID(ids[0])
+	rec := library.Tracks.Get(ids[0])
 	rec["tag_writable"] = false
-	if err := jobs.SaveTrackBatch([]core.Obj{rec}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
 		t.Fatal(err)
 	}
 	resp := serveAdmin(t, http.MethodPost, "/api/tracks/tags/edit", postJSONBody(t, core.Obj{
@@ -329,7 +329,7 @@ func TestAlbumMetaEditWritesTagsAndMigratesMeta(t *testing.T) {
 		t.Fatalf("两首都应成功：%v", body)
 	}
 
-	first := jobs.TrackByID(ids[0])
+	first := library.Tracks.Get(ids[0])
 	if core.Str(first["album"]) != "改后专辑" || core.Str(first["album_artist_tag"]) != "改后艺人" {
 		t.Fatalf("曲库字段没回填：%v", first)
 	}
@@ -379,7 +379,7 @@ func TestAlbumMetaEditDryRunDoesNotWrite(t *testing.T) {
 		t.Fatalf("响应应标明 dry_run=true：%v", body)
 	}
 
-	first := jobs.TrackByID(ids[0])
+	first := library.Tracks.Get(ids[0])
 	if core.Str(first["album"]) != "旧专辑" || core.Str(first["album_id"]) != "alb-meta-dry" {
 		t.Fatalf("预检不应改动曲库记录：%v", first)
 	}
@@ -441,11 +441,11 @@ func TestAlbumMetaEditRejections(t *testing.T) {
 // 成功的那首照常写盘，批次不能因为两首坏曲目整批静默成功。
 func TestAlbumMetaEditReportsPerTrackFailures(t *testing.T) {
 	_, ids := tagEditFixture(t, "alb-meta-fail")
-	unsupported := jobs.TrackByID(ids[0])
+	unsupported := library.Tracks.Get(ids[0])
 	unsupported["tag_writable"] = false
-	emptyPath := jobs.TrackByID(ids[1])
+	emptyPath := library.Tracks.Get(ids[1])
 	emptyPath["path"] = ""
-	if err := jobs.SaveTrackBatch([]core.Obj{unsupported, emptyPath}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{unsupported, emptyPath}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -490,7 +490,7 @@ func TestAlbumMetaEditAppliesTrackOverrides(t *testing.T) {
 	if core.NumOr(body["changed"], -1) != 1 {
 		t.Fatalf("只有被覆盖的那首算改动：%v", body)
 	}
-	got := jobs.TrackByID(ids[0])
+	got := library.Tracks.Get(ids[0])
 	if core.Str(got["title"]) != "新曲名" || core.Str(got["track_no"]) != "9" {
 		t.Fatalf("曲库字段没回填：%v", got)
 	}
@@ -502,7 +502,7 @@ func TestAlbumMetaEditAppliesTrackOverrides(t *testing.T) {
 		t.Fatalf("音频标签没写入：title=%q track=%q", info.Title, info.Track)
 	}
 	// 未提交覆盖的那首不该被改写。
-	if other := jobs.TrackByID(ids[1]); core.Str(other["title"]) != "02 第二首" {
+	if other := library.Tracks.Get(ids[1]); core.Str(other["title"]) != "02 第二首" {
 		t.Fatalf("未覆盖的曲目被误改：%v", other)
 	}
 }
@@ -522,7 +522,7 @@ func TestTracksTagsEditWritesCoverAndArtist(t *testing.T) {
 		t.Fatalf("两首都应写入成功：%v", body)
 	}
 	for _, id := range ids {
-		got := jobs.TrackByID(id)
+		got := library.Tracks.Get(id)
 		if core.Str(got["artist"]) != "新歌手" || core.Str(got["artist_main"]) != "新歌手" {
 			t.Fatalf("演唱者字段没回填：%v", got)
 		}
@@ -575,9 +575,9 @@ func TestTracksTagsEditRejectsBadCover(t *testing.T) {
 // 且失败曲目不能进曲库索引。
 func TestTracksTagsEditReportsWriteFailure(t *testing.T) {
 	albumDir, ids := tagEditFixture(t, "alb-tags-write-fail")
-	broken := jobs.TrackByID(ids[0])
+	broken := library.Tracks.Get(ids[0])
 	broken["path"] = albumDir // 指向目录，media 写在打开阶段就会失败
-	if err := jobs.SaveTrackBatch([]core.Obj{broken}, nil); err != nil {
+	if err := library.Tracks.SaveBatch([]core.Obj{broken}, nil); err != nil {
 		t.Fatal(err)
 	}
 	rec := serveAdmin(t, http.MethodPost, "/api/tracks/tags/edit", postJSONBody(t, core.Obj{
@@ -595,7 +595,7 @@ func TestTracksTagsEditReportsWriteFailure(t *testing.T) {
 	if core.Str(item["error_code"]) != "tag_write_failed" {
 		t.Fatalf("错误码不对：%v", item)
 	}
-	if got := core.Str(jobs.TrackByID(ids[0])["album"]); got != "旧专辑" {
+	if got := core.Str(library.Tracks.Get(ids[0])["album"]); got != "旧专辑" {
 		t.Fatalf("失败的曲目不该改曲库：%q", got)
 	}
 }

@@ -44,9 +44,9 @@ func jobMaxParallel() int {
 	return n
 }
 
-// NewJobC 创建带稳定标题码的任务：title 仍是中文兜底，code/params 供前端
+// newJobC 创建带稳定标题码的任务：title 仍是中文兜底，code/params 供前端
 // 按 @job/<code> 本地化动态标题（如「自动刮削（N 首）」）。
-func NewJobC(title, kind, code string, params core.Obj) *Job {
+func newJobC(title, kind, code string, params core.Obj) *Job {
 	j := NewJob(title, kind)
 	j.TitleCode = code
 	j.TitleParams = core.CloneObj(params)
@@ -137,7 +137,16 @@ func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
 	j.owner = m
 	m.MaxPar = jobMaxParallel()
 	if cap > 0 && m.activeOfKindLocked(j.Kind) >= cap {
+		// NewJob 已经把任务挂进 Jobs/Order 并暴露给 /api/jobs；被闸门拒绝时
+		// 必须同步摘掉，否则会留下一个永远 queued 的幽灵任务，闭包和任务参数
+		// 还跟着常驻内存。入队闸门和清理必须在同一把 m.mu 内完成。
+		m.dropNewLocked(j)
 		m.mu.Unlock()
+		j.setRun(nil)
+		if j.stop != nil {
+			j.stop()
+		}
+		j.ReleaseQueuedSlots()
 		return nil
 	}
 	if len(m.Running) < m.MaxPar {
@@ -187,17 +196,17 @@ func (m *Manager) Exec(j *Job) {
 // 调 finish 并释放槽位；在此之前保持槽位占用，避免新任务抢到同一批文件后双写。
 func (m *Manager) markZombie(j *Job, msg string) {
 	j.mu.Lock()
-	if j.Status == "done" || j.Status == "error" || j.Status == "cancelled" {
+	if JobState(j.Status).terminal() {
 		j.mu.Unlock()
 		return
 	}
 	// 排队中的任务从来没被 Exec 过，finish 永远不会执行。如果按 running 处理，
 	// 它会一直停在 cancelling 并占着扫描/自动槽位，之后同类功能一律 409。
 	// 这里按「取消排队任务」语义处理：出队 + 终止 + 释放槽位。
-	if j.Status == "queued" {
+	if j.Status == string(JobQueued) {
 		j.cancel = true
 		j.abortMsg = msg
-		j.Status = "cancelled"
+		j.transitionLocked(JobCancelled, "watchdog_queued")
 		stop := j.stop
 		j.mu.Unlock()
 		j.LogP("error", msg, "job_stalled", nil)
@@ -210,7 +219,7 @@ func (m *Manager) markZombie(j *Job, msg string) {
 	}
 	j.cancel = true
 	j.abortMsg = msg
-	j.Status = "cancelling"
+	j.transitionLocked(JobCancelling, "watchdog_running")
 	stop := j.stop
 	j.mu.Unlock()
 	j.LogP("error", msg, "job_stalled", nil)
@@ -242,6 +251,19 @@ func (m *Manager) watchdog(j *Job) {
 				m.markZombie(j, fmt.Sprintf("任务超过 %d 分钟没有任何进度，已判定卡死；正在等待原任务退出，期间不释放槽位", int(idleLimit.Minutes())))
 				return
 			}
+		}
+	}
+}
+
+// dropNewLocked 把刚创建但被队列闸门拒绝的任务从任务表和顺序表摘掉。
+// 调用方必须已持 m.mu；不能在锁内调 setRun（Job.mu），避免和 finish 的
+// Manager.mu -> Job.mu 锁序反向。
+func (m *Manager) dropNewLocked(j *Job) {
+	delete(m.Jobs, j.ID)
+	for i, id := range m.Order {
+		if id == j.ID {
+			m.Order = append(m.Order[:i], m.Order[i+1:]...)
+			break
 		}
 	}
 }

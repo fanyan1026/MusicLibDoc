@@ -37,6 +37,7 @@
 
 ### 修复
 
+- 增量扫描升级后第一次把整库当变更：旧库签名是秒级，新代码用纳秒，且歌词 mtime 经 SQLite/JSON 读回后变成 float64，精确比较几乎永远不相等，复用快路径失效并逐首重读歌词。现在旧签名在大小、秒级 mtime、歌词 MD5 一致时自动迁移，歌词 MD5 缓存按浮点精度比较；试听在 ffprobe 不可用时也缓存内置解析结果，Windows 上扫描与 ffmpeg 子进程使用低于正常优先级。
 - 扫描取消后按钮是「继续扫描」，接着断点扫；跑完才变「重新扫描」。以前两种情况都只弹「不支持重试」。
 - 「继续」改成按原任务重发：强制重扫被中断后仍能接上断点；专辑页发起的「整理所选/刮削标签」被中断后再继续，不会变成整库全自动。
 - 修复/下载任务只有真有失败项，才显示「重试失败项」；「匹配专辑」的失败专辑也能重试了。
@@ -55,6 +56,17 @@
 - 扫描时同一份文件的多次 stat 合并成一次，每首少 3 次系统调用（NAS 上更明显）。
 - 运行日志超过 8 MB 自动轮转成 `.1`，诊断页只读尾部 128 KB：日志不再无限增长，打开日志页也不再整份读进内存。
 - 诊断页导出问题清单改成逐行写盘，大库导出不再先在内存里拼十几 MB。
+- 内部：补齐 `docs/MODULES.md` 模块规范，明确数字门禁是项目预算而非设计目标；结构行数/文件数、覆盖率 ratchet 改为默认只提示（`--strict` 才阻塞），依赖方向、测试、安全仍阻塞。日志尾读/CSV 转义收在 `httpapi` 诊断接口内，并修掉日志窗口正好落在行首时误删整行的问题。
+- 内部：清掉曲目/试听/seed 的迁移转发层：任务层与 HTTP 直调 `library.Tracks`、`playback`、`seed`；诊断日志 helper 并回 `httpapi`，不再保留单消费者微包。
+- 内部：`jobs` 公开面第一轮收敛，导出符号 123→96（含新增歌词命令）；仅包内使用的歌词/扫描/监听 helper 改为小写，`Job`/`Manager`/`Start*` 任务入口保持不变。
+- 内部：`scan` 公开面第一轮收敛，导出符号 84→76；Walker/Pairer/Discovery/WriterInput 等扫描阶段类型改为包内小写，`ScanLibrary*`/`ProgressFunc` 保持对外。
+- 内部：歌词写入后的“复检 → 合并落库 → 缓存失效”收口到 `jobs.CommitLyrics`，HTTP 保存/偏移和任务候选保存共用；CI 的 Linux 任务补跑 `-race`。
+- 内部：模块依赖门禁从逆向依赖黑名单升级为 `LAYERS` 分层检查，新包未声明层或依赖更高层直接失败。
+- 内部：覆盖率 ratchet 在 CI 恢复阻断（结构行数/文件数预算仍只提示），避免重构期间悄悄掉测试。
+- 内部：标签/封面写入的逐首业务从 `httpapi` 移到 `app`（`ApplyTagEdits`/`TagEditOne`），HTTP 只保留请求解析、目标选择和响应；补 app 直接测试，覆盖率回到基线上。
+- 内部：专辑元信息编辑移到 `app`（逐曲覆盖、meta 构建/迁移、封面解码），`server_album_meta.go` 从 427 行降到 137 行；HTTP 只保留解析、ACL、album_id 重算和响应。
+- 内部：入库账本的撤销/忽略/确认/改路径移到 `app`（`RevertIntake`/`ForgetIntake`/`MarkIntake`/`MoveIntake`），HTTP 只解析、触发补扫和响应；`server_intake.go` 从 563 行降到 253 行。
+- 内部：整理批量标签写入、配置合并、路径判断收口到 `app`；`server_organize.go` 从 565 行降到 358 行。
 - 监控扫描和全量扫描同时跑时，stat 缓存不会被先结束的一方关掉。
 - 歌词接口的目录权限校验和其它接口统一。
 
@@ -104,6 +116,20 @@
 - 6 处长跑后台 goroutine 补 panic 兜底（统一走 `store.RecoverLog`）：任务通知、目录监听（每轮会话单独兜底，崩一次不会让实时监听永久消失）、自动刮削、扫描 worker、扫描喂料（崩了也会关掉 `jobsCh`，worker 不会一直等）、目录体检（崩了也复位 running/busy，否则之后再点体检永远 TryLock 失败）。以前只有 `jobs.Manager.Exec` 自带 recover，其余 33 处 `go` 语句里任意一个 panic 都会终止进程。
 - 删 4 组 `cmd/musiclibdoc` 侧与包内重复的测试（`TestDropFailedEmbeddedCovers`、`TestEmptyScanBlocked`、`TestSameStringList`、`TestAnalyzeDirectLyric*` 两条），包内版本覆盖更全；`albummeta` 与 `provider` 同名的 `TestParseQQMusicuAlbumDetail` 属跨层正当覆盖，`albummeta` 侧改名为 `TestAlbumMetaParsesQQMusicuDetail` 以示区别。
 - `sqliteRepo.SaveChange` 的整库快照形参改为 `_`，接口参数改名 `base` 并注明：SQLite 按变更集逐行写，用不到快照；JSON 回退模式要靠它整份重写。
+- 曲目仓储从 `jobs` 下沉到 `internal/library`：`List`/`Get`/`Each`/`SaveBatch`/歌词路径校验只有一份实现，`app` 不再反向依赖任务层；`jobs` 保留一行转发，等任务调用点迁完即删。依赖门禁把 `app → jobs` 从告警升级为硬失败。
+- 目录探测和跨盘搬移下沉到 `internal/storage`：扫描/整理启动预检共用一套根目录健康判断，NAS 掉线（host down / connection reset / stale handle）会明确提示“网络存储离线”，不再只显示裸 errno；撤销入库时若库和待整理目录在不同盘，随行歌词改用“复制 + SHA-256 校验 + no-replace 发布 + 删源”，不再因 EXDEV 永久留在库里。
+- 扫描主循环拆出 Walker/Pairer：发现清单、坏根和歌词配对不再与并发解析/收尾挤在 `scanLibraryIn`；新增缺失根、取消、同名/去版本名/单曲兜底和“同一歌词不复用”单测。
+- 扫描并发池拆成 `scanPool`：worker、喂料、结果关流和 panic 记账只依赖 `scanAnalyzer` 接口；`scanCtx.runPool` 只留断点恢复与结果记账。新增“64 个路径每个恰好处理一次”和取消后无结果泄漏的回归测试。
+- 单曲分析拆成 `trackAnalyzer`：`cfg/full/旧库记录/歌词配对/封面 session/内存预算` 收成一个只读输入集，标脏通过回调交给扫描上下文；`scanCtx` 不再直接持有这些字段。
+- 扫描结果收口拆成 `scanWriter`：`finalizeScanTracks`、孤儿歌词、统计、坏根/停止和封面 flush 只在一个 `Write` 里组装；`scanLibraryIn` 不再手工拼 `ScanResult`，并保留“收口完成后才读停止信号”的顺序。
+- 任务状态改为显式状态机：`queued/running/cancelling/done/error/cancelled` 的 `SetStatus`、认领、排队取消和僵尸标记统一走迁移表，终态拒绝迟到的 `done`；`stateEpoch` 记录合法迁移次数，供异步收尾识别旧状态。
+- 共享扫描槽位加 job lease token：只有当前 token 的持有者能释放 `ScanJobBusy`，取消/超时后的迟到收尾不会清掉新任务刚抢到的槽位；新增老任务迟到释放的 fencing 测试。
+- 试听处理下沉到 `internal/playback`：ffprobe/内置解析共用缓存、`NeedsTranscode`、`Prepare` 选源决策、FLAC 坏封面检测/去 PICTURE、M4A faststart、试听 MIME，以及缓存键/构建锁/fresh 防护/fsync 发布/LRU GC 全部收进 `playback.Cache`；HTTP 层只保留全局实例、错误映射与 Range 响应。
+- 歌词读取/编码识别、LRC 摘要、坏行统计、保存目标/空文本校验、整体偏移、原文预览和同时间戳双语合并下沉到 `internal/lyrics`；`/api/lyrics`、`/api/lrc/edit`、`/api/lrc/save`、`/api/lrc/offset`、`/api/preview` 只保留权限、锁、落库和错误映射。
+- 「使用这份歌词」任务步骤从 `httpapi` 移到 `jobs.ApplyLyricSave`/`ApplyNoTimelineLyric`；HTTP 只保留候选选择、起任务和错误映射。`jobs.go` 并回 `jobs_core.go`，控制包文件数不越过结构门禁。
+- 歌词候选选择从 `httpapi` 移到 `jobs.PickLyricCandidate`：候选正文直传、source+id/source+title 回查规则与 provider 依赖归任务层，HTTP 只保留参数和任务启动。
+- 专辑匹配结果的 `BuildAlbumNameMeta` 移到 `albummeta`，整张专辑曲目选择移到 `jobs.TrackIDsInAlbum`；`handleAlbumName` 只保留保存、起下载任务和响应。
+- 试听路径自愈索引下沉到 `library.Relocator`：文件名索引、5 分钟 TTL、目录变化重建和同名消歧不再由 `httpapi` 持有；HTTP 只做 ACL 复查和播放。
 
 ### 升级
 

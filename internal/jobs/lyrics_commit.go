@@ -1,0 +1,65 @@
+package jobs
+
+// 歌词写入后的统一收口：重算曲目状态、保留人工标记、合并落库并触发曲库缓存失效。
+// 写文件本身仍由调用方决定（HTTP 编辑器 vs 任务候选保存），但写完之后不能各拼一套。
+
+import (
+	"path/filepath"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
+)
+
+// LyricCommit 是一次歌词写入后的落库参数。
+type LyricCommit struct {
+	Track core.Obj
+	Base  core.Obj
+	Path  string
+	Cfg   core.Obj
+
+	// EditedAt 由用户编辑路径使用；任务保存时 fix.SaveLyricWithOptions 已经写过。
+	EditedAt bool
+	// SetTrans 用于候选保存：歌词换了，来源标记必须跟着换。
+	SetTrans *bool
+	// ClearTrans 用于占位歌词：原来的「官方译文」结论不再成立。
+	ClearTrans bool
+	// ApplyManual 用于 HTTP 编辑器；任务路径由 RecheckTrack 自行保留人工标记。
+	ApplyManual bool
+}
+
+// CommitLyrics 在歌词文件已经写成功后统一收口。
+// 返回的新记录已 Recheck；SaveBatch 内部会重置曲库缓存。
+func CommitLyrics(cmd LyricCommit) (core.Obj, error) {
+	rec := cmd.Track
+	if rec == nil {
+		rec = core.Obj{}
+	}
+	path := cmd.Path
+	if path == "" {
+		path = core.Str(rec["lrc_path"])
+	}
+	if path != "" {
+		rec["lrc_path"] = path
+		rec["lrc_name"] = filepath.Base(path)
+	}
+	if cmd.EditedAt {
+		rec["edited_at"] = time.Now().Unix()
+	}
+	if cmd.SetTrans != nil {
+		rec["lrc_trans"] = *cmd.SetTrans
+	}
+	if cmd.ClearTrans {
+		delete(rec, "lrc_trans")
+	}
+
+	fresh := RecheckTrack(rec, path, cmd.Cfg)
+	if cmd.ApplyManual {
+		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
+	}
+	if err := library.Tracks.SaveBatch([]core.Obj{fresh}, []core.Obj{cmd.Base}); err != nil {
+		return nil, err
+	}
+	return fresh, nil
+}

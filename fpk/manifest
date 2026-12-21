@@ -14,7 +14,7 @@ os_min_version        = 1.1.3100
 desktop_uidir         = ui
 desktop_applaunchname = MusicLibDoc.main
 ctl_stop              = true
-changelog             = 2.3.21：界面换成 React 单页，新增皮肤外观、无损检测与频谱、试听核对；扫描加节流三档（全速/均衡/温和）与 nice 让路，扫库不再顶满 CPU。
+changelog             = 2.3.21：界面换成 React 单页，新增皮肤外观、无损检测与频谱、试听核对；扫描加节流三档（全速/均衡/温和）与 nice 让路，扫库不再顶满 CPU；修复升级后增量扫描旧签名误判全量重读、歌词 MD5 缓存失效、ffprobe 缺失时试听重复解析，以及任务队列满后残留幽灵任务、访客最近入库问题路径泄露、扫描入库账本逐条重写；改名发布统一 no-replace、整理账本批量写、试听缓存发布前 fsync；撤销入库随行歌词支持跨盘搬移，NAS 离线提示更明确。
 checksum              = 00000000000000000000000000000000
 
 

@@ -68,11 +68,50 @@ func maskIssues(v interface{}) interface{} {
 func maskIssue(it core.Obj) core.Obj {
 	cp := core.CopyObj(it)
 	for k, v := range cp {
-		if s, ok := v.(string); ok {
-			cp[k] = maskPathTokens(s)
-		}
+		cp[k] = maskIssueValue(v)
 	}
 	return cp
+}
+
+// maskIssueValue 递归脱敏 issue 里所有字符串，包括 extra 这类自由结构。
+// 之前只处理顶层字符串，extra.target_lrc / extra.backup 仍会把绝对路径带给访客。
+func maskIssueValue(v interface{}) interface{} {
+	switch x := v.(type) {
+	case string:
+		return maskPathTokens(x)
+	case core.Obj:
+		out := make(core.Obj, len(x))
+		for k, e := range x {
+			out[k] = maskIssueValue(e)
+		}
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(x))
+		for k, e := range x {
+			out[k] = maskPathTokens(e)
+		}
+		return out
+	case []core.Obj:
+		out := make([]core.Obj, len(x))
+		for i, e := range x {
+			out[i] = maskIssue(e)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(x))
+		for i, e := range x {
+			out[i] = maskIssueValue(e)
+		}
+		return out
+	case []string:
+		out := make([]string, len(x))
+		for i, e := range x {
+			out[i] = maskPathTokens(e)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 // ViewerAlbum 复制专辑视图并去掉部署目录。只复制单层字段，不能直接改缓存对象。
