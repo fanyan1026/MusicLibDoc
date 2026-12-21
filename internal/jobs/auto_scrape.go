@@ -26,11 +26,11 @@ const (
 // 刮削。常驻定时器已移除：日常变化由实时监控（fsnotify）事件驱动，事件
 // 漏掉时（远程挂载/网盘无 inotify、队列溢出）由用户点此按钮人工补漏。
 // 只处理新增/变更/仍然有问题的曲目，不覆盖已有 .lrc，不写音频标签。
-func RunAutoScrapeCycle() {
-	if Default.ActiveByKind("scan") != nil || Default.ActiveByKind("auto") != nil || Default.ActiveByKind("download") != nil {
+func (m *Manager) RunAutoScrapeCycle() {
+	if m.ActiveByKind("scan") != nil || m.ActiveByKind("auto") != nil || m.ActiveByKind("download") != nil {
 		return
 	}
-	if !autoScrapePhaseScan() {
+	if !m.autoScrapePhaseScan() {
 		return
 	}
 	// 同一轮只取一份配置快照：以前 batch 用扫描前的配置、tag_fix 用扫描后的最新
@@ -41,11 +41,11 @@ func RunAutoScrapeCycle() {
 	if !ok {
 		return
 	}
-	autoJob := autoScrapeStart(cfg, candidates)
+	autoJob := m.autoScrapeStart(cfg, candidates)
 	if autoJob == nil {
 		return
 	}
-	if !waitJob(autoJob, autoScrapeCycleWait) {
+	if !waitJobWithManager(m, autoJob, autoScrapeCycleWait) {
 		msg := fmt.Sprintf("全自动整理超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
 		setAutoScrapeState("auto_error", msg, autoStatePart("auto_cycle_timeout", msg, core.Obj{"hours": int(autoScrapeCycleWait / time.Hour)}))
 		return
@@ -54,14 +54,14 @@ func RunAutoScrapeCycle() {
 }
 
 // autoScrapePhaseScan 起一轮增量扫描并等它结束；返回 false 表示本轮跳过。
-func autoScrapePhaseScan() bool {
-	scanJob := StartScan(false, "自动刮削 · 扫描", "std")
+func (m *Manager) autoScrapePhaseScan() bool {
+	scanJob := m.StartScan(false, "自动刮削 · 扫描", "std")
 	if scanJob == nil {
 		msg := "已有扫描任务在进行，本轮跳过"
 		setAutoScrapeState("scan_busy", msg, autoStatePart("auto_scan_busy", msg, nil))
 		return false
 	}
-	if !waitJob(scanJob, autoScrapeScanWait) {
+	if !waitJobWithManager(m, scanJob, autoScrapeScanWait) {
 		msg := fmt.Sprintf("扫描超过 %d 分钟没有完成，已终止", int(autoScrapeScanWait/time.Minute))
 		setAutoScrapeState("scan_error", msg, autoStatePart("auto_scan_timeout", msg, core.Obj{"minutes": int(autoScrapeScanWait / time.Minute)}))
 		return false
@@ -107,9 +107,9 @@ func autoScrapeCandidates(batch int) ([]string, bool) {
 }
 
 // autoScrapeStart 起全自动整理任务；已有同域任务时返回 nil 并落状态。
-func autoScrapeStart(cfg core.Obj, candidates []string) *Job {
+func (m *Manager) autoScrapeStart(cfg core.Obj, candidates []string) *Job {
 	title := fmt.Sprintf("自动刮削（%d 首）", len(candidates))
-	j := StartAuto(core.Obj{
+	j := m.StartAuto(core.Obj{
 		"ids": candidates, "download": true, "local_fix": true,
 		"album_match": true, "instrumental": true,
 		// tag_fix 尊重全局设置 tag_write（默认 false）。用户在设置页开了就自动写 tag。
@@ -484,6 +484,10 @@ func autoDoneIDs(j *Job) []string {
 }
 
 func waitJob(j *Job, timeout time.Duration) bool {
+	return waitJobWithManager(Default, j, timeout)
+}
+
+func waitJobWithManager(m *Manager, j *Job, timeout time.Duration) bool {
 	if j == nil {
 		return true
 	}
@@ -516,7 +520,7 @@ func waitJob(j *Job, timeout time.Duration) bool {
 	// Read 里，旧 goroutine 没退出就释放槽位，下一轮扫描/自动任务会和它
 	// 并发写同一批文件。这里标记僵尸并中断在途请求，槽位保留到原 goroutine
 	// 真正 defer finish 为止；调用方拿到 false 会跳过本轮。
-	Default.markZombie(j, "任务超过 "+timeout.String()+" 没有完成，已标记取消并等待原任务退出")
+	m.markZombie(j, "任务超过 "+timeout.String()+" 没有完成，已标记取消并等待原任务退出")
 	return false
 }
 
@@ -546,3 +550,6 @@ func AutoScrapeSnapshot() core.Obj {
 	}
 	return out
 }
+
+// 包级兼容入口；HTTP/新代码走 (*Manager).RunAutoScrapeCycle。
+func RunAutoScrapeCycle() { Default.RunAutoScrapeCycle() }

@@ -224,7 +224,7 @@ func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 		defer func() { jobs.AutoScrapeBusy.Store(false) }()
 		// 放在 busy 复位之后注册，recover 先跑，保证崩了也一定复位 busy。
 		defer store.RecoverLog("自动周期任务", nil)
-		jobs.RunAutoScrapeCycle()
+		s.manager().RunAutoScrapeCycle()
 	}()
 	WriteJSON(w, 200, core.Obj{"ok": true, "message": "已开始检查新增/变更曲目",
 		"message_code": "autoscrape_started"})
