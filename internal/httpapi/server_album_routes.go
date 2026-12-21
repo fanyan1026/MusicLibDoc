@@ -70,7 +70,7 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 	j := jobs.NewJob("写入歌词", "save")
 	// 单曲写入只有一步：显式给 total，避免前端进度条长期为 0%。
 	j.SetTotal(1)
-	jobs.Default.Submit(j, func(j *jobs.Job) {
+	s.manager().Submit(j, func(j *jobs.Job) {
 		jobs.ApplyLyricSave(j, id, rec, base, hit, dryRun, cfg, lyricOpt)
 	})
 	WriteJSON(w, 200, j.Snapshot())
@@ -196,7 +196,7 @@ func (s *Server) handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
 	}
 	// 匹配是长耗时网络任务，改为后台队列执行，HTTP 立即返回任务快照，
 	// 避免飞牛网关/反代等待超时返回 504（前端表现为「响应解析失败」）。
-	if cur := jobs.Default.ActiveByKind("resolve"); cur != nil {
+	if cur := s.manager().ActiveByKind("resolve"); cur != nil {
 		WriteJSON(w, 200, cur.Snapshot())
 		return
 	}

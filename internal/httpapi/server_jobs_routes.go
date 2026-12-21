@@ -40,7 +40,7 @@ func viewerJobList(list []core.Obj) []core.Obj {
 
 func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
-	j := jobs.Default.Get(id)
+	j := s.manager().Get(id)
 	if j == nil {
 		WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
 		return
@@ -64,7 +64,7 @@ func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
-	running, queued := jobs.Default.List()
+	running, queued := s.manager().List()
 	if GatewayViewer(r) {
 		running = viewerJobList(running)
 		queued = viewerJobList(queued)
@@ -112,7 +112,7 @@ func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j := jobs.Default.Get(core.Str(body["id"]))
+	j := s.manager().Get(core.Str(body["id"]))
 	if j == nil {
 		WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
 		return
@@ -130,7 +130,7 @@ func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	full, _ := body["full"].(bool)
-	if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil {
+	if s.manager().ActiveByKind("scan") != nil || s.manager().ActiveByKind("auto") != nil {
 		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 		return
 	}
@@ -212,7 +212,7 @@ func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 	// 「立即检查新增/变更」是远程挂载/网盘没有 inotify 时的人工补漏入口，
 	// 不应被自动刮削总开关挡住；是否自动处理仍由 RunAutoScrapeCycle 内部
 	// 的下载/修复选项决定。
-	if jobs.Default.ActiveByKind("scan") != nil || jobs.Default.ActiveByKind("auto") != nil || jobs.Default.ActiveByKind("download") != nil {
+	if s.manager().ActiveByKind("scan") != nil || s.manager().ActiveByKind("auto") != nil || s.manager().ActiveByKind("download") != nil {
 		WriteErrC(w, 409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
 		return
 	}

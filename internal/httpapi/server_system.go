@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -271,8 +270,8 @@ func configApplyPatch(w http.ResponseWriter, patch core.Obj) (bool, []string) {
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	// 统计随曲库版本缓存：轮询时不再每次都在 dbRead 读锁里跑完整遍历。
 	stats := StatsSnapshot()
-	running, queued := jobs.Default.List()
-	last := jobs.Default.LastDoneSnapshot()
+	running, queued := s.manager().List()
+	last := s.manager().LastDoneSnapshot()
 	if GatewayViewer(r) {
 		// 只读访客看不到任务快照：里面可能带日志、错误详情和音乐目录的绝对路径
 		// （organize 失败时会写完整目标路径），和 handleScanSkipped 的口径一致。
