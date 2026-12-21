@@ -30,6 +30,7 @@
     "internal/store": 69.9,
     "internal/sysids": 100.0,
     "internal/tagio": 88.0,
-    "internal/trimapi": 95.0
+    "internal/trimapi": 95.0,
+    "internal/model": 70.4
   }
 }

@@ -14,16 +14,33 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 // Service 是应用服务入口。零值可用（内部缓存懒初始化）。
 type Service struct {
-	lib libCache
+	lib    libCache
+	tracks library.TrackRepository
 }
 
 // New 造一个服务实例；httpapi 的 Server 持有一个，测试可以各造各的。
-func New() *Service { return &Service{} }
+func New() *Service { return &Service{tracks: library.Tracks} }
+
+// NewWithTracks 用指定仓储造服务；Runtime 注入和测试隔离走这个入口。
+func NewWithTracks(tracks library.TrackRepository) *Service {
+	if tracks == nil {
+		tracks = library.Tracks
+	}
+	return &Service{tracks: tracks}
+}
+
+func (s *Service) repo() library.TrackRepository {
+	if s.tracks == nil {
+		return library.Tracks
+	}
+	return s.tracks
+}
 
 // libCache 缓存「最近一次投影结果」。
 //

@@ -61,6 +61,7 @@ internal/<module>/
 | 模块 | 一句话职责 | 代表公开入口 | 关键边界 |
 |---|---|---|---|
 | `core` | 与 IO/网络无关的歌词、匹配、通用取值算法 | `CfgStr`、`CfgInt`、候选打分 | 仅标准库；不读配置、不碰库 |
+| `model` | 跨模块类型化实体与 JSON 契约 | `Track`、`Issue`、`Candidate`、`ScanResult`、`JobSnapshot` | 仅依赖 `core`；边界用 FromObj/ToObj 适配 |
 | `naming` | 专辑名、数字、艺人名的字符串归一 | `CleanAlbumName`、`NumeralToDigits`、`NormArtistKey` | 仅标准库 |
 | `atomicfs` | 文件系统原子原语 | `RenameNoReplace` | 仅标准库/平台包 |
 | `storage` | 目录可用性、离线/只读分类、跨盘 no-replace 搬移 | `Probe`、`CheckDirAccess`、`MoveNoReplace`、`LibraryFS` | 只接收路径；不读配置、不碰曲库 |
@@ -129,6 +130,7 @@ internal/<module>/
 - 标签/专辑元信息收口：逐首标签/封面写入、失败记账、字段回填、专辑 meta 构建/迁移移到 `app`；`server_album_tags.go` 524→326 行，`server_album_meta.go` 427→137 行；
 - 入库账本命令化：撤销、忽略、确认、改路径移到 `app`；`server_intake.go` 563→253 行；
 - 整理批量标签/配置/路径规则收口：`server_organize.go` 565→358 行；
+- Runtime 第一小步：`app.Service` 持有可注入的 `TrackRepository`，`NewWithTracks` 供后续 Runtime/测试隔离使用；
 - 门禁：`check_module_deps.py` 改为 `LAYERS` 分层（只允许同层/更低层）；CI Linux 补跑 `go test -race` 覆盖 jobs/scan/store/httpapi。
 
 兼容层函数已清零，只剩两个只含说明的占位文件；后续做公开面审计，不为了减少文件数把不同职责并回一个大文件。

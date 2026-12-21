@@ -1,0 +1,257 @@
+// Package model 是跨模块共享的类型化实体。
+// 领域内部新代码优先用这里的 struct；旧 core.Obj 在边界用 FromObj/ToObj 适配。
+package model
+
+import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+// Track 是曲库索引里一条曲目的稳定视图。
+// Extra 保存尚未类型化的字段，转换回 core.Obj 时不会丢字段。
+type Track struct {
+	ID           string         `json:"id"`
+	Path         string         `json:"path,omitempty"`
+	Rel          string         `json:"rel,omitempty"`
+	Name         string         `json:"name,omitempty"`
+	Title        string         `json:"title,omitempty"`
+	Artist       string         `json:"artist,omitempty"`
+	Album        string         `json:"album,omitempty"`
+	AlbumArtist  string         `json:"album_artist,omitempty"`
+	AlbumID      string         `json:"album_id,omitempty"`
+	ArtistID     string         `json:"artist_id,omitempty"`
+	AlbumDir     string         `json:"album_dir,omitempty"`
+	TrackNo      string         `json:"track_no,omitempty"`
+	DiscNo       string         `json:"disc_no,omitempty"`
+	Year         string         `json:"year,omitempty"`
+	Duration     float64        `json:"duration,omitempty"`
+	LrcPath      string         `json:"lrc_path,omitempty"`
+	LrcName      string         `json:"lrc_name,omitempty"`
+	LrcEncoding  string         `json:"lrc_encoding,omitempty"`
+	LrcLines     int            `json:"lrc_lines,omitempty"`
+	Status       string         `json:"status,omitempty"`
+	Instrumental bool           `json:"instrumental,omitempty"`
+	Manual       bool           `json:"manual,omitempty"`
+	Perfect      bool           `json:"perfect,omitempty"`
+	Verify       map[string]any `json:"verify,omitempty"`
+	Issues       []Issue        `json:"issues,omitempty"`
+	Extra        map[string]any `json:"-"`
+}
+
+// Issue 是曲目的一条检测/修复建议。
+type Issue struct {
+	Code   string         `json:"code"`
+	Level  string         `json:"level,omitempty"`
+	Detail string         `json:"detail,omitempty"`
+	Fix    string         `json:"fix,omitempty"`
+	Extra  map[string]any `json:"-"`
+}
+
+// Candidate 是平台返回的一条歌词候选（评分由 match 层填）。
+type Candidate struct {
+	Source   string  `json:"source,omitempty"`
+	ID       string  `json:"id,omitempty"`
+	Title    string  `json:"title,omitempty"`
+	Artist   string  `json:"artist,omitempty"`
+	Album    string  `json:"album,omitempty"`
+	Duration float64 `json:"duration,omitempty"`
+	Text     string  `json:"text,omitempty"`
+	Trans    bool    `json:"trans,omitempty"`
+	Score    int     `json:"score,omitempty"`
+}
+
+// ScanResult 是扫描阶段的类型化结果；Stats 保留动态统计，避免为每个计数再加字段。
+type ScanResult struct {
+	Tracks []Track        `json:"tracks"`
+	Stats  map[string]any `json:"stats,omitempty"`
+}
+
+// JobSnapshot 是任务对外快照的稳定字段。
+type JobSnapshot struct {
+	ID       string         `json:"id"`
+	Title    string         `json:"title,omitempty"`
+	Kind     string         `json:"kind,omitempty"`
+	Status   string         `json:"status,omitempty"`
+	Stage    string         `json:"stage,omitempty"`
+	Progress int            `json:"progress,omitempty"`
+	Total    int            `json:"total,omitempty"`
+	Summary  map[string]any `json:"summary,omitempty"`
+	Extra    map[string]any `json:"-"`
+}
+
+// TrackFromObj 把旧 map 记录转成 Track；未知字段进 Extra。
+func TrackFromObj(o core.Obj) Track {
+	t := Track{Extra: map[string]any{}}
+	for k, v := range o {
+		if trackStringField(&t, k, v) {
+			continue
+		}
+		switch k {
+		case "duration":
+			t.Duration = core.NumOr(v, 0)
+		case "lrc_lines":
+			t.LrcLines = int(core.NumOr(v, 0))
+		case "instrumental":
+			t.Instrumental = core.Truthy(v)
+		case "manual":
+			t.Manual = core.Truthy(v)
+		case "perfect":
+			t.Perfect = core.Truthy(v)
+		case "verify":
+			if m, ok := v.(core.Obj); ok {
+				t.Verify = map[string]any(m)
+			}
+		case "issues":
+			if arr, ok := v.([]interface{}); ok {
+				t.Issues = make([]Issue, 0, len(arr))
+				for _, iv := range arr {
+					if im, ok := iv.(core.Obj); ok {
+						t.Issues = append(t.Issues, IssueFromObj(im))
+					}
+				}
+			}
+		default:
+			t.Extra[k] = v
+		}
+	}
+	return t
+}
+
+func trackStringField(t *Track, k string, v any) bool {
+	switch k {
+	case "id":
+		t.ID = core.Str(v)
+	case "path":
+		t.Path = core.Str(v)
+	case "rel":
+		t.Rel = core.Str(v)
+	case "name":
+		t.Name = core.Str(v)
+	case "title":
+		t.Title = core.Str(v)
+	case "artist":
+		t.Artist = core.Str(v)
+	case "album":
+		t.Album = core.Str(v)
+	case "album_artist":
+		t.AlbumArtist = core.Str(v)
+	case "album_id":
+		t.AlbumID = core.Str(v)
+	case "artist_id":
+		t.ArtistID = core.Str(v)
+	case "album_dir":
+		t.AlbumDir = core.Str(v)
+	case "track_no":
+		t.TrackNo = core.Str(v)
+	case "disc_no":
+		t.DiscNo = core.Str(v)
+	case "year":
+		t.Year = core.Str(v)
+	case "lrc_path":
+		t.LrcPath = core.Str(v)
+	case "lrc_name":
+		t.LrcName = core.Str(v)
+	case "lrc_encoding":
+		t.LrcEncoding = core.Str(v)
+	case "status":
+		t.Status = core.Str(v)
+	default:
+		return false
+	}
+	return true
+}
+
+// Obj 转回 core.Obj；Extra 先铺底，已知字段覆盖。
+func (t Track) Obj() core.Obj {
+	o := core.Obj{}
+	for k, v := range t.Extra {
+		o[k] = v
+	}
+	put := func(k string, v any) {
+		if v != nil && core.Str(v) != "" {
+			o[k] = v
+		}
+	}
+	put("id", t.ID)
+	put("path", t.Path)
+	put("rel", t.Rel)
+	put("name", t.Name)
+	put("title", t.Title)
+	put("artist", t.Artist)
+	put("album", t.Album)
+	put("album_artist", t.AlbumArtist)
+	put("album_id", t.AlbumID)
+	put("artist_id", t.ArtistID)
+	put("album_dir", t.AlbumDir)
+	put("track_no", t.TrackNo)
+	put("disc_no", t.DiscNo)
+	put("year", t.Year)
+	put("lrc_path", t.LrcPath)
+	put("lrc_name", t.LrcName)
+	put("lrc_encoding", t.LrcEncoding)
+	put("status", t.Status)
+	if t.Duration != 0 {
+		o["duration"] = t.Duration
+	}
+	if t.LrcLines != 0 {
+		o["lrc_lines"] = t.LrcLines
+	}
+	if t.Instrumental {
+		o["instrumental"] = true
+	}
+	if t.Manual {
+		o["manual"] = true
+	}
+	if t.Perfect {
+		o["perfect"] = true
+	}
+	if t.Verify != nil {
+		o["verify"] = core.Obj(t.Verify)
+	}
+	if len(t.Issues) > 0 {
+		arr := make([]interface{}, 0, len(t.Issues))
+		for _, is := range t.Issues {
+			arr = append(arr, is.Obj())
+		}
+		o["issues"] = arr
+	}
+	return o
+}
+
+func IssueFromObj(o core.Obj) Issue {
+	is := Issue{Extra: map[string]any{}}
+	for k, v := range o {
+		switch k {
+		case "code":
+			is.Code = core.Str(v)
+		case "level":
+			is.Level = core.Str(v)
+		case "detail":
+			is.Detail = core.Str(v)
+		case "fix":
+			is.Fix = core.Str(v)
+		default:
+			is.Extra[k] = v
+		}
+	}
+	return is
+}
+
+func (is Issue) Obj() core.Obj {
+	o := core.Obj{}
+	for k, v := range is.Extra {
+		o[k] = v
+	}
+	if is.Code != "" {
+		o["code"] = is.Code
+	}
+	if is.Level != "" {
+		o["level"] = is.Level
+	}
+	if is.Detail != "" {
+		o["detail"] = is.Detail
+	}
+	if is.Fix != "" {
+		o["fix"] = is.Fix
+	}
+	return o
+}

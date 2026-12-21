@@ -67,6 +67,8 @@
 - 内部：专辑元信息编辑移到 `app`（逐曲覆盖、meta 构建/迁移、封面解码），`server_album_meta.go` 从 427 行降到 137 行；HTTP 只保留解析、ACL、album_id 重算和响应。
 - 内部：入库账本的撤销/忽略/确认/改路径移到 `app`（`RevertIntake`/`ForgetIntake`/`MarkIntake`/`MoveIntake`），HTTP 只解析、触发补扫和响应；`server_intake.go` 从 563 行降到 253 行。
 - 内部：整理批量标签写入、配置合并、路径判断收口到 `app`；`server_organize.go` 从 565 行降到 358 行。
+- 内部：新增 `internal/model` 类型化实体（Track/Issue/Candidate/ScanResult/JobSnapshot），带 JSON golden 测试和 core.Obj 无损互转；先作为主链类型化的契约基线。
+- 内部：Runtime 第一小步，`app.Service` 改为持有可注入的 `library.TrackRepository`（`NewWithTracks`），应用层读写不再固定抓包级全局。
 - 监控扫描和全量扫描同时跑时，stat 缓存不会被先结束的一方关掉。
 - 歌词接口的目录权限校验和其它接口统一。
 

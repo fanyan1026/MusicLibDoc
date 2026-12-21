@@ -44,6 +44,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 层 | 位置 | 职责 | 允许依赖 |
 |---|---|---|---|
 | 纯算法 | `internal/core` | 歌词解析、繁简转换、拼音相似度、匹配打分、通用取值 | 仅标准库 |
+| 类型模型 | `internal/model` | Track/Issue/Candidate/ScanResult/JobSnapshot 与 Obj 互转 | `core` |
 | 字符串规则 | `internal/naming` | 专辑名清理、数字转换、艺人归一 | 仅标准库 |
 | 原子文件 | `internal/atomicfs` | no-replace 改名等文件系统原语 | 仅标准库/平台包 |
 | 文件系统边界 | `internal/storage` | 目录可读/可写探测、离线/只读/权限分类、跨盘 no-replace 搬移 | 标准库、`atomicfs` |

@@ -30,6 +30,7 @@ LAYERS = {
     "internal/seed": 1,
     "internal/avio": 1,
     "internal/lyrics": 1,
+    "internal/model": 1,
     # 状态与媒体
     "internal/store": 2,
     "internal/media": 2,
