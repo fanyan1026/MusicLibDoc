@@ -36,7 +36,7 @@ type downloadRun struct {
 	pendingDownloaded []interface{}
 }
 
-func StartDownload(req core.Obj, title string) *Job {
+func (m *Manager) StartDownload(req core.Obj, title string) *Job {
 	// 下载槽位：同一时刻只允许一个 download 任务，已有任务在跑时返回 nil，
 	// 调用方据此提示「已有下载任务在进行」。其他类型任务不受影响。
 	if !DownloadJobBusy.CompareAndSwap(false, true) {
@@ -75,7 +75,7 @@ func StartDownload(req core.Obj, title string) *Job {
 		dryRun:       dryRun,
 		lyricOpt:     core.LyricOptionsFromReq(req),
 	}
-	return Default.Submit(j, func(j *Job) {
+	return m.Submit(j, func(j *Job) {
 		// 与扫描槽位同理：排队任务被取消时 RequestCancel 会释放一次，
 		// 这里用幂等释放，避免重复清理把后来任务刚抢到的槽位清掉。
 		var slotReleased atomic.Bool

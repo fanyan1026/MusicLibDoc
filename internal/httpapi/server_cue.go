@@ -13,7 +13,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/cue"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -398,7 +397,7 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 	}
 	// 先抢任务槽位再建目录：抢不到返回 409 时不能在待整理目录里留下空壳。
 	// 目录本身由 cue.Split 在真正开切时创建。
-	job := jobs.StartCueSplit(cuePath, audio, out, resume)
+	job := s.manager().StartCueSplit(cuePath, audio, out, resume)
 	if job == nil {
 		WriteErrC(w, 409, "cue_busy", "已有分割任务、扫描或整理任务在进行，请等它结束", nil)
 		return
@@ -439,7 +438,7 @@ func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "cue_not_multi_file", "这条 cue 不是「一轨一个文件」的写法，应当用分割而不是补标签", nil)
 		return
 	}
-	job := jobs.StartCueTag(cuePath)
+	job := s.manager().StartCueTag(cuePath)
 	if job == nil {
 		WriteErrC(w, 409, "cue_busy", "已有 CUE 任务、扫描或整理任务在进行，请等它结束", nil)
 		return

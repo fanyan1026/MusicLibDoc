@@ -134,7 +134,7 @@ func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 		return
 	}
-	j := jobs.StartScan(full, "扫描曲库", core.Str(body["bi"]))
+	j := s.manager().StartScan(full, "扫描曲库", core.Str(body["bi"]))
 	if j == nil {
 		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 		return
@@ -151,7 +151,7 @@ func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = "修复歌词"
 	}
-	j := jobs.StartFix(body, title)
+	j := s.manager().StartFix(body, title)
 	if j == nil {
 		WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
 		return
@@ -164,7 +164,7 @@ func (s *Server) handleFixQuick(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j := jobs.StartQuickFix(body)
+	j := s.manager().StartQuickFix(body)
 	if j == nil {
 		WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
 		return
@@ -185,7 +185,7 @@ func (s *Server) handleAuto(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "auto_scrape_busy", "自动刮削正在运行，请稍后再试", nil)
 		return
 	}
-	j := jobs.StartAuto(body, title)
+	j := s.manager().StartAuto(body, title)
 	if j == nil {
 		WriteErrC(w, 409, "auto_job_busy", "已有扫描或全自动任务在运行", nil)
 		return
@@ -317,7 +317,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = "匹配歌词"
 	}
-	j := jobs.StartDownload(body, title)
+	j := s.manager().StartDownload(body, title)
 	if j == nil {
 		WriteErrC(w, 409, "download_busy", "已有下载任务在进行，请等待完成后再试", nil)
 		return

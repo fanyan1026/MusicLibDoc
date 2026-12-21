@@ -65,7 +65,7 @@ type regionRun struct {
 
 // StartRegionCheckWithOptions 启动歌手地区识别（可强制联网重查）。
 // 返回 nil 表示已有同类任务在跑。HTTP 入口是 POST /api/artist-regions/check。
-func StartRegionCheckWithOptions(opts RegionOptions) *Job {
+func (m *Manager) StartRegionCheckWithOptions(opts RegionOptions) *Job {
 	if !regionJobRunning.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -76,7 +76,7 @@ func StartRegionCheckWithOptions(opts RegionOptions) *Job {
 	j := NewJob(title, "region")
 	j.HoldsRegionSlot.Store(true)
 	r := &regionRun{j: j, force: opts.Force}
-	out := Default.Submit(j, func(j *Job) {
+	out := m.Submit(j, func(j *Job) {
 		// 不在闭包里 defer 释放 regionJobRunning：正常结束由 finish 的
 		// ReleaseQueuedSlots 统一释放（slotsReleased 保证只放一次）。在这里提前
 		// 放掉，等收尾再放一次时，可能把新任务刚抢到的槽位清掉，导致两个识别任务并发。

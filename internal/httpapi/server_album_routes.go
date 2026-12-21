@@ -130,17 +130,17 @@ func (s *Server) handleAlbumName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ids := jobs.TrackIDsInAlbum(albumID)
-	WriteJSON(w, 200, core.Obj{"ok": true, "songs": len(ids), "job": albumNameDownloadJob(body, ids)})
+	WriteJSON(w, 200, core.Obj{"ok": true, "songs": len(ids), "job": albumNameDownloadJob(body, ids, s.manager())})
 }
 
 // albumNameDownloadJob 只在前端明确要求下载时排队；默认只记录匹配。
 // 下载必须走差异预览确认，避免「选个版本就整张覆盖」。
-func albumNameDownloadJob(body core.Obj, ids []string) interface{} {
+func albumNameDownloadJob(body core.Obj, ids []string, m *jobs.Manager) interface{} {
 	download, _ := body["download"].(bool)
 	if !download || len(ids) == 0 {
 		return nil
 	}
-	j := jobs.StartDownload(core.Obj{"ids": ids, "dry_run": false}, "整张专辑补歌词")
+	j := m.StartDownload(core.Obj{"ids": ids, "dry_run": false}, "整张专辑补歌词")
 	if j == nil {
 		// 已有下载任务在跑：专辑匹配仍然成功，只是本次补歌词没排上队。
 		return core.Obj{"error": "已有下载任务在进行，跳过本次补歌词"}

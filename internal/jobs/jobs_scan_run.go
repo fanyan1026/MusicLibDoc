@@ -48,8 +48,13 @@ var DownloadJobBusy atomic.Bool
 // 操作，串行化只损失几乎用不到的并行吞吐，换来确定的执行语义与一半的 IO 峰值。
 var FixJobBusy atomic.Bool
 
-func StartScan(full bool, title string, bi string) *Job {
-	return startScanWithHook(full, title, bi, nil)
+func (m *Manager) StartScan(full bool, title string, bi string) *Job {
+	return m.startScanWithHook(full, title, bi, nil)
+}
+
+// startScanWithHook 保留包级入口，测试/旧调用走 Default。
+func startScanWithHook(full bool, title string, bi string, hook func()) *Job {
+	return Default.startScanWithHook(full, title, bi, hook)
 }
 
 // tickScanProgress 把扫描进度转成任务进度：带 code 的固定句式走 TickC，
@@ -91,7 +96,7 @@ type scanRun struct {
 // 顺序要求：先确认槽位到手（抢不到时 StartScan 返回 nil，任务根本不会跑），
 // 再做不可回滚的写操作。否则槽位被别的扫描/整理/全自动占着时数据已经改了、
 // 任务却没起来。hook 在任务起跑前执行，扫描自己回写的记录不会被随后清掉。
-func startScanWithHook(full bool, title string, bi string, hook func()) *Job {
+func (m *Manager) startScanWithHook(full bool, title string, bi string, hook func()) *Job {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -105,7 +110,7 @@ func startScanWithHook(full bool, title string, bi string, hook func()) *Job {
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	r := &scanRun{j: j, full: full, bi: bi, started: time.Now().Unix()}
-	return Default.Submit(j, func(j *Job) {
+	return m.Submit(j, func(j *Job) {
 		// 槽位释放必须幂等：完成时为了让自动刮削立刻接上会提前释放一次，
 		// defer 还会再执行；若无条件 Store(false)，旧任务会把刚被新扫描
 		// 抢到的槽位再次清掉，导致第三个扫描并发进入。

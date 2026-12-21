@@ -187,7 +187,7 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 			override = po
 		}
 	}
-	job := jobs.StartOrganize(deleteSource, core.Str(body["title"]), override)
+	job := s.manager().StartOrganize(deleteSource, core.Str(body["title"]), override)
 	if job == nil {
 		WriteErrC(w, 409, "organize_busy", "已有扫描或全自动任务在进行，请等它结束后再整理", nil)
 		return

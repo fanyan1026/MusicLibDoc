@@ -98,7 +98,7 @@ func newBlockedFixJob() *Job {
 	return j
 }
 
-func StartQuickFix(req core.Obj) *Job {
+func (m *Manager) StartQuickFix(req core.Obj) *Job {
 	codes := parseStringList(req["codes"])
 	if c := core.Str(req["code"]); c != "" && len(codes) == 0 {
 		codes = []string{c}
@@ -109,7 +109,7 @@ func StartQuickFix(req core.Obj) *Job {
 	explicit := parseStringList(req["ids"]) // 曲目列表中勾选后一键修复：只动这些曲目
 	if len(explicit) == 0 && len(albumIDs) == 0 && len(artistIDs) == 0 {
 		j := newBlockedFixJob()
-		return Default.Submit(j, func(j *Job) {
+		return m.Submit(j, func(j *Job) {
 			j.SetStatus("error")
 			j.LogC("error", "没有指定曲目、专辑或歌手范围，已拒绝全库修复", "fix_no_scope")
 		})
@@ -133,7 +133,7 @@ func StartQuickFix(req core.Obj) *Job {
 	}
 	if len(ids) == 0 {
 		j := newBlockedFixJob()
-		return Default.Submit(j, func(j *Job) {
+		return m.Submit(j, func(j *Job) {
 			j.SetStatus("error")
 			j.LogC("error", "所选范围内没有匹配的问题，未执行修复（不会回退到全库）", "fix_no_matches")
 		})
@@ -149,7 +149,7 @@ func StartQuickFix(req core.Obj) *Job {
 		req2["actions"] = acts // 菜单里的「双语修复」只做双语整理，不再顺带修其它问题
 	} else if len(codes) > 0 {
 		j := newBlockedFixJob()
-		return Default.Submit(j, func(j *Job) {
+		return m.Submit(j, func(j *Job) {
 			j.SetStatus("error")
 			j.LogC("error", "所选问题没有本地自动修复动作（如缺歌词/无时间轴需走「下载歌词」），未执行修复；不会回退到全库", "fix_no_local_action")
 		})

@@ -421,3 +421,21 @@ func (m *Manager) Get(id string) *Job {
 }
 
 // ---------------- 扫描任务 ----------------
+
+// 包级 Start* 兼容入口；HTTP/新代码走 (*Manager).Start*。
+func StartScan(full bool, title, bi string) *Job    { return Default.StartScan(full, title, bi) }
+func StartFix(req core.Obj, title string) *Job      { return Default.StartFix(req, title) }
+func StartDownload(req core.Obj, title string) *Job { return Default.StartDownload(req, title) }
+func StartQuickFix(req core.Obj) *Job               { return Default.StartQuickFix(req) }
+func StartAuto(req core.Obj, title string) *Job     { return Default.StartAuto(req, title) }
+func StartLossless(force bool, limit int) *Job      { return Default.StartLossless(force, limit) }
+func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
+	return Default.StartCueSplit(cuePath, audioPath, outDir, resume)
+}
+func StartCueTag(cuePath string) *Job { return Default.StartCueTag(cuePath) }
+func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
+	return Default.StartOrganize(deleteSource, title, override)
+}
+func StartRegionCheckWithOptions(opts RegionOptions) *Job {
+	return Default.StartRegionCheckWithOptions(opts)
+}

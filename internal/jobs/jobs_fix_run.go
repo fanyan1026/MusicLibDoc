@@ -41,7 +41,7 @@ type fixRun struct {
 	pendingApplied []interface{}
 }
 
-func StartFix(req core.Obj, title string) *Job {
+func (m *Manager) StartFix(req core.Obj, title string) *Job {
 	// 修复槽位：CAS 抢占，抢不到直接返回 nil（调用方按 409 提示）。
 	// 槽位归属在 NewJob 暴露指针之前写好，排队期间被取消也能正确释放。
 	if !FixJobBusy.CompareAndSwap(false, true) {
@@ -72,7 +72,7 @@ func StartFix(req core.Obj, title string) *Job {
 		overwrite:    boolOf(req["overwrite"]),
 		force:        boolOf(req["force"]),
 	}
-	return Default.Submit(j, func(j *Job) {
+	return m.Submit(j, func(j *Job) {
 		// 槽位释放幂等：正常结束由 defer 释放；排队时被取消走 ReleaseQueuedSlots。
 		// 两处都经 j.slotsReleased CAS 保证只放一次，不会清掉下一个修复抢到的槽位。
 		var slotReleased atomic.Bool

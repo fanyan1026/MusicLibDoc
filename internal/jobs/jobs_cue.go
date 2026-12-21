@@ -52,7 +52,7 @@ var cueSlot cueSlots
 
 // StartCueSplit 启动一次分割。返回 nil 表示已有同类任务在跑，或有扫描/整理/
 // 全自动任务占着重任务槽位。
-func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
+func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 	if !cueSlot.acquire() {
 		return nil
 	}
@@ -60,7 +60,7 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	j.HoldsCueSlot.Store(true)
-	out := Default.Submit(j, func(j *Job) {
+	out := m.Submit(j, func(j *Job) {
 		defer cueSlot.release(j)
 
 		sh, err := cue.ParseFile(cuePath)
@@ -130,7 +130,7 @@ func StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
 //
 // 不走分割：一轨一个文件的 cue 本来就是分好的，缺的只是标签和文件名。
 // 补完的文件留在原目录，之后由「预览整理」按标签算路径入库。
-func StartCueTag(cuePath string) *Job {
+func (m *Manager) StartCueTag(cuePath string) *Job {
 	if !cueSlot.acquire() {
 		return nil
 	}
@@ -138,7 +138,7 @@ func StartCueTag(cuePath string) *Job {
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	j.HoldsCueSlot.Store(true)
-	out := Default.Submit(j, func(j *Job) {
+	out := m.Submit(j, func(j *Job) {
 		defer cueSlot.release(j)
 
 		sh, err := cue.ParseFile(cuePath)

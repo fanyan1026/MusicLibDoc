@@ -29,7 +29,7 @@ func (s *Server) handleRegionCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	force, _ := body["force"].(bool)
-	job := jobs.StartRegionCheckWithOptions(jobs.RegionOptions{Force: force})
+	job := s.manager().StartRegionCheckWithOptions(jobs.RegionOptions{Force: force})
 	if job == nil {
 		WriteErrC(w, 409, "region_check_busy", "识别任务已在运行，等它跑完再点", nil)
 		return

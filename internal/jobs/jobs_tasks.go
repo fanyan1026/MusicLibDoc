@@ -5,7 +5,7 @@ import "github.com/fanyan1026/MusicLibDoc/internal/core"
 // ---------------- 全自动 ----------------
 
 // StartAuto 只做槽位与任务外壳，阶段逻辑在 jobs_auto.go 的各 stage 方法里。
-func StartAuto(req core.Obj, title string) *Job {
+func (m *Manager) StartAuto(req core.Obj, title string) *Job {
 	if !AutoJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -27,7 +27,7 @@ func StartAuto(req core.Obj, title string) *Job {
 	j.HoldsAutoSlot.Store(true)
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
-	return Default.Submit(j, func(j *Job) {
+	return m.Submit(j, func(j *Job) {
 		a := newAutoRun(j, req)
 		defer a.releaseSlots()
 		a.prepare()

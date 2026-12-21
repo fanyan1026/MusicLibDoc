@@ -69,7 +69,7 @@ type LosslessVerdict struct {
 
 // StartLossless 启动全库/增量检测。force 为真时忽略已有结论全部重算；
 // limit > 0 时只处理前 limit 首（给「先拿一小批试试」用）。
-func StartLossless(force bool, limit int) *Job {
+func (m *Manager) StartLossless(force bool, limit int) *Job {
 	// 无损检测属于会重写曲库索引的任务，必须先抢到扫描槽位再建任务；
 	// 否则 kind=lossless 的任务结束时会把正在跑的扫描/整理槽位一起清掉。
 	if !ScanJobBusy.CompareAndSwap(false, true) {
@@ -84,7 +84,7 @@ func StartLossless(force bool, limit int) *Job {
 	if limit > 0 {
 		j.TitleParams = core.Obj{"limit": limit}
 	}
-	out := Default.Submit(j, func(j *Job) {
+	out := m.Submit(j, func(j *Job) {
 		runLossless(j, force, limit)
 	})
 	if out == nil {

@@ -60,7 +60,7 @@ type organizeRun struct {
 
 // StartOrganize 启动一次整理入库。override 是调用方带来的整理配置快照
 // （用户改了表单但没点保存），为空则用已保存配置。返回 nil 表示已有重任务在跑。
-func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
+func (m *Manager) StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -68,7 +68,7 @@ func StartOrganize(deleteSource bool, title string, override core.Obj) *Job {
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	r := &organizeRun{j: j, deleteSource: deleteSource, override: override}
-	return Default.Submit(j, func(j *Job) {
+	return m.Submit(j, func(j *Job) {
 		var slotReleased atomic.Bool
 		releaseSlot := func() {
 			if slotReleased.CompareAndSwap(false, true) {
