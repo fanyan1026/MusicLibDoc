@@ -83,7 +83,7 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	a.source = res.ObjTracks()
 	db := core.Obj{"tracks": core.Obj{}, "stats": res.Stats, "orphans": res.Orphans, "updated": time.Now().Unix()}
 	tmap := core.Obj{}
-	for _, t := range res.ObjTracks() {
+	for _, t := range a.source {
 		tmap[core.Str(t["id"])] = t
 	}
 	prevSnap := dbSnapshot()
@@ -91,7 +91,7 @@ func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
 	// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
 	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
 	// 拿空 source 继续往下走。
-	emptyRoots := suspiciousEmptyRootsWithAliases(scanCfg, canonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, res.ObjTracks(), res.BadRoots)
+	emptyRoots := suspiciousEmptyRootsWithAliases(scanCfg, canonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, a.source, res.BadRoots)
 	if a.blockEmptyScan(res, prevTracks, emptyRoots) {
 		return false
 	}

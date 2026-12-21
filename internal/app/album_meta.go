@@ -171,11 +171,6 @@ func DecodeCoverRaw(raw string) ([]byte, *TagEditFail) {
 	return norm, nil
 }
 
-// SaveAlbumMeta 把提交的人工值/锁定状态落盘，并在 album_id 重算后迁移元数据。
-func SaveAlbumMeta(req AlbumMetaEditRequest, res AlbumMetaEditResult, body core.Obj) error {
-	return saveAlbumMetaWithRepo(library.Tracks, req, res, body)
-}
-
 func (s *Service) SaveAlbumMeta(req AlbumMetaEditRequest, res AlbumMetaEditResult, body core.Obj) error {
 	return saveAlbumMetaWithRepo(s.repo(), req, res, body)
 }
@@ -300,10 +295,6 @@ func SaveExtraAlbumMetas(recs []core.Obj, targetMetaID, oldID string) {
 			}
 		}
 	}
-}
-
-func CleanupOldAlbumMeta(oldID string, oldMeta core.Obj) {
-	cleanupOldAlbumMeta(library.Tracks, oldID, oldMeta)
 }
 
 func cleanupOldAlbumMeta(repo library.TrackRepository, oldID string, oldMeta core.Obj) {

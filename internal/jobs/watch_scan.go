@@ -37,6 +37,7 @@ type watchRun struct {
 	protectDirs  []string
 
 	tmap      map[string]core.Obj
+	scanned   []core.Obj
 	removeIDs []string
 	orphans   []string
 	warning   string
@@ -138,9 +139,10 @@ func (r *watchRun) plan() {
 	// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
 	// 扫描本身用 CanonicalRoots 的主根；删除范围还必须包含同一真实目录的
 	// 其它配置别名，否则旧库里按别名写入的记录不会随本次增量清掉。
+	r.scanned = r.res.ObjTracks()
 	r.removalRoots = watchRemovalRoots(scan.AliasRoots(r.cfg, r.roots), r.res.BadRoots)
 	r.covered = r.coveredTopRoots()
-	r.emptyRoots = suspiciousEmptyRootsWithAliases(r.cfg, r.covered, r.prevTracks, r.res.ObjTracks(), r.res.BadRoots)
+	r.emptyRoots = suspiciousEmptyRootsWithAliases(r.cfg, r.covered, r.prevTracks, r.scanned, r.res.BadRoots)
 	r.protectDirs = r.protectedDirs()
 	if len(r.emptyRoots) > 0 {
 		r.j.LogP("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(r.emptyRoots, "；"),
@@ -202,7 +204,7 @@ func (r *watchRun) protectedDirs() []string {
 // carryTracks 生成变化记录：保留自动刮削基线与人工字段，和完整扫描口径一致。
 func (r *watchRun) carryTracks() map[string]core.Obj {
 	tmap := map[string]core.Obj{}
-	for _, t := range r.res.ObjTracks() {
+	for _, t := range r.scanned {
 		id := core.Str(t["id"])
 		if old, _ := r.prevTracks[id].(core.Obj); old != nil {
 			for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
