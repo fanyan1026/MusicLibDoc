@@ -81,7 +81,7 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 	j := m.newJobC("真假无损检测", "lossless", "job_lossless", nil)
 	j.claimScanSlotLease()
 	if limit > 0 {
-		j.TitleParams = map[string]any{"limit": limit}
+		j.TitleParams = model.NoteParams{"limit": limit}
 	}
 	out := m.Submit(j, func(j *Job) {
 		runLossless(j, force, limit)
@@ -120,13 +120,13 @@ func runLossless(j *Job, force bool, limit int) {
 	j.SetTotal(len(items))
 	if len(items) == 0 {
 		j.SetStageC("完成", "没有需要检测的曲目（都已是最新结论）", "lossless_nothing", nil)
-		j.SetSummary(map[string]any{"total": 0, "done": 0})
+		j.SetSummary(model.NoteParams{"total": 0, "done": 0})
 		// 先释放槽位再置 done：前端看到 done 立刻再点检测时不该被 409 卡一下。
 		j.ReleaseQueuedSlots()
 		j.SetStatus("done")
 		return
 	}
-	j.SetStageC("分析", fmt.Sprintf("逐首抽样频谱（%d 首）", len(items)), "lossless_analyze", map[string]any{"total": len(items)})
+	j.SetStageC("分析", fmt.Sprintf("逐首抽样频谱（%d 首）", len(items)), "lossless_analyze", model.NoteParams{"total": len(items)})
 
 	sink := newLosslessSink(j)
 	runLosslessItems(j, items, sink, ffmpegPath, ffprobePath)
@@ -150,14 +150,14 @@ func runLossless(j *Job, force bool, limit int) {
 		if albumFailed {
 			msg += "；专辑一致性线索未全部保存"
 		}
-		j.SetStageC("失败", msg, "lossless_save_failed", map[string]any{"done": sink.doneCount(), "save_failed": unsaved})
+		j.SetStageC("失败", msg, "lossless_save_failed", model.NoteParams{"done": sink.doneCount(), "save_failed": unsaved})
 		j.ReleaseQueuedSlots()
 		j.SetStatus("error")
 		return
 	}
 	j.SetStageC("完成", fmt.Sprintf("检测 %d 首：可疑 %d、升频 %d、有损 %d",
 		sink.doneCount(), sum["suspect"], sum["upsampled"], sum["fake"]),
-		"lossless_done", map[string]any{"done": sink.doneCount(), "fake": sum["fake"]})
+		"lossless_done", model.NoteParams{"done": sink.doneCount(), "fake": sum["fake"]})
 	// 同扫描任务：先放槽位再置 done，避免前端看到 done 后重新点检测拿到 409。
 	j.ReleaseQueuedSlots()
 	j.SetStatus("done")
@@ -235,7 +235,7 @@ func (s *losslessSink) flushLocked() bool {
 		s.counts[p.level]++
 		s.j.EmitItem(EventDone, model.NoteParams(p.event.toParams()))
 		s.j.TickC(s.done, fmt.Sprintf("%d/%d 首", s.done, p.total), "lossless_tick",
-			map[string]any{"done": s.done, "total": p.total})
+			model.NoteParams{"done": s.done, "total": p.total})
 	}
 	s.pending = s.pending[:0]
 	return true
@@ -270,7 +270,7 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 	rec["lossless"] = verdictInfo(v, it.sig).toObj()
 	// 判成有损才挂问题；其余结论只作为字段展示，不推进「待处理」列表。
 	if v.Level == lossless.LevelFake {
-		scan.AddIssue(rec, "fake_lossless", "major", losslessDetail(v), "", map[string]any{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
+		scan.AddIssue(rec, "fake_lossless", "major", losslessDetail(v), "", model.NoteParams{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
 	} else {
 		scan.DropIssue(rec, "fake_lossless")
 	}
@@ -293,7 +293,7 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 func (s *losslessSink) summary(total int) map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return map[string]any{
+	return model.NoteParams{
 		"total": total, "done": s.done, "failed": s.failed,
 		"ok": s.counts[lossless.LevelOK], "suspect": s.counts[lossless.LevelSuspect],
 		"upsampled": s.counts[lossless.LevelUpsampled], "fake": s.counts[lossless.LevelFake],
@@ -334,7 +334,7 @@ func collectLosslessItems(j *Job, force bool, limit int) []losslessItem {
 	}
 	if skipped > 0 {
 		j.LogP("info", fmt.Sprintf("跳过 %d 首（已是最新结论或文件不可读）", skipped),
-			"lossless_skipped", map[string]any{"skipped": skipped})
+			"lossless_skipped", model.NoteParams{"skipped": skipped})
 	}
 	return items
 }
@@ -391,7 +391,7 @@ func (v losslessInfo) toObj() map[string]any {
 	for _, r := range v.Reasons {
 		reasons = append(reasons, r)
 	}
-	return map[string]any{
+	return model.NoteParams{
 		"level":       v.Level,
 		"cutoff_hz":   v.CutoffHz,
 		"nyquist_hz":  v.NyquistHz,

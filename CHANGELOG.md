@@ -415,6 +415,12 @@
 - 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
 - `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
 
+### 类型化边界第四十三批
+
+- 任务日志、事件、汇总与说明参数统一收口为 `model.NoteParams`：`internal/jobs` 非测试源码的 200 处原始 map 字面量改为具名类型，请求重试解析函数签名同步接收 `RequestParams`/`model.NoteParams`。
+- HTTP 错误与备注参数改用 `model.NoteParams`：`WriteErrC`、`core.NewAppError`、`core.NewDetailError`、任务条目 `ErrorParams` 与缓存/清理响应的 `message_params` 不再直接拼匿名 map；`WriteErrC` 增加 `model.NoteParams` 分支并继续补 `detail_code`，旧 JSON 形态保持不变。
+- 整理执行/随行说明参数、入库撤销与改路径说明参数、配置恢复与数据库保存错误参数同步收口；批量标记跳过明细改为 `FlagSkipped` 结构体，`reason_params` 字段保持原协议。本批生产 Go 代码的 `map[string]any` 统计从 946 降至 650。
+
 ### 类型化边界第四十二批
 
 - 入库统计聚合改为结构体：`trackStatsAcc` 直接读取 `model.Track` 字段与 `Issues`，分类/问题/歌手/格式统计改用 `countRow`、`issueStatRow` 与 `libraryStatsResponse`，缓存保存类型化结果，JSON 字段与排序保持不变。

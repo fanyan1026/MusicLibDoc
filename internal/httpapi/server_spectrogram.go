@@ -15,6 +15,7 @@ import (
 	"net/http"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 const (
@@ -53,7 +54,7 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return
 		}
-		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return
 	}
 	if v, ok := rec.Extra["lossless"].(map[string]any); ok {

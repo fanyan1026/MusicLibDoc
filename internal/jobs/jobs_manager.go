@@ -93,7 +93,7 @@ func (m *Manager) NewJob(title, kind string) *Job {
 	}
 	id := fmt.Sprintf("j%d%s", time.Now().UnixNano(), hex.EncodeToString(suffix[:]))
 	j := &Job{ID: id, Title: title, Kind: kind, Status: "queued", Started: time.Now(),
-		Logs: []model.JobLog{}, Summary: map[string]any{}, ctx: ctx, stop: stop, finishCh: make(chan struct{})}
+		Logs: []model.JobLog{}, Summary: model.NoteParams{}, ctx: ctx, stop: stop, finishCh: make(chan struct{})}
 	j.owner = m
 	// 任务一进入任务表就可能被列表接口看到并立即取消；槽位归属必须在
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，

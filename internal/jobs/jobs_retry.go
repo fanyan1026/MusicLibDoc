@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func failedIDs(sum map[string]any) (tracks []string, albums []string) {
@@ -117,7 +118,7 @@ func (m *Manager) ResumeJob(id string) (*Job, error) {
 	if old.Request != nil {
 		req = core.CloneObj(old.Request)
 	} else {
-		req = map[string]any{}
+		req = model.NoteParams{}
 	}
 	switch old.Kind {
 	case "scan":

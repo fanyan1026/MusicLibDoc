@@ -74,7 +74,7 @@ func applyAlbumConsistency(j *Job) (int, bool) {
 	}
 	if b.hinted > 0 {
 		j.LogP("info", fmt.Sprintf("专辑一致性：%d 首判 ok 的曲目，所在专辑有确定有损曲目（已加线索）",
-			b.hinted), "lossless_album_mixed", map[string]any{"hinted": b.hinted})
+			b.hinted), "lossless_album_mixed", model.NoteParams{"hinted": b.hinted})
 	}
 	return b.hinted, false
 }

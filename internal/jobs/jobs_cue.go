@@ -14,6 +14,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/cue"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // cueSlots 把「cue 互斥」与「扫描槽位」合成一个整体。
@@ -65,7 +66,7 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 
 		sh, err := cue.ParseFile(cuePath)
 		if err != nil {
-			j.LogP("error", "解析 cue 失败："+err.Error(), "cue_parse_failed", map[string]any{"detail": err.Error()})
+			j.LogP("error", "解析 cue 失败："+err.Error(), "cue_parse_failed", model.NoteParams{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
@@ -82,7 +83,7 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 		}
 
 		j.SetTotal(len(sh.Tracks))
-		j.SetStageC("分割", "逐轨转成 FLAC（整轨 "+itoa(len(sh.Tracks))+" 轨）…", "cue_split_start", map[string]any{"n": len(sh.Tracks)})
+		j.SetStageC("分割", "逐轨转成 FLAC（整轨 "+itoa(len(sh.Tracks))+" 轨）…", "cue_split_start", model.NoteParams{"n": len(sh.Tracks)})
 		files, err := cue.Split(sh, audioPath, cue.SplitOptions{
 			OutDir: outDir,
 			Total:  total,
@@ -92,7 +93,7 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 				j.Tick(i, name)
 			},
 		})
-		sum := map[string]any{
+		sum := model.NoteParams{
 			"tracks": len(sh.Tracks), "files": len(files), "out_dir": outDir,
 			"album": sh.Album, "artist": sh.Artist,
 		}
@@ -100,12 +101,12 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 		if err != nil {
 			if errors.Is(err, cue.ErrCancelled) || j.Cancelled() {
 				j.LogC("warn", "已取消：已切出的文件保留，未再继续转码", "cue_split_cancelled")
-				j.SetStageC("已取消", "已取消，已切出 "+itoa(len(files))+" 个文件", "cue_split_cancelled", map[string]any{"n": len(files)})
+				j.SetStageC("已取消", "已取消，已切出 "+itoa(len(files))+" 个文件", "cue_split_cancelled", model.NoteParams{"n": len(files)})
 				j.SetStatus("cancelled")
 				return
 			}
-			j.LogP("error", err.Error(), "cue_split_error", map[string]any{"n": len(files), "detail": err.Error()})
-			code, params := "cue_split_failed", map[string]any{"n": len(files), "detail": err.Error()}
+			j.LogP("error", err.Error(), "cue_split_error", model.NoteParams{"n": len(files), "detail": err.Error()})
+			code, params := "cue_split_failed", model.NoteParams{"n": len(files), "detail": err.Error()}
 			if ae, ok := core.AppErrorOf(err); ok && ae.Code != "" {
 				code = ae.Code
 				for k, v := range ae.Params {
@@ -117,7 +118,7 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 			return
 		}
 		j.SetStageC("完成", "已切出 "+itoa(len(files))+" 个文件到 "+outDir+
-			"；源整轨与 cue 未删除，可在「预览整理」里按标签入库", "cue_split_done", map[string]any{"n": len(files), "dir": outDir})
+			"；源整轨与 cue 未删除，可在「预览整理」里按标签入库", "cue_split_done", model.NoteParams{"n": len(files), "dir": outDir})
 		j.SetStatus("done")
 	})
 	if out == nil {
@@ -143,13 +144,13 @@ func (m *Manager) StartCueTag(cuePath string) *Job {
 
 		sh, err := cue.ParseFile(cuePath)
 		if err != nil {
-			j.LogP("error", "解析 cue 失败："+err.Error(), "cue_parse_failed", map[string]any{"detail": err.Error()})
+			j.LogP("error", "解析 cue 失败："+err.Error(), "cue_parse_failed", model.NoteParams{"detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
 		dir := filepath.Dir(cuePath)
 		j.SetTotal(len(sh.Tracks))
-		j.SetStageC("补标签", "按 cue 给 "+itoa(len(sh.Tracks))+" 个文件写标签并改名…", "cue_tag_start", map[string]any{"n": len(sh.Tracks)})
+		j.SetStageC("补标签", "按 cue 给 "+itoa(len(sh.Tracks))+" 个文件写标签并改名…", "cue_tag_start", model.NoteParams{"n": len(sh.Tracks)})
 
 		results, err := cue.TagAndRename(sh, dir, cue.TagOptions{
 			Progress:  func(i, n int, msg string) { j.Tick(i, msg) },
@@ -159,13 +160,13 @@ func (m *Manager) StartCueTag(cuePath string) *Job {
 		for _, r := range results {
 			if r.Err != "" {
 				failed++
-				j.LogP("warn", "第 "+itoa(r.No)+" 轨："+r.Err, "cue_tag_track_failed", map[string]any{"track": r.No, "detail": r.Err})
+				j.LogP("warn", "第 "+itoa(r.No)+" 轨："+r.Err, "cue_tag_track_failed", model.NoteParams{"track": r.No, "detail": r.Err})
 			}
 			if r.New != r.Old && r.Err == "" {
 				renamed++
 			}
 		}
-		sum := map[string]any{
+		sum := model.NoteParams{
 			"tracks": len(sh.Tracks), "renamed": renamed, "failed": failed,
 			"dir": dir, "album": sh.Album, "artist": sh.Artist,
 		}
@@ -173,23 +174,23 @@ func (m *Manager) StartCueTag(cuePath string) *Job {
 		if err != nil {
 			if errors.Is(err, cue.ErrCancelled) || j.Cancelled() {
 				j.LogC("warn", "已取消：已处理的文件保留，未再继续写标签", "cue_tag_cancelled")
-				j.SetStageC("已取消", "已取消，已处理 "+itoa(len(results))+" 轨", "cue_tag_cancelled", map[string]any{"n": len(results)})
+				j.SetStageC("已取消", "已取消，已处理 "+itoa(len(results))+" 轨", "cue_tag_cancelled", model.NoteParams{"n": len(results)})
 				j.SetStatus("cancelled")
 				return
 			}
-			j.LogP("error", err.Error(), "cue_tag_error", map[string]any{"n": len(results), "detail": err.Error()})
-			j.SetStageC("失败", "已处理 "+itoa(len(results))+" 轨后中断："+err.Error(), "cue_tag_failed", map[string]any{"n": len(results), "detail": err.Error()})
+			j.LogP("error", err.Error(), "cue_tag_error", model.NoteParams{"n": len(results), "detail": err.Error()})
+			j.SetStageC("失败", "已处理 "+itoa(len(results))+" 轨后中断："+err.Error(), "cue_tag_failed", model.NoteParams{"n": len(results), "detail": err.Error()})
 			j.SetStatus("error")
 			return
 		}
 		if failed > 0 {
 			j.SetStageC("完成（有失败）", "已处理 "+itoa(len(results))+" 轨，改名 "+itoa(renamed)+
-				" 个，失败 "+itoa(failed)+" 个；源文件都在原目录，失败原因见日志", "cue_tag_done_partial", map[string]any{"n": len(results), "renamed": renamed, "failed": failed})
+				" 个，失败 "+itoa(failed)+" 个；源文件都在原目录，失败原因见日志", "cue_tag_done_partial", model.NoteParams{"n": len(results), "renamed": renamed, "failed": failed})
 			j.SetStatus("done")
 			return
 		}
 		j.SetStageC("完成", "已给 "+itoa(len(results))+" 个文件补好标签并改名（改名 "+
-			itoa(renamed)+" 个）；文件仍在 "+dir+"，可在「预览整理」里按标签入库", "cue_tag_done", map[string]any{"n": len(results), "renamed": renamed, "dir": dir})
+			itoa(renamed)+" 个）；文件仍在 "+dir+"，可在「预览整理」里按标签入库", "cue_tag_done", model.NoteParams{"n": len(results), "renamed": renamed, "dir": dir})
 		j.SetStatus("done")
 	})
 	if out == nil {

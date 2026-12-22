@@ -70,11 +70,11 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 			res.Recs = model.TracksFromObj(recsObj)
 		}
 		if err := s.repo().SaveTracks(res.Recs, res.Bases); err != nil {
-			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), map[string]any{"detail": err.Error()})
+			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 			return
 		}
 		if err := s.App.SaveAlbumMeta(appReq, res, albumMetaSaveOptions(body)); err != nil {
-			WriteErrC(w, 500, "tags_saved_album_meta_failed", "标签已写入，但专辑元数据保存失败："+err.Error(), map[string]any{"detail": err.Error()})
+			WriteErrC(w, 500, "tags_saved_album_meta_failed", "标签已写入，但专辑元数据保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 			return
 		}
 	}

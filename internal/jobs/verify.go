@@ -176,7 +176,7 @@ func verifyLocalPrecheck(rec, cfg map[string]any, id, name, local string) (map[s
 }
 
 func verifyBase(id, name, status, detail string, sim float64, source string) map[string]any {
-	return map[string]any{"id": id, "name": name, "status": status, "detail": detail,
+	return model.NoteParams{"id": id, "name": name, "status": status, "detail": detail,
 		"sim": sim, "source": source}
 }
 

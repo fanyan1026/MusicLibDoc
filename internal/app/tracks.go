@@ -30,10 +30,19 @@ type FlagBatchParams struct {
 	Skipped int `json:"skipped"`
 }
 
+// FlagSkipped 是批量标记时单首曲目的跳过原因，字段保持旧 JSON 协议。
+type FlagSkipped struct {
+	ID           string          `json:"id"`
+	Name         string          `json:"name,omitempty"`
+	Reason       string          `json:"reason"`
+	ReasonCode   string          `json:"reason_code"`
+	ReasonParams *fix.FlagParams `json:"reason_params,omitempty"`
+}
+
 // FlagBatch 批量标记的结果：成功/跳过的明细与回显文案。
 type FlagBatch struct {
 	Tracks  []interface{}
-	Skipped []interface{}
+	Skipped []FlagSkipped
 	Msg     string
 	Code    string
 	Params  FlagBatchParams
@@ -88,13 +97,13 @@ func (s *Service) FlagTracks(ids []string, flag string, val, dryRun bool) (FlagB
 }
 
 // applyFlagBatch 逐条改标记，返回成功与跳过的明细以及待落盘记录和读取基线。
-func applyFlagBatch(repo library.TrackRepository, ids []string, flag string, val, dryRun bool) (tracks, skipped []interface{}, updated, updatedBases []model.Track) {
+func applyFlagBatch(repo library.TrackRepository, ids []string, flag string, val, dryRun bool) (tracks []interface{}, skipped []FlagSkipped, updated, updatedBases []model.Track) {
 	tracks = []interface{}{}
-	skipped = []interface{}{}
+	skipped = []FlagSkipped{}
 	for _, id := range ids {
 		baseTrack, found := repo.GetTrack(id)
 		if !found {
-			skipped = append(skipped, map[string]any{"id": id, "reason": "曲目不存在（可能还没扫描）", "reason_code": "track_not_found"})
+			skipped = append(skipped, FlagSkipped{ID: id, Reason: "曲目不存在（可能还没扫描）", ReasonCode: "track_not_found"})
 			continue
 		}
 		rec := baseTrack.Obj()
@@ -118,8 +127,8 @@ func applyFlagBatch(repo library.TrackRepository, ids []string, flag string, val
 			updatedBases = append(updatedBases, baseTrack)
 			tracks = append(tracks, rec)
 		} else {
-			skipped = append(skipped, map[string]any{"id": id, "name": core.Str(rec["name"]), "reason": msg, "reason_code": code,
-				"reason_params": params})
+			skipped = append(skipped, FlagSkipped{ID: id, Name: core.Str(rec["name"]), Reason: msg, ReasonCode: code,
+				ReasonParams: &params})
 		}
 	}
 	return tracks, skipped, updated, updatedBases

@@ -335,7 +335,7 @@ func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return
 	}
 	WriteJSON(w, 200, okResponse{OK: true})
@@ -357,7 +357,7 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 	}
 	cache := organize.LoadRegionCache()
 	if _, ok := cache[key]; !ok {
-		WriteErrC(w, 404, "region_artist_not_cached", "缓存里没有这位艺人："+strings.TrimSpace(core.Str(body["artist"])), map[string]any{"artist": strings.TrimSpace(core.Str(body["artist"]))})
+		WriteErrC(w, 404, "region_artist_not_cached", "缓存里没有这位艺人："+strings.TrimSpace(core.Str(body["artist"])), model.NoteParams{"artist": strings.TrimSpace(core.Str(body["artist"]))})
 		return
 	}
 	// 在锁内删，避免识别任务结束时用旧快照把刚删掉的条目写回来。
@@ -365,7 +365,7 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 		delete(cur, key)
 	})
 	if err != nil {
-		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return
 	}
 	// 本地清单里的艺人不在磁盘缓存里，删缓存不会让它消失：记进 regions.skip，
@@ -401,7 +401,7 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 			cfg["organize"] = org
 			return nil
 		}); err != nil {
-			WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), map[string]any{"detail": err.Error()})
+			WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 			return
 		}
 	}

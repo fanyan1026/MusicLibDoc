@@ -17,6 +17,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
@@ -522,22 +523,22 @@ func RestoreConfigBackup(source string) (string, error) {
 			return "", core.NewAppError("config_corrupt_backup_missing", "没有配置损坏备份", nil)
 		}
 	default:
-		return "", core.NewAppError("config_restore_source_unknown", "未知的恢复来源："+source, map[string]any{"source": source})
+		return "", core.NewAppError("config_restore_source_unknown", "未知的恢复来源："+source, model.NoteParams{"source": source})
 	}
 
 	b, err := os.ReadFile(src) // #nosec G304 -- src 只可能是 config.json.lastgood 或受控的 .corrupt 路径
 	if err != nil {
-		return "", core.NewAppError("config_restore_read_failed", "读取恢复源失败："+err.Error(), map[string]any{"detail": err.Error()})
+		return "", core.NewAppError("config_restore_read_failed", "读取恢复源失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	var parsed Obj
 	if err := json.Unmarshal(b, &parsed); err != nil {
-		return "", core.NewAppError("config_restore_invalid_json", "恢复源不是有效 JSON（"+filepath.Base(src)+"），请先手工修复后再恢复", map[string]any{"file": filepath.Base(src)})
+		return "", core.NewAppError("config_restore_invalid_json", "恢复源不是有效 JSON（"+filepath.Base(src)+"），请先手工修复后再恢复", model.NoteParams{"file": filepath.Base(src)})
 	}
 	if len(parsed) == 0 {
 		return "", core.NewAppError("config_restore_empty", "恢复源是空配置，已拒绝覆盖", nil)
 	}
 	if err := AtomicWriteMode(cfgPath(), string(b), 0o600); err != nil {
-		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), map[string]any{"detail": err.Error()})
+		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")

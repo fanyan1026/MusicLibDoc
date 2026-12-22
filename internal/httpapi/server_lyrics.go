@@ -320,7 +320,7 @@ func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	raw, err := os.ReadFile(target) // #nosec G304 G703 -- 前面 TrackLrcPathOK(rec) 已校验歌词路径在授权音乐目录内
 	if err != nil {
-		err = core.NewDetailError("lrc_read_io", err, map[string]any{"path": filepath.Base(target), "detail": err.Error()})
+		err = core.NewDetailError("lrc_read_io", err, model.NoteParams{"path": filepath.Base(target), "detail": err.Error()})
 		WriteErrC(w, 500, "lyrics_read_failed", "读取歌词失败："+err.Error(), causeDetail(err))
 		return
 	}

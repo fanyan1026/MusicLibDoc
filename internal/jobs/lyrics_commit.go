@@ -17,7 +17,7 @@ import (
 type LyricConfig = model.LyricConfig
 
 func lyricConfigToObj(c LyricConfig) map[string]any {
-	return map[string]any{"bi": c.Bi, "write_instrumental_lrc": c.WriteInstrumentalLRC}
+	return model.NoteParams{"bi": c.Bi, "write_instrumental_lrc": c.WriteInstrumentalLRC}
 }
 
 // LyricCommit 是一次歌词写入后的落库参数。

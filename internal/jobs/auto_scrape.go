@@ -49,7 +49,7 @@ func (m *Manager) RunAutoScrapeCycle() {
 	}
 	if !waitJobWithManager(m, autoJob, autoScrapeCycleWait) {
 		msg := fmt.Sprintf("全自动整理超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
-		setAutoScrapeState("auto_error", msg, autoStatePart("auto_cycle_timeout", msg, map[string]any{"hours": int(autoScrapeCycleWait / time.Hour)}))
+		setAutoScrapeState("auto_error", msg, autoStatePart("auto_cycle_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
 		return
 	}
 	autoScrapeReport(autoJob, candidates)
@@ -65,7 +65,7 @@ func (m *Manager) autoScrapePhaseScan() bool {
 	}
 	if !waitJobWithManager(m, scanJob, autoScrapeScanWait) {
 		msg := fmt.Sprintf("扫描超过 %d 分钟没有完成，已终止", int(autoScrapeScanWait/time.Minute))
-		setAutoScrapeState("scan_error", msg, autoStatePart("auto_scan_timeout", msg, map[string]any{"minutes": int(autoScrapeScanWait / time.Minute)}))
+		setAutoScrapeState("scan_error", msg, autoStatePart("auto_scan_timeout", msg, model.NoteParams{"minutes": int(autoScrapeScanWait / time.Minute)}))
 		return false
 	}
 	return true
@@ -117,7 +117,7 @@ func (m *Manager) autoScrapeStart(cfg map[string]any, candidates []string) *Job 
 		// tag_fix 尊重全局设置 tag_write（默认 false）。用户在设置页开了就自动写 tag。
 		TagFix:   boolRef(store.CfgBool(cfg, "tag_write")),
 		FillMeta: boolRef(true), Title: title,
-		TitleCode: "auto_scrape_job", TitleParams: autoTitleParams(map[string]any{"n": len(candidates)}),
+		TitleCode: "auto_scrape_job", TitleParams: autoTitleParams(model.NoteParams{"n": len(candidates)}),
 	}, title)
 	if j == nil {
 		msg := "已有全自动或扫描任务在进行，本轮跳过"
@@ -168,7 +168,7 @@ func autoScrapeDone(j *Job, candidates []string, view model.JobSnapshot, jobPart
 	}
 	if saveFailed > 0 {
 		msg := fmt.Sprintf("曲库保存失败 %d 首，本轮不记账，下一轮重试", saveFailed)
-		parts = append(parts, autoStatePart("auto_save_failed", msg, map[string]any{"n": saveFailed}))
+		parts = append(parts, autoStatePart("auto_save_failed", msg, model.NoteParams{"n": saveFailed}))
 		return "error", msg + "；" + s, appendPart(parts, jobPart)
 	}
 	if err := markAutoResult(completedAutoIDs(j, candidates)); err != nil {
@@ -179,7 +179,7 @@ func autoScrapeDone(j *Job, candidates []string, view model.JobSnapshot, jobPart
 	// 仍会按 try 计数重试，这里给用户一个「完成几首」的口径。
 	if done := autoDoneIDs(j); len(done) > 0 && len(done) < len(completedAutoIDs(j, candidates)) {
 		msg := fmt.Sprintf("完成 %d 首，其余仍待处理", len(done))
-		parts = append(parts, autoStatePart("auto_done_partial", msg, map[string]any{"n": len(done)}))
+		parts = append(parts, autoStatePart("auto_done_partial", msg, model.NoteParams{"n": len(done)}))
 		return st, msg + "；" + s, appendPart(parts, jobPart)
 	}
 	// 正常完成：摘要里的范围/阶段/计数都在任务消息码里，直接复用，
@@ -202,7 +202,7 @@ func jobMessagePart(view model.JobSnapshot) map[string]any {
 	if code == "" {
 		return nil
 	}
-	return map[string]any{"code": code, "params": core.CloneObj(view.MessageParams), "message": view.Message}
+	return model.NoteParams{"code": code, "params": core.CloneObj(view.MessageParams), "message": view.Message}
 }
 
 // markAutoResult 只把已经不再缺歌词/不再有问题的曲目记为完成；仍然有问题的曲目
@@ -357,7 +357,7 @@ func autoStatePart(code, message string, params map[string]any) map[string]any {
 	if code == "" {
 		return nil
 	}
-	return map[string]any{"code": code, "params": core.CloneObj(params), "message": message}
+	return model.NoteParams{"code": code, "params": core.CloneObj(params), "message": message}
 }
 
 // setAutoScrapeState 落盘状态与逐段摘要。parts 为空时清掉上一轮的段，
@@ -376,7 +376,7 @@ func setAutoScrapeState(status, summary string, parts ...map[string]any) {
 	err := store.UpdateConfig(func(cfg map[string]any) error {
 		a, _ := cfg["auto_scrape"].(map[string]any)
 		if a == nil {
-			a = map[string]any{}
+			a = model.NoteParams{}
 		}
 		a["last_run"] = now.Unix()
 		a["last_status"] = status
@@ -532,7 +532,7 @@ func (m *Manager) AutoScrapeSnapshot() AutoScrapeSnapshot {
 	cfg := store.LoadConfig()
 	a, _ := cfg["auto_scrape"].(map[string]any)
 	if a == nil {
-		a = map[string]any{}
+		a = model.NoteParams{}
 	}
 	out := AutoScrapeSnapshot{
 		Enabled:     core.Truthy(a["enabled"]),
@@ -546,7 +546,7 @@ func (m *Manager) AutoScrapeSnapshot() AutoScrapeSnapshot {
 	// 走一次 CloneObj 深拷贝：config 缓存里的切片被多个读方共享，快照会每秒
 	// 被序列化，不能把可变容器直接交出去。
 	if list := core.AsList(a["last_summary_parts"]); len(list) > 0 {
-		if cp := core.CloneObj(map[string]any{"parts": list}); cp != nil {
+		if cp := core.CloneObj(model.NoteParams{"parts": list}); cp != nil {
 			out.LastSummaryParts, _ = cp["parts"].([]interface{})
 		}
 	}

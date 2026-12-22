@@ -64,7 +64,7 @@ func (m *Manager) StartResolve(req ResolveRequest, title string) *Job {
 		matched, failed, failedItems := albummeta.ResolveAlbumsEx(cfg, ids, force,
 			func(done, total int) {
 				j.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
-					"lyrics_album_match_progress", map[string]any{"done": done, "total": total})
+					"lyrics_album_match_progress", model.NoteParams{"done": done, "total": total})
 			},
 			func() bool { return j.Cancelled() },
 			func(albumID string, meta map[string]any) {
@@ -72,14 +72,14 @@ func (m *Manager) StartResolve(req ResolveRequest, title string) *Job {
 			})
 		j.Tick(len(ids), "")
 		if j.Cancelled() {
-			j.SetSummary(map[string]any{"matched": len(matched), "failed": len(failed), "cancelled": true})
+			j.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed), "cancelled": true})
 			j.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
 			j.SetStatus("cancelled")
 			return
 		}
 		j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)),
-			"resolve_result", map[string]any{"ok": len(matched), "bad": len(failed)})
-		j.SetSummary(map[string]any{"matched": len(matched), "failed": len(failed),
+			"resolve_result", model.NoteParams{"ok": len(matched), "bad": len(failed)})
+		j.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed),
 			"items": matched, "failed_detail": failed, "failed_detail_items": failedItems})
 		j.SetStatus("done")
 	})
@@ -106,7 +106,7 @@ func (m *Manager) StartCandidates(req CandidatesRequest, title string) *Job {
 		if err != nil {
 			params := core.DetailParams(err)
 			j.SetStageC("失败", err.Error(), "candidates_error", params)
-			j.SetSummary(map[string]any{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
+			j.SetSummary(model.NoteParams{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
 			j.LogP("error", err.Error(), "candidates_error", params)
 			j.SetStatus("error")
 			return
@@ -170,7 +170,7 @@ func (m *Manager) StartAlbumPreview(req AlbumPreviewRequest, title string) *Job 
 		if err != nil {
 			params := core.DetailParams(err)
 			j.SetStageC("失败", err.Error(), "album_preview_error", params)
-			j.SetSummary(map[string]any{"error": err.Error(), "error_code": "album_preview_error", "error_params": params})
+			j.SetSummary(model.NoteParams{"error": err.Error(), "error_code": "album_preview_error", "error_params": params})
 			j.LogP("error", err.Error(), "album_preview_error", params)
 			j.SetStatus("error")
 			return
@@ -245,14 +245,14 @@ func (r *verifyRun) resolveTargets() bool {
 		if len(targets) == 0 {
 			// 与下载一致：显式给了专辑却找不到曲目，直接报错，不回退全库。
 			r.j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
-			r.j.SetSummary(map[string]any{"error": "album_ids 没有对应曲目", "album_ids": r.albumIDs})
+			r.j.SetSummary(model.NoteParams{"error": "album_ids 没有对应曲目", "album_ids": r.albumIDs})
 			r.j.SetStatus("error")
 			return false
 		}
 	}
 	if len(targets) == 0 && r.hadIDs {
 		r.j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库", "selection_tracks_missing", nil)
-		r.j.SetSummary(map[string]any{"error": "ids 没有对应曲目"})
+		r.j.SetSummary(model.NoteParams{"error": "ids 没有对应曲目"})
 		r.j.SetStatus("error")
 		return false
 	}
@@ -313,7 +313,7 @@ func (r *verifyRun) verifyOne(i int, id string) {
 	r.pending = append(r.pending, model.TrackFromObj(rec))
 	r.pendingBase = append(r.pendingBase, model.TrackFromObj(base))
 	if detail := core.Str(res["detail"]); i%5 == 0 && detail != "" {
-		r.j.LogP("info", name+"："+detail, "verify_item", map[string]any{"name": name, "detail": detail})
+		r.j.LogP("info", name+"："+detail, "verify_item", model.NoteParams{"name": name, "detail": detail})
 	}
 }
 
@@ -347,12 +347,12 @@ func (r *verifyRun) applyResult(rec, res map[string]any) {
 			level = "medium"
 		}
 		scan.AddIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
-			map[string]any{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
+			model.NoteParams{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
 				"source": core.Str(res["source"])})
 	} else {
 		scan.RecomputeStatus(rec)
 	}
-	rec["verify"] = map[string]any{"status": status, "sim": mathRound(core.NumOr(res["sim"], 0), 3),
+	rec["verify"] = model.NoteParams{"status": status, "sim": mathRound(core.NumOr(res["sim"], 0), 3),
 		"source": core.Str(res["source"]), "detail": detail, "at": time.Now().Unix(),
 		"rules": scan.RulesVer, "sig": fix.FileSig(core.Str(rec["lrc_path"]))}
 }
@@ -365,7 +365,7 @@ func (r *verifyRun) flushPending() {
 	if err := saveTracks(r.j.tracks(), r.pending, r.pendingBase); err != nil {
 		r.saveFailed += len(r.pending)
 		r.j.LogP("error", fmt.Sprintf("核对结果：%d 首曲库保存失败：%s", len(r.pending), err.Error()),
-			"verify_save_failed", map[string]any{"n": len(r.pending), "detail": err.Error()})
+			"verify_save_failed", model.NoteParams{"n": len(r.pending), "detail": err.Error()})
 	}
 	r.pending = nil
 	r.pendingBase = nil
@@ -377,12 +377,12 @@ func (r *verifyRun) finish() {
 	r.summarize(false)
 	r.j.SetStageC("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
 		r.good, r.warn, r.wrong, r.unknown, r.skippedNoLRC), "lyrics_verify_done",
-		map[string]any{"good": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown, "skipped": r.skippedNoLRC})
+		model.NoteParams{"good": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown, "skipped": r.skippedNoLRC})
 	r.j.SetStatus("done")
 }
 
 func (r *verifyRun) summarize(cancelled bool) {
-	s := map[string]any{"ok": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown,
+	s := model.NoteParams{"ok": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown,
 		"this_run": r.good + r.warn + r.wrong + r.unknown, "count": r.wrong, "skipped": r.skippedOld,
 		"reused":        r.reused,
 		"skipped_count": r.skippedOld, "skipped_no_lrc": r.skippedNoLRC, "save_failed": r.saveFailed,

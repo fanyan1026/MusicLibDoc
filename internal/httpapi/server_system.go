@@ -177,7 +177,7 @@ func saveConfigPatch(w http.ResponseWriter, patch map[string]any, portChanged bo
 	defer portConfigMu.Unlock()
 	tmp, err := configStagePort(portVal)
 	if err != nil {
-		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return false, nil
 	}
 	applied, warns := configApplyPatch(w, patch)
@@ -199,7 +199,7 @@ func configParsePort(w http.ResponseWriter, body map[string]any) (changed bool, 
 	}
 	port = int(core.NumOr(v, 0))
 	if port < 1 || port > 65535 {
-		WriteErrC(w, 400, "port_range_invalid", "端口范围 1-65535", map[string]any{"min": 1, "max": 65535})
+		WriteErrC(w, 400, "port_range_invalid", "端口范围 1-65535", model.NoteParams{"min": 1, "max": 65535})
 		return false, 0, false
 	}
 	return true, port, true
@@ -256,7 +256,7 @@ func configValidateMusicDirs(w http.ResponseWriter, body map[string]any) bool {
 	// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
 	// 这里兜一层：已有目录的情况下不允许提交空列表。
 	if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {
-		WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前已配置 "+fmt.Sprint(len(curDirs))+" 个目录）", map[string]any{"count": len(curDirs)})
+		WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前已配置 "+fmt.Sprint(len(curDirs))+" 个目录）", model.NoteParams{"count": len(curDirs)})
 		return false
 	}
 	for _, p := range curDirs {
@@ -268,7 +268,7 @@ func configValidateMusicDirs(w http.ResponseWriter, body map[string]any) bool {
 			continue
 		}
 		if !store.ValidMusicDir(p) {
-			WriteErrC(w, 400, "music_dir_invalid", "音乐目录不存在或不是绝对路径："+p, map[string]any{"path": p})
+			WriteErrC(w, 400, "music_dir_invalid", "音乐目录不存在或不是绝对路径："+p, model.NoteParams{"path": p})
 			return false
 		}
 	}

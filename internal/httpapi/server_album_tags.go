@@ -67,7 +67,7 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	if !req.dryRun && len(recs) > 0 {
 		if err := s.repo().SaveTracks(model.TracksFromObj(recs), res.Bases); err != nil {
-			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), map[string]any{"detail": err.Error()})
+			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 			return
 		}
 		// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，

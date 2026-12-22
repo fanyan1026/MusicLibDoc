@@ -14,6 +14,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -59,7 +60,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fi.IsDir() {
-		WriteErrC(w, 404, "audio_is_directory", "音频文件不存在（库内路径指向目录）："+filepath.Base(path), map[string]any{"name": filepath.Base(path)})
+		WriteErrC(w, 404, "audio_is_directory", "音频文件不存在（库内路径指向目录）："+filepath.Base(path), model.NoteParams{"name": filepath.Base(path)})
 		return
 	}
 	ServeAudio(w, r, path)
@@ -79,9 +80,9 @@ func writeAudioStatError(w http.ResponseWriter, r *http.Request, path string, er
 		return
 	}
 	if denied {
-		WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", map[string]any{"path": path})
+		WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", model.NoteParams{"path": path})
 	} else {
-		WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", map[string]any{"path": path})
+		WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", model.NoteParams{"path": path})
 	}
 }
 
@@ -266,7 +267,7 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, map[string]any{"ok": true, "removed": removed, "failed": failed,
 		"stat_failed": statFailed, "bytes": freed, "message": msg,
 		"message_code": code,
-		"message_params": map[string]any{"removed": removed, "size": playback.HumanBytes(freed),
+		"message_params": model.NoteParams{"removed": removed, "size": playback.HumanBytes(freed),
 			"failed": failed, "stat_failed": statFailed}})
 }
 
@@ -318,7 +319,7 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 	}
 	WriteJSON(w, 200, map[string]any{"ok": true, "files": files, "bytes": size, "skipped": skipped, "failed": failed, "message": msg,
 		"message_code":   code,
-		"message_params": map[string]any{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}})
+		"message_params": model.NoteParams{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}})
 }
 
 // registerMediaRoutes routes: 音频流、封面、播放缓存与封面 GC。

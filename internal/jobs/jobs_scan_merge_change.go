@@ -303,7 +303,7 @@ func carryAutoStateTracks(next, prev []model.Track) []model.Track {
 		if info, ok := losslessInfoFromObj(old.Extra["lossless"]); ok {
 			no["lossless"] = info.toObj()
 			if info.Level == "fake" {
-				scan.AddIssue(no, "fake_lossless", "major", info.issueDetail(), "", map[string]any{"cutoff_hz": info.CutoffHz})
+				scan.AddIssue(no, "fake_lossless", "major", info.issueDetail(), "", model.NoteParams{"cutoff_hz": info.CutoffHz})
 			}
 		}
 		next[i] = model.TrackFromObj(no)

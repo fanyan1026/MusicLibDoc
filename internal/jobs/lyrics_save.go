@@ -27,20 +27,20 @@ func ApplyLyricSave(j *Job, id string, rec, base model.Track, hit *core.Candidat
 		j.SetStatus("error")
 		return
 	}
-	j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行", rec.Name, hit.Source, lines), "lrc_written", map[string]any{"name": rec.Name, "source": hit.Source, "lines": lines})
+	j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行", rec.Name, hit.Source, lines), "lrc_written", model.NoteParams{"name": rec.Name, "source": hit.Source, "lines": lines})
 	if !dryRun {
 		// 歌词已经换成别的候选，来源标记必须跟着换：它记录的正是「当前这份正文
 		// 有没有合入平台官方译文」。沿用上一份歌词的结论，会把换进来的原词当成
 		// 「有官方译文」的强证据，一键整理就会按译文格式改写原词。
 		trans := hit.Trans
 		if _, err := CommitLyrics(LyricCommit{Track: model.TrackFromObj(raw), Base: base, Path: path, Config: cfg, SetTrans: &trans, Repo: j.tracks()}); err != nil {
-			j.LogP("error", "歌词文件已写入，但曲库保存失败："+err.Error(), "lrc_db_save_failed", map[string]any{"detail": err.Error()})
-			j.SetSummary(map[string]any{"error": "歌词文件已写入，但曲库保存失败"})
+			j.LogP("error", "歌词文件已写入，但曲库保存失败："+err.Error(), "lrc_db_save_failed", model.NoteParams{"detail": err.Error()})
+			j.SetSummary(model.NoteParams{"error": "歌词文件已写入，但曲库保存失败"})
 			j.SetStatus("error")
 			return
 		}
 	}
-	j.SetSummary(map[string]any{"applied": []interface{}{map[string]any{"id": id, "name": rec.Name,
+	j.SetSummary(model.NoteParams{"applied": []interface{}{model.NoteParams{"id": id, "name": rec.Name,
 		"details": fmt.Sprintf("%s → %d 行", hit.Source, lines)}}})
 	j.Tick(1, "")
 	j.SetStage("完成", fmt.Sprintf("已写入 %d 行", lines))
@@ -56,8 +56,8 @@ func ApplyNoTimelineLyric(j *Job, id string, rec, base model.Track, dryRun bool,
 		// 换成占位歌词后，原来的「有官方译文」不再成立：来源标记跟着清掉，
 		// 否则下次扫描会拿它当依据，把占位歌词误报成双语未整理。
 		if _, err := CommitLyrics(LyricCommit{Track: model.TrackFromObj(raw), Base: base, Config: cfg, ClearTrans: true, Repo: j.tracks()}); err != nil {
-			j.LogP("error", "占位歌词已写入，但曲库保存失败："+err.Error(), "lrc_placeholder_db_save_failed", map[string]any{"detail": err.Error()})
-			j.SetSummary(map[string]any{"error": "占位歌词已写入，但曲库保存失败"})
+			j.LogP("error", "占位歌词已写入，但曲库保存失败："+err.Error(), "lrc_placeholder_db_save_failed", model.NoteParams{"detail": err.Error()})
+			j.SetSummary(model.NoteParams{"error": "占位歌词已写入，但曲库保存失败"})
 			j.SetStatus("error")
 			return
 		}
@@ -67,13 +67,13 @@ func ApplyNoTimelineLyric(j *Job, id string, rec, base model.Track, dryRun bool,
 		logCode = "inst_write_failed"
 	}
 	j.LogP("warn", fmt.Sprintf("%s：%s", rec.Name, msg), logCode,
-		map[string]any{"name": rec.Name})
-	j.SetSummary(map[string]any{"applied": []interface{}{map[string]any{
+		model.NoteParams{"name": rec.Name})
+	j.SetSummary(model.NoteParams{"applied": []interface{}{model.NoteParams{
 		"id": id, "name": rec.Name,
 		// details 是中文兜底（旧前端）；带 reason_code 时新前端按码本地化。
 		"details":     "候选没有时间轴，已按纯音乐处理",
 		"reason_code": code, "reason_params": params}}})
 	j.Tick(1, "")
-	j.SetStageC("完成", "候选没有时间轴，已按纯音乐处理", "lrc_no_timeline_instrumental", map[string]any{})
+	j.SetStageC("完成", "候选没有时间轴，已按纯音乐处理", "lrc_no_timeline_instrumental", model.NoteParams{})
 	j.SetStatus("done")
 }

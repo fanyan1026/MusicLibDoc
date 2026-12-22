@@ -189,7 +189,7 @@ func (s *Server) handleAlbumName(w http.ResponseWriter, r *http.Request) {
 	}
 	meta := albummeta.BuildAlbumNameMeta(albumNameInputFromBody(body))
 	if err := albummeta.SaveAlbumMeta(albumID, meta); err != nil {
-		WriteErrC(w, 500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return
 	}
 	ids := s.manager().TrackIDsInAlbum(albumID)
@@ -240,7 +240,7 @@ func (s *Server) handleAlbumUnmatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := albummeta.DeleteAlbumMeta(ids...); err != nil {
-		WriteErrC(w, 500, "unmatch_failed", "取消匹配失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 500, "unmatch_failed", "取消匹配失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return
 	}
 	WriteJSON(w, 200, map[string]any{"ok": true, "count": len(ids)})

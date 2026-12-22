@@ -94,14 +94,14 @@ func (d *downloadRun) prepare() bool {
 		if len(d.targets) == 0 {
 			// 显式给了专辑却找不到曲目，必须报错；绝不能回退成全库缺歌词。
 			d.j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
-			d.j.SetSummary(map[string]any{"error": "album_ids 没有对应曲目", "album_ids": d.albumIDs})
+			d.j.SetSummary(model.NoteParams{"error": "album_ids 没有对应曲目", "album_ids": d.albumIDs})
 			d.j.SetStatus("error")
 			return false
 		}
 	}
 	if len(d.targets) == 0 && d.hadIDs {
 		d.j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库", "selection_tracks_missing", nil)
-		d.j.SetSummary(map[string]any{"error": "ids 没有对应曲目"})
+		d.j.SetSummary(model.NoteParams{"error": "ids 没有对应曲目"})
 		d.j.SetStatus("error")
 		return false
 	}
@@ -123,7 +123,7 @@ func (d *downloadRun) flushPending() {
 	}
 	if err := saveTracks(d.j.tracks(), d.pendingFresh, d.pendingBase); err != nil {
 		d.j.LogP("error", fmt.Sprintf("下载结果：%d 首曲库保存失败：%s", len(d.pendingFresh), err.Error()),
-			"lyrics_save_failed", map[string]any{"n": len(d.pendingFresh), "detail": err.Error()})
+			"lyrics_save_failed", model.NoteParams{"n": len(d.pendingFresh), "detail": err.Error()})
 		for _, row := range d.pendingDownloaded {
 			d.fail(jobIssueItem{ID: row.ID, Reason: "歌词已写入，但曲库保存失败", ReasonCode: "lyrics_saved_index_failed"})
 		}
@@ -140,7 +140,7 @@ func (d *downloadRun) flushPending() {
 
 func (d *downloadRun) cancel() {
 	d.flushPending()
-	d.j.SetSummary(map[string]any{"downloaded": downloadParams(d.downloaded), "skipped": issueParams(d.skipped),
+	d.j.SetSummary(model.NoteParams{"downloaded": downloadParams(d.downloaded), "skipped": issueParams(d.skipped),
 		"failed": issueParams(d.failed), "dry_run": d.dryRun, "mode": d.mode, "cancelled": true})
 	d.j.SetStatus("cancelled")
 }
@@ -207,20 +207,20 @@ func (d *downloadRun) fetchAndWrite(rec map[string]any, id string, base map[stri
 		d.fail(jobIssueItem{ID: id, Reason: "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
 			ReasonCode: "platform_lyrics_failed", ReasonParams: core.DetailParams(pr.Err)})
 		d.j.LogP("warn", name+"：平台取词失败，可重试："+pr.Err.Error(),
-			"lyrics_platform_failed", map[string]any{"name": name, "detail": pr.Err.Error()})
+			"lyrics_platform_failed", model.NoteParams{"name": name, "detail": pr.Err.Error()})
 		return
 	}
 	if pr == nil || pr.Text == "" {
 		d.skip(jobIssueItem{ID: id, Reason: "没有匹配够好的候选", ReasonCode: "no_good_candidate"})
 		d.j.LogP("info", name+"：没有匹配够好的候选",
-			"lyrics_no_candidate", map[string]any{"name": name})
+			"lyrics_no_candidate", model.NoteParams{"name": name})
 		return
 	}
 	path, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, d.dryRun, d.lyricOpt)
 	if err != nil {
 		d.fail(jobIssueItem{ID: id, Reason: err.Error(), ReasonParams: core.DetailParams(err)})
 		d.j.LogP("error", name+"："+err.Error(),
-			"lyrics_write_failed", map[string]any{"name": name, "detail": err.Error()})
+			"lyrics_write_failed", model.NoteParams{"name": name, "detail": err.Error()})
 		return
 	}
 	// 摘要里只放 id/名字/来源/行数/评分：歌词正文动辄几十 KB，
@@ -243,7 +243,7 @@ func (d *downloadRun) fetchAndWrite(rec map[string]any, id string, base map[stri
 		d.j.EmitItem(EventDone, model.NoteParams(row.toParams()))
 	}
 	d.j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行（评分 %.0f，%s）", name, pr.Cand.Source, lines, pr.Score, pr.How),
-		"lyrics_written", map[string]any{"name": name, "source": pr.Cand.Source, "lines": lines, "score": pr.Score, "how": pr.How})
+		"lyrics_written", model.NoteParams{"name": name, "source": pr.Cand.Source, "lines": lines, "score": pr.Score, "how": pr.How})
 }
 
 // skip / fail 把逐项结果同时记进 summary 与事件流，保持两处口径同源。
@@ -259,8 +259,8 @@ func (d *downloadRun) fail(row jobIssueItem) {
 
 func (d *downloadRun) finish() {
 	d.flushPending()
-	d.j.SetSummary(map[string]any{"downloaded": downloadParams(d.downloaded), "skipped": issueParams(d.skipped),
+	d.j.SetSummary(model.NoteParams{"downloaded": downloadParams(d.downloaded), "skipped": issueParams(d.skipped),
 		"failed": issueParams(d.failed), "dry_run": d.dryRun, "mode": d.mode})
-	d.j.SetStageC("完成", fmt.Sprintf("写入 %d 首，跳过 %d，失败 %d", len(d.downloaded), len(d.skipped), len(d.failed)), "lyrics_download_done", map[string]any{"n": len(d.downloaded), "skipped": len(d.skipped), "failed": len(d.failed)})
+	d.j.SetStageC("完成", fmt.Sprintf("写入 %d 首，跳过 %d，失败 %d", len(d.downloaded), len(d.skipped), len(d.failed)), "lyrics_download_done", model.NoteParams{"n": len(d.downloaded), "skipped": len(d.skipped), "failed": len(d.failed)})
 	d.j.SetStatus("done")
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -64,7 +65,7 @@ func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, app.ErrTrackNotFound):
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 	case err != nil:
-		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	case !accepted:
 		if params.Empty() {
 			WriteErrC(w, 400, code, msg, nil)
@@ -95,9 +96,9 @@ func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 	res, err := s.App.FlagTracks(ids, flag, val, dryRun)
 	switch {
 	case errors.Is(err, app.ErrUnsupportedFlag):
-		WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, map[string]any{"flag": flag})
+		WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, model.NoteParams{"flag": flag})
 	case err != nil:
-		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	default:
 		WriteJSON(w, 200, map[string]any{"ok": true, "message": res.Msg, "tracks": res.Tracks, "skipped": res.Skipped,
 			"message_code": res.Code, "message_params": res.Params})

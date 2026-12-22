@@ -98,10 +98,10 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		org, _ := cfg["organize"].(map[string]any)
 		inbox := core.Str(org["inbox"])
 		if GatewayViewer(r) {
-			WriteErrC(w, 500, "organize_preview_failed", "整理预览失败", map[string]any{"dir": viewerPath(r, inbox)})
+			WriteErrC(w, 500, "organize_preview_failed", "整理预览失败", model.NoteParams{"dir": viewerPath(r, inbox)})
 			return
 		}
-		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), map[string]any{"dir": inbox, "detail": err.Error()})
+		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), model.NoteParams{"dir": inbox, "detail": err.Error()})
 		return
 	}
 

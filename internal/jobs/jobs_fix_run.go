@@ -108,13 +108,13 @@ func (r *fixRun) prepare() bool {
 		// 指定动作但没给曲目 ID 时，旧逻辑会把它当成“全库执行”。
 		// 重命名音频这类动作一旦全库跑，代价太大且难以撤销，直接拒绝。
 		r.j.SetStageC("失败", "指定修复动作时必须同时提供曲目 ID", "fix_ids_required", nil)
-		r.j.SetSummary(map[string]any{"error": "actions 缺少 ids"})
+		r.j.SetSummary(model.NoteParams{"error": "actions 缺少 ids"})
 		r.j.SetStatus("error")
 		return false
 	}
 	if len(r.targets) == 0 && r.hadIDs {
 		r.j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止", "fix_selection_missing", nil)
-		r.j.SetSummary(map[string]any{"error": "ids 没有对应曲目"})
+		r.j.SetSummary(model.NoteParams{"error": "ids 没有对应曲目"})
 		r.j.SetStatus("error")
 		return false
 	}
@@ -148,17 +148,17 @@ func (r *fixRun) flushPending() {
 // reportSaveFailure 处理整批保存失败：尽量回滚改名，并把这批全计入 failed。
 func (r *fixRun) reportSaveFailure(err error) {
 	r.j.LogP("error", fmt.Sprintf("修复结果：%d 首曲库保存失败：%s", len(r.pendingFresh), err.Error()),
-		"fix_save_failed", map[string]any{"n": len(r.pendingFresh), "detail": err.Error()})
+		"fix_save_failed", model.NoteParams{"n": len(r.pendingFresh), "detail": err.Error()})
 	// 改名动作在写库之前就动了磁盘：不把文件搬回去，曲库会指向一个
 	// 已不存在的旧路径，下次扫描按新路径重建记录，人工标记全丢。
 	rolled, notRolled := r.rollbackRenamed()
 	if rolled > 0 {
 		r.j.LogP("warn", fmt.Sprintf("曲库保存失败，已把 %d 首改名的文件搬回原位", rolled),
-			"fix_rollback_ok", map[string]any{"n": rolled})
+			"fix_rollback_ok", model.NoteParams{"n": rolled})
 	}
 	if notRolled > 0 {
 		r.j.LogP("error", fmt.Sprintf("%d 首改名回滚失败，文件可能已不在曲库记录的旧路径上，请手动核对", notRolled),
-			"fix_rollback_fail", map[string]any{"n": notRolled})
+			"fix_rollback_fail", model.NoteParams{"n": notRolled})
 	}
 	for _, row := range r.pendingApplied {
 		reason := "曲库保存失败"
@@ -189,7 +189,7 @@ func (r *fixRun) rollbackRenamed() (rolled, notRolled int) {
 // cancel 取消时也要先落盘，避免已写入的标签/改名没有登记进曲库。
 func (r *fixRun) cancel() {
 	r.flushPending()
-	r.j.SetSummary(map[string]any{"applied": doneParams(r.applied), "skipped": issueParams(r.skipped),
+	r.j.SetSummary(model.NoteParams{"applied": doneParams(r.applied), "skipped": issueParams(r.skipped),
 		"failed": issueParams(r.failed), "dry_run": r.dryRun, "cancelled": true})
 	r.j.SetStatus("cancelled")
 }
@@ -224,7 +224,7 @@ func (r *fixRun) runItem(i int, id string) {
 	}
 	detailText := strings.Join(details, "；")
 	r.j.LogP("info", core.Str(rec["name"])+"："+detailText,
-		"fix_item_done", map[string]any{"name": core.Str(rec["name"]), "details": detailText})
+		"fix_item_done", model.NoteParams{"name": core.Str(rec["name"]), "details": detailText})
 	row := jobDoneItem{ID: id, Name: core.Str(rec["name"]), Details: detailText}
 	r.commitItem(rec, base, row)
 }
@@ -322,7 +322,7 @@ func (r *fixRun) runOneAction(rec map[string]any, id string, a string) (string, 
 		// 动作检查后确认本来就是目标状态，没有写入任何东西。
 		// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
 		r.j.LogP("info", fmt.Sprintf("%s · %s：无需修改，已跳过", name, label),
-			"fix_item_skip", map[string]any{"name": name, "action": label, "action_code": a})
+			"fix_item_skip", model.NoteParams{"name": name, "action": label, "action_code": a})
 		r.skip(jobIssueItem{ID: id, Action: a, Reason: "无需修改", ReasonCode: "no_change"})
 		return "", "skip"
 	}
@@ -332,11 +332,11 @@ func (r *fixRun) runOneAction(rec map[string]any, id string, a string) (string, 
 		err = storage.WrapDirWriteError(err, core.Str(rec["path"]))
 		if r.dryRun {
 			r.j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
-				"fix_item_precheck_warn", map[string]any{"name": name, "action": label, "action_code": a, "detail": err.Error()})
+				"fix_item_precheck_warn", model.NoteParams{"name": name, "action": label, "action_code": a, "detail": err.Error()})
 			r.skip(jobIssueItem{ID: id, Action: a, Reason: err.Error(), ReasonParams: core.DetailParams(err)})
 		} else {
 			r.j.LogP("error", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
-				"fix_item_error", map[string]any{"name": name, "action": label, "action_code": a, "detail": err.Error()})
+				"fix_item_error", model.NoteParams{"name": name, "action": label, "action_code": a, "detail": err.Error()})
 			r.fail(jobIssueItem{ID: id, Action: a, Reason: err.Error(), ReasonParams: core.DetailParams(err)})
 		}
 		return "", "fail"
@@ -353,7 +353,7 @@ func issueForAction(rec map[string]any, a string) map[string]any {
 			return is
 		}
 	}
-	return map[string]any{}
+	return model.NoteParams{}
 }
 
 // commitItem 把本次动作结果并入批次；正式模式还要按新状态复检曲目。
@@ -387,7 +387,7 @@ func (r *fixRun) fail(row jobIssueItem) {
 // finish 落盘并写任务结论。
 func (r *fixRun) finish() {
 	r.flushPending()
-	r.j.SetSummary(map[string]any{"applied": doneParams(r.applied), "skipped": issueParams(r.skipped),
+	r.j.SetSummary(model.NoteParams{"applied": doneParams(r.applied), "skipped": issueParams(r.skipped),
 		"failed": issueParams(r.failed), "dry_run": r.dryRun})
 	msg := fmt.Sprintf("已处理 %d 首", len(r.applied))
 	if len(r.failed) > 0 {
@@ -403,7 +403,7 @@ func (r *fixRun) finish() {
 	if r.dryRun {
 		code = "fix_precheck_done"
 	}
-	r.j.SetStageC("完成", msg, code, map[string]any{
+	r.j.SetStageC("完成", msg, code, model.NoteParams{
 		"applied": len(r.applied), "failed": len(r.failed), "skipped": len(r.skipped), "dry_run": r.dryRun,
 	})
 	r.j.SetStatus("done")

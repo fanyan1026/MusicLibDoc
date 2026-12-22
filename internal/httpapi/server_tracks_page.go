@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -40,7 +41,7 @@ func (s *Server) handleTracksPage(w http.ResponseWriter, r *http.Request) {
 	query := parseTrackPageQuery(r)
 	res, err := s.App.TracksPage(GatewayViewer(r), query)
 	if err != nil {
-		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return
 	}
 	tracks := res.Tracks

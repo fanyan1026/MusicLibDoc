@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // RequestParams 是任务启动时保存的原始请求字段集合，供“继续任务/重试失败项”
@@ -177,7 +178,7 @@ func appendLyricRaw(out RequestParams, zh string, zhConvert bool, bi string, fil
 	}
 }
 
-func fixRequestFromRaw(raw map[string]any) FixRequest {
+func fixRequestFromRaw(raw RequestParams) FixRequest {
 	req := FixRequest{
 		IDs:          parseStringList(raw["ids"]),
 		HasIDs:       raw["ids"] != nil,
@@ -198,7 +199,7 @@ func fixRequestFromRaw(raw map[string]any) FixRequest {
 	return req
 }
 
-func autoRequestFromRaw(raw map[string]any) AutoRequest {
+func autoRequestFromRaw(raw RequestParams) AutoRequest {
 	req := AutoRequest{
 		AlbumIDs:  parseStringList(raw["album_ids"]),
 		IDs:       parseStringList(raw["ids"]),
@@ -279,7 +280,7 @@ func (req AutoRequest) rawRequest() RequestParams {
 	return out
 }
 
-func autoTitleParams(params map[string]any) json.RawMessage {
+func autoTitleParams(params model.NoteParams) json.RawMessage {
 	if len(params) == 0 {
 		return nil
 	}
@@ -301,7 +302,7 @@ func decodeRawObject(raw json.RawMessage) map[string]any {
 	return out
 }
 
-func boolOption(raw map[string]any, key string) *bool {
+func boolOption(raw RequestParams, key string) *bool {
 	if b, ok := raw[key].(bool); ok {
 		return &b
 	}
@@ -323,7 +324,7 @@ func appendBoolOption(out RequestParams, key string, v *bool) {
 
 func boolRef(v bool) *bool { return &v }
 
-func downloadRequestFromRaw(raw map[string]any) DownloadRequest {
+func downloadRequestFromRaw(raw RequestParams) DownloadRequest {
 	req := DownloadRequest{
 		IDs:          parseStringList(raw["ids"]),
 		AlbumIDs:     parseStringList(raw["album_ids"]),

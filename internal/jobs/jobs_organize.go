@@ -16,6 +16,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -112,7 +113,7 @@ func (r *organizeRun) applyOverride(cfg map[string]any) map[string]any {
 	if len(r.override) == 0 {
 		return cfg
 	}
-	base := map[string]any{}
+	base := model.NoteParams{}
 	if cur, ok := cfg["organize"].(map[string]any); ok {
 		for k, v := range cur {
 			base[k] = v
@@ -125,7 +126,7 @@ func (r *organizeRun) applyOverride(cfg map[string]any) map[string]any {
 // abort 写一条可本地化的失败结论；属于「还没搬动任何文件」的预检中止。
 func (r *organizeRun) abort(msg, code string, params map[string]any) {
 	r.j.SetStageC("失败", msg, code, params)
-	r.j.SetSummary(map[string]any{"error": msg, "placed": 0, "failed": 0})
+	r.j.SetSummary(model.NoteParams{"error": msg, "placed": 0, "failed": 0})
 	r.j.LogP("error", msg, code, params)
 	r.j.SetStatus("error")
 }
@@ -143,7 +144,7 @@ func (r *organizeRun) precheck() bool {
 		if h := storage.ProbeWithLog(r.inbox, r.deleteSource, func(msg string) { store.Logf("WARN", msg) }); !h.OK() {
 			detail := h.Message(r.deleteSource)
 			r.abort("待整理目录不可读取或不可写入，本次未搬动任何文件："+detail,
-				"organize_inbox_inaccessible", map[string]any{"dir": r.inbox, "detail": detail})
+				"organize_inbox_inaccessible", model.NoteParams{"dir": r.inbox, "detail": detail})
 			return false
 		}
 	}
@@ -154,12 +155,12 @@ func (r *organizeRun) precheck() bool {
 	// 还在，MkdirAll 会把目录建到系统盘上，文件会落到用户找不到的位置。
 	if _, statErr := os.Stat(r.root); os.IsNotExist(statErr) {
 		r.abort("目标音乐库目录不存在，本次未搬动任何文件。请先在飞牛文件管理里创建该目录（或确认存储池已挂载）后再试："+r.root,
-			"organize_root_missing", map[string]any{"dir": r.root})
+			"organize_root_missing", model.NoteParams{"dir": r.root})
 		return false
 	} else if h := storage.ProbeWithLog(r.root, true, func(msg string) { store.Logf("WARN", msg) }); !h.OK() {
 		detail := h.Message(true)
 		r.abort("目标音乐库目录不可写入，本次未搬动任何文件："+detail,
-			"organize_root_unwritable", map[string]any{"dir": r.root, "detail": detail})
+			"organize_root_unwritable", model.NoteParams{"dir": r.root, "detail": detail})
 		return false
 	}
 	return true
@@ -171,26 +172,26 @@ func (r *organizeRun) collect() bool {
 	if err != nil {
 		// 与上面的目录预检一致：把待整理目录结构化带出去，英文界面
 		// 不会只剩「读取失败」而不知道是哪个目录。
-		params := map[string]any{"dir": r.inbox, "detail": err.Error()}
+		params := model.NoteParams{"dir": r.inbox, "detail": err.Error()}
 		r.j.SetStageC("失败", err.Error(), "organize_collect_failed", params)
-		r.j.SetSummary(map[string]any{"error": err.Error()})
+		r.j.SetSummary(model.NoteParams{"error": err.Error()})
 		r.j.LogP("error", err.Error(), "organize_collect_failed", params)
 		r.j.SetStatus("error")
 		return false
 	}
 	for _, w := range res.Warnings {
-		r.j.LogP("warn", w, "organize_warning", map[string]any{"detail": w})
+		r.j.LogP("warn", w, "organize_warning", model.NoteParams{"detail": w})
 	}
 	if len(res.Items) == 0 {
 		r.j.SetStage("完成", "待整理目录里没有音频文件")
-		r.j.SetSummary(map[string]any{"total": 0})
+		r.j.SetSummary(model.NoteParams{"total": 0})
 		r.j.SetStatus("done")
 		return false
 	}
 	r.items = res.Items
 	r.j.SetTotal(len(r.items))
 	r.j.SetStageC("整理", fmt.Sprintf("Total %d 首（待整理目录Total %d 首）", len(r.items), res.Total),
-		"organize_start", map[string]any{"n": len(r.items), "total": res.Total})
+		"organize_start", model.NoteParams{"n": len(r.items), "total": res.Total})
 	return true
 }
 
@@ -206,7 +207,7 @@ func (r *organizeRun) ledger() *intake.Ledger {
 		return led
 	}
 	msg := "入库账本不可用，为避免落位后无法撤销，本次未搬动任何文件：" + err.Error()
-	r.abort(msg, "organize_ledger_unavailable", map[string]any{"detail": err.Error()})
+	r.abort(msg, "organize_ledger_unavailable", model.NoteParams{"detail": err.Error()})
 	return nil
 }
 
@@ -294,7 +295,7 @@ func (r *organizeRun) failPendingLedger(err error) {
 	}
 	if len(r.pending) > 0 {
 		r.j.LogP("warn", "入库记账失败："+err.Error(), "organize_intake_log_failed",
-			map[string]any{"n": len(r.pending), "detail": err.Error()})
+			model.NoteParams{"n": len(r.pending), "detail": err.Error()})
 	}
 	r.pending = nil
 }
@@ -316,13 +317,13 @@ func (r *organizeRun) recordOutcome(it organize.Item, out organize.Outcome) {
 
 // noteParams 拼日志参数：除中文备注外，把每条可本地化说明摊平进 note_parts。
 func noteParams(it organize.Item, out organize.Outcome) map[string]any {
-	p := map[string]any{"name": organize.BaseName(it.Src), "note": out.Note}
+	p := model.NoteParams{"name": organize.BaseName(it.Src), "note": out.Note}
 	if len(out.Notes) == 0 {
 		return p
 	}
 	parts := make([]map[string]any, 0, len(out.Notes))
 	for _, n := range out.Notes {
-		part := map[string]any{"text": n.Text, "note_code": n.Code}
+		part := model.NoteParams{"text": n.Text, "note_code": n.Code}
 		for k, v := range n.Params {
 			part[k] = v
 		}
@@ -334,7 +335,7 @@ func noteParams(it organize.Item, out organize.Outcome) map[string]any {
 
 // finish 写汇总。部分失败也是正常结束：失败项在库里没有半成品，重跑即可重试。
 func (r *organizeRun) finish() {
-	summary := map[string]any{
+	summary := model.NoteParams{
 		"placed": r.sum.Placed, "skipped": r.sum.Skipped,
 		"failed": r.sum.Failed, "unknown": r.sum.Unknown,
 		"items": r.details, "total": len(r.items),
@@ -350,7 +351,7 @@ func (r *organizeRun) finish() {
 		r.j.SetSummary(summary)
 		r.j.SetStageC("已取消", fmt.Sprintf("已处理 %d 首，剩余 %d 首未动；落位 %d，跳过 %d，失败 %d，待确认 %d",
 			r.processed, left, r.sum.Placed, r.sum.Skipped, r.sum.Failed, r.sum.Unknown), "organize_cancelled",
-			map[string]any{"n": r.processed, "left": left, "placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed, "unknown": r.sum.Unknown})
+			model.NoteParams{"n": r.processed, "left": left, "placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed, "unknown": r.sum.Unknown})
 		r.j.SetStatus("cancelled")
 		return
 	}
@@ -358,13 +359,13 @@ func (r *organizeRun) finish() {
 	if r.ledgerFailed > 0 {
 		r.j.SetStageC("完成（有记账失败）", fmt.Sprintf("落位 %d 首，跳过 %d，失败 %d，待核对 %d（其中 %d 首入库记账失败）",
 			r.sum.Placed, r.sum.Skipped, r.sum.Failed, r.sum.Unknown, r.ledgerFailed), "organize_ledger_failed",
-			map[string]any{"placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed,
+			model.NoteParams{"placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed,
 				"unknown": r.sum.Unknown, "ledger_failed": r.ledgerFailed})
 		r.j.SetStatus("error")
 		return
 	}
 	r.j.SetStageC("完成", fmt.Sprintf("落位 %d 首，跳过 %d，失败 %d，待确认 %d",
 		r.sum.Placed, r.sum.Skipped, r.sum.Failed, r.sum.Unknown), "organize_done",
-		map[string]any{"placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed, "unknown": r.sum.Unknown})
+		model.NoteParams{"placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed, "unknown": r.sum.Unknown})
 	r.j.SetStatus("done")
 }

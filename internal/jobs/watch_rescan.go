@@ -217,14 +217,14 @@ func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 			IDs: ids, Download: boolRef(true), LocalFix: boolRef(true),
 			AlbumMatch: boolRef(true), Instrumental: boolRef(true),
 			TagFix: boolRef(store.CfgBool(cfg, "tag_write")), FillMeta: boolRef(true), Title: title,
-			TitleCode: "watch_auto_scrape_job", TitleParams: autoTitleParams(map[string]any{"n": len(ids)}),
+			TitleCode: "watch_auto_scrape_job", TitleParams: autoTitleParams(model.NoteParams{"n": len(ids)}),
 		}, title)
 		if autoJob == nil {
 			return
 		}
 		if !waitJob(autoJob, autoScrapeCycleWait) {
 			msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
-			setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, map[string]any{"hours": int(autoScrapeCycleWait / time.Hour)}))
+			setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
 			return
 		}
 		st := autoJob.GetStatus()

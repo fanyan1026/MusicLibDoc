@@ -107,7 +107,7 @@ func (m *Manager) startScanWithHook(full bool, title string, bi string, hook fun
 	j := m.NewJob(core.OrDefault(title, "扫描曲库"), "scan")
 	// 保存启动参数：快照里的 full 从这里读，「继续扫描」也必须按同一个 full 重发，
 	// 否则扫描断点的指纹对不上（指纹含 full），会退化成从头扫一遍。
-	j.Request = map[string]any{"full": full, "bi": bi}
+	j.Request = RequestParams{"full": full, "bi": bi}
 	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	r := &scanRun{j: j, full: full, bi: bi, started: time.Now().Unix()}
@@ -165,7 +165,7 @@ func (r *scanRun) prepareDirs() bool {
 	r.dirs = store.MusicDirs(r.cfg)
 	if len(r.dirs) == 0 {
 		r.j.LogC("warn", "还没有配置音乐目录：请到「设置 → 音乐目录」添加，或在飞牛「系统设置 → 应用 → 乐库医生 → 访问权限」里授予曲库目录", "no_music_dirs")
-		r.j.SetSummary(map[string]any{"warning": "尚未配置音乐目录"})
+		r.j.SetSummary(model.NoteParams{"warning": "尚未配置音乐目录"})
 		r.j.SetStage("完成", "尚未配置音乐目录")
 		r.j.SetStatus("done")
 		return false
@@ -176,9 +176,9 @@ func (r *scanRun) prepareDirs() bool {
 		msg := "音乐目录不可读取，扫描已中止：" + err.Error()
 		// 具体目录单独给结构化参数：detail 是中文诊断，英文界面会走兜底文案，
 		// 只留 detail 的话用户看不到到底是哪个目录读不了。
-		params := map[string]any{"roots": strings.Join(r.dirs, ", "), "detail": err.Error()}
+		params := model.NoteParams{"roots": strings.Join(r.dirs, ", "), "detail": err.Error()}
 		r.j.LogP("error", msg, "scan_roots_unreadable", params)
-		r.j.SetSummary(map[string]any{"error": msg})
+		r.j.SetSummary(model.NoteParams{"error": msg})
 		r.j.SetStageC("失败", "音乐目录不可读取", "scan_roots_unreadable", params)
 		r.j.SetStatus("error")
 		return false
@@ -235,8 +235,8 @@ func (r *scanRun) guardResult() bool {
 	// 否则挂载点/存储池临时离线会把该目录下所有曲目从曲库删掉。
 	if len(r.res.BadRoots) > 0 {
 		r.j.LogP("error", "以下音乐目录不可访问，已停止，曲库未改动："+strings.Join(r.res.BadRoots, "；"),
-			"scan_bad_roots", map[string]any{"roots": strings.Join(r.res.BadRoots, "; ")})
-		r.j.SetSummary(map[string]any{"error": "音乐目录不可访问，曲库未改动", "bad_roots": r.res.BadRoots})
+			"scan_bad_roots", model.NoteParams{"roots": strings.Join(r.res.BadRoots, "; ")})
+		r.j.SetSummary(model.NoteParams{"error": "音乐目录不可访问，曲库未改动", "bad_roots": r.res.BadRoots})
 		r.j.SetStatus("error")
 		return false
 	}
@@ -249,7 +249,7 @@ func (r *scanRun) groupTracks() {
 	r.tracks = append([]model.Track(nil), r.res.Tracks...)
 	if len(r.res.AliasCarried) > 0 {
 		r.j.LogP("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(r.res.AliasCarried)),
-			"scan_alias_carried", map[string]any{"n": len(r.res.AliasCarried)})
+			"scan_alias_carried", model.NoteParams{"n": len(r.res.AliasCarried)})
 	}
 }
 
@@ -266,8 +266,8 @@ func (r *scanRun) guardEmpty(releaseSlot func()) bool {
 	// 空扫描也可能伴随大量跳过目录（整根不可读），完整清单同样要留存。
 	SaveScanDiag(r.j.ID, r.j.Title, r.res.SkippedDirs, r.emptyRoots, r.res.BadRoots)
 	r.j.LogP("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首）。为避免误清空曲库，本次结果未保存，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件、排除规则是否过严。", len(r.prevTracks)),
-		"scan_no_audio_prev", map[string]any{"prev": len(r.prevTracks)})
-	r.j.SetSummary(map[string]any{
+		"scan_no_audio_prev", model.NoteParams{"prev": len(r.prevTracks)})
+	r.j.SetSummary(model.NoteParams{
 		"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": len(r.prevTracks),
 		"empty_roots": r.emptyRoots,
 		// 空扫描最常见的原因就是整根不可读，跳过清单必须一起给出来，
@@ -276,7 +276,7 @@ func (r *scanRun) guardEmpty(releaseSlot func()) bool {
 		"skipped_dirs_total": len(r.res.SkippedDirs),
 	})
 	r.j.EmitEvent(EventStage, "scan_no_audio", "未发现音频文件：曲库未改动",
-		map[string]any{"previous": len(r.prevTracks), "count": len(r.res.SkippedDirs)})
+		model.NoteParams{"previous": len(r.prevTracks), "count": len(r.res.SkippedDirs)})
 	r.j.SetStage("完成", "未发现音频文件 · 曲库未改动")
 	releaseSlot()
 	r.j.SetStatus("done")
@@ -298,11 +298,11 @@ func (r *scanRun) preserveSkipped() {
 		}
 		r.j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的旧记录已保留（Total %d 首）。前 20 个：%s",
 			r.skippedCount, kept, strings.Join(skippedTop, "；")),
-			"scan_dirs_skipped", map[string]any{"count": r.skippedCount, "kept": kept, "top": strings.Join(skippedTop, "; ")})
+			"scan_dirs_skipped", model.NoteParams{"count": r.skippedCount, "kept": kept, "top": strings.Join(skippedTop, "; ")})
 		// 跳过目录是「本次结果可能不完整」的核心信号，单独发一条阶段事件，
 		// 客户端不必再解析日志文本判断扫描是否漏了目录。
 		r.j.EmitEvent(EventStage, "scan_dirs_skipped", fmt.Sprintf("有 %d 个目录读取失败，旧记录已保留", r.skippedCount),
-			map[string]any{"count": r.skippedCount, "kept": kept})
+			model.NoteParams{"count": r.skippedCount, "kept": kept})
 	}
 	// 空目录本身可以是正常状态，但「上次有曲目、本次整根为 0」更像 NAS
 	// 挂载点后的空目录。保留该根旧记录，其它正常根仍按本次结果更新。
@@ -311,9 +311,9 @@ func (r *scanRun) preserveSkipped() {
 		r.tracks, kept = preserveSkippedRecords(r.prevTracks, r.tracks, scan.AliasRoots(r.cfg, r.emptyRoots))
 		r.j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录，防止空挂载点误删曲库：%s",
 			len(r.emptyRoots), kept, strings.Join(r.emptyRoots, "；")),
-			"scan_empty_roots", map[string]any{"count": len(r.emptyRoots), "kept": kept, "roots": strings.Join(r.emptyRoots, "; ")})
+			"scan_empty_roots", model.NoteParams{"count": len(r.emptyRoots), "kept": kept, "roots": strings.Join(r.emptyRoots, "; ")})
 		r.j.EmitEvent(EventStage, "scan_empty_roots", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首", len(r.emptyRoots)),
-			map[string]any{"count": len(r.emptyRoots), "kept": kept})
+			model.NoteParams{"count": len(r.emptyRoots), "kept": kept})
 	}
 }
 
@@ -405,7 +405,7 @@ func (r *scanRun) commitDB() bool {
 		changeScanMeta(cur, next, ch)
 	}); err != nil {
 		r.j.LogP("error", "Failed to write the library: "+err.Error(),
-			"scan_save_failed", map[string]any{"detail": err.Error()})
+			"scan_save_failed", model.NoteParams{"detail": err.Error()})
 		r.j.EmitEvent(EventStage, "scan_save_failed", "曲库写入失败："+err.Error(), core.DetailParams(err))
 		r.j.SetStatus("error")
 		return false
@@ -428,10 +428,10 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 	r.j.SetStageC("完成", fmt.Sprintf("曲目 %d / 缺歌词 %d / 严重 %d / 警告 %d（重检 %d · 复用 %d%s）",
 		len(r.res.Tracks), core.CfgInt(r.res.Stats, "missing"), core.CfgInt(r.res.Stats, "bad"), core.CfgInt(r.res.Stats, "warn"),
 		core.CfgInt(r.res.Stats, "checked"), core.CfgInt(r.res.Stats, "reused"), map[bool]string{true: " · 全量", false: ""}[r.full]), scanCode,
-		map[string]any{"tracks": len(r.res.Tracks), "missing": core.CfgInt(r.res.Stats, "missing"), "bad": core.CfgInt(r.res.Stats, "bad"), "warn": core.CfgInt(r.res.Stats, "warn"), "checked": core.CfgInt(r.res.Stats, "checked"), "reused": core.CfgInt(r.res.Stats, "reused")})
+		model.NoteParams{"tracks": len(r.res.Tracks), "missing": core.CfgInt(r.res.Stats, "missing"), "bad": core.CfgInt(r.res.Stats, "bad"), "warn": core.CfgInt(r.res.Stats, "warn"), "checked": core.CfgInt(r.res.Stats, "checked"), "reused": core.CfgInt(r.res.Stats, "reused")})
 	// 前端任务条按 summary.reused / checked / full 展示，必须平铺返回，
 	// 只塞在 stats 里页面读不到（之前完成时看起来“什么都没做”就是这里）。
-	r.j.SetSummary(map[string]any{
+	r.j.SetSummary(model.NoteParams{
 		"tracks": len(r.res.Tracks), "stats": r.res.Stats, "orphans": len(r.res.Orphans),
 		"reused": core.CfgInt(r.res.Stats, "reused"), "checked": core.CfgInt(r.res.Stats, "checked"),
 		"added": r.added, "removed": r.removed, "instrumental": core.CfgInt(r.res.Stats, "instrumental"),
@@ -445,7 +445,7 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 	// 扫描没有「逐曲目结果」，用一条阶段事件承载整体结论，客户端不必从
 	// summary/日志两条路径各解析一遍。
 	r.j.EmitEvent(EventStage, scanCode, fmt.Sprintf("扫描完成：曲目 %d 首", len(r.res.Tracks)),
-		map[string]any{"tracks": len(r.res.Tracks), "added": r.added, "removed": r.removed,
+		model.NoteParams{"tracks": len(r.res.Tracks), "added": r.added, "removed": r.removed,
 			"skipped": r.skippedCount, "full": r.full})
 	// 任务状态置 done 时自动刮削会立刻接着启动全自动；先释放扫描槽位，
 	// 避免它看到 done 后抢不到槽位而白跳过一轮。releaseSlot 幂等，

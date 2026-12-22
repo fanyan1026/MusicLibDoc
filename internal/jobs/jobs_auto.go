@@ -178,7 +178,7 @@ func (a *autoRun) cancel() {
 			scopeTracks++
 		}
 	}
-	a.j.SetSummary(map[string]any{
+	a.j.SetSummary(model.NoteParams{
 		"tracks": scopeTracks, "downloaded": a.got, "axis_downloaded": a.axisGot,
 		"planned_download": a.plannedDownload, "fixed": a.fixed, "formatted": a.formatted,
 		"instrumental": a.instrumentalDone, "album_resolved": a.albumResolved,
@@ -187,7 +187,7 @@ func (a *autoRun) cancel() {
 		"save_failed":     a.saveFailed, "dry_run": a.dryRun, "cancelled": true,
 	})
 	a.j.EmitEvent(EventStage, "auto_cancelled", "自动整理已取消",
-		map[string]any{"tracks": scopeTracks, "lyrics": a.got, "fixed": a.fixed, "formatted": a.formatted})
+		model.NoteParams{"tracks": scopeTracks, "lyrics": a.got, "fixed": a.fixed, "formatted": a.formatted})
 	a.releaseSlots()
 	a.j.SetStatus("cancelled")
 }

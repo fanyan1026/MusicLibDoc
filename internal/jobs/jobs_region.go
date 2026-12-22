@@ -197,7 +197,7 @@ func (r *regionRun) selectKeys() bool {
 	} else {
 		r.j.SetStage("完成", "没有需要识别的艺人：库里已有分类或缓存里都有了")
 	}
-	r.j.SetSummary(map[string]any{"checked": 0, "found": 0, "notfound": 0, "failed": 0, "remaining": 0})
+	r.j.SetSummary(model.NoteParams{"checked": 0, "found": 0, "notfound": 0, "failed": 0, "remaining": 0})
 	r.j.SetStatus("done")
 	return false
 }
@@ -248,7 +248,7 @@ func (r *regionRun) lookupOne(i int, key string) {
 	if okCount == 0 && lastErr != nil {
 		r.failed++
 		if i < 5 {
-			r.j.LogP("warn", name+"：查询失败 "+lastErr.Error(), "region_lookup_failed", map[string]any{"artist": name, "detail": lastErr.Error()})
+			r.j.LogP("warn", name+"：查询失败 "+lastErr.Error(), "region_lookup_failed", model.NoteParams{"artist": name, "detail": lastErr.Error()})
 		}
 		return
 	}
@@ -261,7 +261,7 @@ func (r *regionRun) lookupOne(i int, key string) {
 	}
 	r.found++
 	r.remember(key, name, info, info.Country)
-	detail := map[string]any{
+	detail := model.NoteParams{
 		"artist": name, "country": info.Country, "area": info.Area,
 		"type": info.Type, "gender": info.Gender,
 	}
@@ -354,9 +354,9 @@ func (r *regionRun) save() bool {
 		return true
 	}
 	msg := "地区缓存保存失败：" + err.Error()
-	r.j.LogP("error", msg, "region_cache_save_failed", map[string]any{"detail": err.Error()})
-	r.j.SetStageC("失败", msg, "region_cache_save_failed", map[string]any{"detail": err.Error()})
-	r.j.SetSummary(map[string]any{
+	r.j.LogP("error", msg, "region_cache_save_failed", model.NoteParams{"detail": err.Error()})
+	r.j.SetStageC("失败", msg, "region_cache_save_failed", model.NoteParams{"detail": err.Error()})
+	r.j.SetSummary(model.NoteParams{
 		"error": msg, "checked": len(r.keys), "found": r.found,
 		"notfound": r.missed, "failed": r.failed + 1, "cached": cached,
 	})
@@ -383,9 +383,9 @@ func (r *regionRun) summarize() {
 		}
 	}
 	n := len(r.keys)
-	params := map[string]any{"n": n, "found": r.found, "notfound": r.missed, "failed": r.failed,
+	params := model.NoteParams{"n": n, "found": r.found, "notfound": r.missed, "failed": r.failed,
 		"cached": r.cachedTotal, "mapped": mapped, "split": split, "remaining": r.remaining}
-	r.j.SetSummary(map[string]any{
+	r.j.SetSummary(model.NoteParams{
 		"checked": n, "found": r.found, "notfound": r.missed,
 		"failed": r.failed, "cached": r.cachedTotal, "mapped": mapped, "split": split,
 		"remaining": r.remaining, "force": r.force,

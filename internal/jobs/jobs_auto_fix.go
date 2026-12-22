@@ -79,7 +79,7 @@ func (a *autoRun) flushFix(b *fixBatch) {
 	if err := saveTracks(a.j.tracks(), b.pending, b.pendingBase); err != nil {
 		a.saveFailed += len(b.pending)
 		a.j.LogP("error", fmt.Sprintf("自动修复：%d 首曲库保存失败：%s", len(b.pending), err.Error()),
-			"auto_fix_save_failed", map[string]any{"n": len(b.pending), "detail": err.Error()})
+			"auto_fix_save_failed", model.NoteParams{"n": len(b.pending), "detail": err.Error()})
 	} else {
 		a.fixed += len(b.pending)
 		a.trackIDs = nextScopeIDs
@@ -105,8 +105,8 @@ func (a *autoRun) fixOne(i, total int, id string, b *fixBatch) {
 		return
 	}
 	j.LogP("info", name+"："+strings.Join(details, "；"),
-		"auto_fix_item_done", map[string]any{"name": name, "details": strings.Join(details, "；")})
-	j.EmitItem(EventDone, map[string]any{"id": id, "name": name,
+		"auto_fix_item_done", model.NoteParams{"name": name, "details": strings.Join(details, "；")})
+	j.EmitItem(EventDone, model.NoteParams{"id": id, "name": name,
 		"reason_code": "auto_fix_item_done", "details": strings.Join(details, "；")})
 	if a.dryRun {
 		a.fixed++
@@ -185,8 +185,8 @@ func (a *autoRun) runActs(rec map[string]any, acts []string) []string {
 				continue
 			}
 			j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
-				"auto_fix_item_warn", map[string]any{"name": name, "action": label, "action_code": act, "detail": err.Error()})
-			j.EmitItem(EventFailed, map[string]any{"id": core.Str(rec["id"]), "name": name, "action": act,
+				"auto_fix_item_warn", model.NoteParams{"name": name, "action": label, "action_code": act, "detail": err.Error()})
+			j.EmitItem(EventFailed, model.NoteParams{"id": core.Str(rec["id"]), "name": name, "action": act,
 				"reason_code": "auto_fix_item_warn", "reason": err.Error(), "reason_params": core.DetailParams(err)})
 			continue
 		}
@@ -228,7 +228,7 @@ func (a *autoRun) flushFmt(b *fmtBatch) {
 	if err := saveTracks(a.j.tracks(), b.pending, b.pendingBase); err != nil {
 		a.saveFailed += len(b.pending)
 		a.j.LogP("error", fmt.Sprintf("格式统一：%d 首曲库保存失败：%s", len(b.pending), err.Error()),
-			"format_save_failed", map[string]any{"n": len(b.pending), "detail": err.Error()})
+			"format_save_failed", model.NoteParams{"n": len(b.pending), "detail": err.Error()})
 	} else {
 		a.formatted += len(b.pending)
 	}
@@ -249,8 +249,8 @@ func (a *autoRun) formatOne(i, total int, t model.Track, b *fmtBatch) {
 	changed, err := finalizeLocalLyric(rec, a.lyricOpt, a.dryRun)
 	if err != nil {
 		a.j.LogP("warn", name+" · 统一格式："+err.Error(),
-			"format_item_error", map[string]any{"name": name, "detail": err.Error()})
-		a.j.EmitItem(EventFailed, map[string]any{"id": core.Str(rec["id"]), "name": name,
+			"format_item_error", model.NoteParams{"name": name, "detail": err.Error()})
+		a.j.EmitItem(EventFailed, model.NoteParams{"id": core.Str(rec["id"]), "name": name,
 			"reason_code": "format_item_error", "reason": err.Error(), "reason_params": core.DetailParams(err)})
 		return
 	}
@@ -264,8 +264,8 @@ func (a *autoRun) formatOne(i, total int, t model.Track, b *fmtBatch) {
 		doneCode = "format_item_precheck"
 	}
 	a.j.LogP("info", name+"：已按简繁/中英/抬头设置统一"+suffix,
-		doneCode, map[string]any{"name": name})
-	a.j.EmitItem(EventDone, map[string]any{"id": core.Str(rec["id"]), "name": name, "reason_code": doneCode})
+		doneCode, model.NoteParams{"name": name})
+	a.j.EmitItem(EventDone, model.NoteParams{"id": core.Str(rec["id"]), "name": name, "reason_code": doneCode})
 	if a.dryRun {
 		a.formatted++
 		return

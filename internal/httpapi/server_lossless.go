@@ -110,7 +110,7 @@ func (s *Server) handleTrackSpectrum(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := spectrumServe(rec, path, ffmpegPath, ffprobePath, spectrumSeg(r))
 	if err != nil {
-		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), map[string]any{"detail": err.Error()})
+		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return
 	}
 	WriteJSON(w, 200, out)

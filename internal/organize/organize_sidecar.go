@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
@@ -66,7 +67,7 @@ func sidecarCopyNote(kind, action string, err error, src, dst string) NotePart {
 		return NotePart{
 			Text:   action + "（源文件不存在，可能已被移动或删除）：" + src,
 			Code:   "organize_" + kind + "_source_missing",
-			Params: map[string]any{"path": src},
+			Params: model.NoteParams{"path": src},
 		}
 	}
 	if errors.Is(err, fs.ErrExist) {
@@ -74,7 +75,7 @@ func sidecarCopyNote(kind, action string, err error, src, dst string) NotePart {
 		return NotePart{
 			Text:   action + "（复制期间目标位置出现了同名文件，未覆盖，源文件保留）：" + dst,
 			Code:   "organize_" + kind + "_target_appeared",
-			Params: map[string]any{"path": dst},
+			Params: model.NoteParams{"path": dst},
 		}
 	}
 	var se *srcReadError
@@ -83,14 +84,14 @@ func sidecarCopyNote(kind, action string, err error, src, dst string) NotePart {
 		return NotePart{
 			Text:   action + "（源文件不可读）：" + detail,
 			Code:   "organize_" + kind + "_source_unreadable",
-			Params: map[string]any{"detail": detail},
+			Params: model.NoteParams{"detail": detail},
 		}
 	}
 	detail := storage.WrapDirWriteError(err, dst).Error()
 	return NotePart{
 		Text:   action + "：" + detail,
 		Code:   "organize_" + kind + "_copy_failed",
-		Params: map[string]any{"detail": detail},
+		Params: model.NoteParams{"detail": detail},
 	}
 }
 

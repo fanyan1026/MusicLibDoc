@@ -77,7 +77,7 @@ func (a *autoRun) finish() {
 	if a.snap != nil {
 		snapStats = a.snap.Stats
 	}
-	j.SetSummary(map[string]any{"tracks": scopeTracks, "downloaded": a.got, "axis_downloaded": a.axisGot,
+	j.SetSummary(model.NoteParams{"tracks": scopeTracks, "downloaded": a.got, "axis_downloaded": a.axisGot,
 		"planned_download": a.plannedDownload, "fixed": a.fixed, "formatted": a.formatted,
 		"instrumental": a.instrumentalDone, "album_resolved": a.albumResolved, "album_failed": a.albumFailed,
 		"tagged": a.tagged, "covers": a.covers, "save_failed": a.saveFailed, "download_failed": a.downloadFailed,
@@ -86,13 +86,13 @@ func (a *autoRun) finish() {
 		"zh": a.lyricOpt.Zh, "bi": a.lyricOpt.Bi, "album_match": a.doAlbumMatch, "scope": scopeLabel})
 	msg := a.doneMsg(scopeLabel, scopeTracks)
 	j.Tick(100, "")
-	j.SetStageC("完成", msg, a.doneCode(), map[string]any{
+	j.SetStageC("完成", msg, a.doneCode(), model.NoteParams{
 		"scope_code": a.scopeCode(), "scope_n": a.scopeN(), "tracks": scopeTracks,
 		"lyrics": a.got, "axis": a.axisGot, "fixed": a.fixed, "formatted": a.formatted,
 		"tags": a.tagged, "covers": a.covers, "lyrics_failed": a.downloadFailed, "save_failed": a.saveFailed,
 		"precheck_lyrics": a.plannedDownload,
 	})
-	j.EmitEvent(EventStage, a.doneCode(), msg, map[string]any{
+	j.EmitEvent(EventStage, a.doneCode(), msg, model.NoteParams{
 		"tracks": scopeTracks, "lyrics": a.got, "fixed": a.fixed, "formatted": a.formatted,
 		"tags": a.tagged, "covers": a.covers, "lyrics_failed": a.downloadFailed, "save_failed": a.saveFailed,
 	})

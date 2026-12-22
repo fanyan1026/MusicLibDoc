@@ -199,6 +199,11 @@ func WriteErrC(w http.ResponseWriter, status int, code, msg string, params any) 
 		if len(p) > 0 {
 			v["params"] = p
 		}
+	case model.NoteParams:
+		cleaned := model.NoteParams(core.EnsureDetailCode(map[string]any(p)))
+		if len(cleaned) > 0 {
+			v["params"] = cleaned
+		}
 	case json.RawMessage:
 		if len(p) > 0 {
 			v["params"] = p
@@ -217,7 +222,7 @@ func WriteErrE(w http.ResponseWriter, status int, err error, fallbackCode string
 		return
 	}
 	msg := err.Error()
-	WriteErrC(w, status, fallbackCode, msg, map[string]any{"detail": msg})
+	WriteErrC(w, status, fallbackCode, msg, model.NoteParams{"detail": msg})
 }
 
 // tagDetail 保留 HTTP 侧入口，规则在 app 层统一维护。
@@ -248,10 +253,10 @@ func ReadBody(r *http.Request) (RequestBody, int, error) {
 func ReadBodyWithLimit(r *http.Request, max int64) (RequestBody, int, error) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, max+1))
 	if err != nil {
-		return nil, http.StatusBadRequest, core.NewAppError("body_read_failed", "读取请求体失败", map[string]any{"detail": err.Error()})
+		return nil, http.StatusBadRequest, core.NewAppError("body_read_failed", "读取请求体失败", model.NoteParams{"detail": err.Error()})
 	}
 	if len(body) > int(max) {
-		return nil, http.StatusRequestEntityTooLarge, core.NewAppError("body_too_large", fmt.Sprintf("请求体不能超过 %d MiB", max>>20), map[string]any{"limit_mb": max >> 20})
+		return nil, http.StatusRequestEntityTooLarge, core.NewAppError("body_too_large", fmt.Sprintf("请求体不能超过 %d MiB", max>>20), model.NoteParams{"limit_mb": max >> 20})
 	}
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 {
@@ -263,7 +268,7 @@ func ReadBodyWithLimit(r *http.Request, max int64) (RequestBody, int, error) {
 		if err != nil {
 			detail = err.Error()
 		}
-		return nil, http.StatusBadRequest, core.NewAppError("body_invalid_json", "请求体必须是一个有效的 JSON 对象，且不能包含尾随数据", map[string]any{"detail": detail})
+		return nil, http.StatusBadRequest, core.NewAppError("body_invalid_json", "请求体必须是一个有效的 JSON 对象，且不能包含尾随数据", model.NoteParams{"detail": detail})
 	}
 	return out, 0, nil
 }

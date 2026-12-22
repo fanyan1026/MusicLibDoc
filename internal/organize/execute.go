@@ -124,7 +124,7 @@ type Outcome struct {
 	Sidecars []string
 }
 
-func (o *Outcome) note(code, msg string, params map[string]any) {
+func (o *Outcome) note(code, msg string, params model.NoteParams) {
 	o.Notes = append(o.Notes, NotePart{Text: msg, Code: code, Params: params})
 	o.Note = joinNote(o.Note, msg)
 }
@@ -173,19 +173,19 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 }
 
 // fail/skip/unknown 写结论并返回 false，省掉每个分支里三行重复赋值。
-func (r *execRun) fail(code, msg string, params map[string]any) bool {
+func (r *execRun) fail(code, msg string, params model.NoteParams) bool {
 	r.out.Status = ExecFailed
 	r.out.note(code, msg, params)
 	return false
 }
 
-func (r *execRun) skip(code, msg string, params map[string]any) bool {
+func (r *execRun) skip(code, msg string, params model.NoteParams) bool {
 	r.out.Status = ExecSkipped
 	r.out.note(code, msg, params)
 	return false
 }
 
-func (r *execRun) unknown(code, msg string, params map[string]any) bool {
+func (r *execRun) unknown(code, msg string, params model.NoteParams) bool {
 	r.out.Status = ExecUnknown
 	r.out.note(code, msg, params)
 	return false
@@ -205,11 +205,11 @@ func (r *execRun) statSource() bool {
 	before, err := os.Stat(r.it.Src)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return r.skip("organize_source_missing", "源文件已不存在："+err.Error(), map[string]any{"detail": err.Error()})
+			return r.skip("organize_source_missing", "源文件已不存在："+err.Error(), model.NoteParams{"detail": err.Error()})
 		}
 		// 权限/IO 错误不能写成「不存在」：用户需要知道去授权待整理目录。
 		detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Src), false)
-		return r.skip("organize_source_unreadable", "无法读取源文件："+detail, map[string]any{"detail": detail})
+		return r.skip("organize_source_unreadable", "无法读取源文件："+detail, model.NoteParams{"detail": detail})
 	}
 	if before.IsDir() {
 		return r.skip("organize_source_is_dir", "源路径是目录", nil)
@@ -225,7 +225,7 @@ func (r *execRun) checkTarget() bool {
 		// 目标位置是目录（空/非空）都不能落位：覆盖模式会把整个目录改名备份，
 		// 提交后删备份删不干净，非空目录会永久留在隐藏备份名下。
 		if dfi.IsDir() {
-			return r.fail("organize_target_is_dir", "目标位置已是目录，未落位", map[string]any{"dir": r.it.Dst})
+			return r.fail("organize_target_is_dir", "目标位置已是目录，未落位", model.NoteParams{"dir": r.it.Dst})
 		}
 		// 源与目标字符串不同，却可能是软链/硬链指向同一个文件。先判定，
 		// 再处理「是否覆盖」：即使将来默认改成替换，也不能绕过这条防线。
@@ -246,12 +246,12 @@ func (r *execRun) checkTarget() bool {
 	// 目标目录位置被一个同名普通文件占住时，stat 子路径会返回 ENOTDIR。
 	// 这不是「读不到目标状态」，而是目录建不出来，按目录失败报，提示才准确。
 	if errors.Is(err, syscall.ENOTDIR) {
-		return r.fail("organize_mkdir_failed", "创建目标目录失败：目标目录位置已有同名文件占住，未落位", map[string]any{"dir": r.it.DstDir})
+		return r.fail("organize_mkdir_failed", "创建目标目录失败：目标目录位置已有同名文件占住，未落位", model.NoteParams{"dir": r.it.DstDir})
 	}
 	// stat 失败不等于目标不存在：EACCES/EPERM/EIO 时继续落位，Unix 上
 	// os.Rename 会直接覆盖一个实际存在的目标文件，违背「默认绝不覆盖」。
 	detail := storage.DescribeFSAccessError(err, r.it.Dst, false)
-	return r.fail("organize_target_stat_failed", "无法确认目标文件是否存在，未落位："+detail, map[string]any{"detail": detail})
+	return r.fail("organize_target_stat_failed", "无法确认目标文件是否存在，未落位："+detail, model.NoteParams{"detail": detail})
 }
 
 // checkRoot 复核软链边界：目标或其父目录在库内是软链、实际指向库外时，
@@ -268,12 +268,12 @@ func (r *execRun) checkRoot() bool {
 func (r *execRun) makePart() bool {
 	if err := os.MkdirAll(r.it.DstDir, 0o755); err != nil { // #nosec G301 -- 同上：整理出来的目标目录要给播放器读
 		detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-		return r.fail("organize_mkdir_failed", "创建目标目录失败："+detail, map[string]any{"detail": detail})
+		return r.fail("organize_mkdir_failed", "创建目标目录失败："+detail, model.NoteParams{"detail": detail})
 	}
 	part, perr := reservePartPath(r.it.Dst)
 	if perr != nil {
 		detail := storage.WrapDirWriteErrorDir(perr, r.it.DstDir).Error()
-		return r.fail("organize_temp_create_failed", "创建中间文件失败："+detail, map[string]any{"detail": detail})
+		return r.fail("organize_temp_create_failed", "创建中间文件失败："+detail, model.NoteParams{"detail": detail})
 	}
 	r.part = part
 	if err := copyFileWithMode(r.it.Src, part, r.before.Mode()); err != nil {
@@ -282,20 +282,20 @@ func (r *execRun) makePart() bool {
 		if errors.As(err, &se) {
 			// 源文件读不了和「目标目录不可写」修法完全不同，必须分开说。
 			detail := storage.DescribeFSAccessError(se.err, filepath.Dir(r.it.Src), false)
-			return r.fail("organize_source_read_failed", "读取源文件失败："+detail, map[string]any{"detail": detail})
+			return r.fail("organize_source_read_failed", "读取源文件失败："+detail, model.NoteParams{"detail": detail})
 		}
 		detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-		return r.fail("organize_copy_failed", "复制失败："+detail, map[string]any{"detail": detail})
+		return r.fail("organize_copy_failed", "复制失败："+detail, model.NoteParams{"detail": detail})
 	}
 	partInfo, err := os.Stat(part)
 	if err != nil || partInfo.Size() != r.before.Size() {
 		_ = os.Remove(part)
-		return r.fail("organize_size_mismatch", fmt.Sprintf("复制后大小不一致（源 %d）", r.before.Size()), map[string]any{"size": r.before.Size()})
+		return r.fail("organize_size_mismatch", fmt.Sprintf("复制后大小不一致（源 %d）", r.before.Size()), model.NoteParams{"size": r.before.Size()})
 	}
 	// 校验：能按音频读出来，才敢让它在库里出现。
 	if _, err := media.ReadAudio(part); err != nil {
 		_ = os.Remove(part)
-		return r.fail("organize_copy_unreadable", "复制后读不出音频："+err.Error(), map[string]any{"detail": err.Error()})
+		return r.fail("organize_copy_unreadable", "复制后读不出音频："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	return true
 }
@@ -337,10 +337,10 @@ func (r *execRun) commit() bool {
 			}
 			// Linux 上 rename 覆盖目标；这里再确认一次，避免误判成功。
 			if _, statErr := os.Stat(r.it.Dst); statErr == nil {
-				return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), map[string]any{"detail": err.Error()})
+				return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), model.NoteParams{"detail": err.Error()})
 			}
 			detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-			params := map[string]any{"detail": detail}
+			params := model.NoteParams{"detail": detail}
 			msg := "提交失败：" + detail
 			if !rolledBack {
 				// 回滚失败：原文件只剩隐藏备份，位置空着。不给路径的话用户会当成文件丢了。
@@ -358,13 +358,13 @@ func (r *execRun) commit() bool {
 			}
 			_ = os.Remove(r.part)
 			detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-			return r.fail("organize_commit_failed", "提交失败："+detail, map[string]any{"detail": detail})
+			return r.fail("organize_commit_failed", "提交失败："+detail, model.NoteParams{"detail": detail})
 		}
 	}
 	if r.backup != "" {
 		if err := os.Remove(r.backup); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			// 备份没删掉：留在隐藏 .mldbak 名下，记一条备注，不判落位失败。
-			r.out.note("organize_backup_left", "旧文件备份未清理："+r.backup, map[string]any{"backup": r.backup})
+			r.out.note("organize_backup_left", "旧文件备份未清理："+r.backup, model.NoteParams{"backup": r.backup})
 		}
 	}
 	// 新文件属主对齐源文件：降权运行时会失败，但不影响落位结果。
@@ -384,12 +384,12 @@ func (r *execRun) backupOld() bool {
 	if berr != nil {
 		_ = os.Remove(r.part)
 		detail := storage.WrapDirWriteErrorDir(berr, r.it.DstDir).Error()
-		return r.fail("organize_backup_name_failed", "创建旧文件备份名失败："+detail, map[string]any{"detail": detail})
+		return r.fail("organize_backup_name_failed", "创建旧文件备份名失败："+detail, model.NoteParams{"detail": detail})
 	}
 	if linked, lerr := linkBackup(r.it.Dst, backup); lerr != nil {
 		_ = os.Remove(r.part)
 		detail := storage.WrapDirWriteErrorDir(lerr, r.it.DstDir).Error()
-		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, map[string]any{"detail": detail})
+		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, model.NoteParams{"detail": detail})
 	} else if linked {
 		r.backup = backup
 		return true
@@ -397,7 +397,7 @@ func (r *execRun) backupOld() bool {
 	if err := os.Rename(r.it.Dst, backup); err != nil {
 		_ = os.Remove(r.part)
 		detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, map[string]any{"detail": detail})
+		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, model.NoteParams{"detail": detail})
 	}
 	r.backup = backup
 	return true
@@ -421,7 +421,7 @@ func (r *execRun) deleteSource() {
 	}
 	if err := os.Remove(r.it.Src); err != nil {
 		detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Src), true)
-		r.out.note("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, map[string]any{"detail": detail})
+		r.out.note("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, model.NoteParams{"detail": detail})
 	}
 	// 歌词源跟着音频一起清掉；封面是整张专辑共用的，别删——
 	// 同一专辑还有别的歌要靠它。

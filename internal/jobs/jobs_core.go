@@ -122,7 +122,7 @@ func (j *Job) SetSummary(sum model.NoteParams) {
 func (j *Job) AddSummary(key string, val interface{}) {
 	j.mu.Lock()
 	if j.Summary == nil {
-		j.Summary = map[string]any{}
+		j.Summary = model.NoteParams{}
 	}
 	j.Summary[key] = val
 	j.mu.Unlock()

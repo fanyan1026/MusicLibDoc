@@ -13,6 +13,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/cue"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -26,7 +27,7 @@ var cueAudioExts = map[string]bool{
 
 // cueParseDetail 给 CUE 解析失败一个稳定明细码，原始解析器文案仍放在 detail。
 func cueParseDetail(err error) map[string]any {
-	return causeDetail(core.NewDetailError("cue_parse_invalid", err, map[string]any{"detail": err.Error()}))
+	return causeDetail(core.NewDetailError("cue_parse_invalid", err, model.NoteParams{"detail": err.Error()}))
 }
 
 // cueAllowedDirs 是分割允许触碰的目录：音乐目录 + 待整理目录 + 整理根。
@@ -57,10 +58,10 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 	walkRoot, werr := store.ResolveWalkRoot(dir)
 	if werr != nil {
 		if GatewayViewer(r) {
-			WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析", map[string]any{"dir": viewerPath(r, dir)})
+			WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析", model.NoteParams{"dir": viewerPath(r, dir)})
 			return
 		}
-		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), map[string]any{"dir": dir, "detail": werr.Error()})
+		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), model.NoteParams{"dir": dir, "detail": werr.Error()})
 		return
 	}
 	base := cueOutBase(inbox, dir)
@@ -88,10 +89,10 @@ func cueListDirs(w http.ResponseWriter, r *http.Request, cfg map[string]any) (st
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInsideLoose 白名单校验
 		if GatewayViewer(r) {
 			masked := viewerPath(r, dir)
-			WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+masked, map[string]any{"dir": masked})
+			WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+masked, model.NoteParams{"dir": masked})
 			return "", "", false
 		}
-		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, map[string]any{"dir": dir})
+		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, model.NoteParams{"dir": dir})
 		return "", "", false
 	}
 	// 目录边界与存在性通过后再按当前使用用户做 ACL：只读访客对该目录无权时不应枚举其下 CUE。
@@ -191,7 +192,7 @@ func cueItem(lp, base string) cueItemView {
 	if perr != nil {
 		it.Error = perr.Error()
 		it.ErrorCode = "cue_parse_failed"
-		it.ErrorParams = map[string]any{"detail": perr.Error()}
+		it.ErrorParams = model.NoteParams{"detail": perr.Error()}
 		return it
 	}
 	it.Album = sh.Album
@@ -227,7 +228,7 @@ func cueTagMode(it *cueItemView, sh *cue.Sheet, cueDir string) {
 		it.Error = "有 " + strconv.Itoa(len(missing)) + " 个 FILE 找不到对应文件：" +
 			strings.Join(missing, "、")
 		it.ErrorCode = "cue_files_missing"
-		it.ErrorParams = map[string]any{"count": len(missing), "files": strings.Join(missing, ", ")}
+		it.ErrorParams = model.NoteParams{"count": len(missing), "files": strings.Join(missing, ", ")}
 	}
 }
 
@@ -243,7 +244,7 @@ func cueSplitMode(it *cueItemView, sh *cue.Sheet, cueDir, lp, base string) {
 	if audio == "" {
 		it.Error = "同目录里找不到整轨音频（cue 写的 FILE 是 " + oneLine(sh.File) + "）"
 		it.ErrorCode = "cue_audio_missing"
-		it.ErrorParams = map[string]any{"file": oneLine(sh.File)}
+		it.ErrorParams = model.NoteParams{"file": oneLine(sh.File)}
 	}
 	it.Audio = audio
 	// 建议落点：待整理目录/专辑名；专辑名缺就用 cue 文件名。
@@ -385,7 +386,7 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
-			WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+p, map[string]any{"path": p})
+			WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+p, model.NoteParams{"path": p})
 			return
 		}
 	}
@@ -451,7 +452,7 @@ func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st, err := os.Stat(cuePath); err != nil || st.IsDir() {
-		WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+cuePath, map[string]any{"path": cuePath})
+		WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+cuePath, model.NoteParams{"path": cuePath})
 		return
 	}
 	sh, err := cue.ParseFile(cuePath)

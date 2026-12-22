@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -92,9 +93,9 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, path string) {
 			// 飞牛 2.3.06 起应用按 run-as=package 以 musiclibdoc 账号运行，
 			// 当前用户 ACL 通过也不代表应用账号能读文件内容。这里必须区分，
 			// 否则前端只会显示误导性的「音频文件不存在」。
-			WriteErrC(w, http.StatusForbidden, "audio_permission_denied", "应用账号无权读取该音频文件（permission denied）："+filepath.Base(playPath)+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，或修正文件/目录读取权限后重启应用", map[string]any{"name": filepath.Base(playPath)})
+			WriteErrC(w, http.StatusForbidden, "audio_permission_denied", "应用账号无权读取该音频文件（permission denied）："+filepath.Base(playPath)+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，或修正文件/目录读取权限后重启应用", model.NoteParams{"name": filepath.Base(playPath)})
 		} else {
-			WriteErrC(w, http.StatusNotFound, "audio_not_found", "音频文件不存在："+filepath.Base(playPath), map[string]any{"name": filepath.Base(playPath)})
+			WriteErrC(w, http.StatusNotFound, "audio_not_found", "音频文件不存在："+filepath.Base(playPath), model.NoteParams{"name": filepath.Base(playPath)})
 		}
 		return
 	}
@@ -102,9 +103,9 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, path string) {
 	st, err := f.Stat()
 	if err != nil || st.IsDir() {
 		if err != nil && os.IsPermission(err) {
-			WriteErrC(w, http.StatusForbidden, "audio_stat_denied", "应用账号无权读取该音频文件状态（permission denied）："+filepath.Base(playPath), map[string]any{"name": filepath.Base(playPath)})
+			WriteErrC(w, http.StatusForbidden, "audio_stat_denied", "应用账号无权读取该音频文件状态（permission denied）："+filepath.Base(playPath), model.NoteParams{"name": filepath.Base(playPath)})
 		} else {
-			WriteErrC(w, http.StatusNotFound, "audio_not_found", "音频文件不存在："+filepath.Base(playPath), map[string]any{"name": filepath.Base(playPath)})
+			WriteErrC(w, http.StatusNotFound, "audio_not_found", "音频文件不存在："+filepath.Base(playPath), model.NoteParams{"name": filepath.Base(playPath)})
 		}
 		return
 	}

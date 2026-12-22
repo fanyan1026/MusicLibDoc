@@ -24,7 +24,7 @@ type jobDoneItem struct {
 }
 
 func (r jobDoneItem) toParams() map[string]any {
-	p := map[string]any{"id": r.ID, "name": r.Name, "details": r.Details}
+	p := model.NoteParams{"id": r.ID, "name": r.Name, "details": r.Details}
 	if r.Action != "" {
 		p["action"] = r.Action
 	}
@@ -42,7 +42,7 @@ type downloadDoneItem struct {
 }
 
 func (r downloadDoneItem) toParams() map[string]any {
-	return map[string]any{
+	return model.NoteParams{
 		"id": r.ID, "name": r.Name, "source": r.Source,
 		"score": r.Score, "lines": r.Lines, "path": r.Path,
 	}
@@ -59,7 +59,7 @@ type jobIssueItem struct {
 }
 
 func (r jobIssueItem) toParams() map[string]any {
-	p := map[string]any{"id": r.ID, "reason": r.Reason, "reason_code": r.ReasonCode}
+	p := model.NoteParams{"id": r.ID, "reason": r.Reason, "reason_code": r.ReasonCode}
 	if r.Name != "" {
 		p["name"] = r.Name
 	}
@@ -140,7 +140,7 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 	src := rec.Obj()
 	path := core.Str(src["path"])
 	scanCfg := lyricConfigToObj(cfg)
-	hint := map[string]any{}
+	hint := model.NoteParams{}
 	if v, ok := src["lrc_trans"].(bool); ok {
 		// 来源标记要带进复检：复检只重算文件状态，不重新拉歌词，丢了它
 		// 「平台明确没有译文」的降级判断就失效了。
@@ -154,7 +154,7 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 		// 一旦交给 MergeTrackSave，title/artist/album/tag_*/duration 都会被覆盖成
 		// 假值。整条记录按旧值原样返回，只刷新 sig（文件确实可能被移动过），
 		// 让上层保存成为 no-op；等文件恢复可读后再由下一次复检更新元数据。
-		out := map[string]any{}
+		out := model.NoteParams{}
 		for k, v := range src {
 			out[k] = v
 		}

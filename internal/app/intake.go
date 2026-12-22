@@ -13,6 +13,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -264,21 +265,21 @@ func intakeMoveDst(e intake.Entry, root, dst string) (string, *IntakeError) {
 
 func intakeRevertNotes(src string, moved, kept, shared []string) (string, []intake.NotePart) {
 	note := "已撤销，文件退回 " + filepath.Base(src)
-	parts := []intake.NotePart{{Text: note, Code: "intake_undo_returned", Params: map[string]any{"name": filepath.Base(src)}}}
+	parts := []intake.NotePart{{Text: note, Code: "intake_undo_returned", Params: model.NoteParams{"name": filepath.Base(src)}}}
 	if len(moved) > 0 {
 		t := "随行文件退回 " + strconv.Itoa(len(moved)) + " 个"
 		note += "；" + t
-		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_moved", Params: map[string]any{"n": len(moved)}})
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_moved", Params: model.NoteParams{"n": len(moved)}})
 	}
 	if len(kept) > 0 {
 		t := "未能退回 " + strconv.Itoa(len(kept)) + " 个（目标已有同名文件）"
 		note += "；" + t
-		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_kept", Params: map[string]any{"n": len(kept)}})
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_kept", Params: model.NoteParams{"n": len(kept)}})
 	}
 	if len(shared) > 0 {
 		t := "专辑共用封面保留在库里 " + strconv.Itoa(len(shared)) + " 个"
 		note += "；" + t
-		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_cover_shared", Params: map[string]any{"n": len(shared)}})
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_cover_shared", Params: model.NoteParams{"n": len(shared)}})
 	}
 	return note, parts
 }
@@ -298,7 +299,7 @@ func intakeMoveNotes(e intake.Entry, out organize.Outcome, dst string) (string, 
 	if e.Note != "" {
 		note = e.Note + "；" + moveNote
 	}
-	parts = append(parts, intake.NotePart{Text: moveNote, Code: "intake_note_repathed", Params: map[string]any{"name": filepath.Base(dst)}})
+	parts = append(parts, intake.NotePart{Text: moveNote, Code: "intake_note_repathed", Params: model.NoteParams{"name": filepath.Base(dst)}})
 	if out.Note != "" {
 		note += "；" + out.Note
 	}
@@ -346,7 +347,7 @@ func OutcomeResponse(out organize.Outcome) OutcomeReply {
 	return resp
 }
 
-func outcomeParamsJSON(params map[string]any) json.RawMessage {
+func outcomeParamsJSON(params model.NoteParams) json.RawMessage {
 	if len(params) == 0 {
 		return nil
 	}
