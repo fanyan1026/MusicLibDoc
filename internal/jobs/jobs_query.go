@@ -14,6 +14,97 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// jobDoneItem 是下载/修复/无损任务里成功项的统一结果行；只在写 summary
+// 与事件流时转回旧 NoteParams 协议，字段名保持 id/name/action/details。
+type jobDoneItem struct {
+	ID      string
+	Name    string
+	Action  string
+	Details string
+}
+
+func (r jobDoneItem) toParams() map[string]any {
+	p := map[string]any{"id": r.ID, "name": r.Name, "details": r.Details}
+	if r.Action != "" {
+		p["action"] = r.Action
+	}
+	return p
+}
+
+// downloadDoneItem 是歌词下载成功行，保留旧协议的来源、评分、行数和路径。
+type downloadDoneItem struct {
+	ID     string
+	Name   string
+	Source string
+	Score  float64
+	Lines  int
+	Path   string
+}
+
+func (r downloadDoneItem) toParams() map[string]any {
+	return map[string]any{
+		"id": r.ID, "name": r.Name, "source": r.Source,
+		"score": r.Score, "lines": r.Lines, "path": r.Path,
+	}
+}
+
+// jobIssueItem 是跳过/失败结果行；name/action/reason_params 按需出现。
+type jobIssueItem struct {
+	ID           string
+	Name         string
+	Action       string
+	Reason       string
+	ReasonCode   string
+	ReasonParams map[string]any
+}
+
+func (r jobIssueItem) toParams() map[string]any {
+	p := map[string]any{"id": r.ID, "reason": r.Reason, "reason_code": r.ReasonCode}
+	if r.Name != "" {
+		p["name"] = r.Name
+	}
+	if r.Action != "" {
+		p["action"] = r.Action
+	}
+	if r.ReasonParams != nil {
+		p["reason_params"] = r.ReasonParams
+	}
+	return p
+}
+
+func doneParams(items []jobDoneItem) []interface{} {
+	if items == nil {
+		return nil
+	}
+	out := make([]interface{}, len(items))
+	for i, it := range items {
+		out[i] = it.toParams()
+	}
+	return out
+}
+
+func downloadParams(items []downloadDoneItem) []interface{} {
+	if items == nil {
+		return nil
+	}
+	out := make([]interface{}, len(items))
+	for i, it := range items {
+		out[i] = it.toParams()
+	}
+	return out
+}
+
+func issueParams(items []jobIssueItem) []interface{} {
+	if items == nil {
+		return nil
+	}
+	out := make([]interface{}, len(items))
+	for i, it := range items {
+		out[i] = it.toParams()
+	}
+	return out
+}
+
 // keepOldCoverOnFlushFailure 处理「复检封面读取/落盘失败」。不能简单删掉字段：
 // MergeTrackSave 会把「base 有、next 没有」当成任务主动删除，连曲库里原本有效的
 // 封面一起抹掉。旧封面仍在磁盘上时把字段还原成旧值，合并会保留曲库当前封面，

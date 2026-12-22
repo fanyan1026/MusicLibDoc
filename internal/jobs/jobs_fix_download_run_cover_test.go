@@ -185,9 +185,9 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 	r := &fixRun{j: j}
 	r.pendingBase = []model.Track{{ID: "a", Path: oldA}, {ID: "b", Path: oldB}}
 	r.pendingFresh = []model.Track{{ID: "a", Path: newA}, {ID: "b", Path: goneNew}}
-	r.pendingApplied = []interface{}{
-		map[string]any{"id": "a", "action": "rename_audio"},
-		map[string]any{"id": "b", "action": "rename_audio"},
+	r.pendingApplied = []jobDoneItem{
+		{ID: "a", Action: "rename_audio"},
+		{ID: "b", Action: "rename_audio"},
 	}
 
 	r.reportSaveFailure(errors.New("磁盘已满"))
@@ -202,10 +202,9 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 	}
 	// 本批里有一条改名回滚失败：整批都要按「已尽量回滚」提示，避免用户误以为
 	// 磁盘和曲库已经对齐。
-	for _, item := range r.failed {
-		row, _ := item.(map[string]any)
-		if core.Str(row["reason_code"]) != "library_save_failed_rollback" {
-			t.Fatalf("有回滚失败时要用 rollback 原因码：%v", row)
+	for _, row := range r.failed {
+		if row.ReasonCode != "library_save_failed_rollback" {
+			t.Fatalf("有回滚失败时要用 rollback 原因码：%+v", row)
 		}
 	}
 	codes := map[string]bool{}
@@ -223,14 +222,14 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 	r2 := &fixRun{j: &Job{ID: "fix2", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}}
 	r2.pendingBase = []model.Track{{ID: "c", Path: oldC}}
 	r2.pendingFresh = []model.Track{{ID: "c", Path: newC}}
-	r2.pendingApplied = []interface{}{map[string]any{"id": "c", "action": "rename_audio"}}
+	r2.pendingApplied = []jobDoneItem{{ID: "c", Action: "rename_audio"}}
 	r2.reportSaveFailure(errors.New("磁盘已满"))
 	if n := len(r2.failed); n != 1 {
 		t.Fatalf("应记 1 条失败，实际 %v", r2.failed)
 	}
-	row, _ := r2.failed[0].(map[string]any)
-	if core.Str(row["reason_code"]) != "library_save_failed" {
-		t.Fatalf("回滚全部成功时原因码应为 library_save_failed：%v", row)
+	row := r2.failed[0]
+	if row.ReasonCode != "library_save_failed" {
+		t.Fatalf("回滚全部成功时原因码应为 library_save_failed：%+v", row)
 	}
 }
 
@@ -242,7 +241,7 @@ func TestFixRunCancelFlushesBeforeExit(t *testing.T) {
 	r := &fixRun{
 		j:              j,
 		pendingFresh:   []model.Track{{ID: "c1", Name: "a.flac"}},
-		pendingApplied: []interface{}{map[string]any{"id": "c1", "action": "to_simplified"}},
+		pendingApplied: []jobDoneItem{{ID: "c1", Action: "to_simplified"}},
 		dryRun:         false,
 	}
 	r.cancel()
@@ -422,9 +421,9 @@ func TestDownloadRunCancelFlushesPending(t *testing.T) {
 	r := &downloadRun{
 		j:                 j,
 		mode:              "missing",
-		downloaded:        []interface{}{map[string]any{"id": "old"}},
+		downloaded:        []downloadDoneItem{{ID: "old"}},
 		pendingFresh:      []model.Track{{ID: "p1", Name: "a.flac"}},
-		pendingDownloaded: []interface{}{map[string]any{"id": "p1"}},
+		pendingDownloaded: []downloadDoneItem{{ID: "p1"}},
 	}
 	r.cancel()
 	if trackObjByID("p1") == nil {

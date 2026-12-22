@@ -188,7 +188,7 @@ type losslessPending struct {
 	rec   model.Track
 	base  model.Track
 	level string
-	event map[string]any
+	event jobDoneItem
 	total int
 }
 
@@ -233,7 +233,7 @@ func (s *losslessSink) flushLocked() bool {
 	for _, p := range s.pending {
 		s.done++
 		s.counts[p.level]++
-		s.j.EmitItem(EventDone, p.event)
+		s.j.EmitItem(EventDone, model.NoteParams(p.event.toParams()))
 		s.j.TickC(s.done, fmt.Sprintf("%d/%d 首", s.done, p.total), "lossless_tick",
 			map[string]any{"done": s.done, "total": p.total})
 	}
@@ -260,10 +260,10 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 		s.mu.Lock()
 		s.failed++
 		s.mu.Unlock()
-		s.j.EmitItem(EventFailed, map[string]any{
-			"id": it.id, "name": filepath.Base(it.path),
-			"action": "频谱分析", "reason": err.Error(), "reason_code": "lossless_probe_failed",
-		})
+		s.j.EmitItem(EventFailed, model.NoteParams(jobIssueItem{
+			ID: it.id, Name: filepath.Base(it.path), Action: "频谱分析",
+			Reason: err.Error(), ReasonCode: "lossless_probe_failed",
+		}.toParams()))
 		return
 	}
 	rec := core.CopyObj(it.base.Obj())
@@ -278,9 +278,9 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 	s.mu.Lock()
 	s.pending = append(s.pending, losslessPending{
 		rec: model.TrackFromObj(rec), base: it.base, level: v.Level, total: total,
-		event: map[string]any{
-			"id": it.id, "name": filepath.Base(it.path), "action": "频谱分析",
-			"details": losslessDetail(v),
+		event: jobDoneItem{
+			ID: it.id, Name: filepath.Base(it.path), Action: "频谱分析",
+			Details: losslessDetail(v),
 		},
 	})
 	shouldFlush := len(s.pending) >= losslessSaveEvery

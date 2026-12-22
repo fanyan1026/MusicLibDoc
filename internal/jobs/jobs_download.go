@@ -28,12 +28,13 @@ type downloadRun struct {
 	cfg     map[string]any
 	targets []string
 
-	downloaded, skipped, failed []interface{}
+	downloaded      []downloadDoneItem
+	skipped, failed []jobIssueItem
 	// 下载循环同样把逐首写库改成末尾一次批量写；取消时先落盘再退出，
 	// 避免已经写入的歌词文件在曲库里没有登记。
 	pendingFresh      []model.Track
 	pendingBase       []model.Track
-	pendingDownloaded []interface{}
+	pendingDownloaded []downloadDoneItem
 }
 
 func (m *Manager) StartDownload(req DownloadRequest, title string) *Job {
@@ -123,15 +124,13 @@ func (d *downloadRun) flushPending() {
 	if err := saveTracks(d.j.tracks(), d.pendingFresh, d.pendingBase); err != nil {
 		d.j.LogP("error", fmt.Sprintf("下载结果：%d 首曲库保存失败：%s", len(d.pendingFresh), err.Error()),
 			"lyrics_save_failed", map[string]any{"n": len(d.pendingFresh), "detail": err.Error()})
-		for _, item := range d.pendingDownloaded {
-			row, _ := item.(map[string]any)
-			d.fail(map[string]any{"id": row["id"], "reason": "歌词已写入，但曲库保存失败", "reason_code": "lyrics_saved_index_failed"})
+		for _, row := range d.pendingDownloaded {
+			d.fail(jobIssueItem{ID: row.ID, Reason: "歌词已写入，但曲库保存失败", ReasonCode: "lyrics_saved_index_failed"})
 		}
 	} else {
-		for _, item := range d.pendingDownloaded {
-			row, _ := item.(map[string]any)
+		for _, row := range d.pendingDownloaded {
 			d.downloaded = append(d.downloaded, row)
-			d.j.EmitItem(EventDone, row)
+			d.j.EmitItem(EventDone, model.NoteParams(row.toParams()))
 		}
 	}
 	d.pendingFresh = nil
@@ -141,8 +140,8 @@ func (d *downloadRun) flushPending() {
 
 func (d *downloadRun) cancel() {
 	d.flushPending()
-	d.j.SetSummary(map[string]any{"downloaded": d.downloaded, "skipped": d.skipped, "failed": d.failed,
-		"dry_run": d.dryRun, "mode": d.mode, "cancelled": true})
+	d.j.SetSummary(map[string]any{"downloaded": downloadParams(d.downloaded), "skipped": issueParams(d.skipped),
+		"failed": issueParams(d.failed), "dry_run": d.dryRun, "mode": d.mode, "cancelled": true})
 	d.j.SetStatus("cancelled")
 }
 
@@ -160,7 +159,7 @@ func (d *downloadRun) run() {
 func (d *downloadRun) runItem(i int, id string) {
 	track, found := d.j.tracks().GetTrack(id)
 	if !found {
-		d.skip(map[string]any{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
+		d.skip(jobIssueItem{ID: id, Reason: "曲目不在曲库里", ReasonCode: "track_not_in_library"})
 		d.j.Tick(i+1, id)
 		return
 	}
@@ -168,7 +167,7 @@ func (d *downloadRun) runItem(i int, id string) {
 	base := core.CopyObj(rec)
 	d.j.Tick(i+1, core.Str(rec["name"]))
 	if b, _ := rec["instrumental"].(bool); b {
-		d.skip(map[string]any{"id": id, "reason": "纯音乐", "reason_code": "instrumental_skip"})
+		d.skip(jobIssueItem{ID: id, Reason: "纯音乐", ReasonCode: "instrumental_skip"})
 		return
 	}
 	if d.keepExistingLyric(rec, id) {
@@ -186,15 +185,15 @@ func (d *downloadRun) keepExistingLyric(rec map[string]any, id string) bool {
 		return false
 	}
 	if d.mode == "missing" {
-		d.skip(map[string]any{"id": id, "reason": "已有歌词", "reason_code": "lyrics_exists"})
+		d.skip(jobIssueItem{ID: id, Reason: "已有歌词", ReasonCode: "lyrics_exists"})
 		return true
 	}
 	if d.mode == "selected" && !core.Contains(d.overwriteIDs, id) {
-		d.skip(map[string]any{"id": id, "reason": "已有歌词，未勾选覆盖", "reason_code": "lyrics_exists_no_overwrite"})
+		d.skip(jobIssueItem{ID: id, Reason: "已有歌词，未勾选覆盖", ReasonCode: "lyrics_exists_no_overwrite"})
 		return true
 	}
 	if fix.LyricLocked(rec) && !d.forceManual {
-		d.skip(map[string]any{"id": id, "reason": "已人工确认或标记，默认保留", "reason_code": "lyrics_manual_keep"})
+		d.skip(jobIssueItem{ID: id, Reason: "已人工确认或标记，默认保留", ReasonCode: "lyrics_manual_keep"})
 		return true
 	}
 	return false
@@ -205,21 +204,21 @@ func (d *downloadRun) fetchAndWrite(rec map[string]any, id string, base map[stri
 	name := core.Str(rec["name"])
 	pr := match.ChooseForTrack(rec, d.cfg, d.j.Logf)
 	if pr != nil && pr.Err != nil {
-		d.fail(map[string]any{"id": id, "reason": "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
-			"reason_code": "platform_lyrics_failed", "reason_params": core.DetailParams(pr.Err)})
+		d.fail(jobIssueItem{ID: id, Reason: "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
+			ReasonCode: "platform_lyrics_failed", ReasonParams: core.DetailParams(pr.Err)})
 		d.j.LogP("warn", name+"：平台取词失败，可重试："+pr.Err.Error(),
 			"lyrics_platform_failed", map[string]any{"name": name, "detail": pr.Err.Error()})
 		return
 	}
 	if pr == nil || pr.Text == "" {
-		d.skip(map[string]any{"id": id, "reason": "没有匹配够好的候选", "reason_code": "no_good_candidate"})
+		d.skip(jobIssueItem{ID: id, Reason: "没有匹配够好的候选", ReasonCode: "no_good_candidate"})
 		d.j.LogP("info", name+"：没有匹配够好的候选",
 			"lyrics_no_candidate", map[string]any{"name": name})
 		return
 	}
 	path, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, d.dryRun, d.lyricOpt)
 	if err != nil {
-		d.fail(map[string]any{"id": id, "reason": err.Error(), "reason_params": core.DetailParams(err)})
+		d.fail(jobIssueItem{ID: id, Reason: err.Error(), ReasonParams: core.DetailParams(err)})
 		d.j.LogP("error", name+"："+err.Error(),
 			"lyrics_write_failed", map[string]any{"name": name, "detail": err.Error()})
 		return
@@ -227,8 +226,8 @@ func (d *downloadRun) fetchAndWrite(rec map[string]any, id string, base map[stri
 	// 摘要里只放 id/名字/来源/行数/评分：歌词正文动辄几十 KB，
 	// 塞进 summary 会被 /api/jobs 每秒轮询放大到几十~几百 MB，
 	// 并且随曲目数线性占内存（快照还保留最近 60 个完成的任务）。
-	row := map[string]any{"id": id, "name": name, "source": pr.Cand.Source,
-		"score": pr.Score, "lines": lines, "path": path}
+	row := downloadDoneItem{ID: id, Name: name, Source: pr.Cand.Source,
+		Score: pr.Score, Lines: lines, Path: path}
 	if !d.dryRun {
 		// 平台官方译文合入的歌词，来源标记写进曲目记录：后续「双语」判定优先信它。
 		rec["lrc_trans"] = pr.Trans
@@ -241,26 +240,27 @@ func (d *downloadRun) fetchAndWrite(rec map[string]any, id string, base map[stri
 		d.pendingDownloaded = append(d.pendingDownloaded, row)
 	} else {
 		d.downloaded = append(d.downloaded, row)
-		d.j.EmitItem(EventDone, row)
+		d.j.EmitItem(EventDone, model.NoteParams(row.toParams()))
 	}
 	d.j.LogP("info", fmt.Sprintf("%s：%s 写入 %d 行（评分 %.0f，%s）", name, pr.Cand.Source, lines, pr.Score, pr.How),
 		"lyrics_written", map[string]any{"name": name, "source": pr.Cand.Source, "lines": lines, "score": pr.Score, "how": pr.How})
 }
 
 // skip / fail 把逐项结果同时记进 summary 与事件流，保持两处口径同源。
-func (d *downloadRun) skip(row map[string]any) {
+func (d *downloadRun) skip(row jobIssueItem) {
 	d.skipped = append(d.skipped, row)
-	d.j.EmitItem(EventSkipped, row)
+	d.j.EmitItem(EventSkipped, model.NoteParams(row.toParams()))
 }
 
-func (d *downloadRun) fail(row map[string]any) {
+func (d *downloadRun) fail(row jobIssueItem) {
 	d.failed = append(d.failed, row)
-	d.j.EmitItem(EventFailed, row)
+	d.j.EmitItem(EventFailed, model.NoteParams(row.toParams()))
 }
 
 func (d *downloadRun) finish() {
 	d.flushPending()
-	d.j.SetSummary(map[string]any{"downloaded": d.downloaded, "skipped": d.skipped, "failed": d.failed, "dry_run": d.dryRun, "mode": d.mode})
+	d.j.SetSummary(map[string]any{"downloaded": downloadParams(d.downloaded), "skipped": issueParams(d.skipped),
+		"failed": issueParams(d.failed), "dry_run": d.dryRun, "mode": d.mode})
 	d.j.SetStageC("完成", fmt.Sprintf("写入 %d 首，跳过 %d，失败 %d", len(d.downloaded), len(d.skipped), len(d.failed)), "lyrics_download_done", map[string]any{"n": len(d.downloaded), "skipped": len(d.skipped), "failed": len(d.failed)})
 	d.j.SetStatus("done")
 }

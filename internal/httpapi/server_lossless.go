@@ -19,6 +19,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +97,7 @@ func (s *Server) handleTrackSpectrum(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	path := core.Str(rec["path"])
+	path := rec.Path
 	if path == "" {
 		WriteErrC(w, 400, "track_no_path", "曲目没有音频路径", nil)
 		return
@@ -129,8 +130,8 @@ func spectrumSeg(r *http.Request) int {
 }
 
 // spectrumServe 先查内存缓存，没有就现算；命中缓存时打 cached 标记。
-func spectrumServe(rec map[string]any, path, ffmpegPath, ffprobePath string, seg int) (map[string]any, error) {
-	key := fmt.Sprintf("%s|%s|%d", core.Str(rec["id"]), trackAudioSig(rec), seg)
+func spectrumServe(rec model.Track, path, ffmpegPath, ffprobePath string, seg int) (map[string]any, error) {
+	key := fmt.Sprintf("%s|%s|%d", rec.ID, trackAudioSig(rec), seg)
 	if v, hit := spectrumCacheGet(key); hit {
 		out := map[string]any{}
 		for k, x := range v {
@@ -151,7 +152,7 @@ func spectrumServe(rec map[string]any, path, ffmpegPath, ffprobePath string, seg
 // spectrumPayload 把判定结果和谱面压成前端直接用的结构。
 // 已入库的判定优先展示（避免每次开窗都因采样段不同而换结论），
 // 曲线本身仍是这次现算的。
-func spectrumPayload(sp lossless.Spectrum, rec map[string]any) map[string]any {
+func spectrumPayload(sp lossless.Spectrum, rec model.Track) map[string]any {
 	out := map[string]any{
 		"rate":       sp.Rate,
 		"nyquist_hz": sp.NyquistHz,
@@ -166,7 +167,7 @@ func spectrumPayload(sp lossless.Spectrum, rec map[string]any) map[string]any {
 		"start_s":    sp.StartS,
 		"cached":     false,
 	}
-	if v, ok := rec["lossless"].(map[string]any); ok {
+	if v, ok := rec.Extra["lossless"].(map[string]any); ok {
 		attachStored(out, v)
 	}
 	return out
@@ -183,8 +184,8 @@ func attachStored(out map[string]any, stored map[string]any) {
 
 // trackAudioSig 与 jobs.audioSig 同构：大小 + mtime。放在 httpapi 侧是为了
 // 缓存键与任务写入的 sig 对齐，文件被替换后缓存自动失效。
-func trackAudioSig(rec map[string]any) string {
-	path := core.Str(rec["path"])
+func trackAudioSig(rec model.Track) string {
+	path := rec.Path
 	if path == "" {
 		return ""
 	}

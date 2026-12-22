@@ -14,7 +14,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 )
 
@@ -36,7 +35,7 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	path := core.Str(rec["path"])
+	path := rec.Path
 	if path == "" {
 		WriteErrC(w, 400, "track_no_path", "曲目没有音频路径", nil)
 		return
@@ -57,7 +56,7 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	}
-	if v, ok := rec["lossless"].(map[string]any); ok {
+	if v, ok := rec.Extra["lossless"].(map[string]any); ok {
 		attachStored(out, v)
 	}
 	WriteJSON(w, 200, out)

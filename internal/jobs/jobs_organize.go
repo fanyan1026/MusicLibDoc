@@ -36,6 +36,13 @@ type pendingIntake struct {
 	out   organize.Outcome
 }
 
+type organizeDetail struct {
+	Src    string `json:"src"`
+	Dst    string `json:"dst"`
+	Status string `json:"status"`
+	Note   string `json:"note"`
+}
+
 // organizeRun 是一次整理入库的执行状态：配置快照、目录地址、账本与累计结果。
 type organizeRun struct {
 	j            *Job
@@ -48,7 +55,7 @@ type organizeRun struct {
 
 	items     []organize.Item
 	sum       organize.Summary
-	details   []map[string]any
+	details   []organizeDetail
 	processed int
 	truncated int
 	// ledgerFailed 是「文件已落位，但入库账本写盘失败」的条数。这些文件
@@ -206,7 +213,7 @@ func (r *organizeRun) ledger() *intake.Ledger {
 // runItems 逐项落位并累计结果。
 func (r *organizeRun) runItems(led *intake.Ledger) {
 	r.sum = organize.Summary{}
-	r.details = make([]map[string]any, 0, 200)
+	r.details = make([]organizeDetail, 0, 200)
 	r.ledgerRef = led
 	for i, it := range r.items {
 		if r.j.Cancelled() {
@@ -299,8 +306,8 @@ func (r *organizeRun) recordOutcome(it organize.Item, out organize.Outcome) {
 		r.j.LogP("warn", fmt.Sprintf("%s：%s", organize.BaseName(it.Src), out.Note), "organize_item_note", noteParams(it, out))
 	}
 	if len(r.details) < 200 {
-		r.details = append(r.details, map[string]any{
-			"src": it.Src, "dst": it.Dst, "status": out.Status, "note": out.Note,
+		r.details = append(r.details, organizeDetail{
+			Src: it.Src, Dst: it.Dst, Status: out.Status, Note: out.Note,
 		})
 	} else {
 		r.truncated++

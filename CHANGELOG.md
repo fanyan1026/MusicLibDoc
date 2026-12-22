@@ -415,6 +415,17 @@
 - 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
 - `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
 
+### 类型化边界第四十一批
+
+- 歌词接口改用结构体响应：`/api/lyrics`、`/api/lrc/edit`、`/api/lrc/save`、`/api/lrc/offset` 与 `/api/preview` 由 `lyricsResponse`、`lrcEditResponse`、`lrcSaveResponse`、`lrcOffsetResponse`、`lyricsPreviewResponse` 输出，`lyricsTrack` 与歌词提交链路直接使用 `model.Track`，播放规格改用 `lyricsPlayInfoView` 保留采样字段空值语义。
+- 诊断接口与封面自检同步类型化：目录体检、Cookie 检测、网络探测响应改为结构体，封面诊断直接接收 `[]model.Track` 并按 `Track`/`Extra` 字段统计分组，只在调用旧封面上游时集中转换。
+- 频谱与全曲频谱接口复用类型化曲目读取，频谱缓存键与已存无损结论不再经原始 map 索引；JSON 协议保持不变。
+
+### 类型化边界第四十批
+
+- 任务结果行收口为结构体：下载、修复、无损检测分别改用 `downloadDoneItem`、`jobDoneItem`、`jobIssueItem` 记录成功/跳过/失败项，待落盘列表同步类型化，只在写 summary 与事件流时通过 `toParams` 转回旧 JSON 协议。
+- 整理任务明细改为 `organizeDetail` 结构体列表，summary 的 `items` 字段 JSON 形态保持 `src/dst/status/note`。
+
 ### 类型化边界第三十九批
 
 - 整理后标签同步与专辑元数据迁移改为类型化曲目：`syncLibraryIndexAfterOrganizeTagsWithRepo` 直接遍历 `repo.ListTracks()`，`migrateAlbumMetaAfterReidWithRepo` 接收 `[]model.Track` 并读取字段；专辑标签编辑与元数据编辑保存索引时直接复用 `app` 返回的 typed `Recs/Bases`，仅在整组重算需要旧扫描口径时做局部转换。
