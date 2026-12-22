@@ -65,6 +65,35 @@ func TestCueListParsesInbox(t *testing.T) {
 	}
 }
 
+// 一轨一文件走补标签模式：缺 FILE 时逐条报错，files 仍输出空数组而不是 null。
+func TestCueListTagModeKeepsEmptyFilesArray(t *testing.T) {
+	env := setupIntakeEnv(t, false)
+	cueText := "PERFORMER \"歌手A\"\nTITLE \"单曲\"\nFILE \"missing.flac\" WAVE\n" +
+		"  TRACK 01 AUDIO\n    TITLE \"唯一一首\"\n    INDEX 01 00:00:00\n"
+	if err := os.WriteFile(filepath.Join(env.inbox, "单曲.cue"), []byte(cueText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := serveAdmin(t, "GET", "/api/cue/list", "")
+	if rec.Code != 200 {
+		t.Fatalf("cue 列表应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	var body map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("应返回 JSON：%v", err)
+	}
+	items, _ := body["items"].([]interface{})
+	if len(items) != 1 {
+		t.Fatalf("应列出 1 个 cue：%v", body)
+	}
+	it, _ := items[0].(map[string]interface{})
+	if it["multi"] != true || it["mode"] != "tag" || it["error_code"] != "cue_files_missing" {
+		t.Fatalf("单曲 cue 应走补标签并报缺文件：%v", it)
+	}
+	if files, ok := it["files"].([]interface{}); !ok || len(files) != 0 {
+		t.Fatalf("files 应输出空数组：%v", it["files"])
+	}
+}
+
 // 坏 cue 不能整体失败：逐条给出 error_code，其余 cue 照常列出。
 func TestCueListReportsParseError(t *testing.T) {
 	env := setupIntakeEnv(t, false)

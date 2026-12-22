@@ -65,10 +65,8 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 	}
 	base := cueOutBase(inbox, dir)
 	items := maskCueItems(r, cueWalkItems(walkRoot, logicalRoot, base, func(p string) bool { return aclAllows(r, p) }))
-	sort.Slice(items, func(i, j int) bool {
-		return core.Str(items[i]["cue"]) < core.Str(items[j]["cue"])
-	})
-	WriteJSON(w, 200, map[string]any{"ok": true, "dir": viewerPath(r, dir), "inbox": viewerPath(r, inbox), "items": items})
+	sort.Slice(items, func(i, j int) bool { return items[i].Cue < items[j].Cue })
+	WriteJSON(w, 200, cueListResponse{OK: true, Dir: viewerPath(r, dir), Inbox: viewerPath(r, inbox), Items: items})
 }
 
 // cueListDirs 定要扫的目录：dir 参数优先，缺省用待整理目录，并校验在库内。
@@ -114,8 +112,8 @@ func cueOutBase(inbox, dir string) string {
 
 // cueWalkItems 遍历目录收集 cue 条目，深度超过三层就不再下钻。
 // acl 非空时跳过当前用户无权读取的 CUE；软链文件不跟随，避免枚举库外目标。
-func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) []map[string]any {
-	items := make([]map[string]any, 0, 16)
+func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) []cueItemView {
+	items := make([]cueItemView, 0, 16)
 	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
 	// 根目录本身读不了时 WalkDir 会直接返回错误：记下来，别当成「这个目录没有 cue」。
 	err := filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
@@ -159,34 +157,61 @@ func cueLogicalPath(p, walkRoot, logicalRoot string) string {
 	return p
 }
 
+// cueItemView 是 CUE 列表的一项，字段与旧 JSON 协议保持一致。
+type cueItemView struct {
+	Cue         string         `json:"cue"`
+	Name        string         `json:"name"`
+	Dir         string         `json:"dir"`
+	Error       string         `json:"error,omitempty"`
+	ErrorCode   string         `json:"error_code,omitempty"`
+	ErrorParams map[string]any `json:"error_params,omitempty"`
+	Album       string         `json:"album,omitempty"`
+	Artist      string         `json:"artist,omitempty"`
+	Genre       string         `json:"genre,omitempty"`
+	Date        string         `json:"date,omitempty"`
+	Tracks      int            `json:"tracks,omitempty"`
+	Multi       bool           `json:"multi,omitempty"`
+	Mode        string         `json:"mode,omitempty"`
+	Files       *[]string      `json:"files,omitempty"`
+	Audio       string         `json:"audio,omitempty"`
+	OutDir      string         `json:"out_dir,omitempty"`
+}
+
+type cueListResponse struct {
+	OK    bool          `json:"ok"`
+	Dir   string        `json:"dir"`
+	Inbox string        `json:"inbox"`
+	Items []cueItemView `json:"items"`
+}
+
 // cueItem 解析一条 cue，并按「一轨一文件 / 整轨」两种模式填好条目。
-func cueItem(lp, base string) map[string]any {
-	it := map[string]any{"cue": lp, "name": filepath.Base(lp), "dir": filepath.Dir(lp)}
+func cueItem(lp, base string) cueItemView {
+	it := cueItemView{Cue: lp, Name: filepath.Base(lp), Dir: filepath.Dir(lp)}
 	sh, perr := cue.ParseFile(lp)
 	if perr != nil {
-		it["error"] = perr.Error()
-		it["error_code"] = "cue_parse_failed"
-		it["error_params"] = map[string]any{"detail": perr.Error()}
+		it.Error = perr.Error()
+		it.ErrorCode = "cue_parse_failed"
+		it.ErrorParams = map[string]any{"detail": perr.Error()}
 		return it
 	}
-	it["album"] = sh.Album
-	it["artist"] = sh.Artist
-	it["genre"] = sh.Genre
-	it["date"] = sh.Date
-	it["tracks"] = len(sh.Tracks)
+	it.Album = sh.Album
+	it.Artist = sh.Artist
+	it.Genre = sh.Genre
+	it.Date = sh.Date
+	it.Tracks = len(sh.Tracks)
 	cueDir := filepath.Dir(lp)
 	if sh.OneTrackPerFile() {
-		cueTagMode(it, sh, cueDir)
+		cueTagMode(&it, sh, cueDir)
 	} else {
-		cueSplitMode(it, sh, cueDir, lp, base)
+		cueSplitMode(&it, sh, cueDir, lp, base)
 	}
 	return it
 }
 
 // cueTagMode 一轨一个文件：不分割，改成按 cue 补标签 + 改名，文件原地不动。
-func cueTagMode(it map[string]any, sh *cue.Sheet, cueDir string) {
-	it["multi"] = true
-	it["mode"] = "tag"
+func cueTagMode(it *cueItemView, sh *cue.Sheet, cueDir string) {
+	it.Multi = true
+	it.Mode = "tag"
 	files := make([]string, 0, len(sh.Groups))
 	missing := make([]string, 0, len(sh.Groups))
 	for gi := range sh.Groups {
@@ -197,18 +222,18 @@ func cueTagMode(it map[string]any, sh *cue.Sheet, cueDir string) {
 		}
 		files = append(files, ap)
 	}
-	it["files"] = files
+	it.Files = &files
 	if len(missing) > 0 {
-		it["error"] = "有 " + strconv.Itoa(len(missing)) + " 个 FILE 找不到对应文件：" +
+		it.Error = "有 " + strconv.Itoa(len(missing)) + " 个 FILE 找不到对应文件：" +
 			strings.Join(missing, "、")
-		it["error_code"] = "cue_files_missing"
-		it["error_params"] = map[string]any{"count": len(missing), "files": strings.Join(missing, ", ")}
+		it.ErrorCode = "cue_files_missing"
+		it.ErrorParams = map[string]any{"count": len(missing), "files": strings.Join(missing, ", ")}
 	}
 }
 
 // cueSplitMode 整轨切分：找出候选整轨并给出建议落点。
-func cueSplitMode(it map[string]any, sh *cue.Sheet, cueDir, lp, base string) {
-	it["mode"] = "split"
+func cueSplitMode(it *cueItemView, sh *cue.Sheet, cueDir, lp, base string) {
+	it.Mode = "split"
 	want := sh.File
 	if sh.MultiFile() {
 		// 有的是「一个 FILE 挂多轨」的写法：按第一组取源，切分时按组各切各的。
@@ -216,51 +241,51 @@ func cueSplitMode(it map[string]any, sh *cue.Sheet, cueDir, lp, base string) {
 	}
 	audio := findCueAudio(cueDir, want)
 	if audio == "" {
-		it["error"] = "同目录里找不到整轨音频（cue 写的 FILE 是 " + oneLine(sh.File) + "）"
-		it["error_code"] = "cue_audio_missing"
-		it["error_params"] = map[string]any{"file": oneLine(sh.File)}
+		it.Error = "同目录里找不到整轨音频（cue 写的 FILE 是 " + oneLine(sh.File) + "）"
+		it.ErrorCode = "cue_audio_missing"
+		it.ErrorParams = map[string]any{"file": oneLine(sh.File)}
 	}
-	it["audio"] = audio
+	it.Audio = audio
 	// 建议落点：待整理目录/专辑名；专辑名缺就用 cue 文件名。
 	// 前端会把这个值放进输入框，用户可以改。
 	name := organize.SafeName(strings.TrimSpace(sh.Album))
 	if name == "" {
 		name = organize.SafeName(strings.TrimSuffix(filepath.Base(lp), filepath.Ext(lp)))
 	}
-	it["out_dir"] = filepath.Join(base, name)
+	it.OutDir = filepath.Join(base, name)
 }
 
 // maskCueItems 按查看者身份把绝对路径换成可展示形式。
-func maskCueItems(r *http.Request, items []map[string]any) []map[string]any {
-	out := make([]map[string]any, len(items))
+func maskCueItems(r *http.Request, items []cueItemView) []cueItemView {
+	out := make([]cueItemView, len(items))
 	viewer := GatewayViewer(r)
 	for i, it := range items {
-		rawCue := core.Str(it["cue"])
-		it = maskViewerPaths(r, it, "cue", "dir", "audio", "out_dir")
 		if viewer {
+			rawCue := it.Cue
 			// os.ReadFile 的 PathError 会带完整 cue 路径，解析失败文案和参数里
 			// 也要把绝对路径换成文件名，不能只脱敏路径字段。
 			if rawCue != "" {
 				maskedCue := filepath.Base(rawCue)
-				msg := strings.ReplaceAll(core.Str(it["error"]), rawCue, maskedCue)
-				if msg != "" {
-					it["error"] = msg
-				}
-				if ep, ok := it["error_params"].(map[string]any); ok {
+				it.Error = strings.ReplaceAll(it.Error, rawCue, maskedCue)
+				if ep := it.ErrorParams; ep != nil {
 					ep = core.CopyObj(ep)
 					if d := core.Str(ep["detail"]); d != "" {
 						ep["detail"] = strings.ReplaceAll(d, rawCue, maskedCue)
 					}
-					it["error_params"] = ep
+					it.ErrorParams = ep
 				}
 			}
+			it.Cue = viewerPath(r, it.Cue)
+			it.Dir = viewerPath(r, it.Dir)
+			it.Audio = viewerPath(r, it.Audio)
+			it.OutDir = viewerPath(r, it.OutDir)
 		}
-		if files, ok := it["files"].([]string); ok {
-			names := make([]string, len(files))
-			for j, f := range files {
+		if it.Files != nil {
+			names := make([]string, len(*it.Files))
+			for j, f := range *it.Files {
 				names[j] = viewerPath(r, f)
 			}
-			it["files"] = names
+			it.Files = &names
 		}
 		out[i] = it
 	}

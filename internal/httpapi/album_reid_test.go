@@ -201,9 +201,9 @@ func reidMetaOf(t *testing.T, artistChanged bool) map[string]any {
 	useTempLibrary(t)
 	seedReidDB(t)
 	reid := map[string]map[string]bool{"old-album": {"new-album": true}}
-	recs := []map[string]any{{
+	recs := []model.Track{model.TrackFromObj(map[string]any{
 		"id": "t1", "album_id": "new-album", "album_name": "新名", "album_artist": "新艺人",
-	}}
+	})}
 	migrateAlbumMetaAfterReidWithRepo(library.Tracks, reid, "新名", artistChanged, recs)
 	metas := albummeta.LoadAlbumMeta()
 	m, ok := metas["new-album"].(map[string]any)

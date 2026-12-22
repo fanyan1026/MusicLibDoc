@@ -102,7 +102,7 @@ func albumMetaWithoutPlatform(meta model.AlbumMetaFields) model.AlbumMetaFields 
 // 注意：旧元数据为空（这张专辑还没匹配过）时绝不凭空写 manual=true——
 // 用户改个正确名字往往正是为了让它能匹配上，标了 manual 反而永远跳过。
 // 失败只记日志不阻断响应——标签已写进文件，元数据可由用户重新确认。
-func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[string]map[string]bool, albumName string, artistChanged bool, recs []map[string]any) {
+func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[string]map[string]bool, albumName string, artistChanged bool, recs []model.Track) {
 	if len(reid) == 0 {
 		return
 	}
@@ -113,11 +113,15 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 	})
 	display, displayArtist := map[string]string{}, map[string]string{}
 	for _, rec := range recs {
-		if v := core.Str(rec["album_name"]); v != "" {
-			display[core.Str(rec["album_id"])] = v
+		name := core.Str(rec.Extra["album_name"])
+		if name == "" {
+			name = rec.Album
 		}
-		if v := core.Str(rec["album_artist"]); v != "" {
-			displayArtist[core.Str(rec["album_id"])] = v
+		if name != "" {
+			display[rec.AlbumID] = name
+		}
+		if rec.AlbumArtist != "" {
+			displayArtist[rec.AlbumID] = rec.AlbumArtist
 		}
 	}
 	for oldID, newIDs := range reid {

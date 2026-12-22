@@ -60,19 +60,19 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	// artist_main 计算会让合辑 / feat 专辑按演唱者裂成 N 张单曲卡。
 	// 只改封面时不算：曲库可能因别名配置变化等原因与当前投票口径存在
 	// 差异，这时重算只改到勾选曲目、同组其余曲目留在旧 id，反而裂卡。
-	recs, bases := model.TracksToObj(res.Recs), model.TracksToObj(res.Bases)
+	recs := model.TracksToObj(res.Recs)
 	var reid map[string]map[string]bool
 	if res.TagsChanged {
 		reid = recomputeAlbumIDsForRecs(model.TracksToObj(s.repo().ListTracks()), recs)
 	}
 	if !req.dryRun && len(recs) > 0 {
-		if err := s.repo().SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases)); err != nil {
+		if err := s.repo().SaveTracks(model.TracksFromObj(recs), res.Bases); err != nil {
 			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), map[string]any{"detail": err.Error()})
 			return
 		}
 		// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，
 		// 旧 id 已无曲目归属则一并清理，避免幽灵专辑。
-		migrateAlbumMetaAfterReidWithRepo(s.repo(), reid, req.albumName, res.ArtistChanged, recs)
+		migrateAlbumMetaAfterReidWithRepo(s.repo(), reid, req.albumName, res.ArtistChanged, model.TracksFromObj(recs))
 	}
 	WriteJSON(w, 200, map[string]any{"ok": len(res.Failed) == 0, "dir": req.dir, "count": res.Total,
 		"changed": res.Changed, "failed": res.Failed, "error_items": res.FailedItems, "dry_run": req.dryRun})

@@ -46,7 +46,6 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	appReq := toAppAlbumMeta(req)
 	res := app.ApplyAlbumMetaEdits(appReq)
-	recs, bases := model.TracksToObj(res.Recs), model.TracksToObj(res.Bases)
 	// 预检（dry_run）只算出会改哪些曲目与失败原因，不写音频、不写曲库、不迁元数据。
 	if !req.dryRun {
 		// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
@@ -56,12 +55,13 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 		// 只改标题/封面时不算：曲库可能因别名配置变化等原因与当前投票口径
 		// 存在差异，这时重算只改到 recs、组内其余曲目留在旧 id，反而裂卡。
 		if res.TagsChanged {
-			recomputeAlbumIDsForRecs(model.TracksToObj(s.repo().ListTracks()), recs)
+			recsObj := model.TracksToObj(res.Recs)
+			recomputeAlbumIDsForRecs(model.TracksToObj(s.repo().ListTracks()), recsObj)
 			// 重算会就地改写 rec 的 album_id/artist_id，同步回 typed 结果，
 			// 后续 SaveAlbumMeta 才能按新 album_id 落元数据并清理旧卡。
-			res.Recs = model.TracksFromObj(recs)
+			res.Recs = model.TracksFromObj(recsObj)
 		}
-		if err := s.repo().SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases)); err != nil {
+		if err := s.repo().SaveTracks(res.Recs, res.Bases); err != nil {
 			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), map[string]any{"detail": err.Error()})
 			return
 		}
