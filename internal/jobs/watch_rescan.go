@@ -235,6 +235,6 @@ func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 				return
 			}
 		}
-		setAutoScrapeState(st, "实时监控自动刮削完成", nil)
+		setAutoScrapeState(st, "实时监控自动刮削完成")
 	}()
 }

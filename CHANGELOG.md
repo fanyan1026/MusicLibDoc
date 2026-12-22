@@ -415,6 +415,11 @@
 - 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
 - `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
 
+### 类型化边界第四十四批
+
+- HTTP 响应 DTO 继续扩面：专辑名保存/取消匹配、标签编辑/标签预览、曲库专辑/曲目/单曲与批量标记、登录/登出/改密、CUE 分割/补标签、日志尾读、单段/全曲频谱、媒体缓存/封面 GC、扫描诊断清单全部改用结构体输出，旧 JSON 字段、空值与省略规则保持不变。
+- 频谱接口内部同步类型化：单段谱面缓存改为 `spectrumResponse`，全曲谱面改为 `fullSpectrumResponse`，缓存命中直接复制结构值；自动刮削摘要段改为 `autoscrapePart`，`hasAutoActionableIssue` 直接读取 `model.Track.Issues`，不再经 `Track.Obj()` 往返。本批生产 Go 代码的 `map[string]any` 统计从 650 降至 606。
+
 ### 类型化边界第四十三批
 
 - 任务日志、事件、汇总与说明参数统一收口为 `model.NoteParams`：`internal/jobs` 非测试源码的 200 处原始 map 字面量改为具名类型，请求重试解析函数签名同步接收 `RequestParams`/`model.NoteParams`。

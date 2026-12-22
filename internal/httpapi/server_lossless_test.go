@@ -20,7 +20,7 @@ import (
 
 func resetSpectrumCache() {
 	spectrumMu.Lock()
-	spectrumCache = map[string]map[string]any{}
+	spectrumCache = map[string]spectrumResponse{}
 	spectrumOrder = nil
 	spectrumMu.Unlock()
 }
@@ -29,7 +29,7 @@ func TestSpectrumCacheEvictsOldest(t *testing.T) {
 	resetSpectrumCache()
 	t.Cleanup(resetSpectrumCache)
 	for i := 0; i < spectrumCacheMax+5; i++ {
-		spectrumCachePut(core.Str(i), map[string]any{"i": i})
+		spectrumCachePut(core.Str(i), spectrumResponse{})
 	}
 	spectrumMu.Lock()
 	n := len(spectrumCache)
@@ -45,7 +45,7 @@ func TestSpectrumCacheEvictsOldest(t *testing.T) {
 	if _, ok := spectrumCacheGet(core.Str(spectrumCacheMax + 4)); !ok {
 		t.Fatal("最新一条应命中")
 	}
-	spectrumCachePut(core.Str(spectrumCacheMax+4), map[string]any{"i": 1})
+	spectrumCachePut(core.Str(spectrumCacheMax+4), spectrumResponse{})
 	spectrumMu.Lock()
 	orders := len(spectrumOrder)
 	spectrumMu.Unlock()
@@ -61,18 +61,18 @@ func TestSpectrumPayloadCarriesStoredVerdict(t *testing.T) {
 		Reasons: []string{"hf_cliff"}, Segment: 1, Segments: 3, StartS: 88.5,
 	}
 	out := spectrumPayload(sp, model.Track{Extra: map[string]any{"lossless": map[string]any{"level": "fake", "cutoff_hz": 19811.0}}})
-	if core.Str(out["level"]) != "fake" || core.Str(out["stored_level"]) != "fake" {
-		t.Fatalf("判定字段没带上：%v", out)
+	if out.Level != "fake" || out.StoredLevel != "fake" {
+		t.Fatalf("判定字段没带上：%+v", out)
 	}
-	if out["segments"] != 3 || out["segment"] != 1 {
-		t.Fatalf("段落信息不对：%v", out)
+	if out.Segments != 3 || out.Segment != 1 {
+		t.Fatalf("段落信息不对：%+v", out)
 	}
 	out2 := spectrumPayload(sp, model.Track{})
-	if _, ok := out2["stored"]; ok {
-		t.Fatalf("无入库结论时不应有 stored：%v", out2)
+	if out2.Stored != nil {
+		t.Fatalf("无入库结论时不应有 stored：%+v", out2)
 	}
-	if _, ok := out["cached"]; !ok || out["cached"] != false {
-		t.Fatalf("现算结果不应标 cached：%v", out["cached"])
+	if out.Cached {
+		t.Fatal("现算结果不应标 cached")
 	}
 }
 
@@ -101,9 +101,9 @@ func TestSpectrumServeHitsCache(t *testing.T) {
 	resetSpectrumCache()
 	t.Cleanup(resetSpectrumCache)
 	key := "tr|sig|1"
-	spectrumCachePut(key, map[string]any{"rate": 44100, "level": "fake"})
-	if v, ok := spectrumCacheGet(key); !ok || core.NumOr(v["rate"], 0) != 44100 {
-		t.Fatalf("缓存未命中：%v %v", v, ok)
+	spectrumCachePut(key, spectrumResponse{Rate: 44100, Level: "fake"})
+	if v, ok := spectrumCacheGet(key); !ok || v.Rate != 44100 {
+		t.Fatalf("缓存未命中：%+v %v", v, ok)
 	}
 }
 

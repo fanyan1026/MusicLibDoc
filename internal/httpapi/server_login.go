@@ -14,8 +14,26 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+type loginResponse struct {
+	OK                 bool   `json:"ok"`
+	Message            string `json:"message"`
+	MessageCode        string `json:"message_code"`
+	MustChangePassword bool   `json:"must_change_password"`
+	Warning            string `json:"warning"`
+	WarningCode        string `json:"warning_code"`
+}
+
+type passwordResponse struct {
+	OK                 bool   `json:"ok"`
+	Username           string `json:"username"`
+	MustChangePassword bool   `json:"must_change_password"`
+	Message            string `json:"message"`
+	MessageCode        string `json:"message_code"`
+}
 
 func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	force := r.URL.Query().Get("force") == "1"
@@ -71,13 +89,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if setupPortWarn != "" {
 		warningCode = "setup_port_write_failed"
 	}
-	WriteJSON(w, 200, map[string]any{
-		"ok":                   true,
-		"message":              "已登录",
-		"message_code":         "logged_in",
-		"must_change_password": store.MustChangePassword(cfg),
-		"warning":              setupPortWarn,
-		"warning_code":         warningCode,
+	WriteJSON(w, 200, loginResponse{
+		OK:                 true,
+		Message:            "已登录",
+		MessageCode:        "logged_in",
+		MustChangePassword: store.MustChangePassword(cfg),
+		Warning:            setupPortWarn,
+		WarningCode:        warningCode,
 	})
 }
 
@@ -94,7 +112,7 @@ func rejectLoginRateLimited(w http.ResponseWriter, ip, key string) bool {
 	w.Header().Set("Retry-After", strconv.Itoa(secs))
 	WriteErrC(w, http.StatusTooManyRequests, "login_rate_limited",
 		fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", secs),
-		map[string]any{"seconds": secs})
+		model.NoteParams{"seconds": secs})
 	return true
 }
 
@@ -285,7 +303,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if !isGateway {
 		setCookie(w, r, "ld_sess", "", -1)
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true})
+	WriteJSON(w, 200, okResponse{OK: true})
 }
 
 func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
@@ -323,8 +341,8 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg, msgCode := passwordChangedMessage(mustChange)
-	WriteJSON(w, 200, map[string]any{"ok": true, "username": user,
-		"must_change_password": false, "message": msg, "message_code": msgCode})
+	WriteJSON(w, 200, passwordResponse{OK: true, Username: user,
+		MustChangePassword: false, Message: msg, MessageCode: msgCode})
 }
 
 // rejectPasswordInput 承载改密的全部前置校验，返回 true 表示已回写错误响应。

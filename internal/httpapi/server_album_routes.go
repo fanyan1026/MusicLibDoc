@@ -193,7 +193,23 @@ func (s *Server) handleAlbumName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ids := s.manager().TrackIDsInAlbum(albumID)
-	WriteJSON(w, 200, map[string]any{"ok": true, "songs": len(ids), "job": albumNameDownloadJob(body, ids, s.manager())})
+	WriteJSON(w, 200, albumNameResponse{OK: true, Songs: len(ids), Job: albumNameDownloadJob(body, ids, s.manager())})
+}
+
+// albumNameResponse 保存专辑信息并可选排队补歌词；job 为任务快照或跳过说明。
+type albumNameResponse struct {
+	OK    bool `json:"ok"`
+	Songs int  `json:"songs"`
+	Job   any  `json:"job"`
+}
+
+type albumNameDownloadSkipped struct {
+	Error string `json:"error"`
+}
+
+type albumUnmatchResponse struct {
+	OK    bool `json:"ok"`
+	Count int  `json:"count"`
 }
 
 // albumNameDownloadJob 只在前端明确要求下载时排队；默认只记录匹配。
@@ -206,7 +222,7 @@ func albumNameDownloadJob(body map[string]any, ids []string, m *jobs.Manager) in
 	j := m.StartDownload(jobs.DownloadRequest{IDs: ids, HasIDs: true}, "整张专辑补歌词")
 	if j == nil {
 		// 已有下载任务在跑：专辑匹配仍然成功，只是本次补歌词没排上队。
-		return map[string]any{"error": "已有下载任务在进行，跳过本次补歌词"}
+		return albumNameDownloadSkipped{Error: "已有下载任务在进行，跳过本次补歌词"}
 	}
 	return j.Snapshot()
 }
@@ -243,7 +259,7 @@ func (s *Server) handleAlbumUnmatch(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 500, "unmatch_failed", "取消匹配失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "count": len(ids)})
+	WriteJSON(w, 200, albumUnmatchResponse{OK: true, Count: len(ids)})
 }
 
 func (s *Server) handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {

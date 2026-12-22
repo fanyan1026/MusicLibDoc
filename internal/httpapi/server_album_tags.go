@@ -40,6 +40,44 @@ type tagEditFail struct {
 	params app.TagEditFailParams
 }
 
+type tagEditResponse struct {
+	OK         bool                     `json:"ok"`
+	Dir        string                   `json:"dir"`
+	Count      int                      `json:"count"`
+	Changed    int                      `json:"changed"`
+	Failed     []string                 `json:"failed"`
+	ErrorItems []app.TagEditFailureItem `json:"error_items"`
+	DryRun     bool                     `json:"dry_run"`
+}
+
+type albumTagPreviewAlbum struct {
+	Name   string  `json:"name"`
+	Artist string  `json:"artist"`
+	Year   float64 `json:"year"`
+	Source string  `json:"source"`
+	ID     string  `json:"id"`
+}
+
+type albumTagPreviewTrack struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Title        string   `json:"title"`
+	Artist       string   `json:"artist"`
+	TrackNo      string   `json:"track_no"`
+	SuggestNo    *float64 `json:"suggest_no,omitempty"`
+	SuggestTitle *string  `json:"suggest_title,omitempty"`
+	Match        *string  `json:"match,omitempty"`
+}
+
+type albumTagPreviewResponse struct {
+	OK      bool                   `json:"ok"`
+	AlbumID string                 `json:"album_id"`
+	Matched bool                   `json:"matched"`
+	Kind    string                 `json:"kind"`
+	Album   albumTagPreviewAlbum   `json:"album"`
+	Tracks  []albumTagPreviewTrack `json:"tracks"`
+}
+
 func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	// 可能携带封面 data URL（12MB 原图 base64 后约 16MB），放宽请求体限额。
 	body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
@@ -74,8 +112,8 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 		// 旧 id 已无曲目归属则一并清理，避免幽灵专辑。
 		migrateAlbumMetaAfterReidWithRepo(s.repo(), reid, req.albumName, res.ArtistChanged, model.TracksFromObj(recs))
 	}
-	WriteJSON(w, 200, map[string]any{"ok": len(res.Failed) == 0, "dir": req.dir, "count": res.Total,
-		"changed": res.Changed, "failed": res.Failed, "error_items": res.FailedItems, "dry_run": req.dryRun})
+	WriteJSON(w, 200, tagEditResponse{OK: len(res.Failed) == 0, Dir: req.dir, Count: res.Total,
+		Changed: res.Changed, Failed: res.Failed, ErrorItems: res.FailedItems, DryRun: req.dryRun})
 }
 
 // decodeTagEdit 解析并校验入参：封面归一化、勾选集合、空值/超长检查。
@@ -211,28 +249,32 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		artist = core.Str(tracks[0]["album_artist"])
 	}
 	slots, kind := albummeta.TrackSlotMap(tracks, meta)
-	views := make([]interface{}, 0, len(tracks))
+	views := make([]albumTagPreviewTrack, 0, len(tracks))
 	for _, t := range tracks {
-		item := map[string]any{
-			"id":       core.Str(t["id"]),
-			"name":     core.Str(t["name"]),
-			"title":    core.Str(t["title"]),
-			"artist":   core.Str(t["artist"]),
-			"track_no": core.Str(t["track_no"]),
+		id := core.Str(t["id"])
+		item := albumTagPreviewTrack{
+			ID:      id,
+			Name:    core.Str(t["name"]),
+			Title:   core.Str(t["title"]),
+			Artist:  core.Str(t["artist"]),
+			TrackNo: core.Str(t["track_no"]),
 		}
-		if s, ok := slots[core.Str(t["id"])]; ok {
-			item["suggest_no"] = core.NumOr(s["no"], 0)
-			item["suggest_title"] = core.Str(s["title"])
-			item["match"] = core.Str(s["how"])
+		if s, ok := slots[id]; ok {
+			no := core.NumOr(s["no"], 0)
+			title := core.Str(s["title"])
+			match := core.Str(s["how"])
+			item.SuggestNo = &no
+			item.SuggestTitle = &title
+			item.Match = &match
 		}
 		views = append(views, item)
 	}
-	WriteJSON(w, 200, map[string]any{
-		"ok": true, "album_id": albumID, "matched": kind != "no_songs", "kind": kind,
-		"album": map[string]any{"name": name, "artist": artist,
-			"year": core.NumOr(meta["year"], 0), "source": core.Str(meta["source"]),
-			"id": core.Str(meta["id"])},
-		"tracks": views,
+	WriteJSON(w, 200, albumTagPreviewResponse{
+		OK: true, AlbumID: albumID, Matched: kind != "no_songs", Kind: kind,
+		Album: albumTagPreviewAlbum{Name: name, Artist: artist,
+			Year: core.NumOr(meta["year"], 0), Source: core.Str(meta["source"]),
+			ID: core.Str(meta["id"])},
+		Tracks: views,
 	})
 }
 

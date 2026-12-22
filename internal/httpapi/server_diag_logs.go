@@ -19,8 +19,12 @@ import (
 // 运行日志可以长到几十 MB，整份 os.ReadFile 会在 NAS 上造成一次明显的内存尖峰。
 const logTailBytes = 128 << 10
 
+type logsResponse struct {
+	Text string `json:"text"`
+}
+
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	WriteJSON(w, 200, map[string]any{"text": tailText(store.LogFile(), logTailBytes, 400)})
+	WriteJSON(w, 200, logsResponse{Text: tailText(store.LogFile(), logTailBytes, 400)})
 }
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {

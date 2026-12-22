@@ -428,7 +428,19 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "cue_busy", "已有分割任务、扫描或整理任务在进行，请等它结束", nil)
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "job": job.Snapshot(), "out_dir": out})
+	WriteJSON(w, 200, cueSplitResponse{OK: true, Job: job.Snapshot(), OutDir: out})
+}
+
+type cueSplitResponse struct {
+	OK     bool              `json:"ok"`
+	Job    model.JobSnapshot `json:"job"`
+	OutDir string            `json:"out_dir"`
+}
+
+type cueTagResponse struct {
+	OK     bool              `json:"ok"`
+	Job    model.JobSnapshot `json:"job"`
+	Tracks int               `json:"tracks"`
 }
 
 // handleCueTag 给「一轨一个文件」的 cue 补标签 + 改名，不分割。
@@ -469,7 +481,7 @@ func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "cue_busy", "已有 CUE 任务、扫描或整理任务在进行，请等它结束", nil)
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "job": job.Snapshot(), "tracks": len(sh.Tracks)})
+	WriteJSON(w, 200, cueTagResponse{OK: true, Job: job.Snapshot(), Tracks: len(sh.Tracks)})
 }
 
 // registerCueRoutes routes: CUE 整轨预览、分割与写标签。

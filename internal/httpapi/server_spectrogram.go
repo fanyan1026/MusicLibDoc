@@ -14,6 +14,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -58,38 +59,56 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if v, ok := rec.Extra["lossless"].(map[string]any); ok {
-		attachStored(out, v)
+		out.Stored = v
+		out.StoredLevel = core.Str(v["level"])
 	}
 	WriteJSON(w, 200, out)
+}
+
+// fullSpectrumResponse 是全曲频谱接口响应；data 为 base64 编码的时频谱字节。
+type fullSpectrumResponse struct {
+	Rate        int            `json:"rate"`
+	NyquistHz   float64        `json:"nyquist_hz"`
+	Seconds     float64        `json:"seconds"`
+	Width       int            `json:"width"`
+	Height      int            `json:"height"`
+	Frame       int            `json:"frame"`
+	Hop         int            `json:"hop"`
+	Freqs       []float64      `json:"freqs"`
+	DB          []float64      `json:"db"`
+	CutoffHz    float64        `json:"cutoff_hz"`
+	Data        string         `json:"data"`
+	Stored      map[string]any `json:"stored,omitempty"`
+	StoredLevel string         `json:"stored_level,omitempty"`
 }
 
 // fullSpectrumServe 串行算一次全曲谱面。排队可取消：前一张正在算时，
 // 等的人一关弹窗（ctx 取消）就退出，不再白占一个位置、也不白算一遍。
 // 注意：拿到槽位后 FullAt 不接收 ctx，算的这几秒（600 秒曲目实测约 3-5 秒）不响应取消，
 // 会一路算完再释放槽位；单用户场景可接受，多人并发时第二位要等前一位算完。
-func fullSpectrumServe(ctx context.Context, path, ffmpegPath, ffprobePath string) (map[string]any, error) {
+func fullSpectrumServe(ctx context.Context, path, ffmpegPath, ffprobePath string) (fullSpectrumResponse, error) {
 	// 排到槽位之前就退出，不留空占位。
 	select {
 	case spectroSem <- struct{}{}:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return fullSpectrumResponse{}, ctx.Err()
 	}
 	defer func() { <-spectroSem }()
 	fs, err := lossless.FullAt(ffmpegPath, ffprobePath, path, spectroWidth, spectroHeight, spectroBins)
 	if err != nil {
-		return nil, err
+		return fullSpectrumResponse{}, err
 	}
-	return map[string]any{
-		"rate":       fs.Rate,
-		"nyquist_hz": fs.NyquistHz,
-		"seconds":    fs.Seconds,
-		"width":      fs.Width,
-		"height":     fs.Height,
-		"frame":      fs.Frame,
-		"hop":        fs.Hop,
-		"freqs":      fs.Freqs,
-		"db":         fs.DB,
-		"cutoff_hz":  fs.CutoffHz,
-		"data":       base64.StdEncoding.EncodeToString(fs.Data),
+	return fullSpectrumResponse{
+		Rate:      fs.Rate,
+		NyquistHz: fs.NyquistHz,
+		Seconds:   fs.Seconds,
+		Width:     fs.Width,
+		Height:    fs.Height,
+		Frame:     fs.Frame,
+		Hop:       fs.Hop,
+		Freqs:     fs.Freqs,
+		DB:        fs.DB,
+		CutoffHz:  fs.CutoffHz,
+		Data:      base64.StdEncoding.EncodeToString(fs.Data),
 	}, nil
 }

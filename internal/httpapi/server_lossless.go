@@ -58,20 +58,38 @@ func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
 // 段号时会重复请求，缓存命中是真实存在的；不要按“界面不用”把它删掉。
 const spectrumCacheMax = 200
 
+// spectrumResponse 是单段频谱接口的响应，同时作为缓存值；JSON 字段保持旧协议。
+type spectrumResponse struct {
+	Rate        int            `json:"rate"`
+	NyquistHz   float64        `json:"nyquist_hz"`
+	Freqs       []float64      `json:"freqs"`
+	DB          []float64      `json:"db"`
+	CutoffHz    float64        `json:"cutoff_hz"`
+	Level       string         `json:"level"`
+	Channel     string         `json:"channel"`
+	Reasons     []string       `json:"reasons"`
+	Segment     int            `json:"segment"`
+	Segments    int            `json:"segments"`
+	StartS      float64        `json:"start_s"`
+	Cached      bool           `json:"cached"`
+	Stored      map[string]any `json:"stored,omitempty"`
+	StoredLevel string         `json:"stored_level,omitempty"`
+}
+
 var (
 	spectrumMu    sync.Mutex
-	spectrumCache = map[string]map[string]any{}
+	spectrumCache = map[string]spectrumResponse{}
 	spectrumOrder []string
 )
 
-func spectrumCacheGet(key string) (map[string]any, bool) {
+func spectrumCacheGet(key string) (spectrumResponse, bool) {
 	spectrumMu.Lock()
 	defer spectrumMu.Unlock()
 	v, ok := spectrumCache[key]
 	return v, ok
 }
 
-func spectrumCachePut(key string, val map[string]any) {
+func spectrumCachePut(key string, val spectrumResponse) {
 	spectrumMu.Lock()
 	defer spectrumMu.Unlock()
 	if _, ok := spectrumCache[key]; !ok {
@@ -130,19 +148,15 @@ func spectrumSeg(r *http.Request) int {
 }
 
 // spectrumServe 先查内存缓存，没有就现算；命中缓存时打 cached 标记。
-func spectrumServe(rec model.Track, path, ffmpegPath, ffprobePath string, seg int) (map[string]any, error) {
+func spectrumServe(rec model.Track, path, ffmpegPath, ffprobePath string, seg int) (spectrumResponse, error) {
 	key := fmt.Sprintf("%s|%s|%d", rec.ID, trackAudioSig(rec), seg)
 	if v, hit := spectrumCacheGet(key); hit {
-		out := map[string]any{}
-		for k, x := range v {
-			out[k] = x
-		}
-		out["cached"] = true
-		return out, nil
+		v.Cached = true
+		return v, nil
 	}
 	sp, err := lossless.SpectrumAt(ffmpegPath, ffprobePath, path, seg)
 	if err != nil {
-		return nil, err
+		return spectrumResponse{}, err
 	}
 	out := spectrumPayload(sp, rec)
 	spectrumCachePut(key, out)
@@ -152,34 +166,26 @@ func spectrumServe(rec model.Track, path, ffmpegPath, ffprobePath string, seg in
 // spectrumPayload 把判定结果和谱面压成前端直接用的结构。
 // 已入库的判定优先展示（避免每次开窗都因采样段不同而换结论），
 // 曲线本身仍是这次现算的。
-func spectrumPayload(sp lossless.Spectrum, rec model.Track) map[string]any {
-	out := map[string]any{
-		"rate":       sp.Rate,
-		"nyquist_hz": sp.NyquistHz,
-		"freqs":      sp.Freqs,
-		"db":         sp.DB,
-		"cutoff_hz":  sp.CutoffHz,
-		"level":      sp.Level,
-		"channel":    sp.Channel,
-		"reasons":    sp.Reasons,
-		"segment":    sp.Segment,
-		"segments":   sp.Segments,
-		"start_s":    sp.StartS,
-		"cached":     false,
+func spectrumPayload(sp lossless.Spectrum, rec model.Track) spectrumResponse {
+	out := spectrumResponse{
+		Rate:      sp.Rate,
+		NyquistHz: sp.NyquistHz,
+		Freqs:     sp.Freqs,
+		DB:        sp.DB,
+		CutoffHz:  sp.CutoffHz,
+		Level:     sp.Level,
+		Channel:   sp.Channel,
+		Reasons:   sp.Reasons,
+		Segment:   sp.Segment,
+		Segments:  sp.Segments,
+		StartS:    sp.StartS,
+		Cached:    false,
 	}
 	if v, ok := rec.Extra["lossless"].(map[string]any); ok {
-		attachStored(out, v)
+		out.Stored = v
+		out.StoredLevel = core.Str(v["level"])
 	}
 	return out
-}
-
-// attachStored 把曲库里已有的判定挂到现算结果上：开窗看到的结论与列表一致，
-// 不会因为这次抽到别的段落而换一个说法。
-func attachStored(out map[string]any, stored map[string]any) {
-	out["stored"] = stored
-	if lv := core.Str(stored["level"]); lv != "" {
-		out["stored_level"] = lv
-	}
 }
 
 // trackAudioSig 与 jobs.audioSig 同构：大小 + mtime。放在 httpapi 侧是为了

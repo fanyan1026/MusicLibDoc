@@ -524,14 +524,14 @@ func TestAutoScrapePick(t *testing.T) {
 // 否则实时监控每几秒一次的短周期会把 config.json 反复 fsync。
 func TestAutoStatePartsAndThrottle(t *testing.T) {
 	initJobsTestData(t)
-	if got := autoStatePart("", "x", nil); got != nil {
-		t.Fatalf("空 code 应返回 nil，实际 %#v", got)
+	if got := autoStatePart("", "x", nil); got.Code != "" {
+		t.Fatalf("空 code 应返回零值，实际 %#v", got)
 	}
-	part := autoStatePart("auto_done_partial", "完成 1 首", map[string]any{"n": 1})
-	if core.Str(part["code"]) != "auto_done_partial" || core.Str(part["message"]) != "完成 1 首" {
+	part := autoStatePart("auto_done_partial", "完成 1 首", model.NoteParams{"n": 1})
+	if part.Code != "auto_done_partial" || part.Message != "完成 1 首" {
 		t.Fatalf("摘要段字段不符：%#v", part)
 	}
-	list := autoStatePartList([]map[string]any{part, {}, autoStatePart("x", "y", nil)})
+	list := autoStatePartList([]autoscrapePart{part, {}, autoStatePart("x", "y", nil)})
 	if len(list) != 2 {
 		t.Fatalf("空段应被过滤，实际 %v", list)
 	}
@@ -603,16 +603,16 @@ func TestCompletedAndDoneIDs(t *testing.T) {
 		t.Fatal("error 任务应返回 false")
 	}
 
-	// 任务消息段：没有码时返回 nil，有码时把参数复制出来（不能共享同一份 map）。
-	if jobMessagePart(model.JobSnapshot{}) != nil {
-		t.Fatal("没有 message_code 时应返回 nil")
+	// 任务消息段：没有码时返回零值，有码时把参数复制出来（不能共享同一份 map）。
+	if got := jobMessagePart(model.JobSnapshot{}); got.Code != "" {
+		t.Fatalf("没有 message_code 时应返回零值，实际 %#v", got)
 	}
 	params := map[string]any{"n": 1}
 	got := jobMessagePart(model.JobSnapshot{MessageCode: "scan_done", MessageParams: params, Message: "扫描完成"})
-	if core.Str(got["code"]) != "scan_done" || core.Str(got["message"]) != "扫描完成" {
+	if got.Code != "scan_done" || got.Message != "扫描完成" {
 		t.Fatalf("任务消息段字段不符：%#v", got)
 	}
-	(cloneOf(t, got["params"])).(map[string]any)["n"] = 2
+	cloneOf(t, map[string]any(got.Params)).(map[string]any)["n"] = 2
 	if core.NumOr(params["n"], 0) != 1 {
 		t.Fatal("任务消息段的参数必须深拷贝")
 	}

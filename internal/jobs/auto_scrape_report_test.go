@@ -99,29 +99,28 @@ func TestAutoScrapeDoneRecordsAndBuildsParts(t *testing.T) {
 	}
 }
 
-func TestAppendPartSkipsNil(t *testing.T) {
-	var parts []map[string]any
-	parts = appendPart(parts, nil)
+func TestAppendPartSkipsEmpty(t *testing.T) {
+	var parts []autoscrapePart
+	parts = appendPart(parts, autoscrapePart{})
 	if len(parts) != 0 {
-		t.Fatalf("nil 段应跳过：%v", parts)
+		t.Fatalf("空段应跳过：%v", parts)
 	}
-	parts = appendPart(parts, map[string]any{"code": "x"})
-	if len(parts) != 1 || parts[0]["code"] != "x" {
-		t.Fatalf("非 nil 段应保留：%v", parts)
+	parts = appendPart(parts, autoscrapePart{Code: "x"})
+	if len(parts) != 1 || parts[0].Code != "x" {
+		t.Fatalf("非空段应保留：%v", parts)
 	}
 }
 
 func TestJobMessagePartOnlyWithCode(t *testing.T) {
-	if p := jobMessagePart(model.JobSnapshot{Message: "只有文案"}); p != nil {
+	if p := jobMessagePart(model.JobSnapshot{Message: "只有文案"}); p.Code != "" {
 		t.Fatalf("没有 message_code 时不该产出段：%v", p)
 	}
-	view := model.JobSnapshot{MessageCode: "auto_job_done", MessageParams: map[string]any{"n": 2}, Message: "完成 2 首"}
+	view := model.JobSnapshot{MessageCode: "auto_job_done", MessageParams: model.NoteParams{"n": 2}, Message: "完成 2 首"}
 	p := jobMessagePart(view)
-	if p == nil || p["code"] != "auto_job_done" {
+	if p.Code != "auto_job_done" {
 		t.Fatalf("有 code 时应产出段：%v", p)
 	}
-	params, _ := p["params"].(map[string]any)
-	if core.NumOr(params["n"], 0) != 2 {
+	if core.NumOr(p.Params["n"], 0) != 2 {
 		t.Fatalf("参数应克隆下来：%v", p)
 	}
 }

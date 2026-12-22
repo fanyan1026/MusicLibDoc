@@ -264,10 +264,10 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 	if failed > 0 || statFailed > 0 {
 		code = "cover_gc_done_warn"
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "removed": removed, "failed": failed,
-		"stat_failed": statFailed, "bytes": freed, "message": msg,
-		"message_code": code,
-		"message_params": model.NoteParams{"removed": removed, "size": playback.HumanBytes(freed),
+	WriteJSON(w, 200, coverGCResponse{OK: true, Removed: removed, Failed: failed,
+		StatFailed: statFailed, Bytes: freed, Message: msg,
+		MessageCode: code,
+		MessageParams: model.NoteParams{"removed": removed, "size": playback.HumanBytes(freed),
 			"failed": failed, "stat_failed": statFailed}})
 }
 
@@ -283,20 +283,20 @@ func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
 		// 目录本身可读，只是个别缓存文件 Info() 失败：不能误报成“目录不可读”。
 		coverErrText = "部分缓存文件读取失败，详见服务端日志"
 	}
-	WriteJSON(w, 200, map[string]any{
-		"files": files, "bytes": size, "dir": "playcache",
-		"cover_files": nf, "cover_bytes": nb,
+	WriteJSON(w, 200, mediaCacheResponse{
+		Files: files, Bytes: size, Dir: "playcache",
+		CoverFiles: nf, CoverBytes: nb,
 		// 旧版嵌入封面 + 专辑目录派生缩略图（均可重建，不是音乐文件）。
-		"cover_legacy_files": lf, "cover_legacy_bytes": lb,
+		CoverLegacyFiles: lf, CoverLegacyBytes: lb,
 		// 目录读不了时计数为 0 不代表空缓存：前端要显示错误并保留清理按钮。
-		"cover_readable":      coverDirErr == nil,
-		"cover_file_errors":   coverFileErrs,
-		"cover_stats_error":   coverErrText,
-		"cover_limit_bytes":   scan.CoverCacheLimitBytes(),
-		"cover_limit_is_soft": true, // 软上限：只回收无引用旧图，被引用的封面不会删
+		CoverReadable:    coverDirErr == nil,
+		CoverFileErrors:  coverFileErrs,
+		CoverStatsError:  coverErrText,
+		CoverLimitBytes:  scan.CoverCacheLimitBytes(),
+		CoverLimitIsSoft: true, // 软上限：只回收无引用旧图，被引用的封面不会删
 		// job_busy 与 /api/cover/gc 的互斥标志完全一致：前端据此禁用
 		// 「清理封面缓存」按钮，不需要自己维护一份任务类型清单。
-		"job_busy": jobs.ScanJobBusy.Load(),
+		JobBusy: jobs.ScanJobBusy.Load(),
 	})
 }
 
@@ -317,9 +317,47 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 	if len(failed) > 0 {
 		code = "play_cache_clear_done_warn"
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "files": files, "bytes": size, "skipped": skipped, "failed": failed, "message": msg,
-		"message_code":   code,
-		"message_params": model.NoteParams{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}})
+	WriteJSON(w, 200, cacheClearResponse{OK: true, Files: files, Bytes: size, Skipped: skipped, Failed: failed, Message: msg,
+		MessageCode:   code,
+		MessageParams: model.NoteParams{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}})
+}
+
+type coverGCResponse struct {
+	OK            bool             `json:"ok"`
+	Removed       int              `json:"removed"`
+	Failed        int              `json:"failed"`
+	StatFailed    int              `json:"stat_failed"`
+	Bytes         int64            `json:"bytes"`
+	Message       string           `json:"message"`
+	MessageCode   string           `json:"message_code"`
+	MessageParams model.NoteParams `json:"message_params"`
+}
+
+type mediaCacheResponse struct {
+	Files            int    `json:"files"`
+	Bytes            int64  `json:"bytes"`
+	Dir              string `json:"dir"`
+	CoverFiles       int    `json:"cover_files"`
+	CoverBytes       int64  `json:"cover_bytes"`
+	CoverLegacyFiles int    `json:"cover_legacy_files"`
+	CoverLegacyBytes int64  `json:"cover_legacy_bytes"`
+	CoverReadable    bool   `json:"cover_readable"`
+	CoverFileErrors  int    `json:"cover_file_errors"`
+	CoverStatsError  string `json:"cover_stats_error"`
+	CoverLimitBytes  int64  `json:"cover_limit_bytes"`
+	CoverLimitIsSoft bool   `json:"cover_limit_is_soft"`
+	JobBusy          bool   `json:"job_busy"`
+}
+
+type cacheClearResponse struct {
+	OK            bool             `json:"ok"`
+	Files         int              `json:"files"`
+	Bytes         int64            `json:"bytes"`
+	Skipped       int              `json:"skipped"`
+	Failed        []string         `json:"failed"`
+	Message       string           `json:"message"`
+	MessageCode   string           `json:"message_code"`
+	MessageParams model.NoteParams `json:"message_params"`
 }
 
 // registerMediaRoutes routes: 音频流、封面、播放缓存与封面 GC。

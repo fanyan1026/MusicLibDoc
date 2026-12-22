@@ -137,7 +137,7 @@ func autoScrapeReport(j *Job, candidates []string) {
 		s = core.Str(view.Summary["scope"]) + "；" + view.Stage
 	}
 	jobPart := jobMessagePart(view)
-	var parts []map[string]any
+	var parts []autoscrapePart
 	switch st {
 	case "done":
 		st, s, parts = autoScrapeDone(j, candidates, view, jobPart, s)
@@ -153,12 +153,19 @@ func autoScrapeReport(j *Job, candidates []string) {
 	setAutoScrapeState(st, s, parts...)
 }
 
+// autoscrapePart 是自动刮削状态摘要里的一段；JSON 字段保持旧协议。
+type autoscrapePart struct {
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	Params  model.NoteParams `json:"params"`
+}
+
 // autoScrapeDone 处理「任务正常结束」的分支。只有正常完成才记账：失败、取消或
 // 超时的半途结果绝不能写成 auto_sig，否则下一轮会以为这些曲目已处理完而永远
 // 不再重试。
-func autoScrapeDone(j *Job, candidates []string, view model.JobSnapshot, jobPart map[string]any, s string) (string, string, []map[string]any) {
+func autoScrapeDone(j *Job, candidates []string, view model.JobSnapshot, jobPart autoscrapePart, s string) (string, string, []autoscrapePart) {
 	st := "done"
-	var parts []map[string]any
+	var parts []autoscrapePart
 	// 曲库写盘失败时本轮不能记账：文件一个字节没改，写 auto_sig/try 等于
 	// 把「没写入」永久标成已处理，3 轮后还会放弃重试（磁盘满/只读挂载
 	// 这种可恢复故障就再也修不好了）。
@@ -187,22 +194,22 @@ func autoScrapeDone(j *Job, candidates []string, view model.JobSnapshot, jobPart
 	return st, s, appendPart(parts, jobPart)
 }
 
-// appendPart 追加可空的摘要段：nil 段直接跳过。
-func appendPart(parts []map[string]any, p map[string]any) []map[string]any {
-	if p != nil {
+// appendPart 追加可空的摘要段：空段直接跳过。
+func appendPart(parts []autoscrapePart, p autoscrapePart) []autoscrapePart {
+	if p.Code != "" {
 		parts = append(parts, p)
 	}
 	return parts
 }
 
 // jobMessagePart 把任务快照里的 message_code / message_params 转成摘要的一段，
-// 供设置页按 @job/<code> 本地化。没有码（老任务或纯数据消息）时返回 nil。
-func jobMessagePart(view model.JobSnapshot) map[string]any {
-	code := view.MessageCode
-	if code == "" {
-		return nil
+// 供设置页按 @job/<code> 本地化。没有码（老任务或纯数据消息）时返回零值。
+func jobMessagePart(view model.JobSnapshot) autoscrapePart {
+	if view.MessageCode == "" {
+		return autoscrapePart{}
 	}
-	return model.NoteParams{"code": code, "params": core.CloneObj(view.MessageParams), "message": view.Message}
+	return autoscrapePart{Code: view.MessageCode, Message: view.Message,
+		Params: model.NoteParams(core.CloneObj(view.MessageParams))}
 }
 
 // markAutoResult 只把已经不再缺歌词/不再有问题的曲目记为完成；仍然有问题的曲目
@@ -287,26 +294,22 @@ func AutoNeedsAction(t model.Track) bool {
 	// 自动刮削没有可靠依据替用户决定保留哪一份；让它进自动任务只会反复下载/
 	// 写回同样内容，刷新歌词 mtime 后又触发 fsnotify 扫描，形成死循环。保留
 	// 警告展示，但不把它当自动刮削输入。
-	return hasAutoActionableIssue(t.Obj())
+	return hasAutoActionableIssue(t)
 }
 
-func hasAutoActionableIssue(t map[string]any) bool {
-	for _, iv := range core.AsList(t["issues"]) {
-		is, ok := iv.(map[string]any)
-		if !ok {
+func hasAutoActionableIssue(t model.Track) bool {
+	for _, is := range t.Issues {
+		if is.Level == "info" {
 			continue
 		}
-		if core.Str(is["level"]) == "info" {
+		if b, _ := is.Extra["manual"].(bool); b {
 			continue
 		}
-		if b, _ := is["manual"].(bool); b {
+		if is.Fix == "" {
 			continue
 		}
-		if core.Str(is["fix"]) == "" {
-			continue
-		}
-		if core.Str(is["code"]) == "lrc_wrong" {
-			if e, ok := is["extra"].(map[string]any); ok && core.Str(e["reason"]) == "duplicate" {
+		if is.Code == "lrc_wrong" {
+			if e, ok := is.Extra["extra"].(map[string]any); ok && core.Str(e["reason"]) == "duplicate" {
 				continue
 			}
 		}
@@ -353,16 +356,17 @@ const autoStateRepeatWindow = 30 * time.Second
 
 // autoStatePart 组装状态摘要里的一段：code 供前端按 @autoscrape/<code> 本地化，
 // message 是中文兜底（中文界面没有模板时直接显示它）。
-func autoStatePart(code, message string, params map[string]any) map[string]any {
+func autoStatePart(code, message string, params model.NoteParams) autoscrapePart {
 	if code == "" {
-		return nil
+		return autoscrapePart{}
 	}
-	return model.NoteParams{"code": code, "params": core.CloneObj(params), "message": message}
+	return autoscrapePart{Code: code, Message: message,
+		Params: model.NoteParams(core.CloneObj(params))}
 }
 
 // setAutoScrapeState 落盘状态与逐段摘要。parts 为空时清掉上一轮的段，
 // 避免首轮失败的两段摘要一直挂到本轮完成之后。
-func setAutoScrapeState(status, summary string, parts ...map[string]any) {
+func setAutoScrapeState(status, summary string, parts ...autoscrapePart) {
 	// 后台 goroutine 与设置页 POST 可能并发写 config，必须走锁内读-改-写；
 	// 串行化同时保证节流判断与落盘顺序一致。
 	autoStateThrottle.mu.Lock()
@@ -399,10 +403,10 @@ func setAutoScrapeState(status, summary string, parts ...map[string]any) {
 }
 
 // autoStatePartList 过滤掉空段后转成可 JSON 落盘的数组。
-func autoStatePartList(parts []map[string]any) []interface{} {
-	list := make([]interface{}, 0, len(parts))
+func autoStatePartList(parts []autoscrapePart) []autoscrapePart {
+	list := make([]autoscrapePart, 0, len(parts))
 	for _, p := range parts {
-		if len(p) == 0 {
+		if p.Code == "" {
 			continue
 		}
 		list = append(list, p)

@@ -15,6 +15,31 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+type libraryAlbumResponse struct {
+	OK    bool           `json:"ok"`
+	Album *app.AlbumView `json:"album"`
+}
+
+type tracksResponse struct {
+	Tracks []app.TrackView `json:"tracks"`
+}
+
+type trackFlagResponse struct {
+	OK          bool           `json:"ok"`
+	Message     string         `json:"message"`
+	MessageCode string         `json:"message_code"`
+	Track       map[string]any `json:"track"`
+}
+
+type trackFlagBatchResponse struct {
+	OK            bool                `json:"ok"`
+	Message       string              `json:"message"`
+	Tracks        []interface{}       `json:"tracks"`
+	Skipped       []app.FlagSkipped   `json:"skipped"`
+	MessageCode   string              `json:"message_code"`
+	MessageParams app.FlagBatchParams `json:"message_params"`
+}
+
 func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	viewer := GatewayViewer(r)
 	// skeleton=1：剥掉每张专辑的曲目明细，只下发「有哪些专辑」。
@@ -40,13 +65,13 @@ func (s *Server) handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 404, "album_not_found", "专辑不存在", nil)
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "album": al})
+	WriteJSON(w, 200, libraryAlbumResponse{OK: true, Album: al})
 }
 
 func (s *Server) handleTracks(w http.ResponseWriter, r *http.Request) {
 	viewer := GatewayViewer(r)
 	out := s.App.Tracks(viewer)
-	WriteJSONCacheable(w, r, 200, map[string]any{"tracks": out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
+	WriteJSONCacheable(w, r, 200, tracksResponse{Tracks: out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
 }
 
 func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +98,7 @@ func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 			WriteErrC(w, 400, code, msg, params)
 		}
 	default:
-		WriteJSON(w, 200, map[string]any{"ok": true, "message": msg, "message_code": code, "track": rec.Obj()})
+		WriteJSON(w, 200, trackFlagResponse{OK: true, Message: msg, MessageCode: code, Track: rec.Obj()})
 	}
 }
 
@@ -100,8 +125,8 @@ func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	default:
-		WriteJSON(w, 200, map[string]any{"ok": true, "message": res.Msg, "tracks": res.Tracks, "skipped": res.Skipped,
-			"message_code": res.Code, "message_params": res.Params})
+		WriteJSON(w, 200, trackFlagBatchResponse{OK: true, Message: res.Msg, Tracks: res.Tracks, Skipped: res.Skipped,
+			MessageCode: res.Code, MessageParams: res.Params})
 	}
 }
 
