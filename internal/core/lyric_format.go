@@ -16,7 +16,7 @@ func defaultLyricOptions() LyricWriteOptions {
 	return LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: true}
 }
 
-func LyricOptionsFromReq(req rawObj) LyricWriteOptions {
+func LyricOptionsFromReq(req map[string]any) LyricWriteOptions {
 	zh := Str(req["zh"])
 	zhConvert, _ := req["zh_convert"].(bool)
 	bi := Str(req["bi"])
@@ -62,7 +62,7 @@ func NormalizeBiMode(v string) string {
 }
 
 // finalizeLyricText 是唯一允许在写盘前改动歌词正文的入口。
-func FinalizeLyricText(track rawObj, text string, opt LyricWriteOptions) string {
+func FinalizeLyricText(track map[string]any, text string, opt LyricWriteOptions) string {
 	text = NormalizeText(text)
 	switch normalizeZhMode(opt.Zh) {
 	case "t2s":

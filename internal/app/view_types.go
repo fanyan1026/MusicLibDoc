@@ -18,8 +18,8 @@ type LibraryView struct {
 	Artists     []ArtistView
 	Orphans     []OrphanView
 	OrphanCount int
-	Extra       viewObj
-	raw         viewObj
+	Extra       map[string]any
+	raw         map[string]any
 }
 
 // MarshalJSON 保持原曲库视图的 JSON 协议与键序（encoding/json 的 map 排序）。
@@ -62,8 +62,8 @@ type AlbumView struct {
 	TrackIDs     []string
 	MergedIDs    []string
 	Tracks       []TrackView
-	Extra        viewObj
-	raw          viewObj
+	Extra        map[string]any
+	raw          map[string]any
 }
 
 func (v AlbumView) MarshalJSON() ([]byte, error) {
@@ -90,7 +90,7 @@ type AlbumStatsView struct {
 	Verified     int
 	VerifyBad    int
 	Info         int
-	Extra        viewObj
+	Extra        map[string]any
 }
 
 // ArtistView 是歌手视图。
@@ -103,8 +103,8 @@ type ArtistView struct {
 	AlbumIDs   []string
 	Albums     []AlbumView
 	Stats      ArtistStatsView
-	Extra      viewObj
-	raw        viewObj
+	Extra      map[string]any
+	raw        map[string]any
 }
 
 func (v ArtistView) MarshalJSON() ([]byte, error) {
@@ -120,7 +120,7 @@ type ArtistStatsView struct {
 	Tracks  int
 	Missing int
 	Issues  int
-	Extra   viewObj
+	Extra   map[string]any
 }
 
 // TrackView 是曲目视图行，同时兼容曲库视图行与 /api/tracks 的完整曲目记录。
@@ -163,8 +163,8 @@ type TrackView struct {
 	Verify            VerifyView
 	Compare           CompareView
 	Issues            []IssueView
-	Extra             viewObj
-	raw               viewObj
+	Extra             map[string]any
+	raw               map[string]any
 }
 
 func (v TrackView) MarshalJSON() ([]byte, error) {
@@ -197,8 +197,8 @@ type IssueView struct {
 	Level  string
 	Fix    string
 	Detail string
-	Extra  viewObj
-	raw    viewObj
+	Extra  map[string]any
+	raw    map[string]any
 }
 
 func (v IssueView) MarshalJSON() ([]byte, error) {
@@ -212,8 +212,8 @@ func (v IssueView) MarshalJSON() ([]byte, error) {
 type OrphanView struct {
 	Path  string
 	Name  string
-	Extra viewObj
-	raw   viewObj
+	Extra map[string]any
+	raw   map[string]any
 }
 
 func (v OrphanView) MarshalJSON() ([]byte, error) {
@@ -253,28 +253,28 @@ func makeSet(keys ...string) map[string]struct{} {
 	return out
 }
 
-func extraFields(o viewObj, known map[string]struct{}) viewObj {
-	var out viewObj
+func extraFields(o map[string]any, known map[string]struct{}) map[string]any {
+	var out map[string]any
 	for k, v := range o {
 		if _, ok := known[k]; ok {
 			continue
 		}
 		if out == nil {
-			out = viewObj{}
+			out = map[string]any{}
 		}
 		out[k] = v
 	}
 	return out
 }
 
-func objItems(v any) []viewObj {
+func objItems(v any) []map[string]any {
 	switch x := v.(type) {
-	case []viewObj:
+	case []map[string]any:
 		return x
 	case []any:
-		out := make([]viewObj, 0, len(x))
+		out := make([]map[string]any, 0, len(x))
 		for _, it := range x {
-			if o, ok := it.(viewObj); ok {
+			if o, ok := it.(map[string]any); ok {
 				out = append(out, o)
 			}
 		}
@@ -283,7 +283,7 @@ func objItems(v any) []viewObj {
 	return nil
 }
 
-func libraryViewFromObj(o viewObj) *LibraryView {
+func libraryViewFromObj(o map[string]any) *LibraryView {
 	if o == nil {
 		return nil
 	}
@@ -304,7 +304,7 @@ func libraryViewFromObj(o viewObj) *LibraryView {
 	return v
 }
 
-func albumViewFromObj(o viewObj) AlbumView {
+func albumViewFromObj(o map[string]any) AlbumView {
 	v := AlbumView{
 		ID: core.Str(o["id"]), Name: core.Str(o["name"]), Artist: core.Str(o["artist"]),
 		ArtistID: core.Str(o["artist_id"]), ArtistKind: core.Str(o["artist_kind"]),
@@ -324,7 +324,7 @@ func albumViewFromObj(o viewObj) AlbumView {
 		Extra:     extraFields(o, albumKnown),
 		raw:       o,
 	}
-	if st, ok := o["stats"].(viewObj); ok {
+	if st, ok := o["stats"].(map[string]any); ok {
 		v.Stats = albumStatsViewFromObj(st)
 	}
 	for _, it := range objItems(o["tracks"]) {
@@ -333,7 +333,7 @@ func albumViewFromObj(o viewObj) AlbumView {
 	return v
 }
 
-func albumStatsViewFromObj(o viewObj) AlbumStatsView {
+func albumStatsViewFromObj(o map[string]any) AlbumStatsView {
 	return AlbumStatsView{
 		Tracks: int(core.NumOr(o["tracks"], 0)), OK: int(core.NumOr(o["ok"], 0)),
 		Bad: int(core.NumOr(o["bad"], 0)), Warn: int(core.NumOr(o["warn"], 0)),
@@ -349,14 +349,14 @@ func albumStatsViewFromObj(o viewObj) AlbumStatsView {
 	}
 }
 
-func artistViewFromObj(o viewObj) ArtistView {
+func artistViewFromObj(o map[string]any) ArtistView {
 	v := ArtistView{
 		ID: core.Str(o["id"]), Name: core.Str(o["name"]), Cover: core.Str(o["cover"]),
 		ArtistKind: core.Str(o["artist_kind"]), AlbumCount: int(core.NumOr(o["album_count"], 0)),
 		AlbumIDs: core.ParseStringList(o["album_ids"]),
 		Extra:    extraFields(o, artistKnown), raw: o,
 	}
-	if st, ok := o["stats"].(viewObj); ok {
+	if st, ok := o["stats"].(map[string]any); ok {
 		v.Stats = ArtistStatsView{
 			Albums: int(core.NumOr(st["albums"], 0)), Tracks: int(core.NumOr(st["tracks"], 0)),
 			Missing: int(core.NumOr(st["missing"], 0)), Issues: int(core.NumOr(st["issues"], 0)),
@@ -369,7 +369,7 @@ func artistViewFromObj(o viewObj) ArtistView {
 	return v
 }
 
-func trackViewFromObj(o viewObj) TrackView {
+func trackViewFromObj(o map[string]any) TrackView {
 	v := TrackView{
 		ID: core.Str(o["id"]), Path: core.Str(o["path"]), Rel: core.Str(o["rel"]),
 		Name: core.Str(o["name"]), Title: core.Str(o["title"]), Artist: core.Str(o["artist"]),
@@ -397,7 +397,7 @@ func trackViewFromObj(o viewObj) TrackView {
 }
 
 func verifyViewFromAny(v any) VerifyView {
-	o, ok := v.(viewObj)
+	o, ok := v.(map[string]any)
 	if !ok {
 		return VerifyView{}
 	}
@@ -408,7 +408,7 @@ func verifyViewFromAny(v any) VerifyView {
 }
 
 func compareViewFromAny(v any) CompareView {
-	o, ok := v.(viewObj)
+	o, ok := v.(map[string]any)
 	if !ok {
 		return CompareView{}
 	}
@@ -435,7 +435,7 @@ func issueViewsFromAny(v any) []IssueView {
 	return out
 }
 
-func orphanViewFromObj(o viewObj) OrphanView {
+func orphanViewFromObj(o map[string]any) OrphanView {
 	return OrphanView{
 		Path: core.Str(o["path"]), Name: core.Str(o["name"]),
 		Extra: extraFields(o, orphanKnown), raw: o,

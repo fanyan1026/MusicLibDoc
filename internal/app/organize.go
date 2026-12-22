@@ -129,7 +129,7 @@ func OrganizePreviewSummary(res *organize.CollectResult) OrganizePreviewSummaryV
 // OrganizeStyle 读取当前整理配置，按库内曲目路径反推命名风格。
 func OrganizeStyle() OrganizeStyleView {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(viewObj)
+	org, _ := cfg["organize"].(map[string]any)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	var paths []string
 	store.DbRead(func(lib *model.Library) {

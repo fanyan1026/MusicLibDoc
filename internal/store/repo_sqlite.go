@@ -121,7 +121,7 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 	// 长期持有连接会在 Windows 上锁住文件（测试删临时目录、用户换存储都会踩到）。
 	defer r.Close()
 
-	lib := &model.Library{Extra: Obj{}}
+	lib := &model.Library{Extra: map[string]any{}}
 	tracks, err := r.loadTrackRows()
 	if err != nil {
 		return nil, err
@@ -154,7 +154,7 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 		}
 		switch k {
 		case "stats":
-			if m, ok := val.(Obj); ok {
+			if m, ok := val.(map[string]any); ok {
 				lib.Stats = core.CopyObj(m)
 			} else {
 				lib.Extra[k] = val

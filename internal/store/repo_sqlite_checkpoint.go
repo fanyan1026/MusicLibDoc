@@ -65,7 +65,7 @@ func BeginScanCheckpoint(fingerprint string, total int) ([]ScanCheckpointTrack, 
 			if err := rows.Scan(&p, &js, &alias); err != nil {
 				return err
 			}
-			rec := Obj{}
+			rec := map[string]any{}
 			if js != "" && js != "{}" {
 				if err := json.Unmarshal([]byte(js), &rec); err != nil {
 					continue // 单条断点记录损坏时跳过，重新扫描该文件

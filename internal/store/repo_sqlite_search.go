@@ -34,7 +34,7 @@ const searchNormSelect = `SELECT tkey, COALESCE(title,''), COALESCE(name,''), CO
 
 // searchNormText 是检索列的口径，必须与内存回退 matchBaseTrack 的拼接顺序、
 // 大小写与全半角处理逐字一致，否则 SQLite 与 JSON 两条路径又会分叉。
-func searchNormText(rec Obj) string {
+func searchNormText(rec map[string]any) string {
 	return strings.ToLower(core.FoldWidth(core.Str(rec["title"]) + " " + core.Str(rec["name"]) + " " +
 		core.Str(rec["album_name"]) + " " + core.Str(rec["artist"]) + " " + core.Str(rec["path"])))
 }
@@ -70,7 +70,7 @@ func (r *sqliteRepo) writeSearchNorm(batch []searchNormRow) error {
 		return err
 	}
 	for _, it := range batch {
-		norm := searchNormText(Obj{"title": it.title, "name": it.name,
+		norm := searchNormText(map[string]any{"title": it.title, "name": it.name,
 			"album_name": it.album, "artist": it.artist, "path": it.path})
 		if _, err := stmt.Exec(norm, it.tkey); err != nil {
 			_ = stmt.Close()

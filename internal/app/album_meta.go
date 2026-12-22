@@ -219,7 +219,7 @@ func saveAlbumMetaWithRepo(repo library.TrackRepository, req AlbumMetaEditReques
 func BuildAlbumMeta(req AlbumMetaEditRequest, opts AlbumMetaSaveOptions) (meta, oldMeta model.AlbumMetaFields, changed bool) {
 	metas := albummeta.LoadAlbumMeta()
 	meta = model.AlbumMetaFields{}
-	if m, ok := metas[req.AlbumID].(viewObj); ok && m != nil {
+	if m, ok := metas[req.AlbumID].(map[string]any); ok && m != nil {
 		meta = core.CopyObj(m)
 	}
 	oldMeta = core.CopyObj(meta)

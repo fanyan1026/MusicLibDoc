@@ -104,7 +104,7 @@ func intakeRevertEntry(id string) (*intake.Ledger, intake.Entry, *IntakeError) {
 
 func intakeRevertRoots(e intake.Entry) (string, []string, *IntakeError) {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(viewObj)
+	org, _ := cfg["organize"].(map[string]any)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	if root == "" || !store.ValidMusicDir(root) {
 		return "", nil, &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法撤销"}
@@ -229,7 +229,7 @@ func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
 
 func intakeMoveRoot() (string, *IntakeError) {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(viewObj)
+	org, _ := cfg["organize"].(map[string]any)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	if root == "" || !store.ValidMusicDir(root) {
 		return "", &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法改路径"}

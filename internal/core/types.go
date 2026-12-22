@@ -21,7 +21,7 @@ type Candidate struct {
 
 // EnsureLyric 由 provider 层注入：候选缺少正文时按来源拉取一次。
 // core 本身不依赖任何网络实现。
-var EnsureLyric func(cfg rawObj, c *Candidate) string
+var EnsureLyric func(cfg map[string]any, c *Candidate) string
 
 // Pair 是双语歌词配对结果，供 main 包的既有代码按原名使用。
 type Pair = pair

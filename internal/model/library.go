@@ -14,11 +14,11 @@ type Library struct {
 	Tracks    map[string]Track
 	Albums    map[string]Album
 	AlbumMeta map[string]Album
-	Stats     rawObj
+	Stats     map[string]any
 	Orphans   []string
 	Updated   int64
 	Rev       int64
-	Extra     rawObj
+	Extra     map[string]any
 }
 
 // Album 是 albums / album_meta 表里一条专辑元数据记录。
@@ -33,18 +33,18 @@ type Album struct {
 	TagLocked     bool
 	TagLockReason string
 	UpdatedAt     int64
-	Extra         rawObj
-	raw           rawObj
+	Extra         map[string]any
+	raw           map[string]any
 }
 
 // AlbumMetaFields 是专辑元数据编辑/清理流程中的字段集合。专辑元数据包含
 // 平台刮削写入的动态字段，暂不做固定 struct；命名类型只收口业务层公开边界，
 // 底层仍保持 map 的字段保真与旧数据无损往返。
-type AlbumMetaFields rawObj
+type AlbumMetaFields map[string]any
 
 // LibraryFromObj 把整库 map 转成类型化快照；未知顶层键进 Extra。
-func LibraryFromObj(o rawObj) *Library {
-	lib := &Library{Extra: rawObj{}}
+func LibraryFromObj(o map[string]any) *Library {
+	lib := &Library{Extra: map[string]any{}}
 	for k, v := range o {
 		switch k {
 		case "tracks":
@@ -54,7 +54,7 @@ func LibraryFromObj(o rawObj) *Library {
 		case "album_meta":
 			lib.AlbumMeta = albumsFromIndex(v)
 		case "stats":
-			if m, ok := v.(rawObj); ok {
+			if m, ok := v.(map[string]any); ok {
 				lib.Stats = core.CopyObj(m)
 			} else {
 				lib.Extra[k] = v
@@ -73,13 +73,13 @@ func LibraryFromObj(o rawObj) *Library {
 }
 
 func tracksFromIndex(v interface{}) map[string]Track {
-	tbl, ok := v.(rawObj)
+	tbl, ok := v.(map[string]any)
 	if !ok {
 		return nil
 	}
 	out := make(map[string]Track, len(tbl))
 	for key, rv := range tbl {
-		rec, ok := rv.(rawObj)
+		rec, ok := rv.(map[string]any)
 		if !ok {
 			// 结构异常条目保留为空 Track，不让 Obj() 静默丢键；
 			// 正常路径在 Load 校验阶段就会拒绝这类库。
@@ -92,15 +92,15 @@ func tracksFromIndex(v interface{}) map[string]Track {
 }
 
 func albumsFromIndex(v interface{}) map[string]Album {
-	tbl, ok := v.(rawObj)
+	tbl, ok := v.(map[string]any)
 	if !ok {
 		return nil
 	}
 	out := make(map[string]Album, len(tbl))
 	for id, rv := range tbl {
-		rec, ok := rv.(rawObj)
+		rec, ok := rv.(map[string]any)
 		if !ok {
-			out[id] = Album{raw: rawObj{}}
+			out[id] = Album{raw: map[string]any{}}
 			continue
 		}
 		out[id] = AlbumFromObj(rec)
@@ -109,8 +109,8 @@ func albumsFromIndex(v interface{}) map[string]Album {
 }
 
 // AlbumFromObj 把一条专辑元数据记录转成 Album；未知字段进 Extra。
-func AlbumFromObj(o rawObj) Album {
-	a := Album{Extra: rawObj{}, raw: core.CopyObj(o)}
+func AlbumFromObj(o map[string]any) Album {
+	a := Album{Extra: map[string]any{}, raw: core.CopyObj(o)}
 	for k, v := range o {
 		switch k {
 		case "name":
@@ -139,8 +139,8 @@ func AlbumFromObj(o rawObj) Album {
 }
 
 // Obj 转回一条专辑元数据记录；Extra 先铺底，已知字段覆盖。
-func (a Album) Obj() rawObj {
-	o := rawObj{}
+func (a Album) Obj() map[string]any {
+	o := map[string]any{}
 	if a.raw != nil {
 		o = core.CopyObj(a.raw)
 	}
@@ -175,7 +175,7 @@ func (a Album) Obj() rawObj {
 // ObjExact 与 Obj 的区别是：类型化字段被清空时，同时删除 raw 里的旧键。
 // Obj 保留 raw 是为了兼容历史调用方；typed 写回需要清空字段的场景必须走这个入口，
 // 否则把 Manual/TagLocked 改回 false 或清空 Year 时旧值会从 raw 重新出现。
-func (a Album) ObjExact() rawObj {
+func (a Album) ObjExact() map[string]any {
 	o := a.Obj()
 	put := func(k string, v any) {
 		if v == nil || core.Str(v) == "" {
@@ -203,15 +203,15 @@ func (a Album) ObjExact() rawObj {
 }
 
 // Obj 把整库快照转回 map 形式（JSON/SQLite codec 边界使用）。
-func (l *Library) Obj() rawObj {
+func (l *Library) Obj() map[string]any {
 	if l == nil {
 		return nil
 	}
-	out := rawObj{}
+	out := map[string]any{}
 	for k, v := range l.Extra {
 		out[k] = v
 	}
-	tracks := make(rawObj, len(l.Tracks))
+	tracks := make(map[string]any, len(l.Tracks))
 	for key, t := range l.Tracks {
 		// ObjExact 在保留 Extra/未知字段的同时，清掉 typed 已置空的旧 raw 键，
 		// 避免整库 JSON 落盘时旧值复活。
@@ -243,8 +243,8 @@ func (l *Library) Obj() rawObj {
 	return out
 }
 
-func albumsToIndex(tbl map[string]Album) rawObj {
-	out := make(rawObj, len(tbl))
+func albumsToIndex(tbl map[string]Album) map[string]any {
+	out := make(map[string]any, len(tbl))
 	for id, a := range tbl {
 		out[id] = a.ObjExact()
 	}
@@ -299,13 +299,13 @@ func (l *Library) Clone() *Library {
 		out.AlbumMeta = cloneAlbumMap(l.AlbumMeta)
 	}
 	if l.Stats != nil {
-		out.Stats = CloneValue(l.Stats).(rawObj)
+		out.Stats = CloneValue(l.Stats).(map[string]any)
 	}
 	if l.Orphans != nil {
 		out.Orphans = append([]string(nil), l.Orphans...)
 	}
 	if l.Extra != nil {
-		out.Extra = CloneValue(l.Extra).(rawObj)
+		out.Extra = CloneValue(l.Extra).(map[string]any)
 	}
 	return out
 }
@@ -313,7 +313,7 @@ func (l *Library) Clone() *Library {
 func cloneAlbumMap(src map[string]Album) map[string]Album {
 	out := make(map[string]Album, len(src))
 	for id, a := range src {
-		out[id] = AlbumFromObj(CloneValue(a.ObjExact()).(rawObj))
+		out[id] = AlbumFromObj(CloneValue(a.ObjExact()).(map[string]any))
 	}
 	return out
 }
@@ -323,8 +323,8 @@ func cloneAlbumMap(src map[string]Album) map[string]Album {
 // 的原始对象，不能只拷顶层 map。
 func CloneValue(v interface{}) interface{} {
 	switch x := v.(type) {
-	case rawObj:
-		out := make(rawObj, len(x))
+	case map[string]any:
+		out := make(map[string]any, len(x))
 		for k, item := range x {
 			out[k] = CloneValue(item)
 		}
@@ -335,10 +335,10 @@ func CloneValue(v interface{}) interface{} {
 			out[i] = CloneValue(item)
 		}
 		return out
-	case []rawObj:
-		out := make([]rawObj, len(x))
+	case []map[string]any:
+		out := make([]map[string]any, len(x))
 		for i, item := range x {
-			out[i] = CloneValue(item).(rawObj)
+			out[i] = CloneValue(item).(map[string]any)
 		}
 		return out
 	case []string:

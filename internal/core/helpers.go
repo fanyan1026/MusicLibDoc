@@ -35,11 +35,11 @@ func AsList(v interface{}) []interface{} {
 }
 
 // CopyObj 浅拷贝一条记录：读出去之后即使任务在改原记录，也不会撞 map 并发。
-func CopyObj(src rawObj) rawObj {
+func CopyObj(src map[string]any) map[string]any {
 	if src == nil {
 		return nil
 	}
-	out := make(rawObj, len(src))
+	out := make(map[string]any, len(src))
 	for k, v := range src {
 		out[k] = v
 	}
@@ -50,22 +50,22 @@ func CopyObj(src rawObj) rawObj {
 // []interface{}、float64），这样调用方按 []interface{} 解包的快照/摘要行为不变。
 // 以前用 JSON 往返实现，全量扫描复用曲目和状态快照每次都走一遍编解码，
 // 是 CPU 毛刺与临时垃圾的重要来源；这里直接复制常见容器，强类型容器才走 JSON 兜底。
-func CloneObj(src rawObj) rawObj {
+func CloneObj(src map[string]any) map[string]any {
 	if src == nil {
 		return nil
 	}
-	return cloneJSONValue(src).(rawObj)
+	return cloneJSONValue(src).(map[string]any)
 }
 
 func cloneJSONValue(v interface{}) interface{} {
 	switch x := v.(type) {
 	case nil:
 		return nil
-	case rawObj:
+	case map[string]any:
 		return cloneObjMap(x)
 	case []interface{}:
 		return cloneAnySlice(x)
-	case []rawObj:
+	case []map[string]any:
 		return cloneObjSlice(x)
 	case []string:
 		return cloneStringSlice(x)
@@ -80,11 +80,11 @@ func cloneJSONValue(v interface{}) interface{} {
 	return jsonNormalize(v)
 }
 
-func cloneObjMap(src rawObj) interface{} {
+func cloneObjMap(src map[string]any) interface{} {
 	if src == nil {
 		return nil
 	}
-	out := make(rawObj, len(src))
+	out := make(map[string]any, len(src))
 	for k, item := range src {
 		out[k] = cloneJSONValue(item)
 	}
@@ -102,7 +102,7 @@ func cloneAnySlice(src []interface{}) interface{} {
 	return out
 }
 
-func cloneObjSlice(src []rawObj) interface{} {
+func cloneObjSlice(src []map[string]any) interface{} {
 	if src == nil {
 		return nil
 	}
@@ -128,7 +128,7 @@ func cloneStringMap(src map[string]string) interface{} {
 	if src == nil {
 		return nil
 	}
-	out := make(rawObj, len(src))
+	out := make(map[string]any, len(src))
 	for k, item := range src {
 		out[k] = item
 	}
@@ -226,12 +226,12 @@ func OrDefault(s, def string) string {
 	return s
 }
 
-func CfgStr(cfg rawObj, key string) string {
+func CfgStr(cfg map[string]any, key string) string {
 	v, _ := cfg[key].(string)
 	return v
 }
 
-func CfgInt(cfg rawObj, key string) int {
+func CfgInt(cfg map[string]any, key string) int {
 	switch v := cfg[key].(type) {
 	case float64:
 		return int(v)

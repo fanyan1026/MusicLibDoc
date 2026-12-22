@@ -45,7 +45,7 @@ func (trackRepo) SaveTracks(recs, bases []model.Track) error {
 	}
 	entries := make([]saveEntry, 0, len(recs))
 	for i, rec := range recs {
-		var base store.Obj
+		var base map[string]any
 		if i < len(bases) {
 			if b := bases[i].Obj(); len(b) > 0 {
 				base = b
