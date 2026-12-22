@@ -230,8 +230,8 @@ func tagDetail(err error) app.TagEditFailParams { return app.TagDetail(err) }
 
 // causeDetail 把底层 DetailError 的稳定码带进 params.detail_code；调用方保留
 // 自己的外层 code（例如 lyrics_write_failed），只把「为什么失败」交给前端本地化。
-func causeDetail(err error) map[string]any {
-	return core.DetailParams(err)
+func causeDetail(err error) model.NoteParams {
+	return model.NoteParams(core.DetailParams(err))
 }
 
 const MaxRequestBodyBytes = 4 << 20

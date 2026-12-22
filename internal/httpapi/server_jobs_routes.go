@@ -192,7 +192,7 @@ func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func fixRequestFromBody(body map[string]any) jobs.FixRequest {
+func fixRequestFromBody(body RequestBody) jobs.FixRequest {
 	req := jobs.FixRequest{
 		IDs:          core.ParseStringList(body["ids"]),
 		HasIDs:       body["ids"] != nil,
@@ -227,7 +227,7 @@ func (s *Server) handleFixQuick(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func quickFixRequestFromBody(body map[string]any) jobs.QuickFixRequest {
+func quickFixRequestFromBody(body RequestBody) jobs.QuickFixRequest {
 	req := jobs.QuickFixRequest{
 		Codes:     core.ParseStringList(body["codes"]),
 		Code:      core.Str(body["code"]),
@@ -249,7 +249,7 @@ func quickFixRequestFromBody(body map[string]any) jobs.QuickFixRequest {
 	return req
 }
 
-func autoRequestFromBody(body map[string]any) jobs.AutoRequest {
+func autoRequestFromBody(body RequestBody) jobs.AutoRequest {
 	req := jobs.AutoRequest{
 		AlbumIDs:     core.ParseStringList(body["album_ids"]),
 		IDs:          core.ParseStringList(body["ids"]),
@@ -354,7 +354,7 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func verifyRequestFromBody(body map[string]any) jobs.VerifyRequest {
+func verifyRequestFromBody(body RequestBody) jobs.VerifyRequest {
 	req := jobs.VerifyRequest{
 		AlbumIDs: core.ParseStringList(body["album_ids"]),
 		IDs:      core.ParseStringList(body["ids"]),
@@ -448,7 +448,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
-func downloadRequestFromBody(body map[string]any) jobs.DownloadRequest {
+func downloadRequestFromBody(body RequestBody) jobs.DownloadRequest {
 	req := jobs.DownloadRequest{
 		IDs:          core.ParseStringList(body["ids"]),
 		AlbumIDs:     core.ParseStringList(body["album_ids"]),

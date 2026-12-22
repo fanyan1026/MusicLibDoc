@@ -116,24 +116,20 @@ func TestIntakeNoteHidesPathFromViewer(t *testing.T) {
 	if strings.Contains(string(vRaw), root) {
 		t.Fatalf("访客备注/参数泄露根目录：%s", vRaw)
 	}
-	vNote := core.Str(vItem["note"])
+	vNote := vItem.Note
 	if strings.Contains(vNote, root) {
 		t.Fatalf("访客 note 泄露根目录：%q", vNote)
 	}
 	if !strings.HasSuffix(vNote, filepath.Base(src)) {
 		t.Fatalf("访客 note 路径应替换为文件名，实际 %q", vNote)
 	}
-	parts, _ := vItem["note_parts"].([]interface{})
-	if len(parts) != 2 {
-		t.Fatalf("访客应保留两段备注，实际 %v", vItem["note_parts"])
+	if len(vItem.NoteParts) != 2 {
+		t.Fatalf("访客应保留两段备注，实际 %v", vItem.NoteParts)
 	}
-	for _, raw := range parts {
-		part, _ := raw.(map[string]interface{})
-		if params, ok := part["note_params"].(map[string]interface{}); ok {
-			for _, v := range params {
-				if strings.Contains(core.Str(v), root) {
-					t.Fatalf("访客 note_params 泄露路径：%v", params)
-				}
+	for _, part := range vItem.NoteParts {
+		for _, v := range part.NoteParams {
+			if strings.Contains(core.Str(v), root) {
+				t.Fatalf("访客 note_params 泄露路径：%v", part.NoteParams)
 			}
 		}
 	}
@@ -141,14 +137,14 @@ func TestIntakeNoteHidesPathFromViewer(t *testing.T) {
 	// 管理员保留完整路径用于排障。
 	admin := newAdminRequest(http.MethodGet, "/api/intake/recent", "")
 	aItem := intakeItem(admin, e, nil, nil)
-	if core.Str(aItem["note"]) != e.Note {
-		t.Fatalf("管理员 note 应保留原文，实际 %q", aItem["note"])
+	if aItem.Note != e.Note {
+		t.Fatalf("管理员 note 应保留原文，实际 %q", aItem.Note)
 	}
-	aParts, _ := aItem["note_parts"].([]interface{})
-	first, _ := aParts[0].(map[string]interface{})
-	aParams, _ := first["note_params"].(map[string]interface{})
-	if core.Str(aParams["path"]) != src {
-		t.Fatalf("管理员 note_params.path 应保留完整路径，实际 %v", aParams)
+	if len(aItem.NoteParts) != 2 {
+		t.Fatalf("管理员应保留两段备注，实际 %v", aItem.NoteParts)
+	}
+	if core.Str(aItem.NoteParts[0].NoteParams["path"]) != src {
+		t.Fatalf("管理员 note_params.path 应保留完整路径，实际 %v", aItem.NoteParts[0].NoteParams)
 	}
 }
 
@@ -188,8 +184,8 @@ func TestIntakeNoteHidesUnlistedTargetFromViewer(t *testing.T) {
 	// 管理员保留完整新目标路径用于排障。
 	admin := newAdminRequest(http.MethodGet, "/api/intake/recent", "")
 	aItem := intakeItem(admin, e, nil, nil)
-	if !strings.Contains(core.Str(aItem["note"]), newDst) {
-		t.Fatalf("管理员 note 应保留新目标路径：%q", aItem["note"])
+	if !strings.Contains(aItem.Note, newDst) {
+		t.Fatalf("管理员 note 应保留新目标路径：%q", aItem.Note)
 	}
 }
 
@@ -404,17 +400,21 @@ func TestIntakeItemViewerMasksTrackIssues(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tracks := map[string]map[string]any{
-		dst: {
+	tracks := map[string]model.Track{
+		dst: model.TrackFromObj(map[string]any{
 			"id": "t1",
 			"issues": []interface{}{
 				map[string]any{"label": "歌词路径", "extra": map[string]any{"target_lrc": filepath.Join(root, "歌手", "专辑", "歌.lrc")}},
 			},
-		},
+		}),
 	}
 	e := intake.Entry{ID: "e1", Source: intake.SourceAuto, Src: dst, Dst: dst, Status: intake.StatusPlaced}
 	viewerItem := intakeItem(viewerGetRequest("/api/intake/recent"), e, nil, tracks)
-	text := core.Str(viewerItem["issues"])
+	if viewerItem.Issues == nil {
+		t.Fatal("访客条目应带 issues 字段")
+	}
+	issueRaw, _ := json.Marshal(*viewerItem.Issues)
+	text := string(issueRaw)
 	if strings.Contains(text, root) || strings.Contains(text, filepath.ToSlash(root)) {
 		t.Fatalf("访客的最近入库 issues 仍泄露绝对路径：%q", text)
 	}

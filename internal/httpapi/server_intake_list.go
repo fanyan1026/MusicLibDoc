@@ -27,6 +27,52 @@ type intakeListQuery struct {
 	source, status string
 }
 
+// intakeNotePartView 是最近入库条目里的一段结构化备注。
+type intakeNotePartView struct {
+	NoteCode   string           `json:"note_code"`
+	Text       string           `json:"text"`
+	NoteParams model.NoteParams `json:"note_params,omitempty"`
+}
+
+// intakeItemView 是最近入库列表的单条记录；可空字段用指针保留「字段存在但值为空」的旧协议。
+type intakeItemView struct {
+	ID             string               `json:"id"`
+	At             int64                `json:"at"`
+	Source         string               `json:"source"`
+	Src            string               `json:"src"`
+	Dst            string               `json:"dst"`
+	Size           int64                `json:"size"`
+	Path           string               `json:"path"`
+	Status         string               `json:"status"`
+	Note           string               `json:"note"`
+	Review         string               `json:"review"`
+	JobID          string               `json:"job_id"`
+	AlbumKey       string               `json:"album_key"`
+	NoteParts      []intakeNotePartView `json:"note_parts,omitempty"`
+	AlbumCount     *int                 `json:"album_count,omitempty"`
+	Sidecars       []string             `json:"sidecars,omitempty"`
+	FileMissing    bool                 `json:"file_missing,omitempty"`
+	InLibrary      bool                 `json:"in_library,omitempty"`
+	TrackStatus    *string              `json:"track_status,omitempty"`
+	Lrc            *bool                `json:"lrc,omitempty"`
+	AutoAt         *float64             `json:"auto_at,omitempty"`
+	AutoTry        *float64             `json:"auto_try,omitempty"`
+	Issues         *any                 `json:"issues,omitempty"`
+	Album          *string              `json:"album,omitempty"`
+	Title          *string              `json:"title,omitempty"`
+	TagTitle       *string              `json:"tag_title,omitempty"`
+	TagArtist      *string              `json:"tag_artist,omitempty"`
+	TagAlbum       *string              `json:"tag_album,omitempty"`
+	AlbumArtistTag *string              `json:"album_artist_tag,omitempty"`
+	Artist         *string              `json:"artist,omitempty"`
+	TrackNo        *string              `json:"track_no,omitempty"`
+	Disc           *string              `json:"disc,omitempty"`
+}
+
+func intakeStrPtr(s string) *string   { return &s }
+func intakeBoolPtr(b bool) *bool      { return &b }
+func intakeNumPtr(n float64) *float64 { return &n }
+
 // parseIntakeQuery 解析 limit/offset/scope 与老接口的过滤条件。
 func parseIntakeQuery(r *http.Request) intakeListQuery {
 	q := intakeListQuery{limit: 50}
@@ -76,12 +122,12 @@ func intakeSelect(led *intake.Ledger, q intakeListQuery) ([]intake.Entry, int, m
 }
 
 // intakeTracksByPath 读一份「入库路径 → 曲目」索引，供附状态用。
-func intakeTracksByPath() map[string]map[string]any {
-	tracks := map[string]map[string]any{}
+func intakeTracksByPath() map[string]model.Track {
+	tracks := map[string]model.Track{}
 	store.DbRead(func(lib *model.Library) {
 		for _, t := range lib.Tracks {
-			if p := t.Path; p != "" {
-				tracks[p] = t.Obj()
+			if t.Path != "" {
+				tracks[t.Path] = t
 			}
 		}
 	})
@@ -89,43 +135,43 @@ func intakeTracksByPath() map[string]map[string]any {
 }
 
 // intakeItem 把一条账本记录转成前端条目，命中曲库时再补曲目状态。
-func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tracks map[string]map[string]any) map[string]any {
+func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tracks map[string]model.Track) intakeItemView {
 	// 备注文本与结构化参数里可能嵌着 src/dst 绝对路径：连同顶层路径字段一起，
 	// 对只读访客脱敏，避免访客从备注反推出音乐库/待整理目录的绝对路径。
 	hints := append([]string{e.Src, e.Dst}, e.Sidecars...)
-	o := map[string]any{
-		"id": e.ID, "at": e.At, "source": e.Source,
-		"src": viewerPath(r, e.Src), "dst": viewerPath(r, e.Dst), "size": e.Size,
+	o := intakeItemView{
+		ID: e.ID, At: e.At, Source: e.Source,
+		Src: viewerPath(r, e.Src), Dst: viewerPath(r, e.Dst), Size: e.Size,
 		// path 是前端「改标签 / 改路径」用的当前文件路径。接口早期只给 dst，
 		// 工作台按 path 禁用按钮，导致最近入库的「改标签」永远点不动。
-		"path":   viewerPath(r, e.Dst),
-		"status": e.Status, "note": maskViewerNoteText(r, e.Note, hints...), "review": e.Review,
-		"job_id": e.JobID,
+		Path:   viewerPath(r, e.Dst),
+		Status: e.Status, Note: maskViewerNoteText(r, e.Note, hints...), Review: e.Review,
+		JobID: e.JobID,
 	}
 	if len(e.NoteParts) > 0 {
-		o["note_parts"] = maskViewerNoteParts(r, e.NoteParts, hints...)
+		o.NoteParts = maskViewerNoteParts(r, e.NoteParts, hints...)
 	}
 	key := intakeAlbumKey(e.Dst)
 	// album_key 用来把同一专辑目录的条目归到一起。管理员仍拿完整路径兼容旧前端；
 	// 只读访客只能拿到按目录派生的稳定哈希，避免从最近入库列表推出音乐库绝对路径。
-	o["album_key"] = viewerAlbumKey(r, key)
+	o.AlbumKey = viewerAlbumKey(r, key)
 	if n := albumCounts[key]; n > 0 {
-		o["album_count"] = n
+		o.AlbumCount = &n
 	}
 	if len(e.Sidecars) > 0 {
 		// 只报文件名：完整路径对用户没意义，还占屏幕。
-		names := make([]interface{}, 0, len(e.Sidecars))
+		names := make([]string, 0, len(e.Sidecars))
 		for _, sc := range e.Sidecars {
 			names = append(names, pathBaseName(sc))
 		}
-		o["sidecars"] = names
+		o.Sidecars = names
 	}
 	if t, ok := tracks[e.Dst]; ok {
 		// 库里记录还在但文件已经被撤走/手删：索引是旧的，不能报成“已入库”。
 		if _, err := os.Stat(e.Dst); err == nil {
-			intakeLibFields(r, o, t)
+			intakeLibFields(r, &o, t)
 		} else {
-			o["file_missing"] = true
+			o.FileMissing = true
 		}
 	}
 	return o
@@ -232,6 +278,8 @@ func maskViewerParamValue(r *http.Request, key string, v interface{}, hints ...s
 		}
 		return maskViewerNoteText(r, t, hints...)
 	case map[string]any:
+		return maskViewerNoteParams(r, model.NoteParams(t), hints...)
+	case model.NoteParams:
 		return maskViewerNoteParams(r, t, hints...)
 	case []interface{}:
 		out := make([]interface{}, len(t))
@@ -246,11 +294,11 @@ func maskViewerParamValue(r *http.Request, key string, v interface{}, hints ...s
 
 // maskViewerNoteParams 脱敏结构化备注参数：路径键只留文件名，错误描述里出现的已知路径
 // 一并替换为文件名；仅对只读访客。
-func maskViewerNoteParams(r *http.Request, params map[string]any, hints ...string) map[string]any {
+func maskViewerNoteParams(r *http.Request, params model.NoteParams, hints ...string) model.NoteParams {
 	if len(params) == 0 || !GatewayViewer(r) {
 		return params
 	}
-	out := make(map[string]any, len(params))
+	out := make(model.NoteParams, len(params))
 	for k, v := range params {
 		out[k] = maskViewerParamValue(r, k, v, hints...)
 	}
@@ -258,15 +306,15 @@ func maskViewerNoteParams(r *http.Request, params map[string]any, hints ...strin
 }
 
 // maskViewerNoteParts 逐段脱敏结构化备注：文本与参数都不向只读访客暴露绝对路径。
-func maskViewerNoteParts(r *http.Request, parts []intake.NotePart, hints ...string) []interface{} {
+func maskViewerNoteParts(r *http.Request, parts []intake.NotePart, hints ...string) []intakeNotePartView {
 	if len(parts) == 0 {
 		return nil
 	}
-	out := make([]interface{}, 0, len(parts))
+	out := make([]intakeNotePartView, 0, len(parts))
 	for _, p := range parts {
-		part := map[string]any{"note_code": p.Code, "text": maskViewerNoteText(r, p.Text, hints...)}
+		part := intakeNotePartView{NoteCode: p.Code, Text: maskViewerNoteText(r, p.Text, hints...)}
 		if cleaned := maskViewerNoteParams(r, p.Params, hints...); len(cleaned) > 0 {
-			part["note_params"] = cleaned
+			part.NoteParams = cleaned
 		}
 		out = append(out, part)
 	}
@@ -274,33 +322,34 @@ func maskViewerNoteParts(r *http.Request, parts []intake.NotePart, hints ...stri
 }
 
 // intakeLibFields 回填曲库现值：状态、歌词、自动处理次数与标签现值。
-func intakeLibFields(r *http.Request, o map[string]any, t map[string]any) {
-	o["in_library"] = true
-	o["track_status"] = core.Str(t["status"])
-	o["lrc"] = core.Str(t["lrc_path"]) != "" || core.Str(t["inline_key"]) != ""
-	o["auto_at"] = core.NumOr(t["auto_at"], 0)
-	o["auto_try"] = core.NumOr(t["auto_try"], 0)
-	issues := t["issues"]
+func intakeLibFields(r *http.Request, o *intakeItemView, t model.Track) {
+	o.InLibrary = true
+	o.TrackStatus = intakeStrPtr(t.Status)
+	o.Lrc = intakeBoolPtr(t.LrcPath != "" || core.Str(t.Extra["inline_key"]) != "")
+	o.AutoAt = intakeNumPtr(core.NumOr(t.Extra["auto_at"], 0))
+	o.AutoTry = intakeNumPtr(core.NumOr(t.Extra["auto_try"], 0))
+	issues := any(t.Obj()["issues"])
 	if GatewayViewer(r) {
 		// TrackForViewer 会递归脱敏 issues[].extra；不能直接把曲库原始 issues
 		// 交给访客，否则 target_lrc/backup 里的绝对路径会从最近入库接口漏出。
-		issues = app.TrackForViewer(model.TrackFromObj(t)).Issues
+		issues = app.TrackForViewer(t).Issues
 	}
-	o["issues"] = issues
-	o["album"] = core.Str(t["album"])
+	o.Issues = &issues
+	o.Album = intakeStrPtr(t.Album)
 	// 工作台要显示改标签后的标题：tag_title 是文件里的真实标题，name 是入库时
 	// 的文件名，改完标题后 name 不会变，只回填 name 会看着像没保存。
-	title := core.Str(t["tag_title"])
+	tagTitle := core.Str(t.Extra["tag_title"])
+	title := tagTitle
 	if title == "" {
-		title = core.Str(t["name"])
+		title = t.Name
 	}
-	o["title"] = title
+	o.Title = intakeStrPtr(title)
 	// 工作台改标签要拿库里现值回填（文件标签与曲库索引同源，扫描后一致）。
-	o["tag_title"] = core.Str(t["tag_title"])
-	o["tag_artist"] = core.Str(t["tag_artist"])
-	o["tag_album"] = core.Str(t["tag_album"])
-	o["album_artist_tag"] = core.Str(t["album_artist_tag"])
-	o["artist"] = core.Str(t["artist"])
-	o["track_no"] = core.Str(t["track_no"])
-	o["disc"] = core.Str(t["disc"])
+	o.TagTitle = intakeStrPtr(tagTitle)
+	o.TagArtist = intakeStrPtr(core.Str(t.Extra["tag_artist"]))
+	o.TagAlbum = intakeStrPtr(core.Str(t.Extra["tag_album"]))
+	o.AlbumArtistTag = intakeStrPtr(core.Str(t.Extra["album_artist_tag"]))
+	o.Artist = intakeStrPtr(t.Artist)
+	o.TrackNo = intakeStrPtr(t.TrackNo)
+	o.Disc = intakeStrPtr(t.Disc)
 }

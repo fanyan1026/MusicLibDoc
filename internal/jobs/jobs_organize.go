@@ -124,7 +124,7 @@ func (r *organizeRun) applyOverride(cfg map[string]any) map[string]any {
 }
 
 // abort 写一条可本地化的失败结论；属于「还没搬动任何文件」的预检中止。
-func (r *organizeRun) abort(msg, code string, params map[string]any) {
+func (r *organizeRun) abort(msg, code string, params model.NoteParams) {
 	r.j.SetStageC("失败", msg, code, params)
 	r.j.SetSummary(model.NoteParams{"error": msg, "placed": 0, "failed": 0})
 	r.j.LogP("error", msg, code, params)
@@ -316,12 +316,12 @@ func (r *organizeRun) recordOutcome(it organize.Item, out organize.Outcome) {
 }
 
 // noteParams 拼日志参数：除中文备注外，把每条可本地化说明摊平进 note_parts。
-func noteParams(it organize.Item, out organize.Outcome) map[string]any {
+func noteParams(it organize.Item, out organize.Outcome) model.NoteParams {
 	p := model.NoteParams{"name": organize.BaseName(it.Src), "note": out.Note}
 	if len(out.Notes) == 0 {
 		return p
 	}
-	parts := make([]map[string]any, 0, len(out.Notes))
+	parts := make([]model.NoteParams, 0, len(out.Notes))
 	for _, n := range out.Notes {
 		part := model.NoteParams{"text": n.Text, "note_code": n.Code}
 		for k, v := range n.Params {

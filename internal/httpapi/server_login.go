@@ -118,7 +118,7 @@ func rejectLoginRateLimited(w http.ResponseWriter, ip, key string) bool {
 
 // loginFirstSetup 处理「还没有管理员凭据」的首次设置。
 // 返回写入后的账号名与端口告警；ok=false 表示已经把错误响应写回，调用方直接结束。
-func loginFirstSetup(w http.ResponseWriter, r *http.Request, body map[string]any, user, pass, ip, key string) (string, bool, string) {
+func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, user, pass, ip, key string) (string, bool, string) {
 	// 配置损坏时内存里是默认配置，管理员凭据看起来“丢失”。此时如果
 	// 继续首设，会把损坏文件的可恢复内容彻底覆盖，必须等显式恢复。
 	if store.ConfigCorrupt() {
@@ -190,7 +190,7 @@ func persistFirstSetup(wantUser, pass string, dirs []interface{}) error {
 }
 
 // firstSetupMusicDirs 过滤首次设置时提交的音乐目录，非法或空的目录直接丢弃。
-func firstSetupMusicDirs(body map[string]any) []interface{} {
+func firstSetupMusicDirs(body RequestBody) []interface{} {
 	v, ok := body["music_dirs"]
 	if !ok {
 		return nil
@@ -208,7 +208,7 @@ func firstSetupMusicDirs(body map[string]any) []interface{} {
 // firstSetupWritePort 处理可选的监听端口：先写唯一临时文件再原子 rename 到 port。
 // 返回写入错误：首设凭据已落盘、设置码已删，端口写失败不能再静默吞掉，否则用户
 // 按新端口访问会失败且界面无提示。
-func firstSetupWritePort(body map[string]any) error {
+func firstSetupWritePort(body RequestBody) error {
 	v, ok := body["listen_port"]
 	if !ok {
 		return nil

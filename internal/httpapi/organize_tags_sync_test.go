@@ -28,21 +28,21 @@ func TestIntakeItemExposesEditablePathAndFreshTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := intake.Entry{ID: "e1", Src: path, Dst: path, Status: intake.StatusScanned}
-	tracks := map[string]map[string]any{path: {
+	tracks := map[string]model.Track{path: model.TrackFromObj(map[string]any{
 		"name": "old-name.mp3", "tag_title": "改过的标题", "tag_artist": "改过的歌手",
 		"artist": "改过的歌手", "album": "改过的专辑", "tag_album": "改过的专辑", "status": "bad",
 		"track_no": "3", "disc": "1",
-	}}
+	})}
 	r := httptest.NewRequest(http.MethodGet, "/api/intake/recent", nil)
 	o := intakeItem(r, e, map[string]int{}, tracks)
-	if core.Str(o["path"]) != path {
-		t.Fatalf("path 必须回填为当前文件路径，实际 %q", core.Str(o["path"]))
+	if o.Path != path {
+		t.Fatalf("path 必须回填为当前文件路径，实际 %q", o.Path)
 	}
-	if core.Str(o["title"]) != "改过的标题" {
-		t.Fatalf("标题应取文件标签 tag_title，实际 %q", core.Str(o["title"]))
+	if o.Title == nil || *o.Title != "改过的标题" {
+		t.Fatalf("标题应取文件标签 tag_title，实际 %v", o.Title)
 	}
-	if core.Str(o["artist"]) != "改过的歌手" || core.Str(o["album"]) != "改过的专辑" {
-		t.Fatalf("歌手/专辑未回填：artist=%q album=%q", core.Str(o["artist"]), core.Str(o["album"]))
+	if o.Artist == nil || *o.Artist != "改过的歌手" || o.Album == nil || *o.Album != "改过的专辑" {
+		t.Fatalf("歌手/专辑未回填：artist=%v album=%v", o.Artist, o.Album)
 	}
 }
 

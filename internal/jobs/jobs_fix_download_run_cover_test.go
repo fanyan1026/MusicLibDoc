@@ -295,9 +295,9 @@ func TestFixRunAutoActionsAndNoChange(t *testing.T) {
 	if len(skipped) != 1 {
 		t.Fatalf("应只有 1 条「无需修改」跳过，实际 %v", skipped)
 	}
-	row, _ := skipped[0].(map[string]any)
-	if core.Str(row["reason_code"]) != "no_change" {
-		t.Fatalf("跳过原因码应为 no_change：%v", row)
+	row, ok := noteRow(skipped[0])
+	if !ok || core.Str(row["reason_code"]) != "no_change" {
+		t.Fatalf("跳过原因码应为 no_change：%v", skipped[0])
 	}
 }
 
@@ -360,7 +360,10 @@ func TestDownloadRunSkipsLocally(t *testing.T) {
 	}
 	reasons := map[string]bool{}
 	for _, item := range objList(j.Summary["skipped"]) {
-		row, _ := item.(map[string]any)
+		row, ok := noteRow(item)
+		if !ok {
+			t.Fatalf("跳过项应为对象行：%v", item)
+		}
 		reasons[core.Str(row["reason_code"])] = true
 	}
 	for _, want := range []string{"lyrics_exists_no_overwrite", "instrumental_skip", "lyrics_manual_keep", "track_not_in_library"} {

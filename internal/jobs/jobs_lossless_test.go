@@ -29,7 +29,7 @@ func TestCollectLosslessFiltersAndIncremental(t *testing.T) {
 	mp3 := writeFake(t, dir, "c.mp3")
 
 	// b.flac 带一条与文件签名一致的旧结论：增量模式应跳过它。
-	recB := map[string]any{"id": "b", "path": flac2, "lossless": map[string]any{"sig": audioSig(flac2, nil)}}
+	recB := map[string]any{"id": "b", "path": flac2, "lossless": map[string]any{"sig": audioSig(flac2)}}
 	if err := saveTestTrackObjs([]map[string]any{
 		{"id": "a", "path": flac1},
 		recB,

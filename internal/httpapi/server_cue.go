@@ -26,8 +26,9 @@ var cueAudioExts = map[string]bool{
 }
 
 // cueParseDetail 给 CUE 解析失败一个稳定明细码，原始解析器文案仍放在 detail。
-func cueParseDetail(err error) map[string]any {
-	return causeDetail(core.NewDetailError("cue_parse_invalid", err, model.NoteParams{"detail": err.Error()}))
+func cueParseDetail(err error) model.NoteParams {
+	return model.NoteParams(causeDetail(core.NewDetailError("cue_parse_invalid", err, model.NoteParams{
+		"detail": err.Error()})))
 }
 
 // cueAllowedDirs 是分割允许触碰的目录：音乐目录 + 待整理目录 + 整理根。
@@ -160,22 +161,22 @@ func cueLogicalPath(p, walkRoot, logicalRoot string) string {
 
 // cueItemView 是 CUE 列表的一项，字段与旧 JSON 协议保持一致。
 type cueItemView struct {
-	Cue         string         `json:"cue"`
-	Name        string         `json:"name"`
-	Dir         string         `json:"dir"`
-	Error       string         `json:"error,omitempty"`
-	ErrorCode   string         `json:"error_code,omitempty"`
-	ErrorParams map[string]any `json:"error_params,omitempty"`
-	Album       string         `json:"album,omitempty"`
-	Artist      string         `json:"artist,omitempty"`
-	Genre       string         `json:"genre,omitempty"`
-	Date        string         `json:"date,omitempty"`
-	Tracks      int            `json:"tracks,omitempty"`
-	Multi       bool           `json:"multi,omitempty"`
-	Mode        string         `json:"mode,omitempty"`
-	Files       *[]string      `json:"files,omitempty"`
-	Audio       string         `json:"audio,omitempty"`
-	OutDir      string         `json:"out_dir,omitempty"`
+	Cue         string           `json:"cue"`
+	Name        string           `json:"name"`
+	Dir         string           `json:"dir"`
+	Error       string           `json:"error,omitempty"`
+	ErrorCode   string           `json:"error_code,omitempty"`
+	ErrorParams model.NoteParams `json:"error_params,omitempty"`
+	Album       string           `json:"album,omitempty"`
+	Artist      string           `json:"artist,omitempty"`
+	Genre       string           `json:"genre,omitempty"`
+	Date        string           `json:"date,omitempty"`
+	Tracks      int              `json:"tracks,omitempty"`
+	Multi       bool             `json:"multi,omitempty"`
+	Mode        string           `json:"mode,omitempty"`
+	Files       *[]string        `json:"files,omitempty"`
+	Audio       string           `json:"audio,omitempty"`
+	OutDir      string           `json:"out_dir,omitempty"`
 }
 
 type cueListResponse struct {
@@ -269,7 +270,7 @@ func maskCueItems(r *http.Request, items []cueItemView) []cueItemView {
 				maskedCue := filepath.Base(rawCue)
 				it.Error = strings.ReplaceAll(it.Error, rawCue, maskedCue)
 				if ep := it.ErrorParams; ep != nil {
-					ep = core.CopyObj(ep)
+					ep = model.NoteParams(core.CopyObj(ep))
 					if d := core.Str(ep["detail"]); d != "" {
 						ep["detail"] = strings.ReplaceAll(d, rawCue, maskedCue)
 					}

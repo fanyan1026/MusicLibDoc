@@ -497,9 +497,13 @@ func snapshotFirstFailureReason(v interface{}) string {
 		if len(x) > 0 {
 			return strings.TrimSpace(core.Str(x[0]["reason"]))
 		}
+	case []model.NoteParams:
+		if len(x) > 0 {
+			return strings.TrimSpace(core.Str(x[0]["reason"]))
+		}
 	case []interface{}:
 		if len(x) > 0 {
-			if o, ok := x[0].(map[string]any); ok {
+			if o, ok := noteRow(x[0]); ok {
 				return strings.TrimSpace(core.Str(o["reason"]))
 			}
 		}

@@ -192,7 +192,7 @@ func saveConfigPatch(w http.ResponseWriter, patch map[string]any, portChanged bo
 }
 
 // configParsePort 解析提交体里的 listen_port：未带该字段视为未变更；非法值已回写错误。
-func configParsePort(w http.ResponseWriter, body map[string]any) (changed bool, port int, ok bool) {
+func configParsePort(w http.ResponseWriter, body RequestBody) (changed bool, port int, ok bool) {
 	v, ok := body["listen_port"]
 	if !ok {
 		return false, 0, true
@@ -246,7 +246,7 @@ func configCommitPort(tmp string) error {
 // 只校验新增/改动的目录：NAS 挂载或存储池临时离线时，已保存的目录允许保留，
 // 否则用户连 SMTP / 企业微信通知设置都改不了。离线目录会在扫描阶段由
 // BadRoots 拦截，不会导致半份扫描覆盖整库。
-func configValidateMusicDirs(w http.ResponseWriter, body map[string]any) bool {
+func configValidateMusicDirs(w http.ResponseWriter, body RequestBody) bool {
 	v, ok := body["music_dirs"]
 	if !ok {
 		return true

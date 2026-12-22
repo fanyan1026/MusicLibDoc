@@ -38,7 +38,7 @@ func albumDirInside(ad, dir string) bool {
 // tagEditCoverIntent 判断这次批量改标签是否需要动封面。
 // 实写时必须真的有封面字节（cover），绝不凭 has_cover 意图写空封面；
 // 预检（dry_run）允许只传 has_cover，省掉 12MB 图的 base64 往返。
-func tagEditCoverIntent(body map[string]any, cover []byte, dryRun bool) bool {
+func tagEditCoverIntent(body RequestBody, cover []byte, dryRun bool) bool {
 	return len(cover) > 0 || (dryRun && core.Truthy(body["has_cover"]))
 }
 

@@ -214,7 +214,7 @@ type albumUnmatchResponse struct {
 
 // albumNameDownloadJob 只在前端明确要求下载时排队；默认只记录匹配。
 // 下载必须走差异预览确认，避免「选个版本就整张覆盖」。
-func albumNameDownloadJob(body map[string]any, ids []string, m *jobs.Manager) interface{} {
+func albumNameDownloadJob(body RequestBody, ids []string, m *jobs.Manager) interface{} {
 	download, _ := body["download"].(bool)
 	if !download || len(ids) == 0 {
 		return nil

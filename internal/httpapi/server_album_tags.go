@@ -118,7 +118,7 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 
 // decodeTagEdit 解析并校验入参：封面归一化、勾选集合、空值/超长检查。
 // 校验失败时已写出响应并返回 false。
-func decodeTagEdit(w http.ResponseWriter, body map[string]any) (tagEditReq, bool) {
+func decodeTagEdit(w http.ResponseWriter, body RequestBody) (tagEditReq, bool) {
 	req := tagEditReq{
 		dir:         strings.TrimSpace(core.Str(body["dir"])),
 		albumName:   strings.TrimSpace(core.Str(body["album_name"])),
@@ -175,7 +175,7 @@ func decodeTagEdit(w http.ResponseWriter, body map[string]any) (tagEditReq, bool
 }
 
 // decodeTagPerTrack 解析 items 逐首覆盖（id → 标题/曲序）；超长时写出 400 并返回 false。
-func decodeTagPerTrack(w http.ResponseWriter, body map[string]any) (map[string]tagTrackEdit, bool) {
+func decodeTagPerTrack(w http.ResponseWriter, body RequestBody) (map[string]tagTrackEdit, bool) {
 	raw, has := body["items"]
 	if !has {
 		return nil, true
@@ -210,7 +210,7 @@ func decodeTagPerTrack(w http.ResponseWriter, body map[string]any) (map[string]t
 }
 
 // decodeCoverData 解码请求体里的可选统一封面；空串表示不改封面。
-func decodeCoverData(w http.ResponseWriter, body map[string]any) ([]byte, bool) {
+func decodeCoverData(w http.ResponseWriter, body RequestBody) ([]byte, bool) {
 	b, fail := decodeCoverRaw(core.Str(body["cover_data"]))
 	if fail != nil {
 		WriteErrC(w, 400, fail.code, fail.msg, fail.params)

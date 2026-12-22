@@ -290,7 +290,7 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 	s.mu.Unlock()
 }
 
-func (s *losslessSink) summary(total int) map[string]any {
+func (s *losslessSink) summary(total int) model.NoteParams {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return model.NoteParams{
@@ -315,7 +315,7 @@ func collectLosslessItems(j *Job, force bool, limit int) []losslessItem {
 		if path == "" || !losslessExts[strings.ToLower(filepath.Ext(path))] {
 			continue
 		}
-		sig := audioSig(path, t.Obj())
+		sig := audioSig(path)
 		if sig == "" {
 			// stat 不到：文件可能刚被移走/盘掉线，交给下一次扫描处理。
 			skipped++
@@ -341,7 +341,7 @@ func collectLosslessItems(j *Job, force bool, limit int) []losslessItem {
 
 // audioSig 是「这份音频有没有变过」的廉价签名：大小 + mtime。
 // 不用内容哈希：全库算哈希本身就要把几百 GB 读一遍，和检测一样贵。
-func audioSig(path string, rec map[string]any) string {
+func audioSig(path string) string {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return ""

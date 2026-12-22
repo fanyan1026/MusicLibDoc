@@ -107,7 +107,7 @@ func (s *Server) handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 	q := parseIntakeQuery(r)
 	entries, total, albumCounts, hasMore := intakeSelect(led, q)
 	tracks := intakeTracksByPath()
-	items := make([]map[string]any, 0, len(entries))
+	items := make([]intakeItemView, 0, len(entries))
 	for _, e := range entries {
 		items = append(items, intakeItem(r, e, albumCounts, tracks))
 	}
@@ -211,7 +211,7 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 }
 
 type intakeRecentResponse struct {
-	Items     []map[string]any `json:"items"`
+	Items     []intakeItemView `json:"items"`
 	Queue     int              `json:"queue"`
 	Confirmed int              `json:"confirmed"`
 	Total     int              `json:"total"`

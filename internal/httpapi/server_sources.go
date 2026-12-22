@@ -15,10 +15,30 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// sourceStateView 是平台清单里单个平台的当前状态。
+type sourceStateView struct {
+	State       string `json:"state"`
+	Message     string `json:"message"`
+	MessageCode string `json:"message_code"`
+	TS          int64  `json:"ts"`
+	Label       string `json:"label"`
+}
+
+// probeSample 用平台名 + 后缀组成前端兼容的扁平探测结果；键由注册表动态决定。
+type probeSample map[string]any
+
+// sourcesSnapshotView 是平台清单与可选探测结果的响应。
+type sourcesSnapshotView struct {
+	Sources   map[string]sourceStateView `json:"sources"`
+	List      []provider.Obj             `json:"list"`
+	ProbeNote string                     `json:"probe_note,omitempty"`
+	Sample    probeSample                `json:"sample,omitempty"`
+}
+
 // sourcesSnapshot 是「平台清单 + 当前状态」的只读快照，不出网。
-func sourcesSnapshot() map[string]any {
+func sourcesSnapshot() sourcesSnapshotView {
 	cfg := store.LoadConfig()
-	src := map[string]any{}
+	src := map[string]sourceStateView{}
 	// 平台清单、展示名、配置建议全部来自注册表，这里不再逐个平台写分支：
 	// 新增平台时状态页会自动多一行，「需填联系邮箱」这类提醒由平台自己声明。
 	for _, s := range provider.Sources() {
@@ -28,11 +48,11 @@ func sourcesSnapshot() map[string]any {
 		} else if s.Advice != nil {
 			state, msg, msgCode = s.Advice(cfg)
 		}
-		src[s.Name] = map[string]any{"state": state, "message": msg, "message_code": msgCode,
-			"ts": time.Now().Unix(), "label": s.Label}
+		src[s.Name] = sourceStateView{State: state, Message: msg, MessageCode: msgCode,
+			TS: time.Now().Unix(), Label: s.Label}
 	}
 	// list 是给前端渲染平台开关 / Cookie 输入框用的注册表快照（含能力标志）。
-	return map[string]any{"sources": src, "list": provider.ListSources(cfg)}
+	return sourcesSnapshotView{Sources: src, List: provider.ListSources(cfg)}
 }
 
 func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
@@ -56,19 +76,19 @@ func (s *Server) handleSourcesProbe(w http.ResponseWriter, r *http.Request) {
 	sample, timedOut := probeSources(probeCtx, store.LoadConfig())
 	if timedOut {
 		sample["timeout"] = true
-		out["probe_note"] = fmt.Sprintf("探测超时（%d 秒），标为「超时」的平台可稍后重试", int(providerProbeTimeout/time.Second))
+		out.ProbeNote = fmt.Sprintf("探测超时（%d 秒），标为「超时」的平台可稍后重试", int(providerProbeTimeout/time.Second))
 	}
-	out["sample"] = sample
+	out.Sample = sample
 	WriteJSON(w, 200, out)
 }
 
-func probeSources(ctx context.Context, cfg map[string]any) (map[string]any, bool) {
+func probeSources(ctx context.Context, cfg map[string]any) (probeSample, bool) {
 	// 同步接口里串行打多个平台，最坏要几分钟：飞牛网关/反代早超时了，
 	// 用户拿到的是 504 错误页而不是 JSON。调用方给整次探测一个总超时，
 	// 这里用 WithCtx 把 ctx 挂到 provider 层，超时即中断在途请求。
 	pcfg, done := provider.WithCtx(cfg, ctx)
 	defer done()
-	probeTrack := map[string]any{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
+	probeTrack := provider.Obj{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
 	// 探测覆盖所有有检索能力的源（含无账号态的 LRCLIB 和无 Cookie 的酷狗/酷我），
 	// 全部并发发起：串行时 QQ 一旦占满总超时，后面的平台连状态都不会出现。
 	// 结果先落在本地结构里，等 goroutine 全部结束再写 sample，避免并发写 map。
@@ -89,7 +109,7 @@ func probeSources(ctx context.Context, cfg map[string]any) (map[string]any, bool
 	}
 	wg.Wait()
 	close(results)
-	sample := map[string]any{"timeout": false}
+	sample := probeSample{"timeout": false}
 	for r := range results {
 		sample[r.name] = r.hits
 		sample[r.name+"_state"] = r.state
@@ -108,7 +128,7 @@ type sourceProbeResult struct {
 	state      string
 }
 
-func probeOneSource(cfg map[string]any, s *provider.Source, track map[string]any, ctx context.Context,
+func probeOneSource(cfg map[string]any, s *provider.Source, track provider.Obj, ctx context.Context,
 	results chan<- sourceProbeResult, wg *sync.WaitGroup) {
 	defer wg.Done()
 	if ctx.Err() != nil {

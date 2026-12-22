@@ -21,7 +21,7 @@ func TestRunLosslessMarksDoneWhenNothingToDo(t *testing.T) {
 	dir := t.TempDir()
 	flac := writeFake(t, dir, "a.flac")
 	if err := saveTestTrackObjs([]map[string]any{
-		{"id": "a", "path": flac, "lossless": map[string]any{"level": "ok", "sig": audioSig(flac, nil)}},
+		{"id": "a", "path": flac, "lossless": map[string]any{"level": "ok", "sig": audioSig(flac)}},
 	}, nil); err != nil {
 		t.Fatalf("写库失败：%v", err)
 	}

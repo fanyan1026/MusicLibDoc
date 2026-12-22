@@ -83,7 +83,7 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 // decodeAlbumMetaEdit 校验 album_id、长度上限，收集专辑曲目与单曲级覆盖。
-func decodeAlbumMetaEdit(w http.ResponseWriter, body map[string]any, repo library.TrackRepository) (albumMetaEditReq, bool) {
+func decodeAlbumMetaEdit(w http.ResponseWriter, body RequestBody, repo library.TrackRepository) (albumMetaEditReq, bool) {
 	req := albumMetaEditReq{albumID: core.Str(body["album_id"])}
 	if req.albumID == "" {
 		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
@@ -127,7 +127,7 @@ func toAppAlbumOverride(ov map[string]any) app.AlbumTrackOverride {
 	}
 }
 
-func albumMetaSaveOptions(body map[string]any) app.AlbumMetaSaveOptions {
+func albumMetaSaveOptions(body RequestBody) app.AlbumMetaSaveOptions {
 	locked, ok := body["tag_locked"].(bool)
 	if !ok {
 		return app.AlbumMetaSaveOptions{}
@@ -166,7 +166,7 @@ func albumMetaUpdates(t map[string]any, ov map[string]any, hasOv bool, req album
 
 var albumMetaTargetID = app.AlbumMetaTargetID
 
-func applyAlbumTagLock(meta map[string]any, body map[string]any) bool {
+func applyAlbumTagLock(meta map[string]any, body RequestBody) bool {
 	locked, ok := body["tag_locked"].(bool)
 	if !ok {
 		return app.ApplyAlbumTagLock(meta, nil)

@@ -415,6 +415,12 @@
 - 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
 - `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
 
+### 类型化边界第四十五批
+
+- 最近入库响应改用 `intakeItemView`/`intakeNotePartView` 输出，可空字段用指针保持原 JSON 字段存在性；曲目索引改为 `map[string]model.Track`，备注参数脱敏统一使用 `model.NoteParams`。
+- 平台状态快照改用 `sourcesSnapshotView`/`sourceStateView`，探测结果使用具名的 `probeSample`；HTTP 辅助函数统一接收 `RequestBody`，`causeDetail`/`cueParseDetail` 与 CUE 条目错误参数改用 `model.NoteParams`。
+- 任务结果行与跳过行改用 `model.NoteParams` 输出，摘要读取新增 `noteRow` 兼容类型化行与历史 JSON map；整理任务日志/说明参数、无损检测摘要同步收口。本批生产 Go 代码的 `map[string]any` 统计从 606 降至 550。
+
 ### 类型化边界第四十四批
 
 - HTTP 响应 DTO 继续扩面：专辑名保存/取消匹配、标签编辑/标签预览、曲库专辑/曲目/单曲与批量标记、登录/登出/改密、CUE 分割/补标签、日志尾读、单段/全曲频谱、媒体缓存/封面 GC、扫描诊断清单全部改用结构体输出，旧 JSON 字段、空值与省略规则保持不变。

@@ -11,7 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-func failedIDs(sum map[string]any) (tracks []string, albums []string) {
+func failedIDs(sum model.NoteParams) (tracks []string, albums []string) {
 	seenT := map[string]bool{}
 	seenA := map[string]bool{}
 	add := func(dst *[]string, seen map[string]bool, id string) {
@@ -25,7 +25,7 @@ func failedIDs(sum map[string]any) (tracks []string, albums []string) {
 	switch rows := sum["failed"].(type) {
 	case []interface{}:
 		for _, row := range rows {
-			if m, ok := row.(map[string]any); ok {
+			if m, ok := noteRow(row); ok {
 				add(&tracks, seenT, core.Str(m["id"]))
 			}
 		}
@@ -33,9 +33,17 @@ func failedIDs(sum map[string]any) (tracks []string, albums []string) {
 		for _, m := range rows {
 			add(&tracks, seenT, core.Str(m["id"]))
 		}
+	case []model.NoteParams:
+		for _, m := range rows {
+			add(&tracks, seenT, core.Str(m["id"]))
+		}
 	}
 	switch detail := sum["failed_detail"].(type) {
 	case map[string]any:
+		for id := range detail {
+			add(&albums, seenA, id)
+		}
+	case model.NoteParams:
 		for id := range detail {
 			add(&albums, seenA, id)
 		}
@@ -114,11 +122,11 @@ func (m *Manager) ResumeJob(id string) (*Job, error) {
 	default:
 		return nil, core.NewAppError("job_not_finished", "任务还没结束，等它跑完再继续", nil)
 	}
-	var req map[string]any
+	var req RequestParams
 	if old.Request != nil {
 		req = core.CloneObj(old.Request)
 	} else {
-		req = model.NoteParams{}
+		req = RequestParams{}
 	}
 	switch old.Kind {
 	case "scan":

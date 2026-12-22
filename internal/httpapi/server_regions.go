@@ -267,7 +267,7 @@ func (v *regionView) category(name string, e seed.RegionEntry, manCat string) (s
 // parseRegionManual 校验手工归类请求并返回归一化键。
 // 艺人名只作为配置里的 map 键保存，不参与拼路径；名字里的「/」「&」等
 // 是合作歌手的常见写法（如 Edward Maya/Violet Light），不能当非法字符拒绝。
-func parseRegionManual(body map[string]any) (artist, cat, key, code, msg string) {
+func parseRegionManual(body RequestBody) (artist, cat, key, code, msg string) {
 	artist = strings.TrimSpace(core.Str(body["artist"]))
 	cat = strings.TrimSpace(core.Str(body["category"]))
 	if artist == "" || len([]rune(artist)) > 120 || strings.ContainsAny(artist, "\r\n\t") {

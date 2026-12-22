@@ -21,7 +21,7 @@ import (
 
 // organizeCfg 读当前配置并把请求体里的 organize 表单覆盖合并进去。
 // 请求体覆盖只在这里解析，业务层拿到的仍是完整配置快照。
-func organizeCfg(body map[string]any) map[string]any {
+func organizeCfg(body RequestBody) map[string]any {
 	cfg := store.LoadConfig()
 	if len(body) == 0 {
 		return cfg
@@ -78,7 +78,7 @@ type organizeTagsBatchResponse struct {
 
 // handleOrganizePreview 只算路径，不碰磁盘。
 func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
+	var body RequestBody
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		b, ok := ReadBodyOrReject(w, r)
 		if !ok {

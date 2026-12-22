@@ -14,6 +14,17 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// noteRow 读取摘要或事件里的对象行，兼容当前类型化参数与历史 JSON 解出的普通 map。
+func noteRow(v any) (model.NoteParams, bool) {
+	switch row := v.(type) {
+	case model.NoteParams:
+		return row, true
+	case map[string]any:
+		return model.NoteParams(row), true
+	}
+	return nil, false
+}
+
 // jobDoneItem 是下载/修复/无损任务里成功项的统一结果行；只在写 summary
 // 与事件流时转回旧 NoteParams 协议，字段名保持 id/name/action/details。
 type jobDoneItem struct {
@@ -23,7 +34,7 @@ type jobDoneItem struct {
 	Details string
 }
 
-func (r jobDoneItem) toParams() map[string]any {
+func (r jobDoneItem) toParams() model.NoteParams {
 	p := model.NoteParams{"id": r.ID, "name": r.Name, "details": r.Details}
 	if r.Action != "" {
 		p["action"] = r.Action
@@ -41,7 +52,7 @@ type downloadDoneItem struct {
 	Path   string
 }
 
-func (r downloadDoneItem) toParams() map[string]any {
+func (r downloadDoneItem) toParams() model.NoteParams {
 	return model.NoteParams{
 		"id": r.ID, "name": r.Name, "source": r.Source,
 		"score": r.Score, "lines": r.Lines, "path": r.Path,
@@ -55,10 +66,10 @@ type jobIssueItem struct {
 	Action       string
 	Reason       string
 	ReasonCode   string
-	ReasonParams map[string]any
+	ReasonParams model.NoteParams
 }
 
-func (r jobIssueItem) toParams() map[string]any {
+func (r jobIssueItem) toParams() model.NoteParams {
 	p := model.NoteParams{"id": r.ID, "reason": r.Reason, "reason_code": r.ReasonCode}
 	if r.Name != "" {
 		p["name"] = r.Name
