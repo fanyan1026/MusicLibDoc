@@ -70,7 +70,7 @@ var audioExt = tagio.ScanExtensions()
 // 生产热路径用它，避免每次调用都构造一份副本。
 func IsAudioExt(ext string) bool { return audioExt[ext] }
 
-type Obj = map[string]any
+type Obj = core.RawObj
 
 // ReplaceObj 标记「整表替换」的嵌套对象补丁：MergeObj 遇到它时不再逐键递归合并，
 // 而是用补丁里的内容覆盖旧对象。地区类别表这类「删掉一行就是真删掉」的映射表要用它，

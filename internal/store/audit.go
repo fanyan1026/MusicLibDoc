@@ -91,8 +91,8 @@ type AuditEntry struct {
 	User       string
 	Status     int
 	Detail     string
-	Extra      map[string]any
-	raw        map[string]any
+	Extra      Obj
+	raw        Obj
 }
 
 func (e AuditEntry) MarshalJSON() ([]byte, error) {
@@ -107,7 +107,7 @@ var auditKnownKeys = map[string]bool{
 	"target": true, "user": true, "status": true, "detail": true,
 }
 
-func auditEntryFromObj(o map[string]any) AuditEntry {
+func auditEntryFromObj(o Obj) AuditEntry {
 	raw := core.CopyObj(o)
 	e := AuditEntry{
 		Time:       core.Str(raw["time"]),
@@ -125,7 +125,7 @@ func auditEntryFromObj(o map[string]any) AuditEntry {
 			continue
 		}
 		if e.Extra == nil {
-			e.Extra = map[string]any{}
+			e.Extra = Obj{}
 		}
 		e.Extra[k] = v
 	}
@@ -155,7 +155,7 @@ func ListAudit(limit int) []AuditEntry {
 		if line == "" {
 			continue
 		}
-		var item map[string]any
+		var item Obj
 		if json.Unmarshal([]byte(line), &item) != nil {
 			continue
 		}

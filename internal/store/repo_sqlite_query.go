@@ -390,7 +390,7 @@ func memoryTrackLess(a, b model.Track) bool {
 }
 
 func losslessLevelTrack(t model.Track) string {
-	if lm, ok := t.Extra["lossless"].(map[string]any); ok {
+	if lm, ok := t.Extra["lossless"].(Obj); ok {
 		if lv := strings.ToLower(strings.TrimSpace(core.Str(lm["level"]))); lv != "" {
 			return lv
 		}
@@ -444,7 +444,7 @@ func memoryLosslessCounts(all []model.Track) *LosslessCounts {
 
 func idOnlyTrack(id, albumID, albumDir string) model.Track {
 	// raw 保留空 album_id/album_dir 键，输出与旧 Obj 结果逐字段一致。
-	return model.TrackFromObj(map[string]any{
+	return model.TrackFromObj(Obj{
 		"id": id, "album_id": albumID, "album_dir": albumDir,
 	})
 }

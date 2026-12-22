@@ -39,7 +39,7 @@ func init() {
 	scan.ApplyManual = fix.ApplyManual
 	scan.ApplyVerdict = fix.ApplyVerdict
 	scan.ApplyCompare = fix.ApplyCompare
-	trackList := func() []map[string]any { return model.TracksToObj(library.Tracks.ListTracks()) }
+	trackList := func() []store.Obj { return model.TracksToObj(library.Tracks.ListTracks()) }
 	scan.TrackList = trackList
 	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
 
@@ -49,14 +49,14 @@ func init() {
 	match.AlbumSongsMeta = albumSongsMeta
 
 	albummeta.TrackList = trackList
-	albummeta.TrackByID = func(id string) map[string]any {
+	albummeta.TrackByID = func(id string) store.Obj {
 		t, ok := library.Tracks.GetTrack(id)
 		if !ok {
 			return nil
 		}
 		return t.Obj()
 	}
-	albummeta.SaveTrackBatch = func(recs, bases []map[string]any) error {
+	albummeta.SaveTrackBatch = func(recs, bases []store.Obj) error {
 		return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
 	}
 	albummeta.RecheckTrack = jobs.RecheckTrack
@@ -71,14 +71,14 @@ func init() {
 }
 
 // albumSongsMeta 把平台专辑详情转成曲目表对象列表；没有详情时返回 nil。
-func albumSongsMeta(cfg map[string]any, source, albumID string) []interface{} {
+func albumSongsMeta(cfg store.Obj, source, albumID string) []interface{} {
 	det := albummeta.AlbumDetailFor(cfg, source, albumID)
 	if det == nil || len(det.SongsMeta) == 0 {
 		return nil
 	}
 	out := make([]interface{}, 0, len(det.SongsMeta))
 	for _, s := range det.SongsMeta {
-		out = append(out, map[string]any{"id": s.ID, "name": s.Name, "duration": s.Duration})
+		out = append(out, store.Obj{"id": s.ID, "name": s.Name, "duration": s.Duration})
 	}
 	return out
 }
@@ -118,7 +118,7 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 	if _, ok := cfg["providers"]; !ok {
 		// 首次写配置时平台清单来自注册表，新增平台不用再回来补这里。
 		names := provider.Names()
-		m := map[string]any{}
+		m := store.Obj{}
 		for _, n := range names {
 			m[n] = true
 		}

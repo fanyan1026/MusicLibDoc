@@ -1,6 +1,6 @@
 package store
 
-// 曲目行与 map[string]any 之间的编解码。从 repo_sqlite_schema.go 拆出：schema 文件
+// 曲目行与 Obj 之间的编解码。从 repo_sqlite_schema.go 拆出：schema 文件
 // 只留建表/迁移，单文件行数与职责都收窄。
 
 import (
@@ -12,8 +12,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-func encodeTrackRow(tkey string, rec map[string]any) ([]interface{}, error) {
-	extra := make(map[string]any, len(rec))
+func encodeTrackRow(tkey string, rec Obj) ([]interface{}, error) {
+	extra := make(Obj, len(rec))
 	for k, v := range rec {
 		extra[k] = v
 	}
@@ -88,13 +88,13 @@ func trackRowPointers(vals []interface{}) []interface{} {
 	return ptrs
 }
 
-// scanTrackRow 读取一行规范化曲目并还原成与旧 JSON 加载一致的 map[string]any。
-func scanTrackRow(rows *sql.Rows) (string, map[string]any, error) {
+// scanTrackRow 读取一行规范化曲目并还原成与旧 JSON 加载一致的 Obj。
+func scanTrackRow(rows *sql.Rows) (string, Obj, error) {
 	vals := make([]interface{}, len(trackColumns))
 	if err := rows.Scan(trackRowPointers(vals)...); err != nil {
 		return "", nil, err
 	}
-	rec := map[string]any{}
+	rec := Obj{}
 	if raw, ok := vals[len(vals)-1].(string); ok && raw != "" && raw != "{}" {
 		if err := json.Unmarshal([]byte(raw), &rec); err != nil {
 			return "", nil, err
@@ -138,20 +138,20 @@ func decodeDBFloat(v interface{}) (float64, bool) {
 
 // losslessLevel 从曲目记录提取无损检测结论，写入独立列供 SQL 筛选；
 // 列只是投影，不改变 extra_json 里的原始 lossless/issues 字段。
-func losslessLevel(rec map[string]any) string {
-	if lm, ok := rec["lossless"].(map[string]any); ok {
+func losslessLevel(rec Obj) string {
+	if lm, ok := rec["lossless"].(Obj); ok {
 		if lv := strings.ToLower(strings.TrimSpace(core.Str(lm["level"]))); lv != "" {
 			return lv
 		}
 	}
 	if issues, ok := rec["issues"].([]interface{}); ok {
 		for _, item := range issues {
-			if m, ok := item.(map[string]any); ok && core.Str(m["code"]) == "fake_lossless" {
+			if m, ok := item.(Obj); ok && core.Str(m["code"]) == "fake_lossless" {
 				return "fake"
 			}
 		}
 	}
-	if issues, ok := rec["issues"].([]map[string]any); ok {
+	if issues, ok := rec["issues"].([]Obj); ok {
 		for _, m := range issues {
 			if core.Str(m["code"]) == "fake_lossless" {
 				return "fake"

@@ -14,7 +14,7 @@ var LibraryBuilder func() LibraryPayload
 
 // LibraryPayload 是曲库聚合视图的原始 JSON 数据（由 scan 层拼装，字段随前端协议
 // 演进）。它只用于 /api/library 缓存与只读投影，不是业务实体；实体读写走 model。
-type LibraryPayload map[string]any
+type LibraryPayload Obj
 
 // cacheMaxAge 只是最后兜底：正常失效由曲库版本号和 Reset() 驱动。
 // 留一个较长上限，防止某条写路径漏了失效通知时缓存永久不刷新。

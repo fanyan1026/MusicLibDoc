@@ -38,8 +38,8 @@ var Tracks TrackRepository = trackRepo{}
 // saveEntry 是一条待保存记录及其读取基线。批量落盘时逐条合并，避免任务用
 // 开始时的旧记录覆盖用户后来改的字段。
 type saveEntry struct {
-	Rec  map[string]any
-	Base map[string]any
+	Rec  store.Obj
+	Base store.Obj
 }
 
 // MergeTrackSave 对外提供类型化的顶层三方合并：base 是任务读取时看到的记录，
@@ -56,7 +56,7 @@ func MergeTrackSave(base *model.Track, next model.Track, cur *model.Track) model
 
 // mergeTrackSaveObj 做顶层 map 三方合并。嵌套值（manual/issues 等）由调用方
 // 整体替换，因此用 DeepEqual 判断是否发生变化即可。
-func mergeTrackSaveObj(base, next, cur map[string]any) map[string]any {
+func mergeTrackSaveObj(base, next, cur store.Obj) store.Obj {
 	if base == nil || cur == nil {
 		return next
 	}
@@ -134,8 +134,8 @@ func saveTrackEntries(entries []saveEntry) error {
 // planTrackEntries 先为每条记录算出合并结果与删除集合。所有 prev_id 必须等
 // 全部结果算完后再删除，否则“A 的新 id 恰好等于 B 的旧 id”的改名链会误删
 // 刚写入的新记录；最终集合里仍存在的 id 优先于删除（与旧实现“先删后写”一致）。
-func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[string]map[string]any, map[string]bool) {
-	merged := make([]map[string]any, len(entries))
+func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[string]store.Obj, map[string]bool) {
+	merged := make([]store.Obj, len(entries))
 	drop := make([]bool, len(entries))
 	for i, e := range entries {
 		merged[i], drop[i] = mergeOneTrack(tracks, e.Rec, e.Base)
@@ -146,7 +146,7 @@ func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[s
 			dels[prev] = true
 		}
 	}
-	sets := make(map[string]map[string]any, len(entries))
+	sets := make(map[string]store.Obj, len(entries))
 	for i, e := range entries {
 		// drop：有读取基线、但当前记录已不存在（任务期间被改名/删除/重排）。
 		// 继续写回会用旧 id 复活一条幽灵记录，与新 id 并存。保留删除、跳过保存。
@@ -176,10 +176,10 @@ func applyTrackEntriesChange(tracks map[string]model.Track, entries []saveEntry,
 }
 
 // mergeOneTrack 返回合并结果，以及是否应当跳过保存（第二个返回值为 true）。
-func mergeOneTrack(tracks map[string]model.Track, rec, base map[string]any) (map[string]any, bool) {
+func mergeOneTrack(tracks map[string]model.Track, rec, base store.Obj) (store.Obj, bool) {
 	id := core.Str(rec["id"])
 	prev := core.Str(rec["prev_id"])
-	var cur map[string]any
+	var cur store.Obj
 	// 改名链中目标 id 可能仍是另一首曲目的旧记录，必须优先从自身旧记录合并。
 	if prev != "" {
 		if v, ok := tracks[prev]; ok {

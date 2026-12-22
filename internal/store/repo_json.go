@@ -81,7 +81,7 @@ func (r *jsonRepo) Close() error { return nil }
 // parseDBBytes 解析并校验曲库字节。两种实现共用，保证结构校验口径一致；
 // 校验通过后在唯一入口把 map 转成类型化整库快照。
 func parseDBBytes(b []byte) (*model.Library, error) {
-	var db map[string]any
+	var db Obj
 	if uerr := json.Unmarshal(b, &db); uerr != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoCorrupt, uerr)
 	}
