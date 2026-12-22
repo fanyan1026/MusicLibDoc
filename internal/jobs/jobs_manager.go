@@ -51,7 +51,7 @@ func (m *Manager) repo() library.TrackRepository {
 func jobMaxParallel() int {
 	cfg := store.LoadConfig()
 	n := 3
-	if j, ok := cfg["jobs"].(rawObj); ok {
+	if j, ok := cfg["jobs"].(map[string]any); ok {
 		n = int(core.NumOr(j["max_parallel"], 3))
 	}
 	if n < 1 {
@@ -479,11 +479,11 @@ func jobNoticeFromSnapshot(snap model.JobSnapshot) *notify.JobNotice {
 	}
 }
 
-// snapshotListCount 读取任务摘要里的失败明细（[]rawObj 或 []interface{}，
+// snapshotListCount 读取任务摘要里的失败明细（[]map[string]any 或 []interface{}，
 // 历史快照两种都出现过）。
 func snapshotListCount(v interface{}) int {
 	switch x := v.(type) {
-	case []rawObj:
+	case []map[string]any:
 		return len(x)
 	case []interface{}:
 		return len(x)
@@ -493,7 +493,7 @@ func snapshotListCount(v interface{}) int {
 
 func snapshotFirstFailureReason(v interface{}) string {
 	switch x := v.(type) {
-	case []rawObj:
+	case []map[string]any:
 		if len(x) > 0 {
 			return strings.TrimSpace(core.Str(x[0]["reason"]))
 		}

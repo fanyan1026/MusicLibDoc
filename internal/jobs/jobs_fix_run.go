@@ -28,7 +28,7 @@ type fixRun struct {
 	overwrite    bool
 	force        bool
 
-	cfg     rawObj
+	cfg     map[string]any
 	targets []string
 
 	applied         []jobDoneItem
@@ -228,7 +228,7 @@ func (r *fixRun) runItem(i int, id string) {
 }
 
 // applyActions 执行这首曲目要跑的全部动作，返回修改后的记录与成功动作的说明文字。
-func (r *fixRun) applyActions(track model.Track, id string) (rawObj, []string) {
+func (r *fixRun) applyActions(track model.Track, id string) (map[string]any, []string) {
 	rec := track.Obj()
 	acts := r.chooseActions(track, id)
 	for _, a := range r.forceActions {
@@ -309,7 +309,7 @@ func (r *fixRun) autoActions(track model.Track) []string {
 
 // runOneAction 跑单个动作，返回（说明文字，ok/skip/fail）。失败时按预检/正式
 // 分别进 skipped 或 failed。
-func (r *fixRun) runOneAction(track model.Track, rec rawObj, id string, a string) (string, string) {
+func (r *fixRun) runOneAction(track model.Track, rec map[string]any, id string, a string) (string, string) {
 	isReq := issueForAction(track, a)
 	if r.overwrite {
 		isReq["overwrite"] = true
@@ -355,7 +355,7 @@ func issueForAction(track model.Track, a string) model.NoteParams {
 }
 
 // commitItem 把本次动作结果并入批次；正式模式还要按新状态复检曲目。
-func (r *fixRun) commitItem(rec rawObj, base model.Track, row jobDoneItem) {
+func (r *fixRun) commitItem(rec map[string]any, base model.Track, row jobDoneItem) {
 	if r.dryRun {
 		r.applied = append(r.applied, row)
 		// 预检没有落盘批次，事件必须当场发；正式模式在 flushPending 成功后才发，

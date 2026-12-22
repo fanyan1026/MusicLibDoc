@@ -77,7 +77,7 @@ func failedWatchDirs() []string {
 
 // isWatchablePath 判断一个事件路径是否值得触发增量扫描。
 // 返回 (dir, ok)：ok 时 dir 是需要重新扫描的目录。
-func isWatchablePath(path string, cfg rawObj) (string, bool) {
+func isWatchablePath(path string, cfg map[string]any) (string, bool) {
 	if path == "" {
 		return "", false
 	}
@@ -148,7 +148,7 @@ func (m *Manager) StartMusicWatcher() {
 // 开启时进入一次 watcher 会话直到配置变化。
 func watchSessionOnce(m *Manager) {
 	cfg := store.LoadConfig()
-	w, _ := cfg["watch"].(rawObj)
+	w, _ := cfg["watch"].(map[string]any)
 	if w == nil || !core.Truthy(w["enabled"]) {
 		time.Sleep(watchLoopIdle)
 		return
@@ -191,7 +191,7 @@ func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excl
 
 // excludeSig 把 exclude_dirs 归一成一个可比较的签名（排序后拼接），
 // 用于会话重建判断。
-func excludeSig(cfg rawObj) string {
+func excludeSig(cfg map[string]any) string {
 	m := store.ExcludeDirs(cfg)
 	if len(m) == 0 {
 		return ""
@@ -306,7 +306,7 @@ func (m *watchRootMap) toLogicalAll(p string) []string {
 // 防抖计时器。会话在配置（目录/防抖/排除）变化时整体结束，由上层重建。
 type watchSession struct {
 	m        *Manager
-	cfg      rawObj
+	cfg      map[string]any
 	dirs     []string
 	debounce time.Duration
 	watcher  *fsnotify.Watcher
@@ -328,11 +328,11 @@ type watchSig struct {
 
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
 // startWatchScan。会话在 configs 的目录集合变化时返回，让上层重建。
-func runWatchSession(cfg rawObj, dirs []string, debounce time.Duration) {
+func runWatchSession(cfg map[string]any, dirs []string, debounce time.Duration) {
 	runWatchSessionWithManager(cfg, dirs, debounce, Default)
 }
 
-func runWatchSessionWithManager(cfg rawObj, dirs []string, debounce time.Duration, m *Manager) {
+func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time.Duration, m *Manager) {
 	s := &watchSession{
 		m: m, cfg: cfg, dirs: dirs, debounce: debounce,
 		watched:  map[string]bool{},
@@ -435,7 +435,7 @@ func (s *watchSession) onConfigTick(sig *watchSig) bool {
 			}
 		}
 	}
-	w, _ := cur["watch"].(rawObj)
+	w, _ := cur["watch"].(map[string]any)
 	nowDirs := strings.Join(store.MusicDirs(cur), "\x00")
 	nowDebounce := watchDebounceOf(w)
 	// exclude_dirs 变化也要重建会话：已经订阅的目录不会因为被排除

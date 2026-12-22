@@ -135,8 +135,8 @@ func (m *Manager) StartAutoIngest() {
 
 // autoIngestRun 是一轮自动入库的执行状态：配置、规划结果、账本与计数。
 type autoIngestRun struct {
-	cfg rawObj
-	org rawObj
+	cfg map[string]any
+	org map[string]any
 	res *organize.CollectResult
 
 	delay           time.Duration
@@ -195,7 +195,7 @@ func (r *autoIngestRun) requestRescan() {
 // prepare 读配置、确认开关、抢扫描槽位并规划待整理目录。
 func (r *autoIngestRun) prepare() bool {
 	r.cfg = store.LoadConfig()
-	org, ok := r.cfg["organize"].(rawObj)
+	org, ok := r.cfg["organize"].(map[string]any)
 	if !ok || !core.Truthy(org["auto_ingest"]) {
 		return false
 	}

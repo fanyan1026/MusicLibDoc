@@ -21,12 +21,12 @@ import (
 // 这里改为秒回任务 ID，长耗时操作放后台队列，前端轮询进度。
 // resolveLiveItem 把匹配结果压成前端卡片需要的字段。完整 meta 里还有
 // songs/songs_meta/alternatives 等大字段，不能塞进每秒轮询的任务快照。
-func resolveLiveItem(albumID string, meta rawObj) model.LiveItem {
+func resolveLiveItem(albumID string, meta map[string]any) model.LiveItem {
 	songs := 0
 	switch v := meta["songs"].(type) {
 	case []interface{}:
 		songs = len(v)
-	case []rawObj:
+	case []map[string]any:
 		songs = len(v)
 	}
 	state := core.Str(meta["state"])
@@ -67,7 +67,7 @@ func (m *Manager) StartResolve(req ResolveRequest, title string) *Job {
 					"lyrics_album_match_progress", model.NoteParams{"done": done, "total": total})
 			},
 			func() bool { return j.Cancelled() },
-			func(albumID string, meta rawObj) {
+			func(albumID string, meta map[string]any) {
 				j.AddLiveItem(resolveLiveItem(albumID, meta))
 			})
 		j.Tick(len(ids), "")
@@ -189,7 +189,7 @@ type verifyRun struct {
 	ids      []string
 	hadIDs   bool
 	targets  []string
-	cfg      rawObj
+	cfg      map[string]any
 	full     bool
 
 	good, warn, wrong, unknown int

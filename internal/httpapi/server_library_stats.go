@@ -69,13 +69,13 @@ func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, out)
 }
 
-func libraryStatsCacheKey(cfg rawObj) string {
+func libraryStatsCacheKey(cfg map[string]any) string {
 	raw, _ := json.Marshal(cfg)
 	return fmt.Sprintf("%d:%s:%d", store.DataVersion(), core.Md5Hex(raw), organize.RegionCacheVersion())
 }
 
 // regionClassifier 构建「曲目歌手 -> 标准地区类别」的分类函数。
-func regionClassifier(cfg rawObj) func(artist string) string {
+func regionClassifier(cfg map[string]any) func(artist string) string {
 	rc := organize.ConfigFrom(cfg).Regions
 	m, def := rc.CountryMap, rc.Default
 	dirToCat := map[string]string{}
@@ -249,7 +249,7 @@ func (a *trackStatsAcc) result() libraryStatsResponse {
 }
 
 // libraryStatsFromConfig 遍历一次曲目，聚合地区分类与入库统计各维度。
-func libraryStatsFromConfig(cfg rawObj, repo library.TrackRepository) libraryStatsResponse {
+func libraryStatsFromConfig(cfg map[string]any, repo library.TrackRepository) libraryStatsResponse {
 	classify := regionClassifier(cfg)
 	acc := newTrackStatsAcc()
 	repo.Each(func(t model.Track) { acc.add(t, classify) })

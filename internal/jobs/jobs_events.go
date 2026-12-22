@@ -70,7 +70,7 @@ func (j *Job) EmitItem(kind string, row model.NoteParams) {
 	switch v := row["reason_params"].(type) {
 	case model.NoteParams:
 		p = v
-	case rawObj:
+	case map[string]any:
 		p = v
 	}
 	if len(p) > 0 {

@@ -62,7 +62,7 @@ func TokenEnabled() bool {
 // 网易云 / QQ Cookie、企业微信 Webhook 都是高价值凭据，一旦页面出现 XSS
 // 就会整份被读走；与 SMTP 密码一样做成「只写字段」：GET 只回 *_set 布尔，
 // 输入框留空表示保留旧值，只有显式输入新值才覆盖。
-func configForClient(cfg rawObj) rawObj {
+func configForClient(cfg map[string]any) map[string]any {
 	cp := core.CopyObj(cfg)
 	// 监听端口从 port 文件读（部署层配置，不在 config.json 里），
 	// 让前端「账号相关」页能看到当前端口。
@@ -70,7 +70,7 @@ func configForClient(cfg rawObj) rawObj {
 	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash"} {
 		delete(cp, k)
 	}
-	if n, ok := cp["notify"].(rawObj); ok {
+	if n, ok := cp["notify"].(map[string]any); ok {
 		n2 := core.CopyObj(n)
 		n2["email_pass_set"] = core.Str(n2["email_pass"]) != ""
 		delete(n2, "email_pass")
@@ -78,9 +78,9 @@ func configForClient(cfg rawObj) rawObj {
 		delete(n2, "wecom_webhook")
 		cp["notify"] = n2
 	}
-	if c, ok := cp["cookies"].(rawObj); ok {
-		flags := rawObj{}
-		sizes := rawObj{}
+	if c, ok := cp["cookies"].(map[string]any); ok {
+		flags := map[string]any{}
+		sizes := map[string]any{}
 		// 要脱敏的 Cookie 键同样来自注册表（有 Cookie 键的平台才算）。
 		// 输出用白名单重建，不直接拷贝原 map：旧版本/插件残留的未注册 Cookie
 		// 键也绝不能随 /api/config 回传明文。
@@ -95,9 +95,9 @@ func configForClient(cfg rawObj) rawObj {
 			// 让用户能确认 Cookie 确实存上了，又不会把凭据暴露给页面。
 			sizes[k] = len([]rune(raw))
 		}
-		cp["cookies"] = rawObj{"set": flags, "len": sizes}
+		cp["cookies"] = map[string]any{"set": flags, "len": sizes}
 	}
-	if n, ok := cp["net"].(rawObj); ok {
+	if n, ok := cp["net"].(map[string]any); ok {
 		n2 := core.CopyObj(n)
 		proxy := core.Str(n2["proxy"])
 		n2["proxy_set"] = strings.TrimSpace(proxy) != ""
@@ -110,7 +110,7 @@ func configForClient(cfg rawObj) rawObj {
 
 // configForViewer 只给只读访客前端启动所需的最小配置，管理员名单、通知、
 // Cookie、代理等设置一律不下发。
-func configForViewer(cfg rawObj) rawObj {
+func configForViewer(cfg map[string]any) map[string]any {
 	cp := configForClient(cfg)
 	for _, k := range []string{"gateway_admins", "notify", "cookies", "proxy", "trusted_proxies"} {
 		delete(cp, k)
@@ -123,14 +123,14 @@ func configForViewer(cfg rawObj) rawObj {
 	}
 	cp["music_dirs"] = []interface{}{}
 	// LRCLIB 联系邮箱属于用户个人信息，只读访客不需要；保留 app_id 供设置页展示。
-	if lr, ok := cp["lrclib"].(rawObj); ok {
+	if lr, ok := cp["lrclib"].(map[string]any); ok {
 		lr2 := core.CopyObj(lr)
 		delete(lr2, "contact")
 		cp["lrclib"] = lr2
 	}
 	// 整理的目标目录/收件箱、自定义 ffmpeg 路径同样是 NAS 绝对路径：访客能
 	// 看到就等于把目录结构漏出去，抹掉路径、只留「是否已配置」。
-	if o, ok := cp["organize"].(rawObj); ok {
+	if o, ok := cp["organize"].(map[string]any); ok {
 		o2 := core.CopyObj(o)
 		o2["root_set"] = core.Str(o2["root"]) != ""
 		o2["inbox_set"] = core.Str(o2["inbox"]) != ""

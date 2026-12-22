@@ -43,7 +43,7 @@ type RegionOptions struct {
 // regionRun 是一次歌手地区识别的执行状态：缓存增量、细分配置与库形状。
 type regionRun struct {
 	j       *Job
-	cfg     rawObj
+	cfg     map[string]any
 	cache   map[string]seed.RegionEntry
 	delta   map[string]seed.RegionEntry
 	sp      organize.RegionSplit
@@ -398,7 +398,7 @@ func (r *regionRun) summarize() {
 }
 
 // organizeRootFromConfig 取整理目标根（复用配置，失败返回空串）。
-func organizeRootFromConfig(cfg rawObj) string {
+func organizeRootFromConfig(cfg map[string]any) string {
 	return organize.ConfigFrom(cfg).Root
 }
 

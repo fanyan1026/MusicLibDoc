@@ -181,7 +181,7 @@ func advancePlacedIntake(led *intake.Ledger, tmap []model.Track) {
 
 func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 	cfg := store.LoadConfig()
-	a, _ := cfg["auto_scrape"].(rawObj)
+	a, _ := cfg["auto_scrape"].(map[string]any)
 	if a == nil || !core.Truthy(a["enabled"]) {
 		return
 	}

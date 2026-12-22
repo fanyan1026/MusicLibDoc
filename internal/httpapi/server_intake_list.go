@@ -277,7 +277,7 @@ func maskViewerParamValue(r *http.Request, key string, v interface{}, hints ...s
 			return viewerPath(r, t)
 		}
 		return maskViewerNoteText(r, t, hints...)
-	case rawObj:
+	case map[string]any:
 		return maskViewerNoteParams(r, model.NoteParams(t), hints...)
 	case model.NoteParams:
 		return maskViewerNoteParams(r, t, hints...)

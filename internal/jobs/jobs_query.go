@@ -19,7 +19,7 @@ func noteRow(v any) (model.NoteParams, bool) {
 	switch row := v.(type) {
 	case model.NoteParams:
 		return row, true
-	case rawObj:
+	case map[string]any:
 		return model.NoteParams(row), true
 	}
 	return nil, false
@@ -121,7 +121,7 @@ func issueParams(items []jobIssueItem) []interface{} {
 // 封面一起抹掉。旧封面仍在磁盘上时把字段还原成旧值，合并会保留曲库当前封面，
 // 用户看到的是一张可能不够新的图，而不是 404。
 // 旧路径不存在（记录本来就指向失效文件）时清空，别把 404 继续留在曲库。
-func keepOldCoverOnFlushFailure(fresh rawObj, rec model.Track) {
+func keepOldCoverOnFlushFailure(fresh map[string]any, rec model.Track) {
 	old := core.Str(rec.Extra["cover_embedded_path"])
 	if old != "" {
 		if st, err := os.Stat(old); err == nil && st.Size() > 0 && st.Mode().IsRegular() {
@@ -140,7 +140,7 @@ func keepOldCoverOnFlushFailure(fresh rawObj, rec model.Track) {
 
 // lyricConfigFromLegacy 从整份曲库配置 map 提取复检所需子集；仅任务内部旧配置
 // 入口使用，对外边界统一收 LyricConfig。
-func lyricConfigFromLegacy(cfg rawObj) LyricConfig {
+func lyricConfigFromLegacy(cfg map[string]any) LyricConfig {
 	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
 	return LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
 }

@@ -24,7 +24,7 @@ import (
 type watchRun struct {
 	j          *Job
 	dirs       []string
-	cfg        rawObj
+	cfg        map[string]any
 	snap       *model.Library
 	prevTracks []model.Track
 	roots      []string
@@ -179,7 +179,7 @@ func (r *watchRun) coveredTopRoots() []string {
 // 保护的候选路径。别名根的字面路径不在主根范围内，用规范主根做覆盖判断；
 // 普通嵌套子根仍保留自己的路径，避免把「某个子根变空」误判成整个父根变空、
 // 或反过来漏掉子根的空根保护。
-func topRootCandidate(cfg rawObj, topRoot string, roots []string) (string, bool) {
+func topRootCandidate(cfg map[string]any, topRoot string, roots []string) (string, bool) {
 	if underSkippedPath(topRoot, roots) {
 		return topRoot, true
 	}
@@ -330,7 +330,7 @@ func mergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []s
 	return out
 }
 
-func normalizeWatchRoots(cfg rawObj, dirs []string) []string {
+func normalizeWatchRoots(cfg map[string]any, dirs []string) []string {
 	configured := store.MusicDirs(cfg)
 	if len(dirs) == 0 {
 		return scan.CanonicalRoots(cfg, configured)
@@ -421,7 +421,7 @@ func shortPaths(paths []string, n int) []string {
 	return out
 }
 
-func watchDebounceOf(w rawObj) time.Duration {
+func watchDebounceOf(w map[string]any) time.Duration {
 	now := watchDebounceDefault
 	if w != nil {
 		now = time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second

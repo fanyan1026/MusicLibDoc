@@ -18,7 +18,7 @@ import (
 
 // jobConfig 把该任务的取消上下文挂到本次任务专用的 cfg 浅克隆上。
 // 任务内所有歌词源 HTTP 请求会在取消时立刻中断；返回的清理函数注销注册表。
-func jobConfig(j *Job) (rawObj, func()) {
+func jobConfig(j *Job) (map[string]any, func()) {
 	cfg := store.LoadConfig()
 	if j == nil {
 		return cfg, func() {}
@@ -74,7 +74,7 @@ type scanRun struct {
 	bi      string
 	started int64
 
-	cfg  rawObj
+	cfg  map[string]any
 	snap *model.Library
 	dirs []string
 	// prevTracks 是扫描前曲库里的记录；空扫描判据与保留逻辑都以它为基线。

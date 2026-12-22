@@ -21,22 +21,22 @@ import (
 
 // organizeCfg 读当前配置并把请求体里的 organize 表单覆盖合并进去。
 // 请求体覆盖只在这里解析，业务层拿到的仍是完整配置快照。
-func organizeCfg(body RequestBody) rawObj {
+func organizeCfg(body RequestBody) map[string]any {
 	cfg := store.LoadConfig()
 	if len(body) == 0 {
 		return cfg
 	}
-	raw, ok := body["organize"].(rawObj)
+	raw, ok := body["organize"].(map[string]any)
 	if !ok || len(raw) == 0 {
 		return cfg
 	}
-	patch := store.SanitizeConfigPatch(rawObj{"organize": raw})
-	po, ok := patch["organize"].(rawObj)
+	patch := store.SanitizeConfigPatch(map[string]any{"organize": raw})
+	po, ok := patch["organize"].(map[string]any)
 	if !ok || len(po) == 0 {
 		return cfg
 	}
-	base := rawObj{}
-	if cur, ok := cfg["organize"].(rawObj); ok {
+	base := map[string]any{}
+	if cur, ok := cfg["organize"].(map[string]any); ok {
 		for k, v := range cur {
 			base[k] = v
 		}
@@ -176,8 +176,8 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	// 表单里的整理配置随任务一起提交：任务在后台重新读到的仍是同一份目录/模板，
 	// 不会再出现「预览按新表单、执行按旧配置」的两套口径。
 	var override json.RawMessage
-	if raw, ok := body["organize"].(rawObj); ok {
-		if po, ok := store.SanitizeConfigPatch(rawObj{"organize": raw})["organize"].(rawObj); ok {
+	if raw, ok := body["organize"].(map[string]any); ok {
+		if po, ok := store.SanitizeConfigPatch(map[string]any{"organize": raw})["organize"].(map[string]any); ok {
 			if encoded, err := json.Marshal(po); err == nil {
 				override = encoded
 			}
@@ -230,7 +230,7 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 // syncLibraryIndexAfterOrganizeTags 按文件当前标签重建该曲目的索引记录。
 // 走和单曲复检同一条读取口径，避免只改 title 却把 album/artist 留在旧值；
 // 专辑名/专辑艺人变化时再按扫描口径整组重算 album_id，并迁移专辑元数据。
-func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg rawObj, repo library.TrackRepository) error {
+func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg map[string]any, repo library.TrackRepository) error {
 	all := repo.ListTracks()
 	var cur model.Track
 	found := false
@@ -246,7 +246,7 @@ func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg rawObj, repo libr
 	}
 	fresh := jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfig(cfg))
 	freshObj := fresh.Obj()
-	reid := recomputeAlbumIDsForRecs(model.TracksToObj(all), []rawObj{freshObj})
+	reid := recomputeAlbumIDsForRecs(model.TracksToObj(all), []map[string]any{freshObj})
 	fresh = model.TrackFromObj(freshObj)
 	if err := repo.SaveTracks([]model.Track{fresh}, []model.Track{cur}); err != nil {
 		return err

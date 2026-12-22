@@ -203,13 +203,13 @@ func WriteErrC(w http.ResponseWriter, status int, code, msg string, params any) 
 		if p != (app.TagEditFailParams{}) {
 			resp.Params = p
 		}
-	case rawObj:
+	case map[string]any:
 		p = core.EnsureDetailCode(p)
 		if len(p) > 0 {
 			resp.Params = p
 		}
 	case model.NoteParams:
-		cleaned := model.NoteParams(core.EnsureDetailCode(rawObj(p)))
+		cleaned := model.NoteParams(core.EnsureDetailCode(map[string]any(p)))
 		if len(cleaned) > 0 {
 			resp.Params = cleaned
 		}
@@ -252,7 +252,7 @@ const MaxCoverBodyBytes = 24 << 20
 
 // RequestBody 是 HTTP JSON 对象请求体的传输层容器：各端点字段差异大，
 // 由 handler 按路由解析成类型化命令；业务层不接收该类型。
-type RequestBody rawObj
+type RequestBody map[string]any
 
 func ReadBody(r *http.Request) (RequestBody, int, error) {
 	return ReadBodyWithLimit(r, MaxRequestBodyBytes)

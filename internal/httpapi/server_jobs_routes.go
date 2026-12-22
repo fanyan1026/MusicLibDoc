@@ -267,7 +267,7 @@ func autoRequestFromBody(body RequestBody) jobs.AutoRequest {
 		Title:        core.Str(body["title"]),
 		TitleCode:    core.Str(body["title_code"]),
 	}
-	if params, ok := body["title_params"].(rawObj); ok && len(params) > 0 {
+	if params, ok := body["title_params"].(map[string]any); ok && len(params) > 0 {
 		if encoded, err := json.Marshal(params); err == nil {
 			req.TitleParams = encoded
 		}
@@ -396,8 +396,8 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 	}
 	// 允许用当前表单里的值直接测试，不必先保存；凭据留空仍沿用已保存的值
 	// （sanitizeConfigPatch 现在不会把空的只写字段放进 patch）。
-	if raw, ok := body["notify"].(rawObj); ok && len(raw) > 0 {
-		patch := store.SanitizeConfigPatch(rawObj{"notify": raw})
+	if raw, ok := body["notify"].(map[string]any); ok && len(raw) > 0 {
+		patch := store.SanitizeConfigPatch(map[string]any{"notify": raw})
 		cfg = store.MergeObj(cfg, patch)
 	}
 	// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。

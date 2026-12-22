@@ -260,7 +260,7 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 }
 
 // lyricRuntimeConfig 从完整配置中抽出歌词复检/落库所需的两项。
-func lyricRuntimeConfig(cfg rawObj) jobs.LyricConfig {
+func lyricRuntimeConfig(cfg map[string]any) jobs.LyricConfig {
 	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
 	return jobs.LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
 }

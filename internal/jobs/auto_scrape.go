@@ -72,8 +72,8 @@ func (m *Manager) autoScrapePhaseScan() bool {
 }
 
 // autoScrapeBatchSize 取本轮批量上限：1..1000，默认 200。
-func autoScrapeBatchSize(cfg rawObj) int {
-	a, _ := cfg["auto_scrape"].(rawObj)
+func autoScrapeBatchSize(cfg map[string]any) int {
+	a, _ := cfg["auto_scrape"].(map[string]any)
 	batch := int(core.NumOr(a["max_batch"], 200))
 	if batch < 1 {
 		batch = 1
@@ -109,7 +109,7 @@ func autoScrapeCandidates(batch int) ([]string, bool) {
 }
 
 // autoScrapeStart 起全自动整理任务；已有同域任务时返回 nil 并落状态。
-func (m *Manager) autoScrapeStart(cfg rawObj, candidates []string) *Job {
+func (m *Manager) autoScrapeStart(cfg map[string]any, candidates []string) *Job {
 	title := fmt.Sprintf("自动刮削（%d 首）", len(candidates))
 	j := m.StartAuto(AutoRequest{
 		IDs: candidates, Download: boolRef(true), LocalFix: boolRef(true),
@@ -309,7 +309,7 @@ func hasAutoActionableIssue(t model.Track) bool {
 			continue
 		}
 		if is.Code == "lrc_wrong" {
-			if e, ok := is.Extra["extra"].(rawObj); ok && core.Str(e["reason"]) == "duplicate" {
+			if e, ok := is.Extra["extra"].(map[string]any); ok && core.Str(e["reason"]) == "duplicate" {
 				continue
 			}
 		}
@@ -377,8 +377,8 @@ func setAutoScrapeState(status, summary string, parts ...autoscrapePart) {
 		Logf("INFO", "Auto scrape: "+status+" "+summary)
 		return
 	}
-	err := store.UpdateConfig(func(cfg rawObj) error {
-		a, _ := cfg["auto_scrape"].(rawObj)
+	err := store.UpdateConfig(func(cfg map[string]any) error {
+		a, _ := cfg["auto_scrape"].(map[string]any)
 		if a == nil {
 			a = model.NoteParams{}
 		}
@@ -534,7 +534,7 @@ type AutoScrapeSnapshot struct {
 
 func (m *Manager) AutoScrapeSnapshot() AutoScrapeSnapshot {
 	cfg := store.LoadConfig()
-	a, _ := cfg["auto_scrape"].(rawObj)
+	a, _ := cfg["auto_scrape"].(map[string]any)
 	if a == nil {
 		a = model.NoteParams{}
 	}

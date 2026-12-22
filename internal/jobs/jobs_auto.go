@@ -15,13 +15,10 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// rawObj 是任务层旧配置/曲库原始记录/平台结果的动态对象别名。
-type rawObj = core.RawObj
-
 type autoRun struct {
 	j        *Job
 	req      AutoRequest
-	cfg      rawObj
+	cfg      map[string]any
 	cfgDone  func()
 	lyricOpt core.LyricWriteOptions
 
@@ -108,7 +105,7 @@ func (a *autoRun) prepare() {
 	}
 }
 
-func (a *autoRun) inScope(t rawObj) bool {
+func (a *autoRun) inScope(t map[string]any) bool {
 	return a.inScopeIDs(core.Str(t["album_id"]), core.Str(t["id"]))
 }
 

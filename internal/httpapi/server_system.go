@@ -48,9 +48,9 @@ type configRestoreResponse struct {
 }
 
 type configSaveResponse struct {
-	OK       bool     `json:"ok"`
-	Warnings []string `json:"warnings"`
-	Config   rawObj   `json:"config"`
+	OK       bool           `json:"ok"`
+	Warnings []string       `json:"warnings"`
+	Config   map[string]any `json:"config"`
 }
 
 type statusResponse struct {
@@ -169,7 +169,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 // saveConfigPatch 保存配置补丁；端口有变更时，先在唯一临时文件预检可写性、配置落盘
 // 成功后再原子提交端口。整段在 portConfigMu 内串行，并发保存不会共用/覆盖临时文件，
 // 也不会出现端口值与已落盘配置不一致。失败时已回写错误响应，返回 false 供调用方返回。
-func saveConfigPatch(w http.ResponseWriter, patch rawObj, portChanged bool, portVal int) (bool, []string) {
+func saveConfigPatch(w http.ResponseWriter, patch map[string]any, portChanged bool, portVal int) (bool, []string) {
 	if !portChanged {
 		return configApplyPatch(w, patch)
 	}
@@ -278,9 +278,9 @@ func configValidateMusicDirs(w http.ResponseWriter, body RequestBody) bool {
 // configApplyPatch 在锁内合并补丁并保存；返回是否成功与非致命告警。
 // 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
 // 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
-func configApplyPatch(w http.ResponseWriter, patch rawObj) (bool, []string) {
+func configApplyPatch(w http.ResponseWriter, patch map[string]any) (bool, []string) {
 	aliasesChanged := false
-	warns, err := store.UpdateConfigWithWarnings(func(cfg rawObj) error {
+	warns, err := store.UpdateConfigWithWarnings(func(cfg map[string]any) error {
 		if v, ok := patch["artist_aliases"]; ok {
 			aliasesChanged = !SameStringList(v, cfg["artist_aliases"])
 		}

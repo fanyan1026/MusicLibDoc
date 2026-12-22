@@ -80,7 +80,7 @@ func (a *autoRun) finish() {
 			doneIDs = append(doneIDs, id)
 		}
 	}
-	var snapStats rawObj
+	var snapStats map[string]any
 	if a.snap != nil {
 		snapStats = a.snap.Stats
 	}

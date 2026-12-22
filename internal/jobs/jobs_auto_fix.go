@@ -162,7 +162,7 @@ func (a *autoRun) actionAllowed(track model.Track, f string) bool {
 	}
 	return true
 }
-func (a *autoRun) runActs(rec rawObj, acts []string) []string {
+func (a *autoRun) runActs(rec map[string]any, acts []string) []string {
 	j := a.j
 	name := core.Str(rec["name"])
 	details := []string{}
@@ -171,7 +171,7 @@ func (a *autoRun) runActs(rec rawObj, acts []string) []string {
 		if !ok {
 			continue
 		}
-		var issue rawObj
+		var issue map[string]any
 		for _, is := range scan.IssueList(rec) {
 			if core.Str(is["fix"]) == act {
 				issue = is

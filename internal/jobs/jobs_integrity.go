@@ -348,7 +348,7 @@ func integrityEnabled(cfg intake.IntegrityConfig) bool {
 }
 
 // integrityConfigFromOrg 解析 organize 配置段里的完整性校验开关。
-func integrityConfigFromOrg(org rawObj) intake.IntegrityConfig {
+func integrityConfigFromOrg(org map[string]any) intake.IntegrityConfig {
 	cfg := intake.IntegrityConfig{FFmpegPath: core.Str(org["ffmpeg_path"])}
 	if v, ok := org["verify_integrity"].(bool); ok {
 		cfg.Verify = &v
