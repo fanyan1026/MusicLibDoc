@@ -23,7 +23,30 @@ import (
 var libraryStatsCache struct {
 	mu  sync.Mutex
 	key string
-	out map[string]any
+	out *libraryStatsResponse
+}
+
+type countRow struct {
+	Label string `json:"label"`
+	N     int    `json:"n"`
+}
+
+type issueStatRow struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+	Level string `json:"level"`
+	N     int    `json:"n"`
+}
+
+type libraryStatsResponse struct {
+	Total       int            `json:"total"`
+	Categories  []countRow     `json:"categories"`
+	ByStatus    map[string]int `json:"by_status"`
+	Issues      []issueStatRow `json:"issues"`
+	Artists     []countRow     `json:"artists"`
+	ArtistTotal int            `json:"artist_total"`
+	Formats     []countRow     `json:"formats"`
+	Duration    float64        `json:"duration"`
 }
 
 func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +64,7 @@ func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
 	out := libraryStatsFromConfig(cfg, s.repo())
 	libraryStatsCache.mu.Lock()
 	libraryStatsCache.key = key
-	libraryStatsCache.out = out
+	libraryStatsCache.out = &out
 	libraryStatsCache.mu.Unlock()
 	WriteJSON(w, 200, out)
 }
@@ -120,28 +143,30 @@ func newTrackStatsAcc() *trackStatsAcc {
 	}
 }
 
-func (a *trackStatsAcc) add(t map[string]any, classify func(string) string) {
-	artist := strings.TrimSpace(core.Str(t["artist"]))
+func (a *trackStatsAcc) add(t model.Track, classify func(string) string) {
+	artist := strings.TrimSpace(t.Artist)
 	classArtist := artist
 	if classArtist == "" {
-		classArtist = strings.TrimSpace(core.Str(t["album_artist"]))
+		classArtist = strings.TrimSpace(t.AlbumArtist)
 	}
 	cat := classify(classArtist)
 	a.categories[cat]++
 	a.total++
-	st := core.Str(t["status"])
+	st := strings.TrimSpace(t.Status)
 	if st == "" {
 		st = "ok"
 	}
 	a.byStatus[st]++
-	rawArtist := core.Str(t["artist"])
+	rawArtist := strings.TrimSpace(t.Artist)
 	if rawArtist == "" {
 		rawArtist = "未知"
 	}
 	a.artists[rawArtist]++
-	a.duration += core.NumOr(t["duration"], 0)
-	a.addFormat(core.Str(t["path"]), core.Str(t["name"]))
-	a.addIssues(t["issues"])
+	a.duration += t.Duration
+	a.addFormat(t.Path, t.Name)
+	for _, issue := range t.Issues {
+		a.addIssue(issue.Code, issue.Level)
+	}
 }
 
 func (a *trackStatsAcc) addFormat(path, name string) {
@@ -162,48 +187,33 @@ func (a *trackStatsAcc) addFormat(path, name string) {
 	a.formats[ext]++
 }
 
-func (a *trackStatsAcc) addIssues(raw interface{}) {
-	addOne := func(m map[string]any) {
-		code := core.Str(m["code"])
-		if code == "" {
-			return
-		}
-		level := core.Str(m["level"])
-		if level == "" {
-			level = "info"
-		}
-		cur, ok := a.issues[code]
-		if !ok {
-			cur = &issueAgg{code: code, level: level}
-			a.issues[code] = cur
-		}
-		cur.n++
+func (a *trackStatsAcc) addIssue(code, level string) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return
 	}
-	switch arr := raw.(type) {
-	case []interface{}:
-		for _, it := range arr {
-			if m, ok := it.(map[string]any); ok {
-				addOne(m)
-			}
-		}
-	case []map[string]any:
-		for _, m := range arr {
-			addOne(m)
-		}
+	level = strings.TrimSpace(level)
+	if level == "" {
+		level = "info"
 	}
+	cur, ok := a.issues[code]
+	if !ok {
+		cur = &issueAgg{code: code, level: level}
+		a.issues[code] = cur
+	}
+	cur.n++
 }
 
-func topCountRows(m map[string]int, limit int) []map[string]any {
-	list := make([]map[string]any, 0, len(m))
+func topCountRows(m map[string]int, limit int) []countRow {
+	list := make([]countRow, 0, len(m))
 	for label, n := range m {
-		list = append(list, map[string]any{"label": label, "n": n})
+		list = append(list, countRow{Label: label, N: n})
 	}
 	sort.Slice(list, func(i, j int) bool {
-		ni, nj := core.NumOr(list[i]["n"], 0), core.NumOr(list[j]["n"], 0)
-		if ni != nj {
-			return ni > nj
+		if list[i].N != list[j].N {
+			return list[i].N > list[j].N
 		}
-		return core.Str(list[i]["label"]) < core.Str(list[j]["label"])
+		return list[i].Label < list[j].Label
 	})
 	if limit > 0 && len(list) > limit {
 		list = list[:limit]
@@ -211,38 +221,37 @@ func topCountRows(m map[string]int, limit int) []map[string]any {
 	return list
 }
 
-func (a *trackStatsAcc) result() map[string]any {
-	status := map[string]any{"ok": 0, "warn": 0, "bad": 0, "info": 0}
+func (a *trackStatsAcc) result() libraryStatsResponse {
+	status := map[string]int{"ok": 0, "warn": 0, "bad": 0, "info": 0}
 	for k, v := range a.byStatus {
 		status[k] = v
 	}
-	issues := make([]map[string]any, 0, len(a.issues))
+	issues := make([]issueStatRow, 0, len(a.issues))
 	for _, it := range a.issues {
-		issues = append(issues, map[string]any{"code": it.code, "label": it.code, "level": it.level, "n": it.n})
+		issues = append(issues, issueStatRow{Code: it.code, Label: it.code, Level: it.level, N: it.n})
 	}
 	sort.Slice(issues, func(i, j int) bool {
-		ni, nj := core.NumOr(issues[i]["n"], 0), core.NumOr(issues[j]["n"], 0)
-		if ni != nj {
-			return ni > nj
+		if issues[i].N != issues[j].N {
+			return issues[i].N > issues[j].N
 		}
-		return core.Str(issues[i]["code"]) < core.Str(issues[j]["code"])
+		return issues[i].Code < issues[j].Code
 	})
-	return map[string]any{
-		"total":        a.total,
-		"categories":   topCountRows(a.categories, 0),
-		"by_status":    status,
-		"issues":       issues,
-		"artists":      topCountRows(a.artists, 10),
-		"artist_total": len(a.artists),
-		"formats":      topCountRows(a.formats, 8),
-		"duration":     a.duration,
+	return libraryStatsResponse{
+		Total:       a.total,
+		Categories:  topCountRows(a.categories, 0),
+		ByStatus:    status,
+		Issues:      issues,
+		Artists:     topCountRows(a.artists, 10),
+		ArtistTotal: len(a.artists),
+		Formats:     topCountRows(a.formats, 8),
+		Duration:    a.duration,
 	}
 }
 
 // libraryStatsFromConfig 遍历一次曲目，聚合地区分类与入库统计各维度。
-func libraryStatsFromConfig(cfg map[string]any, repo library.TrackRepository) map[string]any {
+func libraryStatsFromConfig(cfg map[string]any, repo library.TrackRepository) libraryStatsResponse {
 	classify := regionClassifier(cfg)
 	acc := newTrackStatsAcc()
-	repo.Each(func(t model.Track) { acc.add(t.Obj(), classify) })
+	repo.Each(func(t model.Track) { acc.add(t, classify) })
 	return acc.result()
 }

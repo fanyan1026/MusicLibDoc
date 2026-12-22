@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -21,6 +22,43 @@ import (
 // 避免两个管理员/两个标签页并发保存时，后一个请求的端口值覆盖前一个的临时文件、
 // 或互相 rename 导致端口值与已落盘配置不一致。
 var portConfigMu sync.Mutex
+
+type healthResponse struct {
+	OK                   bool   `json:"ok"`
+	Version              string `json:"version"`
+	TokenEnabled         bool   `json:"token_enabled"`
+	SetupRequired        bool   `json:"setup_required"`
+	FirstSetup           bool   `json:"first_setup"`
+	MustChangePassword   bool   `json:"must_change_password"`
+	InitialPassword      string `json:"initial_password"`
+	InitialPasswordFile  string `json:"initial_password_file"`
+	SetupCodeRequired    bool   `json:"setup_code_required"`
+	ConfigCorrupt        bool   `json:"config_corrupt"`
+	ConfigBackup         string `json:"config_backup"`
+	ConfigRestoreAllowed bool   `json:"config_restore_allowed"`
+	Viewer               bool   `json:"viewer"`
+	GatewayAdmin         bool   `json:"gateway_admin"`
+	Platform             string `json:"platform"`
+	Uptime               int    `json:"uptime"`
+}
+
+type configRestoreResponse struct {
+	OK           bool   `json:"ok"`
+	RestoredFrom string `json:"restored_from"`
+}
+
+type configSaveResponse struct {
+	OK       bool           `json:"ok"`
+	Warnings []string       `json:"warnings"`
+	Config   map[string]any `json:"config"`
+}
+
+type statusResponse struct {
+	Stats   LibraryStats        `json:"stats"`
+	Running []model.JobSnapshot `json:"running"`
+	Queued  []model.JobSnapshot `json:"queued"`
+	Job     *model.JobSnapshot  `json:"job"`
+}
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	// first_setup 只表示「还没有管理员凭据」，绝不返回设置码本身。
@@ -50,18 +88,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if configCorrupt && restoreAllowed {
 		configBackup = store.ConfigRestoreCandidate()
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "version": VERSION,
-		"token_enabled": hasAuth, "setup_required": firstSetup, "first_setup": firstSetup,
-		"must_change_password":   mustChange,
-		"initial_password":       initialPassword,
-		"initial_password_file":  initialPasswordFile,
-		"setup_code_required":    setupCodeRequired,
-		"config_corrupt":         configCorrupt,
-		"config_backup":          configBackup,
-		"config_restore_allowed": restoreAllowed,
-		"viewer":                 GatewayViewer(r),
-		"gateway_admin":          GatewayAdmin(r),
-		"platform":               "go", "uptime": int(time.Since(startedAt).Seconds())})
+	WriteJSON(w, 200, healthResponse{OK: true, Version: VERSION,
+		TokenEnabled: hasAuth, SetupRequired: firstSetup, FirstSetup: firstSetup,
+		MustChangePassword: mustChange, InitialPassword: initialPassword,
+		InitialPasswordFile: initialPasswordFile, SetupCodeRequired: setupCodeRequired,
+		ConfigCorrupt: configCorrupt, ConfigBackup: configBackup,
+		ConfigRestoreAllowed: restoreAllowed, Viewer: GatewayViewer(r),
+		GatewayAdmin: GatewayAdmin(r), Platform: "go", Uptime: int(time.Since(startedAt).Seconds())})
 }
 
 func (s *Server) handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +121,7 @@ func (s *Server) handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Reque
 	if err := store.AppendAudit("恢复损坏配置", "config_restore_corrupt", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
 		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "restored_from": restored})
+	WriteJSON(w, 200, configRestoreResponse{OK: true, RestoredFrom: restored})
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -129,8 +162,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if !applied {
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "warnings": warns,
-		"config": configForClient(store.LoadConfig())})
+	WriteJSON(w, 200, configSaveResponse{OK: true, Warnings: warns,
+		Config: configForClient(store.LoadConfig())})
 }
 
 // saveConfigPatch 保存配置补丁；端口有变更时，先在唯一临时文件预检可写性、配置落盘
@@ -278,7 +311,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		running, queued, last = nil, nil, nil
 	}
 	// 不再把整份 config 塞进状态接口：里面有 access_token_hash、第三方 Cookie。
-	WriteJSON(w, 200, map[string]any{"stats": stats, "running": running, "queued": queued, "job": last})
+	WriteJSON(w, 200, statusResponse{Stats: stats, Running: running, Queued: queued, Job: last})
 }
 
 // registerSystemRoutes routes: 健康检查、配置、状态与运维类只读接口。

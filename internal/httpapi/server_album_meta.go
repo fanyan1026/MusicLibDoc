@@ -18,9 +18,17 @@ type albumMetaEditReq struct {
 	albumID     string
 	albumName   string
 	albumArtist string
-	albumTracks []map[string]any
+	albumTracks []model.Track
 	overrides   map[string]map[string]any
 	dryRun      bool
+}
+
+type albumMetaEditResponse struct {
+	OK         bool                     `json:"ok"`
+	Changed    int                      `json:"changed"`
+	Failed     []string                 `json:"failed"`
+	ErrorItems []app.TagEditFailureItem `json:"error_items"`
+	DryRun     bool                     `json:"dry_run"`
 }
 
 // albumMetaEditResult 汇总逐曲目写入的结果。
@@ -70,7 +78,8 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	WriteJSON(w, 200, map[string]any{"ok": len(res.Failed) == 0, "changed": len(res.Recs), "failed": res.Failed, "error_items": res.FailedItems, "dry_run": req.dryRun})
+	WriteJSON(w, 200, albumMetaEditResponse{OK: len(res.Failed) == 0, Changed: len(res.Recs), Failed: res.Failed,
+		ErrorItems: res.FailedItems, DryRun: req.dryRun})
 }
 
 // decodeAlbumMetaEdit 校验 album_id、长度上限，收集专辑曲目与单曲级覆盖。
@@ -89,7 +98,7 @@ func decodeAlbumMetaEdit(w http.ResponseWriter, body map[string]any, repo librar
 	}
 	repo.Each(func(t model.Track) {
 		if t.AlbumID == req.albumID {
-			req.albumTracks = append(req.albumTracks, t.Obj())
+			req.albumTracks = append(req.albumTracks, t)
 		}
 	})
 	if len(req.albumTracks) == 0 {
@@ -134,7 +143,7 @@ func toAppAlbumMeta(req albumMetaEditReq) app.AlbumMetaEditRequest {
 	}
 	return app.AlbumMetaEditRequest{
 		AlbumID: req.albumID, AlbumName: req.albumName, AlbumArtist: req.albumArtist,
-		AlbumTracks: model.TracksFromObj(req.albumTracks), Overrides: overrides, DryRun: req.dryRun,
+		AlbumTracks: req.albumTracks, Overrides: overrides, DryRun: req.dryRun,
 	}
 }
 

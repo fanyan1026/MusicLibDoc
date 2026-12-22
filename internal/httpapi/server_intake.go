@@ -111,10 +111,10 @@ func (s *Server) handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 	for _, e := range entries {
 		items = append(items, intakeItem(r, e, albumCounts, tracks))
 	}
-	WriteJSON(w, 200, map[string]any{
-		"items": items, "queue": len(led.Queue(0)),
-		"confirmed": len(led.Confirmed(0)), "total": total, "truncated": hasMore,
-		"offset": q.offset, "has_more": hasMore,
+	WriteJSON(w, 200, intakeRecentResponse{
+		Items: items, Queue: len(led.Queue(0)),
+		Confirmed: len(led.Confirmed(0)), Total: total, Truncated: hasMore,
+		Offset: q.offset, HasMore: hasMore,
 	})
 }
 
@@ -136,7 +136,7 @@ func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	// 文件已经退回原位：先删旧路径曲目，再登记目录补扫。
 	jobs.ForgetTrackByPath(res.OldDst)
 	jobs.RequestRescan(filepath.Dir(res.OldDst))
-	WriteJSON(w, 200, map[string]any{"ok": true, "sidecars_moved": res.SidecarsMoved, "sidecars_kept": res.SidecarsKept})
+	WriteJSON(w, 200, intakeRevertResponse{OK: true, SidecarsMoved: res.SidecarsMoved, SidecarsKept: res.SidecarsKept})
 }
 
 func writeIntakeError(w http.ResponseWriter, fail *app.IntakeError) {
@@ -160,7 +160,7 @@ func (s *Server) handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 		writeIntakeError(w, fail)
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "status": intake.StatusIgnored})
+	WriteJSON(w, 200, intakeForgetResponse{OK: true, Status: intake.StatusIgnored})
 }
 
 // handleIntakeMark 人工确认一条自动入库记录（或撤销确认）。
@@ -177,7 +177,7 @@ func (s *Server) handleIntakeMark(w http.ResponseWriter, r *http.Request) {
 		writeIntakeError(w, fail)
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "review": review})
+	WriteJSON(w, 200, intakeMarkResponse{OK: true, Review: review})
 }
 
 // handleIntakeMove 在「最近入库」里把一首已经进库的曲目挪到新路径。
@@ -208,6 +208,32 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 		OutcomeReply: res.Outcome, OK: true, Dst: viewerPath(r, res.Dst),
 		Sidecars: res.Sidecars, NeedScan: true,
 	})
+}
+
+type intakeRecentResponse struct {
+	Items     []map[string]any `json:"items"`
+	Queue     int              `json:"queue"`
+	Confirmed int              `json:"confirmed"`
+	Total     int              `json:"total"`
+	Truncated bool             `json:"truncated"`
+	Offset    int              `json:"offset"`
+	HasMore   bool             `json:"has_more"`
+}
+
+type intakeRevertResponse struct {
+	OK            bool `json:"ok"`
+	SidecarsMoved int  `json:"sidecars_moved"`
+	SidecarsKept  int  `json:"sidecars_kept"`
+}
+
+type intakeForgetResponse struct {
+	OK     bool   `json:"ok"`
+	Status string `json:"status"`
+}
+
+type intakeMarkResponse struct {
+	OK     bool   `json:"ok"`
+	Review string `json:"review"`
 }
 
 type intakeMovePendingResponse struct {

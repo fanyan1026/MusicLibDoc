@@ -279,20 +279,25 @@ func TestViewerJobSnapshotStripsSensitiveFields(t *testing.T) {
 		Message: "扫描 /vol1/音乐", TitleParams: model.NoteParams{"dir": "/vol1/音乐"},
 	}
 	got := viewerJobSnapshot(raw)
+	rawJSON, _ := json.Marshal(got)
+	var gotMap map[string]any
+	if err := json.Unmarshal(rawJSON, &gotMap); err != nil {
+		t.Fatalf("序列化访客快照失败：%v", err)
+	}
 	for _, k := range []string{"id", "kind", "status", "progress", "total", "elapsed", "queue_pos"} {
-		if _, ok := got[k]; !ok {
-			t.Fatalf("访客快照缺少非敏感字段 %s：%#v", k, got)
+		if _, ok := gotMap[k]; !ok {
+			t.Fatalf("访客快照缺少非敏感字段 %s：%#v", k, gotMap)
 		}
 	}
 	for _, k := range []string{"logs", "summary", "events", "message", "path", "title_params"} {
-		if _, ok := got[k]; ok {
-			t.Fatalf("访客快照泄露敏感字段 %s：%#v", k, got)
+		if _, ok := gotMap[k]; ok {
+			t.Fatalf("访客快照泄露敏感字段 %s：%#v", k, gotMap)
 		}
 	}
 	if raw.Message == "" || len(raw.Logs) == 0 {
 		t.Fatal("viewerJobSnapshot 改动了入参")
 	}
-	if list := viewerJobList([]model.JobSnapshot{raw}); len(list) != 1 || list[0]["id"] != "j1" {
+	if list := viewerJobList([]model.JobSnapshot{raw}); len(list) != 1 || list[0].ID != "j1" {
 		t.Fatalf("批量脱敏结果不对：%#v", list)
 	}
 	if viewerJobList(nil) != nil {

@@ -16,25 +16,52 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+type viewerJobSnapshotView struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Status   string `json:"status"`
+	Progress int    `json:"progress"`
+	Total    int    `json:"total"`
+	Elapsed  int    `json:"elapsed"`
+	QueuePos *int   `json:"queue_pos,omitempty"`
+}
+
+type jobsListResponse struct {
+	Running  any  `json:"running"`
+	Queued   any  `json:"queued"`
+	ScanBusy bool `json:"scan_busy"`
+}
+
+type jobMessageResponse struct {
+	OK          bool   `json:"ok"`
+	Message     string `json:"message"`
+	MessageCode string `json:"message_code"`
+}
+
+type auditListResponse struct {
+	Items []store.AuditEntry `json:"items"`
+}
+
 // viewerJobSnapshot 只保留只读访客可见的任务状态字段。
 // 任务快照里的 logs/summary/events/message 可能带音乐目录绝对路径和错误详情，
 // 与 /api/status 的脱敏口径保持一致。
-func viewerJobSnapshot(raw model.JobSnapshot) map[string]any {
-	out := map[string]any{
-		"id": raw.ID, "kind": raw.Kind, "status": raw.Status,
-		"progress": raw.Progress, "total": raw.Total, "elapsed": raw.Elapsed,
+func viewerJobSnapshot(raw model.JobSnapshot) viewerJobSnapshotView {
+	out := viewerJobSnapshotView{
+		ID: raw.ID, Kind: raw.Kind, Status: raw.Status,
+		Progress: raw.Progress, Total: raw.Total, Elapsed: raw.Elapsed,
 	}
 	if raw.QueuePos != nil {
-		out["queue_pos"] = *raw.QueuePos
+		v := *raw.QueuePos
+		out.QueuePos = &v
 	}
 	return out
 }
 
-func viewerJobList(list []model.JobSnapshot) []map[string]any {
+func viewerJobList(list []model.JobSnapshot) []viewerJobSnapshotView {
 	if list == nil {
 		return nil
 	}
-	out := make([]map[string]any, 0, len(list))
+	out := make([]viewerJobSnapshotView, 0, len(list))
 	for _, item := range list {
 		out = append(out, viewerJobSnapshot(item))
 	}
@@ -70,7 +97,7 @@ func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	running, queued := s.manager().List()
-	var runningOut, queuedOut interface{} = running, queued
+	var runningOut, queuedOut any = running, queued
 	if GatewayViewer(r) {
 		runningOut = viewerJobList(running)
 		queuedOut = viewerJobList(queued)
@@ -78,8 +105,8 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
 	// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
 	// 否则点下去就是 409。前端低频轮询它，本地任务仍走 1 秒轮询。
-	WriteJSON(w, 200, map[string]any{"running": runningOut, "queued": queuedOut,
-		"scan_busy": jobs.ScanJobBusy.Load()})
+	WriteJSON(w, 200, jobsListResponse{Running: runningOut, Queued: queuedOut,
+		ScanBusy: jobs.ScanJobBusy.Load()})
 }
 
 func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {
@@ -124,9 +151,9 @@ func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if j.RequestCancel() {
-		WriteJSON(w, 200, map[string]any{"ok": true, "message": "已请求取消，当前这一步做完就停", "message_code": "job_cancel_requested"})
+		WriteJSON(w, 200, jobMessageResponse{OK: true, Message: "已请求取消，当前这一步做完就停", MessageCode: "job_cancel_requested"})
 	} else {
-		WriteJSON(w, 200, map[string]any{"ok": false, "message": "任务已经结束", "message_code": "job_already_finished"})
+		WriteJSON(w, 200, jobMessageResponse{OK: false, Message: "任务已经结束", MessageCode: "job_already_finished"})
 	}
 }
 
@@ -309,8 +336,8 @@ func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 		defer store.RecoverLog("自动周期任务", nil)
 		s.manager().RunAutoScrapeCycle()
 	}()
-	WriteJSON(w, 200, map[string]any{"ok": true, "message": "已开始检查新增/变更曲目",
-		"message_code": "autoscrape_started"})
+	WriteJSON(w, 200, jobMessageResponse{OK: true, Message: "已开始检查新增/变更曲目",
+		MessageCode: "autoscrape_started"})
 }
 
 func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
@@ -348,7 +375,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	WriteJSON(w, 200, map[string]any{"items": store.ListAudit(limit)})
+	WriteJSON(w, 200, auditListResponse{Items: store.ListAudit(limit)})
 }
 
 // auditLimitParam 解析 ?limit=：数字解析失败才回默认。旧的

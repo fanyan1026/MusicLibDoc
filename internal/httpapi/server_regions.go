@@ -13,10 +13,26 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+type regionCheckResponse struct {
+	OK  bool              `json:"ok"`
+	Job model.JobSnapshot `json:"job"`
+}
+
+type regionForgetResponse struct {
+	OK   bool `json:"ok"`
+	Left int  `json:"left"`
+}
+
+type libraryTopDirsResponse struct {
+	Names []string `json:"names"`
+	Roots []string `json:"roots"`
+}
 
 // handleRegionCheck 启动歌手地区识别任务。请求体 {"force":true} 时强制联网
 // 重查内置清单和此前没查到的艺人。
@@ -34,7 +50,7 @@ func (s *Server) handleRegionCheck(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "region_check_busy", "识别任务已在运行，等它跑完再点", nil)
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "job": job.Snapshot()})
+	WriteJSON(w, 200, regionCheckResponse{OK: true, Job: job.Snapshot()})
 }
 
 type regionCatView struct {
@@ -322,7 +338,7 @@ func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true})
+	WriteJSON(w, 200, okResponse{OK: true})
 }
 
 // handleRegionForget 删掉缓存里的一条，下次识别会重新查。
@@ -389,7 +405,7 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "left": left})
+	WriteJSON(w, 200, regionForgetResponse{OK: true, Left: left})
 }
 
 // handleLibraryTopDirs 列出库根下的第一层文件夹名，候选由服务层算，这里只回写。
@@ -400,7 +416,7 @@ func (s *Server) handleLibraryTopDirs(w http.ResponseWriter, r *http.Request) {
 	if GatewayViewer(r) {
 		roots = []string{}
 	}
-	WriteJSON(w, 200, map[string]any{"names": names, "roots": roots})
+	WriteJSON(w, 200, libraryTopDirsResponse{Names: names, Roots: roots})
 }
 
 // registerRegionRoutes routes: 歌手地区标记与别名建议。

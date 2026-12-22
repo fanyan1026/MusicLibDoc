@@ -45,6 +45,37 @@ func organizeCfg(body map[string]any) map[string]any {
 	return cfg
 }
 
+type organizePreviewResponse struct {
+	DryRun    bool                           `json:"dry_run"`
+	Inbox     string                         `json:"inbox"`
+	Root      string                         `json:"root"`
+	Template  string                         `json:"template"`
+	Overwrite string                         `json:"overwrite"`
+	Items     []app.OrganizePreviewItem      `json:"items"`
+	Summary   app.OrganizePreviewSummaryView `json:"summary"`
+	Warnings  []string                       `json:"warnings"`
+}
+
+type organizeRunResponse struct {
+	OK           bool              `json:"ok"`
+	Job          model.JobSnapshot `json:"job"`
+	DeleteSource bool              `json:"delete_source"`
+}
+
+type organizeTagsResponse struct {
+	OK        bool   `json:"ok"`
+	Src       string `json:"src"`
+	InLibrary bool   `json:"in_library"`
+}
+
+type organizeTagsBatchResponse struct {
+	OK         bool                            `json:"ok"`
+	Updated    int                             `json:"updated"`
+	Failed     int                             `json:"failed"`
+	Errors     []string                        `json:"errors"`
+	ErrorItems []app.OrganizeTagBatchErrorItem `json:"error_items"`
+}
+
 // handleOrganizePreview 只算路径，不碰磁盘。
 func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
@@ -91,15 +122,9 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 	if warnings == nil {
 		warnings = []string{}
 	}
-	WriteJSON(w, 200, map[string]any{
-		"dry_run":   true,
-		"inbox":     viewerPath(r, res.Inbox),
-		"root":      viewerPath(r, res.Root),
-		"template":  res.Template,
-		"overwrite": res.Overwrite,
-		"items":     items,
-		"summary":   summary,
-		"warnings":  warnings,
+	WriteJSON(w, 200, organizePreviewResponse{
+		DryRun: true, Inbox: viewerPath(r, res.Inbox), Root: viewerPath(r, res.Root),
+		Template: res.Template, Overwrite: res.Overwrite, Items: items, Summary: summary, Warnings: warnings,
 	})
 }
 
@@ -172,7 +197,7 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 直接回一份任务快照：前端拿到就能开始跟随进度，不用再猜 id 去列表里找。
-	WriteJSON(w, 200, map[string]any{"ok": true, "job": job.Snapshot(), "delete_source": deleteSource})
+	WriteJSON(w, 200, organizeRunResponse{OK: true, Job: job.Snapshot(), DeleteSource: deleteSource})
 }
 
 // handleOrganizeTags 修改单个文件的文本标签。
@@ -208,7 +233,7 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
 		return
 	}
-	WriteJSON(w, 200, map[string]any{"ok": true, "src": viewerPath(r, src), "in_library": libTarget})
+	WriteJSON(w, 200, organizeTagsResponse{OK: true, Src: viewerPath(r, src), InLibrary: libTarget})
 }
 
 // syncLibraryIndexAfterOrganizeTags 按文件当前标签重建该曲目的索引记录。
@@ -271,9 +296,9 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 		return
 	}
-	WriteJSON(w, 200, map[string]any{
-		"ok": res.Failed == 0, "updated": res.Updated, "failed": res.Failed,
-		"errors": res.Errors, "error_items": res.Items,
+	WriteJSON(w, 200, organizeTagsBatchResponse{
+		OK: res.Failed == 0, Updated: res.Updated, Failed: res.Failed,
+		Errors: res.Errors, ErrorItems: res.Items,
 	})
 }
 
