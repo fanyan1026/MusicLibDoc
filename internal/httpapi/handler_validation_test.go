@@ -76,7 +76,7 @@ func TestTrackEndpointsRejectMissingID(t *testing.T) {
 	store.InitPathsForTest()
 	stubLibrary(t)
 
-	for _, path := range []string{"/api/preview", "/api/lyrics", "/api/audio"} {
+	for _, path := range []string{"/api/track", "/api/preview", "/api/lyrics", "/api/audio"} {
 		rec := serveAdmin(t, http.MethodGet, path, "")
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s 缺 id 应 404，实际 %d：%s", path, rec.Code, rec.Body.String())
@@ -205,7 +205,7 @@ func TestReadEndpointsSucceed(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/status", "/api/library", "/api/jobs", "/api/cache", "/api/sources",
-		"/api/artist-regions", "/api/library/top-dirs", "/api/dirprobe",
+		"/api/artist-regions", "/api/library/top-dirs", "/api/dirprobe", "/api/cover/gc/status",
 	} {
 		rec := serveAdmin(t, http.MethodGet, path, "")
 		if rec.Code != http.StatusOK {
@@ -249,13 +249,25 @@ func TestReadEndpointsSucceed(t *testing.T) {
 	}
 }
 
-// 诊断接口在空曲库下给出可读的统计文本，而不是 500。
-func TestDiagCoverEndpoint(t *testing.T) {
+// 诊断接口在缺参数时给出可读的「缺什么」，而不是 500；空曲库下封面诊断给出统计文本。
+func TestDiagEndpointsExplainMissingInput(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
 	stubLibrary(t)
 
-	rec := serveAdmin(t, http.MethodGet, "/api/diag/cover", "")
+	rec := serveAdmin(t, http.MethodGet, "/api/diag/audio", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/api/diag/audio 缺 track_id 应 200 + 说明，实际 %d", rec.Code)
+	}
+	var audio map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &audio); err != nil {
+		t.Fatalf("/api/diag/audio 应返回 JSON：%v", err)
+	}
+	if audio["step"] != "track_missing" {
+		t.Fatalf("step=%v，应为 track_missing", audio["step"])
+	}
+
+	rec = serveAdmin(t, http.MethodGet, "/api/diag/cover", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "tracks total") {
 		t.Fatalf("/api/diag/cover 应返回统计文本，实际 %d：%q", rec.Code, rec.Body.String())
 	}

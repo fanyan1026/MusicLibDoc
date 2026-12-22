@@ -27,7 +27,7 @@ python tools/check_i18n.py            # 阻塞：词典重复 key；提示（不
 python tools/check_structure.py       # 工程预算提示：单文件 600 / 单函数 60 / 单包 40 / 前端 800（--strict 才阻塞）
 python tools/check_dead_exports.py    # 仅前端 TS/TSX：导出了却没有其它模块引用；不检查 Go 导出
 python tools/check_module_deps.py     # LAYERS 分层：只允许依赖同层或更低层
-python tools/check_typed_boundaries.py --strict  # core.Obj 已删除；门禁防止导出面重新引入，基线保持 0
+python tools/check_typed_boundaries.py --strict  # 导出面动态 map 门禁：识别 any/interface{}/core.Obj；基线只减不增
 python tools/release_notes.py --check # CHANGELOG 当前版本段落必须在
 go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 ```

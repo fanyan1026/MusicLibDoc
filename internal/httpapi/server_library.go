@@ -1,6 +1,6 @@
 package httpapi
 
-// 曲库域入口：整库视图、单张专辑、全部曲目，以及曲目标记读写。
+// 曲库域入口：整库视图、单张专辑、全部曲目、单曲，以及曲目标记读写。
 // 视图投影与缓存在 internal/app，这里只做参数解析、错误码映射与响应写出。
 
 import (
@@ -22,6 +22,11 @@ type libraryAlbumResponse struct {
 
 type tracksResponse struct {
 	Tracks []app.TrackView `json:"tracks"`
+}
+
+type trackOneResponse struct {
+	OK    bool          `json:"ok"`
+	Track app.TrackView `json:"track"`
 }
 
 type trackFlagResponse struct {
@@ -72,6 +77,16 @@ func (s *Server) handleTracks(w http.ResponseWriter, r *http.Request) {
 	viewer := GatewayViewer(r)
 	out := s.App.Tracks(viewer)
 	WriteJSONCacheable(w, r, 200, tracksResponse{Tracks: out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
+}
+
+func (s *Server) handleTrackOne(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	rec, ok := s.App.Track(id, GatewayViewer(r))
+	if !ok {
+		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
+		return
+	}
+	WriteJSON(w, 200, trackOneResponse{OK: true, Track: rec})
 }
 
 func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +155,9 @@ func (s *Server) registerLibraryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/library/stats", RequireAuth(s.handleLibraryStats))
 	mux.HandleFunc("/api/tracks", RequireAuth(s.handleTracks))
 	mux.HandleFunc("/api/tracks/page", RequireAuth(s.handleTracksPage))
+	// 【兼容 / 排查接口】单首曲目记录：旧页面、书签与外部脚本仍按 id 精确查询；
+	// 新版页面走 /api/tracks 与专辑详情。只读访客按 TrackForViewer 裁剪字段。
+	mux.HandleFunc("/api/track", RequireAuth(s.handleTrackOne))
 	mux.HandleFunc("/api/track/flag", RequireAuth(s.handleTrackFlag))
 	mux.HandleFunc("/api/track/flag-batch", RequireAuth(s.handleTrackFlagBatch))
 }

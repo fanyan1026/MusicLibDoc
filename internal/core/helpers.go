@@ -191,6 +191,14 @@ func NumOr(v interface{}, def float64) float64 {
 		return x
 	case int:
 		return float64(x)
+	case int64:
+		return float64(x)
+	case int32:
+		return float64(x)
+	case float32:
+		return float64(x)
+	case uint64:
+		return float64(x)
 	case json.Number:
 		f, _ := x.Float64()
 		return f

@@ -15,6 +15,34 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+func TestCoverGCStatusIsCheapAndNonBlocking(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+
+	// 空闲：GET 返回 job_busy=false，且不清扫 covers 目录。
+	req := httptest.NewRequest(http.MethodGet, "/api/cover/gc/status", nil)
+	req.Header.Set("X-Trim-Userid", "1000")
+	req.Header.Set("X-Trim-Isadmin", "1")
+	req = req.WithContext(context.WithValue(req.Context(), gatewayCtxKey{}, true))
+	rec := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"job_busy":false`) {
+		t.Fatalf("空闲状态应返回 job_busy=false，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+
+	// 任务占用：GET 仍返回 200 + job_busy=true（不能像 POST 那样 409），
+	// 前端据此继续轮询而不是把按钮永久锁死。
+	if !jobs.ScanJobBusy.CompareAndSwap(false, true) {
+		t.Fatal("测试前置：扫描槽位应空闲")
+	}
+	defer jobs.ScanJobBusy.Store(false)
+	rec = httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"job_busy":true`) {
+		t.Fatalf("占用状态应返回 job_busy=true，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCoverGCRefusesWhileScanBusy(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()

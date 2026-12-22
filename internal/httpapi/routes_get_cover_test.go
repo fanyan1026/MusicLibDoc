@@ -60,6 +60,7 @@ func TestReadOnlyRoutesOnEmptyLibrary(t *testing.T) {
 		"/api/logs",
 		"/api/cache",
 		"/api/sources",
+		"/api/cover/gc/status",
 		"/api/health",
 	}
 	for _, p := range paths {
@@ -91,6 +92,7 @@ func TestReadOnlyRoutesRejectMissingParams(t *testing.T) {
 		path string
 		code string
 	}{
+		{"/api/track", "track_not_found"},
 		{"/api/lyrics", "track_not_found"},
 		{"/api/preview", "track_not_found"},
 		{"/api/library/album", "missing_id"},

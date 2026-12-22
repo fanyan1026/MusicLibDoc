@@ -147,7 +147,7 @@ func trackTouchedSince(rec model.Track, since int64) bool {
 	if int64(core.NumOr(rec.Extra["flags_at"], 0)) >= since || int64(core.NumOr(rec.Extra["edited_at"], 0)) >= since {
 		return true
 	}
-	if v, ok := rec.Verify["at"]; ok && int64(core.NumOr(v, 0)) >= since {
+	if rec.Verify != nil && rec.Verify.At >= since {
 		return true
 	}
 	if v, ok := rec.Extra["compare"].(map[string]any); ok && int64(core.NumOr(v["at"], 0)) >= since {

@@ -70,6 +70,18 @@ func (s *Service) Tracks(viewer bool) []TrackView {
 	return out
 }
 
+// Track 按 id 读取单首曲目（可按访客脱敏），供 /api/track 兼容入口使用。
+func (s *Service) Track(id string, viewer bool) (TrackView, bool) {
+	t, ok := s.repo().GetTrack(id)
+	if !ok {
+		return TrackView{}, false
+	}
+	if viewer {
+		return TrackForViewer(t), true
+	}
+	return trackViewFromObj(t.Obj()), true
+}
+
 // TrackPageView 是服务端分页读取的类型化结果。
 type TrackPageView struct {
 	Tracks         []TrackView

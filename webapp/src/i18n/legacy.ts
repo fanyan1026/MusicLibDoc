@@ -281,6 +281,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@api/viewer_forbidden": "Read-only visitors cannot perform this action.",
     "@api/viewer_dirprobe_denied": "Read-only visitors cannot use the directory permission check.",
     "@api/viewer_diag_denied": "Read-only visitors cannot use diagnostics.",
+    "@api/viewer_cover_status_denied": "Read-only visitors cannot view cache maintenance status.",
     "@api/viewer_scan_diag_denied": "Read-only visitors cannot view the scan diagnostics list.",
     "@api/viewer_report_denied": "Read-only visitors cannot export the diagnostics report.",
     "@api/method_post_only": "This endpoint only accepts POST.",

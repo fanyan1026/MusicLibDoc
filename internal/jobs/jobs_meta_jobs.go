@@ -318,10 +318,13 @@ func (r *verifyRun) verifyOne(i int, id string) {
 // verifyReusable 判断上次结论能否直接复用（歌词没改且规则版本一致）。
 func verifyReusable(track model.Track) bool {
 	v := track.Verify
-	st := core.Str(v["status"])
-	if !scan.SameSig(v["sig"], fix.FileSig(track.LrcPath)) || core.Str(v["rules"]) != scan.RulesVer {
+	if v == nil {
 		return false
 	}
+	if !scan.SameSig(v.Sig, fix.FileSig(track.LrcPath)) || v.Rules != scan.RulesVer {
+		return false
+	}
+	st := v.Status
 	return st == "ok" || st == "warn" || st == "wrong" || st == "unknown"
 }
 
@@ -352,10 +355,10 @@ func (r *verifyRun) applyResult(track model.Track, res VerifyResult) model.Track
 	} else {
 		scan.RecomputeStatus(rec)
 	}
-	rec["verify"] = model.NoteParams{"status": status, "sim": mathRound(res.Sim, 3),
-		"source": res.Source, "detail": detail, "at": time.Now().Unix(),
-		"rules": scan.RulesVer, "sig": fix.FileSig(track.LrcPath)}
-	return model.TrackFromObj(rec)
+	out := model.TrackFromObj(rec)
+	out.Verify = model.NewTrackVerify(status, mathRound(res.Sim, 3), res.Source, detail,
+		time.Now().Unix(), scan.RulesVer, fix.FileSig(track.LrcPath))
+	return out
 }
 
 // flushPending 批量落盘；失败按首数计 saveFailed。

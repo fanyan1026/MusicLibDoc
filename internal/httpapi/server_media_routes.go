@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -271,6 +272,30 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 			"failed": failed, "stat_failed": statFailed}})
 }
 
+func (s *Server) handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
+	if GatewayViewer(r) {
+		WriteErrC(w, http.StatusForbidden, "viewer_cover_status_denied", "只读访客不能查看缓存维护状态", nil)
+		return
+	}
+	if r.Method != http.MethodGet {
+		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
+		return
+	}
+	// ?wait=1 长轮询：任务结束立即返回（最多挂 20 秒），
+	// 旧设置页与外部脚本不用按固定间隔反复询问。
+	if r.URL.Query().Get("wait") == "1" {
+		deadline := time.Now().Add(coverGCStatusWait)
+		for jobs.ScanJobBusy.Load() && time.Now().Before(deadline) {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(coverGCStatusPoll):
+			}
+		}
+	}
+	WriteJSON(w, 200, coverGCStatusResponse{JobBusy: jobs.ScanJobBusy.Load()})
+}
+
 func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
 	files, size := playCache.Stats()
 	nf, nb, lf, lb, coverFileErrs, coverDirErr := media.CoverStoreStats()
@@ -322,6 +347,10 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 		MessageParams: model.NoteParams{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}})
 }
 
+type coverGCStatusResponse struct {
+	JobBusy bool `json:"job_busy"`
+}
+
 type coverGCResponse struct {
 	OK            bool             `json:"ok"`
 	Removed       int              `json:"removed"`
@@ -371,5 +400,8 @@ func (s *Server) registerMediaRoutes(mux *http.ServeMux) {
 	// force 也只保留 2 分钟「刚写入」保护，因此必须持有扫描槽位：否则扫描已落盘、
 	// 尚未 replace 的新封面会被当成无引用文件删掉，曲库提交后便指向 404。
 	mux.HandleFunc("/api/cover/gc", RequireAuth(s.handleCoverGC))
+	// 【兼容 / 排查接口】轻量互斥状态：旧版设置页与外部脚本轮询它何时恢复按钮；
+	// 新版界面改读 /api/cache 的 job_busy 字段。单独路径避免落到只允许 POST 的 /api/cover/gc。
+	mux.HandleFunc("/api/cover/gc/status", RequireAuth(s.handleCoverGCStatus))
 	mux.HandleFunc("/api/cache/clear", RequireAuth(s.handleCacheClear))
 }

@@ -110,7 +110,7 @@ type Track struct {
 	Instrumental bool           `json:"instrumental,omitempty"`
 	Manual       bool           `json:"manual,omitempty"`
 	Perfect      bool           `json:"perfect,omitempty"`
-	Verify       map[string]any `json:"verify,omitempty"`
+	Verify       *TrackVerify   `json:"verify,omitempty"`
 	Issues       []Issue        `json:"issues,omitempty"`
 	Extra        map[string]any `json:"-"`
 	raw          map[string]any
@@ -158,7 +158,7 @@ func TrackFromObj(o map[string]any) Track {
 			t.Perfect = core.Truthy(v)
 		case "verify":
 			if m, ok := v.(map[string]any); ok {
-				t.Verify = map[string]any(m)
+				t.Verify = TrackVerifyFromObj(m)
 			}
 		case "issues":
 			t.Issues = issuesFromAny(v)
@@ -242,7 +242,7 @@ func (t Track) Clone() Track {
 		c.Year = CloneValue(t.Year)
 	}
 	if t.Verify != nil {
-		c.Verify = CloneValue(t.Verify).(map[string]any)
+		c.Verify = t.Verify.Clone()
 	}
 	if t.Issues != nil {
 		c.Issues = make([]Issue, len(t.Issues))
@@ -314,7 +314,7 @@ func (t Track) Obj() map[string]any {
 		o["perfect"] = true
 	}
 	if t.Verify != nil {
-		o["verify"] = map[string]any(t.Verify)
+		o["verify"] = t.Verify.Obj()
 	}
 	if len(t.Issues) > 0 {
 		o["issues"] = trackIssuesToAny(t.Issues)

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""core.Obj 导出边界门禁：业务包公开面不得新增 core.Obj。
+"""导出边界动态 map 门禁：业务包公开面不得新增未登记的动态 map 边界。
 
-规范见 docs/MODULES.md：core.Obj 只允许留在旧数据转换、持久化 codec、迁移与
-明确标注的 Extra/raw 边界；新增功能应使用类型化 struct。
+规范见 docs/MODULES.md：核心领域使用 struct；旧数据转换、持久化 codec、配置
+快照与明确标注的 Extra/raw 边界可以使用 map[string]any，但新增或扩大的导出面
+必须走 allowlist 评审。`any` 与 `interface{}` 两种写法等价，均会被识别。
 
 检查范围：internal/ 下非测试 Go 文件的导出声明——
-- 顶层导出函数/方法的签名（参数或返回值含 core.Obj）；
+- 顶层导出函数/方法的签名（参数或返回值含动态 map）；
 - 顶层导出 struct 的导出字段、导出 interface 的方法签名；
 - 顶层导出类型别名的底层类型。
 
@@ -37,6 +38,9 @@ TYPE_STRUCT_RE = re.compile(r"(?m)^type\s+([A-Z][A-Za-z0-9_]*)\s+(struct|interfa
 TYPE_ALIAS_RE = re.compile(r"(?m)^type\s+([A-Z][A-Za-z0-9_]*)\s+([^\n{]+)$")
 FIELD_RE = re.compile(r"^([A-Z][A-Za-z0-9_]*(?:\s*,\s*[A-Z][A-Za-z0-9_]*)*)\s+(.+)$")
 METHOD_RE = re.compile(r"^([A-Z][A-Za-z0-9_]*)\s*\(")
+DYNAMIC_MAP_RE = re.compile(
+    r"core\.Obj\b|map\s*\[\s*string\s*\]\s*(?:any\b|interface\s*\{\s*\})"
+)
 
 
 def strip_go(src: str) -> str:
@@ -175,7 +179,7 @@ def function_symbols(rel: str, clean: str) -> list[str]:
             i += 1
         header = clean[start:body_start if body_start >= 0 else len(clean)]
         hm = FUNC_RE.match(header)
-        if hm and "core.Obj" in header:
+        if hm and DYNAMIC_MAP_RE.search(header):
             found.append(f"{rel}:{hm.group(1)}")
     return found
 
@@ -191,7 +195,7 @@ def type_symbols(rel: str, clean: str) -> list[str]:
         body = clean[open_idx + 1:close_idx]
         for seg in top_level_segments(body):
             seg = " ".join(seg.split())
-            if "core.Obj" not in seg:
+            if not DYNAMIC_MAP_RE.search(seg):
                 continue
             if kind == "struct":
                 fm = FIELD_RE.match(seg)
@@ -205,7 +209,7 @@ def type_symbols(rel: str, clean: str) -> list[str]:
     for m in TYPE_ALIAS_RE.finditer(clean):
         if m.start() in covered_starts:
             continue
-        if "core.Obj" in m.group(2):
+        if DYNAMIC_MAP_RE.search(m.group(2)):
             found.append(f"{rel}:{m.group(1)}")
     return found
 
@@ -232,7 +236,7 @@ def load_allowlist() -> dict[str, str]:
 def write_baseline(symbols: list[str]) -> None:
     old = load_allowlist()
     data = {
-        "note": "core.Obj 导出边界基线：只减不增；类型化后删除对应条目。",
+        "note": "导出边界动态 map 基线：只减不增；迁成类型化结构后删除对应条目。",
         "symbols": {sym: old.get(sym, BASELINE_REASON) for sym in symbols},
     }
     ALLOWLIST.write_text(
@@ -246,7 +250,7 @@ def main() -> int:
     if "--list" in args:
         for sym in symbols:
             print(sym)
-        print(f"共 {len(symbols)} 项导出边界使用 core.Obj")
+        print(f"共 {len(symbols)} 项导出边界使用动态 map")
         return 0
     if "--write-baseline" in args:
         write_baseline(symbols)
@@ -260,10 +264,10 @@ def main() -> int:
     stale = sorted(allowed - actual)
 
     if added:
-        print("core.Obj 导出边界门禁失败：业务公开面新增了 core.Obj")
+        print("导出边界动态 map 门禁失败：业务公开面新增了未登记的动态 map（map[string]any / interface{} / core.Obj）")
         for sym in added:
             print(f"  + {sym}")
-        print("请改成类型化 struct；若确属迁移/序列化边界，先评审并说明理由再登记基线。")
+        print("请改成类型化 struct；若确属配置/迁移/序列化边界，先评审并说明理由再登记基线。")
         return 1
     if stale:
         print(f"提示：基线中有 {len(stale)} 项已经不再使用，可删除：")
@@ -274,7 +278,7 @@ def main() -> int:
         if "--strict" in args:
             print("严格模式要求同步删除失效的基线条目。")
             return 1
-    print(f"core.Obj 导出边界门禁通过：基线 {len(allowed)} 项，无新增")
+    print(f"导出边界动态 map 门禁通过：基线 {len(allowed)} 项，无新增")
     return 0
 
 

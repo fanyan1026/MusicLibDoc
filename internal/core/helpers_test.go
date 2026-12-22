@@ -134,6 +134,9 @@ func TestNumOrConvertsKnownTypes(t *testing.T) {
 	if got := NumOr(3, 9); got != 3 {
 		t.Errorf("int 应转 float64，得到 %v", got)
 	}
+	if got := NumOr(int64(1700000000), 9); got != 1700000000 {
+		t.Errorf("int64 应转 float64，得到 %v", got)
+	}
 	if got := NumOr(json.Number("2.25"), 9); got != 2.25 {
 		t.Errorf("json.Number 应解析，得到 %v", got)
 	}
