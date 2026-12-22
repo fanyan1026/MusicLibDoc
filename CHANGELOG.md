@@ -415,6 +415,10 @@
 - 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
 - `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
 
+### 类型化边界第三十七批
+
+- 歌手地区接口改用响应结构体：`regionListResponse`、`regionRow`、`regionCatView` 承接 `/api/artist-regions` 的展示行、分类下拉与统计字段，`regionView.rows` 返回 `[]regionRow`，JSON 字段与原协议保持一致。
+
 ### 类型化边界第三十六批
 
 - 无损检测结论改为 `losslessInfo` 结构体读写：`verdictInfo`、`losslessInfoFromObj`、`toObj` 与 `hasReason` 统一字段语义和默认值，落库与前端 JSON 协议保持原样；扫描合并复原 issue 与筛选增量跳过均基于类型化结论。

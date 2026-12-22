@@ -37,6 +37,45 @@ func (s *Server) handleRegionCheck(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, map[string]any{"ok": true, "job": job.Snapshot()})
 }
 
+type regionCatView struct {
+	Dir  string `json:"dir"`
+	Name string `json:"name"`
+}
+
+// regionRow 是地区分配表的一行，保持旧 JSON 字段。
+type regionRow struct {
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	Code     string `json:"code"`
+	Area     string `json:"area"`
+	Gender   string `json:"gender"`
+	Type     string `json:"type"`
+	At       int64  `json:"at"`
+	Category string `json:"category"`
+	Base     string `json:"base"`
+	Manual   bool   `json:"manual"`
+	Source   string `json:"source"`
+	Fallback bool   `json:"fallback"`
+}
+
+type regionListResponse struct {
+	Enabled     bool              `json:"enabled"`
+	Total       int               `json:"total"`
+	Unmapped    int               `json:"unmapped"`
+	Builtin     int               `json:"builtin"`
+	Online      int               `json:"online"`
+	OnlineMiss  int               `json:"onlineMiss"`
+	BuiltinMiss int               `json:"builtinMiss"`
+	Manual      int               `json:"manual"`
+	Fallback    int               `json:"fallback"`
+	Cats        []regionCatView   `json:"cats"`
+	Shown       int               `json:"shown"`
+	Truncated   bool              `json:"truncated"`
+	Default     string            `json:"default"`
+	Map         map[string]string `json:"map"`
+	Items       []regionRow       `json:"items"`
+}
+
 // regionView 是地区页要展示的全部口径：映射、兜底、细分配置与手工归类。
 type regionView struct {
 	enabled bool
@@ -47,10 +86,8 @@ type regionView struct {
 	shape   map[string]organize.SplitShape
 	manual  map[string]string
 	dirs    map[string]string
-	choices []regionCat
+	choices []regionCatView
 }
-
-type regionCat struct{ dir, name string }
 
 // handleRegions 返回地区缓存与映射统计。
 //
@@ -71,16 +108,12 @@ func (s *Server) handleRegions(w http.ResponseWriter, r *http.Request) {
 		list = list[:500]
 		truncated = true
 	}
-	cats := make([]map[string]any, 0, len(v.choices))
-	for _, c := range v.choices {
-		cats = append(cats, map[string]any{"dir": c.dir, "name": c.name})
-	}
-	WriteJSON(w, 200, map[string]any{
-		"enabled": v.enabled, "total": relevant, "unmapped": st.unmapped,
-		"builtin": st.builtin, "online": st.online, "onlineMiss": st.onlineMiss,
-		"builtinMiss": st.builtinMiss, "manual": st.manual, "fallback": st.fallback, "cats": cats,
-		"shown": len(list), "truncated": truncated,
-		"default": v.def, "map": v.m, "items": list,
+	WriteJSON(w, 200, regionListResponse{
+		Enabled: v.enabled, Total: relevant, Unmapped: st.unmapped,
+		Builtin: st.builtin, Online: st.online, OnlineMiss: st.onlineMiss,
+		BuiltinMiss: st.builtinMiss, Manual: st.manual, Fallback: st.fallback, Cats: v.choices,
+		Shown: len(list), Truncated: truncated,
+		Default: v.def, Map: v.m, Items: list,
 	})
 }
 
@@ -111,11 +144,11 @@ func newRegionView(cfg map[string]any) *regionView {
 	v.dirs = rc.Dirs
 	// 下拉里给人看的标签：目录名 + 类别名（华语（1）），值仍然是库里真实目录名，
 	// 这样手工归类写进去的就是能直接落位的名字。
-	v.choices = make([]regionCat, 0, len(v.dirs)+1)
+	v.choices = make([]regionCatView, 0, len(v.dirs)+1)
 	hasDef := false
 	for cat, d := range v.dirs {
 		if d = strings.TrimSpace(d); d != "" {
-			v.choices = append(v.choices, regionCat{dir: d, name: cat})
+			v.choices = append(v.choices, regionCatView{Dir: d, Name: cat})
 			if cat == v.def || d == v.def {
 				hasDef = true
 			}
@@ -124,9 +157,9 @@ func newRegionView(cfg map[string]any) *regionView {
 	// 兜底类别（如「其它」）如果没出现在目录映射里，也放进下拉，避免表格显示
 	// 某个兜底类别但手工指定里找不到它。
 	if v.def != "" && !hasDef {
-		v.choices = append(v.choices, regionCat{dir: v.def, name: v.def})
+		v.choices = append(v.choices, regionCatView{Dir: v.def, Name: v.def})
 	}
-	sort.Slice(v.choices, func(i, j int) bool { return v.choices[i].name < v.choices[j].name })
+	sort.Slice(v.choices, func(i, j int) bool { return v.choices[i].Name < v.choices[j].Name })
 	return v
 }
 
@@ -142,8 +175,8 @@ type regionStats struct {
 }
 
 // rows 逐条组装展示行，同时统计未映射、内置清单与来源分布。
-func (v *regionView) rows(cache map[string]seed.RegionEntry, keys []string) ([]map[string]any, regionStats) {
-	list := make([]map[string]any, 0, len(keys))
+func (v *regionView) rows(cache map[string]seed.RegionEntry, keys []string) ([]regionRow, regionStats) {
+	list := make([]regionRow, 0, len(keys))
 	var st regionStats
 	for _, k := range keys {
 		manCat := ""
@@ -182,11 +215,11 @@ func (v *regionView) rows(cache map[string]seed.RegionEntry, keys []string) ([]m
 		case e.Source == "musicbrainz":
 			st.onlineMiss++
 		}
-		list = append(list, map[string]any{
-			"key": k, "name": name, "code": e.Code, "area": e.Area,
-			"gender": e.Gender, "type": e.Type,
-			"at": e.At, "category": cat, "base": base,
-			"manual": manual, "source": e.Source, "fallback": fallback,
+		list = append(list, regionRow{
+			Key: k, Name: name, Code: e.Code, Area: e.Area,
+			Gender: e.Gender, Type: e.Type,
+			At: e.At, Category: cat, Base: base,
+			Manual: manual, Source: e.Source, Fallback: fallback,
 		})
 	}
 	return list, st
