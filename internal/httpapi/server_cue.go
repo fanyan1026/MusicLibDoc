@@ -35,11 +35,10 @@ func cueParseDetail(err error) model.NoteParams {
 // cue 通常躺在待整理目录里，只认 music_dirs 会把最常见的情况挡在外面。
 func cueAllowedDirs(cfg map[string]any) []string {
 	dirs := core.ParseStringList(cfg["music_dirs"])
-	if org, ok := cfg["organize"].(map[string]any); ok {
-		for _, k := range []string{"inbox", "root"} {
-			if v := strings.TrimSpace(core.Str(org[k])); v != "" {
-				dirs = append(dirs, v)
-			}
+	org := organize.ConfigFrom(cfg)
+	for _, v := range []string{org.Inbox, org.Root} {
+		if v != "" {
+			dirs = append(dirs, v)
 		}
 	}
 	return dirs
@@ -74,8 +73,7 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 // cueListDirs 定要扫的目录：dir 参数优先，缺省用待整理目录，并校验在库内。
 func cueListDirs(w http.ResponseWriter, r *http.Request, cfg map[string]any) (string, string, bool) {
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
-	org, _ := cfg["organize"].(map[string]any)
-	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	inbox := organize.ConfigFrom(cfg).Inbox
 	if dir == "" {
 		dir = inbox
 	}
@@ -405,10 +403,7 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 	}
 	if out == "" {
 		// 默认落到「待整理目录/专辑名」，专辑名取 cue 解析结果。
-		inbox := ""
-		if org, ok := cfg["organize"].(map[string]any); ok {
-			inbox = strings.TrimSpace(core.Str(org["inbox"]))
-		}
+		inbox := organize.ConfigFrom(cfg).Inbox
 		if inbox == "" {
 			inbox = filepath.Dir(cuePath)
 		}

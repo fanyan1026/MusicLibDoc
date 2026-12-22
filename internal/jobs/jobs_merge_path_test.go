@@ -196,7 +196,7 @@ func TestTrackTouchedSince(t *testing.T) {
 		if c.name == "没有起点" {
 			since = 0
 		}
-		if got := trackTouchedSince(c.rec, since); got != c.want {
+		if got := trackTouchedSince(model.TrackFromObj(c.rec), since); got != c.want {
 			t.Errorf("%s: trackTouchedSince=%v，应为 %v", c.name, got, c.want)
 		}
 	}

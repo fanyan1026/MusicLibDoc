@@ -121,12 +121,12 @@ func issueParams(items []jobIssueItem) []interface{} {
 // 封面一起抹掉。旧封面仍在磁盘上时把字段还原成旧值，合并会保留曲库当前封面，
 // 用户看到的是一张可能不够新的图，而不是 404。
 // 旧路径不存在（记录本来就指向失效文件）时清空，别把 404 继续留在曲库。
-func keepOldCoverOnFlushFailure(fresh, rec map[string]any) {
-	old := core.Str(rec["cover_embedded_path"])
+func keepOldCoverOnFlushFailure(fresh map[string]any, rec model.Track) {
+	old := core.Str(rec.Extra["cover_embedded_path"])
 	if old != "" {
 		if st, err := os.Stat(old); err == nil && st.Size() > 0 && st.Mode().IsRegular() {
 			fresh["cover_embedded_path"] = old
-			if oh, ok := rec["cover_hash"]; ok {
+			if oh, ok := rec.Extra["cover_hash"]; ok {
 				fresh["cover_hash"] = oh
 			} else {
 				delete(fresh, "cover_hash")
@@ -171,7 +171,7 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 		}
 		// 元数据沿旧值，但旧封面字段仍要过一遍有效文件检查：封面可能已被 GC
 		// 删除或原本就是目录，不能把一条失效路径继续留在曲库。
-		keepOldCoverOnFlushFailure(out, src)
+		keepOldCoverOnFlushFailure(out, rec)
 		out["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
 		fix.ApplyVerdict(out, scan.RulesVer)
 		return model.TrackFromObj(out)
@@ -182,7 +182,7 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 		// 生产上只有扫描任务会调用 ScanResult.FlushEmbeddedCovers，单曲复检这条路
 		// 不 flush 就会把「还没写出来的缓存路径」交给 SaveTrackBatch，接口随后 404。
 		// 只落盘这一条记录的封面：整表 flush 会把并发请求的暂存一起消耗掉。
-		keepOldCoverOnFlushFailure(fresh, src)
+		keepOldCoverOnFlushFailure(fresh, rec)
 	}
 	for _, k := range []string{"album_id", "artist_id", "album_artist", "album_artist_kind",
 		"album_artist_share", "artist_main", "artist_raw", "artist_feat", "artist_kind",

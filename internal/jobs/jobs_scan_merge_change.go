@@ -136,15 +136,17 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}) {
 			markScanDirty(dirty, id)
 		}
-		if carryLrcPath(co, no, startedAt, fileExists) {
+		if carryLrcPath(c, &n, startedAt, fileExists) {
+			no["lrc_path"] = n.LrcPath
+			no["lrc_name"] = n.LrcName
 			markScanDirty(dirty, id)
 		}
-		if trackTouchedSince(co, startedAt) {
+		if trackTouchedSince(c, startedAt) {
 			if copyFields(co, no, []string{"status", "issue_count", "issues"}) {
 				markScanDirty(dirty, id)
 			}
 		}
-		if trackKeepsWhole(co, no, startedAt, fileExists) {
+		if trackKeepsWhole(c, n, startedAt, fileExists) {
 			next[id] = c
 			delete(dirty, id)
 			continue
@@ -156,14 +158,13 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 func carryRenamedTracks(cur, next map[string]model.Track, startedAt int64, fileExists map[string]bool) {
 	missingNew := scanHasMissingNew(next, cur, fileExists)
 	for id, c := range cur {
-		co := c.Obj()
-		if !trackTouchedSince(co, startedAt) {
+		if !trackTouchedSince(c, startedAt) {
 			continue
 		}
 		if _, exists := next[id]; exists {
 			continue
 		}
-		if p := core.Str(co["path"]); p != "" && core.Str(co["prev_id"]) == "" {
+		if p := c.Path; p != "" && core.Str(c.Extra["prev_id"]) == "" {
 			ex, checked := knownFilePresent(p, fileExists)
 			if !checked {
 				ex = regularFileExists(p)

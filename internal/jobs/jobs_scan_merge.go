@@ -81,20 +81,21 @@ func copyFields(src, dst map[string]any, keys []string) bool {
 // 但扫描也可能发现了当前记录还没登记的歌词文件，所以谁优先要看当前记录
 // 是否在扫描开始后真的被歌词写入动作更新过：更新过则当前路径优先，
 // 否则让扫描结果里的现存路径优先，最后才回退到当前路径。
-func carryLrcPath(ct, nt map[string]any, startedAt int64, fileExists map[string]bool) bool {
-	lp := core.Str(ct["lrc_path"])
-	np := core.Str(nt["lrc_path"])
+func carryLrcPath(ct model.Track, nt *model.Track, startedAt int64, fileExists map[string]bool) bool {
+	lp := ct.LrcPath
+	np := nt.LrcPath
 	if lp == "" || lp == np {
 		return false
 	}
+	editedAt := int64(core.NumOr(ct.Extra["edited_at"], 0))
 	// fileExists 由扫描任务在写锁外预查；nil 时保留旧行为（直接 stat），
 	// 仅用于测试。预查表里没有的当前路径，只有扫描开始后被编辑过才认为
 	// 存在：这类路径是快照之后新写入的，不能再回锁内补 stat。
 	curExists, checked := knownFilePresent(lp, fileExists)
 	if !checked {
-		curExists = int64(core.NumOr(ct["edited_at"], 0)) >= startedAt
+		curExists = editedAt >= startedAt
 	}
-	keepCurrent := curExists && int64(core.NumOr(ct["edited_at"], 0)) >= startedAt
+	keepCurrent := curExists && editedAt >= startedAt
 	if !keepCurrent {
 		if np != "" {
 			if ex, ok := knownFilePresent(np, fileExists); ok && !ex && curExists {
@@ -105,11 +106,11 @@ func carryLrcPath(ct, nt map[string]any, startedAt int64, fileExists map[string]
 		}
 	}
 	if keepCurrent {
-		if core.Str(nt["lrc_path"]) == lp && core.Str(nt["lrc_name"]) == core.LrcNameOf(lp) {
+		if nt.LrcPath == lp && nt.LrcName == core.LrcNameOf(lp) {
 			return false
 		}
-		nt["lrc_path"] = lp
-		nt["lrc_name"] = core.LrcNameOf(lp)
+		nt.LrcPath = lp
+		nt.LrcName = core.LrcNameOf(lp)
 		return true
 	}
 	return false
@@ -117,11 +118,11 @@ func carryLrcPath(ct, nt map[string]any, startedAt int64, fileExists map[string]
 
 // trackKeepsWhole 判断当前记录是否整份覆盖扫描结果：文件在扫描开始后被
 // 当前任务改写（edited_at 达标），且它的歌词路径没有变成「预查为不存在」。
-func trackKeepsWhole(ct, nt map[string]any, startedAt int64, fileExists map[string]bool) bool {
-	if int64(core.NumOr(ct["edited_at"], 0)) < startedAt {
+func trackKeepsWhole(ct, nt model.Track, startedAt int64, fileExists map[string]bool) bool {
+	if int64(core.NumOr(ct.Extra["edited_at"], 0)) < startedAt {
 		return false
 	}
-	lp, np := core.Str(ct["lrc_path"]), core.Str(nt["lrc_path"])
+	lp, np := ct.LrcPath, nt.LrcPath
 	if lp == "" || lp == np {
 		return true
 	}
@@ -139,17 +140,18 @@ func knownFilePresent(p string, fileExists map[string]bool) (bool, bool) {
 	return v, ok
 }
 
-func trackTouchedSince(rec map[string]any, since int64) bool {
+func trackTouchedSince(rec model.Track, since int64) bool {
 	if since <= 0 {
 		return false
 	}
-	if int64(core.NumOr(rec["flags_at"], 0)) >= since || int64(core.NumOr(rec["edited_at"], 0)) >= since {
+	if int64(core.NumOr(rec.Extra["flags_at"], 0)) >= since || int64(core.NumOr(rec.Extra["edited_at"], 0)) >= since {
 		return true
 	}
-	for _, k := range []string{"verify", "compare"} {
-		if v, ok := rec[k].(map[string]any); ok && int64(core.NumOr(v["at"], 0)) >= since {
-			return true
-		}
+	if v, ok := rec.Verify["at"]; ok && int64(core.NumOr(v, 0)) >= since {
+		return true
+	}
+	if v, ok := rec.Extra["compare"].(map[string]any); ok && int64(core.NumOr(v["at"], 0)) >= since {
+		return true
 	}
 	return false
 }

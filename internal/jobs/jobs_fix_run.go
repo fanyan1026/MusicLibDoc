@@ -10,7 +10,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
@@ -215,23 +214,23 @@ func (r *fixRun) runItem(i int, id string) {
 		r.j.Tick(i+1, id)
 		return
 	}
-	rec := track.Obj()
-	base := core.CopyObj(rec)
-	r.j.Tick(i+1, core.Str(rec["name"]))
-	details := r.applyActions(rec, id)
+	base := track.Clone()
+	r.j.Tick(i+1, track.Name)
+	rec, details := r.applyActions(track, id)
 	if len(details) == 0 {
 		return
 	}
 	detailText := strings.Join(details, "；")
-	r.j.LogP("info", core.Str(rec["name"])+"："+detailText,
-		"fix_item_done", model.NoteParams{"name": core.Str(rec["name"]), "details": detailText})
-	row := jobDoneItem{ID: id, Name: core.Str(rec["name"]), Details: detailText}
+	r.j.LogP("info", track.Name+"："+detailText,
+		"fix_item_done", model.NoteParams{"name": track.Name, "details": detailText})
+	row := jobDoneItem{ID: id, Name: track.Name, Details: detailText}
 	r.commitItem(rec, base, row)
 }
 
-// applyActions 执行这首曲目要跑的全部动作，返回成功动作的说明文字。
-func (r *fixRun) applyActions(rec map[string]any, id string) []string {
-	acts := r.chooseActions(rec, id)
+// applyActions 执行这首曲目要跑的全部动作，返回修改后的记录与成功动作的说明文字。
+func (r *fixRun) applyActions(track model.Track, id string) (map[string]any, []string) {
+	rec := track.Obj()
+	acts := r.chooseActions(track, id)
 	for _, a := range r.forceActions {
 		if !core.Contains(acts, a) {
 			acts = append(acts, a)
@@ -243,22 +242,22 @@ func (r *fixRun) applyActions(rec map[string]any, id string) []string {
 		if done[a] != "" {
 			continue
 		}
-		msg, state := r.runOneAction(rec, id, a)
+		msg, state := r.runOneAction(track, rec, id, a)
 		done[a] = state
 		if msg != "" {
 			details = append(details, msg)
 		}
 	}
-	return details
+	return rec, details
 }
 
 // chooseActions 决定这首曲目跑哪些动作。
-func (r *fixRun) chooseActions(rec map[string]any, id string) []string {
+func (r *fixRun) chooseActions(track model.Track, id string) []string {
 	// 这首曲目自身真实存在的问题动作。
 	own := map[string]bool{}
-	for _, is := range scan.IssueList(rec) {
-		if f := core.Str(is["fix"]); f != "" {
-			own[f] = true
+	for _, is := range track.Issues {
+		if is.Fix != "" {
+			own[is.Fix] = true
 		}
 	}
 	if len(r.actions) > 0 {
@@ -278,18 +277,18 @@ func (r *fixRun) chooseActions(rec map[string]any, id string) []string {
 		}
 		return acts
 	}
-	return r.autoActions(rec)
+	return r.autoActions(track)
 }
 
 // autoActions 从这首曲目的问题清单里推导动作（受 force / 简繁 / 双语选项约束）。
-func (r *fixRun) autoActions(rec map[string]any) []string {
+func (r *fixRun) autoActions(track model.Track) []string {
 	var acts []string
-	for _, is := range scan.IssueList(rec) {
-		fixCode := core.Str(is["fix"])
+	for _, is := range track.Issues {
+		fixCode := is.Fix
 		if fixCode == "download_lyric" || fixCode == "replace_lyric" || fixCode == "" {
 			continue
 		}
-		if b, _ := is["manual"].(bool); b && !r.force {
+		if b, _ := is.Extra["manual"].(bool); b && !r.force {
 			continue
 		}
 		if fixCode == "to_simplified" && r.lyricOpt.Zh != "t2s" {
@@ -310,12 +309,12 @@ func (r *fixRun) autoActions(rec map[string]any) []string {
 
 // runOneAction 跑单个动作，返回（说明文字，ok/skip/fail）。失败时按预检/正式
 // 分别进 skipped 或 failed。
-func (r *fixRun) runOneAction(rec map[string]any, id string, a string) (string, string) {
-	isReq := core.CloneObj(issueForAction(rec, a))
+func (r *fixRun) runOneAction(track model.Track, rec map[string]any, id string, a string) (string, string) {
+	isReq := issueForAction(track, a)
 	if r.overwrite {
 		isReq["overwrite"] = true
 	}
-	name := core.Str(rec["name"])
+	name := track.Name
 	label := fix.ActionLabels[a]
 	msg, err := fix.RunActionWithOptions(rec, a, isReq, r.dryRun, r.lyricOpt)
 	if errors.Is(err, fix.ErrNoChange) {
@@ -329,7 +328,7 @@ func (r *fixRun) runOneAction(rec map[string]any, id string, a string) (string, 
 	if err != nil {
 		// 标签/歌词库可能只回裸的 "permission denied"，不带路径；
 		// 用曲目路径补上下文（非权限错误会原样返回，不改变文案）。
-		err = storage.WrapDirWriteError(err, core.Str(rec["path"]))
+		err = storage.WrapDirWriteError(err, track.Path)
 		if r.dryRun {
 			r.j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
 				"fix_item_precheck_warn", model.NoteParams{"name": name, "action": label, "action_code": a, "detail": err.Error()})
@@ -344,20 +343,19 @@ func (r *fixRun) runOneAction(rec map[string]any, id string, a string) (string, 
 	return msg, "ok"
 }
 
-// issueForAction 取触发该动作的问题对象。scan.IssueList 返回的是曲库内的共享
-// map，必须深拷贝后再写入 overwrite，否则预检也会污染内存曲库，且与其它
-// goroutine 构成无锁 map 读写。
-func issueForAction(rec map[string]any, a string) map[string]any {
-	for _, is := range scan.IssueList(rec) {
-		if core.Str(is["fix"]) == a {
-			return is
+// issueForAction 取触发该动作的问题对象副本。返回新建的顶层 map，写入
+// overwrite 不会污染内存曲库的共享 issue 记录。
+func issueForAction(track model.Track, a string) model.NoteParams {
+	for _, is := range track.Issues {
+		if is.Fix == a {
+			return model.NoteParams(is.Obj())
 		}
 	}
 	return model.NoteParams{}
 }
 
 // commitItem 把本次动作结果并入批次；正式模式还要按新状态复检曲目。
-func (r *fixRun) commitItem(rec, base map[string]any, row jobDoneItem) {
+func (r *fixRun) commitItem(rec map[string]any, base model.Track, row jobDoneItem) {
 	if r.dryRun {
 		r.applied = append(r.applied, row)
 		// 预检没有落盘批次，事件必须当场发；正式模式在 flushPending 成功后才发，
@@ -368,7 +366,7 @@ func (r *fixRun) commitItem(rec, base map[string]any, row jobDoneItem) {
 	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigFromLegacy(r.cfg)).Obj()
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	r.pendingFresh = append(r.pendingFresh, model.TrackFromObj(fresh))
-	r.pendingBase = append(r.pendingBase, model.TrackFromObj(base))
+	r.pendingBase = append(r.pendingBase, base)
 	r.pendingApplied = append(r.pendingApplied, row)
 }
 

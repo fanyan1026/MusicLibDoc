@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func coverPNGDataURL(t *testing.T) string {
@@ -33,12 +34,12 @@ func coverPNGDataURL(t *testing.T) string {
 }
 
 func TestAlbumMetaUpdatesOnlyRecordsRealChanges(t *testing.T) {
-	track := map[string]any{
-		"album":            "旧专辑",
-		"album_artist_tag": "旧艺人",
-		"title":            "曲名",
-		"artist":           "歌手",
-		"track_no":         "1",
+	track := model.Track{
+		Album:       "旧专辑",
+		AlbumArtist: "旧艺人",
+		Title:       "曲名",
+		Artist:      "歌手",
+		TrackNo:     "1",
 	}
 	// 专辑名与库里一致、专辑艺人变了：只该记 album_artist 一项。
 	updates, cover, ovAlbum, ovArtist, fail := albumMetaUpdates(track, app.AlbumTrackOverride{}, false,
@@ -64,12 +65,12 @@ func TestAlbumMetaUpdatesOnlyRecordsRealChanges(t *testing.T) {
 }
 
 func TestAlbumMetaUpdatesOverrideFields(t *testing.T) {
-	track := map[string]any{
-		"album":            "旧专辑",
-		"album_artist_tag": "旧艺人",
-		"title":            "旧曲名",
-		"artist":           "旧歌手",
-		"track_no":         "1",
+	track := model.Track{
+		Album:       "旧专辑",
+		AlbumArtist: "旧艺人",
+		Title:       "旧曲名",
+		Artist:      "旧歌手",
+		TrackNo:     "1",
 	}
 	ov := app.AlbumTrackOverride{
 		Title:       "新曲名",

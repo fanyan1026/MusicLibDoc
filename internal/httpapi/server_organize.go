@@ -95,8 +95,7 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		}
 		// 具体目录单独给参数：detail 是中文诊断，英文界面只剩兜底文案时
 		// 用户看不到到底是哪个目录读不了。只读访客不能拿到绝对路径和底层错误。
-		org, _ := cfg["organize"].(map[string]any)
-		inbox := core.Str(org["inbox"])
+		inbox := organize.ConfigFrom(cfg).Inbox
 		if GatewayViewer(r) {
 			WriteErrC(w, 500, "organize_preview_failed", "整理预览失败", model.NoteParams{"dir": viewerPath(r, inbox)})
 			return
@@ -107,8 +106,7 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 
 	// 目录边界通过后再按当前使用用户做 ACL：只读访客对「待整理」目录无权时，
 	// 不应枚举其中的文件名、标签或规划结果。
-	orgCfg, _ := cfg["organize"].(map[string]any)
-	inboxPreview := core.Str(orgCfg["inbox"])
+	inboxPreview := organize.ConfigFrom(cfg).Inbox
 	if inboxPreview != "" && !aclAllows(r, inboxPreview) {
 		WriteErrC(w, 403, "organize_dir_access_denied", "当前用户无权访问待整理目录", nil)
 		return
@@ -157,13 +155,7 @@ func maskOrganizePreviewItems(r *http.Request, items []app.OrganizePreviewItem) 
 // storedOrganizeDeleteSource 读取设置里保存的「整理成功后删除源文件」开关。
 // 缺省为 false（与设置文案「默认关闭」一致），缺失时宁可保留源文件。
 func storedOrganizeDeleteSource() bool {
-	cfg := store.LoadConfig()
-	if org, ok := cfg["organize"].(map[string]any); ok {
-		if v, ok := org["delete_source"].(bool); ok {
-			return v
-		}
-	}
-	return false
+	return organize.ConfigFrom(store.LoadConfig()).DeleteSource
 }
 
 // handleOrganizeRun 真正执行一次整理（任务化，可看进度）。
@@ -224,9 +216,8 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cfg := store.LoadConfig()
-	orgCfg, _ := cfg["organize"].(map[string]any)
 	libTarget, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
-		Src: src, Updates: updates, Inbox: core.Str(orgCfg["inbox"]),
+		Src: src, Updates: updates, Inbox: organize.ConfigFrom(cfg).Inbox,
 		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
 	})
 	if fail != nil {

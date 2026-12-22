@@ -20,6 +20,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -104,8 +105,8 @@ type losslessItem struct {
 
 func runLossless(j *Job, force bool, limit int) {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(map[string]any)
-	ffmpegPath, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
+	org := organize.ConfigFrom(cfg)
+	ffmpegPath, err := resolveFFmpeg(org.FFmpegPath)
 	if err != nil {
 		j.LogC("error", err.Error(), "lossless_no_ffmpeg")
 		j.SetStatus("error")
@@ -492,8 +493,8 @@ func losslessDetail(v lossless.Verdict) string {
 // 设置页填了完整路径但 PATH 里没有时，两处必须给出同一个答案。
 func ResolveFFmpegPair() (string, string) {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(map[string]any)
-	ff, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
+	org := organize.ConfigFrom(cfg)
+	ff, err := resolveFFmpeg(org.FFmpegPath)
 	if err != nil || ff == "" {
 		return "", ""
 	}
@@ -502,9 +503,9 @@ func ResolveFFmpegPair() (string, string) {
 
 // resolveFFprobe 找与 ffmpeg 配套的 ffprobe：先看同目录，再走 PATH/NAS 候选。
 // 容器里两者通常一起装，同目录判断能避免 PATH 里版本不一致。
-func resolveFFprobe(ffmpegPath string, org map[string]any) string {
-	if p := strings.TrimSpace(core.Str(org["ffprobe_path"])); p != "" {
-		return p
+func resolveFFprobe(ffmpegPath string, org organize.Config) string {
+	if org.FFprobePath != "" {
+		return org.FFprobePath
 	}
 	dir := filepath.Dir(ffmpegPath)
 	for _, name := range []string{"ffprobe", "ffprobe.exe"} {

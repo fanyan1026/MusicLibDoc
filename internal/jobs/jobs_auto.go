@@ -154,13 +154,6 @@ func (a *autoRun) getTrack(id string) (model.Track, bool) {
 	return t, ok
 }
 
-func (a *autoRun) getRec(id string) map[string]any {
-	if t, ok := a.getTrack(id); ok {
-		return t.Obj()
-	}
-	return nil
-}
-
 // recordMap 是进入任务时的曲目索引，只有预检模式会用到。
 func (a *autoRun) recordMap() map[string]model.Track {
 	m := make(map[string]model.Track, len(a.source))

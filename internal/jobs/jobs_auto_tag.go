@@ -14,12 +14,13 @@ func (a *autoRun) tagStage() bool {
 	}
 	j := a.j
 	j.SetStage("标签", "正在刮削专辑标签与封面…")
-	var tagSource []map[string]any
+	var tagTracks []model.Track
 	if a.dryRun {
-		tagSource = model.TracksToObj(a.source)
+		tagTracks = a.source
 	} else {
-		tagSource = a.trackListInScope()
+		tagTracks = a.trackListInScope()
 	}
+	tagSource := model.TracksToObj(tagTracks)
 	j.Tick(80, "正在刮削标签与封面…")
 	// 全自动的 total 是 100 百分比，标签刮削内部按曲目序号 Tick 会让进度倒退；
 	// 这里只展示阶段消息，完成时统一推到 100。
@@ -27,7 +28,13 @@ func (a *autoRun) tagStage() bool {
 	// 之后标签、封面和曲库更新还会一路写到整批结束。
 	// 标签阶段占 80–100：内部 Tick 必须映射到这段，按曲目序号直接 Tick
 	// 会让总进度从 80 倒退，曲目数超过 100 时还会越过 100。
-	tagged, covers, tagSaveFailed, tagCancelled := albummeta.ScrapeAudioTagsRange(j, a.cfg, tagSource, a.inScope, a.getRec, a.dryRun, 80, 100)
+	tagged, covers, tagSaveFailed, tagCancelled := albummeta.ScrapeAudioTagsRange(j, a.cfg, tagSource, a.inScope,
+		func(id string) albummeta.Obj {
+			if t, ok := a.getTrack(id); ok {
+				return albummeta.Obj(t.Obj())
+			}
+			return nil
+		}, a.dryRun, 80, 100)
 	a.tagged, a.covers = tagged, covers
 	a.saveFailed += tagSaveFailed
 	if tagCancelled || a.stopped() {
@@ -36,18 +43,18 @@ func (a *autoRun) tagStage() bool {
 	}
 	return true
 }
-func (a *autoRun) trackListInScope() []map[string]any {
-	tagSource := model.TracksToObj(a.j.tracks().ListTracks())
-	if a.scoped {
-		var keep []map[string]any
-		for _, t := range tagSource {
-			if a.inScope(t) {
-				keep = append(keep, t)
-			}
-		}
-		tagSource = keep
+func (a *autoRun) trackListInScope() []model.Track {
+	src := a.j.tracks().ListTracks()
+	if !a.scoped {
+		return src
 	}
-	return tagSource
+	var keep []model.Track
+	for _, t := range src {
+		if a.inScopeTrack(t) {
+			keep = append(keep, t)
+		}
+	}
+	return keep
 }
 
 // ---------------- 收尾 ----------------
@@ -65,11 +72,11 @@ func (a *autoRun) finish() {
 	// 不再需要处理的曲目，供自动刮削汇报「完成几首」。
 	doneIDs := []string{}
 	for _, id := range a.trackIDs {
-		rec := a.getRec(id)
-		if rec == nil {
+		t, ok := a.getTrack(id)
+		if !ok {
 			continue
 		}
-		if !AutoNeedsAction(model.TrackFromObj(rec)) {
+		if !AutoNeedsAction(t) {
 			doneIDs = append(doneIDs, id)
 		}
 	}

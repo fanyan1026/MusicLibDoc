@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -134,10 +133,9 @@ func (r *organizeRun) abort(msg, code string, params model.NoteParams) {
 // precheck 搬动任何文件之前只检查「待整理目录可读 + 目标根可写」这一次，
 // 失败直接中止并给可执行的授权提示；子目录的写入错误在落位时逐项捕获。
 func (r *organizeRun) precheck() bool {
-	if org, ok := r.cfg["organize"].(map[string]any); ok {
-		r.root = strings.TrimSpace(core.Str(org["root"]))
-		r.inbox = strings.TrimSpace(core.Str(org["inbox"]))
-	}
+	org := organize.ConfigFrom(r.cfg)
+	r.root = org.Root
+	r.inbox = org.Inbox
 	if r.inbox != "" {
 		// deleteSource 时要逐项删源文件，源目录必须可写；否则会跑到落位
 		// 阶段才逐项失败，用户看到的是一堆「无法删除源文件」而不是一条预检提示。

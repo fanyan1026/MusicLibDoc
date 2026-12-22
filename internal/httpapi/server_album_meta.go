@@ -132,8 +132,8 @@ func decodeCoverRaw(raw string) ([]byte, *tagEditFail) {
 	return b, toLocalTagFail(fail)
 }
 
-func albumMetaUpdates(t map[string]any, ov app.AlbumTrackOverride, hasOv bool, req albumMetaEditReq) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *tagEditFail) {
-	updates, cover, ovAlbum, ovArtist, failApp := app.AlbumMetaUpdates(model.TrackFromObj(t), ov, hasOv, toAppAlbumMeta(req))
+func albumMetaUpdates(track model.Track, ov app.AlbumTrackOverride, hasOv bool, req albumMetaEditReq) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *tagEditFail) {
+	updates, cover, ovAlbum, ovArtist, failApp := app.AlbumMetaUpdates(track, ov, hasOv, toAppAlbumMeta(req))
 	return updates, cover, ovAlbum, ovArtist, toLocalTagFail(failApp)
 }
 

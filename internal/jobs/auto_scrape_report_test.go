@@ -147,11 +147,11 @@ func TestAutoRunScopeAndRecordMap(t *testing.T) {
 
 	a.source = []model.Track{{ID: "t1", Path: "/a"}, {ID: "t2"}}
 	a.dryRun = true
-	if rec := a.getRec("t1"); rec == nil || rec["path"] != "/a" {
-		t.Fatalf("预检模式应按进入时的索引取记录：%v", rec)
+	if rec, ok := a.getTrack("t1"); !ok || rec.Path != "/a" {
+		t.Fatalf("预检模式应按进入时的索引取记录：%+v ok=%v", rec, ok)
 	}
-	if rec := a.getRec("nope"); rec != nil {
-		t.Fatalf("不存在的 id 应返回 nil：%v", rec)
+	if rec, ok := a.getTrack("nope"); ok || rec.ID != "" {
+		t.Fatalf("不存在的 id 应返回 false：%+v", rec)
 	}
 	if m := a.recordMap(); len(m) != 2 || m["t2"].ID != "t2" {
 		t.Fatalf("索引应包含全部源记录：%v", m)

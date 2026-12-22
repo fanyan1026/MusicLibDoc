@@ -141,10 +141,7 @@ func newRegionView(cfg map[string]any) *regionView {
 	if strings.TrimSpace(v.def) == "" {
 		v.def = rc.ImplicitOtherFallback()
 	}
-	root := ""
-	if org, ok := cfg["organize"].(map[string]any); ok {
-		root = strings.TrimSpace(core.Str(org["root"]))
-	}
+	root := organize.ConfigFrom(cfg).Root
 	// 展示的必须和整理时用的是同一套映射：库里叫「中文歌手」就显示中文歌手，
 	// 否则页面上写着「未映射」, got 入库时又分得进去，对不上。
 	if root != "" {

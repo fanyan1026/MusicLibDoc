@@ -415,6 +415,13 @@
 - 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
 - `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
 
+### 类型化边界第四十八批
+
+- 整理配置结构体扩展：`organize.Config` 新增 `DeleteSource`、`AutoIngest`、`AutoIngestDelay`、`VerifyIntegrity`、`FFmpegPath`、`FFprobePath`，`ConfigFrom` 统一完成默认值与范围收敛；`httpapi` 的 CUE 输出/列表目录、整理预览/标签入库、地区规则根目录、手动入库配置，以及 `jobs` 的整理预检、地区根、无损检测、自动入库延迟全部改读 `organize.Config`，不再各自拆 `organize` 嵌套 map。
+- 修复流程类型化：`jobs_fix_run.go` 的 `runItem`/`applyActions`/`chooseActions`/`autoActions`/`runOneAction`/`issueForAction`/`commitItem` 改用 `model.Track` 与 `model.Issue`，基线直接 `Clone()`，待落盘基线保存 typed 副本；仅在 `fix.RunActionWithOptions` 与 `scan` 旧算法入口保留记录 map 边界。
+- 扫描合并与歌词复检类型化：`carryLrcPath`、`trackKeepsWhole`、`trackTouchedSince` 改收 `model.Track`（读取 `LrcPath`、`Verify` 与 `Extra` 中的 `edited_at/flags_at/compare`），`carryRenamedTracks`/`mergeTrackState` 直接消费类型化字段；`keepOldCoverOnFlushFailure` 的基线改为 `model.Track`。自动刮削标签队列改为 `[]model.Track`，删除 `getRec` 包装；`getRec` 历史调用点迁移到 `getTrack`。
+- 读取与 HTTP 投影类型化：`app.Service.Tracks` 直接遍历 `[]model.Track` 不再构造中间 `[]map[string]any`；诊断报告 `GET /api/report` 改走仓储 `Each(model.Track)` 读取曲目与问题详情；`albumMetaUpdates` 接收 `model.Track`。同步更新 `auto_scrape_report_test.go`、`jobs_auto_ingest_test.go`、`jobs_merge_path_test.go`、`recheck_sig_test.go`、`album_meta_cover_test.go` 等测试。本批生产 Go 代码的 `map[string]any` 统计从 453 降至 423，横跨 `organize`、`jobs`、`httpapi`、`app` 四个包。
+
 ### 类型化边界第四十七批
 
 - 歌词核对链路改用领域类型：`internal/jobs/verify.go` 新增 `VerifyResult{ID,Name,Status,Detail,Sim,Source,Instrumental}`，`checkTrackWithRepo`、`verifyLocalPrecheck`、`verifyBase`、`verifyRemote` 改为接收并返回 `model.Track`/`VerifyResult`；`verifyOne`、`verifyReusable`、`applyResult` 直接读写 `model.Track` 字段，不再在每首歌开始前转换成整份 map，仅在 `provider.SearchAll` 与 `scan` 问题重算边界转换。

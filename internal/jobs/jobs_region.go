@@ -399,8 +399,7 @@ func (r *regionRun) summarize() {
 
 // organizeRootFromConfig 取整理目标根（复用配置，失败返回空串）。
 func organizeRootFromConfig(cfg map[string]any) string {
-	org, _ := cfg["organize"].(map[string]any)
-	return strings.TrimSpace(core.Str(org["root"]))
+	return organize.ConfigFrom(cfg).Root
 }
 
 func itoa(n int) string { return core.Str(n) }

@@ -58,16 +58,14 @@ func (s *Service) Album(id string, viewer bool) (*AlbumView, bool) {
 
 // Tracks 返回全部曲目（可按访客脱敏）。
 func (s *Service) Tracks(viewer bool) []TrackView {
-	var tracks []map[string]any
-	for _, t := range s.repo().ListTracks() {
-		tracks = append(tracks, t.Obj())
-	}
-	out := make([]TrackView, 0, len(tracks))
-	for _, t := range tracks {
+	src := s.repo().ListTracks()
+	out := make([]TrackView, 0, len(src))
+	for _, t := range src {
 		if viewer {
-			t = trackForViewerObj(t)
+			out = append(out, TrackForViewer(t))
+			continue
 		}
-		out = append(out, trackViewFromObj(t))
+		out = append(out, trackViewFromObj(t.Obj()))
 	}
 	return out
 }

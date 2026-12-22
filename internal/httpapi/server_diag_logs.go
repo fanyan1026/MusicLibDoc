@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -38,29 +38,15 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", "attachment; filename=MusicLibDoc-report.csv")
 	_, _ = w.Write([]byte("\xEF\xBB\xBF"))
 	writeCSVRow(w, []string{"曲目", "专辑", "状态", "问题", "详情", "歌词路径"})
-	lib := scan.LibraryCache.Get()
-	// 缓存为空 / builder 未注入时 albums 可能是 nil，直接断言会 panic。
-	albums, _ := lib["albums"].([]map[string]any)
-	for _, al := range albums {
-		tracks, _ := al["tracks"].([]interface{})
-		for _, tv := range tracks {
-			t, ok := tv.(map[string]any)
-			if !ok {
-				continue
-			}
-			var codes, details []string
-			if iss, ok := t["issues"].([]interface{}); ok {
-				for _, iv := range iss {
-					if i, ok := iv.(map[string]any); ok {
-						codes = append(codes, core.Str(i["label"]))
-						details = append(details, core.Str(i["detail"]))
-					}
-				}
-			}
-			writeCSVRow(w, []string{core.Str(t["name"]), core.Str(al["name"]), core.Str(t["status"]),
-				strings.Join(codes, " / "), strings.Join(details, "；"), core.Str(t["lrc_name"])})
+	s.repo().Each(func(t model.Track) {
+		var codes, details []string
+		for _, is := range t.Issues {
+			codes = append(codes, core.Str(is.Extra["label"]))
+			details = append(details, is.Detail)
 		}
-	}
+		writeCSVRow(w, []string{t.Name, t.Album, t.Status,
+			strings.Join(codes, " / "), strings.Join(details, "；"), t.LrcName})
+	})
 }
 
 // readTail 读文件最后 max 字节；文件更短时整份返回。

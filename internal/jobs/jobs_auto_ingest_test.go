@@ -123,7 +123,7 @@ func TestAutoIngestDelayBounds(t *testing.T) {
 		if c.in != nil {
 			org["auto_ingest_delay"] = c.in
 		}
-		if got := int(autoIngestDelay(org).Seconds()); got != c.want {
+		if got := int(organize.ConfigFrom(map[string]any{"organize": org}).AutoIngestDelay.Seconds()); got != c.want {
 			t.Errorf("delay(%v) = %d, want %d", c.in, got, c.want)
 		}
 	}

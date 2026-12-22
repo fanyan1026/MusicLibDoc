@@ -211,7 +211,7 @@ func (r *autoIngestRun) prepare() bool {
 		return false
 	}
 	r.res = res
-	r.delay = autoIngestDelay(org)
+	r.delay = organize.ConfigFrom(r.cfg).AutoIngestDelay
 	r.deleteSource = true
 	if v, ok := org["delete_source"].(bool); ok {
 		r.deleteSource = v
@@ -433,23 +433,4 @@ func autoIngestReady(it organize.Item, delay time.Duration) bool {
 		return false
 	}
 	return true
-}
-
-func autoIngestDelay(org map[string]any) time.Duration {
-	sec := 120
-	switch v := org["auto_ingest_delay"].(type) {
-	case float64:
-		sec = int(v)
-	case int:
-		sec = v
-	case int64:
-		sec = int(v)
-	}
-	if sec < 30 {
-		sec = 30
-	}
-	if sec > 3600 {
-		sec = 3600
-	}
-	return time.Duration(sec) * time.Second
 }

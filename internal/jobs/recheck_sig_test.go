@@ -128,7 +128,7 @@ func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
 		"cover_embedded_path": filepath.Join(dir, "new.jpg"),
 		"cover_hash":          "fedcba9876543210",
 	}
-	keepOldCoverOnFlushFailure(fresh, base)
+	keepOldCoverOnFlushFailure(fresh, model.TrackFromObj(base))
 	if fresh["cover_embedded_path"] != oldCover || fresh["cover_hash"] != "0123456789abcdef" {
 		t.Fatalf("落盘失败应沿用旧封面字段：%v %v", fresh["cover_embedded_path"], fresh["cover_hash"])
 	}
@@ -152,7 +152,7 @@ func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
 
 	// 原来就没有封面：只能清空，不能留一条指向不存在文件的路径。
 	empty := map[string]any{"id": "b", "cover_embedded_path": filepath.Join(dir, "new.jpg"), "cover_hash": "x"}
-	keepOldCoverOnFlushFailure(empty, map[string]any{"id": "b"})
+	keepOldCoverOnFlushFailure(empty, model.Track{ID: "b"})
 	if _, ok := empty["cover_embedded_path"]; ok {
 		t.Fatal("无旧封面时必须清空路径")
 	}
@@ -162,7 +162,7 @@ func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
 
 	// 旧记录指向的文件已经不在了：沿用只会把 404 继续留在曲库，必须清空。
 	gone := map[string]any{"id": "c", "cover_embedded_path": filepath.Join(dir, "gone.jpg"), "cover_hash": "deadbeefdeadbeef"}
-	keepOldCoverOnFlushFailure(gone, map[string]any{"id": "c", "cover_embedded_path": filepath.Join(dir, "gone.jpg"), "cover_hash": "deadbeefdeadbeef"})
+	keepOldCoverOnFlushFailure(gone, model.TrackFromObj(map[string]any{"id": "c", "cover_embedded_path": filepath.Join(dir, "gone.jpg"), "cover_hash": "deadbeefdeadbeef"}))
 	if _, ok := gone["cover_embedded_path"]; ok {
 		t.Fatal("旧封面文件不存在时必须清空路径")
 	}

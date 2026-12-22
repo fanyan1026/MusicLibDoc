@@ -5,6 +5,7 @@ package organize
 
 import (
 	"strings"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
@@ -29,12 +30,18 @@ type RegionConfig struct {
 // Config 是整理域的类型化配置快照：当前配置页 organize 段里规划与地区识别
 // 需要的字段已一次解析完成，业务函数不再接收整份配置 map。
 type Config struct {
-	Inbox         string
-	Root          string
-	Template      string
-	Overwrite     string
-	ReuseAlbumDir bool
-	Regions       RegionConfig
+	Inbox           string
+	Root            string
+	Template        string
+	Overwrite       string
+	ReuseAlbumDir   bool
+	DeleteSource    bool
+	AutoIngest      bool
+	AutoIngestDelay time.Duration
+	VerifyIntegrity *bool
+	FFmpegPath      string
+	FFprobePath     string
+	Regions         RegionConfig
 }
 
 // ConfigFrom 解析原始配置里的 organize 段与地区规则。
@@ -47,7 +54,22 @@ func ConfigFrom(cfg map[string]any) Config {
 		Template:      strings.TrimSpace(core.Str(org["template"])),
 		Overwrite:     strings.ToLower(strings.TrimSpace(core.Str(org["overwrite"]))),
 		ReuseAlbumDir: true,
+		DeleteSource:  core.Truthy(org["delete_source"]),
+		AutoIngest:    core.Truthy(org["auto_ingest"]),
+		FFmpegPath:    strings.TrimSpace(core.Str(org["ffmpeg_path"])),
+		FFprobePath:   strings.TrimSpace(core.Str(org["ffprobe_path"])),
 		Regions:       regionsFromConfig(cfg),
+	}
+	delaySec := int(core.NumOr(org["auto_ingest_delay"], 120))
+	if delaySec < 30 {
+		delaySec = 30
+	}
+	if delaySec > 3600 {
+		delaySec = 3600
+	}
+	c.AutoIngestDelay = time.Duration(delaySec) * time.Second
+	if v, ok := org["verify_integrity"].(bool); ok {
+		c.VerifyIntegrity = &v
 	}
 	if c.Overwrite == "" {
 		c.Overwrite = "quality"
