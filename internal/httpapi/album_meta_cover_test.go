@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 )
 
@@ -40,7 +41,7 @@ func TestAlbumMetaUpdatesOnlyRecordsRealChanges(t *testing.T) {
 		"track_no":         "1",
 	}
 	// 专辑名与库里一致、专辑艺人变了：只该记 album_artist 一项。
-	updates, cover, ovAlbum, ovArtist, fail := albumMetaUpdates(track, nil, false,
+	updates, cover, ovAlbum, ovArtist, fail := albumMetaUpdates(track, app.AlbumTrackOverride{}, false,
 		albumMetaEditReq{albumName: "旧专辑", albumArtist: "新艺人"})
 	if fail != nil {
 		t.Fatalf("不该失败：%+v", fail)
@@ -56,7 +57,7 @@ func TestAlbumMetaUpdatesOnlyRecordsRealChanges(t *testing.T) {
 	}
 
 	// 全部参数为空：一项都不该记。
-	updates, _, _, _, _ = albumMetaUpdates(track, nil, false, albumMetaEditReq{})
+	updates, _, _, _, _ = albumMetaUpdates(track, app.AlbumTrackOverride{}, false, albumMetaEditReq{})
 	if len(updates) != 0 {
 		t.Fatalf("空入参不该产生改动，实际 %+v", updates)
 	}
@@ -70,13 +71,13 @@ func TestAlbumMetaUpdatesOverrideFields(t *testing.T) {
 		"artist":           "旧歌手",
 		"track_no":         "1",
 	}
-	ov := map[string]any{
-		"title":        "新曲名",
-		"artist":       "新歌手",
-		"album":        "新专辑",
-		"album_artist": "新专辑艺人",
-		"track_no":     "2",
-		"cover_data":   coverPNGDataURL(t),
+	ov := app.AlbumTrackOverride{
+		Title:       "新曲名",
+		Artist:      "新歌手",
+		Album:       "新专辑",
+		AlbumArtist: "新专辑艺人",
+		TrackNo:     "2",
+		CoverData:   coverPNGDataURL(t),
 	}
 	updates, cover, ovAlbum, ovArtist, fail := albumMetaUpdates(track, ov, true, albumMetaEditReq{})
 	if fail != nil {
@@ -102,7 +103,7 @@ func TestAlbumMetaUpdatesOverrideFields(t *testing.T) {
 	}
 
 	// 覆盖值与库里相同：不算改动，也不能置位。
-	updates, cover, ovAlbum, ovArtist, _ = albumMetaUpdates(track, map[string]any{"album": "旧专辑"}, true, albumMetaEditReq{})
+	updates, cover, ovAlbum, ovArtist, _ = albumMetaUpdates(track, app.AlbumTrackOverride{Album: "旧专辑"}, true, albumMetaEditReq{})
 	if len(updates) != 0 || cover != nil || ovAlbum || ovArtist {
 		t.Fatalf("同值 override 不该产生改动：%+v cover=%v ov=%v/%v", updates, cover, ovAlbum, ovArtist)
 	}

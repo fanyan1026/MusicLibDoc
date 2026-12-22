@@ -9,7 +9,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 func renamedScopeIDs(ids []string, recs []model.Track) []string {
@@ -28,7 +27,7 @@ func renamedScopeIDs(ids []string, recs []model.Track) []string {
 	return out
 }
 
-func boolReq(req map[string]any, key string, def bool) bool {
+func boolReq(req RequestParams, key string, def bool) bool {
 	if b, ok := req[key].(bool); ok {
 		return b
 	}
@@ -70,17 +69,16 @@ func localTimelineMissing(t map[string]any) bool {
 	return true
 }
 
-func hasLocalActions(t map[string]any, cfg map[string]any) bool {
+func hasLocalActions(t model.Track, cfg map[string]any) bool {
 	renameOn, _ := cfg["rename_audio_with_lrc"].(bool)
-	for _, is := range scan.IssueList(t) {
-		fix := core.Str(is["fix"])
-		if fix == "" || fix == "download_lyric" {
+	for _, is := range t.Issues {
+		if is.Fix == "" || is.Fix == "download_lyric" {
 			continue
 		}
-		if b, _ := is["manual"].(bool); b {
+		if manual, _ := is.Extra["manual"].(bool); manual {
 			continue
 		}
-		if fix == "rename_audio" && !renameOn {
+		if is.Fix == "rename_audio" && !renameOn {
 			continue
 		}
 		return true

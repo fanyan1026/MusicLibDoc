@@ -10,16 +10,14 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // withStats 把一份统计挂到 cfg 的 ctx 上，返回 cfg 与读取快照的函数。
-func withStats(t *testing.T) (Obj, func() Obj) {
+func withStats(t *testing.T) (Obj, func() *RunStatsSnapshot) {
 	t.Helper()
 	cfg, done := WithCtx(Obj{}, WithRunStats(context.Background()))
 	t.Cleanup(done)
-	return cfg, func() Obj { return statsOf(ctxOf(cfg)).Snapshot() }
+	return cfg, func() *RunStatsSnapshot { return statsOf(ctxOf(cfg)).Snapshot() }
 }
 
 // cookieServer 造一个「只认空 Cookie」的服务：带 Cookie 先返回 bad，去掉后返回 200。
@@ -56,7 +54,7 @@ func TestHttpGetFallsBackToAnonymous(t *testing.T) {
 			t.Fatalf("降级后正文 = %q", body)
 		}
 		s := snap()
-		if s == nil || core.NumOr(s["no_cookie_used"], 0) != 1 {
+		if s == nil || s.NoCookieUsed != 1 {
 			t.Fatalf("应记一次空 Cookie 重试成功，快照 = %v", s)
 		}
 	}
@@ -89,7 +87,7 @@ func TestHttpGetNoCookieIfNotAuth(t *testing.T) {
 	if got := atomic.LoadInt32(&hits); got != 1 {
 		t.Fatalf("400 不该降级重试，实际请求 %d 次", got)
 	}
-	if s := snap(); s != nil && core.NumOr(s["no_cookie_used"], 0) != 0 {
+	if s := snap(); s != nil && s.NoCookieUsed != 0 {
 		t.Fatalf("不该记空 Cookie 重试：%v", s)
 	}
 }
@@ -110,7 +108,7 @@ func TestHttpGetNoCookieFallbackOn429(t *testing.T) {
 	if got := atomic.LoadInt32(&hits); got != 2 {
 		t.Fatalf("429 应只有原有两次尝试，实际 %d 次", got)
 	}
-	if s := snap(); s == nil || core.NumOr(s["rate_limit"], 0) < 1 {
+	if s := snap(); s == nil || s.RateLimit < 1 {
 		t.Fatalf("应记一次 429，快照 = %v", s)
 	}
 }

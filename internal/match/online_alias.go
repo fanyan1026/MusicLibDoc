@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -176,7 +177,7 @@ func (r *aliasSuggest) recordFailure(name string, err error) {
 	r.errs = append(r.errs, name+"："+err.Error())
 	r.errItems = append(r.errItems, Obj{
 		"error_code":   "alias_lookup_failed",
-		"error_params": core.WithDetail(map[string]any{"name": name}, err),
+		"error_params": core.WithDetail(model.NoteParams{"name": name}, err),
 		"error":        name + "：" + err.Error(),
 	})
 }
@@ -207,7 +208,7 @@ func (r *aliasSuggest) output() Obj {
 		"error_items": r.errItems,
 		"note":        note,
 		"note_code":   noteCode,
-		"note_params": map[string]any{
+		"note_params": model.NoteParams{
 			"finished": r.finished, "total": len(r.locals), "matched": len(r.results),
 			"suggested": len(suggestions), "failed": r.failed, "timed_out": r.ctx.Err() != nil,
 		},

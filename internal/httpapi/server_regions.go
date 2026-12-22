@@ -300,9 +300,9 @@ func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 	}
 	artist, cat, key, code, msg := parseRegionManual(body)
 	if code != "" {
-		var params map[string]any
+		var params model.NoteParams
 		if code == "region_category_invalid" {
-			params = map[string]any{"max": 40}
+			params = model.NoteParams{"max": 40}
 		}
 		WriteErrC(w, 400, code, msg, params)
 		return

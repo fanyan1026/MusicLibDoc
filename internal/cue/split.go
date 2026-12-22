@@ -20,6 +20,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -117,7 +118,7 @@ func checkSplitTargets(sh *Sheet, outDir string, opt SplitOptions) error {
 			if n, ok := seen[low]; ok {
 				return core.NewAppError("cue_target_duplicate",
 					fmt.Sprintf("批内目标文件重名（第 %d 轨与第 %d 轨都输出 %s），已整批拒绝", n, sh.Tracks[i].No, name),
-					map[string]any{"first": n, "second": sh.Tracks[i].No, "file": name})
+					model.NoteParams{"first": n, "second": sh.Tracks[i].No, "file": name})
 			}
 			seen[low] = sh.Tracks[i].No
 			if opt.Overwrite || opt.Resume {
@@ -127,7 +128,7 @@ func checkSplitTargets(sh *Sheet, outDir string, opt SplitOptions) error {
 			if _, err := os.Stat(dst); err == nil {
 				return core.NewAppError("cue_target_exists",
 					"目标文件已存在，未覆盖（确认要重新切分请开启覆盖）："+filepath.Base(dst),
-					map[string]any{"file": filepath.Base(dst)})
+					model.NoteParams{"file": filepath.Base(dst)})
 			}
 		}
 	}

@@ -164,12 +164,12 @@ func TestTracksTagsEditIsPostOnly(t *testing.T) {
 func TestSelectTagEditTargetsRespectsSelectedIDsAndDirBoundary(t *testing.T) {
 	sep := string(filepath.Separator)
 	dir := filepath.Join(string(sep), "music", "albumA")
-	all := []map[string]any{
-		{"id": "t1", "album_dir": dir},                                             // 目录内，选中
-		{"id": "t2", "album_dir": filepath.Join(dir, "CD1")},                       // 子目录，选中
-		{"id": "t3", "album_dir": filepath.Join(string(sep), "music", "albumB")},   // 其它目录，即使 id 被伪造也不能写
-		{"id": "t4", "album_dir": filepath.Join(string(sep), "music", "albumA-2")}, // 前缀同名，边界外
-		{"id": "t5", "album_dir": ""},                                              // 无目录
+	all := []model.Track{
+		{ID: "t1", AlbumDir: dir},                                             // 目录内，选中
+		{ID: "t2", AlbumDir: filepath.Join(dir, "CD1")},                       // 子目录，选中
+		{ID: "t3", AlbumDir: filepath.Join(string(sep), "music", "albumB")},   // 其它目录，即使 id 被伪造也不能写
+		{ID: "t4", AlbumDir: filepath.Join(string(sep), "music", "albumA-2")}, // 前缀同名，边界外
+		{ID: "t5", AlbumDir: ""},                                              // 无目录
 	}
 	idSet := map[string]bool{"t1": true, "t2": true, "t3": true, "t5": true} // t3 伪造混入
 	got := selectTagEditTargets(all, dir, idSet)
@@ -177,9 +177,8 @@ func TestSelectTagEditTargetsRespectsSelectedIDsAndDirBoundary(t *testing.T) {
 		t.Fatalf("勾选过滤后应有 2 首（t1/t2），实际 %d 首：%v", len(got), got)
 	}
 	for _, rec := range got {
-		id := core.Str(rec["id"])
-		if id != "t1" && id != "t2" {
-			t.Fatalf("越界曲目 %s 不应入选", id)
+		if rec.ID != "t1" && rec.ID != "t2" {
+			t.Fatalf("越界曲目 %s 不应入选", rec.ID)
 		}
 	}
 	// 不传 ids：整目录（含子目录），仍受边界约束。
@@ -249,20 +248,20 @@ func TestTrimSessionsCapsAtLimit(t *testing.T) {
 func TestSelectTagEditTargetsFallsBackToPathParent(t *testing.T) {
 	sep := string(filepath.Separator)
 	dir := filepath.Join(string(sep), "music", "albumA")
-	all := []map[string]any{
+	all := []model.Track{
 		// 无 album_dir，path 兜底命中
-		{"id": "t1", "album_dir": "", "path": filepath.Join(dir, "01 song.flac")},
+		{ID: "t1", Path: filepath.Join(dir, "01 song.flac")},
 		// 正常命中
-		{"id": "t2", "album_dir": dir},
+		{ID: "t2", AlbumDir: dir},
 		// 兜底后在别的目录
-		{"id": "t3", "album_dir": "", "path": filepath.Join(string(sep), "music", "albumB", "x.mp3")},
+		{ID: "t3", Path: filepath.Join(string(sep), "music", "albumB", "x.mp3")},
 		// 两处都没有，跳过
-		{"id": "t4", "album_dir": "", "path": ""},
+		{ID: "t4"},
 	}
 	got := selectTagEditTargets(all, dir, nil)
 	ids := map[string]bool{}
 	for _, rec := range got {
-		ids[core.Str(rec["id"])] = true
+		ids[rec.ID] = true
 	}
 	if !ids["t1"] || !ids["t2"] || ids["t3"] || ids["t4"] {
 		t.Fatalf("path 兜底选择结果不符，期望 t1/t2 命中，实际 %v", ids)

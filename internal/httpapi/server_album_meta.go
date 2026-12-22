@@ -19,7 +19,7 @@ type albumMetaEditReq struct {
 	albumName   string
 	albumArtist string
 	albumTracks []model.Track
-	overrides   map[string]map[string]any
+	overrides   map[string]app.AlbumTrackOverride
 	dryRun      bool
 }
 
@@ -29,17 +29,6 @@ type albumMetaEditResponse struct {
 	Failed     []string                 `json:"failed"`
 	ErrorItems []app.TagEditFailureItem `json:"error_items"`
 	DryRun     bool                     `json:"dry_run"`
-}
-
-// albumMetaEditResult 汇总逐曲目写入的结果。
-type albumMetaEditResult struct {
-	recs            []map[string]any
-	bases           []map[string]any
-	failed          []string
-	failedItems     []app.TagEditFailureItem
-	tagsChanged     bool
-	ovAlbumChanged  bool
-	ovArtistChanged bool
 }
 
 func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
@@ -106,25 +95,20 @@ func decodeAlbumMetaEdit(w http.ResponseWriter, body RequestBody, repo library.T
 		return req, false
 	}
 	// 单曲级覆盖：只改用户明确提交的曲目，未提交的曲目保持原样。
-	req.overrides = map[string]map[string]any{}
+	req.overrides = map[string]app.AlbumTrackOverride{}
 	if raw, ok := body["tracks"].([]interface{}); ok {
 		for _, x := range raw {
 			m, _ := x.(map[string]interface{})
 			if id := core.Str(m["id"]); id != "" {
-				req.overrides[id] = map[string]any(m)
+				req.overrides[id] = app.AlbumTrackOverride{
+					Title: core.Str(m["title"]), Artist: core.Str(m["artist"]),
+					Album: core.Str(m["album"]), AlbumArtist: core.Str(m["album_artist"]),
+					TrackNo: core.Str(m["track_no"]), CoverData: core.Str(m["cover_data"]),
+				}
 			}
 		}
 	}
 	return req, true
-}
-
-// toAppAlbumOverride 把 HTTP 单曲覆盖字段转成 app 类型。
-func toAppAlbumOverride(ov map[string]any) app.AlbumTrackOverride {
-	return app.AlbumTrackOverride{
-		Title: core.Str(ov["title"]), Artist: core.Str(ov["artist"]),
-		Album: core.Str(ov["album"]), AlbumArtist: core.Str(ov["album_artist"]),
-		TrackNo: core.Str(ov["track_no"]), CoverData: core.Str(ov["cover_data"]),
-	}
 }
 
 func albumMetaSaveOptions(body RequestBody) app.AlbumMetaSaveOptions {
@@ -137,20 +121,9 @@ func albumMetaSaveOptions(body RequestBody) app.AlbumMetaSaveOptions {
 
 // toAppAlbumMeta 把 HTTP 解析后的本地请求转成 app 命令参数。
 func toAppAlbumMeta(req albumMetaEditReq) app.AlbumMetaEditRequest {
-	overrides := make(map[string]app.AlbumTrackOverride, len(req.overrides))
-	for id, ov := range req.overrides {
-		overrides[id] = toAppAlbumOverride(ov)
-	}
 	return app.AlbumMetaEditRequest{
 		AlbumID: req.albumID, AlbumName: req.albumName, AlbumArtist: req.albumArtist,
-		AlbumTracks: req.albumTracks, Overrides: overrides, DryRun: req.dryRun,
-	}
-}
-
-func toAppAlbumMetaResult(res albumMetaEditResult) app.AlbumMetaEditResult {
-	return app.AlbumMetaEditResult{
-		Recs: model.TracksFromObj(res.recs), Bases: model.TracksFromObj(res.bases), Failed: res.failed, FailedItems: res.failedItems,
-		TagsChanged: res.tagsChanged, OvAlbumChanged: res.ovAlbumChanged, OvArtistChanged: res.ovArtistChanged,
+		AlbumTracks: req.albumTracks, Overrides: req.overrides, DryRun: req.dryRun,
 	}
 }
 
@@ -159,8 +132,8 @@ func decodeCoverRaw(raw string) ([]byte, *tagEditFail) {
 	return b, toLocalTagFail(fail)
 }
 
-func albumMetaUpdates(t map[string]any, ov map[string]any, hasOv bool, req albumMetaEditReq) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *tagEditFail) {
-	updates, cover, ovAlbum, ovArtist, failApp := app.AlbumMetaUpdates(model.TrackFromObj(t), toAppAlbumOverride(ov), hasOv, toAppAlbumMeta(req))
+func albumMetaUpdates(t map[string]any, ov app.AlbumTrackOverride, hasOv bool, req albumMetaEditReq) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *tagEditFail) {
+	updates, cover, ovAlbum, ovArtist, failApp := app.AlbumMetaUpdates(model.TrackFromObj(t), ov, hasOv, toAppAlbumMeta(req))
 	return updates, cover, ovAlbum, ovArtist, toLocalTagFail(failApp)
 }
 
@@ -174,6 +147,6 @@ func applyAlbumTagLock(meta map[string]any, body RequestBody) bool {
 	return app.ApplyAlbumTagLock(meta, &locked)
 }
 
-func applyOverrideMetaFallback(meta map[string]any, req albumMetaEditReq, res albumMetaEditResult, targetMetaID string) {
-	app.ApplyOverrideMetaFallback(meta, toAppAlbumMeta(req), toAppAlbumMetaResult(res), targetMetaID)
+func applyOverrideMetaFallback(meta map[string]any, req albumMetaEditReq, res app.AlbumMetaEditResult, targetMetaID string) {
+	app.ApplyOverrideMetaFallback(meta, toAppAlbumMeta(req), res, targetMetaID)
 }

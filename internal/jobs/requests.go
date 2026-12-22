@@ -217,8 +217,15 @@ func autoRequestFromRaw(raw RequestParams) AutoRequest {
 	req.AlbumMatch = boolOption(raw, "album_match")
 	req.Instrumental = boolOption(raw, "instrumental")
 	req.FillMeta = boolOption(raw, "fill_meta")
-	if params, ok := raw["title_params"].(map[string]any); ok && len(params) > 0 {
-		if encoded, err := json.Marshal(params); err == nil {
+	var titleParams model.NoteParams
+	switch params := raw["title_params"].(type) {
+	case map[string]any:
+		titleParams = model.NoteParams(params)
+	case model.NoteParams:
+		titleParams = params
+	}
+	if len(titleParams) > 0 {
+		if encoded, err := json.Marshal(titleParams); err == nil {
 			req.TitleParams = encoded
 		}
 	}
@@ -291,11 +298,11 @@ func autoTitleParams(params model.NoteParams) json.RawMessage {
 	return encoded
 }
 
-func decodeRawObject(raw json.RawMessage) map[string]any {
+func decodeRawObject(raw json.RawMessage) model.NoteParams {
 	if len(raw) == 0 {
 		return nil
 	}
-	var out map[string]any
+	var out model.NoteParams
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil
 	}

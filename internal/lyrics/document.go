@@ -47,10 +47,22 @@ type OffsetRange struct {
 	MaxKnown bool
 }
 
+// PlayLine 是播放器/编辑器使用的一行歌词：时间戳（秒）与文本。
+type PlayLine struct {
+	T    float64 `json:"t"`
+	Text string  `json:"text"`
+}
+
+// BadLineSample 是坏行样例：行号从 1 开始。
+type BadLineSample struct {
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
 // Summary 是播放器/编辑器需要的 LRC 摘要。
 type Summary struct {
-	Lines       []interface{}
-	Plain       []interface{}
+	Lines       []PlayLine
+	Plain       []PlayLine
 	LineCount   int
 	Encoding    string
 	Raw         string
@@ -63,9 +75,9 @@ type Summary struct {
 // Summarize 把文本解析成播放器需要的行、原文预览、元信息和可调区间。
 func Summarize(doc Document, duration float64) Summary {
 	parsed := core.ParseText(doc.Text)
-	plain := make([]interface{}, 0, len(parsed.Entries))
+	plain := make([]PlayLine, 0, len(parsed.Entries))
 	for _, e := range parsed.Entries {
-		plain = append(plain, map[string]any{"t": e.Start, "text": e.Text})
+		plain = append(plain, PlayLine{T: e.Start, Text: e.Text})
 	}
 	lines := MergeSameTimeForPlay(parsed.Entries)
 	meta := make(map[string]string, len(parsed.Meta))
@@ -86,16 +98,16 @@ func Summarize(doc Document, duration float64) Summary {
 }
 
 // BadLineStats 统计含替换字符（U+FFFD）的行数，并保留前 maxSamples 条样例。
-func BadLineStats(text string, maxSamples int) (int, []interface{}) {
+func BadLineStats(text string, maxSamples int) (int, []BadLineSample) {
 	bad := 0
-	var samples []interface{}
+	var samples []BadLineSample
 	for i, ln := range strings.Split(text, "\n") {
 		if !strings.ContainsRune(ln, '\ufffd') {
 			continue
 		}
 		bad++
 		if maxSamples > 0 && len(samples) < maxSamples {
-			samples = append(samples, map[string]any{"line": i + 1, "text": ln})
+			samples = append(samples, BadLineSample{Line: i + 1, Text: ln})
 		}
 	}
 	return bad, samples
@@ -114,10 +126,10 @@ func RawPreview(text string, maxRunes int) string {
 }
 
 // BilingualCount 统计合并后的双语行数量。
-func BilingualCount(lines []interface{}) int {
+func BilingualCount(lines []PlayLine) int {
 	n := 0
 	for _, l := range lines {
-		if o, ok := l.(map[string]any); ok && strings.Contains(core.Str(o["text"]), "\n") {
+		if strings.Contains(l.Text, "\n") {
 			n++
 		}
 	}
@@ -125,8 +137,8 @@ func BilingualCount(lines []interface{}) int {
 }
 
 // MergeSameTimeForPlay 把同一时间戳的连续两行并成一条多行文本（英文在上、中文在下）。
-func MergeSameTimeForPlay(entries []core.Entry) []interface{} {
-	var out []interface{}
+func MergeSameTimeForPlay(entries []core.Entry) []PlayLine {
+	var out []PlayLine
 	i := 0
 	for i < len(entries) {
 		e := entries[i]
@@ -137,7 +149,7 @@ func MergeSameTimeForPlay(entries []core.Entry) []interface{} {
 		} else {
 			i++
 		}
-		out = append(out, map[string]any{"t": e.Start, "text": text})
+		out = append(out, PlayLine{T: e.Start, Text: text})
 	}
 	return out
 }

@@ -35,8 +35,8 @@ type lyricsPlayInfoView struct {
 }
 
 type lyricsResponse struct {
-	Lines       []interface{}         `json:"lines"`
-	Plain       []interface{}         `json:"plain"`
+	Lines       []lyrics.PlayLine     `json:"lines"`
+	Plain       []lyrics.PlayLine     `json:"plain"`
 	Encoding    string                `json:"encoding"`
 	Raw         string                `json:"raw"`
 	Bilingual   int                   `json:"bilingual"`
@@ -128,9 +128,9 @@ type lrcInfoView struct {
 }
 
 type lrcStatsView struct {
-	Lines      int           `json:"lines"`
-	BadLines   int           `json:"bad_lines"`
-	BadSamples []interface{} `json:"bad_samples"`
+	Lines      int                    `json:"lines"`
+	BadLines   int                    `json:"bad_lines"`
+	BadSamples []lyrics.BadLineSample `json:"bad_samples"`
 }
 
 type lyricsTrackNameView struct {
@@ -361,7 +361,7 @@ func writeOffsetCheckError(w http.ResponseWriter, check lyrics.OffsetCheck, offs
 	minLabel, maxLabel := lyrics.OffsetLabel(check.MinMS), lyrics.OffsetLabel(check.MaxMS)
 	WriteErrC(w, 400, "lyrics_offset_infeasible",
 		fmt.Sprintf("偏移超出可调范围（%s ~ %s）", minLabel, maxLabel),
-		map[string]any{"min": minLabel, "max": maxLabel, "min_ms": check.MinMS, "max_ms": check.MaxMS,
+		model.NoteParams{"min": minLabel, "max": maxLabel, "min_ms": check.MinMS, "max_ms": check.MaxMS,
 			"max_known": check.UpperKnown, "offset_ms": offsetMS})
 }
 

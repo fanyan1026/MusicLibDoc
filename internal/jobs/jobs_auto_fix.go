@@ -36,7 +36,7 @@ func (a *autoRun) fixSource() []model.Track {
 func (a *autoRun) fixTargets(src []model.Track) []string {
 	var targets []string
 	for _, t := range src {
-		if a.inScopeTrack(t) && hasLocalActions(t.Obj(), a.cfg) {
+		if a.inScopeTrack(t) && hasLocalActions(t, a.cfg) {
 			targets = append(targets, t.ID)
 		}
 	}

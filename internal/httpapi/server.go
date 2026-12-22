@@ -42,19 +42,17 @@ func tagEditCoverIntent(body RequestBody, cover []byte, dryRun bool) bool {
 	return len(cover) > 0 || (dryRun && core.Truthy(body["has_cover"]))
 }
 
-func selectTagEditTargets(all []map[string]any, dirNorm string, idSet map[string]bool) []map[string]any {
-	var targets []map[string]any
+func selectTagEditTargets(all []model.Track, dirNorm string, idSet map[string]bool) []model.Track {
+	var targets []model.Track
 	for _, t := range all {
-		if idSet != nil && !idSet[core.Str(t["id"])] {
+		if idSet != nil && !idSet[t.ID] {
 			continue
 		}
 		// 与前端 buildDirTree/tracksInDir 同一套兜底：album_dir 为空的老曲目
 		// 用 path 父目录归属目录，否则树里可见、列表和批量写永远选不中。
-		ad := core.Str(t["album_dir"])
-		if ad == "" {
-			if p := core.Str(t["path"]); p != "" {
-				ad = filepath.Dir(p)
-			}
+		ad := t.AlbumDir
+		if ad == "" && t.Path != "" {
+			ad = filepath.Dir(t.Path)
 		}
 		if ad == "" {
 			continue

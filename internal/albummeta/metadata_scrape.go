@@ -239,7 +239,7 @@ func (s *tagScrape) precheck(rec Obj, updates map[string]string, cover []byte) {
 		s.covers++
 	}
 	if s.j != nil {
-		s.j.LogP("info", core.Str(rec["name"])+"：预检可写标签/封面", "tag_scrape_precheck", map[string]any{"name": core.Str(rec["name"])})
+		s.j.LogP("info", core.Str(rec["name"])+"：预检可写标签/封面", "tag_scrape_precheck", model.NoteParams{"name": core.Str(rec["name"])})
 	}
 }
 
@@ -248,8 +248,7 @@ func (s *tagScrape) precheck(rec Obj, updates map[string]string, cover []byte) {
 func (s *tagScrape) write(rec Obj, updates map[string]string, cover []byte) bool {
 	if err := media.WriteAudioTagsWithCover(core.Str(rec["path"]), updates, cover, nil, false); err != nil {
 		if s.j != nil {
-			s.j.LogP("warn", fmt.Sprintf("%s · 写标签/封面失败：%s", core.Str(rec["name"]), err.Error()), "tag_scrape_write_failed",
-				map[string]any{"name": core.Str(rec["name"]), "detail": err.Error()})
+			s.j.LogP("warn", fmt.Sprintf("%s · 写标签/封面失败：%s", core.Str(rec["name"]), err.Error()), "tag_scrape_write_failed", model.NoteParams{"name": core.Str(rec["name"]), "detail": err.Error()})
 		}
 		return false
 	}
@@ -294,7 +293,7 @@ func (s *tagScrape) flush() {
 		s.saveFailed += len(s.pending)
 		if s.j != nil {
 			s.j.LogP("error", fmt.Sprintf("标签刮削：%d 首曲库保存失败：%s", len(s.pending), err.Error()), "tag_scrape_db_save_failed",
-				map[string]any{"n": len(s.pending), "detail": err.Error()})
+				model.NoteParams{"n": len(s.pending), "detail": err.Error()})
 		}
 	} else {
 		for _, p := range s.pending {

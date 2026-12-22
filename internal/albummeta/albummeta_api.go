@@ -529,7 +529,7 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 			failed[aid] = fmt.Sprintf("平台未找到匹配专辑（线索「%s / %s」）", artist, album)
 			failedItems[aid] = Obj{
 				"error_code":   "album_resolve_not_found",
-				"error_params": map[string]any{"artist": artist, "album": album},
+				"error_params": model.NoteParams{"artist": artist, "album": album},
 				"error":        failed[aid],
 			}
 			continue

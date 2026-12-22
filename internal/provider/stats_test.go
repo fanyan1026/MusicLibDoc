@@ -6,8 +6,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestRunStatsSnapshotEmpty(t *testing.T) {
@@ -33,15 +31,14 @@ func TestRunStatsCountsBySource(t *testing.T) {
 	if snap == nil {
 		t.Fatalf("有计数时不该返回 nil")
 	}
-	src, _ := snap["sources"].(Obj)
-	s, _ := src["网易云"].(Obj)
-	if core.NumOr(s["search"], 0) != 2 || core.NumOr(s["search_empty"], 0) != 1 {
+	s := snap.Sources["网易云"]
+	if s.Search != 2 || s.SearchEmpty != 1 {
 		t.Fatalf("检索计数不对：%v", s)
 	}
-	if core.NumOr(s["lyric_fail"], 0) != 1 || core.NumOr(s["lyric_empty"], 0) != 1 {
+	if s.LyricFail != 1 || s.LyricEmpty != 1 {
 		t.Fatalf("取词计数不对：%v", s)
 	}
-	if core.NumOr(snap["rate_limit"], 0) != 1 || core.NumOr(snap["no_cookie_used"], 0) != 1 {
+	if snap.RateLimit != 1 || snap.NoCookieUsed != 1 {
 		t.Fatalf("全局计数不对：%v", snap)
 	}
 	if got := statsOf(ctx).Total(); got != 7 {
@@ -77,10 +74,9 @@ func TestEnsureLyricExCountsSuccessQuiet(t *testing.T) {
 		c := &Candidate{Source: "网易云", ID: id}
 		EnsureLyricEx(cfg, c)
 	}
-	src, _ := statsOf(ctx).Snapshot()["sources"].(Obj)
-	s, _ := src["网易云"].(Obj)
+	s := statsOf(ctx).Snapshot().Sources["网易云"]
 	// 两首正常取到不该出现在计数里，应只剩 1 次空正文 + 1 次报错。
-	if core.NumOr(s["lyric_fail"], 0) != 1 || core.NumOr(s["lyric_empty"], 0) != 1 {
+	if s.LyricFail != 1 || s.LyricEmpty != 1 {
 		t.Fatalf("成功取词被误记：%v", s)
 	}
 }

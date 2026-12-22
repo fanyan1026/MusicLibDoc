@@ -152,7 +152,7 @@ func (l *Ledger) load() error {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
-		return core.NewDetailError("intake_read_failed", err, map[string]any{"detail": err.Error()})
+		return core.NewDetailError("intake_read_failed", err, model.NoteParams{"detail": err.Error()})
 	}
 	var doc struct {
 		Entries []Entry `json:"entries"`
@@ -162,7 +162,7 @@ func (l *Ledger) load() error {
 		// 否则后续保存会直接覆盖损坏原文件，原始数据无法再恢复。
 		bak := l.path() + ".corrupt-" + newID()
 		if rerr := os.Rename(l.path(), bak); rerr != nil {
-			return core.NewDetailError("intake_corrupt_backup_failed", rerr, map[string]any{"detail": rerr.Error()})
+			return core.NewDetailError("intake_corrupt_backup_failed", rerr, model.NoteParams{"detail": rerr.Error()})
 		}
 		return nil
 	}
@@ -176,7 +176,7 @@ func (l *Ledger) saveLocked() error {
 		return nil
 	}
 	if err := os.MkdirAll(l.dir, 0o755); err != nil { // #nosec G301 -- 账本目录沿用音乐库权限
-		return core.NewDetailError("intake_dir_create_failed", err, map[string]any{"detail": err.Error()})
+		return core.NewDetailError("intake_dir_create_failed", err, model.NoteParams{"detail": err.Error()})
 	}
 	if len(l.entries) > maxEntries {
 		l.entries = trimEntries(l.entries)
@@ -186,12 +186,12 @@ func (l *Ledger) saveLocked() error {
 	}{Entries: l.entries}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return core.NewDetailError("intake_marshal_failed", err, map[string]any{"detail": err.Error()})
+		return core.NewDetailError("intake_marshal_failed", err, model.NoteParams{"detail": err.Error()})
 	}
 	// AtomicWriteMode 负责唯一临时文件、文件 fsync、close、保留属主、rename
 	// 和目录 fsync，避免固定 .tmp 名竞争与掉电后留下空账本。
 	if err := store.AtomicWriteMode(l.path(), string(raw), 0o644); err != nil {
-		return core.NewDetailError("intake_write_failed", err, map[string]any{"detail": err.Error()})
+		return core.NewDetailError("intake_write_failed", err, model.NoteParams{"detail": err.Error()})
 	}
 	return nil
 }
@@ -370,7 +370,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 		}
 		e.Dst = newPath
 		e.Note = note
-		e.NoteParts = []NotePart{{Text: note, Code: "intake_note_relocated", Params: map[string]any{"name": filepath.Base(newPath)}}}
+		e.NoteParts = []NotePart{{Text: note, Code: "intake_note_relocated", Params: model.NoteParams{"name": filepath.Base(newPath)}}}
 		hit = true
 	}
 	if !hit {

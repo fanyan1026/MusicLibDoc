@@ -196,22 +196,22 @@ func TestItoaAndMathRound(t *testing.T) {
 func TestHasLocalActions(t *testing.T) {
 	cases := []struct {
 		name   string
-		track  map[string]any
+		track  model.Track
 		cfg    map[string]any
 		expect bool
 	}{
-		{"下载歌词不算本地动作", map[string]any{"issues": []interface{}{map[string]any{"fix": "download_lyric"}}}, map[string]any{}, false},
-		{"没有 fix 字段跳过", map[string]any{"issues": []interface{}{map[string]any{"fix": ""}}}, map[string]any{}, false},
-		{"手工标记跳过", map[string]any{"issues": []interface{}{map[string]any{"fix": "rename_lrc", "manual": true}}}, map[string]any{}, false},
-		{"改名音频但未开开关", map[string]any{"issues": []interface{}{map[string]any{"fix": "rename_audio"}}}, map[string]any{}, false},
+		{"下载歌词不算本地动作", model.Track{Issues: []model.Issue{{Fix: "download_lyric"}}}, map[string]any{}, false},
+		{"没有 fix 字段跳过", model.Track{Issues: []model.Issue{{Fix: ""}}}, map[string]any{}, false},
+		{"手工标记跳过", model.Track{Issues: []model.Issue{{Fix: "rename_lrc", Extra: map[string]any{"manual": true}}}}, map[string]any{}, false},
+		{"改名音频但未开开关", model.Track{Issues: []model.Issue{{Fix: "rename_audio"}}}, map[string]any{}, false},
 		{
 			"改名音频且开了开关",
-			map[string]any{"issues": []interface{}{map[string]any{"fix": "rename_audio"}}},
+			model.Track{Issues: []model.Issue{{Fix: "rename_audio"}}},
 			map[string]any{"rename_audio_with_lrc": true},
 			true,
 		},
-		{"其它本地动作", map[string]any{"issues": []interface{}{map[string]any{"fix": "standardize_bilingual"}}}, map[string]any{}, true},
-		{"没有 issues", map[string]any{}, map[string]any{}, false},
+		{"其它本地动作", model.Track{Issues: []model.Issue{{Fix: "standardize_bilingual"}}}, map[string]any{}, true},
+		{"没有 issues", model.Track{}, map[string]any{}, false},
 	}
 	for _, c := range cases {
 		if got := hasLocalActions(c.track, c.cfg); got != c.expect {

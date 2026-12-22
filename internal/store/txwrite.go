@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 会派生事务状态后缀的明细码。门禁会读这两个声明，断言每个
@@ -57,7 +58,7 @@ func withTxResult(err error, restored, deleted bool) error {
 	if !ok {
 		return err
 	}
-	params := map[string]any{}
+	params := model.NoteParams{}
 	for k, v := range de.Params {
 		params[k] = v
 	}

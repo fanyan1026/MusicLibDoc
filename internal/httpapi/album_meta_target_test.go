@@ -6,6 +6,7 @@ package httpapi
 import (
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -97,13 +98,13 @@ func TestApplyAlbumTagLockStates(t *testing.T) {
 func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 	meta := map[string]any{"id": "keep"}
 	req := albumMetaEditReq{} // body 级参数为空，只有单曲 override 改了专辑名/艺人
-	res := albumMetaEditResult{
-		recs: []map[string]any{
-			{"album_id": "new", "album_name": "新专辑", "album_artist": "新艺人"},
-			{"album_id": "other", "album_name": "别的专辑"},
+	res := app.AlbumMetaEditResult{
+		Recs: []model.Track{
+			{AlbumID: "new", Extra: map[string]any{"album_name": "新专辑"}, AlbumArtist: "新艺人"},
+			{AlbumID: "other", Extra: map[string]any{"album_name": "别的专辑"}},
 		},
-		ovAlbumChanged:  true,
-		ovArtistChanged: true,
+		OvAlbumChanged:  true,
+		OvArtistChanged: true,
 	}
 	applyOverrideMetaFallback(meta, req, res, "new")
 	if meta["name"] != "新专辑" || meta["artist"] != "新艺人" {
@@ -126,9 +127,9 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 
 	// 目标专辑里没有匹配置信字段时保持空，不能把别的卡名字混进来。
 	meta = map[string]any{}
-	applyOverrideMetaFallback(meta, albumMetaEditReq{}, albumMetaEditResult{
-		recs:           []map[string]any{{"album_id": "new"}},
-		ovAlbumChanged: true,
+	applyOverrideMetaFallback(meta, albumMetaEditReq{}, app.AlbumMetaEditResult{
+		Recs:           []model.Track{{AlbumID: "new"}},
+		OvAlbumChanged: true,
 	}, "new")
 	if _, ok := meta["name"]; ok {
 		t.Fatalf("目标卡没有 album_name 时不该写入：%v", meta)

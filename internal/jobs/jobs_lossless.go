@@ -385,12 +385,10 @@ func verdictInfo(v lossless.Verdict, sig string) losslessInfo {
 	}
 }
 
-// toObj 转成可入库的 map。字段名用 snake_case，与 JSON 输出、前端读取保持一致。
-func (v losslessInfo) toObj() map[string]any {
-	reasons := make([]interface{}, 0, len(v.Reasons))
-	for _, r := range v.Reasons {
-		reasons = append(reasons, r)
-	}
+// toObj 转成可入库的类型化参数。字段名用 snake_case，与 JSON 输出、前端读取保持一致。
+func (v losslessInfo) toObj() model.NoteParams {
+	reasons := make([]string, 0, len(v.Reasons))
+	reasons = append(reasons, v.Reasons...)
 	return model.NoteParams{
 		"level":       v.Level,
 		"cutoff_hz":   v.CutoffHz,
@@ -409,8 +407,13 @@ func (v losslessInfo) toObj() map[string]any {
 }
 
 func losslessInfoFromObj(raw any) (losslessInfo, bool) {
-	m, ok := raw.(map[string]any)
-	if !ok {
+	var m map[string]any
+	switch x := raw.(type) {
+	case map[string]any:
+		m = x
+	case model.NoteParams:
+		m = x
+	default:
 		return losslessInfo{}, false
 	}
 	return losslessInfo{

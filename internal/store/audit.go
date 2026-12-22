@@ -39,17 +39,19 @@ func AppendAudit(action, actionCode, target, user string, status int, detail str
 		return nil
 	}
 	now := time.Now()
-	entry := map[string]any{
-		"time":   now.Format("2006-01-02 15:04:05"),
-		"unix":   now.Unix(),
-		"action": action,
-		"target": target,
-		"user":   user,
-		"status": status,
-		"detail": detail,
-	}
-	if actionCode != "" {
-		entry["action_code"] = actionCode
+	entry := struct {
+		Time       string `json:"time"`
+		Unix       int64  `json:"unix"`
+		Action     string `json:"action"`
+		ActionCode string `json:"action_code,omitempty"`
+		Target     string `json:"target"`
+		User       string `json:"user"`
+		Status     int    `json:"status"`
+		Detail     string `json:"detail"`
+	}{
+		Time: now.Format("2006-01-02 15:04:05"), Unix: now.Unix(),
+		Action: action, ActionCode: actionCode, Target: target,
+		User: user, Status: status, Detail: detail,
 	}
 	b, err := json.Marshal(entry)
 	if err != nil {

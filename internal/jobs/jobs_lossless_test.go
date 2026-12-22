@@ -94,7 +94,7 @@ func TestVerdictObjShape(t *testing.T) {
 	if parsed, ok := losslessInfoFromObj(obj); !ok || parsed.Level != "fake" || parsed.CutoffHz != 19811.4 || parsed.Sig != "123-456" || !parsed.hasReason(lossless.ReasonCliff) {
 		t.Fatalf("存储结构往返丢失字段：%+v", parsed)
 	}
-	if rs, ok := obj["reasons"].([]interface{}); !ok || len(rs) != 1 {
+	if rs, ok := obj["reasons"].([]string); !ok || len(rs) != 1 {
 		t.Fatalf("reasons 应为切片：%v", obj["reasons"])
 	}
 	noCut := verdictInfo(lossless.Verdict{Level: lossless.LevelOK, CutoffHz: -1}, "x").toObj()

@@ -55,17 +55,17 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 	if len(out) != 4 {
 		t.Fatalf("同时间戳两两合并后应有 4 条：%v", out)
 	}
-	first := out[0].(map[string]any)
-	if core.Str(first["text"]) != "English\n中文" {
-		t.Fatalf("同时间戳应拼成多行、英文在上：%q", first["text"])
+	first := out[0]
+	if first.Text != "English\n中文" {
+		t.Fatalf("同时间戳应拼成多行、英文在上：%q", first.Text)
 	}
-	if core.NumOr(first["t"], 0) != 1.0 {
-		t.Fatalf("时间戳错误：%v", first["t"])
+	if first.T != 1.0 {
+		t.Fatalf("时间戳错误：%v", first.T)
 	}
 	// 三条同时间戳：只合并前两条，第三条单独成行（与老版一致）
-	last := out[3].(map[string]any)
-	if core.Str(last["text"]) != "C" {
-		t.Fatalf("第三条应单独一行：%q", last["text"])
+	last := out[3]
+	if last.Text != "C" {
+		t.Fatalf("第三条应单独一行：%q", last.Text)
 	}
 	if got := lyrics.MergeSameTimeForPlay(nil); len(got) != 0 {
 		t.Fatalf("空输入应返回空：%v", got)

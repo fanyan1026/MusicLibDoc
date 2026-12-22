@@ -41,9 +41,9 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}, cacheControl stri
 	body, err := encodeJSONBody(v)
 	if err != nil {
 		code = http.StatusInternalServerError
-		body, _ = encodeJSONBody(map[string]any{
-			"ok": false, "error": "响应序列化失败", "message": "响应序列化失败：" + err.Error(),
-			"code": "response_encode_failed", "params": core.DetailTextParams(err.Error()),
+		body, _ = encodeJSONBody(errorResponse{
+			OK: false, Error: "响应序列化失败", Message: "响应序列化失败：" + err.Error(),
+			Code: "response_encode_failed", Params: core.DetailTextParams(err.Error()),
 		})
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -180,11 +180,20 @@ func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v inte
 // cachePrivateNoCache 只允许浏览器（单用户）缓存，且每次使用前必须回源验证。
 const cachePrivateNoCache = "private, no-cache"
 
+// errorResponse 是统一错误响应体。params 仅在确实有内容时输出，保持旧协议。
+type errorResponse struct {
+	OK      bool   `json:"ok"`
+	Error   string `json:"error"`
+	Message string `json:"message"`
+	Code    string `json:"code"`
+	Params  any    `json:"params,omitempty"`
+}
+
 // WriteErrC 在保留中文 error/message 兼容字段的同时给出稳定 code 和参数，
 // 前端据此做本地化；老客户端仍可直接显示中文兜底。
 // 所有错误响应都必须带 code；不再提供只写中文的 WriteErr，避免新代码绕过本地化。
 func WriteErrC(w http.ResponseWriter, status int, code, msg string, params any) {
-	v := map[string]any{"ok": false, "error": msg, "message": msg, "code": code}
+	resp := errorResponse{OK: false, Error: msg, Message: msg, Code: code}
 	switch p := params.(type) {
 	case nil:
 	case app.TagEditFailParams:
@@ -192,26 +201,26 @@ func WriteErrC(w http.ResponseWriter, status int, code, msg string, params any) 
 			p.DetailCode = core.InternalDetailCode
 		}
 		if p != (app.TagEditFailParams{}) {
-			v["params"] = p
+			resp.Params = p
 		}
 	case map[string]any:
 		p = core.EnsureDetailCode(p)
 		if len(p) > 0 {
-			v["params"] = p
+			resp.Params = p
 		}
 	case model.NoteParams:
 		cleaned := model.NoteParams(core.EnsureDetailCode(map[string]any(p)))
 		if len(cleaned) > 0 {
-			v["params"] = cleaned
+			resp.Params = cleaned
 		}
 	case json.RawMessage:
 		if len(p) > 0 {
-			v["params"] = p
+			resp.Params = p
 		}
 	default:
-		v["params"] = p
+		resp.Params = p
 	}
-	WriteJSON(w, status, v)
+	WriteJSON(w, status, resp)
 }
 
 // WriteErrE 优先使用领域错误自带的 code/params；没有包装的错误退回

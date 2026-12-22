@@ -40,7 +40,7 @@ func TestBadLineStatsAndPreview(t *testing.T) {
 	if bad != 2 || len(samples) != 1 {
 		t.Fatalf("坏行统计错误：bad=%d samples=%v", bad, samples)
 	}
-	if core.NumOr(samples[0].(map[string]any)["line"], 0) != 2 {
+	if samples[0].Line != 2 {
 		t.Fatalf("坏行行号错误：%v", samples[0])
 	}
 	if got := RawPreview("一二三四五", 3); got != "一二三" {
@@ -60,10 +60,10 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 	if len(out) != 3 {
 		t.Fatalf("同时间戳两两合并后应有 3 条：%v", out)
 	}
-	if core.Str(out[0].(map[string]any)["text"]) != "English\n中文" {
+	if out[0].Text != "English\n中文" {
 		t.Fatalf("双语合并不对：%v", out[0])
 	}
-	if core.Str(out[2].(map[string]any)["text"]) != "C" {
+	if out[2].Text != "C" {
 		t.Fatalf("第三条同时间戳应单独成行：%v", out[2])
 	}
 }

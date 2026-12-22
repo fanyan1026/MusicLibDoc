@@ -415,6 +415,12 @@
 - 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
 - `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
 
+### 类型化边界第四十六批
+
+- 标签编辑与专辑元数据 HTTP 边界继续类型化：`selectTagEditTargets`/`selectTagEditTargetsOrFail`、标签预览直接消费 `model.Track`；专辑元数据覆盖请求改为 `app.AlbumTrackOverride`，本地旧结果类型与转换包装删除，测试同步迁到 `model.Track`/`app` 类型。
+- 平台请求统计快照改为 `provider.RunStatsSnapshot`/`RunStatsSourceSnapshot`，任务收尾统计与 Cookie 提示直接读取结构体字段；歌词摘要行与坏行样例改为 `lyrics.PlayLine`/`BadLineSample`，`/api/lyrics` 与 LRC 统计响应同步类型化。
+- 统一错误响应改由 `httpapi.errorResponse` 输出，`WriteErrC` 与响应编码失败分支共用；入库账本、标签刮削、CUE 分割、修复、歌手别名建议的错误/日志参数改用 `model.NoteParams`；审计写入、事务附加参数、自动任务快速修复与无损结论 `toObj`/`losslessInfoFromObj` 同步收口。本批生产 Go 代码的 `map[string]any` 统计从 550 降至 465。
+
 ### 类型化边界第四十五批
 
 - 最近入库响应改用 `intakeItemView`/`intakeNotePartView` 输出，可空字段用指针保持原 JSON 字段存在性；曲目索引改为 `map[string]model.Track`，备注参数脱敏统一使用 `model.NoteParams`。
