@@ -415,19 +415,6 @@
 - 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
 - `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
 
-### 类型化边界第四十九批
-
-- 曲库原始对象与旧 JSON 动态边界收口到命名类型：`app.viewObj`、`model.rawObj`、`core.rawObj` 替代业务文件中的裸 `map[string]any`；`library` 与 `cmd/musiclibdoc` 统一改用 `store.Obj`；`store` 包内旧配置/持久化动态对象统一使用 `store.Obj`（`LibraryPayload` 保留命名类型）。本批覆盖 `app` 的曲库视图投影、`model` 的曲库/曲目/专辑转换、`core` 的通用旧数据辅助与错误参数、`library` 批量合并与 `store` 的 JSON/SQLite/审计边界；业务含义不变，测试全部通过。生产 Go 代码 `map[string]any` 出现次数从 423 降至 189。
-
-### 类型化边界第五十批
-
-- 任务层与 HTTP 边界命名类型化：`jobs.rawObj` 承接任务配置快照、旧曲库记录、平台原始结果、请求兼容字段与任务摘要历史行；`httpapi.rawObj` 承接 HTTP JSON 请求体兼容字段、配置补丁、动态响应对象与脱敏投影。所有非测试生产代码中的裸 `map[string]any` 声明、断言与复合字面量统一替换为包内命名别名，JSON 字段与旧协议语义保持不变；测试同步通过。生产 Go 代码 `map[string]any` 出现次数从 189 降至 37。
-
-### 类型化边界第五十一批
-
-- 其余动态对象包收口：`fix`、`albummeta`、`provider`、`match`、`scan`、`store` 继续使用各自 `Obj` 命名边界；`notify`、`organize` 新增 `rawObj` 边界；`notify` 通知配置/webhook JSON、`organize` 地区配置解析与分类规则收集、`fix` 曲目标记开关、`albummeta` 候选探测与标签刮削、`provider` 错误诊断均不再直接出现裸 `map[string]any`。
-- 边界统一：将各包动态对象别名统一指向 `core.RawObj`，全仓生产 Go 代码只在 `internal/core/raw_types.go` 保留唯一底层定义；同时扩展 `tools/check_typed_boundaries.py --strict`，禁止 `core/raw_types.go` 之外再新增裸 `map[string]any`。生产 Go 代码 `map[string]any` 出现次数从 37 降至 1（唯一规范定义）。
-
 ### 类型化边界第四十八批
 
 - 整理配置结构体扩展：`organize.Config` 新增 `DeleteSource`、`AutoIngest`、`AutoIngestDelay`、`VerifyIntegrity`、`FFmpegPath`、`FFprobePath`，`ConfigFrom` 统一完成默认值与范围收敛；`httpapi` 的 CUE 输出/列表目录、整理预览/标签入库、地区规则根目录、手动入库配置，以及 `jobs` 的整理预检、地区根、无损检测、自动入库延迟全部改读 `organize.Config`，不再各自拆 `organize` 嵌套 map。

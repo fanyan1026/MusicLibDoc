@@ -40,7 +40,7 @@ type CandidateQuery struct {
 	Sources string
 }
 
-func probeForCandidates(req CandidateQuery) Obj {
+func probeForCandidates(req CandidateQuery) map[string]any {
 	rec := TrackByID(req.TrackID)
 	probe := Obj{}
 	for k, v := range rec {

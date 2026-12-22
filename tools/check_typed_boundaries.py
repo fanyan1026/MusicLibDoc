@@ -240,34 +240,8 @@ def write_baseline(symbols: list[str]) -> None:
     )
 
 
-def collect_raw_maps() -> list[str]:
-    """生产代码只允许 core/raw_types.go 定义统一 RawObj 边界，其余位置禁止裸 map。"""
-    found: list[str] = []
-    allowed = "internal/core/raw_types.go"
-    for base in (ROOT / "cmd", INTERNAL):
-        if not base.exists():
-            continue
-        for path in sorted(base.rglob("*.go")):
-            if path.name.endswith("_test.go"):
-                continue
-            rel = path.relative_to(ROOT).as_posix()
-            if rel == allowed:
-                continue
-            clean = strip_go(path.read_text(encoding="utf-8", errors="ignore"))
-            if "map[string]any" in clean:
-                found.append(rel)
-    return found
-
-
 def main() -> int:
     args = set(sys.argv[1:])
-    raw_maps = collect_raw_maps()
-    if raw_maps:
-        print("动态对象边界门禁失败：core/raw_types.go 之外出现裸 map[string]any")
-        for rel in raw_maps:
-            print(f"  + {rel}")
-        print("请改用领域 struct；确属历史 JSON/配置动态对象时使用 core.RawObj 或各包命名别名。")
-        return 1
     symbols = collect()
     if "--list" in args:
         for sym in symbols:

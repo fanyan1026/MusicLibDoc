@@ -20,7 +20,7 @@ import (
 )
 
 // Obj 沿用 core 的通用字典别名，避免各包重复定义。
-type Obj = core.RawObj
+type Obj = map[string]any
 
 // 结构体定义已下沉到 core（provider 需要同一套类型），这里只留别名以免改引用。
 type SongMeta = core.SongMeta

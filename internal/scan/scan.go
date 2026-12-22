@@ -10,7 +10,7 @@ import (
 )
 
 // 与 main 包共用的基础类型。
-type Obj = core.RawObj
+type Obj = map[string]any
 type Entry = core.Entry
 type pair = core.Pair
 

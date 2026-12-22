@@ -265,7 +265,7 @@ func (s *tagScrape) write(rec Obj, updates map[string]string, cover []byte) bool
 	return true
 }
 
-func lyricConfigOf(cfg Obj) model.LyricConfig {
+func lyricConfigOf(cfg map[string]any) model.LyricConfig {
 	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
 	return model.LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
 }
