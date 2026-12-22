@@ -163,25 +163,24 @@ func (d *downloadRun) runItem(i int, id string) {
 		d.j.Tick(i+1, id)
 		return
 	}
-	rec := track.Obj()
-	base := core.CopyObj(rec)
-	d.j.Tick(i+1, core.Str(rec["name"]))
-	if b, _ := rec["instrumental"].(bool); b {
+	base := track.Clone()
+	d.j.Tick(i+1, track.Name)
+	if track.Instrumental {
 		d.skip(jobIssueItem{ID: id, Reason: "纯音乐", ReasonCode: "instrumental_skip"})
 		return
 	}
-	if d.keepExistingLyric(rec, id) {
+	if d.keepExistingLyric(track, id) {
 		return
 	}
-	d.fetchAndWrite(rec, id, base)
+	d.fetchAndWrite(track, id, base)
 }
 
 // keepExistingLyric 判断这首已有歌词是否要保留（保留时顺手记 skipped）。
-func (d *downloadRun) keepExistingLyric(rec map[string]any, id string) bool {
+func (d *downloadRun) keepExistingLyric(track model.Track, id string) bool {
 	// 已有歌词默认一律保留：删除 app 数据重扫后，旧曲目记录会丢，
 	// 但 .lrc 还在；即使平台专辑已映射到具体 song_id，也不能因此
 	// 把用户已经修过的歌词再整批覆盖。
-	if core.Str(rec["lrc_path"]) == "" {
+	if track.LrcPath == "" {
 		return false
 	}
 	if d.mode == "missing" {
@@ -192,7 +191,7 @@ func (d *downloadRun) keepExistingLyric(rec map[string]any, id string) bool {
 		d.skip(jobIssueItem{ID: id, Reason: "已有歌词，未勾选覆盖", ReasonCode: "lyrics_exists_no_overwrite"})
 		return true
 	}
-	if fix.LyricLocked(rec) && !d.forceManual {
+	if fix.LyricLocked(track.Obj()) && !d.forceManual {
 		d.skip(jobIssueItem{ID: id, Reason: "已人工确认或标记，默认保留", ReasonCode: "lyrics_manual_keep"})
 		return true
 	}
@@ -200,8 +199,9 @@ func (d *downloadRun) keepExistingLyric(rec map[string]any, id string) bool {
 }
 
 // fetchAndWrite 取候选歌词并写入，正式模式回填曲目并进待落盘批次。
-func (d *downloadRun) fetchAndWrite(rec map[string]any, id string, base map[string]any) {
-	name := core.Str(rec["name"])
+func (d *downloadRun) fetchAndWrite(track model.Track, id string, base model.Track) {
+	name := track.Name
+	rec := track.Obj()
 	pr := match.ChooseForTrack(rec, d.cfg, d.j.Logf)
 	if pr != nil && pr.Err != nil {
 		d.fail(jobIssueItem{ID: id, Reason: "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
@@ -236,7 +236,7 @@ func (d *downloadRun) fetchAndWrite(rec map[string]any, id string, base map[stri
 		freshTrack := RecheckTrack(model.TrackFromObj(rec), path, lyricConfigFromLegacy(d.cfg))
 		freshTrack = ApplyLyricReview(freshTrack, pr)
 		d.pendingFresh = append(d.pendingFresh, freshTrack)
-		d.pendingBase = append(d.pendingBase, model.TrackFromObj(base))
+		d.pendingBase = append(d.pendingBase, base)
 		d.pendingDownloaded = append(d.pendingDownloaded, row)
 	} else {
 		d.downloaded = append(d.downloaded, row)

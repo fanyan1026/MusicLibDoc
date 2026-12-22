@@ -388,8 +388,8 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 		t.Fatalf("写配置失败：%v", err)
 	}
 
-	rec := map[string]any{"id": "t1", "name": "歌", "title": "歌", "path": filepath.Join(lib, "a.flac"), "lrc_path": lrc}
-	if got := ReadVerifyBody(model.TrackFromObj(rec), library.Tracks); got != "第一句\n第二句\n第三句" {
+	recTrack := model.TrackFromObj(map[string]any{"id": "t1", "name": "歌", "title": "歌", "path": filepath.Join(lib, "a.flac"), "lrc_path": lrc})
+	if got := ReadVerifyBody(recTrack, library.Tracks); got != "第一句\n第二句\n第三句" {
 		t.Fatalf("应读出正文，实际 %q", got)
 	}
 	if got := ReadVerifyBody(model.TrackFromObj(map[string]any{"id": "t1", "path": filepath.Join(lib, "a.flac")}), library.Tracks); got != "" {
@@ -405,47 +405,47 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 	}
 
 	// 纯音乐标记：默认跳过核对并说明原因。
-	out := checkTrackWithRepo(map[string]any{"id": "i1", "name": "inst", "instrumental": true}, map[string]any{}, 5, 2, 0.3, 0.55, library.Tracks)
-	if core.Str(out["status"]) != "unknown" || out["instrumental"] != true {
+	out := checkTrackWithRepo(model.Track{ID: "i1", Name: "inst", Instrumental: true}, map[string]any{}, 5, 2, 0.3, 0.55, library.Tracks)
+	if out.Status != "unknown" || !out.Instrumental {
 		t.Fatalf("纯音乐应跳过核对：%#v", out)
 	}
 	// 关掉该开关后要真的去核对（这里本地歌词不足 3 句 → 无法核对）。
-	out = checkTrackWithRepo(map[string]any{"id": "i1", "instrumental": true}, map[string]any{"verify_skip_instrumental": false}, 5, 2, 0.3, 0.55, library.Tracks)
-	if core.Str(out["status"]) != "unknown" || out["instrumental"] != nil {
+	out = checkTrackWithRepo(model.Track{ID: "i1", Instrumental: true}, map[string]any{"verify_skip_instrumental": false}, 5, 2, 0.3, 0.55, library.Tracks)
+	if out.Status != "unknown" || out.Instrumental {
 		t.Fatalf("关闭开关后应走正常核对流程：%#v", out)
 	}
 
 	// 本地不足 3 句。
-	short := map[string]any{"id": "t2", "name": "短", "path": filepath.Join(lib, "a.flac")}
+	short := model.Track{ID: "t2", Name: "短", Path: filepath.Join(lib, "a.flac")}
 	shortLrc := filepath.Join(lib, "short.lrc")
 	if err := os.WriteFile(shortLrc, []byte("[00:01.00]只有一句"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	short["lrc_path"] = shortLrc
+	short.LrcPath = shortLrc
 	out = checkTrackWithRepo(short, map[string]any{}, 5, 2, 0.3, 0.55, library.Tracks)
-	if core.Str(out["status"]) != "unknown" {
+	if out.Status != "unknown" {
 		t.Fatalf("不足 3 句应无法核对：%#v", out)
 	}
 
 	// 纯音乐占位歌词。
-	placeholder := map[string]any{"id": "t3", "name": "占位", "path": filepath.Join(lib, "a.flac")}
+	placeholder := model.Track{ID: "t3", Name: "占位", Path: filepath.Join(lib, "a.flac")}
 	phLrc := filepath.Join(lib, "ph.lrc")
 	if err := os.WriteFile(phLrc, []byte("[00:01.00]纯音乐\n[00:02.00]请欣赏\n[00:03.00]谢谢"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	placeholder["lrc_path"] = phLrc
+	placeholder.LrcPath = phLrc
 	out = checkTrackWithRepo(placeholder, map[string]any{}, 5, 2, 0.3, 0.55, library.Tracks)
-	if out["instrumental"] != true {
+	if !out.Instrumental {
 		t.Fatalf("占位歌词应判为纯音乐：%#v", out)
 	}
 
 	// 有本地歌词但所有平台都关掉：必须明确「平台没找到」，不能给 ok。
 	cfg := map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}
-	out = checkTrackWithRepo(rec, cfg, 0, 0, 0.3, 0.55, library.Tracks)
-	if core.Str(out["status"]) != "unknown" {
+	out = checkTrackWithRepo(recTrack, cfg, 0, 0, 0.3, 0.55, library.Tracks)
+	if out.Status != "unknown" {
 		t.Fatalf("没有平台候选时应 unknown：%#v", out)
 	}
-	if detail := core.Str(out["detail"]); detail == "" || !containsStr(detail, "平台没有找到") {
+	if detail := out.Detail; detail == "" || !containsStr(detail, "平台没有找到") {
 		t.Fatalf("应说明平台没找到，实际 %q", detail)
 	}
 }

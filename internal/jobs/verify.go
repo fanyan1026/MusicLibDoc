@@ -133,25 +133,35 @@ func pyRound(x float64) int {
 	return int(math.RoundToEven(x))
 }
 
-func checkTrackWithRepo(rec map[string]any, cfg map[string]any, limitPer, topN int, low, mid float64, repo library.TrackRepository) map[string]any {
-	id, name := core.Str(rec["id"]), core.Str(rec["name"])
-	local := ReadVerifyBody(model.TrackFromObj(rec), repo)
-	if out, ok := verifyLocalPrecheck(rec, cfg, id, name, local); ok {
+// VerifyResult 是单首歌词内容核对的结论；Instrumental 仅在纯音乐跳过时置位。
+type VerifyResult struct {
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Status       string  `json:"status"`
+	Detail       string  `json:"detail"`
+	Sim          float64 `json:"sim"`
+	Source       string  `json:"source"`
+	Instrumental bool    `json:"instrumental,omitempty"`
+}
+
+func checkTrackWithRepo(rec model.Track, cfg map[string]any, limitPer, topN int, low, mid float64, repo library.TrackRepository) VerifyResult {
+	local := ReadVerifyBody(rec, repo)
+	if out, ok := verifyLocalPrecheck(rec, cfg, local); ok {
 		return out
 	}
-	return verifyRemote(rec, cfg, local, id, name, limitPer, topN, low, mid)
+	return verifyRemote(rec, cfg, local, limitPer, topN, low, mid)
 }
 
 // verifyLocalPrecheck 处理纯音乐与本地歌词不足两类无需联网的情况。
-func verifyLocalPrecheck(rec, cfg map[string]any, id, name, local string) (map[string]any, bool) {
+func verifyLocalPrecheck(rec model.Track, cfg map[string]any, local string) (VerifyResult, bool) {
 	skipInstr := true
 	if v, ok := cfg["verify_skip_instrumental"].(bool); ok {
 		skipInstr = v
 	}
-	if b, ok := rec["instrumental"].(bool); ok && b && skipInstr {
-		out := verifyBase(id, name, "unknown",
+	if rec.Instrumental && skipInstr {
+		out := verifyBase(rec.ID, rec.Name, "unknown",
 			"纯音乐（按曲目标记跳过核对；若为误标，可在设置里关闭「核对时跳过纯音乐」）", 0, "")
-		out["instrumental"] = true
+		out.Instrumental = true
 		return out, true
 	}
 	n := 0
@@ -161,26 +171,27 @@ func verifyLocalPrecheck(rec, cfg map[string]any, id, name, local string) (map[s
 		}
 	}
 	if local == "" || n < 3 {
-		return verifyBase(id, name, "unknown", "本地歌词为空或不足 3 句，无法核对", 0, ""), true
+		return verifyBase(rec.ID, rec.Name, "unknown", "本地歌词为空或不足 3 句，无法核对", 0, ""), true
 	}
 	first := ""
 	if lines := strings.Split(strings.TrimSpace(local), "\n"); len(lines) > 0 {
 		first = strings.TrimSpace(lines[0])
 	}
 	if vNoiseRe.MatchString(first) || len(VerifyLyricLines(local)) == 0 {
-		out := verifyBase(id, name, "unknown", "本地是纯音乐占位歌词（只有制作名单），无需核对", 0, "")
-		out["instrumental"] = true
+		out := verifyBase(rec.ID, rec.Name, "unknown", "本地是纯音乐占位歌词（只有制作名单），无需核对", 0, "")
+		out.Instrumental = true
 		return out, true
 	}
-	return nil, false
+	return VerifyResult{}, false
 }
 
-func verifyBase(id, name, status, detail string, sim float64, source string) map[string]any {
-	return model.NoteParams{"id": id, "name": name, "status": status, "detail": detail,
-		"sim": sim, "source": source}
+func verifyBase(id, name, status, detail string, sim float64, source string) VerifyResult {
+	return VerifyResult{ID: id, Name: name, Status: status, Detail: detail,
+		Sim: sim, Source: source}
 }
 
-func verifyRemote(rec, cfg map[string]any, local, id, name string, limitPer, topN int, low, mid float64) map[string]any {
+func verifyRemote(rec model.Track, cfg map[string]any, local string, limitPer, topN int, low, mid float64) VerifyResult {
+	id, name := rec.ID, rec.Name
 	if limitPer <= 0 {
 		limitPer = 5
 	}
@@ -191,7 +202,7 @@ func verifyRemote(rec, cfg map[string]any, local, id, name string, limitPer, top
 	if minScore <= 0 {
 		minScore = 65
 	}
-	cands := provider.SearchAll(rec, cfg, limitPer)
+	cands := provider.SearchAll(rec.Obj(), cfg, limitPer)
 	type bestT struct {
 		sim    float64
 		source string
@@ -212,7 +223,7 @@ func verifyRemote(rec, cfg map[string]any, local, id, name string, limitPer, top
 			continue
 		}
 		sim := LyricSimilarityPy(local, cb)
-		if BodyMentionsPy(cb, core.Str(rec["title"])) {
+		if BodyMentionsPy(cb, rec.Title) {
 			sim = math.Min(1.0, sim+0.05)
 		}
 		if best == nil || sim > best.sim {

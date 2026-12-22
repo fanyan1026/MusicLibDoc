@@ -48,8 +48,8 @@ func uniqueAlbumIDs(tracks []model.Track) []string {
 }
 
 // localTimelineMissing 判断已有 .lrc 是否真的没有可用时间轴。
-func localTimelineMissing(t map[string]any) bool {
-	p := core.Str(t["lrc_path"])
+func localTimelineMissing(t model.Track) bool {
+	p := t.LrcPath
 	if p == "" {
 		return true
 	}

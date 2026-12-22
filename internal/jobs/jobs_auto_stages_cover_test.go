@@ -401,7 +401,7 @@ func TestAutoRunDownloadCollectAndSkips(t *testing.T) {
 
 // 自动修复的动作白名单：开关、简繁/中英选项、整理落位护栏都不能被绕过。
 func TestAutoRunFixActionAllowed(t *testing.T) {
-	rec := map[string]any{"id": "x", "path": filepath.Join("vol", "music", "a.flac")}
+	rec := model.Track{ID: "x", Path: filepath.Join("vol", "music", "a.flac")}
 	a := &autoRun{j: newJobC("全自动", "auto", "", nil), cfg: map[string]any{}}
 
 	if a.actionAllowed(rec, "rename_audio") {
@@ -411,7 +411,7 @@ func TestAutoRunFixActionAllowed(t *testing.T) {
 	if !a.actionAllowed(rec, "rename_audio") {
 		t.Fatal("打开开关后应允许自动改名")
 	}
-	a.ownedPaths = map[string]bool{filepath.Clean(core.Str(rec["path"])): true}
+	a.ownedPaths = map[string]bool{filepath.Clean(rec.Path): true}
 	if a.actionAllowed(rec, "rename_audio") {
 		t.Fatal("整理落位的文件不得被自动改名")
 	}
@@ -451,18 +451,18 @@ func TestAutoRunFixActionAllowed(t *testing.T) {
 	}
 
 	// 动作挑选：下载类、人工确认项、未知动作都不进自动修复。
-	rec["issues"] = []interface{}{
-		map[string]any{"fix": "to_simplified"},
-		map[string]any{"fix": "to_simplified"},
-		map[string]any{"fix": "download_lyric"},
-		map[string]any{"fix": "rename_lrc", "manual": true},
-		map[string]any{"fix": ""},
+	rec.Issues = []model.Issue{
+		{Fix: "to_simplified"},
+		{Fix: "to_simplified"},
+		{Fix: "download_lyric"},
+		{Fix: "rename_lrc", Extra: map[string]any{"manual": true}},
+		{Fix: ""},
 	}
 	acts := a.autoActs(rec)
 	if len(acts) != 1 || acts[0] != "to_simplified" {
 		t.Fatalf("自动动作挑选结果=%v", acts)
 	}
-	if got := a.runActs(rec, []string{"不存在的动作"}); len(got) != 0 {
+	if got := a.runActs(rec.Obj(), []string{"不存在的动作"}); len(got) != 0 {
 		t.Fatalf("未知动作应被忽略：%v", got)
 	}
 }

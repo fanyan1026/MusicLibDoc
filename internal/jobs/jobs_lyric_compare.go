@@ -7,6 +7,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -147,22 +148,22 @@ func mathMin(a, b float64) float64 {
 }
 
 // finalizeLocalLyric 对已有 .lrc 做同一套终处理，只在内容确实变化时写盘。
-func finalizeLocalLyric(track map[string]any, opt core.LyricWriteOptions, dryRun bool) (bool, error) {
-	p := core.Str(track["lrc_path"])
+func finalizeLocalLyric(track model.Track, opt core.LyricWriteOptions, dryRun bool) (bool, error) {
+	p := track.LrcPath
 	if p == "" {
 		return false, nil
 	}
 	// 与 SaveLyricWithOptions 同等校验：lrc_path 可能来自历史数据/手工改库，
 	// 不在 music_dirs 内就绝不能改写（否则等于允许改写库外任意文本文件）。
 	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
-	if !store.SafeInside(p, dirs) || !store.SafeInside(core.Str(track["path"]), dirs) {
+	if !store.SafeInside(p, dirs) || !store.SafeInside(track.Path, dirs) {
 		return false, errors.New("歌词目标路径不在音乐目录内，已拒绝写入")
 	}
 	text, _, err := fix.ReadLrcText(p)
 	if err != nil {
 		return false, err
 	}
-	out := core.FinalizeLyricText(track, text, opt)
+	out := core.FinalizeLyricText(track.Obj(), text, opt)
 	if strings.TrimSpace(out) == strings.TrimSpace(core.NormalizeText(text)) {
 		return false, nil
 	}

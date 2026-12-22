@@ -4,9 +4,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 改名之后账本要跟着走。
@@ -78,11 +78,11 @@ func organizeOwnedPaths() (map[string]bool, error) {
 }
 
 // pathOwned 判断某个曲目记录的路径是否由自动整理落位。
-func pathOwned(owned map[string]bool, t map[string]any) bool {
-	if len(owned) == 0 || t == nil {
+func pathOwned(owned map[string]bool, t model.Track) bool {
+	if len(owned) == 0 {
 		return false
 	}
-	p := strings.TrimSpace(core.Str(t["path"]))
+	p := strings.TrimSpace(t.Path)
 	if p == "" {
 		return false
 	}

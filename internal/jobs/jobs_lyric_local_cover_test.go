@@ -71,7 +71,7 @@ func TestFinalizeLocalLyric(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	track := map[string]any{"id": "t1", "path": audio, "lrc_path": lrc, "title": "测试曲"}
+	track := model.Track{ID: "t1", Path: audio, LrcPath: lrc, Title: "测试曲"}
 	opt := core.LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: true}
 
 	// dryRun：内容会变（补元数据）但文件必须原样
@@ -101,7 +101,7 @@ func TestFinalizeLocalLyric(t *testing.T) {
 	}
 
 	// 没有 lrc_path → 什么都不做
-	if changed, err := finalizeLocalLyric(map[string]any{"path": audio}, opt, false); err != nil || changed {
+	if changed, err := finalizeLocalLyric(model.Track{Path: audio}, opt, false); err != nil || changed {
 		t.Fatalf("没有歌词路径应直接返回：changed=%v err=%v", changed, err)
 	}
 
@@ -111,7 +111,7 @@ func TestFinalizeLocalLyric(t *testing.T) {
 	if err := os.WriteFile(outsideLrc, []byte("[00:01.00]越界"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := finalizeLocalLyric(map[string]any{"path": audio, "lrc_path": outsideLrc}, opt, false); err == nil {
+	if _, err := finalizeLocalLyric(model.Track{Path: audio, LrcPath: outsideLrc}, opt, false); err == nil {
 		t.Fatal("库外歌词必须拒绝写入")
 	}
 }

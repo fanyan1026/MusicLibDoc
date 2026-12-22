@@ -144,16 +144,18 @@ func (a *autoRun) refreshSource() {
 	a.source = fresh
 }
 
-func (a *autoRun) getRec(id string) map[string]any {
+func (a *autoRun) getTrack(id string) (model.Track, bool) {
 	if !a.dryRun {
 		// 非预检模式只读当前曲库。改名/换路径后不能再用进入任务时的旧的
 		// tmap，否则后续「统一格式」「标签」会按旧 ID/旧路径操作。
-		if t, ok := a.j.tracks().GetTrack(id); ok {
-			return t.Obj()
-		}
-		return nil
+		return a.j.tracks().GetTrack(id)
 	}
-	if t, ok := a.recordMap()[id]; ok {
+	t, ok := a.recordMap()[id]
+	return t, ok
+}
+
+func (a *autoRun) getRec(id string) map[string]any {
+	if t, ok := a.getTrack(id); ok {
 		return t.Obj()
 	}
 	return nil

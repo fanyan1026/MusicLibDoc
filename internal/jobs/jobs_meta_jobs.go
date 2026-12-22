@@ -274,22 +274,21 @@ func (r *verifyRun) verifyOne(i int, id string) {
 		r.j.Tick(i+1, id)
 		return
 	}
-	rec := track.Obj()
-	name := core.Str(rec["name"])
+	name := track.Name
 	// 核对只处理有 .lrc 的曲目；没有歌词直接跳过，不产生 unknown 洪水。
-	if core.Str(rec["lrc_path"]) == "" {
+	if track.LrcPath == "" {
 		r.skippedNoLRC++
 		r.j.Tick(i+1, name)
 		return
 	}
 	// 纯音乐不参与联网核对（与 1.8.38 一致）
-	if b, ok := rec["instrumental"].(bool); ok && b {
+	if track.Instrumental {
 		r.skippedOld++
 		r.j.Tick(i+1, name)
 		return
 	}
 	// 增量：歌词没改、规则版本相同、上次已有结论 → 直接跳过
-	if b, ok := rec["verify"].(map[string]any); ok && !r.full && verifyReusable(rec, b) {
+	if !r.full && track.Verify != nil && verifyReusable(track) {
 		// 复用上轮结论：算「跳过」，不能累加 ok/warn/wrong，
 		// 否则 this_run 会把没发起网络核对的曲目也算进去。
 		r.reused++
@@ -298,37 +297,37 @@ func (r *verifyRun) verifyOne(i int, id string) {
 		return
 	}
 	r.j.Tick(i+1, name)
-	// base 必须在 checkTrack 之前取：识别出的 instrumental 是在 rec 上
-	// 原地改的，先 CopyObj 会把这条结论丢掉，三方合并时又按「任务没改
-	// 这个字段」回退库里的旧值。
-	base := core.CopyObj(rec)
-	res := checkTrackWithRepo(rec, r.cfg, 5, 2, 0.3, 0.55, r.j.tracks())
-	if b, ok := res["instrumental"].(bool); ok && b {
-		rec["instrumental"] = true
-		if core.Str(rec["instrumental_by"]) == "" {
-			rec["instrumental_by"] = "平台占位歌词"
+	// base 必须在 checkTrack 之前取：识别出的 instrumental 会写回 track，
+	// 先克隆会把这条结论丢掉，三方合并时又按「任务没改这个字段」回退库里的旧值。
+	base := track.Clone()
+	res := checkTrackWithRepo(track, r.cfg, 5, 2, 0.3, 0.55, r.j.tracks())
+	if res.Instrumental {
+		track.Instrumental = true
+		if core.Str(track.Extra["instrumental_by"]) == "" {
+			track.SetExtra("instrumental_by", "平台占位歌词")
 		}
 	}
-	r.applyResult(rec, res)
-	r.pending = append(r.pending, model.TrackFromObj(rec))
-	r.pendingBase = append(r.pendingBase, model.TrackFromObj(base))
-	if detail := core.Str(res["detail"]); i%5 == 0 && detail != "" {
+	track = r.applyResult(track, res)
+	r.pending = append(r.pending, track)
+	r.pendingBase = append(r.pendingBase, base)
+	if detail := res.Detail; i%5 == 0 && detail != "" {
 		r.j.LogP("info", name+"："+detail, "verify_item", model.NoteParams{"name": name, "detail": detail})
 	}
 }
 
 // verifyReusable 判断上次结论能否直接复用（歌词没改且规则版本一致）。
-func verifyReusable(rec, v map[string]any) bool {
+func verifyReusable(track model.Track) bool {
+	v := track.Verify
 	st := core.Str(v["status"])
-	if !scan.SameSig(v["sig"], fix.FileSig(core.Str(rec["lrc_path"]))) || core.Str(v["rules"]) != scan.RulesVer {
+	if !scan.SameSig(v["sig"], fix.FileSig(track.LrcPath)) || core.Str(v["rules"]) != scan.RulesVer {
 		return false
 	}
 	return st == "ok" || st == "warn" || st == "wrong" || st == "unknown"
 }
 
 // applyResult 累计状态并把结论写回记录的问题列表与 verify 字段。
-func (r *verifyRun) applyResult(rec, res map[string]any) {
-	status := core.Str(res["status"])
+func (r *verifyRun) applyResult(track model.Track, res VerifyResult) model.Track {
+	status := res.Status
 	switch status {
 	case "wrong":
 		r.wrong++
@@ -339,7 +338,8 @@ func (r *verifyRun) applyResult(rec, res map[string]any) {
 	default:
 		r.unknown++
 	}
-	detail := core.Str(res["detail"])
+	detail := res.Detail
+	rec := track.Obj()
 	scan.DropIssue(rec, "lrc_wrong")
 	if status == "wrong" || status == "warn" {
 		level := "high"
@@ -347,14 +347,15 @@ func (r *verifyRun) applyResult(rec, res map[string]any) {
 			level = "medium"
 		}
 		scan.AddIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
-			model.NoteParams{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
-				"source": core.Str(res["source"])})
+			model.NoteParams{"reason": "content", "sim": mathRound(res.Sim, 3),
+				"source": res.Source})
 	} else {
 		scan.RecomputeStatus(rec)
 	}
-	rec["verify"] = model.NoteParams{"status": status, "sim": mathRound(core.NumOr(res["sim"], 0), 3),
-		"source": core.Str(res["source"]), "detail": detail, "at": time.Now().Unix(),
-		"rules": scan.RulesVer, "sig": fix.FileSig(core.Str(rec["lrc_path"]))}
+	rec["verify"] = model.NoteParams{"status": status, "sim": mathRound(res.Sim, 3),
+		"source": res.Source, "detail": detail, "at": time.Now().Unix(),
+		"rules": scan.RulesVer, "sig": fix.FileSig(track.LrcPath)}
+	return model.TrackFromObj(rec)
 }
 
 // flushPending 批量落盘；失败按首数计 saveFailed。

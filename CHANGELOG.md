@@ -415,6 +415,12 @@
 - 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
 - `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
 
+### 类型化边界第四十七批
+
+- 歌词核对链路改用领域类型：`internal/jobs/verify.go` 新增 `VerifyResult{ID,Name,Status,Detail,Sim,Source,Instrumental}`，`checkTrackWithRepo`、`verifyLocalPrecheck`、`verifyBase`、`verifyRemote` 改为接收并返回 `model.Track`/`VerifyResult`；`verifyOne`、`verifyReusable`、`applyResult` 直接读写 `model.Track` 字段，不再在每首歌开始前转换成整份 map，仅在 `provider.SearchAll` 与 `scan` 问题重算边界转换。
+- 下载与自动补歌词流程类型化：新增 `autoRun.getTrack` 统一从曲库或预检快照读取 `model.Track`；`jobs_download.go` 的 `runItem`/`keepExistingLyric`/`fetchAndWrite`、`jobs_auto_lyric.go` 的纯音乐占位与 `downloadOne`/`saveDownloaded` 改为直接传递 `model.Track`，待落盘基线直接保存 typed 副本，仅在 `fix` 的歌词读写边界集中转换。
+- 自动修复与格式统一类型化：`jobs_auto_fix.go` 的 `fixOne`/`formatOne`/`autoActs`/`actionAllowed`、`organize_guard.go` 的 `pathOwned` 与 `jobs_lyric_compare.go` 的 `finalizeLocalLyric` 改为消费 `model.Track`，动作挑选与人工标记直接读取 `model.Track.Issues` 和 `Issue.Extra`；`fix.RunActionWithOptions` 仍保留原始 map 边界并在 `runActs` 内转换。同步更新 `audit8_test.go`、`watch_verify_path_test.go`、`jobs_merge_path_test.go`、`auto_actions_test.go`、`jobs_auto_stages_cover_test.go`、`organize_guard_test.go`、`jobs_lyric_local_cover_test.go`。本批生产 Go 代码的 `map[string]any` 统计从 465 降至 453。
+
 ### 类型化边界第四十六批
 
 - 标签编辑与专辑元数据 HTTP 边界继续类型化：`selectTagEditTargets`/`selectTagEditTargetsOrFail`、标签预览直接消费 `model.Track`；专辑元数据覆盖请求改为 `app.AlbumTrackOverride`，本地旧结果类型与转换包装删除，测试同步迁到 `model.Track`/`app` 类型。

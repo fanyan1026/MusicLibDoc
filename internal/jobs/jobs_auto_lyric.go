@@ -56,30 +56,31 @@ func (a *autoRun) writePlaceholder(t model.Track, pending, pendingBase *[]model.
 			"reason_code": "inst_precheck"})
 		return
 	}
-	rec := a.getRec(t.ID)
-	if rec == nil {
+	track, ok := a.getTrack(t.ID)
+	if !ok {
 		return
 	}
 	// 任务运行期间人工改了标记或已经补了歌词，按当前记录为准。
-	if b, _ := rec["instrumental"].(bool); !b || core.Str(rec["lrc_path"]) != "" {
+	if !track.Instrumental || track.LrcPath != "" {
 		return
 	}
-	base := core.CopyObj(rec)
+	base := track.Clone()
+	rec := track.Obj()
 	p := fix.WritePlaceholder(rec)
 	if p == "" {
-		j.LogP("warn", core.Str(rec["name"])+"：纯音乐占位歌词写入失败（目录可能无写权限）",
-			"inst_write_failed", model.NoteParams{"name": core.Str(rec["name"])})
-		j.EmitItem(EventFailed, model.NoteParams{"id": core.Str(rec["id"]), "name": core.Str(rec["name"]),
+		j.LogP("warn", track.Name+"：纯音乐占位歌词写入失败（目录可能无写权限）",
+			"inst_write_failed", model.NoteParams{"name": track.Name})
+		j.EmitItem(EventFailed, model.NoteParams{"id": track.ID, "name": track.Name,
 			"reason_code": "inst_write_failed", "reason": "纯音乐占位歌词写入失败（目录可能无写权限）"})
 		return
 	}
 	rec["lrc_path"] = p
 	rec["lrc_name"] = core.LrcNameOf(p)
 	*pending = append(*pending, model.TrackFromObj(rec))
-	*pendingBase = append(*pendingBase, model.TrackFromObj(base))
-	j.LogP("info", core.Str(rec["name"])+"：已写纯音乐占位歌词",
-		"inst_written", model.NoteParams{"name": core.Str(rec["name"])})
-	j.EmitItem(EventDone, model.NoteParams{"id": core.Str(rec["id"]), "name": core.Str(rec["name"]),
+	*pendingBase = append(*pendingBase, base)
+	j.LogP("info", track.Name+"：已写纯音乐占位歌词",
+		"inst_written", model.NoteParams{"name": track.Name})
+	j.EmitItem(EventDone, model.NoteParams{"id": track.ID, "name": track.Name,
 		"reason_code": "inst_written"})
 }
 
@@ -128,8 +129,7 @@ func (a *autoRun) collectDownloads() []string {
 			downloads = append(downloads, t.ID)
 			continue
 		}
-		rec := t.Obj()
-		if !fix.LyricLocked(rec) && localTimelineMissing(rec) {
+		if !fix.LyricLocked(t.Obj()) && localTimelineMissing(t) {
 			downloads = append(downloads, t.ID)
 		}
 	}
@@ -153,23 +153,24 @@ func (a *autoRun) flushLyrics(b *lyricBatch) {
 }
 func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 	j := a.j
-	rec := a.getRec(id)
-	if rec == nil {
+	track, ok := a.getTrack(id)
+	if !ok {
 		return
 	}
 	// 队列是按旧快照筛出来的；真正下载前必须再按当前记录确认一次，
 	// 防止把用户刚标记的纯音乐/已处理歌词或刚补好的歌词覆盖掉。
-	if b0, _ := rec["instrumental"].(bool); b0 {
+	if track.Instrumental {
 		return
 	}
+	rec := track.Obj()
 	if fix.LyricLocked(rec) {
 		return
 	}
-	if core.Str(rec["lrc_path"]) != "" && !localTimelineMissing(rec) {
+	if track.LrcPath != "" && !localTimelineMissing(track) {
 		return
 	}
-	name := core.Str(rec["name"])
-	base := core.CopyObj(rec)
+	name := track.Name
+	base := track.Clone()
 	j.Tick(30+i*30/core.MaxInt(1, total), name)
 	pr := match.ChooseForTrack(rec, a.cfg, j.Logf)
 	if pr != nil && pr.Err != nil {
@@ -191,7 +192,7 @@ func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 			"reason_code": "auto_lyrics_no_timeline", "reason": "平台候选没有时间轴"})
 		return
 	}
-	hadLrc := core.Str(rec["lrc_path"]) != ""
+	hadLrc := track.LrcPath != ""
 	if a.dryRun {
 		a.plannedDownload++
 		code := "auto_lyrics_precheck"
@@ -206,24 +207,25 @@ func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 		j.EmitItem(EventDone, model.NoteParams{"id": id, "name": name, "reason_code": code})
 		return
 	}
-	a.saveDownloaded(rec, pr, base, b, hadLrc)
+	a.saveDownloaded(track, pr, base, b, hadLrc)
 }
-func (a *autoRun) saveDownloaded(rec map[string]any, pr *match.PickResult, base map[string]any, b *lyricBatch, hadLrc bool) {
+func (a *autoRun) saveDownloaded(track model.Track, pr *match.PickResult, base model.Track, b *lyricBatch, hadLrc bool) {
 	j := a.j
-	name := core.Str(rec["name"])
+	name := track.Name
+	rec := track.Obj()
 	_, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, false, a.lyricOpt)
 	if err != nil {
 		a.downloadFailed++
 		j.LogP("warn", fmt.Sprintf("%s：%s", name, err.Error()),
 			"auto_lyrics_item_warn", model.NoteParams{"name": name, "detail": err.Error()})
-		j.EmitItem(EventFailed, model.NoteParams{"id": core.Str(rec["id"]), "name": name,
+		j.EmitItem(EventFailed, model.NoteParams{"id": track.ID, "name": name,
 			"reason_code": "auto_lyrics_item_warn", "reason": err.Error(),
 			"reason_params": core.DetailParams(err)})
 		return
 	}
 	lrcPath := core.Str(rec["lrc_path"])
 	if lrcPath == "" {
-		lrcPath = strings.TrimSuffix(core.Str(rec["path"]), filepath.Ext(core.Str(rec["path"]))) + ".lrc"
+		lrcPath = strings.TrimSuffix(track.Path, filepath.Ext(track.Path)) + ".lrc"
 	}
 	rec["lrc_trans"] = pr.Trans
 	rec["lrc_path"] = lrcPath
@@ -231,7 +233,7 @@ func (a *autoRun) saveDownloaded(rec map[string]any, pr *match.PickResult, base 
 	freshTrack := RecheckTrack(model.TrackFromObj(rec), lrcPath, lyricConfigFromLegacy(a.cfg))
 	freshTrack = ApplyLyricReview(freshTrack, pr)
 	b.pending = append(b.pending, freshTrack)
-	b.pendingBase = append(b.pendingBase, model.TrackFromObj(base))
+	b.pendingBase = append(b.pendingBase, base)
 	b.got++
 	if hadLrc {
 		b.axis++
@@ -244,7 +246,7 @@ func (a *autoRun) saveDownloaded(rec map[string]any, pr *match.PickResult, base 
 	}
 	j.LogP("info", fmt.Sprintf("%s：%s写入 %d 行（%s，%s）", name, action, lines, pr.Cand.Source, pr.How),
 		actionCode, model.NoteParams{"name": name, "lines": lines, "source": pr.Cand.Source, "how": pr.How})
-	j.EmitItem(EventDone, model.NoteParams{"id": core.Str(rec["id"]), "name": name,
+	j.EmitItem(EventDone, model.NoteParams{"id": track.ID, "name": name,
 		"reason_code": actionCode, "details": fmt.Sprintf("%s %d 行（%s）", action, lines, pr.Cand.Source)})
 }
 

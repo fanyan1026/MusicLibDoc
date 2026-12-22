@@ -89,14 +89,15 @@ func (a *autoRun) flushFix(b *fixBatch) {
 }
 func (a *autoRun) fixOne(i, total int, id string, b *fixBatch) {
 	j := a.j
-	rec := a.getRec(id)
-	if rec == nil {
+	track, ok := a.getTrack(id)
+	if !ok {
 		return
 	}
-	name := core.Str(rec["name"])
-	base := core.CopyObj(rec)
+	name := track.Name
+	base := track.Clone()
+	rec := track.Obj()
 	j.Tick(60+i*10/core.MaxInt(1, total), name)
-	acts := a.autoActs(rec)
+	acts := a.autoActs(track)
 	if len(acts) == 0 {
 		return
 	}
@@ -115,21 +116,21 @@ func (a *autoRun) fixOne(i, total int, id string, b *fixBatch) {
 	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigFromLegacy(a.cfg)).Obj()
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	b.pending = append(b.pending, model.TrackFromObj(fresh))
-	b.pendingBase = append(b.pendingBase, model.TrackFromObj(base))
+	b.pendingBase = append(b.pendingBase, base)
 }
 
 // autoActs 把一条记录上「该自动做」的动作挑出来，顺序去重。
-func (a *autoRun) autoActs(rec map[string]any) []string {
+func (a *autoRun) autoActs(track model.Track) []string {
 	acts := []string{}
-	for _, is := range scan.IssueList(rec) {
-		f := core.Str(is["fix"])
+	for _, is := range track.Issues {
+		f := is.Fix
 		if f == "" || f == "download_lyric" {
 			continue
 		}
-		if manual, _ := is["manual"].(bool); manual {
+		if manual, _ := is.Extra["manual"].(bool); manual {
 			continue
 		}
-		if !a.actionAllowed(rec, f) {
+		if !a.actionAllowed(track, f) {
 			continue
 		}
 		if !core.Contains(acts, f) {
@@ -138,11 +139,11 @@ func (a *autoRun) autoActs(rec map[string]any) []string {
 	}
 	return acts
 }
-func (a *autoRun) actionAllowed(rec map[string]any, f string) bool {
+func (a *autoRun) actionAllowed(track model.Track, f string) bool {
 	// 整理落位的文件，路径是按标签算出来的：标签可以改，但文件名不能
 	// 由自动流程改——自动改名只动文件名不动目录，会让目录和文件名的
 	// 口径分裂。
-	if (a.ownedErr != nil || pathOwned(a.ownedPaths, rec)) && f == "rename_audio" {
+	if (a.ownedErr != nil || pathOwned(a.ownedPaths, track)) && f == "rename_audio" {
 		return false
 	}
 	switch f {
@@ -236,17 +237,18 @@ func (a *autoRun) flushFmt(b *fmtBatch) {
 	b.pendingBase = nil
 }
 func (a *autoRun) formatOne(i, total int, t model.Track, b *fmtBatch) {
-	rec := a.getRec(t.ID)
-	if rec == nil || core.Str(rec["lrc_path"]) == "" || fix.LyricLocked(rec) {
+	track, ok := a.getTrack(t.ID)
+	if !ok || track.LrcPath == "" || track.Instrumental {
 		return
 	}
-	if inst, _ := rec["instrumental"].(bool); inst {
+	rec := track.Obj()
+	if fix.LyricLocked(rec) {
 		return
 	}
-	name := core.Str(rec["name"])
-	base := core.CopyObj(rec)
+	name := track.Name
+	base := track.Clone()
 	a.j.Tick(70+i*10/core.MaxInt(1, total), name)
-	changed, err := finalizeLocalLyric(rec, a.lyricOpt, a.dryRun)
+	changed, err := finalizeLocalLyric(track, a.lyricOpt, a.dryRun)
 	if err != nil {
 		a.j.LogP("warn", name+" · 统一格式："+err.Error(),
 			"format_item_error", model.NoteParams{"name": name, "detail": err.Error()})
@@ -273,7 +275,7 @@ func (a *autoRun) formatOne(i, total int, t model.Track, b *fmtBatch) {
 	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigFromLegacy(a.cfg)).Obj()
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	b.pending = append(b.pending, model.TrackFromObj(fresh))
-	b.pendingBase = append(b.pendingBase, model.TrackFromObj(base))
+	b.pendingBase = append(b.pendingBase, base)
 }
 
 // ---------------- 标签封面 ----------------

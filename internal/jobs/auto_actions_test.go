@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -27,14 +28,14 @@ func TestAutoActsSkipsDownloadManualAndDuplicates(t *testing.T) {
 		{"code": "tag_mismatch", "fix": "fix_tags"},
 		{"code": "lrc_no_title", "fix": "fix_lrc_meta"}, // 同动作去重
 	})
-	acts := a.autoActs(rec)
+	acts := a.autoActs(model.TrackFromObj(rec))
 	if len(acts) != 2 || acts[0] != "fix_lrc_meta" || acts[1] != "fix_tags" {
 		t.Fatalf("应只保留去重后的可自动动作，实际 %v", acts)
 	}
 }
 
 func TestActionAllowedRespectsLyricOptions(t *testing.T) {
-	rec := map[string]any{"path": "/music/a/b.flac"}
+	rec := model.Track{Path: "/music/a/b.flac"}
 
 	// 简繁：只有用户选了方向才做。
 	a := autoRunFor(map[string]any{}, core.LyricWriteOptions{Zh: "off"}, true)
@@ -68,7 +69,7 @@ func TestActionAllowedRespectsLyricOptions(t *testing.T) {
 }
 
 func TestActionAllowedNeverRenamesOwnedTracks(t *testing.T) {
-	rec := map[string]any{"path": "/music/a/b.flac"}
+	rec := model.Track{Path: "/music/a/b.flac"}
 	cfg := map[string]any{"rename_audio_with_lrc": true}
 
 	// 开关打开、非自动落位：允许改名。
@@ -87,7 +88,7 @@ func TestActionAllowedNeverRenamesOwnedTracks(t *testing.T) {
 	// 自动改名会让目录口径和文件名口径分裂。
 	// 归属表按 filepath.Clean 后的路径存（生产侧就是这么建的），这里同样处理。
 	a = autoRunFor(cfg, core.LyricWriteOptions{}, true)
-	a.ownedPaths = map[string]bool{filepath.Clean(core.Str(rec["path"])): true}
+	a.ownedPaths = map[string]bool{filepath.Clean(rec.Path): true}
 	if a.actionAllowed(rec, "rename_audio") {
 		t.Fatal("自动落位的曲目不该由自动流程改名")
 	}

@@ -337,7 +337,7 @@ func TestReqAndIDHelpers(t *testing.T) {
 	if !reflect.DeepEqual(ids, []string{"a", "b"}) {
 		t.Fatalf("uniqueAlbumIDs=%v", ids)
 	}
-	if !localTimelineMissing(map[string]any{}) {
+	if !localTimelineMissing(model.Track{}) {
 		t.Fatal("没有歌词路径应判为缺时间轴")
 	}
 	dir := t.TempDir()
@@ -345,17 +345,17 @@ func TestReqAndIDHelpers(t *testing.T) {
 	if err := os.WriteFile(noAxis, []byte("只是正文"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !localTimelineMissing(map[string]any{"lrc_path": noAxis}) {
+	if !localTimelineMissing(model.Track{LrcPath: noAxis}) {
 		t.Fatal("纯文本歌词应判为缺时间轴")
 	}
 	withAxis := filepath.Join(dir, "sync.lrc")
 	if err := os.WriteFile(withAxis, []byte("[00:05.00]正文"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if localTimelineMissing(map[string]any{"lrc_path": withAxis}) {
+	if localTimelineMissing(model.Track{LrcPath: withAxis}) {
 		t.Fatal("有时间轴的歌词不应判为缺失")
 	}
-	if localTimelineMissing(map[string]any{"lrc_path": filepath.Join(dir, "gone.lrc")}) {
+	if localTimelineMissing(model.Track{LrcPath: filepath.Join(dir, "gone.lrc")}) {
 		t.Fatal("读不到文件时保守返回 false，交给后续动作判断")
 	}
 }
