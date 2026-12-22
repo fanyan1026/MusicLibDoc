@@ -46,8 +46,8 @@ type Config struct {
 
 // ConfigFrom 解析原始配置里的 organize 段与地区规则。
 // 这是 organize 包读取原始配置 map 的入口；调用方拿到 Config 后按字段使用。
-func ConfigFrom(cfg map[string]any) Config {
-	org, _ := cfg["organize"].(map[string]any)
+func ConfigFrom(cfg rawObj) Config {
+	org, _ := cfg["organize"].(rawObj)
 	c := Config{
 		Inbox:         strings.TrimSpace(core.Str(org["inbox"])),
 		Root:          strings.TrimSpace(core.Str(org["root"])),
@@ -85,9 +85,9 @@ func ConfigFrom(cfg map[string]any) Config {
 
 // regionsFromConfig 解析配置中的 organize.regions 与分类规则；外部包通过
 // ConfigFrom 获取 RegionConfig，测试可直接调用验证解析细节。
-func regionsFromConfig(cfg map[string]any) RegionConfig {
-	org, _ := cfg["organize"].(map[string]any)
-	reg, _ := org["regions"].(map[string]any)
+func regionsFromConfig(cfg rawObj) RegionConfig {
+	org, _ := cfg["organize"].(rawObj)
+	reg, _ := org["regions"].(rawObj)
 
 	rc := RegionConfig{
 		Enabled:     true,
@@ -119,7 +119,7 @@ func (rc RegionConfig) ImplicitOtherFallback() string {
 	return ""
 }
 
-func parseRegionSkip(reg map[string]any) []string {
+func parseRegionSkip(reg rawObj) []string {
 	if reg == nil {
 		return nil
 	}
@@ -133,8 +133,8 @@ func parseRegionSkip(reg map[string]any) []string {
 	return out
 }
 
-func parseRegionDirs(reg map[string]any) map[string]string {
-	src, _ := reg["dirs"].(map[string]any)
+func parseRegionDirs(reg rawObj) map[string]string {
+	src, _ := reg["dirs"].(rawObj)
 	if len(src) == 0 {
 		return nil
 	}
@@ -152,9 +152,9 @@ func parseRegionDirs(reg map[string]any) map[string]string {
 	return out
 }
 
-func parseManualRegions(reg map[string]any, dirs map[string]string) map[string]string {
+func parseManualRegions(reg rawObj, dirs map[string]string) map[string]string {
 	out := map[string]string{}
-	raw, ok := reg["manual"].(map[string]any)
+	raw, ok := reg["manual"].(rawObj)
 	if !ok {
 		return out
 	}
@@ -182,9 +182,9 @@ func parseManualRegions(reg map[string]any, dirs map[string]string) map[string]s
 	return out
 }
 
-func parseRegionMap(reg map[string]any) (map[string]string, string) {
+func parseRegionMap(reg rawObj) (map[string]string, string) {
 	out := map[string]string{}
-	if m, ok := reg["map"].(map[string]any); ok {
+	if m, ok := reg["map"].(rawObj); ok {
 		for k, v := range m {
 			code := strings.ToUpper(strings.TrimSpace(k))
 			dir := cleanRegionCategory(core.Str(v))
@@ -206,8 +206,8 @@ func parseRegionMap(reg map[string]any) (map[string]string, string) {
 
 // parseRegionSplit 读细分配置，缺省用「男歌手 / 女歌手 / 组合」。
 // 默认 auto：跟着库里现有结构走；mode=on/off 才是显式选择。
-func parseRegionSplit(reg map[string]any) (RegionSplit, string) {
-	split, _ := reg["split"].(map[string]any)
+func parseRegionSplit(reg rawObj) (RegionSplit, string) {
+	split, _ := reg["split"].(rawObj)
 	mode := SplitAuto
 	if m, ok := split["mode"].(string); ok {
 		switch strings.ToLower(strings.TrimSpace(m)) {
@@ -245,7 +245,7 @@ func parseRegionSplit(reg map[string]any) (RegionSplit, string) {
 // parseCategoryRules 从整份配置里取分类规则。
 // 和整理时一样先把标准分类名换成用户固定的库内目录名，避免后台统计
 // 按「华语」去库里找、而库里的那一层其实叫「国语」。
-func parseCategoryRules(org map[string]any, dirs map[string]string, enabled bool) []CategoryRule {
+func parseCategoryRules(org rawObj, dirs map[string]string, enabled bool) []CategoryRule {
 	if !enabled {
 		return nil
 	}

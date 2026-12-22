@@ -50,8 +50,8 @@ type Config struct {
 // ConfigFrom 把原始配置里的 notify / net 段解析为类型化快照。
 // 这是通知域唯一读取原始 map 的入口；配置默认值在这里补齐一次，
 // 发送逻辑不再逐处做类型断言。
-func ConfigFrom(cfg map[string]any) Config {
-	n, _ := cfg["notify"].(map[string]any)
+func ConfigFrom(cfg rawObj) Config {
+	n, _ := cfg["notify"].(rawObj)
 	c := Config{
 		Notify: NotifySettings{
 			EmailEnabled: core.Truthy(n["email_enabled"]),
@@ -77,7 +77,7 @@ func ConfigFrom(cfg map[string]any) Config {
 	if b, ok := n["email_tls"].(bool); ok {
 		c.Email.TLS = b
 	}
-	if netCfg, ok := cfg["net"].(map[string]any); ok {
+	if netCfg, ok := cfg["net"].(rawObj); ok {
 		if b, ok := netCfg["prefer_ipv4"].(bool); ok {
 			c.Net.PreferIPv4 = b
 		}

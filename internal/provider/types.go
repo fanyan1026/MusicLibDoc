@@ -6,7 +6,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-type Obj = map[string]any
+type Obj = core.RawObj
 type Candidate = core.Candidate
 
 type SearchDiag = searchDiag

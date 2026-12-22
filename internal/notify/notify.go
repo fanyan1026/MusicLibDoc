@@ -503,7 +503,7 @@ func SendWecom(cfg Config, content string) error {
 	// 企业微信 text 的 content 上限是 2048 **字节**，不是字符。按 3500 个字符截断
 	// 时，中文摘要实际有 6000~10000 字节，请求被平台直接拒掉、通知静默失败。
 	content = truncateUTF8Bytes(content, wecomTextMaxBytes)
-	payload := map[string]any{"msgtype": "text", "text": map[string]any{"content": content}}
+	payload := rawObj{"msgtype": "text", "text": rawObj{"content": content}}
 	b, _ := json.Marshal(payload)
 	// 通知测试是同步请求，webhook 卡住时不能让接口永久挂起。
 	ctx, cancel := context.WithTimeout(context.Background(), notifyHTTPTimeout)

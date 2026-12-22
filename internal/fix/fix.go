@@ -20,7 +20,7 @@ import (
 )
 
 // Obj 沿用 core 的通用字典别名。
-type Obj = map[string]any
+type Obj = core.RawObj
 
 // ErrNoChange 表示动作检查后确认「本来就是目标状态」，没有任何写入。
 // 调用方必须把它计入 skipped 而不是 applied，否则用户会看到

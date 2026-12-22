@@ -217,7 +217,7 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string, 
 // setInstrumentalFlag 处理纯音乐标记。人工标记纯音乐时即使已有歌词也要确保是
 // 占位歌词：纯音乐常被错误刮削挂上一份带歌词的 .lrc，这里纠偏成占位歌词。
 // dryRun 只预检，不能改 rec 的歌词字段，否则前端会把没真正落盘的路径显示成已替换。
-func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dryRun bool) (bool, string, string, FlagParams) {
+func setInstrumentalFlag(rec Obj, manual Obj, on bool, dryRun bool) (bool, string, string, FlagParams) {
 	if on {
 		manual["instrumental"] = true
 		manual["instrumental_at"] = time.Now().Unix()
@@ -256,7 +256,7 @@ func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dry
 }
 
 // setNotBilingualFlag 处理「非双语」标记：记下歌词文件指纹，文件变了下次扫描重新判定。
-func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool) (bool, string, string, FlagParams) {
+func setNotBilingualFlag(rec Obj, manual Obj, on bool) (bool, string, string, FlagParams) {
 	if on {
 		p := core.Str(rec["lrc_path"])
 		if p == "" {
@@ -282,7 +282,7 @@ func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool) (bo
 }
 
 // setPerfectFlag 处理「已处理」标记：清空问题列表，库没变化时后续跳过处理。
-func setPerfectFlag(rec map[string]any, manual map[string]any, on bool) (bool, string, string, FlagParams) {
+func setPerfectFlag(rec Obj, manual Obj, on bool) (bool, string, string, FlagParams) {
 	if on {
 		p := core.Str(rec["lrc_path"])
 		if p == "" {

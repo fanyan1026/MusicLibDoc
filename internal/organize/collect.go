@@ -245,7 +245,7 @@ func ParseCategoryRules(raw interface{}) []CategoryRule {
 	}
 	rules := make([]CategoryRule, 0, len(list))
 	for _, x := range list {
-		m, ok := x.(map[string]any)
+		m, ok := x.(rawObj)
 		if !ok {
 			continue
 		}

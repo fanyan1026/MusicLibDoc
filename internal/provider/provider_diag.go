@@ -32,7 +32,7 @@ func diagErr(cfg Obj, src string, err error) {
 	d.errs = append(d.errs, fmt.Sprintf("%s: %v", src, err))
 	d.items = append(d.items, Obj{
 		"error_code":   "provider_unavailable",
-		"error_params": map[string]any{"source": src, "detail": msg},
+		"error_params": Obj{"source": src, "detail": msg},
 		"error":        fmt.Sprintf("%s: %v", src, err),
 	})
 	d.mu.Unlock()

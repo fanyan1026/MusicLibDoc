@@ -19,7 +19,7 @@ import (
 )
 
 // 与 main 包共用的基础类型。
-type Obj = map[string]any
+type Obj = core.RawObj
 type Candidate = core.Candidate
 type Quality = core.Quality
 type Enriched = core.Enriched
