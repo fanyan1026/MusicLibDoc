@@ -1,7 +1,6 @@
 package jobs
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,11 +12,11 @@ func TestMergeScanWithCurrentKeepsManualAndFreshLRC(t *testing.T) {
 	if err := os.WriteFile(lrcPath, []byte("[00:01.00]hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cur := core.Obj{
-		"tracks": core.Obj{
-			"a": core.Obj{
+	cur := map[string]any{
+		"tracks": map[string]any{
+			"a": map[string]any{
 				"id":          "a",
-				"manual":      core.Obj{"done": true},
+				"manual":      map[string]any{"done": true},
 				"lrc_path":    lrcPath,
 				"lrc_name":    "a.lrc",
 				"status":      "ok",
@@ -25,18 +24,18 @@ func TestMergeScanWithCurrentKeepsManualAndFreshLRC(t *testing.T) {
 				"issue_count": float64(0),
 			},
 		},
-		"albums": core.Obj{"alb": core.Obj{"matched": true}},
+		"albums": map[string]any{"alb": map[string]any{"matched": true}},
 	}
-	next := core.Obj{
-		"tracks": core.Obj{
-			"a": core.Obj{"id": "a", "manual": core.Obj{"done": false}, "lrc_path": "", "status": "missing"},
+	next := map[string]any{
+		"tracks": map[string]any{
+			"a": map[string]any{"id": "a", "manual": map[string]any{"done": false}, "lrc_path": "", "status": "missing"},
 		},
-		"albums": core.Obj{"old": core.Obj{"matched": false}},
+		"albums": map[string]any{"old": map[string]any{"matched": false}},
 	}
 
 	mergeScanForTest(cur, next, 200, nil, nil)
-	got := next["tracks"].(core.Obj)["a"].(core.Obj)
-	if got["manual"].(core.Obj)["done"] != true {
+	got := next["tracks"].(map[string]any)["a"].(map[string]any)
+	if got["manual"].(map[string]any)["done"] != true {
 		t.Fatalf("扫描合并应保留当前库的手工标记：%v", got["manual"])
 	}
 	if got["lrc_path"] != lrcPath || got["lrc_name"] != "a.lrc" {
@@ -45,25 +44,25 @@ func TestMergeScanWithCurrentKeepsManualAndFreshLRC(t *testing.T) {
 	if got["status"] != "missing" {
 		t.Fatalf("扫描开始前就存在的旧状态不应被保留：%v", got["status"])
 	}
-	if _, has := next["albums"].(core.Obj)["alb"]; has {
+	if _, has := next["albums"].(map[string]any)["alb"]; has {
 		t.Fatalf("曲目合并不应把当前库专辑搬进扫描快照：%v", next["albums"])
 	}
-	if next["albums"].(core.Obj)["old"].(core.Obj)["matched"] != false {
+	if next["albums"].(map[string]any)["old"].(map[string]any)["matched"] != false {
 		t.Fatalf("扫描快照的专辑应原样保留：%v", next["albums"])
 	}
 }
 
 func TestMergeScanWithCurrentKeepsStatusTouchedAfterScanStart(t *testing.T) {
-	cur := core.Obj{"tracks": core.Obj{"a": core.Obj{
+	cur := map[string]any{"tracks": map[string]any{"a": map[string]any{
 		"id":          "a",
 		"status":      "ok",
 		"issue_count": float64(0),
 		"issues":      []interface{}{},
 		"flags_at":    float64(300),
 	}}}
-	next := core.Obj{"tracks": core.Obj{"a": core.Obj{"id": "a", "status": "missing", "issue_count": float64(2)}}}
+	next := map[string]any{"tracks": map[string]any{"a": map[string]any{"id": "a", "status": "missing", "issue_count": float64(2)}}}
 	mergeScanForTest(cur, next, 200, nil, nil)
-	got := next["tracks"].(core.Obj)["a"].(core.Obj)
+	got := next["tracks"].(map[string]any)["a"].(map[string]any)
 	if got["status"] != "ok" || got["issue_count"] != float64(0) {
 		t.Fatalf("扫描开始后被用户标记，状态与问题列表应保留：%v", got)
 	}

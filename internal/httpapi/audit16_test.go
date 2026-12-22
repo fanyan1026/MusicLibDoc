@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // 预检（dry_run）允许只传 has_cover 表达「会改封面」，不用把 12MB 图的 base64 传一遍；
@@ -23,7 +21,7 @@ func TestTagEditCoverIntent(t *testing.T) {
 		{"预检带真实字节", false, true, 100, true},
 	}
 	for _, c := range cases {
-		body := core.Obj{}
+		body := map[string]any{}
 		if c.hasCover {
 			body["has_cover"] = true
 		}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
+	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 )
 
 // ffprobe 不可用时 audioProber.Probe 会走内置解析。以前这条回退分支不写缓存，
@@ -31,7 +32,7 @@ func TestProbeStreamCachesFallbackResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := audioProber.Probe(path)
-	if len(first) == 0 {
+	if first == (playback.ProbeInfo{}) {
 		t.Fatal("内置解析应能读出 WAV 规格")
 	}
 

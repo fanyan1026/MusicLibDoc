@@ -1,0 +1,87 @@
+package notify
+
+import (
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
+
+// NotifySettings 是通知发送的开关快照：哪些通道启用、哪些任务结束时要通知。
+type NotifySettings struct {
+	EmailEnabled bool
+	WecomEnabled bool
+	OnDownload   bool
+	OnAuto       bool
+	OnError      bool
+	OnIngest     bool
+}
+
+// EmailSettings 是 SMTP 发送配置（不含启用开关，开关在 NotifySettings）。
+type EmailSettings struct {
+	Host string
+	Port int
+	User string
+	Pass string
+	From string
+	To   []string
+	TLS  bool
+}
+
+// WecomSettings 是企业微信机器人配置（不含启用开关，开关在 NotifySettings）。
+type WecomSettings struct {
+	Webhook string
+}
+
+// NetworkSettings 是通知外发 HTTP 客户端需要的网络偏好。
+type NetworkSettings struct {
+	PreferIPv4 bool
+	Proxy      string
+}
+
+// Config 是通知域的类型化配置快照，由 ConfigFrom 从原始配置解析一次。
+type Config struct {
+	Notify    NotifySettings
+	Email     EmailSettings
+	Wecom     WecomSettings
+	Net       NetworkSettings
+	hasNotify bool
+}
+
+// ConfigFrom 把原始配置里的 notify / net 段解析为类型化快照。
+// 这是通知域唯一读取原始 map 的入口；配置默认值在这里补齐一次，
+// 发送逻辑不再逐处做类型断言。
+func ConfigFrom(cfg map[string]any) Config {
+	n, _ := cfg["notify"].(map[string]any)
+	c := Config{
+		Notify: NotifySettings{
+			EmailEnabled: core.Truthy(n["email_enabled"]),
+			WecomEnabled: core.Truthy(n["wecom_enabled"]),
+			OnDownload:   core.Truthy(n["on_download"]),
+			OnAuto:       core.Truthy(n["on_auto"]),
+			OnError:      core.Truthy(n["on_error"]),
+			OnIngest:     core.Truthy(n["on_ingest"]),
+		},
+		Email: EmailSettings{
+			Host: core.Str(n["email_host"]),
+			Port: portOr(n["email_port"], 465),
+			User: core.Str(n["email_user"]),
+			Pass: core.Str(n["email_pass"]),
+			From: core.Str(n["email_from"]),
+			To:   SplitNotifyList(core.Str(n["email_to"])),
+			TLS:  true,
+		},
+		Wecom:     WecomSettings{Webhook: core.Str(n["wecom_webhook"])},
+		Net:       NetworkSettings{PreferIPv4: true},
+		hasNotify: n != nil,
+	}
+	if b, ok := n["email_tls"].(bool); ok {
+		c.Email.TLS = b
+	}
+	if netCfg, ok := cfg["net"].(map[string]any); ok {
+		if b, ok := netCfg["prefer_ipv4"].(bool); ok {
+			c.Net.PreferIPv4 = b
+		}
+		c.Net.Proxy = strings.TrimSpace(core.Str(netCfg["proxy"]))
+	}
+	return c
+}

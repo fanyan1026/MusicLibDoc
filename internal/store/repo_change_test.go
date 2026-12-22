@@ -17,10 +17,10 @@ func TestDbChangeExplicitDeltaModes(t *testing.T) {
 			withRepo(t, mode)
 			v0 := DataVersion()
 			if err := DbChange(func(lib *model.Library, ch *Change) {
-				ch.SetTrack("t1", core.Obj{"id": "t1", "title": "旧", "sig": []interface{}{int64(1700000000123456789)}})
-				ch.SetTrack("t2", core.Obj{"id": "t2", "title": "删"})
-				ch.SetAlbum("a1", model.AlbumFromObj(core.Obj{"name": "专辑"}))
-				ch.SetAlbumMeta("legacy", model.AlbumFromObj(core.Obj{"name": "旧专辑"}))
+				ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1", "title": "旧", "sig": []interface{}{int64(1700000000123456789)}}))
+				ch.SetTrack("t2", model.TrackFromObj(map[string]any{"id": "t2", "title": "删"}))
+				ch.SetAlbum("a1", model.AlbumFromObj(map[string]any{"name": "专辑"}))
+				ch.SetAlbumMeta("legacy", model.AlbumFromObj(map[string]any{"name": "旧专辑"}))
 				ch.SetMeta("note", "keep")
 				ch.SetMeta("dropme", 1)
 			}); err != nil {
@@ -38,7 +38,7 @@ func TestDbChangeExplicitDeltaModes(t *testing.T) {
 				if sig, ok := cur["sig"].([]interface{}); !ok || len(sig) == 0 || sig[0] != int64(1700000000123456789) {
 					t.Fatalf("SetTrack 不应改变 int64 精度：%#v", cur["sig"])
 				}
-				ch.SetTrack("t1", core.Obj{"id": "t1", "title": "新", "n": int64(9007199254740993)})
+				ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1", "title": "新", "n": int64(9007199254740993)}))
 				ch.DelTrack("t2")
 				ch.DelAlbumMeta("legacy")
 				ch.DelMeta("dropme")
@@ -96,7 +96,7 @@ func TestSetMetaDetachesContainers(t *testing.T) {
 	for _, mode := range []string{"", "json"} {
 		withRepo(t, mode)
 		orphans := []string{"a.lrc", "b.lrc"}
-		cfg := core.Obj{"name": "x", "n": int64(3)}
+		cfg := map[string]any{"name": "x", "n": int64(3)}
 		if err := DbChange(func(lib *model.Library, ch *Change) {
 			ch.SetMeta("orphans", orphans)
 			ch.SetMeta("cfg", cfg)
@@ -110,7 +110,7 @@ func TestSetMetaDetachesContainers(t *testing.T) {
 			if len(o) != 2 || o[0] != "a.lrc" {
 				t.Fatalf("SetMeta 未隔离切片：%#v", o)
 			}
-			c, _ := lib.Extra["cfg"].(core.Obj)
+			c, _ := lib.Extra["cfg"].(map[string]any)
 			if core.Str(c["name"]) != "x" {
 				t.Fatalf("SetMeta 未隔离 map：%#v", c)
 			}

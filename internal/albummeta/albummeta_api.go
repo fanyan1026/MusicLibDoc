@@ -30,8 +30,18 @@ func albumObjMap(tbl map[string]model.Album) Obj {
 // 直接拿它去搜会把 S.H.E 的《触电》搜成别人的歌。实时读一次文件标签纠正，
 // 无需用户全库重扫；路径必须在配置的音乐目录内才采信，读失败则沿用库值。
 // 请求里显式指定的搜索词优先级最高（用户手动改名重搜）。
-func probeForCandidates(req Obj) Obj {
-	rec := TrackByID(core.Str(req["track_id"]))
+// CandidateQuery 是歌词候选检索条件；Title/Artist/Album 为空时用曲目
+// 实时标签或库记录补齐，Sources 为空表示全部启用来源。
+type CandidateQuery struct {
+	TrackID string
+	Title   string
+	Artist  string
+	Album   string
+	Sources string
+}
+
+func probeForCandidates(req CandidateQuery) map[string]any {
+	rec := TrackByID(req.TrackID)
 	probe := Obj{}
 	for k, v := range rec {
 		probe[k] = v
@@ -52,9 +62,11 @@ func probeForCandidates(req Obj) Obj {
 			}
 		}
 	}
-	for _, k := range []string{"title", "artist", "album"} {
-		if v := core.Str(req[k]); v != "" {
-			probe[k] = v
+	for _, f := range []struct{ key, val string }{
+		{"title", req.Title}, {"artist", req.Artist}, {"album", req.Album},
+	} {
+		if f.val != "" {
+			probe[f.key] = f.val
 		}
 	}
 	return probe
@@ -96,8 +108,8 @@ func realTagsForTrack(rec Obj) Obj {
 
 // CandidatesPayload 执行单曲多源检索并返回候选列表。cfg 需由 jobConfig(j)
 // 注入任务 ctx，使在途网络请求可取消；diag 仅用于本次检索的错误汇总。
-func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
-	id := core.Str(req["track_id"])
+func CandidatesPayload(cfg Obj, req CandidateQuery) (Obj, error) {
+	id := req.TrackID
 	rec := TrackByID(id)
 	if rec == nil {
 		return nil, fmt.Errorf("曲目不存在")
@@ -149,8 +161,8 @@ func CandidatesPayload(cfg Obj, req Obj) (Obj, error) {
 
 // candidateSourceFilter 解析前端勾选的平台代号（sources=netease,qq）。
 // 空值返回 nil，表示按配置里启用的全部平台检索。
-func candidateSourceFilter(req Obj) map[string]bool {
-	raw := strings.TrimSpace(core.Str(req["sources"]))
+func candidateSourceFilter(req CandidateQuery) map[string]bool {
+	raw := strings.TrimSpace(req.Sources)
 	if raw == "" || raw == "all" {
 		return nil
 	}
@@ -216,7 +228,7 @@ func LoadAlbumMeta() Obj {
 	return m
 }
 
-func SaveAlbumMeta(albumID string, meta Obj) error {
+func SaveAlbumMeta(albumID string, meta model.AlbumMetaFields) error {
 	// 先拷贝再盖时间戳，避免回写调用方传入的 meta 对象。
 	cp := core.CopyObj(meta)
 	cp["ts"] = time.Now().Unix()
@@ -517,7 +529,7 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 			failed[aid] = fmt.Sprintf("平台未找到匹配专辑（线索「%s / %s」）", artist, album)
 			failedItems[aid] = Obj{
 				"error_code":   "album_resolve_not_found",
-				"error_params": core.Obj{"artist": artist, "album": album},
+				"error_params": map[string]any{"artist": artist, "album": album},
 				"error":        failed[aid],
 			}
 			continue

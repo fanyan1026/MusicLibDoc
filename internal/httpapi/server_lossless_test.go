@@ -19,7 +19,7 @@ import (
 
 func resetSpectrumCache() {
 	spectrumMu.Lock()
-	spectrumCache = map[string]core.Obj{}
+	spectrumCache = map[string]map[string]any{}
 	spectrumOrder = nil
 	spectrumMu.Unlock()
 }
@@ -28,7 +28,7 @@ func TestSpectrumCacheEvictsOldest(t *testing.T) {
 	resetSpectrumCache()
 	t.Cleanup(resetSpectrumCache)
 	for i := 0; i < spectrumCacheMax+5; i++ {
-		spectrumCachePut(core.Str(i), core.Obj{"i": i})
+		spectrumCachePut(core.Str(i), map[string]any{"i": i})
 	}
 	spectrumMu.Lock()
 	n := len(spectrumCache)
@@ -44,7 +44,7 @@ func TestSpectrumCacheEvictsOldest(t *testing.T) {
 	if _, ok := spectrumCacheGet(core.Str(spectrumCacheMax + 4)); !ok {
 		t.Fatal("最新一条应命中")
 	}
-	spectrumCachePut(core.Str(spectrumCacheMax+4), core.Obj{"i": 1})
+	spectrumCachePut(core.Str(spectrumCacheMax+4), map[string]any{"i": 1})
 	spectrumMu.Lock()
 	orders := len(spectrumOrder)
 	spectrumMu.Unlock()
@@ -59,14 +59,14 @@ func TestSpectrumPayloadCarriesStoredVerdict(t *testing.T) {
 		DB: []float64{-80, -90}, CutoffHz: 19811, Level: "fake",
 		Reasons: []string{"hf_cliff"}, Segment: 1, Segments: 3, StartS: 88.5,
 	}
-	out := spectrumPayload(sp, core.Obj{"lossless": core.Obj{"level": "fake", "cutoff_hz": 19811.0}})
+	out := spectrumPayload(sp, map[string]any{"lossless": map[string]any{"level": "fake", "cutoff_hz": 19811.0}})
 	if core.Str(out["level"]) != "fake" || core.Str(out["stored_level"]) != "fake" {
 		t.Fatalf("判定字段没带上：%v", out)
 	}
 	if out["segments"] != 3 || out["segment"] != 1 {
 		t.Fatalf("段落信息不对：%v", out)
 	}
-	out2 := spectrumPayload(sp, core.Obj{})
+	out2 := spectrumPayload(sp, map[string]any{})
 	if _, ok := out2["stored"]; ok {
 		t.Fatalf("无入库结论时不应有 stored：%v", out2)
 	}
@@ -100,7 +100,7 @@ func TestSpectrumServeHitsCache(t *testing.T) {
 	resetSpectrumCache()
 	t.Cleanup(resetSpectrumCache)
 	key := "tr|sig|1"
-	spectrumCachePut(key, core.Obj{"rate": 44100, "level": "fake"})
+	spectrumCachePut(key, map[string]any{"rate": 44100, "level": "fake"})
 	if v, ok := spectrumCacheGet(key); !ok || core.NumOr(v["rate"], 0) != 44100 {
 		t.Fatalf("缓存未命中：%v %v", v, ok)
 	}

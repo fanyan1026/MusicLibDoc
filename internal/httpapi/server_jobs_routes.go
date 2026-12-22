@@ -4,12 +4,14 @@ package httpapi
 // 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -17,21 +19,22 @@ import (
 // viewerJobSnapshot 只保留只读访客可见的任务状态字段。
 // 任务快照里的 logs/summary/events/message 可能带音乐目录绝对路径和错误详情，
 // 与 /api/status 的脱敏口径保持一致。
-func viewerJobSnapshot(raw core.Obj) core.Obj {
-	out := core.Obj{}
-	for _, k := range []string{"id", "kind", "status", "progress", "total", "elapsed", "queue_pos"} {
-		if v, ok := raw[k]; ok {
-			out[k] = v
-		}
+func viewerJobSnapshot(raw model.JobSnapshot) map[string]any {
+	out := map[string]any{
+		"id": raw.ID, "kind": raw.Kind, "status": raw.Status,
+		"progress": raw.Progress, "total": raw.Total, "elapsed": raw.Elapsed,
+	}
+	if raw.QueuePos != nil {
+		out["queue_pos"] = *raw.QueuePos
 	}
 	return out
 }
 
-func viewerJobList(list []core.Obj) []core.Obj {
+func viewerJobList(list []model.JobSnapshot) []map[string]any {
 	if list == nil {
 		return nil
 	}
-	out := make([]core.Obj, 0, len(list))
+	out := make([]map[string]any, 0, len(list))
 	for _, item := range list {
 		out = append(out, viewerJobSnapshot(item))
 	}
@@ -51,28 +54,31 @@ func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
 	if after, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("after"))); err == nil && after > 0 {
 		snap := j.SnapshotAfter(after)
 		if viewer {
-			snap = viewerJobSnapshot(snap)
+			WriteJSON(w, 200, viewerJobSnapshot(snap))
+			return
 		}
 		WriteJSON(w, 200, snap)
 		return
 	}
 	snap := j.Snapshot()
 	if viewer {
-		snap = viewerJobSnapshot(snap)
+		WriteJSON(w, 200, viewerJobSnapshot(snap))
+		return
 	}
 	WriteJSON(w, 200, snap)
 }
 
 func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	running, queued := s.manager().List()
+	var runningOut, queuedOut interface{} = running, queued
 	if GatewayViewer(r) {
-		running = viewerJobList(running)
-		queued = viewerJobList(queued)
+		runningOut = viewerJobList(running)
+		queuedOut = viewerJobList(queued)
 	}
 	// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
 	// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
 	// 否则点下去就是 409。前端低频轮询它，本地任务仍走 1 秒轮询。
-	WriteJSON(w, 200, core.Obj{"running": running, "queued": queued,
+	WriteJSON(w, 200, map[string]any{"running": runningOut, "queued": queuedOut,
 		"scan_busy": jobs.ScanJobBusy.Load()})
 }
 
@@ -118,9 +124,9 @@ func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if j.RequestCancel() {
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": "已请求取消，当前这一步做完就停", "message_code": "job_cancel_requested"})
+		WriteJSON(w, 200, map[string]any{"ok": true, "message": "已请求取消，当前这一步做完就停", "message_code": "job_cancel_requested"})
 	} else {
-		WriteJSON(w, 200, core.Obj{"ok": false, "message": "任务已经结束", "message_code": "job_already_finished"})
+		WriteJSON(w, 200, map[string]any{"ok": false, "message": "任务已经结束", "message_code": "job_already_finished"})
 	}
 }
 
@@ -151,7 +157,7 @@ func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = "修复歌词"
 	}
-	j := s.manager().StartFix(body, title)
+	j := s.manager().StartFix(fixRequestFromBody(body), title)
 	if j == nil {
 		WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
 		return
@@ -159,17 +165,94 @@ func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, j.Snapshot())
 }
 
+func fixRequestFromBody(body map[string]any) jobs.FixRequest {
+	req := jobs.FixRequest{
+		IDs:          core.ParseStringList(body["ids"]),
+		HasIDs:       body["ids"] != nil,
+		Actions:      core.ParseStringList(body["actions"]),
+		ForceActions: core.ParseStringList(body["force_actions"]),
+		Overwrite:    bodyBool(body["overwrite"]),
+		Force:        bodyBool(body["force"]),
+		Zh:           core.Str(body["zh"]),
+		ZhConvert:    bodyBool(body["zh_convert"]),
+		Bi:           core.Str(body["bi"]),
+	}
+	if b, ok := body["dry_run"].(bool); ok {
+		req.DryRun = &b
+	}
+	if b, ok := body["fill_meta"].(bool); ok {
+		req.FillMeta = &b
+	}
+	return req
+}
+
 func (s *Server) handleFixQuick(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
 	}
-	j := s.manager().StartQuickFix(body)
+	req := quickFixRequestFromBody(body)
+	j := s.manager().StartQuickFix(req)
 	if j == nil {
 		WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
 		return
 	}
 	WriteJSON(w, 200, j.Snapshot())
+}
+
+func quickFixRequestFromBody(body map[string]any) jobs.QuickFixRequest {
+	req := jobs.QuickFixRequest{
+		Codes:     core.ParseStringList(body["codes"]),
+		Code:      core.Str(body["code"]),
+		AlbumIDs:  core.ParseStringList(body["album_ids"]),
+		ArtistIDs: core.ParseStringList(body["artist_ids"]),
+		IDs:       core.ParseStringList(body["ids"]),
+		Zh:        core.Str(body["zh"]),
+		Bi:        core.Str(body["bi"]),
+	}
+	if b, ok := body["dry_run"].(bool); ok {
+		req.DryRun = &b
+	}
+	if b, ok := body["zh_convert"].(bool); ok {
+		req.ZhConvert = b
+	}
+	if b, ok := body["fill_meta"].(bool); ok {
+		req.FillMeta = &b
+	}
+	return req
+}
+
+func autoRequestFromBody(body map[string]any) jobs.AutoRequest {
+	req := jobs.AutoRequest{
+		AlbumIDs:     core.ParseStringList(body["album_ids"]),
+		IDs:          core.ParseStringList(body["ids"]),
+		Full:         bodyBool(body["full"]),
+		DryRun:       bodyBool(body["dry_run"]),
+		Download:     bodyBoolPtr(body["download"]),
+		LocalFix:     bodyBoolPtr(body["local_fix"]),
+		TagFix:       bodyBoolPtr(body["tag_fix"]),
+		AlbumMatch:   bodyBoolPtr(body["album_match"]),
+		Instrumental: bodyBoolPtr(body["instrumental"]),
+		Zh:           core.Str(body["zh"]),
+		ZhConvert:    bodyBool(body["zh_convert"]),
+		Bi:           core.Str(body["bi"]),
+		FillMeta:     bodyBoolPtr(body["fill_meta"]),
+		Title:        core.Str(body["title"]),
+		TitleCode:    core.Str(body["title_code"]),
+	}
+	if params, ok := body["title_params"].(map[string]any); ok && len(params) > 0 {
+		if encoded, err := json.Marshal(params); err == nil {
+			req.TitleParams = encoded
+		}
+	}
+	return req
+}
+
+func bodyBoolPtr(v interface{}) *bool {
+	if b, ok := v.(bool); ok {
+		return &b
+	}
+	return nil
 }
 
 func (s *Server) handleAuto(w http.ResponseWriter, r *http.Request) {
@@ -185,7 +268,7 @@ func (s *Server) handleAuto(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "auto_scrape_busy", "自动刮削正在运行，请稍后再试", nil)
 		return
 	}
-	j := s.manager().StartAuto(body, title)
+	j := s.manager().StartAuto(autoRequestFromBody(body), title)
 	if j == nil {
 		WriteErrC(w, 409, "auto_job_busy", "已有扫描或全自动任务在运行", nil)
 		return
@@ -226,7 +309,7 @@ func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 		defer store.RecoverLog("自动周期任务", nil)
 		s.manager().RunAutoScrapeCycle()
 	}()
-	WriteJSON(w, 200, core.Obj{"ok": true, "message": "已开始检查新增/变更曲目",
+	WriteJSON(w, 200, map[string]any{"ok": true, "message": "已开始检查新增/变更曲目",
 		"message_code": "autoscrape_started"})
 }
 
@@ -235,12 +318,25 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j := s.manager().StartVerify(body, "核对歌词内容")
+	req := verifyRequestFromBody(body)
+	j := s.manager().StartVerify(req, "核对歌词内容")
 	if j == nil {
 		WriteErrC(w, 429, "too_many_jobs", "歌词核对排队过多，请稍后再试", nil)
 		return
 	}
 	WriteJSON(w, 200, j.Snapshot())
+}
+
+func verifyRequestFromBody(body map[string]any) jobs.VerifyRequest {
+	req := jobs.VerifyRequest{
+		AlbumIDs: core.ParseStringList(body["album_ids"]),
+		IDs:      core.ParseStringList(body["ids"]),
+		HasIDs:   body["ids"] != nil,
+	}
+	if b, ok := body["full"].(bool); ok {
+		req.Full = b
+	}
+	return req
 }
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +348,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	WriteJSON(w, 200, core.Obj{"items": store.ListAudit(limit)})
+	WriteJSON(w, 200, map[string]any{"items": store.ListAudit(limit)})
 }
 
 // auditLimitParam 解析 ?limit=：数字解析失败才回默认。旧的
@@ -273,12 +369,12 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 	}
 	// 允许用当前表单里的值直接测试，不必先保存；凭据留空仍沿用已保存的值
 	// （sanitizeConfigPatch 现在不会把空的只写字段放进 patch）。
-	if raw, ok := body["notify"].(core.Obj); ok && len(raw) > 0 {
-		patch := store.SanitizeConfigPatch(core.Obj{"notify": raw})
+	if raw, ok := body["notify"].(map[string]any); ok && len(raw) > 0 {
+		patch := store.SanitizeConfigPatch(map[string]any{"notify": raw})
 		cfg = store.MergeObj(cfg, patch)
 	}
 	// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
-	WriteJSON(w, 200, notify.SendNotifyTest(cfg, core.Str(body["channel"])))
+	WriteJSON(w, 200, notify.SendNotifyTest(notify.ConfigFrom(cfg), core.Str(body["channel"])))
 }
 
 // registerJobRoutes routes: 任务查询/重试/取消与扫描入口。
@@ -317,10 +413,35 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = "匹配歌词"
 	}
-	j := s.manager().StartDownload(body, title)
+	j := s.manager().StartDownload(downloadRequestFromBody(body), title)
 	if j == nil {
 		WriteErrC(w, 409, "download_busy", "已有下载任务在进行，请等待完成后再试", nil)
 		return
 	}
 	WriteJSON(w, 200, j.Snapshot())
+}
+
+func downloadRequestFromBody(body map[string]any) jobs.DownloadRequest {
+	req := jobs.DownloadRequest{
+		IDs:          core.ParseStringList(body["ids"]),
+		AlbumIDs:     core.ParseStringList(body["album_ids"]),
+		OverwriteIDs: core.ParseStringList(body["overwrite_ids"]),
+		HasIDs:       body["ids"] != nil,
+		DryRun:       bodyBool(body["dry_run"]),
+		Overwrite:    bodyBool(body["overwrite"]),
+		Mode:         core.Str(body["mode"]),
+		ForceManual:  bodyBool(body["force_manual"]),
+		Zh:           core.Str(body["zh"]),
+		ZhConvert:    bodyBool(body["zh_convert"]),
+		Bi:           core.Str(body["bi"]),
+	}
+	if b, ok := body["fill_meta"].(bool); ok {
+		req.FillMeta = &b
+	}
+	return req
+}
+
+func bodyBool(v interface{}) bool {
+	b, _ := v.(bool)
+	return b
 }

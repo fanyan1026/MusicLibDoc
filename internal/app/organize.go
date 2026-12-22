@@ -1,6 +1,6 @@
 package app
 
-// 整理域的命令/规则：配置合并、路径边界、入库命中判断与执行结果格式化。
+// 整理域的命令/规则：路径边界、入库命中判断与执行结果格式化。
 // HTTP 仍负责预览/批量请求的解析和 ACL，文件规划与执行在 internal/organize。
 
 import (
@@ -13,30 +13,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
-
-func OrganizeCfg(body core.Obj) core.Obj {
-	cfg := store.LoadConfig()
-	if len(body) == 0 {
-		return cfg
-	}
-	raw, ok := body["organize"].(core.Obj)
-	if !ok || len(raw) == 0 {
-		return cfg
-	}
-	patch := store.SanitizeConfigPatch(core.Obj{"organize": raw})
-	po, ok := patch["organize"].(core.Obj)
-	if !ok || len(po) == 0 {
-		return cfg
-	}
-	base := core.Obj{}
-	if cur, ok := cfg["organize"].(core.Obj); ok {
-		for k, v := range cur {
-			base[k] = v
-		}
-	}
-	cfg["organize"] = store.MergeObj(base, po)
-	return cfg
-}
 
 func IntakeTagTarget(p string) bool {
 	clean := filepath.Clean(strings.TrimSpace(p))
@@ -58,10 +34,61 @@ func IntakeTagTarget(p string) bool {
 	return false
 }
 
+// OrganizePreviewItem 是整理预览单条规划的有序视图，JSON 字段名沿用旧协议。
+type OrganizePreviewItem struct {
+	Src           string   `json:"src"`
+	Dst           string   `json:"dst"`
+	Dir           string   `json:"dir"`
+	Name          string   `json:"name"`
+	Ext           string   `json:"ext"`
+	Conflict      string   `json:"conflict"`
+	Verdict       string   `json:"verdict"`
+	Reason        string   `json:"reason"`
+	Quality       int      `json:"quality"`
+	TargetQuality int      `json:"target_quality"`
+	Title         string   `json:"title"`
+	Artist        string   `json:"artist"`
+	AlbumArtist   string   `json:"album_artist"`
+	Album         string   `json:"album"`
+	Track         string   `json:"track"`
+	Disc          string   `json:"disc"`
+	Year          string   `json:"year"`
+	Category      string   `json:"category"`
+	Size          int64    `json:"size"`
+	Duration      float64  `json:"duration"`
+	Notes         []string `json:"notes"`
+	DirHint       string   `json:"dir_hint"`
+	Reused        string   `json:"reused"`
+	Blocked       bool     `json:"blocked"`
+	Lyric         string   `json:"lyric"`
+	Cover         string   `json:"cover"`
+	Warn          bool     `json:"warn"`
+}
+
+// OrganizePreviewSummaryView 是整理预览汇总，inbox_total/limit 记录截断前的总量。
+type OrganizePreviewSummaryView struct {
+	Total      int  `json:"total"`
+	Ready      int  `json:"ready"`
+	Warned     int  `json:"warned"`
+	Conflicts  int  `json:"conflicts"`
+	Uncertain  int  `json:"uncertain"`
+	InboxTotal int  `json:"inbox_total"`
+	Limit      int  `json:"limit"`
+	Truncated  bool `json:"truncated"`
+}
+
+// OrganizeStyleView 是命名风格接口的有序结果；Detected 仅在能反推时出现。
+type OrganizeStyleView struct {
+	Presets  []organize.TemplatePreset `json:"presets"`
+	Root     string                    `json:"root"`
+	Tracks   int                       `json:"tracks"`
+	Detected *organize.StyleGuess      `json:"detected,omitempty"`
+}
+
 // OrganizePreviewItems 把整理规划投影成预览条目；allowed 负责逐曲目 ACL。
 // 路径级 ACL 留在 HTTP 层，但字段映射、空随行文件和警告判定属于应用层。
-func OrganizePreviewItems(items []organize.Item, allowed func(string) bool) []core.Obj {
-	out := make([]core.Obj, 0, len(items))
+func OrganizePreviewItems(items []organize.Item, allowed func(string) bool) []OrganizePreviewItem {
+	out := make([]OrganizePreviewItem, 0, len(items))
 	for _, it := range items {
 		if it.Src != "" && allowed != nil && !allowed(it.Src) {
 			continue
@@ -73,36 +100,36 @@ func OrganizePreviewItems(items []organize.Item, allowed func(string) bool) []co
 		if it.Cover != "" {
 			cover = filepath.Base(it.Cover)
 		}
-		out = append(out, core.Obj{
-			"src": it.Src, "dst": it.Dst, "dir": it.DstDir, "name": it.DstName,
-			"ext": it.Ext, "conflict": it.Conflict, "verdict": it.Verdict,
-			"reason": it.Reason, "quality": it.Quality, "target_quality": it.TargetQuality,
-			"title": it.Title, "artist": it.Artist, "album_artist": it.AlbumArtist, "album": it.Album,
-			"track": it.Track, "disc": it.Disc, "year": it.Year,
-			"category": it.Category, "size": it.Size, "duration": it.Duration,
-			"notes": it.Notes, "dir_hint": it.DirHint, "reused": it.ReusedDir,
-			"blocked": it.Blocked,
-			"lyric":   lyric, "cover": cover,
-			"warn": it.Conflict == "" && (len(it.Notes) > 0 || it.DirHint != ""),
+		out = append(out, OrganizePreviewItem{
+			Src: it.Src, Dst: it.Dst, Dir: it.DstDir, Name: it.DstName,
+			Ext: it.Ext, Conflict: it.Conflict, Verdict: it.Verdict,
+			Reason: it.Reason, Quality: it.Quality, TargetQuality: it.TargetQuality,
+			Title: it.Title, Artist: it.Artist, AlbumArtist: it.AlbumArtist, Album: it.Album,
+			Track: it.Track, Disc: it.Disc, Year: it.Year,
+			Category: it.Category, Size: it.Size, Duration: it.Duration,
+			Notes: it.Notes, DirHint: it.DirHint, Reused: it.ReusedDir,
+			Blocked: it.Blocked,
+			Lyric:   lyric, Cover: cover,
+			Warn: it.Conflict == "" && (len(it.Notes) > 0 || it.DirHint != ""),
 		})
 	}
 	return out
 }
 
 // OrganizePreviewSummary 生成预览汇总；inbox_total/limit 记录截断前的总量。
-func OrganizePreviewSummary(res *organize.CollectResult) core.Obj {
+func OrganizePreviewSummary(res *organize.CollectResult) OrganizePreviewSummaryView {
 	summary := organize.Summarize(res.Items)
-	return core.Obj{
-		"total": summary.Total, "ready": summary.Ready, "warned": summary.Warned,
-		"conflicts": summary.Conflicts, "uncertain": summary.Uncertain,
-		"inbox_total": res.Total, "limit": res.Limit, "truncated": res.Truncated(),
+	return OrganizePreviewSummaryView{
+		Total: summary.Total, Ready: summary.Ready, Warned: summary.Warned,
+		Conflicts: summary.Conflicts, Uncertain: summary.Uncertain,
+		InboxTotal: res.Total, Limit: res.Limit, Truncated: res.Truncated(),
 	}
 }
 
 // OrganizeStyle 读取当前整理配置，按库内曲目路径反推命名风格。
-func OrganizeStyle() core.Obj {
+func OrganizeStyle() OrganizeStyleView {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(core.Obj)
+	org, _ := cfg["organize"].(map[string]any)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	var paths []string
 	store.DbRead(func(lib *model.Library) {
@@ -113,9 +140,9 @@ func OrganizeStyle() core.Obj {
 			}
 		}
 	})
-	out := core.Obj{"presets": organize.Presets(), "root": root, "tracks": len(paths)}
+	out := OrganizeStyleView{Presets: organize.Presets(), Root: root, Tracks: len(paths)}
 	if g, ok := organize.DetectTemplate(paths, root); ok {
-		out["detected"] = g
+		out.Detected = &g
 	}
 	return out
 }

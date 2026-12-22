@@ -162,7 +162,7 @@ func TestFirstSetupWritePortValidation(t *testing.T) {
 	httpapiEnv(t)
 	portFile := filepath.Join(store.DataDir(), "port")
 
-	bodies := []core.Obj{
+	bodies := []map[string]any{
 		{},
 		{"listen_port": 70000},
 		{"listen_port": 0},
@@ -178,7 +178,7 @@ func TestFirstSetupWritePortValidation(t *testing.T) {
 		t.Fatalf("非法端口不该写文件，err=%v", err)
 	}
 
-	if err := firstSetupWritePort(core.Obj{"listen_port": 9099}); err != nil {
+	if err := firstSetupWritePort(map[string]any{"listen_port": 9099}); err != nil {
 		t.Fatalf("合法端口写入失败：%v", err)
 	}
 	b, err := os.ReadFile(portFile)

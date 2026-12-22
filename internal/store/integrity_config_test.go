@@ -1,6 +1,8 @@
 package store
 
-import "testing"
+import (
+	"testing"
+)
 
 // 完整性校验开关与 ffmpeg 路径必须能保存：用户关掉解码校验或改路径后，
 // 不能被默认值盖回去。

@@ -22,11 +22,11 @@ func TestFlagSurvivesRescan(t *testing.T) {
 	for _, flag := range []string{"perfect", "instrumental"} {
 		t.Run(flag, func(t *testing.T) {
 			// 标记前：记录带一个歌词类提示 + 标记状态。
-			rec := core.Obj{
+			rec := map[string]any{
 				"id": "song", "path": filepath.Join(dir, "song.flac"), "title": "song",
 				"lrc_path": lrc,
 				"issues": []interface{}{
-					core.Obj{"code": "lyric_missing", "level": "high", "fix": "download_lyric"},
+					map[string]any{"code": "lyric_missing", "level": "high", "fix": "download_lyric"},
 				},
 				"status": "bad",
 			}
@@ -40,11 +40,11 @@ func TestFlagSurvivesRescan(t *testing.T) {
 
 			// 重新扫描：scan.InspectTrack 重算（fresh 会重新生成 issues），再 applyManual 恢复标记。
 			// 用一个会重新报 lyric_missing 的 fresh 记录模拟扫描重算的结果。
-			fresh := core.Obj{
+			fresh := map[string]any{
 				"id": "song", "path": filepath.Join(dir, "song.flac"), "title": "song",
 				"lrc_path": lrc,
 				"issues": []interface{}{
-					core.Obj{"code": "lyric_missing", "level": "high", "fix": "download_lyric"},
+					map[string]any{"code": "lyric_missing", "level": "high", "fix": "download_lyric"},
 				},
 				"status": "bad",
 			}
@@ -52,7 +52,7 @@ func TestFlagSurvivesRescan(t *testing.T) {
 
 			// 模拟扫描末尾的离线判重：在 applyManual 之后才 scan.AddIssue（这正是
 			// scan.ScanLibrary 里 scan.DuplicateLyrics 做的事），提示会重新冒出来。
-			scan.AddIssue(out, "lrc_wrong", "medium", "与别的曲目歌词重复", "replace_lyric", core.Obj{"reason": "duplicate"})
+			scan.AddIssue(out, "lrc_wrong", "medium", "与别的曲目歌词重复", "replace_lyric", map[string]any{"reason": "duplicate"})
 
 			// 写库前统一再压一次标记（ScanLibrary 新增的收尾过滤）。
 			out = fix.ApplyManual(out, fix.ManualOf(out), nil)
@@ -83,10 +83,10 @@ func TestApplyManualExpiredFlagClearsTimestampAndUnlocks(t *testing.T) {
 	}
 	for _, name := range []string{"perfect", "notbilingual"} {
 		t.Run(name, func(t *testing.T) {
-			rec := core.Obj{
+			rec := map[string]any{
 				"path": filepath.Join(dir, "song.flac"), "lrc_path": lrc,
-				"manual": core.Obj{name: true, name + "_sig": "stale", name + "_at": int64(123)},
-				"issues": []core.Obj{},
+				"manual": map[string]any{name: true, name + "_sig": "stale", name + "_at": int64(123)},
+				"issues": []map[string]any{},
 			}
 			fix.ApplyManual(rec, fix.ManualOf(rec), nil)
 			if fix.LyricLocked(rec) {

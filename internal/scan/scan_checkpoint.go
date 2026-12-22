@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -90,7 +91,7 @@ func (cp *scanCheckpoint) record(path string, rec Obj, aliasFrom string) {
 	if cp == nil || cp.disabled || rec == nil || path == "" {
 		return
 	}
-	cp.pending = append(cp.pending, store.ScanCheckpointTrack{Path: path, Rec: rec, AliasFrom: aliasFrom})
+	cp.pending = append(cp.pending, store.ScanCheckpointTrack{Path: path, Rec: model.TrackFromObj(rec), AliasFrom: aliasFrom})
 	if len(cp.pending) >= checkpointBatchSize || time.Since(cp.lastFlush) >= checkpointFlushEvery {
 		cp.flush()
 	}
@@ -137,7 +138,7 @@ func (c *scanCtx) attachResumeCheckpoint(cp *scanCheckpoint, audio []string, tot
 	}
 	byPath := make(map[string]store.ScanCheckpointTrack, len(saved))
 	for _, it := range saved {
-		if it.Path != "" && it.Rec != nil {
+		if it.Path != "" {
 			byPath[it.Path] = it
 		}
 	}
@@ -147,10 +148,11 @@ func (c *scanCtx) attachResumeCheckpoint(cp *scanCheckpoint, audio []string, tot
 		if !ok {
 			continue
 		}
-		if !c.resumeRecordValid(p, it.Rec) {
+		rec := it.Rec.Obj()
+		if !c.resumeRecordValid(p, rec) {
 			continue
 		}
-		resumed[p] = resumedScanTrack{rec: it.Rec, aliasFrom: it.AliasFrom}
+		resumed[p] = resumedScanTrack{rec: rec, aliasFrom: it.AliasFrom}
 	}
 	if len(resumed) > 0 {
 		c.resume = resumed

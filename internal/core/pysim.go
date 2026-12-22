@@ -227,7 +227,7 @@ func artistSuffixRe(form string) *regexp.Regexp {
 }
 
 // trackFullTitle 等价 providers.track_full_title：从文件名还原完整曲名。
-func trackFullTitle(t Obj) string {
+func trackFullTitle(t map[string]any) string {
 	name := Str(t["name"])
 	if i := strings.LastIndex(name, "/"); i >= 0 {
 		name = name[i+1:]
@@ -248,7 +248,7 @@ func trackFullTitle(t Obj) string {
 var multiSpaceRe2 = regexp.MustCompile(`\s{2,}`)
 
 // titleVariants 等价 providers.title_variants：短名 + 文件名完整名（最多 2 条）。
-func TitleVariants(t Obj) []string {
+func TitleVariants(t map[string]any) []string {
 	var out []string
 	for _, v := range []string{Str(t["title"]), trackFullTitle(t)} {
 		v = strings.TrimSpace(multiSpaceRe2.ReplaceAllString(v, " "))
@@ -273,8 +273,8 @@ func TitleVariants(t Obj) []string {
 }
 
 // trackSearchVariants 保留原始检索参数；本地含繁体时，再补一组简体参数。
-func TrackSearchVariants(t Obj) []Obj {
-	simplified := make(Obj, len(t))
+func TrackSearchVariants(t map[string]any) []map[string]any {
+	simplified := make(map[string]any, len(t))
 	for k, v := range t {
 		simplified[k] = v
 	}
@@ -291,9 +291,9 @@ func TrackSearchVariants(t Obj) []Obj {
 		}
 	}
 	if !changed {
-		return []Obj{t}
+		return []map[string]any{t}
 	}
-	return []Obj{t, simplified}
+	return []map[string]any{t, simplified}
 }
 
 var langTagRe = regexp.MustCompile(`(?i)(mandarin|english|italian|japanese|korean|cantonese|spanish|french|german|portuguese|粤语|国语|普通话|日语|韩语|英文|中文|意大利语)`)
@@ -351,7 +351,7 @@ func stripCandidateArtistSuffix(title, candArtist, localArtist string) string {
 
 // scoreCandidatePy 等价 providers.score_candidate。
 // 权重与语言版惩罚都按 Python：标题 .55 / 艺人 .27 / 时长 .18，分数为百分制。
-func ScoreCandidatePy(track Obj, c *Candidate) float64 {
+func ScoreCandidatePy(track map[string]any, c *Candidate) float64 {
 	full := ""
 	if Str(track["name"]) != "" {
 		full = trackFullTitle(track)

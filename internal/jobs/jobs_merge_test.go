@@ -2,8 +2,6 @@ package jobs
 
 import (
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestJobSettersAndAbort(t *testing.T) {
@@ -12,7 +10,7 @@ func TestJobSettersAndAbort(t *testing.T) {
 	j.SetStage("fix", "开始")
 	j.Tick(50, "一半")
 	j.SetTotal(10)
-	j.SetSummary(core.Obj{"total": 10})
+	j.SetSummary(map[string]any{"total": 10})
 	j.setQPos(3)
 	if j.GetStatus() != "running" || j.Stage != "fix" || j.Progress != 50 || j.Total != 10 || j.QPos != 3 {
 		t.Fatalf("任务字段未写入: %+v", j.Snapshot())

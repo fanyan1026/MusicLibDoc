@@ -1,22 +1,25 @@
 package httpapi
 
 // 一批被 httpapi 里各 handler 共用、但自己从没被测过的「配置/身份/视图」辅助：
-// ConfigForClient 脱敏漏一个键就是把口令发给前端；TrustedProxy 判错就是
+// configForClient 脱敏漏一个键就是把口令发给前端；TrustedProxy 判错就是
 // 任意来源都能伪造 X-Forwarded-For 绕过限流；viewerAlbums 漏删 dir 就是把
 // 完整路径透给访客。这些都是纯函数，直接断言比走 HTTP 更准。
 
 import (
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// ConfigForClient 必须摘掉口令/哈希，并把「是否已设置」以一 set 后缀回传；
+// configForClient 必须摘掉口令/哈希，并把「是否已设置」以一 set 后缀回传；
 // 同时不能改动传入的 cfg（它可能是内存里的权威副本）。
 func TestConfigForClientStripsSecrets(t *testing.T) {
 	httpapiEnv(t)
@@ -24,34 +27,43 @@ func TestConfigForClientStripsSecrets(t *testing.T) {
 	cfg["access_token"] = "明文口令"
 	cfg["access_token_hash"] = "哈希"
 	cfg["setup_code_hash"] = "设置码哈希"
-	cfg["notify"] = core.Obj{"email_pass": "邮箱口令", "wecom_webhook": "https://hook"}
-	cfg["cookies"] = core.Obj{"netease": "MUSIC_U=abc", "qq": ""}
+	cfg["notify"] = map[string]any{"email_user": "a@b.c", "email_pass": "邮箱口令", "wecom_webhook": "https://hook"}
+	cfg["cookies"] = map[string]any{"netease": "MUSIC_U=abc", "qq": ""}
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 
-	got := ConfigForClient(cfg)
+	got := configForClient(cfg)
 	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash"} {
 		if _, ok := got[k]; ok {
 			t.Fatalf("%s 不该下发给前端：%#v", k, got[k])
 		}
 	}
-	n, _ := got["notify"].(core.Obj)
+	n, _ := got["notify"].(map[string]any)
 	if _, ok := n["email_pass"]; ok {
 		t.Fatal("邮箱口令不该下发")
 	}
 	if n["email_pass_set"] != true {
 		t.Fatalf("应回传「已设置」标记：%#v", n)
 	}
+	if n["email_user"] != "a@b.c" {
+		t.Fatalf("非敏感字段不应改变：%#v", n)
+	}
+	b, _ := json.Marshal(got)
+	for _, secret := range []string{"邮箱口令", "MUSIC_U=abc", "明文口令", "设置码哈希"} {
+		if strings.Contains(string(b), secret) {
+			t.Fatalf("响应泄漏凭据 %q：%s", secret, b)
+		}
+	}
 	if n["wecom_webhook_set"] != true {
 		t.Fatalf("企业微信 webhook 应回传已设置：%#v", n)
 	}
-	c, _ := got["cookies"].(core.Obj)
-	setFlags, _ := c["set"].(core.Obj)
+	c, _ := got["cookies"].(map[string]any)
+	setFlags, _ := c["set"].(map[string]any)
 	if setFlags["netease_set"] != true || setFlags["qq_set"] != false {
 		t.Fatalf("Cookie 已设置标记不对：%#v", c)
 	}
-	lenFlags, _ := c["len"].(core.Obj)
+	lenFlags, _ := c["len"].(map[string]any)
 	if core.NumOr(lenFlags["netease"], 0) != 11 {
 		t.Fatalf("Cookie 长度不对：%#v", c)
 	}
@@ -106,47 +118,48 @@ func TestTrustedProxy(t *testing.T) {
 
 // TrackHasInfo：只有 info 级问题才算「有提示」，warn/error 不算。
 func TestTrackHasInfo(t *testing.T) {
-	rec := core.Obj{"id": "t1"}
-	if TrackHasInfo(rec) {
+	rec := map[string]any{"id": "t1"}
+	if TrackHasInfo(model.TrackFromObj(rec)) {
 		t.Fatal("没有问题不该算有提示")
 	}
-	rec["issues"] = []core.Obj{{"level": "warn", "code": "x"}}
-	if TrackHasInfo(rec) {
+	rec["issues"] = []map[string]any{{"level": "warn", "code": "x"}}
+	if TrackHasInfo(model.TrackFromObj(rec)) {
 		t.Fatal("warn 不该算 info")
 	}
-	rec["issues"] = []core.Obj{{"level": "warn", "code": "x"}, {"level": "info", "code": "y"}}
-	if !TrackHasInfo(rec) {
+	rec["issues"] = []map[string]any{{"level": "warn", "code": "x"}, {"level": "info", "code": "y"}}
+	if !TrackHasInfo(model.TrackFromObj(rec)) {
 		t.Fatal("有 info 应返回 true")
 	}
 }
 
 // viewerAlbums 三种形状都要去掉 dir/path；非 Obj 元素原样保留。
 func TestViewerAlbumsShapes(t *testing.T) {
-	src := core.Obj{"name": "专辑", "dir": "/vol1/音乐/专辑", "path": "/vol1/音乐/专辑/a.flac"}
-	got, _ := app.ViewerAlbums([]core.Obj{src}).([]core.Obj)
-	if len(got) != 1 {
-		t.Fatalf("数量不对：%#v", got)
+	src := map[string]any{"name": "专辑", "dir": "/vol1/音乐/专辑", "path": "/vol1/音乐/专辑/a.flac"}
+	withLibraryView(t, map[string]any{
+		"albums": []map[string]any{src},
+		"artists": []interface{}{
+			map[string]any{"id": "ar1", "albums": []interface{}{src, "不是对象"}},
+		},
+	})
+	out := app.New().LibrarySnapshot(true, false)
+	if len(out.Albums) != 1 {
+		t.Fatalf("数量不对：%+v", out.Albums)
 	}
-	if _, ok := got[0]["dir"]; ok {
-		t.Fatal("访客视图不该带 dir")
+	if out.Albums[0].Dir != "" || out.Albums[0].Path != "" {
+		t.Fatalf("访客视图不该带 dir/path：%+v", out.Albums[0])
 	}
-	if _, ok := got[0]["path"]; ok {
-		t.Fatal("访客视图不该带 path")
-	}
-	if core.Str(got[0]["name"]) != "专辑" {
+	if out.Albums[0].Name != "专辑" {
 		t.Fatal("其余字段应保留")
 	}
 	// 入参不能被就地删字段。
 	if _, ok := src["dir"]; !ok {
 		t.Fatal("viewerAlbum 改动了入参")
 	}
-
-	mixed, _ := app.ViewerAlbums([]interface{}{src, "不是对象"}).([]interface{})
-	if len(mixed) != 2 || mixed[1] != "不是对象" {
-		t.Fatalf("混合形状处理不对：%#v", mixed)
+	if len(out.Artists) != 1 || len(out.Artists[0].Albums) != 1 {
+		t.Fatalf("混合形状里对象应只取可转换项：%+v", out.Artists)
 	}
-	if got := app.ViewerAlbums("原样"); got != "原样" {
-		t.Fatalf("其他类型应原样返回：%#v", got)
+	if out.Artists[0].Albums[0].Dir != "" || out.Artists[0].Albums[0].Path != "" {
+		t.Fatal("歌手下的专辑也应脱敏")
 	}
 }
 
@@ -181,28 +194,28 @@ func TestCurrentListenPort(t *testing.T) {
 func TestOrganizeCfgMergeAndSanitize(t *testing.T) {
 	httpapiEnv(t)
 	cfg := store.LoadConfig()
-	cfg["organize"] = core.Obj{"template": "{专辑}/{曲号} - {歌名}", "out_dir": "/lib"}
+	cfg["organize"] = map[string]any{"template": "{专辑}/{曲号} - {歌名}", "out_dir": "/lib"}
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 
 	// 空 body：原样返回磁盘配置。
-	base, _ := store.LoadConfig()["organize"].(core.Obj)
-	got := organizeCfg(core.Obj{})
-	org, _ := got["organize"].(core.Obj)
+	base, _ := store.LoadConfig()["organize"].(map[string]any)
+	got := organizeCfg(map[string]any{})
+	org, _ := got["organize"].(map[string]any)
 	if core.Str(org["template"]) != core.Str(base["template"]) {
 		t.Fatalf("空 body 应原样返回：%#v", org)
 	}
 
 	// 带 organize 补丁：合法开关合并进来。
-	got2 := organizeCfg(core.Obj{"organize": core.Obj{"delete_source": true}})
-	org2, _ := got2["organize"].(core.Obj)
+	got2 := organizeCfg(map[string]any{"organize": map[string]any{"delete_source": true}})
+	org2, _ := got2["organize"].(map[string]any)
 	if org2["delete_source"] != true {
 		t.Fatalf("合法字段应合并：%#v", org2)
 	}
 	// 非法模板（含 ..）不生效——否则规划层会把文件写出库根。
-	got3 := organizeCfg(core.Obj{"organize": core.Obj{"template": "../逃出去/{歌名}"}})
-	org3, _ := got3["organize"].(core.Obj)
+	got3 := organizeCfg(map[string]any{"organize": map[string]any{"template": "../逃出去/{歌名}"}})
+	org3, _ := got3["organize"].(map[string]any)
 	if core.Str(org3["template"]) == "../逃出去/{歌名}" {
 		t.Fatalf("含 .. 的模板必须被丢弃：%#v", org3["template"])
 	}
@@ -211,45 +224,45 @@ func TestOrganizeCfgMergeAndSanitize(t *testing.T) {
 	}
 
 	// organize 不是对象 / 是空对象：都不改动。
-	if got := organizeCfg(core.Obj{"organize": "字符串"}); got == nil {
+	if got := organizeCfg(map[string]any{"organize": "字符串"}); got == nil {
 		t.Fatal("非对象 organize 应原样返回配置")
 	}
-	if got := organizeCfg(core.Obj{"organize": core.Obj{}}); got == nil {
+	if got := organizeCfg(map[string]any{"organize": map[string]any{}}); got == nil {
 		t.Fatal("空 organize 应原样返回配置")
 	}
 }
 
 // 管理员配置也必须把代理当只写字段，并丢弃任何未注册的残留 Cookie 明文。
 func TestConfigForClientStripsProxyAndUnknownCookies(t *testing.T) {
-	cfg := core.Obj{
-		"net":     core.Obj{"proxy": "http://user:pass@10.0.0.5:3128", "prefer_ipv4": false},
-		"cookies": core.Obj{"netease": "MUSIC_U=secret", "legacy_unknown": "OLD_COOKIE=leak"},
+	cfg := map[string]any{
+		"net":     map[string]any{"proxy": "http://user:pass@10.0.0.5:3128", "prefer_ipv4": false},
+		"cookies": map[string]any{"netease": "MUSIC_U=secret", "legacy_unknown": "OLD_COOKIE=leak"},
 	}
-	got := ConfigForClient(cfg)
-	net, _ := got["net"].(core.Obj)
+	got := configForClient(cfg)
+	net, _ := got["net"].(map[string]any)
 	if _, has := net["proxy"]; has {
 		t.Fatal("管理员配置不应下发代理明文")
 	}
 	if net["proxy_set"] != true || net["prefer_ipv4"] != false {
 		t.Fatalf("代理只写标记或其它网络字段不对：%#v", net)
 	}
-	cookies, _ := got["cookies"].(core.Obj)
+	cookies, _ := got["cookies"].(map[string]any)
 	if _, has := cookies["legacy_unknown"]; has {
 		t.Fatal("未注册的旧 Cookie 键不应回传")
 	}
 	if _, has := cookies["netease"]; has {
 		t.Fatal("已注册 Cookie 不应回传明文")
 	}
-	flags, _ := cookies["set"].(core.Obj)
+	flags, _ := cookies["set"].(map[string]any)
 	if flags["netease_set"] != true {
 		t.Fatalf("已注册 Cookie 标记丢失：%#v", cookies)
 	}
 	// 入参不能被就地改掉。
-	origNet, _ := cfg["net"].(core.Obj)
+	origNet, _ := cfg["net"].(map[string]any)
 	if core.Str(origNet["proxy"]) == "" {
 		t.Fatal("ConfigForClient 改动了传入的 net.proxy")
 	}
-	origCookies, _ := cfg["cookies"].(core.Obj)
+	origCookies, _ := cfg["cookies"].(map[string]any)
 	if core.Str(origCookies["legacy_unknown"]) == "" {
 		t.Fatal("ConfigForClient 改动了传入的 cookies")
 	}
@@ -257,12 +270,13 @@ func TestConfigForClientStripsProxyAndUnknownCookies(t *testing.T) {
 
 // 只读访客的任务快照只允许状态字段，日志/结果/路径等敏感信息必须剔除。
 func TestViewerJobSnapshotStripsSensitiveFields(t *testing.T) {
-	raw := core.Obj{
-		"id": "j1", "kind": "scan", "status": "running", "progress": 3, "total": 10,
-		"elapsed": 12, "queue_pos": 1,
-		"logs": []interface{}{"/vol1/音乐/秘密.flac"}, "summary": core.Obj{"path": "/vol1/音乐"},
-		"events":  []interface{}{core.Obj{"message": "/vol1/音乐/a.flac"}},
-		"message": "扫描 /vol1/音乐", "path": "/vol1/音乐", "title_params": core.Obj{"dir": "/vol1/音乐"},
+	pos := 1
+	raw := model.JobSnapshot{
+		ID: "j1", Kind: "scan", Status: "running", Progress: 3, Total: 10, Elapsed: 12, QueuePos: &pos,
+		Logs:    []model.JobLog{{M: "/vol1/音乐/秘密.flac"}},
+		Summary: model.NoteParams{"path": "/vol1/音乐"},
+		Events:  []model.JobEvent{{Message: "/vol1/音乐/a.flac"}},
+		Message: "扫描 /vol1/音乐", TitleParams: model.NoteParams{"dir": "/vol1/音乐"},
 	}
 	got := viewerJobSnapshot(raw)
 	for _, k := range []string{"id", "kind", "status", "progress", "total", "elapsed", "queue_pos"} {
@@ -275,10 +289,10 @@ func TestViewerJobSnapshotStripsSensitiveFields(t *testing.T) {
 			t.Fatalf("访客快照泄露敏感字段 %s：%#v", k, got)
 		}
 	}
-	if _, ok := raw["logs"]; !ok {
+	if raw.Message == "" || len(raw.Logs) == 0 {
 		t.Fatal("viewerJobSnapshot 改动了入参")
 	}
-	if list := viewerJobList([]core.Obj{raw}); len(list) != 1 || list[0]["id"] != "j1" {
+	if list := viewerJobList([]model.JobSnapshot{raw}); len(list) != 1 || list[0]["id"] != "j1" {
 		t.Fatalf("批量脱敏结果不对：%#v", list)
 	}
 	if viewerJobList(nil) != nil {

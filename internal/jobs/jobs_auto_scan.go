@@ -17,8 +17,8 @@ func (a *autoRun) loadSelected() bool {
 	j := a.j
 	// 选中范围不重扫全库：读取现有入库记录，后续阶段全部只作用于这个范围。
 	j.SetStage("读取", "正在读取选中曲目…")
-	for _, t := range a.j.tracks().List() {
-		if a.inScope(t) {
+	for _, t := range a.j.tracks().ListTracks() {
+		if a.inScopeTrack(t) {
 			a.source = append(a.source, t)
 		}
 	}
@@ -28,7 +28,7 @@ func (a *autoRun) loadSelected() bool {
 	}
 	if len(a.source) == 0 {
 		j.SetStageC("失败", "选中的曲目没有入库记录，已停止，不会回退全库", "auto_selection_missing", nil)
-		j.SetSummary(core.Obj{"error": "album_ids/ids 没有对应曲目", "album_ids": a.albumIDs, "ids": a.trackIDs})
+		j.SetSummary(map[string]any{"error": "album_ids/ids 没有对应曲目", "album_ids": a.albumIDs, "ids": a.trackIDs})
 		j.SetStatus("error")
 		return false
 	}
@@ -70,18 +70,18 @@ func (a *autoRun) scanAborted(res scan.ScanResult) bool {
 	}
 	if len(res.BadRoots) > 0 {
 		j.LogP("error", "以下音乐目录不可访问，自动整理已停止，曲库未改动："+strings.Join(res.BadRoots, "；"),
-			"auto_org_bad_roots", core.Obj{"roots": strings.Join(res.BadRoots, "; ")})
+			"auto_org_bad_roots", map[string]any{"roots": strings.Join(res.BadRoots, "; ")})
 		j.EmitEvent(EventStage, "auto_org_bad_roots", "音乐目录不可访问，自动整理已停止",
-			core.Obj{"roots": strings.Join(res.BadRoots, "; ")})
-		j.SetSummary(core.Obj{"error": "音乐目录不可访问，曲库未改动", "bad_roots": res.BadRoots})
+			map[string]any{"roots": strings.Join(res.BadRoots, "; ")})
+		j.SetSummary(map[string]any{"error": "音乐目录不可访问，曲库未改动", "bad_roots": res.BadRoots})
 		j.SetStatus("error")
 		return true
 	}
 	return false
 }
-func (a *autoRun) commitScan(scanCfg core.Obj, res scan.ScanResult) bool {
+func (a *autoRun) commitScan(scanCfg map[string]any, res scan.ScanResult) bool {
 	j := a.j
-	a.source = model.TracksToObj(res.Tracks)
+	a.source = append([]model.Track(nil), res.Tracks...)
 	next := append([]model.Track(nil), res.Tracks...)
 	prevSnap := dbSnapshot()
 	prevTracks := prevSnap.TrackList()
@@ -125,8 +125,8 @@ func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevCount int, emptyRoots 
 	}
 	SaveScanDiag(j.ID, j.Title, res.SkippedDirs, emptyRoots, res.BadRoots)
 	j.LogP("warn", fmt.Sprintf("没有发现音频文件（曲库原有 %d 首），自动整理已停止，曲库保持不变。请确认音乐目录路径是否正确、目录里是否真的有音乐文件。", prevCount),
-		"auto_org_no_audio_prev", core.Obj{"prev": prevCount})
-	j.SetSummary(core.Obj{
+		"auto_org_no_audio_prev", map[string]any{"prev": prevCount})
+	j.SetSummary(map[string]any{
 		"warning": "未发现音频文件：曲库未改动", "found": 0, "previous": prevCount,
 		"empty_roots": emptyRoots,
 		// 与手动扫描一致：跳过目录清单要有数量与可下载入口。
@@ -135,7 +135,7 @@ func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevCount int, emptyRoots 
 	})
 	j.SetStage("完成", "未发现音频文件 · 曲库未改动")
 	j.EmitEvent(EventStage, "auto_org_no_audio_prev", "未发现音频文件：曲库未改动",
-		core.Obj{"previous": prevCount, "count": len(res.SkippedDirs)})
+		map[string]any{"previous": prevCount, "count": len(res.SkippedDirs)})
 	// 先释放槽位再置 done（与 StartScan 一致）：前端看到 done 立刻
 	// 点扫描时不能再被 409 卡一下。releaseSlots 幂等，defer 里再调无副作用。
 	a.releaseSlots()
@@ -143,7 +143,7 @@ func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevCount int, emptyRoots 
 	return true
 }
 
-func (a *autoRun) preserveRecords(scanCfg core.Obj, prevTracks, next []model.Track, res scan.ScanResult, emptyRoots []string) []model.Track {
+func (a *autoRun) preserveRecords(scanCfg map[string]any, prevTracks, next []model.Track, res scan.ScanResult, emptyRoots []string) []model.Track {
 	j := a.j
 	if len(res.SkippedDirs) > 0 {
 		skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)
@@ -151,20 +151,20 @@ func (a *autoRun) preserveRecords(scanCfg core.Obj, prevTracks, next []model.Tra
 		next, kept = preserveSkippedRecords(prevTracks, next, skippedProtect)
 		j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的 %d 首旧记录已保留",
 			len(res.SkippedDirs), kept),
-			"auto_org_dirs_skipped", core.Obj{"count": len(res.SkippedDirs), "kept": kept})
+			"auto_org_dirs_skipped", map[string]any{"count": len(res.SkippedDirs), "kept": kept})
 		j.EmitEvent(EventStage, "auto_org_dirs_skipped",
 			fmt.Sprintf("有 %d 个目录读取失败，旧记录已保留", len(res.SkippedDirs)),
-			core.Obj{"count": len(res.SkippedDirs), "kept": kept})
+			map[string]any{"count": len(res.SkippedDirs), "kept": kept})
 	}
 	if len(emptyRoots) > 0 {
 		var kept int
 		next, kept = preserveSkippedRecords(prevTracks, next, scan.AliasRoots(scanCfg, emptyRoots))
 		j.LogP("warn", fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首，已保留这些根下的 %d 首旧记录：%s",
 			len(emptyRoots), kept, strings.Join(emptyRoots, "；")),
-			"auto_org_empty_roots", core.Obj{"count": len(emptyRoots), "kept": kept, "roots": strings.Join(emptyRoots, "; ")})
+			"auto_org_empty_roots", map[string]any{"count": len(emptyRoots), "kept": kept, "roots": strings.Join(emptyRoots, "; ")})
 		j.EmitEvent(EventStage, "auto_org_empty_roots",
 			fmt.Sprintf("有 %d 个音乐根上次有曲目、本次扫到 0 首", len(emptyRoots)),
-			core.Obj{"count": len(emptyRoots), "kept": kept})
+			map[string]any{"count": len(emptyRoots), "kept": kept})
 	}
 	return next
 }
@@ -207,7 +207,7 @@ func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks, pr
 		changeScanMeta(cur, next, ch)
 	}); err != nil {
 		j.LogP("error", "写入曲库失败，自动整理停止："+err.Error(),
-			"auto_org_save_failed", core.Obj{"detail": err.Error()})
+			"auto_org_save_failed", map[string]any{"detail": err.Error()})
 		j.SetStatus("error")
 		return false
 	}
@@ -252,7 +252,7 @@ func (a *autoRun) albumStage() bool {
 	a.albumResolved, a.albumFailed = len(items), len(failed)
 	j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张；未匹配后续按单曲逐首匹配。",
 		a.albumResolved, a.albumFailed),
-		"auto_org_resolve_result", core.Obj{"ok": a.albumResolved, "bad": a.albumFailed})
+		"auto_org_resolve_result", map[string]any{"ok": a.albumResolved, "bad": a.albumFailed})
 	return true
 }
 

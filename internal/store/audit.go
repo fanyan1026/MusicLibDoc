@@ -39,7 +39,7 @@ func AppendAudit(action, actionCode, target, user string, status int, detail str
 		return nil
 	}
 	now := time.Now()
-	entry := core.Obj{
+	entry := map[string]any{
 		"time":   now.Format("2006-01-02 15:04:05"),
 		"unix":   now.Unix(),
 		"action": action,
@@ -78,30 +78,82 @@ func AppendAudit(action, actionCode, target, user string, status int, detail str
 	return nil
 }
 
+// AuditEntry 是一条审计记录的类型化只读视图。raw 保留磁盘上的原始对象，
+// 未知字段/旧字段在 JSON 输出时原样带出；已知字段只是便于调用方读取的镜像。
+type AuditEntry struct {
+	Time       string
+	Unix       int64
+	Action     string
+	ActionCode string
+	Target     string
+	User       string
+	Status     int
+	Detail     string
+	Extra      map[string]any
+	raw        map[string]any
+}
+
+func (e AuditEntry) MarshalJSON() ([]byte, error) {
+	if e.raw == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(e.raw)
+}
+
+var auditKnownKeys = map[string]bool{
+	"time": true, "unix": true, "action": true, "action_code": true,
+	"target": true, "user": true, "status": true, "detail": true,
+}
+
+func auditEntryFromObj(o map[string]any) AuditEntry {
+	raw := core.CopyObj(o)
+	e := AuditEntry{
+		Time:       core.Str(raw["time"]),
+		Unix:       int64(core.NumOr(raw["unix"], 0)),
+		Action:     core.Str(raw["action"]),
+		ActionCode: core.Str(raw["action_code"]),
+		Target:     core.Str(raw["target"]),
+		User:       core.Str(raw["user"]),
+		Status:     int(core.NumOr(raw["status"], 0)),
+		Detail:     core.Str(raw["detail"]),
+		raw:        raw,
+	}
+	for k, v := range raw {
+		if auditKnownKeys[k] {
+			continue
+		}
+		if e.Extra == nil {
+			e.Extra = map[string]any{}
+		}
+		e.Extra[k] = v
+	}
+	return e
+}
+
 // ListAudit 返回最近 limit 条记录，按时间倒序。文件损坏时跳过坏行，
 // 不让一条坏记录导致整个历史页打不开。
-func ListAudit(limit int) []core.Obj {
+func ListAudit(limit int) []AuditEntry {
 	if limit <= 0 {
 		limit = 100
 	}
 	if dataPath() == "" {
-		return []core.Obj{}
+		return []AuditEntry{}
 	}
 	f, err := os.Open(auditPath())
 	if err != nil {
-		return []core.Obj{}
+		return []AuditEntry{}
 	}
 	defer f.Close()
 
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	var all []core.Obj
+	var all []AuditEntry
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
 			continue
 		}
-		var item core.Obj
+		var item map[string]any
 		if json.Unmarshal([]byte(line), &item) != nil {
 			continue
 		}
@@ -112,10 +164,10 @@ func ListAudit(limit int) []core.Obj {
 				item["action_code"] = code
 			}
 		}
-		all = append(all, item)
+		all = append(all, auditEntryFromObj(item))
 	}
 	if err := sc.Err(); err != nil {
-		return []core.Obj{}
+		return []AuditEntry{}
 	}
 	if len(all) > limit {
 		all = all[len(all)-limit:]

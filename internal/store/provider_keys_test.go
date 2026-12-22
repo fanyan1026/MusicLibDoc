@@ -3,7 +3,9 @@ package store
 // 平台清单是注入进来的，不是写死的：这条用例模拟「以后加一个酷我」，确认配置
 // 默认值与配置补丁都会自动跟着走 —— 否则加平台时又会漏掉一处硬编码。
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestProviderKeysDriveConfigDefaultsAndPatch(t *testing.T) {
 	// 事后恢复成当前三个平台，避免影响同包其它用例。

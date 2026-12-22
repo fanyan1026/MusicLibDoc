@@ -33,14 +33,14 @@ func TestActRenameLrcAdoptsExistingTarget(t *testing.T) {
 	allowMusicDir(t, dir)
 	cur := writeTestLRC(t, dir, "伴奏.lrc")
 	target := writeTestLRC(t, dir, "14 - 707 (伴奏).lrc")
-	track := core.Obj{
+	track := map[string]any{
 		"path":     filepath.Join(dir, "14 - 707 (伴奏).flac"),
 		"lrc_path": cur,
 		"lrc_name": filepath.Base(cur),
 		"title":    "707 (伴奏)",
 		"artist":   "一支榴莲",
 	}
-	issue := core.Obj{"extra": core.Obj{"expected_name": "14 - 707 (伴奏).lrc"}}
+	issue := map[string]any{"extra": map[string]any{"expected_name": "14 - 707 (伴奏).lrc"}}
 	msg, err := fix.ActRenameLrc(track, issue, false)
 	if err != nil {
 		t.Fatalf("目标已存在时应改用而不是报错：%v", err)
@@ -64,8 +64,8 @@ func TestActRenameLrcAdoptDryRunDoesNotMutate(t *testing.T) {
 	allowMusicDir(t, dir)
 	cur := writeTestLRC(t, dir, "伴奏.lrc")
 	target := writeTestLRC(t, dir, "14 - 707 (伴奏).lrc")
-	track := core.Obj{"path": filepath.Join(dir, "14 - 707 (伴奏).flac"), "lrc_path": cur, "lrc_name": "伴奏.lrc"}
-	issue := core.Obj{"extra": core.Obj{"expected_name": "14 - 707 (伴奏).lrc"}}
+	track := map[string]any{"path": filepath.Join(dir, "14 - 707 (伴奏).flac"), "lrc_path": cur, "lrc_name": "伴奏.lrc"}
+	issue := map[string]any{"extra": map[string]any{"expected_name": "14 - 707 (伴奏).lrc"}}
 	if _, err := fix.ActRenameLrc(track, issue, true); err != nil {
 		t.Fatalf("预检不应报错：%v", err)
 	}
@@ -90,7 +90,7 @@ func TestInspectTrackSuggestsAdoptWhenNamedLrcExists(t *testing.T) {
 	}
 	cur := writeTestLRC(t, dir, "伴奏.lrc")
 	writeTestLRC(t, dir, "14 - 707 (伴奏).lrc")
-	rec := scan.InspectTrackWithHint(audio, cur, core.Obj{}, nil)
+	rec := scan.InspectTrackWithHint(audio, cur, map[string]any{}, nil)
 	found := false
 	for _, i := range scan.IssueList(rec) {
 		if core.Str(i["code"]) == "filename_mismatch" {
@@ -115,7 +115,7 @@ func TestInspectTrackIgnoresStemCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	lrc := writeTestLRC(t, dir, "song.lrc")
-	rec := scan.InspectTrackWithHint(audio, lrc, core.Obj{}, nil)
+	rec := scan.InspectTrackWithHint(audio, lrc, map[string]any{}, nil)
 	for _, i := range scan.IssueList(rec) {
 		if core.Str(i["code"]) == "filename_mismatch" {
 			t.Fatalf("只差大小写不应报文件名不一致：%s", core.Str(i["detail"]))

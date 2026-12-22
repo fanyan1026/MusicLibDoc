@@ -1,8 +1,6 @@
 package fix_test
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
-
 	"encoding/json"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -14,12 +12,12 @@ import (
 // JSON 会序列化成 null，前端 patchLocalTrack 覆盖后 t.issues.length 抛
 // 「Cannot read properties of null (reading 'length')」。这里锁定：永远是 []。
 func TestFlagNeverLeavesNullIssues(t *testing.T) {
-	makeRec := func() core.Obj {
-		return core.Obj{
+	makeRec := func() map[string]any {
+		return map[string]any{
 			"id": "x", "path": "/nonexist/song.flac", "title": "song",
 			"lrc_path": "/nonexist/song.lrc",
 			"issues": []interface{}{
-				core.Obj{"code": "lyric_missing", "level": "high", "fix": "download_lyric"},
+				map[string]any{"code": "lyric_missing", "level": "high", "fix": "download_lyric"},
 			},
 			"status": "bad",
 		}
@@ -32,7 +30,7 @@ func TestFlagNeverLeavesNullIssues(t *testing.T) {
 	}
 	assertIssuesArray(t, rec, "标记纯音乐")
 
-	// 标记已处理：scan.SetIssues(rec, []core.Obj{}) 路径
+	// 标记已处理：scan.SetIssues(rec, []map[string]any{}) 路径
 	rec = makeRec()
 	if ok, _, _, _ := fix.SetFlag(rec, "perfect", true, true); !ok {
 		t.Fatal("标记已处理应成功")
@@ -40,7 +38,7 @@ func TestFlagNeverLeavesNullIssues(t *testing.T) {
 	assertIssuesArray(t, rec, "标记已处理")
 
 	// scan.SetIssues 传 nil 必须归一为 []
-	rec = core.Obj{}
+	rec = map[string]any{}
 	scan.SetIssues(rec, nil)
 	assertIssuesArray(t, rec, "scan.SetIssues(nil)")
 
@@ -50,7 +48,7 @@ func TestFlagNeverLeavesNullIssues(t *testing.T) {
 	assertIssuesArray(t, rec, "scan.DropIssue 清空")
 }
 
-func assertIssuesArray(t *testing.T, rec core.Obj, scene string) {
+func assertIssuesArray(t *testing.T, rec map[string]any, scene string) {
 	t.Helper()
 	b, err := json.Marshal(rec["issues"])
 	if err != nil {
@@ -65,7 +63,7 @@ func assertIssuesArray(t *testing.T, rec core.Obj, scene string) {
 // 历史脏数据：库里 issues 存成 JSON null（解码后是 nil interface）。
 // 标记/取消入口用 scan.SetIssues(rec, scan.IssueList(rec)) 归一，返回前端前必须已是 []。
 func TestFlagNormalizesLegacyNullIssues(t *testing.T) {
-	rec := core.Obj{
+	rec := map[string]any{
 		"id": "legacy", "path": "/nonexist/song.flac", "title": "song",
 		"lrc_path": "/nonexist/song.lrc",
 		"issues":   nil, // 模拟从 JSON null 解出来的脏数据

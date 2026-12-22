@@ -35,8 +35,8 @@ func TestResumeJobReplaysScanRequest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("扫描任务应能继续：%v", err)
 	}
-	if v, ok := again.Snapshot()["full"]; !ok || v != true {
-		t.Fatalf("继续全量扫描应沿用 full=true，实际 %#v", again.Snapshot()["full"])
+	if snap := again.Snapshot(); snap.Full == nil || !*snap.Full {
+		t.Fatalf("继续全量扫描应沿用 full=true，实际 %#v", snap.Full)
 	}
 	if again.Title != first.Title {
 		t.Fatalf("继续的任务应沿用原标题 %q，实际 %q", first.Title, again.Title)

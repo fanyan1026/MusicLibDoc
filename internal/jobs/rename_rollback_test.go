@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -26,8 +26,8 @@ func TestRollbackRenamedMovesFileBack(t *testing.T) {
 	if err := os.WriteFile(newLrc, []byte("[00:01]x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base := core.Obj{"path": oldPath, "lrc_path": oldLrc}
-	fresh := core.Obj{"path": newPath, "lrc_path": newLrc}
+	base := model.Track{Path: oldPath, LrcPath: oldLrc}
+	fresh := model.Track{Path: newPath, LrcPath: newLrc}
 
 	if ok := rollbackRenamed(base, fresh); !ok {
 		t.Fatal("回滚应成功")

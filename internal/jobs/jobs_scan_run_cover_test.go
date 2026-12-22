@@ -32,12 +32,12 @@ func wireScanHooks(t *testing.T) {
 		scan.TrackList, scan.LoadAlbumMeta = oldTracks, oldMeta
 	})
 	scan.CloneObj = core.CloneObj
-	scan.ManualOf = func(rec core.Obj) core.Obj { return nil }
-	scan.ApplyManual = func(rec, manual, recManual core.Obj) core.Obj { return rec }
-	scan.ApplyVerdict = func(rec core.Obj, rules string) bool { return false }
-	scan.ApplyCompare = func(rec core.Obj, rules string) bool { return false }
-	scan.TrackList = func() []core.Obj { return nil }
-	scan.LoadAlbumMeta = func() core.Obj { return core.Obj{} }
+	scan.ManualOf = func(rec map[string]any) map[string]any { return nil }
+	scan.ApplyManual = func(rec, manual, recManual map[string]any) map[string]any { return rec }
+	scan.ApplyVerdict = func(rec map[string]any, rules string) bool { return false }
+	scan.ApplyCompare = func(rec map[string]any, rules string) bool { return false }
+	scan.TrackList = func() []map[string]any { return nil }
+	scan.LoadAlbumMeta = func() map[string]any { return map[string]any{} }
 }
 
 // runBodyEnv 准备干净的曲库 + 指定音乐根，供扫描/修复/下载执行体用例共用。
@@ -123,10 +123,10 @@ func TestScanRunFullWritesLibrary(t *testing.T) {
 	if b, _ := j.Summary["full"].(bool); !b {
 		t.Fatalf("完整扫描的 summary.full 应为 true：%v", j.Summary)
 	}
-	if snap := j.Snapshot(); core.Str(snap["message_code"]) != "scan_done_full" {
-		t.Fatalf("完整扫描应带 scan_done_full 完成码，实际 %v", snap["message_code"])
+	if snap := j.Snapshot(); snap.MessageCode != "scan_done_full" {
+		t.Fatalf("完整扫描应带 scan_done_full 完成码，实际 %v", snap.MessageCode)
 	}
-	if n := len(library.Tracks.List()); n != 2 {
+	if n := len(library.Tracks.ListTracks()); n != 2 {
 		t.Fatalf("曲库应有 2 条记录，实际 %d", n)
 	}
 	freeScanSlot(t)
@@ -148,7 +148,7 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 	if status := waitJobEnd(t, first); status != "done" {
 		t.Fatalf("首次扫描应正常结束，实际 %q", status)
 	}
-	if n := len(library.Tracks.List()); n != 2 {
+	if n := len(library.Tracks.ListTracks()); n != 2 {
 		t.Fatalf("首次扫描后曲库应有 2 首，实际 %d（summary=%v logs=%v）", n, first.Summary, first.Logs)
 	}
 	freeScanSlot(t)
@@ -159,7 +159,7 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 			rec := tr.Obj()
 			rec["auto_sig"] = "sig-" + core.Str(rec["id"])
 			rec["auto_try"] = 3
-			ch.SetTrack(id, rec)
+			ch.SetTrack(id, model.TrackFromObj(rec))
 		}
 	}); err != nil {
 		t.Fatalf("写刮削基线失败：%v", err)
@@ -174,19 +174,19 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("增量扫描应正常结束，实际 %q（summary=%v）", status, j.Summary)
 	}
-	if n := len(library.Tracks.List()); n != 2 {
+	if n := len(library.Tracks.ListTracks()); n != 2 {
 		t.Fatalf("空根下的旧记录被误删：曲库只剩 %d 首", n)
 	}
 	kept := false
 	for _, l := range j.Logs {
-		if core.Str(l["log_code"]) == "scan_empty_roots" {
+		if l.LogCode == "scan_empty_roots" {
 			kept = true
 		}
 	}
 	if !kept {
 		t.Fatalf("应记录空根保留日志：%v", j.Logs)
 	}
-	rec := library.Tracks.Get(scan.TrackID(a))
+	rec := trackObjByID(scan.TrackID(a))
 	if rec == nil {
 		t.Fatal("正常根下的曲目应在第二次扫描后仍在曲库")
 	}
@@ -206,7 +206,7 @@ func TestScanRunEmptyResultKeepsLibrary(t *testing.T) {
 	if status := waitJobEnd(t, Default.StartScan(true, "", "")); status != "done" {
 		t.Fatalf("首次扫描应正常结束，实际 %q", status)
 	}
-	if n := len(library.Tracks.List()); n != 1 {
+	if n := len(library.Tracks.ListTracks()); n != 1 {
 		t.Fatalf("首次扫描后曲库应有 1 首，实际 %d", n)
 	}
 	freeScanSlot(t)
@@ -224,7 +224,7 @@ func TestScanRunEmptyResultKeepsLibrary(t *testing.T) {
 	if got := int(core.NumOr(j.Summary["previous"], -1)); got != 1 {
 		t.Fatalf("summary.previous=%d，应为 1", got)
 	}
-	if n := len(library.Tracks.List()); n != 1 {
+	if n := len(library.Tracks.ListTracks()); n != 1 {
 		t.Fatalf("空扫描保护失效：曲库被改成 %d 首", n)
 	}
 	freeScanSlot(t)
@@ -264,7 +264,7 @@ func TestScanRunGuardResultBlocksWrite(t *testing.T) {
 		t.Fatal("运行中的扫描应可取消")
 	}
 	cr := &scanRun{j: cancelled}
-	cr.res = scan.ScanResult{Tracks: []model.Track{model.TrackFromObj(core.Obj{"id": "a"})}}
+	cr.res = scan.ScanResult{Tracks: []model.Track{model.TrackFromObj(map[string]any{"id": "a"})}}
 	if cr.guardResult() {
 		t.Fatal("已取消的扫描不得继续写库")
 	}
@@ -293,10 +293,10 @@ func TestScanRunCommitDBCancelled(t *testing.T) {
 	j := Default.NewJob("扫描", "scan")
 	j.Status = "running"
 	r := &scanRun{j: j, full: true, started: time.Now().Unix()}
-	r.snap = model.LibraryFromObj(core.Obj{"tracks": core.Obj{}, "albums": core.Obj{}})
+	r.snap = model.LibraryFromObj(map[string]any{"tracks": map[string]any{}, "albums": map[string]any{}})
 	r.prevTracks = []model.Track{}
-	r.tracks = []model.Track{model.TrackFromObj(core.Obj{"id": "a", "path": filepath.Join(t.TempDir(), "a.flac")})}
-	r.res = scan.ScanResult{Stats: core.Obj{}, Tracks: []model.Track{model.TrackFromObj(core.Obj{"id": "a"})}}
+	r.tracks = []model.Track{model.TrackFromObj(map[string]any{"id": "a", "path": filepath.Join(t.TempDir(), "a.flac")})}
+	r.res = scan.ScanResult{Stats: map[string]any{}, Tracks: []model.Track{model.TrackFromObj(map[string]any{"id": "a"})}}
 	r.buildDB()
 
 	if !j.RequestCancel() {
@@ -308,7 +308,7 @@ func TestScanRunCommitDBCancelled(t *testing.T) {
 	if j.GetStatus() != "cancelled" {
 		t.Fatalf("取消后状态应为 cancelled，实际 %q", j.GetStatus())
 	}
-	if n := len(library.Tracks.List()); n != 0 {
+	if n := len(library.Tracks.ListTracks()); n != 0 {
 		t.Fatalf("取消的扫描不应写入任何曲目，实际 %d 首", n)
 	}
 }

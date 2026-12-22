@@ -382,7 +382,7 @@ func TestDirProbeRoutesContract(t *testing.T) {
 }
 
 // waitDirProbeDone 轮询体检结束（后台 goroutine 写结果）。
-func waitDirProbeDone(t *testing.T) core.Obj {
+func waitDirProbeDone(t *testing.T) map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -12,13 +11,13 @@ import (
 // reused 只是扫描内部标记，不能跟着记录一起写进曲库。
 func TestReplaceDBWithTrackModelsStripsReusedMark(t *testing.T) {
 	tempLibrary(t)
-	next := model.LibraryFromObj(core.Obj{"tracks": core.Obj{
-		"t1": core.Obj{"id": "t1", "title": "甲", "reused": true},
+	next := model.LibraryFromObj(map[string]any{"tracks": map[string]any{
+		"t1": map[string]any{"id": "t1", "title": "甲", "reused": true},
 	}})
 	if err := store.ReplaceDBWithTrackModels(next, next.TrackList(), nil, nil); err != nil {
 		t.Fatalf("替换曲库失败：%v", err)
 	}
-	got := library.Tracks.Get("t1")
+	got := trackObjByID("t1")
 	if got == nil {
 		t.Fatal("新增曲目应写进曲库")
 	}

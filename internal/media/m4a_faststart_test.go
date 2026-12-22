@@ -2,7 +2,6 @@ package media_test
 
 import (
 	"encoding/binary"
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"os"
@@ -77,10 +76,7 @@ func TestM4ACodecAndTranscodeDecision(t *testing.T) {
 			t.Fatalf("编码识别：%s 期望 %q 得到 %q", c.codec, c.wantCode, info.Codec)
 		}
 		// 走内置兜底（无 ffprobe 场景）：codec 从 stsd 拿到，ALAC 仍判转码。
-		r := core.Obj{"sample_rate": 44100, "channels": 1}
-		if info.Codec != "" {
-			r["codec"] = info.Codec
-		}
+		r := playback.ProbeInfo{SampleRate: 44100, Channels: 1, Codec: info.Codec}
 		if got := playback.NeedsTranscode(r); got != c.transcode {
 			t.Fatalf("%s 转码判定：期望 %v 得到 %v", c.codec, c.transcode, got)
 		}
@@ -92,16 +88,16 @@ func TestM4ACodecAndTranscodeDecision(t *testing.T) {
 func TestNeedsTranscodeBrowserSupported(t *testing.T) {
 	cases := []struct {
 		name string
-		info core.Obj
+		info playback.ProbeInfo
 		want bool
 	}{
-		{"flac", core.Obj{"sample_rate": 44100, "bits": 16, "channels": 2, "codec": "flac"}, false},
-		{"aac", core.Obj{"sample_rate": 44100, "bits": 16, "channels": 2, "codec": "aac"}, false},
-		{"mp3", core.Obj{"sample_rate": 44100, "bits": 16, "channels": 2, "codec": "mp3"}, false},
-		{"alac", core.Obj{"sample_rate": 44100, "bits": 16, "channels": 2, "codec": "alac"}, true},
-		{"flac-24bit", core.Obj{"sample_rate": 44100, "bits": 24, "channels": 2, "codec": "flac"}, false},
-		{"flac-32bit", core.Obj{"sample_rate": 44100, "bits": 32, "channels": 2, "codec": "flac"}, true},
-		{"flac-5.1", core.Obj{"sample_rate": 44100, "bits": 16, "channels": 6, "codec": "flac"}, true},
+		{"flac", playback.ProbeInfo{SampleRate: 44100, Bits: 16, Channels: 2, Codec: "flac"}, false},
+		{"aac", playback.ProbeInfo{SampleRate: 44100, Bits: 16, Channels: 2, Codec: "aac"}, false},
+		{"mp3", playback.ProbeInfo{SampleRate: 44100, Bits: 16, Channels: 2, Codec: "mp3"}, false},
+		{"alac", playback.ProbeInfo{SampleRate: 44100, Bits: 16, Channels: 2, Codec: "alac"}, true},
+		{"flac-24bit", playback.ProbeInfo{SampleRate: 44100, Bits: 24, Channels: 2, Codec: "flac"}, false},
+		{"flac-32bit", playback.ProbeInfo{SampleRate: 44100, Bits: 32, Channels: 2, Codec: "flac"}, true},
+		{"flac-5.1", playback.ProbeInfo{SampleRate: 44100, Bits: 16, Channels: 6, Codec: "flac"}, true},
 	}
 	for _, c := range cases {
 		if got := playback.NeedsTranscode(c.info); got != c.want {

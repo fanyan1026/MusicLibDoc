@@ -8,13 +8,14 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
-func renamedScopeIDs(ids []string, recs []core.Obj) []string {
+func renamedScopeIDs(ids []string, recs []model.Track) []string {
 	out := append([]string(nil), ids...)
 	for _, rec := range recs {
-		prev, next := core.Str(rec["prev_id"]), core.Str(rec["id"])
+		prev, next := core.Str(rec.Extra["prev_id"]), rec.ID
 		if prev == "" || next == "" || prev == next {
 			continue
 		}
@@ -27,18 +28,18 @@ func renamedScopeIDs(ids []string, recs []core.Obj) []string {
 	return out
 }
 
-func boolReq(req core.Obj, key string, def bool) bool {
+func boolReq(req map[string]any, key string, def bool) bool {
 	if b, ok := req[key].(bool); ok {
 		return b
 	}
 	return def
 }
 
-func uniqueAlbumIDs(tracks []core.Obj) []string {
+func uniqueAlbumIDs(tracks []model.Track) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, t := range tracks {
-		id := core.Str(t["album_id"])
+		id := t.AlbumID
 		if id != "" && !seen[id] {
 			seen[id] = true
 			out = append(out, id)
@@ -48,7 +49,7 @@ func uniqueAlbumIDs(tracks []core.Obj) []string {
 }
 
 // localTimelineMissing 判断已有 .lrc 是否真的没有可用时间轴。
-func localTimelineMissing(t core.Obj) bool {
+func localTimelineMissing(t map[string]any) bool {
 	p := core.Str(t["lrc_path"])
 	if p == "" {
 		return true
@@ -69,7 +70,7 @@ func localTimelineMissing(t core.Obj) bool {
 	return true
 }
 
-func hasLocalActions(t core.Obj, cfg core.Obj) bool {
+func hasLocalActions(t map[string]any, cfg map[string]any) bool {
 	renameOn, _ := cfg["rename_audio_with_lrc"].(bool)
 	for _, is := range scan.IssueList(t) {
 		fix := core.Str(is["fix"])
@@ -98,78 +99,77 @@ func newBlockedFixJobFor(m *Manager) *Job {
 	return j
 }
 
-func (m *Manager) StartQuickFix(req core.Obj) *Job {
-	codes := parseStringList(req["codes"])
-	if c := core.Str(req["code"]); c != "" && len(codes) == 0 {
-		codes = []string{c}
+func (m *Manager) blockedFixSubmit(msg, code string) *Job {
+	j := newBlockedFixJobFor(m)
+	return m.Submit(j, func(j *Job) {
+		j.SetStatus("error")
+		j.LogC("error", msg, code)
+	})
+}
+
+func (m *Manager) StartQuickFix(req QuickFixRequest) *Job {
+	codes := req.Codes
+	if req.Code != "" && len(codes) == 0 {
+		codes = []string{req.Code}
 	}
 	var ids []string
-	albumIDs := parseStringList(req["album_ids"])
-	artistIDs := parseStringList(req["artist_ids"])
-	explicit := parseStringList(req["ids"]) // 曲目列表中勾选后一键修复：只动这些曲目
+	albumIDs := req.AlbumIDs
+	artistIDs := req.ArtistIDs
+	explicit := req.IDs // 曲目列表中勾选后一键修复：只动这些曲目
 	if len(explicit) == 0 && len(albumIDs) == 0 && len(artistIDs) == 0 {
-		j := newBlockedFixJobFor(m)
-		return m.Submit(j, func(j *Job) {
-			j.SetStatus("error")
-			j.LogC("error", "没有指定曲目、专辑或歌手范围，已拒绝全库修复", "fix_no_scope")
-		})
+		return m.blockedFixSubmit("没有指定曲目、专辑或歌手范围，已拒绝全库修复", "fix_no_scope")
 	}
-	for _, t := range m.repo().List() {
-		if len(explicit) > 0 && !core.Contains(explicit, core.Str(t["id"])) {
+	for _, t := range m.repo().ListTracks() {
+		if len(explicit) > 0 && !core.Contains(explicit, t.ID) {
 			continue
 		}
-		if len(albumIDs) > 0 && !core.Contains(albumIDs, core.Str(t["album_id"])) {
+		if len(albumIDs) > 0 && !core.Contains(albumIDs, t.AlbumID) {
 			continue
 		}
-		if len(artistIDs) > 0 && !core.Contains(artistIDs, core.Str(t["artist_id"])) {
+		if len(artistIDs) > 0 && !core.Contains(artistIDs, t.ArtistID) {
 			continue
 		}
-		for _, is := range scan.IssueList(t) {
-			if core.Contains(codes, core.Str(is["code"])) || len(codes) == 0 {
-				ids = append(ids, core.Str(t["id"]))
+		for _, is := range t.Issues {
+			if core.Contains(codes, is.Code) || len(codes) == 0 {
+				ids = append(ids, t.ID)
 				break
 			}
 		}
 	}
 	if len(ids) == 0 {
-		j := newBlockedFixJobFor(m)
-		return m.Submit(j, func(j *Job) {
-			j.SetStatus("error")
-			j.LogC("error", "所选范围内没有匹配的问题，未执行修复（不会回退到全库）", "fix_no_matches")
-		})
+		return m.blockedFixSubmit("所选范围内没有匹配的问题，未执行修复（不会回退到全库）", "fix_no_matches")
 	}
-	req2 := core.Obj{"ids": ids, "dry_run": false}
 	acts := []string{}
 	for _, c := range codes {
 		if a := fix.CodeActions[c]; a != "" && !core.Contains(acts, a) {
 			acts = append(acts, a)
 		}
 	}
-	if len(acts) > 0 {
-		req2["actions"] = acts // 菜单里的「双语修复」只做双语整理，不再顺带修其它问题
-	} else if len(codes) > 0 {
-		j := newBlockedFixJobFor(m)
-		return m.Submit(j, func(j *Job) {
-			j.SetStatus("error")
-			j.LogC("error", "所选问题没有本地自动修复动作（如缺歌词/无时间轴需走「下载歌词」），未执行修复；不会回退到全库", "fix_no_local_action")
-		})
+	if len(acts) == 0 && len(codes) > 0 {
+		return m.blockedFixSubmit("所选问题没有本地自动修复动作（如缺歌词/无时间轴需走「下载歌词」），未执行修复；不会回退到全库", "fix_no_local_action")
 	}
-	if _, ok := req["dry_run"]; ok {
-		req2["dry_run"] = req["dry_run"]
+	dryRun := false
+	if req.DryRun != nil {
+		dryRun = *req.DryRun
 	}
-	for _, k := range []string{"zh", "zh_convert", "bi", "fill_meta"} {
-		if v, ok := req[k]; ok {
-			req2[k] = v
-		}
+	fixReq := FixRequest{
+		IDs:       ids,
+		HasIDs:    true,
+		Actions:   acts, // 菜单里的「双语修复」只做双语整理，不再顺带修其它问题
+		DryRun:    &dryRun,
+		Zh:        req.Zh,
+		ZhConvert: req.ZhConvert,
+		Bi:        req.Bi,
+		FillMeta:  req.FillMeta,
 	}
-	return m.StartFix(req2, "批量修复")
+	return m.StartFix(fixReq, "批量修复")
 }
 
 // rollbackRenamed 在改名动作之后、曲库保存失败时把磁盘搬回原位。
 // base 是动作前的记录，fresh 是动作后的记录；只有路径确实变了才动文件。
 // 返回 true 表示要么没改名、要么已成功回滚。
-func rollbackRenamed(base, fresh core.Obj) bool {
-	bp, fp := core.Str(base["path"]), core.Str(fresh["path"])
+func rollbackRenamed(base, fresh model.Track) bool {
+	bp, fp := base.Path, fresh.Path
 	ok := true
 	if bp != "" && fp != "" && filepath.Clean(bp) != filepath.Clean(fp) {
 		if _, err := os.Stat(fp); err == nil {
@@ -194,7 +194,7 @@ func rollbackRenamed(base, fresh core.Obj) bool {
 			}
 		}
 	}
-	bl, fl := core.Str(base["lrc_path"]), core.Str(fresh["lrc_path"])
+	bl, fl := base.LrcPath, fresh.LrcPath
 	if ok && bl != "" && fl != "" && filepath.Clean(bl) != filepath.Clean(fl) {
 		if _, err := os.Stat(fl); err == nil {
 			if _, err := os.Stat(bl); err != nil {

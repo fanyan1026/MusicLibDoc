@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -54,7 +55,7 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 	if len(out) != 4 {
 		t.Fatalf("同时间戳两两合并后应有 4 条：%v", out)
 	}
-	first := out[0].(core.Obj)
+	first := out[0].(map[string]any)
 	if core.Str(first["text"]) != "English\n中文" {
 		t.Fatalf("同时间戳应拼成多行、英文在上：%q", first["text"])
 	}
@@ -62,7 +63,7 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 		t.Fatalf("时间戳错误：%v", first["t"])
 	}
 	// 三条同时间戳：只合并前两条，第三条单独成行（与老版一致）
-	last := out[3].(core.Obj)
+	last := out[3].(map[string]any)
 	if core.Str(last["text"]) != "C" {
 		t.Fatalf("第三条应单独一行：%q", last["text"])
 	}
@@ -72,84 +73,89 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 }
 
 func TestViewerSkeletonStripsAndReuses(t *testing.T) {
-	if got := app.ViewerSkeleton(nil); got != nil {
+	withLibraryView(t, nil)
+	if got := app.New().LibrarySnapshot(true, true); got != nil {
 		t.Fatalf("nil 曲库应返回 nil：%v", got)
 	}
 
-	album := core.Obj{"id": "al1", "name": "专辑", "dir": "/music/a", "path": "/music/a", "tracks": []interface{}{core.Obj{"id": "t1"}}}
-	lib := core.Obj{
-		"albums":  []core.Obj{album},
-		"artists": []core.Obj{{"id": "ar1", "name": "某人", "albums": []core.Obj{album}}},
-		"orphans": []core.Obj{{"id": "o1", "path": "/music/x.flac", "name": "孤儿"}},
+	album := map[string]any{"id": "al1", "name": "专辑", "dir": "/music/a", "path": "/music/a", "tracks": []interface{}{map[string]any{"id": "t1"}}}
+	lib := map[string]any{
+		"albums":  []map[string]any{album},
+		"artists": []map[string]any{{"id": "ar1", "name": "某人", "albums": []map[string]any{album}}},
+		"orphans": []map[string]any{{"id": "o1", "path": "/music/x.flac", "name": "孤儿"}},
 	}
-	out := app.ViewerSkeleton(lib)
+	withLibraryView(t, lib)
+	out := app.New().LibrarySnapshot(true, true)
 
-	albums, _ := out["albums"].([]core.Obj)
-	if len(albums) != 1 {
-		t.Fatalf("专辑数 = %d", len(albums))
+	if len(out.Albums) != 1 {
+		t.Fatalf("专辑数 = %d", len(out.Albums))
 	}
-	if _, ok := albums[0]["tracks"]; ok {
+	if len(out.Albums[0].Tracks) != 0 {
 		t.Fatal("骨架必须剥掉 tracks")
 	}
-	if _, ok := albums[0]["dir"]; ok {
-		t.Fatal("骨架必须剥掉 dir")
+	if out.Albums[0].Dir != "" || out.Albums[0].Path != "" {
+		t.Fatal("骨架必须剥掉 dir/path")
 	}
-	if _, ok := albums[0]["path"]; ok {
-		t.Fatal("骨架必须剥掉 path")
-	}
-	if core.Str(albums[0]["name"]) != "专辑" {
-		t.Fatalf("其余字段应保留：%v", albums[0])
+	if out.Albums[0].Name != "专辑" {
+		t.Fatalf("其余字段应保留：%+v", out.Albums[0])
 	}
 	// 原始对象不能被就地改掉
 	if _, ok := album["tracks"]; !ok {
 		t.Fatal("viewerSkeleton 不应改写传入的曲库")
 	}
 
-	artists, _ := out["artists"].([]core.Obj)
-	if len(artists) != 1 {
-		t.Fatalf("歌手数 = %d", len(artists))
+	if len(out.Artists) != 1 {
+		t.Fatalf("歌手数 = %d", len(out.Artists))
 	}
-	inner, _ := artists[0]["albums"].([]core.Obj)
-	if len(inner) != 1 {
-		t.Fatalf("歌手下的专辑数 = %d", len(inner))
+	if len(out.Artists[0].Albums) != 1 {
+		t.Fatalf("歌手下的专辑数 = %d", len(out.Artists[0].Albums))
 	}
-	if _, ok := inner[0]["path"]; ok {
+	if out.Artists[0].Albums[0].Path != "" {
 		t.Fatal("歌手下的专辑也必须脱敏")
 	}
 
-	orphans, _ := out["orphans"].([]core.Obj)
-	if len(orphans) != 1 {
-		t.Fatalf("孤儿数 = %d", len(orphans))
+	if len(out.Orphans) != 1 {
+		t.Fatalf("孤儿数 = %d", len(out.Orphans))
 	}
-	if _, ok := orphans[0]["path"]; ok {
+	if out.Orphans[0].Path != "" {
 		t.Fatal("孤儿记录也要剥掉 path")
 	}
 }
 
 func TestViewerSkeletonInterfaceSlices(t *testing.T) {
-	lib := core.Obj{
+	lib := map[string]any{
 		"albums": []interface{}{
-			core.Obj{"id": "al1", "name": "A", "path": "/p"},
+			map[string]any{"id": "al1", "name": "A", "path": "/p"},
 			"原样保留的其它元素",
 		},
 		"artists": []interface{}{
-			core.Obj{"id": "ar1", "albums": []interface{}{core.Obj{"id": "al1", "name": "A", "path": "/p"}}},
+			map[string]any{"id": "ar1", "albums": []interface{}{map[string]any{"id": "al1", "name": "A", "path": "/p"}}},
 			42,
 		},
 	}
-	out := app.ViewerSkeleton(lib)
-	albums, _ := out["albums"].([]interface{})
+	withLibraryView(t, lib)
+	out := app.New().LibrarySnapshot(true, false)
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string][]any
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	albums := decoded["albums"]
 	if len(albums) != 2 {
 		t.Fatalf("专辑数 = %d", len(albums))
 	}
-	if _, ok := albums[0].(core.Obj)["path"]; ok {
+	first, _ := albums[0].(map[string]any)
+	if _, ok := first["path"]; ok {
 		t.Fatal("interface 分支也要剥掉 path")
 	}
 	if albums[1] != "原样保留的其它元素" {
 		t.Fatalf("非 Obj 元素应原样保留：%v", albums[1])
 	}
-	artists, _ := out["artists"].([]interface{})
-	if len(artists) != 2 || artists[1] != 42 {
+	artists := decoded["artists"]
+	if len(artists) != 2 || artists[1] != float64(42) {
 		t.Fatalf("歌手 slice 处理错误：%v", artists)
 	}
 }

@@ -16,10 +16,11 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // Obj 沿用 core 的通用字典别名，避免各包重复定义。
-type Obj = core.Obj
+type Obj = map[string]any
 
 // 结构体定义已下沉到 core（provider 需要同一套类型），这里只留别名以免改引用。
 type SongMeta = core.SongMeta
@@ -32,7 +33,7 @@ var (
 	TrackList      func() []Obj
 	TrackByID      func(id string) Obj
 	SaveTrackBatch func(recs []Obj, bases []Obj) error
-	RecheckTrack   func(rec Obj, lrcPath string, cfg Obj) Obj
+	RecheckTrack   func(rec model.Track, lrcPath string, cfg model.LyricConfig) model.Track
 	ApplyManual    func(rec Obj, manual, recManual Obj) Obj
 	ManualOf       func(rec Obj) Obj
 	// Logf 写运行日志，由 main 在 bootstrap.go 装配。
@@ -44,7 +45,7 @@ type ScrapeJob interface {
 	Cancelled() bool
 	Tick(progress int, msg string)
 	Logf(level, msg string)
-	LogP(level, msg, code string, params core.Obj)
+	LogP(level, msg, code string, params model.NoteParams)
 }
 
 var (

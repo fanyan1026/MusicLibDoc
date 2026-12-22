@@ -20,7 +20,7 @@ func startQueuedSync(t *testing.T, start func() *Job) *Job {
 	t.Helper()
 	blockers := []string{"b1", "b2", "b3"}
 	for _, id := range blockers {
-		Default.Running[id] = &Job{ID: id, Status: "running", Logs: []core.Obj{}, Summary: core.Obj{}}
+		Default.Running[id] = &Job{ID: id, Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
 	}
 	j := start()
 	for _, id := range blockers {
@@ -72,15 +72,15 @@ func TestRetryFailedJobRejectsInvalidCases(t *testing.T) {
 
 	unsupported := Default.NewJob("扫描", "scan")
 	unsupported.Status = "done"
-	unsupported.Request = core.Obj{}
+	unsupported.Request = map[string]any{}
 	if _, err := Default.RetryFailedJob(unsupported.ID); err == nil || appErrCode(t, err) != "job_retry_unsupported" {
 		t.Fatalf("不支持的类型应 job_retry_unsupported，实际 %v", err)
 	}
 
 	multi := Default.NewJob("多选", "fix")
 	multi.Status = "done"
-	multi.Request = core.Obj{}
-	multi.Summary = core.Obj{"failed": []interface{}{}, "failed_detail": core.Obj{}}
+	multi.Request = map[string]any{}
+	multi.Summary = map[string]any{"failed": []interface{}{}, "failed_detail": map[string]any{}}
 	if _, err := Default.RetryFailedJob(multi.ID); err == nil || appErrCode(t, err) != "job_no_failed_tracks" {
 		t.Fatalf("没有失败曲目应 job_no_failed_tracks，实际 %v", err)
 	}
@@ -89,8 +89,8 @@ func TestRetryFailedJobRejectsInvalidCases(t *testing.T) {
 	// 否则调用方只看到 200 却没有新任务。
 	fixJob := Default.NewJob("修复", "fix")
 	fixJob.Status = "done"
-	fixJob.Request = core.Obj{"ids": []interface{}{"t1"}}
-	fixJob.Summary = core.Obj{"failed": []interface{}{core.Obj{"id": "t1"}}}
+	fixJob.Request = map[string]any{"ids": []interface{}{"t1"}}
+	fixJob.Summary = map[string]any{"failed": []interface{}{map[string]any{"id": "t1"}}}
 	FixJobBusy.Store(true)
 	if _, err := Default.RetryFailedJob(fixJob.ID); err == nil || appErrCode(t, err) != "job_fix_busy" {
 		t.Fatalf("修复槽位被占应 job_fix_busy，实际 %v", err)
@@ -99,8 +99,8 @@ func TestRetryFailedJobRejectsInvalidCases(t *testing.T) {
 
 	dlJob := Default.NewJob("下载", "download")
 	dlJob.Status = "done"
-	dlJob.Request = core.Obj{"ids": []interface{}{"t1"}}
-	dlJob.Summary = core.Obj{"failed": []interface{}{core.Obj{"id": "t1"}}}
+	dlJob.Request = map[string]any{"ids": []interface{}{"t1"}}
+	dlJob.Summary = map[string]any{"failed": []interface{}{map[string]any{"id": "t1"}}}
 	DownloadJobBusy.Store(true)
 	if _, err := Default.RetryFailedJob(dlJob.ID); err == nil || appErrCode(t, err) != "job_download_busy" {
 		t.Fatalf("下载槽位被占应 job_download_busy，实际 %v", err)
@@ -109,23 +109,23 @@ func TestRetryFailedJobRejectsInvalidCases(t *testing.T) {
 
 	resolveJob := Default.NewJob("专辑匹配", "resolve")
 	resolveJob.Status = "done"
-	resolveJob.Request = core.Obj{}
+	resolveJob.Request = map[string]any{}
 	if _, err := Default.RetryFailedJob(resolveJob.ID); err == nil || appErrCode(t, err) != "job_no_failed_albums" {
 		t.Fatalf("没有失败专辑应 job_no_failed_albums，实际 %v", err)
 	}
 }
 
-// failedIDs 要兼容 []interface{}/[]core.Obj 与 core.Obj/map[string]string 两种
+// failedIDs 要兼容 []interface{}/[]map[string]any 与 map[string]any/map[string]string 两种
 // 历史写法，并去掉空 id 与重复项（否则重试会把同一首跑两遍）。
 func TestFailedIDsVariants(t *testing.T) {
-	tracks, albums := failedIDs(core.Obj{
+	tracks, albums := failedIDs(map[string]any{
 		"failed": []interface{}{
-			core.Obj{"id": " t1 "},
-			core.Obj{"id": "t1"},
-			core.Obj{"id": ""},
+			map[string]any{"id": " t1 "},
+			map[string]any{"id": "t1"},
+			map[string]any{"id": ""},
 			"不是记录",
 		},
-		"failed_detail": core.Obj{"a1": "x", "": "y"},
+		"failed_detail": map[string]any{"a1": "x", "": "y"},
 	})
 	if len(tracks) != 1 || tracks[0] != "t1" {
 		t.Fatalf("曲目失败项=%v", tracks)
@@ -134,14 +134,14 @@ func TestFailedIDsVariants(t *testing.T) {
 		t.Fatalf("专辑失败项=%v", albums)
 	}
 
-	tracks, albums = failedIDs(core.Obj{
-		"failed":        []core.Obj{{"id": "t2"}},
+	tracks, albums = failedIDs(map[string]any{
+		"failed":        []map[string]any{{"id": "t2"}},
 		"failed_detail": map[string]string{"a2": "x"},
 	})
 	if len(tracks) != 1 || tracks[0] != "t2" || len(albums) != 1 || albums[0] != "a2" {
 		t.Fatalf("另一种写法解析失败：%v %v", tracks, albums)
 	}
-	if tr, al := failedIDs(core.Obj{}); len(tr) != 0 || len(al) != 0 {
+	if tr, al := failedIDs(map[string]any{}); len(tr) != 0 || len(al) != 0 {
 		t.Fatalf("没有失败项时应为空：%v %v", tr, al)
 	}
 }
@@ -183,7 +183,7 @@ func TestStartOrganizeAbortsOnBadDirs(t *testing.T) {
 	newTestManager(t)
 	missingRoot := filepath.Join(t.TempDir(), "not-mounted")
 	if err := store.UpdateConfig(func(cfg store.Obj) error {
-		cfg["organize"] = core.Obj{"root": missingRoot, "inbox": ""}
+		cfg["organize"] = map[string]any{"root": missingRoot, "inbox": ""}
 		return nil
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
@@ -202,7 +202,7 @@ func TestStartOrganizeAbortsOnBadDirs(t *testing.T) {
 	// 待整理目录不可读/不存在：deleteSource 时要逐项删源文件，预检必须提前拦住。
 	root := t.TempDir()
 	if err := store.UpdateConfig(func(cfg store.Obj) error {
-		cfg["organize"] = core.Obj{"root": root, "inbox": filepath.Join(t.TempDir(), "gone-inbox")}
+		cfg["organize"] = map[string]any{"root": root, "inbox": filepath.Join(t.TempDir(), "gone-inbox")}
 		return nil
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
@@ -227,7 +227,7 @@ func TestStartOrganizeBusy(t *testing.T) {
 // 缺 album_id 的整张专辑预览应立即报错，而不是跑一趟空任务。
 func TestStartAlbumPreviewRequiresAlbumID(t *testing.T) {
 	newTestManager(t)
-	j := startQueuedSync(t, func() *Job { return Default.StartAlbumPreview(core.Obj{}, "预览") })
+	j := startQueuedSync(t, func() *Job { return Default.StartAlbumPreview(AlbumPreviewRequest{}, "预览") })
 	if j.GetStatus() != "error" || j.MessageCode != "album_preview_error" {
 		t.Fatalf("缺 album_id 应报 album_preview_error，实际 %q / %q", j.GetStatus(), j.MessageCode)
 	}
@@ -238,7 +238,7 @@ func TestStartAlbumPreviewRequiresAlbumID(t *testing.T) {
 func stubLibraryBuilder(t *testing.T) {
 	t.Helper()
 	old := store.LibraryBuilder
-	store.LibraryBuilder = func() core.Obj { return core.Obj{} }
+	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload{} }
 	store.LibraryCache().Reset()
 	t.Cleanup(func() {
 		store.LibraryBuilder = old
@@ -263,7 +263,7 @@ func TestStartArtistAliasesWithoutLibrary(t *testing.T) {
 func TestStartVerifyRefusesMissingAlbum(t *testing.T) {
 	newTestManager(t)
 	j := startQueuedSync(t, func() *Job {
-		return Default.StartVerify(core.Obj{"album_ids": []interface{}{"album-does-not-exist"}}, "核对")
+		return Default.StartVerify(VerifyRequest{AlbumIDs: []string{"album-does-not-exist"}}, "核对")
 	})
 	if j.GetStatus() != "error" {
 		t.Fatalf("空选择应 error，实际 %q：%v", j.GetStatus(), j.Logs)
@@ -273,27 +273,39 @@ func TestStartVerifyRefusesMissingAlbum(t *testing.T) {
 	}
 }
 
+// 显式给了空 ids（勾选的曲目已不在曲库）也不能回退全库。
+func TestStartVerifyExplicitEmptyIDsRefusesFallback(t *testing.T) {
+	newTestManager(t)
+	tempLibrary(t)
+	j := startQueuedSync(t, func() *Job {
+		return Default.StartVerify(VerifyRequest{HasIDs: true}, "核对")
+	})
+	if j.GetStatus() != "error" || j.MessageCode != "selection_tracks_missing" {
+		t.Fatalf("显式空 ids 应报 selection_tracks_missing，实际 %q / %q", j.GetStatus(), j.MessageCode)
+	}
+}
+
 // 一键修复没给范围时必须拒绝，绝不能默认全库修复。
 func TestStartQuickFixWithoutScope(t *testing.T) {
 	newTestManager(t)
-	j := startQueuedSync(t, func() *Job { return Default.StartQuickFix(core.Obj{}) })
+	j := startQueuedSync(t, func() *Job { return Default.StartQuickFix(QuickFixRequest{}) })
 	if j.GetStatus() != "error" {
 		t.Fatalf("没有范围应 error，实际 %q", j.GetStatus())
 	}
 	last := j.Logs[len(j.Logs)-1]
-	if last["log_code"] != "fix_no_scope" {
+	if last.LogCode != "fix_no_scope" {
 		t.Fatalf("应记 fix_no_scope，实际 %#v", last)
 	}
 
 	// 给了范围但库里没有匹配的曲目：同样拒绝，而不是回退全库。
 	j = startQueuedSync(t, func() *Job {
-		return Default.StartQuickFix(core.Obj{
-			"codes":     []interface{}{"bilingual_pending"},
-			"album_ids": []interface{}{"album-without-tracks"},
+		return Default.StartQuickFix(QuickFixRequest{
+			Codes:    []string{"bilingual_pending"},
+			AlbumIDs: []string{"album-without-tracks"},
 		})
 	})
 	last = j.Logs[len(j.Logs)-1]
-	if last["log_code"] != "fix_no_matches" {
+	if last.LogCode != "fix_no_matches" {
 		t.Fatalf("没有匹配问题应记 fix_no_matches，实际 %#v", last)
 	}
 }
@@ -305,19 +317,19 @@ func TestStartQuickFixWithoutLocalAction(t *testing.T) {
 	const code = "lyric_missing_no_local_action"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
-		ch.SetTrack("t1", core.Obj{"id": "t1", "album_id": "a1", "issues": []interface{}{
-			core.Obj{"code": code, "fix": "download_lyric"},
-		}})
+		ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1", "album_id": "a1", "issues": []interface{}{
+			map[string]any{"code": code, "fix": "download_lyric"},
+		}}))
 	}); err != nil {
 		t.Fatalf("写入测试曲库失败：%v", err)
 	}
 	j := startQueuedSync(t, func() *Job {
-		return Default.StartQuickFix(core.Obj{"codes": []interface{}{code}, "album_ids": []interface{}{"a1"}})
+		return Default.StartQuickFix(QuickFixRequest{Codes: []string{code}, AlbumIDs: []string{"a1"}})
 	})
 	if j.GetStatus() != "error" {
 		t.Fatalf("无本地动作应 error，实际 %q", j.GetStatus())
 	}
-	if last := j.Logs[len(j.Logs)-1]; last["log_code"] != "fix_no_local_action" {
+	if last := j.Logs[len(j.Logs)-1]; last.LogCode != "fix_no_local_action" {
 		t.Fatalf("应记 fix_no_local_action，实际 %#v", last)
 	}
 }

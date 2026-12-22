@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -25,16 +24,15 @@ type collectRun struct {
 	reuseDir bool
 }
 
-// Collect 读配置、遍历待整理目录、逐首规划目标路径。全程只读。
-func Collect(cfg core.Obj, limit int) (*CollectResult, error) {
+// Collect 遍历待整理目录、逐首规划目标路径。全程只读。
+func Collect(cfg Config, limit int) (*CollectResult, error) {
 	if limit <= 0 {
 		limit = DefaultLimit
 	}
-	org, _ := cfg["organize"].(core.Obj)
-	inbox := strings.TrimSpace(core.Str(org["inbox"]))
-	root := strings.TrimSpace(core.Str(org["root"]))
-	tpl := strings.TrimSpace(core.Str(org["template"]))
-	overwrite := strings.ToLower(strings.TrimSpace(core.Str(org["overwrite"])))
+	inbox := strings.TrimSpace(cfg.Inbox)
+	root := strings.TrimSpace(cfg.Root)
+	tpl := strings.TrimSpace(cfg.Template)
+	overwrite := strings.ToLower(strings.TrimSpace(cfg.Overwrite))
 	if overwrite == "" {
 		overwrite = "quality"
 	}
@@ -44,6 +42,7 @@ func Collect(cfg core.Obj, limit int) (*CollectResult, error) {
 	if inbox == "" || root == "" || !store.ValidMusicDir(inbox) || !store.ValidMusicDir(root) {
 		return nil, ErrBadConfig
 	}
+	rc := cfg.Regions
 
 	c := &collectRun{dirEntries: map[string][]string{}, seen: map[string]bool{}}
 	c.res = &CollectResult{
@@ -54,7 +53,7 @@ func Collect(cfg core.Obj, limit int) (*CollectResult, error) {
 			Inbox:    inbox,
 			// 与地区层共用一套规则：内置华语/日韩/欧美/其它兜底、目录改名都在里面，
 			// 不能只 ParseCategoryRules，否则配置里少写几类就没有兜底了。
-			Categories: CategoryRulesFromConfig(cfg),
+			Categories: rc.Categories,
 			Overwrite:  overwrite,
 		},
 	}
@@ -67,13 +66,10 @@ func Collect(cfg core.Obj, limit int) (*CollectResult, error) {
 	// 复用已有专辑目录：库里已经有「2005 - 十一月的萧邦」，模板算出
 	// 「十一月的萧邦」（缺年份）时，落进已有目录而不是新建兄弟目录。
 	// 这是「适配各种库格式」的关键一环——模板可以换，存量库的风格不该被拆碎。
-	c.reuseDir = true
-	if b, ok := org["reuse_album_dir"].(bool); ok {
-		c.reuseDir = b
-	}
+	c.reuseDir = cfg.ReuseAlbumDir
 	// 从库里已有的目录反推「艺人 → 分类」，再用地区缓存补新艺人、按库形状
 	// 决定细分层：整理落位必须沿用库里已有的结构，不能各算各的。
-	EnrichRuleRegions(cfg, &c.res.Rule)
+	EnrichRuleRegions(rc, &c.res.Rule)
 
 	files, err := c.collectFiles(limit)
 	if err != nil {

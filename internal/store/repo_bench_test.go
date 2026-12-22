@@ -9,22 +9,21 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func buildBenchDB(n int) *model.Library {
-	tr := make(core.Obj, n)
+	tr := make(map[string]any, n)
 	for i := 0; i < n; i++ {
 		id := fmt.Sprintf("%06d", i)
-		tr[id] = core.Obj{
+		tr[id] = map[string]any{
 			"id": id, "path": "/music/artist/album/" + id + ".flac",
 			"title": "歌曲" + id, "artist": "艺人", "album": "专辑",
 			"album_artist": "专辑艺人", "duration": 245,
 			"lrc_path": "", "sig": []interface{}{123456, 1700000000}, "rules": "2026.3",
 		}
 	}
-	return model.LibraryFromObj(core.Obj{"updated": 1, "tracks": tr, "albums": core.Obj{}, "album_meta": core.Obj{}})
+	return model.LibraryFromObj(map[string]any{"updated": 1, "tracks": tr, "albums": map[string]any{}, "album_meta": map[string]any{}})
 }
 
 func benchRepo(b *testing.B, mode string) {

@@ -4,11 +4,13 @@ package app
 // HTTP 只负责解析请求和响应；任务/其他入口后续可直接复用这些命令。
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
@@ -33,18 +35,35 @@ type TagEditRequest struct {
 	IDSet       map[string]bool
 }
 
+// TagEditFailParams 是标签编辑失败时给前端本地化的参数集合。
+type TagEditFailParams struct {
+	Name       string `json:"name,omitempty"`
+	Detail     string `json:"detail,omitempty"`
+	DetailCode string `json:"detail_code,omitempty"`
+	Format     string `json:"format,omitempty"`
+	Field      string `json:"field,omitempty"`
+	Max        int    `json:"max,omitempty"`
+}
+
 type TagEditFail struct {
 	Code   string
 	Msg    string
-	Params core.Obj
+	Params TagEditFailParams
 	Status int
 }
 
+// TagEditFailureItem 是批量标签编辑的失败明细。
+type TagEditFailureItem struct {
+	ErrorCode string            `json:"error_code"`
+	Params    TagEditFailParams `json:"params"`
+	Error     string            `json:"error"`
+}
+
 type TagEditResult struct {
-	Recs          []core.Obj
-	Bases         []core.Obj
+	Recs          []model.Track
+	Bases         []model.Track
 	Failed        []string
-	FailedItems   []core.Obj
+	FailedItems   []TagEditFailureItem
 	Changed       int
 	Total         int
 	TagsChanged   bool
@@ -67,17 +86,17 @@ func (p TagPins) Release() {
 
 func NewTagEditResult(n int) TagEditResult {
 	return TagEditResult{
-		Recs:        make([]core.Obj, 0, n),
-		Bases:       make([]core.Obj, 0, n),
+		Recs:        make([]model.Track, 0, n),
+		Bases:       make([]model.Track, 0, n),
 		Failed:      []string{},
-		FailedItems: []core.Obj{},
+		FailedItems: []TagEditFailureItem{},
 		Total:       n,
 	}
 }
 
 // ApplyTagEdits 对已选中的曲目逐首执行标签编辑。落库由调用方在拿到结果后统一做，
-// 这样封面 pin 能覆盖到 SaveBatch 完成。
-func ApplyTagEdits(targets []core.Obj, req TagEditRequest) TagEditResult {
+// 这样封面 pin 能覆盖到 SaveTracks 完成。
+func ApplyTagEdits(targets []model.Track, req TagEditRequest) TagEditResult {
 	res := NewTagEditResult(len(targets))
 	var pins TagPins
 	defer pins.Release()
@@ -88,7 +107,7 @@ func ApplyTagEdits(targets []core.Obj, req TagEditRequest) TagEditResult {
 	return res
 }
 
-func (res *TagEditResult) CollectOne(t, rec core.Obj, pin func(), fail *TagEditFail, skipped bool, pins *TagPins) {
+func (res *TagEditResult) CollectOne(t, rec model.Track, pin func(), fail *TagEditFail, skipped bool, pins *TagPins) {
 	pins.Add(pin)
 	if fail != nil {
 		res.Fail(t, fail)
@@ -97,10 +116,11 @@ func (res *TagEditResult) CollectOne(t, rec core.Obj, pin func(), fail *TagEditF
 	if skipped {
 		return
 	}
-	if core.Str(rec["album"]) != core.Str(t["album"]) {
+	tr, rr := t.Obj(), rec.Obj()
+	if core.Str(rr["album"]) != core.Str(tr["album"]) {
 		res.TagsChanged = true
 	}
-	if core.Str(rec["album_artist_tag"]) != core.Str(t["album_artist_tag"]) {
+	if core.Str(rr["album_artist_tag"]) != core.Str(tr["album_artist_tag"]) {
 		res.TagsChanged = true
 		res.ArtistChanged = true
 	}
@@ -109,28 +129,29 @@ func (res *TagEditResult) CollectOne(t, rec core.Obj, pin func(), fail *TagEditF
 	res.Changed++
 }
 
-func (res *TagEditResult) Fail(t core.Obj, f *TagEditFail) {
+func (res *TagEditResult) Fail(t model.Track, f *TagEditFail) {
 	AppendTagFail(&res.Failed, &res.FailedItems, t, f)
 }
 
-func AppendTagFail(failed *[]string, items *[]core.Obj, t core.Obj, f *TagEditFail) {
-	name := core.Str(t["name"])
-	p := core.Obj{"name": name}
-	for k, v := range f.Params {
-		p[k] = v
+func AppendTagFail(failed *[]string, items *[]TagEditFailureItem, t model.Track, f *TagEditFail) {
+	name := core.Str(t.Obj()["name"])
+	p := f.Params
+	if p.Name == "" {
+		p.Name = name
 	}
 	*failed = append(*failed, name+"："+f.Msg)
-	*items = append(*items, core.Obj{
-		"error_code": f.Code, "params": p, "error": name + "：" + f.Msg,
+	*items = append(*items, TagEditFailureItem{
+		ErrorCode: f.Code, Params: p, Error: name + "：" + f.Msg,
 	})
 }
 
 // TagWriteTarget 校验曲目可写并返回音频路径。
-func TagWriteTarget(t core.Obj) (string, *TagEditFail) {
-	if b, _ := t["tag_writable"].(bool); !b {
+func TagWriteTarget(t model.Track) (string, *TagEditFail) {
+	raw := t.Obj()
+	if b, _ := raw["tag_writable"].(bool); !b {
 		return "", &TagEditFail{Code: "tags_unsupported_format", Msg: "该格式不支持写标签"}
 	}
-	path := core.Str(t["path"])
+	path := core.Str(raw["path"])
 	if path == "" {
 		return "", &TagEditFail{Code: "path_empty", Msg: "路径为空"}
 	}
@@ -150,19 +171,19 @@ func TagWriteTags(path string, updates map[string]string, cover []byte) *TagEdit
 }
 
 // TagEditOne 处理单首曲目：算改动 → 校验可写 → 写封面缓存 → 写标签 → 回填字段。
-func TagEditOne(t core.Obj, req TagEditRequest) (rec core.Obj, pin func(), fail *TagEditFail, skipped bool) {
+func TagEditOne(t model.Track, req TagEditRequest) (rec model.Track, pin func(), fail *TagEditFail, skipped bool) {
 	updates := TagEditUpdates(t, req)
 	if len(updates) == 0 && !req.CoverIntent {
-		return nil, nil, nil, true
+		return model.Track{}, nil, nil, true
 	}
 	path, fail := TagWriteTarget(t)
 	if fail != nil {
-		return nil, nil, fail, false
+		return model.Track{}, nil, fail, false
 	}
 	if req.DryRun {
-		return nil, nil, nil, false
+		return model.Track{}, nil, nil, false
 	}
-	rec = core.CopyObj(t)
+	rec = model.TrackFromObj(core.CopyObj(t.Obj()))
 	if len(req.Cover) > 0 {
 		var coverFail *TagEditFail
 		rec, pin, coverFail = TagEditWriteCover(rec, path, req.Cover)
@@ -174,25 +195,26 @@ func TagEditOne(t core.Obj, req TagEditRequest) (rec core.Obj, pin func(), fail 
 		if pin != nil {
 			pin()
 		}
-		return nil, nil, fail, false
+		return model.Track{}, nil, fail, false
 	}
-	ApplyTagEditFields(rec, updates)
+	rec = ApplyTagEditFields(rec, updates)
 	return rec, pin, nil, false
 }
 
-func TagEditUpdates(t core.Obj, req TagEditRequest) map[string]string {
+func TagEditUpdates(t model.Track, req TagEditRequest) map[string]string {
+	raw := t.Obj()
 	updates := map[string]string{}
-	if req.AlbumName != "" && core.Str(t["album"]) != req.AlbumName {
+	if req.AlbumName != "" && core.Str(raw["album"]) != req.AlbumName {
 		updates["album"] = req.AlbumName
 	}
-	if req.AlbumArtist != "" && core.Str(t["album_artist_tag"]) != req.AlbumArtist {
+	if req.AlbumArtist != "" && core.Str(raw["album_artist_tag"]) != req.AlbumArtist {
 		updates["album_artist"] = req.AlbumArtist
 	}
-	if req.Artist != "" && core.Str(t["artist"]) != req.Artist {
+	if req.Artist != "" && core.Str(raw["artist"]) != req.Artist {
 		updates["artist"] = req.Artist
 	}
 	title, track := req.Title, req.Track
-	if ov, ok := req.PerTrack[core.Str(t["id"])]; ok {
+	if ov, ok := req.PerTrack[core.Str(raw["id"])]; ok {
 		if ov.Title != "" {
 			title = ov.Title
 		}
@@ -200,10 +222,10 @@ func TagEditUpdates(t core.Obj, req TagEditRequest) map[string]string {
 			track = ov.Track
 		}
 	}
-	if title != "" && core.Str(t["title"]) != title {
+	if title != "" && core.Str(raw["title"]) != title {
 		updates["title"] = title
 	}
-	if track != "" && !SameTrackNo(core.Str(t["track_no"]), track) {
+	if track != "" && !SameTrackNo(core.Str(raw["track_no"]), track) {
 		updates["track"] = track
 	}
 	return updates
@@ -219,64 +241,78 @@ func SameTrackNo(a, b string) bool {
 	return aerr == nil && berr == nil && ai == bi
 }
 
-func TagEditWriteCover(rec core.Obj, path string, cover []byte) (core.Obj, func(), *TagEditFail) {
-	delete(rec, "cover_embedded_path")
-	delete(rec, "cover_hash")
-	delete(rec, "cover_embedded")
+func TagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track, func(), *TagEditFail) {
+	raw := rec.Obj()
+	delete(raw, "cover_embedded_path")
+	delete(raw, "cover_hash")
+	delete(raw, "cover_embedded")
 	coverPath, coverBytes := scan.PickEmbeddedCover(path, cover)
 	if coverPath == "" {
-		return rec, nil, nil
+		return model.TrackFromObj(raw), nil, nil
 	}
 	if len(coverBytes) > 0 {
 		if werr := media.WriteCoverFileAtomic(coverPath, coverBytes); werr != nil {
-			return rec, nil, &TagEditFail{Code: "cover_cache_write_failed", Msg: "封面缓存写入失败 " + werr.Error(),
-				Params: core.Obj{"detail": werr.Error(), "detail_code": "cover_cache_write_io"}}
+			return model.TrackFromObj(raw), nil, &TagEditFail{Code: "cover_cache_write_failed", Msg: "封面缓存写入失败 " + werr.Error(),
+				Params: TagEditFailParams{Detail: werr.Error(), DetailCode: "cover_cache_write_io"}}
 		}
 	}
 	unpin := media.PinCoverPath(coverPath)
 	if unpin == nil {
-		return rec, nil, &TagEditFail{Code: "cover_cache_missing", Msg: "封面缓存文件已丢失，请重试"}
+		return model.TrackFromObj(raw), nil, &TagEditFail{Code: "cover_cache_missing", Msg: "封面缓存文件已丢失，请重试"}
 	}
-	rec["cover_embedded_path"] = coverPath
-	rec["cover_hash"] = scan.CoverHashOfPath(coverPath)
-	return rec, unpin, nil
+	raw["cover_embedded_path"] = coverPath
+	raw["cover_hash"] = scan.CoverHashOfPath(coverPath)
+	return model.TrackFromObj(raw), unpin, nil
 }
 
-func ApplyTagEditFields(rec core.Obj, updates map[string]string) {
+func ApplyTagEditFields(rec model.Track, updates map[string]string) model.Track {
+	raw := rec.Obj()
 	if v, ok := updates["album"]; ok {
-		rec["album"] = v
-		rec["album_name"] = scan.AlbumDisplayName(v, core.Str(rec["dir_album"]))
-		rec["album_display"] = rec["album_name"]
-		rec["is_single"] = false
+		raw["album"] = v
+		raw["album_name"] = scan.AlbumDisplayName(v, core.Str(raw["dir_album"]))
+		raw["album_display"] = raw["album_name"]
+		raw["is_single"] = false
 	}
 	if v, ok := updates["album_artist"]; ok {
-		rec["album_artist_tag"] = v
-		rec["album_artist"] = scan.ArtistMainOf(v)
+		raw["album_artist_tag"] = v
+		raw["album_artist"] = scan.ArtistMainOf(v)
 	}
 	if v, ok := updates["title"]; ok {
-		rec["title"] = v
+		raw["title"] = v
 	}
 	if v, ok := updates["artist"]; ok {
-		rec["artist"] = v
-		rec["artist_main"] = scan.ArtistMainOf(v)
-		rec["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(v))
+		raw["artist"] = v
+		raw["artist_main"] = scan.ArtistMainOf(v)
+		raw["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(v))
 	}
 	if v, ok := updates["track"]; ok {
-		rec["track_no"] = v
+		raw["track_no"] = v
 	}
+	return model.TrackFromObj(raw)
 }
 
-// tagDetail 把 tagio 的行为契约错误翻译成 detail_code + 字段参数。
-func TagDetail(err error) core.Obj {
-	p := core.Obj{"detail": err.Error(), "detail_code": "tagio_error"}
+// TagDetail 把 tagio 的行为契约错误翻译成 detail_code + 字段参数。
+func TagDetail(err error) TagEditFailParams {
+	p := TagEditFailParams{Detail: err.Error(), DetailCode: "tagio_error"}
 	if te := tagio.AsError(err); te != nil {
-		p["detail_code"] = "tagio_" + string(te.Kind)
+		p.DetailCode = "tagio_" + string(te.Kind)
 		if te.Format != "" {
-			p["format"] = te.Format
+			p.Format = te.Format
 		}
 		if te.Field != "" {
-			p["field"] = te.Field
+			p.Field = te.Field
 		}
 	}
 	return p
+}
+
+func tagParamsJSON(p TagEditFailParams) json.RawMessage {
+	if p == (TagEditFailParams{}) {
+		return nil
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return nil
+	}
+	return raw
 }

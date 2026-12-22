@@ -19,7 +19,7 @@ import (
 )
 
 // Obj 沿用 core 的通用字典别名。
-type Obj = core.Obj
+type Obj = map[string]any
 
 // ErrNoChange 表示动作检查后确认「本来就是目标状态」，没有任何写入。
 // 调用方必须把它计入 skipped 而不是 applied，否则用户会看到
@@ -42,11 +42,11 @@ func WriteTextVerified(path, text string) error {
 	}, func(p string) error {
 		got, err := os.ReadFile(p) // #nosec G304 -- 刚写入的歌词文件
 		if err != nil {
-			return core.NewDetailError("lrc_readback_io", err, core.Obj{"path": filepath.Base(p), "detail": err.Error()})
+			return core.NewDetailError("lrc_readback_io", err, map[string]any{"path": filepath.Base(p), "detail": err.Error()})
 		}
 		if string(got) != final {
 			msg := fmt.Sprintf("读回内容与写入不一致（写入 %d 字节，读回 %d 字节）", len(final), len(got))
-			return core.NewDetailError("lrc_write_verify_failed", errors.New(msg), core.Obj{"written": len(final), "read": len(got)})
+			return core.NewDetailError("lrc_write_verify_failed", errors.New(msg), map[string]any{"written": len(final), "read": len(got)})
 		}
 		return nil
 	})
@@ -54,7 +54,7 @@ func WriteTextVerified(path, text string) error {
 		if _, ok := core.DetailErrorOf(err); ok {
 			return err
 		}
-		return core.NewDetailError("lrc_write_io", err, core.Obj{"path": filepath.Base(path), "detail": err.Error()})
+		return core.NewDetailError("lrc_write_io", err, map[string]any{"path": filepath.Base(path), "detail": err.Error()})
 	}
 	return nil
 }

@@ -20,7 +20,7 @@ import (
 // clearMusicDirs 让配置里没有音乐目录：扫描走「未配置音乐目录」的快速收尾分支。
 func clearMusicDirs(t *testing.T) {
 	t.Helper()
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
 		cfg["music_dirs"] = []string{}
 		return nil
 	}); err != nil {
@@ -87,7 +87,7 @@ func TestRunAutoScrapeCycleEmptyLibrary(t *testing.T) {
 	// 应当把「没有新增、变更或待处理曲目」落盘成 none，而不是静默返回。
 	Default.RunAutoScrapeCycle()
 
-	a, _ := store.LoadConfig()["auto_scrape"].(core.Obj)
+	a, _ := store.LoadConfig()["auto_scrape"].(map[string]any)
 	if a == nil {
 		t.Fatal("自动刮削状态没有落盘")
 	}
@@ -105,7 +105,7 @@ func TestRunAutoScrapeCycleEmptyLibrary(t *testing.T) {
 	// scan_busy——这条分支决定用户点按钮后能不能看到一句明确解释。
 	ScanJobBusy.Store(true)
 	Default.RunAutoScrapeCycle()
-	if a2, _ := store.LoadConfig()["auto_scrape"].(core.Obj); core.Str(a2["last_status"]) != "scan_busy" {
+	if a2, _ := store.LoadConfig()["auto_scrape"].(map[string]any); core.Str(a2["last_status"]) != "scan_busy" {
 		t.Fatalf("扫描槽位被占时应记 scan_busy，实际 %q", core.Str(a2["last_status"]))
 	}
 	ScanJobBusy.Store(false)
@@ -117,7 +117,7 @@ func TestStartWatchScanWithoutConfiguredRoots(t *testing.T) {
 	wireAlbumMeta(t)
 
 	dir := t.TempDir()
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
 		cfg["music_dirs"] = []string{dir}
 		return nil
 	}); err != nil {
@@ -146,27 +146,27 @@ func TestTriggerWatchAutoScrapeGuards(t *testing.T) {
 	t.Cleanup(resetAutoStateThrottle)
 
 	// 1) 开关关着：连锁都不该抢
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		cfg["auto_scrape"] = core.Obj{"enabled": false}
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["auto_scrape"] = map[string]any{"enabled": false}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	AutoScrapeBusy.Store(false)
-	triggerWatchAutoScrape(Default, tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
+	triggerWatchAutoScrape(Default, tracksFromObjIndex(map[string]any{"t1": map[string]any{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
 	if AutoScrapeBusy.Load() {
 		t.Fatal("开关关闭时不该抢自动刮削锁")
 	}
 
 	// 2) 锁已被占用：同一时刻只允许一个自动刮削
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		cfg["auto_scrape"] = core.Obj{"enabled": true, "max_batch": 10}
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["auto_scrape"] = map[string]any{"enabled": true, "max_batch": 10}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	AutoScrapeBusy.Store(true)
-	triggerWatchAutoScrape(Default, tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
+	triggerWatchAutoScrape(Default, tracksFromObjIndex(map[string]any{"t1": map[string]any{"id": "t1", "sig": "s1", "auto_sig": "s0", "title": "x"}}))
 	if !AutoScrapeBusy.Load() {
 		t.Fatal("锁被占用时不能把别人的标记清掉")
 	}
@@ -176,7 +176,7 @@ func TestTriggerWatchAutoScrapeGuards(t *testing.T) {
 	// 3) 抢到锁但没有任何候选（sig 已被记成 auto_sig）：协程跑完必须把锁还回来，
 	//    否则之后所有实时监控触发的刮削都会被静默跳过。
 	AutoScrapeBusy.Store(false)
-	triggerWatchAutoScrape(Default, tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "sig": "s1", "auto_sig": "s1", "title": "x"}}))
+	triggerWatchAutoScrape(Default, tracksFromObjIndex(map[string]any{"t1": map[string]any{"id": "t1", "sig": "s1", "auto_sig": "s1", "title": "x"}}))
 	deadline := time.Now().Add(3 * time.Second)
 	for AutoScrapeBusy.Load() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -243,14 +243,14 @@ func TestStartAutoSlotGuards(t *testing.T) {
 
 	// 全自动自身互斥：已有一个在跑，直接返回 nil。
 	AutoJobBusy.Store(true)
-	if j := Default.StartAuto(core.Obj{"ids": []string{"x"}}, "全自动"); j != nil {
+	if j := Default.StartAuto(AutoRequest{IDs: []string{"x"}}, "全自动"); j != nil {
 		t.Fatalf("自动任务已占用时不应再起：%v", j.ID)
 	}
 	AutoJobBusy.Store(false)
 
 	// 扫描槽被占：必须把自己刚抢到的 AutoJobBusy 还回去，否则之后再也起不来。
 	ScanJobBusy.Store(true)
-	if j := Default.StartAuto(core.Obj{"ids": []string{"x"}}, "全自动"); j != nil {
+	if j := Default.StartAuto(AutoRequest{IDs: []string{"x"}}, "全自动"); j != nil {
 		t.Fatalf("扫描槽被占时不应起全自动：%v", j.ID)
 	}
 	if AutoJobBusy.Load() {
@@ -260,7 +260,7 @@ func TestStartAutoSlotGuards(t *testing.T) {
 
 	// 选中范围在空曲库里对不上：报 auto_selection_missing 并释放两个槽位，
 	// 绝不能「回退全库」把整库跑一遍。
-	j := Default.StartAuto(core.Obj{"ids": []string{"不在曲库"}, "dry_run": true}, "全自动")
+	j := Default.StartAuto(AutoRequest{IDs: []string{"不在曲库"}, DryRun: true}, "全自动")
 	if j == nil {
 		t.Fatal("空槽位时应当启动全自动")
 	}
@@ -314,9 +314,9 @@ func TestRunWatchSessionExitsWhenWatchDisabled(t *testing.T) {
 	shrinkWatchRhythm(t)
 
 	dir := t.TempDir()
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
 		cfg["music_dirs"] = []string{dir}
-		cfg["watch"] = core.Obj{"enabled": false}
+		cfg["watch"] = map[string]any{"enabled": false}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

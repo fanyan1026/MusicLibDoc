@@ -7,17 +7,18 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
 func TestWriteErrCKeepsFallbackAndAddsCode(t *testing.T) {
 	rr := httptest.NewRecorder()
-	WriteErrC(rr, 404, "audio_not_found", "音频文件不存在：a.flac", core.Obj{"name": "a.flac"})
+	WriteErrC(rr, 404, "audio_not_found", "音频文件不存在：a.flac", map[string]any{"name": "a.flac"})
 	if rr.Code != 404 {
 		t.Fatalf("status = %d, want 404", rr.Code)
 	}
-	var body core.Obj
+	var body map[string]any
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -36,12 +37,37 @@ func TestWriteErrCKeepsFallbackAndAddsCode(t *testing.T) {
 func TestWriteErrCOmitsParamsWhenEmpty(t *testing.T) {
 	rr := httptest.NewRecorder()
 	WriteErrC(rr, 400, "batch_too_large", "一次最多批量修改 20 首", nil)
-	var body core.Obj
+	var body map[string]any
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if _, ok := body["params"]; ok {
 		t.Fatalf("params should be omitted: %#v", body)
+	}
+}
+
+func TestWriteErrCOmitsEmptyTagEditParams(t *testing.T) {
+	rr := httptest.NewRecorder()
+	WriteErrC(rr, 400, "organize_tags_empty", "没有要写入的标签", app.TagEditFailParams{})
+	var body map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if _, ok := body["params"]; ok {
+		t.Fatalf("空 typed params 应省略：%#v", body)
+	}
+}
+
+func TestWriteErrCFillsDetailCodeForTagEditParams(t *testing.T) {
+	rr := httptest.NewRecorder()
+	WriteErrC(rr, 500, "tags_saved_index_failed", "保存失败", app.TagEditFailParams{Name: "曲目", Detail: "磁盘已满"})
+	var body map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	params, ok := body["params"].(map[string]any)
+	if !ok || params["name"] != "曲目" || params["detail"] != "磁盘已满" || params["detail_code"] != core.InternalDetailCode {
+		t.Fatalf("params = %#v", body["params"])
 	}
 }
 
@@ -53,19 +79,19 @@ func TestTagDetailCarriesKindAndField(t *testing.T) {
 		Message: "DSF 不支持写入歌词字段",
 	})
 	p := tagDetail(err)
-	if p["detail_code"] != "tagio_unsupported_field" {
-		t.Fatalf("detail_code = %#v", p["detail_code"])
+	if p.DetailCode != "tagio_unsupported_field" {
+		t.Fatalf("detail_code = %#v", p.DetailCode)
 	}
-	if p["format"] != ".dsf" || p["field"] != "lyrics" {
+	if p.Format != ".dsf" || p.Field != "lyrics" {
 		t.Fatalf("format/field = %#v", p)
 	}
-	if p["detail"] != "DSF 不支持写入歌词字段" {
-		t.Fatalf("detail fallback = %#v", p["detail"])
+	if p.Detail != "DSF 不支持写入歌词字段" {
+		t.Fatalf("detail fallback = %#v", p.Detail)
 	}
 }
 
 func TestCauseDetailCarriesDetailErrorCode(t *testing.T) {
-	err := core.NewDetailError("lrc_write_io", errors.New("permission denied"), core.Obj{"path": "x.lrc"})
+	err := core.NewDetailError("lrc_write_io", errors.New("permission denied"), map[string]any{"path": "x.lrc"})
 	p := causeDetail(fmt.Errorf("外层：%w", err))
 	if p["detail_code"] != "lrc_write_io" || p["path"] != "x.lrc" {
 		t.Fatalf("causeDetail = %#v", p)
@@ -79,10 +105,10 @@ func TestCauseDetailCarriesDetailErrorCode(t *testing.T) {
 }
 
 func TestWriteErrCAddsInternalDetailCodeWithoutMutatingInput(t *testing.T) {
-	params := core.Obj{"detail": "磁盘已满"}
+	params := map[string]any{"detail": "磁盘已满"}
 	rr := httptest.NewRecorder()
 	WriteErrC(rr, 500, "mark_save_failed", "标记保存失败：磁盘已满", params)
-	var body core.Obj
+	var body map[string]any
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -97,11 +123,11 @@ func TestWriteErrCAddsInternalDetailCodeWithoutMutatingInput(t *testing.T) {
 
 func TestWriteJSONEncodeFailureHasStableCode(t *testing.T) {
 	rr := httptest.NewRecorder()
-	WriteJSON(rr, 200, core.Obj{"bad": func() {}})
+	WriteJSON(rr, 200, map[string]any{"bad": func() {}})
 	if rr.Code != 500 {
 		t.Fatalf("status = %d, want 500", rr.Code)
 	}
-	var body core.Obj
+	var body map[string]any
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}

@@ -7,12 +7,12 @@ import "errors"
 type AppError struct {
 	Code   string
 	Msg    string
-	Params Obj
+	Params map[string]any
 }
 
 func (e *AppError) Error() string { return e.Msg }
 
-func NewAppError(code, msg string, params Obj) *AppError {
+func NewAppError(code, msg string, params map[string]any) *AppError {
 	return &AppError{Code: code, Msg: msg, Params: params}
 }
 
@@ -30,7 +30,7 @@ func AppErrorOf(err error) (*AppError, bool) {
 // 仍是原来那句话；HTTP 层把 Code/Params 放进 params.detail_code。
 type DetailError struct {
 	Code   string
-	Params Obj
+	Params map[string]any
 	Err    error
 }
 
@@ -38,7 +38,7 @@ func (e *DetailError) Error() string { return e.Err.Error() }
 
 func (e *DetailError) Unwrap() error { return e.Err }
 
-func NewDetailError(code string, err error, params Obj) *DetailError {
+func NewDetailError(code string, err error, params map[string]any) *DetailError {
 	return &DetailError{Code: code, Params: params, Err: err}
 }
 
@@ -56,7 +56,7 @@ const InternalDetailCode = "internal_error"
 
 // EnsureDetailCode 给带 detail 的错误参数补稳定码；已有领域码保持不变。
 // 只在需要补码时复制 map，避免边界函数意外改写调用方仍在复用的参数。
-func EnsureDetailCode(params Obj) Obj {
+func EnsureDetailCode(params map[string]any) map[string]any {
 	if len(params) == 0 {
 		return params
 	}
@@ -68,13 +68,13 @@ func EnsureDetailCode(params Obj) Obj {
 	return out
 }
 
-func DetailTextParams(detail string) Obj {
-	return EnsureDetailCode(Obj{"detail": detail})
+func DetailTextParams(detail string) map[string]any {
+	return EnsureDetailCode(map[string]any{"detail": detail})
 }
 
 // DetailParams 保留外层事务文本，同时提取 DetailError 的明细码与参数。
 // detail_reason 用于既有 @detail 模板区分外层结果和内层原因。
-func DetailParams(err error) Obj {
+func DetailParams(err error) map[string]any {
 	p := DetailTextParams(err.Error())
 	if de, ok := DetailErrorOf(err); ok {
 		p["detail_code"] = de.Code
@@ -97,7 +97,7 @@ func DetailParams(err error) Obj {
 }
 
 // WithDetail 在调用方已有参数上补充错误明细，不原地修改 params。
-func WithDetail(params Obj, err error) Obj {
+func WithDetail(params map[string]any, err error) map[string]any {
 	out := WithDetailText(params, err.Error())
 	if _, ok := DetailErrorOf(err); !ok {
 		return out
@@ -110,10 +110,10 @@ func WithDetail(params Obj, err error) Obj {
 	return out
 }
 
-func WithDetailText(params Obj, detail string) Obj {
+func WithDetailText(params map[string]any, detail string) map[string]any {
 	out := CopyObj(params)
 	if out == nil {
-		out = Obj{}
+		out = map[string]any{}
 	}
 	out["detail"] = detail
 	return EnsureDetailCode(out)

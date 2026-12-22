@@ -7,8 +7,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func (w *gatewayLocationWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -101,14 +99,14 @@ func viewerPath(r *http.Request, p string) string {
 // 视图对象直接传进来（曲库视图、organize 预览都有缓存化的趋势），管理员后续
 // 请求就会看到被脱敏成 basename 的路径。改成返回副本，把约束写进签名里。
 // 只做一层浅拷贝即可：这里只会改顶层的字符串字段，不会碰嵌套结构。
-func maskViewerPaths(r *http.Request, o core.Obj, keys ...string) core.Obj {
+func maskViewerPaths(r *http.Request, o map[string]any, keys ...string) map[string]any {
 	if o == nil {
 		return nil
 	}
 	if !GatewayViewer(r) {
 		return o
 	}
-	out := make(core.Obj, len(o))
+	out := make(map[string]any, len(o))
 	for k, v := range o {
 		out[k] = v
 	}

@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -31,12 +30,12 @@ func TestCollectDoesNotStarveAfterCueTracks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := core.Obj{"organize": core.Obj{
+	cfg := map[string]any{"organize": map[string]any{
 		"inbox": inbox,
 		"root":  root,
 	}}
 
-	res, err := Collect(cfg, 1)
+	res, err := Collect(ConfigFrom(cfg), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,8 +64,8 @@ func TestCollectCountsBeyondLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := core.Obj{"organize": core.Obj{"inbox": inbox, "root": root}}
-	res, err := Collect(cfg, 2)
+	cfg := map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}}
+	res, err := Collect(ConfigFrom(cfg), 2)
 	if err != nil {
 		t.Fatal(err)
 	}

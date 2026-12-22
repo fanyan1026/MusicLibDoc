@@ -4,27 +4,44 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-type stubRepo struct{ rec core.Obj }
-
-func (r stubRepo) List() []core.Obj { return []core.Obj{r.rec} }
-func (r stubRepo) Get(id string) core.Obj {
-	if core.Str(r.rec["id"]) == id {
-		return core.CopyObj(r.rec)
-	}
-	return nil
+func appSaveTracks(recs, bases []map[string]any) error {
+	return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
 }
-func (r stubRepo) Each(fn func(core.Obj))                                 { fn(core.CopyObj(r.rec)) }
-func (r stubRepo) SaveBatch(recs, bases []core.Obj) error                 { return nil }
-func (r stubRepo) LrcPathOK(core.Obj) bool                                { return true }
+
+func appTrackObj(id string) map[string]any {
+	t, ok := library.Tracks.GetTrack(id)
+	if !ok {
+		return nil
+	}
+	return t.Obj()
+}
+
+type stubRepo struct{ rec map[string]any }
+
+func (r stubRepo) ListTracks() []model.Track {
+	return []model.Track{model.TrackFromObj(core.CopyObj(r.rec))}
+}
+func (r stubRepo) GetTrack(id string) (model.Track, bool) {
+	if core.Str(r.rec["id"]) == id {
+		return model.TrackFromObj(core.CopyObj(r.rec)), true
+	}
+	return model.Track{}, false
+}
+func (r stubRepo) Each(fn func(model.Track)) {
+	fn(model.TrackFromObj(core.CopyObj(r.rec)))
+}
+func (r stubRepo) SaveTracks(recs, bases []model.Track) error             { return nil }
+func (r stubRepo) LrcPathOK(model.Track) bool                             { return true }
 func (r stubRepo) CurrentLrcPaths(extra *model.Library) map[string]string { return map[string]string{} }
 
 func TestNewWithTracksInjectsRepository(t *testing.T) {
-	svc := NewWithTracks(stubRepo{rec: core.Obj{"id": "t1", "name": "注入曲目"}})
+	svc := NewWithTracks(stubRepo{rec: map[string]any{"id": "t1", "name": "注入曲目"}})
 	list := svc.Tracks(false)
-	if len(list) != 1 || core.Str(list[0].(core.Obj)["name"]) != "注入曲目" {
+	if len(list) != 1 || list[0].Name != "注入曲目" {
 		t.Fatalf("注入仓储未被使用：%v", list)
 	}
 	if svc.repo() == nil {

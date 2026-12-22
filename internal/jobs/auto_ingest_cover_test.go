@@ -10,11 +10,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func setOrganize(t *testing.T, org core.Obj) {
+func setOrganize(t *testing.T, org map[string]any) {
 	t.Helper()
 	cfg := store.LoadConfig()
 	cfg["organize"] = org
@@ -35,14 +34,14 @@ func TestRunAutoIngestOnceGuards(t *testing.T) {
 	}
 
 	// 1) 开关关着：什么都不做，也不占扫描槽位
-	setOrganize(t, core.Obj{"auto_ingest": false})
+	setOrganize(t, map[string]any{"auto_ingest": false})
 	runAutoIngestOnce()
 	if ScanJobBusy.Load() {
 		t.Fatal("自动入库关闭时不该占扫描槽位")
 	}
 
 	// 2) 扫描槽位被别人占着：本轮跳过，且不能把别人的槽位清掉
-	setOrganize(t, core.Obj{"auto_ingest": true})
+	setOrganize(t, map[string]any{"auto_ingest": true})
 	ScanJobBusy.Store(true)
 	runAutoIngestOnce()
 	if !ScanJobBusy.Load() {
@@ -86,7 +85,7 @@ func TestRunAutoIngestOnceStopsWhenFFmpegMissing(t *testing.T) {
 
 	// 完整性校验开着但 ffmpeg 路径是错的：宁可原地等配置，也不能把可能只写了
 	// 一半的文件搬进乐库（这是自动入库最重要的一条安全边界）。
-	setOrganize(t, core.Obj{
+	setOrganize(t, map[string]any{
 		"auto_ingest":       true,
 		"inbox":             inbox,
 		"root":              root,
@@ -115,7 +114,7 @@ func TestStartAutoIngestIsIdempotent(t *testing.T) {
 	setupAutoScrapeEnv(t)
 	resetSlotFlags()
 	t.Cleanup(resetSlotFlags)
-	setOrganize(t, core.Obj{"auto_ingest": false})
+	setOrganize(t, map[string]any{"auto_ingest": false})
 	// sync.Once：连调两次只应起一个轮询协程；这里只验证不 panic、不重复占槽。
 	Default.StartAutoIngest()
 	Default.StartAutoIngest()

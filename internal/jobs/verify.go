@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
@@ -116,8 +117,8 @@ func BodyMentionsPy(text, word string) bool {
 	return strings.Contains(verifyNormBody(verifyBodyText(text)), w)
 }
 
-func ReadVerifyBody(rec core.Obj, repo library.TrackRepository) string {
-	p := core.Str(rec["lrc_path"])
+func ReadVerifyBody(rec model.Track, repo library.TrackRepository) string {
+	p := rec.LrcPath
 	if p == "" || !repo.LrcPathOK(rec) {
 		return ""
 	}
@@ -132,9 +133,9 @@ func pyRound(x float64) int {
 	return int(math.RoundToEven(x))
 }
 
-func checkTrackWithRepo(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid float64, repo library.TrackRepository) core.Obj {
+func checkTrackWithRepo(rec map[string]any, cfg map[string]any, limitPer, topN int, low, mid float64, repo library.TrackRepository) map[string]any {
 	id, name := core.Str(rec["id"]), core.Str(rec["name"])
-	local := ReadVerifyBody(rec, repo)
+	local := ReadVerifyBody(model.TrackFromObj(rec), repo)
 	if out, ok := verifyLocalPrecheck(rec, cfg, id, name, local); ok {
 		return out
 	}
@@ -142,7 +143,7 @@ func checkTrackWithRepo(rec core.Obj, cfg core.Obj, limitPer, topN int, low, mid
 }
 
 // verifyLocalPrecheck 处理纯音乐与本地歌词不足两类无需联网的情况。
-func verifyLocalPrecheck(rec, cfg core.Obj, id, name, local string) (core.Obj, bool) {
+func verifyLocalPrecheck(rec, cfg map[string]any, id, name, local string) (map[string]any, bool) {
 	skipInstr := true
 	if v, ok := cfg["verify_skip_instrumental"].(bool); ok {
 		skipInstr = v
@@ -174,12 +175,12 @@ func verifyLocalPrecheck(rec, cfg core.Obj, id, name, local string) (core.Obj, b
 	return nil, false
 }
 
-func verifyBase(id, name, status, detail string, sim float64, source string) core.Obj {
-	return core.Obj{"id": id, "name": name, "status": status, "detail": detail,
+func verifyBase(id, name, status, detail string, sim float64, source string) map[string]any {
+	return map[string]any{"id": id, "name": name, "status": status, "detail": detail,
 		"sim": sim, "source": source}
 }
 
-func verifyRemote(rec, cfg core.Obj, local, id, name string, limitPer, topN int, low, mid float64) core.Obj {
+func verifyRemote(rec, cfg map[string]any, local, id, name string, limitPer, topN int, low, mid float64) map[string]any {
 	if limitPer <= 0 {
 		limitPer = 5
 	}

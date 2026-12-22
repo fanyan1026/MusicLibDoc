@@ -8,23 +8,24 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 type fixBatch struct {
-	pending     []core.Obj
-	pendingBase []core.Obj
+	pending     []model.Track
+	pendingBase []model.Track
 }
 
-func (a *autoRun) fixSource() []core.Obj {
-	src := a.j.tracks().List()
+func (a *autoRun) fixSource() []model.Track {
+	src := a.j.tracks().ListTracks()
 	if a.dryRun {
 		src = a.source
 	}
 	if a.scoped {
-		var keep []core.Obj
+		var keep []model.Track
 		for _, t := range src {
-			if a.inScope(t) {
+			if a.inScopeTrack(t) {
 				keep = append(keep, t)
 			}
 		}
@@ -32,11 +33,11 @@ func (a *autoRun) fixSource() []core.Obj {
 	}
 	return src
 }
-func (a *autoRun) fixTargets(src []core.Obj) []string {
+func (a *autoRun) fixTargets(src []model.Track) []string {
 	var targets []string
 	for _, t := range src {
-		if a.inScope(t) && hasLocalActions(t, a.cfg) {
-			targets = append(targets, core.Str(t["id"]))
+		if a.inScopeTrack(t) && hasLocalActions(t.Obj(), a.cfg) {
+			targets = append(targets, t.ID)
 		}
 	}
 	return targets
@@ -75,10 +76,10 @@ func (a *autoRun) flushFix(b *fixBatch) {
 		return
 	}
 	nextScopeIDs := renamedScopeIDs(a.trackIDs, b.pending)
-	if err := a.j.tracks().SaveBatch(b.pending, b.pendingBase); err != nil {
+	if err := saveTracks(a.j.tracks(), b.pending, b.pendingBase); err != nil {
 		a.saveFailed += len(b.pending)
 		a.j.LogP("error", fmt.Sprintf("自动修复：%d 首曲库保存失败：%s", len(b.pending), err.Error()),
-			"auto_fix_save_failed", core.Obj{"n": len(b.pending), "detail": err.Error()})
+			"auto_fix_save_failed", map[string]any{"n": len(b.pending), "detail": err.Error()})
 	} else {
 		a.fixed += len(b.pending)
 		a.trackIDs = nextScopeIDs
@@ -104,21 +105,21 @@ func (a *autoRun) fixOne(i, total int, id string, b *fixBatch) {
 		return
 	}
 	j.LogP("info", name+"："+strings.Join(details, "；"),
-		"auto_fix_item_done", core.Obj{"name": name, "details": strings.Join(details, "；")})
-	j.EmitItem(EventDone, core.Obj{"id": id, "name": name,
+		"auto_fix_item_done", map[string]any{"name": name, "details": strings.Join(details, "；")})
+	j.EmitItem(EventDone, map[string]any{"id": id, "name": name,
 		"reason_code": "auto_fix_item_done", "details": strings.Join(details, "；")})
 	if a.dryRun {
 		a.fixed++
 		return
 	}
-	fresh := RecheckTrack(rec, core.Str(rec["lrc_path"]), a.cfg)
+	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigFromLegacy(a.cfg)).Obj()
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-	b.pending = append(b.pending, fresh)
-	b.pendingBase = append(b.pendingBase, base)
+	b.pending = append(b.pending, model.TrackFromObj(fresh))
+	b.pendingBase = append(b.pendingBase, model.TrackFromObj(base))
 }
 
 // autoActs 把一条记录上「该自动做」的动作挑出来，顺序去重。
-func (a *autoRun) autoActs(rec core.Obj) []string {
+func (a *autoRun) autoActs(rec map[string]any) []string {
 	acts := []string{}
 	for _, is := range scan.IssueList(rec) {
 		f := core.Str(is["fix"])
@@ -137,7 +138,7 @@ func (a *autoRun) autoActs(rec core.Obj) []string {
 	}
 	return acts
 }
-func (a *autoRun) actionAllowed(rec core.Obj, f string) bool {
+func (a *autoRun) actionAllowed(rec map[string]any, f string) bool {
 	// 整理落位的文件，路径是按标签算出来的：标签可以改，但文件名不能
 	// 由自动流程改——自动改名只动文件名不动目录，会让目录和文件名的
 	// 口径分裂。
@@ -160,7 +161,7 @@ func (a *autoRun) actionAllowed(rec core.Obj, f string) bool {
 	}
 	return true
 }
-func (a *autoRun) runActs(rec core.Obj, acts []string) []string {
+func (a *autoRun) runActs(rec map[string]any, acts []string) []string {
 	j := a.j
 	name := core.Str(rec["name"])
 	details := []string{}
@@ -169,7 +170,7 @@ func (a *autoRun) runActs(rec core.Obj, acts []string) []string {
 		if !ok {
 			continue
 		}
-		var issue core.Obj
+		var issue map[string]any
 		for _, is := range scan.IssueList(rec) {
 			if core.Str(is["fix"]) == act {
 				issue = is
@@ -184,8 +185,8 @@ func (a *autoRun) runActs(rec core.Obj, acts []string) []string {
 				continue
 			}
 			j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
-				"auto_fix_item_warn", core.Obj{"name": name, "action": label, "action_code": act, "detail": err.Error()})
-			j.EmitItem(EventFailed, core.Obj{"id": core.Str(rec["id"]), "name": name, "action": act,
+				"auto_fix_item_warn", map[string]any{"name": name, "action": label, "action_code": act, "detail": err.Error()})
+			j.EmitItem(EventFailed, map[string]any{"id": core.Str(rec["id"]), "name": name, "action": act,
 				"reason_code": "auto_fix_item_warn", "reason": err.Error(), "reason_params": core.DetailParams(err)})
 			continue
 		}
@@ -195,7 +196,7 @@ func (a *autoRun) runActs(rec core.Obj, acts []string) []string {
 }
 
 // formatStage 终处理：范围内已有歌词统一执行简繁 / 中英模式 / 抬头补齐。
-func (a *autoRun) formatStage(fixSource []core.Obj) bool {
+func (a *autoRun) formatStage(fixSource []model.Track) bool {
 	j := a.j
 	j.SetStage("统一格式", "正在统一简繁、双语与歌词抬头…")
 	b := &fmtBatch{}
@@ -216,26 +217,26 @@ func (a *autoRun) formatStage(fixSource []core.Obj) bool {
 }
 
 type fmtBatch struct {
-	pending     []core.Obj
-	pendingBase []core.Obj
+	pending     []model.Track
+	pendingBase []model.Track
 }
 
 func (a *autoRun) flushFmt(b *fmtBatch) {
 	if len(b.pending) == 0 {
 		return
 	}
-	if err := a.j.tracks().SaveBatch(b.pending, b.pendingBase); err != nil {
+	if err := saveTracks(a.j.tracks(), b.pending, b.pendingBase); err != nil {
 		a.saveFailed += len(b.pending)
 		a.j.LogP("error", fmt.Sprintf("格式统一：%d 首曲库保存失败：%s", len(b.pending), err.Error()),
-			"format_save_failed", core.Obj{"n": len(b.pending), "detail": err.Error()})
+			"format_save_failed", map[string]any{"n": len(b.pending), "detail": err.Error()})
 	} else {
 		a.formatted += len(b.pending)
 	}
 	b.pending = nil
 	b.pendingBase = nil
 }
-func (a *autoRun) formatOne(i, total int, t core.Obj, b *fmtBatch) {
-	rec := a.getRec(core.Str(t["id"]))
+func (a *autoRun) formatOne(i, total int, t model.Track, b *fmtBatch) {
+	rec := a.getRec(t.ID)
 	if rec == nil || core.Str(rec["lrc_path"]) == "" || fix.LyricLocked(rec) {
 		return
 	}
@@ -248,8 +249,8 @@ func (a *autoRun) formatOne(i, total int, t core.Obj, b *fmtBatch) {
 	changed, err := finalizeLocalLyric(rec, a.lyricOpt, a.dryRun)
 	if err != nil {
 		a.j.LogP("warn", name+" · 统一格式："+err.Error(),
-			"format_item_error", core.Obj{"name": name, "detail": err.Error()})
-		a.j.EmitItem(EventFailed, core.Obj{"id": core.Str(rec["id"]), "name": name,
+			"format_item_error", map[string]any{"name": name, "detail": err.Error()})
+		a.j.EmitItem(EventFailed, map[string]any{"id": core.Str(rec["id"]), "name": name,
 			"reason_code": "format_item_error", "reason": err.Error(), "reason_params": core.DetailParams(err)})
 		return
 	}
@@ -263,16 +264,16 @@ func (a *autoRun) formatOne(i, total int, t core.Obj, b *fmtBatch) {
 		doneCode = "format_item_precheck"
 	}
 	a.j.LogP("info", name+"：已按简繁/中英/抬头设置统一"+suffix,
-		doneCode, core.Obj{"name": name})
-	a.j.EmitItem(EventDone, core.Obj{"id": core.Str(rec["id"]), "name": name, "reason_code": doneCode})
+		doneCode, map[string]any{"name": name})
+	a.j.EmitItem(EventDone, map[string]any{"id": core.Str(rec["id"]), "name": name, "reason_code": doneCode})
 	if a.dryRun {
 		a.formatted++
 		return
 	}
-	fresh := RecheckTrack(rec, core.Str(rec["lrc_path"]), a.cfg)
+	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigFromLegacy(a.cfg)).Obj()
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-	b.pending = append(b.pending, fresh)
-	b.pendingBase = append(b.pendingBase, base)
+	b.pending = append(b.pending, model.TrackFromObj(fresh))
+	b.pendingBase = append(b.pendingBase, model.TrackFromObj(base))
 }
 
 // ---------------- 标签封面 ----------------

@@ -8,8 +8,6 @@ import (
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func minimalWAV() []byte {
@@ -49,7 +47,7 @@ func TestProberCachesFallbackResult(t *testing.T) {
 	}
 	p := NewProber(nil)
 	first := p.Probe(path)
-	if len(first) == 0 {
+	if first == (ProbeInfo{}) {
 		t.Fatal("内置解析应能读出 WAV 规格")
 	}
 	// 同大小、同 mtime 改坏内容：没有缓存会重新解析失败，命中缓存则返回第一次结果。
@@ -63,27 +61,26 @@ func TestProberCachesFallbackResult(t *testing.T) {
 		t.Fatalf("解析结果必须缓存：first=%v second=%v", first, second)
 	}
 	p.ResetCache()
-	if got := p.Probe(path); len(got) != 0 {
-		t.Fatalf("清缓存后坏 WAV 不应再返回旧规格：%v", got)
+	if got := p.Probe(path); got != (ProbeInfo{}) {
+		t.Fatalf("清缓存后坏 WAV 不应再返回旧规格：%+v", got)
 	}
 }
 
 func TestNeedsTranscode(t *testing.T) {
 	cases := []struct {
 		name string
-		info core.Obj
+		info ProbeInfo
 		want bool
 	}{
-		{"普通 flac", core.Obj{"codec": "flac", "sample_rate": 44100, "bits": 16, "channels": 2}, false},
-		{"高采样率", core.Obj{"codec": "flac", "sample_rate": 384000}, true},
-		{"24bit 以上", core.Obj{"codec": "flac", "bits": 32}, true},
-		{"多声道", core.Obj{"codec": "flac", "channels": 6}, true},
-		{"alac", core.Obj{"codec": "ALAC"}, true},
-		{"ac3", core.Obj{"codec": "ac-3"}, true},
-		{"dsd", core.Obj{"codec": "dsd64"}, true},
-		{"dst", core.Obj{"codec": "dst"}, true},
-		{"字符串数值", core.Obj{"sample_rate": "96000", "bits": "16"}, false},
-		{"非法数值", core.Obj{"sample_rate": "x", "bits": "y"}, false},
+		{"普通 flac", ProbeInfo{Codec: "flac", SampleRate: 44100, Bits: 16, Channels: 2}, false},
+		{"高采样率", ProbeInfo{Codec: "flac", SampleRate: 384000}, true},
+		{"24bit 以上", ProbeInfo{Codec: "flac", Bits: 32}, true},
+		{"多声道", ProbeInfo{Codec: "flac", Channels: 6}, true},
+		{"alac", ProbeInfo{Codec: "ALAC"}, true},
+		{"ac3", ProbeInfo{Codec: "ac-3"}, true},
+		{"dsd", ProbeInfo{Codec: "dsd64"}, true},
+		{"dst", ProbeInfo{Codec: "dst"}, true},
+		{"没有探测信息", ProbeInfo{}, false},
 	}
 	for _, c := range cases {
 		if got := NeedsTranscode(c.info); got != c.want {

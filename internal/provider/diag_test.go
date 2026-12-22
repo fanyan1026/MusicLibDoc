@@ -11,7 +11,7 @@ func TestDiagSnapshotAndClearKeepsItemsBeforeDelete(t *testing.T) {
 		errs: []string{"QQ: timeout"},
 		items: []Obj{{
 			"error_code":   "provider_unavailable",
-			"error_params": core.Obj{"source": "QQ", "detail": "timeout"},
+			"error_params": map[string]any{"source": "QQ", "detail": "timeout"},
 			"error":        "QQ: timeout",
 		}},
 	}}

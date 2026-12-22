@@ -1,0 +1,121 @@
+{
+  "albums": [
+    {
+      "artist": "光良",
+      "artist_id": "ar1",
+      "id": "a1",
+      "name": "童话",
+      "platform_id": "123",
+      "source": "netease",
+      "state": "auto",
+      "stats": {
+        "lossless": 1,
+        "tracks": 1
+      },
+      "track_ids": [
+        "t1"
+      ],
+      "tracks": [
+        {
+          "album": "童话",
+          "album_id": "a1",
+          "artist": "光良",
+          "artist_id": "ar1",
+          "disc": "1",
+          "duration": 240.5,
+          "id": "t1",
+          "issues": [
+            {
+              "code": "cover_missing",
+              "detail": "…/cover.jpg 读不出",
+              "extra": {
+                "path": "…/01.flac",
+                "target_lrc": "…/01.lrc"
+              },
+              "label": "封面缺失",
+              "level": "warn"
+            }
+          ],
+          "lrc_lines": 24,
+          "lrc_name": "01.lrc",
+          "manual": {
+            "perfect": true
+          },
+          "name": "童话",
+          "rel": "光良/童话/01.flac",
+          "status": "ok",
+          "title": "童话",
+          "track_no": "01",
+          "year": 2005
+        }
+      ],
+      "year": 2005
+    }
+  ],
+  "artists": [
+    {
+      "albums": [
+        {
+          "artist": "光良",
+          "artist_id": "ar1",
+          "id": "a1",
+          "name": "童话",
+          "platform_id": "123",
+          "source": "netease",
+          "state": "auto",
+          "stats": {
+            "lossless": 1,
+            "tracks": 1
+          },
+          "track_ids": [
+            "t1"
+          ],
+          "tracks": [
+            {
+              "album": "童话",
+              "album_id": "a1",
+              "artist": "光良",
+              "artist_id": "ar1",
+              "disc": "1",
+              "duration": 240.5,
+              "id": "t1",
+              "issues": [
+                {
+                  "code": "cover_missing",
+                  "detail": "…/cover.jpg 读不出",
+                  "extra": {
+                    "path": "…/01.flac",
+                    "target_lrc": "…/01.lrc"
+                  },
+                  "label": "封面缺失",
+                  "level": "warn"
+                }
+              ],
+              "lrc_lines": 24,
+              "lrc_name": "01.lrc",
+              "manual": {
+                "perfect": true
+              },
+              "name": "童话",
+              "rel": "光良/童话/01.flac",
+              "status": "ok",
+              "title": "童话",
+              "track_no": "01",
+              "year": 2005
+            }
+          ],
+          "year": 2005
+        }
+      ],
+      "cover": "",
+      "id": "ar1",
+      "name": "光良"
+    }
+  ],
+  "orphan_count": 1,
+  "orphans": [
+    {
+      "name": "孤儿曲目"
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "albums": [
+    {
+      "artist": "光良",
+      "artist_id": "ar1",
+      "dir": "/vol1/music/光良/童话",
+      "id": "a1",
+      "name": "童话",
+      "path": "/vol1/music/光良/童话",
+      "platform_id": "123",
+      "source": "netease",
+      "state": "auto",
+      "stats": {
+        "lossless": 1,
+        "tracks": 1
+      },
+      "track_ids": [
+        "t1"
+      ],
+      "year": 2005
+    }
+  ],
+  "artists": [
+    {
+      "albums": [
+        {
+          "artist": "光良",
+          "artist_id": "ar1",
+          "dir": "/vol1/music/光良/童话",
+          "id": "a1",
+          "name": "童话",
+          "path": "/vol1/music/光良/童话",
+          "platform_id": "123",
+          "source": "netease",
+          "state": "auto",
+          "stats": {
+            "lossless": 1,
+            "tracks": 1
+          },
+          "track_ids": [
+            "t1"
+          ],
+          "year": 2005
+        }
+      ],
+      "cover": "",
+      "id": "ar1",
+      "name": "光良"
+    }
+  ],
+  "orphan_count": 1,
+  "orphans": [
+    {
+      "name": "孤儿曲目",
+      "path": "/vol1/music/orphan.flac"
+    }
+  ]
+}

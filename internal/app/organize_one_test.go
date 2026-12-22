@@ -26,7 +26,7 @@ func TestVoidOrganizeOneOldDstRejectsAllPreviousActiveRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	note, code, params := voidOrganizeOneOldDst(led, dst, newest.ID)
-	if note != "" || code != "" || len(params) > 0 {
+	if note != "" || code != "" || params != (intake.IntegrityParams{}) {
 		t.Fatalf("作废旧记录不应报错：%s %s %v", note, code, params)
 	}
 	for _, id := range []string{first.ID, second.ID} {

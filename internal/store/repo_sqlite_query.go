@@ -68,9 +68,9 @@ type LosslessCounts struct {
 	Total     int `json:"total"`
 }
 
-// TrackPageResult 是分页查询结果；Tracks 里的记录保持原有 core.Obj 形态。
+// TrackPageResult 是分页查询结果；Tracks 为类型化曲目，JSON 输出仍按原字段形态。
 type TrackPageResult struct {
-	Tracks         []core.Obj
+	Tracks         []model.Track
 	Total          int
 	Page           int
 	PageSize       int
@@ -257,7 +257,7 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 		if serr != nil {
 			return res, serr
 		}
-		res.Tracks = append(res.Tracks, rec)
+		res.Tracks = append(res.Tracks, model.TrackFromObj(rec))
 	}
 	if err := rows.Err(); err != nil {
 		return res, err
@@ -281,9 +281,7 @@ func (r *sqliteRepo) queryTrackIDs(q TrackPageQuery, res TrackPageResult) (Track
 		if id == "" {
 			id = tkey
 		}
-		res.Tracks = append(res.Tracks, core.Obj{
-			"id": id, "album_id": albumID, "album_dir": albumDir,
-		})
+		res.Tracks = append(res.Tracks, idOnlyTrack(id, albumID, albumDir))
 	}
 	if err := rows.Err(); err != nil {
 		return res, err
@@ -392,7 +390,7 @@ func memoryTrackLess(a, b model.Track) bool {
 }
 
 func losslessLevelTrack(t model.Track) string {
-	if lm, ok := t.Extra["lossless"].(core.Obj); ok {
+	if lm, ok := t.Extra["lossless"].(map[string]any); ok {
 		if lv := strings.ToLower(strings.TrimSpace(core.Str(lm["level"]))); lv != "" {
 			return lv
 		}
@@ -444,12 +442,17 @@ func memoryLosslessCounts(all []model.Track) *LosslessCounts {
 	return c
 }
 
-func memoryIDTracks(filtered []model.Track) []core.Obj {
-	out := make([]core.Obj, 0, len(filtered))
+func idOnlyTrack(id, albumID, albumDir string) model.Track {
+	// raw 保留空 album_id/album_dir 键，输出与旧 Obj 结果逐字段一致。
+	return model.TrackFromObj(map[string]any{
+		"id": id, "album_id": albumID, "album_dir": albumDir,
+	})
+}
+
+func memoryIDTracks(filtered []model.Track) []model.Track {
+	out := make([]model.Track, 0, len(filtered))
 	for _, t := range filtered {
-		out = append(out, core.Obj{
-			"id": t.ID, "album_id": t.AlbumID, "album_dir": t.AlbumDir,
-		})
+		out = append(out, idOnlyTrack(t.ID, t.AlbumID, t.AlbumDir))
 	}
 	return out
 }
@@ -468,7 +471,7 @@ func paginateMemory(filtered []model.Track, res TrackPageResult) TrackPageResult
 		end = len(filtered)
 	}
 	for _, t := range filtered[start:end] {
-		res.Tracks = append(res.Tracks, t.Obj())
+		res.Tracks = append(res.Tracks, t.Clone())
 	}
 	res.HasMore = end < res.Total
 	return res

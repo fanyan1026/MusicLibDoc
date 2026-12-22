@@ -27,6 +27,7 @@ python tools/check_i18n.py            # 阻塞：词典重复 key；提示（不
 python tools/check_structure.py       # 工程预算提示：单文件 600 / 单函数 60 / 单包 40 / 前端 800（--strict 才阻塞）
 python tools/check_dead_exports.py    # 仅前端 TS/TSX：导出了却没有其它模块引用；不检查 Go 导出
 python tools/check_module_deps.py     # LAYERS 分层：只允许依赖同层或更低层
+python tools/check_typed_boundaries.py --strict  # core.Obj 已删除；门禁防止导出面重新引入，基线保持 0
 python tools/release_notes.py --check # CHANGELOG 当前版本段落必须在
 go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 ```
@@ -85,7 +86,7 @@ FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASC
 
 模块职责、公开接口和门禁性质见 [`docs/MODULES.md`](MODULES.md)。结构检查（`tools/check_structure.py`）是**项目自定预算**，不是语言规范：Go 单文件 600 行、单函数 60 行、单包 40 个非测试文件、前端 `webapp/src` 单文件 800 行（`i18n/legacy.ts` 是词典本体，单独登记）。默认只提示，发版前用 `--strict` 复核。超限先判断职责是否混杂；职责单一但确实需要更长时，带理由调预算或白名单，不要用 `part1/part2`、空包或纯转发层硬拆。超限项进 `tools/structure_whitelist.json`，**白名单只进不出**：严格模式下新增超限失败，已登记条目实际行数/文件数超过登记值 10% 也失败（文件、函数、包三类同一口径）；确实要长，用 `--freeze` 显式重新登记（会打印每条 旧→新），避免「进了白名单就永久豁免」。
 
-`python tools/check_version.py` 校验 `fpk/manifest` 与 `internal/core/helpers.go` 的 `const Version` 一致（tag 触发时还会校验 tag）；`python tools/release_notes.py --check` 校验 `CHANGELOG.md` 当前版本段落存在；`python tools/check_docs.py` 还会校验每个 `internal` 包都有标准 `// Package` 注释并登记在 `docs/ARCHITECTURE.md` 分层表。CI 里实际跑的 Python 检查是：`check_version`、`check_docs`、`check_hardcode`、`check_structure`（advisory）、`check_i18n`（仅重复 key/词条对应阻塞，英文残留中文等是告警）、`check_dead_exports`（仅前端）、`release_notes --check`、`check_coverage --strict`、`check_module_deps`（见 `.github/workflows/ci.yml` 的 `test` 任务）；结构预算仍只提示。Linux 还会跑 `staticcheck` 和 `go test -race -shuffle=on ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi`；普通测试也带 `-shuffle=on`，`gosec` 作为本地发版前复核项。
+`python tools/check_version.py` 校验 `fpk/manifest` 与 `internal/core/helpers.go` 的 `const Version` 一致（tag 触发时还会校验 tag）；`python tools/release_notes.py --check` 校验 `CHANGELOG.md` 当前版本段落存在；`python tools/check_docs.py` 还会校验每个 `internal` 包都有标准 `// Package` 注释并登记在 `docs/ARCHITECTURE.md` 分层表。CI 里实际跑的 Python 检查是：`check_version`、`check_docs`、`check_hardcode`、`check_structure`（advisory）、`check_i18n`（仅重复 key/词条对应阻塞，英文残留中文等是告警）、`check_dead_exports`（仅前端）、`release_notes --check`、`check_coverage --strict`、`check_module_deps`、`check_typed_boundaries --strict`（见 `.github/workflows/ci.yml` 的 `test` 任务）；结构预算仍只提示。Linux 还会跑 `staticcheck` 和 `go test -race -shuffle=on ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi`；普通测试也带 `-shuffle=on`，`gosec` 作为本地发版前复核项。
 
 前端（`webapp/`）没有接 ESLint，但已有单元测试：`npm test`（vitest）跑 `src/**/*.test.ts`，目前 2 个测试文件、33 个用例：`views/settings/model.test.ts`（29 例，覆盖默认值与只写字段清空、脏段保存、按段过滤与空值不下发、合并脏段）和 `ui/anchoredMenu.test.ts`（4 例，覆盖菜单锚点定位）。这些函数不依赖 React，改设置页/菜单定位逻辑先改测试再改实现。其余把关：`tsc -b`（`noUnusedLocals` + `strict`）、`check_i18n.py`、`check_dead_exports.py`，以及 CI 的「`web/dist` 必须与源码一致」。`tools/test_e2e.py` 是 Go 版的端到端自测（真起进程、真扫描、需要 ffmpeg），手测用，没进 CI。
 

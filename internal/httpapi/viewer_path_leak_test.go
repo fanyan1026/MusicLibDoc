@@ -16,7 +16,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -105,9 +104,9 @@ func TestIntakeNoteHidesPathFromViewer(t *testing.T) {
 		Note:   "歌词没复制过去（源文件不存在）：" + src,
 		NoteParts: []intake.NotePart{
 			{Text: "歌词没复制过去：" + src, Code: "organize_lyric_source_missing",
-				Params: core.Obj{"path": src}},
+				Params: map[string]any{"path": src}},
 			{Text: "目标不可写：" + dst, Code: "organize_lyric_copy_failed",
-				Params: core.Obj{"detail": "打开 " + dst + " 权限不足"}},
+				Params: map[string]any{"detail": "打开 " + dst + " 权限不足"}},
 		},
 	}
 
@@ -167,10 +166,10 @@ func TestIntakeNoteHidesUnlistedTargetFromViewer(t *testing.T) {
 		Note:   "封面复制失败，新目标：" + newDst,
 		NoteParts: []intake.NotePart{
 			{Text: "封面复制失败：" + newDst, Code: "organize_cover_target_appeared",
-				Params: core.Obj{
+				Params: map[string]any{
 					"detail": "打开 " + newDst + " 时目标已存在",
 					"dir":    newDir,
-					"nested": core.Obj{"path": newDst},
+					"nested": map[string]any{"path": newDst},
 					"alt":    []interface{}{newDst},
 				}},
 		},
@@ -200,10 +199,10 @@ func TestCueListErrorHidesPathFromViewer(t *testing.T) {
 	stubLibrary(t)
 	root := t.TempDir()
 	missing := filepath.Join(root, "private-inbox", "missing")
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		org, _ := cfg["organize"].(core.Obj)
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		org, _ := cfg["organize"].(map[string]any)
 		if org == nil {
-			org = core.Obj{}
+			org = map[string]any{}
 			cfg["organize"] = org
 		}
 		org["inbox"] = missing
@@ -237,14 +236,14 @@ func TestAudioErrorHidesPathFromViewer(t *testing.T) {
 	root := t.TempDir()
 	albumDir := filepath.Join(root, "歌手", "专辑")
 	missing := filepath.Join(albumDir, "缺失.flac")
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
 		cfg["music_dirs"] = []interface{}{root}
 		return nil
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
 	}
 	tid := scan.TrackID(missing)
-	if err := library.Tracks.SaveBatch([]core.Obj{{
+	if err := saveHTTPTestTracks([]map[string]any{{
 		"id": tid, "name": "缺失.flac", "path": missing, "album_dir": albumDir,
 	}}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
@@ -303,7 +302,7 @@ func TestCueListDeniesViewerWithoutACL(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "专辑.cue"), []byte(""), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
 		cfg["music_dirs"] = []interface{}{root}
 		return nil
 	}); err != nil {
@@ -405,11 +404,11 @@ func TestIntakeItemViewerMasksTrackIssues(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tracks := map[string]core.Obj{
+	tracks := map[string]map[string]any{
 		dst: {
 			"id": "t1",
 			"issues": []interface{}{
-				core.Obj{"label": "歌词路径", "extra": core.Obj{"target_lrc": filepath.Join(root, "歌手", "专辑", "歌.lrc")}},
+				map[string]any{"label": "歌词路径", "extra": map[string]any{"target_lrc": filepath.Join(root, "歌手", "专辑", "歌.lrc")}},
 			},
 		},
 	}

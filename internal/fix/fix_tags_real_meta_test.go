@@ -1,8 +1,6 @@
 package fix_test
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
-
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -26,13 +24,13 @@ func TestFixTagsUsesPlatformMetaNotFolderName(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-real"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbum(aid, model.AlbumFromObj(core.Obj{"name": "真实专辑名", "artist": "真实歌手", "state": "auto",
-			"songs": []interface{}{core.Obj{"title": "无度"}}}))
+		ch.SetAlbum(aid, model.AlbumFromObj(map[string]any{"name": "真实专辑名", "artist": "真实歌手", "state": "auto",
+			"songs": []interface{}{map[string]any{"title": "无度"}}}))
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	track := core.Obj{"album_id": aid, "tag_writable": true, "name": "07 - 无度.flac",
+	track := map[string]any{"album_id": aid, "tag_writable": true, "name": "07 - 无度.flac",
 		"artist": "旧标签歌手", "album": "旧标签专辑", "path": "fake.flac"}
 
 	for _, tc := range []struct {
@@ -42,7 +40,7 @@ func TestFixTagsUsesPlatformMetaNotFolderName(t *testing.T) {
 		{"album", "真实专辑名"},
 	} {
 		// expected 是旧版塞进来的文件夹名，必须被忽略。
-		issue := core.Obj{"extra": core.Obj{"field": tc.field, "expected": "文件夹名干扰项"}}
+		issue := map[string]any{"extra": map[string]any{"field": tc.field, "expected": "文件夹名干扰项"}}
 		msg, err := fix.ActFixTags(track, issue, true)
 		if err != nil {
 			t.Fatalf("预检 field=%s 失败：%v", tc.field, err)
@@ -59,8 +57,8 @@ func TestFixTagsUsesPlatformMetaNotFolderName(t *testing.T) {
 // 没有平台刮削数据时，修复必须拒绝，而不是退化成写文件夹名。
 func TestFixTagsRefusesWithoutPlatformMeta(t *testing.T) {
 	initFixTagsTestDB(t)
-	issue := core.Obj{"extra": core.Obj{"field": "artist", "expected": "文件夹名歌手"}}
-	track := core.Obj{"album_id": "never-scraped", "tag_writable": true, "name": "x.flac"}
+	issue := map[string]any{"extra": map[string]any{"field": "artist", "expected": "文件夹名歌手"}}
+	track := map[string]any{"album_id": "never-scraped", "tag_writable": true, "name": "x.flac"}
 
 	if _, err := fix.ActFixTags(track, issue, true); err == nil {
 		t.Fatal("没有平台真实标签时修复应返回错误提示先刮削")
@@ -76,13 +74,13 @@ func TestFixTagsWritesMetaArtistValue(t *testing.T) {
 	}
 	aid := "album-write"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbum(aid, model.AlbumFromObj(core.Obj{"name": "真实专辑", "artist": "平台歌手"}))
+		ch.SetAlbum(aid, model.AlbumFromObj(map[string]any{"name": "真实专辑", "artist": "平台歌手"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	track := core.Obj{"album_id": aid, "tag_writable": true, "name": "song.mp3", "path": p}
-	issue := core.Obj{"extra": core.Obj{"field": "artist"}}
+	track := map[string]any{"album_id": aid, "tag_writable": true, "name": "song.mp3", "path": p}
+	issue := map[string]any{"extra": map[string]any{"field": "artist"}}
 	if _, err := fix.ActFixTags(track, issue, false); err != nil {
 		t.Fatal(err)
 	}

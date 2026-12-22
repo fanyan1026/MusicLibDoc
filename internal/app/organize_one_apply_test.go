@@ -3,21 +3,22 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func organizeOneCfg(t *testing.T) (root, inbox string, cfg core.Obj) {
+func organizeOneCfg(t *testing.T) (root, inbox string, cfg OrganizeOneConfig) {
 	t.Helper()
 	root = t.TempDir()
 	inbox = filepath.Join(root, "inbox")
 	if err := os.MkdirAll(inbox, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return root, inbox, core.Obj{"organize": core.Obj{"root": root, "inbox": inbox}}
+	return root, inbox, OrganizeOneConfig{Root: root, Inbox: inbox}
 }
 
 func writeTestFile(t *testing.T, p, body string) {
@@ -40,16 +41,16 @@ func TestApplyOrganizeOneValidation(t *testing.T) {
 		cmd  OrganizeOneCommand
 		code string
 	}{
-		{"missing", OrganizeOneCommand{Cfg: cfg}, "organize_src_dst_missing"},
-		{"root unset", OrganizeOneCommand{Src: src, Dst: dst, Cfg: core.Obj{}}, "organize_target_root_unset"},
-		{"outside root", OrganizeOneCommand{Src: src, Dst: filepath.Join(t.TempDir(), "a.mp3"), Cfg: cfg}, "organize_target_outside_root"},
-		{"source missing", OrganizeOneCommand{Src: filepath.Join(inbox, "none.mp3"), Dst: dst, Cfg: cfg}, "source_file_missing"},
-		{"source dir", OrganizeOneCommand{Src: inbox, Dst: dst, Cfg: cfg}, "organize_source_is_dir"},
-		{"not audio", OrganizeOneCommand{Src: filepath.Join(inbox, "a.txt"), Dst: dst, Cfg: cfg}, "organize_source_not_audio"},
-		{"ext mismatch", OrganizeOneCommand{Src: src, Dst: filepath.Join(root, "out", "a.flac"), Cfg: cfg}, "organize_target_ext_mismatch"},
-		{"same path", OrganizeOneCommand{Src: src, Dst: src, Cfg: cfg}, "organize_same_path"},
-		{"target dir", OrganizeOneCommand{Src: src, Dst: filepath.Join(root, "out.mp3"), Cfg: cfg}, "organize_target_is_dir"},
-		{"source outside roots", OrganizeOneCommand{Src: writeOutside(t), Dst: dst, Cfg: cfg}, "organize_source_outside_roots"},
+		{"missing", OrganizeOneCommand{Config: cfg}, "organize_src_dst_missing"},
+		{"root unset", OrganizeOneCommand{Src: src, Dst: dst, Config: OrganizeOneConfig{}}, "organize_target_root_unset"},
+		{"outside root", OrganizeOneCommand{Src: src, Dst: filepath.Join(t.TempDir(), "a.mp3"), Config: cfg}, "organize_target_outside_root"},
+		{"source missing", OrganizeOneCommand{Src: filepath.Join(inbox, "none.mp3"), Dst: dst, Config: cfg}, "source_file_missing"},
+		{"source dir", OrganizeOneCommand{Src: inbox, Dst: dst, Config: cfg}, "organize_source_is_dir"},
+		{"not audio", OrganizeOneCommand{Src: filepath.Join(inbox, "a.txt"), Dst: dst, Config: cfg}, "organize_source_not_audio"},
+		{"ext mismatch", OrganizeOneCommand{Src: src, Dst: filepath.Join(root, "out", "a.flac"), Config: cfg}, "organize_target_ext_mismatch"},
+		{"same path", OrganizeOneCommand{Src: src, Dst: src, Config: cfg}, "organize_same_path"},
+		{"target dir", OrganizeOneCommand{Src: src, Dst: filepath.Join(root, "out.mp3"), Config: cfg}, "organize_target_is_dir"},
+		{"source outside roots", OrganizeOneCommand{Src: writeOutside(t), Dst: dst, Config: cfg}, "organize_source_outside_roots"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -81,13 +82,19 @@ func TestApplyOrganizeOneIntegrityFailure(t *testing.T) {
 	src := filepath.Join(inbox, "a.mp3")
 	writeTestFile(t, src, "audio")
 	_, fail := ApplyOrganizeOne(OrganizeOneCommand{
-		Src: src, Dst: filepath.Join(root, "out", "a.mp3"), Cfg: cfg,
-		CheckIntegrity: func(core.Obj, string) IngestIntegrityResult {
-			return IngestIntegrityResult{OK: false, Code: "integrity_bad", Msg: "文件不完整"}
+		Src: src, Dst: filepath.Join(root, "out", "a.mp3"), Config: cfg,
+		CheckIntegrity: func(string) IngestIntegrityResult {
+			return IngestIntegrityResult{
+				OK: false, Code: "integrity_bad", Msg: "文件不完整",
+				Params: intake.IntegrityPayload{Detail: "解码中断", DetailCode: "integrity_bad"},
+			}
 		},
 	})
 	if fail == nil || fail.Code != "integrity_bad" || fail.Msg != "文件不完整" {
 		t.Fatalf("完整性失败未返回：%+v", fail)
+	}
+	if !strings.Contains(string(fail.Params), `"detail_code":"integrity_bad"`) {
+		t.Fatalf("失败参数未保留完整性明细：%s", fail.Params)
 	}
 }
 
@@ -100,8 +107,8 @@ func TestApplyOrganizeOnePlacesAndWarns(t *testing.T) {
 	dst := filepath.Join(root, "out", "a.mp3")
 	rescan := ""
 	res, fail := ApplyOrganizeOne(OrganizeOneCommand{
-		Src: src, Dst: dst, Cfg: cfg,
-		CheckIntegrity: func(core.Obj, string) IngestIntegrityResult {
+		Src: src, Dst: dst, Config: cfg,
+		CheckIntegrity: func(string) IngestIntegrityResult {
 			return IngestIntegrityResult{OK: true, Warning: &IngestIntegrityWarning{Text: "时长偏短", Code: "duration_short"}}
 		},
 		RequestRescan: func(dir string) { rescan = dir },

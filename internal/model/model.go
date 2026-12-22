@@ -1,13 +1,89 @@
 // Package model 是跨模块共享的类型化实体。
-// 领域内部新代码优先用这里的 struct；旧 core.Obj 在边界用 FromObj/ToObj 适配。
+// 领域内部新代码优先用这里的 struct；旧 map[string]any 在边界用 FromObj/ToObj 适配。
 package model
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
+// LyricConfig 是歌词复检/落库需要的曲库配置子集。
+// 放在 model 中供 jobs 与 albummeta 回调共享同一类型，避免跨包传整份配置 map。
+type LyricConfig struct {
+	Bi                   string
+	WriteInstrumentalLRC bool
+}
+
+// NoteParams 是可本地化备注/执行说明的结构化键值参数；键随备注码变化，
+// 但 JSON 形态固定为对象，供整理回执、入库账本与 HTTP 备注参数共享。
+type NoteParams map[string]any
+
+// JobLog 是任务过程日志的一条记录，JSON 字段名保持旧快照协议。
+type JobLog struct {
+	T         string     `json:"t"`
+	L         string     `json:"l"`
+	M         string     `json:"m"`
+	LogCode   string     `json:"log_code,omitempty"`
+	LogParams NoteParams `json:"log_params,omitempty"`
+}
+
+// JobEvent 是任务事件流的一条结构化事件，供前端按 seq 增量消费。
+type JobEvent struct {
+	Kind    string     `json:"kind"`
+	Code    string     `json:"code,omitempty"`
+	Message string     `json:"message,omitempty"`
+	TrackID string     `json:"track_id,omitempty"`
+	Name    string     `json:"name,omitempty"`
+	Action  string     `json:"action,omitempty"`
+	Params  NoteParams `json:"params,omitempty"`
+	Seq     int        `json:"seq"`
+	T       string     `json:"t"`
+}
+
+// LiveItem 是长任务运行中推给前端静默刷新的条目摘要（如专辑匹配结果）。
+// 所有字段都不省略，保持旧 map 快照里数值默认 0 / 布尔默认 false 的形态。
+type LiveItem struct {
+	AlbumID      string  `json:"album_id"`
+	Name         string  `json:"name"`
+	State        string  `json:"state"`
+	Source       string  `json:"source"`
+	PlatformID   string  `json:"platform_id"`
+	Year         float64 `json:"year"`
+	TracksTotal  float64 `json:"tracks_total"`
+	SongsTotal   int     `json:"songs_total"`
+	Manual       bool    `json:"manual"`
+	Ambiguous    bool    `json:"ambiguous"`
+	VersionCount float64 `json:"version_count"`
+	VersionDiff  float64 `json:"version_diff"`
+}
+
+// JobSnapshot 是 /api/job 与任务列表返回的完整任务状态视图。
+// 始终输出的字段保持非空 JSON 形态；仅有消息码/标题码时输出对应参数，
+// 排队任务才带 queue_pos，扫描/全自动任务才带 full（包括 false）。
+type JobSnapshot struct {
+	ID            string     `json:"id"`
+	Title         string     `json:"title"`
+	Kind          string     `json:"kind"`
+	Status        string     `json:"status"`
+	Stage         string     `json:"stage"`
+	Progress      int        `json:"progress"`
+	Total         int        `json:"total"`
+	Elapsed       int        `json:"elapsed"`
+	Message       string     `json:"message"`
+	Logs          []JobLog   `json:"logs"`
+	Summary       NoteParams `json:"summary"`
+	LiveItems     []LiveItem `json:"live_items"`
+	Events        []JobEvent `json:"events"`
+	EventSeq      int        `json:"event_seq"`
+	MessageCode   string     `json:"message_code,omitempty"`
+	MessageParams NoteParams `json:"message_params,omitempty"`
+	TitleCode     string     `json:"title_code,omitempty"`
+	TitleParams   NoteParams `json:"title_params,omitempty"`
+	QueuePos      *int       `json:"queue_pos,omitempty"`
+	Full          *bool      `json:"full,omitempty"`
+}
+
 // Track 是曲库索引里一条曲目的稳定视图。
-// Extra 保存尚未类型化的字段，转换回 core.Obj 时不会丢字段。
+// Extra 保存尚未类型化的字段，转换回 map[string]any 时不会丢字段。
 type Track struct {
 	ID          string `json:"id"`
 	Path        string `json:"path,omitempty"`
@@ -37,7 +113,7 @@ type Track struct {
 	Verify       map[string]any `json:"verify,omitempty"`
 	Issues       []Issue        `json:"issues,omitempty"`
 	Extra        map[string]any `json:"-"`
-	raw          core.Obj
+	raw          map[string]any
 }
 
 // Issue 是曲目的一条检测/修复建议。
@@ -50,7 +126,7 @@ type Issue struct {
 }
 
 // TrackFromObj 把旧 map 记录转成 Track；未知字段进 Extra。
-func TrackFromObj(o core.Obj) Track {
+func TrackFromObj(o map[string]any) Track {
 	t := Track{Extra: map[string]any{}, raw: core.CopyObj(o)}
 	// "disc" 是曲库规范字段；"disc_no" 是早期 typed 误写的别名。
 	if v, ok := o["disc"]; ok {
@@ -72,7 +148,7 @@ func TrackFromObj(o core.Obj) Track {
 		case "manual":
 			// 旧库 manual 是 {perfect, instrumental, notbilingual} 对象，不是 bool；
 			// 保留原对象，否则 typed 落库会把人工标记整块删掉。
-			if m, ok := v.(core.Obj); ok {
+			if m, ok := v.(map[string]any); ok {
 				t.Extra["manual"] = core.CopyObj(m)
 				t.Manual = len(m) > 0
 			} else {
@@ -81,7 +157,7 @@ func TrackFromObj(o core.Obj) Track {
 		case "perfect":
 			t.Perfect = core.Truthy(v)
 		case "verify":
-			if m, ok := v.(core.Obj); ok {
+			if m, ok := v.(map[string]any); ok {
 				t.Verify = map[string]any(m)
 			}
 		case "issues":
@@ -96,16 +172,16 @@ func TrackFromObj(o core.Obj) Track {
 }
 
 func issuesFromAny(v any) []Issue {
-	var arr []core.Obj
+	var arr []map[string]any
 	switch x := v.(type) {
 	case []interface{}:
-		arr = make([]core.Obj, 0, len(x))
+		arr = make([]map[string]any, 0, len(x))
 		for _, iv := range x {
-			if im, ok := iv.(core.Obj); ok {
+			if im, ok := iv.(map[string]any); ok {
 				arr = append(arr, im)
 			}
 		}
-	case []core.Obj:
+	case []map[string]any:
 		arr = x
 	default:
 		return nil
@@ -182,14 +258,14 @@ func (t Track) Clone() Track {
 		c.Extra = CloneValue(t.Extra).(map[string]any)
 	}
 	if t.raw != nil {
-		c.raw = CloneValue(t.raw).(core.Obj)
+		c.raw = CloneValue(t.raw).(map[string]any)
 	}
 	return c
 }
 
-// Obj 转回 core.Obj；Extra 先铺底，已知字段覆盖。
-func (t Track) Obj() core.Obj {
-	o := core.Obj{}
+// Obj 转回 map[string]any；Extra 先铺底，已知字段覆盖。
+func (t Track) Obj() map[string]any {
+	o := map[string]any{}
 	if t.raw != nil {
 		o = core.CopyObj(t.raw)
 	}
@@ -238,7 +314,7 @@ func (t Track) Obj() core.Obj {
 		o["perfect"] = true
 	}
 	if t.Verify != nil {
-		o["verify"] = core.Obj(t.Verify)
+		o["verify"] = map[string]any(t.Verify)
 	}
 	if len(t.Issues) > 0 {
 		o["issues"] = trackIssuesToAny(t.Issues)
@@ -254,7 +330,7 @@ func trackIssuesToAny(issues []Issue) []interface{} {
 	return arr
 }
 
-func IssueFromObj(o core.Obj) Issue {
+func IssueFromObj(o map[string]any) Issue {
 	is := Issue{Extra: map[string]any{}}
 	for k, v := range o {
 		switch k {
@@ -273,8 +349,8 @@ func IssueFromObj(o core.Obj) Issue {
 	return is
 }
 
-func (is Issue) Obj() core.Obj {
-	o := core.Obj{}
+func (is Issue) Obj() map[string]any {
+	o := map[string]any{}
 	for k, v := range is.Extra {
 		o[k] = v
 	}
@@ -293,9 +369,9 @@ func (is Issue) Obj() core.Obj {
 	return o
 }
 
-// TracksToObj 把类型化曲目批量转回 core.Obj；只用于持久化/旧接口边界。
-func TracksToObj(tracks []Track) []core.Obj {
-	out := make([]core.Obj, 0, len(tracks))
+// TracksToObj 把类型化曲目批量转回 map[string]any；只用于持久化/旧接口边界。
+func TracksToObj(tracks []Track) []map[string]any {
+	out := make([]map[string]any, 0, len(tracks))
 	for _, t := range tracks {
 		out = append(out, t.Obj())
 	}
@@ -303,7 +379,7 @@ func TracksToObj(tracks []Track) []core.Obj {
 }
 
 // TracksFromObj 把旧记录批量转成类型化曲目；未知字段进入 Extra。
-func TracksFromObj(objs []core.Obj) []Track {
+func TracksFromObj(objs []map[string]any) []Track {
 	out := make([]Track, 0, len(objs))
 	for _, o := range objs {
 		out = append(out, TrackFromObj(o))
@@ -322,7 +398,7 @@ func (t *Track) SetExtra(key string, value any) {
 // ObjExact 与 Obj 的区别是：类型化字段被清空时，同时删除 raw 里的旧键。
 // 旧 Obj 保留 raw 是为了兼容历史调用方；typed 落库/合并必须用这个入口，
 // 否则把 Manual 改回 false 时 raw 里的 true 会被重新写出去。
-func (t Track) ObjExact() core.Obj {
+func (t Track) ObjExact() map[string]any {
 	o := t.Obj()
 	put := func(k string, v any) {
 		if v == nil || core.Str(v) == "" {

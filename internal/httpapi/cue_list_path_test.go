@@ -93,8 +93,8 @@ func TestCueListReportsParseError(t *testing.T) {
 func TestCueListDirGuards(t *testing.T) {
 	setupIntakeEnv(t, false)
 	// 没有待整理目录且不带 dir。
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		cfg["organize"] = core.Obj{"root": "", "inbox": ""}
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["organize"] = map[string]any{"root": "", "inbox": ""}
 		cfg["music_dirs"] = []interface{}{}
 		return nil
 	}); err != nil {
@@ -113,7 +113,7 @@ func TestCueListDirGuards(t *testing.T) {
 
 	// 库内但不存在：要 400 并带上具体目录，方便用户改配置。
 	root := t.TempDir()
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
 		cfg["music_dirs"] = []interface{}{root}
 		return nil
 	}); err != nil {

@@ -19,7 +19,7 @@ import (
 // 封面一起抹掉。旧封面仍在磁盘上时把字段还原成旧值，合并会保留曲库当前封面，
 // 用户看到的是一张可能不够新的图，而不是 404。
 // 旧路径不存在（记录本来就指向失效文件）时清空，别把 404 继续留在曲库。
-func keepOldCoverOnFlushFailure(fresh, rec core.Obj) {
+func keepOldCoverOnFlushFailure(fresh, rec map[string]any) {
 	old := core.Str(rec["cover_embedded_path"])
 	if old != "" {
 		if st, err := os.Stat(old); err == nil && st.Size() > 0 && st.Mode().IsRegular() {
@@ -36,17 +36,26 @@ func keepOldCoverOnFlushFailure(fresh, rec core.Obj) {
 	delete(fresh, "cover_hash")
 }
 
+// lyricConfigFromLegacy 从整份曲库配置 map 提取复检所需子集；仅任务内部旧配置
+// 入口使用，对外边界统一收 LyricConfig。
+func lyricConfigFromLegacy(cfg map[string]any) LyricConfig {
+	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
+	return LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
+}
+
 // RecheckTrack 等价 Python jobs._recheck：单曲复检后保留扫描阶段才有的
 // 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
-func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
-	path := core.Str(rec["path"])
-	hint := core.Obj{}
-	if v, ok := rec["lrc_trans"].(bool); ok {
+func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track {
+	src := rec.Obj()
+	path := core.Str(src["path"])
+	scanCfg := lyricConfigToObj(cfg)
+	hint := map[string]any{}
+	if v, ok := src["lrc_trans"].(bool); ok {
 		// 来源标记要带进复检：复检只重算文件状态，不重新拉歌词，丢了它
 		// 「平台明确没有译文」的降级判断就失效了。
 		hint["lrc_trans"] = v
 	}
-	fresh := scan.InspectTrackWithHint(path, lrcPath, cfg, hint)
+	fresh := scan.InspectTrackWithHint(path, lrcPath, scanCfg, hint)
 	audioReadFailed := scan.AudioReadFailed(fresh)
 	scan.ClearAudioReadError(fresh)
 	if audioReadFailed {
@@ -54,16 +63,16 @@ func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 		// 一旦交给 MergeTrackSave，title/artist/album/tag_*/duration 都会被覆盖成
 		// 假值。整条记录按旧值原样返回，只刷新 sig（文件确实可能被移动过），
 		// 让上层保存成为 no-op；等文件恢复可读后再由下一次复检更新元数据。
-		out := core.Obj{}
-		for k, v := range rec {
+		out := map[string]any{}
+		for k, v := range src {
 			out[k] = v
 		}
 		// 元数据沿旧值，但旧封面字段仍要过一遍有效文件检查：封面可能已被 GC
 		// 删除或原本就是目录，不能把一条失效路径继续留在曲库。
-		keepOldCoverOnFlushFailure(out, rec)
-		out["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), cfg)
+		keepOldCoverOnFlushFailure(out, src)
+		out["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
 		fix.ApplyVerdict(out, scan.RulesVer)
-		return out
+		return model.TrackFromObj(out)
 	}
 	// 读音频成功但不是每条都带封面：此时才允许用旧封面兜底落盘失败。
 	if cp := core.Str(fresh["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
@@ -71,39 +80,49 @@ func RecheckTrack(rec core.Obj, lrcPath string, cfg core.Obj) core.Obj {
 		// 生产上只有扫描任务会调用 ScanResult.FlushEmbeddedCovers，单曲复检这条路
 		// 不 flush 就会把「还没写出来的缓存路径」交给 SaveTrackBatch，接口随后 404。
 		// 只落盘这一条记录的封面：整表 flush 会把并发请求的暂存一起消耗掉。
-		keepOldCoverOnFlushFailure(fresh, rec)
+		keepOldCoverOnFlushFailure(fresh, src)
 	}
 	for _, k := range []string{"album_id", "artist_id", "album_artist", "album_artist_kind",
 		"album_artist_share", "artist_main", "artist_raw", "artist_feat", "artist_kind",
 		"instrumental", "instrumental_by", "manual", "perfect", "verify", "rules",
 		"fixed_actions", "prev_id", "lyric_review", "lyric_review_code", "lyric_review_params", "edited_at",
 		"auto_sig", "auto_at", "auto_try", "auto_try_sig", "lrc_trans"} {
-		if v, ok := rec[k]; ok {
+		if v, ok := src[k]; ok {
 			fresh[k] = v
 		}
 	}
 	// scan.InspectTrack 只负责读取文件状态，不生成扫描签名；复检后必须按当前文件
 	// 重新计算 sig，否则歌词/标签写完后曲库仍留着旧签名，下一次增量扫描会
 	// 误判为“文件没变”，合并时也会把旧签名带回去。
-	fresh["sig"] = scan.TrackSig(core.Str(rec["path"]), scan.LrcSigArr(lrcPath), cfg)
+	fresh["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
 	fix.ApplyVerdict(fresh, scan.RulesVer)
-	return fresh
+	return model.TrackFromObj(fresh)
 }
 
-func ApplyLyricReview(rec core.Obj, pr *match.PickResult) {
+// lyricReviewParams 是低覆盖直取提示的结构化参数，JSON 键保持旧协议。
+type lyricReviewParams struct {
+	Coverage string `json:"coverage"`
+	TailGap  string `json:"tail_gap"`
+}
+
+// ApplyLyricReview 按候选复核结论写入或清除曲目上的待确认提示。
+// 返回更新后的曲目，调用方必须使用返回值（旧 map 键会一并从 Extras 中移除）。
+func ApplyLyricReview(rec model.Track, pr *match.PickResult) model.Track {
+	out := rec.Obj()
 	if pr != nil && pr.How == "direct_lowcov" {
-		rec["lyric_review"] = fmt.Sprintf("平台槽位歌词覆盖 %.0f%%、末尾空白 %.0fs，建议试听确认",
+		out["lyric_review"] = fmt.Sprintf("平台槽位歌词覆盖 %.0f%%、末尾空白 %.0fs，建议试听确认",
 			pr.Quality.Coverage*100, pr.Quality.TailGap)
-		rec["lyric_review_code"] = "lyric_review_lowcov"
-		rec["lyric_review_params"] = core.Obj{
-			"coverage": fmt.Sprintf("%.0f", pr.Quality.Coverage*100),
-			"tail_gap": fmt.Sprintf("%.0f", pr.Quality.TailGap),
+		out["lyric_review_code"] = "lyric_review_lowcov"
+		out["lyric_review_params"] = lyricReviewParams{
+			Coverage: fmt.Sprintf("%.0f", pr.Quality.Coverage*100),
+			TailGap:  fmt.Sprintf("%.0f", pr.Quality.TailGap),
 		}
-		return
+		return model.TrackFromObj(out)
 	}
-	delete(rec, "lyric_review")
-	delete(rec, "lyric_review_code")
-	delete(rec, "lyric_review_params")
+	delete(out, "lyric_review")
+	delete(out, "lyric_review_code")
+	delete(out, "lyric_review_params")
+	return model.TrackFromObj(out)
 }
 
 // dbSnapshot 读取一份可安全遍历的曲库快照（扫描任务在 goroutine 里跑，不能直接读活库）。
@@ -117,11 +136,15 @@ func dbSnapshot() *model.Library {
 
 func parseStringList(v interface{}) []string { return core.ParseStringList(v) }
 
+func saveTracks(repo library.TrackRepository, recs, bases []model.Track) error {
+	return repo.SaveTracks(recs, bases)
+}
+
 func idsInAlbums(repo library.TrackRepository, albumIDs []string) []string {
 	var out []string
-	for _, t := range repo.List() {
-		if core.Contains(albumIDs, core.Str(t["album_id"])) {
-			out = append(out, core.Str(t["id"]))
+	for _, t := range repo.ListTracks() {
+		if core.Contains(albumIDs, t.AlbumID) {
+			out = append(out, t.ID)
 		}
 	}
 	return out

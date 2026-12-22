@@ -17,6 +17,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -37,12 +38,12 @@ func albumDirInside(ad, dir string) bool {
 // tagEditCoverIntent 判断这次批量改标签是否需要动封面。
 // 实写时必须真的有封面字节（cover），绝不凭 has_cover 意图写空封面；
 // 预检（dry_run）允许只传 has_cover，省掉 12MB 图的 base64 往返。
-func tagEditCoverIntent(body core.Obj, cover []byte, dryRun bool) bool {
+func tagEditCoverIntent(body map[string]any, cover []byte, dryRun bool) bool {
 	return len(cover) > 0 || (dryRun && core.Truthy(body["has_cover"]))
 }
 
-func selectTagEditTargets(all []core.Obj, dirNorm string, idSet map[string]bool) []core.Obj {
-	var targets []core.Obj
+func selectTagEditTargets(all []map[string]any, dirNorm string, idSet map[string]bool) []map[string]any {
+	var targets []map[string]any
 	for _, t := range all {
 		if idSet != nil && !idSet[core.Str(t["id"])] {
 			continue
@@ -68,14 +69,14 @@ func selectTagEditTargets(all []core.Obj, dirNorm string, idSet map[string]bool)
 // albumMetaHasPlatform 判断元数据是否带平台映射。同一 platform id / 封面 /
 // manual 状态同时挂到两张卡上会让「版本对比」按旧专辑拉列表、封面错乱，
 // 拆分时必须只保留在一边。
-func albumMetaHasPlatform(meta core.Obj) bool {
+func albumMetaHasPlatform(meta model.AlbumMetaFields) bool {
 	return core.Str(meta["id"]) != "" || core.Str(meta["source"]) != "" || core.Str(meta["cover"]) != ""
 }
 
 // albumMetaWithoutPlatform 只保留卡片展示与用户标签锁字段，去掉平台映射，
 // 让拆出去的组走自动匹配（暂时没有封面，匹配成功后恢复）。
-func albumMetaWithoutPlatform(meta core.Obj) core.Obj {
-	out := core.Obj{}
+func albumMetaWithoutPlatform(meta model.AlbumMetaFields) model.AlbumMetaFields {
+	out := model.AlbumMetaFields{}
 	for _, k := range []string{"name", "artist", "tag_locked"} {
 		if v, ok := meta[k]; ok {
 			out[k] = v
@@ -101,14 +102,14 @@ func albumMetaWithoutPlatform(meta core.Obj) core.Obj {
 // 注意：旧元数据为空（这张专辑还没匹配过）时绝不凭空写 manual=true——
 // 用户改个正确名字往往正是为了让它能匹配上，标了 manual 反而永远跳过。
 // 失败只记日志不阻断响应——标签已写进文件，元数据可由用户重新确认。
-func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[string]map[string]bool, albumName string, artistChanged bool, recs []core.Obj) {
+func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[string]map[string]bool, albumName string, artistChanged bool, recs []map[string]any) {
 	if len(reid) == 0 {
 		return
 	}
 	metas := albummeta.LoadAlbumMeta()
 	remaining := map[string]int{}
-	repo.Each(func(t core.Obj) {
-		remaining[core.Str(t["album_id"])]++
+	repo.Each(func(t model.Track) {
+		remaining[t.AlbumID]++
 	})
 	display, displayArtist := map[string]string{}, map[string]string{}
 	for _, rec := range recs {
@@ -120,8 +121,8 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 		}
 	}
 	for oldID, newIDs := range reid {
-		oldMeta := core.Obj{}
-		if m, ok := metas[oldID].(core.Obj); ok && m != nil {
+		oldMeta := model.AlbumMetaFields{}
+		if m, ok := metas[oldID].(map[string]any); ok && m != nil {
 			oldMeta = core.CopyObj(m)
 		}
 		oldN := remaining[oldID]
@@ -147,11 +148,11 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 			}
 		}
 		for nid := range newIDs {
-			var meta core.Obj
+			var meta model.AlbumMetaFields
 			if nid == mainNewID && mappingOnNew {
 				meta = core.CopyObj(oldMeta)
 			} else {
-				meta = core.Obj{}
+				meta = model.AlbumMetaFields{}
 			}
 			name := albumName
 			if name == "" {
@@ -190,7 +191,7 @@ var Logf = func(level, msg string) {}
 // artist_main / artist_feat。专辑分组键是 album_artist，不是曲目演唱者，
 // 因此这里刻意不动 album_id / artist_id：只写勾选曲目时重算整组会把同组
 // 其余曲目留在旧 id 而当场裂卡（与专辑页编辑 artist 的处理一致）。
-func applyTrackArtistFields(rec core.Obj, artist string) {
+func applyTrackArtistFields(rec map[string]any, artist string) {
 	rec["artist"] = artist
 	rec["artist_main"] = scan.ArtistMainOf(artist)
 	rec["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(artist))
@@ -205,7 +206,7 @@ func applyTrackArtistFields(rec core.Obj, artist string) {
 // 合辑 / feat 专辑按演唱者当场裂成 N 张单曲卡。
 // 专辑名或专辑艺人任一变化都要重算（专辑艺人变了组内投票结果就变了）。
 // 返回 旧 album_id → 该旧组裂出的新 album_id 集合；新 id 与旧 id 相同时不记录。
-func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
+func recomputeAlbumIDsForRecs(all, recs []map[string]any) map[string]map[string]bool {
 	if len(recs) == 0 {
 		return nil
 	}
@@ -218,7 +219,7 @@ func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
 	}
 	// 视图必须是副本：兜底名归并会就地改 album_name / album_display，直接改
 	// 曲库内存对象会让前端立刻显示错名。
-	view := map[string]core.Obj{}
+	view := map[string]map[string]any{}
 	for _, t := range all {
 		if dirs[scan.AlbumDirOf(t)] {
 			view[core.Str(t["id"])] = core.CopyObj(t)
@@ -229,7 +230,7 @@ func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
 			view[id] = core.CopyObj(rec)
 		}
 	}
-	flat := make([]core.Obj, 0, len(view))
+	flat := make([]map[string]any, 0, len(view))
 	for _, t := range view {
 		flat = append(flat, t)
 	}
@@ -237,7 +238,7 @@ func recomputeAlbumIDsForRecs(all, recs []core.Obj) map[string]map[string]bool {
 	// 否则兜底名曲目会单独成组，投票成员比扫描少，算出的 id 与下次扫描不同。
 	scan.NormalizeFallbackAlbumNames(flat)
 	type groupKey struct{ dir, name string }
-	groups := map[groupKey][]core.Obj{}
+	groups := map[groupKey][]map[string]any{}
 	for _, t := range flat {
 		k := groupKey{scan.AlbumDirOf(t), core.Str(t["album_name"])}
 		groups[k] = append(groups[k], t)
@@ -372,7 +373,7 @@ func (s *Server) handleScanDiagList(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"items": jobs.RecentScanDiags(20)})
+	WriteJSON(w, 200, map[string]any{"items": jobs.RecentScanDiags(20)})
 }
 
 // handleScanSkipped 下载最近一次扫描的完整诊断清单。任务 summary 里的

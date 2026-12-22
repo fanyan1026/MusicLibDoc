@@ -6,8 +6,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestLibraryCacheGraceDuringVersionDrift(t *testing.T) {
@@ -15,9 +13,9 @@ func TestLibraryCacheGraceDuringVersionDrift(t *testing.T) {
 	defer func() { LibraryBuilder = old }()
 
 	var builds atomic.Int32
-	LibraryBuilder = func() core.Obj {
+	LibraryBuilder = func() LibraryPayload {
 		n := builds.Add(1)
-		return core.Obj{"build": n}
+		return LibraryPayload{"build": n}
 	}
 
 	c := LibraryCache()
@@ -55,11 +53,11 @@ func TestLibraryCacheStampsVersionAfterBuild(t *testing.T) {
 	defer func() { LibraryBuilder = old }()
 
 	var builds atomic.Int32
-	LibraryBuilder = func() core.Obj {
+	LibraryBuilder = func() LibraryPayload {
 		n := builds.Add(1)
 		// 模拟构建过程中扫描又写了一首：构建开始时读到的版本已经落后。
 		dataVersion.Add(1)
-		return core.Obj{"build": n}
+		return LibraryPayload{"build": n}
 	}
 
 	c := LibraryCache()

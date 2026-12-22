@@ -22,7 +22,7 @@ func emptyScanBlocked(found, previous int) bool {
 // canonicalTopRoots 把配置根整理成空根保护使用的候选路径：普通嵌套子根
 // 保留自己的路径，便于发现「某个子根变空」；软链别名映射到主根，避免拿
 // 别名路径和本次扫描结果比较时永远判空。
-func canonicalTopRoots(cfg core.Obj, roots []string) []string {
+func canonicalTopRoots(cfg map[string]any, roots []string) []string {
 	out := make([]string, 0, len(roots))
 	seen := map[string]bool{}
 	add := func(p string) {
@@ -56,7 +56,7 @@ func markScanDirty(dirty map[string]bool, id string) {
 
 // copyFields 按白名单把 src 的字段覆盖到 dst；src 没有的字段要从 dst 删掉，
 // 否则扫描结果里的旧值会留在记录上。返回是否发生了实际修改。
-func copyFields(src, dst core.Obj, keys []string) bool {
+func copyFields(src, dst map[string]any, keys []string) bool {
 	changed := false
 	for _, k := range keys {
 		sv, exists := src[k]
@@ -81,7 +81,7 @@ func copyFields(src, dst core.Obj, keys []string) bool {
 // 但扫描也可能发现了当前记录还没登记的歌词文件，所以谁优先要看当前记录
 // 是否在扫描开始后真的被歌词写入动作更新过：更新过则当前路径优先，
 // 否则让扫描结果里的现存路径优先，最后才回退到当前路径。
-func carryLrcPath(ct, nt core.Obj, startedAt int64, fileExists map[string]bool) bool {
+func carryLrcPath(ct, nt map[string]any, startedAt int64, fileExists map[string]bool) bool {
 	lp := core.Str(ct["lrc_path"])
 	np := core.Str(nt["lrc_path"])
 	if lp == "" || lp == np {
@@ -117,7 +117,7 @@ func carryLrcPath(ct, nt core.Obj, startedAt int64, fileExists map[string]bool) 
 
 // trackKeepsWhole 判断当前记录是否整份覆盖扫描结果：文件在扫描开始后被
 // 当前任务改写（edited_at 达标），且它的歌词路径没有变成「预查为不存在」。
-func trackKeepsWhole(ct, nt core.Obj, startedAt int64, fileExists map[string]bool) bool {
+func trackKeepsWhole(ct, nt map[string]any, startedAt int64, fileExists map[string]bool) bool {
 	if int64(core.NumOr(ct["edited_at"], 0)) < startedAt {
 		return false
 	}
@@ -139,7 +139,7 @@ func knownFilePresent(p string, fileExists map[string]bool) (bool, bool) {
 	return v, ok
 }
 
-func trackTouchedSince(rec core.Obj, since int64) bool {
+func trackTouchedSince(rec map[string]any, since int64) bool {
 	if since <= 0 {
 		return false
 	}
@@ -147,7 +147,7 @@ func trackTouchedSince(rec core.Obj, since int64) bool {
 		return true
 	}
 	for _, k := range []string{"verify", "compare"} {
-		if v, ok := rec[k].(core.Obj); ok && int64(core.NumOr(v["at"], 0)) >= since {
+		if v, ok := rec[k].(map[string]any); ok && int64(core.NumOr(v["at"], 0)) >= since {
 			return true
 		}
 	}

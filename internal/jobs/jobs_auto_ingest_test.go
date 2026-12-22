@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 )
@@ -120,7 +119,7 @@ func TestAutoIngestDelayBounds(t *testing.T) {
 		{nil, 120},
 	}
 	for _, c := range cases {
-		org := core.Obj{}
+		org := map[string]any{}
 		if c.in != nil {
 			org["auto_ingest_delay"] = c.in
 		}

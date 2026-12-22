@@ -4,21 +4,19 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestSanitizeConfigPatchDropsAutoScrapeRuntimeState(t *testing.T) {
-	patch := SanitizeConfigPatch(core.Obj{
-		"auto_scrape": core.Obj{
+	patch := SanitizeConfigPatch(map[string]any{
+		"auto_scrape": map[string]any{
 			"enabled":      true,
 			"max_batch":    float64(200),
 			"last_run":     "2026-11-29T00:00:00Z",
 			"last_status":  "ok",
-			"last_summary": core.Obj{"total": float64(1)},
+			"last_summary": map[string]any{"total": float64(1)},
 		},
 	})
-	auto, ok := patch["auto_scrape"].(core.Obj)
+	auto, ok := patch["auto_scrape"].(map[string]any)
 	if !ok {
 		t.Fatalf("auto_scrape 补丁丢失：%v", patch["auto_scrape"])
 	}
@@ -34,20 +32,20 @@ func TestSanitizeConfigPatchDropsAutoScrapeRuntimeState(t *testing.T) {
 
 func TestConfigPatchPreservesOmittedFields(t *testing.T) {
 	base := defaultConfig()
-	auto := base["auto_scrape"].(core.Obj)
+	auto := base["auto_scrape"].(map[string]any)
 	auto["max_batch"] = 500
-	notify := base["notify"].(core.Obj)
+	notify := base["notify"].(map[string]any)
 	notify["email_port"] = 2525
-	patch := SanitizeConfigPatch(core.Obj{
-		"auto_scrape": core.Obj{"enabled": false},
-		"notify":      core.Obj{"on_error": true},
+	patch := SanitizeConfigPatch(map[string]any{
+		"auto_scrape": map[string]any{"enabled": false},
+		"notify":      map[string]any{"on_error": true},
 	})
 	got := MergeObj(base, patch)
-	gotAuto := got["auto_scrape"].(core.Obj)
+	gotAuto := got["auto_scrape"].(map[string]any)
 	if gotAuto["max_batch"] != 500 {
 		t.Fatalf("部分补丁重置了自动刮削缺省字段：%v", gotAuto)
 	}
-	if gotNotify := got["notify"].(core.Obj); gotNotify["email_port"] != 2525 {
+	if gotNotify := got["notify"].(map[string]any); gotNotify["email_port"] != 2525 {
 		t.Fatalf("部分通知补丁重置了 SMTP 端口：%v", gotNotify["email_port"])
 	}
 }

@@ -20,7 +20,7 @@ import (
 const logTailBytes = 128 << 10
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	WriteJSON(w, 200, core.Obj{"text": tailText(store.LogFile(), logTailBytes, 400)})
+	WriteJSON(w, 200, map[string]any{"text": tailText(store.LogFile(), logTailBytes, 400)})
 }
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
@@ -36,18 +36,18 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	writeCSVRow(w, []string{"曲目", "专辑", "状态", "问题", "详情", "歌词路径"})
 	lib := scan.LibraryCache.Get()
 	// 缓存为空 / builder 未注入时 albums 可能是 nil，直接断言会 panic。
-	albums, _ := lib["albums"].([]core.Obj)
+	albums, _ := lib["albums"].([]map[string]any)
 	for _, al := range albums {
 		tracks, _ := al["tracks"].([]interface{})
 		for _, tv := range tracks {
-			t, ok := tv.(core.Obj)
+			t, ok := tv.(map[string]any)
 			if !ok {
 				continue
 			}
 			var codes, details []string
 			if iss, ok := t["issues"].([]interface{}); ok {
 				for _, iv := range iss {
-					if i, ok := iv.(core.Obj); ok {
+					if i, ok := iv.(map[string]any); ok {
 						codes = append(codes, core.Str(i["label"]))
 						details = append(details, core.Str(i["detail"]))
 					}

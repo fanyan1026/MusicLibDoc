@@ -7,12 +7,14 @@ import (
 	"strconv"
 	"sync"
 	"time"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // LibraryBuilder 由装配层注入，返回一次完整的曲库视图。
-var LibraryBuilder func() core.Obj
+var LibraryBuilder func() LibraryPayload
+
+// LibraryPayload 是曲库聚合视图的原始 JSON 数据（由 scan 层拼装，字段随前端协议
+// 演进）。它只用于 /api/library 缓存与只读投影，不是业务实体；实体读写走 model。
+type LibraryPayload map[string]any
 
 // cacheMaxAge 只是最后兜底：正常失效由曲库版本号和 Reset() 驱动。
 // 留一个较长上限，防止某条写路径漏了失效通知时缓存永久不刷新。
@@ -32,7 +34,7 @@ func (c *LibraryCacheT) fresh(ver uint64) bool {
 type LibraryCacheT struct {
 	mu      sync.RWMutex
 	buildMu sync.Mutex
-	data    core.Obj
+	data    LibraryPayload
 	at      time.Time
 	gen     uint64
 	version uint64 // 构建 data 时观察到的曲库版本号
@@ -60,7 +62,7 @@ func (c *LibraryCacheT) Reset() {
 	c.mu.Unlock()
 }
 
-func (c *LibraryCacheT) Get() core.Obj {
+func (c *LibraryCacheT) Get() LibraryPayload {
 	ver := DataVersion()
 	c.mu.RLock()
 	if c.fresh(ver) {
@@ -89,7 +91,7 @@ func (c *LibraryCacheT) Get() core.Obj {
 	builder := LibraryBuilder
 	if builder == nil {
 		// 装配层还没注入（单测或启动早期）时返回空视图，避免 nil 调用 panic。
-		return core.Obj{}
+		return LibraryPayload{}
 	}
 	data := builder()
 	// 构建期间曲库被写过也照存：fresh() 会在 2 秒漂移宽限内继续用这份结果，

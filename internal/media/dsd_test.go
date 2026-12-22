@@ -2,7 +2,6 @@ package media_test
 
 import (
 	"encoding/binary"
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"os"
@@ -152,7 +151,7 @@ func TestReadDSFAndDFF(t *testing.T) {
 	if info.Duration <= 0 {
 		t.Fatalf("DFF 时长错误：%v", info.Duration)
 	}
-	if got := playback.NeedsTranscode(core.Obj{"codec": "dsd_lsbf"}); !got {
+	if got := playback.NeedsTranscode(playback.ProbeInfo{Codec: "dsd_lsbf"}); !got {
 		t.Fatal("DSD 应强制转码")
 	}
 }

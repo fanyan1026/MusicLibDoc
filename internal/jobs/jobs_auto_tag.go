@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func (a *autoRun) tagStage() bool {
@@ -14,9 +14,9 @@ func (a *autoRun) tagStage() bool {
 	}
 	j := a.j
 	j.SetStage("标签", "正在刮削专辑标签与封面…")
-	var tagSource []core.Obj
+	var tagSource []map[string]any
 	if a.dryRun {
-		tagSource = a.source
+		tagSource = model.TracksToObj(a.source)
 	} else {
 		tagSource = a.trackListInScope()
 	}
@@ -36,10 +36,10 @@ func (a *autoRun) tagStage() bool {
 	}
 	return true
 }
-func (a *autoRun) trackListInScope() []core.Obj {
-	tagSource := a.j.tracks().List()
+func (a *autoRun) trackListInScope() []map[string]any {
+	tagSource := model.TracksToObj(a.j.tracks().ListTracks())
 	if a.scoped {
-		var keep []core.Obj
+		var keep []map[string]any
 		for _, t := range tagSource {
 			if a.inScope(t) {
 				keep = append(keep, t)
@@ -55,7 +55,7 @@ func (a *autoRun) finish() {
 	j := a.j
 	scopeTracks := 0
 	for _, t := range a.source {
-		if a.inScope(t) {
+		if a.inScopeTrack(t) {
 			scopeTracks++
 		}
 	}
@@ -69,15 +69,15 @@ func (a *autoRun) finish() {
 		if rec == nil {
 			continue
 		}
-		if !AutoNeedsAction(rec) {
+		if !AutoNeedsAction(model.TrackFromObj(rec)) {
 			doneIDs = append(doneIDs, id)
 		}
 	}
-	var snapStats core.Obj
+	var snapStats map[string]any
 	if a.snap != nil {
 		snapStats = a.snap.Stats
 	}
-	j.SetSummary(core.Obj{"tracks": scopeTracks, "downloaded": a.got, "axis_downloaded": a.axisGot,
+	j.SetSummary(map[string]any{"tracks": scopeTracks, "downloaded": a.got, "axis_downloaded": a.axisGot,
 		"planned_download": a.plannedDownload, "fixed": a.fixed, "formatted": a.formatted,
 		"instrumental": a.instrumentalDone, "album_resolved": a.albumResolved, "album_failed": a.albumFailed,
 		"tagged": a.tagged, "covers": a.covers, "save_failed": a.saveFailed, "download_failed": a.downloadFailed,
@@ -86,13 +86,13 @@ func (a *autoRun) finish() {
 		"zh": a.lyricOpt.Zh, "bi": a.lyricOpt.Bi, "album_match": a.doAlbumMatch, "scope": scopeLabel})
 	msg := a.doneMsg(scopeLabel, scopeTracks)
 	j.Tick(100, "")
-	j.SetStageC("完成", msg, a.doneCode(), core.Obj{
+	j.SetStageC("完成", msg, a.doneCode(), map[string]any{
 		"scope_code": a.scopeCode(), "scope_n": a.scopeN(), "tracks": scopeTracks,
 		"lyrics": a.got, "axis": a.axisGot, "fixed": a.fixed, "formatted": a.formatted,
 		"tags": a.tagged, "covers": a.covers, "lyrics_failed": a.downloadFailed, "save_failed": a.saveFailed,
 		"precheck_lyrics": a.plannedDownload,
 	})
-	j.EmitEvent(EventStage, a.doneCode(), msg, core.Obj{
+	j.EmitEvent(EventStage, a.doneCode(), msg, map[string]any{
 		"tracks": scopeTracks, "lyrics": a.got, "fixed": a.fixed, "formatted": a.formatted,
 		"tags": a.tagged, "covers": a.covers, "lyrics_failed": a.downloadFailed, "save_failed": a.saveFailed,
 	})

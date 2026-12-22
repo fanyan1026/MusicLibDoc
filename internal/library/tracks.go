@@ -17,15 +17,15 @@ import (
 )
 
 // TrackRepository 是曲目仓储的只读/批量写接口。实现必须保证：
-//   - Get/List 返回副本，调用方修改不会污染曲库；
+//   - ListTracks 返回副本，调用方修改不会污染曲库；
 //   - Each 在库读锁内遍历，回调只读且不能再次取读锁；
-//   - SaveBatch 带读取基线做三方合并，不覆盖任务运行期间的用户修改。
+//   - SaveTracks 带读取基线做三方合并，不覆盖任务运行期间的用户修改。
 type TrackRepository interface {
-	List() []core.Obj
-	Get(id string) core.Obj
-	Each(fn func(core.Obj))
-	SaveBatch(recs []core.Obj, bases []core.Obj) error
-	LrcPathOK(rec core.Obj) bool
+	ListTracks() []model.Track
+	GetTrack(id string) (model.Track, bool)
+	Each(fn func(model.Track))
+	SaveTracks(recs, bases []model.Track) error
+	LrcPathOK(rec model.Track) bool
 	CurrentLrcPaths(extra *model.Library) map[string]string
 }
 
@@ -38,34 +38,25 @@ var Tracks TrackRepository = trackRepo{}
 // saveEntry 是一条待保存记录及其读取基线。批量落盘时逐条合并，避免任务用
 // 开始时的旧记录覆盖用户后来改的字段。
 type saveEntry struct {
-	Rec  core.Obj
-	Base core.Obj
+	Rec  map[string]any
+	Base map[string]any
 }
 
-// SaveBatch 是带读取基线的批量落盘。任务在读取曲目后可能运行很久，期间
-// 用户可能手工标记 perfect/非双语、改专辑名或完成联网核对；如果末尾直接用
-// 任务开始时的整条记录覆盖，就会把这些新修改静默抹掉。这里按顶层字段做
-// 三方合并：任务没改的字段保留当前库里的值，任务改过的字段才采用新值。
-func (trackRepo) SaveBatch(recs []core.Obj, bases []core.Obj) error {
-	if len(recs) == 0 {
-		return nil
+// MergeTrackSave 对外提供类型化的顶层三方合并：base 是任务读取时看到的记录，
+// next 是任务处理后准备写入的记录，cur 是当前曲库里最新的记录；base 或 cur 为
+// nil 表示没有读取基线/库中已不存在。任务没有改变某字段时保留 cur，任务改变了
+// 某字段时采用 next。曲目仍允许动态字段，因此逐字段比较与删除判定在
+// mergeTrackSaveObj 内通过序列化视图完成，调用方只接触 model.Track。
+func MergeTrackSave(base *model.Track, next model.Track, cur *model.Track) model.Track {
+	if base == nil || cur == nil {
+		return next.Clone()
 	}
-	entries := make([]saveEntry, 0, len(recs))
-	for i, rec := range recs {
-		var base core.Obj
-		if i < len(bases) {
-			base = bases[i]
-		}
-		entries = append(entries, saveEntry{Rec: rec, Base: base})
-	}
-	return saveTrackEntries(entries)
+	return model.TrackFromObj(mergeTrackSaveObj(base.Obj(), next.Obj(), cur.Obj()))
 }
 
-// MergeTrackSave 做顶层三方合并。base 是任务读取时看到的记录，next 是任务处理后
-// 准备写入的记录，cur 是当前曲库里最新的记录。任务没有改变某字段时保留 cur；
-// 任务改变了某字段时采用 next。嵌套值（manual/issues 等）由调用方整体替换，
-// 因此用 DeepEqual 判断是否发生变化即可。
-func MergeTrackSave(base, next, cur core.Obj) core.Obj {
+// mergeTrackSaveObj 做顶层 map 三方合并。嵌套值（manual/issues 等）由调用方
+// 整体替换，因此用 DeepEqual 判断是否发生变化即可。
+func mergeTrackSaveObj(base, next, cur map[string]any) map[string]any {
 	if base == nil || cur == nil {
 		return next
 	}
@@ -110,7 +101,7 @@ func saveTrackEntries(entries []saveEntry) error {
 		return nil
 	}
 	// 先把本次要写入的封面路径钉住，写库成功后再释放：复检之类的流程会在
-	// 返回前把封面落盘，但真正写库要等调用方 SaveBatch。中间这段时间文件还
+	// 返回前把封面落盘，但真正写库要等调用方 SaveTracks。中间这段时间文件还
 	// 没被曲库引用，force GC 若恰好跑起来会把它当无引用缓存删掉，随后曲库就
 	// 指向一个不存在的文件（页面 404）。pin 失败（文件不在）不阻塞写库。
 	var unpins []func()
@@ -143,8 +134,8 @@ func saveTrackEntries(entries []saveEntry) error {
 // planTrackEntries 先为每条记录算出合并结果与删除集合。所有 prev_id 必须等
 // 全部结果算完后再删除，否则“A 的新 id 恰好等于 B 的旧 id”的改名链会误删
 // 刚写入的新记录；最终集合里仍存在的 id 优先于删除（与旧实现“先删后写”一致）。
-func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[string]core.Obj, map[string]bool) {
-	merged := make([]core.Obj, len(entries))
+func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[string]map[string]any, map[string]bool) {
+	merged := make([]map[string]any, len(entries))
 	drop := make([]bool, len(entries))
 	for i, e := range entries {
 		merged[i], drop[i] = mergeOneTrack(tracks, e.Rec, e.Base)
@@ -155,7 +146,7 @@ func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[s
 			dels[prev] = true
 		}
 	}
-	sets := make(map[string]core.Obj, len(entries))
+	sets := make(map[string]map[string]any, len(entries))
 	for i, e := range entries {
 		// drop：有读取基线、但当前记录已不存在（任务期间被改名/删除/重排）。
 		// 继续写回会用旧 id 复活一条幽灵记录，与新 id 并存。保留删除、跳过保存。
@@ -180,15 +171,15 @@ func applyTrackEntriesChange(tracks map[string]model.Track, entries []saveEntry,
 		ch.DelTrack(id)
 	}
 	for id, rec := range sets {
-		ch.SetTrack(id, rec)
+		ch.SetTrack(id, model.TrackFromObj(rec))
 	}
 }
 
 // mergeOneTrack 返回合并结果，以及是否应当跳过保存（第二个返回值为 true）。
-func mergeOneTrack(tracks map[string]model.Track, rec, base core.Obj) (core.Obj, bool) {
+func mergeOneTrack(tracks map[string]model.Track, rec, base map[string]any) (map[string]any, bool) {
 	id := core.Str(rec["id"])
 	prev := core.Str(rec["prev_id"])
-	var cur core.Obj
+	var cur map[string]any
 	// 改名链中目标 id 可能仍是另一首曲目的旧记录，必须优先从自身旧记录合并。
 	if prev != "" {
 		if v, ok := tracks[prev]; ok {
@@ -203,38 +194,18 @@ func mergeOneTrack(tracks map[string]model.Track, rec, base core.Obj) (core.Obj,
 	if base == nil || cur == nil {
 		return rec, base != nil
 	}
-	return MergeTrackSave(base, rec, cur), false
-}
-
-// Get 返回单首曲目的副本；不存在时返回 nil。
-func (trackRepo) Get(id string) core.Obj {
-	var rec core.Obj
-	store.DbRead(func(lib *model.Library) {
-		if t, ok := lib.Tracks[id]; ok {
-			rec = t.Obj()
-			return
-		}
-		// 兼容旧库里键与记录 id 不一致的脏数据：保持与 List 相同的顺序，
-		// 返回排序后第一条匹配记录。正常数据直接命中上一行，不会走到这里。
-		for _, key := range sortedTrackKeys(store.DataVersion(), lib.Tracks) {
-			if t, ok := lib.Tracks[key]; ok && t.ID == id {
-				rec = t.Obj()
-				return
-			}
-		}
-	})
-	return rec
+	return mergeTrackSaveObj(base, rec, cur), false
 }
 
 // LrcPathOK 校验曲目的音频与歌词都落在配置的音乐目录内，
 // 防止曲目记录被写坏后读写库外的任意文件。库内软链专辑按逻辑路径兜底放行，
 // 与试听/标签入口口径一致。
-func (trackRepo) LrcPathOK(rec core.Obj) bool {
+func (trackRepo) LrcPathOK(rec model.Track) bool {
 	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
-	if !store.SafeInsideLoose(core.Str(rec["path"]), dirs) {
+	if !store.SafeInsideLoose(rec.Path, dirs) {
 		return false
 	}
-	if lp := core.Str(rec["lrc_path"]); lp != "" && !store.SafeInsideLoose(lp, dirs) {
+	if rec.LrcPath != "" && !store.SafeInsideLoose(rec.LrcPath, dirs) {
 		return false
 	}
 	return true
@@ -243,19 +214,13 @@ func (trackRepo) LrcPathOK(rec core.Obj) bool {
 // Each 在库读锁内按顺序遍历去重后的曲目记录，回调只读、不能改写记录，
 // 也不能在回调里调用会写库/再取读锁的接口。仅做过滤统计时用它避免 List
 // 为每条记录复制一份顶层 map。
-func (r trackRepo) Each(fn func(core.Obj)) {
+func (r trackRepo) Each(fn func(model.Track)) {
 	if fn == nil {
 		return
 	}
-	r.walk(fn)
+	r.walkTracks(fn)
 }
 
-func (r trackRepo) walk(fn func(core.Obj)) {
-	r.walkTracks(func(t model.Track) { fn(t.Obj()) })
-}
-
-// walkTracks 与 walk 使用同一份排序/去重口径，但直接在 typed 快照上遍历，
-// 避免调用方只需要 model.Track 时仍逐条转回 map。
 func (r trackRepo) walkTracks(fn func(model.Track)) {
 	store.DbRead(func(lib *model.Library) {
 		// 键集合只在增删曲目时变，排序结果按曲库版本号复用，省掉每次调用的
@@ -277,15 +242,6 @@ func (r trackRepo) walkTracks(fn func(model.Track)) {
 			fn(t)
 		}
 	})
-}
-
-// List 返回全部曲目的副本，顺序与 Each 一致。
-func (r trackRepo) List() []core.Obj {
-	var out []core.Obj
-	r.walk(func(t core.Obj) {
-		out = append(out, core.CopyObj(t))
-	})
-	return out
 }
 
 // CurrentLrcPaths 在短读锁内只提取 extra 中涉及的当前曲目歌词路径，

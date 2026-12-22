@@ -148,7 +148,7 @@ func TestCoverCacheLimitAndGC(t *testing.T) {
 	if got := CoverCacheLimitBytes(); got <= 0 {
 		t.Fatalf("默认容量应大于 0，实际 %d", got)
 	}
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
 		cfg["cover_cache_max_mb"] = 100
 		return nil
 	}); err != nil {

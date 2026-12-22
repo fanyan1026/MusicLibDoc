@@ -14,6 +14,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -40,7 +41,7 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}, cacheControl stri
 	body, err := encodeJSONBody(v)
 	if err != nil {
 		code = http.StatusInternalServerError
-		body, _ = encodeJSONBody(core.Obj{
+		body, _ = encodeJSONBody(map[string]any{
 			"ok": false, "error": "响应序列化失败", "message": "响应序列化失败：" + err.Error(),
 			"code": "response_encode_failed", "params": core.DetailTextParams(err.Error()),
 		})
@@ -182,11 +183,28 @@ const cachePrivateNoCache = "private, no-cache"
 // WriteErrC 在保留中文 error/message 兼容字段的同时给出稳定 code 和参数，
 // 前端据此做本地化；老客户端仍可直接显示中文兜底。
 // 所有错误响应都必须带 code；不再提供只写中文的 WriteErr，避免新代码绕过本地化。
-func WriteErrC(w http.ResponseWriter, status int, code, msg string, params core.Obj) {
-	params = core.EnsureDetailCode(params)
-	v := core.Obj{"ok": false, "error": msg, "message": msg, "code": code}
-	if len(params) > 0 {
-		v["params"] = params
+func WriteErrC(w http.ResponseWriter, status int, code, msg string, params any) {
+	v := map[string]any{"ok": false, "error": msg, "message": msg, "code": code}
+	switch p := params.(type) {
+	case nil:
+	case app.TagEditFailParams:
+		if p.Detail != "" && p.DetailCode == "" {
+			p.DetailCode = core.InternalDetailCode
+		}
+		if p != (app.TagEditFailParams{}) {
+			v["params"] = p
+		}
+	case map[string]any:
+		p = core.EnsureDetailCode(p)
+		if len(p) > 0 {
+			v["params"] = p
+		}
+	case json.RawMessage:
+		if len(p) > 0 {
+			v["params"] = p
+		}
+	default:
+		v["params"] = p
 	}
 	WriteJSON(w, status, v)
 }
@@ -199,15 +217,15 @@ func WriteErrE(w http.ResponseWriter, status int, err error, fallbackCode string
 		return
 	}
 	msg := err.Error()
-	WriteErrC(w, status, fallbackCode, msg, core.Obj{"detail": msg})
+	WriteErrC(w, status, fallbackCode, msg, map[string]any{"detail": msg})
 }
 
 // tagDetail 保留 HTTP 侧入口，规则在 app 层统一维护。
-func tagDetail(err error) core.Obj { return app.TagDetail(err) }
+func tagDetail(err error) app.TagEditFailParams { return app.TagDetail(err) }
 
 // causeDetail 把底层 DetailError 的稳定码带进 params.detail_code；调用方保留
 // 自己的外层 code（例如 lyrics_write_failed），只把「为什么失败」交给前端本地化。
-func causeDetail(err error) core.Obj {
+func causeDetail(err error) map[string]any {
 	return core.DetailParams(err)
 }
 
@@ -218,35 +236,39 @@ const MaxRequestBodyBytes = 4 << 20
 // 字段，24MiB 才能让「前端承诺 12MB」真实可达；普通 4MiB 限流不变。
 const MaxCoverBodyBytes = 24 << 20
 
-func ReadBody(r *http.Request) (core.Obj, int, error) {
+// RequestBody 是 HTTP JSON 对象请求体的传输层容器：各端点字段差异大，
+// 由 handler 按路由解析成类型化命令；业务层不接收该类型。
+type RequestBody map[string]any
+
+func ReadBody(r *http.Request) (RequestBody, int, error) {
 	return ReadBodyWithLimit(r, MaxRequestBodyBytes)
 }
 
 // ReadBodyWithLimit 同 ReadBody，但按调用方传入的限额读取。超限统一按 413 拒绝。
-func ReadBodyWithLimit(r *http.Request, max int64) (core.Obj, int, error) {
+func ReadBodyWithLimit(r *http.Request, max int64) (RequestBody, int, error) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, max+1))
 	if err != nil {
-		return nil, http.StatusBadRequest, core.NewAppError("body_read_failed", "读取请求体失败", core.Obj{"detail": err.Error()})
+		return nil, http.StatusBadRequest, core.NewAppError("body_read_failed", "读取请求体失败", map[string]any{"detail": err.Error()})
 	}
 	if len(body) > int(max) {
-		return nil, http.StatusRequestEntityTooLarge, core.NewAppError("body_too_large", fmt.Sprintf("请求体不能超过 %d MiB", max>>20), core.Obj{"limit_mb": max >> 20})
+		return nil, http.StatusRequestEntityTooLarge, core.NewAppError("body_too_large", fmt.Sprintf("请求体不能超过 %d MiB", max>>20), map[string]any{"limit_mb": max >> 20})
 	}
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 {
-		return core.Obj{}, 0, nil
+		return RequestBody{}, 0, nil
 	}
-	var out core.Obj
+	var out RequestBody
 	if err := json.Unmarshal(body, &out); err != nil || out == nil {
 		detail := "null"
 		if err != nil {
 			detail = err.Error()
 		}
-		return nil, http.StatusBadRequest, core.NewAppError("body_invalid_json", "请求体必须是一个有效的 JSON 对象，且不能包含尾随数据", core.Obj{"detail": detail})
+		return nil, http.StatusBadRequest, core.NewAppError("body_invalid_json", "请求体必须是一个有效的 JSON 对象，且不能包含尾随数据", map[string]any{"detail": detail})
 	}
 	return out, 0, nil
 }
 
-func ReadBodyOrReject(w http.ResponseWriter, r *http.Request) (core.Obj, bool) {
+func ReadBodyOrReject(w http.ResponseWriter, r *http.Request) (RequestBody, bool) {
 	body, status, err := ReadBody(r)
 	if err != nil {
 		WriteErrE(w, status, err, "bad_request")
@@ -256,7 +278,7 @@ func ReadBodyOrReject(w http.ResponseWriter, r *http.Request) (core.Obj, bool) {
 }
 
 // ReadBodyOrRejectLimit 同 ReadBodyOrReject，用于带封面 data URL 的端点。
-func ReadBodyOrRejectLimit(w http.ResponseWriter, r *http.Request, max int64) (core.Obj, bool) {
+func ReadBodyOrRejectLimit(w http.ResponseWriter, r *http.Request, max int64) (RequestBody, bool) {
 	body, status, err := ReadBodyWithLimit(r, max)
 	if err != nil {
 		WriteErrE(w, status, err, "bad_request")
@@ -293,8 +315,8 @@ func SameStringList(a, b interface{}) bool {
 	return true
 }
 
-func TrackHasInfo(rec core.Obj) bool {
-	for _, i := range scan.IssueList(rec) {
+func TrackHasInfo(t model.Track) bool {
+	for _, i := range scan.IssueList(t.Obj()) {
 		if core.Str(i["level"]) == "info" {
 			return true
 		}

@@ -13,8 +13,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -54,12 +52,12 @@ func coverFixture(t *testing.T, coverInAlbumDir bool) (trackID string) {
 	cover := filepath.Join(coverDir, "cover.png")
 	writePNG(t, cover)
 	id := "t1"
-	rec := core.Obj{"id": id, "name": "歌", "path": audio, "album_id": "al1",
+	rec := map[string]any{"id": id, "name": "歌", "path": audio, "album_id": "al1",
 		"album_dir": dir, "cover_embedded_path": cover}
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	if err := saveHTTPTestTracks([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
-	if library.Tracks.Get(id) == nil {
+	if httpTestTrackObj(id) == nil {
 		t.Fatal("曲目没落库")
 	}
 	return id

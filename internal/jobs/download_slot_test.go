@@ -13,7 +13,7 @@ func TestStartDownloadRefusesWhenDownloadBusy(t *testing.T) {
 	jobs.DownloadJobBusy.Store(true)
 	t.Cleanup(func() { jobs.DownloadJobBusy.Store(old) })
 
-	if j := jobs.Default.StartDownload(nil, "测试下载"); j != nil {
+	if j := jobs.Default.StartDownload(jobs.DownloadRequest{}, "测试下载"); j != nil {
 		t.Fatalf("下载槽位已占用时 StartDownload 应返回 nil，got=%v", j)
 	}
 	if !jobs.DownloadJobBusy.Load() {

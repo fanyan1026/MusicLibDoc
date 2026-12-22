@@ -1,10 +1,6 @@
 package playback
 
-import (
-	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
-)
+import "testing"
 
 func TestPrepareBranches(t *testing.T) {
 	const src = "/music/a.flac"
@@ -45,8 +41,8 @@ func TestPrepareBranches(t *testing.T) {
 			name: "ALAC 转码",
 			path: "/music/a.m4a",
 			deps: PrepareDeps{
-				Probe:          func(string) core.Obj { return core.Obj{"codec": "alac"} },
-				NeedsTranscode: func(info core.Obj) bool { return true },
+				Probe:          func(string) ProbeInfo { return ProbeInfo{Codec: "alac"} },
+				NeedsTranscode: func(ProbeInfo) bool { return true },
 				Mp3From:        func(string, string) string { return "/cache/a.mp3" },
 			},
 			want: Prepared{Path: "/cache/a.mp3", Ctype: "audio/mpeg"},
@@ -55,8 +51,8 @@ func TestPrepareBranches(t *testing.T) {
 			name: "转码失败",
 			path: "/music/a.m4a",
 			deps: PrepareDeps{
-				Probe:          func(string) core.Obj { return core.Obj{"codec": "alac"} },
-				NeedsTranscode: func(core.Obj) bool { return true },
+				Probe:          func(string) ProbeInfo { return ProbeInfo{Codec: "alac"} },
+				NeedsTranscode: func(ProbeInfo) bool { return true },
 			},
 			want: Prepared{ErrorCode: "play_transcode_failed"},
 		},
@@ -64,8 +60,8 @@ func TestPrepareBranches(t *testing.T) {
 			name: "M4A faststart",
 			path: "/music/a.m4a",
 			deps: PrepareDeps{
-				Probe:          func(string) core.Obj { return core.Obj{"codec": "aac"} },
-				NeedsTranscode: func(core.Obj) bool { return false },
+				Probe:          func(string) ProbeInfo { return ProbeInfo{Codec: "aac"} },
+				NeedsTranscode: func(ProbeInfo) bool { return false },
 				M4A:            func(string) string { return "/cache/a.fast.m4a" },
 			},
 			want: Prepared{Path: "/cache/a.fast.m4a", Ctype: "audio/mp4"},
@@ -86,7 +82,7 @@ func TestPrepareBadCoverThenTranscodeKeepsSourceKey(t *testing.T) {
 	got := Prepare(src, PrepareDeps{
 		BadPicture: func(string) bool { return true },
 		FlacFix:    func(string) string { return "/cache/a.nopic.flac" },
-		Probe:      func(string) core.Obj { return core.Obj{"sample_rate": 384000} },
+		Probe:      func(string) ProbeInfo { return ProbeInfo{SampleRate: 384000} },
 		Mp3From: func(id, path string) string {
 			identity, transcodePath = id, path
 			return "/cache/a.mp3"

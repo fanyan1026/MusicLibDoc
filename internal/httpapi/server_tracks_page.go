@@ -7,9 +7,19 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+type tracksPageResponse struct {
+	OK             bool                  `json:"ok"`
+	Tracks         []app.TrackView       `json:"tracks"`
+	Total          int                   `json:"total"`
+	Page           int                   `json:"page"`
+	PageSize       int                   `json:"page_size"`
+	HasMore        bool                  `json:"has_more"`
+	LosslessCounts *store.LosslessCounts `json:"lossless_counts,omitempty"`
+}
 
 func parseTrackPageQuery(r *http.Request) store.TrackPageQuery {
 	q := r.URL.Query()
@@ -30,23 +40,14 @@ func (s *Server) handleTracksPage(w http.ResponseWriter, r *http.Request) {
 	query := parseTrackPageQuery(r)
 	res, err := s.App.TracksPage(GatewayViewer(r), query)
 	if err != nil {
-		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	}
-	tracks := make([]interface{}, 0, len(res.Tracks))
-	for _, t := range res.Tracks {
-		tracks = append(tracks, t)
-	}
-	out := core.Obj{
-		"ok": true, "tracks": tracks, "total": res.Total,
-		"page": res.Page, "page_size": res.PageSize, "has_more": res.HasMore,
-	}
-	if res.LosslessCounts != nil {
-		out["lossless_counts"] = core.Obj{
-			"real": res.LosslessCounts.Real, "suspect": res.LosslessCounts.Suspect,
-			"fake": res.LosslessCounts.Fake, "unchecked": res.LosslessCounts.Unchecked,
-			"total": res.LosslessCounts.Total,
-		}
+	tracks := res.Tracks
+	out := tracksPageResponse{
+		OK: true, Tracks: tracks, Total: res.Total,
+		Page: res.Page, PageSize: res.PageSize, HasMore: res.HasMore,
+		LosslessCounts: res.LosslessCounts,
 	}
 	WriteJSON(w, 200, out)
 }

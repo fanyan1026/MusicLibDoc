@@ -7,11 +7,13 @@ package jobs
 // 完整文件入库、或者把好文件判成损坏。
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -21,8 +23,8 @@ func TestStartOrganizeEmptyInbox(t *testing.T) {
 	newTestManager(t)
 	root := t.TempDir()
 	inbox := t.TempDir()
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		cfg["organize"] = core.Obj{"root": root, "inbox": inbox}
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["organize"] = map[string]any{"root": root, "inbox": inbox}
 		return nil
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
@@ -30,7 +32,7 @@ func TestStartOrganizeEmptyInbox(t *testing.T) {
 
 	// 带 override：走「配置嵌套合并」分支，且不能污染全局配置里的 organize。
 	j := startQueuedSync(t, func() *Job {
-		return Default.StartOrganize(false, "整理", core.Obj{"delete_source": true})
+		return Default.StartOrganize(false, "整理", json.RawMessage(`{"delete_source": true}`))
 	})
 	if j.GetStatus() != "done" {
 		t.Fatalf("空目录应正常结束，实际 %q：%v", j.GetStatus(), j.Logs)
@@ -114,43 +116,44 @@ func TestIssueFromExpected(t *testing.T) {
 	// Payload 把 detail/detail_code/参数拼成接口可用的结构。
 	p := IngestIntegrityIssue{
 		Code:   "integrity_duration_mismatch",
-		Params: core.Obj{"declared": "10.000", "actual": "3.000"},
+		Params: intake.IntegrityParams{Declared: "10.000", Actual: "3.000"},
 		Text:   "只解码到 3 秒",
 	}.Payload()
-	if core.Str(p["detail"]) != "只解码到 3 秒" || core.Str(p["detail_code"]) != "integrity_duration_mismatch" {
+	if p.Detail != "只解码到 3 秒" || p.DetailCode != "integrity_duration_mismatch" {
 		t.Fatalf("Payload 字段不符：%#v", p)
 	}
-	if core.Str(p["declared"]) != "10.000" || core.Str(p["actual"]) != "3.000" {
+	if p.Declared != "10.000" || p.Actual != "3.000" {
 		t.Fatalf("Payload 应带原始参数：%#v", p)
 	}
-	if _, has := (IngestIntegrityIssue{Text: "x"}).Payload()["detail_code"]; has {
+	if (IngestIntegrityIssue{Text: "x"}).Payload().DetailCode != "" {
 		t.Fatal("没有 Code 时不应写 detail_code")
 	}
 }
 
 // 完整性校验开关：默认开启；显式 false 时直接放行，不碰 ffmpeg。
 func TestIntegrityEnabledAndIngestGate(t *testing.T) {
-	if !integrityEnabled(core.Obj{}) {
+	off := false
+	if !integrityEnabled(intake.IntegrityConfig{}) {
 		t.Fatal("默认应开启完整性校验")
 	}
-	if integrityEnabled(core.Obj{"verify_integrity": false}) {
+	if integrityEnabled(intake.IntegrityConfig{Verify: &off}) {
 		t.Fatal("显式关闭后应返回 false")
 	}
-	if ok, issue, warn := CheckIntegrityForIngestDetail(core.Obj{"verify_integrity": false}, "x.flac"); !ok || warn != nil || issue.Code != "" {
+	if ok, issue, warn := CheckIntegrityForIngestDetail(intake.IntegrityConfig{Verify: &off}, "x.flac"); !ok || warn != nil || issue.Code != "" {
 		t.Fatalf("关闭校验应直接放行：%v %#v %#v", ok, issue, warn)
 	}
 
 	// 开启校验但 ffmpeg 不存在：按「无法判定」给出警告并继续入库，
 	// 不能因为缺工具把用户拦住（这是配置问题，不是文件问题）。
 	missing := filepath.Join(t.TempDir(), "no-such-ffmpeg")
-	ok, issue, warn := CheckIntegrityForIngestDetail(core.Obj{"ffmpeg_path": missing}, "x.flac")
+	ok, issue, warn := CheckIntegrityForIngestDetail(intake.IntegrityConfig{FFmpegPath: missing}, "x.flac")
 	if !ok || issue.Code != "" {
 		t.Fatalf("缺 ffmpeg 时应放行：%v %#v", ok, issue)
 	}
 	if warn == nil || warn.Code != "integrity_ffmpeg_missing" {
 		t.Fatalf("应给出 integrity_ffmpeg_missing 警告：%#v", warn)
 	}
-	if core.Str(warn.Params["detail"]) == "" {
+	if warn.Params.Detail == "" {
 		t.Fatal("警告应带原因明细")
 	}
 

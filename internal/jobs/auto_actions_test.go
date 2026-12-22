@@ -13,14 +13,14 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
-func autoRunFor(cfg core.Obj, opt core.LyricWriteOptions, tagFix bool) *autoRun {
+func autoRunFor(cfg map[string]any, opt core.LyricWriteOptions, tagFix bool) *autoRun {
 	return &autoRun{cfg: cfg, lyricOpt: opt, doTagFix: tagFix}
 }
 
 func TestAutoActsSkipsDownloadManualAndDuplicates(t *testing.T) {
-	a := autoRunFor(core.Obj{}, core.LyricWriteOptions{Bi: "merge"}, true)
-	rec := core.Obj{"path": "/music/a/b.flac"}
-	scan.SetIssues(rec, []core.Obj{
+	a := autoRunFor(map[string]any{}, core.LyricWriteOptions{Bi: "merge"}, true)
+	rec := map[string]any{"path": "/music/a/b.flac"}
+	scan.SetIssues(rec, []map[string]any{
 		{"code": "lrc_meta_missing", "fix": "fix_lrc_meta"},
 		{"code": "lrc_wrong", "fix": "download_lyric"},                       // 下载动作不归自动修复
 		{"code": "traditional_text", "fix": "to_simplified", "manual": true}, // 人工项不自动做
@@ -34,42 +34,42 @@ func TestAutoActsSkipsDownloadManualAndDuplicates(t *testing.T) {
 }
 
 func TestActionAllowedRespectsLyricOptions(t *testing.T) {
-	rec := core.Obj{"path": "/music/a/b.flac"}
+	rec := map[string]any{"path": "/music/a/b.flac"}
 
 	// 简繁：只有用户选了方向才做。
-	a := autoRunFor(core.Obj{}, core.LyricWriteOptions{Zh: "off"}, true)
+	a := autoRunFor(map[string]any{}, core.LyricWriteOptions{Zh: "off"}, true)
 	if a.actionAllowed(rec, "to_simplified") || a.actionAllowed(rec, "to_traditional") {
 		t.Fatal("标注为 off 时不该做简繁转换")
 	}
-	a = autoRunFor(core.Obj{}, core.LyricWriteOptions{Zh: "t2s"}, true)
+	a = autoRunFor(map[string]any{}, core.LyricWriteOptions{Zh: "t2s"}, true)
 	if !a.actionAllowed(rec, "to_simplified") || a.actionAllowed(rec, "to_traditional") {
 		t.Fatal("t2s 只应放行繁转简")
 	}
-	a = autoRunFor(core.Obj{}, core.LyricWriteOptions{Zh: "s2t"}, true)
+	a = autoRunFor(map[string]any{}, core.LyricWriteOptions{Zh: "s2t"}, true)
 	if !a.actionAllowed(rec, "to_traditional") || a.actionAllowed(rec, "to_simplified") {
 		t.Fatal("s2t 只应放行简转繁")
 	}
 
 	// 双语：选「标准(std)」表示按标准形态整理，不做合并。
-	a = autoRunFor(core.Obj{}, core.LyricWriteOptions{Bi: "std"}, true)
+	a = autoRunFor(map[string]any{}, core.LyricWriteOptions{Bi: "std"}, true)
 	if a.actionAllowed(rec, "merge_bilingual") {
 		t.Fatal("标准模式不该合并双语")
 	}
-	a = autoRunFor(core.Obj{}, core.LyricWriteOptions{Bi: "merge"}, true)
+	a = autoRunFor(map[string]any{}, core.LyricWriteOptions{Bi: "merge"}, true)
 	if !a.actionAllowed(rec, "merge_bilingual") {
 		t.Fatal("merge 模式应允许合并双语")
 	}
 
 	// 标签：总开关 doTagFix 决定。
-	a = autoRunFor(core.Obj{}, core.LyricWriteOptions{}, false)
+	a = autoRunFor(map[string]any{}, core.LyricWriteOptions{}, false)
 	if a.actionAllowed(rec, "fix_tags") {
 		t.Fatal("关掉标签修复时不该改标签")
 	}
 }
 
 func TestActionAllowedNeverRenamesOwnedTracks(t *testing.T) {
-	rec := core.Obj{"path": "/music/a/b.flac"}
-	cfg := core.Obj{"rename_audio_with_lrc": true}
+	rec := map[string]any{"path": "/music/a/b.flac"}
+	cfg := map[string]any{"rename_audio_with_lrc": true}
 
 	// 开关打开、非自动落位：允许改名。
 	a := autoRunFor(cfg, core.LyricWriteOptions{}, true)
@@ -78,7 +78,7 @@ func TestActionAllowedNeverRenamesOwnedTracks(t *testing.T) {
 	}
 
 	// 开关关闭：不允许。
-	a = autoRunFor(core.Obj{}, core.LyricWriteOptions{}, true)
+	a = autoRunFor(map[string]any{}, core.LyricWriteOptions{}, true)
 	if a.actionAllowed(rec, "rename_audio") {
 		t.Fatal("未开开关时不该自动改名")
 	}

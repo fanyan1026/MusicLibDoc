@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -39,21 +40,21 @@ func TestPreviewLocalLyric(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	track := core.Obj{"id": "t1", "path": audio, "lrc_path": lrc}
-	got := PreviewLocalLyric(track, library.Tracks)
+	track := map[string]any{"id": "t1", "path": audio, "lrc_path": lrc}
+	got := PreviewLocalLyric(model.TrackFromObj(track), library.Tracks)
 	if !strings.Contains(got, "你好") || !strings.Contains(got, "世界") {
 		t.Fatalf("预览应返回完整 .lrc 正文：%q", got)
 	}
 
 	// 没有歌词路径 / 路径在音乐目录外 → 空串，不读文件
-	if got := PreviewLocalLyric(core.Obj{"path": audio}, library.Tracks); got != "" {
+	if got := PreviewLocalLyric(model.TrackFromObj(map[string]any{"path": audio}), library.Tracks); got != "" {
 		t.Fatalf("没有 lrc_path 应返回空：%q", got)
 	}
 	outside := filepath.Join(t.TempDir(), "outside.lrc")
 	if err := os.WriteFile(outside, []byte("[00:01.00]越界"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := PreviewLocalLyric(core.Obj{"path": audio, "lrc_path": outside}, library.Tracks); got != "" {
+	if got := PreviewLocalLyric(model.TrackFromObj(map[string]any{"path": audio, "lrc_path": outside}), library.Tracks); got != "" {
 		t.Fatalf("库外歌词不应读出：%q", got)
 	}
 }
@@ -70,7 +71,7 @@ func TestFinalizeLocalLyric(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	track := core.Obj{"id": "t1", "path": audio, "lrc_path": lrc, "title": "测试曲"}
+	track := map[string]any{"id": "t1", "path": audio, "lrc_path": lrc, "title": "测试曲"}
 	opt := core.LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: true}
 
 	// dryRun：内容会变（补元数据）但文件必须原样
@@ -100,7 +101,7 @@ func TestFinalizeLocalLyric(t *testing.T) {
 	}
 
 	// 没有 lrc_path → 什么都不做
-	if changed, err := finalizeLocalLyric(core.Obj{"path": audio}, opt, false); err != nil || changed {
+	if changed, err := finalizeLocalLyric(map[string]any{"path": audio}, opt, false); err != nil || changed {
 		t.Fatalf("没有歌词路径应直接返回：changed=%v err=%v", changed, err)
 	}
 
@@ -110,7 +111,7 @@ func TestFinalizeLocalLyric(t *testing.T) {
 	if err := os.WriteFile(outsideLrc, []byte("[00:01.00]越界"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := finalizeLocalLyric(core.Obj{"path": audio, "lrc_path": outsideLrc}, opt, false); err == nil {
+	if _, err := finalizeLocalLyric(map[string]any{"path": audio, "lrc_path": outsideLrc}, opt, false); err == nil {
 		t.Fatal("库外歌词必须拒绝写入")
 	}
 }
@@ -119,18 +120,18 @@ func TestPreviewOneTrackEarlyBranches(t *testing.T) {
 	dir := libraryWithMusicDir(t)
 
 	// 纯音乐：直接跳过
-	item := previewOneTrackWithRepo(core.Obj{"id": "t1", "name": "a.flac", "instrumental": true}, core.Obj{}, core.Obj{}, core.Obj{}, false, library.Tracks)
-	if item["status"] != "instrumental" || item["reason_code"] != "instrumental_skip" {
+	item := previewOneTrackWithRepo(model.TrackFromObj(map[string]any{"id": "t1", "name": "a.flac", "instrumental": true}), map[string]any{}, map[string]any{}, map[string]any{}, false, library.Tracks)
+	if item.Status != "instrumental" || item.ReasonCode != "instrumental_skip" {
 		t.Fatalf("纯音乐分支错误：%v", item)
 	}
 
 	// 没有平台曲目表 → no_slot，不按歌名换源
-	item = previewOneTrackWithRepo(core.Obj{"id": "t2", "title": "晴天"}, core.Obj{}, core.Obj{}, core.Obj{}, false, library.Tracks)
-	if item["action"] != "no_slot" || item["reason_code"] != "album_slot_missing" {
+	item = previewOneTrackWithRepo(model.TrackFromObj(map[string]any{"id": "t2", "title": "晴天"}), map[string]any{}, map[string]any{}, map[string]any{}, false, library.Tracks)
+	if item.Action != "no_slot" || item.ReasonCode != "album_slot_missing" {
 		t.Fatalf("无槽位分支错误：%v", item)
 	}
-	if item["name"] != "晴天" {
-		t.Fatalf("name 为空时应回落到 title：%v", item["name"])
+	if item.Name != "晴天" {
+		t.Fatalf("name 为空时应回落到 title：%v", item.Name)
 	}
 
 	// 本地有歌词 + 人工锁定：即使没有槽位也报 locked
@@ -142,13 +143,12 @@ func TestPreviewOneTrackEarlyBranches(t *testing.T) {
 	if err := os.WriteFile(audio, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	locked := core.Obj{"id": "t3", "name": "b.flac", "path": audio, "lrc_path": lrc, "perfect": true}
-	item = previewOneTrackWithRepo(locked, core.Obj{}, core.Obj{}, core.Obj{}, false, library.Tracks)
-	if item["status"] != "locked" || item["action"] != "locked" {
+	locked := model.TrackFromObj(map[string]any{"id": "t3", "name": "b.flac", "path": audio, "lrc_path": lrc, "perfect": true})
+	item = previewOneTrackWithRepo(locked, map[string]any{}, map[string]any{}, map[string]any{}, false, library.Tracks)
+	if item.Status != "locked" || item.Action != "locked" {
 		t.Fatalf("锁定分支错误：%v", item)
 	}
-	local, _ := item["local"].(core.Obj)
-	if !strings.Contains(core.Str(local["text"]), "你好") {
-		t.Fatalf("锁定分支也应带上本地正文：%v", item["local"])
+	if item.Local == nil || !strings.Contains(item.Local.Text, "你好") {
+		t.Fatalf("锁定分支也应带上本地正文：%v", item.Local)
 	}
 }

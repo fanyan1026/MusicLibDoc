@@ -1,10 +1,10 @@
 package app
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 )
@@ -42,19 +42,59 @@ func TestIntakeNotesAndOutcome(t *testing.T) {
 		t.Fatalf("移动备注不对：%q %v", note, parts)
 	}
 	resp := OutcomeResponse(out)
-	if resp["status"] != organize.ExecPlaced || resp["note_code"] != "c" {
-		t.Fatalf("outcome 响应不对：%v", resp)
+	if resp.Status != organize.ExecPlaced || resp.NoteCode == nil || *resp.NoteCode != "c" {
+		t.Fatalf("outcome 响应不对：%+v", resp)
 	}
 	multi := OutcomeResponse(organize.Outcome{Status: organize.ExecPlaced,
 		Notes: []organize.NotePart{{Text: "a", Code: "a"}, {Text: "b", Code: "b"}}})
-	if _, ok := multi["note_parts"].([]interface{}); !ok {
-		t.Fatalf("多段备注应输出 note_parts：%v", multi)
+	if len(multi.NoteParts) != 2 {
+		t.Fatalf("多段备注应输出 note_parts：%+v", multi)
+	}
+}
+
+func TestOutcomeReplyJSONContract(t *testing.T) {
+	oneRaw, err := json.Marshal(OutcomeResponse(organize.Outcome{
+		Status: "placed", Note: "完成",
+		Notes: []organize.NotePart{{Text: "细节", Code: "", Params: map[string]any{"n": 1}}},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var one map[string]interface{}
+	if err := json.Unmarshal(oneRaw, &one); err != nil {
+		t.Fatal(err)
+	}
+	if code, ok := one["note_code"]; !ok || code != "" {
+		t.Fatalf("单条说明应保留空 note_code 字段：%v", one)
+	}
+	params, _ := one["note_params"].(map[string]interface{})
+	if params["n"] != float64(1) {
+		t.Fatalf("单条说明参数协议变化：%v", one)
+	}
+	multiRaw, _ := json.Marshal(OutcomeResponse(organize.Outcome{
+		Status: "placed", Note: "多段",
+		Notes: []organize.NotePart{{Text: "a", Code: "a", Params: map[string]any{"n": 1}}, {Text: "b", Code: "b"}},
+	}))
+	var multi map[string]interface{}
+	if err := json.Unmarshal(multiRaw, &multi); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := multi["note_code"]; ok {
+		t.Fatalf("多段说明不应带顶层 note_code：%v", multi)
+	}
+	parts, _ := multi["note_parts"].([]interface{})
+	if len(parts) != 2 {
+		t.Fatalf("多段说明应输出 note_parts：%v", multi)
+	}
+	second, _ := parts[1].(map[string]interface{})
+	if _, ok := second["note_params"]; ok {
+		t.Fatalf("无参数的备注段不应带 note_params：%v", second)
 	}
 }
 
 func TestIntakeErrorDefaults(t *testing.T) {
-	f := &IntakeError{Code: "x", Msg: "失败", Params: core.Obj{"n": 1}}
-	if f.Code != "x" || f.Msg != "失败" || f.Params["n"] != 1 {
+	f := &IntakeError{Code: "x", Msg: "失败"}
+	if f.Code != "x" || f.Msg != "失败" {
 		t.Fatalf("IntakeError 字段不对：%#v", f)
 	}
 }
@@ -75,12 +115,8 @@ func TestIntakeCommandValidation(t *testing.T) {
 }
 
 func TestOrganizeHelpers(t *testing.T) {
-	if cfg := OrganizeCfg(nil); cfg == nil {
-		t.Fatal("OrganizeCfg 应返回配置")
-	}
 	if IntakeTagTarget("") || IntakeTagTarget(".") {
 		t.Fatal("空路径不应命中入库账本")
 	}
 	_ = IntakeTagTarget("/vol/music/a.flac")
-	_ = OrganizeCfg(core.Obj{"organize": core.Obj{"root": "/vol/music", "template": "{艺人}/{专辑}"}})
 }

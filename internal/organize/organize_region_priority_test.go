@@ -2,14 +2,11 @@ package organize
 
 import (
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestRegionMapRejectsPlaceholderDefault(t *testing.T) {
-	cfg := core.Obj{"organize": core.Obj{"regions": core.Obj{"default": "群星"}}}
-	_, def, _ := RegionMapFromConfig(cfg)
-	if def != "其它" {
+	cfg := map[string]any{"organize": map[string]any{"regions": map[string]any{"default": "群星"}}}
+	if def := regionsFromConfig(cfg).Default; def != "其它" {
 		t.Fatalf("群星是占位艺人名，兜底类别应为其它，实际 %q", def)
 	}
 }

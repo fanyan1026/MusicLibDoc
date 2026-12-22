@@ -3,8 +3,11 @@ package app
 // 标记写入的边界：不支持的标记一律拒绝（不碰曲库），回显文案与码保持老约定。
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 )
 
 func TestFlagTracksRejectsUnknownFlag(t *testing.T) {
@@ -37,5 +40,18 @@ func TestFlagBatchMessage(t *testing.T) {
 	msg, _ := flagBatchMessage("perfect", 2, 1)
 	if msg != "标记已处理 2 首，跳过 1 首" {
 		t.Fatalf("跳过数没拼进文案：%q", msg)
+	}
+}
+
+// 标记边界 JSON 协议：批量回显参数与错误参数保持旧字段名。
+func TestFlagBoundaryJSONContract(t *testing.T) {
+	if raw, err := json.Marshal(FlagBatchParams{N: 2, Skipped: 1}); err != nil || string(raw) != `{"n":2,"skipped":1}` {
+		t.Fatalf("批量标记参数 JSON 不符：%s %v", raw, err)
+	}
+	if raw, err := json.Marshal(fix.FlagParams{Name: "bogus"}); err != nil || string(raw) != `{"name":"bogus"}` {
+		t.Fatalf("单曲标记参数 JSON 不符：%s %v", raw, err)
+	}
+	if raw, err := json.Marshal(fix.FlagParams{}); err != nil || string(raw) != `{}` {
+		t.Fatalf("空标记参数应编码为空对象：%s %v", raw, err)
 	}
 }

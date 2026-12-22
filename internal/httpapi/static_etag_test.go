@@ -11,7 +11,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -22,7 +21,7 @@ func staticTestHandler(t *testing.T) http.Handler {
 	stubLibrary(t)
 	// 首屏 "/" 要求「已设置管理员凭据」且「不再处于必须改初始密码」：
 	// 只关掉改密标记还不够，TokenEnabled 会看 access_token_hash 是否存在。
-	if err := store.SaveConfig(core.Obj{
+	if err := store.SaveConfig(map[string]any{
 		"username":             "admin",
 		"access_token_hash":    "test-hash",
 		"must_change_password": false,

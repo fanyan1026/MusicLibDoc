@@ -13,11 +13,24 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func lyricSaveFixture(t *testing.T, name string, staleTrans interface{}) (core.Obj, core.Obj, core.Obj) {
+func saveHTTPTestTracks(recs, bases []map[string]any) error {
+	return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
+}
+
+func httpTestTrackObj(id string) map[string]any {
+	tr, ok := library.Tracks.GetTrack(id)
+	if !ok {
+		return nil
+	}
+	return tr.Obj()
+}
+
+func lyricSaveFixture(t *testing.T, name string, staleTrans interface{}) (map[string]any, map[string]any, map[string]any) {
 	t.Helper()
 	httpapiEnv(t)
 	cfg := store.LoadConfig()
@@ -32,8 +45,8 @@ func lyricSaveFixture(t *testing.T, name string, staleTrans interface{}) (core.O
 	}
 	// 曲目 id 必须用扫描侧推导值：applyLyricSave 走 RecheckTrack，复检结果按
 	// TrackID(path) 重建 id，手写的 id 会落成一条对不上的幽灵记录。
-	rec := core.Obj{"id": scan.TrackID(audio), "name": "歌", "path": audio, "lrc_trans": staleTrans}
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	rec := map[string]any{"id": scan.TrackID(audio), "name": "歌", "path": audio, "lrc_trans": staleTrans}
+	if err := saveHTTPTestTracks([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	return rec, core.CopyObj(rec), store.LoadConfig()
@@ -56,9 +69,9 @@ func TestApplyLyricSaveRefreshesTransFlag(t *testing.T) {
 			j := jobs.Default.NewJob("写入歌词", "save")
 			j.SetTotal(1)
 			hit := &core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: c.hit}
-			jobs.ApplyLyricSave(j, tid, rec, base, hit, false, cfg, core.LyricWriteOptions{})
+			jobs.ApplyLyricSave(j, tid, model.TrackFromObj(rec), model.TrackFromObj(base), hit, false, lyricRuntimeConfig(cfg), core.LyricWriteOptions{})
 
-			got := library.Tracks.Get(tid)
+			got := httpTestTrackObj(tid)
 			if got == nil {
 				t.Fatal("曲目记录丢了")
 			}
@@ -77,11 +90,11 @@ func TestApplyLyricSaveDryRunKeepsRecordClean(t *testing.T) {
 	tid := core.Str(rec["id"])
 	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
-	jobs.ApplyLyricSave(j, tid, rec, base,
-		&core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: false}, true, cfg, core.LyricWriteOptions{})
+	jobs.ApplyLyricSave(j, tid, model.TrackFromObj(rec), model.TrackFromObj(base),
+		&core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: false}, true, lyricRuntimeConfig(cfg), core.LyricWriteOptions{})
 
-	if v, ok := library.Tracks.Get(tid)["lrc_trans"].(bool); !ok || !v {
-		t.Fatalf("预检不该改曲库里的来源标记：%v", library.Tracks.Get(tid)["lrc_trans"])
+	if v, ok := httpTestTrackObj(tid)["lrc_trans"].(bool); !ok || !v {
+		t.Fatalf("预检不该改曲库里的来源标记：%v", httpTestTrackObj(tid)["lrc_trans"])
 	}
 }
 
@@ -92,9 +105,9 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 	tid := core.Str(rec["id"])
 	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
-	jobs.ApplyNoTimelineLyric(j, tid, rec, core.CopyObj(rec), false, cfg)
+	jobs.ApplyNoTimelineLyric(j, tid, model.TrackFromObj(rec), model.TrackFromObj(rec), false, lyricRuntimeConfig(cfg))
 
-	got := library.Tracks.Get(tid)
+	got := httpTestTrackObj(tid)
 	if got == nil {
 		t.Fatal("曲目记录丢了")
 	}
@@ -103,5 +116,17 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 	}
 	if manual := fix.ManualOf(got); manual["instrumental"] != true {
 		t.Fatalf("应已标记纯音乐：%v", manual)
+	}
+}
+
+// 前端带回候选正文时必须直接采用，不能为了确认候选再联网检索一次。
+func TestPickLyricCandidateUsesProvidedText(t *testing.T) {
+	rec := map[string]any{"id": "t1", "title": "晴天", "artist": "周杰伦"}
+	text := "[00:01.00]故事的小黄花"
+	hit, ok := pickLyricCandidate(rec, map[string]any{}, map[string]any{
+		"source": "netease", "id": "n1", "text": text,
+	})
+	if !ok || hit == nil || hit.Source != "netease" || hit.ID != "n1" || hit.Text != text {
+		t.Fatalf("应直接采用前端带回的候选正文：%#v, ok=%v", hit, ok)
 	}
 }

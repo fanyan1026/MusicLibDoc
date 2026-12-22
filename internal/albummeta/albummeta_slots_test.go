@@ -1,6 +1,8 @@
 package albummeta
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestTrackSlotMapStrong(t *testing.T) {
 	meta := Obj{

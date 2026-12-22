@@ -34,7 +34,7 @@ func (s *Server) handleRegionCheck(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "region_check_busy", "识别任务已在运行，等它跑完再点", nil)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot()})
+	WriteJSON(w, 200, map[string]any{"ok": true, "job": job.Snapshot()})
 }
 
 // regionView 是地区页要展示的全部口径：映射、兜底、细分配置与手工归类。
@@ -71,11 +71,11 @@ func (s *Server) handleRegions(w http.ResponseWriter, r *http.Request) {
 		list = list[:500]
 		truncated = true
 	}
-	cats := make([]core.Obj, 0, len(v.choices))
+	cats := make([]map[string]any, 0, len(v.choices))
 	for _, c := range v.choices {
-		cats = append(cats, core.Obj{"dir": c.dir, "name": c.name})
+		cats = append(cats, map[string]any{"dir": c.dir, "name": c.name})
 	}
-	WriteJSON(w, 200, core.Obj{
+	WriteJSON(w, 200, map[string]any{
 		"enabled": v.enabled, "total": relevant, "unmapped": st.unmapped,
 		"builtin": st.builtin, "online": st.online, "onlineMiss": st.onlineMiss,
 		"builtinMiss": st.builtinMiss, "manual": st.manual, "fallback": st.fallback, "cats": cats,
@@ -84,15 +84,16 @@ func (s *Server) handleRegions(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func newRegionView(cfg core.Obj) *regionView {
+func newRegionView(cfg map[string]any) *regionView {
 	v := &regionView{}
-	v.m, v.def, v.enabled = organize.RegionMapFromConfig(cfg)
+	rc := organize.ConfigFrom(cfg).Regions
+	v.m, v.def, v.enabled = rc.CountryMap, rc.Default, rc.Enabled
 	// 和整理时同一套兜底：识别不出国家码的会进「其它」。
 	if strings.TrimSpace(v.def) == "" {
-		v.def = organize.ImplicitOtherFallback(cfg)
+		v.def = rc.ImplicitOtherFallback()
 	}
 	root := ""
-	if org, ok := cfg["organize"].(core.Obj); ok {
+	if org, ok := cfg["organize"].(map[string]any); ok {
 		root = strings.TrimSpace(core.Str(org["root"]))
 	}
 	// 展示的必须和整理时用的是同一套映射：库里叫「中文歌手」就显示中文歌手，
@@ -102,12 +103,12 @@ func newRegionView(cfg core.Obj) *regionView {
 	}
 	// 页面展示的分类必须带上细分层（华语/女歌手），否则「显示被分到华语、
 	// 实际落成华语/女歌手」两边对不上。细分关掉时 sp 为空，展示退回地区层。
-	v.sp, v.mode = organize.RegionSplitFromConfig(cfg)
-	v.shape = organize.DetectSplitShape(root, organize.CategoryRulesFromConfig(cfg),
+	v.sp, v.mode = rc.Split, rc.SplitMode
+	v.shape = organize.DetectSplitShape(root, rc.Categories,
 		organize.LibraryAlbumDirs())
 	// 手工归类与整理时同样先换成库里的目录名，页面显示才不会和实际落位对不上。
-	v.manual = organize.ManualRegionsFromConfig(cfg)
-	v.dirs = organize.CategoryDirsFromConfig(cfg)
+	v.manual = rc.Manual
+	v.dirs = rc.Dirs
 	// 下拉里给人看的标签：目录名 + 类别名（华语（1）），值仍然是库里真实目录名，
 	// 这样手工归类写进去的就是能直接落位的名字。
 	v.choices = make([]regionCat, 0, len(v.dirs)+1)
@@ -141,8 +142,8 @@ type regionStats struct {
 }
 
 // rows 逐条组装展示行，同时统计未映射、内置清单与来源分布。
-func (v *regionView) rows(cache map[string]seed.RegionEntry, keys []string) ([]core.Obj, regionStats) {
-	list := make([]core.Obj, 0, len(keys))
+func (v *regionView) rows(cache map[string]seed.RegionEntry, keys []string) ([]map[string]any, regionStats) {
+	list := make([]map[string]any, 0, len(keys))
 	var st regionStats
 	for _, k := range keys {
 		manCat := ""
@@ -181,7 +182,7 @@ func (v *regionView) rows(cache map[string]seed.RegionEntry, keys []string) ([]c
 		case e.Source == "musicbrainz":
 			st.onlineMiss++
 		}
-		list = append(list, core.Obj{
+		list = append(list, map[string]any{
 			"key": k, "name": name, "code": e.Code, "area": e.Area,
 			"gender": e.Gender, "type": e.Type,
 			"at": e.At, "category": cat, "base": base,
@@ -217,7 +218,7 @@ func (v *regionView) category(name string, e seed.RegionEntry, manCat string) (s
 // parseRegionManual 校验手工归类请求并返回归一化键。
 // 艺人名只作为配置里的 map 键保存，不参与拼路径；名字里的「/」「&」等
 // 是合作歌手的常见写法（如 Edward Maya/Violet Light），不能当非法字符拒绝。
-func parseRegionManual(body core.Obj) (artist, cat, key, code, msg string) {
+func parseRegionManual(body map[string]any) (artist, cat, key, code, msg string) {
 	artist = strings.TrimSpace(core.Str(body["artist"]))
 	cat = strings.TrimSpace(core.Str(body["category"]))
 	if artist == "" || len([]rune(artist)) > 120 || strings.ContainsAny(artist, "\r\n\t") {
@@ -250,25 +251,25 @@ func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 	}
 	artist, cat, key, code, msg := parseRegionManual(body)
 	if code != "" {
-		var params core.Obj
+		var params map[string]any
 		if code == "region_category_invalid" {
-			params = core.Obj{"max": 40}
+			params = map[string]any{"max": 40}
 		}
 		WriteErrC(w, 400, code, msg, params)
 		return
 	}
-	err := store.UpdateConfig(func(cfg core.Obj) error {
-		org, _ := cfg["organize"].(core.Obj)
+	err := store.UpdateConfig(func(cfg map[string]any) error {
+		org, _ := cfg["organize"].(map[string]any)
 		if org == nil {
-			org = core.Obj{}
+			org = map[string]any{}
 		}
-		reg, _ := org["regions"].(core.Obj)
+		reg, _ := org["regions"].(map[string]any)
 		if reg == nil {
-			reg = core.Obj{}
+			reg = map[string]any{}
 		}
-		man, _ := reg["manual"].(core.Obj)
+		man, _ := reg["manual"].(map[string]any)
 		if man == nil {
-			man = core.Obj{}
+			man = map[string]any{}
 		}
 		// 先按归一化后的名字清一遍，避免「周杰伦 / 周杰倫」两条互相打架。
 		for k := range man {
@@ -285,10 +286,10 @@ func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true})
+	WriteJSON(w, 200, map[string]any{"ok": true})
 }
 
 // handleRegionForget 删掉缓存里的一条，下次识别会重新查。
@@ -307,7 +308,7 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 	}
 	cache := organize.LoadRegionCache()
 	if _, ok := cache[key]; !ok {
-		WriteErrC(w, 404, "region_artist_not_cached", "缓存里没有这位艺人："+strings.TrimSpace(core.Str(body["artist"])), core.Obj{"artist": strings.TrimSpace(core.Str(body["artist"]))})
+		WriteErrC(w, 404, "region_artist_not_cached", "缓存里没有这位艺人："+strings.TrimSpace(core.Str(body["artist"])), map[string]any{"artist": strings.TrimSpace(core.Str(body["artist"]))})
 		return
 	}
 	// 在锁内删，避免识别任务结束时用旧快照把刚删掉的条目写回来。
@@ -315,21 +316,21 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 		delete(cur, key)
 	})
 	if err != nil {
-		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	}
 	// 本地清单里的艺人不在磁盘缓存里，删缓存不会让它消失：记进 regions.skip，
 	// 下次读缓存就不再回补这一条。联网重查未命中后保留内置的条目同样源自
 	// 本地清单，忘记它也必须写入 skip，否则内置兜底会重新冒出来。
 	if entry, ok := cache[key]; ok && (entry.Source == "local" || entry.Source == organize.RegionSourceOnlineMiss) {
-		if err := store.UpdateConfig(func(cfg core.Obj) error {
-			org, _ := cfg["organize"].(core.Obj)
+		if err := store.UpdateConfig(func(cfg map[string]any) error {
+			org, _ := cfg["organize"].(map[string]any)
 			if org == nil {
-				org = core.Obj{}
+				org = map[string]any{}
 			}
-			reg, _ := org["regions"].(core.Obj)
+			reg, _ := org["regions"].(map[string]any)
 			if reg == nil {
-				reg = core.Obj{}
+				reg = map[string]any{}
 			}
 			list := core.ParseStringList(reg["skip"])
 			has := false
@@ -351,11 +352,11 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 			cfg["organize"] = org
 			return nil
 		}); err != nil {
-			WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+			WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), map[string]any{"detail": err.Error()})
 			return
 		}
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "left": left})
+	WriteJSON(w, 200, map[string]any{"ok": true, "left": left})
 }
 
 // handleLibraryTopDirs 列出库根下的第一层文件夹名，候选由服务层算，这里只回写。
@@ -366,7 +367,7 @@ func (s *Server) handleLibraryTopDirs(w http.ResponseWriter, r *http.Request) {
 	if GatewayViewer(r) {
 		roots = []string{}
 	}
-	WriteJSON(w, 200, core.Obj{"names": names, "roots": roots})
+	WriteJSON(w, 200, map[string]any{"names": names, "roots": roots})
 }
 
 // registerRegionRoutes routes: 歌手地区标记与别名建议。

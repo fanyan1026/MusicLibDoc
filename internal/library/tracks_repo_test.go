@@ -22,40 +22,49 @@ func tempLibrary(t *testing.T) {
 	})
 }
 
-func saveLibraryRecs(t *testing.T, recs ...core.Obj) {
+func saveLibraryRecs(t *testing.T, recs ...map[string]any) {
 	t.Helper()
-	if err := Tracks.SaveBatch(recs, nil); err != nil {
+	if err := Tracks.SaveTracks(model.TracksFromObj(recs), nil); err != nil {
 		t.Fatalf("写库失败：%v", err)
 	}
+}
+
+func getLibraryRec(t *testing.T, id string) map[string]any {
+	t.Helper()
+	tr, ok := Tracks.GetTrack(id)
+	if !ok {
+		return nil
+	}
+	return tr.Obj()
 }
 
 func TestListGetEachReturnCopiesAndSortedOrder(t *testing.T) {
 	tempLibrary(t)
 	saveLibraryRecs(t,
-		core.Obj{"id": "t-b", "title": "B"},
-		core.Obj{"id": "t-a", "title": "A"},
+		map[string]any{"id": "t-b", "title": "B"},
+		map[string]any{"id": "t-a", "title": "A"},
 	)
 
-	list := Tracks.List()
-	if len(list) != 2 || core.Str(list[0]["id"]) != "t-a" || core.Str(list[1]["id"]) != "t-b" {
-		t.Fatalf("List 顺序应按键字典序：%v", list)
+	list := Tracks.ListTracks()
+	if len(list) != 2 || list[0].ID != "t-a" || list[1].ID != "t-b" {
+		t.Fatalf("ListTracks 顺序应按键字典序：%v", list)
 	}
-	list[0]["title"] = "被调用方改坏"
-	if got := core.Str(Tracks.Get("t-a")["title"]); got != "A" {
-		t.Fatalf("List 返回的不是副本：%q", got)
+	list[0].Title = "被调用方改坏"
+	if got := core.Str(getLibraryRec(t, "t-a")["title"]); got != "A" {
+		t.Fatalf("ListTracks 返回的不是副本：%q", got)
 	}
 
-	got := Tracks.Get("t-b")
+	got := getLibraryRec(t, "t-b")
 	got["title"] = "又被改坏"
-	if core.Str(Tracks.Get("t-b")["title"]) != "B" {
+	if core.Str(getLibraryRec(t, "t-b")["title"]) != "B" {
 		t.Fatal("Get 返回的不是副本")
 	}
-	if Tracks.Get("不存在") != nil {
+	if getLibraryRec(t, "不存在") != nil {
 		t.Fatal("不存在的 id 应返回 nil")
 	}
 
 	var ids []string
-	Tracks.Each(func(rec core.Obj) { ids = append(ids, core.Str(rec["id"])) })
+	Tracks.Each(func(rec model.Track) { ids = append(ids, rec.ID) })
 	if len(ids) != 2 || ids[0] != "t-a" || ids[1] != "t-b" {
 		t.Fatalf("Each 顺序错误：%v", ids)
 	}
@@ -65,12 +74,12 @@ func TestListGetEachReturnCopiesAndSortedOrder(t *testing.T) {
 func TestGetFallsBackToRecordIDForLegacyKey(t *testing.T) {
 	tempLibrary(t)
 	err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
-		ch.SetTrack("legacy-key", core.Obj{"id": "real-id", "title": "旧键脏数据"})
+		ch.SetTrack("legacy-key", model.TrackFromObj(map[string]any{"id": "real-id", "title": "旧键脏数据"}))
 	})
 	if err != nil {
 		t.Fatalf("准备脏数据失败：%v", err)
 	}
-	got := Tracks.Get("real-id")
+	got := getLibraryRec(t, "real-id")
 	if core.Str(got["title"]) != "旧键脏数据" {
 		t.Fatalf("键与 id 不一致时应按 id 兜底查找：%v", got)
 	}
@@ -79,14 +88,14 @@ func TestGetFallsBackToRecordIDForLegacyKey(t *testing.T) {
 func TestEachDedupesSameRecordID(t *testing.T) {
 	tempLibrary(t)
 	err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
-		ch.SetTrack("k1", core.Obj{"id": "same", "title": "一"})
-		ch.SetTrack("k2", core.Obj{"id": "same", "title": "二"})
+		ch.SetTrack("k1", model.TrackFromObj(map[string]any{"id": "same", "title": "一"}))
+		ch.SetTrack("k2", model.TrackFromObj(map[string]any{"id": "same", "title": "二"}))
 	})
 	if err != nil {
 		t.Fatalf("准备重复记录失败：%v", err)
 	}
 	n := 0
-	Tracks.Each(func(core.Obj) { n++ })
+	Tracks.Each(func(model.Track) { n++ })
 	if n != 1 {
 		t.Fatalf("同一 id 只应遍历一次，实际 %d 次", n)
 	}
@@ -104,18 +113,18 @@ func TestLrcPathOKChecksBothPathsInsideMusicDirs(t *testing.T) {
 
 	cases := []struct {
 		name string
-		rec  core.Obj
+		rec  map[string]any
 		want bool
 	}{
-		{"音频在库内", core.Obj{"path": filepath.Join(dir, "a.flac")}, true},
-		{"音频在库外", core.Obj{"path": outside}, false},
-		{"歌词在库内", core.Obj{"path": filepath.Join(dir, "a.flac"), "lrc_path": filepath.Join(dir, "a.lrc")}, true},
-		{"歌词在库外", core.Obj{"path": filepath.Join(dir, "a.flac"), "lrc_path": outside}, false},
-		{"空路径", core.Obj{}, false},
+		{"音频在库内", map[string]any{"path": filepath.Join(dir, "a.flac")}, true},
+		{"音频在库外", map[string]any{"path": outside}, false},
+		{"歌词在库内", map[string]any{"path": filepath.Join(dir, "a.flac"), "lrc_path": filepath.Join(dir, "a.lrc")}, true},
+		{"歌词在库外", map[string]any{"path": filepath.Join(dir, "a.flac"), "lrc_path": outside}, false},
+		{"空路径", map[string]any{}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Tracks.LrcPathOK(tc.rec); got != tc.want {
+			if got := Tracks.LrcPathOK(model.TrackFromObj(tc.rec)); got != tc.want {
 				t.Fatalf("LrcPathOK(%v)=%v，期望 %v", tc.rec, got, tc.want)
 			}
 		})
@@ -129,13 +138,13 @@ func TestLrcPathOKChecksBothPathsInsideMusicDirs(t *testing.T) {
 func TestCurrentLrcPathsOnlyReturnsKnownIDs(t *testing.T) {
 	tempLibrary(t)
 	saveLibraryRecs(t,
-		core.Obj{"id": "a", "lrc_path": "/music/a.lrc"},
-		core.Obj{"id": "b"},
+		map[string]any{"id": "a", "lrc_path": "/music/a.lrc"},
+		map[string]any{"id": "b"},
 	)
 	extra := &model.Library{Tracks: map[string]model.Track{
-		"a":    model.TrackFromObj(core.Obj{"id": "a", "lrc_path": "/new/a.lrc"}),
-		"b":    model.TrackFromObj(core.Obj{"id": "b", "lrc_path": "/new/b.lrc"}),
-		"gone": model.TrackFromObj(core.Obj{"id": "gone"}),
+		"a":    model.TrackFromObj(map[string]any{"id": "a", "lrc_path": "/new/a.lrc"}),
+		"b":    model.TrackFromObj(map[string]any{"id": "b", "lrc_path": "/new/b.lrc"}),
+		"gone": model.TrackFromObj(map[string]any{"id": "gone"}),
 	}}
 	got := Tracks.CurrentLrcPaths(extra)
 	if len(got) != 2 || got["a"] != "/music/a.lrc" || got["b"] != "" {
@@ -148,14 +157,14 @@ func TestCurrentLrcPathsOnlyReturnsKnownIDs(t *testing.T) {
 
 func TestSaveBatchEmptyAndNilBase(t *testing.T) {
 	tempLibrary(t)
-	if err := Tracks.SaveBatch(nil, nil); err != nil {
+	if err := Tracks.SaveTracks(nil, nil); err != nil {
 		t.Fatalf("空批量应无操作：%v", err)
 	}
-	if got := MergeTrackSave(nil, core.Obj{"id": "x"}, core.Obj{"id": "x"}); core.Str(got["id"]) != "x" {
-		t.Fatalf("无基线应直接采用任务结果：%v", got)
+	if got := MergeTrackSave(nil, model.TrackFromObj(map[string]any{"id": "x"}), mergeTrackPtr(map[string]any{"id": "x"})); got.ID != "x" {
+		t.Fatalf("无基线应直接采用任务结果：%v", got.ID)
 	}
-	if got := MergeTrackSave(core.Obj{"id": "x"}, core.Obj{"id": "x"}, nil); core.Str(got["id"]) != "x" {
-		t.Fatalf("当前记录不存在时应采用任务结果：%v", got)
+	if got := MergeTrackSave(mergeTrackPtr(map[string]any{"id": "x"}), model.TrackFromObj(map[string]any{"id": "x"}), nil); got.ID != "x" {
+		t.Fatalf("当前记录不存在时应采用任务结果：%v", got.ID)
 	}
 }
 

@@ -17,7 +17,7 @@ import (
 // withoutScanMark 去掉只服务于本次扫描判定的内部字段，避免它们被写进曲库：
 // reused 是「签名未变、直接复用旧记录」的标记，落库后既无意义又会让每次
 // 扫描结果多带一个布尔值。
-func withoutScanMark(rec core.Obj) core.Obj {
+func withoutScanMark(rec map[string]any) map[string]any {
 	if _, has := rec["reused"]; !has {
 		return rec
 	}
@@ -243,7 +243,7 @@ func carryAutoBaseline(next, prev []model.Track) []model.Track {
 // suspiciousEmptyRoots 是别名感知的可疑空根判定：「上次有曲目、本次却是 0 首」
 // 的根必须被点名保留，避免存储池掉线被当成用户删除了全部文件。旧库可能把同一
 // 真实目录记在软链路径下，统计上次曲目时要展开别名；本次扫描结果按规范主根统计。
-func suspiciousEmptyRoots(cfg core.Obj, roots []string, prev, scanned []model.Track, badRoots []string) []string {
+func suspiciousEmptyRoots(cfg map[string]any, roots []string, prev, scanned []model.Track, badRoots []string) []string {
 	candidates := watchRemovalRoots(roots, badRoots)
 	if len(candidates) == 0 || len(prev) == 0 {
 		return nil
@@ -300,10 +300,10 @@ func carryAutoStateTracks(next, prev []model.Track) []model.Track {
 				no[k] = v
 			}
 		}
-		if v, ok := oo["lossless"].(core.Obj); ok {
-			no["lossless"] = v
-			if core.Str(v["level"]) == "fake" {
-				scan.AddIssue(no, "fake_lossless", "major", losslessIssueDetail(v), "", core.Obj{"cutoff_hz": v["cutoff_hz"]})
+		if info, ok := losslessInfoFromObj(old.Extra["lossless"]); ok {
+			no["lossless"] = info.toObj()
+			if info.Level == "fake" {
+				scan.AddIssue(no, "fake_lossless", "major", info.issueDetail(), "", map[string]any{"cutoff_hz": info.CutoffHz})
 			}
 		}
 		next[i] = model.TrackFromObj(no)

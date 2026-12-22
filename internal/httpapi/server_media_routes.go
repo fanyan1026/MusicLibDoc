@@ -21,11 +21,12 @@ import (
 
 func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track")
-	rec := s.repo().Get(id)
-	if rec == nil {
+	track, found := s.repo().GetTrack(id)
+	if !found {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
+	rec := track.Obj()
 	path := core.Str(rec["path"])
 	conf := store.LoadConfig()
 	dirs := core.ParseStringList(conf["music_dirs"])
@@ -58,10 +59,10 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fi.IsDir() {
-		WriteErrC(w, 404, "audio_is_directory", "音频文件不存在（库内路径指向目录）："+filepath.Base(path), core.Obj{"name": filepath.Base(path)})
+		WriteErrC(w, 404, "audio_is_directory", "音频文件不存在（库内路径指向目录）："+filepath.Base(path), map[string]any{"name": filepath.Base(path)})
 		return
 	}
-	ServeAudio(w, r, rec, path)
+	ServeAudio(w, r, path)
 }
 
 // writeAudioStatError 处理试听文件缺失/权限错误。管理员响应保留诊断路径与
@@ -78,9 +79,9 @@ func writeAudioStatError(w http.ResponseWriter, r *http.Request, path string, er
 		return
 	}
 	if denied {
-		WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", core.Obj{"path": path})
+		WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件："+diag+"。请在飞牛「设置 → 应用 → 乐库医生 → 访问权限」添加该音乐目录，然后重启应用", map[string]any{"path": path})
 	} else {
-		WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", core.Obj{"path": path})
+		WriteErrC(w, 404, "audio_path_stale", "音频文件不存在（库内路径已失效）："+diag+"。若文件仍在音乐目录，请重新扫描一次以更新路径", map[string]any{"path": path})
 	}
 }
 
@@ -130,12 +131,13 @@ func coverPathAllowed(p, albumDir string) bool {
 // serveTrackOwnCover 先用内容寻址封面、再用曲目自己的内嵌封面。
 // 返回所属 album_id 与是否已经写出响应（served）或已写 403（denied）。
 func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, repo library.TrackRepository) (albumID string, served, denied bool) {
-	t := repo.Get(trackID)
-	if t == nil {
+	track, found := repo.GetTrack(trackID)
+	if !found {
 		return "", false, false
 	}
-	albumID = core.Str(t["album_id"])
-	trackPath := core.Str(t["path"])
+	t := track.Obj()
+	albumID = track.AlbumID
+	trackPath := track.Path
 	// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
 	if h := scan.CoverHashOfTrack(t); h != "" {
 		if !aclAllows(r, trackPath) {
@@ -261,10 +263,10 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 	if failed > 0 || statFailed > 0 {
 		code = "cover_gc_done_warn"
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "removed": removed, "failed": failed,
+	WriteJSON(w, 200, map[string]any{"ok": true, "removed": removed, "failed": failed,
 		"stat_failed": statFailed, "bytes": freed, "message": msg,
 		"message_code": code,
-		"message_params": core.Obj{"removed": removed, "size": playback.HumanBytes(freed),
+		"message_params": map[string]any{"removed": removed, "size": playback.HumanBytes(freed),
 			"failed": failed, "stat_failed": statFailed}})
 }
 
@@ -280,7 +282,7 @@ func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
 		// 目录本身可读，只是个别缓存文件 Info() 失败：不能误报成“目录不可读”。
 		coverErrText = "部分缓存文件读取失败，详见服务端日志"
 	}
-	WriteJSON(w, 200, core.Obj{
+	WriteJSON(w, 200, map[string]any{
 		"files": files, "bytes": size, "dir": "playcache",
 		"cover_files": nf, "cover_bytes": nb,
 		// 旧版嵌入封面 + 专辑目录派生缩略图（均可重建，不是音乐文件）。
@@ -314,9 +316,9 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 	if len(failed) > 0 {
 		code = "play_cache_clear_done_warn"
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "files": files, "bytes": size, "skipped": skipped, "failed": failed, "message": msg,
+	WriteJSON(w, 200, map[string]any{"ok": true, "files": files, "bytes": size, "skipped": skipped, "failed": failed, "message": msg,
 		"message_code":   code,
-		"message_params": core.Obj{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}})
+		"message_params": map[string]any{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}})
 }
 
 // registerMediaRoutes routes: 音频流、封面、播放缓存与封面 GC。

@@ -24,19 +24,19 @@ func TestMergeScanPrefersCurrentLRCWrittenAfterScanStart(t *testing.T) {
 	dir := t.TempDir()
 	a := writeTestLRC(t, dir, "a.lrc")
 	b := writeTestLRC(t, dir, "b.lrc")
-	cur := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	cur := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "lrc_path": b, "lrc_name": "b.lrc",
 		"edited_at": float64(300), "status": "ok", "issue_count": float64(0),
 		"sig": []interface{}{"new-sig"}, "inline_key": "LYRICS",
 	}}}
-	next := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	next := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "lrc_path": a, "lrc_name": "a.lrc",
 		"status": "warning", "issue_count": float64(2),
 		"sig": []interface{}{"old-sig"}, "inline_key": "",
 	}}}
 
 	mergeScanForTest(cur, next, 200, nil, nil)
-	got := next["tracks"].(core.Obj)["x"].(core.Obj)
+	got := next["tracks"].(map[string]any)["x"].(map[string]any)
 	if core.Str(got["lrc_path"]) != b || core.Str(got["lrc_name"]) != "b.lrc" {
 		t.Fatalf("扫描期间写入的新歌词路径应保留，got=%v", got["lrc_path"])
 	}
@@ -54,15 +54,15 @@ func TestMergeScanKeepsNewScanLRCWhenCurrentUntouched(t *testing.T) {
 	dir := t.TempDir()
 	a := writeTestLRC(t, dir, "a.lrc")
 	b := writeTestLRC(t, dir, "b.lrc")
-	cur := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	cur := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "lrc_path": a, "lrc_name": "a.lrc", "edited_at": float64(100),
 	}}}
-	next := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	next := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "lrc_path": b, "lrc_name": "b.lrc",
 	}}}
 
 	mergeScanForTest(cur, next, 200, nil, nil)
-	if got := core.Str(next["tracks"].(core.Obj)["x"].(core.Obj)["lrc_path"]); got != b {
+	if got := core.Str(next["tracks"].(map[string]any)["x"].(map[string]any)["lrc_path"]); got != b {
 		t.Fatalf("当前记录未被编辑时扫描发现的新歌词应保留，got=%s", got)
 	}
 }
@@ -73,15 +73,15 @@ func TestMergeScanUsesPrecomputedPathState(t *testing.T) {
 	dir := t.TempDir()
 	a := writeTestLRC(t, dir, "a.lrc")
 	missing := filepath.Join(dir, "missing.lrc")
-	cur := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	cur := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "lrc_path": missing, "edited_at": float64(300),
 	}}}
-	next := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	next := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "lrc_path": a, "lrc_name": "a.lrc",
 	}}}
 
 	mergeScanForTest(cur, next, 200, map[string]bool{missing: true, a: true}, nil)
-	if got := core.Str(next["tracks"].(core.Obj)["x"].(core.Obj)["lrc_path"]); got != missing {
+	if got := core.Str(next["tracks"].(map[string]any)["x"].(map[string]any)["lrc_path"]); got != missing {
 		t.Fatalf("预查表认为当前路径存在时应保留当前路径，got=%s", got)
 	}
 }
@@ -91,15 +91,15 @@ func TestMergeScanDropsMissingCurrentLRC(t *testing.T) {
 	dir := t.TempDir()
 	a := writeTestLRC(t, dir, "a.lrc")
 	missing := filepath.Join(dir, "missing.lrc")
-	cur := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	cur := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "lrc_path": missing, "edited_at": float64(300),
 	}}}
-	next := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	next := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "lrc_path": a, "lrc_name": "a.lrc",
 	}}}
 
 	mergeScanForTest(cur, next, 200, nil, nil)
-	if got := core.Str(next["tracks"].(core.Obj)["x"].(core.Obj)["lrc_path"]); got != a {
+	if got := core.Str(next["tracks"].(map[string]any)["x"].(map[string]any)["lrc_path"]); got != a {
 		t.Fatalf("当前路径文件不存在时应保留扫描路径，got=%s", got)
 	}
 }
@@ -107,26 +107,26 @@ func TestMergeScanDropsMissingCurrentLRC(t *testing.T) {
 // 预查只应 stat 路径发生变化的曲目；路径没变时合并根本不会读取预查表，
 // 全量 stat 会让增量扫描凭空多出 2N 次 NAS I/O。取消后也不能继续跑。
 func TestMergeScanKeepsConcurrentTagRefresh(t *testing.T) {
-	cur := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	cur := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "path": "/music/x.mp3", "title": "新标题", "artist": "新歌手",
 		"album_name": "新专辑", "cover_embedded_path": "/cache/new.jpg", "edited_at": float64(300),
 	}}}
-	next := core.Obj{"tracks": core.Obj{"x": core.Obj{
+	next := map[string]any{"tracks": map[string]any{"x": map[string]any{
 		"id": "x", "path": "/music/x.mp3", "title": "旧标题", "artist": "旧歌手",
 		"album_name": "旧专辑", "cover_embedded_path": "/cache/old.jpg",
 	}}}
 	mergeScanForTest(cur, next, 200, map[string]bool{}, nil)
-	got := next["tracks"].(core.Obj)["x"].(core.Obj)
+	got := next["tracks"].(map[string]any)["x"].(map[string]any)
 	if got["title"] != "新标题" || got["artist"] != "新歌手" || got["album_name"] != "新专辑" || got["cover_embedded_path"] != "/cache/new.jpg" {
 		t.Fatalf("扫描回滚了并发标签/封面复检结果：%v", got)
 	}
 }
 
 func TestMergeScanKeepsRenameAndDropsMissingOldPath(t *testing.T) {
-	cur := core.Obj{"tracks": core.Obj{"new": core.Obj{
+	cur := map[string]any{"tracks": map[string]any{"new": map[string]any{
 		"id": "new", "path": "/music/new.mp3", "name": "new.mp3", "edited_at": float64(300),
 	}}}
-	next := core.Obj{"tracks": core.Obj{"old": core.Obj{
+	next := map[string]any{"tracks": map[string]any{"old": map[string]any{
 		"id": "old", "path": "/music/old.mp3", "name": "old.mp3",
 	}}}
 	files, ok := lrcExistsFromSnapshot(cur, next, nil)
@@ -134,8 +134,8 @@ func TestMergeScanKeepsRenameAndDropsMissingOldPath(t *testing.T) {
 		t.Fatalf("改名旧路径预查结果错误：%v", files)
 	}
 	mergeScanForTest(cur, next, 200, files, nil)
-	if len(next["tracks"].(core.Obj)) != 1 || next["tracks"].(core.Obj)["new"] == nil || next["tracks"].(core.Obj)["old"] != nil {
-		t.Fatalf("并发改名后旧 ID 复活或新 ID 丢失：%v", next["tracks"].(core.Obj))
+	if len(next["tracks"].(map[string]any)) != 1 || next["tracks"].(map[string]any)["new"] == nil || next["tracks"].(map[string]any)["old"] != nil {
+		t.Fatalf("并发改名后旧 ID 复活或新 ID 丢失：%v", next["tracks"].(map[string]any))
 	}
 }
 
@@ -144,13 +144,13 @@ func TestLRCPathExistsOnlyChecksChangedPathsAndHonorsCancel(t *testing.T) {
 	same := writeTestLRC(t, dir, "same.lrc")
 	oldPath := writeTestLRC(t, dir, "old.lrc")
 	newPath := writeTestLRC(t, dir, "new.lrc")
-	snap := core.Obj{"tracks": core.Obj{
-		"same": core.Obj{"id": "same", "lrc_path": same},
-		"diff": core.Obj{"id": "diff", "lrc_path": oldPath},
+	snap := map[string]any{"tracks": map[string]any{
+		"same": map[string]any{"id": "same", "lrc_path": same},
+		"diff": map[string]any{"id": "diff", "lrc_path": oldPath},
 	}}
-	next := core.Obj{"tracks": core.Obj{
-		"same": core.Obj{"id": "same", "lrc_path": same},
-		"diff": core.Obj{"id": "diff", "lrc_path": newPath},
+	next := map[string]any{"tracks": map[string]any{
+		"same": map[string]any{"id": "same", "lrc_path": same},
+		"diff": map[string]any{"id": "diff", "lrc_path": newPath},
 	}}
 
 	files, ok := lrcExistsFromSnapshot(snap, next, nil)
@@ -171,11 +171,11 @@ func TestLRCPathExistsOnlyChecksChangedPathsAndHonorsCancel(t *testing.T) {
 
 // lrcExistsFromSnapshot 从完整快照里取当前歌词路径后交给轻量索引版本，
 // 与生产扫描在写锁外预查的做法一致。
-func lrcExistsFromSnapshot(snap core.Obj, extra core.Obj, cancelled func() bool) (map[string]bool, bool) {
-	snapTracks, _ := snap["tracks"].(core.Obj)
+func lrcExistsFromSnapshot(snap map[string]any, extra map[string]any, cancelled func() bool) (map[string]bool, bool) {
+	snapTracks, _ := snap["tracks"].(map[string]any)
 	cur := make(map[string]string, len(snapTracks))
 	for id, cv := range snapTracks {
-		if ct, ok := cv.(core.Obj); ok {
+		if ct, ok := cv.(map[string]any); ok {
 			cur[id] = core.Str(ct["lrc_path"])
 		}
 	}

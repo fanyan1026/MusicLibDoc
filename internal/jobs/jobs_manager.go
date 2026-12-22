@@ -7,11 +7,13 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -49,7 +51,7 @@ func (m *Manager) repo() library.TrackRepository {
 func jobMaxParallel() int {
 	cfg := store.LoadConfig()
 	n := 3
-	if j, ok := cfg["jobs"].(core.Obj); ok {
+	if j, ok := cfg["jobs"].(map[string]any); ok {
 		n = int(core.NumOr(j["max_parallel"], 3))
 	}
 	if n < 1 {
@@ -63,11 +65,11 @@ func jobMaxParallel() int {
 
 // newJobC 创建带稳定标题码的任务：title 仍是中文兜底，code/params 供前端
 // 按 @job/<code> 本地化动态标题（如「自动刮削（N 首）」）。
-func newJobC(title, kind, code string, params core.Obj) *Job {
+func newJobC(title, kind, code string, params model.NoteParams) *Job {
 	return Default.newJobC(title, kind, code, params)
 }
 
-func (m *Manager) newJobC(title, kind, code string, params core.Obj) *Job {
+func (m *Manager) newJobC(title, kind, code string, params model.NoteParams) *Job {
 	j := m.NewJob(title, kind)
 	j.TitleCode = code
 	j.TitleParams = core.CloneObj(params)
@@ -91,7 +93,7 @@ func (m *Manager) NewJob(title, kind string) *Job {
 	}
 	id := fmt.Sprintf("j%d%s", time.Now().UnixNano(), hex.EncodeToString(suffix[:]))
 	j := &Job{ID: id, Title: title, Kind: kind, Status: "queued", Started: time.Now(),
-		Logs: []core.Obj{}, Summary: core.Obj{}, ctx: ctx, stop: stop, finishCh: make(chan struct{})}
+		Logs: []model.JobLog{}, Summary: map[string]any{}, ctx: ctx, stop: stop, finishCh: make(chan struct{})}
 	j.owner = m
 	// 任务一进入任务表就可能被列表接口看到并立即取消；槽位归属必须在
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，
@@ -365,7 +367,7 @@ func (m *Manager) finish(j *Job) {
 			go func() {
 				// 通知失败（SMTP/Webhook 抖动）不能带崩进程，任务本身已经落盘。
 				defer store.RecoverLog("任务通知", nil)
-				notify.SendJobNotification(j.Snapshot())
+				notify.SendJobNotification(jobNoticeFromSnapshot(j.Snapshot()))
 			}()
 		}
 		if next != nil {
@@ -404,7 +406,7 @@ func (m *Manager) DropQueued(id string) {
 		}
 	}
 }
-func (m *Manager) List() (running []core.Obj, queued []core.Obj) {
+func (m *Manager) List() (running []model.JobSnapshot, queued []model.JobSnapshot) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, j := range m.Order {
@@ -431,16 +433,76 @@ func (m *Manager) List() (running []core.Obj, queued []core.Obj) {
 }
 
 // LastDoneSnapshot 返回最近一个已结束任务的快照；没有任务时返回 nil。
-func (m *Manager) LastDoneSnapshot() interface{} {
+func (m *Manager) LastDoneSnapshot() *model.JobSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.lastDone == nil {
 		return nil
 	}
-	return m.lastDone.Snapshot()
+	snap := m.lastDone.Snapshot()
+	return &snap
 }
 func (m *Manager) Get(id string) *Job {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.Jobs[id]
+}
+
+// jobNoticeFromSnapshot 把任务快照转换为通知域的输入。
+// 任务摘要保留给前端的历史字段形态在这里统一读取，notify 包只接收明确字段。
+func jobNoticeFromSnapshot(snap model.JobSnapshot) *notify.JobNotice {
+	sum := snap.Summary
+	s := notify.JobSummary{
+		Scope:              core.Str(sum["scope"]),
+		Downloaded:         int(core.NumOr(sum["downloaded"], 0)),
+		AxisDownloaded:     int(core.NumOr(sum["axis_downloaded"], 0)),
+		Fixed:              int(core.NumOr(sum["fixed"], 0)),
+		Formatted:          int(core.NumOr(sum["formatted"], 0)),
+		Tagged:             int(core.NumOr(sum["tagged"], 0)),
+		Covers:             int(core.NumOr(sum["covers"], 0)),
+		AlbumResolved:      int(core.NumOr(sum["album_resolved"], 0)),
+		AlbumFailed:        int(core.NumOr(sum["album_failed"], 0)),
+		SaveFailed:         int(core.NumOr(sum["save_failed"], 0)),
+		DownloadFailed:     int(core.NumOr(sum["download_failed"], 0)),
+		FailedCount:        snapshotListCount(sum["failed"]),
+		FirstFailureReason: snapshotFirstFailureReason(sum["failed"]),
+		Error:              core.Str(sum["error"]),
+	}
+	if b, ok := sum["dry_run"].(bool); ok {
+		s.DryRun = b
+	}
+	return &notify.JobNotice{
+		Status:  snap.Status,
+		Kind:    snap.Kind,
+		Title:   snap.Title,
+		Summary: s,
+	}
+}
+
+// snapshotListCount 读取任务摘要里的失败明细（[]map[string]any 或 []interface{}，
+// 历史快照两种都出现过）。
+func snapshotListCount(v interface{}) int {
+	switch x := v.(type) {
+	case []map[string]any:
+		return len(x)
+	case []interface{}:
+		return len(x)
+	}
+	return 0
+}
+
+func snapshotFirstFailureReason(v interface{}) string {
+	switch x := v.(type) {
+	case []map[string]any:
+		if len(x) > 0 {
+			return strings.TrimSpace(core.Str(x[0]["reason"]))
+		}
+	case []interface{}:
+		if len(x) > 0 {
+			if o, ok := x[0].(map[string]any); ok {
+				return strings.TrimSpace(core.Str(o["reason"]))
+			}
+		}
+	}
+	return ""
 }

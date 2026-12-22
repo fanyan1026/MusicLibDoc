@@ -57,11 +57,11 @@ func TestDeclaredDurationMP3TLEN(t *testing.T) {
 }
 
 func TestCheckIntegrityForIngestMissingFFmpegWarns(t *testing.T) {
-	org := core.Obj{
+	org := map[string]any{
 		"verify_integrity": true,
 		"ffmpeg_path":      filepath.Join(t.TempDir(), "no-such-ffmpeg"),
 	}
-	ok, issue, warning := CheckIntegrityForIngestDetail(org, "missing.flac")
+	ok, issue, warning := CheckIntegrityForIngestDetail(integrityConfigFromOrg(org), "missing.flac")
 	if !ok || issue.Text != "" {
 		t.Fatalf("手动入库缺 ffmpeg 时应降级放行，实际 ok=%v issue=%+v", ok, issue)
 	}

@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestFixStageSkipsWhenLocalFixOff(t *testing.T) {
 	useTempStore(t)
-	a := &autoRun{req: core.Obj{}, cfg: core.Obj{}, doLocalFix: false}
+	a := &autoRun{req: AutoRequest{}, cfg: map[string]any{}, doLocalFix: false}
 	if !a.fixStage() {
 		t.Fatalf("关掉本地修复时应直接进入后续阶段（返回 true）")
 	}
@@ -21,30 +22,30 @@ func TestFixStageSkipsWhenLocalFixOff(t *testing.T) {
 func TestFixSourceDryRunUsesScopedSnapshot(t *testing.T) {
 	useTempStore(t)
 	a := &autoRun{
-		req: core.Obj{"ids": []string{"t1", "t3"}}, cfg: core.Obj{}, dryRun: true,
+		req: AutoRequest{IDs: []string{"t1", "t3"}}, cfg: map[string]any{}, dryRun: true,
 		scoped: true, trackIDs: []string{"t1", "t3"},
-		source: []core.Obj{{"id": "t1"}, {"id": "t2"}, {"id": "t3"}},
+		source: []model.Track{{ID: "t1"}, {ID: "t2"}, {ID: "t3"}},
 	}
 	got := a.fixSource()
 	if len(got) != 2 {
 		t.Fatalf("预检 + 指定范围应只留范围内的曲目：%d", len(got))
 	}
-	if got[0]["id"] != "t1" || got[1]["id"] != "t3" {
+	if got[0].ID != "t1" || got[1].ID != "t3" {
 		t.Fatalf("保留的曲目不对：%v", got)
 	}
 }
 
 func TestFixTargetsSkipsTracksWithoutActions(t *testing.T) {
 	useTempStore(t)
-	a := &autoRun{req: core.Obj{}, cfg: core.Obj{}}
-	if targets := a.fixTargets([]core.Obj{{"id": "t1"}, {"id": "t2"}}); len(targets) != 0 {
+	a := &autoRun{req: AutoRequest{}, cfg: map[string]any{}}
+	if targets := a.fixTargets([]model.Track{{ID: "t1"}, {ID: "t2"}}); len(targets) != 0 {
 		t.Fatalf("没有可修复动作时不该产出目标：%v", targets)
 	}
 }
 
 func TestFlushFixEmptyBatchIsNoop(t *testing.T) {
 	useTempStore(t)
-	a := &autoRun{req: core.Obj{}, cfg: core.Obj{}}
+	a := &autoRun{req: AutoRequest{}, cfg: map[string]any{}}
 	a.flushFix(&fixBatch{})
 	if a.fixed != 0 || a.saveFailed != 0 {
 		t.Fatalf("空批次不该改计数：fixed=%d saveFailed=%d", a.fixed, a.saveFailed)
@@ -53,15 +54,15 @@ func TestFlushFixEmptyBatchIsNoop(t *testing.T) {
 
 func TestCancelKeepsCompletedCounts(t *testing.T) {
 	useTempStore(t)
-	j := newJobC("自动刮削（3 首）", "auto", "auto_scrape_job", core.Obj{"n": 3})
+	j := newJobC("自动刮削（3 首）", "auto", "auto_scrape_job", map[string]any{"n": 3})
 	a := &autoRun{
-		req: core.Obj{}, cfg: core.Obj{}, j: j,
-		source: []core.Obj{{"id": "t1"}, {"id": "t2"}, {"id": "t3"}},
+		req: AutoRequest{}, cfg: map[string]any{}, j: j,
+		source: []model.Track{{ID: "t1"}, {ID: "t2"}, {ID: "t3"}},
 		got:    2, fixed: 1,
 	}
 	a.cancel()
 	view := j.Snapshot()
-	sum, _ := view["summary"].(core.Obj)
+	sum := view.Summary
 	if sum == nil {
 		t.Fatalf("取消后应写入摘要：%v", view)
 	}
@@ -127,20 +128,20 @@ func TestDoneMsgAndCode(t *testing.T) {
 // finish 要同时写摘要与完成阶段的 code/参数，自动刮削汇报与前端本地化都依赖它。
 func TestFinishWritesSummaryAndDoneStage(t *testing.T) {
 	useTempStore(t)
-	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", core.Obj{"n": 2})
+	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", map[string]any{"n": 2})
 	a := &autoRun{
-		j: j, req: core.Obj{}, cfg: core.Obj{},
+		j: j, req: AutoRequest{}, cfg: map[string]any{},
 		scoped: true, trackIDs: []string{"t1", "t2"},
-		source: []core.Obj{{"id": "t1"}, {"id": "t2"}, {"id": "t3"}},
+		source: []model.Track{{ID: "t1"}, {ID: "t2"}, {ID: "t3"}},
 		got:    1, axisGot: 1, saveFailed: 1,
 	}
 	a.finish()
 
 	view := j.Snapshot()
-	if core.Str(view["status"]) != "done" {
-		t.Fatalf("收尾后状态应为 done：%v", view["status"])
+	if view.Status != "done" {
+		t.Fatalf("收尾后状态应为 done：%v", view.Status)
 	}
-	sum, _ := view["summary"].(core.Obj)
+	sum := view.Summary
 	if sum == nil {
 		t.Fatalf("收尾必须写摘要：%v", view)
 	}
@@ -155,10 +156,10 @@ func TestFinishWritesSummaryAndDoneStage(t *testing.T) {
 		t.Fatalf("摘要应带上本轮试过的曲目 id：%v", sum["scope_ids"])
 	}
 
-	if core.Str(view["message_code"]) != "auto_all_done" {
-		t.Fatalf("完成阶段的 message code 不对：%v", view["message_code"])
+	if view.MessageCode != "auto_all_done" {
+		t.Fatalf("完成阶段的 message code 不对：%v", view.MessageCode)
 	}
-	params, _ := view["message_params"].(core.Obj)
+	params := view.MessageParams
 	if params == nil {
 		t.Fatalf("完成阶段应带参数：%v", view)
 	}

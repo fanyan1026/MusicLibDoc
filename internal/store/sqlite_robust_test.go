@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -37,7 +36,7 @@ func TestSqliteOpenFailureIsNotCorrupt(t *testing.T) {
 func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	dir := t.TempDir()
 	r := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	db := model.LibraryFromObj(core.Obj{"updated": 1, "tracks": core.Obj{"t1": core.Obj{"id": "t1", "path": "/m/a.flac"}}})
+	db := model.LibraryFromObj(map[string]any{"updated": 1, "tracks": map[string]any{"t1": map[string]any{"id": "t1", "path": "/m/a.flac"}}})
 	if err := r.Save(nil, db); err != nil {
 		t.Fatalf("首次保存失败：%v", err)
 	}
@@ -50,7 +49,7 @@ func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	if r.ready.Load() {
 		t.Fatal("备份坏库后 ready 必须重置，保证新库重新建表")
 	}
-	db2 := model.LibraryFromObj(core.Obj{"updated": 2, "tracks": core.Obj{"t2": core.Obj{"id": "t2", "path": "/m/b.flac"}}})
+	db2 := model.LibraryFromObj(map[string]any{"updated": 2, "tracks": map[string]any{"t2": map[string]any{"id": "t2", "path": "/m/b.flac"}}})
 	if err := r.Save(nil, db2); err != nil {
 		t.Fatalf("新建空库保存失败（表没重建）：%v", err)
 	}

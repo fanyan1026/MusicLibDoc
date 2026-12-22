@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -345,22 +346,29 @@ func resolvePy(cfg Obj, artist, albumHint string, trackCount int, localTitles []
 
 // ---------- 库 ----------
 
-// BuildAlbumNameMeta 组装专辑匹配结果：曲目列表缺失时按 album_meta_id 回查详情。
-func BuildAlbumNameMeta(body core.Obj) core.Obj {
-	source := core.OrDefault(core.Str(body["source"]), "手动")
-	pid := core.Str(body["album_meta_id"])
-	if pid == "" {
-		pid = core.Str(body["id"])
-	}
-	var songs []interface{}
-	if v, ok := body["songs"].([]interface{}); ok {
-		songs = v
-	}
-	var songsMeta []interface{}
-	if v, ok := body["songs_meta"].([]interface{}); ok {
-		songsMeta = v
-	}
-	tracksTotal := core.NumOr(body["tracks_total"], 0)
+// AlbumNameInput 是手动匹配专辑名称时提交的字段。
+// 平台 ID 的优先级（album_meta_id 优先于 id）由 HTTP 传输层解析，
+// 这里只接收已经归一好的匹配参数。
+type AlbumNameInput struct {
+	Name        string
+	Artist      string
+	Source      string
+	PlatformID  string
+	Year        float64
+	TracksTotal float64
+	Score       *float64
+	TitleRate   float64
+	Songs       []any
+	SongsMeta   []any
+}
+
+// BuildAlbumNameMeta 组装专辑匹配结果：曲目列表缺失时按平台 ID 回查详情。
+func BuildAlbumNameMeta(in AlbumNameInput) model.AlbumMetaFields {
+	source := core.OrDefault(in.Source, "手动")
+	pid := in.PlatformID
+	songs := in.Songs
+	songsMeta := in.SongsMeta
+	tracksTotal := in.TracksTotal
 	if pid != "" && len(songs) == 0 {
 		if det := AlbumDetailFor(store.LoadConfig(), source, pid); det != nil {
 			songs = core.ToAnySlice(det.Songs)
@@ -370,10 +378,14 @@ func BuildAlbumNameMeta(body core.Obj) core.Obj {
 			}
 		}
 	}
-	return core.Obj{"name": core.Str(body["name"]), "artist": core.Str(body["artist"]),
-		"year": core.NumOr(body["year"], 0), "source": source, "id": pid,
+	score := 100.0
+	if in.Score != nil {
+		score = *in.Score
+	}
+	return model.AlbumMetaFields{"name": in.Name, "artist": in.Artist,
+		"year": in.Year, "source": source, "id": pid,
 		"tracks_total": tracksTotal, "songs": songs, "songs_meta": songsMeta,
-		"score": core.NumOr(body["score"], 100), "title_rate": core.NumOr(body["title_rate"], 0),
+		"score": score, "title_rate": in.TitleRate,
 		"version_diff": 0, "checked": time.Now().Unix(),
 		"manual": true, "state": "auto"}
 }

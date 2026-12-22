@@ -12,17 +12,16 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
-func writeSingleTrackFixture(t *testing.T, id string, withLrc bool) core.Obj {
+func writeSingleTrackFixture(t *testing.T, id string, withLrc bool) map[string]any {
 	t.Helper()
 	dir := t.TempDir()
 	audio := filepath.Join(dir, id+".mp3")
 	if err := os.WriteFile(audio, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rec := core.Obj{"id": id, "name": "歌", "path": audio}
+	rec := map[string]any{"id": id, "name": "歌", "path": audio}
 	if withLrc {
 		lrc := filepath.Join(dir, id+".lrc")
 		if err := os.WriteFile(lrc, []byte("[00:01.00]一句\n"), 0o644); err != nil {
@@ -30,8 +29,8 @@ func writeSingleTrackFixture(t *testing.T, id string, withLrc bool) core.Obj {
 		}
 		rec["lrc_path"] = lrc
 	}
-	useTempConfig(t, core.Obj{"music_dirs": []interface{}{dir}})
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	useTempConfig(t, map[string]any{"music_dirs": []interface{}{dir}})
+	if err := appSaveTracks([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	return rec
@@ -46,9 +45,11 @@ func TestFlagTrackRejectsUnknownTrackAndFlag(t *testing.T) {
 		t.Fatalf("不存在的曲目应返回 ErrTrackNotFound，实际 ok=%v err=%v", ok, err)
 	}
 
-	// 未知标记：不落盘，返回 flag_unknown。
-	if _, code, _, _, ok, err := s.FlagTrack("t-once", "bogus", true, false); ok || err != nil || code != "flag_unknown" {
+	// 未知标记：不落盘，返回 flag_unknown，并把标记名放进结构化参数。
+	if _, code, _, params, ok, err := s.FlagTrack("t-once", "bogus", true, false); ok || err != nil || code != "flag_unknown" {
 		t.Fatalf("未知标记应被拒绝，实际 ok=%v code=%q err=%v", ok, code, err)
+	} else if params.Name != "bogus" || params.Empty() {
+		t.Fatalf("未知标记参数应带 name=bogus，实际 %+v", params)
 	}
 }
 
@@ -63,7 +64,7 @@ func TestFlagTrackRejectsFlagsNeedingLyrics(t *testing.T) {
 			t.Fatalf("%s 无歌词应被拒绝，实际 ok=%v code=%q err=%v", flag, ok, code, err)
 		}
 	}
-	if manual := fix.ManualOf(library.Tracks.Get("t-nolrc")); manual["notbilingual"] == true || manual["perfect"] == true {
+	if manual := fix.ManualOf(appTrackObj("t-nolrc")); manual["notbilingual"] == true || manual["perfect"] == true {
 		t.Fatalf("被拒绝的标记不该落进曲库：%v", manual)
 	}
 }
@@ -75,7 +76,7 @@ func TestFlagTrackDryRunKeepsDiskClean(t *testing.T) {
 	if _, _, _, _, ok, err := s.FlagTrack("t-dry", "notbilingual", true, true); !ok || err != nil {
 		t.Fatalf("预检应成功，实际 ok=%v err=%v", ok, err)
 	}
-	if manual := fix.ManualOf(library.Tracks.Get("t-dry")); manual["notbilingual"] == true {
+	if manual := fix.ManualOf(appTrackObj("t-dry")); manual["notbilingual"] == true {
 		t.Fatalf("预检不该落盘：%v", manual)
 	}
 
@@ -83,7 +84,7 @@ func TestFlagTrackDryRunKeepsDiskClean(t *testing.T) {
 	if _, _, _, _, ok, err := s.FlagTrack("t-dry", "notbilingual", true, false); !ok || err != nil {
 		t.Fatalf("真跑应成功，实际 ok=%v err=%v", ok, err)
 	}
-	manual := fix.ManualOf(library.Tracks.Get("t-dry"))
+	manual := fix.ManualOf(appTrackObj("t-dry"))
 	if manual["notbilingual"] != true || manual["notbilingual_sig"] == "" {
 		t.Fatalf("标记没落盘或缺歌词指纹：%v", manual)
 	}
@@ -92,8 +93,8 @@ func TestFlagTrackDryRunKeepsDiskClean(t *testing.T) {
 func TestFlagTrackClearRemovesManualMarks(t *testing.T) {
 	base := writeSingleTrackFixture(t, "t-flagclear", true)
 	rec := core.CopyObj(base)
-	rec["manual"] = core.Obj{"perfect": true, "instrumental": true, "notbilingual": true}
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	rec["manual"] = map[string]any{"perfect": true, "instrumental": true, "notbilingual": true}
+	if err := appSaveTracks([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("写入带标记的曲目失败：%v", err)
 	}
 	s := New()
@@ -103,7 +104,7 @@ func TestFlagTrackClearRemovesManualMarks(t *testing.T) {
 			t.Fatalf("取消 %s 应成功，实际 ok=%v err=%v", flag, ok, err)
 		}
 	}
-	manual := fix.ManualOf(library.Tracks.Get("t-flagclear"))
+	manual := fix.ManualOf(appTrackObj("t-flagclear"))
 	if manual["perfect"] == true || manual["notbilingual"] == true {
 		t.Fatalf("取消标记没落盘：%v", manual)
 	}

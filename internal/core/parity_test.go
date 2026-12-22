@@ -79,7 +79,7 @@ func TestParityScore(t *testing.T) {
 		track := m["track"].(map[string]interface{})
 		c := core.Candidate{Source: core.Str(cm["source"]), ID: core.Str(cm["id"]), Title: core.Str(cm["title"]),
 			Artist: core.Str(cm["artist"]), Album: core.Str(cm["album"]), Duration: core.NumOr(cm["duration"], 0)}
-		got := core.ScoreCandidatePy(core.Obj(track), &c)
+		got := core.ScoreCandidatePy(map[string]any(track), &c)
 		if !near(got, core.NumOr(m["expect"], 0)) {
 			t.Errorf("score[%d] got %.2f want %.2f", i, got, core.NumOr(m["expect"], 0))
 		}
@@ -119,12 +119,12 @@ func TestParityOverlap(t *testing.T) {
 	}
 }
 
-func objList(v interface{}) []core.Obj {
-	var out []core.Obj
+func objList(v interface{}) []map[string]any {
+	var out []map[string]any
 	if list, ok := v.([]interface{}); ok {
 		for _, x := range list {
 			if m, ok := x.(map[string]interface{}); ok {
-				out = append(out, core.Obj(m))
+				out = append(out, map[string]any(m))
 			}
 		}
 	}
@@ -136,7 +136,7 @@ func TestParitySlotMap(t *testing.T) {
 	for i, item := range d["slot_map"].([]interface{}) {
 		m := item.(map[string]interface{})
 		tracks := objList(m["tracks"])
-		meta := core.Obj(m["meta"].(map[string]interface{}))
+		meta := map[string]any(m["meta"].(map[string]interface{}))
 		got, kind := albummeta.TrackSlotMap(tracks, meta)
 		if kind != core.Str(m["kind"]) {
 			t.Errorf("slot_map[%d] kind got %q want %q", i, kind, core.Str(m["kind"]))

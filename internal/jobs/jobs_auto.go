@@ -17,8 +17,8 @@ import (
 
 type autoRun struct {
 	j        *Job
-	req      core.Obj
-	cfg      core.Obj
+	req      AutoRequest
+	cfg      map[string]any
 	cfgDone  func()
 	lyricOpt core.LyricWriteOptions
 
@@ -37,7 +37,7 @@ type autoRun struct {
 	ownedPaths map[string]bool
 	ownedErr   error
 
-	source      []core.Obj
+	source      []model.Track
 	snap        *model.Library
 	scanStarted int64
 
@@ -57,19 +57,19 @@ type autoRun struct {
 	slotsReleased atomic.Bool
 }
 
-func newAutoRun(j *Job, req core.Obj) *autoRun {
+func newAutoRun(j *Job, req AutoRequest) *autoRun {
 	a := &autoRun{
 		j:              j,
 		req:            req,
-		full:           boolReq(req, "full", false),
-		albumIDs:       parseStringList(req["album_ids"]),
-		trackIDs:       parseStringList(req["ids"]),
-		dryRun:         boolReq(req, "dry_run", false),
-		doDownload:     boolReq(req, "download", true),
-		doLocalFix:     boolReq(req, "local_fix", true),
-		doTagFix:       boolReq(req, "tag_fix", store.CfgBool(store.LoadConfig(), "tag_write")),
-		doAlbumMatch:   boolReq(req, "album_match", true),
-		doInstrumental: boolReq(req, "instrumental", true),
+		full:           req.Full,
+		albumIDs:       req.AlbumIDs,
+		trackIDs:       req.IDs,
+		dryRun:         req.DryRun,
+		doDownload:     boolOptionValue(req.Download, true),
+		doLocalFix:     boolOptionValue(req.LocalFix, true),
+		doTagFix:       boolOptionValue(req.TagFix, store.CfgBool(store.LoadConfig(), "tag_write")),
+		doAlbumMatch:   boolOptionValue(req.AlbumMatch, true),
+		doInstrumental: boolOptionValue(req.Instrumental, true),
 	}
 	a.scoped = len(a.albumIDs) > 0 || len(a.trackIDs) > 0
 	return a
@@ -98,18 +98,26 @@ func (a *autoRun) prepare() {
 		// 以前这里返回空集合，护栏静默失效，整理好的目录会被按标签重排冲掉。
 		Logf("WARN", "Intake ledger unavailable; skipping all automatic renames: "+a.ownedErr.Error())
 	}
-	a.lyricOpt = core.LyricOptionsFromReq(a.req)
+	a.lyricOpt = core.LyricOptionsFromFields(a.req.Zh, a.req.ZhConvert, a.req.Bi, a.req.FillMeta)
 	a.cfg["bi"] = a.lyricOpt.Bi
-	if _, ok := a.req["fill_meta"].(bool); !ok {
+	if a.req.FillMeta == nil {
 		a.lyricOpt.FillMeta = true
 	}
 }
 
-func (a *autoRun) inScope(t core.Obj) bool {
-	if len(a.albumIDs) > 0 && core.Contains(a.albumIDs, core.Str(t["album_id"])) {
+func (a *autoRun) inScope(t map[string]any) bool {
+	return a.inScopeIDs(core.Str(t["album_id"]), core.Str(t["id"]))
+}
+
+func (a *autoRun) inScopeTrack(t model.Track) bool {
+	return a.inScopeIDs(t.AlbumID, t.ID)
+}
+
+func (a *autoRun) inScopeIDs(albumID, id string) bool {
+	if len(a.albumIDs) > 0 && core.Contains(a.albumIDs, albumID) {
 		return true
 	}
-	if len(a.trackIDs) > 0 && core.Contains(a.trackIDs, core.Str(t["id"])) {
+	if len(a.trackIDs) > 0 && core.Contains(a.trackIDs, id) {
 		return true
 	}
 	return len(a.albumIDs) == 0 && len(a.trackIDs) == 0
@@ -122,11 +130,11 @@ func (a *autoRun) refreshSource() {
 	if a.dryRun {
 		return
 	}
-	fresh := a.j.tracks().List()
+	fresh := a.j.tracks().ListTracks()
 	if a.scoped {
-		keep := make([]core.Obj, 0, len(fresh))
+		keep := make([]model.Track, 0, len(fresh))
 		for _, t := range fresh {
-			if a.inScope(t) {
+			if a.inScopeTrack(t) {
 				keep = append(keep, t)
 			}
 		}
@@ -136,23 +144,26 @@ func (a *autoRun) refreshSource() {
 	a.source = fresh
 }
 
-func (a *autoRun) getRec(id string) core.Obj {
+func (a *autoRun) getRec(id string) map[string]any {
 	if !a.dryRun {
 		// 非预检模式只读当前曲库。改名/换路径后不能再用进入任务时的旧的
 		// tmap，否则后续「统一格式」「标签」会按旧 ID/旧路径操作。
-		return a.j.tracks().Get(id)
+		if t, ok := a.j.tracks().GetTrack(id); ok {
+			return t.Obj()
+		}
+		return nil
 	}
 	if t, ok := a.recordMap()[id]; ok {
-		return t
+		return t.Obj()
 	}
 	return nil
 }
 
 // recordMap 是进入任务时的曲目索引，只有预检模式会用到。
-func (a *autoRun) recordMap() map[string]core.Obj {
-	m := make(map[string]core.Obj, len(a.source))
+func (a *autoRun) recordMap() map[string]model.Track {
+	m := make(map[string]model.Track, len(a.source))
 	for _, t := range a.source {
-		m[core.Str(t["id"])] = t
+		m[t.ID] = t
 	}
 	return m
 }
@@ -163,11 +174,11 @@ func (a *autoRun) stopped() bool { return a.j.Cancelled() }
 func (a *autoRun) cancel() {
 	scopeTracks := 0
 	for _, t := range a.source {
-		if a.inScope(t) {
+		if a.inScopeTrack(t) {
 			scopeTracks++
 		}
 	}
-	a.j.SetSummary(core.Obj{
+	a.j.SetSummary(map[string]any{
 		"tracks": scopeTracks, "downloaded": a.got, "axis_downloaded": a.axisGot,
 		"planned_download": a.plannedDownload, "fixed": a.fixed, "formatted": a.formatted,
 		"instrumental": a.instrumentalDone, "album_resolved": a.albumResolved,
@@ -176,7 +187,7 @@ func (a *autoRun) cancel() {
 		"save_failed":     a.saveFailed, "dry_run": a.dryRun, "cancelled": true,
 	})
 	a.j.EmitEvent(EventStage, "auto_cancelled", "自动整理已取消",
-		core.Obj{"tracks": scopeTracks, "lyrics": a.got, "fixed": a.fixed, "formatted": a.formatted})
+		map[string]any{"tracks": scopeTracks, "lyrics": a.got, "fixed": a.fixed, "formatted": a.formatted})
 	a.releaseSlots()
 	a.j.SetStatus("cancelled")
 }

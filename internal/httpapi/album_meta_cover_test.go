@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 )
 
@@ -33,7 +32,7 @@ func coverPNGDataURL(t *testing.T) string {
 }
 
 func TestAlbumMetaUpdatesOnlyRecordsRealChanges(t *testing.T) {
-	track := core.Obj{
+	track := map[string]any{
 		"album":            "旧专辑",
 		"album_artist_tag": "旧艺人",
 		"title":            "曲名",
@@ -64,14 +63,14 @@ func TestAlbumMetaUpdatesOnlyRecordsRealChanges(t *testing.T) {
 }
 
 func TestAlbumMetaUpdatesOverrideFields(t *testing.T) {
-	track := core.Obj{
+	track := map[string]any{
 		"album":            "旧专辑",
 		"album_artist_tag": "旧艺人",
 		"title":            "旧曲名",
 		"artist":           "旧歌手",
 		"track_no":         "1",
 	}
-	ov := core.Obj{
+	ov := map[string]any{
 		"title":        "新曲名",
 		"artist":       "新歌手",
 		"album":        "新专辑",
@@ -103,7 +102,7 @@ func TestAlbumMetaUpdatesOverrideFields(t *testing.T) {
 	}
 
 	// 覆盖值与库里相同：不算改动，也不能置位。
-	updates, cover, ovAlbum, ovArtist, _ = albumMetaUpdates(track, core.Obj{"album": "旧专辑"}, true, albumMetaEditReq{})
+	updates, cover, ovAlbum, ovArtist, _ = albumMetaUpdates(track, map[string]any{"album": "旧专辑"}, true, albumMetaEditReq{})
 	if len(updates) != 0 || cover != nil || ovAlbum || ovArtist {
 		t.Fatalf("同值 override 不该产生改动：%+v cover=%v ov=%v/%v", updates, cover, ovAlbum, ovArtist)
 	}

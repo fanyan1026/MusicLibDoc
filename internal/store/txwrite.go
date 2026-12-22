@@ -57,7 +57,7 @@ func withTxResult(err error, restored, deleted bool) error {
 	if !ok {
 		return err
 	}
-	params := core.Obj{}
+	params := map[string]any{}
 	for k, v := range de.Params {
 		params[k] = v
 	}

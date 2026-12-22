@@ -3,11 +3,13 @@ package httpapi
 // 单张专辑整理：把一个专辑目录按模板搬到位，并返回逐曲目的处理结果。
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -34,11 +36,12 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		deleteSource = v
 	}
 	overwrite, _ := body["overwrite"].(bool)
+	cmdCfg, integrityCfg := organizeOneConfigFromStore(store.LoadConfig())
 	res, fail := app.ApplyOrganizeOne(app.OrganizeOneCommand{
 		Src: strings.TrimSpace(core.Str(body["src"])), Dst: strings.TrimSpace(core.Str(body["dst"])),
-		DeleteSource: deleteSource, Overwrite: overwrite, Cfg: store.LoadConfig(),
-		CheckIntegrity: func(org core.Obj, src string) app.IngestIntegrityResult {
-			ok, issue, warning := jobs.CheckIntegrityForIngestDetail(org, src)
+		DeleteSource: deleteSource, Overwrite: overwrite, Config: cmdCfg,
+		CheckIntegrity: func(src string) app.IngestIntegrityResult {
+			ok, issue, warning := jobs.CheckIntegrityForIngestDetail(integrityCfg, src)
 			out := app.IngestIntegrityResult{OK: ok, Code: issue.API, Msg: issue.Text, Params: issue.Payload()}
 			if warning != nil {
 				out.Warning = &app.IngestIntegrityWarning{Text: warning.Text, Code: warning.Code, Params: warning.Params}
@@ -51,20 +54,56 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
 		return
 	}
-	resp := outcomeResponse(res.Outcome)
-	resp["dst"] = res.Dst
-	resp["sidecars"] = len(res.Outcome.Sidecars)
+	resp := organizeOneResponse{
+		OutcomeReply: outcomeResponse(res.Outcome),
+		Dst:          res.Dst, Sidecars: len(res.Outcome.Sidecars),
+	}
 	if res.Outcome.Status == organize.ExecPlaced {
-		resp["ledger_warning"] = res.LedgerWarning
-		resp["ledger_warning_code"] = res.LedgerWarningCode
-		if len(res.LedgerWarningParams) > 0 {
-			resp["ledger_warning_params"] = res.LedgerWarningParams
-		}
-		resp["integrity_warning"] = res.IntegrityWarning
-		resp["integrity_warning_code"] = res.IntegrityWarningCode
-		if len(res.IntegrityWarnParams) > 0 {
-			resp["integrity_warning_params"] = res.IntegrityWarnParams
-		}
+		resp.LedgerWarning = stringPointer(res.LedgerWarning)
+		resp.LedgerWarningCode = stringPointer(res.LedgerWarningCode)
+		resp.LedgerWarningParams = rawParamsJSON(res.LedgerWarningParams)
+		resp.IntegrityWarning = stringPointer(res.IntegrityWarning)
+		resp.IntegrityWarningCode = stringPointer(res.IntegrityWarningCode)
+		resp.IntegrityWarningParams = rawParamsJSON(res.IntegrityWarnParams)
 	}
 	WriteJSON(w, 200, resp)
+}
+
+type organizeOneResponse struct {
+	app.OutcomeReply
+	Dst                    string          `json:"dst"`
+	Sidecars               int             `json:"sidecars"`
+	LedgerWarning          *string         `json:"ledger_warning,omitempty"`
+	LedgerWarningCode      *string         `json:"ledger_warning_code,omitempty"`
+	LedgerWarningParams    json.RawMessage `json:"ledger_warning_params,omitempty"`
+	IntegrityWarning       *string         `json:"integrity_warning,omitempty"`
+	IntegrityWarningCode   *string         `json:"integrity_warning_code,omitempty"`
+	IntegrityWarningParams json.RawMessage `json:"integrity_warning_params,omitempty"`
+}
+
+func stringPointer(s string) *string { return &s }
+
+func rawParamsJSON(params any) json.RawMessage {
+	raw, err := json.Marshal(params)
+	if err != nil || len(raw) == 0 || string(raw) == "{}" || string(raw) == "null" {
+		return nil
+	}
+	return raw
+}
+
+// organizeOneConfigFromStore 从整库配置提取手动入库需要的目录与完整性设置。
+func organizeOneConfigFromStore(cfg store.Obj) (app.OrganizeOneConfig, intake.IntegrityConfig) {
+	org, _ := cfg["organize"].(map[string]any)
+	var verify *bool
+	if v, ok := org["verify_integrity"].(bool); ok {
+		verify = &v
+	}
+	return app.OrganizeOneConfig{
+		Root:      strings.TrimSpace(core.Str(org["root"])),
+		Inbox:     strings.TrimSpace(core.Str(org["inbox"])),
+		MusicDirs: store.MusicDirs(cfg),
+	}, intake.IntegrityConfig{
+		Verify:     verify,
+		FFmpegPath: core.Str(org["ffmpeg_path"]),
+	}
 }

@@ -15,7 +15,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -24,7 +23,7 @@ import (
 func stubLibrary(t *testing.T) {
 	t.Helper()
 	old := store.LibraryBuilder
-	store.LibraryBuilder = func() core.Obj { return core.Obj{} }
+	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload{} }
 	store.LibraryCache().Reset()
 	t.Cleanup(func() {
 		store.LibraryBuilder = old

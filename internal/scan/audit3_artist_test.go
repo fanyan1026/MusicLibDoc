@@ -1,6 +1,8 @@
 package scan
 
-import "testing"
+import (
+	"testing"
+)
 
 func albumTracksForTest(n int, artist string) []Obj {
 	out := make([]Obj, 0, n)

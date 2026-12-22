@@ -13,6 +13,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -22,7 +23,7 @@ import (
 var libraryStatsCache struct {
 	mu  sync.Mutex
 	key string
-	out core.Obj
+	out map[string]any
 }
 
 func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
@@ -45,16 +46,17 @@ func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, out)
 }
 
-func libraryStatsCacheKey(cfg core.Obj) string {
+func libraryStatsCacheKey(cfg map[string]any) string {
 	raw, _ := json.Marshal(cfg)
 	return fmt.Sprintf("%d:%s:%d", store.DataVersion(), core.Md5Hex(raw), organize.RegionCacheVersion())
 }
 
 // regionClassifier 构建「曲目歌手 -> 标准地区类别」的分类函数。
-func regionClassifier(cfg core.Obj) func(artist string) string {
-	m, def, _ := organize.RegionMapFromConfig(cfg)
+func regionClassifier(cfg map[string]any) func(artist string) string {
+	rc := organize.ConfigFrom(cfg).Regions
+	m, def := rc.CountryMap, rc.Default
 	dirToCat := map[string]string{}
-	for cat, dir := range organize.CategoryDirsFromConfig(cfg) {
+	for cat, dir := range rc.Dirs {
 		if d := strings.TrimSpace(dir); d != "" {
 			dirToCat[d] = cat
 		}
@@ -71,9 +73,9 @@ func regionClassifier(cfg core.Obj) func(artist string) string {
 	}
 	def = norm(def)
 	if def == "" {
-		def = norm(organize.ImplicitOtherFallback(cfg))
+		def = norm(rc.ImplicitOtherFallback())
 	}
-	manual := organize.ManualRegionsFromConfig(cfg)
+	manual := rc.Manual
 	cache := organize.LoadRegionCache()
 	return func(artist string) string {
 		key := organize.NormArtistKey(artist)
@@ -118,7 +120,7 @@ func newTrackStatsAcc() *trackStatsAcc {
 	}
 }
 
-func (a *trackStatsAcc) add(t core.Obj, classify func(string) string) {
+func (a *trackStatsAcc) add(t map[string]any, classify func(string) string) {
 	artist := strings.TrimSpace(core.Str(t["artist"]))
 	classArtist := artist
 	if classArtist == "" {
@@ -161,7 +163,7 @@ func (a *trackStatsAcc) addFormat(path, name string) {
 }
 
 func (a *trackStatsAcc) addIssues(raw interface{}) {
-	addOne := func(m core.Obj) {
+	addOne := func(m map[string]any) {
 		code := core.Str(m["code"])
 		if code == "" {
 			return
@@ -180,21 +182,21 @@ func (a *trackStatsAcc) addIssues(raw interface{}) {
 	switch arr := raw.(type) {
 	case []interface{}:
 		for _, it := range arr {
-			if m, ok := it.(core.Obj); ok {
+			if m, ok := it.(map[string]any); ok {
 				addOne(m)
 			}
 		}
-	case []core.Obj:
+	case []map[string]any:
 		for _, m := range arr {
 			addOne(m)
 		}
 	}
 }
 
-func topCountRows(m map[string]int, limit int) []core.Obj {
-	list := make([]core.Obj, 0, len(m))
+func topCountRows(m map[string]int, limit int) []map[string]any {
+	list := make([]map[string]any, 0, len(m))
 	for label, n := range m {
-		list = append(list, core.Obj{"label": label, "n": n})
+		list = append(list, map[string]any{"label": label, "n": n})
 	}
 	sort.Slice(list, func(i, j int) bool {
 		ni, nj := core.NumOr(list[i]["n"], 0), core.NumOr(list[j]["n"], 0)
@@ -209,14 +211,14 @@ func topCountRows(m map[string]int, limit int) []core.Obj {
 	return list
 }
 
-func (a *trackStatsAcc) result() core.Obj {
-	status := core.Obj{"ok": 0, "warn": 0, "bad": 0, "info": 0}
+func (a *trackStatsAcc) result() map[string]any {
+	status := map[string]any{"ok": 0, "warn": 0, "bad": 0, "info": 0}
 	for k, v := range a.byStatus {
 		status[k] = v
 	}
-	issues := make([]core.Obj, 0, len(a.issues))
+	issues := make([]map[string]any, 0, len(a.issues))
 	for _, it := range a.issues {
-		issues = append(issues, core.Obj{"code": it.code, "label": it.code, "level": it.level, "n": it.n})
+		issues = append(issues, map[string]any{"code": it.code, "label": it.code, "level": it.level, "n": it.n})
 	}
 	sort.Slice(issues, func(i, j int) bool {
 		ni, nj := core.NumOr(issues[i]["n"], 0), core.NumOr(issues[j]["n"], 0)
@@ -225,7 +227,7 @@ func (a *trackStatsAcc) result() core.Obj {
 		}
 		return core.Str(issues[i]["code"]) < core.Str(issues[j]["code"])
 	})
-	return core.Obj{
+	return map[string]any{
 		"total":        a.total,
 		"categories":   topCountRows(a.categories, 0),
 		"by_status":    status,
@@ -238,9 +240,9 @@ func (a *trackStatsAcc) result() core.Obj {
 }
 
 // libraryStatsFromConfig 遍历一次曲目，聚合地区分类与入库统计各维度。
-func libraryStatsFromConfig(cfg core.Obj, repo library.TrackRepository) core.Obj {
+func libraryStatsFromConfig(cfg map[string]any, repo library.TrackRepository) map[string]any {
 	classify := regionClassifier(cfg)
 	acc := newTrackStatsAcc()
-	repo.Each(func(t core.Obj) { acc.add(t, classify) })
+	repo.Each(func(t model.Track) { acc.add(t.Obj(), classify) })
 	return acc.result()
 }

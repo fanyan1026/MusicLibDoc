@@ -30,11 +30,11 @@ func setupAutoScrapeEnv(t *testing.T) {
 
 // 签名变了但本身没问题（已有歌词、无 issue）的曲目只记基线，不进联网队列。
 func TestAutoScrapePickChangedButHealthy(t *testing.T) {
-	healthy := core.Obj{"sig": "s2", "auto_sig": "s1", "path": "/m/a.flac",
+	healthy := map[string]any{"sig": "s2", "auto_sig": "s1", "path": "/m/a.flac",
 		"lrc_path": "/m/a.lrc", "status": "ok", "issues": []interface{}{}}
-	missing := core.Obj{"sig": "s3", "auto_sig": "", "path": "/m/b.flac", "status": "ok"}
-	unchanged := core.Obj{"sig": "s5", "auto_sig": "s5", "path": "/m/c.flac"}
-	tracks := core.Obj{"a": healthy, "b": missing, "c": unchanged}
+	missing := map[string]any{"sig": "s3", "auto_sig": "", "path": "/m/b.flac", "status": "ok"}
+	unchanged := map[string]any{"sig": "s5", "auto_sig": "s5", "path": "/m/c.flac"}
+	tracks := map[string]any{"a": healthy, "b": missing, "c": unchanged}
 
 	candidates, markSeen := autoScrapePickModels(testTrackModels(tracks), 10)
 	if !reflect.DeepEqual(candidates, []string{"b"}) {
@@ -47,10 +47,10 @@ func TestAutoScrapePickChangedButHealthy(t *testing.T) {
 
 // 候选顺序必须稳定（按路径），且 batch 截断取前 batch 首。
 func TestAutoScrapePickOrderAndBatch(t *testing.T) {
-	mk := func(path string) core.Obj {
-		return core.Obj{"sig": "s1", "path": path, "status": "ok"}
+	mk := func(path string) map[string]any {
+		return map[string]any{"sig": "s1", "path": path, "status": "ok"}
 	}
-	tracks := core.Obj{
+	tracks := map[string]any{
 		"z": mk("/m/z.flac"), "a": mk("/m/a.flac"), "m": mk("/m/m.flac"),
 		"x": mk("/m/x.flac"), "b": mk("/m/b.flac"),
 	}
@@ -68,7 +68,7 @@ func TestAutoScrapePickOrderAndBatch(t *testing.T) {
 }
 
 func TestAutoDoneIDs(t *testing.T) {
-	j := &Job{Started: time.Now(), Summary: core.Obj{
+	j := &Job{Started: time.Now(), Summary: map[string]any{
 		"scope_ids": []interface{}{"a", "b", "c"},
 		"done_ids":  []interface{}{"a"},
 	}}
@@ -87,19 +87,19 @@ func TestAutoDoneIDs(t *testing.T) {
 func TestSetAutoScrapeStateThrottled(t *testing.T) {
 	setupAutoScrapeEnv(t)
 	SetAutoScrapeState("none", "没有新增、变更或待处理曲目")
-	a, _ := store.LoadConfig()["auto_scrape"].(core.Obj)
+	a, _ := store.LoadConfig()["auto_scrape"].(map[string]any)
 	firstRun := int64(core.NumOr(a["last_run"], 0))
 
 	time.Sleep(1100 * time.Millisecond)
 	SetAutoScrapeState("none", "没有新增、变更或待处理曲目")
-	a, _ = store.LoadConfig()["auto_scrape"].(core.Obj)
+	a, _ = store.LoadConfig()["auto_scrape"].(map[string]any)
 	if got := int64(core.NumOr(a["last_run"], 0)); got != firstRun {
 		t.Fatalf("重复状态不该再落盘：last_run %d → %d", firstRun, got)
 	}
 
 	// 状态变了必须立刻落盘。
 	SetAutoScrapeState("error", "测试")
-	a, _ = store.LoadConfig()["auto_scrape"].(core.Obj)
+	a, _ = store.LoadConfig()["auto_scrape"].(map[string]any)
 	if core.Str(a["last_status"]) != "error" {
 		t.Fatalf("状态变化应落盘：%v", a["last_status"])
 	}
@@ -113,33 +113,33 @@ func TestSetAutoScrapeStateThrottled(t *testing.T) {
 func TestSetAutoScrapeStateParts(t *testing.T) {
 	setupAutoScrapeEnv(t)
 	msg := "完成 3 首，其余仍待处理"
-	setAutoScrapeState("done", msg, autoStatePart("auto_done_partial", msg, core.Obj{"n": 3}))
+	setAutoScrapeState("done", msg, autoStatePart("auto_done_partial", msg, map[string]any{"n": 3}))
 
-	a, _ := store.LoadConfig()["auto_scrape"].(core.Obj)
+	a, _ := store.LoadConfig()["auto_scrape"].(map[string]any)
 	list := core.AsList(a["last_summary_parts"])
 	if len(list) != 1 {
 		t.Fatalf("应落盘一段摘要：%v", a["last_summary_parts"])
 	}
-	part, _ := list[0].(core.Obj)
+	part, _ := list[0].(map[string]any)
 	if core.Str(part["code"]) != "auto_done_partial" || core.Str(part["message"]) != msg {
 		t.Fatalf("段内容不对：%v", part)
 	}
-	params, _ := part["params"].(core.Obj)
+	params, _ := part["params"].(map[string]any)
 	if int(core.NumOr(params["n"], 0)) != 3 {
 		t.Fatalf("段参数不对：%v", part["params"])
 	}
 
 	SetAutoScrapeState("none", "没有新增、变更或待处理曲目")
-	a, _ = store.LoadConfig()["auto_scrape"].(core.Obj)
+	a, _ = store.LoadConfig()["auto_scrape"].(map[string]any)
 	if v, ok := a["last_summary_parts"]; ok {
 		t.Fatalf("无段时不应保留上一轮的 last_summary_parts：%v", v)
 	}
 }
 
-func testTrackModels(tracks core.Obj) []model.Track {
+func testTrackModels(tracks map[string]any) []model.Track {
 	out := make([]model.Track, 0, len(tracks))
 	for id, raw := range tracks {
-		rec, ok := raw.(core.Obj)
+		rec, ok := raw.(map[string]any)
 		if !ok {
 			continue
 		}

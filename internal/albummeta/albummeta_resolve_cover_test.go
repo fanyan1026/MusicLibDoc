@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -313,7 +314,7 @@ func (f *fakeScrapeJob) Tick(progress int, msg string) {
 	f.ticks = append(f.ticks, progress)
 }
 func (f *fakeScrapeJob) Logf(level, msg string) { f.logs = append(f.logs, msg) }
-func (f *fakeScrapeJob) LogP(level, msg, code string, params core.Obj) {
+func (f *fakeScrapeJob) LogP(level, msg, code string, params model.NoteParams) {
 	f.logs = append(f.logs, msg)
 }
 
@@ -499,7 +500,7 @@ func TestCandidatesPayloadMissingTrack(t *testing.T) {
 	TrackByID = func(id string) Obj { return nil }
 	defer func() { TrackByID = orig }()
 
-	if _, err := CandidatesPayload(Obj{}, Obj{"track_id": "不存在"}); err == nil {
+	if _, err := CandidatesPayload(map[string]any{}, CandidateQuery{TrackID: "不存在"}); err == nil {
 		t.Fatal("曲目不存在应返回错误")
 	}
 }

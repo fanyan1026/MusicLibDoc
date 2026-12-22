@@ -57,19 +57,19 @@ func TestWatchTreeRecursiveSubscribeAndRemove(t *testing.T) {
 }
 
 func TestApplyWatchScanTracksMergesCurrentChanges(t *testing.T) {
-	base := core.Obj{"id": "a", "mtime": int64(1), "manual": core.Obj{"done": false}, "lrc_path": "/old.lrc"}
+	base := map[string]any{"id": "a", "mtime": int64(1), "manual": map[string]any{"done": false}, "lrc_path": "/old.lrc"}
 	next := core.CopyObj(base)
 	next["mtime"] = int64(2)
 	cur := core.CopyObj(base)
-	cur["manual"] = core.Obj{"done": true, "by": "user"}
+	cur["manual"] = map[string]any{"done": true, "by": "user"}
 	cur["lrc_path"] = "/downloaded.lrc"
-	tracks := core.Obj{"a": cur}
-	applyMergedWatchTracks(tracks, core.Obj{"a": base}, map[string]core.Obj{"a": next}, nil)
-	got := tracks["a"].(core.Obj)
+	tracks := map[string]any{"a": cur}
+	applyMergedWatchTracks(tracks, map[string]any{"a": base}, map[string]map[string]any{"a": next}, nil)
+	got := tracks["a"].(map[string]any)
 	if got["mtime"] != int64(2) {
 		t.Fatalf("扫描自身的新字段未生效：%v", got["mtime"])
 	}
-	if got["lrc_path"] != "/downloaded.lrc" || got["manual"].(core.Obj)["done"] != true {
+	if got["lrc_path"] != "/downloaded.lrc" || got["manual"].(map[string]any)["done"] != true {
 		t.Fatalf("扫描提交覆盖了期间下载/人工结果：%v", got)
 	}
 }
@@ -84,7 +84,7 @@ func TestNormalizeWatchRootsNewDeepDir(t *testing.T) {
 	if err := os.MkdirAll(deep, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := core.Obj{"music_dirs": []interface{}{root}, "exclude_dirs": []interface{}{}}
+	cfg := map[string]any{"music_dirs": []interface{}{root}, "exclude_dirs": []interface{}{}}
 
 	got := normalizeWatchRoots(cfg, []string{deep})
 	if len(got) != 1 {
@@ -107,8 +107,8 @@ func samePath(a, b string) bool {
 
 // applyMergedWatchTracks 把 mergeWatchScanTracks 的结果写进内存快照，
 // 与生产提交路径的应用方式一致。
-func applyMergedWatchTracks(tracks, prevTracks core.Obj, next map[string]core.Obj, removeIDs []string) {
-	nextIndex := core.Obj{}
+func applyMergedWatchTracks(tracks, prevTracks map[string]any, next map[string]map[string]any, removeIDs []string) {
+	nextIndex := map[string]any{}
 	for id, rec := range next {
 		nextIndex[id] = rec
 	}

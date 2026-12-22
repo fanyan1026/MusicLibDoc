@@ -1,8 +1,6 @@
 package main
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
-
 	"bufio"
 	"bytes"
 	"errors"
@@ -10,6 +8,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -174,7 +173,7 @@ func TestWecomClientDoesNotFollowRedirects(t *testing.T) {
 		http.Redirect(w, r, target.URL, http.StatusFound)
 	}))
 	defer redirect.Close()
-	client := notify.WecomHTTPClient(core.Obj{"net": core.Obj{"prefer_ipv4": false}})
+	client := notify.WecomHTTPClient(notify.ConfigFrom(map[string]any{"net": map[string]any{"prefer_ipv4": false}}).Net)
 	defer client.CloseIdleConnections()
 	resp, err := client.Get(redirect.URL)
 	if err != nil {
@@ -247,12 +246,12 @@ func TestSMTPDoesNotDowngradeTLSOrAuthentication(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host, port := plainSMTPServerWithoutExtensions(t)
-			cfg := core.Obj{"notify": core.Obj{
+			cfg := map[string]any{"notify": map[string]any{
 				"email_host": host, "email_port": port, "email_tls": tc.tls,
 				"email_user": tc.user, "email_pass": "secret",
 				"email_from": "from@example.com", "email_to": "to@example.com",
 			}}
-			err := notify.SendEmail(cfg, "subject", "body")
+			err := notify.SendEmail(notify.ConfigFrom(cfg), "subject", "body")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("缺少 %s 时应明确失败，实际 %v", tc.want, err)
 			}
@@ -268,7 +267,7 @@ func TestServeAudioUsesCorrectRanges(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/api/audio", nil)
 	r.Header.Set("Range", "bytes=2-5")
 	w := httptest.NewRecorder()
-	httpapi.ServeAudio(w, r, nil, path)
+	httpapi.ServeAudio(w, r, path)
 	if w.Code != http.StatusPartialContent || w.Body.String() != "2345" ||
 		w.Header().Get("Content-Length") != "4" || w.Header().Get("Content-Range") != "bytes 2-5/10" {
 		t.Fatalf("Range 响应异常：code=%d headers=%v body=%q", w.Code, w.Header(), w.Body.String())
@@ -276,7 +275,7 @@ func TestServeAudioUsesCorrectRanges(t *testing.T) {
 	r = httptest.NewRequest(http.MethodGet, "/api/audio", nil)
 	r.Header.Set("Range", "bytes=99-100")
 	w = httptest.NewRecorder()
-	httpapi.ServeAudio(w, r, nil, path)
+	httpapi.ServeAudio(w, r, path)
 	if w.Code != http.StatusRequestedRangeNotSatisfiable || w.Header().Get("Content-Range") != "bytes */10" {
 		t.Fatalf("不可满足 Range 应返回 416：code=%d headers=%v", w.Code, w.Header())
 	}
@@ -336,14 +335,14 @@ func TestLocalLyricHelpersRejectOutsidePath(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("[00:01.00]secret\n[00:02.00]outside\n[00:03.00]lyric"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveConfig(core.Obj{"music_dirs": []interface{}{musicDir}}); err != nil {
+	if err := store.SaveConfig(map[string]any{"music_dirs": []interface{}{musicDir}}); err != nil {
 		t.Fatal(err)
 	}
-	rec := core.Obj{"path": audio, "lrc_path": outside}
-	if got := jobs.PreviewLocalLyric(rec, library.Tracks); got != "" {
+	rec := map[string]any{"path": audio, "lrc_path": outside}
+	if got := jobs.PreviewLocalLyric(model.TrackFromObj(rec), library.Tracks); got != "" {
 		t.Fatalf("预览读到了音乐目录外歌词：%q", got)
 	}
-	if got := jobs.ReadVerifyBody(rec, library.Tracks); got != "" {
+	if got := jobs.ReadVerifyBody(model.TrackFromObj(rec), library.Tracks); got != "" {
 		t.Fatalf("核对读到了音乐目录外歌词：%q", got)
 	}
 }

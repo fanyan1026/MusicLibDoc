@@ -85,7 +85,7 @@ func TestOrganizeRunStartsJobAndSnapshotsIt(t *testing.T) {
 		t.Fatalf("起任务应回 200：%d %s", rec.Code, rec.Body.String())
 	}
 	body := decodeObj(t, rec)
-	job, _ := body["job"].(core.Obj)
+	job, _ := body["job"].(map[string]any)
 	if job == nil {
 		t.Fatalf("响应必须带任务快照：%v", body)
 	}
@@ -114,31 +114,31 @@ func TestRegionCheckHandlerStartsJob(t *testing.T) {
 		t.Fatalf("起识别任务应回 200：%d %s", rec.Code, rec.Body.String())
 	}
 	body := decodeObj(t, rec)
-	job, _ := body["job"].(core.Obj)
+	job, _ := body["job"].(map[string]any)
 	if job == nil || core.Str(job["id"]) == "" {
 		t.Fatalf("响应必须带任务快照：%v", body)
 	}
 	waitRegionJob(t)
 }
 
-func decodeObj(t *testing.T, rec *httptest.ResponseRecorder) core.Obj {
+func decodeObj(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	var body map[string]interface{}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("响应应为 JSON：%q（%v）", rec.Body.String(), err)
 	}
-	deg, _ := deepCopyJSON(body).(core.Obj)
+	deg, _ := deepCopyJSON(body).(map[string]any)
 	if deg == nil {
 		t.Fatalf("响应不是对象：%v", body)
 	}
 	return deg
 }
 
-// deepCopyJSON 把 encoding/json 解出的 map[string]interface{} 递归转成 core.Obj。
+// deepCopyJSON 把 encoding/json 解出的 map[string]interface{} 递归转成 map[string]any。
 func deepCopyJSON(v interface{}) interface{} {
 	switch t := v.(type) {
 	case map[string]interface{}:
-		out := core.Obj{}
+		out := map[string]any{}
 		for k, x := range t {
 			out[k] = deepCopyJSON(x)
 		}

@@ -3,6 +3,7 @@ package httpapi
 // 自动整理：预览（只读）、执行（任务化）、以及入库账本的查询与撤销。
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -13,16 +14,40 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// 看到的却是旧配置算出来的路径（只有「删除源文件」来自新表单），很容易搬错目录。
-func organizeCfg(body core.Obj) core.Obj { return app.OrganizeCfg(body) }
+// organizeCfg 读当前配置并把请求体里的 organize 表单覆盖合并进去。
+// 请求体覆盖只在这里解析，业务层拿到的仍是完整配置快照。
+func organizeCfg(body map[string]any) map[string]any {
+	cfg := store.LoadConfig()
+	if len(body) == 0 {
+		return cfg
+	}
+	raw, ok := body["organize"].(map[string]any)
+	if !ok || len(raw) == 0 {
+		return cfg
+	}
+	patch := store.SanitizeConfigPatch(map[string]any{"organize": raw})
+	po, ok := patch["organize"].(map[string]any)
+	if !ok || len(po) == 0 {
+		return cfg
+	}
+	base := map[string]any{}
+	if cur, ok := cfg["organize"].(map[string]any); ok {
+		for k, v := range cur {
+			base[k] = v
+		}
+	}
+	cfg["organize"] = store.MergeObj(base, po)
+	return cfg
+}
 
 // handleOrganizePreview 只算路径，不碰磁盘。
 func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
-	var body core.Obj
+	var body map[string]any
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		b, ok := ReadBodyOrReject(w, r)
 		if !ok {
@@ -31,7 +56,7 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		body = b
 	}
 	cfg := organizeCfg(body)
-	res, err := organize.Collect(cfg, organize.DefaultLimit)
+	res, err := organize.Collect(organize.ConfigFrom(cfg), organize.DefaultLimit)
 	if err != nil {
 		if errors.Is(err, organize.ErrBadConfig) {
 			WriteErrC(w, 400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
@@ -39,19 +64,19 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		}
 		// 具体目录单独给参数：detail 是中文诊断，英文界面只剩兜底文案时
 		// 用户看不到到底是哪个目录读不了。只读访客不能拿到绝对路径和底层错误。
-		org, _ := cfg["organize"].(core.Obj)
+		org, _ := cfg["organize"].(map[string]any)
 		inbox := core.Str(org["inbox"])
 		if GatewayViewer(r) {
-			WriteErrC(w, 500, "organize_preview_failed", "整理预览失败", core.Obj{"dir": viewerPath(r, inbox)})
+			WriteErrC(w, 500, "organize_preview_failed", "整理预览失败", map[string]any{"dir": viewerPath(r, inbox)})
 			return
 		}
-		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), core.Obj{"dir": inbox, "detail": err.Error()})
+		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), map[string]any{"dir": inbox, "detail": err.Error()})
 		return
 	}
 
 	// 目录边界通过后再按当前使用用户做 ACL：只读访客对「待整理」目录无权时，
 	// 不应枚举其中的文件名、标签或规划结果。
-	orgCfg, _ := cfg["organize"].(core.Obj)
+	orgCfg, _ := cfg["organize"].(map[string]any)
 	inboxPreview := core.Str(orgCfg["inbox"])
 	if inboxPreview != "" && !aclAllows(r, inboxPreview) {
 		WriteErrC(w, 403, "organize_dir_access_denied", "当前用户无权访问待整理目录", nil)
@@ -60,16 +85,13 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 
 	items := app.OrganizePreviewItems(res.Items, func(p string) bool { return aclAllows(r, p) })
 	summary := app.OrganizePreviewSummary(res)
-	// 只读访客只给展示字段：绝对路径换成文件名/目录名，规划结果本身照常可见。
-	for i, it := range items {
-		items[i] = maskViewerPaths(r, it, "src", "dst", "dir")
-	}
+	items = maskOrganizePreviewItems(r, items)
 
 	warnings := res.Warnings
 	if warnings == nil {
 		warnings = []string{}
 	}
-	WriteJSON(w, 200, core.Obj{
+	WriteJSON(w, 200, map[string]any{
 		"dry_run":   true,
 		"inbox":     viewerPath(r, res.Inbox),
 		"root":      viewerPath(r, res.Root),
@@ -87,15 +109,31 @@ func (s *Server) handleOrganizeStyle(w http.ResponseWriter, r *http.Request) {
 	// 纯只读：只读配置和曲库路径反推库形状，不写任何东西，前端也用 GET 拉取。
 	// 不要给它加 RequireWrite——那会让设置页的「命名风格」下拉直接 405。
 	out := app.OrganizeStyle()
-	out["root"] = viewerPath(r, core.Str(out["root"]))
+	out.Root = viewerPath(r, out.Root)
 	WriteJSON(w, 200, out)
+}
+
+// maskOrganizePreviewItems 返回只读访客脱敏后的副本：绝对路径换成文件名/目录名，
+// 规划结果本身照常可见。
+func maskOrganizePreviewItems(r *http.Request, items []app.OrganizePreviewItem) []app.OrganizePreviewItem {
+	if !GatewayViewer(r) {
+		return items
+	}
+	out := make([]app.OrganizePreviewItem, len(items))
+	copy(out, items)
+	for i := range out {
+		out[i].Src = viewerPath(r, out[i].Src)
+		out[i].Dst = viewerPath(r, out[i].Dst)
+		out[i].Dir = viewerPath(r, out[i].Dir)
+	}
+	return out
 }
 
 // storedOrganizeDeleteSource 读取设置里保存的「整理成功后删除源文件」开关。
 // 缺省为 false（与设置文案「默认关闭」一致），缺失时宁可保留源文件。
 func storedOrganizeDeleteSource() bool {
 	cfg := store.LoadConfig()
-	if org, ok := cfg["organize"].(core.Obj); ok {
+	if org, ok := cfg["organize"].(map[string]any); ok {
 		if v, ok := org["delete_source"].(bool); ok {
 			return v
 		}
@@ -120,10 +158,12 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	}
 	// 表单里的整理配置随任务一起提交：任务在后台重新读到的仍是同一份目录/模板，
 	// 不会再出现「预览按新表单、执行按旧配置」的两套口径。
-	var override core.Obj
-	if raw, ok := body["organize"].(core.Obj); ok {
-		if po, ok := store.SanitizeConfigPatch(core.Obj{"organize": raw})["organize"].(core.Obj); ok {
-			override = po
+	var override json.RawMessage
+	if raw, ok := body["organize"].(map[string]any); ok {
+		if po, ok := store.SanitizeConfigPatch(map[string]any{"organize": raw})["organize"].(map[string]any); ok {
+			if encoded, err := json.Marshal(po); err == nil {
+				override = encoded
+			}
 		}
 	}
 	job := s.manager().StartOrganize(deleteSource, core.Str(body["title"]), override)
@@ -132,7 +172,7 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 直接回一份任务快照：前端拿到就能开始跟随进度，不用再猜 id 去列表里找。
-	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "delete_source": deleteSource})
+	WriteJSON(w, 200, map[string]any{"ok": true, "job": job.Snapshot(), "delete_source": deleteSource})
 }
 
 // handleOrganizeTags 修改单个文件的文本标签。
@@ -159,23 +199,24 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cfg := store.LoadConfig()
+	orgCfg, _ := cfg["organize"].(map[string]any)
 	libTarget, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
-		Src: src, Updates: updates, Cfg: cfg,
+		Src: src, Updates: updates, Inbox: core.Str(orgCfg["inbox"]),
 		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
 	})
 	if fail != nil {
 		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "src": viewerPath(r, src), "in_library": libTarget})
+	WriteJSON(w, 200, map[string]any{"ok": true, "src": viewerPath(r, src), "in_library": libTarget})
 }
 
 // syncLibraryIndexAfterOrganizeTags 按文件当前标签重建该曲目的索引记录。
 // 走和单曲复检同一条读取口径，避免只改 title 却把 album/artist 留在旧值；
 // 专辑名/专辑艺人变化时再按扫描口径整组重算 album_id，并迁移专辑元数据。
-func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg core.Obj, repo library.TrackRepository) error {
-	all := repo.List()
-	var cur core.Obj
+func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg map[string]any, repo library.TrackRepository) error {
+	all := model.TracksToObj(repo.ListTracks())
+	var cur map[string]any
 	for _, t := range all {
 		if filepath.Clean(core.Str(t["path"])) == filepath.Clean(src) {
 			cur = t
@@ -186,14 +227,14 @@ func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg core.Obj, repo li
 		// 账本命中但曲库索引里没有（文件刚移入、还没扫描）：没有可同步的记录。
 		return nil
 	}
-	fresh := jobs.RecheckTrack(cur, core.Str(cur["lrc_path"]), cfg)
-	reid := recomputeAlbumIDsForRecs(all, []core.Obj{fresh})
-	if err := repo.SaveBatch([]core.Obj{fresh}, []core.Obj{cur}); err != nil {
+	fresh := jobs.RecheckTrack(model.TrackFromObj(cur), core.Str(cur["lrc_path"]), lyricRuntimeConfig(cfg)).Obj()
+	reid := recomputeAlbumIDsForRecs(all, []map[string]any{fresh})
+	if err := repo.SaveTracks(model.TracksFromObj([]map[string]any{fresh}), model.TracksFromObj([]map[string]any{cur})); err != nil {
 		return err
 	}
 	if len(reid) > 0 {
 		artistChanged := core.Str(fresh["album_artist"]) != core.Str(cur["album_artist"])
-		migrateAlbumMetaAfterReidWithRepo(repo, reid, core.Str(fresh["album_name"]), artistChanged, []core.Obj{fresh})
+		migrateAlbumMetaAfterReidWithRepo(repo, reid, core.Str(fresh["album_name"]), artistChanged, []map[string]any{fresh})
 	}
 	return nil
 }
@@ -213,7 +254,12 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 		return
 	}
-	tb, fail := app.OrganizeTagBatchFrom(body)
+	tb, fail := app.OrganizeTagBatchFrom(app.OrganizeTagBatchInput{
+		Artist: core.Str(body["artist"]), AlbumArtist: core.Str(body["album_artist"]),
+		Album: core.Str(body["album"]), Year: core.Str(body["year"]),
+		Disc: core.Str(body["disc"]), Genre: core.Str(body["genre"]),
+		CoverData: core.Str(body["cover_data"]),
+	})
 	if fail != nil {
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 		return
@@ -223,7 +269,7 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{
+	WriteJSON(w, 200, map[string]any{
 		"ok": res.Failed == 0, "updated": res.Updated, "failed": res.Failed,
 		"errors": res.Errors, "error_items": res.Items,
 	})
@@ -242,7 +288,7 @@ func intakeTagTarget(p string) bool { return app.IntakeTagTarget(p) }
 
 // outcomeResponse 把执行结果里的说明同时给出中文兜底和稳定 code；
 // 多条说明按顺序放在 note_parts，单条仍保留 note_code/note_params 便于旧前端。
-func outcomeResponse(out organize.Outcome) core.Obj { return app.OutcomeResponse(out) }
+func outcomeResponse(out organize.Outcome) app.OutcomeReply { return app.OutcomeResponse(out) }
 
 // registerOrganizeRoutes routes: 自动整理预览/执行与整理相关标签。
 func (s *Server) registerOrganizeRoutes(mux *http.ServeMux) {

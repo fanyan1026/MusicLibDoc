@@ -14,28 +14,29 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestMergeScanKeepsManualStateAndDropsMissingFiles(t *testing.T) {
-	cur := core.Obj{"tracks": core.Obj{
+	cur := map[string]any{"tracks": map[string]any{
 		// t1：扫描开始后用户改过（edited_at>=startedAt），整条以当前记录为准。
-		"t1": core.Obj{"id": "t1", "path": "/m/t1.flac", "lrc_path": "/m/t1-old.lrc",
+		"t1": map[string]any{"id": "t1", "path": "/m/t1.flac", "lrc_path": "/m/t1-old.lrc",
 			"manual": true, "status": "warn", "edited_at": 200, "cover_embedded": "BASE64"},
 		// t2：扫描前就有旧路径，但旧歌词已不存在，应采信本次扫描发现的新路径。
-		"t2": core.Obj{"id": "t2", "path": "/m/t2.flac", "lrc_path": "/m/t2-old.lrc", "edited_at": 10},
+		"t2": map[string]any{"id": "t2", "path": "/m/t2.flac", "lrc_path": "/m/t2-old.lrc", "edited_at": 10},
 		// t5：改名后产生的新记录，文件已被别的进程删掉，但 prev_id 说明是一进一出。
-		"t5": core.Obj{"id": "t5", "path": "/m/t5-gone.flac", "prev_id": "old5", "edited_at": 300},
+		"t5": map[string]any{"id": "t5", "path": "/m/t5-gone.flac", "prev_id": "old5", "edited_at": 300},
 		// t3：当前库有这条记录但没有 manual 字段。
-		"t3": core.Obj{"id": "t3", "path": "/m/t3.flac"},
+		"t3": map[string]any{"id": "t3", "path": "/m/t3.flac"},
 	}}
-	next := core.Obj{"tracks": core.Obj{
-		"t1": core.Obj{"id": "t1", "path": "/m/t1.flac", "lrc_path": "/m/t1-new.lrc",
+	next := map[string]any{"tracks": map[string]any{
+		"t1": map[string]any{"id": "t1", "path": "/m/t1.flac", "lrc_path": "/m/t1-new.lrc",
 			"status": "ok", "cover_embedded": "BASE64"},
-		"t2": core.Obj{"id": "t2", "path": "/m/t2.flac", "lrc_path": "/m/t2-new.lrc", "status": "ok"},
+		"t2": map[string]any{"id": "t2", "path": "/m/t2.flac", "lrc_path": "/m/t2-new.lrc", "status": "ok"},
 		// t3：扫描结果没有 manual 字段，当前库也没有 → 必须删掉，不能凭空留 true。
-		"t3": core.Obj{"id": "t3", "path": "/m/t3.flac", "manual": true},
+		"t3": map[string]any{"id": "t3", "path": "/m/t3.flac", "manual": true},
 		// t4：扫描发现的新文件其实已不存在（扫描后被删），不能入库。
-		"t4": core.Obj{"id": "t4", "path": "/m/t4-vanished.flac"},
+		"t4": map[string]any{"id": "t4", "path": "/m/t4-vanished.flac"},
 	}}
 	fileExists := map[string]bool{
 		"/m/t1-old.lrc":       true,
@@ -47,8 +48,8 @@ func TestMergeScanKeepsManualStateAndDropsMissingFiles(t *testing.T) {
 	}
 	mergeScanForTest(cur, next, 100, fileExists, nil)
 
-	tracks, _ := next["tracks"].(core.Obj)
-	t1, _ := tracks["t1"].(core.Obj)
+	tracks, _ := next["tracks"].(map[string]any)
+	t1, _ := tracks["t1"].(map[string]any)
 	if t1["manual"] != true || t1["status"] != "warn" {
 		t.Fatalf("扫描期间的标记/核对结论被覆盖了：%#v", t1)
 	}
@@ -59,12 +60,12 @@ func TestMergeScanKeepsManualStateAndDropsMissingFiles(t *testing.T) {
 		t.Fatalf("合并结果不能带 base64 封面（JSON 会爆内存）：%#v", t1)
 	}
 
-	t2, _ := tracks["t2"].(core.Obj)
+	t2, _ := tracks["t2"].(map[string]any)
 	if core.Str(t2["lrc_path"]) != "/m/t2-new.lrc" {
 		t.Fatalf("旧歌词已不存在时应采信扫描发现的新路径，实际 %q", core.Str(t2["lrc_path"]))
 	}
 
-	t3, _ := tracks["t3"].(core.Obj)
+	t3, _ := tracks["t3"].(map[string]any)
 	if _, has := t3["manual"]; has {
 		t.Fatalf("当前库没有的字段不能被扫描结果带进来：%#v", t3)
 	}
@@ -90,15 +91,15 @@ func TestMergeScanWithCurrentUsesStat(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cur := core.Obj{"tracks": core.Obj{
-		"t1": core.Obj{"id": "t1", "path": audio, "lrc_path": oldLrc, "edited_at": 1},
+	cur := map[string]any{"tracks": map[string]any{
+		"t1": map[string]any{"id": "t1", "path": audio, "lrc_path": oldLrc, "edited_at": 1},
 	}}
-	next := core.Obj{"tracks": core.Obj{
-		"t1": core.Obj{"id": "t1", "path": audio, "lrc_path": filepath.Join(dir, "song-new.lrc")},
+	next := map[string]any{"tracks": map[string]any{
+		"t1": map[string]any{"id": "t1", "path": audio, "lrc_path": filepath.Join(dir, "song-new.lrc")},
 	}}
 	mergeScanForTest(cur, next, 100, nil, nil)
 
-	t1, _ := next["tracks"].(core.Obj)["t1"].(core.Obj)
+	t1, _ := next["tracks"].(map[string]any)["t1"].(map[string]any)
 	if core.Str(t1["lrc_path"]) != oldLrc {
 		t.Fatalf("旧歌词真实存在时应保留它，实际 %q", core.Str(t1["lrc_path"]))
 	}
@@ -110,21 +111,21 @@ func TestMergeScanWithCurrentUsesStat(t *testing.T) {
 // 曲目合并只负责 tracks：专辑表由扫描提交时以当前库快照（r.snap）为准，
 // 合并阶段不再把当前库的专辑键搬进扫描结果，避免旧快照里的专辑值回写。
 func TestMergeScanLeavesAlbumsToSnapshot(t *testing.T) {
-	cur := core.Obj{
-		"tracks":     core.Obj{},
-		"album_meta": core.Obj{"a1": core.Obj{"id": "100", "manual": true}},
+	cur := map[string]any{
+		"tracks":     map[string]any{},
+		"album_meta": map[string]any{"a1": map[string]any{"id": "100", "manual": true}},
 	}
-	next := core.Obj{"tracks": core.Obj{}, "albums": core.Obj{"a2": core.Obj{"id": "200"}}}
+	next := map[string]any{"tracks": map[string]any{}, "albums": map[string]any{"a2": map[string]any{"id": "200"}}}
 	mergeScanForTest(cur, next, 100, map[string]bool{}, nil)
 
-	albums, _ := next["albums"].(core.Obj)
+	albums, _ := next["albums"].(map[string]any)
 	if _, ok := albums["a1"]; ok {
 		t.Fatalf("曲目合并不应改写专辑表：%#v", albums)
 	}
-	if core.Str(albums["a2"].(core.Obj)["id"]) != "200" {
+	if core.Str(albums["a2"].(map[string]any)["id"]) != "200" {
 		t.Fatalf("扫描结果的专辑条目应原样保留：%#v", albums)
 	}
-	bare := core.Obj{"tracks": core.Obj{}}
+	bare := map[string]any{"tracks": map[string]any{}}
 	mergeScanForTest(cur, bare, 100, map[string]bool{}, nil)
 	if _, ok := bare["albums"]; ok {
 		t.Fatalf("曲目合并不再补建 albums 表：%#v", bare["albums"])
@@ -139,18 +140,18 @@ func TestLrcPathExists(t *testing.T) {
 	if err := os.WriteFile(exists, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	snap := core.Obj{"tracks": core.Obj{
-		"t1": core.Obj{"id": "t1", "lrc_path": exists},
-		"t2": core.Obj{"id": "t2", "lrc_path": filepath.Join(dir, "missing.lrc")},
-		"t3": core.Obj{"id": "t3", "lrc_path": "/same.lrc"},
+	snap := map[string]any{"tracks": map[string]any{
+		"t1": map[string]any{"id": "t1", "lrc_path": exists},
+		"t2": map[string]any{"id": "t2", "lrc_path": filepath.Join(dir, "missing.lrc")},
+		"t3": map[string]any{"id": "t3", "lrc_path": "/same.lrc"},
 	}}
-	extra := core.Obj{"tracks": core.Obj{
+	extra := map[string]any{"tracks": map[string]any{
 		// 路径变了：需要预查
-		"t1": core.Obj{"id": "t1", "lrc_path": filepath.Join(dir, "b.lrc")},
+		"t1": map[string]any{"id": "t1", "lrc_path": filepath.Join(dir, "b.lrc")},
 		// 当前库没有这个 id：预查它的音频路径
-		"t9": core.Obj{"id": "t9", "path": filepath.Join(dir, "new.flac")},
+		"t9": map[string]any{"id": "t9", "path": filepath.Join(dir, "new.flac")},
 		// 路径没变：不该出现在结果里
-		"t3": core.Obj{"id": "t3", "lrc_path": "/same.lrc"},
+		"t3": map[string]any{"id": "t3", "lrc_path": "/same.lrc"},
 	}}
 	got, ok := lrcExistsFromSnapshot(snap, extra, nil)
 	if !ok {
@@ -180,15 +181,15 @@ func TestLrcPathExists(t *testing.T) {
 func TestTrackTouchedSince(t *testing.T) {
 	cases := []struct {
 		name string
-		rec  core.Obj
+		rec  map[string]any
 		want bool
 	}{
-		{"没有起点", core.Obj{"edited_at": 500}, false},
-		{"标记在扫描后", core.Obj{"flags_at": 200}, true},
-		{"编辑在扫描后", core.Obj{"edited_at": 200}, true},
-		{"核对在扫描后", core.Obj{"verify": core.Obj{"at": 200}}, true},
-		{"比对在扫描后", core.Obj{"compare": core.Obj{"at": 200}}, true},
-		{"都早于扫描", core.Obj{"edited_at": 1, "flags_at": 2}, false},
+		{"没有起点", map[string]any{"edited_at": 500}, false},
+		{"标记在扫描后", map[string]any{"flags_at": 200}, true},
+		{"编辑在扫描后", map[string]any{"edited_at": 200}, true},
+		{"核对在扫描后", map[string]any{"verify": map[string]any{"at": 200}}, true},
+		{"比对在扫描后", map[string]any{"compare": map[string]any{"at": 200}}, true},
+		{"都早于扫描", map[string]any{"edited_at": 1, "flags_at": 2}, false},
 	}
 	for _, c := range cases {
 		since := int64(100)
@@ -205,21 +206,21 @@ func TestTrackTouchedSince(t *testing.T) {
 // 否则存储池掉线会被当成「用户删了全部文件」。
 func TestSuspiciousEmptyRootsDetection(t *testing.T) {
 	roots := []string{filepath.Join("vol", "music"), filepath.Join("vol", "music2")}
-	prev := core.Obj{
-		"1": core.Obj{"path": filepath.Join("vol", "music", "a.flac")},
-		"2": core.Obj{"path": filepath.Join("vol", "music", "b.flac")},
+	prev := map[string]any{
+		"1": map[string]any{"path": filepath.Join("vol", "music", "a.flac")},
+		"2": map[string]any{"path": filepath.Join("vol", "music", "b.flac")},
 		"3": "不是记录",
 	}
-	scanned := []core.Obj{{"path": filepath.Join("vol", "music2", "c.flac")}}
+	scanned := []map[string]any{{"path": filepath.Join("vol", "music2", "c.flac")}}
 
-	got := suspiciousEmptyRoots(core.Obj{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
+	got := suspiciousEmptyRoots(map[string]any{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
 	if len(got) != 1 || got[0] != roots[0] {
 		t.Fatalf("应只点名变空的第一个根，实际 %v", got)
 	}
-	if got := suspiciousEmptyRoots(core.Obj{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), roots); len(got) != 0 {
+	if got := suspiciousEmptyRoots(map[string]any{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), roots); len(got) != 0 {
 		t.Fatalf("坏根已被排除时不该再判可疑：%v", got)
 	}
-	if got := suspiciousEmptyRoots(core.Obj{}, roots, nil, tracksFromObjList(scanned), nil); len(got) != 0 {
+	if got := suspiciousEmptyRoots(map[string]any{}, roots, nil, tracksFromObjList(scanned), nil); len(got) != 0 {
 		t.Fatalf("上次也是空库时无可疑：%v", got)
 	}
 }
@@ -229,15 +230,15 @@ func TestSuspiciousEmptyRootsDetection(t *testing.T) {
 func TestSuspiciousEmptyRootsWithAliases(t *testing.T) {
 	root := filepath.Join("vol", "music")
 	alias := filepath.Join("vol", "link-music")
-	cfg := core.Obj{"music_dirs": []interface{}{alias}}
-	prev := core.Obj{"1": core.Obj{"path": filepath.Join(alias, "a.flac")}}
+	cfg := map[string]any{"music_dirs": []interface{}{alias}}
+	prev := map[string]any{"1": map[string]any{"path": filepath.Join(alias, "a.flac")}}
 	// 本次扫描结果为空 → 该根可疑。
 	got := suspiciousEmptyRoots(cfg, []string{root}, tracksFromObjIndex(prev), nil, nil)
 	if len(got) != 0 {
 		// scan.AliasRoots 默认不认这个别名时，按主根统计不到上次曲目，也就不可疑。
 		t.Logf("别名根未命中同名曲目：%v", got)
 	}
-	prevMain := core.Obj{"1": core.Obj{"path": filepath.Join(root, "a.flac")}}
+	prevMain := map[string]any{"1": map[string]any{"path": filepath.Join(root, "a.flac")}}
 	if got := suspiciousEmptyRoots(cfg, []string{root}, tracksFromObjIndex(prevMain), nil, nil); len(got) != 1 || got[0] != root {
 		t.Fatalf("主根上次有曲目、本次为空应点名，实际 %v", got)
 	}
@@ -248,13 +249,13 @@ func TestSuspiciousEmptyRootsWithAliases(t *testing.T) {
 
 func TestCanonicalTopRootsAndPreserveSkipped(t *testing.T) {
 	roots := []string{filepath.Join("vol", "music"), filepath.Join("vol", "music"), ""}
-	got := canonicalTopRoots(core.Obj{}, roots)
+	got := canonicalTopRoots(map[string]any{}, roots)
 	// 重复根只保留一条；空串经 filepath.Clean 变成 "."（当前目录），
 	// 由调用方的「可写/存在」预检挡住，这里只保证不会重复。
 	if len(got) != 2 || got[0] != filepath.Join("vol", "music") || got[1] != "." {
 		t.Fatalf("应去重，实际 %v", got)
 	}
-	if one := canonicalTopRoots(core.Obj{}, roots[:1]); len(one) != 1 || one[0] != filepath.Join("vol", "music") {
+	if one := canonicalTopRoots(map[string]any{}, roots[:1]); len(one) != 1 || one[0] != filepath.Join("vol", "music") {
 		t.Fatalf("单个根应原样返回：%v", one)
 	}
 	if !underSkippedPath(filepath.Join("vol", "skip", "a.flac"), []string{filepath.Join("vol", "skip")}) {
@@ -264,12 +265,12 @@ func TestCanonicalTopRootsAndPreserveSkipped(t *testing.T) {
 		t.Fatal("无关路径不应命中")
 	}
 
-	prev := core.Obj{
-		"1": core.Obj{"id": "1", "path": filepath.Join("vol", "skip", "a.flac")},
-		"2": core.Obj{"id": "2", "path": filepath.Join("vol", "ok", "b.flac")},
+	prev := map[string]any{
+		"1": map[string]any{"id": "1", "path": filepath.Join("vol", "skip", "a.flac")},
+		"2": map[string]any{"id": "2", "path": filepath.Join("vol", "ok", "b.flac")},
 		"3": "不是记录",
 	}
-	next := core.Obj{"2": core.Obj{"id": "2"}}
+	next := map[string]any{"2": map[string]any{"id": "2"}}
 	keptList, kept := preserveSkippedRecords(
 		tracksFromObjIndex(prev), tracksFromObjIndex(next), []string{filepath.Join("vol", "skip")})
 	if kept != 1 {
@@ -326,17 +327,17 @@ func TestLyricCompareHelpers(t *testing.T) {
 }
 
 func TestReqAndIDHelpers(t *testing.T) {
-	if boolReq(core.Obj{"dry_run": false}, "dry_run", true) {
+	if boolReq(map[string]any{"dry_run": false}, "dry_run", true) {
 		t.Fatal("显式 false 应覆盖默认值")
 	}
-	if !boolReq(core.Obj{}, "dry_run", true) {
+	if !boolReq(map[string]any{}, "dry_run", true) {
 		t.Fatal("缺失时应返回默认值")
 	}
-	ids := uniqueAlbumIDs([]core.Obj{{"album_id": "a"}, {"album_id": "a"}, {"album_id": ""}, {"album_id": "b"}})
+	ids := uniqueAlbumIDs([]model.Track{{AlbumID: "a"}, {AlbumID: "a"}, {AlbumID: ""}, {AlbumID: "b"}})
 	if !reflect.DeepEqual(ids, []string{"a", "b"}) {
 		t.Fatalf("uniqueAlbumIDs=%v", ids)
 	}
-	if !localTimelineMissing(core.Obj{}) {
+	if !localTimelineMissing(map[string]any{}) {
 		t.Fatal("没有歌词路径应判为缺时间轴")
 	}
 	dir := t.TempDir()
@@ -344,17 +345,17 @@ func TestReqAndIDHelpers(t *testing.T) {
 	if err := os.WriteFile(noAxis, []byte("只是正文"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !localTimelineMissing(core.Obj{"lrc_path": noAxis}) {
+	if !localTimelineMissing(map[string]any{"lrc_path": noAxis}) {
 		t.Fatal("纯文本歌词应判为缺时间轴")
 	}
 	withAxis := filepath.Join(dir, "sync.lrc")
 	if err := os.WriteFile(withAxis, []byte("[00:05.00]正文"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if localTimelineMissing(core.Obj{"lrc_path": withAxis}) {
+	if localTimelineMissing(map[string]any{"lrc_path": withAxis}) {
 		t.Fatal("有时间轴的歌词不应判为缺失")
 	}
-	if localTimelineMissing(core.Obj{"lrc_path": filepath.Join(dir, "gone.lrc")}) {
+	if localTimelineMissing(map[string]any{"lrc_path": filepath.Join(dir, "gone.lrc")}) {
 		t.Fatal("读不到文件时保守返回 false，交给后续动作判断")
 	}
 }
@@ -363,11 +364,11 @@ func TestReqAndIDHelpers(t *testing.T) {
 func TestRollbackRenamed(t *testing.T) {
 	dir := t.TempDir()
 	same := filepath.Join(dir, "a.flac")
-	if !rollbackRenamed(core.Obj{"path": same}, core.Obj{"path": same}) {
+	if !rollbackRenamed(model.Track{Path: same}, model.Track{Path: same}) {
 		t.Fatal("路径没变时应视为无需回滚")
 	}
-	if rollbackRenamed(core.Obj{"path": filepath.Join(dir, "old.flac")},
-		core.Obj{"path": filepath.Join(dir, "new-missing.flac")}) {
+	if rollbackRenamed(model.Track{Path: filepath.Join(dir, "old.flac")},
+		model.Track{Path: filepath.Join(dir, "new-missing.flac")}) {
 		t.Fatal("新文件不存在时回滚必须报失败，不能假装成功")
 	}
 }
@@ -386,13 +387,13 @@ func TestCapSkippedDirs(t *testing.T) {
 }
 
 func TestResolveLiveItem(t *testing.T) {
-	item := resolveLiveItem("a1", core.Obj{"name": "专辑", "source": "网易云", "id": "9"})
-	if core.Str(item["album_id"]) != "a1" || core.Str(item["name"]) != "专辑" ||
-		core.Str(item["source"]) != "网易云" || core.Str(item["platform_id"]) != "9" {
+	item := resolveLiveItem("a1", map[string]any{"name": "专辑", "source": "网易云", "id": "9"})
+	if item.AlbumID != "a1" || item.Name != "专辑" ||
+		item.Source != "网易云" || item.PlatformID != "9" {
 		t.Fatalf("live item 字段不符：%#v", item)
 	}
-	bare := resolveLiveItem("a2", core.Obj{})
-	if core.Str(bare["album_id"]) != "a2" {
+	bare := resolveLiveItem("a2", map[string]any{})
+	if bare.AlbumID != "a2" {
 		t.Fatalf("缺元数据时也应带 album_id：%#v", bare)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -14,15 +13,15 @@ func seedPageTestRepo(t *testing.T) *sqliteRepo {
 	t.Helper()
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(core.Obj{
-		"tracks": core.Obj{
-			"k1": core.Obj{"id": "id1", "path": "/m/1.flac", "title": "七里香", "artist": "周杰伦", "album_id": "al1", "album_name": "七里香", "album_dir": "/music/华语/周杰伦/七里香", "disc": "1", "track_no": "1", "lossless": core.Obj{"level": "ok"}},
-			"k2": core.Obj{"id": "id2", "path": "/m/2.mp3", "title": "双截棍", "artist": "周杰伦", "album_id": "al2", "album_name": "范特西", "album_dir": "/music/华语/周杰伦/范特西", "disc": "1", "track_no": "2", "issues": []interface{}{core.Obj{"code": "fake_lossless", "level": "high"}}},
-			"k3": core.Obj{"id": "id3", "path": "/m/3.flac", "title": "Song A", "artist": "Artist", "album_id": "al3", "album_name": "AlbumA", "album_dir": "/music/欧美/Artist/AlbumA", "lossless": core.Obj{"level": "suspect"}},
-			"k4": core.Obj{"id": "id4", "path": "/m/4.flac", "title": "无检测", "artist": "歌手B", "album_id": "al4", "album_name": "AlbumB", "album_dir": "/music/华语/其他/AlbumB", "lossless": core.Obj{"level": "unknown"}},
-			"k5": core.Obj{"id": "id5", "path": "/m/5.flac", "title": "100%_test lyric", "artist": "歌手C", "album_id": "al5", "album_name": "范特西", "album_dir": "/music/华语/周杰伦/范特西/extra", "disc": "1", "track_no": "10"},
+	src := model.LibraryFromObj(map[string]any{
+		"tracks": map[string]any{
+			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "七里香", "artist": "周杰伦", "album_id": "al1", "album_name": "七里香", "album_dir": "/music/华语/周杰伦/七里香", "disc": "1", "track_no": "1", "lossless": map[string]any{"level": "ok"}},
+			"k2": map[string]any{"id": "id2", "path": "/m/2.mp3", "title": "双截棍", "artist": "周杰伦", "album_id": "al2", "album_name": "范特西", "album_dir": "/music/华语/周杰伦/范特西", "disc": "1", "track_no": "2", "issues": []interface{}{map[string]any{"code": "fake_lossless", "level": "high"}}},
+			"k3": map[string]any{"id": "id3", "path": "/m/3.flac", "title": "Song A", "artist": "Artist", "album_id": "al3", "album_name": "AlbumA", "album_dir": "/music/欧美/Artist/AlbumA", "lossless": map[string]any{"level": "suspect"}},
+			"k4": map[string]any{"id": "id4", "path": "/m/4.flac", "title": "无检测", "artist": "歌手B", "album_id": "al4", "album_name": "AlbumB", "album_dir": "/music/华语/其他/AlbumB", "lossless": map[string]any{"level": "unknown"}},
+			"k5": map[string]any{"id": "id5", "path": "/m/5.flac", "title": "100%_test lyric", "artist": "歌手C", "album_id": "al5", "album_name": "范特西", "album_dir": "/music/华语/周杰伦/范特西/extra", "disc": "1", "track_no": "10"},
 		},
-		"albums": core.Obj{}, "album_meta": core.Obj{},
+		"albums": map[string]any{}, "album_meta": map[string]any{},
 	})
 	if err := repo.Save(nil, src); err != nil {
 		t.Fatalf("save: %v", err)
@@ -50,7 +49,7 @@ func TestQueryTrackPageFiltersAndPaging(t *testing.T) {
 		t.Fatalf("越界页应为空：total=%d len=%d hasMore=%v", res3.Total, len(res3.Tracks), res3.HasMore)
 	}
 	fake, err := repo.queryTrackPage(TrackPageQuery{Lossless: "fake"})
-	if err != nil || fake.Total != 1 || core.Str(fake.Tracks[0]["id"]) != "id2" {
+	if err != nil || fake.Total != 1 || fake.Tracks[0].ID != "id2" {
 		t.Fatalf("fake 筛选不对：err=%v total=%d %#v", err, fake.Total, fake.Tracks)
 	}
 	unchecked, err := repo.queryTrackPage(TrackPageQuery{Lossless: "unchecked"})
@@ -58,7 +57,7 @@ func TestQueryTrackPageFiltersAndPaging(t *testing.T) {
 		t.Fatalf("unchecked 筛选不对：err=%v total=%d", err, unchecked.Total)
 	}
 	lit, err := repo.queryTrackPage(TrackPageQuery{Q: "100%_"})
-	if err != nil || lit.Total != 1 || core.Str(lit.Tracks[0]["id"]) != "id5" {
+	if err != nil || lit.Total != 1 || lit.Tracks[0].ID != "id5" {
 		t.Fatalf("LIKE 通配符转义失效：err=%v total=%d", err, lit.Total)
 	}
 }
@@ -73,8 +72,8 @@ func TestQueryTrackPageIDsOnly(t *testing.T) {
 		t.Fatalf("全选 ID 数量不对：%d/%d", res.Total, len(res.Tracks))
 	}
 	for _, r := range res.Tracks {
-		if core.Str(r["id"]) == "" || core.Str(r["album_dir"]) == "" {
-			t.Fatalf("ID 结果缺字段：%#v", r)
+		if r.ID == "" || r.AlbumDir == "" {
+			t.Fatalf("ID 结果缺字段：%#v", r.Obj())
 		}
 	}
 }

@@ -52,8 +52,8 @@ func withNeteaseArtistSearch(t *testing.T, m map[string]string) func() int {
 	return func() int { return hits }
 }
 
-func artistLibrary(artists []Obj) core.Obj {
-	return core.Obj{"artists": artists}
+func artistLibrary(artists []Obj) map[string]any {
+	return map[string]any{"artists": artists}
 }
 
 // 同一平台 id 被两个本地写法命中时，取专辑多的那一个作主名，另一条出成别名行；
@@ -77,7 +77,7 @@ func TestSuggestOnlineAliasesGroupsAndLines(t *testing.T) {
 		{"name": "   ", "album_count": 5},
 	}))
 
-	out := SuggestOnlineArtistAliasesWithCfg(core.Obj{}, context.Background())
+	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, context.Background())
 	if core.NumOr(out["requested"], 0) != 4 {
 		t.Fatalf("参与查询的应只有 4 位：%v", out["requested"])
 	}
@@ -113,7 +113,7 @@ func TestSuggestOnlineAliasesFailures(t *testing.T) {
 		{"name": "失败歌手", "album_count": 1},
 		{"name": "周杰伦", "album_count": 5},
 	}))
-	out := SuggestOnlineArtistAliasesWithCfg(core.Obj{}, context.Background())
+	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, context.Background())
 	if core.NumOr(out["failed"], 0) != 1 {
 		t.Fatalf("应有 1 次失败：%#v", out["failed"])
 	}
@@ -139,7 +139,7 @@ func TestSuggestOnlineAliasesTimeout(t *testing.T) {
 	setLibraryViewForTest(artistLibrary([]Obj{{"name": "周杰伦", "album_count": 2}}))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	out := SuggestOnlineArtistAliasesWithCfg(core.Obj{}, ctx)
+	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, ctx)
 	if out["timed_out"] != true {
 		t.Fatalf("取消后应 timed_out=true：%#v", out)
 	}
@@ -162,7 +162,7 @@ func TestSuggestOnlineAliasesTruncates(t *testing.T) {
 	setLibraryViewForTest(artistLibrary(artists))
 	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
 	defer cancel()
-	out := SuggestOnlineArtistAliasesWithCfg(core.Obj{}, ctx)
+	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, ctx)
 	if core.NumOr(out["requested"], 0) != 300 || core.NumOr(out["truncated"], 0) != 5 {
 		t.Fatalf("应截到 300 位、截掉 5 位：requested=%v truncated=%v", out["requested"], out["truncated"])
 	}
@@ -170,7 +170,7 @@ func TestSuggestOnlineAliasesTruncates(t *testing.T) {
 
 // 曲库里 artists 的三种 shapes 都要能解析（历史数据落库形状不一致）。
 func TestCollectLocalArtistsShapes(t *testing.T) {
-	setLibraryViewForTest(core.Obj{"artists": []interface{}{
+	setLibraryViewForTest(map[string]any{"artists": []interface{}{
 		Obj{"name": "甲", "album_count": jsonNum(5)},
 		"不是对象",
 	}})
@@ -178,7 +178,7 @@ func TestCollectLocalArtistsShapes(t *testing.T) {
 		t.Fatalf("[]interface{} 解析不对：%#v", got)
 	}
 
-	setLibraryViewForTest(core.Obj{"artists": core.Obj{
+	setLibraryViewForTest(map[string]any{"artists": map[string]any{
 		"k1": Obj{"name": "乙", "album_count": 2},
 		"k2": "不是对象",
 	}})

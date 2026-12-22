@@ -151,7 +151,7 @@ func saveEmbeddedCoverRef(t Obj, statKey, coverPath string) bool {
 		found = true
 		next["cover_embedded_path"] = coverPath
 		next["cover_hash"] = CoverHashOfPath(coverPath)
-		ch.SetTrack(id, next)
+		ch.SetTrack(id, model.TrackFromObj(next))
 	})
 	unpin()
 	if err != nil || !found {

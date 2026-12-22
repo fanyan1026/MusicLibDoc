@@ -105,10 +105,10 @@ const (
 // CredentialLengthErrorC 返回带稳定码和上限参数的字段校验错误，供 HTTP 层直接本地化。
 func CredentialLengthErrorC(username, password string) *core.AppError {
 	if len(username) > MaxUsernameBytes {
-		return core.NewAppError("username_too_long", "账号不能超过 256 字节", core.Obj{"max": MaxUsernameBytes})
+		return core.NewAppError("username_too_long", "账号不能超过 256 字节", map[string]any{"max": MaxUsernameBytes})
 	}
 	if len(password) > MaxPasswordBytes {
-		return core.NewAppError("password_too_long", "密码不能超过 1024 字节", core.Obj{"max": MaxPasswordBytes})
+		return core.NewAppError("password_too_long", "密码不能超过 1024 字节", map[string]any{"max": MaxPasswordBytes})
 	}
 	return nil
 }
@@ -125,10 +125,10 @@ func PasswordPolicyError(password string) string {
 // PasswordPolicyErrorC 返回带稳定码和长度参数的密码策略错误。
 func PasswordPolicyErrorC(password string) *core.AppError {
 	if len(password) > MaxPasswordBytes {
-		return core.NewAppError("password_too_long", "密码不能超过 1024 字节", core.Obj{"max": MaxPasswordBytes})
+		return core.NewAppError("password_too_long", "密码不能超过 1024 字节", map[string]any{"max": MaxPasswordBytes})
 	}
 	if utf8.RuneCountInString(password) < MinPasswordRunes {
-		return core.NewAppError("password_too_short", "密码至少 8 位", core.Obj{"min": MinPasswordRunes})
+		return core.NewAppError("password_too_short", "密码至少 8 位", map[string]any{"min": MinPasswordRunes})
 	}
 	return nil
 }

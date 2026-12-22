@@ -1,6 +1,8 @@
 package scan
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestWriterAssemblesFinalResult(t *testing.T) {
 	wireScanHooks(t)

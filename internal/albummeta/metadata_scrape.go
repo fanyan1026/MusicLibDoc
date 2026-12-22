@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
@@ -238,7 +239,7 @@ func (s *tagScrape) precheck(rec Obj, updates map[string]string, cover []byte) {
 		s.covers++
 	}
 	if s.j != nil {
-		s.j.LogP("info", core.Str(rec["name"])+"：预检可写标签/封面", "tag_scrape_precheck", core.Obj{"name": core.Str(rec["name"])})
+		s.j.LogP("info", core.Str(rec["name"])+"：预检可写标签/封面", "tag_scrape_precheck", map[string]any{"name": core.Str(rec["name"])})
 	}
 }
 
@@ -248,7 +249,7 @@ func (s *tagScrape) write(rec Obj, updates map[string]string, cover []byte) bool
 	if err := media.WriteAudioTagsWithCover(core.Str(rec["path"]), updates, cover, nil, false); err != nil {
 		if s.j != nil {
 			s.j.LogP("warn", fmt.Sprintf("%s · 写标签/封面失败：%s", core.Str(rec["name"]), err.Error()), "tag_scrape_write_failed",
-				core.Obj{"name": core.Str(rec["name"]), "detail": err.Error()})
+				map[string]any{"name": core.Str(rec["name"]), "detail": err.Error()})
 		}
 		return false
 	}
@@ -265,9 +266,14 @@ func (s *tagScrape) write(rec Obj, updates map[string]string, cover []byte) bool
 	return true
 }
 
+func lyricConfigOf(cfg map[string]any) model.LyricConfig {
+	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
+	return model.LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
+}
+
 // queue 复检后收进待保存批次。
 func (s *tagScrape) queue(rec, base Obj, updates map[string]string, cover []byte) {
-	fresh := RecheckTrack(rec, core.Str(rec["lrc_path"]), s.cfg)
+	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigOf(s.cfg)).Obj()
 	fresh["edited_at"] = time.Now().Unix()
 	ApplyManual(fresh, ManualOf(rec), nil)
 	s.pending = append(s.pending, tagPending{rec: fresh, base: base, tagged: len(updates) > 0, cover: len(cover) > 0})
@@ -288,7 +294,7 @@ func (s *tagScrape) flush() {
 		s.saveFailed += len(s.pending)
 		if s.j != nil {
 			s.j.LogP("error", fmt.Sprintf("标签刮削：%d 首曲库保存失败：%s", len(s.pending), err.Error()), "tag_scrape_db_save_failed",
-				core.Obj{"n": len(s.pending), "detail": err.Error()})
+				map[string]any{"n": len(s.pending), "detail": err.Error()})
 		}
 	} else {
 		for _, p := range s.pending {

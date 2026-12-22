@@ -25,15 +25,15 @@ var cueAudioExts = map[string]bool{
 }
 
 // cueParseDetail 给 CUE 解析失败一个稳定明细码，原始解析器文案仍放在 detail。
-func cueParseDetail(err error) core.Obj {
-	return causeDetail(core.NewDetailError("cue_parse_invalid", err, core.Obj{"detail": err.Error()}))
+func cueParseDetail(err error) map[string]any {
+	return causeDetail(core.NewDetailError("cue_parse_invalid", err, map[string]any{"detail": err.Error()}))
 }
 
 // cueAllowedDirs 是分割允许触碰的目录：音乐目录 + 待整理目录 + 整理根。
 // cue 通常躺在待整理目录里，只认 music_dirs 会把最常见的情况挡在外面。
-func cueAllowedDirs(cfg core.Obj) []string {
+func cueAllowedDirs(cfg map[string]any) []string {
 	dirs := core.ParseStringList(cfg["music_dirs"])
-	if org, ok := cfg["organize"].(core.Obj); ok {
+	if org, ok := cfg["organize"].(map[string]any); ok {
 		for _, k := range []string{"inbox", "root"} {
 			if v := strings.TrimSpace(core.Str(org[k])); v != "" {
 				dirs = append(dirs, v)
@@ -57,10 +57,10 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 	walkRoot, werr := store.ResolveWalkRoot(dir)
 	if werr != nil {
 		if GatewayViewer(r) {
-			WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析", core.Obj{"dir": viewerPath(r, dir)})
+			WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析", map[string]any{"dir": viewerPath(r, dir)})
 			return
 		}
-		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), core.Obj{"dir": dir, "detail": werr.Error()})
+		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), map[string]any{"dir": dir, "detail": werr.Error()})
 		return
 	}
 	base := cueOutBase(inbox, dir)
@@ -68,13 +68,13 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(items, func(i, j int) bool {
 		return core.Str(items[i]["cue"]) < core.Str(items[j]["cue"])
 	})
-	WriteJSON(w, 200, core.Obj{"ok": true, "dir": viewerPath(r, dir), "inbox": viewerPath(r, inbox), "items": items})
+	WriteJSON(w, 200, map[string]any{"ok": true, "dir": viewerPath(r, dir), "inbox": viewerPath(r, inbox), "items": items})
 }
 
 // cueListDirs 定要扫的目录：dir 参数优先，缺省用待整理目录，并校验在库内。
-func cueListDirs(w http.ResponseWriter, r *http.Request, cfg core.Obj) (string, string, bool) {
+func cueListDirs(w http.ResponseWriter, r *http.Request, cfg map[string]any) (string, string, bool) {
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
-	org, _ := cfg["organize"].(core.Obj)
+	org, _ := cfg["organize"].(map[string]any)
 	inbox := strings.TrimSpace(core.Str(org["inbox"]))
 	if dir == "" {
 		dir = inbox
@@ -90,10 +90,10 @@ func cueListDirs(w http.ResponseWriter, r *http.Request, cfg core.Obj) (string, 
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInsideLoose 白名单校验
 		if GatewayViewer(r) {
 			masked := viewerPath(r, dir)
-			WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+masked, core.Obj{"dir": masked})
+			WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+masked, map[string]any{"dir": masked})
 			return "", "", false
 		}
-		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, core.Obj{"dir": dir})
+		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, map[string]any{"dir": dir})
 		return "", "", false
 	}
 	// 目录边界与存在性通过后再按当前使用用户做 ACL：只读访客对该目录无权时不应枚举其下 CUE。
@@ -114,8 +114,8 @@ func cueOutBase(inbox, dir string) string {
 
 // cueWalkItems 遍历目录收集 cue 条目，深度超过三层就不再下钻。
 // acl 非空时跳过当前用户无权读取的 CUE；软链文件不跟随，避免枚举库外目标。
-func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) []core.Obj {
-	items := make([]core.Obj, 0, 16)
+func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) []map[string]any {
+	items := make([]map[string]any, 0, 16)
 	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
 	// 根目录本身读不了时 WalkDir 会直接返回错误：记下来，别当成「这个目录没有 cue」。
 	err := filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
@@ -160,13 +160,13 @@ func cueLogicalPath(p, walkRoot, logicalRoot string) string {
 }
 
 // cueItem 解析一条 cue，并按「一轨一文件 / 整轨」两种模式填好条目。
-func cueItem(lp, base string) core.Obj {
-	it := core.Obj{"cue": lp, "name": filepath.Base(lp), "dir": filepath.Dir(lp)}
+func cueItem(lp, base string) map[string]any {
+	it := map[string]any{"cue": lp, "name": filepath.Base(lp), "dir": filepath.Dir(lp)}
 	sh, perr := cue.ParseFile(lp)
 	if perr != nil {
 		it["error"] = perr.Error()
 		it["error_code"] = "cue_parse_failed"
-		it["error_params"] = core.Obj{"detail": perr.Error()}
+		it["error_params"] = map[string]any{"detail": perr.Error()}
 		return it
 	}
 	it["album"] = sh.Album
@@ -184,7 +184,7 @@ func cueItem(lp, base string) core.Obj {
 }
 
 // cueTagMode 一轨一个文件：不分割，改成按 cue 补标签 + 改名，文件原地不动。
-func cueTagMode(it core.Obj, sh *cue.Sheet, cueDir string) {
+func cueTagMode(it map[string]any, sh *cue.Sheet, cueDir string) {
 	it["multi"] = true
 	it["mode"] = "tag"
 	files := make([]string, 0, len(sh.Groups))
@@ -202,12 +202,12 @@ func cueTagMode(it core.Obj, sh *cue.Sheet, cueDir string) {
 		it["error"] = "有 " + strconv.Itoa(len(missing)) + " 个 FILE 找不到对应文件：" +
 			strings.Join(missing, "、")
 		it["error_code"] = "cue_files_missing"
-		it["error_params"] = core.Obj{"count": len(missing), "files": strings.Join(missing, ", ")}
+		it["error_params"] = map[string]any{"count": len(missing), "files": strings.Join(missing, ", ")}
 	}
 }
 
 // cueSplitMode 整轨切分：找出候选整轨并给出建议落点。
-func cueSplitMode(it core.Obj, sh *cue.Sheet, cueDir, lp, base string) {
+func cueSplitMode(it map[string]any, sh *cue.Sheet, cueDir, lp, base string) {
 	it["mode"] = "split"
 	want := sh.File
 	if sh.MultiFile() {
@@ -218,7 +218,7 @@ func cueSplitMode(it core.Obj, sh *cue.Sheet, cueDir, lp, base string) {
 	if audio == "" {
 		it["error"] = "同目录里找不到整轨音频（cue 写的 FILE 是 " + oneLine(sh.File) + "）"
 		it["error_code"] = "cue_audio_missing"
-		it["error_params"] = core.Obj{"file": oneLine(sh.File)}
+		it["error_params"] = map[string]any{"file": oneLine(sh.File)}
 	}
 	it["audio"] = audio
 	// 建议落点：待整理目录/专辑名；专辑名缺就用 cue 文件名。
@@ -231,8 +231,8 @@ func cueSplitMode(it core.Obj, sh *cue.Sheet, cueDir, lp, base string) {
 }
 
 // maskCueItems 按查看者身份把绝对路径换成可展示形式。
-func maskCueItems(r *http.Request, items []core.Obj) []core.Obj {
-	out := make([]core.Obj, len(items))
+func maskCueItems(r *http.Request, items []map[string]any) []map[string]any {
+	out := make([]map[string]any, len(items))
 	viewer := GatewayViewer(r)
 	for i, it := range items {
 		rawCue := core.Str(it["cue"])
@@ -246,7 +246,7 @@ func maskCueItems(r *http.Request, items []core.Obj) []core.Obj {
 				if msg != "" {
 					it["error"] = msg
 				}
-				if ep, ok := it["error_params"].(core.Obj); ok {
+				if ep, ok := it["error_params"].(map[string]any); ok {
 					ep = core.CopyObj(ep)
 					if d := core.Str(ep["detail"]); d != "" {
 						ep["detail"] = strings.ReplaceAll(d, rawCue, maskedCue)
@@ -360,7 +360,7 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
-			WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+p, core.Obj{"path": p})
+			WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+p, map[string]any{"path": p})
 			return
 		}
 	}
@@ -379,7 +379,7 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 	if out == "" {
 		// 默认落到「待整理目录/专辑名」，专辑名取 cue 解析结果。
 		inbox := ""
-		if org, ok := cfg["organize"].(core.Obj); ok {
+		if org, ok := cfg["organize"].(map[string]any); ok {
 			inbox = strings.TrimSpace(core.Str(org["inbox"]))
 		}
 		if inbox == "" {
@@ -402,7 +402,7 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "cue_busy", "已有分割任务、扫描或整理任务在进行，请等它结束", nil)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "out_dir": out})
+	WriteJSON(w, 200, map[string]any{"ok": true, "job": job.Snapshot(), "out_dir": out})
 }
 
 // handleCueTag 给「一轨一个文件」的 cue 补标签 + 改名，不分割。
@@ -426,7 +426,7 @@ func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st, err := os.Stat(cuePath); err != nil || st.IsDir() {
-		WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+cuePath, core.Obj{"path": cuePath})
+		WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+cuePath, map[string]any{"path": cuePath})
 		return
 	}
 	sh, err := cue.ParseFile(cuePath)
@@ -443,7 +443,7 @@ func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "cue_busy", "已有 CUE 任务、扫描或整理任务在进行，请等它结束", nil)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "job": job.Snapshot(), "tracks": len(sh.Tracks)})
+	WriteJSON(w, 200, map[string]any{"ok": true, "job": job.Snapshot(), "tracks": len(sh.Tracks)})
 }
 
 // registerCueRoutes routes: CUE 整轨预览、分割与写标签。

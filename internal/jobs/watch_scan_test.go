@@ -3,7 +3,6 @@ package jobs
 import (
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 )
 
@@ -29,10 +28,10 @@ func TestAdvancePlacedIntakeConditionalBatch(t *testing.T) {
 	if hit, err := led.UpdateChecked(c.ID, intake.StatusReverted, "用户撤销"); !hit || err != nil {
 		t.Fatalf("撤销失败: hit=%v err=%v", hit, err)
 	}
-	tmap := core.Obj{
-		"/lib/a.flac": core.Obj{"id": "a", "path": "/lib/a.flac"},
-		"/lib/b.flac": core.Obj{"id": "b", "path": "/lib/b.flac"},
-		"/lib/c.flac": core.Obj{"id": "c", "path": "/lib/c.flac"},
+	tmap := map[string]any{
+		"/lib/a.flac": map[string]any{"id": "a", "path": "/lib/a.flac"},
+		"/lib/b.flac": map[string]any{"id": "b", "path": "/lib/b.flac"},
+		"/lib/c.flac": map[string]any{"id": "c", "path": "/lib/c.flac"},
 	}
 	advancePlacedIntake(led, tracksFromObjIndex(tmap))
 

@@ -23,7 +23,7 @@ func TestCandidatesPayloadAllSourcesOff(t *testing.T) {
 	}
 	cfg["providers"] = prov
 
-	got, err := CandidatesPayload(cfg, Obj{"track_id": "x"})
+	got, err := CandidatesPayload(cfg, CandidateQuery{TrackID: "x"})
 	if err != nil {
 		t.Fatalf("全平台关闭时不该报错：%v", err)
 	}
@@ -43,5 +43,21 @@ func TestCandidatesPayloadAllSourcesOff(t *testing.T) {
 	}
 	if _, ok := got["error_items"]; !ok {
 		t.Fatalf("error_items 字段必须在：%v", got)
+	}
+}
+
+func TestCandidateSourceFilter(t *testing.T) {
+	if got := candidateSourceFilter(CandidateQuery{}); got != nil {
+		t.Fatalf("空 sources 应表示全部来源：%v", got)
+	}
+	if got := candidateSourceFilter(CandidateQuery{Sources: " all "}); got != nil {
+		t.Fatalf("all 应表示全部来源：%v", got)
+	}
+	if got := candidateSourceFilter(CandidateQuery{Sources: " , , "}); got != nil {
+		t.Fatalf("空分隔应表示全部来源：%v", got)
+	}
+	got := candidateSourceFilter(CandidateQuery{Sources: " netease , qq "})
+	if len(got) != 2 || !got["netease"] || !got["qq"] {
+		t.Fatalf("来源过滤解析错误：%v", got)
 	}
 }

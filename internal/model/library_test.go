@@ -4,27 +4,25 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-func sampleLibraryObj() core.Obj {
-	return core.Obj{
-		"tracks": core.Obj{
-			"t1": core.Obj{"id": "t1", "path": "/music/a.flac", "title": "晴天", "duration": 269.5, "custom_flag": true},
-			"t2": core.Obj{"id": "t2", "path": "/music/b.flac", "status": "ok"},
+func sampleLibraryObj() map[string]any {
+	return map[string]any{
+		"tracks": map[string]any{
+			"t1": map[string]any{"id": "t1", "path": "/music/a.flac", "title": "晴天", "duration": 269.5, "custom_flag": true},
+			"t2": map[string]any{"id": "t2", "path": "/music/b.flac", "status": "ok"},
 		},
-		"albums": core.Obj{
-			"a1": core.Obj{
+		"albums": map[string]any{
+			"a1": map[string]any{
 				"name": "叶惠美", "artist": "周杰伦", "year": float64(2003), "id": "18905",
 				"source": "网易云", "manual": true, "tag_locked": true, "tag_lock_reason": "用户锁定",
 				"ts": float64(1700000000), "songs": []interface{}{"t1", "t2"}, "state": "matched",
 			},
 		},
-		"album_meta": core.Obj{
-			"a2": core.Obj{"name": "旧专辑", "id": "77"},
+		"album_meta": map[string]any{
+			"a2": map[string]any{"name": "旧专辑", "id": "77"},
 		},
-		"stats":      core.Obj{"total": float64(2), "ok": float64(1)},
+		"stats":      map[string]any{"total": float64(2), "ok": float64(1)},
 		"orphans":    []interface{}{"/music/orphan.lrc"},
 		"updated":    float64(1700000100),
 		"rev":        float64(1700000100000),
@@ -96,16 +94,16 @@ func TestLibraryObjDoesNotAliasSource(t *testing.T) {
 		al.Name = "改过"
 		return al
 	}()
-	if src["tracks"].(core.Obj)["t1"].(core.Obj)["title"] != "晴天" {
+	if src["tracks"].(map[string]any)["t1"].(map[string]any)["title"] != "晴天" {
 		t.Fatal("修改快照不应回写原始 tracks map")
 	}
-	if src["albums"].(core.Obj)["a1"].(core.Obj)["name"] != "叶惠美" {
+	if src["albums"].(map[string]any)["a1"].(map[string]any)["name"] != "叶惠美" {
 		t.Fatal("修改快照不应回写原始 albums map")
 	}
 }
 
 func TestLibraryFromObjAcceptsStringOrphansAndMissingMaps(t *testing.T) {
-	lib := LibraryFromObj(core.Obj{"tracks": core.Obj{}, "orphans": []string{"/a.lrc", "/b.lrc"}})
+	lib := LibraryFromObj(map[string]any{"tracks": map[string]any{}, "orphans": []string{"/a.lrc", "/b.lrc"}})
 	if !reflect.DeepEqual(lib.Orphans, []string{"/a.lrc", "/b.lrc"}) {
 		t.Fatalf("[]string orphans 未解析：%v", lib.Orphans)
 	}
@@ -152,8 +150,8 @@ func TestLibraryCloneDetachesTrackContainers(t *testing.T) {
 }
 
 func TestLibraryTrackKeysSorted(t *testing.T) {
-	lib := LibraryFromObj(core.Obj{"tracks": core.Obj{
-		"b": core.Obj{"id": "b"}, "a": core.Obj{"id": "a"}, "c": core.Obj{"id": "c"},
+	lib := LibraryFromObj(map[string]any{"tracks": map[string]any{
+		"b": map[string]any{"id": "b"}, "a": map[string]any{"id": "a"}, "c": map[string]any{"id": "c"},
 	}})
 	if got := lib.TrackKeys(); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
 		t.Fatalf("TrackKeys=%v", got)

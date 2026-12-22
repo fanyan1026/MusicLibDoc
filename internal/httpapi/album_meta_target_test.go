@@ -6,23 +6,23 @@ package httpapi
 import (
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestAlbumMetaTargetIDPicksLargestAndStable(t *testing.T) {
-	recs := []core.Obj{
+	recs := model.TracksFromObj([]map[string]any{
 		{"album_id": "a", "title": "1"},
 		{"album_id": "b", "title": "2"},
 		{"album_id": "b", "title": "3"},
 		{"album_id": "c", "title": "4"},
 		{"album_id": "c", "title": "5"},
-	}
+	})
 	// b 与 c 都是 2 首：数量相同按 id 字典序，取 b，保证裂成两等份时结果确定。
 	if got := albumMetaTargetID(recs, "a"); got != "b" {
 		t.Fatalf("应取数量最多且 id 最小的 b，实际 %q", got)
 	}
 	// 明显多数的一侧优先。
-	recs = append(recs, core.Obj{"album_id": "c", "title": "6"})
+	recs = append(recs, model.TrackFromObj(map[string]any{"album_id": "c", "title": "6"}))
 	if got := albumMetaTargetID(recs, "a"); got != "c" {
 		t.Fatalf("c 有 3 首应成为主目标，实际 %q", got)
 	}
@@ -32,34 +32,73 @@ func TestAlbumMetaTargetIDPicksLargestAndStable(t *testing.T) {
 	}
 }
 
+func TestAlbumMetaSaveOptionsExtractsBoolOnly(t *testing.T) {
+	if opts := albumMetaSaveOptions(map[string]any{}); opts.TagLocked != nil {
+		t.Fatalf("缺省不应带锁参数：%#v", opts)
+	}
+	if opts := albumMetaSaveOptions(map[string]any{"tag_locked": "true"}); opts.TagLocked != nil {
+		t.Fatalf("非布尔值不应当成锁参数：%#v", opts)
+	}
+	opts := albumMetaSaveOptions(map[string]any{"tag_locked": true})
+	if opts.TagLocked == nil || !*opts.TagLocked {
+		t.Fatalf("布尔值应透传：%#v", opts)
+	}
+}
+
+func TestAlbumNameInputFromBody(t *testing.T) {
+	songs := []interface{}{map[string]any{"title": "晴天"}}
+	in := albumNameInputFromBody(RequestBody{
+		"name": "晴天", "artist": "周杰伦", "source": "netease",
+		"album_meta_id": "100", "id": "42", "year": 2003,
+		"tracks_total": 1, "score": 0.0, "title_rate": 88.5, "songs": songs,
+	})
+	if in.PlatformID != "100" || in.Year != 2003 || in.TracksTotal != 1 || in.TitleRate != 88.5 {
+		t.Fatalf("基础字段解析错误：%+v", in)
+	}
+	if in.Score == nil || *in.Score != 0 {
+		t.Fatalf("显式 score=0 应保留：%v", in.Score)
+	}
+	if len(in.Songs) != 1 || in.Songs[0].(map[string]any)["title"] != "晴天" {
+		t.Fatalf("songs 应原样透传：%v", in.Songs)
+	}
+
+	fallback := albumNameInputFromBody(RequestBody{"id": "42", "score": "100"})
+	if fallback.PlatformID != "42" {
+		t.Fatalf("album_meta_id 缺失时应回退 id：%+v", fallback)
+	}
+	if fallback.Score == nil || *fallback.Score != 100 {
+		t.Fatalf("非法 score 应按旧 NumOr 语义回退 100：%v", fallback.Score)
+	}
+}
+
 func TestApplyAlbumTagLockStates(t *testing.T) {
-	meta := core.Obj{}
-	if applyAlbumTagLock(meta, core.Obj{}) {
+	meta := map[string]any{}
+	if applyAlbumTagLock(meta, map[string]any{}) {
 		t.Fatal("没传 tag_locked 时不该改动")
 	}
-	if applyAlbumTagLock(meta, core.Obj{"tag_locked": "true"}) {
+	if applyAlbumTagLock(meta, map[string]any{"tag_locked": "true"}) {
 		t.Fatal("非布尔值不该被当成锁定")
 	}
-	if !applyAlbumTagLock(meta, core.Obj{"tag_locked": true}) || meta["tag_locked"] != true {
+	if !applyAlbumTagLock(meta, map[string]any{"tag_locked": true}) || meta["tag_locked"] != true {
 		t.Fatalf("true 应加锁：%v", meta)
 	}
-	if !applyAlbumTagLock(meta, core.Obj{"tag_locked": false}) {
+	if !applyAlbumTagLock(meta, map[string]any{"tag_locked": false}) {
 		t.Fatal("已有锁时传 false 应解锁并算改动")
 	}
 	if _, ok := meta["tag_locked"]; ok {
 		t.Fatalf("解锁后不该残留 tag_locked：%v", meta)
 	}
 	// 本来就没锁、又传 false：不算改动，避免凭空写一条 meta。
-	if applyAlbumTagLock(meta, core.Obj{"tag_locked": false}) {
+	if applyAlbumTagLock(meta, map[string]any{"tag_locked": false}) {
 		t.Fatal("没有锁时传 false 不该算改动")
 	}
 }
 
 func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
-	meta := core.Obj{"id": "keep"}
+	meta := map[string]any{"id": "keep"}
 	req := albumMetaEditReq{} // body 级参数为空，只有单曲 override 改了专辑名/艺人
 	res := albumMetaEditResult{
-		recs: []core.Obj{
+		recs: []map[string]any{
 			{"album_id": "new", "album_name": "新专辑", "album_artist": "新艺人"},
 			{"album_id": "other", "album_name": "别的专辑"},
 		},
@@ -75,7 +114,7 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 	}
 
 	// body 级已给了名称时，不该被单曲展示值反覆盖。
-	meta = core.Obj{}
+	meta = map[string]any{}
 	req = albumMetaEditReq{albumName: "手填专辑", albumArtist: "手填艺人"}
 	applyOverrideMetaFallback(meta, req, res, "new")
 	if _, ok := meta["name"]; ok {
@@ -86,9 +125,9 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 	}
 
 	// 目标专辑里没有匹配置信字段时保持空，不能把别的卡名字混进来。
-	meta = core.Obj{}
+	meta = map[string]any{}
 	applyOverrideMetaFallback(meta, albumMetaEditReq{}, albumMetaEditResult{
-		recs:           []core.Obj{{"album_id": "new"}},
+		recs:           []map[string]any{{"album_id": "new"}},
 		ovAlbumChanged: true,
 	}, "new")
 	if _, ok := meta["name"]; ok {

@@ -59,18 +59,18 @@ const spectrumCacheMax = 200
 
 var (
 	spectrumMu    sync.Mutex
-	spectrumCache = map[string]core.Obj{}
+	spectrumCache = map[string]map[string]any{}
 	spectrumOrder []string
 )
 
-func spectrumCacheGet(key string) (core.Obj, bool) {
+func spectrumCacheGet(key string) (map[string]any, bool) {
 	spectrumMu.Lock()
 	defer spectrumMu.Unlock()
 	v, ok := spectrumCache[key]
 	return v, ok
 }
 
-func spectrumCachePut(key string, val core.Obj) {
+func spectrumCachePut(key string, val map[string]any) {
 	spectrumMu.Lock()
 	defer spectrumMu.Unlock()
 	if _, ok := spectrumCache[key]; !ok {
@@ -109,7 +109,7 @@ func (s *Server) handleTrackSpectrum(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := spectrumServe(rec, path, ffmpegPath, ffprobePath, spectrumSeg(r))
 	if err != nil {
-		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	}
 	WriteJSON(w, 200, out)
@@ -129,10 +129,10 @@ func spectrumSeg(r *http.Request) int {
 }
 
 // spectrumServe 先查内存缓存，没有就现算；命中缓存时打 cached 标记。
-func spectrumServe(rec core.Obj, path, ffmpegPath, ffprobePath string, seg int) (core.Obj, error) {
+func spectrumServe(rec map[string]any, path, ffmpegPath, ffprobePath string, seg int) (map[string]any, error) {
 	key := fmt.Sprintf("%s|%s|%d", core.Str(rec["id"]), trackAudioSig(rec), seg)
 	if v, hit := spectrumCacheGet(key); hit {
-		out := core.Obj{}
+		out := map[string]any{}
 		for k, x := range v {
 			out[k] = x
 		}
@@ -151,8 +151,8 @@ func spectrumServe(rec core.Obj, path, ffmpegPath, ffprobePath string, seg int) 
 // spectrumPayload 把判定结果和谱面压成前端直接用的结构。
 // 已入库的判定优先展示（避免每次开窗都因采样段不同而换结论），
 // 曲线本身仍是这次现算的。
-func spectrumPayload(sp lossless.Spectrum, rec core.Obj) core.Obj {
-	out := core.Obj{
+func spectrumPayload(sp lossless.Spectrum, rec map[string]any) map[string]any {
+	out := map[string]any{
 		"rate":       sp.Rate,
 		"nyquist_hz": sp.NyquistHz,
 		"freqs":      sp.Freqs,
@@ -166,7 +166,7 @@ func spectrumPayload(sp lossless.Spectrum, rec core.Obj) core.Obj {
 		"start_s":    sp.StartS,
 		"cached":     false,
 	}
-	if v, ok := rec["lossless"].(core.Obj); ok {
+	if v, ok := rec["lossless"].(map[string]any); ok {
 		attachStored(out, v)
 	}
 	return out
@@ -174,7 +174,7 @@ func spectrumPayload(sp lossless.Spectrum, rec core.Obj) core.Obj {
 
 // attachStored 把曲库里已有的判定挂到现算结果上：开窗看到的结论与列表一致，
 // 不会因为这次抽到别的段落而换一个说法。
-func attachStored(out core.Obj, stored core.Obj) {
+func attachStored(out map[string]any, stored map[string]any) {
 	out["stored"] = stored
 	if lv := core.Str(stored["level"]); lv != "" {
 		out["stored_level"] = lv
@@ -183,7 +183,7 @@ func attachStored(out core.Obj, stored core.Obj) {
 
 // trackAudioSig 与 jobs.audioSig 同构：大小 + mtime。放在 httpapi 侧是为了
 // 缓存键与任务写入的 sig 对齐，文件被替换后缓存自动失效。
-func trackAudioSig(rec core.Obj) string {
+func trackAudioSig(rec map[string]any) string {
 	path := core.Str(rec["path"])
 	if path == "" {
 		return ""

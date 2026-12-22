@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 )
 
@@ -22,49 +21,6 @@ const (
 	SplitOn   = "on"
 	SplitOff  = "off"
 )
-
-// RegionSplitFromConfig 读细分配置，缺省用「男歌手 / 女歌手 / 组合」。
-//
-// 默认 auto：跟着库里现有结构走——库是平三层（华语/周杰伦/专辑）时新艺人也平，
-// 库里已经有「华语/女歌手/蔡依林/专辑」这种四层时新艺人才细分成四层。
-// 强制细分 / 强制关掉各是一个显式选择。
-func RegionSplitFromConfig(cfg core.Obj) (RegionSplit, string) {
-	org, _ := cfg["organize"].(core.Obj)
-	reg, _ := org["regions"].(core.Obj)
-	split, _ := reg["split"].(core.Obj)
-	mode := SplitAuto
-	if m, ok := split["mode"].(string); ok {
-		switch strings.ToLower(strings.TrimSpace(m)) {
-		case SplitOn:
-			mode = SplitOn
-		case SplitOff:
-			mode = SplitOff
-		}
-	} else if b, ok := split["enabled"].(bool); ok {
-		// 老配置只有 enabled：真用细分过的库才保留「强制开」，
-		// 默认值 true 不代表用户想细分，按 auto 处理更稳。
-		if !b {
-			mode = SplitOff
-		} else if _, explicit := split["male"]; explicit {
-			mode = SplitOn
-		}
-	}
-	name := func(k, def string) string {
-		if v := strings.TrimSpace(core.Str(split[k])); v != "" {
-			return v
-		}
-		return def
-	}
-	sp := RegionSplit{
-		Male:   name("male", "男歌手"),
-		Female: name("female", "女歌手"),
-		Group:  name("group", "组合"),
-	}
-	if sp.Male == "" && sp.Female == "" && sp.Group == "" {
-		mode = SplitOff
-	}
-	return sp, mode
-}
 
 // SplitShape 记录某个分类目录下「已有专辑」的层数分布。
 type SplitShape struct {

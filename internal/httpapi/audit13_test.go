@@ -7,24 +7,23 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // 缺歌词的曲目已计入 missing，不能再进 ok，否则前端「正常 + 缺歌词」会超过总数。
 func TestComputeStatsOKExcludesMissing(t *testing.T) {
-	db := core.Obj{"tracks": core.Obj{
-		"a": core.Obj{"lrc_path": "/l/a.lrc", "status": "ok"},
-		"b": core.Obj{"status": "ok"},
-		"c": core.Obj{"status": "warn"},
-		"d": core.Obj{"status": "ok", "instrumental": true},
+	db := map[string]any{"tracks": map[string]any{
+		"a": map[string]any{"lrc_path": "/l/a.lrc", "status": "ok"},
+		"b": map[string]any{"status": "ok"},
+		"c": map[string]any{"status": "warn"},
+		"d": map[string]any{"status": "ok", "instrumental": true},
 	}}
 	st := ComputeStats(model.LibraryFromObj(db))
-	if got := core.CfgInt(st, "tracks"); got != 4 {
-		t.Fatalf("tracks=%d", got)
+	if st.Tracks != 4 {
+		t.Fatalf("tracks=%d", st.Tracks)
 	}
-	missing, okCnt, warn := core.CfgInt(st, "missing"), core.CfgInt(st, "ok"), core.CfgInt(st, "warn")
+	missing, okCnt, warn := st.Missing, st.OK, st.Warn
 	if missing != 2 || okCnt != 2 || warn != 1 {
 		t.Fatalf("missing=%d ok=%d warn=%d", missing, okCnt, warn)
 	}
@@ -51,28 +50,28 @@ func TestStatsSnapshotCachedByVersion(t *testing.T) {
 
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
-		ch.SetTrack("a", core.Obj{"id": "a"})
+		ch.SetTrack("a", model.TrackFromObj(map[string]any{"id": "a"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := core.CfgInt(StatsSnapshot(), "tracks"); got != 1 {
+	if got := StatsSnapshot().Tracks; got != 1 {
 		t.Fatalf("首次统计 tracks=%d", got)
 	}
-	// 缓存副本被调用方改写后，下一次仍返回原值。
+	// 返回值是值拷贝，调用方修改后下一次仍返回原值。
 	first := StatsSnapshot()
-	first["tracks"] = 999
-	if got := core.CfgInt(StatsSnapshot(), "tracks"); got != 1 {
+	first.Tracks = 999
+	if got := StatsSnapshot().Tracks; got != 1 {
 		t.Fatalf("缓存被调用方污染：tracks=%d", got)
 	}
 
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
-		ch.SetTrack("a", core.Obj{"id": "a"})
-		ch.SetTrack("b", core.Obj{"id": "b"})
+		ch.SetTrack("a", model.TrackFromObj(map[string]any{"id": "a"}))
+		ch.SetTrack("b", model.TrackFromObj(map[string]any{"id": "b"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := core.CfgInt(StatsSnapshot(), "tracks"); got != 2 {
+	if got := StatsSnapshot().Tracks; got != 2 {
 		t.Fatalf("写库后统计未失效：tracks=%d", got)
 	}
 }

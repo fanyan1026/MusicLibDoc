@@ -3,8 +3,6 @@ package playback
 import (
 	"path/filepath"
 	"strings"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // PrepareDeps 是选源决策依赖的缓存/探测函数。由 HTTP 层注入，playback 不反向
@@ -12,8 +10,8 @@ import (
 type PrepareDeps struct {
 	BadPicture     func(string) bool
 	FlacFix        func(string) string
-	Probe          func(string) core.Obj
-	NeedsTranscode func(core.Obj) bool
+	Probe          func(string) ProbeInfo
+	NeedsTranscode func(ProbeInfo) bool
 	Mp3From        func(identity, path string) string
 	M4A            func(string) string
 }
@@ -61,7 +59,7 @@ func Prepare(path string, d PrepareDeps) Prepared {
 	}
 	probe := d.Probe
 	if probe == nil {
-		probe = func(string) core.Obj { return nil }
+		probe = func(string) ProbeInfo { return ProbeInfo{} }
 	}
 	if need(probe(playPath)) {
 		// 键锚定源文件：去封面产物命中时会被 touch，用它会永远 miss。

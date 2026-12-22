@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // searchDiag 收集本次检索中各平台的失败原因（与 1.8.38 search_all 的 errors 一致）。
@@ -34,7 +32,7 @@ func diagErr(cfg Obj, src string, err error) {
 	d.errs = append(d.errs, fmt.Sprintf("%s: %v", src, err))
 	d.items = append(d.items, Obj{
 		"error_code":   "provider_unavailable",
-		"error_params": core.Obj{"source": src, "detail": msg},
+		"error_params": map[string]any{"source": src, "detail": msg},
 		"error":        fmt.Sprintf("%s: %v", src, err),
 	})
 	d.mu.Unlock()

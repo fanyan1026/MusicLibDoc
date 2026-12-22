@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -53,16 +52,16 @@ func TestPathOwned(t *testing.T) {
 	dst := filepath.Join("music", "中文歌手", "周杰伦", "2005 - 十一月的萧邦", "09 - 发如雪.flac")
 	owned := map[string]bool{filepath.Clean(dst): true}
 
-	if !pathOwned(owned, core.Obj{"path": dst}) {
+	if !pathOwned(owned, map[string]any{"path": dst}) {
 		t.Fatal("整理落位的曲目应被识别")
 	}
-	if pathOwned(owned, core.Obj{"path": filepath.Join("music", "别的专辑", "某首.flac")}) {
+	if pathOwned(owned, map[string]any{"path": filepath.Join("music", "别的专辑", "某首.flac")}) {
 		t.Fatal("不在账本里的曲目不该被限制")
 	}
-	if pathOwned(owned, core.Obj{}) {
+	if pathOwned(owned, map[string]any{}) {
 		t.Fatal("没有 path 的记录不该被限制")
 	}
-	if pathOwned(nil, core.Obj{"path": dst}) {
+	if pathOwned(nil, map[string]any{"path": dst}) {
 		t.Fatal("空集合时不该限制任何曲目")
 	}
 }
@@ -73,7 +72,7 @@ func TestPathOwnedNormalizes(t *testing.T) {
 	owned := map[string]bool{filepath.Clean(dst): true}
 	// 多一层冗余分隔符
 	messy := dst + string(filepath.Separator) + "."
-	if !pathOwned(owned, core.Obj{"path": messy}) {
+	if !pathOwned(owned, map[string]any{"path": messy}) {
 		t.Fatalf("规范化后应相同：%q", messy)
 	}
 }

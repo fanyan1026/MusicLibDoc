@@ -7,10 +7,23 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// LibraryStats 是 /api/status 的曲库统计对象。字段与旧 map 协议一一对应；
+// Updated 只在曲库带更新时间时输出，保持 omitempty 旧行为。
+type LibraryStats struct {
+	Tracks       int   `json:"tracks"`
+	Missing      int   `json:"missing"`
+	Bad          int   `json:"bad"`
+	Warn         int   `json:"warn"`
+	Info         int   `json:"info"`
+	OK           int   `json:"ok"`
+	OrphanLRC    int   `json:"orphan_lrc"`
+	Instrumental int   `json:"instrumental"`
+	Updated      int64 `json:"updated,omitempty"`
+}
 
 // statsCache 让 /api/status 这种高频轮询接口不必每次都在 dbRead 读锁里跑完整
 // 遍历：统计结果随曲库版本号缓存，只有数据真的变了才重算。TrackHasInfo →
@@ -20,86 +33,72 @@ var statsCache struct {
 	mu      sync.Mutex
 	ready   bool
 	version uint64
-	stats   core.Obj
+	stats   LibraryStats
 }
 
-// StatsSnapshot 返回当前曲库统计。命中缓存时只做一次浅拷贝（统计对象只有
-// 扁平标量），未命中时在 dbRead 里算一次并缓存。
-func StatsSnapshot() core.Obj {
+// StatsSnapshot 返回当前曲库统计。LibraryStats 只含标量，按值返回天然是副本。
+func StatsSnapshot() LibraryStats {
 	ver := store.DataVersion()
 	statsCache.mu.Lock()
 	if statsCache.ready && statsCache.version == ver {
-		st := statsCopy(statsCache.stats)
+		st := statsCache.stats
 		statsCache.mu.Unlock()
 		return st
 	}
 	// 重算放在锁内：并发轮询时只有一个请求遍历曲库，其余排队拿同一个结果，
 	// 比 N 个轮询各自把读锁占满一遍更省。版本号只增不减，若这里读到的仍是
 	// 旧版本，下次调用会发现版本不一致而重算，不会长期返回过期统计。
-	var st core.Obj
+	var st LibraryStats
 	store.DbRead(func(lib *model.Library) {
 		st = ComputeStats(lib)
 	})
 	statsCache.stats, statsCache.version, statsCache.ready = st, ver, true
-	st = statsCopy(st)
 	statsCache.mu.Unlock()
 	return st
 }
 
-func statsCopy(in core.Obj) core.Obj {
-	out := make(core.Obj, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
-}
-
 // ComputeStats 遍历曲库统计各状态数量。调用方已持有 dbRead 读锁时不要再在这里
 // 取读锁（RWMutex 读者递归会在写者等待时互等）；HTTP 侧统一走 StatsSnapshot。
-func ComputeStats(lib *model.Library) core.Obj {
+func ComputeStats(lib *model.Library) LibraryStats {
 	// 必须在调用方已持有的 DbRead 回调内只读传入的 lib，不能在这里再调用
-	// library.Tracks.List()/DbRead：Go RWMutex 不允许读者在写者等待时递归获取读锁，
+	// library.Tracks.ListTracks()/DbRead：Go RWMutex 不允许读者在写者等待时递归获取读锁，
 	// 否则 /api/status 会和一笔 saveTrack/ReplaceDB 永久互等。
-	st := core.Obj{"tracks": 0, "missing": 0, "bad": 0, "warn": 0, "info": 0, "ok": 0,
-		"orphan_lrc": 0, "instrumental": 0}
-	missing, bad, warn, info, ok, inst, trackCount := 0, 0, 0, 0, 0, 0, 0
+	var st LibraryStats
 	if lib != nil {
 		for _, t := range lib.Tracks {
-			trackCount++
+			st.Tracks++
 			hasLrc := t.LrcPath != ""
 			isInst := t.Instrumental
 			noLrc := !hasLrc && !isInst
 			if noLrc {
-				missing++
+				st.Missing++
 			}
 			switch t.Status {
 			case "bad":
-				bad++
+				st.Bad++
 			case "warn":
-				warn++
+				st.Warn++
 			default:
-				if TrackHasInfo(t.Obj()) {
-					info++
+				if TrackHasInfo(t) {
+					st.Info++
 				} else if !noLrc {
 					// 缺歌词的曲目已经计入 missing，不能再算 ok：否则前端把 ok 当
 					// 「正常」，会出现「正常 + 缺歌词 > 总曲目数」。纯音乐没歌词是
 					// 常态，仍算 ok。
-					ok++
+					st.OK++
 				}
 			}
 			if isInst {
-				inst++
+				st.Instrumental++
 			}
 		}
 		if lib.Orphans != nil {
-			st["orphan_lrc"] = len(lib.Orphans)
+			st.OrphanLRC = len(lib.Orphans)
 		}
 		if lib.Updated != 0 {
-			st["updated"] = lib.Updated
+			st.Updated = lib.Updated
 		}
 	}
-	st["tracks"] = trackCount
-	st["missing"], st["bad"], st["warn"], st["info"], st["ok"], st["instrumental"] = missing, bad, warn, info, ok, inst
 	return st
 }
 

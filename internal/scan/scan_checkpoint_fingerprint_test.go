@@ -6,7 +6,9 @@ package scan
 // BeginScanCheckpoint 判定指纹变化 → 清表 → 续扫等于不存在。测试原先传裸 cfg，
 // 所以一直全绿掩盖了这个 bug。
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestScanCheckpointFingerprintIgnoresRuntimeKeys(t *testing.T) {
 	base := Obj{"scan_workers": 4, "lyric": Obj{"enabled": true}}

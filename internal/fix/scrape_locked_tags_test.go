@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
@@ -20,7 +19,9 @@ func init() {
 	albummeta.RecheckTrack = jobs.RecheckTrack
 	albummeta.ApplyManual = fix.ApplyManual
 	albummeta.ManualOf = fix.ManualOf
-	albummeta.SaveTrackBatch = library.Tracks.SaveBatch
+	albummeta.SaveTrackBatch = func(recs, bases []map[string]any) error {
+		return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
+	}
 }
 
 func mp3ID3v23(body []byte) []byte {
@@ -45,20 +46,20 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 
 	aid := "album-locked"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbum(aid, model.AlbumFromObj(core.Obj{"name": "平台专辑", "artist": "平台歌手"}))
+		ch.SetAlbum(aid, model.AlbumFromObj(map[string]any{"name": "平台专辑", "artist": "平台歌手"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	track := core.Obj{"id": "t1", "album_id": aid, "name": "song.mp3", "path": p,
+	track := map[string]any{"id": "t1", "album_id": aid, "name": "song.mp3", "path": p,
 		"tag_writable": true, "title": "无度", "artist": "旧歌手", "album_name": "旧专辑",
-		"instrumental": true, "manual": core.Obj{"instrumental": true}}
+		"instrumental": true, "manual": map[string]any{"instrumental": true}}
 	if !fix.LyricLocked(track) {
 		t.Fatal("前置条件：该曲目应处于歌词锁定状态")
 	}
 
-	tagged, _, failed, cancelled := albummeta.ScrapeAudioTagsRange(nil, core.Obj{}, []core.Obj{track},
-		func(core.Obj) bool { return true }, nil, false, 0, 100)
+	tagged, _, failed, cancelled := albummeta.ScrapeAudioTagsRange(nil, map[string]any{}, []map[string]any{track},
+		func(map[string]any) bool { return true }, nil, false, 0, 100)
 	if cancelled || failed > 0 {
 		t.Fatalf("刮削异常：failed=%d cancelled=%v", failed, cancelled)
 	}
@@ -84,15 +85,15 @@ func TestScrapeTagsDryRunCountsLockedTrack(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-locked-dry"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbum(aid, model.AlbumFromObj(core.Obj{"name": "平台专辑", "artist": "平台歌手"}))
+		ch.SetAlbum(aid, model.AlbumFromObj(map[string]any{"name": "平台专辑", "artist": "平台歌手"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
-	track := core.Obj{"id": "t2", "album_id": aid, "name": "song.mp3", "path": "/nonexist/song.mp3",
+	track := map[string]any{"id": "t2", "album_id": aid, "name": "song.mp3", "path": "/nonexist/song.mp3",
 		"tag_writable": true, "title": "无度", "artist": "旧歌手", "album_name": "旧专辑",
-		"instrumental": true, "manual": core.Obj{"instrumental": true}}
-	tagged, _, failed, _ := albummeta.ScrapeAudioTagsRange(nil, core.Obj{}, []core.Obj{track},
-		func(core.Obj) bool { return true }, nil, true, 0, 100)
+		"instrumental": true, "manual": map[string]any{"instrumental": true}}
+	tagged, _, failed, _ := albummeta.ScrapeAudioTagsRange(nil, map[string]any{}, []map[string]any{track},
+		func(map[string]any) bool { return true }, nil, true, 0, 100)
 	if failed > 0 || tagged != 1 {
 		t.Fatalf("预检应计入歌词锁定曲目，tagged=%d failed=%d", tagged, failed)
 	}

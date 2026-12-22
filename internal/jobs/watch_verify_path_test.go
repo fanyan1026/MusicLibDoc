@@ -63,7 +63,7 @@ func TestIsWatchablePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
-	cfg := core.Obj{"music_dirs": []interface{}{lib}}
+	cfg := map[string]any{"music_dirs": []interface{}{lib}}
 
 	cases := []struct {
 		name string
@@ -103,7 +103,7 @@ func TestWatchFollowsLibrarySymlinkDir(t *testing.T) {
 		t.Skipf("当前环境无法创建软链：%v", err)
 	}
 	// 库内软链指向库外：扫描会收录，监听也必须放行并返回逻辑路径所在目录。
-	cfg := core.Obj{"music_dirs": []interface{}{lib}}
+	cfg := map[string]any{"music_dirs": []interface{}{lib}}
 	gotDir, ok := isWatchablePath(filepath.Join(link, "a.flac"), cfg)
 	if !ok || gotDir != filepath.Clean(link) {
 		t.Fatalf("软链专辑目录内音频应可监听：dir=%q ok=%v", gotDir, ok)
@@ -226,10 +226,10 @@ func TestRetryFailedWatches(t *testing.T) {
 
 // exclude_dirs 归一签名用于判断配置变化后是否重建会话。
 func TestExcludeSig(t *testing.T) {
-	if got := excludeSig(core.Obj{}); got != "" {
+	if got := excludeSig(map[string]any{}); got != "" {
 		t.Fatalf("没有排除目录时签名应为空，实际 %q", got)
 	}
-	sig := excludeSig(core.Obj{"exclude_dirs": []interface{}{"b", "a"}})
+	sig := excludeSig(map[string]any{"exclude_dirs": []interface{}{"b", "a"}})
 	if sig != "a\x00b" {
 		t.Fatalf("签名应排序后拼接，实际 %q", sig)
 	}
@@ -381,18 +381,18 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 	if err := os.WriteFile(lrc, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
 		cfg["music_dirs"] = []interface{}{lib}
 		return nil
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
 	}
 
-	rec := core.Obj{"id": "t1", "name": "歌", "title": "歌", "path": filepath.Join(lib, "a.flac"), "lrc_path": lrc}
-	if got := ReadVerifyBody(rec, library.Tracks); got != "第一句\n第二句\n第三句" {
+	rec := map[string]any{"id": "t1", "name": "歌", "title": "歌", "path": filepath.Join(lib, "a.flac"), "lrc_path": lrc}
+	if got := ReadVerifyBody(model.TrackFromObj(rec), library.Tracks); got != "第一句\n第二句\n第三句" {
 		t.Fatalf("应读出正文，实际 %q", got)
 	}
-	if got := ReadVerifyBody(core.Obj{"id": "t1", "path": filepath.Join(lib, "a.flac")}, library.Tracks); got != "" {
+	if got := ReadVerifyBody(model.TrackFromObj(map[string]any{"id": "t1", "path": filepath.Join(lib, "a.flac")}), library.Tracks); got != "" {
 		t.Fatalf("没有 lrc_path 应返回空，实际 %q", got)
 	}
 	// 歌词在库外：不允许读（防止被 path 字段带出任意文件）。
@@ -400,47 +400,47 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 	if err := os.WriteFile(outsideLrc, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := ReadVerifyBody(core.Obj{"path": filepath.Join(lib, "a.flac"), "lrc_path": outsideLrc}, library.Tracks); got != "" {
+	if got := ReadVerifyBody(model.TrackFromObj(map[string]any{"path": filepath.Join(lib, "a.flac"), "lrc_path": outsideLrc}), library.Tracks); got != "" {
 		t.Fatalf("库外歌词不应读取，实际 %q", got)
 	}
 
 	// 纯音乐标记：默认跳过核对并说明原因。
-	out := checkTrackWithRepo(core.Obj{"id": "i1", "name": "inst", "instrumental": true}, core.Obj{}, 5, 2, 0.3, 0.55, library.Tracks)
+	out := checkTrackWithRepo(map[string]any{"id": "i1", "name": "inst", "instrumental": true}, map[string]any{}, 5, 2, 0.3, 0.55, library.Tracks)
 	if core.Str(out["status"]) != "unknown" || out["instrumental"] != true {
 		t.Fatalf("纯音乐应跳过核对：%#v", out)
 	}
 	// 关掉该开关后要真的去核对（这里本地歌词不足 3 句 → 无法核对）。
-	out = checkTrackWithRepo(core.Obj{"id": "i1", "instrumental": true}, core.Obj{"verify_skip_instrumental": false}, 5, 2, 0.3, 0.55, library.Tracks)
+	out = checkTrackWithRepo(map[string]any{"id": "i1", "instrumental": true}, map[string]any{"verify_skip_instrumental": false}, 5, 2, 0.3, 0.55, library.Tracks)
 	if core.Str(out["status"]) != "unknown" || out["instrumental"] != nil {
 		t.Fatalf("关闭开关后应走正常核对流程：%#v", out)
 	}
 
 	// 本地不足 3 句。
-	short := core.Obj{"id": "t2", "name": "短", "path": filepath.Join(lib, "a.flac")}
+	short := map[string]any{"id": "t2", "name": "短", "path": filepath.Join(lib, "a.flac")}
 	shortLrc := filepath.Join(lib, "short.lrc")
 	if err := os.WriteFile(shortLrc, []byte("[00:01.00]只有一句"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	short["lrc_path"] = shortLrc
-	out = checkTrackWithRepo(short, core.Obj{}, 5, 2, 0.3, 0.55, library.Tracks)
+	out = checkTrackWithRepo(short, map[string]any{}, 5, 2, 0.3, 0.55, library.Tracks)
 	if core.Str(out["status"]) != "unknown" {
 		t.Fatalf("不足 3 句应无法核对：%#v", out)
 	}
 
 	// 纯音乐占位歌词。
-	placeholder := core.Obj{"id": "t3", "name": "占位", "path": filepath.Join(lib, "a.flac")}
+	placeholder := map[string]any{"id": "t3", "name": "占位", "path": filepath.Join(lib, "a.flac")}
 	phLrc := filepath.Join(lib, "ph.lrc")
 	if err := os.WriteFile(phLrc, []byte("[00:01.00]纯音乐\n[00:02.00]请欣赏\n[00:03.00]谢谢"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	placeholder["lrc_path"] = phLrc
-	out = checkTrackWithRepo(placeholder, core.Obj{}, 5, 2, 0.3, 0.55, library.Tracks)
+	out = checkTrackWithRepo(placeholder, map[string]any{}, 5, 2, 0.3, 0.55, library.Tracks)
 	if out["instrumental"] != true {
 		t.Fatalf("占位歌词应判为纯音乐：%#v", out)
 	}
 
 	// 有本地歌词但所有平台都关掉：必须明确「平台没找到」，不能给 ok。
-	cfg := core.Obj{"providers": core.Obj{"netease": false, "qq": false}, "lrclib": core.Obj{"enabled": false}}
+	cfg := map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}
 	out = checkTrackWithRepo(rec, cfg, 0, 0, 0.3, 0.55, library.Tracks)
 	if core.Str(out["status"]) != "unknown" {
 		t.Fatalf("没有平台候选时应 unknown：%#v", out)
@@ -454,27 +454,27 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 func TestAutoNeedsAction(t *testing.T) {
 	cases := []struct {
 		name string
-		rec  core.Obj
+		rec  map[string]any
 		want bool
 	}{
-		{"纯音乐", core.Obj{"instrumental": true, "status": "bad"}, false},
-		{"既无 lrc 也无内嵌", core.Obj{"status": "ok"}, true},
-		{"只有内嵌歌词", core.Obj{"inline_key": "h1", "status": "ok"}, true},
-		{"状态 bad", core.Obj{"lrc_path": "/a.lrc", "status": "bad"}, true},
-		{"信息级提醒", core.Obj{"lrc_path": "/a.lrc", "status": "ok",
-			"issues": []interface{}{core.Obj{"code": "inline_only", "level": "info", "manual": true}}}, false},
-		{"人工锁定", core.Obj{"lrc_path": "/a.lrc", "issues": []interface{}{
-			core.Obj{"code": "lyric_missing", "fix": "download_lyric", "manual": true}}}, false},
-		{"没有修复动作", core.Obj{"lrc_path": "/a.lrc", "issues": []interface{}{
-			core.Obj{"code": "tag_mismatch"}}}, false},
-		{"重复歌词不自动处理", core.Obj{"lrc_path": "/a.lrc", "issues": []interface{}{
-			core.Obj{"code": "lrc_wrong", "fix": "download_lyric",
-				"extra": core.Obj{"reason": "duplicate"}}}}, false},
-		{"可自动修复", core.Obj{"lrc_path": "/a.lrc", "issues": []interface{}{
-			core.Obj{"code": "lyric_missing", "fix": "download_lyric"}}}, true},
+		{"纯音乐", map[string]any{"instrumental": true, "status": "bad"}, false},
+		{"既无 lrc 也无内嵌", map[string]any{"status": "ok"}, true},
+		{"只有内嵌歌词", map[string]any{"inline_key": "h1", "status": "ok"}, true},
+		{"状态 bad", map[string]any{"lrc_path": "/a.lrc", "status": "bad"}, true},
+		{"信息级提醒", map[string]any{"lrc_path": "/a.lrc", "status": "ok",
+			"issues": []interface{}{map[string]any{"code": "inline_only", "level": "info", "manual": true}}}, false},
+		{"人工锁定", map[string]any{"lrc_path": "/a.lrc", "issues": []interface{}{
+			map[string]any{"code": "lyric_missing", "fix": "download_lyric", "manual": true}}}, false},
+		{"没有修复动作", map[string]any{"lrc_path": "/a.lrc", "issues": []interface{}{
+			map[string]any{"code": "tag_mismatch"}}}, false},
+		{"重复歌词不自动处理", map[string]any{"lrc_path": "/a.lrc", "issues": []interface{}{
+			map[string]any{"code": "lrc_wrong", "fix": "download_lyric",
+				"extra": map[string]any{"reason": "duplicate"}}}}, false},
+		{"可自动修复", map[string]any{"lrc_path": "/a.lrc", "issues": []interface{}{
+			map[string]any{"code": "lyric_missing", "fix": "download_lyric"}}}, true},
 	}
 	for _, c := range cases {
-		if got := AutoNeedsAction(c.rec); got != c.want {
+		if got := AutoNeedsAction(model.TrackFromObj(c.rec)); got != c.want {
 			t.Errorf("%s: AutoNeedsAction=%v，应为 %v", c.name, got, c.want)
 		}
 	}
@@ -483,14 +483,14 @@ func TestAutoNeedsAction(t *testing.T) {
 // 选曲：签名未变的跳过；变了但不需要处理的只记基线；需要处理的按路径排序后
 // 按 batch 截断——顺序固定才不会让积压曲目长期轮不到。
 func TestAutoScrapePick(t *testing.T) {
-	tracks := core.Obj{
+	tracks := map[string]any{
 		// a / e：真正缺歌词，需要联网处理；排序后 e（路径更小）应排前。
-		"a": core.Obj{"id": "a", "sig": "s-a", "path": "/lib/a.flac", "status": "ok"},
-		"e": core.Obj{"id": "e", "sig": "s-e", "path": "/lib/0.flac", "status": "ok"},
+		"a": map[string]any{"id": "a", "sig": "s-a", "path": "/lib/a.flac", "status": "ok"},
+		"e": map[string]any{"id": "e", "sig": "s-e", "path": "/lib/0.flac", "status": "ok"},
 		// b / c：签名变了但已有歌词，只需推进基线。
-		"b":   core.Obj{"id": "b", "sig": "s-b", "path": "/lib/b.flac", "lrc_path": "/lib/b.lrc", "status": "ok"},
-		"c":   core.Obj{"id": "c", "sig": "s-c", "path": "/lib/c.flac", "lrc_path": "/lib/c.lrc", "status": "ok"},
-		"d":   core.Obj{"id": "d", "sig": "s-d", "auto_sig": "s-d", "status": "ok"}, // 已处理过
+		"b":   map[string]any{"id": "b", "sig": "s-b", "path": "/lib/b.flac", "lrc_path": "/lib/b.lrc", "status": "ok"},
+		"c":   map[string]any{"id": "c", "sig": "s-c", "path": "/lib/c.flac", "lrc_path": "/lib/c.lrc", "status": "ok"},
+		"d":   map[string]any{"id": "d", "sig": "s-d", "auto_sig": "s-d", "status": "ok"}, // 已处理过
 		"bad": "不是记录",
 	}
 	cands, seen := autoScrapePickModels(testTrackModels(tracks), 1)
@@ -527,11 +527,11 @@ func TestAutoStatePartsAndThrottle(t *testing.T) {
 	if got := autoStatePart("", "x", nil); got != nil {
 		t.Fatalf("空 code 应返回 nil，实际 %#v", got)
 	}
-	part := autoStatePart("auto_done_partial", "完成 1 首", core.Obj{"n": 1})
+	part := autoStatePart("auto_done_partial", "完成 1 首", map[string]any{"n": 1})
 	if core.Str(part["code"]) != "auto_done_partial" || core.Str(part["message"]) != "完成 1 首" {
 		t.Fatalf("摘要段字段不符：%#v", part)
 	}
-	list := autoStatePartList([]core.Obj{part, {}, autoStatePart("x", "y", nil)})
+	list := autoStatePartList([]map[string]any{part, {}, autoStatePart("x", "y", nil)})
 	if len(list) != 2 {
 		t.Fatalf("空段应被过滤，实际 %v", list)
 	}
@@ -541,7 +541,7 @@ func TestAutoStatePartsAndThrottle(t *testing.T) {
 	autoStateThrottle.mu.Unlock()
 
 	setAutoScrapeState("done", "完成", autoStatePart("auto_done", "完成", nil))
-	first := store.LoadConfig()["auto_scrape"].(core.Obj)
+	first := store.LoadConfig()["auto_scrape"].(map[string]any)
 	if core.Str(first["last_status"]) != "done" || core.Str(first["last_summary"]) != "完成" {
 		t.Fatalf("状态未落盘：%#v", first)
 	}
@@ -552,20 +552,20 @@ func TestAutoStatePartsAndThrottle(t *testing.T) {
 	// 窗口内重复上报被节流：配置里的 last_run 不变。
 	firstRun := core.NumOr(first["last_run"], 0)
 	setAutoScrapeState("done", "完成", autoStatePart("auto_done", "完成", nil))
-	if got := core.NumOr(store.LoadConfig()["auto_scrape"].(core.Obj)["last_run"], 0); got != firstRun {
+	if got := core.NumOr(store.LoadConfig()["auto_scrape"].(map[string]any)["last_run"], 0); got != firstRun {
 		t.Fatalf("窗口内重复上报不应改写配置：%v -> %v", firstRun, got)
 	}
 
 	// 状态变化必须落盘，并清掉上一轮的段（本次不带 parts）。
 	setAutoScrapeState("error", "失败")
-	second := store.LoadConfig()["auto_scrape"].(core.Obj)
+	second := store.LoadConfig()["auto_scrape"].(map[string]any)
 	if core.Str(second["last_status"]) != "error" {
 		t.Fatalf("状态变化应落盘，实际 %#v", second)
 	}
 	if _, has := second["last_summary_parts"]; has {
 		t.Fatalf("本轮没有段时应清掉上一轮的段：%#v", second)
 	}
-	if snap := Default.AutoScrapeSnapshot(); core.Str(snap["last_status"]) != "error" {
+	if snap := Default.AutoScrapeSnapshot(); snap.LastStatus != "error" {
 		t.Fatalf("AutoScrapeSnapshot 应反映最新状态：%#v", snap)
 	}
 }
@@ -576,7 +576,7 @@ func TestCompletedAndDoneIDs(t *testing.T) {
 	if got := completedAutoIDs(nil, []string{"x"}); !reflect.DeepEqual(got, []string{"x"}) {
 		t.Fatalf("没有任务时应退回 fallback，实际 %v", got)
 	}
-	j := &Job{ID: "j1", Logs: []core.Obj{}, Summary: core.Obj{"scope_ids": []interface{}{"a", "b"}, "done_ids": []interface{}{"a"}}}
+	j := &Job{ID: "j1", Logs: []model.JobLog{}, Summary: map[string]any{"scope_ids": []interface{}{"a", "b"}, "done_ids": []interface{}{"a"}}}
 	if got := completedAutoIDs(j, []string{"x"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Fatalf("应优先用任务 summary 的 scope_ids，实际 %v", got)
 	}
@@ -586,7 +586,7 @@ func TestCompletedAndDoneIDs(t *testing.T) {
 	if got := autoDoneIDs(nil); got != nil {
 		t.Fatalf("没有任务时应返回 nil，实际 %v", got)
 	}
-	if got := autoDoneIDs(&Job{ID: "j2", Logs: []core.Obj{}, Summary: core.Obj{}}); len(got) != 0 {
+	if got := autoDoneIDs(&Job{ID: "j2", Logs: []model.JobLog{}, Summary: map[string]any{}}); len(got) != 0 {
 		t.Fatalf("没有 done_ids 时应返回空，实际 %v", got)
 	}
 
@@ -594,42 +594,42 @@ func TestCompletedAndDoneIDs(t *testing.T) {
 	if !waitJob(nil, time.Hour) {
 		t.Fatal("nil 任务应视为已完成")
 	}
-	done := &Job{ID: "d", Status: "done", Logs: []core.Obj{}, Summary: core.Obj{}}
+	done := &Job{ID: "d", Status: "done", Logs: []model.JobLog{}, Summary: map[string]any{}}
 	if !waitJob(done, time.Hour) {
 		t.Fatal("done 任务应返回 true")
 	}
-	failed := &Job{ID: "e", Status: "error", Logs: []core.Obj{}, Summary: core.Obj{}}
+	failed := &Job{ID: "e", Status: "error", Logs: []model.JobLog{}, Summary: map[string]any{}}
 	if waitJob(failed, time.Hour) {
 		t.Fatal("error 任务应返回 false")
 	}
 
 	// 任务消息段：没有码时返回 nil，有码时把参数复制出来（不能共享同一份 map）。
-	if jobMessagePart(core.Obj{}) != nil {
+	if jobMessagePart(model.JobSnapshot{}) != nil {
 		t.Fatal("没有 message_code 时应返回 nil")
 	}
-	params := core.Obj{"n": 1}
-	got := jobMessagePart(core.Obj{"message_code": "scan_done", "message_params": params, "message": "扫描完成"})
+	params := map[string]any{"n": 1}
+	got := jobMessagePart(model.JobSnapshot{MessageCode: "scan_done", MessageParams: params, Message: "扫描完成"})
 	if core.Str(got["code"]) != "scan_done" || core.Str(got["message"]) != "扫描完成" {
 		t.Fatalf("任务消息段字段不符：%#v", got)
 	}
-	(cloneOf(t, got["params"])).(core.Obj)["n"] = 2
+	(cloneOf(t, got["params"])).(map[string]any)["n"] = 2
 	if core.NumOr(params["n"], 0) != 1 {
 		t.Fatal("任务消息段的参数必须深拷贝")
 	}
 }
 
 // readDbForTest 同步读一次曲库快照（DbRead 是回调式 API）。
-func readDbForTest() core.Obj {
-	var out core.Obj
+func readDbForTest() map[string]any {
+	var out map[string]any
 	store.DbRead(func(lib *model.Library) { out = lib.Obj() })
 	return out
 }
 
 func cloneOf(t *testing.T, v interface{}) interface{} {
 	t.Helper()
-	m, ok := v.(core.Obj)
+	m, ok := v.(map[string]any)
 	if !ok {
-		t.Fatalf("期望 core.Obj，实际 %T", v)
+		t.Fatalf("期望 map[string]any，实际 %T", v)
 	}
 	return m
 }
@@ -641,11 +641,11 @@ func TestMarkAutoResultRetryBookkeeping(t *testing.T) {
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
 		// 已修好：应清零重试计数并写基线签名。
-		ch.SetTrack("ok", core.Obj{"id": "ok", "sig": "s1", "lrc_path": "/a.lrc", "auto_try": 2, "auto_try_sig": "s1"})
+		ch.SetTrack("ok", model.TrackFromObj(map[string]any{"id": "ok", "sig": "s1", "lrc_path": "/a.lrc", "auto_try": 2, "auto_try_sig": "s1"}))
 		// 仍有问题且上一轮已试 2 次：本轮应推进到 3 并放弃（写 auto_sig）。
-		ch.SetTrack("bad", core.Obj{"id": "bad", "sig": "s2", "status": "bad", "auto_try": 2, "auto_try_sig": "s2"})
+		ch.SetTrack("bad", model.TrackFromObj(map[string]any{"id": "bad", "sig": "s2", "status": "bad", "auto_try": 2, "auto_try_sig": "s2"}))
 		// 签名变了：重试计数重置为 1。
-		ch.SetTrack("new", core.Obj{"id": "new", "sig": "s3", "status": "bad", "auto_try": 5, "auto_try_sig": "old", "auto_sig": "x"})
+		ch.SetTrack("new", model.TrackFromObj(map[string]any{"id": "new", "sig": "s3", "status": "bad", "auto_try": 5, "auto_try_sig": "old", "auto_sig": "x"}))
 	}); err != nil {
 		t.Fatalf("写测试曲库失败：%v", err)
 	}
@@ -657,16 +657,16 @@ func TestMarkAutoResultRetryBookkeeping(t *testing.T) {
 	}
 
 	db := readDbForTest()
-	tracks := db["tracks"].(core.Obj)
-	okRec := tracks["ok"].(core.Obj)
+	tracks := db["tracks"].(map[string]any)
+	okRec := tracks["ok"].(map[string]any)
 	if core.NumOr(okRec["auto_try"], -1) != 0 || core.Str(okRec["auto_try_sig"]) != "" || core.Str(okRec["auto_sig"]) != "s1" {
 		t.Fatalf("已修好的曲目应清零重试并记基线：%#v", okRec)
 	}
-	badRec := tracks["bad"].(core.Obj)
+	badRec := tracks["bad"].(map[string]any)
 	if core.NumOr(badRec["auto_try"], 0) != 3 || core.Str(badRec["auto_sig"]) != "s2" {
 		t.Fatalf("同一版本第 3 次失败应放弃并写基线：%#v", badRec)
 	}
-	newRec := tracks["new"].(core.Obj)
+	newRec := tracks["new"].(map[string]any)
 	if core.NumOr(newRec["auto_try"], 0) != 1 || core.Str(newRec["auto_sig"]) != "" {
 		t.Fatalf("签名变化应重置重试计数并清掉旧基线：%#v", newRec)
 	}
@@ -678,7 +678,7 @@ func TestMarkAutoResultRetryBookkeeping(t *testing.T) {
 	if err := markAutoSeen(nil); err != nil {
 		t.Fatalf("空 ids 不应报错：%v", err)
 	}
-	seen := readDbForTest()["tracks"].(core.Obj)["bad"].(core.Obj)
+	seen := readDbForTest()["tracks"].(map[string]any)["bad"].(map[string]any)
 	if core.Str(seen["auto_sig"]) != "s2" || core.NumOr(seen["auto_try"], 0) != 3 {
 		t.Fatalf("markAutoSeen 只该写基线签名：%#v", seen)
 	}

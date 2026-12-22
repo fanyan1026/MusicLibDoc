@@ -2,14 +2,11 @@ package jobs
 
 import (
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
 func TestTrackIDsInAlbum(t *testing.T) {
 	tempLibrary(t)
-	if err := library.Tracks.SaveBatch([]core.Obj{
+	if err := saveTestTrackObjs([]map[string]any{
 		{"id": "a1", "album_id": "a"},
 		{"id": "a2", "album_id": "a"},
 		{"id": "b1", "album_id": "b"},

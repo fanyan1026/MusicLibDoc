@@ -28,7 +28,7 @@ func TestIntakeItemExposesEditablePathAndFreshTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := intake.Entry{ID: "e1", Src: path, Dst: path, Status: intake.StatusScanned}
-	tracks := map[string]core.Obj{path: {
+	tracks := map[string]map[string]any{path: {
 		"name": "old-name.mp3", "tag_title": "改过的标题", "tag_artist": "改过的歌手",
 		"artist": "改过的歌手", "album": "改过的专辑", "tag_album": "改过的专辑", "status": "bad",
 		"track_no": "3", "disc": "1",
@@ -64,12 +64,12 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 	if err := media.WriteAudioTags(audio, oldTags, nil, false); err != nil {
 		t.Fatalf("写入初始标签失败：%v", err)
 	}
-	rec := core.Obj{
+	rec := map[string]any{
 		"id": scan.TrackID(audio), "name": "sync", "path": audio,
 		"album_id": "aid-old", "artist_id": "ar-old",
 		"album_artist": "旧艺人", "album_artist_tag": "旧艺人",
 	}
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	if err := saveHTTPTestTracks([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("造曲库索引失败：%v", err)
 	}
 	t.Cleanup(func() {
@@ -86,10 +86,10 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 		t.Fatalf("同步曲库索引失败：%v", err)
 	}
 
-	var got core.Obj
-	for _, tr := range library.Tracks.List() {
-		if core.Str(tr["path"]) == audio {
-			got = tr
+	var got map[string]any
+	for _, tr := range library.Tracks.ListTracks() {
+		if filepath.Clean(tr.Path) == audio {
+			got = tr.Obj()
 			break
 		}
 	}

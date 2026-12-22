@@ -19,7 +19,7 @@ import (
 func (s *Service) TopDirs() (names, roots []string) {
 	cfg := store.LoadConfig()
 	roots = make([]string, 0, 4)
-	if org, ok := cfg["organize"].(core.Obj); ok {
+	if org, ok := cfg["organize"].(map[string]any); ok {
 		if root := strings.TrimSpace(core.Str(org["root"])); root != "" {
 			roots = append(roots, root)
 		}

@@ -71,7 +71,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if setupPortWarn != "" {
 		warningCode = "setup_port_write_failed"
 	}
-	WriteJSON(w, 200, core.Obj{
+	WriteJSON(w, 200, map[string]any{
 		"ok":                   true,
 		"message":              "已登录",
 		"message_code":         "logged_in",
@@ -94,13 +94,13 @@ func rejectLoginRateLimited(w http.ResponseWriter, ip, key string) bool {
 	w.Header().Set("Retry-After", strconv.Itoa(secs))
 	WriteErrC(w, http.StatusTooManyRequests, "login_rate_limited",
 		fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", secs),
-		core.Obj{"seconds": secs})
+		map[string]any{"seconds": secs})
 	return true
 }
 
 // loginFirstSetup 处理「还没有管理员凭据」的首次设置。
 // 返回写入后的账号名与端口告警；ok=false 表示已经把错误响应写回，调用方直接结束。
-func loginFirstSetup(w http.ResponseWriter, r *http.Request, body core.Obj, user, pass, ip, key string) (string, bool, string) {
+func loginFirstSetup(w http.ResponseWriter, r *http.Request, body map[string]any, user, pass, ip, key string) (string, bool, string) {
 	// 配置损坏时内存里是默认配置，管理员凭据看起来“丢失”。此时如果
 	// 继续首设，会把损坏文件的可恢复内容彻底覆盖，必须等显式恢复。
 	if store.ConfigCorrupt() {
@@ -157,7 +157,7 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body core.Obj, user
 func persistFirstSetup(wantUser, pass string, dirs []interface{}) error {
 	firstSetupMu.Lock()
 	defer firstSetupMu.Unlock()
-	return store.UpdateConfig(func(cfg2 core.Obj) error {
+	return store.UpdateConfig(func(cfg2 map[string]any) error {
 		if _, has2 := store.AuthOf(cfg2); has2 {
 			return errFirstSetupDone
 		}
@@ -172,7 +172,7 @@ func persistFirstSetup(wantUser, pass string, dirs []interface{}) error {
 }
 
 // firstSetupMusicDirs 过滤首次设置时提交的音乐目录，非法或空的目录直接丢弃。
-func firstSetupMusicDirs(body core.Obj) []interface{} {
+func firstSetupMusicDirs(body map[string]any) []interface{} {
 	v, ok := body["music_dirs"]
 	if !ok {
 		return nil
@@ -190,7 +190,7 @@ func firstSetupMusicDirs(body core.Obj) []interface{} {
 // firstSetupWritePort 处理可选的监听端口：先写唯一临时文件再原子 rename 到 port。
 // 返回写入错误：首设凭据已落盘、设置码已删，端口写失败不能再静默吞掉，否则用户
 // 按新端口访问会失败且界面无提示。
-func firstSetupWritePort(body core.Obj) error {
+func firstSetupWritePort(body map[string]any) error {
 	v, ok := body["listen_port"]
 	if !ok {
 		return nil
@@ -226,7 +226,7 @@ func firstSetupWritePort(body core.Obj) error {
 }
 
 // loginVerifyCredentials 校验既有管理员凭据；ok=false 表示已回写错误响应。
-func loginVerifyCredentials(w http.ResponseWriter, cfg core.Obj, curUser, user, pass, ip, key string) bool {
+func loginVerifyCredentials(w http.ResponseWriter, cfg map[string]any, curUser, user, pass, ip, key string) bool {
 	// 无论用户名是否正确都先跑完整的 KDF，避免「用户名错时短路、
 	// 不计算哈希」产生的响应耗时差被用来枚举管理员账号。
 	passOK := store.PasswordOK(cfg, pass)
@@ -240,13 +240,13 @@ func loginVerifyCredentials(w http.ResponseWriter, cfg core.Obj, curUser, user, 
 }
 
 // loginUpgradePasswordHash 把老编码（明文 / 早期 iter-sha256）升级成标准 PBKDF2。
-func loginUpgradePasswordHash(cfg core.Obj, curUser, pass string) {
+func loginUpgradePasswordHash(cfg map[string]any, curUser, pass string) {
 	if !store.PasswordHashNeedsUpgrade(cfg) {
 		return
 	}
 	// 写盘失败只影响「下次登录再试一次升级」，不影响本次登录；
 	// 但必须留痕，否则弱哈希永远升不上去也没人知道。
-	if err := store.UpdateConfig(func(c core.Obj) error {
+	if err := store.UpdateConfig(func(c map[string]any) error {
 		c["username"] = curUser
 		store.SetPassword(c, pass)
 		delete(c, "access_token")
@@ -285,7 +285,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if !isGateway {
 		setCookie(w, r, "ld_sess", "", -1)
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true})
+	WriteJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
@@ -323,7 +323,7 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg, msgCode := passwordChangedMessage(mustChange)
-	WriteJSON(w, 200, core.Obj{"ok": true, "username": user,
+	WriteJSON(w, 200, map[string]any{"ok": true, "username": user,
 		"must_change_password": false, "message": msg, "message_code": msgCode})
 }
 
@@ -360,7 +360,7 @@ func rejectPasswordInput(w http.ResponseWriter, user, pass, curUser, curPass str
 
 // passwordApply 落盘改密结果，并处理会话失效与首改后补发会话。
 func passwordApply(w http.ResponseWriter, r *http.Request, user, pass, curUser string, mustChange bool) error {
-	if err := store.UpdateConfig(func(c core.Obj) error {
+	if err := store.UpdateConfig(func(c map[string]any) error {
 		c["username"] = user
 		if pass != "" {
 			store.SetPassword(c, pass)

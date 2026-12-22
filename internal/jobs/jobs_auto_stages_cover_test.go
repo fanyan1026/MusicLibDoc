@@ -16,6 +16,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -33,10 +34,15 @@ func freeAutoSlots(t *testing.T) {
 }
 
 // localAutoReq 是「只跑本地阶段」的请求底座：关掉全部联网阶段。
-func localAutoReq(extra core.Obj) core.Obj {
-	req := core.Obj{"album_match": false, "tag_fix": false, "download": false}
-	for k, v := range extra {
-		req[k] = v
+func localAutoReq(req AutoRequest) AutoRequest {
+	if req.AlbumMatch == nil {
+		req.AlbumMatch = boolRef(false)
+	}
+	if req.TagFix == nil {
+		req.TagFix = boolRef(false)
+	}
+	if req.Download == nil {
+		req.Download = boolRef(false)
 	}
 	return req
 }
@@ -52,25 +58,25 @@ func TestAutoRunScopedPipelineLocalStages(t *testing.T) {
 	writeTestFile(t, aAudio, "not-audio")
 	writeTestFile(t, aLrc, "[00:01.00]繁體歌詞\n")
 	writeTestFile(t, bAudio, "not-audio")
-	if err := library.Tracks.SaveBatch([]core.Obj{
+	if err := saveTestTrackObjs([]map[string]any{
 		{
 			"id": "a1", "name": "01 - 晴天.flac", "path": aAudio, "lrc_path": aLrc,
-			"issues": []interface{}{core.Obj{"code": "traditional_text", "fix": "to_simplified"}},
+			"issues": []interface{}{map[string]any{"code": "traditional_text", "fix": "to_simplified"}},
 		},
 		{"id": "b1", "name": "02 - 雨声.flac", "path": bAudio, "instrumental": true},
 	}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := Default.StartAuto(localAutoReq(core.Obj{"ids": []interface{}{"a1", "b1"}, "zh": "t2s"}), "")
+	j := Default.StartAuto(localAutoReq(AutoRequest{IDs: []string{"a1", "b1"}, Zh: "t2s"}), "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动全自动整理")
 	}
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("全自动应正常结束，实际 %q（summary=%v logs=%v）", status, j.Summary, j.Logs)
 	}
-	if snap := j.Snapshot(); core.Str(snap["message_code"]) != "auto_all_done" {
-		t.Fatalf("完成码应为 auto_all_done，实际 %v", snap["message_code"])
+	if snap := j.Snapshot(); snap.MessageCode != "auto_all_done" {
+		t.Fatalf("完成码应为 auto_all_done，实际 %v", snap.MessageCode)
 	}
 	if got := int(core.NumOr(j.Summary["instrumental"], 0)); got != 1 {
 		t.Fatalf("应为 1 首纯音乐写占位歌词，实际 %v", j.Summary["instrumental"])
@@ -85,7 +91,7 @@ func TestAutoRunScopedPipelineLocalStages(t *testing.T) {
 	if strings.Contains(string(raw), "詞") {
 		t.Fatalf("自动修复应把繁体歌词改成简体，实际 %q", string(raw))
 	}
-	inst := library.Tracks.Get("b1")
+	inst := trackObjByID("b1")
 	if inst == nil || core.Str(inst["lrc_path"]) == "" {
 		t.Fatalf("纯音乐占位歌词必须回填曲库：%v", inst)
 	}
@@ -98,21 +104,21 @@ func TestAutoRunDryRunPipeline(t *testing.T) {
 	runBodyEnv(t, root)
 	bAudio := filepath.Join(root, "专辑", "02 - 雨声.flac")
 	writeTestFile(t, bAudio, "not-audio")
-	if err := library.Tracks.SaveBatch([]core.Obj{
+	if err := saveTestTrackObjs([]map[string]any{
 		{"id": "b1", "name": "02 - 雨声.flac", "path": bAudio, "instrumental": true},
 	}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := Default.StartAuto(localAutoReq(core.Obj{"ids": []interface{}{"b1"}, "dry_run": true}), "")
+	j := Default.StartAuto(localAutoReq(AutoRequest{IDs: []string{"b1"}, DryRun: true}), "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动全自动整理")
 	}
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("预检应正常结束，实际 %q（summary=%v logs=%v）", status, j.Summary, j.Logs)
 	}
-	if snap := j.Snapshot(); core.Str(snap["message_code"]) != "auto_all_done_precheck" {
-		t.Fatalf("预检完成码应为 auto_all_done_precheck，实际 %v", snap["message_code"])
+	if snap := j.Snapshot(); snap.MessageCode != "auto_all_done_precheck" {
+		t.Fatalf("预检完成码应为 auto_all_done_precheck，实际 %v", snap.MessageCode)
 	}
 	if b, _ := j.Summary["dry_run"].(bool); !b {
 		t.Fatalf("summary.dry_run 应为 true：%v", j.Summary)
@@ -126,7 +132,7 @@ func TestAutoRunDryRunPipeline(t *testing.T) {
 // 选中的曲目全都不在曲库：必须报错停下，不能回退成整库。
 func TestAutoRunScopedSelectionMissing(t *testing.T) {
 	runBodyEnv(t)
-	j := Default.StartAuto(localAutoReq(core.Obj{"ids": []interface{}{"不在曲库"}}), "")
+	j := Default.StartAuto(localAutoReq(AutoRequest{IDs: []string{"不在曲库"}}), "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动全自动整理")
 	}
@@ -136,8 +142,8 @@ func TestAutoRunScopedSelectionMissing(t *testing.T) {
 	if core.Str(j.Summary["error"]) == "" {
 		t.Fatalf("应写清失败原因：%v", j.Summary)
 	}
-	if snap := j.Snapshot(); core.Str(snap["message_code"]) != "auto_selection_missing" {
-		t.Fatalf("失败码应为 auto_selection_missing，实际 %v", snap["message_code"])
+	if snap := j.Snapshot(); snap.MessageCode != "auto_selection_missing" {
+		t.Fatalf("失败码应为 auto_selection_missing，实际 %v", snap.MessageCode)
 	}
 	freeAutoSlots(t)
 }
@@ -150,7 +156,7 @@ func TestAutoRunLibraryScanPipeline(t *testing.T) {
 	writeTestFile(t, filepath.Join(album, "01 - 晴天.flac"), "not-audio")
 	writeTestFile(t, filepath.Join(album, "01 - 晴天.lrc"), "[00:01.00]繁體歌詞\n")
 
-	j := Default.StartAuto(localAutoReq(core.Obj{"zh": "t2s"}), "")
+	j := Default.StartAuto(localAutoReq(AutoRequest{Zh: "t2s"}), "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动全自动整理")
 	}
@@ -160,7 +166,7 @@ func TestAutoRunLibraryScanPipeline(t *testing.T) {
 	if got := int(core.NumOr(j.Summary["tracks"], -1)); got != 1 {
 		t.Fatalf("summary.tracks=%d，应为 1：%v", got, j.Summary)
 	}
-	if n := len(library.Tracks.List()); n != 1 {
+	if n := len(library.Tracks.ListTracks()); n != 1 {
 		t.Fatalf("扫描结果必须写进曲库，实际 %d 首", n)
 	}
 	freeAutoSlots(t)
@@ -173,10 +179,10 @@ func TestAutoRunLibraryScanEmptyBlocked(t *testing.T) {
 	a := filepath.Join(root, "album", "01.flac")
 	writeTestFile(t, a, "not-audio")
 
-	if status := waitJobEnd(t, Default.StartAuto(localAutoReq(nil), "")); status != "done" {
+	if status := waitJobEnd(t, Default.StartAuto(localAutoReq(AutoRequest{}), "")); status != "done" {
 		t.Fatalf("首次整库全自动应正常结束，实际 %q", status)
 	}
-	if n := len(library.Tracks.List()); n != 1 {
+	if n := len(library.Tracks.ListTracks()); n != 1 {
 		t.Fatalf("首次全自动后曲库应有 1 首，实际 %d", n)
 	}
 	freeAutoSlots(t)
@@ -184,14 +190,14 @@ func TestAutoRunLibraryScanEmptyBlocked(t *testing.T) {
 	if err := os.Remove(a); err != nil {
 		t.Fatal(err)
 	}
-	j := Default.StartAuto(localAutoReq(nil), "")
+	j := Default.StartAuto(localAutoReq(AutoRequest{}), "")
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("空扫描应按完成结束，实际 %q（summary=%v）", status, j.Summary)
 	}
 	if core.Str(j.Summary["warning"]) == "" {
 		t.Fatalf("空扫描必须给出警告：%v", j.Summary)
 	}
-	if n := len(library.Tracks.List()); n != 1 {
+	if n := len(library.Tracks.ListTracks()); n != 1 {
 		t.Fatalf("空扫描保护失效：曲库被改成 %d 首", n)
 	}
 	freeAutoSlots(t)
@@ -201,7 +207,7 @@ func TestAutoRunLibraryScanEmptyBlocked(t *testing.T) {
 func TestAutoRunStageSkipsByRequest(t *testing.T) {
 	runBodyEnv(t)
 	j := newJobC("全自动", "auto", "", nil)
-	a := newAutoRun(j, core.Obj{})
+	a := newAutoRun(j, AutoRequest{})
 
 	a.doDownload = false
 	if !a.downloadStage() {
@@ -257,7 +263,7 @@ func TestAutoRunStagesStopOnCancel(t *testing.T) {
 	}{
 		{
 			name:    "补歌词",
-			prepare: func(a *autoRun) { a.doDownload = true; a.source = []core.Obj{{"id": "ghost"}} },
+			prepare: func(a *autoRun) { a.doDownload = true; a.source = []model.Track{{ID: "ghost"}} },
 			run:     func(a *autoRun) bool { return a.downloadStage() },
 		},
 		{
@@ -269,14 +275,14 @@ func TestAutoRunStagesStopOnCancel(t *testing.T) {
 			name: "纯音乐",
 			prepare: func(a *autoRun) {
 				a.doInstrumental = true
-				a.source = []core.Obj{{"id": "ghost", "instrumental": true}}
+				a.source = []model.Track{{ID: "ghost", Instrumental: true}}
 			},
 			run: func(a *autoRun) bool { return a.instrumentalStage() },
 		},
 	}
 	for _, c := range cases {
 		j := newJobC("全自动", "auto", "", nil)
-		a := newAutoRun(j, core.Obj{})
+		a := newAutoRun(j, AutoRequest{})
 		a.cfg = store.LoadConfig()
 		c.prepare(a)
 		j.Status = "running"
@@ -296,8 +302,8 @@ func TestAutoRunStagesStopOnCancel(t *testing.T) {
 func TestAutoRunCancelKeepsCounts(t *testing.T) {
 	runBodyEnv(t)
 	j := newJobC("全自动", "auto", "", nil)
-	a := newAutoRun(j, core.Obj{})
-	a.source = []core.Obj{{"id": "a"}, {"id": "b"}}
+	a := newAutoRun(j, AutoRequest{})
+	a.source = []model.Track{{ID: "a"}, {ID: "b"}}
 	a.got, a.fixed, a.tagged, a.saveFailed = 2, 1, 3, 1
 	a.cancel()
 	if j.GetStatus() != "cancelled" {
@@ -336,7 +342,7 @@ func TestAutoRunDownloadCollectAndSkips(t *testing.T) {
 	writeTestFile(t, axisLrc, "仍然没有时间轴\n")
 	goodLrc := filepath.Join(dir, "good.lrc")
 	writeTestFile(t, goodLrc, "[00:01.00]第一句\n")
-	if err := library.Tracks.SaveBatch([]core.Obj{
+	if err := saveTestTrackObjs([]map[string]any{
 		{"id": "nolrc", "name": "no-lrc.flac", "path": noLrcAudio},
 		{"id": "inst", "name": "inst.flac", "path": instAudio, "instrumental": true},
 		{"id": "locked", "name": "locked.flac", "path": lockedAudio, "lrc_path": lockedLrc, "perfect": true},
@@ -346,9 +352,9 @@ func TestAutoRunDownloadCollectAndSkips(t *testing.T) {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	a := newAutoRun(newJobC("全自动", "auto", "", nil), core.Obj{})
+	a := newAutoRun(newJobC("全自动", "auto", "", nil), AutoRequest{})
 	a.cfg = store.LoadConfig()
-	a.source = library.Tracks.List()
+	a.source = library.Tracks.ListTracks()
 	got := a.collectDownloads()
 	want := map[string]bool{"nolrc": true, "axis": true}
 	if len(got) != len(want) {
@@ -385,18 +391,18 @@ func TestAutoRunDownloadCollectAndSkips(t *testing.T) {
 	}
 	// 有内容时落库并累计。
 	a.flushLyrics(&lyricBatch{
-		pending: []core.Obj{{"id": "nolrc", "name": "no-lrc.flac"}},
+		pending: []model.Track{{ID: "nolrc", Name: "no-lrc.flac"}},
 		got:     1, axis: 0,
 	})
-	if library.Tracks.Get("nolrc") == nil || a.got != 1 {
+	if trackObjByID("nolrc") == nil || a.got != 1 {
 		t.Fatalf("歌词批次应落库并累计：got=%d", a.got)
 	}
 }
 
 // 自动修复的动作白名单：开关、简繁/中英选项、整理落位护栏都不能被绕过。
 func TestAutoRunFixActionAllowed(t *testing.T) {
-	rec := core.Obj{"id": "x", "path": filepath.Join("vol", "music", "a.flac")}
-	a := &autoRun{j: newJobC("全自动", "auto", "", nil), cfg: core.Obj{}}
+	rec := map[string]any{"id": "x", "path": filepath.Join("vol", "music", "a.flac")}
+	a := &autoRun{j: newJobC("全自动", "auto", "", nil), cfg: map[string]any{}}
 
 	if a.actionAllowed(rec, "rename_audio") {
 		t.Fatal("没打开 rename_audio_with_lrc 时不得自动改名")
@@ -446,11 +452,11 @@ func TestAutoRunFixActionAllowed(t *testing.T) {
 
 	// 动作挑选：下载类、人工确认项、未知动作都不进自动修复。
 	rec["issues"] = []interface{}{
-		core.Obj{"fix": "to_simplified"},
-		core.Obj{"fix": "to_simplified"},
-		core.Obj{"fix": "download_lyric"},
-		core.Obj{"fix": "rename_lrc", "manual": true},
-		core.Obj{"fix": ""},
+		map[string]any{"fix": "to_simplified"},
+		map[string]any{"fix": "to_simplified"},
+		map[string]any{"fix": "download_lyric"},
+		map[string]any{"fix": "rename_lrc", "manual": true},
+		map[string]any{"fix": ""},
 	}
 	acts := a.autoActs(rec)
 	if len(acts) != 1 || acts[0] != "to_simplified" {
@@ -467,18 +473,18 @@ func TestAutoRunInstrumentalPlaceholderGuards(t *testing.T) {
 	runBodyEnv(t, root)
 	clearedPath := filepath.Join(root, "专辑", "cleared.flac")
 	writeTestFile(t, clearedPath, "not-audio")
-	if err := library.Tracks.SaveBatch([]core.Obj{
+	if err := saveTestTrackObjs([]map[string]any{
 		{"id": "nopath", "name": "x.flac", "instrumental": true},
 		{"id": "cleared", "name": "cleared.flac", "path": clearedPath, "instrumental": false},
 	}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	a := newAutoRun(newJobC("全自动", "auto", "", nil), core.Obj{})
+	a := newAutoRun(newJobC("全自动", "auto", "", nil), AutoRequest{})
 	a.cfg = store.LoadConfig()
-	a.source = []core.Obj{
-		{"id": "nopath", "instrumental": true},
-		{"id": "cleared", "instrumental": true},
+	a.source = []model.Track{
+		{ID: "nopath", Instrumental: true},
+		{ID: "cleared", Instrumental: true},
 	}
 	if !a.instrumentalStage() {
 		t.Fatal("未被取消时该阶段应放行")

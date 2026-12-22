@@ -3,7 +3,6 @@ package httpapi
 import (
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 )
 
@@ -13,10 +12,10 @@ func TestOutcomeResponseCarriesNoteCodes(t *testing.T) {
 		Note:   "源文件已不存在：no such file",
 		Notes: []organize.NotePart{{
 			Text: "源文件已不存在：no such file", Code: "organize_source_missing",
-			Params: core.Obj{"detail": "no such file"},
+			Params: map[string]any{"detail": "no such file"},
 		}},
 	})
-	if one["note_code"] != "organize_source_missing" || one["note_params"] == nil {
+	if one.NoteCode == nil || *one.NoteCode != "organize_source_missing" || len(one.NoteParams) == 0 {
 		t.Fatalf("single note = %#v", one)
 	}
 
@@ -24,16 +23,15 @@ func TestOutcomeResponseCarriesNoteCodes(t *testing.T) {
 		Status: organize.ExecPlaced,
 		Note:   "歌词没复制 封面已存在",
 		Notes: []organize.NotePart{
-			{Text: "歌词没复制", Code: "organize_lyric_copy_failed", Params: core.Obj{"detail": "denied"}},
+			{Text: "歌词没复制", Code: "organize_lyric_copy_failed", Params: map[string]any{"detail": "denied"}},
 			{Text: "封面已存在", Code: "organize_cover_exists"},
 		},
 	})
-	parts, ok := many["note_parts"].([]interface{})
-	if !ok || len(parts) != 2 {
-		t.Fatalf("note_parts = %#v", many["note_parts"])
+	if len(many.NoteParts) != 2 {
+		t.Fatalf("note_parts = %#v", many.NoteParts)
 	}
-	first, ok := parts[0].(core.Obj)
-	if !ok || first["note_code"] != "organize_lyric_copy_failed" || first["text"] != "歌词没复制" {
-		t.Fatalf("first part = %#v", parts[0])
+	first := many.NoteParts[0]
+	if first.NoteCode != "organize_lyric_copy_failed" || first.Text != "歌词没复制" {
+		t.Fatalf("first part = %#v", first)
 	}
 }

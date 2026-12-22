@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func (j *Job) Logf(level, msg string) {
@@ -21,11 +22,11 @@ func (j *Job) LogC(level, msg, code string) {
 }
 
 // LogP 记一条带参数的日志：msg 是中文兜底，code + params 供前端本地化。
-func (j *Job) LogP(level, msg, code string, params core.Obj) {
+func (j *Job) LogP(level, msg, code string, params model.NoteParams) {
 	j.logf(level, msg, code, params)
 }
 
-func (j *Job) logf(level, msg, code string, params core.Obj) {
+func (j *Job) logf(level, msg, code string, params model.NoteParams) {
 	level = strings.ToLower(level)
 	// info 日志里的 detail 也可能是正常核对结果，只有错误/告警才把无码
 	// detail 解释为内部错误；历史 info 日志继续走旧文案兼容。
@@ -34,16 +35,14 @@ func (j *Job) logf(level, msg, code string, params core.Obj) {
 	}
 	j.mu.Lock()
 	j.lastBeat = time.Now()
-	entry := core.Obj{
-		"t": time.Now().Format("15:04:05"),
-		"l": level,
-		"m": msg,
-	}
-	if code != "" {
-		entry["log_code"] = code
+	entry := model.JobLog{
+		T:       time.Now().Format("15:04:05"),
+		L:       level,
+		M:       msg,
+		LogCode: code,
 	}
 	if len(params) > 0 {
-		entry["log_params"] = core.CloneObj(params)
+		entry.LogParams = core.CloneObj(params)
 	}
 	j.Logs = append(j.Logs, entry)
 	if len(j.Logs) > 400 {
@@ -93,7 +92,7 @@ func (j *Job) SetStage(stage, msg string) {
 
 // SetStageC 在保留中文 message 兜底的同时记录稳定的消息 code 和参数，
 // 前端优先按 code 做本地化。老客户端继续显示中文。
-func (j *Job) SetStageC(stage, msg, code string, params core.Obj) {
+func (j *Job) SetStageC(stage, msg, code string, params model.NoteParams) {
 	params = core.EnsureDetailCode(params)
 	j.mu.Lock()
 	j.lastBeat = time.Now()
@@ -113,7 +112,7 @@ func (j *Job) SetStatus(s string) {
 	j.mu.Unlock()
 }
 
-func (j *Job) SetSummary(sum core.Obj) {
+func (j *Job) SetSummary(sum model.NoteParams) {
 	j.mu.Lock()
 	j.Summary = sum
 	j.mu.Unlock()
@@ -123,7 +122,7 @@ func (j *Job) SetSummary(sum core.Obj) {
 func (j *Job) AddSummary(key string, val interface{}) {
 	j.mu.Lock()
 	if j.Summary == nil {
-		j.Summary = core.Obj{}
+		j.Summary = map[string]any{}
 	}
 	j.Summary[key] = val
 	j.mu.Unlock()
@@ -131,7 +130,7 @@ func (j *Job) AddSummary(key string, val interface{}) {
 
 // AddLiveItem 记录一条运行中结果。匹配任务是长任务，前端靠 /api/jobs 的
 // 快照静默刷新列表；这里只保留最近一段，避免快照随专辑数量无限增大。
-func (j *Job) AddLiveItem(it core.Obj) {
+func (j *Job) AddLiveItem(it model.LiveItem) {
 	j.mu.Lock()
 	j.LiveItems = append(j.LiveItems, it)
 	if len(j.LiveItems) > 40 {
@@ -161,7 +160,7 @@ func (j *Job) Tick(progress int, msg string) {
 
 // TickC 在保留中文进度文案的同时记录稳定的 message code 和参数。进度文案
 // 是「固定句式 + 计数」时用这里，别让英文界面只能靠中文原文兜底。
-func (j *Job) TickC(progress int, msg, code string, params core.Obj) {
+func (j *Job) TickC(progress int, msg, code string, params model.NoteParams) {
 	params = core.EnsureDetailCode(params)
 	j.mu.Lock()
 	j.lastBeat = time.Now()
@@ -282,17 +281,17 @@ func (j *Job) claimRunning() bool {
 	return j.transitionLocked(JobRunning, "claim_running")
 }
 
-func (j *Job) Snapshot() core.Obj {
+func (j *Job) Snapshot() model.JobSnapshot {
 	return j.snapshot(0)
 }
 
 // SnapshotAfter 只返回 seq > after 的事件，供客户端增量拉取，避免每秒轮询
 // 重复传输整段事件流；after <= 0 等价于 Snapshot。
-func (j *Job) SnapshotAfter(after int) core.Obj {
+func (j *Job) SnapshotAfter(after int) model.JobSnapshot {
 	return j.snapshot(after)
 }
 
-func (j *Job) snapshot(after int) core.Obj {
+func (j *Job) snapshot(after int) model.JobSnapshot {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	end := j.Ended
@@ -303,17 +302,13 @@ func (j *Job) snapshot(after int) core.Obj {
 	if j.Started.IsZero() {
 		elapsed = 0
 	}
-	logs := make([]interface{}, 0, len(j.Logs))
-	for _, l := range j.Logs {
-		logs = append(logs, l)
-	}
-	live := make([]interface{}, 0, len(j.LiveItems))
-	for _, it := range j.LiveItems {
-		live = append(live, it)
-	}
-	events := make([]interface{}, 0, len(j.Events))
+	logs := make([]model.JobLog, 0, len(j.Logs))
+	logs = append(logs, j.Logs...)
+	live := make([]model.LiveItem, 0, len(j.LiveItems))
+	live = append(live, j.LiveItems...)
+	events := make([]model.JobEvent, 0, len(j.Events))
 	for _, ev := range j.Events {
-		if after > 0 && int(core.NumOr(ev["seq"], 0)) <= after {
+		if after > 0 && ev.Seq <= after {
 			continue
 		}
 		events = append(events, ev)
@@ -321,34 +316,35 @@ func (j *Job) snapshot(after int) core.Obj {
 	// summary 必须深拷贝：AddSummary 会在任务锁外原地写这个 map，
 	// 而 /api/jobs 每秒都在把快照序列化成 JSON。共享 map 会触发
 	// "concurrent map read and map write" 这种 fatal error（进程直接退出）。
-	out := core.Obj{
-		"id": j.ID, "title": j.Title, "kind": j.Kind, "status": j.Status,
-		"stage": j.Stage, "progress": j.Progress, "total": j.Total,
-		"elapsed": elapsed, "message": j.Message, "logs": logs,
-		"summary": core.CloneObj(j.Summary), "live_items": live,
-		"events": events, "event_seq": j.EventSeq,
+	out := model.JobSnapshot{
+		ID: j.ID, Title: j.Title, Kind: j.Kind, Status: j.Status,
+		Stage: j.Stage, Progress: j.Progress, Total: j.Total,
+		Elapsed: elapsed, Message: j.Message, Logs: logs,
+		Summary: model.NoteParams(core.CloneObj(j.Summary)), LiveItems: live,
+		Events: events, EventSeq: j.EventSeq,
 	}
 	if j.MessageCode != "" {
-		out["message_code"] = j.MessageCode
+		out.MessageCode = j.MessageCode
 		if len(j.MessageParams) > 0 {
-			out["message_params"] = core.CloneObj(j.MessageParams)
+			out.MessageParams = model.NoteParams(core.CloneObj(j.MessageParams))
 		}
 	}
 	if j.TitleCode != "" {
-		out["title_code"] = j.TitleCode
+		out.TitleCode = j.TitleCode
 		if len(j.TitleParams) > 0 {
-			out["title_params"] = core.CloneObj(j.TitleParams)
+			out.TitleParams = model.NoteParams(core.CloneObj(j.TitleParams))
 		}
 	}
 	if j.Status == "queued" {
-		out["queue_pos"] = j.QPos
+		pos := j.QPos
+		out.QueuePos = &pos
 	}
 	// 扫描类任务把「这次是不是全量」暴露给前端：被取消后点「继续」必须沿用同一个
 	// full 标志，否则扫描断点的指纹对不上（指纹里含 full），会退化成从头扫一遍。
 	// 只暴露一个布尔，不带 Request 里的目录等参数。
 	if j.Kind == "scan" || j.Kind == "auto" {
 		full, _ := j.Request["full"].(bool)
-		out["full"] = full
+		out.Full = &full
 	}
 	return out
 }
@@ -414,7 +410,7 @@ type Job struct {
 	// TitleCode / TitleParams 是 Title 的结构化版本：标题里带计数（「自动刮削
 	// （N 首）」）时前端按 @job/<code> 翻译，不再依赖中文原文查表。
 	TitleCode   string
-	TitleParams core.Obj
+	TitleParams model.NoteParams
 	Kind        string
 	Status      string // queued / running / cancelling / done / error / cancelled
 	// stateEpoch 每次合法状态迁移递增，供异步收尾识别自己看到的是哪一轮状态。
@@ -425,22 +421,22 @@ type Job struct {
 	Message   string
 	// MessageCode / MessageParams 是 Message 的结构化版本，供前端本地化。
 	MessageCode   string
-	MessageParams core.Obj
+	MessageParams model.NoteParams
 	Progress      int
 	Total         int
-	Logs          []core.Obj
+	Logs          []model.JobLog
 	// LiveItems 保存匹配任务最近命中的专辑摘要，供前端在任务运行中静默刷新列表。
 	// 只保留最近若干条，完整结果仍在任务结束后的 Summary / 曲库刷新里。
-	LiveItems []core.Obj
+	LiveItems []model.LiveItem
 	// Events / EventSeq 是任务的结构化事件流：逐项结果（done/skipped/failed）
 	// 与少量阶段级汇总，seq 单调递增供客户端按 ?after=N 增量拉取。
 	// 只保留最近 maxJobEvents 条，完整结果仍在 Summary 里。
-	Events   []core.Obj
+	Events   []model.JobEvent
 	EventSeq int
-	Summary  core.Obj
-	// Request 保存启动任务时的原始请求，供“只重试失败项”复用同样的动作/选项。
-	// 不放进 Snapshot，避免把内部参数和路径暴露给前端日志。
-	Request  core.Obj
+	Summary  model.NoteParams
+	// Request 保存启动任务时的原始请求字段，供“继续/只重试失败项”复用同样的
+	// 动作与选项。不放进 Snapshot，避免把内部参数和路径暴露给前端日志。
+	Request  RequestParams
 	Started  time.Time
 	Ended    time.Time
 	QPos     int

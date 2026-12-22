@@ -96,15 +96,27 @@ func mergeWatchScanTracks(cur, prev, next []model.Track) []model.Track {
 	curBy := trackIndex(cur)
 	merged := make([]model.Track, 0, len(next))
 	for _, rec := range next {
-		base := prevBy[rec.ID]
-		c := curBy[rec.ID]
-		out := withoutScanMark(library.MergeTrackSave(base.Obj(), rec.Obj(), c.Obj()))
-		if c.ID != "" && reflect.DeepEqual(c.Obj(), out) {
+		base := trackRef(prevBy, rec.ID)
+		c, hasCur := curBy[rec.ID]
+		var cur *model.Track
+		if hasCur {
+			cur = &c
+		}
+		out := withoutScanMark(library.MergeTrackSave(base, rec, cur).Obj())
+		if hasCur && reflect.DeepEqual(c.Obj(), out) {
 			continue
 		}
 		merged = append(merged, model.TrackFromObj(out))
 	}
 	return merged
+}
+
+func trackRef(tracks map[string]model.Track, id string) *model.Track {
+	t, ok := tracks[id]
+	if !ok {
+		return nil
+	}
+	return &t
 }
 
 func recordIntakeOnScan(prevTracks, next []model.Track, carried map[string]string) {
@@ -169,7 +181,7 @@ func advancePlacedIntake(led *intake.Ledger, tmap []model.Track) {
 
 func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 	cfg := store.LoadConfig()
-	a, _ := cfg["auto_scrape"].(core.Obj)
+	a, _ := cfg["auto_scrape"].(map[string]any)
 	if a == nil || !core.Truthy(a["enabled"]) {
 		return
 	}
@@ -186,7 +198,7 @@ func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 			if seen == sig && seen != "" {
 				continue
 			}
-			if AutoNeedsActionTrack(t) {
+			if AutoNeedsAction(t) {
 				ids = append(ids, t.ID)
 			}
 		}
@@ -201,18 +213,18 @@ func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 			ids = ids[:batch]
 		}
 		title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(ids))
-		autoJob := m.StartAuto(core.Obj{
-			"ids": ids, "download": true, "local_fix": true,
-			"album_match": true, "instrumental": true,
-			"tag_fix": store.CfgBool(cfg, "tag_write"), "fill_meta": true, "title": title,
-			"title_code": "watch_auto_scrape_job", "title_params": core.Obj{"n": len(ids)},
+		autoJob := m.StartAuto(AutoRequest{
+			IDs: ids, Download: boolRef(true), LocalFix: boolRef(true),
+			AlbumMatch: boolRef(true), Instrumental: boolRef(true),
+			TagFix: boolRef(store.CfgBool(cfg, "tag_write")), FillMeta: boolRef(true), Title: title,
+			TitleCode: "watch_auto_scrape_job", TitleParams: autoTitleParams(map[string]any{"n": len(ids)}),
 		}, title)
 		if autoJob == nil {
 			return
 		}
 		if !waitJob(autoJob, autoScrapeCycleWait) {
 			msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
-			setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, core.Obj{"hours": int(autoScrapeCycleWait / time.Hour)}))
+			setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, map[string]any{"hours": int(autoScrapeCycleWait / time.Hour)}))
 			return
 		}
 		st := autoJob.GetStatus()

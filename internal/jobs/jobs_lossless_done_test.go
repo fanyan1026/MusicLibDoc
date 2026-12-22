@@ -8,7 +8,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
 func TestRunLosslessMarksDoneWhenNothingToDo(t *testing.T) {
@@ -21,8 +20,8 @@ func TestRunLosslessMarksDoneWhenNothingToDo(t *testing.T) {
 
 	dir := t.TempDir()
 	flac := writeFake(t, dir, "a.flac")
-	if err := library.Tracks.SaveBatch([]core.Obj{
-		{"id": "a", "path": flac, "lossless": core.Obj{"level": "ok", "sig": audioSig(flac, nil)}},
+	if err := saveTestTrackObjs([]map[string]any{
+		{"id": "a", "path": flac, "lossless": map[string]any{"level": "ok", "sig": audioSig(flac, nil)}},
 	}, nil); err != nil {
 		t.Fatalf("写库失败：%v", err)
 	}
@@ -32,7 +31,7 @@ func TestRunLosslessMarksDoneWhenNothingToDo(t *testing.T) {
 	if got := j.GetStatus(); got != "done" {
 		t.Fatalf("没有待检测曲目时任务应收尾为 done，实际 %s", got)
 	}
-	sum, _ := j.Snapshot()["summary"].(core.Obj)
+	sum := j.Snapshot().Summary
 	if got := core.NumOr(sum["total"], -1); got != 0 {
 		t.Fatalf("summary.total 应为 0，实际 %v", got)
 	}

@@ -6,7 +6,6 @@ package store
 import (
 	"fmt"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -16,17 +15,6 @@ func DbTracksChange(fn func(lib *model.Library, tracks []model.Track, ch *Change
 	return DbChange(func(lib *model.Library, ch *Change) {
 		fn(lib, lib.TrackList(), ch)
 	})
-}
-
-// SetTrackModel 用 typed 曲目登记写入；清空字段会同时从旧行删除。
-func (c *Change) SetTrackModel(t model.Track) {
-	id := t.ID
-	if id == "" {
-		id = core.Str(t.ObjExact()["id"])
-	}
-	c.ensure()
-	cp := model.TrackFromObj(t.ObjExact())
-	c.Tracks[id] = &cp
 }
 
 // ReplaceDBWithTrackModels 用 typed 曲目列表替换/合并曲库；changedIDs 为 nil
@@ -75,7 +63,7 @@ func changeTrackModels(cur, next *model.Library, changedIDs map[string]bool, ch 
 		}
 		o := t.ObjExact()
 		delete(o, "reused")
-		ch.SetTrack(id, o)
+		ch.SetTrack(id, model.TrackFromObj(o))
 	}
 	for id := range cur.Tracks {
 		if _, still := next.Tracks[id]; !still {

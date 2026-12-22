@@ -10,13 +10,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // ScanCheckpointTrack 是断点表中的一条已完成曲目。
 type ScanCheckpointTrack struct {
 	Path      string
-	Rec       core.Obj
+	Rec       model.Track
 	AliasFrom string
 }
 
@@ -65,13 +65,13 @@ func BeginScanCheckpoint(fingerprint string, total int) ([]ScanCheckpointTrack, 
 			if err := rows.Scan(&p, &js, &alias); err != nil {
 				return err
 			}
-			rec := core.Obj{}
+			rec := map[string]any{}
 			if js != "" && js != "{}" {
 				if err := json.Unmarshal([]byte(js), &rec); err != nil {
 					continue // 单条断点记录损坏时跳过，重新扫描该文件
 				}
 			}
-			out = append(out, ScanCheckpointTrack{Path: p, Rec: rec, AliasFrom: alias})
+			out = append(out, ScanCheckpointTrack{Path: p, Rec: model.TrackFromObj(rec), AliasFrom: alias})
 		}
 		return rows.Err()
 	})
@@ -131,7 +131,7 @@ func appendCheckpointTx(sr *sqliteRepo, items []ScanCheckpointTrack) error {
 	}
 	defer stmt.Close()
 	for _, it := range items {
-		b, merr := json.Marshal(it.Rec)
+		b, merr := json.Marshal(it.Rec.Obj())
 		if merr != nil {
 			return fmt.Errorf("断点曲目编码失败(%s): %w", it.Path, merr)
 		}

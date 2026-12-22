@@ -45,7 +45,7 @@ func TestCandidatesProbeUsesFileTags(t *testing.T) {
 	}
 
 	// 不传显式搜索词：probe 应被文件真实标签纠正。
-	got := probeForCandidates(core.Obj{"track_id": "x"})
+	got := probeForCandidates(CandidateQuery{TrackID: "x"})
 	if core.Str(got["artist"]) != "S.H.E" {
 		t.Fatalf("歌手应取文件真实标签 S.H.E，实际 %q", core.Str(got["artist"]))
 	}
@@ -54,7 +54,7 @@ func TestCandidatesProbeUsesFileTags(t *testing.T) {
 	}
 
 	// 用户手动改名重搜：显式词优先。
-	got = probeForCandidates(core.Obj{"track_id": "x", "title": "触电 live", "artist": "手动歌手"})
+	got = probeForCandidates(CandidateQuery{TrackID: "x", Title: "触电 live", Artist: "手动歌手"})
 	if core.Str(got["artist"]) != "手动歌手" || core.Str(got["title"]) != "触电 live" {
 		t.Fatalf("手动搜索词应优先，实际 title=%q artist=%q", core.Str(got["title"]), core.Str(got["artist"]))
 	}
@@ -64,7 +64,7 @@ func TestCandidatesProbeUsesFileTags(t *testing.T) {
 		return Obj{"id": id, "path": "relative/song.mp3",
 			"artist": "2006 - Forever 新歌+精选 2CD", "album": "S.H.E_Forever 新歌+精选"}
 	}
-	got = probeForCandidates(core.Obj{"track_id": "x"})
+	got = probeForCandidates(CandidateQuery{TrackID: "x"})
 	if !strings.Contains(core.Str(got["artist"]), "2CD") {
 		t.Fatalf("相对路径应沿用库值，实际 %q", core.Str(got["artist"]))
 	}

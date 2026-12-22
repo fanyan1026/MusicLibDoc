@@ -6,31 +6,29 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func fixtureLibrary() core.Obj {
-	album := core.Obj{
+func fixtureLibrary() map[string]any {
+	album := map[string]any{
 		"id": "a1", "name": "童话", "dir": "/vol1/music/光良/a1", "path": "/vol1/music/光良/a1",
-		"tracks": []interface{}{core.Obj{"id": "t1", "path": "/vol1/music/光良/a1/01.flac"}},
+		"tracks": []interface{}{map[string]any{"id": "t1", "path": "/vol1/music/光良/a1/01.flac"}},
 	}
-	return core.Obj{
-		"albums":  []core.Obj{album},
-		"artists": []core.Obj{{"name": "光良", "albums": []core.Obj{album}}},
-		"orphans": []core.Obj{{"path": "/vol1/music/orphan.flac"}},
+	return map[string]any{
+		"albums":  []map[string]any{album},
+		"artists": []map[string]any{{"name": "光良", "albums": []map[string]any{album}}},
+		"orphans": []map[string]any{{"path": "/vol1/music/orphan.flac"}},
 	}
 }
 
-func withLibrary(t *testing.T, lib core.Obj) {
+func withLibrary(t *testing.T, lib map[string]any) {
 	t.Helper()
 	old := store.LibraryBuilder
-	store.LibraryBuilder = func() core.Obj { return lib }
+	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload(lib) }
 	store.LibraryCache().Reset()
 	t.Cleanup(func() {
 		store.LibraryBuilder = old
@@ -38,34 +36,32 @@ func withLibrary(t *testing.T, lib core.Obj) {
 	})
 }
 
-func mapPtr(o core.Obj) uintptr { return reflect.ValueOf(o).Pointer() }
-
 // 投影是纯函数：返回新对象，不改入参。
 func TestViewerSkeletonProjectsWithoutMutatingSource(t *testing.T) {
 	src := fixtureLibrary()
-	out := ViewerSkeleton(src)
+	withLibrary(t, src)
+	out := New().LibrarySnapshot(true, true)
 	if out == nil {
 		t.Fatal("投影结果不该是 nil")
 	}
-	albs := out["albums"].([]core.Obj)
-	if len(albs) != 1 {
-		t.Fatalf("专辑数变了：%v", out["albums"])
+	if len(out.Albums) != 1 {
+		t.Fatalf("专辑数变了：%v", out.Albums)
 	}
-	if _, ok := albs[0]["tracks"]; ok {
+	if len(out.Albums[0].Tracks) != 0 {
 		t.Fatal("骨架应剥掉 tracks")
 	}
-	if _, ok := albs[0]["dir"]; ok {
+	if out.Albums[0].Dir != "" {
 		t.Fatal("访客视图应剥掉 dir")
 	}
-	if _, ok := albs[0]["path"]; ok {
+	if out.Albums[0].Path != "" {
 		t.Fatal("访客视图应剥掉 path")
 	}
 	// 入参不能被改：原对象仍带 tracks/dir。
-	srcAlb := src["albums"].([]core.Obj)[0]
+	srcAlb := src["albums"].([]map[string]any)[0]
 	if _, ok := srcAlb["tracks"]; !ok {
 		t.Fatal("投影改写了入参专辑")
 	}
-	if ViewerSkeleton(nil) != nil {
+	if viewerSkeletonObj(nil) != nil {
 		t.Fatal("nil 曲库应原样返回 nil")
 	}
 }
@@ -77,21 +73,21 @@ func TestLibrarySnapshotCachesProjection(t *testing.T) {
 
 	first := s.LibrarySnapshot(false, true)
 	again := s.LibrarySnapshot(false, true)
-	if mapPtr(first) != mapPtr(again) {
+	if first != again {
 		t.Fatal("同参数应命中缓存，返回同一份对象")
 	}
 
 	// 换视图参数不能复用：viewer 版本和普通人版本不是同一份数据。
 	other := s.LibrarySnapshot(true, true)
-	if mapPtr(first) == mapPtr(other) {
+	if first == other {
 		t.Fatal("不同视图参数不该共用缓存")
 	}
 
 	// 曲库失效（Reset 递增代数，Revision 变化）后必须重算。
 	store.LibraryCache().Reset()
-	store.LibraryBuilder = func() core.Obj { return fixtureLibrary() }
+	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload(fixtureLibrary()) }
 	after := s.LibrarySnapshot(false, true)
-	if mapPtr(first) == mapPtr(after) {
+	if first == after {
 		t.Fatal("曲库失效后应重新投影")
 	}
 }
@@ -100,8 +96,8 @@ func TestLibrarySnapshotCachesProjection(t *testing.T) {
 // version，revision 必须在 Get 之后采样。
 func TestLibrarySnapshotCacheAfterDataVersionAdvance(t *testing.T) {
 	dir := t.TempDir()
-	useTempConfig(t, core.Obj{"music_dirs": []interface{}{dir}})
-	if err := library.Tracks.SaveBatch([]core.Obj{{"id": "bump", "path": filepath.Join(dir, "bump.mp3")}}, nil); err != nil {
+	useTempConfig(t, map[string]any{"music_dirs": []interface{}{dir}})
+	if err := appSaveTracks([]map[string]any{{"id": "bump", "path": filepath.Join(dir, "bump.mp3")}}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	t.Cleanup(func() {
@@ -112,7 +108,7 @@ func TestLibrarySnapshotCacheAfterDataVersionAdvance(t *testing.T) {
 
 	first := s.LibrarySnapshot(false, true)
 	again := s.LibrarySnapshot(false, true)
-	if mapPtr(first) != mapPtr(again) {
+	if first != again {
 		t.Fatal("DataVersion 变化后首读应命中投影缓存")
 	}
 }
@@ -123,10 +119,10 @@ func TestAlbumRead(t *testing.T) {
 	s := New()
 
 	al, ok := s.Album("a1", false)
-	if !ok || core.Str(al["name"]) != "童话" {
+	if !ok || al.Name != "童话" {
 		t.Fatalf("应读出专辑：%v %v", al, ok)
 	}
-	if _, ok := al["dir"]; !ok {
+	if al.Dir == "" {
 		t.Fatal("管理员视图应保留 dir")
 	}
 
@@ -134,7 +130,7 @@ func TestAlbumRead(t *testing.T) {
 	if !ok {
 		t.Fatal("访客也应能读到专辑")
 	}
-	if _, ok := v["dir"]; ok {
+	if v.Dir != "" {
 		t.Fatal("访客视图不该带 dir")
 	}
 
@@ -156,12 +152,12 @@ func TestTracksViewerProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	cover := filepath.Join(dir, "cover.jpg")
-	rec := core.Obj{
+	rec := map[string]any{
 		"id": "t-view", "name": "歌", "path": audio, "lrc_path": lrc,
 		"album_dir": dir, "cover_embedded_path": cover,
 	}
-	useTempConfig(t, core.Obj{"music_dirs": []interface{}{dir}})
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	useTempConfig(t, map[string]any{"music_dirs": []interface{}{dir}})
+	if err := appSaveTracks([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	t.Cleanup(func() {
@@ -169,34 +165,37 @@ func TestTracksViewerProjection(t *testing.T) {
 	})
 
 	s := New()
-	find := func(list []interface{}) core.Obj {
-		for _, it := range list {
-			if o, ok := it.(core.Obj); ok && core.Str(o["id"]) == "t-view" {
+	find := func(list []TrackView) TrackView {
+		for _, o := range list {
+			if o.ID == "t-view" {
 				return o
 			}
 		}
-		return nil
+		return TrackView{}
 	}
 
 	admin := find(s.Tracks(false))
-	if admin == nil || core.Str(admin["path"]) != audio {
-		t.Fatalf("管理员视图应保留 path：%v", admin)
+	if admin.ID == "" || admin.Path != audio {
+		t.Fatalf("管理员视图应保留 path：%+v", admin)
 	}
 	viewer := find(s.Tracks(true))
-	if viewer == nil {
+	if viewer.ID == "" {
 		t.Fatal("访客视图里也应列出该曲目")
 	}
+	if viewer.Path != "" || viewer.LrcPath != "" || viewer.AlbumDir != "" || viewer.CoverEmbeddedPath != "" {
+		t.Fatalf("访客列表不该带敏感路径：%+v", viewer)
+	}
 	for _, k := range []string{"path", "lrc_path", "album_dir", "cover_embedded_path"} {
-		if _, ok := viewer[k]; ok {
-			t.Fatalf("访客列表不该带 %s：%v", k, viewer)
+		if _, ok := viewJSONMap(t, viewer)[k]; ok {
+			t.Fatalf("访客列表 JSON 不该带 %s：%+v", k, viewer)
 		}
 	}
-	if core.Str(viewer["name"]) != "歌" {
-		t.Fatalf("展示字段应保留：%v", viewer)
+	if viewer.Name != "歌" {
+		t.Fatalf("展示字段应保留：%+v", viewer)
 	}
 
 	// 脱敏只作用于副本：库里那条记录必须还有完整路径，否则播放/后续任务全失效。
-	cur := library.Tracks.Get("t-view")
+	cur := appTrackObj("t-view")
 	if cur == nil || core.Str(cur["path"]) != audio || core.Str(cur["lrc_path"]) != lrc {
 		t.Fatalf("脱敏改写了库里的记录：%v", cur)
 	}

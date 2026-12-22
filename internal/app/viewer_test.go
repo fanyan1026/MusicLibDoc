@@ -4,11 +4,26 @@ package app
 // issues[].detail 里带着绝对路径，专辑里内嵌的 tracks 也带着整份曲目记录。
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
+
+func viewJSONMap(t *testing.T, v any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("序列化视图失败：%v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("反序列化视图失败：%v", err)
+	}
+	return out
+}
 
 func TestMaskPathTokensHidesAbsolutePaths(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -25,23 +40,25 @@ func TestMaskPathTokensHidesAbsolutePaths(t *testing.T) {
 }
 
 func TestTrackForViewerMasksIssueDetails(t *testing.T) {
-	track := core.Obj{
+	track := map[string]any{
 		"name": "夜曲",
 		"path": "/data/music/a/01.flac",
 		"issues": []interface{}{
-			core.Obj{"label": "封面缺失", "level": "warn",
+			map[string]any{"label": "封面缺失", "level": "warn",
 				"detail": "/data/music/a/cover.jpg 读不出"},
 		},
 	}
-	got := TrackForViewer(track)
-	if _, ok := got["path"]; ok {
-		t.Fatal("TrackForViewer 必须删掉顶层 path")
+	got := TrackForViewer(model.TrackFromObj(track))
+	if got.Path != "" {
+		t.Fatal("TrackForViewer 必须清空顶层 path")
 	}
-	issues := asObjs(t, got["issues"])
-	if len(issues) != 1 {
-		t.Fatalf("issues 应仍为 1 条，实际 %v", got["issues"])
+	if _, ok := viewJSONMap(t, got)["path"]; ok {
+		t.Fatal("TrackForViewer 必须从 JSON 中删掉顶层 path")
 	}
-	detail := core.Str(issues[0]["detail"])
+	if len(got.Issues) != 1 {
+		t.Fatalf("issues 应仍为 1 条，实际 %v", got.Issues)
+	}
+	detail := got.Issues[0].Detail
 	if strings.Contains(detail, "/data/music") {
 		t.Fatalf("issue detail 里的绝对路径没被脱敏：%q", detail)
 	}
@@ -50,85 +67,111 @@ func TestTrackForViewerMasksIssueDetails(t *testing.T) {
 	}
 	// 原始对象不能被就地改掉：曲库缓存是共享的。
 	orig, _ := track["issues"].([]interface{})
-	if core.Str(orig[0].(core.Obj)["detail"]) != "/data/music/a/cover.jpg 读不出" {
+	if core.Str(orig[0].(map[string]any)["detail"]) != "/data/music/a/cover.jpg 读不出" {
 		t.Fatal("TrackForViewer 改到了原始曲目对象")
 	}
 }
 
 func TestViewerAlbumMasksEmbeddedTracks(t *testing.T) {
-	album := core.Obj{
+	album := map[string]any{
 		"id":   "a1",
 		"name": "叶惠美",
 		"dir":  "/data/music/叶惠美",
 		"tracks": []interface{}{
-			core.Obj{"name": "以父之名", "path": "/data/music/叶惠美/01.flac"},
+			map[string]any{"name": "以父之名", "path": "/data/music/叶惠美/01.flac"},
 		},
 	}
-	got := ViewerAlbum(album)
-	if _, ok := got["dir"]; ok {
-		t.Fatal("ViewerAlbum 必须删掉 dir")
+	got := albumViewFromObj(viewerAlbumObj(album))
+	if got.Dir != "" {
+		t.Fatal("viewerAlbum 必须清空 dir")
 	}
-	tracks := asObjs(t, got["tracks"])
-	if len(tracks) != 1 {
-		t.Fatalf("tracks 应保留 1 条，实际 %v", got["tracks"])
+	if _, ok := viewJSONMap(t, got)["dir"]; ok {
+		t.Fatal("viewerAlbum 必须从 JSON 中删掉 dir")
 	}
-	if _, ok := tracks[0]["path"]; ok {
+	if len(got.Tracks) != 1 {
+		t.Fatalf("tracks 应保留 1 条，实际 %v", got.Tracks)
+	}
+	if got.Tracks[0].Path != "" {
 		t.Fatal("专辑内嵌曲目也必须脱敏 path")
 	}
-}
-
-// asObjs 把 []core.Obj / []interface{} 统一成 []core.Obj：曲库对象在深拷贝前后
-// 这两种容器都会出现，断言不该关心是哪一种。
-func asObjs(t *testing.T, v interface{}) []core.Obj {
-	t.Helper()
-	switch list := v.(type) {
-	case []core.Obj:
-		return list
-	case []interface{}:
-		out := make([]core.Obj, 0, len(list))
-		for _, it := range list {
-			o, ok := it.(core.Obj)
-			if !ok {
-				t.Fatalf("列表里有非 Obj 元素：%T", it)
-			}
-			out = append(out, o)
-		}
-		return out
+	if _, ok := album["dir"]; !ok {
+		t.Fatal("albumViewFromObj 不应修改入参")
 	}
-	t.Fatalf("不是对象列表：%T", v)
-	return nil
 }
 
 func TestTrackForViewerMasksNestedIssueExtra(t *testing.T) {
-	track := core.Obj{
+	track := map[string]any{
 		"name": "夜曲",
 		"issues": []interface{}{
-			core.Obj{
+			map[string]any{
 				"label":  "歌词路径问题",
 				"detail": "/data/music/a/01.flac 读取失败",
-				"extra": core.Obj{
+				"extra": map[string]any{
 					"target_lrc": "/data/music/a/01.lrc",
 					"nested": []interface{}{
-						core.Obj{"backup": `C:\Music\a\01.flac`},
+						map[string]any{"backup": `C:\Music\a\01.flac`},
 						"/data/music/a/cover.jpg",
 					},
 				},
 			},
 		},
 	}
-	got := TrackForViewer(track)
-	text := ""
-	for _, it := range asObjs(t, got["issues"]) {
-		text += core.Str(it["detail"])
-		if extra, ok := it["extra"].(core.Obj); ok {
-			text += core.Str(extra["target_lrc"])
-			text += core.Str(extra["nested"])
-		}
+	got := TrackForViewer(model.TrackFromObj(track))
+	if len(got.Issues) != 1 {
+		t.Fatalf("issues 应保留 1 条：%v", got.Issues)
 	}
-	if strings.Contains(text, "/data/music") || strings.Contains(text, `C:\Music`) {
-		t.Fatalf("嵌套 issue extra 里的绝对路径没被脱敏：%q", text)
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("序列化视图失败：%v", err)
+	}
+	text := string(b)
+	if strings.Contains(text, "/data/music") || strings.Contains(text, `C:\\Music`) {
+		t.Fatalf("嵌套 issue extra 里的绝对路径没被脱敏：%s", text)
 	}
 	if !strings.Contains(text, "01.lrc") || !strings.Contains(text, "01.flac") {
-		t.Fatalf("脱敏应保留文件名：%q", text)
+		t.Fatalf("脱敏应保留文件名：%s", text)
+	}
+}
+
+func TestSkeletonStripsTracks(t *testing.T) {
+	al := map[string]any{"id": "a1", "name": "专辑", "tracks": []interface{}{map[string]any{"id": "t1"}}}
+	lib := map[string]any{
+		"albums":  []map[string]any{al},
+		"artists": []map[string]any{{"id": "ar1", "name": "歌手", "albums": []map[string]any{al}}},
+	}
+	sk := skeletonObj(lib)
+	albums := sk["albums"].([]map[string]any)
+	if len(albums) != 1 {
+		t.Fatalf("专辑数不对：%d", len(albums))
+	}
+	if _, ok := albums[0]["tracks"]; ok {
+		t.Fatal("骨架里不应再有 tracks")
+	}
+	if core.Str(albums[0]["name"]) != "专辑" {
+		t.Fatalf("专辑名丢了：%q", core.Str(albums[0]["name"]))
+	}
+	arts := sk["artists"].([]map[string]any)
+	ab := arts[0]["albums"].([]map[string]any)
+	if _, ok := ab[0]["tracks"]; ok {
+		t.Fatal("artists 下的专辑也应去掉 tracks")
+	}
+	// 原始视图必须原样保留：缓存里那份是完整数据，别被骨架改坏。
+	if _, ok := al["tracks"]; !ok {
+		t.Fatal("skeletonObj 不应修改传入的曲库视图")
+	}
+}
+
+func TestAlbumByIDFindsFullAlbum(t *testing.T) {
+	al := map[string]any{"id": "a1", "tracks": []interface{}{map[string]any{"id": "t1"}}}
+	lib := map[string]any{"albums": []map[string]any{al}}
+	got := albumByIDObj(lib, "a1")
+	if got == nil {
+		t.Fatal("应找到专辑")
+	}
+	if _, ok := got["tracks"]; !ok {
+		t.Fatal("按 id 取的应是带曲目的完整专辑")
+	}
+	if albumByIDObj(lib, "nope") != nil {
+		t.Fatal("不存在的 id 应返回 nil")
 	}
 }

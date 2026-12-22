@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func writeFakeWav(t *testing.T) (string, []byte) {
@@ -33,7 +31,7 @@ func TestServeAudioFullAndRange(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/api/audio?id=x", nil)
-	ServeAudio(w, r, core.Obj{}, p)
+	ServeAudio(w, r, p)
 	res := w.Result()
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("完整请求应 200，实际 %d", res.StatusCode)
@@ -52,7 +50,7 @@ func TestServeAudioFullAndRange(t *testing.T) {
 	w2 := httptest.NewRecorder()
 	r2 := httptest.NewRequest(http.MethodGet, "/api/audio?id=x", nil)
 	r2.Header.Set("Range", "bytes=0-9")
-	ServeAudio(w2, r2, core.Obj{}, p)
+	ServeAudio(w2, r2, p)
 	res2 := w2.Result()
 	if res2.StatusCode != http.StatusPartialContent {
 		t.Fatalf("Range 请求应 206，实际 %d", res2.StatusCode)
@@ -68,7 +66,7 @@ func TestServeAudioFullAndRange(t *testing.T) {
 	w3 := httptest.NewRecorder()
 	r3 := httptest.NewRequest(http.MethodGet, "/api/audio?id=x", nil)
 	r3.Header.Set("Range", "bytes=9999-")
-	ServeAudio(w3, r3, core.Obj{}, p)
+	ServeAudio(w3, r3, p)
 	if w3.Result().StatusCode != http.StatusRequestedRangeNotSatisfiable {
 		t.Fatalf("越界 Range 应 416，实际 %d", w3.Result().StatusCode)
 	}
@@ -79,7 +77,7 @@ func TestServeAudioMissingAndDirectory(t *testing.T) {
 	missing := filepath.Join(dir, "nope.mp3")
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/api/audio?id=x", nil)
-	ServeAudio(w, r, core.Obj{}, missing)
+	ServeAudio(w, r, missing)
 	res := w.Result()
 	if res.StatusCode != http.StatusNotFound {
 		t.Fatalf("文件不存在应 404，实际 %d", res.StatusCode)
@@ -94,7 +92,7 @@ func TestServeAudioMissingAndDirectory(t *testing.T) {
 	// 目录：Stat 成功但是目录 → 404 而不是把目录当文件 ServeContent
 	w2 := httptest.NewRecorder()
 	r2 := httptest.NewRequest(http.MethodGet, "/api/audio?id=x", nil)
-	ServeAudio(w2, r2, core.Obj{}, dir)
+	ServeAudio(w2, r2, dir)
 	if w2.Result().StatusCode != http.StatusNotFound {
 		t.Fatalf("目录应 404，实际 %d", w2.Result().StatusCode)
 	}

@@ -176,7 +176,7 @@ func (r *aliasSuggest) recordFailure(name string, err error) {
 	r.errs = append(r.errs, name+"："+err.Error())
 	r.errItems = append(r.errItems, Obj{
 		"error_code":   "alias_lookup_failed",
-		"error_params": core.WithDetail(core.Obj{"name": name}, err),
+		"error_params": core.WithDetail(map[string]any{"name": name}, err),
 		"error":        name + "：" + err.Error(),
 	})
 }
@@ -207,7 +207,7 @@ func (r *aliasSuggest) output() Obj {
 		"error_items": r.errItems,
 		"note":        note,
 		"note_code":   noteCode,
-		"note_params": core.Obj{
+		"note_params": map[string]any{
 			"finished": r.finished, "total": len(r.locals), "matched": len(r.results),
 			"suggested": len(suggestions), "failed": r.failed, "timed_out": r.ctx.Err() != nil,
 		},

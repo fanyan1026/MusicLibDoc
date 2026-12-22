@@ -6,7 +6,7 @@ import (
 )
 
 func TestAppErrorCarriesCodeAndParams(t *testing.T) {
-	err := NewAppError("example_failed", "示例失败：x", Obj{"detail": "x"})
+	err := NewAppError("example_failed", "示例失败：x", map[string]any{"detail": "x"})
 	if _, ok := AppErrorOf(err); !ok {
 		t.Fatal("AppErrorOf 应识别直接返回的领域错误")
 	}
@@ -29,7 +29,7 @@ func TestAppErrorSurvivesWrapping(t *testing.T) {
 
 func TestDetailErrorKeepsMessageAndSurvivesWrapping(t *testing.T) {
 	base := fmt.Errorf("permission denied")
-	err := NewDetailError("lrc_write_io", base, Obj{"path": "x.lrc"})
+	err := NewDetailError("lrc_write_io", base, map[string]any{"path": "x.lrc"})
 	if err.Error() != "permission denied" {
 		t.Fatalf("DetailError 不应改写原始消息，得到 %q", err.Error())
 	}
@@ -41,7 +41,7 @@ func TestDetailErrorKeepsMessageAndSurvivesWrapping(t *testing.T) {
 }
 
 func TestEnsureDetailCodeAddsFallbackWithoutMutatingInput(t *testing.T) {
-	params := Obj{"detail": "磁盘已满", "n": 1}
+	params := map[string]any{"detail": "磁盘已满", "n": 1}
 	got := EnsureDetailCode(params)
 	if got["detail_code"] != InternalDetailCode || got["n"] != 1 {
 		t.Fatalf("自动补码结果不对：%#v", got)
@@ -50,7 +50,7 @@ func TestEnsureDetailCodeAddsFallbackWithoutMutatingInput(t *testing.T) {
 		t.Fatalf("不应原地修改调用方参数：%#v", params)
 	}
 
-	explicit := Obj{"detail": "permission denied", "detail_code": "lrc_write_io"}
+	explicit := map[string]any{"detail": "permission denied", "detail_code": "lrc_write_io"}
 	if got := EnsureDetailCode(explicit); got["detail_code"] != "lrc_write_io" {
 		t.Fatalf("已有明细码不应被覆盖：%#v", got)
 	}
@@ -58,7 +58,7 @@ func TestEnsureDetailCodeAddsFallbackWithoutMutatingInput(t *testing.T) {
 
 func TestDetailParamsPreserveWrapperAndDetailError(t *testing.T) {
 	base := fmt.Errorf("permission denied")
-	err := fmt.Errorf("已自动还原：%w", NewDetailError("lrc_write_io", base, Obj{
+	err := fmt.Errorf("已自动还原：%w", NewDetailError("lrc_write_io", base, map[string]any{
 		"path": "x.lrc", "detail": "permission denied",
 	}))
 	got := DetailParams(err)
@@ -69,7 +69,7 @@ func TestDetailParamsPreserveWrapperAndDetailError(t *testing.T) {
 		t.Fatalf("DetailError 结构丢失：%#v", got)
 	}
 
-	params := Obj{"name": "Song"}
+	params := map[string]any{"name": "Song"}
 	with := WithDetail(params, fmt.Errorf("磁盘已满"))
 	if with["name"] != "Song" || with["detail_code"] != InternalDetailCode {
 		t.Fatalf("WithDetail 结果不对：%#v", with)

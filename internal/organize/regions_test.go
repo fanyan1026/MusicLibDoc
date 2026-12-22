@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 )
@@ -18,23 +17,24 @@ func TestManualRegionsOverride(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "中文"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := core.Obj{"organize": core.Obj{
-		"regions": core.Obj{
+	cfg := map[string]any{"organize": map[string]any{
+		"regions": map[string]any{
 			"enabled": true,
-			"dirs":    core.Obj{"华语": "中文"},
-			"manual":  core.Obj{"周杰伦": "华语"},
+			"dirs":    map[string]any{"华语": "中文"},
+			"manual":  map[string]any{"周杰伦": "华语"},
 		},
-		"categories": []interface{}{core.Obj{"dir": "华语", "script": "han"}},
+		"categories": []interface{}{map[string]any{"dir": "华语", "script": "han"}},
 	}}
-	if got := ManualRegionsFromConfig(cfg)[normArtistKey("周杰伦")]; got != "华语" {
+	rc := regionsFromConfig(cfg)
+	if got := rc.Manual[normArtistKey("周杰伦")]; got != "华语" {
 		t.Fatalf("手工归类没读到：%q", got)
 	}
-	if got := ManualRegionsFromConfig(core.Obj{})[normArtistKey("周杰伦")]; got != "" {
+	if got := regionsFromConfig(map[string]any{}).Manual[normArtistKey("周杰伦")]; got != "" {
 		t.Fatalf("空配置不该有手工归类：%q", got)
 	}
 	r := &Rule{Template: "{分类}/{歌名}", Root: root,
-		Categories: CategoryRulesFromConfig(cfg)}
-	EnrichRuleRegions(cfg, r)
+		Categories: rc.Categories}
+	EnrichRuleRegions(rc, r)
 	if got := r.ArtistRegions[normArtistKey("周杰伦")]; got != "中文" {
 		t.Fatalf("手工归类应换成库里目录名「中文」，得到 %q", got)
 	}
@@ -61,30 +61,32 @@ func TestCategoryForCountry(t *testing.T) {
 
 func TestRegionLayerSwitchOff(t *testing.T) {
 	// 关掉地区层以后，规则整体不参与：{分类}/ 这一层取不到值，路径少一层。
-	off := core.Obj{"organize": core.Obj{
-		"regions":    core.Obj{"enabled": false},
-		"categories": []interface{}{core.Obj{"dir": "华语", "script": "han"}},
+	off := map[string]any{"organize": map[string]any{
+		"regions":    map[string]any{"enabled": false},
+		"categories": []interface{}{map[string]any{"dir": "华语", "script": "han"}},
 	}}
-	if RegionLayerEnabled(off) {
+	rcOff := regionsFromConfig(off)
+	if rcOff.Enabled {
 		t.Fatal("enabled=false 应该判定为关")
 	}
-	if got := CategoryRulesFromConfig(off); got != nil {
+	if got := rcOff.Categories; got != nil {
 		t.Fatalf("关掉后不该再返回分类规则：%#v", got)
 	}
+	rcOn := regionsFromConfig(map[string]any{"organize": map[string]any{
+		"enabled":    true,
+		"categories": []interface{}{map[string]any{"dir": "华语", "script": "han"}},
+	}})
 	r := &Rule{Template: "{分类}/{歌名}", Root: t.TempDir(),
-		Categories: CategoryRulesFromConfig(core.Obj{"organize": core.Obj{
-			"enabled":    true,
-			"categories": []interface{}{core.Obj{"dir": "华语", "script": "han"}},
-		}})}
+		Categories: rcOn.Categories}
 	// 写着华语一类，另外三类（日韩/欧美/其它）由程序内置兜底补上，共四条。
 	if len(r.Categories) != 4 {
 		t.Fatalf("开着时规则应该还在：%#v", r.Categories)
 	}
-	EnrichRuleRegions(off, r)
+	EnrichRuleRegions(rcOff, r)
 	if len(r.Categories) != 0 {
 		t.Fatalf("跑完补全后规则应被清空：%#v", r.Categories)
 	}
-	if !RegionLayerEnabled(core.Obj{}) {
+	if !regionsFromConfig(map[string]any{}).Enabled {
 		t.Fatal("没写 enabled 时默认按开处理")
 	}
 }
@@ -92,10 +94,10 @@ func TestRegionLayerSwitchOff(t *testing.T) {
 func TestCategoryDirsRenameStandardNames(t *testing.T) {
 	// 库里华语那层叫「国语」、欧美那层叫「西乐」：设置里固定下来以后，
 	// 规则和国家码映射里的标准名都要换过去，不能再去新建「华语」目录。
-	cfg := core.Obj{"organize": core.Obj{"regions": core.Obj{
-		"dirs": core.Obj{"华语": "国语", "欧美": "西乐", "其它": "", "日韩": "日韩"},
+	cfg := map[string]any{"organize": map[string]any{"regions": map[string]any{
+		"dirs": map[string]any{"华语": "国语", "欧美": "西乐", "其它": "", "日韩": "日韩"},
 	}}}
-	dirs := CategoryDirsFromConfig(cfg)
+	dirs := regionsFromConfig(cfg).Dirs
 	if dirs["华语"] != "国语" || dirs["欧美"] != "西乐" {
 		t.Fatalf("读到固定目录名不对：%#v", dirs)
 	}
@@ -116,7 +118,7 @@ func TestCategoryDirsRenameStandardNames(t *testing.T) {
 	}
 
 	// 没配固定名时原样返回，不能把已有行为改掉。
-	if got := CategoryDirsFromConfig(core.Obj{}); got != nil {
+	if got := regionsFromConfig(map[string]any{}).Dirs; got != nil {
 		t.Fatalf("空配置不该产出映射：%#v", got)
 	}
 }
@@ -277,27 +279,27 @@ func TestSubDirForEntry(t *testing.T) {
 
 func TestRegionSplitFromConfigDefaults(t *testing.T) {
 	// 默认 auto：跟着库里结构走，既不是无条件细分，也不是无条件关闭。
-	sp, mode := RegionSplitFromConfig(core.Obj{})
-	if mode != SplitAuto {
-		t.Fatalf("默认 mode = %q，想要 auto", mode)
+	rc := regionsFromConfig(map[string]any{})
+	if rc.SplitMode != SplitAuto {
+		t.Fatalf("默认 mode = %q，想要 auto", rc.SplitMode)
 	}
-	if sp.Male != "男歌手" || sp.Female != "女歌手" || sp.Group != "组合" {
-		t.Fatalf("默认目录名不对：%+v", sp)
+	if rc.Split.Male != "男歌手" || rc.Split.Female != "女歌手" || rc.Split.Group != "组合" {
+		t.Fatalf("默认目录名不对：%+v", rc.Split)
 	}
 	// 显式关掉
-	cfg := core.Obj{"organize": core.Obj{"regions": core.Obj{"split": core.Obj{"mode": "off"}}}}
-	if _, mode := RegionSplitFromConfig(cfg); mode != SplitOff {
-		t.Fatalf("mode=off 没生效：%q", mode)
+	cfg := map[string]any{"organize": map[string]any{"regions": map[string]any{"split": map[string]any{"mode": "off"}}}}
+	if rc := regionsFromConfig(cfg); rc.SplitMode != SplitOff {
+		t.Fatalf("mode=off 没生效：%q", rc.SplitMode)
 	}
 	// 老配置只有 enabled=false
-	cfg2 := core.Obj{"organize": core.Obj{"regions": core.Obj{"split": core.Obj{"enabled": false}}}}
-	if _, mode := RegionSplitFromConfig(cfg2); mode != SplitOff {
-		t.Fatalf("enabled=false 应当等价于 off：%q", mode)
+	cfg2 := map[string]any{"organize": map[string]any{"regions": map[string]any{"split": map[string]any{"enabled": false}}}}
+	if rc := regionsFromConfig(cfg2); rc.SplitMode != SplitOff {
+		t.Fatalf("enabled=false 应当等价于 off：%q", rc.SplitMode)
 	}
 	// 显式强制开
-	cfg3 := core.Obj{"organize": core.Obj{"regions": core.Obj{"split": core.Obj{"mode": "on"}}}}
-	if _, mode := RegionSplitFromConfig(cfg3); mode != SplitOn {
-		t.Fatalf("mode=on 没生效：%q", mode)
+	cfg3 := map[string]any{"organize": map[string]any{"regions": map[string]any{"split": map[string]any{"mode": "on"}}}}
+	if rc := regionsFromConfig(cfg3); rc.SplitMode != SplitOn {
+		t.Fatalf("mode=on 没生效：%q", rc.SplitMode)
 	}
 }
 
@@ -377,9 +379,9 @@ func TestMultiLanguageRegionUsesDisplayName(t *testing.T) {
 
 func TestAppendBuiltinCategoryRulesWhenEmpty(t *testing.T) {
 	// 用户把分类表清空后，仍要补回内置四类，否则新艺人没有兜底可落。
-	rules := CategoryRulesFromConfig(core.Obj{"organize": core.Obj{
+	rules := regionsFromConfig(map[string]any{"organize": map[string]any{
 		"categories": []interface{}{},
-	}})
+	}}).Categories
 	if len(rules) != 4 {
 		t.Fatalf("空分类表应补回内置四类，得到 %#v", rules)
 	}
@@ -397,11 +399,11 @@ func TestAppendBuiltinCategoryRulesWhenEmpty(t *testing.T) {
 func TestBuiltinRegionMatching(t *testing.T) {
 	// 用户只写了一类（华语），欧美/其它由程序内置：日韩按假名、欧美按拉丁名、
 	// 谁都对不上的落「其它」，不再摊在库根。
-	cfg := core.Obj{"organize": core.Obj{
-		"categories": []interface{}{core.Obj{"dir": "华语", "script": "han"}},
-		"regions":    core.Obj{"dirs": core.Obj{"华语": "国语", "其它": "其他"}},
+	cfg := map[string]any{"organize": map[string]any{
+		"categories": []interface{}{map[string]any{"dir": "华语", "script": "han"}},
+		"regions":    map[string]any{"dirs": map[string]any{"华语": "国语", "其它": "其他"}},
 	}}
-	r := Rule{Categories: CategoryRulesFromConfig(cfg)}
+	r := Rule{Categories: regionsFromConfig(cfg).Categories}
 	cases := []struct{ artist, want string }{
 		{"周杰伦", "国语"},
 		{"宇多田ヒカル", "日韩"},
@@ -454,16 +456,68 @@ func TestMultiLanguageRegionByScript(t *testing.T) {
 func TestManualRegionAcceptsDirName(t *testing.T) {
 	// 旧界面会把「库里文件夹名」写进 regions.manual；读取时要转回类别名，
 	// 否则预览按类别找不到规则，落位会和页面显示不一致。
-	cfg := core.Obj{"organize": core.Obj{
-		"regions": core.Obj{"dirs": core.Obj{"华语": "1", "欧美": "2"}, "manual": core.Obj{"Adele": "2"}},
+	cfg := map[string]any{"organize": map[string]any{
+		"regions": map[string]any{"dirs": map[string]any{"华语": "1", "欧美": "2"}, "manual": map[string]any{"Adele": "2"}},
 	}}
-	if got := ManualRegionsFromConfig(cfg)[normArtistKey("Adele")]; got != "欧美" {
+	if got := regionsFromConfig(cfg).Manual[normArtistKey("Adele")]; got != "欧美" {
 		t.Fatalf("目录名 2 应转成类别「欧美」，得到 %q", got)
 	}
-	cfg2 := core.Obj{"organize": core.Obj{
-		"regions": core.Obj{"dirs": core.Obj{"华语": "1", "欧美": "2"}, "manual": core.Obj{"Adele": "欧美"}},
+	cfg2 := map[string]any{"organize": map[string]any{
+		"regions": map[string]any{"dirs": map[string]any{"华语": "1", "欧美": "2"}, "manual": map[string]any{"Adele": "欧美"}},
 	}}
-	if got := ManualRegionsFromConfig(cfg2)[normArtistKey("Adele")]; got != "欧美" {
+	if got := regionsFromConfig(cfg2).Manual[normArtistKey("Adele")]; got != "欧美" {
 		t.Fatalf("类别名不该被改坏，得到 %q", got)
+	}
+}
+
+func TestRegionsFromConfigBundlesSettings(t *testing.T) {
+	cfg := map[string]any{"organize": map[string]any{
+		"regions": map[string]any{
+			"enabled": true,
+			"skip":    []interface{}{" 周杰伦 ", "", "Adele"},
+			"dirs":    map[string]any{"华语": " 国语 ", "其它": ""},
+			"map":     map[string]any{"cn": " 华语 ", "bad": "群星"},
+			"default": "其它",
+			"manual":  map[string]any{"Adele": "国语"},
+			"split":   map[string]any{"mode": "on", "male": "男歌手"},
+		},
+		"categories": []interface{}{map[string]any{"dir": "华语", "script": "han"}},
+	}}
+	rc := regionsFromConfig(cfg)
+	if !rc.Enabled || rc.SplitMode != SplitOn || rc.Split.Male != "男歌手" {
+		t.Fatalf("开关/细分配置解析不对：%+v", rc)
+	}
+	if len(rc.Skip) != 2 || rc.Skip[0] != "周杰伦" || rc.Skip[1] != "Adele" {
+		t.Fatalf("skip 应去掉空白与空项：%#v", rc.Skip)
+	}
+	if rc.Dirs["华语"] != "国语" || rc.Dirs["其它"] != "" {
+		t.Fatalf("dirs 解析不对：%#v", rc.Dirs)
+	}
+	if rc.CountryMap["CN"] != "华语" || len(rc.CountryMap) != 1 {
+		t.Fatalf("国家码映射解析不对：%#v", rc.CountryMap)
+	}
+	if rc.Manual[normArtistKey("Adele")] != "华语" {
+		t.Fatalf("手工归类目录名应转回类别名：%#v", rc.Manual)
+	}
+	if len(rc.Categories) != 4 || rc.Categories[0].Dir != "国语" {
+		t.Fatalf("分类规则应补齐内置并换名：%#v", rc.Categories)
+	}
+}
+
+func TestConfigFromOrganizeSnapshot(t *testing.T) {
+	empty := ConfigFrom(map[string]any{})
+	if empty.Inbox != "" || empty.Root != "" || empty.Template != DefaultTemplate ||
+		empty.Overwrite != "quality" || !empty.ReuseAlbumDir || !empty.Regions.Enabled {
+		t.Fatalf("空配置默认值错误：%+v", empty)
+	}
+
+	cfg := ConfigFrom(map[string]any{"organize": map[string]any{
+		"inbox": " /tmp/inbox ", "root": " /tmp/root ", "template": " {艺人}/{歌名} ",
+		"overwrite": " SKIP ", "reuse_album_dir": false,
+		"regions": map[string]any{"enabled": false, "default": "其它"},
+	}})
+	if cfg.Inbox != "/tmp/inbox" || cfg.Root != "/tmp/root" || cfg.Template != "{艺人}/{歌名}" ||
+		cfg.Overwrite != "skip" || cfg.ReuseAlbumDir || cfg.Regions.Enabled || cfg.Regions.Default != "其它" {
+		t.Fatalf("organize 配置解析错误：%+v", cfg)
 	}
 }

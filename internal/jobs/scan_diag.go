@@ -3,8 +3,6 @@ package jobs
 import (
 	"sync"
 	"time"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // ScanDiag 是某次扫描任务的诊断快照。任务 summary 里的 skipped_dirs 被截断到
@@ -82,23 +80,33 @@ func LastScanDiag(jobID string) *ScanDiag {
 	return &d
 }
 
+// ScanDiagBrief 是设置页诊断清单的一行摘要，不包含完整路径。
+type ScanDiagBrief struct {
+	JobID      string `json:"job_id"`
+	Title      string `json:"title"`
+	At         int64  `json:"at"`
+	Skipped    int    `json:"skipped"`
+	EmptyRoots int    `json:"empty_roots"`
+	BadRoots   int    `json:"bad_roots"`
+}
+
 // RecentScanDiags 返回最近可下载的诊断快照（新的在前），只带列表需要的轻量字段，
 // 不把完整路径塞进设置页轮询的 JSON。默认取 20 个，最多 scanDiagKeep 个。
-func RecentScanDiags(limit int) []core.Obj {
+func RecentScanDiags(limit int) []ScanDiagBrief {
 	if limit <= 0 || limit > scanDiagKeep {
 		limit = 20
 	}
 	scanDiagMu.Lock()
 	defer scanDiagMu.Unlock()
-	out := make([]core.Obj, 0, limit)
+	out := make([]ScanDiagBrief, 0, limit)
 	for i := len(scanDiagOrder) - 1; i >= 0 && len(out) < limit; i-- {
 		d := scanDiags[scanDiagOrder[i]]
 		if d == nil {
 			continue
 		}
-		out = append(out, core.Obj{
-			"job_id": d.JobID, "title": d.Title, "at": d.At.Unix(),
-			"skipped": len(d.Skipped), "empty_roots": len(d.EmptyRoots), "bad_roots": len(d.BadRoots),
+		out = append(out, ScanDiagBrief{
+			JobID: d.JobID, Title: d.Title, At: d.At.Unix(),
+			Skipped: len(d.Skipped), EmptyRoots: len(d.EmptyRoots), BadRoots: len(d.BadRoots),
 		})
 	}
 	return out

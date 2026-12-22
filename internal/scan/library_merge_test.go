@@ -8,11 +8,11 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func testAlbumTracks(dir, albumID, albumName string, n int) []core.Obj {
-	out := make([]core.Obj, 0, n)
+func testAlbumTracks(dir, albumID, albumName string, n int) []map[string]any {
+	out := make([]map[string]any, 0, n)
 	for i := 0; i < n; i++ {
 		path := filepathJoin(dir, string(rune('a'+i))+".flac")
-		out = append(out, core.Obj{
+		out = append(out, map[string]any{
 			"id":                  albumID + "-" + string(rune('a'+i)),
 			"album_id":            albumID,
 			"path":                path,
@@ -44,7 +44,7 @@ func filepathJoin(dir, name string) string {
 func TestBuildLibraryMergesSamePlatformAlbumInSameDir(t *testing.T) {
 	store.InitPathsForTest()
 	dir := "C:\\music\\Avril Lavigne\\2013 - Avril Lavigne"
-	meta := core.Obj{
+	meta := map[string]any{
 		"id": "2662056", "source": "网易云", "name": "Avril Lavigne (Expanded Edition)",
 		"manual": true, "state": "auto", "tracks_total": 16,
 	}
@@ -52,11 +52,11 @@ func TestBuildLibraryMergesSamePlatformAlbumInSameDir(t *testing.T) {
 		testAlbumTracks(dir, "aid-big", "Avril Lavigne", 12),
 		testAlbumTracks(dir, "aid-small", "未分类专辑 (Avril Lavigne)", 1)...,
 	)
-	lib := buildLibrary(tracks, nil, core.Obj{
+	lib := buildLibrary(tracks, nil, map[string]any{
 		"aid-big":   core.CopyObj(meta),
 		"aid-small": core.CopyObj(meta),
 	})
-	albums, _ := lib["albums"].([]core.Obj)
+	albums, _ := lib["albums"].([]map[string]any)
 	if len(albums) != 1 {
 		t.Fatalf("同目录同平台专辑应合并成一张卡，实际 %d 张", len(albums))
 	}
@@ -76,16 +76,16 @@ func TestBuildLibraryMergesSamePlatformAlbumInSameDir(t *testing.T) {
 
 func TestBuildLibraryKeepsSamePlatformAlbumInDifferentDirs(t *testing.T) {
 	store.InitPathsForTest()
-	meta := core.Obj{"id": "2662056", "source": "网易云", "name": "Avril Lavigne (Expanded Edition)", "manual": true, "state": "auto"}
+	meta := map[string]any{"id": "2662056", "source": "网易云", "name": "Avril Lavigne (Expanded Edition)", "manual": true, "state": "auto"}
 	tracks := append(
 		testAlbumTracks("C:\\music\\copy1", "aid-a", "Avril Lavigne", 3),
 		testAlbumTracks("C:\\music\\copy2", "aid-b", "Avril Lavigne", 3)...,
 	)
-	lib := buildLibrary(tracks, nil, core.Obj{
+	lib := buildLibrary(tracks, nil, map[string]any{
 		"aid-a": core.CopyObj(meta),
 		"aid-b": core.CopyObj(meta),
 	})
-	albums, _ := lib["albums"].([]core.Obj)
+	albums, _ := lib["albums"].([]map[string]any)
 	if len(albums) != 2 {
 		t.Fatalf("不同目录的同平台专辑不应合并，实际 %d 张", len(albums))
 	}
@@ -96,16 +96,16 @@ func TestBuildLibraryKeepsSamePlatformAlbumInDifferentDirs(t *testing.T) {
 func TestBuildLibraryMergesDiscDirsSamePlatformAlbum(t *testing.T) {
 	store.InitPathsForTest()
 	root := "C:\\music\\S.H.E\\2006 - Forever 新歌+精选 2CD"
-	meta := core.Obj{"id": "371555", "source": "网易云", "name": "Forever 新歌+精选", "manual": true, "state": "auto", "tracks_total": 18}
+	meta := map[string]any{"id": "371555", "source": "网易云", "name": "Forever 新歌+精选", "manual": true, "state": "auto", "tracks_total": 18}
 	tracks := append(
 		testAlbumTracks(filepath.Join(root, "S.H.E_Forever 新歌+精选 CD1"), "aid-cd1", "Forever 新歌+精选", 10),
 		testAlbumTracks(filepath.Join(root, "S.H.E_Forever 新歌+精选 CD2"), "aid-cd2", "Forever 新歌+精选", 8)...,
 	)
-	lib := buildLibrary(tracks, nil, core.Obj{
+	lib := buildLibrary(tracks, nil, map[string]any{
 		"aid-cd1": core.CopyObj(meta),
 		"aid-cd2": core.CopyObj(meta),
 	})
-	albums, _ := lib["albums"].([]core.Obj)
+	albums, _ := lib["albums"].([]map[string]any)
 	if len(albums) != 1 {
 		t.Fatalf("同平台 ID 的 CD1/CD2 应合并成一张卡，实际 %d 张", len(albums))
 	}
@@ -121,8 +121,8 @@ func TestBuildLibraryKeepsUnmatchedAlbumsSeparate(t *testing.T) {
 		testAlbumTracks(dir, "aid-a", "Avril Lavigne", 3),
 		testAlbumTracks(dir, "aid-b", "未分类专辑 (Avril Lavigne)", 1)...,
 	)
-	lib := buildLibrary(tracks, nil, core.Obj{})
-	albums, _ := lib["albums"].([]core.Obj)
+	lib := buildLibrary(tracks, nil, map[string]any{})
+	albums, _ := lib["albums"].([]map[string]any)
 	if len(albums) != 2 {
 		t.Fatalf("没有平台 ID 时不应合并，实际 %d 张", len(albums))
 	}
@@ -134,10 +134,10 @@ func TestBuildLibraryMetaWithoutPlatformIsNotApplied(t *testing.T) {
 	store.InitPathsForTest()
 	dir := "C://music//Split//单曲"
 	tracks := testAlbumTracks(dir, "split-new", "新名", 1)
-	lib := buildLibrary(tracks, nil, core.Obj{
-		"split-new": core.Obj{"name": "旧名", "artist": "平台艺人"},
+	lib := buildLibrary(tracks, nil, map[string]any{
+		"split-new": map[string]any{"name": "旧名", "artist": "平台艺人"},
 	})
-	albums, _ := lib["albums"].([]core.Obj)
+	albums, _ := lib["albums"].([]map[string]any)
 	if len(albums) != 1 {
 		t.Fatalf("应有 1 张卡，实际 %d", len(albums))
 	}

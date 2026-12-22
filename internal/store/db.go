@@ -85,7 +85,7 @@ func DbChange(fn func(lib *model.Library, ch *Change)) error {
 	}
 	if err := saveChangeLocked(ch); err != nil {
 		Logf("ERROR", "Failed to write the library: "+err.Error())
-		return core.NewDetailError("db_save_failed", err, core.Obj{"detail": err.Error()})
+		return core.NewDetailError("db_save_failed", err, map[string]any{"detail": err.Error()})
 	}
 	dataVersion.Add(1)
 	return nil

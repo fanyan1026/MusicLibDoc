@@ -39,13 +39,13 @@ func (s *Server) handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 404, "album_not_found", "专辑不存在", nil)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "album": al})
+	WriteJSON(w, 200, map[string]any{"ok": true, "album": al})
 }
 
 func (s *Server) handleTracks(w http.ResponseWriter, r *http.Request) {
 	viewer := GatewayViewer(r)
 	out := s.App.Tracks(viewer)
-	WriteJSONCacheable(w, r, 200, core.Obj{"tracks": out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
+	WriteJSONCacheable(w, r, 200, map[string]any{"tracks": out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
 }
 
 func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
@@ -64,11 +64,15 @@ func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, app.ErrTrackNotFound):
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 	case err != nil:
-		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), map[string]any{"detail": err.Error()})
 	case !accepted:
-		WriteErrC(w, 400, code, msg, params)
+		if params.Empty() {
+			WriteErrC(w, 400, code, msg, nil)
+		} else {
+			WriteErrC(w, 400, code, msg, params)
+		}
 	default:
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "message_code": code, "track": rec})
+		WriteJSON(w, 200, map[string]any{"ok": true, "message": msg, "message_code": code, "track": rec.Obj()})
 	}
 }
 
@@ -91,11 +95,11 @@ func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 	res, err := s.App.FlagTracks(ids, flag, val, dryRun)
 	switch {
 	case errors.Is(err, app.ErrUnsupportedFlag):
-		WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, core.Obj{"flag": flag})
+		WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, map[string]any{"flag": flag})
 	case err != nil:
-		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), map[string]any{"detail": err.Error()})
 	default:
-		WriteJSON(w, 200, core.Obj{"ok": true, "message": res.Msg, "tracks": res.Tracks, "skipped": res.Skipped,
+		WriteJSON(w, 200, map[string]any{"ok": true, "message": res.Msg, "tracks": res.Tracks, "skipped": res.Skipped,
 			"message_code": res.Code, "message_params": res.Params})
 	}
 }

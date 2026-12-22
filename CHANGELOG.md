@@ -241,6 +241,195 @@
 - 歌词候选 / 下载歌词弹窗点「看歌词」展开后列表下半截被裁掉、弹窗没有滚动条：`.modal-body` 是列向 flex，`.rows`（`overflow: hidden`）作为可收缩子项被压到弹窗高度后把内容裁掉。补 `.modal-body > * { flex-shrink: 0 }`，超出部分交给弹窗正文滚动。
 - 设置页「保存全部」没检测到脏改动时一直是禁用状态（例如刚在「皮肤与外观」里调了主题色/透明度——那一段即时生效、不进配置），点上去只显示禁止标志。改为只在保存过程中禁用，随时都能点保存全部。
 
+### 类型化边界第一批
+
+- 新增 `tools/check_typed_boundaries.py` 导出边界门禁：扫描 `internal` 业务包的导出函数/方法/字段，禁止新增 `core.Obj` 公开边界；当前 177 项历史面登记在 `tools/typed_boundaries_allowlist.json`（只减不增，`--strict` 要求删除失效条目），CI 执行。
+- 增加配置出厂形状与曲库视图（管理员/访客 × 完整/骨架）JSON golden 快照，后续类型化投影不得改变前端协议。
+- `jobs.LyricCommit` 的 `Track`/`Base` 与 `CommitLyrics` 返回值切换为 `model.Track`，歌词写入链路不再在命令边界传 `core.Obj`；基线从 177 降到 174。
+
+### 类型化边界第二批
+
+- 曲库读视图类型化：新增 `app.LibraryView` / `AlbumView` / `ArtistView` / `TrackView` / `IssueView` / `OrphanView`；`Service.LibrarySnapshot`、`Album`、`Tracks`、`TracksPage` 返回只读类型化视图，HTTP JSON 仍由 raw 快照输出，配置与曲库视图 golden 不变，未知字段收进 `Extra`。
+- 视图投影统一收口到 `app`：`scan.Skeleton`、`scan.AlbumByID` 及测试搬回 `app`（`skeletonObj` / `albumByIDObj`），`scan` 只负责构建原始曲库；删除 `internal/scan/library_skeleton.go`。
+- 类型边界基线 174 降到 166：`app` 6 项、`scan` 2 项不再暴露 `core.Obj` 公开面。
+
+### 类型化边界第三批
+
+- 存储读边界类型化：`store.TrackPageResult.Tracks` 改为 `[]model.Track`（SQLite 与内存回退统一走 typed，IDsOnly 仍保留原空字段键），`store.ScanCheckpointTrack.Rec` 改为 `model.Track`，`store.ListAudit` 改为返回 `[]AuditEntry`（已知字段类型化、未知字段/旧字段经 `raw` 原样输出）。
+- 分页/审计/断点的 JSON 输出与旧协议保持一致，新增审计记录类型化字段与原始 JSON 透传测试；类型边界基线 166 降到 163。
+
+### 类型化边界第四批
+
+- HTTP 读边界类型化：`LibraryStats` 替代统计 map，`ComputeStats`/`StatsSnapshot` 返回结构体；`TrackHasInfo`、`TrackACLAllows` 接收 `model.Track`；`/api/tracks/page` 使用 `tracksPageResponse` DTO；`ServeAudio` 去掉未使用的曲目参数。
+- 任务辅助边界类型化：扫描诊断列表 `RecentScanDiags` 返回 `[]ScanDiagBrief`，歌词核对 `ReadVerifyBody` 接收 `model.Track`。
+- 类型边界基线 163 降到 156。
+
+### 类型化边界第五批
+
+- 地区配置边界收口：新增 `organize.RegionConfig` 与 `RegionsFromConfig`，把 `organize.regions`、`organize.categories` 一次性解析为类型化快照（开关、跳过列表、目录映射、国家码映射、兜底、手工归类、细分配置、分类规则）。
+- 删除 8 个重复拆 map 的导出函数（`RegionsSkip`、`RegionLayerEnabled`、`CategoryDirsFromConfig`、`RegionMapFromConfig`、`ManualRegionsFromConfig`、`ImplicitOtherFallback`、`RegionSplitFromConfig`、`CategoryRulesFromConfig`），`EnrichRuleRegions` 改为接收 `RegionConfig`；`httpapi` 地区页/曲库统计与 `jobs` 地区识别任务改为复用同一份解析结果。
+- 新增 `RegionsFromConfig` 汇总解析测试；类型边界基线 156 降到 148。
+
+### 类型化边界第六批
+
+- 任务启动命令类型化：新增 `ResolveRequest`、`AlbumVersionsRequest`、`AlbumPreviewRequest`、`VerifyRequest`、`QuickFixRequest`，`StartResolve`/`StartAlbumVersions`/`StartAlbumPreview`/`StartVerify`/`StartQuickFix` 不再接收原始 `core.Obj`。
+- `VerifyRequest.HasIDs` 保留「显式空 ids」与「未给 ids」的区别，避免空选择回退整库；`QuickFixRequest` 用指针保留 `dry_run`/`fill_meta` 的显式 false/缺省语义，`ResolveRequest` 仍写入可供失败项重试的原始参数。
+- 新增 HTTP 请求体到任务命令 DTO 的解析测试与显式空 ids 拒绝回退测试；类型边界基线 148 降到 143。
+
+### 类型化边界第七批
+
+- 通知域边界类型化：新增 `notify.Config`、`NotifySettings`、`EmailSettings`、`WecomSettings`、`NetworkSettings`、`JobSummary`、`JobNotice`、`TestResult`，由 `ConfigFrom` 一次性解析 `notify`/`net` 配置及默认值。
+- `SendJobNotification`、`SendEmail`、`SendWecom`、`WecomHTTPClient`、`SendNotifyTest`、`NotifyGate`、`JobBody` 不再接收或返回原始 `core.Obj`；`/api/notify/test` 响应字段保持不变。
+- 任务层新增 `jobNoticeFromSnapshot` 桥接，保留对两种历史失败明细形态（`[]core.Obj`、`[]interface{}`）的兼容；类型边界基线 143 降到 137。
+
+### 类型化边界第八批
+
+- 修复/下载任务启动命令类型化：新增 `FixRequest`、`DownloadRequest`，`StartFix`/`StartDownload` 不再接收原始 `core.Obj`；`StartQuickFix`、失败项重试与 HTTP/专辑补歌词入口统一改传类型化 DTO。
+- `FixRequest.HasIDs`/`DownloadRequest.HasIDs` 保留「显式空 ids」与「未给 ids」的区别；`FixRequest.DryRun`/`FillMeta` 用指针保留显式 false 与缺省语义；下载模式由 `DownloadRequest.normalizedMode` 统一收口（含旧版 `overwrite=true` 等价 `all`），任务原始参数仍以规范化形式保存供失败项重试。
+- 歌词选项解析抽成 `core.LyricOptionsFromFields`，供类型化请求与历史 map 请求共用；新增 HTTP 解析、DTO 回读、旧请求兼容与歌词字段等价测试；类型边界基线 137 降到 135。
+
+### 类型化边界第九批
+
+- 试听规格边界类型化：新增 `playback.ProbeInfo`（采样率/位深/声道/编码），`Prober.Probe`、`NeedsTranscode` 及 `PrepareDeps.Probe`/`NeedsTranscode` 不再接收或返回 `core.Obj`；ffprobe JSON 与内置解析统一落到结构体，缓存与转码判定共用同一字段模型。
+- `/api/lyrics` 的 `play.sample_rate`/`bits`/`channels` 继续按旧 JSON 字段输出，未探到的字段仍为 `null`；同步更新播放、媒体与 HTTP 测试；类型边界基线 135 降到 131。
+
+### 类型化边界第十批
+
+- 歌词与候选检索边界类型化：`lyrics.Summary.Meta` 改为 `map[string]string`，`lyrics.TargetPath` 改收 `model.Track`；候选检索新增 `jobs.CandidatesRequest` 与 `albummeta.CandidateQuery`，`StartCandidates`、`CandidatesPayload` 与内部探测/来源过滤统一使用显式条件结构体。
+- HTTP `/api/candidates` 仍按原查询参数（`track_id/title/artist/album/sources`）解析；候选来源过滤补充空值/all/逗号拆分测试；类型边界基线 131 降到 128。
+
+### 类型化边界第十一批
+
+- 整理预览与命名风格投影类型化：新增 `OrganizePreviewItem`、`OrganizePreviewSummaryView`、`OrganizeStyleView`，`OrganizePreviewItems`/`OrganizePreviewSummary`/`OrganizeStyle` 不再返回 `core.Obj`；补充 JSON 字段名与 `detected` 缺省协议测试。
+- 入库/整理执行回执类型化：新增 `OutcomeReply`/`OutcomeNotePart`，`OutcomeResponse` 与 `IntakeMoveResult.Outcome` 使用结构体承接，`note_params` 以 `json.RawMessage` 保持旧 JSON 形态；HTTP 入库改路径与手动整理响应改用结构体输出，保留空 `note_code`、`note_params` 缺省与条件字段语义；删除未使用的 `IntakeError.Params`。
+- 整理标签边界类型化：`OrganizeTagBatchFrom` 改收 `OrganizeTagBatchInput`，失败明细改为 `OrganizeTagBatchErrorItem`，`OrganizeTagCommand` 直接接收 `Inbox` 而不再传整份配置 map；类型边界基线 128 降到 119。
+
+### 类型化边界第十二批
+
+- 全自动任务入口类型化：新增 `AutoRequest`，`StartAuto` 改收 DTO；`Download/LocalFix/TagFix/AlbumMatch/Instrumental/FillMeta` 用指针保留「缺省沿用默认」与「显式 false」，标题参数用 `json.RawMessage` 承接；内部 `rawRequest`/`autoRequestFromRaw` 保持取消后重试的请求语义，自动刮削、实时监控、失败重试与 HTTP `/api/auto` 全部改走类型化请求；补充 raw 往返与请求体解析测试。
+- 整理任务入口类型化：`StartOrganize` 的表单覆盖改为 `json.RawMessage`，`/api/organize/run` 在传输层完成配置清洗并序列化，任务内部解码后再合并，保留「预览与执行配置同源且不污染全局配置」的语义。
+- 歌词预览边界类型化：`PreviewLocalLyric` 改收 `model.Track` 并在入口转回记录做路径校验；类型边界基线 119 降到 116。
+
+### 类型化边界第十三批
+
+- 入库完整性边界类型化：新增 `intake.IntegrityConfig`、`IntegrityParams`、`IntegrityPayload`，`jobs.CheckIntegrityForIngestDetail` 改收配置结构体，`IngestIntegrityIssue`/`IngestIntegrityWarning` 的参数与 `Payload()` 改用结构体；自动入库复用同一配置解析，保持默认开启与显式关闭语义。
+- 手动入库命令类型化：`OrganizeOneCommand` 直接接收 `OrganizeOneConfig`（目标库/待整理/音乐目录）与 `CheckIntegrity func(src string)`，结果告警参数改结构体，失败附加参数用 `json.RawMessage` 显式承接；HTTP 层负责从整库配置提取命令配置，`WriteErrC` 改为接收 `any` 并保留旧 `core.Obj` 参数与空参省略行为；补充错误响应 `params.path`、空参省略与告警参数 JSON 形态测试；类型边界基线 116 降到 103。
+
+### 类型化边界第十四批
+
+- 曲目标记边界类型化：`fix.SetFlag` 返回新增 `fix.FlagParams`，`app.FlagTrack` 改返回 `model.Track` 与 typed 参数，`FlagBatch.Params` 改用 `FlagBatchParams`；HTTP 层继续输出完整 `track` JSON，并保留无参错误省略 `params` 的旧协议；补充标记参数 JSON 契约测试。
+- 自动刮削边界类型化：`AutoNeedsAction` 统一改收 `model.Track` 并移除旧 map 入口，`AutoScrapeSnapshot` 改返回结构体，保持 `last_summary_parts` 深拷贝与空字段省略；补充状态快照 JSON 协议测试；类型边界基线 103 降到 99。
+
+### 类型化边界第十五批
+
+- 歌词保存/提交边界类型化：新增 `jobs.LyricConfig`（`bi`、`write_instrumental_lrc` 两项复检配置），`LyricCommit.Config`、`ApplyLyricSave`、`ApplyNoTimelineLyric` 不再接收整份 `core.Obj` 配置与曲目 map，统一改收 `model.Track` 与类型化配置；HTTP 层负责从完整配置提取 `LyricConfig`，歌词复检兼容边界集中到 `LyricConfig.toObj()`。
+- 保持候选保存、来源标记刷新、无时间轴纯音乐占位、歌词编辑器/偏移保存与库记录落盘语义不变；补充歌词配置映射测试；类型边界基线 99 降到 96。
+
+### 类型化边界第十六批
+
+- 标签编辑边界类型化：新增 `app.TagEditFailParams`、`app.TagEditFailureItem`，`TagEditFail.Params`、`TagEditResult.Recs/Bases/FailedItems`、`AlbumMetaEditResult.FailedItems` 以及 `ApplyTagEdits`/`CollectOne`/`Fail`/`AppendTagFail`/`TagWriteTarget`/`TagEditOne`/`TagEditUpdates`/`TagEditWriteCover`/`ApplyTagEditFields`/`TagDetail` 全部改用 `model.Track` 与类型化结构；HTTP 层负责曲目 map 与 typed 结果转换，并保持 `error_items`、`params` 的旧 JSON 字段协议。
+- 错误响应补齐兼容：`WriteErrC` 支持 `TagEditFailParams`，空参数仍省略 `params`，有 `detail` 无 `detail_code` 时沿用 `internal_error` 兜底；补充标签参数 JSON、空参数省略与详情码测试；类型边界基线 96 降到 81。
+
+### 类型化边界第十七批
+
+- 专辑元数据编辑边界类型化：新增 `app.AlbumTrackOverride`、`app.AlbumMetaSaveOptions`，`AlbumMetaEditRequest`、`AlbumMetaEditResult`、`AlbumMetaOneOut` 及 `AlbumMetaOne`/`AlbumMetaUpdates`/`CollectOne`/`AlbumMetaTargetID`/`FirstFieldForAlbum`/`SaveAlbumMeta`/`SaveExtraAlbumMetas` 改用 `model.Track` 与类型化结构；`ApplyAlbumTagLock` 改收 `*bool`，HTTP 层负责从请求体解析锁选项与兼容转换。
+- 修复类型化后 `album_id` 重算结果未同步回 `AlbumMetaEditResult.Recs` 导致新专辑元数据未落到新 ID 的问题；保留 `ApplyOverrideMetaFallback`/`BuildAlbumMeta`/`ApplyAlbumTagLock` 的专辑元数据 map 兼容边界；补充锁选项解析测试；类型边界基线 81 降到 69。
+
+### 类型化边界第十八批
+
+- 歌词复检与复核标记边界类型化：新增 `model.LyricConfig`（`jobs.LyricConfig` 保留为类型别名），`jobs.RecheckTrack` 改收 `model.Track` 与 `LyricConfig` 并返回 `model.Track`；`jobs.ApplyLyricReview` 改为接收并返回 `model.Track`，低覆盖提示参数改用结构化 `lyricReviewParams`，JSON 键仍为 `coverage`/`tail_gap`。
+- `albummeta.RecheckTrack` 回调、标签刮削复检队列、全自动修复/下载/歌词提交与 HTTP 整理同步路径全部改用类型化复检入口；歌词配置到旧扫描配置的转换集中在包内 `lyricConfigToObj`，任务内部整份配置提取集中在 `lyricConfigFromLegacy`；补充并调整复检签名、字段保留与低覆盖提示清除测试；类型边界基线 69 降到 67。
+
+### 类型化边界第十九批
+
+- 任务日志与实时条目类型化：新增 `model.JobLog`（时间、级别、文案、`log_code` 与 `log_params`）和 `model.LiveItem`（专辑实时进度条目），`Job.Logs`/`Job.LiveItems`、`Logf`/`LogP`/快照输出与 `AddLiveItem`/`resolveLiveItem` 全部改用类型化结构；JSON 字段名、空日志参数省略与实时条目截断口径保持不变。
+- 备注与整理配置边界收敛：新增 `model.NoteParams`（`map[string]any` 定义类型）承接 `organize.NotePart.Params` 与 `intake.NotePart.Params`；`app.OrganizeCfg` 不再作为应用层公开边界，配置合并逻辑下沉为 `httpapi` 包内私有 `organizeCfg`；同步调整 jobs/app/httpapi 测试并补充任务日志、实时条目字段断言；类型边界基线 67 降到 61。
+
+### 类型化边界第二十批
+
+- 任务事件流类型化：新增 `model.JobEvent`（`kind`/`code`/`message`/`track_id`/`name`/`action`/`params`/`seq`/`t`），`Job.Events` 改为 `[]model.JobEvent`，`EmitEvent`/`EmitItem`/内部 `emit` 统一写结构体；保留 `seq` 单调递增、200 条环形缓冲、`?after` 增量过滤与可选字段省略规则，补充事件 JSON 契约测试。
+- 任务参数边界收敛：`Job.TitleParams`、`Job.MessageParams`、`Job.Summary` 与 `JobLog.LogParams` 改用 `model.NoteParams`，`LogP`/`SetStageC`/`TickC`/`SetSummary` 及 `newJobC` 同步收口；`albummeta.ScrapeJob.LogP` 接口改为同一参数类型；JSON 字段名与快照形状保持不变；类型边界基线 61 降到 50。
+
+### 类型化边界第二十一批
+
+- 专辑元数据编辑边界收敛：新增 `model.AlbumMetaFields`（`map[string]any` 定义类型）承接 `app.BuildAlbumMeta`、`app.ApplyOverrideMetaFallback`、`app.ApplyAlbumTagLock` 及旧专辑平台映射清理；保留动态字段原样往返与原有字段语义，不改变元数据 JSON 形态。
+- 任务请求参数类型化：新增 `jobs.RequestParams` 承接 `Job.Request` 与各任务族 `rawRequest()` 的规范化原始参数，继续供“继续任务/重试失败项”复用，不进入对外任务快照。
+- 曲目变更集接口统一：`store.Change.SetTrack` 改为直接接收 `model.Track`，删除旧 `core.Obj` 转换入口与 `SetTrackModel` 双入口；显式保留调用方给出的存储键，兼容旧库键与记录 ID 不一致的脏数据；扫描封面回写、曲库批量保存、自动刮削与 watch 扫描及全部测试同步迁移。类型边界基线 50 降到 45。
+
+### 类型化边界第二十二批
+
+- 任务快照类型化：新增 `model.JobSnapshot`，`Job.Snapshot`/`Job.SnapshotAfter`、`Manager.List` 与 `Manager.LastDoneSnapshot` 统一返回结构体/指针；继续输出旧 JSON 字段名与省略语义（`queue_pos` 仅排队任务、`full` 仅 scan/auto 且保留 false），摘要与参数仍深拷贝隔离并发读写。
+- 任务内部读取同步收口：自动刮削摘要/消息段、通知转换、访客脱敏视图与 HTTP 任务接口不再按 map 索引；补充快照 JSON 协议与摘要深拷贝测试，全部任务测试迁移到字段断言。类型边界基线 45 降到 42。
+
+### 类型化边界第二十三批
+
+- 歌词候选选择收回 HTTP 私有边界：`jobs.PickLyricCandidate` 的唯一调用方是 `/api/album/lyric-trans`，改为 `httpapi` 包内私有 `pickLyricCandidate`，逻辑不变（请求带歌词正文时直接采用，否则按 source+id/source+title 回查）；新增带正文不联网的回归测试。
+- HTTP 请求体容器类型化：新增 `httpapi.RequestBody`（`map[string]any` 定义类型）承接 `ReadBody`/`ReadBodyWithLimit`/`ReadBodyOrReject`/`ReadBodyOrRejectLimit`，明确其仅属于传输入口，业务层仍使用类型化命令 DTO；请求体解析、空体、非法 JSON 与大小限制行为保持不变。类型边界基线 42 降到 37。
+
+### 类型化边界第二十四批
+
+- 专辑匹配元数据边界类型化：新增 `albummeta.AlbumNameInput` 承接 `/api/album/name` 的匹配参数，`BuildAlbumNameMeta` 改收结构体并返回 `model.AlbumMetaFields`，`SaveAlbumMeta` 同步改收 `model.AlbumMetaFields`；HTTP 层负责解析 `album_meta_id`/`id` 优先级、曲目数组与显式 `score`（保留 0），缺省 `score` 仍为 100；补充默认值、显式 0 分与请求体解析测试。
+- 曲库缓存视图类型化：新增 `store.LibraryPayload`（`map[string]any` 定义类型）承接 `LibraryBuilder` 注入与 `LibraryCacheT.Get()` 返回的曲库 JSON 视图，明确其只用于 `/api/library` 缓存与只读投影，不改变视图字段与缓存失效语义。类型边界基线 37 降到 35。
+
+### 类型化边界第二十五批
+
+- 整理配置边界统一：新增 `organize.Config`（整理目录、模板、覆盖策略、复用专辑目录开关与 `RegionConfig`）及唯一原始配置入口 `ConfigFrom(core.Obj)`；`Collect` 改收 `Config`，不再自己拆整份配置 map，`RegionsFromConfig` 收回包内私有 `regionsFromConfig`。
+- 生产调用方（HTTP 整理预览且同时用于错误/ACL 路径、全自动入库、手动整理任务与地区页/曲库统计/地区识别任务）统一改走 `organize.ConfigFrom(...).Regions` 或传入 `Config`；补充空配置默认值、字段裁剪与 `reuse_album_dir` 覆盖解析测试。类型边界基线 35 降到 34。
+
+### 类型化边界第二十六批
+
+- 曲目仓储只读遍历与歌词路径校验类型化：`library.TrackRepository` 的 `Each` 改为 `func(model.Track)` 回调，直接遍历 `walkTracks` 结果；`LrcPathOK` 改收 `model.Track` 并读取 `Path`/`LrcPath`。专辑元数据、标签、库统计、专辑清理、歌词候选/保存/试听/复核与本地试听预览调用方同步迁移，筛选逻辑直接按字段读写。
+- 更新仓储测试与 stub 测试桩；类型边界基线 34 降到 30。
+
+### 类型化边界第二十七批
+
+- 配置脱敏函数收回 `httpapi` 包内私有：`configForClient`/`configForViewer` 只服务于 `/api/config` 与登录引导接口的响应裁剪，不再作为可复用公开 API 暴露；同步迁移包内调用与测试，并把原来的 Cookie 明文扫描、邮箱非敏感字段保留断言并入 `client_config_cover_test.go`。类型边界基线 30 降到 28。
+
+### 类型化边界第二十八批
+
+- 曲目三方合并入口类型化：`library.MergeTrackSave` 改为接收 `*model.Track`（`nil` 表示无读取基线或库中已不存在）并返回 `model.Track`，逐字段比较与删除判定收在包内 `mergeTrackSaveObj`；`internal/jobs` 的监听重扫合并与复检测试同步迁移。类型边界基线 28 降到 27。
+
+### 类型化边界第二十九批
+
+- 曲目仓储全量列表类型化：`TrackRepository.List` 改为 `ListTracks() []model.Track`，删除旧的 map 版 `List` 与只服务它的 `walk`；应用层曲库视图、专辑重算/标签编辑、整理后索引同步、全自动/下载/修复/核对任务与计数类测试统一改走类型化列表，确实还需要原始 map 的既有内部算法在调用处集中转换。类型边界基线 27 降到 25。
+
+### 类型化边界第三十批
+
+- 曲目仓储读写边界统一为 `model.Track` 类型化方法：`TrackRepository` 只保留 `ListTracks`/`GetTrack`/`SaveTracks`/`Each`/`LrcPathOK`/`CurrentLrcPaths`，删除旧 map 版 `Get`/`SaveBatch` 与多余的 `TypedTrackRepository` 包装；应用层、HTTP、任务、专辑元数据回调与测试统一迁移，确实需要原始 map 的包内算法在边界集中转换。旧 `SaveBatch` 调用方传入的 map 不应再依赖“落盘后原 map 被删 `prev_id`”这种隐式副作用，落盘记录不保留 `prev_id` 的不变量仍由测试守住。
+- 清理剩余公开边界对 `core.Obj` 的命名依赖：`model` 的 `LibraryFromObj`/`AlbumFromObj`/`TrackFromObj`/`IssueFromObj`/`TracksFromObj`/`TracksToObj`、`Obj`/`ObjExact` 方法、`Library.Stats`/`Extra` 与 `Album.Extra`、`notify.ConfigFrom`/`organize.ConfigFrom` 以及 `albummeta`/`fix`/`match`/`provider`/`scan`/`store` 的 `Obj` 别名统一显式写成 `map[string]any`。由于 `core.Obj` 本身就是 `map[string]interface{}` 的别名，类型完全同型、JSON/旧数据与调用方源码兼容，只是公开面不再暴露 `core.Obj` 这一历史名字。
+- 类型边界基线从 25 项降到 0 项，`tools/typed_boundaries_allowlist.json` 清空；同步更新模块说明、过时注释与测试辅助函数。
+
+### 类型化边界第三十一批
+
+- 彻底删除 `core.Obj` 类型别名：`internal/core/types.go` 不再定义 `Obj`，生产与测试代码中全部 `core.Obj` 及 `core` 包内未限定的 `Obj` 类型引用统一替换为标准 `map[string]any`，并清理因此失效的 `core` 导入。
+- 由于原 `core.Obj` 本身就是 `map[string]any` 的类型别名，本次替换不改变任何 JSON、SQLite、HTTP 或前端协议；字段断言、深拷贝、设置保存与旧数据读写行为保持不变。
+- 更新类型边界文档与开发说明：后续 `check_typed_boundaries.py --strict` 继续防止导出面重新引入 `core.Obj`，白名单保持为空；业务主链的类型化 struct 继续按领域推进，动态 JSON/codec 边界显式使用 `map[string]any`。
+
+### 类型化边界第三十二批
+
+- `internal/jobs/preview.go` 专辑下载预览从整份 `map[string]any` 收口为领域结构体：顶层 `albumPreview`、平台信息 `previewPlatform`、计数 `albumPreviewCounts`、逐曲 `trackPreviewItem`、本地歌词 `previewLocal`、候选 `previewCandidate`、差异 `previewDiff`；预览缓存、并发逐曲计算与单曲决策状态全部按字段读写，只有配置/平台元数据等外部输入仍保留原始 map。
+- JSON 字段名、可选字段省略规则与旧协议保持一致；`StartAlbumPreview` 通过 `previewSummary` 把类型化结果转成任务快照使用的 `model.NoteParams`，并同步更新预览缓存与单曲早退分支测试，新增 JSON 契约测试锁定顶层与逐曲字段。
+
+### 类型化边界第三十三批
+
+- 全自动整理管线的数据源收口为 `[]model.Track`：`autoRun.source`、`recordMap`、`refreshSource`、选片读取、扫描落库、补歌词队列、本地修复/统一格式以及专辑匹配去重均改用类型化曲目；只在 `fix`/`match`/`albummeta` 等仍接收原始 map 的算法入口处按需调用 `model.Track.Obj()` 转换。
+- `inScope` 保留 map 版供跨包回调使用，包内新增 `inScopeTrack`/`inScopeIDs` 避免重复解析；`uniqueAlbumIDs` 改为接收 `[]model.Track`，测试夹具同步迁移，JSON、任务摘要与文件处理行为不变。
+
+### 类型化边界第三十六批
+
+- 无损检测结论改为 `losslessInfo` 结构体读写：`verdictInfo`、`losslessInfoFromObj`、`toObj` 与 `hasReason` 统一字段语义和默认值，落库与前端 JSON 协议保持原样；扫描合并复原 issue 与筛选增量跳过均基于类型化结论。
+- 专辑一致性检测直接遍历 `TrackList()`，不再构造整库原始 map 快照；`albumLosslessStats`、`albumsHintCandidate` 改用 `model.Track` 和 `losslessInfo`，候选曲目的基线/更新记录按 `Clone` 后写回 `Extra`。
+
+### 类型化边界第三十五批
+
+- 下载、修复与歌词核对任务的待落盘批次统一为 `[]model.Track`：`downloadRun`、`fixRun`、`verifyRun` 的 `pendingFresh`/`pendingBase` 或 `pending`/`pendingBase` 改为类型化曲目并通过 `saveTracks` 保存，`rollbackRenamed` 改为接收 `model.Track` 并直接比较路径字段。
+- 真假无损与专辑一致性批次的待落盘队列改为 `[]model.Track`：`losslessItem.base`、`losslessPending`、`albumHintBatch` 全部类型化，`collectLosslessItems` 直接遍历 `TrackList()`；删除已无调用方的 `saveTrackObjs`，任务层批次保存统一走类型化入口。
+
+### 类型化边界第三十四批
+
+- 自动整理管线的待保存批次统一为 `[]model.Track`：`lyricBatch`、`fixBatch`、`fmtBatch` 与纯音乐占位队列的 `pending`/`pendingBase` 全部改为类型化曲目，新增 `saveTracks` 直接调用类型化仓储保存。
+- 修复/统一格式阶段仅在 `fix.ApplyManual` 等仍接收 map 的算法入口临时转换，复检结果直接落回 `model.Track`；`renamedScopeIDs` 改为接收 `[]model.Track` 并从 `Extra` 读取 `prev_id`，避免批次边界再次拼接原始 map。
+
 ## 2.3.20
 - 设置页「扫描并发」「最低匹配分」填 0 现在真的能存下来了：以前 `Number(x) || 默认` 把显式 0 改写成 4 / 60，界面提示写着「0 = 默认」却永远存不进去；同时把前端的兜底默认值逐项对齐服务端出厂值（`tag_write`、`skip_hidden`、`write_instrumental_lrc`、`auto_scrape`、`watch`、三条通知时机），缺键时界面显示的开关状态与后端实际行为一致。
 - 「扫描并发 0」的提示文案改成实话：0 不是「按机器自动」，后端固定按 4 跑（`scanWorkerCount` 把 <=0 当 4，上限 8）。

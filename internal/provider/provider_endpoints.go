@@ -5,7 +5,9 @@ package provider
 //
 // 下列域名一律导出：上层包（albummeta 等）的单测要把它指到本地测试服务器，
 // 才能在不联网的前提下覆盖真实解析分支。
-import "time"
+import (
+	"time"
+)
 
 const (
 	QQWebBase         = "https://y.qq.com"

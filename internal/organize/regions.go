@@ -18,7 +18,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -58,7 +57,7 @@ func loadRegionCacheLocked() map[string]seed.RegionEntry {
 	// 先铺内置本地清单：常见歌手不用联网就能定类，识别任务也会跳过他们。
 	out := seed.SeedArtists()
 	// 用户点过「忘记」的清单条目不再回来（配置 regions.skip 里记着归一后的名字）。
-	for _, k := range RegionsSkip(store.LoadConfig()) {
+	for _, k := range ConfigFrom(store.LoadConfig()).Regions.Skip {
 		delete(out, normArtistKey(k))
 	}
 	// 联网结果覆盖本地清单：查到的更准，用户「忘记」后重查的也以磁盘为准。
@@ -82,23 +81,6 @@ func loadRegionDisk() map[string]seed.RegionEntry {
 	}
 	for k, v := range raw {
 		out[normArtistKey(k)] = v
-	}
-	return out
-}
-
-// RegionsSkip 读配置里的 regions.skip（用户点过「忘记」的清单艺人）。
-func RegionsSkip(cfg core.Obj) []string {
-	org, _ := cfg["organize"].(core.Obj)
-	reg, _ := org["regions"].(core.Obj)
-	if reg == nil {
-		return nil
-	}
-	list := core.ParseStringList(reg["skip"])
-	out := make([]string, 0, len(list))
-	for _, s := range list {
-		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
-		}
 	}
 	return out
 }
@@ -173,42 +155,6 @@ func saveRegionCacheLocked(m map[string]seed.RegionEntry) error {
 	return nil
 }
 
-// RegionLayerEnabled 返回「地区 / 语种分类层」的总开关。默认开，
-// 只有明确写成 regions.enabled=false 才关。
-func RegionLayerEnabled(cfg core.Obj) bool {
-	org, _ := cfg["organize"].(core.Obj)
-	reg, _ := org["regions"].(core.Obj)
-	if b, ok := reg["enabled"].(bool); ok {
-		return b
-	}
-	return true
-}
-
-// CategoryDirsFromConfig 读「标准分类名 → 库里实际目录名」的固定映射。
-//
-// 有的库把华语那层叫「国语」「中文歌手」，靠 regionAliases 猜只能覆盖常见叫法；
-// 用户在设置里固定下来以后，规则里的「华语」直接换成那个目录名，不再走猜测。
-func CategoryDirsFromConfig(cfg core.Obj) map[string]string {
-	org, _ := cfg["organize"].(core.Obj)
-	reg, _ := org["regions"].(core.Obj)
-	src, _ := reg["dirs"].(core.Obj)
-	if len(src) == 0 {
-		return nil
-	}
-	out := map[string]string{}
-	for k, v := range src {
-		std := strings.TrimSpace(k)
-		dir := strings.TrimSpace(core.Str(v))
-		if std != "" && dir != "" {
-			out[std] = dir
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
 // RenameCategoryDirs 把一条规则里的标准分类名换成用户固定的目录名。
 func RenameCategoryDirs(cats []CategoryRule, dirs map[string]string) {
 	if len(dirs) == 0 {
@@ -237,38 +183,6 @@ func RenameRegionMap(m map[string]string, def string, dirs map[string]string) (m
 	return m, def
 }
 
-// RegionMapFromConfig 取配置里的「国家码 → 分类目录」映射与兜底目录。
-//
-// 默认值覆盖中文音乐库最常见的三档：大中华区 → 华语，日韩 → 日韩，
-// 其他有国家码的一律 → 欧美（只在用户没删掉默认时才生效）。
-func RegionMapFromConfig(cfg core.Obj) (map[string]string, string, bool) {
-	org, _ := cfg["organize"].(core.Obj)
-	reg, _ := org["regions"].(core.Obj)
-	enabled := true
-	if b, ok := reg["enabled"].(bool); ok {
-		enabled = b
-	}
-	out := map[string]string{}
-	if m, ok := reg["map"].(core.Obj); ok {
-		for k, v := range m {
-			code := strings.ToUpper(strings.TrimSpace(k))
-			dir := cleanRegionCategory(core.Str(v))
-			if code != "" && dir != "" {
-				out[code] = dir
-			}
-		}
-	}
-	def := cleanRegionCategory(core.Str(reg["default"]))
-	if def == "" {
-		// 群星/合辑/Various Artists 是专辑占位艺人名，不是地区分类；
-		// 旧配置里若把它写成兜底类别，回退到「其它」。
-		if rawDef := strings.TrimSpace(core.Str(reg["default"])); rawDef != "" && isArtistPlaceholder(rawDef) {
-			def = "其它"
-		}
-	}
-	return out, def, enabled
-}
-
 // isArtistPlaceholder 判断一个名字是不是「群星/合辑」这类占位艺人。
 // 地区分类里不允许出现这些值，否则会被当成真实地区目录。
 func isArtistPlaceholder(s string) bool {
@@ -286,55 +200,6 @@ func cleanRegionCategory(s string) string {
 		return ""
 	}
 	return s
-}
-
-// ManualRegionsFromConfig 读「手工归类」：艺人生成到类别，优先级高于识别结果。
-func ManualRegionsFromConfig(cfg core.Obj) map[string]string {
-	out := map[string]string{}
-	org, _ := cfg["organize"].(core.Obj)
-	reg, _ := org["regions"].(core.Obj)
-	if raw, ok := reg["manual"].(core.Obj); ok {
-		dirs := CategoryDirsFromConfig(cfg)
-		// 早期界面把「库里文件夹名」（如 2）写进了手工归类；这里转回类别名，
-		// 否则预览时按类别找不到规则，会落到意料之外的目录。
-		dirToCat := map[string]string{}
-		for c, d := range dirs {
-			if d = strings.TrimSpace(d); d != "" {
-				dirToCat[d] = c
-			}
-		}
-		for k, v := range raw {
-			key := normArtistKey(k)
-			cat := cleanRegionCategory(core.Str(v))
-			if key == "" || cat == "" {
-				continue
-			}
-			if _, isCat := dirs[cat]; !isCat {
-				if c, ok := dirToCat[cat]; ok {
-					cat = c
-				}
-			}
-			out[key] = cat
-		}
-	}
-	return out
-}
-
-// ImplicitOtherFallback 没配兜底类时，把「其它」这一类当兜底。
-//
-// 用户的预期是「识别不出地区的直接进其它」。只要分类规则或地区类别表里
-// 有「其它」这一类，就让空国家码、没映射的码都落到它的目录名上。
-func ImplicitOtherFallback(cfg core.Obj) string {
-	dirs := CategoryDirsFromConfig(cfg)
-	if d := strings.TrimSpace(dirs["其它"]); d != "" {
-		return d
-	}
-	for _, r := range CategoryRulesFromConfig(cfg) {
-		if strings.TrimSpace(r.Dir) == "其它" {
-			return "其它"
-		}
-	}
-	return ""
 }
 
 // CategoryForCountry 把国家码换成分类目录名。

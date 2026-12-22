@@ -19,8 +19,8 @@ import (
 // 逐首拿 artist_main 会把多歌手合辑按演唱者裂成 N 张单曲卡；只改 album_id
 // 不更新 artist_id 会让「按歌手下载歌词 / 修复」漏掉这些歌。
 func TestRecomputeAlbumIDsForRecs(t *testing.T) {
-	mk := func(id, main, album string) core.Obj {
-		return core.Obj{
+	mk := func(id, main, album string) map[string]any {
+		return map[string]any{
 			"id":          id,
 			"path":        "/music/合辑/" + id + ".flac",
 			"album_dir":   "/music/合辑",
@@ -32,7 +32,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 			"artist_main": main,
 		}
 	}
-	withAlbum := func(src core.Obj, album string) core.Obj {
+	withAlbum := func(src map[string]any, album string) map[string]any {
 		rec := core.CopyObj(src)
 		rec["album"] = album
 		rec["album_name"] = album
@@ -40,14 +40,14 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 	}
 
 	t.Run("合辑改名整组一个id", func(t *testing.T) {
-		all := []core.Obj{
+		all := []map[string]any{
 			mk("a", "歌手甲", "旧合辑名"),
 			mk("b", "歌手乙", "旧合辑名"),
 			mk("c", "歌手丙", "旧合辑名"),
 			mk("d", "歌手丁", "旧合辑名"),
 			mk("e", "歌手戊", "旧合辑名"),
 		}
-		recs := make([]core.Obj, 0, len(all))
+		recs := make([]map[string]any, 0, len(all))
 		for _, tr := range all {
 			recs = append(recs, withAlbum(tr, "新合辑名"))
 		}
@@ -80,11 +80,11 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 	})
 
 	t.Run("只改专辑艺人也重算", func(t *testing.T) {
-		all := []core.Obj{
+		all := []map[string]any{
 			mk("a", "演唱者一", "专辑"),
 			mk("b", "演唱者二", "专辑"),
 		}
-		recs := make([]core.Obj, 0, len(all))
+		recs := make([]map[string]any, 0, len(all))
 		for _, tr := range all {
 			rec := core.CopyObj(tr)
 			rec["album_artist_tag"] = "合辑艺人"
@@ -110,7 +110,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 	})
 
 	t.Run("兜底专辑名先归并再整组投票", func(t *testing.T) {
-		all := []core.Obj{
+		all := []map[string]any{
 			mk("a", "歌手甲", "真实专辑"),
 			mk("b", "歌手乙", "真实专辑"),
 			{
@@ -119,7 +119,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 				"artist_id": "old-artist", "artist": "歌手丙", "artist_main": "歌手丙",
 			},
 		}
-		recs := make([]core.Obj, 0, len(all))
+		recs := make([]map[string]any, 0, len(all))
 		for _, tr := range all {
 			rec := core.CopyObj(tr)
 			rec["album_artist_tag"] = "合辑艺人"
@@ -142,7 +142,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 	})
 
 	t.Run("不同目录同名互不影响", func(t *testing.T) {
-		all := []core.Obj{
+		all := []map[string]any{
 			mk("a", "歌手甲", "同名专辑"),
 			{
 				"id": "b", "path": "/music/别处/b.flac", "album_dir": "/music/别处",
@@ -150,7 +150,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 				"artist_id": "other-artist", "artist": "歌手乙", "artist_main": "歌手乙",
 			},
 		}
-		recs := []core.Obj{withAlbum(all[0], "改名后")}
+		recs := []map[string]any{withAlbum(all[0], "改名后")}
 		reid := recomputeAlbumIDsForRecs(all, recs)
 		info := scan.AlbumGroupInfoOf(recs)
 		if got := core.Str(recs[0]["album_id"]); got != info.AlbumID {
@@ -184,10 +184,10 @@ func seedReidDB(t *testing.T) {
 	t.Helper()
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
-		ch.SetTrack("t1", core.Obj{"id": "t1", "album_id": "new-album"})
-		ch.SetTrack("t2", core.Obj{"id": "t2", "album_id": "new-album"})
+		ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1", "album_id": "new-album"}))
+		ch.SetTrack("t2", model.TrackFromObj(map[string]any{"id": "t2", "album_id": "new-album"}))
 		ch.DropTable("albums")
-		ch.SetAlbum("old-album", model.AlbumFromObj(core.Obj{
+		ch.SetAlbum("old-album", model.AlbumFromObj(map[string]any{
 			"name": "旧名", "artist": "平台官方艺人", "manual": true,
 			"state": "auto", "id": "平台id",
 		}))
@@ -196,17 +196,17 @@ func seedReidDB(t *testing.T) {
 	}
 }
 
-func reidMetaOf(t *testing.T, artistChanged bool) core.Obj {
+func reidMetaOf(t *testing.T, artistChanged bool) map[string]any {
 	t.Helper()
 	useTempLibrary(t)
 	seedReidDB(t)
 	reid := map[string]map[string]bool{"old-album": {"new-album": true}}
-	recs := []core.Obj{{
+	recs := []map[string]any{{
 		"id": "t1", "album_id": "new-album", "album_name": "新名", "album_artist": "新艺人",
 	}}
 	migrateAlbumMetaAfterReidWithRepo(library.Tracks, reid, "新名", artistChanged, recs)
 	metas := albummeta.LoadAlbumMeta()
-	m, ok := metas["new-album"].(core.Obj)
+	m, ok := metas["new-album"].(map[string]any)
 	if !ok {
 		t.Fatalf("新 id 应有迁移后的元数据: %v", metas)
 	}
@@ -237,24 +237,24 @@ func TestMigrateAlbumMetaAfterReidArtist(t *testing.T) {
 // 封面 / manual 状态同时挂两张卡，版本对比按旧专辑拉列表、拆分卡显示原封面。
 func seedSplitReidDB(t *testing.T, oldN, newN int) {
 	t.Helper()
-	tracks := core.Obj{}
+	tracks := map[string]any{}
 	for i := 0; i < oldN; i++ {
 		id := "old" + strconv.Itoa(i)
-		tracks[id] = core.Obj{"id": id, "album_id": "old-album", "album_name": "旧名", "album_artist": "旧艺人"}
+		tracks[id] = map[string]any{"id": id, "album_id": "old-album", "album_name": "旧名", "album_artist": "旧艺人"}
 	}
 	for i := 0; i < newN; i++ {
 		id := "new" + strconv.Itoa(i)
-		tracks[id] = core.Obj{"id": id, "album_id": "new-album", "album_name": "新名", "album_artist": "新艺人"}
+		tracks[id] = map[string]any{"id": id, "album_id": "new-album", "album_name": "新名", "album_artist": "新艺人"}
 	}
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
 		for id, rec := range tracks {
-			if r, ok := rec.(core.Obj); ok {
-				ch.SetTrack(id, r)
+			if r, ok := rec.(map[string]any); ok {
+				ch.SetTrack(id, model.TrackFromObj(r))
 			}
 		}
 		ch.DropTable("albums")
-		ch.SetAlbum("old-album", model.AlbumFromObj(core.Obj{
+		ch.SetAlbum("old-album", model.AlbumFromObj(map[string]any{
 			"name": "旧名", "artist": "平台艺人", "id": "平台id", "source": "qq",
 			"cover": "/covers/old.jpg", "manual": true, "state": "auto",
 		}))
@@ -263,17 +263,17 @@ func seedSplitReidDB(t *testing.T, oldN, newN int) {
 	}
 }
 
-func splitReidMetas(t *testing.T, oldN, newN int) (core.Obj, core.Obj) {
+func splitReidMetas(t *testing.T, oldN, newN int) (map[string]any, map[string]any) {
 	t.Helper()
 	useTempLibrary(t)
 	seedSplitReidDB(t, oldN, newN)
 	migrateAlbumMetaAfterReidWithRepo(library.Tracks, map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
 	metas := albummeta.LoadAlbumMeta()
-	newMeta, ok := metas["new-album"].(core.Obj)
+	newMeta, ok := metas["new-album"].(map[string]any)
 	if !ok {
 		t.Fatalf("新 id 应有迁移后的元数据: %v", metas)
 	}
-	oldMeta, ok := metas["old-album"].(core.Obj)
+	oldMeta, ok := metas["old-album"].(map[string]any)
 	if !ok {
 		t.Fatalf("旧 id 仍有曲目，元数据不应被删: %v", metas)
 	}
@@ -334,14 +334,14 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 			ch.DropTable("tracks")
 			for i := 0; i < 10; i++ {
 				id := "back" + strconv.Itoa(i)
-				ch.SetTrack(id, core.Obj{"id": id, "album_id": "old-album"})
+				ch.SetTrack(id, model.TrackFromObj(map[string]any{"id": id, "album_id": "old-album"}))
 			}
 		}); err != nil {
 			t.Fatal(err)
 		}
 		migrateAlbumMetaAfterReidWithRepo(library.Tracks, map[string]map[string]bool{"new-album": {"old-album": true}}, "旧名", false, nil)
 		metas := albummeta.LoadAlbumMeta()
-		oldMeta, ok := metas["old-album"].(core.Obj)
+		oldMeta, ok := metas["old-album"].(map[string]any)
 		if !ok || core.Str(oldMeta["id"]) != "平台id" || core.Str(oldMeta["cover"]) == "" {
 			t.Fatalf("改回原名后平台映射应搬回旧卡: %v", metas)
 		}
@@ -355,7 +355,7 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 // artist_feat，但专辑分组键是 album_artist，不能顺手改 album_id / artist_id
 // （只写勾选曲目时重算整组会把同组其余曲目留在旧 id 而当场裂卡）。
 func TestApplyTrackArtistFields(t *testing.T) {
-	rec := core.Obj{
+	rec := map[string]any{
 		"artist": "旧演唱者", "artist_main": "旧演唱者", "artist_feat": []interface{}{},
 		"album_id": "keep-album", "artist_id": "keep-group",
 	}

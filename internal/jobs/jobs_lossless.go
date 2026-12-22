@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +19,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -81,7 +81,7 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 	j := m.newJobC("真假无损检测", "lossless", "job_lossless", nil)
 	j.claimScanSlotLease()
 	if limit > 0 {
-		j.TitleParams = core.Obj{"limit": limit}
+		j.TitleParams = map[string]any{"limit": limit}
 	}
 	out := m.Submit(j, func(j *Job) {
 		runLossless(j, force, limit)
@@ -98,13 +98,13 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 type losslessItem struct {
 	id   string
 	path string
-	base core.Obj // 读库时的记录，写回时用作三方合并基线
+	base model.Track // 读库时的记录，写回时用作三方合并基线
 	sig  string
 }
 
 func runLossless(j *Job, force bool, limit int) {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(core.Obj)
+	org, _ := cfg["organize"].(map[string]any)
 	ffmpegPath, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
 	if err != nil {
 		j.LogC("error", err.Error(), "lossless_no_ffmpeg")
@@ -120,13 +120,13 @@ func runLossless(j *Job, force bool, limit int) {
 	j.SetTotal(len(items))
 	if len(items) == 0 {
 		j.SetStageC("完成", "没有需要检测的曲目（都已是最新结论）", "lossless_nothing", nil)
-		j.SetSummary(core.Obj{"total": 0, "done": 0})
+		j.SetSummary(map[string]any{"total": 0, "done": 0})
 		// 先释放槽位再置 done：前端看到 done 立刻再点检测时不该被 409 卡一下。
 		j.ReleaseQueuedSlots()
 		j.SetStatus("done")
 		return
 	}
-	j.SetStageC("分析", fmt.Sprintf("逐首抽样频谱（%d 首）", len(items)), "lossless_analyze", core.Obj{"total": len(items)})
+	j.SetStageC("分析", fmt.Sprintf("逐首抽样频谱（%d 首）", len(items)), "lossless_analyze", map[string]any{"total": len(items)})
 
 	sink := newLosslessSink(j)
 	runLosslessItems(j, items, sink, ffmpegPath, ffprobePath)
@@ -150,14 +150,14 @@ func runLossless(j *Job, force bool, limit int) {
 		if albumFailed {
 			msg += "；专辑一致性线索未全部保存"
 		}
-		j.SetStageC("失败", msg, "lossless_save_failed", core.Obj{"done": sink.doneCount(), "save_failed": unsaved})
+		j.SetStageC("失败", msg, "lossless_save_failed", map[string]any{"done": sink.doneCount(), "save_failed": unsaved})
 		j.ReleaseQueuedSlots()
 		j.SetStatus("error")
 		return
 	}
 	j.SetStageC("完成", fmt.Sprintf("检测 %d 首：可疑 %d、升频 %d、有损 %d",
 		sink.doneCount(), sum["suspect"], sum["upsampled"], sum["fake"]),
-		"lossless_done", core.Obj{"done": sink.doneCount(), "fake": sum["fake"]})
+		"lossless_done", map[string]any{"done": sink.doneCount(), "fake": sum["fake"]})
 	// 同扫描任务：先放槽位再置 done，避免前端看到 done 后重新点检测拿到 409。
 	j.ReleaseQueuedSlots()
 	j.SetStatus("done")
@@ -185,10 +185,10 @@ func runLosslessItems(j *Job, items []losslessItem, sink *losslessSink, ffmpegPa
 
 // losslessPending 是一条已分析、等待成功写库后才计入 done 的结果。
 type losslessPending struct {
-	rec   core.Obj
-	base  core.Obj
+	rec   model.Track
+	base  model.Track
 	level string
-	event core.Obj
+	event map[string]any
 	total int
 }
 
@@ -220,13 +220,13 @@ func (s *losslessSink) flushLocked() bool {
 	if len(s.pending) == 0 {
 		return true
 	}
-	recs := make([]core.Obj, len(s.pending))
-	bases := make([]core.Obj, len(s.pending))
+	recs := make([]model.Track, len(s.pending))
+	bases := make([]model.Track, len(s.pending))
 	for i, p := range s.pending {
 		recs[i] = p.rec
 		bases[i] = p.base
 	}
-	if err := s.j.tracks().SaveBatch(recs, bases); err != nil {
+	if err := saveTracks(s.j.tracks(), recs, bases); err != nil {
 		s.j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
 		return false
 	}
@@ -235,7 +235,7 @@ func (s *losslessSink) flushLocked() bool {
 		s.counts[p.level]++
 		s.j.EmitItem(EventDone, p.event)
 		s.j.TickC(s.done, fmt.Sprintf("%d/%d 首", s.done, p.total), "lossless_tick",
-			core.Obj{"done": s.done, "total": p.total})
+			map[string]any{"done": s.done, "total": p.total})
 	}
 	s.pending = s.pending[:0]
 	return true
@@ -260,25 +260,25 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 		s.mu.Lock()
 		s.failed++
 		s.mu.Unlock()
-		s.j.EmitItem(EventFailed, core.Obj{
+		s.j.EmitItem(EventFailed, map[string]any{
 			"id": it.id, "name": filepath.Base(it.path),
 			"action": "频谱分析", "reason": err.Error(), "reason_code": "lossless_probe_failed",
 		})
 		return
 	}
-	rec := core.CopyObj(it.base)
-	rec["lossless"] = verdictObj(v, it.sig)
+	rec := core.CopyObj(it.base.Obj())
+	rec["lossless"] = verdictInfo(v, it.sig).toObj()
 	// 判成有损才挂问题；其余结论只作为字段展示，不推进「待处理」列表。
 	if v.Level == lossless.LevelFake {
-		scan.AddIssue(rec, "fake_lossless", "major", losslessDetail(v), "", core.Obj{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
+		scan.AddIssue(rec, "fake_lossless", "major", losslessDetail(v), "", map[string]any{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
 	} else {
 		scan.DropIssue(rec, "fake_lossless")
 	}
 
 	s.mu.Lock()
 	s.pending = append(s.pending, losslessPending{
-		rec: rec, base: it.base, level: v.Level, total: total,
-		event: core.Obj{
+		rec: model.TrackFromObj(rec), base: it.base, level: v.Level, total: total,
+		event: map[string]any{
 			"id": it.id, "name": filepath.Base(it.path), "action": "频谱分析",
 			"details": losslessDetail(v),
 		},
@@ -290,10 +290,10 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 	s.mu.Unlock()
 }
 
-func (s *losslessSink) summary(total int) core.Obj {
+func (s *losslessSink) summary(total int) map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return core.Obj{
+	return map[string]any{
 		"total": total, "done": s.done, "failed": s.failed,
 		"ok": s.counts[lossless.LevelOK], "suspect": s.counts[lossless.LevelSuspect],
 		"upsampled": s.counts[lossless.LevelUpsampled], "fake": s.counts[lossless.LevelFake],
@@ -305,57 +305,43 @@ func (s *losslessSink) summary(total int) core.Obj {
 // 返回 nil 表示任务已取消（调用方直接返回，不要再往下写库）。
 func collectLosslessItems(j *Job, force bool, limit int) []losslessItem {
 	lib := dbSnapshot()
-	tracks := core.Obj{}
-	for id, t := range lib.Tracks {
-		tracks[id] = t.Obj()
-	}
-	ids := make([]string, 0, len(tracks))
-	for id := range tracks {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-
-	items := make([]losslessItem, 0, len(ids))
+	items := make([]losslessItem, 0, len(lib.Tracks))
 	skipped := 0
-	for _, id := range ids {
+	for _, t := range lib.TrackList() {
 		if j.Cancelled() {
 			return nil
 		}
-		rec, _ := tracks[id].(core.Obj)
-		if rec == nil {
-			continue
-		}
-		path := core.Str(rec["path"])
+		path := t.Path
 		if path == "" || !losslessExts[strings.ToLower(filepath.Ext(path))] {
 			continue
 		}
-		sig := audioSig(path, rec)
+		sig := audioSig(path, t.Obj())
 		if sig == "" {
 			// stat 不到：文件可能刚被移走/盘掉线，交给下一次扫描处理。
 			skipped++
 			continue
 		}
 		if !force {
-			if old, ok := rec["lossless"].(core.Obj); ok && core.Str(old["sig"]) == sig {
+			if old, ok := losslessInfoFromObj(t.Extra["lossless"]); ok && old.Sig == sig {
 				skipped++
 				continue
 			}
 		}
-		items = append(items, losslessItem{id: id, path: path, base: rec, sig: sig})
+		items = append(items, losslessItem{id: t.ID, path: path, base: t, sig: sig})
 		if limit > 0 && len(items) >= limit {
 			break
 		}
 	}
 	if skipped > 0 {
 		j.LogP("info", fmt.Sprintf("跳过 %d 首（已是最新结论或文件不可读）", skipped),
-			"lossless_skipped", core.Obj{"skipped": skipped})
+			"lossless_skipped", map[string]any{"skipped": skipped})
 	}
 	return items
 }
 
 // audioSig 是「这份音频有没有变过」的廉价签名：大小 + mtime。
 // 不用内容哈希：全库算哈希本身就要把几百 GB 读一遍，和检测一样贵。
-func audioSig(path string, rec core.Obj) string {
+func audioSig(path string, rec map[string]any) string {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return ""
@@ -363,28 +349,102 @@ func audioSig(path string, rec core.Obj) string {
 	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().UnixNano())
 }
 
-// verdictObj 把判定结果转成可入库的 map。字段名用 snake_case，
-// 与 JSON 输出、前端读取保持一致。
-func verdictObj(v lossless.Verdict, sig string) core.Obj {
+// losslessInfo 是落库的频谱判定结论。存储与旧 JSON 协议仍以 map 保存，
+// 但在任务内部统一按结构体读写，字段语义和默认值只在一处维护。
+type losslessInfo struct {
+	Level      string
+	CutoffHz   float64
+	NyquistHz  float64
+	CliffDB    float64
+	HFDB       float64
+	EffBits    int
+	Channel    string
+	Channels   int
+	Bits       int
+	Reasons    []string
+	Sig        string
+	At         int64
+	AnalyzedAt string
+}
+
+func verdictInfo(v lossless.Verdict, sig string) losslessInfo {
+	return losslessInfo{
+		Level:      v.Level,
+		CutoffHz:   core.Round1NonNeg(v.CutoffHz),
+		NyquistHz:  core.Round1NonNeg(v.NyquistHz),
+		CliffDB:    core.Round1NonNeg(v.CliffDB),
+		HFDB:       core.Round1NonNeg(v.HFAttenuationDB),
+		EffBits:    v.EffectiveBits,
+		Channel:    v.Channel,
+		Channels:   v.ContainerChannels,
+		Bits:       v.ContainerBits,
+		Reasons:    append([]string(nil), v.Reasons...),
+		Sig:        sig,
+		At:         time.Now().Unix(),
+		AnalyzedAt: time.Now().Format("2006-01-02 15:04"),
+	}
+}
+
+// toObj 转成可入库的 map。字段名用 snake_case，与 JSON 输出、前端读取保持一致。
+func (v losslessInfo) toObj() map[string]any {
 	reasons := make([]interface{}, 0, len(v.Reasons))
 	for _, r := range v.Reasons {
 		reasons = append(reasons, r)
 	}
-	return core.Obj{
+	return map[string]any{
 		"level":       v.Level,
-		"cutoff_hz":   core.Round1NonNeg(v.CutoffHz),
-		"nyquist_hz":  core.Round1NonNeg(v.NyquistHz),
-		"cliff_db":    core.Round1NonNeg(v.CliffDB),
-		"hf_db":       core.Round1NonNeg(v.HFAttenuationDB),
-		"eff_bits":    v.EffectiveBits,
+		"cutoff_hz":   v.CutoffHz,
+		"nyquist_hz":  v.NyquistHz,
+		"cliff_db":    v.CliffDB,
+		"hf_db":       v.HFDB,
+		"eff_bits":    v.EffBits,
 		"channel":     v.Channel,
-		"channels":    v.ContainerChannels,
-		"bits":        v.ContainerBits,
+		"channels":    v.Channels,
+		"bits":        v.Bits,
 		"reasons":     reasons,
-		"sig":         sig,
-		"at":          time.Now().Unix(),
-		"analyzed_at": time.Now().Format("2006-01-02 15:04"),
+		"sig":         v.Sig,
+		"at":          v.At,
+		"analyzed_at": v.AnalyzedAt,
 	}
+}
+
+func losslessInfoFromObj(raw any) (losslessInfo, bool) {
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return losslessInfo{}, false
+	}
+	return losslessInfo{
+		Level:      core.Str(m["level"]),
+		CutoffHz:   core.NumOr(m["cutoff_hz"], 0),
+		NyquistHz:  core.NumOr(m["nyquist_hz"], 0),
+		CliffDB:    core.NumOr(m["cliff_db"], 0),
+		HFDB:       core.NumOr(m["hf_db"], 0),
+		EffBits:    int(core.NumOr(m["eff_bits"], 0)),
+		Channel:    core.Str(m["channel"]),
+		Channels:   int(core.NumOr(m["channels"], 0)),
+		Bits:       int(core.NumOr(m["bits"], 0)),
+		Reasons:    reasonsOf(m["reasons"]),
+		Sig:        core.Str(m["sig"]),
+		At:         int64(core.NumOr(m["at"], 0)),
+		AnalyzedAt: core.Str(m["analyzed_at"]),
+	}, true
+}
+
+func (v losslessInfo) hasReason(code string) bool {
+	for _, r := range v.Reasons {
+		if r == code {
+			return true
+		}
+	}
+	return false
+}
+
+// issueDetail 由存量结论重建问题描述，供扫描后复原 issue 使用。
+func (v losslessInfo) issueDetail() string {
+	if v.CutoffHz > 0 {
+		return fmt.Sprintf("疑似有损转码（内容止于 %.1fkHz）", v.CutoffHz/1000)
+	}
+	return "疑似有损转码（容器内编码为有损格式）"
 }
 
 // applyAlbumConsistency 给「同专辑里已有确定有损/升频曲目」的专辑打一条线索。
@@ -423,22 +483,13 @@ func losslessDetail(v lossless.Verdict) string {
 	}
 }
 
-// losslessIssueDetail 由存量结论重建问题描述，供扫描后复原 issue 使用。
-func losslessIssueDetail(v core.Obj) string {
-	cut := core.NumOr(v["cutoff_hz"], -1)
-	if cut > 0 {
-		return fmt.Sprintf("疑似有损转码（内容止于 %.1fkHz）", cut/1000)
-	}
-	return "疑似有损转码（容器内编码为有损格式）"
-}
-
 // ResolveFFmpegPair 按与检测任务相同的顺序解析 ffmpeg/ffprobe：设置项优先，
 // 其次 PATH 与 NAS 候选。
 // 只读接口（频谱、时频谱）复用它，避免出现「检测能跑、点开频谱 503」——
 // 设置页填了完整路径但 PATH 里没有时，两处必须给出同一个答案。
 func ResolveFFmpegPair() (string, string) {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(core.Obj)
+	org, _ := cfg["organize"].(map[string]any)
 	ff, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
 	if err != nil || ff == "" {
 		return "", ""
@@ -448,7 +499,7 @@ func ResolveFFmpegPair() (string, string) {
 
 // resolveFFprobe 找与 ffmpeg 配套的 ffprobe：先看同目录，再走 PATH/NAS 候选。
 // 容器里两者通常一起装，同目录判断能避免 PATH 里版本不一致。
-func resolveFFprobe(ffmpegPath string, org core.Obj) string {
+func resolveFFprobe(ffmpegPath string, org map[string]any) string {
 	if p := strings.TrimSpace(core.Str(org["ffprobe_path"])); p != "" {
 		return p
 	}

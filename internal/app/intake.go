@@ -4,6 +4,7 @@ package app
 // 这里不写 HTTP 响应，也不直接起任务；需要补扫/忘曲目的路径通过结果返回给调用方。
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -20,7 +21,6 @@ type IntakeError struct {
 	Status int
 	Code   string
 	Msg    string
-	Params core.Obj
 }
 
 type IntakeRevertResult struct {
@@ -29,10 +29,26 @@ type IntakeRevertResult struct {
 	SidecarsKept  int
 }
 
+// OutcomeNotePart 是多段执行说明中的一段，note_params 保持原始 JSON 对象。
+type OutcomeNotePart struct {
+	NoteCode   string          `json:"note_code"`
+	Text       string          `json:"text"`
+	NoteParams json.RawMessage `json:"note_params,omitempty"`
+}
+
+// OutcomeReply 是单条/多条执行说明的响应体，字段名与旧 map 协议一致。
+type OutcomeReply struct {
+	Status     string            `json:"status"`
+	Note       string            `json:"note"`
+	NoteCode   *string           `json:"note_code,omitempty"`
+	NoteParams json.RawMessage   `json:"note_params,omitempty"`
+	NoteParts  []OutcomeNotePart `json:"note_parts,omitempty"`
+}
+
 type IntakeMoveResult struct {
 	OldDst   string
 	Dst      string
-	Outcome  core.Obj
+	Outcome  OutcomeReply
 	Sidecars int
 	Placed   bool
 	NeedScan bool
@@ -87,7 +103,7 @@ func intakeRevertEntry(id string) (*intake.Ledger, intake.Entry, *IntakeError) {
 
 func intakeRevertRoots(e intake.Entry) (string, []string, *IntakeError) {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(core.Obj)
+	org, _ := cfg["organize"].(map[string]any)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	if root == "" || !store.ValidMusicDir(root) {
 		return "", nil, &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法撤销"}
@@ -212,7 +228,7 @@ func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
 
 func intakeMoveRoot() (string, *IntakeError) {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(core.Obj)
+	org, _ := cfg["organize"].(map[string]any)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	if root == "" || !store.ValidMusicDir(root) {
 		return "", &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法改路径"}
@@ -248,21 +264,21 @@ func intakeMoveDst(e intake.Entry, root, dst string) (string, *IntakeError) {
 
 func intakeRevertNotes(src string, moved, kept, shared []string) (string, []intake.NotePart) {
 	note := "已撤销，文件退回 " + filepath.Base(src)
-	parts := []intake.NotePart{{Text: note, Code: "intake_undo_returned", Params: core.Obj{"name": filepath.Base(src)}}}
+	parts := []intake.NotePart{{Text: note, Code: "intake_undo_returned", Params: map[string]any{"name": filepath.Base(src)}}}
 	if len(moved) > 0 {
 		t := "随行文件退回 " + strconv.Itoa(len(moved)) + " 个"
 		note += "；" + t
-		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_moved", Params: core.Obj{"n": len(moved)}})
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_moved", Params: map[string]any{"n": len(moved)}})
 	}
 	if len(kept) > 0 {
 		t := "未能退回 " + strconv.Itoa(len(kept)) + " 个（目标已有同名文件）"
 		note += "；" + t
-		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_kept", Params: core.Obj{"n": len(kept)}})
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_kept", Params: map[string]any{"n": len(kept)}})
 	}
 	if len(shared) > 0 {
 		t := "专辑共用封面保留在库里 " + strconv.Itoa(len(shared)) + " 个"
 		note += "；" + t
-		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_cover_shared", Params: core.Obj{"n": len(shared)}})
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_cover_shared", Params: map[string]any{"n": len(shared)}})
 	}
 	return note, parts
 }
@@ -282,7 +298,7 @@ func intakeMoveNotes(e intake.Entry, out organize.Outcome, dst string) (string, 
 	if e.Note != "" {
 		note = e.Note + "；" + moveNote
 	}
-	parts = append(parts, intake.NotePart{Text: moveNote, Code: "intake_note_repathed", Params: core.Obj{"name": filepath.Base(dst)}})
+	parts = append(parts, intake.NotePart{Text: moveNote, Code: "intake_note_repathed", Params: map[string]any{"name": filepath.Base(dst)}})
 	if out.Note != "" {
 		note += "；" + out.Note
 	}
@@ -311,25 +327,32 @@ func PathWithin(root, p string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func OutcomeResponse(out organize.Outcome) core.Obj {
-	resp := core.Obj{"status": out.Status, "note": out.Note}
+func OutcomeResponse(out organize.Outcome) OutcomeReply {
+	resp := OutcomeReply{Status: out.Status, Note: out.Note}
 	switch len(out.Notes) {
 	case 0:
 	case 1:
-		resp["note_code"] = out.Notes[0].Code
-		if len(out.Notes[0].Params) > 0 {
-			resp["note_params"] = out.Notes[0].Params
-		}
+		code := out.Notes[0].Code
+		resp.NoteCode = &code
+		resp.NoteParams = outcomeParamsJSON(out.Notes[0].Params)
 	default:
-		parts := make([]interface{}, 0, len(out.Notes))
+		resp.NoteParts = make([]OutcomeNotePart, 0, len(out.Notes))
 		for _, p := range out.Notes {
-			part := core.Obj{"note_code": p.Code, "text": p.Text}
-			if len(p.Params) > 0 {
-				part["note_params"] = p.Params
-			}
-			parts = append(parts, part)
+			resp.NoteParts = append(resp.NoteParts, OutcomeNotePart{
+				NoteCode: p.Code, Text: p.Text, NoteParams: outcomeParamsJSON(p.Params),
+			})
 		}
-		resp["note_parts"] = parts
 	}
 	return resp
+}
+
+func outcomeParamsJSON(params map[string]any) json.RawMessage {
+	if len(params) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return nil
+	}
+	return raw
 }

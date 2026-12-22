@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func viewerReq(uid string, admin bool) *http.Request {
@@ -44,7 +42,7 @@ func TestViewerPathRedaction(t *testing.T) {
 
 func TestMaskViewerPaths(t *testing.T) {
 	viewer := viewerReq("1000", false)
-	o := core.Obj{"src": "/inbox/a.flac", "dst": "/lib/b.flac", "dir": "/lib/album", "name": "b.flac"}
+	o := map[string]any{"src": "/inbox/a.flac", "dst": "/lib/b.flac", "dir": "/lib/album", "name": "b.flac"}
 	got := maskViewerPaths(viewer, o, "src", "dst", "dir")
 	if got["src"] != "a.flac" || got["dst"] != "b.flac" || got["dir"] != "album" {
 		t.Fatalf("路径字段未脱敏：%v", got)
@@ -56,7 +54,7 @@ func TestMaskViewerPaths(t *testing.T) {
 		t.Fatal("脱敏不能就地改写入参，否则缓存视图会被永久污染")
 	}
 
-	admin := core.Obj{"src": "/inbox/a.flac", "dst": "/lib/b.flac"}
+	admin := map[string]any{"src": "/inbox/a.flac", "dst": "/lib/b.flac"}
 	if got := maskViewerPaths(viewerReq("1000", true), admin, "src", "dst"); got["src"] != "/inbox/a.flac" {
 		t.Fatal("管理员不该被脱敏")
 	}

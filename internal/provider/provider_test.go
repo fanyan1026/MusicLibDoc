@@ -9,24 +9,24 @@ import (
 )
 
 func TestProviderOnAndCookie(t *testing.T) {
-	if !ProviderOn(core.Obj{}, "netease") {
+	if !ProviderOn(map[string]any{}, "netease") {
 		t.Fatal("未配置 providers 时应默认开启")
 	}
-	cfg := core.Obj{"providers": core.Obj{"netease": false}}
+	cfg := map[string]any{"providers": map[string]any{"netease": false}}
 	if ProviderOn(cfg, "netease") {
 		t.Fatal("显式关闭的源不应开启")
 	}
 	if !ProviderOn(cfg, "qq") {
 		t.Fatal("未单独配置的源应默认开启")
 	}
-	lr := core.Obj{"providers": core.Obj{}, "lrclib": core.Obj{"enabled": false}}
+	lr := map[string]any{"providers": map[string]any{}, "lrclib": map[string]any{"enabled": false}}
 	if ProviderOn(lr, "lrclib") {
 		t.Fatal("lrclib.enabled=false 应关闭")
 	}
-	if got := ProviderCookie(core.Obj{}, "qq"); got != "" {
+	if got := ProviderCookie(map[string]any{}, "qq"); got != "" {
 		t.Fatalf("无 Cookie 配置应返回空：%q", got)
 	}
-	if got := ProviderCookie(core.Obj{"cookies": core.Obj{"qq": "a=1"}}, "qq"); got != "a=1" {
+	if got := ProviderCookie(map[string]any{"cookies": map[string]any{"qq": "a=1"}}, "qq"); got != "a=1" {
 		t.Fatalf("Cookie=%q", got)
 	}
 }
@@ -131,10 +131,10 @@ func TestNeteaseURLsAndHeaders(t *testing.T) {
 }
 
 func TestLrclibUA(t *testing.T) {
-	if got := LrclibUA(core.Obj{}); got != "MusicLibDoc/2.0" {
+	if got := LrclibUA(map[string]any{}); got != "MusicLibDoc/2.0" {
 		t.Fatalf("默认 UA=%q", got)
 	}
-	cfg := core.Obj{"lrclib": core.Obj{"contact": "a@b.com"}}
+	cfg := map[string]any{"lrclib": map[string]any{"contact": "a@b.com"}}
 	if got := LrclibUA(cfg); !strings.Contains(got, "a@b.com") {
 		t.Fatalf("带联系方式 UA=%q", got)
 	}

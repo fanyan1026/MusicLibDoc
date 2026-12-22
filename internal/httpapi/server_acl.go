@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/trimapi"
 )
@@ -415,14 +416,11 @@ func errString(err error) string {
 // TrackACLAllows 是逐用户 ACL 的曲目级入口：音频与随行歌词都必须对当前用户可读。
 // 歌词接口（/api/preview、/api/lrc/edit 等）曾只校验「路径在音乐库内」，
 // 被 /api/lyrics 拒绝的访客换个接口就能读到同一首歌词。
-func TrackACLAllows(r *http.Request, rec core.Obj) bool {
-	if rec == nil {
+func TrackACLAllows(r *http.Request, rec model.Track) bool {
+	if !aclAllows(r, rec.Path) {
 		return false
 	}
-	if !aclAllows(r, core.Str(rec["path"])) {
-		return false
-	}
-	if p := core.Str(rec["lrc_path"]); p != "" && !aclAllows(r, p) {
+	if rec.LrcPath != "" && !aclAllows(r, rec.LrcPath) {
 		return false
 	}
 	return true

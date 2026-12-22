@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -37,7 +36,7 @@ func lrcFixture(t *testing.T, name, lrc string) (trackID, dir string) {
 		t.Fatal(err)
 	}
 	// id 必须用扫描侧的推导值，否则 RecheckTrack 重算后会对不上。
-	rec := core.Obj{"id": scan.TrackID(audio), "name": name, "path": audio}
+	rec := map[string]any{"id": scan.TrackID(audio), "name": name, "path": audio}
 	if lrc != "" {
 		p := filepath.Join(dir, name+".lrc")
 		if err := os.WriteFile(p, []byte(lrc), 0o644); err != nil {
@@ -45,7 +44,7 @@ func lrcFixture(t *testing.T, name, lrc string) (trackID, dir string) {
 		}
 		rec["lrc_path"] = p
 	}
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	if err := saveHTTPTestTracks([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	// 内存曲库跨用例共享：用例结束后删掉，避免后面按曲目遍历的任务
@@ -56,9 +55,9 @@ func lrcFixture(t *testing.T, name, lrc string) (trackID, dir string) {
 	return core.Str(rec["id"]), dir
 }
 
-func decodeBody(t *testing.T, rec *httptest.ResponseRecorder) core.Obj {
+func decodeBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
-	var body core.Obj
+	var body map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("响应应为 JSON：%q", rec.Body.String())
 	}
@@ -70,7 +69,7 @@ func TestLrcSaveDryRunThenCommit(t *testing.T) {
 	tid, dir := lrcFixture(t, "save", "")
 	lrcPath := filepath.Join(dir, "save.lrc")
 
-	rec := serveAdmin(t, http.MethodPost, "/api/lrc/save", postJSONBody(t, core.Obj{
+	rec := serveAdmin(t, http.MethodPost, "/api/lrc/save", postJSONBody(t, map[string]any{
 		"id": tid, "text": "[00:01.00]hello\n[00:02.00]world\n",
 	}))
 	if rec.Code != http.StatusOK {
@@ -87,7 +86,7 @@ func TestLrcSaveDryRunThenCommit(t *testing.T) {
 		t.Fatal("预检不该写出 .lrc")
 	}
 
-	rec = serveAdmin(t, http.MethodPost, "/api/lrc/save", postJSONBody(t, core.Obj{
+	rec = serveAdmin(t, http.MethodPost, "/api/lrc/save", postJSONBody(t, map[string]any{
 		"id": tid, "text": "[00:01.00]hello\n[00:02.00]world\n", "dry_run": false,
 	}))
 	if rec.Code != http.StatusOK {
@@ -104,7 +103,7 @@ func TestLrcSaveDryRunThenCommit(t *testing.T) {
 	if !strings.Contains(string(raw), "hello") {
 		t.Fatalf("歌词内容不对：%q", raw)
 	}
-	got := library.Tracks.Get(tid)
+	got := httpTestTrackObj(tid)
 	if core.Str(got["lrc_path"]) != lrcPath {
 		t.Fatalf("lrc_path 没落库：%v", got["lrc_path"])
 	}
@@ -129,7 +128,7 @@ func TestLrcSaveRejections(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rec := serveAdmin(t, http.MethodPost, "/api/lrc/save", postJSONBody(t, core.Obj{
+			rec := serveAdmin(t, http.MethodPost, "/api/lrc/save", postJSONBody(t, map[string]any{
 				"id": c.id, "text": c.text, "dry_run": false,
 			}))
 			if rec.Code != c.want {
@@ -153,7 +152,7 @@ func TestLrcSaveRejections(t *testing.T) {
 
 // editedAt 读曲目上的 edited_at：进程内写的是 int64，core.NumOr 只认 float64/int，
 // 所以这里自己按类型取值（接口序列化后前端拿到的是 JSON number，不受影响）。
-func editedAt(rec core.Obj) int64 {
+func editedAt(rec map[string]any) int64 {
 	switch v := rec["edited_at"].(type) {
 	case int64:
 		return v
@@ -178,7 +177,7 @@ func TestLrcEditReadsTextAndStats(t *testing.T) {
 	if !strings.Contains(core.Str(body["text"]), "第一行") {
 		t.Fatalf("应回歌词正文：%v", body["text"])
 	}
-	stats, _ := body["stats"].(core.Obj)
+	stats, _ := body["stats"].(map[string]any)
 	if stats == nil || core.NumOr(stats["lines"], -1) != 2 {
 		t.Fatalf("时间轴行数统计不对：%v", body["stats"])
 	}
@@ -200,7 +199,7 @@ func TestLrcOffsetFoldsAndGuards(t *testing.T) {
 	tid, dir := lrcFixture(t, "offset", lrc)
 	lrcPath := filepath.Join(dir, "offset.lrc")
 
-	rec := serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, core.Obj{
+	rec := serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, map[string]any{
 		"id": tid, "offset_ms": float64(500),
 	}))
 	if rec.Code != http.StatusOK {
@@ -221,18 +220,18 @@ func TestLrcOffsetFoldsAndGuards(t *testing.T) {
 	if !strings.Contains(string(raw), "[00:01.50]") {
 		t.Fatalf("时间戳没折算：%q", raw)
 	}
-	if got := library.Tracks.Get(tid); editedAt(got) <= 0 {
+	if got := httpTestTrackObj(tid); editedAt(got) <= 0 {
 		t.Fatalf("偏移也算手动改动，应记 edited_at：%v", got["edited_at"])
 	}
 
 	// 上界：给了时长之后，往后推太多要拒绝。必须在换音乐目录之前做，
 	// 因为下面重新造 fixture 会把配置里的 music_dirs 换掉，旧曲目会变成库外路径。
-	cur := library.Tracks.Get(tid)
+	cur := httpTestTrackObj(tid)
 	cur["duration"] = float64(4)
-	if err := library.Tracks.SaveBatch([]core.Obj{cur}, nil); err != nil {
+	if err := saveHTTPTestTracks([]map[string]any{cur}, nil); err != nil {
 		t.Fatal(err)
 	}
-	rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, core.Obj{
+	rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, map[string]any{
 		"id": tid, "offset_ms": float64(30000),
 	}))
 	if rec.Code != http.StatusBadRequest || decodeErrCode(t, rec) != "lyrics_offset_infeasible" {
@@ -241,7 +240,7 @@ func TestLrcOffsetFoldsAndGuards(t *testing.T) {
 
 	// 越界（下界）：换一份没被偏移过的歌词，第一条 1 秒，往前推 1.5 秒会出负数。
 	lowerID, _ := lrcFixture(t, "offsetlower", lrc)
-	rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, core.Obj{
+	rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, map[string]any{
 		"id": lowerID, "offset_ms": float64(-1500),
 	}))
 	if rec.Code != http.StatusBadRequest || decodeErrCode(t, rec) != "lyrics_offset_infeasible" {
@@ -250,7 +249,7 @@ func TestLrcOffsetFoldsAndGuards(t *testing.T) {
 
 	// 参数形态：非整数 / 超出接口上限。
 	for _, v := range []interface{}{1.5, float64(4000000)} {
-		rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, core.Obj{
+		rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, map[string]any{
 			"id": tid, "offset_ms": v,
 		}))
 		if rec.Code != http.StatusBadRequest || decodeErrCode(t, rec) != "lyrics_offset_invalid" {
@@ -262,7 +261,7 @@ func TestLrcOffsetFoldsAndGuards(t *testing.T) {
 // 没有时间轴、没有歌词文件的曲目不能偏移。
 func TestLrcOffsetRejectsNoTimelineAndNoLyrics(t *testing.T) {
 	plainID, _ := lrcFixture(t, "plain", "只有正文没有时间轴\n")
-	rec := serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, core.Obj{
+	rec := serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, map[string]any{
 		"id": plainID, "offset_ms": float64(500),
 	}))
 	if rec.Code != http.StatusBadRequest || decodeErrCode(t, rec) != "lyrics_offset_no_timeline" {
@@ -270,7 +269,7 @@ func TestLrcOffsetRejectsNoTimelineAndNoLyrics(t *testing.T) {
 	}
 
 	noLrcID, _ := lrcFixture(t, "nolrc", "")
-	rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, core.Obj{
+	rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, map[string]any{
 		"id": noLrcID, "offset_ms": float64(500),
 	}))
 	if rec.Code != http.StatusBadRequest || decodeErrCode(t, rec) != "track_lyrics_missing" {

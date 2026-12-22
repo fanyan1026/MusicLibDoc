@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 )
 
@@ -30,8 +29,8 @@ func TestCollectLosslessFiltersAndIncremental(t *testing.T) {
 	mp3 := writeFake(t, dir, "c.mp3")
 
 	// b.flac 带一条与文件签名一致的旧结论：增量模式应跳过它。
-	recB := core.Obj{"id": "b", "path": flac2, "lossless": core.Obj{"sig": audioSig(flac2, nil)}}
-	if err := library.Tracks.SaveBatch([]core.Obj{
+	recB := map[string]any{"id": "b", "path": flac2, "lossless": map[string]any{"sig": audioSig(flac2, nil)}}
+	if err := saveTestTrackObjs([]map[string]any{
 		{"id": "a", "path": flac1},
 		recB,
 		{"id": "c", "path": mp3},
@@ -66,7 +65,7 @@ func TestCollectLosslessFiltersAndIncremental(t *testing.T) {
 func TestCollectLosslessStopsOnCancel(t *testing.T) {
 	tempLibrary(t)
 	dir := t.TempDir()
-	if err := library.Tracks.SaveBatch([]core.Obj{{"id": "a", "path": writeFake(t, dir, "a.flac")}}, nil); err != nil {
+	if err := saveTestTrackObjs([]map[string]any{{"id": "a", "path": writeFake(t, dir, "a.flac")}}, nil); err != nil {
 		t.Fatalf("写库失败：%v", err)
 	}
 	j := Default.NewJob("t", "lossless")
@@ -81,7 +80,7 @@ func TestVerdictObjShape(t *testing.T) {
 		Level: lossless.LevelFake, CutoffHz: 19811.37, NyquistHz: 22050,
 		CliffDB: 41.9, HFAttenuationDB: 23.62, Reasons: []string{lossless.ReasonCliff},
 	}
-	obj := verdictObj(v, "123-456")
+	obj := verdictInfo(v, "123-456").toObj()
 	if core.Str(obj["level"]) != "fake" || core.NumOr(obj["cutoff_hz"], 0) != 19811.4 {
 		t.Fatalf("字段整形不对：%v", obj)
 	}
@@ -92,10 +91,13 @@ func TestVerdictObjShape(t *testing.T) {
 	if core.Str(obj["sig"]) != "123-456" {
 		t.Fatalf("sig 没写入：%v", obj["sig"])
 	}
+	if parsed, ok := losslessInfoFromObj(obj); !ok || parsed.Level != "fake" || parsed.CutoffHz != 19811.4 || parsed.Sig != "123-456" || !parsed.hasReason(lossless.ReasonCliff) {
+		t.Fatalf("存储结构往返丢失字段：%+v", parsed)
+	}
 	if rs, ok := obj["reasons"].([]interface{}); !ok || len(rs) != 1 {
 		t.Fatalf("reasons 应为切片：%v", obj["reasons"])
 	}
-	noCut := verdictObj(lossless.Verdict{Level: lossless.LevelOK, CutoffHz: -1}, "x")
+	noCut := verdictInfo(lossless.Verdict{Level: lossless.LevelOK, CutoffHz: -1}, "x").toObj()
 	if core.NumOr(noCut["cutoff_hz"], 0) != -1 {
 		t.Fatalf("未检出时应写 -1：%v", noCut["cutoff_hz"])
 	}
@@ -128,10 +130,10 @@ func TestLosslessDetailTexts(t *testing.T) {
 		}
 	}
 	// 扫描后复原 issue 用同一套口径，只少了落差。
-	if got := losslessIssueDetail(core.Obj{"cutoff_hz": 19811.0}); got != "疑似有损转码（内容止于 19.8kHz）" {
+	if got := (losslessInfo{CutoffHz: 19811}).issueDetail(); got != "疑似有损转码（内容止于 19.8kHz）" {
 		t.Fatalf("issue 文案 = %q", got)
 	}
-	if got := losslessIssueDetail(core.Obj{}); got != "疑似有损转码（容器内编码为有损格式）" {
+	if got := (losslessInfo{}).issueDetail(); got != "疑似有损转码（容器内编码为有损格式）" {
 		t.Fatalf("无截止值的 issue 文案 = %q", got)
 	}
 }

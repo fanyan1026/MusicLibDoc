@@ -5,22 +5,22 @@ package jobs
 
 import (
 	"fmt"
-	"sort"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 type albumHintBatch struct {
 	j             *Job
-	pending       []core.Obj
-	base          []core.Obj
+	pending       []model.Track
+	base          []model.Track
 	hinted        int
 	unsavedHinted int
 	failed        bool
 }
 
-func (b *albumHintBatch) add(rec, base core.Obj) {
+func (b *albumHintBatch) add(rec, base model.Track) {
 	b.pending = append(b.pending, rec)
 	b.base = append(b.base, base)
 	b.unsavedHinted++
@@ -33,7 +33,7 @@ func (b *albumHintBatch) flush() bool {
 	if len(b.pending) == 0 {
 		return true
 	}
-	if err := b.j.tracks().SaveBatch(b.pending, b.base); err != nil {
+	if err := saveTracks(b.j.tracks(), b.pending, b.base); err != nil {
 		b.j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
 		b.failed = true
 		return false
@@ -49,31 +49,23 @@ func (b *albumHintBatch) flush() bool {
 // 返回持久化成功的首数，以及是否存在最终未落盘的线索。
 func applyAlbumConsistency(j *Job) (int, bool) {
 	lib := dbSnapshot()
-	tracks := core.Obj{}
-	for id, t := range lib.Tracks {
-		tracks[id] = t.Obj()
-	}
-	ids := make([]string, 0, len(tracks))
-	for id := range tracks {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	albums, levels := albumLosslessStats(tracks, ids)
-	b := &albumHintBatch{j: j, pending: make([]core.Obj, 0, losslessSaveEvery),
-		base: make([]core.Obj, 0, losslessSaveEvery)}
-	for _, id := range ids {
+	tracks := lib.TrackList()
+	albums, levels := albumLosslessStats(tracks)
+	b := &albumHintBatch{j: j, pending: make([]model.Track, 0, losslessSaveEvery),
+		base: make([]model.Track, 0, losslessSaveEvery)}
+	for _, t := range tracks {
 		if j.Cancelled() {
 			break
 		}
-		rec := albumsHintCandidate(tracks, albums, levels, id)
-		if rec == nil {
+		info, ok := albumsHintCandidate(t, albums, levels[t.ID])
+		if !ok {
 			continue
 		}
-		rec2 := core.CopyObj(rec)
-		v2 := core.CopyObj(rec["lossless"].(core.Obj))
-		v2["reasons"] = append(reasonsOf(v2["reasons"]), lossless.ReasonAlbumMixedSource)
-		rec2["lossless"] = v2
-		b.add(rec2, rec)
+		base := t.Clone()
+		info.Reasons = append(info.Reasons, lossless.ReasonAlbumMixedSource)
+		next := t.Clone()
+		next.SetExtra("lossless", info.toObj())
+		b.add(next, base)
 	}
 	b.flush()
 	if b.failed && len(b.pending) > 0 {
@@ -82,68 +74,51 @@ func applyAlbumConsistency(j *Job) (int, bool) {
 	}
 	if b.hinted > 0 {
 		j.LogP("info", fmt.Sprintf("专辑一致性：%d 首判 ok 的曲目，所在专辑有确定有损曲目（已加线索）",
-			b.hinted), "lossless_album_mixed", core.Obj{"hinted": b.hinted})
+			b.hinted), "lossless_album_mixed", map[string]any{"hinted": b.hinted})
 	}
 	return b.hinted, false
 }
 
-func albumsHintCandidate(tracks map[string]any, albums map[string]*albumStat,
-	levels map[string]string, id string) core.Obj {
-	rec, _ := tracks[id].(core.Obj)
-	if rec == nil || levels[id] != lossless.LevelOK {
-		return nil
+func albumsHintCandidate(t model.Track, albums map[string]*albumStat,
+	level string) (losslessInfo, bool) {
+	info, ok := losslessInfoFromObj(t.Extra["lossless"])
+	if !ok || level != lossless.LevelOK {
+		return losslessInfo{}, false
 	}
-	s := albums[core.Str(rec["album_id"])]
+	s := albums[t.AlbumID]
 	if s == nil || s.analyzed < 4 || s.bad < 2 || s.bad*3 < s.analyzed {
-		return nil
+		return losslessInfo{}, false
 	}
-	v, ok := rec["lossless"].(core.Obj)
-	if !ok || hasReason(v["reasons"], lossless.ReasonAlbumMixedSource) {
-		return nil
+	if info.hasReason(lossless.ReasonAlbumMixedSource) {
+		return losslessInfo{}, false
 	}
-	return rec
+	return info, true
 }
 
 // albumStat 是单张专辑的已分析首数与确定坏样本首数。
 type albumStat struct{ analyzed, bad int }
 
 // albumLosslessStats 扫一遍曲库，汇总每张专辑的判定分布，并记下每首的等级。
-func albumLosslessStats(tracks map[string]any, ids []string) (map[string]*albumStat, map[string]string) {
+func albumLosslessStats(tracks []model.Track) (map[string]*albumStat, map[string]string) {
 	albums := map[string]*albumStat{}
 	levels := map[string]string{}
-	for _, id := range ids {
-		rec, _ := tracks[id].(core.Obj)
-		if rec == nil {
+	for _, t := range tracks {
+		info, ok := losslessInfoFromObj(t.Extra["lossless"])
+		if !ok || info.Level == "" || t.AlbumID == "" {
 			continue
 		}
-		lv := losslessLevel(rec)
-		if lv == "" {
-			continue
-		}
-		aid := core.Str(rec["album_id"])
-		if aid == "" {
-			continue
-		}
-		levels[id] = lv
-		s := albums[aid]
+		levels[t.ID] = info.Level
+		s := albums[t.AlbumID]
 		if s == nil {
 			s = &albumStat{}
-			albums[aid] = s
+			albums[t.AlbumID] = s
 		}
 		s.analyzed++
-		if lv == lossless.LevelFake || lv == lossless.LevelUpsampled {
+		if info.Level == lossless.LevelFake || info.Level == lossless.LevelUpsampled {
 			s.bad++
 		}
 	}
 	return albums, levels
-}
-
-// losslessLevel 取曲目记录里的判定等级，没有结论时返回空串。
-func losslessLevel(rec core.Obj) string {
-	if v, ok := rec["lossless"].(core.Obj); ok {
-		return core.Str(v["level"])
-	}
-	return ""
 }
 
 // reasonsOf 把库里的 reasons（[]interface{}）转成 []string，供追加与判断用。
@@ -160,14 +135,4 @@ func reasonsOf(raw interface{}) []string {
 		out = append(out, v...)
 	}
 	return out
-}
-
-// hasReason 判断原因列表里是否已含某个码（重复打标会让记录越写越脏）。
-func hasReason(raw interface{}, code string) bool {
-	for _, r := range reasonsOf(raw) {
-		if r == code {
-			return true
-		}
-	}
-	return false
 }

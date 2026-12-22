@@ -30,8 +30,8 @@ func (j *Job) recordSourceStats() {
 }
 
 // sourceStatLines 把快照拼成「网易云 检索 24 次（空 6）· 取词失败 2 · 空正文 5；…」。
-func sourceStatLines(snap core.Obj) string {
-	src, _ := snap["sources"].(core.Obj)
+func sourceStatLines(snap map[string]any) string {
+	src, _ := snap["sources"].(map[string]any)
 	names := make([]string, 0, len(src))
 	for n := range src {
 		names = append(names, n)
@@ -39,7 +39,7 @@ func sourceStatLines(snap core.Obj) string {
 	sort.Strings(names)
 	parts := make([]string, 0, len(names)+1)
 	for _, n := range names {
-		s, _ := src[n].(core.Obj)
+		s, _ := src[n].(map[string]any)
 		parts = append(parts, fmt.Sprintf("%s 检索 %d 次（空 %d）· 取词失败 %d · 空正文 %d",
 			n, countOf(s["search"]), countOf(s["search_empty"]),
 			countOf(s["lyric_fail"]), countOf(s["lyric_empty"])))
@@ -65,7 +65,7 @@ func sourceStatLines(snap core.Obj) string {
 }
 
 // cookieHint 只在「本次失败明显集中在账号/限流上」时给一句可执行的提示，避免每趟都刷警告。
-func cookieHint(snap core.Obj) string {
+func cookieHint(snap map[string]any) string {
 	anonym := countOf(snap["no_cookie_used"])
 	limit := countOf(snap["rate_limit"])
 	redirect := countOf(snap["redirect"])

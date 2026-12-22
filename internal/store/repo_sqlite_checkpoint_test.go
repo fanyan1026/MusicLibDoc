@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestScanCheckpointLifecycle(t *testing.T) {
@@ -12,21 +12,21 @@ func TestScanCheckpointLifecycle(t *testing.T) {
 		t.Fatalf("新建断点失败: rows=%v err=%v", rows, err)
 	}
 	items := []ScanCheckpointTrack{
-		{Path: "/a.flac", Rec: core.Obj{"id": "a", "title": "甲"}, AliasFrom: "旧名"},
-		{Path: "/b.flac", Rec: core.Obj{"id": "b"}, AliasFrom: ""},
+		{Path: "/a.flac", Rec: model.TrackFromObj(map[string]any{"id": "a", "title": "甲"}), AliasFrom: "旧名"},
+		{Path: "/b.flac", Rec: model.TrackFromObj(map[string]any{"id": "b"}), AliasFrom: ""},
 	}
 	if err := AppendScanCheckpointTracks("fp1", items); err != nil {
 		t.Fatalf("写断点失败: %v", err)
 	}
 	// 旧任务的延迟写入不能污染新指纹。
-	if err := AppendScanCheckpointTracks("other", []ScanCheckpointTrack{{Path: "/c.flac", Rec: core.Obj{"id": "c"}}}); err != nil {
+	if err := AppendScanCheckpointTracks("other", []ScanCheckpointTrack{{Path: "/c.flac", Rec: model.TrackFromObj(map[string]any{"id": "c"})}}); err != nil {
 		t.Fatalf("忽略旧指纹写入不应报错: %v", err)
 	}
 	rows, err := BeginScanCheckpoint("fp1", 5)
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("恢复断点应得 2 条: rows=%v err=%v", rows, err)
 	}
-	if rows[0].AliasFrom != "旧名" || core.Str(rows[0].Rec["title"]) != "甲" {
+	if rows[0].AliasFrom != "旧名" || rows[0].Rec.Title != "甲" {
 		t.Fatalf("恢复的记录内容不符: %+v", rows[0])
 	}
 	// 指纹变化必须清空旧断点，重新开始。
@@ -49,7 +49,7 @@ func TestScanCheckpointLifecycle(t *testing.T) {
 
 func TestScanCheckpointJSONModeNoop(t *testing.T) {
 	withRepo(t, "json")
-	if err := AppendScanCheckpointTracks("fp", []ScanCheckpointTrack{{Path: "/a.flac", Rec: core.Obj{"id": "a"}}}); err != nil {
+	if err := AppendScanCheckpointTracks("fp", []ScanCheckpointTrack{{Path: "/a.flac", Rec: model.TrackFromObj(map[string]any{"id": "a"})}}); err != nil {
 		t.Fatalf("JSON 模式应静默忽略: %v", err)
 	}
 	if rows, err := BeginScanCheckpoint("fp", 1); err != nil || len(rows) != 0 {

@@ -24,10 +24,10 @@ func TestTrackJSONContract(t *testing.T) {
 }
 
 func TestTrackObjRoundTripKeepsUnknownFields(t *testing.T) {
-	o := core.Obj{
+	o := map[string]any{
 		"id": "t1", "path": "/music/a.flac", "title": "晴天", "duration": 269.5,
 		"custom_flag": true, "album": "叶惠美",
-		"issues": []interface{}{core.Obj{"code": "x", "level": "warn", "custom": "v"}},
+		"issues": []interface{}{map[string]any{"code": "x", "level": "warn", "custom": "v"}},
 	}
 	tr := TrackFromObj(o)
 	if tr.ID != "t1" || tr.Title != "晴天" || tr.Duration != 269.5 || len(tr.Issues) != 1 {
@@ -47,7 +47,7 @@ func TestTrackObjRoundTripKeepsUnknownFields(t *testing.T) {
 	if !ok || len(issues) != 1 {
 		t.Fatalf("issues 回写不对：%#v", back["issues"])
 	}
-	is, _ := issues[0].(core.Obj)
+	is, _ := issues[0].(map[string]any)
 	if is["custom"] != "v" {
 		t.Fatalf("Issue 未知字段丢失：%#v", is)
 	}
@@ -61,7 +61,7 @@ func TestIssueJSON(t *testing.T) {
 }
 
 func TestTracksToObjRoundTrip(t *testing.T) {
-	src := []core.Obj{{"id": "t1", "title": "晴天", "custom": "keep"}}
+	src := []map[string]any{{"id": "t1", "title": "晴天", "custom": "keep"}}
 	tracks := TracksFromObj(src)
 	back := TracksToObj(tracks)
 	if len(back) != 1 || core.Str(back[0]["id"]) != "t1" || core.Str(back[0]["custom"]) != "keep" {
@@ -74,7 +74,7 @@ func TestTracksToObjRoundTrip(t *testing.T) {
 }
 
 func TestTrackFromObjAcceptsObjIssueSlice(t *testing.T) {
-	tr := TrackFromObj(core.Obj{"id": "t1", "issues": []core.Obj{{"code": "x", "level": "warn"}}})
+	tr := TrackFromObj(map[string]any{"id": "t1", "issues": []map[string]any{{"code": "x", "level": "warn"}}})
 	if len(tr.Issues) != 1 || tr.Issues[0].Code != "x" {
 		t.Fatalf("[]Obj issues 未转换：%#v", tr.Issues)
 	}
@@ -84,7 +84,7 @@ func TestTrackFromObjAcceptsObjIssueSlice(t *testing.T) {
 }
 
 func TestTrackObjExactClearsTypedFieldsOnly(t *testing.T) {
-	tr := TrackFromObj(core.Obj{"id": "t1", "title": "旧", "manual": true})
+	tr := TrackFromObj(map[string]any{"id": "t1", "title": "旧", "manual": true})
 	tr.Title = ""
 	tr.Manual = false
 	if _, ok := tr.ObjExact()["title"]; ok {
@@ -99,9 +99,9 @@ func TestTrackObjExactClearsTypedFieldsOnly(t *testing.T) {
 }
 
 func TestTrackPreservesLegacyManualFlags(t *testing.T) {
-	tr := TrackFromObj(core.Obj{"id": "t1", "manual": core.Obj{"perfect": true, "instrumental": true}})
+	tr := TrackFromObj(map[string]any{"id": "t1", "manual": map[string]any{"perfect": true, "instrumental": true}})
 	got := tr.ObjExact()
-	flags, ok := got["manual"].(core.Obj)
+	flags, ok := got["manual"].(map[string]any)
 	if !ok || flags["perfect"] != true || flags["instrumental"] != true {
 		t.Fatalf("旧库 manual 标记丢失：%v", got)
 	}

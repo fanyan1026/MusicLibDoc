@@ -1,6 +1,8 @@
 package store
 
-import "testing"
+import (
+	"testing"
+)
 
 // 地区类别表保存时必须整表替换：删行清码后，旧 map/dirs 不能靠 MergeObj 递归留下来。
 func TestRegionCategoryTablesReplaceInsteadOfMerge(t *testing.T) {

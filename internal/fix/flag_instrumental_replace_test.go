@@ -13,7 +13,7 @@ import (
 )
 
 // 标记纯音乐用的曲目 + 临时数据目录。
-func initInstrumentalTest(t *testing.T, audioPath string) core.Obj {
+func initInstrumentalTest(t *testing.T, audioPath string) map[string]any {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("TRIM_PKGVAR", dir)
@@ -22,11 +22,11 @@ func initInstrumentalTest(t *testing.T, audioPath string) core.Obj {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	return core.Obj{
+	return map[string]any{
 		"id": "t1", "path": audioPath, "name": filepath.Base(audioPath),
 		"title": "测试曲", "artist": "测试歌手", "album": "测试专辑",
 		"status": "bad", "issues": []interface{}{
-			core.Obj{"code": "lyric_missing", "level": "high", "fix": "download_lyric"},
+			map[string]any{"code": "lyric_missing", "level": "high", "fix": "download_lyric"},
 		},
 	}
 }

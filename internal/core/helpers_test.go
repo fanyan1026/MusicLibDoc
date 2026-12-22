@@ -37,15 +37,15 @@ func TestAsListOnlyAcceptsJSONArray(t *testing.T) {
 }
 
 func TestCopyObjIsShallow(t *testing.T) {
-	inner := Obj{"b": "c"}
-	src := Obj{"a": inner, "n": 1}
+	inner := map[string]any{"b": "c"}
+	src := map[string]any{"a": inner, "n": 1}
 	cp := CopyObj(src)
 	cp["n"] = 2
 	if src["n"] != 1 {
 		t.Fatalf("CopyObj 修改顶层不应影响源：%#v", src)
 	}
 	// 浅拷贝：嵌套对象仍是同一份，文档里明确说这是为了规避 map 并发写。
-	cp["a"].(Obj)["b"] = "changed"
+	cp["a"].(map[string]any)["b"] = "changed"
 	if inner["b"] != "changed" {
 		t.Fatalf("CopyObj 不应深拷贝嵌套对象：%#v", inner)
 	}
@@ -55,11 +55,11 @@ func TestCopyObjIsShallow(t *testing.T) {
 }
 
 func TestCloneObjIsDeep(t *testing.T) {
-	src := Obj{"a": Obj{"b": "c"}, "list": []interface{}{"x"}}
+	src := map[string]any{"a": map[string]any{"b": "c"}, "list": []interface{}{"x"}}
 	clone := CloneObj(src)
-	clone["a"].(Obj)["b"] = "changed"
+	clone["a"].(map[string]any)["b"] = "changed"
 	clone["list"].([]interface{})[0] = "y"
-	if src["a"].(Obj)["b"] != "c" || src["list"].([]interface{})[0] != "x" {
+	if src["a"].(map[string]any)["b"] != "c" || src["list"].([]interface{})[0] != "x" {
 		t.Fatalf("CloneObj 应深拷贝：%#v", src)
 	}
 	if CloneObj(nil) != nil {
@@ -68,15 +68,15 @@ func TestCloneObjIsDeep(t *testing.T) {
 }
 
 func TestCloneObjDeepNestedTyped(t *testing.T) {
-	inner := Obj{"name": "专辑"}
-	src := Obj{
+	inner := map[string]any{"name": "专辑"}
+	src := map[string]any{
 		"obj":      inner,
-		"list":     []Obj{{"name": "曲目"}},
+		"list":     []map[string]any{{"name": "曲目"}},
 		"strings":  []string{"a", "b"},
 		"strmap":   map[string]string{"k": "v"},
 		"ints":     []int{1, 2},
-		"nested":   []interface{}{Obj{"x": []interface{}{"1"}}},
-		"nilmap":   Obj(nil),
+		"nested":   []interface{}{map[string]any{"x": []interface{}{"1"}}},
+		"nilmap":   map[string]any(nil),
 		"nilSlice": []interface{}(nil),
 	}
 	clone := CloneObj(src)
@@ -86,25 +86,25 @@ func TestCloneObjDeepNestedTyped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	var want Obj
+	var want map[string]any
 	if err := json.Unmarshal(b, &want); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	if !reflect.DeepEqual(clone, want) {
 		t.Fatalf("CloneObj 结果应与 JSON 往返一致\n got=%#v\nwant=%#v", clone, want)
 	}
-	clone["obj"].(Obj)["name"] = "改"
-	clone["list"].([]interface{})[0].(Obj)["name"] = "改"
+	clone["obj"].(map[string]any)["name"] = "改"
+	clone["list"].([]interface{})[0].(map[string]any)["name"] = "改"
 	clone["strings"].([]interface{})[0] = "改"
-	clone["strmap"].(Obj)["k"] = "改"
+	clone["strmap"].(map[string]any)["k"] = "改"
 	clone["ints"].([]interface{})[0] = 9.0
-	clone["nested"].([]interface{})[0].(Obj)["x"].([]interface{})[0] = "改"
+	clone["nested"].([]interface{})[0].(map[string]any)["x"].([]interface{})[0] = "改"
 	if inner["name"] != "专辑" {
 		t.Fatalf("嵌套 map 未深拷贝：%#v", inner)
 	}
-	if src["list"].([]Obj)[0]["name"] != "曲目" || src["strings"].([]string)[0] != "a" ||
+	if src["list"].([]map[string]any)[0]["name"] != "曲目" || src["strings"].([]string)[0] != "a" ||
 		src["strmap"].(map[string]string)["k"] != "v" || src["ints"].([]int)[0] != 1 ||
-		src["nested"].([]interface{})[0].(Obj)["x"].([]interface{})[0] != "1" {
+		src["nested"].([]interface{})[0].(map[string]any)["x"].([]interface{})[0] != "1" {
 		t.Fatalf("嵌套容器未深拷贝：%#v", src)
 	}
 	if clone["nilmap"] != nil {
@@ -176,7 +176,7 @@ func TestOrDefaultAndCfgAccessors(t *testing.T) {
 		t.Errorf("非空串应原样返回，得到 %q", got)
 	}
 
-	cfg := Obj{"s": "v", "i": float64(3.9), "n": json.Number("7"), "bad": "not-a-number", "nil": nil}
+	cfg := map[string]any{"s": "v", "i": float64(3.9), "n": json.Number("7"), "bad": "not-a-number", "nil": nil}
 	if got := CfgStr(cfg, "s"); got != "v" {
 		t.Errorf("CfgStr = %q，期望 v", got)
 	}
@@ -198,7 +198,7 @@ func TestOrDefaultAndCfgAccessors(t *testing.T) {
 	if got := CfgInt(cfg, "missing"); got != 0 {
 		t.Errorf("缺失 key 应返回 0，得到 %d", got)
 	}
-	if got := CfgInt(Obj{"i": 5}, "i"); got != 5 {
+	if got := CfgInt(map[string]any{"i": 5}, "i"); got != 5 {
 		t.Errorf("CfgInt 应支持 int，得到 %d", got)
 	}
 }

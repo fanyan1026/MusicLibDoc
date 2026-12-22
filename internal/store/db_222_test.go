@@ -26,19 +26,19 @@ func withStoreTestState(t *testing.T) {
 
 func TestUpdateTracksChangeOnlyReplacesTracksTable(t *testing.T) {
 	withStoreTestState(t)
-	oldTrack := core.Obj{"id": "keep", "path": "/music/keep.mp3"}
-	currentDB = model.LibraryFromObj(core.Obj{
+	oldTrack := map[string]any{"id": "keep", "path": "/music/keep.mp3"}
+	currentDB = model.LibraryFromObj(map[string]any{
 		"updated": 1,
-		"tracks": core.Obj{
+		"tracks": map[string]any{
 			"keep": oldTrack,
-			"old":  core.Obj{"id": "old"},
+			"old":  map[string]any{"id": "old"},
 		},
-		"albums": core.Obj{"a": core.Obj{"name": "album"}},
+		"albums": map[string]any{"a": map[string]any{"name": "album"}},
 	})
 
 	err := UpdateTracksChange(func(_ map[string]model.Track, ch *Change) {
 		ch.DelTrack("old")
-		ch.SetTrack("new", core.Obj{"id": "new", "path": "/music/new.mp3"})
+		ch.SetTrack("new", model.TrackFromObj(map[string]any{"id": "new", "path": "/music/new.mp3"}))
 	})
 	if err != nil {
 		t.Fatalf("UpdateTracksChange failed: %v", err)
@@ -60,13 +60,13 @@ func TestUpdateTracksChangeOnlyReplacesTracksTable(t *testing.T) {
 
 func TestUpdateTracksChangeRefusesWriteWhenCorrupt(t *testing.T) {
 	withStoreTestState(t)
-	before := model.LibraryFromObj(core.Obj{"updated": 1, "tracks": core.Obj{"a": core.Obj{"id": "a"}}})
+	before := model.LibraryFromObj(map[string]any{"updated": 1, "tracks": map[string]any{"a": map[string]any{"id": "a"}}})
 	currentDB = before
 	dbCorrupt.Store(true)
 	t.Cleanup(func() { dbCorrupt.Store(false) })
 
 	err := UpdateTracksChange(func(_ map[string]model.Track, ch *Change) {
-		ch.SetTrack("b", core.Obj{"id": "b"})
+		ch.SetTrack("b", model.TrackFromObj(map[string]any{"id": "b"}))
 	})
 	if err == nil {
 		t.Fatal("损坏保护下 UpdateTracksChange 应返回错误")

@@ -55,7 +55,7 @@ type Summary struct {
 	Encoding    string
 	Raw         string
 	Bilingual   int
-	Meta        core.Obj
+	Meta        map[string]string
 	Duration    float64
 	OffsetRange OffsetRange
 }
@@ -65,10 +65,10 @@ func Summarize(doc Document, duration float64) Summary {
 	parsed := core.ParseText(doc.Text)
 	plain := make([]interface{}, 0, len(parsed.Entries))
 	for _, e := range parsed.Entries {
-		plain = append(plain, core.Obj{"t": e.Start, "text": e.Text})
+		plain = append(plain, map[string]any{"t": e.Start, "text": e.Text})
 	}
 	lines := MergeSameTimeForPlay(parsed.Entries)
-	meta := core.Obj{}
+	meta := make(map[string]string, len(parsed.Meta))
 	for k, v := range parsed.Meta {
 		meta[k] = v
 	}
@@ -95,7 +95,7 @@ func BadLineStats(text string, maxSamples int) (int, []interface{}) {
 		}
 		bad++
 		if maxSamples > 0 && len(samples) < maxSamples {
-			samples = append(samples, core.Obj{"line": i + 1, "text": ln})
+			samples = append(samples, map[string]any{"line": i + 1, "text": ln})
 		}
 	}
 	return bad, samples
@@ -117,7 +117,7 @@ func RawPreview(text string, maxRunes int) string {
 func BilingualCount(lines []interface{}) int {
 	n := 0
 	for _, l := range lines {
-		if o, ok := l.(core.Obj); ok && strings.Contains(core.Str(o["text"]), "\n") {
+		if o, ok := l.(map[string]any); ok && strings.Contains(core.Str(o["text"]), "\n") {
 			n++
 		}
 	}
@@ -137,7 +137,7 @@ func MergeSameTimeForPlay(entries []core.Entry) []interface{} {
 		} else {
 			i++
 		}
-		out = append(out, core.Obj{"t": e.Start, "text": text})
+		out = append(out, map[string]any{"t": e.Start, "text": text})
 	}
 	return out
 }

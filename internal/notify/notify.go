@@ -36,24 +36,56 @@ const (
 	notifyHTTPTimeout  = 20 * time.Second
 )
 
+// JobSummary 是通知正文与通知网关需要的任务摘要字段。
+// 调用方把原始任务快照转换成本类型，通知层不再直接读取任务 map。
+type JobSummary struct {
+	DryRun             bool
+	Scope              string
+	Downloaded         int
+	AxisDownloaded     int
+	Fixed              int
+	Formatted          int
+	Tagged             int
+	Covers             int
+	AlbumResolved      int
+	AlbumFailed        int
+	SaveFailed         int
+	DownloadFailed     int
+	FailedCount        int
+	FirstFailureReason string
+	Error              string
+}
+
+// JobNotice 是一条任务结束通知的最小输入。
+type JobNotice struct {
+	Status  string
+	Kind    string
+	Title   string
+	Summary JobSummary
+}
+
+// TestResult 是「发送测试通知」的结构化结果，JSON 字段保持旧接口协议。
+type TestResult struct {
+	Email       string          `json:"email,omitempty"`
+	EmailCode   string          `json:"email_code,omitempty"`
+	EmailParams json.RawMessage `json:"email_params,omitempty"`
+	Wecom       string          `json:"wecom,omitempty"`
+	WecomCode   string          `json:"wecom_code,omitempty"`
+	WecomParams json.RawMessage `json:"wecom_params,omitempty"`
+}
+
 // SendJobNotification 只发任务级摘要，不逐首刷屏；邮件和企业微信都异步发出。
-func SendJobNotification(snap core.Obj) {
-	if snap == nil {
+func SendJobNotification(notice *JobNotice) {
+	if notice == nil {
 		return
 	}
-	cfg := store.LoadConfig()
-	n, _ := cfg["notify"].(core.Obj)
-	if n == nil {
+	cfg := ConfigFrom(store.LoadConfig())
+	if !cfg.hasNotify {
 		return
 	}
-	status := core.Str(snap["status"])
-	kind := core.Str(snap["kind"])
-	title := core.Str(snap["title"])
-	sum, _ := snap["summary"].(core.Obj)
-	if sum == nil {
-		sum = core.Obj{}
-	}
-	if !NotifyGate(n, status, kind, sum) {
+	status, kind, title := notice.Status, notice.Kind, notice.Title
+	sum := notice.Summary
+	if !NotifyGate(cfg.Notify, status, kind, sum) {
 		return
 	}
 	body := JobBody(title, status, sum)
@@ -61,12 +93,12 @@ func SendJobNotification(snap core.Obj) {
 	go func() {
 		// 通知是旁路：SMTP/企微内部 panic 不能带崩整个进程。
 		defer store.RecoverLog("任务通知发送", nil)
-		if core.Truthy(n["email_enabled"]) {
+		if cfg.Notify.EmailEnabled {
 			if err := SendEmail(cfg, subject, body); err != nil {
 				Logf("WARN", "Email notification failed: "+err.Error())
 			}
 		}
-		if core.Truthy(n["wecom_enabled"]) {
+		if cfg.Notify.WecomEnabled {
 			if err := SendWecom(cfg, body); err != nil {
 				Logf("WARN", "WeCom notification failed: "+err.Error())
 			}
@@ -80,9 +112,8 @@ func SendIngestNotification(placed, failed int, firstReason string) {
 	if placed == 0 && failed == 0 {
 		return
 	}
-	cfg := store.LoadConfig()
-	n, _ := cfg["notify"].(core.Obj)
-	if n == nil || !core.Truthy(n["on_ingest"]) {
+	cfg := ConfigFrom(store.LoadConfig())
+	if !cfg.hasNotify || !cfg.Notify.OnIngest {
 		return
 	}
 	body := IngestBody(placed, failed, firstReason)
@@ -93,12 +124,12 @@ func SendIngestNotification(placed, failed int, firstReason string) {
 	subject := "【乐库医生】自动入库 · " + status
 	go func() {
 		defer store.RecoverLog("入库通知发送", nil)
-		if core.Truthy(n["email_enabled"]) {
+		if cfg.Notify.EmailEnabled {
 			if err := SendEmail(cfg, subject, body); err != nil {
 				Logf("WARN", "Email notification failed: "+err.Error())
 			}
 		}
-		if core.Truthy(n["wecom_enabled"]) {
+		if cfg.Notify.WecomEnabled {
 			if err := SendWecom(cfg, body); err != nil {
 				Logf("WARN", "WeCom notification failed: "+err.Error())
 			}
@@ -122,20 +153,20 @@ func IngestBody(placed, failed int, firstReason string) string {
 }
 
 // JobBody 组装通知正文（纯函数，便于回归测试逐项核对计数）。
-func JobBody(title, status string, sum core.Obj) string {
-	got := int(core.NumOr(sum["downloaded"], 0))
-	axis := int(core.NumOr(sum["axis_downloaded"], 0))
-	fixed := int(core.NumOr(sum["fixed"], 0))
-	formatted := int(core.NumOr(sum["formatted"], 0))
-	tagged := int(core.NumOr(sum["tagged"], 0))
-	covers := int(core.NumOr(sum["covers"], 0))
-	resolved := int(core.NumOr(sum["album_resolved"], 0))
-	albumFailed := int(core.NumOr(sum["album_failed"], 0))
-	saveFailed := int(core.NumOr(sum["save_failed"], 0))
-	failed := listCount(sum["failed"]) + int(core.NumOr(sum["download_failed"], 0))
+func JobBody(title, status string, sum JobSummary) string {
+	got := sum.Downloaded
+	axis := sum.AxisDownloaded
+	fixed := sum.Fixed
+	formatted := sum.Formatted
+	tagged := sum.Tagged
+	covers := sum.Covers
+	resolved := sum.AlbumResolved
+	albumFailed := sum.AlbumFailed
+	saveFailed := sum.SaveFailed
+	failed := sum.FailedCount + sum.DownloadFailed
 	lines := []string{
 		fmt.Sprintf("状态：%s", map[string]string{"done": "完成", "error": "失败", "cancelled": "已取消"}[status]),
-		fmt.Sprintf("范围：%s", core.Str(sum["scope"])),
+		fmt.Sprintf("范围：%s", sum.Scope),
 	}
 	if got > 0 || axis > 0 {
 		lines = append(lines, fmt.Sprintf("新补歌词：%d 首（其中补时间轴 %d 首）", got, axis))
@@ -159,11 +190,11 @@ func JobBody(title, status string, sum core.Obj) string {
 	if failed > 0 {
 		// 全部失败时 downloaded 是 0，以前正文只写成功数，用户看不出「一首都没成」。
 		lines = append(lines, fmt.Sprintf("下载/处理失败：%d 首", failed))
-		if r := listFirstReason(sum["failed"]); r != "" {
+		if r := sum.FirstFailureReason; r != "" {
 			lines = append(lines, "首个失败原因："+r)
 		}
 	}
-	if e := core.Str(sum["error"]); e != "" {
+	if e := sum.Error; e != "" {
 		lines = append(lines, "失败原因："+e)
 	}
 	return "【乐库医生】" + title + "\n" + strings.Join(lines, "\n")
@@ -171,64 +202,30 @@ func JobBody(title, status string, sum core.Obj) string {
 
 // NotifyGate 判断一次任务是否值得发通知（纯逻辑，便于回归测试）。
 // 失败任务单独走 on_error；专辑匹配成功也计入「有结果」。
-func NotifyGate(n core.Obj, status, kind string, sum core.Obj) bool {
-	if b, _ := sum["dry_run"].(bool); b {
+func NotifyGate(n NotifySettings, status, kind string, sum JobSummary) bool {
+	if sum.DryRun {
 		return false
 	}
 	// 即使下载/自动任务的日常开关没开，只要勾了"出错时通知"，失败也要发出去，
 	// 否则 on_download / on_auto 会把 on_error 吞掉。
-	errorWanted := status == "error" && core.Truthy(n["on_error"])
+	errorWanted := status == "error" && n.OnError
 	if status == "error" && !errorWanted {
 		return false
 	}
-	if kind == "download" && !core.Truthy(n["on_download"]) && !errorWanted {
+	if kind == "download" && !n.OnDownload && !errorWanted {
 		return false
 	}
-	if kind == "auto" && !core.Truthy(n["on_auto"]) && !errorWanted {
+	if kind == "auto" && !n.OnAuto && !errorWanted {
 		return false
 	}
-	total := 0
-	// album_failed / save_failed 也是「有结果」：整批专辑全没匹配上、或全部保存失败时，
-	// 主结果计数都是 0，旧逻辑会因此一条通知都不发。
-	for _, k := range []string{"downloaded", "axis_downloaded", "fixed", "formatted", "tagged", "covers",
-		"album_resolved", "album_failed", "save_failed", "download_failed"} {
-		total += int(core.NumOr(sum[k], 0))
-	}
-	// failed 是失败明细列表（下载/重试任务），有没有元素同样代表「有结果」：
-	// 一次任务 0 成功、N 失败时主计数是 0，旧逻辑一条通知都不发。
-	total += listCount(sum["failed"])
+	// 专辑匹配成功/失败、保存失败、下载失败都算「有结果」；failed 明细
+	// 列表的长度由调用方转换到 FailedCount，避免这里再识别历史 map 形态。
+	total := sum.Downloaded + sum.AxisDownloaded + sum.Fixed + sum.Formatted + sum.Tagged + sum.Covers +
+		sum.AlbumResolved + sum.AlbumFailed + sum.SaveFailed + sum.DownloadFailed + sum.FailedCount
 	if status == "done" && total == 0 {
 		return false
 	}
 	return true
-}
-
-// listCount / listFirstReason 读取任务摘要里的失败明细（[]core.Obj 或
-// []interface{}，历史快照两种都出现过）。
-func listCount(v interface{}) int {
-	switch x := v.(type) {
-	case []core.Obj:
-		return len(x)
-	case []interface{}:
-		return len(x)
-	}
-	return 0
-}
-
-func listFirstReason(v interface{}) string {
-	switch x := v.(type) {
-	case []core.Obj:
-		if len(x) > 0 {
-			return strings.TrimSpace(core.Str(x[0]["reason"]))
-		}
-	case []interface{}:
-		if len(x) > 0 {
-			if o, ok := x[0].(core.Obj); ok {
-				return strings.TrimSpace(core.Str(o["reason"]))
-			}
-		}
-	}
-	return ""
 }
 
 func HeaderSafe(s string) string {
@@ -295,9 +292,8 @@ type smtpTarget struct {
 	port       int
 }
 
-func SendEmail(cfg core.Obj, subject, body string) error {
-	n, _ := cfg["notify"].(core.Obj)
-	t := smtpTargetFrom(n)
+func SendEmail(cfg Config, subject, body string) error {
+	t := smtpTargetFrom(cfg.Email)
 	if t.host == "" || MailAddress(t.from) == "" || len(t.to) == 0 {
 		return fmt.Errorf("邮件通知未配置完整（host/from/to）")
 	}
@@ -332,14 +328,15 @@ func SendEmail(cfg core.Obj, subject, body string) error {
 }
 
 // smtpTargetFrom 取邮件配置：收件人按逗号/分号列表拆，头部都做 HeaderSafe。
-func smtpTargetFrom(n core.Obj) *smtpTarget {
+func smtpTargetFrom(e EmailSettings) *smtpTarget {
 	t := &smtpTarget{
-		host:  core.Str(n["email_host"]),
-		user:  core.Str(n["email_user"]),
-		pass:  core.Str(n["email_pass"]),
-		from:  core.Str(n["email_from"]),
-		to:    SplitNotifyList(core.Str(n["email_to"])),
-		tlsOn: true,
+		host:  e.Host,
+		user:  e.User,
+		pass:  e.Pass,
+		from:  e.From,
+		to:    append([]string(nil), e.To...),
+		tlsOn: e.TLS,
+		port:  e.Port,
 	}
 	if t.from == "" {
 		t.from = t.user
@@ -348,10 +345,9 @@ func smtpTargetFrom(n core.Obj) *smtpTarget {
 	for i := range t.to {
 		t.to[i] = HeaderSafe(t.to[i])
 	}
-	if b, ok := n["email_tls"].(bool); ok {
-		t.tlsOn = b
+	if t.port <= 0 || t.port > 65535 {
+		t.port = 465
 	}
-	t.port = portOr(n["email_port"], 465)
 	t.addr = net.JoinHostPort(t.host, fmt.Sprintf("%d", t.port))
 	return t
 }
@@ -445,15 +441,9 @@ func SanitizeWecomError(err error, u *url.URL) error {
 	return errors.New(msg)
 }
 
-func WecomHTTPClient(cfg core.Obj) *http.Client {
-	preferIPv4 := true
-	proxy := ""
-	if n, ok := cfg["net"].(core.Obj); ok {
-		if b, ok := n["prefer_ipv4"].(bool); ok {
-			preferIPv4 = b
-		}
-		proxy = strings.TrimSpace(core.Str(n["proxy"]))
-	}
+func WecomHTTPClient(cfg NetworkSettings) *http.Client {
+	preferIPv4 := cfg.PreferIPv4
+	proxy := strings.TrimSpace(cfg.Proxy)
 	var proxyURL *url.URL
 	if proxy != "" {
 		if !strings.Contains(proxy, "://") {
@@ -501,9 +491,8 @@ func truncateUTF8Bytes(s string, max int) string {
 	return s[:cut] + "…"
 }
 
-func SendWecom(cfg core.Obj, content string) error {
-	n, _ := cfg["notify"].(core.Obj)
-	hook := core.Str(n["wecom_webhook"])
+func SendWecom(cfg Config, content string) error {
+	hook := cfg.Wecom.Webhook
 	if hook == "" {
 		return fmt.Errorf("企业微信 webhook 未配置")
 	}
@@ -514,7 +503,7 @@ func SendWecom(cfg core.Obj, content string) error {
 	// 企业微信 text 的 content 上限是 2048 **字节**，不是字符。按 3500 个字符截断
 	// 时，中文摘要实际有 6000~10000 字节，请求被平台直接拒掉、通知静默失败。
 	content = truncateUTF8Bytes(content, wecomTextMaxBytes)
-	payload := core.Obj{"msgtype": "text", "text": core.Obj{"content": content}}
+	payload := map[string]any{"msgtype": "text", "text": map[string]any{"content": content}}
 	b, _ := json.Marshal(payload)
 	// 通知测试是同步请求，webhook 卡住时不能让接口永久挂起。
 	ctx, cancel := context.WithTimeout(context.Background(), notifyHTTPTimeout)
@@ -525,7 +514,7 @@ func SendWecom(cfg core.Obj, content string) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "MusicLibDoc/"+core.Version)
-	client := WecomHTTPClient(cfg)
+	client := WecomHTTPClient(cfg.Net)
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
@@ -542,41 +531,48 @@ func SendWecom(cfg core.Obj, content string) error {
 	return SanitizeWecomError(ParseWecomResponse(body), u)
 }
 
-func SendNotifyTest(cfg core.Obj, channel string) core.Obj {
-	n, _ := cfg["notify"].(core.Obj)
+func SendNotifyTest(cfg Config, channel string) TestResult {
 	channel = strings.ToLower(strings.TrimSpace(channel))
 	// 明确指定通道时，即使开关没勾也照样测试，方便先验证配置再启用。
-	testEmail := channel == "email" || (channel == "" && core.Truthy(n["email_enabled"]))
-	testWecom := channel == "wecom" || (channel == "" && core.Truthy(n["wecom_enabled"]))
-	out := core.Obj{}
+	testEmail := channel == "email" || (channel == "" && cfg.Notify.EmailEnabled)
+	testWecom := channel == "wecom" || (channel == "" && cfg.Notify.WecomEnabled)
+	var out TestResult
 	body := "【乐库医生】这是一条通知测试消息。\n如果你收到，说明通知配置已经生效。"
 	if testEmail {
 		if err := SendEmail(cfg, "【乐库医生】通知测试", body); err != nil {
-			out["email"] = "失败：" + err.Error()
-			out["email_code"] = "notify_failed"
-			out["email_params"] = core.DetailParams(err)
+			out.Email = "失败：" + err.Error()
+			out.EmailCode = "notify_failed"
+			out.EmailParams = detailParamsJSON(err)
 		} else {
-			out["email"] = "已发送"
-			out["email_code"] = "notify_sent"
+			out.Email = "已发送"
+			out.EmailCode = "notify_sent"
 		}
 	} else if channel == "" {
-		out["email"] = "未启用"
-		out["email_code"] = "notify_disabled"
+		out.Email = "未启用"
+		out.EmailCode = "notify_disabled"
 	}
 	if testWecom {
 		if err := SendWecom(cfg, body); err != nil {
-			out["wecom"] = "失败：" + err.Error()
-			out["wecom_code"] = "notify_failed"
-			out["wecom_params"] = core.DetailParams(err)
+			out.Wecom = "失败：" + err.Error()
+			out.WecomCode = "notify_failed"
+			out.WecomParams = detailParamsJSON(err)
 		} else {
-			out["wecom"] = "已发送"
-			out["wecom_code"] = "notify_sent"
+			out.Wecom = "已发送"
+			out.WecomCode = "notify_sent"
 		}
 	} else if channel == "" {
-		out["wecom"] = "未启用"
-		out["wecom_code"] = "notify_disabled"
+		out.Wecom = "未启用"
+		out.WecomCode = "notify_disabled"
 	}
 	return out
+}
+
+func detailParamsJSON(err error) json.RawMessage {
+	b, mErr := json.Marshal(core.DetailParams(err))
+	if mErr != nil {
+		return nil
+	}
+	return b
 }
 
 func RandomHex(n int) string {

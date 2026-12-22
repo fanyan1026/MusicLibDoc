@@ -34,7 +34,7 @@ func (s *Server) handleDirProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	// 每个根只回传前 200 条失败目录，避免整库只读时 JSON 体积失控；
 	// 真实总数和截断标记一起返回，完整清单走 /api/dirprobe/failed。
-	WriteJSON(w, 200, core.Obj{
+	WriteJSON(w, 200, map[string]any{
 		"results":  results,
 		"at":       at.Format("2006-01-02 15:04:05"),
 		"probed":   !at.IsZero() || len(results) > 0,
@@ -89,7 +89,7 @@ func (s *Server) handleDirProbeRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	started := store.StartDirProbe()
-	WriteJSON(w, 200, core.Obj{"ok": true, "already_running": !started})
+	WriteJSON(w, 200, map[string]any{"ok": true, "already_running": !started})
 }
 
 func (s *Server) handleDirProbeCancel(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +102,7 @@ func (s *Server) handleDirProbeCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store.CancelDirProbe()
-	WriteJSON(w, 200, core.Obj{"ok": true})
+	WriteJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) handleCookieCheck(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +118,7 @@ func (s *Server) handleCookieCheck(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()
 	// 体检平台清单来自注册表：有 Cookie 键的平台都要体检，返回键用平台内部代号
 	// （前端传回来的也是这个键）。新增平台不需要在这里加一行。
-	out := core.Obj{}
+	out := map[string]any{}
 	for _, s := range provider.Sources() {
 		if s.CookieKey == "" {
 			continue
@@ -133,7 +133,7 @@ func (s *Server) handleCookieCheck(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		h, _ := provider.CookieHealthFor(cfg, s.Name, cookie)
-		out[s.Name] = core.Obj{"state": h.State, "message": h.Message, "ts": now,
+		out[s.Name] = map[string]any{"state": h.State, "message": h.Message, "ts": now,
 			"message_code": h.Code, "message_params": h.Params}
 	}
 	WriteJSON(w, 200, out)
@@ -147,14 +147,14 @@ func (s *Server) handleNetprobe(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		conn, err := net.DialTimeout("tcp", h, netProbeDialTimeout)
 		ms := time.Since(start).Milliseconds()
-		cell := core.Obj{"ok": err == nil, "ms": ms}
+		cell := map[string]any{"ok": err == nil, "ms": ms}
 		if err != nil {
 			cell["err"] = err.Error()
 		} else {
 			okCount++
 			_ = conn.Close() // 探测连接已建立，关闭失败不影响连通性结论
 		}
-		rows = append(rows, core.Obj{"host": h, "ipv4": []interface{}{}, "tcp4": cell,
+		rows = append(rows, map[string]any{"host": h, "ipv4": []interface{}{}, "tcp4": cell,
 			"tls4": cell, "tcp6": nil, "http": cell})
 	}
 	verdict := "所有歌词源都连不上，检查 NAS 的出网 / DNS / 代理设置"
@@ -166,8 +166,8 @@ func (s *Server) handleNetprobe(w http.ResponseWriter, r *http.Request) {
 		verdict = fmt.Sprintf("%d/%d 个源可连通，失败的源会在检索时被跳过", okCount, len(hosts))
 		verdictCode = "netprobe_partial"
 	}
-	WriteJSON(w, 200, core.Obj{"rows": rows, "verdict": verdict, "verdict_code": verdictCode,
-		"verdict_params": core.Obj{"ok": okCount, "total": len(hosts)}})
+	WriteJSON(w, 200, map[string]any{"rows": rows, "verdict": verdict, "verdict_code": verdictCode,
+		"verdict_params": map[string]any{"ok": okCount, "total": len(hosts)}})
 }
 
 func (s *Server) handleDiagCover(w http.ResponseWriter, r *http.Request) {
@@ -184,8 +184,8 @@ func (s *Server) handleDiagCover(w http.ResponseWriter, r *http.Request) {
 	diagCoverSamples(w, byAlbum, 15)
 }
 
-func diagCoverTracks() []core.Obj {
-	var tracks []core.Obj
+func diagCoverTracks() []map[string]any {
+	var tracks []map[string]any
 	store.DbRead(func(lib *model.Library) {
 		for _, t := range lib.Tracks {
 			tracks = append(tracks, t.Obj())
@@ -195,7 +195,7 @@ func diagCoverTracks() []core.Obj {
 }
 
 // diagCoverCounts 统计 album_dir / 新老封存字段的覆盖率，定位「字段整批丢失」。
-func diagCoverCounts(w io.Writer, tracks []core.Obj) {
+func diagCoverCounts(w io.Writer, tracks []map[string]any) {
 	var noDir, hasDir, hasEmbeddedPath, hasOldEmbedded int
 	for _, t := range tracks {
 		if core.Str(t["album_dir"]) != "" {
@@ -218,8 +218,8 @@ func diagCoverCounts(w io.Writer, tracks []core.Obj) {
 	fmt.Fprintf(w, "with old cover_embedded: %d\n", hasOldEmbedded)
 }
 
-func diagCoverGroup(tracks []core.Obj) map[string][]core.Obj {
-	byAlbum := map[string][]core.Obj{}
+func diagCoverGroup(tracks []map[string]any) map[string][]map[string]any {
+	byAlbum := map[string][]map[string]any{}
 	for _, t := range tracks {
 		if aid := core.Str(t["album_id"]); aid != "" {
 			byAlbum[aid] = append(byAlbum[aid], t)
@@ -229,7 +229,7 @@ func diagCoverGroup(tracks []core.Obj) map[string][]core.Obj {
 }
 
 // diagCoverSamples 按专辑抽样打印三个封面的来源，limit 控制条数避免刷爆终端。
-func diagCoverSamples(w io.Writer, byAlbum map[string][]core.Obj, limit int) {
+func diagCoverSamples(w io.Writer, byAlbum map[string][]map[string]any, limit int) {
 	n := 0
 	for aid, ts := range byAlbum {
 		if n >= limit {
@@ -240,7 +240,7 @@ func diagCoverSamples(w io.Writer, byAlbum map[string][]core.Obj, limit int) {
 	}
 }
 
-func diagCoverOne(w io.Writer, aid string, ts []core.Obj) {
+func diagCoverOne(w io.Writer, aid string, ts []map[string]any) {
 	first := ts[0]
 	dir := core.Str(first["album_dir"])
 	single := diagCoverIsSingle(first, ts)
@@ -271,7 +271,7 @@ func diagCoverOne(w io.Writer, aid string, ts []core.Obj) {
 }
 
 // diagCoverIsSingle 判断专辑是否按单曲处理：单曲、或只有一条且没有专辑艺人标签。
-func diagCoverIsSingle(first core.Obj, ts []core.Obj) bool {
+func diagCoverIsSingle(first map[string]any, ts []map[string]any) bool {
 	if single, _ := first["is_single"].(bool); single {
 		return true
 	}

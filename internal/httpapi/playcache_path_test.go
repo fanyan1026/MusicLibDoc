@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -33,20 +32,18 @@ func initPlayCacheTest(t *testing.T) string {
 func TestNeedsTranscode(t *testing.T) {
 	cases := []struct {
 		name string
-		info core.Obj
+		info playback.ProbeInfo
 		want bool
 	}{
-		{"没有探测信息", core.Obj{}, false},
-		{"普通 flac", core.Obj{"codec": "flac", "sample_rate": 44100, "bits": 16, "channels": 2}, false},
-		{"高采样率", core.Obj{"codec": "flac", "sample_rate": 384000}, true},
-		{"24bit 以上", core.Obj{"codec": "flac", "bits": 32}, true},
-		{"多声道", core.Obj{"codec": "flac", "channels": 6}, true},
-		{"alac", core.Obj{"codec": "ALAC"}, true},
-		{"ac3", core.Obj{"codec": "ac-3"}, true},
-		{"dsd", core.Obj{"codec": "dsd64"}, true},
-		{"dst", core.Obj{"codec": "dst"}, true},
-		{"字符串数值", core.Obj{"sample_rate": "96000", "bits": "16"}, false},
-		{"非法数值", core.Obj{"sample_rate": "x", "bits": "y"}, false},
+		{"没有探测信息", playback.ProbeInfo{}, false},
+		{"普通 flac", playback.ProbeInfo{Codec: "flac", SampleRate: 44100, Bits: 16, Channels: 2}, false},
+		{"高采样率", playback.ProbeInfo{Codec: "flac", SampleRate: 384000}, true},
+		{"24bit 以上", playback.ProbeInfo{Codec: "flac", Bits: 32}, true},
+		{"多声道", playback.ProbeInfo{Codec: "flac", Channels: 6}, true},
+		{"alac", playback.ProbeInfo{Codec: "ALAC"}, true},
+		{"ac3", playback.ProbeInfo{Codec: "ac-3"}, true},
+		{"dsd", playback.ProbeInfo{Codec: "dsd64"}, true},
+		{"dst", playback.ProbeInfo{Codec: "dst"}, true},
 	}
 	for _, c := range cases {
 		if got := playback.NeedsTranscode(c.info); got != c.want {

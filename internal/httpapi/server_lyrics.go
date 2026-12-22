@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/lyrics"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -28,27 +29,28 @@ func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 	sum := lyrics.Summarize(doc, dur)
 	// 可调区间给前端直接画偏移输入框的上下限，避免前端自己算一套口径。
 	rng := sum.OffsetRange
-	rangeObj := core.Obj{"min_ms": rng.MinMS, "max_ms": rng.MaxMS, "max_known": rng.MaxKnown}
-	WriteJSON(w, 200, core.Obj{"lines": sum.Lines, "plain": sum.Plain, "encoding": sum.Encoding,
+	rangeObj := map[string]any{"min_ms": rng.MinMS, "max_ms": rng.MaxMS, "max_known": rng.MaxKnown}
+	WriteJSON(w, 200, map[string]any{"lines": sum.Lines, "plain": sum.Plain, "encoding": sum.Encoding,
 		"raw": sum.Raw, "bilingual": sum.Bilingual, "meta": sum.Meta,
 		"duration": sum.Duration, "offset_range": rangeObj,
 		"play": lyricsPlayInfo(rec), "track": core.Str(rec["name"])})
 }
 
 // lyricsTrack 取出曲目并校验路径边界与 ACL，返回 false 表示已回写错误响应。
-func (s *Server) lyricsTrack(w http.ResponseWriter, r *http.Request) (core.Obj, bool) {
+func (s *Server) lyricsTrack(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	id := r.URL.Query().Get("track")
-	rec := s.repo().Get(id)
-	if rec == nil {
+	track, found := s.repo().GetTrack(id)
+	if !found {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return nil, false
 	}
+	rec := track.Obj()
 	// 与 1.8.38 app.py 的 _track_or_err 一致：只允许曲库里的音乐目录内文件
-	if !s.repo().LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return nil, false
 	}
-	if !TrackACLAllows(r, rec) {
+	if !TrackACLAllows(r, model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 		return nil, false
 	}
@@ -56,11 +58,19 @@ func (s *Server) lyricsTrack(w http.ResponseWriter, r *http.Request) (core.Obj, 
 }
 
 // lyricsPlayInfo 汇总播放端要的采样信息与是否需要转码/修封面。
-func lyricsPlayInfo(rec core.Obj) core.Obj {
+func lyricsPlayInfo(rec map[string]any) map[string]any {
 	path := core.Str(rec["path"])
 	audio := audioProber.Probe(path)
-	play := core.Obj{"sample_rate": audio["sample_rate"], "bits": audio["bits"],
-		"channels": audio["channels"], "fix": false, "transcode": false}
+	play := map[string]any{"sample_rate": nil, "bits": nil, "channels": nil, "fix": false, "transcode": false}
+	if audio.SampleRate != 0 {
+		play["sample_rate"] = audio.SampleRate
+	}
+	if audio.Bits != 0 {
+		play["bits"] = audio.Bits
+	}
+	if audio.Channels != 0 {
+		play["channels"] = audio.Channels
+	}
 	isFlac := strings.EqualFold(filepath.Ext(path), ".flac")
 	if isFlac && playback.BadPicture(path) {
 		play["fix"] = true
@@ -83,27 +93,28 @@ func lyricsPlayInfo(rec core.Obj) core.Obj {
 
 func (s *Server) handleLrcEdit(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track_id")
-	rec := s.repo().Get(id)
-	if rec == nil {
+	track, found := s.repo().GetTrack(id)
+	if !found {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
-	if !s.repo().LrcPathOK(rec) {
+	rec := track.Obj()
+	if !s.repo().LrcPathOK(model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return
 	}
-	if !TrackACLAllows(r, rec) {
+	if !TrackACLAllows(r, model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 		return
 	}
 	path := core.Str(rec["lrc_path"])
 	doc := lyrics.Read(path)
 	text := doc.Text
-	info := core.Obj{"encoding": doc.Encoding, "needs_convert": doc.NeedsConvert}
+	info := map[string]any{"encoding": doc.Encoding, "needs_convert": doc.NeedsConvert}
 	badLines, samples := lyrics.BadLineStats(text, 20)
 	lines := lyrics.LineCount(text)
-	resp := core.Obj{"track": core.Obj{"name": core.Str(rec["name"])}, "text": text, "path": path,
-		"lrc_info": info, "stats": core.Obj{"lines": lines, "bad_lines": badLines, "bad_samples": samples}}
+	resp := map[string]any{"track": map[string]any{"name": core.Str(rec["name"])}, "text": text, "path": path,
+		"lrc_info": info, "stats": map[string]any{"lines": lines, "bad_lines": badLines, "bad_samples": samples}}
 	if GatewayViewer(r) {
 		delete(resp, "path")
 	}
@@ -121,17 +132,18 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 	if b, ok := body["dry_run"].(bool); ok {
 		dryRun = b
 	}
-	rec := s.repo().Get(id)
-	if rec == nil {
+	track, found := s.repo().GetTrack(id)
+	if !found {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
+	rec := track.Obj()
 	base := core.CopyObj(rec)
-	if !s.repo().LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return
 	}
-	if !TrackACLAllows(r, rec) {
+	if !TrackACLAllows(r, model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 		return
 	}
@@ -143,7 +155,7 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "lyrics_text_empty", "歌词内容为空，已拒绝写入空文件", nil)
 		return
 	}
-	target := lyrics.TargetPath(rec)
+	target := lyrics.TargetPath(model.TrackFromObj(rec))
 	lines := lyrics.LineCount(text)
 	if !dryRun && !s.commitLrcSave(w, rec, base, text, target) {
 		return
@@ -154,13 +166,19 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 		// 会以为文件已经落盘。
 		msg, code = "预检通过，未写盘", "lyrics_dry_run_precheck"
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "message": msg, "message_code": code, "dry_run": dryRun,
+	WriteJSON(w, 200, map[string]any{"ok": true, "message": msg, "message_code": code, "dry_run": dryRun,
 		"lines": lines, "bytes": len([]byte(text)), "path": target})
+}
+
+// lyricRuntimeConfig 从完整配置中抽出歌词复检/落库所需的两项。
+func lyricRuntimeConfig(cfg map[string]any) jobs.LyricConfig {
+	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
+	return jobs.LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
 }
 
 // commitLrcSave 把歌词文本写进 .lrc 并落库。失败时已经回写好错误响应，
 // 返回 false 让调用方直接结束。
-func (s *Server) commitLrcSave(w http.ResponseWriter, rec, base core.Obj, text, target string) bool {
+func (s *Server) commitLrcSave(w http.ResponseWriter, rec, base map[string]any, text, target string) bool {
 	// 同一个 .lrc 被两个请求/任务同时保存时会互相覆盖；写盘 + 复检 + 落库
 	// 全程按目标路径串行，和 writeAudioTagsWithCover 用的是同一把路径锁。
 	unlock := store.LockPath(target)
@@ -171,8 +189,8 @@ func (s *Server) commitLrcSave(w http.ResponseWriter, rec, base core.Obj, text, 
 		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 		return false
 	}
-	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: rec, Base: base, Path: target,
-		Cfg: store.LoadConfig(), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
+	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: model.TrackFromObj(rec), Base: model.TrackFromObj(base), Path: target,
+		Config: lyricRuntimeConfig(store.LoadConfig()), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
 		WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 		return false
 	}
@@ -189,17 +207,18 @@ func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "lyrics_offset_invalid", "offset_ms 必须是 -3600000 到 3600000 之间的整数", nil)
 		return
 	}
-	rec := s.repo().Get(core.Str(body["id"]))
-	if rec == nil {
+	track, found := s.repo().GetTrack(core.Str(body["id"]))
+	if !found {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
+	rec := track.Obj()
 	base := core.CopyObj(rec)
-	if !s.repo().LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return
 	}
-	if !TrackACLAllows(r, rec) {
+	if !TrackACLAllows(r, model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 		return
 	}
@@ -213,7 +232,7 @@ func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	raw, err := os.ReadFile(target) // #nosec G304 G703 -- 前面 TrackLrcPathOK(rec) 已校验歌词路径在授权音乐目录内
 	if err != nil {
-		err = core.NewDetailError("lrc_read_io", err, core.Obj{"path": filepath.Base(target), "detail": err.Error()})
+		err = core.NewDetailError("lrc_read_io", err, map[string]any{"path": filepath.Base(target), "detail": err.Error()})
 		WriteErrC(w, 500, "lyrics_read_failed", "读取歌词失败："+err.Error(), causeDetail(err))
 		return
 	}
@@ -234,8 +253,8 @@ func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 // writeOffsetSaved 回写偏移成功响应；时长未知时附加“上界未校验”提示。
 func writeOffsetSaved(w http.ResponseWriter, check lyrics.OffsetCheck, offsetMS int, text, target string) {
 	offLabel := lyrics.OffsetLabel(offsetMS)
-	resp := core.Obj{"ok": true, "message": "偏移已写入时间戳（" + offLabel + " 秒）",
-		"message_code": "lyrics_offset_saved", "message_params": core.Obj{"offset": offLabel},
+	resp := map[string]any{"ok": true, "message": "偏移已写入时间戳（" + offLabel + " 秒）",
+		"message_code": "lyrics_offset_saved", "message_params": map[string]any{"offset": offLabel},
 		"offset_ms": offsetMS, "folded": true,
 		"lines": lyrics.LineCount(text), "path": target}
 	if !check.UpperKnown {
@@ -256,20 +275,20 @@ func writeOffsetCheckError(w http.ResponseWriter, check lyrics.OffsetCheck, offs
 	minLabel, maxLabel := lyrics.OffsetLabel(check.MinMS), lyrics.OffsetLabel(check.MaxMS)
 	WriteErrC(w, 400, "lyrics_offset_infeasible",
 		fmt.Sprintf("偏移超出可调范围（%s ~ %s）", minLabel, maxLabel),
-		core.Obj{"min": minLabel, "max": maxLabel, "min_ms": check.MinMS, "max_ms": check.MaxMS,
+		map[string]any{"min": minLabel, "max": maxLabel, "min_ms": check.MinMS, "max_ms": check.MaxMS,
 			"max_known": check.UpperKnown, "offset_ms": offsetMS})
 }
 
 // commitLrcOffset 把折算后的时间轴写回文件并落库；失败时已回写错误响应。
-func (s *Server) commitLrcOffset(w http.ResponseWriter, rec, base core.Obj, text, target string) bool {
+func (s *Server) commitLrcOffset(w http.ResponseWriter, rec, base map[string]any, text, target string) bool {
 	// 路径锁由 handleLrcOffset 在读取/折算前持有，覆盖“读-算-写”整段；
 	// 这里不能再锁一次，否则同一 goroutine 会自锁。
 	if err := fix.WriteTextWithBackup(target, text); err != nil {
 		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 		return false
 	}
-	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: rec, Base: base, Path: target,
-		Cfg: store.LoadConfig(), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
+	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: model.TrackFromObj(rec), Base: model.TrackFromObj(base), Path: target,
+		Config: lyricRuntimeConfig(store.LoadConfig()), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
 		WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 		return false
 	}
@@ -278,22 +297,23 @@ func (s *Server) commitLrcOffset(w http.ResponseWriter, rec, base core.Obj, text
 
 func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("track_id")
-	rec := s.repo().Get(id)
-	if rec == nil {
+	track, found := s.repo().GetTrack(id)
+	if !found {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
-	if !s.repo().LrcPathOK(rec) {
+	rec := track.Obj()
+	if !s.repo().LrcPathOK(model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
 		return
 	}
-	if !TrackACLAllows(r, rec) {
+	if !TrackACLAllows(r, model.TrackFromObj(rec)) {
 		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 		return
 	}
 	doc := lyrics.Read(core.Str(rec["lrc_path"]))
-	WriteJSON(w, 200, core.Obj{"track": core.Obj{"name": core.Str(rec["name"]), "title": core.Str(rec["title"])},
-		"lrc": doc.Text, "lrc_info": core.Obj{"encoding": doc.Encoding, "needs_convert": doc.NeedsConvert}})
+	WriteJSON(w, 200, map[string]any{"track": map[string]any{"name": core.Str(rec["name"]), "title": core.Str(rec["title"])},
+		"lrc": doc.Text, "lrc_info": map[string]any{"encoding": doc.Encoding, "needs_convert": doc.NeedsConvert}})
 }
 
 // registerLyricRoutes routes: 候选检索/写入、试听预览与歌词编辑。

@@ -2,8 +2,6 @@ package intake
 
 import (
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestEntryNotePartsPersist(t *testing.T) {
@@ -34,7 +32,7 @@ func TestEntryNotePartsPersist(t *testing.T) {
 
 	msg := "路径已改：a.flac"
 	if hit, err := reopened.RepathedParts(e.ID, "lib/x/a.flac", nil, msg,
-		[]NotePart{{Text: msg, Code: "intake_note_repathed", Params: core.Obj{"name": "a.flac"}}}); !hit || err != nil {
+		[]NotePart{{Text: msg, Code: "intake_note_repathed", Params: map[string]any{"name": "a.flac"}}}); !hit || err != nil {
 		t.Fatalf("repathed hit=%v err=%v", hit, err)
 	}
 	got, _ = reopened.FindByID(e.ID)

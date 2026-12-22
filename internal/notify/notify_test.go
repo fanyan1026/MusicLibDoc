@@ -6,13 +6,11 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestSendNotifyTestReturnsCodes(t *testing.T) {
-	out := SendNotifyTest(core.Obj{}, "")
-	if out["email_code"] != "notify_disabled" || out["wecom_code"] != "notify_disabled" {
+	out := SendNotifyTest(ConfigFrom(map[string]any{}), "")
+	if out.EmailCode != "notify_disabled" || out.WecomCode != "notify_disabled" {
 		t.Fatalf("未启用时应返回稳定状态码：%#v", out)
 	}
 }
@@ -37,22 +35,22 @@ func TestPlainAuthInsecure(t *testing.T) {
 func TestNotifyGate(t *testing.T) {
 	cases := []struct {
 		name   string
-		n      core.Obj
+		n      NotifySettings
 		status string
 		kind   string
-		sum    core.Obj
+		sum    JobSummary
 		want   bool
 	}{
-		{"dry-run 不发", core.Obj{"on_download": true}, "done", "download", core.Obj{"dry_run": true, "downloaded": 1}, false},
-		{"下载无结果不发", core.Obj{"on_download": true}, "done", "download", core.Obj{}, false},
-		{"下载有结果发", core.Obj{"on_download": true}, "done", "download", core.Obj{"downloaded": 1}, true},
-		{"下载开关关不发", core.Obj{}, "done", "download", core.Obj{"downloaded": 1}, false},
-		{"出错勾选要发", core.Obj{"on_error": true}, "error", "download", core.Obj{"error": "boom"}, true},
-		{"出错没勾不发", core.Obj{}, "error", "download", core.Obj{}, false},
-		{"自动开关关不发", core.Obj{}, "done", "auto", core.Obj{"fixed": 1}, false},
-		{"专辑匹配成功算结果", core.Obj{"on_auto": true}, "done", "auto", core.Obj{"album_resolved": 1}, true},
-		{"专辑全部未匹配也要发", core.Obj{"on_auto": true}, "done", "auto", core.Obj{"album_failed": 3}, true},
-		{"曲库保存全失败也要发", core.Obj{"on_auto": true}, "done", "auto", core.Obj{"save_failed": 5}, true},
+		{"dry-run 不发", NotifySettings{OnDownload: true}, "done", "download", JobSummary{DryRun: true, Downloaded: 1}, false},
+		{"下载无结果不发", NotifySettings{OnDownload: true}, "done", "download", JobSummary{}, false},
+		{"下载有结果发", NotifySettings{OnDownload: true}, "done", "download", JobSummary{Downloaded: 1}, true},
+		{"下载开关关不发", NotifySettings{}, "done", "download", JobSummary{Downloaded: 1}, false},
+		{"出错勾选要发", NotifySettings{OnError: true}, "error", "download", JobSummary{Error: "boom"}, true},
+		{"出错没勾不发", NotifySettings{}, "error", "download", JobSummary{}, false},
+		{"自动开关关不发", NotifySettings{}, "done", "auto", JobSummary{Fixed: 1}, false},
+		{"专辑匹配成功算结果", NotifySettings{OnAuto: true}, "done", "auto", JobSummary{AlbumResolved: 1}, true},
+		{"专辑全部未匹配也要发", NotifySettings{OnAuto: true}, "done", "auto", JobSummary{AlbumFailed: 3}, true},
+		{"曲库保存全失败也要发", NotifySettings{OnAuto: true}, "done", "auto", JobSummary{SaveFailed: 5}, true},
 	}
 	for _, c := range cases {
 		if got := NotifyGate(c.n, c.status, c.kind, c.sum); got != c.want {
@@ -62,8 +60,8 @@ func TestNotifyGate(t *testing.T) {
 }
 
 func TestJobBodyShowsAlbumAndSaveFailures(t *testing.T) {
-	body := JobBody("全自动刮削", "done", core.Obj{
-		"scope": "全部曲目", "album_failed": 3, "save_failed": 5, "tagged": 2,
+	body := JobBody("全自动刮削", "done", JobSummary{
+		Scope: "全部曲目", AlbumFailed: 3, SaveFailed: 5, Tagged: 2,
 	})
 	for _, want := range []string{"0 张成功，3 张未匹配", "曲库保存失败：5 首", "标签：2 首"} {
 		if !strings.Contains(body, want) {
@@ -71,7 +69,7 @@ func TestJobBodyShowsAlbumAndSaveFailures(t *testing.T) {
 		}
 	}
 	// 只失败、主计数全 0 的任务也必须能组成「有内容」的正文，不能是空表。
-	onlyFail := JobBody("全自动刮削", "done", core.Obj{"album_failed": 4})
+	onlyFail := JobBody("全自动刮削", "done", JobSummary{AlbumFailed: 4})
 	if !strings.Contains(onlyFail, "4 张未匹配") {
 		t.Fatalf("全失败任务正文丢了失败计数：\n%s", onlyFail)
 	}
@@ -167,13 +165,11 @@ func TestRandomHex(t *testing.T) {
 
 // 一次下载任务 0 成功、N 失败时必须发通知，正文要带失败数与首个原因。
 func TestNotifyGateAllFailedDownload(t *testing.T) {
-	n := core.Obj{"on_download": true}
-	sum := core.Obj{
-		"downloaded": 0,
-		"failed": []core.Obj{
-			{"id": "t1", "reason": "平台取词失败（网络/风控），可重试：timeout"},
-			{"id": "t2", "reason": "没有匹配够好的候选"},
-		},
+	n := NotifySettings{OnDownload: true}
+	sum := JobSummary{
+		Downloaded:         0,
+		FailedCount:        2,
+		FirstFailureReason: "平台取词失败（网络/风控），可重试：timeout",
 	}
 	if !NotifyGate(n, "done", "download", sum) {
 		t.Fatal("全部失败的任务应当发通知")
@@ -189,8 +185,8 @@ func TestNotifyGateAllFailedDownload(t *testing.T) {
 
 // 自动整理用 download_failed 计数，同样要计入通知门槛与正文。
 func TestNotifyGateAutoDownloadFailed(t *testing.T) {
-	n := core.Obj{"on_auto": true}
-	sum := core.Obj{"download_failed": 3}
+	n := NotifySettings{OnAuto: true}
+	sum := JobSummary{DownloadFailed: 3}
 	if !NotifyGate(n, "done", "auto", sum) {
 		t.Fatal("自动整理全部下载失败也应当发通知")
 	}

@@ -9,7 +9,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
-	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -21,39 +21,39 @@ import (
 // 这里改为秒回任务 ID，长耗时操作放后台队列，前端轮询进度。
 // resolveLiveItem 把匹配结果压成前端卡片需要的字段。完整 meta 里还有
 // songs/songs_meta/alternatives 等大字段，不能塞进每秒轮询的任务快照。
-func resolveLiveItem(albumID string, meta core.Obj) core.Obj {
+func resolveLiveItem(albumID string, meta map[string]any) model.LiveItem {
 	songs := 0
 	switch v := meta["songs"].(type) {
 	case []interface{}:
 		songs = len(v)
-	case []core.Obj:
+	case []map[string]any:
 		songs = len(v)
 	}
 	state := core.Str(meta["state"])
 	if state == "" {
 		state = "auto"
 	}
-	return core.Obj{
-		"album_id":      albumID,
-		"name":          core.Str(meta["name"]),
-		"state":         state,
-		"source":        core.Str(meta["source"]),
-		"platform_id":   core.Str(meta["id"]),
-		"year":          core.NumOr(meta["year"], 0),
-		"tracks_total":  core.NumOr(meta["tracks_total"], 0),
-		"songs_total":   songs,
-		"manual":        meta["manual"] == true,
-		"ambiguous":     meta["ambiguous"] == true,
-		"version_count": core.NumOr(meta["version_count"], 0),
-		"version_diff":  core.NumOr(meta["version_diff"], 0),
+	return model.LiveItem{
+		AlbumID:      albumID,
+		Name:         core.Str(meta["name"]),
+		State:        state,
+		Source:       core.Str(meta["source"]),
+		PlatformID:   core.Str(meta["id"]),
+		Year:         core.NumOr(meta["year"], 0),
+		TracksTotal:  core.NumOr(meta["tracks_total"], 0),
+		SongsTotal:   songs,
+		Manual:       meta["manual"] == true,
+		Ambiguous:    meta["ambiguous"] == true,
+		VersionCount: core.NumOr(meta["version_count"], 0),
+		VersionDiff:  core.NumOr(meta["version_diff"], 0),
 	}
 }
 
-func (m *Manager) StartResolve(req core.Obj, title string) *Job {
+func (m *Manager) StartResolve(req ResolveRequest, title string) *Job {
 	j := m.NewJob(core.OrDefault(title, "自动匹配专辑"), "resolve")
-	j.Request = core.CloneObj(req)
-	ids := parseStringList(req["album_ids"])
-	force, _ := req["force"].(bool)
+	j.Request = req.rawRequest()
+	ids := req.AlbumIDs
+	force := req.Force
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
@@ -64,22 +64,22 @@ func (m *Manager) StartResolve(req core.Obj, title string) *Job {
 		matched, failed, failedItems := albummeta.ResolveAlbumsEx(cfg, ids, force,
 			func(done, total int) {
 				j.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
-					"lyrics_album_match_progress", core.Obj{"done": done, "total": total})
+					"lyrics_album_match_progress", map[string]any{"done": done, "total": total})
 			},
 			func() bool { return j.Cancelled() },
-			func(albumID string, meta core.Obj) {
+			func(albumID string, meta map[string]any) {
 				j.AddLiveItem(resolveLiveItem(albumID, meta))
 			})
 		j.Tick(len(ids), "")
 		if j.Cancelled() {
-			j.SetSummary(core.Obj{"matched": len(matched), "failed": len(failed), "cancelled": true})
+			j.SetSummary(map[string]any{"matched": len(matched), "failed": len(failed), "cancelled": true})
 			j.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
 			j.SetStatus("cancelled")
 			return
 		}
 		j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)),
-			"resolve_result", core.Obj{"ok": len(matched), "bad": len(failed)})
-		j.SetSummary(core.Obj{"matched": len(matched), "failed": len(failed),
+			"resolve_result", map[string]any{"ok": len(matched), "bad": len(failed)})
+		j.SetSummary(map[string]any{"matched": len(matched), "failed": len(failed),
 			"items": matched, "failed_detail": failed, "failed_detail_items": failedItems})
 		j.SetStatus("done")
 	})
@@ -95,16 +95,18 @@ const metaJobQueueCap = 8
 // 原先 /api/candidates 在一次请求里串行检索三个平台、再逐条拉歌词正文，
 // 候选多时会被飞牛网关超时掐断（504）。任务化后接口秒回，网络请求绑定
 // 任务 ctx，可取消、不占网关连接。
-func (m *Manager) StartCandidates(req core.Obj, title string) *Job {
+func (m *Manager) StartCandidates(req CandidatesRequest, title string) *Job {
 	j := m.NewJob(core.OrDefault(title, "检索歌词候选"), "candidates")
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
-		res, err := albummeta.CandidatesPayload(cfg, req)
+		res, err := albummeta.CandidatesPayload(cfg, albummeta.CandidateQuery{
+			TrackID: req.TrackID, Title: req.Title, Artist: req.Artist, Album: req.Album, Sources: req.Sources,
+		})
 		if err != nil {
 			params := core.DetailParams(err)
 			j.SetStageC("失败", err.Error(), "candidates_error", params)
-			j.SetSummary(core.Obj{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
+			j.SetSummary(map[string]any{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
 			j.LogP("error", err.Error(), "candidates_error", params)
 			j.SetStatus("error")
 			return
@@ -143,13 +145,13 @@ func (m *Manager) StartArtistAliases() *Job {
 
 // StartAlbumVersions 把「专辑版本查询」任务化：albumVersionsPy 串行搜索多个
 // 平台并拉专辑详情，平台慢时同样会触发网关 504。
-func (m *Manager) StartAlbumVersions(req core.Obj, title string) *Job {
+func (m *Manager) StartAlbumVersions(req AlbumVersionsRequest, title string) *Job {
 	j := m.NewJob(core.OrDefault(title, "查询专辑版本"), "album_versions")
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
-		res := albummeta.AlbumVersionsForAPI(cfg, core.Str(req["album_id"]), core.Str(req["album_name"]),
-			core.Str(req["artist"]), core.Str(req["platforms"]))
+		res := albummeta.AlbumVersionsForAPI(cfg, req.AlbumID, req.AlbumName,
+			req.Artist, req.Platforms)
 		j.SetSummary(res)
 		j.SetStatus("done")
 	})
@@ -157,10 +159,10 @@ func (m *Manager) StartAlbumVersions(req core.Obj, title string) *Job {
 
 // StartAlbumPreview 把「整张专辑下载预览」任务化：逐首检索平台歌词并生成
 // 差异，曲目多时同步请求会超时。
-func (m *Manager) StartAlbumPreview(req core.Obj, title string) *Job {
+func (m *Manager) StartAlbumPreview(req AlbumPreviewRequest, title string) *Job {
 	j := m.NewJob(core.OrDefault(title, "生成整张专辑预览"), "album_preview")
-	albumID := core.Str(req["album_id"])
-	forceAll, _ := req["force_all"].(bool)
+	albumID := req.AlbumID
+	forceAll := req.ForceAll
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		cfg, doneCfg := jobConfig(j)
 		defer doneCfg()
@@ -168,16 +170,14 @@ func (m *Manager) StartAlbumPreview(req core.Obj, title string) *Job {
 		if err != nil {
 			params := core.DetailParams(err)
 			j.SetStageC("失败", err.Error(), "album_preview_error", params)
-			j.SetSummary(core.Obj{"error": err.Error(), "error_code": "album_preview_error", "error_params": params})
+			j.SetSummary(map[string]any{"error": err.Error(), "error_code": "album_preview_error", "error_params": params})
 			j.LogP("error", err.Error(), "album_preview_error", params)
 			j.SetStatus("error")
 			return
 		}
-		if n, ok := core.NumOr(res["tracks"], 0), true; ok {
-			j.SetTotal(int(n))
-			j.Tick(int(n), "")
-		}
-		j.SetSummary(res)
+		j.SetTotal(res.Tracks)
+		j.Tick(res.Tracks, "")
+		j.SetSummary(previewSummary(res))
 		j.SetStatus("done")
 	})
 }
@@ -185,28 +185,28 @@ func (m *Manager) StartAlbumPreview(req core.Obj, title string) *Job {
 // verifyRun 是一次歌词核对的执行状态：目标列表、计数与待保存批次。
 type verifyRun struct {
 	j        *Job
-	req      core.Obj
 	albumIDs []string
 	ids      []string
 	hadIDs   bool
 	targets  []string
-	cfg      core.Obj
+	cfg      map[string]any
 	full     bool
 
 	good, warn, wrong, unknown int
 	reused, skippedOld         int
 	skippedNoLRC, saveFailed   int
 
-	pending     []core.Obj
-	pendingBase []core.Obj
+	pending     []model.Track
+	pendingBase []model.Track
 }
 
-func (m *Manager) StartVerify(req core.Obj, title string) *Job {
+func (m *Manager) StartVerify(req VerifyRequest, title string) *Job {
 	j := m.NewJob(core.OrDefault(title, "核对歌词内容"), "verify")
-	r := &verifyRun{j: j, req: req,
-		albumIDs: parseStringList(req["album_ids"]),
-		ids:      parseStringList(req["ids"]),
-		hadIDs:   req["ids"] != nil,
+	r := &verifyRun{j: j,
+		albumIDs: req.AlbumIDs,
+		ids:      req.IDs,
+		hadIDs:   req.HasIDs,
+		full:     req.Full,
 	}
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
 		r.run()
@@ -222,9 +222,6 @@ func (r *verifyRun) run() {
 	cfg, doneCfg := jobConfig(r.j)
 	defer doneCfg()
 	r.cfg = cfg
-	if b, ok := r.req["full"].(bool); ok {
-		r.full = b
-	}
 	// 核对结论也只批量落盘一次；取消时先保存已经核对完的曲目。
 	defer r.flushPending()
 	for i, id := range r.targets {
@@ -248,21 +245,21 @@ func (r *verifyRun) resolveTargets() bool {
 		if len(targets) == 0 {
 			// 与下载一致：显式给了专辑却找不到曲目，直接报错，不回退全库。
 			r.j.SetStageC("失败", "选中的专辑没有曲目，已停止，不会回退全库", "selection_album_empty", nil)
-			r.j.SetSummary(core.Obj{"error": "album_ids 没有对应曲目", "album_ids": r.albumIDs})
+			r.j.SetSummary(map[string]any{"error": "album_ids 没有对应曲目", "album_ids": r.albumIDs})
 			r.j.SetStatus("error")
 			return false
 		}
 	}
 	if len(targets) == 0 && r.hadIDs {
 		r.j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止，不会回退全库", "selection_tracks_missing", nil)
-		r.j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
+		r.j.SetSummary(map[string]any{"error": "ids 没有对应曲目"})
 		r.j.SetStatus("error")
 		return false
 	}
 	if len(targets) == 0 && !scopeByAlbum {
-		for _, t := range r.j.tracks().List() {
-			if core.Str(t["lrc_path"]) != "" {
-				targets = append(targets, core.Str(t["id"]))
+		for _, t := range r.j.tracks().ListTracks() {
+			if t.LrcPath != "" {
+				targets = append(targets, t.ID)
 			}
 		}
 	}
@@ -272,11 +269,12 @@ func (r *verifyRun) resolveTargets() bool {
 
 // verifyOne 核对一首：缺记录/无歌词/纯音乐/可复用结论都跳过，其余走 checkTrack。
 func (r *verifyRun) verifyOne(i int, id string) {
-	rec := r.j.tracks().Get(id)
-	if rec == nil {
+	track, found := r.j.tracks().GetTrack(id)
+	if !found {
 		r.j.Tick(i+1, id)
 		return
 	}
+	rec := track.Obj()
 	name := core.Str(rec["name"])
 	// 核对只处理有 .lrc 的曲目；没有歌词直接跳过，不产生 unknown 洪水。
 	if core.Str(rec["lrc_path"]) == "" {
@@ -291,7 +289,7 @@ func (r *verifyRun) verifyOne(i int, id string) {
 		return
 	}
 	// 增量：歌词没改、规则版本相同、上次已有结论 → 直接跳过
-	if b, ok := rec["verify"].(core.Obj); ok && !r.full && verifyReusable(rec, b) {
+	if b, ok := rec["verify"].(map[string]any); ok && !r.full && verifyReusable(rec, b) {
 		// 复用上轮结论：算「跳过」，不能累加 ok/warn/wrong，
 		// 否则 this_run 会把没发起网络核对的曲目也算进去。
 		r.reused++
@@ -312,15 +310,15 @@ func (r *verifyRun) verifyOne(i int, id string) {
 		}
 	}
 	r.applyResult(rec, res)
-	r.pending = append(r.pending, rec)
-	r.pendingBase = append(r.pendingBase, base)
+	r.pending = append(r.pending, model.TrackFromObj(rec))
+	r.pendingBase = append(r.pendingBase, model.TrackFromObj(base))
 	if detail := core.Str(res["detail"]); i%5 == 0 && detail != "" {
-		r.j.LogP("info", name+"："+detail, "verify_item", core.Obj{"name": name, "detail": detail})
+		r.j.LogP("info", name+"："+detail, "verify_item", map[string]any{"name": name, "detail": detail})
 	}
 }
 
 // verifyReusable 判断上次结论能否直接复用（歌词没改且规则版本一致）。
-func verifyReusable(rec, v core.Obj) bool {
+func verifyReusable(rec, v map[string]any) bool {
 	st := core.Str(v["status"])
 	if !scan.SameSig(v["sig"], fix.FileSig(core.Str(rec["lrc_path"]))) || core.Str(v["rules"]) != scan.RulesVer {
 		return false
@@ -329,7 +327,7 @@ func verifyReusable(rec, v core.Obj) bool {
 }
 
 // applyResult 累计状态并把结论写回记录的问题列表与 verify 字段。
-func (r *verifyRun) applyResult(rec, res core.Obj) {
+func (r *verifyRun) applyResult(rec, res map[string]any) {
 	status := core.Str(res["status"])
 	switch status {
 	case "wrong":
@@ -349,12 +347,12 @@ func (r *verifyRun) applyResult(rec, res core.Obj) {
 			level = "medium"
 		}
 		scan.AddIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
-			core.Obj{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
+			map[string]any{"reason": "content", "sim": mathRound(core.NumOr(res["sim"], 0), 3),
 				"source": core.Str(res["source"])})
 	} else {
 		scan.RecomputeStatus(rec)
 	}
-	rec["verify"] = core.Obj{"status": status, "sim": mathRound(core.NumOr(res["sim"], 0), 3),
+	rec["verify"] = map[string]any{"status": status, "sim": mathRound(core.NumOr(res["sim"], 0), 3),
 		"source": core.Str(res["source"]), "detail": detail, "at": time.Now().Unix(),
 		"rules": scan.RulesVer, "sig": fix.FileSig(core.Str(rec["lrc_path"]))}
 }
@@ -364,10 +362,10 @@ func (r *verifyRun) flushPending() {
 	if len(r.pending) == 0 {
 		return
 	}
-	if err := r.j.tracks().SaveBatch(r.pending, r.pendingBase); err != nil {
+	if err := saveTracks(r.j.tracks(), r.pending, r.pendingBase); err != nil {
 		r.saveFailed += len(r.pending)
 		r.j.LogP("error", fmt.Sprintf("核对结果：%d 首曲库保存失败：%s", len(r.pending), err.Error()),
-			"verify_save_failed", core.Obj{"n": len(r.pending), "detail": err.Error()})
+			"verify_save_failed", map[string]any{"n": len(r.pending), "detail": err.Error()})
 	}
 	r.pending = nil
 	r.pendingBase = nil
@@ -379,12 +377,12 @@ func (r *verifyRun) finish() {
 	r.summarize(false)
 	r.j.SetStageC("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
 		r.good, r.warn, r.wrong, r.unknown, r.skippedNoLRC), "lyrics_verify_done",
-		core.Obj{"good": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown, "skipped": r.skippedNoLRC})
+		map[string]any{"good": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown, "skipped": r.skippedNoLRC})
 	r.j.SetStatus("done")
 }
 
 func (r *verifyRun) summarize(cancelled bool) {
-	s := core.Obj{"ok": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown,
+	s := map[string]any{"ok": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown,
 		"this_run": r.good + r.warn + r.wrong + r.unknown, "count": r.wrong, "skipped": r.skippedOld,
 		"reused":        r.reused,
 		"skipped_count": r.skippedOld, "skipped_no_lrc": r.skippedNoLRC, "save_failed": r.saveFailed,
@@ -395,36 +393,12 @@ func (r *verifyRun) summarize(cancelled bool) {
 	r.j.SetSummary(s)
 }
 
-// PickLyricCandidate 定位用户选中的候选：前端带回正文时不再检索第二次
-// （平台限流时原实现会 404 / 任务失败）；否则按 source+id / source+title 匹配。
-func PickLyricCandidate(rec, cfg, choice core.Obj) (*core.Candidate, bool) {
-	src := core.Str(choice["source"])
-	cid := core.Str(choice["id"])
-	if text := core.Str(choice["text"]); text != "" {
-		return &core.Candidate{Source: src, ID: cid, Text: text}, true
-	}
-	cands := provider.SearchAll(rec, cfg, 5)
-	for i := range cands {
-		if cands[i].Source == src && cands[i].ID == cid {
-			return &cands[i], true
-		}
-	}
-	if title := core.Str(choice["title"]); title != "" {
-		for i := range cands {
-			if cands[i].Source == src && cands[i].Title == title {
-				return &cands[i], true
-			}
-		}
-	}
-	return nil, false
-}
-
 // TrackIDsInAlbum 取该专辑下所有曲目 id，用于整张补歌词等任务。
 func (m *Manager) TrackIDsInAlbum(albumID string) []string {
 	var ids []string
-	m.repo().Each(func(t core.Obj) {
-		if core.Str(t["album_id"]) == albumID {
-			ids = append(ids, core.Str(t["id"]))
+	m.repo().Each(func(t model.Track) {
+		if t.AlbumID == albumID {
+			ids = append(ids, t.ID)
 		}
 	})
 	return ids

@@ -26,7 +26,7 @@ func TestCoverFromEmbeddedRewritesEmptyCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetTrack("t1", Obj{"id": "t1"})
+		ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestCoverFromEmbeddedPersistsExistingCacheRef(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetTrack("t2", Obj{"id": "t2"})
+		ch.SetTrack("t2", model.TrackFromObj(map[string]any{"id": "t2"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 			if err := os.WriteFile(path, data, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			ch.SetTrack(id, Obj{"id": id})
+			ch.SetTrack(id, model.TrackFromObj(map[string]any{"id": id}))
 			tracks = append(tracks, Obj{"id": id, "cover_embedded": data})
 		}
 	}); err != nil {
@@ -212,7 +212,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetTrack("m1", Obj{"id": "m1"})
+		ch.SetTrack("m1", model.TrackFromObj(map[string]any{"id": "m1"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	manualHash := "abcdef0123456789"
 	manualPath := "/data/covers/obj/" + manualHash + ".jpg"
 	if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
-		ch.SetTrack("m1", Obj{"id": "m1", "cover_embedded_path": manualPath, "cover_hash": manualHash})
+		ch.SetTrack("m1", model.TrackFromObj(map[string]any{"id": "m1", "cover_embedded_path": manualPath, "cover_hash": manualHash}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	batch2 := newLegacyCoverRefBatch()
 	defer batch2.release()
 	if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
-		ch.SetTrack("m1", Obj{"id": "m1"})
+		ch.SetTrack("m1", model.TrackFromObj(map[string]any{"id": "m1"}))
 	}); err != nil {
 		t.Fatal(err)
 	}

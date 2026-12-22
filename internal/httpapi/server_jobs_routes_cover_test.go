@@ -15,7 +15,7 @@ import (
 )
 
 // waitJobFinished 轮询 /api/job 直到任务收尾，避免把后台任务留给后面的用例。
-func waitJobFinished(t *testing.T, id string) core.Obj {
+func waitJobFinished(t *testing.T, id string) map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
@@ -188,16 +188,16 @@ func TestFixRoutesRejectWithoutScope(t *testing.T) {
 	}
 	body := waitJobFinished(t, core.Str(decodeBody(t, rec)["id"]))
 	// 勾选的曲目都不在库里：只报跳过，绝不能回退成全库修复。
-	params, _ := body["message_params"].(core.Obj)
+	params, _ := body["message_params"].(map[string]any)
 	if core.Str(body["message_code"]) != "fix_precheck_done" || core.NumOr(params["applied"], -1) != 0 {
 		t.Fatalf("勾选曲目不在库里时应只报跳过：%v", body)
 	}
-	sum, _ := body["summary"].(core.Obj)
+	sum, _ := body["summary"].(map[string]any)
 	skipped, _ := sum["skipped"].([]interface{})
 	if len(skipped) != 1 {
 		t.Fatalf("应逐条说明跳过的曲目：%v", sum)
 	}
-	if item, _ := skipped[0].(core.Obj); core.Str(item["reason_code"]) != "track_not_in_library" {
+	if item, _ := skipped[0].(map[string]any); core.Str(item["reason_code"]) != "track_not_in_library" {
 		t.Fatalf("跳过原因应为 track_not_in_library：%v", skipped[0])
 	}
 
@@ -237,7 +237,7 @@ func TestAutoAndVerifyRejections(t *testing.T) {
 	}
 	body := waitJobFinished(t, core.Str(decodeBody(t, rec)["id"]))
 	// 没有范围时核对什么也不做（不会默默回退全库），并如实回 0 首。
-	sum, _ := body["summary"].(core.Obj)
+	sum, _ := body["summary"].(map[string]any)
 	if core.Str(body["status"]) != "done" || core.NumOr(sum["this_run"], -1) != 0 {
 		t.Fatalf("没有范围时核对应不处理任何曲目：%v", body)
 	}

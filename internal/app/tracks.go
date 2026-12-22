@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -23,40 +24,46 @@ var ErrUnsupportedFlag = errors.New("unsupported flag")
 // ErrTrackNotFound 表示曲目不存在（可能还没扫描）。
 var ErrTrackNotFound = errors.New("track not found")
 
+// FlagBatchParams 是批量标记回显文案的占位参数。
+type FlagBatchParams struct {
+	N       int `json:"n"`
+	Skipped int `json:"skipped"`
+}
+
 // FlagBatch 批量标记的结果：成功/跳过的明细与回显文案。
 type FlagBatch struct {
 	Tracks  []interface{}
 	Skipped []interface{}
 	Msg     string
 	Code    string
-	Params  core.Obj
+	Params  FlagBatchParams
 }
 
 // FlagTrack 改单首曲目的标记。ok=false 时 code/msg/params 说明为什么拒绝
 // （例如「不能标记纯音乐」），err 只表示落盘失败。
-func (s *Service) FlagTrack(id, flag string, val, dryRun bool) (rec core.Obj, code, msg string, params core.Obj, ok bool, err error) {
-	rec = s.repo().Get(id)
-	if rec == nil {
-		return nil, "", "", nil, false, ErrTrackNotFound
+func (s *Service) FlagTrack(id, flag string, val, dryRun bool) (rec model.Track, code, msg string, params fix.FlagParams, ok bool, err error) {
+	track, found := s.repo().GetTrack(id)
+	if !found {
+		return model.Track{}, "", "", fix.FlagParams{}, false, ErrTrackNotFound
 	}
+	raw := track.Obj()
 	// 带读取基线落盘：标记只改 flags/manual 相关字段，后台任务在这期间
 	// 写入的 lrc_path、标签、核对结论不能被整条记录覆盖。
-	base := core.CopyObj(rec)
-	ok, code, msg, params = fix.SetFlag(rec, flag, val, dryRun)
+	ok, code, msg, params = fix.SetFlag(raw, flag, val, dryRun)
 	if !ok {
-		return nil, code, msg, params, false, nil
+		return model.Track{}, code, msg, params, false, nil
 	}
 	// 历史脏数据：旧版本可能把清空的 issues 存成 JSON null，这里无论取消还是
 	// 标记都归一成 []，既修复库里的脏数据，也保证返回前端的记录不会让
 	// t.issues.length 抛「Cannot read properties of null」。
-	scan.SetIssues(rec, scan.IssueList(rec))
+	scan.SetIssues(raw, scan.IssueList(raw))
 	if !dryRun {
-		if err := s.repo().SaveBatch([]core.Obj{rec}, []core.Obj{base}); err != nil {
-			return nil, "", "", nil, false, err
+		if err := s.repo().SaveTracks([]model.Track{model.TrackFromObj(raw)}, []model.Track{track}); err != nil {
+			return model.Track{}, "", "", fix.FlagParams{}, false, err
 		}
 		s.InvalidateLibrary()
 	}
-	return rec, code, msg, params, true, nil
+	return model.TrackFromObj(raw), code, msg, params, true, nil
 }
 
 // FlagTracks 批量改标记。flag 必须是 instrumental/perfect/notbilingual/clear
@@ -70,27 +77,27 @@ func (s *Service) FlagTracks(ids []string, flag string, val, dryRun bool) (FlagB
 	tracks, skipped, updated, bases := applyFlagBatch(s.repo(), ids, flag, val, dryRun)
 	if len(updated) > 0 && !dryRun {
 		// 一次落盘；带读取基线，避免覆盖并发任务刚写入的其它字段。
-		if err := s.repo().SaveBatch(updated, bases); err != nil {
+		if err := s.repo().SaveTracks(updated, bases); err != nil {
 			return FlagBatch{}, err
 		}
 		s.InvalidateLibrary()
 	}
 	msg, code := flagBatchMessage(flag, len(tracks), len(skipped))
 	return FlagBatch{Tracks: tracks, Skipped: skipped, Msg: msg, Code: code,
-		Params: core.Obj{"n": len(tracks), "skipped": len(skipped)}}, nil
+		Params: FlagBatchParams{N: len(tracks), Skipped: len(skipped)}}, nil
 }
 
 // applyFlagBatch 逐条改标记，返回成功与跳过的明细以及待落盘记录和读取基线。
-func applyFlagBatch(repo library.TrackRepository, ids []string, flag string, val, dryRun bool) (tracks, skipped []interface{}, updated, updatedBases []core.Obj) {
+func applyFlagBatch(repo library.TrackRepository, ids []string, flag string, val, dryRun bool) (tracks, skipped []interface{}, updated, updatedBases []model.Track) {
 	tracks = []interface{}{}
 	skipped = []interface{}{}
 	for _, id := range ids {
-		rec := repo.Get(id)
-		if rec == nil {
-			skipped = append(skipped, core.Obj{"id": id, "reason": "曲目不存在（可能还没扫描）", "reason_code": "track_not_found"})
+		baseTrack, found := repo.GetTrack(id)
+		if !found {
+			skipped = append(skipped, map[string]any{"id": id, "reason": "曲目不存在（可能还没扫描）", "reason_code": "track_not_found"})
 			continue
 		}
-		base := core.CopyObj(rec)
+		rec := baseTrack.Obj()
 		if flag == "clear" {
 			// 与 1.8.38 批量「取消标记」一致：三种人工标记一起撤销
 			for _, n := range []string{"instrumental", "perfect", "notbilingual"} {
@@ -100,18 +107,18 @@ func applyFlagBatch(repo library.TrackRepository, ids []string, flag string, val
 				fix.SetFlag(rec, n, false, dryRun)
 			}
 			scan.SetIssues(rec, scan.IssueList(rec)) // 归一历史 null issues
-			updated = append(updated, rec)
-			updatedBases = append(updatedBases, base)
+			updated = append(updated, model.TrackFromObj(rec))
+			updatedBases = append(updatedBases, baseTrack)
 			tracks = append(tracks, rec)
 			continue
 		}
 		if ok, code, msg, params := fix.SetFlag(rec, flag, val, dryRun); ok {
 			scan.SetIssues(rec, scan.IssueList(rec)) // 同单曲入口：归一历史 null issues
-			updated = append(updated, rec)
-			updatedBases = append(updatedBases, base)
+			updated = append(updated, model.TrackFromObj(rec))
+			updatedBases = append(updatedBases, baseTrack)
 			tracks = append(tracks, rec)
 		} else {
-			skipped = append(skipped, core.Obj{"id": id, "name": core.Str(rec["name"]), "reason": msg, "reason_code": code,
+			skipped = append(skipped, map[string]any{"id": id, "name": core.Str(rec["name"]), "reason": msg, "reason_code": code,
 				"reason_params": params})
 		}
 	}

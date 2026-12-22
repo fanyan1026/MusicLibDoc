@@ -2,7 +2,9 @@ package store
 
 // 歌手分组的内置别名开关必须能落盘：显式关闭后不能被默认 true 盖回去。
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestSanitizeKeepsArtistAliasSeedSwitch(t *testing.T) {
 	out := SanitizeConfigPatch(Obj{"artist_alias_seed": false})

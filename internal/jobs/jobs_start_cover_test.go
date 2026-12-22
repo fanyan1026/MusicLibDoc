@@ -19,8 +19,8 @@ import (
 func wireAlbumMeta(t *testing.T) {
 	t.Helper()
 	oldList, oldByID, oldLogf := albummeta.TrackList, albummeta.TrackByID, albummeta.Logf
-	albummeta.TrackList = func() []core.Obj { return nil }
-	albummeta.TrackByID = func(string) core.Obj { return nil }
+	albummeta.TrackList = func() []map[string]any { return nil }
+	albummeta.TrackByID = func(string) map[string]any { return nil }
 	albummeta.Logf = func(string, string) {}
 	t.Cleanup(func() {
 		albummeta.TrackList, albummeta.TrackByID, albummeta.Logf = oldList, oldByID, oldLogf
@@ -95,9 +95,12 @@ func TestStartResolveEmptyLibrary(t *testing.T) {
 	wireAlbumMeta(t)
 
 	// 曲库里没有任何曲目：不匹配、不报错，正常收尾
-	j := Default.StartResolve(core.Obj{"album_ids": []interface{}{"不存在的专辑"}}, "")
+	j := Default.StartResolve(ResolveRequest{AlbumIDs: []string{"不存在的专辑"}}, "")
 	if j == nil {
 		t.Fatal("应启动匹配任务")
+	}
+	if got := parseStringList(j.Request["album_ids"]); len(got) != 1 || got[0] != "不存在的专辑" {
+		t.Fatalf("任务应保存可重试的 album_ids：%#v", j.Request)
 	}
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("空曲库应正常结束，实际 %q", status)
@@ -113,7 +116,7 @@ func TestStartCandidatesMissingTrack(t *testing.T) {
 	wireAlbumMeta(t)
 	wireAlbumMeta(t)
 
-	j := Default.StartCandidates(core.Obj{"track_id": "不在曲库"}, "")
+	j := Default.StartCandidates(CandidatesRequest{TrackID: "不在曲库"}, "")
 	if j == nil {
 		t.Fatal("应启动候选检索任务")
 	}
@@ -134,7 +137,7 @@ func TestStartAlbumVersionsMissingAlbum(t *testing.T) {
 	wireAlbumMeta(t)
 	wireAlbumMeta(t)
 
-	j := Default.StartAlbumVersions(core.Obj{"album_id": "不在曲库", "album_name": "某专辑"}, "")
+	j := Default.StartAlbumVersions(AlbumVersionsRequest{AlbumID: "不在曲库", AlbumName: "某专辑"}, "")
 	if j == nil {
 		t.Fatal("应启动版本查询任务")
 	}

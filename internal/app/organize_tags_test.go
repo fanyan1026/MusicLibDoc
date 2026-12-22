@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -12,7 +11,7 @@ func TestOrganizeTagBatchValidation(t *testing.T) {
 	if _, _, fail := OrganizeTagBatchList(nil); fail == nil {
 		t.Fatal("空 srcs 应失败")
 	}
-	if _, fail := OrganizeTagBatchFrom(core.Obj{}); fail == nil || fail.Code != "organize_tags_empty" {
+	if _, fail := OrganizeTagBatchFrom(OrganizeTagBatchInput{}); fail == nil || fail.Code != "organize_tags_empty" {
 		t.Fatalf("空标签应失败：%#v", fail)
 	}
 	if _, fail := OrganizeTagBatchCover("不是 base64"); fail == nil || fail.Code != "cover_invalid_base64" {
@@ -44,7 +43,7 @@ func TestOrganizeTagBatchWithInbox(t *testing.T) {
 	store.InitPathsForTest()
 	inbox := t.TempDir()
 	cfg := store.LoadConfig()
-	cfg["organize"] = core.Obj{"inbox": inbox}
+	cfg["organize"] = map[string]any{"inbox": inbox}
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +51,7 @@ func TestOrganizeTagBatchWithInbox(t *testing.T) {
 	if fail != nil || gotInbox != inbox || len(srcs) != 2 {
 		t.Fatalf("批量列表不对：%q %v %v", gotInbox, srcs, fail)
 	}
-	tb, fail := OrganizeTagBatchFrom(core.Obj{"album": "新专辑"})
+	tb, fail := OrganizeTagBatchFrom(OrganizeTagBatchInput{Album: "新专辑"})
 	if fail != nil || tb.Updates["album"] != "新专辑" {
 		t.Fatalf("批量标签不对：%#v %v", tb, fail)
 	}

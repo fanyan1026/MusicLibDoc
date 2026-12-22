@@ -151,7 +151,7 @@ func legacyCoverRef(t Obj, path string) bool {
 		}
 		next["cover_embedded_path"] = path
 		next["cover_hash"] = CoverHashOfPath(path)
-		ch.SetTrack(id, next)
+		ch.SetTrack(id, model.TrackFromObj(next))
 	})
 	return err == nil && found
 }
@@ -192,7 +192,7 @@ func (b *legacyCoverRefBatch) flush() {
 			}
 			next["cover_embedded_path"] = path
 			next["cover_hash"] = CoverHashOfPath(path)
-			ch.SetTrack(id, next)
+			ch.SetTrack(id, model.TrackFromObj(next))
 		}
 	})
 	if err != nil {

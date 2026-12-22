@@ -1,12 +1,14 @@
 package jobs
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -17,8 +19,8 @@ func newTestJob() *Job {
 		Kind:    "scan",
 		Status:  "queued",
 		Started: time.Now(),
-		Logs:    []core.Obj{},
-		Summary: core.Obj{},
+		Logs:    []model.JobLog{},
+		Summary: map[string]any{},
 	}
 }
 
@@ -34,29 +36,83 @@ func TestScanSnapshotExposesFullFlag(t *testing.T) {
 	if full == nil {
 		t.Fatal("空闲时应当能启动扫描")
 	}
-	if v, ok := full.Snapshot()["full"]; !ok || v != true {
-		t.Fatalf("全量扫描的快照应带 full=true，实际 %#v", full.Snapshot()["full"])
+	if snap := full.Snapshot(); snap.Full == nil || !*snap.Full {
+		t.Fatalf("全量扫描的快照应带 full=true，实际 %#v", snap.Full)
 	}
 	waitJobEnd(t, full)
 	freeScanSlot(t)
-	if v, ok := full.Snapshot()["full"]; !ok || v != true {
-		t.Fatalf("任务结束后仍应保留 full=true，实际 %#v", full.Snapshot()["full"])
+	if snap := full.Snapshot(); snap.Full == nil || !*snap.Full {
+		t.Fatalf("任务结束后仍应保留 full=true，实际 %#v", snap.Full)
 	}
 
 	inc := Default.StartScan(false, "", "std")
 	if inc == nil {
 		t.Fatal("空闲时应当能启动增量扫描")
 	}
-	if v, ok := inc.Snapshot()["full"]; !ok || v != false {
-		t.Fatalf("增量扫描的快照应带 full=false，实际 %#v", inc.Snapshot()["full"])
+	if snap := inc.Snapshot(); snap.Full == nil || *snap.Full {
+		t.Fatalf("增量扫描的快照应带 full=false，实际 %#v", snap.Full)
 	}
 	waitJobEnd(t, inc)
 	freeScanSlot(t)
 
 	// 非扫描任务不应带 full，避免前端误判为可续扫。
-	fixJob := &Job{ID: "j3", Kind: "fix", Status: "done", Request: core.Obj{"full": true}, Logs: []core.Obj{}, Summary: core.Obj{}}
-	if _, ok := fixJob.Snapshot()["full"]; ok {
+	fixJob := &Job{ID: "j3", Kind: "fix", Status: "done", Request: map[string]any{"full": true}, Logs: []model.JobLog{}, Summary: map[string]any{}}
+	if fixJob.Snapshot().Full != nil {
 		t.Fatal("非扫描任务不应带 full")
+	}
+}
+
+// 类型化快照必须保持旧 JSON 协议的字段名、可选字段与空数组形态；
+// 特别是 full=false 与 queue_pos=0 不能被 omitempty 吞掉。
+func TestJobSnapshotJSONProtocol(t *testing.T) {
+	j := newTestJob()
+	j.SetStageC("扫描", "正在匹配 3 首歌词", "lyrics_match_start", map[string]any{"n": 3})
+	j.SetSummary(map[string]any{"scope": "全部曲目"})
+	snap := j.Snapshot()
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("序列化快照失败：%v", err)
+	}
+	var body map[string]interface{}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("反序列化快照失败：%v", err)
+	}
+	for _, k := range []string{
+		"id", "title", "kind", "status", "stage", "progress", "total", "elapsed",
+		"message", "logs", "summary", "live_items", "events", "event_seq",
+		"message_code", "message_params", "queue_pos", "full",
+	} {
+		if _, ok := body[k]; !ok {
+			t.Fatalf("快照缺少协议字段 %s：%s", k, raw)
+		}
+	}
+	if body["full"] != false || body["queue_pos"] != float64(0) {
+		t.Fatalf("full=false / queue_pos=0 应保留：%s", raw)
+	}
+	for _, k := range []string{"logs", "live_items", "events"} {
+		if list, ok := body[k].([]interface{}); !ok || len(list) != 0 {
+			t.Fatalf("%s 空数组形态不对：%s", k, raw)
+		}
+	}
+	j.Summary["scope"] = "被改"
+	if core.Str(snap.Summary["scope"]) != "全部曲目" {
+		t.Fatalf("快照摘要必须深拷贝：%v", snap.Summary)
+	}
+
+	plain := (&Job{ID: "f1", Kind: "fix", Status: "done", Started: time.Now(),
+		Logs: []model.JobLog{}, Summary: model.NoteParams{}}).Snapshot()
+	raw, err = json.Marshal(plain)
+	if err != nil {
+		t.Fatalf("序列化普通任务失败：%v", err)
+	}
+	body = nil
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("反序列化普通任务失败：%v", err)
+	}
+	for _, k := range []string{"queue_pos", "full", "message_params", "title_params"} {
+		if _, ok := body[k]; ok {
+			t.Fatalf("非队列/扫描任务不应带 %s：%s", k, raw)
+		}
 	}
 }
 
@@ -66,13 +122,13 @@ func TestJobProgressSnapshot(t *testing.T) {
 	j.Tick(4, "处理中")
 	j.SetStage("scan", "扫描目录")
 	snap := j.Snapshot()
-	if snap["total"] != 10 || snap["progress"] != 4 {
+	if snap.Total != 10 || snap.Progress != 4 {
 		t.Fatalf("进度快照不对：%#v", snap)
 	}
-	if snap["stage"] != "scan" || snap["message"] != "扫描目录" {
+	if snap.Stage != "scan" || snap.Message != "扫描目录" {
 		t.Fatalf("阶段/消息不对：%#v", snap)
 	}
-	if _, ok := snap["queue_pos"]; !ok {
+	if snap.QueuePos == nil {
 		t.Fatal("queued 任务快照应带 queue_pos")
 	}
 	if j.GetStatus() != "queued" {
@@ -85,40 +141,38 @@ func TestJobProgressSnapshot(t *testing.T) {
 func TestJobTickCarriesMessageCode(t *testing.T) {
 	j := newTestJob()
 	j.TickC(3, "正在匹配平台专辑（3/10）", "lyrics_album_match_progress",
-		core.Obj{"done": 3, "total": 10})
+		map[string]any{"done": 3, "total": 10})
 	snap := j.Snapshot()
-	if snap["message_code"] != "lyrics_album_match_progress" {
+	if snap.MessageCode != "lyrics_album_match_progress" {
 		t.Fatalf("TickC 未带 message_code：%#v", snap)
 	}
-	params, _ := snap["message_params"].(core.Obj)
-	if int(core.NumOr(params["done"], 0)) != 3 {
+	if int(core.NumOr(snap.MessageParams["done"], 0)) != 3 {
 		t.Fatalf("TickC 未带参数：%#v", snap)
 	}
 	j.Tick(4, "下一首.flac")
 	snap = j.Snapshot()
-	if _, ok := snap["message_code"]; ok {
+	if snap.MessageCode != "" || snap.MessageParams != nil {
 		t.Fatalf("Tick 应清掉上一轮的 message_code：%#v", snap)
 	}
 }
 
 // 动态任务标题要带稳定标题码，前端才能把「自动刮削（N 首）」翻成英文。
 func TestJobTitleCodeSnapshot(t *testing.T) {
-	j := newJobC("自动刮削（3 首）", "auto", "auto_scrape_job", core.Obj{"n": 3})
+	j := newJobC("自动刮削（3 首）", "auto", "auto_scrape_job", map[string]any{"n": 3})
 	snap := j.Snapshot()
-	if snap["title"] != "自动刮削（3 首）" {
+	if snap.Title != "自动刮削（3 首）" {
 		t.Fatalf("中文兜底标题丢了：%#v", snap)
 	}
-	if snap["title_code"] != "auto_scrape_job" {
+	if snap.TitleCode != "auto_scrape_job" {
 		t.Fatalf("title_code 未进快照：%#v", snap)
 	}
-	params, _ := snap["title_params"].(core.Obj)
-	if int(core.NumOr(params["n"], 0)) != 3 {
+	if int(core.NumOr(snap.TitleParams["n"], 0)) != 3 {
 		t.Fatalf("title_params 未进快照：%#v", snap)
 	}
 
 	// 没有标题码的静态标题不应凭空多出字段，前端继续按中文原文查表。
 	plain := newTestJob().Snapshot()
-	if _, ok := plain["title_code"]; ok {
+	if plain.TitleCode != "" || plain.TitleParams != nil {
 		t.Fatalf("静态标题不应带 title_code：%#v", plain)
 	}
 }
@@ -129,22 +183,22 @@ func TestTickScanProgressRouting(t *testing.T) {
 	j := newTestJob()
 	tickScanProgress(j, 0, scan.Progress{
 		Text: "已发现 2 个音频 / 1 个歌词", Code: "scan_discovered",
-		Params: core.Obj{"n": 2, "lrc": 1},
+		Params: map[string]any{"n": 2, "lrc": 1},
 	})
 	snap := j.Snapshot()
-	if snap["message_code"] != "scan_discovered" {
+	if snap.MessageCode != "scan_discovered" {
 		t.Fatalf("带 code 的进度未走 TickC：%#v", snap)
 	}
-	if params, _ := snap["message_params"].(core.Obj); int(core.NumOr(params["lrc"], 0)) != 1 {
+	if int(core.NumOr(snap.MessageParams["lrc"], 0)) != 1 {
 		t.Fatalf("进度参数丢失：%#v", snap)
 	}
 
 	tickScanProgress(j, 1, scan.Progress{Text: "周杰伦 - 晴天.flac"})
 	snap = j.Snapshot()
-	if snap["message"] != "周杰伦 - 晴天.flac" {
+	if snap.Message != "周杰伦 - 晴天.flac" {
 		t.Fatalf("逐文件进度文案不对：%#v", snap)
 	}
-	if _, ok := snap["message_code"]; ok {
+	if snap.MessageCode != "" {
 		t.Fatalf("逐文件进度应清掉 message_code：%#v", snap)
 	}
 }
@@ -253,9 +307,9 @@ func TestBigramsAndSimilarity(t *testing.T) {
 }
 
 func TestRenamedScopeIDs(t *testing.T) {
-	recs := []core.Obj{
-		{"prev_id": "old1", "id": "new1"},
-		{"prev_id": "old2", "id": ""},
+	recs := []model.Track{
+		{ID: "new1", Extra: map[string]any{"prev_id": "old1"}},
+		{ID: "", Extra: map[string]any{"prev_id": "old2"}},
 	}
 	got := renamedScopeIDs([]string{"old1", "old2", "keep"}, recs)
 	want := []string{"new1", "old2", "keep"}
@@ -265,7 +319,7 @@ func TestRenamedScopeIDs(t *testing.T) {
 }
 
 func TestCompletedAutoIDs(t *testing.T) {
-	j := &Job{Started: time.Now(), Summary: core.Obj{"scope_ids": []interface{}{"a", "b"}}}
+	j := &Job{Started: time.Now(), Summary: map[string]any{"scope_ids": []interface{}{"a", "b"}}}
 	if got := completedAutoIDs(j, []string{"fallback"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Fatalf("应优先读任务 summary：%v", got)
 	}
@@ -284,18 +338,17 @@ func TestShortPaths(t *testing.T) {
 
 func TestSnapshotCarriesMessageCode(t *testing.T) {
 	j := newTestJob()
-	j.SetStageC("扫描", "正在匹配 3 首歌词…", "lyrics_match_start", core.Obj{"n": 3})
+	j.SetStageC("扫描", "正在匹配 3 首歌词…", "lyrics_match_start", map[string]any{"n": 3})
 	snap := j.Snapshot()
-	if snap["message_code"] != "lyrics_match_start" {
-		t.Fatalf("message_code=%v", snap["message_code"])
+	if snap.MessageCode != "lyrics_match_start" {
+		t.Fatalf("message_code=%v", snap.MessageCode)
 	}
-	params, ok := snap["message_params"].(map[string]interface{})
-	if !ok || core.NumOr(params["n"], 0) != 3 {
-		t.Fatalf("message_params=%#v", snap["message_params"])
+	if core.NumOr(snap.MessageParams["n"], 0) != 3 {
+		t.Fatalf("message_params=%#v", snap.MessageParams)
 	}
 	j.SetStage("完成", "扫描已取消，曲库未改动")
 	snap = j.Snapshot()
-	if _, ok := snap["message_code"]; ok {
+	if snap.MessageCode != "" {
 		t.Fatalf("固定消息不应带旧 code: %#v", snap)
 	}
 }
@@ -304,38 +357,37 @@ func TestLogCCarriesCode(t *testing.T) {
 	j := newTestJob()
 	j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
 	last := j.Logs[len(j.Logs)-1]
-	if last["log_code"] != "scan_cancelled" || last["m"] != "扫描已取消，曲库未改动" {
+	if last.LogCode != "scan_cancelled" || last.M != "扫描已取消，曲库未改动" {
 		t.Fatalf("log entry=%#v", last)
 	}
 	j.Logf("info", "扫描已取消，曲库未改动")
 	last = j.Logs[len(j.Logs)-1]
-	if _, ok := last["log_code"]; ok {
-		t.Fatalf("Logf 不应带 log_code: %#v", last)
+	if last.LogCode != "" || last.LogParams != nil {
+		t.Fatalf("Logf 不应带 log_code/log_params: %#v", last)
 	}
-	j.LogP("error", "下载结果：3 首曲库保存失败：磁盘已满", "lyrics_save_failed", core.Obj{"n": 3, "detail": "磁盘已满"})
+	j.LogP("error", "下载结果：3 首曲库保存失败：磁盘已满", "lyrics_save_failed", map[string]any{"n": 3, "detail": "磁盘已满"})
 	last = j.Logs[len(j.Logs)-1]
-	params, ok := last["log_params"].(core.Obj)
-	if last["log_code"] != "lyrics_save_failed" || !ok || core.NumOr(params["n"], 0) != 3 {
+	if last.LogCode != "lyrics_save_failed" || last.LogParams == nil || core.NumOr(last.LogParams["n"], 0) != 3 {
 		t.Fatalf("LogP entry=%#v", last)
 	}
 }
 
 func TestSetStageCAddsInternalDetailCode(t *testing.T) {
 	j := newTestJob()
-	params := core.Obj{"detail": "磁盘已满"}
+	params := map[string]any{"detail": "磁盘已满"}
 	j.SetStageC("失败", "保存失败：磁盘已满", "scan_save_failed", params)
 	snap := j.Snapshot()
-	got, ok := snap["message_params"].(core.Obj)
-	if !ok || got["detail_code"] != core.InternalDetailCode {
-		t.Fatalf("message_params = %#v", snap["message_params"])
+	got := snap.MessageParams
+	if got["detail_code"] != core.InternalDetailCode {
+		t.Fatalf("message_params = %#v", snap.MessageParams)
 	}
 	if _, ok := params["detail_code"]; ok {
 		t.Fatalf("SetStageC 不应修改调用方 map：%#v", params)
 	}
 
-	j.SetStageC("失败", "写入失败", "lyrics_write_failed", core.Obj{"detail": "x", "detail_code": "lrc_write_io"})
-	got, ok = j.Snapshot()["message_params"].(core.Obj)
-	if !ok || got["detail_code"] != "lrc_write_io" {
+	j.SetStageC("失败", "写入失败", "lyrics_write_failed", map[string]any{"detail": "x", "detail_code": "lrc_write_io"})
+	got = j.Snapshot().MessageParams
+	if got["detail_code"] != "lrc_write_io" {
 		t.Fatalf("已有明细码不应被覆盖：%#v", got)
 	}
 }
@@ -343,31 +395,28 @@ func TestSetStageCAddsInternalDetailCode(t *testing.T) {
 func TestJobErrorAndWarnDetailsGetInternalCode(t *testing.T) {
 	for _, level := range []string{"error", "warn"} {
 		j := newTestJob()
-		j.LogP(level, "磁盘已满", "operation_failed", core.Obj{"detail": "磁盘已满"})
+		j.LogP(level, "磁盘已满", "operation_failed", map[string]any{"detail": "磁盘已满"})
 		last := j.Logs[len(j.Logs)-1]
-		params, ok := last["log_params"].(core.Obj)
-		if !ok || params["detail_code"] != core.InternalDetailCode {
+		if last.LogParams == nil || last.LogParams["detail_code"] != core.InternalDetailCode {
 			t.Fatalf("%s 日志未补明细码：%#v", level, last)
 		}
 	}
 	j := newTestJob()
-	j.LogP("error", "写入失败", "lyrics_write_failed", core.Obj{"detail": "x", "detail_code": "lrc_write_io"})
+	j.LogP("error", "写入失败", "lyrics_write_failed", map[string]any{"detail": "x", "detail_code": "lrc_write_io"})
 	last := j.Logs[len(j.Logs)-1]
-	params, ok := last["log_params"].(core.Obj)
-	if !ok || params["detail_code"] != "lrc_write_io" {
+	if last.LogParams == nil || last.LogParams["detail_code"] != "lrc_write_io" {
 		t.Fatalf("日志已有明细码不应被覆盖：%#v", last)
 	}
 }
 
 func TestJobInfoDetailDoesNotBecomeInternalError(t *testing.T) {
 	j := newTestJob()
-	j.LogP("info", "Song：纯音乐", "verify_item", core.Obj{"name": "Song", "detail": "纯音乐"})
+	j.LogP("info", "Song：纯音乐", "verify_item", map[string]any{"name": "Song", "detail": "纯音乐"})
 	last := j.Logs[len(j.Logs)-1]
-	params, ok := last["log_params"].(core.Obj)
-	if !ok || params["detail"] != "纯音乐" {
+	if last.LogParams == nil || last.LogParams["detail"] != "纯音乐" {
 		t.Fatalf("info 日志参数丢失：%#v", last)
 	}
-	if _, exists := params["detail_code"]; exists {
+	if _, exists := last.LogParams["detail_code"]; exists {
 		t.Fatalf("正常 info detail 不应变成内部错误：%#v", last)
 	}
 }

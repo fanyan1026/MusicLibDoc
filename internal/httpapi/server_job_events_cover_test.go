@@ -17,11 +17,11 @@ func TestJobSnapshotEventsAndIncremental(t *testing.T) {
 	// 任务是 queued 状态直接登记在 Default 里的：用例结束前取消掉，
 	// 避免它留在任务列表里影响其它用例。
 	t.Cleanup(func() { j.RequestCancel() })
-	j.EmitEvent(jobs.EventStage, "scan_done", "扫描完成", core.Obj{"tracks": 2})
-	j.EmitItem(jobs.EventFailed, core.Obj{
+	j.EmitEvent(jobs.EventStage, "scan_done", "扫描完成", map[string]any{"tracks": 2})
+	j.EmitItem(jobs.EventFailed, map[string]any{
 		"id": "t1", "name": "第一首", "reason_code": "platform_lyrics_failed", "reason": "取词失败",
 	})
-	j.EmitItem(jobs.EventDone, core.Obj{"id": "t2", "name": "第二首"})
+	j.EmitItem(jobs.EventDone, map[string]any{"id": "t2", "name": "第二首"})
 
 	rec := serveAdmin(t, http.MethodGet, "/api/job?id="+j.ID, "")
 	if rec.Code != http.StatusOK {
@@ -61,15 +61,15 @@ func TestJobSnapshotEventsAndIncremental(t *testing.T) {
 	}
 }
 
-// eventList 把响应里的 events 统一成 core.Obj 列表，省掉每处类型断言。
-func eventList(t *testing.T, body core.Obj) []core.Obj {
+// eventList 把响应里的 events 统一成 map[string]any 列表，省掉每处类型断言。
+func eventList(t *testing.T, body map[string]any) []map[string]any {
 	t.Helper()
 	raw, _ := body["events"].([]interface{})
-	out := make([]core.Obj, 0, len(raw))
+	out := make([]map[string]any, 0, len(raw))
 	for _, item := range raw {
 		m, _ := item.(map[string]interface{})
 		if m != nil {
-			out = append(out, core.Obj(m))
+			out = append(out, map[string]any(m))
 		}
 	}
 	return out

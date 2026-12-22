@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -28,6 +29,29 @@ func newID() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	return time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b[:])
+}
+
+// IntegrityConfig 是入库完整性校验的配置开关；Verify 为 nil 时按默认开启处理。
+type IntegrityConfig struct {
+	Verify     *bool
+	FFmpegPath string
+}
+
+// IntegrityParams 是完整性判定原因的可本地化参数；空字段不输出。
+type IntegrityParams struct {
+	Detail   string `json:"detail,omitempty"`
+	Declared string `json:"declared,omitempty"`
+	Actual   string `json:"actual,omitempty"`
+	Expected string `json:"expected,omitempty"`
+}
+
+// IntegrityPayload 是接口错误体里的完整性明细：原文、稳定码与具体参数。
+type IntegrityPayload struct {
+	Detail     string `json:"detail"`
+	DetailCode string `json:"detail_code,omitempty"`
+	Declared   string `json:"declared,omitempty"`
+	Actual     string `json:"actual,omitempty"`
+	Expected   string `json:"expected,omitempty"`
 }
 
 // 来源。
@@ -72,9 +96,9 @@ const maxEntries = 1200
 
 // NotePart 是账本备注的结构化片段；Text 始终保留中文兜底。
 type NotePart struct {
-	Text   string   `json:"text"`
-	Code   string   `json:"code,omitempty"`
-	Params core.Obj `json:"params,omitempty"`
+	Text   string           `json:"text"`
+	Code   string           `json:"code,omitempty"`
+	Params model.NoteParams `json:"params,omitempty"`
 }
 
 // Entry 是一条入库记录。
@@ -128,7 +152,7 @@ func (l *Ledger) load() error {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
-		return core.NewDetailError("intake_read_failed", err, core.Obj{"detail": err.Error()})
+		return core.NewDetailError("intake_read_failed", err, map[string]any{"detail": err.Error()})
 	}
 	var doc struct {
 		Entries []Entry `json:"entries"`
@@ -138,7 +162,7 @@ func (l *Ledger) load() error {
 		// 否则后续保存会直接覆盖损坏原文件，原始数据无法再恢复。
 		bak := l.path() + ".corrupt-" + newID()
 		if rerr := os.Rename(l.path(), bak); rerr != nil {
-			return core.NewDetailError("intake_corrupt_backup_failed", rerr, core.Obj{"detail": rerr.Error()})
+			return core.NewDetailError("intake_corrupt_backup_failed", rerr, map[string]any{"detail": rerr.Error()})
 		}
 		return nil
 	}
@@ -152,7 +176,7 @@ func (l *Ledger) saveLocked() error {
 		return nil
 	}
 	if err := os.MkdirAll(l.dir, 0o755); err != nil { // #nosec G301 -- 账本目录沿用音乐库权限
-		return core.NewDetailError("intake_dir_create_failed", err, core.Obj{"detail": err.Error()})
+		return core.NewDetailError("intake_dir_create_failed", err, map[string]any{"detail": err.Error()})
 	}
 	if len(l.entries) > maxEntries {
 		l.entries = trimEntries(l.entries)
@@ -162,12 +186,12 @@ func (l *Ledger) saveLocked() error {
 	}{Entries: l.entries}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return core.NewDetailError("intake_marshal_failed", err, core.Obj{"detail": err.Error()})
+		return core.NewDetailError("intake_marshal_failed", err, map[string]any{"detail": err.Error()})
 	}
 	// AtomicWriteMode 负责唯一临时文件、文件 fsync、close、保留属主、rename
 	// 和目录 fsync，避免固定 .tmp 名竞争与掉电后留下空账本。
 	if err := store.AtomicWriteMode(l.path(), string(raw), 0o644); err != nil {
-		return core.NewDetailError("intake_write_failed", err, core.Obj{"detail": err.Error()})
+		return core.NewDetailError("intake_write_failed", err, map[string]any{"detail": err.Error()})
 	}
 	return nil
 }
@@ -346,7 +370,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 		}
 		e.Dst = newPath
 		e.Note = note
-		e.NoteParts = []NotePart{{Text: note, Code: "intake_note_relocated", Params: core.Obj{"name": filepath.Base(newPath)}}}
+		e.NoteParts = []NotePart{{Text: note, Code: "intake_note_relocated", Params: map[string]any{"name": filepath.Base(newPath)}}}
 		hit = true
 	}
 	if !hit {

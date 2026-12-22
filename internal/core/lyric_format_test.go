@@ -45,7 +45,7 @@ func TestFoldLRCOffsetKeepsMetaOrderAndPrecision(t *testing.T) {
 }
 
 func TestFinalizeLyricTextZhAndMeta(t *testing.T) {
-	track := core.Obj{"title": "測試", "artist": "歌手", "album": "專輯"}
+	track := map[string]any{"title": "測試", "artist": "歌手", "album": "專輯"}
 	in := "[ti:旧标题]\n[00:01.00]這是繁體歌詞\n"
 	out := core.FinalizeLyricText(track, in, core.LyricWriteOptions{Zh: "t2s", Bi: "std", FillMeta: true})
 	if strings.Contains(out, "這是") {
@@ -57,7 +57,7 @@ func TestFinalizeLyricTextZhAndMeta(t *testing.T) {
 }
 
 func TestFinalizeBilingualMerge(t *testing.T) {
-	track := core.Obj{"title": "Song", "artist": "Artist", "album": "Album"}
+	track := map[string]any{"title": "Song", "artist": "Artist", "album": "Album"}
 	in := "[00:01.00]Hello\n[00:01.00]你好世界\n[00:02.00]World\n[00:02.00]美丽世界\n"
 	out := core.FinalizeLyricText(track, in, core.LyricWriteOptions{Zh: "off", Bi: "merge", FillMeta: false})
 	if !strings.Contains(out, "Hello / 你好世界") || !strings.Contains(out, "World / 美丽世界") {
@@ -69,7 +69,7 @@ func TestFinalizeBilingualMerge(t *testing.T) {
 }
 
 func TestFinalizeBilingualInter(t *testing.T) {
-	track := core.Obj{"title": "Song", "artist": "Artist", "album": "Album"}
+	track := map[string]any{"title": "Song", "artist": "Artist", "album": "Album"}
 	in := "[00:01.00]Hello\n[00:01.00]你好世界\n"
 	out := core.FinalizeLyricText(track, in, core.LyricWriteOptions{Zh: "off", Bi: "inter", FillMeta: false})
 	if !strings.Contains(out, "[00:01.00]Hello\n[00:01.00]你好世界") {
@@ -78,7 +78,7 @@ func TestFinalizeBilingualInter(t *testing.T) {
 }
 
 func TestFinalizeBilingualStdKeepsText(t *testing.T) {
-	track := core.Obj{"title": "Song", "artist": "Artist", "album": "Album"}
+	track := map[string]any{"title": "Song", "artist": "Artist", "album": "Album"}
 	in := "[00:01.00]你好 / Hello\n"
 	out := core.FinalizeLyricText(track, in, core.LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: false})
 	if !strings.Contains(out, "你好 / Hello") {
@@ -129,7 +129,7 @@ func TestEffectiveLyricTextReplacesTimelineOnlySync(t *testing.T) {
 			if got := core.HasEffectiveLyricText(tt.text); got != tt.want {
 				t.Fatalf("HasEffectiveLyricText = %v，应为 %v", got, tt.want)
 			}
-			if got := core.AnalyzeLyric(tt.text, core.Obj{}, 0).Sync; got != tt.want {
+			if got := core.AnalyzeLyric(tt.text, map[string]any{}, 0).Sync; got != tt.want {
 				t.Fatalf("analyzeLyric.Sync = %v，应为 %v", got, tt.want)
 			}
 		})
@@ -137,7 +137,7 @@ func TestEffectiveLyricTextReplacesTimelineOnlySync(t *testing.T) {
 }
 
 func TestSaveLyricRejectsTimelineWithoutEffectiveText(t *testing.T) {
-	_, _, err := fix.SaveLyricWithOptions(core.Obj{}, "[00:01.00]\n[00:02.00]   \n", false, core.LyricWriteOptions{})
+	_, _, err := fix.SaveLyricWithOptions(map[string]any{}, "[00:01.00]\n[00:02.00]   \n", false, core.LyricWriteOptions{})
 	if err == nil || !strings.Contains(err.Error(), "有效歌词正文") {
 		t.Fatalf("纯时间戳歌词应被拒绝写入：%v", err)
 	}
@@ -191,5 +191,34 @@ func TestSameNameCountsRunes(t *testing.T) {
 	}
 	if !core.SameName("甲乙", "甲乙丙") {
 		t.Fatal("两个及以上汉字的包含匹配应保留")
+	}
+}
+
+func TestLyricOptionsFromFieldsMatchesReqParsing(t *testing.T) {
+	off, on := false, true
+	cases := []struct {
+		zh        string
+		zhConvert bool
+		bi        string
+		fill      *bool
+		want      core.LyricWriteOptions
+	}{
+		{"", true, "", nil, core.LyricWriteOptions{Zh: "t2s", Bi: "std", FillMeta: true}},
+		{"s2t", true, "inter", nil, core.LyricWriteOptions{Zh: "s2t", Bi: "inter", FillMeta: true}},
+		{"bad", false, "merge", &off, core.LyricWriteOptions{Zh: "off", Bi: "merge", FillMeta: false}},
+		{"", false, "", &on, core.LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: true}},
+	}
+	for _, tc := range cases {
+		got := core.LyricOptionsFromFields(tc.zh, tc.zhConvert, tc.bi, tc.fill)
+		if got != tc.want {
+			t.Fatalf("LyricOptionsFromFields(%q,%v,%q,%v)=%+v，want %+v", tc.zh, tc.zhConvert, tc.bi, tc.fill, got, tc.want)
+		}
+		req := map[string]any{"zh": tc.zh, "zh_convert": tc.zhConvert, "bi": tc.bi}
+		if tc.fill != nil {
+			req["fill_meta"] = *tc.fill
+		}
+		if fromReq := core.LyricOptionsFromReq(req); fromReq != tc.want {
+			t.Fatalf("LyricOptionsFromReq(%v)=%+v，want %+v", req, fromReq, tc.want)
+		}
 	}
 }

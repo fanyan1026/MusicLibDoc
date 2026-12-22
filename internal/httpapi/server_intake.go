@@ -24,7 +24,9 @@ import (
 // 源路径不设边界时，已认证调用者能让进程读取并复制库外任意音频，
 // 开启删源后还会连带删除原文件及其同名歌词。
 func IntakeSourceAllowed(cfg store.Obj, root, src string) bool {
-	return app.IntakeSourceAllowed(cfg, root, src)
+	cmdCfg, _ := organizeOneConfigFromStore(cfg)
+	cmdCfg.Root = strings.TrimSpace(root)
+	return app.IntakeSourceAllowed(cmdCfg, src)
 }
 
 // intakeAlbumKey 与前端「同目录即同一张专辑」的判定保持一致。
@@ -105,11 +107,11 @@ func (s *Server) handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 	q := parseIntakeQuery(r)
 	entries, total, albumCounts, hasMore := intakeSelect(led, q)
 	tracks := intakeTracksByPath()
-	items := make([]core.Obj, 0, len(entries))
+	items := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
 		items = append(items, intakeItem(r, e, albumCounts, tracks))
 	}
-	WriteJSON(w, 200, core.Obj{
+	WriteJSON(w, 200, map[string]any{
 		"items": items, "queue": len(led.Queue(0)),
 		"confirmed": len(led.Confirmed(0)), "total": total, "truncated": hasMore,
 		"offset": q.offset, "has_more": hasMore,
@@ -134,7 +136,7 @@ func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	// 文件已经退回原位：先删旧路径曲目，再登记目录补扫。
 	jobs.ForgetTrackByPath(res.OldDst)
 	jobs.RequestRescan(filepath.Dir(res.OldDst))
-	WriteJSON(w, 200, core.Obj{"ok": true, "sidecars_moved": res.SidecarsMoved, "sidecars_kept": res.SidecarsKept})
+	WriteJSON(w, 200, map[string]any{"ok": true, "sidecars_moved": res.SidecarsMoved, "sidecars_kept": res.SidecarsKept})
 }
 
 func writeIntakeError(w http.ResponseWriter, fail *app.IntakeError) {
@@ -142,7 +144,7 @@ func writeIntakeError(w http.ResponseWriter, fail *app.IntakeError) {
 	if status == 0 {
 		status = 500
 	}
-	WriteErrC(w, status, fail.Code, fail.Msg, fail.Params)
+	WriteErrC(w, status, fail.Code, fail.Msg, nil)
 }
 
 // handleIntakeForget 把一条永远撤销不了的入库记录结案（忽略）。
@@ -158,7 +160,7 @@ func (s *Server) handleIntakeForget(w http.ResponseWriter, r *http.Request) {
 		writeIntakeError(w, fail)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "status": intake.StatusIgnored})
+	WriteJSON(w, 200, map[string]any{"ok": true, "status": intake.StatusIgnored})
 }
 
 // handleIntakeMark 人工确认一条自动入库记录（或撤销确认）。
@@ -175,7 +177,7 @@ func (s *Server) handleIntakeMark(w http.ResponseWriter, r *http.Request) {
 		writeIntakeError(w, fail)
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "review": review})
+	WriteJSON(w, 200, map[string]any{"ok": true, "review": review})
 }
 
 // handleIntakeMove 在「最近入库」里把一首已经进库的曲目挪到新路径。
@@ -198,18 +200,27 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !res.Placed {
-		resp := res.Outcome
-		resp["dst"] = viewerPath(r, res.OldDst)
-		WriteJSON(w, 200, resp)
+		WriteJSON(w, 200, intakeMovePendingResponse{OutcomeReply: res.Outcome, Dst: viewerPath(r, res.OldDst)})
 		return
 	}
 	jobs.RequestRescan(filepath.Dir(res.OldDst), filepath.Dir(res.Dst))
-	resp := res.Outcome
-	resp["ok"] = true
-	resp["dst"] = viewerPath(r, res.Dst)
-	resp["sidecars"] = res.Sidecars
-	resp["need_scan"] = true
-	WriteJSON(w, 200, resp)
+	WriteJSON(w, 200, intakeMovePlacedResponse{
+		OutcomeReply: res.Outcome, OK: true, Dst: viewerPath(r, res.Dst),
+		Sidecars: res.Sidecars, NeedScan: true,
+	})
+}
+
+type intakeMovePendingResponse struct {
+	app.OutcomeReply
+	Dst string `json:"dst"`
+}
+
+type intakeMovePlacedResponse struct {
+	app.OutcomeReply
+	OK       bool   `json:"ok"`
+	Dst      string `json:"dst"`
+	Sidecars int    `json:"sidecars"`
+	NeedScan bool   `json:"need_scan"`
 }
 
 // intakeMoveArgs 读请求体里的记录 id 与新路径。

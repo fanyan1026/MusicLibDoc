@@ -10,19 +10,19 @@ import (
 )
 
 func TestLyricOptionsFromReq(t *testing.T) {
-	opt := LyricOptionsFromReq(Obj{})
+	opt := LyricOptionsFromReq(map[string]any{})
 	if opt.Zh != "off" || opt.Bi != "std" || !opt.FillMeta {
 		t.Fatalf("默认选项错误：%+v", opt)
 	}
-	opt = LyricOptionsFromReq(Obj{"zh_convert": true})
+	opt = LyricOptionsFromReq(map[string]any{"zh_convert": true})
 	if opt.Zh != "t2s" {
 		t.Fatalf("旧字段 zh_convert=true 应等价 t2s：%+v", opt)
 	}
-	opt = LyricOptionsFromReq(Obj{"zh": "s2t", "bi": "merge", "fill_meta": false})
+	opt = LyricOptionsFromReq(map[string]any{"zh": "s2t", "bi": "merge", "fill_meta": false})
 	if opt.Zh != "s2t" || opt.Bi != "merge" || opt.FillMeta {
 		t.Fatalf("显式选项错误：%+v", opt)
 	}
-	opt = LyricOptionsFromReq(Obj{"zh": "T2S", "bi": "weird"})
+	opt = LyricOptionsFromReq(map[string]any{"zh": "T2S", "bi": "weird"})
 	if opt.Zh != "off" || opt.Bi != "std" {
 		t.Fatalf("非法值必须归一：%+v", opt)
 	}
@@ -56,7 +56,7 @@ func TestEnsureMetaFillsAndKeepsUserEdit(t *testing.T) {
 }
 
 func TestFinalizeLyricTextModes(t *testing.T) {
-	track := Obj{"title": "歌", "artist": "人", "album": "专辑"}
+	track := map[string]any{"title": "歌", "artist": "人", "album": "专辑"}
 	body := "[00:10.00]我们在一起的时光\n[00:10.30]We are together now\n"
 
 	// 标准模式：不动双语顺序，但补抬头
@@ -209,7 +209,7 @@ func TestHeadKeyAndVariants(t *testing.T) {
 	if key == "" || strings.Contains(key, "歌") {
 		t.Fatalf("HeadKey 只取正文前 5 句、不含抬头：%q", key)
 	}
-	tv := TitleVariants(Obj{"title": "Hello", "artist": "Artist"})
+	tv := TitleVariants(map[string]any{"title": "Hello", "artist": "Artist"})
 	if len(tv) == 0 || tv[0] != "Hello" {
 		t.Fatalf("标题变体首个应是原标题：%+v", tv)
 	}
@@ -219,11 +219,11 @@ func TestHeadKeyAndVariants(t *testing.T) {
 		}
 	}
 	// 简体输入不额外派生变体
-	if got := TrackSearchVariants(Obj{"title": "我们的时光"}); len(got) != 1 {
+	if got := TrackSearchVariants(map[string]any{"title": "我们的时光"}); len(got) != 1 {
 		t.Fatalf("简体不该派生变体：%+v", got)
 	}
 	// 繁体输入要补一组简体检索参数
-	got := TrackSearchVariants(Obj{"title": "我們的時光"})
+	got := TrackSearchVariants(map[string]any{"title": "我們的時光"})
 	if len(got) != 2 || Str(got[1]["title"]) != "我们的时光" {
 		t.Fatalf("繁体应补简体变体：%+v", got)
 	}

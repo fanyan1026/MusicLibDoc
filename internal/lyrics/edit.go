@@ -9,15 +9,16 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // TargetPath 返回保存时应写入的 .lrc 路径：已有 lrc_path 就用它，
 // 否则按音频同目录同主文件名推导。
-func TargetPath(rec core.Obj) string {
-	if p := core.Str(rec["lrc_path"]); p != "" {
-		return p
+func TargetPath(rec model.Track) string {
+	if rec.LrcPath != "" {
+		return rec.LrcPath
 	}
-	audio := core.Str(rec["path"])
+	audio := rec.Path
 	stem := strings.TrimSuffix(filepath.Base(audio), filepath.Ext(audio))
 	return filepath.Join(filepath.Dir(audio), stem+".lrc")
 }

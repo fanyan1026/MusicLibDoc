@@ -16,18 +16,29 @@ func defaultLyricOptions() LyricWriteOptions {
 	return LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: true}
 }
 
-func LyricOptionsFromReq(req Obj) LyricWriteOptions {
+func LyricOptionsFromReq(req map[string]any) LyricWriteOptions {
+	zh := Str(req["zh"])
+	zhConvert, _ := req["zh_convert"].(bool)
+	bi := Str(req["bi"])
+	var fillMeta *bool
+	if b, ok := req["fill_meta"].(bool); ok {
+		fillMeta = &b
+	}
+	return LyricOptionsFromFields(zh, zhConvert, bi, fillMeta)
+}
+
+// LyricOptionsFromFields 按显式字段构造歌词写盘选项；fillMeta 为 nil 表示
+// 请求未提供该字段，沿用默认值 true，显式 false 才会关闭抬头补齐。
+func LyricOptionsFromFields(zh string, zhConvert bool, bi string, fillMeta *bool) LyricWriteOptions {
 	opt := defaultLyricOptions()
-	opt.Zh = Str(req["zh"])
-	if opt.Zh == "" {
-		if b, _ := req["zh_convert"].(bool); b {
-			opt.Zh = "t2s"
-		}
+	opt.Zh = zh
+	if opt.Zh == "" && zhConvert {
+		opt.Zh = "t2s"
 	}
 	opt.Zh = normalizeZhMode(opt.Zh)
-	opt.Bi = NormalizeBiMode(OrDefault(Str(req["bi"]), "std"))
-	if b, ok := req["fill_meta"].(bool); ok {
-		opt.FillMeta = b
+	opt.Bi = NormalizeBiMode(OrDefault(bi, "std"))
+	if fillMeta != nil {
+		opt.FillMeta = *fillMeta
 	}
 	return opt
 }
@@ -51,7 +62,7 @@ func NormalizeBiMode(v string) string {
 }
 
 // finalizeLyricText 是唯一允许在写盘前改动歌词正文的入口。
-func FinalizeLyricText(track Obj, text string, opt LyricWriteOptions) string {
+func FinalizeLyricText(track map[string]any, text string, opt LyricWriteOptions) string {
 	text = NormalizeText(text)
 	switch normalizeZhMode(opt.Zh) {
 	case "t2s":

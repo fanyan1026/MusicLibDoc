@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -42,7 +41,7 @@ func moveEnv(t *testing.T, rootSet bool) moveFixture {
 
 	cfg := store.LoadConfig()
 	if rootSet {
-		cfg["organize"] = core.Obj{"root": root}
+		cfg["organize"] = map[string]any{"root": root}
 	}
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
@@ -59,7 +58,7 @@ func moveEnv(t *testing.T, rootSet bool) moveFixture {
 	return moveFixture{root: root, led: led, dst: cur, track: e.ID}
 }
 
-func postMove(t *testing.T, body core.Obj) *httptest.ResponseRecorder {
+func postMove(t *testing.T, body map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
 	return serveAdmin(t, http.MethodPost, "/api/intake/move", postJSONBody(t, body))
 }
@@ -70,13 +69,13 @@ func TestHandleIntakeMoveRejections(t *testing.T) {
 	if rec := serveAdmin(t, http.MethodGet, "/api/intake/move", ""); rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("GET 应 405，实际 %d", rec.Code)
 	}
-	if rec := postMove(t, core.Obj{}); rec.Code != http.StatusBadRequest {
+	if rec := postMove(t, map[string]any{}); rec.Code != http.StatusBadRequest {
 		t.Errorf("缺字段应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_move_fields_missing" {
 		t.Errorf("code=%q，应为 intake_move_fields_missing", code)
 	}
 
-	if rec := postMove(t, core.Obj{"id": "不存在", "dst": filepath.Join(fx.root, "x.mp3")}); rec.Code != http.StatusNotFound {
+	if rec := postMove(t, map[string]any{"id": "不存在", "dst": filepath.Join(fx.root, "x.mp3")}); rec.Code != http.StatusNotFound {
 		t.Errorf("未知 id 应 404，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_record_not_found" {
 		t.Errorf("code=%q，应为 intake_record_not_found", code)
@@ -86,7 +85,7 @@ func TestHandleIntakeMoveRejections(t *testing.T) {
 	if _, err := fx.led.UpdateCheckedParts(fx.track, intake.StatusArchived, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if rec := postMove(t, core.Obj{"id": fx.track, "dst": filepath.Join(fx.root, "x.mp3")}); rec.Code != http.StatusConflict {
+	if rec := postMove(t, map[string]any{"id": fx.track, "dst": filepath.Join(fx.root, "x.mp3")}); rec.Code != http.StatusConflict {
 		t.Errorf("已归档应 409，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_record_archived" {
 		t.Errorf("code=%q，应为 intake_record_archived", code)
@@ -96,7 +95,7 @@ func TestHandleIntakeMoveRejections(t *testing.T) {
 	if _, err := fx.led.UpdateCheckedParts(fx.track, intake.StatusReverted, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if rec := postMove(t, core.Obj{"id": fx.track, "dst": filepath.Join(fx.root, "x.mp3")}); rec.Code != http.StatusConflict {
+	if rec := postMove(t, map[string]any{"id": fx.track, "dst": filepath.Join(fx.root, "x.mp3")}); rec.Code != http.StatusConflict {
 		t.Errorf("已撤销应 409，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_record_revoked" {
 		t.Errorf("code=%q，应为 intake_record_revoked", code)
@@ -106,7 +105,7 @@ func TestHandleIntakeMoveRejections(t *testing.T) {
 func TestHandleIntakeMovePathGuards(t *testing.T) {
 	// 没有目标音乐库目录：直接拒绝，不能拿音乐目录兜底。
 	noRoot := moveEnv(t, false)
-	if rec := postMove(t, core.Obj{"id": noRoot.track, "dst": filepath.Join(noRoot.root, "a.mp3")}); rec.Code != http.StatusBadRequest {
+	if rec := postMove(t, map[string]any{"id": noRoot.track, "dst": filepath.Join(noRoot.root, "a.mp3")}); rec.Code != http.StatusBadRequest {
 		t.Errorf("没有目标库应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_target_root_unset" {
 		t.Errorf("code=%q，应为 intake_target_root_unset", code)
@@ -114,25 +113,25 @@ func TestHandleIntakeMovePathGuards(t *testing.T) {
 
 	fx := moveEnv(t, true)
 	outside := filepath.Join(t.TempDir(), "库外.mp3")
-	if rec := postMove(t, core.Obj{"id": fx.track, "dst": outside}); rec.Code != http.StatusBadRequest {
+	if rec := postMove(t, map[string]any{"id": fx.track, "dst": outside}); rec.Code != http.StatusBadRequest {
 		t.Errorf("库外路径应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_path_outside_root" {
 		t.Errorf("code=%q，应为 intake_path_outside_root", code)
 	}
 
-	if rec := postMove(t, core.Obj{"id": fx.track, "dst": fx.dst}); rec.Code != http.StatusBadRequest {
+	if rec := postMove(t, map[string]any{"id": fx.track, "dst": fx.dst}); rec.Code != http.StatusBadRequest {
 		t.Errorf("同路径应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_path_unchanged" {
 		t.Errorf("code=%q，应为 intake_path_unchanged", code)
 	}
 
-	if rec := postMove(t, core.Obj{"id": fx.track, "dst": filepath.Join(fx.root, "歌词.lrc")}); rec.Code != http.StatusBadRequest {
+	if rec := postMove(t, map[string]any{"id": fx.track, "dst": filepath.Join(fx.root, "歌词.lrc")}); rec.Code != http.StatusBadRequest {
 		t.Errorf("非音频后缀应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_path_not_audio" {
 		t.Errorf("code=%q，应为 intake_path_not_audio", code)
 	}
 
-	if rec := postMove(t, core.Obj{"id": fx.track, "dst": filepath.Join(fx.root, "同名.flac")}); rec.Code != http.StatusBadRequest {
+	if rec := postMove(t, map[string]any{"id": fx.track, "dst": filepath.Join(fx.root, "同名.flac")}); rec.Code != http.StatusBadRequest {
 		t.Errorf("换扩展名应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_ext_mismatch" {
 		t.Errorf("code=%q，应为 intake_ext_mismatch", code)
@@ -143,7 +142,7 @@ func TestHandleIntakeMovePathGuards(t *testing.T) {
 	if err := os.WriteFile(occupied, []byte("别的歌"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if rec := postMove(t, core.Obj{"id": fx.track, "dst": occupied}); rec.Code != http.StatusConflict {
+	if rec := postMove(t, map[string]any{"id": fx.track, "dst": occupied}); rec.Code != http.StatusConflict {
 		t.Errorf("目标已存在应 409，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_target_exists" {
 		t.Errorf("code=%q，应为 intake_target_exists", code)
@@ -156,7 +155,7 @@ func TestHandleIntakeMovePathGuards(t *testing.T) {
 	if err := os.Remove(fx.dst); err != nil {
 		t.Fatal(err)
 	}
-	if rec := postMove(t, core.Obj{"id": fx.track, "dst": filepath.Join(fx.root, "新位置.mp3")}); rec.Code != http.StatusConflict {
+	if rec := postMove(t, map[string]any{"id": fx.track, "dst": filepath.Join(fx.root, "新位置.mp3")}); rec.Code != http.StatusConflict {
 		t.Errorf("源文件不存在应 409，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "intake_source_file_missing" {
 		t.Errorf("code=%q，应为 intake_source_file_missing", code)
@@ -179,10 +178,10 @@ func TestIntakeMaintenanceArchivesAndKeepsUnscanned(t *testing.T) {
 	// 账本直接落盘构造：一条「已人工确认且确认时间早于保留期」，
 	// 一条刚入库还没进曲库。MarkReview 会把 review_at 写成现在，所以只能这样造。
 	oldAt := time.Now().AddDate(0, 0, -(intake.ConfirmedRetentionDays + 5)).Unix()
-	doc := core.Obj{"entries": []interface{}{
-		core.Obj{"id": "old1", "at": oldAt, "source": "manual", "src": "x", "dst": old,
+	doc := map[string]any{"entries": []interface{}{
+		map[string]any{"id": "old1", "at": oldAt, "source": "manual", "src": "x", "dst": old,
 			"status": intake.StatusPlaced, "review": intake.ReviewOK, "review_at": oldAt, "job_id": "job1"},
-		core.Obj{"id": "new1", "at": time.Now().Unix(), "source": "auto", "src": "y", "dst": fresh,
+		map[string]any{"id": "new1", "at": time.Now().Unix(), "source": "auto", "src": "y", "dst": fresh,
 			"status": intake.StatusPlaced},
 	}}
 	b, err := json.Marshal(doc)
@@ -218,7 +217,7 @@ func TestHandleIntakeMoveSuccess(t *testing.T) {
 	fx := moveEnv(t, true)
 	newDst := filepath.Join(fx.root, "周杰伦", "叶惠美", "01 以父之名（重制）.mp3")
 
-	rec := postMove(t, core.Obj{"id": fx.track, "dst": newDst})
+	rec := postMove(t, map[string]any{"id": fx.track, "dst": newDst})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("改路径应 200，实际 %d：%s", rec.Code, rec.Body.String())
 	}

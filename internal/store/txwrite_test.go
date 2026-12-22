@@ -63,7 +63,7 @@ func TestTxWriteRollbackRestoresContentAndMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := TxWrite(p, func() error { return os.WriteFile(p, []byte("half"), 0o600) }, func(path string) error {
-		return core.NewDetailError("lrc_readback_io", errors.New("读回不一致"), core.Obj{"path": "song.lrc"})
+		return core.NewDetailError("lrc_readback_io", errors.New("读回不一致"), map[string]any{"path": "song.lrc"})
 	})
 	if err == nil || !strings.Contains(err.Error(), "已自动还原") {
 		t.Fatalf("应报已自动还原，得到 %v", err)

@@ -1,13 +1,14 @@
 package model
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestTrackDiscAndYearRoundTrip(t *testing.T) {
-	tr := TrackFromObj(core.Obj{"id": "t1", "disc": "2", "year": float64(2004)})
+	tr := TrackFromObj(map[string]any{"id": "t1", "disc": "2", "year": float64(2004)})
 	if tr.Disc != "2" {
 		t.Fatalf("disc 应进入 typed 字段：%q", tr.Disc)
 	}
@@ -26,7 +27,7 @@ func TestTrackDiscAndYearRoundTrip(t *testing.T) {
 	}
 
 	// 兼容早期 typed 误写的 disc_no，并统一迁回 disc。
-	legacy := TrackFromObj(core.Obj{"id": "t2", "disc_no": "3"})
+	legacy := TrackFromObj(map[string]any{"id": "t2", "disc_no": "3"})
 	if legacy.Disc != "3" {
 		t.Fatalf("disc_no 兼容读取失败：%q", legacy.Disc)
 	}
@@ -44,7 +45,7 @@ func TestTrackDiscAndYearRoundTrip(t *testing.T) {
 }
 
 func TestAlbumObjExactClearsTypedFields(t *testing.T) {
-	a := AlbumFromObj(core.Obj{
+	a := AlbumFromObj(map[string]any{
 		"name": "旧专辑", "artist": "旧歌手", "year": float64(2003),
 		"manual": true, "tag_locked": true, "ts": float64(1700000000),
 	})
@@ -55,5 +56,22 @@ func TestAlbumObjExactClearsTypedFields(t *testing.T) {
 		if _, has := exact[k]; has {
 			t.Fatalf("ObjExact 应删除被清空的字段 %s：%#v", k, exact)
 		}
+	}
+}
+
+func TestJobEventJSONContract(t *testing.T) {
+	ev := JobEvent{
+		Kind: "failed", Code: "lyrics_failed", Message: "失败",
+		TrackID: "t1", Name: "曲目", Action: "replace",
+		Params: NoteParams{"detail": "磁盘已满"}, Seq: 2, T: "12:00:00",
+	}
+	b, _ := json.Marshal(ev)
+	want := `{"kind":"failed","code":"lyrics_failed","message":"失败","track_id":"t1","name":"曲目","action":"replace","params":{"detail":"磁盘已满"},"seq":2,"t":"12:00:00"}`
+	if string(b) != want {
+		t.Fatalf("JobEvent JSON=%s，期望 %s", b, want)
+	}
+	empty, _ := json.Marshal(JobEvent{Kind: "stage", Seq: 1, T: "12:00:00"})
+	if string(empty) != `{"kind":"stage","seq":1,"t":"12:00:00"}` {
+		t.Fatalf("空可选字段应省略：%s", empty)
 	}
 }

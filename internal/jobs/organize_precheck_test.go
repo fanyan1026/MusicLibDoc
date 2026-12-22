@@ -1,13 +1,13 @@
 package jobs
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -36,7 +36,8 @@ func TestStartOrganizeChecksInboxWritableWhenDeletingSource(t *testing.T) {
 		t.Skip("当前身份或文件系统忽略目录写权限，跳过权限用例")
 	}
 
-	j := Default.StartOrganize(true, "整理预检", core.Obj{"inbox": inbox, "root": root})
+	override, _ := json.Marshal(map[string]string{"inbox": inbox, "root": root})
+	j := Default.StartOrganize(true, "整理预检", override)
 	if j == nil {
 		t.Skip("扫描槽位被其他任务占用，跳过")
 	}
@@ -53,7 +54,7 @@ func TestStartOrganizeChecksInboxWritableWhenDeletingSource(t *testing.T) {
 		t.Fatalf("只读待整理目录 + 删除源文件应在预检阶段失败，实际状态 %q", status)
 	}
 	snap := j.Snapshot()
-	msg := core.Str(snap["message"])
+	msg := snap.Message
 	if !strings.Contains(msg, "不可读取或不可写入") {
 		t.Fatalf("失败原因应指向待整理目录权限，实际 %q", msg)
 	}

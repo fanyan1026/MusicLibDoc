@@ -42,13 +42,14 @@ type RegionOptions struct {
 
 // regionRun 是一次歌手地区识别的执行状态：缓存增量、细分配置与库形状。
 type regionRun struct {
-	j     *Job
-	cfg   core.Obj
-	cache map[string]seed.RegionEntry
-	delta map[string]seed.RegionEntry
-	sp    organize.RegionSplit
-	mode  string
-	shape map[string]organize.SplitShape
+	j       *Job
+	cfg     map[string]any
+	cache   map[string]seed.RegionEntry
+	delta   map[string]seed.RegionEntry
+	sp      organize.RegionSplit
+	mode    string
+	shape   map[string]organize.SplitShape
+	regions organize.RegionConfig
 	// names 是归一后 key → 展示用原名；manual 是用户手工固定的艺人。
 	names  map[string]string
 	manual map[string]string
@@ -115,15 +116,16 @@ func (r *regionRun) execute() {
 
 // prepare 读已有分类、地区缓存与细分配置，并从曲目里收集艺人名。
 func (r *regionRun) prepare() {
+	r.regions = organize.ConfigFrom(r.cfg).Regions
 	// 细分层（华语/女歌手/…）要用到 MusicBrainz 的 gender/type；
 	// 老缓存里只有国家码，这类记录在开启细分时重查一遍。
-	r.sp, r.mode = organize.RegionSplitFromConfig(r.cfg)
+	r.sp, r.mode = r.regions.Split, r.regions.SplitMode
 	r.root = organizeRootFromConfig(r.cfg)
 	// 细分是否真的用于某个分类，取决于库里已有结构（auto 模式）。
-	r.shape = organize.DetectSplitShape(r.root, organize.CategoryRulesFromConfig(r.cfg),
+	r.shape = organize.DetectSplitShape(r.root, r.regions.Categories,
 		organize.LibraryAlbumDirs())
 	r.cache = organize.LoadRegionCache()
-	r.manual = organize.ManualRegionsFromConfig(r.cfg)
+	r.manual = r.regions.Manual
 	// 只把本次查到的条目落盘，不用启动时的整份快照覆盖磁盘——否则任务运行
 	// 期间用户点「忘记某位艺人」删掉的条目会在任务结束时静默复活。
 	r.delta = map[string]seed.RegionEntry{}
@@ -195,7 +197,7 @@ func (r *regionRun) selectKeys() bool {
 	} else {
 		r.j.SetStage("完成", "没有需要识别的艺人：库里已有分类或缓存里都有了")
 	}
-	r.j.SetSummary(core.Obj{"checked": 0, "found": 0, "notfound": 0, "failed": 0, "remaining": 0})
+	r.j.SetSummary(map[string]any{"checked": 0, "found": 0, "notfound": 0, "failed": 0, "remaining": 0})
 	r.j.SetStatus("done")
 	return false
 }
@@ -206,7 +208,7 @@ func (r *regionRun) knownArtists() map[string]bool {
 	if r.root == "" {
 		return known
 	}
-	for k := range organize.ScanArtistRegions(r.root, organize.CategoryRulesFromConfig(r.cfg)) {
+	for k := range organize.ScanArtistRegions(r.root, r.regions.Categories) {
 		known[k] = true
 	}
 	return known
@@ -246,7 +248,7 @@ func (r *regionRun) lookupOne(i int, key string) {
 	if okCount == 0 && lastErr != nil {
 		r.failed++
 		if i < 5 {
-			r.j.LogP("warn", name+"：查询失败 "+lastErr.Error(), "region_lookup_failed", core.Obj{"artist": name, "detail": lastErr.Error()})
+			r.j.LogP("warn", name+"：查询失败 "+lastErr.Error(), "region_lookup_failed", map[string]any{"artist": name, "detail": lastErr.Error()})
 		}
 		return
 	}
@@ -259,7 +261,7 @@ func (r *regionRun) lookupOne(i int, key string) {
 	}
 	r.found++
 	r.remember(key, name, info, info.Country)
-	detail := core.Obj{
+	detail := map[string]any{
 		"artist": name, "country": info.Country, "area": info.Area,
 		"type": info.Type, "gender": info.Gender,
 	}
@@ -352,9 +354,9 @@ func (r *regionRun) save() bool {
 		return true
 	}
 	msg := "地区缓存保存失败：" + err.Error()
-	r.j.LogP("error", msg, "region_cache_save_failed", core.Obj{"detail": err.Error()})
-	r.j.SetStageC("失败", msg, "region_cache_save_failed", core.Obj{"detail": err.Error()})
-	r.j.SetSummary(core.Obj{
+	r.j.LogP("error", msg, "region_cache_save_failed", map[string]any{"detail": err.Error()})
+	r.j.SetStageC("失败", msg, "region_cache_save_failed", map[string]any{"detail": err.Error()})
+	r.j.SetSummary(map[string]any{
 		"error": msg, "checked": len(r.keys), "found": r.found,
 		"notfound": r.missed, "failed": r.failed + 1, "cached": cached,
 	})
@@ -364,7 +366,7 @@ func (r *regionRun) save() bool {
 
 // summarize 统计可映射到分类与可细分到性别/组合的艺人数，并写完成结论。
 func (r *regionRun) summarize() {
-	m, def, _ := organize.RegionMapFromConfig(r.cfg)
+	m, def := r.regions.CountryMap, r.regions.Default
 	// 和整理时用同一套对齐后的映射，汇总里的「可映射」才和实际落位一致。
 	if r.root != "" {
 		m, def = organize.AlignRegionMap(r.root, m, def)
@@ -381,9 +383,9 @@ func (r *regionRun) summarize() {
 		}
 	}
 	n := len(r.keys)
-	params := core.Obj{"n": n, "found": r.found, "notfound": r.missed, "failed": r.failed,
+	params := map[string]any{"n": n, "found": r.found, "notfound": r.missed, "failed": r.failed,
 		"cached": r.cachedTotal, "mapped": mapped, "split": split, "remaining": r.remaining}
-	r.j.SetSummary(core.Obj{
+	r.j.SetSummary(map[string]any{
 		"checked": n, "found": r.found, "notfound": r.missed,
 		"failed": r.failed, "cached": r.cachedTotal, "mapped": mapped, "split": split,
 		"remaining": r.remaining, "force": r.force,
@@ -396,8 +398,8 @@ func (r *regionRun) summarize() {
 }
 
 // organizeRootFromConfig 取整理目标根（复用配置，失败返回空串）。
-func organizeRootFromConfig(cfg core.Obj) string {
-	org, _ := cfg["organize"].(core.Obj)
+func organizeRootFromConfig(cfg map[string]any) string {
+	org, _ := cfg["organize"].(map[string]any)
 	return strings.TrimSpace(core.Str(org["root"]))
 }
 

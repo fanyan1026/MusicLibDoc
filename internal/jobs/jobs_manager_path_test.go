@@ -7,10 +7,11 @@ package jobs
 // 同步 Exec 驱动，不依赖 goroutine 时序。
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -38,7 +39,7 @@ func submitQueued(t *testing.T, j *Job, fn func(*Job)) *Job {
 	t.Helper()
 	blockers := []string{"b1", "b2", "b3"}
 	for _, id := range blockers {
-		Default.Running[id] = &Job{ID: id, Status: "running", Logs: []core.Obj{}, Summary: core.Obj{}}
+		Default.Running[id] = &Job{ID: id, Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
 	}
 	Default.Submit(j, fn)
 	for _, id := range blockers {
@@ -84,9 +85,9 @@ func TestManagerFinishReleasesSlotAndRecordsLastDone(t *testing.T) {
 	if ScanJobBusy.Load() {
 		t.Fatal("收尾必须释放扫描槽位，否则后续扫描永远 409")
 	}
-	snap, ok := Default.LastDoneSnapshot().(core.Obj)
-	if !ok || core.Str(snap["id"]) != j.ID {
-		t.Fatalf("LastDoneSnapshot=%#v", Default.LastDoneSnapshot())
+	snap := Default.LastDoneSnapshot()
+	if snap == nil || snap.ID != j.ID {
+		t.Fatalf("LastDoneSnapshot=%#v", snap)
 	}
 	if Default.Get(j.ID) == nil {
 		t.Fatal("任务记录应留在任务表里供前端查询")
@@ -244,7 +245,7 @@ func TestMarkZombieRunningKeepsSlot(t *testing.T) {
 		t.Fatal("标记阶段不能释放槽位")
 	}
 	last := j.Logs[len(j.Logs)-1]
-	if last["log_code"] != "job_stalled" {
+	if last.LogCode != "job_stalled" {
 		t.Fatalf("应记 job_stalled 日志，实际 %#v", last)
 	}
 }
@@ -273,7 +274,7 @@ func TestMarkZombieQueuedCancelsAndReleases(t *testing.T) {
 func TestMarkZombieIgnoresFinishedJob(t *testing.T) {
 	newTestManager(t)
 	for _, st := range []string{"done", "error", "cancelled"} {
-		j := &Job{ID: "j-" + st, Status: st, Logs: []core.Obj{}, Summary: core.Obj{}}
+		j := &Job{ID: "j-" + st, Status: st, Logs: []model.JobLog{}, Summary: map[string]any{}}
 		Default.markZombie(j, "x")
 		if j.GetStatus() != st {
 			t.Fatalf("%s 任务被改成 %q", st, j.GetStatus())
@@ -294,7 +295,7 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	regionJobRunning.Store(true)
 	cueSlot.acquire()
 
-	j := &Job{ID: "j1", Kind: "auto", Status: "queued", Logs: []core.Obj{}, Summary: core.Obj{}}
+	j := &Job{ID: "j1", Kind: "auto", Status: "queued", Logs: []model.JobLog{}, Summary: map[string]any{}}
 	j.HoldsScanSlot.Store(true)
 	j.HoldsAutoSlot.Store(true)
 	j.HoldsDownloadSlot.Store(true)
@@ -334,7 +335,7 @@ func TestManagerListAndActiveByKind(t *testing.T) {
 	if len(q) != 2 {
 		t.Fatalf("排队应有 2 条（已取消的除外），实际 %d：%#v", len(q), q)
 	}
-	if core.NumOr(q[1]["queue_pos"], 0) != 2 || core.NumOr(q[0]["queue_pos"], 0) != 1 {
+	if q[1].QueuePos == nil || *q[1].QueuePos != 2 || q[0].QueuePos == nil || *q[0].QueuePos != 1 {
 		t.Fatalf("queue_pos 应按队列顺序给出：%#v", q)
 	}
 
@@ -442,12 +443,12 @@ func TestLogsAndLiveItemsAreCapped(t *testing.T) {
 		t.Fatalf("日志应截到 400 条，实际 %d", len(j.Logs))
 	}
 	for i := 0; i < 50; i++ {
-		j.AddLiveItem(core.Obj{"i": i})
+		j.AddLiveItem(model.LiveItem{AlbumID: fmt.Sprintf("a%d", i)})
 	}
 	if len(j.LiveItems) != 40 {
 		t.Fatalf("live_items 应截到 40 条，实际 %d", len(j.LiveItems))
 	}
-	if core.NumOr(j.LiveItems[0]["i"], 0) != 10 {
+	if j.LiveItems[0].AlbumID != "a10" {
 		t.Fatalf("应保留最近的条目，首条为 %v", j.LiveItems[0])
 	}
 }

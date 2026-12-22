@@ -10,7 +10,7 @@ import (
 
 func TestDetailErrorUnwrapChain(t *testing.T) {
 	inner := fmt.Errorf("原始原因")
-	de := NewDetailError("lyric_parse_failed", inner, Obj{"line": 3})
+	de := NewDetailError("lyric_parse_failed", inner, map[string]any{"line": 3})
 	if !errors.Is(de, inner) && errors.Unwrap(de) != inner {
 		t.Fatalf("DetailError 必须能解到原始错误：%v", de)
 	}

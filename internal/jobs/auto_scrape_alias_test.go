@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -21,7 +20,7 @@ func TestAutoScrapeMarkWriteFailureKeepsMemoryClean(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetTrack("t1", core.Obj{"id": "t1", "path": "/music/a.flac", "status": "bad", "sig": "sig1"})
+		ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1", "path": "/music/a.flac", "status": "bad", "sig": "sig1"}))
 	}); err != nil {
 		t.Fatalf("seed track: %v", err)
 	}

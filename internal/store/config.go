@@ -69,7 +69,7 @@ var audioExt = tagio.ScanExtensions()
 // 生产热路径用它，避免每次调用都构造一份副本。
 func IsAudioExt(ext string) bool { return audioExt[ext] }
 
-type Obj = core.Obj
+type Obj = map[string]any
 
 // ReplaceObj 标记「整表替换」的嵌套对象补丁：MergeObj 遇到它时不再逐键递归合并，
 // 而是用补丁里的内容覆盖旧对象。地区类别表这类「删掉一行就是真删掉」的映射表要用它，
@@ -522,22 +522,22 @@ func RestoreConfigBackup(source string) (string, error) {
 			return "", core.NewAppError("config_corrupt_backup_missing", "没有配置损坏备份", nil)
 		}
 	default:
-		return "", core.NewAppError("config_restore_source_unknown", "未知的恢复来源："+source, core.Obj{"source": source})
+		return "", core.NewAppError("config_restore_source_unknown", "未知的恢复来源："+source, map[string]any{"source": source})
 	}
 
 	b, err := os.ReadFile(src) // #nosec G304 -- src 只可能是 config.json.lastgood 或受控的 .corrupt 路径
 	if err != nil {
-		return "", core.NewAppError("config_restore_read_failed", "读取恢复源失败："+err.Error(), core.Obj{"detail": err.Error()})
+		return "", core.NewAppError("config_restore_read_failed", "读取恢复源失败："+err.Error(), map[string]any{"detail": err.Error()})
 	}
 	var parsed Obj
 	if err := json.Unmarshal(b, &parsed); err != nil {
-		return "", core.NewAppError("config_restore_invalid_json", "恢复源不是有效 JSON（"+filepath.Base(src)+"），请先手工修复后再恢复", core.Obj{"file": filepath.Base(src)})
+		return "", core.NewAppError("config_restore_invalid_json", "恢复源不是有效 JSON（"+filepath.Base(src)+"），请先手工修复后再恢复", map[string]any{"file": filepath.Base(src)})
 	}
 	if len(parsed) == 0 {
 		return "", core.NewAppError("config_restore_empty", "恢复源是空配置，已拒绝覆盖", nil)
 	}
 	if err := AtomicWriteMode(cfgPath(), string(b), 0o600); err != nil {
-		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), core.Obj{"detail": err.Error()})
+		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), map[string]any{"detail": err.Error()})
 	}
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")

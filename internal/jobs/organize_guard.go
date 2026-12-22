@@ -78,7 +78,7 @@ func organizeOwnedPaths() (map[string]bool, error) {
 }
 
 // pathOwned 判断某个曲目记录的路径是否由自动整理落位。
-func pathOwned(owned map[string]bool, t core.Obj) bool {
+func pathOwned(owned map[string]bool, t map[string]any) bool {
 	if len(owned) == 0 || t == nil {
 		return false
 	}

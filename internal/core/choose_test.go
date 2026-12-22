@@ -9,17 +9,18 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
 func TestApplyLyricReviewMarksAndClears(t *testing.T) {
-	rec := core.Obj{}
-	jobs.ApplyLyricReview(rec, &match.PickResult{How: "direct_lowcov", Quality: core.Quality{Coverage: 0.4, TailGap: 75}})
-	if core.Str(rec["lyric_review"]) == "" {
+	rec := model.TrackFromObj(map[string]any{})
+	rec = jobs.ApplyLyricReview(rec, &match.PickResult{How: "direct_lowcov", Quality: core.Quality{Coverage: 0.4, TailGap: 75}})
+	if core.Str(rec.Obj()["lyric_review"]) == "" {
 		t.Fatalf("覆盖不足的直取结果应写入待确认标记")
 	}
-	jobs.ApplyLyricReview(rec, &match.PickResult{How: "direct"})
-	if _, ok := rec["lyric_review"]; ok {
+	rec = jobs.ApplyLyricReview(rec, &match.PickResult{How: "direct"})
+	if _, ok := rec.Obj()["lyric_review"]; ok {
 		t.Fatalf("正常直取结果应清除旧的待确认标记")
 	}
 }
@@ -27,18 +28,18 @@ func TestApplyLyricReviewMarksAndClears(t *testing.T) {
 func TestSingleTrackScoreNormalizesChineseScripts(t *testing.T) {
 	tests := []struct {
 		name  string
-		track core.Obj
+		track map[string]any
 		cand  core.Candidate
 	}{
 		{
 			name: "本地繁体标签和简体文件名匹配平台简体",
-			track: core.Obj{"name": "01 恒星的恒心 - 苏打绿.flac", "title": "恆星的恆心",
+			track: map[string]any{"name": "01 恒星的恒心 - 苏打绿.flac", "title": "恆星的恆心",
 				"artist": "蘇打綠", "duration": 200.0},
 			cand: core.Candidate{Title: "恒星的恒心", Artist: "苏打绿", Duration: 200.0},
 		},
 		{
 			name: "本地简体标签和繁体文件名匹配平台繁体",
-			track: core.Obj{"name": "01 恆星的恆心 - 蘇打綠.flac", "title": "恒星的恒心",
+			track: map[string]any{"name": "01 恆星的恆心 - 蘇打綠.flac", "title": "恒星的恒心",
 				"artist": "苏打绿", "duration": 200.0},
 			cand: core.Candidate{Title: "恆星的恆心", Artist: "蘇打綠", Duration: 200.0},
 		},
@@ -53,15 +54,15 @@ func TestSingleTrackScoreNormalizesChineseScripts(t *testing.T) {
 }
 
 func TestTrackSlotMapNormalizesChineseScripts(t *testing.T) {
-	tracks := []core.Obj{
+	tracks := []map[string]any{
 		{"id": "local-1", "title": "恆星的恆心", "track_no": "1"},
 		{"id": "local-2", "title": "时光机", "track_no": "2"},
 	}
-	meta := core.Obj{
+	meta := map[string]any{
 		"songs": []interface{}{"恒星的恒心", "時光機"},
 		"songs_meta": []interface{}{
-			core.Obj{"id": "remote-1", "name": "恒星的恒心"},
-			core.Obj{"id": "remote-2", "name": "時光機"},
+			map[string]any{"id": "remote-1", "name": "恒星的恒心"},
+			map[string]any{"id": "remote-2", "name": "時光機"},
 		},
 	}
 	got, kind := albummeta.TrackSlotMap(tracks, meta)
@@ -76,7 +77,7 @@ func TestTrackSlotMapNormalizesChineseScripts(t *testing.T) {
 }
 
 func TestTrackSearchVariantsAddsSimplifiedFallback(t *testing.T) {
-	track := core.Obj{
+	track := map[string]any{
 		"title": "恆星的恆心", "name": "01 恆星的恆心.flac",
 		"artist": "蘇打綠", "album": "時光機", "duration": 200.0,
 	}
@@ -94,7 +95,7 @@ func TestTrackSearchVariantsAddsSimplifiedFallback(t *testing.T) {
 			t.Errorf("简体参数 %s = %q，应为 %q", key, variants[1][key], want)
 		}
 	}
-	if got := core.TrackSearchVariants(core.Obj{"title": "恒星的恒心", "artist": "苏打绿"}); len(got) != 1 {
+	if got := core.TrackSearchVariants(map[string]any{"title": "恒星的恒心", "artist": "苏打绿"}); len(got) != 1 {
 		t.Fatalf("简体曲目不应重复生成相同检索参数，实际 %d 组", len(got))
 	}
 }
@@ -111,17 +112,17 @@ func TestLyricVerificationNormalizesChineseScripts(t *testing.T) {
 }
 
 func TestRefineSlotsByDurationKeepsUniqueOwners(t *testing.T) {
-	tracks := []core.Obj{
+	tracks := []map[string]any{
 		{"id": "A", "title": "Song", "duration": 121.0, "track_no": "1"},
 		{"id": "B", "title": "Song", "duration": 99.0, "track_no": "2"},
 		{"id": "C", "title": "Song", "duration": 99.0, "track_no": "3"},
 	}
-	meta := core.Obj{
+	meta := map[string]any{
 		"songs": []interface{}{"Song", "Song", "Song"},
 		"songs_meta": []interface{}{
-			core.Obj{"id": "r1", "name": "Song", "duration": 100.0},
-			core.Obj{"id": "r2", "name": "Song", "duration": 110.0},
-			core.Obj{"id": "r3", "name": "Song", "duration": 120.0},
+			map[string]any{"id": "r1", "name": "Song", "duration": 100.0},
+			map[string]any{"id": "r2", "name": "Song", "duration": 110.0},
+			map[string]any{"id": "r3", "name": "Song", "duration": 120.0},
 		},
 	}
 	got, _ := albummeta.TrackSlotMap(tracks, meta)
@@ -180,18 +181,18 @@ func TestUniqAlbumsByNameIncludesArtist(t *testing.T) {
 }
 
 func TestMergeResolvedAlbumChangesSkipsConcurrentManual(t *testing.T) {
-	manual := core.Obj{"name": "人工专辑", "manual": true}
-	cur := core.Obj{"manual": manual, "auto": core.Obj{"name": "旧自动专辑", "state": "auto"}}
-	changed := core.Obj{
-		"manual": core.Obj{"name": "覆盖人工"},
-		"auto":   core.Obj{"name": "新自动专辑"},
+	manual := map[string]any{"name": "人工专辑", "manual": true}
+	cur := map[string]any{"manual": manual, "auto": map[string]any{"name": "旧自动专辑", "state": "auto"}}
+	changed := map[string]any{
+		"manual": map[string]any{"name": "覆盖人工"},
+		"auto":   map[string]any{"name": "新自动专辑"},
 	}
-	items := core.Obj{"manual": "覆盖人工", "auto": "新自动专辑"}
+	items := map[string]any{"manual": "覆盖人工", "auto": "新自动专辑"}
 	albummeta.MergeResolvedAlbumChanges(cur, changed, items)
-	if core.Str(cur["manual"].(core.Obj)["name"]) != "人工专辑" || items["manual"] != "人工专辑" {
+	if core.Str(cur["manual"].(map[string]any)["name"]) != "人工专辑" || items["manual"] != "人工专辑" {
 		t.Fatalf("最终合并覆盖了并发人工结果：cur=%v items=%v", cur, items)
 	}
-	if core.Str(cur["auto"].(core.Obj)["name"]) != "新自动专辑" {
+	if core.Str(cur["auto"].(map[string]any)["name"]) != "新自动专辑" {
 		t.Fatalf("非人工结果仍应更新：%v", cur["auto"])
 	}
 }
@@ -219,7 +220,7 @@ func TestTrackMatchCandidatesHonoursPlatformFilter(t *testing.T) {
 		delete(albummeta.AlbumDetailCache, detailKey)
 		albummeta.AlbumDetailCacheMu.Unlock()
 	}()
-	got := albummeta.TrackMatchCandidates(core.Obj{}, artist, []string{"First Song", "Second Song"}, 2, limit, 8, []string{"网易云"})
+	got := albummeta.TrackMatchCandidates(map[string]any{}, artist, []string{"First Song", "Second Song"}, 2, limit, 8, []string{"网易云"})
 	if len(got) != 1 || core.Str(got[0]["source"]) != "网易云" || core.Str(got[0]["id"]) != "net-only" {
 		t.Fatalf("平台限定被回退候选绕过：%v", got)
 	}
@@ -254,7 +255,7 @@ func TestScoreCandidateCanonicalizesLanguageTags(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.local+"→"+tt.candidate, func(t *testing.T) {
 			cand := core.Candidate{Title: tt.candidate, Artist: "Artist", Duration: 100}
-			track := core.Obj{"title": tt.local, "artist": "Artist", "duration": 100.0}
+			track := map[string]any{"title": tt.local, "artist": "Artist", "duration": 100.0}
 			same := core.ScoreCandidatePy(track, &cand)
 			track["title"] = tt.mismatch
 			mismatch := core.ScoreCandidatePy(track, &cand)

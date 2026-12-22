@@ -1,8 +1,6 @@
 package provider_test
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
-
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -43,14 +41,14 @@ func TestQQMusicKeyCreatedAt(t *testing.T) {
 }
 
 func TestCookieHealthUnset(t *testing.T) {
-	if h := provider.NeteaseCookieHealth(core.Obj{}, "  "); h.State != "unset" || h.Code != "cookie_unset" {
+	if h := provider.NeteaseCookieHealth(map[string]any{}, "  "); h.State != "unset" || h.Code != "cookie_unset" {
 		t.Errorf("netease unset = %+v", h)
 	}
-	if h := provider.QqCookieHealth(core.Obj{}, ""); h.State != "unset" || h.Code != "cookie_unset" {
+	if h := provider.QqCookieHealth(map[string]any{}, ""); h.State != "unset" || h.Code != "cookie_unset" {
 		t.Errorf("qq unset = %+v", h)
 	}
 	// 有 uin 但没有 Cookie 主体时不能误报「未填写」。
-	if h := provider.QqCookieHealth(core.Obj{}, "qm_keyst=abc"); h.Code != "cookie_missing_uin" {
+	if h := provider.QqCookieHealth(map[string]any{}, "qm_keyst=abc"); h.Code != "cookie_missing_uin" {
 		t.Errorf("qq missing uin = %+v", h)
 	}
 }

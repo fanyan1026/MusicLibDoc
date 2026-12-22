@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -24,7 +23,7 @@ func TestNormalizeWatchRootsUsesConfiguredAlias(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfg := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
+	cfg := map[string]any{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
 	got := normalizeWatchRoots(cfg, []string{filepath.Join(link, "album")})
 	want := filepath.Join(realRoot, "album")
 	if len(got) != 1 || filepath.Clean(got[0]) != want {
@@ -39,9 +38,9 @@ func TestRecordIntakeOnScanSkipsAliasCarried(t *testing.T) {
 
 	moved := filepath.Clean("/music/moved/01.flac")
 	fresh := filepath.Clean("/music/fresh/01.flac")
-	tmap := core.Obj{
-		"moved": core.Obj{"id": "moved", "path": moved},
-		"fresh": core.Obj{"id": "fresh", "path": fresh},
+	tmap := map[string]any{
+		"moved": map[string]any{"id": "moved", "path": moved},
+		"fresh": map[string]any{"id": "fresh", "path": fresh},
 	}
 	recordIntakeOnScan(nil, tracksFromObjIndex(tmap), map[string]string{"moved": "old-id"})
 
@@ -68,7 +67,7 @@ func TestWatchRemovalRootsCoverLegacyAliasSubpath(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfg := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
+	cfg := map[string]any{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
 	roots := normalizeWatchRoots(cfg, []string{filepath.Join(link, "album")})
 	removal := watchRemovalRoots(scan.AliasRoots(cfg, roots), nil)
 	legacy := filepath.Join(link, "album", "01.flac")

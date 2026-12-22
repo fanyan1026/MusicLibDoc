@@ -98,7 +98,7 @@ type lyricJudge struct {
 }
 
 // AnalyzeLyric 等价 match.analyze_lyric。
-func AnalyzeLyric(text string, track Obj, candDuration float64) Quality {
+func AnalyzeLyric(text string, track map[string]any, candDuration float64) Quality {
 	j := &lyricJudge{p: ParseText(text), text: text, score: 55.0}
 	j.duration = candDuration
 	if j.duration <= 0 {
@@ -413,7 +413,7 @@ func HeadKey(text string) string {
 }
 
 // enrichCandidates 等价 match.enrich：为前 topN 个候选拉正文并评估，多源首句一致给共识分。
-func EnrichCandidates(track Obj, cands []Candidate, cfg Obj, topN int) []Enriched {
+func EnrichCandidates(track map[string]any, cands []Candidate, cfg map[string]any, topN int) []Enriched {
 	if topN <= 0 {
 		topN = 4
 	}

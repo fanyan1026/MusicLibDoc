@@ -245,7 +245,7 @@ func ParseCategoryRules(raw interface{}) []CategoryRule {
 	}
 	rules := make([]CategoryRule, 0, len(list))
 	for _, x := range list {
-		m, ok := x.(core.Obj)
+		m, ok := x.(map[string]any)
 		if !ok {
 			continue
 		}
@@ -269,34 +269,6 @@ func ParseCategoryRules(raw interface{}) []CategoryRule {
 			script = ""
 		}
 		rules = append(rules, CategoryRule{Dir: dir, Keywords: kws, CJK: cjk, Script: script})
-	}
-	return rules
-}
-
-// CategoryRulesFromConfig 从整份配置里取分类规则（供后台任务复用）。
-// 和整理时一样先把标准分类名换成用户固定的库内目录名，避免后台统计
-// 按「华语」去库里找、而库里的那一层其实叫「国语」。
-func CategoryRulesFromConfig(cfg core.Obj) []CategoryRule {
-	if !RegionLayerEnabled(cfg) {
-		return nil
-	}
-	org, _ := cfg["organize"].(core.Obj)
-	rules := ParseCategoryRules(org["categories"])
-	// 华语 / 日韩 / 欧美 内置兜底规则：老配置没写这三类时也能按名字形判个大概，
-	// 免得没识别到国家码的新艺人只能落「其它」。用户自己写的规则永远排在前面。
-	rules = appendBuiltinCategoryRules(rules)
-	dirs := CategoryDirsFromConfig(cfg)
-	RenameCategoryDirs(rules, dirs)
-	// 「其它」那一类打上兜底标记：改名成库里的「其他」之后仍然认得出来。
-	otherDir := strings.TrimSpace(core.Str(dirs["其它"]))
-	if otherDir == "" {
-		otherDir = "其它"
-	}
-	for i := range rules {
-		if strings.TrimSpace(rules[i].Dir) == otherDir {
-			rules[i].Other = true
-			break
-		}
 	}
 	return rules
 }

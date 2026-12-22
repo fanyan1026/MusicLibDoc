@@ -9,6 +9,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // tagTrackEdit 是逐首覆盖的标题/曲序（刮削预览「按预览写入」用：每首建议不同）。
@@ -36,7 +37,7 @@ type tagEditReq struct {
 type tagEditFail struct {
 	code   string
 	msg    string
-	params core.Obj
+	params app.TagEditFailParams
 }
 
 func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
@@ -53,32 +54,33 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res := app.ApplyTagEdits(targets, toAppTagEdit(req))
+	res := app.ApplyTagEdits(model.TracksFromObj(targets), toAppTagEdit(req))
 	// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
 	// 专辑艺人、整组共享一个 id），保持曲库分组与下一次扫描一致；逐首拿
 	// artist_main 计算会让合辑 / feat 专辑按演唱者裂成 N 张单曲卡。
 	// 只改封面时不算：曲库可能因别名配置变化等原因与当前投票口径存在
 	// 差异，这时重算只改到勾选曲目、同组其余曲目留在旧 id，反而裂卡。
+	recs, bases := model.TracksToObj(res.Recs), model.TracksToObj(res.Bases)
 	var reid map[string]map[string]bool
 	if res.TagsChanged {
-		reid = recomputeAlbumIDsForRecs(s.repo().List(), res.Recs)
+		reid = recomputeAlbumIDsForRecs(model.TracksToObj(s.repo().ListTracks()), recs)
 	}
-	if !req.dryRun && len(res.Recs) > 0 {
-		if err := s.repo().SaveBatch(res.Recs, res.Bases); err != nil {
-			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), core.Obj{"detail": err.Error()})
+	if !req.dryRun && len(recs) > 0 {
+		if err := s.repo().SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases)); err != nil {
+			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), map[string]any{"detail": err.Error()})
 			return
 		}
 		// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，
 		// 旧 id 已无曲目归属则一并清理，避免幽灵专辑。
-		migrateAlbumMetaAfterReidWithRepo(s.repo(), reid, req.albumName, res.ArtistChanged, res.Recs)
+		migrateAlbumMetaAfterReidWithRepo(s.repo(), reid, req.albumName, res.ArtistChanged, recs)
 	}
-	WriteJSON(w, 200, core.Obj{"ok": len(res.Failed) == 0, "dir": req.dir, "count": res.Total,
+	WriteJSON(w, 200, map[string]any{"ok": len(res.Failed) == 0, "dir": req.dir, "count": res.Total,
 		"changed": res.Changed, "failed": res.Failed, "error_items": res.FailedItems, "dry_run": req.dryRun})
 }
 
 // decodeTagEdit 解析并校验入参：封面归一化、勾选集合、空值/超长检查。
 // 校验失败时已写出响应并返回 false。
-func decodeTagEdit(w http.ResponseWriter, body core.Obj) (tagEditReq, bool) {
+func decodeTagEdit(w http.ResponseWriter, body map[string]any) (tagEditReq, bool) {
 	req := tagEditReq{
 		dir:         strings.TrimSpace(core.Str(body["dir"])),
 		albumName:   strings.TrimSpace(core.Str(body["album_name"])),
@@ -135,7 +137,7 @@ func decodeTagEdit(w http.ResponseWriter, body core.Obj) (tagEditReq, bool) {
 }
 
 // decodeTagPerTrack 解析 items 逐首覆盖（id → 标题/曲序）；超长时写出 400 并返回 false。
-func decodeTagPerTrack(w http.ResponseWriter, body core.Obj) (map[string]tagTrackEdit, bool) {
+func decodeTagPerTrack(w http.ResponseWriter, body map[string]any) (map[string]tagTrackEdit, bool) {
 	raw, has := body["items"]
 	if !has {
 		return nil, true
@@ -170,7 +172,7 @@ func decodeTagPerTrack(w http.ResponseWriter, body core.Obj) (map[string]tagTrac
 }
 
 // decodeCoverData 解码请求体里的可选统一封面；空串表示不改封面。
-func decodeCoverData(w http.ResponseWriter, body core.Obj) ([]byte, bool) {
+func decodeCoverData(w http.ResponseWriter, body map[string]any) ([]byte, bool) {
 	b, fail := decodeCoverRaw(core.Str(body["cover_data"]))
 	if fail != nil {
 		WriteErrC(w, 400, fail.code, fail.msg, fail.params)
@@ -185,10 +187,10 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
 		return
 	}
-	var tracks []core.Obj
-	s.repo().Each(func(t core.Obj) {
-		if core.Str(t["album_id"]) == albumID {
-			tracks = append(tracks, t)
+	var tracks []map[string]any
+	s.repo().Each(func(t model.Track) {
+		if t.AlbumID == albumID {
+			tracks = append(tracks, t.Obj())
 		}
 	})
 	if len(tracks) == 0 {
@@ -196,8 +198,8 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	metas := albummeta.LoadAlbumMeta()
-	meta := core.Obj{}
-	if m, ok := metas[albumID].(core.Obj); ok && m != nil {
+	meta := map[string]any{}
+	if m, ok := metas[albumID].(map[string]any); ok && m != nil {
 		meta = core.CopyObj(m)
 	}
 	name := core.Str(meta["name"])
@@ -211,7 +213,7 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 	slots, kind := albummeta.TrackSlotMap(tracks, meta)
 	views := make([]interface{}, 0, len(tracks))
 	for _, t := range tracks {
-		item := core.Obj{
+		item := map[string]any{
 			"id":       core.Str(t["id"]),
 			"name":     core.Str(t["name"]),
 			"title":    core.Str(t["title"]),
@@ -225,9 +227,9 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		views = append(views, item)
 	}
-	WriteJSON(w, 200, core.Obj{
+	WriteJSON(w, 200, map[string]any{
 		"ok": true, "album_id": albumID, "matched": kind != "no_songs", "kind": kind,
-		"album": core.Obj{"name": name, "artist": artist,
+		"album": map[string]any{"name": name, "artist": artist,
 			"year": core.NumOr(meta["year"], 0), "source": core.Str(meta["source"]),
 			"id": core.Str(meta["id"])},
 		"tracks": views,
@@ -249,8 +251,8 @@ func (s *Server) registerAlbumEditRoutes(mux *http.ServeMux) {
 }
 
 // selectTagEditTargetsOrFail 只认曲库里真实存在的目录，杜绝传任意路径写盘。
-func selectTagEditTargetsOrFail(w http.ResponseWriter, req tagEditReq, repo library.TrackRepository) ([]core.Obj, bool) {
-	targets := selectTagEditTargets(repo.List(), filepath.Clean(req.dir), req.idSet)
+func selectTagEditTargetsOrFail(w http.ResponseWriter, req tagEditReq, repo library.TrackRepository) ([]map[string]any, bool) {
+	targets := selectTagEditTargets(model.TracksToObj(repo.ListTracks()), filepath.Clean(req.dir), req.idSet)
 	if len(targets) > 0 {
 		return targets, true
 	}

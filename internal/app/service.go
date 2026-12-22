@@ -13,7 +13,6 @@ package app
 import (
 	"sync"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
@@ -52,11 +51,11 @@ type libCache struct {
 	rev    string
 	viewer bool
 	skel   bool
-	obj    core.Obj
+	obj    *LibraryView
 	valid  bool
 }
 
-func (c *libCache) get(rev string, viewer, skel bool) (core.Obj, bool) {
+func (c *libCache) get(rev string, viewer, skel bool) (*LibraryView, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if !c.valid || c.rev != rev || c.viewer != viewer || c.skel != skel {
@@ -65,7 +64,7 @@ func (c *libCache) get(rev string, viewer, skel bool) (core.Obj, bool) {
 	return c.obj, true
 }
 
-func (c *libCache) put(rev string, viewer, skel bool, obj core.Obj) {
+func (c *libCache) put(rev string, viewer, skel bool, obj *LibraryView) {
 	c.mu.Lock()
 	c.rev, c.viewer, c.skel, c.obj, c.valid = rev, viewer, skel, obj, true
 	c.mu.Unlock()

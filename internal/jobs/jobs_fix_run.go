@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
@@ -28,19 +29,19 @@ type fixRun struct {
 	overwrite    bool
 	force        bool
 
-	cfg     core.Obj
+	cfg     map[string]any
 	targets []string
 
 	applied, skipped, failed []interface{}
 	// 批量保存：逐首 saveTrackChecked 每次都会序列化并原子重写整个
 	// tracks.json，几千首时写盘量是 O(N²)。这里先收集 fresh 记录，
 	// 在循环末尾用一次 saveTracks 落盘；失败则整批计入 failed。
-	pendingFresh   []core.Obj
-	pendingBase    []core.Obj
+	pendingFresh   []model.Track
+	pendingBase    []model.Track
 	pendingApplied []interface{}
 }
 
-func (m *Manager) StartFix(req core.Obj, title string) *Job {
+func (m *Manager) StartFix(req FixRequest, title string) *Job {
 	// 修复槽位：CAS 抢占，抢不到直接返回 nil（调用方按 409 提示）。
 	// 槽位归属在 NewJob 暴露指针之前写好，排队期间被取消也能正确释放。
 	if !FixJobBusy.CompareAndSwap(false, true) {
@@ -55,21 +56,21 @@ func (m *Manager) StartFix(req core.Obj, title string) *Job {
 	j := m.NewJob(core.OrDefault(title, "修复歌词"), "fix")
 	j.claimScanSlotLease()
 	j.HoldsFixSlot.Store(true)
-	j.Request = core.CloneObj(req)
+	j.Request = req.rawRequest()
 	dryRun := true
-	if b, ok := req["dry_run"].(bool); ok {
-		dryRun = b
+	if req.DryRun != nil {
+		dryRun = *req.DryRun
 	}
 	r := &fixRun{
 		j:            j,
-		ids:          parseStringList(req["ids"]),
-		hadIDs:       req["ids"] != nil,
-		actions:      parseStringList(req["actions"]),
-		forceActions: parseStringList(req["force_actions"]),
-		lyricOpt:     core.LyricOptionsFromReq(req),
+		ids:          append([]string(nil), req.IDs...),
+		hadIDs:       req.HasIDs,
+		actions:      append([]string(nil), req.Actions...),
+		forceActions: append([]string(nil), req.ForceActions...),
+		lyricOpt:     core.LyricOptionsFromFields(req.Zh, req.ZhConvert, req.Bi, req.FillMeta),
 		dryRun:       dryRun,
-		overwrite:    boolOf(req["overwrite"]),
-		force:        boolOf(req["force"]),
+		overwrite:    req.Overwrite,
+		force:        req.Force,
 	}
 	return m.Submit(j, func(j *Job) {
 		// 槽位释放幂等：正常结束由 defer 释放；排队时被取消走 ReleaseQueuedSlots。
@@ -106,19 +107,19 @@ func (r *fixRun) prepare() bool {
 		// 指定动作但没给曲目 ID 时，旧逻辑会把它当成“全库执行”。
 		// 重命名音频这类动作一旦全库跑，代价太大且难以撤销，直接拒绝。
 		r.j.SetStageC("失败", "指定修复动作时必须同时提供曲目 ID", "fix_ids_required", nil)
-		r.j.SetSummary(core.Obj{"error": "actions 缺少 ids"})
+		r.j.SetSummary(map[string]any{"error": "actions 缺少 ids"})
 		r.j.SetStatus("error")
 		return false
 	}
 	if len(r.targets) == 0 && r.hadIDs {
 		r.j.SetStageC("失败", "勾选的曲目已经不在曲库，已停止", "fix_selection_missing", nil)
-		r.j.SetSummary(core.Obj{"error": "ids 没有对应曲目"})
+		r.j.SetSummary(map[string]any{"error": "ids 没有对应曲目"})
 		r.j.SetStatus("error")
 		return false
 	}
 	if len(r.targets) == 0 {
-		for _, t := range r.j.tracks().List() {
-			r.targets = append(r.targets, core.Str(t["id"]))
+		for _, t := range r.j.tracks().ListTracks() {
+			r.targets = append(r.targets, t.ID)
 		}
 	}
 	r.j.SetTotal(len(r.targets))
@@ -130,11 +131,11 @@ func (r *fixRun) flushPending() {
 	if len(r.pendingFresh) == 0 {
 		return
 	}
-	if err := r.j.tracks().SaveBatch(r.pendingFresh, r.pendingBase); err != nil {
+	if err := saveTracks(r.j.tracks(), r.pendingFresh, r.pendingBase); err != nil {
 		r.reportSaveFailure(err)
 	} else {
 		for _, item := range r.pendingApplied {
-			row, _ := item.(core.Obj)
+			row, _ := item.(map[string]any)
 			r.applied = append(r.applied, row)
 			r.j.EmitItem(EventDone, row)
 		}
@@ -147,27 +148,27 @@ func (r *fixRun) flushPending() {
 // reportSaveFailure 处理整批保存失败：尽量回滚改名，并把这批全计入 failed。
 func (r *fixRun) reportSaveFailure(err error) {
 	r.j.LogP("error", fmt.Sprintf("修复结果：%d 首曲库保存失败：%s", len(r.pendingFresh), err.Error()),
-		"fix_save_failed", core.Obj{"n": len(r.pendingFresh), "detail": err.Error()})
+		"fix_save_failed", map[string]any{"n": len(r.pendingFresh), "detail": err.Error()})
 	// 改名动作在写库之前就动了磁盘：不把文件搬回去，曲库会指向一个
 	// 已不存在的旧路径，下次扫描按新路径重建记录，人工标记全丢。
 	rolled, notRolled := r.rollbackRenamed()
 	if rolled > 0 {
 		r.j.LogP("warn", fmt.Sprintf("曲库保存失败，已把 %d 首改名的文件搬回原位", rolled),
-			"fix_rollback_ok", core.Obj{"n": rolled})
+			"fix_rollback_ok", map[string]any{"n": rolled})
 	}
 	if notRolled > 0 {
 		r.j.LogP("error", fmt.Sprintf("%d 首改名回滚失败，文件可能已不在曲库记录的旧路径上，请手动核对", notRolled),
-			"fix_rollback_fail", core.Obj{"n": notRolled})
+			"fix_rollback_fail", map[string]any{"n": notRolled})
 	}
 	for _, item := range r.pendingApplied {
-		row, _ := item.(core.Obj)
+		row, _ := item.(map[string]any)
 		reason := "曲库保存失败"
 		reasonCode := "library_save_failed"
 		if notRolled > 0 {
 			reason += "，改名已尽量回滚（部分失败，见日志）"
 			reasonCode = "library_save_failed_rollback"
 		}
-		r.fail(core.Obj{"id": row["id"], "action": "save", "reason": reason, "reason_code": reasonCode})
+		r.fail(map[string]any{"id": row["id"], "action": "save", "reason": reason, "reason_code": reasonCode})
 	}
 }
 
@@ -179,7 +180,7 @@ func (r *fixRun) rollbackRenamed() (rolled, notRolled int) {
 		}
 		if ok := rollbackRenamed(r.pendingBase[i], r.pendingFresh[i]); ok {
 			rolled++
-		} else if core.Str(r.pendingBase[i]["path"]) != core.Str(r.pendingFresh[i]["path"]) {
+		} else if r.pendingBase[i].Path != r.pendingFresh[i].Path {
 			notRolled++
 		}
 	}
@@ -189,7 +190,7 @@ func (r *fixRun) rollbackRenamed() (rolled, notRolled int) {
 // cancel 取消时也要先落盘，避免已写入的标签/改名没有登记进曲库。
 func (r *fixRun) cancel() {
 	r.flushPending()
-	r.j.SetSummary(core.Obj{"applied": r.applied, "skipped": r.skipped, "failed": r.failed,
+	r.j.SetSummary(map[string]any{"applied": r.applied, "skipped": r.skipped, "failed": r.failed,
 		"dry_run": r.dryRun, "cancelled": true})
 	r.j.SetStatus("cancelled")
 }
@@ -209,12 +210,13 @@ func (r *fixRun) run() {
 
 // runItem 处理一首曲目：选动作、逐个执行、合格的写进待落盘批次。
 func (r *fixRun) runItem(i int, id string) {
-	rec := r.j.tracks().Get(id)
-	if rec == nil {
-		r.skip(core.Obj{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
+	track, found := r.j.tracks().GetTrack(id)
+	if !found {
+		r.skip(map[string]any{"id": id, "reason": "曲目不在曲库里", "reason_code": "track_not_in_library"})
 		r.j.Tick(i+1, id)
 		return
 	}
+	rec := track.Obj()
 	base := core.CopyObj(rec)
 	r.j.Tick(i+1, core.Str(rec["name"]))
 	details := r.applyActions(rec, id)
@@ -222,13 +224,13 @@ func (r *fixRun) runItem(i int, id string) {
 		return
 	}
 	r.j.LogP("info", core.Str(rec["name"])+"："+strings.Join(details, "；"),
-		"fix_item_done", core.Obj{"name": core.Str(rec["name"]), "details": strings.Join(details, "；")})
-	row := core.Obj{"id": id, "name": core.Str(rec["name"]), "details": strings.Join(details, "；")}
+		"fix_item_done", map[string]any{"name": core.Str(rec["name"]), "details": strings.Join(details, "；")})
+	row := map[string]any{"id": id, "name": core.Str(rec["name"]), "details": strings.Join(details, "；")}
 	r.commitItem(rec, base, row)
 }
 
 // applyActions 执行这首曲目要跑的全部动作，返回成功动作的说明文字。
-func (r *fixRun) applyActions(rec core.Obj, id string) []string {
+func (r *fixRun) applyActions(rec map[string]any, id string) []string {
 	acts := r.chooseActions(rec, id)
 	for _, a := range r.forceActions {
 		if !core.Contains(acts, a) {
@@ -251,7 +253,7 @@ func (r *fixRun) applyActions(rec core.Obj, id string) []string {
 }
 
 // chooseActions 决定这首曲目跑哪些动作。
-func (r *fixRun) chooseActions(rec core.Obj, id string) []string {
+func (r *fixRun) chooseActions(rec map[string]any, id string) []string {
 	// 这首曲目自身真实存在的问题动作。
 	own := map[string]bool{}
 	for _, is := range scan.IssueList(rec) {
@@ -269,7 +271,7 @@ func (r *fixRun) chooseActions(rec core.Obj, id string) []string {
 				continue
 			}
 			if !own[a] {
-				r.skip(core.Obj{"id": id, "action": a, "reason": "曲目没有该问题，未执行", "reason_code": "issue_absent"})
+				r.skip(map[string]any{"id": id, "action": a, "reason": "曲目没有该问题，未执行", "reason_code": "issue_absent"})
 				continue
 			}
 			acts = append(acts, a)
@@ -280,7 +282,7 @@ func (r *fixRun) chooseActions(rec core.Obj, id string) []string {
 }
 
 // autoActions 从这首曲目的问题清单里推导动作（受 force / 简繁 / 双语选项约束）。
-func (r *fixRun) autoActions(rec core.Obj) []string {
+func (r *fixRun) autoActions(rec map[string]any) []string {
 	var acts []string
 	for _, is := range scan.IssueList(rec) {
 		fixCode := core.Str(is["fix"])
@@ -308,7 +310,7 @@ func (r *fixRun) autoActions(rec core.Obj) []string {
 
 // runOneAction 跑单个动作，返回（说明文字，ok/skip/fail）。失败时按预检/正式
 // 分别进 skipped 或 failed。
-func (r *fixRun) runOneAction(rec core.Obj, id string, a string) (string, string) {
+func (r *fixRun) runOneAction(rec map[string]any, id string, a string) (string, string) {
 	isReq := core.CloneObj(issueForAction(rec, a))
 	if r.overwrite {
 		isReq["overwrite"] = true
@@ -320,8 +322,8 @@ func (r *fixRun) runOneAction(rec core.Obj, id string, a string) (string, string
 		// 动作检查后确认本来就是目标状态，没有写入任何东西。
 		// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
 		r.j.LogP("info", fmt.Sprintf("%s · %s：无需修改，已跳过", name, label),
-			"fix_item_skip", core.Obj{"name": name, "action": label, "action_code": a})
-		r.skip(core.Obj{"id": id, "action": a, "reason": "无需修改", "reason_code": "no_change"})
+			"fix_item_skip", map[string]any{"name": name, "action": label, "action_code": a})
+		r.skip(map[string]any{"id": id, "action": a, "reason": "无需修改", "reason_code": "no_change"})
 		return "", "skip"
 	}
 	if err != nil {
@@ -330,12 +332,12 @@ func (r *fixRun) runOneAction(rec core.Obj, id string, a string) (string, string
 		err = storage.WrapDirWriteError(err, core.Str(rec["path"]))
 		if r.dryRun {
 			r.j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
-				"fix_item_precheck_warn", core.Obj{"name": name, "action": label, "action_code": a, "detail": err.Error()})
-			r.skip(core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
+				"fix_item_precheck_warn", map[string]any{"name": name, "action": label, "action_code": a, "detail": err.Error()})
+			r.skip(map[string]any{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
 		} else {
 			r.j.LogP("error", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
-				"fix_item_error", core.Obj{"name": name, "action": label, "action_code": a, "detail": err.Error()})
-			r.fail(core.Obj{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
+				"fix_item_error", map[string]any{"name": name, "action": label, "action_code": a, "detail": err.Error()})
+			r.fail(map[string]any{"id": id, "action": a, "reason": err.Error(), "reason_params": core.DetailParams(err)})
 		}
 		return "", "fail"
 	}
@@ -345,17 +347,17 @@ func (r *fixRun) runOneAction(rec core.Obj, id string, a string) (string, string
 // issueForAction 取触发该动作的问题对象。scan.IssueList 返回的是曲库内的共享
 // map，必须深拷贝后再写入 overwrite，否则预检也会污染内存曲库，且与其它
 // goroutine 构成无锁 map 读写。
-func issueForAction(rec core.Obj, a string) core.Obj {
+func issueForAction(rec map[string]any, a string) map[string]any {
 	for _, is := range scan.IssueList(rec) {
 		if core.Str(is["fix"]) == a {
 			return is
 		}
 	}
-	return core.Obj{}
+	return map[string]any{}
 }
 
 // commitItem 把本次动作结果并入批次；正式模式还要按新状态复检曲目。
-func (r *fixRun) commitItem(rec, base core.Obj, row core.Obj) {
+func (r *fixRun) commitItem(rec, base map[string]any, row map[string]any) {
 	if r.dryRun {
 		r.applied = append(r.applied, row)
 		// 预检没有落盘批次，事件必须当场发；正式模式在 flushPending 成功后才发，
@@ -363,21 +365,21 @@ func (r *fixRun) commitItem(rec, base core.Obj, row core.Obj) {
 		r.j.EmitItem(EventDone, row)
 		return
 	}
-	fresh := RecheckTrack(rec, core.Str(rec["lrc_path"]), r.cfg)
+	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigFromLegacy(r.cfg)).Obj()
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-	r.pendingFresh = append(r.pendingFresh, fresh)
-	r.pendingBase = append(r.pendingBase, base)
+	r.pendingFresh = append(r.pendingFresh, model.TrackFromObj(fresh))
+	r.pendingBase = append(r.pendingBase, model.TrackFromObj(base))
 	r.pendingApplied = append(r.pendingApplied, row)
 }
 
 // skip / fail 把逐项结果同时记进 summary 与事件流：两处必须同源，
 // 否则任务结束后的事件和 summary 会互相矛盾。
-func (r *fixRun) skip(row core.Obj) {
+func (r *fixRun) skip(row map[string]any) {
 	r.skipped = append(r.skipped, row)
 	r.j.EmitItem(EventSkipped, row)
 }
 
-func (r *fixRun) fail(row core.Obj) {
+func (r *fixRun) fail(row map[string]any) {
 	r.failed = append(r.failed, row)
 	r.j.EmitItem(EventFailed, row)
 }
@@ -385,7 +387,7 @@ func (r *fixRun) fail(row core.Obj) {
 // finish 落盘并写任务结论。
 func (r *fixRun) finish() {
 	r.flushPending()
-	r.j.SetSummary(core.Obj{"applied": r.applied, "skipped": r.skipped, "failed": r.failed, "dry_run": r.dryRun})
+	r.j.SetSummary(map[string]any{"applied": r.applied, "skipped": r.skipped, "failed": r.failed, "dry_run": r.dryRun})
 	msg := fmt.Sprintf("已处理 %d 首", len(r.applied))
 	if len(r.failed) > 0 {
 		msg += fmt.Sprintf("，失败 %d", len(r.failed))
@@ -400,7 +402,7 @@ func (r *fixRun) finish() {
 	if r.dryRun {
 		code = "fix_precheck_done"
 	}
-	r.j.SetStageC("完成", msg, code, core.Obj{
+	r.j.SetStageC("完成", msg, code, map[string]any{
 		"applied": len(r.applied), "failed": len(r.failed), "skipped": len(r.skipped), "dry_run": r.dryRun,
 	})
 	r.j.SetStatus("done")

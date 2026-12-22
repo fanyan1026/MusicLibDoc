@@ -77,7 +77,7 @@ func TestLrclibItemAndDuration(t *testing.T) {
 		{3601, ""}, // 超过 1 小时说明是脏数据
 	}
 	for _, c := range cases {
-		if got := lrclibDuration(core.Obj{"duration": c.d}); got != c.want {
+		if got := lrclibDuration(map[string]any{"duration": c.d}); got != c.want {
 			t.Errorf("lrclibDuration(%v)=%q，应为 %q", c.d, got, c.want)
 		}
 	}

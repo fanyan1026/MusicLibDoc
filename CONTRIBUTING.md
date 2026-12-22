@@ -47,6 +47,7 @@ python3 tools/build_fpk.py --arch all --build
 - **复杂流程用状态机**：Waiting/Running/Retrying/Done/Failed/Cancelled/Blocked 用明确状态和合法迁移表达，不要用多个布尔值拼状态。
 - **小步垂直验证**：先跑通「扫描一个文件 → 读标签 → 写库 → 显示结果」，再扩展并发、增量、分析。
 - **模块边界**：底层包不得反向依赖上层编排包；`tools/check_module_deps.py` 通过 `LAYERS` 检查每个包只能依赖同层或更低层，新包必须声明层；目录探测/跨盘搬移只进 `internal/storage`，日志尾读/CSV 转义留在 `httpapi` 诊断接口内，不要为单消费者 helper 另起微包或在任务代码里另写一份。先抽公共原语或数据包，不在业务函数里加分支绕过。
+- **类型化边界**：`core.Obj` 历史类型别名已删除，生产/测试代码统一显式使用 `map[string]any`；`tools/check_typed_boundaries.py --strict` 继续检查 `internal` 业务包导出面不得重新引入 `core.Obj`，`tools/typed_boundaries_allowlist.json` 已为空且禁止新增。新功能用 struct，动态 JSON 用 `json.RawMessage`、明确命名的 map 或 `map[string]any`。
 
 ## 代码风格
 

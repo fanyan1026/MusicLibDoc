@@ -54,10 +54,10 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return
 		}
-		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	}
-	if v, ok := rec["lossless"].(core.Obj); ok {
+	if v, ok := rec["lossless"].(map[string]any); ok {
 		attachStored(out, v)
 	}
 	WriteJSON(w, 200, out)
@@ -67,7 +67,7 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 // 等的人一关弹窗（ctx 取消）就退出，不再白占一个位置、也不白算一遍。
 // 注意：拿到槽位后 FullAt 不接收 ctx，算的这几秒（600 秒曲目实测约 3-5 秒）不响应取消，
 // 会一路算完再释放槽位；单用户场景可接受，多人并发时第二位要等前一位算完。
-func fullSpectrumServe(ctx context.Context, path, ffmpegPath, ffprobePath string) (core.Obj, error) {
+func fullSpectrumServe(ctx context.Context, path, ffmpegPath, ffprobePath string) (map[string]any, error) {
 	// 排到槽位之前就退出，不留空占位。
 	select {
 	case spectroSem <- struct{}{}:
@@ -79,7 +79,7 @@ func fullSpectrumServe(ctx context.Context, path, ffmpegPath, ffprobePath string
 	if err != nil {
 		return nil, err
 	}
-	return core.Obj{
+	return map[string]any{
 		"rate":       fs.Rate,
 		"nyquist_hz": fs.NyquistHz,
 		"seconds":    fs.Seconds,

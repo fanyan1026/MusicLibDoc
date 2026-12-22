@@ -135,8 +135,8 @@ func (m *Manager) StartAutoIngest() {
 
 // autoIngestRun 是一轮自动入库的执行状态：配置、规划结果、账本与计数。
 type autoIngestRun struct {
-	cfg core.Obj
-	org core.Obj
+	cfg map[string]any
+	org map[string]any
 	res *organize.CollectResult
 
 	delay           time.Duration
@@ -195,7 +195,7 @@ func (r *autoIngestRun) requestRescan() {
 // prepare 读配置、确认开关、抢扫描槽位并规划待整理目录。
 func (r *autoIngestRun) prepare() bool {
 	r.cfg = store.LoadConfig()
-	org, ok := r.cfg["organize"].(core.Obj)
+	org, ok := r.cfg["organize"].(map[string]any)
 	if !ok || !core.Truthy(org["auto_ingest"]) {
 		return false
 	}
@@ -204,7 +204,7 @@ func (r *autoIngestRun) prepare() bool {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return false
 	}
-	res, err := organize.Collect(r.cfg, organize.DefaultLimit)
+	res, err := organize.Collect(organize.ConfigFrom(r.cfg), organize.DefaultLimit)
 	if err != nil {
 		store.Logf("WARN", "Auto import: failed to read inbox: "+err.Error())
 		ScanJobBusy.Store(false)
@@ -216,14 +216,12 @@ func (r *autoIngestRun) prepare() bool {
 	if v, ok := org["delete_source"].(bool); ok {
 		r.deleteSource = v
 	}
-	r.verifyIntegrity = true
-	if v, ok := org["verify_integrity"].(bool); ok {
-		r.verifyIntegrity = v
-	}
+	ic := integrityConfigFromOrg(org)
+	r.verifyIntegrity = integrityEnabled(ic)
 	if !r.verifyIntegrity {
 		return true
 	}
-	p, ferr := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
+	p, ferr := resolveFFmpeg(ic.FFmpegPath)
 	if ferr != nil {
 		// 开着完整性校验却找不到 ffmpeg 时不能放行：宁可原地等配置，
 		// 也不要把可能只写了一半的文件搬进乐库。
@@ -437,7 +435,7 @@ func autoIngestReady(it organize.Item, delay time.Duration) bool {
 	return true
 }
 
-func autoIngestDelay(org core.Obj) time.Duration {
+func autoIngestDelay(org map[string]any) time.Duration {
 	sec := 120
 	switch v := org["auto_ingest_delay"].(type) {
 	case float64:

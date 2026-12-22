@@ -10,7 +10,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-func failedIDs(sum core.Obj) (tracks []string, albums []string) {
+func failedIDs(sum map[string]any) (tracks []string, albums []string) {
 	seenT := map[string]bool{}
 	seenA := map[string]bool{}
 	add := func(dst *[]string, seen map[string]bool, id string) {
@@ -24,17 +24,17 @@ func failedIDs(sum core.Obj) (tracks []string, albums []string) {
 	switch rows := sum["failed"].(type) {
 	case []interface{}:
 		for _, row := range rows {
-			if m, ok := row.(core.Obj); ok {
+			if m, ok := row.(map[string]any); ok {
 				add(&tracks, seenT, core.Str(m["id"]))
 			}
 		}
-	case []core.Obj:
+	case []map[string]any:
 		for _, m := range rows {
 			add(&tracks, seenT, core.Str(m["id"]))
 		}
 	}
 	switch detail := sum["failed_detail"].(type) {
-	case core.Obj:
+	case map[string]any:
 		for id := range detail {
 			add(&albums, seenA, id)
 		}
@@ -66,20 +66,12 @@ func (m *Manager) RetryFailedJob(id string) (*Job, error) {
 		if len(tracks) == 0 {
 			return nil, core.NewAppError("job_no_failed_tracks", "这个任务没有可重试的失败曲目", nil)
 		}
-		req := core.CloneObj(old.Request)
-		req["ids"] = core.ToAnySlice(tracks)
-		delete(req, "album_ids")
-		delete(req, "overwrite_ids")
-		// 预览下载是 mode=selected + overwrite_ids；把 overwrite_ids 删掉后
-		// 已有 .lrc 的失败项会被「未勾选覆盖」规则整批跳过，任务照样 done、
-		// downloaded=0，用户以为重试成功了。这里把本次失败项作为覆盖名单。
-		if old.Kind == "download" && core.Str(req["mode"]) == "selected" {
-			req["overwrite_ids"] = core.ToAnySlice(tracks)
-		}
 		// 不再强制 dry_run=false：原任务是预览（默认 dry_run=true）时，
 		// 「重试失败项」也必须是预览，否则点一下重试就会直接把磁盘写掉。
-		req["title"] = "重试失败项"
 		if old.Kind == "fix" {
+			req := fixRequestFromRaw(old.Request)
+			req.IDs = append([]string(nil), tracks...)
+			req.HasIDs = true
 			// 修复槽位（FixJobBusy）保证同一时刻只有一个修复任务写盘；
 			// StartFix 抢不到槽位会返回 nil，这里转成明确错误提示。
 			j := m.StartFix(req, "重试失败项")
@@ -87,6 +79,17 @@ func (m *Manager) RetryFailedJob(id string) (*Job, error) {
 				return nil, core.NewAppError("job_fix_busy", "已有修复任务正在进行，请等它结束后再重试失败项", nil)
 			}
 			return j, nil
+		}
+		req := downloadRequestFromRaw(old.Request)
+		req.IDs = append([]string(nil), tracks...)
+		req.HasIDs = true
+		req.AlbumIDs = nil
+		req.OverwriteIDs = nil
+		// 预览下载是 mode=selected + overwrite_ids；把 overwrite_ids 删掉后
+		// 已有 .lrc 的失败项会被「未勾选覆盖」规则整批跳过，任务照样 done、
+		// downloaded=0，用户以为重试成功了。这里把本次失败项作为覆盖名单。
+		if req.normalizedMode() == "selected" {
+			req.OverwriteIDs = append([]string(nil), tracks...)
 		}
 		j := m.StartDownload(req, "重试失败项")
 		if j == nil {
@@ -110,11 +113,11 @@ func (m *Manager) ResumeJob(id string) (*Job, error) {
 	default:
 		return nil, core.NewAppError("job_not_finished", "任务还没结束，等它跑完再继续", nil)
 	}
-	var req core.Obj
+	var req map[string]any
 	if old.Request != nil {
 		req = core.CloneObj(old.Request)
 	} else {
-		req = core.Obj{}
+		req = map[string]any{}
 	}
 	switch old.Kind {
 	case "scan":
@@ -124,7 +127,7 @@ func (m *Manager) ResumeJob(id string) (*Job, error) {
 		}
 		return j, nil
 	case "auto":
-		j := m.StartAuto(req, old.Title)
+		j := m.StartAuto(autoRequestFromRaw(req), old.Title)
 		if j == nil {
 			return nil, core.NewAppError("job_auto_busy", "已有扫描或整理任务在运行，等它结束后再继续", nil)
 		}
@@ -139,10 +142,10 @@ func (m *Manager) retryResolve(old *Job, albums []string) (*Job, error) {
 	if len(albums) == 0 {
 		return nil, core.NewAppError("job_no_failed_albums", "这个任务没有可重试的失败专辑", nil)
 	}
-	req := core.CloneObj(old.Request)
-	req["album_ids"] = core.ToAnySlice(albums)
-	delete(req, "ids")
-	req["title"] = "重试失败项"
+	req := ResolveRequest{
+		AlbumIDs: albums,
+		Force:    boolReq(old.Request, "force", false),
+	}
 	j := m.StartResolve(req, "重试失败项")
 	if j == nil {
 		return nil, core.NewAppError("job_resolve_busy", "专辑匹配排队过多，请稍后再重试失败项", nil)

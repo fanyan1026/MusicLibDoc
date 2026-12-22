@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestReadAndSummarize(t *testing.T) {
@@ -25,7 +26,7 @@ func TestReadAndSummarize(t *testing.T) {
 	if sum.Bilingual != 1 {
 		t.Fatalf("双语行统计错误：%d", sum.Bilingual)
 	}
-	if core.Str(sum.Meta["ti"]) != "晴天" || core.Str(sum.Meta["ar"]) != "周杰伦" {
+	if sum.Meta["ti"] != "晴天" || sum.Meta["ar"] != "周杰伦" {
 		t.Fatalf("meta 丢失：%v", sum.Meta)
 	}
 	if sum.Raw == "" || sum.Duration != 10 || !sum.OffsetRange.MaxKnown || sum.OffsetRange.MaxMS <= 0 {
@@ -39,7 +40,7 @@ func TestBadLineStatsAndPreview(t *testing.T) {
 	if bad != 2 || len(samples) != 1 {
 		t.Fatalf("坏行统计错误：bad=%d samples=%v", bad, samples)
 	}
-	if core.NumOr(samples[0].(core.Obj)["line"], 0) != 2 {
+	if core.NumOr(samples[0].(map[string]any)["line"], 0) != 2 {
 		t.Fatalf("坏行行号错误：%v", samples[0])
 	}
 	if got := RawPreview("一二三四五", 3); got != "一二三" {
@@ -59,10 +60,10 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 	if len(out) != 3 {
 		t.Fatalf("同时间戳两两合并后应有 3 条：%v", out)
 	}
-	if core.Str(out[0].(core.Obj)["text"]) != "English\n中文" {
+	if core.Str(out[0].(map[string]any)["text"]) != "English\n中文" {
 		t.Fatalf("双语合并不对：%v", out[0])
 	}
-	if core.Str(out[2].(core.Obj)["text"]) != "C" {
+	if core.Str(out[2].(map[string]any)["text"]) != "C" {
 		t.Fatalf("第三条同时间戳应单独成行：%v", out[2])
 	}
 }
@@ -80,11 +81,11 @@ func TestReadMissingAndFromBytes(t *testing.T) {
 }
 
 func TestTargetPathAndNormalizeSave(t *testing.T) {
-	rec := core.Obj{"path": "/music/歌手/01 - 晴天.flac"}
+	rec := model.Track{Path: "/music/歌手/01 - 晴天.flac"}
 	if got := TargetPath(rec); got != filepath.Join("/music/歌手", "01 - 晴天.lrc") {
 		t.Fatalf("推导目标路径错误：%q", got)
 	}
-	rec["lrc_path"] = "/music/歌手/已存在.lrc"
+	rec.LrcPath = "/music/歌手/已存在.lrc"
 	if got := TargetPath(rec); got != "/music/歌手/已存在.lrc" {
 		t.Fatalf("已有 lrc_path 应优先：%q", got)
 	}

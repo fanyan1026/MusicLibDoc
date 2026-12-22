@@ -25,6 +25,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -224,7 +225,7 @@ type expectedDuration struct {
 	Reason  string
 	// Code/Params 是 Reason 的结构化版本，供接口按 code 本地化。
 	Code   string
-	Params core.Obj
+	Params intake.IntegrityParams
 
 	// FLAC 专用：STREAMINFO 里声明的原始 PCM MD5，以及解码输出 PCM 需要的参数。
 	StreamMD5 string
@@ -238,7 +239,7 @@ type expectedDuration struct {
 func declaredDuration(path string) expectedDuration {
 	info, err := media.ReadAudio(path)
 	if err != nil {
-		return expectedDuration{Bad: true, Reason: "读取文件头失败：" + err.Error(), Code: "integrity_read_header_failed", Params: core.Obj{"detail": err.Error()}}
+		return expectedDuration{Bad: true, Reason: "读取文件头失败：" + err.Error(), Code: "integrity_read_header_failed", Params: intake.IntegrityParams{Detail: err.Error()}}
 	}
 	ext := strings.ToLower(filepath.Ext(path))
 
@@ -293,7 +294,7 @@ func mp3TLen(info *media.AudioInfo) (float64, bool) {
 // IngestIntegrityWarning 是可降级继续入库的完整性告警；Text 保留中文兜底。
 type IngestIntegrityWarning struct {
 	Code   string
-	Params core.Obj
+	Params intake.IntegrityParams
 	Text   string
 }
 
@@ -302,35 +303,36 @@ type IngestIntegrityWarning struct {
 type IngestIntegrityIssue struct {
 	API    string
 	Code   string
-	Params core.Obj
+	Params intake.IntegrityParams
 	Text   string
 }
 
 // Payload 生成 WriteErrC 的 params：detail 原文 + detail_code + 具体参数。
-func (i IngestIntegrityIssue) Payload() core.Obj {
-	p := core.Obj{"detail": i.Text}
-	for k, v := range i.Params {
-		p[k] = v
+// 具体参数带 detail 时沿用旧语义，用更底层的原因覆盖展示文本。
+func (i IngestIntegrityIssue) Payload() intake.IntegrityPayload {
+	detail := i.Text
+	if i.Params.Detail != "" {
+		detail = i.Params.Detail
 	}
-	if i.Code != "" {
-		p["detail_code"] = i.Code
+	return intake.IntegrityPayload{
+		Detail: detail, DetailCode: i.Code,
+		Declared: i.Params.Declared, Actual: i.Params.Actual, Expected: i.Params.Expected,
 	}
-	return p
 }
 
 // CheckIntegrityForIngestDetail 给手动入库/整张入库与自动入库共用：
 // 判定一致，额外返回结构化原因与降级警告（手动入库缺 ffmpeg 时按用户意愿放行，
 // 但要在界面上说明「这次没做完整性校验」）。
-func CheckIntegrityForIngestDetail(org core.Obj, file string) (bool, IngestIntegrityIssue, *IngestIntegrityWarning) {
-	if !integrityEnabled(org) {
+func CheckIntegrityForIngestDetail(cfg intake.IntegrityConfig, file string) (bool, IngestIntegrityIssue, *IngestIntegrityWarning) {
+	if !integrityEnabled(cfg) {
 		return true, IngestIntegrityIssue{}, nil
 	}
-	ffmpegPath, err := resolveFFmpeg(core.Str(org["ffmpeg_path"]))
+	ffmpegPath, err := resolveFFmpeg(cfg.FFmpegPath)
 	if err != nil {
 		detail := err.Error()
 		return true, IngestIntegrityIssue{}, &IngestIntegrityWarning{
 			Code:   "integrity_ffmpeg_missing",
-			Params: core.Obj{"detail": detail},
+			Params: intake.IntegrityParams{Detail: detail},
 			Text:   "完整性校验开启，但找不到 ffmpeg，本次无法判定文件是否完整，已按你的确认继续入库：" + detail,
 		}
 	}
@@ -338,12 +340,20 @@ func CheckIntegrityForIngestDetail(org core.Obj, file string) (bool, IngestInteg
 	return ok, issue, nil
 }
 
-func integrityEnabled(org core.Obj) bool {
-	verify := true
-	if v, ok := org["verify_integrity"].(bool); ok {
-		verify = v
+func integrityEnabled(cfg intake.IntegrityConfig) bool {
+	if cfg.Verify == nil {
+		return true
 	}
-	return verify
+	return *cfg.Verify
+}
+
+// integrityConfigFromOrg 解析 organize 配置段里的完整性校验开关。
+func integrityConfigFromOrg(org map[string]any) intake.IntegrityConfig {
+	cfg := intake.IntegrityConfig{FFmpegPath: core.Str(org["ffmpeg_path"])}
+	if v, ok := org["verify_integrity"].(bool); ok {
+		cfg.Verify = &v
+	}
+	return cfg
 }
 
 func evaluateForIngestDetail(ffmpegPath, file string) (bool, IngestIntegrityIssue, string) {
@@ -425,16 +435,16 @@ func evaluateIntegrityDetail(ffmpegPath, file string) (integrityStatus, IngestIn
 		actual, md5hex, err := decodeFLACPCM(ffmpegPath, file, exp.Bits, exp.Channels, exp.Rate)
 		if err != nil {
 			return integrityBad, IngestIntegrityIssue{
-				Code: "integrity_decode_failed", Params: core.Obj{"detail": err.Error()},
+				Code: "integrity_decode_failed", Params: intake.IntegrityParams{Detail: err.Error()},
 				Text: "完整解码失败：" + err.Error(),
 			}
 		}
 		if math.Abs(exp.Seconds-actual) > integrityTolerance(exp.Seconds) {
 			return integrityBad, IngestIntegrityIssue{
 				Code: "integrity_duration_mismatch",
-				Params: core.Obj{
-					"declared": fmt.Sprintf("%.3f", exp.Seconds),
-					"actual":   fmt.Sprintf("%.3f", actual),
+				Params: intake.IntegrityParams{
+					Declared: fmt.Sprintf("%.3f", exp.Seconds),
+					Actual:   fmt.Sprintf("%.3f", actual),
 				},
 				Text: fmt.Sprintf("文件头声明 %.3f 秒, got 只解码到 %.3f 秒", exp.Seconds, actual),
 			}
@@ -442,9 +452,9 @@ func evaluateIntegrityDetail(ffmpegPath, file string) (integrityStatus, IngestIn
 		if !strings.EqualFold(md5hex, exp.StreamMD5) {
 			return integrityBad, IngestIntegrityIssue{
 				Code: "integrity_md5_mismatch",
-				Params: core.Obj{
-					"expected": exp.StreamMD5,
-					"actual":   md5hex,
+				Params: intake.IntegrityParams{
+					Expected: exp.StreamMD5,
+					Actual:   md5hex,
 				},
 				Text: fmt.Sprintf("FLAC 头里的 PCM MD5 是 %s, got 解码得到 %s", exp.StreamMD5, md5hex),
 			}
@@ -455,7 +465,7 @@ func evaluateIntegrityDetail(ffmpegPath, file string) (integrityStatus, IngestIn
 	actual, err := decodeAudioDuration(ffmpegPath, file)
 	if err != nil {
 		return integrityBad, IngestIntegrityIssue{
-			Code: "integrity_decode_failed", Params: core.Obj{"detail": err.Error()},
+			Code: "integrity_decode_failed", Params: intake.IntegrityParams{Detail: err.Error()},
 			Text: "完整解码失败：" + err.Error(),
 		}
 	}
@@ -465,9 +475,9 @@ func evaluateIntegrityDetail(ffmpegPath, file string) (integrityStatus, IngestIn
 	if math.Abs(exp.Seconds-actual) > integrityTolerance(exp.Seconds) {
 		return integrityBad, IngestIntegrityIssue{
 			Code: "integrity_duration_mismatch",
-			Params: core.Obj{
-				"declared": fmt.Sprintf("%.3f", exp.Seconds),
-				"actual":   fmt.Sprintf("%.3f", actual),
+			Params: intake.IntegrityParams{
+				Declared: fmt.Sprintf("%.3f", exp.Seconds),
+				Actual:   fmt.Sprintf("%.3f", actual),
 			},
 			Text: fmt.Sprintf("文件头声明 %.3f 秒, got 只解码到 %.3f 秒", exp.Seconds, actual),
 		}

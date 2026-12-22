@@ -1,21 +1,12 @@
 package library
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// TypedTrackRepository 是 TrackRepository 的类型化视图。
-// 旧 map 调用方继续用 TrackRepository；新代码/主链逐步改用这里。
-type TypedTrackRepository interface {
-	ListTracks() []model.Track
-	GetTrack(id string) (model.Track, bool)
-	SaveTracks(recs, bases []model.Track) error
-}
-
-// Typed 返回默认仓储的类型化视图。
-func Typed() TypedTrackRepository { return trackRepo{} }
+// 仓储类型化读取/落盘实现。TrackRepository 已统一为 model.Track 边界，
+// 具体的三批方法保持在同一处，便于和旧 map 兼容逻辑区分。
 
 func (trackRepo) ListTracks() []model.Track {
 	out := make([]model.Track, 0)
@@ -44,15 +35,21 @@ func (trackRepo) GetTrack(id string) (model.Track, bool) {
 	return rec, found
 }
 
+// SaveTracks 是带读取基线的批量落盘。任务在读取曲目后可能运行很久，期间
+// 用户可能手工标记 perfect/非双语、改专辑名或完成联网核对；如果末尾直接用
+// 任务开始时的整条记录覆盖，就会把这些新修改静默抹掉。这里按顶层字段做
+// 三方合并：任务没改的字段保留当前库里的值，任务改过的字段才采用新值。
 func (trackRepo) SaveTracks(recs, bases []model.Track) error {
 	if len(recs) == 0 {
 		return nil
 	}
 	entries := make([]saveEntry, 0, len(recs))
 	for i, rec := range recs {
-		var base core.Obj
+		var base map[string]any
 		if i < len(bases) {
-			base = bases[i].Obj()
+			if b := bases[i].Obj(); len(b) > 0 {
+				base = b
+			}
 		}
 		entries = append(entries, saveEntry{Rec: rec.Obj(), Base: base})
 	}

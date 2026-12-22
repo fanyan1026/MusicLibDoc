@@ -30,10 +30,10 @@ func setupIntakeEnv(t *testing.T, verifyIntegrity bool) intakeEnv {
 	stubLibrary(t)
 	root := t.TempDir()
 	inbox := t.TempDir()
-	org := core.Obj{"root": root, "inbox": inbox, "verify_integrity": verifyIntegrity}
+	org := map[string]any{"root": root, "inbox": inbox, "verify_integrity": verifyIntegrity}
 	// 完整性校验用「找不到 ffmpeg」的路径：手动入库只降级为警告，不会真跑 ffmpeg。
 	org["ffmpeg_path"] = filepath.Join(t.TempDir(), "no-ffmpeg")
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
 		cfg["organize"] = org
 		cfg["music_dirs"] = []interface{}{root}
 		return nil
@@ -103,8 +103,8 @@ func TestOrganizePreviewEmptyAndStyle(t *testing.T) {
 // 目录没配置好时要 400 organize_bad_config，不能 500 也不能静默给空清单。
 func TestOrganizePreviewBadConfig(t *testing.T) {
 	setupIntakeEnv(t, false)
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		cfg["organize"] = core.Obj{"root": "", "inbox": ""}
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["organize"] = map[string]any{"root": "", "inbox": ""}
 		return nil
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
@@ -135,10 +135,10 @@ func TestOrganizeOneHonorsSavedDeleteSource(t *testing.T) {
 		t.Fatalf("目标文件应存在：%v", err)
 	}
 
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		org, _ := cfg["organize"].(core.Obj)
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		org, _ := cfg["organize"].(map[string]any)
 		if org == nil {
-			org = core.Obj{}
+			org = map[string]any{}
 			cfg["organize"] = org
 		}
 		org["delete_source"] = true
@@ -291,6 +291,30 @@ func TestOrganizeOneGuards(t *testing.T) {
 	if rec.Code != 400 || decodeErrCode(t, rec) != "organize_target_is_dir" {
 		t.Fatalf("目标是目录应 400 organize_target_is_dir，实际 %d：%s", rec.Code, rec.Body.String())
 	}
+
+	// 源文件缺失时错误体保留 params.path；没有参数的失败不输出空 params。
+	missing := filepath.Join(env.inbox, "不存在.mp3")
+	rec = postJSON(t, "/api/organize/one", `{"src":`+jsonStr(missing)+`,"dst":`+jsonStr(filepath.Join(env.root, "专辑", "不存在.mp3"))+`}`)
+	if rec.Code != 400 || decodeErrCode(t, rec) != "source_file_missing" {
+		t.Fatalf("缺源文件应 400 source_file_missing，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	var errBody struct {
+		Params map[string]string `json:"params"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+		t.Fatalf("错误响应应为 JSON：%v", err)
+	}
+	if errBody.Params["path"] != missing {
+		t.Fatalf("缺源文件错误应带 params.path=%q，实际 %v", missing, errBody)
+	}
+	rec = postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src)+`,"dst":`+jsonStr(dirAsDst)+`}`)
+	var dirBody map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &dirBody); err != nil {
+		t.Fatalf("错误响应应为 JSON：%v", err)
+	}
+	if _, has := dirBody["params"]; has {
+		t.Fatalf("无附加参数的失败不应输出 params：%v", dirBody)
+	}
 }
 
 // 最近入库的分页/范围参数：非法值回落默认，offset 越界给空列表且 has_more=false。
@@ -398,5 +422,16 @@ func TestIntakePageAndSourceAllowed(t *testing.T) {
 	}
 	if IntakeSourceAllowed(cfg, root, filepath.Join("vol", "other", "a.mp3")) {
 		t.Fatal("库外源必须拒绝")
+	}
+}
+
+// 结构化告警参数为空时响应省略字段；有内容时保持 snake_case JSON 形状。
+func TestRawParamsJSONOmitsZeroStruct(t *testing.T) {
+	if raw := rawParamsJSON(intake.IntegrityParams{}); raw != nil {
+		t.Fatalf("空结构体应返回 nil 以便 omitempty，实际 %s", raw)
+	}
+	raw := rawParamsJSON(intake.IntegrityParams{Detail: "原因"})
+	if string(raw) != `{"detail":"原因"}` {
+		t.Fatalf("参数 JSON 形状不符：%s", raw)
 	}
 }

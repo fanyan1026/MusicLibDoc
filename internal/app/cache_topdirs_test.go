@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -23,7 +22,7 @@ func waitProbeIdle(t *testing.T) {
 	t.Cleanup(func() { store.WaitDirCheckIdle(2 * time.Second) })
 }
 
-func useTempConfig(t *testing.T, cfg core.Obj) {
+func useTempConfig(t *testing.T, cfg map[string]any) {
 	t.Helper()
 	if cfg == nil {
 		dir := t.TempDir()
@@ -59,10 +58,10 @@ func TestTopDirsListsDedupSortedAndExcluded(t *testing.T) {
 	// 一个不存在的根：读不到就应该只体现在 roots 里、不 panic
 	missing := filepath.Join(base, "gone")
 
-	useTempConfig(t, core.Obj{
+	useTempConfig(t, map[string]any{
 		"music_dirs":   []string{rootA, rootB, missing},
 		"exclude_dirs": []string{"skipme"},
-		"organize":     core.Obj{"root": ""},
+		"organize":     map[string]any{"root": ""},
 	})
 
 	names, roots := New().TopDirs()
@@ -92,8 +91,8 @@ func TestTopDirsIncludesOrganizeRootWhenSet(t *testing.T) {
 	orgRoot := filepath.Join(base, "org")
 	mkDirs(t, orgRoot, "整理区")
 
-	useTempConfig(t, core.Obj{
-		"organize": core.Obj{"root": "  " + orgRoot + "  "},
+	useTempConfig(t, map[string]any{
+		"organize": map[string]any{"root": "  " + orgRoot + "  "},
 	})
 	names, roots := New().TopDirs()
 	if len(roots) != 1 || roots[0] != orgRoot {
@@ -111,17 +110,17 @@ func TestLibrarySnapshotCacheHitAndInvalidate(t *testing.T) {
 
 	first := s.LibrarySnapshot(false, true)
 	again := s.LibrarySnapshot(false, true)
-	if mapPtr(first) != mapPtr(again) {
+	if first != again {
 		t.Fatalf("同参数应命中缓存、返回同一份对象")
 	}
 	// viewer 参数不同就不能复用
 	other := s.LibrarySnapshot(true, false)
-	if mapPtr(other) == mapPtr(first) {
+	if other == first {
 		t.Fatalf("不同投影参数不该复用同一份缓存")
 	}
 	s.InvalidateLibrary()
 	after := s.LibrarySnapshot(false, true)
-	if mapPtr(after) == mapPtr(first) {
+	if after == first {
 		t.Fatalf("InvalidateLibrary 之后应重新投影")
 	}
 }

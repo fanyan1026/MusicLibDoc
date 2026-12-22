@@ -76,8 +76,8 @@ func intakeSelect(led *intake.Ledger, q intakeListQuery) ([]intake.Entry, int, m
 }
 
 // intakeTracksByPath 读一份「入库路径 → 曲目」索引，供附状态用。
-func intakeTracksByPath() map[string]core.Obj {
-	tracks := map[string]core.Obj{}
+func intakeTracksByPath() map[string]map[string]any {
+	tracks := map[string]map[string]any{}
 	store.DbRead(func(lib *model.Library) {
 		for _, t := range lib.Tracks {
 			if p := t.Path; p != "" {
@@ -89,11 +89,11 @@ func intakeTracksByPath() map[string]core.Obj {
 }
 
 // intakeItem 把一条账本记录转成前端条目，命中曲库时再补曲目状态。
-func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tracks map[string]core.Obj) core.Obj {
+func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tracks map[string]map[string]any) map[string]any {
 	// 备注文本与结构化参数里可能嵌着 src/dst 绝对路径：连同顶层路径字段一起，
 	// 对只读访客脱敏，避免访客从备注反推出音乐库/待整理目录的绝对路径。
 	hints := append([]string{e.Src, e.Dst}, e.Sidecars...)
-	o := core.Obj{
+	o := map[string]any{
 		"id": e.ID, "at": e.At, "source": e.Source,
 		"src": viewerPath(r, e.Src), "dst": viewerPath(r, e.Dst), "size": e.Size,
 		// path 是前端「改标签 / 改路径」用的当前文件路径。接口早期只给 dst，
@@ -231,7 +231,7 @@ func maskViewerParamValue(r *http.Request, key string, v interface{}, hints ...s
 			return viewerPath(r, t)
 		}
 		return maskViewerNoteText(r, t, hints...)
-	case core.Obj:
+	case map[string]any:
 		return maskViewerNoteParams(r, t, hints...)
 	case []interface{}:
 		out := make([]interface{}, len(t))
@@ -246,11 +246,11 @@ func maskViewerParamValue(r *http.Request, key string, v interface{}, hints ...s
 
 // maskViewerNoteParams 脱敏结构化备注参数：路径键只留文件名，错误描述里出现的已知路径
 // 一并替换为文件名；仅对只读访客。
-func maskViewerNoteParams(r *http.Request, params core.Obj, hints ...string) core.Obj {
+func maskViewerNoteParams(r *http.Request, params map[string]any, hints ...string) map[string]any {
 	if len(params) == 0 || !GatewayViewer(r) {
 		return params
 	}
-	out := make(core.Obj, len(params))
+	out := make(map[string]any, len(params))
 	for k, v := range params {
 		out[k] = maskViewerParamValue(r, k, v, hints...)
 	}
@@ -264,7 +264,7 @@ func maskViewerNoteParts(r *http.Request, parts []intake.NotePart, hints ...stri
 	}
 	out := make([]interface{}, 0, len(parts))
 	for _, p := range parts {
-		part := core.Obj{"note_code": p.Code, "text": maskViewerNoteText(r, p.Text, hints...)}
+		part := map[string]any{"note_code": p.Code, "text": maskViewerNoteText(r, p.Text, hints...)}
 		if cleaned := maskViewerNoteParams(r, p.Params, hints...); len(cleaned) > 0 {
 			part["note_params"] = cleaned
 		}
@@ -274,7 +274,7 @@ func maskViewerNoteParts(r *http.Request, parts []intake.NotePart, hints ...stri
 }
 
 // intakeLibFields 回填曲库现值：状态、歌词、自动处理次数与标签现值。
-func intakeLibFields(r *http.Request, o core.Obj, t core.Obj) {
+func intakeLibFields(r *http.Request, o map[string]any, t map[string]any) {
 	o["in_library"] = true
 	o["track_status"] = core.Str(t["status"])
 	o["lrc"] = core.Str(t["lrc_path"]) != "" || core.Str(t["inline_key"]) != ""
@@ -284,7 +284,7 @@ func intakeLibFields(r *http.Request, o core.Obj, t core.Obj) {
 	if GatewayViewer(r) {
 		// TrackForViewer 会递归脱敏 issues[].extra；不能直接把曲库原始 issues
 		// 交给访客，否则 target_lrc/backup 里的绝对路径会从最近入库接口漏出。
-		issues = app.TrackForViewer(t)["issues"]
+		issues = app.TrackForViewer(model.TrackFromObj(t)).Issues
 	}
 	o["issues"] = issues
 	o["album"] = core.Str(t["album"])

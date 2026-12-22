@@ -103,6 +103,10 @@ jobs:
         # 导出了却没有其它模块引用：tsc 的 noUnusedLocals 只管文件内部，管不到这里。
         run: python tools/check_dead_exports.py
 
+      - name: Typed boundary guard
+        # core.Obj 历史别名已删除；业务包公开面禁止重新引入，基线保持为空。
+        run: python tools/check_typed_boundaries.py --strict
+
       - name: Module dependency guard
         # LAYERS 声明每个包的层级：只允许依赖同层或更低层；
         # 新包未声明层、依赖更高层都会失败。

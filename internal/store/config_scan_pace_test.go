@@ -2,7 +2,9 @@ package store
 
 // 设置页「扫描节流」只接受三个合法档位：写错的值不能被静默存下来，
 // 否则下次扫描可能因为空串/拼错退回全速，用户以为设置没生效。
-import "testing"
+import (
+	"testing"
+)
 
 func TestSanitizeConfigPatchKeepsScanPace(t *testing.T) {
 	for _, want := range []string{"full", "balanced", "gentle", "Gentle", " balanced "} {

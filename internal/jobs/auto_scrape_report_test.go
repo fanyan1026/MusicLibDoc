@@ -10,6 +10,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -22,13 +23,13 @@ func useTempStore(t *testing.T) {
 func autoState(t *testing.T) (string, string) {
 	t.Helper()
 	cfg := store.LoadConfig()
-	a, _ := cfg["auto_scrape"].(core.Obj)
+	a, _ := cfg["auto_scrape"].(map[string]any)
 	return core.Str(a["last_status"]), core.Str(a["last_summary"])
 }
 
 func TestAutoScrapeReportCancelledDoesNotRecord(t *testing.T) {
 	useTempStore(t)
-	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", core.Obj{"n": 2})
+	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", map[string]any{"n": 2})
 	j.SetStatus("cancelled")
 	j.SetStage("首轮扫描", "扫描中")
 
@@ -45,7 +46,7 @@ func TestAutoScrapeReportCancelledDoesNotRecord(t *testing.T) {
 
 func TestAutoScrapeReportFailureIsError(t *testing.T) {
 	useTempStore(t)
-	j := newJobC("自动刮削（1 首）", "auto", "auto_scrape_job", core.Obj{"n": 1})
+	j := newJobC("自动刮削（1 首）", "auto", "auto_scrape_job", map[string]any{"n": 1})
 	j.SetStatus("error")
 	j.SetStage("失败", "网络错误")
 
@@ -62,10 +63,10 @@ func TestAutoScrapeReportFailureIsError(t *testing.T) {
 
 func TestAutoScrapeDoneSaveFailedSkipsBookkeeping(t *testing.T) {
 	useTempStore(t)
-	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", core.Obj{"n": 2})
+	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", map[string]any{"n": 2})
 	j.SetStatus("done")
 	j.SetStage("完成", "已处理")
-	j.SetSummary(core.Obj{"save_failed": 2, "scope": "本轮 2 首"})
+	j.SetSummary(map[string]any{"save_failed": 2, "scope": "本轮 2 首"})
 
 	autoScrapeReport(j, []string{"t1", "t2"})
 
@@ -80,11 +81,11 @@ func TestAutoScrapeDoneSaveFailedSkipsBookkeeping(t *testing.T) {
 
 func TestAutoScrapeDoneRecordsAndBuildsParts(t *testing.T) {
 	useTempStore(t)
-	j := newJobC("自动刮削（1 首）", "auto", "auto_scrape_job", core.Obj{"n": 1})
+	j := newJobC("自动刮削（1 首）", "auto", "auto_scrape_job", map[string]any{"n": 1})
 	j.SetStatus("done")
 	j.SetStage("完成", "已处理")
-	j.SetStageC("完成", "搞定 1 首", "auto_job_done", core.Obj{"n": 1})
-	j.SetSummary(core.Obj{"scope": "本轮 1 首"})
+	j.SetStageC("完成", "搞定 1 首", "auto_job_done", map[string]any{"n": 1})
+	j.SetSummary(map[string]any{"scope": "本轮 1 首"})
 
 	autoScrapeReport(j, []string{"t1"})
 
@@ -99,27 +100,27 @@ func TestAutoScrapeDoneRecordsAndBuildsParts(t *testing.T) {
 }
 
 func TestAppendPartSkipsNil(t *testing.T) {
-	var parts []core.Obj
+	var parts []map[string]any
 	parts = appendPart(parts, nil)
 	if len(parts) != 0 {
 		t.Fatalf("nil 段应跳过：%v", parts)
 	}
-	parts = appendPart(parts, core.Obj{"code": "x"})
+	parts = appendPart(parts, map[string]any{"code": "x"})
 	if len(parts) != 1 || parts[0]["code"] != "x" {
 		t.Fatalf("非 nil 段应保留：%v", parts)
 	}
 }
 
 func TestJobMessagePartOnlyWithCode(t *testing.T) {
-	if p := jobMessagePart(core.Obj{"message": "只有文案"}); p != nil {
+	if p := jobMessagePart(model.JobSnapshot{Message: "只有文案"}); p != nil {
 		t.Fatalf("没有 message_code 时不该产出段：%v", p)
 	}
-	view := core.Obj{"message_code": "auto_job_done", "message_params": core.Obj{"n": 2}, "message": "完成 2 首"}
+	view := model.JobSnapshot{MessageCode: "auto_job_done", MessageParams: map[string]any{"n": 2}, Message: "完成 2 首"}
 	p := jobMessagePart(view)
 	if p == nil || p["code"] != "auto_job_done" {
 		t.Fatalf("有 code 时应产出段：%v", p)
 	}
-	params, _ := p["params"].(core.Obj)
+	params, _ := p["params"].(map[string]any)
 	if core.NumOr(params["n"], 0) != 2 {
 		t.Fatalf("参数应克隆下来：%v", p)
 	}
@@ -127,25 +128,25 @@ func TestJobMessagePartOnlyWithCode(t *testing.T) {
 
 func TestAutoRunScopeAndRecordMap(t *testing.T) {
 	useTempStore(t)
-	a := &autoRun{req: core.Obj{"album_ids": []string{"a1"}, "ids": []string{"t9"}},
+	a := &autoRun{req: AutoRequest{AlbumIDs: []string{"a1"}, IDs: []string{"t9"}},
 		albumIDs: []string{"a1"}, trackIDs: []string{"t9"}}
-	if !a.inScope(core.Obj{"album_id": "a1"}) {
+	if !a.inScope(map[string]any{"album_id": "a1"}) {
 		t.Fatalf("命中专辑应进作用域")
 	}
-	if !a.inScope(core.Obj{"id": "t9"}) {
+	if !a.inScope(map[string]any{"id": "t9"}) {
 		t.Fatalf("命中曲目应进作用域")
 	}
-	if a.inScope(core.Obj{"id": "x", "album_id": "y"}) {
+	if a.inScope(map[string]any{"id": "x", "album_id": "y"}) {
 		t.Fatalf("不在指定范围内不该进作用域")
 	}
 
 	// 无范围时全量都算在范围内
 	b := &autoRun{}
-	if !b.inScope(core.Obj{"id": "anything"}) {
+	if !b.inScope(map[string]any{"id": "anything"}) {
 		t.Fatalf("没有范围限制时应全量命中")
 	}
 
-	a.source = []core.Obj{{"id": "t1", "path": "/a"}, {"id": "t2"}}
+	a.source = []model.Track{{ID: "t1", Path: "/a"}, {ID: "t2"}}
 	a.dryRun = true
 	if rec := a.getRec("t1"); rec == nil || rec["path"] != "/a" {
 		t.Fatalf("预检模式应按进入时的索引取记录：%v", rec)
@@ -153,16 +154,16 @@ func TestAutoRunScopeAndRecordMap(t *testing.T) {
 	if rec := a.getRec("nope"); rec != nil {
 		t.Fatalf("不存在的 id 应返回 nil：%v", rec)
 	}
-	if m := a.recordMap(); len(m) != 2 || m["t2"] == nil {
+	if m := a.recordMap(); len(m) != 2 || m["t2"].ID != "t2" {
 		t.Fatalf("索引应包含全部源记录：%v", m)
 	}
 }
 
 func TestRefreshSourceDryRunKeepsSnapshot(t *testing.T) {
 	useTempStore(t)
-	a := &autoRun{dryRun: true, source: []core.Obj{{"id": "t1"}}}
+	a := &autoRun{dryRun: true, source: []model.Track{{ID: "t1"}}}
 	a.refreshSource()
-	if len(a.source) != 1 || a.source[0]["id"] != "t1" {
+	if len(a.source) != 1 || a.source[0].ID != "t1" {
 		t.Fatalf("预检模式不该重读曲库：%v", a.source)
 	}
 }

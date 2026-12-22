@@ -5,6 +5,7 @@ package app
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -26,12 +27,19 @@ type OrganizeTagBatchResult struct {
 	Updated int
 	Failed  int
 	Errors  []string
-	Items   []core.Obj
+	Items   []OrganizeTagBatchErrorItem
+}
+
+// OrganizeTagBatchErrorItem 是批量写标签失败明细，params 保持旧 JSON 对象协议。
+type OrganizeTagBatchErrorItem struct {
+	ErrorCode string          `json:"error_code"`
+	Params    json.RawMessage `json:"params"`
+	Error     string          `json:"error"`
 }
 
 func OrganizeTagBatchList(raw interface{}) (string, []string, *TagEditFail) {
 	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(core.Obj)
+	org, _ := cfg["organize"].(map[string]any)
 	inbox := strings.TrimSpace(core.Str(org["inbox"]))
 	if inbox == "" {
 		return "", nil, &TagEditFail{Code: "organize_inbox_unset", Msg: "待整理目录未设置", Status: 400}
@@ -42,7 +50,7 @@ func OrganizeTagBatchList(raw interface{}) (string, []string, *TagEditFail) {
 	}
 	if len(srcs) > MaxOrganizeTagBatch {
 		return "", nil, &TagEditFail{Code: "batch_too_large", Msg: "一次最多批量修改 " + strconv.Itoa(MaxOrganizeTagBatch) + " 首",
-			Params: core.Obj{"max": MaxOrganizeTagBatch}, Status: 400}
+			Params: TagEditFailParams{Max: MaxOrganizeTagBatch}, Status: 400}
 	}
 	seen := map[string]bool{}
 	clean := make([]string, 0, len(srcs))
@@ -57,16 +65,28 @@ func OrganizeTagBatchList(raw interface{}) (string, []string, *TagEditFail) {
 	return inbox, clean, nil
 }
 
-func OrganizeTagBatchFrom(body core.Obj) (OrganizeTagBatch, *TagEditFail) {
+// OrganizeTagBatchInput 是批量改标签的表单字段。
+type OrganizeTagBatchInput struct {
+	Artist      string `json:"artist"`
+	AlbumArtist string `json:"album_artist"`
+	Album       string `json:"album"`
+	Year        string `json:"year"`
+	Disc        string `json:"disc"`
+	Genre       string `json:"genre"`
+	CoverData   string `json:"cover_data"`
+}
+
+func OrganizeTagBatchFrom(input OrganizeTagBatchInput) (OrganizeTagBatch, *TagEditFail) {
 	tb := OrganizeTagBatch{Updates: map[string]string{}}
-	for _, k := range []string{"artist", "album_artist", "album", "year", "disc", "genre"} {
-		if v, ok := body[k]; ok {
-			if s := strings.TrimSpace(core.Str(v)); s != "" {
-				tb.Updates[k] = s
-			}
+	for k, v := range map[string]string{
+		"artist": input.Artist, "album_artist": input.AlbumArtist, "album": input.Album,
+		"year": input.Year, "disc": input.Disc, "genre": input.Genre,
+	} {
+		if s := strings.TrimSpace(v); s != "" {
+			tb.Updates[k] = s
 		}
 	}
-	raw := strings.TrimSpace(core.Str(body["cover_data"]))
+	raw := strings.TrimSpace(input.CoverData)
 	if len(tb.Updates) == 0 && raw == "" {
 		return tb, &TagEditFail{Code: "organize_tags_empty", Msg: "没有要写入的标签", Status: 400}
 	}
@@ -95,7 +115,7 @@ func OrganizeTagBatchCover(raw string) ([]byte, *TagEditFail) {
 	norm, _, err := media.NormalizeCoverForEmbedding(b)
 	if err != nil {
 		return nil, &TagEditFail{Code: "cover_unrecognized", Msg: "封面无法识别：" + err.Error(),
-			Params: core.Obj{"detail": err.Error(), "detail_code": "cover_decode_failed"}, Status: 400}
+			Params: TagEditFailParams{Detail: err.Error(), DetailCode: "cover_decode_failed"}, Status: 400}
 	}
 	return norm, nil
 }
@@ -111,7 +131,7 @@ func ApplyOrganizeTagBatch(inbox string, srcs []string, tb OrganizeTagBatch) (Or
 	if len(clean) == 0 {
 		return OrganizeTagBatchResult{}, &TagEditFail{Code: "organize_files_empty", Msg: "没有可修改的文件", Status: 400}
 	}
-	res := OrganizeTagBatchResult{Errors: []string{}, Items: []core.Obj{}}
+	res := OrganizeTagBatchResult{Errors: []string{}, Items: []OrganizeTagBatchErrorItem{}}
 	for _, src := range clean {
 		var err error
 		if len(tb.Cover) > 0 {
@@ -122,12 +142,12 @@ func ApplyOrganizeTagBatch(inbox string, srcs []string, tb OrganizeTagBatch) (Or
 		if err != nil {
 			name := filepath.Base(src)
 			detail := TagDetail(err)
-			detail["name"] = name
+			detail.Name = name
 			res.Errors = append(res.Errors, name+"："+err.Error())
-			res.Items = append(res.Items, core.Obj{
-				"error_code": "batch_tag_write_failed",
-				"params":     detail,
-				"error":      name + "：" + err.Error(),
+			res.Items = append(res.Items, OrganizeTagBatchErrorItem{
+				ErrorCode: "batch_tag_write_failed",
+				Params:    tagParamsJSON(detail),
+				Error:     name + "：" + err.Error(),
 			})
 			continue
 		}
@@ -141,16 +161,16 @@ func organizeTagBatchOne(inbox, src string) *TagEditFail {
 	base := filepath.Base(src)
 	if !PathWithin(inbox, src) {
 		return &TagEditFail{Code: "batch_outside_unsorted", Msg: "批量改标签只允许待整理目录里的文件：" + base,
-			Params: core.Obj{"name": base}, Status: 400}
+			Params: TagEditFailParams{Name: base}, Status: 400}
 	}
 	st, err := os.Stat(src)
 	if err != nil || !st.Mode().IsRegular() {
 		return &TagEditFail{Code: "file_not_regular", Msg: "文件不存在或不是普通文件：" + base,
-			Params: core.Obj{"name": base}, Status: 400}
+			Params: TagEditFailParams{Name: base}, Status: 400}
 	}
 	if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
 		return &TagEditFail{Code: "unsupported_audio_format", Msg: "不是支持的音频格式：" + base,
-			Params: core.Obj{"name": base}, Status: 400}
+			Params: TagEditFailParams{Name: base}, Status: 400}
 	}
 	return nil
 }
@@ -159,7 +179,7 @@ func organizeTagBatchOne(inbox, src string) *TagEditFail {
 type OrganizeTagCommand struct {
 	Src     string
 	Updates map[string]string
-	Cfg     core.Obj
+	Inbox   string
 	// SyncIndex 在已入库曲目写完标签后刷新索引；待整理文件不调用。
 	SyncIndex func() error
 }
@@ -170,8 +190,7 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
 	if src == "" {
 		return false, &TagEditFail{Status: 400, Code: "missing_src_path", Msg: "缺少文件路径"}
 	}
-	org, _ := cmd.Cfg["organize"].(core.Obj)
-	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	inbox := strings.TrimSpace(cmd.Inbox)
 	libTarget := IntakeTagTarget(src)
 	if inbox == "" && !libTarget {
 		return false, &TagEditFail{Status: 400, Code: "organize_inbox_unset", Msg: "待整理目录未设置"}
@@ -183,11 +202,11 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
 	st, err := os.Stat(src)
 	if err != nil || !st.Mode().IsRegular() {
 		return false, &TagEditFail{Status: 400, Code: "file_not_regular",
-			Msg: "文件不存在或不是普通文件", Params: core.Obj{"name": filepath.Base(src)}}
+			Msg: "文件不存在或不是普通文件", Params: TagEditFailParams{Name: filepath.Base(src)}}
 	}
 	if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
 		return false, &TagEditFail{Status: 400, Code: "unsupported_audio_format",
-			Msg: "不是支持的音频格式", Params: core.Obj{"name": filepath.Base(src)}}
+			Msg: "不是支持的音频格式", Params: TagEditFailParams{Name: filepath.Base(src)}}
 	}
 	if len(cmd.Updates) == 0 {
 		return false, &TagEditFail{Status: 400, Code: "organize_tags_empty", Msg: "没有要写入的标签"}
@@ -199,7 +218,7 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
 	if libTarget && cmd.SyncIndex != nil {
 		if err := cmd.SyncIndex(); err != nil {
 			return true, &TagEditFail{Status: 500, Code: "tags_saved_index_failed",
-				Msg: "标签已写入，但曲库索引保存失败：" + err.Error(), Params: core.Obj{"detail": err.Error()}}
+				Msg: "标签已写入，但曲库索引保存失败：" + err.Error(), Params: TagEditFailParams{Detail: err.Error(), DetailCode: core.InternalDetailCode}}
 		}
 	}
 	return libTarget, nil

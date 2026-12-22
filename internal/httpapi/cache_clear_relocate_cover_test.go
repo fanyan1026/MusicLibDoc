@@ -70,7 +70,7 @@ func TestCacheClearHandlerRemovesOnlyPlayCache(t *testing.T) {
 	if msg := core.Str(body["message"]); !strings.Contains(msg, "150 B") {
 		t.Fatalf("正文应带人性化容量：%q", msg)
 	}
-	params, _ := body["message_params"].(core.Obj)
+	params, _ := body["message_params"].(map[string]any)
 	if params == nil || core.NumOr(params["failed"], -1) != 0 {
 		t.Fatalf("message_params 应带 failed=0：%v", body["message_params"])
 	}
@@ -154,11 +154,11 @@ func TestAudioSelfHealByFileName(t *testing.T) {
 	}
 	// 曲库里的旧路径已不存在，但文件名与专辑目录仍在。
 	stalePath := filepath.Join(root, "旧目录", "歌曲.wav")
-	rec := core.Obj{
+	rec := map[string]any{
 		"id": scan.TrackID(stalePath), "name": "歌曲.wav", "title": "歌曲",
 		"path": stalePath, "album_dir": albumDir, "album_id": "alb-selfheal",
 	}
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	if err := saveHTTPTestTracks([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	// 内存曲库跨用例共享，用完删掉，别把临时路径留给后面的用例。

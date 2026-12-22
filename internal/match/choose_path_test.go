@@ -17,15 +17,15 @@ import (
 
 // libraryBuilderForTest / setLibraryViewForTest / restoreLibraryBuilder 直接替换
 // 装配层注入的曲库视图构建器：这两个函数只读曲库视图，替换后无需真实曲库。
-func libraryBuilderForTest() func() core.Obj { return store.LibraryBuilder }
+func libraryBuilderForTest() func() store.LibraryPayload { return store.LibraryBuilder }
 
-func restoreLibraryBuilder(b func() core.Obj) {
+func restoreLibraryBuilder(b func() store.LibraryPayload) {
 	store.LibraryBuilder = b
 	store.LibraryCache().Reset()
 }
 
-func setLibraryViewForTest(v core.Obj) {
-	store.LibraryBuilder = func() core.Obj { return v }
+func setLibraryViewForTest(v map[string]any) {
+	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload(v) }
 	store.LibraryCache().Reset()
 }
 
@@ -60,14 +60,14 @@ func TestPickLyricDirectTrustedSkipsMinScore(t *testing.T) {
 	track := Obj{"id": "t1", "album_id": "a1", "name": "歌"}
 	albumMeta := Obj{"a1": Obj{"source": "未知平台"}}
 	slot := Obj{"song_id": "9", "title": "歌", "no": "2"}
-	if got := PickLyric(track, core.Obj{"min_match_score": 90}, slot, albumMeta, nil, 3, 4, true); got != nil {
+	if got := PickLyric(track, map[string]any{"min_match_score": 90}, slot, albumMeta, nil, 3, 4, true); got != nil {
 		t.Fatalf("trusted 直取无正文也应返回 nil：%#v", got)
 	}
 }
 
 // 没有槽位且所有歌词源都被关掉时不应发起任何请求，只返回 nil + 解释日志。
 func TestPickLyricNoCandidatesWithoutProviders(t *testing.T) {
-	cfg := core.Obj{"providers": core.Obj{"netease": false, "qq": false}, "lrclib": core.Obj{"enabled": false}}
+	cfg := map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}
 	track := Obj{"id": "t1", "title": "晴天", "artist": "周杰伦", "duration": 269}
 	logf, lines := captureLog()
 
@@ -200,7 +200,7 @@ func TestChooseForTrackWithoutLyricText(t *testing.T) {
 	TrackSlotMap = func(tracks []Obj, m Obj) (map[string]Obj, string) {
 		return map[string]Obj{"t1": {"no": "1", "title": "歌", "song_id": "55", "duration": 200}}, ""
 	}
-	cfg := core.Obj{"providers": core.Obj{"netease": false, "qq": false}}
+	cfg := map[string]any{"providers": map[string]any{"netease": false, "qq": false}}
 
 	if got := ChooseForTrack(Obj{"id": "t1", "album_id": "a3"}, cfg, nil); got != nil {
 		t.Fatalf("平台直取不到正文时应返回 nil：%#v", got)
@@ -213,7 +213,7 @@ func TestCollectLocalArtistsFromLibraryView(t *testing.T) {
 	oldBuilder := libraryBuilderForTest()
 	t.Cleanup(func() { restoreLibraryBuilder(oldBuilder) })
 
-	setLibraryViewForTest(core.Obj{"artists": []core.Obj{
+	setLibraryViewForTest(map[string]any{"artists": []map[string]any{
 		{"name": "周杰伦", "album_count": 9},
 		{"name": " 周杰伦 ", "album_count": 3}, // 归一后同名，保留专辑数更多的写法
 		{"name": "群星", "album_count": 2},
@@ -238,9 +238,9 @@ func TestCollectLocalArtistsFromLibraryView(t *testing.T) {
 func TestSuggestOnlineAliasesWithEmptyLibrary(t *testing.T) {
 	oldBuilder := libraryBuilderForTest()
 	t.Cleanup(func() { restoreLibraryBuilder(oldBuilder) })
-	setLibraryViewForTest(core.Obj{})
+	setLibraryViewForTest(map[string]any{})
 
-	out := SuggestOnlineArtistAliasesWithCfg(core.Obj{}, context.Background())
+	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, context.Background())
 	if core.NumOr(out["checked"], -1) != 0 || core.NumOr(out["requested"], -1) != 0 {
 		t.Fatalf("没有艺人时 checked/requested 都应为 0：%#v", out)
 	}

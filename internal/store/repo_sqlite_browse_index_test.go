@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -20,18 +19,18 @@ func seedBrowseRepo(t *testing.T) *sqliteRepo {
 	t.Helper()
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(core.Obj{
-		"tracks": core.Obj{
+	src := model.LibraryFromObj(map[string]any{
+		"tracks": map[string]any{
 			// 带尾斜杠
-			"k1": core.Obj{"id": "id1", "path": "/m/a/1.flac", "title": "一", "album_dir": "/music/a/b/"},
+			"k1": map[string]any{"id": "id1", "path": "/m/a/1.flac", "title": "一", "album_dir": "/music/a/b/"},
 			// 反斜杠（Windows 侧扫出来的库）
-			"k2": core.Obj{"id": "id2", "path": "/m/a/2.flac", "title": "二", "album_dir": `/music/a/c\d`},
+			"k2": map[string]any{"id": "id2", "path": "/m/a/2.flac", "title": "二", "album_dir": `/music/a/c\d`},
 			// 兄弟目录：music/ab，不能被 music/a 的前缀区间误伤
-			"k3": core.Obj{"id": "id3", "path": "/m/ab/3.flac", "title": "三", "album_dir": "/music/ab"},
+			"k3": map[string]any{"id": "id3", "path": "/m/ab/3.flac", "title": "三", "album_dir": "/music/ab"},
 			// 同一目录下第二首，验证多行
-			"k4": core.Obj{"id": "id4", "path": "/m/a/4.flac", "title": "四", "album_dir": "/music/a/b", "track_no": "2"},
+			"k4": map[string]any{"id": "id4", "path": "/m/a/4.flac", "title": "四", "album_dir": "/music/a/b", "track_no": "2"},
 		},
-		"albums": core.Obj{}, "album_meta": core.Obj{},
+		"albums": map[string]any{}, "album_meta": map[string]any{},
 	})
 	if err := repo.Save(nil, src); err != nil {
 		t.Fatalf("save: %v", err)
@@ -170,7 +169,7 @@ func TestDirFilterNormalizationSemantics(t *testing.T) {
 		t.Fatalf("music/a 下应有 3 首（b 两首 + c\\d 一首），实际 %d", res.Total)
 	}
 	for _, tr := range res.Tracks {
-		dir := core.Str(tr["album_dir"])
+		dir := tr.AlbumDir
 		if !strings.HasPrefix(strings.ReplaceAll(dir, `\`, "/"), "/music/a/") {
 			t.Fatalf("漏进了兄弟目录的记录：%s", dir)
 		}

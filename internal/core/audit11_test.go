@@ -32,7 +32,7 @@ func TestTrackFullTitleStripsAudioExtensions(t *testing.T) {
 		"晴天.aac", "晴天.wma", "晴天.asf", "晴天.dsf", "晴天.dff",
 		"晴天.wv", "晴天.tta",
 	} {
-		track := Obj{"name": name, "artist": "周杰伦", "title": "晴天"}
+		track := map[string]any{"name": name, "artist": "周杰伦", "title": "晴天"}
 		if got := trackFullTitle(track); got != "晴天" {
 			t.Fatalf("%s 应剥成 晴天，实际 %s", name, got)
 		}
@@ -50,7 +50,7 @@ func TestArtistSuffixFullWidth(t *testing.T) {
 		{"晴天—周杰伦.flac", "晴天"},
 	}
 	for _, c := range cases {
-		track := Obj{"name": c.name, "artist": "周杰伦", "title": "晴天"}
+		track := map[string]any{"name": c.name, "artist": "周杰伦", "title": "晴天"}
 		if got := trackFullTitle(track); got != c.want {
 			t.Fatalf("%s 应剥成 %s，实际 %s", c.name, c.want, got)
 		}
@@ -69,7 +69,7 @@ func TestCantoneseTag(t *testing.T) {
 
 // 时长缺失时按剩余两项归一，不再固定吃 0.6 的惩罚。
 func TestDurationMissingRenormalized(t *testing.T) {
-	track := Obj{"title": "晴天", "artist": "周杰伦", "duration": 0}
+	track := map[string]any{"title": "晴天", "artist": "周杰伦", "duration": 0}
 	c := &Candidate{Title: "晴天", Artist: "周杰伦", Duration: 0}
 	if got := ScoreCandidatePy(track, c); math.Abs(got-100) > 0.2 {
 		t.Fatalf("标题/艺人都满分的候选在时长缺失时应接近 100，实际 %v", got)

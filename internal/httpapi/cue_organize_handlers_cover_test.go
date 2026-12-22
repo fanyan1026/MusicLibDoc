@@ -16,7 +16,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -53,7 +52,7 @@ func cueEnv(t *testing.T, inbox bool) string {
 	cfg := store.LoadConfig()
 	cfg["music_dirs"] = []interface{}{dir}
 	if inbox {
-		cfg["organize"] = core.Obj{"inbox": dir, "root": dir}
+		cfg["organize"] = map[string]any{"inbox": dir, "root": dir}
 	}
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
@@ -70,7 +69,7 @@ func writeCue(t *testing.T, dir, name, content string) string {
 	return p
 }
 
-func postJSONBody(t *testing.T, body core.Obj) string {
+func postJSONBody(t *testing.T, body map[string]any) string {
 	t.Helper()
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -121,7 +120,7 @@ func TestHandleCueSplitRejections(t *testing.T) {
 
 	outsideCue := writeCue(t, t.TempDir(), "x.cue", singleFileCue)
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/split",
-		postJSONBody(t, core.Obj{"cue": outsideCue, "audio": audio})); rec.Code != http.StatusForbidden {
+		postJSONBody(t, map[string]any{"cue": outsideCue, "audio": audio})); rec.Code != http.StatusForbidden {
 		t.Errorf("库外 cue 应 403，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cue_path_outside_library" {
 		t.Errorf("code=%q，应为 cue_path_outside_library", code)
@@ -129,7 +128,7 @@ func TestHandleCueSplitRejections(t *testing.T) {
 
 	cuePath := writeCue(t, dir, "专辑.cue", singleFileCue)
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/split",
-		postJSONBody(t, core.Obj{"cue": cuePath, "audio": filepath.Join(dir, "缺.wav")})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"cue": cuePath, "audio": filepath.Join(dir, "缺.wav")})); rec.Code != http.StatusBadRequest {
 		t.Errorf("音频不存在应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cue_file_not_found" {
 		t.Errorf("code=%q，应为 cue_file_not_found", code)
@@ -137,7 +136,7 @@ func TestHandleCueSplitRejections(t *testing.T) {
 
 	badCue := writeCue(t, dir, "坏.cue", "这不是 cue 文件")
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/split",
-		postJSONBody(t, core.Obj{"cue": badCue, "audio": audio})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"cue": badCue, "audio": audio})); rec.Code != http.StatusBadRequest {
 		t.Errorf("解析失败应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cue_parse_failed" {
 		t.Errorf("code=%q，应为 cue_parse_failed", code)
@@ -145,14 +144,14 @@ func TestHandleCueSplitRejections(t *testing.T) {
 
 	multi := writeCue(t, dir, "多文件.cue", multiFileCue)
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/split",
-		postJSONBody(t, core.Obj{"cue": multi, "audio": audio})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"cue": multi, "audio": audio})); rec.Code != http.StatusBadRequest {
 		t.Errorf("多 FILE 应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cue_multi_file_no_split" {
 		t.Errorf("code=%q，应为 cue_multi_file_no_split", code)
 	}
 
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/split",
-		postJSONBody(t, core.Obj{"cue": cuePath, "audio": audio,
+		postJSONBody(t, map[string]any{"cue": cuePath, "audio": audio,
 			"out_dir": filepath.Join(t.TempDir(), "库外")})); rec.Code != http.StatusForbidden {
 		t.Errorf("输出目录越界应 403，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cue_output_outside_library" {
@@ -164,7 +163,7 @@ func TestHandleCueSplitRejections(t *testing.T) {
 	jobs.ScanJobBusy.Store(true)
 	defer jobs.ScanJobBusy.Store(false)
 	before, _ := os.ReadDir(dir)
-	rec := serveAdmin(t, http.MethodPost, "/api/cue/split", postJSONBody(t, core.Obj{"cue": cuePath, "audio": audio}))
+	rec := serveAdmin(t, http.MethodPost, "/api/cue/split", postJSONBody(t, map[string]any{"cue": cuePath, "audio": audio}))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("槽位被占应 409，实际 %d：%s", rec.Code, rec.Body.String())
 	}
@@ -194,12 +193,12 @@ func TestHandleCueTagRejections(t *testing.T) {
 
 	outside := writeCue(t, t.TempDir(), "x.cue", multiFileCue)
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/tag",
-		postJSONBody(t, core.Obj{"cue": outside})); rec.Code != http.StatusForbidden {
+		postJSONBody(t, map[string]any{"cue": outside})); rec.Code != http.StatusForbidden {
 		t.Errorf("库外 cue 应 403，实际 %d", rec.Code)
 	}
 
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/tag",
-		postJSONBody(t, core.Obj{"cue": filepath.Join(dir, "缺.cue")})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"cue": filepath.Join(dir, "缺.cue")})); rec.Code != http.StatusBadRequest {
 		t.Errorf("文件不存在应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cue_file_not_found" {
 		t.Errorf("code=%q，应为 cue_file_not_found", code)
@@ -207,7 +206,7 @@ func TestHandleCueTagRejections(t *testing.T) {
 
 	bad := writeCue(t, dir, "坏.cue", "不是 cue")
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/tag",
-		postJSONBody(t, core.Obj{"cue": bad})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"cue": bad})); rec.Code != http.StatusBadRequest {
 		t.Errorf("解析失败应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cue_parse_failed" {
 		t.Errorf("code=%q，应为 cue_parse_failed", code)
@@ -215,7 +214,7 @@ func TestHandleCueTagRejections(t *testing.T) {
 
 	// 单 FILE（多轨）写法不该走补标签：那应当用分割。
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/tag",
-		postJSONBody(t, core.Obj{"cue": single})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"cue": single})); rec.Code != http.StatusBadRequest {
 		t.Errorf("单 FILE 多轨应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cue_not_multi_file" {
 		t.Errorf("code=%q，应为 cue_not_multi_file", code)
@@ -224,7 +223,7 @@ func TestHandleCueTagRejections(t *testing.T) {
 	jobs.ScanJobBusy.Store(true)
 	defer jobs.ScanJobBusy.Store(false)
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/tag",
-		postJSONBody(t, core.Obj{"cue": multi})); rec.Code != http.StatusConflict {
+		postJSONBody(t, map[string]any{"cue": multi})); rec.Code != http.StatusConflict {
 		t.Errorf("槽位被占应 409，实际 %d：%s", rec.Code, rec.Body.String())
 	} else if code := decodeErrCode(t, rec); code != "cue_busy" {
 		t.Errorf("code=%q，应为 cue_busy", code)
@@ -236,7 +235,7 @@ func TestHandleOrganizeTagsRejections(t *testing.T) {
 	// 没设待整理目录：先回 organize_inbox_unset。
 	dirNoInbox := cueEnv(t, false)
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags",
-		postJSONBody(t, core.Obj{"src": filepath.Join(dirNoInbox, "a.mp3"), "title": "x"})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"src": filepath.Join(dirNoInbox, "a.mp3"), "title": "x"})); rec.Code != http.StatusBadRequest {
 		t.Errorf("未设待整理目录应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "organize_inbox_unset" {
 		t.Errorf("code=%q，应为 organize_inbox_unset", code)
@@ -254,7 +253,7 @@ func TestHandleOrganizeTagsRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags",
-		postJSONBody(t, core.Obj{"src": outside, "title": "x"})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"src": outside, "title": "x"})); rec.Code != http.StatusBadRequest {
 		t.Errorf("库外路径应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "organize_path_not_allowed" {
 		t.Errorf("code=%q，应为 organize_path_not_allowed", code)
@@ -265,7 +264,7 @@ func TestHandleOrganizeTagsRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags",
-		postJSONBody(t, core.Obj{"src": notRegular, "title": "x"})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"src": notRegular, "title": "x"})); rec.Code != http.StatusBadRequest {
 		t.Errorf("目录应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "file_not_regular" {
 		t.Errorf("code=%q，应为 file_not_regular", code)
@@ -276,7 +275,7 @@ func TestHandleOrganizeTagsRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags",
-		postJSONBody(t, core.Obj{"src": txt, "title": "x"})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"src": txt, "title": "x"})); rec.Code != http.StatusBadRequest {
 		t.Errorf("非音频后缀应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "unsupported_audio_format" {
 		t.Errorf("code=%q，应为 unsupported_audio_format", code)
@@ -287,7 +286,7 @@ func TestHandleOrganizeTagsRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags",
-		postJSONBody(t, core.Obj{"src": audio})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"src": audio})); rec.Code != http.StatusBadRequest {
 		t.Errorf("没有要写入的标签应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "organize_tags_empty" {
 		t.Errorf("code=%q，应为 organize_tags_empty", code)
@@ -295,7 +294,7 @@ func TestHandleOrganizeTagsRejections(t *testing.T) {
 
 	// 写标签失败必须落在 500 + tag_write_failed，并带回具体错误。
 	rec := serveAdmin(t, http.MethodPost, "/api/organize/tags",
-		postJSONBody(t, core.Obj{"src": audio, "title": "以父之名"}))
+		postJSONBody(t, map[string]any{"src": audio, "title": "以父之名"}))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("伪 flac 写标签应 500，实际 %d：%s", rec.Code, rec.Body.String())
 	}
@@ -310,7 +309,7 @@ func TestHandleOrganizeTagsBatchRejections(t *testing.T) {
 	dirNoInbox := cueEnv(t, false)
 	_ = dirNoInbox
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags/batch",
-		postJSONBody(t, core.Obj{"srcs": []string{"a.mp3"}})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"srcs": []string{"a.mp3"}})); rec.Code != http.StatusBadRequest {
 		t.Errorf("未设待整理目录应 400，实际 %d", rec.Code)
 	}
 
@@ -326,21 +325,21 @@ func TestHandleOrganizeTagsBatchRejections(t *testing.T) {
 		many = append(many, filepath.Join(dir, fmt.Sprintf("%03d.mp3", i)))
 	}
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags/batch",
-		postJSONBody(t, core.Obj{"srcs": many, "album": "x"})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"srcs": many, "album": "x"})); rec.Code != http.StatusBadRequest {
 		t.Errorf("超上限应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "batch_too_large" {
 		t.Errorf("code=%q，应为 batch_too_large", code)
 	}
 
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags/batch",
-		postJSONBody(t, core.Obj{"srcs": []string{filepath.Join(dir, "01.mp3")}, "album": ""})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"srcs": []string{filepath.Join(dir, "01.mp3")}, "album": ""})); rec.Code != http.StatusBadRequest {
 		t.Errorf("没有可写字段应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "organize_tags_empty" {
 		t.Errorf("code=%q，应为 organize_tags_empty", code)
 	}
 
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags/batch",
-		postJSONBody(t, core.Obj{"srcs": []string{filepath.Join(dir, "01.mp3")}, "cover_data": "data:image/png;base64,@@@"})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"srcs": []string{filepath.Join(dir, "01.mp3")}, "cover_data": "data:image/png;base64,@@@"})); rec.Code != http.StatusBadRequest {
 		t.Errorf("坏 base64 应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cover_invalid_base64" {
 		t.Errorf("code=%q，应为 cover_invalid_base64", code)
@@ -348,7 +347,7 @@ func TestHandleOrganizeTagsBatchRejections(t *testing.T) {
 
 	// base64 合法但不是图片：必须报「无法识别」，不能把字节直接塞进标签。
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags/batch",
-		postJSONBody(t, core.Obj{"srcs": []string{filepath.Join(dir, "01.mp3")},
+		postJSONBody(t, map[string]any{"srcs": []string{filepath.Join(dir, "01.mp3")},
 			"cover_data": "data:image/png;base64,aGVsbG8="})); rec.Code != http.StatusBadRequest {
 		t.Errorf("伪封面应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cover_unrecognized" {
@@ -356,14 +355,14 @@ func TestHandleOrganizeTagsBatchRejections(t *testing.T) {
 	}
 
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags/batch",
-		postJSONBody(t, core.Obj{"srcs": []string{filepath.Join(t.TempDir(), "库外.mp3")}, "album": "x"})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"srcs": []string{filepath.Join(t.TempDir(), "库外.mp3")}, "album": "x"})); rec.Code != http.StatusBadRequest {
 		t.Errorf("库外路径应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "batch_outside_unsorted" {
 		t.Errorf("code=%q，应为 batch_outside_unsorted", code)
 	}
 
 	if rec := serveAdmin(t, http.MethodPost, "/api/organize/tags/batch",
-		postJSONBody(t, core.Obj{"srcs": []string{"", "  "}, "album": "x"})); rec.Code != http.StatusBadRequest {
+		postJSONBody(t, map[string]any{"srcs": []string{"", "  "}, "album": "x"})); rec.Code != http.StatusBadRequest {
 		t.Errorf("空文件列表应 400，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "organize_files_empty" {
 		t.Errorf("code=%q，应为 organize_files_empty", code)

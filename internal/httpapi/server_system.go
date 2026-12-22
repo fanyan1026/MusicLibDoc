@@ -50,7 +50,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if configCorrupt && restoreAllowed {
 		configBackup = store.ConfigRestoreCandidate()
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "version": VERSION,
+	WriteJSON(w, 200, map[string]any{"ok": true, "version": VERSION,
 		"token_enabled": hasAuth, "setup_required": firstSetup, "first_setup": firstSetup,
 		"must_change_password":   mustChange,
 		"initial_password":       initialPassword,
@@ -88,16 +88,16 @@ func (s *Server) handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Reque
 	if err := store.AppendAudit("恢复损坏配置", "config_restore_corrupt", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
 		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "restored_from": restored})
+	WriteJSON(w, 200, map[string]any{"ok": true, "restored_from": restored})
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
 		cfg := store.LoadConfig()
 		if GatewayViewer(r) {
-			WriteJSON(w, 200, ConfigForViewer(cfg))
+			WriteJSON(w, 200, configForViewer(cfg))
 		} else {
-			WriteJSON(w, 200, ConfigForClient(cfg))
+			WriteJSON(w, 200, configForClient(cfg))
 		}
 		return
 	}
@@ -129,14 +129,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if !applied {
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "warnings": warns,
-		"config": ConfigForClient(store.LoadConfig())})
+	WriteJSON(w, 200, map[string]any{"ok": true, "warnings": warns,
+		"config": configForClient(store.LoadConfig())})
 }
 
 // saveConfigPatch 保存配置补丁；端口有变更时，先在唯一临时文件预检可写性、配置落盘
 // 成功后再原子提交端口。整段在 portConfigMu 内串行，并发保存不会共用/覆盖临时文件，
 // 也不会出现端口值与已落盘配置不一致。失败时已回写错误响应，返回 false 供调用方返回。
-func saveConfigPatch(w http.ResponseWriter, patch core.Obj, portChanged bool, portVal int) (bool, []string) {
+func saveConfigPatch(w http.ResponseWriter, patch map[string]any, portChanged bool, portVal int) (bool, []string) {
 	if !portChanged {
 		return configApplyPatch(w, patch)
 	}
@@ -144,7 +144,7 @@ func saveConfigPatch(w http.ResponseWriter, patch core.Obj, portChanged bool, po
 	defer portConfigMu.Unlock()
 	tmp, err := configStagePort(portVal)
 	if err != nil {
-		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return false, nil
 	}
 	applied, warns := configApplyPatch(w, patch)
@@ -159,14 +159,14 @@ func saveConfigPatch(w http.ResponseWriter, patch core.Obj, portChanged bool, po
 }
 
 // configParsePort 解析提交体里的 listen_port：未带该字段视为未变更；非法值已回写错误。
-func configParsePort(w http.ResponseWriter, body core.Obj) (changed bool, port int, ok bool) {
+func configParsePort(w http.ResponseWriter, body map[string]any) (changed bool, port int, ok bool) {
 	v, ok := body["listen_port"]
 	if !ok {
 		return false, 0, true
 	}
 	port = int(core.NumOr(v, 0))
 	if port < 1 || port > 65535 {
-		WriteErrC(w, 400, "port_range_invalid", "端口范围 1-65535", core.Obj{"min": 1, "max": 65535})
+		WriteErrC(w, 400, "port_range_invalid", "端口范围 1-65535", map[string]any{"min": 1, "max": 65535})
 		return false, 0, false
 	}
 	return true, port, true
@@ -213,7 +213,7 @@ func configCommitPort(tmp string) error {
 // 只校验新增/改动的目录：NAS 挂载或存储池临时离线时，已保存的目录允许保留，
 // 否则用户连 SMTP / 企业微信通知设置都改不了。离线目录会在扫描阶段由
 // BadRoots 拦截，不会导致半份扫描覆盖整库。
-func configValidateMusicDirs(w http.ResponseWriter, body core.Obj) bool {
+func configValidateMusicDirs(w http.ResponseWriter, body map[string]any) bool {
 	v, ok := body["music_dirs"]
 	if !ok {
 		return true
@@ -223,7 +223,7 @@ func configValidateMusicDirs(w http.ResponseWriter, body core.Obj) bool {
 	// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
 	// 这里兜一层：已有目录的情况下不允许提交空列表。
 	if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {
-		WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前已配置 "+fmt.Sprint(len(curDirs))+" 个目录）", core.Obj{"count": len(curDirs)})
+		WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前已配置 "+fmt.Sprint(len(curDirs))+" 个目录）", map[string]any{"count": len(curDirs)})
 		return false
 	}
 	for _, p := range curDirs {
@@ -235,7 +235,7 @@ func configValidateMusicDirs(w http.ResponseWriter, body core.Obj) bool {
 			continue
 		}
 		if !store.ValidMusicDir(p) {
-			WriteErrC(w, 400, "music_dir_invalid", "音乐目录不存在或不是绝对路径："+p, core.Obj{"path": p})
+			WriteErrC(w, 400, "music_dir_invalid", "音乐目录不存在或不是绝对路径："+p, map[string]any{"path": p})
 			return false
 		}
 	}
@@ -245,9 +245,9 @@ func configValidateMusicDirs(w http.ResponseWriter, body core.Obj) bool {
 // configApplyPatch 在锁内合并补丁并保存；返回是否成功与非致命告警。
 // 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
 // 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
-func configApplyPatch(w http.ResponseWriter, patch core.Obj) (bool, []string) {
+func configApplyPatch(w http.ResponseWriter, patch map[string]any) (bool, []string) {
 	aliasesChanged := false
-	warns, err := store.UpdateConfigWithWarnings(func(cfg core.Obj) error {
+	warns, err := store.UpdateConfigWithWarnings(func(cfg map[string]any) error {
 		if v, ok := patch["artist_aliases"]; ok {
 			aliasesChanged = !SameStringList(v, cfg["artist_aliases"])
 		}
@@ -278,7 +278,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		running, queued, last = nil, nil, nil
 	}
 	// 不再把整份 config 塞进状态接口：里面有 access_token_hash、第三方 Cookie。
-	WriteJSON(w, 200, core.Obj{"stats": stats, "running": running, "queued": queued, "job": last})
+	WriteJSON(w, 200, map[string]any{"stats": stats, "running": running, "queued": queued, "job": last})
 }
 
 // registerSystemRoutes routes: 健康检查、配置、状态与运维类只读接口。

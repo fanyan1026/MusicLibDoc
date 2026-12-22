@@ -10,8 +10,35 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// pickLyricCandidate 定位用户在候选弹窗里选中的歌词候选：前端带回正文时
+// 不再检索第二次（平台限流时原实现会 404 / 任务失败）；否则按 source+id
+// / source+title 重新匹配。只服务本文件的候选保存路由，所以留在传输层。
+func pickLyricCandidate(rec, cfg, choice map[string]any) (*core.Candidate, bool) {
+	src := core.Str(choice["source"])
+	cid := core.Str(choice["id"])
+	if text := core.Str(choice["text"]); text != "" {
+		return &core.Candidate{Source: src, ID: cid, Text: text}, true
+	}
+	cands := provider.SearchAll(rec, cfg, 5)
+	for i := range cands {
+		if cands[i].Source == src && cands[i].ID == cid {
+			return &cands[i], true
+		}
+	}
+	if title := core.Str(choice["title"]); title != "" {
+		for i := range cands {
+			if cands[i].Source == src && cands[i].Title == title {
+				return &cands[i], true
+			}
+		}
+	}
+	return nil, false
+}
 
 func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request) {
 	// 每次调用都会起一个串行打多平台的后台检索任务：与 /api/album/versions 同级，
@@ -23,12 +50,12 @@ func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	// 多源检索 + 逐条拉正文耗时长，改为后台任务：接口秒回 job 快照，
 	// 结果通过 /api/job 的 summary 返回，避免飞牛网关超时（504）。
-	req := core.Obj{"track_id": q.Get("track_id")}
-	// sources 是前端在候选弹窗里勾选的平台代号（如 netease,qq）；空 = 全部启用的平台。
-	for _, k := range []string{"title", "artist", "album", "sources"} {
-		if v := q.Get(k); v != "" {
-			req[k] = v
-		}
+	req := jobs.CandidatesRequest{
+		TrackID: q.Get("track_id"),
+		Title:   q.Get("title"),
+		Artist:  q.Get("artist"),
+		Album:   q.Get("album"),
+		Sources: q.Get("sources"), // 前端候选弹窗勾选的平台代号，空 = 全部启用来源
 	}
 	// 闸门在 Start* 内部与入队同锁判定：返回 nil 就是排队已满，
 	// 不能再像以前那样先 ActiveCount 再 Submit，那两步之间能挤进任意多个请求。
@@ -46,22 +73,23 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := core.Str(body["track_id"])
-	rec := s.repo().Get(id)
-	if rec == nil {
+	track, found := s.repo().GetTrack(id)
+	if !found {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
+	rec := track.Obj()
 	base := core.CopyObj(rec)
-	if !s.repo().LrcPathOK(rec) {
+	if !s.repo().LrcPathOK(track) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目音频或歌词路径不在音乐目录内，已拒绝写入", nil)
 		return
 	}
-	choice, _ := body["choice"].(core.Obj)
+	choice, _ := body["choice"].(map[string]any)
 	dryRun, _ := body["dry_run"].(bool)
 	cfg := store.LoadConfig()
 	lyricOpt := core.LyricOptionsFromReq(body)
 	cfg["bi"] = lyricOpt.Bi
-	hit, ok := jobs.PickLyricCandidate(rec, cfg, choice)
+	hit, ok := pickLyricCandidate(rec, cfg, choice)
 	if !ok {
 		WriteErrC(w, 404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
 		return
@@ -70,7 +98,7 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 	// 单曲写入只有一步：显式给 total，避免前端进度条长期为 0%。
 	j.SetTotal(1)
 	s.manager().Submit(j, func(j *jobs.Job) {
-		jobs.ApplyLyricSave(j, id, rec, base, hit, dryRun, cfg, lyricOpt)
+		jobs.ApplyLyricSave(j, id, model.TrackFromObj(rec), model.TrackFromObj(base), hit, dryRun, lyricRuntimeConfig(cfg), lyricOpt)
 	})
 	WriteJSON(w, 200, j.Snapshot())
 }
@@ -89,8 +117,12 @@ func (s *Server) handleAlbumVersions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req := core.Obj{"album_id": core.Str(body["album_id"]), "album_name": core.Str(body["album_name"]),
-		"artist": core.Str(body["artist"]), "platforms": core.Str(body["platforms"])}
+	req := jobs.AlbumVersionsRequest{
+		AlbumID:   core.Str(body["album_id"]),
+		AlbumName: core.Str(body["album_name"]),
+		Artist:    core.Str(body["artist"]),
+		Platforms: core.Str(body["platforms"]),
+	}
 	j := s.manager().StartAlbumVersions(req, "查询专辑版本")
 	if j == nil {
 		// 同一类任务最多同时在跑/排队 8 个，判定在 Start* 内部与入队同锁。
@@ -106,12 +138,43 @@ func (s *Server) handleAlbumDownloadPreview(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// 逐首检索平台歌词生成差异，曲目多时很慢，改为后台任务避免网关超时（504）。
-	j := s.manager().StartAlbumPreview(body, "生成整张专辑预览")
+	forceAll, _ := body["force_all"].(bool)
+	req := jobs.AlbumPreviewRequest{AlbumID: core.Str(body["album_id"]), ForceAll: forceAll}
+	j := s.manager().StartAlbumPreview(req, "生成整张专辑预览")
 	if j == nil {
 		WriteErrC(w, 429, "too_many_jobs", "专辑预览排队过多，请稍后再试", nil)
 		return
 	}
 	WriteJSON(w, 200, j.Snapshot())
+}
+
+// albumNameInputFromBody 把 /api/album/name 的请求体解析成专辑匹配命令。
+// album_meta_id 优先于旧字段 id；显式 score（包括 0）原样透传，缺失时由
+// albummeta.BuildAlbumNameMeta 使用 100 默认值。
+func albumNameInputFromBody(body RequestBody) albummeta.AlbumNameInput {
+	in := albummeta.AlbumNameInput{
+		Name:        core.Str(body["name"]),
+		Artist:      core.Str(body["artist"]),
+		Source:      core.Str(body["source"]),
+		PlatformID:  core.Str(body["album_meta_id"]),
+		Year:        core.NumOr(body["year"], 0),
+		TracksTotal: core.NumOr(body["tracks_total"], 0),
+		TitleRate:   core.NumOr(body["title_rate"], 0),
+	}
+	if in.PlatformID == "" {
+		in.PlatformID = core.Str(body["id"])
+	}
+	if v, ok := body["score"]; ok {
+		score := core.NumOr(v, 100)
+		in.Score = &score
+	}
+	if songs, ok := body["songs"].([]interface{}); ok {
+		in.Songs = songs
+	}
+	if songsMeta, ok := body["songs_meta"].([]interface{}); ok {
+		in.SongsMeta = songsMeta
+	}
+	return in
 }
 
 func (s *Server) handleAlbumName(w http.ResponseWriter, r *http.Request) {
@@ -124,25 +187,26 @@ func (s *Server) handleAlbumName(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
 		return
 	}
-	if err := albummeta.SaveAlbumMeta(albumID, albummeta.BuildAlbumNameMeta(body)); err != nil {
-		WriteErrC(w, 500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), core.Obj{"detail": err.Error()})
+	meta := albummeta.BuildAlbumNameMeta(albumNameInputFromBody(body))
+	if err := albummeta.SaveAlbumMeta(albumID, meta); err != nil {
+		WriteErrC(w, 500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	}
 	ids := s.manager().TrackIDsInAlbum(albumID)
-	WriteJSON(w, 200, core.Obj{"ok": true, "songs": len(ids), "job": albumNameDownloadJob(body, ids, s.manager())})
+	WriteJSON(w, 200, map[string]any{"ok": true, "songs": len(ids), "job": albumNameDownloadJob(body, ids, s.manager())})
 }
 
 // albumNameDownloadJob 只在前端明确要求下载时排队；默认只记录匹配。
 // 下载必须走差异预览确认，避免「选个版本就整张覆盖」。
-func albumNameDownloadJob(body core.Obj, ids []string, m *jobs.Manager) interface{} {
+func albumNameDownloadJob(body map[string]any, ids []string, m *jobs.Manager) interface{} {
 	download, _ := body["download"].(bool)
 	if !download || len(ids) == 0 {
 		return nil
 	}
-	j := m.StartDownload(core.Obj{"ids": ids, "dry_run": false}, "整张专辑补歌词")
+	j := m.StartDownload(jobs.DownloadRequest{IDs: ids, HasIDs: true}, "整张专辑补歌词")
 	if j == nil {
 		// 已有下载任务在跑：专辑匹配仍然成功，只是本次补歌词没排上队。
-		return core.Obj{"error": "已有下载任务在进行，跳过本次补歌词"}
+		return map[string]any{"error": "已有下载任务在进行，跳过本次补歌词"}
 	}
 	return j.Snapshot()
 }
@@ -176,10 +240,10 @@ func (s *Server) handleAlbumUnmatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := albummeta.DeleteAlbumMeta(ids...); err != nil {
-		WriteErrC(w, 500, "unmatch_failed", "取消匹配失败："+err.Error(), core.Obj{"detail": err.Error()})
+		WriteErrC(w, 500, "unmatch_failed", "取消匹配失败："+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	}
-	WriteJSON(w, 200, core.Obj{"ok": true, "count": len(ids)})
+	WriteJSON(w, 200, map[string]any{"ok": true, "count": len(ids)})
 }
 
 func (s *Server) handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +263,9 @@ func (s *Server) handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, 200, cur.Snapshot())
 		return
 	}
-	j := s.manager().StartResolve(body, "自动匹配专辑")
+	force, _ := body["force"].(bool)
+	req := jobs.ResolveRequest{AlbumIDs: ids, Force: force}
+	j := s.manager().StartResolve(req, "自动匹配专辑")
 	if j == nil {
 		WriteErrC(w, 429, "too_many_jobs", "专辑匹配排队过多，请稍后再试", nil)
 		return

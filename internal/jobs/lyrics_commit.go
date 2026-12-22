@@ -13,12 +13,19 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
+// LyricConfig 保留 jobs 包的导出名；实际类型在 model，便于 albummeta 回调共用。
+type LyricConfig = model.LyricConfig
+
+func lyricConfigToObj(c LyricConfig) map[string]any {
+	return map[string]any{"bi": c.Bi, "write_instrumental_lrc": c.WriteInstrumentalLRC}
+}
+
 // LyricCommit 是一次歌词写入后的落库参数。
 type LyricCommit struct {
-	Track core.Obj
-	Base  core.Obj
-	Path  string
-	Cfg   core.Obj
+	Track  model.Track
+	Base   model.Track
+	Path   string
+	Config LyricConfig
 
 	// EditedAt 由用户编辑路径使用；任务保存时 fix.SaveLyricWithOptions 已经写过。
 	EditedAt bool
@@ -34,12 +41,9 @@ type LyricCommit struct {
 }
 
 // CommitLyrics 在歌词文件已经写成功后统一收口。
-// 返回的新记录已 Recheck；SaveBatch 内部会重置曲库缓存。
-func CommitLyrics(cmd LyricCommit) (core.Obj, error) {
-	rec := cmd.Track
-	if rec == nil {
-		rec = core.Obj{}
-	}
+// 返回的新记录已 Recheck；SaveTracks 内部会重置曲库缓存。
+func CommitLyrics(cmd LyricCommit) (model.Track, error) {
+	rec := cmd.Track.Obj()
 	path := cmd.Path
 	if path == "" {
 		path = core.Str(rec["lrc_path"])
@@ -58,26 +62,17 @@ func CommitLyrics(cmd LyricCommit) (core.Obj, error) {
 		delete(rec, "lrc_trans")
 	}
 
-	fresh := RecheckTrack(rec, path, cmd.Cfg)
+	fresh := RecheckTrack(model.TrackFromObj(rec), path, cmd.Config).Obj()
 	if cmd.ApplyManual {
 		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	}
+	freshTrack := model.TrackFromObj(fresh)
 	repo := cmd.Repo
 	if repo == nil {
 		repo = library.Tracks
 	}
-	if typed, ok := repo.(library.TypedTrackRepository); ok {
-		if err := typed.SaveTracks([]model.Track{model.TrackFromObj(fresh)}, []model.Track{model.TrackFromObj(cmd.Base)}); err != nil {
-			return nil, err
-		}
-		return fresh, nil
+	if err := repo.SaveTracks([]model.Track{freshTrack}, []model.Track{cmd.Base}); err != nil {
+		return model.Track{}, err
 	}
-	base := core.Obj{}
-	if cmd.Base != nil {
-		base = cmd.Base
-	}
-	if err := repo.SaveBatch([]core.Obj{fresh}, []core.Obj{base}); err != nil {
-		return nil, err
-	}
-	return fresh, nil
+	return freshTrack, nil
 }

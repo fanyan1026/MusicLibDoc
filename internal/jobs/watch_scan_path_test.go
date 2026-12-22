@@ -18,7 +18,7 @@ import (
 func TestNormalizeWatchRoots(t *testing.T) {
 	initJobsTestData(t)
 	lib := filepath.Join("vol", "lib")
-	cfg := core.Obj{
+	cfg := map[string]any{
 		"music_dirs":   []interface{}{lib, filepath.Join(lib, "sub")},
 		"exclude_dirs": []interface{}{"skip"},
 	}
@@ -42,7 +42,7 @@ func TestNormalizeWatchRoots(t *testing.T) {
 		t.Fatalf("空 dirs 应返回配置的音乐目录，实际 %v", all)
 	}
 	// 没有配置音乐目录时为空，由调用方打「没有需要扫描的变化目录」。
-	if got := normalizeWatchRoots(core.Obj{}, []string{filepath.Join("vol", "x")}); len(got) != 0 {
+	if got := normalizeWatchRoots(map[string]any{}, []string{filepath.Join("vol", "x")}); len(got) != 0 {
 		t.Fatalf("库外路径应全部过滤，实际 %v", got)
 	}
 }
@@ -122,21 +122,21 @@ func TestMergeWatchOrphansSkipsProtected(t *testing.T) {
 // ApplyWatchScanTracks 用「扫描开始时的快照」做三方合并：
 // 扫描期间完成的人工标记不能被覆盖，removeIDs 要真的删掉。
 func TestApplyWatchScanTracks(t *testing.T) {
-	prev := core.Obj{
-		"t1": core.Obj{"id": "t1", "path": "/lib/a.flac", "manual": false, "status": "bad"},
+	prev := map[string]any{
+		"t1": map[string]any{"id": "t1", "path": "/lib/a.flac", "manual": false, "status": "bad"},
 	}
-	next := map[string]core.Obj{
+	next := map[string]map[string]any{
 		"t1": {"id": "t1", "path": "/lib/a.flac", "manual": false, "status": "ok"},
 		"t2": {"id": "t2", "path": "/lib/b.flac", "status": "ok"},
 	}
 	// 当前库（锁内最新值）里 t1 的 manual 在扫描期间被用户改成了 true。
-	tracks := core.Obj{
-		"t1": core.Obj{"id": "t1", "path": "/lib/a.flac", "manual": true, "status": "bad"},
-		"t2": core.Obj{"id": "t2", "path": "/lib/b.flac"},
+	tracks := map[string]any{
+		"t1": map[string]any{"id": "t1", "path": "/lib/a.flac", "manual": true, "status": "bad"},
+		"t2": map[string]any{"id": "t2", "path": "/lib/b.flac"},
 	}
 	applyMergedWatchTracks(tracks, prev, next, []string{"t2"})
 
-	t1, _ := tracks["t1"].(core.Obj)
+	t1, _ := tracks["t1"].(map[string]any)
 	if t1 == nil {
 		t.Fatalf("新增/变更曲目应写回：%#v", tracks)
 	}
@@ -154,18 +154,18 @@ func TestApplyWatchScanTracks(t *testing.T) {
 // mergeWatchScanTracks 落库前必须摘掉扫描内部标记 reused，且完全没变的
 // 复用曲目不写：否则监听扫描一次目录就把整根曲目连同无意义字段 upsert 一遍。
 func TestMergeWatchScanTracksStripsReusedAndSkipsUnchanged(t *testing.T) {
-	same := core.Obj{"id": "t1", "path": "/lib/a.flac", "title": "晴天"}
-	tracks := tracksFromObjIndex(core.Obj{"t1": core.Obj{"id": "t1", "path": "/lib/a.flac", "title": "晴天"}})
-	prev := tracksFromObjIndex(core.Obj{"t1": same})
-	next := tracksFromObjIndex(core.Obj{
-		"t1": core.Obj{"id": "t1", "path": "/lib/a.flac", "title": "晴天", "reused": true},
-		"t2": core.Obj{"id": "t2", "path": "/lib/b.flac", "title": "新歌", "reused": false},
+	same := map[string]any{"id": "t1", "path": "/lib/a.flac", "title": "晴天"}
+	tracks := tracksFromObjIndex(map[string]any{"t1": map[string]any{"id": "t1", "path": "/lib/a.flac", "title": "晴天"}})
+	prev := tracksFromObjIndex(map[string]any{"t1": same})
+	next := tracksFromObjIndex(map[string]any{
+		"t1": map[string]any{"id": "t1", "path": "/lib/a.flac", "title": "晴天", "reused": true},
+		"t2": map[string]any{"id": "t2", "path": "/lib/b.flac", "title": "新歌", "reused": false},
 	})
 	got := objIndexFromTracks(mergeWatchScanTracks(tracks, prev, next))
 	if _, has := got["t1"]; has {
 		t.Fatalf("未变化的复用曲目不该写库：%#v", got["t1"])
 	}
-	t2, ok := got["t2"].(core.Obj)
+	t2, ok := got["t2"].(map[string]any)
 	if !ok {
 		t.Fatal("新增曲目必须写库")
 	}

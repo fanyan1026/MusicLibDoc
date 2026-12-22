@@ -120,8 +120,8 @@ func TestRegionManualClassify(t *testing.T) {
 	key := organize.NormArtistKey("周杰伦")
 	t.Cleanup(func() {
 		_, _ = organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) { delete(cur, key) })
-		_ = store.UpdateConfig(func(cfg core.Obj) error {
-			cfg["organize"] = core.Obj{}
+		_ = store.UpdateConfig(func(cfg map[string]any) error {
+			cfg["organize"] = map[string]any{}
 			return nil
 		})
 	})
@@ -186,8 +186,8 @@ func TestRegionManualClassify(t *testing.T) {
 		t.Fatalf("归类应 200，实际 %d：%s", rec.Code, rec.Body.String())
 	}
 	cfg := store.LoadConfig()
-	reg, _ := cfg["organize"].(core.Obj)["regions"].(core.Obj)
-	man, _ := reg["manual"].(core.Obj)
+	reg, _ := cfg["organize"].(map[string]any)["regions"].(map[string]any)
+	man, _ := reg["manual"].(map[string]any)
 	if core.Str(man["周杰伦"]) != "华语" {
 		t.Fatalf("手工归类未写入配置：%#v", man)
 	}
@@ -213,8 +213,8 @@ func TestRegionManualClassify(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("清除归类应 200，实际 %d", rec.Code)
 	}
-	reg, _ = store.LoadConfig()["organize"].(core.Obj)["regions"].(core.Obj)
-	man, _ = reg["manual"].(core.Obj)
+	reg, _ = store.LoadConfig()["organize"].(map[string]any)["regions"].(map[string]any)
+	man, _ = reg["manual"].(map[string]any)
 	if _, has := man["周杰伦"]; has {
 		t.Fatalf("清除后不应还留着归类：%#v", man)
 	}
@@ -272,7 +272,7 @@ func TestRegionForget(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("删除内置条目应 200，实际 %d：%s", rec.Code, rec.Body.String())
 	}
-	reg, _ := store.LoadConfig()["organize"].(core.Obj)["regions"].(core.Obj)
+	reg, _ := store.LoadConfig()["organize"].(map[string]any)["regions"].(map[string]any)
 	skip := core.ParseStringList(reg["skip"])
 	if len(skip) == 0 || organize.NormArtistKey(skip[len(skip)-1]) != localKey {
 		t.Fatalf("内置条目应记进 regions.skip：%#v", reg["skip"])
@@ -297,8 +297,8 @@ func TestLibraryTopDirs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		cfg["organize"] = core.Obj{"root": root}
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["organize"] = map[string]any{"root": root}
 		cfg["exclude_dirs"] = []interface{}{"1"}
 		return nil
 	}); err != nil {
@@ -323,8 +323,8 @@ func TestLibraryTopDirs(t *testing.T) {
 	}
 
 	// 根目录不存在时返回空名单而不是报错（配置写错不该让设置页崩）。
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		cfg["organize"] = core.Obj{"root": filepath.Join(root, "gone")}
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["organize"] = map[string]any{"root": filepath.Join(root, "gone")}
 		cfg["exclude_dirs"] = []interface{}{}
 		return nil
 	}); err != nil {
@@ -489,8 +489,8 @@ func TestLibraryTopDirsRedactsRootsForViewer(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "A"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateConfig(func(cfg core.Obj) error {
-		cfg["organize"] = core.Obj{"root": root}
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["organize"] = map[string]any{"root": root}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -503,7 +503,7 @@ func TestLibraryTopDirsRedactsRootsForViewer(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("应 200，实际 %d", rec.Code)
 	}
-	var body core.Obj
+	var body map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}

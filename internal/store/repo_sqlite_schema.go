@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -152,7 +151,7 @@ func buildSelectSQL(table string, cols []trackColumn) string {
 }
 
 // encodeTrackRow 把一条曲目记录拆成规范化列参数；未能直接入列的字段统一留在 extra_json。
-func upsertRepoRecord(tx *sql.Tx, kind, id string, rec core.Obj) error {
+func upsertRepoRecord(tx *sql.Tx, kind, id string, rec map[string]any) error {
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return err
@@ -200,7 +199,7 @@ func deleteRepoRecord(tx *sql.Tx, kind, id string) error {
 type legacyDocRow struct {
 	kind string
 	id   string
-	rec  core.Obj
+	rec  map[string]any
 }
 
 // migrateLegacyDocs 把旧 docs 表行迁入新表并写入 user_version；整个过程在一个事务内。
@@ -355,7 +354,7 @@ func (r *sqliteRepo) migrateLosslessColumn() error {
 	for _, it := range items {
 		lv := it.lv
 		if lv == "" {
-			rec := core.Obj{}
+			rec := map[string]any{}
 			if strings.TrimSpace(it.js) != "" && it.js != "{}" {
 				if uerr := json.Unmarshal([]byte(it.js), &rec); uerr != nil {
 					return fmt.Errorf("曲目 %s 额外字段解析失败: %w", it.key, uerr)
@@ -401,7 +400,7 @@ func readLegacyDocs(db *sql.DB) ([]legacyDocRow, error) {
 		if !isTableKey(kind) {
 			continue
 		}
-		var rec core.Obj
+		var rec map[string]any
 		if err := json.Unmarshal([]byte(js), &rec); err != nil {
 			return nil, fmt.Errorf("旧库记录解析失败(%s/%s): %w", kind, id, err)
 		}
@@ -442,7 +441,7 @@ func (r *sqliteRepo) loadJSONTable(table, query string) (map[string]model.Album,
 		if err := rows.Scan(&k, &js); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 		}
-		var rec core.Obj
+		var rec map[string]any
 		if err := json.Unmarshal([]byte(js), &rec); err != nil {
 			return nil, fmt.Errorf("%w: %s 记录解析失败(%s): %v", ErrRepoCorrupt, table, k, err)
 		}

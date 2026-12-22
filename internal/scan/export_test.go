@@ -1,6 +1,8 @@
 package scan
 
-import "github.com/fanyan1026/MusicLibDoc/internal/model"
+import (
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
+)
 
 // 本文件只在测试编译时存在（文件名以 _test.go 结尾），生产构建完全不含。
 // 这里的东西是本包测试要碰的私有实现，生产路径不需要导出。

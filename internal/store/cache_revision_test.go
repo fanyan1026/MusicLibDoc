@@ -2,15 +2,13 @@ package store
 
 import (
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestLibraryCacheRevisionChangesOnReset(t *testing.T) {
 	old := LibraryBuilder
 	defer func() { LibraryBuilder = old }()
 
-	LibraryBuilder = func() core.Obj { return core.Obj{"albums": []core.Obj{}, "n": 1} }
+	LibraryBuilder = func() LibraryPayload { return LibraryPayload{"albums": []map[string]any{}, "n": 1} }
 
 	c := LibraryCache()
 	c.Reset()

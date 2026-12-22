@@ -7,28 +7,27 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestSQLiteNormalizedSchemaAndRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(core.Obj{
+	src := model.LibraryFromObj(map[string]any{
 		"updated": 1.0,
-		"tracks": core.Obj{
-			"k1": core.Obj{
+		"tracks": map[string]any{
+			"k1": map[string]any{
 				"id": "id1", "path": "/m/a.flac", "title": "七里香", "artist": "周杰伦",
 				"album_id": "al1", "album_name": "七里香", "album_artist": "周杰伦",
 				"track_no": "01", "disc": "2", "year": 2004.0, "duration": 299.0, "mtime": 1710000000.0,
-				"status": "ok", "issues": []interface{}{core.Obj{"code": "x"}},
-				"custom": core.Obj{"k": "v"},
+				"status": "ok", "issues": []interface{}{map[string]any{"code": "x"}},
+				"custom": map[string]any{"k": "v"},
 			},
-			"mismatch": core.Obj{"id": "other", "path": "/m/b.mp3", "year": "未知"},
-			"noid":     core.Obj{"path": "/m/c.mp3"},
+			"mismatch": map[string]any{"id": "other", "path": "/m/b.mp3", "year": "未知"},
+			"noid":     map[string]any{"path": "/m/c.mp3"},
 		},
-		"albums":     core.Obj{"al1": core.Obj{"name": "七里香", "artist": "周杰伦"}},
-		"album_meta": core.Obj{"legacy": core.Obj{"name": "旧"}},
+		"albums":     map[string]any{"al1": map[string]any{"name": "七里香", "artist": "周杰伦"}},
+		"album_meta": map[string]any{"legacy": map[string]any{"name": "旧"}},
 	})
 	if err := repo.Save(nil, src); err != nil {
 		t.Fatalf("save: %v", err)
@@ -134,12 +133,12 @@ CREATE TABLE docs(kind TEXT NOT NULL,id TEXT NOT NULL,json TEXT NOT NULL,PRIMARY
 CREATE TABLE meta(k TEXT PRIMARY KEY,v TEXT NOT NULL) WITHOUT ROWID;`); err != nil {
 		t.Fatal(err)
 	}
-	trackJSON, _ := json.Marshal(core.Obj{
+	trackJSON, _ := json.Marshal(map[string]any{
 		"id": "old", "path": "/m/old.flac", "title": "旧歌", "artist": "旧歌手",
-		"album_id": "a1", "issues": []interface{}{core.Obj{"code": "old_issue"}},
+		"album_id": "a1", "issues": []interface{}{map[string]any{"code": "old_issue"}},
 	})
-	albumJSON, _ := json.Marshal(core.Obj{"name": "旧专辑", "artist": "旧歌手"})
-	legacyJSON, _ := json.Marshal(core.Obj{"name": "更旧的专辑"})
+	albumJSON, _ := json.Marshal(map[string]any{"name": "旧专辑", "artist": "旧歌手"})
+	legacyJSON, _ := json.Marshal(map[string]any{"name": "更旧的专辑"})
 	for _, q := range []string{
 		`INSERT INTO docs(kind,id,json) VALUES('tracks','old',?)`,
 		`INSERT INTO docs(kind,id,json) VALUES('albums','a1',?)`,

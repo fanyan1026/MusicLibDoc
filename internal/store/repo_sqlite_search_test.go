@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -18,14 +17,14 @@ func seedSearchRepo(t *testing.T) *sqliteRepo {
 	t.Helper()
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(core.Obj{
-		"tracks": core.Obj{
-			"k1": core.Obj{"id": "id1", "path": "/m/1.flac", "title": "ДДТ", "artist": "Кино"},
-			"k2": core.Obj{"id": "id2", "path": "/m/2.flac", "title": "Über Alles", "artist": "Ärzte"},
-			"k3": core.Obj{"id": "id3", "path": "/m/3.flac", "title": "ΓΕΙΑ ΣΟΥ", "artist": "Ελένη"},
-			"k4": core.Obj{"id": "id4", "path": "/m/4.flac", "title": "东京事変", "artist": "椎名林檎"},
+	src := model.LibraryFromObj(map[string]any{
+		"tracks": map[string]any{
+			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "ДДТ", "artist": "Кино"},
+			"k2": map[string]any{"id": "id2", "path": "/m/2.flac", "title": "Über Alles", "artist": "Ärzte"},
+			"k3": map[string]any{"id": "id3", "path": "/m/3.flac", "title": "ΓΕΙΑ ΣΟΥ", "artist": "Ελένη"},
+			"k4": map[string]any{"id": "id4", "path": "/m/4.flac", "title": "东京事変", "artist": "椎名林檎"},
 		},
-		"albums": core.Obj{}, "album_meta": core.Obj{},
+		"albums": map[string]any{}, "album_meta": map[string]any{},
 	})
 	if err := repo.Save(nil, src); err != nil {
 		t.Fatalf("save: %v", err)
@@ -101,11 +100,11 @@ func TestTrackSearchBackfillsLegacyRows(t *testing.T) {
 func TestTrackSearchFoldsWidth(t *testing.T) {
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(core.Obj{
-		"tracks": core.Obj{
-			"w1": core.Obj{"id": "w1", "path": "/m/w1.flac", "title": "ＴＯＫＹＯ", "artist": "ＤＲＥＡＭ"},
+	src := model.LibraryFromObj(map[string]any{
+		"tracks": map[string]any{
+			"w1": map[string]any{"id": "w1", "path": "/m/w1.flac", "title": "ＴＯＫＹＯ", "artist": "ＤＲＥＡＭ"},
 		},
-		"albums": core.Obj{}, "album_meta": core.Obj{},
+		"albums": map[string]any{}, "album_meta": map[string]any{},
 	})
 	if err := repo.Save(nil, src); err != nil {
 		t.Fatalf("save: %v", err)

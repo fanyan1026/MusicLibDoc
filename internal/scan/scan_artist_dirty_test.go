@@ -1,6 +1,8 @@
 package scan
 
-import "testing"
+import (
+	"testing"
+)
 
 // 复用曲目（签名未变）也会因为专辑重新归组而换歌手/专辑：
 // 这类变化不在 status/issues 里，必须通过 mark 回调登记，否则不会落盘。

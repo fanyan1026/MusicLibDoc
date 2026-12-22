@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // objList 读 summary 里的 []interface{} 结果列表。
@@ -23,17 +23,19 @@ func objList(v interface{}) []interface{} {
 	return l
 }
 
+func boolPtr(b bool) *bool { return &b }
+
 // fixTrack 造一条「繁简转换」可修的曲目：音频是假文件，歌词带繁体字。
-func fixTrackFixture(t *testing.T, root string) (audio, lrc string, rec core.Obj) {
+func fixTrackFixture(t *testing.T, root string) (audio, lrc string, rec map[string]any) {
 	t.Helper()
 	dir := filepath.Join(root, "专辑")
 	audio = filepath.Join(dir, "01.flac")
 	lrc = filepath.Join(dir, "01.lrc")
 	writeTestFile(t, audio, "not-audio")
 	writeTestFile(t, lrc, "[00:01.00]繁體歌詞\n")
-	return audio, lrc, core.Obj{
+	return audio, lrc, map[string]any{
 		"id": "f1", "name": "01.flac", "path": audio, "lrc_path": lrc,
-		"issues": []interface{}{core.Obj{"code": "traditional_text", "fix": "to_simplified"}},
+		"issues": []interface{}{map[string]any{"code": "traditional_text", "fix": "to_simplified"}},
 	}
 }
 
@@ -45,15 +47,16 @@ func TestFixRunDryRunSkipsAbsentIssue(t *testing.T) {
 	_, lrc, rec := fixTrackFixture(t, root)
 	plain := filepath.Join(root, "专辑", "02.flac")
 	writeTestFile(t, plain, "not-audio")
-	other := core.Obj{"id": "f2", "name": "02.flac", "path": plain}
-	if err := library.Tracks.SaveBatch([]core.Obj{rec, other}, nil); err != nil {
+	other := map[string]any{"id": "f2", "name": "02.flac", "path": plain}
+	if err := saveTestTrackObjs([]map[string]any{rec, other}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := Default.StartFix(core.Obj{
-		"ids":     []interface{}{"f1", "f2"},
-		"actions": []interface{}{"to_simplified"},
-		"dry_run": true,
+	j := Default.StartFix(FixRequest{
+		IDs:     []string{"f1", "f2"},
+		HasIDs:  true,
+		Actions: []string{"to_simplified"},
+		DryRun:  boolPtr(true),
 	}, "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动修复任务")
@@ -70,8 +73,8 @@ func TestFixRunDryRunSkipsAbsentIssue(t *testing.T) {
 	if b, _ := j.Summary["dry_run"].(bool); !b {
 		t.Fatalf("summary.dry_run 应为 true：%v", j.Summary)
 	}
-	if snap := j.Snapshot(); core.Str(snap["message_code"]) != "fix_precheck_done" {
-		t.Fatalf("预检完成码应为 fix_precheck_done，实际 %v", snap["message_code"])
+	if snap := j.Snapshot(); snap.MessageCode != "fix_precheck_done" {
+		t.Fatalf("预检完成码应为 fix_precheck_done，实际 %v", snap.MessageCode)
 	}
 	raw, err := os.ReadFile(lrc)
 	if err != nil {
@@ -87,15 +90,16 @@ func TestFixRunWritesConvertedLyric(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
 	_, lrc, rec := fixTrackFixture(t, root)
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	if err := saveTestTrackObjs([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
 	// StartFix 默认按预检运行，正式写盘必须显式传 dry_run=false。
-	j := Default.StartFix(core.Obj{
-		"ids":     []interface{}{"f1"},
-		"actions": []interface{}{"to_simplified"},
-		"dry_run": false,
+	j := Default.StartFix(FixRequest{
+		IDs:     []string{"f1"},
+		HasIDs:  true,
+		Actions: []string{"to_simplified"},
+		DryRun:  boolPtr(false),
 	}, "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动修复任务")
@@ -109,8 +113,8 @@ func TestFixRunWritesConvertedLyric(t *testing.T) {
 	if n := len(objList(j.Summary["failed"])); n != 0 {
 		t.Fatalf("不应有失败项：%v", j.Summary["failed"])
 	}
-	if snap := j.Snapshot(); core.Str(snap["message_code"]) != "fix_done" {
-		t.Fatalf("完成码应为 fix_done，实际 %v", snap["message_code"])
+	if snap := j.Snapshot(); snap.MessageCode != "fix_done" {
+		t.Fatalf("完成码应为 fix_done，实际 %v", snap.MessageCode)
 	}
 	raw, err := os.ReadFile(lrc)
 	if err != nil {
@@ -119,7 +123,7 @@ func TestFixRunWritesConvertedLyric(t *testing.T) {
 	if strings.Contains(string(raw), "詞") {
 		t.Fatalf("正式模式应把繁体歌词改写为简体，实际内容 %q", string(raw))
 	}
-	if library.Tracks.Get("f1") == nil {
+	if trackObjByID("f1") == nil {
 		t.Fatal("修复结果必须落回曲库，不能只改磁盘")
 	}
 }
@@ -128,7 +132,7 @@ func TestFixRunWritesConvertedLyric(t *testing.T) {
 func TestFixRunPrepareRejectsBadSelections(t *testing.T) {
 	runBodyEnv(t)
 	mk := func() *fixRun {
-		j := &Job{ID: "fix", Status: "running", Logs: []core.Obj{}, Summary: core.Obj{}}
+		j := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
 		return &fixRun{j: j}
 	}
 
@@ -151,7 +155,7 @@ func TestFixRunPrepareRejectsBadSelections(t *testing.T) {
 		t.Fatalf("拒绝执行时要写清原因：%v", r.j.Summary)
 	}
 
-	if err := library.Tracks.SaveBatch([]core.Obj{{"id": "x1", "name": "a.flac"}}, nil); err != nil {
+	if err := saveTestTrackObjs([]map[string]any{{"id": "x1", "name": "a.flac"}}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 	r = mk()
@@ -177,13 +181,13 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 	oldB := filepath.Join(root, "旧B.flac")
 	goneNew := filepath.Join(root, "已不存在.flac")
 
-	j := &Job{ID: "fix", Status: "running", Logs: []core.Obj{}, Summary: core.Obj{}}
+	j := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
 	r := &fixRun{j: j}
-	r.pendingBase = []core.Obj{{"id": "a", "path": oldA}, {"id": "b", "path": oldB}}
-	r.pendingFresh = []core.Obj{{"id": "a", "path": newA}, {"id": "b", "path": goneNew}}
+	r.pendingBase = []model.Track{{ID: "a", Path: oldA}, {ID: "b", Path: oldB}}
+	r.pendingFresh = []model.Track{{ID: "a", Path: newA}, {ID: "b", Path: goneNew}}
 	r.pendingApplied = []interface{}{
-		core.Obj{"id": "a", "action": "rename_audio"},
-		core.Obj{"id": "b", "action": "rename_audio"},
+		map[string]any{"id": "a", "action": "rename_audio"},
+		map[string]any{"id": "b", "action": "rename_audio"},
 	}
 
 	r.reportSaveFailure(errors.New("磁盘已满"))
@@ -199,14 +203,14 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 	// 本批里有一条改名回滚失败：整批都要按「已尽量回滚」提示，避免用户误以为
 	// 磁盘和曲库已经对齐。
 	for _, item := range r.failed {
-		row, _ := item.(core.Obj)
+		row, _ := item.(map[string]any)
 		if core.Str(row["reason_code"]) != "library_save_failed_rollback" {
 			t.Fatalf("有回滚失败时要用 rollback 原因码：%v", row)
 		}
 	}
 	codes := map[string]bool{}
 	for _, l := range j.Logs {
-		codes[core.Str(l["log_code"])] = true
+		codes[l.LogCode] = true
 	}
 	if !codes["fix_rollback_ok"] || !codes["fix_rollback_fail"] {
 		t.Fatalf("回滚成功/失败都要留日志，实际 %v", j.Logs)
@@ -216,15 +220,15 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 	oldC := filepath.Join(root, "旧C.flac")
 	newC := filepath.Join(root, "新C.flac")
 	writeTestFile(t, newC, "audio")
-	r2 := &fixRun{j: &Job{ID: "fix2", Status: "running", Logs: []core.Obj{}, Summary: core.Obj{}}}
-	r2.pendingBase = []core.Obj{{"id": "c", "path": oldC}}
-	r2.pendingFresh = []core.Obj{{"id": "c", "path": newC}}
-	r2.pendingApplied = []interface{}{core.Obj{"id": "c", "action": "rename_audio"}}
+	r2 := &fixRun{j: &Job{ID: "fix2", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}}
+	r2.pendingBase = []model.Track{{ID: "c", Path: oldC}}
+	r2.pendingFresh = []model.Track{{ID: "c", Path: newC}}
+	r2.pendingApplied = []interface{}{map[string]any{"id": "c", "action": "rename_audio"}}
 	r2.reportSaveFailure(errors.New("磁盘已满"))
 	if n := len(r2.failed); n != 1 {
 		t.Fatalf("应记 1 条失败，实际 %v", r2.failed)
 	}
-	row, _ := r2.failed[0].(core.Obj)
+	row, _ := r2.failed[0].(map[string]any)
 	if core.Str(row["reason_code"]) != "library_save_failed" {
 		t.Fatalf("回滚全部成功时原因码应为 library_save_failed：%v", row)
 	}
@@ -234,15 +238,15 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 func TestFixRunCancelFlushesBeforeExit(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
-	j := &Job{ID: "fix", Status: "running", Logs: []core.Obj{}, Summary: core.Obj{}}
+	j := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
 	r := &fixRun{
 		j:              j,
-		pendingFresh:   []core.Obj{{"id": "c1", "name": "a.flac"}},
-		pendingApplied: []interface{}{core.Obj{"id": "c1", "action": "to_simplified"}},
+		pendingFresh:   []model.Track{{ID: "c1", Name: "a.flac"}},
+		pendingApplied: []interface{}{map[string]any{"id": "c1", "action": "to_simplified"}},
 		dryRun:         false,
 	}
 	r.cancel()
-	if library.Tracks.Get("c1") == nil {
+	if trackObjByID("c1") == nil {
 		t.Fatal("取消时也要先把已处理结果写进曲库")
 	}
 	if j.GetStatus() != "cancelled" {
@@ -266,19 +270,19 @@ func TestFixRunAutoActionsAndNoChange(t *testing.T) {
 	lrc := filepath.Join(dir, "01.lrc")
 	writeTestFile(t, audio, "not-audio")
 	writeTestFile(t, lrc, "[00:01.00]已经是简体了\n")
-	rec := core.Obj{
+	rec := map[string]any{
 		"id": "f1", "name": "01.flac", "path": audio, "lrc_path": lrc,
 		"issues": []interface{}{
-			core.Obj{"code": "traditional_text", "fix": "to_simplified"},
-			core.Obj{"code": "lyric_missing", "fix": "download_lyric"},
-			core.Obj{"code": "filename_mismatch", "fix": "rename_lrc", "manual": true},
+			map[string]any{"code": "traditional_text", "fix": "to_simplified"},
+			map[string]any{"code": "lyric_missing", "fix": "download_lyric"},
+			map[string]any{"code": "filename_mismatch", "fix": "rename_lrc", "manual": true},
 		},
 	}
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	if err := saveTestTrackObjs([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := Default.StartFix(core.Obj{"ids": []interface{}{"f1"}, "zh": "t2s", "dry_run": true}, "")
+	j := Default.StartFix(FixRequest{IDs: []string{"f1"}, HasIDs: true, Zh: "t2s", DryRun: boolPtr(true)}, "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动修复任务")
 	}
@@ -292,7 +296,7 @@ func TestFixRunAutoActionsAndNoChange(t *testing.T) {
 	if len(skipped) != 1 {
 		t.Fatalf("应只有 1 条「无需修改」跳过，实际 %v", skipped)
 	}
-	row, _ := skipped[0].(core.Obj)
+	row, _ := skipped[0].(map[string]any)
 	if core.Str(row["reason_code"]) != "no_change" {
 		t.Fatalf("跳过原因码应为 no_change：%v", row)
 	}
@@ -301,7 +305,7 @@ func TestFixRunAutoActionsAndNoChange(t *testing.T) {
 // 进循环前就已被取消：逐首处理必须立刻刹车，并走 cancel 收尾。
 func TestFixRunCancelledBeforeLoop(t *testing.T) {
 	runBodyEnv(t)
-	j := &Job{ID: "fix", Status: "running", Logs: []core.Obj{}, Summary: core.Obj{}}
+	j := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
 	if !j.RequestCancel() {
 		t.Fatal("运行中的任务应可取消")
 	}
@@ -328,19 +332,20 @@ func TestDownloadRunSkipsLocally(t *testing.T) {
 	}
 	writeTestFile(t, aLrc, "[00:01.00]第一句\n")
 	writeTestFile(t, dLrc, "[00:01.00]第一句\n")
-	recs := []core.Obj{
+	recs := []map[string]any{
 		{"id": "a", "name": "a.flac", "path": aAudio, "lrc_path": aLrc},
 		{"id": "b", "name": "b.flac", "path": bAudio, "instrumental": true},
 		{"id": "d", "name": "d.flac", "path": dAudio, "lrc_path": dLrc, "perfect": true},
 	}
-	if err := library.Tracks.SaveBatch(recs, nil); err != nil {
+	if err := saveTestTrackObjs(recs, nil); err != nil {
 		t.Fatalf("准备曲库失败：%v", err)
 	}
 
-	j := Default.StartDownload(core.Obj{
-		"ids":           []interface{}{"a", "b", "d", "不在曲库"},
-		"mode":          "selected",
-		"overwrite_ids": []interface{}{"d"},
+	j := Default.StartDownload(DownloadRequest{
+		IDs:          []string{"a", "b", "d", "不在曲库"},
+		HasIDs:       true,
+		Mode:         "selected",
+		OverwriteIDs: []string{"d"},
 	}, "")
 	if j == nil {
 		t.Fatal("空闲时应当能启动下载任务")
@@ -356,7 +361,7 @@ func TestDownloadRunSkipsLocally(t *testing.T) {
 	}
 	reasons := map[string]bool{}
 	for _, item := range objList(j.Summary["skipped"]) {
-		row, _ := item.(core.Obj)
+		row, _ := item.(map[string]any)
 		reasons[core.Str(row["reason_code"])] = true
 	}
 	for _, want := range []string{"lyrics_exists_no_overwrite", "instrumental_skip", "lyrics_manual_keep", "track_not_in_library"} {
@@ -364,8 +369,8 @@ func TestDownloadRunSkipsLocally(t *testing.T) {
 			t.Fatalf("缺少跳过原因 %s，实际 %v", want, reasons)
 		}
 	}
-	if snap := j.Snapshot(); core.Str(snap["message_code"]) != "lyrics_download_done" {
-		t.Fatalf("完成码应为 lyrics_download_done，实际 %v", snap["message_code"])
+	if snap := j.Snapshot(); snap.MessageCode != "lyrics_download_done" {
+		t.Fatalf("完成码应为 lyrics_download_done，实际 %v", snap.MessageCode)
 	}
 }
 
@@ -373,7 +378,7 @@ func TestDownloadRunSkipsLocally(t *testing.T) {
 func TestDownloadRunPrepareRejectsBadSelections(t *testing.T) {
 	runBodyEnv(t)
 	mk := func() *downloadRun {
-		j := &Job{ID: "dl", Status: "running", Logs: []core.Obj{}, Summary: core.Obj{}}
+		j := &Job{ID: "dl", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
 		return &downloadRun{j: j}
 	}
 
@@ -395,7 +400,7 @@ func TestDownloadRunPrepareRejectsBadSelections(t *testing.T) {
 
 	lrc := filepath.Join(t.TempDir(), "b.lrc")
 	writeTestFile(t, lrc, "[00:01.00]第一句\n")
-	if err := library.Tracks.SaveBatch([]core.Obj{
+	if err := saveTestTrackObjs([]map[string]any{
 		{"id": "x1", "name": "a.flac"},
 		{"id": "x2", "name": "b.flac", "lrc_path": lrc},
 	}, nil); err != nil {
@@ -413,16 +418,16 @@ func TestDownloadRunPrepareRejectsBadSelections(t *testing.T) {
 // 取消时先落盘再退出：已经写入的歌词必须在曲库里登记。
 func TestDownloadRunCancelFlushesPending(t *testing.T) {
 	runBodyEnv(t)
-	j := &Job{ID: "dl", Status: "running", Logs: []core.Obj{}, Summary: core.Obj{}}
+	j := &Job{ID: "dl", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
 	r := &downloadRun{
 		j:                 j,
 		mode:              "missing",
-		downloaded:        []interface{}{core.Obj{"id": "old"}},
-		pendingFresh:      []core.Obj{{"id": "p1", "name": "a.flac"}},
-		pendingDownloaded: []interface{}{core.Obj{"id": "p1"}},
+		downloaded:        []interface{}{map[string]any{"id": "old"}},
+		pendingFresh:      []model.Track{{ID: "p1", Name: "a.flac"}},
+		pendingDownloaded: []interface{}{map[string]any{"id": "p1"}},
 	}
 	r.cancel()
-	if library.Tracks.Get("p1") == nil {
+	if trackObjByID("p1") == nil {
 		t.Fatal("取消前已写入的歌词必须登记进曲库")
 	}
 	if j.GetStatus() != "cancelled" {

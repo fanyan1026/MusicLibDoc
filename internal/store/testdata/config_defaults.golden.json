@@ -1,0 +1,206 @@
+{
+  "access_token": "",
+  "access_token_hash": "",
+  "artist_alias_seed": true,
+  "artist_aliases": [],
+  "auto_scrape": {
+    "enabled": false,
+    "last_run": 0,
+    "last_status": "",
+    "last_summary": "",
+    "max_batch": 200
+  },
+  "cookies": {
+    "netease": "",
+    "qq": ""
+  },
+  "exclude_dirs": [
+    "@eaDir",
+    ".@__thumb",
+    "#recycle",
+    "@Recycle",
+    "lost+found"
+  ],
+  "gateway_admins": [],
+  "jobs": {
+    "max_parallel": 3
+  },
+  "lrclib": {
+    "app_id": "MusicLibDoc",
+    "contact": ""
+  },
+  "min_match_score": 65,
+  "music_dirs": [],
+  "net": {
+    "prefer_ipv4": true,
+    "proxy": ""
+  },
+  "notify": {
+    "email_enabled": false,
+    "email_from": "",
+    "email_host": "",
+    "email_pass": "",
+    "email_port": 465,
+    "email_tls": true,
+    "email_to": "",
+    "email_user": "",
+    "on_auto": true,
+    "on_download": true,
+    "on_error": true,
+    "on_ingest": false,
+    "wecom_enabled": false,
+    "wecom_webhook": ""
+  },
+  "organize": {
+    "auto_ingest": false,
+    "auto_ingest_delay": 120,
+    "categories": [
+      {
+        "dir": "华语",
+        "keywords": [
+          "mandopop",
+          "cantopop",
+          "国语",
+          "华语",
+          "粤语",
+          "中文"
+        ],
+        "script": "han"
+      },
+      {
+        "dir": "日韩",
+        "keywords": [
+          "jpop",
+          "kpop",
+          "j-rock",
+          "k-rock"
+        ],
+        "script": "kana"
+      },
+      {
+        "dir": "欧美",
+        "keywords": [
+          "pop",
+          "rock",
+          "jazz",
+          "classical",
+          "electronic",
+          "country",
+          "folk",
+          "hiphop",
+          "rnb"
+        ],
+        "script": "latin"
+      },
+      {
+        "dir": "其它"
+      }
+    ],
+    "delete_source": false,
+    "ffmpeg_path": "",
+    "inbox": "",
+    "overwrite": "quality",
+    "regions": {
+      "default": "其它",
+      "dirs": {},
+      "enabled": true,
+      "manual": {},
+      "map": {
+        "AE": "欧美",
+        "AR": "欧美",
+        "AT": "欧美",
+        "AU": "欧美",
+        "BE": "欧美",
+        "BH": "欧美",
+        "BO": "欧美",
+        "BR": "欧美",
+        "CA": "欧美",
+        "CH": "欧美",
+        "CL": "欧美",
+        "CN": "华语",
+        "CO": "欧美",
+        "CR": "欧美",
+        "CU": "欧美",
+        "CZ": "欧美",
+        "DE": "欧美",
+        "DK": "欧美",
+        "DO": "欧美",
+        "DZ": "欧美",
+        "EC": "欧美",
+        "EG": "欧美",
+        "ES": "欧美",
+        "FI": "欧美",
+        "FR": "欧美",
+        "GB": "欧美",
+        "GR": "欧美",
+        "GT": "欧美",
+        "HK": "华语",
+        "HN": "欧美",
+        "IE": "欧美",
+        "IL": "欧美",
+        "IQ": "欧美",
+        "IR": "欧美",
+        "IT": "欧美",
+        "JO": "欧美",
+        "JP": "日韩",
+        "KP": "日韩",
+        "KR": "日韩",
+        "KW": "欧美",
+        "LB": "欧美",
+        "MA": "欧美",
+        "MO": "华语",
+        "MX": "欧美",
+        "NI": "欧美",
+        "NL": "欧美",
+        "NO": "欧美",
+        "NZ": "欧美",
+        "OM": "欧美",
+        "PA": "欧美",
+        "PE": "欧美",
+        "PL": "欧美",
+        "PT": "欧美",
+        "PY": "欧美",
+        "QA": "欧美",
+        "RU": "欧美",
+        "SA": "欧美",
+        "SE": "欧美",
+        "SV": "欧美",
+        "TN": "欧美",
+        "TR": "欧美",
+        "TT": "欧美",
+        "TW": "华语",
+        "US": "欧美",
+        "UY": "欧美",
+        "VE": "欧美"
+      },
+      "skip": [],
+      "split": {
+        "female": "女歌手",
+        "group": "组合",
+        "male": "男歌手",
+        "mode": "auto"
+      }
+    },
+    "reuse_album_dir": true,
+    "root": "",
+    "template": "{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}",
+    "verify_integrity": true
+  },
+  "providers": {
+    "lrclib": true,
+    "netease": true,
+    "qq": true
+  },
+  "rename_audio_with_lrc": false,
+  "scan_pace": "balanced",
+  "scan_workers": 0,
+  "skip_hidden": true,
+  "tag_write": false,
+  "username": "admin",
+  "verify_skip_instrumental": true,
+  "watch": {
+    "debounce_seconds": 30,
+    "enabled": true
+  },
+  "write_instrumental_lrc": true
+}

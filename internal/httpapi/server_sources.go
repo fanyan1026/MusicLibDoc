@@ -11,15 +11,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // sourcesSnapshot 是「平台清单 + 当前状态」的只读快照，不出网。
-func sourcesSnapshot() core.Obj {
+func sourcesSnapshot() map[string]any {
 	cfg := store.LoadConfig()
-	src := core.Obj{}
+	src := map[string]any{}
 	// 平台清单、展示名、配置建议全部来自注册表，这里不再逐个平台写分支：
 	// 新增平台时状态页会自动多一行，「需填联系邮箱」这类提醒由平台自己声明。
 	for _, s := range provider.Sources() {
@@ -29,11 +28,11 @@ func sourcesSnapshot() core.Obj {
 		} else if s.Advice != nil {
 			state, msg, msgCode = s.Advice(cfg)
 		}
-		src[s.Name] = core.Obj{"state": state, "message": msg, "message_code": msgCode,
+		src[s.Name] = map[string]any{"state": state, "message": msg, "message_code": msgCode,
 			"ts": time.Now().Unix(), "label": s.Label}
 	}
 	// list 是给前端渲染平台开关 / Cookie 输入框用的注册表快照（含能力标志）。
-	return core.Obj{"sources": src, "list": provider.ListSources(cfg)}
+	return map[string]any{"sources": src, "list": provider.ListSources(cfg)}
 }
 
 func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
@@ -63,13 +62,13 @@ func (s *Server) handleSourcesProbe(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, out)
 }
 
-func probeSources(ctx context.Context, cfg core.Obj) (core.Obj, bool) {
+func probeSources(ctx context.Context, cfg map[string]any) (map[string]any, bool) {
 	// 同步接口里串行打多个平台，最坏要几分钟：飞牛网关/反代早超时了，
 	// 用户拿到的是 504 错误页而不是 JSON。调用方给整次探测一个总超时，
 	// 这里用 WithCtx 把 ctx 挂到 provider 层，超时即中断在途请求。
 	pcfg, done := provider.WithCtx(cfg, ctx)
 	defer done()
-	probeTrack := core.Obj{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
+	probeTrack := map[string]any{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
 	// 探测覆盖所有有检索能力的源（含无账号态的 LRCLIB 和无 Cookie 的酷狗/酷我），
 	// 全部并发发起：串行时 QQ 一旦占满总超时，后面的平台连状态都不会出现。
 	// 结果先落在本地结构里，等 goroutine 全部结束再写 sample，避免并发写 map。
@@ -90,7 +89,7 @@ func probeSources(ctx context.Context, cfg core.Obj) (core.Obj, bool) {
 	}
 	wg.Wait()
 	close(results)
-	sample := core.Obj{"timeout": false}
+	sample := map[string]any{"timeout": false}
 	for r := range results {
 		sample[r.name] = r.hits
 		sample[r.name+"_state"] = r.state
@@ -109,7 +108,7 @@ type sourceProbeResult struct {
 	state      string
 }
 
-func probeOneSource(cfg core.Obj, s *provider.Source, track core.Obj, ctx context.Context,
+func probeOneSource(cfg map[string]any, s *provider.Source, track map[string]any, ctx context.Context,
 	results chan<- sourceProbeResult, wg *sync.WaitGroup) {
 	defer wg.Done()
 	if ctx.Err() != nil {

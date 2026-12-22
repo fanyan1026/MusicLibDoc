@@ -5,19 +5,26 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 type lyricCaptureRepo struct {
 	library.TrackRepository
-	recs  []core.Obj
-	bases []core.Obj
+	recs  []model.Track
+	bases []model.Track
 }
 
-func (r *lyricCaptureRepo) SaveBatch(recs, bases []core.Obj) error {
+func (r *lyricCaptureRepo) SaveTracks(recs, bases []model.Track) error {
 	r.recs, r.bases = recs, bases
 	return nil
+}
+
+func TestLyricConfigToObj(t *testing.T) {
+	got := lyricConfigToObj(LyricConfig{Bi: "zh", WriteInstrumentalLRC: true})
+	if got["bi"] != "zh" || got["write_instrumental_lrc"] != true {
+		t.Fatalf("歌词配置映射不对：%v", got)
+	}
 }
 
 func TestCommitLyricsUsesInjectedRepo(t *testing.T) {
@@ -32,18 +39,18 @@ func TestCommitLyricsUsesInjectedRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := &lyricCaptureRepo{}
-	base := core.Obj{"id": "a", "path": audio}
-	rec := core.Obj{"id": "a", "path": audio, "title": "测试"}
-	if _, err := CommitLyrics(LyricCommit{Track: rec, Base: base, Path: lrc, Cfg: core.Obj{"bi": "zh"}, Repo: repo}); err != nil {
+	base := map[string]any{"id": "a", "path": audio}
+	rec := map[string]any{"id": "a", "path": audio, "title": "测试"}
+	if _, err := CommitLyrics(LyricCommit{Track: model.TrackFromObj(rec), Base: model.TrackFromObj(base), Path: lrc, Config: LyricConfig{Bi: "zh"}, Repo: repo}); err != nil {
 		t.Fatalf("CommitLyrics: %v", err)
 	}
 	if len(repo.recs) != 1 || len(repo.bases) != 1 {
 		t.Fatalf("应写入注入仓储：recs=%d bases=%d", len(repo.recs), len(repo.bases))
 	}
-	if core.Str(repo.recs[0]["lrc_path"]) != lrc || core.Str(repo.bases[0]["id"]) != "a" {
+	if repo.recs[0].LrcPath != lrc || repo.bases[0].ID != "a" {
 		t.Fatalf("写入内容不对：recs=%v bases=%v", repo.recs, repo.bases)
 	}
-	if got := library.Tracks.List(); len(got) != 0 {
+	if got := library.Tracks.ListTracks(); len(got) != 0 {
 		t.Fatalf("不应绕过注入仓储写入默认曲库：%v", got)
 	}
 }

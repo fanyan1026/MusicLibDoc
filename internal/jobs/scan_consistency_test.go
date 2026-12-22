@@ -5,19 +5,17 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // 回归：子目录读不了时，该子树下的旧记录不能被当作已删除。
 func TestPreserveSkippedRecords(t *testing.T) {
-	prev := core.Obj{
-		"a": core.Obj{"id": "a", "path": "/music/broken/01.flac", "manual": core.Obj{"done": true}},
-		"b": core.Obj{"id": "b", "path": "/music/ok/01.flac"},
-		"c": core.Obj{"id": "c", "path": "/music/broken2/01.flac"},
+	prev := map[string]any{
+		"a": map[string]any{"id": "a", "path": "/music/broken/01.flac", "manual": map[string]any{"done": true}},
+		"b": map[string]any{"id": "b", "path": "/music/ok/01.flac"},
+		"c": map[string]any{"id": "c", "path": "/music/broken2/01.flac"},
 	}
-	next := core.Obj{
-		"b": core.Obj{"id": "b", "path": "/music/ok/01.flac"},
+	next := map[string]any{
+		"b": map[string]any{"id": "b", "path": "/music/ok/01.flac"},
 	}
 	keptList, kept := preserveSkippedRecords(
 		tracksFromObjIndex(prev), tracksFromObjIndex(next), []string{"/music/broken"})
@@ -31,7 +29,7 @@ func TestPreserveSkippedRecords(t *testing.T) {
 	if _, ok := tmap["c"]; ok {
 		t.Fatal("不在跳过目录下的曲目不能保留")
 	}
-	keptManual, _ := tmap["a"].(core.Obj)["manual"].(core.Obj)
+	keptManual, _ := tmap["a"].(map[string]any)["manual"].(map[string]any)
 	if keptManual["done"] != true {
 		t.Fatalf("保留的旧记录应连人工标记一起保留：%v", tmap["a"])
 	}
@@ -40,15 +38,15 @@ func TestPreserveSkippedRecords(t *testing.T) {
 // 回归：可读的空挂载点不会进入 BadRoots，但上次有曲目、本次整根为 0 时
 // 仍必须识别为可疑空根；本来就空的根、不可访问的根和正常根都不能误报。
 func TestSuspiciousEmptyRoots(t *testing.T) {
-	prev := core.Obj{
-		"ok":      core.Obj{"path": "/music/ok/01.flac"},
-		"lost":    core.Obj{"path": "/music/lost/01.flac"},
-		"bad":     core.Obj{"path": "/music/bad/01.flac"},
-		"sibling": core.Obj{"path": "/music/sibling2/01.flac"},
+	prev := map[string]any{
+		"ok":      map[string]any{"path": "/music/ok/01.flac"},
+		"lost":    map[string]any{"path": "/music/lost/01.flac"},
+		"bad":     map[string]any{"path": "/music/bad/01.flac"},
+		"sibling": map[string]any{"path": "/music/sibling2/01.flac"},
 	}
-	scanned := []core.Obj{{"path": "/music/ok/new.flac"}}
+	scanned := []map[string]any{{"path": "/music/ok/new.flac"}}
 	roots := []string{"/music/ok", "/music/lost", "/music/empty", "/music/bad", "/music/sibling"}
-	got := suspiciousEmptyRoots(core.Obj{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), []string{"/music/bad"})
+	got := suspiciousEmptyRoots(map[string]any{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), []string{"/music/bad"})
 	if len(got) != 1 || got[0] != "/music/lost" {
 		t.Fatalf("可疑空根=%v，应只有 /music/lost", got)
 	}
@@ -66,8 +64,8 @@ func TestSuspiciousEmptyRootsWithAliasRecords(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfg := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
-	prev := core.Obj{"old": core.Obj{"path": filepath.Join(link, "01.flac")}}
+	cfg := map[string]any{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
+	prev := map[string]any{"old": map[string]any{"path": filepath.Join(link, "01.flac")}}
 	got := suspiciousEmptyRoots(cfg, []string{realRoot}, tracksFromObjIndex(prev), nil, nil)
 	if len(got) != 1 || got[0] != realRoot {
 		t.Fatalf("别名旧记录应识别空根 %q，得到 %v", realRoot, got)
@@ -87,11 +85,11 @@ func TestCanonicalTopRootsKeepsNestedAndMapsAlias(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfgAlias := core.Obj{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
+	cfgAlias := map[string]any{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
 	if got := canonicalTopRoots(cfgAlias, []string{link}); len(got) != 1 || got[0] != realRoot {
 		t.Fatalf("别名根应映射到主根 %q，得到 %v", realRoot, got)
 	}
-	cfgNested := core.Obj{"music_dirs": []interface{}{realRoot, child}, "exclude_dirs": []interface{}{}}
+	cfgNested := map[string]any{"music_dirs": []interface{}{realRoot, child}, "exclude_dirs": []interface{}{}}
 	if got := canonicalTopRoots(cfgNested, []string{realRoot, child}); len(got) != 2 || got[0] != realRoot || got[1] != child {
 		t.Fatalf("普通嵌套子根应保留，得到 %v", got)
 	}
@@ -101,16 +99,16 @@ func TestCanonicalTopRootsKeepsNestedAndMapsAlias(t *testing.T) {
 // 保留逻辑会把旧记录塞回 tmap，若用 len(tmap) 判断，全库 0 首会被掩盖：
 // 页面显示「0 首」，曲库却被原样回写，也没有任何警告。
 func TestEmptyScanNotMaskedByPreservedRecords(t *testing.T) {
-	prev := core.Obj{}
+	prev := map[string]any{}
 	for i := 0; i < 6; i++ {
 		id := "a" + string(rune('0'+i))
-		prev[id] = core.Obj{"id": id, "path": "/music/a/" + id + ".flac"}
+		prev[id] = map[string]any{"id": id, "path": "/music/a/" + id + ".flac"}
 		id = "b" + string(rune('0'+i))
-		prev[id] = core.Obj{"id": id, "path": "/music/b/" + id + ".flac"}
+		prev[id] = map[string]any{"id": id, "path": "/music/b/" + id + ".flac"}
 	}
 	roots := []string{"/music/a", "/music/b"}
-	scanned := []core.Obj{} // 两个根都可读，但一首都没扫到
-	emptyRoots := suspiciousEmptyRoots(core.Obj{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
+	scanned := []map[string]any{} // 两个根都可读，但一首都没扫到
+	emptyRoots := suspiciousEmptyRoots(map[string]any{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
 	if len(emptyRoots) != 2 {
 		t.Fatalf("两个根都应为可疑空根，实际 %v", emptyRoots)
 	}
@@ -130,17 +128,17 @@ func TestEmptyScanNotMaskedByPreservedRecords(t *testing.T) {
 // 回归：合并时删 cover_embedded 只能删副本，不能改当前库对象，
 // 否则差集计算拿到的是被提前改过的旧值，写盘失败时内存也与磁盘不一致。
 func TestMergeDoesNotMutateCurrentCoverEmbedded(t *testing.T) {
-	curRec := core.Obj{"id": "x", "path": "/music/a/01.flac", "cover_embedded": "BASE64DATA"}
-	nextRec := core.Obj{"id": "x", "path": "/music/a/01.flac", "cover_embedded": "BASE64DATA"}
-	cur := core.Obj{"tracks": core.Obj{"x": curRec}}
-	next := core.Obj{"tracks": core.Obj{"x": nextRec}}
+	curRec := map[string]any{"id": "x", "path": "/music/a/01.flac", "cover_embedded": "BASE64DATA"}
+	nextRec := map[string]any{"id": "x", "path": "/music/a/01.flac", "cover_embedded": "BASE64DATA"}
+	cur := map[string]any{"tracks": map[string]any{"x": curRec}}
+	next := map[string]any{"tracks": map[string]any{"x": nextRec}}
 
 	mergeScanForTest(cur, next, 0, nil, nil)
 
 	if _, has := curRec["cover_embedded"]; !has {
 		t.Fatal("当前库对象不能被合并过程改动")
 	}
-	if nt, _ := next["tracks"].(core.Obj)["x"].(core.Obj); nt != nil {
+	if nt, _ := next["tracks"].(map[string]any)["x"].(map[string]any); nt != nil {
 		if _, has := nt["cover_embedded"]; has {
 			t.Fatal("写入的新库记录应已去掉内嵌封面字段")
 		}
@@ -150,17 +148,17 @@ func TestMergeDoesNotMutateCurrentCoverEmbedded(t *testing.T) {
 // 合并时「扫描开始后被改写」的曲目会整份复制当前记录，这条路径也不能把
 // 内嵌封面带回新库；同时当前库对象依旧不能被改。
 func TestMergeDropsCoverFromWholesaleCopiedRecord(t *testing.T) {
-	curRec := core.Obj{"id": "y", "path": "/music/b/01.flac", "cover_embedded": "BASE64DATA", "edited_at": 100}
-	nextRec := core.Obj{"id": "y", "path": "/music/b/01.flac"}
-	cur := core.Obj{"tracks": core.Obj{"y": curRec}}
-	next := core.Obj{"tracks": core.Obj{"y": nextRec}}
+	curRec := map[string]any{"id": "y", "path": "/music/b/01.flac", "cover_embedded": "BASE64DATA", "edited_at": 100}
+	nextRec := map[string]any{"id": "y", "path": "/music/b/01.flac"}
+	cur := map[string]any{"tracks": map[string]any{"y": curRec}}
+	next := map[string]any{"tracks": map[string]any{"y": nextRec}}
 
 	mergeScanForTest(cur, next, 50, nil, nil)
 
 	if _, has := curRec["cover_embedded"]; !has {
 		t.Fatal("当前库对象不能被合并过程改动")
 	}
-	nt, _ := next["tracks"].(core.Obj)["y"].(core.Obj)
+	nt, _ := next["tracks"].(map[string]any)["y"].(map[string]any)
 	if nt == nil {
 		t.Fatal("改写过的曲目应保留在当前结果里")
 	}

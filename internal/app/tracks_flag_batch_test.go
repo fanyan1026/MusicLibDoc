@@ -9,9 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
 
 func TestFlagTracksClearReallyClears(t *testing.T) {
@@ -24,13 +22,13 @@ func TestFlagTracksClearReallyClears(t *testing.T) {
 	if err := os.WriteFile(lrc, []byte("[00:01.00]一句\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	useTempConfig(t, core.Obj{"music_dirs": []interface{}{dir}})
+	useTempConfig(t, map[string]any{"music_dirs": []interface{}{dir}})
 
-	rec := core.Obj{
+	rec := map[string]any{
 		"id": "t-clear", "name": "歌", "path": audio, "lrc_path": lrc,
-		"manual": core.Obj{"perfect": true, "instrumental": true, "notbilingual": true},
+		"manual": map[string]any{"perfect": true, "instrumental": true, "notbilingual": true},
 	}
-	if err := library.Tracks.SaveBatch([]core.Obj{rec}, nil); err != nil {
+	if err := appSaveTracks([]map[string]any{rec}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
 	s := New()
@@ -39,7 +37,7 @@ func TestFlagTracksClearReallyClears(t *testing.T) {
 	if _, err := s.FlagTracks([]string{"t-clear"}, "clear", true, true); err != nil {
 		t.Fatalf("预检报错：%v", err)
 	}
-	if manual := fix.ManualOf(library.Tracks.Get("t-clear")); manual["perfect"] != true {
+	if manual := fix.ManualOf(appTrackObj("t-clear")); manual["perfect"] != true {
 		t.Fatalf("预检不该动磁盘：%v", manual)
 	}
 
@@ -47,7 +45,7 @@ func TestFlagTracksClearReallyClears(t *testing.T) {
 	if _, err := s.FlagTracks([]string{"t-clear"}, "clear", true, false); err != nil {
 		t.Fatalf("批量取消标记报错：%v", err)
 	}
-	manual := fix.ManualOf(library.Tracks.Get("t-clear"))
+	manual := fix.ManualOf(appTrackObj("t-clear"))
 	for _, k := range []string{"instrumental", "perfect", "notbilingual"} {
 		if manual[k] == true {
 			t.Fatalf("批量取消标记没落盘，%s 仍是 true：%v", k, manual)

@@ -1,73 +1,101 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func TestTrackForViewerStripsAbsolutePaths(t *testing.T) {
-	in := core.Obj{
+	in := map[string]any{
 		"title":               "song",
 		"path":                "/music/song.flac",
 		"lrc_path":            "/music/song.lrc",
 		"album_dir":           "/music/album",
 		"cover_embedded_path": "/cache/cover.jpg",
 	}
-	out := app.TrackForViewer(in)
+	out := app.TrackForViewer(model.TrackFromObj(in))
+	if out.Path != "" || out.LrcPath != "" || out.AlbumDir != "" || out.CoverEmbeddedPath != "" {
+		t.Fatalf("访客投影仍包含敏感字段：%+v", out)
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, k := range []string{"path", "lrc_path", "album_dir", "cover_embedded_path"} {
-		if _, ok := out[k]; ok {
-			t.Fatalf("访客投影仍包含 %s", k)
+		if strings.Contains(string(b), `"`+k+`"`) {
+			t.Fatalf("访客投影 JSON 仍包含 %s：%s", k, b)
 		}
 	}
-	if out["title"] != "song" {
-		t.Fatalf("访客投影丢失标题：%v", out)
+	if out.Title != "song" {
+		t.Fatalf("访客投影丢失标题：%+v", out)
 	}
 	if in["path"] != "/music/song.flac" {
 		t.Fatal("访客投影不应修改原记录")
 	}
 }
 
+func withLibraryView(t *testing.T, lib map[string]any) {
+	t.Helper()
+	old := store.LibraryBuilder
+	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload(lib) }
+	store.LibraryCache().Reset()
+	t.Cleanup(func() {
+		store.LibraryBuilder = old
+		store.LibraryCache().Reset()
+	})
+}
+
 func TestLibraryForViewerStripsAlbumPaths(t *testing.T) {
-	album := core.Obj{"id": "a1", "name": "专辑", "dir": "/music/a1", "path": "/music/a1"}
-	lib := core.Obj{
-		"albums": []core.Obj{album},
-		"artists": []core.Obj{{
+	album := map[string]any{"id": "a1", "name": "专辑", "dir": "/music/a1", "path": "/music/a1"}
+	lib := map[string]any{
+		"albums": []map[string]any{album},
+		"artists": []map[string]any{{
 			"id": "ar1", "name": "歌手",
-			"albums": []core.Obj{album},
+			"albums": []map[string]any{album},
 		}},
-		"orphans": []interface{}{core.Obj{"name": "x.flac", "path": "/music/x.flac"}},
+		"orphans": []interface{}{map[string]any{"name": "x.flac", "path": "/music/x.flac"}},
 	}
-	out := app.LibraryForViewer(lib)
-	checkNoPath := func(label string, a core.Obj) {
-		if _, ok := a["dir"]; ok {
-			t.Fatalf("%s 仍包含 dir", label)
-		}
-		if _, ok := a["path"]; ok {
-			t.Fatalf("%s 仍包含 path", label)
+	withLibraryView(t, lib)
+	out := app.New().LibrarySnapshot(true, false)
+	if len(out.Albums) != 1 || len(out.Artists) != 1 || len(out.Artists[0].Albums) != 1 || len(out.Orphans) != 1 {
+		t.Fatalf("投影后条目数不对：%+v", out)
+	}
+	checkNoPath := func(label string, a app.AlbumView) {
+		if a.Dir != "" || a.Path != "" {
+			t.Fatalf("%s 仍包含 dir/path：%+v", label, a)
 		}
 	}
-	albs, _ := out["albums"].([]core.Obj)
-	checkNoPath("albums[0]", albs[0])
-	artists, _ := out["artists"].([]core.Obj)
-	nested, _ := artists[0]["albums"].([]core.Obj)
-	checkNoPath("artists[0].albums[0]", nested[0])
-	orphans, _ := out["orphans"].([]interface{})
-	checkNoPath("orphans[0]", orphans[0].(core.Obj))
-	if _, ok := lib["albums"].([]core.Obj)[0]["dir"]; !ok {
+	checkNoPath("albums[0]", out.Albums[0])
+	checkNoPath("artists[0].albums[0]", out.Artists[0].Albums[0])
+	if out.Orphans[0].Path != "" {
+		t.Fatalf("orphans[0] 仍包含 path：%+v", out.Orphans[0])
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `/music`) {
+		t.Fatalf("访客投影 JSON 仍泄漏目录：%s", b)
+	}
+	if _, ok := lib["albums"].([]map[string]any)[0]["dir"]; !ok {
 		t.Fatal("访客投影不应修改原曲库缓存")
 	}
 }
 
 func TestConfigForViewerStripsMusicDirs(t *testing.T) {
-	cfg := core.Obj{"music_dirs": []interface{}{"/vol2/音乐", "/vol1/备份"}, "username": "admin"}
-	out := ConfigForViewer(cfg)
+	cfg := map[string]any{"music_dirs": []interface{}{"/vol2/音乐", "/vol1/备份"}, "username": "admin"}
+	out := configForViewer(cfg)
 	if _, ok := out["music_dirs"].([]interface{}); !ok || len(out["music_dirs"].([]interface{})) != 0 {
 		t.Fatalf("访客配置仍下发音乐目录：%v", out["music_dirs"])
 	}
@@ -77,12 +105,12 @@ func TestConfigForViewerStripsMusicDirs(t *testing.T) {
 }
 
 func TestConfigForViewerStripsProxy(t *testing.T) {
-	cfg := core.Obj{
-		"net":        core.Obj{"proxy": "http://user:pass@10.0.0.5:3128", "prefer_ipv4": true},
+	cfg := map[string]any{
+		"net":        map[string]any{"proxy": "http://user:pass@10.0.0.5:3128", "prefer_ipv4": true},
 		"music_dirs": []interface{}{"/vol2/音乐"},
 	}
-	out := ConfigForViewer(cfg)
-	n, ok := out["net"].(core.Obj)
+	out := configForViewer(cfg)
+	n, ok := out["net"].(map[string]any)
 	if !ok {
 		t.Fatalf("访客配置丢失 net 段：%v", out["net"])
 	}
@@ -95,7 +123,7 @@ func TestConfigForViewerStripsProxy(t *testing.T) {
 	if n["prefer_ipv4"] != true {
 		t.Fatalf("访客配置不应影响 prefer_ipv4：%v", n["prefer_ipv4"])
 	}
-	if orig, ok := cfg["net"].(core.Obj); !ok || core.Str(orig["proxy"]) == "" {
+	if orig, ok := cfg["net"].(map[string]any); !ok || core.Str(orig["proxy"]) == "" {
 		t.Fatal("不应修改原配置对象")
 	}
 }
@@ -136,7 +164,7 @@ func TestTracksTagsEditIsPostOnly(t *testing.T) {
 func TestSelectTagEditTargetsRespectsSelectedIDsAndDirBoundary(t *testing.T) {
 	sep := string(filepath.Separator)
 	dir := filepath.Join(string(sep), "music", "albumA")
-	all := []core.Obj{
+	all := []map[string]any{
 		{"id": "t1", "album_dir": dir},                                             // 目录内，选中
 		{"id": "t2", "album_dir": filepath.Join(dir, "CD1")},                       // 子目录，选中
 		{"id": "t3", "album_dir": filepath.Join(string(sep), "music", "albumB")},   // 其它目录，即使 id 被伪造也不能写
@@ -221,7 +249,7 @@ func TestTrimSessionsCapsAtLimit(t *testing.T) {
 func TestSelectTagEditTargetsFallsBackToPathParent(t *testing.T) {
 	sep := string(filepath.Separator)
 	dir := filepath.Join(string(sep), "music", "albumA")
-	all := []core.Obj{
+	all := []map[string]any{
 		// 无 album_dir，path 兜底命中
 		{"id": "t1", "album_dir": "", "path": filepath.Join(dir, "01 song.flac")},
 		// 正常命中
@@ -243,17 +271,17 @@ func TestSelectTagEditTargetsFallsBackToPathParent(t *testing.T) {
 
 // 整理的目标目录与收件箱也是 NAS 绝对路径，访客配置里必须抹掉，只留是否已配置。
 func TestConfigForViewerStripsOrganizePaths(t *testing.T) {
-	cfg := core.Obj{
+	cfg := map[string]any{
 		"music_dirs": []interface{}{"/vol1/music"},
-		"lrclib":     core.Obj{"contact": "owner@example.com", "app_id": "MusicLibDoc"},
-		"organize": core.Obj{
+		"lrclib":     map[string]any{"contact": "owner@example.com", "app_id": "MusicLibDoc"},
+		"organize": map[string]any{
 			"root":        "/vol1/organized",
 			"inbox":       "/vol1/inbox",
 			"ffmpeg_path": "/usr/local/bin/ffmpeg",
 		},
 	}
-	out := ConfigForViewer(cfg)
-	o, ok := out["organize"].(core.Obj)
+	out := configForViewer(cfg)
+	o, ok := out["organize"].(map[string]any)
 	if !ok {
 		t.Fatalf("organize 段应保留：%v", out)
 	}
@@ -263,7 +291,7 @@ func TestConfigForViewerStripsOrganizePaths(t *testing.T) {
 	if o["root_set"] != true || o["inbox_set"] != true || o["ffmpeg_path_set"] != true {
 		t.Fatalf("应同时告诉前端「已配置」：%v", o)
 	}
-	lr, ok := out["lrclib"].(core.Obj)
+	lr, ok := out["lrclib"].(map[string]any)
 	if !ok {
 		t.Fatalf("lrclib 段应保留：%v", out)
 	}
@@ -274,11 +302,11 @@ func TestConfigForViewerStripsOrganizePaths(t *testing.T) {
 		t.Fatalf("非敏感 app_id 应保留：%v", lr)
 	}
 	// 原配置不能被就地改掉（ConfigForViewer 返回的是副本）
-	if core.Str(cfg["organize"].(core.Obj)["root"]) != "/vol1/organized" ||
-		core.Str(cfg["organize"].(core.Obj)["ffmpeg_path"]) != "/usr/local/bin/ffmpeg" {
+	if core.Str(cfg["organize"].(map[string]any)["root"]) != "/vol1/organized" ||
+		core.Str(cfg["organize"].(map[string]any)["ffmpeg_path"]) != "/usr/local/bin/ffmpeg" {
 		t.Fatal("不得修改传入配置的 organize")
 	}
-	if core.Str(cfg["lrclib"].(core.Obj)["contact"]) != "owner@example.com" {
+	if core.Str(cfg["lrclib"].(map[string]any)["contact"]) != "owner@example.com" {
 		t.Fatal("不得修改传入配置的 lrclib")
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -38,17 +39,26 @@ func init() {
 	scan.ApplyManual = fix.ApplyManual
 	scan.ApplyVerdict = fix.ApplyVerdict
 	scan.ApplyCompare = fix.ApplyCompare
-	scan.TrackList = library.Tracks.List
+	trackList := func() []map[string]any { return model.TracksToObj(library.Tracks.ListTracks()) }
+	scan.TrackList = trackList
 	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
 
-	match.TrackList = library.Tracks.List
+	match.TrackList = trackList
 	match.LoadAlbumMeta = albummeta.LoadAlbumMeta
 	match.TrackSlotMap = albummeta.TrackSlotMap
 	match.AlbumSongsMeta = albumSongsMeta
 
-	albummeta.TrackList = library.Tracks.List
-	albummeta.TrackByID = library.Tracks.Get
-	albummeta.SaveTrackBatch = library.Tracks.SaveBatch
+	albummeta.TrackList = trackList
+	albummeta.TrackByID = func(id string) map[string]any {
+		t, ok := library.Tracks.GetTrack(id)
+		if !ok {
+			return nil
+		}
+		return t.Obj()
+	}
+	albummeta.SaveTrackBatch = func(recs, bases []map[string]any) error {
+		return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
+	}
 	albummeta.RecheckTrack = jobs.RecheckTrack
 	albummeta.ApplyManual = fix.ApplyManual
 	albummeta.ManualOf = fix.ManualOf
@@ -61,14 +71,14 @@ func init() {
 }
 
 // albumSongsMeta 把平台专辑详情转成曲目表对象列表；没有详情时返回 nil。
-func albumSongsMeta(cfg core.Obj, source, albumID string) []interface{} {
+func albumSongsMeta(cfg map[string]any, source, albumID string) []interface{} {
 	det := albummeta.AlbumDetailFor(cfg, source, albumID)
 	if det == nil || len(det.SongsMeta) == 0 {
 		return nil
 	}
 	out := make([]interface{}, 0, len(det.SongsMeta))
 	for _, s := range det.SongsMeta {
-		out = append(out, core.Obj{"id": s.ID, "name": s.Name, "duration": s.Duration})
+		out = append(out, map[string]any{"id": s.ID, "name": s.Name, "duration": s.Duration})
 	}
 	return out
 }
@@ -108,7 +118,7 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 	if _, ok := cfg["providers"]; !ok {
 		// 首次写配置时平台清单来自注册表，新增平台不用再回来补这里。
 		names := provider.Names()
-		m := core.Obj{}
+		m := map[string]any{}
 		for _, n := range names {
 			m[n] = true
 		}

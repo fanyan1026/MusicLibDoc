@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // 音轨号前缀剥离的实现和用例都在 core（core/trackname.go），这里只剩版本后缀。
@@ -80,12 +78,12 @@ func TestDuplicateLyricsKeepsRealMismatch(t *testing.T) {
 
 func TestSameSongItem(t *testing.T) {
 	cases := []struct {
-		a, b core.Obj
+		a, b map[string]any
 		want bool
 	}{
-		{core.Obj{"title": "绿洲", "name": "06. S.H.E - 绿洲.flac"}, core.Obj{"title": "绿洲", "name": "6 - 绿洲.flac"}, true},
-		{core.Obj{"title": "晴天 (Live)", "name": "01 - 晴天.flac"}, core.Obj{"title": "晴天", "name": "晴天.flac"}, true},
-		{core.Obj{"title": "雨天", "name": "雨天.flac"}, core.Obj{"title": "第一天", "name": "第一天.flac"}, false},
+		{map[string]any{"title": "绿洲", "name": "06. S.H.E - 绿洲.flac"}, map[string]any{"title": "绿洲", "name": "6 - 绿洲.flac"}, true},
+		{map[string]any{"title": "晴天 (Live)", "name": "01 - 晴天.flac"}, map[string]any{"title": "晴天", "name": "晴天.flac"}, true},
+		{map[string]any{"title": "雨天", "name": "雨天.flac"}, map[string]any{"title": "第一天", "name": "第一天.flac"}, false},
 	}
 	for _, c := range cases {
 		if got := sameSongItem(dupItemOf(c.a), dupItemOf(c.b)); got != c.want {

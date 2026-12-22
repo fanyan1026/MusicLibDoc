@@ -53,7 +53,7 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	if got := int(core.NumOr(j.Summary["tracks"], -1)); got != 1 {
 		t.Fatalf("应更新 1 首，实际 %v", j.Summary)
 	}
-	if n := len(library.Tracks.List()); n != 1 {
+	if n := len(library.Tracks.ListTracks()); n != 1 {
 		t.Fatalf("新增曲目必须入库，实际 %d 首", n)
 	}
 
@@ -63,7 +63,7 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 		if tr, ok := tracks[id]; ok {
 			rec := tr.Obj()
 			rec["auto_sig"] = "sig-a"
-			ch.SetTrack(id, rec)
+			ch.SetTrack(id, model.TrackFromObj(rec))
 		}
 	}); err != nil {
 		t.Fatalf("写刮削基线失败：%v", err)
@@ -75,7 +75,7 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	if got := int(core.NumOr(j.Summary["tracks"], -1)); got != 2 {
 		t.Fatalf("新增文件后应更新 2 首，实际 %v", j.Summary)
 	}
-	if rec := library.Tracks.Get(scan.TrackID(a)); rec == nil || core.Str(rec["auto_sig"]) != "sig-a" {
+	if rec := trackObjByID(scan.TrackID(a)); rec == nil || core.Str(rec["auto_sig"]) != "sig-a" {
 		t.Fatalf("增量扫描必须保留自动刮削基线：%v", rec)
 	}
 
@@ -86,7 +86,7 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	if got := int(core.NumOr(j.Summary["removed"], -1)); got != 1 {
 		t.Fatalf("删除文件后应移除 1 首，实际 %v", j.Summary)
 	}
-	if library.Tracks.Get(scan.TrackID(a)) != nil {
+	if trackObjByID(scan.TrackID(a)) != nil {
 		t.Fatal("已删除的文件不能留在曲库（幽灵曲目）")
 	}
 
@@ -100,7 +100,7 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	if roots := fmt.Sprint(j.Summary["empty_roots"]); !strings.Contains(roots, root) {
 		t.Fatalf("应标记可疑空根：%v", j.Summary)
 	}
-	if library.Tracks.Get(scan.TrackID(b)) == nil {
+	if trackObjByID(scan.TrackID(b)) == nil {
 		t.Fatal("可疑空根下的旧记录必须保留，不能凭一次空扫就清库")
 	}
 }
@@ -115,7 +115,7 @@ func TestWatchScanNoChangesRoots(t *testing.T) {
 	}
 	codes := map[string]bool{}
 	for _, l := range j.Logs {
-		codes[core.Str(l["log_code"])] = true
+		codes[l.LogCode] = true
 	}
 	if !codes["watch_no_changes"] {
 		t.Fatalf("应记录「没有需要扫描的变化目录」：%v", j.Logs)
@@ -132,7 +132,7 @@ func TestWatchRunGuardResult(t *testing.T) {
 		t.Fatal("运行中的任务应可取消")
 	}
 	cr := &watchRun{j: cancelled}
-	cr.res = scan.ScanResult{Tracks: []model.Track{model.TrackFromObj(core.Obj{"id": "a"})}}
+	cr.res = scan.ScanResult{Tracks: []model.Track{model.TrackFromObj(map[string]any{"id": "a"})}}
 	if cr.guardResult() {
 		t.Fatal("取消后不得继续写库")
 	}
@@ -149,7 +149,7 @@ func TestWatchRunGuardResult(t *testing.T) {
 	}
 	codes := map[string]bool{}
 	for _, l := range bad.Logs {
-		codes[core.Str(l["log_code"])] = true
+		codes[l.LogCode] = true
 	}
 	if !codes["watch_bad_roots"] {
 		t.Fatalf("坏根要留告警日志：%v", bad.Logs)
@@ -279,12 +279,12 @@ func TestWatchSessionConfigTick(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
 	cfg := store.LoadConfig()
-	cfg["watch"] = core.Obj{"enabled": true, "debounce_seconds": 1}
+	cfg["watch"] = map[string]any{"enabled": true, "debounce_seconds": 1}
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
 	cfg = store.LoadConfig()
-	w, _ := cfg["watch"].(core.Obj)
+	w, _ := cfg["watch"].(map[string]any)
 
 	s := newWatchSessionForTest(t, root)
 	s.cfg = cfg
@@ -307,7 +307,7 @@ func TestWatchSessionConfigTick(t *testing.T) {
 	}
 
 	// 用户关掉实时监控：会话应结束，交给上层重建。
-	cfg["watch"] = core.Obj{"enabled": false}
+	cfg["watch"] = map[string]any{"enabled": false}
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
@@ -321,7 +321,7 @@ func TestWatchSessionStepBranches(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
 	cfg := store.LoadConfig()
-	cfg["watch"] = core.Obj{"enabled": false}
+	cfg["watch"] = map[string]any{"enabled": false}
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
@@ -389,7 +389,7 @@ func TestWatchSessionOpenAndSubscribe(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
 
-	empty := &watchSession{cfg: core.Obj{}, watched: map[string]bool{},
+	empty := &watchSession{cfg: map[string]any{}, watched: map[string]bool{},
 		excludes: map[string]bool{}, roots: &watchRootMap{}, pending: map[string]bool{}}
 	if !empty.open() {
 		t.Fatal("watcher 创建失败时不应返回可用会话")

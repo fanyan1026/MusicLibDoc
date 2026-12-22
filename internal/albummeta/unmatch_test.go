@@ -3,7 +3,6 @@ package albummeta
 import (
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -13,8 +12,8 @@ import (
 func TestDeleteAlbumMetaClearsBothFormats(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
-	meta := func() Obj {
-		return Obj{"id": "371555", "source": "网易云", "name": "Forever 新歌+精选", "manual": true, "state": "auto"}
+	meta := func() model.AlbumMetaFields {
+		return model.AlbumMetaFields{"id": "371555", "source": "网易云", "name": "Forever 新歌+精选", "manual": true, "state": "auto"}
 	}
 
 	if err := SaveAlbumMeta("aid-cd1", meta()); err != nil {
@@ -41,7 +40,7 @@ func TestDeleteAlbumMetaClearsBothFormats(t *testing.T) {
 
 	// 旧格式 album_meta 也要清掉。
 	store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbumMeta("aid-old", model.AlbumFromObj(core.Obj{"id": "1"}))
+		ch.SetAlbumMeta("aid-old", model.AlbumFromObj(map[string]any{"id": "1"}))
 	})
 	if err := DeleteAlbumMeta("aid-old"); err != nil {
 		t.Fatal(err)

@@ -24,7 +24,7 @@ import (
 type watchRun struct {
 	j          *Job
 	dirs       []string
-	cfg        core.Obj
+	cfg        map[string]any
 	snap       *model.Library
 	prevTracks []model.Track
 	roots      []string
@@ -105,8 +105,8 @@ func (r *watchRun) prepare() bool {
 		r.j.SetStatus("done")
 		return false
 	}
-	r.j.SetStageC("检测", fmt.Sprintf("增量扫描 %d 个变化目录", len(r.roots)), "watch_scan_start", core.Obj{"n": len(r.roots)})
-	r.j.LogP("info", "实时监控触发："+strings.Join(shortPaths(r.roots, 3), "；"), "watch_trigger", core.Obj{"roots": strings.Join(shortPaths(r.roots, 3), "；")})
+	r.j.SetStageC("检测", fmt.Sprintf("增量扫描 %d 个变化目录", len(r.roots)), "watch_scan_start", map[string]any{"n": len(r.roots)})
+	r.j.LogP("info", "实时监控触发："+strings.Join(shortPaths(r.roots, 3), "；"), "watch_trigger", map[string]any{"roots": strings.Join(shortPaths(r.roots, 3), "；")})
 	return true
 }
 
@@ -129,7 +129,7 @@ func (r *watchRun) guardResult() bool {
 	}
 	if len(r.res.BadRoots) > 0 {
 		r.j.LogP("warn", "部分目录不可访问，已跳过："+strings.Join(r.res.BadRoots, "；"), "watch_bad_roots",
-			core.Obj{"roots": strings.Join(r.res.BadRoots, "；")})
+			map[string]any{"roots": strings.Join(r.res.BadRoots, "；")})
 	}
 	return true
 }
@@ -147,7 +147,7 @@ func (r *watchRun) plan() {
 	r.protectDirs = r.protectedDirs()
 	if len(r.emptyRoots) > 0 {
 		r.j.LogP("warn", "以下音乐根上次有曲目、本次扫到 0 首，已保留其旧记录，防止空挂载点误删曲库："+strings.Join(r.emptyRoots, "；"),
-			"watch_empty_roots", core.Obj{"roots": strings.Join(r.emptyRoots, "；")})
+			"watch_empty_roots", map[string]any{"roots": strings.Join(r.emptyRoots, "；")})
 	}
 	r.tmap = r.carryTracks()
 	r.removeIDs = r.removalIDs()
@@ -179,7 +179,7 @@ func (r *watchRun) coveredTopRoots() []string {
 // 保护的候选路径。别名根的字面路径不在主根范围内，用规范主根做覆盖判断；
 // 普通嵌套子根仍保留自己的路径，避免把「某个子根变空」误判成整个父根变空、
 // 或反过来漏掉子根的空根保护。
-func topRootCandidate(cfg core.Obj, topRoot string, roots []string) (string, bool) {
+func topRootCandidate(cfg map[string]any, topRoot string, roots []string) (string, bool) {
 	if underSkippedPath(topRoot, roots) {
 		return topRoot, true
 	}
@@ -234,14 +234,14 @@ func (r *watchRun) commitDB() bool {
 	r.res.FlushEmbeddedCovers()
 	if err := store.DbTracksChange(func(_ *model.Library, tracks []model.Track, ch *store.Change) {
 		for _, rec := range mergeWatchScanTracks(tracks, r.prevTracks, r.tmap) {
-			ch.SetTrackModel(rec)
+			ch.SetTrack(rec.ID, rec)
 		}
 		for _, id := range r.removeIDs {
 			ch.DelTrack(id)
 		}
 		ch.SetMeta("orphans", r.orphans)
 	}); err != nil {
-		r.j.LogP("error", "增量Failed to write the library: "+err.Error(), "watch_save_failed", core.Obj{"detail": err.Error()})
+		r.j.LogP("error", "增量Failed to write the library: "+err.Error(), "watch_save_failed", map[string]any{"detail": err.Error()})
 		r.j.SetStatus("error")
 		return false
 	}
@@ -257,7 +257,7 @@ func (r *watchRun) finish(releaseSlot func()) {
 	// 增量扫描不做整库替换，所以这里只给明确提示，不阻止写库。
 	if len(r.res.Tracks) == 0 && len(r.emptyRoots) > 0 && len(r.emptyRoots) == len(r.covered) {
 		r.warning = "本次增量扫描没有发现音频文件：可疑空根下的旧记录已保留，曲库未清空"
-		r.j.LogP("warn", r.warning+"。若确实已清空这些音乐根，请手动删除对应曲目。", "watch_empty_library", core.Obj{})
+		r.j.LogP("warn", r.warning+"。若确实已清空这些音乐根，请手动删除对应曲目。", "watch_empty_library", map[string]any{})
 	}
 	// 入库记账：扫描是「文件已经出现在库里」的唯一事实来源。
 	// 这里只认「本次新增」——曲目 id 由路径生成，移动会表现为一增一删，
@@ -266,17 +266,17 @@ func (r *watchRun) finish(releaseSlot func()) {
 	recordIntakeOnScan(r.prevTracks, r.tmap, r.res.AliasCarried)
 	r.j.Tick(len(r.tmap), "完成")
 	r.j.SetStageC("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(r.tmap), len(r.removeIDs)), "watch_scan_done",
-		core.Obj{"updated": len(r.tmap), "removed": len(r.removeIDs)})
+		map[string]any{"updated": len(r.tmap), "removed": len(r.removeIDs)})
 	if len(r.res.SkippedDirs) > 0 {
 		r.j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(r.res.SkippedDirs)),
-			"watch_skipped_dirs", core.Obj{"n": len(r.res.SkippedDirs)})
+			"watch_skipped_dirs", map[string]any{"n": len(r.res.SkippedDirs)})
 	}
 	if len(r.res.AliasCarried) > 0 {
 		r.j.LogP("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(r.res.AliasCarried)),
-			"watch_alias_carried", core.Obj{"n": len(r.res.AliasCarried)})
+			"watch_alias_carried", map[string]any{"n": len(r.res.AliasCarried)})
 	}
 	SaveScanDiag(r.j.ID, r.j.Title, r.res.SkippedDirs, r.emptyRoots, r.res.BadRoots)
-	r.j.SetSummary(core.Obj{
+	r.j.SetSummary(map[string]any{
 		"tracks": len(r.tmap), "removed": len(r.removeIDs), "dirs": len(r.roots), "watch": true,
 		"empty_roots": r.emptyRoots, "warning": r.warning,
 		"skipped_count": len(r.res.SkippedDirs), "skipped_dirs": capSkippedDirs(r.res.SkippedDirs),
@@ -330,7 +330,7 @@ func mergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []s
 	return out
 }
 
-func normalizeWatchRoots(cfg core.Obj, dirs []string) []string {
+func normalizeWatchRoots(cfg map[string]any, dirs []string) []string {
 	configured := store.MusicDirs(cfg)
 	if len(dirs) == 0 {
 		return scan.CanonicalRoots(cfg, configured)
@@ -421,7 +421,7 @@ func shortPaths(paths []string, n int) []string {
 	return out
 }
 
-func watchDebounceOf(w core.Obj) time.Duration {
+func watchDebounceOf(w map[string]any) time.Duration {
 	now := watchDebounceDefault
 	if w != nil {
 		now = time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second

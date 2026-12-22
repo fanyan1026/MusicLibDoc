@@ -1,6 +1,8 @@
 package scan
 
-import "testing"
+import (
+	"testing"
+)
 
 // 落盘失败的封面必须从曲目记录里摘掉，否则曲库指向不存在的文件、
 // 封面接口一直 404，GC 还会把它当成有效引用保留。

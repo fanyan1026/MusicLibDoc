@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestLrcNewline(t *testing.T) {
@@ -55,14 +53,14 @@ func TestManualOfAndLyricLocked(t *testing.T) {
 	if ManualOf(nil) != nil {
 		t.Fatal("nil 记录的 manual 应为 nil")
 	}
-	rec := core.Obj{"manual": core.Obj{"instrumental": true}}
+	rec := map[string]any{"manual": map[string]any{"instrumental": true}}
 	if !LyricLocked(rec) {
 		t.Fatal("人工标记纯音乐应锁定歌词")
 	}
-	if LyricLocked(core.Obj{"perfect": true}) != true {
+	if LyricLocked(map[string]any{"perfect": true}) != true {
 		t.Fatal("perfect 应锁定歌词")
 	}
-	if LyricLocked(core.Obj{}) {
+	if LyricLocked(map[string]any{}) {
 		t.Fatal("普通记录不应锁定歌词")
 	}
 	if LyricLocked(nil) {
@@ -110,14 +108,14 @@ func TestIsPlaceholderLrc(t *testing.T) {
 }
 
 func TestDropLyricIssuesKeepsEmptySlice(t *testing.T) {
-	rec := core.Obj{
-		"issues": []core.Obj{
+	rec := map[string]any{
+		"issues": []map[string]any{
 			{"code": "lyric_missing"},
 			{"code": "tag_mismatch"},
 		},
 	}
 	dropLyricIssues(rec, false)
-	issues, ok := rec["issues"].([]core.Obj)
+	issues, ok := rec["issues"].([]map[string]any)
 	if !ok {
 		t.Fatalf("issues 类型不对：%T", rec["issues"])
 	}
