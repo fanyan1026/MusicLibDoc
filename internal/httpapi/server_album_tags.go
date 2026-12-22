@@ -238,8 +238,8 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	metas := albummeta.LoadAlbumMeta()
-	meta := map[string]any{}
-	if m, ok := metas[albumID].(map[string]any); ok && m != nil {
+	meta := rawObj{}
+	if m, ok := metas[albumID].(rawObj); ok && m != nil {
 		meta = core.CopyObj(m)
 	}
 	name := core.Str(meta["name"])

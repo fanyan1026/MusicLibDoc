@@ -33,7 +33,7 @@ func cueParseDetail(err error) model.NoteParams {
 
 // cueAllowedDirs 是分割允许触碰的目录：音乐目录 + 待整理目录 + 整理根。
 // cue 通常躺在待整理目录里，只认 music_dirs 会把最常见的情况挡在外面。
-func cueAllowedDirs(cfg map[string]any) []string {
+func cueAllowedDirs(cfg rawObj) []string {
 	dirs := core.ParseStringList(cfg["music_dirs"])
 	org := organize.ConfigFrom(cfg)
 	for _, v := range []string{org.Inbox, org.Root} {
@@ -71,7 +71,7 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 }
 
 // cueListDirs 定要扫的目录：dir 参数优先，缺省用待整理目录，并校验在库内。
-func cueListDirs(w http.ResponseWriter, r *http.Request, cfg map[string]any) (string, string, bool) {
+func cueListDirs(w http.ResponseWriter, r *http.Request, cfg rawObj) (string, string, bool) {
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
 	inbox := organize.ConfigFrom(cfg).Inbox
 	if dir == "" {

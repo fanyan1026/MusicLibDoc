@@ -144,7 +144,7 @@ type VerifyResult struct {
 	Instrumental bool    `json:"instrumental,omitempty"`
 }
 
-func checkTrackWithRepo(rec model.Track, cfg map[string]any, limitPer, topN int, low, mid float64, repo library.TrackRepository) VerifyResult {
+func checkTrackWithRepo(rec model.Track, cfg rawObj, limitPer, topN int, low, mid float64, repo library.TrackRepository) VerifyResult {
 	local := ReadVerifyBody(rec, repo)
 	if out, ok := verifyLocalPrecheck(rec, cfg, local); ok {
 		return out
@@ -153,7 +153,7 @@ func checkTrackWithRepo(rec model.Track, cfg map[string]any, limitPer, topN int,
 }
 
 // verifyLocalPrecheck 处理纯音乐与本地歌词不足两类无需联网的情况。
-func verifyLocalPrecheck(rec model.Track, cfg map[string]any, local string) (VerifyResult, bool) {
+func verifyLocalPrecheck(rec model.Track, cfg rawObj, local string) (VerifyResult, bool) {
 	skipInstr := true
 	if v, ok := cfg["verify_skip_instrumental"].(bool); ok {
 		skipInstr = v
@@ -190,7 +190,7 @@ func verifyBase(id, name, status, detail string, sim float64, source string) Ver
 		Sim: sim, Source: source}
 }
 
-func verifyRemote(rec model.Track, cfg map[string]any, local string, limitPer, topN int, low, mid float64) VerifyResult {
+func verifyRemote(rec model.Track, cfg rawObj, local string, limitPer, topN int, low, mid float64) VerifyResult {
 	id, name := rec.ID, rec.Name
 	if limitPer <= 0 {
 		limitPer = 5

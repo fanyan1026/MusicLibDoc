@@ -25,7 +25,7 @@ type sourceStateView struct {
 }
 
 // probeSample 用平台名 + 后缀组成前端兼容的扁平探测结果；键由注册表动态决定。
-type probeSample map[string]any
+type probeSample rawObj
 
 // sourcesSnapshotView 是平台清单与可选探测结果的响应。
 type sourcesSnapshotView struct {
@@ -82,7 +82,7 @@ func (s *Server) handleSourcesProbe(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, out)
 }
 
-func probeSources(ctx context.Context, cfg map[string]any) (probeSample, bool) {
+func probeSources(ctx context.Context, cfg rawObj) (probeSample, bool) {
 	// 同步接口里串行打多个平台，最坏要几分钟：飞牛网关/反代早超时了，
 	// 用户拿到的是 504 错误页而不是 JSON。调用方给整次探测一个总超时，
 	// 这里用 WithCtx 把 ctx 挂到 provider 层，超时即中断在途请求。
@@ -128,7 +128,7 @@ type sourceProbeResult struct {
 	state      string
 }
 
-func probeOneSource(cfg map[string]any, s *provider.Source, track provider.Obj, ctx context.Context,
+func probeOneSource(cfg rawObj, s *provider.Source, track provider.Obj, ctx context.Context,
 	results chan<- sourceProbeResult, wg *sync.WaitGroup) {
 	defer wg.Done()
 	if ctx.Err() != nil {

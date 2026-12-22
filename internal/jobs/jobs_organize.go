@@ -47,9 +47,9 @@ type organizeDetail struct {
 type organizeRun struct {
 	j            *Job
 	deleteSource bool
-	override     map[string]any
+	override     rawObj
 
-	cfg   map[string]any
+	cfg   rawObj
 	root  string
 	inbox string
 
@@ -108,12 +108,12 @@ func (r *organizeRun) execute() {
 
 // applyOverride 把调用方带来的整理配置叠到已保存配置上。
 // 复制一份再合并：cfg 里的嵌套对象与全局配置共享，直接改会污染下一次读配置。
-func (r *organizeRun) applyOverride(cfg map[string]any) map[string]any {
+func (r *organizeRun) applyOverride(cfg rawObj) rawObj {
 	if len(r.override) == 0 {
 		return cfg
 	}
 	base := model.NoteParams{}
-	if cur, ok := cfg["organize"].(map[string]any); ok {
+	if cur, ok := cfg["organize"].(rawObj); ok {
 		for k, v := range cur {
 			base[k] = v
 		}

@@ -79,7 +79,7 @@ func (a *autoRun) scanAborted(res scan.ScanResult) bool {
 	}
 	return false
 }
-func (a *autoRun) commitScan(scanCfg map[string]any, res scan.ScanResult) bool {
+func (a *autoRun) commitScan(scanCfg rawObj, res scan.ScanResult) bool {
 	j := a.j
 	a.source = append([]model.Track(nil), res.Tracks...)
 	next := append([]model.Track(nil), res.Tracks...)
@@ -143,7 +143,7 @@ func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevCount int, emptyRoots 
 	return true
 }
 
-func (a *autoRun) preserveRecords(scanCfg map[string]any, prevTracks, next []model.Track, res scan.ScanResult, emptyRoots []string) []model.Track {
+func (a *autoRun) preserveRecords(scanCfg rawObj, prevTracks, next []model.Track, res scan.ScanResult, emptyRoots []string) []model.Track {
 	j := a.j
 	if len(res.SkippedDirs) > 0 {
 		skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)

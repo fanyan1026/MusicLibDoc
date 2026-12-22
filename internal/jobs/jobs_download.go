@@ -25,7 +25,7 @@ type downloadRun struct {
 	dryRun       bool
 	lyricOpt     core.LyricWriteOptions
 
-	cfg     map[string]any
+	cfg     rawObj
 	targets []string
 
 	downloaded      []downloadDoneItem

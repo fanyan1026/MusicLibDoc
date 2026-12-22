@@ -124,7 +124,7 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 	}
 	for oldID, newIDs := range reid {
 		oldMeta := model.AlbumMetaFields{}
-		if m, ok := metas[oldID].(map[string]any); ok && m != nil {
+		if m, ok := metas[oldID].(rawObj); ok && m != nil {
 			oldMeta = core.CopyObj(m)
 		}
 		oldN := remaining[oldID]
@@ -193,7 +193,7 @@ var Logf = func(level, msg string) {}
 // artist_main / artist_feat。专辑分组键是 album_artist，不是曲目演唱者，
 // 因此这里刻意不动 album_id / artist_id：只写勾选曲目时重算整组会把同组
 // 其余曲目留在旧 id 而当场裂卡（与专辑页编辑 artist 的处理一致）。
-func applyTrackArtistFields(rec map[string]any, artist string) {
+func applyTrackArtistFields(rec rawObj, artist string) {
 	rec["artist"] = artist
 	rec["artist_main"] = scan.ArtistMainOf(artist)
 	rec["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(artist))
@@ -208,7 +208,7 @@ func applyTrackArtistFields(rec map[string]any, artist string) {
 // 合辑 / feat 专辑按演唱者当场裂成 N 张单曲卡。
 // 专辑名或专辑艺人任一变化都要重算（专辑艺人变了组内投票结果就变了）。
 // 返回 旧 album_id → 该旧组裂出的新 album_id 集合；新 id 与旧 id 相同时不记录。
-func recomputeAlbumIDsForRecs(all, recs []map[string]any) map[string]map[string]bool {
+func recomputeAlbumIDsForRecs(all, recs []rawObj) map[string]map[string]bool {
 	if len(recs) == 0 {
 		return nil
 	}
@@ -221,7 +221,7 @@ func recomputeAlbumIDsForRecs(all, recs []map[string]any) map[string]map[string]
 	}
 	// 视图必须是副本：兜底名归并会就地改 album_name / album_display，直接改
 	// 曲库内存对象会让前端立刻显示错名。
-	view := map[string]map[string]any{}
+	view := map[string]rawObj{}
 	for _, t := range all {
 		if dirs[scan.AlbumDirOf(t)] {
 			view[core.Str(t["id"])] = core.CopyObj(t)
@@ -232,7 +232,7 @@ func recomputeAlbumIDsForRecs(all, recs []map[string]any) map[string]map[string]
 			view[id] = core.CopyObj(rec)
 		}
 	}
-	flat := make([]map[string]any, 0, len(view))
+	flat := make([]rawObj, 0, len(view))
 	for _, t := range view {
 		flat = append(flat, t)
 	}
@@ -240,7 +240,7 @@ func recomputeAlbumIDsForRecs(all, recs []map[string]any) map[string]map[string]
 	// 否则兜底名曲目会单独成组，投票成员比扫描少，算出的 id 与下次扫描不同。
 	scan.NormalizeFallbackAlbumNames(flat)
 	type groupKey struct{ dir, name string }
-	groups := map[groupKey][]map[string]any{}
+	groups := map[groupKey][]rawObj{}
 	for _, t := range flat {
 		k := groupKey{scan.AlbumDirOf(t), core.Str(t["album_name"])}
 		groups[k] = append(groups[k], t)

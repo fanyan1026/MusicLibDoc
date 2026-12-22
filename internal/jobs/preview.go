@@ -151,7 +151,7 @@ type previewCacheEntry struct {
 	val albumPreview
 }
 
-func previewCacheKey(albumID string, forceAll bool, cfg map[string]any) string {
+func previewCacheKey(albumID string, forceAll bool, cfg rawObj) string {
 	// 平台开关快照按注册表拼：新增平台时缓存键自动把它算进去，避免「关了平台
 	// 却还命中旧预览」这种只有加平台后才暴露的问题。
 	var b strings.Builder
@@ -203,7 +203,7 @@ func previewSummary(p albumPreview) model.NoteParams {
 
 // previewAlbumDownloadWithRepo 生成整张专辑的下载差异预览。cfg 可携带带任务
 // context 的配置：逐首检索平台歌词时绑定任务 ctx，取消任务能中断在途请求。
-func previewAlbumDownloadWithRepo(cfg map[string]any, albumID string, forceAll bool, repo library.TrackRepository) (albumPreview, error) {
+func previewAlbumDownloadWithRepo(cfg rawObj, albumID string, forceAll bool, repo library.TrackRepository) (albumPreview, error) {
 	if strings.TrimSpace(albumID) == "" {
 		return albumPreview{}, errors.New("缺少 album_id")
 	}
@@ -232,7 +232,7 @@ func previewAlbumDownloadWithRepo(cfg map[string]any, albumID string, forceAll b
 }
 
 // previewBase 组装专辑级展示字段；matched=false 时调用方只返回提示。
-func previewBase(albumID string, tracks []model.Track, meta map[string]any) (albumPreview, bool) {
+func previewBase(albumID string, tracks []model.Track, meta rawObj) (albumPreview, bool) {
 	songs := core.AsList(meta["songs"])
 	state := core.Str(meta["state"])
 	matched := len(songs) > 0 && state != "none" && state != "review"
@@ -262,7 +262,7 @@ func previewBase(albumID string, tracks []model.Track, meta map[string]any) (alb
 }
 
 // previewItems 并发生成逐曲预览；每首独立 recover，单首失败不影响整张专辑。
-func previewItems(tracks []model.Track, cfg map[string]any, allMeta, meta map[string]any, forceAll bool, repo library.TrackRepository) []trackPreviewItem {
+func previewItems(tracks []model.Track, cfg rawObj, allMeta, meta rawObj, forceAll bool, repo library.TrackRepository) []trackPreviewItem {
 	items := make([]trackPreviewItem, len(tracks))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
@@ -332,7 +332,7 @@ type trackPreview struct {
 	lines    int
 }
 
-func previewOneTrackWithRepo(track model.Track, cfg map[string]any, allMeta, albumMeta map[string]any, forceAll bool, repo library.TrackRepository) trackPreviewItem {
+func previewOneTrackWithRepo(track model.Track, cfg rawObj, allMeta, albumMeta rawObj, forceAll bool, repo library.TrackRepository) trackPreviewItem {
 	pv := newTrackPreview(track, forceAll, repo)
 	if track.Instrumental {
 		pv.mark("instrumental", "instrumental", "纯音乐，跳过", "instrumental_skip")

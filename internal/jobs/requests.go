@@ -1,6 +1,6 @@
 package jobs
 
-// 后台任务启动命令：由 HTTP 层从请求体解析后传入，避免 jobs 包公开面继续扩散 map[string]any。
+// 后台任务启动命令：由 HTTP 层从请求体解析后传入，避免 jobs 包公开面继续扩散 rawObj。
 
 import (
 	"encoding/json"
@@ -12,7 +12,7 @@ import (
 // RequestParams 是任务启动时保存的原始请求字段集合，供“继续任务/重试失败项”
 // 复用同一组选项。不同任务族字段不同，因此保持 map 形态；它不进入对外任务
 // 快照，前端不会看到内部参数与路径。
-type RequestParams map[string]any
+type RequestParams rawObj
 
 // ResolveRequest 是自动匹配专辑任务的入参。
 type ResolveRequest struct {
@@ -219,7 +219,7 @@ func autoRequestFromRaw(raw RequestParams) AutoRequest {
 	req.FillMeta = boolOption(raw, "fill_meta")
 	var titleParams model.NoteParams
 	switch params := raw["title_params"].(type) {
-	case map[string]any:
+	case rawObj:
 		titleParams = model.NoteParams(params)
 	case model.NoteParams:
 		titleParams = params

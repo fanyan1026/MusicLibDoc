@@ -58,7 +58,7 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		return
 	}
-	if v, ok := rec.Extra["lossless"].(map[string]any); ok {
+	if v, ok := rec.Extra["lossless"].(rawObj); ok {
 		out.Stored = v
 		out.StoredLevel = core.Str(v["level"])
 	}
@@ -67,19 +67,19 @@ func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request)
 
 // fullSpectrumResponse 是全曲频谱接口响应；data 为 base64 编码的时频谱字节。
 type fullSpectrumResponse struct {
-	Rate        int            `json:"rate"`
-	NyquistHz   float64        `json:"nyquist_hz"`
-	Seconds     float64        `json:"seconds"`
-	Width       int            `json:"width"`
-	Height      int            `json:"height"`
-	Frame       int            `json:"frame"`
-	Hop         int            `json:"hop"`
-	Freqs       []float64      `json:"freqs"`
-	DB          []float64      `json:"db"`
-	CutoffHz    float64        `json:"cutoff_hz"`
-	Data        string         `json:"data"`
-	Stored      map[string]any `json:"stored,omitempty"`
-	StoredLevel string         `json:"stored_level,omitempty"`
+	Rate        int       `json:"rate"`
+	NyquistHz   float64   `json:"nyquist_hz"`
+	Seconds     float64   `json:"seconds"`
+	Width       int       `json:"width"`
+	Height      int       `json:"height"`
+	Frame       int       `json:"frame"`
+	Hop         int       `json:"hop"`
+	Freqs       []float64 `json:"freqs"`
+	DB          []float64 `json:"db"`
+	CutoffHz    float64   `json:"cutoff_hz"`
+	Data        string    `json:"data"`
+	Stored      rawObj    `json:"stored,omitempty"`
+	StoredLevel string    `json:"stored_level,omitempty"`
 }
 
 // fullSpectrumServe 串行算一次全曲谱面。排队可取消：前一张正在算时，

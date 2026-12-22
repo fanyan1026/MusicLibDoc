@@ -29,7 +29,7 @@ func failedIDs(sum model.NoteParams) (tracks []string, albums []string) {
 				add(&tracks, seenT, core.Str(m["id"]))
 			}
 		}
-	case []map[string]any:
+	case []rawObj:
 		for _, m := range rows {
 			add(&tracks, seenT, core.Str(m["id"]))
 		}
@@ -39,7 +39,7 @@ func failedIDs(sum model.NoteParams) (tracks []string, albums []string) {
 		}
 	}
 	switch detail := sum["failed_detail"].(type) {
-	case map[string]any:
+	case rawObj:
 		for id := range detail {
 			add(&albums, seenA, id)
 		}

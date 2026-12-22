@@ -133,7 +133,7 @@ func (s *Server) handleRegions(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func newRegionView(cfg map[string]any) *regionView {
+func newRegionView(cfg rawObj) *regionView {
 	v := &regionView{}
 	rc := organize.ConfigFrom(cfg).Regions
 	v.m, v.def, v.enabled = rc.CountryMap, rc.Default, rc.Enabled
@@ -304,18 +304,18 @@ func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, code, msg, params)
 		return
 	}
-	err := store.UpdateConfig(func(cfg map[string]any) error {
-		org, _ := cfg["organize"].(map[string]any)
+	err := store.UpdateConfig(func(cfg rawObj) error {
+		org, _ := cfg["organize"].(rawObj)
 		if org == nil {
-			org = map[string]any{}
+			org = rawObj{}
 		}
-		reg, _ := org["regions"].(map[string]any)
+		reg, _ := org["regions"].(rawObj)
 		if reg == nil {
-			reg = map[string]any{}
+			reg = rawObj{}
 		}
-		man, _ := reg["manual"].(map[string]any)
+		man, _ := reg["manual"].(rawObj)
 		if man == nil {
-			man = map[string]any{}
+			man = rawObj{}
 		}
 		// 先按归一化后的名字清一遍，避免「周杰伦 / 周杰倫」两条互相打架。
 		for k := range man {
@@ -369,14 +369,14 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 	// 下次读缓存就不再回补这一条。联网重查未命中后保留内置的条目同样源自
 	// 本地清单，忘记它也必须写入 skip，否则内置兜底会重新冒出来。
 	if entry, ok := cache[key]; ok && (entry.Source == "local" || entry.Source == organize.RegionSourceOnlineMiss) {
-		if err := store.UpdateConfig(func(cfg map[string]any) error {
-			org, _ := cfg["organize"].(map[string]any)
+		if err := store.UpdateConfig(func(cfg rawObj) error {
+			org, _ := cfg["organize"].(rawObj)
 			if org == nil {
-				org = map[string]any{}
+				org = rawObj{}
 			}
-			reg, _ := org["regions"].(map[string]any)
+			reg, _ := org["regions"].(rawObj)
 			if reg == nil {
-				reg = map[string]any{}
+				reg = rawObj{}
 			}
 			list := core.ParseStringList(reg["skip"])
 			has := false

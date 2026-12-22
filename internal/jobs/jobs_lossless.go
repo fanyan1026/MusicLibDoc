@@ -408,9 +408,9 @@ func (v losslessInfo) toObj() model.NoteParams {
 }
 
 func losslessInfoFromObj(raw any) (losslessInfo, bool) {
-	var m map[string]any
+	var m rawObj
 	switch x := raw.(type) {
-	case map[string]any:
+	case rawObj:
 		m = x
 	case model.NoteParams:
 		m = x

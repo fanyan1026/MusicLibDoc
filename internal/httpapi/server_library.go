@@ -25,10 +25,10 @@ type tracksResponse struct {
 }
 
 type trackFlagResponse struct {
-	OK          bool           `json:"ok"`
-	Message     string         `json:"message"`
-	MessageCode string         `json:"message_code"`
-	Track       map[string]any `json:"track"`
+	OK          bool   `json:"ok"`
+	Message     string `json:"message"`
+	MessageCode string `json:"message_code"`
+	Track       rawObj `json:"track"`
 }
 
 type trackFlagBatchResponse struct {

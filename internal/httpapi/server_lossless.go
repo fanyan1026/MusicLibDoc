@@ -60,20 +60,20 @@ const spectrumCacheMax = 200
 
 // spectrumResponse 是单段频谱接口的响应，同时作为缓存值；JSON 字段保持旧协议。
 type spectrumResponse struct {
-	Rate        int            `json:"rate"`
-	NyquistHz   float64        `json:"nyquist_hz"`
-	Freqs       []float64      `json:"freqs"`
-	DB          []float64      `json:"db"`
-	CutoffHz    float64        `json:"cutoff_hz"`
-	Level       string         `json:"level"`
-	Channel     string         `json:"channel"`
-	Reasons     []string       `json:"reasons"`
-	Segment     int            `json:"segment"`
-	Segments    int            `json:"segments"`
-	StartS      float64        `json:"start_s"`
-	Cached      bool           `json:"cached"`
-	Stored      map[string]any `json:"stored,omitempty"`
-	StoredLevel string         `json:"stored_level,omitempty"`
+	Rate        int       `json:"rate"`
+	NyquistHz   float64   `json:"nyquist_hz"`
+	Freqs       []float64 `json:"freqs"`
+	DB          []float64 `json:"db"`
+	CutoffHz    float64   `json:"cutoff_hz"`
+	Level       string    `json:"level"`
+	Channel     string    `json:"channel"`
+	Reasons     []string  `json:"reasons"`
+	Segment     int       `json:"segment"`
+	Segments    int       `json:"segments"`
+	StartS      float64   `json:"start_s"`
+	Cached      bool      `json:"cached"`
+	Stored      rawObj    `json:"stored,omitempty"`
+	StoredLevel string    `json:"stored_level,omitempty"`
 }
 
 var (
@@ -181,7 +181,7 @@ func spectrumPayload(sp lossless.Spectrum, rec model.Track) spectrumResponse {
 		StartS:    sp.StartS,
 		Cached:    false,
 	}
-	if v, ok := rec.Extra["lossless"].(map[string]any); ok {
+	if v, ok := rec.Extra["lossless"].(rawObj); ok {
 		out.Stored = v
 		out.StoredLevel = core.Str(v["level"])
 	}

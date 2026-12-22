@@ -175,7 +175,7 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, u
 func persistFirstSetup(wantUser, pass string, dirs []interface{}) error {
 	firstSetupMu.Lock()
 	defer firstSetupMu.Unlock()
-	return store.UpdateConfig(func(cfg2 map[string]any) error {
+	return store.UpdateConfig(func(cfg2 rawObj) error {
 		if _, has2 := store.AuthOf(cfg2); has2 {
 			return errFirstSetupDone
 		}
@@ -244,7 +244,7 @@ func firstSetupWritePort(body RequestBody) error {
 }
 
 // loginVerifyCredentials 校验既有管理员凭据；ok=false 表示已回写错误响应。
-func loginVerifyCredentials(w http.ResponseWriter, cfg map[string]any, curUser, user, pass, ip, key string) bool {
+func loginVerifyCredentials(w http.ResponseWriter, cfg rawObj, curUser, user, pass, ip, key string) bool {
 	// 无论用户名是否正确都先跑完整的 KDF，避免「用户名错时短路、
 	// 不计算哈希」产生的响应耗时差被用来枚举管理员账号。
 	passOK := store.PasswordOK(cfg, pass)
@@ -258,13 +258,13 @@ func loginVerifyCredentials(w http.ResponseWriter, cfg map[string]any, curUser, 
 }
 
 // loginUpgradePasswordHash 把老编码（明文 / 早期 iter-sha256）升级成标准 PBKDF2。
-func loginUpgradePasswordHash(cfg map[string]any, curUser, pass string) {
+func loginUpgradePasswordHash(cfg rawObj, curUser, pass string) {
 	if !store.PasswordHashNeedsUpgrade(cfg) {
 		return
 	}
 	// 写盘失败只影响「下次登录再试一次升级」，不影响本次登录；
 	// 但必须留痕，否则弱哈希永远升不上去也没人知道。
-	if err := store.UpdateConfig(func(c map[string]any) error {
+	if err := store.UpdateConfig(func(c rawObj) error {
 		c["username"] = curUser
 		store.SetPassword(c, pass)
 		delete(c, "access_token")
@@ -378,7 +378,7 @@ func rejectPasswordInput(w http.ResponseWriter, user, pass, curUser, curPass str
 
 // passwordApply 落盘改密结果，并处理会话失效与首改后补发会话。
 func passwordApply(w http.ResponseWriter, r *http.Request, user, pass, curUser string, mustChange bool) error {
-	if err := store.UpdateConfig(func(c map[string]any) error {
+	if err := store.UpdateConfig(func(c rawObj) error {
 		c["username"] = user
 		if pass != "" {
 			store.SetPassword(c, pass)

@@ -22,7 +22,7 @@ func emptyScanBlocked(found, previous int) bool {
 // canonicalTopRoots 把配置根整理成空根保护使用的候选路径：普通嵌套子根
 // 保留自己的路径，便于发现「某个子根变空」；软链别名映射到主根，避免拿
 // 别名路径和本次扫描结果比较时永远判空。
-func canonicalTopRoots(cfg map[string]any, roots []string) []string {
+func canonicalTopRoots(cfg rawObj, roots []string) []string {
 	out := make([]string, 0, len(roots))
 	seen := map[string]bool{}
 	add := func(p string) {
@@ -56,7 +56,7 @@ func markScanDirty(dirty map[string]bool, id string) {
 
 // copyFields 按白名单把 src 的字段覆盖到 dst；src 没有的字段要从 dst 删掉，
 // 否则扫描结果里的旧值会留在记录上。返回是否发生了实际修改。
-func copyFields(src, dst map[string]any, keys []string) bool {
+func copyFields(src, dst rawObj, keys []string) bool {
 	changed := false
 	for _, k := range keys {
 		sv, exists := src[k]
@@ -150,7 +150,7 @@ func trackTouchedSince(rec model.Track, since int64) bool {
 	if v, ok := rec.Verify["at"]; ok && int64(core.NumOr(v, 0)) >= since {
 		return true
 	}
-	if v, ok := rec.Extra["compare"].(map[string]any); ok && int64(core.NumOr(v["at"], 0)) >= since {
+	if v, ok := rec.Extra["compare"].(rawObj); ok && int64(core.NumOr(v["at"], 0)) >= since {
 		return true
 	}
 	return false
