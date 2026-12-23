@@ -363,6 +363,9 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "full") {
+		return
+	}
 	req := verifyRequestFromBody(body)
 	j := s.manager().StartVerify(req, "核对歌词内容")
 	if j == nil {

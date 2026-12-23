@@ -31,6 +31,9 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "delete_source", "overwrite") {
+		return
+	}
 	deleteSource := storedOrganizeDeleteSource()
 	if v, ok := body["delete_source"].(bool); ok {
 		deleteSource = v

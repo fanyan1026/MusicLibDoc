@@ -361,6 +361,13 @@ func safeFloat(v interface{}) float64 {
 }
 
 func memoryTrackLess(a, b model.Track) bool {
+	return memoryTrackLessWithKey(a, a.ID, b, b.ID)
+}
+
+// memoryTrackLessWithKey 的最后一级 tie-break 与 SQLite 的 tkey ASC 对齐：
+// JSON 曲库的 map 键就是 SQLite 的 tkey，正常情况下与 Track.ID 相同，但脏数据或
+// 迁移旧库时可能不同，所以回退路径必须显式传 map 键进来。
+func memoryTrackLessWithKey(a model.Track, akey string, b model.Track, bkey string) bool {
 	ad, bd := strings.ToLower(a.AlbumDir), strings.ToLower(b.AlbumDir)
 	if ad != bd {
 		return ad < bd
@@ -387,8 +394,8 @@ func memoryTrackLess(a, b model.Track) bool {
 	if !strings.EqualFold(at, bt) {
 		return strings.ToLower(at) < strings.ToLower(bt)
 	}
-	// 稳定 tie-breaker：标题/曲目号都相同再按 id 升序，避免跨页重复或漏曲。
-	return a.ID < b.ID
+	// 稳定 tie-breaker：标题/曲目号都相同再按 tkey 升序，避免跨页重复或漏曲。
+	return akey < bkey
 }
 
 func losslessLevelTrack(t model.Track) string {
@@ -405,32 +412,39 @@ func losslessLevelTrack(t model.Track) string {
 	return ""
 }
 
-func collectMemoryTracks(lib *model.Library, q TrackPageQuery) ([]model.Track, []model.Track) {
+// memoryTrackRow 保留曲库 map 键（SQLite 的 tkey），供回退排序与 SQLite tie-break 对齐。
+type memoryTrackRow struct {
+	key   string
+	track model.Track
+}
+
+func collectMemoryTracks(lib *model.Library, q TrackPageQuery) ([]memoryTrackRow, []memoryTrackRow) {
 	dir := normDir(q.Dir)
 	// 口径必须跟 SQLite 路径（:124）和 matchBaseTrack 的 haystack 一把尺：
 	// 那边都折了全角，needle 只小写的话输入全角「ＡＢ」在内存回退里永远搜不到。
 	needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q)))
-	var all, filtered []model.Track
+	var all, filtered []memoryTrackRow
 	if lib == nil {
 		return all, filtered
 	}
-	for _, t := range lib.Tracks {
+	for key, t := range lib.Tracks {
 		if !matchBaseTrack(t, dir, needle) {
 			continue
 		}
-		all = append(all, t)
+		row := memoryTrackRow{key: key, track: t}
+		all = append(all, row)
 		if matchLosslessFilter(losslessLevelTrack(t), q.Lossless) {
-			filtered = append(filtered, t)
+			filtered = append(filtered, row)
 		}
 	}
 	return all, filtered
 }
 
-func memoryLosslessCounts(all []model.Track) *LosslessCounts {
+func memoryLosslessCounts(all []memoryTrackRow) *LosslessCounts {
 	c := &LosslessCounts{}
-	for _, t := range all {
+	for _, row := range all {
 		c.Total++
-		switch losslessLevelTrack(t) {
+		switch losslessLevelTrack(row.track) {
 		case "real", "ok":
 			c.Real++
 		case "suspect":
@@ -451,9 +465,10 @@ func idOnlyTrack(id, albumID, albumDir string) model.Track {
 	})
 }
 
-func memoryIDTracks(filtered []model.Track) []model.Track {
+func memoryIDTracks(filtered []memoryTrackRow) []model.Track {
 	out := make([]model.Track, 0, len(filtered))
-	for _, t := range filtered {
+	for _, row := range filtered {
+		t := row.track
 		out = append(out, idOnlyTrack(t.ID, t.AlbumID, t.AlbumDir))
 	}
 	return out
@@ -491,6 +506,12 @@ func queryTracksMemory(lib *model.Library, q TrackPageQuery, res TrackPageResult
 		res.PageSize = res.Total
 		return res
 	}
-	sort.SliceStable(filtered, func(i, j int) bool { return memoryTrackLess(filtered[i], filtered[j]) })
-	return paginateMemory(filtered, res)
+	sort.SliceStable(filtered, func(i, j int) bool {
+		return memoryTrackLessWithKey(filtered[i].track, filtered[i].key, filtered[j].track, filtered[j].key)
+	})
+	tracks := make([]model.Track, len(filtered))
+	for i := range filtered {
+		tracks[i] = filtered[i].track
+	}
+	return paginateMemory(tracks, res)
 }

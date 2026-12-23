@@ -37,6 +37,9 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "dry_run", "tag_locked", "has_cover") {
+		return
+	}
 	req, ok := decodeAlbumMetaEdit(w, body, s.repo())
 	if !ok {
 		return

@@ -181,6 +181,9 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "delete_source") {
+		return
+	}
 	// 请求没带 delete_source 时沿用已保存的整理开关；以前默认 true 会绕过用户
 	// 设置的「整理成功后保留源文件」。只有显式传了布尔值才覆盖。
 	deleteSource := storedOrganizeDeleteSource()

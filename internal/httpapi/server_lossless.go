@@ -34,6 +34,9 @@ func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "force") {
+		return
+	}
 	if jobs.LosslessJobBusy() {
 		WriteErrC(w, 409, "lossless_busy", "已有无损检测在运行，等它结束再试", nil)
 		return

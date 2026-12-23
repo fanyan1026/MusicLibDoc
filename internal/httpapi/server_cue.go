@@ -360,6 +360,9 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "resume") {
+		return
+	}
 	cuePath := strings.TrimSpace(core.Str(body["cue"]))
 	audio := strings.TrimSpace(core.Str(body["audio"]))
 	out := strings.TrimSpace(core.Str(body["out_dir"]))

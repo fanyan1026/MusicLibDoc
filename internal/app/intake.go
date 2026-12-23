@@ -127,6 +127,8 @@ func intakeRevertRoots(e intake.Entry) (string, []string, *IntakeError) {
 
 // intakeLibraryRoots 返回入库账本 Dst 允许落入的目录：目标音乐库根 + 所有音乐目录。
 // 账本里的 Dst 会被撤销、改路径和改标签直接读写，不能只信账本里的字符串。
+// 撤销是破坏性操作，仍按解析后的真实路径做严格 SafeInside 校验；改路径/改标签
+// 走 intakeLooseLibraryPath，允许受支持的库内软链专辑布局。
 func intakeLibraryRoots(cfg map[string]any) []string {
 	org, _ := cfg["organize"].(map[string]any)
 	dirs := make([]string, 0, 1+len(store.MusicDirs(cfg)))
@@ -134,6 +136,25 @@ func intakeLibraryRoots(cfg map[string]any) []string {
 		dirs = append(dirs, root)
 	}
 	return append(dirs, store.MusicDirs(cfg)...)
+}
+
+// intakeLooseLibraryPath 判断非破坏性操作（改路径、改标签）的库内路径。
+// 库内专辑目录软链到其他卷时，真实路径可能在 music_dirs 之外，但逻辑路径仍在
+// 音乐目录内，属于受支持布局；此时放行，但文件本身不能是软链，避免把库外文件
+// 伪装成库内音频。库外脏账本路径仍会被拒绝。
+func intakeLooseLibraryPath(path string, roots []string) bool {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "" || clean == "." || !store.SafeInsideLoose(clean, roots) {
+		return false
+	}
+	if store.SafeInside(clean, roots) {
+		return true
+	}
+	fi, err := os.Lstat(clean)
+	if err != nil {
+		return false
+	}
+	return fi.Mode().IsRegular()
 }
 
 func ForgetIntake(id string) *IntakeError {
@@ -215,7 +236,7 @@ func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
 	if fail != nil {
 		return IntakeMoveResult{}, fail
 	}
-	if !store.SafeInside(e.Dst, libraryRoots) {
+	if !intakeLooseLibraryPath(e.Dst, libraryRoots) {
 		return IntakeMoveResult{}, &IntakeError{Status: 400, Code: "intake_target_outside_roots",
 			Msg: "这条记录的库内路径不在音乐目录内，已拒绝改路径"}
 	}

@@ -77,7 +77,8 @@ func id3v1Field(v string) [30]byte {
 		var b []byte
 		switch mode {
 		case "latin1":
-			b = []byte{byte(r)}
+			// id3v1Encoding 只有全部 rune 都 <= unicode.MaxLatin1 时才返回 latin1。
+			b = []byte{byte(r)} // #nosec G115 -- latin1 分支已保证 r 在 0..255 之间，转换不会溢出
 		case "gb18030":
 			if enc, ok := core.EncodeWith([]byte(string(r)), "gb18030"); ok {
 				b = enc

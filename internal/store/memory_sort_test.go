@@ -21,3 +21,22 @@ func TestMemoryTrackLessUsesTypedDisc(t *testing.T) {
 		t.Fatalf("碟号都缺失时应继续按曲号排序")
 	}
 }
+
+// JSON 回退的最终 tie-break 必须用曲库 map 键（SQLite 的 tkey），
+// 不能拿记录里的 Track.ID 凑数；两者不一致时排序要跟 SQLite 一样按 map 键。
+func TestQueryTracksMemoryTieBreakUsesMapKey(t *testing.T) {
+	trackA := model.TrackFromObj(map[string]any{
+		"id": "zzz", "album_dir": "/music/album", "album_name": "专辑", "title": "同名", "track_no": "1",
+	})
+	trackB := model.TrackFromObj(map[string]any{
+		"id": "aaa", "album_dir": "/music/album", "album_name": "专辑", "title": "同名", "track_no": "1",
+	})
+	lib := &model.Library{Tracks: map[string]model.Track{"k-a": trackA, "k-b": trackB}}
+	res := queryTracksMemory(lib, TrackPageQuery{Page: 1, PageSize: 10}, TrackPageResult{Page: 1, PageSize: 10})
+	if len(res.Tracks) != 2 {
+		t.Fatalf("应返回两条曲目，实际 %d", len(res.Tracks))
+	}
+	if res.Tracks[0].ID != "zzz" {
+		t.Fatalf("应按 map 键 k-a 排前（记录 id=zzz），实际顺序 %q, %q", res.Tracks[0].ID, res.Tracks[1].ID)
+	}
+}

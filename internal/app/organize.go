@@ -20,7 +20,7 @@ func IntakeTagTarget(p string) bool {
 		return false
 	}
 	roots := intakeLibraryRoots(store.LoadConfig())
-	if !store.SafeInside(clean, roots) {
+	if !intakeLooseLibraryPath(clean, roots) {
 		return false
 	}
 	led, err := intake.Default()
@@ -31,7 +31,7 @@ func IntakeTagTarget(p string) bool {
 		if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
 			continue
 		}
-		if !store.SafeInside(e.Dst, roots) {
+		if !intakeLooseLibraryPath(e.Dst, roots) {
 			continue
 		}
 		if strings.EqualFold(filepath.Clean(e.Dst), clean) {

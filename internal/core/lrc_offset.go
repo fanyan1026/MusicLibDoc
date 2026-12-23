@@ -1,7 +1,8 @@
 package core
 
 // 整体偏移：偏移只有一个自由度（整体平移），所以「能不能调」可以 O(1) 判出来。
-// 可调区间 = [-firstRaw, duration-lastRaw]：再往前首句落到 0 之前，再往后末句落到
+// 可调区间 = [-firstEffective, duration-lastEffective]，其中首末时间按解析后的
+// 生效时间（已折算现有 [offset:]）计算；再往前首句落到 0 之前，再往后末句落到
 // 歌尾之后，两种情况都会有歌词永远显示不出来。
 //
 // 写入方式：把文件现有的 [offset:] 与本次增量一起折进每行时间戳，文件里不再
@@ -39,7 +40,8 @@ func LrcOffsetMS(text string) int {
 	return off
 }
 
-// RawTimeRange 返回全部时间标签的原始（未折算 [offset]）首末时间。
+// RawTimeRange 返回全部时间标签的原始（未折算 [offset:]）首末时间。
+// 仅供测试/诊断对照；可调区间和越界判断请用 EffectiveTimeRange。
 func RawTimeRange(text string) (first, last float64, ok bool) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")

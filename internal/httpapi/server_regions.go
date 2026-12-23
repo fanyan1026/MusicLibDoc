@@ -44,6 +44,9 @@ func (s *Server) handleRegionCheck(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "force") {
+		return
+	}
 	force, _ := body["force"].(bool)
 	job := s.manager().StartRegionCheckWithOptions(jobs.RegionOptions{Force: force})
 	if job == nil {

@@ -72,6 +72,9 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "dry_run", "zh_convert", "fill_meta") {
+		return
+	}
 	id := core.Str(body["track_id"])
 	track, found := s.repo().GetTrack(id)
 	if !found {
@@ -138,6 +141,9 @@ func (s *Server) handleAlbumDownloadPreview(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// 逐首检索平台歌词生成差异，曲目多时很慢，改为后台任务避免网关超时（504）。
+	if !requireBoolFields(w, body, "force_all") {
+		return
+	}
 	forceAll, _ := body["force_all"].(bool)
 	req := jobs.AlbumPreviewRequest{AlbumID: core.Str(body["album_id"]), ForceAll: forceAll}
 	j := s.manager().StartAlbumPreview(req, "生成整张专辑预览")
@@ -183,6 +189,9 @@ func (s *Server) handleAlbumName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	albumID := core.Str(body["album_id"])
+	if !requireBoolFields(w, body, "download") {
+		return
+	}
 	if albumID == "" {
 		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
 		return
@@ -268,6 +277,9 @@ func (s *Server) handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ids := core.ParseStringList(body["album_ids"])
+	if !requireBoolFields(w, body, "force") {
+		return
+	}
 	if len(ids) == 0 {
 		// 空 ids 以前会解析全库；误调用会把整库发到平台并写专辑元数据。
 		WriteErrC(w, 400, "album_ids_empty", "album_ids 不能为空", nil)

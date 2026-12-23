@@ -84,6 +84,9 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "dry_run", "has_cover") {
+		return
+	}
 	req, ok := decodeTagEdit(w, body)
 	if !ok {
 		return
