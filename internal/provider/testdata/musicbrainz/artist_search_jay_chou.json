@@ -1,0 +1,90 @@
+{
+  "created": "2026-12-23T07:17:05.037Z",
+  "count": 1,
+  "offset": 0,
+  "artists": [
+    {
+      "id": "a223958d-5c56-4b2c-a30a-87e357bc121b",
+      "type": "Person",
+      "score": 100,
+      "gender": "male",
+      "name": "周杰倫",
+      "country": "TW",
+      "area": {
+        "name": "Taiwan"
+      },
+      "aliases": [
+        {
+          "name": "周杰伦",
+          "locale": "zh_Hans",
+          "primary": true
+        },
+        {
+          "name": "ジェイ・チョウ",
+          "locale": "ja",
+          "primary": true
+        },
+        {
+          "name": "주걸륜",
+          "locale": "ko",
+          "primary": true
+        },
+        {
+          "name": "Jay",
+          "locale": "en",
+          "primary": null
+        },
+        {
+          "name": "Jie-Luen Jou",
+          "locale": "en",
+          "primary": null
+        },
+        {
+          "name": "Jie-Lun Jhou",
+          "locale": "en",
+          "primary": null
+        },
+        {
+          "name": "Chieh-Lun Chou",
+          "locale": "en",
+          "primary": null
+        },
+        {
+          "name": "Zhōu Jié Lún",
+          "locale": "zh_Latn",
+          "primary": null
+        },
+        {
+          "name": "Zhou Jie Lun",
+          "locale": "zh_Latn",
+          "primary": null
+        },
+        {
+          "name": "Zhou Jielun",
+          "locale": "zh_Latn",
+          "primary": null
+        },
+        {
+          "name": "周杰倫",
+          "locale": "zh_Hant",
+          "primary": true
+        },
+        {
+          "name": "Jie-Lun Zhou",
+          "locale": "en",
+          "primary": null
+        },
+        {
+          "name": "周杰倫",
+          "locale": "zh_Hant_TW",
+          "primary": true
+        },
+        {
+          "name": "Jay Chou",
+          "locale": "en",
+          "primary": true
+        }
+      ]
+    }
+  ]
+}

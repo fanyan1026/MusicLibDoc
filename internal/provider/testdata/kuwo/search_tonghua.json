@@ -1,0 +1,27 @@
+{
+  "HIT": "5409",
+  "TOTAL": "5409",
+  "abslist": [
+    {
+      "SONGNAME": "童话",
+      "ARTIST": "光良",
+      "ALBUM": "童话",
+      "DURATION": "244",
+      "MUSICRID": "MUSIC_126543"
+    },
+    {
+      "SONGNAME": "童话 (Lonely Planet Live)",
+      "ARTIST": "光良",
+      "ALBUM": "今晚我不孤独 巡回演唱会 LIVE 精选",
+      "DURATION": "243",
+      "MUSICRID": "MUSIC_684132559"
+    },
+    {
+      "SONGNAME": "童话 (3D环绕版)",
+      "ARTIST": "光良",
+      "ALBUM": "",
+      "DURATION": "245",
+      "MUSICRID": "MUSIC_527708956"
+    }
+  ]
+}

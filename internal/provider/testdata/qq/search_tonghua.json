@@ -1,0 +1,41 @@
+{
+  "code": 0,
+  "data": {
+    "song": {
+      "count": 4,
+      "itemlist": [
+        {
+          "docid": "4830267",
+          "id": "4830267",
+          "mid": "004aupsp1RFXAN",
+          "name": "童话",
+          "singer": "光良"
+        },
+        {
+          "docid": "443371207",
+          "id": "443371207",
+          "mid": "004K9xID0UOHPr",
+          "name": "童话",
+          "singer": "光良/陈卓璇"
+        },
+        {
+          "docid": "389315865",
+          "id": "389315865",
+          "mid": "000lykJc1NB65l",
+          "name": "童话",
+          "singer": "光良/刘若英/五月天"
+        },
+        {
+          "docid": "107507452",
+          "id": "107507452",
+          "mid": "0004YfhM4P3HDf",
+          "name": "童话",
+          "singer": "光良/张潮威/王蓝雪/易浩"
+        }
+      ],
+      "name": "单曲",
+      "order": 0,
+      "type": 1
+    }
+  }
+}

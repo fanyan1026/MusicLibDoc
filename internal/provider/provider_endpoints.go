@@ -10,8 +10,7 @@ import (
 )
 
 const (
-	QQWebBase         = "https://y.qq.com"
-	MusicBrainzWSBase = "https://musicbrainz.org/ws/2"
+	QQWebBase = "https://y.qq.com"
 
 	// 项目自身地址（GitHub 仅托管源码与问题反馈；安装与更新走飞牛应用中心）。
 	ProjectURL = "https://github.com/fanyan1026/MusicLibDoc"
@@ -19,9 +18,10 @@ const (
 
 // 下列入口是变量而非常量：单测需要把它们指到本地测试服务器。
 var (
-	NeteaseWebBase = "https://music.163.com"
-	QQAlbumInfoURL = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg"
-	LRCLIBAPIBase  = "https://lrclib.net/api/"
+	NeteaseWebBase    = "https://music.163.com"
+	QQAlbumInfoURL    = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg"
+	LRCLIBAPIBase     = "https://lrclib.net/api/"
+	MusicBrainzWSBase = "https://musicbrainz.org/ws/2"
 )
 
 // NeteaseHosts 是网易云的候选入口。导出为变量而不是私有常量，是为了让

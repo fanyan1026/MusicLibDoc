@@ -1,0 +1,38 @@
+{
+  "status": 1,
+  "errcode": 0,
+  "data": {
+    "timestamp": 1798010239,
+    "tab": "全部",
+    "total": 392,
+    "info": [
+      {
+        "hash": "472ff9d57bce90288ec88cbe100bcb2a",
+        "songname": "童话",
+        "singername": "光良",
+        "album_name": "童话",
+        "duration": 244,
+        "filename": "光良 - 童话",
+        "extname": "mp3"
+      },
+      {
+        "hash": "9d6f1f5beed61e5f98d7a4ef89c2db91",
+        "songname": "童话 (3D环绕版)",
+        "singername": "光良",
+        "album_name": "",
+        "duration": 245,
+        "filename": "光良 - 童话 (3D环绕版)",
+        "extname": "mp3"
+      },
+      {
+        "hash": "e05d529b0427fac534d23ea3ce9684fa",
+        "songname": "童话 (Live)",
+        "singername": "光良、陈卓璇",
+        "album_name": "我们的歌第五季 第2期",
+        "duration": 294,
+        "filename": "光良、陈卓璇 - 童话 (Live)",
+        "extname": "mp3"
+      }
+    ]
+  }
+}
