@@ -230,9 +230,9 @@ func (r *organizeRun) runItems(led *intake.Ledger) {
 }
 
 // organizeOverwrite 只放行规划阶段按 quality/always 明确判为 replace 的同名
-// 冲突；dup、unknown 以及 skip/skip_lower/skip_unknown 绝不能覆盖。
+// 冲突；Blocked、dup、unknown 以及 skip/skip_lower/skip_unknown 绝不能覆盖。
 func organizeOverwrite(it organize.Item) bool {
-	return it.Conflict == "exists" && it.Verdict == "replace"
+	return !it.Blocked && it.Conflict == "exists" && it.Verdict == "replace"
 }
 
 // runOne 落位一首：执行；成功项先攒批，失败/跳过项立即收口。

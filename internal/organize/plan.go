@@ -297,56 +297,26 @@ func pathVars(b *planBuilder) map[string]string {
 	}
 }
 
-const (
-	// probeTargetDir 表示目标路径已被同名目录占用，任何覆盖策略都不能替换。
-	probeTargetDir = -1
-	// probeTargetUnknown 表示 stat 目标时遇到权限/IO 错误，无法确认是否存在。
-	probeTargetUnknown = -2
-	// conflictCodeTargetStatUnknown 是目标状态无法确认的稳定原因码。
-	conflictCodeTargetStatUnknown = "target_stat_unknown"
-	// targetUnknownReason 用于预览展示与执行说明，不参与业务判断。
-	targetUnknownReason = "无法确认目标路径是否存在（请检查目录读取权限）"
-)
-
-// applyProbeOutcome 把 probe 的存在/质量结果落到 Item 上；PlanFile 与
-// reuseAlbumDir 换目录后的复核共用，保证两处冲突语义一致。
-func applyProbeOutcome(it *Item, tq int, overwrite string) {
-	it.conflictCode = ""
-	switch tq {
-	case probeTargetDir:
-		it.Conflict = "exists"
-		it.TargetQuality = 0
-		it.Reason = "目标路径已被同名目录占用"
-		it.Verdict = "skip"
-	case probeTargetUnknown:
-		it.Conflict = "unknown"
-		it.Blocked = true
-		it.conflictCode = conflictCodeTargetStatUnknown
-		it.TargetQuality = 0
-		it.Reason = targetUnknownReason
-		it.Verdict = ""
-	default:
-		it.Conflict = "exists"
-		it.TargetQuality = tq
-		it.Reason = "目标已存在同名文件"
-		it.Verdict = decideOverwrite(overwrite, it.Quality, tq)
+// setTagBlocked 把标签兜底造成的阻塞固定为 unknown，不再让目标存在覆盖判定绕过。
+func (b *planBuilder) setTagBlocked() {
+	it := &b.it
+	it.Conflict = "unknown"
+	it.Reason = "标签缺专辑/艺人/标题，路径会落到「未知…」目录"
+	if len(it.Notes) > 0 {
+		it.Reason += "（" + strings.Join(it.Notes, "；") + "）"
 	}
 }
 
-// judge 判定冲突：目标已存在按音质决定覆盖；目标状态无法确认或用了兜底值标 unknown。
+// judge 判定冲突：标签兜底阻塞优先于目标存在判定；否则按探针结果判冲突。
 func (b *planBuilder) judge(probe Probe) {
 	it := &b.it
+	if it.Blocked {
+		b.setTagBlocked()
+		return
+	}
 	if probe != nil {
 		if existed, tq := probe(it.Dst); existed {
 			applyProbeOutcome(it, tq, b.r.Overwrite)
-		}
-	}
-	// 只有真不确定的才挡；「标签无音轨号」「取自目录名」这类是信息，不是障碍。
-	if it.Blocked && it.Conflict == "" {
-		it.Conflict = "unknown"
-		it.Reason = "标签缺专辑/艺人/标题，路径会落到「未知…」目录"
-		if len(it.Notes) > 0 {
-			it.Reason += "（" + strings.Join(it.Notes, "；") + "）"
 		}
 	}
 }

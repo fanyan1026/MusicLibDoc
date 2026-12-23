@@ -202,14 +202,21 @@ func (r *execRun) unknown(code, msg string, params model.NoteParams) bool {
 }
 
 func (r *execRun) checkPlan() bool {
+	if r.it.Blocked {
+		if r.it.Conflict == "unknown" && r.it.conflictCode == conflictCodeTargetStatUnknown {
+			return r.skip("organize_target_stat_failed", r.it.Reason+"，未落位", model.NoteParams{"detail": r.it.Reason})
+		}
+		if r.it.Conflict == "unknown" && r.it.conflictCode == conflictCodeTargetParentNotDir {
+			return r.skip("organize_mkdir_failed", "创建目标目录失败："+r.it.Reason+"，未落位",
+				model.NoteParams{"detail": r.it.Reason, "dir": r.it.DstDir})
+		}
+		return r.skip("organize_conflict_unknown", conflictNote("unknown"), nil)
+	}
 	if r.it.Conflict != "" {
 		// 只有规划器按 quality/always 明确判为 replace 的同名冲突，且调用方把
 		// 覆盖策略传成 Overwrite=true 时才放行；dup/unknown 与 skip* 永不覆盖。
 		if r.it.Conflict == "exists" && r.it.Verdict == "replace" && r.opt.Overwrite {
 			return true
-		}
-		if r.it.Conflict == "unknown" && r.it.conflictCode == conflictCodeTargetStatUnknown {
-			return r.skip("organize_target_stat_failed", r.it.Reason+"，未落位", model.NoteParams{"detail": r.it.Reason})
 		}
 		return r.skip("organize_conflict_"+r.it.Conflict, conflictNote(r.it.Conflict), nil)
 	}
@@ -265,7 +272,7 @@ func (r *execRun) checkTarget() bool {
 	// 目标目录位置被一个同名普通文件占住时，stat 子路径会返回 ENOTDIR。
 	// 这不是「读不到目标状态」，而是目录建不出来，按目录失败报，提示才准确。
 	if errors.Is(err, syscall.ENOTDIR) {
-		return r.fail("organize_mkdir_failed", "创建目标目录失败：目标目录位置已有同名文件占住，未落位", model.NoteParams{"dir": r.it.DstDir})
+		return r.fail("organize_mkdir_failed", "创建目标目录失败：目标目录位置已有同名文件占住，未落位", model.NoteParams{"detail": "目标目录位置已有同名文件占住", "dir": r.it.DstDir})
 	}
 	// stat 失败不等于目标不存在：EACCES/EPERM/EIO 时继续落位，Unix 上
 	// os.Rename 会直接覆盖一个实际存在的目标文件，违背「默认绝不覆盖」。

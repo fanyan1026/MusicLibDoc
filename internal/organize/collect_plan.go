@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -159,9 +160,12 @@ func (c *collectRun) probe(dst string) (bool, int) {
 	return true, QualityScore(target)
 }
 
-// probeStatError 区分「目标不存在」和「无法确认目标状态」：权限/IO 错误不能
-// 当成不存在放行，否则预览显示可入库、执行却报 organize_target_stat_failed。
+// probeStatError 区分「目标不存在」「目录被文件占住」和「无法确认目标状态」：
+// 权限/IO 错误不能当成不存在放行，ENOTDIR 也要给出与执行阶段一致的目录失败提示。
 func probeStatError(err error) (bool, int) {
+	if errors.Is(err, syscall.ENOTDIR) {
+		return true, probeTargetParentNotDir
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, 0
 	}

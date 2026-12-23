@@ -25,6 +25,7 @@ func TestOrganizeOverwriteOnlyReplace(t *testing.T) {
 		{"exists_no_verdict", organize.Item{Conflict: "exists"}, false},
 		{"dup", organize.Item{Conflict: "dup", Verdict: "replace"}, false},
 		{"unknown", organize.Item{Conflict: "unknown", Verdict: "replace"}, false},
+		{"blocked_replace", organize.Item{Blocked: true, Conflict: "exists", Verdict: "replace"}, false},
 		{"clean", organize.Item{}, false},
 	}
 	for _, c := range cases {
