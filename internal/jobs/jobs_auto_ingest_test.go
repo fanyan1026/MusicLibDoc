@@ -324,6 +324,27 @@ func TestAutoIngestPlaceOneFailureAndSkip(t *testing.T) {
 	}
 }
 
+// ExecUnknown 不能像普通跳过一样静默吞掉：它可能带着隐藏备份路径，需要提醒人工核对。
+func TestAutoIngestSettlePlacementUnknownIsFailure(t *testing.T) {
+	r := &autoIngestRun{}
+	it := organize.Item{Src: filepath.Join(t.TempDir(), "inbox", "race.wav")}
+	sig := integrityFailureSig{Size: 10, MTime: 20}
+	r.settlePlacement(it, sig, 10, organize.Outcome{
+		Status: organize.ExecUnknown,
+		Note:   "提交失败且原文件未能自动恢复；原文件已备份到 /tmp/backup.mldbak，请手动移回",
+	})
+	if r.failed != 1 || r.newFailed != 1 || r.skipped != 0 {
+		t.Fatalf("unknown 应计失败并参与通知：failed=%d newFailed=%d skipped=%d", r.failed, r.newFailed, r.skipped)
+	}
+	if !strings.Contains(r.firstFail, "backup.mldbak") {
+		t.Fatalf("失败原因应保留备份路径：%q", r.firstFail)
+	}
+	r.settlePlacement(it, sig, 10, organize.Outcome{Status: organize.ExecSkipped, Note: "目标已存在"})
+	if r.skipped != 1 || r.failed != 1 {
+		t.Fatalf("普通跳过不应计失败：skipped=%d failed=%d", r.skipped, r.failed)
+	}
+}
+
 // collectLoop 的两条停止路径：本批已满、本轮解码预算用尽。
 func TestAutoIngestCollectLoopStops(t *testing.T) {
 	dir := t.TempDir()

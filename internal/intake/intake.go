@@ -671,11 +671,15 @@ func (l *Ledger) Confirmed(limit int) []Entry {
 	return out
 }
 
-// FindByDst 找落位到该路径的记录（取最新一条）。
+// FindByDst 找落位到该路径且仍在跟踪中的记录（取最新一条）。
+// 已撤销/忽略/作废等失效记录不算，否则会挡住同一路径的新文件登记。
 func (l *Ledger) FindByDst(dst string) (Entry, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, e := range l.entries {
+		if e.Status != StatusPlaced && e.Status != StatusScanned {
+			continue
+		}
 		if sameDstPath(e.Dst, dst) {
 			return e, true
 		}

@@ -152,6 +152,11 @@ export default function PendingView() {
         <div className="rows">
           {rows.map((row, i) => {
             const src = (row.src || "").replace(/\\/g, "/");
+            const ingestBlocked = row.blocked
+              ? __t("这首缺少标签，先改标签并重新预览后再入库")
+              : row.conflict
+                ? __t("这首有同名冲突，请用「开始整理」按覆盖策略处理，或改路径后再入库")
+                : "";
             return (
               <div key={`${row.src}-${i}`} className="row">
                 <div className="row-main">
@@ -193,7 +198,12 @@ export default function PendingView() {
                         }}
                       >
                         {__t("改路径")}</button>
-                      <button className="btn tiny primary" disabled={!row.src || !row.dst} onClick={() => void ingest(row)}>
+                      <button
+                        className="btn tiny primary"
+                        disabled={!row.src || !row.dst || !!ingestBlocked}
+                        title={ingestBlocked || undefined}
+                        onClick={() => void ingest(row)}
+                      >
                         {__t("入库")}</button>
                     </>
                   ) : null}

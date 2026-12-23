@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
@@ -277,6 +278,21 @@ func intakeMoveRoots() (string, []string, *IntakeError) {
 	return root, intakeLibraryRoots(cfg), nil
 }
 
+// intakeMoveDstStatError 区分目标已存在、父路径被普通文件占住和无法确认三种情况：
+// ENOTDIR 要给出可操作提示，不能笼统报 500，也不能当目标不存在继续搬。
+func intakeMoveDstStatError(serr error) *IntakeError {
+	if serr == nil {
+		return &IntakeError{Status: 409, Code: "intake_target_exists", Msg: "新位置已经有同名文件，这里绝不覆盖；换个目录名再试"}
+	}
+	if errors.Is(serr, syscall.ENOTDIR) {
+		return &IntakeError{Status: 409, Code: "intake_target_parent_not_dir", Msg: "目标目录位置已有同名文件占住，无法在新位置建目录"}
+	}
+	if errors.Is(serr, os.ErrNotExist) {
+		return nil
+	}
+	return &IntakeError{Status: 500, Code: "target_check_failed", Msg: "无法确认新位置是否为空：" + serr.Error()}
+}
+
 func intakeMoveDst(e intake.Entry, root, dst string) (string, *IntakeError) {
 	dst = filepath.Clean(dst)
 	if !PathWithin(root, dst) {
@@ -292,10 +308,9 @@ func intakeMoveDst(e intake.Entry, root, dst string) (string, *IntakeError) {
 	if !strings.EqualFold(ext, filepath.Ext(e.Dst)) {
 		return "", &IntakeError{Status: 400, Code: "intake_ext_mismatch", Msg: "扩展名必须和原文件一致"}
 	}
-	if _, serr := os.Stat(dst); serr == nil {
-		return "", &IntakeError{Status: 409, Code: "intake_target_exists", Msg: "新位置已经有同名文件，这里绝不覆盖；换个目录名再试"}
-	} else if !errors.Is(serr, os.ErrNotExist) {
-		return "", &IntakeError{Status: 500, Code: "target_check_failed", Msg: "无法确认新位置是否为空：" + serr.Error()}
+	_, serr := os.Stat(dst)
+	if fail := intakeMoveDstStatError(serr); fail != nil {
+		return "", fail
 	}
 	if fi, serr := os.Stat(e.Dst); serr != nil || fi.IsDir() {
 		return "", &IntakeError{Status: 409, Code: "intake_source_file_missing", Msg: "库里已经找不到这个文件（可能被手动挪走或删掉），先扫描一次再回来改路径"}

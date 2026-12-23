@@ -2,7 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
@@ -119,4 +121,28 @@ func TestOrganizeHelpers(t *testing.T) {
 		t.Fatal("空路径不应命中入库账本")
 	}
 	_ = IntakeTagTarget("/vol/music/a.flac")
+}
+
+// 改路径的目标检查要和整理阶段一样区分 ENOTDIR：父路径被普通文件占住是
+// 409 可操作冲突，不是无法确认目标的 500。
+func TestIntakeMoveDstStatError(t *testing.T) {
+	if fail := intakeMoveDstStatError(os.ErrNotExist); fail != nil {
+		t.Fatalf("目标不存在不应报错：%+v", fail)
+	}
+	cases := []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{
+		{"exists", nil, 409, "intake_target_exists"},
+		{"parent not dir", &os.PathError{Op: "stat", Path: "x", Err: syscall.ENOTDIR}, 409, "intake_target_parent_not_dir"},
+		{"permission", &os.PathError{Op: "stat", Path: "x", Err: os.ErrPermission}, 500, "target_check_failed"},
+	}
+	for _, c := range cases {
+		fail := intakeMoveDstStatError(c.err)
+		if fail == nil || fail.Status != c.status || fail.Code != c.code {
+			t.Errorf("%s: got %+v，应为 %d %s", c.name, fail, c.status, c.code)
+		}
+	}
 }

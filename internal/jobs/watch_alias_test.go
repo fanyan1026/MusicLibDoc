@@ -56,6 +56,28 @@ func TestRecordIntakeOnScanSkipsAliasCarried(t *testing.T) {
 	}
 }
 
+// 同一路径上留着已撤销/已忽略等失效记录时，新扫描到的曲目仍必须登记，
+// 不能被旧记录当成「已有账本记录」挡住。
+func TestRecordIntakeOnScanIgnoresInactiveLedger(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+
+	path := filepath.Clean("/music/replaced/01.flac")
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	if _, err := led.Add(intake.Entry{Source: intake.SourceInbox, Src: "inbox/old.flac", Dst: path, Status: intake.StatusReverted}); err != nil {
+		t.Fatal(err)
+	}
+	tmap := map[string]any{"fresh": map[string]any{"id": "fresh", "path": path}}
+	recordIntakeOnScan(nil, tracksFromObjIndex(tmap), nil)
+	got := led.List(0, intake.SourceManual, intake.StatusScanned)
+	if len(got) != 1 || got[0].Dst != path {
+		t.Fatalf("失效旧记录不应挡住新曲目登记：%+v", got)
+	}
+}
+
 func TestWatchRemovalRootsCoverLegacyAliasSubpath(t *testing.T) {
 	base := t.TempDir()
 	realRoot := filepath.Join(base, "pool", "music")

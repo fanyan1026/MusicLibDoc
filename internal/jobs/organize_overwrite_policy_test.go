@@ -1,8 +1,10 @@
 package jobs
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,5 +164,41 @@ func TestAutoIngestPlaceOneOverwriteVoidsOldLedger(t *testing.T) {
 	entries := led.List(0, intake.SourceAuto, intake.StatusPlaced)
 	if len(entries) != 1 || entries[0].Dst != dst || entries[0].Src != src {
 		t.Fatalf("应只留下新的自动入库记录：%+v", entries)
+	}
+}
+
+// 批量记账失败时，新追加的记账失败说明必须保留此前的随行文件备注，
+// 并带出可本地化的 note_code，不能直接覆盖 Note 导致前端日志丢信息。
+func TestOrganizeFlushLedgerFailureKeepsNotesAndCode(t *testing.T) {
+	ledDir := t.TempDir()
+	led, err := intake.Open(ledDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(ledDir, "intake.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &organizeRun{j: &Job{}, ledgerRef: led, pending: []pendingIntake{{
+		it:    organize.Item{Src: "new-src", Dst: "new-dst"},
+		entry: intake.Entry{Source: intake.SourceInbox, Src: "new-src", Dst: "new-dst", Status: intake.StatusPlaced},
+		out: organize.Outcome{
+			Status: organize.ExecPlaced,
+			Note:   "同名歌词已存在，未覆盖",
+			Notes:  []organize.NotePart{{Text: "同名歌词已存在，未覆盖", Code: "organize_lyric_differs"}},
+		},
+	}}}
+	r.flushLedger()
+	if r.ledgerFailed != 1 || len(r.details) != 1 || r.details[0].Status != organize.ExecUnknown {
+		t.Fatalf("记账失败应标为 unknown 并计入 ledgerFailed：failed=%d details=%+v", r.ledgerFailed, r.details)
+	}
+	if note := r.details[0].Note; !strings.Contains(note, "同名歌词已存在") || !strings.Contains(note, "入库记账失败") {
+		t.Fatalf("记账失败说明不能覆盖原有备注：%q", note)
+	}
+	raw, err := json.Marshal(r.j.Logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"note_code":"intake_ledger_save_failed"`) {
+		t.Fatalf("任务日志应带 intake_ledger_save_failed 说明：%s", raw)
 	}
 }

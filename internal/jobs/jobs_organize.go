@@ -307,7 +307,8 @@ func (r *organizeRun) failPendingLedger(err error) {
 		// 任务最终也不能以 done 收尾。内存条目仍留在账本里，界面可见。
 		r.ledgerFailed++
 		p.out.Status = organize.ExecUnknown
-		p.out.Note = "文件已落位，但入库记账失败：" + err.Error()
+		p.out.AddNote("intake_ledger_save_failed", "文件已落位，但入库记账失败："+err.Error(),
+			model.NoteParams{"detail": err.Error()})
 		r.recordOutcome(p.it, p.out)
 	}
 	if len(r.pending) > 0 {

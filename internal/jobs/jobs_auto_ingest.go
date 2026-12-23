@@ -353,48 +353,65 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 	out := organize.ExecuteItem(it, organize.ExecOptions{
 		DeleteSource: r.deleteSource, Root: r.res.Root, Overwrite: organizeOverwrite(it),
 	})
+	r.settlePlacement(it, failSig, st.Size(), out)
+}
+
+// settlePlacement 按执行结果统计、记账并记录告警：unknown 必须按失败通知，
+// 不能和普通跳过一样静默吞掉（失败原因里可能带隐藏备份路径，需要人工恢复）。
+func (r *autoIngestRun) settlePlacement(it organize.Item, failSig integrityFailureSig, size int64, out organize.Outcome) {
 	switch out.Status {
 	case organize.ExecPlaced:
-		if d := filepath.Dir(out.Item.Dst); d != "" && d != "." {
-			if r.rescanDirs == nil {
-				r.rescanDirs = map[string]bool{}
-			}
-			r.rescanDirs[filepath.Clean(d)] = true
-		}
-		// 已经成功落位，旧的失败记录不再有意义。
-		autoIngestNotifiedFailures.Delete(it.Src)
-		newEntry, err := r.led.Add(intake.Entry{
-			Source:    intake.SourceAuto,
-			Src:       it.Src,
-			Dst:       it.Dst,
-			Size:      st.Size(),
-			Status:    intake.StatusPlaced,
-			Sidecars:  out.Sidecars,
-			Note:      "自动入库",
-			NoteParts: []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
-		})
-		if err != nil {
-			// 文件虽然已经搬进曲库，但账本没记上：不能报成「已入库」的成功，
-			// 必须计入失败并在通知/状态里说明，提醒用户检查数据目录写权限。
-			store.Logf("WARN", "Auto import: failed to record the intake (file already placed): "+err.Error())
-			r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但写入入库记录失败："+err.Error(), true)
-			return
-		}
-		// 覆盖入库后作废旧账本里指向同一目标的记录，避免重复记录和错误撤销。
-		if organizeOverwrite(it) {
-			if _, verr := r.led.VoidOverwritten(it.Dst, newEntry.ID); verr != nil {
-				store.Logf("WARN", "Auto import: failed to void overwritten intake records (file already placed): "+verr.Error())
-				r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但旧入库记录作废失败："+verr.Error(), true)
-				return
-			}
-		}
-		r.placed++
+		r.settlePlaced(it, failSig, size, out)
 	case organize.ExecFailed:
 		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"："+out.Note, true)
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s failed: %s", filepath.Base(it.Src), out.Note))
+	case organize.ExecUnknown:
+		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"："+out.Note, true)
+		store.Logf("WARN", fmt.Sprintf("Auto import: %s needs manual verification: %s", filepath.Base(it.Src), out.Note))
 	default:
 		r.skipped++
 	}
+}
+
+// settlePlaced 处理落位成功后的补扫登记、账本写入与旧记录作废。
+func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureSig, size int64, out organize.Outcome) {
+	if d := filepath.Dir(out.Item.Dst); d != "" && d != "." {
+		if r.rescanDirs == nil {
+			r.rescanDirs = map[string]bool{}
+		}
+		r.rescanDirs[filepath.Clean(d)] = true
+	}
+	// 已经成功落位，旧的失败记录不再有意义。
+	autoIngestNotifiedFailures.Delete(it.Src)
+	newEntry, err := r.led.Add(intake.Entry{
+		Source:    intake.SourceAuto,
+		Src:       it.Src,
+		Dst:       it.Dst,
+		Size:      size,
+		Status:    intake.StatusPlaced,
+		Sidecars:  out.Sidecars,
+		Note:      "自动入库",
+		NoteParts: []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
+	})
+	if err != nil {
+		// 文件虽然已经搬进曲库，但账本没记上：不能报成「已入库」的成功，
+		// 必须计入失败并在通知/状态里说明，提醒用户检查数据目录写权限。
+		store.Logf("WARN", "Auto import: failed to record the intake (file already placed): "+err.Error())
+		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但写入入库记录失败："+err.Error(), true)
+		return
+	}
+	// 覆盖入库后作废旧账本里指向同一目标的记录，避免重复记录和错误撤销。
+	if organizeOverwrite(it) {
+		if _, verr := r.led.VoidOverwritten(it.Dst, newEntry.ID); verr != nil {
+			store.Logf("WARN", "Auto import: failed to void overwritten intake records (file already placed): "+verr.Error())
+			r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但旧入库记录作废失败："+verr.Error(), true)
+			return
+		}
+	}
+	if len(out.Notes) > 0 {
+		store.Logf("WARN", fmt.Sprintf("Auto import: %s placed with warnings: %s", filepath.Base(it.Src), out.Note))
+	}
+	r.placed++
 }
 
 // recordFail 记一次失败：失败数 +1；countNew 时按「同一文件同一签名只通知一次」
