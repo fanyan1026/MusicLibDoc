@@ -24,16 +24,30 @@ func diagErr(cfg Obj, src string, err error) {
 	if strings.Contains(msg, "HTTP 404") || strings.Contains(msg, "HTTP 204") {
 		return
 	}
+	appendDiag(cfg, src, msg)
+}
+
+// diagDetail 记录解析失败、业务 status 异常、空响应等「HTTP 成功但拿不到有效
+// 数据」的情况，并保留具体原因，便于区分无版权、风控/坏响应和空内容。
+func diagDetail(cfg Obj, src, detail string) {
+	if cfg == nil || strings.TrimSpace(detail) == "" {
+		return
+	}
+	appendDiag(cfg, src, detail)
+}
+
+func appendDiag(cfg Obj, src, detail string) {
 	d, ok := cfg["_diag"].(*searchDiag)
 	if !ok || d == nil {
 		return
 	}
+	msg := fmt.Sprintf("%s: %s", src, detail)
 	d.mu.Lock()
-	d.errs = append(d.errs, fmt.Sprintf("%s: %v", src, err))
+	d.errs = append(d.errs, msg)
 	d.items = append(d.items, Obj{
 		"error_code":   "provider_unavailable",
-		"error_params": map[string]any{"source": src, "detail": msg},
-		"error":        fmt.Sprintf("%s: %v", src, err),
+		"error_params": map[string]any{"source": src, "detail": detail},
+		"error":        msg,
 	})
 	d.mu.Unlock()
 }

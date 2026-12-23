@@ -98,6 +98,9 @@ func sidecarCopyNote(kind, action string, err error, src, dst string) NotePart {
 // sameFileContent 判断两个文件内容是否完全相同（先比大小，再逐字节比）。
 // 用于「库里已有同名歌词」时决定能否删源：大小不同直接判定不同，避免白读文件。
 func sameFileContent(a, b string) bool {
+	if !isRegularFileNoFollow(a) || !isRegularFileNoFollow(b) {
+		return false
+	}
 	sa, err := os.Stat(a)
 	if err != nil {
 		return false
@@ -117,14 +120,20 @@ func sameFileContent(a, b string) bool {
 	return bytes.Equal(ba, bb)
 }
 
+// errSidecarSourceNotRegular 表示随行文件源路径不是普通文件（如软链/设备/目录）。
+var errSidecarSourceNotRegular = errors.New("不是普通文件（疑似软链），已拒绝复制")
+
 // copySidecar 复制小文件：先写隐藏半成品，再以不覆盖目标的方式发布，避免中断留下半个封面。
 func copySidecar(src, dst string) error {
-	st, err := os.Stat(src)
+	st, err := os.Lstat(src)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		return &srcReadError{err: err}
+	}
+	if !st.Mode().IsRegular() {
+		return &srcReadError{err: errSidecarSourceNotRegular}
 	}
 	part, err := reservePartPath(dst)
 	if err != nil {
@@ -237,7 +246,7 @@ func fillPublishTemp(tmp *os.File, src *os.File, mode fs.FileMode) error {
 func conflictNote(conflict string) string {
 	switch conflict {
 	case "exists":
-		return "目标已存在（覆盖策略尚未开放），跳过"
+		return "目标已存在，按覆盖策略跳过"
 	case "dup":
 		return "同一批里另有文件已占该目标，跳过"
 	case "unknown":

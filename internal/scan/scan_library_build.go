@@ -4,6 +4,7 @@ package scan
 import (
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -431,6 +432,13 @@ func sortAlbumTracks(ts []Obj) []Obj {
 		}
 		ti, tj := core.Str(tr[i]["track_no"]), core.Str(tr[j]["track_no"])
 		if ti != tj {
+			// 曲号字符串在 1000 以上是 4 位、999 以下是 3 位，直接按字典序会把
+			// "1000" 排在 "999" 前；能解析成整数时按数值比较。
+			ni, erri := strconv.Atoi(strings.TrimSpace(ti))
+			nj, errj := strconv.Atoi(strings.TrimSpace(tj))
+			if erri == nil && errj == nil && ni != nj {
+				return ni < nj
+			}
 			return ti < tj
 		}
 		return core.Str(tr[i]["name"]) < core.Str(tr[j]["name"])

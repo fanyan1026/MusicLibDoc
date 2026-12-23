@@ -53,13 +53,10 @@ func TagAndRename(sh *Sheet, baseDir string, opt TagOptions) ([]TagResult, error
 	res := make([]TagResult, 0, len(sh.Tracks))
 	for _, g := range groups {
 		if g.Count > 1 {
-			// 一个 FILE 挂多轨是「整轨」写法，补标签必须一轨一个文件；
-			// 硬走这条路只会把同一个文件反复改名、标签互相覆盖。
-			for i := g.Start; i < g.Start+g.Count && i < len(sh.Tracks); i++ {
-				t := sh.Tracks[i]
-				res = append(res, TagResult{No: t.No, Title: t.Title,
-					Old: filepath.Join(baseDir, g.File), New: filepath.Join(baseDir, g.File),
-					Err: "这条 cue 的一个 FILE 下挂了多轨（整轨写法），请先分割再补标签"})
+			var cancelled bool
+			res, cancelled = appendWholeCueFailures(sh, g, baseDir, opt, res)
+			if cancelled {
+				return res, ErrCancelled
 			}
 			continue
 		}
@@ -124,6 +121,25 @@ func TagAndRename(sh *Sheet, baseDir string, opt TagOptions) ([]TagResult, error
 		}
 	}
 	return res, nil
+}
+
+// appendWholeCueFailures 处理「一个 FILE 挂多轨」的整轨写法：不能补标签，
+// 逐轨返回失败并推进 Progress；返回是否被取消。
+func appendWholeCueFailures(sh *Sheet, g Group, baseDir string, opt TagOptions, res []TagResult) ([]TagResult, bool) {
+	for i := g.Start; i < g.Start+g.Count && i < len(sh.Tracks); i++ {
+		if opt.Cancelled != nil && opt.Cancelled() {
+			return res, true
+		}
+		t := sh.Tracks[i]
+		res = append(res, TagResult{No: t.No, Title: t.Title,
+			Old: filepath.Join(baseDir, g.File), New: filepath.Join(baseDir, g.File),
+			Err: "这条 cue 的一个 FILE 下挂了多轨（整轨写法），请先分割再补标签"})
+		// 逐轨上报失败也要推进进度，否则任务停在 0/N 直到结束。
+		if opt.Progress != nil {
+			opt.Progress(len(res), len(sh.Tracks), fmt.Sprintf("第 %d 轨：整轨 cue 需先分割", t.No))
+		}
+	}
+	return res, false
 }
 
 // trackTagUpdates 把 cue 的元数据摊成标签更新表。

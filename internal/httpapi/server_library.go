@@ -94,6 +94,9 @@ func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "dry_run", "value") {
+		return
+	}
 	dryRun := false
 	if b, ok := body["dry_run"].(bool); ok {
 		dryRun = b
@@ -120,6 +123,9 @@ func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
+		return
+	}
+	if !requireBoolFields(w, body, "dry_run", "value") {
 		return
 	}
 	ids := core.ParseStringList(body["ids"])

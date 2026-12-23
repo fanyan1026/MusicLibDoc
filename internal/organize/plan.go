@@ -301,9 +301,16 @@ func (b *planBuilder) judge(probe Probe) {
 	if probe != nil {
 		if existed, tq := probe(it.Dst); existed {
 			it.Conflict = "exists"
-			it.TargetQuality = tq
-			it.Reason = "目标已存在同名文件"
-			it.Verdict = decideOverwrite(b.r.Overwrite, it.Quality, tq)
+			if tq < 0 {
+				// 目标路径被同名目录占用，任何覆盖策略都不能替换目录。
+				it.TargetQuality = 0
+				it.Reason = "目标路径已被同名目录占用"
+				it.Verdict = "skip"
+			} else {
+				it.TargetQuality = tq
+				it.Reason = "目标已存在同名文件"
+				it.Verdict = decideOverwrite(b.r.Overwrite, it.Quality, tq)
+			}
 		}
 	}
 	// 只有真不确定的才挡；「标签无音轨号」「取自目录名」这类是信息，不是障碍。
@@ -492,6 +499,9 @@ func normArtistKey(s string) string { return naming.NormArtistKey(s) }
 
 // decideOverwrite 决定「目标已存在」时该不该覆盖。
 func decideOverwrite(mode string, src, dst int) string {
+	if src < 0 || dst < 0 {
+		return "skip"
+	}
 	switch mode {
 	case "always":
 		return "replace"

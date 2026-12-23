@@ -229,6 +229,12 @@ func (r *organizeRun) runItems(led *intake.Ledger) {
 	r.finish()
 }
 
+// organizeOverwrite 只放行规划阶段按 quality/always 明确判为 replace 的同名
+// 冲突；dup、unknown 以及 skip/skip_lower/skip_unknown 绝不能覆盖。
+func organizeOverwrite(it organize.Item) bool {
+	return it.Conflict == "exists" && it.Verdict == "replace"
+}
+
 // runOne 落位一首：执行；成功项先攒批，失败/跳过项立即收口。
 func (r *organizeRun) runOne(it organize.Item) {
 	// 源大小要在执行前取：落位成功且删源后，源已经不在了。
@@ -236,7 +242,9 @@ func (r *organizeRun) runOne(it organize.Item) {
 	if st, err := os.Stat(it.Src); err == nil {
 		srcSize = st.Size()
 	}
-	out := organize.ExecuteItem(it, organize.ExecOptions{DeleteSource: r.deleteSource, Root: r.root})
+	out := organize.ExecuteItem(it, organize.ExecOptions{
+		DeleteSource: r.deleteSource, Root: r.root, Overwrite: organizeOverwrite(it),
+	})
 	if out.Status == organize.ExecPlaced {
 		r.pending = append(r.pending, pendingIntake{
 			it: it,

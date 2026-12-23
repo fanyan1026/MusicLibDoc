@@ -119,6 +119,32 @@ func probeTitle(t *testing.T, path string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// 整轨写法（一个 FILE 多轨）逐轨返回失败时也要调用 Progress，进度不能停在 0/N。
+func TestTagAndRenameWholeCueReportsProgress(t *testing.T) {
+	dir := t.TempDir()
+	sh := &Sheet{File: "whole.flac", Tracks: []Track{{No: 1, Title: "A"}, {No: 2, Title: "B"}, {No: 3, Title: "C"}}}
+	steps := []int{}
+	res, err := TagAndRename(sh, dir, TagOptions{
+		Progress: func(i, total int, msg string) {
+			if total != 3 {
+				t.Errorf("total=%d，应为 3", total)
+			}
+			steps = append(steps, i)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 3 || len(steps) != 3 || steps[0] != 1 || steps[2] != 3 {
+		t.Fatalf("整轨 cue 失败也应逐轨推进进度：res=%d steps=%v", len(res), steps)
+	}
+	for _, r := range res {
+		if r.Err == "" {
+			t.Fatalf("整轨 cue 每轨应返回需先分割的失败：%+v", r)
+		}
+	}
+}
+
 func TestTagAndRenameMultiFile(t *testing.T) {
 	dir := t.TempDir()
 	names := []string{"a.mp3", "b.mp3", "c.mp3"}

@@ -369,7 +369,9 @@ func memoryTrackLess(a, b model.Track) bool {
 	if an != bn {
 		return an < bn
 	}
-	if da, db := safeFloat(a.Extra["disc"]), safeFloat(b.Extra["disc"]); da != db {
+	// 碟号在 typed Track.Disc 里（历史 Extra 仅保存未知字段），不能去 Extra["disc"] 找，
+	// 否则内存回退排序的碟号恒为 0，与 SQLite 多碟排序不一致。
+	if da, db := safeFloat(a.Disc), safeFloat(b.Disc); da != db {
 		return da < db
 	}
 	if na, nb := safeFloat(a.TrackNo), safeFloat(b.TrackNo); na != nb {

@@ -10,7 +10,7 @@ import { NavLink, Route, Routes, useLocation, useNavigate, useOutlet, useSearchP
 import { JobBar, Toasts } from "./components";
 import { post } from "./api/client";
 import { useLibrary, buildDirTree } from "./stores/library";
-import { useCanWrite } from "./stores/auth";
+import { useAuth, useCanWrite } from "./stores/auth";
 import { useStatus, isScanJob, jobPercent } from "./stores/status";
 import { useTools, pendingFolders } from "./stores/tools";
 import { useUi, type Theme } from "./stores/ui";
@@ -357,6 +357,11 @@ function RailList() {
   return <div className="rail-list" />;
 }
 
+/** 是否应把当前路由从 /dirs 重定向走：只读访客且权限已探明才重定向。 */
+export function shouldRedirectDirs(loaded: boolean, role: string, pathname: string): boolean {
+  return loaded && role === "viewer" && pathname === "/dirs";
+}
+
 /** 订阅语言状态并克隆当前路由元素，切语言时重渲染页面且不丢失页面内部状态。 */
 function LangOutlet() {
   useUi((s) => s.lang);
@@ -374,12 +379,15 @@ function Shell() {
   const online = useStatus((s) => s.online);
   const scanJob = useStatus((s) => (s.running || []).find((j) => isScanJob(j)) || null);
   const navigate = useNavigate();
-  // 只读访客/尚未确认管理员时不展示依赖本地目录路径的「乐库目录」入口；
-  // 直接访问 /dirs 时回落到专辑页。
+  // 只读访客不展示依赖本地目录路径的「乐库目录」入口；直接访问 /dirs 时
+  // 回落到专辑页。注意要等 /api/health 探测完成（loaded=true）且明确是 viewer
+  // 才重定向：首屏 role=unknown 时管理员直接刷新 /dirs 不能被提前踢走。
   const canWrite = useCanWrite();
+  const role = useAuth((s) => s.role);
+  const authLoaded = useAuth((s) => s.loaded);
   useEffect(() => {
-    if (!canWrite && pathname === "/dirs") navigate("/albums", { replace: true });
-  }, [canWrite, pathname, navigate]);
+    if (shouldRedirectDirs(authLoaded, role, pathname)) navigate("/albums", { replace: true });
+  }, [authLoaded, role, pathname, navigate]);
   // 扫描按钮旁边的小菜单：增量扫描 / 强制重新扫描（全量）。
   // 顶栏带 backdrop-filter，会把子元素的浮层裁在顶栏自己的盒子里；正文里
   // position: relative 的卡片（如入库统计的 .stat-card）又会盖在顶栏子树之上。

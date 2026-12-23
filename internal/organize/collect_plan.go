@@ -142,8 +142,13 @@ func (c *collectRun) probe(dst string) (bool, int) {
 		return true, 0
 	}
 	st, err := os.Stat(dst)
-	if err != nil || st.IsDir() {
+	if err != nil {
 		return false, 0
+	}
+	if st.IsDir() {
+		// 目标同名路径是目录：执行时 checkTarget 会报 organize_target_is_dir，
+		// 规划阶段必须同样视为不可覆盖的冲突，不能预览显示可入库。
+		return true, -1
 	}
 	target, err := media.ReadAudio(dst) // #nosec G304 -- dst 由规划器在音乐库根目录下拼出
 	if err != nil {

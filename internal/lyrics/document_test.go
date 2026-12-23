@@ -115,10 +115,27 @@ func TestCheckOffset(t *testing.T) {
 	if c := CheckOffset(text, 0, 500); c.UpperKnown {
 		t.Fatalf("时长未知时上界应未知：%+v", c)
 	}
+	// 文件自带 [offset:500]：当前生效时间是 1.5~5.5，可调下界应是 -1500 而不是 -1000。
+	tagged := "[offset:500]\n[00:01.00]a\n[00:05.00]b"
+	if c := CheckOffset(tagged, 10, -1500); !c.Feasible || c.MinMS != -1500 || c.MaxMS != 4500 {
+		t.Fatalf("带 offset 的可调范围应按生效时间计算：%+v", c)
+	}
+	if c := CheckOffset(tagged, 10, -1501); c.Feasible || c.Reason != "infeasible" {
+		t.Fatalf("按生效时间判断越界，-1501 应拒绝：%+v", c)
+	}
+}
+
+func TestSummarizeOffsetRangeUsesEffectiveTime(t *testing.T) {
+	doc := Document{Text: "[offset:500]\n[00:01.00]a\n[00:05.00]b", Encoding: "utf-8"}
+	sum := Summarize(doc, 10)
+	if sum.OffsetRange.MinMS != -1500 || sum.OffsetRange.MaxMS != 4500 || !sum.OffsetRange.MaxKnown {
+		t.Fatalf("摘要可调区间应按生效时间：%+v", sum.OffsetRange)
+	}
 }
 
 func TestFoldOffsetAndLabel(t *testing.T) {
-	if got := FoldOffset("[offset:500]\n[00:01.00]词", 500); got != "[00:01.50]词" {
+	// 已有 +500 再叠加 +500，总偏移 +1000：1.0 → 2.0，而不是按绝对目标值算成 1.5。
+	if got := FoldOffset("[offset:500]\n[00:01.00]词", 500); got != "[00:02.00]词" {
 		t.Fatalf("偏移折算错误：%q", got)
 	}
 	if OffsetLabel(1500) != "+1.5" || OffsetLabel(-250) != "-0.2" {

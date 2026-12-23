@@ -42,12 +42,12 @@ type OffsetCheck struct {
 	Reason     string
 }
 
-// CheckOffset 按原始时间戳和时长判断整体偏移是否可行。
+// CheckOffset 按当前生效时间（已折算文件现有 [offset]）和时长判断整体偏移是否可行。
 func CheckOffset(text string, duration float64, offsetMS int) OffsetCheck {
 	if offsetMS == 0 {
 		return OffsetCheck{UpperKnown: true, Feasible: true}
 	}
-	first, last, has := core.RawTimeRange(text)
+	first, last, has := core.EffectiveTimeRange(text)
 	if !has {
 		return OffsetCheck{UpperKnown: true, Feasible: false, Reason: "no_timeline"}
 	}
@@ -59,7 +59,7 @@ func CheckOffset(text string, duration float64, offsetMS int) OffsetCheck {
 	return OffsetCheck{MinMS: lo, MaxMS: hi, UpperKnown: known, Feasible: feasible, Reason: reason}
 }
 
-// FoldOffset 把偏移折进每一行时间戳，并移除 [offset:] 标签。
+// FoldOffset 把「文件现有 [offset] + 本次增量」折进每一行时间戳，并移除标签。
 func FoldOffset(text string, offsetMS int) string {
 	return core.FoldLRCOffset(text, offsetMS)
 }

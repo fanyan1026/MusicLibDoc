@@ -130,15 +130,15 @@ func TestNormalizeTextAndFoldOffset(t *testing.T) {
 	if strings.Contains(out, "[offset:") || !strings.Contains(out, "[00:01.50]词") {
 		t.Fatalf("偏移应折进时间戳：%q", out)
 	}
-	// 已有 offset 时按目标值折算，不叠加
+	// 已有 offset 时是相对当前生效时间叠加本次增量，不是覆盖成绝对目标值
 	out2 := FoldLRCOffset("[offset:100]\n[00:01.00]词", 200)
-	if strings.Contains(out2, "[offset:") || !strings.Contains(out2, "[00:01.20]词") {
-		t.Fatalf("已有 offset 应被折算并删除：%q", out2)
+	if strings.Contains(out2, "[offset:") || !strings.Contains(out2, "[00:01.30]词") {
+		t.Fatalf("已有 offset 应叠加本次增量并删除：%q", out2)
 	}
-	// offset=0：只删除 offset 行，时间不动
+	// offset=0：把文件现有 offset 折进时间戳后清掉标签，不能直接丢偏移
 	out3 := FoldLRCOffset("[offset:100]\n[00:01.00]词", 0)
-	if strings.Contains(out3, "[offset:") || !strings.Contains(out3, "[00:01.00]词") {
-		t.Fatalf("offset=0 应只清掉 offset 行：%q", out3)
+	if strings.Contains(out3, "[offset:") || !strings.Contains(out3, "[00:01.10]词") {
+		t.Fatalf("offset=0 应折算已有 offset 后清掉标签：%q", out3)
 	}
 }
 

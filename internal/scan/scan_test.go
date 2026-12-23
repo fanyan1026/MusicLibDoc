@@ -58,12 +58,25 @@ func TestNormTrackNo(t *testing.T) {
 		"":         "",
 		"0":        "",
 		"1/10":     "001",
+		"1-05":     "005",
+		"2-12":     "012",
 		"Track 07": "007",
 	}
 	for in, want := range cases {
 		if got := normTrackNo(in); got != want {
 			t.Errorf("normTrackNo(%q)=%q，应为 %q", in, got, want)
 		}
+	}
+}
+
+func TestSortAlbumTracksNumericTrackNo(t *testing.T) {
+	got := sortAlbumTracks([]Obj{
+		{"name": "c", "track_no": "1000", "disc": 1},
+		{"name": "a", "track_no": "999", "disc": 1},
+		{"name": "b", "track_no": "010", "disc": 1},
+	})
+	if got[0]["track_no"] != "010" || got[1]["track_no"] != "999" || got[2]["track_no"] != "1000" {
+		t.Fatalf("曲号应按数值排序（999 在 1000 前），实际 %v/%v/%v", got[0]["track_no"], got[1]["track_no"], got[2]["track_no"])
 	}
 }
 

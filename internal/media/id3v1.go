@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
@@ -63,19 +65,27 @@ func readID3v1(path string) (id3v1Tag, bool) {
 }
 
 // id3v1Field 把文本编码成 ID3v1 的 30 字节字段。
-// ID3v1 的字符段没有编码字段，读侧（ParseID3v1 兜底）按 gb18030 解，写侧以前
-// 直接塞 UTF-8 原始字节：中文车机按 gb18030 解出来是乱码，而且按字节截断会把
-// 一个汉字切成两半。这里按 rune 逐个编码，超长时在最靠后的完整字符处截断。
+// ID3v1 的字符段没有编码字段：西欧语言按 ISO-8859-1 单字节写入，中文等 CJK
+// 按 gb18030 写入，其他文字用 UTF-8 兜底；按 rune 逐个编码，超长时在最靠后的
+// 完整字符处截断，不能把一个汉字切成两半。
 func id3v1Field(v string) [30]byte {
 	var out [30]byte
 	v = strings.TrimSpace(v)
+	mode := id3v1Encoding(v)
 	n := 0
 	for _, r := range v {
-		b := []byte(string(r))
-		if r > 0x7F {
-			if enc, ok := core.EncodeWith(b, "gb18030"); ok {
+		var b []byte
+		switch mode {
+		case "latin1":
+			b = []byte{byte(r)}
+		case "gb18030":
+			if enc, ok := core.EncodeWith([]byte(string(r)), "gb18030"); ok {
 				b = enc
+			} else {
+				b = []byte(string(r))
 			}
+		default:
+			b = []byte(string(r))
 		}
 		if n+len(b) > len(out) {
 			break
@@ -84,6 +94,69 @@ func id3v1Field(v string) [30]byte {
 		n += len(b)
 	}
 	return out
+}
+
+// id3v1Encoding 决定 ID3v1 字段的写入编码：全部在 Latin-1 范围内就用单字节
+// （英/德/法等老车机按 ISO-8859-1 解），含 CJK 用 gb18030，其余用 UTF-8。
+func id3v1Encoding(v string) string {
+	allLatin1, cjk := true, false
+	for _, r := range v {
+		if r > unicode.MaxLatin1 {
+			allLatin1 = false
+		}
+		if isID3CJK(r) {
+			cjk = true
+		}
+	}
+	if allLatin1 {
+		return "latin1"
+	}
+	if cjk {
+		return "gb18030"
+	}
+	return "utf-8"
+}
+
+func isID3CJK(r rune) bool {
+	return unicode.Is(unicode.Han, r) ||
+		(r >= 0x3040 && r <= 0x30FF) || // 平假名/片假名
+		(r >= 0xAC00 && r <= 0xD7AF) // 韩文音节
+}
+
+// decodeID3v1Text 解码没有编码标记的 ID3v1 字段：合法 UTF-8（含纯 ASCII）优先，
+// 其次按高字节密度区分 GB18030 中文与 ISO-8859-1 西欧文本，中文只作兜底。
+func decodeID3v1Text(b []byte) string {
+	b = bytes.TrimRight(b, "\x00 ")
+	if len(b) == 0 {
+		return ""
+	}
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	high := 0
+	for _, c := range b {
+		if c >= 0x80 {
+			high++
+		}
+	}
+	if gb, ok := core.DecodeWith(b, "gb18030"); ok && !strings.ContainsRune(gb, '\ufffd') {
+		cjk := 0
+		for _, r := range gb {
+			if isID3CJK(r) {
+				cjk++
+			}
+		}
+		// 真中文/CJK 通常每个字占两个高字节；西欧重音字符（如 Ü=0xDC）
+		// 紧跟 ASCII 字母也会被 GB18030 解成一个孤立汉字，但高字节只有 1 个。
+		if cjk > 0 && high*4 >= cjk*7 {
+			return gb
+		}
+	}
+	runes := make([]rune, len(b))
+	for i, c := range b {
+		runes[i] = rune(c)
+	}
+	return string(runes)
 }
 
 // buildID3v1 用新的标题/歌手/专辑生成 128 字节标签，其余字段沿用旧值。

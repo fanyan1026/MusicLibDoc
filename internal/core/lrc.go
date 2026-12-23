@@ -113,6 +113,87 @@ func DecodeUTF16(raw []byte, little bool) string {
 	return string(utf16.Decode(u))
 }
 
+// detectUTF16NoBOM 识别没有 BOM 的 UTF-16 歌词。不能只看字节奇偶或 NUL 比例：
+// 真正的 UTF-16 解码后必须没有 NUL/替换符/控制符/私用区，并且带有 LRC 的
+// 时间轴或抬头结构（或 ASCII 文本特有的高字节 0 比例），避免把 GBK/Big5 误判。
+func detectUTF16NoBOM(raw []byte) (LrcInfo, bool) {
+	if len(raw) < 4 || len(raw)%2 != 0 {
+		return LrcInfo{}, false
+	}
+	type utf16Cand struct {
+		enc   string
+		text  string
+		score int
+	}
+	var best utf16Cand
+	for _, little := range []bool{true, false} {
+		text, score, ok := utf16NoBOMCandidate(raw, little)
+		if !ok || score <= best.score {
+			continue
+		}
+		enc := "utf-16-be"
+		if little {
+			enc = "utf-16-le"
+		}
+		best = utf16Cand{enc: enc, text: text, score: score}
+	}
+	if best.enc == "" {
+		return LrcInfo{}, false
+	}
+	return LrcInfo{best.enc, best.text, true, 0.85, "无 BOM 的 UTF-16 编码（" + best.enc + "）"}, true
+}
+
+func utf16NoBOMCandidate(raw []byte, little bool) (string, int, bool) {
+	text := DecodeUTF16(raw, little)
+	if bad, private, _ := textProblems(text); bad > 0 || private > 0 {
+		return "", 0, false
+	}
+	pairs := len(raw) / 2
+	highZeros := 0
+	for i := 0; i+1 < len(raw); i += 2 {
+		if little {
+			if raw[i+1] == 0 {
+				highZeros++
+			}
+		} else if raw[i] == 0 {
+			highZeros++
+		}
+	}
+	shape := lrcShapeScore(text)
+	if shape == 0 && highZeros*4 < pairs {
+		return "", 0, false
+	}
+	score := textQuality(text) + shape
+	if score <= 0 {
+		return "", 0, false
+	}
+	return text, score, true
+}
+
+// lrcShapeScore 给解码结果里的 LRC 结构加分：时间标签最可靠，其次是抬头标签。
+func lrcShapeScore(s string) int {
+	score := 0
+	if timeTagRe.MatchString(s) {
+		score += 40
+	}
+	meta := 0
+	for _, ln := range strings.Split(s, "\n") {
+		if m := MetaTagRe.FindStringSubmatch(strings.TrimSpace(ln)); m != nil {
+			switch strings.ToLower(m[1]) {
+			case "ti", "ar", "al", "by", "offset", "length", "re", "ve":
+				meta++
+			}
+		}
+	}
+	if meta > 0 {
+		score += 15 + meta
+	}
+	if strings.Contains(s, "[") && strings.Contains(s, "]") {
+		score += 5
+	}
+	return score
+}
+
 func DetectEncoding(raw []byte) LrcInfo {
 	if bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
 		return LrcInfo{"utf-8-sig", string(raw[3:]), true, 0.95, "文件含 UTF-8 BOM"}
@@ -122,6 +203,12 @@ func DetectEncoding(raw []byte) LrcInfo {
 	}
 	if bytes.HasPrefix(raw, []byte{0xFE, 0xFF}) {
 		return LrcInfo{"utf-16-be(BOM)", DecodeUTF16(raw[2:], false), true, 0.95, "文件为 UTF-16 编码"}
+	}
+	// 无 BOM 的 UTF-16 在 Windows 记事本/老下载源里很常见：中文歌词不是合法
+	// UTF-8，会被后面的 GB18030/Big5 误当成中文解码出一屏乱码；纯 ASCII 歌词
+	// 本身是合法 UTF-8，但夹杂 NUL 控制符。这里先按时间轴/抬头结构识别 UTF-16。
+	if info, ok := detectUTF16NoBOM(raw); ok {
+		return info
 	}
 	// 纯 UTF-8 优先。老中文歌词常见 GB18030 或 Big5：以前固定按 gb18030、big5
 	// 顺序尝试，gb18030 几乎总能“成功”解码，Big5 分支实际上永远走不到。

@@ -258,6 +258,57 @@ func TestLrcOffsetFoldsAndGuards(t *testing.T) {
 	}
 }
 
+// dry_run 等布尔字段只接受 JSON bool：字符串 "true" 不能静默变成 false
+// 把预检变成真实写盘。
+func TestLrcSaveRejectsNonBoolDryRun(t *testing.T) {
+	tid, dir := lrcFixture(t, "strict", "[00:01.00]old\n")
+	lrcPath := filepath.Join(dir, "strict.lrc")
+	before, _ := os.ReadFile(lrcPath)
+	rec := serveAdmin(t, http.MethodPost, "/api/lrc/save", postJSONBody(t, map[string]any{
+		"id": tid, "text": "[00:02.00]new\n", "dry_run": "true",
+	}))
+	if rec.Code != http.StatusBadRequest || decodeErrCode(t, rec) != "invalid_bool_field" {
+		t.Fatalf("字符串 dry_run 应 400 invalid_bool_field，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	after, _ := os.ReadFile(lrcPath)
+	if string(after) != string(before) {
+		t.Fatalf("非法布尔字段不应写盘：%q", after)
+	}
+}
+
+// 带 [offset:500] 的歌词：请求 +200 应把生效时间从 1.5 推到 1.7（总偏移 +700），
+// 而不是当成绝对 200ms 把歌词往前挪 300ms；offset_ms=0 不写盘并返回明确错误。
+func TestLrcOffsetExistingTagDeltaAndZeroNoWrite(t *testing.T) {
+	tid, dir := lrcFixture(t, "tagged", "[offset:500]\n[00:01.00]a\n[00:03.00]b\n")
+	lrcPath := filepath.Join(dir, "tagged.lrc")
+	rec := serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, map[string]any{
+		"id": tid, "offset_ms": float64(200),
+	}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("已有 offset 再偏移应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	raw, err := os.ReadFile(lrcPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if strings.Contains(strings.ToLower(text), "[offset:") || !strings.Contains(text, "[00:01.70]a") || !strings.Contains(text, "[00:03.70]b") {
+		t.Fatalf("已有 offset 应叠加本次增量后折叠：%q", text)
+	}
+
+	before := append([]byte(nil), raw...)
+	rec = serveAdmin(t, http.MethodPost, "/api/lrc/offset", postJSONBody(t, map[string]any{
+		"id": tid, "offset_ms": float64(0),
+	}))
+	if rec.Code != http.StatusBadRequest || decodeErrCode(t, rec) != "lyrics_offset_no_change" {
+		t.Fatalf("0 偏移应 400 no_change，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	after, _ := os.ReadFile(lrcPath)
+	if string(after) != string(before) {
+		t.Fatalf("0 偏移不应改写文件：%q", after)
+	}
+}
+
 // 没有时间轴、没有歌词文件的曲目不能偏移。
 func TestLrcOffsetRejectsNoTimelineAndNoLyrics(t *testing.T) {
 	plainID, _ := lrcFixture(t, "plain", "只有正文没有时间轴\n")

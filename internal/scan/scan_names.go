@@ -126,6 +126,10 @@ func normTrackNo(raw string) string {
 	}
 	parts := trackSepRe.Split(s, -1)
 	s = parts[0]
+	// "1-05" 是常见的「碟号-曲号」写法，曲号应取后一段 05 而不是碟号 01。
+	if m := discTrackTagRe.FindStringSubmatch(s); m != nil {
+		s = m[1]
+	}
 	m := trackNoQuickRe.FindString(s)
 	if m == "" {
 		return ""
@@ -359,6 +363,7 @@ var (
 	multiSpaceRe      = regexp.MustCompile(`\s{2,}`)
 	trackSepRe        = regexp.MustCompile(`[/∕／\\]`)
 	trackNoQuickRe    = regexp.MustCompile(`\d{1,4}`)
+	discTrackTagRe    = regexp.MustCompile(`^\s*\d{1,2}\s*-\s*(\d{1,4})\s*$`)
 	nonDigitRe        = regexp.MustCompile(`\D`)
 	albumYearFolderRe = regexp.MustCompile(`^\s*[\[(]?\s*\d{4}\s*[\])]?\s*[-–—_.\s]`)
 	albumDiskFolderRe = regexp.MustCompile(`(?i)(^|[\s._-])(cd|disc|disk|dvd|vol|part)\s*\d*($|[\s._-])`)

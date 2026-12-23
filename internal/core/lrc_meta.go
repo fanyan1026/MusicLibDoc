@@ -5,6 +5,7 @@ import (
 	"crypto/md5" // #nosec G501 -- 仅用于已落库的文件指纹兼容，不是安全校验
 	"encoding/hex"
 	"fmt"
+	"golang.org/x/text/unicode/norm"
 	"golang.org/x/text/width"
 	"regexp"
 	"strings"
@@ -23,7 +24,10 @@ func SafeFilename(name string) string {
 	return name
 }
 func NormKey(text string) string {
-	text = strings.ToLower(ToSimplified(strings.TrimSpace(width.Narrow.String(text))))
+	// 先做 Unicode NFC：macOS 文件名/标签常是分解形式（e + 组合重音），
+	// 不合并的话 nonWordRe 会把组合附加符号删掉，和预组合形式对不上。
+	text = norm.NFC.String(strings.TrimSpace(width.Narrow.String(text)))
+	text = strings.ToLower(ToSimplified(text))
 	text = bracketContentsRe.ReplaceAllString(text, "")
 	text = nonWordRe.ReplaceAllString(text, "")
 	return text
@@ -32,7 +36,8 @@ func NormKey(text string) string {
 var trackNoPrefixRe = regexp.MustCompile(`(?i)^\s*(?:track|title|第|t)?\s*\d{1,3}\s*[.\-_、:）)]?\s*`)
 
 func nameKey(text string) string {
-	s := strings.ToLower(ToSimplified(strings.TrimSpace(width.Narrow.String(text))))
+	s := norm.NFC.String(strings.TrimSpace(width.Narrow.String(text)))
+	s = strings.ToLower(ToSimplified(s))
 	s = bracketContentsRe.ReplaceAllString(s, "")
 	s = trackNoPrefixRe.ReplaceAllString(s, "")
 	return nonWordRe.ReplaceAllString(s, "")

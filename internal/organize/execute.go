@@ -200,6 +200,11 @@ func (r *execRun) unknown(code, msg string, params model.NoteParams) bool {
 
 func (r *execRun) checkPlan() bool {
 	if r.it.Conflict != "" {
+		// 只有规划器按 quality/always 明确判为 replace 的同名冲突，且调用方把
+		// 覆盖策略传成 Overwrite=true 时才放行；dup/unknown 与 skip* 永不覆盖。
+		if r.it.Conflict == "exists" && r.it.Verdict == "replace" && r.opt.Overwrite {
+			return true
+		}
 		return r.skip("organize_conflict_"+r.it.Conflict, conflictNote(r.it.Conflict), nil)
 	}
 	if r.it.Src == "" || r.it.Dst == "" || r.it.DstDir == "" {

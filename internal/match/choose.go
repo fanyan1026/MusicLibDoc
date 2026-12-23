@@ -217,11 +217,11 @@ func newPicker(track, cfg, albumMeta Obj, logf func(string, string), limitPer, t
 	}
 	p := &picker{track: track, cfg: cfg, albumMeta: albumMeta,
 		emit: pickLog(logf), topN: topN, limitPer: limitPer, trusted: trusted}
-	if !trusted {
-		p.minScore = core.CfgInt(cfg, "min_match_score")
-		if p.minScore <= 0 {
-			p.minScore = 65
-		}
+	// 即使专辑版本 trusted，落到按歌名检索的槽位（没有 song_id）仍必须卡
+	// 最低匹配分，不能因为 trusted 就接受任意低分候选。
+	p.minScore = core.CfgInt(cfg, "min_match_score")
+	if p.minScore <= 0 {
+		p.minScore = 65
 	}
 	return p
 }

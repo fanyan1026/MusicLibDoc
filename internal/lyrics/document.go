@@ -85,8 +85,8 @@ func Summarize(doc Document, duration float64) Summary {
 		meta[k] = v
 	}
 	rng := OffsetRange{MinMS: -3600000, MaxMS: 3600000}
-	if first, last, ok := core.RawTimeRange(doc.Text); ok {
-		lo, hi, known := core.OffsetRange(first, last, duration)
+	if parsed.HasTimeline {
+		lo, hi, known := core.OffsetRange(parsed.FirstStart, parsed.LastStart, duration)
 		rng = OffsetRange{MinMS: lo, MaxMS: hi, MaxKnown: known}
 	}
 	return Summary{

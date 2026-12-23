@@ -23,6 +23,8 @@ var coverExts = map[string]bool{
 
 // SidecarsFor 找一首歌的随行文件：同目录同名 .lrc、同目录的专辑封面图。
 // 找不到就返回空串——没有不是错误。
+// 只接受普通文件：待整理目录里的软链歌词/封面必须跳过，否则整理时会把
+// 库外文件内容复制进音乐库（音频与目录已由 collectAudio 做同样过滤）。
 func SidecarsFor(audioPath string) (lyric, cover string) {
 	dir := filepath.Dir(audioPath)
 	stem := strings.ToLower(strings.TrimSuffix(filepath.Base(audioPath), filepath.Ext(audioPath)))
@@ -41,9 +43,15 @@ func SidecarsFor(audioPath string) (lyric, cover string) {
 		// 歌词：同名基名 + .lrc，扩展与大小写都不敏感
 		// （不少站给的是 .LRC，或者歌名首字母大写跟标签不一致）。
 		if lyric == "" && ext == ".lrc" && base == stem {
-			lyric = filepath.Join(dir, name)
+			if p := filepath.Join(dir, name); isRegularFileNoFollow(p) {
+				lyric = p
+			}
 		}
 		if coverExts[ext] {
+			p := filepath.Join(dir, name)
+			if !isRegularFileNoFollow(p) {
+				continue
+			}
 			for _, cs := range coverStems {
 				if base == cs {
 					covers = append(covers, name)
@@ -70,6 +78,13 @@ func SidecarsFor(audioPath string) (lyric, cover string) {
 func isJpeg(name string) bool {
 	ext := strings.ToLower(filepath.Ext(name))
 	return ext == ".jpg" || ext == ".jpeg"
+}
+
+// isRegularFileNoFollow 用 Lstat 判断路径本身是不是普通文件（不跟随最后一级软链）。
+// 随行文件、CUE 解析都只应消费普通文件，避免待整理目录里的软链把库外内容带进来。
+func isRegularFileNoFollow(p string) bool {
+	st, err := os.Lstat(p)
+	return err == nil && st.Mode().IsRegular()
 }
 
 // SidecarTargets 算随行文件落位后的目标路径。

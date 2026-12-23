@@ -346,10 +346,11 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 		return
 	}
 	failSig := integritySigOf(st.Size(), st.ModTime().Unix())
-	out := organize.ExecuteItem(it, organize.ExecOptions{DeleteSource: r.deleteSource, Root: r.res.Root})
+	out := organize.ExecuteItem(it, organize.ExecOptions{
+		DeleteSource: r.deleteSource, Root: r.res.Root, Overwrite: organizeOverwrite(it),
+	})
 	switch out.Status {
 	case organize.ExecPlaced:
-		r.placed++
 		if d := filepath.Dir(out.Item.Dst); d != "" && d != "." {
 			if r.rescanDirs == nil {
 				r.rescanDirs = map[string]bool{}
@@ -368,8 +369,13 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 			Note:      "自动入库",
 			NoteParts: []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
 		}); err != nil {
+			// 文件虽然已经搬进曲库，但账本没记上：不能报成「已入库」的成功，
+			// 必须计入失败并在通知/状态里说明，提醒用户检查数据目录写权限。
 			store.Logf("WARN", "Auto import: failed to record the intake (file already placed): "+err.Error())
+			r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但写入入库记录失败："+err.Error(), true)
+			return
 		}
+		r.placed++
 	case organize.ExecFailed:
 		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"："+out.Note, true)
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s failed: %s", filepath.Base(it.Src), out.Note))
@@ -437,7 +443,8 @@ func autoIngestWasReverted(src string, reverted map[string]int64) bool {
 // autoIngestReady 只放行「无阻塞、无冲突、来源文件已经写完」的条目。
 // 标签缺标题/专辑/艺人会被规划层标成 Blocked，这里自然不进库。
 func autoIngestReady(it organize.Item, delay time.Duration) bool {
-	if it.Blocked || it.Conflict != "" || it.Dst == "" || it.Src == "" {
+	conflictAllowed := organizeOverwrite(it)
+	if it.Blocked || (it.Conflict != "" && !conflictAllowed) || it.Dst == "" || it.Src == "" {
 		return false
 	}
 	st, err := os.Stat(it.Src)

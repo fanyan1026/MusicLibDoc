@@ -9,7 +9,7 @@ import { t as __t } from "../../i18n";
 
 export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose: () => void; onSaved: () => void }) {
   const rec = track as unknown as Row;
-  const { data, error } = useAsync<Row>(() => get(`/api/lyrics?track=${encodeURIComponent(track.id)}`), [track.id]);
+  const { data, error, reload: reloadSummary } = useAsync<Row>(() => get(`/api/lyrics?track=${encodeURIComponent(track.id)}`), [track.id]);
   const [text, setText] = useState<string | null>(null);
   // 磁盘基线：用于判断文本框是否改过。应用偏移会直接改写磁盘并用磁盘内容覆盖编辑框，
   // 有未保存修改时必须先确认，否则用户刚改的内容会无提示丢失。
@@ -26,6 +26,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
   // 截断版（前 3000 字），拿它回写会把长歌词（双语等）静默截断。
   const raw = text ?? "";
   const loaded = text !== null;
+  const dirty = diskText !== null && raw !== diskText;
   const range = (data?.offset_range as Row) || {};
   const min = n(range.min_ms ?? -3600000);
   const max = n(range.max_ms ?? 3600000);
@@ -53,6 +54,30 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
     setOffset(0);
     void loadFull();
   }, [loadFull]);
+
+  // 关闭/ESC/点遮罩都要先确认未保存修改，避免刚编辑的正文无提示丢失。
+  const requestClose = useCallback(() => {
+    if (dirty && !window.confirm("当前有未保存的修改，确定放弃并关闭？")) return;
+    onClose();
+  }, [dirty, onClose]);
+
+  const reloadFromDisk = () => {
+    if (dirty && !window.confirm("当前有未保存的修改，从磁盘重新载入将丢弃这些修改，继续？")) return;
+    void loadFull().then((ok) => {
+      if (ok) useUi.getState().toastOk("已从磁盘重新载入完整歌词");
+      else useUi.getState().toastErr("重新载入失败，请看上方错误提示");
+    });
+  };
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
 
   /** 查找替换只改本地文本框，仍然要「保存到 .lrc」才落盘，可先「预检」。 */
   const applyReplace = () => {
@@ -99,14 +124,19 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       useUi.getState().toastWarn("歌词还没载入完成，稍后再试");
       return;
     }
-    if (diskText !== null && raw !== diskText) {
+    if (offset === 0) {
+      useUi.getState().toastWarn("偏移量为 0，未做修改");
+      return;
+    }
+    if (dirty) {
       if (!window.confirm("当前有未保存的修改。应用偏移会重新载入磁盘歌词，这些修改将被丢弃，继续？")) return;
     }
     setBusy("offset");
     try {
       await post("/api/lrc/offset", { id: track.id, offset_ms: offset });
-      // 偏移已直接改写磁盘 .lrc：必须把编辑框同步成偏移后的正文，
-      // 否则接着点「保存到 .lrc」会用旧时间轴把偏移覆盖掉。
+      // 偏移已直接改写磁盘 .lrc：必须把编辑框和可调区间都同步成新状态，
+      // 否则接着点「保存到 .lrc」会用旧时间轴覆盖偏移，输入框的上下限也会过期。
+      reloadSummary();
       const reloaded = await loadFull();
       setOffset(0);
       setPreview("");
@@ -125,7 +155,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
     <Modal
       title={__t("歌词编辑")}
       subtitle={`${track.title || track.name} · ${track.artist || ""}`}
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
           <button className="btn ghost" disabled={busy === "dry" || !loaded} onClick={() => void save(true)}>
@@ -166,15 +196,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         <input className="input" placeholder={__t("替换为（留空 = 删除）")} value={repl} onChange={(e) => setRepl(e.target.value)} />
         <button className="btn ghost" disabled={!loaded || !raw} onClick={applyReplace}>
           {__t("全部替换")}</button>
-        <button
-          className="btn ghost"
-          onClick={() =>
-            void loadFull().then((ok) => {
-              if (ok) useUi.getState().toastOk("已从磁盘重新载入完整歌词");
-              else useUi.getState().toastErr("重新载入失败，请看上方错误提示");
-            })
-          }
-        >
+        <button className="btn ghost" onClick={reloadFromDisk}>
           {__t("从磁盘重新载入")}</button>
       </div>
       <textarea

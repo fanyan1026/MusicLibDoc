@@ -27,7 +27,7 @@ func libItem(root string) Item {
 func TestExecuteItemConflictNotes(t *testing.T) {
 	root := t.TempDir()
 	for conflict, want := range map[string]string{
-		"exists":  "覆盖策略尚未开放",
+		"exists":  "按覆盖策略跳过",
 		"dup":     "另有文件已占该目标",
 		"unknown": "先补标签再整理",
 		"weird":   "冲突，跳过",
@@ -44,6 +44,57 @@ func TestExecuteItemConflictNotes(t *testing.T) {
 		if len(out.Notes) != 1 || out.Notes[0].Code != "organize_conflict_"+conflict {
 			t.Fatalf("%s note code 不对：%#v", conflict, out.Notes)
 		}
+	}
+}
+
+// 规划判 replace 时，只有调用方显式 Overwrite=true 才替换；skip/dup 即使
+// 传了 Overwrite 也必须拦住，不能把覆盖策略绕过。
+func TestExecuteItemConflictReplaceHonorsOverwrite(t *testing.T) {
+	root := t.TempDir()
+	it := libItem(root)
+	if err := os.MkdirAll(filepath.Dir(it.Src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(it.Src, 4); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(it.Dst, 1); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.Stat(it.Dst)
+
+	replace := it
+	replace.Conflict = "exists"
+	replace.Verdict = "replace"
+	out := ExecuteItem(replace, ExecOptions{})
+	if out.Status != ExecSkipped {
+		t.Fatalf("未传 Overwrite 时 replace 冲突仍应跳过：%s %#v", out.Status, out.Notes)
+	}
+	out = ExecuteItem(replace, ExecOptions{Overwrite: true})
+	if out.Status != ExecPlaced {
+		t.Fatalf("replace + Overwrite 应覆盖落位：%s %s", out.Status, out.Note)
+	}
+	after, _ := os.Stat(it.Dst)
+	if after.Size() == before.Size() {
+		t.Fatal("目标没有被新文件替换")
+	}
+
+	skip := libItem(t.TempDir())
+	skip.Conflict = "exists"
+	skip.Verdict = "skip_lower"
+	out = ExecuteItem(skip, ExecOptions{Overwrite: true})
+	if out.Status != ExecSkipped || out.Notes[0].Code != "organize_conflict_exists" {
+		t.Fatalf("skip_lower 即使传 Overwrite 也应跳过：%s %#v", out.Status, out.Notes)
+	}
+	dup := libItem(t.TempDir())
+	dup.Conflict = "dup"
+	dup.Verdict = "replace"
+	out = ExecuteItem(dup, ExecOptions{Overwrite: true})
+	if out.Status != ExecSkipped || out.Notes[0].Code != "organize_conflict_dup" {
+		t.Fatalf("dup 永不覆盖：%s %#v", out.Status, out.Notes)
 	}
 }
 

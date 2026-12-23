@@ -7,6 +7,17 @@ import (
 
 // 纯数字专辑名（如 Adele《25》）不能被 nameKey 的音轨号剥离逻辑掏空，
 // 否则 LRC [al:25] 与音频标签 25 会被误判为不一致，扫描反复报 tag_mismatch。
+func TestNormKeyAndSameNameHandleUnicodeNFC(t *testing.T) {
+	nfd := "Cafe\u0301" // e + 组合尖音
+	nfc := "Caf\u00e9"
+	if NormKey(nfd) != NormKey(nfc) {
+		t.Fatalf("NFD/NFC 归一后应相同：%q vs %q", NormKey(nfd), NormKey(nfc))
+	}
+	if !SameName(nfd, nfc) {
+		t.Fatalf("分解/预组合形式的同一歌名应判同名：%q vs %q", nfd, nfc)
+	}
+}
+
 func TestSameNameNumericOnlyAlbum(t *testing.T) {
 	cases := []struct {
 		a, b string

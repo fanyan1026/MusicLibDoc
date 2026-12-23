@@ -38,6 +38,11 @@ func ActConvertEncoding(track Obj, issue Obj, dryRun bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// 编码识别错误时解码结果常带 NUL、替换符或私用区字符；NormalizeText 会
+	// 静默删掉 NUL，若直接写回会把一份乱码当「已转为 UTF-8」落盘，必须拒绝。
+	if strings.ContainsRune(text, '\x00') || strings.ContainsRune(text, '\ufffd') {
+		return "", errors.New("解码结果包含空字符或替换字符，编码可能识别错误，已拒绝写回")
+	}
 	text = core.NormalizeText(text)
 	// DetectEncoding 返回的名字是小写的 "utf-8"，这里必须大小写无关地比：
 	// 以前写成 "UTF-8" 让这个短路永远不成立，本来不用转码的歌词每点一次都会被

@@ -107,4 +107,66 @@ describe("LyricEditor 偏移与重载", () => {
     expect(onOffset).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/lrc/offset")).toBe(false);
   });
+
+  it("有未保存修改时关闭/ESC 需确认，取消保留、确认才关闭", async () => {
+    const onClose = vi.fn();
+    setupFetch([() => jsonResponse(200, { text: "[00:01.00]line", stats: { lines: 1, bad_lines: 0 } })]);
+    const confirmMock = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<LyricEditor track={track} onClose={onClose} onSaved={vi.fn()} />);
+    const textarea = screen.getByRole("dialog").querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
+
+    fireEvent.change(textarea, { target: { value: "[00:02.00]edited" } });
+    fireEvent.click(screen.getByRole("button", { name: t("关闭") }));
+    expect(confirmMock).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(confirmMock).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("未修改时关闭不弹确认", async () => {
+    const onClose = vi.fn();
+    setupFetch([() => jsonResponse(200, { text: "[00:01.00]line", stats: { lines: 1, bad_lines: 0 } })]);
+    const confirmMock = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<LyricEditor track={track} onClose={onClose} onSaved={vi.fn()} />);
+    const textarea = screen.getByRole("dialog").querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
+
+    fireEvent.click(screen.getByRole("button", { name: t("关闭") }));
+    expect(confirmMock).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("有未保存修改时从磁盘重新载入需确认，取消不发请求", async () => {
+    const fetchMock = setupFetch([() => jsonResponse(200, { text: "[00:01.00]line", stats: { lines: 1, bad_lines: 0 } })]);
+    const confirmMock = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<LyricEditor track={track} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const textarea = screen.getByRole("dialog").querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
+
+    fireEvent.change(textarea, { target: { value: "[00:02.00]edited" } });
+    fireEvent.click(screen.getByRole("button", { name: t("从磁盘重新载入") }));
+    expect(confirmMock).toHaveBeenCalledTimes(1);
+    const editCalls = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/lrc/edit?track_id="));
+    expect(editCalls).toHaveLength(1);
+    expect(textarea.value).toBe("[00:02.00]edited");
+  });
+
+  it("偏移量为 0 不发请求并提示未修改", async () => {
+    const onOffset = vi.fn();
+    const fetchMock = setupFetch(
+      [() => jsonResponse(200, { text: "[00:01.00]line", stats: { lines: 1, bad_lines: 0 } })],
+      onOffset,
+    );
+    render(<LyricEditor track={track} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const textarea = screen.getByRole("dialog").querySelector("textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
+
+    fireEvent.click(screen.getByRole("button", { name: t("应用偏移") }));
+    expect(onOffset).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/lrc/offset")).toBe(false);
+    expect(useUi.getState().toasts.some((x) => x.kind === "warn" && x.text.includes("偏移量为 0"))).toBe(true);
+  });
 });

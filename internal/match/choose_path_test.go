@@ -65,6 +65,16 @@ func TestPickLyricDirectTrustedSkipsMinScore(t *testing.T) {
 	}
 }
 
+// trusted 只影响直取，不影响按歌名检索（槽位缺 song_id）时的最低匹配分门槛。
+func TestTrustedPickerStillEnforcesMinScoreOnSearch(t *testing.T) {
+	if p := newPicker(Obj{}, map[string]any{"min_match_score": 80}, nil, nil, 3, 4, true); p.minScore != 80 {
+		t.Fatalf("trusted=true 时 search 的 minScore 应为 80，实际 %d", p.minScore)
+	}
+	if p := newPicker(Obj{}, Obj{}, nil, nil, 3, 4, true); p.minScore != 65 {
+		t.Fatalf("未配置 min_match_score 时默认应为 65，实际 %d", p.minScore)
+	}
+}
+
 // 没有槽位且所有歌词源都被关掉时不应发起任何请求，只返回 nil + 解释日志。
 func TestPickLyricNoCandidatesWithoutProviders(t *testing.T) {
 	cfg := map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}

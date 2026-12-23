@@ -216,6 +216,26 @@ func TestDecodeSYLTUTF8(t *testing.T) {
 	}
 }
 
+// SYLT 时间戳格式=1 是 MPEG 帧号，不能直接当毫秒；格式=2 才是毫秒。
+func TestDecodeSYLTMPEGFrameTimestamps(t *testing.T) {
+	build := func(format byte, stamp uint32) []byte {
+		body := []byte{3, 'e', 'n', 'g', format, 1, 0}
+		body = append(body, []byte("line")...)
+		body = append(body, 0)
+		var ts [4]byte
+		binary.BigEndian.PutUint32(ts[:], stamp)
+		return append(body, ts[:]...)
+	}
+	// 1000 帧 × 1152 / 44100 ≈ 26.122 秒；若误当毫秒只有 1 秒。
+	got := DecodeSYLT(build(1, 1000))
+	if !strings.Contains(got, "[00:26.12]line") {
+		t.Fatalf("MPEG 帧号换算错误：%q", got)
+	}
+	if got := DecodeSYLT(build(2, 1000)); !strings.Contains(got, "[00:01.00]line") {
+		t.Fatalf("毫秒模式被误换算：%q", got)
+	}
+}
+
 // id3TerminatedText：单字节与双字节终止符都要落在编码单元边界上。
 func TestID3TerminatedText(t *testing.T) {
 	if got, next, ok := id3TerminatedText([]byte{'a', 0, 'b'}, 0, 1); !ok || string(got) != "a" || next != 2 {

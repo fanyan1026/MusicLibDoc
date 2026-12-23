@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -250,6 +251,43 @@ func TestAutoIngestPlaceOnePlacesAndRecords(t *testing.T) {
 	entries := led.List(0, intake.SourceAuto, intake.StatusPlaced)
 	if len(entries) != 1 || entries[0].Src != src || entries[0].Dst != item.Dst {
 		t.Fatalf("账本应记下这条自动入库：%+v", entries)
+	}
+}
+
+// 文件落位成功但账本落盘失败：文件与补扫仍要保留，但不能计成 placed 成功，
+// 必须计入 failed 并带出原因，通知里能看出这次入库没有记账。
+func TestAutoIngestPlaceOneLedgerFailureCounted(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "inbox", "ledgerfail.wav")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTestWAV(src, 1); err != nil {
+		t.Fatal(err)
+	}
+	dstDir := filepath.Join(root, "lib", "歌手", "专辑")
+	item := organize.Item{Src: src, DstDir: dstDir, Dst: filepath.Join(dstDir, "ledgerfail.wav"), DstName: "ledgerfail.wav"}
+
+	ledDir := t.TempDir()
+	led, err := intake.Open(ledDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 把 intake.json 占成目录，AtomicWrite 的 rename 会稳定失败（跨平台）。
+	if err := os.Mkdir(filepath.Join(ledDir, "intake.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &autoIngestRun{led: led, res: &organize.CollectResult{Root: root}, deleteSource: false}
+	r.placeOne(item)
+
+	if _, err := os.Stat(item.Dst); err != nil {
+		t.Fatalf("文件本身仍应落位：%v", err)
+	}
+	if !r.rescanDirs[filepath.Clean(dstDir)] {
+		t.Fatalf("落位目录仍应登记补扫：%v", r.rescanDirs)
+	}
+	if r.placed != 0 || r.failed != 1 || r.newFailed != 1 || !strings.Contains(r.firstFail, "写入入库记录失败") {
+		t.Fatalf("账本失败应计失败而非成功：placed=%d failed=%d newFailed=%d 原因=%q", r.placed, r.failed, r.newFailed, r.firstFail)
 	}
 }
 

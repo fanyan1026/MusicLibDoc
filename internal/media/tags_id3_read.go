@@ -257,7 +257,7 @@ func parseID3v1(data []byte, info *AudioInfo) {
 		return
 	}
 	field := func(b []byte) string {
-		return strings.TrimSpace(DecodePayload(0, b))
+		return decodeID3v1Text(b)
 	}
 	if info.Title == "" {
 		info.Title = field(tag[3:33])
@@ -312,6 +312,45 @@ func ParseID3WithHeader(body []byte, ver byte, flags byte, info *AudioInfo) {
 	parseID3Frames(body, ver, tagUnsync, info)
 }
 
+// id3v24FrameSize 解析 ID3v2.4 帧体长度。规范是 Syncsafe 7-bit，但不少
+// 老写入器直接写普通大端 32 位长度；当 Syncsafe 解出的边界落点不像下一个
+// 帧头（或已越界），而普通大端长度能落到合法帧边界时回退按大端读。
+func id3v24FrameSize(body []byte, pos int) int {
+	syncSize := Syncsafe(body[pos+4 : pos+8])
+	bigSize := int(binary.BigEndian.Uint32(body[pos+4 : pos+8]))
+	if syncSize == bigSize {
+		return syncSize
+	}
+	endSync := pos + 10 + syncSize
+	endBig := pos + 10 + bigSize
+	syncOK := syncSize > 0 && endSync <= len(body)
+	bigOK := bigSize > 0 && endBig <= len(body)
+	if bigOK && (!syncOK || (!frameBoundaryOK(body, endSync) && frameBoundaryOK(body, endBig))) {
+		return bigSize
+	}
+	return syncSize
+}
+
+// frameBoundaryOK 粗略判断该偏移像不像帧边界：文件尾、零填充或 4 字节大写帧 ID。
+func frameBoundaryOK(body []byte, pos int) bool {
+	if pos == len(body) {
+		return true
+	}
+	if pos < 0 || pos+4 > len(body) {
+		return false
+	}
+	b := body[pos : pos+4]
+	if b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0 {
+		return true
+	}
+	for _, c := range b {
+		if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
 // hasComment 判断注释里是否已经有这个键（不区分大小写）。
 func hasComment(info *AudioInfo, key string) bool {
 	for _, c := range info.Comments {
@@ -331,7 +370,7 @@ func parseID3Frames(body []byte, ver byte, tagUnsync bool, info *AudioInfo) {
 		}
 		var size int
 		if ver >= 4 {
-			size = Syncsafe(body[pos+4 : pos+8])
+			size = id3v24FrameSize(body, pos)
 		} else {
 			size = int(binary.BigEndian.Uint32(body[pos+4 : pos+8]))
 		}

@@ -6,6 +6,8 @@ import (
 	"math"
 	"regexp"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 var creditsRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(作词|作曲|编曲|制作人|监制|出品|演唱|和声|吉他|贝斯|鼓|混音|母带|录音|词曲|词|曲|翻译|校对|策划|统筹|发行|版权|人声|器乐|编配|助理|制作|后期|原唱|翻唱|来源|整理)\s*[:：]`)
@@ -439,7 +441,7 @@ func renderParsed(p Parsed) string {
 	return joinLRCLines(append(head, lines...), p.EOL)
 }
 func NormLine(text string) string {
-	return strings.ToLower(normLineRe.ReplaceAllString(text, ""))
+	return strings.ToLower(normLineRe.ReplaceAllString(norm.NFC.String(text), ""))
 }
 func DuplicateLines(entries []Entry, tol float64) []Entry {
 	var out []Entry

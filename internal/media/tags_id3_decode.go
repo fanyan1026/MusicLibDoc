@@ -118,6 +118,9 @@ func id3TerminatedText(data []byte, start, unit int) ([]byte, int, bool) {
 }
 
 // DecodeSYLT 把同步歌词还原成普通 LRC 文本，便于统一比较。
+// 时间戳格式字节（body[4]）为 1 时存的是 MPEG 帧号而不是毫秒，按 44.1kHz
+// 标准帧长换算；2 或未知值按毫秒处理（历史行为）。标签解析发生在读音频帧之
+// 前，拿不到采样率，只能用最常见的 44.1kHz 估算。
 func DecodeSYLT(body []byte) string {
 	if len(body) < 6 {
 		return ""
@@ -127,6 +130,7 @@ func DecodeSYLT(body []byte) string {
 	if enc == 1 || enc == 2 {
 		unit = 2
 	}
+	tsFormat := body[4]
 	payload := body[6:]
 	_, pos, ok := id3TerminatedText(payload, 0, unit) // content descriptor 不属于歌词行。
 	if !ok {
@@ -139,8 +143,13 @@ func DecodeSYLT(body []byte) string {
 			break
 		}
 		text := DecodeTextFrame(append([]byte{enc}, raw...))
-		ms := int(binary.BigEndian.Uint32(payload[next : next+4]))
-		lines = append(lines, fmt.Sprintf("[%s]%s", core.FmtTime(float64(ms)/1000.0), text))
+		stamp := binary.BigEndian.Uint32(payload[next : next+4])
+		sec := float64(stamp) / 1000.0
+		if tsFormat == 1 {
+			// MPEG 帧号：44.1kHz MPEG1 Layer III 每帧 1152 个采样。
+			sec = float64(stamp) * 1152.0 / 44100.0
+		}
+		lines = append(lines, fmt.Sprintf("[%s]%s", core.FmtTime(sec), text))
 		pos = next + 4
 	}
 	return strings.Join(lines, "\n")

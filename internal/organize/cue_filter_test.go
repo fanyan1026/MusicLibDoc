@@ -42,3 +42,33 @@ func TestDropCueWholeTracksNoCue(t *testing.T) {
 		t.Fatalf("没有 cue 时不该动任何文件：跳过 %d，保留 %v", skipped, got)
 	}
 }
+
+// 待整理目录里的软链 .cue 不应被解析，否则库外 cue 文件可以影响整轨跳过判断。
+func TestDropCueWholeTracksSkipsSymlinkCue(t *testing.T) {
+	base := t.TempDir()
+	inbox := filepath.Join(base, "inbox")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	whole := filepath.Join(inbox, "whole.flac")
+	if err := os.WriteFile(whole, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cueText := "FILE \"whole.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"a\"\nINDEX 01 00:00:00\n"
+	externalCue := filepath.Join(outside, "album.cue")
+	if err := os.WriteFile(externalCue, []byte(cueText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(externalCue, filepath.Join(inbox, "album.cue")); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+
+	got, skipped := dropCueWholeTracks([]string{whole})
+	if skipped != 0 || len(got) != 1 || got[0] != whole {
+		t.Fatalf("软链 cue 不应影响整轨过滤：跳过 %d，保留 %v", skipped, got)
+	}
+}

@@ -162,6 +162,9 @@ func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "full") {
+		return
+	}
 	full, _ := body["full"].(bool)
 	if s.manager().ActiveByKind("scan") != nil || s.manager().ActiveByKind("auto") != nil {
 		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
@@ -178,6 +181,9 @@ func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
+		return
+	}
+	if !requireBoolFields(w, body, "overwrite", "force", "zh_convert", "dry_run", "fill_meta") {
 		return
 	}
 	title := core.Str(body["title"])
@@ -216,6 +222,9 @@ func fixRequestFromBody(body RequestBody) jobs.FixRequest {
 func (s *Server) handleFixQuick(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
+		return
+	}
+	if !requireBoolFields(w, body, "dry_run", "zh_convert", "fill_meta") {
 		return
 	}
 	req := quickFixRequestFromBody(body)
@@ -285,6 +294,9 @@ func bodyBoolPtr(v interface{}) *bool {
 func (s *Server) handleAuto(w http.ResponseWriter, r *http.Request) {
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
+		return
+	}
+	if !requireBoolFields(w, body, "full", "dry_run", "download", "local_fix", "tag_fix", "album_match", "instrumental", "zh_convert", "fill_meta") {
 		return
 	}
 	title := core.Str(body["title"])
@@ -442,6 +454,9 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "dry_run", "overwrite", "force_manual", "zh_convert", "fill_meta") {
+		return
+	}
 	title := core.Str(body["title"])
 	if title == "" {
 		title = "匹配歌词"
@@ -477,4 +492,21 @@ func downloadRequestFromBody(body RequestBody) jobs.DownloadRequest {
 func bodyBool(v interface{}) bool {
 	b, _ := v.(bool)
 	return b
+}
+
+// requireBoolFields 校验请求体里的可选布尔字段：缺省允许，但一旦出现就必须
+// 是 JSON 布尔值。以前 lenient 的 `v.(bool)` 会把 "true"/1 静默当成 false，
+// 可能把 dry_run=true 变成真实写盘，或把覆盖/强制选项悄悄关掉。
+func requireBoolFields(w http.ResponseWriter, body RequestBody, fields ...string) bool {
+	for _, field := range fields {
+		v, ok := body[field]
+		if !ok {
+			continue
+		}
+		if _, isBool := v.(bool); !isBool {
+			WriteErrC(w, 400, "invalid_bool_field", "字段 "+field+" 必须是布尔值", model.NoteParams{"field": field})
+			return false
+		}
+	}
+	return true
 }

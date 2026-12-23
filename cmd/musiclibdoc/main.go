@@ -72,13 +72,7 @@ func main() {
 	}
 	startBackgroundGC()
 
-	if !applyMusicDirFlags(o.addMusic, o.setMusic, o.serve) {
-		return
-	}
-	if !applyAdminFlags(o.username, o.adminPass, o.serve) {
-		return
-	}
-	if !applyResetAuth(o.resetAuth, o.resetSet, o.serve) {
+	if !applyCLIActions(o) {
 		return
 	}
 

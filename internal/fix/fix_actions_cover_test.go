@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -64,6 +65,42 @@ func TestActConvertEncodingRewritesGBK(t *testing.T) {
 	}
 	if !strings.EqualFold(enc, "utf-8") || !strings.Contains(text, "中文测试歌") {
 		t.Fatalf("转码结果不对：enc=%q text=%q", enc, text)
+	}
+}
+
+func TestActConvertEncodingUTF16NoBOMAndRefusesBrokenDecode(t *testing.T) {
+	dir := fixTempDir(t)
+	text := "[ti:标题]\n[00:01.00]你好世界\n"
+	rawLE := []byte{}
+	for _, u := range utf16.Encode([]rune(text)) {
+		rawLE = append(rawLE, byte(u), byte(u>>8))
+	}
+	p := writeLrcFile(t, dir, "utf16le.lrc", rawLE)
+	track := Obj{"lrc_path": p}
+	msg, err := ActConvertEncoding(track, Obj{}, false)
+	if err != nil || !strings.Contains(msg, "→ UTF-8") {
+		t.Fatalf("无 BOM UTF-16 应能转为 UTF-8：msg=%q err=%v", msg, err)
+	}
+	got, enc, err := ReadLrcText(p)
+	if err != nil || !strings.EqualFold(enc, "utf-8") || !strings.Contains(got, "[00:01.00]你好世界") {
+		t.Fatalf("UTF-16 转码后正文错误：enc=%q text=%q err=%v", enc, got, err)
+	}
+
+	// 解码出现替换符（孤立代理项）或 NUL 时必须拒绝写回，原文一个字节都不能动。
+	badSurrogate := []byte{0xff, 0xfe, 0x00, 0xd8, 0x41, 0x00}
+	pBad := writeLrcFile(t, dir, "bad.lrc", badSurrogate)
+	if _, err := ActConvertEncoding(Obj{"lrc_path": pBad}, Obj{}, false); err == nil || !strings.Contains(err.Error(), "拒绝写回") {
+		t.Fatalf("含替换符的解码结果应拒绝写回：%v", err)
+	}
+	after, _ := os.ReadFile(pBad)
+	if string(after) != string(badSurrogate) {
+		t.Fatal("拒绝写回时不应改动原文件")
+	}
+
+	badNUL := []byte{0xff, 0xfe, 0x00, 0x00, 0x41, 0x00}
+	pNUL := writeLrcFile(t, dir, "nul.lrc", badNUL)
+	if _, err := ActConvertEncoding(Obj{"lrc_path": pNUL}, Obj{}, false); err == nil || !strings.Contains(err.Error(), "拒绝写回") {
+		t.Fatalf("含 NUL 的解码结果应拒绝写回：%v", err)
 	}
 }
 

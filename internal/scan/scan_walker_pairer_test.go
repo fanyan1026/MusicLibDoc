@@ -91,6 +91,16 @@ func TestPairerSingleAudioLeftoverLrc(t *testing.T) {
 	}
 }
 
+func TestPairerMatchesNFDAndNFCFilenames(t *testing.T) {
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "Caf\u00e9.flac") // NFC
+	lrc := filepath.Join(dir, "Cafe\u0301.lrc")   // NFD
+	p := pairer{}.Pair([]string{audio}, []string{lrc})
+	if p.LrcByAudio[audio] != lrc {
+		t.Fatalf("NFC/NFD 文件名不同规范化形式也应配对：%v", p.LrcByAudio)
+	}
+}
+
 func TestPairerDoesNotReuseOneLrc(t *testing.T) {
 	dir := t.TempDir()
 	a1 := filepath.Join(dir, "a.flac")

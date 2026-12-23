@@ -118,7 +118,22 @@ func intakeRevertRoots(e intake.Entry) (string, []string, *IntakeError) {
 		return "", nil, &IntakeError{Status: 400, Code: "intake_source_outside_roots",
 			Msg: "这条记录的源路径不在待整理目录或音乐目录内，已拒绝撤销"}
 	}
+	if !store.SafeInside(e.Dst, intakeLibraryRoots(cfg)) {
+		return "", nil, &IntakeError{Status: 400, Code: "intake_target_outside_roots",
+			Msg: "这条记录的库内目标路径不在音乐目录内，已拒绝撤销"}
+	}
 	return root, allowed, nil
+}
+
+// intakeLibraryRoots 返回入库账本 Dst 允许落入的目录：目标音乐库根 + 所有音乐目录。
+// 账本里的 Dst 会被撤销、改路径和改标签直接读写，不能只信账本里的字符串。
+func intakeLibraryRoots(cfg map[string]any) []string {
+	org, _ := cfg["organize"].(map[string]any)
+	dirs := make([]string, 0, 1+len(store.MusicDirs(cfg)))
+	if root := strings.TrimSpace(core.Str(org["root"])); root != "" {
+		dirs = append(dirs, root)
+	}
+	return append(dirs, store.MusicDirs(cfg)...)
 }
 
 func ForgetIntake(id string) *IntakeError {
@@ -196,9 +211,13 @@ func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
 	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
 		return IntakeMoveResult{}, &IntakeError{Status: 409, Code: "intake_record_revoked", Msg: "这条记录已撤销或已忽略，不能再改路径"}
 	}
-	root, fail := intakeMoveRoot()
+	root, libraryRoots, fail := intakeMoveRoots()
 	if fail != nil {
 		return IntakeMoveResult{}, fail
+	}
+	if !store.SafeInside(e.Dst, libraryRoots) {
+		return IntakeMoveResult{}, &IntakeError{Status: 400, Code: "intake_target_outside_roots",
+			Msg: "这条记录的库内路径不在音乐目录内，已拒绝改路径"}
 	}
 	dst, fail = intakeMoveDst(e, root, dst)
 	if fail != nil {
@@ -227,14 +246,14 @@ func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
 	return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out), Sidecars: len(sidecars), Placed: true, NeedScan: true}, nil
 }
 
-func intakeMoveRoot() (string, *IntakeError) {
+func intakeMoveRoots() (string, []string, *IntakeError) {
 	cfg := store.LoadConfig()
 	org, _ := cfg["organize"].(map[string]any)
 	root := strings.TrimSpace(core.Str(org["root"]))
 	if root == "" || !store.ValidMusicDir(root) {
-		return "", &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法改路径"}
+		return "", nil, &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法改路径"}
 	}
-	return root, nil
+	return root, intakeLibraryRoots(cfg), nil
 }
 
 func intakeMoveDst(e intake.Entry, root, dst string) (string, *IntakeError) {

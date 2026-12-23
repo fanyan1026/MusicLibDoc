@@ -183,14 +183,28 @@ func kuwoLyricEx(cfg Obj, songID string) (string, error) {
 			} `json:"lrclist"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(body, &res) != nil {
+	if err := json.Unmarshal(body, &res); err != nil {
+		diagDetail(cfg, LabelKuwo, "响应不是合法 JSON："+err.Error())
+		return "", nil
+	}
+	if res.Status != 200 && res.Status != 0 {
+		switch res.Status {
+		case 301:
+			diagDetail(cfg, LabelKuwo, "业务状态 301（平台无版权或 VIP 限制）")
+		default:
+			diagDetail(cfg, LabelKuwo, fmt.Sprintf("业务状态 %d（疑似风控或坏响应）", res.Status))
+		}
 		return "", nil
 	}
 	if res.Data == nil || len(res.Data.LrcList) == 0 {
-		// status 301「音乐查询失败」= 版权/VIP 限制，平台没有这份歌词。
+		// status 200 但无歌词行：平台确实没有可返回的歌词。
 		return "", nil
 	}
-	return kuwoLRC(res.Data.LrcList), nil
+	if lrc := kuwoLRC(res.Data.LrcList); lrc != "" {
+		return lrc, nil
+	}
+	diagDetail(cfg, LabelKuwo, "歌词行解析结果为空")
+	return "", nil
 }
 
 // kuwoSource 只有检索与歌词：无 Cookie（CookieKey 留空，设置页不会为它显示登录态）、

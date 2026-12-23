@@ -216,6 +216,9 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireBoolFields(w, body, "dry_run") {
+		return
+	}
 	id := core.Str(body["id"])
 	text := core.Str(body["text"])
 	dryRun := true
@@ -316,6 +319,10 @@ func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	offsetMS := int(offsetValue)
+	if offsetMS == 0 {
+		WriteErrC(w, 400, "lyrics_offset_no_change", "偏移量为 0，歌词未改动", nil)
+		return
+	}
 	unlock := store.LockPath(target)
 	defer unlock()
 	raw, err := os.ReadFile(target) // #nosec G304 G703 -- 前面 TrackLrcPathOK(rec) 已校验歌词路径在授权音乐目录内

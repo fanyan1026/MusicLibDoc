@@ -17,19 +17,19 @@ func TestFoldLRCOffsetWritesIntoTimestamps(t *testing.T) {
 	if strings.Contains(strings.ToLower(out), "[offset:") {
 		t.Fatalf("偏移折进时间戳后不应再保留 offset 标签：%q", out)
 	}
-	if !strings.Contains(out, "[00:00.50]第一句") || !strings.Contains(out, "[00:01.50]第二句") {
-		t.Fatalf("偏移应写入每行时间戳：%q", out)
+	if !strings.Contains(out, "[00:00.60]第一句") || !strings.Contains(out, "[00:01.60]第二句") {
+		t.Fatalf("已有 offset 应和本次增量一起折进每行时间戳：%q", out)
 	}
 	parsed := core.ParseText(out)
-	if len(parsed.Entries) != 2 || parsed.Entries[0].Start != 0.5 || parsed.Entries[1].Start != 1.5 {
+	if len(parsed.Entries) != 2 || parsed.Entries[0].Start != 0.6 || parsed.Entries[1].Start != 1.6 {
 		t.Fatalf("负偏移应让歌词提前：%+v", parsed.Entries)
 	}
 	cleared := core.FoldLRCOffset(out, 0)
 	if strings.Contains(strings.ToLower(cleared), "[offset:") {
 		t.Fatalf("偏移归零不应重新插入 offset：%q", cleared)
 	}
-	if got := core.ParseText(cleared).Entries[0].Start; got != 0.5 {
-		t.Fatalf("归零后首行时间 = %v，应为 0.5", got)
+	if got := core.ParseText(cleared).Entries[0].Start; got != 0.6 {
+		t.Fatalf("归零后首行时间 = %v，应为 0.6", got)
 	}
 }
 

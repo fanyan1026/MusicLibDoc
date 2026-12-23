@@ -82,6 +82,16 @@ func albumSongsMeta(cfg map[string]any, source, albumID string) []interface{} {
 	return out
 }
 
+// applyCLIActions 顺序执行所有管理动作，最后再决定要不要继续起服务。
+// 不能在前一个动作返回 false 时立刻 return：同时传 --set-music-dirs 和
+// --set-username 且没带 --serve 时，后面的动作会被整个跳过。
+func applyCLIActions(o *cliOptions) bool {
+	keepMusic := applyMusicDirFlags(o.addMusic, o.setMusic, o.serve)
+	keepAdmin := applyAdminFlags(o.username, o.adminPass, o.serve)
+	keepReset := applyResetAuth(o.resetAuth, o.resetSet, o.serve)
+	return keepMusic && keepAdmin && keepReset
+}
+
 // applyMusicDirFlags 处理 --add-music-dir / --set-music-dirs。
 // 返回 false 表示动作已完成且不需要继续起服务。
 func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {

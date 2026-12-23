@@ -63,6 +63,104 @@ func TestSidecarsForNoSidecars(tt *testing.T) {
 	}
 }
 
+// 待整理目录里的软链歌词/封面不能被当成随行文件，否则整理会把库外内容复制进库。
+func TestSidecarsForSkipsSymlinkedSidecars(tt *testing.T) {
+	base := tt.TempDir()
+	inbox := filepath.Join(base, "inbox")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	audio := filepath.Join(inbox, "song.flac")
+	if err := os.WriteFile(audio, []byte("x"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	secretLrc := filepath.Join(outside, "secret.lrc")
+	secretCover := filepath.Join(outside, "secret.jpg")
+	for _, p := range []string{secretLrc, secretCover} {
+		if err := os.WriteFile(p, []byte("secret"), 0o644); err != nil {
+			tt.Fatal(err)
+		}
+	}
+	if err := os.Symlink(secretLrc, filepath.Join(inbox, "song.lrc")); err != nil {
+		tt.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	if err := os.Symlink(secretCover, filepath.Join(inbox, "cover.jpg")); err != nil {
+		tt.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	// 软链 jpg 被跳过后，应退回同目录里真实的 png 封面。
+	if err := os.WriteFile(filepath.Join(inbox, "cover.png"), []byte("img"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+
+	lyric, cover := SidecarsFor(audio)
+	if lyric != "" {
+		tt.Fatalf("软链歌词不应被选中：%q", lyric)
+	}
+	if filepath.Base(cover) != "cover.png" {
+		tt.Fatalf("软链封面不应被选中，应选真实 cover.png，实际 %q", cover)
+	}
+}
+
+// 手动构造的 Item 直接带软链随行文件时，落位阶段也必须拒绝复制。
+func TestExecuteRejectsSymlinkSidecar(tt *testing.T) {
+	root := tt.TempDir()
+	inbox := filepath.Join(root, "inbox")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	secret := filepath.Join(tt.TempDir(), "secret.lrc")
+	if err := os.WriteFile(secret, []byte("secret"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	it := testItem(root)
+	it.Src = filepath.Join(inbox, "01 - 测试.wav")
+	if err := makeWAV(it.Src, 1); err != nil {
+		tt.Fatal(err)
+	}
+	it.Lyric = filepath.Join(inbox, "01 - 测试.lrc")
+	if err := os.Symlink(secret, it.Lyric); err != nil {
+		tt.Skipf("当前系统不允许创建软链: %v", err)
+	}
+
+	out := ExecuteItem(it, ExecOptions{DeleteSource: true})
+	if out.Status != ExecPlaced {
+		tt.Fatalf("音频应照常落位：%s %s", out.Status, out.Note)
+	}
+	lyricDst := filepath.Join(it.DstDir, "01 - 测试.lrc")
+	if _, err := os.Stat(lyricDst); !os.IsNotExist(err) {
+		tt.Fatalf("软链歌词不应被复制进库：%v", err)
+	}
+	if _, err := os.Stat(secret); err != nil {
+		tt.Fatalf("库外目标不应受影响：%v", err)
+	}
+	if out.Note == "" || !strings.Contains(out.Note, "不是普通文件") {
+		tt.Fatalf("应给出源文件不是普通文件的说明，实际 %q", out.Note)
+	}
+}
+
+func TestCopySidecarRejectsSymlinkSource(tt *testing.T) {
+	dir := tt.TempDir()
+	outside := filepath.Join(dir, "secret.lrc")
+	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	link := filepath.Join(dir, "song.lrc")
+	if err := os.Symlink(outside, link); err != nil {
+		tt.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	dst := filepath.Join(dir, "out", "song.lrc")
+	if err := copySidecar(link, dst); err == nil {
+		tt.Fatal("copySidecar 不应复制软链源")
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		tt.Fatalf("软链目标不应产生输出文件：%v", err)
+	}
+}
+
 func TestSidecarTargetsFollowAudioName(tt *testing.T) {
 	dst := filepath.Join("lib", "华语", "周杰伦", "2005 - 十一月的萧邦", "01 - 夜曲.flac")
 	lyricDst, coverDst := SidecarTargets(dst, "inbox/01 - 夜曲.LRC", "inbox/folder.jpg")

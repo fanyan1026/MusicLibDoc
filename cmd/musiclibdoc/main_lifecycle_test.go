@@ -161,6 +161,22 @@ func TestApplyMusicDirFlagsMergesDedupesAndOverrides(t *testing.T) {
 	}
 }
 
+// 同时传多个管理动作且没带 --serve：前面的动作返回 false 不能把后面的动作跳过。
+func TestApplyCLIActionsRunsAllActionsBeforeStopping(t *testing.T) {
+	withDataDir(t)
+	o := &cliOptions{setMusic: `D:\CLILib`, username: "engineer", serve: false}
+	if applyCLIActions(o) {
+		t.Fatal("管理动作完成且未带 --serve 时应返回 false，不再起服务")
+	}
+	cfg := store.LoadConfig()
+	if dirs := store.MusicDirs(cfg); len(dirs) != 1 || dirs[0] != `D:\CLILib` {
+		t.Fatalf("音乐目录动作被跳过：%v", dirs)
+	}
+	if got := core.CfgStr(cfg, "username"); got != "engineer" {
+		t.Fatalf("管理员账号动作被跳过：%q", got)
+	}
+}
+
 func TestApplyAdminFlagsSetsUserAndPassword(t *testing.T) {
 	withDataDir(t)
 	if ok := applyAdminFlags("", "", false); !ok {

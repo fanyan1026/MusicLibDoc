@@ -14,6 +14,7 @@ package provider
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -118,7 +119,12 @@ func kugouLyricCandidates(cfg Obj, hash string) []kugouCandidate {
 		Status     int              `json:"status"`
 		Candidates []kugouCandidate `json:"candidates"`
 	}
-	if json.Unmarshal(body, &res) != nil || res.Status != 200 {
+	if err := json.Unmarshal(body, &res); err != nil {
+		diagDetail(cfg, LabelKugou, "歌词候选响应不是合法 JSON："+err.Error())
+		return nil
+	}
+	if res.Status != 200 {
+		diagDetail(cfg, LabelKugou, fmt.Sprintf("歌词候选业务状态 %d（疑似风控或坏响应）", res.Status))
 		return nil
 	}
 	out := make([]kugouCandidate, 0, len(res.Candidates))
@@ -233,10 +239,23 @@ func kugouLyricEx(cfg Obj, songID string) (string, error) {
 		Status  int    `json:"status"`
 		Content string `json:"content"`
 	}
-	if json.Unmarshal(body, &res) != nil || res.Status != 200 || res.Content == "" {
+	if err := json.Unmarshal(body, &res); err != nil {
+		diagDetail(cfg, LabelKugou, "歌词响应不是合法 JSON："+err.Error())
 		return "", nil
 	}
-	return kugouLRC(res.Content), nil
+	if res.Status != 200 {
+		diagDetail(cfg, LabelKugou, fmt.Sprintf("歌词业务状态 %d（疑似风控或坏响应）", res.Status))
+		return "", nil
+	}
+	if res.Content == "" {
+		diagDetail(cfg, LabelKugou, "歌词业务状态 200 但 content 为空")
+		return "", nil
+	}
+	if lrc := kugouLRC(res.Content); lrc != "" {
+		return lrc, nil
+	}
+	diagDetail(cfg, LabelKugou, "歌词内容 base64 或正文解析为空")
+	return "", nil
 }
 
 // kugouSource 只有检索与歌词：无 Cookie、无专辑详情、无封面接口。

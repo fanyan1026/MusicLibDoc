@@ -6,7 +6,10 @@ package provider
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func withKuwoEndpoints(t *testing.T, base string) {
@@ -81,5 +84,20 @@ func TestKuwoLyricLRCAndVIP(t *testing.T) {
 	if got := searchKuwo(cfg, Obj{"title": "童话"}, 3); got != nil {
 		t.Fatalf("关闭平台后检索应为空：%+v", got)
 	}
+}
 
+func TestKuwoLyricBusinessStatusRecordedInDiag(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":301,"data":null,"msg":"音乐查询失败"}`))
+	}))
+	defer srv.Close()
+	withKuwoEndpoints(t, srv.URL)
+	cfg := Obj{"providers": Obj{"kuwo": true}, "_diag": &searchDiag{}}
+	if got, err := kuwoLyricEx(cfg, "MUSIC_126544"); got != "" || err != nil {
+		t.Fatalf("301 仍应返回空文本 + nil：%q %v", got, err)
+	}
+	errs, items := DiagSnapshotAndClear(cfg)
+	if len(errs) != 1 || !strings.Contains(core.Str(errs[0]), "301") || len(items) != 1 {
+		t.Fatalf("业务 status 301 应记入诊断且区分无版权：errs=%v items=%v", errs, items)
+	}
 }

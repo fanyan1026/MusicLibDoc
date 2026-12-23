@@ -4,11 +4,13 @@ package core
 // 可调区间 = [-firstRaw, duration-lastRaw]：再往前首句落到 0 之前，再往后末句落到
 // 歌尾之后，两种情况都会有歌词永远显示不出来。
 //
-// 写入方式：偏移直接折进每行时间戳，文件里不再保留 [offset:]。原因是车机/简易
-// 播放器大多不认这个标签；保留标签等于让偏移只在支持标签的播放器里生效。
+// 写入方式：把文件现有的 [offset:] 与本次增量一起折进每行时间戳，文件里不再
+// 保留 [offset:]。原因是车机/简易播放器大多不认这个标签；保留标签等于让偏移
+// 只在支持标签的播放器里生效，或让后续一次偏移被重复计算。
 
 import (
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -18,6 +20,24 @@ const offsetSlackSec = 0.5
 
 // maxOffsetMS 与 /api/lrc/offset 的入参上限一致，时长未知时用它当上界。
 const maxOffsetMS = 3600000
+
+// LrcOffsetMS 返回文本中 [offset:] 标签的毫秒值（无效或缺失视为 0）。
+// 与 ParseText 保持一致：同名标签后出现的覆盖前面。
+func LrcOffsetMS(text string) int {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	off := 0
+	for _, ln := range strings.Split(text, "\n") {
+		if m := MetaTagRe.FindStringSubmatch(strings.TrimSpace(ln)); len(m) > 0 && strings.EqualFold(m[1], "offset") {
+			if v, err := strconv.Atoi(strings.TrimSpace(m[2])); err == nil {
+				off = v
+			} else {
+				off = 0 // 与 ParseText 一致：后出现的非法 offset 覆盖前面的值
+			}
+		}
+	}
+	return off
+}
 
 // RawTimeRange 返回全部时间标签的原始（未折算 [offset]）首末时间。
 func RawTimeRange(text string) (first, last float64, ok bool) {
@@ -39,6 +59,17 @@ func RawTimeRange(text string) (first, last float64, ok bool) {
 		}
 	}
 	return first, last, ok
+}
+
+// EffectiveTimeRange 返回播放器实际生效的首末时间（已折算 [offset:]），
+// 与 ParseText 的 FirstStart/LastStart 一致。可调区间与越界判断必须用它，
+// 否则文件带 [offset:500] 时按 raw 算区间会与用户看到的进度错位。
+func EffectiveTimeRange(text string) (first, last float64, ok bool) {
+	p := ParseText(text)
+	if !p.HasTimeline {
+		return 0, 0, false
+	}
+	return p.FirstStart, p.LastStart, true
 }
 
 // OffsetRange 返回整体偏移的可调区间（毫秒）。upperKnown=false 表示时长未知，
@@ -65,8 +96,10 @@ func OffsetFeasible(first, last, duration float64, offsetMS int) (loMS, hiMS int
 	return loMS, hiMS, upperKnown, true
 }
 
-// FoldLRCOffset 把整体偏移折进每一行时间戳，并删除 [offset:] 行。
+// FoldLRCOffset 把文件现有 [offset:] 加上本次增量一起折进每一行时间戳，
+// 并删除 [offset:] 行。offsetMS 是「相对当前生效时间的增量」，不是绝对目标值。
 func FoldLRCOffset(text string, offsetMS int) string {
+	totalMS := LrcOffsetMS(text) + offsetMS
 	eol := detectEOL(text)
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
@@ -76,7 +109,7 @@ func FoldLRCOffset(text string, offsetMS int) string {
 		if m := MetaTagRe.FindStringSubmatch(strings.TrimSpace(ln)); len(m) > 0 && strings.EqualFold(m[1], "offset") {
 			continue
 		}
-		out = append(out, shiftTimeTags(ln, offsetMS))
+		out = append(out, shiftTimeTags(ln, totalMS))
 	}
 	// 统一在 LF 上做控制符清理，最后还原源文件的换行风格。
 	return strings.ReplaceAll(NormalizeText(strings.Join(out, "\n")), "\n", eol)

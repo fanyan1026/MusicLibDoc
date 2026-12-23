@@ -49,10 +49,32 @@ func TestFoldLRCOffsetShiftsTagsOnly(t *testing.T) {
 	if strings.Contains(out, "[offset:") {
 		t.Fatalf("offset 行应被删除：%q", out)
 	}
-	for _, want := range []string{"[00:00.50][00:01.50]合唱", "第二句 [00:02.00]", "无时间轴的一行", "[ti:标题]"} {
+	for _, want := range []string{"[00:00.60][00:01.60]合唱", "第二句 [00:02.10]", "无时间轴的一行", "[ti:标题]"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("缺少 %q：%q", want, out)
 		}
+	}
+}
+
+func TestEffectiveTimeRangeAndOffsetFold(t *testing.T) {
+	text := "[offset:500]\n[00:01.00]第一句\n[00:03.00]第二句"
+	first, last, ok := EffectiveTimeRange(text)
+	if !ok || first != 1.5 || last != 3.5 {
+		t.Fatalf("生效首末时间 = %v/%v ok=%v，应为 1.5/3.5", first, last, ok)
+	}
+	if _, _, ok := EffectiveTimeRange("[ti:只有抬头]"); ok {
+		t.Fatal("没有时间轴时不应判定为有时间轴")
+	}
+	if got := LrcOffsetMS(text); got != 500 {
+		t.Fatalf("LrcOffsetMS=%d，应为 500", got)
+	}
+	// 文件已有 +500，再点 +200：总偏移 +700，原始 1.0 的生效时间应从 1.5 变成 1.7。
+	out := FoldLRCOffset(text, 200)
+	if strings.Contains(out, "[offset:") || !strings.Contains(out, "[00:01.70]第一句") || !strings.Contains(out, "[00:03.70]第二句") {
+		t.Fatalf("已有 offset 叠加增量错误：%q", out)
+	}
+	if got := ParseText(out).Entries[0].Start; got != 1.7 {
+		t.Fatalf("折算后首行生效时间=%v，应为 1.7", got)
 	}
 }
 

@@ -19,12 +19,19 @@ func IntakeTagTarget(p string) bool {
 	if clean == "" || clean == "." {
 		return false
 	}
+	roots := intakeLibraryRoots(store.LoadConfig())
+	if !store.SafeInside(clean, roots) {
+		return false
+	}
 	led, err := intake.Default()
 	if err != nil {
 		return false
 	}
 	for _, e := range led.List(0, "", "") {
 		if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+			continue
+		}
+		if !store.SafeInside(e.Dst, roots) {
 			continue
 		}
 		if strings.EqualFold(filepath.Clean(e.Dst), clean) {

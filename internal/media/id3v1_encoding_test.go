@@ -44,3 +44,31 @@ func TestID3v1FieldKeepsASCII(t *testing.T) {
 		t.Fatalf("ASCII 应原样保留并去掉首尾空白：%q", got)
 	}
 }
+
+// 西欧语言不能再按 GB18030 写/读：德文 Ü、法文 é 这类字符在 ID3v1 里
+// 应按单字节 Latin-1 存；中文继续走 GB18030，UTF-8 老标签也能正确读回。
+func TestID3v1Latin1AndUTF8Compatibility(t *testing.T) {
+	for _, text := range []string{"Über alles", "Café", "Björk"} {
+		f := id3v1Field(text)
+		if got := decodeID3v1Text(f[:]); got != text {
+			t.Fatalf("Latin-1 往返 %q → %q（字段 %x）", text, got, f)
+		}
+	}
+	if f := id3v1Field("中文标题"); decodeID3v1Text(f[:]) != "中文标题" {
+		t.Fatalf("GB18030 中文应能读回：%q", decodeID3v1Text(f[:]))
+	}
+	if got := decodeID3v1Text([]byte("Björk 日本語")); got != "Björk 日本語" {
+		t.Fatalf("合法 UTF-8 标签应优先按 UTF-8 读：%q", got)
+	}
+
+	tag := make([]byte, 128)
+	copy(tag[:3], "TAG")
+	copy(tag[3:33], []byte{0xDC, 'b', 'e', 'r'}) // Latin-1 "Über"
+	artist := id3v1Field("周杰伦")
+	copy(tag[33:63], artist[:])
+	info := &AudioInfo{}
+	parseID3v1(tag, info)
+	if info.Title != "Über" || info.Artist != "周杰伦" {
+		t.Fatalf("ID3v1 解码混合编码错误：title=%q artist=%q", info.Title, info.Artist)
+	}
+}

@@ -353,7 +353,11 @@ func dropCueWholeTracks(files []string) ([]string, int) {
 					if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".cue") {
 						continue
 					}
-					sh, err := cue.ParseFile(filepath.Join(dir, e.Name()))
+					cuePath := filepath.Join(dir, e.Name())
+					if !isRegularFileNoFollow(cuePath) {
+						continue
+					}
+					sh, err := cue.ParseFile(cuePath)
 					if err != nil || strings.TrimSpace(sh.File) == "" {
 						continue
 					}

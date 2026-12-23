@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
@@ -47,7 +49,7 @@ func lrcIndexByDir(lrcs []string) (map[string]map[string]string, map[string][]st
 		if perDirLrc[d] == nil {
 			perDirLrc[d] = map[string]string{}
 		}
-		perDirLrc[d][strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))] = p
+		perDirLrc[d][norm.NFC.String(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))] = p
 	}
 	// 目录内 lrc 按键排序后再匹配：同一目录有多份同 key 的 .lrc 时，
 	// 遍历 map 的随机顺序会让两次扫描选中不同的文件，lrc_path 抖动还会
@@ -69,7 +71,8 @@ func pairOneLrc(a string, perDirLrc map[string]map[string]string, dirLrcKeys map
 	d := filepath.Dir(a)
 	stem := strings.TrimSuffix(filepath.Base(a), filepath.Ext(a))
 	lm := perDirLrc[d]
-	if cand, ok := lm[stem]; ok && !usedLrc[cand] {
+	stemNFC := norm.NFC.String(stem)
+	if cand, ok := lm[stemNFC]; ok && !usedLrc[cand] {
 		pair[a] = cand
 		usedLrc[cand] = true
 		return

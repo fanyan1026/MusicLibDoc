@@ -26,6 +26,9 @@ func RevertItem(src, dst, root string, srcDirs []string, expectSize int64) error
 	if !store.SafeInside(src, srcDirs) {
 		return errors.New("记录里的源路径不在待整理目录或音乐目录内，已拒绝撤销")
 	}
+	if !store.SafeInside(dst, srcDirs) {
+		return errors.New("记录里的库内目标路径不在待整理目录或音乐目录内，已拒绝撤销")
+	}
 	st, err := os.Stat(dst)
 	if err != nil {
 		return fmt.Errorf("库里的文件已不存在：%w", err)
