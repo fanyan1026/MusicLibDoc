@@ -188,53 +188,72 @@ func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 	if !AutoScrapeBusy.CompareAndSwap(false, true) {
 		return
 	}
-	go func() {
-		defer AutoScrapeBusy.Store(false)
-		defer store.RecoverLog("自动刮削", nil)
-		ids := []string{}
-		for _, t := range tmap {
-			sig := core.Str(t.Extra["sig"])
-			seen := core.Str(t.Extra["auto_sig"])
-			if seen == sig && seen != "" {
-				continue
-			}
-			if AutoNeedsAction(t) {
-				ids = append(ids, t.ID)
-			}
+	go runWatchAutoScrape(m, cfg, a, tmap)
+}
+
+func collectWatchAutoIDs(tmap []model.Track) []string {
+	ids := []string{}
+	for _, t := range tmap {
+		sig := core.Str(t.Extra["sig"])
+		seen := core.Str(t.Extra["auto_sig"])
+		if seen == sig && seen != "" {
+			continue
 		}
-		if len(ids) == 0 {
-			return
+		if AutoNeedsAction(t) {
+			ids = append(ids, t.ID)
 		}
-		batch := int(core.NumOr(a["max_batch"], 200))
-		if batch < 1 {
-			batch = 1
-		}
-		if len(ids) > batch {
-			ids = ids[:batch]
-		}
-		title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(ids))
-		autoJob := m.StartAuto(AutoRequest{
-			IDs: ids, Download: boolRef(true), LocalFix: boolRef(true),
-			AlbumMatch: boolRef(true), Instrumental: boolRef(true),
-			TagFix: boolRef(store.CfgBool(cfg, "tag_write")), FillMeta: boolRef(true), Title: title,
-			TitleCode: "watch_auto_scrape_job", TitleParams: autoTitleParams(model.NoteParams{"n": len(ids)}),
-		}, title)
-		if autoJob == nil {
-			return
-		}
-		if !waitJob(autoJob, autoScrapeCycleWait) {
-			msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
-			setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
-			return
-		}
-		st := autoJob.GetStatus()
-		if st == "done" {
-			if err := markAutoResult(completedAutoIDs(autoJob, ids)); err != nil {
-				msg := "实时监控刮削结果保存失败：" + err.Error()
-				setAutoScrapeState("error", msg, autoStatePart("auto_watch_result_save_failed", msg, nil))
-				return
-			}
-		}
+	}
+	return ids
+}
+
+func runWatchAutoScrape(m *Manager, cfg map[string]any, a map[string]any, tmap []model.Track) {
+	defer AutoScrapeBusy.Store(false)
+	defer store.RecoverLog("自动刮削", nil)
+	ids := collectWatchAutoIDs(tmap)
+	if len(ids) == 0 {
+		return
+	}
+	batch := int(core.NumOr(a["max_batch"], 200))
+	if batch < 1 {
+		batch = 1
+	}
+	if len(ids) > batch {
+		ids = ids[:batch]
+	}
+	title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(ids))
+	autoJob := m.StartAuto(AutoRequest{
+		IDs: ids, Download: boolRef(true), LocalFix: boolRef(true),
+		AlbumMatch: boolRef(true), Instrumental: boolRef(true),
+		TagFix: boolRef(store.CfgBool(cfg, "tag_write")), FillMeta: boolRef(true), Title: title,
+		TitleCode: "watch_auto_scrape_job", TitleParams: autoTitleParams(model.NoteParams{"n": len(ids)}),
+	}, title)
+	if autoJob == nil {
+		return
+	}
+	if !waitJob(autoJob, autoScrapeCycleWait) {
+		msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
+		setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
+		return
+	}
+	settleWatchAutoScrape(autoJob, ids)
+}
+
+func settleWatchAutoScrape(autoJob *Job, ids []string) {
+	view := autoJob.Snapshot()
+	st := view.Status
+	if st != "done" {
 		setAutoScrapeState(st, "实时监控自动刮削完成")
-	}()
+		return
+	}
+	if saveFailed := autoSaveFailedCount(view); saveFailed > 0 {
+		msg := fmt.Sprintf("实时监控刮削曲库保存失败 %d 首，本轮不记账，下一轮重试", saveFailed)
+		setAutoScrapeState("error", msg, autoStatePart("auto_watch_save_failed", msg, model.NoteParams{"n": saveFailed}))
+		return
+	}
+	if err := markAutoResult(completedAutoIDs(autoJob, ids)); err != nil {
+		msg := "实时监控刮削结果保存失败：" + err.Error()
+		setAutoScrapeState("error", msg, autoStatePart("auto_watch_result_save_failed", msg, nil))
+		return
+	}
+	setAutoScrapeState(st, "实时监控自动刮削完成")
 }

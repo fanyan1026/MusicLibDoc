@@ -149,6 +149,7 @@ type autoIngestRun struct {
 	placed, skipped, failed, newFailed int
 	processed, integrityChecks         int
 	firstFail                          string
+	leaseToken                         uint64
 	// 本轮落位过的目录：结束后登记补扫，否则监控关闭 / 远程挂载时
 	// 「已入库 N 首」只是账本状态，曲库里一首都不会出现。
 	rescanDirs map[string]bool
@@ -165,7 +166,7 @@ func (r *autoIngestRun) run() {
 		return
 	}
 	// 与扫描/手动整理共用槽位：拿到后必须在整轮结束时释放。
-	defer ScanJobBusy.Store(false)
+	defer r.releaseScanSlot()
 	if !r.openLedger() {
 		return
 	}
@@ -204,10 +205,11 @@ func (r *autoIngestRun) prepare() bool {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return false
 	}
+	r.leaseToken = claimScanSlotLeaseOwner("auto-ingest")
 	res, err := organize.Collect(organize.ConfigFrom(r.cfg), organize.DefaultLimit)
 	if err != nil {
 		store.Logf("WARN", "Auto import: failed to read inbox: "+err.Error())
-		ScanJobBusy.Store(false)
+		r.releaseScanSlot()
 		return false
 	}
 	r.res = res
@@ -226,11 +228,24 @@ func (r *autoIngestRun) prepare() bool {
 		// 开着完整性校验却找不到 ffmpeg 时不能放行：宁可原地等配置，
 		// 也不要把可能只写了一半的文件搬进乐库。
 		warnFFmpegMissing("自动入库已暂停：完整性校验开启，但" + ferr.Error())
-		ScanJobBusy.Store(false)
+		r.releaseScanSlot()
 		return false
 	}
 	r.ffmpegPath = p
 	return true
+}
+
+// releaseScanSlot 幂等释放本轮持有的扫描槽位 lease；迟到的旧持有者不能清掉
+// 新任务刚抢到的 ScanJobBusy。
+func (r *autoIngestRun) releaseScanSlot() {
+	if r.leaseToken == 0 {
+		return
+	}
+	token := r.leaseToken
+	r.leaseToken = 0
+	if releaseScanSlotLeaseOwner("auto-ingest", token) {
+		ScanJobBusy.Store(false)
+	}
 }
 
 // openLedger 取入库账本与「已被撤销」集合。账本不可用时不搬任何文件。

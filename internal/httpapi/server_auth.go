@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -140,7 +141,46 @@ func configForViewer(cfg map[string]any) map[string]any {
 		o2["ffmpeg_path"] = ""
 		cp["organize"] = o2
 	}
+	// 自动刮削摘要里保存了底层任务错误原文（可能带数据目录绝对路径），
+	// 访客读配置和 /api/auto-scrape 时都不能原样下发。
+	if a, ok := cp["auto_scrape"].(map[string]any); ok {
+		cp["auto_scrape"] = maskAutoScrapeValue(core.CopyObj(a))
+	}
 	return cp
+}
+
+// maskAutoScrapeValue 递归脱敏自动刮削配置/快照里的自由文本；数字、布尔值原样保留。
+func maskAutoScrapeValue(v interface{}) interface{} {
+	switch x := v.(type) {
+	case string:
+		return maskNoteText(x)
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = maskAutoScrapeValue(e)
+		}
+		return out
+	case model.NoteParams:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = maskAutoScrapeValue(e)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(x))
+		for i, e := range x {
+			out[i] = maskAutoScrapeValue(e)
+		}
+		return out
+	case []string:
+		out := make([]string, len(x))
+		for i, e := range x {
+			out[i] = maskNoteText(e)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 func CurrentSession(r *http.Request) (session, bool) {

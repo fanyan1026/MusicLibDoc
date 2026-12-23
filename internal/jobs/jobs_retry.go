@@ -70,7 +70,10 @@ func (m *Manager) RetryFailedJob(id string) (*Job, error) {
 	if old.Request == nil {
 		return nil, core.NewAppError("job_request_missing", "这个任务没有保存原始参数，无法安全重试", nil)
 	}
-	tracks, albums := failedIDs(old.Summary)
+	// Snapshot 在任务锁内深拷贝 Summary；不能直接读 old.Summary——任务刚置 done、
+	// 收尾阶段 recordSourceStats 仍可能在锁内写同一个 map，并发遍历会触发 fatal。
+	snap := old.Snapshot()
+	tracks, albums := failedIDs(snap.Summary)
 	if old.Kind == "fix" || old.Kind == "download" {
 		if len(tracks) == 0 {
 			return nil, core.NewAppError("job_no_failed_tracks", "这个任务没有可重试的失败曲目", nil)

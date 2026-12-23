@@ -3,6 +3,7 @@ import { useState } from "react";
 import { post } from "../api/client";
 import { useStatus, liveJob, jobPercent } from "../stores/status";
 import { useUi } from "../stores/ui";
+import { useCanWrite } from "../stores/auth";
 
 import { t as __t } from "../i18n";
 
@@ -22,6 +23,7 @@ export function Toasts() {
 
 /** 顶部任务条：只显示当前任务，详情去「任务列表」页。 */
 export function JobBar() {
+  const canWrite = useCanWrite();
   // 读取当前活跃任务；/api/status 的 job 是最近结束的任务，不能反映运行中的扫描。
   const job = useStatus(liveJob);
   const [busy, setBusy] = useState(false);
@@ -32,6 +34,7 @@ export function JobBar() {
   // 正在处理的文件名单独占一行、固定一行高：名字每秒都在换，不能让它把卡片撑高撑矮。
   const note = job.message || job.stage || "";
   const cancel = async () => {
+    if (!canWrite) return;
     setBusy(true);
     try {
       await post(`/api/job/cancel`, { id: job.id });
@@ -48,8 +51,10 @@ export function JobBar() {
         <strong>{__t(job.title || job.kind || "任务")}</strong>
         <span className="spacer" />
         <span className="muted jobbar-count">{__t(count)}</span>
-        <button className="btn tiny" disabled={busy} onClick={cancel}>
-          {__t("取消")}</button>
+        {canWrite ? (
+          <button className="btn tiny" disabled={busy} onClick={cancel}>
+            {__t("取消")}</button>
+        ) : null}
       </div>
       <div className="jobbar-note" title={note}>
         {__t(note)}

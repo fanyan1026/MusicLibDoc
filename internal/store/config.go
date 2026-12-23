@@ -540,6 +540,7 @@ func RestoreConfigBackup(source string) (string, error) {
 	if err := AtomicWriteMode(cfgPath(), string(b), 0o600); err != nil {
 		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
+	resetConfigCache()
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")
 	configSnapshotted.Store(true)

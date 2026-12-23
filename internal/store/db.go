@@ -5,7 +5,9 @@ package store
 // codec 边界出现一次。
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
 
@@ -133,6 +135,11 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 	// 损坏保护下的完整扫描是恢复入口：此时内存曲库可能结构异常或与磁盘不一致，
 	// 显式增量无法保证清掉残留行，必须走一次整库替换，不能只写 ch 里的变化行。
 	if dbCorrupt.Load() && allowCorruptRecovery {
+		// 读取失败（权限/EIO）时原文件仍在盘上，覆盖前先留档；解析损坏的情况
+		// loadDB 已经把原文件改名，BackupCorrupt 返回 ErrNotExist 即视为已留档。
+		if _, berr := activeRepo().BackupCorrupt(); berr != nil && !errors.Is(berr, os.ErrNotExist) {
+			return fmt.Errorf("曲库恢复前无法备份原文件，拒绝覆盖：%w", berr)
+		}
 		if err := saveDBUnlocked(cur, next); err != nil {
 			return err
 		}
@@ -142,9 +149,7 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 		return nil
 	}
 	if ch.Empty() {
-		if allowCorruptRecovery {
-			dbCorrupt.Store(false)
-		}
+		// 没有实际落盘就不能解除损坏保护；否则一次空扫描会放行后续单条写。
 		return nil
 	}
 	if err := saveChangeLocked(ch); err != nil {

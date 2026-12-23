@@ -61,7 +61,11 @@ func walkNode(p string, fn filepath.WalkFunc, visited *[]os.FileInfo, walk func(
 	// /music/Z-真实/Album）在软链名先遍历后，真实目录不能再被扫第二遍，
 	// 否则同一物理文件会产生两条逻辑路径、入库成重复曲目。
 	if walkVisited(info, *visited) {
-		return nil // 软链成环，或同一目录被两个名字链到：不再进第二遍
+		// 不能静默 return nil：未进第二遍的路径（常见是字典序靠后的真实目录，
+		// 或第二个指向同一真实目录的软链别名）在本次结果里没有记录，合并阶段
+		// 会把它当成已删除并把人工标记/核对结论一起清掉。按 skipped 上报，
+		// 让合并阶段保留该路径下的旧记录。
+		return fn(p, info, errDuplicateDirSkipped)
 	}
 	if err := fn(p, info, nil); err != nil {
 		if err == filepath.SkipDir {
@@ -126,6 +130,10 @@ func walkVisited(info os.FileInfo, visited []os.FileInfo) bool {
 // errFileSymlinkSkipped 表示该软链指向文件、不纳入索引。它不是 IO 失败：上报后
 // 计入 skipped，合并阶段据此保留旧记录，而不是把这条路径当成已删除。
 var errFileSymlinkSkipped = errors.New("symlink to file: excluded from index")
+
+// errDuplicateDirSkipped 表示该目录与本次已遍历的另一个目录指向同一真实目录
+// （软链成环或重复别名）。它不是 IO 失败，但必须进 SkippedDirs 保住旧记录。
+var errDuplicateDirSkipped = errors.New("duplicate directory real path: preserved prior records")
 
 // skippedDir 记录遍历中因权限等原因读不了、被跳过的子目录/文件。
 // 单个子目录不可访问不应拖垮整个音乐根目录：直接跳过并把路径和原因写进

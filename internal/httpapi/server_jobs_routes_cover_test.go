@@ -6,12 +6,14 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // waitJobFinished 轮询 /api/job 直到任务收尾，避免把后台任务留给后面的用例。
@@ -277,6 +279,43 @@ func TestAutoScrapeRoutes(t *testing.T) {
 
 	if rec := serveAdmin(t, http.MethodPut, "/api/auto-scrape", ""); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("PUT 应 405，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+}
+
+// 自动刮削摘要里的绝对路径只对管理员可见，只读访客走 GET 时必须脱敏。
+func TestAutoScrapeGetMasksViewerSummary(t *testing.T) {
+	httpapiEnv(t)
+	stubLibrary(t)
+	if err := store.UpdateConfig(func(cfg store.Obj) error {
+		cfg["auto_scrape"] = map[string]any{
+			"enabled":      true,
+			"last_status":  "error",
+			"last_summary": "刮削失败：/vol1/1000/Music/My Album/01.flac 读取失败",
+			"last_run":     123,
+			"max_batch":    200,
+			"last_summary_parts": []any{
+				map[string]any{"code": "auto_failed", "text": "打开 C:\\Music\\Album\\01.flac 失败"},
+			},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	admin := serveAdmin(t, http.MethodGet, "/api/auto-scrape", "")
+	if admin.Code != http.StatusOK || !strings.Contains(admin.Body.String(), "/vol1/1000") {
+		t.Fatalf("管理员应看到完整摘要：%d %s", admin.Code, admin.Body.String())
+	}
+	viewer := viewerGet(t, "/api/auto-scrape")
+	if viewer.Code != http.StatusOK {
+		t.Fatalf("只读访客 GET 应 200，实际 %d：%s", viewer.Code, viewer.Body.String())
+	}
+	body := viewer.Body.String()
+	if strings.Contains(body, "/vol1") || strings.Contains(body, `C:\\Music`) || strings.Contains(body, "My Album") {
+		t.Fatalf("访客摘要仍泄漏绝对路径：%s", body)
+	}
+	if !strings.Contains(body, "01.flac") {
+		t.Fatalf("脱敏应保留文件名：%s", body)
 	}
 }
 

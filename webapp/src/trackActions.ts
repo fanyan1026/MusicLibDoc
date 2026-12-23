@@ -159,8 +159,9 @@ export function trackMenuItems(
   // 同步动作（人工标记）自己会刷新。这里提交后不再立刻 reload 旧数据。
   const wrap = (fn: () => Promise<void>) => () => void fn();
   const lyric = hasLyric(t);
-  // 只读访客不展示任何写盘/改标签/标记入口；后端 RequireWrite/ViewerReadOnly 仍兜底拦截。
-  if (useAuth.getState().viewer) {
+  // 只读访客/权限未知时不展示任何写盘/改标签/标记入口；后端 RequireWrite 仍兜底。
+  // 调用方（如专辑页）订阅 auth 状态，health 晚到时会重渲染并重新计算菜单。
+  if (!useAuth.getState().canWrite()) {
     return [
       ...(opts.onPreviewLyric
         ? [{ label: "预览歌词", onSelect: opts.onPreviewLyric, hint: "只读：看歌词原文、编码与是否需要转码" }]

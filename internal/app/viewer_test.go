@@ -185,6 +185,36 @@ func TestTrackForViewerMasksNestedIssueExtra(t *testing.T) {
 	}
 }
 
+func TestTrackForViewerMasksUnknownExtraFields(t *testing.T) {
+	track := map[string]any{
+		"name":  "AC/DC",
+		"title": "Back in Black / AC/DC",
+		"fixed_actions": []interface{}{
+			"已处理 /vol1/1000/My Music/Album/01.flac",
+			`C:\Music\Album\01.lrc`,
+		},
+		"plugin_info": map[string]any{
+			"backup": "/data/music/a/01.flac",
+			"note":   "keep me",
+		},
+	}
+	got := TrackForViewer(model.TrackFromObj(track))
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("序列化视图失败：%v", err)
+	}
+	text := string(b)
+	if strings.Contains(text, "/vol1") || strings.Contains(text, `/data/music`) || strings.Contains(text, `C:\\Music`) {
+		t.Fatalf("未知/插件字段里的绝对路径没被脱敏：%s", text)
+	}
+	if !strings.Contains(text, "01.flac") || !strings.Contains(text, "keep me") {
+		t.Fatalf("脱敏应保留文件名和非路径内容：%s", text)
+	}
+	if !strings.Contains(text, "AC/DC") || !strings.Contains(text, "Back in Black / AC/DC") {
+		t.Fatalf("标题里的正常斜杠不应被当成路径脱敏：%s", text)
+	}
+}
+
 func TestTrackForViewerMasksLrcWriteError(t *testing.T) {
 	track := map[string]any{
 		"name":            "纯音乐",

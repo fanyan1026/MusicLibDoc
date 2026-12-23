@@ -240,6 +240,15 @@ func maskViewerNoteText(r *http.Request, text string, hints ...string) string {
 	if text == "" || !GatewayViewer(r) {
 		return text
 	}
+	return maskNoteText(text, hints...)
+}
+
+// maskNoteText 是纯粹的路径脱敏：把自由文本里的绝对路径收成文件名。
+// 供没有请求上下文的配置投影（如 configForViewer 的自动刮削摘要）复用。
+func maskNoteText(text string, hints ...string) string {
+	if text == "" {
+		return text
+	}
 	// 先用占位符摘掉 URL 再脱敏，最后还原：否则 `https://host/a/b` 会被当成绝对路径
 	// 收成 `b`，备注原文就被破坏了。
 	var urls []string

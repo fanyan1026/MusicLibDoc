@@ -87,6 +87,13 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		body = b
 	}
 	cfg := organizeCfg(body)
+	// 目录边界通过后先按当前使用用户做 ACL，再枚举「待整理」目录：只读访客
+	// 无权时不应触发 Collect 的磁盘遍历、标签读取或规划计算。
+	inboxPreview := organize.ConfigFrom(cfg).Inbox
+	if inboxPreview != "" && !aclAllows(r, inboxPreview) {
+		WriteErrC(w, 403, "organize_dir_access_denied", "当前用户无权访问待整理目录", nil)
+		return
+	}
 	res, err := organize.Collect(organize.ConfigFrom(cfg), organize.DefaultLimit)
 	if err != nil {
 		if errors.Is(err, organize.ErrBadConfig) {
@@ -101,14 +108,6 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), model.NoteParams{"dir": inbox, "detail": err.Error()})
-		return
-	}
-
-	// 目录边界通过后再按当前使用用户做 ACL：只读访客对「待整理」目录无权时，
-	// 不应枚举其中的文件名、标签或规划结果。
-	inboxPreview := organize.ConfigFrom(cfg).Inbox
-	if inboxPreview != "" && !aclAllows(r, inboxPreview) {
-		WriteErrC(w, 403, "organize_dir_access_denied", "当前用户无权访问待整理目录", nil)
 		return
 	}
 

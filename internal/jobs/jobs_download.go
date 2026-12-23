@@ -81,7 +81,9 @@ func (m *Manager) StartDownload(req DownloadRequest, title string) *Job {
 		defer doneCfg()
 		cfg["bi"] = d.lyricOpt.Bi
 		d.cfg = cfg
-		d.run()
+		if !d.run() {
+			return
+		}
 		d.finish()
 	})
 }
@@ -141,18 +143,24 @@ func (d *downloadRun) flushPending() {
 func (d *downloadRun) cancel() {
 	d.flushPending()
 	d.j.SetSummary(model.NoteParams{"downloaded": downloadParams(d.downloaded), "skipped": issueParams(d.skipped),
-		"failed": issueParams(d.failed), "dry_run": d.dryRun, "mode": d.mode, "cancelled": true})
+		"failed": issueParams(d.failed), "failed_total": len(d.failed), "dry_run": d.dryRun, "mode": d.mode, "cancelled": true})
 	d.j.SetStatus("cancelled")
 }
 
-func (d *downloadRun) run() {
+// run 返回 false 表示已走取消收尾（写 cancelled 摘要/状态），调用方不能再写完成摘要。
+func (d *downloadRun) run() bool {
 	for i, id := range d.targets {
 		if d.j.Cancelled() {
 			d.cancel()
-			return
+			return false
 		}
 		d.runItem(i, id)
 	}
+	if d.j.Cancelled() {
+		d.cancel()
+		return false
+	}
+	return true
 }
 
 // runItem 处理一首曲目：跳过纯音乐与受保护的已有歌词，其余交给取词。
@@ -258,9 +266,20 @@ func (d *downloadRun) fail(row jobIssueItem) {
 }
 
 func (d *downloadRun) finish() {
+	// 取消请求可能刚好落在 run() 末尾检查之后、finish() 开始之前：补走一次
+	// cancel 收尾，不能让任务停在 running 且没有 cancelled 摘要。
+	if d.j.Cancelled() {
+		if d.j.GetStatus() != "cancelled" {
+			d.cancel()
+		}
+		return
+	}
+	if d.j.GetStatus() == "cancelled" {
+		return
+	}
 	d.flushPending()
 	d.j.SetSummary(model.NoteParams{"downloaded": downloadParams(d.downloaded), "skipped": issueParams(d.skipped),
-		"failed": issueParams(d.failed), "dry_run": d.dryRun, "mode": d.mode})
+		"failed": issueParams(d.failed), "failed_total": len(d.failed), "dry_run": d.dryRun, "mode": d.mode})
 	d.j.SetStageC("完成", fmt.Sprintf("写入 %d 首，跳过 %d，失败 %d", len(d.downloaded), len(d.skipped), len(d.failed)), "lyrics_download_done", model.NoteParams{"n": len(d.downloaded), "skipped": len(d.skipped), "failed": len(d.failed)})
 	d.j.SetStatus("done")
 }

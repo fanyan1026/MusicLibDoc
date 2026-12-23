@@ -262,18 +262,12 @@ func maskCueItems(r *http.Request, items []cueItemView) []cueItemView {
 	for i, it := range items {
 		if viewer {
 			rawCue := it.Cue
-			// os.ReadFile 的 PathError 会带完整 cue 路径，解析失败文案和参数里
-			// 也要把绝对路径换成文件名，不能只脱敏路径字段。
-			if rawCue != "" {
-				maskedCue := filepath.Base(rawCue)
-				it.Error = strings.ReplaceAll(it.Error, rawCue, maskedCue)
-				if ep := it.ErrorParams; ep != nil {
-					ep = model.NoteParams(core.CopyObj(ep))
-					if d := core.Str(ep["detail"]); d != "" {
-						ep["detail"] = strings.ReplaceAll(d, rawCue, maskedCue)
-					}
-					it.ErrorParams = ep
-				}
+			// os.ReadFile 的 PathError 会带完整 cue 路径；Error 自由文本、ErrorParams
+			// 的 file/files/detail 等任意键都可能带绝对路径，统一走访客脱敏，
+			// 不能只替换 detail 或只依赖 rawCue 一个 hint。
+			it.Error = maskViewerNoteText(r, it.Error, rawCue)
+			if len(it.ErrorParams) > 0 {
+				it.ErrorParams = maskViewerNoteParams(r, it.ErrorParams, rawCue)
 			}
 			it.Cue = viewerPath(r, it.Cue)
 			it.Dir = viewerPath(r, it.Dir)

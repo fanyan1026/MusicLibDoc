@@ -315,6 +315,31 @@ func TestFixRunCancelledBeforeLoop(t *testing.T) {
 	}
 }
 
+// 取消刚好落在 run() 末尾检查之后：finish() 也必须补走 cancelled 收尾，
+// 不能把任务永远留在 running，也不能覆盖成 done。
+func TestFinishAfterLateCancelMarksCancelled(t *testing.T) {
+	runBodyEnv(t)
+	fixJob := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	fixJob.RequestCancel()
+	(&fixRun{j: fixJob}).finish()
+	if fixJob.GetStatus() != "cancelled" {
+		t.Fatalf("修复任务迟到取消后状态=%q", fixJob.GetStatus())
+	}
+	if b, _ := fixJob.Summary["cancelled"].(bool); !b {
+		t.Fatalf("修复任务迟到取消后 summary 应标 cancelled：%v", fixJob.Summary)
+	}
+
+	dlJob := &Job{ID: "dl", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	dlJob.RequestCancel()
+	(&downloadRun{j: dlJob}).finish()
+	if dlJob.GetStatus() != "cancelled" {
+		t.Fatalf("下载任务迟到取消后状态=%q", dlJob.GetStatus())
+	}
+	if b, _ := dlJob.Summary["cancelled"].(bool); !b {
+		t.Fatalf("下载任务迟到取消后 summary 应标 cancelled：%v", dlJob.Summary)
+	}
+}
+
 // 下载任务：已有歌词 / 纯音乐 / 不在曲库 / 已人工确认这四类都必须本地跳过，
 // 一个平台请求都不发（这里没有任何网络桩，一旦发请求用例会失败或超时）。
 func TestDownloadRunSkipsLocally(t *testing.T) {

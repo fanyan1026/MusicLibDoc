@@ -15,6 +15,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -348,10 +349,19 @@ func (l *Ledger) UpdateCheckedManyParts(ids []string, from, to, note string, par
 // 入库记录的 dst 不是事实，是「落位那一刻算出来的派生值」。入库之后发现标签不对、
 // 修正标签再把文件挪到正确位置，是这类文件最常见的后续动作；账本不跟着走，
 // 就会指向一个已经不存在的文件，撤销和「最近入库」都失效。
+// sameDstPath 与曲库路径口径一致：Windows 上大小写不敏感（EqualFold），
+// 其他系统 Strict。
+func sameDstPath(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
 func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	oldPath = filepath.Clean(strings.TrimSpace(oldPath))
 	newPath = strings.TrimSpace(newPath)
-	if oldPath == "" || newPath == "" || filepath.Clean(newPath) == oldPath {
+	if oldPath == "" || newPath == "" || sameDstPath(newPath, oldPath) {
 		return false, nil
 	}
 	l.mu.Lock()
@@ -365,7 +375,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 		if e.Status != StatusPlaced && e.Status != StatusScanned {
 			continue
 		}
-		if filepath.Clean(e.Dst) != oldPath {
+		if !sameDstPath(e.Dst, oldPath) {
 			continue
 		}
 		e.Dst = newPath
@@ -485,7 +495,7 @@ func (l *Ledger) FindByDst(dst string) (Entry, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, e := range l.entries {
-		if e.Dst == dst {
+		if sameDstPath(e.Dst, dst) {
 			return e, true
 		}
 	}

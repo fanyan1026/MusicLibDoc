@@ -105,13 +105,21 @@ func downloadParams(items []downloadDoneItem) []interface{} {
 	return out
 }
 
+// maxIssueSummaryItems 限制任务 summary 里逐项明细的长度；失败规模很大时
+// 快照随失败数线性膨胀，保留前 1000 条供排障/重试，完整计数另放 failed_total。
+const maxIssueSummaryItems = 1000
+
 func issueParams(items []jobIssueItem) []interface{} {
 	if items == nil {
 		return nil
 	}
-	out := make([]interface{}, len(items))
-	for i, it := range items {
-		out[i] = it.toParams()
+	n := len(items)
+	if n > maxIssueSummaryItems {
+		n = maxIssueSummaryItems
+	}
+	out := make([]interface{}, n)
+	for i := 0; i < n; i++ {
+		out[i] = items[i].toParams()
 	}
 	return out
 }

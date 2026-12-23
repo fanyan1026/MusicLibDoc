@@ -101,6 +101,10 @@ func IntakeMaintenance() {
 func (s *Server) handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 	led, err := intake.Default()
 	if err != nil {
+		if GatewayViewer(r) {
+			WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用", nil)
+			return
+		}
 		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 		return
 	}

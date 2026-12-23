@@ -2,11 +2,13 @@
 import { useEffect, useRef, useState } from "react";
 import { get, mediaUrl, post } from "../api/client";
 import { useUi } from "../stores/ui";
+import { useCanWrite } from "../stores/auth";
 import { t as __t } from "../i18n";
 
 type AuditionLine = { t: number; text: string; row: number };
 
 export function TrackAudition({ trackId }: { trackId: string }) {
+  const canWrite = useCanWrite();
   const audio = useRef<HTMLAudioElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
   const [lines, setLines] = useState<AuditionLine[]>([]);
@@ -133,6 +135,7 @@ export function TrackAudition({ trackId }: { trackId: string }) {
 
   /** 把第 i 句起点改成当前播放位置；后面的句子按同一差值平移，保留原有间距。 */
   const stamp = (i: number) => {
+    if (!canWrite) return;
     const a = audio.current;
     const line = lines[i];
     if (!a || !line) return;
@@ -154,7 +157,7 @@ export function TrackAudition({ trackId }: { trackId: string }) {
   };
 
   const saveLrc = async () => {
-    if (!rows.length) return;
+    if (!canWrite || !rows.length) return;
     setSaving(true);
     try {
       await post("/api/lrc/save", { id: trackId, text: rowsToLrc(rows), dry_run: false });
@@ -219,8 +222,12 @@ export function TrackAudition({ trackId }: { trackId: string }) {
           <>
             <div className="lyric-head">
               <b>{__t(`歌词 ${lines.length} 句`)}</b>
-              <span>{__t("点任一句可跳转；点「打点」把该句起点设成当前播放位置")}</span>
-              {dirty ? (
+              {canWrite ? (
+                <span>{__t("点任一句可跳转；点「打点」把该句起点设成当前播放位置")}</span>
+              ) : (
+                <span>{__t("只读访客：点任一句可跳转")}</span>
+              )}
+              {canWrite && dirty ? (
                 <button className="btn tiny primary lyric-save" disabled={saving} onClick={() => void saveLrc()}>
                   {__t(saving ? "保存中…" : "保存打轴")}
                 </button>
@@ -245,19 +252,21 @@ export function TrackAudition({ trackId }: { trackId: string }) {
                 >
                   <span className="lyric-time">{__t(fmtTimeMs(l.t * 1000))}</span>
                   <span className="lyric-text">{l.text || "♪"}</span>
-                  <button
-                    className="btn tiny ghost lyric-stamp"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      stamp(i);
-                    }}
-                    title={__t("把这一句的起点改成当前播放位置，后面的句子同步平移")}
-                  >
-                    {__t("打点")}</button>
+                  {canWrite ? (
+                    <button
+                      className="btn tiny ghost lyric-stamp"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stamp(i);
+                      }}
+                      title={__t("把这一句的起点改成当前播放位置，后面的句子同步平移")}
+                    >
+                      {__t("打点")}</button>
+                  ) : null}
                 </div>
               ))}
             </div>
-            {dirty ? <p className="muted">{__t("时间轴有改动，点「保存打轴」写回同名 .lrc。")}</p> : null}
+            {canWrite && dirty ? <p className="muted">{__t("时间轴有改动，点「保存打轴」写回同名 .lrc。")}</p> : null}
           </>
         ) : null}
       </div>

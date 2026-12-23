@@ -306,7 +306,13 @@ func (s *Server) handleAuto(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		WriteJSON(w, 200, s.manager().AutoScrapeSnapshot())
+		snap := s.manager().AutoScrapeSnapshot()
+		if GatewayViewer(r) {
+			// 管理员看原文便于排障；访客只能看脱敏后的摘要与分段。
+			snap.LastSummary = maskNoteText(snap.LastSummary)
+			snap.LastSummaryParts = maskAutoScrapeValue(snap.LastSummaryParts).([]interface{})
+		}
+		WriteJSON(w, 200, snap)
 		return
 	case http.MethodPost:
 		// 触发扫描是写操作：必须是 POST 且管理员（GET 只读状态，不受此限制）。

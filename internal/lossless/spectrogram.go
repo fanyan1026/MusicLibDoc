@@ -134,7 +134,12 @@ func (p pcm16) fill(ch, start int, dst []float64) bool {
 // decodeWhole 把整首解成 16bit 交错 PCM，采样率按 rate 重采样（只降，不升）。
 // 固定两声道：时域下混会让左右反相的段落互相抵消，整张图出现一条假的空洞。
 func decodeWhole(ffmpegPath, file string, rate int, seconds float64) (pcm16, error) {
-	out, err := avio.Run(ffmpegPath, spectrogramDecodeTimeout,
+	if rate <= 0 {
+		rate = spectrogramMaxRate
+	}
+	// 输出上限与预计 PCM 长度对齐（2 声道 16bit = 4B/帧），并留少量重采样余量。
+	maxOut := int64(seconds*float64(rate))*4 + 64*1024
+	out, err := avio.RunLimit(ffmpegPath, spectrogramDecodeTimeout, maxOut,
 		"-nostdin", "-hide_banner", "-v", "error",
 		"-t", strconv.FormatFloat(seconds, 'f', 3, 64),
 		"-i", file,

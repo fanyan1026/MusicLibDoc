@@ -169,10 +169,7 @@ func autoScrapeDone(j *Job, candidates []string, view model.JobSnapshot, jobPart
 	// 曲库写盘失败时本轮不能记账：文件一个字节没改，写 auto_sig/try 等于
 	// 把「没写入」永久标成已处理，3 轮后还会放弃重试（磁盘满/只读挂载
 	// 这种可恢复故障就再也修不好了）。
-	saveFailed := 0
-	if view.Summary != nil {
-		saveFailed = int(core.NumOr(view.Summary["save_failed"], 0))
-	}
+	saveFailed := autoSaveFailedCount(view)
 	if saveFailed > 0 {
 		msg := fmt.Sprintf("曲库保存失败 %d 首，本轮不记账，下一轮重试", saveFailed)
 		parts = append(parts, autoStatePart("auto_save_failed", msg, model.NoteParams{"n": saveFailed}))
@@ -192,6 +189,19 @@ func autoScrapeDone(j *Job, candidates []string, view model.JobSnapshot, jobPart
 	// 正常完成：摘要里的范围/阶段/计数都在任务消息码里，直接复用，
 	// 不再为自动刮削单写一套模板。
 	return st, s, appendPart(parts, jobPart)
+}
+
+// autoSaveFailedCount 返回任务快照里的曲库保存失败数。按钮路径和实时监控路径
+// 必须共用同一个判定，写库失败时都不能推进 auto_sig/auto_try。
+func autoSaveFailedCount(view model.JobSnapshot) int {
+	if view.Summary == nil {
+		return 0
+	}
+	n := int(core.NumOr(view.Summary["save_failed"], 0))
+	if n < 0 {
+		return 0
+	}
+	return n
 }
 
 // appendPart 追加可空的摘要段：空段直接跳过。

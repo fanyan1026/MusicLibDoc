@@ -205,12 +205,15 @@ func checkDirAccess(dir string, needWrite bool, logf func(string)) error {
 		if logf != nil {
 			logf("Failed to delete the write-probe temporary file (can be cleaned manually): " + name + " " + err.Error())
 		}
-		if errors.Is(err, fs.ErrPermission) || isReadOnlyFS(err) || isPermissionText(err) {
-			if isReadOnlyFS(err) {
-				return err
-			}
+		if isReadOnlyFS(err) {
+			return err
+		}
+		if errors.Is(err, fs.ErrPermission) || isPermissionText(err) {
 			return &dirDeleteDeniedError{err: err}
 		}
+		// EBUSY/EIO 等任何其他删除失败也必须失败关闭：体检若谎报可写，
+		// 后续封面原子写/整理删源仍会失败，且探测文件会残留在音乐根。
+		return fmt.Errorf("删除写探测临时文件失败：%w", err)
 	}
 	return nil
 }

@@ -180,7 +180,14 @@ func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
 		// NewJob 已先把 queued 状态暴露给取消接口；首次运行也必须原子认领，
 		// 否则已取消任务会复活，并在结束时误释放另一个扫描持有的槽位。
 		if !j.claimRunning() {
+			// 任务在暴露给取消接口后、首次认领前被取消/置终态：不再进入执行器，
+			// 但必须摘掉闭包和任务 ctx，并幂等释放已占槽位，避免常驻内存或泄漏。
 			m.mu.Unlock()
+			j.setRun(nil)
+			if j.stop != nil {
+				j.stop()
+			}
+			j.ReleaseQueuedSlots()
 			return j
 		}
 		m.Running[j.ID] = j
@@ -477,6 +484,13 @@ func jobNoticeFromSnapshot(snap model.JobSnapshot) *notify.JobNotice {
 		Title:   snap.Title,
 		Summary: s,
 	}
+}
+
+// AnyJobBusy 报告是否还有任何后台任务/维护任务在运行（供优雅退出等待）。
+// 除了四个主槽位，还包括自动刮削、地区识别与无损检测这些独立单飞标志。
+func AnyJobBusy() bool {
+	return ScanJobBusy.Load() || AutoJobBusy.Load() || DownloadJobBusy.Load() || FixJobBusy.Load() ||
+		AutoScrapeBusy.Load() || regionJobRunning.Load() || losslessJobRunning.Load()
 }
 
 // snapshotListCount 读取任务摘要里的失败明细（[]map[string]any 或 []interface{}，

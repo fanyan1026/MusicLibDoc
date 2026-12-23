@@ -284,8 +284,9 @@ func QqLyricTransEx(cfg Obj, songmid string) (string, bool, error) {
 			lyric, trans := res.Req0.Data.Lyric, res.Req0.Data.Trans
 			lyric = DecodeMaybeBase64(lyric)
 			trans = DecodeMaybeBase64(trans)
-			if merged := MergeTranslation(lyric, trans); merged != "" {
-				return merged, strings.TrimSpace(trans) != "", nil
+			merged, inserted := MergeTranslationCount(lyric, trans)
+			if merged != "" {
+				return merged, inserted > 0, nil
 			}
 		} else {
 			err = errors.New("QQ 音乐歌词响应解析失败")
@@ -687,7 +688,9 @@ func qqAlbumListPage(cfg Obj, singerMid string, begin, num int) ([]qqAlbumItemRo
 		return nil, 0, err
 	}
 	var res struct {
+		Code int `json:"code"`
 		Req0 struct {
+			Code int `json:"code"`
 			Data struct {
 				AlbumList []qqAlbumItemRow  `json:"albumList"`
 				List      []json.RawMessage `json:"list"`
@@ -696,6 +699,16 @@ func qqAlbumListPage(cfg Obj, singerMid string, begin, num int) ([]qqAlbumItemRo
 		} `json:"req_0"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
+		return nil, 0, err
+	}
+	if res.Req0.Code != 0 {
+		err := fmt.Errorf("QQ 音乐专辑列表返回 code=%d", res.Req0.Code)
+		diagErr(cfg, "qq", err)
+		return nil, 0, err
+	}
+	if res.Code != 0 && res.Code != 200 {
+		err := fmt.Errorf("QQ 音乐专辑列表顶层返回 code=%d", res.Code)
+		diagErr(cfg, "qq", err)
 		return nil, 0, err
 	}
 	return res.Req0.Data.AlbumList, res.Req0.Data.Total, nil

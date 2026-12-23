@@ -8,10 +8,12 @@ package avio
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
@@ -22,6 +24,62 @@ type Cmd = exec.Cmd
 
 // killGrace 是「杀掉进程后再等 Wait 返回」的上限，防止 Wait 无界挂住。
 const killGrace = 2 * time.Second
+
+// DefaultMaxOutput 是 Run 默认的 stdout 收集上限（64 MiB）。超过上限会杀掉
+// 子进程并返回错误，避免损坏/恶意输入让解码输出无限膨胀。
+const DefaultMaxOutput int64 = 64 << 20
+
+var errOutputLimit = errors.New("command output exceeds limit")
+
+// cappedBuffer 是有上限的 stdout 收集器；超限时触发回调（杀进程）并返回错误，
+// 让 os/exec 的拷贝 goroutine 尽快退出。
+type cappedBuffer struct {
+	buf      bytes.Buffer
+	limit    int64
+	exceeded bool
+	once     sync.Once
+	onLimit  func()
+}
+
+func (w *cappedBuffer) Write(p []byte) (int, error) {
+	if w.limit > 0 && int64(w.buf.Len())+int64(len(p)) > w.limit {
+		w.exceeded = true
+		w.once.Do(func() {
+			if w.onLimit != nil {
+				w.onLimit()
+			}
+		})
+		return 0, errOutputLimit
+	}
+	return w.buf.Write(p)
+}
+
+// runGuard 让超限回调可以安全地 Kill 尚未/已经 Start 的进程。
+type runGuard struct {
+	mu     sync.Mutex
+	proc   *os.Process
+	killed bool
+}
+
+func (g *runGuard) setProcess(p *os.Process) {
+	g.mu.Lock()
+	g.proc = p
+	killed := g.killed
+	g.mu.Unlock()
+	if killed && p != nil {
+		_ = p.Kill()
+	}
+}
+
+func (g *runGuard) kill() {
+	g.mu.Lock()
+	g.killed = true
+	p := g.proc
+	g.mu.Unlock()
+	if p != nil {
+		_ = p.Kill()
+	}
+}
 
 var ffmpegCandidates = []string{
 	"/usr/bin/ffmpeg",
@@ -105,33 +163,36 @@ func CommandContext(ctx context.Context, exe string, args ...string) *Cmd {
 	return cmd
 }
 
-// Run 在指定超时内执行命令，只收集 stdout。超时后杀掉进程并返回 timeout。
-// 试听探测和转码沿用原有语义：stderr 不参与返回，失败由调用方记日志。
+// Run 在指定超时内执行命令，只收集 stdout（默认最多 DefaultMaxOutput）。
+// 超时后杀掉进程并返回 timeout；WaitDelay 保证 Kill 后 Wait 最终收尾，
+// 不会留下永久阻塞的 Wait goroutine 或管道。
 func Run(exe string, timeout time.Duration, args ...string) ([]byte, error) {
-	cmd := exec.Command(exe, args...) // #nosec G204 G702 -- exe 只来自固定候选/LookPath，args 为受控音频与缓存路径
+	return RunLimit(exe, timeout, DefaultMaxOutput, args...)
+}
+
+// RunLimit 与 Run 相同，但允许调用方按解码估算指定 stdout 字节上限（<=0 表示不限）。
+func RunLimit(exe string, timeout time.Duration, maxOutput int64, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 G702 -- exe 只来自固定候选/LookPath，args 为受控音频与缓存路径
 	lowerChildPriority(cmd)
-	var out bytes.Buffer
-	cmd.Stdout = &out
+	// context 到期时 Kill 子进程；WaitDelay 在宽限期后关闭管道，保证 Wait 返回。
+	cmd.WaitDelay = killGrace
+	var guard runGuard
+	out := &cappedBuffer{limit: maxOutput, onLimit: guard.kill}
+	cmd.Stdout = out
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		_ = cmd.Process.Kill()
-		// Kill 之后再给 Wait 加一道上限：进程已成僵尸、Windows 句柄异常时 Wait
-		// 可能永远不返回，不能让一次超时把调用方永久挂住。
-		select {
-		case <-done:
-		case <-time.After(killGrace):
-		}
-		return nil, fmt.Errorf("timeout")
-	case err := <-done:
-		return out.Bytes(), err
+	guard.setProcess(cmd.Process)
+	err := cmd.Wait()
+	if out.exceeded {
+		return nil, fmt.Errorf("%w（上限 %d 字节）", errOutputLimit, maxOutput)
 	}
+	if ctx.Err() == context.DeadlineExceeded {
+		return nil, fmt.Errorf("timeout")
+	}
+	return out.buf.Bytes(), err
 }
 
 // Output 执行命令并返回 stdout，支持 ctx 取消。

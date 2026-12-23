@@ -285,6 +285,13 @@ func (r *regionRun) rememberMiss(key, name string, info provider.MBArtistInfo) {
 		e.Name = name
 		e.At = time.Now().Unix()
 		e.Source = organize.RegionSourceOnlineMiss
+		// 内置清单已有国家码，但联网返回的性别/组合信息仍应补全，不能丢弃。
+		if info.Gender != "" {
+			e.Gender = info.Gender
+		}
+		if info.Type != "" {
+			e.Type = info.Type
+		}
 		r.cache[key] = e
 		r.delta[key] = e
 		return

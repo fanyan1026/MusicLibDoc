@@ -469,15 +469,29 @@ func (r *execRun) deleteSource() {
 	if !r.opt.DeleteSource {
 		return
 	}
+	audioRemoved := false
 	if err := os.Remove(r.it.Src); err != nil {
-		detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Src), true)
-		r.out.note("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, model.NoteParams{"detail": detail})
+		if errors.Is(err, fs.ErrNotExist) {
+			audioRemoved = true
+		} else {
+			detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Src), true)
+			r.out.note("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, model.NoteParams{"detail": detail})
+		}
+	} else {
+		audioRemoved = true
 	}
 	// 歌词源跟着音频一起清掉；封面是整张专辑共用的，别删——
 	// 同一专辑还有别的歌要靠它。
 	// 判据必须是「歌词本身落到位」，不能用 placed 的长度：封面复制成功
 	// 也会让 placed 非空，那样歌词没过去却被删掉，源目录里就再也找不回来。
+	// 另外源音频没删掉时不能单独删歌词源：否则源音频还在、歌词却没了，
+	// 形成半清理。只在音频已删除（或本来就不存在）时才清理歌词源。
 	if r.it.Lyric != "" && r.lyricSettled {
+		if !audioRemoved {
+			name := filepath.Base(r.it.Lyric)
+			r.out.note("organize_lyric_source_kept", "源音频未删除，源歌词已保留："+name, model.NoteParams{"name": name})
+			return
+		}
 		_ = os.Remove(r.it.Lyric)
 	}
 }

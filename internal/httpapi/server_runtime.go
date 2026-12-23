@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -24,18 +25,23 @@ var errFirstSetupDone = errors.New("first setup already done")
 // 与 fpk 启动脚本和安装向导保持一致。
 const DefaultListenPort = 8899
 
-// currentListenPort 从 DataDir()/port 文件读当前监听端口（fnOS 部署层配置）。
-// 文件不存在或内容非法时返回 DefaultListenPort。
+// currentListenPort 从 DataDir()/port 文件读当前监听端口（fnOS 部署层配置）；
+// 未写 port 文件时回退到 TRIM_SERVICE_PORT，再回退 DefaultListenPort。
+// port 文件存在但内容无效时仍回落默认端口，不让坏文件把服务带到随机端口。
 func currentListenPort() int {
 	b, err := os.ReadFile(filepath.Join(store.DataDir(), "port"))
-	if err != nil {
+	if err == nil {
+		if p, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil && p >= 1 && p <= 65535 {
+			return p
+		}
 		return DefaultListenPort
 	}
-	p, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil || p < 1 || p > 65535 {
-		return DefaultListenPort
+	if env := strings.TrimSpace(os.Getenv(envkeys.TrimServicePort)); env != "" {
+		if p, perr := strconv.Atoi(env); perr == nil && p >= 1 && p <= 65535 {
+			return p
+		}
 	}
-	return p
+	return DefaultListenPort
 }
 
 // GatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。

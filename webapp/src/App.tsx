@@ -10,7 +10,7 @@ import { NavLink, Route, Routes, useLocation, useNavigate, useOutlet, useSearchP
 import { JobBar, Toasts } from "./components";
 import { post } from "./api/client";
 import { useLibrary, buildDirTree } from "./stores/library";
-import { useAuth } from "./stores/auth";
+import { useCanWrite } from "./stores/auth";
 import { useStatus, isScanJob, jobPercent } from "./stores/status";
 import { useTools, pendingFolders } from "./stores/tools";
 import { useUi, type Theme } from "./stores/ui";
@@ -374,11 +374,12 @@ function Shell() {
   const online = useStatus((s) => s.online);
   const scanJob = useStatus((s) => (s.running || []).find((j) => isScanJob(j)) || null);
   const navigate = useNavigate();
-  // 只读访客不展示依赖本地目录路径的「乐库目录」入口；直接访问 /dirs 时回落到专辑页。
-  const viewer = useAuth((s) => s.viewer);
+  // 只读访客/尚未确认管理员时不展示依赖本地目录路径的「乐库目录」入口；
+  // 直接访问 /dirs 时回落到专辑页。
+  const canWrite = useCanWrite();
   useEffect(() => {
-    if (viewer && pathname === "/dirs") navigate("/albums", { replace: true });
-  }, [viewer, pathname, navigate]);
+    if (!canWrite && pathname === "/dirs") navigate("/albums", { replace: true });
+  }, [canWrite, pathname, navigate]);
   // 扫描按钮旁边的小菜单：增量扫描 / 强制重新扫描（全量）。
   // 顶栏带 backdrop-filter，会把子元素的浮层裁在顶栏自己的盒子里；正文里
   // position: relative 的卡片（如入库统计的 .stat-card）又会盖在顶栏子树之上。
@@ -397,7 +398,7 @@ function Shell() {
   const hasList = !!sheetLabel;
   // 手机底部只放最常用的五项，其余四项进“更多”，避免九个图标挤成横向长条。
   const PRIMARY = ["/albums", "/dirs", "/pending", "/jobs", "/settings"];
-  const visibleNav = NAV.filter((n) => !viewer || n.to !== "/dirs");
+  const visibleNav = NAV.filter((n) => canWrite || n.to !== "/dirs");
   const primaryNav = visibleNav.filter((n) => PRIMARY.includes(n.to));
   const moreNav = visibleNav.filter((n) => !PRIMARY.includes(n.to));
   const moreActive = moreNav.some((n) => pathname.startsWith(n.to));
@@ -524,7 +525,7 @@ function Shell() {
             </button>
           ) : null}
           <div className="topbar-primary">
-            {!viewer ? (
+            {canWrite ? (
               <>
             <div className="scan-ctl">
               <button

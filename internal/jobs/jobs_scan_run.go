@@ -92,6 +92,8 @@ type scanRun struct {
 	db           *model.Library
 	added        int
 	removed      int
+	// committedAfterCancel 记录“写库成功后才发现取消”这一窗口，summary 必须如实说明曲库已变。
+	committedAfterCancel bool
 }
 
 // startScanWithHook 与 StartScan 相同，只是在抢到扫描槽位之后、任务真正起跑
@@ -426,6 +428,12 @@ func (r *scanRun) commitDB() bool {
 	}
 	scan.LibraryCache.Reset()
 	scan.CoverClear()
+	if r.j.Cancelled() {
+		// 取消请求落在“最后一次取消检查”之后、写库完成之前：曲库实际上已经更新，
+		// 不能让收尾状态伪装成“扫描未改动”。summary/日志明确记 committed_after_cancel。
+		r.committedAfterCancel = true
+		r.j.LogC("warn", "扫描已写入曲库，但取消请求在提交期间到达；曲库已更新", "scan_committed_after_cancel")
+	}
 	if err := store.ClearScanCheckpoint(); err != nil {
 		r.j.LogC("warn", "曲库已更新，但扫描断点清理失败："+err.Error(), "scan_checkpoint_clear_failed")
 	}
@@ -457,6 +465,7 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 		"cover_failed":  core.CfgInt(r.res.Stats, "cover_failed"),
 		"skipped_count": r.skippedCount, "skipped_dirs": capSkippedDirs(r.res.SkippedDirs),
 		"skipped_dirs_total": len(r.res.SkippedDirs), "empty_roots": r.emptyRoots,
+		"committed_after_cancel": r.committedAfterCancel,
 	})
 	// summary 只带前 200 条跳过目录，完整清单留给 /api/scan/skipped 下载。
 	SaveScanDiag(r.j.ID, r.j.Title, r.res.SkippedDirs, r.emptyRoots, r.res.BadRoots)

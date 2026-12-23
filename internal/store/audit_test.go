@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -66,5 +67,30 @@ func TestAuditEntryPreservesUnknownFieldsInJSON(t *testing.T) {
 	}
 	if got["action"] != "旧动作" || got["legacy_extra"] == nil {
 		t.Fatalf("JSON 应原样透传旧记录与未知字段：%s", b)
+	}
+}
+
+// 超长单行不能被 Scanner 的 1 MiB 上限截断，也不能连累后面的记录。
+func TestAuditListKeepsLongLineAndFollowingEntries(t *testing.T) {
+	oldDir := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = oldDir }()
+
+	longDetail := strings.Repeat("长", 400*1024)
+	lines := `{"time":"2026-01-01 00:00:00","action":"第一条","status":200,"detail":"ok"}` + "\n" +
+		`{"time":"2026-01-02 00:00:00","action":"超长","status":200,"detail":"` + longDetail + `"}` + "\n" +
+		`{"time":"2026-01-03 00:00:00","action":"第三条","status":200,"detail":"ok"}` + "\n"
+	if err := os.WriteFile(auditPath(), []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items := ListAudit(10)
+	if len(items) != 3 {
+		t.Fatalf("应读出 3 条记录（含超长行），实际 %d", len(items))
+	}
+	if items[1].Action != "超长" || len(items[1].Detail) != len(longDetail) {
+		t.Fatalf("超长记录内容不完整：action=%q len=%d", items[1].Action, len(items[1].Detail))
+	}
+	if items[0].Action != "第三条" || items[2].Action != "第一条" {
+		t.Fatalf("记录顺序异常：%#v", items)
 	}
 }

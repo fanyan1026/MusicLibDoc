@@ -97,7 +97,22 @@ func (t Track) MarshalJSON() ([]byte, error) {
 	if t.Verify != nil && len(t.Verify.Obj()) == 0 {
 		t.Verify = nil
 	}
-	return json.Marshal(trackJSON(t))
+	b, err := json.Marshal(trackJSON(t))
+	if err != nil || len(t.Extra) == 0 {
+		return b, err
+	}
+	// Track 的已知字段列表比曲库协议窄（sig、cover_url、auto_* 等放在 Extra），
+	// 直接序列化结构体时把 Extra 补回去；已知字段优先，不被 Extra 覆盖。
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	for k, v := range t.Extra {
+		if _, exists := m[k]; !exists {
+			m[k] = v
+		}
+	}
+	return json.Marshal(m)
 }
 
 // UnmarshalJSON 把自由形态 JSON 走 TrackFromObj，空 verify:{} 直接归一成 nil，

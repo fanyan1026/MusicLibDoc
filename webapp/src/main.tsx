@@ -34,6 +34,10 @@ if (isLogin) {
   void useLibrary.getState().loadConfig().catch(() => undefined);
   void useLibrary.getState().loadLibrary();
   void useAuth.getState().loadViewer();
+  // 断网/网关临时不可用导致首次 health 失败时，网络恢复后立刻再探测一次。
+  window.addEventListener("online", () => {
+    void useAuth.getState().loadViewer();
+  });
   useStatus.getState().start();
 
   root.render(

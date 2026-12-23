@@ -85,6 +85,38 @@ func TestIterFilesSymlinkLoopDoesNotRecurse(t *testing.T) {
 	}
 }
 
+func TestIterFilesDuplicateRealDirReportsSkipped(t *testing.T) {
+	root := t.TempDir()
+	realDir := filepath.Join(root, "Album")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "song.mp3"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 别名按字典序先于真实目录被遍历：真实目录随后命中 SameFile 去重。
+	symlinkDirOrSkip(t, realDir, filepath.Join(root, "00-album-link"))
+
+	files, skipped, err := iterFiles(root, true, nil, nil)
+	if err != nil {
+		t.Fatalf("遍历失败：%v", err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("同一真实目录只应扫出一份文件，实际 %v", files)
+	}
+	want := filepath.Clean(realDir)
+	found := false
+	for _, sk := range skipped {
+		if filepath.Clean(sk.path) == want {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("被去重跳过的真实目录必须进 skipped 保住旧记录，实际 skipped=%+v", skipped)
+	}
+}
+
 func TestIterFilesBrokenSymlinkGoesToSkipped(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows 普通用户建不了断链（junction 不能指向不存在的目标）")

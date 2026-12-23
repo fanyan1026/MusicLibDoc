@@ -35,7 +35,28 @@ func trackForViewerObj(t map[string]any) map[string]any {
 			cp[k] = maskIssueValue(v)
 		}
 	}
+	// 未知/插件/旧库扩展字段（如 fixed_actions、plugin_info）可能是自由结构，
+	// 不能指望字段名都带 *_path；除明确的展示/元数据键外，其余值递归脱敏。
+	for k, v := range cp {
+		if viewerTrackTextKey[k] || k == "issues" || k == "verify" || k == "compare" || k == "lrc_write_error" {
+			continue
+		}
+		cp[k] = maskIssueValue(v)
+	}
 	return cp
+}
+
+// viewerTrackTextKey 是允许按原样展示的曲目元数据键（标题/歌手/专辑等可能
+// 正常包含 "/"）；其余字段（含全部 Extra）统一走路径脱敏。
+var viewerTrackTextKey = map[string]bool{
+	"id": true, "rel": true, "name": true, "title": true, "artist": true,
+	"album": true, "album_artist": true, "album_id": true, "artist_id": true,
+	"track_no": true, "disc": true, "genre": true, "date": true,
+	"lrc_name": true, "lrc_encoding": true, "lrc_lines": true,
+	"status": true, "instrumental": true, "manual": true, "perfect": true,
+	"notbilingual": true, "duration": true, "year": true, "format": true,
+	"codec": true, "mime": true, "source": true, "lyric_review": true,
+	"lyric_review_code": true, "lyric_review_params": true,
 }
 
 // 访客脱敏的路径边界：

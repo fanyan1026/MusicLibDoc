@@ -86,18 +86,22 @@ export default function JobsView() {
   // 监听扫描是被动触发的，没有原始请求可重放，也不该从这里手动续。
   const resumable = kind === "scan" || kind === "auto";
   const retryable = ["fix", "download", "resolve"].includes(kind);
-  const summary = job?.summary as { failed?: unknown; failed_detail?: unknown } | undefined;
+  const summary = job?.summary as { failed?: unknown; failed_total?: unknown; failed_detail?: unknown } | undefined;
   const failedRows = summary?.failed;
   // fix/download 的失败项是曲目数组；resolve 的 failed 只是数字，专辑清单在
   // failed_detail 里。只认数组会让「匹配专辑」永远拿不到重试入口。
+  // summary.failed 最多带前 1000 条明细，真实总数以 failed_total 为准。
+  const failedTotal = typeof summary?.failed_total === "number" ? summary.failed_total : null;
   const failedCount =
     kind === "resolve"
       ? summary?.failed_detail && typeof summary.failed_detail === "object"
         ? Object.keys(summary.failed_detail as Record<string, unknown>).length
         : 0
-      : Array.isArray(failedRows)
-        ? failedRows.length
-        : 0;
+      : failedTotal !== null
+        ? failedTotal
+        : Array.isArray(failedRows)
+          ? failedRows.length
+          : 0;
   const resuming = status === "cancelled";
   const resumeLabel = autoJob
     ? __t(resuming ? "继续整理" : "重新整理")

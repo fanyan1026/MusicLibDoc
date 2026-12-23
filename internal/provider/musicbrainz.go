@@ -111,10 +111,7 @@ func pickMBArtist(artists []MBArtistHit, target string) MBArtistInfo {
 	for _, a := range artists {
 		info := fill(a)
 		if ArtistNormKeySafe(a.Name) == target {
-			if info.Country != "" {
-				return info
-			}
-			if exact == nil {
+			if exact == nil || (exact.Country == "" && info.Country != "") {
 				cp := info
 				exact = &cp
 			}
@@ -128,10 +125,7 @@ func pickMBArtist(artists []MBArtistHit, target string) MBArtistInfo {
 			}
 		}
 		if aliasMatch {
-			if info.Country != "" {
-				return info
-			}
-			if aliasHit == nil {
+			if aliasHit == nil || (aliasHit.Country == "" && info.Country != "") {
 				cp := info
 				aliasHit = &cp
 			}
@@ -143,11 +137,13 @@ func pickMBArtist(artists []MBArtistHit, target string) MBArtistInfo {
 			best = &cp
 		}
 	}
-	if aliasHit != nil {
-		return *aliasHit
-	}
+	// 严格按注释的优先级：主名精确命中永远压过别名命中；两处都先选带国家码的，
+	// 都没有国家码时也不能让别名结果盖过主名精确命中。
 	if exact != nil {
 		return *exact
+	}
+	if aliasHit != nil {
+		return *aliasHit
 	}
 	if best != nil {
 		return *best

@@ -31,6 +31,51 @@ func TestProviderOnAndCookie(t *testing.T) {
 	}
 }
 
+func TestMergeTranslationMultiTimestampAndCount(t *testing.T) {
+	lyric := "[00:10]Chorus\n[00:30]Verse\n[01:20]Chorus"
+	trans := "[00:10][01:20]副歌\n[00:30]主歌\n[00:99]无效行"
+	out, n := MergeTranslationCount(lyric, trans)
+	if n != 3 {
+		t.Fatalf("应实际插入 3 行译文（副歌两处 + 主歌一处），实际 %d\n%s", n, out)
+	}
+	if strings.Count(out, "副歌") != 2 || strings.Count(out, "主歌") != 1 {
+		t.Fatalf("多时间戳译文应对位到各行、无效时间戳不应插入：\n%s", out)
+	}
+	if strings.Contains(out, "[00:10]副歌") || strings.Contains(out, "[01:20]副歌") || strings.Contains(out, "[00:30]主歌") {
+		t.Fatalf("插入的译文行不应残留时间戳：\n%s", out)
+	}
+	if got, n := MergeTranslationCount("[00:01]a", "no timestamp"); n != 0 || got != "[00:01]a" {
+		t.Fatalf("无法对位的译文不应计入 Trans：n=%d %q", n, got)
+	}
+}
+
+func TestParseNeteaseSongsRejectsBusinessCode(t *testing.T) {
+	body := []byte(`{"code":-460,"msg":"Cheating","result":{}}`)
+	songs, code, err := parseNeteaseSongsCode(body)
+	if err == nil || code != -460 || len(songs) != 0 {
+		t.Fatalf("业务错误码必须报错而不是空结果：songs=%v code=%d err=%v", songs, code, err)
+	}
+}
+
+func TestPickMBArtistPrefersExactOverAlias(t *testing.T) {
+	artists := []MBArtistHit{
+		{Name: "Other Name", Country: "US", Aliases: []struct {
+			Name string `json:"name"`
+		}{{Name: "周杰伦"}}, Score: 100},
+		{Name: "周杰伦", Score: 95},
+	}
+	got := pickMBArtist(artists, ArtistNormKeySafe("周杰伦"))
+	if got.Country != "" {
+		t.Fatalf("主名精确命中应压过带国家码的别名命中：%+v", got)
+	}
+	// 主名精确有国家码时必须返回主名结果。
+	artists[1].Country = "TW"
+	got = pickMBArtist(artists, ArtistNormKeySafe("周杰伦"))
+	if got.Country != "TW" {
+		t.Fatalf("应返回主名精确命中的国家码，实际 %+v", got)
+	}
+}
+
 func TestMergeTranslation(t *testing.T) {
 	lyric := "[00:01.00]Hello\n[00:03.00]World"
 	trans := "[00:01.00]你好\n[00:03.00]世界"

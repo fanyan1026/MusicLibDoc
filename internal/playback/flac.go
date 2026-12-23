@@ -83,6 +83,8 @@ func BadPictureUncached(path string) bool {
 		return false
 	}
 	last := false
+	blocks := 0
+	total := 0
 	for !last {
 		if _, err := io.ReadFull(f, head4); err != nil {
 			return false
@@ -90,6 +92,11 @@ func BadPictureUncached(path string) bool {
 		last = head4[0]&0x80 != 0
 		btype := head4[0] & 0x7F
 		size := int(head4[1])<<16 | int(head4[2])<<8 | int(head4[3])
+		blocks++
+		total += 4 + size
+		if blocks > media.MaxFlacBlocks || total > media.MaxFlacMetaBytes {
+			return true
+		}
 		if btype == 6 {
 			body := make([]byte, size)
 			if _, err := io.ReadFull(f, body); err != nil {
@@ -146,6 +153,7 @@ func readFlacBlocks(f *os.File) ([]flacBlock, int64, bool) {
 	}
 	var blocks []flacBlock
 	last := false
+	total := 0
 	for !last {
 		if _, err := io.ReadFull(f, head4); err != nil {
 			return nil, 0, false
@@ -153,6 +161,10 @@ func readFlacBlocks(f *os.File) ([]flacBlock, int64, bool) {
 		last = head4[0]&0x80 != 0
 		btype := head4[0] & 0x7F
 		size := int(head4[1])<<16 | int(head4[2])<<8 | int(head4[3])
+		total += 4 + size
+		if len(blocks)+1 > media.MaxFlacBlocks || total > media.MaxFlacMetaBytes {
+			return nil, 0, false
+		}
 		if btype == 6 {
 			if _, err := f.Seek(int64(size), io.SeekCurrent); err != nil {
 				return nil, 0, false

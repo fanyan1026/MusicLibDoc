@@ -312,7 +312,8 @@ func decodeSegment(ffmpegPath, file string, nativeRate, outRate int, start, seco
 		args = append(args, "-ar", strconv.Itoa(outRate))
 	}
 	args = append(args, "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1")
-	out, err := avio.Run(ffmpegPath, decodeTimeout, args...)
+	maxPCMOut := int64(seconds*float64(rate))*4 + 64*1024
+	out, err := avio.RunLimit(ffmpegPath, decodeTimeout, maxPCMOut, args...)
 	if err != nil && len(out) == 0 {
 		return nil, fmt.Errorf("解码失败：%w", err)
 	}

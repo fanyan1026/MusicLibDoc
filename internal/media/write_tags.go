@@ -448,7 +448,17 @@ func writeTagsWithRepair(path string, plan tagPlan) error {
 	}
 	switch plan.format {
 	case ".flac":
-		return UpdateFlacTags(path, plan.updates, plan.lyrics, plan.clearLyricLike, plan.cover)
+		// 修复回退把封面交给 UpdateFlacTags/BuildPicture；这里先按正常写入同一口径
+		// 规范化，失败直接拒绝，避免非法/无法识别的封面被写成 octet-stream。
+		cover := plan.cover
+		if len(cover) > 0 {
+			normalized, _, err := NormalizeCoverForEmbedding(cover)
+			if err != nil {
+				return err
+			}
+			cover = normalized
+		}
+		return UpdateFlacTags(path, plan.updates, plan.lyrics, plan.clearLyricLike, cover)
 	case ".mp3":
 		for key := range plan.updates {
 			switch key {

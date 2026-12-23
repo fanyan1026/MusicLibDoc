@@ -496,7 +496,13 @@ func (s *watchSession) onNewPath(name string) {
 		s.schedule(evLogical)
 	}
 	if created {
-		addWatchTree(s.watcher, evReal, s.watched, s.excludes)
+		// 运行期新增的可能是软链专辑目录：直接交给 addWatchTree 会因 isRoot
+		// 的 Lstat 看到软链而整棵子树都不订阅，必须先解析成真实目录。
+		watchRoot, rerr := store.ResolveWalkRoot(evReal)
+		if rerr != nil {
+			watchRoot = evReal
+		}
+		addWatchTree(s.watcher, watchRoot, s.watched, s.excludes)
 	}
 }
 

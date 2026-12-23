@@ -117,6 +117,9 @@ func UpdateFlacTags(path string, updates map[string]string, lyrics *string, clea
 const (
 	maxFlacMetaBytes = 64 << 20
 	maxFlacBlocks    = 4096
+	// 供 playback 等跨包读取器复用同一套 FLAC 元数据上限。
+	MaxFlacMetaBytes = maxFlacMetaBytes
+	MaxFlacBlocks    = maxFlacBlocks
 )
 
 // readFlacBlocks 校验 "fLaC" 标记并逐块读出元数据，返回块序列与音频起始偏移。

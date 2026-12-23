@@ -89,7 +89,9 @@ func (m *Manager) StartFix(req FixRequest, title string) *Job {
 		defer doneCfg()
 		cfg["bi"] = r.lyricOpt.Bi
 		r.cfg = cfg
-		r.run()
+		if !r.run() {
+			return
+		}
 		r.finish()
 	})
 }
@@ -189,21 +191,27 @@ func (r *fixRun) rollbackRenamed() (rolled, notRolled int) {
 func (r *fixRun) cancel() {
 	r.flushPending()
 	r.j.SetSummary(model.NoteParams{"applied": doneParams(r.applied), "skipped": issueParams(r.skipped),
-		"failed": issueParams(r.failed), "dry_run": r.dryRun, "cancelled": true})
+		"failed": issueParams(r.failed), "failed_total": len(r.failed), "dry_run": r.dryRun, "cancelled": true})
 	r.j.SetStatus("cancelled")
 }
 
 // run 逐首处理。修复任务原地写已有文件（覆盖标签、更新 .lrc）：POSIX/Windows
 // ACL 都可能出现「目录不可建新文件但已有文件可写」的场景，所以删除了整根
 // 预检，写盘失败自然停在那一首，其余继续。
-func (r *fixRun) run() {
+// run 返回 false 表示已走取消收尾，调用方不能再写完成摘要。
+func (r *fixRun) run() bool {
 	for i, id := range r.targets {
 		if r.j.Cancelled() {
 			r.cancel()
-			return
+			return false
 		}
 		r.runItem(i, id)
 	}
+	if r.j.Cancelled() {
+		r.cancel()
+		return false
+	}
+	return true
 }
 
 // runItem 处理一首曲目：选动作、逐个执行、合格的写进待落盘批次。
@@ -384,9 +392,20 @@ func (r *fixRun) fail(row jobIssueItem) {
 
 // finish 落盘并写任务结论。
 func (r *fixRun) finish() {
+	// 取消请求可能刚好落在 run() 末尾检查之后、finish() 开始之前：补走一次
+	// cancel 收尾，不能让任务停在 running 且没有 cancelled 摘要。
+	if r.j.Cancelled() {
+		if r.j.GetStatus() != "cancelled" {
+			r.cancel()
+		}
+		return
+	}
+	if r.j.GetStatus() == "cancelled" {
+		return
+	}
 	r.flushPending()
 	r.j.SetSummary(model.NoteParams{"applied": doneParams(r.applied), "skipped": issueParams(r.skipped),
-		"failed": issueParams(r.failed), "dry_run": r.dryRun})
+		"failed": issueParams(r.failed), "failed_total": len(r.failed), "dry_run": r.dryRun})
 	msg := fmt.Sprintf("已处理 %d 首", len(r.applied))
 	if len(r.failed) > 0 {
 		msg += fmt.Sprintf("，失败 %d", len(r.failed))

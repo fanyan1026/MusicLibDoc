@@ -245,9 +245,22 @@ func openMP3Tag(path string) (*os.File, []byte, int, error) {
 		return src, head, 0, nil
 	}
 	size := Syncsafe(head[6:10])
+	if size < 0 || size > maxID3TagBody {
+		_ = src.Close()
+		return nil, nil, 0, errors.New("ID3 标签过大，已拒绝写入")
+	}
 	extra := size
 	if head[5]&0x10 != 0 {
 		extra += 10
+	}
+	st, statErr := src.Stat()
+	if statErr != nil {
+		_ = src.Close()
+		return nil, nil, 0, errors.New("ID3 标签读取失败，已拒绝写入")
+	}
+	if int64(10+extra) > st.Size() {
+		_ = src.Close()
+		return nil, nil, 0, errors.New("ID3 标签长度超过文件大小，已拒绝写入")
 	}
 	rest := make([]byte, extra)
 	if _, err := io.ReadFull(src, rest); err != nil {

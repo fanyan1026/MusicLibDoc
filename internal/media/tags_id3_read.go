@@ -20,6 +20,10 @@ type id3Frame struct {
 	Body []byte
 }
 
+// maxID3TagBody 是 ID3v2 标签体的读/写上限（32 MiB）：读取只解析前段，
+// 写入直接拒绝超限声明，避免损坏/恶意文件触发内存放大。
+const maxID3TagBody = 32 << 20
+
 func Syncsafe(b []byte) int {
 	return int(b[0])<<21 | int(b[1])<<14 | int(b[2])<<7 | int(b[3])
 }
@@ -48,10 +52,9 @@ func ReadMP3(path string) (*AudioInfo, error) {
 			}
 			// 只读标签体，不再整首 MP3 读入内存；超过 32 MiB 的异常标签只解析前段，
 			// 避免恶意/损坏文件把扫描进程撑爆。
-			const maxID3Body = 32 << 20
 			bodySize := size
-			if bodySize > maxID3Body {
-				bodySize = maxID3Body
+			if bodySize > maxID3TagBody {
+				bodySize = maxID3TagBody
 			}
 			if avail := st.Size() - 10; bodySize > avail {
 				bodySize = avail

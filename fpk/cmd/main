@@ -19,6 +19,47 @@ pid_is_app() {
     [ "$exe" = "$expected" ] || [ "$exe" = "$expected (deleted)" ]
 }
 
+# 通过 /proc/<pid>/exe 精确枚举本应用进程，不依赖 PID 文件或 pgrep 猜测，
+# 避免在 PID 文件丢失/包装进程分支下选中旧实例。
+find_app_pids() {
+    local expected d pid exe
+    expected=$(readlink -f "$BIN" 2>/dev/null) || return 0
+    for d in /proc/[0-9]*; do
+        [ -L "$d/exe" ] || continue
+        pid=${d#/proc/}
+        exe=$(readlink "$d/exe" 2>/dev/null) || continue
+        if [ "$exe" = "$expected" ] || [ "$exe" = "$expected (deleted)" ]; then
+            echo "$pid"
+        fi
+    done
+}
+
+# Unix Socket 探活：/proc/net/unix 有路径条目说明仍有进程在监听（不 unlink
+# 活跃 socket，避免网关入口 502）；/proc 不可读时再用 curl health 兜底。
+socket_alive() {
+    local sock="$1"
+    [ -S "$sock" ] || return 1
+    if [ -r /proc/net/unix ] && grep -Fq " $sock" /proc/net/unix; then
+        return 0
+    fi
+    if command -v curl >/dev/null 2>&1; then
+        curl --unix-socket "$sock" -sS --max-time 2 -o /dev/null "http://localhost/api/health" >/dev/null 2>&1 && return 0
+    fi
+    return 1
+}
+
+tcp_alive() {
+    local host="$1" port="$2"
+    if command -v curl >/dev/null 2>&1; then
+        curl -sS --max-time 2 -o /dev/null "http://$host:$port/api/health" >/dev/null 2>&1 && return 0
+    fi
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 2 bash -c "exec 3<>/dev/tcp/$host/$port" >/dev/null 2>&1 && return 0
+        return 1
+    fi
+    (exec 3<>"/dev/tcp/$host/$port") >/dev/null 2>&1
+}
+
 case "$1" in
 start)
     if [ -f "$PID_FILE" ]; then
@@ -27,6 +68,13 @@ start)
             exit 0
         fi
         rm -f "$PID_FILE"
+    fi
+    # PID 文件不可信时仍要确认是否有本应用实例在跑；有就把 PID 补回文件，
+    # 不启动第二个进程。
+    existing_pid=$(find_app_pids | head -n 1)
+    if [ -n "$existing_pid" ]; then
+        echo "$existing_pid" > "$PID_FILE"
+        exit 0
     fi
     APP_USER="${TRIM_USERNAME:-musiclibdoc}"
     APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
@@ -78,11 +126,30 @@ start)
             echo "WARN: ${TRIM_APPDEST} 不可写，网关 socket 无法落到 target 目录，桌面图标可能 502。" >> "$LOG_FILE"
         fi
     fi
-    if { [ -e "$SOCK" ] || [ -L "$SOCK" ]; } && [ ! -S "$SOCK" ]; then
+    BIND="${MUSICLIB_BIND:-127.0.0.1}"
+    if [ -f "$TRIM_PKGVAR/bind" ]; then
+        BIND=$(tr -d '[:space:]' < "$TRIM_PKGVAR/bind")
+    fi
+    [ -n "$BIND" ] || BIND=127.0.0.1
+    # 先探活再决定是否清理陈旧 socket：旧进程仍活着但 PID 文件丢失时，
+    # unlink socket 会让新进程抢端口失败、网关入口 502。
+    if [ -S "$SOCK" ]; then
+        if socket_alive "$SOCK"; then
+            exit 0
+        fi
+        rm -f "$SOCK"
+    elif [ -e "$SOCK" ] || [ -L "$SOCK" ]; then
         echo "Socket 路径被普通文件或符号链接占用：$SOCK" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
         exit 1
     fi
-    rm -f "$SOCK"
+    PROBE_HOST="$BIND"
+    case "$PROBE_HOST" in
+        0.0.0.0|::|'[::]') PROBE_HOST=127.0.0.1 ;;
+    esac
+    if tcp_alive "$PROBE_HOST" "$PORT"; then
+        echo "端口 ${PROBE_HOST}:${PORT} 已有服务在运行；请确认是否为残留实例并先停止" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
     cd "$APP_DIR" || {
         echo "应用目录不存在：$APP_DIR" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
         exit 1
@@ -96,11 +163,6 @@ start)
     # 乐库医生」授予 读/写/执行，并勾选「此文件夹、全部子文件夹和文件」。
     # 监听地址默认只开回环，飞牛网关仍走 Unix Socket；需要局域网直连 8899 时，
     # 在数据目录写 bind 文件（例如 echo 0.0.0.0 > "$TRIM_PKGVAR/bind"）后重启。
-    BIND="${MUSICLIB_BIND:-127.0.0.1}"
-    if [ -f "$TRIM_PKGVAR/bind" ]; then
-        BIND=$(tr -d '[:space:]' < "$TRIM_PKGVAR/bind")
-    fi
-    [ -n "$BIND" ] || BIND=127.0.0.1
     if [ "$(id -u)" = "0" ]; then
         if ! id -u "$APP_USER" >/dev/null 2>&1; then
             echo "启动失败：应用账号 $APP_USER 不存在，无法以应用身份运行。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
@@ -118,37 +180,62 @@ start)
                 >> "$LOG_FILE" 2>&1 &
         fi
         pid=$!
-        # runuser 分支下 $! 是包装进程，需要解析出真正的服务 PID。
-        if ! pid_is_app "$pid" && command -v pgrep >/dev/null 2>&1; then
-            real_pid=$(pgrep -u "$APP_USER" -f "$BIN" 2>/dev/null | head -n 1)
-            [ -n "${real_pid:-}" ] && pid="$real_pid"
+        # runuser 分支下 $! 是包装进程。这里通过 /proc 精确轮询新出现的本应用
+        # 进程（启动前已确认无旧实例），不用 pgrep 猜 PID，避免超时清理误杀旧实例。
+        app_pid=""
+        if pid_is_app "$pid"; then
+            app_pid="$pid"
+        else
+            for _ in 1 2 3 4 5; do
+                sleep 1
+                app_pid=$(find_app_pids | head -n 1)
+                [ -n "$app_pid" ] && break
+            done
+            [ -n "$app_pid" ] && pid="$app_pid"
         fi
     else
         echo "INFO: 以 $(id -un)($(id -u)) 身份启动（run-as: package）（$(date '+%F %T')）" >> "$LOG_FILE"
         nohup "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" >> "$LOG_FILE" 2>&1 &
         pid=$!
+        app_pid="$pid"
     fi
 
     echo "$pid" > "$PID_FILE"
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sleep 1
-        if pid_is_app "$pid"; then
+        if [ -z "${app_pid:-}" ]; then
+            app_pid=$(find_app_pids | head -n 1)
+            if [ -n "$app_pid" ]; then
+                pid="$app_pid"
+                echo "$pid" > "$PID_FILE"
+            fi
+        fi
+        if [ -n "${app_pid:-}" ] && pid_is_app "$app_pid"; then
             # 网关 Socket 没建出来时页面会 502，继续等一会儿再报错
             [ -S "$SOCK" ] && exit 0
-        else
+        elif [ -z "${app_pid:-}" ] && ! kill -0 "$pid" 2>/dev/null; then
             break
         fi
     done
     # 超时只清理本次拉起的进程，避免残留 PID 让下次启动误判成功。
-    if pid_is_app "$pid"; then
-        kill "$pid" 2>/dev/null
+    cleanup_pid="${app_pid:-}"
+    if [ -z "$cleanup_pid" ] && pid_is_app "$pid"; then
+        cleanup_pid="$pid"
+    fi
+    if [ -n "$cleanup_pid" ] && pid_is_app "$cleanup_pid"; then
+        kill "$cleanup_pid" 2>/dev/null
         for _ in 1 2 3 4 5; do
             sleep 1
-            kill -0 "$pid" 2>/dev/null || break
+            kill -0 "$cleanup_pid" 2>/dev/null || break
         done
-        pid_is_app "$pid" && kill -9 "$pid" 2>/dev/null
+        pid_is_app "$cleanup_pid" && kill -9 "$cleanup_pid" 2>/dev/null
+    elif [ -z "$cleanup_pid" ] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null
     fi
-    rm -f "$PID_FILE" "$SOCK"
+    rm -f "$PID_FILE"
+    if ! socket_alive "$SOCK"; then
+        rm -f "$SOCK"
+    fi
     echo "启动超时，请查看日志：$LOG_FILE" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
     exit 1
     ;;

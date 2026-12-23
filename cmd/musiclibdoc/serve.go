@@ -58,8 +58,7 @@ func socketAlive(path string) (bool, error) {
 func waitJobsIdle(limit time.Duration) {
 	deadline := time.Now().Add(limit)
 	for time.Now().Before(deadline) {
-		if !jobs.ScanJobBusy.Load() && !jobs.FixJobBusy.Load() &&
-			!jobs.AutoJobBusy.Load() && !jobs.DownloadJobBusy.Load() {
+		if !jobs.AnyJobBusy() {
 			return
 		}
 		time.Sleep(200 * time.Millisecond)

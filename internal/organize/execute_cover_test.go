@@ -272,12 +272,17 @@ func TestExecuteItemRejectsUnreadableCopy(t *testing.T) {
 	}
 }
 
-// 删源失败：已落位的事实保留，但要提示去看待整理目录的权限。
+// 删源失败：已落位的事实保留，但要提示去看待整理目录的权限；源音频没删掉时
+// 不能顺手把源歌词删掉，避免出现「音频还在、歌词没了」的半清理。
 func TestExecuteItemDeleteSourceFails(t *testing.T) {
 	root := t.TempDir()
 	it := libItem(root)
 	os.MkdirAll(filepath.Dir(it.Src), 0o755)
 	if err := makeWAV(it.Src, 1); err != nil {
+		t.Fatal(err)
+	}
+	it.Lyric = filepath.Join(filepath.Dir(it.Src), "01.lrc")
+	if err := os.WriteFile(it.Lyric, []byte("[00:01]hi\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Windows 上带只读属性的文件删不掉；Unix 上要目录不可写才会失败。
@@ -293,6 +298,12 @@ func TestExecuteItemDeleteSourceFails(t *testing.T) {
 	}
 	if _, err := os.Stat(it.Src); err != nil {
 		t.Fatalf("源文件应还在（删除失败）：%v", err)
+	}
+	if _, err := os.Stat(it.Lyric); err != nil {
+		t.Fatalf("源音频删除失败时源歌词必须保留：%v", err)
+	}
+	if !containsStr(noteCodes(out.Notes), "organize_lyric_source_kept") {
+		t.Fatalf("应备注源歌词保留：%#v", out.Notes)
 	}
 }
 

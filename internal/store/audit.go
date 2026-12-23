@@ -8,6 +8,7 @@ package store
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,29 +148,32 @@ func ListAudit(limit int) []AuditEntry {
 	}
 	defer f.Close()
 
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	// 用 bufio.Reader 按行读取，不设单行上限（Scanner 的 1 MiB 上限会让任意
+	// 超长行打断整份审计历史）。读取中途出错时保留已解析记录并记 WARN。
+	rd := bufio.NewReader(f)
 	var all []AuditEntry
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		var item map[string]any
-		if json.Unmarshal([]byte(line), &item) != nil {
-			continue
-		}
-		// 旧记录只有中文 action。读取时回填 action_code，前端无需再匹配中文，
-		// 历史高风险操作（恢复备份/恢复损坏配置）也能继续高亮。
-		if _, ok := item["action_code"]; !ok {
-			if code := auditmeta.CodeForLabel(core.Str(item["action"])); code != "" {
-				item["action_code"] = code
+	for {
+		lineBytes, rerr := rd.ReadBytes('\n')
+		line := strings.TrimSpace(string(lineBytes))
+		if line != "" {
+			var item map[string]any
+			if json.Unmarshal([]byte(line), &item) == nil {
+				// 旧记录只有中文 action。读取时回填 action_code，前端无需再匹配中文，
+				// 历史高风险操作（恢复备份/恢复损坏配置）也能继续高亮。
+				if _, ok := item["action_code"]; !ok {
+					if code := auditmeta.CodeForLabel(core.Str(item["action"])); code != "" {
+						item["action_code"] = code
+					}
+				}
+				all = append(all, auditEntryFromObj(item))
 			}
 		}
-		all = append(all, auditEntryFromObj(item))
-	}
-	if err := sc.Err(); err != nil {
-		return []AuditEntry{}
+		if rerr != nil {
+			if rerr != io.EOF {
+				Logf("WARN", "Failed to read the audit log completely; returning parsed entries: "+rerr.Error())
+			}
+			break
+		}
 	}
 	if len(all) > limit {
 		all = all[len(all)-limit:]

@@ -63,12 +63,26 @@ func (c *LibraryCacheT) Reset() {
 }
 
 func (c *LibraryCacheT) Get() LibraryPayload {
+	d, _, _ := c.getSnapshot()
+	return d
+}
+
+// GetWithRevision 在同一个快照里返回曲库视图和对应的 revision（version.gen）。
+// 调用方按这个 revision 缓存投影，避免「先 Get 再读 Revision」之间刚好发生
+// 写入/重建，把旧数据标成新版本缓存下来。
+func (c *LibraryCacheT) GetWithRevision() (LibraryPayload, string) {
+	d, ver, gen := c.getSnapshot()
+	return d, strconv.FormatUint(ver, 10) + "." + strconv.FormatUint(gen, 10)
+}
+
+func (c *LibraryCacheT) getSnapshot() (LibraryPayload, uint64, uint64) {
 	ver := DataVersion()
 	c.mu.RLock()
 	if c.fresh(ver) {
 		d := c.data
+		cv, cg := c.version, c.gen
 		c.mu.RUnlock()
-		return d
+		return d, cv, cg
 	}
 	gen := c.gen
 	c.mu.RUnlock()
@@ -83,15 +97,16 @@ func (c *LibraryCacheT) Get() LibraryPayload {
 	c.mu.RLock()
 	if gen == c.gen && c.fresh(ver) {
 		d := c.data
+		cv, cg := c.version, c.gen
 		c.mu.RUnlock()
-		return d
+		return d, cv, cg
 	}
 	c.mu.RUnlock()
 
 	builder := LibraryBuilder
 	if builder == nil {
 		// 装配层还没注入（单测或启动早期）时返回空视图，避免 nil 调用 panic。
-		return LibraryPayload{}
+		return LibraryPayload{}, DataVersion(), gen
 	}
 	data := builder()
 	// 构建期间曲库被写过也照存：fresh() 会在 2 秒漂移宽限内继续用这份结果，
@@ -109,9 +124,12 @@ func (c *LibraryCacheT) Get() LibraryPayload {
 		c.version = DataVersion()
 	}
 	d := c.data
+	cv, cg := c.version, c.gen
 	c.mu.Unlock()
 	if d != nil {
-		return d
+		return d, cv, cg
 	}
-	return data
+	// 构建结果因期间发生 Reset 被丢弃：返回这份一次性结果，revision 用构建前
+	// 的 gen，避免和 Reset 后的新缓存键撞车。
+	return data, ver, gen
 }
