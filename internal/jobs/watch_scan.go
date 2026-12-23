@@ -344,7 +344,7 @@ func normalizeWatchRoots(cfg map[string]any, dirs []string) []string {
 	seen := map[string]bool{}
 	for _, d := range dirs {
 		d = filepath.Clean(d)
-		if !valid[d] && !store.SafeInside(d, configured) {
+		if !valid[d] && !store.SafeInsideLoose(d, configured) {
 			continue
 		}
 		if excludes[filepath.Base(d)] {

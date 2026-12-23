@@ -146,6 +146,7 @@ type autoIngestRun struct {
 	led             *intake.Ledger
 	reverted        map[string]int64 // 用户主动撤销的源：未变化前不再自动入库
 	superseded      map[string]int64 // 被新入库覆盖作废的旧源：未变化前也不重放，避免来回覆盖
+	handled         map[string]int64 // 已成功入库的源（placed/scanned）：未变化前不重复搬运
 
 	placed, skipped, failed, newFailed int
 	processed, integrityChecks         int
@@ -262,6 +263,9 @@ func (r *autoIngestRun) openLedger() bool {
 	// 被同类目标的新文件覆盖作废的旧源同样不能原样重放：否则旧文件会在下一轮
 	// 覆盖回去，和新文件来回拉锯。
 	r.superseded = autoIngestSuperseded(led)
+	// delete_source=false 时源文件会留在待整理目录：已成功入库（placed/scanned）
+	// 且之后未变化的源不能再自动搬一遍，否则每轮都会重复落位/覆盖并重复通知。
+	r.handled = autoIngestHandled(led)
 	return true
 }
 
@@ -286,9 +290,10 @@ func (r *autoIngestRun) collectLoop() {
 	}
 }
 
-// accept 判断这一项是否该处理：撤销过的与还没稳定的都跳过。
+// accept 判断这一项是否该处理：撤销/已入库未变化/还没稳定的都跳过。
 func (r *autoIngestRun) accept(it organize.Item) bool {
-	if autoIngestWasReverted(it.Src, r.reverted) || autoIngestWasReverted(it.Src, r.superseded) {
+	if autoIngestWasReverted(it.Src, r.reverted) || autoIngestWasReverted(it.Src, r.superseded) ||
+		autoIngestWasReverted(it.Src, r.handled) {
 		r.skipped++
 		return false
 	}
@@ -449,6 +454,19 @@ func autoIngestReverted(led *intake.Ledger) map[string]int64 {
 // 覆盖回去，造成按分钟来回覆盖。
 func autoIngestSuperseded(led *intake.Ledger) map[string]int64 {
 	return autoIngestSourcesByStatus(led, intake.StatusSuperseded)
+}
+
+// autoIngestHandled 收集已成功入库（placed / scanned）的源路径与最近处理时间。
+// 扫描会把 placed 推进为 scanned，所以两种状态都要算；按源取最大时间，
+// 避免历史旧记录让刚重新入库的源被误判成未变化。
+func autoIngestHandled(led *intake.Ledger) map[string]int64 {
+	out := autoIngestSourcesByStatus(led, intake.StatusPlaced)
+	for src, at := range autoIngestSourcesByStatus(led, intake.StatusScanned) {
+		if at > out[src] {
+			out[src] = at
+		}
+	}
+	return out
 }
 
 func autoIngestSourcesByStatus(led *intake.Ledger, status string) map[string]int64 {

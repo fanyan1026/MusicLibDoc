@@ -156,7 +156,7 @@ func finalizeLocalLyric(track model.Track, opt core.LyricWriteOptions, dryRun bo
 	// 与 SaveLyricWithOptions 同等校验：lrc_path 可能来自历史数据/手工改库，
 	// 不在 music_dirs 内就绝不能改写（否则等于允许改写库外任意文本文件）。
 	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
-	if !store.SafeInside(p, dirs) || !store.SafeInside(track.Path, dirs) {
+	if !store.SafeInsideLoose(p, dirs) || !store.SafeInsideLoose(track.Path, dirs) {
 		return false, errors.New("歌词目标路径不在音乐目录内，已拒绝写入")
 	}
 	text, _, err := fix.ReadLrcText(p)

@@ -132,6 +132,7 @@ func QqSmartboxItems(cfg Obj, key string, limit int) []Candidate {
 		} `json:"data"`
 	}
 	if json.Unmarshal(body, &res) != nil {
+		diagDetail(cfg, "qq", "搜索接口返回的 JSON 无法解析")
 		return nil
 	}
 	var out []Candidate
@@ -194,6 +195,7 @@ func qqLegacySearch(cfg Obj, track Obj, limit int) []Candidate {
 		} `json:"data"`
 	}
 	if json.Unmarshal(body, &res) != nil {
+		diagDetail(cfg, "qq", "备用搜索接口返回的 JSON 无法解析")
 		return nil
 	}
 	var out []Candidate
@@ -405,11 +407,16 @@ func QqAlbumDetail(cfg Obj, albumMid string) *core.AlbumDetail {
 	// 到点即收手，避免串行 8 张候选把一次核对拖成几分钟。
 	ctx, cancel := context.WithTimeout(Ctx(cfg), AlbumNetTimeout)
 	defer cancel()
+	var legacyErr error
+	legacyParseFailed := false
 	if body, err := HttpGetCtx(ctx, cfg, QQAlbumInfoURL+"?"+qqAlbumInfoQuery(cfg, albumMid).Encode(),
 		QqHeaders(), ProviderCookie(cfg, "qq")); err == nil {
 		if d := parseQQAlbumInfo(body); d != nil {
 			return d
 		}
+		legacyParseFailed = true
+	} else {
+		legacyErr = err
 	}
 	payload := map[string]interface{}{
 		"comm": map[string]interface{}{"ct": 24, "cv": 0, "uin": QqLoginUin(cfg)},
@@ -421,10 +428,27 @@ func QqAlbumDetail(cfg Obj, albumMid string) *core.AlbumDetail {
 	}
 	b, _ := json.Marshal(payload)
 	body, err := PostJSONCtx(ctx, cfg, QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
+	// 老接口失败不立刻记诊断：musicu 兜底成功时这是正常降级，只有两条路都拿
+	// 不到结果才把两边的具体原因一起记下来，避免成功请求被误报为源异常。
+	recordLegacyFailure := func() {
+		if legacyErr != nil {
+			diagErr(cfg, "qq", legacyErr)
+		} else if legacyParseFailed {
+			diagDetail(cfg, "qq", "专辑详情旧接口返回无法解析或为空")
+		}
+	}
 	if err != nil {
+		recordLegacyFailure()
+		diagErr(cfg, "qq", err)
 		return nil
 	}
-	return ParseQQMusicuAlbumDetail(body)
+	d, reason := parseQQMusicuAlbumDetailWithReason(body)
+	if d != nil {
+		return d
+	}
+	recordLegacyFailure()
+	diagDetail(cfg, "qq", "专辑详情 musicu 接口"+reason)
+	return nil
 }
 
 // qqAlbumInfoQuery 是老接口的固定参数（uin 走登录态，其余是常量）。
@@ -504,6 +528,11 @@ func parseQQAlbumInfo(body []byte) *core.AlbumDetail {
 
 // ParseQQMusicuAlbumDetail 解析 musicu GetAlbumDetail 的返回体。
 func ParseQQMusicuAlbumDetail(body []byte) *core.AlbumDetail {
+	d, _ := parseQQMusicuAlbumDetailWithReason(body)
+	return d
+}
+
+func parseQQMusicuAlbumDetailWithReason(body []byte) (*core.AlbumDetail, string) {
 	var res struct {
 		Req0 struct {
 			// code 必须校验：平台报错时也返回 200 和空 data，旧实现当成
@@ -523,10 +552,10 @@ func ParseQQMusicuAlbumDetail(body []byte) *core.AlbumDetail {
 		} `json:"req_0"`
 	}
 	if json.Unmarshal(body, &res) != nil {
-		return nil
+		return nil, "返回的 JSON 无法解析"
 	}
 	if res.Req0.Code != 0 {
-		return nil
+		return nil, fmt.Sprintf("返回业务错误 code=%d", res.Req0.Code)
 	}
 	var songs []string
 	var meta []core.SongMeta
@@ -541,11 +570,11 @@ func ParseQQMusicuAlbumDetail(body []byte) *core.AlbumDetail {
 	name := strings.TrimSpace(res.Req0.Data.BasicInfo.AlbumName)
 	if name == "" && len(songs) == 0 {
 		// 既没专辑名也没歌：按失败处理，别让调用方缓存一个空专辑。
-		return nil
+		return nil, "返回的专辑名与曲目均为空"
 	}
 	return &core.AlbumDetail{Name: name,
 		Artist: "", Year: atoi4(res.Req0.Data.BasicInfo.PublishDate),
-		Size: len(songs), Songs: songs, SongsMeta: meta, Discs: 1}
+		Size: len(songs), Songs: songs, SongsMeta: meta, Discs: 1}, ""
 }
 
 // QqSongDetail 取单曲的专辑/歌手信息（歌手 mid 是「按歌手抓专辑列表」的入口）。
@@ -569,14 +598,17 @@ func QqSongDetail(cfg Obj, songmid string) map[string]interface{} {
 	h["Referer"] = QQWebBase + "/n/ryqq/songDetail/" + songmid
 	body, err := HttpGet(cfg, QQSingleSong+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
 	if err != nil {
+		diagErr(cfg, "qq", err)
 		return nil
 	}
 	var raw map[string]interface{}
 	if json.Unmarshal(body, &raw) != nil {
+		diagDetail(cfg, "qq", "单曲详情接口返回的 JSON 无法解析")
 		return nil
 	}
 	rows := qqSongRows(raw)
 	if len(rows) == 0 {
+		diagDetail(cfg, "qq", "单曲详情接口未返回曲目")
 		return nil
 	}
 	t, _ := rows[0].(map[string]interface{})
@@ -685,6 +717,7 @@ func qqAlbumListPage(cfg Obj, singerMid string, begin, num int) ([]qqAlbumItemRo
 	b, _ := json.Marshal(payload)
 	body, err := PostJSON(cfg, QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
+		diagErr(cfg, "qq", err)
 		return nil, 0, err
 	}
 	var res struct {
@@ -699,6 +732,7 @@ func qqAlbumListPage(cfg Obj, singerMid string, begin, num int) ([]qqAlbumItemRo
 		} `json:"req_0"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
+		diagDetail(cfg, "qq", "专辑列表接口返回的 JSON 无法解析")
 		return nil, 0, err
 	}
 	if res.Req0.Code != 0 {
@@ -797,6 +831,7 @@ func qqSmartboxAlbums(cfg Obj, key string, limit int, seen map[string]bool) []co
 	body, err := HttpGet(cfg, QQSmartbox+"?"+QqBaseQuery(cfg, key).Encode(), QqHeaders(),
 		ProviderCookie(cfg, "qq"))
 	if err != nil {
+		diagErr(cfg, "qq", err)
 		return nil
 	}
 	var res struct {
@@ -812,6 +847,7 @@ func qqSmartboxAlbums(cfg Obj, key string, limit int, seen map[string]bool) []co
 		} `json:"data"`
 	}
 	if json.Unmarshal(body, &res) != nil {
+		diagDetail(cfg, "qq", "专辑搜索接口返回的 JSON 无法解析")
 		return nil
 	}
 	var out []core.AlbumItem

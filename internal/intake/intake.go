@@ -211,12 +211,13 @@ func (l *Ledger) saveLocked() error {
 	if err := os.MkdirAll(l.dir, 0o755); err != nil { // #nosec G301 -- 账本目录沿用音乐库权限
 		return core.NewDetailError("intake_dir_create_failed", err, model.NoteParams{"detail": err.Error()})
 	}
-	if len(l.entries) > maxEntries {
-		l.entries = trimEntries(l.entries)
+	entries := l.entries
+	if len(entries) > maxEntries {
+		entries = trimEntries(entries)
 	}
 	doc := struct {
 		Entries []Entry `json:"entries"`
-	}{Entries: l.entries}
+	}{Entries: entries}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return core.NewDetailError("intake_marshal_failed", err, model.NoteParams{"detail": err.Error()})
@@ -226,6 +227,9 @@ func (l *Ledger) saveLocked() error {
 	if err := store.AtomicWriteMode(l.path(), string(raw), 0o644); err != nil {
 		return core.NewDetailError("intake_write_failed", err, model.NoteParams{"detail": err.Error()})
 	}
+	// 只有写盘成功才把内存裁到同一份集合；失败时保留完整内存视图，避免
+	// 上层按批次下标回写失败状态时越界，也避免内存与磁盘内容不一致。
+	l.entries = entries
 	return nil
 }
 

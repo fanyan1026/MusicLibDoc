@@ -17,10 +17,10 @@ import (
 func lrcPathOK(track Obj) bool {
 	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
 	// 音频路径为空时只校验歌词（单测与「只补歌词」的调用方可能只带 lrc_path）。
-	if ap := core.Str(track["path"]); ap != "" && !store.SafeInside(ap, dirs) {
+	if ap := core.Str(track["path"]); ap != "" && !store.SafeInsideLoose(ap, dirs) {
 		return false
 	}
-	if lp := core.Str(track["lrc_path"]); lp != "" && !store.SafeInside(lp, dirs) {
+	if lp := core.Str(track["lrc_path"]); lp != "" && !store.SafeInsideLoose(lp, dirs) {
 		return false
 	}
 	return true

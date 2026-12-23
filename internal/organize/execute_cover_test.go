@@ -7,12 +7,28 @@ package organize
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 )
+
+// symlinkDirOrSkip 在 Windows 用无需权限的目录 junction，其它平台用软链；
+// 两种方式对 Lstat/EvalSymlinks 的表现与库内软链专辑布局一致。
+func symlinkDirOrSkip(t *testing.T, target, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Skipf("本机不能建目录 junction：%v\n%s", err, out)
+		}
+	} else if err := os.Symlink(target, link); err != nil {
+		t.Skipf("本机不能建目录软链：%v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(link) })
+}
 
 func libItem(root string) Item {
 	return Item{
@@ -194,6 +210,62 @@ func TestExecuteItemTargetOutsideRoot(t *testing.T) {
 	out := ExecuteItem(it, ExecOptions{Root: filepath.Join(root, "lib", "别的歌手")})
 	if out.Status != ExecFailed || out.Notes[0].Code != "organize_target_outside_root" {
 		t.Fatalf("越界应拒绝：%s %#v", out.Status, out.Notes)
+	}
+}
+
+// 受支持的库内软链专辑布局：专辑目录软链到另一卷，逻辑路径仍在库根内，
+// 落位应放行；直接拼在库外的逻辑路径仍由上面的越界用例拒绝。
+func TestExecuteItemAllowsSymlinkAlbumDestination(t *testing.T) {
+	root := t.TempDir()
+	outsideAlbum := filepath.Join(t.TempDir(), "另一卷", "专辑")
+	if err := os.MkdirAll(outsideAlbum, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	libRoot := filepath.Join(root, "lib")
+	albumLink := filepath.Join(libRoot, "歌手", "软链专辑")
+	if err := os.MkdirAll(filepath.Dir(albumLink), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkDirOrSkip(t, outsideAlbum, albumLink)
+
+	it := libItem(root)
+	it.DstDir = albumLink
+	it.Dst = filepath.Join(albumLink, "01 - 测试.wav")
+	if err := os.MkdirAll(filepath.Dir(it.Src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(it.Src, 1); err != nil {
+		t.Fatal(err)
+	}
+	out := ExecuteItem(it, ExecOptions{Root: libRoot})
+	if out.Status != ExecPlaced {
+		t.Fatalf("库内软链专辑目标应可落位：%s %s %#v", out.Status, out.Note, out.Notes)
+	}
+	if _, err := os.Stat(filepath.Join(outsideAlbum, "01 - 测试.wav")); err != nil {
+		t.Fatalf("文件应落在软链指向的真实专辑目录：%v", err)
+	}
+}
+
+// 目标父路径被普通文件占住（stat 子路径返回 ENOTDIR）：应明确按建目录失败
+// 报告，不能被 Windows 上同时匹配 fs.ErrNotExist 的语义误判成目标不存在。
+func TestExecuteItemParentPathIsFileReportsMkdirFailed(t *testing.T) {
+	root := t.TempDir()
+	it := libItem(root)
+	if err := os.MkdirAll(filepath.Dir(it.Src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(it.Src, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Dir(it.DstDir)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Dir(it.DstDir), []byte("占位文件"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := ExecuteItem(it, ExecOptions{Root: filepath.Join(root, "lib")})
+	if out.Status != ExecFailed || len(out.Notes) == 0 || out.Notes[0].Code != "organize_mkdir_failed" {
+		t.Fatalf("父路径被文件占住应按建目录失败报告：%s %#v", out.Status, out.Notes)
 	}
 }
 

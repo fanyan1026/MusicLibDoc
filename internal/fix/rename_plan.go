@@ -115,7 +115,7 @@ func planRenameAudio(out Obj, track Obj) error {
 	}
 	p := core.Str(track["path"])
 	dirs := core.ParseStringList(cfg["music_dirs"])
-	if !store.SafeInside(p, dirs) {
+	if !store.SafeInsideLoose(p, dirs) {
 		return errors.New("音频路径不在音乐目录内，已拒绝重命名")
 	}
 	expected := scan.AudioRenameTarget(track)
@@ -152,7 +152,7 @@ func planAudioLyric(out Obj, track Obj, audio string, dirs []string, expected st
 	newLrc := filepath.Join(filepath.Dir(audio), newStem+".lrc")
 	out["old_lrc"] = curLrc
 	out["new_lrc"] = newLrc
-	if curLrc != "" && !store.SafeInside(curLrc, dirs) {
+	if curLrc != "" && !store.SafeInsideLoose(curLrc, dirs) {
 		return errors.New("歌词路径不在音乐目录内，已拒绝重命名")
 	}
 	moveLrc, adoptLrc := false, false

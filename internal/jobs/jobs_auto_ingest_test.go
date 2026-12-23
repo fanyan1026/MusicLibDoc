@@ -483,6 +483,8 @@ func TestAutoIngestRevertedAndSupersededAreSeparate(t *testing.T) {
 	userReverted := filepath.Join(t.TempDir(), "inbox", "user.flac")
 	supersededSrc := filepath.Join(t.TempDir(), "inbox", "old.flac")
 	placedSrc := filepath.Join(t.TempDir(), "inbox", "placed.flac")
+	scannedSrc := filepath.Join(t.TempDir(), "inbox", "scanned.flac")
+	unknownSrc := filepath.Join(t.TempDir(), "inbox", "unknown.flac")
 	if _, err := led.Add(intake.Entry{Source: intake.SourceInbox, Src: userReverted, Dst: "d1", Status: intake.StatusReverted, At: 150}); err != nil {
 		t.Fatal(err)
 	}
@@ -492,6 +494,12 @@ func TestAutoIngestRevertedAndSupersededAreSeparate(t *testing.T) {
 	if _, err := led.Add(intake.Entry{Source: intake.SourceAuto, Src: placedSrc, Dst: "d3", Status: intake.StatusPlaced, At: 300}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := led.Add(intake.Entry{Source: intake.SourceAuto, Src: scannedSrc, Dst: "d4", Status: intake.StatusScanned, At: 350}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := led.Add(intake.Entry{Source: intake.SourceAuto, Src: unknownSrc, Dst: "d5", Status: intake.StatusUnknown, At: 360}); err != nil {
+		t.Fatal(err)
+	}
 	reverted := autoIngestReverted(led)
 	if len(reverted) != 1 || reverted[filepath.Clean(userReverted)] != 150 {
 		t.Fatalf("撤销集合只能包含用户撤销记录：%v", reverted)
@@ -499,6 +507,12 @@ func TestAutoIngestRevertedAndSupersededAreSeparate(t *testing.T) {
 	superseded := autoIngestSuperseded(led)
 	if len(superseded) != 1 || superseded[filepath.Clean(supersededSrc)] != 250 {
 		t.Fatalf("作废集合只能包含被覆盖作废记录：%v", superseded)
+	}
+	handled := autoIngestHandled(led)
+	if len(handled) != 2 ||
+		handled[filepath.Clean(placedSrc)] != 300 ||
+		handled[filepath.Clean(scannedSrc)] != 350 {
+		t.Fatalf("已入库集合只应包含 placed/scanned 源：%v", handled)
 	}
 }
 
@@ -565,5 +579,69 @@ func TestAutoIngestOverwriteSupersededSourceNotReplayed(t *testing.T) {
 	}
 	if next.accept(oldItem) || next.skipped != 1 {
 		t.Fatalf("未变化的作废旧源应被跳过：skipped=%d", next.skipped)
+	}
+}
+
+// delete_source=false 时源文件留在待整理目录：已成功落位且未变化的源下一轮
+// 不能再自动落位/覆盖并重复通知；源文件更新后才允许重新入库。
+func TestAutoIngestUnchangedPlacedSourceNotReplayed(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "inbox", "same.wav")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTestWAV(src, 1); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().Add(-10 * time.Minute)
+	if err := os.Chtimes(src, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	dstDir := filepath.Join(root, "lib", "歌手", "专辑")
+	dst := filepath.Join(dstDir, "same.wav")
+	item := organize.Item{Src: src, DstDir: dstDir, Dst: dst, DstName: "same.wav"}
+	led, err := intake.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &autoIngestRun{led: led, res: &organize.CollectResult{Root: root}, deleteSource: false}
+	r.placeOne(item)
+	if r.placed != 1 || r.failed != 0 {
+		t.Fatalf("首轮落位应成功：placed=%d failed=%d 原因=%q", r.placed, r.failed, r.firstFail)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("delete_source=false 时源应保留：%v", err)
+	}
+
+	// 模拟下一轮：目标已存在会被规划成 exists/replace，源未变化必须被抑制。
+	replayed := item
+	replayed.Conflict = "exists"
+	replayed.Verdict = "replace"
+	handled := autoIngestHandled(led)
+	if at, ok := handled[filepath.Clean(src)]; !ok || at == 0 {
+		t.Fatalf("首轮 placed 源应进入已入库集合：%v", handled)
+	}
+	next := &autoIngestRun{
+		res:     &organize.CollectResult{Root: root, Items: []organize.Item{replayed}},
+		led:     led,
+		delay:   time.Minute,
+		handled: handled,
+	}
+	next.collectLoop()
+	if next.placed != 0 || next.skipped != 1 || next.processed != 0 {
+		t.Fatalf("未变化的已入库源应被跳过：placed=%d skipped=%d processed=%d", next.placed, next.skipped, next.processed)
+	}
+
+	// 用户后来更新/替换了同名源文件：不能永久拦住。
+	if err := writeTestWAV(src, 2); err != nil {
+		t.Fatal(err)
+	}
+	freshTime := time.Now().Add(3 * time.Second)
+	if err := os.Chtimes(src, freshTime, freshTime); err != nil {
+		t.Fatal(err)
+	}
+	fresh := &autoIngestRun{delay: 0, handled: autoIngestHandled(led)}
+	if !fresh.accept(replayed) {
+		t.Fatal("更新后的同名源应允许重新自动入库")
 	}
 }

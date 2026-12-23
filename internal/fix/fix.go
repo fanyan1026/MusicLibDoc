@@ -119,7 +119,7 @@ func requireMusicPath(paths ...string) error {
 		if p == "" {
 			continue
 		}
-		if !store.SafeInside(p, dirs) {
+		if !store.SafeInsideLoose(p, dirs) {
 			return errors.New("路径不在音乐目录内，已拒绝操作")
 		}
 	}

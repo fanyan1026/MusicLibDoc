@@ -266,13 +266,14 @@ func (r *execRun) checkTarget() bool {
 		r.targetExists = true
 		return true
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	// 目标目录位置被一个同名普通文件占住时，stat 子路径会失败；Windows 上这种
+	// 失败与普通「路径还不存在」都会同时匹配 ENOTDIR / fs.ErrNotExist，不能直接
+	// 按错误类型区分，要向上找最近存在的祖先确认是否被普通文件挡路。
+	if errors.Is(err, syscall.ENOTDIR) || errors.Is(err, fs.ErrNotExist) {
+		if pathBlockedByFile(r.it.Dst) {
+			return r.fail("organize_mkdir_failed", "创建目标目录失败：目标目录位置已有同名文件占住，未落位", model.NoteParams{"detail": "目标目录位置已有同名文件占住", "dir": r.it.DstDir})
+		}
 		return true
-	}
-	// 目标目录位置被一个同名普通文件占住时，stat 子路径会返回 ENOTDIR。
-	// 这不是「读不到目标状态」，而是目录建不出来，按目录失败报，提示才准确。
-	if errors.Is(err, syscall.ENOTDIR) {
-		return r.fail("organize_mkdir_failed", "创建目标目录失败：目标目录位置已有同名文件占住，未落位", model.NoteParams{"detail": "目标目录位置已有同名文件占住", "dir": r.it.DstDir})
 	}
 	// stat 失败不等于目标不存在：EACCES/EPERM/EIO 时继续落位，Unix 上
 	// os.Rename 会直接覆盖一个实际存在的目标文件，违背「默认绝不覆盖」。
@@ -280,10 +281,29 @@ func (r *execRun) checkTarget() bool {
 	return r.fail("organize_target_stat_failed", "无法确认目标文件是否存在，未落位："+detail, model.NoteParams{"detail": detail})
 }
 
+// pathBlockedByFile 判断目标路径的某个已存在祖先是不是普通文件（或其它
+// 非目录节点），导致其下子路径必然无法创建。用于区分「目录还没建」与
+// 「父路径被同名文件占住」。
+func pathBlockedByFile(path string) bool {
+	dir := filepath.Dir(path)
+	for {
+		fi, err := os.Stat(dir)
+		if err == nil {
+			return !fi.IsDir()
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
 // checkRoot 复核软链边界：目标或其父目录在库内是软链、实际指向库外时，
-// 规划层的字符串拼接看不出来，越界一律不落位。
+// 规划层的字符串拼接看不出来，越界一律不落位。库内软链专辑目录指向另一卷
+// 属于受支持布局，按逻辑路径仍在库根内放行；库外逻辑路径仍拒绝。
 func (r *execRun) checkRoot() bool {
-	if r.opt.Root == "" || store.SafeInside(r.it.Dst, []string{r.opt.Root}) {
+	if r.opt.Root == "" || store.SafeInsideLoose(r.it.Dst, []string{r.opt.Root}) {
 		return true
 	}
 	return r.fail("organize_target_outside_root", "目标解析后不在音乐库根目录内（疑似软链指向库外），未落位", nil)

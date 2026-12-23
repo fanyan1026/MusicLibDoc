@@ -29,7 +29,7 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 		stem := strings.TrimSuffix(filepath.Base(core.Str(track["path"])), filepath.Ext(core.Str(track["path"])))
 		target = filepath.Join(filepath.Dir(core.Str(track["path"])), stem+".lrc")
 	}
-	if dirs := core.ParseStringList(store.LoadConfig()["music_dirs"]); !store.SafeInside(target, dirs) || !store.SafeInside(core.Str(track["path"]), dirs) {
+	if dirs := core.ParseStringList(store.LoadConfig()["music_dirs"]); !store.SafeInsideLoose(target, dirs) || !store.SafeInsideLoose(core.Str(track["path"]), dirs) {
 		return "", 0, errors.New("歌词目标路径不在音乐目录内，已拒绝写入")
 	}
 	if !dryRun {
@@ -208,6 +208,9 @@ func ActWriteInline(track Obj, issue Obj, dryRun bool) (string, error) {
 	if st, err := os.Stat(lp); err != nil || st.IsDir() {
 		return "", errors.New("没有可写回的外挂 .lrc")
 	}
+	if err := requireMusicPath(p, lp); err != nil {
+		return "", err
+	}
 	if !inlineCapable(p) {
 		return "", fmt.Errorf("当前格式（%s）暂不支持写内嵌歌词，可用「导出内嵌歌词为 .lrc」反向同步", strings.ToLower(filepath.Ext(p)))
 	}
@@ -239,6 +242,9 @@ func ActWriteInline(track Obj, issue Obj, dryRun bool) (string, error) {
 }
 func ActExportInline(track Obj, issue Obj, dryRun bool) (string, error) {
 	p := core.Str(track["path"])
+	if err := requireMusicPath(p); err != nil {
+		return "", err
+	}
 	audio, err := media.ReadAudio(p)
 	if err != nil || len(audio.Lyrics) == 0 {
 		return "", errors.New("音频里没有内嵌歌词")
