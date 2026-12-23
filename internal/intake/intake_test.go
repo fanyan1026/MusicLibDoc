@@ -273,3 +273,65 @@ func TestAddManyPersistsBatch(t *testing.T) {
 		t.Fatalf("批量记录应一次落盘 2 条，实际 %d", got)
 	}
 }
+
+// 覆盖入库后作废同 Dst 的旧活跃记录：placed/scanned 都失效，新记录与其它路径
+// 的记录不受影响，结果落盘后重新打开仍然有效。
+func TestVoidOverwrittenKeepsNewestAndOtherPaths(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "lib", "song.mp3")
+	other := filepath.Join(t.TempDir(), "lib", "other.mp3")
+	oldPlaced, err := led.Add(Entry{Source: SourceInbox, Src: "s1", Dst: dst, Status: StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldScanned, err := led.Add(Entry{Source: SourceAuto, Src: "s2", Dst: dst, Status: StatusScanned})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldReverted, err := led.Add(Entry{Source: SourceAuto, Src: "s3", Dst: dst, Status: StatusReverted, Note: "已撤销"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keepOther, err := led.Add(Entry{Source: SourceManual, Src: "x", Dst: other, Status: StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest, err := led.Add(Entry{Source: SourceInbox, Src: "new", Dst: dst, Status: StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := led.VoidOverwritten(dst, newest.ID)
+	if err != nil || n != 2 {
+		t.Fatalf("应作废 2 条旧记录：n=%d err=%v", n, err)
+	}
+	for _, id := range []string{oldPlaced.ID, oldScanned.ID} {
+		e, ok := led.FindByID(id)
+		if !ok || e.Status != StatusReverted || len(e.NoteParts) != 1 || e.NoteParts[0].Code != "intake_note_void_overwritten" {
+			t.Fatalf("旧记录 %s 应作废并带备注：%+v", id, e)
+		}
+	}
+	if e, _ := led.FindByID(newest.ID); e.Status != StatusPlaced {
+		t.Fatalf("新记录不应被作废：%+v", e)
+	}
+	if e, _ := led.FindByID(keepOther.ID); e.Status != StatusPlaced {
+		t.Fatalf("其它路径的记录不应受影响：%+v", e)
+	}
+	if e, _ := led.FindByID(oldReverted.ID); e.Status != StatusReverted || e.Note != "已撤销" {
+		t.Fatalf("已撤销的旧记录不应被改写：%+v", e)
+	}
+	// 无命中不报错、不改状态。
+	if n, err := led.VoidOverwritten(dst, newest.ID); err != nil || n != 0 {
+		t.Fatalf("重复调用应无命中：n=%d err=%v", n, err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := reopened.FindByID(oldPlaced.ID); !ok || e.Status != StatusReverted {
+		t.Fatalf("作废结果应落盘：%+v", e)
+	}
+}

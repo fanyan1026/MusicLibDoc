@@ -280,11 +280,20 @@ func (r *organizeRun) flushLedger() {
 		r.failPendingLedger(errors.New("入库账本不可用"))
 		return
 	}
-	if _, err := r.ledgerRef.AddMany(entries); err != nil {
+	saved, err := r.ledgerRef.AddMany(entries)
+	if err != nil {
 		r.failPendingLedger(err)
 		return
 	}
-	for _, p := range r.pending {
+	// 覆盖入库成功后作废旧账本里指向同一目标的记录：否则「最近入库」会重复
+	// 显示新旧两条，撤销旧记录还可能把刚覆盖进去的新文件搬走。
+	for i, p := range r.pending {
+		if organizeOverwrite(p.it) {
+			if _, verr := r.ledgerRef.VoidOverwritten(p.entry.Dst, saved[i].ID); verr != nil {
+				p.out.Note = "已落位，但旧入库记录作废失败：" + verr.Error()
+				r.j.LogP("warn", p.out.Note, "organize_intake_void_failed", model.NoteParams{"detail": verr.Error()})
+			}
+		}
 		r.recordOutcome(p.it, p.out)
 	}
 	r.pending = nil

@@ -124,6 +124,8 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 // decodeTagEdit 解析并校验入参：封面归一化、勾选集合、空值/超长检查。
 // 校验失败时已写出响应并返回 false。
 func decodeTagEdit(w http.ResponseWriter, body RequestBody) (tagEditReq, bool) {
+	// dry_run 的类型已在 handler 入口由 requireBoolFields 严格校验，这里只取布尔值。
+	dryRun, _ := body["dry_run"].(bool)
 	req := tagEditReq{
 		dir:         strings.TrimSpace(core.Str(body["dir"])),
 		albumName:   strings.TrimSpace(core.Str(body["album_name"])),
@@ -131,7 +133,7 @@ func decodeTagEdit(w http.ResponseWriter, body RequestBody) (tagEditReq, bool) {
 		artist:      strings.TrimSpace(core.Str(body["artist"])), // 曲目演唱者，与专辑艺人分开
 		title:       strings.TrimSpace(core.Str(body["title"])),
 		track:       strings.TrimSpace(core.Str(body["track"])),
-		dryRun:      core.Truthy(body["dry_run"]),
+		dryRun:      dryRun,
 	}
 	if req.dir == "" {
 		WriteErrC(w, 400, "missing_dir_path", "缺少目录路径", nil)

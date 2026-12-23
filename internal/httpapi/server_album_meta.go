@@ -83,7 +83,8 @@ func decodeAlbumMetaEdit(w http.ResponseWriter, body RequestBody, repo library.T
 	}
 	req.albumName = strings.TrimSpace(core.Str(body["album_name"]))
 	req.albumArtist = strings.TrimSpace(core.Str(body["album_artist"]))
-	req.dryRun = core.Truthy(body["dry_run"])
+	// dry_run 的类型已在 handler 入口由 requireBoolFields 严格校验，这里只取布尔值。
+	req.dryRun, _ = body["dry_run"].(bool)
 	if len(req.albumName) > 200 || len(req.albumArtist) > 200 {
 		WriteErrC(w, 400, "album_meta_too_long", "专辑名/专辑艺人过长", nil)
 		return req, false

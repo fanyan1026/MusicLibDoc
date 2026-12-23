@@ -82,11 +82,39 @@ func TestFoldLRCOffsetKeepsPrecision(t *testing.T) {
 	if got := FoldLRCOffset("[00:01.234]词", 500); got != "[00:01.734]词" {
 		t.Fatalf("三位小数应保真：%q", got)
 	}
-	if got := FoldLRCOffset("[00:01.5]词", 250); got != "[00:01.8]词" {
-		t.Fatalf("一位小数应保真：%q", got)
+	// 源只有一位小数、增量是 250ms：必须升到两位才能不丢精度（1.5+0.25=1.75）。
+	if got := FoldLRCOffset("[00:01.5]词", 250); got != "[00:01.75]词" {
+		t.Fatalf("增量精度高于源标签时应升位：%q", got)
 	}
 	if got := FoldLRCOffset("[00:01]词", 2000); got != "[00:03]词" {
-		t.Fatalf("无小数位不应补零：%q", got)
+		t.Fatalf("整秒增量不应补零：%q", got)
+	}
+}
+
+func TestFoldLRCOffsetRaisesPrecisionForSubSecondOffset(t *testing.T) {
+	// 无小数时间标签 + 小增量：不能按源精度四舍五入，否则 200ms 会整个丢掉、
+	// 600ms 会被放大成 1 秒。
+	if got := FoldLRCOffset("[00:01]A\n[00:02.00]B\n", 200); got != "[00:01.2]A\n[00:02.20]B\n" {
+		t.Fatalf("200ms 偏移应按需要补足小数位：%q", got)
+	}
+	if got := FoldLRCOffset("[00:01]A\n[00:02.00]B\n", 600); got != "[00:01.6]A\n[00:02.60]B\n" {
+		t.Fatalf("600ms 偏移应按需要补足小数位：%q", got)
+	}
+	if got := FoldLRCOffset("[00:02]A\n", -250); got != "[00:01.75]A\n" {
+		t.Fatalf("负向 250ms 偏移应保真：%q", got)
+	}
+	// 已有 offset 与本次增量合并后仍需按总偏移精度输出。
+	if got := FoldLRCOffset("[offset:100]\n[00:01]A\n", 200); got != "[00:01.3]A\n" {
+		t.Fatalf("叠加已有 offset 后应保真：%q", got)
+	}
+	// 连续两次偏移不能累积漂移。
+	once := FoldLRCOffset("[00:01]A\n", 200)
+	twice := FoldLRCOffset(once, 200)
+	if twice != "[00:01.4]A\n" {
+		t.Fatalf("两次 200ms 偏移应累计为 400ms：%q", twice)
+	}
+	if got := ParseText(twice).Entries[0].Start; got != 1.4 {
+		t.Fatalf("累计后生效时间 = %v，应为 1.4", got)
 	}
 }
 

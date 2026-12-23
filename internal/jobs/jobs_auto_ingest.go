@@ -1,8 +1,8 @@
 package jobs
 
 // 自动入库：下载器把文件丢进「待整理」后，服务端定时扫描这个目录，
-// 只把「艺人/专辑/标题识别得出来、目标路径可算、不会覆盖同名文件」的曲目
-// 自动放进音乐库；缺标签、路径冲突、来源不稳定的文件一律原地不动。
+// 只把「艺人/专辑/标题识别得出来、目标路径可算、符合覆盖策略」的曲目
+// 自动放进音乐库；缺标签、路径冲突（策略未放行的）、来源不稳定的文件一律原地不动。
 // 每次只处理一小批，避免 NAS 上突然几千首把磁盘和扫描槽位打满。
 
 import (
@@ -359,7 +359,7 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 		}
 		// 已经成功落位，旧的失败记录不再有意义。
 		autoIngestNotifiedFailures.Delete(it.Src)
-		if _, err := r.led.Add(intake.Entry{
+		newEntry, err := r.led.Add(intake.Entry{
 			Source:    intake.SourceAuto,
 			Src:       it.Src,
 			Dst:       it.Dst,
@@ -368,12 +368,21 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 			Sidecars:  out.Sidecars,
 			Note:      "自动入库",
 			NoteParts: []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
-		}); err != nil {
+		})
+		if err != nil {
 			// 文件虽然已经搬进曲库，但账本没记上：不能报成「已入库」的成功，
 			// 必须计入失败并在通知/状态里说明，提醒用户检查数据目录写权限。
 			store.Logf("WARN", "Auto import: failed to record the intake (file already placed): "+err.Error())
 			r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但写入入库记录失败："+err.Error(), true)
 			return
+		}
+		// 覆盖入库后作废旧账本里指向同一目标的记录，避免重复记录和错误撤销。
+		if organizeOverwrite(it) {
+			if _, verr := r.led.VoidOverwritten(it.Dst, newEntry.ID); verr != nil {
+				store.Logf("WARN", "Auto import: failed to void overwritten intake records (file already placed): "+verr.Error())
+				r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但旧入库记录作废失败："+verr.Error(), true)
+				return
+			}
 		}
 		r.placed++
 	case organize.ExecFailed:

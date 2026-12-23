@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 )
 
@@ -65,5 +66,100 @@ func TestAutoIngestReadyAllowsOnlyReplaceConflict(t *testing.T) {
 	dup.Conflict = "dup"
 	if autoIngestReady(dup, time.Minute) {
 		t.Fatal("dup 冲突不应放行自动入库")
+	}
+}
+
+// 整理批量覆盖入库后要作废旧账本里指向同一 Dst 的记录：否则「最近入库」
+// 会重复显示新旧两条，撤销旧记录还可能搬错文件。非覆盖项不能动旧记录。
+func TestOrganizeFlushLedgerVoidsOverwrittenOldRecords(t *testing.T) {
+	led, err := intake.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	overDst := filepath.Join(t.TempDir(), "lib", "song.mp3")
+	plainDst := filepath.Join(t.TempDir(), "lib", "plain.mp3")
+	oldScanned, err := led.Add(intake.Entry{Source: intake.SourceManual, Src: "old1", Dst: overDst, Status: intake.StatusScanned})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPlaced, err := led.Add(intake.Entry{Source: intake.SourceAuto, Src: "old2", Dst: overDst, Status: intake.StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainOld, err := led.Add(intake.Entry{Source: intake.SourceManual, Src: "old3", Dst: plainDst, Status: intake.StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &organizeRun{j: &Job{}, ledgerRef: led, pending: []pendingIntake{
+		{
+			it:    organize.Item{Src: "new-src", Dst: overDst, Conflict: "exists", Verdict: "replace"},
+			entry: intake.Entry{Source: intake.SourceInbox, Src: "new-src", Dst: overDst, Status: intake.StatusPlaced},
+			out:   organize.Outcome{Status: organize.ExecPlaced},
+		},
+		{
+			it:    organize.Item{Src: "plain-src", Dst: plainDst},
+			entry: intake.Entry{Source: intake.SourceInbox, Src: "plain-src", Dst: plainDst, Status: intake.StatusPlaced},
+			out:   organize.Outcome{Status: organize.ExecPlaced},
+		},
+	}}
+	r.flushLedger()
+	if len(r.pending) != 0 || r.ledgerFailed != 0 {
+		t.Fatalf("批量记账应完成：pending=%d ledgerFailed=%d", len(r.pending), r.ledgerFailed)
+	}
+	for _, id := range []string{oldScanned.ID, oldPlaced.ID} {
+		if e, ok := led.FindByID(id); !ok || e.Status != intake.StatusReverted {
+			t.Fatalf("被覆盖目标的旧记录 %s 应作废：%+v", id, e)
+		}
+	}
+	if e, _ := led.FindByID(plainOld.ID); e.Status != intake.StatusPlaced {
+		t.Fatalf("非覆盖项不应动旧记录：%+v", e)
+	}
+	if got := led.List(0, intake.SourceInbox, intake.StatusPlaced); len(got) != 2 {
+		t.Fatalf("应只留下两条新记录：%+v", got)
+	}
+}
+
+// 自动入库覆盖已有文件后同样作废旧账本记录，新记录保持 placed 且计成功。
+func TestAutoIngestPlaceOneOverwriteVoidsOldLedger(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "inbox", "over.wav")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTestWAV(src, 1); err != nil {
+		t.Fatal(err)
+	}
+	dstDir := filepath.Join(root, "lib", "歌手", "专辑")
+	dst := filepath.Join(dstDir, "over.wav")
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	led, err := intake.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := led.Add(intake.Entry{Source: intake.SourceAuto, Src: "older", Dst: dst, Status: intake.StatusScanned})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := organize.Item{
+		Src: src, DstDir: dstDir, Dst: dst, DstName: "over.wav",
+		Conflict: "exists", Verdict: "replace",
+	}
+	r := &autoIngestRun{led: led, res: &organize.CollectResult{Root: root}, deleteSource: false}
+	r.placeOne(item)
+
+	if r.placed != 1 || r.failed != 0 {
+		t.Fatalf("覆盖落位应计成功：placed=%d failed=%d 原因=%q", r.placed, r.failed, r.firstFail)
+	}
+	if e, ok := led.FindByID(old.ID); !ok || e.Status != intake.StatusReverted {
+		t.Fatalf("旧记录应作废：%+v", e)
+	}
+	entries := led.List(0, intake.SourceAuto, intake.StatusPlaced)
+	if len(entries) != 1 || entries[0].Dst != dst || entries[0].Src != src {
+		t.Fatalf("应只留下新的自动入库记录：%+v", entries)
 	}
 }

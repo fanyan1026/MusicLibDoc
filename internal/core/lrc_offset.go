@@ -117,12 +117,29 @@ func FoldLRCOffset(text string, offsetMS int) string {
 	return strings.ReplaceAll(NormalizeText(strings.Join(out, "\n")), "\n", eol)
 }
 
+// offsetDigits 返回无损表示 offsetMS 所需的小数位数（0..3）。
+// 源标签的小数位可能比偏移粒度的更少（如 [00:01] + 200ms），
+// 直接按源精度输出会把偏移四舍五入掉，所以输出精度要取两者较大值。
+func offsetDigits(offsetMS int) int {
+	switch {
+	case offsetMS%1000 == 0:
+		return 0
+	case offsetMS%100 == 0:
+		return 1
+	case offsetMS%10 == 0:
+		return 2
+	default:
+		return 3
+	}
+}
+
 // shiftTimeTags 只改时间标签，句尾标签、多标签行与正文原样保留。
 func shiftTimeTags(ln string, offsetMS int) string {
 	locs := timeTagRe.FindAllStringSubmatchIndex(ln, -1)
 	if len(locs) == 0 {
 		return ln
 	}
+	need := offsetDigits(offsetMS)
 	var b strings.Builder
 	prev := 0
 	for _, loc := range locs {
@@ -131,11 +148,15 @@ func shiftTimeTags(ln string, offsetMS int) string {
 		if !ok {
 			b.WriteString(ln[loc[0]:loc[1]])
 		} else {
+			digits := precision
+			if need > digits {
+				digits = need
+			}
 			v := math.Round((at+float64(offsetMS)/1000.0)*1000) / 1000
 			if v < 0 {
 				v = 0
 			}
-			b.WriteString("[" + fmtTimePrecision(v, precision) + "]")
+			b.WriteString("[" + fmtTimePrecision(v, digits) + "]")
 		}
 		prev = loc[1]
 	}

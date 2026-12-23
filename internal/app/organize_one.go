@@ -200,18 +200,8 @@ func recordOrganizeOneLedger(cmd OrganizeOneCommand, src, dst string, size int64
 
 // voidOrganizeOneOldDst 覆盖入库后作废仍指着同一目标路径的旧记录。
 func voidOrganizeOneOldDst(led *intake.Ledger, dst, newID string) (string, string, intake.IntegrityParams) {
-	for _, old := range led.List(0, "", "") {
-		if old.ID == newID || filepath.Clean(old.Dst) != filepath.Clean(dst) {
-			continue
-		}
-		if old.Status != intake.StatusPlaced && old.Status != intake.StatusScanned {
-			continue
-		}
-		msg := "目标路径被手动入库覆盖，原记录作废（避免撤销搬错文件）"
-		if _, uerr := led.UpdateCheckedParts(old.ID, intake.StatusReverted, msg,
-			[]intake.NotePart{{Text: msg, Code: "intake_note_void_overwritten"}}); uerr != nil {
-			return "旧记录作废失败：" + uerr.Error(), "intake_ledger_void_failed", intake.IntegrityParams{Detail: uerr.Error()}
-		}
+	if _, uerr := led.VoidOverwritten(dst, newID); uerr != nil {
+		return "旧记录作废失败：" + uerr.Error(), "intake_ledger_void_failed", intake.IntegrityParams{Detail: uerr.Error()}
 	}
 	return "", "", intake.IntegrityParams{}
 }

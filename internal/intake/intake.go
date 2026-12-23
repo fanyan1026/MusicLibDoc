@@ -418,6 +418,38 @@ func (l *Ledger) RepathedParts(id, dst string, sidecars []string, note string, p
 	return false, nil
 }
 
+// VoidOverwritten 在覆盖入库后作废仍指向 dst 的其它活跃记录（placed/scanned），
+// 返回被作废的条数。同一 Dst 留有多条旧记录会让「最近入库」重复，撤销时还
+// 可能把刚覆盖进去的新文件搬走。keepID 是本次新写的记录，不会被作废。
+// 没有命中时不落盘。
+func (l *Ledger) VoidOverwritten(dst, keepID string) (int, error) {
+	dst = strings.TrimSpace(dst)
+	if dst == "" {
+		return 0, nil
+	}
+	const note = "目标路径被新的入库覆盖，原记录作废（避免撤销搬错文件）"
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for i := range l.entries {
+		e := &l.entries[i]
+		if e.ID == keepID || !sameDstPath(e.Dst, dst) {
+			continue
+		}
+		if e.Status != StatusPlaced && e.Status != StatusScanned {
+			continue
+		}
+		e.Status = StatusReverted
+		e.Note = note
+		e.NoteParts = []NotePart{{Text: note, Code: "intake_note_void_overwritten"}}
+		n++
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, l.saveLocked()
+}
+
 // MarkReview 设置人工确认标记（ReviewOK 或 ReviewPending 取消确认）。
 // 不动文件、不改状态，只影响「最近入库」待确认队列里还要不要显示这条。
 func (l *Ledger) MarkReview(id, review string) (bool, error) {
