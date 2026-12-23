@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // writeTestWAV 造一个能通过 media.ReadAudio 的最小合法 WAV，用来走通落位成功路径。
@@ -643,5 +645,38 @@ func TestAutoIngestUnchangedPlacedSourceNotReplayed(t *testing.T) {
 	fresh := &autoIngestRun{delay: 0, handled: autoIngestHandled(led)}
 	if !fresh.accept(replayed) {
 		t.Fatal("更新后的同名源应允许重新自动入库")
+	}
+}
+
+// delete_source=false 时已入库源不能占满 DefaultLimit 把新文件永久饿死：
+// 账本抑制表必须在 Collect 截断前参与过滤，第 501 个新文件仍要进入本轮规划。
+func TestAutoIngestFiltersHandledSourcesBeforeLimit(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+
+	inbox := t.TempDir()
+	root := t.TempDir()
+	handled := map[string]int64{}
+	future := time.Now().Add(time.Hour).Unix()
+	for i := 0; i < organize.DefaultLimit; i++ {
+		p := filepath.Join(inbox, fmt.Sprintf("a%04d.mp3", i))
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		handled[filepath.Clean(p)] = future
+	}
+	fresh := filepath.Join(inbox, "z-fresh.mp3")
+	if err := os.WriteFile(fresh, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &autoIngestRun{
+		cfg:     map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}},
+		handled: handled,
+	}
+	if !r.collect() {
+		t.Fatal("collect 不应失败")
+	}
+	if r.res == nil || len(r.res.Items) != 1 || filepath.Clean(r.res.Items[0].Src) != filepath.Clean(fresh) {
+		t.Fatalf("已处理源应在 limit 前被过滤，只规划新文件 %s，实际 res=%+v", fresh, r.res)
 	}
 }

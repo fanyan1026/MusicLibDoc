@@ -66,6 +66,9 @@ func Collect(cfg Config, limit int) (*CollectResult, error) {
 	if insideDir(root, inbox) {
 		c.res.Warnings = append(c.res.Warnings,
 			"「待整理」目录在目标音乐库内部：扫描会先把这里的文件当成正式曲目收录，建议放到音乐库之外")
+	} else if insideDir(inbox, root) {
+		c.res.Warnings = append(c.res.Warnings,
+			"「目标音乐库」目录在「待整理」目录内部：将忽略目标库内的文件，建议把待整理目录移到音乐库之外")
 	}
 	// 复用已有专辑目录：库里已经有「2005 - 十一月的萧邦」，模板算出
 	// 「十一月的萧邦」（缺年份）时，落进已有目录而不是新建兄弟目录。
@@ -94,6 +97,17 @@ func (c *collectRun) collectFiles(limit int) ([]string, error) {
 	files, err := collectAudio(c.res.Inbox)
 	if err != nil {
 		return nil, err
+	}
+	// 目标音乐库嵌套在待整理目录内时，不能把已入库的曲目当成待整理源：否则
+	// delete_source=true 会移动/拆碎现有曲库。先按逻辑路径排除目标库子树。
+	if insideDir(c.res.Inbox, c.res.Root) {
+		kept := make([]string, 0, len(files))
+		for _, p := range files {
+			if !insideDir(c.res.Root, p) {
+				kept = append(kept, p)
+			}
+		}
+		files = kept
 	}
 	// 权限过滤必须在 CUE 整轨剔除和 limit 截断之前：这样 Total、截断标记
 	// 和 CUE 跳过数都只统计当前用户可见的文件，不会从汇总或警告里泄露无权目录的数量。

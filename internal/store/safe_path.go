@@ -172,11 +172,35 @@ func literalInside(path string, dirs []string) bool {
 	return false
 }
 
+// looseLeafAllows 检查末级组件是不是指向文件的软链。
+// 库内软链专辑（末级是目录软链）要保留；但末级文件软链会让读取/改标签跟随到
+// 库外目标，扫描器又明确跳过文件软链、保留旧记录，必须在路径入口拒绝。
+// 路径尚不存在（新建文件/目录）时仍放行，越界父软链由 SafeInside 拦截。
+func looseLeafAllows(path string) bool {
+	clean := filepath.Clean(path)
+	fi, err := os.Lstat(clean)
+	if err != nil {
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	if fi.Mode()&os.ModeSymlink == 0 {
+		return true
+	}
+	target, err := os.Stat(clean)
+	if err != nil {
+		return false
+	}
+	return target.IsDir()
+}
+
 // SafeInsideLoose 与 SafeInside 口径一致，额外放行「逻辑路径在配置根内」的库内软链：
 // 先按真实路径解析（拦截库外软链逃逸）；不通过时再按字面根兜底，覆盖扫描跟进的
 // 库内软链专辑（真实目标在另一个卷）。试听、歌词、标签、CUE 等内容入口统一走这里，
 // 避免出现「同一首歌能读不能播」或「能播不能写」的口径分裂。
+// 末级文件软链（含断链）一律拒绝；末级目录软链仍按库内软链专辑放行。
 func SafeInsideLoose(path string, dirs []string) bool {
+	if path == "" || !looseLeafAllows(path) {
+		return false
+	}
 	if SafeInside(path, dirs) {
 		return true
 	}

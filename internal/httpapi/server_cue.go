@@ -331,7 +331,8 @@ func cueAudioCandidates(dir string) []string {
 	}
 	names := make([]string, 0, len(ents))
 	for _, e := range ents {
-		if e.IsDir() || !cueAudioExts[strings.ToLower(filepath.Ext(e.Name()))] {
+		// 文件软链不是受支持的整轨来源：列出来只会诱导分割任务跟随到库外。
+		if e.IsDir() || e.Type()&fs.ModeSymlink != 0 || !cueAudioExts[strings.ToLower(filepath.Ext(e.Name()))] {
 			continue
 		}
 		names = append(names, e.Name())

@@ -155,7 +155,16 @@ func groupAudioPath(baseDir, file string, multi bool, fallback string) (string, 
 	if multi {
 		return "", fmt.Errorf("多 FILE cue 的音频文件缺失：%s（不会回落到整轨音频）", file)
 	}
-	return strings.TrimSpace(fallback), nil
+	fallback = strings.TrimSpace(fallback)
+	if fallback == "" {
+		return "", nil
+	}
+	// 回落路径也可能被调用方传成库外文件或文件软链，必须和 resolveAudio 走同一道
+	// 目录/真实路径校验，不能只信 opt.Source。
+	if !cueAudioInsideDir(baseDir, fallback) {
+		return "", fmt.Errorf("整轨音频不在 cue 所在目录内或指向库外：%s", file)
+	}
+	return fallback, nil
 }
 
 // SplitAll 按 cue 的 FILE 分组逐个切分：单 FILE 时就是普通整轨分割；
@@ -445,8 +454,18 @@ func resolveAudio(baseDir, want string) string {
 
 // cueAudioInsideDir 不仅做字面相对路径判断，还解析软链/junction：
 // 同目录里的 evil.flac -> 库外音频 也必须拒绝，不能只防 "../"。
+// 末级文件软链同样拒绝（即使目标在目录内），与扫描器跳过文件软链的口径一致。
 func cueAudioInsideDir(dir, p string) bool {
-	return withinDir(dir, p) && store.SafeInside(p, []string{dir})
+	if !withinDir(dir, p) || !store.SafeInside(p, []string{dir}) {
+		return false
+	}
+	fi, err := os.Lstat(p)
+	if err != nil {
+		// 尚不存在的回落路径仍由调用方后续 stat/报错处理；安全边界已由
+		// withinDir + SafeInside 校验，不能让不存在的文件被误判成越界。
+		return errors.Is(err, os.ErrNotExist)
+	}
+	return fi.Mode()&os.ModeSymlink == 0
 }
 
 // withinDir 判断 p 是否落在 base 之内（含 base 自身）。

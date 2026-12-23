@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -135,6 +136,10 @@ type Ledger struct {
 	mu      sync.Mutex
 	dir     string
 	entries []Entry
+	// handled 是「已成功入库源路径 → 最近时间」的墓碑表。放在条目之外，
+	// 条目因 maxEntries 裁剪或确认归档后，delete_source=false 的旧源仍不会被
+	// 自动入库反复重放；源文件更新（mtime 变大）后仍会自然放行。
+	handled map[string]int64
 }
 
 // Open 打开（或新建）账本。dir 是数据目录。
@@ -159,7 +164,8 @@ func (l *Ledger) load() error {
 		return core.NewDetailError("intake_read_failed", err, model.NoteParams{"detail": err.Error()})
 	}
 	var doc struct {
-		Entries []Entry `json:"entries"`
+		Entries []Entry          `json:"entries"`
+		Handled map[string]int64 `json:"handled,omitempty"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		// 账本损坏不该拖垮启动：留档后从空账本继续。备份失败必须报错，
@@ -174,7 +180,73 @@ func (l *Ledger) load() error {
 	// 旧版本把「被覆盖作废」也写成 reverted；读入时懒迁移为 superseded，
 	// 保留原 At 供自动入库抑制判断。不在这里写盘，避免只读打开也改文件。
 	migrateVoidedStatuses(l.entries)
+	l.handled = mergeHandledSources(doc.Handled, l.entries)
 	return nil
+}
+
+const (
+	// maxHandledSources 限制墓碑表规模；每条只是「路径 + 秒级时间戳」，
+	// 4096 条足以覆盖远大于单批上限的历史入库源。
+	maxHandledSources = 4096
+)
+
+func handledSourceStatus(status string) bool {
+	switch status {
+	case StatusPlaced, StatusScanned, StatusArchived, StatusDone:
+		return true
+	default:
+		return false
+	}
+}
+
+// mergeHandledSources 合并历史墓碑与当前成功入库条目，并裁掉最旧的墓碑。
+func mergeHandledSources(prev map[string]int64, entries []Entry) map[string]int64 {
+	out := make(map[string]int64, len(prev)+len(entries))
+	for src, at := range prev {
+		src = strings.TrimSpace(src)
+		if src == "" {
+			continue
+		}
+		k := filepath.Clean(src)
+		if at > out[k] {
+			out[k] = at
+		}
+	}
+	for _, e := range entries {
+		if !handledSourceStatus(e.Status) {
+			continue
+		}
+		src := strings.TrimSpace(e.Src)
+		if src == "" {
+			continue
+		}
+		k := filepath.Clean(src)
+		if e.At > out[k] {
+			out[k] = e.At
+		}
+	}
+	if len(out) <= maxHandledSources {
+		return out
+	}
+	type handledKV struct {
+		src string
+		at  int64
+	}
+	items := make([]handledKV, 0, len(out))
+	for k, v := range out {
+		items = append(items, handledKV{src: k, at: v})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].at != items[j].at {
+			return items[i].at > items[j].at
+		}
+		return items[i].src < items[j].src
+	})
+	trimmed := make(map[string]int64, maxHandledSources)
+	for _, it := range items[:maxHandledSources] {
+		trimmed[it.src] = it.at
+	}
+	return trimmed
 }
 
 const noteCodeVoidOverwritten = "intake_note_void_overwritten"
@@ -215,9 +287,13 @@ func (l *Ledger) saveLocked() error {
 	if len(entries) > maxEntries {
 		entries = trimEntries(entries)
 	}
+	// 墓碑从裁剪前的完整条目计算，确保因 maxEntries 被丢弃的已入库源仍然
+	// 被下一轮自动入库抑制。
+	handled := mergeHandledSources(l.handled, l.entries)
 	doc := struct {
-		Entries []Entry `json:"entries"`
-	}{Entries: entries}
+		Entries []Entry          `json:"entries"`
+		Handled map[string]int64 `json:"handled,omitempty"`
+	}{Entries: entries, Handled: handled}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return core.NewDetailError("intake_marshal_failed", err, model.NoteParams{"detail": err.Error()})
@@ -230,7 +306,58 @@ func (l *Ledger) saveLocked() error {
 	// 只有写盘成功才把内存裁到同一份集合；失败时保留完整内存视图，避免
 	// 上层按批次下标回写失败状态时越界，也避免内存与磁盘内容不一致。
 	l.entries = entries
+	l.handled = handled
 	return nil
+}
+
+// cloneEntries 深拷贝条目切片，供落盘失败时回滚内存状态。
+func cloneEntries(entries []Entry) []Entry {
+	out := make([]Entry, len(entries))
+	for i, e := range entries {
+		out[i] = e
+		if e.NoteParts != nil {
+			out[i].NoteParts = append([]NotePart(nil), e.NoteParts...)
+		}
+		if e.Sidecars != nil {
+			out[i].Sidecars = append([]string(nil), e.Sidecars...)
+		}
+	}
+	return out
+}
+
+// saveOrRestore 在写盘失败时恢复调用前快照，保证内存与磁盘保持一致，
+// 使撤销/改路径等操作失败后重试不会被内存中的已完成状态挡住。
+func (l *Ledger) saveOrRestore(old []Entry) error {
+	if err := l.saveLocked(); err != nil {
+		l.entries = old
+		return err
+	}
+	return nil
+}
+
+// HandledSources 返回自动入库已成功处理过的源路径与对应时间。
+// 包含已归档以及已被 maxEntries 裁掉的历史源（由持久化墓碑保留）。
+func (l *Ledger) HandledSources() map[string]int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make(map[string]int64, len(l.handled))
+	for k, v := range l.handled {
+		out[k] = v
+	}
+	for _, e := range l.entries {
+		if !handledSourceStatus(e.Status) {
+			continue
+		}
+		src := strings.TrimSpace(e.Src)
+		if src == "" {
+			continue
+		}
+		k := filepath.Clean(src)
+		if e.At > out[k] {
+			out[k] = e.At
+		}
+	}
+	return out
 }
 
 // trimEntries 把账本裁到 maxEntries。优先级：未结案（placed/scanned）> 其它
@@ -348,6 +475,7 @@ func (l *Ledger) UpdateCheckedParts(id, status, note string, parts []NotePart) (
 		if l.entries[i].ID != id {
 			continue
 		}
+		old := cloneEntries(l.entries)
 		if status != "" {
 			l.entries[i].Status = status
 		}
@@ -355,7 +483,7 @@ func (l *Ledger) UpdateCheckedParts(id, status, note string, parts []NotePart) (
 			l.entries[i].Note = note
 			l.entries[i].NoteParts = parts
 		}
-		return true, l.saveLocked()
+		return true, l.saveOrRestore(old)
 	}
 	return false, nil
 }
@@ -375,6 +503,7 @@ func (l *Ledger) UpdateCheckedManyParts(ids []string, from, to, note string, par
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	old := cloneEntries(l.entries)
 	changed := 0
 	for i := range l.entries {
 		e := &l.entries[i]
@@ -396,7 +525,7 @@ func (l *Ledger) UpdateCheckedManyParts(ids []string, from, to, note string, par
 	if changed == 0 {
 		return 0, nil
 	}
-	return changed, l.saveLocked()
+	return changed, l.saveOrRestore(old)
 }
 
 // RelocateChecked 在文件被改名或移动之后，把指向旧路径的入库记录改到新路径，
@@ -519,6 +648,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	old := cloneEntries(l.entries)
 	// 同一条 Dst 可能有多个存活记录（重复入库/手工补录）：必须整组改完再落盘，
 	// 只改第一条会让剩下的记录继续指向已经不存在的旧路径。
 	hit := false
@@ -539,7 +669,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	if !hit {
 		return false, nil
 	}
-	return true, l.saveLocked()
+	return true, l.saveOrRestore(old)
 }
 
 // RepathedParts 记录用户在「最近入库」里手动改过路径之后的新目标与随行文件。
@@ -560,13 +690,14 @@ func (l *Ledger) RepathedParts(id, dst string, sidecars []string, note string, p
 		if e.Status != StatusPlaced && e.Status != StatusScanned {
 			return false, nil
 		}
+		old := cloneEntries(l.entries)
 		e.Dst = dst
 		e.Sidecars = sidecars
 		if note != "" || len(parts) > 0 {
 			e.Note = note
 			e.NoteParts = parts
 		}
-		return true, l.saveLocked()
+		return true, l.saveOrRestore(old)
 	}
 	return false, nil
 }
@@ -583,6 +714,7 @@ func (l *Ledger) VoidOverwritten(dst, keepID string) (int, error) {
 	const note = "目标路径被新的入库覆盖，原记录作废（避免撤销搬错文件）"
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	old := cloneEntries(l.entries)
 	n := 0
 	for i := range l.entries {
 		e := &l.entries[i]
@@ -600,7 +732,7 @@ func (l *Ledger) VoidOverwritten(dst, keepID string) (int, error) {
 	if n == 0 {
 		return 0, nil
 	}
-	return n, l.saveLocked()
+	return n, l.saveOrRestore(old)
 }
 
 // MarkReview 设置人工确认标记（ReviewOK 或 ReviewPending 取消确认）。
@@ -616,6 +748,7 @@ func (l *Ledger) MarkReview(id, review string) (bool, error) {
 		if e.Status != StatusPlaced && e.Status != StatusScanned {
 			return false, nil
 		}
+		old := cloneEntries(l.entries)
 		e.Review = review
 		if review == ReviewOK {
 			if e.ReviewAt == 0 {
@@ -624,7 +757,7 @@ func (l *Ledger) MarkReview(id, review string) (bool, error) {
 		} else {
 			e.ReviewAt = 0
 		}
-		return true, l.saveLocked()
+		return true, l.saveOrRestore(old)
 	}
 	return false, nil
 }
@@ -729,6 +862,7 @@ func (l *Ledger) List(limit int, source, status string) []Entry {
 func (l *Ledger) ArchiveConfirmed(cut int64) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	old := cloneEntries(l.entries)
 	changed := 0
 	for i := range l.entries {
 		e := &l.entries[i]
@@ -748,7 +882,7 @@ func (l *Ledger) ArchiveConfirmed(cut int64) (int, error) {
 	if changed == 0 {
 		return 0, nil
 	}
-	return changed, l.saveLocked()
+	return changed, l.saveOrRestore(old)
 }
 
 // ---------------- 进程内单例 ----------------

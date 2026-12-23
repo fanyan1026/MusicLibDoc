@@ -176,6 +176,9 @@ func (r *autoIngestRun) run() {
 	// 文件还在但大小或修改时间变了，也删除，让下一轮重新校验。
 	pruneIntegrityFailures()
 	pruneNotifiedFailures()
+	if !r.collect() {
+		return
+	}
 	r.collectLoop()
 	r.notify()
 	r.requestRescan()
@@ -195,7 +198,7 @@ func (r *autoIngestRun) requestRescan() {
 	RequestRescan(dirs...)
 }
 
-// prepare 读配置、确认开关、抢扫描槽位并规划待整理目录。
+// prepare 读配置、确认开关、抢扫描槽位并做完整性工具前置检查。
 func (r *autoIngestRun) prepare() bool {
 	r.cfg = store.LoadConfig()
 	org, ok := r.cfg["organize"].(map[string]any)
@@ -208,13 +211,6 @@ func (r *autoIngestRun) prepare() bool {
 		return false
 	}
 	r.leaseToken = claimScanSlotLeaseOwner("auto-ingest")
-	res, err := organize.Collect(organize.ConfigFrom(r.cfg), organize.DefaultLimit)
-	if err != nil {
-		store.Logf("WARN", "Auto import: failed to read inbox: "+err.Error())
-		r.releaseScanSlot()
-		return false
-	}
-	r.res = res
 	r.delay = organize.ConfigFrom(r.cfg).AutoIngestDelay
 	r.deleteSource = true
 	if v, ok := org["delete_source"].(bool); ok {
@@ -266,6 +262,25 @@ func (r *autoIngestRun) openLedger() bool {
 	// delete_source=false 时源文件会留在待整理目录：已成功入库（placed/scanned）
 	// 且之后未变化的源不能再自动搬一遍，否则每轮都会重复落位/覆盖并重复通知。
 	r.handled = autoIngestHandled(led)
+	return true
+}
+
+// collect 在规划阶段就按账本抑制表过滤已处理源。过滤发生在 limit 截断前，
+// 否则 delete_source=false 时前 500 个已入库源会把后面的新文件永久饿死。
+func (r *autoIngestRun) collect() bool {
+	cfg := organize.ConfigFrom(r.cfg)
+	reverted, superseded, handled := r.reverted, r.superseded, r.handled
+	cfg.Allowed = func(p string) bool {
+		return !autoIngestWasReverted(p, reverted) &&
+			!autoIngestWasReverted(p, superseded) &&
+			!autoIngestWasReverted(p, handled)
+	}
+	res, err := organize.Collect(cfg, organize.DefaultLimit)
+	if err != nil {
+		store.Logf("WARN", "Auto import: failed to read inbox: "+err.Error())
+		return false
+	}
+	r.res = res
 	return true
 }
 
@@ -457,16 +472,10 @@ func autoIngestSuperseded(led *intake.Ledger) map[string]int64 {
 }
 
 // autoIngestHandled 收集已成功入库（placed / scanned）的源路径与最近处理时间。
-// 扫描会把 placed 推进为 scanned，所以两种状态都要算；按源取最大时间，
-// 避免历史旧记录让刚重新入库的源被误判成未变化。
+// 扫描会把 placed 推进为 scanned，所以两种状态都要算；账本还会持久化已归档
+// 及被 maxEntries 裁掉的历史源墓碑，避免超过上限后旧源被重新自动入库。
 func autoIngestHandled(led *intake.Ledger) map[string]int64 {
-	out := autoIngestSourcesByStatus(led, intake.StatusPlaced)
-	for src, at := range autoIngestSourcesByStatus(led, intake.StatusScanned) {
-		if at > out[src] {
-			out[src] = at
-		}
-	}
-	return out
+	return led.HandledSources()
 }
 
 func autoIngestSourcesByStatus(led *intake.Ledger, status string) map[string]int64 {

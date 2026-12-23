@@ -74,6 +74,10 @@ func TestGroupAudioPathDoesNotFallbackOnMultiFile(t *testing.T) {
 	if got, err := groupAudioPath(dir, "名字对不上.flac", false, filepath.Join(dir, "整轨.flac")); err != nil || got == "" {
 		t.Fatalf("单 FILE 应回落到整轨：got=%q err=%v", got, err)
 	}
+	// 但兜底路径本身也必须落在 cue 所在目录内，不能拿库外路径直接喂给 ffmpeg。
+	if _, err := groupAudioPath(dir, "名字对不上.flac", false, filepath.Join(t.TempDir(), "整轨.flac")); err == nil {
+		t.Fatal("单 FILE 的回落路径在 cue 目录外时必须拒绝")
+	}
 }
 
 func TestParseSingleFileStaysOneGroup(t *testing.T) {

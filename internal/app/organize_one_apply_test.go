@@ -126,3 +126,36 @@ func TestApplyOrganizeOnePlacesAndWarns(t *testing.T) {
 		t.Fatalf("应请求补扫目标目录，got %q", rescan)
 	}
 }
+
+// 库内专辑目录软链到另一卷时，手动入库的源文件逻辑路径仍在音乐目录内，
+// 必须允许作为源；SafeInsideLoose 只在末级是文件软链时才拒绝。
+func TestApplyOrganizeOneAllowsSymlinkedAlbumSource(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	root, _, cfg := organizeOneCfg(t)
+	realAlbum := t.TempDir()
+	writeTestFile(t, filepath.Join(realAlbum, "song.flac"), "audio")
+	logicalAlbum := filepath.Join(root, "歌手", "专辑")
+	if err := os.MkdirAll(filepath.Dir(logicalAlbum), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(logicalAlbum) })
+	if err := os.Symlink(realAlbum, logicalAlbum); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	src := filepath.Join(logicalAlbum, "song.flac")
+	if !IntakeSourceAllowed(cfg, src) {
+		t.Fatal("库内软链专辑里的普通源文件应允许手动入库")
+	}
+	dst := filepath.Join(root, "out", "song.flac")
+	res, fail := ApplyOrganizeOne(OrganizeOneCommand{
+		Src: src, Dst: dst, Config: cfg, DeleteSource: true,
+		CheckIntegrity: func(string) IngestIntegrityResult { return IngestIntegrityResult{OK: true} },
+	})
+	if fail != nil {
+		t.Fatalf("软链专辑源手动入库被误拒：%+v", fail)
+	}
+	if res.Outcome.Status != organize.ExecPlaced {
+		t.Fatalf("应落位成功，实际 %+v", res.Outcome)
+	}
+}

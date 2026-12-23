@@ -7,6 +7,7 @@ package organize
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -71,5 +72,41 @@ func TestCollectCountsBeyondLimit(t *testing.T) {
 	}
 	if len(res.Items) != 2 || res.Total != 3 || !res.Truncated() {
 		t.Fatalf("项数 %d、总数 %d、截断 %v，想要 2/3/true", len(res.Items), res.Total, res.Truncated())
+	}
+}
+
+// 目标音乐库嵌在待整理目录里面时，库内文件绝不能被规划成待整理源；
+// 同时要给出反向嵌套警告，提醒用户把两个目录拆开。
+func TestCollectExcludesRootInsideInbox(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+
+	base := t.TempDir()
+	inbox := filepath.Join(base, "inbox")
+	root := filepath.Join(inbox, "library")
+	if err := os.MkdirAll(filepath.Join(root, "已有专辑"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fresh := filepath.Join(inbox, "new.mp3")
+	existing := filepath.Join(root, "已有专辑", "existing.mp3")
+	for _, p := range []string{fresh, existing} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}}
+	res, err := Collect(ConfigFrom(cfg), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 || filepath.Clean(res.Items[0].Src) != filepath.Clean(fresh) {
+		t.Fatalf("只应规划库外的新文件 %s，实际 %+v", fresh, res.Items)
+	}
+	if res.Total != 1 {
+		t.Fatalf("库内曲目不应计入待整理总数，实际 Total=%d", res.Total)
+	}
+	joined := strings.Join(res.Warnings, "|")
+	if !strings.Contains(joined, "目标音乐库") || !strings.Contains(joined, "待整理") {
+		t.Fatalf("目标库嵌套在待整理目录内时必须提示警告，实际 %v", res.Warnings)
 	}
 }

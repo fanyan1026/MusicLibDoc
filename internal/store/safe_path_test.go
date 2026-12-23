@@ -173,6 +173,9 @@ func TestSafeInsideLoose(t *testing.T) {
 		if !SafeInsideLoose(linkFile, []string{root}) {
 			t.Fatal("库内软链专辑 loose 应按逻辑路径兜底放行")
 		}
+		if !SafeInsideLoose(link, []string{root}) {
+			t.Fatal("末级是目录软链的库内专辑目录本身仍应放行")
+		}
 
 		// 库外软链（逻辑路径本身就在根外）：loose 不得兜底放行。
 		// 链接指向另一个根外目录，真实目标与逻辑路径都不在配置根内，严格口径与
@@ -184,6 +187,26 @@ func TestSafeInsideLoose(t *testing.T) {
 		}
 		if SafeInsideLoose(filepath.Join(outLink, "song.mp3"), []string{root}) {
 			t.Fatal("库外路径经软链不得被 loose 放行")
+		}
+	})
+
+	t.Run("末级文件软链拒绝", func(t *testing.T) {
+		link := filepath.Join(root, "escape.mp3")
+		t.Cleanup(func() { _ = os.Remove(link) })
+		if err := os.Symlink(filepath.Join(outside, "song.mp3"), link); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		if SafeInsideLoose(link, []string{root}) {
+			t.Fatal("逻辑路径在库内、但末级是指向库外文件的软链必须拒绝")
+		}
+		// 即使目标本身在库内，末级文件软链也不是受支持的曲目形态（扫描会跳过它）。
+		insideLink := filepath.Join(root, "alias.mp3")
+		t.Cleanup(func() { _ = os.Remove(insideLink) })
+		if err := os.Symlink(inRoot, insideLink); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		if SafeInsideLoose(insideLink, []string{root}) {
+			t.Fatal("末级文件软链应统一拒绝，而不是跟随到目标文件")
 		}
 	})
 }
