@@ -57,14 +57,14 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 		{Start: 2, Text: "A"}, {Start: 2, Text: "B"}, {Start: 2, Text: "C"},
 	}
 	out := MergeSameTimeForPlay(entries)
-	if len(out) != 3 {
-		t.Fatalf("同时间戳两两合并后应有 3 条：%v", out)
+	if len(out) != 2 {
+		t.Fatalf("同时间戳连续多行应合并为 2 条：%v", out)
 	}
 	if out[0].Text != "English\n中文" {
 		t.Fatalf("双语合并不对：%v", out[0])
 	}
-	if out[2].Text != "C" {
-		t.Fatalf("第三条同时间戳应单独成行：%v", out[2])
+	if out[1].Text != "A\nB\nC" {
+		t.Fatalf("三行同时间戳应全部并入：%v", out[1])
 	}
 }
 

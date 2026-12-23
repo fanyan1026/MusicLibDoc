@@ -71,10 +71,16 @@ func RevertItem(src, dst, root string, srcDirs []string, expectSize int64) error
 // 封面不属于单条记录：整理时只有第一首会把它复制进专辑目录，后面同专辑的曲目
 // 都靠这一份。撤销任何一条都把 cover.jpg 搬走，会让仍在库里的整张专辑失去封面，
 // 且库里没有副本，所以封面一律不退还，只在返回值里说明。
-func RevertSidecars(sidecars []string, srcDir string) (moved, kept, shared []string) {
+// allowedDirs 非空时先校验随行文件路径仍在允许目录内，防止被污染的账本
+// 把库外任意路径的文件搬进待整理目录；不传时保持旧的宽松语义供调用方自行保证。
+func RevertSidecars(sidecars []string, srcDir string, allowedDirs ...string) (moved, kept, shared []string) {
 	for _, sc := range sidecars {
 		if IsAlbumCoverName(filepath.Base(sc)) {
 			shared = append(shared, sc)
+			continue
+		}
+		if len(allowedDirs) > 0 && !store.SafeInside(sc, allowedDirs) {
+			kept = append(kept, sc)
 			continue
 		}
 		dst := filepath.Join(srcDir, filepath.Base(sc))

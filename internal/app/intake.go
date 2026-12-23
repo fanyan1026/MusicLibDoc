@@ -70,7 +70,7 @@ func RevertIntake(id string) (IntakeRevertResult, *IntakeError) {
 	if err := organize.RevertItem(e.Src, e.Dst, root, allowed, e.Size); err != nil {
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_failed", Msg: "撤销失败：" + err.Error()}
 	}
-	moved, kept, shared := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src))
+	moved, kept, shared := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src), allowed...)
 	note, parts := intakeRevertNotes(e.Src, moved, kept, shared)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
 	if _, serr := led.UpdateCheckedParts(e.ID, intake.StatusReverted, note, parts); serr != nil {

@@ -52,8 +52,8 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 		{Start: 3.0, Text: "C"},
 	}
 	out := lyrics.MergeSameTimeForPlay(entries)
-	if len(out) != 4 {
-		t.Fatalf("同时间戳两两合并后应有 4 条：%v", out)
+	if len(out) != 3 {
+		t.Fatalf("同时间戳连续多行合并后应有 3 条：%v", out)
 	}
 	first := out[0]
 	if first.Text != "English\n中文" {
@@ -62,10 +62,10 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 	if first.T != 1.0 {
 		t.Fatalf("时间戳错误：%v", first.T)
 	}
-	// 三条同时间戳：只合并前两条，第三条单独成行（与老版一致）
-	last := out[3]
-	if last.Text != "C" {
-		t.Fatalf("第三条应单独一行：%q", last.Text)
+	// 三条同时间戳：连续行全部并入同一条，不再拆出单独的第三行。
+	last := out[2]
+	if last.Text != "A\nB\nC" {
+		t.Fatalf("三条同时间戳应全部合并：%q", last.Text)
 	}
 	if got := lyrics.MergeSameTimeForPlay(nil); len(got) != 0 {
 		t.Fatalf("空输入应返回空：%v", got)

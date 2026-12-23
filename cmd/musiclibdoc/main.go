@@ -117,7 +117,7 @@ func parseCLI() *cliOptions {
 	addMusic := flag.String("add-music-dir", "", "追加音乐目录（换行或分号分隔，安装/配置向导用）")
 	setMusic := flag.String("set-music-dirs", "", "覆盖音乐目录（换行或分号分隔，配置向导用）")
 	username := flag.String("set-username", "", "安装向导：设置管理员账号")
-	password := flag.String("set-password", "", "安装向导：设置管理员密码（至少 4 位；仅供兼容，安装脚本请用 stdin）")
+	password := flag.String("set-password", "", "安装向导：设置管理员密码（至少 8 位；仅供兼容，安装脚本请用 stdin）")
 	passwordStdin := flag.Bool("set-password-stdin", false, "安装向导：从标准输入读取管理员密码，避免明文出现在命令行")
 	version := flag.Bool("version", false, "打印版本号")
 	serve := flag.Bool("serve", false, "完成管理动作后继续前台起服务")

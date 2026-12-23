@@ -141,6 +141,31 @@ func TestTxWriteVerifyFailureOnNewFileSaysCannotRestore(t *testing.T) {
 	}
 }
 
+// 新建文件校验失败但半成品删不掉（这里换成非空目录让 Remove 必失败）：
+// 错误信息必须如实说明删除失败并给出路径，不能谎称“已删除新建文件”。
+func TestTxWriteVerifyFailureReportsRemoveError(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "fresh.lrc")
+	err := TxWrite(p, func() error { return os.WriteFile(p, []byte("x"), 0o644) }, func(string) error {
+		if rerr := os.Remove(p); rerr != nil {
+			return rerr
+		}
+		if merr := os.Mkdir(p, 0o755); merr != nil {
+			return merr
+		}
+		if werr := os.WriteFile(filepath.Join(p, "held"), []byte("x"), 0o644); werr != nil {
+			return werr
+		}
+		return errors.New("校验失败")
+	})
+	if err == nil || !strings.Contains(err.Error(), "新建文件删除失败") || !strings.Contains(err.Error(), p) {
+		t.Fatalf("删除半成品失败应如实报错并带路径，得到 %v", err)
+	}
+	if strings.Contains(err.Error(), "已删除新建文件") {
+		t.Fatalf("删除失败时不能声称已删除新建文件：%v", err)
+	}
+}
+
 // 还原本身失败时（这里把原路径换成一个同名目录，rename 与整份复制都会失败），
 // 唯一一份原内容必须留在留底文件里，并提示路径，不能跟着一起删掉。
 func TestTxWriteKeepsStageWhenRestoreFails(t *testing.T) {

@@ -93,7 +93,10 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 	if werr := write(); werr != nil {
 		if stage == "" {
 			// 新建文件写到一半失败：删掉半成品，避免留下 0 字节/截断的歌词。
-			_ = os.Remove(path)
+			// 删除失败（占用/权限）要如实并入错误，不能声称已经清理干净。
+			if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+				return fmt.Errorf("%w；且写入失败后的新建半成品删除失败（%s），请手工清理：%v", werr, path, rmErr)
+			}
 			return werr
 		}
 		if rerr := restoreFile(stage, path); rerr != nil {
@@ -110,7 +113,10 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 		if stage == "" {
 			// 新建文件没有留底可还原。校验失败时文件已经写出来了，不能把
 			// 可能内容不对的半成品留在曲库目录里给下一次扫描当正式歌词。
-			_ = os.Remove(path)
+			if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+				return withTxResult(fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原；新建文件删除失败，请手工清理 %s）：%w（删除错误：%v）",
+					path, verr, rmErr), false, true)
+			}
 			return withTxResult(fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原；已删除新建文件）：%w", verr), false, true)
 		}
 		if rerr := restoreFile(stage, path); rerr != nil {

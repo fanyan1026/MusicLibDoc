@@ -261,6 +261,34 @@ func TestRevertSidecars(tt *testing.T) {
 	}
 }
 
+// 账本里的随行文件路径不在允许目录内时必须拒绝搬动，避免被污染的记录把
+// 库外文件搬进待整理目录。
+func TestRevertSidecarsRejectsOutsideAllowedDirs(tt *testing.T) {
+	root := tt.TempDir()
+	srcDir := filepath.Join(root, "inbox")
+	libRoot := filepath.Join(root, "lib")
+	outside := filepath.Join(root, "outside.txt")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.MkdirAll(libRoot, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	moved, kept, shared := RevertSidecars([]string{outside}, srcDir, libRoot)
+	if len(moved) != 0 || len(kept) != 1 || len(shared) != 0 {
+		tt.Fatalf("库外路径应拒绝移动并留在 kept，得到 moved=%v kept=%v shared=%v", moved, kept, shared)
+	}
+	if _, err := os.Stat(outside); err != nil {
+		tt.Fatal("库外文件不应被移动")
+	}
+	if _, err := os.Stat(filepath.Join(srcDir, "outside.txt")); err == nil {
+		tt.Fatal("库外文件不应出现在待整理目录")
+	}
+}
+
 // 专辑共用封面不能被单条记录的撤销搬回待整理目录：搬走会让同专辑其它
 // 仍在库里的曲目集体失去封面，而且没有副本。
 func TestRevertKeepsAlbumCover(tt *testing.T) {

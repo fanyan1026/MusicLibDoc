@@ -136,20 +136,20 @@ func BilingualCount(lines []PlayLine) int {
 	return n
 }
 
-// MergeSameTimeForPlay 把同一时间戳的连续两行并成一条多行文本（英文在上、中文在下）。
+// MergeSameTimeForPlay 把同一时间戳的连续多行并成一条多行文本（英文在上、中文在下，
+// 三语时按原顺序全部并入），避免第三行同时间戳歌词被拆成单独一行。
 func MergeSameTimeForPlay(entries []core.Entry) []PlayLine {
 	var out []PlayLine
-	i := 0
-	for i < len(entries) {
+	for i := 0; i < len(entries); {
 		e := entries[i]
-		text := e.Text
-		if i+1 < len(entries) && entries[i+1].Start == e.Start {
-			text = e.Text + "\n" + entries[i+1].Text
-			i += 2
-		} else {
-			i++
+		texts := []string{e.Text}
+		j := i + 1
+		for j < len(entries) && entries[j].Start == e.Start {
+			texts = append(texts, entries[j].Text)
+			j++
 		}
-		out = append(out, PlayLine{T: e.Start, Text: text})
+		out = append(out, PlayLine{T: e.Start, Text: strings.Join(texts, "\n")})
+		i = j
 	}
 	return out
 }
