@@ -9,7 +9,7 @@ package albummeta
 //   - has_detail / title_hits / title_rate / songs_only_remote / songs_only_local 都按曲目表算；
 //   - 名字线索对不上时退到「该歌手全部专辑 × 曲目表重合度」；
 //   - 同名 + 同曲目数的版本合并成一条并记下双源。
-// 库里存 db["albums"]（与 Python 版同键），旧键 album_meta 自动迁移。
+// 库里存 db["albums"]，旧键 album_meta 自动迁移。
 
 import (
 	"sync"

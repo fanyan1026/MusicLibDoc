@@ -228,7 +228,7 @@ func TestEveryAPIRouteIsClassified(t *testing.T) {
 //
 // 判定走 AST 而不是在源码文本里找 "r.Method"：注释、字符串、日志文案里出现这几个
 // 字符都能让文本匹配通过，而真正决定分支的是「拿请求的 Method 去比较 / 做 switch」
-// 这个语法结构（r23 P3-10）。
+// 这个语法结构。
 func TestDualMethodHandlersCheckMethod(t *testing.T) {
 	routes, _ := parseAPIRoutes(t)
 	decls := parseHandlerDecls(t)
@@ -379,7 +379,7 @@ func TestEveryWriteRouteHasAuditAction(t *testing.T) {
 
 // publicAPIs 是登录前就要可达、或由处理器自己校验来源的接口。
 // 其余 /api/ 路由必须包 RequireAuth：漏包等于整个鉴权层被绕过，而原来这份
-// 矩阵只看「方法 + 副作用分类」，新增路由忘包鉴权是测不出来的（r22 P3-15）。
+// 矩阵只看「方法 + 副作用分类」，新增路由忘包鉴权是测不出来的。
 var publicAPIs = map[string]bool{
 	"/api/login":                  true,
 	"/api/logout":                 true,

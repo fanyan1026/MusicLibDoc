@@ -9,8 +9,8 @@
 - 可选：本地 fnOS 设备或 Linux 虚拟机，用于验证 FPK 安装和网关行为
 
 ```bash
-go test ./...
-go vet ./...
+go test ./cmd/... ./internal/...
+go vet ./cmd/... ./internal/...
 python3 tools/build_fpk.py --arch all --build
 ```
 
@@ -19,7 +19,7 @@ python3 tools/build_fpk.py --arch all --build
 - 新增逻辑尽量补测试，至少覆盖正常路径和失败路径。
 - 不要提交 `build/`、`dist/`、`*.fpk`、`*.exe`、真实 `config.json`、`tracks.json`、日志或 Cookie。
 - 不要在测试里写本机绝对路径；用 `t.TempDir()` 或相对路径。
-- 涉及文件写入的改动必须考虑备份、路径边界和失败回滚。
+- 涉及文件写入的改动必须走写入事务，并考虑路径边界和失败回滚。
 - 涉及 Cookie / 登录态的改动，请用假 Cookie 做测试，不要贴真实账号信息。
 - UI 改动请附截图，并说明浅色 / 深色、桌面 / 窄屏是否都检查过。
 

@@ -1,7 +1,7 @@
 package main
 
-// HTTP 服务装配：网关 Unix Socket 与局域网 TCP 端口共用同一套 handler。
-// 超时配置与旧版保持一致。
+// HTTP 服务装配：网关 Unix Socket 与局域网 TCP 端口共用同一套 handler，
+// 超时配置集中在 serveConfig。
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"

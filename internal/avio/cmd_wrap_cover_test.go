@@ -76,7 +76,7 @@ func TestRunTimeoutKillsProcess(t *testing.T) {
 	}
 	// 断言的语义是「Kill 真的生效」，所以看子进程返回后心跳文件还长不长。
 	// 以前这里卡 15 秒墙钟：Windows 冷启动 + 杀毒扫描 + -race 全量并行时，
-	// 光把 helper 拉起来就能超过阈值，测试会假红（r23 P3-11）。
+	// 光把 helper 拉起来就能超过阈值，测试会假红。
 	before := beatSize(beat)
 	time.Sleep(700 * time.Millisecond)
 	if after := beatSize(beat); after != before {

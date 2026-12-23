@@ -2,7 +2,7 @@
  * 后端接口客户端。
  *
  * 只有这一层碰 fetch：视图与 store 都通过它取数，鉴权、错误码、反代前缀都在这里统一处理。
- * 会话走 Cookie（ld_sess），请求体统一 JSON，与旧版前端保持同一套约定，后端不需要改动。
+ * 会话走 Cookie（ld_sess），请求体统一 JSON。
  */
 
 import type { Job } from "./types";
@@ -148,7 +148,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
 
   // 整个「请求 + 读正文 + 解析」都在 guard 的保护下：超时定时器直到这里才清，
-  // 否则响应头回来了、正文卡住时没有任何超时保护（r23 P2-02）。
+  // 否则响应头回来了、正文卡住时没有任何超时保护。
   try {
     let res: Response;
     try {
@@ -262,7 +262,7 @@ export async function getText(path: string, signal?: AbortSignal): Promise<strin
     try {
       return await res.text();
     } catch (e) {
-      // 正文读取同样受超时/取消保护（r23 P2-02）。
+      // 正文读取同样受超时/取消保护。
       if (guard.isTimeout()) throw timeoutError(path, DEFAULT_TIMEOUT_MS);
       if (signal?.aborted) {
         throw new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");

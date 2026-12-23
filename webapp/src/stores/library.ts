@@ -1,7 +1,7 @@
 /**
  * 曲库共享数据层：专辑骨架、统计、配置从这里取。
  * 曲目列表由各页面按需请求服务端分页接口，刷新时不再下载全量曲目。
- * 刷新入口只有 `refresh()` 一个，避免出现「几个页面各拉一遍 /api/library」这种旧版问题。
+ * 刷新入口只有 `refresh()` 一个，避免各页面重复拉取 /api/library。
  */
 import { create } from "zustand";
 import { get } from "../api/client";
@@ -115,7 +115,7 @@ export function buildDirTree(albums: Album[], rootDirs: string[] = []): DirNode[
   roots.forEach((r) => aggregate(r));
 
   // 音乐库根目录通常是 /vol2/1000/影视库2 这类深层路径；目录树直接从配置的音乐库
-  // 文件夹开始，不再把 vol2、用户 id 这些盘符/账号前缀当成一层目录。根节点保留
+  // 文件夹开始，不把 vol2、用户 id 这些盘符/账号前缀当成一层目录。根节点保留
   // 真实 path，点进去过滤曲目时仍然按完整路径匹配。
   if (!rootDirs.length) return Array.from(roots.values());
 

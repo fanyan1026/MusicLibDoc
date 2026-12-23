@@ -1,5 +1,5 @@
 /**
- * 专辑/曲目的只读与手动入口：旧 UI 有、React 重写时漏掉的三块。
+ * 专辑/曲目的只读与手动入口。
  *
  * 1. 选版本：/api/album/versions 检索平台版本，挑一张只建映射（/api/album/name）；
  * 2. 刮削预览：/api/album/tag/preview 看平台给的曲序与标题，写入走 tags/edit；
@@ -17,13 +17,9 @@ const s = (v: unknown) => (v == null ? "" : String(v));
 const n = (v: unknown) => Number(v) || 0;
 
 /**
- * 手动匹配专辑：对齐旧版「手动匹配专辑」流程。
- *
- * 旧版流程是 GET /api/album/versions
- * 起后台任务 → 弹窗里给「专辑名 / 歌手 / 平台 + 手动查询」三个输入，查不到就改名再查 →
- * 点「用这个」POST /api/album/name（download:false）只写平台映射，matchOnly 不再进歌词预览。
- * 目前 React 版之前用 POST 调这个 GET 接口、且不给改名字的机会，所以「选版本」一直异常；
- * 这里把 GET 方式、手动改词、只建映射三步都补回来。
+ * 手动匹配专辑：GET /api/album/versions 起后台任务 → 弹窗里给「专辑名 / 歌手 / 平台 + 手动查询」
+ * 三个输入，查不到就改名再查 → 点「用这个」POST /api/album/name（download:false）只写平台映射，
+ * 不进歌词预览。
  */
 export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState(album.name || "");

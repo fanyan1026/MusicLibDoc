@@ -22,7 +22,7 @@ export function Toasts() {
 
 /** 顶部任务条：只显示当前任务，详情去「任务列表」页。 */
 export function JobBar() {
-  // 之前只读 /api/status 的 job（其实是「最近结束的任务」），扫描跑起来时任务条根本不出现。
+  // 读取当前活跃任务；/api/status 的 job 是最近结束的任务，不能反映运行中的扫描。
   const job = useStatus(liveJob);
   const [busy, setBusy] = useState(false);
   const visible = job && (job.status === "running" || job.status === "cancelling");

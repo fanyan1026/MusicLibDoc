@@ -25,7 +25,7 @@
 | 覆盖率 | 按包 ratchet、零测试包、基线包消失 | CI 阻断；跨环境基线按最小值维护 |
 | 评审提示 | `check_i18n.py` 的英文残留中文/组件中文缺兜底告警、覆盖率 target、白名单过期条目 | 当次评审处理，不阻塞 |
 
-行数/文件数预算默认只提示，不再因为数字阻塞合并；覆盖率 ratchet 已恢复为 CI 阻断（零测试包和基线包消失也失败）。
+行数/文件数预算默认只提示，不因为数字阻塞合并；覆盖率 ratchet 在 CI 阻断（零测试包和基线包消失也失败）。
 真正阻塞的仍是正确性、安全、依赖方向和覆盖率。预算超限时，第一步是看职责，不是看怎么拆文件。
 发版前用 `python tools/run_go_coverage.py --strict` 和 `python tools/check_structure.py --strict` 复核。
 
@@ -51,7 +51,7 @@ internal/<module>/
 ```
 
 - 包名用业务名，不用 `base`、`misc`、`shared`。
-- `compat_*.go` 已清零；后续不再新增。迁移期确有需要时，文件头必须写清删除条件。
+- 不新增 `compat_*.go`；确有兼容需要时，文件头必须写清删除条件。
 - 跨模块优先通过导出函数/接口/值对象注入依赖；进程级单例（任务槽位、自动刮削单飞、扫描诊断、监听队列等）必须加锁、可重置，测试可隔离。
 - HTTP handler 只做参数解析、鉴权、错误码映射、响应写出；业务规则放 `app` / `jobs` / 领域包。
 - 任务编排只做状态迁移、并发、重试和进度；单曲分析、文件遍历、持久化各自在下层。
@@ -72,7 +72,7 @@ internal/<module>/
 | `storage` | 目录可用性、离线/只读分类、跨盘 no-replace 搬移 | `Probe`、`CheckDirAccess`、`MoveNoReplace`、`LibraryFS` | 只接收路径；不读配置、不碰曲库 |
 | `avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 外部工具适配 | 不读业务配置 |
 | `seed` | 内置歌手/别名清单 | `SeedArtists`、`SeedAliasCandidates` | 依赖 `naming` |
-| `store` | 配置、曲库文件、会话、审计、备份、缓存与锁 | `LoadConfig`、`TxWrite`、`AppendAudit` | 不依赖 `scan`/`jobs`/`httpapi` |
+| `store` | 配置、曲库文件、会话、审计、缓存与锁 | `LoadConfig`、`TxWrite`、`AppendAudit` | 不依赖 `scan`/`jobs`/`httpapi` |
 | `library` | 曲目仓储与试听路径自愈 | `Tracks`、`TrackRepository`、`MergeTrackSave`、`DefaultRelocator` | 不依赖 `scan`/`jobs`/`httpapi` |
 | `intake` | 入库账本，追踪扫描、整理与撤销来源 | 入库事件记录 | 不依赖扫描/任务层 |
 | `media` | 标签读写、内嵌封面、M4A box | `ReadTags`、`WriteTags`、封面缓存 | 依赖 `core`/`store`/`tagio` |
@@ -94,7 +94,7 @@ internal/<module>/
 类型边界规则：核心实体、任务状态、扫描结果与稳定 HTTP 协议使用 struct/DTO；历史 JSON、配置快照、持久化 codec 与 `Extra/raw` 边界保留显式 `map[string]any`；未知字段不得在类型转换中丢失。兼容/排障入口 `/api/track`、`/api/diag/audio`、`/api/cover/gc/status` 保留为薄层，分别复用 `app.Track`、`sysids` 与 `jobs.ScanJobBusy`。
 
 依赖方向以 `docs/ARCHITECTURE.md` 为准；`tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包未声明层会失败。
-`tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与已删除的 `core.Obj`）。现有 62 项历史边界登记在 `tools/typed_boundaries_allowlist.json`，基线只减不增；新增导出面必须用 struct/DTO，确属配置、迁移或序列化边界时先评审并说明理由再登记。
+`tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，基线只减不增；新增导出面必须用 struct/DTO，确属配置、迁移或序列化边界时先评审并说明理由再登记。
 
 ## 5. 三条全局不变量
 
@@ -126,43 +126,7 @@ internal/<module>/
 4. 覆盖率基线只在测试确实覆盖了新行为时上调；不要为了数字写无断言测试。
 5. 新包没有测试是硬失败；“新包 40%”只是防止零测试进主干的底线，不是目标覆盖率。
 
-## 8. 当前迁移状态
-
-已完成收口：
-
-- 曲目仓储：`jobs`/`app`/`httpapi` 统一走 `library.Tracks`；
-- 文件系统边界：目录探测与跨盘搬移统一走 `storage`；
-- 扫描流水线：`Walker` → `Pairer` → `Pool` → `Analyzer` → `Writer`；
-- 任务状态：`JobState` 状态机 + 扫描槽位 lease/fencing；
-- 试听：`playback.Prober` / `Prepare` / `Cache`；
-- 歌词：`lyrics.Document` / 编辑规则；
-- 试听自愈：`library.Relocator`；
-- 诊断日志尾读/CSV 转义：`httpapi` 包内 helper（`readTail`/`tailText`/`csvCell`/`writeCSVRow`）；
-- 公开面第一轮：`jobs` 123→96（含新增 `CommitLyrics`），`scan` 84→76；Walker/Pairer/WriterInput 等阶段类型改为包内小写；
-- 歌词写入收口：`jobs.CommitLyrics` 统一“复检 → 人工标记合并 → `library.Tracks.SaveTracks` → 缓存失效”，HTTP 保存/偏移与任务候选保存共用；
-- 标签/专辑元信息收口：逐首标签/封面写入、失败记账、字段回填、专辑 meta 构建/迁移移到 `app`；`server_album_tags.go` 524→326 行，`server_album_meta.go` 427→137 行；
-- 入库账本命令化：撤销、忽略、确认、改路径移到 `app`；`server_intake.go` 563→253 行；
-- 整理批量标签/配置/路径规则收口：`server_organize.go` 565→267 行；手动入库校验/落位/账本移到 `app.ApplyOrganizeOne`，`server_organize_one.go` 247→70 行；
-- Runtime 第一小步：`app.Service` 持有可注入的 `TrackRepository`，`NewWithTracks` 供后续 Runtime/测试隔离使用；
-- 类型化主链第一段：曲目仓储提供 `model.Track` 视图（后续已统一为 `TrackRepository` 的 typed 方法），`jobs.CommitLyrics` 直接走 typed 落库；JSON 形状不变；
-- Runtime 第二小步：`httpapi.Server` 持有可注入的 `TrackRepository`，歌词/媒体路由优先用 `s.repo()`；
-- 类型化生产者：`scanAnalyzer`/`scanJob` 的单曲结果改为 `model.Track`，writer 再转回 Obj，`ScanResult` 边界暂不变；
-- 扫描结果 typed：`ScanResult.Tracks` 改为 `[]model.Track`，并删除 `ObjTracks()` 兼容入口；旧接口边界统一用 `model.TracksToObj` 转换；
-- store typed 曲目边界：`store.TrackModels` 提供 `[]model.Track` 快照，`store.DbTracksChange` + `Change.SetTrack` 提供 typed 写入；自动刮削的候选选择和基线写入已改用该边界；
-- SQLite 曲目变更集 typed：`store.Change.Tracks` 改为 `map[string]*model.Track`，`SetTrack` 直接接收 `model.Track` 并保留显式存储键，旧 `core.Obj` 与 `SetTrackModel` 双入口已删除；全量/自动/watch 扫描合并统一走 typed 版 `mergeScanWithCurrentFiles`（`[]model.Track`，去掉了 `Models` 后缀）；旧 map 版 `mergeScanWithCurrentFiles`/`preserveSkippedRecords`/`suspiciousEmptyRootsWithAliases`/`mergeAlbumMeta` 及 watch 侧 map facade（`mergeWatchScanTracks`/`recordIntakeOnScan`/`advancePlacedIntake`/`triggerWatchAutoScrape`）已删除，`store.ReplaceDBWithMergeChange`/`ReplaceDBWithMergeForFullScanChange` 仅测试用的导出包装也已删除；
-
-- `model.Track.ObjExact` / `Album.ObjExact` 表达 typed 字段清空，JSON/SQLite 落盘与深拷贝统一走 exact 视图，避免已清空字段从 raw 里复活；`model.JobSnapshot` 作为任务快照协议类型保留（`queue_pos`/`full` 用指针保留可选省略语义）；此前零引用的 `model.Candidate`、`model.ScanResult` 已删除；
-
-- Runtime 注入收口：`cmd/musiclibdoc/serve.go` 创建独立 `jobs.NewManager()`，经 `httpapi.HandlerWithManager` 注入 HTTP；`handleCandidatesSave`/`handleAutoScrape`/HTTP 任务接口全部走 `s.manager()` 或 `s.repo()`，生产路径不再直接抓 `jobs.Default`；
-- 任务族方法化：扫描/修复/下载/自动/无损/CUE/整理/地区/元数据/重试/继续入口全部是 `(*Manager)` 方法；`jobs` 包级 `Start*`/`NewJob`/`ResumeJob`/`RetryFailedJob`/`AutoScrapeSnapshot` 兼容包装已删除；
-- 任务运行链方法化：`StartQuickFix`/watch 扫描/`triggerWatchAutoScrape` 全部用接收者或任务 owner 的 Manager；监听运行标记 `watchRunning` 移入 `Manager`，不同 Manager 互不串状态；`RunAutoScrapeCycle`/自动任务启动/超时 markZombie 走同一 Manager；
-- watcher/自动入库入口：`StartMusicWatcher`、`StartAutoIngest` 以 `Manager` 方法暴露，`serve.go` 复用同一个 `jobsManager`；`AutoScrapeSnapshot` 保留为 Manager 方法查询进程级单飞状态；
-- typed 边界收口（第三批）：曲目仓储直读 typed 快照（后续已移除单独的 `TypedTrackRepository` 接口）；`jobs.CommitLyrics` 接收注入仓储；`scan` 上一份快照与 `trackAnalyzer.prev` 改 typed；SQLite `Load` 与内存回退查询直接用 typed 曲目；`model.Track.Clone` 供 `Library.Clone` 使用，不再走 `ObjExact` 往返；
-- 测试结构：31 个原先放在 `cmd/musiclibdoc`、只测 `internal` 包的测试已迁回对应包的 `<pkg>_test`（jobs/core/media/scan/fix/playback/provider）；保留在 `cmd/musiclibdoc` 的 11 个文件只测入口装配、生命周期、鉴权/安全与真实启动流程；
-- 文档与门禁：所有 `internal` 包补齐标准 `// Package` 注释（`check_docs.py` 校验）；`check_structure.py` 的 `pkgs` 白名单也应用 10% 容差；`cmd/musiclibdoc/aliases.go` 与测试别名已删除，直接使用 `map[string]any` / `core.Version`；
-- 兼容面：`jobs` 包级兼容包装、`model` 旧重复类型与无前端调用的兼容 HTTP 入口（`/api/track`、`/api/cover/gc/status`、`/api/diag/audio`）均已删除；保留仍在使用的 `/api/diag/cover`、`/api/track/spectrum`、`/api/track/fullspectrum`；旧 map 合并函数仅测试/dry-run 使用，不在生产扫描路径。
-
-## 9. 包准入规则
+## 8. 包准入规则
 
 新建包必须至少满足一条，否则代码留在消费方包内：
 
@@ -171,41 +135,13 @@ internal/<module>/
 3. **状态/不变量隔离**：包内要独立测试并发、状态机或资源生命周期，放在调用方会污染测试。
 
 不满足时，优先在当前包内按领域分文件，不建 `utils`、`common`、`shared`、`base` 这类包。
-一个包只有一个消费者、又只是几个纯函数时，默认视为“微包”，应并回消费方；上一轮的 `diag` 已按这条规则并回 `httpapi`。
+一个包只有一个消费者、又只是几个纯函数时，视为“微包”，应并回消费方。
 
-## 10. 当前调整队列
+## 9. 变更验收
 
-按“先减法、再契约、最后按需拆”的顺序，不再新增包来模块化。
-
-| 顺序 | 动作 | 当前证据 | 完成标准 |
-|---|---|---|---|
-| 1 | 删除 `jobs/library_compat.go` | 已完成：转发函数清零，占位文件已删除 | 调用点直调 `library.Tracks`；不再有转发函数 |
-| 2 | 删除 `httpapi/playback_compat.go`、`playback_cache_compat.go` | 已完成：handler/测试直调 `playback`，占位文件已删除 | `playCache`/`playbackLogf` 已移入 `server_serve_audio.go` |
-| 3 | 删除 `organize/seed_compat.go` | 已完成：直接 import `internal/seed`；`organize` 16→15 | 别名/薄包装删除 |
-| 4 | 合并 `internal/diag` | 已完成：并回 `server_diag_logs.go`；`internal` 包共 30 个 | 无单消费者微包 |
-| 5 | 审计 `jobs` 公开面 | 已完成：包级兼容 `Start*`/`NewJob` 包装清零，统一为 `(*Manager)` 方法，接收者/owner 贯穿任务链 | 公开面只保留实际调用方需要的符号 |
-| 6 | 复核 `jobs_core.go` | 505 行，承接原 `jobs.go` 的状态/Job 定义 | 只有确认“状态机”和“Manager”是两个职责时才拆；不为行数拆 |
-| 7 | 复核 `httpapi` 路由文件 | 当前 38 个生产文件（占位文件已删除） | 只按真实路由域拆；不再为文件数新增 `partN.go` |
-| 8 | store 顶层整库快照 typed | 已完成（第二批）：`currentDB`/`DbRead`/`DbChange`/`Repo.Load/Save`/`Change.Albums` 改为 `model.Library`/`model.Album`；JSON/SQLite codec 仅在边界 `LibraryFromObj`/`Obj()` 转换；生产调用点与全部测试已迁移 | 引入 typed 顶层快照并迁移调用点与 JSON/SQLite codec |
-| 9 | 上层 typed 边界收口 | 已完成（第三批）：曲目仓储直读 typed 快照（后续已移除单独的 `TypedTrackRepository` 接口）；`jobs.CommitLyrics` 走注入仓储；`scan` 上一份快照参数与 `trackAnalyzer.prev` 改 typed；SQLite `Load` 与内存回退查询直接用 typed 曲目；新增 `model.Track.Clone` | 生产主链不再在每一层做 `Obj`↔`model.Track` 往返 |
-
-`scan`、`store`、`media` 当前先不动结构：它们文件多但职责集中，先做公开面审计，不为了文件数拆。
-
-## 11. 执行与验收
-
-每一批都按同一节奏：
-
-```text
-改调用点 → gofmt → go test ./... → go vet → go test -race（受影响包）
-→ check_module_deps → 人工检查 diff 只做移动/改名，不改行为
-```
-
-硬性完成条件：
-
-- 依赖方向不变，`tools/check_module_deps.py` 通过；
-- 行为不变：现有测试不改断言，只改调用名；
-- 包数、文件数只减不增；
-- 不新增 `compat_*.go`；
+- 依赖方向不变，`python tools/check_module_deps.py` 通过；
+- 现有测试保持通过，行为变更补回归测试；
+- `compat_*.go` 不新增，`part1.go` / `part2.go` 式拆分不做；
 - 发版前跑 `python tools/run_go_coverage.py --strict` 与 `python tools/check_structure.py --strict`。
 
 禁止清单：

@@ -197,6 +197,10 @@ func TestPathBlocksFallback(t *testing.T) {
 		t.Fatal("确实不存在的路径不应阻止回退")
 	}
 	link := filepath.Join(dir, "link")
+	// 先注册清理再建链：某些 Windows 环境下 os.Symlink 会建出链接却仍返回
+	// 错误，测试随后 Skip；不提前清理的话成环链接会让 t.TempDir 的 RemoveAll
+	// 无限递归。
+	t.Cleanup(func() { _ = os.Remove(link) })
 	if err := os.Symlink(dir, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}

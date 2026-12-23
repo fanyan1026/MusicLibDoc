@@ -20,14 +20,17 @@ func TrackForViewer(t model.Track) TrackView {
 	return trackViewFromObj(trackForViewerObj(t.Obj()))
 }
 
-// trackForViewerObj 复制曲目并脱敏。除了固定的路径字段，issues/verify/compare
-// 这类自由结构也可能带绝对路径：全部递归走 maskIssueValue，而不是只处理 issues。
+// trackForViewerObj 复制曲目并脱敏。所有 *_path / *_dir 都是部署路径字段，
+// 直接移除；issues/verify/compare 这类自由结构以及保存底层错误文案的
+// lrc_write_error 也可能带绝对路径，全部递归走 maskIssueValue。
 func trackForViewerObj(t map[string]any) map[string]any {
 	cp := core.CopyObj(t)
-	for _, k := range []string{"path", "lrc_path", "album_dir", "cover_embedded_path"} {
-		delete(cp, k)
+	for k := range cp {
+		if k == "path" || k == "album_dir" || strings.HasSuffix(k, "_path") || strings.HasSuffix(k, "_dir") {
+			delete(cp, k)
+		}
 	}
-	for _, k := range []string{"issues", "verify", "compare"} {
+	for _, k := range []string{"issues", "verify", "compare", "lrc_write_error"} {
 		if v, ok := cp[k]; ok {
 			cp[k] = maskIssueValue(v)
 		}
@@ -81,8 +84,8 @@ func maskIssue(it map[string]any) map[string]any {
 	return cp
 }
 
-// maskIssueValue 递归脱敏 issue 里所有字符串，包括 extra 这类自由结构。
-// 之前只处理顶层字符串，extra.target_lrc / extra.backup 仍会把绝对路径带给访客。
+// maskIssueValue 递归脱敏 issue 里所有字符串，包括 extra 这类自由结构，
+// 确保 extra.target_lrc / extra.backup 等嵌套字段的绝对路径不会漏给访客。
 func maskIssueValue(v interface{}) interface{} {
 	switch x := v.(type) {
 	case string:

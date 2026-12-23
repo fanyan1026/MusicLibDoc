@@ -18,7 +18,7 @@ const root = createRoot(document.getElementById("root")!);
 
 // 单入口 SPA：服务端把 / 与 /login.html 都指向同一份 index.html，
 // 这里按路径决定渲染登录页（登录/首次设置/首次改密）还是主应用，
-// 两者共用 styles.css 的皮肤变量、主题切换与 i18n，不再维护第二套页面构建。
+// 两者共用 styles.css 的皮肤变量、主题切换与 i18n。
 const isLogin = /\/login(?:\.html)?\/?$/.test(window.location.pathname);
 
 if (isLogin) {

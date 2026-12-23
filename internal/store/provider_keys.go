@@ -4,7 +4,8 @@ package store
 //
 // 为什么是注入而不是 import：provider 依赖 store 的日志（store.Logf），store 再
 // import provider 就成环。所以依赖方向定为 store ← 注入 ← cmd，注册表仍然是唯一
-// 事实来源；未注入时（库单测、老配置迁移）退到下面这份与当前三个平台一致的兜底值。
+// 事实来源；未注入时（库单测、老配置迁移）退到下面这份基础三平台兜底值，
+// 生产启动由 bootstrap 注入完整注册表。
 //
 // 有了它，「providers / cookies 的默认键」「设置页的 Cookie 白名单」「预览缓存键」
 // 都不必再写死平台名：新增平台只改注册表，配置层自动跟上。

@@ -1,6 +1,6 @@
 package organize
 
-// 不覆盖发布的守卫（r22 审核轮 P2-03）。
+// 不覆盖发布的守卫。
 // 目标是：发布要么完整成立，要么完全不动——不能覆盖发布瞬间才出现的同名目标，
 // 也不能在正式文件名下留下截断内容（旧实现用 O_EXCL 先占名再复制）。
 
@@ -79,7 +79,7 @@ func assertNoPublishTemp(t *testing.T, dir string) {
 }
 
 // TestRenameNoReplaceKeepsExistingTarget 守住最后一道发布兜底：没有硬链接的文件
-// 系统上，改名必须是「目标不存在才成功」，不能像 os.Rename 那样直接覆盖（r23 P3-03）。
+// 系统上，改名必须是「目标不存在才成功」，不能像 os.Rename 那样直接覆盖。
 func TestRenameNoReplaceKeepsExistingTarget(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 		t.Skip("该平台没有 no-replace 改名原语，atomicfs.RenameNoReplace 会直接报错关闭")

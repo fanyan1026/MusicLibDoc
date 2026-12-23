@@ -215,8 +215,7 @@ func TestMarkReviewAndRepathedPersist(t *testing.T) {
 	}
 }
 
-// 同一旧路径上的多条存活记录必须一起改：只改第一条会让第二条继续指向旧文件
-// （r22 P3-05）。
+// 同一旧路径上的多条存活记录必须一起改：只改第一条会让第二条继续指向旧文件。
 func TestRelocateUpdatesAllMatchingEntries(t *testing.T) {
 	dir := t.TempDir()
 	led, err := Open(dir)

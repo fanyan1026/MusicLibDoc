@@ -27,7 +27,7 @@
 sudo chown -R musiclibdoc:musiclibdoc /var/apps/MusicLibDoc/var
 ```
 
-执行后重新安装即可，配置与曲库索引不会丢。新的安装不再依赖 `data-share`（备份体系已下线），文件管理器里不会再出现 `MusicLibDoc-backup` 空目录。
+执行后重新安装即可，配置与曲库索引不会丢。安装不依赖 `data-share`。
 
 **曲库授权两种方式（推荐第一种）**：
 
@@ -86,8 +86,8 @@ setup-code.txt     首次设置码（设置完成后删除）
 
 ## 卸载
 
-- 卸载向导默认保留应用数据；选择删除数据时，音乐库和 `.lrc` 文件不受影响。
-- 卸载前建议备份 `config.json`、`tracks.sqlite`（以及 JSON 回退时的 `tracks.json`）和 `backups/`。
+- 卸载只卸载程序本体，配置、管理员账号、曲库索引、试听缓存等应用数据保留在应用数据目录，不会自动删除；需要彻底清理时手动删除该目录。音乐库和 `.lrc` 文件不受影响。
+- 卸载前如需保留配置或索引，请自行复制 `config.json`、`tracks.sqlite`（以及 JSON 回退时的 `tracks.json`）。
 - 应用数据删除后，重新安装需要重新扫描曲库。
 
 ## 直接运行二进制

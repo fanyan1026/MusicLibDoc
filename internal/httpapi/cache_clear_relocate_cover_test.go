@@ -131,8 +131,8 @@ func TestCacheClearRejectsNonPost(t *testing.T) {
 	}
 }
 
-// 端到端自愈：库里 path 失效（文件被移动/改名），点播放仍应按文件名找到并播出。
-// 这条链路以前完全没测过，断了就是用户侧「明明文件在，却说路径已失效」。
+// 端到端自愈：库里 path 失效（文件被移动/改名），点播放仍应按文件名找到并播出；
+// 这条链路断了就是用户侧「明明文件在，却说路径已失效」。
 func TestAudioSelfHealByFileName(t *testing.T) {
 	httpapiEnv(t)
 	stubLibrary(t)

@@ -71,9 +71,7 @@ export type MenuItem = {
 };
 
 /**
- * 曲目动作条：把原来塞进「更多」菜单的动作全部摊成可见按钮。
- * 菜单要分层点开才看得见动作，用户反馈「拿出来比较方便」，于是统一改成平铺；
- * 标签保持完整语义，说明放 title，鼠标不安全（长标签）时也不会再找不到入口。
+ * 曲目动作条：动作平铺成可见按钮，标签保持完整语义，说明放 title，长标签也能找到完整动作。
  */
 export function ActionStrip({ items, align = "end" }: { items: MenuItem[]; align?: "start" | "end" }) {
   return (

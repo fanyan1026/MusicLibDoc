@@ -351,8 +351,7 @@ func (c *inspectCtx) writePlaceholderLrcIfNeeded() {
 	if _, err := os.Stat(target); os.IsNotExist(err) {
 		text := fmt.Sprintf(InstrumentalLrc, name, c.artist, c.albumDisplay)
 		// 走写入事务：写临时文件 → 顶替 → 读回逐字节比对，失败自动删掉半成品。
-		// 以前这里是“硬链接直写 + 失败静默”，在 exFAT/SMB 这类不支持硬链接的盘上
-		// 会永远建不出占位歌词且不留任何痕迹。
+		// 不依赖硬链接，兼容 exFAT/SMB 等不支持硬链接的盘；失败会留下日志与写入错误。
 		if werr := writePlaceholderLrc(target, text); werr == nil {
 			c.rec["lrc_path"] = target
 			c.rec["lrc_name"] = core.LrcNameOf(target)

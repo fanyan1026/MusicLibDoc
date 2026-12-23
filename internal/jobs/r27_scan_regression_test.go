@@ -1,6 +1,6 @@
 package jobs
 
-// r27 回归：扫描写库必须在写锁内基于实时曲库合并，carryAutoStateTracks
+// 回归：扫描写库必须在写锁内基于实时曲库合并，carryAutoStateTracks
 // 必须尊重人工 perfect 且把实际改动登记为 dirty。
 
 import (

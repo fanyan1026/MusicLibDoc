@@ -17,7 +17,7 @@ func ApplyLyricSave(j *Job, id string, rec, base model.Track, hit *core.Candidat
 	raw := rec.Obj()
 	path, lines, err := fix.SaveLyricWithOptions(raw, hit.Text, dryRun, lyricOpt)
 	if err != nil {
-		// 与 1.8.38 Python 版一致：候选只有说明文字、没有时间轴时，不报任务失败，
+		// 候选只有说明文字、没有时间轴时，不报任务失败，
 		// 按纯音乐处理（标记 + 写占位歌词），避免用户点「使用这份歌词」只看到失败。
 		if !core.ParseText(hit.Text).HasTimeline && strings.Contains(err.Error(), "没有时间轴") {
 			ApplyNoTimelineLyric(j, id, rec, base, dryRun, cfg)

@@ -100,7 +100,7 @@ async function setTrackFlag(t: Track, flag: "perfect" | "instrumental" | "notbil
   }
 }
 
-/** 批量人工标记：勾选多首时一次提交，旧 UI 的 flag-batch 接口。 */
+/** 批量人工标记：勾选多首时一次提交。 */
 export async function flagBatch(ids: string[], flag: "perfect" | "instrumental" | "notbilingual", value: boolean) {
   if (!ids.length) {
     useUi.getState().toastWarn("先勾选曲目");

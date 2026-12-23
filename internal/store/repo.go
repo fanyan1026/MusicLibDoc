@@ -240,7 +240,7 @@ func activeRepo() Repo {
 
 // StoreModeFromEnv 读环境变量：MUSICLIB_STORE=json 时退回单文件 JSON 实现，
 // 其余情况（含未设置）一律使用 SQLite。回退开关的意义是：出问题时 SSH 改一行
-// 环境变量重启即可回到旧实现，不需要换 fpk。
+// 环境变量重启即可切回 JSON 实现，不需要换 fpk。
 func StoreModeFromEnv() string {
 	if strings.ToLower(strings.TrimSpace(os.Getenv(envkeys.MusicLibStore))) == "json" {
 		return "json"

@@ -126,14 +126,12 @@ var postOnlyAPIs = map[string]bool{
 	"/api/artist-aliases/suggest": true,
 	"/api/cache/clear":            true,
 	"/api/lossless":               true,
-	// 出网副作用：以前挂在 GET 上，一张 <img src> 就能让管理员浏览器替他发起
-	// 多平台检索/探测（还能把 album_versions 队列堆到 8 个上限）。
+	// 出网副作用：必须使用 POST，避免一张 <img src> 就让管理员浏览器代发
+	// 多平台检索/探测。
 	"/api/album/versions": true,
 	"/api/sources/probe":  true,
 	"/api/netprobe":       true,
-	// Cookie 体检同样只接受 POST：它会带着已保存的凭据对外发请求，且处理器
-	// 自己就拒非 POST。以前登记在「只读」清单里，GET 侧没有任何路由层拦截，
-	// 授权矩阵也漏掉了它。
+	// Cookie 体检同样只接受 POST：它会带着已保存的凭据对外发请求，
 	"/api/cookie/check": true,
 	// 新增写接口：漏在这里就等于给只读访客留了 GET 触发口，必须与处理器里的
 	// RequireWrite 双保险。

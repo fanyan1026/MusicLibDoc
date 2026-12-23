@@ -131,7 +131,7 @@ a.btn {
   align-items: stretch;
 }
 
-/* .audio 原来带 grid-column:1 / -1（旧的整行播放条），这里要跟歌词并排，收回单格。 */
+/* .audio 与歌词并排，占单格。 */
 .audition .audio {
   grid-column: auto;
   width: 100%;

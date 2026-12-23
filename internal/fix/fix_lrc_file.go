@@ -18,7 +18,7 @@ import (
 func ActAdoptLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 	guess := core.Str(scan.GetExtra(issue)["guess_lrc"])
 	// 扫描把孤立歌词存进 db["orphans"]，从不写成曲目 issue，所以这里必须自己
-	// 找回候选，否则「配对歌词」这个动作在 Go 版里 100% 失败。
+	// 找回候选，否则「配对歌词」这个动作会一直失败。
 	if guess == "" {
 		guess = findOrphanLrcForTrack(track)
 		if guess == "" {

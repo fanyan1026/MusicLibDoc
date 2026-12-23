@@ -19,7 +19,7 @@ C:\Users\<你>\DoubaoWork\tools\go\bin\go.exe
 
 ```bash
 python tools/run_go_coverage.py     # 全量测试 + 覆盖率报告（默认只提示；--strict 才阻塞）
-go vet ./...
+go vet ./cmd/... ./internal/...
 python tools/check_coverage.py coverage.out --targets
 python tools/check_docs.py
 python tools/check_hardcode.py
@@ -34,11 +34,11 @@ go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 
 打开 `http://127.0.0.1:8899`。首次启动需要一个设置码，本地会在数据目录生成 `setup-code.txt`。
 
-覆盖率检查是**按包 ratchet 的预算**：`tools/coverage_baseline.json` 记每个包的基线，低于基线/零测试包/基线包消失会失败；本地 `run_go_coverage.py` 默认提示，CI 用 `--strict` 阻断。`-coverprofile` 只统计包内自测，跨包调用不算，所以数字偏低是正常的，别拿它当绝对目标。基线按**各环境最小值**维护：本机 Windows 有 ffmpeg 时 `internal/cue` 能跑到 57%，Linux CI 上相关用例会 skip（46%），所以 `--write` 默认只降不升；确需上调（比如给 CI 装了 ffmpeg）再加 `--raise-floors`。
+覆盖率检查是**按包 ratchet 的预算**：`tools/coverage_baseline.json` 记每个包的基线，零测试包或基线包消失始终失败，低于基线默认提示、`--strict` 时阻塞；本地 `run_go_coverage.py` 默认带 `--targets` 提示，CI 用 `--strict` 阻断。`-coverprofile` 只统计包内自测，跨包调用不算，所以数字偏低是正常的，别拿它当绝对目标。基线按**各环境最小值**维护：例如 `internal/cue` 依赖 ffmpeg 的用例在缺少 ffmpeg 的环境会 skip，所以 `--write` 默认只降不升；确需上调（比如给 CI 装了 ffmpeg）再加 `--raise-floors`。
 
-`tools/run_go_coverage.py` 会先 `go list ./...` 再排除 `node_modules`（`flatted` 自带的 Go 代码不属于本仓库，且会让 `go test ./...` 卡住），然后带 `-coverprofile` 跑同一批测试，最后生成覆盖率报告；默认提示，`--strict` 按基线阻塞。CI 用 `--strict`，见 `.github/workflows/ci.yml` 的 `Test with coverage` 与 `Coverage guard`。`internal/scan` 的软链用例在 Windows 上需要额外权限、会 skip（本机 70.2% vs CI 71.6%），所以基线按各环境最小值维护；`targets` 是「想锁住但暂不阻塞」的数字，目前为空——原来挂在这里的 `internal/fix` 41.6 已经补上歌词写盘、同名歌词接管、占位歌词、标签预检、手工标记回挂、核对结论回挂等用例，实测 71.6%，基线 70.0（严格模式才阻塞；仍缺联网重新下载歌词与内嵌歌词导出两条路径，需要真实音频/平台）。
+`tools/run_go_coverage.py` 固定列出 `./cmd/...` 与 `./internal/...`（不纳入 `node_modules` 里 `flatted` 自带的 Go 代码），带 `-coverprofile` 跑同一批测试，最后调用 `check_coverage.py`；默认提示并校验 `targets`，`--strict` 按基线阻塞。CI 用 `--strict`，见 `.github/workflows/ci.yml` 的 `Test with coverage` 与 `Coverage guard`。`internal/scan` 的软链用例在 Windows 上需要额外权限、会 skip，所以基线按各环境最小值维护；`targets` 目前为空，严格模式按基线阻塞。
 
-`cmd/musiclibdoc` 以前只有 15% 左右：入口的一次性动作全靠装到飞牛后手测，改一行参数解析也可能要让用户重装一次才发现。现在 `--version`、向导写配置（`--add-music-dir` / `--set-music-dirs` / `--set-username` / `--set-password` / `--reset-auth`）、网关与 TCP 占坑（`openListeners`）、优雅关闭（`runServers`）都有用例，见 `cmd/musiclibdoc/main_lifecycle_test.go`。为此把 `startServers` 里两段逻辑抽成了可注入函数：`openListeners` 只负责按「先 TCP、后网关 Socket」占坑并回收监听器，`runServers` 只接收 `context.Context` 后阻塞，所以进程内就能断言「端口冲突不会动网关 Socket」「ctx 取消后端口真的关掉了」。会 `os.Exit` 的分支（写配置失败、端口占用、Socket 权限失败）仍然只能靠 E2E 与安装脚本覆盖。
+`cmd/musiclibdoc` 的 `--version`、向导写配置（`--add-music-dir` / `--set-music-dirs` / `--set-username` / `--set-password` / `--reset-auth`）、网关与 TCP 占坑（`openListeners`）、优雅关闭（`runServers`）都有用例，见 `cmd/musiclibdoc/main_lifecycle_test.go`。`openListeners` 负责按「先 TCP、后网关 Socket」占坑并回收监听器，`runServers` 只接收 `context.Context` 后阻塞，所以进程内能断言「端口冲突不会动网关 Socket」「ctx 取消后端口真的关掉了」。会 `os.Exit` 的分支（写配置失败、端口占用、Socket 权限失败）仍由 E2E 与安装脚本覆盖。
 
 留意 `main()` 在测试里只能调用一次：它向全局 `flag.CommandLine` 注册参数，第二次会 panic（当前唯一调用方是 `TestMainVersionFlagPrintsVersionAndReturns`）。
 
@@ -82,13 +82,13 @@ FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASC
 
 ## 版本号
 
-版本号已固定为 `2.3.21`，后续改动不再自增，也不再使用 `bump_version.py` 升版本；更新内容直接补在 `CHANGELOG.md` 的 `## 2.3.21` 段落里，并同步 `fpk/manifest` 的 `changelog` 一行摘要。
+版本号固定为 `2.3.21`，后续改动不自增；更新内容补在 `CHANGELOG.md` 的 `## 2.3.21` 段落里，并同步 `fpk/manifest` 的 `changelog` 一行摘要。
 
 模块职责、公开接口和门禁性质见 [`docs/MODULES.md`](MODULES.md)。结构检查（`tools/check_structure.py`）是**项目自定预算**，不是语言规范：Go 单文件 600 行、单函数 60 行、单包 40 个非测试文件、前端 `webapp/src` 单文件 800 行（`i18n/legacy.ts` 是词典本体，单独登记）。默认只提示，发版前用 `--strict` 复核。超限先判断职责是否混杂；职责单一但确实需要更长时，带理由调预算或白名单，不要用 `part1/part2`、空包或纯转发层硬拆。超限项进 `tools/structure_whitelist.json`，**白名单只进不出**：严格模式下新增超限失败，已登记条目实际行数/文件数超过登记值 10% 也失败（文件、函数、包三类同一口径）；确实要长，用 `--freeze` 显式重新登记（会打印每条 旧→新），避免「进了白名单就永久豁免」。
 
 `python tools/check_version.py` 校验 `fpk/manifest` 与 `internal/core/helpers.go` 的 `const Version` 一致（tag 触发时还会校验 tag）；`python tools/release_notes.py --check` 校验 `CHANGELOG.md` 当前版本段落存在；`python tools/check_docs.py` 还会校验每个 `internal` 包都有标准 `// Package` 注释并登记在 `docs/ARCHITECTURE.md` 分层表。CI 里实际跑的 Python 检查是：`check_version`、`check_docs`、`check_hardcode`、`check_structure`（advisory）、`check_i18n`（仅重复 key/词条对应阻塞，英文残留中文等是告警）、`check_dead_exports`（仅前端）、`release_notes --check`、`check_coverage --strict`、`check_module_deps`、`check_typed_boundaries --strict`（见 `.github/workflows/ci.yml` 的 `test` 任务）；结构预算仍只提示。Linux 还会跑 `staticcheck` 和 `go test -race -shuffle=on ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi`；普通测试也带 `-shuffle=on`，`gosec` 作为本地发版前复核项。
 
-前端（`webapp/`）没有接 ESLint，但已有单元测试：`npm test`（vitest）跑 `src/**/*.test.ts`，目前 2 个测试文件、33 个用例：`views/settings/model.test.ts`（29 例，覆盖默认值与只写字段清空、脏段保存、按段过滤与空值不下发、合并脏段）和 `ui/anchoredMenu.test.ts`（4 例，覆盖菜单锚点定位）。这些函数不依赖 React，改设置页/菜单定位逻辑先改测试再改实现。其余把关：`tsc -b`（`noUnusedLocals` + `strict`）、`check_i18n.py`、`check_dead_exports.py`，以及 CI 的「`web/dist` 必须与源码一致」。`tools/test_e2e.py` 是 Go 版的端到端自测（真起进程、真扫描、需要 ffmpeg），手测用，没进 CI。
+前端（`webapp/`）没有接 ESLint，但已有单元测试：`npm test`（vitest）跑 `src/**/*.test.ts`，目前 3 个测试文件、36 个用例：`views/settings/model.test.ts`（29 例，覆盖默认值与只写字段清空、脏段保存、按段过滤与空值不下发、合并脏段）、`ui/anchoredMenu.test.ts`（4 例，覆盖菜单锚点定位）和 `api/client.test.ts`（3 例，覆盖 GET 超时、网络错误与 502 的重试策略）。这些函数不依赖 React，改设置页、菜单定位或请求重试逻辑先改测试再改实现。其余把关：`tsc -b`（`noUnusedLocals` + `strict`）、`check_i18n.py`、`check_dead_exports.py`，以及 CI 的「`web/dist` 必须与源码一致」。`tools/test_e2e.py` 是 Go 版的端到端自测（真起进程、真扫描、需要 ffmpeg），手测用，没进 CI。
 
 ## 发布流程
 
@@ -96,8 +96,8 @@ FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASC
 git switch main
 git pull
 # 修改 CHANGELOG.md 的 2.3.21 段落（以及 fpk/manifest 摘要）
-go test ./...
-go vet ./...
+go test ./cmd/... ./internal/...
+go vet ./cmd/... ./internal/...
 git add .
 git commit -m "feat: 2.3.21 更新说明"
 git push origin main
@@ -135,21 +135,21 @@ git push origin main
 | `cmd/musiclibdoc/serve.go` | TCP / 网关 Socket 启动 |
 | `cmd/musiclibdoc/bootstrap.go` | 跨包回调装配 |
 | `cmd/musiclibdoc/embed.go` | 前端与图标 `go:embed` |
-| `cmd/musiclibdoc/web/` | 前端页面，`go:embed` 进二进制 |
+| `cmd/musiclibdoc/web/` | 前端构建产物，`go:embed` 进二进制 |
 | `cmd/musiclibdoc/ui/` | 桌面图标 |
 | `internal/core/` | 纯算法：LRC 解析、繁简转换、匹配打分 |
 | `internal/model/` | 类型化实体（Track/Album/Library）与 Obj 边界转换 |
 | `internal/naming/` | 专辑名、数字、艺人名归一规则 |
 | `internal/atomicfs/` | 原子改名等文件系统原语 |
 | `internal/storage/` | 目录健康探测、离线/权限分类、跨盘搬移 |
-| `internal/store/` | 配置、曲库、锁与备份 |
+| `internal/store/` | 配置、曲库、会话、审计与锁 |
 | `internal/library/` | 曲目读取、批量落盘、歌词路径校验、试听路径自愈 |
 | `internal/media/` | 音频标签读写、内嵌封面、M4A 标签与 box 重排 |
 | `internal/tagio/` | 音频格式能力表与标签字段约定 |
 | `internal/avio/` | ffmpeg / ffprobe 适配 |
 | `internal/playback/` | 试听规格探测、转码判定、FLAC/M4A 预处理 |
 | `internal/lyrics/` | 歌词读取/编码识别、LRC 摘要与双语合并 |
-| `internal/provider/` | LRCLIB、网易云、QQ 音乐接口 |
+| `internal/provider/` | LRCLIB、网易云、QQ 音乐、酷我、酷狗接口 |
 | `internal/match/` | 候选打分、专辑槽位、在线别名 |
 | `internal/scan/` | 扫描、命名、艺人分组、曲库视图 |
 | `internal/albummeta/` | 平台专辑搜索/详情、槽位解析、标签刮削 |
@@ -166,17 +166,17 @@ git push origin main
 | `internal/trimapi/` | 飞牛网关 ACL 客户端 |
 | `internal/jobs/` | 任务队列、监听、自动刮削、预览核对 |
 | `internal/app/` | 曲库读模型、单曲/批量标记写入 |
-| `internal/httpapi/` | HTTP 路由、鉴权、网关、试听缓存 |
+| `internal/httpapi/` | HTTP 路由、鉴权、网关、静态资源、试听响应 |
 | `testdata/parity/` | 等值对照测试数据 |
 | `fpk/` | fnOS 安装包覆盖层 |
 | `tools/build_fpk.py` | FPK 打包 |
 
 ## 回归验证清单
 
-- `go test ./...`
-- `go vet ./...`
+- `go test ./cmd/... ./internal/...`
+- `go vet ./cmd/... ./internal/...`
 - 本地启动，登录，扫描一个小目录
-- 匹配一首歌并确认备份生成
+- 匹配一首歌并确认歌词/标签写入与失败回滚正常
 - 预览 / 编辑 / 保存歌词
 - 浅色 / 深色 / 窄屏各看一遍
 - 打包 FPK，检查 manifest、图标和二进制都在包内

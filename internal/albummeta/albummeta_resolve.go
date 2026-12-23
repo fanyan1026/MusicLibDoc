@@ -285,8 +285,8 @@ func resolvePy(cfg Obj, artist, albumHint string, trackCount int, localTitles []
 	if artist != "" && core.NumOr(best["artist_score"], 0) < 0.35 {
 		return nil
 	}
-	// 注：Python 里 second 只参与「review 内部置信度」判断，两个分支的结论都是 review，
-	// 所以这里不再单独保留该变量（结果与老版一致）。
+	// second 只参与 review 内部置信度判断，两个分支的结论都是 review，
+	// 所以这里不单独保留该变量。
 	diff := int(core.NumOr(best["tracks_total"], 0)) - trackCount
 	if diff < 0 {
 		diff = -diff

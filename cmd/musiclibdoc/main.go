@@ -1,10 +1,9 @@
 package main
 
-// 乐库医生 MusicLibDoc · Go 版后端（静态二进制，不依赖 NAS 上的 python3）
+// 乐库医生 MusicLibDoc 后端入口（静态二进制，不依赖 NAS 上的 python3）。
 //
 // 入口只做三件事：解析参数、执行一次性管理动作、装配并启动服务。
-// 业务逻辑分别位于 internal/core（纯算法）、internal/store（状态与持久化）、
-// internal/provider（外部歌词源）以及本包的任务/扫描/HTTP 适配器。
+// 业务逻辑位于 internal/ 下各包。
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"

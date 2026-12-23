@@ -1,6 +1,6 @@
 package store
 
-// 关键词检索的归一化守卫（r22 审核轮 P2-02）。
+// 关键词检索的归一化守卫。
 // SQLite 的 lower() 只折叠 ASCII，用它能存的「ДДТ」小写关键词搜不到；这里要求
 // 大小写不敏感在 Unicode 上成立，并且与 JSON 回退（Go strings.ToLower）同结果。
 

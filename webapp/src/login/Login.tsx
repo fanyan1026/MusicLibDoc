@@ -1,9 +1,7 @@
 /**
  * 登录 / 首次设置 / 首次改密页（单入口 SPA 的登录路由：服务端把 /login.html 也指向 index.html，由 main.tsx 按路径渲染本组件）。
  *
- * 原来是独立静态 cmd/musiclibdoc/web/login.html，自带一套毛玻璃 CSS，与主界面
- * 的扁平主题长期不一致。这里按原逻辑 1:1 迁移到 React，共用主界面的主题变量
- * 与 i18n（词典按中文源文案查表，所有文案显式走模块导出的 t()/trApi()）。
+ * 与主界面共用主题变量与 i18n（词典按中文源文案查表，所有文案显式走模块导出的 t()/trApi()）。
  */
 import { useEffect, useRef, useState } from "react";
 import { currentLang, t, trApi } from "../i18n";

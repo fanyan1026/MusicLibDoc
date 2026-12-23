@@ -36,7 +36,7 @@ var (
 	AlbumSongsMeta func(cfg Obj, source, albumID string) []interface{}
 )
 
-// PickResult 对应 Python pick() 的返回 dict。
+// PickResult 是候选选择结果。
 type PickResult struct {
 	Cand    Candidate
 	Text    string
@@ -53,7 +53,7 @@ type PickResult struct {
 
 func noopLog(string, string) {}
 
-// AlbumTracks 取某张专辑下的本地曲目（对应 Python cfg.load_db()["tracks"] 过滤 album_id）。
+// AlbumTracks 取某张专辑下的本地曲目。
 func AlbumTracks(albumID string) []Obj {
 	var out []Obj
 	for _, t := range TrackList() {

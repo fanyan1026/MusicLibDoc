@@ -106,7 +106,7 @@ export default function IntakeView() {
                         }}
                       >
                         {__t("撤销")}</button>
-                      {/* 忽略：把记录从待确认列表里划掉，不搬文件（旧 UI 的 /api/intake/forget） */}
+                      {/* 忽略：把记录从待确认列表里划掉，不搬文件 */}
                       <button
                         className="btn tiny ghost"
                         disabled={!it.id || busy === key}

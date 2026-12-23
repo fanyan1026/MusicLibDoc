@@ -2,7 +2,7 @@
  * 运行状态层：轮询 /api/status，把「当前任务」和统计数字放进一份状态里。
  *
  * 任务条、任务列表页、顶栏统计都读它；轮询只有这里一份，避免每个组件各自 setInterval。
- * 任务从 running 变成结束时自动通知曲库层刷新，这是旧版靠 job-watch 分段做的事情。
+ * 任务从 running 变成结束时自动通知曲库层刷新。
  */
 import { create } from "zustand";
 import { get } from "../api/client";

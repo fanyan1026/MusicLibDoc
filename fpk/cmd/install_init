@@ -1,6 +1,6 @@
 #!/bin/bash
 # 安装前：不做任何目录创建。
 # fnOS 会在安装流程中创建并授权 TRIM_PKGVAR；此时平台可能还没建好数据目录。
-# 数据目录与 backups 由 install_callback / cmd/main 以 root 兜底创建并 chown。
+# 数据目录由飞牛在安装流程中创建并授权给应用账号；cmd/main 只做存在性与可写检查。
 set -u
 exit 0

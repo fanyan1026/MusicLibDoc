@@ -1,6 +1,6 @@
 package app
 
-// 只读访客脱敏的回归测试（r23 P2-06）：顶层键删掉不等于脱敏完成——
+// 只读访客脱敏的回归测试：顶层键删掉不等于脱敏完成——
 // issues[].detail 里带着绝对路径，专辑里内嵌的 tracks 也带着整份曲目记录。
 
 import (
@@ -182,6 +182,32 @@ func TestTrackForViewerMasksNestedIssueExtra(t *testing.T) {
 	}
 	if !strings.Contains(text, "01.lrc") || !strings.Contains(text, "01.flac") {
 		t.Fatalf("脱敏应保留文件名：%s", text)
+	}
+}
+
+func TestTrackForViewerMasksLrcWriteError(t *testing.T) {
+	track := map[string]any{
+		"name":            "纯音乐",
+		"adopt_path":      "/vol1/1000/Music/Album/01.lrc",
+		"lrc_write_error": `写入失败：open /vol1/1000/My Music/Album/01.lrc: permission denied；C:\Music\a\01.lrc`,
+	}
+	got := TrackForViewer(model.TrackFromObj(track))
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("序列化视图失败：%v", err)
+	}
+	text := string(b)
+	if strings.Contains(text, `/vol1`) || strings.Contains(text, "My Music") || strings.Contains(text, `C:\\Music`) {
+		t.Fatalf("lrc_write_error 里的绝对路径没被脱敏：%s", text)
+	}
+	if strings.Contains(text, "adopt_path") {
+		t.Fatalf("未知的 *_path 字段应从访客视图移除：%s", text)
+	}
+	if !strings.Contains(text, "01.lrc") {
+		t.Fatalf("脱敏应保留文件名：%s", text)
+	}
+	if core.Str(track["lrc_write_error"]) == "" || !strings.Contains(core.Str(track["lrc_write_error"]), "/vol1") {
+		t.Fatal("TrackForViewer 改到了原始 lrc_write_error")
 	}
 }
 

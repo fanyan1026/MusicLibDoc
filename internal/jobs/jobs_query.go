@@ -145,7 +145,7 @@ func lyricConfigFromLegacy(cfg map[string]any) LyricConfig {
 	return LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
 }
 
-// RecheckTrack 等价 Python jobs._recheck：单曲复检后保留扫描阶段才有的
+// RecheckTrack 在单曲复检后保留扫描阶段才有的
 // 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
 func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track {
 	src := rec.Obj()

@@ -172,9 +172,8 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 		if strings.HasPrefix(name, ".") {
 			// 写入事务的留底文件（.名字.mltx-xxxx）在进程崩溃时会残留；隐藏文件
 			// 不参与扫描，随手清掉超过 1 小时的，避免长期占空间，也避开正在写的。
-			// 只清 txwrite 的精确留底名 .原名.mltx-<12 位十六进制>；
-			// 以前用 strings.Contains(name, ".mltx-")，连 .mltx-notes 这种
-			// 名字里只是恰好含该片段的隐藏文件也会被删。
+			// 只清 txwrite 的精确留底名 .原名.mltx-<12 位十六进制>，
+			// 不能按子串匹配，避免误删名字里恰好含该片段的隐藏文件。
 			if store.IsTxStageName(name) && time.Since(info.ModTime()) > time.Hour {
 				_ = os.Remove(p)
 			}

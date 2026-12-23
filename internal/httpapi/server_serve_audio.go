@@ -63,7 +63,7 @@ func PlayCacheGCKeep(keep string) (int, int64) { return playCache.GCKeep(keep) }
 // 逻辑路径兜底放行，与扫描跟进软链、实时监控的口径保持一致。
 func safeInside(path string, dirs []string) bool { return store.SafeInsideLoose(path, dirs) }
 
-// ServeAudio 带 Range 的音频流（对应 Python app.py 的 _audio）。
+// ServeAudio 提供带 Range 的音频流。
 func ServeAudio(w http.ResponseWriter, r *http.Request, path string) {
 	prepared := playback.Prepare(path, playback.PrepareDeps{
 		BadPicture:     playback.BadPicture,

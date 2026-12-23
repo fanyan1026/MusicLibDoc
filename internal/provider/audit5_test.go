@@ -56,7 +56,7 @@ func TestHttpGetCtxRejectsRedirect(t *testing.T) {
 }
 
 // POST 与 GET 同口径：入口 302 到登录页可以被跟随成 200 HTML，让空 Cookie
-// 重试与「鉴权失效」判定一起失效（r22 P3-11）。
+// 重试与「鉴权失效」判定一起失效。
 func TestPostJSONCtxRejectsRedirect(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusFound)

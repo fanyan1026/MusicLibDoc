@@ -234,7 +234,7 @@ func TestCountDBRowsMatchesTypedTables(t *testing.T) {
 }
 
 // 首次分页早于 Load：建表/迁移要搬出 dbMu 读锁，否则 DDL 期间所有写请求
-// 一起被挡住（r22 P3-07）。这里断言这条路径能自己建好 schema 并返回空页。
+// 一起被挡住。这里断言这条路径能自己建好 schema 并返回空页。
 func TestTrackPageBeforeFirstLoad(t *testing.T) {
 	dir := withRepo(t, "sqlite")
 	if _, err := os.Stat(filepath.Join(dir, "tracks.sqlite")); err == nil {

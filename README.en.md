@@ -34,8 +34,8 @@ Open `http://127.0.0.1:8899` and complete the first-run setup.
 ## Build
 
 ```bash
-go test ./... -coverprofile=coverage.out
-go vet ./...
+go test ./cmd/... ./internal/... -coverprofile=coverage.out
+go vet ./cmd/... ./internal/...
 cd webapp && npm ci && npm run build    # writes cmd/musiclibdoc/web/dist
 python3 tools/check_hardcode.py
 python3 tools/check_docs.py
@@ -44,7 +44,7 @@ go build -trimpath -o build/MusicLibDoc ./cmd/musiclibdoc
 python3 tools/build_fpk.py
 ```
 
-The UI is a single React + Vite project in `webapp/src`; `npm run build` emits `cmd/musiclibdoc/web/dist` (single-entry SPA: one `index.html` shell plus hashed assets; `/login.html` serves the same `index.html` and the front end renders sign-in or the main UI by path), which is embedded into the binary via `go:embed`. The old `web-src` segment scripts, `web/native/`, `web/index.html`, `web/style.css`, `web/login.html` and `tools/build_web.py` have been removed. The former standalone `web/i18n.js` has also been folded into the React front end: dictionaries live under `webapp/src/i18n/` and are bundled by Vite.
+The UI is a single React + Vite project in `webapp/src`; `npm run build` emits `cmd/musiclibdoc/web/dist` (single-entry SPA: one `index.html` shell plus hashed assets; `/login.html` serves the same `index.html` and the front end renders sign-in or the main UI by path). Dictionaries live under `webapp/src/i18n/` and are bundled by Vite; the output is embedded into the binary via `go:embed`.
 
 The FPK is written to `dist/MusicLibDoc-<version>-amd64.fpk` (x86_64) or `dist/MusicLibDoc-<version>-arm64.fpk` (ARM64).
 

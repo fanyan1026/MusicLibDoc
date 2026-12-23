@@ -1,10 +1,10 @@
 package core
 
-// Python 侧两个「不一样」的相似度都要等值搬到 Go：
-//   1) providers.sim()            → difflib.SequenceMatcher(None,a,b).ratio()
-//   2) albummeta.track_slot_map() → difflib.SequenceMatcher 的 get_matching_blocks()
-// 之前 Go 用 LCS 近似，分数与老版对不上（候选排序、槽位对齐都会偏），这里按
-// CPython difflib 的算法逐行实现（无 junk、autojunk=False）。
+// 两处相似度算法需要精确一致：
+//   1) 歌词候选相似度   → difflib.SequenceMatcher(None,a,b).ratio() 语义
+//   2) 专辑曲目槽位对齐 → difflib.SequenceMatcher 的 get_matching_blocks() 语义
+// 不用 LCS 近似，否则候选排序与槽位对齐会漂移；这里按 CPython difflib 的
+// 算法逐行实现（无 junk、autojunk=False）。
 
 import (
 	"regexp"

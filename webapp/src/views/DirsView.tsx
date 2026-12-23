@@ -4,7 +4,7 @@
  * 目录树由专辑的 dir 现算（buildDirTree）；曲目列表走 /api/tracks/page 服务端分页，
  * 按目录前缀与搜索词在 SQLite 索引上筛选，不再下载整库曲目。
  *
- * 按钮口径对齐旧版：每首曲目行有「智能匹配 / 编辑 / 编辑标签 / 频谱 / 查看专辑」，
+ * 每首曲目行有「智能匹配 / 编辑 / 编辑标签 / 频谱 / 查看专辑」，
  * 顶部对勾选的曲目做批量（下载歌词、修复所选、刮削标签、核对所选），全选只作用于当前筛选结果。
  */
 import { useEffect, useMemo, useState } from "react";
@@ -229,7 +229,7 @@ export default function DirsView() {
             {__t("刮削标签")}</button>
           <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("核对所选", "/api/verify", {})}>
             {__t("核对所选")}</button>
-          {/* 批量人工标记：勾多首时一次提交，对应旧 UI 的 flag-batch 入口 */}
+          {/* 批量人工标记：勾多首时一次提交 */}
           <MoreMenu
             label={__t("批量标记")}
             items={[
@@ -407,7 +407,7 @@ export default function DirsView() {
 }
 
 /**
- * 批量改标签（旧版「快速修改标签」）：对勾选的曲目统一改专辑名 / 专辑艺人 / 演唱者。
+ * 批量改标签：对勾选的曲目统一改专辑名 / 专辑艺人 / 演唱者。
  *
  * 接口按目录校验 ids（dir 与曲目必须同目录），所以这里先按 album_dir 分组，
  * 一组一次请求，跨目录勾选也能一次改完。

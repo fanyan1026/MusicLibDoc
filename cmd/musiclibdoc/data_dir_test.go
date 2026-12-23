@@ -1,7 +1,7 @@
 package main
 
-// --data-dir 落盘：建目录并把 TRIM_PKGVAR 覆盖成它。以前只在真启动时跑到，
-// 这里直接调，确认目录建得出来、环境变量也跟着改。
+// --data-dir 落盘：建目录并把 TRIM_PKGVAR 覆盖成它；
+// 这里直接确认目录建得出来、环境变量也跟着改。
 
 import (
 	"os"

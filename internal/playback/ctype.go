@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Ctype 扩展名转 MIME（与 Python _audio_ctype 一致）。
+// Ctype 扩展名转 MIME。
 func Ctype(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".mp3":

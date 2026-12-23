@@ -47,7 +47,7 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
   const [tagAlbum, setTagAlbum] = useState(false);
   const [preview, setPreview] = useState(false);
   const [scrapePreview, setScrapePreview] = useState(false);
-  // 匹配专辑一律走旧版的「手动匹配专辑」弹窗：可改专辑名/歌手/平台再查，只建映射。
+  // 匹配专辑一律走手动匹配弹窗：可改专辑名/歌手/平台再查，只建映射。
   const [matchOpen, setMatchOpen] = useState(false);
 
   const act = async (path: string, body: Row, ok: string) => {

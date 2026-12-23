@@ -65,8 +65,8 @@ chmod +x MusicLibDoc-linux-amd64
 要求 Go 1.26.0+（以 `go.mod` 为准），前端另需 Node 22+。
 
 ```bash
-go test ./... -coverprofile=coverage.out
-go vet ./...
+go test ./cmd/... ./internal/... -coverprofile=coverage.out
+go vet ./cmd/... ./internal/...
 cd webapp && npm ci && npm run build    # 前端产物写进 cmd/musiclibdoc/web/dist
 python3 tools/check_hardcode.py
 python3 tools/check_docs.py
@@ -74,7 +74,7 @@ python3 tools/check_coverage.py coverage.out   # 覆盖率不倒退，基线见 
 python3 tools/build_fpk.py --arch all --build
 ```
 
-前端只有一套：`webapp/src` 的 React + Vite 工程，`npm run build` 产出 `cmd/musiclibdoc/web/dist`（单入口 SPA：`index.html` 一份壳 + 带哈希资产，`/login.html` 由服务端返回同一份 `index.html`，前端按路径渲染登录页或主界面），由 `go:embed` 打进二进制。旧的 `web-src` 分段脚本、`web/native/`、`web/index.html`、`web/style.css`、`web/login.html` 与 `tools/build_web.py` 已全部删除；独立的 `web/i18n.js` 也已并入 React 前端，语言词典位于 `webapp/src/i18n/` 并随 Vite 一起打包。
+前端是 `webapp/src` 的 React + Vite 工程，`npm run build` 产出 `cmd/musiclibdoc/web/dist`（单入口 SPA：`index.html` 一份壳 + 带哈希资产，`/login.html` 由服务端返回同一份 `index.html`，前端按路径渲染登录页或主界面），语言词典位于 `webapp/src/i18n/` 并随 Vite 一起打包，最终由 `go:embed` 打进二进制。
 
 产物：`dist/MusicLibDoc-<版本>-amd64.fpk`（x86）和 `dist/MusicLibDoc-<版本>-arm64.fpk`（ARM64）。
 
@@ -109,7 +109,7 @@ GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` �
 │   ├── naming/                                    # 专辑名、数字、艺人名归一
 │   ├── atomicfs/                                  # 原子文件原语
 │   ├── storage/                                   # 目录探测、权限分类、跨盘搬移
-│   ├── store/                                     # 配置、曲库、备份、写入事务、路径安全
+│   ├── store/                                     # 配置、曲库、写入事务、路径安全
 │   ├── library/                                   # 曲目仓储与试听路径自愈
 │   ├── media/                                     # 标签读写、封面/缩略图、M4A box
 │   ├── tagio/                                     # 标签库适配与格式能力表（唯一真源）

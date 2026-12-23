@@ -618,7 +618,7 @@
 .album-card .album-badges .badge-muted {
   opacity: 0.9;
 }
-/* 平铺动作条：原来藏在「更多」里的动作全部可见，按行折行排布。 */
+/* 平铺动作条：动作全部可见，按行折行排布。 */
 .act-strip {
   display: flex;
   flex-wrap: wrap;

@@ -115,7 +115,7 @@ func resolveForCheck(p string) (string, bool) {
 	}
 }
 
-// SafeInside 判断路径是否在允许的音乐目录内（对应 Python app.py 的 _safe_inside）。
+// SafeInside 判断路径是否在允许的音乐目录内。
 // 必须解析符号链接：NAS 音乐目录里常有软链，直接比较字面路径会让
 // 「音乐目录内的软链」被误拒，或让「指向目录外的软链」被误放行。
 func SafeInside(path string, dirs []string) bool {

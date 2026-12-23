@@ -286,7 +286,7 @@ func stripFallbackPrefix(s string) string {
 	return s
 }
 
-// AlbumVersionsForAPI /api/album/versions 同步返回（与 Python app.py 字段一致）。
+// AlbumVersionsForAPI 同步返回 /api/album/versions 的结果，字段保持兼容。
 func AlbumVersionsForAPI(cfg Obj, albumID, albumNameQ, artistQ, platforms string) Obj {
 	tracks := albumTracksOf(albumID)
 	if len(tracks) == 0 {

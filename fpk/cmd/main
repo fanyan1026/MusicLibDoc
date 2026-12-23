@@ -43,7 +43,7 @@ start)
         exit 1
     fi
     if [ "$(id -u)" = "0" ]; then
-        # 全量递归收权：旧版本以 root 跑过之后，缓存/备份等子目录仍归 root，
+        # 全量递归收权：旧版本以 root 跑过之后，缓存等子目录仍归 root，
         # 只改第一层会让降权后的进程写不进这些子目录。
         chown -R "$APP_USER:$APP_GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
     fi

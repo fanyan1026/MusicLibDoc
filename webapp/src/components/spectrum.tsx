@@ -284,7 +284,7 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
   const [data, setData] = useState<Spectrum | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"wf" | "curve" | "frame">("wf");
-  // 单帧谱走 /api/track/spectrum（旧 UI 的入口）：只算一个窗，秒回，适合快速看一眼。
+  // 单帧谱走 /api/track/spectrum：只算一个窗，秒回，适合快速看一眼。
   const [frame, setFrame] = useState<Spectrum | null>(null);
   const [frameBusy, setFrameBusy] = useState(false);
   const frameInFlight = useRef(false);

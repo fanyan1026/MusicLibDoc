@@ -16,8 +16,8 @@ import (
 // songKeyBracketRe 匹配歌名里的括注，如 (Taylor's Version)。
 var songKeyBracketRe = regexp.MustCompile(`[（(\[【][^）)\]】]*[）)\]】]`)
 
-// VerifySongKey 等价 verify._song_key：去掉 (Taylor's Version) 这类括注再归一。
-// 归一规则见 NormKey，与老版 Python 实现一致。
+// VerifySongKey 去掉 (Taylor's Version) 这类括注再归一。
+// 归一规则见 NormKey，保持与历史曲库索引兼容。
 func VerifySongKey(title string) string {
 	base := songKeyBracketRe.ReplaceAllString(title, "")
 	if k := NormKey(base); k != "" {

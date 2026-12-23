@@ -1,7 +1,6 @@
 package core
 
-// 繁简转换：直接复用 Python 版打包的 zhconv 词典（MediaWiki 转换表），
-// 用最大正向匹配实现，和 Python 版结果一致。
+// 繁简转换：使用 zhconv（MediaWiki 转换表）词典，按最大正向匹配实现。
 
 import (
 	"embed"

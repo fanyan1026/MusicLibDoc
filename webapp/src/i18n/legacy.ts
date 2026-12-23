@@ -1,6 +1,5 @@
 /* 前端文案层：中文是源文案，英文按需在 I18N_TEXT.en 里补。
- * 迁移时优先把共享/动态文案写成 tr("中文 {变量}", {变量: ...})，
- * 页面专属长文案可以留在原处，按页面批次逐步迁。
+ * 共享/动态文案写成 tr("中文 {变量}", {变量: ...})。
  */
 const I18N_LANG_KEY = "ld_lang";
 const I18N_LANGS: Record<string, string> = { "zh-CN": "简体中文", en: "English" };
@@ -3324,7 +3323,7 @@ function formatText(text: unknown, vars?: I18nVars): string {
   return String(text).replace(/\{(\w+)\}/g, (m, k) => vars[k] == null ? m : String(vars[k]));
 }
 
-/* 以中文源文案为 key；没有对应 translation 时原样返回中文，便于渐进迁移。 */
+/* 以中文源文案为 key；没有对应 translation 时原样返回中文。 */
 type TemplateEntry = { re: RegExp; names: string[]; key: string; literalLen: number };
 let i18nTemplates: TemplateEntry[] | null = null;
 function rebuildTemplates(): TemplateEntry[] {

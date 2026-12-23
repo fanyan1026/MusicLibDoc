@@ -129,8 +129,8 @@ export function toDraft(cfg: Config): Draft {
     root: org.root || "",
     template: org.template || "",
     style: org.style || "",
-    // overwrite 是三态字符串（quality / never / always），旧代码当布尔用，
-    // 保存后会被服务端判成非法值静默丢弃，这里按真实类型读。
+    // overwrite 是三态字符串（quality / never / always），按真实类型读，
+    // 避免保存后因类型不符被服务端丢弃。
     overwrite: String(org.overwrite || DEFAULTS.overwrite),
     auto_ingest: !!org.auto_ingest,
     auto_ingest_delay: numOr(org.auto_ingest_delay, DEFAULTS.auto_ingest_delay),
@@ -348,8 +348,7 @@ export function buildPatch(draft: Draft, section?: string): Record<string, unkno
       .filter(Boolean);
   }
   if (!section || section === "sec-account") {
-    // 渠道按后端真实支持的两种走布尔开关：旧页面把 Bark / Telegram 的地址
-    // 写进 wecom_webhook，后端根本没有这两个渠道，只会静默失效。
+    // 渠道按后端真实支持的两种走布尔开关：email_* 与 wecom_*。
     notify.email_enabled = draft.notify_email;
     notify.email_tls = draft.email_tls;
     notify.wecom_enabled = draft.notify_wecom;

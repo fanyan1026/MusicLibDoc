@@ -56,9 +56,8 @@ func sourcesSnapshot() sourcesSnapshotView {
 }
 
 func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
-	// probe 以前挂在 GET 上：管理员浏览器打开一张 <img src="…/api/sources?probe=1">
-	// 就能被替他发起最长 45 秒的多平台出网探测。现在探测只走 POST /api/sources/probe，
-	// 这里显式拒绝，避免老前端静默降级成「只有列表、没有探测结果」。
+	// 探测可能耗时数十秒并对外请求，只允许 POST /api/sources/probe；
+	// 这里显式拒绝 GET probe，避免静默降级成「只有列表、没有探测结果」。
 	if strings.TrimSpace(r.URL.Query().Get("probe")) != "" {
 		w.Header().Set("Allow", http.MethodPost)
 		WriteErrC(w, http.StatusMethodNotAllowed, "probe_requires_post",

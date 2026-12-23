@@ -1,6 +1,6 @@
 package jobs
 
-// 入队闸门的回归测试（r23 P3-09）：闸门必须与入队在同一把锁里判，
+// 入队闸门的回归测试：闸门必须与入队在同一把锁里判，
 // 「先 ActiveCount 再 Submit」那两步之间能挤进任意多个请求。
 
 import "testing"

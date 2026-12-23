@@ -23,11 +23,15 @@ func symlinkDirOrSkip(t *testing.T, target, link string) {
 		if out, jerr := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); jerr != nil {
 			t.Skipf("本机不能建目录 junction：%v\n%s", jerr, out)
 		}
+		// 成环 junction 必须在 t.TempDir 清理前先摘掉：Go 1.27 的 Windows
+		// RemoveAll 会沿 junction 递归，留下死循环导致整个包测试超时。
+		t.Cleanup(func() { _ = os.Remove(link) })
 		return
 	}
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("本机不能建软链：%v", err)
 	}
+	t.Cleanup(func() { _ = os.Remove(link) })
 }
 
 func TestIterFilesFollowsSymlinkedDir(t *testing.T) {

@@ -1,8 +1,6 @@
 package httpapi
 
-// 本文件承接静态资源与首页：原来这些逻辑整个嵌在 server.go 的 Handler 里，
-// 并且直接捕获 Handler 的局部变量（assets / sub / fileServer / staticTags）。
-// 现在改成构造器 newStaticRoot(assets, sub)，返回值仍是普通 handler。
+// 本文件承接静态资源与首页：newStaticRoot(assets, sub) 构造静态文件和首页 handler。
 
 import (
 	"io"
@@ -101,7 +99,7 @@ func redirectToLogin(w http.ResponseWriter, r *http.Request) bool {
 
 // serveStaticIcon 直接吐内置图标；没有这个文件就交回给 FileServer。
 // 图标唯一来源是 ui/icon-256.png（FPK 打包用的同一份），前端 dist/index.html
-// 用 ./ui-icon.png 当 favicon；旧的 web/ui-icon.png 已随旧前端删除。
+// 用 ./ui-icon.png 当 favicon。
 func serveStaticIcon(w http.ResponseWriter, r *http.Request, assets fs.FS) bool {
 	if r.URL.Path != "/ui-icon.png" {
 		return false
@@ -116,13 +114,9 @@ func serveStaticIcon(w http.ResponseWriter, r *http.Request, assets fs.FS) bool 
 }
 
 // serveStaticIndex 渲染首页并注入静态资源缓存键。
-// 浏览器/网关（飞牛反代）常把入口页缓存住，升级后仍是旧 UI（表现为「装了新版、
-// 行为没变」）。新版界面是 Vite 的成品页：资源已经是带哈希的 ./assets/*，
-// 不需要再改写，只按文件内容算 ETag（升级换包后哈希变、URL 变，缓存自然失效）。
+// 入口页可能被浏览器/网关缓存，按文件内容算 ETag，升级换包后自动失效。
 // 单入口 SPA：/ 与 /login.html 返回同一份 web/dist/index.html，由前端按路径
-// 渲染主界面或登录页（登录/首次设置/首次改密）。
-// 旧的前端入口（web/index.html + native/app.mjs）已删除；dist 缺失说明二进制
-// 打包不完整，直接 404 暴露问题，不再回落到历史页面。
+// 渲染主界面或登录页（登录/首次设置/首次改密）；dist 缺失说明二进制打包不完整，直接 404。
 func serveStaticIndex(w http.ResponseWriter, r *http.Request, assets fs.FS) bool {
 	p := r.URL.Path
 	if p != "/" && p != "/index.html" && p != "/login.html" {

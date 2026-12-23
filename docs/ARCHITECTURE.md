@@ -22,7 +22,7 @@ MusicLibDoc（Go 单文件）
 └── 数据目录
     ├── config.json
     ├── tracks.sqlite（默认曲库索引；JSON 回退时为 tracks.json）
-    ├── backups/
+    ├── backups/（仅升级时保留上一版二进制）
     ├── audit.jsonl
     └── MusicLibDoc.log
         │
@@ -56,7 +56,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 1 文件/清单/原语 | `internal/avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 标准库 |
 | 1 文件/清单/原语 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、保存目标/偏移、双语合并 | `core` |
 | 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等类型化模型与 Obj 互转 | `core` |
-| 2 状态/媒体/仓储 | `internal/store` | 路径、配置/曲库读写、会话码、备份、操作审计、缓存与锁 | `core`、`model`、`auditmeta`、`tagio`、`storage`、`envkeys` |
+| 2 状态/媒体/仓储 | `internal/store` | 路径、配置/曲库读写、会话码、操作审计、缓存与锁 | `core`、`model`、`auditmeta`、`tagio`、`storage`、`envkeys` |
 | 2 状态/媒体/仓储 | `internal/media` | 标签读写（FLAC/MP3/M4A/OGG/DSF 等）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |
 | 2 状态/媒体/仓储 | `internal/library` | 曲目读取、批量落盘、歌词路径校验、试听路径自愈 | `core`、`model`、`store`、`media`、`tagio` |
 | 3 扫描/匹配/处理 | `internal/intake` | 入库账本事件记录 | 低层 |
@@ -72,18 +72,18 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 5 业务编排 | `internal/organize` | 待整理曲目规划、校验与落位执行 | 低层 |
 | 6 任务/应用 | `internal/jobs` | 任务状态机、扫描槽位 lease/fencing、任务队列、监听、自动刮削 | 低层 + `library` |
 | 6 任务/应用 | `internal/app` | 曲库读模型缓存、单曲/批量标记写入、视图投影 | 低层 + `library` |
-| 7 传输 | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听缓存；依赖从 `Server` 字段注入 | 低层 |
+| 7 传输 | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听响应；依赖从 `Server` 字段注入 | 低层 |
 | 入口 | `cmd/musiclibdoc`（`package main`） | 参数解析、一次性管理动作、依赖装配 | 以上各层 |
 
 依赖方向严格单向：`cmd → httpapi → app/jobs`；`app/jobs → library`；`jobs → fix/albummeta → scan/match → media/provider → store → storage → atomicfs`，且 `library → media/store/core`。`storage` 不读配置、不碰曲库，只接收路径；诊断日志尾读/CSV 转义留在 `httpapi` 的只读接口内，不再单独建微包。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
 
-当前已把 `provider → scan`（纯字符串规则下沉到 `naming`）、`scan → organize`（内置清单下沉到 `seed`）和 `app → jobs`（曲目读写下沉到 `library`）三条逆依赖移除；目录访问探测的 errno/提示与跨盘搬移收口到 `storage`；`jobs` 的曲目读写已直调 `library.Tracks`，旧转发函数已清零。门禁脚本 `tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层；新包不声明层也会失败。CI 每次都会执行。
+依赖边界由门禁脚本 `tools/check_module_deps.py` 校验：`LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包不声明层也会失败，CI 每次都会执行。`provider` 的纯字符串规则放在 `naming`，`scan` 的内置清单放在 `seed`，`app` 的曲目读写走 `library`，`jobs` 直调 `library.Tracks`。
 
 `internal/httpapi` 不持有包级服务实例：`type Server struct { App *app.Service; tracks library.TrackRepository; jobs *jobs.Manager }`；生产入口用 `httpapi.HandlerWithManager(webFS, jobsManager)` 注入同一个 `Manager`，`NewServer()`/`Handler(assets)` 只是使用默认依赖的测试/兜底构造器。
 
-`cmd/musiclibdoc` 的启动装配集中在 `bootstrap.go`：注入回调和跨层实现；`serve.go` 创建 `jobs.NewManager()` 并同时交给 HTTP 与后台监听/自动入库，启动后不再新增包级兼容层。
+`cmd/musiclibdoc` 的启动装配集中在 `bootstrap.go`：注入回调和跨层实现；`serve.go` 创建 `jobs.NewManager()` 并同时交给 HTTP 与后台监听/自动入库。
 
-大文件按职责进一步拆分：`jobs_*.go`（队列/查询/任务）、`scan_*.go`（命名/艺人/检测/扫描）、`albummeta_*.go`（网络/规则/接口）、`app/*.go`（service 只管缓存与失效，library / tracks / topdirs / viewer 各管一域）、`server_*.go`（鉴权/工具/网关/各业务域），`main.go` 只负责参数解析、一次性管理动作和服务装配。
+大文件按职责进一步拆分：`jobs_*.go`（队列/查询/任务）、`scan_*.go`（命名/艺人/检测/扫描）、`albummeta_*.go`（网络/规则/接口）、`app/*.go`（service 只管缓存与失效，library / tracks / topdirs / viewer 各管一域）、`server_*.go`（鉴权/工具/网关/各业务域）；`main.go` 负责参数解析与调度，一次性管理动作在 `bootstrap.go`，服务装配在 `serve.go`。
 
 ## 加一个平台
 
@@ -91,14 +91,14 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 2. 在 `internal/provider/source.go` 的 `sources` 切片里登记一行：`Label`、`Aliases`、`CookieKey`、`CookieHint`、`Priority`、`NeedsContact`。
 3. 需要默认配置项就在 `internal/store/provider_keys.go` 加键。
 4. 前端不用改：平台开关、Cookie 行、专辑平台下拉都从 `/api/sources` 的注册表快照渲染。
-5. 跑 `go test ./internal/provider`、`python tools\check_module_deps.py`、`python tools\check_docs.py`；确认新包已在 `check_module_deps.py` 的 `LAYERS` 中声明层级。
+5. 跑 `go test ./internal/provider`、`python tools/check_module_deps.py`、`python tools/check_docs.py`；确认新包已在 `check_module_deps.py` 的 `LAYERS` 中声明层级。
 
 ## 加一个接口域
 
 1. 逻辑进 `internal/app` 的新文件（例如 `app/album.go`），读模型带缓存、写操作写完后调 `InvalidateLibrary()`。
 2. HTTP 侧新开 `server_<域>.go`，handler 写成 `func (s *Server) handleX(...)`，只做参数解析、错误码映射、响应写出。
 3. 路由在同一个文件里的 `func (s *Server) registerXRoutes(mux *net/http.ServeMux)` 注册，再到 `server.go` 的 `Routes` 里加一行。
-4. 跑 `go build ./...`、对应包测试、`python tools\check_structure.py`、`python tools\check_i18n.py`（新增错误文本要用 `code + params`）。
+4. 跑 `go build ./cmd/... ./internal/...`、对应包测试、`python tools\check_structure.py`、`python tools\check_i18n.py`（新增错误文本要用 `code + params`）。
 
 ## 启动路径
 
@@ -147,7 +147,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 - 核对歌词内容
 - 试听缓存相关任务
 
-任务有状态、进度、日志、汇总和取消。写入类任务默认先备份，失败时记录原因并继续处理其他曲目。
+任务有状态、进度、日志、汇总和取消。写入类任务使用临时文件/写入事务并校验，失败时记录原因并继续处理其他曲目。
 
 ## 匹配流程
 
@@ -156,7 +156,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 3. `choose.go` 按标题、歌手、专辑、时长、语言版本等维度打分。
 4. 低于 `min_match_score` 的候选不自动写入。
 5. 平台专辑能定位到单曲槽位时优先使用槽位歌词；否则回退搜索择优。
-6. 写入前备份，写入后复检并保留人工标记。
+6. 写入通过临时文件/写入事务完成，覆盖整理保留必要的旧内容保护；写入后复检并保留人工标记。
 
 ## 路径安全
 
@@ -164,10 +164,11 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 - 音频、歌词、封面、试听缓存路径都必须在音乐库目录内。
 - 符号链接会解析后校验，指向音乐库外则拒绝。
 - 改名失败会回滚音频，避免留下指向旧路径的记录。
+- 覆盖整理在 Linux/fnOS 上通过 `RENAME_EXCHANGE` 交换发布，目标被并发替换时换回并报冲突；macOS/BSD 等非 Linux 平台没有该原语，仍沿用 POSIX 覆盖语义的已知限制。
 
 ## 前端
 
-`webapp/src` 的 React + Vite 工程产出 `cmd/musiclibdoc/web/dist`（单入口 SPA：只有 `index.html` 一份壳与 `assets/` 带哈希资产，`/login.html` 也由服务端返回同一份 `index.html`，前端 `main.tsx` 按路径渲染登录页或主界面），连同位于 `webapp/src/i18n/`、已由 Vite 打包进 `assets/` 的语言词典一起通过 `go:embed` 打进二进制。旧的 `web/login.html`、`web/index.html`、`web/style.css`、`web/native/` 分段模块与 `tools/build_web.py` 已删除，静态服务只认 dist，dist 缺失时入口直接 404。界面支持：
+`webapp/src` 的 React + Vite 工程产出 `cmd/musiclibdoc/web/dist`（单入口 SPA：只有 `index.html` 一份壳与 `assets/` 带哈希资产，`/login.html` 也由服务端返回同一份 `index.html`，前端 `main.tsx` 按路径渲染登录页或主界面），连同位于 `webapp/src/i18n/`、已由 Vite 打包进 `assets/` 的语言词典一起通过 `go:embed` 打进二进制。静态服务只认 dist，dist 缺失时入口直接 404。界面支持：
 
 - 飞牛 iframe 内嵌窗口
 - 浅色 / 深色两套皮肤、跟随系统、主题色与透明度毛玻璃

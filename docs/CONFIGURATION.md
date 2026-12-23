@@ -26,6 +26,8 @@
 | `providers.lrclib` | 是否启用 LRCLIB。 |
 | `providers.netease` | 是否启用网易云音乐。 |
 | `providers.qq` | 是否启用 QQ 音乐。 |
+| `providers.kuwo` | 是否启用酷我音乐。老配置缺键时默认关闭，可在设置页开启。 |
+| `providers.kugou` | 是否启用酷狗音乐。 |
 | `lrclib.contact` | LRCLIB 联系邮箱，写入 User-Agent，降低 429 概率。 |
 | `lrclib.app_id` | LRCLIB 应用标识，默认 `MusicLibDoc`，写入 `App-Id` 请求头。 |
 | `min_match_score` | 最低匹配分，默认 `65`；低于该分数不会自动写入。 |
@@ -37,6 +39,8 @@
 | --- | --- |
 | `cookies.netease` | 网易云音乐 Web Cookie。需要账号权益时填写。 |
 | `cookies.qq` | QQ 音乐 Web Cookie。 |
+
+酷我、酷狗不需要填写 Cookie。
 
 Cookie 只保存在本机 `config.json`，不会提交到仓库。网页会显示登录态：
 
@@ -72,9 +76,9 @@ Cookie 只保存在本机 `config.json`，不会提交到仓库。网页会显�
 | --- | --- |
 | `jobs.max_parallel` | 后台任务并发数，范围 1–8，默认 `3`。 |
 
-### 不再生成备份，改为写入事务
+### 写入事务
 
-2.3.02 起整个备份体系下线（`auto_backup` / `backup_mode` 配置项、`backups/` 新批次、备份中心页与还原接口全部移除）。写文件改成「写入事务」：
+应用不生成曲库备份副本（`auto_backup` / `backup_mode` 配置项、备份中心页与还原接口均已移除），写文件走「写入事务」：
 
 1. 在目标文件同目录放一份隐藏留底 `.<文件名>.mltx-<随机>`（源文件不存在则跳过，视为新建）；
 2. 写入新内容；
@@ -86,13 +90,7 @@ Cookie 只保存在本机 `config.json`，不会提交到仓库。网页会显�
 
 这条防线只管**写入过程本身出错**（断电、磁盘满、读回不一致）。写完很久之后你自己后悔、或文件被外部工具改坏，它救不了——那种情况请用 fnOS / Btrfs 存储快照，或看下面「操作记录」。
 
-**历史备份目录不再读取**：旧版本留下的
-
-```text
-/var/apps/MusicLibDoc/var/backups/
-```
-
-仍原样留在盘上，可以手工清理（`rm -rf`），应用既不会写也不会读它。
+`/var/apps/MusicLibDoc/var/backups/` 仅用于升级时保存上一版二进制（`MusicLibDoc.prev`）；应用不会在这里生成曲库备份批次。旧版本留下的历史备份可手工清理。
 
 写操作记录追加在：
 

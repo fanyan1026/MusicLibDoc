@@ -2,9 +2,9 @@
  * 乐库专辑：左侧专辑网格 + 打开单张专辑看曲目。
  *
  * 数据只用库里的骨架（专辑 + 统计），曲目明细在打开专辑时按 id 单独取，
- * 和旧版的按需加载一致，万级曲库首屏不会被明细拖慢。
+ * 万级曲库首屏不会被明细拖慢。
  *
- * 按钮口径对齐旧版：卡片封面下有「查看 / 匹配·下载歌词 / 核对 / 刮削标签」，
+ * 卡片封面下有「查看 / 匹配·下载歌词 / 核对 / 刮削标签」，
  * 顶部对勾选的专辑做批量（匹配、下载歌词、整理、核对、刮削、无损检测），
  * 勾选和全选只作用于当前筛选结果，不动全库。
  */
@@ -35,7 +35,7 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: "ok", label: "正常" },
 ];
 
-/** 旧版的匹配态就是 state = auto / auto_version，未匹配是 none / review。 */
+/** 已匹配态是 state = auto / auto_version，未匹配是 none / review。 */
 function isMatched(al: Album): boolean {
   const st = al.state || "";
   return st === "auto" || st === "auto_version";
@@ -71,7 +71,7 @@ export default function AlbumsView() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   // 卡片上「下载歌词」和「歌词对比」打开的是同一张歌词列表弹窗，只是标题不同：
-  // 点「下载歌词」不再直接自动下载，而是先列出本地与平台歌词供勾选确认。
+  // 点「下载歌词」先列出本地与平台歌词供勾选确认，不直接自动下载。
   const [previewTitle, setPreviewTitle] = useState("歌词对比");
   const [matchId, setMatchId] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
@@ -188,7 +188,7 @@ export default function AlbumsView() {
   };
 
   const previewAlbum = previewId ? albums.find((a) => a.id === previewId) : null;
-  // 手动匹配弹窗（旧版「手动匹配专辑」）：卡片上的匹配/重新匹配都走它，不再直接自动匹配。
+  // 手动匹配弹窗：卡片上的匹配/重新匹配都走它，不直接自动匹配。
   const matchAlbum = matchId ? albums.find((a) => a.id === matchId) || null : null;
 
   return (

@@ -35,8 +35,8 @@ var pathActions = map[string]Action{
 	"/api/dirprobe/refresh": {"全库目录体检", "dirprobe_refresh"},
 	"/api/dirprobe/cancel":  {"取消目录体检", "dirprobe_cancel"},
 	"/api/notify/test":      {"测试通知", "notify_test"},
-	// 出网诊断与检索：以前挂在 GET 上（<img src> 就能让管理员浏览器替他跑），
-	// 改成 POST 后仍要留痕——它们会占用任务槽位、对外发请求。
+	// 出网诊断与检索使用 POST，避免 <img src> 等 GET 请求让管理员浏览器代发；
+	// 它们会占用任务槽位、对外发请求，仍需留下审计记录。
 	"/api/album/versions": {"查询专辑版本", "album_versions_query"},
 	"/api/sources/probe":  {"平台接口体检", "sources_probe"},
 	"/api/netprobe":       {"网络连通性诊断", "netprobe_run"},
