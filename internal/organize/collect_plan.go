@@ -22,6 +22,7 @@ type collectRun struct {
 	// seen 记录本批已经规划出的目标路径，用来判批内重名。
 	seen     map[string]bool
 	reuseDir bool
+	allowed  func(string) bool
 }
 
 // Collect 遍历待整理目录、逐首规划目标路径。全程只读。
@@ -44,7 +45,7 @@ func Collect(cfg Config, limit int) (*CollectResult, error) {
 	}
 	rc := cfg.Regions
 
-	c := &collectRun{dirEntries: map[string][]string{}, seen: map[string]bool{}}
+	c := &collectRun{dirEntries: map[string][]string{}, seen: map[string]bool{}, allowed: cfg.Allowed}
 	c.res = &CollectResult{
 		Inbox: inbox, Root: root, Template: tpl, Overwrite: overwrite, Limit: limit,
 		Rule: Rule{
@@ -90,6 +91,17 @@ func (c *collectRun) collectFiles(limit int) ([]string, error) {
 	files, err := collectAudio(c.res.Inbox)
 	if err != nil {
 		return nil, err
+	}
+	// 权限过滤必须在 CUE 整轨剔除和 limit 截断之前：这样 Total、截断标记
+	// 和 CUE 跳过数都只统计当前用户可见的文件，不会从汇总或警告里泄露无权目录的数量。
+	if c.allowed != nil {
+		kept := make([]string, 0, len(files))
+		for _, p := range files {
+			if c.allowed(p) {
+				kept = append(kept, p)
+			}
+		}
+		files = kept
 	}
 	// 被 .cue 指向的整轨不进整理：它是切分对象，跟着一起入库会让同一张专辑
 	// 既有整轨又有分轨。分轨切出来后再走预览，整轨自己就能被跳过。

@@ -42,6 +42,10 @@ type Config struct {
 	FFmpegPath      string
 	FFprobePath     string
 	Regions         RegionConfig
+	// Allowed 可选：只收集通过过滤的待整理文件（如网关逐用户 ACL）。
+	// 过滤发生在 CUE 整轨剔除与 limit 截断之前，保证 Total/Truncated/
+	// Warnings 与可见条目使用同一口径；为空表示不限制。
+	Allowed func(string) bool
 }
 
 // ConfigFrom 解析原始配置里的 organize 段与地区规则。

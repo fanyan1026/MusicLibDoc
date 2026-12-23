@@ -45,18 +45,19 @@ func TestLibraryCacheGraceDuringVersionDrift(t *testing.T) {
 	}
 }
 
-// 第二十五份审计 minor：构建期间曲库被写过，缓存必须按「构建完成后」的
-// DataVersion 落 stamp。否则刚生成的快照一返回就过期，下一请求立刻重建，
-// ETag 也一直停在构建前的旧值。
-func TestLibraryCacheStampsVersionAfterBuild(t *testing.T) {
+// 构建期间曲库被写过：不能把旧快照标成构建结束时的 DataVersion，否则旧数据
+// 会一直命中缓存直到 cacheMaxAge。宽限期内继续复用，宽限过后必须重建。
+func TestLibraryCacheRebuildsAfterBuildDriftGrace(t *testing.T) {
 	old := LibraryBuilder
 	defer func() { LibraryBuilder = old }()
 
 	var builds atomic.Int32
 	LibraryBuilder = func() LibraryPayload {
 		n := builds.Add(1)
-		// 模拟构建过程中扫描又写了一首：构建开始时读到的版本已经落后。
-		dataVersion.Add(1)
+		// 只在首次构建过程中模拟写入：构建开始时的版本快照已经落后。
+		if n == 1 {
+			dataVersion.Add(1)
+		}
 		return LibraryPayload{"build": n}
 	}
 
@@ -68,11 +69,24 @@ func TestLibraryCacheStampsVersionAfterBuild(t *testing.T) {
 	if builds.Load() != 1 {
 		t.Fatalf("首次构建次数异常：%d", builds.Load())
 	}
-	// 构建期间版本变了 1 次；若 stamp 用构建前的版本，这次会再构建一遍。
-	if got := c.Get(); got == nil {
-		t.Fatal("第二次读取返回空视图")
+	rev1 := c.Revision()
+	// 宽限期内允许复用同一份快照，不因一次版本漂移立刻重建。
+	if got := c.Get(); got == nil || builds.Load() != 1 {
+		t.Fatalf("宽限期内应复用快照：builds=%d data=%v", builds.Load(), got)
 	}
-	if builds.Load() != 1 {
-		t.Fatalf("构建后应 stamp 当前版本、不应立即重建，实际构建 %d 次", builds.Load())
+
+	time.Sleep(cacheDriftGrace + 200*time.Millisecond)
+	if got := c.Get(); got == nil {
+		t.Fatal("宽限期后的重建返回空视图")
+	}
+	if builds.Load() != 2 {
+		t.Fatalf("宽限期过后必须重建，实际构建 %d 次", builds.Load())
+	}
+	if rev2 := c.Revision(); rev2 == rev1 {
+		t.Fatalf("重建后 revision 必须变化，仍为 %q", rev1)
+	}
+	// 版本稳定后不应继续每请求重建。
+	if got := c.Get(); got == nil || builds.Load() != 2 {
+		t.Fatalf("版本稳定后应命中新缓存：builds=%d data=%v", builds.Load(), got)
 	}
 }

@@ -109,19 +109,18 @@ func (c *LibraryCacheT) getSnapshot() (LibraryPayload, uint64, uint64) {
 		return LibraryPayload{}, DataVersion(), gen
 	}
 	data := builder()
-	// 构建期间曲库被写过也照存：fresh() 会在 2 秒漂移宽限内继续用这份结果，
-	// 避免扫描时每个请求都全量重建；宽限过后版本不一致，下一次请求自然重建。
-	// 只有构建期间被 Reset() 才丢弃（下面 gen 检查）。
+	// 构建期间曲库被写过也照存，但版本号必须保持构建开始时的 ver：
+	// fresh() 会在 2 秒漂移宽限内继续用这份结果，避免扫描时每个请求都全量重建；
+	// 宽限过后 version 与当前 DataVersion 不一致，下一次请求自然重建。
+	// 不能把旧数据标成构建结束时的 DataVersion，否则它会一直「看起来是最新的」，
+	// 直到 cacheMaxAge（5 分钟）才失效。只有构建期间被 Reset() 才丢弃。
 
 	c.mu.Lock()
 	// 构建期间若被 Reset，丢弃这次结果，避免把旧数据重新写回缓存。
 	if gen == c.gen {
 		c.data = data
 		c.at = time.Now()
-		// 构建期间曲库可能又变过版本：这里重读一次再落 stamp。
-		// 继续用构建前的 ver 会让刚生成的快照立刻「过期」，下一请求马上重建，
-		// ETag 也停在旧值。数据本身允许 2 秒漂移，版本号应以当前为准。
-		c.version = DataVersion()
+		c.version = ver
 	}
 	d := c.data
 	cv, cg := c.version, c.gen

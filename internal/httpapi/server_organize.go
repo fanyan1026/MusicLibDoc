@@ -87,14 +87,18 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		body = b
 	}
 	cfg := organizeCfg(body)
+	orgCfg := organize.ConfigFrom(cfg)
 	// 目录边界通过后先按当前使用用户做 ACL，再枚举「待整理」目录：只读访客
 	// 无权时不应触发 Collect 的磁盘遍历、标签读取或规划计算。
-	inboxPreview := organize.ConfigFrom(cfg).Inbox
+	inboxPreview := orgCfg.Inbox
 	if inboxPreview != "" && !aclAllows(r, inboxPreview) {
 		WriteErrC(w, 403, "organize_dir_access_denied", "当前用户无权访问待整理目录", nil)
 		return
 	}
-	res, err := organize.Collect(organize.ConfigFrom(cfg), organize.DefaultLimit)
+	// 把逐文件 ACL 交给收集阶段：过滤在 CUE 剔除和截断前完成，Total、截断
+	// 与警告计数才会与可见条目一致，不再把无权子目录的数量带进 summary/warnings。
+	orgCfg.Allowed = func(p string) bool { return aclAllows(r, p) }
+	res, err := organize.Collect(orgCfg, organize.DefaultLimit)
 	if err != nil {
 		if errors.Is(err, organize.ErrBadConfig) {
 			WriteErrC(w, 400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
@@ -102,7 +106,7 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		}
 		// 具体目录单独给参数：detail 是中文诊断，英文界面只剩兜底文案时
 		// 用户看不到到底是哪个目录读不了。只读访客不能拿到绝对路径和底层错误。
-		inbox := organize.ConfigFrom(cfg).Inbox
+		inbox := orgCfg.Inbox
 		if GatewayViewer(r) {
 			WriteErrC(w, 500, "organize_preview_failed", "整理预览失败", model.NoteParams{"dir": viewerPath(r, inbox)})
 			return
@@ -111,7 +115,7 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := app.OrganizePreviewItems(res.Items, func(p string) bool { return aclAllows(r, p) })
+	items := app.OrganizePreviewItems(res.Items, nil)
 	summary := app.OrganizePreviewSummary(res)
 	items = maskOrganizePreviewItems(r, items)
 

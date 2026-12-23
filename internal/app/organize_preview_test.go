@@ -117,3 +117,61 @@ func TestApplyOrganizeTagRejectsInvalidInput(t *testing.T) {
 		t.Fatalf("不存在文件应拒绝：%+v", fail)
 	}
 }
+
+// 待整理目录内嵌套的软链目录/文件不能把改标签写穿到 inbox 之外。
+func TestOrganizeTagRejectsSymlinkEscape(t *testing.T) {
+	base := t.TempDir()
+	inbox := filepath.Join(base, "inbox")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(outside, "secret.mp3")
+	if err := os.WriteFile(target, []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(inbox, "linkdir")); err != nil {
+		t.Skipf("当前系统不允许创建目录软链: %v", err)
+	}
+	nested := filepath.Join(inbox, "linkdir", "secret.mp3")
+	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{
+		Src: nested, Inbox: inbox, Updates: map[string]string{"title": "x"},
+	}); fail == nil || fail.Code != "organize_path_not_allowed" {
+		t.Fatalf("经软链目录指向 inbox 外的路径应拒绝：%+v", fail)
+	}
+	if fail := organizeTagBatchOne(inbox, nested); fail == nil || fail.Code != "batch_outside_unsorted" {
+		t.Fatalf("批量改标签应拒绝 inbox 外软链路径：%+v", fail)
+	}
+
+	// 最终文件名本身是软链时同样拒绝，即使词法路径看起来就在 inbox 内。
+	fileLink := filepath.Join(inbox, "file.mp3")
+	if err := os.Symlink(target, fileLink); err != nil {
+		t.Skipf("当前系统不允许创建文件软链: %v", err)
+	}
+	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{
+		Src: fileLink, Inbox: inbox, Updates: map[string]string{"title": "x"},
+	}); fail == nil || fail.Code != "organize_path_not_allowed" {
+		t.Fatalf("软链文件应拒绝：%+v", fail)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "original" {
+		t.Fatalf("目录外目标文件不应被改写：%q err=%v", got, err)
+	}
+
+	// 普通文件仍应通过校验；inbox 根目录本身是软链时也仍放行。
+	okFile := filepath.Join(inbox, "ok.mp3")
+	if err := os.WriteFile(okFile, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fail := organizeTagBatchOne(inbox, okFile); fail != nil {
+		t.Fatalf("正常 inbox 文件不应被拒绝：%+v", fail)
+	}
+	logicalRoot := filepath.Join(base, "inbox-link")
+	if err := os.Symlink(inbox, logicalRoot); err == nil {
+		if !organizeTagInInbox(logicalRoot, filepath.Join(logicalRoot, "ok.mp3")) {
+			t.Fatal("软链根 inbox 下的正常文件应放行")
+		}
+	}
+}

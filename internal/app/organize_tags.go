@@ -157,13 +157,22 @@ func ApplyOrganizeTagBatch(inbox string, srcs []string, tb OrganizeTagBatch) (Or
 	return res, nil
 }
 
+// organizeTagInInbox 判断 src 是否既在词法上的 inbox 内，解析软链后的真实路径
+// 也仍在真实 inbox 内。只做 PathWithin 会放行 inbox 里指向外部的软链目录/文件。
+func organizeTagInInbox(inbox, src string) bool {
+	if strings.TrimSpace(inbox) == "" {
+		return false
+	}
+	return PathWithin(inbox, src) && store.SafeInside(src, []string{inbox})
+}
+
 func organizeTagBatchOne(inbox, src string) *TagEditFail {
 	base := filepath.Base(src)
-	if !PathWithin(inbox, src) {
+	if !organizeTagInInbox(inbox, src) {
 		return &TagEditFail{Code: "batch_outside_unsorted", Msg: "批量改标签只允许待整理目录里的文件：" + base,
 			Params: TagEditFailParams{Name: base}, Status: 400}
 	}
-	st, err := os.Stat(src)
+	st, err := os.Lstat(src)
 	if err != nil || !st.Mode().IsRegular() {
 		return &TagEditFail{Code: "file_not_regular", Msg: "文件不存在或不是普通文件：" + base,
 			Params: TagEditFailParams{Name: base}, Status: 400}
@@ -195,11 +204,13 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
 	if inbox == "" && !libTarget {
 		return false, &TagEditFail{Status: 400, Code: "organize_inbox_unset", Msg: "待整理目录未设置"}
 	}
-	if !PathWithin(inbox, src) && !libTarget {
+	if !libTarget && !organizeTagInInbox(inbox, src) {
 		return false, &TagEditFail{Status: 400, Code: "organize_path_not_allowed",
 			Msg: "只允许修改「待整理」目录里的文件，或本应用入库过的曲目"}
 	}
-	st, err := os.Stat(src)
+	// Lstat 不跟随最后一级软链：父目录是软链的库内专辑仍可正常写，但文件
+	// 本身被替换成指向别处的软链时必须拒绝，不能沿软链写穿到目录之外。
+	st, err := os.Lstat(src)
 	if err != nil || !st.Mode().IsRegular() {
 		return false, &TagEditFail{Status: 400, Code: "file_not_regular",
 			Msg: "文件不存在或不是普通文件", Params: TagEditFailParams{Name: filepath.Base(src)}}

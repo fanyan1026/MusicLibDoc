@@ -33,3 +33,39 @@ func TestCollectAudioFollowsSymlinkRootAndKeepsLogicalPath(t *testing.T) {
 		t.Fatalf("软链根应返回逻辑路径 %s，实际 %v", want, files)
 	}
 }
+
+// 待整理目录内嵌套的软链文件/目录必须跳过：只允许根目录本身是软链，
+// 否则预览会读取目录外文件，改标签还会沿 EvalSymlinks 写穿到目标文件。
+func TestCollectAudioSkipsNestedSymlinks(t *testing.T) {
+	base := t.TempDir()
+	inbox := filepath.Join(base, "inbox")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	okFile := filepath.Join(inbox, "ok.flac")
+	outsideFile := filepath.Join(outside, "secret.flac")
+	outsideDirFile := filepath.Join(outside, "dir.flac")
+	for _, p := range []string{okFile, outsideFile, outsideDirFile} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outsideFile, filepath.Join(inbox, "link.flac")); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(inbox, "linkdir")); err != nil {
+		t.Skipf("当前系统不允许创建目录软链: %v", err)
+	}
+
+	files, err := collectAudio(inbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0] != okFile {
+		t.Fatalf("嵌套软链应被跳过，只返回 %s，实际 %v", okFile, files)
+	}
+}

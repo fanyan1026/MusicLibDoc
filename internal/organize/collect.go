@@ -36,7 +36,7 @@ type CollectResult struct {
 	Rule      Rule
 	Warnings  []string
 	Items     []Item
-	Total     int // 待整理目录里的音频总数（可能大于 len(Items)）
+	Total     int // 当前过滤条件下待整理目录里的音频总数（可能大于 len(Items)）
 	Limit     int
 }
 
@@ -193,6 +193,16 @@ func collectAudio(dir string) ([]string, error) {
 			}
 			return nil
 		}
+		// 跳过遍历中遇到的软链（含 Windows junction）：根目录自身的软链已由
+		// ResolveWalkRoot 解析，嵌套软链文件/目录则一律不收录，避免预览读取
+		// 或后续改标签写到待整理目录之外。普通目录也 Readlink 一次，因为
+		// Windows 上 junction 在 DirEntry 里可能表现为普通目录。
+		if isLinkedWalkEntry(p, d) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		if d.IsDir() {
 			if filepath.Clean(p) == walkRoot {
 				return nil
@@ -224,6 +234,20 @@ func collectAudio(dir string) ([]string, error) {
 		return nil, err
 	}
 	return files, nil
+}
+
+// isLinkedWalkEntry 判断遍历到的条目本身是否是软链/junction。
+// DirEntry.Type 对常见软链够用；Windows 的 junction 可能仍标成普通目录，
+// 所以目录额外用 Readlink 探测（普通目录会返回错误，和 store.pathBlocksFallback 同口径）。
+func isLinkedWalkEntry(p string, d fs.DirEntry) bool {
+	if d.Type()&fs.ModeSymlink != 0 {
+		return true
+	}
+	if !d.IsDir() {
+		return false
+	}
+	_, err := os.Readlink(p)
+	return err == nil
 }
 
 // insideDir 判断 child 是否在 parent 内部（含 parent 自身）。
