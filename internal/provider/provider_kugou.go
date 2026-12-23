@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -173,9 +174,13 @@ func kugouPrivateTag(t string) bool {
 }
 
 // kugouVariantMarkers 标记「不是原版录音」的候选：伴奏、现场、翻唱、DJ 版等。
+// 中文标记按子串判断；ASCII 标记必须处于词边界，否则 Alive / Deliver / Oliver
+// 这类歌名会被 "live" 误伤，反而把真正的伴奏当成原版。
 var kugouVariantMarkers = []string{
-	"伴奏", "伴唱", "纯音乐", "现场", "演唱會", "演唱会", "remix", "live", "instrumental", "dj",
+	"伴奏", "伴唱", "纯音乐", "现场", "演唱會", "演唱会",
 }
+
+var kugouASCIIVariantRE = regexp.MustCompile(`(^|[^a-z])(live|remix|instrumental|dj)([^a-z]|$)`)
 
 // pickKugouCandidate 从候选里挑最像原版的那条。以前直接取 cands[0]，
 // 同名 live/伴奏 排在前面时会把错误的歌词写进曲库。
@@ -197,7 +202,7 @@ func kugouIsVariant(song string) bool {
 			return true
 		}
 	}
-	return false
+	return kugouASCIIVariantRE.MatchString(s)
 }
 
 func kugouLyricEx(cfg Obj, songID string) (string, error) {

@@ -24,6 +24,28 @@ func TestPickKugouCandidateSkipsLiveAndInstrumental(t *testing.T) {
 	}
 }
 
+// ASCII 变体标记按词边界判断：Alive / Deliver / Oliver 不能被当成 live，
+// 否则候选里真伴奏与原版同被判变体时会错误回落第一条伴奏。
+func TestKugouVariantASCIIWordBoundary(t *testing.T) {
+	for _, s := range []string{"Alive", "Deliver", "Oliver", "Adjust"} {
+		if kugouIsVariant(s) {
+			t.Errorf("%q 不应被判为变体", s)
+		}
+	}
+	for _, s := range []string{"晴天 (Live)", "晴天 Live版", "Live2024", "晴天 Remix", "DJ版", "Instrumental", "晴天 伴奏"} {
+		if !kugouIsVariant(s) {
+			t.Errorf("%q 应被判为变体", s)
+		}
+	}
+	got := pickKugouCandidate([]kugouCandidate{
+		{ID: "accompaniment", AccessKey: "k1", Song: "晴天 (伴奏)"},
+		{ID: "alive", AccessKey: "k2", Song: "Alive"},
+	})
+	if got.ID != "alive" {
+		t.Fatalf("伴奏后面的 Alive 应被认成原版，实际 %q", got.ID)
+	}
+}
+
 func TestKuwoRidStripsPrefixAfterTrim(t *testing.T) {
 	cases := map[string]string{
 		"MUSIC_123":   "123",

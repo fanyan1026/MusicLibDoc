@@ -107,10 +107,12 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       await post("/api/lrc/offset", { id: track.id, offset_ms: offset });
       // 偏移已直接改写磁盘 .lrc：必须把编辑框同步成偏移后的正文，
       // 否则接着点「保存到 .lrc」会用旧时间轴把偏移覆盖掉。
-      await loadFull();
+      const reloaded = await loadFull();
       setOffset(0);
       setPreview("");
-      useUi.getState().toastOk(`已整体偏移 ${offset > 0 ? "+" : ""}${offset} ms`);
+      const delta = `${offset > 0 ? "+" : ""}${offset} ms`;
+      if (reloaded) useUi.getState().toastOk(`已整体偏移 ${delta}`);
+      else useUi.getState().toastWarn(`已整体偏移 ${delta}，但重新载入失败，请点「从磁盘重新载入」重试`);
       onSaved();
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
