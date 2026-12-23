@@ -58,7 +58,7 @@ type organizeRun struct {
 	details   []organizeDetail
 	processed int
 	truncated int
-	// ledgerFailed 是「文件已落位，但入库账本写盘失败」的条数。这些文件
+	// ledgerFailed 是「文件已落位，但入库账本写盘或作废旧记录失败」的条数。这些文件
 	// 不能继续按普通 placed + done 汇报，否则重启后撤销记录和整理保护会丢失。
 	ledgerFailed int
 	ledgerRef    *intake.Ledger
@@ -290,8 +290,10 @@ func (r *organizeRun) flushLedger() {
 	for i, p := range r.pending {
 		if organizeOverwrite(p.it) {
 			if _, verr := r.ledgerRef.VoidOverwritten(p.entry.Dst, saved[i].ID); verr != nil {
-				p.out.Note = "已落位，但旧入库记录作废失败：" + verr.Error()
-				r.j.LogP("warn", p.out.Note, "organize_intake_void_failed", model.NoteParams{"detail": verr.Error()})
+				r.ledgerFailed++
+				p.out.Status = organize.ExecUnknown
+				p.out.AddNote("intake_ledger_void_failed", "已落位，但旧入库记录作废失败："+verr.Error(),
+					model.NoteParams{"detail": verr.Error()})
 			}
 		}
 		r.recordOutcome(p.it, p.out)

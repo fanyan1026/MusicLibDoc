@@ -133,7 +133,8 @@ type Outcome struct {
 	Sidecars []string
 }
 
-func (o *Outcome) note(code, msg string, params model.NoteParams) {
+// AddNote 追加一条执行说明，保留此前已记录的备注。
+func (o *Outcome) AddNote(code, msg string, params model.NoteParams) {
 	o.Notes = append(o.Notes, NotePart{Text: msg, Code: code, Params: params})
 	o.Note = joinNote(o.Note, msg)
 }
@@ -184,19 +185,19 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 // fail/skip/unknown 写结论并返回 false，省掉每个分支里三行重复赋值。
 func (r *execRun) fail(code, msg string, params model.NoteParams) bool {
 	r.out.Status = ExecFailed
-	r.out.note(code, msg, params)
+	r.out.AddNote(code, msg, params)
 	return false
 }
 
 func (r *execRun) skip(code, msg string, params model.NoteParams) bool {
 	r.out.Status = ExecSkipped
-	r.out.note(code, msg, params)
+	r.out.AddNote(code, msg, params)
 	return false
 }
 
 func (r *execRun) unknown(code, msg string, params model.NoteParams) bool {
 	r.out.Status = ExecUnknown
-	r.out.note(code, msg, params)
+	r.out.AddNote(code, msg, params)
 	return false
 }
 
@@ -232,7 +233,8 @@ func (r *execRun) statSource() bool {
 	return true
 }
 
-// checkTarget 判定目标位置：已存在时默认绝不覆盖，只有人工入口显式要求才替换。
+// checkTarget 判定目标位置：已存在时默认绝不覆盖；只有覆盖策略明确放行
+// （人工确认，或规划阶段判为 exists + replace 的整理/自动入库）才替换。
 func (r *execRun) checkTarget() bool {
 	dfi, err := os.Stat(r.it.Dst)
 	if err == nil {
@@ -357,7 +359,7 @@ func (r *execRun) commit() bool {
 	if r.backup != "" {
 		if err := os.Remove(r.backup); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			// 备份没删掉：留在隐藏 .mldbak 名下，记一条备注，不判落位失败。
-			r.out.note("organize_backup_left", "旧文件备份未清理："+r.backup, model.NoteParams{"backup": r.backup})
+			r.out.AddNote("organize_backup_left", "旧文件备份未清理："+r.backup, model.NoteParams{"backup": r.backup})
 		}
 	}
 	// 新文件属主对齐源文件：降权运行时会失败，但不影响落位结果。
@@ -466,7 +468,7 @@ func (r *execRun) placeSidecars() {
 	placed, lyricSettled, notes := placeSidecars(r.it)
 	r.out.Sidecars = placed
 	for _, n := range notes {
-		r.out.note(n.Code, n.Text, n.Params)
+		r.out.AddNote(n.Code, n.Text, n.Params)
 	}
 	r.lyricSettled = lyricSettled
 }
@@ -482,7 +484,7 @@ func (r *execRun) deleteSource() {
 			audioRemoved = true
 		} else {
 			detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Src), true)
-			r.out.note("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, model.NoteParams{"detail": detail})
+			r.out.AddNote("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, model.NoteParams{"detail": detail})
 		}
 	} else {
 		audioRemoved = true
@@ -496,7 +498,7 @@ func (r *execRun) deleteSource() {
 	if r.it.Lyric != "" && r.lyricSettled {
 		if !audioRemoved {
 			name := filepath.Base(r.it.Lyric)
-			r.out.note("organize_lyric_source_kept", "源音频未删除，源歌词已保留："+name, model.NoteParams{"name": name})
+			r.out.AddNote("organize_lyric_source_kept", "源音频未删除，源歌词已保留："+name, model.NoteParams{"name": name})
 			return
 		}
 		_ = os.Remove(r.it.Lyric)

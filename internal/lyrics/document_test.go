@@ -138,7 +138,12 @@ func TestFoldOffsetAndLabel(t *testing.T) {
 	if got := FoldOffset("[offset:500]\n[00:01.00]词", 500); got != "[00:02.00]词" {
 		t.Fatalf("偏移折算错误：%q", got)
 	}
-	if OffsetLabel(1500) != "+1.5" || OffsetLabel(-250) != "-0.2" {
+	if OffsetLabel(1500) != "+1.5" || OffsetLabel(-250) != "-0.25" {
 		t.Fatalf("OffsetLabel 错误：%q %q", OffsetLabel(1500), OffsetLabel(-250))
+	}
+	for ms, want := range map[int]string{0: "0", 50: "+0.05", -50: "-0.05", -1000: "-1", 125: "+0.125"} {
+		if got := OffsetLabel(ms); got != want {
+			t.Fatalf("OffsetLabel(%d)=%q，应为 %q", ms, got, want)
+		}
 	}
 }

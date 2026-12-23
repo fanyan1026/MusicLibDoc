@@ -65,11 +65,19 @@ func FoldOffset(text string, offsetMS int) string {
 }
 
 // OffsetLabel 把毫秒格式化成带符号的秒，用于回执与越界提示。
+// 最多保留 3 位小数并去掉尾零，避免 50ms 步进的偏移被四舍五入后与实际不符。
 func OffsetLabel(ms int) string {
-	sec := float64(ms) / 1000
 	sign := ""
-	if sec > 0 {
+	if ms > 0 {
 		sign = "+"
+	} else if ms < 0 {
+		sign = "-"
+		ms = -ms
 	}
-	return fmt.Sprintf("%s%.1f", sign, sec)
+	whole, frac := ms/1000, ms%1000
+	if frac == 0 {
+		return fmt.Sprintf("%s%d", sign, whole)
+	}
+	digits := strings.TrimRight(fmt.Sprintf("%03d", frac), "0")
+	return fmt.Sprintf("%s%d.%s", sign, whole, digits)
 }
