@@ -45,9 +45,16 @@ type dstLockEntry struct {
 	refs int
 }
 
+// errOverwriteExchangeUndoFailed 表示并发目标交换后无法原子换回：此时目标位置
+// 已是新文件、被挤出的文件仍在 r.part，必须保留两处路径交人工确认，不能删 part。
+var errOverwriteExchangeUndoFailed = errors.New("覆盖发布交换未能回退")
+
 var (
 	dstLockMu sync.Mutex
 	dstLocks  = map[string]*dstLockEntry{}
+	// 覆盖发布/回滚保留为可替换入口，测试可注入失败以验证回滚判定；生产直接用平台原语。
+	overwritePublish func(src, dst, backup string) error = publishOverwrite
+	overwriteRestore                                     = restoreOverwrite
 )
 
 func lockDstPath(dst string) func() {
@@ -325,29 +332,8 @@ func (r *execRun) commit() bool {
 		return false
 	}
 	if r.targetExists {
-		if err := publishOverwrite(r.part, r.it.Dst); err != nil {
-			_ = os.Remove(r.part)
-			rolledBack := true
-			if r.backup != "" {
-				// 新文件没就位，把旧文件放回去，目标位置不能空着。
-				// 回滚也可能失败（跨设备、权限、目标被新建），下面要把备份路径告诉用户。
-				if rbErr := restoreOverwrite(r.backup, r.it.Dst); rbErr != nil {
-					rolledBack = false
-				}
-			}
-			// Linux 上 rename 覆盖目标；这里再确认一次，避免误判成功。
-			if _, statErr := os.Stat(r.it.Dst); statErr == nil {
-				return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), model.NoteParams{"detail": err.Error()})
-			}
-			detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-			params := model.NoteParams{"detail": detail}
-			msg := "提交失败：" + detail
-			if !rolledBack {
-				// 回滚失败：原文件只剩隐藏备份，位置空着。不给路径的话用户会当成文件丢了。
-				params["backup"] = r.backup
-				msg += "；原文件已备份到 " + r.backup + "，请手动移回"
-			}
-			return r.fail("organize_commit_failed", msg, params)
+		if err := overwritePublish(r.part, r.it.Dst, r.backup); err != nil {
+			return r.failOverwritePublish(err)
 		}
 	} else {
 		// 原子不覆盖发布：发布瞬间目标才出现则跳过，不顶替它。
@@ -371,6 +357,70 @@ func (r *execRun) commit() bool {
 	store.PreserveOwner(r.it.Dst, r.it.Src)
 	r.out.Status = ExecPlaced
 	return true
+}
+
+// failOverwritePublish 处理覆盖发布失败后的回滚与结果判定：回滚成功是明确 failed，
+// 只有回滚失败/目标状态无法判断才 unknown，并把备份路径交给用户。
+func (r *execRun) failOverwritePublish(err error) bool {
+	if errors.Is(err, errOverwriteExchangeUndoFailed) {
+		// 交换没能换回：目标位置是我们的新文件，被挤出的并发文件还在 r.part；
+		// 删 part 或覆盖回去都会丢现场，只能报 unknown 并保留备份/挤出文件路径。
+		params := model.NoteParams{"detail": err.Error()}
+		if r.backup != "" {
+			params["backup"] = r.backup
+		}
+		if r.part != "" {
+			params["displaced"] = r.part
+		}
+		return r.unknown("organize_commit_exists_unknown", "提交时目标被并发替换且交换未能回退，结果不明："+err.Error(), params)
+	}
+	_ = os.Remove(r.part)
+	rolledBack := false
+	if r.backup != "" {
+		if sameExistingFile(r.backup, r.it.Dst) {
+			// 硬链接备份与目标仍是同一旧文件（例如 Linux 交换发布在系统调用前失败）：
+			// 目标本来就没被换过，删掉多余备份即视为回滚完成。
+			_ = os.Remove(r.backup)
+			rolledBack = true
+		} else if rbErr := overwriteRestore(r.backup, r.it.Dst); rbErr == nil {
+			// 新文件没就位，把旧文件放回去，目标位置不能空着。
+			// 回滚也可能失败（跨设备、权限、目标被新建），下面要把备份路径告诉用户。
+			rolledBack = true
+		}
+	}
+	detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+	if rolledBack {
+		// 旧文件已回到原位：结果明确是提交失败，可安全重试；不能因为目标存在误报 unknown。
+		return r.fail("organize_commit_failed", "提交失败（已恢复原文件）："+detail, model.NoteParams{"detail": detail})
+	}
+	if _, statErr := os.Stat(r.it.Dst); statErr == nil {
+		// 发布失败后目标位置仍有文件（并发写入或回滚失败）：无法判断是哪一份，交人工确认。
+		params := model.NoteParams{"detail": err.Error()}
+		if r.backup != "" {
+			params["backup"] = r.backup
+		}
+		return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), params)
+	}
+	if r.backup != "" {
+		// 回滚失败且目标位置为空：原文件只剩隐藏备份，必须明确告知人工移回。
+		msg := "提交失败且原文件未能自动恢复；原文件已备份到 " + r.backup + "，请手动移回"
+		return r.unknown("organize_commit_rollback_failed", msg,
+			model.NoteParams{"backup": r.backup, "detail": detail})
+	}
+	return r.fail("organize_commit_failed", "提交失败："+detail, model.NoteParams{"detail": detail})
+}
+
+// sameExistingFile 判断两个路径当前是否指向同一个文件（硬链接/同一 inode）。
+func sameExistingFile(a, b string) bool {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(ai, bi)
 }
 
 // backupOld 生成备份名并把旧目标挪过去；失败时中间文件一并删除。

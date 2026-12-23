@@ -248,7 +248,7 @@ func isDeleteDenied(err error) bool {
 }
 
 // DescribeFSAccessError 把底层 errno 翻译成管理员能直接照做的中文提示。
-// EROFS（存储池只读）、EACCES/EPERM（ACL 没授权）和网络离线修法不同，必须分开说。
+// 只读（EROFS/写保护）、EACCES/EPERM（ACL 没授权）和网络离线修法不同，必须分开说。
 func DescribeFSAccessError(err error, dir string, needWrite bool) string {
 	if err == nil {
 		return ""
@@ -264,8 +264,8 @@ func DescribeFSAccessError(err error, dir string, needWrite bool) string {
 		return dir + " 所在的网络存储当前不可达/已离线（" + err.Error() +
 			"）；请检查 NAS 电源、网络、SMB/NFS 挂载后重试"
 	case RootReadOnly:
-		return dir + " 所在存储当前为只读（EROFS/写保护），应用无法" + action +
-			"；请检查飞牛存储池状态（是否降级/写保护）后重试"
+		return dir + " 所在存储当前为只读（只读挂载 / EROFS / 写保护），应用无法" + action +
+			"；如果是 SMB/NFS 远程挂载，请改为可写挂载后重试；如果是本地存储，请检查飞牛存储池是否降级或写保护"
 	case RootDeleteDenied:
 		// 按飞牛官方术语给出要勾的项：只给「授权该目录」会让人反复重试仍失败。
 		return dir + " 允许新建文件但禁止删除/改名（ACL 缺少删除权限）；请到飞牛「设置 → 应用 → 乐库医生 → 访问权限」勾选「删除自身」「删除子文件夹及文件」，或直接改为「读写」后重试"

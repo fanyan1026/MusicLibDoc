@@ -28,7 +28,7 @@ func TestOverwriteHelpers(t *testing.T) {
 	if err := os.WriteFile(src, []byte("new"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishOverwrite(src, dst); err != nil {
+	if err := publishOverwrite(src, dst, ""); err != nil {
 		t.Fatalf("发布失败：%v", err)
 	}
 	if got, _ := os.ReadFile(dst); string(got) != "new" {

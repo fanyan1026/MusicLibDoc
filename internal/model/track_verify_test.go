@@ -61,6 +61,16 @@ func TestTrackVerifyMinimalAndProgrammatic(t *testing.T) {
 	if string(rawEmpty) != `{"id":"t1"}` {
 		t.Fatalf("空 verify 的 Track JSON 应省略 verify，实际 %s", rawEmpty)
 	}
+	// API 取的是 Track.Obj()：raw 里残留的空 verify:{} 也必须被清掉，不能只靠 struct json。
+	if obj := empty.Obj(); func() bool { _, has := obj["verify"]; return has }() {
+		t.Fatalf("空 verify 的 Track.Obj() 不应输出 verify 键：%#v", obj)
+	}
+	// 空结构体写回同样视为没有结论，不输出空对象。
+	zero := TrackFromObj(map[string]any{"id": "t1"})
+	zero.Verify = &TrackVerify{}
+	if _, has := zero.Obj()["verify"]; has {
+		t.Fatalf("零值 TrackVerify 不应输出 verify 键：%#v", zero.Obj())
+	}
 
 	tr := TrackFromObj(map[string]any{"id": "t1", "verify": map[string]any{"status": "ok"}})
 	if got := tr.Obj()["verify"].(map[string]any); len(got) != 1 || got["status"] != "ok" {
@@ -70,6 +80,40 @@ func TestTrackVerifyMinimalAndProgrammatic(t *testing.T) {
 	got := tr.Obj()["verify"].(map[string]any)
 	if got["status"] != "warn" || got["matched"] != true {
 		t.Fatalf("结构体写入 verify 输出不对：%#v", got)
+	}
+}
+
+func TestTrackJSONUnmarshalNormalizesEmptyVerify(t *testing.T) {
+	var tr Track
+	if err := json.Unmarshal([]byte(`{"id":"t1","verify":{}}`), &tr); err != nil {
+		t.Fatal(err)
+	}
+	if tr.Verify != nil {
+		t.Fatalf("直接反序列化空 verify 应归一为 nil：%#v", tr.Verify)
+	}
+	out, err := json.Marshal(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != `{"id":"t1"}` {
+		t.Fatalf("空 verify 直接序列化应省略，实际 %s", out)
+	}
+	// 直接构造的零值结构体同样不能输出 verify:{}。
+	zero := Track{ID: "t1", Verify: &TrackVerify{}}
+	out, err = json.Marshal(zero)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != `{"id":"t1"}` {
+		t.Fatalf("零值 TrackVerify 直接序列化应省略，实际 %s", out)
+	}
+
+	var full Track
+	if err := json.Unmarshal([]byte(`{"id":"t2","verify":{"status":"ok","legacy_flag":true}}`), &full); err != nil {
+		t.Fatal(err)
+	}
+	if full.Verify == nil || full.Verify.Status != "ok" || full.Verify.Extra["legacy_flag"] != true {
+		t.Fatalf("非空 verify 反序列化不应丢失字段：%#v", full.Verify)
 	}
 }
 

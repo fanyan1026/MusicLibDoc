@@ -19,15 +19,17 @@ func TrackForViewer(t model.Track) TrackView {
 	return trackViewFromObj(trackForViewerObj(t.Obj()))
 }
 
+// trackForViewerObj 复制曲目并脱敏。除了固定的路径字段，issues/verify/compare
+// 这类自由结构也可能带绝对路径：全部递归走 maskIssueValue，而不是只处理 issues。
 func trackForViewerObj(t map[string]any) map[string]any {
 	cp := core.CopyObj(t)
 	for _, k := range []string{"path", "lrc_path", "album_dir", "cover_embedded_path"} {
 		delete(cp, k)
 	}
-	// 只删顶层键不够：issues[].detail 里几乎每条诊断都带着绝对路径，
-	// 访客换个字段就能把同一份目录信息读走。
-	if v, ok := cp["issues"]; ok {
-		cp["issues"] = maskIssues(v)
+	for _, k := range []string{"issues", "verify", "compare"} {
+		if v, ok := cp[k]; ok {
+			cp[k] = maskIssueValue(v)
+		}
 	}
 	return cp
 }
@@ -47,29 +49,6 @@ func maskPathTokens(s string) string {
 	})
 }
 
-// maskIssues 逐条复制 issue 并脱敏其中的字符串字段（detail 是主犯，extra 是自由结构）。
-func maskIssues(v interface{}) interface{} {
-	switch list := v.(type) {
-	case []map[string]any:
-		out := make([]map[string]any, 0, len(list))
-		for _, it := range list {
-			out = append(out, maskIssue(it))
-		}
-		return out
-	case []interface{}:
-		out := make([]interface{}, 0, len(list))
-		for _, it := range list {
-			if o, ok := it.(map[string]any); ok {
-				out = append(out, maskIssue(o))
-				continue
-			}
-			out = append(out, it)
-		}
-		return out
-	}
-	return v
-}
-
 func maskIssue(it map[string]any) map[string]any {
 	cp := core.CopyObj(it)
 	for k, v := range cp {
@@ -85,6 +64,12 @@ func maskIssueValue(v interface{}) interface{} {
 	case string:
 		return maskPathTokens(x)
 	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = maskIssueValue(e)
+		}
+		return out
+	case model.NoteParams:
 		out := make(map[string]any, len(x))
 		for k, e := range x {
 			out[k] = maskIssueValue(e)

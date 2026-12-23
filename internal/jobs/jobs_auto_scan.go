@@ -95,9 +95,10 @@ func (a *autoRun) commitScan(scanCfg map[string]any, res scan.ScanResult) bool {
 	// 全自动与手动扫描使用同一条数据保护线：跳过目录和可疑空根下
 	// 的旧记录都不能因为本次结果缺失而被整库替换删掉。
 	next = a.preserveRecords(scanCfg, prevTracks, next, res, emptyRoots)
-	// 与 StartScan 一致：自动刮削基线跨扫描保留，否则每次全自动整理
-	// 都会把整库当成「新增」重新处理，重试计数也被清零。
-	next = carryAutoBaseline(next, prevTracks)
+	// 与 StartScan 一致：自动刮削基线和无损结论跨扫描保留（含别名迁移），
+	// 否则每次全自动整理都会把整库当成「新增」重新处理、丢掉无损判定。
+	next = carryAutoStateTracks(next, prevTracks, res.AliasCarried)
+	recomputeScanStats(res.Stats, next)
 	// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
 	lib := &model.Library{Tracks: trackIndex(next), Stats: res.Stats, Orphans: res.Orphans, Updated: time.Now().Unix()}
 	a.fillAlbums(lib, prevSnap)

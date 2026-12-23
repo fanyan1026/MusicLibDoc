@@ -221,24 +221,68 @@ func preserveSkippedRecords(prev, next []model.Track, skipped []string) ([]model
 	return next, kept
 }
 
-// carryAutoBaseline 把上一次的自动刮削基线搬到 typed 记录上。
-func carryAutoBaseline(next, prev []model.Track) []model.Track {
+// carryAutoStateTracks 搬自动刮削基线与无损结论；issues 是扫描重建的，
+// 判成有损的条目要按留存结论补回去。aliasCarried 是「新 ID → 旧别名 ID」，
+// 别名迁移后新记录按旧 ID 找回留存状态，避免无损结论在路径迁移时丢失。
+func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]string) []model.Track {
 	prevBy := trackIndex(prev)
 	for i := range next {
-		old, ok := prevBy[next[i].ID]
+		id := next[i].ID
+		old, ok := prevBy[id]
+		if !ok && len(aliasCarried) > 0 {
+			if oldID := aliasCarried[id]; oldID != "" {
+				old, ok = prevBy[oldID]
+			}
+		}
 		if !ok {
 			continue
 		}
-		oo := old.Obj()
-		no := next[i].Obj()
+		no, oo := next[i].Obj(), old.Obj()
 		for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
 			if v, ok := oo[k]; ok {
 				no[k] = v
 			}
 		}
+		if info, ok := losslessInfoFromObj(old.Extra["lossless"]); ok {
+			no["lossless"] = info.toObj()
+			if info.Level == "fake" {
+				scan.AddIssue(no, "fake_lossless", "major", info.issueDetail(), "", model.NoteParams{"cutoff_hz": info.CutoffHz})
+			}
+		}
 		next[i] = model.TrackFromObj(no)
 	}
 	return next
+}
+
+// recomputeScanStats 用最终曲目列表回写扫描统计中受保留旧记录/回填结论影响的
+// 派生计数；audio/lrc/reused/checked/skipped/cover_failed/full/removed 等扫描
+// 过程计数保持原义，由扫描层与 buildDB 维护。
+func recomputeScanStats(stats map[string]any, tracks []model.Track) {
+	if stats == nil {
+		return
+	}
+	paired, missing, bad, warn, instrumental := 0, 0, 0, 0, 0
+	for _, t := range tracks {
+		if t.LrcPath != "" {
+			paired++
+		} else if !t.Instrumental {
+			missing++
+		}
+		switch t.Status {
+		case "bad":
+			bad++
+		case "warn":
+			warn++
+		}
+		if t.Instrumental {
+			instrumental++
+		}
+	}
+	stats["paired"] = paired
+	stats["missing"] = missing
+	stats["bad"] = bad
+	stats["warn"] = warn
+	stats["instrumental"] = instrumental
 }
 
 // suspiciousEmptyRoots 是别名感知的可疑空根判定：「上次有曲目、本次却是 0 首」
@@ -284,30 +328,4 @@ func suspiciousEmptyRoots(cfg map[string]any, roots []string, prev, scanned []mo
 		}
 	}
 	return out
-}
-
-// carryAutoStateTracks 搬自动刮削基线与无损结论；issues 是扫描重建的，
-// 判成有损的条目要按留存结论补回去。
-func carryAutoStateTracks(next, prev []model.Track) []model.Track {
-	prevBy := trackIndex(prev)
-	for i := range next {
-		old, ok := prevBy[next[i].ID]
-		if !ok {
-			continue
-		}
-		no, oo := next[i].Obj(), old.Obj()
-		for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
-			if v, ok := oo[k]; ok {
-				no[k] = v
-			}
-		}
-		if info, ok := losslessInfoFromObj(old.Extra["lossless"]); ok {
-			no["lossless"] = info.toObj()
-			if info.Level == "fake" {
-				scan.AddIssue(no, "fake_lossless", "major", info.issueDetail(), "", model.NoteParams{"cutoff_hz": info.CutoffHz})
-			}
-		}
-		next[i] = model.TrackFromObj(no)
-	}
-	return next
 }

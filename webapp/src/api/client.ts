@@ -219,10 +219,12 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
 export function get<T>(path: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
   // 手机经 fnOS 网关访问时偶发 502/504，只读请求自动重试一次，省得界面直接报「连接中断」。
   return api<T>(path, { signal, timeoutMs }).catch((e) => {
-    // 主动取消（关弹窗/切曲目）不是网络故障，不能自动重试。
-    if (signal?.aborted || (e as ApiError).code === "aborted") throw e;
+    const code = (e as ApiError).code;
+    // 主动取消（关弹窗/切曲目）或请求超时不是瞬时网关故障：超时重试会再等 45 秒，
+    // 把一次超时放大成约 90 秒，必须直接报错不重试。
+    if (signal?.aborted || code === "aborted" || code === "timeout") throw e;
     const status = (e as ApiError).status || 0;
-    const retryable = status === 0 || status === 502 || status === 503 || status === 504;
+    const retryable = (status === 0 && code === "network") || status === 502 || status === 503 || status === 504;
     if (!retryable) throw e;
     return new Promise((r) => setTimeout(r, 500)).then(() => {
       if (signal?.aborted) throw new ApiError(t("请求已取消"), 0, "aborted", { path }, "请求已取消");

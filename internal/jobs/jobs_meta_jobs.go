@@ -228,6 +228,10 @@ func (r *verifyRun) run() {
 		if r.j.Cancelled() {
 			r.flushPending()
 			r.summarize(true)
+			if r.saveFailed > 0 {
+				r.markSaveFailed()
+				return
+			}
 			r.j.SetStatus("cancelled")
 			return
 		}
@@ -375,14 +379,25 @@ func (r *verifyRun) flushPending() {
 	r.pendingBase = nil
 }
 
-// finish 落盘后写完成汇总。
+// finish 落盘后写完成汇总；有结论未保存时明确报失败，不能标成 done。
 func (r *verifyRun) finish() {
 	r.flushPending()
 	r.summarize(false)
+	if r.saveFailed > 0 {
+		r.markSaveFailed()
+		return
+	}
 	r.j.SetStageC("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
 		r.good, r.warn, r.wrong, r.unknown, r.skippedNoLRC), "lyrics_verify_done",
 		model.NoteParams{"good": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown, "skipped": r.skippedNoLRC})
 	r.j.SetStatus("done")
+}
+
+// markSaveFailed 把写库失败标成任务失败；取消前已核对完但未能落盘的结论同理。
+func (r *verifyRun) markSaveFailed() {
+	r.j.SetStageC("失败", fmt.Sprintf("核对结果有 %d 首曲库保存失败", r.saveFailed),
+		"verify_save_failed", model.NoteParams{"n": r.saveFailed})
+	r.j.SetStatus("error")
 }
 
 func (r *verifyRun) summarize(cancelled bool) {

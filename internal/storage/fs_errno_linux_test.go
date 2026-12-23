@@ -18,6 +18,8 @@ func TestIsReadOnlyFSErofs(t *testing.T) {
 	}
 	if got := DescribeFSAccessError(ro, "/mnt/ro", true); !strings.Contains(got, "只读") {
 		t.Fatalf("EROFS 提示应说明只读挂载，实际：%s", got)
+	} else if !strings.Contains(got, "SMB/NFS") || !strings.Contains(got, "存储池") {
+		t.Fatalf("EROFS 提示应同时覆盖远程只读挂载与本地存储池，实际：%s", got)
 	}
 
 	perm := &os.PathError{Op: "open", Path: "/mnt/x", Err: syscall.EACCES}

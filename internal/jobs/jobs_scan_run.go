@@ -152,6 +152,7 @@ func (r *scanRun) execute(releaseSlot func()) {
 	}
 	r.preserveSkipped()
 	r.carryAutoState()
+	recomputeScanStats(r.res.Stats, r.tracks)
 	r.buildDB()
 	r.dropScanSnapshot()
 	if !r.commitDB() {
@@ -320,7 +321,7 @@ func (r *scanRun) preserveSkipped() {
 // carryAutoState 跨扫描保留自动刮削基线：scan.ScanLibrary 每次重建曲目对象，
 // 不搬这几个字段的话每次扫描都会把整库当成“新增”重新处理。
 func (r *scanRun) carryAutoState() {
-	r.tracks = carryAutoStateTracks(r.tracks, r.prevTracks)
+	r.tracks = carryAutoStateTracks(r.tracks, r.prevTracks, r.res.AliasCarried)
 }
 
 // buildDB 拼出新库：曲目、统计（含新增/删除计数）、孤儿歌词与专辑元数据。
@@ -420,19 +421,23 @@ func (r *scanRun) commitDB() bool {
 
 // finishJob 写完成结论、诊断清单，并把封面 GC 丢到后台。
 func (r *scanRun) finishJob(releaseSlot func()) {
-	r.j.Tick(len(r.res.Tracks), "完成")
+	// 进度条的 Total 来自本次扫描文件数；跳过目录/空根保留的旧记录只在
+	// 最终曲库总数里出现，不能拿来更新 Progress，否则会出现 2/1。
+	scannedCount := len(r.res.Tracks)
+	trackCount := len(r.tracks)
+	r.j.Tick(scannedCount, "完成")
 	scanCode := "scan_done"
 	if r.full {
 		scanCode = "scan_done_full"
 	}
 	r.j.SetStageC("完成", fmt.Sprintf("曲目 %d / 缺歌词 %d / 严重 %d / 警告 %d（重检 %d · 复用 %d%s）",
-		len(r.res.Tracks), core.CfgInt(r.res.Stats, "missing"), core.CfgInt(r.res.Stats, "bad"), core.CfgInt(r.res.Stats, "warn"),
+		trackCount, core.CfgInt(r.res.Stats, "missing"), core.CfgInt(r.res.Stats, "bad"), core.CfgInt(r.res.Stats, "warn"),
 		core.CfgInt(r.res.Stats, "checked"), core.CfgInt(r.res.Stats, "reused"), map[bool]string{true: " · 全量", false: ""}[r.full]), scanCode,
-		model.NoteParams{"tracks": len(r.res.Tracks), "missing": core.CfgInt(r.res.Stats, "missing"), "bad": core.CfgInt(r.res.Stats, "bad"), "warn": core.CfgInt(r.res.Stats, "warn"), "checked": core.CfgInt(r.res.Stats, "checked"), "reused": core.CfgInt(r.res.Stats, "reused")})
+		model.NoteParams{"tracks": trackCount, "missing": core.CfgInt(r.res.Stats, "missing"), "bad": core.CfgInt(r.res.Stats, "bad"), "warn": core.CfgInt(r.res.Stats, "warn"), "checked": core.CfgInt(r.res.Stats, "checked"), "reused": core.CfgInt(r.res.Stats, "reused")})
 	// 前端任务条按 summary.reused / checked / full 展示，必须平铺返回，
 	// 只塞在 stats 里页面读不到（之前完成时看起来“什么都没做”就是这里）。
 	r.j.SetSummary(model.NoteParams{
-		"tracks": len(r.res.Tracks), "stats": r.res.Stats, "orphans": len(r.res.Orphans),
+		"tracks": trackCount, "scanned": len(r.res.Tracks), "stats": r.res.Stats, "orphans": len(r.res.Orphans),
 		"reused": core.CfgInt(r.res.Stats, "reused"), "checked": core.CfgInt(r.res.Stats, "checked"),
 		"added": r.added, "removed": r.removed, "instrumental": core.CfgInt(r.res.Stats, "instrumental"),
 		"full": r.full, "dry_run": false,
@@ -444,8 +449,8 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 	SaveScanDiag(r.j.ID, r.j.Title, r.res.SkippedDirs, r.emptyRoots, r.res.BadRoots)
 	// 扫描没有「逐曲目结果」，用一条阶段事件承载整体结论，客户端不必从
 	// summary/日志两条路径各解析一遍。
-	r.j.EmitEvent(EventStage, scanCode, fmt.Sprintf("扫描完成：曲目 %d 首", len(r.res.Tracks)),
-		model.NoteParams{"tracks": len(r.res.Tracks), "added": r.added, "removed": r.removed,
+	r.j.EmitEvent(EventStage, scanCode, fmt.Sprintf("扫描完成：曲目 %d 首", trackCount),
+		model.NoteParams{"tracks": trackCount, "added": r.added, "removed": r.removed,
 			"skipped": r.skippedCount, "full": r.full})
 	// 任务状态置 done 时自动刮削会立刻接着启动全自动；先释放扫描槽位，
 	// 避免它看到 done 后抢不到槽位而白跳过一轮。releaseSlot 幂等，

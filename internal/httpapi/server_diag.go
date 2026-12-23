@@ -233,6 +233,9 @@ func (s *Server) handleNetprobe(w http.ResponseWriter, r *http.Request) {
 		VerdictParams: netprobeVerdictParams{OK: okCount, Total: len(hosts)}})
 }
 
+// handleDiagAudio 还原旧兼容入口 /api/diag/audio 的诊断结果。响应字段随 step
+// 动态变化（track_missing/open_failed/...），刻意保留 map[string]any 兼容 DTO，
+// 不参与导出 API 的 typed map 收口；新接口不要再照此扩展动态 map。
 func (s *Server) handleDiagAudio(w http.ResponseWriter, r *http.Request) {
 	if GatewayViewer(r) {
 		WriteErrC(w, http.StatusForbidden, "viewer_diag_denied", "只读访客不能使用诊断接口", nil)
@@ -270,6 +273,7 @@ func (s *Server) handleDiagAudio(w http.ResponseWriter, r *http.Request) {
 }
 
 // diagAudioBasics 汇总曲目路径、目录配置与权限判定；曲目不存在时 step=track_missing。
+// 与 handleDiagAudio 共用兼容诊断 map DTO（字段随 step 变化），不是新的导出模型。
 func diagAudioBasics(r *http.Request, id string, repo library.TrackRepository) map[string]any {
 	out := map[string]any{"track_id": id}
 	rec, ok := repo.GetTrack(id)

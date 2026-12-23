@@ -99,6 +99,41 @@ func TestViewerAlbumMasksEmbeddedTracks(t *testing.T) {
 	}
 }
 
+func TestTrackForViewerMasksVerifyAndComparePaths(t *testing.T) {
+	track := map[string]any{
+		"name": "夜曲",
+		"verify": map[string]any{
+			"status": "warn",
+			"detail": "歌词文件 /data/music/a/01.lrc 与平台版本不一致",
+			"extra": map[string]any{
+				"target_lrc": "/data/music/a/01.lrc",
+				"nested":     []any{map[string]any{"backup": `C:\Music\a\01.flac`}},
+			},
+		},
+		"compare": map[string]any{
+			"verdict": "diff",
+			"detail":  "比对 /data/music/a/01.flac 失败",
+			"extra":   map[string]any{"path": "/data/music/a/01.flac"},
+		},
+	}
+	got := TrackForViewer(model.TrackFromObj(track))
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("序列化视图失败：%v", err)
+	}
+	text := string(b)
+	if strings.Contains(text, "/data/music") || strings.Contains(text, `C:\\Music`) {
+		t.Fatalf("verify/compare 里的绝对路径没被脱敏：%s", text)
+	}
+	if !strings.Contains(text, "01.lrc") || !strings.Contains(text, "01.flac") {
+		t.Fatalf("脱敏应保留文件名：%s", text)
+	}
+	origVerify := track["verify"].(map[string]any)
+	if core.Str(origVerify["detail"]) != "歌词文件 /data/music/a/01.lrc 与平台版本不一致" {
+		t.Fatal("TrackForViewer 改到了原始 verify 对象")
+	}
+}
+
 func TestTrackForViewerMasksNestedIssueExtra(t *testing.T) {
 	track := map[string]any{
 		"name": "夜曲",

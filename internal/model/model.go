@@ -159,6 +159,11 @@ func TrackFromObj(o map[string]any) Track {
 		case "verify":
 			if m, ok := v.(map[string]any); ok {
 				t.Verify = TrackVerifyFromObj(m)
+				if t.Verify == nil {
+					// 旧库里的空 verify:{} 语义等同缺失；从 raw 一并删掉，
+					// 否则 Obj() 会把 raw 里的空对象原样吐给 API。
+					delete(t.raw, "verify")
+				}
 			}
 		case "issues":
 			t.Issues = issuesFromAny(v)
@@ -313,9 +318,7 @@ func (t Track) Obj() map[string]any {
 	if t.Perfect {
 		o["perfect"] = true
 	}
-	if t.Verify != nil {
-		o["verify"] = t.Verify.Obj()
-	}
+	putTrackVerifyObj(o, t.Verify)
 	if len(t.Issues) > 0 {
 		o["issues"] = trackIssuesToAny(t.Issues)
 	}

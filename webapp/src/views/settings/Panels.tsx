@@ -29,12 +29,13 @@ function humanBytes(v: unknown): string {
 /** 目录写权限自检：全库体检很吃盘，只由用户手动触发，结果按根目录汇总。 */
 export function DirProbePanel() {
   const viewer = useAuth((s) => s.viewer);
+  const authLoaded = useAuth((s) => s.loaded);
   const [data, setData] = useState<Row | null>(null);
   const [busy, setBusy] = useState("");
   const running = !!data?.running;
 
   const load = async () => {
-    if (viewer) return;
+    if (viewer || !authLoaded) return;
     try {
       const r = await get<Row>("/api/dirprobe?consume_warnings=1");
       setData(r);
@@ -43,16 +44,19 @@ export function DirProbePanel() {
     }
   };
 
+  // 等 /api/health 的访客探测完成再决定是否请求；否则先以 viewer=false 发请求，
+  // 只读访客一进设置页就吃 403 toast。
   useEffect(() => {
+    if (!authLoaded || viewer) return;
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [authLoaded, viewer]);
 
   // 体检在后台跑：只有 running 时才 2 秒轮询一次，跑完自动停。
   // 用「上一轮结束再排下一轮」而不是 setInterval：NAS 慢的时候请求会超 2 秒，
   // 定时器叠起来会同时对 /api/dirprobe?consume_warnings=1 发多个请求。
   useEffect(() => {
-    if (!running) return;
+    if (!running || !authLoaded || viewer) return;
     let stopped = false;
     let timer = 0;
     const tick = async () => {
@@ -66,7 +70,7 @@ export function DirProbePanel() {
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running]);
+  }, [running, authLoaded, viewer]);
 
   const refresh = async () => {
     setBusy("refresh");
@@ -204,12 +208,13 @@ export function CachePanel() {
 /** 运行日志尾巴：只看不改，排查「扫描为什么没扫到」时用。 */
 export function LogsPanel() {
   const viewer = useAuth((s) => s.viewer);
+  const authLoaded = useAuth((s) => s.loaded);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
-    if (viewer) return;
+    if (viewer || !authLoaded) return;
     setBusy(true);
     try {
       const r = await get<Row>("/api/logs");
@@ -225,11 +230,13 @@ export function LogsPanel() {
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
-        <button className="btn ghost" disabled={busy} hidden={viewer} onClick={() => void load()}>
+        <button className="btn ghost" disabled={busy} hidden={!authLoaded || viewer} onClick={() => void load()}>
           {__t("查看运行日志")}</button>
         {viewer ? <span className="muted">{__t("只读访客不能查看运行日志")}</span> : null}
-        <a className="btn ghost" href={apiUrl("/api/report?format=csv")} target="_blank" rel="noreferrer">
-          {__t("导出问题清单 CSV")}</a>
+        {authLoaded && !viewer ? (
+          <a className="btn ghost" href={apiUrl("/api/report?format=csv")} target="_blank" rel="noreferrer">
+            {__t("导出问题清单 CSV")}</a>
+        ) : null}
       </div>
       {open ? (
         <div className="log-box">
@@ -251,12 +258,13 @@ export function LogsPanel() {
 /** 扫描诊断清单：从最近保留的任务里选一个，下载完整跳过目录清单。 */
 export function ScanSkippedPanel() {
   const viewer = useAuth((s) => s.viewer);
+  const authLoaded = useAuth((s) => s.loaded);
   const [items, setItems] = useState<Row[]>([]);
   const [jobId, setJobId] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
-    if (viewer) return;
+    if (viewer || !authLoaded) return;
     setBusy(true);
     try {
       const r = await get<Row>("/api/scan/skipped/list");
@@ -271,8 +279,10 @@ export function ScanSkippedPanel() {
   };
 
   useEffect(() => {
+    if (!authLoaded || viewer) return;
     void load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoaded, viewer]);
 
   const label = (it: Row) => {
     const at = num(it.at) ? new Date(num(it.at) * 1000) : null;
@@ -370,16 +380,17 @@ export function TopDirsPanel() {
 /** 检查更新：GET 只读状态，POST 才会真去下载；不提供强制重下入口。 */
 export function UpdatePanel({ version }: { version: string }) {
   const viewer = useAuth((s) => s.viewer);
+  const authLoaded = useAuth((s) => s.loaded);
   const [info, setInfo] = useState<Row | null>(null);
 
   // 项目已上架飞牛应用中心，GitHub 只托管源码：这里只取当前版本、项目地址与更新提示。
-  // /api/update 是 POST（写接口），只读访客一进面板就会被 403；干脆不发这个请求。
+  // /api/update 是 POST（写接口），只读访客一进面板就会被 403；等身份探测完成且确认不是访客再发。
   useEffect(() => {
-    if (viewer) return;
+    if (!authLoaded || viewer) return;
     post<Row>("/api/update", {})
       .then(setInfo)
       .catch(() => {});
-  }, [viewer]);
+  }, [authLoaded, viewer]);
 
   const url = s(info?.project_url) || s(info?.url);
   const message = s(info?.message) || "已上架飞牛应用中心，请前往应用中心检查更新；源码与问题反馈见项目地址。";

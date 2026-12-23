@@ -272,7 +272,7 @@ func legacyAliasTracks(cfg Obj, roots []string, prevTracks map[string]model.Trac
 var aliasStateKeys = []string{
 	"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
 	"notbilingual", "verify", "compare", "lyric_review", "fixed_actions",
-	"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at",
+	"lossless", "auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at",
 }
 
 // inheritAliasState 把别名旧记录上的状态补到新记录里；新记录已经有的不覆盖。

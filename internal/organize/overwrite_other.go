@@ -1,11 +1,12 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package organize
 
 import "os"
 
-// 非 Windows 的覆盖路径：Unix 的 rename 可原子顶替，且 backupOld 已用硬链接
-// 保留旧内容；沿用原有语义。
-func publishOverwrite(src, dst string) error { return os.Rename(src, dst) }
+// 其它类 Unix 平台没有 no-replace/交换改名原语，沿用 POSIX rename 覆盖语义。
+// fnOS（Linux）走 overwrite_linux.go 的 RENAME_EXCHANGE 安全发布；此处保留的已知
+// 平台边界只影响 macOS/BSD 等非 fnOS 目标。
+func publishOverwrite(src, dst, _ string) error { return os.Rename(src, dst) }
 
 func restoreOverwrite(src, dst string) error { return os.Rename(src, dst) }

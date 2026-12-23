@@ -41,7 +41,7 @@ func (s *Server) handleTracksPage(w http.ResponseWriter, r *http.Request) {
 	query := parseTrackPageQuery(r)
 	res, err := s.App.TracksPage(GatewayViewer(r), query)
 	if err != nil {
-		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), model.NoteParams{"detail": err.Error()})
+		writeTracksPageError(w, r, err)
 		return
 	}
 	tracks := res.Tracks
@@ -51,4 +51,15 @@ func (s *Server) handleTracksPage(w http.ResponseWriter, r *http.Request) {
 		LosslessCounts: res.LosslessCounts,
 	}
 	WriteJSON(w, 200, out)
+}
+
+// writeTracksPageError 把曲库分页查询错误写回前端。底层错误可能含 SQLite 文件绝对路径，
+// 只读访客只拿固定文案；完整错误留给服务端日志与管理员响应排查。
+func writeTracksPageError(w http.ResponseWriter, r *http.Request, err error) {
+	if GatewayViewer(r) {
+		store.Logf("WARN", "tracks page query failed: "+err.Error())
+		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败", nil)
+		return
+	}
+	WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 }

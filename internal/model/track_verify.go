@@ -33,6 +33,22 @@ const (
 	trackVerifySig
 )
 
+// putTrackVerifyObj 把核对结论写进输出 map；空结构体等价于没有结论，
+// 同时清掉 raw 里可能残留的空 verify:{}，保持旧 omitempty 语义。
+func putTrackVerifyObj(o map[string]any, verify *TrackVerify) {
+	if verify != nil {
+		if vm := verify.Obj(); len(vm) > 0 {
+			o["verify"] = vm
+		} else {
+			delete(o, "verify")
+		}
+		return
+	}
+	if m, ok := o["verify"].(map[string]any); ok && len(m) == 0 {
+		delete(o, "verify")
+	}
+}
+
 // TrackVerifyFromObj 把旧 map 形态的核对结论解析成结构体。
 func TrackVerifyFromObj(o map[string]any) *TrackVerify {
 	if len(o) == 0 {
@@ -70,6 +86,33 @@ func TrackVerifyFromObj(o map[string]any) *TrackVerify {
 		}
 	}
 	return v
+}
+
+// trackJSON 是 Track 的序列化别名，避免 Track.MarshalJSON 递归调用自身。
+type trackJSON Track
+
+// MarshalJSON 统一归一空 verify：直接构造的零值结构体或 UnmarshalJSON 留下的
+// 空指针都不输出空对象，保持旧 omitempty 协议。
+func (t Track) MarshalJSON() ([]byte, error) {
+	if t.Verify != nil && len(t.Verify.Obj()) == 0 {
+		t.Verify = nil
+	}
+	return json.Marshal(trackJSON(t))
+}
+
+// UnmarshalJSON 把自由形态 JSON 走 TrackFromObj，空 verify:{} 直接归一成 nil，
+// 未知字段保留在 Extra/raw，与曲库读取路径一致。
+func (t *Track) UnmarshalJSON(data []byte) error {
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if raw == nil {
+		*t = Track{}
+		return nil
+	}
+	*t = TrackFromObj(raw)
+	return nil
 }
 
 // NewTrackVerify 按联网核对的完整写入字段构造结论（保持旧 map 的字段集）。

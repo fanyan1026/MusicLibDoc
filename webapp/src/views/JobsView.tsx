@@ -20,11 +20,16 @@ type JobsPayload = { running?: Array<{ title?: string; kind?: string }> | null; 
 export default function JobsView() {
   // 只读访客：不展示扫描/整理/核对/取消/重试等写入口，后端仍兜底拦截。
   const viewer = useAuth((s) => s.viewer);
+  const authLoaded = useAuth((s) => s.loaded);
   const job = useStatus(liveJob);
   const scanBusy = useStatus((s) => (s.running || []).some((j) => isScanJob(j)));
   const [busy, setBusy] = useState(false);
   const jobs = useAsync<JobsPayload>(() => get("/api/jobs"), []);
-  const audit = useAsync<{ items: AuditItem[] }>(() => get("/api/audit?limit=200"), []);
+  // /api/audit 对只读访客 403：等身份探测完成且确认不是访客后再请求，免首屏必然报错。
+  const audit = useAsync<{ items: AuditItem[] }>(
+    () => (authLoaded && !viewer ? get("/api/audit?limit=200") : Promise.resolve({ items: [] })),
+    [authLoaded, viewer],
+  );
 
   const [expanded, setExpanded] = useState(false);
   // useAsync 每次渲染都返回新对象；放进轮询 effect 依赖会让 5s 定时器被 2s 的状态刷新不断重置。
@@ -36,13 +41,13 @@ export default function JobsView() {
   loadingRef.current = jobs.loading;
 
   useEffect(() => {
-    if (job?.status === "running" && expanded) {
+    if (!viewer && job?.status === "running" && expanded) {
       const t = setInterval(() => {
         if (!loadingRef.current) reloadRef.current();
       }, 5000);
       return () => clearInterval(t);
     }
-  }, [job?.status, expanded]);
+  }, [viewer, job?.status, expanded]);
 
   // 任务刚结束时 /api/jobs 里的 scan_busy 还是旧值，刷新一次列表把「扫描进行中」收回去。
   useEffect(() => {
@@ -144,7 +149,7 @@ export default function JobsView() {
         <div className="pane-actions">
           <button className="btn ghost" onClick={() => jobs.reload()}>
             {__t("刷新")}</button>
-          {!viewer ? (
+          {authLoaded && !viewer ? (
             <>
               <button className="btn" disabled={busy || scanBusy} onClick={() => void act("/api/scan", { bi: "std" }, "已开始扫描")}>
                 {__t("扫描")}</button>
@@ -184,7 +189,7 @@ export default function JobsView() {
               <span className="muted">{__t(` ${job.message || job.stage || ""}`)}</span>
             </div>
             <div className="row-actions">
-              {!viewer ? (
+              {authLoaded && !viewer ? (
                 active ? (
                   <button
                     className="btn tiny"
@@ -200,15 +205,17 @@ export default function JobsView() {
                     {__t("重试失败项")}</button>
                 ) : null
               ) : null}
-              <button className="btn tiny" onClick={() => setExpanded((v) => !v)}>
-                {__t(expanded ? "收起日志" : "看日志")}
-              </button>
+              {authLoaded && !viewer ? (
+                <button className="btn tiny" onClick={() => setExpanded((v) => !v)}>
+                  {__t(expanded ? "收起日志" : "看日志")}
+                </button>
+              ) : null}
             </div>
           </div>
           <div className="progress">
             <div className="bar" style={{ width: `${jobPercent(job)}%` }} />
           </div>
-          {expanded ? (
+          {authLoaded && !viewer && expanded ? (
             <div className="log">
               {(job.logs || []).length ? (
                 (job.logs || []).slice(-200).map((l, i) => (
@@ -226,42 +233,46 @@ export default function JobsView() {
         <Empty title={__t("当前没有任务")} hint={__t("扫描、整理、检测都会出现在这里。")} />
       )}
 
-      <h3 className="section-title">{__t("操作记录")}</h3>
-      {audit.error ? <p className="error">{__t(audit.error)}</p> : null}
-      {audit.data?.items?.length ? (
-        <table className="table audit">
-          <thead>
-            <tr>
-              <th>{__t("时间")}</th>
-              <th>{__t("动作")}</th>
-              <th>{__t("对象")}</th>
-              <th>{__t("结果")}</th>
-              <th>{__t("用户")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(audit.data.items || []).map((a, i) => (
-              <tr key={i}>
-                <td className="muted mono" data-label={__t("时间")}>{a.time}</td>
-                <td data-label={__t("动作")}>{__t(trAuditAction(a.action_code, a.action))}</td>
-                <td className="ellipsis" data-label={__t("对象")} title={a.target}>
-                  {a.target || a.detail || ""}
-                </td>
-                <td data-label={__t("结果")}>
-                  {String(a.status) === "200" || String(a.status) === "ok" || String(a.status) === "success" ? (
-                    <Badge kind="ok">{__t("成功")}</Badge>
-                  ) : (
-                    <Badge kind="bad">{a.status ?? "-"}</Badge>
-                  )}
-                </td>
-                <td className="muted" data-label={__t("用户")}>{a.user || ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p className="muted">{__t(audit.loading ? "正在读取…" : "还没有操作记录。")}</p>
-      )}
+      {authLoaded && !viewer ? (
+        <>
+          <h3 className="section-title">{__t("操作记录")}</h3>
+          {audit.error ? <p className="error">{__t(audit.error)}</p> : null}
+          {audit.data?.items?.length ? (
+            <table className="table audit">
+              <thead>
+                <tr>
+                  <th>{__t("时间")}</th>
+                  <th>{__t("动作")}</th>
+                  <th>{__t("对象")}</th>
+                  <th>{__t("结果")}</th>
+                  <th>{__t("用户")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(audit.data.items || []).map((a, i) => (
+                  <tr key={i}>
+                    <td className="muted mono" data-label={__t("时间")}>{a.time}</td>
+                    <td data-label={__t("动作")}>{__t(trAuditAction(a.action_code, a.action))}</td>
+                    <td className="ellipsis" data-label={__t("对象")} title={a.target}>
+                      {a.target || a.detail || ""}
+                    </td>
+                    <td data-label={__t("结果")}>
+                      {String(a.status) === "200" || String(a.status) === "ok" || String(a.status) === "success" ? (
+                        <Badge kind="ok">{__t("成功")}</Badge>
+                      ) : (
+                        <Badge kind="bad">{a.status ?? "-"}</Badge>
+                      )}
+                    </td>
+                    <td className="muted" data-label={__t("用户")}>{a.user || ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted">{__t(audit.loading ? "正在读取…" : "还没有操作记录。")}</p>
+          )}
+        </>
+      ) : null}
     </section>
   );
 }

@@ -137,7 +137,7 @@ func (s *Server) handleOrganizeStyle(w http.ResponseWriter, r *http.Request) {
 }
 
 // maskOrganizePreviewItems 返回只读访客脱敏后的副本：绝对路径换成文件名/目录名，
-// 规划结果本身照常可见。
+// 备注与受阻原因里的绝对路径一并脱敏；规划结果本身照常可见。
 func maskOrganizePreviewItems(r *http.Request, items []app.OrganizePreviewItem) []app.OrganizePreviewItem {
 	if !GatewayViewer(r) {
 		return items
@@ -145,9 +145,20 @@ func maskOrganizePreviewItems(r *http.Request, items []app.OrganizePreviewItem) 
 	out := make([]app.OrganizePreviewItem, len(items))
 	copy(out, items)
 	for i := range out {
-		out[i].Src = viewerPath(r, out[i].Src)
-		out[i].Dst = viewerPath(r, out[i].Dst)
-		out[i].Dir = viewerPath(r, out[i].Dir)
+		orig := items[i]
+		hints := []string{orig.Src, orig.Dst, orig.Dir}
+		out[i].Src = viewerPath(r, orig.Src)
+		out[i].Dst = viewerPath(r, orig.Dst)
+		out[i].Dir = viewerPath(r, orig.Dir)
+		out[i].Reason = maskViewerNoteText(r, orig.Reason, hints...)
+		out[i].DirHint = maskViewerNoteText(r, orig.DirHint, hints...)
+		out[i].Reused = maskViewerNoteText(r, orig.Reused, hints...)
+		if len(orig.Notes) > 0 {
+			out[i].Notes = make([]string, len(orig.Notes))
+			for j, note := range orig.Notes {
+				out[i].Notes[j] = maskViewerNoteText(r, note, hints...)
+			}
+		}
 	}
 	return out
 }
