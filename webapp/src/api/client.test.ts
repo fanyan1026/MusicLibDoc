@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { get } from "./client";
+import { setLang } from "../i18n/legacy";
+import { get, post } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -9,6 +10,7 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 afterEach(() => {
+  setLang("zh-CN");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -48,5 +50,23 @@ describe("GET retry policy", () => {
 
     await expect(get<{ ok: boolean }>("/api/tracks")).resolves.toEqual({ ok: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("API error localization", () => {
+  it("业务错误按 code + detail_code 映射到英文明细，不透出后端中文", async () => {
+    setLang("en");
+    const fetchMock = vi.fn(async () => jsonResponse(400, {
+      error: "歌词文件写入校验失败",
+      code: "lyrics_write_failed",
+      params: { detail: "校验失败", detail_code: "lrc_write_verify_failed", written: 12, read: 34 },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(post("/api/lrc/save", {})).rejects.toMatchObject({
+      status: 400,
+      code: "lyrics_write_failed",
+      message: "The lyrics file did not match after writing (wrote 12 bytes, read back 34).",
+    });
   });
 });
