@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -479,16 +478,9 @@ func ParseWecomResponse(body []byte) error {
 // 这里留 40 字节余量给结尾的省略号。
 const wecomTextMaxBytes = 2008
 
-// truncateUTF8Bytes 按字节截断但只切在 rune 边界上，超限时补省略号。
+// truncateUTF8Bytes 保留包内旧调用名，实际按 rune 边界截断由 core 统一实现。
 func truncateUTF8Bytes(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	cut := max
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + "…"
+	return core.TruncateUTF8Bytes(s, max)
 }
 
 func SendWecom(cfg Config, content string) error {

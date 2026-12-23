@@ -5,8 +5,27 @@ import (
 	"math"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
+
+func TestTruncateUTF8BytesStaysOnRuneBoundary(t *testing.T) {
+	if got := TruncateUTF8Bytes("short", 10); got != "short" {
+		t.Fatalf("未超限不应改动：%q", got)
+	}
+	long := strings.Repeat("中", 200)
+	got := TruncateUTF8Bytes(long, 100)
+	if !utf8.ValidString(got) || !strings.HasSuffix(got, "…") {
+		t.Fatalf("截断后应是合法 UTF-8 且带省略号：%q", got)
+	}
+	if len(got) > 103 {
+		t.Fatalf("截断结果超过 100 字节 + 省略号：%d", len(got))
+	}
+	if got := TruncateUTF8Bytes("abc", 0); got != "" {
+		t.Fatalf("max<=0 应返回空串：%q", got)
+	}
+}
 
 func TestVerifySongKeyDropsBracketSuffix(t *testing.T) {
 	cases := []struct{ title, want string }{

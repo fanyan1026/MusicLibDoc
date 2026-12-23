@@ -114,8 +114,10 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 			// 新建文件没有留底可还原。校验失败时文件已经写出来了，不能把
 			// 可能内容不对的半成品留在曲库目录里给下一次扫描当正式歌词。
 			if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+				// 文件并没有被删掉：tx_deleted 必须为 false，否则前端会按
+				// *_deleted 模板误报「已删除新建文件」，实际半成品还留在盘上。
 				return withTxResult(fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原；新建文件删除失败，请手工清理 %s）：%w（删除错误：%v）",
-					path, verr, rmErr), false, true)
+					path, verr, rmErr), false, false)
 			}
 			return withTxResult(fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原；已删除新建文件）：%w", verr), false, true)
 		}

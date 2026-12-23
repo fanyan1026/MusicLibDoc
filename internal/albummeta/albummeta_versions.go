@@ -146,8 +146,10 @@ func fetchVersionDetails(cfg Obj, top []versionCand) map[string]*AlbumDetail {
 			defer wg.Done()
 			defer store.RecoverLog("专辑版本详情", nil)
 			sem <- struct{}{}
+			// 用 defer 释放并发槽位：DetailCached 若 panic，RecoverLog 会吞掉
+			// 异常并让 goroutine 正常收尾，普通语句的 <-sem 将永远不会执行。
+			defer func() { <-sem }()
 			det := DetailCached(cfg, c.Source, c.ID)
-			<-sem
 			mu.Lock()
 			details[c.Source+"\x00"+c.ID] = det
 			mu.Unlock()

@@ -342,7 +342,7 @@ func (r *splitRun) render(tmp string, t Track, dur float64, audio, cover string)
 	}
 	msg := strings.TrimSpace(string(b))
 	if len(msg) > 400 {
-		msg = msg[:400]
+		msg = core.TruncateUTF8Bytes(msg, 400)
 	}
 	return fmt.Errorf("第 %d 轨转码失败：%v %s", t.No, err, msg)
 }

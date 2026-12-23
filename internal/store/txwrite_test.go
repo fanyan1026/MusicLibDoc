@@ -156,13 +156,20 @@ func TestTxWriteVerifyFailureReportsRemoveError(t *testing.T) {
 		if werr := os.WriteFile(filepath.Join(p, "held"), []byte("x"), 0o644); werr != nil {
 			return werr
 		}
-		return errors.New("校验失败")
+		return core.NewDetailError("lrc_write_verify_failed", errors.New("校验失败"), nil)
 	})
 	if err == nil || !strings.Contains(err.Error(), "新建文件删除失败") || !strings.Contains(err.Error(), p) {
 		t.Fatalf("删除半成品失败应如实报错并带路径，得到 %v", err)
 	}
 	if strings.Contains(err.Error(), "已删除新建文件") {
 		t.Fatalf("删除失败时不能声称已删除新建文件：%v", err)
+	}
+	de, ok := core.DetailErrorOf(err)
+	if !ok || de.Code != "lrc_write_verify_failed" {
+		t.Fatalf("删除失败时 detail_code 应退回基础码，得到 %#v", de)
+	}
+	if de.Params["tx_deleted"] != false || de.Params["tx_restored"] != false {
+		t.Fatalf("文件仍在盘上时 tx_deleted/tx_restored 都应为 false：%#v", de.Params)
 	}
 }
 

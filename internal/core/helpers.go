@@ -11,10 +11,27 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // songKeyBracketRe 匹配歌名里的括注，如 (Taylor's Version)。
 var songKeyBracketRe = regexp.MustCompile(`[（(\[【][^）)\]】]*[）)\]】]`)
+
+// TruncateUTF8Bytes 按字节上限截断字符串，但只在 UTF-8 rune 边界上切，
+// 避免把中文/emoji 切坏产生 U+FFFD；超限时补省略号。
+func TruncateUTF8Bytes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
 
 // VerifySongKey 去掉 (Taylor's Version) 这类括注再归一。
 // 归一规则见 NormKey，保持与历史曲库索引兼容。

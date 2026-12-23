@@ -93,7 +93,7 @@ func decodeAudioDuration(ffmpegPath, file string) (float64, error) {
 			msg = err.Error()
 		}
 		if len(msg) > 500 {
-			msg = msg[:500] + "…"
+			msg = core.TruncateUTF8Bytes(msg, 500)
 		}
 		return 0, fmt.Errorf("%s", msg)
 	}
@@ -210,7 +210,7 @@ func decodeFLACPCM(ffmpegPath, file string, bits, channels, rate int) (float64, 
 			msg = err.Error()
 		}
 		if len(msg) > 500 {
-			msg = msg[:500] + "…"
+			msg = core.TruncateUTF8Bytes(msg, 500)
 		}
 		return 0, "", fmt.Errorf("%s", msg)
 	}
