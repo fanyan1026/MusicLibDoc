@@ -62,7 +62,7 @@ chmod +x MusicLibDoc-linux-amd64
 
 ## 开发
 
-要求 Go 1.26.0+（以 `go.mod` 为准），前端另需 Node 22+。
+要求 Go 1.26.0+（以 `go.mod` 为准），前端另需 Node `^22.22.2 || ^24.15.0 || >=26.0.0`（jsdom 31.3.0 的下限；CI 使用 Node 24）。
 
 ```bash
 go test ./cmd/... ./internal/... -coverprofile=coverage.out

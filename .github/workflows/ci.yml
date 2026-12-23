@@ -148,7 +148,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
           cache-dependency-path: webapp/package-lock.json
 
@@ -157,9 +157,8 @@ jobs:
         working-directory: webapp
 
       - name: Test webapp
-        # views/settings/model.ts 的纯函数行为锁：toDraft 的默认值、buildPatch 的
-        # 分段过滤、只写字段空值不下发、mergeDirtyDraft 只留脏段。这些错了用户
-        # 看到的是「保存完值没了」，只有真点一遍设置页才发现。
+        # 纯函数/请求层测试（设置页 buildPatch、菜单定位、API 重试与 detail_code 文案）
+        # 加 jsdom 组件测试（JobBar 只读门控、候选保存失败载荷与 toast、设置页分段落盘与访客隐藏保存入口）。
         run: npm test
         working-directory: webapp
 
