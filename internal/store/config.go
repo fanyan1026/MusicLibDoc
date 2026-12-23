@@ -184,13 +184,30 @@ func SyncLogs() {
 }
 
 func Logf(level, msg string) {
+	logLine("", level, msg)
+}
+
+// LogfJob 写任务级运行日志，在级别后附带 [job:<id>]。
+// 任务 ID 由任务创建时生成，并发或重启后可以凭它把持久日志里的行归回具体任务；
+// jobID 为空时保持原来的日志行格式。
+func LogfJob(jobID, level, msg string) {
+	logLine(strings.TrimSpace(jobID), level, msg)
+}
+
+func logLine(jobID, level, msg string) {
 	// 级别统一成大写再比较：调用方写 "warn"/"error" 的几处曾因此不走立即刷盘，
 	// 进程被强杀时那几行留在缓冲里丢掉，日志页也按级别分不出来。
 	level = strings.ToUpper(strings.TrimSpace(level))
 	if level == "" {
 		level = "INFO"
 	}
-	line := fmt.Sprintf("[%s] [%s] %s\n", time.Now().Format("2006-01-02 15:04:05"), level, msg)
+	ts := time.Now().Format("2006-01-02 15:04:05")
+	var line string
+	if jobID != "" {
+		line = fmt.Sprintf("[%s] [%s] [job:%s] %s\n", ts, level, jobID, msg)
+	} else {
+		line = fmt.Sprintf("[%s] [%s] %s\n", ts, level, msg)
+	}
 	logMu.Lock()
 	defer logMu.Unlock()
 	logBuf.WriteString(line)

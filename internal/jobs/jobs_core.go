@@ -49,7 +49,7 @@ func (j *Job) logf(level, msg, code string, params model.NoteParams) {
 		j.Logs = j.Logs[len(j.Logs)-400:]
 	}
 	j.mu.Unlock()
-	Logf(strings.ToUpper(level), msg)
+	JobLogf(j.ID, strings.ToUpper(level), msg)
 }
 
 func (j *Job) GetStatus() string {
@@ -352,6 +352,12 @@ func (j *Job) snapshot(after int) model.JobSnapshot {
 // Logf 由 bootstrap 注入，jobs 包不直接依赖 main 的日志实现。
 var Logf = func(level, msg string) {}
 
+// JobLogf 负责把任务 ID 带进持久运行日志；bootstrap 注入 store.LogfJob。
+// 未注入时回退到 Logf，保持测试和独立调用方的旧钩子行为。
+var JobLogf = func(jobID, level, msg string) {
+	Logf(level, msg)
+}
+
 // JobState 是任务状态机的状态。Status 仍用 string 保存，避免改变 /api/jobs
 // 的 JSON 契约；所有内部迁移都必须经过 transitionLocked。
 type JobState string
@@ -396,7 +402,7 @@ func (j *Job) transitionLocked(to JobState, reason string) bool {
 		return true
 	}
 	if !canTransition(from, to) {
-		Logf("WARN", "Rejected job state transition "+string(from)+" -> "+string(to)+" ("+reason+")")
+		JobLogf(j.ID, "WARN", "Rejected job state transition "+string(from)+" -> "+string(to)+" ("+reason+")")
 		return false
 	}
 	j.Status = string(to)

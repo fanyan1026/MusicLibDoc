@@ -31,6 +31,7 @@ func init() {
 	httpapi.Logf = store.Logf
 	notify.Logf = store.Logf
 	jobs.Logf = store.Logf
+	jobs.JobLogf = store.LogfJob
 	scan.Logf = store.Logf
 	fix.Logf = store.Logf
 	scan.CloneObj = core.CloneObj
