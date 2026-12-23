@@ -1,6 +1,7 @@
 package intake
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -401,7 +402,11 @@ func TestAddSaveFailureMarksUnknown(t *testing.T) {
 	if err := os.WriteFile(dir, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	e, err := led.Add(Entry{Source: SourceAuto, Src: "s", Dst: "d", Status: StatusPlaced})
+	e, err := led.Add(Entry{
+		Source: SourceAuto, Src: "s", Dst: "d", Status: StatusPlaced,
+		Note:      "自动入库",
+		NoteParts: []NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
+	})
 	if err == nil {
 		t.Fatal("账本不可写时必须返回错误")
 	}
@@ -410,6 +415,13 @@ func TestAddSaveFailureMarksUnknown(t *testing.T) {
 	}
 	if got, ok := led.FindByID(e.ID); !ok || got.Status != StatusUnknown {
 		t.Fatalf("内存条目应降级为 unknown：%+v", got)
+	}
+	if len(e.NoteParts) != 2 || e.NoteParts[0].Code != "intake_note_auto" ||
+		e.NoteParts[1].Code != "intake_note_save_failed" || !strings.Contains(e.NoteParts[1].Text, "账本写盘失败") {
+		t.Fatalf("结构化备注应保留原片段并追加写盘失败原因：%+v", e.NoteParts)
+	}
+	if !strings.Contains(e.Note, "自动入库") || !strings.Contains(e.Note, "账本写盘失败") {
+		t.Fatalf("中文备注应保留原内容并追加失败原因：%q", e.Note)
 	}
 }
 
@@ -452,5 +464,147 @@ func TestRelocateCheckedPreservesPriorNotes(t *testing.T) {
 	}
 	if strings.Count(e.Note, "路径已更新") != 1 {
 		t.Fatalf("重复改路径不应累积旧路径说明：%q", e.Note)
+	}
+}
+
+// 旧账本里把覆盖作废写成 reverted 的记录，读入时应懒迁移为 superseded，
+// 真正用户撤销的 reverted 保持不变；后续保存落盘后再次打开仍正确。
+func TestLegacyVoidedRevertedEntriesLoadAsSuperseded(t *testing.T) {
+	dir := t.TempDir()
+	legacy := struct {
+		Entries []Entry `json:"entries"`
+	}{
+		Entries: []Entry{
+			{
+				ID: "voided", At: 100, Source: SourceAuto, Src: "inbox/old.flac", Dst: "lib/old.flac",
+				Status: StatusReverted, Note: "目标路径被新的入库覆盖，原记录作废（避免撤销搬错文件）",
+				NoteParts: []NotePart{{Text: "目标路径被新的入库覆盖，原记录作废（避免撤销搬错文件）", Code: noteCodeVoidOverwritten}},
+			},
+			{
+				ID: "user", At: 200, Source: SourceInbox, Src: "inbox/user.flac", Dst: "lib/user.flac",
+				Status: StatusReverted, Note: "已撤销",
+				NoteParts: []NotePart{{Text: "已撤销", Code: "intake_note_reverted"}},
+			},
+		},
+	}
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "intake.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := led.FindByID("voided"); !ok || e.Status != StatusSuperseded || e.At != 100 {
+		t.Fatalf("旧版作废记录应迁移为 superseded 且保留时间：%+v", e)
+	}
+	if e, ok := led.FindByID("user"); !ok || e.Status != StatusReverted {
+		t.Fatalf("用户撤销记录不应被迁移：%+v", e)
+	}
+	if _, err := led.Add(Entry{Source: SourceManual, Src: "new", Dst: "new", Status: StatusPlaced}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := reopened.FindByID("voided"); !ok || e.Status != StatusSuperseded {
+		t.Fatalf("迁移结果应在下次保存后落盘：%+v", e)
+	}
+}
+
+// 业务备注正文里本来就有「路径已更新：」时不能被截断；只有末尾追加的
+// 路径说明才应被替换。
+func TestRelocatePreservesBusinessNoteContainingPhrase(t *testing.T) {
+	led, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPath := filepath.Join("music", "旧目录", "a.flac")
+	newPath := filepath.Join("music", "新目录", "a.flac")
+	original := "说明路径已更新：请复查"
+	first, err := led.Add(Entry{Source: SourceManual, Src: oldPath, Dst: oldPath, Status: StatusPlaced, Note: original})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hit, err := led.RelocateChecked(oldPath, newPath); !hit || err != nil {
+		t.Fatalf("改路径失败：%v %v", hit, err)
+	}
+	e, ok := led.FindByID(first.ID)
+	if !ok {
+		t.Fatal("记录丢失")
+	}
+	if !strings.Contains(e.Note, original) || !strings.HasSuffix(e.Note, "路径已更新：a.flac") {
+		t.Fatalf("业务备注正文不应被当作旧路径说明截断：%q", e.Note)
+	}
+}
+
+// 文件名包含中文分号时，多次改路径也不能让旧路径说明累积。
+func TestRelocateWithSemicolonNameDoesNotAccumulate(t *testing.T) {
+	led, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstPath := filepath.Join("music", "旧目录", "a；b.flac")
+	secondPath := filepath.Join("music", "中目录", "a；b.flac")
+	lastPath := filepath.Join("music", "新目录", "a；b.flac")
+	first, err := led.Add(Entry{
+		Source: SourceManual, Src: firstPath, Dst: firstPath, Status: StatusPlaced,
+		Note: "手动入库", NoteParts: []NotePart{{Text: "手动入库", Code: "intake_note_manual"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hit, err := led.RelocateChecked(firstPath, secondPath); !hit || err != nil {
+		t.Fatalf("第一次改路径失败：%v %v", hit, err)
+	}
+	e, ok := led.FindByID(first.ID)
+	if !ok {
+		t.Fatal("记录丢失")
+	}
+	if want := "手动入库；路径已更新：a；b.flac"; e.Note != want {
+		t.Fatalf("第一次改路径备注错误：%q，应为 %q", e.Note, want)
+	}
+	if hit, err := led.RelocateChecked(secondPath, lastPath); !hit || err != nil {
+		t.Fatalf("第二次改路径失败：%v %v", hit, err)
+	}
+	e, ok = led.FindByID(first.ID)
+	if !ok {
+		t.Fatal("记录丢失")
+	}
+	if want := "手动入库；路径已更新：a；b.flac"; e.Note != want {
+		t.Fatalf("重复改路径不应累积旧路径说明：%q，应为 %q", e.Note, want)
+	}
+	if len(e.NoteParts) != 2 || e.NoteParts[0].Code != "intake_note_manual" ||
+		e.NoteParts[1].Code != "intake_note_relocated" || e.NoteParts[1].Params["name"] != "a；b.flac" {
+		t.Fatalf("结构化备注应只保留最新一条路径说明：%+v", e.NoteParts)
+	}
+}
+
+// 旧账本没有结构化备注片段时，按旧目标主文件名精确裁剪末尾路径段。
+func TestRelocateLegacySemicolonSuffixWithoutParts(t *testing.T) {
+	led, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPath := filepath.Join("music", "旧目录", "a；b.flac")
+	newPath := filepath.Join("music", "新目录", "a；b.flac")
+	note := relocatedNotePrefix + filepath.Base(oldPath)
+	first, err := led.Add(Entry{Source: SourceManual, Src: oldPath, Dst: oldPath, Status: StatusPlaced, Note: note})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hit, err := led.RelocateChecked(oldPath, newPath); !hit || err != nil {
+		t.Fatalf("改路径失败：%v %v", hit, err)
+	}
+	e, ok := led.FindByID(first.ID)
+	if !ok {
+		t.Fatal("记录丢失")
+	}
+	if e.Note != relocatedNotePrefix+"a；b.flac" {
+		t.Fatalf("旧备注里的路径段应按旧文件名精确替换：%q", e.Note)
 	}
 }

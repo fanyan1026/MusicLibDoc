@@ -77,21 +77,23 @@ type Item struct {
 	// ReusedDir 非空表示目标目录复用了库里已有的同名专辑目录（只差年份写法）。
 	// 这时不会新建兄弟目录，同一张专辑不会被拆成两个。
 	ReusedDir string
-	// Blocked 表示路径依赖了「未知艺人 / 未知专辑 / 未知标题」这类兜底值。
-	// 这种路径落进库里只会多出垃圾目录，所以执行阶段一律不落库，先让用户补标签。
-	// 缺音轨号、缺年份、分类未命中都不算 blocked：路径仍然是确定的。
-	Blocked     bool
-	Notes       []string
-	Quality     int
-	Reason      string // 冲突的可读原因
-	Title       string
-	Artist      string
-	AlbumArtist string
-	Album       string
-	Track       string
-	Disc        string
-	Year        string
-	Category    string
+	// Blocked 表示该路径当前不能落库：要么依赖了「未知艺人 / 未知专辑 / 未知标题」
+	// 这类兜底值，要么目标状态无法确认。缺音轨号、缺年份、分类未命中都不算
+	// blocked：路径仍然是确定的。
+	Blocked bool
+	Notes   []string
+	Quality int
+	Reason  string // 冲突的可读原因
+	// conflictCode 是冲突的子原因码，供执行阶段稳定识别；不要用 Reason 文案做判断。
+	conflictCode string
+	Title        string
+	Artist       string
+	AlbumArtist  string
+	Album        string
+	Track        string
+	Disc         string
+	Year         string
+	Category     string
 	// Lyric / Cover 是随行文件（同名 .lrc、专辑封面图）的源路径。
 	// 空表示没有。落位时一起复制，但不参与路径计算。
 	Lyric    string
@@ -295,22 +297,48 @@ func pathVars(b *planBuilder) map[string]string {
 	}
 }
 
-// judge 判定冲突：目标已存在按音质决定覆盖；用了兜底值又不撞名标 unknown。
+const (
+	// probeTargetDir 表示目标路径已被同名目录占用，任何覆盖策略都不能替换。
+	probeTargetDir = -1
+	// probeTargetUnknown 表示 stat 目标时遇到权限/IO 错误，无法确认是否存在。
+	probeTargetUnknown = -2
+	// conflictCodeTargetStatUnknown 是目标状态无法确认的稳定原因码。
+	conflictCodeTargetStatUnknown = "target_stat_unknown"
+	// targetUnknownReason 用于预览展示与执行说明，不参与业务判断。
+	targetUnknownReason = "无法确认目标路径是否存在（请检查目录读取权限）"
+)
+
+// applyProbeOutcome 把 probe 的存在/质量结果落到 Item 上；PlanFile 与
+// reuseAlbumDir 换目录后的复核共用，保证两处冲突语义一致。
+func applyProbeOutcome(it *Item, tq int, overwrite string) {
+	it.conflictCode = ""
+	switch tq {
+	case probeTargetDir:
+		it.Conflict = "exists"
+		it.TargetQuality = 0
+		it.Reason = "目标路径已被同名目录占用"
+		it.Verdict = "skip"
+	case probeTargetUnknown:
+		it.Conflict = "unknown"
+		it.Blocked = true
+		it.conflictCode = conflictCodeTargetStatUnknown
+		it.TargetQuality = 0
+		it.Reason = targetUnknownReason
+		it.Verdict = ""
+	default:
+		it.Conflict = "exists"
+		it.TargetQuality = tq
+		it.Reason = "目标已存在同名文件"
+		it.Verdict = decideOverwrite(overwrite, it.Quality, tq)
+	}
+}
+
+// judge 判定冲突：目标已存在按音质决定覆盖；目标状态无法确认或用了兜底值标 unknown。
 func (b *planBuilder) judge(probe Probe) {
 	it := &b.it
 	if probe != nil {
 		if existed, tq := probe(it.Dst); existed {
-			it.Conflict = "exists"
-			if tq < 0 {
-				// 目标路径被同名目录占用，任何覆盖策略都不能替换目录。
-				it.TargetQuality = 0
-				it.Reason = "目标路径已被同名目录占用"
-				it.Verdict = "skip"
-			} else {
-				it.TargetQuality = tq
-				it.Reason = "目标已存在同名文件"
-				it.Verdict = decideOverwrite(b.r.Overwrite, it.Quality, tq)
-			}
+			applyProbeOutcome(it, tq, b.r.Overwrite)
 		}
 	}
 	// 只有真不确定的才挡；「标签无音轨号」「取自目录名」这类是信息，不是障碍。

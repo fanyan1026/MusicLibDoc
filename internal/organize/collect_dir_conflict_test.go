@@ -64,3 +64,36 @@ func TestReuseAlbumDirTreatsOccupiedTargetDirectoryAsConflict(t *testing.T) {
 		t.Fatalf("复用目录后目标被同名目录占用应判 exists+skip：%+v", it)
 	}
 }
+
+// 目标 stat 返回权限/IO 等非「不存在」错误时，不能当成无冲突：规划阶段标为
+// unknown（预览计入需确认），执行阶段跳过并说明无法确认目标状态。
+func TestProbeStatErrorAndUnknownOutcome(t *testing.T) {
+	if existed, q := probeStatError(os.ErrNotExist); existed || q != 0 {
+		t.Fatalf("目标不存在应视为无冲突：existed=%v q=%d", existed, q)
+	}
+	if existed, q := probeStatError(&os.PathError{Op: "stat", Path: "x", Err: os.ErrPermission}); !existed || q != probeTargetUnknown {
+		t.Fatalf("权限错误应视为无法确认目标：existed=%v q=%d", existed, q)
+	}
+	b := &planBuilder{
+		it: Item{Dst: filepath.Join(t.TempDir(), "x.wav"), Quality: 100},
+		r:  Rule{Overwrite: "always"},
+	}
+	b.judge(func(string) (bool, int) { return true, probeTargetUnknown })
+	if b.it.Conflict != "unknown" || b.it.Verdict != "" || b.it.Reason != targetUnknownReason ||
+		!b.it.Blocked || b.it.conflictCode != conflictCodeTargetStatUnknown {
+		t.Fatalf("无法确认目标时应标 unknown+blocked 且不可覆盖：%+v", b.it)
+	}
+	if sum := Summarize([]Item{b.it}); sum.Uncertain != 1 || sum.Ready != 0 || sum.Conflicts != 0 {
+		t.Fatalf("预览应计入需确认而不是可入库/冲突：%+v", sum)
+	}
+	// 执行阶段按原因码识别，不依赖可读文案；未来改文案不会退化成通用标签缺失提示。
+	renamed := b.it
+	renamed.Reason = "自定义说明：无法确认目标"
+	out := ExecuteItem(renamed, ExecOptions{Overwrite: true})
+	if out.Status != ExecSkipped || len(out.Notes) != 1 || out.Notes[0].Code != "organize_target_stat_failed" {
+		t.Fatalf("执行应按原因码跳过并说明无法确认目标：%+v", out)
+	}
+	if !strings.Contains(out.Note, "自定义说明") {
+		t.Fatalf("执行说明应沿用条目的原因文案：%q", out.Note)
+	}
+}

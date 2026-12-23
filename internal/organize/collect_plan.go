@@ -5,6 +5,8 @@ package organize
 // 与 execute.go 的落位阶段分开：预览和任务共用这一份规划结果。
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -143,18 +145,27 @@ func (c *collectRun) probe(dst string) (bool, int) {
 	}
 	st, err := os.Stat(dst)
 	if err != nil {
-		return false, 0
+		return probeStatError(err)
 	}
 	if st.IsDir() {
 		// 目标同名路径是目录：执行时 checkTarget 会报 organize_target_is_dir，
 		// 规划阶段必须同样视为不可覆盖的冲突，不能预览显示可入库。
-		return true, -1
+		return true, probeTargetDir
 	}
 	target, err := media.ReadAudio(dst) // #nosec G304 -- dst 由规划器在音乐库根目录下拼出
 	if err != nil {
 		return true, 0
 	}
 	return true, QualityScore(target)
+}
+
+// probeStatError 区分「目标不存在」和「无法确认目标状态」：权限/IO 错误不能
+// 当成不存在放行，否则预览显示可入库、执行却报 organize_target_stat_failed。
+func probeStatError(err error) (bool, int) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, 0
+	}
+	return true, probeTargetUnknown
 }
 
 // planOne 规划一首：读标签（失败退回文件名）→ 算目标 → 随行文件 → 复用目录
@@ -209,20 +220,8 @@ func (c *collectRun) reuseAlbumDir(it *Item) {
 		it.Reason = "同一批里有两首文件算出同一个目标"
 		return
 	}
-	if st, statErr := os.Stat(it.Dst); statErr == nil {
-		it.Conflict = "exists"
-		if st.IsDir() {
-			// 与 probe 的目录冲突判定保持一致：执行阶段会报 organize_target_is_dir，
-			// 预览不能把它显示成可入库（即使覆盖策略是 always）。
-			it.Reason = "目标路径已被同名目录占用"
-			it.Verdict = "skip"
-			return
-		}
-		it.Reason = "目标已存在同名文件"
-		if target, rErr := media.ReadAudio(it.Dst); rErr == nil {
-			it.TargetQuality = QualityScore(target)
-		}
-		it.Verdict = decideOverwrite(c.res.Rule.Overwrite, it.Quality, it.TargetQuality)
+	if existed, tq := c.probe(it.Dst); existed {
+		applyProbeOutcome(it, tq, c.res.Rule.Overwrite)
 	}
 }
 

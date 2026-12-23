@@ -208,6 +208,9 @@ func (r *execRun) checkPlan() bool {
 		if r.it.Conflict == "exists" && r.it.Verdict == "replace" && r.opt.Overwrite {
 			return true
 		}
+		if r.it.Conflict == "unknown" && r.it.conflictCode == conflictCodeTargetStatUnknown {
+			return r.skip("organize_target_stat_failed", r.it.Reason+"，未落位", model.NoteParams{"detail": r.it.Reason})
+		}
 		return r.skip("organize_conflict_"+r.it.Conflict, conflictNote(r.it.Conflict), nil)
 	}
 	if r.it.Src == "" || r.it.Dst == "" || r.it.DstDir == "" {

@@ -171,7 +171,36 @@ func (l *Ledger) load() error {
 		return nil
 	}
 	l.entries = doc.Entries
+	// 旧版本把「被覆盖作废」也写成 reverted；读入时懒迁移为 superseded，
+	// 保留原 At 供自动入库抑制判断。不在这里写盘，避免只读打开也改文件。
+	migrateVoidedStatuses(l.entries)
 	return nil
+}
+
+const noteCodeVoidOverwritten = "intake_note_void_overwritten"
+
+// migrateVoidedStatuses 把旧账本里带作废备注码的 reverted 记录迁到 superseded。
+func migrateVoidedStatuses(entries []Entry) int {
+	n := 0
+	for i := range entries {
+		e := &entries[i]
+		if e.Status != StatusReverted {
+			continue
+		}
+		hasCode := false
+		for _, p := range e.NoteParts {
+			if p.Code == noteCodeVoidOverwritten {
+				hasCode = true
+				break
+			}
+		}
+		if !hasCode {
+			continue
+		}
+		e.Status = StatusSuperseded
+		n++
+	}
+	return n
 }
 
 // saveLocked 调用方必须已持锁。
@@ -290,9 +319,14 @@ func (l *Ledger) Add(e Entry) (Entry, error) {
 }
 
 // markSaveFailed 把写盘失败的记录降级为「结果不明」并保留原因。
+// 结构化备注也同步追加，避免界面按 NoteParts 本地化时把失败原因藏掉。
 func markSaveFailed(e *Entry, err error) {
+	msg := "账本写盘失败：" + err.Error()
 	e.Status = StatusUnknown
-	e.Note = appendNote(e.Note, "账本写盘失败："+err.Error())
+	e.Note = appendNote(e.Note, msg)
+	e.NoteParts = append(e.NoteParts, NotePart{
+		Text: msg, Code: "intake_note_save_failed", Params: model.NoteParams{"detail": err.Error()},
+	})
 }
 
 // UpdateChecked 把账本落盘错误一并返回。
@@ -392,18 +426,75 @@ func appendNote(prev, add string) string {
 	return prev + "；" + add
 }
 
+// stripRelocatedFromParts 用上次的结构化路径片段还原业务备注，避免靠分隔符猜边界。
+func stripRelocatedFromParts(note string, oldParts []NotePart) (string, bool) {
+	base := strings.TrimSpace(note)
+	stripped := false
+	for i := len(oldParts) - 1; i >= 0; i-- {
+		p := oldParts[i]
+		if p.Code != "intake_note_relocated" {
+			break
+		}
+		text := strings.TrimSpace(p.Text)
+		if text == "" {
+			continue
+		}
+		if base == text {
+			base = ""
+			stripped = true
+			continue
+		}
+		suffix := "；" + text
+		if strings.HasSuffix(base, suffix) {
+			base = strings.TrimRight(strings.TrimSpace(strings.TrimSuffix(base, suffix)), "；")
+			stripped = true
+			continue
+		}
+		return "", false
+	}
+	return base, stripped
+}
+
+// stripRelocatedSuffix 只移除末尾的「；路径已更新：...」段。优先按旧目标主文件名
+// 精确匹配（文件名里可以包含「；」），否则退回旧版宽松解析。
+func stripRelocatedSuffix(note, oldBase string) string {
+	note = strings.TrimSpace(note)
+	if oldBase != "" {
+		oldNote := relocatedNotePrefix + oldBase
+		if note == oldNote {
+			return ""
+		}
+		suffix := "；" + oldNote
+		if strings.HasSuffix(note, suffix) {
+			return strings.TrimRight(strings.TrimSpace(strings.TrimSuffix(note, suffix)), "；")
+		}
+	}
+	if strings.HasPrefix(note, relocatedNotePrefix) && !strings.Contains(note, "；") {
+		return ""
+	}
+	sep := "；" + relocatedNotePrefix
+	i := strings.LastIndex(note, sep)
+	if i < 0 {
+		return note
+	}
+	if strings.Contains(note[i+len(sep):], "；") {
+		return note
+	}
+	return strings.TrimRight(strings.TrimSpace(note[:i]), "；")
+}
+
 // relocatedNote 更新「路径已更新」备注，同时保留此前的业务备注与结构化片段；
 // 多次改路径只保留最新一条路径说明，避免备注无限增长。
-func relocatedNote(oldNote string, oldParts []NotePart, note, baseName string) (string, []NotePart) {
+func relocatedNote(oldNote string, oldParts []NotePart, oldBase, note, baseName string) (string, []NotePart) {
 	parts := make([]NotePart, 0, len(oldParts)+1)
 	for _, p := range oldParts {
 		if p.Code != "intake_note_relocated" {
 			parts = append(parts, p)
 		}
 	}
-	base := oldNote
-	if i := strings.Index(base, relocatedNotePrefix); i >= 0 {
-		base = strings.TrimRight(strings.TrimSpace(base[:i]), "；")
+	base, ok := stripRelocatedFromParts(oldNote, oldParts)
+	if !ok {
+		base = stripRelocatedSuffix(oldNote, oldBase)
 	}
 	if len(parts) == 0 && base != "" {
 		parts = append(parts, NotePart{Text: base})
@@ -427,6 +518,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	// 同一条 Dst 可能有多个存活记录（重复入库/手工补录）：必须整组改完再落盘，
 	// 只改第一条会让剩下的记录继续指向已经不存在的旧路径。
 	hit := false
+	oldBase := filepath.Base(oldPath)
 	note := relocatedNotePrefix + filepath.Base(newPath)
 	for i := range l.entries {
 		e := &l.entries[i]
@@ -437,7 +529,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 			continue
 		}
 		e.Dst = newPath
-		e.Note, e.NoteParts = relocatedNote(e.Note, e.NoteParts, note, filepath.Base(newPath))
+		e.Note, e.NoteParts = relocatedNote(e.Note, e.NoteParts, oldBase, note, filepath.Base(newPath))
 		hit = true
 	}
 	if !hit {
@@ -498,7 +590,7 @@ func (l *Ledger) VoidOverwritten(dst, keepID string) (int, error) {
 		}
 		e.Status = StatusSuperseded
 		e.Note = note
-		e.NoteParts = []NotePart{{Text: note, Code: "intake_note_void_overwritten"}}
+		e.NoteParts = []NotePart{{Text: note, Code: noteCodeVoidOverwritten}}
 		n++
 	}
 	if n == 0 {

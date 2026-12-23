@@ -539,7 +539,7 @@ func TestAutoIngestOverwriteSupersededSourceNotReplayed(t *testing.T) {
 		Src: srcOld, DstDir: dstDir, Dst: dst, DstName: "same.wav",
 		Conflict: "exists", Verdict: "replace",
 	}
-	if oldItem.Src == "" || !autoIngestWasReverted(srcOld, next.superseded) {
+	if _, ok := next.superseded[filepath.Clean(srcOld)]; !ok {
 		t.Fatalf("作废旧源应进入抑制集合：%v", next.superseded)
 	}
 	if next.accept(oldItem) || next.skipped != 1 {

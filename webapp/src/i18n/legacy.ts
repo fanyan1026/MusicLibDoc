@@ -525,6 +525,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@organize/intake_note_checked": "Already imported.",
     "@organize/intake_note_ignored": "Manually ignored: no longer tracking this record.",
     "@organize/intake_note_void_overwritten": "The target path was overwritten by a new import; the old record was voided (so undo will not move the wrong file).",
+    "@organize/intake_note_save_failed": "Failed to record this placement in the intake ledger: {detail}",
     "@organize/intake_note_relocated": "Path updated: {name}",
     "@organize/intake_note_repathed": "Path changed: {name}",
     "@organize/intake_undo_returned": "Undone; the file was returned to {name}.",
