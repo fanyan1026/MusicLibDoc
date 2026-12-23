@@ -39,6 +39,22 @@ func TestMaskPathTokensHidesAbsolutePaths(t *testing.T) {
 	}
 }
 
+func TestMaskPathTokensHandlesSpacesURLsAndUNC(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"/vol1/1000/My Music/Album/01.flac 读取失败", "…/01.flac 读取失败"},
+		{"目录 /vol1/1000/My Music/My Song.flac，歌词不一致", "目录 …/My Song.flac，歌词不一致"},
+		{`C:\Music\My Album\cover.jpg 太大`, "…/cover.jpg 太大"},
+		{`\\nas\share\My Music\Album\01.flac`, "…/01.flac"},
+		{"见/vol1/My Music/a.flac 与 /vol1/Other Album/b.flac 两处", "见…/a.flac 与 …/b.flac 两处"},
+		{"参考 https://example.com/vol1/1000/MyMusic/a.flac 保持原样", "参考 https://example.com/vol1/1000/MyMusic/a.flac 保持原样"},
+	}
+	for _, c := range cases {
+		if got := maskPathTokens(c.in); got != c.want {
+			t.Fatalf("maskPathTokens(%q) = %q，期望 %q", c.in, got, c.want)
+		}
+	}
+}
+
 func TestTrackForViewerMasksIssueDetails(t *testing.T) {
 	track := map[string]any{
 		"name": "夜曲",
@@ -108,6 +124,7 @@ func TestTrackForViewerMasksVerifyAndComparePaths(t *testing.T) {
 			"extra": map[string]any{
 				"target_lrc": "/data/music/a/01.lrc",
 				"nested":     []any{map[string]any{"backup": `C:\Music\a\01.flac`}},
+				"spaced":     "/vol1/1000/My Music/Album/01.lrc",
 			},
 		},
 		"compare": map[string]any{
@@ -122,7 +139,7 @@ func TestTrackForViewerMasksVerifyAndComparePaths(t *testing.T) {
 		t.Fatalf("序列化视图失败：%v", err)
 	}
 	text := string(b)
-	if strings.Contains(text, "/data/music") || strings.Contains(text, `C:\\Music`) {
+	if strings.Contains(text, "/data/music") || strings.Contains(text, `C:\\Music`) || strings.Contains(text, "My Music") {
 		t.Fatalf("verify/compare 里的绝对路径没被脱敏：%s", text)
 	}
 	if !strings.Contains(text, "01.lrc") || !strings.Contains(text, "01.flac") {

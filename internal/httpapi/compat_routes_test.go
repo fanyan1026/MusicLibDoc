@@ -73,9 +73,12 @@ func TestTrackOneViewerMasksVerifyComparePaths(t *testing.T) {
 		"verify": map[string]any{
 			"status": "warn",
 			"detail": "核对 /vol1/1000/music/a/01.lrc 不一致",
-			"extra":  map[string]any{"target_lrc": "/vol1/1000/music/a/01.lrc"},
+			"extra": map[string]any{
+				"target_lrc": "/vol1/1000/music/a/01.lrc",
+				"spaced":     "/vol1/1000/My Music/Album/02.flac",
+			},
 		},
-		"compare": map[string]any{"verdict": "diff", "detail": "比对 /vol1/1000/music/a/01.flac 不一致"},
+		"compare": map[string]any{"verdict": "diff", "detail": "比对 /vol1/1000/My Music/Album/01.flac 不一致"},
 	}}, nil); err != nil {
 		t.Fatalf("造曲库失败：%v", err)
 	}
@@ -91,10 +94,10 @@ func TestTrackOneViewerMasksVerifyComparePaths(t *testing.T) {
 	if viewer.Code != http.StatusOK {
 		t.Fatalf("访客查询单曲应 200，实际 %d：%s", viewer.Code, viewer.Body.String())
 	}
-	if strings.Contains(viewer.Body.String(), "/vol1/1000") {
+	if strings.Contains(viewer.Body.String(), "/vol1/1000") || strings.Contains(viewer.Body.String(), "My Music") {
 		t.Fatalf("访客响应不应通过 verify/compare 泄露绝对路径：%s", viewer.Body.String())
 	}
-	if !strings.Contains(viewer.Body.String(), "01.lrc") {
+	if !strings.Contains(viewer.Body.String(), "01.lrc") || !strings.Contains(viewer.Body.String(), "02.flac") {
 		t.Fatalf("访客响应应保留脱敏后的文件名：%s", viewer.Body.String())
 	}
 }

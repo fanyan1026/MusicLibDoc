@@ -126,3 +126,42 @@ func TestTrackVerifyNewRoundTripKeepsInt64At(t *testing.T) {
 		t.Fatalf("verify.at 往返丢失：%#v", got.Verify)
 	}
 }
+
+func TestTrackFromObjDropsInvalidVerifyValues(t *testing.T) {
+	cases := []map[string]any{
+		{"id": "t1", "verify": nil},
+		{"id": "t1", "verify": "bad"},
+		{"id": "t1", "verify": []any{map[string]any{"status": "ok"}}},
+	}
+	for _, raw := range cases {
+		tr := TrackFromObj(raw)
+		if tr.Verify != nil {
+			t.Fatalf("非法 verify 不应解析成结构体：%#v", tr.Verify)
+		}
+		obj := tr.Obj()
+		if _, has := obj["verify"]; has {
+			t.Fatalf("非法 verify 不应透传到 Obj()：%#v", obj)
+		}
+		out, err := json.Marshal(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal(out, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if _, has := decoded["verify"]; has {
+			t.Fatalf("非法 verify 不应出现在 JSON：%s", out)
+		}
+	}
+	var direct Track
+	if err := json.Unmarshal([]byte(`{"id":"t1","verify":null}`), &direct); err != nil {
+		t.Fatal(err)
+	}
+	if direct.Verify != nil {
+		t.Fatalf("verify:null 反序列化应归一为 nil：%#v", direct.Verify)
+	}
+	if _, has := direct.Obj()["verify"]; has {
+		t.Fatalf("verify:null 不应保留在 raw：%#v", direct.Obj())
+	}
+}

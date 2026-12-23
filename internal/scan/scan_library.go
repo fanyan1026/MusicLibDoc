@@ -450,7 +450,7 @@ func (r *ScanResult) FlushEmbeddedCovers() {
 	failed, failedPaths := flushEmbeddedCoverWork(&r.coverSession.work, r.coverSession.pin)
 	tracks := model.TracksToObj(r.Tracks)
 	if dropped := DropFailedEmbeddedCovers(tracks, failedPaths); dropped > 0 {
-		Logf("WARN", "Removed "+strconv.Itoa(dropped)+" tracks pointing to missing cover-cache entries")
+		Logf("WARN", "Cleared embedded cover fields on "+strconv.Itoa(dropped)+" tracks whose saved cover failed")
 		r.Tracks = model.TracksFromObj(tracks)
 	}
 	if failed > 0 {

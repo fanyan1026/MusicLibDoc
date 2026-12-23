@@ -164,6 +164,10 @@ func TrackFromObj(o map[string]any) Track {
 					// 否则 Obj() 会把 raw 里的空对象原样吐给 API。
 					delete(t.raw, "verify")
 				}
+			} else {
+				// verify:null / 字符串 / 数组同样不是有效核对结论；不能让 raw
+				// 把非法值透传到 /api/track，保持与 MarshalJSON omitempty 一致。
+				delete(t.raw, "verify")
 			}
 		case "issues":
 			t.Issues = issuesFromAny(v)

@@ -48,6 +48,9 @@ var DownloadJobBusy atomic.Bool
 // 操作，串行化只损失几乎用不到的并行吞吐，换来确定的执行语义与一半的 IO 峰值。
 var FixJobBusy atomic.Bool
 
+// scanRunBeforeCommitHook 仅供测试在扫描写库前注入并发写入；生产保持 nil。
+var scanRunBeforeCommitHook func()
+
 func (m *Manager) StartScan(full bool, title string, bi string) *Job {
 	return m.startScanWithHook(full, title, bi, nil)
 }
@@ -141,6 +144,9 @@ func (r *scanRun) execute(releaseSlot func()) {
 	if !r.prepareDirs() {
 		return
 	}
+	// 快照必须保留到 commitDB 完成：合并要基于写锁内的实时曲库，同时在
+	// 早期返回路径也要释放这份深拷贝。
+	defer r.dropScanSnapshot()
 	r.scan()
 	defer r.res.ReleaseEmbeddedCovers()
 	if !r.guardResult() {
@@ -154,7 +160,9 @@ func (r *scanRun) execute(releaseSlot func()) {
 	r.carryAutoState()
 	recomputeScanStats(r.res.Stats, r.tracks)
 	r.buildDB()
-	r.dropScanSnapshot()
+	if scanRunBeforeCommitHook != nil {
+		scanRunBeforeCommitHook()
+	}
 	if !r.commitDB() {
 		return
 	}
@@ -321,7 +329,7 @@ func (r *scanRun) preserveSkipped() {
 // carryAutoState 跨扫描保留自动刮削基线：scan.ScanLibrary 每次重建曲目对象，
 // 不搬这几个字段的话每次扫描都会把整库当成“新增”重新处理。
 func (r *scanRun) carryAutoState() {
-	r.tracks = carryAutoStateTracks(r.tracks, r.prevTracks, r.res.AliasCarried)
+	r.tracks = carryAutoStateTracks(r.tracks, r.prevTracks, r.res.AliasCarried, r.res.ChangedIDs)
 }
 
 // buildDB 拼出新库：曲目、统计（含新增/删除计数）、孤儿歌词与专辑元数据。
@@ -369,9 +377,9 @@ func (r *scanRun) buildDB() {
 	r.removed = removed
 }
 
-// dropScanSnapshot 在写库前放掉扫描启动快照。合并、空扫描保护、保留旧记录与
-// 统计都要用它，而 buildDB 之后已没有任何地方再读：写库时还留着一份旧曲库的
-// 深拷贝，只会把「扫描结果 + 旧曲库」两份同时压在内存里，抬高峰值。
+// dropScanSnapshot 在扫描收尾阶段放掉启动快照。空扫描保护、保留旧记录、
+// 自动状态继承都依赖 prevTracks；提交写库期间锁内合并改用实时曲库，因此
+// 在 execute 里用 defer 确保成功与提前返回路径都会释放这份深拷贝。
 func (r *scanRun) dropScanSnapshot() {
 	r.snap = nil
 	r.prevTracks = nil
@@ -393,15 +401,20 @@ func (r *scanRun) commitDB() bool {
 		r.j.SetStatus("cancelled")
 		return false
 	}
-	replace := store.ReplaceDBWithTrackModels
+	replace := store.ReplaceDBWithTrackModelsMerging
 	if r.full {
 		// 只有用户显式点击完整扫描可以解除损坏保护；全自动即使 full 也不走此入口。
-		replace = store.ReplaceDBWithTrackModelsForFullScan
+		replace = store.ReplaceDBWithTrackModelsMergingForFullScan
 	}
 	// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
 	r.res.FlushEmbeddedCovers()
-	merged := mergeScanWithCurrentFiles(r.prevTracks, r.tracks, r.started, mergeFiles, r.res.ChangedIDs)
-	if err := replace(r.db, merged, r.res.ChangedIDs, func(cur, next *model.Library, ch *store.Change) {
+	// 合并必须在写锁内面对实时曲库：r.prevTracks 是扫描启动时的旧快照，
+	// 扫描期间通过接口写入的人工标记、核对结论或改名记录只存在于当前库。
+	// 此前在锁外拿 r.prevTracks 合并（再叠加收尾提前清空快照）会把并发修改丢掉。
+	scanTracks := r.tracks
+	if err := replace(r.db, scanTracks, r.res.ChangedIDs, func(cur, _ *model.Library) []model.Track {
+		return mergeScanWithCurrentFiles(cur.TrackList(), scanTracks, r.started, mergeFiles, r.res.ChangedIDs)
+	}, func(cur, next *model.Library, ch *store.Change) {
 		changeScanAlbums(cur, next, ch)
 		changeScanMeta(cur, next, ch)
 	}); err != nil {

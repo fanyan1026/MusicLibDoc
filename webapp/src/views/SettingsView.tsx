@@ -28,7 +28,10 @@ import { SectionSkin } from "./settings/SectionSkin";
 
 export default function SettingsView() {
   // 只读访客：不展示任何保存/改密/退出/触发维护任务的入口，后端仍兜底拦截。
+  // 首次 /api/health 返回前 viewer 默认 false，必须先等 authLoaded，避免管理员
+  // 按钮在只读访客首屏短暂闪现并被误点（点击只会换来 403）。
   const viewer = useAuth((s) => s.viewer);
+  const authLoaded = useAuth((s) => s.loaded);
   const cfg = useLibrary((s) => s.config);
   const [version, setVersion] = useState("");
   const [draft, setDraft] = useState<Draft | null>(cfg ? toDraft(cfg) : null);
@@ -120,7 +123,7 @@ export default function SettingsView() {
     applyDirty(new Set(dirtyRef.current).add("sec-org"));
   };
 
-  if (!draft) {
+  if (!authLoaded || !draft) {
     return (
       <section className="pane">
         <header className="pane-head">

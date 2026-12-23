@@ -204,7 +204,7 @@ func (r *watchRun) protectedDirs() []string {
 
 // carryTracks 生成变化记录：保留自动刮削基线、无损结论与人工字段，和完整扫描口径一致。
 func (r *watchRun) carryTracks() []model.Track {
-	return carryAutoStateTracks(append([]model.Track(nil), r.scanned...), r.prevTracks, r.res.AliasCarried)
+	return carryAutoStateTracks(append([]model.Track(nil), r.scanned...), r.prevTracks, r.res.AliasCarried, r.res.ChangedIDs)
 }
 
 // removalIDs 只删除「路径落在本次扫描根目录内、但扫描结果里已经不存在」的

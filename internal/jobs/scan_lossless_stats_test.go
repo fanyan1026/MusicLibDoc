@@ -54,7 +54,7 @@ func TestCarryAutoStateTracksLosslessAndAlias(t *testing.T) {
 	prev := []model.Track{fakeLosslessTrack("old-id", "/music/alias/01.flac")}
 	next := []model.Track{model.TrackFromObj(map[string]any{"id": "new-id", "path": "/music/real/01.flac"})}
 
-	got := carryAutoStateTracks(next, prev, map[string]string{"new-id": "old-id"})
+	got := carryAutoStateTracks(next, prev, map[string]string{"new-id": "old-id"}, map[string]bool{})
 	if len(got) != 1 {
 		t.Fatalf("应返回 1 条：%v", got)
 	}

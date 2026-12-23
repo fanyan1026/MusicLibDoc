@@ -36,15 +36,15 @@ const (
 // putTrackVerifyObj 把核对结论写进输出 map；空结构体等价于没有结论，
 // 同时清掉 raw 里可能残留的空 verify:{}，保持旧 omitempty 语义。
 func putTrackVerifyObj(o map[string]any, verify *TrackVerify) {
-	if verify != nil {
-		if vm := verify.Obj(); len(vm) > 0 {
-			o["verify"] = vm
-		} else {
-			delete(o, "verify")
-		}
+	if verify == nil {
+		// Verify 为空说明原始 verify 缺失、空对象或非法非对象值；统一从输出
+		// 删除，避免 raw 里的 verify:null/"bad" 绕过 MarshalJSON 的归一。
+		delete(o, "verify")
 		return
 	}
-	if m, ok := o["verify"].(map[string]any); ok && len(m) == 0 {
+	if vm := verify.Obj(); len(vm) > 0 {
+		o["verify"] = vm
+	} else {
 		delete(o, "verify")
 	}
 }

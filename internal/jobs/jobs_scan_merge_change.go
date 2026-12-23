@@ -224,7 +224,9 @@ func preserveSkippedRecords(prev, next []model.Track, skipped []string) ([]model
 // carryAutoStateTracks 搬自动刮削基线与无损结论；issues 是扫描重建的，
 // 判成有损的条目要按留存结论补回去。aliasCarried 是「新 ID → 旧别名 ID」，
 // 别名迁移后新记录按旧 ID 找回留存状态，避免无损结论在路径迁移时丢失。
-func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]string) []model.Track {
+// dirty 记录本函数实际改动的曲目，保证补回的 issues/status 能落库；人工
+// perfect 标记仍在时必须压住 fake_lossless，不能在这里绕过 ApplyManual。
+func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]string, dirty map[string]bool) []model.Track {
 	prevBy := trackIndex(prev)
 	for i := range next {
 		id := next[i].ID
@@ -238,20 +240,59 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 			continue
 		}
 		no, oo := next[i].Obj(), old.Obj()
+		changed := false
 		for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
-			if v, ok := oo[k]; ok {
+			if v, ok := oo[k]; ok && !reflect.DeepEqual(no[k], v) {
 				no[k] = v
+				changed = true
 			}
 		}
 		if info, ok := losslessInfoFromObj(old.Extra["lossless"]); ok {
-			no["lossless"] = info.toObj()
+			carried := info.toObj()
+			if !reflect.DeepEqual(no["lossless"], carried) {
+				no["lossless"] = carried
+				changed = true
+			}
 			if info.Level == "fake" {
-				scan.AddIssue(no, "fake_lossless", "major", info.issueDetail(), "", model.NoteParams{"cutoff_hz": info.CutoffHz})
+				if core.Truthy(no["perfect"]) {
+					if objHasIssueCode(no, "fake_lossless") {
+						scan.DropIssue(no, "fake_lossless")
+						changed = true
+					}
+				} else if !objHasIssueCodeDetail(no, "fake_lossless", info.issueDetail()) {
+					scan.AddIssue(no, "fake_lossless", "major", info.issueDetail(), "", model.NoteParams{"cutoff_hz": info.CutoffHz})
+					changed = true
+				}
 			}
 		}
+		if !changed {
+			continue
+		}
+		scan.RecomputeStatus(no)
 		next[i] = model.TrackFromObj(no)
+		if dirty != nil {
+			dirty[next[i].ID] = true
+		}
 	}
 	return next
+}
+
+func objHasIssueCode(rec scan.Obj, code string) bool {
+	for _, it := range scan.IssueList(rec) {
+		if core.Str(it["code"]) == code {
+			return true
+		}
+	}
+	return false
+}
+
+func objHasIssueCodeDetail(rec scan.Obj, code, detail string) bool {
+	for _, it := range scan.IssueList(rec) {
+		if core.Str(it["code"]) == code && core.Str(it["detail"]) == detail {
+			return true
+		}
+	}
+	return false
 }
 
 // recomputeScanStats 用最终曲目列表回写扫描统计中受保留旧记录/回填结论影响的

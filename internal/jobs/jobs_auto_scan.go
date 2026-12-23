@@ -97,12 +97,12 @@ func (a *autoRun) commitScan(scanCfg map[string]any, res scan.ScanResult) bool {
 	next = a.preserveRecords(scanCfg, prevTracks, next, res, emptyRoots)
 	// 与 StartScan 一致：自动刮削基线和无损结论跨扫描保留（含别名迁移），
 	// 否则每次全自动整理都会把整库当成「新增」重新处理、丢掉无损判定。
-	next = carryAutoStateTracks(next, prevTracks, res.AliasCarried)
+	next = carryAutoStateTracks(next, prevTracks, res.AliasCarried, res.ChangedIDs)
 	recomputeScanStats(res.Stats, next)
 	// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
 	lib := &model.Library{Tracks: trackIndex(next), Stats: res.Stats, Orphans: res.Orphans, Updated: time.Now().Unix()}
 	a.fillAlbums(lib, prevSnap)
-	if !a.dryRun && !a.persistScan(lib, res, next, prevTracks) {
+	if !a.dryRun && !a.persistScan(lib, res, next) {
 		return false
 	}
 	if a.dryRun {
@@ -185,7 +185,7 @@ func (a *autoRun) fillAlbums(lib *model.Library, snapAlbums *model.Library) {
 	}
 	lib.Albums = next
 }
-func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks, prevTracks []model.Track) bool {
+func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks []model.Track) bool {
 	j := a.j
 	if a.stopped() {
 		a.cancel()
@@ -202,11 +202,16 @@ func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks, pr
 	}
 	// dry-run 不进入这里，因此不会写封面；正式提交前才统一落盘。
 	res.FlushEmbeddedCovers()
-	merged := mergeScanWithCurrentFiles(prevTracks, tracks, a.scanStarted, mergeFiles, res.ChangedIDs)
-	if err := store.ReplaceDBWithTrackModels(db, merged, res.ChangedIDs, func(cur, next *model.Library, ch *store.Change) {
-		changeScanAlbums(cur, next, ch)
-		changeScanMeta(cur, next, ch)
-	}); err != nil {
+	// 与手动扫描一致：合并放进写库锁里，基于实时曲库而非扫描后的旧快照，
+	// 避免扫描/整理期间接口写入的标记或核对结果被覆盖。
+	scanTracks := tracks
+	if err := store.ReplaceDBWithTrackModelsMerging(db, scanTracks, res.ChangedIDs,
+		func(cur, _ *model.Library) []model.Track {
+			return mergeScanWithCurrentFiles(cur.TrackList(), scanTracks, a.scanStarted, mergeFiles, res.ChangedIDs)
+		}, func(cur, next *model.Library, ch *store.Change) {
+			changeScanAlbums(cur, next, ch)
+			changeScanMeta(cur, next, ch)
+		}); err != nil {
 		j.LogP("error", "写入曲库失败，自动整理停止："+err.Error(),
 			"auto_org_save_failed", model.NoteParams{"detail": err.Error()})
 		j.SetStatus("error")

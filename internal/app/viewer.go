@@ -7,6 +7,7 @@ package app
 import (
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -34,19 +35,42 @@ func trackForViewerObj(t map[string]any) map[string]any {
 	return cp
 }
 
-// absPathRe 匹配一段绝对路径（POSIX 的 /a/b/c 与 Windows 的 C:\a\b）。只用于给
-// 访客输出做脱敏，不追求严格判定：宁可多遮一段，也不漏一条目录。
-var absPathRe = regexp.MustCompile(`(?:[A-Za-z]:)?[\\/](?:[^\\/\s"',;:]+[\\/])*[^\\/\s"',;:]+`)
+// 访客脱敏的路径边界：
+//   - 目录段允许内部空格（/vol1/1000/My Music/Album/01.flac），否则只遮到 My 会把
+//     目录后半段和文件名一起留给访客；
+//   - 最后一段只有带扩展名时才允许内部空格，避免把「01.flac 读取失败」里的说明吞进文件名；
+//   - URL 先替换成占位符摘掉，防止 https://host/a/b 被当成绝对路径破坏原文。
+const (
+	viewerPathSeg     = `[^\s\\/"',;:<>|]+`
+	viewerPathDirSeg  = viewerPathSeg + `(?:[ \t]+` + viewerPathSeg + `)*`
+	viewerPathFinal   = viewerPathSeg + `(?:[ \t]+` + viewerPathSeg + `)*\.[A-Za-z0-9]{1,8}|` + viewerPathSeg
+	viewerPathPattern = `(?i)(?:[A-Za-z]:[\\/]|\\\\[^\s\\/]+[\\/][^\s\\/]+[\\/]|//[^\s\\/]+/[^\s\\/]+/|/)(?:` + viewerPathDirSeg + `[\\/])*(?:` + viewerPathFinal + `)`
+)
+
+var (
+	viewerURLRe  = regexp.MustCompile(`(?i)\b(?:https?|ftp)://[^\s]+`)
+	viewerPathRe = regexp.MustCompile(viewerPathPattern)
+)
 
 // maskPathTokens 把文本里的绝对路径换成「…/文件名」：访客看得到「哪首歌有问题」，
-// 看不到服务器的目录结构。
+// 看不到服务器的目录结构。URL 保持原文。
 func maskPathTokens(s string) string {
 	if s == "" || !strings.ContainsAny(s, "/\\") {
 		return s
 	}
-	return absPathRe.ReplaceAllStringFunc(s, func(m string) string {
-		return "…/" + path.Base(strings.ReplaceAll(m, "\\", "/"))
+	var urls []string
+	s = viewerURLRe.ReplaceAllStringFunc(s, func(u string) string {
+		urls = append(urls, u)
+		return "\x00u" + strconv.Itoa(len(urls)-1) + "\x00"
 	})
+	s = viewerPathRe.ReplaceAllStringFunc(s, func(m string) string {
+		base := path.Base(strings.ReplaceAll(m, "\\", "/"))
+		return "…/" + base
+	})
+	for i, u := range urls {
+		s = strings.ReplaceAll(s, "\x00u"+strconv.Itoa(i)+"\x00", u)
+	}
+	return s
 }
 
 func maskIssue(it map[string]any) map[string]any {
