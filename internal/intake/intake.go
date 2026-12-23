@@ -73,6 +73,9 @@ const (
 	StatusFail     = "fail"     // 落位失败
 	StatusUnknown  = "unknown"  // 结果不明（例如复制中途断电），不自动重放
 	StatusReverted = "reverted" // 已撤销，文件退回原处
+	// StatusSuperseded 目标路径被新的入库覆盖，旧记录作废；与用户主动撤销区分，
+	// 不能当成用户的撤销决定，但自动入库同样不能把未变化的旧源再搬一遍。
+	StatusSuperseded = "superseded"
 	// StatusIgnored 用户手动结案：记录保留以便追溯，但不再参与撤销/整理独占判定。
 	// 给「源与目标相同」「库里文件已被别处改名」这类永远撤不了的记录一个出口。
 	StatusIgnored = "ignored"
@@ -251,6 +254,12 @@ func (l *Ledger) AddMany(entries []Entry) ([]Entry, error) {
 	// 最新在前：这一批整体放到旧记录之前；批内顺序不参与业务判定。
 	l.entries = append(out, l.entries...)
 	if err := l.saveLocked(); err != nil {
+		// 落盘失败时内存里也不能继续标成 placed：否则任务已按「待核对」收尾，
+		// 后续任何一次成功保存却会把它们当正常入库持久化，状态与结论漂移。
+		for i := range out {
+			markSaveFailed(&out[i], err)
+			l.entries[i] = out[i]
+		}
 		return out, err
 	}
 	return out, nil
@@ -271,10 +280,19 @@ func (l *Ledger) Add(e Entry) (Entry, error) {
 	}
 	l.entries = append([]Entry{e}, l.entries...)
 	if err := l.saveLocked(); err != nil {
-		// 落盘失败也要保留内存视图，界面至少能看到。
+		// 落盘失败也要保留内存视图，界面至少能看到；但状态降级为待核对，
+		// 避免后续保存把失败记录误持久化成 placed。
+		markSaveFailed(&e, err)
+		l.entries[0] = e
 		return e, err
 	}
 	return e, nil
+}
+
+// markSaveFailed 把写盘失败的记录降级为「结果不明」并保留原因。
+func markSaveFailed(e *Entry, err error) {
+	e.Status = StatusUnknown
+	e.Note = appendNote(e.Note, "账本写盘失败："+err.Error())
 }
 
 // UpdateChecked 把账本落盘错误一并返回。
@@ -358,6 +376,46 @@ func sameDstPath(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
+const relocatedNotePrefix = "路径已更新："
+
+// appendNote 追加中文备注，保留原有内容并避免重复追加同一段。
+func appendNote(prev, add string) string {
+	if add == "" {
+		return prev
+	}
+	if prev == "" {
+		return add
+	}
+	if prev == add || strings.HasSuffix(prev, "；"+add) {
+		return prev
+	}
+	return prev + "；" + add
+}
+
+// relocatedNote 更新「路径已更新」备注，同时保留此前的业务备注与结构化片段；
+// 多次改路径只保留最新一条路径说明，避免备注无限增长。
+func relocatedNote(oldNote string, oldParts []NotePart, note, baseName string) (string, []NotePart) {
+	parts := make([]NotePart, 0, len(oldParts)+1)
+	for _, p := range oldParts {
+		if p.Code != "intake_note_relocated" {
+			parts = append(parts, p)
+		}
+	}
+	base := oldNote
+	if i := strings.Index(base, relocatedNotePrefix); i >= 0 {
+		base = strings.TrimRight(strings.TrimSpace(base[:i]), "；")
+	}
+	if len(parts) == 0 && base != "" {
+		parts = append(parts, NotePart{Text: base})
+	}
+	parts = append(parts, NotePart{Text: note, Code: "intake_note_relocated", Params: model.NoteParams{"name": baseName}})
+	newNote := note
+	if base != "" {
+		newNote = base + "；" + note
+	}
+	return newNote, parts
+}
+
 func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	oldPath = filepath.Clean(strings.TrimSpace(oldPath))
 	newPath = strings.TrimSpace(newPath)
@@ -369,7 +427,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	// 同一条 Dst 可能有多个存活记录（重复入库/手工补录）：必须整组改完再落盘，
 	// 只改第一条会让剩下的记录继续指向已经不存在的旧路径。
 	hit := false
-	note := "路径已更新：" + filepath.Base(newPath)
+	note := relocatedNotePrefix + filepath.Base(newPath)
 	for i := range l.entries {
 		e := &l.entries[i]
 		if e.Status != StatusPlaced && e.Status != StatusScanned {
@@ -379,8 +437,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 			continue
 		}
 		e.Dst = newPath
-		e.Note = note
-		e.NoteParts = []NotePart{{Text: note, Code: "intake_note_relocated", Params: model.NoteParams{"name": filepath.Base(newPath)}}}
+		e.Note, e.NoteParts = relocatedNote(e.Note, e.NoteParts, note, filepath.Base(newPath))
 		hit = true
 	}
 	if !hit {
@@ -439,7 +496,7 @@ func (l *Ledger) VoidOverwritten(dst, keepID string) (int, error) {
 		if e.Status != StatusPlaced && e.Status != StatusScanned {
 			continue
 		}
-		e.Status = StatusReverted
+		e.Status = StatusSuperseded
 		e.Note = note
 		e.NoteParts = []NotePart{{Text: note, Code: "intake_note_void_overwritten"}}
 		n++

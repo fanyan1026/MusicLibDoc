@@ -209,8 +209,15 @@ func (c *collectRun) reuseAlbumDir(it *Item) {
 		it.Reason = "同一批里有两首文件算出同一个目标"
 		return
 	}
-	if st, statErr := os.Stat(it.Dst); statErr == nil && !st.IsDir() {
+	if st, statErr := os.Stat(it.Dst); statErr == nil {
 		it.Conflict = "exists"
+		if st.IsDir() {
+			// 与 probe 的目录冲突判定保持一致：执行阶段会报 organize_target_is_dir，
+			// 预览不能把它显示成可入库（即使覆盖策略是 always）。
+			it.Reason = "目标路径已被同名目录占用"
+			it.Verdict = "skip"
+			return
+		}
 		it.Reason = "目标已存在同名文件"
 		if target, rErr := media.ReadAudio(it.Dst); rErr == nil {
 			it.TargetQuality = QualityScore(target)

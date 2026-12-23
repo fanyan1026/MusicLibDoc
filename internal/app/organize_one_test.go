@@ -31,7 +31,7 @@ func TestVoidOrganizeOneOldDstRejectsAllPreviousActiveRecords(t *testing.T) {
 	}
 	for _, id := range []string{first.ID, second.ID} {
 		e, ok := led.FindByID(id)
-		if !ok || e.Status != intake.StatusReverted {
+		if !ok || e.Status != intake.StatusSuperseded {
 			t.Fatalf("旧记录 %s 应作废，实际 %q", id, e.Status)
 		}
 	}

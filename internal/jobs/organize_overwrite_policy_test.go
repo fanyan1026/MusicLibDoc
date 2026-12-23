@@ -107,7 +107,7 @@ func TestOrganizeFlushLedgerVoidsOverwrittenOldRecords(t *testing.T) {
 		t.Fatalf("批量记账应完成：pending=%d ledgerFailed=%d", len(r.pending), r.ledgerFailed)
 	}
 	for _, id := range []string{oldScanned.ID, oldPlaced.ID} {
-		if e, ok := led.FindByID(id); !ok || e.Status != intake.StatusReverted {
+		if e, ok := led.FindByID(id); !ok || e.Status != intake.StatusSuperseded {
 			t.Fatalf("被覆盖目标的旧记录 %s 应作废：%+v", id, e)
 		}
 	}
@@ -155,7 +155,7 @@ func TestAutoIngestPlaceOneOverwriteVoidsOldLedger(t *testing.T) {
 	if r.placed != 1 || r.failed != 0 {
 		t.Fatalf("覆盖落位应计成功：placed=%d failed=%d 原因=%q", r.placed, r.failed, r.firstFail)
 	}
-	if e, ok := led.FindByID(old.ID); !ok || e.Status != intake.StatusReverted {
+	if e, ok := led.FindByID(old.ID); !ok || e.Status != intake.StatusSuperseded {
 		t.Fatalf("旧记录应作废：%+v", e)
 	}
 	entries := led.List(0, intake.SourceAuto, intake.StatusPlaced)

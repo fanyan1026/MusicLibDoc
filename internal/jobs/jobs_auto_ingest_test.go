@@ -451,3 +451,98 @@ func TestAutoIngestCollectLoopPlacesWithinBudget(t *testing.T) {
 		t.Fatalf("正常文件应已落位：%v", err)
 	}
 }
+
+// 用户主动撤销与被新入库覆盖作废必须分开：前者是用户决定，后者只是旧记录失效，
+// 两者都抑制未变化旧源的自动重放，但不能混在同一个集合里。
+func TestAutoIngestRevertedAndSupersededAreSeparate(t *testing.T) {
+	led, err := intake.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	userReverted := filepath.Join(t.TempDir(), "inbox", "user.flac")
+	supersededSrc := filepath.Join(t.TempDir(), "inbox", "old.flac")
+	placedSrc := filepath.Join(t.TempDir(), "inbox", "placed.flac")
+	if _, err := led.Add(intake.Entry{Source: intake.SourceInbox, Src: userReverted, Dst: "d1", Status: intake.StatusReverted, At: 150}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := led.Add(intake.Entry{Source: intake.SourceAuto, Src: supersededSrc, Dst: "d2", Status: intake.StatusSuperseded, At: 250}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := led.Add(intake.Entry{Source: intake.SourceAuto, Src: placedSrc, Dst: "d3", Status: intake.StatusPlaced, At: 300}); err != nil {
+		t.Fatal(err)
+	}
+	reverted := autoIngestReverted(led)
+	if len(reverted) != 1 || reverted[filepath.Clean(userReverted)] != 150 {
+		t.Fatalf("撤销集合只能包含用户撤销记录：%v", reverted)
+	}
+	superseded := autoIngestSuperseded(led)
+	if len(superseded) != 1 || superseded[filepath.Clean(supersededSrc)] != 250 {
+		t.Fatalf("作废集合只能包含被覆盖作废记录：%v", superseded)
+	}
+}
+
+// 被覆盖作废的旧源若还留在待整理目录且未变化，accept 必须跳过，不能下一轮
+// 再把新文件覆盖回去（overwrite=always + delete_source=false）。
+func TestAutoIngestOverwriteSupersededSourceNotReplayed(t *testing.T) {
+	root := t.TempDir()
+	srcOld := filepath.Join(root, "inbox", "old.wav")
+	srcNew := filepath.Join(root, "inbox", "new.wav")
+	if err := os.MkdirAll(filepath.Dir(srcOld), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTestWAV(srcOld, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTestWAV(srcNew, 1); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().Add(-10 * time.Minute)
+	for _, p := range []string{srcOld, srcNew} {
+		if err := os.Chtimes(p, oldTime, oldTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dstDir := filepath.Join(root, "lib", "歌手", "专辑")
+	dst := filepath.Join(dstDir, "same.wav")
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	led, err := intake.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldRecord, err := led.Add(intake.Entry{Source: intake.SourceAuto, Src: srcOld, Dst: dst, Status: intake.StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &autoIngestRun{led: led, res: &organize.CollectResult{Root: root}, deleteSource: false}
+	r.placeOne(organize.Item{
+		Src: srcNew, DstDir: dstDir, Dst: dst, DstName: "same.wav",
+		Conflict: "exists", Verdict: "replace",
+	})
+	if r.placed != 1 || r.failed != 0 {
+		t.Fatalf("覆盖落位应成功：placed=%d failed=%d 原因=%q", r.placed, r.failed, r.firstFail)
+	}
+	if e, _ := led.FindByID(oldRecord.ID); e.Status != intake.StatusSuperseded {
+		t.Fatalf("旧记录应标记为被覆盖作废而非用户撤销：%+v", e)
+	}
+	// 模拟下一轮自动入库：旧源未变化，必须跳过，不能重新覆盖回去。
+	next := &autoIngestRun{
+		delay:      time.Minute,
+		reverted:   autoIngestReverted(led),
+		superseded: autoIngestSuperseded(led),
+	}
+	oldItem := organize.Item{
+		Src: srcOld, DstDir: dstDir, Dst: dst, DstName: "same.wav",
+		Conflict: "exists", Verdict: "replace",
+	}
+	if oldItem.Src == "" || !autoIngestWasReverted(srcOld, next.superseded) {
+		t.Fatalf("作废旧源应进入抑制集合：%v", next.superseded)
+	}
+	if next.accept(oldItem) || next.skipped != 1 {
+		t.Fatalf("未变化的作废旧源应被跳过：skipped=%d", next.skipped)
+	}
+}

@@ -144,7 +144,8 @@ type autoIngestRun struct {
 	verifyIntegrity bool
 	ffmpegPath      string
 	led             *intake.Ledger
-	reverted        map[string]int64
+	reverted        map[string]int64 // 用户主动撤销的源：未变化前不再自动入库
+	superseded      map[string]int64 // 被新入库覆盖作废的旧源：未变化前也不重放，避免来回覆盖
 
 	placed, skipped, failed, newFailed int
 	processed, integrityChecks         int
@@ -258,6 +259,9 @@ func (r *autoIngestRun) openLedger() bool {
 	r.led = led
 	// 用户刚撤销回待整理的文件不能再自动搬一遍，否则「撤销」永远撤不掉。
 	r.reverted = autoIngestReverted(led)
+	// 被同类目标的新文件覆盖作废的旧源同样不能原样重放：否则旧文件会在下一轮
+	// 覆盖回去，和新文件来回拉锯。
+	r.superseded = autoIngestSuperseded(led)
 	return true
 }
 
@@ -284,7 +288,7 @@ func (r *autoIngestRun) collectLoop() {
 
 // accept 判断这一项是否该处理：撤销过的与还没稳定的都跳过。
 func (r *autoIngestRun) accept(it organize.Item) bool {
-	if autoIngestWasReverted(it.Src, r.reverted) {
+	if autoIngestWasReverted(it.Src, r.reverted) || autoIngestWasReverted(it.Src, r.superseded) {
 		r.skipped++
 		return false
 	}
@@ -418,10 +422,22 @@ func (r *autoIngestRun) notify() {
 
 // autoIngestReverted 收集「已被用户撤销」的源路径与撤销时间。
 // 文件名/修改时间没有变化时，这些文件不再自动入库：撤销是用户的明确决定。
+// 被覆盖作废的记录是 StatusSuperseded，不能混进这里。
 func autoIngestReverted(led *intake.Ledger) map[string]int64 {
+	return autoIngestSourcesByStatus(led, intake.StatusReverted)
+}
+
+// autoIngestSuperseded 收集「被新入库覆盖作废」的旧源路径与作废时间。
+// 这些旧文件留在待整理目录时，未变化前也不能再自动搬：否则下一轮会把新文件
+// 覆盖回去，造成按分钟来回覆盖。
+func autoIngestSuperseded(led *intake.Ledger) map[string]int64 {
+	return autoIngestSourcesByStatus(led, intake.StatusSuperseded)
+}
+
+func autoIngestSourcesByStatus(led *intake.Ledger, status string) map[string]int64 {
 	out := map[string]int64{}
 	for _, e := range led.List(0, "", "") {
-		if e.Status != intake.StatusReverted || strings.TrimSpace(e.Src) == "" {
+		if e.Status != status || strings.TrimSpace(e.Src) == "" {
 			continue
 		}
 		k := filepath.Clean(e.Src)

@@ -3,6 +3,7 @@ package intake
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -310,7 +311,7 @@ func TestVoidOverwrittenKeepsNewestAndOtherPaths(t *testing.T) {
 	}
 	for _, id := range []string{oldPlaced.ID, oldScanned.ID} {
 		e, ok := led.FindByID(id)
-		if !ok || e.Status != StatusReverted || len(e.NoteParts) != 1 || e.NoteParts[0].Code != "intake_note_void_overwritten" {
+		if !ok || e.Status != StatusSuperseded || len(e.NoteParts) != 1 || e.NoteParts[0].Code != "intake_note_void_overwritten" {
 			t.Fatalf("旧记录 %s 应作废并带备注：%+v", id, e)
 		}
 	}
@@ -331,7 +332,125 @@ func TestVoidOverwrittenKeepsNewestAndOtherPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e, ok := reopened.FindByID(oldPlaced.ID); !ok || e.Status != StatusReverted {
+	if e, ok := reopened.FindByID(oldPlaced.ID); !ok || e.Status != StatusSuperseded {
 		t.Fatalf("作废结果应落盘：%+v", e)
+	}
+}
+
+// 落盘失败时内存条目必须降级为待核对：否则任务按「待核对」收尾，但下一次
+// 成功保存会把它们当 placed 持久化，状态与结论漂移。
+func TestAddManySaveFailureMarksUnknownAndLaterPersistsUnknown(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := led.AddMany([]Entry{
+		{Source: SourceInbox, Src: "s1", Dst: "d1", Status: StatusPlaced},
+		{Source: SourceInbox, Src: "s2", Dst: "d2", Status: StatusPlaced},
+	})
+	if err == nil {
+		t.Fatal("账本不可写时必须返回错误")
+	}
+	if len(out) != 2 || out[0].Status != StatusUnknown || out[1].Status != StatusUnknown {
+		t.Fatalf("写盘失败的批量记录应降级为 unknown：%+v", out)
+	}
+	inMem := led.List(0, "", "")
+	if len(inMem) != 2 || inMem[0].Status != StatusUnknown || inMem[1].Status != StatusUnknown {
+		t.Fatalf("内存条目也应保留并标为 unknown：%+v", inMem)
+	}
+	if !strings.Contains(out[0].Note, "账本写盘失败") {
+		t.Fatalf("应保留写盘失败原因：%q", out[0].Note)
+	}
+	// 恢复可写后任意一次成功保存，都不能把失败批次复活成 placed。
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := led.Add(Entry{Source: SourceManual, Src: "ok", Dst: "ok", Status: StatusPlaced}); err != nil {
+		t.Fatalf("恢复可写后保存应成功：%v", err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := reopened.List(0, SourceInbox, "")
+	if len(saved) != 2 || saved[0].Status != StatusUnknown || saved[1].Status != StatusUnknown {
+		t.Fatalf("失败批次重新打开后仍应是 unknown，不能变成 placed：%+v", saved)
+	}
+}
+
+// 单条 Add 落盘失败同理：返回的条目与内存视图都降级为未知。
+func TestAddSaveFailureMarksUnknown(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.Add(Entry{Source: SourceAuto, Src: "s", Dst: "d", Status: StatusPlaced})
+	if err == nil {
+		t.Fatal("账本不可写时必须返回错误")
+	}
+	if e.Status != StatusUnknown {
+		t.Fatalf("返回条目应降级为 unknown：%+v", e)
+	}
+	if got, ok := led.FindByID(e.ID); !ok || got.Status != StatusUnknown {
+		t.Fatalf("内存条目应降级为 unknown：%+v", got)
+	}
+}
+
+// 手动改路径要保留原来的业务备注与结构化片段；重复改路径只保留最新一条路径说明。
+func TestRelocateCheckedPreservesPriorNotes(t *testing.T) {
+	led, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPath := filepath.Join("music", "旧目录", "a.flac")
+	first, err := led.Add(Entry{
+		Source: SourceAuto, Src: "inbox/a.flac", Dst: oldPath, Status: StatusPlaced,
+		Note:      "自动入库",
+		NoteParts: []NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid := filepath.Join("music", "中目录", "a.flac")
+	last := filepath.Join("music", "新目录", "a.flac")
+	if hit, err := led.RelocateChecked(oldPath, mid); !hit || err != nil {
+		t.Fatalf("第一次改路径失败：%v %v", hit, err)
+	}
+	if hit, err := led.RelocateChecked(mid, last); !hit || err != nil {
+		t.Fatalf("第二次改路径失败：%v %v", hit, err)
+	}
+	e, ok := led.FindByID(first.ID)
+	if !ok {
+		t.Fatal("记录丢失")
+	}
+	if e.Dst != last {
+		t.Fatalf("路径未更新：%q", e.Dst)
+	}
+	if len(e.NoteParts) != 2 || e.NoteParts[0].Code != "intake_note_auto" ||
+		e.NoteParts[1].Code != "intake_note_relocated" || e.NoteParts[1].Params["name"] != "a.flac" {
+		t.Fatalf("应保留原备注片段并只保留最新一条路径说明：%+v", e.NoteParts)
+	}
+	if !strings.Contains(e.Note, "自动入库") || !strings.Contains(e.Note, "路径已更新：a.flac") {
+		t.Fatalf("中文备注应保留原始内容并追加路径说明：%q", e.Note)
+	}
+	if strings.Count(e.Note, "路径已更新") != 1 {
+		t.Fatalf("重复改路径不应累积旧路径说明：%q", e.Note)
 	}
 }
