@@ -76,6 +76,12 @@ class StripNoiseTest(unittest.TestCase):
         for name in ("const f", "T", "x", "someFn", "later", "usedOther"):
             self.assertIn(name, out)
 
+    def test_jsx_followed_by_division_keeps_identifiers(self) -> None:
+        src = "const el = <div/> / width / height;\nconst later = usedOther;"
+        out = c.strip_noise(src)
+        for name in ("const el", "width", "height", "later", "usedOther"):
+            self.assertIn(name, out)
+
     def test_tsx_generic_function_type_default_param(self) -> None:
         src = "type F = <T = string>(x: T) => T;\nconst y = later;"
         out = c.strip_noise(src)

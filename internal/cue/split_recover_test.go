@@ -796,6 +796,43 @@ func TestRollbackCueCommitRestoresBackupAndCleansTmpAfterStateFailure(t *testing
 	}
 }
 
+func TestRecoverPendingRestoredBackupWithResidualRecordConverges(t *testing.T) {
+	for _, state := range []string{cueRecoveryPending, cueRecoveryPublishing} {
+		t.Run(state, func(t *testing.T) {
+			isolateCueRecoveryDir(t)
+			out := t.TempDir()
+			dst := filepath.Join(out, "26 - 第二十六首"+state+".flac")
+			bak := filepath.Join(out, ".26 - 第二十六首"+state+".mldbak-r.flac")
+			tmp := filepath.Join(out, ".26 - 第二十六首"+state+".mldpart-r.flac")
+			if err := os.WriteFile(dst, []byte("已恢复旧分轨"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(cueRecoveryRecord{
+				Dst: dst, Bak: bak, Tmp: tmp, State: state,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(cueRecoveryDir(), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			record := cueRecoveryFile(dst)
+			if err := os.WriteFile(record, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := RecoverPending(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(dst); err != nil || string(got) != "已恢复旧分轨" {
+				t.Fatalf("已恢复的旧分轨不应被改动：%q err=%v", got, err)
+			}
+			if _, err := os.Stat(record); !os.IsNotExist(err) {
+				t.Fatalf("备份缺失且 tmp 已清的残留清单应收敛清理：%v", err)
+			}
+		})
+	}
+}
+
 func TestWriteCueRecoveryCommitRecordStoresTmpFingerprint(t *testing.T) {
 	isolateCueRecoveryDir(t)
 	out := t.TempDir()

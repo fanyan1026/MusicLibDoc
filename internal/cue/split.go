@@ -435,7 +435,8 @@ func rollbackCueCommit(dst, bak, tmp string, track int, cause error) error {
 		}
 		return fmt.Errorf("第 %d 轨提交失败：%v；旧文件备份在 %s，恢复清单已保留，请手动恢复（回滚失败：%v）", track, cause, bak, rbErr)
 	}
-	// 先清中间文件再删清单：即使随后崩溃，残留清单仍会驱动恢复流程收尾 tmp。
+	// 先清中间文件再删清单：即使随后崩溃，残留清单仍可驱动恢复流程收敛
+	//（备份已恢复、中间文件已删，恢复时走“备份缺失”分支清理清单）。
 	if stateErr != nil && tmp != "" {
 		if rerr := os.Remove(tmp); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
 			store.Logf("WARN", "CUE 回滚后清理中间文件失败: "+tmp+" : "+rerr.Error())

@@ -413,7 +413,7 @@ class _NoiseStripper:
                     self.i += 1
                 self.out.append(" ")
                 continue
-            if ch == "/" and self.regex_can_start():
+            if ch == "/" and not self.after_jsx and self.regex_can_start():
                 j = self.i + 1
                 in_class = False
                 closed = False
