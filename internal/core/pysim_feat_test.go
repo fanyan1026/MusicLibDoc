@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// feat/ft 只有作为独立词时才切分，不能把 Feather / Feature / Defeat 切坏。
+// feat/ft 只有作为独立词或括号内子句时才切分，不能把 Feather / Feature / Defeat 切坏。
 func TestSplitArtistsFeatWordBoundary(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -19,6 +19,11 @@ func TestSplitArtistsFeatWordBoundary(t *testing.T) {
 		{"A ft. B", []string{"A", "B"}},
 		{"A feat B", []string{"A", "B"}},
 		{"A feat.B", []string{"A", "B"}},
+		{"A (feat. B)", []string{"A", "B"}},
+		{"A（ft. B）", []string{"A", "B"}},
+		{"A [feat. B]", []string{"A", "B"}},
+		{"A (feat. B & C)", []string{"A", "B", "C"}},
+		{"[Alexandros] feat. A", []string{"[Alexandros]", "A"}},
 		{"Vicetone & William feat. 黄霄云", []string{"Vicetone", "William", "黄霄云"}},
 		{"周杰伦、费玉清", []string{"周杰伦", "费玉清"}},
 	}

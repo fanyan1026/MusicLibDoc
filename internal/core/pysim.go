@@ -193,15 +193,33 @@ func TitleSim(a, b string) float64 {
 	return coreS*0.6 + restS*0.4
 }
 
-// feat/ft 必须处于词边界（前面是空白或行首、后面是点/空白/行尾），
+// feat/ft 必须处于词/括号边界（前面是空白、行首或左括号；后面是点/空白/行尾），
 // 不能裸子串匹配：否则 Feather / Feature / Defeat 会被切成 her / ure / De。
-var artistSplitRe = regexp.MustCompile(`(?i)[&/,、;]|(?:^|\s+)(?:feat|ft)(?:\.\s*|\s+|$)`)
+var artistSplitRe = regexp.MustCompile(`(?i)[&/,、;]|(?:^|[\s(（\[【]+)(?:feat|ft)(?:\.\s*|\s+|$)`)
+
+var closingBracketOpeners = map[rune]rune{')': '(', '）': '（', ']': '[', '】': '【'}
+
+// trimUnmatchedClosingBracket 去掉因 feat 分隔符吃掉了左括号而落单的右括号，
+// 例如 "A (feat. B)" 切出的 "B)" → "B"；本身配对的艺人名（如 "[Alexandros]"）不动。
+func trimUnmatchedClosingBracket(s string) string {
+	s = strings.TrimSpace(s)
+	for s != "" {
+		r := []rune(s)
+		last := r[len(r)-1]
+		open, ok := closingBracketOpeners[last]
+		if !ok || strings.Count(s, string(last)) <= strings.Count(s, string(open)) {
+			break
+		}
+		s = strings.TrimSpace(string(r[:len(r)-1]))
+	}
+	return s
+}
 
 // splitArtists 等价 providers._split_artists。
 func splitArtists(s string) []string {
 	var out []string
 	for _, p := range artistSplitRe.Split(s, -1) {
-		if t := strings.TrimSpace(p); t != "" {
+		if t := trimUnmatchedClosingBracket(p); t != "" {
 			out = append(out, t)
 		}
 	}
