@@ -36,7 +36,7 @@ go run ./cmd/musiclibdoc --data-dir ./data --port 8899 --serve
 
 覆盖率检查是**按包 ratchet 的预算**：`tools/coverage_baseline.json` 记每个包的基线，零测试包或基线包消失始终失败，低于基线默认提示、`--strict` 时阻塞；本地 `run_go_coverage.py` 默认带 `--targets` 提示，CI 用 `--strict` 阻断。`-coverprofile` 只统计包内自测，跨包调用不算，所以数字偏低是正常的，别拿它当绝对目标。基线按**各环境最小值**维护：例如 `internal/cue` 依赖 ffmpeg 的用例在缺少 ffmpeg 的环境会 skip，所以 `--write` 默认只降不升；确需上调（比如给 CI 装了 ffmpeg）再加 `--raise-floors`。
 
-`tools/run_go_coverage.py` 固定列出 `./cmd/...` 与 `./internal/...`（不纳入 `node_modules` 里 `flatted` 自带的 Go 代码），带 `-coverprofile` 跑同一批测试，最后调用 `check_coverage.py`；默认提示并校验 `targets`，`--strict` 按基线阻塞。CI 用 `--strict`，见 `.github/workflows/ci.yml` 的 `Test with coverage` 与 `Coverage guard`。`internal/scan` 的软链用例在 Windows 上需要额外权限、会 skip，所以基线按各环境最小值维护；`targets` 记录带 ffmpeg 环境的实测值（`internal/cue` 与 `internal/lossless`），缺 ffmpeg 时只告警不阻塞，严格模式按基线 floor 阻塞。
+`tools/run_go_coverage.py` 固定列出 `./cmd/...` 与 `./internal/...`（不纳入 `node_modules` 里 `flatted` 自带的 Go 代码），带 `-coverprofile` 跑同一批测试，最后调用 `check_coverage.py` 并始终带 `--targets`；默认提示并校验 `targets`，`--strict` 按基线阻塞，`--write --raise-floors` 才允许上调基线。CI 用 `--strict`，见 `.github/workflows/ci.yml` 的 `Test with coverage` 与 `Coverage guard`。`internal/scan` 的软链用例在 Windows 上需要额外权限、会 skip，所以基线按各环境最小值维护；`targets` 记录带 ffmpeg 环境的实测值（`internal/cue` 与 `internal/lossless`），缺 ffmpeg 时只告警不阻塞，严格模式按基线 floor 阻塞。
 
 `cmd/musiclibdoc` 的 `--version`、向导写配置（`--add-music-dir` / `--set-music-dirs` / `--set-username` / `--set-password` / `--reset-auth`）、网关与 TCP 占坑（`openListeners`）、优雅关闭（`runServers`）都有用例，见 `cmd/musiclibdoc/main_lifecycle_test.go`。`openListeners` 负责按「先 TCP、后网关 Socket」占坑并回收监听器，`runServers` 只接收 `context.Context` 后阻塞，所以进程内能断言「端口冲突不会动网关 Socket」「ctx 取消后端口真的关掉了」。会 `os.Exit` 的分支（写配置失败、端口占用、Socket 权限失败）仍由 E2E 与安装脚本覆盖。
 

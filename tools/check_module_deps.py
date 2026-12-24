@@ -150,6 +150,10 @@ def main() -> int:
                 continue
             failures.append(f"{pkg} 不允许依赖 {dep}")
 
+    def reused_test_allow(pkg: str, dep: str) -> bool:
+        # 豁免只对「仅测试依赖」生效：生产 import 即使落在 XTEST_ALLOW 里也不能放行。
+        return dep not in prod.get(pkg, set()) and dep in XTEST_ALLOW.get(pkg, {})
+
     for pkg, deps in sorted(graph.items()):
         pkg_layer = layer_of(pkg)
         if pkg_layer is None:
@@ -158,9 +162,10 @@ def main() -> int:
         for dep in sorted(deps):
             dep_layer = layer_of(dep)
             if dep_layer is None:
-                failures.append(f"{pkg} 依赖了未声明层的 {dep}")
+                if not reused_test_allow(pkg, dep):
+                    failures.append(f"{pkg} 依赖了未声明层的 {dep}")
             elif dep_layer > pkg_layer:
-                if dep not in XTEST_ALLOW.get(pkg, {}):
+                if not reused_test_allow(pkg, dep):
                     failures.append(
                         f"{pkg}（层 {pkg_layer}）不允许依赖更高层 {dep}（层 {dep_layer}）"
                     )

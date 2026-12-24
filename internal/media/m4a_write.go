@@ -258,13 +258,18 @@ func PatchM4AChunkOffsetsInRange(data []byte, start, end int, delta, cutoff, upp
 						binary.BigEndian.PutUint32(data[p:p+4], uint32(sum))
 					} else {
 						raw := binary.BigEndian.Uint64(data[p : p+8])
+						// 先按 uint64 做范围筛选，再转 int64 检查溢出：范围外的大偏移
+						// 本来就不会被改动，不能因为它畸形就拒绝整次写标签。
+						if cutoff > 0 && raw < uint64(cutoff) {
+							continue
+						}
+						if upper > 0 && raw >= uint64(upper) {
+							continue
+						}
 						if raw > uint64(maxInt64) {
 							return fmt.Errorf("M4A co64 偏移超出可调整范围：%d", raw)
 						}
 						v := int64(raw)
-						if v < cutoff || (upper != 0 && v >= upper) {
-							continue
-						}
 						sum, ok := addInt64(v, delta)
 						if !ok || sum < 0 {
 							return fmt.Errorf("M4A co64 偏移调整溢出（原偏移 %d，变化量 %d）", v, delta)

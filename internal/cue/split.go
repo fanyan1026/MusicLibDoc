@@ -206,8 +206,9 @@ func newSplitRun(sh *Sheet, opt SplitOptions) (*splitRun, error) {
 	if err := os.MkdirAll(outDir, 0o755); err != nil { // #nosec G301 -- 切出来的分轨目录要给播放器读
 		return nil, err
 	}
-	// 先把上次崩溃遗留的隐藏备份恢复成正式文件名，再做目标冲突预检；
-	// 恢复失败时拒绝继续切，避免带着未决备份覆盖其它文件。
+	// 先把上次崩溃遗留的隐藏备份恢复成正式文件名，再做目标冲突预检。
+	// 损坏/非法清单会被隔离，离线/暂不可达的目标保留清单稍后重试，均不阻塞
+	// 其它目录切分；只有恢复目录本身读不了才拒绝继续切。
 	if err := RecoverPending(); err != nil {
 		return nil, fmt.Errorf("恢复上次未完成的 CUE 切分备份失败：%w", err)
 	}
@@ -414,6 +415,38 @@ func (r *splitRun) backupTargetForOverwrite(dst string, t Track, tmp string) (st
 	return bak, nil
 }
 
+// rollbackCueCommit 在提交失败后把旧文件备份改回正式名；只有回滚成功才删清单，
+// 回滚失败时清单保持 rollback 状态，方便下次恢复或人工处理。
+func rollbackCueCommit(dst, bak string, track int, cause error) error {
+	if uerr := updateCueRecoveryState(dst, cueRecoveryRollback); uerr != nil {
+		store.Logf("WARN", "CUE 回滚前更新恢复清单失败: "+dst+" : "+uerr.Error())
+	}
+	if rbErr := atomicfs.RenameNoReplace(bak, dst); rbErr != nil {
+		return fmt.Errorf("第 %d 轨提交失败：%v；旧文件备份在 %s，恢复清单已保留，请手动恢复（回滚失败：%v）", track, cause, bak, rbErr)
+	}
+	if rerr := removeCueRecoveryRecord(dst); rerr != nil {
+		store.Logf("WARN", "CUE 回滚后恢复清单清理失败: "+dst+" : "+rerr.Error())
+	}
+	return nil
+}
+
+// cleanupCuePublishedBackup 在发布成功后先把清单标成 published 再删旧备份，
+// 这样中途崩溃也不会把已发布的旧备份误判成未完成回滚。
+func cleanupCuePublishedBackup(dst, bak string) {
+	if uerr := updateCueRecoveryState(dst, cueRecoveryPublished); uerr != nil {
+		store.Logf("WARN", "CUE 发布后更新恢复清单状态失败: "+dst+" : "+uerr.Error())
+	}
+	if rerr := os.Remove(bak); rerr != nil {
+		// 备份删除失败不能静默：目录/占用/只读都会让旧文件残留成隐藏备份。
+		// 清单留着，下次启动按 published 状态再清理这份旧备份。
+		store.Logf("WARN", "CUE 切分备份删除失败: "+bak+" : "+rerr.Error())
+		return
+	}
+	if rerr := removeCueRecoveryRecord(dst); rerr != nil {
+		store.Logf("WARN", "CUE 切分恢复清单清理失败: "+dst+" : "+rerr.Error())
+	}
+}
+
 // commit 把半成品改名成正式文件；覆盖/续切冲突时先把旧文件改名备份，失败可回退。
 // 提交成功后写入完成标记，供下次续切判断同名输出是否可信。
 func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
@@ -438,11 +471,10 @@ func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
 	if err := atomicfs.RenameNoReplace(tmp, dst); err != nil {
 		_ = os.Remove(tmp)
 		if bak != "" {
-			// 回滚也不能覆盖提交窗口里新出现的同名目标；失败时保留隐藏备份并给出路径。
-			// 这是同步可知的失败，先清掉恢复清单，避免下次启动把它误当成已发布备份删掉。
-			_ = removeCueRecoveryRecord(dst)
-			if rbErr := atomicfs.RenameNoReplace(bak, dst); rbErr != nil {
-				return fmt.Errorf("第 %d 轨提交失败：%v；旧文件备份在 %s，请手动恢复（回滚失败：%v）", t.No, err, bak, rbErr)
+			// 回滚也不能覆盖提交窗口里新出现的同名目标；失败时保留隐藏备份和
+			// rollback 清单，不能先删清单再搬文件。
+			if rbErr := rollbackCueCommit(dst, bak, t.No, err); rbErr != nil {
+				return rbErr
 			}
 		}
 		if errors.Is(err, os.ErrExist) {
@@ -451,13 +483,7 @@ func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
 		return fmt.Errorf("第 %d 轨提交失败：%v", t.No, err)
 	}
 	if bak != "" {
-		if rerr := os.Remove(bak); rerr != nil {
-			// 备份删除失败不能静默：目录/占用/只读都会让旧文件残留成隐藏备份。
-			// 清单先留着，下次启动会再尝试清理这份已发布后的旧备份。
-			store.Logf("WARN", "CUE 切分备份删除失败: "+bak+" : "+rerr.Error())
-		} else if rerr := removeCueRecoveryRecord(dst); rerr != nil {
-			store.Logf("WARN", "CUE 切分恢复清单清理失败: "+dst+" : "+rerr.Error())
-		}
+		cleanupCuePublishedBackup(dst, bak)
 	}
 	if err := r.writeDoneMark(dst, audio, t, dur); err != nil {
 		// 标记写失败不回滚已提交的音频：留待下次续切时按冲突重切。但不能静默——

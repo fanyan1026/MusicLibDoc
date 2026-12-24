@@ -44,6 +44,17 @@ func m4aSTCO(offsets ...uint32) []byte {
 	return m4aBox("stco", body)
 }
 
+func m4aCO64(offsets ...uint64) []byte {
+	body := make([]byte, 8)
+	binary.BigEndian.PutUint32(body[4:8], uint32(len(offsets)))
+	for _, o := range offsets {
+		var b [8]byte
+		binary.BigEndian.PutUint64(b[:], o)
+		body = append(body, b[:]...)
+	}
+	return m4aBox("co64", body)
+}
+
 // 构造 ftyp + moov(trak>mdia>minf>stbl>stco) + mdat 的典型文件，
 // moov 在 mdat 之前——写标签后 moov 变长，stco 必须同步 +delta。
 func buildM4AWithChunks(t *testing.T, p string) []byte {
@@ -505,5 +516,24 @@ func TestPatchM4AChunkOffsetsRejectsUint32Overflow(t *testing.T) {
 	}
 	if got := binary.BigEndian.Uint32(ok[16:20]); got != 110 {
 		t.Fatalf("偏移应调整为 110，实际 %d", got)
+	}
+}
+
+func TestPatchM4AChunkOffsetsCo64SkipsOutOfRangeHugeOffset(t *testing.T) {
+	huge := uint64(1) << 63
+	data := m4aCO64(huge, 100)
+	if err := media.PatchM4AChunkOffsetsInRange(data, 0, len(data), 10, 0, 1000); err != nil {
+		t.Fatalf("范围外的畸形 co64 偏移不应导致整次失败：%v", err)
+	}
+	gotHuge := binary.BigEndian.Uint64(data[16:24])
+	gotIn := binary.BigEndian.Uint64(data[24:32])
+	if gotHuge != huge {
+		t.Fatalf("范围外偏移不应被改动：%d", gotHuge)
+	}
+	if gotIn != 110 {
+		t.Fatalf("范围内偏移应调整为 110，实际 %d", gotIn)
+	}
+	if err := media.PatchM4AChunkOffsetsInRange(data, 0, len(data), 10, 0, 0); err == nil {
+		t.Fatal("范围内的 co64 溢出仍必须报错")
 	}
 }

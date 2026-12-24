@@ -116,7 +116,9 @@ export default function AlbumsView() {
     });
   }, [filtered]);
 
-  const title = artist ? albums.find((a) => a.artist_id === artist)?.artist || "歌手" : dir ? dir.split("/").pop() || dir : "乐库专辑";
+  // 歌手/目录是用户数据原样展示；筛选无匹配时的静态回退文案仍要翻译。
+  const matchedArtist = artist ? albums.find((a) => a.artist_id === artist)?.artist : "";
+  const title = artist ? (matchedArtist || __t("歌手")) : dir ? (dir.split("/").pop() || dir) : __t("乐库专辑");
   const selCount = sel.size;
 
   const toggle = (id: string) => {
@@ -200,7 +202,7 @@ export default function AlbumsView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>{artist || dir ? title : __t(title)}</h2>
+          <h2>{title}</h2>
           <p className="muted">
             {__t(`${filtered.length} 张专辑 / 共 ${albums.length} 张`)}
             {__t(selCount ? ` · 已选 ${selCount} 张` : "")}

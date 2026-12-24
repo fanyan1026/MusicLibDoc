@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -65,7 +66,7 @@ func TestRecoverPendingKeepsPublishedTargetAndCleansBackup(t *testing.T) {
 	if err := os.WriteFile(bak, []byte("旧分轨"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeCueRecoveryRecord(dst, bak); err != nil {
+	if err := writeCueRecoveryRecordState(dst, bak, cueRecoveryPublished); err != nil {
 		t.Fatal(err)
 	}
 	if err := RecoverPending(); err != nil {
@@ -90,9 +91,11 @@ func TestCueRecoveryRejectsForeignPaths(t *testing.T) {
 	}
 	other := t.TempDir()
 	noBak := filepath.Join(validDir, "a.flac.bak")
+	forged := filepath.Join(validDir, ".b.mldbak-1.flac")
 	cases := [][2]string{
 		{validDst, filepath.Join(other, ".a.mldbak-1.flac")},
 		{validDst, noBak},
+		{validDst, forged},
 		{filepath.Join("relative", "a.flac"), validBak},
 		{validDst, ""},
 	}
@@ -101,7 +104,38 @@ func TestCueRecoveryRejectsForeignPaths(t *testing.T) {
 			t.Fatalf("不应允许非法恢复对：%v", c)
 		}
 	}
-	// 损坏 JSON 只报错，不崩溃。
+	// 损坏 JSON 被隔离，不崩溃也不再全局阻塞恢复；同目录其它有效清单照常处理。
+	isolateCueRecoveryDir(t)
+	dir := cueRecoveryDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte("{oops"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatalf("损坏清单不应阻塞恢复：%v", err)
+	}
+	if _, err := os.Stat(bad); !os.IsNotExist(err) {
+		t.Fatalf("损坏清单应被改名隔离：%v", err)
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quarantined := false
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), "bad.json.bad-") {
+			quarantined = true
+		}
+	}
+	if !quarantined {
+		t.Fatal("应留下隔离后的 .bad-* 清单文件")
+	}
+}
+
+func TestRecoverPendingIsolatesBadRecordButRecoversOthers(t *testing.T) {
 	isolateCueRecoveryDir(t)
 	dir := cueRecoveryDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -110,8 +144,319 @@ func TestCueRecoveryRejectsForeignPaths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "bad.json"), []byte("{oops"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := RecoverPending()
-	if err == nil || !strings.Contains(err.Error(), "损坏") {
-		t.Fatalf("损坏清单应报错但不执行恢复：%v", err)
+	out := t.TempDir()
+	dst := filepath.Join(out, "02 - 第二首.flac")
+	bak := filepath.Join(out, ".02 - 第二首.mldbak-x.flac")
+	if err := os.WriteFile(bak, []byte("旧分轨2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryRecord(dst, bak); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatalf("恢复失败：%v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨2" {
+		t.Fatalf("有效清单应照常恢复：%q err=%v", got, err)
+	}
+}
+
+func TestRecoverPendingKeepsUnrecoverableRecordWithoutBlocking(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	blockedDir := filepath.Join(out, "03 - 第三首.flac")
+	if err := os.Mkdir(blockedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	blockedBak := filepath.Join(out, ".03 - 第三首.mldbak-dir.flac")
+	if err := os.WriteFile(blockedBak, []byte("旧分轨3"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryRecordState(blockedDir, blockedBak, cueRecoveryPending); err != nil {
+		t.Fatal(err)
+	}
+	okDst := filepath.Join(out, "04 - 第四首.flac")
+	okBak := filepath.Join(out, ".04 - 第四首.mldbak-ok.flac")
+	if err := os.WriteFile(okBak, []byte("旧分轨4"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryRecord(okDst, okBak); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatalf("单条不可恢复记录不应阻塞其它目录：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(blockedDir)); err != nil {
+		t.Fatalf("不可恢复记录的清单应保留重试：%v", err)
+	}
+	if got, err := os.ReadFile(okDst); err != nil || string(got) != "旧分轨4" {
+		t.Fatalf("其它记录应正常恢复：%q err=%v", got, err)
+	}
+}
+
+func TestRecoverPendingKeepsRollbackBackupWhenTargetOccupied(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "05 - 第五首.flac")
+	bak := filepath.Join(out, ".05 - 第五首.mldbak-r.flac")
+	if err := os.WriteFile(dst, []byte("占位新文件"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨5"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryRecordState(dst, bak, cueRecoveryRollback); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatalf("回滚冲突记录不应阻塞启动：%v", err)
+	}
+	if _, err := os.Stat(bak); err != nil {
+		t.Fatalf("回滚未完成时旧备份必须保留：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); err != nil {
+		t.Fatalf("回滚冲突的清单应保留待人工处理：%v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "占位新文件" {
+		t.Fatalf("不能覆盖提交窗口中出现的文件：%q err=%v", got, err)
+	}
+}
+
+func TestRecoverPendingKeepsRecordWhenTargetDirUnavailable(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	missingDir := filepath.Join(out, "offline-drive")
+	dst := filepath.Join(missingDir, "07 - 第七首.flac")
+	bak := filepath.Join(missingDir, ".07 - 第七首.mldbak-o.flac")
+	if err := writeCueRecoveryRecord(dst, bak); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatalf("目录暂不可达不应阻塞启动：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); err != nil {
+		t.Fatalf("目标目录不可达时应保留清单：%v", err)
+	}
+}
+
+func TestRecoverPendingCleansStaleTempFiles(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	dir := cueRecoveryDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldTmp := filepath.Join(dir, ".pending-old")
+	newTmp := filepath.Join(dir, ".pending-new")
+	if err := os.WriteFile(oldTmp, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newTmp, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(oldTmp, time.Now().Add(-2*time.Hour), time.Now().Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(oldTmp); !os.IsNotExist(err) {
+		t.Fatalf("超龄临时文件应清理：%v", err)
+	}
+	if _, err := os.Stat(newTmp); err != nil {
+		t.Fatalf("新鲜临时文件应保留：%v", err)
+	}
+}
+
+func TestCleanupCuePublishedBackupRemovesBackupAndRecord(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "08 - 第八首.flac")
+	bak := filepath.Join(out, ".08 - 第八首.mldbak-p.flac")
+	if err := os.WriteFile(dst, []byte("新分轨8"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨8"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryRecord(dst, bak); err != nil {
+		t.Fatal(err)
+	}
+	cleanupCuePublishedBackup(dst, bak)
+	if _, err := os.Stat(bak); !os.IsNotExist(err) {
+		t.Fatalf("发布后应清理旧备份：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); !os.IsNotExist(err) {
+		t.Fatalf("发布后应清理恢复清单：%v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "新分轨8" {
+		t.Fatalf("正式分轨不能被动：%q err=%v", got, err)
+	}
+}
+
+func TestRollbackCueCommitRestoresBackupAndRemovesRecord(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "09 - 第九首.flac")
+	bak := filepath.Join(out, ".09 - 第九首.mldbak-ok.flac")
+	if err := os.WriteFile(bak, []byte("旧分轨9"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryRecord(dst, bak); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollbackCueCommit(dst, bak, 9, os.ErrExist); err != nil {
+		t.Fatalf("回滚应成功：%v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨9" {
+		t.Fatalf("正式名应恢复为旧分轨：%q err=%v", got, err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); !os.IsNotExist(err) {
+		t.Fatalf("回滚成功后应清理清单：%v", err)
+	}
+}
+
+func TestRecoverPendingPendingRecordKeepsConflictFiles(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "10 - 第十首.flac")
+	bak := filepath.Join(out, ".10 - 第十首.mldbak-c.flac")
+	if err := os.WriteFile(dst, []byte("新目标"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨10"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryRecord(dst, bak); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(bak); err != nil {
+		t.Fatalf("状态不确定时旧备份必须保留：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); err != nil {
+		t.Fatalf("状态不确定时清单必须保留：%v", err)
+	}
+	raw, err := os.ReadFile(dst)
+	if err != nil || string(raw) != "新目标" {
+		t.Fatalf("不能删除或覆盖目标：%q err=%v", raw, err)
+	}
+}
+
+func TestCleanupCuePublishedBackupToleratesManifestErrors(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "11 - 第十一首.flac")
+	bak := filepath.Join(out, ".11 - 第十一首.mldbak-e.flac")
+	if err := os.WriteFile(dst, []byte("新分轨11"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨11"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifestDir := cueRecoveryFile(dst)
+	if err := os.MkdirAll(manifestDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manifestDir, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cleanupCuePublishedBackup(dst, bak)
+	if _, err := os.Stat(bak); !os.IsNotExist(err) {
+		t.Fatalf("清单读写失败也不应阻止删除已发布后的旧备份：%v", err)
+	}
+}
+
+func TestCleanupCuePublishedBackupRetriesLaterWhenBackupRemoveFails(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "12 - 第十二首.flac")
+	bakDir := filepath.Join(out, ".12 - 第十二首.mldbak-d.flac")
+	if err := os.WriteFile(dst, []byte("新分轨12"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(bakDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bakDir, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cleanupCuePublishedBackup(dst, bakDir)
+	if _, err := os.Stat(bakDir); err != nil {
+		t.Fatalf("删除失败的隐藏目录应保留：%v", err)
+	}
+}
+
+func TestRollbackCueCommitToleratesCorruptManifest(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "13 - 第十三首.flac")
+	bak := filepath.Join(out, ".13 - 第十三首.mldbak-c.flac")
+	if err := os.WriteFile(bak, []byte("旧分轨13"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cueRecoveryDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cueRecoveryFile(dst), []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollbackCueCommit(dst, bak, 13, os.ErrExist); err != nil {
+		t.Fatalf("清单损坏不应阻止回滚旧文件：%v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨13" {
+		t.Fatalf("旧分轨应恢复到正式名：%q err=%v", got, err)
+	}
+}
+
+func TestRecoverPendingRejectsDirectoryBackup(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "14 - 第十四首.flac")
+	bakDir := filepath.Join(out, ".14 - 第十四首.mldbak-d.flac")
+	if err := os.MkdirAll(bakDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryRecord(dst, bakDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatalf("目录备份不应被当成文件恢复：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); err != nil {
+		t.Fatalf("未处理的目录备份清单应保留：%v", err)
+	}
+}
+
+func TestRollbackCueCommitKeepsRecordOnFailure(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "06 - 第六首.flac")
+	bak := filepath.Join(out, ".06 - 第六首.mldbak-f.flac")
+	if err := os.WriteFile(dst, []byte("新占位"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨6"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryRecord(dst, bak); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollbackCueCommit(dst, bak, 1, os.ErrExist); err == nil {
+		t.Fatal("目标被占用时回滚应失败")
+	}
+	raw, err := os.ReadFile(cueRecoveryFile(dst))
+	if err != nil {
+		t.Fatalf("回滚失败后清单必须保留：%v", err)
+	}
+	if !strings.Contains(string(raw), cueRecoveryRollback) {
+		t.Fatalf("清单应标记 rollback 状态：%s", raw)
+	}
+	if _, err := os.Stat(bak); err != nil {
+		t.Fatalf("回滚失败后旧备份必须保留：%v", err)
 	}
 }

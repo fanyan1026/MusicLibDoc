@@ -32,12 +32,42 @@ WORD = re.compile(r"\b(\w+)\b")
 
 
 def strip_noise(text: str) -> str:
-    """去掉注释与字符串字面量，避免注释/字符串里提到某名字被误判为“有人引用”。
+    """去掉注释、字符串与正则字面量，避免其中的名字被误判为“有人引用”。
 
-    模板字符串里的 ${...} 表达式属于代码，必须保留；普通引号/模板静态文本清空。
+    模板字符串里的 ${...} 表达式属于代码，必须保留；TSX 文本里的撇号（Don't）
+    只有在同一行能找到配对引号时才当字符串，否则按普通字符处理，避免吞掉同行代码。
     """
     out: list[str] = []
     i, n = 0, len(text)
+
+    def quote_end(start: int, quote: str) -> int:
+        j = start
+        while j < n:
+            c = text[j]
+            if c == "\\":
+                j += 2
+                continue
+            if c == quote:
+                return j
+            if c in "\r\n":
+                return -1
+            j += 1
+        return -1
+
+    regex_keywords = {
+        "return", "case", "throw", "typeof", "instanceof", "in", "of",
+        "delete", "void", "yield", "await", "else", "do",
+    }
+
+    def regex_can_start() -> bool:
+        tail = "".join(out).rstrip()
+        if not tail:
+            return True
+        last = tail[-1]
+        if last in "=(:,[!&|?{};+-*%<>~^":
+            return True
+        m = re.search(r"([A-Za-z_$][\w$]*)$", tail)
+        return bool(m and m.group(1) in regex_keywords)
 
     def scan_code(stop_on_brace: bool = False) -> None:
         nonlocal i
@@ -67,18 +97,17 @@ def strip_noise(text: str) -> str:
                 out.append(" ")
                 continue
             if ch in ("'", '"'):
-                quote = ch
-                i += 1
-                while i < n:
-                    if text[i] == "\\":
-                        i += 2
-                        continue
-                    if text[i] == quote:
-                        i += 1
-                        break
-                    if text[i] in "\r\n":
-                        out.append("\n")
+                end = quote_end(i + 1, ch)
+                if end < 0:
+                    # JSX 文本中的英文撇号等：不要跨行/跨 JSX 吞代码，按普通字符继续扫。
+                    out.append(ch)
                     i += 1
+                    continue
+                # 保留字符串里的换行以维持行号/块结构（正常 JS 字符串不会跨行）。
+                for c in text[i:end + 1]:
+                    if c in "\r\n":
+                        out.append(c)
+                i = end + 1
                 out.append(" ")
                 continue
             if ch == "`":
@@ -100,6 +129,30 @@ def strip_noise(text: str) -> str:
                     i += 1
                 out.append(" ")
                 continue
+            if ch == "/" and regex_can_start():
+                j = i + 1
+                in_class = False
+                closed = False
+                while j < n:
+                    c = text[j]
+                    if c == "\\":
+                        j += 2
+                        continue
+                    if c in "\r\n":
+                        break
+                    if c == "[":
+                        in_class = True
+                    elif c == "]":
+                        in_class = False
+                    elif c == "/" and not in_class:
+                        closed = True
+                        j += 1
+                        break
+                    j += 1
+                if closed:
+                    out.append(" ")
+                    i = j
+                    continue
             out.append(ch)
             i += 1
 
